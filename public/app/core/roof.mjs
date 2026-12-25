@@ -2,18 +2,14 @@
 import {sha256Hex} from './standards.js';
 import {_pyRound} from './viewer.js';
 import {openAir} from './room-dimensions.mjs';
+import * as SG from './storey-geometry.mjs';
 
 export const EDGES=Object.freeze(['N','S','W','E']);
 export const ROOF_ROOM_PREFIX='roof_';
-export const DEFAULT_PARAPET_H=.9;
 const EPS=1e-6;
 // Launch round 4 (L3-16): roof heights less than ROOF_JOIN_M apart are one roof storey (twin of acs_roof.py).
 export const ROOF_JOIN_M=.3;
-const ROOF_STEP_M=1.5,LOW_ROOM_M=2.1,ROOF_PIECE_M=.15,LEDGE_M=.6;
-// Live 2026-12-07: a court or light well inside the building is open to the sky, so no roof
-// deck covers it; the decks around it carry the parapet over it (twin of acs_roof.py).
-export const COURT_ROLES=Object.freeze(['courtyard','light_well']);
-const court=room=>COURT_ROLES.includes(String(room?.role??'').toLowerCase());
+const ROOF_PIECE_M=.15,LEDGE_M=.6;
 const dict=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const own=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
 const clone=value=>structuredClone(value);
@@ -85,7 +81,8 @@ const disclosure=height=>({schema:'acs.roof/1',source:'system_default',form:'fla
 export function isRoofLevel(level){return dict(level)&&level.kind==='roof';}
 export function hasRoofLevel(model){return (model?.levels||[]).some(isRoofLevel);}
 export function autoRoofLevels(model){return (model?.levels||[]).filter(level=>isRoofLevel(level)&&level.auto===true);}
-export function addFlatRoofLevel(model,parapetH=DEFAULT_PARAPET_H){
+export function addFlatRoofLevel(model,parapetH){
+  parapetH??=dict(model)?SG.parapetHeight(model):0;
   try{parapetH=number(parapetH);}catch(e){error('ROOF_PARAPET_HEIGHT_INVALID');}
   if(!(parapetH>=0&&parapetH<=2))error('ROOF_PARAPET_HEIGHT_INVALID');
   if(!dict(model))error('ROOF_MODEL_INVALID');if(hasRoofLevel(model))error('ROOF_LEVEL_EXISTS');
@@ -94,24 +91,32 @@ export function addFlatRoofLevel(model,parapetH=DEFAULT_PARAPET_H){
   if(!occupied.length)error('ROOF_NO_OCCUPIED_LEVEL');
   const wallH=positiveHeight(out.wall_h),floorHeight=positiveHeight(out.floor_height);
   for(const level of occupied)elevation(level,floorHeight);
-  const top=occupied.reduce((a,b)=>{
+  // A court, a light well, a terrace, a balcony or a parking bay is open to the sky; the decks
+  // around it carry the parapet on their edges over it. The main roof is the highest storey's
+  // that has a room to cover (acs_roof.py).
+  const placed=new Map(occupied.map(level=>[level,(floors[level.template].rooms||[]).map(room=>[room,rect(room)]).filter(([,r])=>r!==null)]));
+  const indoor=occupied.filter(level=>placed.get(level).some(([room])=>!SG.openToSky(room)));
+  if(!indoor.length)error('ROOF_TOP_LEVEL_HAS_NO_ROOMS');
+  const top=indoor.reduce((a,b)=>{
     const order=elevation(a,floorHeight)-elevation(b,floorHeight)||levelIndex(a)-levelIndex(b)||compareText(str(a.template??''),str(b.template??''));return order>=0?a:b;
   });
   const roofIndex=Math.max(...levels.filter(dict).map(levelIndex))+1;
-  let topRooms=(floors[top.template].rooms||[]).map(room=>[room,rect(room)]).filter(([room,r])=>r!==null&&!court(room));
+  const over=occupied.filter(level=>elevation(level,floorHeight)>elevation(top,floorHeight)+EPS).flatMap(level=>placed.get(level).map(([,r])=>r));
+  let topRooms=placed.get(top).filter(([room])=>!SG.openToSky(room)).flatMap(([room,r])=>openPieces(r,over).map(piece=>[room,piece]));
   if(!topRooms.length)error('ROOF_TOP_LEVEL_HAS_NO_ROOMS');
+  const slab=SG.slabThickness(out);
   const topWall=Math.max(...topRooms.map(([room])=>positiveHeight(own(room,'wall_h')?room.wall_h:wallH)));
   const lowRooms=wellBelow(topRooms,wallH,topWall);topRooms=topRooms.filter(([room])=>!lowRooms.has(room));
-  const rise=floorHeight>=topWall+.15-EPS?floorHeight:topWall+.15,roofElevation=round(elevation(top,floorHeight)+rise);
+  const roofElevation=round(elevation(top,floorHeight)+SG.deckRise(topWall,wallH,floorHeight,slab));
   let template='roof',n=2;while(own(floors,template))template='roof_'+n++;
   // Launch test 2026-12-02 (W-4): a room of a lower storey that no room above covers gets its
   // own deck on its own walls, under the top storey's floor too (a guard house, a one-storey
   // wing), one roof level per height, numbered in height order after every storey (twin of acs_roof.py);
   // heights less than ROOF_JOIN_M apart are one roof level, at the highest (roofGroups).
-  const lower=uncovered(occupied,floors,top,wallH,floorHeight);
+  const lower=uncovered(occupied,floors,top,wallH,floorHeight,slab);
   // One storey: the guard house and the offices at their own height, not under the hall's roof.
   for(const [room,r]of lowRooms){
-    const at=round(elevation(top,floorHeight)+heightOf(room,wallH)+.15);
+    const at=round(elevation(top,floorHeight)+heightOf(room,wallH)+slab);
     if(!lower.has(at))lower.set(at,[]);lower.get(at).push([room,r]);
   }
   const groups=roofGroups(roofElevation,lower),mainAt=groups.findIndex(group=>group[2]);
@@ -142,21 +147,23 @@ const underTaller=(room,r,rooms,wallH)=>rooms.some(([other,o])=>other!==room&&o!
 function wellBelow(rooms,wallH,topWall){
   return new Map(rooms.filter(([room,r])=>{
     const height=heightOf(room,wallH);
-    return height>=LOW_ROOM_M&&height<=topWall-ROOF_STEP_M+EPS&&!openAir(room)&&!underTaller(room,r,rooms,wallH);
+    return height>=SG.COUNTER_M&&height<=topWall-SG.LOWER_ROOM_M+EPS&&!openAir(room)&&!underTaller(room,r,rooms,wallH);
   }));
 }
-function uncovered(occupied,floors,top,wallH,floorHeight){
+function uncovered(occupied,floors,top,wallH,floorHeight,slab){
   const rows=occupied.map(level=>[level,elevation(level,floorHeight),(floors[level.template].rooms||[]).map(room=>[room,rect(room)])]);
   rows.sort((a,b)=>a[1]-b[1]||levelIndex(a[0])-levelIndex(b[0])||compareText(str(a[0].template??''),str(b[0].template??'')));
   const out=new Map(),topHeight=elevation(top,floorHeight);
   for(const [level,height,rooms]of rows){
     if(level===top||height>=topHeight-EPS)continue;
     const above=rows.filter(row=>row[1]>height+EPS).flatMap(row=>row[2].map(([,r])=>r)).filter(r=>r!==null);
+    const storey=Math.min(floorHeight,...rows.filter(row=>row[1]>height+EPS).map(row=>row[1]-height));
     for(const [room,r]of rooms){
-      if(r===null||court(room)||underTaller(room,r,rooms,wallH))continue;
+      if(r===null||SG.isCourt(room)||underTaller(room,r,rooms,wallH))continue;
       const pieces=openPieces(r,above);if(!pieces.length||(pieces[0]!==r&&openAir(room)))continue;
-      // On its own walls: its top plus the 0.15 m slab.
-      const roomTop=positiveHeight(own(room,'wall_h')?room.wall_h:wallH),at=round(height+roomTop+.15);
+      // The next storey's floor, or on its own walls (SG.deckRise). A hall that rises past that
+      // floor is as high as the building's own storey, with the reserve over its clear height.
+      const tall=heightOf(room,wallH),at=round(height+SG.deckRise(tall,wallH,tall>storey?floorHeight:storey,slab));
       // Under the top storey's floor: an indoor room above ground only (acs_roof.py).
       if(at<=topHeight+EPS&&(openAir(room)||height<-EPS||levelIndex(level)<0))continue;
       if(!out.has(at))out.set(at,[]);out.get(at).push(...pieces.map(piece=>[room,piece]));
@@ -244,7 +251,7 @@ function decks(rooms,parapetH,used,beside=[]){
   }
   return [roofRooms,gaps,parapetM];
 }
-export function withDefaultRoof(model,parapetH=DEFAULT_PARAPET_H){
+export function withDefaultRoof(model,parapetH){
   if(!dict(model))return [model,null,'ROOF_MODEL_INVALID'];if(hasRoofLevel(model))return [model,null,'ROOF_LEVEL_EXISTS'];
   let out,report;try{[out,report]=addFlatRoofLevel(model,parapetH);}catch(e){if(e.code?.startsWith('ROOF_'))return [model,null,e.code];throw e;}
   out.meta={...(dict(out.meta)?out.meta:{}),acs_roof:disclosure(report.parapet_height_m)};return [out,report,null];
@@ -253,7 +260,7 @@ function parapetOf(model){
   for(const level of autoRoofLevels(model))for(const room of model.floors?.[level.template]?.rooms||[]){
     if(dict(room)&&room.wall_h!==null&&room.wall_h!==undefined){try{return number(room.wall_h);}catch(e){break;}}
     if(dict(room)&&room.walls==='none')return 0;
-  }return DEFAULT_PARAPET_H;
+  }return SG.parapetHeight(model);
 }
 export function isAutoRoofTemplate(model,template){return autoRoofLevels(model).some(level=>level.template===template);}
 export function roofRemovedByUser(model){return dict(model?.meta)&&dict(model.meta.acs_roof)&&model.meta.acs_roof.removed_by_user===true;}
@@ -277,7 +284,7 @@ export function carryAutoRoof(beforeModel,candidate){
   if(Object.keys(meta).length||dict(candidate.meta))out.meta=meta;return out;
 }
 export function removeAutoRoof(model){const previous=autoRoofLevels(model);if(!previous.length)error('ROOF_NOT_AUTOMATIC');const out=clone(model);stripAutoLevels(out,previous);return markRoofRemoved(out);}
-export function restoreDefaultRoof(model,parapetH=DEFAULT_PARAPET_H){
+export function restoreDefaultRoof(model,parapetH){
   if(hasRoofLevel(model))error('ROOF_LEVEL_EXISTS');const base=clone(model);if(dict(base.meta))delete base.meta.acs_roof;
   const [out,,reason]=withDefaultRoof(base,parapetH);if(reason)error(reason);return out;
 }

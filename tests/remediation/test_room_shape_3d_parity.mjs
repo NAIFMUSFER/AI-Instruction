@@ -26,7 +26,8 @@
 //     node tests/remediation/test_room_shape_3d_parity.mjs
 import assert from 'node:assert/strict';
 import * as RS from '../../public/app/core/room-shape.mjs';
-import {ROOT, SLAB_T, fixture, pageScene, python} from './lib_room_shape_page.mjs';
+import {ROOT, fixture, pageScene, python} from './lib_room_shape_page.mjs';
+import {slabThickness} from '../../public/app/core/storey-geometry.mjs';
 
 let compared = 0;
 function same(a, b, path, tol = 1e-9) {
@@ -183,7 +184,7 @@ console.log('PASS room-shape.mjs and acs_room_shape.py give the same 3D runs, in
 // B. The page's 3D of the shared plan, against the Python runs and plates.
 // ---------------------------------------------------------------------------
 const shared = fixture();
-const {T, H, FH} = shared;
+const {T, H, FH} = shared, SLAB_T = slabThickness({wall_h: H, floor_height: FH});
 // Colour the hall's floor and ceiling, so its finish plates are drawn too.
 const model = JSON.parse(JSON.stringify(shared.model));
 Object.assign(model.floors.g.rooms[0], {floor_color: '#c8b89a', ceiling_color: '#f4f1ea'});
@@ -193,15 +194,17 @@ Object.assign(model.floors.g.rooms[0], {floor_color: '#c8b89a', ceiling_color: '
 const ref = python(`
 import json, sys
 sys.path.insert(0, ${JSON.stringify(ROOT)})
+import acs_compiler as C
+import acs_pbr as PBR
 import acs_room_shape as RS
-model = json.loads(sys.stdin.read())
+shared = json.loads(sys.stdin.read())
+model = shared["model"]
 T = model["wall_t"]
 levels = sorted(model["levels"], key=lambda l: l["index"])
 out = {"rooms": {}, "plates": {}}
 for n, level in enumerate(levels):
     fkey = "F%d" % level["index"]
     rooms = model["floors"][level["template"]]["rooms"]
-    holes, pieces = [], []
     for room in rooms:
         others = [o for o in rooms if o is not room]
         solid = RS.solid_corners(room, others)
@@ -210,26 +213,15 @@ for n, level in enumerate(levels):
             "runs": RS.wall_runs(room, T), "solid": sorted(solid),
             "infills": RS.corner_infills(room, T, solid),
             "finish": [p["points"] for p in finish["bays"] + finish["corners"]], "finish_holes": finish["holes"]}
-        if RS.has_shape(room):
-            plate = RS.plate_pieces(room, 0.0, set(RS.CORNERS) - solid)
-            holes += plate["holes"]
-            pieces += [p["points"] for p in plate["bays"] + plate["corners"]]
-    if n:
-        for room in model["floors"][levels[n - 1]["template"]]["rooms"]:
-            if not RS.has_shape(room):
-                continue
-            for bay in RS.plate_pieces(room, 0.0)["bays"]:
-                if any(RS.covers(r, *bay["inside"]) for r in rooms) and not any(RS.covers(r, *bay["outside"]) for r in rooms):
-                    pieces.append(bay["points"])
+    holes, raised = C._shape_plates(rooms, rooms, [0] * len(rooms), T / 2.0)
+    pieces = [points for points, _ in raised]
+    pieces += C._bay_caps(model["floors"][levels[n - 1]["template"]]["rooms"] if n else [], rooms, T / 2.0)
+    # The plate reaches the walls' outer faces (acs_storey_geometry.plate).
     out["plates"][fkey] = {"holes": holes, "pieces": pieces} if holes or pieces else None
-    below = model["floors"][levels[n - 1]["template"]]["rooms"] if n else []
-    # The outlines' areas, arcs as their chords as the plates draw them, a solid corner kept.
-    sizes = lambda r: {c["corner"]: c["size"] for c in (RS.shape_of(r) or {"chamfers": []})["chamfers"]}
-    out.setdefault("areas", {})[fkey] = sum(abs(RS._signed_area(RS.footprint(r))) + sum(
-        sizes(r)[c] ** 2 / 2.0 for c in RS.solid_corners(r, [o for o in rooms if o is not r])) for r in rooms) + sum(
-        abs(RS._signed_area(b["points"])) for r in below if RS.has_shape(r) for b in RS.plate_pieces(r, 0.0)["bays"]
-        if any(RS.covers(o, *b["inside"]) for o in rooms) and not any(RS.covers(o, *b["outside"]) for o in rooms))
-print(json.dumps(out))`, model);
+    strips = [s for rect in shared["rectangles"][fkey] for s in PBR.slab_strips(*rect, holes)]
+    out.setdefault("areas", {})[fkey] = sum(s[2] * s[3] for s in strips) + sum(abs(RS._signed_area(p)) for p in pieces)
+    out.setdefault("outlines", {})[fkey] = sum(abs(RS._signed_area(RS.footprint(r))) for r in rooms)
+print(json.dumps(out))`, {model, rectangles: shared.rectangles});
 
 const scene = pageScene(model, shared.rectangles);
 assert.deepEqual(scene.defects, [], 'the page builds the plan without a defect');
@@ -371,9 +363,8 @@ assert.ok(floorCovers(6.0, 7.0), 'the hall\'s floor covers the room');
 console.log(`PASS the page draws ${facetWalls} facet walls, ${openings} doors and windows on them, ${hostPieces} host pieces, `
   + 'the solid corner, the finishes and the plates from the Python geometry');
 
-// The level plates as compile() lays them: the strips less the holes, and the pieces. The
-// ground plate's area is the rooms' outlines (arcs as their chords, the solid corner
-// kept, the open one out); the upper one's is its room's and the two bays it roofs.
+// The level plates as compile() lays them: the strips less the holes, and the pieces, out to
+// the outer faces of the walls: more than the rooms' outlines.
 const area = pts => Math.abs(pts.reduce((a, [x, z], i) => { const [u, v] = pts[(i + 1) % pts.length]; return a + x * v - u * z; }, 0)) / 2;
 for (const level of levels) {
   const fkey = 'F' + level.index, baseY = level.index * FH;
@@ -383,6 +374,7 @@ for (const level of levels) {
     fkey + ': the plate pieces as shapePlates gives them');
   const total = strips.reduce((a, b) => a + b.e[0] * b.e[2], 0) + pieces.reduce((a, p) => a + area(p.points), 0);
   near(total, ref.areas[fkey], fkey + ': the plate\'s area', 1e-9);
+  assert.ok(total > ref.outlines[fkey] + 1, fkey + ': the plate goes under the outer walls');
   const plate = (x, z) => strips.some(b => Math.abs(x - b.c[0]) < b.e[0] / 2 && Math.abs(z - b.c[2]) < b.e[2] / 2)
     || pieces.some(p => inPoly(p.points, x, z));
   assert.ok(plate(7.0, 3.4) && plate(16.4, 7.0), fkey + ': the plate goes under (or over) both bays');

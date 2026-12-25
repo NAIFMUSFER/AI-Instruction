@@ -64,7 +64,9 @@ class ContextReader(unittest.TestCase):
         # 2026-12-08 (owner, project k V3): the courtyard's floor band (walls "none") is no
         # longer the warehouse zone blue in a home; it takes the floor's material. Buffers,
         # views and accessors are unchanged; only the material table and indices moved.
-        baseline_geometry_hash='1bd1e399db8d4da9fb6aacafffa1759c23de87ee9432df741cf931754db90b46'
+        # 2026-12-25 (audit): slabs are as thick as the storey leaves over the walls (0.20 m)
+        # and reach the walls' outer faces (acs_storey_geometry.slab_thickness, plate).
+        baseline_geometry_hash='f2df59978c213a9c16c6a0ec2035c7245df487762cc120593d640759d6aa4dbe'
         with tempfile.TemporaryDirectory() as temp:
             model=context_fixture();before=copy.deepcopy(model)
             path=Path(temp)/'current.gltf';compile_building(model,path,gltf_layout='legacy');doc=json.loads(path.read_text())

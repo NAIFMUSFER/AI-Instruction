@@ -204,6 +204,29 @@ function releaseObject(root){
   root.traverse(object=>{if(object.geometry)geometry.add(object.geometry);for(const material of object.material?(Array.isArray(object.material)?object.material:[object.material]):[]){materials.add(material);for(const value of Object.values(material))if(value?.isTexture)textures.add(value);}});
   geometry.forEach(value=>value.dispose());textures.forEach(value=>value.dispose());materials.forEach(value=>value.dispose());
 }
+// How a door stands open while walking: one part or two of its closed leaf, each turned
+// (and cut to its share) about the point `from`, which lands on `to`. The approved file
+// tells how each door opens (extras.acs_door: the decision the sheets and the IFC draw):
+// a leaf turns about 85 degrees on its hinge, a sliding door's halves go into the wall,
+// a roller up under its head. An older file tells nothing: into the room that lists the
+// door, hinged at the end nearer that room's side wall.
+export function openDoor(told,box,room){
+  const d=box.getSize(new THREE.Vector3()),c=box.getCenter(new THREE.Vector3()),alongX=d.x>=d.z,width=alongX?d.x:d.z,k=alongX?0:1;
+  if(width<.3||(alongX?d.z:d.x)>width*.35)return [];
+  const at=u=>alongX?new THREE.Vector3(u,c.y,c.z):new THREE.Vector3(c.x,c.y,u),lo=alongX?box.min.x:box.min.z,hi=lo+width;
+  const cut=share=>new THREE.Matrix4().makeScale(alongX?share:1,1,alongX?1:share);
+  const head=new THREE.Vector3(c.x,box.max.y,c.z);
+  if(told?.style==='roller')return [{from:head,to:head,turn:new THREE.Matrix4().makeScale(1,.12,1)}];
+  if(told?.style==='sliding')return [[lo,-1],[hi,1]].map(([end,way])=>({from:at(end),to:at(end+way*width/2),turn:cut(.5)}));
+  let ways=Array.isArray(told?.leaves)?told.leaves.map(({hinge,closed,open})=>({hinge:hinge[k],latch:closed[k],side:Math.sign(open[1-k]-hinge[1-k])||1})):null;
+  if(!ways){
+    const middle=room.getCenter(new THREE.Vector3()),side=((alongX?Math.sign(middle.z-c.z):Math.sign(middle.x-c.x))||1)*(told?.opens==='outward'?-1:1);
+    const high=alongX?room.max.x-box.max.x<box.min.x-room.min.x:room.max.z-box.max.z<box.min.z-room.min.z;
+    ways=[{hinge:high?hi:lo,latch:high?lo:hi,side}];
+  }
+  // A turn about +Y takes +x towards -z and +z towards +x.
+  return ways.map(({hinge,latch,side})=>({from:at(hinge),to:at(hinge),turn:new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(85)*side*Math.sign(latch-hinge)*(alongX?-1:1)).multiply(cut(Math.min(1,Math.abs(latch-hinge)/width)))}));
+}
 const finishTileMetres = .6;
 export function floorFinishUVs(geometry, worldMatrix) {
   const positions=geometry.getAttribute('position');
@@ -772,7 +795,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     const identity=nodeIdentity(name),box=new THREE.Box3().setFromObject(object);object.userData.acsBox=box;
     object.userData.acsViewerIdentity=identity;
     object.userData.acsStair=approvedStairPart(name,original.nodes?.[association?.nodes]?.extras);
-    object.userData.acsOpensOutward=original.nodes?.[association?.nodes]?.extras?.acs_door?.opens==='outward';
+    object.userData.acsDoor=original.nodes?.[association?.nodes]?.extras?.acs_door;
     object.userData.acsOptionalWallFinish=original.nodes?.[association?.nodes]?.extras?.acs_optional_wall_finish;
     const siteFeature=original.nodes?.[association?.nodes]?.extras?.acs_site_feature;
     object.userData.acsSiteFeature=identity.kind==='SITE'&&siteFeature&&typeof siteFeature==='object'?siteFeature:null;
@@ -852,8 +875,8 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // counted, exported or added to the approved mesh list.
   // Only the compiler's explicit canonical level kind identifies a roof. Names
   // such as roof_bedroom remain ordinary occupied spaces when no kind is declared.
-  const roofLevels=new Set((Array.isArray(original.scenes?.[original.scene??0]?.extras?.acs_levels)?original.scenes[original.scene??0].extras.acs_levels:[])
-    .filter(row=>Number.isSafeInteger(row?.index)&&row.kind==='roof'&&levels.has(row.index)).map(row=>row.index));
+  const levelRows=[original.scenes?.[original.scene??0]?.extras?.acs_levels].filter(Array.isArray).flat();
+  const roofLevels=new Set(levelRows.filter(row=>Number.isSafeInteger(row?.index)&&row.kind==='roof'&&levels.has(row.index)).map(row=>row.index));
   const isRoofRow=row=>roofLevels.has(row.identity.level);
   const detailMaterials={
     frame:new THREE.MeshStandardMaterial({color:0x353c43,roughness:.36,metalness:.7}),
@@ -913,7 +936,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // Inside (the interior view, a walk, the album's living room) every room has a
   // ceiling, whatever the file holds above it (an upper floor hidden by the floor
   // choice, a roof switched off, no roof at all): a plain plate under each storey's
-  // wall tops, over its floor slabs, never over a courtyard. Presentation only, per
+  // wall tops (or at its clear height), over its floor slabs, never over a courtyard. Presentation only, per
   // storey, not the roof: «السقف» is still reported as the file has it.
   const ceilingLayers=[];
   {
@@ -922,7 +945,9 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       if(roofLevels.has(level))continue;
       const own=meshes.filter(mesh=>mesh.userData.acsViewerIdentity.level===level),walls=own.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='WALL');
       if(!walls.length)continue;
-      const top=Math.max(...walls.map(mesh=>mesh.userData.acsBox.max.y)),floorsOf=own.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='FLOOR');
+      // Walls that go on past the clear height to a slab well above: the ceiling hangs at the clear height the file states.
+      const stated=levelRows.find(row=>row?.index===level&&Number.isFinite(row.clear_height_m)&&Number.isFinite(row.elevation_m));
+      const top=stated?stated.elevation_m+stated.clear_height_m:Math.max(...walls.map(mesh=>mesh.userData.acsBox.max.y)),floorsOf=own.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='FLOOR');
       const slabs=floorsOf.filter(mesh=>mesh.userData.acsViewerIdentity.name.includes('|slab|')),under=(slabs.length?slabs:floorsOf).filter(mesh=>mesh.userData.acsBox.max.y<top-1.8);
       // A bay's or a chamfer's piece of the plate (|slab|shape_k) is no rectangle: its ceiling is its outline.
       const shapes=under.filter(mesh=>/\|slab\|shape_\d+$/.test(mesh.userData.acsViewerIdentity.name)),boxes=under.map(mesh=>mesh.userData.acsBox);
@@ -950,29 +975,27 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       }
     }
   }
-  // While walking the doors stand open (presentation only, never exported): each flat
-  // leaf turned about 85 degrees on its hinge, into the room that lists it (an emergency
-  // exit outward, as the drawings open it), hinged at the end nearer that room's side
-  // wall; put back as it was when the walk ends.
+  // While walking the doors stand open (presentation only, never exported), as openDoor
+  // reads them; put back as they were when the walk ends.
   const leaves=[];
   for(const mesh of meshes){
     const identity=mesh.userData.acsViewerIdentity,room=roomBounds.get(identity.level+'|'+identity.room)?.box;if(identity.kind!=='DOOR'||!room)continue;
-    const box=mesh.userData.acsBox,d=box.getSize(new THREE.Vector3()),c=box.getCenter(new THREE.Vector3()),alongX=d.x>=d.z,width=alongX?d.x:d.z;
-    if(width<.3||(alongX?d.z:d.x)>width*.35)continue;
-    const middle=room.getCenter(new THREE.Vector3()),inward=((alongX?Math.sign(middle.z-c.z):Math.sign(middle.x-c.x))||1)*(mesh.userData.acsOpensOutward?-1:1);
-    const end=(alongX?room.max.x-box.max.x<box.min.x-room.min.x:room.max.z-box.max.z<box.min.z-room.min.z)?1:-1;
-    const hinge=alongX?new THREE.Vector3(end>0?box.max.x:box.min.x,c.y,c.z):new THREE.Vector3(c.x,c.y,end>0?box.max.z:box.min.z);
-    // A turn about +Y takes the leaf's free end (towards -end) to +inward when the signs agree.
-    const angle=THREE.MathUtils.degToRad(85)*((alongX?inward===end:inward===-end)?1:-1);
-    leaves.push({mesh,hinge,angle,position:mesh.position.clone(),quaternion:mesh.quaternion.clone(),scale:mesh.scale.clone()});
+    const parts=openDoor(mesh.userData.acsDoor,mesh.userData.acsBox,room);
+    if(parts.length)leaves.push({mesh,parts,twin:null,position:mesh.position.clone(),quaternion:mesh.quaternion.clone(),scale:mesh.scale.clone()});
   }
   let doorsOpen=false;
   function swingDoors(open){
-    if(open===doorsOpen)return;doorsOpen=open;
-    for(const leaf of leaves){
-      const {mesh}=leaf;mesh.position.copy(leaf.position);mesh.quaternion.copy(leaf.quaternion);mesh.scale.copy(leaf.scale);mesh.updateMatrixWorld(true);
-      if(open)placeAbout(mesh,leaf.hinge,leaf.hinge,new THREE.Matrix4().makeRotationY(leaf.angle));
+    if(open!==doorsOpen){
+      doorsOpen=open;
+      for(const leaf of leaves){
+        const {mesh,parts}=leaf;mesh.position.copy(leaf.position);mesh.quaternion.copy(leaf.quaternion);mesh.scale.copy(leaf.scale);mesh.updateMatrixWorld(true);
+        if(leaf.twin){leaf.twin.removeFromParent();leaf.twin=null;}
+        if(!open)continue;
+        if(parts[1]){leaf.twin=mesh.clone(false);leaf.twin.userData={presentationOnly:true};mesh.parent.add(leaf.twin);leaf.twin.updateMatrixWorld(true);placeAbout(leaf.twin,parts[1].from,parts[1].to,parts[1].turn);}
+        placeAbout(mesh,parts[0].from,parts[0].to,parts[0].turn);
+      }
     }
+    for(const {mesh,twin}of leaves)if(twin){twin.visible=mesh.visible;twin.material=mesh.material;}
   }
   // A ceiling light point is compiled as a 30 cm square standing on edge under the
   // ceiling: inside it read as a block hanging in the room. It is shown lying flat,

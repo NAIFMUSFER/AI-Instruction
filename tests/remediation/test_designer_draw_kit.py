@@ -120,14 +120,17 @@ class RoomLocalItems(unittest.TestCase):
         self.floor = self.design.floor(self.design.levels[0])
 
     def test_swing_is_a_quarter_circle_and_respects_door_side(self):
-        o = {"kind": "door", "style": "single", "edge": "N", "axis": "x", "fixed": 2,
-             "a": 2.5, "b": 3.5, "w": 1, "room": self.room, "item": {}}
+        def door(**said):
+            self.room["doors"] = [dict({"id": "d", "edge": "N", "offset": 1.0, "width": 1.0}, **said)]
+            design = K.Design(self.b)
+            return next(o for o in design.floor(design.levels[0]).openings if o["kind"] == "door")
+        o = door()
         self.assertTrue(K.crosses_swing((2.6, 2.2, .2, .2), o, .2))
         self.assertFalse(K.crosses_swing((3.3, 2.9, .2, .2), o, .2))
         self.assertFalse(K.crosses_swing((2.6, 1.5, .2, .2), o, .2))
-        o["item"]["swing_into"] = "out"
+        o = door(swing_into="out")
         self.assertTrue(K.crosses_swing((2.6, 1.5, .2, .2), o, .2))
-        o["style"] = "sliding"
+        o = door(swing_into="out", kind="sliding")
         self.assertFalse(K.crosses_swing((2.6, 1.5, .2, .2), o, .2))
 
     def test_shared_world_boxes_and_plan(self):
@@ -607,7 +610,7 @@ class WhatIsDrawn(unittest.TestCase):
 class TheLightWellStaysOpen(unittest.TestCase):
     """Round 5 (2026-12-07): the designer now names its light well «منور» (role courtyard)
     on every storey. Unnamed it was a hole in the kit's slabs; named it stays one, on the
-    model and on the sections, as in ACS's approved 3D (acs_compiler._plated)."""
+    model and on the sections, as in ACS's approved 3D (acs_storey_geometry.plate)."""
     WELL = (9.1, 11.8, 10.9, 15.4)      # inside the walls around it (wall_t 0.2)
 
     def design(self):
@@ -969,10 +972,11 @@ class TheCommandLine(unittest.TestCase):
             self.assertNotIn("Drawn.", said)
 
     @drawn
-    def test_run_as_the_sandbox_runs_it_beside_its_two_modules_alone(self):
+    def test_run_as_the_sandbox_runs_it_beside_its_own_modules_alone(self):
         # The sandbox mounts the checks folder read-only and runs the file by its path.
         checks, out, elsewhere = self.folder(), self.folder(), self.folder()
-        for name in ("acs_designer_draw.py", "acs_report_facts.py", "acs_drawing_text.py"):
+        for name in ("acs_designer_draw.py", "acs_report_facts.py", "acs_drawing_text.py", "acs_storey_geometry.py",
+                     "acs_drafting_standards.py", "acs_geometry_contract.py", "acs_roof.py", "acs_site_features.py"):
             shutil.copy(ROOT / name, checks)
         rooms = pair(doors=[{"id": "d", "edge": "E", "offset": 2.0, "width": 0.9},
                             {"id": "far", "edge": "N", "offset": 12.0, "width": 0.9}],

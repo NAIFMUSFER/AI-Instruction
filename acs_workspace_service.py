@@ -343,7 +343,7 @@ def plan_openings(model):
     line per door, at its pitch, as the sheets draw it. An outside door named as an
     emergency exit carries ``exit`` and the side it opens to (C-3), so the page
     labels it «مخرج طوارئ» as the sheets do."""
-    from acs_plan_drafting import exit_outward, is_emergency_exit
+    from acs_storey_geometry import exit_outward, is_emergency_exit
     import acs_room_shape as RS
     def finite(v):
         return type(v) in (int, float) and math.isfinite(v)
@@ -369,7 +369,7 @@ def plan_openings(model):
                     if kind == "doors" and is_emergency_exit(opening):
                         a, b = (row["line"][0], row["line"][2]) if edge in {"N", "S"} else (row["line"][1], row["line"][3])
                         fixed = row["line"][1] if edge in {"N", "S"} else row["line"][0]
-                        outward = exit_outward(rooms, "x" if edge in {"N", "S"} else "z", fixed, a, b, opening)
+                        outward = exit_outward(rooms, "x" if edge in {"N", "S"} else "z", fixed, a, b, opening, level["index"])
                         if outward is not None:
                             row.update({"exit": True, "outward": outward})
                     openings.append(row)

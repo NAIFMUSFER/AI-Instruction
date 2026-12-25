@@ -481,7 +481,8 @@ for(let y=0;y<200;y++)for(let x=0;x<300;x++){
   const offset=4*(300*y+x);
   if(Math.abs(images[0][offset]-images[1][offset])<3)continue;
   if(x>100&&x<200&&y>50&&y<150)changedRoofPixels++;
-  else changedOutside++;
+  // The top storey's two balconies, open to the sky, are 1.78 m deep in one plan and 1.60 in the other.
+  else if(y>28)changedOutside++;
 }
 assert.ok(changedRoofPixels>200);
 assert.ok(changedOutside<10);

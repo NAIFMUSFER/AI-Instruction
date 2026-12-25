@@ -9,9 +9,9 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import * as RS from '../../public/app/core/room-shape.mjs';
 import {openAir} from '../../public/app/core/room-dimensions.mjs';
+import * as SG from '../../public/app/core/storey-geometry.mjs';
 
 export const ROOT = new URL('../../', import.meta.url).pathname;
-export const SLAB_T = 0.15;                  // compile()'s level plate off an apartment (acs_compiler's slab_t)
 const VIEWER = readFileSync(ROOT + 'public/app/core/viewer.js', 'utf8');
 
 /** Python's answer to ``script`` (stdin: ``input`` as JSON, stdout: JSON). */
@@ -29,12 +29,13 @@ export function fixture() {
 import json, sys
 sys.path[:0] = [${JSON.stringify(ROOT)}, ${JSON.stringify(ROOT + 'tests/remediation')}]
 import acs_pbr as PBR
+import acs_storey_geometry as SG
 import room_shape_fixture as F
 model = F.shaped_building()
 site = [0.0, 0.0, model["site"]["w"], model["site"]["d"]]
 rects = {}
 for level in model["levels"]:
-    pp = PBR.plate_rect([r["rect"] for r in model["floors"][level["template"]]["rooms"]], site)
+    pp = PBR.plate_rect([rect for _, rect in SG.plate(model, level)[0]], site)
     rects["F%d" % level["index"]] = pp.get("rectangles") or [pp["rect"]]
 print(json.dumps({"model": model, "plain": F.plain(model), "T": F.T, "H": F.H, "FH": F.FH, "rectangles": rects}))`);
 }
@@ -98,17 +99,18 @@ export function pageScene(model, rectangles) {
   const page = vm.runInNewContext(SOURCE + '\n({buildRoom, shapePlates, levelPlate})', context);
   const def = {site: model.site, wall_h: model.wall_h, wall_t: model.wall_t, industrial: false};
   const levels = [...model.levels].sort((a, b) => a.index - b.index);
-  const plates = {};
+  const plates = {}, slabT = SG.slabThickness(model);
+  const rows = levels.map(level => ({level, index: level.index, at: level.index * model.floor_height,
+    rooms: JSON.parse(JSON.stringify(model.floors[level.template].rooms))}));
+  const plated = row => [...new Set(SG.plated(model, rows, row).map(([room]) => room))];
   levels.forEach((level, n) => {
-    const rooms = JSON.parse(JSON.stringify(model.floors[level.template].rooms));
-    const below = n ? JSON.parse(JSON.stringify(model.floors[levels[n - 1].template].rooms)) : null;
-    const baseY = level.index * model.floor_height, fkey = 'F' + level.index;
-    plates[fkey] = page.shapePlates(rooms, rooms, 0, below);
+    const {rooms, at: baseY} = rows[n], fkey = 'F' + level.index, tops = SG.wallHeights(model, rows, rows[n]);
+    plates[fkey] = page.shapePlates(rooms, plated(rows[n]), SG.plateOutset(model), n ? plated(rows[n - 1]) : null);
     const rects = rectangles[fkey];
-    page.levelPlate({}, {valid: true, rect: rects[0], rectangles: rects}, rects[0], [], plates[fkey], baseY, SLAB_T, fkey);
+    page.levelPlate({}, {valid: true, rect: rects[0], rectangles: rects}, rects[0], [], plates[fkey], baseY, slabT, fkey);
     const shapeOthers = rooms.filter(r => !openAir(r));
     for (const room of rooms)
-      page.buildRoom({}, room, fkey, baseY, {...def, holes: [], ceilingHoles: [], doorPairs: null, hostedDocks: null,
+      page.buildRoom({}, room, fkey, baseY, {...def, tops, holes: [], ceilingHoles: [], doorPairs: null, hostedDocks: null,
         shapeOthers});
   });
   return {boxes, prisms, defects, plates: JSON.parse(JSON.stringify(plates))};

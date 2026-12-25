@@ -233,6 +233,12 @@ stats.push(APP.REGISTRIES.join(' + ') + ' — leaf registries');
       throw new Error('bundle order does not follow public/app/main.js: ' + listed[i]);
 }
 
+/* ارتفاعات الطوابق وبلاطاتها (core/storey-geometry.mjs) باسمها الواحد الذي يستورده
+   العارض، وأسماؤها الداخلية لا تخرج إلى النطاق المشترك. */
+parts.push(APP.heightsScope(mods));
+declared.add('SG');
+stats.push('core/storey-geometry.mjs — as SG');
+
 for (const f of FULL) {
   const src = APP.stripModuleSyntax(mods[f], f);
   topLevelNames(src).forEach(n => declared.add(n));

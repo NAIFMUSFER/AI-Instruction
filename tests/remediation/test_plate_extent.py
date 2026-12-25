@@ -11,7 +11,8 @@
   الاصطلاح كان مُبقًى ومثبَّتاً بخطّ أساس المرحلة 4، والامتداد الصحيح محسوباً
   ومُبلَّغاً في التشخيص فقط — لا مطبَّقاً.
 
-  الآن: PHASE10_FOOTPRINT_PLATE. امتداد كل لوح = اتحاد بصمات غرف الدور نفسه،
+  الآن: PHASE10_FOOTPRINT_PLATE. امتداد كل لوح = اتحاد بصمات غرف الدور نفسه
+  حتى الوجه الخارجي لجدرانها (نصف سماكة الجدار، acs_storey_geometry.plate، 25/12/2026)،
   محسوباً بعقد الامتداد الوحيد `acs_pbr.plate_rect` (توأمه في المتصفّح
   `pqPlateRect`) — لا حاسب امتداد ثانٍ — وفراغات النوى تُقصّ منه، ومستوى
   الموقع العرضي يبقى منفصلاً وبمقاس الموقع.
@@ -41,6 +42,7 @@ import acs_arch as ARCH                                           # noqa: E402
 import acs_compiler as C                                          # noqa: E402
 import acs_ingest as ING                                          # noqa: E402
 import acs_pbr as P                                               # noqa: E402
+import acs_storey_geometry as SG                                  # noqa: E402
 
 p = [0]
 f = [0]
@@ -106,7 +108,13 @@ class Cap(object):
 
 def defaults_of(m):
     return {'site': m['site'], 'wall_h': m.get('wall_h', 3.0),
-            'wall_t': m.get('wall_t', 0.15), 'industrial': False}
+            'wall_t': m.get('wall_t', 0.15), 'industrial': False, 'model': m}
+
+
+def to_wall_faces(m, rooms):
+    """مستطيلات الغرف حتى الوجه الخارجي لجدرانها."""
+    g = m.get('wall_t', 0.15) / 2.0
+    return [[r['rect'][0] - g, r['rect'][1] - g, r['rect'][2] + 2 * g, r['rect'][3] + 2 * g] for r in rooms]
 
 
 def voids_of(m, idx):
@@ -119,7 +127,7 @@ def voids_of(m, idx):
 
 
 def bounds_of(rooms):
-    rs = [r['rect'] for r in rooms]
+    rs = [r['rect'] if isinstance(r, dict) else r for r in rooms]
     x0 = min(r[0] for r in rs)
     z0 = min(r[1] for r in rs)
     x1 = max(r[0] + r[2] for r in rs)
@@ -161,7 +169,7 @@ def emit_level(m, lvl):
     holes = voids_of(m, lvl['index'])
     C.build_level(cap, lvl, fdef, lvl['index'] * m['floor_height'],
                   defaults_of(m), 'F%d' % lvl['index'], holes)
-    return cap, bounds_of(fdef['rooms']), holes
+    return cap, bounds_of(to_wall_faces(m, fdef['rooms'])), holes
 
 
 print('\n== أ · THE POLICY IS DECLARED AND PROVENANCED, NOT SILENT ==')
@@ -264,18 +272,19 @@ for _name in sorted(FIXTURES):
         chk('%s L%d: NO slab geometry extends beyond the level room-footprint '
             'bounds' % (_name, _lvl['index']), out == [],
             json.dumps([b['rect'] for b in out]))
-        _rs = [r['rect'] for r in _m['floors'][_lvl['template']]['rooms']]
+        _rs = to_wall_faces(_m, _m['floors'][_lvl['template']]['rooms'])
         _exact, _expected_area = exact_coverage([list(b['rect']) for b in sl], _rs, holes)
         chk('%s L%d: emitted slabs cover the exact room UNION minus voids without overlaps or filled recesses'
             % (_name, _lvl['index']), _exact)
         chk('%s L%d: emitted slab area agrees with independent cell integration'
             % (_name, _lvl['index']), abs(sum(b['rect'][2]*b['rect'][3] for b in sl)-_expected_area) < TOL)
-        chk('%s L%d: every slab keeps the declared 0.15 m thickness and sits '
+        _t = SG.slab_thickness(_m)[0]
+        chk('%s L%d: every slab has the building\'s one thickness and sits '
             'at its own level elevation, applied exactly once'
             % (_name, _lvl['index']),
-            all(abs(b['e'][1] - 0.15) < TOL for b in sl)
+            all(abs(b['e'][1] - _t) < TOL for b in sl)
             and all(abs(b['c'][1]
-                        - (_lvl['index'] * _m['floor_height'] - 0.075)) < TOL
+                        - (_lvl['index'] * _m['floor_height'] - _t / 2)) < TOL
                     for b in sl))
         chk('%s L%d: every slab is tagged FLOOR|F%d|slab|k, never SITE'
             % (_name, _lvl['index'], _lvl['index']),
@@ -342,7 +351,7 @@ chk('no slab strip covers the centre of the void — the opening is really open'
             and b['rect'][1] < _hcz < b['rect'][1] + b['rect'][3]
             for b in sl))
 _area = sum(b['rect'][2] * b['rect'][3] for b in sl)
-_exact, _expected = exact_coverage([list(b['rect']) for b in sl], [r['rect'] for r in _sv['floors'][_lv1['template']]['rooms']], holes)
+_exact, _expected = exact_coverage([list(b['rect']) for b in sl], to_wall_faces(_sv, _sv['floors'][_lv1['template']]['rooms']), holes)
 chk('the slab area equals the footprint area MINUS the void area exactly '
     '(%.3f m²)' % _area,
     _exact and abs(_area - _expected) < 1e-6,
@@ -350,8 +359,8 @@ chk('the slab area equals the footprint area MINUS the void area exactly '
 _lv0 = [lv for lv in _sv['levels'] if lv['index'] == 0][0]
 cap0, u0, holes0 = emit_level(_sv, _lv0)
 chk('the ground level covers its exact room union with no invented gap fill',
-    holes0 == [] and exact_coverage([list(b['rect']) for b in cap0.slabs('F0')], [r['rect'] for r in _sv['floors'][_lv0['template']]['rooms']], [])[0])
-_union = P.plate_rect([r['rect'] for r in _sv['floors'][_lv1['template']]['rooms']], None)['rectangles']
+    holes0 == [] and exact_coverage([list(b['rect']) for b in cap0.slabs('F0')], to_wall_faces(_sv, _sv['floors'][_lv0['template']]['rooms']), [])[0])
+_union = P.plate_rect(to_wall_faces(_sv, _sv['floors'][_lv1['template']]['rooms']), None)['rectangles']
 _direct = [strip for rect in _union for strip in P.slab_strips(*rect, holes)]
 _emit = [[b['rect'][0], b['rect'][1], b['rect'][2], b['rect'][3]] for b in sl]
 # المقارنة على عدد الشرائح وترتيبها وقيمها ضمن 1e-9 — الفرق الوحيد الممكن هو

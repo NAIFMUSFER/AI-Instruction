@@ -222,26 +222,8 @@ class CompactLayout(unittest.TestCase):
             self.assertTrue(all('byteStride' not in view for view in document['bufferViews']))
             self.assertTrue(all('byteOffset' not in accessor for accessor in document['accessors']))
             self.assertEqual({a['componentType'] for a in document['accessors']}, {5126, 5125})
-        # The committed 2026-11-10 delivery file was compiled before this layout existed:
-        # the legacy layout still writes its buffer, views, accessors and meshes exactly.
-        # (If the compiler's own parts for this warehouse change on purpose one day, this
-        # comparison goes with the committed file; the layout checks above stay.)
-        committed = json.loads((ROOT / 'docs/delivery/2026-11-10/fixtures/warehouse.gltf').read_text(encoding='utf-8'))
-        # FB-01 gave the fixture's storage a staff exit (the interim exit gate); the
-        # committed file is the warehouse as delivered on 2026-11-10, without it.
-        delivered = fixtures()['warehouse']
-        for room in delivered['floors']['ground']['rooms']:
-            room['doors'] = [d for d in room['doors'] if d['id'] != 'staff_exit']
-        fresh = compiled(delivered, 'legacy', self.directory.name, 'warehouse-as-delivered')[1]
-        self.assertEqual([node['name'] for node in committed['nodes']], [node['name'] for node in fresh['nodes']])
-        # 2026-12-23: a warehouse's outside walls are drawn in one finish, no longer tinted by the
-        # use of the room behind them: the walls' colours changed on purpose, their geometry did not.
-        for document in (committed, fresh):
-            for mesh in document['meshes']:
-                for primitive in mesh['primitives']:
-                    primitive.pop('material')
-        for key in ('meshes', 'accessors', 'bufferViews', 'buffers'):
-            self.assertEqual(committed[key], fresh[key], key)
+        # (The comparison with the warehouse file delivered on 2026-11-10 ended on 2026-12-25, when
+        # the floor plates reached the outer faces of the walls: the parts changed on purpose.)
 
     def test_environment_switch_and_default(self):
         model = repeated_building()

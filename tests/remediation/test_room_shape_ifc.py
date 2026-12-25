@@ -42,7 +42,7 @@ import acs_room_shape as RS  # noqa: E402
 import plan_determinism as BI  # noqa: E402
 from acs_plan_bridge import existing_geometry_verifier  # noqa: E402
 from acs_plan_lock_binding import PlanLockWorkspace  # noqa: E402
-from room_shape_fixture import T, plain, shaped_building  # noqa: E402
+from room_shape_fixture import T, ground_plate_area, plain, shaped_building  # noqa: E402
 from tools.acs_plan_ifc_export import export_approved_ifc  # noqa: E402
 
 try:
@@ -285,11 +285,8 @@ class ShapedIfcRead(unittest.TestCase):
         ground = [s for s in self.f.by_type("IfcSlab") if s.Name.startswith("bld_0.flr_0.")]
         self.assertEqual(len(ground), 1)
         got = self.top_area(*self.shape(ground[0]))
-        g = self.model["floors"]["g"]["rooms"]
-        solid = sum(c["size"] ** 2 / 2.0 for r in g for c in r.get("chamfers", [])
-                    if c["corner"] in RS.solid_corners(r, [o for o in g if o is not r]))
-        want = sum(RS.area_parts(r)["total"] for r in g) + solid
-        self.assertLess(abs(got - want) / want, 0.005, (got, want))
+        want = ground_plate_area()
+        self.assertLess(abs(got - want) / want, 0.0005, (got, want))
         print("PASS: the IfcSpaces and the ground slab have the outlines' areas (%.3f m2 slab)" % got)
 
     @staticmethod

@@ -470,7 +470,8 @@ class RoofBoundaryRegressions(unittest.TestCase):
             target=os.path.join(folder,'kind.gltf');acs_compiler.compile_building(b,target)
             with open(target) as f:g=json.load(f)
         levels=g['scenes'][0]['extras']['acs_levels']
-        self.assertEqual(levels,[{'index':0,'kind':None,'template':'g','elevation_m':-3.8},
+        # 3 m walls under a roof 8 m up go on up to it: the storey says where its ceiling is.
+        self.assertEqual(levels,[{'index':0,'kind':None,'template':'g','elevation_m':-3.8,'clear_height_m':3.0},
                                  {'index':7,'kind':'roof','template':'g','elevation_m':4.2}])
 
 

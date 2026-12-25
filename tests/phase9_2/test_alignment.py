@@ -365,17 +365,15 @@ _plate_area = sum(float((v[:, 0].max()-v[:, 0].min()) *
                        (v[:, 2].max()-v[:, 2].min())) for v in _plate_parts)
 _courtyard_filled = any(v[:, 0].min() < 3 < v[:, 0].max() and
                         v[:, 2].min() < 3 < v[:, 2].max() for v in _plate_parts)
-chk('the site-wide plate is gone: emitted L-plan slab covers 12 m2 and leaves its recess empty',
-    abs(_plate_area - 12) < 1e-6 and not _courtyard_filled)
+# 12 m2 on the wall lines, out to the outer faces of the 0.2 m walls round 16 m of outline.
+chk('the site-wide plate is gone: emitted L-plan slab covers its rooms to their walls and leaves its recess empty',
+    abs(_plate_area - (12 + 16 * .1 + 4 * .01)) < 1e-5 and not _courtyard_filled)
 chk('the plate extent is computed by the shared contract, not by a second '
     'extent calculator',
-    # Round 5: upper storeys leave a named court (light well) out of the plate
-    # (``plated``, twin of acs_compiler._plated); the extent is still the shared contract's.
-    'pqPlateRect(plateRects(plated(fdef.rooms||[],li)),[0,0,site.w,site.d])' in page
-    and 'const plated=(rooms,li)=>' in page
-    and 'const plateRects=rooms=>rooms.map(r=>{' in page
-    and 'const rc=r.rect;if(!plateOutset' in page
-    and 'const plateOutset=apartmentPlate?Number(def.wall_t)/2:0;' in page
+    # Where a plate lies and is open is storey-geometry.mjs's, the twin of acs_storey_geometry.plate;
+    # the extent of its rooms' rectangles is still the shared contract's.
+    'pqPlateRect(plate.rects,[0,0,site.w,site.d])' in page
+    and 'plate=SG.plate(data,rows,row)' in page
     and P.PLATE_POLICY['extent_source'] == 'plate_rect')
 chk('the plate policy records its predecessor and the reason for the change, '
     'so the convention did not move silently',
