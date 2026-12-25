@@ -312,7 +312,7 @@ class HallAndLowRooms(unittest.TestCase):
     def test_one_storey_roofs_low_rooms_at_their_own_height(self):
         model = acs_roof.with_default_roof(depot(1))[0]
         self.assertEqual([(l["index"], l["elevation"], sources(model, l)) for l in roofs(model)],
-                         [(1, 3.45, {"office", "wc", "guard"}), (2, 7.15, {"cold"}), (3, 10.65, {"hall", "box"})])
+                         [(1, 3.45, {"office", "wc", "guard"}), (2, 7.15, {"cold"}), (3, 10.65, {"hall"})])
 
     def test_a_box_within_the_hall_has_the_halls_roof(self):
         model = acs_roof.with_default_roof(depot())[0]

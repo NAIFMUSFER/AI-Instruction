@@ -46,13 +46,13 @@
    "draw_calls": 90,
    "triangles": 1080,
    "radius": 13.5875,
-   "t_compile": 10,
+   "t_compile": 3,
    "t_bounds": 1,
    "t_camera": 0,
-   "t_frame": 8,
-   "t_frame2": 3,
-   "t_first_visible": 230,
-   "heap_mb": 13,
+   "t_frame": 4,
+   "t_frame2": 1,
+   "t_first_visible": 111,
+   "heap_mb": 14,
    "pixels": {
     "non_bg_pct": 5.67,
     "distinct": 32
@@ -76,28 +76,28 @@
    },
    "runs": [
     {
-     "t_compile": 184,
-     "t_bounds": 7,
+     "t_compile": 69,
+     "t_bounds": 1,
      "t_camera": 0,
-     "t_frame": 8,
-     "t_frame2": 6,
-     "t_first_visible": 593
+     "t_frame": 4,
+     "t_frame2": 1,
+     "t_first_visible": 245
+    },
+    {
+     "t_compile": 3,
+     "t_bounds": 1,
+     "t_camera": 0,
+     "t_frame": 7,
+     "t_frame2": 1,
+     "t_first_visible": 111
     },
     {
      "t_compile": 2,
      "t_bounds": 1,
      "t_camera": 0,
-     "t_frame": 10,
-     "t_frame2": 1,
-     "t_first_visible": 230
-    },
-    {
-     "t_compile": 10,
-     "t_bounds": 1,
-     "t_camera": 0,
-     "t_frame": 2,
-     "t_frame2": 3,
-     "t_first_visible": 156
+     "t_frame": 1,
+     "t_frame2": 2,
+     "t_first_visible": 82
     }
    ],
    "same_scene": true
@@ -111,13 +111,13 @@
    "draw_calls": 1294,
    "triangles": 15528,
    "radius": 31.925,
-   "t_compile": 24,
-   "t_bounds": 13,
+   "t_compile": 9,
+   "t_bounds": 5,
    "t_camera": 0,
    "t_frame": 4,
    "t_frame2": 4,
-   "t_first_visible": 212,
-   "heap_mb": 34,
+   "t_first_visible": 131,
+   "heap_mb": 33,
    "pixels": {
     "non_bg_pct": 4.6,
     "distinct": 39
@@ -148,28 +148,28 @@
    },
    "runs": [
     {
-     "t_compile": 36,
-     "t_bounds": 9,
+     "t_compile": 25,
+     "t_bounds": 5,
+     "t_camera": 0,
+     "t_frame": 6,
+     "t_frame2": 5,
+     "t_first_visible": 131
+    },
+    {
+     "t_compile": 9,
+     "t_bounds": 4,
+     "t_camera": 0,
+     "t_frame": 3,
+     "t_frame2": 2,
+     "t_first_visible": 121
+    },
+    {
+     "t_compile": 5,
+     "t_bounds": 5,
      "t_camera": 0,
      "t_frame": 4,
      "t_frame2": 4,
-     "t_first_visible": 240
-    },
-    {
-     "t_compile": 17,
-     "t_bounds": 14,
-     "t_camera": 0,
-     "t_frame": 8,
-     "t_frame2": 3,
-     "t_first_visible": 198
-    },
-    {
-     "t_compile": 24,
-     "t_bounds": 13,
-     "t_camera": 0,
-     "t_frame": 3,
-     "t_frame2": 4,
-     "t_first_visible": 212
+     "t_first_visible": 152
     }
    ],
    "same_scene": true
@@ -183,13 +183,13 @@
    "draw_calls": 3224,
    "triangles": 38688,
    "radius": 31.925,
-   "t_compile": 26,
-   "t_bounds": 18,
+   "t_compile": 13,
+   "t_bounds": 13,
    "t_camera": 0,
-   "t_frame": 16,
-   "t_frame2": 8,
-   "t_first_visible": 361,
-   "heap_mb": 56,
+   "t_frame": 5,
+   "t_frame2": 3,
+   "t_first_visible": 149,
+   "heap_mb": 59,
    "pixels": {
     "non_bg_pct": 8.1,
     "distinct": 41
@@ -228,28 +228,28 @@
    },
    "runs": [
     {
-     "t_compile": 124,
-     "t_bounds": 39,
+     "t_compile": 34,
+     "t_bounds": 16,
      "t_camera": 0,
-     "t_frame": 16,
-     "t_frame2": 10,
-     "t_first_visible": 448
+     "t_frame": 3,
+     "t_frame2": 3,
+     "t_first_visible": 167
     },
     {
-     "t_compile": 18,
-     "t_bounds": 18,
-     "t_camera": 0,
-     "t_frame": 26,
-     "t_frame2": 8,
-     "t_first_visible": 361
-    },
-    {
-     "t_compile": 26,
+     "t_compile": 13,
      "t_bounds": 13,
      "t_camera": 0,
-     "t_frame": 8,
-     "t_frame2": 5,
-     "t_first_visible": 345
+     "t_frame": 6,
+     "t_frame2": 3,
+     "t_first_visible": 149
+    },
+    {
+     "t_compile": 9,
+     "t_bounds": 9,
+     "t_camera": 0,
+     "t_frame": 5,
+     "t_frame2": 2,
+     "t_first_visible": 146
     }
    ],
    "same_scene": true
@@ -263,13 +263,13 @@
    "draw_calls": 17768,
    "triangles": 213216,
    "radius": 31.925,
-   "t_compile": 96,
-   "t_bounds": 241,
+   "t_compile": 48,
+   "t_bounds": 95,
    "t_camera": 0,
-   "t_frame": 44,
-   "t_frame2": 30,
-   "t_first_visible": 863,
-   "heap_mb": 55,
+   "t_frame": 23,
+   "t_frame2": 10,
+   "t_first_visible": 403,
+   "heap_mb": 61,
    "pixels": {
     "non_bg_pct": 20.94,
     "distinct": 49
@@ -308,28 +308,28 @@
    },
    "runs": [
     {
-     "t_compile": 62,
-     "t_bounds": 262,
+     "t_compile": 52,
+     "t_bounds": 131,
      "t_camera": 0,
-     "t_frame": 56,
-     "t_frame2": 44,
-     "t_first_visible": 935
+     "t_frame": 23,
+     "t_frame2": 10,
+     "t_first_visible": 403
     },
     {
-     "t_compile": 112,
-     "t_bounds": 241,
+     "t_compile": 48,
+     "t_bounds": 95,
      "t_camera": 0,
-     "t_frame": 44,
-     "t_frame2": 30,
-     "t_first_visible": 863
+     "t_frame": 23,
+     "t_frame2": 10,
+     "t_first_visible": 433
     },
     {
-     "t_compile": 96,
-     "t_bounds": 167,
+     "t_compile": 24,
+     "t_bounds": 64,
      "t_camera": 0,
-     "t_frame": 41,
-     "t_frame2": 26,
-     "t_first_visible": 702
+     "t_frame": 17,
+     "t_frame2": 19,
+     "t_first_visible": 371
     }
    ],
    "same_scene": true
@@ -343,13 +343,13 @@
    "draw_calls": 50594,
    "triangles": 607128,
    "radius": 52.925,
-   "t_compile": 449,
-   "t_bounds": 159,
+   "t_compile": 287,
+   "t_bounds": 163,
    "t_camera": 0,
-   "t_frame": 91,
-   "t_frame2": 70,
-   "t_first_visible": 1617,
-   "heap_mb": 149,
+   "t_frame": 64,
+   "t_frame2": 49,
+   "t_first_visible": 956,
+   "heap_mb": 145,
    "pixels": {
     "non_bg_pct": 17.18,
     "distinct": 51
@@ -393,28 +393,28 @@
    },
    "runs": [
     {
-     "t_compile": 449,
-     "t_bounds": 104,
+     "t_compile": 213,
+     "t_bounds": 163,
      "t_camera": 0,
-     "t_frame": 86,
-     "t_frame2": 63,
-     "t_first_visible": 1409
+     "t_frame": 51,
+     "t_frame2": 52,
+     "t_first_visible": 929
     },
     {
-     "t_compile": 351,
-     "t_bounds": 159,
+     "t_compile": 287,
+     "t_bounds": 137,
      "t_camera": 0,
-     "t_frame": 91,
-     "t_frame2": 84,
-     "t_first_visible": 1617
+     "t_frame": 68,
+     "t_frame2": 49,
+     "t_first_visible": 956
     },
     {
-     "t_compile": 558,
-     "t_bounds": 349,
+     "t_compile": 347,
+     "t_bounds": 213,
      "t_camera": 0,
-     "t_frame": 130,
-     "t_frame2": 70,
-     "t_first_visible": 2019
+     "t_frame": 64,
+     "t_frame2": 30,
+     "t_first_visible": 1171
     }
    ],
    "same_scene": true
@@ -428,12 +428,12 @@
    "draw_calls": 90,
    "triangles": 1080,
    "radius": 13.5875,
-   "t_compile": 6,
+   "t_compile": 7,
    "t_bounds": 0,
    "t_camera": 0,
    "t_frame": 2,
-   "t_frame2": 6,
-   "t_first_visible": 108,
+   "t_frame2": 0,
+   "t_first_visible": 47,
    "heap_mb": 32,
    "pixels": {
     "non_bg_pct": 4.25,
@@ -458,28 +458,28 @@
    },
    "runs": [
     {
-     "t_compile": 23,
-     "t_bounds": 1,
+     "t_compile": 3,
+     "t_bounds": 0,
      "t_camera": 0,
-     "t_frame": 4,
-     "t_frame2": 6,
-     "t_first_visible": 109
+     "t_frame": 13,
+     "t_frame2": 0,
+     "t_first_visible": 51
     },
     {
-     "t_compile": 6,
+     "t_compile": 8,
      "t_bounds": 0,
      "t_camera": 0,
      "t_frame": 2,
-     "t_frame2": 6,
-     "t_first_visible": 108
+     "t_frame2": 0,
+     "t_first_visible": 41
     },
     {
-     "t_compile": 1,
+     "t_compile": 7,
      "t_bounds": 0,
      "t_camera": 0,
-     "t_frame": 1,
-     "t_frame2": 7,
-     "t_first_visible": 87
+     "t_frame": 0,
+     "t_frame2": 6,
+     "t_first_visible": 47
     }
    ],
    "same_scene": true
@@ -493,12 +493,12 @@
    "draw_calls": 1294,
    "triangles": 15528,
    "radius": 31.925,
-   "t_compile": 16,
-   "t_bounds": 7,
+   "t_compile": 13,
+   "t_bounds": 5,
    "t_camera": 0,
-   "t_frame": 9,
-   "t_frame2": 9,
-   "t_first_visible": 160,
+   "t_frame": 5,
+   "t_frame2": 2,
+   "t_first_visible": 94,
    "heap_mb": 45,
    "pixels": {
     "non_bg_pct": 4.3,
@@ -530,28 +530,28 @@
    },
    "runs": [
     {
-     "t_compile": 16,
-     "t_bounds": 17,
-     "t_camera": 0,
-     "t_frame": 15,
-     "t_frame2": 9,
-     "t_first_visible": 168
-    },
-    {
      "t_compile": 19,
-     "t_bounds": 7,
-     "t_camera": 0,
-     "t_frame": 9,
-     "t_frame2": 11,
-     "t_first_visible": 160
-    },
-    {
-     "t_compile": 6,
-     "t_bounds": 7,
+     "t_bounds": 41,
      "t_camera": 0,
      "t_frame": 4,
-     "t_frame2": 8,
-     "t_first_visible": 101
+     "t_frame2": 2,
+     "t_first_visible": 121
+    },
+    {
+     "t_compile": 13,
+     "t_bounds": 5,
+     "t_camera": 0,
+     "t_frame": 5,
+     "t_frame2": 2,
+     "t_first_visible": 94
+    },
+    {
+     "t_compile": 9,
+     "t_bounds": 4,
+     "t_camera": 0,
+     "t_frame": 5,
+     "t_frame2": 2,
+     "t_first_visible": 62
     }
    ],
    "same_scene": true
@@ -565,12 +565,12 @@
    "draw_calls": 3224,
    "triangles": 38688,
    "radius": 31.925,
-   "t_compile": 20,
-   "t_bounds": 10,
+   "t_compile": 12,
+   "t_bounds": 11,
    "t_camera": 0,
-   "t_frame": 10,
-   "t_frame2": 8,
-   "t_first_visible": 195,
+   "t_frame": 6,
+   "t_frame2": 4,
+   "t_first_visible": 116,
    "heap_mb": 27,
    "pixels": {
     "non_bg_pct": 7.58,
@@ -610,28 +610,28 @@
    },
    "runs": [
     {
-     "t_compile": 33,
+     "t_compile": 21,
      "t_bounds": 21,
      "t_camera": 0,
-     "t_frame": 27,
-     "t_frame2": 8,
-     "t_first_visible": 195
+     "t_frame": 6,
+     "t_frame2": 4,
+     "t_first_visible": 126
     },
     {
-     "t_compile": 15,
-     "t_bounds": 10,
-     "t_camera": 0,
-     "t_frame": 10,
-     "t_frame2": 7,
-     "t_first_visible": 184
-    },
-    {
-     "t_compile": 20,
-     "t_bounds": 10,
+     "t_compile": 8,
+     "t_bounds": 8,
      "t_camera": 0,
      "t_frame": 8,
-     "t_frame2": 14,
-     "t_first_visible": 196
+     "t_frame2": 4,
+     "t_first_visible": 89
+    },
+    {
+     "t_compile": 12,
+     "t_bounds": 11,
+     "t_camera": 0,
+     "t_frame": 4,
+     "t_frame2": 11,
+     "t_first_visible": 116
     }
    ],
    "same_scene": true
@@ -645,12 +645,12 @@
    "draw_calls": 17768,
    "triangles": 213216,
    "radius": 31.925,
-   "t_compile": 97,
-   "t_bounds": 131,
+   "t_compile": 89,
+   "t_bounds": 114,
    "t_camera": 0,
-   "t_frame": 28,
-   "t_frame2": 23,
-   "t_first_visible": 503,
+   "t_frame": 25,
+   "t_frame2": 29,
+   "t_first_visible": 399,
    "heap_mb": 50,
    "pixels": {
     "non_bg_pct": 18.81,
@@ -690,28 +690,28 @@
    },
    "runs": [
     {
-     "t_compile": 52,
-     "t_bounds": 131,
+     "t_compile": 59,
+     "t_bounds": 180,
      "t_camera": 0,
-     "t_frame": 28,
-     "t_frame2": 22,
-     "t_first_visible": 420
+     "t_frame": 33,
+     "t_frame2": 29,
+     "t_first_visible": 553
     },
     {
-     "t_compile": 100,
-     "t_bounds": 101,
+     "t_compile": 89,
+     "t_bounds": 79,
      "t_camera": 0,
      "t_frame": 19,
-     "t_frame2": 23,
-     "t_first_visible": 503
+     "t_frame2": 37,
+     "t_first_visible": 383
     },
     {
-     "t_compile": 97,
-     "t_bounds": 166,
+     "t_compile": 93,
+     "t_bounds": 114,
      "t_camera": 0,
-     "t_frame": 42,
-     "t_frame2": 41,
-     "t_first_visible": 545
+     "t_frame": 25,
+     "t_frame2": 27,
+     "t_first_visible": 399
     }
    ],
    "same_scene": true
@@ -725,13 +725,13 @@
    "draw_calls": 50594,
    "triangles": 607128,
    "radius": 52.925,
-   "t_compile": 268,
-   "t_bounds": 142,
+   "t_compile": 250,
+   "t_bounds": 144,
    "t_camera": 0,
-   "t_frame": 52,
+   "t_frame": 51,
    "t_frame2": 52,
-   "t_first_visible": 789,
-   "heap_mb": 84,
+   "t_first_visible": 830,
+   "heap_mb": 82,
    "pixels": {
     "non_bg_pct": 14.58,
     "distinct": 51
@@ -775,28 +775,28 @@
    },
    "runs": [
     {
-     "t_compile": 493,
-     "t_bounds": 182,
+     "t_compile": 250,
+     "t_bounds": 262,
      "t_camera": 0,
-     "t_frame": 80,
-     "t_frame2": 32,
-     "t_first_visible": 1019
+     "t_frame": 49,
+     "t_frame2": 51,
+     "t_first_visible": 888
     },
     {
-     "t_compile": 195,
-     "t_bounds": 142,
+     "t_compile": 313,
+     "t_bounds": 137,
      "t_camera": 0,
-     "t_frame": 32,
-     "t_frame2": 52,
-     "t_first_visible": 679
-    },
-    {
-     "t_compile": 268,
-     "t_bounds": 133,
-     "t_camera": 0,
-     "t_frame": 52,
+     "t_frame": 71,
      "t_frame2": 54,
-     "t_first_visible": 789
+     "t_first_visible": 830
+    },
+    {
+     "t_compile": 218,
+     "t_bounds": 144,
+     "t_camera": 0,
+     "t_frame": 51,
+     "t_frame2": 52,
+     "t_first_visible": 748
     }
    ],
    "same_scene": true
@@ -813,10 +813,10 @@
    "t_compile": 1,
    "t_bounds": 0,
    "t_camera": 0,
-   "t_frame": 1,
+   "t_frame": 4,
    "t_frame2": 1,
-   "t_first_visible": 108,
-   "heap_mb": 194,
+   "t_first_visible": 74,
+   "heap_mb": 199,
    "pixels": {
     "non_bg_pct": 6.39,
     "distinct": 31
@@ -845,23 +845,23 @@
      "t_camera": 0,
      "t_frame": 1,
      "t_frame2": 1,
-     "t_first_visible": 108
-    },
-    {
-     "t_compile": 1,
-     "t_bounds": 0,
-     "t_camera": 1,
-     "t_frame": 1,
-     "t_frame2": 1,
-     "t_first_visible": 110
+     "t_first_visible": 90
     },
     {
      "t_compile": 1,
      "t_bounds": 0,
      "t_camera": 0,
-     "t_frame": 2,
-     "t_frame2": 0,
-     "t_first_visible": 106
+     "t_frame": 4,
+     "t_frame2": 1,
+     "t_first_visible": 74
+    },
+    {
+     "t_compile": 1,
+     "t_bounds": 0,
+     "t_camera": 0,
+     "t_frame": 4,
+     "t_frame2": 1,
+     "t_first_visible": 64
     }
    ],
    "same_scene": true
@@ -878,10 +878,10 @@
    "t_compile": 3,
    "t_bounds": 3,
    "t_camera": 0,
-   "t_frame": 4,
-   "t_frame2": 4,
-   "t_first_visible": 173,
-   "heap_mb": 212,
+   "t_frame": 2,
+   "t_frame2": 1,
+   "t_first_visible": 80,
+   "heap_mb": 218,
    "pixels": {
     "non_bg_pct": 5.88,
     "distinct": 42
@@ -915,25 +915,25 @@
      "t_compile": 3,
      "t_bounds": 3,
      "t_camera": 0,
-     "t_frame": 4,
-     "t_frame2": 7,
-     "t_first_visible": 173
+     "t_frame": 2,
+     "t_frame2": 1,
+     "t_first_visible": 80
+    },
+    {
+     "t_compile": 2,
+     "t_bounds": 2,
+     "t_camera": 0,
+     "t_frame": 1,
+     "t_frame2": 1,
+     "t_first_visible": 77
     },
     {
      "t_compile": 3,
-     "t_bounds": 6,
-     "t_camera": 0,
-     "t_frame": 10,
-     "t_frame2": 4,
-     "t_first_visible": 194
-    },
-    {
-     "t_compile": 6,
      "t_bounds": 3,
      "t_camera": 0,
      "t_frame": 2,
      "t_frame2": 2,
-     "t_first_visible": 126
+     "t_first_visible": 80
     }
    ],
    "same_scene": true
@@ -947,13 +947,13 @@
    "draw_calls": 3224,
    "triangles": 38688,
    "radius": 31.925,
-   "t_compile": 20,
-   "t_bounds": 18,
+   "t_compile": 5,
+   "t_bounds": 7,
    "t_camera": 0,
-   "t_frame": 15,
-   "t_frame2": 8,
-   "t_first_visible": 322,
-   "heap_mb": 226,
+   "t_frame": 3,
+   "t_frame2": 2,
+   "t_first_visible": 98,
+   "heap_mb": 234,
    "pixels": {
     "non_bg_pct": 10.37,
     "distinct": 43
@@ -992,28 +992,28 @@
    },
    "runs": [
     {
-     "t_compile": 9,
-     "t_bounds": 18,
+     "t_compile": 4,
+     "t_bounds": 4,
      "t_camera": 0,
-     "t_frame": 15,
-     "t_frame2": 4,
-     "t_first_visible": 304
+     "t_frame": 2,
+     "t_frame2": 2,
+     "t_first_visible": 95
     },
     {
-     "t_compile": 32,
-     "t_bounds": 17,
+     "t_compile": 5,
+     "t_bounds": 7,
      "t_camera": 0,
-     "t_frame": 15,
-     "t_frame2": 12,
-     "t_first_visible": 420
+     "t_frame": 3,
+     "t_frame2": 3,
+     "t_first_visible": 98
     },
     {
-     "t_compile": 20,
-     "t_bounds": 25,
+     "t_compile": 6,
+     "t_bounds": 7,
      "t_camera": 0,
-     "t_frame": 15,
-     "t_frame2": 8,
-     "t_first_visible": 322
+     "t_frame": 3,
+     "t_frame2": 2,
+     "t_first_visible": 100
     }
    ],
    "same_scene": true
@@ -1027,13 +1027,13 @@
    "draw_calls": 17768,
    "triangles": 213216,
    "radius": 31.925,
-   "t_compile": 74,
-   "t_bounds": 182,
+   "t_compile": 42,
+   "t_bounds": 49,
    "t_camera": 0,
-   "t_frame": 35,
-   "t_frame2": 38,
-   "t_first_visible": 893,
-   "heap_mb": 258,
+   "t_frame": 19,
+   "t_frame2": 18,
+   "t_first_visible": 317,
+   "heap_mb": 266,
    "pixels": {
     "non_bg_pct": 26.31,
     "distinct": 47
@@ -1072,28 +1072,28 @@
    },
    "runs": [
     {
-     "t_compile": 74,
-     "t_bounds": 182,
+     "t_compile": 43,
+     "t_bounds": 49,
      "t_camera": 0,
-     "t_frame": 52,
-     "t_frame2": 38,
-     "t_first_visible": 893
+     "t_frame": 23,
+     "t_frame2": 18,
+     "t_first_visible": 317
     },
     {
-     "t_compile": 23,
-     "t_bounds": 149,
+     "t_compile": 24,
+     "t_bounds": 36,
      "t_camera": 0,
-     "t_frame": 33,
-     "t_frame2": 30,
-     "t_first_visible": 742
+     "t_frame": 19,
+     "t_frame2": 7,
+     "t_first_visible": 299
     },
     {
-     "t_compile": 104,
-     "t_bounds": 261,
+     "t_compile": 42,
+     "t_bounds": 51,
      "t_camera": 0,
-     "t_frame": 35,
-     "t_frame2": 38,
-     "t_first_visible": 919
+     "t_frame": 17,
+     "t_frame2": 19,
+     "t_first_visible": 400
     }
    ],
    "same_scene": true
@@ -1107,13 +1107,13 @@
    "draw_calls": 50594,
    "triangles": 607128,
    "radius": 52.925,
-   "t_compile": 371,
-   "t_bounds": 250,
+   "t_compile": 182,
+   "t_bounds": 117,
    "t_camera": 0,
-   "t_frame": 83,
-   "t_frame2": 60,
-   "t_first_visible": 1381,
-   "heap_mb": 139,
+   "t_frame": 49,
+   "t_frame2": 52,
+   "t_first_visible": 760,
+   "heap_mb": 107,
    "pixels": {
     "non_bg_pct": 20.84,
     "distinct": 50
@@ -1157,28 +1157,28 @@
    },
    "runs": [
     {
-     "t_compile": 358,
-     "t_bounds": 250,
+     "t_compile": 182,
+     "t_bounds": 121,
      "t_camera": 0,
-     "t_frame": 75,
-     "t_frame2": 78,
-     "t_first_visible": 1381
+     "t_frame": 84,
+     "t_frame2": 57,
+     "t_first_visible": 864
     },
     {
-     "t_compile": 371,
-     "t_bounds": 454,
+     "t_compile": 271,
+     "t_bounds": 117,
      "t_camera": 0,
-     "t_frame": 118,
-     "t_frame2": 53,
-     "t_first_visible": 1643
+     "t_frame": 49,
+     "t_frame2": 52,
+     "t_first_visible": 760
     },
     {
-     "t_compile": 420,
-     "t_bounds": 213,
+     "t_compile": 182,
+     "t_bounds": 106,
      "t_camera": 0,
-     "t_frame": 83,
-     "t_frame2": 60,
-     "t_first_visible": 1292
+     "t_frame": 49,
+     "t_frame2": 36,
+     "t_first_visible": 722
     }
    ],
    "same_scene": true
