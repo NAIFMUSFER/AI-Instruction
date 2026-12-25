@@ -678,7 +678,16 @@ script that builds building.json, report.md, program.json, checks.json alike).
 meta.room_sizes lists every room whose size the owner stated, one entry per
 room; "proposed" is null when the stated size is kept.
 x runs west to east, z runs north to south; rect is the room's north-west corner
-plus its width (x) and depth (z). Rooms of a floor never overlap. A door on an
+plus its width (x) and depth (z). Rooms of a floor never overlap. A room taller
+than the others (a production or storage hall beside offices on two storeys, a
+double-height lobby) states its own "wall_h" in metres and nothing is planned over
+it on the storeys it rises through. The ground floor is level +0.00. When it stands
+above the yard (a raised loading dock, an entrance reached by steps) state the yard
+in site.ground_level_m (-1.20 for a 1.20 m dock) and draw what climbs to the floor as
+site features of kind "ramp" or "steps" with "rect", "from", "to" (metres) and
+"direction": "N|S|E|W", the way up, and a landing of kind "paving" with "elev": 0.
+Never leave a height or a level in words only: the drawings and the 3D show what the
+model states. A door on an
 edge shared with another room connects the two rooms; a door on an exterior edge
 opens outside. An opening drawn without a door (an open passage or arch, «فتحة»)
 is a door item with "kind": "opening": it cuts the wall and gets no door leaf. A

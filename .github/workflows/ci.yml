@@ -186,6 +186,7 @@ jobs:
                    tests/remediation/test_fb12_stairs.py \
                    tests/remediation/test_fb13_lifts_voids.py \
                    tests/remediation/test_designer_stair_doors.py \
+                   tests/remediation/test_stated_heights.py \
                    tests/remediation/test_fb15_quickgen_honest.py \
                    tests/remediation/test_fb35_self_healing.py \
                    tests/remediation/test_villa_basement_review.py \
