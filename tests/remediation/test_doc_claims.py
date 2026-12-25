@@ -156,6 +156,31 @@ class FixWritesOnlyDiscoveredSpans(unittest.TestCase):
             self.assertEqual(doc.read_text(), 'tests/suite.py (3 assertions)\n')
 
 
+class RepairDocs(unittest.TestCase):
+    """README, CLAUDE.md, the runbook and the status page name files a repairer opens."""
+
+    def test_every_file_they_name_exists(self):
+        self.assertEqual(claims.missing_files(), [])
+
+    def test_a_name_that_is_gone_is_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'tools').mkdir()
+            Path(tmp, 'acs_here.py').write_text('')
+            Path(tmp, 'README.md').write_text(
+                '`acs_here.py` `acs_gone.py` `tools/gone.py` `tools/*.py` `some words/here`\n'
+                '[map](docs/gone.md) [site](https://example.com/x)\n')
+            self.assertEqual(claims.missing_files(tmp),
+                             [('README.md', name) for name in
+                              ('acs_gone.py', 'tools/gone.py', 'tools/*.py', 'docs/gone.md')])
+
+    def test_the_state_block_is_checked_when_no_count_is_written_anywhere(self):
+        with mock.patch.object(claims, 'discover', return_value=[]), \
+                mock.patch.object(claims, 'missing_files', return_value=[]), \
+                mock.patch.object(claims, 'check_state', return_value=(False, 'stale')), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(claims.main([]), 1)
+
+
 class RunnerIntegration(unittest.TestCase):
     def invoke(self, check, target_exit=0, guard_exit=0):
         with tempfile.TemporaryDirectory() as tmp:

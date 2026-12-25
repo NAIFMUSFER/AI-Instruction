@@ -1,14 +1,21 @@
 # AI Construction Studio (ACS)
 
-> Current connected workspace: [release and acceptance notes](docs/audits/2026-09-13-connected-workspace.md).
-> Earlier auth release: [PR94 review](docs/audits/2026-09-13-product-readiness.md).
-> The phase measurements below are historical evidence; they do not establish
-> completion of every item in Design Pipeline v2.
+This file says what the system is and where each thing lives. It holds no counts,
+no list of routes or modules and no list of open issues: a copy of those here is
+wrong by the next month. They are read where they are kept:
 
-> Every claim in this file was checked against the code in this repository on the
-> branch `remediation/production-trust`. Anything that cannot be executed inside
-> this sandbox is marked **NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED** rather
-> than asserted.
+| Question | Read |
+| --- | --- |
+| Working rules, layout, how to run a test | [`CLAUDE.md`](CLAUDE.md) |
+| Something is broken in production | [`docs/RUNBOOK.md`](docs/RUNBOOK.md) (Arabic) |
+| What is known to be wrong or limited | [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) |
+| Which tests guard a pull request | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
+| What production is set to | [`render.yaml`](render.yaml), [`netlify.toml`](netlify.toml) |
+| What the server answers | `/openapi.json` of the running server, and `GET /version` for its commit |
+| What a module does | the first lines of the module itself |
+
+`tools/check_doc_claims.py`, run by CI, fails when a file named in this README,
+in the runbook or in `CLAUDE.md` no longer exists.
 
 ---
 
@@ -26,12 +33,13 @@ fire-and-life-safety topology, a visual scene, a walkable runtime scene,
 documentation sheets, and an IFC4 exchange file. No downstream layer writes back
 into the model.
 
-The product is **bilingual Arabic/English**, weighted towards Arabic:
+The product speaks Arabic:
 
-- The studio UI (`public/index.html`) is Arabic and right-to-left
-  (`<html lang="ar" dir="rtl">`), with English used for product names, technical
-  identifiers and some embedded blocks (`lang="en"` appears in the page).
-- All source comments and module docstrings are Arabic.
+- The page (`public/index.html`) is Arabic and right-to-left
+  (`<html lang="ar" dir="rtl">`), with English used for product names and technical
+  identifiers. Every message a user can see is plain Arabic.
+- Source comments and module docstrings are Arabic in older modules and English
+  in newer ones.
 - Model identifiers, JSON keys, API field names, error codes and log fields are
   English and ASCII.
 - Descriptions submitted for generation may be Arabic or English.
@@ -52,196 +60,129 @@ suites check parts of the wording and of the code paths, not every case.
 
 ### How a signed-in design is made
 
-A signed-in member's design comes from one of two paths. Both are saved through
+A signed-in member's design comes from one of three paths. All are saved through
 the same step, `acs_workspace_service._admit_generated`: the same plot rules,
 the same geometry review and the same requirement rows apply before a version
 is saved.
 
-- **The AI designer** (main path): `acs_agent_designer.py` runs a managed agent
-  session that returns plans, sections, a 3D model and a Building JSON;
-  `acs_designer_workspace.py` admits the result into the workspace. Its limits
-  live in code and in `render.yaml`:
-  - designs per account in the free trial (`PER_ACCOUNT` in
-    `acs_designer_workspace.py`, counted from `TRIAL_SINCE`);
-  - one spending cap for all accounts together over 24 hours
-    (`ACS_DESIGNER_DAILY_CAP_CENTS`; the code default is USD 40, and the live
-    service sets its own value);
-  - the owner and QA accounts listed in `ACS_DESIGNER_USER_IDS` are not counted.
+- **The full design, asked as one request.** `acs_openai_design.services` lists
+  which of the two text services are asked, and in what order, by the building
+  type (`SECOND_TYPES`). When none of them can start it, the agent session draws
+  it.
+- **The full design, as an agent session** (`acs_agent_designer.py`): the older
+  and slower path, used for an uploaded plan and when the first path cannot be
+  used. `acs_designer_workspace.py` admits either result into the workspace and
+  owns the limits: free designs per account (`PER_ACCOUNT`, counted from
+  `TRIAL_SINCE`), one spending cap for all accounts together over 24 hours
+  (`ACS_DESIGNER_DAILY_CAP_CENTS`), and the owner and QA accounts in
+  `ACS_DESIGNER_USER_IDS`, which are not counted.
 - **The quick generator** (advanced section): `acs_workspace_service.py` asks a
   language model for a layout, openings and repairs, with the hourly and daily
   limits of `acs_rate_limit.py` (`ACS_RL_*` in `render.yaml`).
 
-Ready examples (apartments, pool villa, food store) open without a paid call
-and are not counted. Incidents, rollback and restore are in
-[`docs/RUNBOOK.md`](docs/RUNBOOK.md).
+Every paid request is booked first in the spend ledger (`acs_spend_ledger.py`,
+`supabase/migrations/`). Ready examples open without a paid call and are not
+counted. Which company receives what is said to customers in
+`public/privacy.html`, and `tests/remediation/test_privacy_statements.py` holds
+that page to the code.
 
 ---
 
-## 2. Current maturity / status
+## 2. Current status
 
-| Aspect | State |
-| --- | --- |
-| Stage | Working system under active remediation, not a released product. |
-| Branch | `main`; releases must pass CI before deployment. |
-| Backend | FastAPI service, deployed as a Docker image (Render blueprint present). |
-| Frontend | Single static page published by Netlify. |
-| Authentication | Supabase Auth gateway, session refresh, verified project selection, confirmation resend and password recovery/update. Name-only development entry is restricted to localhost. |
-| Persistence | The authenticated connected workspace saves canonical revisions, requirements, locks and approval receipts in Supabase. An unsent brief draft stays on the current device. Legacy studio backups remain separate. |
-| Test material | 10 phase/remediation suite runners, plus deployment and security verifiers (§14). |
-| Known open issues | 9 tracked items in `KNOWN-ISSUES.md`, summarised in §19. |
-
-Verified in this sandbox during this work:
-
-- `sh tests/deploy/verify_deploy.sh` → `DEPLOY VERIFICATION: 429 passed, 0 failed`.
-- `python3 tests/security/test_security.py` → `BACKEND/CONFIG SECURITY: 365 passed, 0 failed`.
-- `python3 tests/remediation/test_build_metadata.py` → `BUILD METADATA: 93 passed, 0 failed`.
-
-Not verified here: anything requiring the network, a browser with a real WebGL
-context, an Anthropic API key, or a Redis server. See §19 and §20.
+A working product, in service at the address in §15, for concept design only. A
+visitor uses it without an account and keeps the draft in the browser; a
+signed-in member's projects, versions, requirements and approvals are kept in
+Supabase. [`docs/CURRENT-STATUS.md`](docs/CURRENT-STATUS.md) says what each kind
+of evidence covers.
 
 ---
 
-## 3. Architecture diagram
+## 3. Architecture
 
 ```mermaid
 flowchart TD
-  U["User · Arabic RTL studio"] --> IDX["public/index.html"]
-  IDX -->|"HTTPS POST /v1/*"| API["acs_understand_api.py · FastAPI"]
+  U["User"] --> PAGE["public/ on Netlify: static page"]
+  PAGE -->|"/v1/auth/*"| GW["acs_auth_gateway.py"]
+  PAGE -->|"/v1/projects/*"| WS["acs_workspace_http.py"]
+  PAGE -->|"/v1/understand, /v1/edit"| API["acs_understand_api.py"]
 
-  subgraph Netlify["Netlify · static frontend"]
-    IDX
-    VEN["public/vendor · build time only"]
-    IDX -.-> VEN
+  subgraph Render["Render: one FastAPI service (Dockerfile)"]
+    GW
+    WS --> SVC["acs_workspace_service.py"]
+    WS --> DW["acs_designer_workspace.py"]
+    API --> UND["acs_understand.py"]
+    SVC --> ADMIT["_admit_generated: plot rules, review, requirements"]
+    DW --> ADMIT
+    ADMIT --> STORE["acs_supabase_plan_store.py"]
   end
 
-  subgraph Render["Render · Docker backend"]
-    API --> GATE["Rate limit · upload gate · logging"]
-    GATE --> UND["acs_understand.py"]
-    UND --> LLM["Anthropic API"]
-    LLM --> UND
-    UND --> MODEL["Building JSON · canonical model"]
-  end
-
-  MODEL --> AUTH["acs_authoring.py · commit transaction"]
-  AUTH --> REV["Revision · audit log"]
-  MODEL --> EA["acs_engineering_authority.py · proposals only"]
-  EA --> AUTH
-
-  MODEL --> DISC["Discipline layers"]
-  DISC --> ARCH["acs_arch"]
-  DISC --> STR["acs_struct"]
-  DISC --> MEP["acs_mep"]
-  DISC --> FLS["acs_fls"]
-
-  ARCH --> VIS["acs_visual · scene"]
-  STR --> VIS
-  MEP --> VIS
-  FLS --> VIS
-
-  VIS --> RUN["acs_runtime · walkthrough"]
-  VIS --> REND["acs_render · presentation"]
-  REND --> PBR["acs_pbr · acs_archdetail"]
-  VIS --> DOCS["acs_docs · sheets"]
-  MODEL --> BIM["acs_bim · IFC4"]
-
-  RUN --> IDX
-  REND --> IDX
-  DOCS --> IDX
-  BIM --> IDX
+  GW --> SB["Supabase: accounts, projects, versions, jobs, files"]
+  STORE --> SB
+  DW --> LLM["Two text services: acs_openai_design.py picks the first"]
+  SVC --> LLM
+  UND --> LLM
 ```
 
-Two rules the diagram encodes and the code enforces: the arrow into the canonical
-model exists only through `acs_authoring.commit_transaction`, and every arrow out
-of it is read-only.
+The visitor's studio runs in the browser alone: `public/app/ui/local-studio-entry.mjs`
+loads it, and its engines are browser mirrors of the Python modules (§4).
 
 ---
 
-## 4. Frontend architecture
+## 4. Frontend
 
-`public/index.html` is a shell: markup, one inline import map, two stylesheet
-links, six classic boot scripts and one module entry. The connected cloud
-workspace, shared packet validator and approved viewer load through `app/main.js`
-and follow the same dependency-graph checks as the studio. It contains no executable inline
-JavaScript, no `<style>` block and no `style=` attribute — that is what allows the
-strict CSP in §16.
+`public/index.html` is a shell: markup, one inline import map, classic boot
+scripts and one module entry. It has no executable inline JavaScript, no
+`<style>` block and no `style=` attribute; the strict policy in §16 depends on
+that.
 
-```
-HTML shell  →  boot scripts (classic, run before modules)
-                 boot/api-base.js       the single API origin and the official site origin
-                 boot/build-info.js     window.ACS_BUILD_INFO (stamped at deploy)
-                 boot/engine-guard.js   window.ACS init, login gate, 12 s engine warning
-                 boot/debug-toggle.js   ?debug=1 counter
-                 boot/a11y-baseline.js  ARIA sync, focus trap — deliberately not a module
-                 boot/style-bridge.js   CSP-compatible dynamic geometry styling
-            →  app/main.js  (module entry — imports in evaluation order)
-                 shared-state.js   __ACS_SHARED · 8 bindings written across modules
-                 late-bindings.js  __ACS_LATE  · 20 forward references
-                 core/viewer.js        geometry, materials, Arabic parser, compile()
-                 core/standards.js     rules registry, ingest, sources, occupancy
-                 core/disciplines.js   architecture, structure, MEP, FLS compilers
-                 generated/*.js        10 browser mirrors, written by tools/build_*.py
-                 render/scene.js       renderer, scene, camera, render loop
-                 ui/workspace-ui-wiring.js
-                 trust/core.js         pure: persistence, error table, idempotency
-                 trust/wiring.js       DOM, IndexedDB, network
-                 core/plan-review-packet.mjs   one shared review validator
-                 ui/approved-viewer.mjs       exact approved glTF, on user request
-                 ui/connected-workspace.mjs   authenticated project lifecycle
-```
+- **Boot scripts** (`public/app/boot/`) run before the modules: the API origin
+  and the official site addresses (`api-base.js`), the build stamp
+  (`build-info.js`), the sign-in gate (`engine-guard.js`), and accessibility and
+  styling helpers.
+- **`public/app/main.js`** is the account route. It is light and loads no 3D.
+- **Three more routes load on demand.** Each is declared in a list that the
+  tests check: the visitor's studio (`tools/frontend_local.txt`), the 3D viewer
+  (`tools/frontend_viewer.txt`) and the optional panels
+  (`tools/frontend_lazy.txt`).
+- **`public/app/generated/`** holds the browser mirrors. `tools/build_*.py`
+  writes them from the Python modules and the `acs_*.json` specs, between
+  markers inside each file (§17).
 
-**Two rules make the split safe, and both are tested** (`tests/remediation/test_module_graph.js`):
+Two rules make the split safe, and `tests/remediation/test_module_graph.js`
+tests both: the first-party import graph has no cycle and every edge points
+backwards in `main.js`'s order (forward references go through
+`late-bindings.js`), and a name assigned from another module lives on
+`shared-state.js`, because an ES import binding is read-only.
 
-1. The first-party import graph is **acyclic**, and every edge points *backwards* in
-   `main.js`'s order — so module evaluation order is exactly the order the code had when
-   it was one file. Forward references go through `late-bindings.js`.
-2. An ES import binding is read-only, so the few names that are *assigned* from another
-   module live on `shared-state.js` instead.
+`tools/frontend_split.js` owns the module wrappers (imports and exports).
 
-The generated mirrors remain authoritative: `tools/build_*.py` read the `acs_*.json`
-specs and splice their block between its markers inside the module file, preserving the
-wrapper byte-for-byte. Running every generator twice leaves `public/` byte-identical.
+---
 
-`tools/frontend_split.js` and `tools/frontend_shell.js` performed the one-time migration
-and are kept as provenance — they parse the source with a real JS parser and generate
-every `import`/`export` from a scope computation, so the split is reproducible and
-reviewable rather than hand-cut.
+## 5. Backend
 
-**Not yet done:** the optional feature panels (BIM, Documentation, PBR, Architectural
-Detail) are still imported eagerly — see KI-12 in `KNOWN-ISSUES.md`.
+`acs_understand_api.py` is the FastAPI application. Three groups of addresses
+answer on it:
 
-## 5. Backend architecture
+- its own routes: health, readiness and version, the owner's `/admin/*`, the
+  visit counter and the older `/v1/understand*` and `/v1/edit` generation routes;
+- the signed-in workspace under `/v1/projects`, served by
+  `acs_workspace_http.py` as middleware, so its addresses are **not** in
+  `app.routes` or `/openapi.json`;
+- sign-in under `/v1/auth`, served by `acs_auth_gateway.py` in the same way.
 
-`acs_understand_api.py` is a FastAPI application. Its transitive import closure —
-computed and asserted by `tests/deploy/verify_deploy.py` — is 15 modules.
+An older generation request passes, in order: the origin allowlist, request
+logging (`acs_logging.py`), rate limiting (`acs_rate_limit.py`), upload checks
+(`acs_upload_security.py`), then a cancellable job (`acs_generation_job.py`)
+that runs `acs_understand.py`, and `acs_validate.py` on the result. A workspace
+job is recorded in the database first and followed by the page.
 
-Routes (all of them; there are no routers and no dynamically added routes):
+Every failure path returns the unified error envelope from `acs_api_errors.py`,
+including the `504 ACS_TIMEOUT` deadline, so a client always receives classified
+JSON rather than a dropped connection.
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| GET | `/` | Liveness stub with the endpoint list. |
-| GET | `/health` | Process liveness plus configuration sufficiency, subsystem health blocks, and a `build` block from `acs_build_info`. Reports `api_key_configured` as a boolean; never the key. |
-| GET | `/version` | Build provenance: `git_sha`, `git_sha_short`, `git_branch`, `built_at`, `provenance_verified`, `schema_versions`. |
-| GET | `/ready` | Readiness, distinct from liveness: key present, model within the allowlist, SDK importable. |
-| POST | `/v1/understand` | Description → Building JSON. Returns a `generation` telemetry block. |
-| POST | `/v1/edit` | Engineer edit of an existing model. |
-| POST | `/v1/understand/image` | Image upload → Building JSON. |
-| POST | `/v1/understand/pdf` | PDF upload → Building JSON. |
-
-Request path, in order: CORS middleware over an explicit origin allowlist →
-structured request logging (`acs_logging`) → rate limiting (`acs_rate_limit`) →
-upload validation for the two upload routes (`acs_upload_security`) → generation
-executed as a cancellable job (`acs_generation_job.run_job`) → `acs_understand`
-→ Anthropic API → validation (`acs_validate`).
-
-Every failure path returns the unified error envelope from `acs_api_errors.py`
-(`ERROR_CONTRACT_VERSION = "acs-error-envelope/1.0.0"`), including the
-`504 ACS_TIMEOUT` deadline case, so a client always receives classified JSON
-rather than a bare connection drop.
-
-Generation budgeting lives in one place: `acs_generation.py` derives every stage
-ceiling from a single declared output budget by fixed shares
-(`plan` 0.50, `detail` 0.75, `repair` 1.00, floor 4000 tokens) instead of five
-independent constants.
+`acs_generation.py` derives every stage ceiling of the older generator from one
+declared output budget.
 
 ---
 
@@ -385,93 +326,26 @@ improvement and is never written back as engineering truth.
 
 ---
 
-## 11. Project structure
+## 11. Finding a module
 
-### `acs_*.py` — 38 canonical modules
+Every `acs_*.py` module at the root starts by saying what it does; list them with
 
-| Module | Role |
-| --- | --- |
-| `acs_api_errors.py` | Unified error envelope and contract version for the API. |
-| `acs_arch.py` | Architectural compiler: semantic model → generic architectural elements (wall, door, window, opening, slab, void, ceiling, roof, stair, lift shaft, core, envelope). |
-| `acs_archdetail.py` | Architectural display fidelity (phase 9.2): detail classification, façade subdivision, cosmetic furnishing and object library, deterministic variation. |
-| `acs_authoring.py` | Controlled authoring and editing — the single mutation path (command → preview → validate → explicit commit → revision). |
-| `acs_bim.py` | BIM exchange: IFC4 / ISO-10303-21 export and real STEP parsing into a staging model. |
-| `acs_build_info.py` | Build provenance: service, version, git SHA, branch, build timestamp, schema versions, `provenance_verified`. |
-| `acs_compiler.py` | Offline geometry compiler: Building JSON → glTF 2.0 with layered node names. Deployed nowhere. |
-| `acs_coord.py` | Cross-discipline coordination and clash detection — detection and tracking only, no auto-fix. |
-| `acs_distance.py` | Real geometric path-distance measurement. |
-| `acs_docs.py` | Construction documentation: views, dimensions, annotations, schedules, quantities, sheets, vector output. |
-| `acs_egress.py` | Egress and evacuation model — topology only, no simulation. |
-| `acs_engineering_approval.py` | Approve or reject an engineering proposal; approval routes only through `commit_transaction`. |
-| `acs_engineering_authority.py` | Engineering-change authority: the change registry, the proposal planner, safe normalisations, model hash. |
-| `acs_fls.py` | Fire and life-safety data model — representation and topology only. |
-| `acs_generation.py` | Single declared output-token budget and generation-strategy contract; derives every stage ceiling. |
-| `acs_generation_job.py` | Generation as a genuinely cancellable job (process executor, capacity, admission, terminate grace). |
-| `acs_ingest.py` | Import of official sources and verification of rule packs. |
-| `acs_layout.py` | Arithmetic resolution of spatial overlaps (no LLM); defaults to proposing, not applying. |
-| `acs_logging.py` | Structured production logging with field redaction. |
-| `acs_mep.py` | Mechanical/electrical/plumbing data model — representation only, no design. |
-| `acs_navigation.py` | Circulation and pathfinding. |
-| `acs_occupancy.py` | Occupancy classification and code context for the project (synthetic classifications only). |
-| `acs_pbr.py` | Visual-quality layer (phase 9.1): PBR materials, lighting, environment, camera profiles, capture data. |
-| `acs_programs.py` | Building-type program registry — the single source of truth for programs. |
-| `acs_project.py` | Project layer adapter: `PROJECT → SITE → BUILDINGS → FLOORS → SPACES`; deep-copies its input. |
-| `acs_rate_limit.py` | Rate limiting with one contract across all server instances: memory or Redis backend, fail-closed by default. |
-| `acs_relations.py` | General relationship graph between elements. |
-| `acs_render.py` | Presentation engine: render requests, cameras, materials, lighting, presentation transforms, 2D drawings. |
-| `acs_revision.py` | Pins every result to the model revision that produced it (canonicalisation + SHA-256). |
-| `acs_rules.py` | Code rules engine — structure only, with no regulatory content. |
-| `acs_runtime.py` | Deterministic interactive runtime and walkthrough — read-only interaction. |
-| `acs_struct.py` | Structural data model — representation only, no design, no loads. |
-| `acs_understand.py` | Understanding layer: natural-language description → Building JSON via the LLM, staged generation, repair rounds. |
-| `acs_understand_api.py` | The FastAPI service: routes, CORS, limits, error handling, job execution. |
-| `acs_upload_security.py` | Upload gate: image / PDF / JSON / DXF validation as a pure framework-free layer. |
-| `acs_validate.py` | Engineering validation and self-repair of the produced model. |
-| `acs_visual.py` | Visual scene derivation — geometry-preserving depiction, nothing more. |
-| `acs_workspace.py` | Derived view models for the product workspace (tree, inspector, issues, coverage, operations). |
+```sh
+python3 -c "import ast,glob; [print(f, '-', (ast.get_docstring(ast.parse(open(f, encoding='utf-8').read())) or '').strip().split(chr(10))[0]) for f in sorted(glob.glob('acs_*.py'))]"
+```
 
-21 companion `acs_*.json` files hold the declarative specs (`acs_arch.json`,
-`acs_rules.json`, `acs_engineering_changes.json`, …). They are data, not code, and
-several are copied verbatim into the browser mirrors.
-
-### `tools/`
-
-Browser-mirror generators (`build_visual_browser.py`, `build_runtime_browser.py`,
-`build_authoring_browser.py`, `build_workspace_ui.py`, `build_render_browser.py`,
-`build_bim_browser.py`, `build_docs_browser.py`, `build_pbr_browser.py`,
-`build_archdetail_browser.py`) and their extracted blocks (`_*_block.js`);
-integrity guards (`check_integration.py`, `check_index_guard.py`,
-`check_api_base.py`, `check_harness_encapsulation.py`); the Netlify build script
-(`netlify-build.sh`) and its offline sibling (`vendor.sh`);
-`dependency_audit.py`; `package_release.sh`; `verify-offline.mjs`;
-`verify-provenance-browser.js`; and `write_build_info.py` (§18).
-
-### `tests/`
-
-| Path | Contents |
-| --- | --- |
-| `tests/phase1` | Gate, P0, provenance, type and XSS checks on the earliest contract. |
-| `tests/phase2` | Per-discipline suites: arch, coord, distance, egress, FLS, ingest, MEP, navigation, occupancy, relations, render, revision, rules, struct — plus fixtures and parity. |
-| `tests/phase3` | Visual layer, adversarial visual cases, dev API, visual performance. |
-| `tests/phase4` | Runtime: collision, immutability, measurement, model regression (golden baseline), navigation, portals, selection, browser parity, benchmarks. |
-| `tests/phase5` | Authoring: commands, transaction, revision, immutability, AI boundary, integration, browser parity, benchmarks. |
-| `tests/phase6` | Workspace: DOM, responsive, security, workflow, walkthrough, parity, screenshots. |
-| `tests/phase7` | Presentation render: targets, security, parity, reference outputs. |
-| `tests/phase8` | BIM: round-trip, large fixtures, parity, reference outputs. |
-| `tests/phase9` | Documentation layer: docs, browser docs, parity, reference outputs. |
-| `tests/phase9_1` | PBR visual quality, reference capture, parity. |
-| `tests/phase9_2` | Architectural fidelity: alignment, archdetail, backend contract, black-viewport, generation budget, live render, parity. Its `run_all.sh` is the broadest single runner. |
-| `tests/security` | `test_security.py` — backend and configuration security assertions over the API module, `netlify.toml`, `Dockerfile`, `render.yaml` and `public/index.html`. |
-| `tests/deploy` | `verify_deploy.sh` / `verify_deploy.py` (deployment content closure), `verify_page_boot.js`, `verify_backend_live.py`, viewport-pixel harness. |
-| `tests/remediation` | Production-trust remediation suites (engineering authority, upload security, rate limiting, generation cancellation, dependency lock, **build metadata**) plus `run_all.sh`. |
-| `tests/remediation_baseline` | Captured baseline logs and environment record from before the remediation. |
-| `tests/lib` | `run.js` — the Node harness used by the JavaScript suites. |
-
-### `public/`
-
-`index.html` (the studio application), `privacy.html` (the public bilingual
-privacy statement), `assets/env` and `assets/materials` (placeholder READMEs),
-`robots.txt` and `sitemap.xml` (§16), and — only after a build — `vendor/`.
+- `acs_workspace_*`, `acs_plan_*`: the signed-in workspace and its stored plans.
+- `acs_validate.py`, `acs_plan_review.py`, `acs_brief_check.py`: the checks a plan
+  passes before it is saved or approved.
+- `acs_agent_designer.py`, `acs_designer_*`, `acs_openai*.py`, `acs_design_*`:
+  the full design.
+- `acs_*.json` beside a module of the same name: its declared data, copied
+  verbatim into the browser mirrors where one exists.
+- `tools/`: `build_*.py` writes generated files, `check_*.py` are gates CI runs,
+  `acs_plan_*.py` compile and export an approved version on the server.
+- `tests/remediation/` holds the suites that guard the product today;
+  `tests/phase*/` the older suites of each layer; `tests/deploy/` the deployment
+  checks; `tests/production/` the live checks (§20).
 
 ---
 
@@ -509,15 +383,18 @@ bare checkout, not a defect.
 
 ## 13. Environment variables
 
-Defaults below are the ones in the code, read from the modules rather than
-assumed. A blank default means the variable is unset by default and the code
-treats it as absent.
+The variables that are tuned most, with the default the code uses. Production's
+values are in `render.yaml`; the code reads more than are listed here
+(`grep -rhoE "ACS_[A-Z0-9_]+" acs_*.py | sort -u`). A blank default means the
+variable is unset by default and the code treats it as absent.
 
 ### Secret
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | *(none)* | Anthropic API key. Entered in the Render dashboard (`sync: false`). Never in a file, never logged; `/health` reports only whether it is present. |
+| `OPENAI_API_KEY` | *(none)* | Key of the other text service, asked first for readings, written edits and most full designs. Without it the other service does all the work. `/admin/health` (`text_services`) reports whether both are present. |
+| `ACS_TEXT_PROVIDER` | *(none)* | `anthropic` sends every text request to that service: the rollback. Not a secret. |
 
 ### Model and access
 
@@ -660,49 +537,21 @@ production code paths.
 
 ## 14. Running tests
 
-These commands exist in the repository and are the intended entry points:
+`.github/workflows/ci.yml` is the authority: it names every suite a pull request
+must pass, and `tests/remediation/test_audit_every_test_runs.py` fails when a test
+file runs nowhere. `CLAUDE.md` has the exact commands for a Python, a Node and a
+browser suite. In short:
 
 ```sh
-sh tests/phase9_2/run_all.sh                # broadest suite; --browser adds Chromium
-sh tests/phase9_2/run_all.sh --browser
-sh tests/deploy/verify_deploy.sh            # deployment content verification
-sh tests/remediation/run_all.sh             # production-trust remediation suites
-sh tests/remediation/run_all.sh --browser
-python3 tests/security/test_security.py     # backend / configuration security
+ACS_ENV=test PYTHONPATH=.:tests/remediation python3 tests/remediation/test_build_metadata.py
+node tests/remediation/test_module_graph.js
+sh tests/deploy/verify_deploy.sh            # deployment content; also regenerates the browser mirrors
+python3 tests/security/test_security.py     # backend and configuration security
 python3 tools/dependency_audit.py           # offline dependency audit
 ```
 
-Individual remediation suites are plain scripts, not pytest:
-
-```sh
-python3 tests/remediation/test_build_metadata.py
-python3 tests/remediation/test_engineering_authority.py
-```
-
-Conventions used by the runners:
-
-- Exit `0` = pass, exit `1` = real failure.
-- Exit `2` = **NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED**, printed as such
-  and never counted as a pass.
-- Without `--browser`, accessibility and WebGL-performance checks print
-  `NOT VERIFIED — CHROMIUM ENVIRONMENT UNAVAILABLE` and are skipped.
-
-Observed in this sandbox:
-
-- `sh tests/deploy/verify_deploy.sh` → `DEPLOY VERIFICATION: 429 passed, 0 failed`.
-- `python3 tests/security/test_security.py` → `BACKEND/CONFIG SECURITY: 365 passed, 0 failed`.
-- `python3 tests/remediation/test_build_metadata.py` → `BUILD METADATA: 93 passed, 0 failed`.
-- `sh tests/remediation/run_all.sh` does **not** currently complete. The suites
-  that exist all pass — engineering authority 135/0, upload security 191/0, rate
-  limit 120/0, generation cancel 159/0, logging 82/0, privacy boundary 58/0,
-  build metadata 93/0, dependency lock 102/0 — and the runner then stops because
-  `test_plate_extent.py` is missing. Several further suites it invokes
-  (`test_csp.js`, `test_webgl_diagnostics.js`, `test_concurrency.js`,
-  `test_production_error_ui.js`, `test_accessibility.js`, `test_performance.js`)
-  are also referenced but not present in `tests/remediation/` in this checkout.
-  No claim is made here that the remediation suite passes as a whole.
-- `sh tests/phase9_2/run_all.sh` was not executed during this work; its result
-  here is unverified.
+Exit `0` is a pass and `1` a real failure. Exit `2` means **NOT VERIFIED —
+EXTERNAL ENVIRONMENT REQUIRED**: it is printed as such and is never a pass.
 
 ---
 
@@ -721,7 +570,7 @@ build base is the repository root (no `base` is declared). The build script:
      tree, so addon-internal imports resolve;
    - `es-module-shims@1.8.2`;
    - `pdfjs-dist@4.0.379` — module and worker.
-2. Verifies that the 21 required vendored files are present and non-empty, and
+2. Verifies that every required vendored file is present and non-empty, and
    asserts `REVISION = '160'` inside `three.module.js`.
 3. Runs `tools/check_integration.py` (one viewport contract across every layer),
    `tools/check_index_guard.py` (the published page is complete and carries the
@@ -745,6 +594,8 @@ instead of a viewport. This is expected; it is not a broken build.
 - `healthCheckPath: /health`.
 - `ANTHROPIC_API_KEY` is declared `sync: false` — entered by hand in the Render
   dashboard, never in a file.
+- `OPENAI_API_KEY` and the other secrets are declared the same way. The deploy
+  check fails when the code reads a secret that `render.yaml` does not declare.
 - All other values (model, allowlists, rate limits, timeouts, budgets) are set in
   the blueprint so the deployment contract is readable from the file.
 
@@ -756,7 +607,7 @@ uvicorn acs_understand_api:app --host 0.0.0.0 --port ${PORT:-8000}
 ```
 
 `tests/deploy/verify_deploy.py` computes the API's transitive import closure and
-asserts the Dockerfile copies all 15 modules in it, and that no deployed source
+asserts the Dockerfile copies every module in it, and that no deployed source
 imports anything from `tests/`.
 
 The two deployments are joined on each side: the frontend's `CONFIGURED_BASE` /
@@ -779,9 +630,6 @@ sign-in began on; any other request gets `ACS_AUTH_SITE_URL` (default
 backend's CORS refuses it. On such a copy the sign-in screen shows a short
 notice, and Google, email sign-in and sign-up open the sign-in on the primary
 address instead of calling the backend. Guest mode works there unchanged.
-
-**NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED:** no deploy was performed or
-observed from this sandbox. There is no network egress here.
 
 ### Database — Supabase migrations
 
@@ -822,27 +670,13 @@ contains no `"*"`.
 
 ### Content Security Policy
 
-From `netlify.toml`, applied to `/*`, quoted exactly:
-
-```
-default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; worker-src 'self' blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; connect-src 'self' https://acs-engine.onrender.com
-```
-
-The declared reasons for each relaxation, from the comments in that file: all
-runtime libraries are local (`/vendor`), so `script-src` needs no CDN;
-`'unsafe-inline'` and `'unsafe-eval'` cover the inline module and the shim;
-`blob:` in `script-src` is required only by `es-module-shims`, which loads only on
-browsers without native importmap support (iOS Safari < 16.4);
-`worker-src 'self' blob:` is for the local pdf.js worker; `img-src data: blob:`
-is for WebGL textures and captures. COEP is deliberately not set (it breaks
-cross-origin canvas textures).
-
-Alongside it: `Cross-Origin-Opener-Policy: same-origin`,
-`Referrer-Policy: strict-origin-when-cross-origin`,
-`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and a
-`Permissions-Policy` allowing only camera, XR spatial tracking, fullscreen and the
-microphone (for dictation into the description and edit boxes, ui/voice-input.mjs) to
-`self` while disabling geolocation, payment and USB.
+`netlify.toml` declares it for `/*`, with the reason for each source beside it.
+It allows scripts and styles from this site only: no `'unsafe-inline'` and no
+`'unsafe-eval'` (KI-11). The one inline element, the import map, is allowed by
+its hash. `connect-src` names the backend; `tools/check_api_base.py` fails the
+build when it and the page's API origin differ. The other headers in the same
+block (`X-Frame-Options`, `Cross-Origin-Opener-Policy`, `Permissions-Policy` and
+the rest) are read there too.
 
 ### Search-engine exposure
 
@@ -926,9 +760,11 @@ sign-in and sign-up); guest mode stays local to the browser. On the backend,
 and fails closed: production may not run with authentication off, and
 `render.yaml` sets `ACS_AUTH_MODE=oidc` with `ACS_AUTH_PROVIDER=supabase`, which
 verifies the token against the project's `/auth/v1/user`. Authorization lives in
-the database: every one of the 11 ACS tables created by `supabase/migrations/`
-(eight in `public`, three in `acs_private`) has row-level security enabled, and
-project access goes through `acs_project_members`.
+the database: every ACS table created by `supabase/migrations/` has row-level
+security enabled, and project access goes through `acs_project_members`. The
+workspace under `/v1/projects` needs the same verified token. Sign-in itself goes
+through the server (`acs_auth_gateway.py`), which gives each visitor a share of
+the site's allowance, so one visitor cannot use up everybody's.
 
 ---
 
@@ -938,17 +774,17 @@ project access goes through `acs_project_members`.
 
 | Artefact | Regenerate with |
 | --- | --- |
-| The generated browser mirror blocks inside `public/index.html` (delimited by `/* ===== ACS <LAYER> LAYER (generated by tools/build_*.py) ===== */`) | `python3 tools/build_visual_browser.py`, `build_runtime_browser.py`, `build_authoring_browser.py`, `build_workspace_ui.py`, `build_render_browser.py`, `build_bim_browser.py`, `build_docs_browser.py`, `build_pbr_browser.py`, `build_archdetail_browser.py`. `sh tests/deploy/verify_deploy.sh` regenerates six of them as its step 0. |
+| The generated blocks inside the modules of `public/app/` (delimited by `/* ===== ACS <LAYER> LAYER (generated by tools/build_*.py) ===== */`) | the script each file's header names. `sh tests/deploy/verify_deploy.sh` runs them as its step 0 and fails when the committed file differs. |
 | `tools/_visual_api_block.js`, `_visual_renderer_block.js`, `_pbr_bridge_block.js`, `_archdetail_bridge_block.js` | Extracted blocks belonging to the generators above. |
 | `public/vendor/**` | `bash tools/netlify-build.sh` (Netlify) or `sh tools/vendor.sh` (local). Not committed. |
 | `build_info.json` | `python3 tools/write_build_info.py`. Not committed (§18). |
 | `requirements.txt` | Derived from `requirements.in` → `requirements.lock`. Edit `requirements.in`, regenerate the lock on a networked machine with `pip-compile --generate-hashes`, then copy the resolved pins across. `tests/remediation/test_dependency_lock.py` guards the agreement between the three files. |
-| `tests/phase9_1/outputs/reference/`, `tests/phase9_2/outputs/reference/` | Produced by the capture scripts on each run; ignored by git. |
+| The `outputs/reference/` pictures of `tests/phase9_1` and `tests/phase9_2` | Produced by the capture scripts on each run; ignored by git. |
 | `last_llm_response.txt` | Written at runtime by the server when a model reply cannot be parsed. |
 
 **Safe to edit by hand** — everything else: the `acs_*.py` modules, the
 `acs_*.json` specs (the mirrors copy them verbatim, so regenerate the mirrors
-after editing), the non-generated regions of `public/index.html`, `netlify.toml`,
+after editing), `public/index.html` and the hand-written modules of `public/app/`, `netlify.toml`,
 `render.yaml`, `Dockerfile`, `.env.example`, the tests, and the Markdown
 documents.
 
@@ -1051,40 +887,16 @@ reads, and — statically, with `ast` — that `/version` and `/health` exist, t
 
 ## 19. Known limitations
 
-### Open items from `KNOWN-ISSUES.md`
+[`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) is the one list, open and closed; a copy of
+it here went out of date. Three facts that shape every answer about the product:
 
-| Id | Summary |
-| --- | --- |
-| KI-1 | **Automatic engineering changes reported by generation** (semantic, open). Generation reports automatic adjustments — extending the site, changing aisle widths, adding exits, sprinklers, smoke detectors, changing camera counts, resizing zones. The remediation shape (classify every adjustment site as a declared normalisation with provenance, or replace it with an explicit unresolved report) is designed but the audit of every site in the generation path is not complete. |
-| KI-2 | **Live raster verification needs the deployed environment** (environmental). The black-viewport fix is verified by explicit geometry, by a decoded-pixel analyser with positive and negative fixtures, and by a boot harness — but not by the deployed page rendering real pixels, because there is no vendored Three.js and no egress here. |
-| KI-3 | **The site-wide floor plate overhangs smaller buildings** (CLOSED in Phase 10, F-07). Every level plate is now the union of that level's own room footprints, derived through the single shared extent contract `plate_rect` / `pqPlateRect`, with core voids still subtracted and the site rectangle kept only as the declared `SITE_FALLBACK`. The site/ground presentation plane stays separate and site-sized. The convention moved from `PHASE1_SITE_WIDE_PLATE` to `PHASE10_FOOTPRINT_PLATE` and `acs_pbr.PLATE_POLICY` records the previous name, what pinned it and why it changed. The phase-4 golden baseline was regenerated: 39 slab meshes moved, zero non-slab meshes changed, every model hash identical. `alignmentDiagnostics().plate_overhang` now measures the RENDERED plate and raises `ALIGN_ROOF_DETACHED` for any level, not only upper ones. |
-| KI-4 | **The live POST contract cannot be exercised here** (environmental). `pip install fastapi` is blocked, so the `TestClient` section of `tests/phase9_2/test_backend_contract.py` reports NOT VERIFIED, and `tests/deploy/verify_backend_live.py` exits 2. |
-| KI-5 | **A generation abandoned by the 504 deadline keeps running** (open, accepted). `run_bounded` answers `504 ACS_TIMEOUT` with a valid JSON body, but the worker underneath cannot be killed; the model call is still billed and a worker slot stays occupied. Bounded by `ACS_UPSTREAM_TIMEOUT_S` (600 s) being shorter than the request deadline (840 s). |
-| KI-6 | **The live token numbers behind the truncation were never captured** (environmental). With no API key and no provider egress, the failing run's output-token count and thinking-budget share are instrumented (`/v1/understand` returns a `generation` block) rather than measured. |
-| KI-7 | **Stage-1 geometry is authoritative, but the arithmetic autofix still moves rooms afterwards** (open, by design, named deliberately). It sits inside KI-1's scope and is recorded so it is not mistaken for a stage-authority failure. |
-| KI-8 | **The failing live Building JSON was never captured** (environmental). `tests/phase9_2/fixtures/live_large_generated.json` is a *reconstruction* to the reported element census and says so in its own `_provenance` block. The mechanism is proven; that the specific reported model failed for that reason is not. |
-| KI-9 | **The A–J render state matrix is executed, but not in this sandbox** (environmental). `verify_page_boot.js` exits 2 because `public/vendor` is empty. |
-
-### Additional limitations, stated explicitly
-
-- **Redis-backed rate limiting has never been run against a real Redis in this
-  environment.** The Redis backend, its server-side scripted counters and its
-  fail-closed behaviour are exercised only against test doubles.
-  **NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED.**
-- **Live production verification requires network egress**, which this sandbox
-  does not have. No HTTP request to the Netlify site or the Render service was
-  made during this work. **NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED.**
-- **`public/vendor` is build-time only.** It is not committed. A bare checkout
-  served statically shows the 3D-engine banner instead of a viewport, and every
-  Three.js-dependent behaviour is unverifiable in such a checkout.
-- **Guest mode has no account and no server-side persistence.** It works locally
-  in the browser. Signed-in work is stored in Supabase behind authentication and
-  row-level security (§16).
-- **`tests/remediation/run_all.sh` does not currently complete** in this checkout
-  (see §14): one suite fails and several referenced suites do not exist yet.
 - **No regulatory or compliance claim is made anywhere in this system.** The
   rules engine ships without regulatory content and the occupancy
   classifications are synthetic.
+- **A visitor's work stays in the browser.** Signed-in work is stored in
+  Supabase behind authentication and row-level security (§16).
+- **`public/vendor` is build-time only.** A bare checkout served statically shows
+  the 3D-engine notice instead of a viewport.
 
 ---
 
@@ -1093,15 +905,15 @@ reads, and — statically, with `ast` — that `/version` and `/health` exist, t
 The entry point is `tests/production/run_all.sh`, which drives
 `tests/production/verify_live.py`, `tests/production/verify_live_browser.js` and
 `tests/production/validate_evidence.py`. It measures the live deployments, so it
-needs network egress; none of it has been executed from this sandbox.
-**NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED.**
+needs network egress. The workflows named `*published*` and `*production*` under
+`.github/workflows/` run the read-only parts on a schedule or after a push.
 
 ### Targets
 
 | Target | URL | Declared in |
 | --- | --- | --- |
 | Frontend | `https://acscube.com` (primary address; `https://sprightly-selkie-d906c3.netlify.app` serves the same deploy) | `netlify.toml` (publishes `public/`), `.env.example` and `render.yaml` (`ACS_ALLOWED_ORIGINS`), `acs_understand_api._DEFAULT_ORIGIN`, `OFFICIAL_ORIGIN` in `public/app/boot/api-base.js` |
-| Backend | `https://acs-engine.onrender.com` | `render.yaml` (service `acs-engine`, `healthCheckPath: /health`), the CSP `connect-src` in `netlify.toml`, `CONFIGURED_BASE` in `public/index.html` |
+| Backend | `https://acs-engine.onrender.com` | `render.yaml` (service `acs-engine`, `healthCheckPath: /health`), the CSP `connect-src` in `netlify.toml`, `CONFIGURED_BASE` in `public/app/boot/api-base.js` |
 
 ### Procedure
 
@@ -1109,7 +921,7 @@ On a machine with network egress, with the repository checked out at the commit
 you believe is deployed:
 
 ```sh
-sh tests/production/run_all.sh                     # once it exists
+sh tests/production/run_all.sh
 sh tests/production/run_all.sh https://acscube.com
 ```
 
@@ -1133,7 +945,7 @@ What such a run must establish, in this order:
    `/privacy.html` does not.
 4. **Frontend integrity.** The published page is complete and carries every
    generated block (`tools/check_index_guard.py`), `public/vendor` is populated
-   with all 21 required files at the pinned versions, and `three.module.js`
+   with every required file at the pinned versions, and `three.module.js`
    reports `REVISION = '160'`.
 5. **Real pixels.**
    `node tests/deploy/verify_page_boot.js https://acscube.com/`
@@ -1141,7 +953,7 @@ What such a run must establish, in this order:
    A–J render-state matrix (base, PBR off/on, post-processing, arch detail,
    context) for every fixture, calling `ACS.renderDiagnostics()`,
    `ACS.verifyVisibleModel()` and the decoded-RGBA analyser after each
-   transition. This is what closes KI-2 and KI-9.
+   transition.
 6. **The live POST contract.** `python3 tests/deploy/verify_backend_live.py`
    (free, no model call) and, when spending on one generation request is acceptable,
    `python3 tests/deploy/verify_backend_live.py --generation`, which prints the
