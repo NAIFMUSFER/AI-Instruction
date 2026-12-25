@@ -3058,8 +3058,8 @@ def _stair_landing_moves(building, plot, dwelling, locked=(), accept=None):
     plan of test_floor_program had its upper storeys' stair door 0.85-1.75 m along
     the stair's 4.8 m side, 0.38 m past the top riser of the flight going down
     (1.37 m), while the same shared wall had room nearer the landing. Both halves
-    of the doorway (the stair's door and the matching door of the room across)
-    move together, in 5 cm steps, to the nearest position clear of the finding and
+    of the doorway (the stair's door and the matching door of the room across, where
+    that is not an open floor) move together, in 5 cm steps, to the nearest position clear of the finding and
     of the walls' other openings. A move is kept only if no other access, opening,
     zoning or stair finding is new, and ``accept()`` (when given) agrees; a stair
     room or a room across in ``locked`` ((template, id) pairs) is never touched.
@@ -3125,6 +3125,8 @@ def _stair_landing_moves(building, plot, dwelling, locked=(), accept=None):
                 mate = next((d for d in other.get('doors') or [] if isinstance(d, dict)
                              and d.get('edge') == OPPOSITE[side] and isinstance(d.get('offset'), (int, float))
                              and abs(lo2 + d['offset'] - centre) <= EPS + 1e-3), None)
+                if mate is None and other.get('walls') == 'none' and low - EPS <= centre <= high + EPS:
+                    mate = {'offset': centre - lo2}          # an open floor has no wall to carry its half
                 if mate is None:
                     continue
                 taken = (_door_spans(stair, side, skip=door, kinds=('doors', 'windows'))

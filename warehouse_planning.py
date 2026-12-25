@@ -1103,6 +1103,23 @@ def _template_openings(rooms, ground, notes):
     return opened
 
 
+def _one_line(rooms):
+    """Two rooms against one wall end on the same number: 76.691 + 2.085 fell a bit beside
+    78.776, so a corridor's door was not written on the stair behind it (mirror_shared_doors),
+    and nothing slid it off the steps. Changes the rooms' lengths in place, by under a micron."""
+    for axis in (0, 1):
+        starts = sorted({_rect(r)[axis] for r in rooms})
+        for room in rooms:
+            rect = room['rect']
+            line = min(starts, key=lambda v: abs(v - rect[axis] - rect[axis + 2]))
+            if 0 < abs(line - rect[axis] - rect[axis + 2]) <= 1e-6:
+                length = line - rect[axis]
+                for _ in range(4):
+                    if rect[axis] + length != line:
+                        length = math.nextafter(length, math.inf if rect[axis] + length < line else 0.0)
+                rect[axis + 2] = length
+
+
 def place_openings(building):
     """Doors, exits and windows for a generated warehouse (deterministic, free).
 
@@ -1129,6 +1146,7 @@ def place_openings(building):
                 if isinstance(lv, dict) and lv.get('kind') != 'roof' and lv.get('template') in (out.get('floors') or {})]
     for template in dict.fromkeys(occupied):
         rooms = [r for r in _rooms(out, template) if isinstance(r.get('id'), str)]
+        _one_line(rooms)
         opened += _template_openings(rooms, template == ground, notes)
     rooms = [r for r in _rooms(out, ground) if isinstance(r.get('id'), str)]
     exits = _place_exits(rooms)
@@ -1137,6 +1155,11 @@ def place_openings(building):
     from acs_residential_access import mirror_shared_doors
     from acs_residential_generation import _stair_landing_doors
     mirror_shared_doors(out, exact=True)
+    for template in dict.fromkeys(occupied):     # the same door seen from the room it opens into
+        for room in _rooms(out, template):
+            for door in room.get('doors') or []:
+                if isinstance(door, dict) and door.get('to') == room.get('id'):
+                    del door['to']
     _stair_landing_doors(out, None, None)        # a door in the middle of a stair's wall opens onto its steps
     if opened:
         notes.append('افتراض: أبواب الغرف المغلقة (%s) 0.9 × 2.1 م إلى الصالة أو الممر أو إلى الخارج، ونوافذها على '
@@ -2500,6 +2523,9 @@ def _dock_findings(model, brief, requirements, transcription):
         # Blocking where docks are stated, or the plan has a receiving or shipping
         # zone for them; a store with neither (and no truck door) is told.
         zones = any(_role(r) in DOCK_ROLES for r in _rooms(model, ground_template(model)))
+        if not expected and truck_door_said(brief) is False:     # «بدون باب شاحنات»: as he asked
+            return [{'code': 'WAREHOUSE_NO_LOADING_DOORS', 'severity': 'advisory', 'topic': 'dock',
+                     'message': 'لا باب شاحنات ولا رصيف في المستودع، كما طلبت في الوصف؛ فتُنقل البضائع باليد من أبواب الأفراد.'}]
         advisory = not expected and (transcription or not zones)
         return [{'code': 'WAREHOUSE_NO_LOADING_DOORS', 'severity': 'advisory' if advisory else 'error', 'topic': 'dock',
                  'message': 'لا يوجد في المستودع أي باب تحميل (رصيف أو باب شاحنات)%s.%s '

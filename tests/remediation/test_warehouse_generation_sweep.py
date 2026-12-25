@@ -1,0 +1,584 @@
+"""Whole warehouse orders through the quick generator, reviewed by ACS itself.
+
+Audit 2026-12-25: more than half of the planner's ordinary replies came back refused by our own
+review. Every room was shrunk alone round its own corner, so the building fell apart and never
+grew to the area the brief states; the walls stood on the stated setbacks; a stated truck door
+was dropped with no word; the rooms of an upper storey opened into the stair; and a roof cut
+beside a taller room stood half a micron over it. The planner's replies are faked: no AI call."""
+import contextlib
+import copy
+import io
+import random
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import test_warehouse_planning as T  # noqa: E402
+import acs_life_safety as LS  # noqa: E402
+import acs_roof  # noqa: E402
+import acs_workspace_service as S  # noqa: E402
+import warehouse_planning as WP  # noqa: E402
+from acs_plan_store import SQLitePlanStore  # noqa: E402
+from acs_plan_store_port import SQLitePlanStoreAdapter  # noqa: E402
+
+PROJECT, OWNER = '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'
+JOB = '33333333-3333-4333-8333-333333333333'
+STREET = {'N': 'شمالي', 'S': 'جنوبي', 'E': 'شرقي', 'W': 'غربي'}
+
+
+def req(metric, value, **more):
+    return {'id': metric, 'metric': metric, 'expected': value, 'source': 'requested', 'evidence': str(value),
+            'confirmed': True, **more}
+
+
+def replies(site, storeys):
+    """The planner's faked replies: the outline, then the rooms of each storey. A row of a
+    storey: (id, role, name, [x, z, w, d], walls, what else the room carries, or None)."""
+    levels, zones, chunks = [], [], []
+    for n, (template, rows) in enumerate(storeys):
+        levels.append({'index': n, 'id': 'L%d' % n, 'template': template})
+        rooms = []
+        for rid, role, name, rect, walls, more in rows:
+            core = {'core_id': 'core_' + role} if role in ('stairs', 'elevator') else {}
+            rooms.append({'id': rid, 'role': role, 'name': name, 'rect': [round(v, 3) for v in rect], 'walls': walls,
+                          **core, **copy.deepcopy(more or {})})
+        zones += [{'id': r['id'], 'role': r['role'], 'template': template} for r in rooms]
+        chunks.append({'rooms': rooms})
+    return [{'site': {'w': site[0], 'd': site[1]}, 'floor_height': 6.0, 'wall_h': 5.0, 'wall_t': 0.3, 'levels': levels,
+             'meta': {'assumptions': []}, 'zones': zones}] + chunks
+
+
+def generated(brief, site, rows, upper=(), more=()):
+    """(the plan the customer gets, his page of it with ACS's review, what the planner's worker made)."""
+    storeys = [('ground', rows)] + ([('upper', upper)] if upper else [])
+    needs = [req('site_width_m', site[0]), req('site_depth_m', site[1]), req('level_count', len(storeys)), *more]
+    kept, T.BRIEF, folder = T.BRIEF, brief, tempfile.mkdtemp()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            made = T.run_worker(replies(site, storeys), needs)[0]['building']
+
+            class Runner:
+                def run(self, *a, **k):
+                    return {'building': copy.deepcopy(made), 'provider_calls': 2}
+
+            db = SQLitePlanStore(Path(folder) / 'plans.sqlite3')
+            db.create_project(PROJECT, owner_id=OWNER)
+            store = SQLitePlanStoreAdapter(db)
+            command = {'action': 'generate', 'job_id': JOB, 'brief': brief, 'requirements': needs, 'expected_head': None,
+                       'option': 'A', 'confirmed': True, 'max_provider_calls': 3}
+            with contextlib.suppress(S.PlanNeedsRepair):
+                S.generate_and_save(store, PROJECT, OWNER, command, runner=Runner())
+            saved = S.workspace(store, PROJECT, OWNER)
+            return saved.get(saved.head).model, S.view(store, PROJECT, OWNER), made
+    finally:
+        T.BRIEF = kept
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def approvable(view):
+    return bool(view['authority']['can_approve_concept'])
+
+
+def why(view):
+    """[(code, message)] of what stops the approval."""
+    return [(f.get('code'), f.get('message')) for f in view.get('review_findings') or [] if f.get('severity') != 'advisory']
+
+
+def doors(plan, rid, template='ground'):
+    return [d for r in plan['floors'][template]['rooms'] if r['id'] == rid for d in r.get('doors') or []]
+
+
+def turned(side, along, deep, rows):
+    """``rows``, drawn with the street in the north, on a land whose street is on ``side``."""
+    edge = {'N': 'NSEW', 'S': 'SNEW', 'W': 'WENS', 'E': 'EWNS'}[side]
+    out = []
+    for rid, role, name, (a, b, c, e), walls, more in rows:
+        rect = {'N': [a, b, c, e], 'S': [a, deep - b - e, c, e], 'W': [b, a, e, c], 'E': [deep - b - e, a, e, c]}[side]
+        more = copy.deepcopy(more)
+        for key in ('docks', 'truck_doors'):
+            for item in (more or {}).get(key) or []:
+                item['edge'] = edge['NSEW'.index(item['edge'])]
+        out.append((rid, role, name, rect, walls, more))
+    return out
+
+
+def case(seed):
+    """One order and the planner's reply to it, its small slips included (a slot between two
+    rooms): (brief, land, rows, rows upstairs, requirements, docks, stated area or None)."""
+    r = random.Random(4100 + seed)
+    kind = r.choice(('hall', 'front', 'cross', 'cold', 'gate', 'walled', 'offices', 'offices'))
+    side, along, deep = r.choice('NSEW'), r.choice((40, 48, 60, 75, 90)), r.choice((60, 75, 90, 110))
+    stated = r.choice((None, None, 2, 5))
+    s = 0.15 + (stated or 0)
+    slot = lambda: r.choice((0, 0, 0.02, 0.15, 0.35, 0.6))
+    w = along - 2 * s - r.choice((0, 0, 4))
+    court = r.choice((36, 30, 24, 20))
+    d = max(18.0, min(deep - court - s, r.uniform(22, 60)))
+    z = max(court, deep - s - d) if r.random() < 0.5 else court
+    front = round(max(8.0, min(16.0, d * 0.3)), 2)
+    docks = min(r.choice((1, 2, 4, 6, 9, 12)), int((w - 1) / 3.8))
+    dock = lambda n, edge='N': {'docks': [{'edge': edge, 'count': n}]} if n else None
+    x, upper, words, faces = s, [], '', 1
+    if kind == 'front':
+        office = round(min(11.0, w * 0.25), 2)
+        docks = min(docks, int((w - office - 1) / 3.8))
+        rows = [('off', 'office', 'مكتب الإدارة', [x, z, office, front * 0.6], 'full', None),
+                ('wc', 'staff', 'دورات المياه', [x, z + front * 0.6, office, front * 0.4], 'full', None),
+                ('rec', 'receiving', 'الاستلام', [x + office + slot(), z, w - office - 0.6, front], 'none', dock(docks)),
+                ('sto', 'storage', 'التخزين', [x, z + front + slot(), w, d - front - 0.6], 'none', None)]
+    elif kind == 'cross':
+        docks, faces = max(2, docks), 2
+        z, d = 20.0, max(18.0, deep - 40.0)
+        front = round(d * 0.28, 2)
+        rows = [('rec', 'receiving', 'الاستلام', [x, z, w, front], 'none', dock(docks - docks // 2)),
+                ('sto', 'storage', 'التخزين', [x, z + front + slot(), w, d - 2 * front - 0.6], 'none', None),
+                ('shp', 'shipping', 'الشحن', [x, z + d - front, w, front], 'none', dock(docks // 2, 'S'))]
+        words = ' الاستلام من جهة والشحن من الجهة المقابلة.'
+    elif kind == 'cold':
+        third = round(w / 3, 2)
+        rows = [('rec', 'receiving', 'صالة الاستلام', [x, z, w, front], 'none', dock(docks)),
+                ('cor', 'corridor', 'ممر الرافعات', [x, z + front + slot(), w, 4], 'none', None)]
+        rows += [('c%d' % k, role, name, [x + k * third, z + front + 4.6, third - 0.1, d - front - 4.6], 'full', None)
+                 for k, (role, name) in enumerate((('cold_storage', 'غرفة تبريد 1'), ('cold_storage', 'غرفة تبريد 2'),
+                                                   ('freezer', 'غرفة تجميد')))]
+    elif kind == 'gate':
+        rows = [('rec', 'receiving', 'الاستلام والشحن', [x, z, w, front], 'none', dock(docks)),
+                ('sto', 'storage', 'التخزين', [x, z + front, w, d - front], 'none', None),
+                ('gr', 'guard', 'غرفة الحارس', [x, s, 3.2, 3], 'full', None)]
+        words = ' غرفة حارس عند البوابة.'
+    elif kind == 'walled':
+        docks = max(2, docks)
+        rows = [('rec', 'receiving', 'الاستلام', [x, z, w * 0.5, front], 'full', dock(docks - docks // 2)),
+                ('shp', 'shipping', 'الشحن', [x + w * 0.5 + slot(), z, w * 0.5 - 0.6, front], 'full', dock(docks // 2)),
+                ('sto', 'storage', 'التخزين', [x, z + front + slot(), w - 6, d - front - 0.6], 'none', None),
+                ('chg', 'charging', 'شحن الرافعات', [x + w - 6, z + front + slot(), 6, (d - front - 0.6) * 0.5], 'full', None),
+                ('wc', 'staff', 'دورة مياه', [x + w - 6, z + front + 0.6 + (d - front - 0.6) * 0.5, 6, 4], 'full', None)]
+    elif kind == 'offices':
+        # A stair along the back wall, a lift and a washroom beside it, and one corridor before them.
+        long, y = round(r.uniform(5.6, 7.4), 2), z + d - 4.8
+        core = lambda n: [('st%d' % n, 'stairs', 'الدرج', [x, y + 1.8, long, 3.0], 'full', None),
+                          ('lf%d' % n, 'elevator', 'المصعد', [x + long, y + 1.8, 2.4, 3.0], 'full', None)]
+        rows = [('rec', 'receiving', 'الاستلام والشحن', [x, z, w, front], 'none', dock(docks)),
+                ('sto', 'storage', 'التخزين', [x, z + front + slot(), w, d - front - 4.8 - 0.6], 'none', None), *core(0),
+                ('way', 'corridor', 'الممر', [x, y, long + 2.4, 1.8], 'none', None),
+                ('pk', 'packing', 'التغليف', [x + long + 2.4, y, w - long - 2.4, 4.8], 'none', None)]
+        wide = min(16.0, w - long - 4.6)
+        upper = [*core(1), ('wc1', 'bathroom', 'دورة مياه', [x + long + 2.4, y + 1.8, 2.2, 3.0], 'full', None),
+                 ('co1', 'corridor', 'الممر', [x, y, long + 4.6 + wide, 1.8], 'full', None),
+                 ('of1', 'office', 'مكتب الإدارة', [x + long + 4.6, y + 1.8, wide * 0.5, 3.0], 'full', None),
+                 ('of2', 'office', 'مكتب الشحن', [x + long + 4.6 + wide * 0.5, y + 1.8, wide * 0.5, 3.0], 'full', None)]
+        r.shuffle(upper)
+        words = ' ومكاتب في الدور الأول.'
+    else:
+        rows = [('rec', 'receiving', 'الاستلام والشحن', [x, z, w, front], 'none', dock(docks)),
+                ('sto', 'storage', 'التخزين', [x, z + front + slot(), w, d - front - 0.6], 'none', None)]
+    total, area = sum(q[3][2] * q[3][3] for q in rows + upper), None
+    if r.random() < 0.65:                                # never more than the land holds behind a truck
+        most = 0.93 * (along - 2 * s) * (deep - faces * WP.ARTICULATED_TRUCK_M - (2 - faces) * s)
+        area = int(min(total * r.choice((0.7, 0.85, 0.95, 1.1, 1.3)), most) // 10 * 10)
+    site = (along, deep) if side in 'NS' else (deep, along)
+    brief = '%s على أرض %d × %d م، %d دور، الشارع %s، فيه %d أرصفة تحميل.%s' % (
+        'مستودع مبرد' if kind == 'cold' else 'مستودع', *site, 2 if upper else 1, STREET[side], docks, words)
+    brief += (' مساحة المبنى %d م².' % area if area else '') + (' الارتداد %d م من كل الجهات.' % stated if stated else '')
+    more = [req('dock_count', docks)] + ([req('building_target_area_m2', area)] if area else [])
+    return brief, site, turned(side, along, deep, rows), turned(side, along, deep, upper), more, docks, area
+
+
+def slack(plan, template):
+    """The pieces the rooms of a storey fall into, those beside each other within 1 mm as one."""
+    rooms, left, out = plan['floors'][template]['rooms'], None, []
+    left = list(range(len(rooms)))
+
+    def beside(a, b):
+        (x, z, w, d), (u, v, s, t) = rooms[a]['rect'], rooms[b]['rect']
+        over = (min(x + w, u + s) - max(x, u), min(z + d, v + t) - max(z, v))
+        return min(over) >= -1e-3 and max(over) > 0.05
+    while left:
+        piece, more = [], [left.pop(0)]
+        while more:
+            at = more.pop()
+            piece.append(rooms[at]['id'])
+            near = [k for k in left if beside(at, k)]
+            left = [k for k in left if k not in near]
+            more += near
+        out.append(piece)
+    return out
+
+
+class WholeOrders(unittest.TestCase):
+    """The planner's ordinary replies, small slips included. Of the first 340 orders of case(),
+    180 were refused by our own review before 2026-12-25; none is now."""
+
+    # Seeds that failed on the way here, beside the first 24: the stair's door on the steps before
+    # an open floor (34), a corridor's door not written on the stair behind it (55, 108, 289), a
+    # roof over the room beside it (232).
+    SEEDS = [*range(24), 34, 55, 108, 232, 289]
+    made = {}
+
+    def orders(self):
+        for seed in self.SEEDS:
+            brief, site, rows, upper, more, docks, area = case(seed)
+            if seed not in self.made:
+                self.made[seed] = generated(brief, site, rows, upper, more)[:2]
+            with self.subTest(seed=seed, brief=brief):
+                yield (*self.made[seed], brief, docks, area)
+
+    def test_our_own_review_approves_what_the_generator_drew(self):
+        for _, view, _, _, _ in self.orders():
+            self.assertTrue(approvable(view), why(view))
+
+    def test_the_docks_and_the_area_are_the_stated_ones(self):
+        for plan, _, _, docks, area in self.orders():
+            self.assertEqual(WP.dock_doors(plan), docks)
+            drawn = sum(r['rect'][2] * r['rect'][3] for t in ('ground', 'upper') for r in plan['floors'].get(t, {}).get('rooms', []))
+            if area:
+                self.assertAlmostEqual(drawn / area, 1.0, delta=0.005)
+
+    def test_a_storey_is_one_piece_and_the_guards_room_stands_clear_of_it(self):
+        for plan, _, _, _, _ in self.orders():
+            for template in ('ground', 'upper'):
+                if template in plan['floors']:
+                    pieces = [p for p in slack(plan, template) if p != ['gr']]
+                    self.assertEqual(len(pieces), 1, pieces)
+            self.assertFalse(WP.overlaid(plan))
+            self.assertTrue(WP.clear_apart(plan))
+
+    def test_the_building_keeps_its_land_its_setbacks_and_a_trucks_length_before_its_docks(self):
+        from acs_brief_check import setbacks, stated_setbacks
+        for plan, _, brief, _, _ in self.orders():
+            left, stated = setbacks(plan), stated_setbacks({}, brief, [])
+            self.assertEqual(bool(stated), 'الارتداد' in brief)
+            for edge in 'NSEW':
+                self.assertGreaterEqual(left[edge], stated.get(edge, 0) - 1e-6, (edge, left, stated))
+            for room in plan['floors']['ground']['rooms']:
+                for dock in room.get('docks') or []:
+                    self.assertGreaterEqual(WP.court_depth(room, dock['edge'], plan['site']), WP.ARTICULATED_TRUCK_M - 1e-6)
+
+    def test_every_closed_room_has_a_door_and_the_floor_two_ways_out(self):
+        for plan, _, _, _, _ in self.orders():
+            for template in ('ground', 'upper'):
+                rooms = plan['floors'].get(template, {}).get('rooms', [])
+                into = {d.get('to') for r in rooms for d in r.get('doors') or []}
+                for room in rooms:
+                    if room.get('walls') == 'full':
+                        self.assertTrue(room.get('doors') or room['id'] in into, (template, room['id']))
+            self.assertGreaterEqual(len(WP.personnel_exits_of(plan['floors']['ground']['rooms'])), 2)
+
+    def test_the_notes_say_once_what_was_changed(self):
+        for plan, _, brief, _, _ in self.orders():
+            notes = plan['meta']['assumptions']
+            self.assertEqual(len(notes), len(set(notes)))
+            self.assertLessEqual(len([n for n in notes if n.startswith(('ضُبطت مقاسات', 'نُقل المبنى بكل أدواره'))]), 1)
+            self.assertFalse([n for n in notes if n.startswith('تنبيه')], notes)
+            if 'الارتداد' in brief:
+                self.assertFalse([n for n in notes if 'لم يتضح مقداره أو جهته' in n])
+
+
+class LandTooSmall(unittest.TestCase):
+    def test_doors_that_do_not_fit_on_one_wall_go_to_the_other(self):
+        """Seven doors meant for a wall of 12 m were cut to three, and the other wall was not asked."""
+        rows = [('rec', 'receiving', 'الاستلام', [3, 36, 12, 10], 'none', {'docks': [{'edge': 'N', 'count': 7}]}),
+                ('shp', 'shipping', 'الشحن', [15, 36, 30, 10], 'none', {'docks': [{'edge': 'N', 'count': 1}]}),
+                ('sto', 'storage', 'التخزين', [3, 46, 42, 24], 'none', None)]
+        plan, view, _ = generated('مستودع على أرض 48 × 75 م، 1 دور، الشارع شمالي، فيه 8 أرصفة تحميل.', (48, 75), rows, (),
+                                  [req('dock_count', 8)])
+        self.assertEqual(WP.dock_doors(plan), 8)
+        self.assertTrue(approvable(view), why(view))
+
+    def test_land_that_holds_not_both_the_area_and_a_truck_is_said(self):
+        """The building was drawn at its area with the truck standing in the street."""
+        rows = [('rec', 'receiving', 'الاستلام والشحن', [0.15, 14, 54.7, 23], 'none', {'docks': [{'edge': 'W', 'count': 5}]}),
+                ('sto', 'storage', 'التخزين', [0.15, 37, 54.7, 52.85], 'none', None)]
+        rows = [(i, role, name, [14 if i == 'rec' else 26, 0.15, 12 if i == 'rec' else 28.85, 89.7], walls, more)
+                for i, role, name, _, walls, more in rows]
+        plan, view, _ = generated('مستودع على أرض 55 × 90 م، 1 دور، الشارع غربي، فيه 5 أرصفة تحميل. مساحة المبنى 4070 م².',
+                                  (55, 90), rows, (), [req('dock_count', 5), req('building_target_area_m2', 4070)])
+        drawn = sum(r['rect'][2] * r['rect'][3] for r in plan['floors']['ground']['rooms'])
+        self.assertTrue(3380 < drawn < 3445, drawn)      # 55 - 16.5 - 0.15 m deep, 89.7 m wide holds 3440 m2
+        note, = [a for a in plan['meta']['assumptions'] if 'مساحة المبنى المطلوبة' in a]
+        self.assertIn('4070 م²', note)
+        self.assertIn('وسّع الأرض أو عدّل المساحة أو أضف دورًا', note)
+        self.assertEqual([code for code, _ in why(view)], ['REQUIREMENT_MISMATCH'])
+        self.assertFalse(approvable(view))
+
+
+class TruckDoors(unittest.TestCase):
+    def hall(self, words, docks=0, said=None, rows=None):
+        """One dock zone and a store on 50 x 80 m; ``said``: the truck doors the planner's reply names."""
+        more = {**({'docks': [{'edge': 'N', 'count': docks}]} if docks else {}), **({'truck_doors': said} if said else {})}
+        rows = rows or [('rec', 'receiving', 'الاستلام', [5, 38, 40, 11], 'none', more or None),
+                        ('sto', 'storage', 'التخزين', [5, 49, 40, 25], 'none', None)]
+        plan, view, _ = generated('مستودع على أرض 50 × 80 م، 1 دور، الشارع شمالي. ' + words, (50, 80), rows, (),
+                                  [req('dock_count', docks)] if docks else [])
+        drawn = [d['width'] for r in plan['floors']['ground']['rooms'] for d in r.get('doors') or [] if d.get('kind') == 'roller']
+        return drawn, [a for a in plan['meta']['assumptions'] if 'شاحنات' in a and 'أرصفة' not in a], view, plan
+
+    def test_a_truck_door_the_planner_left_out_is_drawn_from_the_customers_words(self):
+        """Audit 2026-12-25: beside 4 docks it was dropped with no word; with none, 3.7 m for his 5 m."""
+        for words, docks, drawn in (('فيه 4 أرصفة تحميل وباب شاحنات أرضي بعرض 5 م.', 4, [5]),
+                                    ('باب شاحنات رول عرضه 5 م من الشمال، بدون أرصفة تحميل.', 0, [5]),
+                                    ('بابان للشاحنات بعرض 4 م، بدون أرصفة.', 0, [4, 4]),
+                                    ('وفيه 3 أرصفة تحميل وباب للشاحنات.', 3, [WP.TRUCK_DOOR_W])):
+            with self.subTest(words=words):
+                got, notes, view, plan = self.hall(words, docks)
+                self.assertEqual(got, drawn)
+                self.assertEqual(WP.dock_doors(plan), docks)
+                self.assertEqual(['(العدد 2)' in a for a in notes if a.startswith('افتراض: باب شاحنات')], [len(drawn) == 2])
+                self.assertFalse([a for a in notes if a.startswith('تنبيه')], notes)
+                self.assertTrue(approvable(view), why(view))
+
+    def test_a_truck_door_no_wall_takes_as_asked_is_said_in_his_words(self):
+        got, notes, _, _ = self.hall('باب شاحنات بعرض 50 م.', 0, [{'edge': 'N', 'width': 50}])
+        self.assertEqual(got, [WP.TRUCK_DOOR_W])
+        self.assertIn('تنبيه: طلبت «باب شاحنات بعرض 50 م»، والمرسوم باب بعرض 3.7 م. وسّع الواجهة أو عدّل الطلب.', notes)
+        got, notes, _, _ = self.hall('فيه باب شاحنات بعرض 5 م.', 0, [{'edge': 'N', 'width': 4}])
+        self.assertEqual(got, [4])
+        self.assertIn('تنبيه: طلبت «باب شاحنات بعرض 5 م»، والمرسوم باب بعرض 4 م. وسّع الواجهة أو عدّل الطلب.', notes)
+        b = {'site': {'w': 20.0, 'd': 20.0}, 'wall_h': 6.0, 'wall_t': 0.3, 'levels': [{'id': 'L0', 'index': 0, 'template': 'g'}],
+             'floors': {'g': {'rooms': [{'id': 'r', 'role': 'storage', 'name': 'المخزن', 'rect': [9, 9, 3, 3], 'walls': 'none'}]}}}
+        out, notes = WP.layout_docks(b, [], [], 'مخزن صغير وله باب شاحنات بعرض 5 م')
+        self.assertEqual(WP.vehicle_doors(out), 0)
+        self.assertIn('تنبيه: طلبت «باب شاحنات بعرض 5 م»، ولم يُرسم', notes[0])
+
+    def test_a_refused_truck_door_is_not_drawn_and_its_absence_blocks_nothing(self):
+        for words in ('بدون باب شاحنات وبدون أرصفة، دخول للأفراد فقط.', 'لا نحتاج أبوابًا للشاحنات ولا أرصفة.'):
+            with self.subTest(words=words):
+                got, notes, view, _ = self.hall(words)
+                self.assertEqual((got, notes), ([], []))
+                self.assertTrue(approvable(view), why(view))
+        for words, read in (('أبواب تحميل للشاحنات عدد 4', None), ('باب الأفراد بعيد عن الشاحنات', None),
+                            ('بدون أرصفة، وباب شاحنات واحد', ('باب شاحنات', None, 1)), ('بوابة للشاحنات في السور', None),
+                            ('3 أبواب للشاحنات 4 × 5.5 م', ('3 أبواب للشاحنات 4 × 5.5 م', 4, 3))):
+            self.assertEqual(WP.truck_door_said(words), read, words)
+
+    def test_the_planner_may_state_truck_doors_on_any_zone(self):
+        """Beside docks, on the store's own wall, the width as the planner states it."""
+        rows = [('rec', 'receiving', 'الاستلام', [5, 38, 40, 11], 'none', {'docks': [{'edge': 'N', 'count': 4}]}),
+                ('sto', 'storage', 'التخزين', [5, 49, 40, 25], 'none', {'truck_doors': [{'edge': 'E', 'width': 4.5}]})]
+        got, notes, view, plan = self.hall('فيه 4 أرصفة تحميل.', 4, rows=rows)
+        self.assertEqual(got, [4.5])
+        door, = [d for d in doors(plan, 'sto') if d.get('kind') == 'roller']
+        self.assertEqual((door['edge'], door['height']), ('E', WP.TRUCK_DOOR_H))
+        self.assertEqual(WP.dock_doors(plan), 4)
+        self.assertFalse([a for a in notes if a.startswith('تنبيه')], notes)
+        self.assertTrue(approvable(view), why(view))
+
+    def test_a_warehouse_with_no_docks_gets_one_way_in_for_a_truck(self):
+        """No dock and no truck door in the brief: one is drawn and told as our assumption."""
+        got, _, view, plan = self.hall('للتخزين الجاف.')
+        self.assertEqual(got, [WP.TRUCK_DOOR_W])
+        self.assertEqual(len([a for a in plan['meta']['assumptions']
+                              if 'لأن المستودع بلا أرصفة تحميل ولا بد أن تدخله شاحنة' in a]), 1)
+        self.assertTrue(approvable(view), why(view))
+
+
+class DoorsUpstairs(unittest.TestCase):
+    """The doors of an upper storey followed the order the rooms were listed in: a washroom, a
+    store or the lift listed before the corridor opened into the stair, and the review refused
+    the building (2026-12-25)."""
+    X, Z, L = 2.3, 36.0, 6.0
+
+    def block(self, storey):
+        """A corridor, two offices before it; the stair, a washroom and a store behind it."""
+        x, z, stair = self.X, self.Z, self.L
+        return {'st': ('st%d' % storey, 'stairs', 'الدرج', [x, z + 5.2, stair, 3.0], 'full', None),
+                'lf': ('lf%d' % storey, 'elevator', 'المصعد', [x + stair, z + 5.2, 2.0, 3.0], 'full', None),
+                'wc': ('wc%d' % storey, 'bathroom', 'دورة مياه', [x + stair + 2, z + 5.2, 1.8, 3.0], 'full', None),
+                'ar': ('ar%d' % storey, 'storage', 'الأرشيف', [x + stair + 3.8, z + 5.2, 8.2 - stair, 3.0], 'full', None),
+                'co': ('co%d' % storey, 'corridor', 'الممر', [x, z + 3.6, 12, 1.6], 'full', None),
+                'o1': ('o1%d' % storey, 'office', 'مكتب الشحن', [x, z, 6, 3.6], 'full', None),
+                'o2': ('o2%d' % storey, 'office', 'مكتب الإدارة', [x + 6, z, 6, 3.6], 'full', None)}
+
+    def made(self, order):
+        x, z = self.X, self.Z
+        halls = [('rec', 'receiving', 'الاستلام والشحن', [x + 12, z, 40, 12], 'none', {'docks': [{'edge': 'N', 'count': 4}]}),
+                 ('sto', 'storage', 'التخزين', [x, z + 12, 52, 24], 'none', None),
+                 ('sm', 'storage', 'مناولة', [x, z + 8.2, 12, 3.8], 'none', None)]
+        return generated('مستودع على أرض 60 × 80 م، 2 دور، الشارع شمالي، فيه 4 أرصفة تحميل، ومكاتب في الدور الأول.',
+                         (60, 80), halls + [self.block(0)[k] for k in order], [self.block(1)[k] for k in order],
+                         [req('dock_count', 4)])
+
+    def test_the_order_of_the_rooms_changes_no_door(self):
+        names, seen = ['st', 'lf', 'wc', 'ar', 'co', 'o1', 'o2'], []
+        orders = [names, names[::-1], ['wc', 'st', 'ar', 'o1', 'co', 'lf', 'o2'], ['lf', 'ar', 'st', 'wc', 'o2', 'o1', 'co']]
+        for order in orders:
+            with self.subTest(order=order):
+                plan, view, _ = self.made(order)
+                upper = {r['id']: r for r in plan['floors']['upper']['rooms']}
+                for room in ('lf1', 'wc1', 'ar1', 'o11', 'o21'):
+                    self.assertEqual([d.get('to') for d in upper[room]['doors']], ['co1'], room)
+                self.assertIn('st1', [d.get('to') for d in upper['co1']['doors']])
+                self.assertFalse([w for w in why(view) if w[0] != 'MISSING_SOURCE_EVIDENCE'])
+                seen.append({room: sorted((d['edge'], round(d['offset'], 3), d['width']) for d in r['doors'])
+                             for room, r in upper.items()})
+        self.assertTrue(all(one == seen[0] for one in seen), seen)
+
+    def test_a_room_with_no_passage_beside_it_still_gets_its_door(self):
+        """The stair is the last way in, never the first: a storey of one office beside it keeps one."""
+        rows = [('st1', 'stairs', 'الدرج', [2, 60, 3.3, 7], 'full', None), ('o2', 'office', 'مكاتب', [5.3, 60, 16, 7], 'full', None),
+                ('wc1', 'bathroom', 'دورة مياه', [21.3, 60, 2, 7], 'full', None)]
+        rooms = [dict(id=i, role=role, name=name, rect=rect, walls=walls) for i, role, name, rect, walls, _ in rows]
+        for order in (rooms, rooms[::-1]):
+            b = {'site': {'w': 40.0, 'd': 70.0}, 'floor_height': 5.0, 'wall_h': 4.5, 'wall_t': 0.3, 'meta': {'type': 'warehouse'},
+                 'levels': [{'id': 'L0', 'index': 0, 'template': 'ground', 'elevation': 0.0},
+                            {'id': 'L1', 'index': 1, 'template': 'upper', 'elevation': 5.0}],
+                 'floors': {'ground': {'rooms': [dict(id='sto', role='storage', name='التخزين', rect=[2, 36, 36, 24], walls='none')]},
+                            'upper': {'rooms': copy.deepcopy(order)}}}
+            placed = WP.place_openings(b)[0]
+            self.assertEqual([d['to'] for d in doors(placed, 'o2', 'upper') if d.get('to')], ['st1'])
+            self.assertEqual([d.get('to') for d in doors(placed, 'wc1', 'upper')], ['o2'])
+
+
+class RoomsKeepTheirSize(unittest.TestCase):
+    """A guard's room of 3.2 x 3 m came back as 40 x 24 m, a stair room of 7.3 x 3.2 m as
+    16 x 6 m, and the land left free as a setback was built on (2026-12-25)."""
+
+    @staticmethod
+    def order(side, along, deep, court, docks, area=None, words='', d=None, s=5.15):
+        """One hall behind one dock zone, a small office, and a guard's room at the gate."""
+        w, d = along - 2 * s, d or round(deep - court - s, 2)
+        rows = [('rec', 'receiving', 'الاستلام والشحن', [s, court, w, 11], 'none', docks),
+                ('sto', 'storage', 'التخزين', [s + 5, court + 11, w - 5, d - 11], 'none', 0),
+                ('off', 'office', 'المكتب', [s, court + 11, 5, 6], 'full', 0),
+                ('sto2', 'storage', 'تخزين جانبي', [s, court + 17, 5, d - 17], 'none', 0),
+                ('gr', 'guard', 'غرفة الحارس', [s, 0.3, 3.2, 3], 'full', 0)]
+        site = (along, deep) if side in 'NS' else (deep, along)
+        turned = []
+        for rid, role, name, (a, b, c, e), walls, n in rows:
+            rect = {'N': [a, b, c, e], 'S': [a, deep - b - e, c, e], 'W': [b, a, e, c], 'E': [deep - b - e, a, e, c]}[side]
+            turned.append((rid, role, name, [round(v, 3) for v in rect], walls,
+                           {'docks': [{'edge': side, 'count': n}]} if n else None))
+        brief = 'مستودع على أرض %d × %d م، دور واحد، الشارع %s، فيه %d أرصفة تحميل. غرفة حارس عند البوابة. %s' % (
+            *site, {'N': 'شمالي', 'S': 'جنوبي', 'E': 'شرقي', 'W': 'غربي'}[side], docks, words)
+        more = [req('dock_count', docks)] + ([req('building_target_area_m2', area)] if area else [])
+        return brief + (' مساحة المبنى %d م².' % area if area else ''), site, turned, more
+
+    def test_a_guards_room_at_the_gate_is_never_grown_for_the_trucks(self):
+        for side, along, deep, court, docks, area in (('N', 50, 70, 24, 4, None), ('S', 45, 60, 20, 4, 1050),
+                                                      ('W', 60, 90, 30, 6, 2300), ('E', 50, 80, 35, 5, 1500)):
+            brief, site, rows, more = self.order(side, along, deep, court, docks, area)
+            with self.subTest(side=side, brief=brief):
+                plan, view, _ = generated(brief, site, rows, (), more)
+                was = {r[0]: r[3] for r in rows}
+                now = {r['id']: r['rect'] for r in plan['floors']['ground']['rooms']}
+                self.assertEqual([round(v, 6) for v in now['gr'][2:]], was['gr'][2:])
+                size = lambda r: r[2] * r[3]
+                asked = sum(map(size, now.values())) / sum(map(size, was.values()))
+                for room, rect in now.items():
+                    limit = max(asked, 1 / asked) * (1.25 if room in ('off', 'gr') else 1.7)
+                    self.assertLess(max(size(rect) / size(was[room]), size(was[room]) / size(rect)), limit, room)
+                self.assertTrue(WP.clear_apart(plan))
+                self.assertFalse([w for w in why(view) if w[0] != 'MISSING_SOURCE_EVIDENCE'])
+
+    def test_a_stair_a_lift_and_the_passage_beside_them_keep_their_size(self):
+        """The stair room gets the length its stair needs and nothing more, on both storeys."""
+        for d, area in ((40, None), (44, 2000)):
+            brief = 'مستودع على أرض 50 × 90 م، دورين، الشارع شمالي، فيه 4 أرصفة تحميل، ومكاتب في الدور الأول.%s' % (
+                ' مساحة المبنى %d م².' % area if area else '')
+            back = 36 + d - 7
+            ground = [('rec', 'receiving', 'الاستلام والشحن', [6, 36, 38, 11], 'none', {'docks': [{'edge': 'N', 'count': 4}]}),
+                      ('sto', 'storage', 'التخزين', [6, 47, 38, d - 18], 'none', None),
+                      ('st0', 'stairs', 'الدرج', [6, back, 7, 3.2], 'full', None),
+                      ('lf0', 'elevator', 'المصعد', [6, back + 5, 2.4, 2], 'full', None),
+                      ('low', 'storage', 'مخزن تحت المكاتب', [8.4, back + 5, 4.6, 2], 'none', None),
+                      ('way', 'corridor', 'الممر', [6, back + 3.2, 7, 1.8], 'none', None),
+                      ('pk', 'packing', 'التغليف', [13, back, 31, 7], 'none', None)]
+            upper = [('st1', 'stairs', 'الدرج', [6, back, 7, 3.2], 'full', None),
+                     ('lf1', 'elevator', 'المصعد', [6, back + 5, 2.4, 2], 'full', None),
+                     ('cr1', 'corridor', 'الممر', [6, back + 3.2, 16, 1.8], 'full', None),
+                     ('of1', 'office', 'مكتب', [8.4, back + 5, 6, 2], 'full', None),
+                     ('of2', 'office', 'مكتب 2', [13, back, 9, 3.2], 'full', None)]
+            with self.subTest(d=d, area=area):
+                plan, view, _ = generated(brief, (50, 90), ground, upper, [req('dock_count', 4)] + (
+                    [req('building_target_area_m2', area)] if area else []))
+                now = {r['id']: r['rect'] for t in ('ground', 'upper') for r in plan['floors'][t]['rooms']}
+                self.assertEqual(now['st0'], now['st1'])
+                self.assertEqual([round(v, 6) for v in now['lf0'][2:]], [2.4, 2])
+                self.assertAlmostEqual(now['st1'][3], 3.2, places=6)
+                self.assertTrue(7 - 1e-6 <= now['st1'][2] <= 11, now['st1'])
+                self.assertLessEqual(now['cr1'][3], 1.8 * 1.35)
+                self.assertFalse(LS.stair_review(plan)[0])
+                self.assertFalse([w for w in why(view) if w[0] != 'MISSING_SOURCE_EVIDENCE'])
+
+    def test_the_land_left_free_as_a_setback_is_not_built_on(self):
+        """«ارتداد 5 أمتار من جميع الجهات» was not read: the building grew over what the planner
+        had left for it, under a note that the stated setbacks were kept."""
+        brief, site, rows, more = self.order('S', 45, 60, 26.7, 4, words='ارتداد 5 أمتار من جميع الجهات.', d=28)
+        plan, _, _ = generated(brief, site, [r for r in rows if r[0] != 'gr'], (), more)
+        from acs_brief_check import setbacks, stated_setbacks
+        left = setbacks(plan)
+        self.assertTrue(all(left[e] >= 5 - 1e-6 for e in 'NEW'), left)
+        notes = [a for a in plan['meta']['assumptions'] if 'رتداد' in a]
+        if not stated_setbacks({}, brief, []):              # until the words are read, the customer is told
+            self.assertEqual(len(notes), 1)
+            self.assertIn('لم يتضح مقداره أو جهته', notes[0])
+            self.assertIn('الشرقية 5 م', notes[0])
+
+    def test_the_note_of_an_unread_setback_names_the_sides_with_nothing_left(self):
+        """A stated area that needs the whole width of the land left the note saying «الشمالية 17.2 م
+        والجنوبية 0 م»: the two sides built up to the neighbours were not named."""
+        brief, site, rows, more = self.order('N', 90, 55, 20, 1, 3370, words='الارتداد من جميع الجهات 2 م.', s=2.65)
+        plan, _, _ = generated(brief, site, rows, (), more)
+        from acs_brief_check import setbacks, stated_setbacks
+        if stated_setbacks({}, brief, []):                 # the words are read now: the review speaks of them
+            return
+        left = setbacks(plan)
+        note, = [a for a in plan['meta']['assumptions'] if 'لم يتضح مقداره أو جهته' in a]
+        self.assertNotIn(' 0 م', note)
+        for edge, name in (('N', 'الشمالية'), ('E', 'الشرقية'), ('S', 'الجنوبية'), ('W', 'الغربية')):
+            self.assertIn(name, note)
+            self.assertEqual(name in note.split('ولا شيء من الجهة ')[1].split('.')[0], left[edge] < 0.05, (left, note))
+
+    def test_a_note_speaks_of_setbacks_only_where_one_was_read(self):
+        for words, told in (('', 0), ('بدون ارتداد من أي جهة.', 0), ('الارتداد 5 م من كل الجهات.', 1),
+                            ('مع ارتداد مناسب عن الجيران.', 1)):
+            with self.subTest(words=words):
+                brief, site, rows, more = self.order('N', 50, 80, 35, 4, 1400, words=words)
+                plan, _, _ = generated(brief, site, rows, (), more)
+                notes = [a for a in plan['meta']['assumptions'] if 'رتداد' in a and 'صغير المنفصل' not in a]
+                self.assertEqual(len(notes), told, notes)
+                resized = any('ضُبطت مقاسات' in a for a in plan['meta']['assumptions'])
+                self.assertFalse(resized and any(a.startswith('نُقل المبنى بكل أدواره') for a in plan['meta']['assumptions']))
+                self.assertFalse([a for a in plan['meta']['assumptions'] if ' 0 م' in a])
+                if 'كل الجهات' in words:
+                    self.assertIn('(5 م من كل الجهات)', notes[0])
+
+
+class Roof(unittest.TestCase):
+    def test_a_roof_cut_beside_an_upper_storey_stands_on_no_room(self):
+        """Rounded to six decimals, the cut ran half a micron over the room beside it."""
+        long = 9.2453334999
+        plan = {'site': {'w': 40.0, 'd': 40.0}, 'floor_height': 4.0, 'wall_h': 3.5, 'wall_t': 0.3,
+                'levels': [{'id': 'L0', 'index': 0, 'template': 'g', 'elevation': 0.0}, {'id': 'L1', 'index': 1, 'template': 'u', 'elevation': 4.0}],
+                'floors': {'g': {'rooms': [{'id': 'a', 'role': 'storage', 'name': 'المخزن', 'rect': [5, 5, 20, 20], 'walls': 'full'}]},
+                           'u': {'rooms': [{'id': 'b', 'role': 'office', 'name': 'المكتب', 'rect': [5, 5, 20, long], 'walls': 'full'}]}}}
+        roofed = acs_roof.with_default_roof(plan)[0]
+        decks = [r['rect'] for t, f in roofed['floors'].items() if t not in ('g', 'u') for r in f['rooms']]
+        low = [r for r in decks if r[1] > 10]
+        self.assertTrue(low, decks)
+        for rect in low:
+            self.assertGreaterEqual(rect[1], 5 + long - 1e-8)
+
+
+class Slots(unittest.TestCase):
+    def test_no_door_opens_onto_a_slot_beside_the_stair(self):
+        """An office's street door was drawn onto a gap of 0.3 m before the stair: it leads nowhere."""
+        rooms = [{'id': 'off', 'role': 'office', 'name': 'المكتب', 'rect': [0.0, 0.0, 6.0, 5.0], 'walls': 'full'},
+                 {'id': 'st0', 'role': 'stairs', 'name': 'الدرج', 'rect': [6.3, 0.0, 3.0, 9.0], 'walls': 'full'},
+                 {'id': 'sto', 'role': 'storage', 'name': 'التخزين', 'rect': [0.0, 9.0, 30.0, 20.0], 'walls': 'none'}]
+        plan = {'site': {'w': 40.0, 'd': 40.0}, 'floor_height': 6.0, 'wall_h': 5.0, 'wall_t': 0.3, 'meta': {'type': 'warehouse'},
+                'levels': [{'id': 'L0', 'index': 0, 'template': 'ground', 'elevation': 0.0}], 'floors': {'ground': {'rooms': rooms}}}
+        placed = WP.place_openings(plan)[0]
+        out = [d for d in doors(placed, 'off') if d.get('to') == 'outside']
+        self.assertTrue(out)
+        self.assertNotIn('E', [d['edge'] for d in out])
+
+
+if __name__ == '__main__':
+    unittest.main()
