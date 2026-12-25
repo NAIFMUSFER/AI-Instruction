@@ -132,12 +132,29 @@ async function run(browser,size,body){
       await sample('villa');
       const next=await opened();
       check('the next building opens whole',next.cut===0&&next.slider==='100'&&next.label==='—',JSON.stringify(next));
+      // 7 · his notes stand on the building they were written on, and come back with it
+      const notes=()=>page.evaluate(async()=>{const W=await import('/app/ui/workspace-ui-wiring.js');
+        return {said:window.ACS.engineerNotes().map(n=>n.text),dots:W.noteMarkers.children.filter(o=>/^NOTE\|/.test(o.name)).length,
+          count:document.getElementById('noteCount').textContent,mode:document.getElementById('bNoteMode').classList.contains('active')};});
+      await page.evaluate(async()=>{const W=await import('/app/ui/workspace-ui-wiring.js'),T=await import('three');let floor;
+        W.model.traverse(o=>{if(!floor&&(o.userData.tag||'').startsWith('FLOOR|F0|'))floor=o;});
+        document.getElementById('bNoteMode').click();W.openNote(floor,new T.Vector3(1,0,1));
+        document.getElementById('nmText').value='وسّع هذه الغرفة';document.getElementById('nmSave').click();window.__noted=window.ACS.exportModel();});
+      const noted=await notes();
+      check('his note is written',JSON.stringify(noted)===JSON.stringify({said:['وسّع هذه الغرفة'],dots:1,count:'1',mode:true}),JSON.stringify(noted));
       await page.locator('#floors button',{hasText:'إخفاء السطح'}).click();
       const without=await opened();
       check('the roof he hides is hidden',next.roof>0&&next.shown>0&&without.shown===0,JSON.stringify([next,without]));
       await sample('residential');
       const other=await opened();
       check('another building has its roof',other.roof>0&&other.shown>0,JSON.stringify(other));
+      const elsewhere=await notes();
+      check('his notes are not on another building',JSON.stringify(elsewhere)===JSON.stringify({said:[],dots:0,count:'0',mode:false}),JSON.stringify(elsewhere));
+      await page.evaluate(()=>window.ACS.setModel(structuredClone(window.__noted)));
+      const again=await notes();
+      check('and are back with their own',again.said.join()==='وسّع هذه الغرفة'&&again.dots===1&&again.count==='1',JSON.stringify(again));
+      await page.evaluate(()=>window.ACS.setModel(structuredClone(window.__noted),{edited:true}));
+      check('a change to the same building keeps them',(await notes()).dots===1,'');
     });
     await run(browser,PHONE,async page=>{
       await page.evaluate(()=>window.ACS.guestView('top','F-1'));await rest(page);

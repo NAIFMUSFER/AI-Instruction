@@ -526,8 +526,8 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null,edited=false){
   // Reset the floor filter only for a new model; null is a presentation rebuild.
   if(data){
     floorSel='all';
-    // the roof he hid, the cut he made and the photos he put are of the building that leaves
-    if(lastBuilding&&!edited){roofViewHidden=false;photoApplied.length=0;section.reset();}
+    // the roof he hid, the cut he made, the photos he put and his notes are of the building that leaves
+    if(lastBuilding&&!edited){roofViewHidden=false;photoApplied.length=0;section.reset();notesFollow(lastBuilding,data);}
   }
   if(data){
     // Measurement marks and hints belong to the previous scene, not the incoming project.
@@ -1485,6 +1485,16 @@ function renderNotes(){
 function rebuildMarkers(){
   while(noteMarkers.children.length) noteMarkers.remove(noteMarkers.children[0]);
   notes.forEach((n,i)=>addMarker(new THREE.Vector3(n.p[0],n.p[1],n.p[2]),i));
+}
+/* Notes stand on the building they were written on: put aside when another opens, back with it. */
+const notesOf=new Map();
+function notesFollow(leaves,opens){
+  const key=JSON.stringify(leaves),open=notes.filter(n=>!n.done);
+  if(open.length)notesOf.set(key,open);else notesOf.delete(key);
+  notes=notesOf.get(JSON.stringify(opens))||[];
+  noteMode=false;document.getElementById('bNoteMode').classList.remove('active');
+  document.getElementById('cbNote')?.classList.remove('on');
+  noteModal.classList.remove('on');rebuildMarkers();renderNotes();
 }
 document.getElementById('nmSave').onclick=()=>{
   const txt=document.getElementById('nmText').value.trim();
