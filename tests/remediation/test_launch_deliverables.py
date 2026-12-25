@@ -250,19 +250,19 @@ class WarehouseDocksExitsAndRoof(unittest.TestCase):
         self.assertEqual(len(hall), 1)
         self.assertAlmostEqual(roofs[hall[0]]["elevation"], 11.95, places=6)
         self.assertEqual(report["elevation_m"], 8.0, "the office keeps its roof at its storey height")
-        self.assertEqual([(l["index"], l["elevation"]) for l in model["levels"]], [(0, 0), (1, 4), (2, 3.15), (3, 3.95), (4, 8.0), (5, 11.95)],
+        self.assertEqual([(l["index"], l["elevation"]) for l in model["levels"]], [(0, 0), (1, 4), (2, 3.15), (3, 4.0), (4, 8.0), (5, 11.95)],
                          "every roof follows every storey, lowest first")
         covered = {r["roof_provenance"]["source_room_id"] for t in roofs for r in model["floors"][t]["rooms"]}
         self.assertNotIn("level_0_lobby_1", covered, "a room under the office storey is not roofed again")
         # The rooms outside the office storey that end below its floor (the 3 m guard house, the
-        # 3.8 m service rooms) are roofed at their own height; they stood open to the sky before.
+        # 3.8 m service rooms) have roofs of their own, the service rooms' level with that floor; they stood open to the sky before.
         self.assertTrue({"level_0_guard_1", "level_0_pump_1", "level_0_ablution_1"} <= covered)
         # The stored V1 (its automatic roof over the office only) gets the hall roof on its next edit.
         stored = copy.deepcopy(model)
         stored["levels"] = [l for l in stored["levels"] if l.get("template") in ("level_0", "level_1", "roof")]
         stored["floors"] = {k: v for k, v in stored["floors"].items() if k in ("level_0", "level_1", "roof")}
         carried = acs_roof.carry_auto_roof(stored, copy.deepcopy(stored))
-        self.assertEqual([l["elevation"] for l in carried["levels"] if l.get("kind") == "roof"], [3.15, 3.95, 8.0, 11.95])
+        self.assertEqual([l["elevation"] for l in carried["levels"] if l.get("kind") == "roof"], [3.15, 4.0, 8.0, 11.95])
         print("PASS W-4: the hall is roofed at +11.95 on its 11.8 m walls, after the office roof; an edit carries it")
 
     def test_the_js_twin_roofs_the_hall_the_same(self):
@@ -309,7 +309,7 @@ class WarehouseDocksExitsAndRoof(unittest.TestCase):
         """Launch round 4: a warehouse PDF had three sheets titled «مخطط السطح (غير مشغول)».
         «(غير مشغول)» is jargon for the owner: a roof sheet is «مخطط السطح». The roofs are
         separate (acs_roof: one roof level per height, here the guard house's at +3.15, the
-        service rooms' at +3.95, the office's at +8.00 and the hall's at +11.95), so each keeps its sheet, numbered lowest first."""
+        service rooms' at +4.00, the office's at +8.00 and the hall's at +11.95), so each keeps its sheet, numbered lowest first."""
         import acs_plan_drafting as D
         from acs_plan_projection import project
         model = acs_roof.with_default_roof(saved("warehouse_v1"))[0]

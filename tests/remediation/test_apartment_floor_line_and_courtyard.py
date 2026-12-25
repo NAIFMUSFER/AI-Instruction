@@ -116,13 +116,17 @@ class FloorLine(unittest.TestCase):
             self.assertFalse(any(acs_arch._overlap_area(p, court['rect_m']) > 0 for p in element['pieces']))
             area = sum(p[2] * p[3] for p in element['pieces'])
             self.assertAlmostEqual(area, element['outline'][2] * element['outline'][3] - 20.0, places=4)
-        self.assertNotIn('SLAB_OUTLINE_IS_BOUNDING_BOX', [a['reason'] for a in arch['approximations']])
+        # The roof leaves out the top storey's two balconies at the corners, so its bounding box is
+        # said to be an approximation (the files draw its pieces); no other storey's is.
+        self.assertEqual({a['level_id'] for a in arch['approximations'] if a['reason'] == 'SLAB_OUTLINE_IS_BOUNDING_BOX'},
+                         {level['id'] for level in arch['levels'] if level['kind'] == 'roof'})
         # The roof guards every stretch over the opening with the facade parapet:
         # read the compiled parapet boxes, not the model's own declaration.
         roof = next(l for l in model['levels'] if l.get('kind') == 'roof')
         decks = model['floors'][roof['template']]['rooms']
         top = model['floors'][model['levels'][-2]['template']]['rooms']
-        self.assertEqual([r['rect'] for r in decks], [r['rect'] for r in top], 'one deck per top-floor room, no slivers')
+        self.assertEqual([r['rect'] for r in decks], [r['rect'] for r in top if r['role'] != 'balcony'],
+                         'one deck per top-floor room, no slivers; a balcony is open to the sky')
         self.assertTrue(all(r['roof_provenance']['parapet_gaps'] == [] for r in decks))
         fx, fz, fw, fd = court['footprint_void_m']
         parapets = [p for p in parts if p[0].startswith('WALL|F%d|' % roof['index'])]

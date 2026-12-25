@@ -610,7 +610,7 @@ class WhatIsDrawn(unittest.TestCase):
 class TheLightWellStaysOpen(unittest.TestCase):
     """Round 5 (2026-12-07): the designer now names its light well «منور» (role courtyard)
     on every storey. Unnamed it was a hole in the kit's slabs; named it stays one, on the
-    model and on the sections, as in ACS's approved 3D (acs_compiler._plated)."""
+    model and on the sections, as in ACS's approved 3D (acs_storey_geometry.plate)."""
     WELL = (9.1, 11.8, 10.9, 15.4)      # inside the walls around it (wall_t 0.2)
 
     def design(self):
@@ -976,7 +976,7 @@ class TheCommandLine(unittest.TestCase):
         # The sandbox mounts the checks folder read-only and runs the file by its path.
         checks, out, elsewhere = self.folder(), self.folder(), self.folder()
         for name in ("acs_designer_draw.py", "acs_report_facts.py", "acs_drawing_text.py", "acs_storey_geometry.py",
-                     "acs_drafting_standards.py", "acs_geometry_contract.py"):
+                     "acs_drafting_standards.py", "acs_geometry_contract.py", "acs_roof.py", "acs_site_features.py"):
             shutil.copy(ROOT / name, checks)
         rooms = pair(doors=[{"id": "d", "edge": "E", "offset": 2.0, "width": 0.9},
                             {"id": "far", "edge": "N", "offset": 12.0, "width": 0.9}],

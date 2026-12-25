@@ -402,7 +402,7 @@ for(const [direction,edge] of Object.entries({الشمال:'N',الشرق:'E',ا
       // crosses a neighbouring deck, and every deck keeps its source rectangle.
       const decks=roofed.floors[roofed.levels.at(-1).template].rooms;
       const top=changed.floors[changed.levels.at(-1).template].rooms;
-      assert.deepEqual(decks.map(deck=>deck.rect),top.map(room=>room.rect),'one deck per top-floor room, no slivers');
+      assert.deepEqual(decks.map(deck=>deck.rect),top.filter(room=>room.role!=='balcony').map(room=>room.rect),'one deck per indoor top-floor room, no slivers; a balcony is open to the sky');
       for(const deck of decks) {
         assert.deepEqual(deck.roof_provenance.parapet_gaps,[],'no unguarded roof edge: '+deck.id);
         assert.equal(deck.wall_h,0.9);

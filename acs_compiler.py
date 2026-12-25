@@ -1351,8 +1351,8 @@ def build_room(bld, room, fkey, base_y, defaults):
         raise ValueError('Invalid explicit room wall edges')
     walls_mode = "full" if isinstance(declared_walls,list) else declared_walls or (
         "none" if (_ind and room.get("role") and room["role"] not in ADMIN_ROLES) else "full")
-    WH = dict(WALL_MODE_HEIGHTS, glass=H, full=H)
-    hW = WH.get(walls_mode, H)
+    # Its walls go on up to the slab over them; H stays the room's clear height (its ceiling).
+    hW = WALL_MODE_HEIGHTS.get(walls_mode, (defaults.get("wall_heights") or {}).get(id(room), H))
     # Plans study G-24: a glass wall was built in the plain wall material and looked
     # solid. Its panes are the windows' glass, each in a thin frame that takes the
     # colour a wall would (the page's draft viewer draws the same panes in glass).
@@ -1771,69 +1771,6 @@ def build_site_access(bld, f, ground):
 # ---------------------------------------------------------------------------
 # بناء دور كامل (لوح أرضية + غرف)
 # ---------------------------------------------------------------------------
-COURT_ROLES = ("courtyard", "light_well")   # open to the sky inside the building (acs_validate)
-
-
-def _plated(rooms, level, defaults):
-    """The rooms the level's plate spans. A court or light well above the lowest
-    storey is open to the sky, not a floor (round 5, 2026-12-07: a light well the
-    designer had left unnamed was a hole in every slab; named «منور» it stays one).
-    Twin of plated() in public/app/core/viewer.js."""
-    lowest = defaults.get("lowest_level_index")
-    if lowest is None or level.get("index") == lowest:
-        return rooms
-    return [r for r in rooms if str(r.get("role") or "").lower() not in COURT_ROLES]
-
-
-def _court_pools(rooms, level, base_y, defaults):
-    """The part of each site pool that lies in a court of the lowest storey. The
-    level plate stays open over it, as the site ground does (build_site_plane).
-    Plans study G-22: a court [10,10,9,7] is in its storey's plate, which was built
-    over a pool [12,12,5,3] the sheets draw, so the approved 3D buried it. Only
-    the court part opens (not a room's floor); a plate below the pool's floor
-    does not cover it. None when no pool lies in a court."""
-    lowest = defaults.get("lowest_level_index")
-    if level.get("kind") == "roof" or (lowest is not None and level.get("index") != lowest):
-        return []
-    pools = [f for f in site_plan(defaults.get("site")) if f["kind"] == "pool"]
-    if not pools:
-        return []
-    ground = site_ground_top(defaults["site"])
-    out = []
-    for room in rooms:
-        if str(room.get("role") or "").lower() not in COURT_ROLES:
-            continue
-        try:
-            cx, cz, cw, cd = (float(v) for v in room["rect"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        for f in pools:
-            if base_y <= ground - f["depth"] - POOL_FLOOR_M:
-                continue
-            x, z, w, d = f["rect"]
-            a, b, c, e = max(x, cx), max(z, cz), min(x + w, cx + cw), min(z + d, cz + cd)
-            if c > a + 1e-6 and e > b + 1e-6:
-                out.append([a, b, c - a, e - b])
-    return out
-
-
-def _plate_rects(rooms, defaults):
-    """Room rectangles for the level plate. A local apartment's rooms sit on wall
-    axes, so its plate grows by half a wall to reach the outer and courtyard wall
-    faces; other models keep their legacy axis plate. Twin of viewer.js."""
-    rects = [r.get("rect") for r in rooms]
-    half = defaults.get("plate_outset", 0.0)
-    if not half:
-        return rects
-    grown = []
-    for rc in rects:
-        try:
-            x, z, w, d = (float(v) for v in rc)
-        except (TypeError, ValueError):
-            grown.append(rc)
-            continue
-        grown.append([x - half, z - half, w + 2 * half, d + 2 * half])
-    return grown
 
 
 # ---------------------------------------------------------------------------
@@ -1889,11 +1826,8 @@ def level_plan_parity(data, level, industrial):
         return {"envelope": [], "stairs": [], "voids": [],
                 "not_built": [{"room_id": None, "reason": "PLAN_DRAWING_NOT_DERIVABLE"}]}
     stairs = [s for s in draft["stairs"] if s.get("basis") == "STAIR_ROOM"]
-    voids = []
-    for s in stairs:
-        if s["role"] in ("down", "both"):
-            x0, z0, x1, z1 = IFCE.stair_void(s["frame"])
-            voids.append([x0, z0, x1 - x0, z1 - z0])
+    voids = [[x0, z0, x1 - x0, z1 - z0] for x0, z0, x1, z1 in
+             (IFCE.stair_void(s["frame"]) for s in IFCE.opening_stairs(rooms, stairs, industrial))]
     not_built = [{"room_id": row.get("room_id"), "reason": row["reason"]} for row in draft["skipped"]
                  if str(row.get("reason", "")).startswith("STAIR_ROOM")]
     not_built += [{"room_id": s["room_id"], "reason": "STAIR_ROOM_CONNECTS_NO_FLOOR"}
@@ -1953,6 +1887,13 @@ def _openings_on(line, axis, fixed, u0, u1, base, H, skip=None, inside=True):
     return found
 
 
+def _wall_height(room, defaults):
+    """How high the room's walls stand: up to the slab over them (acs_storey_geometry)."""
+    H = (defaults.get("wall_heights") or {}).get(id(room), room.get("wall_h", defaults["wall_h"]))
+    mode = room.get("walls")
+    return WALL_MODE_HEIGHTS.get(mode, H) if isinstance(mode, str) else H
+
+
 def _neighbour_openings(rooms, offsets, line, defaults):
     """{id(room): {edge: openings}}: doors, windows and docks another room lists
     on this room's wall line (and this room does not), so its wall opens there."""
@@ -1966,9 +1907,7 @@ def _neighbour_openings(rooms, offsets, line, defaults):
         if not edges:
             continue
         own = room_openings(room)
-        mode = room.get("walls")
-        H = room.get("wall_h", defaults["wall_h"])
-        H = WALL_MODE_HEIGHTS.get(mode, H) if isinstance(mode, str) else H
+        H = _wall_height(room, defaults)
         for e in edges:
             axis, fixed, u0, u1 = edge_geom(e, room["rect"])
             extra = [o for o in _openings_on(line, axis, fixed, u0, u1, off, H, skip=k)
@@ -1997,9 +1936,7 @@ def _glass_give_way(rooms, offsets, defaults):
             spans = parapet_spans(room)
         except ValueError:
             continue
-        mode = room.get("walls")
-        H = room.get("wall_h", defaults["wall_h"])
-        H = WALL_MODE_HEIGHTS.get(mode, H) if isinstance(mode, str) else H
+        H = _wall_height(room, defaults)
         for e in edges:
             axis, fixed, u0, u1 = edge_geom(e, room["rect"])
             opaque.append((axis, fixed, u0, u1, off, off + H))
@@ -2142,25 +2079,28 @@ def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceili
     site = defaults["site"]
     rooms = floor_def.get("rooms", []) or []
     parity = parity or {}
-    # A stair room's flights open the plate of the floor they arrive at, and a site
-    # pool in a court opens it (and the court's own floor finish) over its basin.
-    holes = list(holes or []) + list(parity.get("voids") or []) + _court_pools(rooms, level, base_y, defaults)
+    # What the plate lies under and where it is open: acs_storey_geometry's, as in the IFC,
+    # the designer's drawings and the page's draft. A stair room's flights open the plate of
+    # the floor they arrive at.
+    model = defaults.get("model") or {**defaults, "levels": [level], "floors": {level.get("template"): floor_def}}
+    rects, holes = SG.plate(model, level, list(holes or []) + list(parity.get("voids") or []))
+    holes = [list(h) for h in holes]
     # Split levels: each room's finished floor above the level (+1.05 for a
     # dock-level cold store on a +0.15 ground floor). A sunken room opens the plate.
     offsets = _room_offsets(rooms, base_y, defaults)
     plate_holes = holes + [list(r["rect"]) for r, off in zip(rooms, offsets) if off < 0]
     site_rect = [0.0, 0.0, float(site.get("w") or 0.0),
                  float(site.get("d") or 0.0)]
-    plated = _plated(rooms, level, defaults)
-    pp = PBR.plate_rect(_plate_rects(plated, defaults), site_rect)
+    pp = PBR.plate_rect([list(r) for _, r in rects], site_rect)
     pr = pp["rect"] if (pp.get("valid") and pp.get("rect")) else site_rect
     # Bays and chamfers: the plate follows the rooms' outlines (none: no change).
-    g = defaults.get("plate_outset", 0.0)
+    g = SG.plate_outset(model)
+    plated = SG.plated(level, rooms, SG.lowest_storey(model) in (None, level.get("index")))
     shape_holes, shape_plates = _shape_plates(rooms, plated, offsets, g)
     caps = _bay_caps([r for r in below or [] if isinstance(r, dict)], plated, g) if below else []
     strips = [s for rect in (pp.get("rectangles") or [pr])
               for s in PBR.slab_strips(*rect, plate_holes + shape_holes)]
-    slab_t = defaults.get("slab_t", 0.15)
+    slab_t = SG.slab_thickness(model)[0]
     for k, s in enumerate(strips):
         bld.add_box(s[0] + s[2] / 2.0, base_y - slab_t / 2.0, s[1] + s[3] / 2.0,
                     s[2], slab_t, s[3], "floor", "FLOOR|%s|slab|%d" % (fkey, k))
@@ -2193,6 +2133,7 @@ def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceili
             bld.add_prism(piece["points"], base_y + top - depth, base_y + top, "floor",
                           "FLOOR|%s|%s|%s_shape_%d" % (fkey, room.get("id", "room"), kind, k))
     line = _line_openings(rooms, offsets)
+    defaults = {**defaults, 'wall_heights': SG.wall_heights(model, level)}
     room_defaults = {**defaults, 'holes': holes, 'ceiling_holes': ceiling_holes,
                      'declared_door_pairs': (_declared_door_pairs(rooms, fkey)
                                              if defaults.get('apartment_pair_schema') else {}),
@@ -2229,21 +2170,11 @@ def compile_building(data, out_path, gltf_layout=None):
         "wall_t": data.get("wall_t", 0.15),
         "industrial": _bt in ("warehouse", "industrial", "factory", "logistics"),
         "apartment_pair_schema": isinstance(apartment, dict) and apartment.get("schema") == "acs.local-apartment/1",
-        "lowest_level_index": min((l["index"] for l in data.get("levels", [])
-                                   if isinstance(l, dict) and type(l.get("index")) is int and l.get("kind") != "roof"),
-                                  default=None),
+        "model": data,
     }
     floors = data.get("floors", {})
     fh = data.get("floor_height", defaults["wall_h"] + 0.2)
     defaults["floor_height"] = fh      # a split-level floor stands within one storey
-    if defaults["apartment_pair_schema"]:
-        # Close the floor line: a storey's walls stop at wall_h and the slab above
-        # fills the rest of the storey, out to the outer wall faces (no slit).
-        try:
-            defaults["slab_t"] = round(max(0.15, float(fh) - float(defaults["wall_h"])), 6)
-            defaults["plate_outset"] = float(defaults["wall_t"]) / 2.0
-        except (TypeError, ValueError):
-            pass
     # The natural ground the site states, when it lies below the default ground
     # top: the ground floor then stands on a plinth (build_level).
     if isinstance(defaults["site"], dict) and SITE.ground_level(defaults["site"]) is not None \
@@ -2269,7 +2200,8 @@ def compile_building(data, out_path, gltf_layout=None):
         low = None
         for _, k in sorted((level_elevation(l, fh), k) for k, l in enumerate(data.get("levels", []))):
             if low is not None:
-                below_of[k] = _plated((floors.get(low["template"]) or {}).get("rooms") or [], low, defaults)
+                below_of[k] = SG.plated(low, (floors.get(low["template"]) or {}).get("rooms") or [],
+                                        low["index"] == SG.lowest_storey(data))
             if data["levels"][k].get("kind") != "roof":
                 low = data["levels"][k]
     for li, lvl in enumerate(data.get("levels", [])):
@@ -2277,8 +2209,10 @@ def compile_building(data, out_path, gltf_layout=None):
         tmpl = lvl["template"]
         fdef = floors.get(tmpl, {})
         base_y = level_elevation(lvl, fh)
+        ceiling = SG.reserve_ceiling(data, lvl)
         bld.level_metadata.append({"index": idx, "kind": lvl.get("kind"),
-                                   "template": tmpl, "elevation_m": base_y})
+                                   "template": tmpl, "elevation_m": base_y,
+                                   **({} if ceiling is None else {"clear_height_m": ceiling})})
         bld._object_context = {"template": tmpl, "level_index": idx}
         fkey = "F%d" % idx
         holes = [v["rect"] for v in ((_arch or {}).get("voids") or [])

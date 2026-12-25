@@ -136,7 +136,7 @@ const viewerSource=fs.readFileSync('public/app/ui/approved-viewer.mjs','utf8');
  let freed=false;simplified.addEventListener('dispose',()=>{freed=true;});preview.dispose();assert.ok(freed);checks++;
  geometry.dispose();source.dispose();
 }
-const roofCode=viewerSource.slice(viewerSource.indexOf('  const roofLevels='),viewerSource.indexOf('  const isRoofRow='));
+const roofCode=viewerSource.slice(viewerSource.indexOf('  const levelRows='),viewerSource.indexOf('  const isRoofRow='));
 const connectedSource=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
 const projectionCode=connectedSource.match(/^const isRoofProjection = (.*);$/m)[1];
 for(const [kind,room,expected]of [[null,'roof_bedroom',false],['occupied','roof_living',false],['roof','terrace',true]]){

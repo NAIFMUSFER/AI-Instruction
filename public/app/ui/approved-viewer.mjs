@@ -875,8 +875,8 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // counted, exported or added to the approved mesh list.
   // Only the compiler's explicit canonical level kind identifies a roof. Names
   // such as roof_bedroom remain ordinary occupied spaces when no kind is declared.
-  const roofLevels=new Set((Array.isArray(original.scenes?.[original.scene??0]?.extras?.acs_levels)?original.scenes[original.scene??0].extras.acs_levels:[])
-    .filter(row=>Number.isSafeInteger(row?.index)&&row.kind==='roof'&&levels.has(row.index)).map(row=>row.index));
+  const levelRows=[original.scenes?.[original.scene??0]?.extras?.acs_levels].filter(Array.isArray).flat();
+  const roofLevels=new Set(levelRows.filter(row=>Number.isSafeInteger(row?.index)&&row.kind==='roof'&&levels.has(row.index)).map(row=>row.index));
   const isRoofRow=row=>roofLevels.has(row.identity.level);
   const detailMaterials={
     frame:new THREE.MeshStandardMaterial({color:0x353c43,roughness:.36,metalness:.7}),
@@ -936,7 +936,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // Inside (the interior view, a walk, the album's living room) every room has a
   // ceiling, whatever the file holds above it (an upper floor hidden by the floor
   // choice, a roof switched off, no roof at all): a plain plate under each storey's
-  // wall tops, over its floor slabs, never over a courtyard. Presentation only, per
+  // wall tops (or at its clear height), over its floor slabs, never over a courtyard. Presentation only, per
   // storey, not the roof: «السقف» is still reported as the file has it.
   const ceilingLayers=[];
   {
@@ -945,7 +945,9 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       if(roofLevels.has(level))continue;
       const own=meshes.filter(mesh=>mesh.userData.acsViewerIdentity.level===level),walls=own.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='WALL');
       if(!walls.length)continue;
-      const top=Math.max(...walls.map(mesh=>mesh.userData.acsBox.max.y)),floorsOf=own.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='FLOOR');
+      // Walls that go on past the clear height to a slab well above: the ceiling hangs at the clear height the file states.
+      const stated=levelRows.find(row=>row?.index===level&&Number.isFinite(row.clear_height_m)&&Number.isFinite(row.elevation_m));
+      const top=stated?stated.elevation_m+stated.clear_height_m:Math.max(...walls.map(mesh=>mesh.userData.acsBox.max.y)),floorsOf=own.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='FLOOR');
       const slabs=floorsOf.filter(mesh=>mesh.userData.acsViewerIdentity.name.includes('|slab|')),under=(slabs.length?slabs:floorsOf).filter(mesh=>mesh.userData.acsBox.max.y<top-1.8);
       // A bay's or a chamfer's piece of the plate (|slab|shape_k) is no rectangle: its ceiling is its outline.
       const shapes=under.filter(mesh=>/\|slab\|shape_\d+$/.test(mesh.userData.acsViewerIdentity.name)),boxes=under.map(mesh=>mesh.userData.acsBox);

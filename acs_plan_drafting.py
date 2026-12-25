@@ -185,11 +185,13 @@ def _room_height(room: dict, default_h: float) -> float:
     return float(height) if _num(height) else default_h
 
 
-def _wall_pieces(model: dict, rooms: list, snap: _Snap, offsets: dict | None = None) -> list[dict]:
+def _wall_pieces(model: dict, rooms: list, snap: _Snap, offsets: dict | None = None,
+                 heights: dict | None = None) -> list[dict]:
     """Every declared wall piece of the level, before merging.
 
     ``base``/``top`` are metres above the level (a split-level room's walls start
-    at its own floor); only the IFC exporter reads them, the sheets do not.
+    at its own floor, and a wall goes on up to the slab over it: ``heights``,
+    acs_storey_geometry.wall_heights); the IFC and the 3D read them, the sheets do not.
     """
     industrial = str((model.get("meta") or {}).get("type", "residential")).lower() in INDUSTRIAL_TYPES
     default_h = model.get("wall_h") if _num(model.get("wall_h")) else 3.0
@@ -212,7 +214,8 @@ def _wall_pieces(model: dict, rooms: list, snap: _Snap, offsets: dict | None = N
         else:
             category = "cut" if height >= STD.CUT_PLANE_HEIGHT_M else "low"
         # The height the 3D compiler builds for this wall mode (acs_compiler.build_room).
-        built = {"low": 1.10, "rail": 1.10, "half": 1.80}.get(mode, height) if isinstance(mode, str) else height
+        full = (heights or {}).get(id(room), height)
+        built = {"low": 1.10, "rail": 1.10, "half": 1.80}.get(mode, full) if isinstance(mode, str) else full
         base = (offsets or {}).get(id(room), 0.0)
         if RS.has_shape(room):
             # A bay's mouth and a chamfer's legs are no wall: the edge's pieces between
@@ -299,7 +302,7 @@ STOREY_GAP_M = 1.0
 
 
 def _envelope_pieces(model: dict, level: dict, rooms: list, pieces: list, snap: _Snap,
-                     offsets: dict | None = None) -> list[dict]:
+                     offsets: dict | None = None, heights: dict | None = None) -> list[dict]:
     """Wall pieces on the building outline where no declared wall stands."""
     if level.get("kind") == "roof":
         return []
@@ -312,6 +315,7 @@ def _envelope_pieces(model: dict, level: dict, rooms: list, pieces: list, snap: 
         rect = room["rect"]
         height = _room_height(room, default_h)
         category = "cut" if height >= STD.CUT_PLANE_HEIGHT_M else "low"
+        height = (heights or {}).get(id(room), height)
         base = (offsets or {}).get(id(room), 0.0)
         for edge in EDGES:
             axis, fixed, u0, u1 = _edge_line(edge, rect)
@@ -355,6 +359,7 @@ def upper_wall_pieces(model: dict, level: dict, rooms: list, offsets: dict | Non
     industrial = str((model.get("meta") or {}).get("type", "residential")).lower() in INDUSTRIAL_TYPES
     default_h = model.get("wall_h") if _num(model.get("wall_h")) else 3.0
     fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
+    heights = SG.wall_heights(model, level)
     inside = [r for r in rooms if not open_air(r)]
     halls = [r for r in inside if not isinstance(r.get("walls"), list) and not wall_edges(r, industrial)]
     if not halls:
@@ -365,7 +370,7 @@ def upper_wall_pieces(model: dict, level: dict, rooms: list, offsets: dict | Non
     for other in model.get("levels") or []:
         if other is level or not isinstance(other, dict) or other.get("index") == level.get("index"):
             continue
-        at = level_elevation(other, fh) - floor_y
+        at, theirs = level_elevation(other, fh) - floor_y, SG.wall_heights(model, other)
         for room in ((model.get("floors") or {}).get(other.get("template")) or {}).get("rooms") or []:
             rect = room.get("rect") if isinstance(room, dict) else None
             if not isinstance(rect, list) or len(rect) != 4 or not all(_num(v) for v in rect) or min(rect[2:]) <= 0:
@@ -373,11 +378,11 @@ def upper_wall_pieces(model: dict, level: dict, rooms: list, offsets: dict | Non
             if other.get("kind") == "roof":
                 decks.append((rect, at))
             elif not open_air(room):
-                storeys.append((rect, at, at + _room_height(room, default_h)))
+                storeys.append((rect, at, at + theirs.get(id(room), _room_height(room, default_h))))
     out = []
     for room in halls:
         low = base_of(room)
-        high = low + _room_height(room, default_h)
+        high = low + heights.get(id(room), _room_height(room, default_h))
         for edge in EDGES:
             axis, fixed, u0, u1 = _edge_line(edge, room["rect"])
             def beside(rect):
@@ -386,7 +391,8 @@ def upper_wall_pieces(model: dict, level: dict, rooms: list, offsets: dict | Non
                     return None
                 span = (max(u0, span[0]), min(u1, span[1]))
                 return span if span[1] - span[0] > TOL else None
-            near = [(beside(o["rect"]), base_of(o) + _room_height(o, default_h)) for o in inside if o is not room]
+            near = [(beside(o["rect"]), base_of(o) + heights.get(id(o), _room_height(o, default_h)))
+                    for o in inside if o is not room]
             near = [(span, top) for span, top in near if span]
             if not any(top < high - UPPER_WALL_MIN_M for _, top in near):
                 continue
@@ -1598,8 +1604,9 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
             offsets[id(room)] = offset
         if problem:
             level_problems.append({"room_id": room.get("id"), "object_id": None, "reason": problem})
-    pieces = _wall_pieces(model, rooms, snap, offsets)
-    envelope = _envelope_pieces(model, level, rooms, pieces, snap, offsets)
+    heights = SG.wall_heights(model, level)
+    pieces = _wall_pieces(model, rooms, snap, offsets, heights)
+    envelope = _envelope_pieces(model, level, rooms, pieces, snap, offsets, heights)
     runs = _merge_runs(pieces + envelope)
     industrial = str((model.get("meta") or {}).get("type", "residential")).lower() in INDUSTRIAL_TYPES
     shaped = [r for r in rooms if RS.has_shape(r)]

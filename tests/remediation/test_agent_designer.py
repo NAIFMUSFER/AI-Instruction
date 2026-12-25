@@ -718,12 +718,14 @@ class TheLightWellIsARoom(unittest.TestCase):
 
     def test_the_approved_3d_leaves_it_open_above_the_ground_storey(self):
         """Unnamed, the light well was a hole in every slab; named «منور» it stays one
-        above the ground storey (acs_compiler._plated, twin of viewer.js plated) and in
-        the roof (acs_roof.COURT_ROLES, twin of roof.mjs: no deck covers it)."""
+        above the ground storey and in the roof (acs_storey_geometry.plate and open_to_sky,
+        twins in core/storey-geometry.mjs): the plates end at the faces of its walls."""
         import tempfile
         import acs_compiler as C
         from acs_roof import with_default_roof
         x0, z0, w, d = self.WELL
+        half = self.building(True)["wall_t"] / 2
+        x0, z0, w, d = x0 + half, z0 + half, w - 2 * half, d - 2 * half
         original = C.Builder.add_box
 
         def slabs_over(building):

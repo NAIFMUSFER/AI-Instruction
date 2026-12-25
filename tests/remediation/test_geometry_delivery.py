@@ -91,7 +91,7 @@ class GeometryDelivery(unittest.TestCase):
     def test_primary_villa_wall_meets_declared_upper_slab(self):
         from tools.generate_delivery_fixtures import fixtures
         b=fixtures()['villa'];c=C.Builder()
-        defaults={'site':b['site'],'wall_h':b['wall_h'],'wall_t':b['wall_t']}
+        defaults={'site':b['site'],'wall_h':b['wall_h'],'wall_t':b['wall_t'],'model':b}
         for level in b['levels']:
             C.build_level(c,level,b['floors'][level['template']],level['elevation'],defaults,'F'+str(level['index']))
         wall_top=max(float(p[0][:,1].max()) for p in c.parts if p[5].startswith('WALL|F0|'))
@@ -123,8 +123,10 @@ class GeometryDelivery(unittest.TestCase):
         self.assertAlmostEqual(p['area_m2'],12); self.assertAlmostEqual(sum(r[2]*r[3] for r in p['rectangles']),12)
         b=model(); b['floors']['f']['rooms']=[{'id':'a','rect':[0,0,4,2],'walls':'none'},{'id':'b','rect':[0,2,2,2],'walls':'none'}]
         c=C.Builder(); C.build_level(c,b['levels'][0],b['floors']['f'],0,{'site':b['site'],'wall_h':3,'wall_t':.2},'F1')
+        # The L of 12 m2 out to its walls' outer faces: its 16 m of outline by 0.1 m, and five
+        # corners out for one in (acs_storey_geometry.plate).
         slabs=[p[0] for p in c.parts if p[5].startswith('FLOOR|F1|slab')]
-        self.assertAlmostEqual(sum(float(np.ptp(p[:,0])*np.ptp(p[:,2])) for p in slabs),12)
+        self.assertAlmostEqual(sum(float(np.ptp(p[:,0])*np.ptp(p[:,2])) for p in slabs),12+16*.1+4*.01,places=5)
     def test_repeated_instances_and_unused_templates(self):
         b=model(); b['levels']=[{'index':i,'template':'f'} for i in range(3)]; b['floors']['unused']={'rooms':[{'id':'x','rect':[0,0,10,10]}]}
         self.assertEqual(generated_indoor_area(b),75)

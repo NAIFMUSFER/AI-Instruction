@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import acs_arch as A
 import acs_plan_ifc_elements as IE
+import acs_storey_geometry as SG
 from test_plan_ifc_export import approved_workspace
 from tools import acs_plan_ifc_export as X
 
@@ -104,10 +105,12 @@ class LiftShaftVoids(unittest.TestCase):
         m["floors"]["first"]["rooms"][1]["rect"] = [8.0, 0.0, 2.4, 2.0]
         lifts = [v for v in A.compile_architecture(m, "bld_0")["voids"] if v["footprint_source"] == "lift_room"]
         self.assertEqual([v["level_index"] for v in lifts], [], "no shaft runs through a floor it does not stand on")
-        self.assertEqual(IE.lift_shaft_voids(m), {})
+        self.assertEqual(SG.lift_shafts(m), {})
 
     def test_ifc_slabs_leave_the_shaft_open(self):
-        self.assertEqual(IE.lift_shaft_voids(model()), {1: [(8.075, 0.075, 10.325, 2.325)], 2: [(8.075, 0.075, 10.325, 2.325)]})
+        shafts = SG.lift_shafts(building := model())
+        self.assertEqual([[rect for _, rect in shafts.get(id(level), [])] for level in building["levels"]],
+                         [[], [(8.075, 0.075, 2.25, 2.25)], [(8.075, 0.075, 2.25, 2.25)], []])
         seen = {}
         real = IE.collect
 

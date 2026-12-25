@@ -3,15 +3,19 @@ two of its files disagree (whole-product audit, 25 Dec 2026):
 
 * how each door opens: ``door_swings`` decides, once for a storey, the side its
   leaf opens to, its hinge, one leaf or two, and why;
-* how high things stand: ``slab_thickness``, ``wall_top``, ``roof_level`` and
+* how high things stand: ``slab_thickness``, ``deck_rise`` (a roof over a room),
+  ``wall_heights`` (up to the slab over them, never short of it) and
   ``parapet_height``;
-* where a floor plate is open: ``plate_holes``.
+* where a floor or roof plate lies and is open: ``plate`` (with ``plated``,
+  ``court_pools`` and ``standing_through``), ``lift_shafts`` and ``open_to_sky``.
 
 The readers are the designer's drawing kit (acs_designer_draw: PDF, DXF, model,
 sections, facades), the approved sheets (acs_plan_drafting), the approved 3D
-(acs_compiler), the IFC (acs_plan_ifc_elements) and the roof (acs_roof). The kit
-runs in the designer's sandbox beside this file, so it imports only modules that
-are mounted there (acs_agent_designer.CHECK_FILES) and the standard library.
+(acs_compiler), the IFC (acs_plan_ifc_elements) and the roof (acs_roof, with its
+twin public/app/core/roof.mjs). The page's draft 3D reads the twin of the heights
+and the plates, public/app/core/storey-geometry.mjs. The kit runs in the designer's
+sandbox beside this file, so it imports only modules that are mounted there
+(acs_agent_designer.CHECK_FILES) and the standard library.
 
 Metres; x east, z south; edges N (low z), S, W (low x), E.
 """
@@ -21,7 +25,9 @@ import math
 import re
 
 from acs_drafting_standards import DOUBLE_LEAF_MIN_WIDTH_M
-from acs_geometry_contract import EDGES, OPEN_PASSAGE_MIN_WIDTH_M, open_air, open_passage, wall_edges
+import acs_site_features as SITE
+from acs_geometry_contract import (EDGES, OPEN_PASSAGE_MIN_WIDTH_M, basement_hall, level_elevation, open_air, open_passage, role_words,
+                                   room_floor_offset, wall_edges)
 
 INTO = {"N": 1, "W": 1, "S": -1, "E": -1}   # from a wall line into the room whose edge it is, along +z or +x
 TOL = 0.0025  # the local author rounds coincident offsets to a millimetre
@@ -368,3 +374,307 @@ def feature_leaves(inner, normal, door, width, industrial=False) -> list:
         ends = [((hx, hz), middle, chord / 2), ((lx, lz), middle, chord / 2)]
     return [{"hinge": [_q(ax), _q(az)], "closed": [_q(cx), _q(cz)], "open": [_q(ax + px * r), _q(az + pz * r)], "radius": _q(r)}
             for (ax, az), (cx, cz), r in ends]
+
+
+# ---------------------------------------------------------------------------
+# How high things stand
+# ---------------------------------------------------------------------------
+# A plan states a storey height (floor_height, floor to floor) and a wall height
+# (wall_h, the clear height); seldom a slab. The slab hangs below its floor, and what
+# lies between the wall's height and the floor above is
+# * the slab itself, where that is as thick as a slab is drawn (0.15 to 0.35 m), or
+# * a reserve for the structure, the ducts and the ceiling, where it is more (a
+#   warehouse of 10.00 m clear in a storey of 11.20 m): the floor or roof above stays
+#   where the storey height puts it and the walls go on up to it. ``wall_h`` stays the
+#   room's clear height (its ceiling, its IfcSpace).
+# Until 25 Dec 2026 the sheets put that roof on the walls, at +10.20, and the approved
+# files hung it at +11.20 over an open band; everywhere else the slab was 0.15 m thick
+# 0.20 m above the walls, a 5 cm slit round every storey.
+SLAB_M = 0.15                 # where the plan states no slab and no height for one
+SLAB_MAX_M = 0.35             # more than this between a wall and the floor above is a reserve
+PARAPET_M = 0.9               # where the plan states no parapet_h
+LOWER_ROOM_M = 1.5            # this far below its storey's highest walls a room is a low one of its own
+COUNTER_M = 2.1               # lower than this it is a counter or a low partition, not a room
+WALL_CLEAR_M, SLAB_OVER_WALL_M = 3.0, 0.2       # acs_compiler's heights where the plan states none
+_EPS = 1e-6
+
+
+def _positive(value) -> float | None:
+    return float(value) if _num(value) and value > 0 else None
+
+
+def room_height(room: dict, clear: float) -> float:
+    """The wall height a room states, or the building's."""
+    value = room.get("wall_h")
+    return float(value) if _num(value) and value >= 0 else clear
+
+
+def clear_height(model: dict) -> float:
+    """The plan's wall height: the clear height of a room that states none of its own."""
+    return _positive(model.get("wall_h")) or WALL_CLEAR_M
+
+
+def storey_height(model: dict) -> float:
+    return _positive(model.get("floor_height")) or clear_height(model) + SLAB_OVER_WALL_M
+
+
+def slab_thickness(model: dict) -> tuple[float, str]:
+    """(metres, basis) of every floor and roof plate: "STATED" (slab_t), "STOREY_LESS_WALL"
+    (what the storey height leaves over the walls) or "DRAFTING_DEFAULT"."""
+    stated = _positive(model.get("slab_t"))
+    if stated and stated <= 1:
+        return stated, "STATED"
+    left = round(storey_height(model) - clear_height(model), 6)
+    if SLAB_M - _EPS <= left <= SLAB_MAX_M + _EPS:
+        return left, "STOREY_LESS_WALL"
+    return SLAB_M, "DRAFTING_DEFAULT"
+
+
+def parapet_height(model: dict) -> float:
+    """The parapet round a roof the plan does not draw."""
+    stated = model.get("parapet_h")
+    return float(stated) if _num(stated) and 0 <= stated <= 2 else PARAPET_M
+
+
+def deck_rise(height: float, clear: float, storey: float, slab: float) -> float:
+    """How far above its floor a room's roof lies (the top of its slab): where the storey
+    height puts the floor above, when the room's walls end at that slab or are as high as the
+    building's under a reserve; on its own walls when they are higher, or when the room
+    states a lower height of its own (a guard house beside a hall)."""
+    short = storey - slab - height
+    return storey if short >= -_EPS and (short <= SLAB_MAX_M + _EPS or height >= clear - _EPS) else height + slab
+
+
+def _reaches(height: float, under: float, highest: float) -> bool:
+    """True when walls ``height`` high go on up to the slab over them, whose underside is
+    ``under``: they end just below it, or they are a room's walls and not a box or a counter
+    on the floor of a much higher hall. (acs_roof roofs a room apart from its storey when it
+    ends LOWER_ROOM_M below the storey's highest walls.)"""
+    short = under - height
+    return short >= -_EPS and (short <= SLAB_MAX_M + _EPS or height >= COUNTER_M - _EPS and (
+        short < LOWER_ROOM_M - _EPS or height > highest - LOWER_ROOM_M + _EPS))
+
+
+def _storeys(model: dict) -> list:
+    """[(elevation, level, rooms with a rectangle)] in height order."""
+    storey, rows = storey_height(model), []
+    for level in model.get("levels") or []:
+        floor = (model.get("floors") or {}).get(level.get("template")) if isinstance(level, dict) else None
+        if not isinstance(floor, dict):
+            continue
+        try:
+            at = level_elevation(level, storey)
+        except (KeyError, TypeError, ValueError):
+            continue
+        rows.append((at, level, [r for r in floor.get("rooms") or [] if _rect(r)]))
+    return sorted(rows, key=lambda row: row[0])
+
+
+def _share(a, b, margin=0.05) -> bool:
+    """Two rectangles lie over each other by more than a wall's rounding."""
+    return (min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]) > margin
+            and min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]) > margin)
+
+
+def _yard(level: dict, room: dict) -> bool:
+    """An open-air room of a storey; a basement's parking hall is indoors."""
+    return open_air(room) and not basement_hall(room, level.get("index"))
+
+
+def wall_heights(model: dict, level: dict) -> dict:
+    """{id(room): metres}: how high the room's full-height walls stand above its own floor.
+    Its stated height, or on up to the underside of the next floor or roof that lies over it
+    (``_reaches``): no band is left open between a wall and the slab above, and no wall
+    stands into the slab. What of a basement lies under the yard is closed level with the
+    floor above it. A roof's parapets and the walls of an open yard are as stated."""
+    clear, slab = clear_height(model), slab_thickness(model)[0]
+    rows = _storeys(model)
+    own = next((row for row in rows if row[1] is level), None)
+    if own is None:
+        return {}
+    at, _, rooms = own
+    over = [row for row in rows if row[0] > at + 0.5]
+    floor = next((row[1] for row in over if row[1].get("kind") != "roof"), None)
+    floor_at = next((e for e, l, _ in over if l is floor), math.inf)
+    yard, storey_top = floor_at if (level.get("index") or 0) < 0 and floor is not None else None, \
+        max(floor_at, at + storey_height(model))
+    # A court is under the edge its own walls stand on, one storey up (``_court_walls``).
+    over = [(e, [_rect(r) for r in plated(l, those)], [_rect(r) for r in those if l is floor and _role(r) in COURT_ROLES])
+            for e, l, those in over if l is floor or l.get("kind") == "roof"]
+    outside = {id(r) for r in rooms if _yard(level, r)}
+    highest = max((room_height(r, clear) for r in rooms if id(r) not in outside), default=clear)
+    out = {}
+    for room in rooms:
+        height = room_height(room, clear)
+        out[id(room)] = height
+        if level.get("kind") == "roof" or (id(room) in outside and _role(room) not in COURT_ROLES):
+            continue
+        rect, base = _rect(room), room_floor_offset(room, at, storey_height(model))[0]
+        court = _role(room) in COURT_ROLES
+        for elevation, rects, courts in over + ([] if yard is None else [(yard, [rect], [])]):
+            under = elevation - slab - at - base
+            if under + slab < height - _EPS or not any(_share(rect, other) for other in rects + (courts if court else [])):
+                continue                         # the room passes it, or is not under it
+            # Past its own storey a room reaches a roof only from just below it: a room the next
+            # storey leaves uncovered does not climb to the building's.
+            if under < height or _reaches(height, under, highest if elevation <= storey_top + _EPS else math.inf):
+                out[id(room)] = _q(max(under, 0.1))
+            break
+    return out
+
+
+def reserve_ceiling(model: dict, level: dict) -> float | None:
+    """The clear height of a storey whose walls go on past it to a slab well above (a reserve
+    for the structure and the ducts), or None: the page hangs the ceiling a person sees there."""
+    heights, clear = wall_heights(model, level), clear_height(model)
+    rooms = [r for row in _storeys(model) if row[1] is level for r in row[2]]
+    ceiling = max((room_height(r, clear) for r in rooms), default=clear)
+    return ceiling if level.get("kind") != "roof" and max(heights.values(), default=0) > ceiling + SLAB_MAX_M + _EPS else None
+
+
+# ---------------------------------------------------------------------------
+# Where a floor plate lies and is open
+# ---------------------------------------------------------------------------
+POOL_FLOOR_M = 0.15                          # a pool's own floor slab, under its stated depth
+COURT_ROLES = ("courtyard", "light_well")    # inside the building, open to the sky on every storey
+# Outdoor roles with a cover over them, or inside a building: a roof lies over these.
+COVERED_WORDS = frozenset({"covered", "porch", "veranda", "verandah", "carport", "canopy", "shade",
+                           "pergola", "void", "atrium", "mezzanine"})
+
+
+def open_to_sky(room: dict) -> bool:
+    """A terrace, a balcony, a yard, a parking bay, a court or a light well: no roof lies over it."""
+    return _role(room) in COURT_ROLES or (open_air(room) and not role_words(room)[1] & COVERED_WORDS)
+
+
+def plated(level: dict, rooms: list, lowest: bool = False) -> list:
+    """The rooms a level's plate lies under. A court or light well above the lowest storey
+    is open to the sky, not a floor (round 5, 2026-12-07)."""
+    return list(rooms) if lowest and level.get("kind") != "roof" else [r for r in rooms if _role(r) not in COURT_ROLES]
+
+
+def _court_walls(model: dict, rooms: list, plates: list) -> list:
+    """[(room, (x, z, w, d))]: the slab's edge under the walls of a court above the lowest storey,
+    where no room beside it (``plates``) carries one: a light well on the outside of a building
+    stood on air, a band open between its storeys."""
+    half, covers, out = plate_outset(model), list(plates), []
+    for room in (r for r in rooms if _role(r) in COURT_ROLES):
+        x, z, w, d = _rect(room)
+        for edge in wall_edges(room, SITE.is_industrial(model)):
+            x0, z0, w0, d0 = {"N": (x, z, w, 0), "S": (x, z + d, w, 0), "W": (x, z, 0, d), "E": (x + w, z, 0, d)}[edge]
+            parts = _rect_less((x0 - half, z0 - half, w0 + 2 * half, d0 + 2 * half), covers)
+            covers += parts
+            out += [(room, part) for part in parts]
+    return out
+
+
+def plate_outset(model: dict) -> float:
+    """How far a plate reaches past the wall lines its rooms are measured on: to the outer
+    faces of the walls that stand on it and under it."""
+    return (_positive(model.get("wall_t")) or 0.15) / 2
+
+
+def lowest_storey(model: dict) -> int | None:
+    return min((l["index"] for l in model.get("levels") or [] if isinstance(l, dict)
+                and type(l.get("index")) is int and l.get("kind") != "roof"), default=None)
+
+
+def plate(model: dict, level: dict, voids=()) -> tuple[list, list]:
+    """([(room, rect)], [hole]) of a level's floor or roof plate, each (x, z, w, d): the rooms it
+    lies under out to their walls' outer faces (a yard on the ground ends at its own line), less
+    ``voids`` (the stairs, the lifts and the shafts, acs_arch or the kit's own), a site pool
+    in a court of the lowest storey, and what stands through it (``standing_through``)."""
+    lowest = lowest_storey(model)
+    ground = lowest is None or level.get("index") == lowest
+    rooms = [r for r in ((model.get("floors") or {}).get(level.get("template")) or {}).get("rooms") or [] if _rect(r)]
+    half, rects = plate_outset(model), []
+    for room in plated(level, rooms, ground):
+        x, z, w, d = _rect(room)
+        out = 0.0 if ground and _yard(level, room) else half
+        rects.append((room, (x - out, z - out, w + 2 * out, d + 2 * out)))
+    if not ground and level.get("kind") != "roof":
+        rects += _court_walls(model, rooms, [rect for _, rect in rects])
+    pools = court_pools(model, level, rooms) if ground and level.get("kind") != "roof" else []
+    return rects, [tuple(v) for v in voids] + pools + standing_through(model, level)
+
+
+def court_pools(model: dict, level: dict, rooms: list) -> list:
+    """The part of each site pool that lies in a court of the lowest storey: its plate stays
+    open over the water, as the site's ground does. Plans study G-22: a court [10,10,9,7] was
+    floored over the pool [12,12,5,3] the sheets draw. Only the court opens, not a room; a
+    plate below the pool's own floor does not cover it."""
+    site = model.get("site")
+    at, ground, out = level_elevation(level, storey_height(model)), None, []
+    for pool in (f for f in SITE.site_plan(site) if f["kind"] == "pool"):
+        ground = SITE.ground_top(site) if ground is None else ground
+        if at <= ground - pool["depth"] - POOL_FLOOR_M:
+            continue
+        x, z, w, d = pool["rect"]
+        for cx, cz, cw, cd in (_rect(r) for r in rooms if _role(r) in COURT_ROLES):
+            a, b, c, e = max(x, cx), max(z, cz), min(x + w, cx + cw), min(z + d, cz + cd)
+            if c > a + _EPS and e > b + _EPS:
+                out.append((a, b, c - a, e - b))
+    return out
+
+
+def lift_shafts(model: dict, rooms_of=None) -> dict:
+    """{id(level): [(room, (x, z, w, d))]}: a lift room that stands on the footprint of a lift
+    room on the storey directly below opens its floor over the shaft's clear size, so no plate
+    caps the shaft; the roof still covers its top (final audit 524, A-1). The plate runs on
+    under the shaft's walls. ``rooms_of(level)`` leaves out the rooms whose lift is opened
+    another way (acs_arch: a lift object)."""
+    half = plate_outset(model)
+    floors = model.get("floors") or {}
+    rooms_of = rooms_of or (lambda level: (floors.get(level.get("template")) or {}).get("rooms") or [])
+    order = sorted((l for l in model.get("levels") or [] if isinstance(l, dict) and type(l.get("index")) is int),
+                   key=lambda l: l["index"])
+    lifts = {id(l): [(r, _rect(r)) for r in rooms_of(l) if _rect(r) and _role(r) in LIFT_ROLES] for l in order}
+    out = {}
+    for lower, level in zip(order, order[1:]):
+        for room, rect in lifts[id(level)]:
+            if any(all(abs(a - b) <= 0.05 for a, b in zip(rect, low)) for _, low in lifts[id(lower)]):
+                x, z, w, d = rect
+                inside = (x + half, z + half, w - 2 * half, d - 2 * half) if min(w, d) > 2 * half else rect
+                out.setdefault(id(level), []).append((room, tuple(round(v, 6) for v in inside)))
+    return out
+
+
+def standing_through(model: dict, level: dict) -> list:
+    """[(x, z, w, d)]: where this level's plate stops short of its walls' outer faces. A higher
+    room of a storey below passes it (a hall beside a mezzanine or a low roof): the plate ends
+    in that room's wall and does not reach its other face; the parts this level does cover are
+    left out. And a low roof beside a storey at its own height ends at that storey's plate."""
+    half = plate_outset(model)
+    rows = _storeys(model)
+    own = next((row for row in rows if row[1] is level), None)
+    if own is None:
+        return []
+    at, _, rooms = own
+    here = [_rect(r) for r in plated(level, rooms)]
+    out = []
+    for elevation, other, those in rows:
+        if other.get("kind") == "roof" or other is level:
+            continue
+        if level.get("kind") == "roof" and abs(elevation - at) < 0.3:
+            out += [(x - half, z - half, w + 2 * half, d + 2 * half) for x, z, w, d in map(_rect, plated(other, those))]
+        for room in those if elevation < at - 0.3 else ():
+            if not open_air(room) and elevation + room_height(room, clear_height(model)) > at + 0.3:
+                out += _rect_less(_rect(room), here)
+    return out
+
+
+def _rect_less(rect, covers) -> list:
+    """The parts of a rectangle that no ``covers`` rectangle lies over."""
+    parts = [rect]
+    for x, z, w, d in covers:
+        left = []
+        for px, pz, pw, pd in parts:
+            a, b = max(px, x), min(px + pw, x + w)
+            c, e = max(pz, z), min(pz + pd, z + d)
+            if b - a <= _EPS or e - c <= _EPS:
+                left.append((px, pz, pw, pd))
+                continue
+            left += [part for part in ((px, pz, pw, c - pz), (px, e, pw, pz + pd - e), (px, c, a - px, e - c),
+                                       (b, c, px + pw - b, e - c)) if part[2] > _EPS and part[3] > _EPS]
+        parts = left
+    return [tuple(round(v, 6) for v in part) for part in parts]

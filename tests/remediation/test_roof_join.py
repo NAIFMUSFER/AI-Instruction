@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import acs_roof  # noqa: E402
+import acs_storey_geometry  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "remediation" / "fixtures" / "launch_round1" / "warehouse_v1.json"
 
@@ -26,7 +27,8 @@ def warehouse(cold_wall=7.0):
     """The launch warehouse shaped as «إطلاق2-مستودع»: storeys 3.6 m apart, a two-storey office
     (its roof at +7.20), a cold room on the ground floor with walls of ``cold_wall`` (its deck at
     ``cold_wall`` + 0.15) and the 10.5 m hall (its deck at +10.65). The ground floor's other
-    rooms stop below the office floor: those with nothing above them are roofed at +3.55."""
+    rooms stop at the office floor's slab: those with nothing above them are roofed at that
+    floor, +3.60 (5 cm lower until 25 December 2026)."""
     model = json.loads(FIXTURE.read_text(encoding="utf-8"))
     model.pop("_source", None)
     model["floor_height"], model["wall_h"] = 3.6, 10.5
@@ -58,7 +60,7 @@ class RoofJoin(unittest.TestCase):
         model, report, why = acs_roof.with_default_roof(warehouse())
         self.assertIsNone(why)
         levels = roofs(model)
-        self.assertEqual([(l["index"], l["elevation"]) for l in levels], [(2, 3.55), (3, 7.2), (4, 10.65)],
+        self.assertEqual([(l["index"], l["elevation"]) for l in levels], [(2, 3.6), (3, 7.2), (4, 10.65)],
                          "the low rooms' roof, the office's with the cold room's, and the hall's")
         low, main, hall = levels
         self.assertNotIn("level_0_pump_1", sources(model, low))
@@ -67,26 +69,26 @@ class RoofJoin(unittest.TestCase):
         self.assertTrue({"level_1_office_1", "level_1_meeting_1"} <= sources(model, main))
         self.assertEqual(sources(model, hall), {"level_0_warehouse_1"})
         self.assertEqual(report["elevation_m"], 7.2)
-        self.assertEqual([(r["level_index"], r["elevation_m"]) for r in report["lower_roofs"]], [(2, 3.55), (4, 10.65)])
+        self.assertEqual([(r["level_index"], r["elevation_m"]) for r in report["lower_roofs"]], [(2, 3.6), (4, 10.65)])
         print("PASS L3-16: the cold room's +7.15 deck and the office's +7.20 roof are one roof storey (+7.20); the hall keeps its own")
 
     def test_roofs_further_apart_stay_separate(self):
         # 6.7 m walls: a deck at +6.85, 0.35 m under the office roof, is a roof storey of its own.
         model, report, _ = acs_roof.with_default_roof(warehouse(cold_wall=6.7))
         self.assertEqual([(l["index"], l["elevation"]) for l in roofs(model)],
-                         [(2, 3.55), (3, 6.85), (4, 7.2), (5, 10.65)])
+                         [(2, 3.6), (3, 6.85), (4, 7.2), (5, 10.65)])
         self.assertEqual(report["level_index"], 4)
         self.assertEqual(sources(model, roofs(model)[1]), {"level_0_pump_1"})
         # 6.9 m walls: +7.05 is 0.15 m under it, one roof storey again.
         model, _, _ = acs_roof.with_default_roof(warehouse(cold_wall=6.9))
-        self.assertEqual([l["elevation"] for l in roofs(model)], [3.55, 7.2, 10.65])
+        self.assertEqual([l["elevation"] for l in roofs(model)], [3.6, 7.2, 10.65])
         print("PASS L3-16: roofs 0.3 m apart or more stay separate roof storeys; 0.15 m apart they are one")
 
     def test_a_join_stands_at_the_highest_and_a_stored_version_follows_on_its_next_edit(self):
         # A deck just above the office roof (walls of 7.2 m: +7.35) lifts the joined roof to it,
         # so no wall it covers rises through it.
         model, report, _ = acs_roof.with_default_roof(warehouse(cold_wall=7.2))
-        self.assertEqual([l["elevation"] for l in roofs(model)], [3.55, 7.35, 10.65])
+        self.assertEqual([l["elevation"] for l in roofs(model)], [3.6, 7.35, 10.65])
         self.assertEqual(report["elevation_m"], 7.35)
         # The stored version as the server built it before (three roof storeys) gets the joined
         # roof on its next edit (carry_auto_roof rebuilds the automatic roofs).
@@ -100,7 +102,7 @@ class RoofJoin(unittest.TestCase):
             stored["floors"][level["template"]] = {"rooms": []}
         stored["levels"] = before + three
         carried = acs_roof.carry_auto_roof(stored, copy.deepcopy(stored))
-        self.assertEqual([(l["index"], l["elevation"]) for l in roofs(carried)], [(2, 3.55), (3, 7.2), (4, 10.65)])
+        self.assertEqual([(l["index"], l["elevation"]) for l in roofs(carried)], [(2, 3.6), (3, 7.2), (4, 10.65)])
         print("PASS L3-16: a join stands at its highest roof, and a stored version is roofed so after its next edit")
 
     def test_the_js_twin_joins_them_the_same(self):
@@ -149,7 +151,7 @@ class LowRoofs(unittest.TestCase):
     def test_a_wing_is_roofed_and_open_air_and_basements_are_not(self):
         model, report, _ = acs_roof.with_default_roof(villa())
         got = {round(l["elevation"], 2): sources(model, l) for l in roofs(model)}
-        self.assertEqual(got, {2.95: {"driver"}, 3.45: {"wing"}, 7.2: {"bed"}})
+        self.assertEqual(got, {3.1: {"driver"}, 3.6: {"wing"}, 7.2: {"bed"}})
         self.assertEqual([l["index"] for l in roofs(model)], [2, 3, 4], "after every storey, lowest first")
         self.assertEqual((report["elevation_m"], report["level_index"]), (7.2, 4))
 
@@ -172,7 +174,7 @@ class LowRoofs(unittest.TestCase):
         codes = lambda model: [i["code"] for i in acs_arch.validate_architecture(acs_arch.compile_architecture(model, "bld_0", None, 0))]
         model = acs_roof.with_default_roof(villa())[0]
         self.assertNotIn("LEVEL_ELEVATION_INCONSISTENT", codes(model))
-        for change in ({1: -1.0}, {4: 3.0}, {2: 3.5}):   # a storey under the one below; the main roof under the top storey; roofs out of order
+        for change in ({1: -1.0}, {4: 3.0}, {2: 3.65}):   # a storey under the one below; the main roof under the top storey; roofs out of order
             wrong = copy.deepcopy(model)
             for level in wrong["levels"]:
                 level["elevation"] = change.get(level["index"], level["elevation"])
@@ -244,7 +246,7 @@ class PartlyCovered(unittest.TestCase):
         ledge, = self.deck(self.CASES["set back in front"][0])[1]
         self.assertEqual((ledge["walls"], ledge.get("parapet_spans")), ("none", None))
         model = self.deck(self.CASES["set back in front"][0])[0]
-        self.assertEqual(acs_roof._parapet_of(model), acs_roof.DEFAULT_PARAPET_H, "the next edit keeps the building's parapet")
+        self.assertEqual(acs_roof._parapet_of(model), acs_storey_geometry.PARAPET_M, "the next edit keeps the building's parapet")
         again = acs_roof.carry_auto_roof(model, copy.deepcopy(model))
         self.assertEqual(again["floors"], model["floors"])
 
@@ -326,8 +328,8 @@ class HallAndLowRooms(unittest.TestCase):
 
     def test_the_halls_wall_goes_on_above_the_low_rooms(self):
         two, one = (acs_roof.with_default_roof(depot(n))[0] for n in (2, 1))
-        # Above the office's upper storey from its roof (+7.20), above the WC from its own (+3.45).
-        self.assertEqual(upper(two), [("E", 40, 10, 20, 7.2, 10.5), ("W", 10, 10, 18, 7.2, 10.5), ("W", 10, 18, 22, 3.45, 10.5)])
+        # Above the office's upper storey from its roof (+7.20), above the WC from its own (+3.60, the storey).
+        self.assertEqual(upper(two), [("E", 40, 10, 20, 7.2, 10.5), ("W", 10, 10, 18, 7.2, 10.5), ("W", 10, 18, 22, 3.6, 10.5)])
         self.assertEqual(upper(one), [("E", 40, 10, 20, 7.15, 10.5), ("W", 10, 10, 22, 3.45, 10.5)])
         # No parapet stands in that wall's place, and none is left out elsewhere.
         cold = next(r for l in roofs(one) for r in one["floors"][l["template"]]["rooms"] if r["roof_provenance"]["source_room_id"] == "cold")
@@ -345,16 +347,17 @@ class HallAndLowRooms(unittest.TestCase):
         from test_guest_roof_parity import node
         import subprocess
         same = lambda value: json.loads(json.dumps(value, ensure_ascii=False), parse_int=float)
-        script = ("const {upperWalls}=await import(process.argv[1]);const m=JSON.parse(process.argv[2]);"
-                  "const rows=m.levels.map(l=>({level:l,at:l.elevation,rooms:m.floors[l.template].rooms}));"
-                  "console.log(JSON.stringify([...upperWalls(m.levels[0],rows,m.wall_h)].flatMap(([,runs])=>"
+        script = ("const {upperWalls}=await import(process.argv[1]),{wallHeights}=await import(process.argv[3]);const m=JSON.parse(process.argv[2]);"
+                  "const rows=m.levels.map(l=>({level:l,index:l.index,at:l.elevation,rooms:m.floors[l.template].rooms}));"
+                  "console.log(JSON.stringify([...upperWalls(m.levels[0],rows,(r,row)=>wallHeights(m,rows,row).get(r))].flatMap(([,runs])=>"
                   "runs.map(p=>[p.edge,p.fixed,p.start,p.end,p.bottom,p.top]))))")
         for n in (1, 2):
             js = node({"cases": [{"id": "depot", "op": "default", "args": [depot(n)]}]})[0]
             model = acs_roof.with_default_roof(depot(n))[0]
             self.assertEqual(same(js["value"][0]), same(model))
             run = subprocess.run(["node", "--input-type=module", "-e", script,
-                                  (ROOT / "public/app/core/room-dimensions.mjs").as_uri(), json.dumps(model)],
+                                  (ROOT / "public/app/core/room-dimensions.mjs").as_uri(), json.dumps(model),
+                                  (ROOT / "public/app/core/storey-geometry.mjs").as_uri()],
                                  capture_output=True, text=True, timeout=60)
             self.assertEqual(run.returncode, 0, run.stderr[:600])
             self.assertEqual(same(json.loads(run.stdout)), same(upper(model)))
@@ -373,8 +376,8 @@ class HallAndLowRooms(unittest.TestCase):
             ifc = ifcopenshell.open(str(Path(temp) / "a.ifc"))
         high = [v for name, v in nodes.items() if name.startswith("WALL|F0|level_0_warehouse_1|envE")
                 and min(z for _, _, z in v) > 15.7 and min(y for _, y, _ in v) > 3 and abs(max(y for _, y, _ in v) - 11.8) < .01]
-        # One roof stands at +3.95 along the office block, the other at +8.0 over its upper storey.
-        self.assertEqual(sorted({round(min(y for _, y, _ in v), 2) for v in high}), [3.95, 8.0])
+        # One roof stands at +4.00 along the office block, the other at +8.0 over its upper storey.
+        self.assertEqual(sorted({round(min(y for _, y, _ in v), 2) for v in high}), [4.0, 8.0])
         height = lambda wall: max(item.Depth for rep in wall.Representation.Representations
                                   for item in rep.Items if item.is_a("IfcExtrudedAreaSolid"))
         walls = ifc.by_type("IfcWall")
