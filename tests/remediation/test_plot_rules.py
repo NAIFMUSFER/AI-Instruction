@@ -623,7 +623,8 @@ class PassingLayouts(unittest.TestCase):
             if second_same_as_first:
                 b['floors']['f1'] = {'rooms': [room('f2', 8, [door])]}
             blocking, advisory = [], []
-            P._upper_doors(b, blocking, advisory)
+            blocking.extend(P.fall_findings(b))
+            P._upper_notes(b, advisory)
             return blocking, advisory
 
         blocking, advisory = run(12, 8)

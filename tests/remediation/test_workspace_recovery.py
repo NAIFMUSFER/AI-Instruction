@@ -122,7 +122,7 @@ class Recovery(unittest.TestCase):
         b=model();before=copy.deepcopy(b)
         with patch.object(U,'call_llm') as provider:
             result=detail(b,'مبنى',{'used':2},['ground:0'])
-        provider.assert_not_called();self.assertEqual(result,street_door_below(before))
+        provider.assert_not_called();self.assertEqual(result,before)
         with patch.object(U,'call_llm',return_value=json.dumps({'rooms':[{'id':'a','rect':[0,0,1,1],'doors':[],'windows':[],'points':[]},{'id':'b','doors':[],'windows':[],'points':[]}]})):
             result=detail(b,'مبنى',{'used':1})
         # A key the openings stage does not read (here a rectangle) is left alone, not drawn.

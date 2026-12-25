@@ -376,7 +376,7 @@ class Doors(unittest.TestCase):
         hall["walls"] = rest["walls"] = ["N", "S", "E", "W"]
         self.assertFalse(A.shared(row, hall, True))
         hall["walls"] = ["S", "W"]
-        row["doors"][0].update(offset=7.25, width=3.5)                # only 0.5 m of it is on the hall
+        row["doors"][0].update(offset=7.3, width=3.5)                 # only 0.45 m of it is on the hall
         self.assertFalse(A.shared(row, hall, True))
 
     def test_nobody_walks_to_a_pipe_shaft_or_through_one(self):
@@ -384,7 +384,7 @@ class Doors(unittest.TestCase):
         model = one_sided()
         rooms = model["floors"]["g"]["rooms"]
         rooms[3].update(role="shaft", walls=["N", "S", "E", "W"],
-                        doors=[{"id": "hatch", "edge": "W", "offset": 1.5, "width": 0.5, "height": 2.1}])
+                        doors=[{"id": "hatch", "edge": "W", "offset": 1.5, "width": 0.45, "height": 2.1}])
         self.assertEqual(A.issues_as_drawn(model), [])
         rooms[3]["role"] = "storage"
         self.assertEqual([i["room_ref"] for i in A.issues_as_drawn(model)], [["g", "zone"]])

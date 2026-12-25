@@ -4,7 +4,7 @@ Uses the production geometry verifier and conceptual approval, then actual expor
 adapters. Revision IDs are runtime receipts; canonical hashes are deterministic.
 """
 from pathlib import Path
-import sys,json,hashlib,struct,base64
+import copy,sys,json,hashlib,struct,base64
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from acs_plan_lock_binding import PlanLockWorkspace
 from acs_plan_bridge import existing_geometry_verifier

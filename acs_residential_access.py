@@ -1264,9 +1264,8 @@ def shut_out(building):
 def _unreached(building):
     """Rooms of one building not reached through its doors: on the storey entered from the street
     from its ways in (ways_in), on the others from their stairs or lift (a basement also from a
-    ramp or door of its own). A building with no way in at all is told that once (no_entrance),
-    and the walk starts where its door belongs. In a home a room is not reached through a
-    bathroom either (_not_a_passage)."""
+    ramp or door of its own). A building with no way in at all is told that once (no_entrance).
+    In a home a room is not reached through a bathroom either (_not_a_passage)."""
     out=[]
     levels=[l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']
     if not levels:return out
@@ -1285,11 +1284,10 @@ def _unreached(building):
             roots=ways_in(rooms)
             indoor={r['id'] for r in rooms if not _open_ground(r)}
             if indoor and not indoor&roots:
-                if measured(building):
-                    roots|={r['id'] for r in rooms if r.get('docks')} or indoor-{r['id'] for r in rooms if enclosed(r)}
-                else:
-                    out.append(no_entrance(template,ground,rooms))
-                    roots=roots|{out[-1]['room_ref'][1]}
+                if not measured(building):
+                    # Told once and alone: where the walk starts is not known yet.
+                    return [no_entrance(template,ground,rooms)]
+                roots|={r['id'] for r in rooms if r.get('docks')} or indoor-{r['id'] for r in rooms if enclosed(r)}
         else:
             roots={r['id'] for r in rooms if str(r.get('role') or '').lower() in STAIR_ROLES}|(ways_in(rooms) if below else set())
         # As in the apartment walk, a court or light well is open to
@@ -1556,7 +1554,8 @@ def _rect_ok(room):
 
 def _drawn_link(a, b):
     """Two rooms joined by sides with no wall between them, or by a door either of them draws
-    on their shared wall (a plan read from a file draws a door once)."""
+    on their shared wall: a plan read from a file draws a door once, sometimes across the
+    corner of the room behind it."""
     for side, other in OPPOSITE.items():
         line, lo, hi = edge(a, side); line2, lo2, hi2 = edge(b, other)
         low, high = max(lo, lo2), min(hi, hi2)
@@ -1564,7 +1563,8 @@ def _drawn_link(a, b):
             continue
         if not walled_from(a, side, b) and not walled_from(b, other, a):
             return True
-        if any(min(q, high) - max(p, low) >= PASSAGE_MIN_M - EPS for p, q in portals(a, side) + portals(b, other)):
+        if any(q - p >= PASSAGE_MIN_M - EPS and min(q, high) - max(p, low) > EPS
+               for p, q in portals(a, side) + portals(b, other)):
             return True
     return False
 
@@ -1595,8 +1595,7 @@ def entry_findings(building, transcription=False):
         at_ground = level is ground or template == ground['template']
         roots = ways_in(rooms) if at_ground else {r['id'] for r in rooms if str(r.get('role') or '').lower() in CORE_ROLES}
         if at_ground and not any(r['id'] in roots and not _open_ground(r) for r in rooms):
-            out.append(no_entrance(template, ground['index'], rooms))
-            continue
+            return [no_entrance(template, ground['index'], rooms)]
         if not roots:
             continue
         graph = defaultdict(set)
