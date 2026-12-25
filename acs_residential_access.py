@@ -7,6 +7,7 @@ stairs, through the dwelling's own rooms. Finished plans need aligned doors
 through both sides of a wall. Street access, escape widths, accessibility and
 regulatory compliance are outside this check.
 """
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -1051,6 +1052,7 @@ def mirror_shared_doors(building,exact=True):
     walled=industrial_wall if factory else wall
     added=0
     for template,rooms in _rooms_of(building,every=True):
+        faces={}                   # side: [(line, lo, hi, place in rooms)] of the walls on it, by line
         for room in rooms:
             for door in list(room.get('doors') or []):
                 side=door.get('edge') if isinstance(door,dict) else None
@@ -1061,10 +1063,12 @@ def mirror_shared_doors(building,exact=True):
                 if span[0]<lo-EPS or span[1]>hi+EPS:continue
                 centre=(span[0]+span[1])/2
                 leafless=_leafless(door,factory)
-                for other in rooms:
-                    if other is room or not walled(other,OPPOSITE[side]):continue
-                    line2,lo2,hi2=edge(other,OPPOSITE[side])
-                    if abs(line-line2)>EPS if exact else not one_wall(line,line2):continue
+                if side not in faces:
+                    faces[side]=sorted((*edge(r,OPPOSITE[side]),i) for i,r in enumerate(rooms) if walled(r,OPPOSITE[side]))
+                near=faces[side][bisect_left(faces[side],(line-WALL_GAP_M,)):bisect_right(faces[side],(line+WALL_GAP_M,math.inf))]
+                for i,line2,lo2,hi2 in sorted((i,line2,lo2,hi2) for line2,lo2,hi2,i in near):
+                    other=rooms[i]
+                    if other is room or (abs(line-line2)>EPS if exact else not one_wall(line,line2)):continue
                     part=(max(span[0],lo2),min(span[1],hi2))
                     if part[1]-part[0]<=EPS:continue
                     whole=span[0]>=lo2-EPS and span[1]<=hi2+EPS
@@ -1101,9 +1105,15 @@ def mirror_shared_doors(building,exact=True):
 def as_drawn(building):
     """A copy of the plan with every door written in both of the rooms it joins, as the sheets
     and the 3D draw it: a door on one side of a shared wall opens both, and a wide opening
-    every neighbour it spans. The one plan every check that walks through doors reads."""
-    import copy
-    drawn=copy.deepcopy(building)
+    every neighbour it spans. The one plan every check that walks through doors reads. Only what
+    is written here is copied (rooms and doors): each check asks for this copy, and a hotel's
+    4,000 beds were copied for every one of them. The rest is the plan's own: read, never write it."""
+    copied=lambda items:[dict(i) if isinstance(i,dict) else i for i in items]
+    drawn,floors=dict(building),building.get('floors')
+    if isinstance(floors,dict):
+        drawn['floors']={t:dict(f,rooms=[dict(r,doors=copied(r['doors'])) if isinstance(r,dict) and isinstance(r.get('doors'),list)
+                                         else r for r in copied(f['rooms'])]) if isinstance(f,dict) and isinstance(f.get('rooms'),list)
+                         else f for t,f in floors.items()}
     if industrial(drawn):
         # A warehouse zone without stated walls is open floor (the compiler's reading), under a roof.
         for _,rooms in _rooms_of(drawn,every=True):

@@ -283,6 +283,22 @@ class OneReading(unittest.TestCase):
         self.assertEqual(V.validate_building(plan)[0], [])
         self.assertEqual(rooms(plan, 'g')['bed']['doors'], [], 'the plan itself is not changed')
 
+    def test_the_drawn_plan_copies_the_doors_and_not_the_furniture(self):
+        """Every check asks for the drawn plan: a hotel's 4,000 beds were copied for each of them,
+        and its review took twice as long."""
+        beds = [{'id': 'bed_1', 'kind': 'bed', 'x': 1, 'z': 1, 'w': 1.6, 'd': 2}]
+        hall = room('hall', 'entrance', [0, 0, 4, 4], door('N', 2), door('E', 2))
+        plan = building([(0, 'g', [hall, dict(room('bed', 'bedroom', [4, 0, 4, 4]), furniture=beds)])], site=(8, 4))
+        before = copy.deepcopy(plan)
+        drawn = A.as_drawn(plan)
+        self.assertEqual(plan, before)
+        self.assertIs(rooms(drawn, 'g')['bed']['furniture'], beds)
+        self.assertEqual(len(rooms(drawn, 'g')['bed']['doors']), 1)
+        store = dict(plan, meta={'type': 'warehouse'})
+        before = copy.deepcopy(store)
+        A.as_drawn(store)
+        self.assertEqual(store, before, 'nor a warehouse, whose open zones are written open in the drawn plan')
+
 
 if __name__ == '__main__':
     unittest.main()
