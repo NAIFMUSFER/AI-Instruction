@@ -11,7 +11,7 @@
 // the drawn shape of some items, in the same place and box (one instanced mesh per piece part).
 import * as THREE from 'three';
 import {footprint,openSurfaces,surfaceOverlap} from './staging-plan.mjs';
-import {modelFor,fitScale,plantScale,piecesByStorey,pendantGlobes} from './furniture-models.mjs';
+import {modelFor,fitScale,plantScale,piecesByStorey,pendantGlobes,TALL} from './furniture-models.mjs';
 import {tonePattern,wovenPattern} from './surface-patterns.mjs';
 import {FITOUT_BUILD} from './interior-fitout.mjs';
 
@@ -937,7 +937,7 @@ function placePiece(P,item,C,piece,record){
   }
   let size=piece.size,turn=false;
   if(TURNABLE.has(name)&&(size[2]>size[0])!==(item.d>item.w)){size=[size[2],size[1],size[0]];turn=true;}
-  const s=name.startsWith('plant')?plantScale(size,item.w,item.d,item.h):fitScale(size,item.w,item.d,{h:item.h});
+  const s=name.startsWith('plant')?plantScale(size,item.w,item.d,item.h):fitScale(size,item.w,item.d,{h:item.h,tall:TALL[name]});
   if(!s.every(v=>v>0&&Number.isFinite(v)))return null;
   _pm.copy(P.base);
   if(turn)_pm.multiply(_pt.makeRotationY(Math.PI/2)).multiply(_ps.makeScale(s[2],s[1],s[0]));

@@ -1,6 +1,6 @@
 {
  "version": "acs-furniture/1",
- "note": "Presentation only. Poly Haven models, CC0-1.0 (https://polyhaven.com/license); prepared by tools/build_furniture_models.py. Not part of any design or its files.",
+ "note": "Presentation only. Poly Haven models, CC0-1.0 (https://polyhaven.com/license), and ACS's own pieces; prepared by tools/build_furniture_models.py. Not part of any design or its files.",
  "pieces": [
   {
    "name": "armchair",
@@ -192,6 +192,109 @@
     "error": 0.01,
     "texture": 256,
     "normal": false
+   }
+  },
+  {
+   "name": "sofa",
+   "path": "assets/furniture/sofa.glb",
+   "bytes": 92764,
+   "sha256": "88335ce95af0d2d6073bbaaf809869d155a6dc71a24182b56dbd705cfa08b90c",
+   "triangles": 4658,
+   "stands_for": "sofa of 1.3 m and more",
+   "source": {
+    "site": "ACS",
+    "made": "2026-12-24",
+    "license": "ACS-own",
+    "taken": "a picture made for ACS, turned into a 3D file"
+   },
+   "recipe": {
+    "ratio": 0.4,
+    "error": 0.01,
+    "texture": 512,
+    "normal": false,
+    "rough": 0.92,
+    "turn": 0,
+    "hue": 0,
+    "tint": [
+     0.72,
+     0.64,
+     0.53
+    ]
+   }
+  },
+  {
+   "name": "bed",
+   "path": "assets/furniture/bed.glb",
+   "bytes": 122816,
+   "sha256": "bde73880b6179e9d1992e3b81bad671ec21a9ed14176afcb637637d5e659e8ed",
+   "triangles": 6470,
+   "stands_for": "double bed",
+   "source": {
+    "site": "ACS",
+    "made": "2026-12-24",
+    "license": "ACS-own",
+    "taken": "a picture made for ACS, turned into a 3D file"
+   },
+   "recipe": {
+    "ratio": 0.35,
+    "error": 0.01,
+    "texture": 512,
+    "normal": false,
+    "rough": 0.9,
+    "turn": 0,
+    "hue": 14,
+    "saturation": 0.25,
+    "tint": [
+     0.9,
+     0.86,
+     0.8
+    ]
+   }
+  },
+  {
+   "name": "wc",
+   "path": "assets/furniture/wc.glb",
+   "bytes": 62308,
+   "sha256": "efa951aee8bc7292126a67b918758c5eb19e66803e96376d901abdca9479b326",
+   "triangles": 3312,
+   "stands_for": "WC",
+   "source": {
+    "site": "ACS",
+    "made": "2026-12-24",
+    "license": "ACS-own",
+    "taken": "a picture made for ACS, turned into a 3D file"
+   },
+   "recipe": {
+    "ratio": 0.3,
+    "error": 0.01,
+    "texture": 256,
+    "normal": false,
+    "rough": 0.22,
+    "turn": 0,
+    "hue": 0
+   }
+  },
+  {
+   "name": "forklift",
+   "path": "assets/furniture/forklift.glb",
+   "bytes": 192152,
+   "sha256": "a0b3092e9531f4d36ea0be0ca93f505bb0dceff2af83219aac29ff2ef6827274",
+   "triangles": 7893,
+   "stands_for": "forklift",
+   "source": {
+    "site": "ACS",
+    "made": "2026-12-24",
+    "license": "ACS-own",
+    "taken": "a picture made for ACS, turned into a 3D file"
+   },
+   "recipe": {
+    "ratio": 0.35,
+    "error": 0.01,
+    "texture": 512,
+    "normal": false,
+    "rough": 0.55,
+    "turn": -90,
+    "hue": 0
    }
   }
  ]

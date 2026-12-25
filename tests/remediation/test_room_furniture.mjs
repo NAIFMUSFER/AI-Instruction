@@ -115,7 +115,7 @@ console.log(`PASS apartments: ${checked} furnished rooms of ${sets.length} build
   assert.equal(nearStorey(crowd,.5),null,'a crowded storey is drawn lightly like the others');
   assert.equal(nearStorey({rooms:crowd.rooms.slice(0,1)},.5),null,'and so is a building of one storey');
   for(const kind of['armchair','coffee'])assert.ok(modelFor({kind,w:1,d:.6,given:true}),kind);
-  for(const kind of['bed','sofa','wardrobe','nightstand'])assert.equal(modelFor({kind,w:1,d:.6,given:true}),null,'the design\'s own '+kind+' keeps its drawn shape');
+  for(const kind of['bed','sofa','wardrobe','nightstand'])assert.equal(modelFor({kind,w:1,d:.6,given:true}),null,'the design\'s own '+kind+' of this size keeps its drawn shape');
 }
 console.log('PASS detail: the storey shown first is drawn in full on a phone, within its own budget');
 
