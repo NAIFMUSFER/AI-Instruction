@@ -2753,15 +2753,20 @@ def read_type_word(building):
     word the designer wrote (audit of 25 Dec 2026: the same plan got walls and dock checks as
     "warehouse" and none as "distribution_center", «مستودع» or "cold-storage"). The
     designer's own word stays in meta.type_stated; a word that names no program is left as
-    written, and a design with no type stays without one. So does one the trial's own, stricter
-    reading takes otherwise («سكن ممرضات تابع لمستشفى» is no hospital)."""
+    written, and a design with no type stays without one. So is a word that says more than its
+    program («residential apartment building» names the flats, «mixed-use residential building»
+    the homes, and both are read from it), and one the trial's own, stricter reading takes
+    otherwise («سكن ممرضات تابع لمستشفى» is no hospital)."""
     import acs_programs as P
     import acs_type_scopes as TS
+    from acs_drafting_standards import residential_type
     meta = building.get("meta") if isinstance(building, dict) else None
     word = meta.get("type") if isinstance(meta, dict) else None
     kind = P.checked_type(word) if isinstance(word, str) else None
     closed = TS.closed_types()
-    if kind and kind != word and (kind in closed) == (TS.plan_type(building) in closed):
+    if not kind or kind in (word, "residential") or residential_type(word) and not residential_type(kind):
+        return
+    if (kind in closed) == (TS.plan_type(building) in closed):
         meta["type"] = kind
         meta.setdefault("type_stated", word)
 

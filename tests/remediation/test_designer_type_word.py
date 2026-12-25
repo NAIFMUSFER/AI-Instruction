@@ -55,6 +55,9 @@ class TheTypeWord(unittest.TestCase):
     def test_a_word_that_names_no_program_stays_as_written(self):
         for word in ("building", "نادي رياضي", "", "structure"):
             self.assertEqual(meta_after(word), {"type": word})
+        # The program says less than these: whoever counts flats or checks homes reads the word.
+        for word in ("residential apartment building", "Residential Villa", "سكني", "mixed-use residential building"):
+            self.assertEqual(meta_after(word), {"type": word})
 
         for word in ("سكن ممرضات تابع لمستشفى", "villa with an examination room, radiology and a lab"):
             meta = meta_after(word)
