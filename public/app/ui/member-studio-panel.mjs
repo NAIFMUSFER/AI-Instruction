@@ -18,7 +18,7 @@ export const ADOPT={
   status:[['cwStatus','.cw-statusbar'],['cwEditPreview']],
   review:[['cwNotDone'],['cwIssues','section'],['cwAssumptionsCard']],
   approve:[['cwApproveTitle','section']],
-  edit:[['cwEditApprovalNotice'],['cwChatForm','section'],['cwChoice'],['cwJobProgress'],['cwLastFailure']],
+  edit:[['cwEditApprovalNotice'],['cwChatForm','section'],['cwChoice'],['cwGeneratedVersions'],['cwJobProgress'],['cwLastFailure']],
   files:[['cwExportNote'],['cwOpenApproved'],['cwDownloadsRef'],['cwSectionsNote','p'],['cwExportLevelPick'],['.cw-downloads'],['cwReceiptDownload','details']]
 };
 
@@ -351,6 +351,8 @@ export function createMemberPanel(studio){
     const issues=[...($('cwIssues')?.children||[])];
     const fix=issues.filter(li=>li.dataset.severity==='fix').length,info=issues.filter(li=>li.dataset.severity==='info').length;
     sections.review.badge.textContent=[fix?'يحتاج إصلاحًا: '+fix:'',info?'للعلم: '+info:''].filter(Boolean).join(' · ');
+    // a paid result kept beside a newer version waits in «تعديل بالكتابة»: said on its heading
+    sections.edit.badge.textContent=v?.pending?'مهمة جارية':['cwChoice','cwGeneratedVersions'].some(id=>$(id)?.hidden===false)?'نتيجة محفوظة لم تُستخدم بعد':'';
     const model=A().exportModel?.(),site=model?.site;
     const boundary=$('mpBoundary');
     boundary.hidden=!(shown&&shown.revision===selected?.id&&shown.revision===data?.head&&site?.w>0&&site?.d>0
@@ -384,7 +386,6 @@ export function createMemberPanel(studio){
     }
     sections.versions.badge.textContent=rows.length?'عددها '+rows.length:'';
     sections.approve.badge.textContent=selected?(selected.approved?'معتمدة تخطيطيًا':'مسودة'):'';
-    sections.edit.badge.textContent=v?.pending?'مهمة جارية':'';
     const draft=!!selected&&!selected.approved;
     sections.files.badge.textContent=draft?'بعد الاعتماد':'';
     sections.files.box.classList.toggle('mp-locked',draft);

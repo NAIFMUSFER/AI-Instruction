@@ -22,6 +22,7 @@ const conflict=(extra={})=>({id:JOB,state:'FAILED',error_code:'GENERATION_CONFLI
   choice:{kind:'generated_version',options:['keep_edit','use_generated'],current_head:'R2',adopted_revision_id:null,generated_summary:{levels:1,rooms:2}},...extra});
 
 function setup({versions=[]}={}){
+  let told=0;
   const nodes=new Map(),requests=[],statuses=[],refreshed=[],storage=new Map([['job','x']]),failures=[];
   // The failure card is a stand-in here (renderLastFailure) and stays hidden: the status line
   // then says it all (with the card on screen it points to it: test_chat_edit_launch_ui.mjs).
@@ -36,7 +37,7 @@ function setup({versions=[]}={}){
     jobKey:()=>'job',localStorage:{removeItem:key=>storage.delete(key),setItem:(key,value)=>storage.set(key,value)},
     status:(text,error)=>statuses.push([error?'error':'info',text]),
     refresh:async rid=>{refreshed.push(rid??'head');},
-    showComparison(){},
+    showComparison(){},memberStudio:{sync(){told++;}},
     el:(tag,text,parent)=>{const n={tag,textContent:text,dataset:{},addEventListener(name,fn){this['on'+name]=fn;}};parent?.append(n);return n;},
     run:async fn=>fn(),
     api:async body=>{requests.push(body);
@@ -45,7 +46,7 @@ function setup({versions=[]}={}){
       throw new Error('unexpected '+body.action);},
   });
   vm.runInContext(handlerSource,context);
-  return {context,node,requests,statuses,refreshed,storage,failures};
+  return {context,node,requests,statuses,refreshed,storage,failures,told:()=>told};
 }
 const plain=value=>JSON.parse(JSON.stringify(value));  // objects from the vm realm
 const rawCode=/[A-Z][A-Z0-9]*_[A-Z0-9_]+/;
@@ -59,6 +60,7 @@ const paid=requests=>requests.filter(r=>['generate','chat_edit','resume'].includ
   assert.equal(t.node('cwChoice').dataset.job,JOB,'the choice is bound to the paid job');
   assert.ok(!rawCode.test(shown),'no raw error code is shown: '+shown);
   assert.equal(shown,SERVER_WORDS,'said once, in the words of the server');
+  assert.equal(t.told(),1,'the open studio is told that a result waits');
   // Both options are named by what they are, for an edit and a generation alike, and the
   // member is told that the result lacks what the newer version changed.
   const box=/<section id="cwChoice".*?<\/section>/.exec(source)[0];
@@ -90,6 +92,7 @@ const paid=requests=>requests.filter(r=>['generate','chat_edit','resume'].includ
   assert.equal(t.node('cwChoice').hidden,true);
   const kept=t.node('cwGeneratedVersions');
   assert.equal(kept.hidden,false,'the generated version stays reachable after keeping the edit');
+  assert.equal(t.told(),2,'and the studio\'s panel, where the project opens, says it');
   const button=kept.children.find(c=>c.tag==='button');
   assert.ok(button,'a recovery button is offered');
   await button.onclick();

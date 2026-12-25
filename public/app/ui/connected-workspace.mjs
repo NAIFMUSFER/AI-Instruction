@@ -2423,7 +2423,7 @@ function showChatAsk(ask){
   as.addEventListener('click',()=>{chatAskSkip=true;hideChatAsk();$('cwChatForm').requestSubmit();});
   $('cwChatAsk').hidden=false;$('cwChatAsk').scrollIntoView?.({block:'nearest'});
 }
-function showChoice(jobId){const box=$('cwChoice');box.dataset.job=jobId;box.hidden=false;}
+function showChoice(jobId){const box=$('cwChoice');box.dataset.job=jobId;box.hidden=false;memberStudio.sync();}
 function hideChoice(){const box=$('cwChoice');if(box){box.hidden=true;delete box.dataset.job;}}
 function keepEdit(){hideChoice();status('أبقينا النسخة الحالية كما هي. نتيجة طلبك محفوظة، وتجدها في «نتائج محفوظة لم تُستخدم بعد».');return listGenerated();}
 async function useGenerated(jobId){
@@ -2437,9 +2437,9 @@ async function listGenerated(){
   let data;try{data=await api({action:'generated_versions'});}catch(e){return;}
   const open=(Array.isArray(data?.versions)?data.versions:[]).filter(v=>typeof v?.job_id==='string'&&!v.adopted_revision_id);
   host.replaceChildren();host.hidden=!open.length;
-  if(!open.length)return;
-  el('p','نتائج محفوظة لم تُستخدم بعد. استخدام إحداها يحفظها كنسخة جديدة دون طلب جديد للذكاء الاصطناعي، وتبقى النسخة الحالية في السجل.',host,'cw-muted');
+  if(open.length)el('p','نتائج محفوظة لم تُستخدم بعد. استخدام إحداها يحفظها كنسخة جديدة دون طلب جديد للذكاء الاصطناعي، وتبقى النسخة الحالية في السجل.',host,'cw-muted');
   for(const v of open){const b=el('button','استخدام النتيجة المحفوظة',host);b.type='button';b.dataset.mutate='';b.addEventListener('click',()=>run(()=>useGenerated(v.job_id)));}
+  memberStudio.sync();                 // the studio's panel says one waits
 }
 async function poll(){if(!pendingJob)return;try{await handleJob((await api({action:'job',job_id:pendingJob})).job);}catch(e){progressPhase('UNKNOWN');if(e.code==='REVISION_NOT_FOUND')$('cwDismissJob').hidden=false;throw e;}}
 // Live 2026-11-29: the owner left Safari for a moment, online, and came back to

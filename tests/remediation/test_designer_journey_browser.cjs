@@ -952,7 +952,7 @@ async function creditMidRun(page){
  assert.ok((health.alerts||[]).some(a=>a.code==='DESIGNER_PROVIDER_CREDIT'),'the operator is alerted on /health: '+JSON.stringify(health.alerts));
  await page.locator('#cwLastFailureRetry').click();
  assert.equal(await page.evaluate(()=>document.activeElement?.id),'cwBrief');
- await statusHas(page,'التوقف كان من جهتنا');
+ await statusHas(page,'ولم يكن التوقف بسببه');
  assert.equal(await fits(page),true,'the card fits at phone width');
  console.log('PASS a design stopped mid-run by the provider\'s credit: ours, alerted on /health, the brief kept, its drawings listed, no «راجع وصفك», no «صمّم مرة أخرى», no banner over the card');
 }
