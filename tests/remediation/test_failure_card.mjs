@@ -173,6 +173,8 @@ console.log('PASS: a design the provider stopped mid-run is ours: no «راجع 
   t=setup({head:null,limit:null});
   t.card.renderLastFailure({...fail,counted:true});
   assert.ok(!text(t,'cwLastFailureNext').includes('تُحسب'),'an account the limit does not hold is told nothing of it');
+  t.card.renderLastFailure({...fail,counted:false});
+  assert.ok(text(t,'cwLastFailureNext').endsWith(' هذه المحاولة لا تُحسب من تصاميم الفترة التجريبية.'),'an attempt that is not counted is told to everyone');
   t=setup({head:null,limit:2});
   t.card.renderLastFailure({...fail,kind:'chat_edit',counted:true});
   assert.ok(!text(t,'cwLastFailureNext').includes('تُحسب'),'only a design counts');

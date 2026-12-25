@@ -101,11 +101,11 @@ export function failureNext(job,state){
 }
 const noDesignLeft=(job,state)=>job?.kind==='design'?trialUsedUp(state):'';
 // Audit UXD-09: whether a failed design used one of the account's designs, as the server
-// counts it. Told to the accounts the limit holds; it is the whole trial's unless
-// designer_limit_scope says 'day'.
+// counts it. A use is told to the accounts the limit holds, an attempt that is not counted to
+// everyone; it is the whole trial's unless designer_limit_scope says 'day'.
 function designCount(job,state){
-  if(job?.kind!=='design'||!trialLimit(state)||typeof job.counted!=='boolean')return '';
-  const words=state.designer_limit_scope==='day'?'تصاميمك اليومية':'تصاميم الفترة التجريبية';
+  if(job?.kind!=='design'||typeof job.counted!=='boolean'||job.counted&&!trialLimit(state))return '';
+  const words=state?.designer_limit_scope==='day'?'تصاميمك اليومية':'تصاميم الفترة التجريبية';
   return job.counted?' حُسبت هذه المحاولة من '+words+'.':' هذه المحاولة لا تُحسب من '+words+'.';
 }
 // The card's button. «صمّم مرة أخرى» only where another try can be answered.
