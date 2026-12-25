@@ -55,11 +55,13 @@ class ExistingValidatorIntegration(unittest.TestCase):
             ws.approve(rev.id, expected_head=rev.id, actor_label='test-only',
                        confirmed=True, acknowledge_concept_only=True)
 
-    def test_omitted_opening_dimensions_remain_unverified(self):
+    def test_omitted_opening_dimensions_are_told(self):
         m = fixture(); del m['floors']['g']['rooms'][0]['doors'][0]['w']
         ws, rev = self.candidate(m)
-        self.assertEqual(ws.review(rev.id)['scopes']['topology'], 'NOT_VERIFIED')
-        self.assertFalse(ws.review(rev.id)['can_approve'])
+        report = ws.review(rev.id)
+        self.assertEqual(report['scopes']['topology'], 'FAIL')
+        self.assertFalse(report['can_approve'])
+        self.assertTrue(any(i['message'].startswith('[g/') for i in report['issues']), report['issues'])
 
 
 if __name__ == '__main__':

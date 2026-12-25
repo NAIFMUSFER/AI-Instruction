@@ -1459,6 +1459,8 @@ def issues(building,doors=True,dwelling=None,every=False):
             -{r['id'] for r in rooms if str(r.get('role') or '').lower() in COURT_ROLES or shaft(r) or (not at_ground and no_floor(r))}
         declared={r['id'] for r in rooms if r['id'] in common and r.get('role') in ({'entrance','lobby'} if at_ground else {'stairs','stair'})}
         roots=declared
+        if doors and not declared and all(l['index']<ground for l in occupied_levels if l['template']==template):
+            roots=ways_in(rooms)        # a car basement without a stair is entered by its ramp
         if doors and at_ground:
             # A declared entrance is entered from outside (ways_in, the one rule).
             way=ways_in(rooms)

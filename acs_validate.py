@@ -20,7 +20,8 @@
 # NOT_EVALUATED، ولا تُصنَّع هنا كأخطاء إصلاح.
 # =============================================================================
 
-import acs_room_shape as RS   # bays and chamfers; standard library only, like this file
+import acs_core_align as CA    # stairs, lifts and shafts: what they are, and one place on every storey
+import acs_room_shape as RS    # bays and chamfers
 
 MIN_ROOM_AREA = 1.0        # م² — أصغر من ذلك غالباً خطأ
 SPLIT_AREA = 30.0          # م² — حيّز أكبر من هذا يجب تفتيته لغرف (سكني فقط)
@@ -94,28 +95,12 @@ def _is_open_zone(r):
     return str(r.get("walls", "")).lower() in ("none", "line", "low", "rail") or bool(r.get("role"))
 
 
-# أحياز النواة الرأسية: يجب أن تتطابق رأسياً بين الأدوار لأن الدرج والمصعد
-# والمنور تمرّ خلال البلاطات. القائمة أسماء لا عتبات.
-CORE_IDS = ("stair", "staircase", "lift", "elevator", "shaft", "duct", "riser",
-            "core", "درج", "سلم", "مصعد", "منور", "ناظور")
-
 # أدنى تراكب يُعدّ جداراً مشتركاً حقيقياً لا ملامسة ركن (م).
 SHARED_EDGE_MIN = 0.60
 # تفاوت هندسي: نصف سماكة الجدار المعتادة. تحته رقمٌ لا مسافة.
 GEOM_TOL = 0.05
-# تفاوت التطابق الرأسي: أوسع قليلاً — انزياح سنتيمترات بين الأدوار تقريبٌ،
-# وانزياح حقيقي في عمود درج لا يقلّ عن عرض قدم.
-CORE_TOL = 0.10
 # سقف بلاغات كل فحص على حدة: التقرير للنموذج ليصلح، لا لِيُغرَق.
 PER_CHECK_CAP = 8
-
-
-def _is_core(rid, r=None):
-    low = str(rid).lower()
-    if any(k in low for k in CORE_IDS):
-        return True
-    role = str((r or {}).get("role", "")).lower()
-    return any(k in role for k in CORE_IDS)
 
 
 def _finite(v):
@@ -124,17 +109,6 @@ def _finite(v):
     except (TypeError, ValueError):
         return False
     return f == f and f not in (float("inf"), float("-inf"))
-
-
-def _core_key(rid):
-    """مفتاح يجمع 'stair_1' و'STAIR_1' و'stair_1_l2' في نواة واحدة."""
-    low = "".join(c if (c.isalnum() or c == "_") else "_" for c in str(rid).lower())
-    for suffix in ("_l0", "_l1", "_l2", "_l3", "_l4", "_l5", "_g", "_ground",
-                   "_typical", "_roof"):
-        if low.endswith(suffix):
-            low = low[:-len(suffix)]
-            break
-    return low
 
 
 def _legs_span(lo, hi, rect, edge, room):
@@ -313,7 +287,7 @@ def room_feature_issues(tmpl, rid, r, b):
     lift shaft runs straight through the slabs, and the envelope is the outer line."""
     if not RS.has_shape(r):
         return []
-    if _is_core(rid, r) or _is_envelope(rid):
+    if CA.core_kind(dict(r, id=rid)) or _is_envelope(rid):
         return ["[%s/%s] حيّز نواة أو غلاف لا يأخذ بروزًا ولا شطفًا — احذف البروز والشطف منه."
                 % (tmpl, rid)]
     return ["[%s/%s] %s" % (tmpl, rid, f["message"]) for f in RS.check_room(r, RS.wall_t_of(b, r))]
@@ -652,31 +626,9 @@ def review_building(b):
     # ── (٢) التطابق الرأسي لأعمدة النواة (درج · مصعد · منور) ────────────
     # هذا هو العطل الذي أعلن المدقّق السابق «٠ مشاكل» بوجوده: عمود درج
     # يتحرّك بين دور ودور يجعل البلاطة تُصبّ فوق فراغ الدرج.
-    if len([lv for lv in levels if lv.get("template") in floors]) >= 2:
-        cores = {}       # مفتاح النواة -> [(قالب, rid, rect)]
-        for tname in dict.fromkeys(used_templates):
-            for rid, rect in tmpl_rects.get(tname, []):
-                if _is_core(rid, tmpl_rooms.get(tname, {}).get(rid)):
-                    cores.setdefault(_core_key(rid), []).append((tname, rid, rect))
-        reported = 0
-        for key, entries in sorted(cores.items()):
-            tmpls = {e[0] for e in entries}
-            if len(tmpls) < 2:
-                continue
-            base_t, base_id, base = entries[0]
-            for tname, rid, rect in entries[1:]:
-                delta = max(abs(rect[i] - base[i]) for i in range(4))
-                if delta > CORE_TOL:
-                    issues.append(
-                        "عمود النواة '%s' غير متطابق رأسياً: في القالب '%s' rect=%s "
-                        "وفي '%s' rect=%s (فرق %.2f م) — النواة الرأسية تمرّ خلال "
-                        "البلاطات، فيجب أن يكون لها المسقط نفسه في كل دور."
-                        % (key, base_t, [round(v, 2) for v in base], tname,
-                           [round(v, 2) for v in rect], delta))
-                    reported += 1
-                    break
-            if reported >= PER_CHECK_CAP:
-                break
+    # أي حيّز نواة، وأي نواتين واحدة، ومتى يكون الموضع نفسه: acs_core_align وحدها تقرّر.
+    for row in CA.mismatches(b)[:PER_CHECK_CAP]:
+        issues.append(CA.finding(row))
 
     # ── (٣) الإسناد الإنشائي: حيّز في الأعلى بلا ما تحته ────────────────
     reported = 0

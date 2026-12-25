@@ -1274,7 +1274,10 @@ class WorkspaceLifecycle(unittest.TestCase):
         room['doors']=[{'id':'entry','edge':'S','offset':2,'width':1,'height':2.2,'material':'wood'}]
         self.assertEqual(existing_geometry_verifier(building)['scopes']['topology'],'PASS')
         room['doors'][0]['w']=2
-        self.assertEqual(existing_geometry_verifier(building)['scopes']['topology'],'NOT_VERIFIED')
+        report=existing_geometry_verifier(building)
+        self.assertEqual(report['scopes']['topology'],'FAIL')
+        self.assertIn(('OPENING_INCOMPLETE',['ground',room['id']]),[(i['code'],i['room_ref']) for i in report['issues']])
+        self.assertIn('باب الجدار الجنوبي له عرضان: 1 م و2 م',report['issues'][0]['message'])
 
 
 class JobsHTTP(unittest.IsolatedAsyncioTestCase):

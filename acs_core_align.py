@@ -2,8 +2,11 @@
 
 A lift, a shaft or a light well passes through every slab: it must have the same
 footprint on every storey. The review blocks a plan whose cores do not stack
-(acs_plan_bridge VERTICAL_CORE_MISMATCH; acs_validate «عمود النواة … غير متطابق
-رأسياً»). Until now nothing repaired it for free.
+(acs_plan_bridge VERTICAL_CORE_MISMATCH; acs_validate «ليس فوق موضعه»). Until now
+nothing repaired it for free.
+
+This module alone says what a core is (``core_kind``), which rooms are one core on
+several storeys (``cores``) and when two rooms are one place (``same_place``).
 
 ``align_cores`` moves the upper room onto the rectangle its core has on the lowest
 storey that draws it, when nothing stops it:
@@ -19,23 +22,36 @@ room's corner. When a core cannot be moved, ``mismatches`` says why, in plain
 Arabic, naming the room and the storey as the plan names them; the review's note
 for VERTICAL_CORE_MISMATCH reads it, and the finding stays.
 
-The model given is never changed. Standard library only (plus acs_storey_names);
+The model given is never changed. Standard library only, and the checks mounted beside it;
 no provider call. It is also one of the designer's read-only checks.
 """
 from __future__ import annotations
 
 import copy
 import math
+import re
 
 from acs_storey_names import floor_name, floors_text
 
-# Rooms that run through the slabs (acs_validate.CORE_IDS, acs_plan_bridge's roles).
-CORE_WORDS = ('stair', 'staircase', 'lift', 'elevator', 'shaft', 'duct', 'riser', 'core',
-              'درج', 'سلم', 'مصعد', 'منور', 'ناظور')
-STAIR_WORDS = ('stair', 'درج', 'سلم')
+# What runs through the slabs, by kind. The one list: the review, the type packs, the designer's import and
+# the reader of uploaded files ask core_kind and cores, and keep no words of their own.
+CORE_WORDS = {
+    'stairs': ('stair', 'درج', 'سلم', 'سلالم'),
+    'lift': ('lift', 'elevator', 'مصعد', 'مصاعد'),
+    'shaft': ('shaft', 'duct', 'riser', 'core', 'منور', 'ناظور'),
+}
+CORE_AR = {'stairs': 'الدرج', 'lift': 'المصعد', 'shaft': 'المنور'}
+SILENT_ROLES = ('', 'room', 'space', 'zone', 'area', 'other', 'unknown', 'none')     # roles that say nothing
+# An id's word for a room about a stair or a lift, not the stair itself («lift_lobby», «stair_hall»).
+ABOUT = ('lobby', 'hall', 'landing', 'corridor', 'passage', 'vestibule', 'store', 'storage', 'closet', 'wc', 'toilet', 'machine')
+BESIDE = ('بسطه', 'تحت', 'اسفل')    # a stair's landing and what stands under it are not the stair
+PASSAGE_WORDS = ('مدخل', 'ردهه', 'ممر', 'موزع', 'بهو', 'دهليز')    # spaces to walk through, as acs_dwelling_zoning reads them
+# What an id ends with to tell one storey's room from another's: «stair_l0» and «stair_l1» are one stair.
+STOREY_SUFFIX = ('_l0', '_l1', '_l2', '_l3', '_l4', '_l5', '_g', '_ground', '_typical', '_roof')
 # Contents sized or laid out from the room's own box or edges: such a room is not moved.
 LAID_OUT = ('racks', 'lanes', 'stations', 'docks')
 SIZE_TOL_M = 0.05
+PLACE_TOL_M = 0.10    # half a wall: under it two storeys draw one place, and the difference is rounding
 OVERLAP_M2 = 0.01
 RULE = 'عمود المصعد أو المنور في الموضع نفسه في كل دور'
 
@@ -61,43 +77,117 @@ def _name(room):
     return name.strip()[:60] if isinstance(name, str) and name.strip() else None
 
 
-def _words(room):
-    return ' '.join(str(room.get(k) or '') for k in ('id', 'role', 'core_id', 'name')).lower()
+def _words(text):
+    """The words of an id, a role or a name: whole, without digits, Arabic letters in one spelling."""
+    found = re.findall('[a-z]+|[\u0621-\u064a]+', str(text or '').lower().translate(str.maketrans('ةىأإآ', 'هيااا')))
+    return [w[2:] if w.startswith('ال') and len(w) > 4 else w for w in found]
 
 
-def _is_core(room):
-    return isinstance(room, dict) and any(w in _words(room) for w in CORE_WORDS)
+def _word_kinds(text):
+    """The kind of core each word of ``text`` names, or None. Words are read whole: «production» is no
+    duct, «forklift» no lift and «سلمان» no stair; «stairwell» and «liftcar» are one."""
+    return [next((kind for kind, words in CORE_WORDS.items() for w in words
+                  if word == w or (w.isascii() and w != 'core' and word.startswith(w))), None)
+            for word in _words(text)]
 
 
-def _is_stair(room):
-    role = str(room.get('role') or '').lower()
-    if role:
-        return 'stair' in role
-    return any(w in _words(room) for w in STAIR_WORDS)
+def named_core(name):
+    """What a room's Arabic name says it is: «الدرج»، «مصعد 2», or one word of it, whatever the
+    word («بيت الدرج»، «نواة الدرج»); None where that word is a space of its own («بهو الدرج»،
+    «مخزن الدرج») and for «غرفة سلمان»."""
+    kinds = _word_kinds(name)[:2]
+    if len(kinds) < 2 or kinds[0] or not kinds[1]:
+        return kinds[0] if kinds else None
+    from acs_brief_check import _ROOM_WORD
+    first = _words(name)[0]
+    space = first in BESIDE or first in PASSAGE_WORDS or (_ROOM_WORD.match(first) and not first.startswith('غرف'))
+    return None if space else kinds[1]
 
 
-def _key(room):
-    core = room.get('core_id')
-    if isinstance(core, str) and core.strip():
-        return 'core:' + core.strip()
-    low = ''.join(c if (c.isalnum() or c == '_') else '_' for c in str(room.get('id')).lower())
-    for suffix in ('_l0', '_l1', '_l2', '_l3', '_l4', '_l5', '_g', '_ground', '_typical', '_roof'):
-        if low.endswith(suffix):
-            return 'id:' + low[:-len(suffix)]
-    return 'id:' + low
+def core_kind(room):
+    """'stairs', 'lift' or 'shaft' for a room that runs through the slabs, else None. Its role says it,
+    by the word that names the thing («service_elevator», «fire_stair»; a «lift_lobby» is a lobby); its
+    id and then its name only when it states no role. An id is hidden from the customer, and
+    «production» was once a duct by its letters (audit 2026-12-25)."""
+    if not isinstance(room, dict):
+        return None
+    role = str(room.get('role') or '').strip().lower()
+    if role not in SILENT_ROLES:
+        if not role.isascii():
+            return named_core(role)
+        words = [w for w in _words(role) if len(w) > 1]
+        kinds = _word_kinds(' '.join(words))
+        shaft = bool(kinds) and kinds[-1] == 'shaft'
+        while len(words) > 1 and (words[-1] == 'room' or kinds[-1] == 'shaft'):
+            words.pop(), kinds.pop()
+        return (kinds[-1] if kinds else None) or ('shaft' if shaft else None)
+    words, kinds = _words(room.get('id')), [k for k in _word_kinds(room.get('id')) if k]
+    if kinds and not any(w in ABOUT for w in words):
+        return next((k for k in kinds if k != 'shaft'), 'shaft')      # «lift_shaft» is the lift's
+    return named_core(room.get('name'))
+
+
+def same_place(a, b):
+    """True when two rects [x, y, w, d] are one place on two storeys: the last bit of a decimal
+    (15.3 and 15.300000000000002) moves nothing."""
+    return all(abs(p - q) <= PLACE_TOL_M + 1e-9 for p, q in zip(a, b))
+
+
+def _key(rid):
+    """An id without the letters of its storey."""
+    low = ''.join(c if (c.isalnum() or c == '_') else '_' for c in str(rid).lower())
+    return next((low[:-len(suffix)] for suffix in STOREY_SUFFIX if low.endswith(suffix)), low)
+
+
+def cores(model):
+    """Every stair, lift and shaft, the lowest storey first: {template, room, kind, core}. ``core`` is
+    one word for one shaft on every storey: the core id written on the room or, where none is written
+    (or one storey writes it twice), that of the same kind standing in the same place on another
+    storey, then of the same id but for its storey's letters. Read only."""
+    rows = [{'template': template, 'room': room, 'kind': kind, 'core': None}
+            for template, _, _ in _storeys(model) for room in _rooms(model, template)
+            for kind in [core_kind(room)] if kind and _rect(room)]
+    written = [str(row['room'].get('core_id') or '').strip() for row in rows]
+    seen = [(row['template'], row['kind'], core) for row, core in zip(rows, written)]
+    twice = {(kind, core) for template, kind, core in seen if seen.count((template, kind, core)) > 1}
+    for row, core in zip(rows, written):
+        row['core'] = core if core and (row['kind'], core) not in twice else None
+    for row in rows:
+        if row['core']:
+            continue
+        own, rid = _rect(row['room']), _key(row['room'].get('id'))
+        others = [o for o in rows if o['core'] and o['kind'] == row['kind']
+                  and not any(r['core'] == o['core'] and r['kind'] == o['kind'] and r['template'] == row['template'] for r in rows)]
+        row['core'] = next((o['core'] for o in others if same_place(_rect(o['room']), own)),
+                           next((o['core'] for o in others if _key(o['room'].get('id')) == rid), None))
+        if row['core'] is None:
+            taken, count = {r['core'] for r in rows} | set(written), 1
+            while 'core_%s_%d' % (row['kind'], count) in taken:
+                count += 1
+            row['core'] = 'core_%s_%d' % (row['kind'], count)
+    return rows
+
+
+def tie_cores(model, skip=()):
+    """Write on every stair and lift of ``model`` the core id it is read with (cores), so the
+    sheets, the 3D and the files join it between storeys. ``skip``: (template, room id) left as is."""
+    for row in cores(model):
+        if row['kind'] != 'shaft' and (row['template'], row['room'].get('id')) not in skip:
+            row['room']['core_id'] = row['core']
+    return model
 
 
 def _storeys(model):
-    """[(template, [indices])] of the occupied storeys, lowest first."""
-    floors = model.get('floors') if isinstance(model.get('floors'), dict) else {}
+    """[(template, [indices], roof)] of the storeys, lowest first and a roof deck last."""
+    if not isinstance(model, dict) or not isinstance(model.get('floors'), dict):
+        return []
     order = {}
     for level in model.get('levels') or []:
-        if not isinstance(level, dict) or level.get('kind') == 'roof':
-            continue
-        template, index = level.get('template'), level.get('index')
-        if isinstance(template, str) and template in floors and type(index) is int:
-            order.setdefault(template, []).append(index)
-    return sorted(((t, sorted(i)) for t, i in order.items()), key=lambda item: item[1][0])
+        template, index = (level.get('template'), level.get('index')) if isinstance(level, dict) else (None, None)
+        if isinstance(template, str) and template in model['floors'] and type(index) is int:
+            order.setdefault(template, {}).setdefault(level.get('kind') == 'roof', []).append(index)
+    return sorted(((t, sorted(at.get(False) or at[True]), False not in at) for t, at in order.items()),
+                  key=lambda item: (item[2], item[1][0]))
 
 
 def _rooms(model, template):
@@ -133,27 +223,27 @@ def mismatches(model, *, locked=(), keep=()):
     storeys = _storeys(model)
     if len(storeys) < 2:
         return []
-    groups = {}
-    for template, indices in storeys:
-        for room in _rooms(model, template):
-            if _is_core(room) and _rect(room):
-                groups.setdefault(_key(room), []).append((template, indices, room))
+    groups, found = {}, cores(model)
+    for template, indices, roof in storeys:
+        for row in found:
+            if row['template'] == template:
+                groups.setdefault((row['kind'], row['core']), []).append((template, indices, roof, row['room']))
     out = []
     for key, entries in groups.items():
         if len({e[0] for e in entries}) < 2:
             continue
-        base_t, base_i, base_room = entries[0]
+        base_t, base_i, _, base_room = entries[0]
         base = _rect(base_room)
-        for template, indices, room in entries[1:]:
+        for template, indices, roof, room in entries[1:]:
             rect = _rect(room)
-            if template == base_t or rect == base:
+            if template == base_t or same_place(rect, base):
                 continue
-            name = _name(room) or _name(base_room) or ('الدرج' if _is_stair(room) else 'المصعد')
+            name = _name(room) or _name(base_room) or CORE_AR[key[0]]
             row = {'template': template, 'room_id': room.get('id'), 'name': name,
-                   'storey': floors_text(indices), 'base_storey': floor_name(base_i[0]),
-                   'before': rect, 'after': list(base), 'movable': False, 'key': key}
+                   'storey': 'السطح' if roof else floors_text(indices), 'base_storey': floor_name(base_i[0]),
+                   'before': rect, 'after': list(base), 'movable': False}
             head = '«' + name + '» في ' + row['storey'] + ' ليس فوق موضعه في ' + row['base_storey']
-            if _is_stair(room) or _is_stair(base_room):
+            if key[0] == 'stairs':
                 row['reason'] = (head + '، ولم يُنقل تلقائيًا: قلبات الدرج وبساطه وأبوابه مرسومة من غرفته. '
                                  'انقله من محرر الغرف.')
             elif (template, room.get('id')) in locked:
@@ -175,6 +265,11 @@ def mismatches(model, *, locked=(), keep=()):
                     row['movable'] = True
             out.append(row)
     return out
+
+
+def finding(row):
+    """The validator's line for one core drawn off its place, its room written as in its other lines."""
+    return '[%s/%s] «%s» في %s ليس فوق موضعه في %s.' % (row['template'], row['room_id'], row['name'], row['storey'], row['base_storey'])
 
 
 def note(row):

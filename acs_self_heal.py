@@ -4,6 +4,7 @@ A plan from the quick generator, the AI designer, an imported or uploaded drawin
 a chat edit or the room editor is given the same free, deterministic repairs
 before it is saved, then the same review (acs_workspace_service.review_gate):
 
+0. a door or window without a height given the stated default (complete_openings);
 1. a lift or shaft put back over its place below (acs_core_align);
 2. a stair room a few centimetres short of its stair widened by moving the one wall
    between it and the room beside it, on every storey of its core
@@ -47,9 +48,10 @@ from collections import Counter
 
 REPAIR_ROUNDS = 3
 META_KEY = 'repairs'
-STEPS = ('core', 'stair_room', 'stair_door', 'void', 'ensuite', 'fall_door', 'reach_door', 'door_junction', 'setback')
+STEPS = ('opening', 'core', 'stair_room', 'stair_door', 'void', 'ensuite', 'fall_door', 'reach_door', 'door_junction', 'setback')
 # The rule each repair answers, in the owner's words.
 RULES = {
+    'opening': 'لكل باب ونافذة ارتفاع مذكور',
     'core': 'عمود المصعد أو المنور في الموضع نفسه في كل دور',
     'stair_room': 'غرفة الدرج تتسع لدرج بقلبتين وبسطة دور',
     'stair_door': 'باب الدرج يفتح على بسطة الدور لا على الدرجات',
@@ -65,7 +67,7 @@ RULES = {
     'correction': 'ملاحظة كانت تمنع اعتماد التصميم، صُحّحت قبل حفظه',
 }
 # The review finding each repair answers (server only).
-FINDINGS = {'core': 'VERTICAL_CORE_MISMATCH', 'stair_room': 'STAIR_ROOM_SHORT', 'stair_door': 'STAIR_DOOR_ON_FLIGHT',
+FINDINGS = {'opening': 'OPENING_INCOMPLETE', 'core': 'VERTICAL_CORE_MISMATCH', 'stair_room': 'STAIR_ROOM_SHORT', 'stair_door': 'STAIR_DOOR_ON_FLIGHT',
             'void': 'PLAN_INTERIOR_VOID', 'ensuite': 'REQUIREMENT_MISMATCH', 'overlap': 'ROOM_OVERLAP',
             'fall_door': 'PLOT_UPPER_EXTERIOR_DOOR', 'reach_door': 'RESIDENTIAL_ACCESS_DISCONNECTED',
             'truck_court': 'WAREHOUSE_TRUCK_COURT', 'door_junction': 'BEDROOM_DOOR_JUNCTION',
@@ -78,16 +80,38 @@ DRAWING = 'هذا المخطط مقروء من ملفك، فلا يتغير في
 VERBS = {
     False: {'moved': 'نُقل ', 'same': 'ولم يتغير', 'became': 'صار', 'was': ' بعد أن كان ', 'changed': 'تغيّر',
             'added': 'أُضيف ', 'removed': 'أُزيل ', 'door': 'انتقل باب ', 'doors': 'تغيّرت أبواب ',
-            'pulled': 'أُدخل '},
+            'pulled': 'أُدخل ', 'filled': 'أُكمل '},
     True: {'moved': 'يُنقل ', 'same': 'ولا يتغير', 'became': 'يصير', 'was': ' بدل ', 'changed': 'يتغيّر',
            'added': 'يُضاف ', 'removed': 'يُزال ', 'door': 'ينتقل باب ', 'doors': 'تتغيّر أبواب ',
-           'pulled': 'يُدخل '},
+           'pulled': 'يُدخل ', 'filled': 'يُكمل '},
 }
 MOVE_EPS = 1e-6
 SIZE_EPS = 0.01
 
 
+def complete_openings(model, requirements=None, brief='', *, locked=(), disclose=True):
+    """(model, notes): every door and window whose height is not written given the stated
+    default, as the approved 3D would give it, said once in meta.assumptions."""
+    from acs_agent_designer import fill_opening_defaults
+    locked = {tuple(r) for r in locked or ()}
+    candidate = copy.deepcopy(model)
+    before = list((candidate.get('meta') or {}).get('assumptions') or [])
+    for template, floor in (candidate.get('floors') or {}).items():
+        for room in (floor or {}).get('rooms') or []:
+            for opening in (o for kind in ('doors', 'windows') for o in room.get(kind) or [] if isinstance(o, dict)):
+                for key in ('h', 'height') if (template, room.get('id')) not in locked else ():
+                    if key in opening and opening[key] is None:
+                        del opening[key]                # «height»: nothing is no height
+    fill_opening_defaults(candidate, lead='لم يحدّد المخطط', only=lambda template, room, opening:
+                          opening.get('h') is None and opening.get('height') is None
+                          and (template, room.get('id')) not in locked)
+    notes = [a for a in (candidate.get('meta') or {}).get('assumptions') or [] if a not in before]
+    return (candidate, notes) if notes else (model, [])
+
+
 def _step(name):
+    if name == 'opening':
+        return complete_openings
     if name == 'core':
         from acs_core_align import align_cores
         return align_cores
@@ -215,11 +239,16 @@ def _doors(room):
     return {(rid if rid else repr(at)): at for rid, at in placed}
 
 
+def _heights(room):
+    return [(kind, o.get('height'), o.get('sill')) for kind in ('doors', 'windows')
+            for o in room.get(kind) or [] if isinstance(o, dict)]
+
+
 # ── what changed ────────────────────────────────────────────────────────
 
 def changes(before, after):
     """The room-level changes from ``before`` to ``after``: one dict each (template,
-    room_id, name, kind: moved | resized | added | removed | door | shifted, before,
+    room_id, name, kind: moved | resized | added | removed | door | opening | shifted, before,
     after). A whole building moved as one is one change (``shifted``)."""
     if not isinstance(before, dict) or not isinstance(after, dict):
         return []
@@ -252,6 +281,9 @@ def changes(before, after):
                 out.append({'template': template, 'room_id': rid, 'name': _name(room), 'kind': 'door',
                             'before': dict(zip(('edge', 'offset', 'width'), first[0])) if first[0] else None,
                             'after': dict(zip(('edge', 'offset', 'width'), first[1])) if first[1] else None})
+            elif _heights(old[rid]) != _heights(room):
+                out.append({'template': template, 'room_id': rid, 'name': _name(room), 'kind': 'opening',
+                            'before': None, 'after': None})
         for rid, room in old.items():
             if rid not in new:
                 out.append({'template': template, 'room_id': rid, 'name': _name(room), 'kind': 'removed',
@@ -298,6 +330,8 @@ def _text(model, change, proposed=False):
         return v['added'] + at + (' بمقاس صافٍ ' + _size(sb) if sb else '') + '.'
     if kind == 'removed':
         return v['removed'] + at + '.'
+    if kind == 'opening':
+        return v['filled'] + 'ارتفاع أبواب ونوافذ ' + at + ' بالقيم المعتادة.'
     if b and a:
         return v['door'] + at + ' على الجدار ' + WALLS.get(str(b.get('edge')), '') + ' من ' \
             + _fmt(float(a.get('offset') or 0)) + ' م إلى ' + _fmt(float(b.get('offset') or 0)) + ' م من طرفه.'
@@ -308,7 +342,7 @@ def _text(model, change, proposed=False):
 
 
 # A step's changes said together: the room it adds or resizes first, the doors last.
-ORDER = ('shifted', 'walls', 'added', 'resized', 'moved', 'removed', 'door')
+ORDER = ('shifted', 'walls', 'added', 'resized', 'moved', 'removed', 'door', 'opening')
 
 
 def one_row(step, before, after, *, status='applied', round_=0):

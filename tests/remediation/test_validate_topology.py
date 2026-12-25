@@ -113,19 +113,18 @@ class VerticalIntegrity(unittest.TestCase):
         m["levels"][1]["index"] = 0
         self.assertTrue(matching(m, "مكرّر"))
 
-    def test_misaligned_vertical_core_is_reported_with_the_offset(self):
+    def test_misaligned_vertical_core_is_reported_with_its_room(self):
         """العطل الأصلي: عمود الدرج ينزاح ٩٠ سم بين الدورين."""
         m = clean()
         m["floors"]["f1"]["rooms"][0]["rect"] = [0.9, 0, 3, 4]
-        found = matching(m, "النواة", "stair_1")
-        self.assertTrue(found)
-        self.assertIn("0.90", found[0])       # الفرق مذكور بالرقم لا بالوصف
+        found = matching(m, "[f1/stair_1]", "ليس فوق موضعه في الدور الأرضي")
+        self.assertEqual(len(found), 1)
 
     def test_a_core_within_tolerance_is_not_reported(self):
         """٢ سم انزياحٌ تقريبٌ في التمثيل، لا عطلٌ إنشائي."""
         m = clean()
         m["floors"]["f1"]["rooms"][0]["rect"] = [0.02, 0, 3, 4]
-        self.assertEqual(matching(m, "النواة"), [])
+        self.assertEqual(matching(m, "ليس فوق موضعه"), [])
 
     def test_a_room_with_nothing_beneath_it_is_reported_as_unsupported(self):
         m = clean()
@@ -167,7 +166,7 @@ class VerticalIntegrity(unittest.TestCase):
         m = clean()
         m["levels"] = [{"index": 0, "template": "g"}]
         del m["floors"]["f1"]
-        self.assertEqual(matching(m, "النواة"), [])
+        self.assertEqual(matching(m, "ليس فوق موضعه"), [])
         self.assertEqual(matching(m, "معلّق"), [])
 
 
@@ -325,7 +324,7 @@ class DeterminismAndBoundary(unittest.TestCase):
         m = clean()
         m["meta"]["strict"] = True
         m["floors"]["f1"]["rooms"][0]["rect"] = [0.9, 0, 3, 4]
-        self.assertTrue(matching(m, "النواة"))
+        self.assertTrue(matching(m, "ليس فوق موضعه"))
         # وفي الوقت نفسه لا مطالبة بمحتوى
         self.assertEqual(matching(m, "بلا إنارة"), [])
 
