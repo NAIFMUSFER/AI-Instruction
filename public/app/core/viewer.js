@@ -9,6 +9,8 @@ import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
 import { hasStairForms, resolveStairGeometry, stairConnections } from './stairs.mjs';
 import * as RoomShape from './room-shape.mjs';
 import { openAir, upperWalls, warehouseEnvelope } from './room-dimensions.mjs';
+import { OBJ_AR, OBJ_LIB, PLAN_KINDS, STALL_PAINT } from '../generated/object-library.mjs';
+import { objKind, objMaterial, rampClimb, rampTop, stallLines } from './object-kinds.mjs';
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -48,7 +50,8 @@ const MAT = {
   robot:{c:0x111318,m:0.5,r:0.35},
   /* ---- عناصر عامة (بشر · مركبات · نباتات · خرسانة) ---- */
   skin:{c:0xc8a07a,m:0,r:0.75}, leaf:{c:0x3f7d3a,m:0,r:0.85},
-  paint_car:{c:0x2f4f7a,m:0.55,r:0.28}, concrete_m:{c:0x9a9a97,m:0,r:0.9}
+  paint_car:{c:0x2f4f7a,m:0.55,r:0.28}, concrete_m:{c:0x9a9a97,m:0,r:0.9},
+  fabric:{c:0x3b5b8c,m:0,r:0.85}, neutral:{c:0xa8abad,m:0,r:0.7}, sanitary:{c:0xededeb,m:0,r:0.25}   // a piece of no known kind; glazed ware
 };
 /* ترميز لوني صناعي حسب وظيفة المنطقة */
 const ROLE_COLOR={
@@ -776,7 +779,7 @@ function buildRoom(group,room,fkey,baseY,def){
     else py=baseY+(pt.height==null?defH:pt.height);
     addBox(group,px,py,pz,size[0],size[1],size[2],mat,`${layer}|${fkey}|${name}|${kind}${j}`,false);});
   acsList(room,'furniture').forEach((fu,k)=>{const fx=x+fu.x,fz=z+fu.z,fw=fu.w||0.8,fd=fu.d||0.8,fh=fu.h||0.8;
-    addBox(group,fx,baseY+fh/2,fz,fw,fh,fd,fu.mat||'furn',`FURN|${fkey}|${name}|${fu.name||'obj'}${k}`,true);});
+    addBox(group,fx,baseY+fh/2,fz,fw,fh,fd,objMaterial(fu,objKind(fu)),`FURN|${fkey}|${name}|${fu.name||'obj'}${k}`,true);});
   /* العناصر الصناعية المضغوطة */
   if(room.racks)    buildRacks(group,room,fkey,baseY,def);
   if(room.lanes)    buildLanes(group,room,fkey,baseY,def);
@@ -860,71 +863,8 @@ function shapePlates(rooms,plated,g,below){
    بشر · روبوتات · مركبات · أثاث · درج · مصعد · أعمدة · نباتات ·
    وأي كائن مجهول يُبنى بصندوق بأبعاده واسمه بدل أن يُهمَل.
    ================================================================== */
-const OBJ_LIB = {
-  /* kind: [w,d,h, builder] — الأبعاد افتراضية يغلبها ما يذكره العميل */
-  person:   [0.50,0.35,1.72,'person'],  worker:[0.52,0.36,1.74,'person'],
-  visitor:  [0.50,0.35,1.70,'person'],  engineer:[0.52,0.36,1.75,'person'],
-  child:    [0.36,0.26,1.20,'person'],
-  robot:    [0.75,0.55,0.35,'robot'],   amr:[0.80,0.60,0.32,'robot'],
-  cobot:    [0.40,0.40,1.30,'robot'],
-  forklift: [1.20,2.20,2.30,'forklift'],reachtruck:[1.10,2.40,2.60,'forklift'],
-  car:      [1.85,4.55,1.45,'car'],     van:[2.00,5.40,2.20,'car'],
-  truck:    [2.55,12.0,4.00,'truck'],   trailer:[2.55,13.6,4.10,'truck'],
-  stairs:   [1.20,4.20,3.20,'stairs'],  elevator:[2.10,2.30,3.20,'elevator'],
-  column:   [0.45,0.45,3.20,'column'],  railing:[3.00,0.06,1.10,'railing'],
-  tree:     [2.40,2.40,4.50,'tree'],    palm:[2.60,2.60,6.00,'palm'],
-  plant:    [0.60,0.60,1.20,'plant'],   planter:[1.60,0.60,0.55,'box'],
-  sofa:     [2.20,0.90,0.80,'sofa'],    armchair:[0.90,0.85,0.80,'sofa'],
-  bed:      [1.90,2.10,0.55,'bed'],     bed_single:[1.05,2.05,0.50,'bed'],
-  table:    [1.60,0.90,0.75,'table'],   dining:[2.20,1.10,0.76,'table'],
-  desk:     [1.50,0.75,0.75,'table'],   chair:[0.48,0.50,0.90,'chair'],
-  wardrobe: [2.00,0.60,2.30,'box'],     cabinet:[1.20,0.55,0.90,'box'],
-  fridge:   [0.75,0.70,1.85,'box'],     oven:[0.60,0.60,0.90,'box'],
-  washer:   [0.60,0.60,0.85,'box'],     sink:[0.60,0.50,0.90,'box'],
-  toilet:   [0.40,0.70,0.80,'box'],     bath:[1.70,0.75,0.55,'box'],
-  counter:  [2.40,0.65,0.90,'box'],     tv:[1.30,0.08,0.75,'panel'],
-  rug:      [2.40,1.60,0.02,'panel'],   curtain:[2.00,0.10,2.40,'panel'],
-  shelf:    [1.00,0.40,2.00,'shelfobj'],pallet:[1.20,1.00,0.15,'pallet'],
-  box:      [0.60,0.40,0.40,'box'],     crate:[1.10,1.10,1.00,'box'],
-  sign:     [1.40,0.06,0.45,'panel'],   barrier:[1.50,0.30,1.05,'box']
-};
-const OBJ_AR = {  // مرادفات عربية → kind
-  'شخص':'person','رجل':'person','امرأة':'person','عامل':'worker','موظف':'worker',
-  'زائر':'visitor','مهندس':'engineer','طفل':'child','أشخاص':'person','بشر':'person',
-  'روبوت':'robot','ربوت':'robot','آلي':'robot','رافعة':'forklift','رافعة شوكية':'forklift',
-  'سيارة':'car','سيارات':'car','مركبة':'car','فان':'van','شاحنة':'truck','مقطورة':'trailer',
-  'درج':'stairs','سلم':'stairs','مصعد':'elevator','عمود':'column','أعمدة':'column',
-  'درابزين':'railing','حاجز':'barrier','شجرة':'tree','أشجار':'tree','نخلة':'palm',
-  'نبات':'plant','نباتات':'plant','حوض نباتات':'planter','كنبة':'sofa','أريكة':'sofa',
-  'كرسي':'chair','سرير':'bed','طاولة':'table','مكتب':'desk','طاولة طعام':'dining',
-  'خزانة':'wardrobe','دولاب':'wardrobe','ثلاجة':'fridge','فرن':'oven','غسالة':'washer',
-  'مغسلة':'sink','مرحاض':'toilet','بانيو':'bath','مغطس':'bath','شاشة':'tv','تلفزيون':'tv',
-  'سجادة':'rug','ستارة':'curtain','رف':'shelf','رفوف':'shelf','بالتة':'pallet',
-  'صندوق':'box','كرتون':'crate','لوحة':'sign','كاونتر':'counter'
-};
-const OBJ_MAT = {person:'skin', robot:'robot', car:'paint_car', truck:'paint_car',
-  forklift:'guard', tree:'leaf', palm:'leaf', plant:'leaf', column:'concrete_m',
-  stairs:'concrete_m', elevator:'frame', railing:'frame', shelfobj:'deck',
-  pallet:'pallet', panel:'tv', sofa:'furn_soft', bed:'furn_soft', chair:'furn',
-  table:'furn', box:'furn'};
-
 let OBJ_UNKNOWN=[];
-/* مطابقة بحدود الكلمة — «أعرفه» يجب ألّا تطابق «رف»، و«المبنى» ألّا تطابق «بني» */
 const _AL='\u0621-\u064a';
-function _wordIn(hay, key){
-  const esc=key.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-  return new RegExp('(^|[^'+_AL+'\\w])(?:ال|بال|لل|وال|و|ب|ل)?'+esc+
-                    '(?:ة|ه|ات|ين|ان|ي)?([^'+_AL+'\\w]|$)').test(' '+hay+' ');
-}
-const _AR_KEYS=Object.keys(OBJ_AR).sort((a,b)=>b.length-a.length);
-const _EN_KEYS=Object.keys(OBJ_LIB).sort((a,b)=>b.length-a.length);
-function objKind(o){
-  const raw=String(o.kind||o.name||'').trim().toLowerCase();
-  if(OBJ_LIB[raw]) return raw;
-  for(const k of _AR_KEYS){ if(_wordIn(raw,k)) return OBJ_AR[k]; }
-  for(const k of _EN_KEYS){ if(_wordIn(raw,k)) return k; }
-  return null;                       // مجهول → صندوق بأبعاده واسمه (لا يُسقَط أبداً)
-}
 /* يبني كائناً واحداً في موضعه (إحداثيات عالمية) */
 function buildObject(g, o, kind, cx, cz, baseY, fkey, room, idx){
   const def=OBJ_LIB[kind]||[0.6,0.6,0.9,'box'];
@@ -932,12 +872,12 @@ function buildObject(g, o, kind, cx, cz, baseY, fkey, room, idx){
   if(shape==='stairs'&&Object.hasOwn(o,'form')&&o.form!=='u_return')throw new Error('STAIR_FORM_UNSUPPORTED');
   const rot=(+o.rot||0)*Math.PI/180;
   const col=normHex(o.color)||null;
-  const tag=`OBJ|${fkey}|${room}|${(o.name||kind)}${idx}`;
+  const tag=`OBJ|${fkey}|${room}|${(o.name||kind||'box')}${idx}`;
   const B=(dx,dy,dz,ex,ey,ez,mat,c)=>{
     const s=Math.sin(rot), co=Math.cos(rot);
     addBox(g, cx+dx*co-dz*s, baseY+dy, cz+dx*s+dz*co, ex,ey,ez, mat, tag, true, c||col, -rot);
   };
-  const M=OBJ_MAT[shape]||'furn';
+  const M=objMaterial(o,kind);
   if(shape==='person'){
     const sk=col||'#c8a07a';
     B(0,h*0.22,0, w*0.28,h*0.44,d*0.7,'skin',sk);            // ساقان ككتلة
@@ -1017,9 +957,17 @@ function buildObject(g, o, kind, cx, cz, baseY, fkey, room, idx){
   }else if(shape==='pallet'){
     B(0,h*0.5,0, w,h,d,'pallet');
   }else if(shape==='panel'){
-    B(0,(+o.height!=null?+o.height:(kind==='rug'?0.01:1.35)),0, w,h,Math.max(d,0.04),M,col);
+    B(0,o.height!=null?+o.height:1.35,0, w,h,Math.max(d,0.04),M,col);
+  }else if(shape==='mat'){                        // a carpet or a prayer row lies on its floor
+    B(0,o.height!=null?+o.height:h*0.5,0, w,h,d,M,col);
+  }else if(shape==='stall'){                      // paint on the floor, never a block a car would stand on
+    for(const [x,z,ex,ez] of stallLines(w,d,o.bays))B(x,0.01,z, ex,0.02,ez,'paint_zone',col||STALL_PAINT);
+  }else if(shape==='ramp'){                       // a box whose top follows the climb (acs_compiler.wedge)
+    const climb=rampClimb(o,h,baseY),{foot,rise}=climb,mesh=addBox(g,cx,foot+rise/2,cz,w,rise,d,M,tag,true,col),at=mesh?.geometry?.attributes?.position;
+    if(at&&climb.way){for(let i=0;i<at.count;i++)if(at.getY(i)>0)at.setY(i,rampTop(climb,w,d,at.getX(i),at.getZ(i))-rise/2);
+      mesh.geometry.computeVertexNormals();mesh.geometry.computeBoundingBox();mesh.geometry.computeBoundingSphere();}
   }else{
-    B(0,h*0.5,0, w,h,d, o.mat||M, col);          // مجهول → صندوق بأبعاده
+    B(0,h*0.5,0, w,h,d,M,col);                    // مجهول → صندوق محايد بأبعاده
   }
 }
 /* يبني كل عناصر الغرفة، مع التكرار (count/pitch) */
@@ -1035,7 +983,7 @@ function buildObjects(group, room, fkey, baseY){
       const ox=(o.form==='u_return'?o.x:(o.x!=null?+o.x:rw/2))+(dir==='x'?pitch*k:0);
       const oz=(o.form==='u_return'?o.z:(o.z!=null?+o.z:rd/2))+(dir==='z'?pitch*k:0);
       if(ox>rw+2||oz>rd+2) break;
-      buildObject(group,o,kind||'box',rx+ox,rz+oz,baseY+(+o.y||0),fkey,nm,i*1000+k);
+      buildObject(group,o,kind,rx+ox,rz+oz,baseY+(+o.y||0),fkey,nm,i*1000+k);
     }
     if(!kind){ OBJ_UNKNOWN.push(o.name||o.kind||'?');
       /* KI-25/F-42: كان هذا السجلّ يُكتَب ولا يُقرأ في أي ملفّ منشور —
@@ -3101,7 +3049,7 @@ const OBJ_SYN_EXTRA = {
 const _OBJ_ALL_KEYS = [
   ...Object.keys(OBJ_AR).map(k=>({key:k, kind:OBJ_AR[k]})),
   ...Object.keys(OBJ_SYN_EXTRA).map(k=>({key:k, kind:OBJ_SYN_EXTRA[k]})),
-  ...Object.keys(OBJ_LIB).map(k=>({key:k, kind:k}))
+  ...Object.keys(OBJ_LIB).filter(k=>!PLAN_KINDS.includes(k)).map(k=>({key:k, kind:k}))
 ].sort((a,b)=>b.key.length-a.key.length);
 function objectsFromText(txt){
   const t = normDigits(stripBidi(txt||''));
@@ -4286,4 +4234,4 @@ function distanceSummary(m){
    ================================================================== */
 
 
-export { acsRenderLevel, ACS_PROJECT_CODE_CONTEXT, ACS_PROJECT_SCHEMA, ADMIN_ROLES, SCENE_LIMITS, DEGRADING_KINDS, acsCount, acsFit, acsCapList, acsSpan, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, ARButton, AR_NUM, CLAIM_RE, CLAUSE_SEP, CONNECT_RE, CORRIDOR_ASPECT, DIST_BASES, DIST_STATUSES, DQ, EG_DESTINATIONS, EG_MARGIN, EG_PEOPLE, EG_PROBE, EG_SOURCES, EG_STATUSES, EG_USABLE, FLOOR_NAMES, FLS_LAYER_COLOR, GLTFExporter, LANE_MAT, LAYER_NAMES, LAYER_ORDER, MAT, MEP_DISC_COLOR, NAV_TRAVERSABLE, NEG_RE, OBJ_AR, OBJ_KIND_AR, OBJ_LIB, OBJ_MAT, OBJ_PARENT, OBJ_SYN_EXTRA, OBJ_UNKNOWN, OrbitControls, POINT_KINDS, PROV, RACK_DEF, REL_ADJ_TOL, REL_CORE_TOL, REL_DOOR_PROBE, REL_SOURCES, REL_STATUSES, REL_TOUCH_EPS, REL_TYPES, ROLE_COLOR, ROOM_KW, RoomEnvironment, STA_DEF, STRUCT_KIND_COLOR, Sky, TEXMAP, TEX_GEN, THREE, VRButton, ZONE_LIB, _AL, _AR_KEYS, _EN_KEYS, _OBJ_ALL_KEYS, _dsCentroid, _dsDist, _dsFindObject, _dsIsRect, _dsRect, _dsRooms, _dualCount, _egChars, _egFootprint, _egPeople, _egProbe, _egRect, _egSid, _fx2, _inSpaceLength, _levelElevation, _navCentroids, _navLevelsForTemplate, _navResolve, _objPoint, _pyRound, _r3, _relContains, _relGapOverlap, _relKind, _relLevelId, _relLevelsFor, _relRect, _relSpaceId, _stairGeometry, _viaDoor, _wordIn, activeBuilding, addBox, architectureOf, attachObjects, auditEgress, buildConveyor, buildDocks, buildLanes, buildNavGraph, buildObject, buildObjects, buildProjectRelationships, buildRacks, buildRelationships, buildRoom, buildStations, classifyReport, clauseMap, cleanName, compile, countNear, detectMeta, distanceSummary, dockOpenings, doorAnchor, edgeGeom, egressSummary, ensureElementIds, extractExits, findEgress, findPath, getMat, getTex, grain, hasRoomKW, hasRuleEvidence, isBuildingModel, isProjectModel, knownSpaces, acsBuildDefect, acsBuildDefects, acsBuildDefectsReset, acsList, acsRoomRect, matCache, measurePath, navIssues, navNodeId, negatedAt, noiseCanvas, normDigits, normEdge, normHex, numNear, objCoverage, objKind, objectsFromText, openU, parseDescription, pathSummary, projectEnvelope, relationshipSummary, requestedFloorsFromText, rnd, scaleBoxUV, slabStrips, stampMeta, statedNumbers, stripBidi, texCache, toProject, truthify, usableExits, validateExits, validateMeasurement, validatePath, validateRelationships, wallOpenings, warehouseClearHeight, warehouseFromText, warehouseModel, warehouseBriefFacts, whHandlingRoute };
+export { acsRenderLevel, ACS_PROJECT_CODE_CONTEXT, ACS_PROJECT_SCHEMA, ADMIN_ROLES, SCENE_LIMITS, DEGRADING_KINDS, acsCount, acsFit, acsCapList, acsSpan, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, ARButton, AR_NUM, CLAIM_RE, CLAUSE_SEP, CONNECT_RE, CORRIDOR_ASPECT, DIST_BASES, DIST_STATUSES, DQ, EG_DESTINATIONS, EG_MARGIN, EG_PEOPLE, EG_PROBE, EG_SOURCES, EG_STATUSES, EG_USABLE, FLOOR_NAMES, FLS_LAYER_COLOR, GLTFExporter, LANE_MAT, LAYER_NAMES, LAYER_ORDER, MAT, MEP_DISC_COLOR, NAV_TRAVERSABLE, NEG_RE, OBJ_KIND_AR, OBJ_PARENT, OBJ_SYN_EXTRA, OBJ_UNKNOWN, OrbitControls, POINT_KINDS, PROV, RACK_DEF, REL_ADJ_TOL, REL_CORE_TOL, REL_DOOR_PROBE, REL_SOURCES, REL_STATUSES, REL_TOUCH_EPS, REL_TYPES, ROLE_COLOR, ROOM_KW, RoomEnvironment, STA_DEF, STRUCT_KIND_COLOR, Sky, TEXMAP, TEX_GEN, THREE, VRButton, ZONE_LIB, _OBJ_ALL_KEYS, _dsCentroid, _dsDist, _dsFindObject, _dsIsRect, _dsRect, _dsRooms, _dualCount, _egChars, _egFootprint, _egPeople, _egProbe, _egRect, _egSid, _fx2, _inSpaceLength, _levelElevation, _navCentroids, _navLevelsForTemplate, _navResolve, _objPoint, _pyRound, _r3, _relContains, _relGapOverlap, _relKind, _relLevelId, _relLevelsFor, _relRect, _relSpaceId, _stairGeometry, _viaDoor, activeBuilding, addBox, architectureOf, attachObjects, auditEgress, buildConveyor, buildDocks, buildLanes, buildNavGraph, buildObject, buildObjects, buildProjectRelationships, buildRacks, buildRelationships, buildRoom, buildStations, classifyReport, clauseMap, cleanName, compile, countNear, detectMeta, distanceSummary, dockOpenings, doorAnchor, edgeGeom, egressSummary, ensureElementIds, extractExits, findEgress, findPath, getMat, getTex, grain, hasRoomKW, hasRuleEvidence, isBuildingModel, isProjectModel, knownSpaces, acsBuildDefect, acsBuildDefects, acsBuildDefectsReset, acsList, acsRoomRect, matCache, measurePath, navIssues, navNodeId, negatedAt, noiseCanvas, normDigits, normEdge, normHex, numNear, objCoverage, objectsFromText, openU, parseDescription, pathSummary, projectEnvelope, relationshipSummary, requestedFloorsFromText, rnd, scaleBoxUV, slabStrips, stampMeta, statedNumbers, stripBidi, texCache, toProject, truthify, usableExits, validateExits, validateMeasurement, validatePath, validateRelationships, wallOpenings, warehouseClearHeight, warehouseFromText, warehouseModel, warehouseBriefFacts, whHandlingRoute };

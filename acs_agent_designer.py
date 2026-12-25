@@ -35,6 +35,7 @@ import os
 import re
 from pathlib import Path
 
+import acs_object_library as L    # the compiler's own table of pieces, without the compiler
 from acs_api_errors import ar_count
 
 API = "https://api.anthropic.com"
@@ -1881,11 +1882,12 @@ def _state(building, notes):
 # GM decision 2026-11-30 (live QA: a designer warehouse lost 63 pieces of
 # furniture and 5 stations whose words the 3D did not know): a designed item is
 # never dropped for its word. Its words are read first as the 3D's own kinds
-# (LIBRARY_WORDS, STATION_WORDS, LANE_WORDS: "wc" is the library's toilet,
+# (acs_object_library.LIBRARY_WORDS, STATION_WORDS, LANE_WORDS: "wc" is the library's toilet,
 # "forklift_charger" a charger station); an item still of no known kind but
 # with its footprint is kept as a neutral block of the furniture material, at a
 # stated height for its category (NEUTRAL_HEIGHTS); equipment the 3D has no
 # station for becomes such a block among the room's furniture.
+LIBRARY_WORDS = L.LIBRARY_WORDS             # a designer's word -> the 3D library's kind (acs_object_library)
 COMPLETED_COLLECTIONS = ("doors", "windows", "objects", "furniture", "points", "racks", "lanes", "stations", "docks")
 WAREHOUSE_COLLECTIONS = ("racks", "lanes", "stations", "docks")   # the handoff checks these in warehouses only
 OBJECT_PANEL_HEIGHT = 1.35                  # centre of a wall panel (tv, sign, curtain)
@@ -1905,14 +1907,6 @@ STATION_PITCH = {"pack": 2.6, "inspect": 2.4, "label": 1.8, "qa": 2.2, "sort": 3
 CONVEYOR_HEIGHT = 0.85
 STATION_HEIGHT = {"pack": 0.9, "inspect": 0.9, "label": 0.9, "qa": 0.9, "sort": 0.85,
                   "void": 1.3, "desk": 0.75, "charger": 0.5, "locker": 1.9, "wrap": 2.0}
-# A designer's word (English, singular) -> the 3D object library's kind for its size.
-LIBRARY_WORDS = {
-    "wc": "toilet", "urinal": "toilet", "basin": "sink", "washbasin": "sink", "lavatory": "sink", "handwash": "sink",
-    "shelving": "shelf", "bookcase": "shelf", "bookshelf": "shelf", "workstation": "desk", "couch": "sofa",
-    "settee": "sofa", "bathtub": "bath", "tub": "bath", "refrigerator": "fridge", "cooker": "oven", "stove": "oven",
-    "washing": "washer", "dryer": "washer", "carpet": "rug", "mat": "rug", "prayer": "rug", "stool": "chair",
-    "seat": "chair", "television": "tv",
-}
 # A designer's word -> the 3D's station kind (tools/acs_plan_handoff.STATION_KINDS).
 STATION_WORDS = {
     "charger": "charger", "charging": "charger", "charge": "charger", "pack": "pack", "packing": "pack",
@@ -1974,18 +1968,6 @@ def _placed(item, position, size):
     return all(_finite(item.get(k)) for k in position) and all(_positive(item.get(k)) for k in size)
 
 
-def _singular(word):
-    if len(word) > 4 and word.endswith("ies"):
-        return word[:-3] + "y"
-    if len(word) > 4 and word.endswith("ves"):
-        return word[:-3] + "f"                          # shelves
-    if len(word) > 4 and word.endswith(("ches", "shes", "sses", "xes")):
-        return word[:-2]
-    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
-        return word[:-1]
-    return word
-
-
 def _words(item, keys=("kind", "type", "name", "label")):
     """An item's words in order, lower case and singular: "Forklift_Chargers" -> ["forklift", "charger"]."""
     out = []
@@ -1993,26 +1975,17 @@ def _words(item, keys=("kind", "type", "name", "label")):
         value = item.get(key)
         if _label(value):
             for word in re.split(r"[\s_\-/.,]+", value.strip().lower()):
-                for form in (word, _singular(word)):
+                for form in (word, L.singular(word)):
                     if form and form not in out:
                         out.append(form)
     return out
 
 
 def _library_kind(item):
-    """The 3D library's kind for an element, from its kind, type or name, as the
-    compiler resolves it; "hospital_bed" and "exam-chair" are read word by word,
-    and a designer's word the library spells otherwise ("wc", "basin") by LIBRARY_WORDS."""
-    import acs_object_library as L    # the compiler's own table, without the compiler
-    for key in ("kind", "type", "name"):
-        value = item.get(key)
-        if not _label(value):
-            continue
-        for text in dict.fromkeys((value.strip(), re.sub(r"[_\-]+", " ", value.strip()))):
-            kind = L.obj_kind({"kind": text})
-            if kind is not None:
-                return kind
-    return next((LIBRARY_WORDS[w] for w in _words(item, ("kind", "type", "name")) if w in LIBRARY_WORDS), None)
+    """The 3D library's kind for an element, from its kind, type or name, as the compiler
+    resolves it: the noun of the name decides (acs_object_library.obj_kind)."""
+    kinds = (L.obj_kind({"kind": item[key]}) for key in ("kind", "type", "name") if _label(item.get(key)))
+    return next((kind for kind in kinds if kind is not None), None)
 
 
 def _neutral(item, kinds):
@@ -2028,7 +2001,6 @@ def _neutral(item, kinds):
 def _library_size(item):
     """Fill a missing width, depth or height with the library's standard size for
     the element's kind; False when its kind is unknown (nothing is filled)."""
-    import acs_object_library as L
     kind = _library_kind(item)
     if kind is None:
         return False

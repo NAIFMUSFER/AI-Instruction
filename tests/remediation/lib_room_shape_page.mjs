@@ -9,6 +9,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import * as RS from '../../public/app/core/room-shape.mjs';
 import {openAir} from '../../public/app/core/room-dimensions.mjs';
+import {objKind, objMaterial} from '../../public/app/core/object-kinds.mjs';
 
 export const ROOT = new URL('../../', import.meta.url).pathname;
 export const SLAB_T = 0.15;                  // compile()'s level plate off an apartment (acs_compiler's slab_t)
@@ -41,7 +42,7 @@ print(json.dumps({"model": model, "plain": F.plain(model), "T": F.T, "H": F.H, "
 
 /** The source of one top-level declaration of viewer.js, to its closing brace
  * (test_shape_byte_identity.mjs's take). */
-function take(src, head) {
+export function take(src, head) {
   const start = src.indexOf(head);
   assert.ok(start >= 0, head + ' is in viewer.js');
   let depth = 0, i = src.indexOf('{', start), quote = null;
@@ -91,7 +92,7 @@ export function pageScene(model, rectangles) {
     addBox: (group, cx, cy, cz, ex, ey, ez, mat, name, shadow, tint, rotY) => {
       boxes.push({name, c: [cx, cy, cz], e: [ex, ey, ez], mat, rot: rotY || 0}); return null; },
     addPrism: (group, pts, y0, y1, mat, name) => { prisms.push({name, points: pts, y0, y1, mat}); return null; },
-    RoomShape: RS, openAir,
+    RoomShape: RS, openAir, objKind, objMaterial,
     buildRacks: record(), buildLanes: record(), buildStations: record(), buildDocks: record(), buildObjects: record(),
     Math, Number, String, Array, Object, JSON, Set, Map, isFinite,
   };

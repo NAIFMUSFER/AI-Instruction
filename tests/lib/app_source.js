@@ -142,6 +142,11 @@ function registryPrelude(mods) {
   }).join('\n\n');
 }
 
+// What core/viewer.js imports from a leaf that a caller's list may leave out.
+const VIEWER_LEAVES=[
+  ['apartmentDoorPairs',['core/apartment-door-pairs.mjs']],
+  ['OBJ_AR,OBJ_LIB,PLAN_KINDS,STALL_PAINT,objKind,objMaterial,rampClimb,rampTop,stallLines',['generated/object-library.mjs','core/object-kinds.mjs']],
+];
 function nodeBundle(files) {
   const list = files || PURE;
   const mods = modules();
@@ -151,12 +156,12 @@ function nodeBundle(files) {
   for (const f of list) {
     if (REGISTRIES.indexOf(f) >= 0) continue;
     if (!mods[f]) throw new Error('module not found for node bundle: ' + f);
-    if(f==='core/viewer.js'&&!list.includes('core/apartment-door-pairs.mjs')){
-      // Browser ESM resolves this import even when an older geometry test asks
-      // for viewer.js explicitly. Import only the shared-door leaf and keep its
-      // private names module-local; the viewer does not depend on generation.
-      const dependency='core/apartment-door-pairs.mjs';
-      parts.push('const apartmentDoorPairs=(()=>{\n'+stripModuleSyntax(mods[dependency],dependency)+'\nreturn apartmentDoorPairs;})();');
+    if(f==='core/viewer.js')for(const [names,leaves] of VIEWER_LEAVES){
+      // Browser ESM resolves these imports even when an older geometry test asks for viewer.js
+      // explicitly. Import only the leaves it reads and keep their private names module-local;
+      // the viewer does not depend on generation.
+      if(leaves.every(leaf=>list.includes(leaf)))continue;
+      parts.push('const {'+names+'}=(()=>{\n'+leaves.map(leaf=>stripModuleSyntax(mods[leaf],leaf)).join('\n')+'\nreturn {'+names+'};})();');
     }
     parts.push('/* ==== ' + f + ' ==== */\n' + stripModuleSyntax(mods[f], f));
   }

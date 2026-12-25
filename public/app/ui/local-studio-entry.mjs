@@ -7,7 +7,7 @@ const routeSeen=new Set();
    route in parallel up front; evaluation order is unchanged. Same origin only,
    so script-src 'self' already allows it. The list mirrors tools/frontend_local.txt
    (WebGL route only; the software fallback stays on demand). */
-const LOCAL_ROUTE=['../core/stairs.mjs','../core/apartment-door-pairs.mjs','../core/context-details.mjs',
+const LOCAL_ROUTE=['../core/stairs.mjs','../core/apartment-door-pairs.mjs','../core/context-details.mjs','../generated/object-library.mjs','../core/object-kinds.mjs',
   '../core/viewer.js','../core/standards.js','../core/roof.mjs','../core/local-apartment.mjs','../core/villa-sample.mjs','../core/site-plan.mjs','../core/plan-import.mjs','../core/disciplines.js','../core/glb-order.mjs',
   '../generated/runtime.js','../generated/authoring.js','../generated/pbr.js','../render/scene.js',
   '../render/warehouse-canonical-identity.js','../render/guest-presentation.mjs','../render/room-framing.mjs','../render/cinema.mjs','../render/surface-textures.mjs','../render/surface-patterns.mjs','../render/interior-fitout.mjs','../render/staging-plan.mjs','../render/furniture-models.mjs','../render/staging.mjs','../render/warehouse-kit.mjs','../render/roof-kit.mjs','../render/outdoors.mjs','../render/street-band.mjs','../render/site-band.mjs','../generated/pbr-bridge.js',
@@ -40,6 +40,8 @@ function webglRoute(){
     await import('../core/stairs.mjs');
     await import('../core/apartment-door-pairs.mjs');
     await import('../core/context-details.mjs');
+    await import('../generated/object-library.mjs');
+    await import('../core/object-kinds.mjs');
     await import('../core/viewer.js');
     await import('../core/standards.js');
     await import('../core/roof.mjs');

@@ -20,6 +20,9 @@
 // (0..d), y up from its floor. An item's `rot` is its turn about y (radians); an item with
 // rot 0 has its back to the north wall and faces south (+z).
 
+import { OBJ_LIB } from '../generated/object-library.mjs';
+import { objKind } from '../core/object-kinds.mjs';
+
 export const STAGING_PLAN_VERSION='acs-staging-plan/1';
 
 const EDGES=['N','S','W','E'];
@@ -1258,18 +1261,20 @@ STAGERS.hall_cold=HALLS.hall_storage;for(const k of Object.keys(HALLS))STAGERS[k
 const GIVEN_KIND={sofa:'sofa',armchair:'armchair',bed:'bed',bed_single:'bed',table:'table',dining:'dining_table',desk:'desk',chair:'chair',
   wardrobe:'wardrobe',cabinet:'cabinet',fridge:'fridge',oven:'oven',washer:'washer',sink:'sink_unit',toilet:'wc',bath:'bathtub',counter:'counter',
   tv:'tv_stand',rug:'rug',shelf:'shelving',plant:'plant',planter:'planter'};
-// Pieces a design names that neither the studio nor the approved file has a shape for: both draw a
-// plain box at the size the design gives. Drawn here only when it gives all three sizes.
+// Pieces this layer has a drawing of its own for, which the model draws as a plain one. Drawn here
+// only when the design gives all three sizes.
 const BOXED_KIND={coffee_table:'coffee',game_table:'table',side_table:'nightstand',bedside:'nightstand',nightstand:'nightstand',sideboard:'sideboard',console:'console',
   washing_machine:'washer',dryer:'washer',refrigerator:'fridge',stove:'oven',cooker:'oven',shower:'shower'};
-const GIVEN_DEFAULT={sofa:[2.2,.9,.8],armchair:[.9,.85,.8],bed:[1.9,2.1,.55],bed_single:[1.05,2.05,.5],table:[1.6,.9,.75],dining:[2.2,1.1,.76],desk:[1.5,.75,.75],
-  chair:[.48,.5,.9],wardrobe:[2,.6,2.3],cabinet:[1.2,.55,.9],fridge:[.75,.7,1.85],oven:[.6,.6,.9],washer:[.6,.6,.85],sink:[.6,.5,.9],toilet:[.4,.7,.8],
-  bath:[1.7,.75,.55],counter:[2.4,.65,.9],tv:[1.3,.08,.75],rug:[2.4,1.6,.02],shelf:[1,.4,2],plant:[.6,.6,1.2],planter:[1.6,.6,.55]};
+/* The piece this layer draws for one of the model's own: its word as written, or the furniture the
+   plan's own list reads in any other word (core/object-kinds.mjs), at the size the design gives. */
 export function givenKind(object){
   const k=String(object?.kind||'').trim().toLowerCase();
   if(+object?.y>.05)return null;   // a piece on a wall or a shelf stays as the model draws it
   if(Object.hasOwn(GIVEN_KIND,k))return k;
-  return Object.hasOwn(BOXED_KIND,k)&&[object.w,object.d,object.h].every(v=>+v>0)?k:null;
+  if(![object?.w,object?.d,object?.h].every(v=>+v>0))return null;
+  if(Object.hasOwn(BOXED_KIND,k))return k;
+  const read=objKind(object);
+  return read&&Object.hasOwn(GIVEN_KIND,read)?read:null;
 }
 // A shower of the design's own: glass round it in its nearest corner, open on the side with more
 // floor before it (the same walls and entry as showerOptions gives the ones placed here).
@@ -1282,14 +1287,14 @@ function showerIn(room,x,z,w,d,rot){
 function*piecesOf(objects,w0,d0){
   for(const [at,o] of (objects||[]).entries()){
     const key=givenKind(o);if(!key)continue;
-    const def=GIVEN_DEFAULT[key]||[],w=+o.w||def[0],d=+o.d||def[1],h=+o.h||def[2],rot=-(+o.rot||0)*Math.PI/180,count=Math.min(Math.max(1,Math.floor(+o.count||1)),40),pitch=+o.pitch||1.2;
+    const def=OBJ_LIB[key]||[],w=+o.w||def[0],d=+o.d||def[1],h=+o.h||def[2],rot=-(+o.rot||0)*Math.PI/180,count=Math.min(Math.max(1,Math.floor(+o.count||1)),40),pitch=+o.pitch||1.2;
     for(let i=0;i<count;i++)yield{key,o,n:at*1000+i,x:(o.x!=null?+o.x:w0/2)+(o.dir==='z'?0:pitch*i),z:(o.z!=null?+o.z:d0/2)+(o.dir==='z'?pitch*i:0),w,d,h,rot};
   }
 }
 // The same pieces as the model's own drawing holds them, which they stand in for: the name it gives
 // each (core/viewer.js buildObject, acs_compiler.py build_object) and its place in the room.
 export function givenNames(level,roomId,objects,w=0,d=0){
-  return new Map([...piecesOf(objects,w,d)].map(i=>[`OBJ|F${level}|${roomId||'room'}|${i.o.name||(Object.hasOwn(GIVEN_KIND,i.key)?i.key:'box')}${i.n}`,footprint(i)]));
+  return new Map([...piecesOf(objects,w,d)].map(i=>[`OBJ|F${level}|${roomId||'room'}|${i.o.name||objKind(i.o)||'box'}${i.n}`,footprint(i)]));
 }
 function given(p,room){
   let n=0;

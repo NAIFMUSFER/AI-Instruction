@@ -74,12 +74,16 @@ assert.equal(givenKind({kind:'sofa'}),'sofa');assert.equal(givenKind({kind:'box'
 // pieces with no shape of their own in the model (a plain box there) are drawn when their size is
 // given; one on a wall stays as the model draws it (owner 2026-12-24)
 assert.equal(givenKind({kind:'washing_machine',w:.65,d:.65,h:.9}),'washing_machine');assert.equal(givenKind({kind:'coffee_table'}),null,'a box of no stated size is not guessed at');
+// any other word is read as the plan's own list reads it, at the size the design gives
+assert.equal(givenKind({kind:'meeting_table',w:3,d:1.2,h:.75}),'table');assert.equal(givenKind({kind:'prayer_mat',w:.7,d:1.2,h:.02}),'rug');
+assert.equal(givenKind({kind:'سرير',w:1.6,d:2,h:.5}),'bed');assert.equal(givenKind({kind:'dresser',w:1,d:.5}),null,'not at a guessed size');
+for(const kind of['parking','ramp','production_line','stair_flight'])assert.equal(givenKind({kind,w:3,d:5,h:.05}),null,kind+' is no furniture');
 assert.equal(givenKind({kind:'cabinet',w:1,d:.35,h:.7,y:1.4}),null,'a wall cupboard stays where it hangs');
 {
   const dress=(role,w,d,objects,extra={})=>stageRoom({role,w,d,h:3,doors:[{edge:'S',offset:w/2,width:.9}],windows:[],objects,...extra},{buildingType:'villa'}).items.filter(i=>i.given&&!i.ceiling);
   // the name the model's own drawing gives each piece, and its place: the drawing it stands in for
   const names=givenNames(-1,'laundry',[{kind:'washing_machine',x:.5,z:.5,w:.6,d:.6,h:.9},{kind:'box',x:2,z:1},{kind:'chair',name:'كرسي',x:1,z:2,w:.5,d:.5,h:.9,count:2,pitch:.8},{kind:'sink',x:2.5,z:.5,w:.8,d:.6,h:.9}],3,3);
-  assert.deepEqual([...names.keys()],['OBJ|F-1|laundry|box0','OBJ|F-1|laundry|كرسي2000','OBJ|F-1|laundry|كرسي2001','OBJ|F-1|laundry|sink3000']);
+  assert.deepEqual([...names.keys()],['OBJ|F-1|laundry|washer0','OBJ|F-1|laundry|كرسي2000','OBJ|F-1|laundry|كرسي2001','OBJ|F-1|laundry|sink3000']);
   assert.deepEqual(names.get('OBJ|F-1|laundry|كرسي2001').map(v=>+v.toFixed(2)),[1.55,1.75,2.05,2.25]);
   const bath=dress('bathroom',2.7,2.1,[{kind:'shower',x:.6,z:.6,w:1.1,d:.9,h:2.1},{kind:'sink',x:2.2,z:.4,w:.8,d:.5,h:.85},{kind:'toilet',x:.5,z:1.6,w:.7,d:.42,h:.8}]);
   const shower=bath.find(i=>i.kind==='shower'),basin=bath.find(i=>i.kind==='vanity'),wc=bath.find(i=>i.kind==='wc');
@@ -508,6 +512,7 @@ assert.match(panel,/الأثاث والتشطيبات المعروضة للتو�
 assert.match(panel,/state\?\.illustrative[\s\S]{0,40}'الأثاث والمعدات والرفوف المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته، ولا تمثل سعة تخزين\.'/,'racks the design does not hold are said to be no measure of capacity');
 assert.match(wiring,/illustrative:!!plan\.illustrative/,'the page is told when racks were added for show');
 const plain=read('public/app/render/staging-plan.mjs');
-assert.ok(!/^import |\bdocument\.\w|\bwindow\.\w|\bTHREE\./m.test(plain),'the planner is plain data: no three.js, no page');
+assert.deepEqual([...plain.matchAll(/^import .* from '(.*)';$/gm)].map(m=>m[1]),['../generated/object-library.mjs','../core/object-kinds.mjs'],'it reads the one list of a plan\'s pieces and nothing else');
+assert.ok(!/\bdocument\.\w|\bwindow\.\w|\bTHREE\./m.test(plain),'the planner is plain data: no three.js, no page');
 assert.ok(!/^(const|let|var) [^\n]*new THREE\./m.test(read('public/app/render/staging.mjs')),'loading the staging module builds no three.js object (pages with a stub three still load)');
 console.log('PASS staging wiring: loaded for the visitor and by the 3D route (the approved model from its own model, after its first frames), added to the scene, hideable, disclosed');
