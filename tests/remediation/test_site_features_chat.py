@@ -205,16 +205,18 @@ class Lifecycle(unittest.TestCase):
         candidate = copy.deepcopy(before)
         candidate['floors']['level_0']['rooms'].append(pool_yard())
 
-        # The bug as the auditor saw it: V2 blocked until the «room» reaches the entrance.
+        # What the auditor saw: the pool's yard kept as a room, and V2 blocked until it reached the
+        # entrance. A garden is no room to be reached (audit 25 Dec 2026): walled in, it is told.
         raw = PlanLockWorkspace(verifier=existing_geometry_verifier)
         revision = S.workspace(self.store, PROJECT, ACTOR).get(v1)
-        blocked = raw.review(raw.propose(candidate, brief=revision.brief,
-                                         requirements=json.loads(revision.requirements_json),
-                                         expected_head=None, note='raw').id)
-        self.assertFalse(blocked['can_approve'])
-        self.assertTrue(any('level_0_pool_yard_1' in (i.get('message') or '')
-                            and 'اربط هذا الفراغ بمدخل المسكن' in i['message'] for i in blocked['issues']),
-                        blocked['issues'])
+        kept = raw.review(raw.propose(candidate, brief=revision.brief,
+                                      requirements=json.loads(revision.requirements_json),
+                                      expected_head=None, note='raw').id)
+        yard = ['level_0', 'level_0_pool_yard_1']
+        self.assertNotIn(yard, [i.get('room_ref') for i in kept['issues']])
+        self.assertEqual([i['message'].split(' في ')[0] for i in kept['advisories'] if i.get('room_ref') == yard
+                          and i['code'] == 'RESIDENTIAL_ACCESS_DISCONNECTED'],
+                         ['لا باب ولا بوابة إلى «حديقة خلفية - مسبح وممشى»'])
 
         v2 = self.chat(v1, candidate, DESIGNER_REQUEST)
         saved = S.workspace(self.store, PROJECT, ACTOR).get(v2).model

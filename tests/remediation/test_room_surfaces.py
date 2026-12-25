@@ -12,9 +12,8 @@ from test_site_features_drawings import approved, project, to_svg, villa
 def study():
     model = villa({"w": 20, "d": 25})
     rooms = model["floors"]["home"]["rooms"]
-    rooms[0]["name"] = "صالة مطلة على المسبح"
-    model["floors"]["upper"] = copy.deepcopy(model["floors"]["home"])
-    model["levels"][1]["template"] = "upper"
+    for floor in model["floors"].values():
+        floor["rooms"][0]["name"] = "صالة مطلة على المسبح"
     rooms.extend([
         {"id": "timber", "role": "deck", "walls": "none", "name": "سطح المسبح", "rect": [4, 16, 12, 2]},
         {"id": "swim", "role": "pool", "walls": "none", "name": "المسبح", "rect": [4, 18, 10, 4],
