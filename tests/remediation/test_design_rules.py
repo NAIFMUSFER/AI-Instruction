@@ -32,6 +32,7 @@ os.environ.setdefault("ACS_ENV", "test")
 
 import acs_agent_designer as D  # noqa: E402
 import acs_design_rules as R  # noqa: E402
+import acs_drafting_standards as DS  # noqa: E402
 import acs_dwelling_zoning as DZ  # noqa: E402
 import acs_geometry_contract as GC  # noqa: E402
 import acs_life_safety as LS  # noqa: E402
@@ -306,6 +307,15 @@ class TheDesignerIsTold(unittest.TestCase):
         for role in set(homes) & set(R.HOME_ROLES):
             self.assertGreaterEqual(mixed[role][0], homes[role]["min_area_m2"] or 0, role)
 
+    def test_a_home_s_distances_and_stairs_are_the_review_s(self):
+        for kind in ("villa", "apartment", "mixed_use"):
+            told = [float(v) for v in re.search(
+                r"The guest WC is within ([\d.]+) m of the majlis door; a flat's corridor over ([\d.]+) m is noted\. "
+                r"The main stair is clear at least ([\d.]+) m, ([\d.]+) m when flats share it", R.text(BRIEFS[kind])).groups()]
+            with self.subTest(kind=kind):
+                self.assertEqual(told, [DZ.GUEST_WC_MAX_M, DZ.CORRIDOR_MAX_M, DS.MAIN_STAIR_WIDTH_MIN_M["villa"]["value"],
+                                        DS.MAIN_STAIR_WIDTH_MIN_M["shared"]["value"]])
+
     def test_a_class_has_one_least_size(self):
         """«كل فصل 20 طالب»: the size line said 55.74 m2 beside a counted program of 38 m2."""
         school = pack("school")
@@ -365,6 +375,26 @@ class TheDesignerIsTold(unittest.TestCase):
         self.assertEqual((court, truck, margin, small),
                          (WP.TRUCK_COURT_MIN, WP.ARTICULATED_TRUCK_M, WP.COURT_MARGIN_M, WP.RIGID_TRUCK_M))
         self.assertEqual((court, least), (2 * truck + margin, 2 * small + margin))
+
+    def test_every_number_told_for_a_store_is_the_checks_own(self):
+        """In the order the block tells them: one read from another constant, or from memory, fails here."""
+        store = R.text(BRIEFS["warehouse"])
+        told = store.split("facing the truck court: ", 1)[1].split("\nRoom by room")[0]
+        self.assertEqual([float(v) for v in re.findall(r"(?<![\w.])\d+(?:\.\d+)?", told)],
+                         [WP.DOCK_DOOR_W, WP.DOCK_DOOR_H, WP.DOCK_PITCH, WP.DOCK_PITCH_MIN, WP.STAGING_DEPTH_MIN,
+                          WP.TRUCK_COURT_MIN, WP.ARTICULATED_TRUCK_M, WP.COURT_MARGIN_M, WP.RIGID_TRUCK_M,
+                          2 * WP.RIGID_TRUCK_M + WP.COURT_MARGIN_M, WP.CLEAR_HEIGHT_MIN, WP.PALLET_AISLE_MIN,
+                          WP.COUNTERBALANCE_AISLE_MIN, WP.VNA_AISLE_MIN, WP.SPRINKLER_CLEARANCE, WP.ESFR_CLEARANCE,
+                          WP.PRODUCTION_M2_PER_PERSON, WP.STORAGE_M2_PER_PERSON])
+
+    def test_the_storey_count_of_a_building_without_a_pack_is_the_exit_rule_s(self):
+        told = 0
+        for kind, brief in BRIEFS.items():
+            found = re.search(r"A storey counts one person per ([\d.]+) m2: over (\d+) people it needs two separate exits", R.text(brief))
+            if found:
+                told += 1
+                self.assertEqual((float(found[1]), int(found[2])), (round(LS.PERSON_M2, 1), LS.SINGLE_EXIT_MAX), kind)
+        self.assertTrue(told)
 
     def test_a_car_workshop_is_told_the_rules_it_is_reviewed_by(self):
         text = R.text(BRIEFS["auto_workshop"])
