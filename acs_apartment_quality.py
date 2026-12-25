@@ -40,6 +40,9 @@ APT_DOOR_NARROW (review only, D1-31)
     A flat's door narrower than the leaf acs_drafting_standards gives its room
     (narrow_doors). The standard calls those widths common practice, not legal
     minimums: a note, never blocking.
+APT_FLATS_CONNECTED (review only)
+    A door between two rooms of different flats (flats_connected). Two flats of one
+    family may be joined on purpose, so it is a note that asks, never blocking.
 """
 from collections import Counter
 import math
@@ -64,7 +67,7 @@ MOVABLE_ROLES = frozenset(MIN_SIDE_M)
 PROGRAM_ROLES = ('bedroom', 'living', 'majlis', 'kitchen', 'bathroom', 'dining', 'office', 'maid_room', 'laundry')
 GRID_M = 0.05
 CODES = ('APT_LIVING_SMALLER_THAN_BEDROOM', 'APT_ROOM_PROPORTION', 'APT_UNITS_UNBALANCED', 'APT_LIFT_MISSING',
-         'APT_OPTION_LIVING_SMALL', 'APT_DOOR_NARROW')
+         'APT_OPTION_LIVING_SMALL', 'APT_DOOR_NARROW', 'APT_FLATS_CONNECTED')
 
 def _norm(text):
     text = re.sub('[ـً-ْ]', '', text if isinstance(text, str) else '')
@@ -375,7 +378,7 @@ def check(building, brief=None, requirements=None):
             item['room_ref'] = [template, room.get('id')]
         out.append(item)
     if applies(building, brief, requirements):
-        out += narrow_doors(building, where)
+        out += narrow_doors(building, where) + flats_connected(building, where)
     return out
 
 
@@ -490,6 +493,26 @@ def narrow_doors(building, where=None):
                                     + '» عرضه ' + _metres(width) + ' م، والعرض المعتاد لباب ' + DOOR_WORDS[kind] + ' '
                                     + _metres(leaf) + ' م في معيار الرسم لدى ACS (عرف بناء، لا بند في كود البناء)؛ '
                                     'وسّعه إليه.' + (where or {}).get(template, ''))})
+    return out[:64]
+
+
+def flats_connected(building, where=None):
+    """Advisory notes for a door drawn from one flat straight into another."""
+    import acs_plot_rules as P
+    from acs_residential_access import as_drawn
+    building = as_drawn(building)
+    out = []
+    for template in _templates(building):
+        rooms = [r for r in P._rooms(building, template)
+                 if isinstance(r.get('id'), str) and isinstance(r.get('unit_id'), str) and r['unit_id']]
+        for i, a in enumerate(rooms):
+            for b in rooms[i + 1:]:
+                if a['unit_id'] == b['unit_id'] or _door_width(a, b) is None:
+                    continue
+                out.append({'code': 'APT_FLATS_CONNECTED', 'severity': 'advisory', 'room_ref': [template, a['id']],
+                            'message': (_label(template, a) + 'الباب بين «' + _name(a) + '» و«' + _name(b)
+                                        + '» يصل شقتين مختلفتين. إن لم يكن ذلك مقصودًا فاحذف الباب.'
+                                        + (where or {}).get(template, ''))})
     return out[:64]
 
 

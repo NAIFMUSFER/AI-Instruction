@@ -295,7 +295,7 @@ def dwelling_kind(building, brief=None, requirements=None):
     return SINGLE_DWELLING if said == SINGLE_DWELLING or units or spans_house else APARTMENTS
 
 def scoped(building):
-    return any(r.get('unit_id') and r.get('role') == 'bedroom'
+    return any(r.get('unit_id') and r.get('role') in FLAT_BEHIND_ROLES
                for f in building.get('floors',{}).values() for r in f.get('rooms',[]))
 
 def edge(room, side):
@@ -1158,6 +1158,42 @@ OWN_ENTRY_ROLES=WINDOW_REQUIRED|WINDOW_ADVISED|HABITABLE_WIDTH|{
 # plans); behind a bathroom every room of OWN_ENTRY_ROLES is told, as in a villa.
 FLAT_PASS_ROLES={'kitchen','bedroom','master_bedroom'}
 FLAT_BEHIND_ROLES={'bedroom','master_bedroom'}
+# Rooms nobody comes home through. A flat is entered by any other room of its own, whatever it
+# is called (audit of 25 December 2026: only a corridor, an entrance, a living room and a majlis
+# were read as entrances, so a studio and a flat whose first room was a lobby or a family room
+# were told eleven times that their rooms cannot be reached). A bedroom is the entrance of a
+# studio only, where it is the one room to live in.
+NO_FLAT_ENTRY_ROLES=WET_PASS_ROLES|FLAT_PASS_ROLES|LIFT_ROLES|{
+    'kitchenette','pantry','storage','store','laundry','utility','equipment','service','closet','wardrobe','dressing',
+    'dressing_room','maid_room','driver_room','terrace','balcony','roof_terrace','pool'}
+FLAT_LIVING_ROLES=OWN_ENTRY_ROLES-FLAT_BEHIND_ROLES-{'kitchen','maid_room','driver_room'}
+
+def flat_entrance(rid,own,by_id):
+    """Whether a person comes into the flat ``own`` by its room ``rid``."""
+    role=lambda r:str(by_id[r].get('role') or '').lower()
+    if role(rid) in FLAT_BEHIND_ROLES:
+        return not any(role(r) in OWN_ENTRY_ROLES-{'kitchen'} for r in own-{rid})
+    return role(rid) not in NO_FLAT_ENTRY_ROLES
+
+def _wrong_entry(by_id,own,ways,walk,doors,hotel):
+    """(room, message, the flat's own entrance or None) for a flat whose only ways in, ``ways``,
+    are rooms nobody comes home through: told once, with the room its door belongs to.
+    ``walk``: the shared rooms a person reaches."""
+    role=lambda r:str(by_id[r].get('role') or '').lower()
+    name=lambda r:'«'+str(by_id[r].get('name') or r)[:40]+'»'
+    first=sorted(ways)[0];kind=role(first)
+    beside=lambda rid:any(door_run(by_id[rid],by_id[other]) for other in walk if role(other) not in LIFT_ROLES)
+    rank=lambda rid:0 if role(rid) in CIRCULATION_ROLES else 1 if role(rid) in FLAT_LIVING_ROLES else 2
+    fit=sorted((r for r in own if flat_entrance(r,own,by_id) and rank(r)<2),key=lambda r:(not beside(r),rank(r),r))
+    why=('والمطبخ ليس مدخلًا لها' if kind=='kitchen' else 'ودورة المياه ليست مدخلًا لها' if kind in WET_PASS_ROLES
+         else 'وغرفة النوم ليست مدخلًا لها' if kind in FLAT_BEHIND_ROLES else 'وهذا الفراغ ليس مدخلًا لها')
+    fix=('أضف لها مدخلًا أو صالة تفتح على الممر المشترك.' if not fit
+         else 'اجعل '+name(fit[0])+' يلامس الممر المشترك بحافة متلامسة.' if not doors
+         else 'افتح بابها على الممر المشترك من '+name(fit[0])+'، بباب على الجدار المشترك بينهما.' if beside(fit[0])
+         else 'بابها موضعه '+name(fit[0])+'، ولا يلامس الممر المشترك، فانقله حتى يلامسه ثم افتح الباب بينهما.')
+    return first,('لا تُدخل وحدة النزيل هذه' if hotel else 'لا تُدخل هذه الشقة')+' إلا عبر '+name(first)+'، '+why+': '+fix,\
+        (fit or [None])[0]
+
 TWIN_SLACK_M=0.10   # two doors of one opening drawn up to 10 cm apart still pass (2ae75592: 5 cm)
 
 def drawn_passage(a,b):
@@ -1487,13 +1523,16 @@ def issues(building,doors=True,dwelling=None,every=False):
                 out[-1]['via_lift']=True   # the generator keeps such a plan for the review (never a failed job)
         for unit in sorted({r.get('unit_id') for r in rooms if isinstance(r.get('unit_id'),str) and r['unit_id']}):
             own={r['id'] for r in rooms if r.get('unit_id')==unit and not shaft(r)}
-            entries={rid for rid in own if by_id[rid].get('role') in {'corridor','entrance','living','majlis'} and graph[rid]&access}
-            if doors and at_ground:
-                # A ground-floor home's own street door is an entrance too: the
-                # guest wing a brief brings in from the street (majlis and its
-                # guest lobby) is entered there, not through the stair lobby.
-                entries|={rid for rid in own if by_id[rid].get('role') in {'entrance','majlis'}
-                          and opens_outside(by_id[rid],rooms)}
+            # Entered from the shared walk, or by the street door of a ground-floor home (the
+            # guest wing a brief brings in from the street, majlis and guest lobby).
+            ways={rid for rid in own if graph[rid]&access}|(own&way if doors and at_ground else set())
+            entries={rid for rid in ways if flat_entrance(rid,own,by_id)}
+            if ways and not entries:
+                first,text,belongs=_wrong_entry(by_id,own,ways,access,doors,hotel)
+                issue(first,text)
+                out[-1]['wrong_entry']=True
+                # What follows lists only the rooms still cut off once the door is where it belongs.
+                entries={belongs} if belongs else ways
             for rid in sorted(own-reachable(entries,own,graph)):
                 if outside(rid):continue
                 if hotel:
