@@ -86,6 +86,9 @@ class TextServices(unittest.TestCase):
     everything, slower and dearer, and /health, /ready and the owner's page all said
     nothing (audit 25 Dec 2026)."""
 
+    def setUp(self):
+        LOGGING._ALERTS.clear()         # what another test was refused is not this one's
+
     def detail(self, **env):
         keys = {"OPENAI_API_KEY": "", "ACS_TEXT_PROVIDER": "", "ACS_ENV": "production", **env}
         with patch.dict(os.environ, keys), patch.object(API.ADMIN, "admin_actor", _owner), \
@@ -97,11 +100,11 @@ class TextServices(unittest.TestCase):
         self.assertEqual((lost["ok"], lost["openai"]["key"], lost["openai"]["in_use"]), (False, False, False))
         both = self.detail(OPENAI_API_KEY="k")
         self.assertEqual((both["ok"], both["openai"], both["anthropic"]),
-                         (True, {"key": True, "in_use": True}, {"key": True, "in_use": True}))
+                         (True, *[{"key": True, "in_use": True, "refused": None}] * 2))
 
     def test_a_chosen_rollback_is_not_reported_as_a_fault(self):
         back = self.detail(OPENAI_API_KEY="k", ACS_TEXT_PROVIDER="anthropic")
-        self.assertEqual((back["ok"], back["openai"]), (True, {"key": True, "in_use": False}))
+        self.assertEqual((back["ok"], back["openai"]), (True, {"key": True, "in_use": False, "refused": None}))
 
     def test_an_empty_switch_is_no_rollback(self):
         """A blueprint creates a value left blank as an empty string."""
