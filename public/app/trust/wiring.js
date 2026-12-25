@@ -10,6 +10,7 @@ import { statusEl } from '../render/scene.js';
 import { ACS_TRUST } from './core.js';
 import { contentOf, designOf, keepAsOwnProject, openStore, saveDraft } from './saved-design.mjs';
 import { acsGenerateFromServer, lastBuilding, restoreProject, shownDesign } from '../ui/workspace-ui-wiring.js';
+import { showBuildingText } from '../ui/building-text.mjs';
 import { journey } from '../core/journey.mjs';
 
 /* ===== ACS PRODUCTION TRUST WIRING (hand-written · DOM · IndexedDB · network) =====
@@ -607,83 +608,12 @@ function paintDisclosure(){
 function liveSay(t){ const el=$('acsLiveRegion'); if(el) el.textContent=String(t||''); }
 window.ACS.announce=liveSay;
 
-/* البنّاء نقيّ في النواة؛ هنا نُمرّر له النموذج الحيّ من نطاق الوحدة. */
-const a11yBuild=b=>T.accessibility.buildModel(
-  b||((typeof lastBuilding!=='undefined')?lastBuilding:null));
-const a11yPlanSvg=p=>T.accessibility.planSvg(p, escT);
-/* Owner rule 4 (2026-12-02): the customer reads the severity in Arabic; the code and
-   every English twin below are for the developer view (styles/app.css, [lang="en"]). */
-const SEVERITY_AR={ERROR:'خطأ',WARNING:'تنبيه',INFO:'للعلم'};
+/* The words are ui/building-text.mjs's, from the design on screen; each storey's plan is the page's own drawing. */
 function a11yRender(){
   const host=$('acsA11yBody'); if(!host) return null;
-  const d=a11yBuild(null);
-  const N='<span class="unk" lang="ar">غير محدد</span>'
-        +'<span class="unk en" lang="en" dir="ltr">Not specified</span>';
-  const num=v=>(v==null||!isFinite(v))?N:escT(String(Math.round(v*100)/100));
-  let h='';
-  if(d.empty){
-    h='<p lang="ar">لا يوجد مشروع محمَّل بعد. ولّد مبنى أو افتح مثالاً، ثمّ عُد إلى هنا.</p>'
-     +'<p lang="en" dir="ltr">No project is loaded yet. Generate a building or open an '
-     +'example, then return here.</p>';
-    host.innerHTML=h; return d;
-  }
-  h+='<h3 id="acsA11yTreeH" lang="ar">الأدوار والغرف <span lang="en" dir="ltr">· Project tree</span></h3>'
-    +'<ul role="tree" aria-labelledby="acsA11yTreeH" class="acs-a11y-tree">';
-  d.tree.forEach(l=>{
-    h+='<li role="treeitem" aria-expanded="true"><span>'+escT(l.name)+'</span><ul role="group">'
-      +l.children.map(c=>'<li role="treeitem">'+escT(c.name)+'</li>').join('')
-      +'</ul></li>';
-  });
-  h+='</ul>';
-  /* Owner's phone 2026-12-08: the table ran off the screen and «نقاط» meant nothing.
-     Each table scrolls inside its own frame; the points column is named and explained. */
-  h+='<h3 id="acsA11yElH" lang="ar">الغرف ومقاساتها '
-    +'<span lang="en" dir="ltr">· Element list and properties</span></h3>'
-    +'<div class="acs-a11y-scroll" tabindex="0" role="region" aria-labelledby="acsA11yElH">'
-    +'<table class="acs-a11y-tbl"><caption>نقاط الخدمات: الإنارة والفيش والمفاتيح والتكييف وما يشبهها في الغرفة. '
-    +'وما لم يُحدَّد بعدُ يُكتب «غير محدد». على الجوال اسحب الجدول جانبيًا لترى بقية الأعمدة. '
-    +'<span lang="en" dir="ltr">/ Any unknown value is shown as Not specified, '
-    +'never as zero or an estimate.</span></caption><thead><tr>'
-    +'<th scope="col">الدور</th><th scope="col">الفراغ</th>'
-    +'<th scope="col">العرض (م)</th><th scope="col">العمق (م)</th>'
-    +'<th scope="col">المساحة (م²)</th><th scope="col">أبواب</th>'
-    +'<th scope="col">نوافذ</th><th scope="col">نقاط الخدمات</th></tr></thead><tbody>';
-  d.elements.forEach(e=>{
-    h+='<tr><td>'+escT(e.level)+'</td><th scope="row">'+escT(e.name||e.id)+'</th>'
-      +'<td>'+num(e.w)+'</td><td>'+num(e.d)+'</td><td>'+num(e.area)+'</td>'
-      +'<td>'+escT(String(e.doors))+'</td><td>'+escT(String(e.windows))+'</td>'
-      +'<td>'+escT(String(e.points))+'</td></tr>';
-  });
-  h+='</tbody></table></div>';
-  h+='<h3 lang="ar">المسقط الأفقي <span lang="en" dir="ltr">· Floor plan</span></h3>'
-    +'<div class="acs-a11y-plan">'+a11yPlanSvg(d.plan)+'</div>';
-  h+='<h3 id="acsA11yIsH" lang="ar">الملاحظات <span lang="en" dir="ltr">· Issues</span></h3>'
-    +'<ul aria-labelledby="acsA11yIsH" class="acs-a11y-iss">'
-    +(d.issues.length?d.issues.map(i=>'<li data-sev="'+escT(i.severity)+'">'
-      +'<b>'+escT(SEVERITY_AR[i.severity]||'ملاحظة')+'</b> <b lang="en" dir="ltr">'+escT(i.severity)+'</b> <span lang="ar">'+escT(i.ar)+'</span> '
-      +'<span lang="en" dir="ltr">'+escT(i.en)+'</span></li>').join('')
-      :'<li lang="ar">لا ملاحظات مسجّلة على النموذج الحالي.</li>')
-    +'</ul>';
-  d.schedules.forEach((s,si)=>{
-    const title=String(s.name).split(' / ');
-    h+='<h3 id="acsA11ySch'+si+'">'+escT(title[0])
-      +(title[1]?' <span lang="en" dir="ltr">· '+escT(title.slice(1).join(' / '))+'</span>':'')+'</h3>'
-      +'<div class="acs-a11y-scroll" tabindex="0" role="region" aria-labelledby="acsA11ySch'+si+'">'
-      +'<table class="acs-a11y-tbl" aria-labelledby="acsA11ySch'+si+'"><thead><tr>'
-      +'<th scope="col">الدور</th><th scope="col">الفراغ</th>'
-      +'<th scope="col">العرض</th><th scope="col">العمق</th>'
-      +'<th scope="col">المساحة</th><th scope="col">أبواب</th>'
-      +'<th scope="col">نوافذ</th></tr></thead><tbody>'
-      +s.rows.map(r=>'<tr><td>'+escT(r.level)+'</td><th scope="row">'+escT(r.name||r.id)
-        +'</th><td>'+num(r.w)+'</td><td>'+num(r.d)+'</td><td>'+num(r.area)
-        +'</td><td>'+escT(String(r.doors))+'</td><td>'+escT(String(r.windows))
-        +'</td></tr>').join('')
-      +'</tbody></table></div>';
-  });
-  host.innerHTML=h;
-  return d;
+  return showBuildingText(host, typeof lastBuilding!=='undefined'?lastBuilding:null,
+    index=>window.ACS.floorPlan2D(index,'TECHNICAL'));
 }
-window.ACS.accessibleModel=()=>a11yBuild(null);
 window.ACS.renderAccessibleAlternative=()=>a11yRender();
 
 /* إدارة تركيز الحوارات — للبديل النصّي ولنافذة ملاحظة المهندس */

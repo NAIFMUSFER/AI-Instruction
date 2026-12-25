@@ -591,8 +591,12 @@ a:focus,button:focus,input:focus,select:focus,textarea:focus{outline-color:var(-
   text-transform:uppercase}
 .acs-a11y-tbl .unk{color:#fbbf24;font-style:italic}
 .acs-a11y-tbl .unk.en{opacity:.7;font-size:12px;margin-inline-start:5px}
-.acs-a11y-plan{background:#fff;border:1px solid var(--line);border-radius:10px;
-  padding:8px;margin-top:6px;overflow:auto}
+#acsA11yLand{font-size:12.5px;line-height:1.9;margin:10px 0 0}
+#acsA11yPlans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;margin-top:6px}
+#acsA11yPlans figure{margin:0;min-width:0}
+#acsA11yPlans figcaption{font-size:12.5px;font-weight:700;color:#bae6fd;margin-bottom:5px}
+.acs-a11y-plan{background:var(--ui-plan-paper);border:1px solid var(--line);border-radius:10px;padding:8px;overflow:auto}
+.acs-a11y-plan svg{display:block;width:100%;height:auto;max-height:80vh}
 .acs-a11y-iss{list-style:none;margin:6px 0 0;padding:0;font-size:12px;line-height:1.9}
 .acs-a11y-iss li{border:1px solid var(--line);border-radius:8px;padding:6px 9px;margin-top:5px}
 .acs-a11y-iss li[data-sev=ERROR]{border-color:#ef444488;background:#ef444412}

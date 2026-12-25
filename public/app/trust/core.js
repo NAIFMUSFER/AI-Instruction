@@ -894,115 +894,6 @@ const capability={
 };
 
 
-/* ══════════════════════════════════════════════════════════════════════
-   5 · البديل النصّي للعرض ثلاثي الأبعاد — اشتقاق نقيّ من هندسة النموذج
-   قارئ الشاشة لا يقرأ بكسلات WebGL. لذلك يُشتَقّ هنا ما يمكن قراءته فعلاً:
-   شجرة، عناصر وخصائص، ملاحظات، مسقط متجهي، وجداول. نقيّ عمداً ليُختبَر.
-   ══════════════════════════════════════════════════════════════════════ */
-function _a11yEsc(x){ return String(x==null?'':x).replace(/[&<>"]/g,
-  c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
-function a11yBuild(b){
-  const model=b||null;
-  if(!model||typeof model!=='object') return {tree:[], elements:[], schedules:[], issues:[], plan:null,
-                     site:null, empty:true};
-  const site=model.site||{w:null,d:null};
-  const levels=(model.levels||[]).map(l=>({index:l.index, name:l.name||('#'+l.index),
-    template:l.template||''}));
-  const floors=model.floors||{};
-  const tree=[], elements=[], schedules=[];
-  const rows=[];
-  /* Owner rule 4 (2026-12-02): a space is read by its own name («المجلس»); its
-     identifier stands in only where the model gives no name. */
-  const named=r=>(typeof r.name==='string'&&r.name.trim())?r.name.trim().slice(0,120):r.id;
-  levels.forEach(l=>{
-    const f=floors[l.template]||{};
-    const rooms=(f.rooms||[]);
-    tree.push({kind:'LEVEL', id:'level_'+l.index, name:l.name,
-      children:rooms.map(r=>({kind:'SPACE', id:r.id,
-        name:named(r), rect:r.rect||null}))});
-    rooms.forEach(r=>{
-      const rc=r.rect||[null,null,null,null];
-      const area=(rc[2]!=null&&rc[3]!=null)?(rc[2]*rc[3]):null;
-      elements.push({level:l.name, id:r.id, name:named(r), kind:'SPACE',
-        x:rc[0], z:rc[1], w:rc[2], d:rc[3], area:area,
-        doors:(r.doors||[]).length, windows:(r.windows||[]).length,
-        points:(r.points||[]).length, furniture:(r.furniture||[]).length});
-      rows.push({level:l.name, id:r.id, name:named(r), w:rc[2], d:rc[3], area:area,
-        doors:(r.doors||[]).length, windows:(r.windows||[]).length});
-    });
-  });
-  schedules.push({name:'جدول الفراغات / Space schedule', rows:rows});
-  const ground=levels.length?(floors[levels[0].template]||{}):{};
-  /* Review 43: a land size the model does not state stays unknown (null). It was
-     read as 30×25 m and the plan's description announced that size. */
-  const stated=v=>(typeof v==='number'&&isFinite(v)&&v>0)?v:null;
-  return {empty:false, site:site, levels:levels, tree:tree, elements:elements,
-          schedules:schedules,
-          plan:{w:stated(site.w), d:stated(site.d), rooms:(ground.rooms||[]).map(r=>({
-            id:r.id, name:named(r), rect:r.rect||[0,0,0,0]}))},
-          issues:a11yIssues(model, elements)};
-}
-function a11yIssues(model, elements){
-  const out=[];
-  if(!(model.levels||[]).length)
-    out.push({severity:'ERROR', ar:'لا توجد مستويات في النموذج.',
-              en:'The model declares no levels.'});
-  elements.filter(e=>e.w==null||e.d==null).forEach(e=>
-    out.push({severity:'WARNING',
-      ar:'الفراغ '+e.id+' بلا أبعاد معلنة — تُعرض «غير محدد» ولا تُخمَّن.',
-      en:'Space '+e.id+' has no declared dimensions — shown as Not specified, never guessed.'}));
-  if(!elements.length)
-    out.push({severity:'INFO', ar:'لا فراغات في النموذج الحالي.',
-              en:'The current model contains no spaces.'});
-  return out;
-}
-function a11yPlanSvg(plan, escFn){
-  if(!plan) return '';
-  /* Review 43: the drawing needs a frame, the description does not need a size. A land
-     side the model does not state is framed by the rooms (30×25 when there are none)
-     and described as not specified, never as the frame's size. */
-  const known=v=>typeof v==='number'&&isFinite(v)&&v>0;
-  const reach=(i,j)=>(plan.rooms||[]).reduce((m,r)=>{ const rc=r.rect||[];
-    const e=Number(rc[i])+Number(rc[j]); return isFinite(e)&&e>m?e:m; },0);
-  const W=known(plan.w)?plan.w:(reach(0,2)||30), D=known(plan.d)?plan.d:(reach(1,3)||25);
-  const S=16, pad=10;
-  const w=Math.round(W*S)+pad*2, h=Math.round(D*S)+pad*2;
-  const site=(known(plan.w)&&known(plan.d))
-    ?{ar:'أرض '+plan.w+'×'+plan.d+' متر و', en:'Site '+plan.w+' by '+plan.d+' metres with '}
-    :(!known(plan.w)&&!known(plan.d))
-      ?{ar:'أرض غير محددة الأبعاد في النموذج، و',
-        en:'Site dimensions not specified in the model, with '}
-      :{ar:'أرض عرضها '+(known(plan.w)?plan.w+' متر':'غير محدد')
-          +' وعمقها '+(known(plan.d)?plan.d+' متر':'غير محدد')+'، و',
-        en:'Site width '+(known(plan.w)?plan.w+' metres':'not specified')
-          +', depth '+(known(plan.d)?plan.d+' metres':'not specified')+', with '};
-  let s='<svg role="img" viewBox="0 0 '+w+' '+h+'" width="100%" '
-    +'aria-labelledby="acsPlanTitle acsPlanDesc">'
-    +'<title id="acsPlanTitle">مسقط أفقي للدور الأرضي / Ground floor plan</title>'
-    +'<desc id="acsPlanDesc">رسم متجهي مولَّد من هندسة النموذج نفسها، لا من بكسلات '
-    +'العرض ثلاثي الأبعاد. '+site.ar+plan.rooms.length+' فراغاً. '
-    +'A vector drawing derived from the model geometry itself, not from 3D pixels. '
-    +site.en+plan.rooms.length+' spaces.</desc>'
-    +'<rect x="'+pad+'" y="'+pad+'" width="'+Math.round(W*S)+'" height="'
-    +Math.round(D*S)+'" fill="#ffffff" stroke="#1f2937" stroke-width="2"'
-    +(known(plan.w)&&known(plan.d)?'':' stroke-dasharray="6 4"')+'/>';
-  plan.rooms.forEach(r=>{
-    const rc=r.rect||[0,0,0,0];
-    s+='<g><rect x="'+(pad+rc[0]*S)+'" y="'+(pad+rc[1]*S)+'" width="'+(rc[2]*S)
-      +'" height="'+(rc[3]*S)+'" fill="#e5edff" stroke="#1d4ed8" stroke-width="1.5"/>'
-      +'<text x="'+(pad+rc[0]*S+4)+'" y="'+(pad+rc[1]*S+14)
-      +'" font-size="11" fill="#111827">'+(escFn||_a11yEsc)(r.name||r.id)+'</text></g>';
-  });
-  return s+'</svg>';
-}
-
-const accessibility={
-  buildModel:a11yBuild, issues:a11yIssues, planSvg:a11yPlanSvg, escape:_a11yEsc,
-  canvas_limitation:{
-    ar:'لوحة العرض ثلاثي الأبعاد مبنيّة على WebGL ولا يستطيع قارئ الشاشة تفسير بكسلاتها.',
-    en:'The 3D viewport is WebGL and a screen reader cannot interpret its pixels.'}
-};
-
 /* An HTTP success is not a completed model review. Only render fixed messages
    and validated counts; provider-supplied labels never become HTML here. */
 function modelReviewSummary(data, lang){
@@ -1032,7 +923,6 @@ return _deepFreeze({
   STACK_MARKERS:STACK_MARKERS,
   concurrency:concurrency,
   capability:capability,
-  accessibility:accessibility,
   modelReviewSummary:modelReviewSummary,
   hash:_hash64, canonical:_canon, clone:_clone
 });

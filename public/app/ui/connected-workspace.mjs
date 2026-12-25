@@ -2646,7 +2646,7 @@ async function exportFile(format, display=false, allLevels=false){
     // stillName: its picture «ACS-<project>-V7-لقطة.png» (ui/file-names.mjs), not «acs-لقطة.png».
     const stillName=exportFileName({format:'png',version:packet.revision.version,project:fileProject()});
     const revision=packet.revision;
-    const show=file=>showApprovedGLTF(host,file.bytes,revisionId,{isCurrent:current,projections:packet.projections,planNorthDeg:packet.plan_north_deg,stillName,receipt:file.data.receipt,assumptions:state?.planning_assumptions,streets:state?.plot_rules?.streets,roomSizes:state?.room_sizes?.clear,
+    const show=file=>showApprovedGLTF(host,file.bytes,revisionId,{isCurrent:current,projections:packet.projections,planNorthDeg:packet.plan_north_deg,stillName,receipt:file.data.receipt,assumptions:state?.planning_assumptions,streets:state?.plot_rules?.streets,roomSizes:state?.room_sizes?.clear,roomShapes:state?.room_sizes?.shape,
       // the plot rules of this revision (current() holds it): the street is drawn only where they state one
       revisionBrief:state?.brief,plotRules:state?.plot_rules,
       // the model's tools under it (ui/model-tools.mjs, owner 2026-12-10), view only: notes go to

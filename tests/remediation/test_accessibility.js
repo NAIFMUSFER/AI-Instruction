@@ -476,8 +476,7 @@ chk('the alternative STATES that a screen reader cannot read WebGL pixels',
     && /cannot/i.test(alt.limitText) && /webgl/i.test(alt.limitText),
     (alt||{}).limitText.replace(/\s+/g,' ').slice(0,200));
 /* The host is lang="ar", so its name is read in an Arabic voice: an English
-   sentence inside it would be read as garbled Arabic (WCAG 3.1.2). The
-   English wording stays in A11Y.canvas_limitation.en, checked further down. */
+   sentence inside it would be read as garbled Arabic (WCAG 3.1.2). */
 chk('the 3D canvas host itself declares the same limitation and points at the way out',
     !!alt && alt.appRole==='img'
     && alt.appLabel.indexOf('قارئ الشاشة')>=0
@@ -533,85 +532,67 @@ chk('the alternative’s own controls are named',
     altControls.every(c=>c.aria && c.aria.length>5), altControls);
 
 console.log('\n== §6b — محتوى البديل النصّي مشتقّ من الهندسة، لا من الشاشة ==');
-/* البنّاء دالّة نقيّة في نواة الصفحة، فيُختبَر هنا مباشرةً رغم غياب Three.js. */
-const CORE=require(path.join(HERE,'_trust_core.js')).load().T;
-(function(){
-  const A11Y=CORE.accessibility;
-  const M={site:{w:22,d:16},
-    levels:[{index:0,name:'الأرضي',template:'ground'},
-            {index:1,name:'الأول',template:'typical'}],
-    floors:{ground:{rooms:[{id:'lobby',rect:[1,1,6,5],doors:[{}],windows:[{},{}],
-                            points:[{}],furniture:[{}]},
-                           {id:'store'}]},
-            typical:{rooms:[{id:'flat1',rect:[0,0,10,8]}]}}};
-  const d=A11Y.buildModel(M);
-  chk('with no model the alternative reports an explicit empty state, not a blank page',
-      A11Y.buildModel(null).empty===true);
-  chk('the project tree carries one node per level with real space children',
-      d.tree.length===2 && d.tree[0].children.length===2
-      && d.tree[0].children[0].name==='lobby', d.tree);
-  chk('the element list carries every space from every level',
-      d.elements.length===3 && d.elements.map(e=>e.id).join(',')
-        ==='lobby,store,flat1', d.elements.map(e=>e.id));
-  chk('element properties include geometry, area and counted sub-elements',
-      d.elements[0].w===6 && d.elements[0].d===5 && d.elements[0].area===30
-      && d.elements[0].doors===1 && d.elements[0].windows===2, d.elements[0]);
-  chk('an unknown dimension stays null — never zero, never an estimate',
-      d.elements[1].w===null && d.elements[1].d===null && d.elements[1].area===null,
-      d.elements[1]);
-  chk('a space with no declared dimensions raises a WARNING rather than being hidden',
-      d.issues.some(i=>i.severity==='WARNING' && i.ar.indexOf('store')>=0), d.issues);
-  chk('every issue is bilingual', d.issues.every(i=>/[؀-ۿ]/.test(i.ar)
-      && /[A-Za-z]/.test(i.en)));
-  chk('a model with no levels is reported as an ERROR, not silently empty',
-      A11Y.buildModel({site:{}}).issues.some(i=>i.severity==='ERROR'));
-  chk('a schedule is produced with one row per space',
-      d.schedules.length===1 && d.schedules[0].rows.length===3);
-  const svg=A11Y.planSvg(d.plan);
-  chk('the floor plan is real SVG derived from the model rectangles',
-      svg.indexOf('<svg')===0 && (svg.match(/<rect/g)||[]).length===d.plan.rooms.length+1,
-      (svg.match(/<rect/g)||[]).length);
-  chk('the floor plan is exposed to assistive technology as a labelled image',
-      /role="img"/.test(svg) && /<title id="acsPlanTitle">/.test(svg)
-      && /<desc id="acsPlanDesc">/.test(svg)
-      && /aria-labelledby="acsPlanTitle acsPlanDesc"/.test(svg));
-  chk('the plan description states it comes from geometry, not from 3D pixels',
-      svg.indexOf('لا من بكسلات')>=0 && /not from 3D pixels/i.test(svg));
-  chk('the plan labels each space by its real identifier',
-      svg.indexOf('>lobby<')>=0 && svg.indexOf('>store<')>=0);
-  chk('space identifiers are escaped before they reach the SVG',
-      A11Y.planSvg({w:1,d:1,rooms:[{id:'<script>x',rect:[0,0,1,1]}]})
-        .indexOf('&lt;script&gt;')>=0);
-  chk('the core states the WebGL limitation in both languages',
-      /[؀-ۿ]/.test(A11Y.canvas_limitation.ar)
-      && /screen reader cannot interpret its pixels/i.test(A11Y.canvas_limitation.en));
-  chk('the builder is pure — it does not mutate the model handed to it',
-      (function(){ const before=JSON.stringify(M); A11Y.buildModel(M);
-        return JSON.stringify(M)===before; })());
-  /* مراجعة 43: أرض لا يذكر النموذج مقاسها كانت تُوصف «أرض 30×25 متر». */
-  const descOf=s=>(/<desc id="acsPlanDesc">([^<]*)<\/desc>/.exec(s)||[])[1]||'';
-  chk('the described land size is the size the model states',
-      descOf(svg).indexOf('أرض 22×16 متر')>=0 && /Site 22 by 16 metres/.test(descOf(svg)),
-      descOf(svg));
-  const R={levels:[{index:0,name:'الأرضي',template:'g'}],
-    floors:{g:{rooms:[{id:'majlis',rect:[1,1,4,4.5]}]}}};
-  [undefined,{},{w:null,d:0}].forEach(site=>{
-    const m=JSON.parse(JSON.stringify(R)); if(site!==undefined) m.site=site;
-    const b=A11Y.buildModel(m), s=A11Y.planSvg(b.plan), t=descOf(s);
-    chk('an unstated land size stays unknown, never 30×25 ('+JSON.stringify(site)+')',
-        b.plan.w===null && b.plan.d===null && !/30\s*×\s*25|30 by 25/.test(t)
-        && t.indexOf('غير محددة الأبعاد')>=0 && /not specified/i.test(t), t);
-    chk('the unknown land is still drawn around its rooms ('+JSON.stringify(site)+')',
-        s.indexOf('<svg')===0 && (s.match(/<rect/g)||[]).length===2
-        && s.indexOf('>majlis<')>=0);
-  });
-  (function(){
-    const m=JSON.parse(JSON.stringify(R)); m.site={w:18};
-    const t=descOf(A11Y.planSvg(A11Y.buildModel(m).plan));
-    chk('one stated side is said, the other is said to be unknown',
-        t.indexOf('18 متر')>=0 && t.indexOf('غير محدد')>=0 && !/25/.test(t), t);
-  })();
-})();
+/* The page's own words for a building (ui/building-text.mjs), written into a real page. Its sizes,
+   names and storeys against the plan and the room card: tests/remediation/test_building_text.mjs. */
+const words=await page.evaluate(async()=>{
+  const {showBuildingText}=await import('/app/ui/building-text.mjs');
+  const M={site:{w:22,d:16},wall_t:.2,
+    levels:[{index:-1,name:'القبو',template:'under'},{index:0,name:'الأرضي',template:'ground'}],
+    floors:{under:{rooms:[{id:'cellar',name:'مخزن القبو',rect:[1,1,6,5],doors:[{}],windows:[{},{}],points:[{}]}]},
+            ground:{rooms:[{id:'lobby',name:'مدخل <script>x</script>',rect:[1,1,6,5]},{id:'store',name:'مخزن'}]}}};
+  const before=JSON.stringify(M);
+  const packet=index=>{
+    if(index===0) throw new Error('no plan');
+    return {level_index:index,walls:[],openings:[],
+      spaces:[{id:'cellar@-1',name:'cellar',x:1,z:1,w:6,d:5,area_m2:30,boundary_basis:'rectangle_edges'}]};
+  };
+  const draw=(model)=>{ const host=document.createElement('div'); document.body.append(host);
+    const said=showBuildingText(host,model,packet);
+    const out={said,text:host.textContent.replace(/\s+/g,' '),scripts:host.querySelectorAll('script').length,
+      land:(host.querySelector('#acsA11yLand')||{}).textContent||'',
+      tree:[...host.querySelectorAll('[role=tree]>[role=treeitem]>span')].map(n=>n.textContent),
+      nodes:host.querySelectorAll('[role=group]>[role=treeitem]').length,
+      caption:(host.querySelector('caption')||{}).textContent||'',
+      rows:[...host.querySelectorAll('tbody tr')].map(r=>[...r.children].map(c=>c.textContent.trim())),
+      heads:[...host.querySelectorAll('tbody th[scope=row]')].length,
+      plans:[...host.querySelectorAll('#acsA11yPlans figure')].map(f=>({name:f.querySelector('figcaption').textContent,
+        role:f.querySelector('svg')?.getAttribute('role')||null,labelled:!!f.querySelector('svg')
+          &&!!document.getElementById(f.querySelector('svg').getAttribute('aria-labelledby')),
+        said:f.querySelector('svg')?'':f.textContent}))};
+    host.remove(); return out; };
+  return {untouched:JSON.stringify(M)===before,full:draw(M),after:JSON.stringify(M)===before,none:draw(null),bare:draw({site:{}}),
+    side:draw({...M,site:{w:18}}).land};
+});
+chk('with no model the alternative says so, not a blank page',
+    words.none.said.empty===true && /لا يوجد مشروع محمَّل بعد/.test(words.none.text), words.none.text);
+chk('the project tree carries one node per level under its own name, a basement too',
+    words.full.tree.join('|')==='القبو|الدور الأرضي' && words.full.nodes===3, words.full.tree);
+chk('the table has one row per space, its name its heading',
+    words.full.rows.length===3 && words.full.heads===3, words.full.rows);
+chk('a row gives the clear size, the area and the counted elements',
+    JSON.stringify(words.full.rows[0])===JSON.stringify(['القبو','مخزن القبو','5.8','4.8','27.84','1','2','1']),
+    words.full.rows[0]);
+chk('the table says what its sizes are: clear, between the wall faces',
+    words.full.caption.indexOf('صافية بين أوجه الجدران')>=0, words.full.caption);
+chk('an unknown dimension is said to be unknown — never zero, never an estimate',
+    words.full.rows[2].slice(2,5).every(v=>v.indexOf('غير محدد')===0), words.full.rows[2]);
+chk('a space with no declared dimensions raises a WARNING rather than being hidden',
+    words.full.said.issues.some(i=>i.severity==='WARNING' && i.ar.indexOf('مخزن')>=0), words.full.said.issues);
+chk('every issue is bilingual', words.full.said.issues.concat(words.bare.said.issues)
+    .every(i=>/[؀-ۿ]/.test(i.ar) && /[A-Za-z]/.test(i.en)));
+chk('a model with no levels is reported as an ERROR, not silently empty',
+    words.bare.said.issues.some(i=>i.severity==='ERROR') && /خطأ/.test(words.bare.text));
+chk('a storey’s plan is exposed to assistive technology as a labelled image',
+    words.full.plans[0].name==='القبو' && words.full.plans[0].role==='img' && words.full.plans[0].labelled, words.full.plans);
+chk('a storey that cannot be drawn says so', /الدور الأرضي/.test(words.full.plans[1].said)
+    && /تعذّر رسم مسقط هذا الدور/.test(words.full.plans[1].said), words.full.plans);
+chk('a name is text, never markup', words.full.scripts===0 && words.full.text.indexOf('<script>x')>=0);
+chk('the described land is the land the model states',
+    words.full.land==='الأرض: العرض 22 م، والعمق 16 م.', words.full.land);
+chk('an unstated land size stays unknown (one side, both sides)',
+    words.side==='الأرض: العرض 18 م، والعمق غير محدد.' && words.bare.land==='مقاس الأرض غير محدد في هذا التصميم.',
+    [words.side,words.bare.land]);
+chk('writing the description does not change the model', words.untouched && words.after);
 
 console.log('\n== §7 — إدارة تركيز الحوارات (Escape يغلق ويعيد التركيز) ==');
 const modalWork=await page.evaluate(()=>{
@@ -874,13 +855,14 @@ const wired=await page.evaluate(async ([core, wire, spec])=>{
     ACS_OCCUPANCY_STORE:undefined, DETAIL:undefined, USE_TEX:undefined };
   window.__ACS_SHARED_PROBE=__ACS_SHARED;
   const saving=await import('/app/trust/saved-design.mjs');
+  const {showBuildingText}=await import('/app/ui/building-text.mjs');
   const shownDesign={notes:[],saved:()=>({design_id:'d-1',request_text:'وصف المستخدم',notes:[]})};
   try{
     /* eslint-disable no-new-func */
     new Function('setModel','statusEl','lastBuilding','shownDesign','restoreProject',
-                 'ACS_AUTHORING_SPEC','__ACS_SHARED',...Object.keys(saving),
+                 'ACS_AUTHORING_SPEC','__ACS_SHARED','showBuildingText',...Object.keys(saving),
                  core+'\n'+wire)
-      (setModel, statusEl, MODEL, shownDesign, ()=>{}, spec, __ACS_SHARED,...Object.values(saving));
+      (setModel, statusEl, MODEL, shownDesign, ()=>{}, spec, __ACS_SHARED,showBuildingText,...Object.values(saving));
   }catch(e){ errs.push(String(e&&e.message||e)); }
   await new Promise(r=>setTimeout(r,600));
   const A=window.ACS||{};
@@ -904,6 +886,8 @@ const wired=await page.evaluate(async ([core, wire, spec])=>{
     text:errBox?errBox.textContent.replace(/\s+/g,' '):'',
     meta:errBox?(errBox.querySelector('.acs-err-meta')||{}).textContent||'':''};
   /* البديل النصّي يُرسَم من النموذج */
+  A.floorPlan2D=index=>({level_index:index,walls:[],openings:[],
+    spaces:[{id:'lobby@0',name:'lobby',x:1,z:1,w:6,d:5,area_m2:30,boundary_basis:'rectangle_edges'}]});
   A.renderAccessibleAlternative();
   const body=document.getElementById('acsA11yBody');
   try{ cleared=await A.persistence.clear?null:null; }catch(e){}

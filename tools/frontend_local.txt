@@ -38,6 +38,7 @@ ui/walk-rules.mjs
 ui/finish-palette.mjs
 ui/shown-design.mjs
 ui/guest-floor-plan.mjs
+ui/building-text.mjs
 ui/presentation-board.mjs
 ui/workspace-ui-wiring.js
 render/approved-in-studio.mjs
