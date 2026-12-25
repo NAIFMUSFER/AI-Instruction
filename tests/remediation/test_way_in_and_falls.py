@@ -161,6 +161,23 @@ class AWayIn(unittest.TestCase):
         hall['walls'] = []
         self.assertEqual(told(model), [])
 
+    def test_a_zone_on_the_open_floor_of_a_warehouse_is_walked_into(self):
+        """Once its missing sizes were completed, an approved warehouse could not be approved
+        again: its changing room opens onto a strip of the hall's own floor, listed with no walls."""
+        ground = [room('lobby', 'lobby', [0, 0, 6, 5], door('N', 3), name='البهو'),
+                  room('store', 'storage', [0, 10, 14, 10], door('W', 5), name='المخزن'),
+                  room('strip', 'corridor', [6, 7, 8, 3], name='الممر'),
+                  room('changing', 'locker_room', [14, 7, 4, 5], door('W', 1.5), name='غرفة تبديل الملابس')]
+        ground[2].pop('walls', None)
+        for kind, cut_off in (('warehouse', []), ('office', [['ground', 'strip'], ['ground', 'changing']])):
+            with self.subTest(kind=kind):
+                found = A.issues_as_drawn(building([(0, 'ground', copy.deepcopy(ground))], kind=kind))
+                self.assertEqual([i['room_ref'] for i in found], cut_off)
+        # Rooms on every side of the strip leave no way to it.
+        ground += [room('a', 'storage', [6, 0, 12, 7], door('N', 6)), room('b', 'storage', [0, 5, 6, 5], door('W', 2.5))]
+        found = A.issues_as_drawn(building([(0, 'ground', ground)], kind='warehouse'))
+        self.assertEqual([i['room_ref'] for i in found], [['ground', 'changing']])
+
     def test_the_wall_it_names_can_take_the_door(self):
         """Never a wall another room, or a slit, stands against."""
         model = shut(house())

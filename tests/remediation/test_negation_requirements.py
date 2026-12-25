@@ -687,7 +687,8 @@ class EveryPath(unittest.TestCase):
 
     def test_the_quick_generator(self):
         from test_connected_workspace import Runner
-        # The drawn pool moves to the site, where the review leaves one note: the customer's own
+        # FB-15: the quick generation is reviewed before it ends. The drawn pool moves to the
+        # site, where the review leaves one note: the customer's own
         # words against it. Nothing in the plan needs repair, so the design is saved, and no one
         # can approve it before he decides (the pool, or his «بدون مسبح»).
         rid = S.generate_and_save(self.store, PROJECT, ACTOR, generate_command(QUICK_BRIEF),

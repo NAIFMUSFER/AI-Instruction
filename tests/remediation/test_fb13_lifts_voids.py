@@ -217,8 +217,11 @@ class TheLiftSizeReachesThePlanner(unittest.TestCase):
 class TheLiftAndTheStairRoom(unittest.TestCase):
     def test_a_lift_door_onto_the_flight_blocks_and_names_the_lift(self):
         blocking, _ = L.stair_review(core())
-        [found] = [i for i in blocking if i["code"] == "STAIR_DOOR_ON_FLIGHT"]
+        # Upstairs the same door opens over the well of the flight below (audit 25 Dec 2026).
+        found, above = [i for i in blocking if i["code"] == "STAIR_DOOR_ON_FLIGHT"]
         self.assertEqual((found["room_ref"], found["lift_ref"]), (["g", "stair"], ["g", "lift"]))
+        self.assertEqual((above["room_ref"], above["lift_ref"]), (["u", "stair"], ["u", "lift"]))
+        self.assertIn("في الدور الأول على فراغ الدرج فوق الدور الذي تحته", above["message"])
         self.assertIn("باب المصعد «المصعد» يفتح داخل «الدرج» في الدور الأرضي على درجات القلبة", found["message"])
         self.assertIn("افتح المصعد على بهو الدور أو الممر المشترك", found["message"])
 
@@ -276,12 +279,13 @@ class TheDoorRepairTriesOtherWalls(unittest.TestCase):
         before = copy.deepcopy(model)
         healed, notes = G.land_stair_doors(model, [], "عمارة سكنية من دورين فيها مصعد")
         self.assertEqual(model, before, "the model given is never changed")
-        [note] = notes
-        self.assertIn("نُقل باب «المصعد» في الدور الأرضي من غرفة «الدرج» إلى جدار المصعد الغربي ليفتح على «البهو»", note)
-        self.assertEqual([(d["id"], d["edge"]) for d in by_id(healed, "g", "stair")["doors"]], [("st", "W")])
-        self.assertEqual([(d["id"], d["edge"], d["offset"]) for d in by_id(healed, "g", "lift")["doors"]],
-                         [("lift_st", "W", 1.5)])
-        self.assertIn(("E", 1.5), [(d["edge"], d["offset"]) for d in by_id(healed, "g", "lobby")["doors"]])
+        self.assertEqual(len(notes), 2, "one for each storey")
+        for template, storey, note in zip("gu", ("الدور الأرضي", "الدور الأول"), notes):
+            self.assertIn("نُقل باب «المصعد» في " + storey + " من غرفة «الدرج» إلى جدار المصعد الغربي ليفتح على «البهو»", note)
+            self.assertEqual([(d["id"], d["edge"]) for d in by_id(healed, template, "stair")["doors"]], [("st", "W")])
+            self.assertEqual([(d["id"], d["edge"], d["offset"]) for d in by_id(healed, template, "lift")["doors"]],
+                             [("lift_st", "W", 1.5)])
+            self.assertIn(("E", 1.5), [(d["edge"], d["offset"]) for d in by_id(healed, template, "lobby")["doors"]])
         self.assertNotIn("STAIR_DOOR_ON_FLIGHT", codes(L.stair_review(healed)[0]))
 
     def test_a_stair_door_beside_the_flights_moves_to_the_end_wall(self):

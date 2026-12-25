@@ -7,6 +7,7 @@ stairs, through the dwelling's own rooms. Finished plans need aligned doors
 through both sides of a wall. Street access, escape widths, accessibility and
 regulatory compliance are outside this check.
 """
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -17,14 +18,16 @@ from pathlib import Path
 import re
 
 import acs_programs as P
+from acs_room_shape import EDGE_AR
 
 EPS = 0.0001
 OPPOSITE = {'N':'S','S':'N','E':'W','W':'E'}
 # Two walls no further apart than this are one wall on the sheets and in the 3D: a door on
 # one is the door of the other. A strip before a door begins where they end.
 WALL_GAP_M = 0.10
-# ACS's own reading, one figure for every check: nobody walks through less. A door this wide
-# is told as narrow (acs_apartment_quality), not as missing; a hand's width is a hatch.
+# ACS's own reading, one figure for every check: nobody walks through less, a door or a strip
+# between two walls (acs_plan_integrity.VOID_MIN_WIDTH_M). A door from here up to the narrowest
+# leaf of the drafting standard is a way in told as narrow (acs_apartment_quality.narrow_ways).
 PASSAGE_MIN_M = 0.5
 # Where a person comes in, and what he walks through (acs_dwelling_zoning reads them here).
 ENTRY_ROLES = frozenset({'entrance','entry','lobby','foyer','hall','guest_lobby','vestibule'})
@@ -1049,6 +1052,7 @@ def mirror_shared_doors(building,exact=True):
     walled=industrial_wall if factory else wall
     added=0
     for template,rooms in _rooms_of(building,every=True):
+        faces={}                   # side: [(line, lo, hi, place in rooms)] of the walls on it, by line
         for room in rooms:
             for door in list(room.get('doors') or []):
                 side=door.get('edge') if isinstance(door,dict) else None
@@ -1059,10 +1063,12 @@ def mirror_shared_doors(building,exact=True):
                 if span[0]<lo-EPS or span[1]>hi+EPS:continue
                 centre=(span[0]+span[1])/2
                 leafless=_leafless(door,factory)
-                for other in rooms:
-                    if other is room or not walled(other,OPPOSITE[side]):continue
-                    line2,lo2,hi2=edge(other,OPPOSITE[side])
-                    if abs(line-line2)>EPS if exact else not one_wall(line,line2):continue
+                if side not in faces:
+                    faces[side]=sorted((*edge(r,OPPOSITE[side]),i) for i,r in enumerate(rooms) if walled(r,OPPOSITE[side]))
+                near=faces[side][bisect_left(faces[side],(line-WALL_GAP_M,)):bisect_right(faces[side],(line+WALL_GAP_M,math.inf))]
+                for i,line2,lo2,hi2 in sorted((i,line2,lo2,hi2) for line2,lo2,hi2,i in near):
+                    other=rooms[i]
+                    if other is room or (abs(line-line2)>EPS if exact else not one_wall(line,line2)):continue
                     part=(max(span[0],lo2),min(span[1],hi2))
                     if part[1]-part[0]<=EPS:continue
                     whole=span[0]>=lo2-EPS and span[1]<=hi2+EPS
@@ -1099,9 +1105,15 @@ def mirror_shared_doors(building,exact=True):
 def as_drawn(building):
     """A copy of the plan with every door written in both of the rooms it joins, as the sheets
     and the 3D draw it: a door on one side of a shared wall opens both, and a wide opening
-    every neighbour it spans. The one plan every check that walks through doors reads."""
-    import copy
-    drawn=copy.deepcopy(building)
+    every neighbour it spans. The one plan every check that walks through doors reads. Only what
+    is written here is copied (rooms and doors): each check asks for this copy, and a hotel's
+    4,000 beds were copied for every one of them. The rest is the plan's own: read, never write it."""
+    copied=lambda items:[dict(i) if isinstance(i,dict) else i for i in items]
+    drawn,floors=dict(building),building.get('floors')
+    if isinstance(floors,dict):
+        drawn['floors']={t:dict(f,rooms=[dict(r,doors=copied(r['doors'])) if isinstance(r,dict) and isinstance(r.get('doors'),list)
+                                         else r for r in copied(f['rooms'])]) if isinstance(f,dict) and isinstance(f.get('rooms'),list)
+                         else f for t,f in floors.items()}
     if industrial(drawn):
         # A warehouse zone without stated walls is open floor (the compiler's reading), under a roof.
         for _,rooms in _rooms_of(drawn,every=True):
@@ -1121,7 +1133,19 @@ def issues_as_drawn(building,dwelling=None):
     bit apart, so the import had left six doors on their own room alone (the 3D
     opens both walls from it)."""
     drawn=as_drawn(building)
-    return issues(drawn,dwelling=dwelling) if scoped(building) else _unreached(drawn)
+    return _too_narrow_to_pass(drawn,issues(drawn,dwelling=dwelling) if scoped(building) else _unreached(drawn))
+
+def _too_narrow_to_pass(drawn,found):
+    """The findings, each room told of its door that is drawn but too narrow to walk through:
+    asked for a way in beside a door he sees, the customer would not know what is wrong."""
+    rooms={(template,r.get('id')):r for template,rows in _rooms_of(drawn,every=True) for r in rows}
+    for item in found:
+        room=rooms.get(tuple(item.get('room_ref') or ()))
+        slit=next(((side,hi-lo) for side in OPPOSITE for lo,hi in portals(room,side) if hi-lo<PASSAGE_MIN_M-EPS),None) if room else None
+        if slit and item['code']=='RESIDENTIAL_ACCESS_DISCONNECTED':
+            item['message']+=' بابه على الجدار '+EDGE_AR[slit[0]]+' عرضه '+_metres(slit[1])+' م، ولا يمر شخص من أقل من ' \
+                +_metres(PASSAGE_MIN_M)+' م في فحص ACS؛ وسّعه.'
+    return found
 
 STAIR_ROLES={'stairs','stair','staircase','elevator','lift'}
 LIFT_ROLES={'elevator','lift'}
@@ -1251,7 +1275,6 @@ def no_entrance(template,index,rooms):
     """NO_EXTERIOR_DOOR: nobody can come into the building. It names the room the door belongs to
     and the outside wall that takes it or, where the doors open onto a space walled all round,
     the wall of that space that takes a gate. Told once, for a building of any type."""
-    from acs_room_shape import EDGE_AR
     from acs_storey_names import floor_name,said_name
     name=lambda room:'«'+said_name(room)[:60]+'»'
     outside,storey=_walked_into(rooms),floor_name(index)
@@ -1282,7 +1305,6 @@ def shut_out(building):
     levels=[l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']
     street=street_level(levels)
     if street is None:return []
-    from acs_room_shape import EDGE_AR
     from acs_storey_names import floor_name,said_name
     rooms=next((rooms for template,rooms in _rooms_of(building) if template==street.get('template')),[])
     rooms=[r for r in rooms if isinstance(r.get('id'),str)]
@@ -1324,6 +1346,12 @@ def _unreached(building):
                     # Told once and alone: where the walk starts is not known yet.
                     return [no_entrance(template,ground,rooms)]
                 roots|={r['id'] for r in rooms if r.get('docks')} or indoor-{r['id'] for r in rooms if enclosed(r)}
+            if industrial(building):
+                # A zone with no walls stands on the hall's open floor: from any side that no room stands
+                # before, a person walks into it, as through a door onto that same floor.
+                held=[o for o in rooms if not _open_ground(o)]
+                roots|={r['id'] for r in held if not enclosed(r)
+                        and any(b-a>=PASSAGE_MIN_M-EPS for side in OPPOSITE for a,b in exterior_runs(r,held,side,True))}
         else:
             roots={r['id'] for r in rooms if str(r.get('role') or '').lower() in STAIR_ROLES}|(ways_in(rooms) if below else set())
         # As in the apartment walk, a court or light well is open to
@@ -1556,7 +1584,7 @@ def opening_collisions(building):
         for room in floor['rooms']:
             for door in room.get('doors',[]) or []:
                 for window in room.get('windows',[]) or []:
-                    if door.get('edge')!=window.get('edge'):continue
+                    if door.get('edge')!=window.get('edge') or door.get('edge') not in EDGE_AR:continue
                     try:
                         center=float(door['offset']);width=float(door.get('width',door.get('w')))
                         wc=float(window['offset']);ww=float(window.get('width',window.get('w')))
@@ -1566,7 +1594,7 @@ def opening_collisions(building):
                     if (min(center+width/2,wc+ww/2)-max(center-width/2,wc-ww/2)>EPS
                             and min(top,sill+height)-max(0,sill)>EPS):
                         out.append({'code':'RESIDENTIAL_OPENING_COLLISION','room_ref':[template,room['id']],
-                                    'severity':'error','message':'['+template+'/'+room['id']+'] باب ونافذة متداخلان على الحافة '+str(door['edge'])+'؛ باعد بين الفتحتين.'})
+                                    'severity':'error','message':'['+template+'/'+room['id']+'] باب ونافذة متداخلان في الجدار '+EDGE_AR[door['edge']]+'؛ باعد بين الفتحتين.'})
     return out[:128]
 
 def detail_issues(building,dwelling=None):

@@ -25,6 +25,7 @@ import re
 import acs_core_align as CA    # stairs, lifts and shafts: what they are, and one place on every storey
 import acs_room_shape as RS    # bays and chamfers
 from acs_geometry_contract import exterior_space, role_words   # what is outdoors
+from acs_storey_names import said_name
 
 MIN_ROOM_AREA = 1.0        # م² — أصغر من ذلك غالباً خطأ
 SPLIT_AREA = 30.0          # م² — حيّز أكبر من هذا يجب تفتيته لغرف (سكني فقط)
@@ -575,8 +576,9 @@ def review_building(b):
                     e, off, ow = opening
                     span = w if e in ("N", "S") else d
                     if off - ow / 2 < -0.05 or off + ow / 2 > span + 0.05:
-                        issues.append("[%s/%s] %s على الحافة %s خارج حدود الجدار (offset=%.2f عرض=%.2f, الطول=%.2f)."
-                                      % (tmpl, rid, "باب" if kind == "doors" else "نافذة", e, off, ow, span))
+                        issues.append("[%s/%s] %s في الجدار %s خارج حدود الجدار (عرض الفتحة %s م ومركزها على %s م من طرف الجدار، وطول الجدار %s م)."
+                                      % (tmpl, rid, "باب" if kind == "doors" else "نافذة", RS.EDGE_AR[e],
+                                         RS.fmt(ow), RS.fmt(off), RS.fmt(span)))
                     for field in (("height", "sill") if kind == "windows" else ("height",)):
                         if field in o and (not _finite(o[field]) or
                                            (float(o[field]) <= 0 if field == "height" else float(o[field]) < 0)):
@@ -654,11 +656,11 @@ def review_building(b):
 
     # ── (٣) الإسناد الإنشائي: حيّز في الأعلى بلا ما تحته ────────────────
     reported = 0
-    for upper, rid, ratio, lower in _unsupported(levels, floors, tmpl_rects):
+    for upper, rid, ratio, _lower in _unsupported(levels, floors, tmpl_rects):
         issues.append(
-            "[%s/%s] معلّق: %.0f%% فقط من مسقطه يقع فوق حيّز في الطابق "
-            "'%s' أسفله — أعِد وضعه فوق مسقط مبنيّ أو أضِف ما يسنده."
-            % (upper, rid, ratio * 100, lower))
+            "[%s/%s] معلّق: %.0f%% فقط من مسقطه يقع فوق حيّز في الدور "
+            "الذي تحته — أعِد وضعه فوق مسقط مبنيّ أو أضِف ما يسنده."
+            % (upper, rid, ratio * 100))
         reported += 1
         if reported >= PER_CHECK_CAP:
             break
@@ -691,9 +693,9 @@ def review_building(b):
                         if (lo < phi - GEOM_TOL and plo < hi - GEOM_TOL
                                 and _opening_vertical_overlap(vertical, pvertical, kind == pkind)):
                             issues.append(
-                                "[%s/%s] فتحتان متراكبتان على الحافّة %s "
+                                "[%s/%s] فتحتان متراكبتان في الجدار %s "
                                 "(%s عند %.2f و%s عند %.2f) — باعِد بينهما."
-                                % (tname, rid, e,
+                                % (tname, rid, RS.EDGE_AR[e],
                                    "باب" if kind == "doors" else "نافذة", off,
                                    "باب" if pkind == "doors" else "نافذة",
                                    (plo + phi) / 2.0))
@@ -719,9 +721,9 @@ def review_building(b):
                     # الوصول أدناه بلا هذا الافتراض: بلاغ واحد في ١٦٥ نموذجاً.
                     if kind == "windows" and nbrs and e not in boundary:
                         issues.append(
-                            "[%s/%s] نافذة على الحافّة %s وهي جدار داخلي يفصله عن "
-                            "'%s' — النوافذ على الواجهات، أو حوّلها إلى فتحة داخلية."
-                            % (tname, rid, e, nbrs[0]))
+                            "[%s/%s] نافذة في الجدار %s وهو جدار داخلي يفصله عن "
+                            "«%s» — النوافذ على الواجهات، أو حوّلها إلى فتحة داخلية."
+                            % (tname, rid, RS.EDGE_AR[e], said_name(rooms_of.get(nbrs[0]) or {"id": nbrs[0]})))
                         reported_o += 1
                 if reported_o >= PER_CHECK_CAP:
                     break

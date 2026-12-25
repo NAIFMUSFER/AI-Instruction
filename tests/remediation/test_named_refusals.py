@@ -12,11 +12,11 @@ import math
 import re
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import acs_core_align as CA
 import acs_self_heal as SH
 from acs_plan_bridge import existing_geometry_verifier
-from acs_plan_review import PlanWorkspace
 from review_plans import codes, door, flats, house, messages, review, room, rooms, window, with_basement
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -115,6 +115,29 @@ class ARefusalIsNamed(unittest.TestCase):
             self.assertFalse(report['can_approve'])
             self.assertIn('[ground/kitchen] %s: نافذة الجدار الشرقي.' % word, self.named(report))
 
+    def test_a_size_that_is_no_number_is_a_missing_size(self):
+        """«0.9» as text or a yes passed the review and was then refused by the drawings."""
+        for key, word in (('width', 'بلا عرض'), ('height', 'بلا ارتفاع'), ('offset', 'بلا موضع على الجدار'),
+                          ('sill', 'بلا ارتفاع عن الأرض')):
+            for value in ('0.9', 'واسع', True, None) + ((0, -1) if key in ('width', 'height') else ()):
+                with self.subTest(key=key, value=value):
+                    model = house()
+                    rooms(model, 'ground')['kitchen']['windows'][0][key] = value
+                    report = review(model)
+                    self.assertFalse(report['can_approve'])
+                    self.assertEqual([(i['code'], i['room_ref']) for i in report['issues']], [('OPENING_INCOMPLETE', ['ground', 'kitchen'])])
+                    self.assertIn('[ground/kitchen] %s: نافذة الجدار الشرقي.' % word, self.named(report))
+
+    def test_the_sill_the_drawings_take_is_said_as_an_assumption(self):
+        model = house()
+        rooms(model, 'ground')['kitchen']['windows'][0].pop('sill')
+        report = review(model)
+        self.assertTrue(report['can_approve'])
+        note, = [m for m in messages(report, 'advisories') if 'نافذة الجدار الشرقي' in m]
+        for words in ('[ground/kitchen]', '0.9 م', 'افتراض'):
+            self.assertIn(words, note)
+        self.assertFalse([m for m in messages(review(house()), 'advisories') if 'افتراض الرسم' in m])
+
     def test_one_door_with_two_widths_is_told(self):
         model = house()
         rooms(model, 'ground')['kitchen']['doors'][0]['w'] = 2
@@ -176,6 +199,43 @@ class TheOwnersOwnFile(unittest.TestCase):
         report = existing_geometry_verifier(model)
         self.assertEqual(report['scopes']['vertical_circulation'], 'NOT_VERIFIED')
         self.assertEqual(report['issues'], [])
+
+
+class ACheckThatDidNotRun(unittest.TestCase):
+    """A check that could not finish is not a check that passed: the page used to say nothing and offer approval."""
+
+    def failing(self, module, name, model=None, **more):
+        with mock.patch.object(module, name, side_effect=ValueError('internal detail')):
+            return review(model or house(), **more)
+
+    def test_the_building_types_own_rules(self):
+        import acs_type_review
+        report = self.failing(acs_type_review, 'review')
+        self.assertFalse(report['can_approve'])
+        self.assertIn('VERIFICATION_UNAVAILABLE', codes(report))
+        text = ' '.join(messages(report))
+        self.assertIn('قواعد نوع المبنى', text)
+        self.assertIn('حدّث الصفحة', text)
+        self.assertNotIn('internal detail', text)
+
+    def test_a_version_approved_before_is_told_only(self):
+        import acs_type_review
+        report = self.failing(acs_type_review, 'review', approved=True)
+        self.assertTrue(report['can_approve'], messages(report))
+        self.assertIn('VERIFICATION_UNAVAILABLE', codes(report, 'advisories'))
+
+    def test_the_floor_no_room_covers(self):
+        import acs_plan_integrity
+        report = self.failing(acs_plan_integrity, 'interior_voids', with_basement(house()))
+        self.assertFalse(report['can_approve'])
+        self.assertIn('الفراغات المتروكة بين الغرف', ' '.join(messages(report)))
+
+    def test_a_parent_that_cannot_be_measured_hides_nothing_of_the_plan(self):
+        import json
+        import acs_plan_integrity as PI
+        broken = {'floors': {'ground': {'rooms': [{'id': 'hall', 'rect': [0, 0, 'x', 1]}]}}, 'levels': house()['levels']}
+        whole = PI.review_findings(json.dumps(house()))
+        self.assertEqual(PI.review_findings(json.dumps(house()), json.dumps(broken)), whole)
 
 
 class OnePlace(unittest.TestCase):
@@ -278,6 +338,86 @@ class AnEdit(unittest.TestCase):
         self.assertTrue(next(iter(cores)))
         self.assertNotIn('VERTICAL_CORE_MISMATCH', codes(report))
         self.assertTrue(report['can_approve'], messages(report))
+
+
+class ThePlansOwnGeometry(unittest.TestCase):
+    """An overlap or a room past the land was told by its code alone: no room, no storey, no words."""
+
+    def told(self, change):
+        model = house()
+        change(model)
+        return review(model)['issues']
+
+    def test_an_overlap_names_both_rooms_and_what_to_do(self):
+        def move(model):
+            room = rooms(model, 'upper')['stair_u']
+            room['rect'][2] += 1e-3
+        [note] = [i for i in self.told(move) if i['code'] == 'ROOM_OVERLAP']
+        names = {r['id']: r.get('name') for r in house()['floors']['upper']['rooms']}
+        template, first, second = note['path']
+        self.assertTrue(note['message'].startswith('[%s/%s] ' % (template, first)), note['message'])
+        self.assertIn('«%s»' % (names[second] or second), note['message'])
+        self.assertIn('أزِح', note['message'])
+
+    def test_a_room_past_the_land_is_named(self):
+        def move(model):
+            room = rooms(model, 'upper')['stair_u']
+            room['rect'][0] = model['site']['w'] - 1
+        [note] = [i for i in self.told(move) if i['code'] == 'OUTSIDE_SITE']
+        self.assertTrue(note['message'].startswith('[upper/stair_u] '), note['message'])
+        self.assertIn('حدود الأرض', note['message'])
+
+    def test_a_wall_is_named_not_lettered(self):
+        def openings(model):
+            own = rooms(model, 'upper')
+            own['stair_u'].setdefault('windows', []).append(window('E', 0))
+            for r in own.values():
+                r.setdefault('windows', [])
+                r['windows'] += [window(edge, 1) for edge in 'NSEW' for _ in (0, 1)]
+        found = [m for m in messages({'issues': self.told(openings)}) if 'جدار' in m]
+        self.assertTrue([m for m in found if 'خارج حدود الجدار' in m])
+        self.assertTrue([m for m in found if 'متراكبتان' in m])
+        self.assertTrue([m for m in found if 'جدار داخلي' in m])
+        for message in found:
+            with self.subTest(message=message):
+                self.assertNotRegex(re.sub(r'^\[[^]]*\] ', '', message), '[A-Za-z]')
+
+    def test_no_finding_of_a_broken_plan_is_a_bare_code(self):
+        def wreck(model):
+            model['levels'][0]['elevation'] = 'x'
+            model['floors']['spare'] = {'rooms': []}
+            rooms(model, 'upper')['stair_u']['rect'] = [0, 0, 0, 1]
+            model.pop('wall_t')
+        found = self.told(wreck)
+        self.assertGreaterEqual(len(found), 4)
+        for note in found:
+            with self.subTest(code=note['code']):
+                self.assertRegex(note.get('message') or '', '[\u0600-\u06ff]')
+
+
+class EveryCodeHasATitle(unittest.TestCase):
+    """The page shows a note under its code's title: with none it read «ملاحظة تحتاج المراجعة»."""
+
+    def test_each_code_that_can_stop_an_approval_has_one_title(self):
+        pages = {path: path.read_text(encoding='utf-8') for path in sorted((ROOT / 'public' / 'app').rglob('*.mjs'))}
+        for module in ('acs_validate', 'acs_plan_bridge', 'acs_plan_integrity', 'acs_residential_access', 'acs_door_junction',
+                       'acs_life_safety', 'acs_plot_rules', 'acs_plan_review'):
+            source = (ROOT / (module + '.py')).read_text(encoding='utf-8')
+            codes = set(re.findall(r"""["']code["']\s*:\s*["']([A-Z][A-Z0-9_]+)["']""", source)) \
+                | set(re.findall(r"CODE = '([A-Z_]+)'", source, re.M)) \
+                | set(re.findall(r'''issue\(["']([A-Z_]+)["']''', source))
+            self.assertTrue(codes, module)
+            for code in (c for c in codes if '_EDIT_' not in c):     # an edit's refusal has its own words
+                with self.subTest(module=module, code=code):
+                    self.assertTrue([p for p, text in pages.items() if re.search(r"\b%s ?: ?'[^']*[\u0600-\u06ff]" % code, text)])
+
+    def test_the_tables_the_review_merges_do_not_overwrite_each_other(self):
+        app = ROOT / 'public' / 'app'
+        seen = {}
+        for name in ('core/residential-program.mjs', 'core/plot-rules.mjs', 'ui/review-words.mjs'):
+            for code in set(re.findall(r"^ +([A-Z][A-Z0-9_]+): ?'[^']*[\u0600-\u06ff]", (app / name).read_text(encoding='utf-8'), re.M)):
+                self.assertNotIn(code, seen, name)
+                seen[code] = name
 
 
 if __name__ == '__main__':
