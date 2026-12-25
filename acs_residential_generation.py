@@ -794,13 +794,14 @@ CORE_ROLES = {'stairs', 'elevator', 'lift'}
 WALLS_TAKE_MAX_M = 0.6     # more than this off one side is a misread, not a wall
 
 
-def _walls_take(building, room, axis):
+def _walls_take(building, room, axis, walls=None):
     """Metres the room's walls take off its side on ``axis`` (0: width, 1: depth):
     its centreline size less its clear size between the finished inside faces
-    (acs_room_dimensions). 0 where the walls cannot be read, as before review 70."""
+    (acs_room_dimensions). 0 where the walls cannot be read, as before review 70.
+    ``walls``: which sides are walls, kept a storey between the rooms of one pass."""
     try:
         import acs_room_dimensions as RD
-        cut = room['rect'][2 + axis] - RD.clear_room_size(room, building)[axis]
+        cut = room['rect'][2 + axis] - RD.clear_room_size(room, building, _walls_by_template=walls)[axis]
     except Exception:
         return 0.0
     return cut if math.isfinite(cut) and 0.0 <= cut <= WALLS_TAKE_MAX_M else 0.0
@@ -849,16 +850,18 @@ def _trim_overlaps(building, pairs, *, fixed=()):
     return value
 
 
-def _too_small_without(building, room, axis, depth):
+def _too_small_without(building, room, axis, depth, walls=None):
     """True when ``depth`` less on ``axis`` leaves the room narrower than TRIM_MIN_SIDE_M or
     under its minimum. The minimum width and area (acs_room_minimums.json, B13) are clear
     sizes (review 70): the walls' share of each side comes off too, or the trim would leave
     a room the review then blocks or notes."""
     size = room['rect'][2 + axis] - depth
-    side = size - _walls_take(building, room, axis)
     need, least = min_width(room), min_area(room)
-    return (size < TRIM_MIN_SIDE_M - 1e-6 or need is not None and side < need - 1e-6
-            or least is not None and side * (room['rect'][3 - axis] - _walls_take(building, room, 1 - axis)) < least - 1e-6)
+    if size < TRIM_MIN_SIDE_M - 1e-6 or need is None and least is None:
+        return size < TRIM_MIN_SIDE_M - 1e-6
+    side = size - _walls_take(building, room, axis, walls)
+    return (need is not None and side < need - 1e-6
+            or least is not None and side * (room['rect'][3 - axis] - _walls_take(building, room, 1 - axis, walls)) < least - 1e-6)
 
 
 SLIP_M = 0.05              # a wall this far past its line is a slip of the drawing: the tolerance of a stated length
@@ -897,7 +900,7 @@ def close_slips(building, *, fixed=()):
                 _corner_moved(room, axis, line - start)
             room['rect'][2 + axis] = round(end - line if near else line - start, 9)
 
-    moved = False
+    moved, walls = False, {}                        # which sides are walls: no slip changes that
     site = value.get('site') if isinstance(value.get('site'), dict) else {}
     for axis, land in enumerate((site.get('w'), site.get('d'))):
         for level, room in rooms if type(land) in (int, float) else ():
@@ -924,7 +927,7 @@ def close_slips(building, *, fixed=()):
                     continue
                 on_line = sum(abs(at - line) <= 1e-6 for _, r in rooms if r is not one and r is not other
                               and not any(r is s for s in same) for at in ends(r, axis))
-                choices.append(((_too_small_without(value, room, axis, deep[axis]), -on_line, len(same),
+                choices.append(((_too_small_without(value, room, axis, deep[axis], walls), -on_line, len(same),
                                  deep[axis] / room['rect'][2 + axis]), len(choices), same, near, line))
             if choices:
                 _, _, same, near, line = min(choices)

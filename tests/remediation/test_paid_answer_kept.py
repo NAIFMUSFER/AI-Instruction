@@ -230,6 +230,19 @@ class Geometry(Paid):
                                          "back on the line the other walls stand on")
                         self.assertTrue(SH.rows(model), "said in the version's record")
 
+    def test_the_walls_of_a_storey_are_read_once_however_many_slips_it_has(self):
+        """A large storey took seconds a slip: its walls were worked out again for each room weighed."""
+        import acs_room_dimensions as RD
+        from acs_residential_generation import close_slips
+        rooms = [{"id": "r%d" % i, "role": "bedroom", "rect": [i % 10 * 4.0, i // 10 * 3.0, 4.0 + 0.002 * (i % 10 != 9), 3.0]}
+                 for i in range(60)]
+        plan = {"site": {"w": 40, "d": 18}, "floors": {"ground": {"rooms": rooms}}}
+        with patch.object(RD, "_classify_walls", wraps=RD._classify_walls) as read:
+            closed = close_slips(plan)
+        self.assertEqual(read.call_count, 1)
+        self.assertEqual([r["rect"] for r in closed["floors"]["ground"]["rooms"]],
+                         [[i % 10 * 4.0, i // 10 * 3.0, 4.0, 3.0] for i in range(60)], "all 54 are back on their lines")
+
     def test_a_wall_just_past_the_land_is_brought_back_to_it(self):
         def west(b, m):
             for r in b["floors"]["ground"]["rooms"]:
