@@ -87,6 +87,14 @@ def services(brief, chosen=None):
     return [to for to in ((AT, OA) if kind in SECOND_TYPES else (OA,)) if to.enabled()]
 
 
+def services_status():
+    """For the owner's /admin/health: does each service have its key, and does text go to it now.
+    ``ok`` False: one of the two has lost its key, so the other does the work of both, slower and
+    dearer for the kinds it is not first for. A chosen ACS_TEXT_PROVIDER is a rollback, not a fault."""
+    out = {to.PROVIDER: {"key": bool(to.key()), "in_use": to.enabled()} for to in (OA, AT)}
+    return {"ok": all(one["key"] for one in out.values()), **out}
+
+
 def service(row):
     """The service a design's one request goes to, and the short ones that follow it."""
     return AT if (row.get("checkpoint") or {}).get("provider") == AT.PROVIDER else OA

@@ -146,6 +146,7 @@ AUTH_GATEWAY.set_official_origins(_origins)
 app.add_middleware(PLAN_HTTP.PlanCommandMiddleware)
 import acs_workspace_http as WORKSPACE_HTTP
 import acs_design_finisher as FINISHER
+import acs_openai_design as OAD
 app.add_middleware(WORKSPACE_HTTP.WorkspaceMiddleware)
 app.add_middleware(ASYNC_JOBS.AsyncGenerationMiddleware)
 import acs_ingress as _INGRESS
@@ -703,6 +704,8 @@ def health_detail():
             # حالة مزوّد النموذج — أسماء ومضيف فقط. لا مفتاح، ولا عنوان كامل
             # (قد يحمل اعتماداً مضمَّناً)، ولا رصيد حساب ولا أي حالة فوترة.
             "llm": PROV.health_status(),
+            # The two services text and full designs go to (acs_openai_design.services).
+            "text_services": OAD.services_status(),
             # KI-14/F-46: حالة مجمّع العمل الحاسوبيّ. `isolated=false` يعني
             # أن المنصّة منعت spawn وأننا على خيوط — تدهورٌ مُعلَن لا صامت.
             "cpu_pool": CPU.health_status(),

@@ -18,6 +18,22 @@ services:
       # ── سرّي: أدخله يدوياً في لوحة Render، ولا يوضع في أي ملف ──
       - key: ANTHROPIC_API_KEY
         sync: false
+      # Text (a reading, a quick generation, a written edit) and the full design of a villa
+      # and of most kinds go to OpenAI first; nine kinds of building, every uploaded drawing
+      # and the managed session go to Anthropic (acs_openai_design.services, SECOND_TYPES).
+      # Either service takes a text request the other could not start. Without this key
+      # Anthropic does everything, slower and dearer, and /admin/health says so (text_services).
+      - key: OPENAI_API_KEY
+        sync: false
+      # "anthropic" sends all text there without a code change (rollback). Blank = OpenAI
+      # first in production.
+      - key: ACS_TEXT_PROVIDER
+        sync: false
+      # Opens the acs-alert issue the moment a service refuses for credit or key
+      # (acs_alert_notify): a fine-grained token for this repository, Issues read and
+      # write only. Unset = the owner waits for the scheduled uptime workflow.
+      - key: ACS_ALERT_GITHUB_TOKEN
+        sync: false
       # ACS Designer pilot (acs_agent_designer): 32+ random characters; unset = the
       # /admin/designer routes answer 404. Never sent to a browser.
       - key: ACS_DESIGNER_ADMIN_TOKEN
@@ -121,9 +137,8 @@ services:
       #                                          ANTHROPIC_API_KEY أعلاه)
       # التحويل عند عطل الرصيد معطّل افتراضياً — فعّله صراحةً إن أردته:
       #     ACS_LLM_FALLBACK_ON_BILLING = 1
-      # Text and full designs use OPENAI_API_KEY (Render secret) first in production.
-      # ACS_TEXT_PROVIDER=anthropic rolls back text traffic without a code change.
-      # The Anthropic-compatible provider below handles fallback and uploaded plans.
+      # The provider below is the second text service and the one that reads drawings;
+      # the first is set by OPENAI_API_KEY above.
       - key: ACS_LLM_PROVIDER
         value: anthropic
       - key: ACS_LLM_MODEL

@@ -667,6 +667,23 @@ for name in sorted(env_read):
         undeclared_nodefault.append(name)
 chk('no environment variable is both undeclared and undefaulted',
     undeclared_nodefault == [], ', '.join(undeclared_nodefault))
+# A secret read as os.environ.get(NAME, "") has no default: without it a service is
+# silently off. It needs its own line, not a mention in a comment (audit 25 Dec 2026:
+# the first text service's key was named in a comment only).
+_runtime = {m: rd(m + '.py') for m in sorted(closure) if exists(m + '.py')}
+_runtime['acs_understand_api'] = api_src
+_secret = r'[A-Z][A-Z0-9_]*(?:_KEY|_TOKEN|_SECRET)'
+_secrets = set()
+for _src in _runtime.values():
+    _named = dict(re.findall(r'^([A-Z_]+)\s*=\s*"(%s)"' % _secret, _src, re.M))
+    for _arg in re.findall(r'os\.environ\.get\(\s*("?[A-Z][A-Z0-9_]*"?)\s*(?:,\s*""\s*)?\)', _src):
+        _name = _arg.strip('"') if _arg.startswith('"') else _named.get(_arg, '')
+        if re.fullmatch(_secret, _name):
+            _secrets.add(_name)
+_declared = set(re.findall(r'^\s*- key:\s*([A-Z0-9_]+)', ry, re.M))
+note('the backend reads %d secret(s): %s' % (len(_secrets), ', '.join(sorted(_secrets))))
+chk('every secret the backend reads has its own line in render.yaml',
+    len(_secrets) >= 6 and _secrets <= _declared, ', '.join(sorted(_secrets - _declared)))
 
 # ------------------------------------------------- 9. لا مسار صندوق ولا سرّ --
 print('\n== 9 · NO SANDBOX PATH LEAKS INTO ANYTHING DEPLOYED ==')

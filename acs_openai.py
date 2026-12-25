@@ -33,7 +33,9 @@ def key():
 
 def enabled():
     default = "openai" if os.environ.get("ACS_ENV", "").lower() == "production" else "anthropic"
-    return os.environ.get("ACS_TEXT_PROVIDER", default).strip().lower() == "openai" and bool(key())
+    # A value left blank in the dashboard is no choice, so it is not a rollback.
+    chosen = os.environ.get("ACS_TEXT_PROVIDER", "").strip().lower() or default
+    return chosen == "openai" and bool(key())
 
 
 class Unavailable(Exception):
