@@ -50,16 +50,20 @@ class JobsTable:
                     # The account's latest jobs of the project (acs_workspace_http._last_failed_job).
                     project = path.split("project_id=eq.", 1)[1].split("&", 1)[0]
                     actor = path.split("created_by=eq.", 1)[1].split("&", 1)[0]
-                    mine = [r for r in self.rows.values() if r.get("project_id") == project and r.get("created_by") == actor]
+                    mine = [r for r in self.rows.values() if r.get("project_id") == project and r.get("created_by") == actor
+                            and ("action=neq.read_brief" not in path
+                                 or (r.get("resume_command") or {}).get("action") not in (None, "read_brief"))]
                     mine.sort(key=lambda r: r.get("created_at", ""), reverse=True)
-                    return [copy.deepcopy(r) for r in mine][:5]
+                    return [copy.deepcopy(r) for r in mine][:int(path.rsplit("limit=", 1)[1])]
                 if "created_by=eq." in path:   # an account's designs in the last 24 h
                     actor = path.split("created_by=eq.", 1)[1].split("&", 1)[0]
                     since = datetime.fromisoformat(path.split("created_at=gte.", 1)[1].split("&", 1)[0].replace("Z", "+00:00"))
-                    # The columns acs_designer_workspace.designs_counted selects.
-                    return [{"id": r["id"], "error_code": r.get("error_code"),
+                    # The columns designs_counted and refuse_unsaved_again select (acs_designer_workspace).
+                    return [{"id": r["id"], "state": r["state"], "error_code": r.get("error_code"),
+                             "session_id": (r.get("checkpoint") or {}).get("session_id"),
                              "provider_failure": (r.get("checkpoint") or {}).get("provider_failure")}
                             for r in self.rows.values() if r.get("created_by") == actor
+                            and ("&state=eq.FAILED" not in path or r["state"] == "FAILED")
                             and (r.get("checkpoint") or {}).get("kind") == "designer"
                             and (r.get("checkpoint") or {}).get("session_id")
                             and datetime.fromisoformat(r["created_at"]) >= since]
@@ -444,7 +448,7 @@ class GeneratedVersionChoice(unittest.IsolatedAsyncioTestCase):
         job = await self.poll()
         self.assertEqual(job["choice"]["options"], ["keep_edit", "use_generated"])
         self.assertIsNone(job["choice"]["adopted_revision_id"])
-        self.assertIn("النسخة المولّدة", job["error_message"])
+        self.assertIn("احتفظنا بنتيجته منفصلة", job["error_message"])
         self.assertFalse(job["can_resume"])
         self.assertEqual(len(self.runs), 2)
         self.assertEqual(self.limiter.calls, ["gen", "gen"])
@@ -466,7 +470,7 @@ class GeneratedVersionChoice(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((len(self.runs), self.limiter.calls), (runs, quota))
         job = await self.poll()
         self.assertEqual(job["choice"]["adopted_revision_id"], adopted)
-        self.assertIn("يمكن استعادته", job["error_message"])
+        self.assertIn("يمكن استعادتها", job["error_message"])
 
     async def test_keep_edit_leaves_the_version_recoverable_later(self):
         await self.conflict()

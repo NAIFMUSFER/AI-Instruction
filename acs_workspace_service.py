@@ -23,6 +23,7 @@ from acs_plan_review import EPS, PlanError, canonical, digest, _geometry
 from acs_plan_store_reload import ensure_history_capacity, load_workspace
 from acs_plan_commands import _command, _view_result
 from acs_plan_bridge import carry_roof_for_admission, existing_geometry_verifier, owner_notes, owner_words
+from acs_supabase_plan_store import PATIENCE_S
 
 SCHEMA = "acs.connected-workspace/1.0"
 # The quick generator's description limit (the page keeps 58000 for the note it adds).
@@ -58,12 +59,17 @@ GEOMETRY_MESSAGES = {
 }
 
 
-# A paid proposal that finishes after a newer revision was saved (for example a
-# manual edit from another tab) is neither discarded nor allowed to replace that
-# revision. The receipt keeps it as a separate generated version; the owner then
-# chooses explicitly. No choice makes another provider request.
+# A paid result (a quick generation or a written edit) that finishes after a newer
+# revision was saved (for example a manual edit from another tab) is neither discarded
+# nor allowed to replace that revision. The receipt keeps it as a separate version; the
+# owner then chooses explicitly. No choice makes another provider request.
 CONFLICT_CODE = "GENERATION_CONFLICT"
 GENERATED_VERSION = "generated_version"
+
+
+# A paid result that is sound and could not be put in the history: another version came first,
+# or the store stayed away longer than it was waited for (acs_workspace_http._finished_late).
+NOT_SAVED = ("STALE_REVISION", "STORE_UNAVAILABLE")
 
 
 class GeneratedVersionConflict(PlanError):
@@ -110,6 +116,13 @@ def generated_version(row):
 
 def adoption_marker(job_id):
     return "task:" + job_id
+
+
+def saved_by(ws, job_id, *marks):
+    """The version a job left in this project, by the mark its note ends with, whatever became
+    of the job's own answer; or None. ``marks``: others that count, the latest version wins."""
+    marks = (adoption_marker(job_id), *marks)
+    return next((r["revision_id"] for r in reversed(list(ws.history())) if (r.get("note") or "").endswith(marks)), None)
 
 
 def spent_text(calls):
@@ -237,11 +250,11 @@ def rooms_exceed_message(preflight):
     """FB-07 (D3-16): a warehouse whose confirmed room minima exceed its building area, in
     the owner's words: each room and its area, their total, the building's area, what to
     change. brief-program.mjs (roomsExceedMessage) says the same on the page, for free."""
-    from acs_design_library import ROLE_LABELS
+    from acs_storey_names import role_label
     import re
     named = []
     for role, area in (preflight.get("rooms") or [])[:12]:
-        words = role if re.search(r"[\u0600-\u06FF]", role) else ROLE_LABELS.get(role.lower(), "«%s»" % role[:40])
+        words = role if re.search(r"[\u0600-\u06FF]", role) else role_label(role) or "«%s»" % role[:40]
         named.append("%s %s" % (words, _m2(area)))
     return ("مجموع أقل مساحات الغرف التي أكدتها في المستودع (%s) هو %s، وهو أكبر من مساحة المبنى المستهدفة %s. "
             "قلّل مساحة غرفة أو أكثر، أو كبّر مساحة المبنى، ثم أعد المحاولة؛ لن يصغّر ACS غرفة أكدتها دون "
@@ -260,9 +273,9 @@ def geometry_failure_message(code):
                                                     "أدخل مساحة مبنى أصغر أو موقعًا أكبر؛ لن يخترع ACS ارتدادات أو أبعادًا تنظيمية.",
         "WAREHOUSE_BUILDING_TARGET_INFEASIBLE":"مساحة المبنى المستهدفة أكبر من المساحة المتاحة في الموقع بعدد الأدوار المؤكد. "
                                                "عدّل مساحة المبنى أو أبعاد الموقع أو عدد الأدوار ثم أعد المحاولة.",
-        "ACS_TIMEOUT":"انتهت مهلة المعالجة وحالة الطلب لدى المزود غير مؤكدة. احتُفظ بالمراحل؛ لن يبدأ استدعاء مكرر تلقائيًا.",
+        "ACS_TIMEOUT":"انتهت مهلة المعالجة وحالة الطلب لدى المزود غير مؤكدة. لن يبدأ استدعاء مكرر تلقائيًا.",
         "ACS_UPSTREAM_TIMEOUT":"تأخر رد خدمة التوليد وحالة الطلب لدى المزود غير مؤكدة. لم يُعَد إرسال الطلب تلقائيًا.",
-        "ACS_UPSTREAM_CONNECTION":"انقطع اتصال خدمة التوليد وحالة الطلب غير مؤكدة. احتُفظ بالمراحل دون إعادة مدفوعة تلقائية.",
+        "ACS_UPSTREAM_CONNECTION":"انقطع اتصال خدمة التوليد وحالة الطلب غير مؤكدة. لم يُعَد إرسال الطلب تلقائيًا.",
         "GENERATION_WORKER_FAILED":"تعذّر إكمال الطلب بسبب خطأ داخلي في الخادم. يمكنك إرساله مرة أخرى.",
         "PROVIDER_OUTCOME_UNKNOWN":"توقفت متابعة المهمة أو أُلغيت. لا يمكن الجزم بأن المزود لم ينفذها؛ لم تُعَد تلقائيًا، ولا تسمح هذه الحالة باستئناف مكرر.",
         # D4-05 (FB-24): the job route says more (acs_workspace_http._restart_message).
@@ -277,12 +290,12 @@ def geometry_failure_message(code):
         "CONTEXT_DETAILS_PROVENANCE_INVALID":"تعذّر التحقق من مصدر التفاصيل الافتراضية؛ لم تُحفظ المحاولة. راجع بيانات المصدر قبل بدء طلب جديد.",
         "RESIDENTIAL_SHELL_ONLY":"المقترح لم يفصل الشقق إلى غرف داخلية. أعد المحاولة مع برنامج الغرف المختار.",
         "RESIDENTIAL_CORE_MISSING":"لم يكتمل اتصال الدرج بين الأدوار في المقترح.",
-        "PLAN_DETAIL_INCOMPLETE":"لم يكتمل تفصيل الفتحات. استأنف من آخر مجموعة محفوظة.",
-        "PLAN_LAYOUT_INCOMPLETE":"لم يكتمل توزيع الغرف بعد محاولة التصحيح. راجع البرنامج والمساحة، أو استأنف بما بقي من طلبات الذكاء الاصطناعي.",
+        "PLAN_DETAIL_INCOMPLETE":"لم يكتمل تفصيل الفتحات.",
+        "PLAN_LAYOUT_INCOMPLETE":"لم يكتمل توزيع الغرف بعد محاولة التصحيح. راجع البرنامج والمساحة.",
         "PLAN_SOURCE_READ_MALFORMED":"لم يُعد الذكاء الاصطناعي قراءة صالحة للمخطط حتى بعد إعادة واحدة. لم تُحفظ نسخة، والملف محفوظ؛ أعد القراءة لاحقًا.",
         "PLAN_SOURCE_GEOMETRY_INCOMPLETE":"تعذّر استخراج حدود الغرف دون تداخل بعد مراجعة الصورة. راجع وضوح الصفحة والأبعاد المرجعية ثم أعد القراءة؛ الملف الأصلي محفوظ ولم يُعد ترتيب غرفه تلقائيًا.",
         NEEDS_REPAIR_CODE:NEEDS_REPAIR_MESSAGE,
-        CONFLICT_CODE:"حُفظ تعديل أحدث أثناء التوليد، فاحتفظنا بالنسخة المولّدة منفصلة دون أن تستبدل تعديلك. اختر ما تريد اعتماده؛ الخيار الآخر يبقى محفوظًا، ولن يُحسب توليد جديد.",
+        CONFLICT_CODE:"حُفظت نسخة أحدث بينما كان طلبك يعمل، فاحتفظنا بنتيجته منفصلة ولم نضعها فوقها. اختر ما تريده منهما؛ الآخر يبقى محفوظًا، ولن يُحسب طلب جديد.",
         "STALE_REVISION":"تغيّرت النسخة الحالية أثناء العملية، فلم تُحفظ نتيجتها فوق النسخة الأحدث. افتح آخر نسخة؛ لن يُعاد الطلب تلقائيًا.",
         "OPENING_IDENTITY_INVALID":"بعض أبواب أو نوافذ هذه النسخة بلا معرّف صالح، فلم يبدأ التعديل ولم يُرسل أي طلب إلى الذكاء الاصطناعي. نسختك بقيت كما هي.",
     }
@@ -299,10 +312,8 @@ def geometry_failure_message(code):
         # The provider account's usage limit or credit (live 2026-11-29): on our
         # side, the team alerted, nothing charged. Never the provider's words.
         return E.OPERATOR_PAUSE_AR
-    if code in {"ACS_NOT_CONFIGURED","ACS_UPSTREAM_RATE_LIMIT","ACS_UPSTREAM_UNAVAILABLE","ACS_UPSTREAM_AUTH"}:
-        return "خدمة التوليد غير متاحة حاليًا. احتُفظ بالمراحل التي اكتملت؛ حاول لاحقًا."
     if code == "ACS_PROVIDER_BUDGET_EXHAUSTED":
-        return "استُعملت كل طلبات الذكاء الاصطناعي المسموح بها لهذا التوليد قبل أن يكتمل المخطط. استأنف المراحل المحفوظة، أو راجع طلبك قبل محاولة جديدة."
+        return "استُعملت كل طلبات الذكاء الاصطناعي المسموح بها لهذا التوليد قبل أن يكتمل المخطط."
     if code == "INVALID_GEOMETRY":
         # Launch test round 4 (L4-3): never «القديمة» (it was seconds old), and a way on.
         return ("لم يجتز المخطط الناتج فحص الهندسة (غرف متداخلة، أو خارج حدود الأرض، أو بمقاسات غير صالحة)، "
@@ -332,7 +343,7 @@ def plan_openings(model):
     line per door, at its pitch, as the sheets draw it. An outside door named as an
     emergency exit carries ``exit`` and the side it opens to (C-3), so the page
     labels it «مخرج طوارئ» as the sheets do."""
-    from acs_plan_drafting import exit_outward, is_emergency_exit
+    from acs_storey_geometry import exit_outward, is_emergency_exit
     import acs_room_shape as RS
     def finite(v):
         return type(v) in (int, float) and math.isfinite(v)
@@ -358,7 +369,7 @@ def plan_openings(model):
                     if kind == "doors" and is_emergency_exit(opening):
                         a, b = (row["line"][0], row["line"][2]) if edge in {"N", "S"} else (row["line"][1], row["line"][3])
                         fixed = row["line"][1] if edge in {"N", "S"} else row["line"][0]
-                        outward = exit_outward(rooms, "x" if edge in {"N", "S"} else "z", fixed, a, b, opening)
+                        outward = exit_outward(rooms, "x" if edge in {"N", "S"} else "z", fixed, a, b, opening, level["index"])
                         if outward is not None:
                             row.update({"exit": True, "outward": outward})
                     openings.append(row)
@@ -1321,6 +1332,30 @@ def job_command(command):
     return chat_command(command) if command.get("action") == "chat_edit" else generation_command(command)
 
 
+def read_words(command):
+    """CPU worker (acs_cpu_pool «read_words»): one command that carries the customer's own words,
+    read and checked. Its readers take a second or more of a long description, and the server has one
+    event loop: audit 25-12, one description of 20,000 characters kept every other customer waiting
+    14 seconds. {"command"} is the checked command, or {"rows", "doubts"} for the free listing;
+    a refusal comes back as data, {"error"}, since an exception does not cross the process."""
+    try:
+        action = command.get("action")
+        if action == "design_rows":
+            import acs_designer_workspace as DESIGNER
+            doubts = []
+            rows = DESIGNER.held_rows(command, doubts)
+            return {"rows": rows, "doubts": [text for _, text in doubts]}
+        if action == "design":
+            import acs_designer_workspace as DESIGNER
+            return {"command": DESIGNER.design_command(command)}
+        if action == "read_brief":
+            import acs_brief_reader as BRIEF
+            return {"command": BRIEF.read_command(command)}
+        return {"command": job_command(command)}
+    except PlanError as exc:
+        return {"error": {"code": exc.code, "message": str(exc)}}
+
+
 def budgeted_chat_candidate(building, notes, max_provider_calls):
     from acs_plan_chat_job import generate_chat_candidate
     from acs_provider_budget import limited
@@ -1345,28 +1380,61 @@ def refuse_closed_head(ws):
         raise PlanError("TRIAL_TYPE_CLOSED", TS.edit_message(type_id))
 
 
+def refuse_locked_head(ws):
+    """A new design draws the whole building again, so it cannot keep a locked room as it is and
+    its version would be refused after the request was paid for. Said before anything starts."""
+    get = getattr(ws, "get", None)
+    head = get(ws.head) if ws.head is not None and get else None
+    locked = getattr(head, "locked_rooms", ())
+    if not locked:
+        return
+    from acs_storey_names import floors_text, said_name
+    rooms = []
+    for template, room_id in locked:
+        at = [lv.get("index") for lv in head.model.get("levels") or [] if lv.get("template") == template]
+        room = next((r for r in head.model["floors"][template]["rooms"] if r.get("id") == room_id), {})
+        rooms.append("«%s»%s" % (said_name(room) or "غرفة", " (%s)" % floors_text(at) if at else ""))
+    more = " و%d غيرها" % (len(rooms) - 4) if len(rooms) > 4 else ""
+    raise PlanError("LOCK_VIOLATION", "التصميم الجديد يرسم المبنى كله من أوله، وفي نسختك المفتوحة مقفل: %s%s. "
+                    "ألغِ القفل أولًا ثم ابدأ، أو اكتب ما تريد تغييره في «تعديل بالكتابة» فيبقى المقفل كما هو. "
+                    "لم يبدأ شيء ولم يُحتسب عليك شيء." % ("، ".join(rooms[:4]), more))
+
+
 def chat_and_save(store, project_id, actor_id, command, *, on_progress=None):
     command = chat_command(command)
-    refuse_closed_head(workspace(store, project_id, actor_id))   # FB-01, before the paid edit
+    ws = workspace(store, project_id, actor_id)
+    refuse_closed_head(ws)                        # FB-01, before the paid edit
     from acs_plan_chat_orchestration import execute_isolated_persisted_chat_edit
     from acs_generation_job import default_runner
+    import acs_self_heal as SH
     runner = default_runner()
+
+    paid = {}
 
     class BudgetRunner:
         def run(self, target, kwargs, **controls):
             if on_progress:
                 controls["on_progress"] = on_progress
             controls["job_id"] = command["job_id"]    # on every AI log event of the edit (FB-03)
-            return runner.run("acs_workspace_service:budgeted_chat_candidate", {
+            reply = SH.reset(runner.run("acs_workspace_service:budgeted_chat_candidate", {
                 "building": kwargs["building"], "notes": kwargs["notes"],
                 "max_provider_calls": command["max_provider_calls"],
-            }, **controls)
+            }, **controls))
+            # A wall a few centimetres off its line is put back, as in a new design (_put_right).
+            paid["building"] = SH.record("slip", reply, _on_line(reply, ws.get(ws.head).locked_rooms))
+            store.patience_s = PATIENCE_S             # paid for: from here the store is waited for
+            return paid["building"]
 
     notes = json.loads(canonical(command["notes"]))
-    notes[-1]["text"] += "\nمعرّف متابعة التعديل: task:" + command["job_id"]
-    result = execute_isolated_persisted_chat_edit(store, project_id, {
-        "action": "chat_edit", "expected_head": command["expected_head"], "notes": notes,
-    }, actor_id=actor_id, verifier=existing_geometry_verifier, runner=BudgetRunner(), after_admit=_chat_gate)
+    notes[-1]["text"] += "\nمعرّف متابعة التعديل: " + adoption_marker(command["job_id"])
+    try:
+        result = execute_isolated_persisted_chat_edit(store, project_id, {
+            "action": "chat_edit", "expected_head": command["expected_head"], "notes": notes,
+        }, actor_id=actor_id, verifier=existing_geometry_verifier, runner=BudgetRunner(), after_admit=_chat_gate)
+    except PlanError as exc:
+        if exc.code not in NOT_SAVED or not isinstance(paid.get("building"), dict):
+            raise
+        raise GeneratedVersionConflict(paid["building"], None) from None
     return result["revision_id"]
 
 
@@ -1380,10 +1448,12 @@ def _chat_gate(ws, expected, result):
         return result
     requirements = json.loads(revision.requirements_json)
     model = revision.model
-    if SH.rows(model):
+    carried = SH.rows(ws.get(expected).model)
+    own = [r for r in SH.rows(model) if r.get("step") == "slip" and r not in carried]
+    if SH.rows(model) != own:
         # A record carried from the head (or written by the provider) is not this version's.
         ws.withdraw(revision.id)
-        revision = ws.propose(SH.reset(model), brief=revision.brief, requirements=requirements,
+        revision = ws.propose(SH.stamp(SH.reset(model), own), brief=revision.brief, requirements=requirements,
                               expected_head=expected, note=revision.note)
     edited = tuple(sorted({(c["template"], c["room_id"]) for c in SH.changes(ws.get(expected).model, model)
                            if isinstance(c.get("template"), str) and isinstance(c.get("room_id"), str)}))
@@ -1571,7 +1641,14 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                     # it would draw identical floors. This one fits each floor's
                     # own program or names the floor it could not fit.
                     from acs_floor_layout import propose as propose_floors
-                    fallback = propose_floors(floor_program, brief, requirements, rules)
+                    try:
+                        fallback = propose_floors(floor_program, brief, requirements, rules)
+                    except PlanError:
+                        # The paid layout, kept below as a draft that names what it lacks, is worth
+                        # more than the name of a floor the free fallback could not fit.
+                        if not isinstance(unmet_layout, dict) and not getattr(exc, "openings_drawn", False):
+                            raise
+                        fallback = None
                 elif rules is None:
                     from acs_residential_layout import propose
                     fallback = propose(brief, requirements)
@@ -1782,13 +1859,10 @@ def correctable(revision, report, judgement=None):
                 for f in word_findings(revision, blocking) if f["message"] not in said]
     for issue in blocking:
         code = str(issue.get("code") or "")[:80]
-        words = str(issue.get("message") or GEOMETRY_MESSAGES.get(code) or "").strip()
+        words = finding_words(issue)
         if not words or issue.get("requirement_id") or isinstance(issue.get("accept"), str) \
                 or code.startswith(("SITE_", "GATE_", "PLOT_PARKING")):
             continue
-        path = issue.get("path")
-        if not issue.get("message") and isinstance(path, list):     # [template, room, the other room]
-            words += " (%s)" % "، ".join(str(p) for p in path)
         out.append({"code": code, "room_ref": issue.get("room_ref"), "message": words})
     return out
 
@@ -1820,6 +1894,11 @@ def blocking_list(revision, report, every=False):
             and designed_value(model, row.get("metric"), row, revision.brief) is not None)
         out.append({"code": code, "message": message, **({"decision": True} if decision else {})})
     return out if every else shown_blocking(out)
+
+
+def only_decisions(every):
+    """Is all that blocks this plan waiting for the owner's yes (blocking_list, every=True)?"""
+    return bool(every) and all(item.get("decision") for item in every)
 
 
 def shown_blocking(items):
@@ -1870,10 +1949,106 @@ def _no_worse(after, before):
     return all(n <= b.get(code, 0) for code, n in a.items())
 
 
-def _admissible(ws, revision):
-    issues, _ = _geometry(revision.model)
+def _geometry_stops(model):
+    """What the drawing's own rules refuse in ``model``. Warehouse Design Options are allowed
+    to reach read-only 2D review while vertical engineering facts remain explicitly unknown:
+    only those three unknowns are deferred; every other defect is listed."""
     from warehouse_vertical_stage_gate import draft_geometry_admission
-    if draft_geometry_admission(revision.model, issues)["blocking"]:
+    return draft_geometry_admission(model, _geometry(model)[0])["blocking"]
+
+
+def _on_line(model, locked):
+    """``model`` with its slips closed (close_slips): itself when it has none, or when it is not
+    a plan at all, which its own check then says."""
+    from acs_residential_generation import close_slips
+    try:
+        return close_slips(model, fixed=set(map(tuple, locked))) or model
+    except Exception:                               # noqa: BLE001
+        return model
+
+
+def _put_right(ws, revision, stops, proposed, correct, locked):
+    """A new plan whose rooms cross each other or the land's edge, put right before it is
+    refused for it (audit 25 Dec 2026: one wall 2 mm over the next room threw away a paid
+    design): a slip goes back to its line, whatever the rooms are (close_slips); anything more
+    is the design's one correction (``correct``); what that leaves is trimmed up to the
+    generator's own limit, and the review then says what a room lost. Each change is a row of
+    the version's record.
+    Returns (revision, what still stops it, the correction when it was not spent)."""
+    import acs_design_correct as CORRECT
+    import acs_self_heal as SH
+    from acs_plan_bridge import _reject_provider_authority_changes
+    from acs_residential_generation import _trim_overlaps
+    fixed = set(map(tuple, locked))
+
+    def attempt(step, build):
+        nonlocal revision, stops
+        try:
+            before = revision.model
+            model = build(before)
+            if model is None or model is before:
+                return
+            _reject_provider_authority_changes(before, model)
+            model = carry_roof_for_admission(before, SH.record(step, before, model))
+        except Exception as exc:                    # noqa: BLE001 - the plan stands as it was
+            _repair_refused(exc)
+            return
+        first = ws.withdraw(revision.id)
+        try:
+            trial = proposed(model)
+            left = _geometry_stops(trial.model)
+            if len(left) < len(stops):
+                revision, stops = trial, left
+                return
+        except Exception as exc:                    # noqa: BLE001 - e.g. a locked room: as it was
+            _repair_refused(exc)
+        if ws.head != first.parent_id:
+            ws.withdraw(ws.head)
+        ws.restore(first)
+
+    def trimmed(model):
+        out = model
+        for issue in stops:                         # one that cannot be trimmed leaves the others theirs
+            if issue.get("code") == "ROOM_OVERLAP":
+                out = _trim_overlaps(out, [tuple(issue["path"][:3])], fixed=fixed) or out
+        return out
+
+    attempt("slip", lambda model: _on_line(model, locked))
+    if stops and correct is not None:
+        findings = [{"code": str(i.get("code"))[:80], "room_ref": _stop_room(i), "message": finding_words(i)}
+                    for i in stops if finding_words(i)]
+        if findings:
+            attempt(CORRECT.STEP, lambda model: correct(model, findings))
+            correct = None
+    if stops:
+        attempt("overlap", trimmed)
+    return revision, stops, correct
+
+
+def _repair_refused(exc):
+    from acs_logging import LOG
+    LOG.warn("design_geometry_repair_refused", cause=type(exc).__name__, error_code=str(getattr(exc, "code", ""))[:80])
+
+
+def _stop_room(issue):
+    """[layout, room] of a drawing rule's finding, or None."""
+    path = issue.get("path")
+    if isinstance(path, list):
+        return path[:2] if len(path) >= 2 else None
+    parts = str(path or "").split("/")              # /floors/<layout>/rooms/<room>
+    return [parts[2], parts[4]] if len(parts) >= 5 and parts[1] == "floors" else None
+
+
+def finding_words(issue):
+    """A finding in the review's words, with the rooms a drawing rule names by id."""
+    words = str(issue.get("message") or GEOMETRY_MESSAGES.get(str(issue.get("code") or "")) or "").strip()
+    if words and not issue.get("message") and isinstance(issue.get("path"), list):     # [template, room, the other room]
+        words += " (%s)" % "، ".join(str(p) for p in issue["path"])
+    return words
+
+
+def _admissible(ws, revision):
+    if _geometry_stops(revision.model):
         return False
     _view_result(ws, "generate", revision.id)
     return True
@@ -2104,6 +2279,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
     from acs_generation_job import WORKSPACE_JOB_TIMEOUT_S
     controls["timeout_s"] = WORKSPACE_JOB_TIMEOUT_S
     result = runner.run(target, kwargs, request_id=command["job_id"], job_id=command["job_id"], **controls)
+    store.patience_s = PATIENCE_S     # paid for: from here the store is waited for
     if not isinstance(result, dict) or not isinstance(result.get("building"), dict):
         raise PlanError("INVALID_PLAN", "لم يعد المزود بمخطط صالح.")
     from acs_plan_bridge import _reject_provider_authority_changes
@@ -2117,11 +2293,6 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
         from acs_self_heal import reset
         reset(result["building"])       # FB-35: a reading of his file brings no record of repairs
     proposal = json.loads(canonical(result["building"]))
-    # Re-read after provider work, then append with compare-and-swap. Existing
-    # locks apply to every new option, and an approved baseline remains unchanged.
-    ws = workspace(store, project_id, actor_id)
-    if ws.head != expected:
-        raise GeneratedVersionConflict(proposal, ws.head)
     # FB-15: a quick generation is reviewed in full before it is saved, given the free
     # repairs while it blocks, and ends «needs repair» when it still does. FB-35: a plan
     # read from the owner's file is his drawing: the same free repairs are proposed to him
@@ -2129,12 +2300,16 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
     # draft with its review; it never ends «needs repair».
     gate = {}
     try:
+        # Re-read after provider work, then append with compare-and-swap. Existing
+        # locks apply to every new option, and an approved baseline remains unchanged.
+        ws = workspace(store, project_id, actor_id)
+        if ws.head != expected:
+            raise GeneratedVersionConflict(proposal, ws.head)
         revision_id = _admit_generated(store, project_id, actor_id, command, result["building"], ws,
                                        source_receipt=source_receipt, on_progress=on_progress,
-                                       note=("مقروء من ملفك" if command.get("source_id") else "البديل " + command["option"])
-                                       + " · " + adoption_marker(command["job_id"]), gate=gate)
+                                       note=_generated_note(command) + " · " + adoption_marker(command["job_id"]), gate=gate)
     except PlanError as exc:
-        if exc.code != "STALE_REVISION":
+        if exc.code not in NOT_SAVED:
             raise
         # The head moved between the re-read and the compare-and-swap append.
         raise GeneratedVersionConflict(proposal, None) from None
@@ -2256,17 +2431,24 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         # the stairs and the shapes above are ACS's own, not an edit of the layout).
         from acs_plan_review import layout_digest
         unmet["layout"] = layout_digest(result["building"])
-    revision = ws.propose(result["building"], brief=command["brief"], requirements=requirements,
-                          expected_head=expected, note=note)
-    issues, _ = _geometry(revision.model)
-    # Warehouse Design Options are allowed to reach read-only 2D review while
-    # vertical engineering facts remain explicitly unknown. Only those three
-    # unknowns are deferred; every horizontal/canonical defect remains blocking.
-    from warehouse_vertical_stage_gate import draft_geometry_admission
-    admission = draft_geometry_admission(revision.model, issues)
-    if admission["blocking"]:
+    proposed = lambda model: ws.propose(model, brief=command["brief"], requirements=requirements,
+                                        expected_head=expected, note=note)
+    if correct is not None:
+        # The correction he paid for is a drawing of the service's as well: its slips are closed
+        # before it is weighed, or a wall 2 mm off would lose him all of it.
+        answered = correct
+
+        def correct(model, findings):
+            answer = answered(model, findings)
+            return answer and _on_line(answer, _head.locked_rooms if _head is not None else ())
+    revision = proposed(result["building"])
+    stops = _geometry_stops(revision.model)
+    if stops and not command.get("source_id") and not source_receipt:   # his own drawing is not changed
+        revision, stops, correct = _put_right(ws, revision, stops, proposed, correct,
+                                              _head.locked_rooms if _head is not None else ())
+    if stops:
         # First blocking category in the canonical validator's deterministic order.
-        reason = admission["blocking"][0].get("code")
+        reason = stops[0].get("code")
         code = "PLAN_GEOMETRY_" + reason if reason in GEOMETRY_MESSAGES else "INVALID_GEOMETRY"
         raise PlanError(code, geometry_failure_message(code))
     _view_result(ws, "generate", revision.id)  # stage-aware 2D projection admission before write
@@ -2300,7 +2482,7 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         # Only the owner's decisions left (a proposed size he accepts in the review, a room
         # he may accept as it is): the version is saved for his yes, as the clear-size rule
         # asks; it is not a plan that needs repair.
-        gate["decisions_only"] = bool(every) and all(i.get("decision") for i in every)
+        gate["decisions_only"] = only_decisions(every)
         gate["codes"] = sorted({str(i.get("code")) for i in blocking})
         if unchanged is not None and unchanged(revision):
             return None     # FB-35: repaired, it repeats the head (a re-import of the same design)
@@ -2364,8 +2546,27 @@ def admit_prior_reading(store, project_id, actor_id, command, prior, *, note, re
     return revision.id
 
 
+def _admit_kept_edit(store, project_id, actor_id, row, building, ws, said):
+    """A written edit's kept result saved on ``ws.head`` with the admission, the free repairs and
+    the review an edit always gets. No provider request."""
+    from acs_plan_commands import admit_plan_chat_candidate
+    expected = ws.head
+    notes = json.loads(canonical(row["resume_command"].get("notes") or [{"text": said}]))
+    notes[-1]["text"] += "\n" + said + " · " + adoption_marker(row["id"])
+    _chat_gate(ws, expected, admit_plan_chat_candidate(
+        ws, {"action": "chat_edit", "expected_head": expected, "notes": notes},
+        actor_id=actor_id, candidate=json.loads(canonical(building))))
+    store.save_revision(project_id, actor_id=actor_id, revision=ws.get(ws.head), expected_head=expected)
+    return ws.head
+
+
+def _generated_note(command):
+    return "مقروء من ملفك" if command.get("source_id") else "البديل " + command["option"]
+
+
 def adopt_generated_version(store, project_id, actor_id, row, expected_head):
-    """Owner's explicit choice: append a kept generated version on top of the current head.
+    """Owner's explicit choice: append a kept result (a quick generation's or a written edit's)
+    on top of the current head.
 
     No provider request and no quota: the version was paid for by its job. The
     current head (for example the owner's manual edit) stays in history and can
@@ -2375,16 +2576,19 @@ def adopt_generated_version(store, project_id, actor_id, row, expected_head):
     """
     kept = generated_version(row)
     original = row.get("resume_command") if isinstance(row.get("resume_command"), dict) else None
-    if kept is None or original is None or original.get("action") != "generate":
-        raise PlanError("GENERATED_VERSION_NOT_FOUND", "لا توجد نسخة مولّدة محفوظة لهذه المهمة.")
-    command = generation_command(dict(original, expected_head=expected_head), kept=True)
+    if kept is None or original is None or original.get("action") not in ("generate", "chat_edit"):
+        raise PlanError("GENERATED_VERSION_NOT_FOUND", "لا توجد نتيجة محفوظة لهذا الطلب.")
     ws = workspace(store, project_id, actor_id)
-    marker = adoption_marker(row["id"])
-    for revision in ws.history():
-        if (revision.get("note") or "").endswith(marker):
-            return revision["revision_id"]
-    if expected_head is None or ws.head != expected_head:
+    saved = saved_by(ws, row["id"])
+    if saved:
+        return saved
+    if ws.head != expected_head:
         raise PlanError("STALE_REVISION", "تغيّرت النسخة الحالية. افتح آخر نسخة ثم اختر من جديد.")
+    newer = ws.head != row.get("expected_head")         # else only its save was late
+    if original["action"] == "chat_edit":
+        return _admit_kept_edit(store, project_id, actor_id, row, kept["building"], ws,
+                                "اعتماد نتيجة التعديل المكتوب بعد نسخة أحدث" if newer else "نتيجة التعديل المكتوب")
+    command = generation_command(dict(original, expected_head=expected_head), kept=True)
     from acs_plan_bridge import _reject_provider_authority_changes
     building = json.loads(canonical(kept["building"]))
     _reject_provider_authority_changes({}, building)
@@ -2394,7 +2598,8 @@ def adopt_generated_version(store, project_id, actor_id, row, expected_head):
         source_receipt = receipt(store, project_id, command)
     return _admit_generated(store, project_id, actor_id, command, building, ws, source_receipt=source_receipt,
                             on_progress=None,
-                            note="اعتماد النسخة المولّدة (البديل " + command["option"] + ") بعد تعديل أحدث · " + marker)
+                            note=("اعتماد النسخة المولّدة (%s) بعد تعديل أحدث" if newer else "%s") % _generated_note(command)
+                            + " · " + adoption_marker(row["id"]))
 
 
 def adopt_proposed_size(store, project_id, actor_id, row, expected_head):
@@ -2410,19 +2615,12 @@ def adopt_proposed_size(store, project_id, actor_id, row, expected_head):
     if kept is None or original is None or original.get("action") != "chat_edit":
         raise PlanError("PROPOSAL_NOT_FOUND", "لا يوجد مقاس مقترح محفوظ لهذا الطلب.")
     ws = workspace(store, project_id, actor_id)
-    marker = adoption_marker(row["id"])
-    for revision in ws.history():
-        if (revision.get("note") or "").endswith(marker):
-            return revision["revision_id"]
+    saved = saved_by(ws, row["id"])
+    if saved:
+        return saved
     if expected_head is None or ws.head != expected_head or row.get("expected_head") != expected_head:
         raise PlanError("STALE_REVISION", "تغيّرت النسخة منذ اقتُرح هذا المقاس. افتح آخر نسخة واطلب التعديل من جديد.")
-    from acs_plan_commands import admit_plan_chat_candidate
-    notes = json.loads(canonical(original.get("notes") or [{"text": "مقاس مقترح"}]))
-    notes[-1]["text"] += "\nمقاس مقترح وافق عليه المالك · " + marker
-    admit_plan_chat_candidate(ws, {"action": "chat_edit", "expected_head": expected_head, "notes": notes},
-                              actor_id=actor_id, candidate=json.loads(canonical(kept["building"])))
-    store.save_revision(project_id, actor_id=actor_id, revision=ws.get(ws.head), expected_head=expected_head)
-    return ws.head
+    return _admit_kept_edit(store, project_id, actor_id, row, kept["building"], ws, "مقاس مقترح وافق عليه المالك")
 
 
 def add_boundary(store, project_id, actor_id, command):
@@ -2475,9 +2673,7 @@ def add_boundary(store, project_id, actor_id, command):
     layout = site_tools.access_layout(site)
     if not layout.get("walls") or not layout.get("gates"):
         raise PlanError("INVALID_GEOMETRY", "لا يمكن حفظ سور مغلق دون فتحة واضحة على الحد.")
-    streets = site.get("streets")
-    fronts = {str(s.get("side") if isinstance(s, dict) else s).upper()[:1]
-              for s in streets} if isinstance(streets, list) else set()
+    fronts = set(site_tools.street_sides(site))
     for f in features:
         if not isinstance(f, dict) or f.get("kind") not in ("path","walkway","driveway","footpath","truck_court","apron"):
             continue

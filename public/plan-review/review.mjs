@@ -90,7 +90,7 @@ function showVersion() {
   for(const[k,v]of Object.entries(active.review.scopes))pair($('scopes'),scopeNames[k]||k,states[v]);
   // لا تتحول محاذاة النوى أو هندستها الممثلة إلى ادعاء بأن الانتقال الفعلي متحقق.
   // الدرج المرسوم بين الأدوار بكلمات المراجعة داخل التطبيق نفسها (core/plan-labels.mjs).
-  const drawn=stairsDrawn(active);if(drawn)pair($('scopes'),STAIR_ROW,stairLinks(active).map(stairText).join('\n'));
+  const drawn=stairsDrawn(active);if(drawn)pair($('scopes'),STAIR_ROW,stairLinks(active).map(l=>stairText(l,active.projections)).join('\n'));
   const traversal=drawn?STAIR_WALK_DRAWN:'غير متحقق — '+stairWalkReason(active.review.coverage?.vertical_circulation?.geometry==='MISSING');
   pair($('scopes'),'المشي/الانتقال الفعلي بين الأدوار',traversal);
   if(!active.review.issues.length)node('li','لا توجد ملاحظات مسجلة في الملف. لا يُعد ذلك اعتمادًا.', $('issues'));

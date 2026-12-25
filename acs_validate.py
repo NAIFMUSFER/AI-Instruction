@@ -21,6 +21,7 @@
 # =============================================================================
 
 import acs_room_shape as RS   # bays and chamfers; standard library only, like this file
+from acs_geometry_contract import court
 
 MIN_ROOM_AREA = 1.0        # م² — أصغر من ذلك غالباً خطأ
 SPLIT_AREA = 30.0          # م² — حيّز أكبر من هذا يجب تفتيته لغرف (سكني فقط)
@@ -68,19 +69,17 @@ def _enclosed(r):
 OPEN_AIR_ROLES = ("terrace", "balcony", "roof_terrace")
 # Covered open spaces at ground level (a porch on columns under an upper room).
 PORCH_ROLES = ("porch", "portico", "canopy")
-# A court or light well inside the building, open to the sky («فناء», «منور»).
-# Live 2026-12-07: a designer's 2 x 3.8 m light well, onto which both flats'
-# kitchens and en-suites open their only windows, was left out of building.json
-# and blocked approval as a void no room covers; named as a room it was blocked
-# again, for having no door and for the windows onto it. Windows onto it look
-# outdoors, and it needs no door (acs_residential_access.OPEN_AIR_ROLES).
-COURT_ROLES = ("courtyard", "light_well")
 
 
 def _open_air(r):
     """A terrace, a balcony, a court or a light well: open to the sky whatever
-    parapets or walls it lists."""
-    return str(r.get("role") or "").lower() in OPEN_AIR_ROLES + COURT_ROLES
+    parapets or walls it lists.
+    Live 2026-12-07: a designer's 2 x 3.8 m light well, onto which both flats'
+    kitchens and en-suites open their only windows, was left out of building.json
+    and blocked approval as a void no room covers; named as a room it was blocked
+    again, for having no door and for the windows onto it. Windows onto it look
+    outdoors, and it needs no door (acs_residential_access.OPEN_AIR_ROLES)."""
+    return str(r.get("role") or "").lower() in OPEN_AIR_ROLES or court(r)
 
 
 def _is_open_zone(r):
@@ -500,7 +499,7 @@ def review_building(b):
             # room) is outdoors: no wall to hang a door in, no room to light.
             outdoor = tmpl in roof_only_templates or _is_outdoor(rid) or (
                 not _enclosed(r) and str(r.get("role") or "").lower() in PORCH_ROLES) \
-                or str(r.get("role") or "").lower() in COURT_ROLES
+                or court(r)
 
             # باب لكل غرفة داخلية (عدا الأسوار والمواقف والمناطق المفتوحة)
             if not strict and not _has_door(r) and not outdoor and not openz \

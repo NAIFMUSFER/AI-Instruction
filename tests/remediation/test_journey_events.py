@@ -633,12 +633,12 @@ class Privacy(unittest.TestCase):
         page = (ROOT / "public/privacy.html").read_text(encoding="utf-8")
         arabic, english = page.split('<section class="card en"', 1)
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", arabic))
-        for words in ("خطوات استخدام مجهولة", "بدء الوصف، ورؤية المعاينة، ورسم المخطط، والحفظ، والإخفاق",
+        for words in ("خطوات الاستخدام", "للزائر بلا حساب مجهولة، أما بعد دخولك فيُحفظ معها حسابك", "بدء الوصف، ورؤية المعاينة، ورسم المخطط، والحفظ، والإخفاق",
                       "لا عند أي طرف ثالث", "لا يُحفظ معها نصّ وصفك", "180 يومًا", "30 يومًا",
                       "Do Not Track", "Global Privacy Control"):
             self.assertIn(words, text)
         en = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", english))
-        for words in ("Anonymous usage steps", "no third party", "180 days", "30 days", "Do Not Track", "Global Privacy Control"):
+        for words in ("Usage steps", "anonymous for a visitor without an account", "no third party", "180 days", "30 days", "Do Not Track", "Global Privacy Control"):
             self.assertIn(words, en)
         self.assertEqual(J.MAX_EVENTS, 20)
         sql = (ROOT / J.MIGRATION).read_text(encoding="utf-8")

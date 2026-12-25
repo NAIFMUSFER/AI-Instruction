@@ -24,6 +24,16 @@ function stairShapeValid(model){
   }
   return model.levels.every(stairDict);
 }
+// What a room's role calls a stair or a lift, and an element's words a lift: the twins of
+// acs_geometry_contract (stair_room, lift_room, lift_thing), compared in test_plain_facts.py.
+function coreWord(room){
+  const words=String(room?.role??'').trim().toLowerCase().replace(/[- ]/g,'_').split('_').filter(w=>w&&!/^\d+$/.test(w));
+  while(words.length>1&&['core','shaft','room'].includes(words.at(-1)))words.pop();
+  return words.at(-1)||'';
+}
+const stairRoom=room=>['stairs','stair','staircase','stairwell'].includes(coreWord(room));
+const liftRoom=room=>['elevator','lift'].includes(coreWord(room));
+const liftThing=words=>/(?<![a-z])(?:elevator|lift)|مصعد/.test(words);
 function stairObject(obj){return stairDict(obj)&&['stair','درج','سلم'].some(word=>String(obj.kind||obj.name||'').toLowerCase().includes(word));}
 function validateStairForms(model){
   for(const floor of Object.values(model.floors))for(const room of floor.rooms)for(const obj of room.objects||[])if(stairObject(obj)&&Object.hasOwn(obj,'form')&&obj.form!=='u_return')stairError('STAIR_FORM_UNSUPPORTED');
@@ -102,7 +112,7 @@ function stairConnections(model){
     if(!stairDict(obj)||obj.form!=='u_return')continue;
     const geometry=resolveStairGeometry(obj),s=obj.stair,target=byIndex.get(s.target_level_index);
     if(s.source_level_index!==level.index||Math.abs(s.source_elevation_m-elev)>STAIR_EPS||!target||Math.abs(target[1]-s.target_elevation_m)>STAIR_EPS||position+1>=levels.length||levels[position+1][0].index!==target[0].index)stairError('STAIR_CONNECTION_STALE');
-    const candidates=(model.floors[target[0].template].rooms||[]).filter(r=>r.core_id&&r.core_id===room.core_id&&['stair','stairs'].includes(r.role));
+    const candidates=(model.floors[target[0].template].rooms||[]).filter(r=>r.core_id&&r.core_id===room.core_id&&stairRoom(r));
     if(candidates.length!==1||JSON.stringify(candidates[0].rect)!==JSON.stringify(room.rect))stairError('STAIR_CORE_ALIGNMENT_CHANGED');
     const rc=room.rect,wall=model.wall_t;
     if(!Array.isArray(rc)||rc.length!==4||rc.some(v=>!stairNumber(v))||!stairNumber(wall)||wall<=0)stairError('STAIR_CORE_DIMENSION_NOT_SPECIFIED');
@@ -114,7 +124,7 @@ function stairConnections(model){
   }
   return out;
 }
-function stairCores(model,level){return (model.floors[level.template].rooms||[]).filter(r=>['stair','stairs'].includes(r.role));}
+function stairCores(model,level){return (model.floors[level.template].rooms||[]).filter(stairRoom);}
 function stairRoomMappingsEqual(a,b){
   return Array.isArray(b)&&a.length===b.length&&a.every((row,i)=>stairDict(b[i])&&Object.keys(b[i]).length===2&&Object.hasOwn(b[i],'id')&&Object.hasOwn(b[i],'role')&&row.id===b[i].id&&row.role===b[i].role);
 }
@@ -158,7 +168,7 @@ function stairStringBytes(value){
 }
 function stairResourceLimited(model,levels){
   const physicalRooms=levels.reduce((sum,[level])=>sum+model.floors[level.template].rooms.length,0);
-  const cores=model.floors[levels[0][0].template].rooms.filter(room=>['stair','stairs'].includes(room.role)).length;
+  const cores=model.floors[levels[0][0].template].rooms.filter(stairRoom).length;
   const prospective=cores*(levels.length-1);if(prospective===0)return false;
   if(physicalRooms>STAIR_MAX_ROOM_INSTANCES||prospective>STAIR_MAX_CONNECTIONS)return true;
   let nodes=0,textSize=0;const stack=[[model,0]];
@@ -319,7 +329,7 @@ function withDefaultStairs(model,{shared=true}={}){
   if(!Object.hasOwn(out,'meta'))out.meta={};if(!stairDict(out.meta))return [model,null,'STAIR_MODEL_INVALID'];
   out.meta.acs_stairs=stairClone(report);return [out,report,null];
 }
-export { hasStairForms, hasUStairs, resolveStairGeometry, stairConnections, templateScopeAliases, validateStairReport, withDefaultStairs };
+export { hasStairForms, hasUStairs, liftRoom, liftThing, resolveStairGeometry, stairConnections, stairRoom, templateScopeAliases, validateStairReport, withDefaultStairs };
 
 const STAIR_SHA_K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
 0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,

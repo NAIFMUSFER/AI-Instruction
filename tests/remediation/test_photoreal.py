@@ -44,6 +44,7 @@ RENDER = "44444444-4444-4444-8444-444444444444"
 # render id is never admitted again; the page sends a new id with a new press.
 AGAIN = "44444444-4444-4444-8444-444444444445"
 KEY = "fal-test-key-not-real"
+SERVER_KEY = "synthetic-server-write-key-" + "0" * 16      # the server's own, never a member's
 REQUEST = "019a1b2c-3d4e-7f80-9a1b-2c3d4e5f6a7b"
 CDN = "https://v3b.fal.media/files/zebra/render.png"
 BASE = "https://hyheddnhndhcsugkaerx.supabase.co"
@@ -169,6 +170,13 @@ class Store:
                 assert payload == {}, "the caller names no account to leave out"
                 return {"account": self.own(self.actor, "image"), "albums": self.own(self.actor, "album"),
                         "videos": self.own(self.actor, "video")}
+            if split.path in P.SERVER_RPCS.values():
+                # The server's twins (20261225170000_acs_server_counters.sql): the same work,
+                # for the holder of the write key only.
+                if payload.get("p_key") != SERVER_KEY:
+                    raise PlanError("STORE_UNAVAILABLE", "Server write authority is unavailable")
+                payload = {k: v for k, v in payload.items() if k != "p_key"}
+                return self._begin(payload) if split.path == P.SERVER_RPCS[P.BEGIN_RPC] else self._record(payload)
             if split.path == "/rest/v1/rpc/acs_photoreal_begin":
                 return self._begin(payload)
             if split.path == "/rest/v1/rpc/acs_photoreal_claim_view":
@@ -590,6 +598,16 @@ class Following(Base):
         self.assertEqual(P.LEDGER.account(ACTOR), 0)
         self.assertEqual(self.store.rows[RENDER]["state"], "FAILED")
         self.assertAlmostEqual(self.store.spend(), 0.08, msg="fal took it: the day's cap counts it")
+
+    def test_no_money_stays_held_when_the_start_fails_in_any_way(self):
+        """Audit 25 Dec 2026 (lead platform1+6): only a refusal of ours released the hold."""
+        released = []
+        with patch.object(P, "_begin", side_effect=RuntimeError("a bug")), \
+                patch.object(P.SPEND, "release", side_effect=lambda store, hold, **kw: released.append(hold)), \
+                self.assertRaises(RuntimeError):
+            self.start()
+        self.assertEqual(len(released), 1)
+        self.assertEqual(self.fal.calls, [])
 
     def test_a_render_past_ten_minutes_is_closed_and_alerts(self):
         self.store.add(RENDER, state="RUNNING", age_s=P.RUN_LIMIT_S + 5)

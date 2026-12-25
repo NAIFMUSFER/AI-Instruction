@@ -509,6 +509,18 @@ class Receipt(unittest.TestCase):
         self.assertEqual(H._job_view(self.row(receipt))["job"]["next"], H.NEEDS_REPAIR_NEXT,
                          "the decision sentence only when the list holds a decision")
 
+    def test_a_lost_receipt_ends_as_the_worker_would_have_ended_it(self):
+        """Audit 25 Dec 2026 (lead service2+1): a draft that waits only for the owner's yes was
+        recovered as failed, while the worker's own end calls it done."""
+        class Ws:
+            get = staticmethod(lambda rid: type("R", (), {"id": rid, "model": {}})())
+            review = staticmethod(lambda rid: {})
+        row = {"id": "j", "state": "SUCCEEDED", "revision_id": "rev-draft", "resume_command": {"action": "generate"}}
+        for found, state in ((self.BLOCKING[:1], "SUCCEEDED"), (self.BLOCKING, "FAILED")):
+            with self.subTest(state=state), patch.object(S, "blocking_issues", return_value=found), \
+                    patch.object(S, "blocking_list", return_value=found):
+                self.assertEqual(H._recovered_outcome(Ws, row)["state"], state)
+
     def test_the_reopened_project_shows_the_card_until_the_draft_is_left(self):
         receipt, _ = self.finish(self.BLOCKING, 2)
         row = dict(self.row(receipt), created_at="2026-12-17T10:00:00Z", finished_at="2026-12-17T10:05:00Z",

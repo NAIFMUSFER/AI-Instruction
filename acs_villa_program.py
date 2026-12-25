@@ -23,7 +23,9 @@ import math
 import re
 
 import acs_plot_rules as P
+from acs_geometry_contract import core_room
 from acs_residential_access import OPPOSITE, drawn_passage, edge, enclosed, reachable, shared, wall
+from acs_storey_names import floor_name, street_index
 
 VILLA_PROGRAM_SOURCE = 'brief:villa-program'
 BEDROOM_MAX_M2 = 30.0          # assumption: one bedroom; its bath and closet are separate rooms
@@ -248,16 +250,10 @@ def _storeys(building):
 
 def _ground(templates, first):
     """The storey entered from the street among ``templates`` (never the basement under it), or None."""
-    from acs_residential_access import street_index
     if not templates:
         return None
     level = street_index([{'index': first[t]} for t in templates])
     return next(t for t in templates if first[t] == level)
-
-
-def _floor_name(index):
-    names = {-1: 'القبو', -2: 'القبو الثاني', 0: 'الدور الأرضي', 1: 'الدور الأول', 2: 'الدور الثاني', 3: 'الدور الثالث'}
-    return names.get(index, 'الدور ' + str(index))
 
 
 def _area(room):
@@ -434,7 +430,7 @@ def _small_bedrooms(building, templates, first, rooms, merged, sizes, wall_t):
             if not mine and area < BEDROOM_MIN_M2 - EPS:
                 out.append(_finding('VILLA_BEDROOM_SMALL', '', _label(t, room) + 'غرفة نوم مساحتها الصافية '
                     + _fmt(area) + ' م²، أصغر من ' + _fmt(BEDROOM_MIN_M2) + ' م² المفترضة حدًّا أدنى لغرفة نوم '
-                    '(سرير وخزانة وممر حولهما). كبّرها على حساب الممر أو غرفة مجاورة. (' + _floor_name(first[t]) + ')',
+                    '(سرير وخزانة وممر حولهما). كبّرها على حساب الممر أو غرفة مجاورة. (' + floor_name(first[t], building) + ')',
                     t, room))
     masters = [x for x in sized if master(x[1])]
     others = [x for x in sized if not master(x[1])]
@@ -442,16 +438,16 @@ def _small_bedrooms(building, templates, first, rooms, merged, sizes, wall_t):
         t, room, area, _ = masters[0]
         t2, big, big_area, big_sized = max(others, key=lambda x: x[2])
         if not big_sized and big_area > area + MASTER_SMALLER_TOL_M2:
-            where = '' if first[t2] == first[t] else ' في ' + _floor_name(first[t2])
+            where = '' if first[t2] == first[t] else ' في ' + floor_name(first[t2], building)
             out.append(_finding('VILLA_MASTER_SMALLER', '', _label(t, room) + 'مساحتها الصافية ' + _fmt(area)
                 + ' م²، أصغر من «' + _name(big) + '» (' + _fmt(big_area) + ' م²' + where + '). '
                 'المعتاد أن تكون غرفة النوم الرئيسية أكبر غرف النوم: كبّرها، أو اجعل الغرفة الأكبر هي الرئيسية '
-                'وانقل إليها حمامها الخاص. (' + _floor_name(first[t]) + ')', t, room))
+                'وانقل إليها حمامها الخاص. (' + floor_name(first[t], building) + ')', t, room))
     return out
 
 
 # ── villa with rental flats (B10) ────────────────────────────────────────────
-_CIRCULATION = {'stairs', 'stair', 'corridor', 'lobby', 'entrance', 'landing', 'elevator'}
+_CIRCULATION = {'corridor', 'lobby', 'entrance', 'landing'}       # beside the stairs and lifts
 
 
 def _unit_of(room):
@@ -467,7 +463,7 @@ def _owned(room, unit):
 
 def _owner_room(room, unit):
     """A room of the owner's dwelling proper, not a shared stair or hall."""
-    return _unit_of(room) == unit if unit else (not _unit_of(room) and role(room) not in _CIRCULATION)
+    return _unit_of(room) == unit if unit else (not _unit_of(room) and not core_room(room) and role(room) not in _CIRCULATION)
 
 
 def owner_unit(building, brief=None, requirements=None):
@@ -544,7 +540,7 @@ def units_check(building, brief, requirements, owner):
         if not hard and not soft:
             continue
         t, room = own[0]
-        floors = ' و'.join(dict.fromkeys(_floor_name(first[x]) for x, _ in own))
+        floors = ' و'.join(dict.fromkeys(floor_name(first[x], building) for x, _ in own))
         named = re.fullmatch(r'(?:apartment|flat)[_-]?(\d+)', unit)
         item = _finding('VILLA_UNIT_INCOMPLETE' if hard else 'VILLA_UNIT_ELEMENTS', '', _label(t, room)
                         + 'الشقة ' + (named.group(1) if named else str(number)) + ' (' + floors + ') بلا '
@@ -765,7 +761,7 @@ def check(building, brief, requirements, plot=None, unit=None):
                 merged.add(id(room))
                 add(True, _finding('VILLA_AGGREGATE_ROOM', 'error', _label(t, room) + 'فراغ واحد مساحته '
                     + _fmt(_area(room)) + ' م² باسم أو استخدام يجمع عدة غرف. ارسم كل غرفة نوم وكل حمام فراغًا '
-                    'مستقلًا باسم مفرد (غرفة نوم ١، غرفة نوم ٢، حمام…) بأبعاده وبابه. (' + _floor_name(first[t]) + ')', t, room))
+                    'مستقلًا باسم مفرد (غرفة نوم ١، غرفة نوم ٢، حمام…) بأبعاده وبابه. (' + floor_name(first[t], building) + ')', t, room))
     sizes, wall_t = stated_sizes(brief), _wall_t(building)
     for t in templates:
         for room in rooms[t]:
@@ -789,7 +785,7 @@ def check(building, brief, requirements, plot=None, unit=None):
             add(hard, _finding('VILLA_BEDROOM_OVERSIZED', '', _label(t, room) + 'غرفة نوم مساحتها الصافية ' + _fmt(area)
                 + ' م²، أكبر من ' + _fmt(limit) + (' م² المعتادة لغرفة النوم الرئيسية. صغّرها' if main else
                 ' م² المفترضة لغرفة نوم واحدة. قسّمها إلى غرف أو صغّرها')
-                + separate + '. (' + _floor_name(first[t]) + ')', t, room))
+                + separate + '. (' + floor_name(first[t], building) + ')', t, room))
     for item in _small_bedrooms(building, templates, first, rooms, merged, sizes, wall_t):
         add(False, item)
     for item in _household_advice(building, brief, templates, rooms):
@@ -797,7 +793,7 @@ def check(building, brief, requirements, plot=None, unit=None):
     baths = {t: [r for r in rooms[t] if role(r) in BATH_ROLES] for t in templates}
     beds = {t: [r for r in rooms[t] if role(r) in BED_ROLES] for t in templates}
     if not any(baths.values()):
-        floors = [_floor_name(first[t]) for t in templates if beds[t]]
+        floors = [floor_name(first[t], building) for t in templates if beds[t]]
         add(True, _finding('VILLA_NO_BATHROOM', 'error', 'لا يوجد في المسكن أي حمام أو دورة مياه'
             + (' (غرف النوم في ' + ' و'.join(floors) + ')' if floors else '') + '. أضف حمامًا في كل دور فيه '
             'غرف نوم، وحمامًا خاصًا لغرفة النوم الرئيسية، ودورة مياه للضيوف في الدور الأرضي قرب المجلس.'))
@@ -805,7 +801,7 @@ def check(building, brief, requirements, plot=None, unit=None):
         for t in templates:
             if beds[t] and not baths[t]:
                 add(program is not None, _finding('VILLA_FLOOR_WITHOUT_BATHROOM', '', _label(t, beds[t][0])
-                    + _floor_name(first[t]) + ' فيه ' + str(len(beds[t])) + ' من غرف النوم بلا أي حمام. أضف حمامًا '
+                    + floor_name(first[t], building) + ' فيه ' + str(len(beds[t])) + ' من غرف النوم بلا أي حمام. أضف حمامًا '
                     'مشتركًا في هذا الدور أو حمامًا خاصًا لغرفة النوم الرئيسية.', t, beds[t][0]))
                 continue
             left = unserved_bedrooms(beds[t], baths[t], rooms[t])
@@ -814,7 +810,7 @@ def check(building, brief, requirements, plot=None, unit=None):
                                             for r in _restricted_bath_users(bath, rooms[t])))
                 add(program is not None, _finding('VILLA_FLOOR_WITHOUT_SHARED_BATHROOM', '', _label(t, left[0])
                     + ''.join('و«' + _name(b) + '» ' for b in left[1:4]) + ('وغيرها ' if len(left) > 4 else '')
-                    + 'في ' + _floor_name(first[t]) + ' بلا حمام تصل إليه: '
+                    + 'في ' + floor_name(first[t], building) + ' بلا حمام تصل إليه: '
                     + ('حمام هذا الدور لا يُدخل إليه إلا من ' + ' أو '.join('«' + n + '»' for n in owners[:3])
                        if owners else 'لا حمام في هذا الدور يُدخل إليه من الممر')
                     + '. أضف حمامًا مشتركًا يُدخل إليه من الممر أو الصالة.', t, left[0]))
@@ -842,7 +838,7 @@ def check(building, brief, requirements, plot=None, unit=None):
             if role(room) == 'kitchen' and _exterior_run(room, every[t]) < WINDOW_RUN_M - EPS:
                 add(asked, _finding('VILLA_KITCHEN_INTERIOR', '', _label(t, room) + 'المطبخ لا يقع على جدار خارجي، '
                     'فلا نافذة ولا تهوية طبيعية له. انقله إلى واجهة خارجية بجوار غرفة الطعام. ('
-                    + _floor_name(first[t]) + ')', t, room))
+                    + floor_name(first[t], building) + ')', t, room))
     return blocking[:128], advisory[:128]
 
 

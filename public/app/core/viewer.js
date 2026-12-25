@@ -6,9 +6,10 @@
 import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
-import { hasStairForms, resolveStairGeometry, stairConnections } from './stairs.mjs';
+import { hasStairForms, liftThing, resolveStairGeometry, stairConnections } from './stairs.mjs';
 import * as RoomShape from './room-shape.mjs';
 import { openAir, upperWalls, warehouseEnvelope } from './room-dimensions.mjs';
+import * as SG from './storey-geometry.mjs';
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -667,7 +668,8 @@ function buildRoom(group,room,fkey,baseY,def){
     return;
   }
   const [x,z,w,d]=rect;
-  const H=room.wall_h||def.wall_h, t=def.wall_t, name=room.id||'room';
+  // H: the clear height. The walls go on up to the slab over them (storey-geometry.mjs).
+  const H=room.wall_h||def.wall_h, top0=def.tops?.get(room)??H, t=def.wall_t, name=room.id||'room';
   /* Bays or chamfers (room-shape.mjs hasShape, kept inline so every sandboxed copy of
      buildRoom carries it): drawn as they are by buildShapedWalls and shapedFinish. */
   const shaped=!!room&&['bays','chamfers'].some(k=>room[k]!=null&&!(Array.isArray(room[k])&&room[k].length===0));
@@ -685,8 +687,8 @@ function buildRoom(group,room,fkey,baseY,def){
   /* نمط الجدار: مناطق المستودع وحدها مفتوحة (دهان أرضي).
      الغرف السكنية/المكتبية تبقى بجدران كاملة حتى لو حملت role. */
   const wallsMode=room.walls||((def.industrial&&room.role&&!ADMIN_ROLES[room.role])?'none':'full');
-  const WH={none:0, line:0, low:1.10, half:1.80, rail:1.10, glass:H, full:H};
-  const hW=(WH[wallsMode]==null?H:WH[wallsMode]);
+  const WH={none:0, line:0, low:1.10, half:1.80, rail:1.10};
+  const hW=WH[wallsMode]??top0;
   /* ROLE_COLOR is the warehouse zone code: the paint round an open zone's floor. A wall, in
      any building, takes only a colour the owner asked for (wall_color): a villa's «مستودع»
      was walled in the zone blue (project k V3, 2026-12-08), and a factory's stores showed
@@ -696,7 +698,7 @@ function buildRoom(group,room,fkey,baseY,def){
     /* حدّ المنطقة: شريط دهان أرضي بلون الوظيفة + لوحة اسم المنطقة
        (في المستودع وحده؛ في غيره بلون مطلوب أو بتشطيب الأرضية) */
     // Clip all doors, windows and docks to each run before wallSolids groups coincident cuts.
-    def.outline?.forEach(({edge,axis,fixed,start,end,bottom=0,top=H},k)=>{
+    def.outline?.forEach(({edge,axis,fixed,start,end,bottom=0,top=top0},k)=>{
       // Above a lower room (upperWalls) an opening counts from the strip's own foot.
       const cuts=per[edge].filter(([u,width,,to])=>u+width/2>start&&u-width/2<end&&(!bottom||to>bottom))
         .map(cut=>bottom?[cut[0],cut[1],Math.max(0,cut[2]-bottom),cut[3]-bottom]:cut);
@@ -1421,22 +1423,6 @@ function compile(data){
   const industrial=/warehouse|industrial|factory|logistic/.test(bt);
   const def={site,wall_h:data.wall_h||3.0,wall_t:data.wall_t||0.15,industrial:industrial};
   const fh=data.floor_height||(def.wall_h+0.2);
-  /* A local apartment closes its floor line: walls stop at wall_h, the slab above
-     fills the rest of the storey and reaches the outer and courtyard wall faces
-     (half a wall beyond the room axes). Twin of acs_compiler._plate_rects. */
-  const apartmentPlate=data.meta?.acs_apartment?.schema==='acs.local-apartment/1';
-  const slabT=apartmentPlate?_pyRound(Math.max(0.15,Number(fh)-Number(def.wall_h)),6):0.15;
-  const plateOutset=apartmentPlate?Number(def.wall_t)/2:0;
-  const plateRects=rooms=>rooms.map(r=>{
-    const rc=r.rect;if(!plateOutset||!Array.isArray(rc)||rc.length!==4||rc.some(v=>!Number.isFinite(Number(v))))return rc;
-    return [Number(rc[0])-plateOutset,Number(rc[1])-plateOutset,Number(rc[2])+2*plateOutset,Number(rc[3])+2*plateOutset];});
-  /* Round 5 (2026-12-07): a court or light well above the lowest storey is open to the
-     sky, not a floor; named «منور» it stays the hole it was unnamed. Twin of
-     acs_compiler._plated. */
-  const lowestLevel=Math.min(...(Array.isArray(data.levels)?data.levels:[])
-    .filter(l=>l&&Number.isInteger(l.index)&&l.kind!=='roof').map(l=>l.index));
-  const plated=(rooms,li)=>!Number.isFinite(lowestLevel)||li===lowestLevel?rooms
-    :rooms.filter(r=>!['courtyard','light_well'].includes(String(r?.role||'').toLowerCase()));
   /* البلاطة تُقرأ من المصرِّف المعماري: نفس مصدر الحقيقة الذي تقرأه العلاقات
      والمسافات، وفراغات النوى تُقصّ منها فعلاً. */
   let ARCH=null;
@@ -1476,19 +1462,17 @@ function compile(data){
      without them never reaches room-shape.mjs here). */
   const shaped=Object.values(data.floors||{}).some(f=>f&&Array.isArray(f.rooms)&&f.rooms.some(r=>!!r&&typeof r==='object'
     &&['bays','chamfers'].some(k=>r[k]!=null&&!(Array.isArray(r[k])&&r[k].length===0))));
-  const belowOf=new Map();
+  const rows=_levels.map(({raw,index})=>{const rooms=((data.floors||{})[raw.template]||{}).rooms;
+    return {level:raw,index,at:Number.isFinite(raw.elevation)?raw.elevation:index*fh,rooms:Array.isArray(rooms)?rooms:[]};});
+  const slabT=SG.slabThickness(data),tops=rows.map(row=>SG.wallHeights(data,rows,row)),belowOf=new Map(),plated=row=>[...new Set(SG.plated(data,rows,row).map(([r])=>r))];
   if(shaped){
-    const elev=_lv=>Number.isFinite(_lv.raw.elevation)?_lv.raw.elevation:_lv.index*fh;
-    const order=_levels.slice().sort((a,b)=>elev(a)-elev(b));
     let low=null;   // a lower roof is no storey
-    for(const lv of order){if(low)belowOf.set(lv,plated(((data.floors||{})[low.raw.template]||{}).rooms||[],low.index));if(lv.raw.kind!=='roof')low=lv;}
+    for(const row of rows.slice().sort((a,b)=>a.at-b.at)){if(low)belowOf.set(row,plated(low));if(row.level.kind!=='roof')low=row;}
   }
-  const levelRows=industrial?_levels.map(({raw,index})=>{const rooms=((data.floors||{})[raw.template]||{}).rooms;
-    return {level:raw,at:Number.isFinite(raw.elevation)?raw.elevation:index*fh,rooms:Array.isArray(rooms)?rooms:[]};}):[];
-  _levels.forEach(_lv=>{
-    const lvl=_lv.raw, li=_lv.index;
+  _levels.forEach((_lv,n)=>{
+    const lvl=_lv.raw, li=_lv.index, row=rows[n], plate=SG.plate(data,rows,row);
     const fdef=(data.floors||{})[lvl.template]||{}; const baseY=Number.isFinite(lvl.elevation)?lvl.elevation:li*fh; const fkey='F'+li;
-    const holes=ARCH?ARCH.voids.filter(v=>v.level_index===li).map(v=>v.rect):[];
+    const holes=(ARCH?ARCH.voids.filter(v=>v.level_index===li).map(v=>v.rect):[]).concat(plate.holes);
     /* PHASE10_FOOTPRINT_PLATE (KI-3 / F-07) — كان اللوح يُبنى على مستطيل
        الموقع كاملاً (المُدخَل السابق: صفر، صفر، عرض الموقع، عمق الموقع)
        تحت الاصطلاح السابق PHASE1_SITE_WIDE_PLATE المثبَّت بخطّ أساس المرحلة 4،
@@ -1500,10 +1484,10 @@ function compile(data){
        منفصلاً وبمقاس الموقع (ensureGround). التغيير عرضيّ بحت: لا مستطيل غرفة
        ولا مساحة ولا كمية ولا بصمة نموذج يتغيّر به. السياسة وسابقتها وسببها
        معلَنة في acs_pbr.PLATE_POLICY / PQ_PLATE_POLICY. */
-    const _pp=__ACS_LATE.pqPlateRect(plateRects(plated(fdef.rooms||[],li)),[0,0,site.w,site.d]);
+    const _pp=__ACS_LATE.pqPlateRect(plate.rects,[0,0,site.w,site.d]);
     const _pr=(_pp&&_pp.valid&&Array.isArray(_pp.rect))?_pp.rect:[0,0,site.w,site.d];
     /* Bays and chamfers: the plate follows the rooms' outlines (none: no change). */
-    const _shape=shaped?shapePlates(fdef.rooms||[],plated(fdef.rooms||[],li),plateOutset,belowOf.get(_lv)):null;
+    const _shape=shaped?shapePlates(row.rooms,plated(row),SG.plateOutset(data),belowOf.get(row)):null;
     (_pp.rectangles||[_pr]).flatMap(r=>slabStrips(r[0],r[1],r[2],r[3],_shape?holes.concat(_shape.holes):holes)).forEach((s,k)=>
       addBox(grp,s[0]+s[2]/2,baseY-slabT/2,s[1]+s[3]/2,s[2],slabT,s[3],'floor',
              `FLOOR|${fkey}|slab|${k}`,true));
@@ -1514,9 +1498,9 @@ function compile(data){
     const host=industrial?rooms.find(r=>r?.id==='envelope'):null;
     // The studio reads a saved warehouse as the plan does. Local samples already own their shell.
     const outline=industrial&&!host&&!shaped&&lvl.kind!=='roof'&&globalThis.ACS?.guest?warehouseEnvelope(rooms):null;
-    if(outline)for(const [r,runs]of upperWalls(lvl,levelRows,def.wall_h))outline.set(r,(outline.get(r)||[]).concat(runs));
+    if(outline)for(const [r,runs]of upperWalls(lvl,rows,(r,at)=>tops[rows.indexOf(at)].get(r)))outline.set(r,(outline.get(r)||[]).concat(runs));
     const shapeOthers=shaped?rooms.filter(r=>r&&typeof r==='object'&&!openAir(r)):null;
-    rooms.forEach(r=>buildRoom(grp,r,fkey,baseY,{...def,holes,ceilingHoles,doorPairs,outline: outline?.get(r),hostedDocks:host&&r===host?hostedDockCuts(host,rooms):null,
+    rooms.forEach(r=>buildRoom(grp,r,fkey,baseY,{...def,holes,tops:tops[n],ceilingHoles,doorPairs,outline: outline?.get(r),hostedDocks:host&&r===host?hostedDockCuts(host,rooms):null,
       ...(shapeOthers?{shapeOthers}:{})}));
   });
   /* طبقة العرض الإنشائي — منفصلة ومخفيّة افتراضياً. أبعادها قد تكون احتياط عرض،
@@ -3471,7 +3455,7 @@ const REL_SOURCES=['user','ai_inference','system_generated','geometry_inference'
 const REL_STATUSES=['confirmed','inferred','unresolved'];
 function _relKind(o){
   const raw=String(o.kind||o.name||'').trim().toLowerCase();
-  if(['elevator','lift','مصعد'].some(w=>raw.indexOf(w)>=0)) return 'elevator';
+  if(liftThing(raw)) return 'elevator';
   if(['stairs','stair','درج','سلم','staircase'].some(w=>raw.indexOf(w)>=0)) return 'stairs';
   return null;
 }
@@ -4081,7 +4065,7 @@ function _dsFindObject(room,kind){
   const objs=(room&&room.objects)||[];
   for(let i=0;i<objs.length;i++){ const k=String(objs[i].kind||objs[i].name||'').toLowerCase();
     if(kind==='stairs'&&(k.indexOf('stair')>=0||k.indexOf('درج')>=0||k.indexOf('سلم')>=0)) return objs[i];
-    if(kind==='elevator'&&(k.indexOf('elevator')>=0||k.indexOf('lift')>=0||k.indexOf('مصعد')>=0)) return objs[i]; }
+    if(kind==='elevator'&&liftThing(k)) return objs[i]; }
   return null; }
 /* موضع عنصر (درج/مصعد) بالإحداثيات العامة — فقط إن كان مصرَّحاً في النموذج.
    إحداثيات العناصر نسبية لركن الفراغ. الغياب لا يُعوَّض بمركز الفراغ. */

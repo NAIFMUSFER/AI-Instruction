@@ -16,7 +16,7 @@
 import hashlib
 import json
 from decimal import Decimal
-from acs_geometry_contract import basement_hall, exterior_space, plan_north_deg, wall_edges
+from acs_geometry_contract import exterior_space, plan_north_deg, rooms_above, wall_edges
 import math
 import os
 
@@ -443,6 +443,7 @@ def build_exchange(project, options=None):
                              "template": lv.get("template")})
         rooms = sorted(by_template.get(lv.get("template")) or [],
                        key=lambda r: str(r.get("id")))
+        above = rooms_above(model, lv)
         for r in rooms:
             rect = r.get("rect") or [0, 0, 0, 0]
             x, z, w, d = [coordinate(_num(v) or 0.0) for v in rect[:4]]
@@ -452,8 +453,8 @@ def build_exchange(project, options=None):
             sid = "%s.flr_%s.%s.%s" % (bid, idx, lv.get("template"), r.get("id"))
             aid = "%s.%s" % (lv.get("template"), r.get("id"))
             if include_spaces and scope in ("ALL", "SPACES_ONLY", "LEVELS"):
-                # exterior: acs_geometry_contract's rule for a pool, a deck, a
-                # terrace or a parking bay; the IFC writes it EXTERNAL (AE-2).
+                # exterior: acs_geometry_contract's rule for a pool, a deck, a terrace
+                # or a car park that no storey covers; the IFC writes it EXTERNAL (AE-2).
                 ex["spaces"].append({
                     "canonical_id": sid, "authoring_id": aid,
                     "name": r.get("name") or str(r.get("id")),
@@ -461,7 +462,7 @@ def build_exchange(project, options=None):
                     "elevation": elev, "height": coordinate(rh),
                     "footprint": [x, z, w, d],
                     "area_m2": _q(w * d),
-                    "exterior": exterior_space(r) and not basement_hall(r, idx)})
+                    "exterior": exterior_space(r, idx, above)})
                 outline = RS.footprint(r) if RS.has_shape(r) else None
                 if outline:
                     # Room shapes (stage 3): a room with bays or chamfers is its outline

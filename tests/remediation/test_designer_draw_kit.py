@@ -120,14 +120,17 @@ class RoomLocalItems(unittest.TestCase):
         self.floor = self.design.floor(self.design.levels[0])
 
     def test_swing_is_a_quarter_circle_and_respects_door_side(self):
-        o = {"kind": "door", "style": "single", "edge": "N", "axis": "x", "fixed": 2,
-             "a": 2.5, "b": 3.5, "w": 1, "room": self.room, "item": {}}
+        def door(**said):
+            self.room["doors"] = [dict({"id": "d", "edge": "N", "offset": 1.0, "width": 1.0}, **said)]
+            design = K.Design(self.b)
+            return next(o for o in design.floor(design.levels[0]).openings if o["kind"] == "door")
+        o = door()
         self.assertTrue(K.crosses_swing((2.6, 2.2, .2, .2), o, .2))
         self.assertFalse(K.crosses_swing((3.3, 2.9, .2, .2), o, .2))
         self.assertFalse(K.crosses_swing((2.6, 1.5, .2, .2), o, .2))
-        o["item"]["swing_into"] = "out"
+        o = door(swing_into="out")
         self.assertTrue(K.crosses_swing((2.6, 1.5, .2, .2), o, .2))
-        o["style"] = "sliding"
+        o = door(swing_into="out", kind="sliding")
         self.assertFalse(K.crosses_swing((2.6, 1.5, .2, .2), o, .2))
 
     def test_shared_world_boxes_and_plan(self):
@@ -203,6 +206,7 @@ class TheVilla(Drawn):
         self.assertEqual(self.result["files"], [
             "plans.pdf", "plans.dxf", "model.glb", "renders/site_plan.png", "renders/plan_L0.png",
             "renders/plan_L1.png", "renders/plan_L2.png", "renders/section_1.png", "renders/section_2.png",
+            "renders/elevation_N.png", "renders/elevation_E.png", "renders/elevation_S.png", "renders/elevation_W.png",
             "renders/view_1.png", "renders/view_2.png", "renders/view_3.png"])
         for name in self.result["files"]:
             self.assertGreater(os.path.getsize(self.path(name)), 2000, name)
@@ -213,10 +217,11 @@ class TheVilla(Drawn):
         report = TEXT.check_outputs(self.out)
         self.assertEqual((report["blocking"], report["advisory"]), ([], []))
 
-    def test_the_pdf_is_a3_sheets_site_plans_then_sections_each_stamped(self):
+    def test_the_pdf_is_a3_sheets_site_plans_sections_then_facades_each_stamped(self):
         from pypdf import PdfReader
         pages = PdfReader(self.path("plans.pdf")).pages
-        self.assertEqual(self.result["sheets"], ["site_plan", "plan_L0", "plan_L1", "plan_L2", "section_1", "section_2"])
+        self.assertEqual(self.result["sheets"], ["site_plan", "plan_L0", "plan_L1", "plan_L2", "section_1", "section_2",
+                                                 "elevation_N", "elevation_E", "elevation_S", "elevation_W"])
         self.assertEqual(len(pages), len(self.result["sheets"]))
         for page in pages:
             self.assertAlmostEqual(float(page.mediabox.width), A3_PT[0], delta=0.5)
@@ -226,6 +231,8 @@ class TheVilla(Drawn):
         self.assertEqual((report["problems"], report["missing"]), ([], 0))
         self.assertTrue(TEXT.name_drawn("تصميم مبدئي للدراسة", report["words"]), "the Arabic stamp is text")
         self.assertTrue(any("مقطع" in RF.plain(word) for word in report["words"]), "a sheet is named a section")
+        for name in K.FACADE_NAMES.values():
+            self.assertTrue(TEXT.name_drawn(name, report["words"]), name)
 
     def test_round5_the_title_strip_names_the_studio_in_arabic(self):
         # Round 5: the strip's head line read «ACS · AI Construction Studio» to an owner who
@@ -361,6 +368,62 @@ class TheVilla(Drawn):
 
     def test_two_sections_cross_each_other(self):
         self.assertEqual(sorted(cut["line"] for cut in self.result["sections"]), ["x", "z"])
+
+
+class TheFourFacades(unittest.TestCase):
+    """25 Dec 2026: a customer asked for the four façades of six flats and the set had none."""
+    def setUp(self):
+        self.b = tiny(pair())
+        room = self.b["floors"]["g"]["rooms"][0]
+        x, z, w, d = room["rect"]
+        room["windows"] = [{"id": "n", "edge": "N", "offset": 1.0, "width": 0.8, "sill": 1.0, "height": 1.2}]
+        room["doors"] = (room.get("doors") or []) + [{"id": "out", "edge": "N", "offset": w - 1.0, "width": 1.0, "height": 2.2}]
+        self.window, self.door = x + 1.0, x + w - 1.0
+        self.design = K.Design(self.b)
+        self.model = K.build_model(self.design)
+
+    def faces(self, edge, part):
+        return sorted(f[2:] for f in K.facade_faces(self.design, self.model, edge) if f[1] == part)
+
+    def test_an_opening_stands_where_the_viewer_sees_it(self):
+        # From the north the east is on the left: a window near the west end is on the right.
+        [glass], [door] = self.faces("N", "glass"), self.faces("N", "door")
+        for (u0, v0, u1, v1), at, low, high, wide in ((glass, self.window, 1.0, 2.2, 0.8), (door, self.door, 0.0, 2.2, 1.0)):
+            self.assertAlmostEqual((u0 + u1) / 2, -at, places=6)
+            self.assertAlmostEqual(u1 - u0, wide, places=6)
+            self.assertAlmostEqual(v0, low, places=6)
+            self.assertAlmostEqual(v1, high, places=6)
+        self.assertGreater(glass[0], door[0])
+        for edge in "EW":
+            self.assertEqual(self.faces(edge, "door"), [], "a door of the north wall is not on another side")
+
+    def test_the_fence_and_what_stands_in_the_rooms_are_left_out(self):
+        self.b["site"] = dict(self.b.get("site") or {}, w=40, d=40, boundary_wall_h=2.4)
+        self.b["floors"]["g"]["rooms"][0]["furniture"] = [{"x": 1, "z": 1, "w": 1, "d": 1, "h": 0.7, "kind": "table"}]
+        design = K.Design(self.b)
+        model = K.build_model(design)
+        self.assertTrue(any(b[1] == "boundary" for b in model.boxes) and any(b[1] == "furn" for b in model.boxes))
+        box, half = design.box, design.t / 2
+        for edge, low, high in (("N", -box[2], -box[0]), ("S", box[0], box[2]), ("E", -box[3], -box[1]), ("W", box[1], box[3])):
+            faces = K.facade_faces(design, model, edge)
+            self.assertAlmostEqual(min(f[2] for f in faces), low - half, places=6, msg=edge)
+            self.assertAlmostEqual(max(f[4] for f in faces), high + half, places=6, msg=edge)
+            self.assertLessEqual({f[1] for f in faces}, {"wall", "glass", "door", "roller", "stair"})
+
+    @drawn
+    def test_an_open_car_park_has_no_facade_and_keeps_its_other_sheets(self):
+        b = tiny([{"id": "p", "name": "مواقف", "role": "parking", "rect": [2, 2, 12, 6], "walls": "none"}])
+        with tempfile.TemporaryDirectory(prefix="acs-kit-") as out:
+            Path(out, "building.json").write_text(json.dumps(b, ensure_ascii=False), encoding="utf-8")
+            made = K.draw(out, views=False)
+            self.assertEqual([n for n in made["files"] if "elevation" in n], [])
+            self.assertTrue(Path(out, "plans.pdf").stat().st_size and Path(out, "renders", "plan_L0.png").stat().st_size)
+
+    def test_a_plan_whose_north_is_not_up_names_the_side_it_faces(self):
+        self.assertEqual([K.true_side(self.design, e) for e in "NESW"], list("NESW"))
+        self.b["meta"]["acs_plan_source"] = {"north": "right"}
+        turned = K.Design(self.b)
+        self.assertEqual([K.true_side(turned, e) for e in "ESWN"], list("NESW"), "the plan's right side faces north")
 
 
 @drawn
@@ -547,7 +610,7 @@ class WhatIsDrawn(unittest.TestCase):
 class TheLightWellStaysOpen(unittest.TestCase):
     """Round 5 (2026-12-07): the designer now names its light well «منور» (role courtyard)
     on every storey. Unnamed it was a hole in the kit's slabs; named it stays one, on the
-    model and on the sections, as in ACS's approved 3D (acs_compiler._plated)."""
+    model and on the sections, as in ACS's approved 3D (acs_storey_geometry.plate)."""
     WELL = (9.1, 11.8, 10.9, 15.4)      # inside the walls around it (wall_t 0.2)
 
     def design(self):
@@ -909,10 +972,11 @@ class TheCommandLine(unittest.TestCase):
             self.assertNotIn("Drawn.", said)
 
     @drawn
-    def test_run_as_the_sandbox_runs_it_beside_its_two_modules_alone(self):
+    def test_run_as_the_sandbox_runs_it_beside_the_modules_it_mounts(self):
         # The sandbox mounts the checks folder read-only and runs the file by its path.
+        import acs_agent_designer as AG
         checks, out, elsewhere = self.folder(), self.folder(), self.folder()
-        for name in ("acs_designer_draw.py", "acs_report_facts.py", "acs_drawing_text.py"):
+        for name in {AG.DRAW_KIT_FILE, *AG.CHECK_FILES}:
             shutil.copy(ROOT / name, checks)
         rooms = pair(doors=[{"id": "d", "edge": "E", "offset": 2.0, "width": 0.9},
                             {"id": "far", "edge": "N", "offset": 12.0, "width": 0.9}],
@@ -1033,7 +1097,7 @@ class ToldToTheDesigner(unittest.TestCase):
         for layer, _ in K.DXF_LAYERS:
             self.assertIn(layer, step)
         for name in ("plans.pdf", "plans.dxf", "model.glb", "renders/site_plan.png", "renders/plan_<floor>.png",
-                     "renders/section_1.png", "section_2.png", "renders/view_1.png", "view_3.png",
+                     "renders/section_1.png", "section_2.png", "renders/elevation_N.png", "renders/view_1.png", "view_3.png",
                      "CAM_01_من أعلى", "CAM_02_المدخل", "CAM_<n>_من الخارج", "ROOF", "SITE", "B1",
                      "--section z=<m>", "--section x=<m>", "--camera <room id>"):
             self.assertIn(name, step)
@@ -1087,9 +1151,9 @@ class AskedForOnOneDesign(unittest.TestCase):
         def start(*args, **kwargs):
             seen.update(kwargs)
             return dict({"session_id": "sesn_x0000000000"}, **({"draw_kit": True} if kwargs.get("draw_kit") else {}))
-        with patch.object(DW.D, "start", start), patch.object(DW, "sessions_counted", lambda *a: 0), \
+        with patch.object(DW.D, "start", start), \
                 patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*,owner-1"}):
-            checkpoint = DW.begin(self.PROJECT, self.JOB, "فيلا", client=object(), actor_id=actor, per_account=None,
+            checkpoint = DW.begin(self.PROJECT, self.JOB, "فيلا", client=object(), actor_id=actor,
                                   draw_kit=asked)
         return seen["draw_kit"], checkpoint
 

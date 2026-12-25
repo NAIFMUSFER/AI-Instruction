@@ -112,6 +112,7 @@ def vertical_geometry_coverage(model: dict, core_alignment: str) -> dict:
     The architectural compiler's existing object classifier supplies the kind.
     """
     from acs_arch import _core_kind
+    from acs_geometry_contract import core_room, stair_room
     coverage = {'core_alignment': core_alignment, 'physical_traversal': 'NOT_VERIFIED',
                 'geometry_scope': 'EXPLICIT_CORE_OBJECTS',
                 'geometry': 'NOT_VERIFIED', 'missing_geometry': []}
@@ -144,13 +145,13 @@ def vertical_geometry_coverage(model: dict, core_alignment: str) -> dict:
     for level in levels if len(levels) > 1 else []:
         floor = model['floors'].get(level['template'], {})
         cores = [r for r in floor.get('rooms', [])
-                 if r.get('role') in ('stair', 'stairs', 'elevator')]
+                 if core_room(r)]
         floor_objects = [obj for r in floor.get('rooms', []) for obj in objects_of(r)
                          if isinstance(obj, dict) and _core_kind(obj) is not None]
         if not cores:
             unknown = unknown or not any(complete(obj) for obj in floor_objects)
         for room in cores:
-            kind = 'ELEVATOR_SHAFT' if room['role'] == 'elevator' else 'STAIR'
+            kind = 'STAIR' if stair_room(room) else 'ELEVATOR_SHAFT'
             represented = any(complete(obj) and _core_kind(obj) == kind for obj in objects_of(room))
             if kind=='STAIR' and connections:
                 represented=represented or any(c['target_level_index']==level.get('index') and
@@ -506,14 +507,14 @@ def land_axis(model: dict, metric: str, value, expected, most=False) -> str:
     ``value(axis)``: what the plan holds there; ``most``: a smaller one holds too."""
     own, other = ("w", "d") if "_width_" in metric else ("d", "w")
     site = model.get("site")
-    streets = site.get("streets") if isinstance(site, dict) else None
+    from acs_site_features import street_sides
 
     def miss(axis):
         found = value(axis)
         if not (_number(found) and _number(expected)):
             return math.inf
         return max(0.0, found - expected) if most else abs(found - expected)
-    beside = isinstance(streets, list) and any(s in ("E", "W") for s in streets)
+    beside = any(side in ("E", "W") for side in street_sides(site))
     return other if beside and miss(other) < miss(own) else own
 
 
@@ -573,8 +574,9 @@ def _mismatch_message(model, r, actual, minimum=False, maximum=False):
                 words = next((n for n in named if n and not re.fullmatch(r"[A-Za-z0-9_.#:@ -]+", n)), None)
             label += (" «%s»" % words[:60]) if words else " من النوع المطلوب"
     level = r.get("level")
-    if type(level) is int and level >= 0:
-        label += " في الدور الأرضي" if level == 0 else " في الدور %d فوق الأرضي" % level
+    if type(level) is int:
+        from acs_storey_names import floor_name
+        label += " في " + floor_name(level)
     template = r.get("template")
     floor = (model.get("floors") or {}).get(template) if _id(template) else None
     if isinstance(floor, dict) and isinstance(floor.get("name"), str) and floor["name"].strip():
@@ -1052,6 +1054,30 @@ class Approval:
     scope: str = "CONCEPTUAL_DESIGN_ONLY"
 
 
+# What stands on the land beside the building. None of it moves or resizes a room.
+ON_THE_LAND = ("features", "garden", "paths", "gates")
+
+
+def _around_a_room(model: dict) -> dict:
+    """What can move or resize a locked room without a word of the room changing: the land, the
+    levels, the heights and the wall thicknesses, and every part of the plan this code does not
+    know. Not in it: what the server writes beside a plan (``_opening_identity``, the notes and
+    counts of ``meta``) and the automatic roof it redraws after every edit; that there is one
+    stays in it. A written edit writes those itself, so with them in it every first edit of a
+    plan with one locked room was refused after it was paid for (audit 25-12)."""
+    import acs_roof
+    out = {k: v for k, v in model.items() if k not in ("floors", "meta") and not k.startswith("_")}
+    if isinstance(out.get("site"), dict):
+        out["site"] = {k: v for k, v in out["site"].items() if k not in ON_THE_LAND}
+    roofs = acs_roof._auto_roof_levels(model)
+    if roofs:
+        out["levels"] = [level for level in out["levels"] if level not in roofs]
+        out["automatic_roof"] = True
+    meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
+    out["meta"] = {k: meta[k] for k in ("exterior_wall_t", "interior_wall_t") if k in meta}
+    return out
+
+
 class PlanWorkspace:
     """Process-local revision aggregate. Persist externally; no cloud-save claim.
 
@@ -1159,11 +1185,7 @@ class PlanWorkspace:
             if ref not in index or canonical(index[ref]) != canonical(original[ref]):
                 raise PlanError("LOCK_VIOLATION", "A locked room was removed or changed")
         if previous.locked_rooms:
-            # Freeze all enclosing data rather than guessing which fields the
-            # compiler uses for placement/defaults. Unlocked room edits remain free.
-            before = {k: v for k, v in old.items() if k != "floors"}
-            after = {k: v for k, v in model.items() if k != "floors"}
-            if canonical(before) != canonical(after):
+            if canonical(_around_a_room(old)) != canonical(_around_a_room(model)):
                 raise PlanError("LOCK_CONTEXT_CHANGED", "The enclosing model context changed")
             for template, _ in previous.locked_rooms:
                 a = {k: v for k, v in old["floors"][template].items() if k != "rooms"}
@@ -1340,6 +1362,8 @@ class PlanWorkspace:
             advisories = (advisories + stair_notes + back_yard_note(model, rev.brief)
                           + slope_notes(model.get("site")) + undrawn_notes(model.get("site")))
             access = access_findings(model.get("site"), rev.brief, transcription or self.approved(revision_id), model)
+            said = {row.get("message") for row in issues + brief_notes}  # the brief check's own words, said once
+            access = [row for row in access if row["message"] not in said]
             issues.extend(row for row in access if row["severity"] == "error")
             advisories.extend(row for row in access if row["severity"] == "advisory")
         # One villa or house: separate bedrooms, bathrooms per storey, guest WC,

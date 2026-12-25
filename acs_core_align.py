@@ -150,7 +150,7 @@ def mismatches(model, *, locked=(), keep=()):
                 continue
             name = _name(room) or _name(base_room) or ('الدرج' if _is_stair(room) else 'المصعد')
             row = {'template': template, 'room_id': room.get('id'), 'name': name,
-                   'storey': floors_text(indices), 'base_storey': floor_name(base_i[0]),
+                   'storey': floors_text(indices, model), 'base_storey': floor_name(base_i[0], model),
                    'before': rect, 'after': list(base), 'movable': False, 'key': key}
             head = '«' + name + '» في ' + row['storey'] + ' ليس فوق موضعه في ' + row['base_storey']
             if _is_stair(room) or _is_stair(base_room):

@@ -1,15 +1,6 @@
 name: Workspace viewport canonical selection
 on:
   pull_request:
-    paths:
-      - 'public/app/ui/workspace-viewport-selection.js'
-      - 'public/app/ui/workspace-viewport-selection-runtime.js'
-      - 'public/app/render/warehouse-canonical-identity.js'
-      - 'public/app/main.js'
-      - 'tests/remediation/test_workspace_viewport_selection.mjs'
-      - 'tests/remediation/test_workspace_warehouse_exact_selection.mjs'
-      - 'tests/remediation/test_workspace_viewport_selection_browser.cjs'
-      - '.github/workflows/workspace-viewport-selection.yml'
   workflow_dispatch:
 permissions:
   contents: read

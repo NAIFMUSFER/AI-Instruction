@@ -178,7 +178,7 @@ for(const [what,name] of Object.entries(arabicNames)){
 assert.equal(new Set(Object.values(arabicNames)).size,Object.keys(arabicNames).length,'one name per file');
 assert.equal(designerFileName({name:'variant_b.png',version:1,project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V1-المصمم-variant_b.png','a file the designer named otherwise keeps its own name');
 for(const [stem,want] of [['plans','المخططات'],['model','المجسم'],['report','التقرير'],['program','برنامج-المشروع'],['building','نموذج-المبنى'],
-  ['site_plan','مخطط-الموقع'],['plan_L0','مخطط-الدور-الأرضي'],['plan_L2','مخطط-الدور-الثاني'],['section_a','مقطع-a'],['view_1','منظور-1'],['notes','']])
+  ['site_plan','مخطط-الموقع'],['plan_L0','مخطط-الدور-الأرضي'],['plan_L2','مخطط-الدور-الثاني'],['section_a','مقطع-a'],['elevation_N','الواجهة-الشمالية'],['elevation_W','الواجهة-الغربية'],['view_1','منظور-1'],['notes','']])
   assert.equal(designerWhat(stem),want,stem);
 assert.equal(fileWord('manifest',true),'إيصال-الملف');assert.equal(fileWord('manifest',false),'manifest');
 assert.equal(floorWords('all',{arabic:true}),'مخطط-كل-الأدوار');assert.equal(floorWords(2,{arabic:false}),'L2');
@@ -289,7 +289,8 @@ console.log('PASS: an Arabic name is saved as written, without what Windows refu
 // ── every download of the connected workspace goes through these names ────
 const workspace=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
 assert.ok(/function download\(bytes,name,type\)\{[^\n]*a\.download=savedFileName\(name\);/.test(workspace),'the workspace\'s one download() names the file as the browser can keep it');
-assert.ok(workspace.includes('const name=exportFileName({format,version:packet.revision.version,level:levelIndex,ext,roof,project:fileProject()});'),'the approved exports');
+assert.ok(workspace.includes('const name=exportFileName({format,version:packet.revision.version,level:levelIndex,ext,roof,project:fileProject(),floor:Number.isInteger(levelIndex)?levelName(levelIndex,packet.projections):\'\'});'),'the approved exports');
+assert.equal(exportFileName({format:'svg',version:3,level:1,ext:'.svg',project:'معرض',floor:'الميزانين',arabic:true}),'ACS-معرض-V3-مخطط-الميزانين.svg','a storey with a name of its own keeps it in its file');
 assert.ok(workspace.includes("const roof=levelIndex!=='all'&&packet.projections.some(p=>p.level_index===levelIndex&&isRoofProjection(p));"),'a roof deck\'s sheet says so');
 assert.ok(workspace.includes("name.slice(0,-ext.length)+'-'+fileWord('manifest')+'.json'"),'the receipt, beside its file');
 assert.ok(workspace.includes("const stillName=exportFileName({format:'png',version:packet.revision.version,project:fileProject()});"),'the approved model\'s still');

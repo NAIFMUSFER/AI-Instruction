@@ -136,7 +136,7 @@ const viewerSource=fs.readFileSync('public/app/ui/approved-viewer.mjs','utf8');
  let freed=false;simplified.addEventListener('dispose',()=>{freed=true;});preview.dispose();assert.ok(freed);checks++;
  geometry.dispose();source.dispose();
 }
-const roofCode=viewerSource.slice(viewerSource.indexOf('  const roofLevels='),viewerSource.indexOf('  const isRoofRow='));
+const roofCode=viewerSource.slice(viewerSource.indexOf('  const levelRows='),viewerSource.indexOf('  const isRoofRow='));
 const connectedSource=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
 const projectionCode=connectedSource.match(/^const isRoofProjection = (.*);$/m)[1];
 for(const [kind,room,expected]of [[null,'roof_bedroom',false],['occupied','roof_living',false],['roof','terrace',true]]){
@@ -186,8 +186,9 @@ for(const [floor,view,expected]of [['2','aerial',true],['2','cutaway',true],['al
  // Launch test 2026-12-06 (L3-16): the warehouse's three roofs read «السطح» three times in the
  // floor list. Several roofs are named by what they cover (roofName, test_plan_labels.mjs).
  assert.ok(viewerSource.includes("const roofTitle=index=>roofOrder.length<2?'السطح':roofName(options.projections?.find(p=>p?.level_index===index),options.projections)||'السطح '+arabicDigits(roofOrder.indexOf(index)+1);"));
- assert.ok(viewerSource.includes("element('option',roofLevels.has(index)?roofTitle(index):storeyName(index),floors)"),'the floor list');
- assert.ok(viewerSource.includes("roofLevels.has(level)?roofTitle(level):storeyName(level)"),'the tapped part\'s card');checks++;
+ // One name for the floor list, the tapped part's card and the sheets (test_plain_facts.py).
+ assert.ok(viewerSource.includes("roofLevels.has(level)?roofTitle(level):levelName(level,options.projections)"),'a storey keeps the name its sheet has');
+ assert.ok(viewerSource.includes("element('option',levelTitle(index),floors)"),'the floor list');checks++;
 }
 // Site features (compiler extras acs_site_feature): a tapped pool or lawn reads as
 // the owner named it, else by its kind; the pool basin never lowers the ground.

@@ -7,8 +7,10 @@
   "use strict";
   var SESSION_KEY="acs_supabase_session_v1", PROJECT_KEY="acs_project_v1", RECOVERY_KEY="acs_password_recovery_v1";
   var GOOGLE_KEY="acs_google_pkce_v1", GOOGLE_MAX_AGE=10*60*1000, googleNavigation=false;
+  // The account a link opened (its id), until the workspace has said so (connected-workspace.mjs).
+  var LINK_KEY="acs_link_account";
   var memorySession=null, refreshFlight=null, sessionEpoch=0, busy=false, mode="signin", emailExpanded=false;
-  var onEntry=null, restoredSession=null, recoveryUserId=null;
+  var onEntry=null, restoredSession=null, recoveryUserId=null, linkAccount=null;
   var callbackHash=typeof location.hash==="string"?new URLSearchParams(location.hash.slice(1)):null;
   var callbackQuery=new URLSearchParams(location.search||""), googleCallback=null;
   if(callbackQuery.has("code")||callbackQuery.has("error")){
@@ -175,9 +177,10 @@
   function setMode(next){
     markInvalid(null);
     if(next!=="update")recoveryUserId=null;
+    if(next!=="link")linkAccount=null;
     mode=next;
     var google=byId("acsAuthGoogleField");if(google)google.hidden=next!=="signin"&&next!=="signup";
-    var local=localHost(), signup=next==="signup", project=next==="project", resume=next==="resume";
+    var local=localHost(), signup=next==="signup", project=next==="project", resume=next==="resume"||next==="link";
     var recover=next==="recover", confirm=next==="confirm", update=next==="update";
     // Email and password sit behind one button on the sign-in screen; every
     // other mode needs the form. Localhost opens it for the name-only dev entry.
@@ -194,8 +197,8 @@
     if(ef)ef.hidden=update;if(pf)pf.hidden=recover||confirm;if(cf)cf.hidden=!update;
     var title=byId("acsAuthTitle");if(title)title.textContent=resume?"العودة إلى مشروعك":project?"أنشئ مشروعك الأول":signup?"حساب جديد":"تسجيل الدخول";
     var lead=byId("acsAuthLead");if(lead)lead.textContent=resume||project||recover||confirm||update?"":signup?"سجّل مجانًا لحفظ مشاريعك ومتابعتها من أي جهاز.":"تابع مشاريعك وافتح تصاميمك من أي جهاز.";
-    var go=byId("lgGo");if(go)go.textContent=resume?"إعادة المحاولة":project?"فتح المشروع":signup?"إنشاء الحساب":"تسجيل الدخول";
-    var back=byId("lgSignup");if(back)back.textContent=project||resume?"استخدام حساب آخر":signup?"لديّ حساب — تسجيل الدخول":"إنشاء حساب جديد";
+    var go=byId("lgGo");if(go)go.textContent=next==="link"?"المتابعة بحسابي":resume?"إعادة المحاولة":project?"فتح المشروع":signup?"إنشاء الحساب":"تسجيل الدخول";
+    var back=byId("lgSignup");if(back)back.textContent=linkAccount?"الانتقال إلى حساب الرابط":project||resume?"استخدام حساب آخر":signup?"لديّ حساب — تسجيل الدخول":"إنشاء حساب جديد";
     var pw=byId("lgPassword");if(pw){pw.autocomplete=signup?"new-password":"current-password";pw.placeholder=signup?"8 أحرف على الأقل":"كلمة المرور";}
     // Screen readers should announce only the fields required for this step.
     // The development entry can open locally without credentials.
@@ -255,11 +258,12 @@
     if(guestEntry)return null;
     if(memorySession)return memorySession;
     try{var s=JSON.parse(localStorage.getItem(SESSION_KEY)||"null");
-      if(s&&typeof s.access_token==="string"&&s.access_token&&typeof s.refresh_token==="string"&&s.refresh_token&&s.user&&typeof s.user.id==="string"&&s.user.id)return s;
+      if(isSession(s))return s;
     }catch(e){}return null;
   }
+  function isSession(s){return !!s&&typeof s.access_token==="string"&&!!s.access_token&&typeof s.refresh_token==="string"&&!!s.refresh_token&&!!s.user&&typeof s.user.id==="string"&&!!s.user.id;}
   function saveSession(s){
-    if(!s||typeof s.access_token!=="string"||!s.access_token||typeof s.refresh_token!=="string"||!s.refresh_token||!s.user||typeof s.user.id!=="string"||!s.user.id)return null;
+    if(!isSession(s))return null;
     var old=loadSession();
     if(!old||old.user.id!==s.user.id)forgetProject();
     var expires=Number(s.expires_at||0);
@@ -286,6 +290,7 @@
     forgetGoogle();
     closePrivateProject();
     forgetProject();try{localStorage.removeItem(SESSION_KEY);localStorage.removeItem(RECOVERY_KEY);localStorage.removeItem("acs_user");}catch(e){}
+    try{sessionStorage.removeItem(LINK_KEY);}catch(e){}
   }
   // minSeconds: how long the token must still last (at least a minute). A
   // workspace job runs with the token it starts with, so a start asks for one
@@ -407,12 +412,12 @@
     if(!incoming)return false;
     callbackHash=null;clearPassword();setMode("signin");
     var current=loadSession(), age=pending&&Date.now()-Number(pending.created_at);
-    if(incoming.failed){setStatus("لم يكتمل الدخول باستخدام Google. يمكنك المحاولة مرة أخرى.",true,false,true);return true;}
+    if(incoming.failed)return googleRefused("لم يكتمل الدخول باستخدام Google."," يمكنك المحاولة مرة أخرى.");
     if(!pending||!Number.isFinite(age)||age<0||age>GOOGLE_MAX_AGE||
       typeof pending.verifier!=="string"||!/^[a-f0-9]{64}$/.test(pending.verifier)||
       pending.redirect_to!==location.origin+location.pathname||pending.user_id!==(current?current.user.id:null)||
       typeof incoming.code!=="string"||!/^[a-f0-9-]{36}$/i.test(incoming.code)){
-      setStatus("انتهت محاولة الدخول أو فُتحت في تبويب آخر. أعد المحاولة باستخدام Google.",true,false,true);return true;
+      return googleRefused("انتهت محاولة الدخول أو فُتحت في تبويب آخر."," أعد المحاولة باستخدام Google.");
     }
     setBusy(true);setStatus("جارٍ إكمال الدخول باستخدام Google…",false);
     var epoch=++sessionEpoch;
@@ -483,6 +488,7 @@
     if(busy)return;
     if(officialSignin){openOfficialSite();return;}
     if(mode==="resume"){await restore();return;}
+    if(mode==="link"){await openHeldAccount();return;}
     var v=values();
     if(mode==="recover"||mode==="confirm"||mode==="update"){await accountAction(v);return;}
     if(localHost()&&mode!=="signup"&&!v.email&&!v.password){onEntry({mode:"local",name:v.name||"عميل",project:{name:v.project||"Local test project"}});return;}
@@ -522,28 +528,60 @@
   async function acceptEmailCallback(){
     var googleResult=acceptGoogleCallback();if(googleResult){await googleResult;return;}
     var incoming=callbackHash;callbackHash=null;
-    if(incoming){
-      clearSession();clearPassword();
-      if(incoming.has("error")||!incoming.get("refresh_token")||incoming.getAll("refresh_token").length!==1){
-        emailSignin("رابط التأكيد أو الاستعادة غير صالح أو منتهي. استخدم أحدث رابط أو اطلب رسالة جديدة.",true);return;
-      }
-      setBusy(true);setStatus("جارٍ التحقق من الرابط…",false);
-      var epoch=++sessionEpoch;
-      try{
-        var raw=await acsFetchJSON("/v1/auth/refresh",{refresh_token:incoming.get("refresh_token")});
-        if(epoch!==sessionEpoch)return;
-        var s=saveSession(raw);if(!s)throw error("تعذّر التحقق من الرابط.","AUTH_INVALID_RESPONSE",502);
-        if(incoming.get("type")==="recovery"){
-          try{localStorage.setItem(RECOVERY_KEY,s.user.id);}catch(e){}
-          startRecovery(s,"تم التحقق. أدخل كلمة مرور جديدة.");
-        }else await finishSession(s,"");
-      }catch(e){
-        if(!loadSession()&&(e.status===400||e.status===401||e.status===403))
-          emailSignin("تعذّر التحقق من الرابط. استخدم أحدث رابط أو اطلب رسالة جديدة.",true);
-        else showAuthError(e,"تعذّر إكمال الطلب.");
-      }finally{setBusy(false);}
-      return;
+    if(!incoming){await openHeldAccount();return;}
+    clearPassword();
+    if(incoming.has("error")||!incoming.get("refresh_token")||incoming.getAll("refresh_token").length!==1){
+      linkRefused("رابط التأكيد أو الاستعادة غير صالح أو منتهي.");return;
     }
+    setBusy(true);setStatus("جارٍ التحقق من الرابط…",false);
+    var epoch=++sessionEpoch, raw;
+    try{
+      raw=await acsFetchJSON("/v1/auth/refresh",{refresh_token:incoming.get("refresh_token")});
+      if(epoch!==sessionEpoch)return;
+      if(!isSession(raw))throw error("تعذّر التحقق من الرابط.","AUTH_INVALID_RESPONSE",502);
+    }catch(e){
+      if(e.status===400||e.status===401||e.status===403)linkRefused("تعذّر التحقق من الرابط.");
+      else linkUnfinished(e);
+      return;
+    }finally{setBusy(false);}
+    var held=loadSession();
+    if(!held||held.user.id===raw.user.id){await openLinkAccount(raw,incoming.get("type"));return;}
+    linkAccount={session:raw,type:incoming.get("type")};setMode("link");
+    emailNotice("هذا الرابط يفتح حسابًا آخر: "+emailOf(raw)+". أنت داخل الآن بحساب "+emailOf(held)+
+      ". إن انتقلت، فما تكتبه وترفعه بعدها يُحفظ في حساب الرابط لا في حسابك.",false);
+  }
+  // Audit 25 Dec 2026: a link signed the member out before it was checked, or moved him
+  // into the account of whoever sent it, without a word. The account this browser holds
+  // now stays until the member himself leaves it, and the one a link opens is named.
+  function emailOf(s){return "\u2068"+(s.user.email||"بلا بريد")+"\u2069";}
+  function linkRefused(why){
+    var held=loadSession();
+    if(!held){emailSignin(why+" استخدم أحدث رابط أو اطلب رسالة جديدة.",true);return;}
+    setMode("link");emailNotice(why+" لم يتغير شيء: أنت داخل بحساب "+emailOf(held)+".",true);
+  }
+  function googleRefused(why,next){
+    if(loadSession())linkRefused(why);
+    else setStatus(why+next,true,false,true);
+    return true;
+  }
+  function linkUnfinished(e){
+    if(loadSession())setMode("resume");
+    showAuthError(e,"تعذّر إكمال الطلب.");
+  }
+  async function openLinkAccount(raw,type){
+    var held=loadSession();
+    if(held&&held.user.id!==raw.user.id)clearSession();
+    try{localStorage.removeItem(RECOVERY_KEY);}catch(e){}
+    var s=saveSession(raw);
+    if(type==="recovery"){
+      try{localStorage.setItem(RECOVERY_KEY,s.user.id);}catch(e){}
+      startRecovery(s,"تم التحقق. اختر كلمة مرور جديدة لحساب "+emailOf(s)+".");return;
+    }
+    try{sessionStorage.setItem(LINK_KEY,s.user.id);}catch(e){}
+    setBusy(true);setStatus("جارٍ فتح المشروع…",false);
+    try{await finishSession(s,"");}catch(e){linkUnfinished(e);}finally{setBusy(false);}
+  }
+  async function openHeldAccount(){
     var current=loadSession();
     try{if(current&&localStorage.getItem(RECOVERY_KEY)===current.user.id){startRecovery(current,"أكمل تغيير كلمة المرور، أو ارجع إلى تسجيل الدخول.");return;}}catch(e){}
     await restore();
@@ -624,7 +662,8 @@
     });
     byId("lgSignup").addEventListener("click",function(){
       if(busy)return;
-      if(mode==="project"||mode==="resume"||mode==="update")clearSession();
+      if(linkAccount){var chosen=linkAccount;linkAccount=null;openLinkAccount(chosen.session,chosen.type);return;}
+      if(mode==="project"||mode==="resume"||mode==="link"||mode==="update")clearSession();
       clearPassword();byId("lgPasswordConfirm").value="";
       setStatus("",false);setMode(mode==="signin"?"signup":"signin");
       byId("acsAuthTitle").focus();

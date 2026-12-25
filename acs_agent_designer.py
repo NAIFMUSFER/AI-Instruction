@@ -100,6 +100,11 @@ CHECK_FILES = (
     "acs_programs.py",
     # The shared Arabic count helper (ar_count): acs_plot_rules, acs_dwelling_zoning and acs_brief_check read it.
     "acs_api_errors.py",
+    # How a door opens, how high the walls, slabs and roofs stand and where a slab is open:
+    # the drawing kit (acs_designer_draw) reads them here, as ACS's own drawings and 3D do.
+    "acs_storey_geometry.py",
+    # The roof a plan does not draw, as the approved files give it.
+    "acs_roof.py",
 )
 # Data a check module reads beside it, mounted with the modules: acs_brief_check reads
 # the everyday room words, counts and capacity words from acs_room_words.json (G-33);
@@ -348,6 +353,8 @@ Add this folder to sys.path, then import the module that fits the building:
 | (shared) | acs_room_shape | module docstring (bays and chamfers: their fields and clear sizes) | check_room(room, wall_t), bounds(room), area_parts(room, t): acs_validate's helper |
 | (shared) | acs_programs | module docstring (building types and their words, read from acs_programs.json beside it) | program(type_id): acs_residential_access's helper |
 | (shared) | acs_api_errors | module docstring | ar_count(n, one, two, few, many): the Arabic count helper the checks use |
+| (shared) | acs_storey_geometry | module docstring (how each door opens, the levels of slabs, walls and roofs, the openings of a slab) | what ACS's drawings and 3D read |
+| (shared) | acs_roof | module docstring (the roof of a plan that draws none) | what ACS's drawings and 3D read |
 
 Read a module's docstrings before using it: signatures and options vary. A
 blocking finding is a defect to fix in building.json, not to explain away.
@@ -864,7 +871,7 @@ DRAW_KIT_STEP = """6. Draw: ACS draws for you. Run
    It reads %(out)s/building.json (the single source of truth) and in under a
    minute writes every drawing and the model:
    - plans.pdf: A3 sheets at a stated scale - the site plan, one plan a floor
-     and two building sections - with walls, door swings, windows, stairs,
+     and two building sections, then the four façades - with walls, door swings, windows, stairs,
      Arabic room names with their clear sizes and areas, overall dimensions
      and, beside them, a string of each room's clear size along two faces,
      a north arrow, a scale bar, a title block and the stamp
@@ -877,7 +884,8 @@ DRAW_KIT_STEP = """6. Draw: ACS draws for you. Run
      ROOF and SITE, with the named cameras the owner walks from: CAM_01_من أعلى,
      CAM_02_المدخل, two or three inside the main rooms and CAM_<n>_من الخارج;
    - renders/site_plan.png, renders/plan_<floor>.png for every floor,
-     renders/section_1.png and section_2.png, and renders/view_1.png ..
+     renders/section_1.png and section_2.png, the four façades
+     renders/elevation_N.png, _E, _S and _W, and renders/view_1.png ..
      view_3.png (two from outside, one from above with the roof off).
    Write no drawing or modelling code of your own and never edit a file the
    command wrote. The owner is waiting for this design, and in earlier designs
@@ -1387,16 +1395,15 @@ def _rfc3339(since):
     return since if re.search(r"(Z|[+-]\d\d:\d\d)$", since) else since + "Z"
 
 
-def pilot_sessions(client, tag=PILOT_TAG, since=None, pages=None):
+def pilot_sessions(client, tag=PILOT_TAG, since=None):
     """Sessions carrying ``tag``; with ``since`` (ISO-8601 UTC), only those
     created at or after it, read newest first until the window ends. Raises
     DesignerError (DESIGNER_LIST_INCOMPLETE) when the list could not be read to
-    its end: a count or a cap is never taken from part of it. ``pages`` bounds
-    the reading of a window (20 pages unless given; a whole trial asks more)."""
+    its end: a cap is never taken from part of it."""
     params = {"order": "desc", "include_archived": "true"}
     if since is not None:
         params["created_at[gte]"] = _rfc3339(since)
-    found = client.pages("/v1/sessions", params, pages or 20) if since is not None else \
+    found = client.pages("/v1/sessions", params, 20) if since is not None else \
         client.pages("/v1/sessions", params, ALL_TIME_PAGES)
     return [s for s in found
             if (s.get("metadata") or {}).get("acs") == tag
@@ -1809,10 +1816,6 @@ def download(session_id, file_id, client=None, *, tag=PILOT_TAG, project_id=None
 
 
 # ── into the workspace: the designer's building as an ACS revision ───────────
-CORE_KINDS = {"stairs": "stairs", "stair": "stairs", "elevator": "lift", "lift": "lift",
-              "service_elevator": "lift"}
-
-
 # Room collections whose items reach the approved 3D model; each needs an id
 # (tools/acs_plan_handoff._APPROVED_NESTED_COLLECTIONS).
 NESTED_COLLECTIONS = ("racks", "docks", "lanes", "stations", "doors", "windows", "objects", "points", "furniture")
@@ -2755,6 +2758,7 @@ def normalise_building(building):
     the same opening (mirror_shared_doors, review 2026-12-01 #10).
     Each default used and each removal is stated once in meta.assumptions, so
     the owner approves it knowingly. Nothing else changes."""
+    from acs_geometry_contract import lift_room, stair_room
     seen = {}
     floors = building.get("floors") if isinstance(building, dict) else None
     for floor in (floors or {}).values():
@@ -2796,7 +2800,7 @@ def normalise_building(building):
                     item["id"] = candidate
                     taken.add(candidate)
                     kept.add(candidate)
-            kind = CORE_KINDS.get(room.get("role"))
+            kind = "stairs" if stair_room(room) else "lift" if lift_room(room) else None
             rect = room.get("rect")
             if kind and not room.get("core_id") and isinstance(rect, list) and len(rect) == 4 \
                     and all(isinstance(v, (int, float)) for v in rect):

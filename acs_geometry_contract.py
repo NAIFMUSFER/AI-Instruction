@@ -174,20 +174,166 @@ def open_air(room):
     return role in OPEN_AIR_EXACT or bool(words & OPEN_AIR_WORDS)
 
 
+# What a stair and a lift are called, for every file that reads a room's role. The last word
+# names the thing: «service_elevator», «bed_lift» and «fire_stair» are lifts and a stair,
+# «lift_lobby» and «forklift» are not. One reading for the sheets, the IFC, the 3D, the
+# report and the review (audit 2026-12-25: a hotel's service lift was drawn as a room, and
+# a slab closed its shaft on every storey). The page's twin is in public/app/core/stairs.mjs.
+STAIR_WORDS = frozenset({"stairs", "stair", "staircase", "stairwell"})
+LIFT_WORDS = frozenset({"elevator", "lift"})
+
+
+def _core_word(room):
+    """The word that names a stair's or a lift's room («fire_stair», «lift_shaft», «stairs_2»)."""
+    words = [w for w in role_words(room)[0].split("_") if w and not w.isdigit()]
+    while len(words) > 1 and words[-1] in ("core", "shaft", "room"):
+        words.pop()
+    return words[-1] if words else ""
+
+
+def stair_room(room):
+    return _core_word(room) in STAIR_WORDS
+
+
+def lift_room(room):
+    """True for the room of any lift: a passenger's, a bed's, a goods or a car's."""
+    return _core_word(room) in LIFT_WORDS
+
+
+def core_room(room):
+    return _core_word(room) in STAIR_WORDS | LIFT_WORDS
+
+
+def lift_thing(words):
+    """True when an element's kind or name says a lift; a forklift is none."""
+    return bool(re.search(r"(?<![a-z])(?:elevator|lift)|مصعد", words))
+
+
+def people_lift(room):
+    """A lift people ride. A rule that asks for a lift is not answered by a car's."""
+    return lift_room(room) and not role_words(room)[1] & {"car", "vehicle", "truck"}
+
+
+# A court or light well inside the building («فناء»، «منور»): open to the sky, so no roof
+# covers it and no storey above the lowest has a floor in it.
+COURT_ROLES = frozenset({"courtyard", "light_well"})
 # The railing-edged voids among the open-air words: their outline is not the
 # envelope, but they stand inside the building.
 INDOOR_VOID_WORDS = frozenset({"void", "atrium", "mezzanine"})
+# Among the open-air words, the car's: outside on the land, part of the building below
+# ground or under the storey above.
+CAR_WORDS = frozenset({"parking", "carport", "driveway", "ramp"})
+# And the roofed ones: part of the building where they are recessed into it.
+ROOFED_WORDS = frozenset({"porch", "balcony", "veranda", "verandah", "canopy"})
+# A room beside one of these has an outside wall there: it takes daylight and a door.
+# One list for the building-type checks, the exits and the bays of a written edit.
+OUTSIDE_FACE_ROLES = frozenset({"courtyard", "terrace", "balcony", "parking", "yard", "garden", "playground",
+                                "roof_deck", "sahn"})
 
 
-def basement_hall(room, level_index):
-    """True for the parking hall of a storey below ground: open air at grade, indoors here."""
-    return isinstance(level_index, (int, float)) and level_index < 0 and role_words(room)[0] in ("parking", "parking_hall")
+def court(room):
+    """True for a court or light well open to the sky inside the building."""
+    return role_words(room)[0] in COURT_ROLES
 
 
-def exterior_space(room):
-    """True for an open-air room outside the building: a pool, a deck, a terrace,
-    a garden, a parking bay. The IFC writes it as an EXTERNAL IfcSpace (AE-2)."""
-    return open_air(room) and not (role_words(room)[1] & INDOOR_VOID_WORDS)
+def _plan_rect(room):
+    rect = room.get("rect") if isinstance(room, dict) else None
+    if (isinstance(rect, (list, tuple)) and len(rect) == 4
+            and all(type(v) in (int, float) and math.isfinite(v) for v in rect) and rect[2] > 0 and rect[3] > 0):
+        return [float(v) for v in rect]
+    return None
+
+
+def rooms_above(model, level):
+    """The rooms of the storey standing on ``level`` (a roof is no storey), [] at the top."""
+    index = level.get("index") if isinstance(level, dict) else None
+    if type(index) not in (int, float):
+        return []
+    over = [l for l in model.get("levels") or [] if isinstance(l, dict) and l.get("kind") != "roof"
+            and type(l.get("index")) in (int, float) and l["index"] > index]
+    floors = model.get("floors") if isinstance(model.get("floors"), dict) else {}
+    floor = floors.get(min(over, key=lambda l: l["index"]).get("template")) if over else None
+    rooms = floor.get("rooms") if isinstance(floor, dict) else None
+    return [r for r in rooms if isinstance(r, dict)] if isinstance(rooms, list) else []
+
+
+def under_storey(room, above):
+    """True when rooms of the storey above stand over at least half of the room."""
+    own = _plan_rect(room)
+    if own is None:
+        return False
+    x, z, w, d = own
+    over = []
+    for other in above:
+        r = _plan_rect(other)
+        if r is None or open_air(other) or court(other):
+            continue
+        x0, z0, x1, z1 = max(x, r[0]), max(z, r[1]), min(x + w, r[0] + r[2]), min(z + d, r[1] + r[3])
+        if x1 > x0 and z1 > z0:
+            over.append((x0, z0, x1 - x0, z1 - z0))
+    return sum(r[2] * r[3] for r in rectangle_union(over)) >= w * d / 2
+
+
+def below_ground(room, level_index):
+    """True for a car park or its ramp on a storey below ground: open air at grade, indoors here."""
+    return (type(level_index) in (int, float) and level_index < 0 and open_air(room)
+            and bool(role_words(room)[1] & CAR_WORDS))
+
+
+def exterior_space(room, level_index=None, above=()):
+    """True for a room outside the building: a pool, a deck, a terrace, a garden, a court
+    open to the sky. A car park or its ramp is outside on the open land, and part of the
+    building below ground or under the storey above (``above``: rooms_above). One answer
+    for the report's areas, the sheets, the designer's drawings and the IFC, which writes
+    it as an EXTERNAL IfcSpace (AE-2). Until 25 Dec 2026 the report kept a rule of its own
+    and gave flats over their car park 11% of the land where the sheets gave half of it."""
+    if court(room):
+        return True
+    words = role_words(room)[1]
+    if not open_air(room) or words & INDOOR_VOID_WORDS:
+        return False
+    return not (words & CAR_WORDS and (below_ground(room, level_index) or under_storey(room, above)))
+
+
+def has_floor(room, level_index=None, above=()):
+    """True for a room with a floor inside the building: neither outdoors nor a void."""
+    return not exterior_space(room, level_index, above) and "void" not in role_words(room)[1]
+
+
+def built_rooms(rooms, level_index=None, above=(), industrial=False):
+    """The rooms a storey's built area counts: every room with a floor inside the building,
+    and a porch, a balcony or a car space recessed into it, with a wall of its own or such a
+    room against two of its sides or more. A pool or a garden in the angle of a house stays out."""
+    inside = [r for r in rooms if _plan_rect(r) and has_floor(r, level_index, above)]
+    out = list(inside)
+    for room in rooms:
+        rect = _plan_rect(room)
+        if rect is None or any(r is room for r in inside) or not role_words(room)[1] & (ROOFED_WORDS | CAR_WORDS):
+            continue
+        x, z, w, d = rect
+        walls = room.get("walls")
+        own = walls if isinstance(walls, list) else () if walls in ("low", "rail") else wall_edges(room, industrial)
+        sides = 0
+        for edge, fixed, lo, hi, across, along in (("N", z, x, x + w, 1, 0), ("S", z + d, x, x + w, 1, 0),
+                                                   ("W", x, z, z + d, 0, 1), ("E", x + w, z, z + d, 0, 1)):
+            met = sum(max(0.0, min(hi, r[along] + r[along + 2]) - max(lo, r[along])) for r in map(_plan_rect, inside)
+                      if min(abs(r[across] - fixed), abs(r[across] + r[across + 2] - fixed)) <= 0.0025)
+            sides += edge in own or met >= (hi - lo) / 2
+        if sides >= 2:
+            out.append(room)
+    return out
+
+
+def outer_area(rooms, walled, half):
+    """The plan area of ``rooms`` to the outer faces of their walls, m²: each rectangle grown
+    by half a wall (``half``) on the edges ``walled[id(room)]`` names, overlaps counted once.
+    To the millionth: an area such as 204.665 is then one number on every machine, and is not
+    printed 204.66 by one Python and 204.67 by the next (their sums differ in the last bit)."""
+    grown = []
+    for room in rooms:
+        (x, z, w, d), on = _plan_rect(room), {e: half if e in walled.get(id(room), ()) else 0.0 for e in EDGES}
+        grown.append([x - on["W"], z - on["N"], w + on["W"] + on["E"], d + on["N"] + on["S"]])
+    return round(math.fsum(r[2] * r[3] for r in rectangle_union(grown)), 6)
 
 
 def rectangle_union(rects):

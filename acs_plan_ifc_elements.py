@@ -13,7 +13,8 @@ so the IFC and the sheets show one building:
 * IfcDoor / IfcWindow (dock doors included) at their stated widths, heights and
   sills, each in an IfcOpeningElement that voids its host wall. An opening
   without a leaf (acs_geometry_contract.open_passage) is that IfcOpeningElement
-  alone, with no IfcDoor filling it.
+  alone, with no IfcDoor filling it. How a door opens (OperationType) is what the
+  sheets draw (acs_storey_geometry.door_swings).
 * A room's bays and chamfers (room shapes, stage 3): each straight facet, and
   each chord of an arc, its own IfcWall on its own axis, placed and turned to it
   (acs_room_shape.wall_runs, the 3D's geometry); the host walls stop at a bay's
@@ -48,16 +49,16 @@ regulatory approval. Standard library only.
 """
 from __future__ import annotations
 
-import re
-
 import math
+import re
 
 import acs_plan_drafting as DR
 import acs_room_shape as RS
-from acs_geometry_contract import SPLIT_LEVEL_KEY, level_elevation, open_air, open_passage, wall_edges
+import acs_storey_geometry as SG
+import acs_storey_names as NAMES
+from acs_geometry_contract import SPLIT_LEVEL_KEY, level_elevation, open_air, open_passage, stair_room, wall_edges
 
 SCHEMA = "acs.plan-ifc-elements/1.0"
-SLAB_PLATE_M = 0.15           # acs_compiler's level plate (defaults "slab_t")
 DOOR_LEAF_M = 0.05            # acs_compiler's door leaf
 WINDOW_PANE_M = 0.04          # acs_compiler's glazing
 OPENING_EXTRA_M = 0.02        # an opening cuts slightly deeper than its wall
@@ -81,16 +82,27 @@ def _loss(kind, severity, entity_id, message):
     return {"entity_id": entity_id, "type": kind, "severity": severity, "message": message}
 
 
-def _plate(model: dict) -> tuple[float, float]:
-    """(slab thickness, plate outset) exactly as acs_compiler builds the level plate."""
-    apartment = (model.get("meta") or {}).get("acs_apartment")
-    if isinstance(apartment, dict) and apartment.get("schema") == "acs.local-apartment/1":
-        try:
-            return (round(max(0.15, float(model["floor_height"]) - float(model["wall_h"])), 6),
-                    float(model["wall_t"]) / 2.0)
-        except (KeyError, TypeError, ValueError):
-            pass
-    return SLAB_PLATE_M, 0.0
+def _door_operation(o: dict, x: float, y: float, rot: float, width: float) -> tuple[str, float, float, float]:
+    """(IfcDoorTypeOperationEnum, x, y, rot): the way the approved sheets open this door
+    (acs_storey_geometry). IFC4: a panel swings towards the door's positive y-axis, left
+    and right as seen along it, so a door that opens the other way is placed from its
+    other jamb, turned half round."""
+    if o.get("style") == "roller":
+        return "ROLLINGUP", x, y, rot
+    if o.get("style") == "sliding":
+        return "DOUBLE_DOOR_SLIDING", x, y, rot
+    leaves = o.get("leaves")
+    if not leaves:
+        return "NOTDEFINED", x, y, rot
+    turn = math.radians(rot)
+    along = (math.cos(turn), math.sin(turn))
+    hinge, tip = ((p[0], -p[1]) for p in (leaves[0]["hinge"], leaves[0]["open"]))
+    at = (hinge[0] - x) * along[0] + (hinge[1] - y) * along[1]
+    if (tip[0] - hinge[0]) * -along[1] + (tip[1] - hinge[1]) * along[0] < 0:
+        x, y, rot, at = _q(x + along[0] * width), _q(y + along[1] * width), rot + 180.0, width - at
+    if len(leaves) == 2:
+        return "DOUBLE_DOOR_SINGLE_SWING", x, y, rot
+    return "SINGLE_SWING_LEFT" if at < width / 2 else "SINGLE_SWING_RIGHT", x, y, rot
 
 
 # ---------------------------------------------------------------------------
@@ -138,7 +150,7 @@ def _walls(pieces: list, rooms: list, t: float) -> list[dict]:
     return out
 
 
-def _shape_walls(model: dict, rooms: list, t: float, offsets: dict, default_h: float) -> tuple[list, list, list]:
+def _shape_walls(model: dict, rooms: list, t: float, offsets: dict, heights: dict) -> tuple[list, list, list]:
     """(walls, openings, joints) of the level's bays and chamfers.
 
     ``walls``: one per facet run of acs_room_shape.wall_runs (an arc's chords each),
@@ -156,10 +168,10 @@ def _shape_walls(model: dict, rooms: list, t: float, offsets: dict, default_h: f
         mode = room.get("walls")
         if mode in ("none", "line") or (not isinstance(mode, list) and not wall_edges(room, industrial)):
             continue
-        height = DR._room_height(room, default_h)
+        height = heights.get(id(room), SG.room_height(room, SG.clear_height(model)))
         built = {"low": 1.10, "rail": 1.10, "half": 1.80}.get(mode, height) if isinstance(mode, str) else height
         base = offsets.get(room.get("id"), 0.0)
-        category = DR._wall_category(room, default_h)
+        category = DR._wall_category(room, SG.clear_height(model))
         runs = RS.wall_runs(room, t)
         feature_runs = {}
         for run in runs:
@@ -199,6 +211,13 @@ def _shape_walls(model: dict, rooms: list, t: float, offsets: dict, default_h: f
                                  "base": None if sill is None else _q(base + sill), "tag": item.get("id"),
                                  "glass": item.get("material") == "glass", "rooms": [str(room.get("id"))],
                                  "feature": run["id"], "piece": tag})
+                if group == "door":
+                    ends = [[x0 + dx * u, z0 + dz * u] for u in (max(cut["u0"], 0.0), min(cut["u1"], length))]
+                    x, z, w, d = room["rect"]
+                    away = ((ends[0][0] + ends[1][0]) / 2 - x - w / 2, (ends[0][1] + ends[1][1]) / 2 - z - d / 2)
+                    out = 1 if -dz * away[0] + dx * away[1] > 0 else -1
+                    openings[-1].update(style=SG.leaf_style(item, cut["u1"] - cut["u0"], industrial),
+                                        leaves=SG.feature_leaves(ends, (-dz * out, dx * out), item, cut["u1"] - cut["u0"], industrial))
         solid = RS.solid_corners(room, [o for o in inside if o is not room])
         for fill in RS.corner_infills(room, t, solid):
             walls.append({"axis": None, "points": [[_q(x), _q(z)] for x, z in fill["points"]], "base": _q(base),
@@ -407,42 +426,9 @@ def _contract_stair_boxes(model: dict, level: dict, stair: dict, base: float) ->
 # ---------------------------------------------------------------------------
 # One approved revision
 # ---------------------------------------------------------------------------
-_LIFT_ROLES = ("elevator", "lift")
-
-
-def lift_shaft_voids(model: dict) -> dict:
-    """{level index: [(x0, z0, x1, z1)]}: a lift room (role «elevator») that stands on
-    a lift room of the same footprint on the storey directly below opens this level's
-    slab over the shaft's clear size, as the architecture voids do (final audit 524, A-1),
-    so the slab still runs under the shaft's walls; the roof covers the shaft."""
-    half = (float(model["wall_t"]) if _num(model.get("wall_t")) and model["wall_t"] > 0 else 0.15) / 2.0
-    def lifts(level):
-        floor = (model.get("floors") or {}).get(level.get("template")) or {}
-        out = []
-        for r in floor.get("rooms") or []:
-            if isinstance(r, dict) and str(r.get("role") or "").lower() in _LIFT_ROLES:
-                rc = r.get("rect")
-                if rc and len(rc) >= 4 and all(_num(v) for v in rc[:4]) and rc[2] > 0 and rc[3] > 0:
-                    out.append(tuple(float(v) for v in rc[:4]))
-        return out
-    order = sorted((l for l in model.get("levels") or [] if isinstance(l, dict)), key=lambda l: int(l.get("index", 0)))
-    voids = {}
-    for lower, upper in zip(order, order[1:]):
-        below = lifts(lower)
-        for rc in lifts(upper):
-            if any(all(abs(a - b) <= 0.05 for a, b in zip(rc, low)) for low in below):
-                e = half if min(rc[2], rc[3]) > 2 * half else 0.0
-                voids.setdefault(int(upper.get("index", 0)), []).append(
-                    (_q(rc[0] + e), _q(rc[1] + e), _q(rc[0] + rc[2] - e), _q(rc[1] + rc[3] - e)))
-    return voids
-
-
 # ---------------------------------------------------------------------------
 # Roof levels: the approved 3D's plate and parapets, in the storey they cover
 # ---------------------------------------------------------------------------
-COURT_ROLES = ("courtyard", "light_well")    # acs_compiler._plated: open to the sky, no plate
-
-
 def _roof_storey(model: dict, level: dict, rooms: list, fh: float):
     """Index of the storey a roof level covers: the highest one below it with a room
     under one of its decks. A low roof beside a taller block stands above the floor of
@@ -460,11 +446,12 @@ def _roof_storey(model: dict, level: dict, rooms: list, fh: float):
     return (below[-1] if below else storeys[0])[1]
 
 
-def _roof_stair_voids(rooms: list, stairs: list, industrial: bool) -> list:
-    """The stairs that open a roof level's plate in the approved 3D: those of a level
-    that draws more than its rooms' own walls (acs_compiler.level_plan_parity). A stair
-    that only reaches the plain deck of the automatic roof opens nothing there."""
-    beyond = any(str(r.get("role") or "").lower() in DR.STAIR_ROLES or SPLIT_LEVEL_KEY in r
+def opening_stairs(rooms: list, stairs: list, industrial: bool) -> list:
+    """The stair rooms' stairs that open a level's plate, in the approved 3D too
+    (acs_compiler.level_plan_parity): those that arrive at a level which draws more than its
+    rooms' own walls. A stair that only reaches the plain deck of the automatic roof opens
+    nothing there."""
+    beyond = any(stair_room(r) or SPLIT_LEVEL_KEY in r
                  or (not isinstance(r.get("walls"), list) and not wall_edges(r, industrial) and not open_air(r))
                  for r in rooms)
     return [s for s in stairs if beyond and s.get("basis") == "STAIR_ROOM" and s["role"] in ("down", "both")]
@@ -476,29 +463,24 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
     none, it holds no space."""
     t = float(model["wall_t"]) if _num(model.get("wall_t")) and model["wall_t"] > 0 else 0.15
     fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
-    slab_t, outset = _plate(model)
+    slab_t, outset = SG.slab_thickness(model)[0], SG.plate_outset(model)
     default_h = model.get("wall_h") if _num(model.get("wall_h")) else 3.0
     out = {"schema": SCHEMA, "levels": [], "space_quantities": {}, "space_floors": {}, "space_roles": {}, "losses": [],
            "wall_thickness_m": _q(t)}
     losses = out["losses"]
-    connections = {}
+    # The openings the approved 3D cuts in a level's plate, from where it reads them: the
+    # stairs and lifts the plan states, the lift shafts and the courts (acs_arch). Until 25 Dec
+    # 2026 only a roof read them, and an occupied floor covered its light wells.
+    import acs_arch
+    voids, built = {}, True
     try:
-        import acs_stairs
-        for c in acs_stairs.stair_connections(model) if acs_stairs.has_u_stairs(model) else []:
-            connections.setdefault(c["target_level_index"], []).append(c["opening"])
+        for void in acs_arch.compile_architecture(model, building_id, None, 0)["voids"]:
+            voids.setdefault(void["level_index"], []).append(tuple(void["rect"]))
     except ValueError:
-        pass
-    lift_voids = lift_shaft_voids(model)
-    roof_voids = {}
-    if any(level.get("kind") == "roof" for level in model["levels"]):
-        # The openings the approved 3D cuts in a roof's plate, from where it reads them.
-        import acs_arch
-        try:
-            for void in acs_arch.compile_architecture(model, building_id, None, 0)["voids"]:
-                x, z, w, d = void["rect"]
-                roof_voids.setdefault(void["level_index"], []).append((x, z, x + w, z + d))
-        except ValueError:
-            roof_voids = None                # no approved 3D can be built, so it draws no roof
+        built = False                        # no approved 3D can be built, so it draws no roof
+        for level in model["levels"]:
+            voids[level["index"]] = [rect for _, rect in SG.lift_shafts(model).get(id(level), [])]
+        if any(level.get("kind") == "roof" for level in model["levels"]):
             losses.append(_loss("UNSUPPORTED_ENTITY", "WARNING", None,
                                 "the roof plate and parapets are not exported: the approved 3D's roof openings "
                                 "cannot be derived from this plan"))
@@ -521,7 +503,7 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
         index = level["index"]
         lid = "%s.flr_%s" % (building_id, index)
         rooms = [r for r in model["floors"][level["template"]]["rooms"] if isinstance(r, dict)]
-        if roof and (not rooms or roof_voids is None):
+        if roof and (not rooms or not built):
             continue
         p = {"primitives": [], "source_map": []} if roof else projections[index]
         draft = DR.level_drafting(model, index, p["primitives"], p["source_map"])
@@ -531,7 +513,7 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
             split_levels.append(index)
         by_id = {r.get("id"): r for r in rooms}
         walls = _walls(el["wall_pieces"], rooms, t)
-        shape_walls, shape_openings, joints = _shape_walls(model, rooms, t, offsets, default_h)
+        shape_walls, shape_openings, joints = _shape_walls(model, rooms, t, offsets, SG.wall_heights(model, level))
         if joints:
             _meet_joints(walls, joints)
         # An open hall's wall above the lower rooms beside it is a wall of its own.
@@ -563,6 +545,8 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                                  "host": None if host is None else walls[host]["id"],
                                  "thickness": t if host is not None else 0.0, "tag": extra["id"],
                                  "glass": bool(extra.get("glass")), "rooms": o.get("rooms") or [extra["room"]]})
+                if group != "window":
+                    openings[-1].update(style=o["kind"] if group == "door" else "roller", leaves=o.get("leaves") or [])
         split = set()
         for o in shape_openings:
             kind = o["kind"]
@@ -582,45 +566,43 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                              "panel_p0": o["panel_p0"], "panel_width": o["panel_width"],
                              "width": o["width"], "height": o["height"], "base": o["base"],
                              "host": o["wall"]["id"], "thickness": t, "tag": o["tag"], "glass": o["glass"],
-                             "rooms": o["rooms"]})
+                             "rooms": o["rooms"], "style": o.get("style"), "leaves": o.get("leaves")})
         if unhosted:
             # Doors on the edge of an open-plan zone: the model states no wall there.
             losses.append(_loss("GEOMETRY_LOSS", "WARNING", lid,
                                 "%d door(s)/window(s) on level %s stand where the model states no wall; they are "
                                 "exported without a host wall or opening: %s" % (
                                     len(unhosted), index, ", ".join(unhosted[:12]) + (" …" if len(unhosted) > 12 else ""))))
-        # Slabs: one per floor level of the level's rooms (split levels apart).
+        # Slabs: one per floor level of the level's rooms (split levels apart). Where the plate
+        # lies and is open is acs_storey_geometry's, as in the 3D and the designer's drawings.
+        opened = opening_stairs(rooms, draft["stairs"], DR.SITE.is_industrial(model))
+        stair_rects = [stair_void(s["frame"]) for s in opened]
+        plate, holes = SG.plate(model, level, voids.get(index, [])
+                                + [(x0, z0, x1 - x0, z1 - z0) for x0, z0, x1, z1 in stair_rects])
+        holes = [(x, z, x + w, z + d) for x, z, w, d in holes]
         if roof:
-            opened = _roof_stair_voids(rooms, draft["stairs"], DR.SITE.is_industrial(model))
-            holes = [stair_void(s["frame"]) for s in opened] + roof_voids.get(index, [])
             closed = sorted({str(s["room_id"]) for s in draft["stairs"] if s.get("arrival") == "roof"
                              and not any(s is o for o in opened)})
             if closed:
                 losses.append(_loss("GEOMETRY_LOSS", "WARNING", lid,
                                     "stair(s) %s reach this roof; the approved 3D's plate has no opening over them, "
                                     "so the exported roof slab has none either" % ", ".join(closed)))
-            plated = [r for r in rooms if str(r.get("role") or "").lower() not in COURT_ROLES]
-        else:
-            holes = [stair_void(s["frame"]) for s in draft["stairs"]
-                     if s.get("basis") == "STAIR_ROOM" and s["role"] in ("down", "both")]
-            holes += [(o[0], o[1], o[0] + o[2], o[1] + o[3]) for o in connections.get(index, [])]
-            holes += lift_voids.get(index, [])
-            plated = rooms
         groups = {}
-        for room in plated:
-            groups.setdefault(offsets.get(room.get("id"), 0.0), []).append(room)
+        for room, rect in plate:
+            offset = offsets.get(room.get("id"), 0.0)
+            groups.setdefault(offset, []).append((room, tuple(room["rect"]) if offset else rect))
         slabs = []
         for offset in sorted(groups):
-            rects = [(r["rect"][0] - outset, r["rect"][1] - outset, r["rect"][0] + r["rect"][2] + outset,
-                      r["rect"][1] + r["rect"][3] + outset) for r in groups[offset]]
-            shape_holes, shape_polygons = _shape_plates(groups[offset], outset)
+            on_it = [room for room, _ in groups[offset]]
+            rects = [(x, z, x + w, z + d) for _, (x, z, w, d) in groups[offset]]
+            shape_holes, shape_polygons = _shape_plates(on_it, 0.0 if offset else outset)
             if offset == 0 and below_of.get(index):
-                shape_polygons += _bay_caps(below_of[index], plated, outset)
+                shape_polygons += _bay_caps(below_of[index], [room for room, _ in plate], outset)
             profiles = _profiles(rects, holes + shape_holes) + [(poly, []) for poly in shape_polygons]
             if profiles:
                 slabs.append({"id": "%s.%s%s" % (lid, "roof" if roof else "slab", "" if offset == 0 else "_%+.2f" % offset),
                               "top": _q(offset), "thickness": _q(slab_t), "profiles": profiles,
-                              "rooms": sorted(str(r.get("id")) for r in groups[offset])})
+                              "rooms": sorted(str(r.get("id")) for r in on_it)})
         # Stairs: each connection once, on the floor it rises from.
         stairs = []
         for k, s in enumerate(draft["stairs"]):
@@ -692,7 +674,7 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                                      source="system_default" if level.get("auto") is True else "declared")
     out["site_access"] = site_access(model)
     plot = out["site_geometry"] = site_geometry(model.get("site"), DR.SITE.is_industrial(model))
-    _summary_losses(model, out, split_levels, slab_t)
+    _summary_losses(model, out, split_levels)
     out["counts"] = {
         "walls": sum(len(lv["walls"]) for lv in out["levels"]) + len(plot["walls"]),
         "doors": sum(1 for lv in out["levels"] for o in lv["openings"] if o["kind"] in ("door", "dock")),
@@ -792,7 +774,10 @@ def site_geometry(site, industrial=False) -> dict:
         if isinstance(site, dict) and (site.get("boundary_wall") is True or
                                       (site.get("boundary_wall") is False and SITE.parking(site))):
             problems.append("PLOT_SIZE_MISSING")
-        return empty
+        # A plan whose wall was never decided still carries the stalls it measures.
+        layout = {"walls": [], "height_m": None, "gates": [], "stalls": SITE.drawn_stalls(site)}
+        if problems or not layout["stalls"]:
+            return empty
     if problems:
         return empty
     walls = layout["walls"]
@@ -808,16 +793,20 @@ def site_geometry(site, industrial=False) -> dict:
             "gaps": layout["gates"] if walls else [], "paint": paint, "problems": []}
 
 
-def _summary_losses(model: dict, out: dict, split_levels: list, slab_t: float) -> None:
+def _summary_losses(model: dict, out: dict, split_levels: list) -> None:
     """What the IFC does not carry, stated once each (never an empty list)."""
     losses = out["losses"]
     roofs = [lv for lv in out["levels"] if lv.get("kind") == "roof"]
+    slab_t, basis = SG.slab_thickness(model)
+    if basis != "STATED":
+        losses.append(_loss("PROPERTY_LOSS", "INFO", None,
+                            "slab thickness is not stated in the canonical model; slabs are drawn %.2f m thick (%s), "
+                            "top at each floor%s" % (slab_t, "what the storey height leaves over the walls"
+                                                     if basis == "STOREY_LESS_WALL" else "a drafting default",
+                                                     " and roof level" if roofs else "")))
     losses.append(_loss("PROPERTY_LOSS", "INFO", None,
-                        "slab thickness is not stated in the canonical model; slabs use the approved 3D's "
-                        "level plate (%.2f m), top at each floor%s" % (slab_t, " and roof level" if roofs else "")))
-    losses.append(_loss("PROPERTY_LOSS", "INFO", None,
-                        "materials, wall layers, fire ratings and door operation (swing side and hand) are not "
-                        "stated in the model and are not exported"))
+                        "materials, wall layers and fire ratings are not stated in the model and are not exported; "
+                        "each door's operation (swing side and hand) is the one the approved sheets draw"))
     columns = any(_is_column(o) for level in model.get("levels") or []
                   for room in (model["floors"].get(level.get("template")) or {}).get("rooms") or []
                   if isinstance(room, dict) for o in room.get("objects") or [])
@@ -924,31 +913,14 @@ def site_losses(site, plot=None, industrial=False) -> list:
 # ---------------------------------------------------------------------------
 # STEP writing (acs_bim.serialise_ifc extension)
 # ---------------------------------------------------------------------------
-AR_FLOORS = ("الدور الأرضي", "الدور الأول", "الدور الثاني", "الدور الثالث", "الدور الرابع", "الدور الخامس",
-             "الدور السادس", "الدور السابع", "الدور الثامن", "الدور التاسع", "الدور العاشر")
-
-
-ROLE_WORDS = {"roof_deck": "سطح", "stairs": "درج", "stair": "درج", "storage": "مخزن", "laundry": "غرفة غسيل",
-              "closet": "خزانة", "dressing": "غرفة ملابس", "balcony": "شرفة", "elevator": "مصعد"}
-
-
-def long_name(space: dict, role: str = "") -> str:
+def long_name(space: dict, role: str = "", storey: str = "") -> str:
     """«اسم الفراغ – الدور»: a space's readable name, never its plan id (a space
-    named only by its id reads as its use)."""
+    named only by its id reads as its use), with the name of its ``storey``."""
     from acs_residential_access import ROLE_AR
     name = str(space.get("name") or "").strip()
     if not name or name == space.get("number") or re.fullmatch(r"[A-Za-z0-9_.:-]+", name):
-        name = ROLE_AR.get(role) or ROLE_WORDS.get(role) or "فراغ"
-    index = space.get("level_index")
-    if space.get("level_kind") == "roof":
-        floor = "السطح"
-    elif type(index) is int and 0 <= index < len(AR_FLOORS):
-        floor = AR_FLOORS[index]
-    elif type(index) is int and index < 0:
-        floor = "القبو %d" % abs(index)
-    else:
-        floor = "الدور %s" % index
-    return (name + " – " + floor)[:120]
+        name = ROLE_AR.get(role) or NAMES.role_label(role) or "فراغ"
+    return (name + " – " + storey)[:120]
 
 
 class Writer:
@@ -972,11 +944,17 @@ class Writer:
         # Owner journey 2026-11-30: IfcSpace.LongName held the plan's ids
         # («level_0_closet_1») beside the Arabic Name. LongName is the space's
         # readable name with its floor; its plan id stays in ACS_SpaceSource.
+        # A storey is named here as the sheets and the report name it, never «Level 1».
+        levels = exchange.get("levels") or []
+        storeys = {lv["index"]: NAMES.storey_name(lv, levels) for lv in levels}
+        for lv in levels:
+            lv["name"] = storeys[lv["index"]]
         for space in (exchange.get("spaces") or []) + (exchange.get("roof_references") or []):
             self.room_ids[space["canonical_id"]] = space["number"]
             role = self.elements.get("space_roles", {}).get(space["canonical_id"]) or (
                 "roof_deck" if space.get("level_kind") == "roof" else "")
-            space["number"] = long_name(space, role)
+            space["number"] = long_name(space, role, "السطح" if space.get("level_kind") == "roof"
+                                        else storeys[space["level_index"]])
 
     def write(self, f, refs: dict) -> None:
         import acs_bim as B
@@ -1086,6 +1064,9 @@ class Writer:
                 if o.get("panel_p0"):
                     # On a facet: the window or door stops where its chord ends (the void runs on).
                     x, y, width = o["panel_p0"][0], B._ifc_y(o["panel_p0"][1]), o["panel_width"]
+                operation = "NOTDEFINED"
+                if o["kind"] != "window":
+                    operation, x, y, rot = _door_operation(o, x, y, rot, width)
                 shape = body(box(width, pane, o["height"]))
                 pl = f.placement(parent, x, y, o["base"], rot)
                 if o["kind"] == "window":
@@ -1093,9 +1074,9 @@ class Writer:
                         guid(o["id"]), owner, s(o["id"]), pl, shape, s(o["tag"]), f.real(o["height"]), f.real(width)))
                     counts["IFCWINDOW"] += 1
                 else:
-                    ref = f.add("IFCDOOR", "'%s',%s,%s,$,%s,%s,%s,%s,%s,%s,.DOOR.,.NOTDEFINED.,$" % (
+                    ref = f.add("IFCDOOR", "'%s',%s,%s,$,%s,%s,%s,%s,%s,%s,.DOOR.,.%s.,$" % (
                         guid(o["id"]), owner, s(o["id"]), s("OVERHEAD_DOCK_DOOR") if o["kind"] == "dock" else "$",
-                        pl, shape, s(o["tag"]), f.real(o["height"]), f.real(width)))
+                        pl, shape, s(o["tag"]), f.real(o["height"]), f.real(width), operation))
                     counts["IFCDOOR"] += 1
                 if o["host"]:
                     f.add("IFCRELFILLSELEMENT", "'%s',%s,$,$,%s,%s" % (guid(o["id"] + ":fills"), owner, void, ref))
@@ -1236,7 +1217,9 @@ class Writer:
             return
         placements = refs["storey_placements"]
         index = 0 if 0 in placements else min(placements)
-        parent = placements[index]
+        # Their heights are the site's own, so a ground floor above 0 is not added to them again.
+        parent = f.placement(placements[index], 0.0, 0.0, _q(0.0 - self.elevations[index])) \
+            if self.elevations[index] else placements[index]
         contained = refs["contained"].setdefault(index, [])
         guid, owner, s = refs["guid"], refs["owner"], B.step_string
         climb = {"E": (1.0, 0.0), "W": (-1.0, 0.0), "S": (0.0, 1.0), "N": (0.0, -1.0)}

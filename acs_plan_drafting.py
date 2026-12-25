@@ -9,8 +9,9 @@ stair objects. On top of those facts it applies drafting conventions from
 and swings, window symbols, stair treads with travel arrows, dimension chains,
 room tags with net area, a north arrow, a scale bar and a title block.
 
-Two conventions are not stated by the canonical model and are therefore
-disclosed as drafting defaults: the side a door swings to and its hinge side.
+Two conventions are not always stated by the canonical model and are therefore
+disclosed as drafting defaults: the side a door swings to and its hinge side
+(acs_storey_geometry.door_swings decides both, for every file ACS gives).
 Nothing here writes to the model, calls a provider or claims construction,
 regulatory or structural approval. Stdlib only so ``python -S`` export gates
 keep working.
@@ -32,8 +33,11 @@ import acs_drafting_standards as STD
 import acs_room_dimensions as RD
 import acs_room_shape as RS
 import acs_site_features as SITE
+import acs_storey_geometry as SG
+import acs_storey_names as NAMES
 from acs_geometry_contract import (INDOOR_COURT_ROLES, INDUSTRIAL_TYPES, OPEN_AIR_EXACT,  # noqa: F401 (re-exported)
-                                   OPEN_AIR_WORDS, basement_hall, open_air, open_passage, parapet_spans, plan_north_deg,
+                                   OPEN_AIR_WORDS, built_rooms, has_floor, lift_room, open_air,
+                                   open_passage, outer_area, parapet_spans, plan_north_deg, rooms_above, stair_room,
                                    wall_edges)
 from acs_plan_review import PlanError
 
@@ -41,18 +45,8 @@ SCHEMA = "acs.plan-drafting/1.0"
 SCOPE = "CANONICAL_WALLS_OPENINGS_STAIRS_ANNOTATION"
 EDGES = ("N", "S", "E", "W")
 TOL = 0.0025  # the local author rounds coincident offsets to a millimetre
-CIRCULATION_ROLES = frozenset({
-    "corridor", "hall", "hallway", "lobby", "entrance", "entry", "foyer", "stairs", "stair",
-    "elevator", "lift", "porch", "circulation", "passage", "landing", "vestibule",
-})
-PRIVATE_ROLES = frozenset({
-    "bedroom", "bathroom", "wc", "toilet", "closet", "wardrobe", "dressing", "laundry",
-    "storage", "store", "pantry", "maid", "driver", "ensuite",
-})
-ELEVATOR_ROLES = frozenset({"elevator", "lift"})
 DRAFTING_DEFAULTS = ("door_swing_side", "door_hinge_side", "double_leaf_at_or_above_1.4m")
 NOT_DRAWN = ("structural_grid", "columns", "MEP", "furniture", "warehouse_racks_lanes_stations")
-AR_ORDINALS = ("الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس", "السابع", "الثامن", "التاسع", "العاشر")
 
 
 def _q(value: float) -> float:
@@ -167,20 +161,15 @@ def level_title_ar(level: dict, index: int, levels: list | None = None) -> str:
     """The sheet's Arabic title. A roof is «مخطط السطح»: «(غير مشغول)» was jargon on the
     owner's sheet (launch round 4). A building roofed at several heights (acs_roof: one
     roof level per height, the warehouse's office and hall) has one sheet per roof,
-    numbered lowest first as the levels are: «مخطط السطح ١», «مخطط السطح ٢»."""
+    numbered lowest first as the levels are: «مخطط السطح ١», «مخطط السطح ٢». A storey is
+    titled by the name every output gives it (acs_storey_names): «مخطط الميزانين»."""
     if level.get("kind") == "roof":
         roofs = sorted(v["index"] for v in levels or ()
                        if isinstance(v, dict) and v.get("kind") == "roof" and type(v.get("index")) is int)
         if len(roofs) > 1 and index in roofs:
             return "مخطط السطح " + str(roofs.index(index) + 1).translate(_AR_DIGITS)
         return "مخطط السطح"
-    if index == 0:
-        return "مخطط الدور الأرضي"
-    if 1 <= index <= len(AR_ORDINALS):
-        return "مخطط الدور " + AR_ORDINALS[index - 1]
-    if index < 0:
-        return "مخطط القبو %d" % abs(index)
-    return "مخطط الدور %d" % index
+    return "مخطط " + NAMES.storey_name(dict(level, index=index), levels or ())
 
 
 # ---------------------------------------------------------------------------
@@ -191,11 +180,13 @@ def _room_height(room: dict, default_h: float) -> float:
     return float(height) if _num(height) else default_h
 
 
-def _wall_pieces(model: dict, rooms: list, snap: _Snap, offsets: dict | None = None) -> list[dict]:
+def _wall_pieces(model: dict, rooms: list, snap: _Snap, offsets: dict | None = None,
+                 heights: dict | None = None) -> list[dict]:
     """Every declared wall piece of the level, before merging.
 
     ``base``/``top`` are metres above the level (a split-level room's walls start
-    at its own floor); only the IFC exporter reads them, the sheets do not.
+    at its own floor, and a wall goes on up to the slab over it: ``heights``,
+    acs_storey_geometry.wall_heights); the IFC and the 3D read them, the sheets do not.
     """
     industrial = str((model.get("meta") or {}).get("type", "residential")).lower() in INDUSTRIAL_TYPES
     default_h = model.get("wall_h") if _num(model.get("wall_h")) else 3.0
@@ -218,7 +209,8 @@ def _wall_pieces(model: dict, rooms: list, snap: _Snap, offsets: dict | None = N
         else:
             category = "cut" if height >= STD.CUT_PLANE_HEIGHT_M else "low"
         # The height the 3D compiler builds for this wall mode (acs_compiler.build_room).
-        built = {"low": 1.10, "rail": 1.10, "half": 1.80}.get(mode, height) if isinstance(mode, str) else height
+        full = (heights or {}).get(id(room), height)
+        built = {"low": 1.10, "rail": 1.10, "half": 1.80}.get(mode, full) if isinstance(mode, str) else full
         base = (offsets or {}).get(id(room), 0.0)
         if RS.has_shape(room):
             # A bay's mouth and a chamfer's legs are no wall: the edge's pieces between
@@ -305,7 +297,7 @@ STOREY_GAP_M = 1.0
 
 
 def _envelope_pieces(model: dict, level: dict, rooms: list, pieces: list, snap: _Snap,
-                     offsets: dict | None = None) -> list[dict]:
+                     offsets: dict | None = None, heights: dict | None = None) -> list[dict]:
     """Wall pieces on the building outline where no declared wall stands."""
     if level.get("kind") == "roof":
         return []
@@ -318,6 +310,7 @@ def _envelope_pieces(model: dict, level: dict, rooms: list, pieces: list, snap: 
         rect = room["rect"]
         height = _room_height(room, default_h)
         category = "cut" if height >= STD.CUT_PLANE_HEIGHT_M else "low"
+        height = (heights or {}).get(id(room), height)
         base = (offsets or {}).get(id(room), 0.0)
         for edge in EDGES:
             axis, fixed, u0, u1 = _edge_line(edge, rect)
@@ -361,6 +354,7 @@ def upper_wall_pieces(model: dict, level: dict, rooms: list, offsets: dict | Non
     industrial = str((model.get("meta") or {}).get("type", "residential")).lower() in INDUSTRIAL_TYPES
     default_h = model.get("wall_h") if _num(model.get("wall_h")) else 3.0
     fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
+    heights = SG.wall_heights(model, level)
     inside = [r for r in rooms if not open_air(r)]
     halls = [r for r in inside if not isinstance(r.get("walls"), list) and not wall_edges(r, industrial)]
     if not halls:
@@ -371,7 +365,7 @@ def upper_wall_pieces(model: dict, level: dict, rooms: list, offsets: dict | Non
     for other in model.get("levels") or []:
         if other is level or not isinstance(other, dict) or other.get("index") == level.get("index"):
             continue
-        at = level_elevation(other, fh) - floor_y
+        at, theirs = level_elevation(other, fh) - floor_y, SG.wall_heights(model, other)
         for room in ((model.get("floors") or {}).get(other.get("template")) or {}).get("rooms") or []:
             rect = room.get("rect") if isinstance(room, dict) else None
             if not isinstance(rect, list) or len(rect) != 4 or not all(_num(v) for v in rect) or min(rect[2:]) <= 0:
@@ -379,11 +373,11 @@ def upper_wall_pieces(model: dict, level: dict, rooms: list, offsets: dict | Non
             if other.get("kind") == "roof":
                 decks.append((rect, at))
             elif not open_air(room):
-                storeys.append((rect, at, at + _room_height(room, default_h)))
+                storeys.append((rect, at, at + theirs.get(id(room), _room_height(room, default_h))))
     out = []
     for room in halls:
         low = base_of(room)
-        high = low + _room_height(room, default_h)
+        high = low + heights.get(id(room), _room_height(room, default_h))
         for edge in EDGES:
             axis, fixed, u0, u1 = _edge_line(edge, room["rect"])
             def beside(rect):
@@ -392,7 +386,8 @@ def upper_wall_pieces(model: dict, level: dict, rooms: list, offsets: dict | Non
                     return None
                 span = (max(u0, span[0]), min(u1, span[1]))
                 return span if span[1] - span[0] > TOL else None
-            near = [(beside(o["rect"]), base_of(o) + _room_height(o, default_h)) for o in inside if o is not room]
+            near = [(beside(o["rect"]), base_of(o) + heights.get(id(o), _room_height(o, default_h)))
+                    for o in inside if o is not room]
             near = [(span, top) for span, top in near if span]
             if not any(top < high - UPPER_WALL_MIN_M for _, top in near):
                 continue
@@ -574,37 +569,6 @@ def _uncovered_spans(runs: list, openings: list, axis: str, fixed: float, u0: fl
 # ---------------------------------------------------------------------------
 # Openings
 # ---------------------------------------------------------------------------
-def _room_rank(room: dict, industrial: bool) -> int:
-    try:
-        enclosed = bool(wall_edges(room, industrial))
-    except ValueError:
-        enclosed = True
-    if not enclosed:
-        return -1  # a wall-less space (porch) is exterior for swing purposes
-    role = str(room.get("role") or "").lower()
-    if role in CIRCULATION_ROLES:
-        return 0
-    if role in PRIVATE_ROLES or "bath" in role or "wc" in role:
-        return 2
-    return 1
-
-
-def _adjacent(rooms: list, axis: str, fixed: float, a: float, b: float) -> dict:
-    """Rooms on the + side (larger z or x) and - side of a wall line around [a, b]."""
-    sides = {}
-    mid = (a + b) / 2
-    for room in rooms:
-        x, z, w, d = room["rect"]
-        lo_fixed, hi_fixed, s0, s1 = (z, z + d, x, x + w) if axis == "x" else (x, x + w, z, z + d)
-        if not s0 - TOL <= mid <= s1 + TOL:
-            continue
-        if abs(lo_fixed - fixed) <= TOL and 1 not in sides:
-            sides[1] = room
-        elif abs(hi_fixed - fixed) <= TOL and -1 not in sides:
-            sides[-1] = room
-    return sides
-
-
 def _point(axis: str, u: float, v: float) -> list:
     return [_q(u), _q(v)] if axis == "x" else [_q(v), _q(u)]
 
@@ -613,119 +577,10 @@ def _point(axis: str, u: float, v: float) -> list:
 # «مخرج الطوارئ», and the approved plan, PDF, SVG and DXF drew it as a plain door.
 # An outside door named as an emergency exit (or of kind exit / emergency_exit /
 # fire_exit, the warehouse's escape doors) is labelled «مخرج طوارئ» outside it.
+# How every door opens is decided in acs_storey_geometry.door_swings.
 EXIT_LABEL = "مخرج طوارئ"
-_EXIT_NAME = re.compile(r"طوارئ|طوارىء|emergency|fire\s*exit|escape", re.I)
-EXIT_KINDS = frozenset({"exit", "emergency_exit", "fire_exit"})
-
-
-def is_emergency_exit(door) -> bool:
-    """A door named as an emergency exit, or of an exit kind."""
-    if not isinstance(door, dict):
-        return False
-    name = door.get("name")
-    return (isinstance(name, str) and bool(_EXIT_NAME.search(name))) \
-        or str(door.get("kind") or "").strip().lower() in EXIT_KINDS
-
-
-# The kinds of door drawn without a hinged leaf (architect's audit 2026-12-23: a
-# factory's 5.0 m roller door was drawn as two 2.5 m hinged leaves). What the record's
-# kind or type says is read in full; its name only for words of the leaf itself, since
-# «باب الكراج» may be the hinged door that leads to the garage.
-ROLLER_KIND = re.compile(r"garage|overhead|roller|rolling|shutter|sectional|dock|high_speed|كراج|جراج|قراج|شتر|رول")
-ROLLER_NAME = re.compile(r"roller|rolling|shutter|sectional|overhead|(?<!\w)(?:ال)?(?:رول|شتر)")
-SLIDING_WORDS = re.compile(r"slid|pocket|(?<!\w)(?:ال)?(?:منزلق|سحاب|جرار)")
 SLIDING_PANEL_M = 0.04        # a sliding panel's thickness as drawn
 SLIDING_LAP_M = 0.1           # the two panels overlap by this much in the middle
-SWEEP_TOL_M = 0.02            # two door sweeps that meet by less only touch
-
-
-def leaf_style(door) -> str:
-    """"roller", "sliding" or "hinged": how a door record that has a leaf opens."""
-    kind = " ".join(door[k] for k in ("kind", "type") if isinstance(door.get(k), str)).lower()
-    name = " ".join(door[k] for k in ("name", "label") if isinstance(door.get(k), str)).lower()
-    if ROLLER_KIND.search(kind) or ROLLER_NAME.search(name):
-        return "roller"
-    return "sliding" if SLIDING_WORDS.search(kind + " " + name) else "hinged"
-
-
-def exit_outward(rooms: list, axis: str, fixed: float, a: float, b: float, door) -> int | None:
-    """The side (+1 or -1 across the wall) an emergency exit to the outside opens to,
-    outward; None for any other door. An outside door has a room on one side only."""
-    if not is_emergency_exit(door):
-        return None
-    sides = _adjacent(rooms, axis, fixed, a, b)
-    return -next(iter(sides)) if len(sides) == 1 else None
-
-
-def _hinged_leaves(axis: str, a: float, b: float, face: float, sign: int, hinge_low: bool) -> list:
-    """The drawn leaf of a hinged door over [a, b], or its two leaves at
-    DOUBLE_LEAF_MIN_WIDTH_M and above, open on the ``sign`` side of the wall."""
-    width = b - a
-    if width >= STD.DOUBLE_LEAF_MIN_WIDTH_M - 1e-9:
-        spans = ((a, (a + b) / 2), (b, (a + b) / 2))
-    else:
-        spans = ((a, b),) if hinge_low else ((b, a),)
-    return [{"hinge": _point(axis, hinge, face), "closed": _point(axis, latch, face),
-             "open": _point(axis, hinge, face + sign * abs(latch - hinge)), "radius": _q(abs(latch - hinge))}
-            for hinge, latch in spans]
-
-
-def _sweep(leaf: dict) -> list:
-    """The quarter disc a leaf sweeps, as a convex polygon."""
-    (hx, hz), (ox, oz), (cx, cz) = leaf["hinge"], leaf["open"], leaf["closed"]
-    turns = [math.pi / 2 * i / 8 for i in range(9)]
-    return [(hx, hz)] + [(hx + (ox - hx) * math.cos(v) + (cx - hx) * math.sin(v),
-                          hz + (oz - hz) * math.cos(v) + (cz - hz) * math.sin(v)) for v in turns]
-
-
-def _sweeps_meet(one: list, other: list) -> bool:
-    """True when two convex polygons overlap by more than SWEEP_TOL_M in every direction."""
-    for poly in (one, other):
-        for (x0, z0), (x1, z1) in zip(poly, poly[1:] + poly[:1]):
-            nx, nz = z1 - z0, x0 - x1
-            size = math.hypot(nx, nz)
-            if size < 1e-9:
-                continue
-            p, q = ([(x * nx + z * nz) / size for x, z in points] for points in (one, other))
-            if min(max(p), max(q)) - max(min(p), min(q)) <= SWEEP_TOL_M:
-                return False
-    return True
-
-
-def _free_crossing_leaves(doors: list, swings: list) -> None:
-    """Two doors of one room whose leaves cross (architect's audit 2026-12-23: the two
-    doors of a pantry): one of them is hinged on its other jamb, else opens into the
-    room across its wall, when that crosses no other leaf. An emergency exit keeps
-    opening outward, and no door is turned into a corridor or an open space. Two
-    records of one opening (the same wall, over each other) are left as they are."""
-    def middle(door):
-        along = (door["a"] + door["b"]) / 2
-        return (along, door["fixed"]) if door["axis"] == "x" else (door["fixed"], along)
-
-    middles = [middle(door) for door in doors]
-
-    def near(p, q):
-        """A leaf reaches at most its door's width past the opening's end."""
-        reach = 1.5 * (doors[p]["b"] - doors[p]["a"] + doors[q]["b"] - doors[q]["a"]) + 0.5
-        return abs(middles[p][0] - middles[q][0]) <= reach and abs(middles[p][1] - middles[q][1]) <= reach
-
-    def meets(index, leaves):
-        mine = [_sweep(leaf) for leaf in leaves]
-        return [k for k, door in enumerate(doors) if k != index and near(k, index) and not same_opening(door, doors[index])
-                and any(_sweeps_meet(m, _sweep(leaf)) for m in mine for leaf in door["leaves"])]
-
-    def same_opening(p, q):
-        return p["axis"] == q["axis"] and p["fixed"] == q["fixed"] and min(p["b"], q["b"]) - max(p["a"], q["a"]) > TOL
-
-    for first in range(len(doors)):
-        for second in meets(first, doors[first]["leaves"]) if doors[first]["leaves"] else []:
-            if second < first or doors[first]["swing_room"] != doors[second]["swing_room"]:
-                continue
-            turned = [(k, option) for step in (0, 1) for k in (second, first) for option in swings[k][step]]
-            for k, (leaves, room_id) in turned:
-                if not meets(k, leaves):
-                    doors[k].update(leaves=leaves, swing_room=room_id)
-                    break
 
 
 def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, element_ids: dict, level: dict,
@@ -779,70 +634,34 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
                                "w": row["w"], "records": [row]})
         return groups
 
-    doors, swings = [], []
+    swings = SG.swing_of(SG.door_swings(rooms, industrial, t, level.get("index")))
+    doors = []
     for group in grouped("doors"):
         axis, fixed, uc, width = group["axis"], group["fixed"], group["uc"], group["w"]
         a, b = _q(uc - width / 2), _q(uc + width / 2)
         thick = t if _covered(runs, axis, fixed, uc) else 0.0
-        sides = _adjacent(rooms, axis, fixed, a, b)
-        hosts = [r["room"] for r in group["records"]]
-        if not sides:
-            sides = {1: hosts[0]}
-        ranked = sorted(sides.items(), key=lambda kv: (-_room_rank(kv[1], industrial),
-                                                       kv[1]["rect"][2] * kv[1]["rect"][3], kv[1]["id"]))
-        sign, swing_room = ranked[0]
-        # An emergency exit to the outside opens outward, the way people leave (good
-        # practice; architect's audit 2026-12-23: 16 of 16 were drawn opening inward).
-        escape = next((v for v in (exit_outward(rooms, axis, fixed, a, b, r["item"]) for r in group["records"])
-                       if v is not None), None)
-        if escape is not None:
-            sign = escape
-        sx, sz, sw, sd = swing_room["rect"]
-        span0, span1 = (sx, sx + sw) if axis == "x" else (sz, sz + sd)
-        hinge_low = (a - span0) <= (span1 - b)
-        # An opening without a leaf (acs_geometry_contract.open_passage): the wall
-        # gap and its head, no leaf and no swing (owner journey J3-3).
-        passage = all(open_passage(r["item"], industrial) for r in group["records"])
-        style = next((v for v in (leaf_style(r["item"]) for r in group["records"]) if v != "hinged"), "hinged")
-        hinged = not passage and style == "hinged"
-        leaves = _hinged_leaves(axis, a, b, fixed + sign * thick / 2, sign, hinge_low) if hinged else []
-        # The other ways it may open when its leaf crosses another's: its other jamb,
-        # then the room across the wall, when that is a room doors open into.
-        other = [[], []]
-        if hinged and escape is None:
-            if len(leaves) == 1:
-                other[0].append((_hinged_leaves(axis, a, b, fixed + sign * thick / 2, sign, not hinge_low),
-                                 swing_room["id"]))
-            for side, room in ranked[1:]:
-                x, z, w, d = room["rect"]
-                u0, u1, deep = (x, x + w, d) if axis == "x" else (z, z + d, w)
-                if (_room_rank(room, industrial) > 0 and str(room.get("role") or "").lower() not in STAIR_ROLES
-                        and u0 <= a + TOL and b <= u1 + TOL and deep - thick >= max(v["radius"] for v in leaves)):
-                    other[1] += [(_hinged_leaves(axis, a, b, fixed + side * thick / 2, side, low), room["id"])
-                                 for low in ((hinge_low, not hinge_low) if len(leaves) == 1 else (hinge_low,))]
-        swings.append(other)
+        first = group["records"][0]
+        swing = swings[id(first["room"]), first["index"]]
+        passage, basis = swing["style"] == "opening", swing["basis"]
         if extras is not None:
             heights = [r["item"]["height"] for r in group["records"] if _num(r["item"].get("height"))]
             extras.setdefault("doors", []).append({
-                "room": hosts[0].get("id"), "id": group["records"][0]["item"].get("id"),
+                "room": first["room"].get("id"), "id": first["item"].get("id"),
                 "height": max(heights) if heights else None, "sill": 0.0,
                 "glass": any(r["item"].get("material") == "glass" for r in group["records"])})
-            if passage:
-                extras["doors"][-1]["passage"] = True
+            extras["doors"][-1].update({"side": swing["side"]}, **({"passage": True} if passage else {}))
         doors.append({
-            "kind": "opening" if passage else style if not hinged else "double" if len(leaves) == 2 else "single",
-            "axis": axis, "fixed": fixed,
-            "a": a, "b": b, "width": _q(width), "wall_thickness": _q(thick), "leaves": leaves,
-            "swing_room": swing_room["id"] if hinged and escape is None else None,
-            "swing_basis": None if not hinged else "DRAFTING_DEFAULT" if escape is None else "EXIT_OUTWARD",
+            "kind": swing["style"], "axis": axis, "fixed": fixed,
+            "a": a, "b": b, "width": _q(width), "wall_thickness": _q(thick),
+            "leaves": SG.leaf_lines(dict(swing, fixed=fixed), thick),
+            "swing_room": swing["into"] if basis in ("STATED", "DRAFTING_DEFAULT") else None, "swing_basis": basis,
             "glass": any(r["item"].get("material") == "glass" for r in group["records"]),
             "rooms": sorted({r["room"]["id"] for r in group["records"]}),
             "source_ids": sorted({r["source_id"] for r in group["records"] if r["source_id"]}),
         })
-        if escape is not None:
+        if swing["outward"] is not None:
             doors[-1]["exit_label"] = EXIT_LABEL
-            doors[-1]["outward"] = escape
-    _free_crossing_leaves(doors, swings)
+            doors[-1]["outward"] = swing["outward"]
     windows = []
     for group in grouped("windows"):
         axis, fixed, uc, width = group["axis"], group["fixed"], group["uc"], group["w"]
@@ -992,7 +811,6 @@ def _stairs(model: dict, level: dict, rooms: list, generic: list | None = None,
 # other comes from acs_drafting_standards and is disclosed as a drafting default.
 # A plain stair object (kind "stairs" without the U-stair contract) is the 3D's
 # straight-run stair: drawn as the compiler builds it (h/0.17 steps rounded up).
-STAIR_ROLES = frozenset({"stairs", "stair"})
 STAIR_ROOM_GAP_M = 0.1       # the well between the flights when the room states none
 STAIR_ROOM_MIN_TREAD_M = 0.12
 # The floor landing kept at the foot of the stair (acs_stairs.CODE_MIN_ENTRY_M, the
@@ -1028,7 +846,7 @@ def _elevations(model: dict) -> list:
 
 
 def _same_core(room: dict, other) -> bool:
-    if not isinstance(other, dict) or str(other.get("role") or "").lower() not in STAIR_ROLES:
+    if not isinstance(other, dict) or not stair_room(other):
         return False
     if room.get("core_id") and other.get("core_id"):
         return other.get("core_id") == room.get("core_id")
@@ -1360,7 +1178,7 @@ def _more_stairs(model: dict, level: dict, rooms: list, generic: list, clear_of,
                 break
             items.append(item)
     for room in rooms:
-        if str(room.get("role") or "").lower() not in STAIR_ROLES:
+        if not stair_room(room):
             continue
         if any(isinstance(o, dict) and (o.get("kind") == "stairs" or L.obj_kind(o) == "stairs")
                for o in room.get("objects") or []):
@@ -1384,7 +1202,7 @@ def _contract_stairs(level: dict, rooms: list, contract: list, objects: dict, cl
     1.0 m stair several flats share."""
     out = []
     for room in rooms:
-        if str(room.get("role") or "").lower() not in STAIR_ROLES:
+        if not stair_room(room):
             continue
         x, z, w, d = room["rect"]
         here = [s for s in contract if s["role"] in ("up", "down")
@@ -1444,7 +1262,7 @@ def drawn_room_stairs(model: dict) -> list:
             continue
         floor = model["floors"].get(level.get("template")) or {}
         rooms = [r for r in floor.get("rooms") or [] if isinstance(r, dict)]
-        if not any(str(r.get("role") or "").lower() in STAIR_ROLES for r in rooms):
+        if not any(stair_room(r) for r in rooms):
             continue
         snap = _Snap()
         try:
@@ -1524,7 +1342,7 @@ def _roof_arrivals(model: dict, level: dict, rooms: list, drawn: list, half: flo
     industrial = str((model.get("meta") or {}).get("type", "residential")).lower() in INDUSTRIAL_TYPES
     items, skipped = [], []
     for room in (model["floors"].get(below.get("template")) or {}).get("rooms") or []:
-        if not isinstance(room, dict) or str(room.get("role") or "").lower() not in STAIR_ROLES:
+        if not isinstance(room, dict) or not stair_room(room):
             continue
         rect = room.get("rect")
         if not (isinstance(rect, list) and len(rect) == 4 and all(_num(v) for v in rect)):
@@ -1629,23 +1447,6 @@ def _wall_category(room: dict, default_h: float) -> str:
     return "cut" if _room_height(room, default_h) >= STD.CUT_PLANE_HEIGHT_M else "low"
 
 
-def _legs_covered(room: dict, corner: str, others: list) -> bool:
-    """True when another room lies against either leg of a chamfer at ``corner``: the
-    corner is not an outside corner of the building (what it means for the walls is
-    acs_room_shape.solid_corners)."""
-    size = next((float(c["size"]) for c in RS._items(room, "chamfers") if c.get("corner") == corner
-                 and _num(c.get("size"))), 0.0)
-    for edge in corner:
-        _, fixed, u0, u1 = _edge_line(edge, room["rect"])
-        leg = (u0, u0 + size) if edge in ("N", "S") and corner[1] == "W" or edge in ("W", "E") and corner[0] == "N" \
-            else (u1 - size, u1)
-        for other in others:
-            span = _outside_covered(edge, fixed, other["rect"])
-            if span is not None and span[1] > leg[0] + TOL and span[0] < leg[1] - TOL:
-                return True
-    return False
-
-
 def _feature_walls(model: dict, rooms: list, t: float, element_ids: dict, industrial: bool) -> tuple[list, list]:
     """(walls, openings) of the level's bays and chamfers: each feature's band loops,
     its category, the solid corner a chamfer fills, and its doors and windows."""
@@ -1674,7 +1475,7 @@ def _feature_walls(model: dict, rooms: list, t: float, element_ids: dict, indust
             walls.append({"room": room.get("id"), "id": band["id"], "kind": band["kind"], "edge": band["edge"],
                           "corner": band["corner"], "category": category, "loops": _q_loops(band["loops"]),
                           "solid": _q_loops([band["solid"]])[0] if band["solid"] else None,
-                          "label": label, "outer_area_m2": band["outer_area"]})
+                          "label": label})
             walls[-1]["label_at"], walls[-1]["label_dir"] = _feature_label_at(room, band, t)
             swing = 0.0
             feature = next((f for key in ("bays", "chamfers") for f in RS._items(room, key)
@@ -1690,7 +1491,7 @@ def _feature_walls(model: dict, rooms: list, t: float, element_ids: dict, indust
                     if open_passage(item, industrial):
                         record["kind"] = "opening"
                     else:
-                        record["leaves"] = _feature_leaves(record)
+                        record["leaves"] = SG.feature_leaves(record["inner"], record["normal"], item, record["width"], industrial)
                         swing = max([swing] + [leaf["radius"] for leaf in record["leaves"]])
                 openings.append(record)
             walls[-1]["label_gap"] = _q(swing + 0.25)
@@ -1723,33 +1524,6 @@ def _feature_label_at(room: dict, band: dict, t: float) -> tuple[list, list]:
     return [_q(at[0]), _q(at[1])], [_q(-out[0]), _q(-out[1])]
 
 
-def _feature_leaves(record: dict) -> list:
-    """A feature door's leaf or leaves (drafting default: into the room, hinged at the
-    jamb nearer the facet's start; double at DOUBLE_LEAF_MIN_WIDTH_M and above)."""
-    (hx, hz, _), (lx, lz, _) = record["inner"][0], record["inner"][-1]
-    chord = math.hypot(lx - hx, lz - hz)
-    if chord <= TOL:
-        return []
-    px, pz = -(lz - hz) / chord, (lx - hx) / chord
-    if px * record["normal"][0] + pz * record["normal"][1] > 0:
-        px, pz = -px, -pz                                   # into the room, away from the outer face
-    if record["width"] >= STD.DOUBLE_LEAF_MIN_WIDTH_M - 1e-9:
-        mx, mz = (hx + lx) / 2, (hz + lz) / 2
-        r = chord / 2
-        return [{"hinge": [_q(ax), _q(az)], "closed": [_q(mx), _q(mz)], "open": [_q(ax + px * r), _q(az + pz * r)],
-                 "radius": _q(r)} for ax, az in ((hx, hz), (lx, lz))]
-    return [{"hinge": [_q(hx), _q(hz)], "closed": [_q(lx), _q(lz)], "open": [_q(hx + px * chord), _q(hz + pz * chord)],
-             "radius": _q(chord)}]
-
-
-def _chamfer_gross(room: dict, corner: str, size: float, t: float, solid: bool) -> float:
-    """What a chamfer at an outside corner changes in the gross area at the outer
-    faces, against its rectangle's corner (with no wall around the corner)."""
-    half = t / 2
-    if solid:
-        return (size + half) ** 2 - size ** 2
-    legs = max(0.0, size + t - t / math.sqrt(2.0))
-    return (size + half) ** 2 - legs * legs / 2 - size ** 2
 
 
 def _feature_marks(rooms: list, t: float) -> list:
@@ -1799,8 +1573,9 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
             offsets[id(room)] = offset
         if problem:
             level_problems.append({"room_id": room.get("id"), "object_id": None, "reason": problem})
-    pieces = _wall_pieces(model, rooms, snap, offsets)
-    envelope = _envelope_pieces(model, level, rooms, pieces, snap, offsets)
+    heights = SG.wall_heights(model, level)
+    pieces = _wall_pieces(model, rooms, snap, offsets, heights)
+    envelope = _envelope_pieces(model, level, rooms, pieces, snap, offsets, heights)
     runs = _merge_runs(pieces + envelope)
     industrial = str((model.get("meta") or {}).get("type", "residential")).lower() in INDUSTRIAL_TYPES
     shaped = [r for r in rooms if RS.has_shape(r)]
@@ -1954,7 +1729,7 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         if landing is not None:
             tags[-1]["center"] = landing["landing_center"]
             tags[-1]["fit_m"] = landing["landing_size"]
-        if room is not None and str(room.get("role") or "").lower() in ELEVATOR_ROLES:
+        if room is not None and lift_room(room):
             cx0, cz0 = x + half * present["W"], z + half * present["N"]
             cx1, cz1 = x + w - half * present["E"], z + d - half * present["S"]
             lifts.append([[_q(cx0), _q(cz0)], [_q(cx1), _q(cz1)]])
@@ -1972,33 +1747,19 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
                 chain_runs.append(("zone", axis, snap(_fixed_dim(axis), fixed), u0, u1))
     chains = _chains(bounds, chain_runs, all_openings, chain_t, _feature_marks(shaped, t) if shaped else None)
 
-    # Inside an envelope every room that is not open to the air is enclosed, even
-    # an open-plan zone with no wall of its own. A space open to the air enters the
-    # footprint only when recessed into the building (walls on two sides or more, a
-    # porch inside the west wall); a pool deck or outdoor seat that only meets the
-    # house wall counted 48 m² into a pool villa's footprint (final audit 2026-12-11, AE-1).
-    def walled_sides(room):
-        return sum(1 for present in present_edges(room["rect"]).values() if present)
-    # A basement's parking hall is indoors: it was given as an open space, with the pools.
-    def outdoors(room):
-        return open_air(room) and not basement_hall(room, level_index)
-    enclosed = [r for r in rooms if (walled_sides(r) >= 2 if outdoors(r) else
-                                     (walled_sides(r) > 0 or envelope))]
-    area_rects = [(r["rect"][0], r["rect"][1], r["rect"][0] + r["rect"][2], r["rect"][1] + r["rect"][3]) for r in enclosed]
-    ax, az, area_cells = _grid(area_rects + cut_rects + low_rects + glazed_rects, [])
-    gross = _cells_area(ax, az, area_cells) if area_cells and level.get("kind") != "roof" else None
-    if gross is not None:                # a bay out to its outer face; a chamfered outside corner
-        for wall in feature_walls:
-            room = by_id.get(wall["room"])
-            if room is None or not any(r is room for r in enclosed):
-                continue
-            if wall["kind"] == "bay":
-                gross += wall["outer_area_m2"]
-                continue
-            others = [r for r in rooms if r is not room and not open_air(r)]
-            size = next(float(c["size"]) for c in RS._items(room, "chamfers") if c.get("id") == wall["id"])
-            if not _legs_covered(room, wall["corner"], others):
-                gross += _chamfer_gross(room, wall["corner"], size, t, wall["solid"] is not None)
+    # What the storey's built area counts, and what stands open to the air (a pool, a deck, a
+    # terrace, a car park that no storey covers): acs_geometry_contract, for every output.
+    above = rooms_above(model, level)
+    built = built_rooms(rooms, level_index, above, industrial)
+    gross = None
+    if built and level.get("kind") != "roof":
+        walled = {id(room): [e for e, present in present_edges(room["rect"]).items() if present] for room in built}
+        gross = outer_area(built, walled, half) + sum(
+            RS.outer_change(room, t, [r for r in rooms if r is not room and not open_air(r)])
+            for room in built if RS.has_shape(room))
+
+    def under_the_sky(room):
+        return not has_floor(room, level_index, above)
     roof_sheet = level.get("kind") == "roof"
     drafting_defaults = list(DRAFTING_DEFAULTS)
     if envelope:
@@ -2017,17 +1778,16 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         # The rooms' net total leaves out the spaces open to the air, which are given
         # apart (a pool counted as a room made the net larger than the footprint). A roof
         # sheet is all roof decks: its total stays the roof's.
-        "net_area_total_m2": _q(sum(tag["net_area_m2"] for tag in tags if roof_sheet or not outdoors(tag))),
+        "net_area_total_m2": _q(sum(tag["net_area_m2"] for tag in tags if roof_sheet or not under_the_sky(tag))),
         "gross_area_outer_faces_m2": None if gross is None else _q(gross),
         "drafting_defaults": drafting_defaults, "not_drawn": list(NOT_DRAWN),
         "skipped": skipped,
     }
-    outdoor = [] if roof_sheet else [tag["net_area_m2"] for tag in tags if outdoors(tag)]
+    outdoor = [] if roof_sheet else [tag["net_area_m2"] for tag in tags if under_the_sky(tag)]
     if outdoor:                          # a plan without such spaces keeps its exact content
         geometry["net_area_open_air_m2"] = _q(sum(outdoor))
     if shaped:                           # a plan without bays or chamfers keeps its exact content
-        geometry["walls"]["features"] = [{k: v for k, v in wall.items() if k != "outer_area_m2"}
-                                         for wall in feature_walls]
+        geometry["walls"]["features"] = feature_walls
         geometry["feature_openings"] = feature_openings
     site, site_skipped = _site(model, level, surface_roles)
     if site is not None:  # a sheet without site features keeps its exact content and hash
@@ -2215,7 +1975,7 @@ def _site(model: dict, level: dict, surface_roles=()):
         plan.append(surface)
     skipped = [{"site_item": row["kind"], "id": row["id"], "name": row["name"], "reason": row["reason"]}
                for row in not_drawn]
-    access = SITE.access_layout(site)
+    access = SITE.access_layout(site) or {"stalls": SITE.drawn_stalls(site)}
     if not plan and not gates and not access.get("stalls"):
         return None, skipped
     plan = _site_paint_order(plan)
@@ -2224,8 +1984,10 @@ def _site(model: dict, level: dict, surface_roles=()):
         return (f["rect"][0], f["rect"][1], f["rect"][0] + f["rect"][2], f["rect"][1] + f["rect"][3])
 
     pools = [box(f) for f in plan if f["kind"] == "pool"]
-    features = []
-    bays = [f for f in plan if f.get("parking")]
+    def stalls(f):
+        return f.get("bays", 1) if f.get("parking") and not f.get("undivided") else 0
+
+    features, parked, all_stalls = [], 0, sum(stalls(f) for f in plan)
     for index, f in enumerate(plan):
         x, z, w, d = f["rect"]
         own = (x, z, x + w, z + d)
@@ -2240,7 +2002,10 @@ def _site(model: dict, level: dict, surface_roles=()):
         elif f["kind"] in SITE.ACCESS_KINDS:
             label = _access_label(f)
         else:
-            label = f["name"] if f["kind"] != "paving" else ""
+            # What trucks and cars drive on is named, so that a truck bay is not read as car
+            # parking; other paving is not.
+            wheels = SITE.NOT_CAR_WORDS.search(("%s %s" % (f["name"], f["id"])).lower())
+            label = f["name"] if f["kind"] != "paving" or wheels and min(w, d) >= 3 else ""
         # The name goes beside a pool, and beside any surface painted over this one.
         over = [box(g) for g in plan[index + 1:] if g["kind"] != "pool"]
         band = _site_label_band(f["rect"], over if f["kind"] == "pool" else pools + over)
@@ -2263,10 +2028,13 @@ def _site(model: dict, level: dict, surface_roles=()):
                 entry["label_vertical"] = True
                 entry["label_fit_h_m"] = _q(band[3] - band[1])
         if f.get("parking"):
-            # A parking bay is named «موقف» (numbered when the plot has several);
+            # A stall is «موقف», numbered through the land when it has several; a surface of
+            # several says how many, and one not divided into stalls keeps its own name.
             # plan_ops fits the name inside the bay, clear of every other lettering.
-            entry["parking_label"] = (parking_words(f["bays"]) if f.get("bays") else
-                                      "%s %d" % (PARKING_WORD, bays.index(f) + 1) if len(bays) > 1 else PARKING_WORD)
+            parked += stalls(f)
+            entry["parking_label"] = (f["name"] or "مواقف السيارات" if f.get("undivided") else
+                                      parking_words(f["bays"]) if f.get("bays") else
+                                      PARKING_WORD if all_stalls == 1 else "%s %d" % (PARKING_WORD, parked))
         features.append(entry)
     return {"features": features,
             **({"access": access} if access.get("walls") or access.get("stalls") else {}),
@@ -3419,7 +3187,7 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
         totals = [("مجموع المساحات الصافية", draft["net_area_total_m2"])]
         if draft.get("net_area_open_air_m2"):
             totals = [("مجموع المساحات الصافية الداخلية", draft["net_area_total_m2"]),
-                      ("مساحات مكشوفة (مسبح، سطح، جلسة خارجية)", draft["net_area_open_air_m2"])]
+                      ("مساحات مكشوفة وفراغات مفتوحة", draft["net_area_open_air_m2"])]
         if draft.get("level_kind") == "roof":
             # A roof's deck is no floor area: it is not summed under the storeys' own words.
             totals[0] = ("مساحة السطح داخل الدروة", totals[0][1])
@@ -3432,7 +3200,7 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
     y = max(y, fy1 - 52.0)
     notes = ["مقاسات الغرف صافية بين أوجه الجدران · المحورية: على محاور الجدران",
              "الجدران الداخلية إلى المحور، والخارجية إلى الوجه الخارجي",
-             "اتجاه فتح الأبواب وجهة المفصلات افتراض رسم",
+             SG.swing_note(any(d["swing_basis"] == "STATED" for d in draft["doors"])),
              "بلا شبكة محاور إنشائية أو أعمدة أو تمديدات"]
     # Only a sheet that uses one of these conventions states it (others keep their bytes).
     if crowded_dimensions:

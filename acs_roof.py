@@ -21,38 +21,26 @@ import copy
 import hashlib
 import math
 
-from acs_geometry_contract import open_air
+import acs_storey_geometry as SG
+from acs_geometry_contract import court, open_air
 
 EDGES = ("N", "S", "W", "E")
 ROOF_ROOM_PREFIX = "roof_"
-DEFAULT_PARAPET_H = 0.9
 _EPS = 1e-6
 # Launch round 4 (L3-16): «إطلاق2-مستودع» listed three roof storeys, two of them 5 cm apart
 # (+7.15 m over its cold room's walls, +7.20 m over the office). Roof heights less than
 # ROOF_JOIN_M apart are one roof surface with a small step, so one roof storey.
 ROOF_JOIN_M = 0.3
-# A room of the top storey has a roof of its own where its walls end this far below the highest.
-ROOF_STEP_M = 1.5
-LOW_ROOM_M = 2.1
 # An uncovered strip narrower than this is the wall's own thickness, not a roof.
 ROOF_PIECE_M = 0.15
 # One narrower than this on its own is a ledge along the wall of the storey above: a slab
 # with no parapet, which would stand in front of that storey's windows.
 LEDGE_M = 0.6
-# Live 2026-12-07: a court or light well inside the building (acs_validate.COURT_ROLES) is
-# open to the sky, so no roof deck covers it; the decks around it carry the parapet on
-# their edges over it. Twin of roof.mjs COURT_ROLES.
-COURT_ROLES = ("courtyard", "light_well")
-
-
-def _court(room):
-    return str(room.get("role") or "").lower() in COURT_ROLES
 
 
 def is_roof_level(level):
     """Only an explicit canonical kind declares an unoccupied roof deck."""
     return isinstance(level, dict) and level.get("kind") == "roof"
-
 
 
 def has_roof_level(model):
@@ -155,11 +143,14 @@ def _elevation(level, floor_height):
         raise ValueError("ROOF_LEVEL_ELEVATION_INVALID") from None
 
 
-def add_flat_roof_level(model, parapet_h=DEFAULT_PARAPET_H):
-    """Return ``(new_model, report)``; the input model is not modified.
+def add_flat_roof_level(model, parapet_h=None):
+    """Return ``(new_model, report)``; the input model is not modified. The heights are
+    acs_storey_geometry's, and so is the parapet where the caller names none.
 
     Raises ValueError with a stable code when a roof cannot be added honestly.
     """
+    if parapet_h is None:
+        parapet_h = SG.parapet_height(model) if isinstance(model, dict) else 0.0
     try:
         parapet_h = float(parapet_h)
     except (TypeError, ValueError):
@@ -180,21 +171,30 @@ def add_flat_roof_level(model, parapet_h=DEFAULT_PARAPET_H):
     floor_height = _positive_height(out.get("floor_height"))
     if any(not math.isfinite(_elevation(l, floor_height)) for l in occupied):
         raise ValueError("ROOF_LEVEL_ELEVATION_INVALID")
-    top = max(occupied, key=lambda l: (_elevation(l, floor_height),
-                                       _level_index(l), str(l.get("template", ""))))
+    # A court, a light well, a terrace, a balcony or a parking bay is open to the sky (an
+    # engineer's audit, 25 Dec 2026: a customer's upstairs terrace had a roof over it); the
+    # decks around it carry the parapet on their edges over it. The main roof is the highest
+    # storey's that has a room to cover: a storey that is one roof terrace gets none.
+    placed = {id(l): [(r, _rect(r)) for r in (floors[l["template"]].get("rooms") or [])] for l in occupied}
+    indoor = [l for l in occupied if any(rc is not None and not SG.open_to_sky(r) for r, rc in placed[id(l)])]
+    if not indoor:
+        raise ValueError("ROOF_TOP_LEVEL_HAS_NO_ROOMS")
+    top = max(indoor, key=lambda l: (_elevation(l, floor_height),
+                                     _level_index(l), str(l.get("template", ""))))
     roof_index = max(_level_index(l) for l in levels if isinstance(l, dict)) + 1
-    top_rooms = [(r, _rect(r)) for r in (floors[top["template"]].get("rooms") or [])]
-    top_rooms = [(r, rc) for r, rc in top_rooms if rc is not None and not _court(r)]
+    over = [rc for l in occupied if _elevation(l, floor_height) > _elevation(top, floor_height) + _EPS
+            for _, rc in placed[id(l)] if rc is not None]
+    top_rooms = [(r, piece) for r, rc in placed[id(top)] if rc is not None and not SG.open_to_sky(r)
+                 for piece in _open_pieces(rc, over)]
     if not top_rooms:
         raise ValueError("ROOF_TOP_LEVEL_HAS_NO_ROOMS")
+    slab = SG.slab_thickness(out)[0]
 
     top_wall = max(_positive_height(r.get("wall_h", wall_h)) for r, _ in top_rooms)
     low = _well_below(top_rooms, wall_h, top_wall)
     top_rooms = [(r, rc) for r, rc in top_rooms if id(r) not in low]
-    # The roof slab follows the building's own storey convention when that clears
-    # the top walls; otherwise it sits directly on them (slab is 0.15 m thick and
-    # hangs below its level elevation, exactly like every floor slab).
-    rise = floor_height if floor_height >= top_wall + 0.15 - _EPS else top_wall + 0.15
+    # The roof slab hangs below its level's elevation, exactly like every floor slab.
+    rise = SG.deck_rise(top_wall, wall_h, floor_height, slab)
     roof_elevation = round(_elevation(top, floor_height) + rise, 6)
 
     template = "roof"
@@ -211,11 +211,11 @@ def add_flat_roof_level(model, parapet_h=DEFAULT_PARAPET_H):
     # one-storey wing beside a taller block has its roof under the top storey's floor too:
     # the storeys rise with their index and so do the roofs, each among themselves
     # (acs_arch); until 2026-12-23 such a room stood open to the sky.
-    lower = _uncovered(occupied, floors, top, wall_h, floor_height)
+    lower = _uncovered(occupied, floors, top, wall_h, floor_height, slab)
     # A one-storey warehouse: its guard house and its offices stood under the 10 m hall's
     # roof, metres above their own walls. They are roofed at their own height too.
     for room, rc in low.values():
-        lower.setdefault(round(_elevation(top, floor_height) + _positive_height(room.get("wall_h", wall_h)) + 0.15, 6),
+        lower.setdefault(round(_elevation(top, floor_height) + _positive_height(room.get("wall_h", wall_h)) + slab, 6),
                          []).append((room, rc))
     # Heights less than ROOF_JOIN_M apart are one roof level, at the highest of them
     # (_roof_groups): the main roof takes a lower room's deck a few centimetres from it.
@@ -286,16 +286,16 @@ def _well_below(rooms, wall_h, top_wall):
     out = {}
     for room, rc in rooms:
         height = _positive_height(room.get("wall_h", wall_h))
-        if LOW_ROOM_M <= height <= top_wall - ROOF_STEP_M + _EPS and not open_air(room) \
+        if SG.COUNTER_M <= height <= top_wall - SG.LOWER_ROOM_M + _EPS and not open_air(room) \
                 and not _under_taller(room, rc, rooms, wall_h):
             out[id(room)] = (room, rc)
     return out
 
 
-def _uncovered(occupied, floors, top, wall_h, floor_height):
+def _uncovered(occupied, floors, top, wall_h, floor_height, slab):
     """{roof elevation: [(room, rect)]}: the rooms of the storeys below the top one, or the
-    parts of them, that no room of any higher storey covers, at the height of a roof on their
-    own walls: their top plus the 0.15 m slab that hangs below a level's elevation."""
+    parts of them, that no room of any higher storey covers, at the height of their own roof
+    (acs_storey_geometry.deck_rise: the next storey's floor, or on their own walls)."""
     rows = []
     for level in occupied:
         rows.append((level, _elevation(level, floor_height),
@@ -307,14 +307,17 @@ def _uncovered(occupied, floors, top, wall_h, floor_height):
         if level is top or elevation >= top_elevation - _EPS:
             continue
         above = [rc for other, e, others in rows if e > elevation + _EPS for _, rc in others if rc is not None]
+        storey = min([floor_height] + [e - elevation for _, e, _ in rows if e > elevation + _EPS])
         for room, rc in rooms:
-            if rc is None or _court(room) or _under_taller(room, rc, rooms, wall_h):
+            if rc is None or court(room) or _under_taller(room, rc, rooms, wall_h):
                 continue
             pieces = _open_pieces(rc, above)
             if not pieces or (pieces[0] is not rc and open_air(room)):
                 continue
             room_top = _positive_height(room.get("wall_h", wall_h))
-            at = round(elevation + room_top + 0.15, 6)
+            # A hall that rises past the next storey's floor is as high as the building's own
+            # storey, with the reserve over its clear height.
+            at = round(elevation + SG.deck_rise(room_top, wall_h, floor_height if room_top > storey else storey, slab), 6)
             # Under the top storey's floor: an indoor room above ground only. A terrace, a
             # pool or a parking bay is open to the sky, and over a basement is the yard.
             if at <= top_elevation + _EPS and (open_air(room) or elevation < -_EPS or _level_index(level) < 0):
@@ -480,7 +483,7 @@ def _parapet_of(model):
                     break
             if isinstance(r, dict) and r.get("walls") == "none":
                 return 0.0
-    return DEFAULT_PARAPET_H
+    return SG.parapet_height(model)
 
 
 def _disclosure(parapet_h):
@@ -491,7 +494,7 @@ def _disclosure(parapet_h):
             "parapet_height_m": float(parapet_h), "occupied_floor": False}
 
 
-def with_default_roof(model, parapet_h=DEFAULT_PARAPET_H):
+def with_default_roof(model, parapet_h=None):
     """Every generated building gets the same disclosed default: a flat roof with
     a parapet. Returns ``(model, report, reason)``.
 
@@ -590,7 +593,7 @@ def remove_auto_roof(model):
     return mark_roof_removed(out)
 
 
-def restore_default_roof(model, parapet_h=DEFAULT_PARAPET_H):
+def restore_default_roof(model, parapet_h=None):
     """Add the default roof back after a removal. Raises ValueError with a code."""
     if has_roof_level(model):
         raise ValueError("ROOF_LEVEL_EXISTS")

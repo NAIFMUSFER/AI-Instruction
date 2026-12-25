@@ -216,7 +216,6 @@ for r in REQUIRED:
 
 print('\n== 2 · BROWSER INJECTORS AND THEIR CANONICAL SPECS ==')
 INJECTORS = [
-    ('tools/build_visual_browser.py', 'acs_visual.json'),
     ('tools/build_runtime_browser.py', 'acs_runtime.json'),
     ('tools/build_authoring_browser.py', 'acs_authoring.json'),
     ('tools/build_workspace_ui.py', 'acs_workspace.json'),
@@ -667,6 +666,23 @@ for name in sorted(env_read):
         undeclared_nodefault.append(name)
 chk('no environment variable is both undeclared and undefaulted',
     undeclared_nodefault == [], ', '.join(undeclared_nodefault))
+# A secret read as os.environ.get(NAME, "") has no default: without it a service is
+# silently off. It needs its own line, not a mention in a comment (audit 25 Dec 2026:
+# the first text service's key was named in a comment only).
+_runtime = {m: rd(m + '.py') for m in sorted(closure) if exists(m + '.py')}
+_runtime['acs_understand_api'] = api_src
+_secret = r'[A-Z][A-Z0-9_]*(?:_KEY|_TOKEN|_SECRET)'
+_secrets = set()
+for _src in _runtime.values():
+    _named = dict(re.findall(r'^([A-Z_]+)\s*=\s*"(%s)"' % _secret, _src, re.M))
+    for _arg in re.findall(r'os\.environ\.get\(\s*("?[A-Z][A-Z0-9_]*"?)\s*(?:,\s*""\s*)?\)', _src):
+        _name = _arg.strip('"') if _arg.startswith('"') else _named.get(_arg, '')
+        if re.fullmatch(_secret, _name):
+            _secrets.add(_name)
+_declared = set(re.findall(r'^\s*- key:\s*([A-Z0-9_]+)', ry, re.M))
+note('the backend reads %d secret(s): %s' % (len(_secrets), ', '.join(sorted(_secrets))))
+chk('every secret the backend reads has its own line in render.yaml',
+    len(_secrets) >= 6 and _secrets <= _declared, ', '.join(sorted(_secrets - _declared)))
 
 # ------------------------------------------------- 9. لا مسار صندوق ولا سرّ --
 print('\n== 9 · NO SANDBOX PATH LEAKS INTO ANYTHING DEPLOYED ==')
@@ -1236,13 +1252,12 @@ chk('the shipped compiler derives its rack block from the contract',
 # ونصّ اللوح على مقاس الموقع مُزال من المصرِّف نصّاً لا اصطلاحاً.
 chk('the level plate is derived from the room footprint through the single '
     'shared extent contract, and the site-wide plate is gone from the compiler',
-    # Live 2026-12-07: a court or light well (role courtyard) is plated on the lowest
-    # storey only (plated, twin of acs_compiler._plated): open to the sky above it.
-    'pqPlateRect(plateRects(plated(fdef.rooms||[],li)),[0,0,site.w,site.d])' in app
-    and 'const plated=(rooms,li)=>' in app
-    and 'const plateRects=rooms=>rooms.map(r=>{' in app
-    and 'const rc=r.rect;if(!plateOutset' in app
-    and 'const plateOutset=apartmentPlate?Number(def.wall_t)/2:0;' in app
+    # What a level's plate spans, how far it reaches and what stays open to the sky is one
+    # rule (core/storey-geometry.mjs, twin of acs_storey_geometry.py): no copy in the compiler.
+    'pqPlateRect(plate.rects,[0,0,site.w,site.d])' in app
+    and 'plate=SG.plate(data,rows,row)' in app
+    and app.count('plateOutset=') == 1 and 'apartmentPlate' not in app
+    and 'export function plate(' in app
     # Room shapes stage 3: the strips also leave out what a room's outline cuts away
     # (a chamfer outside the room); a plan without bays or chamfers keeps `holes`.
     and ('(_pp.rectangles||[_pr]).flatMap(r=>slabStrips(r[0],r[1],r[2],r[3],'

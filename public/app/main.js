@@ -12,9 +12,13 @@ import './core/plan-review-packet.mjs';
 /* The delivered files' checks (receipt, hashes, model JSON), shared by the account and the studio (owner 2026-12-17). */
 import './core/approved-files.mjs';
 import './core/plan-labels.mjs';
+/* The streets a design records, one reading for the account's page and every viewer. */
+import './core/site-streets.mjs';
 /* Room sizes are clear between the wall faces unless said centreline (owner 2026-12-01). */
 import './core/room-shape.mjs';
 import './core/room-dimensions.mjs';
+/* How high walls, slabs and roofs stand, one rule with the server's files (audit 2026-12-25). */
+import './core/storey-geometry.mjs';
 /* Which room a written edit means, asked on the page before the paid request (launch round 4). */
 import './core/chat-target.mjs';
 /* The 3D viewer route (ui/approved-viewer.mjs, its realism layer, album views
@@ -53,6 +57,8 @@ import './ui/design-status.mjs';
 import './ui/type-scope.mjs';
 import './ui/reference-consent.mjs';
 import './ui/not-done.mjs';
+/* The account an email link opened, named once when it is the one in use. */
+import './ui/link-account.mjs';
 import './ui/design-start.mjs';
 /* The member's model in the visitor's studio on this page (owner 2026-12-17, one engine);
    it loads no studio module itself: ui/local-studio-entry.mjs owns that route. Its panel's

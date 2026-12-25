@@ -74,8 +74,10 @@ class Store(SQLitePlanStoreAdapter):
         super().__init__(db)
         self.jobs = Jobs()
 
-    def _request(self, *args, **kwargs):
-        return self.jobs._request(*args, **kwargs)
+    def _request(self, method, path, *args, **kwargs):
+        if path == "/rest/v1/rpc/acs_release_stale_job":
+            return 0                         # the running job here is not past its deadline
+        return self.jobs._request(method, path, *args, **kwargs)
 
 
 def dock_places(model):
@@ -321,6 +323,10 @@ class Refusals(Base):
             DW.reimport(self.store, PROJECT, VIEWER, {"job_id": JOB, "preview": True})
         self.assertEqual(viewer.exception.code, "PROJECT_ACCESS_DENIED")
         self.assertEqual(str(viewer.exception), "إعادة استيراد التصميم لمالك المشروع ومحرريه فقط.")
+
+    def test_a_refusal_nobody_worded_shows_no_internal_code(self):
+        words = str(DW._arabic_refusal(PlanError("SOME_NEW_CODE", "internal English")))
+        self.assertEqual(words, "تعذّرت إعادة استيراد التصميم، فلم تُحفظ نسخة جديدة.")
 
     def test_a_locked_room_the_reimport_would_change_is_refused_in_arabic(self):
         _, v2 = self.baiti()

@@ -41,6 +41,9 @@ _MAX_RESPONSE_BYTES = MAX_STORE_BYTES + 1_000_000
 _REVISION_BATCH = 25
 _REVISION_BATCH_BYTES = 1_000_000
 
+# A function, table or column this server uses and the database does not have: a migration of
+# supabase/migrations was not applied before the deploy. It never passes by itself.
+_NOT_IN_DATABASE = frozenset({"PGRST202", "PGRST204", "PGRST205", "42703", "42883", "42P01"})
 RUNNING_JOB_INDEX = "acs_workspace_jobs_one_running"
 RESUME_JOB_INDEX = "acs_workspace_jobs_one_resume"
 # One AI photoreal render running per project (acs_photoreal).
@@ -59,6 +62,7 @@ ADMIN_RPCS = ("acs_admin_report", "acs_admin_set_balance")
 JOURNEY_ADMIN_RPC = "acs_admin_journey"   # 20261208120000_acs_journey_events.sql
 JOURNEY_TRIAL_RPC = "acs_admin_journey_since"   # 20261215120000_acs_admin_journey_trial.sql
 TRIAL_USAGE_RPC = "acs_server_design_usage"
+SERVER_PHOTO_MISSING = "SERVER_PHOTO_MISSING"   # 20261225170000_acs_server_counters.sql is not applied yet
 TRIAL_PREVIEW_TIMEOUT_S = 1.5
 _ERROR_MAP = {
     "ACS_WRITE_UNAVAILABLE": ("STORE_UNAVAILABLE", "Server write authority is unavailable"),
@@ -96,6 +100,24 @@ class _ResponseTooLarge(PlanError):
     """The answer passed the store's ceiling: the same code and words as before."""
 
 
+PATIENCE_S = 120.0      # how long work already paid for waits for the store to come back
+
+
+def outlast(work: Callable[[], Any], seconds: float) -> Any:
+    """``work()``, asked again while the store cannot be reached, for up to ``seconds``. For a
+    read, or a write whose repeat is harmless; an answer over the ceiling is not a pause."""
+    until, pause = time.monotonic() + seconds, 1.0
+    while True:
+        try:
+            return work()
+        except PlanError as exc:
+            if exc.code != "STORE_UNAVAILABLE" or isinstance(exc, _ResponseTooLarge) \
+                    or time.monotonic() + pause > until:
+                raise
+        time.sleep(pause)
+        pause = min(10.0, pause * 2)
+
+
 def _bounded_text(value: Any, label: str, *, limit: int = 200) -> str:
     if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
         raise PlanError("INVALID_STORED_VALUE", f"{label} must be non-empty and bounded")
@@ -119,6 +141,10 @@ class SupabasePlanStore:
     # A subclass's own database refusals (marker -> (code, message)), read after
     # _ERROR_MAP: the server's finisher of designs (acs_design_finisher).
     _EXTRA_ERRORS: dict = {}
+
+    # How long a read or a version's write waits for the database: not at all for a page's
+    # own request; PATIENCE_S once the store carries work already paid for.
+    patience_s = 0.0
 
     def __init__(
         self,
@@ -187,6 +213,11 @@ class SupabasePlanStore:
 
     def _request(self, method: str, path: str, payload: dict | None = None,
                  *, prefer: str | None = None, timeout_s: float | None = None) -> Any:
+        send = lambda: self._send(method, path, payload, prefer=prefer, timeout_s=timeout_s)
+        return outlast(send, self.patience_s) if method == "GET" else send()
+
+    def _send(self, method: str, path: str, payload: dict | None = None,
+              *, prefer: str | None = None, timeout_s: float | None = None) -> Any:
         # Workspace, designer and shutdown receipts use the same narrow patch
         # contract. The finisher has its own job-scoped RPC in its subclass.
         if method == "PATCH" and path.startswith("/rest/v1/acs_workspace_jobs?"):
@@ -244,6 +275,8 @@ class SupabasePlanStore:
                 raise PlanError("ADMIN_JOURNEY_TRIAL_MISSING", "The trial journey report function is not installed")
             if path == "/rest/v1/rpc/" + TRIAL_USAGE_RPC and err_code == "PGRST202":
                 raise PlanError("TRIAL_USAGE_MISSING", "The design allowance function is not installed")
+            if path.startswith("/rest/v1/rpc/acs_server_photoreal_") and (status == 404 or err_code == "PGRST202"):
+                raise PlanError(SERVER_PHOTO_MISSING, "The server's photo functions are not installed")
             if path.startswith("/rest/v1/rpc/acs_finisher_") and (status == 404 or err_code == "PGRST202"):
                 # 20261217120000_acs_design_finisher.sql is not applied yet.
                 raise PlanError("FINISHER_MISSING", "The design finisher functions are not installed")
@@ -260,6 +293,11 @@ class SupabasePlanStore:
                 raise PlanError("PHOTOREAL_IN_PROGRESS", "Another photoreal render is running for this project")
             if status == 404 and marker and RATE_LIMIT_RPC in marker:
                 raise PlanError("RATE_LIMIT_STORE_MISSING", "The shared rate-limit function is not installed")
+            if err_code in _NOT_IN_DATABASE:
+                import acs_logging
+                acs_logging.LOG.error("ACS_ALERT_DATABASE_UPDATE_MISSING", error_code="DATABASE_UPDATE_MISSING",
+                                      endpoint=path.split("?")[0])
+                acs_logging.alert("DATABASE_UPDATE_MISSING")
             raise PlanError("STORE_UNAVAILABLE", "Supabase plan-store request failed closed")
         if not raw:
             return None
@@ -553,11 +591,27 @@ class SupabasePlanStore:
         doc = revision_document(revision)
         if expected_head is not None:
             _bounded_text(expected_head, "expected_head", limit=160)
-        result = self._plan_write(project_id, expected_head, "revision", doc)
+        lost = []               # writes with no answer: one of them may have been kept
+
+        def write():
+            try:
+                return self._plan_write(project_id, expected_head, "revision", doc)
+            except PlanError as exc:
+                if exc.code == "STORE_UNAVAILABLE":
+                    lost.append(exc)
+                elif lost and self._kept(project_id, doc):
+                    return doc
+                raise
+        result = outlast(write, self.patience_s)
         _validate_revision_document(result)
         if result != doc:
             raise PlanError("STORED_REVISION_TAMPERED", "Supabase write receipt changed the canonical revision")
         return result
+
+    def _kept(self, project_id: str, doc: dict) -> bool:
+        """True when this very version is already in the project's history."""
+        rows = self._revision_rows(project_id, [doc["number"]])
+        return isinstance(rows, list) and any(isinstance(r, dict) and r.get("revision_json") == doc for r in rows)
 
     def save_approval(self, project_id: str, *, actor_id: str,
                       approval: Any, expected_head: str) -> dict:

@@ -8,6 +8,8 @@ object dimensions. Unsupported obstacles cause omission, not guessed clearances.
 import copy
 import math
 
+from acs_geometry_contract import core_room
+
 MARKER={'schema':'acs.context-details/1','source':'system_default','conceptual_only':True}
 MAX_ADDED=12
 MAX_ROOMS=512
@@ -239,7 +241,7 @@ def with_context_details(model):
                             objects.append((obj,other))
                     for other in rooms:
                         existing_blockers.extend(_door_reservations(other))
-                        if other.get('role') in ('stairs','stair','elevator','lift') or any(other.get(k) for k in ('lanes','racks','docks','stations')):existing_blockers.append(other['rect'])
+                        if core_room(other) or any(other.get(k) for k in ('lanes','racks','docks','stations')):existing_blockers.append(other['rect'])
                     for obj,other in objects:existing_blockers.extend(_footprints(obj,other))
                     expanded_parts+=prospective
                 except ValueError:unknown=True

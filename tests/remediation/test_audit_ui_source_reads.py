@@ -15,15 +15,17 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 LIST = ROOT / "tests" / "ui_source_readers.txt"
-FIRST_RECORD = 110
+FIRST_RECORD = 81
 EXTS = (".py", ".js", ".mjs", ".cjs")
 READ = re.compile(r"readFileSync|readFile\(|read_text|\bopen\(")
 UI_PATH = re.compile(r"app/ui/[\w./-]+\.(?:mjs|js)\b")
+IMPORTED = re.compile(r"""\b(?:from|import)\s*\(?\s*['"][^'"\n]*app/ui/[^'"\n]*['"]""")
 
 
 def reads_ui_source(text):
-    """A test reads UI source when it both reads files and names a module under app/ui/."""
-    return bool(READ.search(text) and UI_PATH.search(text))
+    """A test reads UI source when it both reads files and names a module under app/ui/ other
+    than to import it: one that imports the page's function and reads a fixture is the way asked for."""
+    return bool(READ.search(text) and UI_PATH.search(IMPORTED.sub("", text)))
 
 
 def readers(root=ROOT):
@@ -68,6 +70,9 @@ class TheDetectorItself(unittest.TestCase):
     def test_an_import_alone_does_not(self):
         self.assertFalse(reads_ui_source("import {x} from '../../public/app/ui/design-status.mjs';"))
         self.assertFalse(reads_ui_source("const raw=fs.readFileSync('fixtures/villa.json');"))
+        self.assertFalse(reads_ui_source("import {x} from '../../public/app/ui/a.mjs';fs.readFileSync(0,'utf8')"))
+        self.assertFalse(reads_ui_source("await import('/app/ui/a.mjs');const p=fs.readFileSync('plan.json')"))
+        self.assertTrue(reads_ui_source("import {x} from '../app/ui/a.mjs';fs.readFileSync('../app/ui/b.mjs')"))
 
     def test_comments_in_the_list_are_ignored(self):
         self.assertEqual(listed("# why\n\ntests/a/test_b.mjs\n  # note\n"), {"tests/a/test_b.mjs"})

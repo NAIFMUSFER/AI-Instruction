@@ -80,6 +80,38 @@ class Health(unittest.TestCase):
         self.assertNotIn("/admin/health", self.http.get("/openapi.json").json().get("paths", {}))
 
 
+class TextServices(unittest.TestCase):
+    """Two companies answer text, and which comes first depends on the kind of building
+    (acs_openai_design.services). With one of the two keys gone the other quietly does
+    everything, slower and dearer, and /health, /ready and the owner's page all said
+    nothing (audit 25 Dec 2026)."""
+
+    def setUp(self):
+        LOGGING._ALERTS.clear()         # what another test was refused is not this one's
+
+    def detail(self, **env):
+        keys = {"OPENAI_API_KEY": "", "ACS_TEXT_PROVIDER": "", "ACS_ENV": "production", **env}
+        with patch.dict(os.environ, keys), patch.object(API.ADMIN, "admin_actor", _owner), \
+                patch.object(API.OAD.AT, "key", lambda: "k"):
+            return TestClient(API.app).get("/admin/health").json()["text_services"]
+
+    def test_the_owner_sees_a_missing_first_service(self):
+        lost = self.detail()
+        self.assertEqual((lost["ok"], lost["openai"]["key"], lost["openai"]["in_use"]), (False, False, False))
+        both = self.detail(OPENAI_API_KEY="k")
+        self.assertEqual((both["ok"], both["openai"], both["anthropic"]),
+                         (True, *[{"key": True, "in_use": True, "refused": None}] * 2))
+
+    def test_a_chosen_rollback_is_not_reported_as_a_fault(self):
+        back = self.detail(OPENAI_API_KEY="k", ACS_TEXT_PROVIDER="anthropic")
+        self.assertEqual((back["ok"], back["openai"]), (True, {"key": True, "in_use": False, "refused": None}))
+
+    def test_an_empty_switch_is_no_rollback(self):
+        """A blueprint creates a value left blank as an empty string."""
+        with patch.dict(os.environ, {"ACS_ENV": "production", "ACS_TEXT_PROVIDER": "", "OPENAI_API_KEY": "k"}):
+            self.assertTrue(API.OAD.OA.enabled())
+
+
 class Docs(unittest.TestCase):
     def test_the_designer_admin_routes_are_not_in_the_schema(self):
         paths = TestClient(API.app).get("/openapi.json").json().get("paths", {})

@@ -30,6 +30,7 @@ from __future__ import annotations
 import copy
 
 import acs_villa_program as V
+from acs_geometry_contract import core_room
 from acs_plan_voids import (DOOR_H, EPS, _blocking, _confirmed, _floors, _fmt, _groups, _ids, _movable,
                             _name, _num, _rect, _rooms, _taken, _unique)
 from acs_residential_access import OPPOSITE, edge
@@ -49,7 +50,7 @@ NOT_FAMILY_WORDS = ('خادم', 'عامل', 'سائق', 'ضيوف', 'ضيف', 'm
 GUEST_BATH_ROLES = frozenset({'guest_wc', 'guest_toilet', 'powder', 'powder_room'})
 GUEST_BATH_WORDS = ('ضيوف', 'ضيف', 'guest', 'مجلس', 'رجال', 'نساء', 'majlis')
 CORRIDOR_ROLES = frozenset({'corridor', 'hallway', 'passage'})
-NOT_CORRIDOR_ROLES = frozenset({'stairs', 'stair', 'elevator', 'lift', 'service_elevator', 'shaft', 'duct'})
+SHAFT_ROLES = frozenset({'shaft', 'duct'})
 
 
 def _said(room):
@@ -72,7 +73,7 @@ def _corridor(room):
     role = V.role(room)
     if role in CORRIDOR_ROLES:
         return True
-    if role in V.BATH_ROLES or role in V.BED_ROLES or role in NOT_CORRIDOR_ROLES or role.startswith('majlis'):
+    if role in V.BATH_ROLES or role in V.BED_ROLES or role in SHAFT_ROLES or core_room(room) or role.startswith('majlis'):
         return False
     return 'ممر' in _said(room)
 

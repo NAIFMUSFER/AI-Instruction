@@ -154,6 +154,8 @@ async function emailJourney(browser, size, origin, email) {
     await noSession();
     assert.equal(calls.length, 4);
     await callback('#access_token=unverified&type=signup&refresh_token=signup-proof');
+    // The account a link opened is named, not only its project (audit 25 Dec 2026).
+    await page.locator('#cwStatus', {hasText:email}).waitFor({state:'attached'});
     await leaveWorkspace();
 
     await tap('acsAuthEmailToggle');

@@ -197,6 +197,35 @@ class GuestRoofParity(unittest.TestCase):
             self.assertEqual(spans['east'],[{'edge':'W','start_m':2,'end_m':4}])
         self.assertEqual(results[3]['value'][1]['deck_area_m2'],36,'a store inside is still roofed')
 
+    def test_an_open_terrace_or_car_park_gets_no_roof(self):
+        """Audit 2026-12-25: a customer's upstairs terrace had a roof over it. A storey that is
+        one roof terrace leaves the main roof to the storey below; an open car park has none."""
+        def two(upper):
+            b=building();b['floors']['g']['rooms']=[
+                {'id':'house','role':'living','rect':[0,0,8,6],'walls':'all','doors':[],'windows':[]}]
+            b['levels'].append({'index':1,'template':'u'});b['floors']['u']={'rooms':upper};return b
+        bed={'id':'bed','role':'bedroom','rect':[0,0,5,6],'walls':'all','doors':[],'windows':[]}
+        terrace={'id':'terrace','role':'terrace','rect':[5,0,3,6],'walls':'all','doors':[],'windows':[]}
+        garage=building();garage['floors']['g']['rooms']=[{'id':'cars','role':'parking','rect':[0,0,20,16],'walls':'none'}]
+        results=self.compare([{'id':'terrace-beside-a-room','op':'add','args':[two([bed,terrace])]},
+            {'id':'terrace-storey','op':'add','args':[two([dict(terrace,rect=[0,0,4,6])])]},
+            {'id':'covered-terrace','op':'add','args':[two([bed,dict(terrace,role='covered_terrace')])]},
+            {'id':'open-car-park','op':'default','args':[garage]}])
+        deck=lambda result:(result['value'][1]['deck_area_m2'],result['value'][1]['elevation_m'])
+        self.assertEqual(deck(results[0]),(30,6.4));self.assertEqual(deck(results[1]),(24,3.2))
+        self.assertEqual(deck(results[2]),(48,6.4),'a covered terrace keeps its roof')
+        self.assertTrue(results[3]['same_input'],'an open car park is left as it is')
+
+    def test_a_hall_beside_two_storeys_keeps_the_reserve_over_its_clear_height(self):
+        """The offices' upper floor (+4.50) is not the hall's storey: its roof is at the building's (+11.20)."""
+        b=building();b.update(floor_height=11.2,wall_h=9.0)
+        b['floors']['g']['rooms']=[{'id':'hall','role':'warehouse','rect':[0,0,20,16],'walls':'all','doors':[],'windows':[]},
+            {'id':'office','role':'office','rect':[20,0,5,6],'wall_h':4.3,'walls':'all','doors':[],'windows':[]}]
+        b['levels'].append({'index':1,'template':'u','elevation':4.5})
+        b['floors']['u']={'rooms':[{'id':'upper','role':'office','rect':[20,0,5,6],'wall_h':4.0,'walls':'all','doors':[],'windows':[]}]}
+        report=self.compare([{'id':'hall-beside-offices','op':'add','args':[b]}])[0]['value'][1]
+        self.assertEqual([report['elevation_m']]+[r['elevation_m'] for r in report['lower_roofs']],[8.65,11.2])
+
     def test_defined_python_number_coercions_remain_distinct_from_unknowns(self):
         cases=[{'id':'parapet-coercion-'+str(i),'op':'add','args':[building(),value]}
                for i,value in enumerate((True,False,'0.9',' 0.9 '))]
@@ -242,7 +271,7 @@ class GuestRoofParity(unittest.TestCase):
                 {'index':0,'template':'g','elevation':None},
                 {'index':0,'template':'g','elevation':'7.5'})):
             b=building();b['levels']=[level];cases.append({'id':f'level-{i}','op':'default','args':[b]})
-        for i,value in enumerate((None,-.1,2.1,'','bad',{})):
+        for i,value in enumerate((-.1,2.1,'','bad',{})):   # None: the building's own (acs_storey_geometry.parapet_height)
             cases.append({'id':f'parapet-invalid-{i}','op':'add','args':[building(),value]})
         for i,rect in enumerate((None,[],[0,0,0,2],[0,0,-1,2],['bad',0,2,2])):
             b=building();b['floors']['g']['rooms']=[{'id':'invalid','rect':rect}]

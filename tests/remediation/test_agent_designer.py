@@ -273,17 +273,13 @@ class SessionList(unittest.TestCase):
         self.assertEqual(D.committed_cents(self.listing(pages=30, per_page=2, step_hours=1), D.PRODUCT_TAG,
                                            "2026-11-29T10:00:00"), 25 * 1000)
 
-    def test_the_per_account_count_refuses_when_the_list_is_incomplete(self):
+    def test_the_shared_caps_words_promise_no_calendar_day(self):
         import acs_designer_workspace as DW
-        from acs_plan_review import PlanError
-        with self.assertRaises(PlanError) as refused:
-            DW.sessions_counted(self.listing(pages=DW.ACCOUNT_PAGES + 1), "a", "2026-11-29T10:00:00")
-        self.assertEqual(refused.exception.code, "DESIGNER_DAILY_CAP_REACHED")
-        # The cap is a rolling 24 hours shared by every account, not a calendar day:
-        # the words say so and do not promise «غدًا» (owner launch, 2026-12-12).
+        # A rolling 24 hours shared by every account, not a calendar day: the words
+        # say so and do not promise «غدًا» (owner launch, 2026-12-12).
         for words in ("آخر 24 ساعة", "وصفك محفوظ", "التوليد السريع"):
-            self.assertIn(words, str(refused.exception), "the message of the shared cap")
-        self.assertNotIn("غدًا", str(refused.exception))
+            self.assertIn(words, DW.message("DESIGNER_DAILY_CAP_REACHED"), "the message of the shared cap")
+        self.assertNotIn("غدًا", DW.message("DESIGNER_DAILY_CAP_REACHED"))
 
 
 class Results(unittest.TestCase):
@@ -718,12 +714,14 @@ class TheLightWellIsARoom(unittest.TestCase):
 
     def test_the_approved_3d_leaves_it_open_above_the_ground_storey(self):
         """Unnamed, the light well was a hole in every slab; named «منور» it stays one
-        above the ground storey (acs_compiler._plated, twin of viewer.js plated) and in
-        the roof (acs_roof.COURT_ROLES, twin of roof.mjs: no deck covers it)."""
+        above the ground storey and in the roof (acs_storey_geometry.plate and open_to_sky,
+        twins in core/storey-geometry.mjs): the plates end at the faces of its walls."""
         import tempfile
         import acs_compiler as C
         from acs_roof import with_default_roof
         x0, z0, w, d = self.WELL
+        half = self.building(True)["wall_t"] / 2
+        x0, z0, w, d = x0 + half, z0 + half, w - 2 * half, d - 2 * half
         original = C.Builder.add_box
 
         def slabs_over(building):

@@ -28,19 +28,29 @@ from typing import Any
 
 _MAX_BODY = 32 * 1024
 _MAX_UPSTREAM = 256 * 1024
-_AUTH_PATHS = frozenset({
-    "/v1/auth/signup",
-    "/v1/auth/signin",
-    "/v1/auth/refresh",
-    "/v1/auth/signout",
-    "/v1/auth/bootstrap-project",
-    "/v1/auth/recover",
-    "/v1/auth/resend-confirmation",
-    "/v1/auth/update-password",
-    "/v1/auth/projects",
-    "/v1/auth/google/start",
-    "/v1/auth/google/exchange",
-})
+# Every route here, and what it spends of what all members share at the sign-in service.
+# That service limits this server's address as one caller, so a route that works without a
+# session is held per visitor (VisitorShare): a route added here cannot be left without an
+# answer (audit 25 Dec 2026: only the password route was held, and one visitor renewing
+# with invented tokens stopped everybody's sign-in).
+SESSION = "session"     # needs a signed-in member's token; the general gate is enough
+TOKENS = "tokens"       # one of the service's token requests: about 1,800 an hour, 30 at once
+MAILS = "mails"         # one of the project's e-mails of the hour
+SIGNUPS = "signups"     # counted by _guarded_signup: accounts per network and per day
+NOTHING = "nothing"     # no limited request is made for it
+_ROUTES = {
+    "/v1/auth/signup": SIGNUPS,
+    "/v1/auth/signin": TOKENS,
+    "/v1/auth/refresh": TOKENS,
+    "/v1/auth/google/exchange": TOKENS,
+    "/v1/auth/recover": MAILS,
+    "/v1/auth/resend-confirmation": MAILS,
+    "/v1/auth/google/start": NOTHING,
+    "/v1/auth/signout": SESSION,
+    "/v1/auth/update-password": SESSION,
+    "/v1/auth/projects": SESSION,
+    "/v1/auth/bootstrap-project": SESSION,
+}
 
 
 def _env(name: str) -> str:
@@ -59,7 +69,7 @@ def _key() -> str:
 
 
 def matches(path: Any) -> bool:
-    return isinstance(path, str) and path in _AUTH_PATHS
+    return isinstance(path, str) and path in _ROUTES
 
 
 async def _read_json(receive, scope=None) -> dict:
@@ -1209,15 +1219,12 @@ SIGNIN_LOCKED = ("محاولات دخول خاطئة كثيرة لهذا الب�
 class SigninGuard:
     """Sign-in attempts per visitor and wrong passwords per email (audit SEC-01).
 
-    Supabase limits /auth/v1/token by the caller's address, and every sign-in and token
-    refresh reaches it from this server's address: one shared bucket for all members
-    (about 1,800 an hour, bursts of 30). The admission gate allowed one visitor 120
-    requests a minute, enough to drain that bucket and lock everyone out, and nothing
-    slowed password guessing on one account. Here one visitor (the address the trusted
-    proxy saw) may try to sign in 10 times a minute; one email may fail 8 times in 15
-    minutes from one visitor, and 30 times from all of them (so a stranger cannot lock
+    Nothing slowed password guessing on one account. Here one visitor (the address the
+    trusted proxy saw) may try to sign in 10 times a minute; one email may fail 8 times in
+    15 minutes from one visitor, and 30 times from all of them (so a stranger cannot lock
     the owner of an email out by failing on purpose from one place). A success clears
     that visitor's failures for the email. Memory is bounded; the oldest entries go first.
+    What an attempt spends of the allowance all members share is VisitorShare's.
     """
 
     def __init__(self, *, per_minute=10, email_failures=8, email_failures_all=30,
@@ -1274,12 +1281,71 @@ class SigninGuard:
 SIGNIN_GUARD = SigninGuard()
 
 
+class VisitorShare:
+    """One visitor's part of an allowance all members share: ``burst`` requests at once,
+    then one every ``every`` seconds. Memory is bounded; the least recent go first."""
+
+    def __init__(self, burst, every, *, max_entries=8192, clock=time.monotonic):
+        self.burst, self.every, self.max_entries, self.clock = burst, every, max_entries, clock
+        self.left, self.lock = {}, threading.Lock()
+
+    def _store(self, visitor, left, now):
+        self.left.pop(visitor, None)
+        self.left[visitor] = (left, now)
+        while len(self.left) > self.max_entries:
+            self.left.pop(next(iter(self.left)))
+
+    def _now(self, visitor):
+        now = self.clock()
+        left, at = self.left.get(visitor, (self.burst, now))
+        return min(self.burst, left + (now - at) / self.every), now
+
+    def take(self, visitor):
+        """0 when the request may go on, else the seconds until one may."""
+        with self.lock:
+            left, now = self._now(visitor)
+            if left < 1:
+                return (1 - left) * self.every
+            self._store(visitor, left - 1, now)
+            return 0
+
+    def charge(self, visitor, more):
+        """What the answer showed the request to have cost beyond its one."""
+        with self.lock:
+            left, now = self._now(visitor)
+            self._store(visitor, max(left - more, -self.burst), now)
+
+
+# A member renews about once an hour, so an office or a family behind one address stays far
+# below 300 token requests an hour, a sixth of what the service gives all members together.
+SHARES = {TOKENS: VisitorShare(15, 12), MAILS: VisitorShare(4, 600)}
+# A renewal or a Google return the service does not recognise costs this much more: a real
+# page drops its session at the first one, only a made-up token comes again.
+UNKNOWN_TOKEN_COST = 3
+SHARE_SPENT = {TOKENS: "طلبات دخول كثيرة من شبكتك خلال وقت قصير. أعِد المحاولة بعد %s.",
+               MAILS: "طلبات بريد كثيرة من شبكتك. أعِد المحاولة بعد %s، واستخدم أحدث رابط وصلك."}
+
+
+async def _within_share(scope, function, *args, **kwargs):
+    """Run a request that spends a shared allowance, inside this visitor's part of it."""
+    path = scope.get("path")
+    kind, visitor = _ROUTES[path], ADMISSION.identity(scope)
+    wait = SHARES[kind].take(visitor)
+    if wait:
+        return 429, {"ok": False, "error": {"code": "ACS_AUTH_SHARE_SPENT",
+                                            "message": SHARE_SPENT[kind] % RL.wait_text(wait)}}
+    status, payload = await ADMISSION.run(scope, function, *args, **kwargs)
+    if kind == TOKENS and function is not _signin and status in (400, 401, 403):
+        SHARES[kind].charge(visitor, UNKNOWN_TOKEN_COST)
+    return status, payload
+
+
 async def _guarded_signin(scope, body):
     visitor, email = ADMISSION.identity(scope), SIGNIN_GUARD.email_key(body)
     refusal = SIGNIN_GUARD.admit(visitor, email)
     if refusal:
         return refusal
-    status, payload = await ADMISSION.run(scope, _signin, body)
+    status, payload = await _within_share(scope, _signin, body)
     SIGNIN_GUARD.outcome(visitor, email, status, payload)
     return status, payload
 
@@ -1347,13 +1413,13 @@ async def maybe_handle(scope, receive, send) -> bool:
         elif path == "/v1/auth/signin":
             status, payload = await _guarded_signin(scope, body)
         elif path == "/v1/auth/refresh":
-            status, payload = await ADMISSION.run(scope, _refresh, body)
+            status, payload = await _within_share(scope, _refresh, body)
         elif path == "/v1/auth/signout":
             status, payload = await ADMISSION.run(scope, _signout, token)
         elif path == "/v1/auth/recover":
-            status, payload = await ADMISSION.run(scope, _email_action, body, origin=origin)
+            status, payload = await _within_share(scope, _email_action, body, origin=origin)
         elif path == "/v1/auth/resend-confirmation":
-            status, payload = await ADMISSION.run(scope, _email_action, body, confirmation=True, origin=origin)
+            status, payload = await _within_share(scope, _email_action, body, confirmation=True, origin=origin)
         elif path == "/v1/auth/update-password":
             status, payload = await ADMISSION.run(scope, _update_password, token, body)
         elif path == "/v1/auth/projects":
@@ -1363,13 +1429,17 @@ async def maybe_handle(scope, receive, send) -> bool:
         elif path == "/v1/auth/google/start":
             status, payload = await ADMISSION.run(scope, _google_start, body, origin=origin)
         elif path == "/v1/auth/google/exchange":
-            status, payload = await ADMISSION.run(scope, _google_exchange, body)
+            status, payload = await _within_share(scope, _google_exchange, body)
         else:
             status, payload = await ADMISSION.run(scope, _bootstrap_project, token, body)
     except E.AcsApiError as exc:
         status, payload = exc.status, exc.envelope(E.new_request_id())
     except ADMISSION.AdmissionRejected as exc:
-        status, payload = exc.status, {"ok": False, "error": {"code": exc.code, "message": "محاولات الدخول مشغولة مؤقتًا. حاول بعد قليل."}}
+        # The same gate stands before project actions: a member who is already in is not
+        # told that signing in is busy.
+        busy = ("طلبات كثيرة الآن. لم يتغير شيء في مشروعك. حاول بعد قليل." if _ROUTES[scope.get("path")] == SESSION
+                else "محاولات الدخول مشغولة مؤقتًا. حاول بعد قليل.")
+        status, payload = exc.status, {"ok": False, "error": {"code": exc.code, "message": busy}}
     except OverflowError:
         status, payload = 413, {"ok": False, "error": {"code": "INPUT_LIMIT", "message": "الطلب أكبر من الحد المسموح."}}
     except ValueError:

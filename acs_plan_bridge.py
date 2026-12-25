@@ -7,6 +7,7 @@ must NOT be called automatically merely because this module is imported.
 from __future__ import annotations
 import json
 import re
+from acs_geometry_contract import core_room, lift_room, stair_room
 from acs_plan_review import PlanError, PlanWorkspace, canonical, _number, vertical_geometry_coverage
 
 
@@ -76,7 +77,7 @@ MODULE_WORDS = {'acs_plot_rules': 'جدول اشتراطات الأرض', 'acs_v
                 'acs_site_features': 'عناصر الموقع', 'acs_programs': 'برامج المباني',
                 'acs_drafting_standards': 'معايير الرسم', 'acs_drawing_text': 'فحص النص في الرسومات',
                 'acs_report_facts': 'مطابقة التقرير للتصميم', 'acs_healthcare_program': 'برنامج المنشأة الصحية',
-                'warehouse_planning': 'فحص تخطيط المستودع',
+                'warehouse_planning': 'فحص تخطيط المستودع', 'acs_storey_geometry': 'مناسيب المبنى وفتحات الأبواب',
                 # A function named apart from its module's check (round 5, 2026-12-07:
                 # the stall count read «فحص السلامة», as the exit check above it).
                 'acs_life_safety.apartment_parking': 'حساب المواقف المطلوبة'}
@@ -1530,8 +1531,7 @@ def existing_geometry_verifier(building: dict) -> dict:
     core_issue = ''
     if len(storeys) > 1:
         def tied(level):
-            ids = [r.get('core_id') for r in floors[level['template']]['rooms']
-                   if r.get('role') in ('stair', 'stairs', 'elevator')]
+            ids = [_core_id(r) for r in floors[level['template']]['rooms'] if core_room(r)]
             return bool(ids) and all(isinstance(i, str) and i.strip() for i in ids) and len(set(ids)) == len(ids)
         vertical_known = all(tied(level) for level in storeys)
         core_issue = _core_break(building, storeys) if vertical_known else ''
@@ -1551,6 +1551,15 @@ def existing_geometry_verifier(building: dict) -> dict:
         'coverage': {'vertical_circulation': vertical_geometry_coverage(building, vertical_state)}}
 
 
+def _core_id(room):
+    """The shaft a stair or a lift stands in: the id it states; a lift without one is
+    followed by its place, so its spelling or a missing id does not stop a plan."""
+    stated = room.get('core_id')
+    if lift_room(room) and not (isinstance(stated, str) and stated.strip()):
+        return 'lift at %s' % (room.get('rect'),)
+    return stated
+
+
 def _core_break(building, storeys):
     """Why the stairs and lifts of these occupied storeys are not shafts, in plain Arabic; ''
     when they are. A shaft keeps one place, and shows on every storey between its two ends.
@@ -1560,15 +1569,15 @@ def _core_break(building, storeys):
     from acs_storey_names import floor_name
     if all(type(level.get('index')) is int for level in storeys):
         storeys = sorted(storeys, key=lambda level: level['index'])
-    name = lambda i: floor_name(storeys[i].get('index'))
+    name = lambda i: floor_name(storeys[i].get('index'), building)
     cores, stairs, called = {}, set(), {}
     for i, level in enumerate(storeys):
         for room in building['floors'][level['template']]['rooms']:
-            if room.get('role') in ('stair', 'stairs', 'elevator'):
-                core = room['core_id']
+            if core_room(room):
+                core = _core_id(room)
                 cores.setdefault(core, {})[i] = room['rect']
-                called.setdefault(core, room.get('name') or ('المصعد' if room['role'] == 'elevator' else 'الدرج'))
-                if room['role'] != 'elevator':
+                called.setdefault(core, room.get('name') or ('الدرج' if stair_room(room) else 'المصعد'))
+                if stair_room(room):
                     stairs.add(core)
     out = []
     if any(rect != next(iter(at.values())) for at in cores.values() for rect in at.values()):

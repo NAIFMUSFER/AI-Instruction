@@ -10,6 +10,8 @@ import copy
 import math
 import re
 
+from acs_geometry_contract import stair_room
+
 _ITEMS = ('furniture', 'objects')
 _MAX = 600
 _FITOUT = re.compile(r'أثاث|اثاث|تأثيث|فرش|تجهيز|مكونات|معدات|كراسي|كرسي|طاول|كاونتر|كنب|مقهى|كوفي|ماكين|furnitur|table|chair|coffee|counter|equipment', re.I)
@@ -55,7 +57,7 @@ def _seating_overlap(room):
 
 
 _SHOWN = 6   # lines told; the rest are counted
-_WAYS = ('corridor', 'hall', 'lobby', 'entrance', 'stair', 'stairs', 'circulation')
+_WAYS = ('corridor', 'hall', 'lobby', 'entrance', 'circulation')     # beside the stairs
 
 
 def _said(thing, fallback):
@@ -136,10 +138,10 @@ def changes(old, new):
                 if kind == "doors":
                     spot = _place(key[0], room if b else was, b or a)
                     if spot in doors:   # its other side: a room's name says more than a corridor's
-                        if doors[spot][1] in _WAYS:
+                        if doors[spot][1]:
                             lines[doors[spot][0]] = line
                         continue
-                    doors[spot] = (len(lines), room.get("role"))
+                    doors[spot] = (len(lines), stair_room(room) or room.get("role") in _WAYS)
                 lines.append(line)
     moved = {str(room.get("name") or "").strip()[:60] for key, room in before.items() if key not in after}
     for key, room in before.items():

@@ -963,10 +963,13 @@ MSG_EVICTED = ("تعذّر التحقّق من حصّتك بسبب ضغط على
 # database is unreachable. Nothing is ever admitted that the in-process limits
 # refuse.
 #
-# The server holds no service key: the call carries the signed-in member's own
-# token, as acs_photoreal_begin does, and the database takes the subject from
-# that token ('actor:' || auth.uid()): the same "actor:<id>" the in-process
-# check keys on, and no caller can name another subject's counters.
+# The database takes the subject from the member's own token ('actor:' ||
+# auth.uid()): the same "actor:<id>" the in-process check keys on, and no caller
+# can name another subject's counters. The live server never calls the function
+# by itself: acs_server_start_job counts inside the job's own transaction, with
+# the server's key, and acs_private.acs_close_member_counters (20261225170000)
+# takes the direct call away from accounts. The client below is what a server
+# without that key uses, against a database whose accounts still hold the call.
 # ---------------------------------------------------------------------------
 SHARED_RPC = "acs_rate_limit_check"
 SHARED_PATH = "/rest/v1/rpc/" + SHARED_RPC

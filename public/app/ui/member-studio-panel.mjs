@@ -11,6 +11,7 @@
 // description, the alternatives) closes the studio there, so the member sees where it went.
 import {attachPhotoreal} from './photoreal.mjs';
 import {designOrigin,readyDraft} from './design-status.mjs';
+import {siteStreets} from '../core/site-streets.mjs';
 
 export const SECTIONS=[['review','المراجعة'],['versions','النسخ'],['approve','الاعتماد'],['edit','تعديل بالكتابة'],['files','الملفات'],['photo','صورة واقعية']];
 // The workspace's parts each section holds while the studio is open: [id or .class, ancestor moved].
@@ -18,7 +19,7 @@ export const ADOPT={
   status:[['cwStatus','.cw-statusbar'],['cwEditPreview']],
   review:[['cwNotDone'],['cwIssues','section'],['cwAssumptionsCard']],
   approve:[['cwApproveTitle','section']],
-  edit:[['cwEditApprovalNotice'],['cwChatForm','section'],['cwChoice'],['cwJobProgress'],['cwLastFailure']],
+  edit:[['cwEditApprovalNotice'],['cwChatForm','section'],['cwChoice'],['cwGeneratedVersions'],['cwJobProgress'],['cwLastFailure']],
   files:[['cwExportNote'],['cwOpenApproved'],['cwDownloadsRef'],['cwSectionsNote','p'],['cwExportLevelPick'],['.cw-downloads'],['cwReceiptDownload','details']]
 };
 
@@ -59,7 +60,7 @@ const find=([key,up])=>{const n=key.startsWith('.')?document.querySelector('#des
 // Only suggest openings where a measured arrival actually meets a stated
 // street. Contiguous parking stalls share one clear opening. Keep gaps.
 export function arrivalOpenings(site){
-  const sides=new Set((Array.isArray(site.streets)?site.streets:[]).map(v=>String(v?.side||v).toUpperCase()[0]));
+  const sides=new Set(siteStreets(site));
   const parts=[];
   for(const f of site.features||[]){
     if(!Array.isArray(f?.rect)||f.rect.length!==4||!f.rect.every(Number.isFinite))continue;
@@ -109,7 +110,7 @@ function boundaryEditor(model,revision,workspace){
   el('strong','سور الأرض والبوابات',header);
   const close=field('button',header,'إغلاق');close.onclick=()=>dialog.close();
   const sides={N:'الشمال',S:'الجنوب',E:'الشرق',W:'الغرب'};
-  const street=(Array.isArray(site.streets)?site.streets:[]).map(v=>String(v?.side||v).toUpperCase()[0]).find(s=>Object.hasOwn(sides,s));
+  const street=siteStreets(site)[0];
   el('p','أرض '+w+' × '+d+' م. السور داخل حدودها بسماكة ٢٠ سم. راجع القيم المقترحة ومسارات الدخول قبل الحفظ.',dialog);
   const canvas=el('canvas',null,dialog);canvas.width=780;canvas.height=468;
   Object.assign(canvas.style,{width:'100%',height:'auto',background:'#f5f3ed',borderRadius:'12px'});
@@ -351,6 +352,8 @@ export function createMemberPanel(studio){
     const issues=[...($('cwIssues')?.children||[])];
     const fix=issues.filter(li=>li.dataset.severity==='fix').length,info=issues.filter(li=>li.dataset.severity==='info').length;
     sections.review.badge.textContent=[fix?'يحتاج إصلاحًا: '+fix:'',info?'للعلم: '+info:''].filter(Boolean).join(' · ');
+    // a paid result kept beside a newer version waits in «تعديل بالكتابة»: said on its heading
+    sections.edit.badge.textContent=v?.pending?'مهمة جارية':['cwChoice','cwGeneratedVersions'].some(id=>$(id)?.hidden===false)?'نتيجة محفوظة لم تُستخدم بعد':'';
     const model=A().exportModel?.(),site=model?.site;
     const boundary=$('mpBoundary');
     boundary.hidden=!(shown&&shown.revision===selected?.id&&shown.revision===data?.head&&site?.w>0&&site?.d>0
@@ -384,7 +387,6 @@ export function createMemberPanel(studio){
     }
     sections.versions.badge.textContent=rows.length?'عددها '+rows.length:'';
     sections.approve.badge.textContent=selected?(selected.approved?'معتمدة تخطيطيًا':'مسودة'):'';
-    sections.edit.badge.textContent=v?.pending?'مهمة جارية':'';
     const draft=!!selected&&!selected.approved;
     sections.files.badge.textContent=draft?'بعد الاعتماد':'';
     sections.files.box.classList.toggle('mp-locked',draft);

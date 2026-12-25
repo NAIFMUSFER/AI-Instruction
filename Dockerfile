@@ -13,7 +13,7 @@ COPY acs_understand.py acs_understand_api.py acs_validate.py acs_room_shape.py a
 # وacs_plan_chunks عقد الخطّة المحدود (KI-24): يستورده acs_understand مباشرةً.
 COPY acs_api_errors.py acs_auth.py acs_auth_gateway.py acs_generation.py acs_plan_chunks.py acs_provider.py ./
 COPY acs_opening_identity.py ./
-COPY acs_request_admission.py acs_rate_limit.py acs_ingress.py acs_geometry_contract.py acs_requirement_metrics.py acs_requirement_metrics.json acs_room_words.json acs_room_minimums.json ./
+COPY acs_request_admission.py acs_rate_limit.py acs_ingress.py acs_geometry_contract.py acs_storey_geometry.py acs_requirement_metrics.py acs_requirement_metrics.json acs_room_words.json acs_room_minimums.json ./
 # Plan-first backend companions are packaged with an explicit authenticated HTTP
 # command boundary. Importing these modules needs no CAD/provider client.
 # The connected workspace derives artifacts from approved canonical revisions;
@@ -53,7 +53,7 @@ COPY acs_plan_review.py acs_brief_check.py acs_plan_bridge.py acs_plan_commands.
 # The command companion returns the same privacy-limited read-only review packet
 # used by the browser reviewer and connected project workspace.
 COPY tools/acs_plan_review_packet.py tools/acs_plan_review_packet.py
-COPY acs_workspace_http.py acs_workspace_service.py acs_edit_preview.py acs_edit_changes.py acs_design_correct.py acs_brief_judge.py acs_provider_budget.py acs_plan_overlap_repair.py acs_plan_sources.py acs_plan_read_repair.py ./
+COPY acs_workspace_http.py acs_workspace_service.py acs_edit_preview.py acs_edit_changes.py acs_design_correct.py acs_brief_judge.py acs_failure_words.py acs_provider_budget.py acs_plan_overlap_repair.py acs_plan_sources.py acs_plan_read_repair.py ./
 # An owner's plan uploaded as a DXF: checked and drawn with ezdxf (no DWG converter ships here).
 COPY acs_plan_dxf.py ./
 # #155 stage-aware warehouse draft admission; contains policy only, no defaults.

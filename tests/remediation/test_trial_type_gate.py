@@ -22,6 +22,7 @@ import json
 import os
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -168,6 +169,11 @@ def save_head(st, building, brief):
     return revision.id
 
 
+def a_member():
+    """The project is the caller's: whose it is comes before a word of his is read (audit 25-12)."""
+    return patch.object(WORK.SERVICE, "workspace", return_value=SimpleNamespace(head=None))
+
+
 class ProviderCount(unittest.TestCase):
     """Every test runs with the provider entry counting its calls; none may happen."""
     def setUp(self):
@@ -253,7 +259,8 @@ class EveryServerPathRefuses(ProviderCount):
                 with self.subTest(type_id, action=command["action"]):
                     store = Store()
                     middleware = WORK.WorkspaceMiddleware(None)
-                    with patch.object(middleware, "_admit", side_effect=AssertionError("a job was admitted")) as admit:
+                    with a_member(), \
+                            patch.object(middleware, "_admit", side_effect=AssertionError("a job was admitted")) as admit:
                         self.refused(lambda: asyncio.run(middleware._start({}, store, PROJECT, ACTOR, command)),
                                      words)
                     self.assertEqual(store.requests, [], "no job row, no quota, no read")
@@ -298,7 +305,7 @@ class EveryServerPathRefuses(ProviderCount):
                 self.refused(lambda: DW.held_rows(held(brief)), words)
                 store = Store()
                 middleware = WORK.WorkspaceMiddleware(None)
-                with patch.object(WORK.DESIGNER, "enabled", return_value=True), \
+                with a_member(), patch.object(WORK.DESIGNER, "enabled", return_value=True), \
                         patch.object(WORK.DESIGNER, "begin", side_effect=AssertionError("a design began")) as begin:
                     self.refused(lambda: asyncio.run(middleware._start_design(store, PROJECT, ACTOR, design(brief))),
                                  words)
@@ -594,7 +601,8 @@ class AnUploadNamesItsTypeFirst(ProviderCount):
         for start in ("quick", "design"):
             with self.subTest(start):
                 store, middleware = Store(), WORK.WorkspaceMiddleware(None)
-                with patch.object(middleware, "_admit", side_effect=AssertionError("a job was admitted")), \
+                with a_member(), \
+                        patch.object(middleware, "_admit", side_effect=AssertionError("a job was admitted")), \
                         patch.object(WORK.DESIGNER, "enabled", return_value=True), \
                         patch.object(WORK.DESIGNER, "begin", side_effect=AssertionError("a design began")):
                     call = (lambda: asyncio.run(middleware._start({}, store, PROJECT, ACTOR, quick))) if start == "quick" \

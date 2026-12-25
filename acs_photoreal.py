@@ -129,6 +129,10 @@ TABLE = "/rest/v1/acs_photoreal_renders"     # read only: the rows are written b
 BEGIN_RPC = "/rest/v1/rpc/acs_photoreal_begin"
 CLAIM_VIEW_RPC = "/rest/v1/rpc/acs_photoreal_claim_view"
 RECORD_RPC = "/rest/v1/rpc/acs_photoreal_record"
+# Those two move counts every customer shares, so the server calls their keyed
+# twins (20261225170000_acs_server_counters.sql) through _counted.
+SERVER_RPCS = {BEGIN_RPC: "/rest/v1/rpc/acs_server_photoreal_begin",
+               RECORD_RPC: "/rest/v1/rpc/acs_server_photoreal_record"}
 USAGE_RPC = "/rest/v1/rpc/acs_photoreal_usage"
 RELEASE_RPC = "/rest/v1/rpc/acs_photoreal_release_stale"
 # The project's private files bucket (acs_designer_workspace, audit DB-02): its
@@ -712,13 +716,29 @@ def _lead(store, project_id, album_id):
     return next((r for r in album_rows(store, project_id, album_id) if (r.get("album_index") or 0) == 0), None)
 
 
+def _counted(store, rpc, payload):
+    """``rpc`` with the server's own key beside the member's token, so that no
+    account can move the shared counts by itself. Without a key (local work on
+    the process-local ledger), or on a database that has no keyed twin yet, the
+    member's function."""
+    import acs_supabase_plan_store as STORE
+    key = STORE._write_key()
+    if key is not None:
+        try:
+            return store._request("POST", SERVER_RPCS[rpc], dict(payload, p_key=key))
+        except PlanError as exc:
+            if exc.code != STORE.SERVER_PHOTO_MISSING:
+                raise
+    return store._request("POST", rpc, payload)
+
+
 def _record(store, project_id, render_id, event, request_id=None, error_code=None):
     """One move of a render (acs_photoreal_record): «submitted» (fal's request
     id, written once), «uncertain» (sent, fal's answer lost), «succeeded» (the
     stored result), «failed». The row as written, or None when the move does not
     apply (not this member's render, or no longer in a state it moves from)."""
-    out = store._request("POST", RECORD_RPC, {"p_project": project_id, "p_render": render_id, "p_event": event,
-                                              "p_request_id": request_id, "p_error_code": error_code})
+    out = _counted(store, RECORD_RPC, {"p_project": project_id, "p_render": render_id, "p_event": event,
+                                       "p_request_id": request_id, "p_error_code": error_code})
     return out if isinstance(out, dict) and out.get("id") == render_id else None
 
 
@@ -828,7 +848,7 @@ def _begin(store, project_id, actor_id, render_id, kind, free, *, unlimited=Fals
                "p_images": per_account_daily(), "p_albums": albums_per_account_daily(),
                "p_videos": VIDEOS_PER_ACCOUNT_DAILY}
     try:
-        out = store._request("POST", BEGIN_RPC, payload)
+        out = _counted(store, BEGIN_RPC, payload)
     except PlanError as exc:
         if exc.code == "PHOTOREAL_IN_PROGRESS":       # the database's one-job rule, under concurrency
             raise refusal("PHOTOREAL_IN_PROGRESS") from None
@@ -1027,7 +1047,7 @@ def start(store, project_id, actor_id, command):
             if not created:                                    # written by a twin of this request
                 return {"ok": True, "render": view(row)}
             LEDGER.add(render_id, actor_id, _price(row, price), free)
-    except PlanError:
+    except Exception:              # of any kind: nothing was sent, so nothing is held
         _spend_unsent(store, held)
         raise
     try:
@@ -1117,7 +1137,7 @@ def _album_open(store, project_id, actor_id, key, command, album_id, render_id, 
             price = _price(row, price)
             for i in range(ALBUM_SIZE):
                 LEDGER.add(_slot(album_id, i), actor_id, price, free, kind="album", group=album_id)
-    except PlanError:
+    except Exception:              # of any kind: nothing was sent, so nothing is held
         _spend_unsent(store, held)
         raise
     _SIZES[render_id] = size

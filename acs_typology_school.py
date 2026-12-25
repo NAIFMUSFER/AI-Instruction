@@ -259,7 +259,7 @@ def check(building, options=None):
         for t, i, _, r in classes:
             if i > 0:
                 out.append(C.finding('SCHOOL_EARLY_GRADES_UPSTAIRS', 'advisory', C.label(t, r) + 'فصل طفولة مبكرة في '
-                    + C.floor_name(i) + '. اجعل فصول الصفوف الأولى في الدور الأرضي.', 'practice',
+                    + C.floor_name(i, building) + '. اجعل فصول الصفوف الأولى في الدور الأرضي.', 'practice',
                     'SA_EARLY_CHILDHOOD', template=t, room=r, fix='move early-grade classrooms to the ground storey'))
     if gender == 'girls':
         if not _all(building, ('waiting_room',)):

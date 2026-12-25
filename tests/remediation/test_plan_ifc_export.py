@@ -272,7 +272,7 @@ class ApprovedIfcExportTests(unittest.TestCase):
                 changed["ifc_manifest_hash"] = X.digest(changed["ifc_manifest"])
                 self.assertCode("ARTIFACT_CHANGED", lambda: X.verify_ifc_export(out, changed))
 
-    def test_open_site_can_have_markings_but_a_legacy_height_never_enables_site_export(self):
+    def test_measured_stalls_are_marked_and_a_legacy_height_never_draws_a_wall(self):
         model = measured_site_model()
         model["site"]["features"] = model["site"]["features"][-1:]
         with tempfile.TemporaryDirectory() as td:
@@ -287,11 +287,10 @@ class ApprovedIfcExportTests(unittest.TestCase):
                 self.assertTrue(X.verify_ifc_export(out)["ok"])
                 self.assertNotIn("BOUNDARY_WALL", out.read_text())
                 self.assertNotIn("ACS_BoundaryOpenings", out.read_text())
-                if mode == "open":
-                    self.assertEqual(receipt["ifc_elements"]["parking_stall_marking_count"], 2)
-                else:
-                    self.assertFalse(set(X.SITE_COUNTS).intersection(receipt["ifc_elements"]))
-                    self.assertNotIn("PARKING_STALL_MARKING", out.read_text())
+                # 25 Dec 2026: the sheet drew the stalls and the model left them out only because
+                # nobody had said whether the land has a wall.
+                self.assertEqual({key: receipt["ifc_elements"][key] for key in X.SITE_COUNTS},
+                                 {"boundary_wall_segment_count": 0, "gate_gap_count": 0, "parking_stall_marking_count": 2})
 
     def test_incomplete_or_ambiguous_site_is_reported_and_never_filled_in(self):
         import acs_plan_ifc_elements as elements
@@ -451,8 +450,10 @@ class RoofsInTheApprovedIfc(unittest.TestCase):
 
     def test_one_roof_closes_the_building(self):
         receipt, roofs, text = self.exported(one_roof_model())
-        self.assertEqual([s["extent"] for s in roofs.slabs], [(0.0, 3.05, 3.2)], "0.15 m plate, top at the roof")
-        self.assertEqual(roofs.slabs[0]["net"], 6.0 * 5.0 + 4.0 * 4.0, "both rooms are covered, nothing else is")
+        self.assertEqual([s["extent"] for s in roofs.slabs], [(0.0, 3.0, 3.2)], "the 0.20 m the storey leaves over the walls, top at the roof")
+        # 46 m2 on the wall lines, out to the outer faces of the 0.15 m walls round its 30 m of outline.
+        self.assertAlmostEqual(roofs.slabs[0]["net"], 6.0 * 5.0 + 4.0 * 4.0 + 30 * 0.075 + 4 * 0.075 ** 2, 4,
+                               "both rooms are covered, nothing else is")
         self.assertEqual(roofs.slabs[0]["holes"], [])
         # The L's six edges, 0.90 m high, on the plate.
         self.assertEqual(roofs.parapets, [(0.0, 3.2, 4.1)] * 6)
@@ -476,10 +477,11 @@ class RoofsInTheApprovedIfc(unittest.TestCase):
         self.assertEqual(high, 6.4)
         by_top = {s["extent"][2]: s for s in roofs.slabs}
         self.assertEqual(sorted(by_top), [low, high])
-        self.assertEqual(by_top[low]["extent"], (0.0, round(low - 0.15, 6), low), "the low roof is the ground floor's")
-        self.assertEqual(by_top[high]["extent"], (3.2, 6.25, 6.4), "the high roof is the upper floor's")
-        self.assertEqual(by_top[low]["net"], 4.0 * 4.0)
-        self.assertEqual(by_top[high]["net"], round(6.0 * 5.0 + 2.8 * 6.0, 6))
+        self.assertEqual(by_top[low]["extent"], (0.0, round(low - 0.2, 6), low), "the low roof is the ground floor's")
+        self.assertEqual(by_top[high]["extent"], (3.2, 6.2, 6.4), "the high roof is the upper floor's")
+        # Out to the outer faces of its walls, and up to the storey beside it.
+        self.assertAlmostEqual(by_top[low]["net"], 4.15 * 4.0, 4)
+        self.assertAlmostEqual(by_top[high]["net"], 6.0 * 5.0 + 2.8 * 6.0 + 34 * 0.075 + 4 * 0.075 ** 2, 4)
         self.assertEqual({p[1] for p in roofs.parapets}, {low, high}, "each roof has its parapet on it")
         self.assertEqual({p[0] for p in roofs.parapets if p[1] == low}, {0.0})
         self.assertEqual({p[0] for p in roofs.parapets if p[1] == high}, {3.2})

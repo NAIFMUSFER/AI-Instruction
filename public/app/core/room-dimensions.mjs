@@ -111,7 +111,7 @@ const OPEN_WORDS = new Set(['porch','terrace','balcony','veranda','verandah','pa
 const OPEN_EXACT = new Set(['open_air','truck_court','loading_yard','site','street','sidewalk']);
 const INDOOR_COURTS = new Set(['food_court','court_room','courtroom','basketball_court','sports_court']);
 const TOL = 0.0025;
-function wallEdges(room, industrial) {
+export function wallEdges(room, industrial) {
   const value = room.walls;
   if (Array.isArray(value)) return value.filter(e => EDGES.includes(e));
   if (value === 'none' || value === 'line') return [];
@@ -175,12 +175,13 @@ export function warehouseEnvelope(rooms) {
 const UPPER_WALL_MIN_M = 0.35, STOREY_GAP_M = 1;
 /** The outside wall of an open-plan hall above the lower rooms that stand along it, as runs
  *  with their bottom and top above the level: Map(room -> runs). ``levels``: every level as
- *  {level, at (its elevation), rooms}. Twin of acs_plan_drafting.upper_wall_pieces. */
-export function upperWalls(level, levels, defaultHeight) {
+ *  {level, at (its elevation), rooms}; ``tops(room, row)``: how high a room's walls stand on it
+ *  (storey-geometry.mjs). Twin of acs_plan_drafting.upper_wall_pieces. */
+export function upperWalls(level, levels, tops) {
   const spans = new Map(), here = levels.find(row => row.level === level);
   if (!here || level.kind === 'roof') return spans;
   const solid = r => Array.isArray(r?.rect) && r.rect.length === 4 && r.rect.every(num) && r.rect[2] > 0 && r.rect[3] > 0;
-  const height = r => num(r.wall_h) ? r.wall_h : defaultHeight, inside = here.rooms.filter(r => solid(r) && !openAir(r));
+  const height = r => tops(r, here), inside = here.rooms.filter(r => solid(r) && !openAir(r));
   const halls = inside.filter(r => !Array.isArray(r.walls) && !wallEdges(r, true).length);
   if (!halls.length) return spans;
   const storeys = [], decks = [];
@@ -189,7 +190,7 @@ export function upperWalls(level, levels, defaultHeight) {
     for (const r of row.rooms.filter(solid)) {
       const at = row.at - here.at;
       if (row.level.kind === 'roof') decks.push([r.rect, at]);
-      else if (!openAir(r)) storeys.push([r.rect, at, at + height(r)]);
+      else if (!openAir(r)) storeys.push([r.rect, at, at + tops(r, row)]);
     }
   }
   for (const room of halls) {

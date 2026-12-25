@@ -109,7 +109,7 @@ class DataIntegrity(unittest.TestCase):
         for name, pack in PACKS.items():
             for role in pack.ROLES:
                 with self.subTest(pack=name, role=role):
-                    self.assertEqual(V._is_core('room_x', {'role': role}), role in C.CORE_ROLES)
+                    self.assertEqual(V._is_core('room_x', {'role': role}), C.core_room({'role': role}))
                     self.assertFalse(any(g in role for g in V.GENERIC_IDS))
                     self.assertFalse(V._is_outdoor(role))
 

@@ -817,8 +817,10 @@ const slabsOf = (R) => R.names.filter(n => n.indexOf('|slab|') >= 0).length;
   // cut the shell — so the measured count was 3157, not the former 3839. The meeting
   // room's bare table and the rest area's counter and sofa, drawn the older way, are
   // gone: the visitor's staging furnishes those rooms (2026-12-06), so 3154.
-  chk('ومستودع ١٢٠×٨٠ المشحون: ٣١٥٤ شبكة غير البلاطات + ٢٢ قطعة بلاطة بلا تدهور',
-      R.err === null && R.meshes - slabsOf(R) === 3154 && slabsOf(R) === 22
+  // The floor reaches the outer faces of the walls and the truck yards end at their own
+  // line (25 December 2026), so its union has 40 pieces where it had 22.
+  chk('ومستودع ١٢٠×٨٠ المشحون: ٣١٥٤ شبكة غير البلاطات + ٤٠ قطعة بلاطة بلا تدهور',
+      R.err === null && R.meshes - slabsOf(R) === 3154 && slabsOf(R) === 40
       && R.summary.degraded === false,
       R.meshes + ' slabs=' + slabsOf(R) + ' degraded=' + (R.summary || {}).degraded);
 })();
@@ -844,7 +846,8 @@ const slabsOf = (R) => R.names.filter(n => n.indexOf('|slab|') >= 0).length;
 })();
 /* Round 5 (2026-12-07): a light well named «منور» (role courtyard) above the ground
    storey is open to the sky, as the unnamed void it replaces was: no slab spans it on
-   the upper storeys (twin of acs_compiler._plated); the ground storey keeps its floor. */
+   the upper storeys (storey-geometry.mjs, twin of acs_storey_geometry.plated); the ground
+   storey keeps its floor. The plates beside the well run on under its walls (4 to 4.1 m). */
 (() => {
   const room = (id, rect, role) => ({ id, rect, role, doors: [], windows: [] });
   const rooms = [room('a', [0, 0, 4, 6], 'kitchen'), room('well', [4, 0, 2, 6], 'courtyard'),
@@ -854,8 +857,8 @@ const slabsOf = (R) => R.names.filter(n => n.indexOf('|slab|') >= 0).length;
     floors: { g: { rooms }, up: { rooms } } };
   const R = build(m);
   const over = f => R.err === null && boxes.some(b => String(b.name).startsWith('FLOOR|' + f + '|slab|')
-    && b.position.x - b.g.p[0] / 2 < 6 - 1e-6 && b.position.x + b.g.p[0] / 2 > 4 + 1e-6
-    && b.position.z - b.g.p[2] / 2 < 6 - 1e-6 && b.position.z + b.g.p[2] / 2 > 0 + 1e-6);
+    && b.position.x - b.g.p[0] / 2 < 5.9 - 1e-6 && b.position.x + b.g.p[0] / 2 > 4.1 + 1e-6
+    && b.position.z - b.g.p[2] / 2 < 5.9 - 1e-6 && b.position.z + b.g.p[2] / 2 > 0.1 + 1e-6);
   chk('منور مسمّى فوق الدور الأرضي مفتوح للسماء: لا بلاطة فوقه في الدورين الأول والثاني، وأرضيته في الأرضي',
       over('F0') && !over('F1') && !over('F2'), JSON.stringify({ err: String(R.err), F0: over('F0'), F1: over('F1'), F2: over('F2') }));
 })();

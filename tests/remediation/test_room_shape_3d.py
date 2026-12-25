@@ -47,7 +47,7 @@ import acs_room_shape as RS  # noqa: E402
 import acs_validate as V  # noqa: E402
 from test_obj_export import read_accessor, read_obj  # noqa: E402
 from tools.acs_plan_obj_export import gltf_to_obj  # noqa: E402
-from room_shape_fixture import FH, H, T, plain, shaped_building  # noqa: E402,F401
+from room_shape_fixture import FH, H, T, ground_plate_area, plain, shaped_building  # noqa: E402,F401
 
 EPS = 1e-4
 FEATURE_TAG = re.compile(r"\|(b\d+f\d+p\d+|c\d+)(_seg\d+|[dw]\d+)$")
@@ -217,11 +217,8 @@ class ShapedCompiler(unittest.TestCase):
         slabs = [p for p in self.named("FLOOR|F0|slab|") if "plinth" not in p["name"]]
         tris = [t for part in slabs for t in top_triangles(part)]
         area = sum(tri_area(t) for t in tris)
-        rooms = self.model["floors"]["g"]["rooms"]
-        solid = sum(c["size"] ** 2 / 2.0 for r in rooms for c in r.get("chamfers", [])
-                    if c["corner"] in RS.solid_corners(r, [o for o in rooms if o is not r]))
-        expected = sum(RS.area_parts(r)["total"] for r in rooms) + solid
-        self.assertLess(abs(area - expected) / expected, 0.005, (area, expected))
+        expected = ground_plate_area()              # out to the walls' outer faces, as every plate
+        self.assertLess(abs(area - expected) / expected, 0.0005, (area, expected))
         # Open over the open chamfer's corner, closed over the solid one and over each bay.
         bx, bz, bw, bd = self.bed["rect"]
         hx, hz, hw, hd = self.hall["rect"]
@@ -281,7 +278,7 @@ class ShapedCompiler(unittest.TestCase):
     def test_the_floor_above_closes_over_the_bays_below(self):
         caps = [p for p in self.named("FLOOR|F1|slab|shape_")]
         self.assertEqual(len(caps), 2)
-        bays = [b["points"] for r in (self.hall, self.bed) for b in RS.plate_pieces(r, 0.0)["bays"]]
+        bays = [b["points"] for r in (self.hall, self.bed) for b in RS.plate_pieces(r, T / 2)["bays"]]
         self.assertEqual(len(bays), 2)
         for pts in bays:
             # One cap is this bay's polygon, every corner of it (to the glTF's float precision).

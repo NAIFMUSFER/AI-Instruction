@@ -562,6 +562,25 @@ def footprint_area(room, others=()):
 
 
 # ── areas and clear sizes ────────────────────────────────────────────────────
+def outer_change(room, t, others=()):
+    """What a room's bays and chamfers change in the area to the outer faces of its walls,
+    ``t`` thick, against its rectangle's: a bay out to its own outer face added, a chamfer at
+    an outside corner of the building taken off (its filled corner, when it is solid, added).
+    One measure for the sheets (acs_plan_drafting) and the report (acs_report_facts)."""
+    solid, half = solid_corners(room, others), t / 2.0
+    beside = dict(room, chamfers=[{k: v for k, v in c.items() if k != "residual"} for c in _items(room, "chamfers")])
+    met = solid_corners(beside, [o for o in others if o is not room])
+    change = 0.0
+    for band in wall_bands(room, t, solid):
+        if band["kind"] == "bay":
+            change += band["outer_area"]
+        elif band["corner"] not in met:
+            size = _chamfer_sizes(room)[band["corner"]]
+            leg = 0.0 if band["corner"] in solid else max(0.0, size + t - t / _SQRT2)
+            change += (size + half) ** 2 - size ** 2 - leg * leg / 2.0
+    return change
+
+
 def _line_meet(n1, c1, n2, c2):
     det = n1[0] * n2[1] - n1[1] * n2[0]
     if abs(det) < 1e-12:

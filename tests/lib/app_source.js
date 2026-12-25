@@ -142,12 +142,24 @@ function registryPrelude(mods) {
   }).join('\n\n');
 }
 
+/* core/storey-geometry.mjs (the heights and the plates the viewer and the roof read) as the
+   one name they import it by, its own names kept private: `const SG = {...}`. */
+function heightsScope(mods) {
+  const f = 'core/storey-geometry.mjs', src = (mods || modules())[f];
+  if (!src) throw new Error('module not found: public/app/' + f);
+  const names = [...src.matchAll(/^export\s+(?:const|function)\s+(\w+)/gm)].map(m => m[1]);
+  const rooms = require('./open_air.js');
+  return 'const SG=(()=>{\n' + rooms.openAirSource() + rooms.wallEdgesSource() + stripModuleSyntax(src, f)
+    + '\nreturn {' + names.join(',') + '};})();';
+}
+
 function nodeBundle(files) {
   const list = files || PURE;
   const mods = modules();
   /* السجلّان أوّلاً — بمفاتيحهما الحقيقية وختمهما — ثم الوحدات المطلوبة.
      كل ما عداهما يأتي من الملفّات نفسها: لا بدائل ولا أسماء مصطنعة. */
   const parts = [registryPrelude(mods)];
+  if (list.includes('core/viewer.js')) parts.push(heightsScope(mods));
   for (const f of list) {
     if (REGISTRIES.indexOf(f) >= 0) continue;
     if (!mods[f]) throw new Error('module not found for node bundle: ' + f);
@@ -165,5 +177,5 @@ function nodeBundle(files) {
 
 module.exports = { localOrder, viewerOrder, LOCAL_FALLBACK, LOCAL_LATER, ROOT, PUB, APP, PURE, REGISTRIES, order, lazyOrder,
                    fullOrder, shell, modules,
-                   appText, pageText, nodeBundle, registryPrelude,
+                   appText, pageText, nodeBundle, heightsScope, registryPrelude,
                    stripModuleSyntax };

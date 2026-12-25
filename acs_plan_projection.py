@@ -267,10 +267,14 @@ def _project_level(revision, model, level, provenance, space_sources):
             primitives[-1]['cad_path_xyb_m'] = [[px, -pz, -b] for px, pz, b in RS.outline_loop(room)]
     from acs_roof import roof_disclosure
     from acs_site_features import access_layout, is_industrial
+    from acs_storey_names import own_name
     access = access_layout(model["site"]) if level_index == 0 else None
+    # «الميزانين», «الملحق العلوي»: the page lists the storey as the sheet is titled.
+    named = own_name(level, model['levels']) if level.get('kind') != 'roof' else None
     return {'scope': SCOPE, 'units': 'm', 'revision_id': revision.id,
             'model_hash': revision.model_hash, 'level_index': level_index,
             'level_kind': level.get('kind'), 'level_auto': level.get('auto') is True,
+            **({'level_name': named} if named else {}),
             'roof_disclosure': roof_disclosure(model, level),
             'site': model['site'], 'primitives': primitives,
             **({'site_access': access} if access else {}),

@@ -66,13 +66,15 @@ TOO_LARGE = "DESIGNER_BUILDING_TOO_LARGE"
 DAY_LIMIT = "DESIGNER_DAY_LIMIT"   # the day's limit stopped a waiting design (FB-02 round 4)
 # FB-23: the run's session no longer answers at the provider (MISSING_POLLS reads
 # in a row found none: deleted, or out of this key's reach). Ours, never the
-# owner's: nothing is saved and the run is not one of the account's designs.
+# owner's: nothing is saved.
 SESSION_GONE = "DESIGNER_SESSION_GONE"
 # The reply reached our own length limit before the building file was whole (live
-# 2026-12-24, twice for one customer). Ours too, so it is not one of the account's
-# designs; it was paid for, so an account gets REPLY_CUTS_A_DAY of them in 24 hours.
+# 2026-12-24, twice for one customer).
 REPLY_CUT = "DESIGNER_REPLY_CUT"
-REPLY_CUTS_A_DAY = 3
+# A design that saved nothing is not one of the account's designs (counts_as_design), and it was
+# paid for all the same: an account gets this many of them in 24 hours (unsaved_tries).
+UNSAVED_A_DAY = 3
+TRIES_A_DAY = "DESIGNER_TRIES_A_DAY"
 # Refusals of a design too large to save as one revision, from the review
 # (JSON size, values, rooms, levels), the store or the review packet.
 SIZE_REFUSALS = frozenset({"INPUT_LIMIT", "STORE_INPUT_LIMIT", "REVIEW_VIEW_LIMIT", TOO_LARGE})
@@ -87,6 +89,9 @@ _ERRORS = {
     "DESIGNER_NETWORK_DAILY_LIMIT": "بدأت حسابات كثيرة تصاميمها المجانية من شبكتك خلال 24 ساعة، فلم يبدأ هذا التصميم ولم يُحتسب عليك. وصفك محفوظ. حاول غدًا، أو اختر «التوليد السريع» الآن، أو راسلنا من «تواصل معنا» إن كنت في شركة أو مكتب.",
     # Worded with the configured number when refused (account_limit_message).
     "DESIGNER_ACCOUNT_DAILY_LIMIT": None,
+    TRIES_A_DAY: "بدأنا لحسابك ثلاثة تصاميم خلال 24 ساعة ولم تُحفظ نسخة من أي منها، ولم يُحتسب عليك شيء منها. أوقفنا "
+                 "المحاولات مؤقتًا حتى لا يتكرر السبب نفسه، ووصفك محفوظ. قسّم المبنى إلى مراحل، أو اختر «التوليد السريع» "
+                 "الآن، أو حاول بعد 24 ساعة من أولها، أو راسلنا من «تواصل معنا».",
     "DESIGNER_IN_PROGRESS": "يوجد تصميم جارٍ لهذا المشروع. تابعه حتى ينتهي.",
     "DESIGNER_FAILED": "لم يكتمل التصميم. لم تُحفظ نسخة جديدة؛ يمكنك المحاولة مرة أخرى.",
     "DESIGNER_BUDGET_REACHED": "بلغ المصمم حد تكلفة الجلسة قبل أن يكتب ملف المبنى، فلم تُحفظ نسخة جديدة. "
@@ -132,20 +137,17 @@ def message(code):
 
 
 def failure_message(code):
-    """The owner's reason for a failed design, never None (live 2026-11-29: a
-    hospital failed with INPUT_LIMIT and error_message null). A size refusal
-    saved under the review's own code says the building is too large; any other
-    code without a designer message keeps the geometry wording when there is one,
-    else the plain «لم يكتمل التصميم»."""
+    """The designer's own words for a failed design, or None: acs_failure_words goes on from
+    there. A size refusal saved under the review's own code says the building is too large."""
     if code in SIZE_REFUSALS:
         return _ERRORS[TOO_LARGE]
     if code == CLOSED_TYPE:
         import acs_type_scopes as TS
         return TS.design_job_message()       # read after the paid run; nothing saved or served (S1)
-    if code in _ERRORS:
-        return message(code)
-    import acs_workspace_service as SERVICE
-    return SERVICE.geometry_failure_message(code) or _ERRORS["DESIGNER_FAILED"]
+    if code == "SERVER_RESTART":
+        return ("توقف التصميم قبل أن يصل لأن الخادم أُعيد تشغيله لتحديثه. هذا من جهتنا: لم تُحفظ نسخة، ولم يُحتسب "
+                "عليك هذا التصميم، ووصفك محفوظ.")
+    return message(code)
 
 
 def _listed():
@@ -305,26 +307,6 @@ def account_limit_message(limit=None, scope=None):
             "يمكنك التصميم من جديد بعد 24 ساعة من " + oldest + ".")
 
 
-_NO_SESSION_ERRORS = frozenset({SESSION_GONE, REPLY_CUT, "DESIGNER_START_FAILED"})
-
-
-def _provider_stopped(row):
-    """A design the provider stopped (its credit, usage limit, key or load, at the
-    start or mid-run), whose session no longer answers there (SESSION_GONE, FB-23)
-    or whose reply our own limit cut (REPLY_CUT): ours, so it is not one of the account's designs of the day."""
-    if not isinstance(row, dict):
-        return False
-    # A local worker writes its session marker before thread launch. A
-    # confirmed start failure never consumes a trial design, even on an old
-    # receipt with that marker. Unknown outcomes remain counted.
-    if row.get("error_code") in _NO_SESSION_ERRORS:
-        return True
-    stopped = row.get("provider_failure")
-    if stopped is None and isinstance(row.get("checkpoint"), dict):
-        stopped = row["checkpoint"].get("provider_failure")
-    return row.get("error_code") in D.PROVIDER_FAILURES or stopped in D.PROVIDER_FAILURES
-
-
 CLOSED_TYPE = "TRIAL_TYPE_CLOSED"
 
 
@@ -332,15 +314,26 @@ def files_withheld(row):
     """True for a design refused at its admission because its own type is closed
     during the trial (FB-01, S1): its drawings, model and report are a clinic's or
     a hospital's, so none is served or copied to our Storage. The run still counts
-    against the account's designs (counts_as_design): it was paid for."""
+    against the account's designs (COUNTED_ENDS)."""
     return isinstance(row, dict) and row.get("error_code") == CLOSED_TYPE
 
 
+# The two ends without a version that still use one of the account's designs: the design was
+# finished, and the member's own act keeps it out. Its type is closed during the trial, or he saved
+# another version while it ran (the design waits for him: «احفظ التصميم كنسخة»).
+COUNTED_ENDS = (CLOSED_TYPE, "STALE_REVISION")
+
+
 def counts_as_design(row):
-    """Audit UXD-09: whether this design run is one of the account's designs, as
-    designs_counted counts it: a session was opened and the provider did not stop it."""
+    """Whether a run is one of the account's designs: by what he received, never by what went
+    wrong (audit 25 Dec 2026: every failure used one of his two designs unless its code had been
+    added to a list, so an unreadable reply, a lost connection or a store that was away did).
+    It counts while it runs and when it saved its version; an end without one does not, but for
+    COUNTED_ENDS. The one rule: the job view, designs_counted and, through trial_admission, the
+    database (acs_private.acs_trial_slot)."""
     checkpoint = row.get("checkpoint") if isinstance(row, dict) and isinstance(row.get("checkpoint"), dict) else {}
-    return isinstance(checkpoint.get("session_id"), str) and bool(checkpoint["session_id"]) and not _provider_stopped(row)
+    return isinstance(checkpoint.get("session_id"), str) and bool(checkpoint["session_id"]) \
+        and (row.get("state") != "FAILED" or row.get("error_code") in COUNTED_ENDS)
 
 
 def _trial_since(now):
@@ -348,11 +341,11 @@ def _trial_since(now):
 
 
 def trial_admission(now=None):
-    """Server-only policy for the atomic job insert. Share the read-side
-    exclusions and time window so a refunded session never takes a slot."""
-    return {"limit": per_account_limit(), "since": _trial_since(now),
-            "skip_errors": sorted(D.PROVIDER_FAILURES | _NO_SESSION_ERRORS),
-            "skip_failures": sorted(D.PROVIDER_FAILURES)}
+    """Server-only policy for the atomic job insert and the balance: the window, and the ends
+    that count (counts_as_design). The two lists of what does not count are read only by a
+    database that 20261225150000_acs_unsaved_design_not_counted has not reached yet."""
+    return {"limit": per_account_limit(), "since": _trial_since(now), "count_failed": sorted(COUNTED_ENDS),
+            "skip_errors": sorted(_NOT_THE_DESIGN | {REPLY_CUT}), "skip_failures": sorted(D.PROVIDER_FAILURES)}
 
 
 def trial_usage(store, actor_id, now=None, *, preview=False):
@@ -363,10 +356,8 @@ def trial_usage(store, actor_id, now=None, *, preview=False):
 
 
 def designs_counted(store, actor_id, now=None):
-    """Designs this account opened in its window (limit_window_start: the trial,
-    or the last 24 h). A start the provider refused opened no session and is not
-    counted, nor a run the provider stopped on its side (live 2026-11-30, credit
-    ran out after 915 s). The keyed aggregate includes uses after the project
+    """This account's designs in its window (limit_window_start: the trial, or the last 24 h),
+    each held to counts_as_design. The keyed aggregate includes uses after the project
     or membership is gone. Older stores see only their RLS-readable jobs."""
     usage = trial_usage(store, actor_id, now)
     if usage is not None:
@@ -374,18 +365,18 @@ def designs_counted(store, actor_id, now=None):
         # own pending row. Pending slots are guarded by the insert transaction.
         return usage["used"]
     since = _trial_since(now)
-    # A page full of provider stops cannot hide a later accepted session.
+    # A page full of designs that saved nothing cannot hide a later saved one.
     # Scan in stable primary-key order only until the allowance is exhausted.
     query = ("/rest/v1/acs_workspace_jobs?created_by=eq." + actor_id
              + "&checkpoint->>kind=eq." + KIND + "&checkpoint->>session_id=not.is.null"
              + "&created_at=gte." + since
-             + "&select=id,error_code,provider_failure:checkpoint->>provider_failure&order=id.asc&limit=50")
+             + "&select=id,state,error_code,session_id:checkpoint->>session_id&order=id.asc&limit=50")
     used, cap, after = 0, per_account_limit(), ""
     while True:
         rows = store._request("GET", query + ("&id=gt." + after if after else ""))
         if not isinstance(rows, list) or any(not isinstance(r, dict) for r in rows):
             raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التصميم. حاول لاحقًا.")
-        used += sum(1 for r in rows if not _provider_stopped(r))
+        used += sum(1 for r in rows if counts_as_design(dict(r, checkpoint={"session_id": r.get("session_id")})))
         if len(rows) < 50 or used >= cap:
             return used
         try:
@@ -397,16 +388,28 @@ def designs_counted(store, actor_id, now=None):
         after = cursor
 
 
-def replies_cut(store, actor_id, now=None):
-    """This account's designs of the last 24 hours that our length limit cut. They
-    are not counted as its designs, so a building that never fits is stopped here."""
+# These ends say nothing about the design: the service stopped or never began, its answer was never
+# seen, this server was replaced under it, or a part of ours failed after it. They never hold the
+# member back: a shorter description would end the same.
+_NOT_THE_DESIGN = D.PROVIDER_FAILURES | {SESSION_GONE, "DESIGNER_START_FAILED", "SERVER_RESTART", "STORE_UNAVAILABLE",
+                                         "PROVIDER_OUTCOME_UNKNOWN", "DESIGNER_FAILED"}
+
+
+def refuse_unsaved_again(store, actor_id, now=None):
+    """Refuses a new design to an account whose last UNSAVED_A_DAY of the day were paid for and
+    saved nothing: they are not its designs (counts_as_design), so a building that never comes
+    out whole is stopped here, before anything is held or written."""
     since = ((now or datetime.now(timezone.utc)) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
     rows = store._request("GET", "/rest/v1/acs_workspace_jobs?created_by=eq." + actor_id
-                          + "&error_code=eq." + REPLY_CUT + "&created_at=gte." + since
-                          + "&select=id&limit=" + str(REPLY_CUTS_A_DAY))
+                          + "&checkpoint->>kind=eq." + KIND + "&checkpoint->>session_id=not.is.null"
+                          + "&created_at=gte." + since + "&state=eq.FAILED"
+                          + "&select=error_code,provider_failure:checkpoint->>provider_failure&limit=50")
     if not isinstance(rows, list):
         raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التصميم. حاول لاحقًا.")
-    return len(rows)
+    ends = [r.get("error_code") for r in rows if r.get("error_code") not in _NOT_THE_DESIGN
+            and r.get("provider_failure") not in D.PROVIDER_FAILURES and r.get("error_code") not in COUNTED_ENDS]
+    if len(ends) >= UNSAVED_A_DAY:
+        raise _refuse(TOO_LARGE if set(ends) <= SIZE_REFUSALS | {REPLY_CUT} else TRIES_A_DAY)
 
 
 def reply_cut_alert():
@@ -649,7 +652,7 @@ def held_rows(command, doubts=None):
         else:
             label, shown = str(row.get("label") or "").strip(), str(row.get("shown") or "").strip()
         if metric == "stated_room_count" and row.get("family") == "office" and type(row.get("level")) is int:
-            label += " في " + BC._floor_name(row["level"])
+            label += " في " + BC.floor_name(row["level"])
         if label and shown:
             # A curved or angled shape is drawn straight, and an element ACS does not draw
             # yet is not drawn (acs_brief_check._shapes, _features); neither holds the design
@@ -996,33 +999,7 @@ def _ended_unconfirmed(session):
     return not results or results[-1] not in (CONFIRMED, OUT_OF_ITERATIONS)
 
 
-# The trial's window lists more sessions than a day's: read up to this many pages.
-ACCOUNT_PAGES = D.ALL_TIME_PAGES
-
-
-def sessions_counted(client, actor_id, since):
-    """The account's designs in the window, as the provider holds them: each
-    session carries its account in its metadata, which the user cannot edit. A
-    session the provider stopped on its side (its own error events say so) is
-    not counted: the owner did not use a design (live 2026-11-30)."""
-    count = 0
-    try:
-        sessions = D.pilot_sessions(client, D.PRODUCT_TAG, since, pages=ACCOUNT_PAGES)
-    except D.DesignerError as exc:
-        if exc.code != "DESIGNER_LIST_INCOMPLETE":
-            raise
-        raise _refuse("DESIGNER_DAILY_CAP_REACHED") from None   # the count is unknown: closed (#20)
-    for s in sessions:
-        if (s.get("metadata") or {}).get("actor") != actor_id:
-            continue
-        if _ended_unconfirmed(s) and isinstance(s.get("id"), str) and D.SESSION_ID.match(s["id"]) and \
-                D.session_failure(s["id"], client, outcomes=s.get("outcome_evaluations") or ()) in D.PROVIDER_FAILURES:
-            continue
-        count += 1
-    return count
-
-
-def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=None, plan=None, draw_kit=False,
+def begin(project_id, job_id, brief, client=None, actor_id=None, plan=None, draw_kit=False,
           references=None, doubts=None):
     """Open the session for one design; returns the job checkpoint.
 
@@ -1031,23 +1008,17 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
     the listed accounts only (the owner, QA), so no other account can choose how
     its design is drawn.
 
-    ``per_account`` (None for listed accounts) is checked again here, under the
-    start lock, against the provider's own sessions: the pre-check reads the
-    jobs table, which two parallel starts both pass and which a user's own role
-    can write (audit 2026-11-29, BR-02).
+    The account's designs were counted when its job was written (counts_as_design,
+    trial_admission), in one transaction and in a table no member can write.
 
     ``references`` is the library's block of reference designs (acs_design_library,
     ACS_DESIGN_REFERENCES); it is passed on only when there is one. ``doubts``: the owner
     starts on his description as written, with these doubts of ACS's reader (written_doubts)."""
     began = datetime.now(timezone.utc)
     since = (began - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%S")     # the day's cap
-    window = limit_window_start(began).strftime("%Y-%m-%dT%H:%M:%S")         # the account's designs
     try:
         with _START:
             client = client or D.Client()
-            if per_account is not None and isinstance(actor_id, str) and \
-                    sessions_counted(client, actor_id, window) >= per_account:
-                raise _refuse("DESIGNER_ACCOUNT_DAILY_LIMIT")
             meta = {"project": project_id, "job": job_id}
             if isinstance(actor_id, str) and actor_id:
                 meta["actor"] = actor_id
@@ -1070,7 +1041,7 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
         # Nothing ran: «لم يكتمل التصميم» would say a design started and stopped.
         raise _refuse(exc.code if exc.code in _ERRORS else "DESIGNER_START_FAILED") from None
     except PlanError:
-        raise                  # a refusal of ours (the account's daily design) stays as it is
+        raise                  # a refusal of ours stays as it is
     except Exception as exc:   # a reply that is not JSON, a missing id (audit DP-01)
         try:
             from acs_logging import LOG
@@ -1576,10 +1547,9 @@ def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
     command = row.get("resume_command") or {}
     ws = SERVICE.workspace(store, project_id, actor_id)
     if ws.head != row.get("expected_head"):
-        marker = SERVICE.adoption_marker(row["id"])
-        for revision in ws.history():
-            if (revision.get("note") or "").endswith(marker):
-                return revision["revision_id"]       # saved by an earlier poll that could not mark the job
+        saved = SERVICE.saved_by(ws, row["id"])
+        if saved:
+            return saved       # saved by an earlier poll that could not mark the job
         raise PlanError("STALE_REVISION", "تغيّرت النسخة الحالية أثناء التصميم؛ لم تُحفظ نسخة فوقها.")
     # The client's stated plot and floors (#1) and every number of his brief ACS
     # reads are the design's requirements; none is taken from the design (#1, 2026-12-01).
@@ -1622,14 +1592,18 @@ def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
         return saved
 
 
-def _saved_by_job(store, project_id, actor_id, job_id):
-    """The revision this job saved (its note's marker), or None."""
+def by_text(row):
+    """A design written in one request by a thread of this server (acs_openai_design),
+    not in a session the provider keeps."""
+    return is_designer(row) and str(row["checkpoint"].get("session_id") or "").startswith("oai_")
+
+
+def _saved_by_job(store, project_id, actor_id, job_id, reimported=False):
+    """The revision this job saved (its note's marker), or None; with ``reimported``, also one
+    imported later from what the job kept (the latest)."""
     import acs_workspace_service as SERVICE
-    marker = SERVICE.adoption_marker(job_id)
-    for revision in SERVICE.workspace(store, project_id, actor_id).history():
-        if (revision.get("note") or "").endswith(marker):
-            return revision["revision_id"]
-    return None
+    return SERVICE.saved_by(SERVICE.workspace(store, project_id, actor_id), job_id,
+                            *((reimport_marker(job_id),) if reimported else ()))
 
 
 def _stair_doors(building, admitted, ws):
@@ -1789,6 +1763,14 @@ def review_notes(review):
     elif isinstance(review, dict) and review.get("section") is None and review.get("pdf_unread"):
         notes.append("تعذّر على ACS فحص ملف المخططات PDF، فلم يتحقق من وجود مقطع رأسي للمبنى فيه؛ "
                      "افتح الملف للتأكد.")
+    # What the drawings leave out (acs_openai_draw.draw): it stood in the checks file alone, so a
+    # design without its outside pictures said nothing where the member looks (25 Dec 2026).
+    checks = review.get("checks") if isinstance(review, dict) else None
+    left_out = [words for check in (checks or {}).get("checks") or [] if check.get("module") == "acs_designer_draw"
+                for _, words in check.get("open") or []]
+    notes += left_out[:3]
+    if len(left_out) > 3:
+        notes.append("نواقص أخرى في الرسم عددها %d، وتفصيلها في «ملف الفحوص»." % (len(left_out) - 3))
     return notes
 
 
@@ -1803,7 +1785,8 @@ def notices(row):
         return [reused_note(reused)]      # the same file read before: that reading (review 2026-12-01 #12)
     review = checkpoint.get("review") if isinstance(checkpoint, dict) else None
     if is_designer(row) and row.get("state") == "SUCCEEDED" and checkpoint.get("files_error"):
-        return ["حُفظ التصميم ويمكنك مراجعته وفتح المجسّم، لكن تعذّر تجهيز ملفات التنزيل."]
+        return ["حُفظ التصميم ويمكنك مراجعته وفتح المجسّم. ملفات التنزيل لم تجهز بعد: "
+                "افتح «ملفات التصميم» فنعيد رسمها دون تكلفة."]
     if not is_designer(row) or row.get("state") != "SUCCEEDED" or not isinstance(review, dict):
         return []
     why = review.get("unconfirmed")
@@ -1926,27 +1909,27 @@ def advance(store, project_id, actor_id, row, client=None, now=None, reread=None
                 return fresh                         # ended meanwhile (or not this path's): left as it is
             row = fresh
         session_id = row["checkpoint"]["session_id"]
-        if str(session_id).startswith("oai_"):
-            # Only the originating thread may run a Responses request. A
-            # restart must not silently replay it or send it to another vendor.
+        if by_text(row):
+            # Only the originating thread may ask the service. What it already paid for is
+            # finished here once that thread is gone (OD.recover); nothing is asked again.
             import acs_openai_design as OD
             from acs_workspace_http import WORKER_ID
-            age = _age_s(row) or 0
-            lost_worker = row.get("worker_id") and row["worker_id"] != WORKER_ID
-            # A local worker may have saved the revision but lost the last
-            # store reply. Look for its immutable job marker once it exits,
-            # even if the last checkpoint was REVIEW. A worker on another
-            # server may still be rendering so keep its recovery deadlines.
-            local_ended = row.get("worker_id") == WORKER_ID and not OD.running(job_id)
-            phase = row.get("phase")
-            if phase in ("SAVING", "REVIEW") and (local_ended or age > OD.MAX_AGE
-                                                    or (phase == "SAVING" and lost_worker and age > 180)):
-                saved = OD.interrupted(store, row)
-                if saved:
-                    return saved
-            if age > OD.MAX_AGE:
-                return _fail(store, project_id, row, "PROVIDER_OUTCOME_UNKNOWN")
-            return row
+            here = row.get("worker_id") == WORKER_ID
+            # Its reply is kept and waits for the member: the finisher, which may not read it, ends
+            # it hours later only, and «احفظ التصميم كنسخة» still offers it then.
+            late = (_age_s(row) or 0) > (STALE_RUN_S if row["checkpoint"].get("handed") is True else OD.MAX_AGE)
+            if not OD.gone(row) and not late:
+                return row
+            try:
+                found = OD.recover(store, row)
+            except PlanError as exc:
+                if exc.code != "STORE_UNAVAILABLE":
+                    raise
+                return row                           # the store is away: asked again at the next poll
+            if found is not None or not late and not OD.may_finish(store, row):
+                return found or row
+            return _fail(store, project_id, row, OD.last_word(job_id) or (
+                "PROVIDER_OUTCOME_UNKNOWN" if here else "SERVER_RESTART"))
         try:
             status = D.status(session_id, client, tag=D.PRODUCT_TAG, project_id=project_id)
         except D.DesignerError as exc:
@@ -2574,6 +2557,29 @@ def object_request(store, method, name, raw=None, media=None):
     return data if method == "GET" else None
 
 
+def with_files(store, project_id, row):
+    """``row`` as its stored files show it. A finished job's row can no longer be written, so
+    a list drawn after the job ended (or by a server that was replaced) is looked for where it
+    is: the mark «files_error» holds only while no list is stored."""
+    checkpoint = row.get("checkpoint") if isinstance(row, dict) else None
+    if store is None or not isinstance(checkpoint, dict) or not checkpoint.get("files_error"):
+        return row
+    import acs_openai_design as OD
+    try:
+        listed = stored_manifest(store, project_id, row["id"])
+        if listed is None:
+            return row
+        try:
+            review = json.loads(object_request(store, "GET", object_name(project_id, row["id"], OD.REVIEW)))
+        except StoredMissing:
+            review = None
+    except Exception as exc:
+        _log("designer_files_manifest_unreadable", exc, request_id=row.get("id"))
+        return row
+    seen = dict({k: v for k, v in checkpoint.items() if k != "files_error"}, files=len(listed))
+    return dict(row, checkpoint=dict(seen, review=review) if isinstance(review, dict) else seen)
+
+
 def _entries(raw):
     """A stored manifest, checked; ValueError when it is not one."""
     if len(raw) > MANIFEST_MAX_BYTES:
@@ -2670,7 +2676,7 @@ def _kept(row):
     session, has nothing to keep."""
     return (is_designer(row) and row.get("state") in ("SUCCEEDED", "FAILED") and not files_withheld(row)
             and isinstance(row["checkpoint"].get("session_id"), str) and bool(row["checkpoint"]["session_id"])
-            and not row["checkpoint"]["session_id"].startswith("oai_"))
+            and not by_text(row))
 
 
 _MIRRORING: set = set()
@@ -2783,6 +2789,8 @@ def files(project_id, row, client=None, store=None):
         import acs_openai_design as OD
         if OD.rebuild(store, row):
             raise PlanError("STORE_UNAVAILABLE", "نعيد رسم ملفات النسخة المحفوظة دون تكلفة. افتح الملفات بعد قليل.")
+    if by_text(row):
+        return []                           # nothing was drawn, and no provider's session holds any
     listed = _provider_files(project_id, row, client)
     if store is not None:
         mirror_later(store, project_id, row, client)
@@ -2796,7 +2804,7 @@ def file(project_id, row, file_id, client=None, store=None):
     designer wrote it."""
     name, data = _file(project_id, row, file_id, client, store)
     if _basename(name) == "report.md":
-        data = annotate_report(row, data)
+        data = annotate_report(with_files(store, project_id, row), data)
     return name, data
 
 
@@ -2891,7 +2899,9 @@ def recoverable(row):
     # Refused at the save, by the review's or the store's own code. A run that
     # wrote no readable building (the designer's codes) or one too large for a
     # version would be refused the same way again: not offered.
-    refused_at_save = not (isinstance(code, str) and code.startswith("DESIGNER_")) and code not in SIZE_REFUSALS \
+    # A text design's DESIGNER_FAILED is a fault of ours after its reply was kept.
+    refused_at_save = (not (isinstance(code, str) and code.startswith("DESIGNER_"))
+                       or code == "DESIGNER_FAILED" and by_text(row)) and code not in SIZE_REFUSALS \
         and code != CLOSED_TYPE           # a type closed during the trial is refused again (S1)
     return (is_designer(row) and row.get("state") == "FAILED" and not row.get("revision_id") and refused_at_save
             and isinstance(checkpoint.get("session_id"), str) and bool(checkpoint["session_id"]))
@@ -2901,16 +2911,34 @@ def _reimport_refusal(code):
     return PlanError(code, REIMPORT_ERRORS[code])
 
 
-def stored_building(store, project_id, row):
-    """The design's building.json as kept in our Storage: its manifest's last entry
-    of that name (the import read the last one written), its sha256 checked."""
+def _from_answer(store, project_id, row):
+    """(building, program) of a text design whose files were never made: read from its paid
+    reply, kept as it came (acs_openai_design.keep_answer); None when it is not there."""
+    if not by_text(row):
+        return None
+    import acs_openai_design as OD
+    text = OD.kept_answer(store, project_id, row["id"])
+    return OD.read_answer(text)[:2] if text else None
+
+
+def stored_building(store, project_id, row, saved=None):
+    """The design's building.json as kept in our Storage: its manifest's last entry of that name
+    (the import read the last one written), its sha256 checked. Where it was never drawn: what
+    would have been, ``saved``, the version it became (its corrections are in it), and the
+    reply it kept only when it became none."""
     try:
         listed = stored_manifest(store, project_id, row["id"])
     except (ValueError, UnicodeDecodeError, RecursionError):
         raise _reimport_refusal("DESIGNER_FILES_CORRUPT") from None
     found = [e for e in listed or () if e["filename"] == "building.json"]
     if not found:
-        raise _reimport_refusal("DESIGNER_FILES_NOT_STORED")
+        if saved is not None and by_text(row):
+            import acs_openai as OA
+            return OA.encode(saved.model)
+        kept = _from_answer(store, project_id, row)
+        if kept is None:
+            raise _reimport_refusal("DESIGNER_FILES_NOT_STORED")
+        return kept[0]
     try:
         raw = object_request(store, "GET", object_name(project_id, row["id"], found[-1]["file_id"]))
     except StoredMissing:
@@ -2925,24 +2953,29 @@ def stored_program(store, project_id, row):
     try:
         found = [e for e in stored_manifest(store, project_id, row["id"]) or () if e["filename"] == "program.json"]
         if not found:
-            return None
+            return (_from_answer(store, project_id, row) or (None, None))[1]
         raw = object_request(store, "GET", object_name(project_id, row["id"], found[-1]["file_id"]))
         return raw if hashlib.sha256(raw).hexdigest() == found[-1]["sha256"] else None
     except Exception:
         return None
 
 
-def reimport_ready(store, project_id, row):
-    """True when the page may offer «أعد استيراد التصميم» (a saved design) or «احفظ
-    التصميم كنسخة» (a finished design whose save was refused): its building.json
-    is in our Storage. Never raises."""
+def reimport_ready(store, project_id, row, actor_id=None):
+    """True when the page may offer «أعد استيراد التصميم» (a saved design whose building.json is
+    in our Storage) or «احفظ التصميم كنسخة» (a finished design whose save was refused): the same
+    import, run through for this member and not saved, is accepted now. Never raises."""
     if not reimportable(row) or store is None:
         return False
     try:
-        listed = stored_manifest(store, project_id, row["id"])
+        if recoverable(row):
+            actor_id = actor_id or row["created_by"]
+            import acs_workspace_service as SERVICE
+            _imported(store, project_id, actor_id, SERVICE.workspace(store, project_id, actor_id), row, dry=True)
+            return True
+        return any(e["filename"] == "building.json" for e in stored_manifest(store, project_id, row["id"]) or ()) \
+            or _from_answer(store, project_id, row) is not None
     except Exception:
         return False
-    return any(e["filename"] == "building.json" for e in listed or ())
 
 
 def edit_label(revision):
@@ -3011,56 +3044,34 @@ def _arabic_refusal(exc):
         return PlanError(code, _ERRORS[TOO_LARGE])
     if code == "STALE_REVISION":
         return PlanError(code, "تغيّرت النسخة الحالية. افتح آخر نسخة ثم أعد الاستيراد.")
-    return PlanError(code, "تعذّر إعادة استيراد التصميم (%s)، فلم تُحفظ نسخة جديدة." % code[:60])
+    return PlanError(code, "تعذّرت إعادة استيراد التصميم، فلم تُحفظ نسخة جديدة.")
 
 
-def reimport(store, project_id, actor_id, command):
-    """«أعد استيراد التصميم»: the project's saved design (``job_id``, else this
-    account's latest) imported again from its stored building.json; no provider
-    call. The same for a finished design whose save was refused (recoverable,
-    named by its ``job_id``): its first version, on the current head or as the
-    project's first («احفظ التصميم كنسخة»; ``recover`` true in the preview). ``preview``: what it would do, {"reimport": {job_id, version,
-    later_edits}}, once its file is read and checked. ``confirmed`` with
-    ``expected_head`` (the head) and ``later_edits`` (the ids of the versions it
-    leaves out, as previewed): the new version's view, or {"unchanged": True}."""
+def _imported(store, project_id, actor_id, ws, row, *, expected=None, confirmed=None, dry=False):
+    """The kept design of ``row`` imported on the project's head and checked as any version is:
+    (the version it already is or None, the later versions it leaves out, the new revision's id,
+    None when it repeats the head). ``dry``: nothing asked of him and nothing saved, only the
+    refusal he would meet."""
     import acs_workspace_service as SERVICE
-    from acs_workspace_http import _id, _read_job, _running_job
-    preview = command.get("preview") is True
-    if not preview and command.get("confirmed") is not True:
-        raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكّد إعادة استيراد التصميم أولًا.")
-    try:
-        ws = SERVICE.workspace(store, project_id, actor_id)          # owner or editor
-    except PlanError as exc:
-        if exc.code == "PROJECT_ACCESS_DENIED":
-            raise PlanError("PROJECT_ACCESS_DENIED", "إعادة استيراد التصميم لمالك المشروع ومحرريه فقط.") from None
-        raise
-    job_id = command.get("job_id")
-    row = _read_job(store, project_id, _id(job_id)) if job_id is not None else latest_design(store, project_id, actor_id)
-    if not row or not reimportable(row):
-        raise _reimport_refusal("DESIGNER_REIMPORT_NONE")
-    if _running_job(store, project_id):
-        raise PlanError("GENERATION_IN_PROGRESS", REIMPORT_BUSY)
     history = ws.history()
     later = later_edits(history, row)
     if later is None:
         raise _reimport_refusal("DESIGNER_REIMPORT_NONE")
+    base = next((r for r in reversed(history) if r["revision_id"] == row.get("revision_id")
+                 or (r.get("note") or "").endswith(reimport_marker(row["id"]))), None)
     try:
-        building = parsed_building(stored_building(store, project_id, row), stored_program(store, project_id, row))
+        building = parsed_building(stored_building(store, project_id, row, ws.get(base["revision_id"]) if base else None),
+                                   stored_program(store, project_id, row))
     except PlanError as exc:
         if exc.code in ("DESIGNER_OUTPUT_INVALID", "DESIGNER_OUTPUT_MISSING"):
             raise _reimport_refusal("DESIGNER_FILES_CORRUPT") from None
         raise
-    base = next((r for r in reversed(history) if r["revision_id"] == row.get("revision_id")
-                 or (r.get("note") or "").endswith(reimport_marker(row["id"]))), None)
-    if preview:
-        return {"ok": True, "reimport": {"job_id": row["id"], "version": base.get("version") if base else None,
-                                         "head": ws.head, "later_edits": later, "recover": base is None}}
-    expected = command.get("expected_head")
+    if dry:
+        expected = ws.head
     # A design never saved may be the project's first version: no head to stand on.
-    if expected != ws.head or not (isinstance(expected, str) or expected is None and base is None):
+    elif expected != ws.head or not (isinstance(expected, str) or expected is None and base is None):
         raise PlanError("STALE_REVISION", "تغيّرت النسخة الحالية. افتح آخر نسخة ثم أعد الاستيراد.")
-    confirmed = command.get("later_edits") if command.get("later_edits") is not None else []
-    if not (isinstance(confirmed, list) and all(isinstance(v, str) for v in confirmed)) \
+    elif not (isinstance(confirmed, list) and all(isinstance(v, str) for v in confirmed)) \
             or sorted(confirmed) != sorted(e["revision_id"] for e in later):
         raise PlanError("LATER_EDITS_CONFIRMATION_REQUIRED", later_edits_message(later) if later else
                         "تغيّرت النسخ منذ عرض التعديلات اللاحقة. افتح آخر نسخة ثم أعد الاستيراد.")
@@ -3107,17 +3118,53 @@ def reimport(store, project_id, actor_id, command):
     RD.proposals(building, admitted["requirements"])
     building = _stair_doors(building, admitted, ws)
     head = _comparable(ws.get(expected)) if expected is not None else None
+    repeats = (lambda revision: True) if dry else \
+        None if head is None else lambda revision: _comparable(revision) == head
     try:
-        revision_id = SERVICE._admit_generated(
+        return base, later, SERVICE._admit_generated(
             store, project_id, actor_id, admitted, building, ws, source_receipt=None, on_progress=None,
-            note=REIMPORT_NOTE + reimport_marker(row["id"]), fresh_defaults=False,
-            unchanged=None if head is None else lambda revision: _comparable(revision) == head, gate={})
+            note=REIMPORT_NOTE + reimport_marker(row["id"]), fresh_defaults=False, unchanged=repeats, gate={})
     except PlanError as exc:
         raise _arabic_refusal(exc) from None
+
+
+def reimport(store, project_id, actor_id, command):
+    """«أعد استيراد التصميم»: the project's saved design (``job_id``, else this
+    account's latest) imported again from its stored building.json; no provider
+    call. The same for a finished design whose save was refused (recoverable,
+    named by its ``job_id``): its first version, on the current head or as the
+    project's first («احفظ التصميم كنسخة»; ``recover`` true in the preview). ``preview``: what it would do, {"reimport": {job_id, version,
+    later_edits}}, once its file is read and checked as the import checks it. ``confirmed`` with
+    ``expected_head`` (the head) and ``later_edits`` (the ids of the versions it
+    leaves out, as previewed): the new version's view, or {"unchanged": True}."""
+    import acs_workspace_service as SERVICE
+    from acs_workspace_http import _id, _read_job, busy
+    preview = command.get("preview") is True
+    if not preview and command.get("confirmed") is not True:
+        raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكّد إعادة استيراد التصميم أولًا.")
+    try:
+        ws = SERVICE.workspace(store, project_id, actor_id)          # owner or editor
+    except PlanError as exc:
+        if exc.code == "PROJECT_ACCESS_DENIED":
+            raise PlanError("PROJECT_ACCESS_DENIED", "إعادة استيراد التصميم لمالك المشروع ومحرريه فقط.") from None
+        raise
+    job_id = command.get("job_id")
+    row = _read_job(store, project_id, _id(job_id)) if job_id is not None else latest_design(store, project_id, actor_id)
+    if not row or not reimportable(row):
+        raise _reimport_refusal("DESIGNER_REIMPORT_NONE")
+    if busy(store, project_id):
+        raise PlanError("GENERATION_IN_PROGRESS", REIMPORT_BUSY)
+    before = ws.head
+    edits = command.get("later_edits")
+    base, later, revision_id = _imported(store, project_id, actor_id, ws, row, dry=preview,
+                                         expected=command.get("expected_head"), confirmed=[] if edits is None else edits)
+    if preview:
+        return {"ok": True, "reimport": {"job_id": row["id"], "version": base.get("version") if base else None,
+                                         "head": before, "later_edits": later, "recover": base is None}}
     _log_info("designer_reimported", request_id=row["id"], saved=revision_id is not None, later=len(later),
               recovered=base is None)
     if revision_id is None:
-        return {"ok": True, "unchanged": True, "head": expected, "message": REIMPORT_UNCHANGED}
+        return {"ok": True, "unchanged": True, "head": before, "message": REIMPORT_UNCHANGED}
     result = SERVICE.view(store, project_id, actor_id, revision_id)
     result["later_edits"] = later
     result["recovered"] = base is None

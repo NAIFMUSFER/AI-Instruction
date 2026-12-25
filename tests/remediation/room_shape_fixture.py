@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 
 T = 0.2            # the plan's walls
 H = 3.0            # their height
@@ -43,6 +44,24 @@ def shaped_building() -> dict:
                                             "sill": 1.0}]}]}]},
             "u": {"rooms": [{"id": "upper", "name": "upper", "role": "living", "rect": [3.0, 4.0, 13.0, 6.0],
                              "doors": [{"id": "up_d", "edge": "S", "offset": 6.0, "width": 0.9, "height": 2.1}]}]}}}
+
+
+def ground_plate_area() -> float:
+    """The ground plate, m²: the two rooms' outlines (the solid corner filled) grown to their
+    walls' outer faces with mitred corners, A + g·P + g²·Σtan(turn / 2), read once where the
+    two rooms meet (their shared 6 m edge and its four square corners)."""
+    import acs_room_shape as RS
+    hall, bed = copy.deepcopy(shaped_building()["floors"]["g"]["rooms"])
+    del hall["chamfers"]
+    g, total = T / 2, -2 * 6.0 * T / 2 - 4 * (T / 2) ** 2
+    for room in (hall, bed):
+        pts = RS.footprint(room)
+        if RS._signed_area(pts) < 0:
+            pts = pts[::-1]
+        sides = [(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:] + pts[:1])]
+        turns = [math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]) for u, v in zip(sides, sides[1:] + sides[:1])]
+        total += abs(RS._signed_area(pts)) + g * sum(math.hypot(*u) for u in sides) + g * g * sum(math.tan(v / 2) for v in turns)
+    return total
 
 
 def plain(model: dict) -> dict:

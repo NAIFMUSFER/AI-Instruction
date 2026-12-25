@@ -176,11 +176,11 @@ class Trial(Harness):
                 store._request.return_value = []
                 self.assertEqual(H.DESIGNER.designs_counted(store, ACTOR, now), 0)
                 self.assertIn("created_at=gte." + since, store._request.call_args.args[1])
-                for code in policy["skip_errors"]:
-                    self.assertTrue(H.DESIGNER._provider_stopped({"error_code": code}))
-                for code in policy["skip_failures"]:
-                    self.assertTrue(H.DESIGNER._provider_stopped({"checkpoint": {"provider_failure": code}}))
-                self.assertNotIn(H.DESIGNER.CLOSED_TYPE, policy["skip_errors"])
+                ended = lambda code: {"state": "FAILED", "error_code": code, "checkpoint": {"session_id": "sesn_1"}}
+                self.assertEqual(policy["count_failed"], ["STALE_REVISION", "TRIAL_TYPE_CLOSED"])
+                self.assertTrue(all(H.DESIGNER.counts_as_design(ended(code)) for code in policy["count_failed"]))
+                self.assertFalse(any(H.DESIGNER.counts_as_design(ended(code)) for code in
+                                     (*policy["skip_errors"], "DESIGNER_FAILED", "A_CODE_ADDED_TOMORROW", None)))
 
 
 if __name__ == "__main__":

@@ -29,6 +29,7 @@ import acs_plan_drafting as D  # noqa: E402
 import acs_report_facts as R  # noqa: E402
 import acs_site_features as SITE  # noqa: E402
 import acs_stairs as S  # noqa: E402
+import acs_storey_geometry as SG  # noqa: E402
 
 NAMES = ("الدور الأرضي", "الدور الأول", "الدور الثاني")
 
@@ -243,7 +244,7 @@ class TheEmergencyExit(unittest.TestCase):
         model = self.hall([door("N", 3.0, 1.2, "x", kind="exit"), door("S", 3.0, 1.2, "y")])
         told = {n["name"]: (n.get("extras") or {}).get("acs_door") for n in gltf_nodes(model)
                 if n["name"].startswith("DOOR|")}
-        self.assertEqual(sorted(str(v) for v in told.values()), ["None", "{'opens': 'outward'}"])
+        self.assertEqual(sorted(str(v.get("opens")) for v in told.values()), ["None", "outward"])
         import acs_designer_draw as K
         design = K.Design(copy.deepcopy(model))
         exits = {o["edge"]: K.door_into(o) for o in design.floor(design.levels[0]).openings}
@@ -274,9 +275,9 @@ class TheDoorSymbols(unittest.TestCase):
     def test_the_words_that_name_a_leaf_and_the_ones_that_do_not(self):
         for record, style in (({"kind": "roller"}, "roller"), ({"type": "sectional_dock"}, "roller"),
                               ({"name": "باب رول"}, "roller"), ({"kind": "sliding"}, "sliding"),
-                              ({"name": "باب الكراج"}, "hinged"), ({"name": "باب غرفة البترول"}, "hinged"),
-                              ({"kind": "exit", "name": "مخرج طوارئ"}, "hinged"), ({}, "hinged")):
-            self.assertEqual(D.leaf_style(record), style, record)
+                              ({"name": "باب الكراج"}, "single"), ({"name": "باب غرفة البترول"}, "single"),
+                              ({"kind": "exit", "name": "مخرج طوارئ"}, "single"), ({"width": 1.4}, "double"), ({}, "single")):
+            self.assertEqual(SG.leaf_style(record), style, record)
 
     def test_two_doors_of_a_pantry_do_not_cross(self):
         # A 1.9 m deep pantry with a 0.9 m door to the dining room and one to the kitchen,
@@ -286,7 +287,7 @@ class TheDoorSymbols(unittest.TestCase):
                           room("kitchen", "kitchen", [2, 7.8, 5, 4])])
         doors = level(model)["doors"]
         self.assertEqual(len(doors), 2)
-        self.assertFalse(D._sweeps_meet(*(D._sweep(d["leaves"][0]) for d in doors)))
+        self.assertFalse(SG._sweeps_meet(*(SG._sweep(d["leaves"][0]) for d in doors)))
         self.assertTrue(all(d["swing_room"] in d["rooms"] for d in doors))
 
 

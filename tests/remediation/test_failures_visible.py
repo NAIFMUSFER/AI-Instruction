@@ -212,6 +212,22 @@ class LastFailedJob(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((failed["files"], failed["brief"]), (False, None))
         self.assertIn("من جهتنا", failed["error_message"])
 
+    async def test_readings_of_the_description_never_hide_the_failure_before_them(self):
+        """Audit 25 Dec 2026 (lead service1+0): the failure was looked for in the five newest jobs only."""
+        self.job()
+        for n in range(7):
+            self.job("99999999-9999-4999-8999-99999999999%d" % n, minutes_ago=20 - n, state="SUCCEEDED", error_code=None,
+                     checkpoint={"kind": "brief_program"}, resume_command={"action": "read_brief", "brief": "x"})
+        self.assertEqual((await self.state())["last_failed_job"]["id"], JOB)
+
+    async def test_a_long_description_travels_with_its_running_job(self):
+        """Audit 25 Dec 2026 (lead service2+4): 60,000 characters are accepted, and another device got
+        an empty box for one over 20,000."""
+        long = "فيلا دورين. " * 2500
+        self.job(state="RUNNING", error_code=None, resume_command={"action": "generate", "brief": long})
+        self.assertGreater(len(long), 20000)
+        self.assertEqual(H._running_job(self.table, PROJECT)["brief"], long)
+
     async def test_a_listing_that_fails_never_stops_the_project_opening(self):
         self.job()
         real = self.table._request
@@ -525,13 +541,17 @@ class StoreLimits(unittest.TestCase):
         self.assertEqual(DW.failure_message("STORE_INPUT_LIMIT"), DW.message(DW.TOO_LARGE))
 
     def test_every_failed_design_has_a_reason(self):
+        import acs_failure_words as WORDS        # one word table for failures (audit 25 Dec 2026)
+
+        def reason(code):
+            return WORDS.reason({"error_code": code, "checkpoint": {"kind": DW.KIND, "session_id": "sesn_1"}})
         for code in ("INPUT_LIMIT", "STORE_INPUT_LIMIT", "REVIEW_VIEW_LIMIT", "SOMETHING_NEW", None,
                      "STALE_REVISION", "PLAN_GEOMETRY_ROOM_OVERLAP", "DESIGNER_BUDGET_REACHED"):
             with self.subTest(code=code):
-                message = DW.failure_message(code)
+                message = reason(code)
                 self.assertTrue(isinstance(message, str) and message.strip())
-        self.assertEqual(DW.failure_message("SOMETHING_NEW"), DW.message("DESIGNER_FAILED"))
-        self.assertEqual(DW.failure_message("PLAN_GEOMETRY_ROOM_OVERLAP"),
+        self.assertEqual(reason("SOMETHING_NEW"), DW.message("DESIGNER_FAILED"))
+        self.assertEqual(reason("PLAN_GEOMETRY_ROOM_OVERLAP"),
                          S.geometry_failure_message("PLAN_GEOMETRY_ROOM_OVERLAP"))
 
     def test_the_page_offers_a_first_phase_for_every_code_a_design_too_large_fails_with(self):
@@ -539,10 +559,10 @@ class StoreLimits(unittest.TestCase):
         DESIGNER_BUILDING_TOO_LARGE) offered «صمّم مرة أخرى», the same paid run.
         The page's set is the server's (its behaviour: test_failure_card.mjs)."""
         import re
-        page = (HERE.parents[1] / "public" / "app" / "ui" / "connected-workspace.mjs").read_text(encoding="utf-8")
+        page = (HERE.parents[1] / "public" / "app" / "ui" / "failure-words.mjs").read_text(encoding="utf-8")
         listed = re.search(r"const SIZE_REFUSALS=new Set\(\[(.*?)\]\);", page).group(1)
         codes = {c.strip().strip("'") for c in listed.split(",")}
-        self.assertEqual({DW.TOO_LARGE if c == "TOO_LARGE" else c for c in codes}, set(DW.SIZE_REFUSALS))
+        self.assertEqual(codes, set(DW.SIZE_REFUSALS))
 
 
 if __name__ == "__main__":

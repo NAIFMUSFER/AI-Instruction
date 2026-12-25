@@ -3,6 +3,7 @@ import copy
 import json
 import math
 import re
+from acs_geometry_contract import core_room, lift_room, stair_room
 from acs_plan_review import PlanError, canonical, _structure, _geometry, _program
 from acs_residential_access import min_area, min_width
 import acs_api_errors as E
@@ -289,12 +290,12 @@ def check_rooms(building):
                 raise PlanError('RESIDENTIAL_SHELL_ONLY', 'الشقة تحتاج غرفًا داخلية منفصلة.')
     if len(building.get('levels', [])) > 1:
         stacks=[]
-        has_elevator = any(r.get('role') == 'elevator' for f in floors.values() for r in f.get('rooms',[]))
+        has_elevator = any(lift_room(r) for f in floors.values() for r in f.get('rooms',[]))
         for level in building['levels']:
-            cores=[r for r in floors.get(level['template'],{}).get('rooms',[]) if r.get('role') in {'stairs','stair'}]
+            cores=[r for r in floors.get(level['template'],{}).get('rooms',[]) if stair_room(r)]
             if not cores:
                 raise PlanError('RESIDENTIAL_CORE_MISSING','أكمل الدرج في جميع الأدوار.')
-            elevators=[r for r in floors.get(level['template'],{}).get('rooms',[]) if r.get('role') == 'elevator']
+            elevators=[r for r in floors.get(level['template'],{}).get('rooms',[]) if lift_room(r)]
             if has_elevator and not elevators:
                 raise PlanError('RESIDENTIAL_CORE_MISSING','أكمل نواة المصعد في جميع الأدوار.')
             cores += elevators
@@ -303,10 +304,9 @@ def check_rooms(building):
             raise PlanError('RESIDENTIAL_CORE_MISSING','يجب أن تتطابق مواضع الدرج بين الأدوار.')
         for floor in floors.values():
             for room in floor.get('rooms',[]):
-                if room.get('role') in {'stairs','stair','elevator'}:
+                if core_room(room):
                     room.setdefault('core_id',room['id'])
 
-_CORE_ROLES = {'stairs', 'stair', 'elevator'}
 _OVERLAP_EPS = 0.0001
 
 REPAIR_SYSTEM = '''\nCorrect this incomplete unapproved layout. Return ONLY
@@ -365,7 +365,7 @@ def _storey_templates(building):
 def _core_rooms(building, template):
     floor = building['floors'].get(template)
     rooms = floor.get('rooms') if isinstance(floor, dict) else None
-    return [r for r in rooms or [] if isinstance(r, dict) and r.get('role') in _CORE_ROLES]
+    return [r for r in rooms or [] if isinstance(r, dict) and core_room(r)]
 
 
 def _core_report(building):
@@ -388,7 +388,7 @@ def _core_report(building):
             present.add(key)
             target = ground.get(key)
             if target is None:
-                same = [r for r in ground.values() if (r['role'] == 'elevator') == (room['role'] == 'elevator')]
+                same = [r for r in ground.values() if lift_room(r) == lift_room(room)]
                 target = same[0] if len(same) == 1 else None
             if key not in ground or target is None or room.get('rect') != target.get('rect'):
                 report['misaligned'].append({
@@ -411,7 +411,7 @@ def _core_instruction(issues):
     if not core or not (core.get('misaligned') or core.get('missing')):
         return ''
     rects = [c['role'] + ' rect ' + json.dumps(c['rect']) for c in core.get('ground_cores', [])
-             if c.get('role') in _CORE_ROLES and _numeric_rect(c.get('rect'))]
+             if core_room(c) and _numeric_rect(c.get('rect'))]
     if not rects:
         return ''
     return ('\nVERTICAL CORE MISALIGNED: the ground-floor core is ' + '; '.join(rects)
@@ -788,31 +788,33 @@ def _with_supports(building, chains):
 # for free instead of buying a repair call that may think its whole cap away.
 TRIM_MAX_M = 0.6           # the deepest overlap trimmed, in the shallower axis
 TRIM_MIN_SIDE_M = 1.2      # no room is left narrower than this
-CORE_ROLES = {'stairs', 'elevator', 'lift'}
 
 
 WALLS_TAKE_MAX_M = 0.6     # more than this off one side is a misread, not a wall
 
 
-def _walls_take(building, room, axis):
+def _walls_take(building, room, axis, walls=None):
     """Metres the room's walls take off its side on ``axis`` (0: width, 1: depth):
     its centreline size less its clear size between the finished inside faces
-    (acs_room_dimensions). 0 where the walls cannot be read, as before review 70."""
+    (acs_room_dimensions). 0 where the walls cannot be read, as before review 70.
+    ``walls``: which sides are walls, kept a storey between the rooms of one pass."""
     try:
         import acs_room_dimensions as RD
-        cut = room['rect'][2 + axis] - RD.clear_room_size(room, building)[axis]
+        cut = room['rect'][2 + axis] - RD.clear_room_size(room, building, _walls_by_template=walls)[axis]
     except Exception:
         return 0.0
     return cut if math.isfinite(cut) and 0.0 <= cut <= WALLS_TAKE_MAX_M else 0.0
 
 
-def _trim_overlaps(building, pairs):
+def _trim_overlaps(building, pairs, *, fixed=()):
     """A copy with each (level, a, b) overlap trimmed off one room, or None.
 
     The overlap is removed along its shallower axis, from the side that faces
     the other room, on the room that keeps more of its size; cores never move
     and no room ends narrower than TRIM_MIN_SIDE_M. None when any pair is
-    deeper than TRIM_MAX_M or cannot be trimmed: the repair call then decides."""
+    deeper than TRIM_MAX_M or cannot be trimmed: the repair call then decides.
+    ``fixed``: (level, room) that may not change (locked rooms). What stands in a
+    room whose corner moves stays where it was drawn."""
     value = json.loads(canonical(building))
     for level, a_id, b_id in pairs:
         rooms = {r.get('id'): r for r in ((value.get('floors') or {}).get(level) or {}).get('rooms') or []}
@@ -825,26 +827,16 @@ def _trim_overlaps(building, pairs):
         if dx <= 1e-6 or dz <= 1e-6:
             continue
         axis = 0 if dx <= dz else 1
-        depth = round(min(dx, dz), 3)
+        depth = math.ceil(min(dx, dz) * 1000 - 1e-6) / 1000      # up to the millimetre: nothing stays crossed
         if depth > TRIM_MAX_M + 1e-6:
             return None
         options = []
         for room, other in ((a, b), (b, a)):
-            if room.get('role') in CORE_ROLES or room.get('core_id'):
+            if core_room(room) or room.get('core_id') or (level, room.get('id')) in fixed:
                 continue
-            size = room['rect'][2 + axis]
-            if size - depth < TRIM_MIN_SIDE_M - 1e-6:
+            if _too_small_without(value, room, axis, depth):
                 continue
-            # The room's minimum width and area (acs_room_minimums.json, B13) are clear
-            # sizes (review 70): the walls' share of each side comes off too, or the
-            # trim would leave a room the review then blocks or notes.
-            need, least = min_width(room), min_area(room)
-            side = size - depth - _walls_take(value, room, axis)
-            if need is not None and side < need - 1e-6:
-                continue
-            if least is not None and side * (room['rect'][3 - axis] - _walls_take(value, room, 1 - axis)) < least - 1e-6:
-                continue
-            options.append((depth / size, room, other))
+            options.append((depth / room['rect'][2 + axis], room, other))
         if not options:
             return None
         _, room, other = min(options, key=lambda o: o[0])
@@ -853,7 +845,110 @@ def _trim_overlaps(building, pairs):
             r[2 + axis] = round(r[2 + axis] - depth, 3)
         else:                             # room is after: push its near side forward
             r[axis] = round(r[axis] + depth, 3); r[2 + axis] = round(r[2 + axis] - depth, 3)
+            _corner_moved(room, axis, depth)
     return value
+
+
+def _too_small_without(building, room, axis, depth, walls=None):
+    """True when ``depth`` less on ``axis`` leaves the room narrower than TRIM_MIN_SIDE_M or
+    under its minimum. The minimum width and area (acs_room_minimums.json, B13) are clear
+    sizes (review 70): the walls' share of each side comes off too, or the trim would leave
+    a room the review then blocks or notes."""
+    size = room['rect'][2 + axis] - depth
+    need, least = min_width(room), min_area(room)
+    if size < TRIM_MIN_SIDE_M - 1e-6 or need is None and least is None:
+        return size < TRIM_MIN_SIDE_M - 1e-6
+    side = size - _walls_take(building, room, axis, walls)
+    return (need is not None and side < need - 1e-6
+            or least is not None and side * (room['rect'][3 - axis] - _walls_take(building, room, 1 - axis, walls)) < least - 1e-6)
+
+
+SLIP_M = 0.05              # a wall this far past its line is a slip of the drawing: the tolerance of a stated length
+_CROSS_M = 1e-7            # the drawing's own tolerance for a crossing (acs_plan_review.EPS)
+
+
+def close_slips(building, *, fixed=()):
+    """A copy with every wall that is at most SLIP_M into the next room, or past the land's
+    edge, back on the line; None when there is none. A room only gives ground, so nothing new
+    crosses; what is deeper is left as it is.
+
+    Of two rooms the one that gives way is the one whose wall is then on the line more of the
+    building's other walls stand on, so a stair, a lift or the smallest bath is put right like
+    any room, and a shaft keeps the line it has on the other storeys. A room drawn alike on
+    another storey (the same role on the same rectangle) changes with it. ``fixed``:
+    (level, room) that may not change (locked rooms)."""
+    from acs_roof import is_auto_roof_template
+    value = json.loads(canonical(building))
+    rooms = [(level, r) for level, floor in (value.get('floors') or {}).items()
+             if not is_auto_roof_template(value, level)            # built again over the rooms below it
+             for r in (floor or {}).get('rooms') or [] if isinstance(r, dict) and _numeric_rect(r.get('rect'))]
+    ends = lambda r, axis: (r['rect'][axis], round(r['rect'][axis] + r['rect'][2 + axis], 9))
+
+    def alike(level, room):
+        """The room and those drawn alike on the other storeys; none when one of them is fixed."""
+        same = [(level, room)] + [(l, r) for l, r in rooms if l != level and r['rect'] == room['rect']
+                                  and r.get('role') == room.get('role')]
+        return [] if any((l, r.get('id')) in fixed for l, r in same) else [r for _, r in same]
+
+    def move(same, axis, near, line):
+        """Bring the near or the far wall of these rooms in to ``line``."""
+        for room in same:
+            start, end = ends(room, axis)
+            if near:
+                room['rect'][axis] = line
+                _corner_moved(room, axis, line - start)
+            room['rect'][2 + axis] = round(end - line if near else line - start, 9)
+
+    moved, walls = False, {}                        # which sides are walls: no slip changes that
+    site = value.get('site') if isinstance(value.get('site'), dict) else {}
+    for axis, land in enumerate((site.get('w'), site.get('d'))):
+        for level, room in rooms if type(land) in (int, float) else ():
+            for near, line in ((True, 0.0), (False, land)):
+                start, end = ends(room, axis)
+                past = line - start if near else end - line
+                if _CROSS_M < past <= SLIP_M + _CROSS_M and room['rect'][2 + axis] > 2 * SLIP_M:
+                    same = alike(level, room)
+                    move(same, axis, near, line)
+                    moved = moved or bool(same)
+    for i, (level, one) in enumerate(rooms):
+        for other in (r for l, r in rooms[i + 1:] if l == level):
+            deep = [min(ends(one, k)[1], ends(other, k)[1]) - max(one['rect'][k], other['rect'][k]) for k in (0, 1)]
+            axis = 0 if deep[0] <= deep[1] else 1
+            if not _CROSS_M < deep[axis] <= SLIP_M + _CROSS_M:
+                continue
+            first, second = sorted((one, other), key=lambda r: ends(r, axis))
+            if ends(first, axis)[1] - ends(second, axis)[0] > SLIP_M + _CROSS_M:
+                continue                            # one lies within the other: not two walls on one line
+            choices = []
+            for room, near, line in ((first, False, ends(second, axis)[0]), (second, True, ends(first, axis)[1])):
+                same = alike(level, room)
+                if not same or room['rect'][2 + axis] <= 2 * SLIP_M:
+                    continue
+                on_line = sum(abs(at - line) <= 1e-6 for _, r in rooms if r is not one and r is not other
+                              and not any(r is s for s in same) for at in ends(r, axis))
+                choices.append(((_too_small_without(value, room, axis, deep[axis], walls), -on_line, len(same),
+                                 deep[axis] / room['rect'][2 + axis]), len(choices), same, near, line))
+            if choices:
+                _, _, same, near, line = min(choices)
+                move(same, axis, near, line)
+                moved = True
+    return value if moved else None
+
+
+def _corner_moved(room, axis, depth):
+    """The room's corner moved in by ``depth`` along ``axis``: what is measured from it (an
+    opening or a bay on a wall that runs that way, a piece placed by x and z) stays in place."""
+    along, place = (('N', 'S'), 'x') if axis == 0 else (('E', 'W'), 'z')
+    moved = lambda at: round(max(0.0, at - depth), 4)
+    given = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    for key, items in room.items():
+        for item in items if isinstance(items, list) else ():
+            if not isinstance(item, dict):
+                continue
+            if item.get('edge') in along and given(item.get('offset')):
+                item['offset'] = moved(item['offset'])
+            elif 'edge' not in item and given(item.get(place)):
+                item[place] = moved(item[place])
 
 
 COMMON_ROLES = ('lobby', 'landing', 'corridor', 'entrance')   # with no unit_id: shared by the storey
@@ -872,7 +967,7 @@ def _common_on_core(building, pairs):
         a, b = rooms.get(a_id), rooms.get(b_id)
         if a is None or b is None:
             continue
-        is_core = lambda r: r.get('role') in CORE_ROLES or r.get('role') in _CORE_ROLES or bool(r.get('core_id'))
+        is_core = lambda r: core_room(r) or bool(r.get('core_id'))
         for room, core in ((a, b), (b, a)):
             if is_core(room) or not is_core(core) or room.get('unit_id') or room.get('role') not in COMMON_ROLES:
                 continue
@@ -898,7 +993,7 @@ def _common_rects(building, template, room_id):
         return []
     here = [r for r in (floors.get(template) or {}).get('rooms') or []
             if isinstance(r, dict) and _numeric_rect(r.get('rect')) and r.get('id') != room_id]
-    stairs = [r['rect'] for r in here if r.get('role') in ('stairs', 'stair')]
+    stairs = [r['rect'] for r in here if stair_room(r)]
     def touches(a, b):
         ax, az, aw, ad = a; bx, bz, bw, bd = b
         along_x = min(ax + aw, bx + bw) - max(ax, bx)
@@ -966,9 +1061,9 @@ def _snap_stairs(building):
     templates = _storey_templates(building)
     if len(templates) < 2:
         return None, 'not applied: one storey template'
-    if any(r.get('role') == 'elevator' for t in templates for r in _core_rooms(building, t)):
+    if any(lift_room(r) for t in templates for r in _core_rooms(building, t)):
         return None, 'not applied: an elevator core is present'
-    stairs = [[r for r in _core_rooms(building, t) if r.get('role') in {'stairs', 'stair'}] for t in templates]
+    stairs = [[r for r in _core_rooms(building, t) if stair_room(r)] for t in templates]
     if any(len(rooms) != 1 for rooms in stairs):
         return None, 'not applied: every storey needs exactly one stairs room'
     stairs = [rooms[0] for rooms in stairs]
@@ -1019,12 +1114,12 @@ def _core_gap_moves(building, template, rid, most=CORE_GAP_MAX_M):
     rooms = [r for r in ((building.get('floors') or {}).get(template) or {}).get('rooms') or []
              if isinstance(r, dict)]
     room = next((r for r in rooms if r.get('id') == rid and _numeric_rect(r.get('rect'))), None)
-    if room is None or room.get('role') not in _CORE_ROLES:
+    if room is None or not core_room(room):
         return []
     x, z, w, d = room['rect']
     out = []
     for other in rooms:
-        if other is room or other.get('role') in _CORE_ROLES or not _numeric_rect(other.get('rect')):
+        if other is room or core_room(other) or not _numeric_rect(other.get('rect')):
             continue
         ox, oz, ow, od = other['rect']
         run_x = min(x + w, ox + ow) - max(x, ox)
@@ -2259,8 +2354,8 @@ The elevator's door opens onto the lobby or common corridor, never into the stai
 def _lift_and_stair(building):
     """True when one storey of the plan holds a lift room and a stair room."""
     for floor in (building.get('floors') or {}).values():
-        roles = {str(r.get('role') or '').lower() for r in (floor or {}).get('rooms') or [] if isinstance(r, dict)}
-        if roles & {'elevator', 'lift'} and roles & {'stairs', 'stair'}:
+        rooms = [r for r in (floor or {}).get('rooms') or [] if isinstance(r, dict)]
+        if any(map(lift_room, rooms)) and any(map(stair_room, rooms)):
             return True
     return False
 
@@ -2785,7 +2880,7 @@ def _void_doors(building, plot, dwelling):
 
 
 REACH_PARENT_ROLES = ('corridor', 'entrance', 'lobby', 'living')   # a flat's own circulation, in order
-REACH_COMMON_ROLES = ('lobby', 'entrance', 'corridor', 'stairs', 'stair')
+REACH_COMMON_ROLES = ('lobby', 'entrance', 'corridor')             # and last, a stair
 REACH_FLAT_DOOR_ROLES = ('entrance', 'corridor', 'living')
 REACH_DOOR_W = 0.9
 REACH_FLAT_DOOR_W = 1.0
@@ -2799,10 +2894,10 @@ def _family_halls(rooms, ground):
     def outside(r):
         return any(lo >= a and hi <= b for side in OPPOSITE
                    for lo, hi in portals(r, side) for a, b in _exterior_runs(r, rooms, side))
-    clean = [r for r in rooms if enclosed(r) and r.get('role') in ('entrance','lobby','stairs','stair','landing','corridor')
+    clean = [r for r in rooms if enclosed(r) and (stair_room(r) or r.get('role') in ('entrance','lobby','landing','corridor'))
              and not re.search('ضيف|ضيوف|رجال|مجلس|guest|majlis', str(r.get('name'))+' '+r['id'], re.I)]
     reached = [r for r in clean if (r.get('role') in ('entrance','lobby') and outside(r) if ground
-                                    else r.get('role') in ('stairs','stair'))]
+                                    else stair_room(r))]
     for parent in reached:
         for other in clean:
             if other not in reached and shared(parent, other, True):
@@ -2871,8 +2966,10 @@ def _reach_doors(building, plot, dwelling):
                 return REACH_PARENT_ROLES.index(role(parent))
             return len(REACH_PARENT_ROLES) if role(room) == 'bathroom' and role(parent) == 'bedroom' else None
         if not unit and not other:
+            if stair_room(parent):
+                return len(REACH_COMMON_ROLES)
             return REACH_COMMON_ROLES.index(role(parent)) if role(parent) in REACH_COMMON_ROLES else None
-        if unit and not other and role(room) in REACH_FLAT_DOOR_ROLES and role(parent) in REACH_COMMON_ROLES[:3]:
+        if unit and not other and role(room) in REACH_FLAT_DOOR_ROLES and role(parent) in REACH_COMMON_ROLES:
             rooms = building['floors'][template]['rooms']
             if all((template, r.get('id')) in cut for r in rooms if r.get('unit_id') == unit):
                 return REACH_FLAT_DOOR_ROLES.index(role(room))
@@ -3216,7 +3313,7 @@ def _rehang_door(stair, rooms, template, key, locked, onto, others, before, acce
             if mate is not None:
                 other = room
                 break
-        lift = other is not None and str(other.get('role') or '').lower() in LS.LIFT_ROLES
+        lift = other is not None and lift_room(other)
         if other is None or lift != lifts or (template, other.get('id')) in locked:
             continue
         host = other if lift else stair
@@ -3419,7 +3516,7 @@ STAIR_WIDEN_MAX_M = 0.30        # a local repair: a few centimetres, never a new
 _WALL_EPS = 1e-3
 _WALL_ROOMS_MAX = 8             # rooms one wall move may touch on a storey
 _SIDE_WORDS = {'N': 'الشمالي', 'S': 'الجنوبي', 'E': 'الشرقي', 'W': 'الغربي'}
-_FIXED_ROLES = ('elevator', 'lift', 'shaft', 'duct', 'light_well')
+_FIXED_ROLES = ('shaft', 'duct', 'light_well')          # beside the lifts
 
 
 def _wall_groups(rooms, seed, side):
@@ -3596,9 +3693,9 @@ def widen_stair_rooms(model, requirements=None, brief='', *, locked=(), disclose
                     seed = next((r for r in floor_rooms if r.get('id') == seed_id), None)
                     groups = _wall_groups(floor_rooms, seed, side) if seed is not None else None
                     if groups is None or any((floor_template, r.get('id')) in locked
-                                             or str(r.get('role') or '').lower() in _FIXED_ROLES
+                                             or lift_room(r) or str(r.get('role') or '').lower() in _FIXED_ROLES
                                              for r in groups[0] + groups[1]) \
-                            or any(r is not seed and str(r.get('role') or '').lower() in LS.STAIR_ROLES
+                            or any(r is not seed and stair_room(r)
                                    for r in groups[0] + groups[1]):
                         if roof:
                             continue        # a roof deck over the top storey follows the review, not the move

@@ -1,0 +1,423 @@
+== dxf
+L0-A-ANNO-NOTE TEXT × 11 | x 42.30..42.30 y -34.54..-30.90 | mean 42.30 -32.65
+L0-A-ANNO-SYMB CIRCLE × 1 | x 35.00..35.00 y 1.00..1.00 | mean 35.00 1.00
+L0-A-ANNO-SYMB LINE × 52 | x 7.50..35.32 y -34.06..1.75 | mean 15.77 -25.89
+L0-A-ANNO-SYMB TEXT × 7 | x 7.50..35.00 y -34.36..1.90 | mean 13.57 -29.18
+L0-A-ANNO-TEXT LINE × 2 | x 6.00..14.00 y -33.16..-33.16 | mean 10.00 -33.16
+L0-A-ANNO-TEXT TEXT × 10 | x 10.00..42.30 y -33.60..3.20 | mean 35.84 -5.91
+L0-A-ANNO-TTLB LINE × 20 | x -13.70..42.70 y -35.90..4.10 | mean 28.27 -14.43
+L0-A-AREA LWPOLYLINE × 64 | x 2.10..17.90 y -21.00..-6.00 | mean 11.32 -14.87
+L0-A-AREA-IDEN TEXT × 22 | x 3.15..16.85 y -20.68..-9.01 | mean 10.71 -13.94
+L0-A-DOOR LINE × 68 | x 3.10..17.80 y -21.04..-6.10 | mean 9.62 -15.72
+L0-A-DOOR-SWNG ARC × 18 | x 4.10..17.80 y -20.90..-6.10 | mean 11.01 -13.62
+L0-A-FLOR-EVTR LINE × 4 | x 11.50..12.90 y -16.70..-15.10 | mean 12.20 -15.90
+L0-A-FLOR-IDEN TEXT × 20 | x 3.15..17.05 y -20.24..-8.55 | mean 11.52 -15.05
+L0-A-FLOR-OVHD LINE × 32 | x 8.90..11.30 y -18.35..-14.90 | mean 10.37 -17.37
+L0-A-FLOR-STRS CIRCLE × 1 | x 9.48..9.48 y -16.32..-16.32 | mean 9.48 -16.32
+L0-A-FLOR-STRS LINE × 34 | x 8.85..10.82 y -18.58..-16.32 | mean 9.81 -17.31
+L0-A-FLOR-STRS TEXT × 1 | x 9.48..9.48 y -15.71..-15.71 | mean 9.48 -15.71
+L0-A-GLAZ LINE × 128 | x 2.00..18.00 y -21.10..-5.90 | mean 10.65 -13.60
+L0-A-SITE-DECK LINE × 16 | x 4.50..15.50 y -28.00..-22.00 | mean 10.00 -25.00
+L0-A-SITE-GATE LINE × 18 | x 4.80..17.45 y -0.18..0.00 | mean 10.27 -0.06
+L0-A-SITE-IDEN TEXT × 6 | x 5.40..15.20 y -25.12..-0.43 | mean 10.87 -8.68
+L0-A-SITE-PAVE LINE × 8 | x 12.60..17.80 y -5.70..-0.40 | mean 15.20 -3.05
+L0-A-SITE-POOL LINE × 8 | x 6.00..14.00 y -27.00..-23.00 | mean 10.00 -25.00
+L0-A-WALL LINE × 412 | x 2.00..18.00 y -21.10..-5.90 | mean 10.98 -14.37
+L0-C-PROP LINE × 8 | x 0.00..20.00 y -30.00..0.00 | mean 10.00 -15.00
+L1-A-ANNO-NOTE TEXT × 11 | x 103.70..103.70 y -34.54..-30.90 | mean 103.70 -32.65
+L1-A-ANNO-SYMB CIRCLE × 1 | x 96.40..96.40 y 1.00..1.00 | mean 96.40 1.00
+L1-A-ANNO-SYMB LINE × 52 | x 68.90..96.72 y -34.06..1.75 | mean 77.17 -25.89
+L1-A-ANNO-SYMB TEXT × 7 | x 68.90..96.40 y -34.36..1.90 | mean 74.97 -29.18
+L1-A-ANNO-TEXT LINE × 2 | x 67.40..75.40 y -33.16..-33.16 | mean 71.40 -33.16
+L1-A-ANNO-TEXT TEXT × 10 | x 71.40..103.70 y -33.60..3.20 | mean 97.24 -5.91
+L1-A-ANNO-TTLB LINE × 20 | x 47.70..104.10 y -35.90..4.10 | mean 89.67 -14.43
+L1-A-AREA LWPOLYLINE × 64 | x 63.50..79.30 y -21.00..-6.00 | mean 71.37 -13.81
+L1-A-AREA-IDEN TEXT × 24 | x 64.65..78.15 y -20.61..-7.70 | mean 70.98 -13.00
+L1-A-DOOR LINE × 44 | x 64.15..78.65 y -20.65..-8.00 | mean 71.91 -14.21
+L1-A-DOOR-SWNG ARC × 14 | x 64.15..78.65 y -20.65..-8.90 | mean 70.98 -13.98
+L1-A-FLOR-EVTR LINE × 4 | x 72.90..74.30 y -16.70..-15.10 | mean 73.60 -15.90
+L1-A-FLOR-IDEN TEXT × 16 | x 64.65..78.15 y -20.20..-7.25 | mean 71.37 -13.76
+L1-A-FLOR-OVHD LINE × 4 | x 70.90..72.10 y -15.10..-14.90 | mean 71.50 -15.00
+L1-A-FLOR-STRS CIRCLE × 2 | x 70.88..72.13 y -16.57..-16.32 | mean 71.50 -16.44
+L1-A-FLOR-STRS LINE × 66 | x 70.25..72.70 y -18.38..-16.32 | mean 71.42 -17.63
+L1-A-FLOR-STRS TEXT × 2 | x 70.88..72.13 y -15.71..-15.71 | mean 71.50 -15.71
+L1-A-GLAZ LINE × 128 | x 63.40..79.40 y -21.10..-5.90 | mean 71.37 -13.11
+L1-A-WALL LINE × 384 | x 63.40..79.40 y -21.10..-5.90 | mean 71.34 -13.67
+L1-C-PROP LINE × 8 | x 61.40..81.40 y -30.00..0.00 | mean 71.40 -15.00
+L2-A-ANNO-NOTE TEXT × 11 | x 165.10..165.10 y -34.54..-30.90 | mean 165.10 -32.65
+L2-A-ANNO-SYMB CIRCLE × 1 | x 157.80..157.80 y 1.00..1.00 | mean 157.80 1.00
+L2-A-ANNO-SYMB LINE × 52 | x 130.30..158.12 y -34.06..1.75 | mean 138.57 -25.89
+L2-A-ANNO-SYMB TEXT × 7 | x 130.30..157.80 y -34.36..1.90 | mean 136.37 -29.18
+L2-A-ANNO-TEXT LINE × 2 | x 128.80..136.80 y -33.16..-33.16 | mean 132.80 -33.16
+L2-A-ANNO-TEXT TEXT × 10 | x 132.80..165.10 y -33.60..3.20 | mean 158.64 -5.90
+L2-A-ANNO-TTLB LINE × 20 | x 109.10..165.50 y -35.90..4.10 | mean 151.07 -14.43
+L2-A-AREA LWPOLYLINE × 24 | x 127.80..138.20 y -19.60..-8.60 | mean 133.60 -14.57
+L2-A-AREA-IDEN TEXT × 7 | x 128.90..137.00 y -16.85..-11.31 | mean 133.21 -13.88
+L2-A-DOOR LINE × 24 | x 129.00..138.10 y -16.00..-12.05 | mean 134.83 -14.62
+L2-A-DOOR-SWNG ARC × 4 | x 129.90..138.10 y -15.10..-12.05 | mean 134.71 -13.86
+L2-A-FLOR-EVTR LINE × 4 | x 134.30..135.70 y -16.70..-15.10 | mean 135.00 -15.90
+L2-A-FLOR-IDEN TEXT × 7 | x 128.90..137.00 y -19.21..-10.85 | mean 132.93 -14.41
+L2-A-FLOR-OVHD LINE × 4 | x 132.30..133.50 y -15.10..-14.90 | mean 132.90 -15.00
+L2-A-FLOR-STRS CIRCLE × 1 | x 133.53..133.53 y -16.57..-16.57 | mean 133.53 -16.57
+L2-A-FLOR-STRS LINE × 56 | x 131.70..134.10 y -18.58..-16.32 | mean 132.81 -17.38
+L2-A-FLOR-STRS TEXT × 1 | x 133.53..133.53 y -15.71..-15.71 | mean 133.53 -15.71
+L2-A-GLAZ LINE × 48 | x 127.70..138.30 y -16.75..-8.50 | mean 132.93 -11.17
+L2-A-WALL LINE × 172 | x 127.70..138.30 y -19.70..-8.50 | mean 133.62 -13.51
+L2-C-PROP LINE × 8 | x 122.80..142.80 y -30.00..0.00 | mean 132.80 -15.00
+== gltf
+DOOR F0 × 19 | x 4.00..17.90 y 1.05..1.20 z 6.00..21.00 | mean 10.89 1.06 14.60
+DOOR F1 × 14 | x 3.20..16.80 y 4.25..4.25 z 9.00..20.30 | mean 9.84 4.25 14.09
+DOOR F2 × 5 | x 7.20..15.40 y 7.45..7.45 z 12.50..15.00 | mean 12.00 7.45 14.08
+FLOOR F0 × 14 | x 3.05..17.15 y -0.10..-0.10 z 13.50..13.50 | mean 11.46 -0.10 13.50
+FLOOR F1 × 19 | x 3.15..16.85 y 3.10..3.10 z 10.50..20.30 | mean 10.07 3.10 13.98
+FLOOR F2 × 11 | x 6.00..14.30 y 6.30..6.30 z 11.10..19.60 | mean 10.28 6.30 14.18
+LIGHT F0 × 16 | x 3.15..17.05 y 2.83..2.83 z 8.80..20.30 | mean 11.32 2.83 14.87
+LIGHT F1 × 16 | x 3.25..16.75 y 6.03..6.03 z 7.50..20.30 | mean 9.97 6.03 13.81
+LIGHT F2 × 6 | x 6.10..14.20 y 9.23..9.23 z 11.10..17.30 | mean 10.80 9.23 14.57
+OBJ F0 × 16 | x 9.48..10.73 y 0.09..2.92 z 16.45..18.93 | mean 10.06 1.51 17.49
+OBJ F1 × 16 | x 9.48..10.73 y 3.29..6.12 z 16.45..18.93 | mean 10.06 4.71 17.49
+SITE GROUND × 4 | x 3.00..17.00 y -0.12..-0.12 z 11.50..28.50 | mean 10.00 -0.12 22.50
+SITE deck × 4 | x 5.25..14.75 y -0.08..-0.08 z 22.50..27.50 | mean 10.00 -0.08 25.00
+SITE gate × 3 | x 5.40..15.20 y -0.07..-0.07 z 0.10..0.10 | mean 10.27 -0.07 0.10
+SITE paving × 1 | x 15.20..15.20 y -0.09..-0.09 z 3.05..3.05 | mean 15.20 -0.09 3.05
+SITE pool × 6 | x 6.10..13.90 y -1.67..-0.82 z 23.10..26.90 | mean 10.00 -0.97 25.00
+WALL F0 × 182 | x 2.10..17.90 y 0.45..2.70 z 6.00..21.00 | mean 11.01 1.72 14.47
+WALL F1 × 172 | x 2.10..17.90 y 3.65..5.85 z 6.00..21.00 | mean 9.93 4.90 13.73
+WALL F2 × 64 | x 5.00..15.40 y 6.85..9.05 z 8.60..19.60 | mean 10.80 8.10 13.49
+WINDOW F0 × 16 | x 2.10..17.90 y 1.60..1.90 z 6.00..21.00 | mean 10.65 1.68 13.60
+WINDOW F1 × 16 | x 2.10..17.90 y 4.80..5.10 z 6.00..21.00 | mean 9.97 4.89 13.11
+WINDOW F2 × 6 | x 5.00..15.40 y 8.00..8.30 z 8.60..16.30 | mean 10.13 8.08 11.17
+corners: DOOR F0 456 · DOOR F1 336 · DOOR F2 120 · FLOOR F0 336 · FLOOR F1 456 · FLOOR F2 264 · LIGHT F0 384 · LIGHT F1 384 · LIGHT F2 144 · OBJ F0 384 · OBJ F1 384 · SITE GROUND 96 · SITE deck 96 · SITE gate 72 · SITE paving 24 · SITE pool 144 · WALL F0 4368 · WALL F1 4128 · WALL F2 1536 · WINDOW F0 384 · WINDOW F1 384 · WINDOW F2 144
+== ifc
+IFCBUILDING × 1 | x 0.00..0.00 y 0.00..0.00 z 0.00..0.00 | mean 0.00 0.00 0.00
+IFCBUILDINGSTOREY × 3 | x 0.00..0.00 y 0.00..0.00 z 0.00..6.40 | mean 0.00 0.00 3.20
+IFCDOOR × 38 | x 2.75..17.90 y -21.00..-6.00 z 0.00..6.40 | mean 10.55 -14.40 2.02
+IFCDOOR shape × 38 | x 0.40..0.90 y 0.00..0.00 z 0.00..0.00 | mean 0.51 0.00 0.00
+IFCOPENINGELEMENT × 79 | x 2.10..17.90 y -21.00..-6.00 z 0.00..8.00 | mean 10.12 -13.49 2.75
+IFCOPENINGELEMENT shape × 79 | x 0.30..0.90 y 0.00..0.00 z 0.00..0.00 | mean 0.56 0.00 0.00
+IFCSITE × 1 | x 0.00..0.00 y 0.00..0.00 z 0.00..0.00 | mean 0.00 0.00 0.00
+IFCSLAB × 3 | x 0.00..0.00 y 0.00..0.00 z 0.00..6.40 | mean 0.00 0.00 3.20
+IFCSLAB shape × 41 | x 0.00..18.00 y -21.10..0.00 z -0.20..0.00 | mean 9.90 -14.17 -0.01
+IFCSPACE × 38 | x 2.10..16.20 y -19.60..-6.00 z 0.00..6.40 | mean 8.72 -12.61 2.36
+IFCSPACE shape × 38 | x 0.80..7.90 y -3.80..-0.70 z 0.00..0.00 | mean 1.95 -1.76 0.00
+IFCSTAIR × 2 | x 0.00..0.00 y 0.00..0.00 z 0.00..3.20 | mean 0.00 0.00 1.60
+IFCSTAIR shape × 32 | x 9.48..10.73 y -18.92..-16.44 z 0.00..2.82 | mean 10.06 -17.49 1.41
+IFCWALL × 51 | x 2.00..17.90 y -21.00..-5.90 z 0.00..6.40 | mean 8.69 -12.53 2.95
+IFCWALL shape × 51 | x 0.90..8.00 y 0.00..0.00 z 0.00..0.00 | mean 3.69 0.00 0.00
+IFCWINDOW × 38 | x 2.10..17.90 y -21.00..-6.00 z 0.90..8.00 | mean 9.98 -12.69 3.45
+IFCWINDOW shape × 38 | x 0.30..0.90 y 0.00..0.00 z 0.00..0.00 | mean 0.62 0.00 0.00
+== kit_dxf
+0 INSERT × 4 | x 0.00..78.00 y 0.00..0.00 | mean 39.00 0.00
+FLOOR_L0 A-ANNO-DIMS LINE × 12 | x 0.55..18.00 y -22.55..-5.90 | mean 5.35 -17.95
+FLOOR_L0 A-ANNO-DIMS TEXT × 19 | x 0.50..17.05 y -22.75..-9.43 | mean 10.61 -16.07
+FLOOR_L0 A-ANNO-TEXT TEXT × 3 | x 2.10..2.10 y -25.10..-23.60 | mean 2.10 -24.40
+FLOOR_L0 A-AREA-IDEN TEXT × 32 | x 3.15..17.05 y -20.50..-8.53 | mean 11.32 -14.84
+FLOOR_L0 A-DOOR ARC × 18 | x 4.10..17.80 y -20.90..-6.10 | mean 11.01 -13.62
+FLOOR_L0 A-DOOR LINE × 120 | x 3.10..18.00 y -21.10..-5.90 | mean 10.80 -14.46
+FLOOR_L0 A-GLAZ LINE × 96 | x 2.00..18.00 y -21.10..-5.90 | mean 10.65 -13.60
+FLOOR_L0 A-STAIR LINE × 36 | x 8.90..11.30 y -18.30..-16.06 | mean 10.03 -17.24
+FLOOR_L0 A-STAIR TEXT × 1 | x 9.50..9.50 y -16.06..-16.06 | mean 9.50 -16.06
+FLOOR_L0 A-WALL LWPOLYLINE × 216 | x 2.00..18.00 y -21.10..-5.90 | mean 10.92 -14.35
+FLOOR_L1 A-ANNO-DIMS LINE × 12 | x 0.55..18.00 y -22.55..-5.90 | mean 5.35 -17.95
+FLOOR_L1 A-ANNO-DIMS TEXT × 19 | x 0.50..16.75 y -22.75..-8.04 | mean 9.47 -15.18
+FLOOR_L1 A-ANNO-TEXT TEXT × 3 | x 2.10..2.10 y -25.10..-23.60 | mean 2.10 -24.40
+FLOOR_L1 A-AREA-IDEN TEXT × 32 | x 3.25..16.75 y -20.50..-7.23 | mean 9.97 -13.78
+FLOOR_L1 A-DOOR ARC × 14 | x 2.75..17.25 y -20.65..-8.90 | mean 9.58 -13.98
+FLOOR_L1 A-DOOR LINE × 90 | x 2.75..17.25 y -20.70..-8.00 | mean 9.81 -14.05
+FLOOR_L1 A-GLAZ LINE × 96 | x 2.00..18.00 y -21.10..-5.90 | mean 9.97 -13.11
+FLOOR_L1 A-STAIR LINE × 36 | x 8.90..11.30 y -18.30..-16.06 | mean 10.03 -17.24
+FLOOR_L1 A-STAIR TEXT × 1 | x 9.50..9.50 y -16.06..-16.06 | mean 9.50 -16.06
+FLOOR_L1 A-WALL LWPOLYLINE × 208 | x 2.00..18.00 y -21.10..-5.90 | mean 9.83 -13.67
+FLOOR_L2 A-ANNO-DIMS LINE × 12 | x 3.45..15.50 y -21.15..-8.50 | mean 6.90 -17.55
+FLOOR_L2 A-ANNO-DIMS TEXT × 9 | x 3.40..14.20 y -21.35..-11.73 | mean 9.84 -16.32
+FLOOR_L2 A-ANNO-TEXT TEXT × 3 | x 5.00..5.00 y -23.70..-22.20 | mean 5.00 -23.00
+FLOOR_L2 A-AREA-IDEN TEXT × 12 | x 6.10..14.20 y -17.50..-10.83 | mean 10.80 -14.54
+FLOOR_L2 A-DOOR ARC × 4 | x 7.10..15.30 y -15.10..-12.05 | mean 11.91 -13.86
+FLOOR_L2 A-DOOR LINE × 34 | x 6.20..15.50 y -16.00..-12.05 | mean 11.71 -14.19
+FLOOR_L2 A-GLAZ LINE × 36 | x 4.90..15.50 y -16.75..-8.50 | mean 10.13 -11.17
+FLOOR_L2 A-STAIR LINE × 36 | x 8.90..11.30 y -18.30..-16.06 | mean 10.03 -17.24
+FLOOR_L2 A-STAIR TEXT × 1 | x 9.50..9.50 y -16.06..-16.06 | mean 9.50 -16.06
+FLOOR_L2 A-WALL LWPOLYLINE × 124 | x 4.90..15.50 y -19.70..-8.50 | mean 10.75 -13.80
+SITE A-ANNO-DIMS LINE × 12 | x -1.35..20.00 y -31.35..0.00 | mean 4.40 -23.10
+SITE A-ANNO-DIMS TEXT × 2 | x -1.40..10.00 y -31.00..-15.00 | mean 4.30 -23.00
+SITE A-ANNO-TEXT TEXT × 3 | x 0.00..0.00 y -33.90..-32.40 | mean 0.00 -33.20
+SITE A-SITE LWPOLYLINE × 16 | x 0.00..20.00 y -30.00..0.00 | mean 11.30 -17.01
+SITE A-SITE TEXT × 3 | x 10.00..15.20 y -25.00..-3.05 | mean 11.73 -17.68
+SITE A-WALL LWPOLYLINE × 64 | x 2.00..18.00 y -21.10..-5.90 | mean 11.32 -14.87
+== kit_glb
+L0_door × 1 | x 10.00..10.00 y 1.19..1.19 z 13.50..13.50 | mean 10.00 1.19 13.50
+L0_glass × 1 | x 10.00..10.00 y 1.60..1.60 z 13.50..13.50 | mean 10.00 1.60 13.50
+L0_slab × 1 | x 10.00..10.00 y -0.10..-0.10 z 13.50..13.50 | mean 10.00 -0.10 13.50
+L0_stair × 1 | x 10.10..10.10 y 1.51..1.51 z 17.78..17.78 | mean 10.10 1.51 17.78
+L0_wall_ext × 1 | x 10.00..10.00 y 1.50..1.50 z 13.50..13.50 | mean 10.00 1.50 13.50
+L0_wall_int × 1 | x 10.00..10.00 y 1.50..1.50 z 13.50..13.50 | mean 10.00 1.50 13.50
+L1_door × 1 | x 10.00..10.00 y 4.24..4.24 z 14.32..14.32 | mean 10.00 4.24 14.32
+L1_glass × 1 | x 10.00..10.00 y 4.80..4.80 z 13.50..13.50 | mean 10.00 4.80 13.50
+L1_slab × 1 | x 10.00..10.00 y 3.10..3.10 z 13.50..13.50 | mean 10.00 3.10 13.50
+L1_stair × 1 | x 10.10..10.10 y 4.71..4.71 z 17.78..17.78 | mean 10.10 4.71 17.78
+L1_wall_ext × 1 | x 10.00..10.00 y 4.70..4.70 z 13.50..13.50 | mean 10.00 4.70 13.50
+L1_wall_int × 1 | x 10.00..10.00 y 4.70..4.70 z 13.50..13.50 | mean 10.00 4.70 13.50
+L2_door × 1 | x 10.75..10.75 y 7.44..7.44 z 14.03..14.03 | mean 10.75 7.44 14.03
+L2_glass × 1 | x 10.20..10.20 y 8.00..8.00 z 12.67..12.67 | mean 10.20 8.00 12.67
+L2_slab × 1 | x 10.20..10.20 y 6.30..6.30 z 14.10..14.10 | mean 10.20 6.30 14.10
+L2_wall_ext × 1 | x 10.20..10.20 y 7.90..7.90 z 14.10..14.10 | mean 10.20 7.90 14.10
+L2_wall_int × 1 | x 11.30..11.30 y 7.90..7.90 z 14.10..14.10 | mean 11.30 7.90 14.10
+ROOF_parapet × 1 | x 10.00..10.00 y 8.45..8.45 z 13.50..13.50 | mean 10.00 8.45 13.50
+ROOF_roof × 1 | x 10.00..10.00 y 7.90..7.90 z 13.50..13.50 | mean 10.00 7.90 13.50
+SITE_asphalt × 1 | x 10.00..10.00 y -0.28..-0.28 z -4.65..-4.65 | mean 10.00 -0.28 -4.65
+SITE_deck × 1 | x 10.00..10.00 y -0.12..-0.12 z 25.00..25.00 | mean 10.00 -0.12 25.00
+SITE_ground × 1 | x 10.00..10.00 y -0.30..-0.30 z 15.00..15.00 | mean 10.00 -0.30 15.00
+SITE_water × 1 | x 10.00..10.00 y -0.12..-0.12 z 25.00..25.00 | mean 10.00 -0.12 25.00
+corners: L0_door 480 · L0_glass 384 · L0_slab 24 · L0_stair 384 · L0_wall_ext 1488 · L0_wall_int 1056 · L1_door 360 · L1_glass 384 · L1_slab 192 · L1_stair 384 · L1_wall_ext 1272 · L1_wall_int 1104 · L2_door 120 · L2_glass 144 · L2_slab 312 · L2_wall_ext 816 · L2_wall_int 360 · ROOF_parapet 432 · ROOF_roof 360 · SITE_asphalt 48 · SITE_deck 24 · SITE_ground 24 · SITE_water 24
+== kit_sheets
+sheet «مخطط الموقع العام»
+  lines × 59 | x 0.00..410.00 y 0.00..287.00 | mean 145.79 109.79
+  shapes × 134 | x 0.00..410.00 y 0.00..287.00 | mean 230.28 169.41
+  texts × 26 | x 101.43..406.50 y 13.40..281.50 | mean 297.62 170.94
+sheet «مخطط الدور الأرضي»
+  lines × 493 | x 0.00..410.00 y 0.00..287.00 | mean 175.37 125.31
+  shapes × 477 | x 0.00..410.00 y 0.00..287.00 | mean 199.03 146.56
+  texts × 78 | x 55.83..406.50 y 13.40..281.50 | mean 231.26 141.36
+  door leaf at 107.67 249.17 | opens down | shuts right
+  door leaf at 137.00 177.17 | opens up | shuts left
+  door leaf at 159.67 147.83 | opens left | shuts down
+  door leaf at 159.67 169.17 | opens left | shuts down
+  door leaf at 162.33 65.83 | opens right | shuts down
+  door leaf at 170.33 249.17 | opens down | shuts right
+  door leaf at 171.67 147.83 | opens down | shuts right
+  door leaf at 189.00 249.17 | opens down | shuts left
+  door leaf at 199.67 169.17 | opens right | shuts down
+  door leaf at 200.33 51.83 | opens up | shuts right
+  door leaf at 210.33 177.17 | opens up | shuts right
+  door leaf at 215.67 101.83 | opens left | shuts down
+  door leaf at 223.67 83.83 | opens down | shuts right
+  door leaf at 226.33 129.17 | opens down | shuts right
+  door leaf at 255.67 156.50 | opens right | shuts up
+  door leaf at 261.00 73.83 | opens right | shuts down
+  door leaf at 281.00 125.17 | opens left | shuts down
+  door leaf at 98.33 156.50 | opens left | shuts up
+sheet «مخطط الدور الأول»
+  lines × 437 | x 0.00..410.00 y 0.00..287.00 | mean 159.22 125.67
+  shapes × 463 | x 0.00..410.00 y 0.00..287.00 | mean 188.27 154.81
+  texts × 78 | x 55.83..406.50 y 13.40..281.50 | mean 215.49 152.51
+  door leaf at 115.00 211.83 | opens up | shuts right
+  door leaf at 125.00 129.17 | opens down | shuts left
+  door leaf at 127.67 95.17 | opens left | shuts up
+  door leaf at 133.00 150.50 | opens up | shuts left
+  door leaf at 139.00 94.50 | opens up | shuts right
+  door leaf at 162.33 65.17 | opens right | shuts down
+  door leaf at 166.33 150.50 | opens up | shuts right
+  door leaf at 187.67 150.50 | opens up | shuts left
+  door leaf at 215.67 55.17 | opens left | shuts up
+  door leaf at 221.00 150.50 | opens up | shuts right
+  door leaf at 226.33 129.17 | opens down | shuts right
+  door leaf at 227.00 211.83 | opens up | shuts right
+  door leaf at 273.67 211.83 | opens up | shuts left
+  door leaf at 80.33 211.83 | opens up | shuts right
+sheet «مخطط الملحق العلوي»
+  lines × 251 | x 0.00..410.00 y 0.00..287.00 | mean 161.85 109.83
+  shapes × 248 | x 0.00..410.00 y 0.00..287.00 | mean 206.16 160.24
+  texts × 46 | x 55.83..406.50 y 13.40..281.50 | mean 249.63 149.83
+  door leaf at 138.33 169.83 | opens left | shuts down
+  door leaf at 197.00 150.50 | opens up | shuts left
+  door leaf at 227.00 129.17 | opens down | shuts right
+  door leaf at 247.67 133.17 | opens left | shuts up
+sheet «مقطع أ-أ»
+  lines × 161 | x 0.00..410.00 y 0.00..287.00 | mean 208.31 123.13
+  shapes × 209 | x 0.00..410.00 y 0.00..287.00 | mean 187.37 144.43
+  texts × 44 | x 69.00..406.50 y 13.40..281.50 | mean 247.35 159.88
+sheet «مقطع ب-ب»
+  lines × 145 | x 0.00..410.00 y 0.00..287.00 | mean 190.09 122.44
+  shapes × 244 | x 0.00..410.00 y 0.00..287.00 | mean 186.03 148.61
+  texts × 42 | x 65.00..406.50 y 13.40..281.50 | mean 245.96 159.06
+== pdf
+page 0 0 1683.78 1190.55
+page 0 0 1683.78 1190.55
+page 0 0 1683.78 1190.55
+== report
+## حقائق التصميم (من ملف المبنى النهائي)
+عدد الأدوار: 3 · عدد الأدراج: 1 · عدد المصاعد: 1
+عرض الممرات الصافي: 1.20 م، 1.80 م
+الدرج كما ترسمه ACS: 17 قائمة بارتفاع 18.8 سم ونائمة 25.4 سم لارتفاع 3.20 م.
+الأبعاد والمساحات صافية بين الأوجه الداخلية للجدران.
+### ملخص المساحات
+| البند | القيمة |
+|---|---|
+| مساحة الأرض | 600.00 م² (20.00 × 30.00 م) |
+| المساحة المبنية في الدور الأرضي | 243.20 م²، أي 41% من الأرض |
+| المساحة المبنية في الدور الأول | 243.20 م² |
+| المساحة المبنية في الملحق العلوي | 68.64 م² |
+| المساحة المبنية في كل الأدوار | 555.04 م² |
+| المواقف على الأرض | 2 |
+المساحة المبنية محسوبة إلى الوجه الخارجي للجدران، بلا الفراغات المكشوفة.
+### الدور الأرضي
+| الفراغ | الأبعاد الصافية (م) | المساحة الصافية (م²) |
+|---|---|---|
+| مجلس الرجال | 6.50 × 5.40 | 35.10 |
+| دورة مياه الرجال | 1.90 × 1.80 | 3.42 |
+| مغاسل وممر المجلس | 4.40 × 1.80 | 7.92 |
+| بهو المدخل | 2.60 × 7.40 | 19.24 |
+| مجلس النساء | 6.10 × 5.40 | 32.94 |
+| مغاسل وممر مجلس النساء | 4.00 × 1.80 | 7.20 |
+| دورة مياه النساء | 1.90 × 1.80 | 3.42 |
+| ممر العائلة | 8.90 × 1.20 | 10.68 |
+| الصالة والطعام | 6.50 × 7.20 | 46.80 |
+| الدرج | 2.40 × 4.40 | 10.56 |
+| دورة مياه | 2.40 × 1.20 | 2.88 |
+| مصعد | 1.40 × 1.60 | 2.24 |
+| غسيل وخدمة | 1.40 × 4.00 | 5.60 |
+| المطبخ | 4.70 × 3.20 | 15.04 |
+| غرفة الخادمة | 3.00 × 2.40 | 7.20 |
+| حمام الخادمة | 1.50 × 2.40 | 3.60 |
+| المجموع | | 213.84 |
+### الدور الأول
+| الفراغ | الأبعاد الصافية (م) | المساحة الصافية (م²) |
+|---|---|---|
+| حمام 2 | 2.10 × 2.80 | 5.88 |
+| ملابس 2 | 2.60 × 2.80 | 7.28 |
+| غرفة نوم 2 | 4.90 × 4.40 | 21.56 |
+| الصالة العلوية | 5.40 × 7.40 | 39.96 |
+| ملابس 3 | 2.60 × 2.80 | 7.28 |
+| حمام 3 | 2.10 × 2.80 | 5.88 |
+| غرفة نوم 3 | 4.90 × 4.40 | 21.56 |
+| الممر | 15.60 × 1.20 | 18.72 |
+| غرفة النوم الرئيسية | 4.10 × 5.80 | 23.78 |
+| ملابس الجناح | 2.20 × 2.60 | 5.72 |
+| حمام الجناح | 2.20 × 3.00 | 6.60 |
+| الدرج | 2.40 × 4.40 | 10.56 |
+| خزانة الجناح | 2.40 × 1.20 | 2.88 |
+| مصعد | 1.40 × 1.60 | 2.24 |
+| حمام 4 | 1.40 × 4.00 | 5.60 |
+| غرفة نوم 4 | 4.70 × 5.80 | 27.26 |
+| المجموع | | 212.76 |
+### الملحق العلوي
+| الفراغ | الأبعاد الصافية (م) | المساحة الصافية (م²) |
+|---|---|---|
+| بسطة الملحق | 6.40 × 1.20 | 7.68 |
+| غرفة متعددة الاستخدام | 5.60 × 4.80 | 26.88 |
+| دورة مياه الملحق | 2.00 × 2.00 | 4.00 |
+| غرفة غسيل | 2.20 × 2.40 | 5.28 |
+| الدرج | 2.40 × 4.40 | 10.56 |
+| مصعد | 1.40 × 1.60 | 2.24 |
+| المجموع | | 56.64 |
+== review
+can approve: False
+issues PROGRAM_NOT_CONFIRMED × 1
+advisories UNASKED_STOREY × 1
+advisories VILLA_MASTER_SMALLER × 1
+advisories WET_ROOM_OVER_DRY_ROOM × 5
+== svg
+sheet 1: circle 2 · path 15 · polygon 9 · rect 18 · text 219
+sheet 1 says: S1 · ‏35.10 م²
+sheet 1 says: S2 · ‏3.42 م²
+sheet 1 says: S3 · ‏7.92 م²
+sheet 1 says: S4 · ‏19.24 م²
+sheet 1 says: S5 · ‏32.94 م²
+sheet 1 says: S6 · ‏7.20 م²
+sheet 1 says: S7 · ‏3.42 م²
+sheet 1 says: S8 · ‏10.68 م²
+sheet 1 says: S9 · ‏46.80 م²
+sheet 1 says: S11 · ‏2.88 م²
+sheet 1 says: S14 · ‏15.04 م²
+sheet 1 says: S15 · ‏7.20 م²
+sheet 1 says: مخطط الدور الأرضي
+sheet 1 says: مخطط معماري مفاهيمي من النموذج المعتمد
+sheet 1 says: الأبعاد بالمتر، والمساحات بالمتر المربع (م²)
+sheet 1 says: المساحة الصافية والمساحة المحورية (م²)
+sheet 1 says: 35.10 م²
+sheet 1 says: 37.52 م²
+sheet 1 says: 3.42 م²
+sheet 1 says: 4.20 م²
+sheet 1 says: 7.92 م²
+sheet 1 says: 9.20 م²
+sheet 1 says: 19.24 م²
+sheet 1 says: 21.28 م²
+sheet 1 says: 32.94 م²
+sheet 1 says: 35.28 م²
+sheet 1 says: 7.20 م²
+sheet 1 says: 8.40 م²
+sheet 1 says: 10.68 م²
+sheet 1 says: 12.74 م²
+sheet 1 says: 46.80 م²
+sheet 1 says: 49.58 م²
+sheet 1 says: 10.56 م²
+sheet 1 says: 11.96 م²
+sheet 1 says: 2.88 م²
+sheet 1 says: 3.64 م²
+sheet 1 says: 2.24 م²
+sheet 1 says: 5.60 م²
+sheet 1 says: 6.72 م²
+sheet 1 says: 15.04 م²
+sheet 1 says: 16.66 م²
+sheet 1 says: 8.32 م²
+sheet 1 says: 3.60 م²
+sheet 1 says: 4.42 م²
+sheet 1 says: 213.84 م²
+sheet 1 says: 243.20 م²
+sheet 2: circle 3 · path 11 · polygon 10 · rect 18 · text 202
+sheet 2 says: S1 · ‏5.88 م²
+sheet 2 says: S2 · ‏7.28 م²
+sheet 2 says: S3 · ‏21.56 م²
+sheet 2 says: S4 · ‏39.96 م²
+sheet 2 says: S5 · ‏7.28 م²
+sheet 2 says: S6 · ‏5.88 م²
+sheet 2 says: S7 · ‏21.56 م²
+sheet 2 says: S8 · ‏18.72 م²
+sheet 2 says: S9 · ‏23.78 م²
+sheet 2 says: S10 · ‏5.72 م²
+sheet 2 says: S11 · ‏6.60 م²
+sheet 2 says: S13 · ‏2.88 م²
+sheet 2 says: S16 · ‏27.26 م²
+sheet 2 says: مخطط الدور الأول
+sheet 2 says: مخطط معماري مفاهيمي من النموذج المعتمد
+sheet 2 says: الأبعاد بالمتر، والمساحات بالمتر المربع (م²)
+sheet 2 says: المساحة الصافية والمساحة المحورية (م²)
+sheet 2 says: 5.88 م²
+sheet 2 says: 6.90 م²
+sheet 2 says: 7.28 م²
+sheet 2 says: 8.40 م²
+sheet 2 says: 21.56 م²
+sheet 2 says: 23.46 م²
+sheet 2 says: 39.96 م²
+sheet 2 says: 42.56 م²
+sheet 2 says: 18.72 م²
+sheet 2 says: 22.12 م²
+sheet 2 says: 23.78 م²
+sheet 2 says: 25.80 م²
+sheet 2 says: 5.72 م²
+sheet 2 says: 6.72 م²
+sheet 2 says: 6.60 م²
+sheet 2 says: 7.68 م²
+sheet 2 says: 10.56 م²
+sheet 2 says: 11.96 م²
+sheet 2 says: 2.88 م²
+sheet 2 says: 3.64 م²
+sheet 2 says: 2.24 م²
+sheet 2 says: 5.60 م²
+sheet 2 says: 27.26 م²
+sheet 2 says: 29.40 م²
+sheet 2 says: 212.76 م²
+sheet 2 says: 243.20 م²
+sheet 3: circle 2 · path 11 · polygon 9 · rect 8 · text 107
+sheet 3 says: S1 · ‏7.68 م²
+sheet 3 says: S2 · ‏26.88 م²
+sheet 3 says: S3 · ‏4.00 م²
+sheet 3 says: S4 · ‏5.28 م²
+sheet 3 says: مخطط الملحق العلوي
+sheet 3 says: مخطط معماري مفاهيمي من النموذج المعتمد
+sheet 3 says: الأبعاد بالمتر، والمساحات بالمتر المربع (م²)
+sheet 3 says: المساحة الصافية والمساحة المحورية (م²)
+sheet 3 says: 7.68 م²
+sheet 3 says: 9.24 م²
+sheet 3 says: 26.88 م²
+sheet 3 says: 29.00 م²
+sheet 3 says: 4.00 م²
+sheet 3 says: 4.84 م²
+sheet 3 says: 5.28 م²
+sheet 3 says: 6.24 م²
+sheet 3 says: 10.56 م²
+sheet 3 says: 11.96 م²
+sheet 3 says: 2.24 م²
+sheet 3 says: 2.88 م²
+sheet 3 says: 56.64 م²
+sheet 3 says: 68.64 م²

@@ -282,3 +282,11 @@ def row(title, m):
             "max=%8.1f  stall=%8.1f  n=%d"
             % (title, m["heavy_ms"], m["p50"], m["p95"], m["p99"],
                m["max"], m["stall_ms"], m["light_requests"]))
+
+
+def work_here():
+    """A patch that runs the worker pool's work in a thread of this process, so that what a test
+    puts in place of a function is seen by it."""
+    from unittest.mock import patch
+    import acs_cpu_pool as CPU
+    return patch.object(CPU, "_DEFAULT", CPU.CpuPool(executor=CPU.EXEC_THREAD))

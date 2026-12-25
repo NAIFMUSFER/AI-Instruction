@@ -160,7 +160,7 @@ class Paid(unittest.TestCase):
     def setUp(self):
         self.row = {"id": "11111111-1111-4111-8111-111111111111", "project_id": "p", "created_by": "a",
                     "resume_command": {"brief": BRIEF}, "checkpoint": {"cost_cents": 50.0}, "provider_calls": 1}
-        self.store = Mock()
+        self.store = Mock(patience_s=0)
         self.store._request.side_effect = lambda *a, **k: [{"id": self.row["id"]}]
         self.findings = [{"code": "RESIDENTIAL_ACCESS_DISCONNECTED", "room_ref": ["upper", "bedroom_4"],
                           "message": "[upper/bedroom_4] لا يُوصل إليها إلا عبر غرفة نوم"}]

@@ -136,6 +136,71 @@ class Transport(unittest.TestCase):
             with self.assertRaises(outcome):
                 OA._read(httpx.Response(status, text='data: {"type":"response.created"}'), time.monotonic()+1)
 
+    def test_both_services_share_one_list_of_what_was_refused_before_it_started(self):
+        # Audit 25 Dec 2026: an overloaded first service (503) was «may have run», so the design
+        # failed, was counted, and the service with room for it was never asked.
+        self.assertEqual(AT._REFUSED - OA.REFUSED, {403}, "one list; a 403 there is the key's own permission")
+        for status in sorted(OA.REFUSED):
+            for service in (OA, AT):
+                with self.subTest(status=status, service=service.PROVIDER), patch.object(OA, "heard"), \
+                        self.assertRaises(OA.Unavailable):
+                    service._read(httpx.Response(status, text="{}"), time.monotonic() + 1)
+        for status in (500, 502, 504):
+            for service in (OA, AT):
+                with self.assertRaises(OA.Interrupted):
+                    service._read(httpx.Response(status, text="{}"), time.monotonic() + 1)
+        source = Path(OA.__file__).read_text() + Path(AT.__file__).read_text()
+        self.assertEqual(source.count("429, 503, 529"), 2, "the list and what «full» means, no third copy")
+
+    def test_the_owner_is_told_when_a_text_service_refuses_us(self):
+        import acs_admin
+        import acs_alert_notify
+        import acs_logging
+        import acs_workspace_progress as PROGRESS
+        quota = json.dumps({"error": {"type": "insufficient_quota", "message": "private words"}})
+        for status, text, service, code in ((401, "{}", OA, "TEXT_SERVICE_REFUSED"), (402, "{}", OA, "TEXT_SERVICE_REFUSED"),
+                                            (429, quota, OA, "TEXT_SERVICE_REFUSED"), (403, "{}", OA, "TEXT_SERVICE_REFUSED"),
+                                            (401, "{}", AT, "DESIGNER_NOT_CONFIGURED"),
+                                            (402, "{}", AT, "DESIGNER_PROVIDER_CREDIT")):
+            with self.subTest(status=status, service=service.PROVIDER), patch.object(acs_logging, "alert") as told, \
+                    self.assertRaises((OA.Unavailable, OA.Interrupted)):
+                service._read(httpx.Response(status, text=text), time.monotonic() + 1)
+            told.assert_called_once_with(code)
+        for code in ("TEXT_SERVICE_REFUSED", "TEXT_SERVICE_FULL"):
+            self.assertIn(code, acs_alert_notify.EXPLAIN)
+            self.assertIn(code, acs_admin.ALERT_LABELS)
+        OA._FULL.clear()
+        self.addCleanup(OA._FULL.clear)
+        with patch.object(acs_logging, "alert") as told:
+            self.assertEqual([OA.heard("openai", 503, now=t) for t in (0, 700, 710, 720, 730)], [None] * 5,
+                             "a service that is full for a moment passes by itself")
+            self.assertEqual(OA.heard("openai", 429, now=740), "TEXT_SERVICE_FULL")
+        told.assert_called_once_with("TEXT_SERVICE_FULL")
+        # A worker process hands it to the server, whose /health and notice the owner reads.
+        seen = []
+        with patch.object(acs_logging, "alert") as told, PROGRESS.channel(seen.append), self.assertRaises(OA.Unavailable):
+            OA._read(httpx.Response(401, text="{}"), time.monotonic() + 1)
+        told.assert_not_called()
+        self.assertEqual(seen, [{"refused": {"provider": "openai", "status": 401, "kind": ""}}])
+
+    def test_a_request_that_may_have_been_paid_is_never_booked_as_free(self):
+        import acs_api_errors as E
+        records = []
+        import acs_workspace_progress as PROGRESS
+        with patch.object(OA, "enabled", return_value=True), patch.object(OA, "respond", side_effect=OA.Interrupted()), \
+                PROGRESS.channel(records.append, job_id=fixture.JOB), self.assertRaises(E.AcsApiError):
+            U.call_llm("فيلا")
+        [record] = [r["usage"] for r in records if "usage" in r]
+        self.assertIsNone(record["cost_usd"])
+        tel = {"_billed": {}, "outcome_uncertain": True, "model": "claude-sonnet-5"}
+        with PROGRESS.channel(records.append, job_id=fixture.JOB):
+            U._emit_generation_telemetry(tel, "single", model="claude-sonnet-5", success=False)
+        self.assertIsNone(records[-1]["usage"]["cost_usd"], "the other text service is held to the same rule")
+        with PROGRESS.channel(records.append, job_id=fixture.JOB):
+            U._emit_generation_telemetry({"_billed": {}, "model": "claude-sonnet-5"}, "single",
+                                         model="claude-sonnet-5", success=False)
+        self.assertEqual(records[-1]["usage"]["cost_usd"], 0, "refused before it started: nothing to pay")
+
     def test_text_usage(self):
         tel = {"_billed": {}}
         with patch.object(OA, "enabled", return_value=True), patch.object(OA, "respond",
@@ -230,6 +295,8 @@ class Drawings(unittest.TestCase):
             (path / "report.md").write_text("x", encoding="utf-8")
             OD._draw(path)
             self.assertTrue(all((path / n).stat().st_size for n in ("plans.pdf", "plans.dxf", "model.glb")))
+            self.assertLessEqual({"view_%d.png" % n for n in (1, 2, 3)} | {"elevation_%s.png" % s for s in "NESW"},
+                                 {p.name for p in (path / "renders").iterdir()}, "within the memory the server gives")
             import acs_report_facts as FACTS
             summary = FACTS.checks_summary((path / "checks.json").read_bytes())
         [drawn] = [c for c in summary["checks"] if c["module"] == "acs_designer_draw"]
@@ -237,6 +304,33 @@ class Drawings(unittest.TestCase):
                          "the leaf is told; the wide passage is open air already")
         self.assertIn("اكتمال الرسم", FACTS.checks_markdown(summary))
         print("PASS: the plans, the DXF and the model are kept, and the door left out is named")
+
+    def test_outside_pictures_that_cannot_be_drawn_are_said_and_cost_nothing_else(self):
+        # 25 Dec 2026: every design drawn here had lost them without a word.
+        import subprocess
+        import tempfile
+        from test_design_correction import LIVABLE
+        run = subprocess.run
+
+        def cut(command, **more):
+            if command[-1] == "views":
+                (Path(command[2]) / "renders").mkdir()
+                (Path(command[2]) / "renders" / "view_1.png").write_bytes(b"half a picture")
+                raise subprocess.CalledProcessError(1, command)
+            return run(command, **more)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "building.json").write_bytes(OA.encode(LIVABLE))
+            (path / "report.md").write_text("x", encoding="utf-8")
+            with patch.object(OD.subprocess, "run", cut), patch.object(OD.DW, "_warn") as warn:
+                OD._draw(path)
+            self.assertEqual(warn.call_args.args, ("openai_design_views_failed",))
+            self.assertEqual([p.name for p in (path / "renders").glob("view_*")], [])
+            self.assertTrue(all((path / n).stat().st_size for n in ("plans.pdf", "plans.dxf", "model.glb")))
+            [drawn] = [c for c in json.loads((path / "checks.json").read_bytes())["checks"] if c["module"] == "acs_designer_draw"]
+        self.assertEqual((drawn["blocking"], len(drawn["advisory"])), ([], 1))
+        self.assertIn("الصور الخارجية", drawn["advisory"][0])
+        print("PASS: outside pictures that failed are named in the checks, and the rest is delivered")
 
 
 class Design(unittest.IsolatedAsyncioTestCase):
@@ -505,29 +599,9 @@ class Design(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.api.sent, [], "the paid request is not made again elsewhere")
         alert.assert_called_once_with(OD.DW.REPLY_CUT)
         self.assertFalse(OD.DW.counts_as_design(row))
-        self.assertIn(OD.DW.REPLY_CUT, OD.DW.trial_admission()["skip_errors"])
         words = OD.DW.failure_message(OD.DW.REPLY_CUT)
         self.assertIn("حد من جهتنا", words)
         self.assertIn("لم يُحتسب عليك", words)
-
-    def test_a_building_that_never_fits_is_stopped_after_three_paid_tries(self):
-        store = Mock()
-        store._request.return_value = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
-        self.assertEqual(OD.DW.replies_cut(store, fixture.ACTOR), 3)
-        path = store._request.call_args.args[1]
-        for part in ("created_by=eq." + fixture.ACTOR, "error_code=eq.DESIGNER_REPLY_CUT", "created_at=gte."):
-            self.assertIn(part, path)
-        row = {"id": fixture.JOB, "project_id": fixture.PROJECT, "created_by": fixture.ACTOR,
-               "resume_command": {"brief": "عمارة"}, "checkpoint": {}}
-        release = Mock()
-        with patch.object(OD.DW, "design_trial_exempt", return_value=False), \
-                patch.object(OD.DW, "designs_counted", return_value=0), \
-                patch.object(OD.DW, "per_account_limit", return_value=2), patch.object(OA, "respond") as paid:
-            with self.assertRaises(OD.PlanError) as refused:
-                OD.start(store, row, None, release_worker=release)
-        self.assertEqual(refused.exception.code, OD.DW.TOO_LARGE)
-        paid.assert_not_called()
-        release.assert_called_once()
 
     async def test_design_admitted_even_if_plotter_unavailable(self):
         body = json.dumps({"program": {}, "building": json.loads(fixture.VILLA), "report": "مقترح"})

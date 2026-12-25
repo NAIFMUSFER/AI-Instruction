@@ -31,6 +31,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 # Room names are not kept: each room is named by its role, in ACS's own Arabic words. The
 # migration holds the same map.
+from acs_site_features import street_sides
 from acs_storey_names import ROLE_LABELS, UNNAMED
 
 SWITCH = "ACS_DESIGN_REFERENCES"
@@ -339,11 +340,7 @@ def sanitize(model):
     units_n = _num(raw_meta.get("units"))
     if units_n is not None and units_n == int(units_n) and 1 <= units_n <= 1000:
         meta["units"] = int(units_n)
-    streets = []
-    for s in site.get("streets") if isinstance(site.get("streets"), list) else []:
-        side = s if isinstance(s, str) else s.get("side") if isinstance(s, dict) else None
-        if side in SIDES and side not in streets:
-            streets.append(side)
+    streets = street_sides(site)
     out = {"meta": meta, "site": {"w": w, "d": d, "streets": streets}}
     for field, top in (("floor_height", 20), ("wall_h", 100), ("wall_t", 2)):
         v = _pos(model.get(field))

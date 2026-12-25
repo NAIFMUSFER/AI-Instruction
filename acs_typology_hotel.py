@@ -275,7 +275,7 @@ def check(building, options=None):
                         'يُدخل إليه من غرفته وحدها وبنفس unit_id.', 'program', 'MT_HOTEL_CRITERIA', template=t,
                         room=rooms[b], fix='en-suite bathroom opens only into its own room'))
         if guests and i > 0 and not any(C.role(r) == 'linen_room' for r in rooms):
-            out.append(C.finding('HOTEL_NO_LINEN_ROOM', 'advisory', C.floor_name(i) + ' دور نزلاء بلا غرفة بياضات.',
+            out.append(C.finding('HOTEL_NO_LINEN_ROOM', 'advisory', C.floor_name(i, building) + ' دور نزلاء بلا غرفة بياضات.',
                 'practice', 'HOTEL_PRACTICE', template=t, storey=i, fix='add a linen_room on each guest floor'))
         for r in rooms:
             if guests and C.role(r) == 'corridor' and C.min_side(r) < 1.8 - C.EPS:

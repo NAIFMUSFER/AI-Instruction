@@ -18,8 +18,9 @@
 # =============================================================================
 import json
 import math
-from acs_geometry_contract import parapet_spans, wall_edges
+from acs_geometry_contract import lift_thing, parapet_spans, wall_edges
 import acs_room_shape as RS
+import acs_storey_geometry as SG
 import os
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -284,15 +285,13 @@ def _host(opening, walls):
 
 # ------------------------------------------------------- النوى الرأسية --
 _STAIR_WORDS = ("stair", "درج", "سلم")
-_LIFT_WORDS = ("elevator", "lift", "مصعد")
-_LIFT_ROLES = ("elevator", "lift")
 
 
 def _core_kind(obj):
     k = str(obj.get("kind") or obj.get("name") or "").lower()
     if any(w in k for w in _STAIR_WORDS):
         return "STAIR"
-    if any(w in k for w in _LIFT_WORDS):
+    if lift_thing(k):
         return "ELEVATOR_SHAFT"
     return None
 
@@ -337,47 +336,29 @@ def _cores(building, bid, levels):
     return cores
 
 
-def _inside(rc, half):
-    """The rectangle inside the walls drawn on a room's lines; the lines themselves when
-    the walls would leave nothing."""
-    if rc[2] <= 2 * half or rc[3] <= 2 * half:
-        return list(rc)
-    return [round(rc[0] + half, 6), round(rc[1] + half, 6),
-            round(rc[2] - 2 * half, 6), round(rc[3] - 2 * half, 6)]
-
-
 def _lift_room_voids(building, bid, levels):
-    """Final audit 524 (A-1): a lift drawn as a room (role «elevator», no lift object in
-    it) is a shaft too. A storey whose lift room stands on the footprint of a lift room on
-    the storey directly below gets an opening the shaft's clear size, so no floor plate caps
-    the shaft; the roof still covers its top. The plate runs on under the shaft's walls: cut
-    to their centre lines, it left a slot in the outside wall between two storeys of a real
-    hotel (2026-12-23). A lift object keeps its own core above."""
-    half = float(building.get("wall_t") or DEFAULTS["wall_thickness_m"]) / 2.0
-    order = sorted(levels, key=lambda l: l["index"])
-    rooms = {}
-    for lvl in order:
-        for sid, room, i in _rooms_of(building, lvl["template"], bid):
-            if str(room.get("role") or "").lower() not in _LIFT_ROLES:
-                continue
-            if any(_core_kind(o) == "ELEVATOR_SHAFT" for o in (room.get("objects") or []) if isinstance(o, dict)):
-                continue
-            rc = _rect(room)
-            if rc is not None and rc[2] > 0 and rc[3] > 0:
-                rooms.setdefault(lvl["index"], []).append((sid, rc))
-    voids = []
-    for lower, lvl in zip(order, order[1:]):
-        for sid, rc in rooms.get(lvl["index"], []):
-            if not any(all(abs(a - b) <= 0.05 for a, b in zip(rc, low))
-                       for _, low in rooms.get(lower["index"], [])):
-                continue
-            voids.append({"id": "%s.lift_void_%d" % (lvl["id"], len(voids)), "type": "FLOOR_OPENING",
-                          "building_id": bid, "level_id": lvl["id"], "level_index": lvl["index"],
-                          "core_id": "%s.lift_shaft" % sid,
-                          "core_type": "ELEVATOR_SHAFT", "rect": _inside(rc, half),
-                          "footprint_source": "lift_room",
-                          "note": "architectural void only — no structural framing implied"})
-    return voids
+    """Final audit 524 (A-1): a lift drawn as a room (role «elevator», no lift object in it) is a
+    shaft too: acs_storey_geometry.lift_shafts, the one rule of every file. A lift object keeps
+    its own core above."""
+    ids = {}
+
+    def rooms_of(level):
+        out = []
+        for sid, room, _ in _rooms_of(building, level["template"], bid):
+            if not any(_core_kind(o) == "ELEVATOR_SHAFT" for o in (room.get("objects") or []) if isinstance(o, dict)):
+                ids[id(room)] = sid
+                out.append(room)
+        return out
+
+    shafts = SG.lift_shafts({"wall_t": building.get("wall_t"), "levels": levels}, rooms_of)
+    return [{"id": "%s.lift_void_%d" % (lvl["id"], k), "type": "FLOOR_OPENING",
+             "building_id": bid, "level_id": lvl["id"], "level_index": lvl["index"],
+             "core_id": "%s.lift_shaft" % ids[id(room)],
+             "core_type": "ELEVATOR_SHAFT", "rect": list(rect),
+             "footprint_source": "lift_room",
+             "note": "architectural void only — no structural framing implied"}
+            for k, (lvl, room, rect) in enumerate((lvl, room, rect) for lvl in sorted(levels, key=lambda l: l["index"])
+                                                  for room, rect in shafts.get(id(lvl), []))]
 
 
 # ------------------------------------------------------------ التصريف --

@@ -209,6 +209,26 @@ class ClinicRampAndSteps(unittest.TestCase):
         self.assertTrue(verify_ifc_export(self.out / "a.ifc")["ok"])
         print("PASS C-2: the IFC carries two IfcRamp and the two flights of steps as IfcStair on the ground storey")
 
+    def test_a_ground_floor_above_the_site_does_not_lift_its_ramps_twice(self):
+        """The site states its heights itself: with the ground floor at +0.45 the ramp still
+        starts on the ground and ends where it is stated to, as the 3D draws it."""
+        import ifcopenshell
+        import ifcopenshell.geom
+        model = saved("clinic_v1")
+        model["levels"][0]["elevation"] = 0.45
+        settings = ifcopenshell.geom.settings()
+        settings.set("use-world-coords", True)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "a.ifc"
+            ws, rev = approved(model)
+            export_approved_ifc(ws, rev.id, path)
+            f = ifcopenshell.open(str(path))
+            self.assertEqual([round(s.Elevation, 3) for s in f.by_type("IfcBuildingStorey")][0], 0.45)
+            for element in [*f.by_type("IfcRamp"), *(s for s in f.by_type("IfcStair") if s.Name.startswith("درجات"))]:
+                heights = ifcopenshell.geom.create_shape(settings, element).geometry.verts[2::3]
+                self.assertAlmostEqual(min(heights), -0.45, places=3, msg=element.Name)
+                self.assertAlmostEqual(max(heights), 0.0, places=3, msg=element.Name)
+
     def test_the_emergency_exit_is_labelled_on_every_sheet(self):
         svg = ET.fromstring((self.out / "L0.svg").read_text(encoding="utf-8"))
         labels = [t for t in svg.iter(SVG + "text") if (t.text or "") == EXIT]
@@ -250,19 +270,19 @@ class WarehouseDocksExitsAndRoof(unittest.TestCase):
         self.assertEqual(len(hall), 1)
         self.assertAlmostEqual(roofs[hall[0]]["elevation"], 11.95, places=6)
         self.assertEqual(report["elevation_m"], 8.0, "the office keeps its roof at its storey height")
-        self.assertEqual([(l["index"], l["elevation"]) for l in model["levels"]], [(0, 0), (1, 4), (2, 3.15), (3, 3.95), (4, 8.0), (5, 11.95)],
+        self.assertEqual([(l["index"], l["elevation"]) for l in model["levels"]], [(0, 0), (1, 4), (2, 3.15), (3, 4.0), (4, 8.0), (5, 11.95)],
                          "every roof follows every storey, lowest first")
         covered = {r["roof_provenance"]["source_room_id"] for t in roofs for r in model["floors"][t]["rooms"]}
         self.assertNotIn("level_0_lobby_1", covered, "a room under the office storey is not roofed again")
         # The rooms outside the office storey that end below its floor (the 3 m guard house, the
-        # 3.8 m service rooms) are roofed at their own height; they stood open to the sky before.
+        # 3.8 m service rooms) have roofs of their own, the service rooms' level with that floor; they stood open to the sky before.
         self.assertTrue({"level_0_guard_1", "level_0_pump_1", "level_0_ablution_1"} <= covered)
         # The stored V1 (its automatic roof over the office only) gets the hall roof on its next edit.
         stored = copy.deepcopy(model)
         stored["levels"] = [l for l in stored["levels"] if l.get("template") in ("level_0", "level_1", "roof")]
         stored["floors"] = {k: v for k, v in stored["floors"].items() if k in ("level_0", "level_1", "roof")}
         carried = acs_roof.carry_auto_roof(stored, copy.deepcopy(stored))
-        self.assertEqual([l["elevation"] for l in carried["levels"] if l.get("kind") == "roof"], [3.15, 3.95, 8.0, 11.95])
+        self.assertEqual([l["elevation"] for l in carried["levels"] if l.get("kind") == "roof"], [3.15, 4.0, 8.0, 11.95])
         print("PASS W-4: the hall is roofed at +11.95 on its 11.8 m walls, after the office roof; an edit carries it")
 
     def test_the_js_twin_roofs_the_hall_the_same(self):
@@ -309,7 +329,7 @@ class WarehouseDocksExitsAndRoof(unittest.TestCase):
         """Launch round 4: a warehouse PDF had three sheets titled «مخطط السطح (غير مشغول)».
         «(غير مشغول)» is jargon for the owner: a roof sheet is «مخطط السطح». The roofs are
         separate (acs_roof: one roof level per height, here the guard house's at +3.15, the
-        service rooms' at +3.95, the office's at +8.00 and the hall's at +11.95), so each keeps its sheet, numbered lowest first."""
+        service rooms' at +4.00, the office's at +8.00 and the hall's at +11.95), so each keeps its sheet, numbered lowest first."""
         import acs_plan_drafting as D
         from acs_plan_projection import project
         model = acs_roof.with_default_roof(saved("warehouse_v1"))[0]
@@ -325,7 +345,7 @@ class WarehouseDocksExitsAndRoof(unittest.TestCase):
                      if op["op"] == "text"]
             self.assertFalse([t for t in texts if "غير مشغول" in t], "no «غير مشغول» on a sheet")
             titles[level["index"]] = [t for t in texts if t.startswith("مخطط ") and t != "مخطط معماري مفاهيمي من النموذج المعتمد"]
-        self.assertEqual(titles, {0: ["مخطط الدور الأرضي"] * 2, 1: ["مخطط الدور الأول"] * 2,
+        self.assertEqual(titles, {0: ["مخطط الدور الأرضي"] * 2, 1: ["مخطط الدور الأول (المكتب الإداري)"] * 2,
                                   **{2 + i: ["مخطط السطح " + "١٢٣٤"[i]] * 2 for i in range(4)}},
                          "under the drawing and in the title block")
         one_roof = [{"index": 0}, {"index": 1}, {"index": 2, "kind": "roof"}]

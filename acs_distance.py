@@ -16,6 +16,7 @@
 import math
 
 from acs_api_errors import ar_count
+from acs_geometry_contract import lift_thing
 
 STATUSES = ("COMPLETE", "PARTIAL", "NOT_MEASURED", "GEOMETRY_NOT_SUPPORTED", "INVALID_PATH")
 BASES = ("door_geometry", "straight_line_inside_rect", "corridor_centerline",
@@ -173,7 +174,7 @@ def _find_object(room, kind, index_hint=None):
         k = str(o.get("kind") or o.get("name") or "").lower()
         if kind == "stairs" and ("stair" in k or "درج" in k or "سلم" in k):
             return o
-        if kind == "elevator" and ("elevator" in k or "lift" in k or "مصعد" in k):
+        if kind == "elevator" and lift_thing(k):
             return o
     return None
 

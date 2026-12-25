@@ -21,6 +21,19 @@ export function floorLabel(index) {
   if (index < 0) return index === -1 ? 'القبو' : ordinal ? 'القبو ' + ordinal : 'القبو ' + Math.abs(index);
   return ordinal ? 'الدور ' + ordinal : 'الدور ' + index;
 }
+// A storey of a saved version, by the name its sheet is titled with («الميزانين»: its
+// projection's level_name), else by its number.
+export const levelName = (index, projections) =>
+  (Array.isArray(projections) ? projections : []).find(p => p?.level_index === index)?.level_name || floorLabel(index);
+// The Arabic name a design's own file gives a storey, else its number: the twin of
+// acs_storey_names.storey_name (tests/remediation/test_plain_facts.py compares the two).
+export function storeyTitle(level, levels = []) {
+  const said = l => typeof l?.name === 'string' ? l.name.trim().split(/\s+/).join(' ').replace(/^مخطط /, '') : '';
+  const name = said(level), words = name.split(' '), byNumber = floorLabel(level?.index);
+  const counted = words.length === 2 && ['دور', 'الدور', 'قبو', 'القبو'].includes(words[0]) && /^-*\d+$/.test(words[1]);
+  const shared = levels.filter(l => l && l.kind !== 'roof' && said(l) === name).length > 1;
+  return /[\u0621-\u064a]/.test(name) && !counted && !shared && ![name, 'الدور ' + name].includes(byNumber) ? name : byNumber;
+}
 
 const ROLE_WORDS = {
   bedroom: 'غرفة نوم', living: 'صالة', kitchen: 'مطبخ', bathroom: 'دورة مياه', corridor: 'ممر',
@@ -132,7 +145,7 @@ export function planRoomName(projections, template, roomId) {
     if (under) return 'السطح فوق ' + label(primitive(under, null, below));
     return below !== roomId ? 'السطح فوق ' + roomNameFromId(below) : 'السطح';
   }
-  if (owner) return (label(primitive(owner, template, roomId)) || roomNameFromId(roomId)) + ' – ' + floorLabel(owner.level_index);
+  if (owner) return (label(primitive(owner, template, roomId)) || roomNameFromId(roomId)) + ' – ' + levelName(owner.level_index, list);
   return roomNameFromId(roomId);
 }
 
@@ -194,7 +207,7 @@ export function roofName(roof, projections, nameOf = text => String(text || '').
   }
   if (!covered.size) return null;
   const [[storey, first]] = [...covered];
-  if (covered.size === 1 && first.length === storey.primitives.length) return 'سطح ' + floorLabel(storey.level_index);
+  if (covered.size === 1 && first.length === storey.primitives.length) return 'سطح ' + levelName(storey.level_index, projections);
   const rooms = [...covered.values()].flat();
   const big = rooms.reduce((a, b) => (Number(b.space_rect_area_m2) > Number(a.space_rect_area_m2) ? b : a));
   const name = nameOf(big.label);
@@ -220,11 +233,11 @@ export function stairsDrawn(p) {
 }
 export const STAIR_ROW = 'الدرج بين الأدوار';
 const cm = v => String(Math.round(v * 1000) / 10);
-export function stairText(l) {
+export function stairText(l, projections = []) {
   const sizes = [finiteNumber(l.risers) ? l.risers + ' درجة' : null, finiteNumber(l.riser_m) ? 'ارتفاع الدرجة ' + cm(l.riser_m) + ' سم' : null,
     finiteNumber(l.tread_m) ? 'عمقها ' + cm(l.tread_m) + ' سم' : null,
     finiteNumber(l.flight_width_m) ? 'عرض الدرج ' + String(Math.round(l.flight_width_m * 100) / 100) + ' م' : null].filter(Boolean);
-  return 'يصل ' + floorLabel(l.from_level_index) + ' ب' + floorLabel(l.to_level_index) + (sizes.length ? ': ' + sizes.join('، ') : '') + '.'
+  return 'يصل ' + levelName(l.from_level_index, projections) + ' ب' + levelName(l.to_level_index, projections) + (sizes.length ? ': ' + sizes.join('، ') : '') + '.'
     + (l.from_drafting_standards === true ? ' قياساته من معايير الرسم لأن التصميم لم يحددها.' : '')
     + (l.fitted === true ? ' عُدّل عرضه أو عمق درجاته ليتّسع في غرفته.' : '');
 }
