@@ -25,6 +25,7 @@ import acs_room_dimensions as RD
 from acs_plan_bridge import existing_geometry_verifier
 from acs_plan_lock_binding import PlanLockWorkspace
 from acs_plan_projection import project
+import invented_buildings
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 PLANS = {"villa": ("designer/villa_kit.building", "فيلا"),
@@ -41,33 +42,9 @@ WAITING = () if hasattr(ACCESS, "street_level") else ("warehouse", "clinic")
 OPEN = ("pool", "deck", "garden", "yard", "terrace", "porch", "courtyard", "balcony")
 
 
-def office():
-    """An invented office: three rooms, a meeting room, a WC and a store on one corridor, two storeys."""
-    def room(rid, role, rect, *doors):
-        return {"id": rid, "role": role, "name": rid, "walls": "full", "rect": rect, "windows": [], "objects": [],
-                "doors": [{"id": "%s_%d" % (rid, i), "edge": edge, "offset": offset, "width": 1.0, "height": 2.1}
-                          for i, (edge, offset) in enumerate(doors)]}
-
-    def storey(tag, *street):
-        return {"rooms": [
-            room(tag + "_hall", "corridor", [0, 3, 12, 2], ("N", 2), ("N", 6), ("N", 10), ("S", 1.5), ("S", 4),
-                 ("S", 8), *street),
-            room(tag + "_office_1", "office", [0, 0, 4, 3], ("S", 2)),
-            room(tag + "_office_2", "office", [4, 0, 4, 3], ("S", 2)),
-            room(tag + "_office_3", "office", [8, 0, 4, 3], ("S", 2)),
-            room(tag + "_stair", "stairs", [0, 5, 3, 5.5], ("N", 1.5)),
-            room(tag + "_wc", "toilet", [3, 5, 2, 2.5], ("N", 1)),
-            room(tag + "_meeting", "meeting", [5, 5, 7, 5.5], ("N", 3))]}
-
-    return {"site": {"w": 24, "d": 24}, "floor_height": 3.4, "wall_h": 3.4, "wall_t": 0.2, "meta": {"type": "office"},
-            "levels": [{"id": "L0", "index": 0, "name": "الدور الأرضي", "template": "ground", "elevation": 0},
-                       {"id": "L1", "index": 1, "name": "الدور الأول", "template": "upper", "elevation": 3.4}],
-            "floors": {"ground": storey("g", ("W", 1)), "upper": storey("u")}}
-
-
 def load(name):
     if name is None:
-        return office()
+        return invented_buildings.office()
     model = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
     if name.endswith(".building"):
         return AD.normalise_building(model)
