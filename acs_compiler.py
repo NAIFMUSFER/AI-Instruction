@@ -1694,6 +1694,8 @@ def build_site_features(bld, defaults):
                    defaults["site"].get("boundary_wall") is False):
         report["access"] = access
         build_site_boundary(bld, access, ground, plan)
+    elif not access:        # its wall was never decided: the stalls it measures are drawn all the same
+        build_site_boundary(bld, {"walls": [], "height_m": None, "stalls": SITE.drawn_stalls(defaults["site"])}, ground, plan)
     return len(plan)
 
 

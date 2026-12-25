@@ -1539,17 +1539,36 @@ def parking_capacity(building, rules):
     return 0
 
 
+def _car_stalls(building):
+    """The car stalls a plan draws, in its parking rooms and on its land: one count for the
+    review, the sheets and the report (acs_site_features.car_stalls)."""
+    try:
+        from acs_site_features import car_stalls
+        return car_stalls(building)
+    except Exception:
+        return {'drawn': 0, 'usable': 0, 'short': []}
+
+
+def drawn_stalls_words(building):
+    """What a plan draws for cars, in the words of a review note: «موقفان», «4 مواقف أصغر من
+    مقاس الموقف 2.5 × 5.5 م», «لا شيء». A stall drawn too short is short, never absent."""
+    found = _car_stalls(building)
+    drawn, usable, size = found['drawn'], found['usable'], _fmt(STALL_W) + ' × ' + _fmt(STALL_D) + ' م'
+    if not drawn:
+        return 'لا شيء'
+    if usable == drawn:
+        return _stalls_words(drawn)
+    if not usable:
+        return _stalls_words(drawn) + ' أصغر من مقاس الموقف ' + size
+    return _stalls_words(drawn) + '، يصلح منها ' + _stalls_words(usable) + ' (مقاس الموقف ' + size + ')'
+
+
 def _drawn_stalls(building):
-    """The car stalls a plan draws at a usable size, wherever on the plot: its parking
-    rooms and its site's parking surfaces, counted as the brief check counts them.
+    """The car stalls a plan draws at a usable size, wherever on the plot (_car_stalls).
     Launch QA round 2 (P-102, «إطلاق2-مخطط»): «يتسع الارتداد الأمامي لـ 0 فقط» of an
     owner's plan that draws its two stalls beside the house, with «عدد المواقف 2»
     confirmed in the same review."""
-    try:
-        from acs_brief_check import _stalls
-        return int(_stalls(building)[1])
-    except Exception:
-        return 0
+    return int(_car_stalls(building)['usable'])
 
 
 def _distance(a, b):
@@ -1743,11 +1762,13 @@ def check(building, rules):
     elif park.get('required'):
         capacity = max(parking_capacity(building, rules), _drawn_stalls(building))
         if capacity < park['required']:
+            found = _car_stalls(building)
             where = 'الارتداد الأمامي' if park['placement'] == 'front_setback' else 'مواقف الدور الأرضي'
             blocking.append({'code': 'PLOT_PARKING_SHORTFALL', 'severity': 'error',
                              'message': 'المواقف المطلوبة ' + str(park['required']) + ' ويتسع ' + where + ' في هذا المخطط لـ '
                              + str(capacity) + ' فقط' + (' (عمق الارتداد أمام المبنى أقل من ' + _fmt(_stall(rules)[1]) + ' م أو الواجهة لا تكفي)'
-                                                         if park['placement'] == 'front_setback' else '') + '.'})
+                                                         if park['placement'] == 'front_setback' else '')
+                             + ('، والمرسوم ' + drawn_stalls_words(building) if found['drawn'] > found['usable'] else '') + '.'})
     _upper_doors(building, blocking, advisory)
     found = rules.get('villa_units') if rules.get('dwelling') == VILLA_UNITS else None
     frontage = found.get('frontage_m') if isinstance(found, dict) else None
@@ -1796,13 +1817,8 @@ DEFAULT_CODES = frozenset({'PLOT_OUTSIDE_ENVELOPE', 'PLOT_COVERAGE_EXCEEDED', 'P
 
 
 def _site_streets(site):
-    found = []
-    for key in ('streets', 'street_sides', 'street', 'street_side'):
-        value = site.get(key) if isinstance(site, dict) else None
-        for side in (value if isinstance(value, list) else [value]):
-            if isinstance(side, str) and side.strip().upper() in SIDES and side.strip().upper() not in found:
-                found.append(side.strip().upper())
-    return found[:MAX_STREETS]
+    from acs_site_features import street_sides
+    return street_sides(site)[:MAX_STREETS]
 
 
 def site_setbacks(site):
@@ -1817,12 +1833,10 @@ def site_setbacks(site):
 
 
 def _site_street_widths(site, streets):
-    """Per-side widths a model's site states for its side streets (site.street_widths_m)."""
-    given = site.get('street_widths_m') if isinstance(site, dict) else None
-    if not isinstance(given, dict):
-        return {}
-    return {side: given[side] for side in streets[1:]
-            if _num(given.get(side)) and 4 <= given[side] <= 120}
+    """Per-side widths a model's site states for its side streets."""
+    from acs_site_features import street_width
+    widths = {side: street_width(dict(site, street_width_m=None, street_width=None), side) for side in streets[1:]}
+    return {side: width for side, width in widths.items() if _num(width) and 4 <= width <= 120}
 
 
 def _flats_drawn(building):
@@ -1855,7 +1869,7 @@ def _parking_note(building, rows):
     return [{'code': 'PLOT_PARKING_SHORTFALL', 'severity': 'advisory',
              'message': DEFAULT_NOTE + 'تحتاج العمارة ' + stalls(required) + ' للسيارات (موقف ونصف لكل شقة × '
              + flats + '، حسب اشتراطات المباني السكنية لوزارة البلديات والإسكان)، والمرسوم في المخطط '
-             + (stalls(drawn) if drawn else 'لا شيء') + '، فينقص ' + stalls(required - drawn)
+             + drawn_stalls_words(building) + '، فينقص ' + stalls(required - drawn)
              + '. لا يمنع ذلك الاعتماد؛ راجعه مع الأمانة قبل طلب الترخيص.'}]
 
 
@@ -1879,7 +1893,7 @@ def _villa_parking_note(building, rules):
              + ('موقف للفيلا' if base == 1 else 'موقفان للفيلا') + ' وموقف لكل وحدة أخرى: '
              + villa_units_text(found) + ' — ' + DEFAULTS[VILLA]['parking_ref'] + '، والبند 1-4 (11)'
              + ('، و(3) لشقة الملحق' if found.get('annex') else '') + ')، والمرسوم في المخطط '
-             + (stalls(drawn) if drawn else 'لا شيء') + '، فينقص ' + stalls(required - drawn)
+             + drawn_stalls_words(building) + '، فينقص ' + stalls(required - drawn)
              + '. لا يمنع ذلك الاعتماد؛ راجعه مع الأمانة قبل طلب الترخيص.'}]
 
 

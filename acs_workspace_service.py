@@ -2475,9 +2475,7 @@ def add_boundary(store, project_id, actor_id, command):
     layout = site_tools.access_layout(site)
     if not layout.get("walls") or not layout.get("gates"):
         raise PlanError("INVALID_GEOMETRY", "لا يمكن حفظ سور مغلق دون فتحة واضحة على الحد.")
-    streets = site.get("streets")
-    fronts = {str(s.get("side") if isinstance(s, dict) else s).upper()[:1]
-              for s in streets} if isinstance(streets, list) else set()
+    fronts = set(site_tools.street_sides(site))
     for f in features:
         if not isinstance(f, dict) or f.get("kind") not in ("path","walkway","driveway","footpath","truck_court","apron"):
             continue

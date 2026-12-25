@@ -15,6 +15,7 @@
 // stated streets meet at a plot corner, a junction (asphalt, no dashes) and the sidewalk
 // turning the corner. A street runs a few metres on past a corner with no street beside it.
 import * as THREE from 'three';
+import {siteStreets, siteStreetWidth} from '../core/site-streets.mjs';
 
 export const SIDEWALK_M = 2, KERB_M = .15, KERB_STONE_M = .15, FAR_SIDEWALK_M = 1, MIN_CARRIAGEWAY_M = 3;
 export const ASSUMED_STREET_WIDTH_M = 15, LAMP_EVERY_M = 25, RUN_ON_M = 8, DASH_M = 3, GAP_M = 3, LINE_M = .15;
@@ -73,15 +74,7 @@ export function statedStreets({site = null, rules = null, apartment = null} = {}
     return out;
   }
   if (site && typeof site === 'object') {
-    const list = Array.isArray(site.streets) ? site.streets : site.streets != null ? [site.streets] : [];
-    const perSide = site.street_widths_m && typeof site.street_widths_m === 'object' ? site.street_widths_m : null;
-    const shared = width(site.street_width_m) ?? width(site.street_width);
-    list.forEach(item => {
-      const s = side(item && typeof item === 'object' ? item.side ?? item.edge : item);
-      if (!s) return;
-      const own = item && typeof item === 'object' ? width(item.width_m) ?? width(item.width) : null;
-      add(s, width(perSide?.[s]) ?? own ?? (!perSide || !out.length ? shared : null), 'user');
-    });
+    for (const s of siteStreets(site)) add(s, width(siteStreetWidth(site, s)), 'user');
     if (out.length) return out;
   }
   if (apartment && typeof apartment === 'object' && apartment.understanding?.entrance?.source === 'text')

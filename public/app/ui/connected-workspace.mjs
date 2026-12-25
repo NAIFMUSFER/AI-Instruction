@@ -1376,23 +1376,26 @@ const lengthText=v=>typeof v==='number'&&Number.isFinite(v)?String(Math.round(v*
 // site holds outside the building: pools, gardens, decks, paving and gates.
 // Designers write them as site.garden/paths/gates or as site.features.
 const SITE_STYLE={pool:['#cfe6f5','#2b7bb9'],green:['#e2eed6','#8db27a'],deck:['#efe6d6','#b8a27e'],paving:['#ecebe6','#b5b2a8'],parking:['#d9d7cf','#8f8b80'],ramp:['#efe2c8','#8a6a3c'],steps:['#e9dfcf','#6e5a3e']};
+// The stalls a parking surface lists, or their number.
+const stallList=f=>[f.stalls,f.stall_rects].find(v=>Array.isArray(v)&&v.length)||[];
+const statesStalls=f=>stallList(f).length>0||[f.bays,f.stalls,f.spaces,f.count].some(n=>Number.isFinite(n)&&n>0);
 const SITE_STRUCTURE=/canopy|pergola|awning|screen|barrier|seating|مظلة|حاجز|حاجب|جلسة/;
 export function siteFeatures(site,industrial){
   const out=[],text=v=>typeof v==='string'?v.slice(0,60):'';
   const rect=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>0&&r[3]>0?r:null;
   // Mirror acs_site_features._kind. A caption can name a
   // destination without changing a surface.
-  const deck=/deck|terrace|patio|(?:^|[^م])سطح|تراس/,paving=/apron|path|paving|walk|ممر|ممشى|park|موقف|drop[ _-]?off|playground|driveway/;
+  const deck=/deck|terrace|patio|(?:^|[^م])سطح|تراس/,paving=/apron|path|paving|walk|ممر|ممشى|drop[ _-]?off|playground|driveway|park|carport|garage|stall|موقف|مواقف|كراج|جراج/;
   const unsupported=/fountain|tank|cistern|نافور|نوافير|خزان/;
   const garden=/garden|green|lawn|grass|planting|حديق|عشب|زرع/,yard=v=>industrial&&/yard|ساحة|فناء|حوش/.test(v);
   const kindOf=(f,fallback)=>{
-    for(const value of [f.kind,f.role,f.type]){
+    for(const value of [f.kind,f.role,f.type,f.use]){
       if(typeof value!=='string')continue;
       const own=value.toLowerCase();
       if(/gate|بوابة/.test(own)&&(f.edge||(typeof site?.boundary_wall==='boolean'&&rect(f.rect))))return 'gate';
       if(/ramp|منحدر/.test(own))return 'ramp';
       if(/step|stair|درج/.test(own))return 'steps';
-      if(unsupported.test(own)||SITE_STRUCTURE.test(own))return 'undrawn';
+      if(unsupported.test(own)||SITE_STRUCTURE.test(own)&&!statesStalls(f))return 'undrawn';
       if(deck.test(own))return 'deck';
       if(paving.test(own)||/^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$/.test(own.trim()))return 'paving';
       if(garden.test(own))return 'green';
@@ -1402,7 +1405,7 @@ export function siteFeatures(site,industrial){
     const tag=[f.id,f.name].filter(v=>typeof v==='string').join(' ').toLowerCase();
     if(/gate|بوابة/.test(tag)&&f.edge)return 'gate';
     if(deck.test(tag))return 'deck';
-    if(SITE_STRUCTURE.test(tag))return 'undrawn';
+    if(SITE_STRUCTURE.test(tag)&&!statesStalls(f))return 'undrawn';
     if(paving.test(tag))return 'paving';
     if(/pool|مسبح/.test(tag))return 'pool';
     if(/ramp|منحدر/.test(tag))return 'ramp';
@@ -1434,13 +1437,13 @@ function siteParking(site){
     if(!Array.isArray(list))continue;
     for(const f of list){
       if(!f||typeof f!=='object'||Array.isArray(f))continue;
-      const tag=[f.kind,f.type,f.role,f.name,f.id,key].filter(v=>typeof v==='string').join(' ').toLowerCase().replace(/[أإآٱ]/g,'ا').replace(/ـ/g,'');
+      const tag=[f.kind,f.type,f.role,f.use,f.name,f.id,key].filter(v=>typeof v==='string').join(' ').toLowerCase().replace(/[أإآٱ]/g,'ا').replace(/ـ/g,'');
       if(!PARKING_WORDS.test(tag)||NOT_CAR_WORDS.test(tag))continue;
       // Never count the footprint of a parking canopy or footpath as extra stalls.
-      const kind=([f.kind,f.role,f.type].find(v=>typeof v==='string'&&v.trim())||'').trim().toLowerCase();
-      if(!(Array.isArray(f.stalls)&&f.stalls.length)&&![f.bays,f.stalls,f.spaces,f.count].some(n=>Number.isFinite(n)&&n>0)
-          &&(SITE_STRUCTURE.test(kind)||/path|walk|pedestrian|ممر|ممشى/.test(kind)))continue;
-      const own=rect(f.rect),stalls=(Array.isArray(f.stalls)?f.stalls:[]).map(s=>s&&typeof s==='object'&&!Array.isArray(s)?rect(s.rect):rect(s)).filter(Boolean).map(r=>[...r]);
+      const kind=([f.kind,f.role,f.type,f.use].find(v=>typeof v==='string'&&v.trim())||'').trim().toLowerCase();
+      if(!statesStalls(f)&&(SITE_STRUCTURE.test(kind)||/path|walk|pedestrian|ممر|ممشى/.test(kind)
+          ||/^\s*(?:ال)?(?:ممر|ممشى|مدخل)(?!.*و(?:موقف|مواقف))/.test(typeof f.name==='string'?f.name:'')))continue;
+      const own=rect(f.rect),stalls=stallList(f).map(s=>s&&typeof s==='object'&&!Array.isArray(s)?rect(s.rect):rect(s)).filter(Boolean).map(r=>[...r]);
       if(!own&&!stalls.length)continue;
       const bays=['bays','stalls','spaces','count'].map(k=>f[k]).find(v=>Number.isInteger(v)&&v>0)??null;
       out.push({name:text(f.name),rect:own?[...own]:null,stalls,bays});

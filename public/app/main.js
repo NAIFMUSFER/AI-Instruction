@@ -12,6 +12,8 @@ import './core/plan-review-packet.mjs';
 /* The delivered files' checks (receipt, hashes, model JSON), shared by the account and the studio (owner 2026-12-17). */
 import './core/approved-files.mjs';
 import './core/plan-labels.mjs';
+/* The streets a design records, one reading for the account's page and every viewer. */
+import './core/site-streets.mjs';
 /* Room sizes are clear between the wall faces unless said centreline (owner 2026-12-01). */
 import './core/room-shape.mjs';
 import './core/room-dimensions.mjs';

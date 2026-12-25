@@ -81,7 +81,7 @@ def _core(prefix):
 def flats():
     """Two storeys of flats over a car park at street level: the cars stand under the building."""
     g = _core("g_")
-    g.update(_rooms(room("cars_w", "مواقف السكان", "parking", (2, 4, 10, 12), walls="none"),
+    g.update(_rooms(room("cars_w", "مواقف السكان", "parking", (2, 4, 10, 12), walls="none", stalls=4),
                     room("cars_e", "مواقف الضيوف", "parking", (17, 4, 10, 12), walls="none")))
     connect(g, "g_lobby", "cars_w", 1.0)
     connect(g, "g_lobby", "cars_e", 1.0)
@@ -103,7 +103,7 @@ def flats():
     connect(up, "t_power", "e_bed")
     finish(up, skip_windows={"t_stairs", "t_lift", "t_power", "w_bath", "e_bath"})
     site = {"w": 29.0, "d": 24.0, "streets": [{"side": "S", "width": 20.0}], "features": [
-        {"id": "p1", "kind": "parking", "name": "مواقف الزوار", "rect": [2, 18, 10, 5], "bays": 4}]}
+        {"id": "p1", "kind": "parking", "name": "مواقف الزوار", "rect": [2, 18, 10, 5.5], "bays": 4}]}
     return _building("apartment", site, [(0, "الدور الأرضي", "ground"), (1, "الدور الأول", "typical"), (2, "الدور الثاني", "typical")],
                      {"ground": g, "typical": up})
 
@@ -126,8 +126,8 @@ def _shed(kind, hall, role):
         {"id": "yard", "kind": "paving", "name": "ساحة الشاحنات", "rect": [4, 26, 28, 8]},
         {"id": "truck", "kind": "parking", "name": "انتظار شاحنات", "rect": [4, 35, 9, 4.5], "bays": 2, "for": "trucks"},
         {"id": "drive", "kind": "driveway", "name": "ممر دخول الشاحنات", "rect": [33, 26, 6, 18]},
-        {"id": "cars", "kind": "parking", "name": "مواقف سيارات الموظفين", "rect": [6, 40, 15, 5], "bays": 6},
-        {"id": "accessible", "kind": "parking", "name": "موقف لذوي الإعاقة", "rect": [24, 40, 3.6, 5]},
+        {"id": "cars", "kind": "parking", "name": "مواقف سيارات الموظفين", "rect": [6, 40, 15, 5.5], "bays": 6},
+        {"id": "accessible", "kind": "parking", "name": "موقف لذوي الإعاقة", "rect": [24, 40, 3.6, 5.5]},
         {"id": "short", "kind": "parking", "name": "موقف قصير", "rect": [28, 40, 2.5, 4]}]}
     return _building(kind, site, [(0, "الدور الأرضي", "ground")], {"ground": g}, wall_h=4.0, floor_height=4.5)
 

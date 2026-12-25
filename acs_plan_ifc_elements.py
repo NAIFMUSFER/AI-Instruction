@@ -791,7 +791,10 @@ def site_geometry(site, industrial=False) -> dict:
         if isinstance(site, dict) and (site.get("boundary_wall") is True or
                                       (site.get("boundary_wall") is False and SITE.parking(site))):
             problems.append("PLOT_SIZE_MISSING")
-        return empty
+        # A plan whose wall was never decided still carries the stalls it measures.
+        layout = {"walls": [], "height_m": None, "gates": [], "stalls": SITE.drawn_stalls(site)}
+        if problems or not layout["stalls"]:
+            return empty
     if problems:
         return empty
     walls = layout["walls"]

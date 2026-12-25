@@ -11,6 +11,7 @@
 // description, the alternatives) closes the studio there, so the member sees where it went.
 import {attachPhotoreal} from './photoreal.mjs';
 import {designOrigin,readyDraft} from './design-status.mjs';
+import {siteStreets} from '../core/site-streets.mjs';
 
 export const SECTIONS=[['review','المراجعة'],['versions','النسخ'],['approve','الاعتماد'],['edit','تعديل بالكتابة'],['files','الملفات'],['photo','صورة واقعية']];
 // The workspace's parts each section holds while the studio is open: [id or .class, ancestor moved].
@@ -59,7 +60,7 @@ const find=([key,up])=>{const n=key.startsWith('.')?document.querySelector('#des
 // Only suggest openings where a measured arrival actually meets a stated
 // street. Contiguous parking stalls share one clear opening. Keep gaps.
 export function arrivalOpenings(site){
-  const sides=new Set((Array.isArray(site.streets)?site.streets:[]).map(v=>String(v?.side||v).toUpperCase()[0]));
+  const sides=new Set(siteStreets(site));
   const parts=[];
   for(const f of site.features||[]){
     if(!Array.isArray(f?.rect)||f.rect.length!==4||!f.rect.every(Number.isFinite))continue;
@@ -109,7 +110,7 @@ function boundaryEditor(model,revision,workspace){
   el('strong','سور الأرض والبوابات',header);
   const close=field('button',header,'إغلاق');close.onclick=()=>dialog.close();
   const sides={N:'الشمال',S:'الجنوب',E:'الشرق',W:'الغرب'};
-  const street=(Array.isArray(site.streets)?site.streets:[]).map(v=>String(v?.side||v).toUpperCase()[0]).find(s=>Object.hasOwn(sides,s));
+  const street=siteStreets(site)[0];
   el('p','أرض '+w+' × '+d+' م. السور داخل حدودها بسماكة ٢٠ سم. راجع القيم المقترحة ومسارات الدخول قبل الحفظ.',dialog);
   const canvas=el('canvas',null,dialog);canvas.width=780;canvas.height=468;
   Object.assign(canvas.style,{width:'100%',height:'auto',background:'#f5f3ed',borderRadius:'12px'});

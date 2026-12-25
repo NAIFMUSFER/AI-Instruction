@@ -142,9 +142,8 @@ def _floor_rooms(model, template):
 
 
 def _street_sides(model):
-    site = model.get("site") if isinstance(model.get("site"), dict) else {}
-    streets = site.get("streets")
-    return [s for s in streets if s in RS.EDGES] if isinstance(streets, list) else []
+    from acs_site_features import street_sides
+    return street_sides(model.get("site"))
 
 
 def _blocking(model, brief, requirements):

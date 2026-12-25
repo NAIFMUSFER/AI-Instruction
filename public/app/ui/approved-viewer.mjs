@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {drawAtScale,frameBounds} from '../render/frame-bounds.mjs';
 import {arabicDigits,floorLabel as storeyName,roofName,roomNameFromId} from '../core/plan-labels.mjs';
+import {siteStreets} from '../core/site-streets.mjs';
 export {frameBounds};
 import {attachAlbumViews} from './album-views.mjs';
 import {eyeLevelFrame,streetFront} from './album-views.mjs';
@@ -103,7 +104,7 @@ export const STREET_FRONT={N:'nz',S:'pz',W:'nx',E:'px'};
 // then a street assumption that is not a corner plot's other street.
 export function streetSides(site,assumptions,streets=null){
   const sides=list=>[...new Set((Array.isArray(list)?list:[]).map(s=>String(s).trim().toUpperCase()).filter(s=>Object.hasOwn(STREET_FRONT,s)))];
-  const stated=sides(site?.streets);
+  const stated=siteStreets(site);
   if(stated.length)return stated;
   const plot=sides(streets);
   if(plot.length)return plot;
@@ -1097,7 +1098,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       const over=greens.filter(g=>g.box.max.y>row.box.max.y+.001&&meets(g.box,row.box));if(!over.length)continue;
       const y=Math.max(...over.map(g=>g.box.max.y));overlays.push({kind:row.feature.kind==='deck'?'wood_deck':'paving',box:[row.box.min.x,y,row.box.min.z,row.box.max.x,y+.01,row.box.max.z]});
     }
-    const streets=Array.isArray(statedSite?.streets)?statedSite.streets:[];
+    const streets=siteStreets(statedSite);
     for(const row of siteRows){
       if(measuredStalls.size)break;
       const f=stated.get(row.feature?.id);if(!f||!(f.kind==='parking'||/parking|موقف/i.test(String(f.role||''))))continue;
@@ -2147,9 +2148,7 @@ export function designerPlan(building,levels=[],bounds=null){
   const inRoom=(px,pz)=>rooms.some(({rect:[x,z,w,d]})=>px>x&&px<x+w&&pz>z&&pz<z+d);
   // The street the design states is the front (as in the approved viewer); else the side
   // with the most outside door width.
-  // (The designer writes a street as "N" or as {"side":"N",…}.)
-  const streets=(Array.isArray(building.site?.streets)?building.site.streets:[]).map(s=>s&&typeof s==='object'?s.side??s.edge:s);
-  let front=streetFront({streets:streetSides({streets},building.meta?.assumptions)});
+  let front=streetFront({streets:streetSides(building.site,building.meta?.assumptions)});
   if(!front){
     const width=new Map();
     for(const door of doors){const out=wayIn([door],inRoom,null);if(out){const key=Math.round(out.n.x)+','+Math.round(out.n.z);width.set(key,(width.get(key)||0)+door.width);}}

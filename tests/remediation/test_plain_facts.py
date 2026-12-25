@@ -7,6 +7,7 @@ Run: ACS_ENV=test PYTHONPATH=.:tests/remediation python3 tests/remediation/test_
 """
 import copy
 import json
+import re
 import subprocess
 import sys
 import unittest
@@ -16,9 +17,14 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests/remediation")]
 
 import acs_bim as BIM  # noqa: E402
+import acs_brief_check as BC  # noqa: E402
+import acs_brief_judge as J  # noqa: E402
 import acs_designer_draw as DD  # noqa: E402
 import acs_plan_drafting as D  # noqa: E402
+import acs_plot_rules as P  # noqa: E402
 import acs_report_facts as RF  # noqa: E402
+import acs_shape_apply as SA  # noqa: E402
+import acs_site_features as SITE  # noqa: E402
 import facts_buildings as FB  # noqa: E402
 from acs_plan_lock_binding import PlanLockWorkspace  # noqa: E402
 from acs_plan_projection import project  # noqa: E402
@@ -102,6 +108,137 @@ class OutdoorsAndBuiltArea(unittest.TestCase):
         rows = dict(RF.summary_rows(FB.flats()))
         self.assertIn("منها مواقف السيارات وممراتها في الدور الأرضي", rows)
         self.assertNotIn("منها مواقف السيارات وممراتها في الدور الأول", rows)
+
+
+def parked(model):
+    """[(the label, the surface's name)] of the car stalls on the ground sheet."""
+    return [(f["parking_label"], f["name"]) for f in ((sheets(model)[0].get("site") or {}).get("features") or [])
+            if f.get("parking_label")]
+
+
+def said_stalls(label, before):
+    """How many stalls a label of the sheet stands for: «6 مواقف», «موقفان», «موقف 7»."""
+    if label.startswith(D.PARKING_WORD):
+        return {"موقفان": 2}.get(label, 1)
+    return int(re.match(r"\d+", label).group())
+
+
+class CarStalls(unittest.TestCase):
+    # On the land of the shed: six staff stalls, one for a disabled driver and one 4 m long; two truck bays.
+    def test_a_truck_bay_and_a_driveway_keep_their_own_names(self):
+        for make in (FB.warehouse, FB.factory):
+            model = make()
+            self.assertEqual([name for _, name in parked(model)], ["مواقف سيارات الموظفين", "موقف لذوي الإعاقة", "موقف قصير"])
+            labels = {f["name"]: f["label"] for f in sheets(model)[0]["site"]["features"]}
+            self.assertEqual(labels["انتظار شاحنات"], "انتظار شاحنات")
+            self.assertEqual(labels["ممر دخول الشاحنات"], "ممر دخول الشاحنات")
+
+    def test_the_stalls_are_numbered_through_the_land(self):
+        self.assertEqual([label for label, _ in parked(FB.warehouse())], ["6 مواقف", "موقف 7", "موقف 8"])
+
+    def test_every_output_counts_the_same_stalls(self):
+        for kind, land, building in (("warehouse", 8, 0), ("factory", 8, 0), ("flats", 4, 4), ("l_plate", 4, 0), ("home", 0, 3)):
+            with self.subTest(kind=kind):
+                model = FB.KINDS[kind]()
+                rows, judged = dict(RF.summary_rows(model)), J.facts(model)
+                told = lambda row: int((re.match(r"\d+", rows.get(row) or "0") or re.match("0", "0")).group())
+                self.assertEqual((told("المواقف على الأرض"), told("المواقف داخل المبنى")), (land, building))
+                self.assertEqual(sum(said_stalls(label, 0) for label, _ in parked(model)), land)
+                self.assertEqual("عدد المواقف على الأرض: %d" % land in judged, bool(land))
+                self.assertEqual("عدد المواقف داخل المبنى: %d" % building in judged, bool(building))
+                self.assertGreaterEqual(BC._stalls(model)[0], land + building)
+
+    def test_a_car_park_not_divided_into_stalls_is_told_by_its_area(self):
+        # cars_e is 10 x 12 m with no stall drawn or stated: no count is made up for it.
+        self.assertEqual(dict(RF.summary_rows(FB.flats()))["المواقف داخل المبنى"], "4، ومساحة وقوف 120 م² غير مقسمة إلى مواقف")
+
+    def test_stalls_drawn_too_short_are_not_said_to_be_missing(self):
+        self.assertEqual(P.drawn_stalls_words(FB.warehouse()), "8 مواقف، يصلح منها 7 مواقف (مقاس الموقف 2.5 × 5.5 م)")
+        self.assertEqual(P.drawn_stalls_words(FB.mezzanine()), "لا شيء")
+        canopy = SITE.stall_count({"stalls": [], "bays": None, "rect": [12, 1, 5.2, 5.3]})      # two cars wide, short
+        self.assertEqual((canopy["drawn"], canopy["usable"], canopy["short"]), (2, 0, [(5.2, 5.3)]))
+        flats = FB.flats()
+        flats["floors"]["ground"]["rooms"] = [r for r in flats["floors"]["ground"]["rooms"] if r["role"] != "parking"]
+        flats["site"]["features"] = [{"id": "p%d" % i, "kind": "parking", "name": "موقف", "rect": [2 + 3 * i, 18, 3, 4.9]}
+                                     for i in range(4)]
+        self.assertEqual(BC._stalls(flats)[:2], (4, 0))
+        self.assertEqual(P.drawn_stalls_words(flats), "4 مواقف أصغر من مقاس الموقف 2.5 × 5.5 م")
+        note = P._parking_note(flats, [{"id": "u", "metric": "unit_count", "expected": 4}])[0]["message"]
+        self.assertIn("والمرسوم في المخطط 4 مواقف أصغر من مقاس الموقف", note)
+        self.assertNotIn("لا شيء", note)
+
+    def test_the_site_check_counts_the_stalls_the_brief_check_counts(self):
+        land = {"w": 20.0, "d": 24.0}
+        two = [{"id": "p%d" % i, "kind": "parking", "name": "موقف", "rect": [2.0 + 3 * i, 18, 3, 5.5]} for i in range(2)]
+        one = {"id": "p", "kind": "parking", "name": "مواقف السيارات", "rect": [2, 18, 6, 5.5], "bays": 2}
+        codes = lambda features, brief="فيلا مع موقفين للسيارات", **model: [
+            f["code"] for f in SITE.access_findings(dict(land, features=features), brief, model=model or None)]
+        self.assertNotIn("SITE_STALL_COUNT", codes(two))
+        self.assertNotIn("SITE_STALL_COUNT", codes([one]))
+        self.assertIn("SITE_STALL_COUNT", codes(two, "فيلا مع 3 مواقف"))
+        self.assertIn("SITE_STALL_COUNT", codes([one], "فيلا مع 3 مواقف"))
+        self.assertIn("SITE_STALL_COUNT", codes(two + [dict(two[0], id="again")]), "a stall on another is no stall")
+        # The stalls under the building count too.
+        flats = FB.flats()
+        self.assertNotIn("SITE_STALL_COUNT", [f["code"] for f in SITE.access_findings(
+            flats["site"], "عمارة مع 8 مواقف", model=flats)])
+
+    def test_measured_stalls_are_drawn_whether_or_not_the_wall_was_decided(self):
+        model = FB.l_plate()
+        model["site"]["features"][0]["stalls"] = [[16 + 2.5 * i, 18, 2.5, 5] for i in range(4)]
+        self.assertNotIn("boundary_wall", model["site"])
+        self.assertEqual(len(sheets(model)[0]["site"]["access"]["stalls"]), 4)
+
+    def test_a_car_park_is_paved_and_named_whatever_word_the_design_uses(self):
+        for item in ({"kind": "garage", "name": "كراج"}, {"kind": "carport", "name": "مظلة سيارتين", "bays": 2},
+                     {"name": "مواقف الزوار"}, {"kind": "paving", "use": "parking", "name": "ساحة أمامية"}):
+            plan = SITE.site_plan({"w": 20, "d": 20, "features": [dict(item, id="a", rect=[1, 1, 6, 5.5])]})
+            self.assertEqual([(f["kind"], f.get("parking")) for f in plan], [("paving", True)], item)
+        for item in ({"kind": "paving", "name": "ممر المواقف"}, {"kind": "driveway", "name": "مدخل المواقف"},
+                     {"kind": "parking", "name": "مواقف الشاحنات"}):
+            site = {"w": 20, "d": 20, "features": [dict(item, id="a", rect=[1, 1, 6, 5.5])]}
+            self.assertEqual((SITE.parking(site), SITE.site_plan(site)[0].get("parking")), ([], None), item)
+
+
+class StreetSides(unittest.TestCase):
+    # Every way a design has written the streets of its land.
+    WAYS = ({"streets": ["N"], "street_width_m": 15}, {"streets": [{"side": "N", "width": 15}]},
+            {"streets": [{"edge": "north", "width_m": 15}]}, {"street": "N", "street_width": 15}, {"street_side": "n", "street_width_m": 15},
+            {"street_sides": ["N"], "street_widths_m": {"N": 15}})
+
+    def test_every_reader_finds_the_street_however_it_is_written(self):
+        for way in self.WAYS:
+            with self.subTest(way=way):
+                model = FB.home()
+                for key in ("streets", "street_width_m"):
+                    model["site"].pop(key, None)
+                model["site"].update(way)
+                design = DD.Design(copy.deepcopy(model))
+                self.assertEqual((design.streets(), design.street_width("N")), (["N"], 15.0))
+                self.assertEqual(P._site_streets(model["site"]), ["N"])
+                self.assertEqual(SA._street_sides(model), ["N"])
+                self.assertEqual(BC._street(model, "فيلا"), "N")
+                self.assertIn("الشوارع: الشمال، وعرض شارع الشمال 15 م", J.facts(model))
+                self.assertEqual(BC.setback_sides({"metric": "stated_setback_m", "side": "front"}, model), ["N"])
+
+    def test_a_word_that_is_no_side_is_no_street(self):
+        for value in ("none", "نعم", ["no"], [None], 4, {"side": "?"}):
+            self.assertEqual(SITE.street_sides({"streets": value}), [], value)
+
+    def test_the_page_finds_the_same_streets(self):
+        script = ("import {siteStreets} from './public/app/core/site-streets.mjs';"
+                  "import {statedStreets} from './public/app/render/street-band.mjs';"
+                  "import {streetSides} from './public/app/ui/approved-viewer.mjs';"
+                  "import {arrivalOpenings} from './public/app/ui/member-studio-panel.mjs';"
+                  "import fs from 'node:fs';const sites=JSON.parse(fs.readFileSync(0,'utf8'));"
+                  "process.stdout.write(JSON.stringify(sites.map(site=>({own:siteStreets(site),"
+                  "band:statedStreets({site}).map(s=>[s.side,s.width]),front:streetSides(site,[]),"
+                  "gates:arrivalOpenings({...site,w:20,d:20,features:[{kind:'driveway',rect:[2,0,4,6]}]}).length}))));")
+        page = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps(self.WAYS), capture_output=True,
+                              text=True, cwd=ROOT, timeout=60)
+        self.assertEqual(page.returncode, 0, page.stderr[-800:])
+        for way, found in zip(self.WAYS, json.loads(page.stdout)):
+            self.assertEqual(found, {"own": ["N"], "band": [["N", 15]], "front": ["N"], "gates": 1}, way)
 
 
 if __name__ == "__main__":

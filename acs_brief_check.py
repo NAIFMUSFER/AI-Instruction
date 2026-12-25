@@ -23,7 +23,7 @@ import math
 import re
 from pathlib import Path
 
-from acs_site_features import NOT_CAR_WORDS, PARKING_WORDS
+from acs_site_features import car_stalls, street_sides
 from acs_api_errors import ar_count
 
 # Everyday Saudi words for rooms, counts and capacity (G-33, G-04): «مشب»، «مغاسل»، «مطبخ
@@ -4837,9 +4837,8 @@ def _street(model, brief):
     for word, side in (("شمال", "N"), ("جنوب", "S"), ("شرق", "E"), ("غرب", "W")):
         if re.search(r"شارع[^.\n]{0,40}?(?:من\s+)?(?:جهه\s+)?(?:ال)?" + word, text):
             return side
-    site = model.get("site") if isinstance(model.get("site"), dict) else {}
-    streets = site.get("streets")
-    if isinstance(streets, list) and streets and streets[0] in ("N", "S", "E", "W"):
+    streets = street_sides(model.get("site"))
+    if streets:
         return streets[0]
     meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
     street = meta.get("street")
@@ -4957,55 +4956,10 @@ def _site_items(model):
     return out
 
 
-# One vocabulary of car parking for rooms and the site (acs_site_features.parking).
-_PARKING_WORDS, _NOT_CAR = PARKING_WORDS, NOT_CAR_WORDS
-
-
 def _stalls(model):
-    """(stalls drawn, stalls of a usable size, the short ones' sizes): STALL_W x
-    STALL_D of acs_plot_rules is the smallest stall counted (#11). Stall lines
-    drawn inside a paved parking surface (a carport) count by the surface when it
-    holds them at that size: the lines mark the bays, the paving is what a car
-    uses (launch QA 2026-12-02, V-1: two 3.0 x 5.4 bays in a 6.2 x 5.6 carport)."""
-    from acs_plot_rules import STALL_D, STALL_W
-    drawn, usable, short = 0, 0, []
-
-    def fit(rect):
-        w, d = sorted(rect[2:])
-        return max(math.floor((w + LENGTH_TOL) / STALL_W) * math.floor((d + LENGTH_TOL) / STALL_D),
-                   math.floor((d + LENGTH_TOL) / STALL_W) * math.floor((w + LENGTH_TOL) / STALL_D))
-
-    def area(rect, bays=None):
-        nonlocal drawn, usable
-        room = fit(rect)
-        want = bays if bays else max(1, room)          # the stalls this surface stands for
-        drawn += want
-        usable += min(room, want)
-        if room < want:
-            short.append(tuple(sorted(rect[2:])))
-
-    for _, room in _rooms(model):
-        tag = " ".join(str(room.get(k) or "") for k in ("role", "name", "id")).lower()
-        if _PARKING_WORDS.search(plain(tag)) and not _NOT_CAR.search(plain(tag)):
-            bays = next((room[k] for k in ("bays", "stalls", "spaces") if type(room.get(k)) is int), None)
-            area(_rect(room), bays)
-    # The site's parking surfaces and their stalls, as acs_site_features reads them
-    # for the plan too (launch QA 2026-12-02, V-1: a carport's stalls [x, z, w, d]
-    # were not read, so «لا توجد مواقف مرسومة» blocked a villa that drew them).
-    from acs_site_features import parking
-    for surface in parking(model.get("site")):
-        stalls = surface["stalls"]
-        if not stalls:
-            if surface["rect"]:
-                area(surface["rect"], surface["bays"])
-            continue
-        lines = sum(min(1, fit(stall)) for stall in stalls)
-        paved = min(len(stalls), fit(surface["rect"])) if surface["rect"] else 0
-        drawn += len(stalls)
-        usable += max(lines, paved)
-        if max(lines, paved) < len(stalls):
-            short += [tuple(sorted(stall[2:])) for stall in stalls if not fit(stall)]
-    return drawn, usable, short
+    """(stalls drawn, stalls of a usable size, the short ones' sizes), as every output counts them."""
+    found = car_stalls(model)
+    return found["drawn"], found["usable"], found["short"]
 
 
 def _pools(model):

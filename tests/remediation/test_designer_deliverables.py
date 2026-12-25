@@ -306,7 +306,8 @@ class ReportFacts(unittest.TestCase):
             return [{"id": unit + "_b", "name": "غرفة نوم", "role": "bedroom", "unit_id": unit, "rect": [x, 0, w, 4]},
                     {"id": unit + "_k", "name": "مطبخ", "role": "kitchen", "unit_id": unit, "rect": [x, 4, w, 4]}]
         rooms = flat("A", 0, 5) + flat("B", 5, 6)
-        building = {"wall_t": 0.2, "site": {"w": 20, "d": 25, "features": [{"kind": "parking", "bays": 3}, {"kind": "parking"}]},
+        building = {"wall_t": 0.2, "site": {"w": 20, "d": 25, "features": [{"kind": "parking", "bays": 3, "rect": [1, 18, 7.5, 5.5]},
+                                                              {"kind": "parking", "rect": [9, 18, 2.5, 5.5]}]},
                     "levels": [{"index": 0, "template": "g", "name": "الأرضي"}, {"index": 1, "template": "t", "name": "الأول"},
                                {"index": 2, "template": "t", "name": "الثاني"}],
                     "floors": {"g": {"rooms": rooms + [{"id": "p", "name": "فناء", "role": "courtyard", "rect": [11, 0, 5, 8]}]},

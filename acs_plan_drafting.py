@@ -2173,7 +2173,7 @@ def _site(model: dict, level: dict, surface_roles=()):
         plan.append(surface)
     skipped = [{"site_item": row["kind"], "id": row["id"], "name": row["name"], "reason": row["reason"]}
                for row in not_drawn]
-    access = SITE.access_layout(site)
+    access = SITE.access_layout(site) or {"stalls": SITE.drawn_stalls(site)}
     if not plan and not gates and not access.get("stalls"):
         return None, skipped
     plan = _site_paint_order(plan)
@@ -2182,8 +2182,10 @@ def _site(model: dict, level: dict, surface_roles=()):
         return (f["rect"][0], f["rect"][1], f["rect"][0] + f["rect"][2], f["rect"][1] + f["rect"][3])
 
     pools = [box(f) for f in plan if f["kind"] == "pool"]
-    features = []
-    bays = [f for f in plan if f.get("parking")]
+    def stalls(f):
+        return f.get("bays", 1) if f.get("parking") and not f.get("undivided") else 0
+
+    features, parked, all_stalls = [], 0, sum(stalls(f) for f in plan)
     for index, f in enumerate(plan):
         x, z, w, d = f["rect"]
         own = (x, z, x + w, z + d)
@@ -2198,7 +2200,10 @@ def _site(model: dict, level: dict, surface_roles=()):
         elif f["kind"] in SITE.ACCESS_KINDS:
             label = _access_label(f)
         else:
-            label = f["name"] if f["kind"] != "paving" else ""
+            # What trucks and cars drive on is named, so that a truck bay is not read as car
+            # parking; other paving is not.
+            wheels = SITE.NOT_CAR_WORDS.search(("%s %s" % (f["name"], f["id"])).lower())
+            label = f["name"] if f["kind"] != "paving" or wheels and min(w, d) >= 3 else ""
         # The name goes beside a pool, and beside any surface painted over this one.
         over = [box(g) for g in plan[index + 1:] if g["kind"] != "pool"]
         band = _site_label_band(f["rect"], over if f["kind"] == "pool" else pools + over)
@@ -2221,10 +2226,13 @@ def _site(model: dict, level: dict, surface_roles=()):
                 entry["label_vertical"] = True
                 entry["label_fit_h_m"] = _q(band[3] - band[1])
         if f.get("parking"):
-            # A parking bay is named «موقف» (numbered when the plot has several);
+            # A stall is «موقف», numbered through the land when it has several; a surface of
+            # several says how many, and one not divided into stalls keeps its own name.
             # plan_ops fits the name inside the bay, clear of every other lettering.
-            entry["parking_label"] = (parking_words(f["bays"]) if f.get("bays") else
-                                      "%s %d" % (PARKING_WORD, bays.index(f) + 1) if len(bays) > 1 else PARKING_WORD)
+            parked += stalls(f)
+            entry["parking_label"] = (f["name"] or "مواقف السيارات" if f.get("undivided") else
+                                      parking_words(f["bays"]) if f.get("bays") else
+                                      PARKING_WORD if all_stalls == 1 else "%s %d" % (PARKING_WORD, parked))
         features.append(entry)
     return {"features": features,
             **({"access": access} if access.get("walls") or access.get("stalls") else {}),

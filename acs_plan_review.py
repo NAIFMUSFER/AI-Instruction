@@ -506,14 +506,14 @@ def land_axis(model: dict, metric: str, value, expected, most=False) -> str:
     ``value(axis)``: what the plan holds there; ``most``: a smaller one holds too."""
     own, other = ("w", "d") if "_width_" in metric else ("d", "w")
     site = model.get("site")
-    streets = site.get("streets") if isinstance(site, dict) else None
+    from acs_site_features import street_sides
 
     def miss(axis):
         found = value(axis)
         if not (_number(found) and _number(expected)):
             return math.inf
         return max(0.0, found - expected) if most else abs(found - expected)
-    beside = isinstance(streets, list) and any(s in ("E", "W") for s in streets)
+    beside = any(side in ("E", "W") for side in street_sides(site))
     return other if beside and miss(other) < miss(own) else own
 
 

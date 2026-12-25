@@ -44,6 +44,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import acs_geometry_contract as GC  # noqa: E402  (beside this file: the sandbox mounts them)
 import acs_report_facts as RF  # noqa: E402
+from acs_site_features import access_layout, car_stalls, drawn_stalls, ground_level, site_features, stalls_said, street_sides, street_width  # noqa: E402
 
 VERSION = 2
 OUTPUTS = "/mnt/session/outputs"
@@ -560,15 +561,14 @@ class Design:
         # Earlier edits saved gardens, paths and gates alongside "features".
         # Preserve the original records for other consumers of building.json.
         self.access = None
+        self.stalls = drawn_stalls(site)
         if any(site.get(key) for key in ("garden", "paths", "gates")):
-            from acs_site_features import site_features
             self.features += site_features({key: site.get(key) for key in ("garden", "paths")})
             self.features += [dict(g, kind="gate") for g in site.get("gates") or [] if isinstance(g, dict)]
         if self.plot and (site.get("boundary_wall") is False or
                           (site.get("boundary_wall") is True and site.get("boundary_wall_h") is not None)):
             # The checker, compiler and approval sheets already use this
             # contract. The drawing kit must make the exact same openings.
-            from acs_site_features import access_layout
             self.access = access_layout(site)
             self.features = [dict(f, kind=f.get("kind") or f.get("role") or f.get("type"))
                              for f in self.features if f.get("kind") != "boundary_wall"]
@@ -577,7 +577,6 @@ class Design:
             l["index"] >= 0 for l in self.levels) else 0.0) - 0.15
         # The yard the site states lower (a raised loading dock, a floor reached by steps).
         if self.site.get("ground_level_m") is not None:
-            from acs_site_features import ground_level
             self.ground = min(self.ground, ground_level(self.site) or 0.0)
 
     def floor(self, level):
@@ -616,31 +615,11 @@ class Design:
 
     def streets(self):
         """The plot sides a street runs along, as stated: ["N", ...]."""
-        found = []
-        for value in (self.site.get("streets"), self.site.get("street")):
-            for item in value if isinstance(value, list) else [value]:
-                side = item.get("side") if isinstance(item, dict) else item
-                if isinstance(side, str) and side.strip().upper()[:1] in EDGES and side.strip().upper()[:1] not in found:
-                    found.append(side.strip().upper()[:1])
-        return found
+        return street_sides(self.site)
 
     def street_width(self, edge):
-        """The stated width of the street on one side, or None.
-
-        site.street_widths_m names each street's own width; site.street_width_m is
-        then the front (first) street's. A site without street_widths_m keeps the
-        old meaning: one street_width_m for every street it lists."""
-        own = self.site.get("street_widths_m")
-        if isinstance(own, dict) and _f(own.get(edge)):
-            return _f(own.get(edge))
-        for value in (self.site.get("streets"), self.site.get("street")):
-            for item in value if isinstance(value, list) else [value]:
-                if (isinstance(item, dict) and str(item.get("side") or "").strip().upper()[:1] == edge
-                        and _f(item.get("width_m"), _f(item.get("width")))):
-                    return _f(item.get("width_m"), _f(item.get("width")))
-        if isinstance(own, dict) and self.streets()[:1] != [edge]:
-            return None
-        return _f(self.site.get("street_width_m"), _f(self.site.get("street_width")))
+        """The stated width of the street on one side, or None."""
+        return street_width(self.site, edge)
 
     def setbacks(self):
         value = self.site.get("setbacks_m") if isinstance(self.site.get("setbacks_m"), dict) else self.site.get("setbacks")
@@ -1849,9 +1828,9 @@ def site_sheet(design, number):
                     "%s %s" % ({"N": "شمال", "S": "جنوب", "E": "شرق", "W": "غرب"}[e], _m(v)) for e, v in backs.items()) + " م.")
         sheet.dimension(P(plot[0], plot[3] + grow["S"]), P(plot[2], plot[3] + grow["S"]), -8.0, _m(plot[2] - plot[0]))
         sheet.dimension(P(plot[0] - grow["W"], plot[1]), P(plot[0] - grow["W"], plot[3]), -8.0, _m(plot[3] - plot[1]))
+        for x, z, w, depth in d.stalls:
+            sheet.box(x, z, x + w, z + depth, edge=GREY, lw=.24, z=5)
         if d.access:
-            for x, z, w, depth in d.access["stalls"]:
-                sheet.box(x, z, x + w, z + depth, edge=GREY, lw=.24, z=5)
             for wall in d.access["walls"]:
                 x, z, w, depth = wall["rect"]
                 sheet.box(x, z, x + w, z + depth, fill=INK, edge="none", z=6)
@@ -1860,8 +1839,6 @@ def site_sheet(design, number):
                                    _m(d.access["height_m"]))
             elif d.site.get("boundary_wall") is True:
                 sheet.notes.append("لم يُرسم السور. راجع ارتفاعه ومواضع البوابات وعروضها.")
-            if d.access["stalls"]:
-                sheet.notes.append("عدد المواقف ذات الأبعاد المحددة %d." % len(d.access["stalls"]))
             if 0 < len(d.access["gates"]) <= 10:
                 sides = {"N": "شمال", "S": "جنوب", "W": "غرب", "E": "شرق"}
                 for i, g in enumerate(d.access["gates"], 1):
@@ -1881,6 +1858,9 @@ def site_sheet(design, number):
         sheet.arrow(tail, tip, lw=0.35, color=RED, z=8)
         sheet.text(tail[0] + out[0] * 1.0, tail[1] - out[1] * 2.2 + (2.2 if out[1] == 0 else 0.0), "المدخل", cap=1.8,
                    color=RED, bold=True, back=True)
+    parked = stalls_said(car_stalls({"site": d.site}))
+    if parked:
+        sheet.notes.append("المواقف على الأرض: " + parked + ".")
     sheet.notes += ["الأبعاد بالمتر. الخط المنقّط حد الأرض، والخطوط المتقطعة داخل المبنى حدود الأدوار العليا."]
     sheet.finish()
     return sheet
@@ -2846,13 +2826,13 @@ def write_dxf(design, path):
         label = _text(feature.get("name") or feature.get("label") or "", 40)
         if label and kind != "line":
             text(site, label, sum(q[0] for q in points) / len(points), sum(q[1] for q in points) / len(points), 0.3, "A-SITE")
+    for layer, rects, colour in (("A-SITE-WALL", [w["rect"] for w in d.access["walls"]] if d.access else [], 7),
+                                 ("A-SITE-PARKING", d.stalls, 8)):
+        if rects:
+            doc.layers.add(layer, color=colour)
+            for x, z, w, depth in rects:
+                loop(site, x, z, x + w, z + depth, layer)
     if d.access:
-        for layer, rects, colour in (("A-SITE-WALL", [w["rect"] for w in d.access["walls"]], 7),
-                                      ("A-SITE-PARKING", d.access["stalls"], 8)):
-            if rects:
-                doc.layers.add(layer, color=colour)
-                for x, z, w, depth in rects:
-                    loop(site, x, z, x + w, z + depth, layer)
         if d.access["gates"]:
             doc.layers.add("A-SITE-GATE", color=1)
             for (x0, z0), (x1, z1) in _site_openings(d):

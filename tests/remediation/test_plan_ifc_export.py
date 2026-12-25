@@ -272,7 +272,7 @@ class ApprovedIfcExportTests(unittest.TestCase):
                 changed["ifc_manifest_hash"] = X.digest(changed["ifc_manifest"])
                 self.assertCode("ARTIFACT_CHANGED", lambda: X.verify_ifc_export(out, changed))
 
-    def test_open_site_can_have_markings_but_a_legacy_height_never_enables_site_export(self):
+    def test_measured_stalls_are_marked_and_a_legacy_height_never_draws_a_wall(self):
         model = measured_site_model()
         model["site"]["features"] = model["site"]["features"][-1:]
         with tempfile.TemporaryDirectory() as td:
@@ -287,11 +287,10 @@ class ApprovedIfcExportTests(unittest.TestCase):
                 self.assertTrue(X.verify_ifc_export(out)["ok"])
                 self.assertNotIn("BOUNDARY_WALL", out.read_text())
                 self.assertNotIn("ACS_BoundaryOpenings", out.read_text())
-                if mode == "open":
-                    self.assertEqual(receipt["ifc_elements"]["parking_stall_marking_count"], 2)
-                else:
-                    self.assertFalse(set(X.SITE_COUNTS).intersection(receipt["ifc_elements"]))
-                    self.assertNotIn("PARKING_STALL_MARKING", out.read_text())
+                # 25 Dec 2026: the sheet drew the stalls and the model left them out only because
+                # nobody had said whether the land has a wall.
+                self.assertEqual({key: receipt["ifc_elements"][key] for key in X.SITE_COUNTS},
+                                 {"boundary_wall_segment_count": 0, "gate_gap_count": 0, "parking_stall_marking_count": 2})
 
     def test_incomplete_or_ambiguous_site_is_reported_and_never_filled_in(self):
         import acs_plan_ifc_elements as elements

@@ -49,7 +49,8 @@ import sys
 import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import acs_geometry_contract as GC  # noqa: E402  (beside this file: the sandbox mounts both)
+import acs_geometry_contract as GC  # noqa: E402  (beside this file: the sandbox mounts them)
+from acs_site_features import car_stalls, stalls_said  # noqa: E402
 
 STAIR_ROLES = frozenset({"stairs", "stair", "staircase", "stairwell", "fire_stair", "escape_stair"})
 LIFT_ROLES = frozenset({"elevator", "lift", "service_elevator", "freight_elevator", "service_lift"})
@@ -618,11 +619,10 @@ def summary_rows(building):
         rows.append(("عدد الشقق", str(count)))
         rows += [("المساحة الصافية لكل شقة في %s" % name.replace("|", "/"),
                   "، ".join("%s م²" % _m(a) for a in areas)) for name, areas in units]
-    stalls = sum(f["bays"] if type(f.get("bays")) is int and f["bays"] > 0 else 1
-                 for f in site.get("features") or [] if isinstance(f, dict) and f.get("kind") == "parking") \
-        if isinstance(site.get("features"), list) else 0
-    if stalls:
-        rows.append(("المواقف على الأرض", str(stalls)))
+    for where, indoors in (("على الأرض", False), ("داخل المبنى", True)):
+        said = stalls_said(car_stalls(building, indoors))
+        if said:
+            rows.append(("المواقف " + where, said))
     return rows
 
 

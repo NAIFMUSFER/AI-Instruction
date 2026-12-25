@@ -19,7 +19,12 @@ import re
 _GATE = re.compile(r"gate|بوابة")
 _DECK = re.compile(r"deck|terrace|patio|(?:^|[^م])سطح|تراس")   # «سطح المسبح» is the deck, not the pool
 _POOL = re.compile(r"pool|مسبح")
-_PAVING = re.compile(r"apron|path|paving|walk|ممر|ممشى|park|موقف|drop[ _-]?off|playground|driveway")
+# The words of a car park, and those of a parking place that is not a car's: the trucks', a
+# forklift's, a charger, the lane or driveway between the stalls. One pair for the site and
+# for the rooms, read by the review, the sheets, the report and the page.
+PARKING_WORDS = re.compile(r"park|carport|garage|stall|موقف|مواقف|كراج|جراج")
+NOT_CAR_WORDS = re.compile(r"شاحن|truck|lorry|رافع|forklift|charg|شحن|انتظار|aisle|drive|lane")
+_PAVING = re.compile(r"apron|path|paving|walk|ممر|ممشى|drop[ _-]?off|playground|driveway|" + PARKING_WORDS.pattern)
 # Paved industrial surfaces are neither planting nor car parking.
 _PAVED_ACCESS = re.compile(r"^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$")
 # An apron is the paved apron before a door, and an industrial building's yard is a
@@ -29,9 +34,6 @@ _YARD = re.compile(r"yard|ساحة|فناء|حوش")
 # Structures and furniture do not describe the surface underneath them. A
 # separate deck or parking record at these coordinates keeps its own finish.
 _NON_SURFACE = re.compile(r"canopy|pergola|awning|screen|barrier|seating|مظلة|حاجز|حاجب|جلسة")
-# A paved surface that is a car parking bay (owner journey J3-9: the sheets drew the
-# two bays as plain paving). Read from the same words, for the sheets' «موقف» label.
-_PARKING = re.compile(r"park|garage|carport|موقف|مواقف|كراج|جراج")
 PARKING_BAY_KEYS = ("bays", "stalls", "spaces", "count")   # a stated number of bays in one surface
 # Launch test 2026-12-02 (C-2): the clinic's «منحدر ذوي الإعاقة» (kind "ramp") and
 # «درجات المدخل» (kind "steps") fell to the green fallback, so the approved 3D, the
@@ -46,6 +48,7 @@ _STEPS = re.compile(r"step|stair|درج")
 _UNDRAWN = re.compile(r"fountain|tank|cistern|نافور|نوافير|خزان")
 _GARDEN_OWN = re.compile(r"garden|green|lawn|grass|planting|حديق|عشب|زرع")
 UNDRAWN = "undrawn"
+OWN_KEYS = ("kind", "role", "type", "use")     # where an item says what it is, before its id and name
 
 SURFACE_KINDS = ("pool", "green", "deck", "paving")
 ACCESS_KINDS = ("ramp", "steps")   # a way up from the ground to a floor or landing
@@ -92,7 +95,7 @@ def _kind(item: dict, fallback: str, measured=False, industrial=False) -> str:
     # A path can lead to a pool, a deck or a gate. Its destination is not
     # what it is. Use the first recognised declaration before ids or captions.
     edge = _js_truthy(item.get("edge"))
-    for key in ("kind", "role", "type"):
+    for key in OWN_KEYS:
         value = item.get(key)
         if not isinstance(value, str):
             continue
@@ -103,7 +106,7 @@ def _kind(item: dict, fallback: str, measured=False, industrial=False) -> str:
             return "ramp"
         if _STEPS.search(own):
             return "steps"
-        if _UNDRAWN.search(own) or _NON_SURFACE.search(own):
+        if _UNDRAWN.search(own) or (_NON_SURFACE.search(own) and not _states_stalls(item)):
             return UNDRAWN
         if _DECK.search(own):
             return "deck"
@@ -120,7 +123,7 @@ def _kind(item: dict, fallback: str, measured=False, industrial=False) -> str:
         return "gate"
     if _DECK.search(tag):
         return "deck"
-    if _NON_SURFACE.search(tag):
+    if _NON_SURFACE.search(tag) and not _states_stalls(item):
         return UNDRAWN
     if _PAVING.search(tag):
         return "paving"
@@ -144,17 +147,28 @@ def is_industrial(model) -> bool:
     return str(meta.get("type") or "").strip().lower() in INDUSTRIAL_TYPES
 
 
+def _stall_list(item):
+    """The stalls an item lists (``stalls``, or ``stall_rects`` beside their number)."""
+    return next((item[k] for k in ("stalls", "stall_rects") if isinstance(item.get(k), list) and item[k]), [])
+
+
+def _states_stalls(item) -> bool:
+    """True when the item lists its stalls or states their number."""
+    return bool(_stall_list(item)) or any(_js_finite(item.get(k)) and item[k] > 0 for k in PARKING_BAY_KEYS)
+
+
 def _parking_reference(item):
     """A canopy above parked cars or a walk to them is not a stall itself.
     Preserve any explicit stall geometry or stated bay count for review."""
-    own = next((item[k].strip().lower() for k in ("kind", "role", "type")
+    own = next((item[k].strip().lower() for k in OWN_KEYS
                 if isinstance(item.get(k), str) and item[k].strip()), "")
     if _PAVED_ACCESS.search(own):
         return True  # Never label a traffic lane as a bay (also excluded by NOT_CAR_WORDS).
-    if ((isinstance(item.get("stalls"), list) and item["stalls"])
-            or any(_js_finite(item.get(k)) and item[k] > 0 for k in PARKING_BAY_KEYS)):
+    if _states_stalls(item):
         return False
-    return bool(_NON_SURFACE.search(own) or re.search(r"path|walk|pedestrian|ممر|ممشى", own))
+    name = item["name"] if isinstance(item.get("name"), str) else ""
+    return bool(_NON_SURFACE.search(own) or re.search(r"path|walk|pedestrian|ممر|ممشى", own)
+                or re.match(r"\s*(?:ال)?(?:ممر|ممشى|مدخل)(?!.*و(?:موقف|مواقف))", name))
 
 
 def _gate(item) -> dict:
@@ -217,6 +231,54 @@ def site_features(site, industrial=False) -> list:
     building is one (is_industrial), so its yard is paved.
     """
     return [record for record, _ in _items(site, industrial=industrial) if record["kind"] != UNDRAWN]
+
+
+_SIDE_WORDS = {"NORTH": "N", "SOUTH": "S", "EAST": "E", "WEST": "W", **{side: side for side in DIRECTIONS}}
+
+
+def _side(value):
+    """N, S, E or W of a stated side: «S», «south», «S (15 m)»; None for anything else."""
+    word = re.match(r"\s*([A-Za-z]+)", value) if isinstance(value, str) else None
+    return _SIDE_WORDS.get(word[1].upper()) if word else None
+
+
+def _street_items(site) -> list:
+    """[(side, the item that states it)] of the streets a site records, first stated first."""
+    out, site = [], site if isinstance(site, dict) else {}
+    for key in ("streets", "street_sides", "street", "street_side"):
+        value = site.get(key)
+        for item in value if isinstance(value, list) else [value]:
+            side = _side((item.get("side") or item.get("edge")) if isinstance(item, dict) else item)
+            if side and side not in [known for known, _ in out]:
+                out.append((side, item))
+    return out
+
+
+def street_sides(site) -> list:
+    """The sides of the plot a street runs along, ["N", ...], the front one first. A designer
+    writes them as letters, as {side, width} or as one street: until 25 Dec 2026 each reader took
+    some of these, and a street on the drawings was «غير محددة في التصميم» in the review."""
+    return [side for side, _ in _street_items(site)]
+
+
+def street_width(site, side):
+    """The stated width of the street on one side in metres, or None: its own
+    (street_widths_m, or beside its side), else the front street's street_width_m, which
+    without street_widths_m stands for every street of the site."""
+    def number(value):
+        return float(value) if _js_finite(value) and value > 0 else None
+
+    site = site if isinstance(site, dict) else {}
+    each = site.get("street_widths_m") if isinstance(site.get("street_widths_m"), dict) else None
+    items = dict(_street_items(site))
+    if each and number(each.get(side)):
+        return number(each[side])
+    item = items.get(side)
+    if isinstance(item, dict) and (number(item.get("width_m")) or number(item.get("width"))):
+        return number(item.get("width_m")) or number(item.get("width"))
+    if each is not None and list(items)[:1] != [side]:
+        return None
+    return number(site.get("street_width_m")) or number(site.get("street_width"))
 
 
 def plot_size(site):
@@ -448,15 +510,14 @@ def survey(site, ids=False, industrial=False):
         used.add(node_id)
         entry = {"kind": kind, "id": node_id, "source_id": _js_text(raw), "name": record["name"],
                  "rect": [x, z, rw, rd]}
-        if kind == "paving" and isinstance(source, dict) and not _parking_reference(source) and _PARKING.search(" ".join(
-                v for v in (source.get("kind"), source.get("role"), source.get("id"), source.get("name"))
-                if isinstance(v, str)).lower()):
+        cars = _car_surface(source, "") if kind == "paving" and isinstance(source, dict) else None
+        if cars:
             entry["parking"] = True
-            bays = next((source[k] for k in PARKING_BAY_KEYS if type(source.get(k)) is int), None)
-            if bays is None and isinstance(source.get("stalls"), list):
-                bays = len([s for s in source["stalls"] if _stall_rect(s)])      # its stalls, drawn one by one
-            if bays is not None and 2 <= bays <= 200:
-                entry["bays"] = bays
+            count = stall_count(cars)
+            if count["undivided"]:
+                entry["undivided"] = True
+            elif 2 <= count["drawn"] <= 200:
+                entry["bays"] = count["drawn"]
         if kind in ACCESS_KINDS:
             _access(entry, source if isinstance(source, dict) else {}, site)
         elif isinstance(source, dict):
@@ -499,22 +560,21 @@ def site_gates(site) -> list:
     return survey(site)[1]
 
 
-# ── car parking on the site (launch QA 2026-12-02, V-1) ───────────────────────
+# ── car parking (launch QA 2026-12-02, V-1) ───────────────────────────────────
 # The villa «إطلاق-فيلا» drew «موقف مظلل لسيارتين» as a site feature (kind paving,
 # a canopy and two stalls [x, z, w, d] of 3.0 x 5.4): the review said no parking
 # was drawn and blocked approval for good (it read stalls as objects only), and
-# the plan drew an unlabelled grey box. One reading, for the review
-# (acs_brief_check) and the page (siteParking() in connected-workspace.mjs, its
-# twin rule for rule): every item of any list in the site whose words say car
-# parking, and its stalls, or the number of bays it states.
-PARKING_WORDS = re.compile(r"park|carport|garage|stall|موقف|مواقف|كراج|جراج")
-NOT_CAR_WORDS = re.compile(r"شاحن|truck|lorry|رافع|forklift|charg|شحن|انتظار|aisle|drive|lane")
+# the plan drew an unlabelled grey box. One reading of what a car parks on and one
+# count of it, for the review, the sheets, the report, the 3D, the IFC and the page
+# (siteParking() in connected-workspace.mjs, its twin rule for rule): until 25 Dec 2026
+# five counts disagreed, and a truck bay or a driveway was numbered as a car stall.
 _FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ـ": None})
+STALL_TOL_M = 0.05                 # a stall this much short of the size is that size
 
 
 def _words(item: dict, key: str) -> str:
     """The item's own words and its list's name, lower case, one alef."""
-    parts = [item.get(k) for k in ("kind", "type", "role", "name", "id")] + [key]
+    parts = [item.get(k) for k in (*OWN_KEYS, "name", "id")] + [key]
     return " ".join(v for v in parts if isinstance(v, str)).lower().translate(_FOLD)
 
 
@@ -523,35 +583,96 @@ def _stall_rect(stall):
     return _rect(stall.get("rect")) if isinstance(stall, dict) else _rect(stall)
 
 
+def _car_surface(item: dict, key: str):
+    """{name, rect, stalls: [[x, z, w, d], ...], bays} when ``item`` is where cars park, else
+    None: its words say car parking (not trucks, forklifts, charging, a driveway or the walk
+    between the stalls) and it has a usable rect or stall. ``stalls`` are the stalls drawn in
+    it; ``bays`` the number it states (bays, stalls, spaces or count), else None."""
+    tag = _words(item, key)
+    if not PARKING_WORDS.search(tag) or NOT_CAR_WORDS.search(tag) or _parking_reference(item):
+        return None
+    rect = _rect(item.get("rect"))
+    stalls = [list(r) for r in (_stall_rect(s) for s in _stall_list(item)) if r]
+    if rect is None and not stalls:
+        return None
+    bays = next((int(item[k]) for k in PARKING_BAY_KEYS if _js_finite(item.get(k)) and item[k] > 0
+                 and float(item[k]).is_integer()), None)      # Number.isInteger(v) && v > 0
+    return {"name": _js_text(item.get("name")), "rect": list(rect) if rect else None, "stalls": stalls, "bays": bays}
+
+
 def parking(site) -> list:
-    """[{name, rect, stalls: [[x, z, w, d], ...], bays}] for each car parking
-    surface on the site: an item of any list of ``site`` (features, garden,
-    paths, parking ...) whose kind, type, role, name, id or list name says car
-    parking (not trucks, forklifts or charging), with a usable rect. ``stalls``
-    are the stalls drawn in it (a list item [x, z, w, d], or {rect}); ``bays``
-    the number of bays it states (bays, stalls, spaces or count), else None."""
+    """The car parking surfaces of the site (_car_surface): an item of any list of ``site``
+    (features, garden, paths, parking ...) whose words, or its list's name, say so."""
     out = []
-    if not isinstance(site, dict):
-        return out
-    for key, value in site.items():
-        if not isinstance(value, list) or not isinstance(key, str):
-            continue
-        for item in value:
-            if not isinstance(item, dict):
-                continue
-            tag = _words(item, key)
-            if not PARKING_WORDS.search(tag) or NOT_CAR_WORDS.search(tag) or _parking_reference(item):
-                continue
-            rect = _rect(item.get("rect"))
-            listed = item.get("stalls") if isinstance(item.get("stalls"), list) else []
-            stalls = [list(r) for r in (_stall_rect(s) for s in listed) if r]
-            if rect is None and not stalls:
-                continue
-            bays = next((int(item[k]) for k in PARKING_BAY_KEYS if _js_finite(item.get(k)) and item[k] > 0
-                         and float(item[k]).is_integer()), None)      # Number.isInteger(v) && v > 0
-            out.append({"name": _js_text(item.get("name")), "rect": list(rect) if rect else None,
-                        "stalls": stalls, "bays": bays})
+    for key, value in site.items() if isinstance(site, dict) else ():
+        if isinstance(value, list) and isinstance(key, str):
+            out += [found for item in value if isinstance(item, dict) for found in [_car_surface(item, key)] if found]
     return out
+
+
+def stall_count(surface) -> dict:
+    """{drawn, usable, short, undivided} of one parking surface: the stalls drawn in it, else
+    the number it states, else what its size holds. ``usable``: those of the size a
+    car needs (acs_plot_rules.STALL_W x STALL_D); ``short``: the sizes of the others. Stall
+    lines drawn inside a paved surface count by the surface when it holds them at that size:
+    the lines mark the bays, the paving is what a car uses (V-1: two 3.0 x 5.4 bays in a
+    6.2 x 5.6 carport). ``undivided``: a car park of several rows with no stall drawn or stated,
+    whose ``drawn`` is only what its size holds, so no output prints it as a count."""
+    from acs_plot_rules import STALL_D, STALL_W
+
+    def fit(rect):
+        """(stalls, rows) the rectangle holds, laid the better way."""
+        w, d = rect[2] + STALL_TOL_M, rect[3] + STALL_TOL_M
+        ways = [(math.floor(a / STALL_W) * math.floor(b / STALL_D), math.floor(b / STALL_D)) for a, b in ((w, d), (d, w))]
+        return max(ways, key=lambda way: (way[0], -way[1]))
+
+    stalls, rect, bays = surface["stalls"], surface["rect"], surface["bays"]
+    if stalls:
+        usable = max(sum(min(1, fit(stall)[0]) for stall in stalls), min(len(stalls), fit(rect)[0]) if rect else 0)
+        return {"drawn": len(stalls), "usable": usable, "undivided": False,
+                "short": [tuple(sorted(s[2:])) for s in stalls if not fit(s)[0]] if usable < len(stalls) else []}
+    room, rows = fit(rect)
+    # Two stall widths whichever way it is read is a place for two cars, though short for them.
+    drawn = bays or max(1, room, math.floor((min(rect[2:]) + STALL_TOL_M) / STALL_W))
+    return {"drawn": drawn, "usable": min(room, drawn), "undivided": not bays and rows > 1,
+            "short": [tuple(sorted(rect[2:]))] if room < drawn else []}
+
+
+def car_stalls(model, indoors=None) -> dict:
+    """{drawn, usable, short, counted, undivided_m2} of a building's car stalls, on its land and
+    in its parking rooms (``indoors`` True or False: only those inside it, or only the others).
+    ``counted`` leaves out the car parks not divided into stalls, whose area is ``undivided_m2``."""
+    import acs_geometry_contract as GC
+    model = model if isinstance(model, dict) else {}
+    found = [(False, surface) for surface in parking(model.get("site"))]
+    floors = model["floors"] if isinstance(model.get("floors"), dict) else {}
+    for level in model["levels"] if isinstance(model.get("levels"), list) else []:
+        template = level.get("template") if isinstance(level, dict) and level.get("kind") != "roof" else None
+        floor = floors.get(template) if isinstance(template, str) else None
+        above = GC.rooms_above(model, level) if isinstance(floor, dict) else []
+        for room in (floor.get("rooms") if isinstance(floor, dict) else None) or []:
+            surface = _car_surface(room, "") if isinstance(room, dict) and _rect(room.get("rect")) else None
+            if surface:
+                found.append((not GC.exterior_space(room, level.get("index"), above), surface))
+    out = {"drawn": 0, "usable": 0, "short": [], "counted": 0, "undivided_m2": 0.0}
+    for inside, surface in found:
+        if indoors is not None and inside is not indoors:
+            continue
+        count = stall_count(surface)
+        for key in ("drawn", "usable", "short"):
+            out[key] += count[key]
+        if count["undivided"]:
+            out["undivided_m2"] += surface["rect"][2] * surface["rect"][3]
+        else:
+            out["counted"] += count["drawn"]
+    return out
+
+
+def stalls_said(count) -> str:
+    """A count of car_stalls as a table cell: «6»، «4، ومساحة وقوف 120 م² غير مقسمة إلى مواقف», "" for none."""
+    area = "مساحة وقوف %s م² غير مقسمة إلى مواقف" % ("%.2f" % count["undivided_m2"]).rstrip("0").rstrip(".") \
+        if count["undivided_m2"] else ""
+    return "، و".join(part for part in (str(count["counted"]) if count["counted"] else "", area) if part)
 
 
 def site_not_drawn(site) -> list:
@@ -574,6 +695,43 @@ def _overlap(a, b):
     return all(min(a[i]+a[i+2], b[i]+b[i+2])-max(a[i], b[i]) > ACCESS_TOLERANCE_M for i in (0, 1))
 
 
+def _stall_boxes(surface):
+    """The measured stalls of a parking surface: those drawn in it, or itself when it is one."""
+    return surface["stalls"] or ([surface["rect"]] if surface["rect"] and surface["bays"] == 1 else [])
+
+
+def _measured_stalls(site, size, walls=()):
+    """([rect], [problem codes]): the stalls that stand on the plot, in their surface and clear of each other."""
+    stalls, faults = [], []
+    for row in parking(site):
+        boxes = _stall_boxes(row)
+        if row["bays"] and len(boxes) != row["bays"]:
+            faults.append("STALL_NOT_MEASURED")
+        for box in boxes:
+            if len(stalls) >= 200:
+                faults.append("STALL_LIMIT")
+                break
+            lot = row["rect"] or [0., 0., *size]
+            if any(box[i] < max(0., lot[i])-.000001 or
+                   box[i]+box[i+2] > min(size[i], lot[i]+lot[i+2])+.000001 for i in (0,1)):
+                faults.append("STALL_OUTSIDE")
+            elif any(_overlap(box, other) for other in [*stalls, *(wall["rect"] for wall in walls)]):
+                faults.append("STALL_OVERLAP")
+            else:
+                stalls.append(box)
+    return stalls, faults
+
+
+def drawn_stalls(site) -> list:
+    """The stall lines of the sheets, the 3D and the IFC: access_layout's, and on a plan whose
+    boundary wall was never decided the stalls it measures, when every one of them stands clear."""
+    layout, size = access_layout(site), plot_size(site)
+    if layout or not size:
+        return layout.get("stalls", [])
+    stalls, faults = _measured_stalls(site, size)
+    return [] if set(faults) - {"STALL_NOT_MEASURED"} else stalls
+
+
 def access_layout(site, *, review=False):
     """One derived, read-only geometry for the review, drawings and compiler.
     Only measured stalls and gate openings count. A count is not a set of coordinates.
@@ -588,7 +746,7 @@ def access_layout(site, *, review=False):
     height = site.get("boundary_wall_h")
     declared = site.get("boundary_wall")
     requested = declared is True
-    problems, walls, gates, stalls = [], [], [], []
+    problems, walls, gates = [], [], []
     by_side = {side: [] for side in DIRECTIONS}
     def problem(code):
         if code not in problems:
@@ -636,24 +794,9 @@ def access_layout(site, *, review=False):
                                 [0. if side == "W" else w-t, at, t, a-at])
                         walls.append({"edge": side, "rect": rect})
                     at = b
-    for row in parking(site):
-        boxes = row["stalls"] or ([row["rect"]] if row["rect"] and row["bays"] == 1 else [])
-        if row["bays"] and len(boxes) != row["bays"]:
-            problem("STALL_NOT_MEASURED")
-        for box in boxes:
-            if len(stalls) >= 200:
-                problem("STALL_LIMIT")
-                break
-            lot = row["rect"] or [0., 0., w, d]
-            if any(box[i] < max(0., lot[i])-.000001 or
-                   box[i]+box[i+2] > min(size[i], lot[i]+lot[i+2])+.000001 for i in (0,1)):
-                problem("STALL_OUTSIDE")
-                continue
-            if (any(_overlap(box, other) for other in stalls)
-                    or any(_overlap(box, wall["rect"]) for wall in walls)):
-                problem("STALL_OVERLAP")
-                continue
-            stalls.append(box)
+    stalls, faults = _measured_stalls(site, size, walls)
+    for code in faults:
+        problem(code)
     if not (requested or declared is False or gates or problems or stalls):
         return {}
     return {"walls": walls, "height_m": height if walls else None, "thickness_m": t if walls else None,
@@ -841,7 +984,13 @@ def access_findings(site, brief, advisory_only=False, model=None):
     parking_count = re.search(r"(?:^|\W)[وب]?(?:(\d{1,3})\s*مواقف|موقفين|موقفان)\b(?!\s+ل?(?:ال)?شاحن)", text)
     if parking_count:
         count = int(parking_count[1] or "2")
-        n = len(layout.get("stalls", []))
+        # The stalls the brief check counts, on the land and in the building, less those that
+        # stand on one another or off the land (named above). Their size is the brief check's note.
+        found = car_stalls(model if model else {"site": site})
+        refused = sum(len(_stall_boxes(row)) for row in parking(site)) - len(layout.get("stalls", [])) if layout else 0
+        n = found["drawn"] - refused
+        if n > count and found["undivided_m2"]:
+            n = count              # a car park not divided into stalls has room for them
         # The residential projection can draw the individual bays from the
         # stamped front setback. Use those rectangles only if there is no
         # physical parking layout or wall to contradict them. Never substitute
