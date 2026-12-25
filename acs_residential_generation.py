@@ -4,6 +4,7 @@ import json
 import math
 import re
 from acs_plan_review import PlanError, canonical, _structure, _geometry, _program
+from acs_core_align import CORE_AR, core_kind, same_place
 from acs_residential_access import min_area, min_width
 from acs_villa_program import BEDROOM_MAX_M2, MASTER_BEDROOM_MAX_M2
 import acs_api_errors as E
@@ -293,24 +294,23 @@ def check_rooms(building):
                 raise PlanError('RESIDENTIAL_SHELL_ONLY', 'الشقة تحتاج غرفًا داخلية منفصلة.')
     if len(building.get('levels', [])) > 1:
         stacks=[]
-        has_elevator = any(r.get('role') == 'elevator' for f in floors.values() for r in f.get('rooms',[]))
+        has_elevator = any(core_kind(r) == 'lift' for f in floors.values() for r in f.get('rooms',[]))
         for level in building['levels']:
-            cores=[r for r in floors.get(level['template'],{}).get('rooms',[]) if r.get('role') in {'stairs','stair'}]
+            cores=[r for r in floors.get(level['template'],{}).get('rooms',[]) if core_kind(r) == 'stairs']
             if not cores:
                 raise PlanError('RESIDENTIAL_CORE_MISSING','أكمل الدرج في جميع الأدوار.')
-            elevators=[r for r in floors.get(level['template'],{}).get('rooms',[]) if r.get('role') == 'elevator']
+            elevators=[r for r in floors.get(level['template'],{}).get('rooms',[]) if core_kind(r) == 'lift']
             if has_elevator and not elevators:
                 raise PlanError('RESIDENTIAL_CORE_MISSING','أكمل نواة المصعد في جميع الأدوار.')
             cores += elevators
             stacks.append({r.get('core_id') or r['id']:r['rect'] for r in cores})
-        if any(s != stacks[0] for s in stacks[1:]):
+        if any(s.keys() != stacks[0].keys() or not all(same_place(s[k], stacks[0][k]) for k in s) for s in stacks[1:]):
             raise PlanError('RESIDENTIAL_CORE_MISSING','يجب أن تتطابق مواضع الدرج بين الأدوار.')
         for floor in floors.values():
             for room in floor.get('rooms',[]):
-                if room.get('role') in {'stairs','stair','elevator'}:
+                if core_kind(room) in ('stairs', 'lift'):
                     room.setdefault('core_id',room['id'])
 
-_CORE_ROLES = {'stairs', 'stair', 'elevator'}
 _OVERLAP_EPS = 0.0001
 
 REPAIR_SYSTEM = '''\nCorrect this incomplete unapproved layout. Return ONLY
@@ -374,10 +374,15 @@ def _ground_template(building):
     return next((l['template'] for l in _from_street(building)), None)
 
 
+def _core(room):
+    """Whether the room is a stair or a lift, by the one reader of what names a core."""
+    return core_kind(room) in ('stairs', 'lift')
+
+
 def _core_rooms(building, template):
     floor = building['floors'].get(template)
     rooms = floor.get('rooms') if isinstance(floor, dict) else None
-    return [r for r in rooms or [] if isinstance(r, dict) and r.get('role') in _CORE_ROLES]
+    return [r for r in rooms or [] if isinstance(r, dict) and _core(r)]
 
 
 def _core_report(building):
@@ -400,9 +405,10 @@ def _core_report(building):
             present.add(key)
             target = ground.get(key)
             if target is None:
-                same = [r for r in ground.values() if (r['role'] == 'elevator') == (room['role'] == 'elevator')]
+                same = [r for r in ground.values() if core_kind(r) == core_kind(room)]
                 target = same[0] if len(same) == 1 else None
-            if key not in ground or target is None or room.get('rect') != target.get('rect'):
+            if key not in ground or target is None or not _numeric_rect(room.get('rect')) or not (
+                    _numeric_rect(target.get('rect')) and same_place(room['rect'], target['rect'])):
                 report['misaligned'].append({
                     'template': template, 'room_id': room.get('id'), 'core_id': key,
                     'rect': room.get('rect'), 'copy_rect': target.get('rect') if target else None,
@@ -423,7 +429,7 @@ def _core_instruction(issues):
     if not core or not (core.get('misaligned') or core.get('missing')):
         return ''
     rects = [c['role'] + ' rect ' + json.dumps(c['rect']) for c in core.get('ground_cores', [])
-             if c.get('role') in _CORE_ROLES and _numeric_rect(c.get('rect'))]
+             if _core(c) and _numeric_rect(c.get('rect'))]
     if not rects:
         return ''
     return ('\nVERTICAL CORE MISALIGNED: the ground-floor core is ' + '; '.join(rects)
@@ -800,7 +806,6 @@ def _with_supports(building, chains):
 # for free instead of buying a repair call that may think its whole cap away.
 TRIM_MAX_M = 0.6           # the deepest overlap trimmed, in the shallower axis
 TRIM_MIN_SIDE_M = 1.2      # no room is left narrower than this
-CORE_ROLES = {'stairs', 'elevator', 'lift'}
 
 
 WALLS_TAKE_MAX_M = 0.6     # more than this off one side is a misread, not a wall
@@ -842,7 +847,7 @@ def _trim_overlaps(building, pairs):
             return None
         options = []
         for room, other in ((a, b), (b, a)):
-            if room.get('role') in CORE_ROLES or room.get('core_id'):
+            if _core(room) or room.get('core_id'):
                 continue
             size = room['rect'][2 + axis]
             if size - depth < TRIM_MIN_SIDE_M - 1e-6:
@@ -884,7 +889,7 @@ def _common_on_core(building, pairs):
         a, b = rooms.get(a_id), rooms.get(b_id)
         if a is None or b is None:
             continue
-        is_core = lambda r: r.get('role') in CORE_ROLES or r.get('role') in _CORE_ROLES or bool(r.get('core_id'))
+        is_core = lambda r: _core(r) or bool(r.get('core_id'))
         for room, core in ((a, b), (b, a)):
             if is_core(room) or not is_core(core) or room.get('unit_id') or room.get('role') not in COMMON_ROLES:
                 continue
@@ -910,7 +915,7 @@ def _common_rects(building, template, room_id):
         return []
     here = [r for r in (floors.get(template) or {}).get('rooms') or []
             if isinstance(r, dict) and _numeric_rect(r.get('rect')) and r.get('id') != room_id]
-    stairs = [r['rect'] for r in here if r.get('role') in ('stairs', 'stair')]
+    stairs = [r['rect'] for r in here if core_kind(r) == 'stairs']
     def touches(a, b):
         ax, az, aw, ad = a; bx, bz, bw, bd = b
         along_x = min(ax + aw, bx + bw) - max(ax, bx)
@@ -978,9 +983,9 @@ def _snap_stairs(building):
     templates = _storey_templates(building)
     if len(templates) < 2:
         return None, 'not applied: one storey template'
-    if any(r.get('role') == 'elevator' for t in templates for r in _core_rooms(building, t)):
+    if any(core_kind(r) == 'lift' for t in templates for r in _core_rooms(building, t)):
         return None, 'not applied: an elevator core is present'
-    stairs = [[r for r in _core_rooms(building, t) if r.get('role') in {'stairs', 'stair'}] for t in templates]
+    stairs = [[r for r in _core_rooms(building, t) if core_kind(r) == 'stairs'] for t in templates]
     if any(len(rooms) != 1 for rooms in stairs):
         return None, 'not applied: every storey needs exactly one stairs room'
     stairs = [rooms[0] for rooms in stairs]
@@ -1032,12 +1037,12 @@ def _core_gap_moves(building, template, rid, most=CORE_GAP_MAX_M):
     rooms = [r for r in ((building.get('floors') or {}).get(template) or {}).get('rooms') or []
              if isinstance(r, dict)]
     room = next((r for r in rooms if r.get('id') == rid and _numeric_rect(r.get('rect'))), None)
-    if room is None or room.get('role') not in _CORE_ROLES:
+    if room is None or not _core(room):
         return []
     x, z, w, d = room['rect']
     out = []
     for other in rooms:
-        if other is room or other.get('role') in _CORE_ROLES or not _numeric_rect(other.get('rect')):
+        if other is room or _core(other) or not _numeric_rect(other.get('rect')):
             continue
         ox, oz, ow, od = other['rect']
         run_x = min(x + w, ox + ow) - max(x, ox)
@@ -1678,7 +1683,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
                     continue
                 room = next(r for r in candidate['floors'][template]['rooms']
                             if isinstance(r, dict) and r.get('id') == rid)
-                kinds.add('الدرج' if str(room.get('role')).lower() in ('stairs', 'stair') else 'المصعد')
+                kinds.add(CORE_AR[core_kind(room)])
                 notes.append('«%s» %s %.2f م حتى «%s»%s' % (
                     str(room.get('name') or rid)[:40], 'زُحزح' if kind == 'shift' else 'مُدّ', gap,
                     str(other.get('name') or other.get('id'))[:40],
@@ -2274,8 +2279,7 @@ The elevator's door opens onto the lobby or common corridor, never into the stai
 def _lift_and_stair(building):
     """True when one storey of the plan holds a lift room and a stair room."""
     for floor in (building.get('floors') or {}).values():
-        roles = {str(r.get('role') or '').lower() for r in (floor or {}).get('rooms') or [] if isinstance(r, dict)}
-        if roles & {'elevator', 'lift'} and roles & {'stairs', 'stair'}:
+        if {'lift', 'stairs'} <= {core_kind(r) for r in (floor or {}).get('rooms') or []}:
             return True
     return False
 

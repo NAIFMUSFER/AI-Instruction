@@ -18,6 +18,7 @@ import math
 import re
 from decimal import ROUND_HALF_UP, Decimal
 
+from acs_core_align import core_kind
 from acs_storey_names import said_name
 
 # Dock doors and their spacing (metres).
@@ -844,8 +845,6 @@ WINDOW = (1.2, 1.2, 0.9)                   # width, height, sill of a room's win
 WC_WINDOW = (0.6, 0.6, 1.6)                # a WC's high window
 DOOR_RUN_MIN = 1.1                         # wall a 0.9 m door needs, with 0.1 m each side
 _PASS_ROLES = frozenset({'corridor', 'lobby', 'entrance', 'circulation', 'foyer', 'reception', 'hall'})
-_STAIR_ROLES = frozenset({'stairs', 'stair'})
-_LIFT_ROLES = frozenset({'elevator', 'lift'})
 _OUTSIDE_FIRST = re.compile(r'guard|security|gatehouse|حارس|حراس|بواب|الامن\b')   # a guard room opens to the gate
 _ENTRY_ROLES = ('lobby', 'entrance', 'reception', 'foyer', 'corridor', 'office', 'admin', 'staff')
 _NO_WINDOW = frozenset({'storage', 'cold', 'cold_storage', 'freezer', 'electrical', 'plant', 'pump', 'server',
@@ -853,7 +852,6 @@ _NO_WINDOW = frozenset({'storage', 'cold', 'cold_storage', 'freezer', 'electrica
                         'shaft', 'duct', 'void'})
 _WC = re.compile(r'bath|toilet|wc\b|restroom|ablution|wudu|دوره مياه|دورات مياه|حمام|مرحاض|مغاسل|وضوء')
 _NOT_A_ROOM = frozenset({'roof_deck', 'void', 'shaft', 'duct'})
-_CORE_ROLES = _STAIR_ROLES | _LIFT_ROLES | {'shaft', 'duct'}
 
 
 def _walls(room):
@@ -964,7 +962,7 @@ def _forklift_room(room):
     """A hall a forklift works in, by its role and size alone: no office, no passage, no washroom,
     no stair, and at least FORKLIFT_ROOM_M each way."""
     role, rect = _role(room), _rect(room)
-    return (rect is not None and min(rect[2:]) >= FORKLIFT_ROOM_M and role not in _CORE_ROLES and role not in _PASS_ROLES
+    return (rect is not None and min(rect[2:]) >= FORKLIFT_ROOM_M and not core_kind(room) and role not in _PASS_ROLES
             and role not in _ADMIN_ROLES and role not in _OFFICE_ROLES and not _is_wc(room)
             and not _OUTSIDE_FIRST.search(_words(room)))
 
@@ -986,18 +984,18 @@ def _template_openings(rooms, ground, notes):
     # The open floor, rooms open on a side, and rooms that already have a door are reached; a
     # storey above the ground is reached by its stair (its lift where it has none).
     reached = {id(r) for r in rooms if not any(r is t for t in todo)}
-    arrivals = [] if ground else ([r for r in todo if _role(r) in _STAIR_ROLES]
-                                  or [r for r in todo if _role(r) in _LIFT_ROLES])
+    arrivals = [] if ground else ([r for r in todo if core_kind(r) == 'stairs']
+                                  or [r for r in todo if core_kind(r) == 'lift'])
     reached |= {id(r) for r in arrivals}
     opened = []
 
     def into(other):
         """How good a way in ``other`` is: the open floor, a passage, a stair, another room."""
         if id(other) not in reached or id(other) in shut and (_is_wc(other) or (
-                _role(other) in _LIFT_ROLES and not any(other is r for r in arrivals))):
+                core_kind(other) == 'lift' and not any(other is r for r in arrivals))):
             return None
         return (3 if id(other) not in shut else 2 if _role(other) in _PASS_ROLES
-                else 1 if _role(other) in _STAIR_ROLES | _LIFT_ROLES else 0)
+                else 1 if core_kind(other) else 0)
 
     def link(room, least):
         """A door from ``room`` into the best room beside it that is reached already and at least

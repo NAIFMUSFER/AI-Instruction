@@ -415,6 +415,10 @@ class DoorsUpstairs(unittest.TestCase):
                     self.assertEqual([d.get('to') for d in upper[room]['doors']], ['co1'], room)
                 self.assertIn('st1', [d.get('to') for d in upper['co1']['doors']])
                 self.assertFalse([w for w in why(view) if w[0] != 'MISSING_SOURCE_EVIDENCE'])
+                # The planner named no shaft here: the stair and the lift are still one on both storeys.
+                shafts = [{r['core_id']: r['rect'] for r in plan['floors'][f]['rooms'] if r['role'] in ('stairs', 'elevator')}
+                          for f in ('ground', 'upper')]
+                self.assertEqual((len(shafts[0]), shafts[0]), (2, shafts[1]))
                 seen.append({room: sorted((d['edge'], round(d['offset'], 3), d['width']) for d in r['doors'])
                              for room, r in upper.items()})
         self.assertTrue(all(one == seen[0] for one in seen), seen)

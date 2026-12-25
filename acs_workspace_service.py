@@ -1636,6 +1636,9 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 # QA 2026-12-08 (FE-4): personnel exits, room doors and windows.
                 result['building'], opened = WP.place_openings(result['building'])
                 WP.disclose(result['building'], notes + moved + opened)
+                # A stair or lift of several storeys carries one core id, whether the planner wrote it or not.
+                from acs_core_align import tie_cores
+                tie_cores(result['building'])
         emit("REVIEW",provider_calls=budget["used"])
     candidate = result["building"]
     land = [confirmed.get(k) for k in ("site_width_m", "site_depth_m")]

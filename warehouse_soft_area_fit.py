@@ -12,6 +12,7 @@ import json, math
 from collections import Counter
 
 import warehouse_planning as WP
+from acs_core_align import core_kind
 from acs_geometry_contract import occupied_template_instances
 from acs_plan_review import EPS, PlanError, canonical
 
@@ -84,7 +85,6 @@ class _Grid:
         """(distance, i, j) of the lines that are one."""
         values = list(place)
         out = [(b - a, place[a], place[b]) for a, b in zip(values, values[1:]) if b - a <= SNAP_M]
-        cores = {'stairs', 'stair', 'elevator', 'lift'}
         for n, (t, room, _) in enumerate(self.rooms):
             for m, (u, other, _) in enumerate(self.rooms):
                 a, b = room['rect'], other['rect']
@@ -93,7 +93,7 @@ class _Grid:
                     gap = spans[m][0] - spans[n][1]
                     if -OVERLAP_M <= gap < WP.SLOT_M - 1e-6:
                         out.append((abs(gap), place[spans[n][1]], place[spans[m][0]]))
-                elif t < u and _role(room) in cores and _role(room) == _role(other) and along > 0:
+                elif t < u and core_kind(room) in ('stairs', 'lift') and core_kind(room) == core_kind(other) and along > 0:
                     for i in (0, 1):
                         if min(spans[n][1], spans[m][1]) > max(spans[n][0], spans[m][0]):
                             gap = abs(spans[n][i] - spans[m][i])
@@ -276,7 +276,7 @@ def _least_change(rows, n):
 def _held(rooms):
     """The rooms of ``rooms`` that keep the size the planner gave them: a stair, a lift, a shaft,
     a washroom, a guard's room."""
-    return [r for _, r, _ in rooms if _role(r) in WP._CORE_ROLES or WP._is_wc(r) or WP._OUTSIDE_FIRST.search(WP._words(r))]
+    return [r for _, r, _ in rooms if core_kind(r) or WP._is_wc(r) or WP._OUTSIDE_FIRST.search(WP._words(r))]
 
 
 def fit_soft_area(building, requirements, target, rows=(), keep=(), widen=True):
