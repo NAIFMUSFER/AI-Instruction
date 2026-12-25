@@ -806,13 +806,15 @@ def _walls_take(building, room, axis):
     return cut if math.isfinite(cut) and 0.0 <= cut <= WALLS_TAKE_MAX_M else 0.0
 
 
-def _trim_overlaps(building, pairs):
+def _trim_overlaps(building, pairs, *, most=TRIM_MAX_M, fixed=()):
     """A copy with each (level, a, b) overlap trimmed off one room, or None.
 
     The overlap is removed along its shallower axis, from the side that faces
     the other room, on the room that keeps more of its size; cores never move
     and no room ends narrower than TRIM_MIN_SIDE_M. None when any pair is
-    deeper than TRIM_MAX_M or cannot be trimmed: the repair call then decides."""
+    deeper than ``most`` or cannot be trimmed: the repair call then decides.
+    ``fixed``: (level, room) that may not change (locked rooms). What stands in a
+    room whose corner moves stays where it was drawn."""
     value = json.loads(canonical(building))
     for level, a_id, b_id in pairs:
         rooms = {r.get('id'): r for r in ((value.get('floors') or {}).get(level) or {}).get('rooms') or []}
@@ -826,11 +828,11 @@ def _trim_overlaps(building, pairs):
             continue
         axis = 0 if dx <= dz else 1
         depth = round(min(dx, dz), 3)
-        if depth > TRIM_MAX_M + 1e-6:
+        if depth > most + 1e-6:
             return None
         options = []
         for room, other in ((a, b), (b, a)):
-            if room.get('role') in CORE_ROLES or room.get('core_id'):
+            if room.get('role') in CORE_ROLES or room.get('core_id') or (level, room.get('id')) in fixed:
                 continue
             size = room['rect'][2 + axis]
             if size - depth < TRIM_MIN_SIDE_M - 1e-6:
@@ -853,7 +855,24 @@ def _trim_overlaps(building, pairs):
             r[2 + axis] = round(r[2 + axis] - depth, 3)
         else:                             # room is after: push its near side forward
             r[axis] = round(r[axis] + depth, 3); r[2 + axis] = round(r[2 + axis] - depth, 3)
+            _corner_moved(room, axis, depth)
     return value
+
+
+def _corner_moved(room, axis, depth):
+    """The room's corner moved in by ``depth`` along ``axis``: what is measured from it (an
+    opening or a bay on a wall that runs that way, a piece placed by x and z) stays in place."""
+    along, place = (('N', 'S'), 'x') if axis == 0 else (('E', 'W'), 'z')
+    moved = lambda at: round(max(0.0, at - depth), 4)
+    given = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    for key, items in room.items():
+        for item in items if isinstance(items, list) else ():
+            if not isinstance(item, dict):
+                continue
+            if item.get('edge') in along and given(item.get('offset')):
+                item['offset'] = moved(item['offset'])
+            elif 'edge' not in item and given(item.get(place)):
+                item[place] = moved(item[place])
 
 
 COMMON_ROLES = ('lobby', 'landing', 'corridor', 'entrance')   # with no unit_id: shared by the storey

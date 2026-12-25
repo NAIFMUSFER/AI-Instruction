@@ -1301,7 +1301,7 @@ async def _current_job_view(store, project_id, actor_id, row):
         ws = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
         row = dict(row, adopted_revision_id=_adoption(ws, row["id"]),
                    superseded=ws.head != row.get("expected_head"))
-    result = _job_view(row)
+    result = _job_view(await asyncio.to_thread(DESIGNER.with_files, store, project_id, row))
     if result["job"]["can_resume"]:
         child = await asyncio.to_thread(_resume_successor, store, project_id, actor_id, row["id"])
         if child:
@@ -2236,7 +2236,8 @@ class WorkspaceMiddleware:
                 # Our own Storage first (audit DB-02), the provider's session otherwise.
                 if action == "designer_files":
                     result = {"ok": True, "files": await asyncio.to_thread(DESIGNER.files, project_id, row, None, store),
-                              "notices": DESIGNER.notices(row),
+                              "notices": DESIGNER.notices(await asyncio.to_thread(
+                                  DESIGNER.with_files, store, project_id, row)),
                               # «أعد استيراد التصميم» is offered for a saved design whose building.json we keep.
                               "reimport": await asyncio.to_thread(DESIGNER.reimport_ready, store, project_id, row)}
                 elif action == "designer_booklet":

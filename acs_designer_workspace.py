@@ -1622,12 +1622,20 @@ def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
         return saved
 
 
-def _saved_by_job(store, project_id, actor_id, job_id):
-    """The revision this job saved (its note's marker), or None."""
+def by_text(row):
+    """A design written in one request by a thread of this server (acs_openai_design),
+    not in a session the provider keeps."""
+    return is_designer(row) and str(row["checkpoint"].get("session_id") or "").startswith("oai_")
+
+
+def _saved_by_job(store, project_id, actor_id, job_id, reimported=False):
+    """The revision this job saved (its note's marker), or None; with ``reimported``, also one
+    imported later from what the job kept (the latest)."""
     import acs_workspace_service as SERVICE
-    marker = SERVICE.adoption_marker(job_id)
-    for revision in SERVICE.workspace(store, project_id, actor_id).history():
-        if (revision.get("note") or "").endswith(marker):
+    markers = (SERVICE.adoption_marker(job_id), *((reimport_marker(job_id),) if reimported else ()))
+    history = SERVICE.workspace(store, project_id, actor_id).history()
+    for revision in reversed(history) if reimported else history:
+        if (revision.get("note") or "").endswith(markers):
             return revision["revision_id"]
     return None
 
@@ -1803,7 +1811,8 @@ def notices(row):
         return [reused_note(reused)]      # the same file read before: that reading (review 2026-12-01 #12)
     review = checkpoint.get("review") if isinstance(checkpoint, dict) else None
     if is_designer(row) and row.get("state") == "SUCCEEDED" and checkpoint.get("files_error"):
-        return ["حُفظ التصميم ويمكنك مراجعته وفتح المجسّم، لكن تعذّر تجهيز ملفات التنزيل."]
+        return ["حُفظ التصميم ويمكنك مراجعته وفتح المجسّم. ملفات التنزيل لم تجهز بعد: "
+                "افتح «ملفات التصميم» فنعيد رسمها دون تكلفة."]
     if not is_designer(row) or row.get("state") != "SUCCEEDED" or not isinstance(review, dict):
         return []
     why = review.get("unconfirmed")
@@ -1926,27 +1935,24 @@ def advance(store, project_id, actor_id, row, client=None, now=None, reread=None
                 return fresh                         # ended meanwhile (or not this path's): left as it is
             row = fresh
         session_id = row["checkpoint"]["session_id"]
-        if str(session_id).startswith("oai_"):
-            # Only the originating thread may run a Responses request. A
-            # restart must not silently replay it or send it to another vendor.
+        if by_text(row):
+            # Only the originating thread may ask the service. What it already paid for is
+            # finished here once that thread is gone (OD.recover); nothing is asked again.
             import acs_openai_design as OD
             from acs_workspace_http import WORKER_ID
-            age = _age_s(row) or 0
-            lost_worker = row.get("worker_id") and row["worker_id"] != WORKER_ID
-            # A local worker may have saved the revision but lost the last
-            # store reply. Look for its immutable job marker once it exits,
-            # even if the last checkpoint was REVIEW. A worker on another
-            # server may still be rendering so keep its recovery deadlines.
-            local_ended = row.get("worker_id") == WORKER_ID and not OD.running(job_id)
-            phase = row.get("phase")
-            if phase in ("SAVING", "REVIEW") and (local_ended or age > OD.MAX_AGE
-                                                    or (phase == "SAVING" and lost_worker and age > 180)):
-                saved = OD.interrupted(store, row)
-                if saved:
-                    return saved
-            if age > OD.MAX_AGE:
-                return _fail(store, project_id, row, "PROVIDER_OUTCOME_UNKNOWN")
-            return row
+            here, late = row.get("worker_id") == WORKER_ID, (_age_s(row) or 0) > OD.MAX_AGE
+            if not OD.gone(row) and not late:
+                return row
+            try:
+                found = OD.recover(store, row)
+            except PlanError as exc:
+                if exc.code != "STORE_UNAVAILABLE":
+                    raise
+                return row                           # the store is away: asked again at the next poll
+            if found is not None or not late and not OD.may_finish(store, row):
+                return found or row
+            return _fail(store, project_id, row, OD.last_word(job_id) or (
+                "PROVIDER_OUTCOME_UNKNOWN" if here else "SERVER_RESTART"))
         try:
             status = D.status(session_id, client, tag=D.PRODUCT_TAG, project_id=project_id)
         except D.DesignerError as exc:
@@ -2574,6 +2580,29 @@ def object_request(store, method, name, raw=None, media=None):
     return data if method == "GET" else None
 
 
+def with_files(store, project_id, row):
+    """``row`` as its stored files show it. A finished job's row can no longer be written, so
+    a list drawn after the job ended (or by a server that was replaced) is looked for where it
+    is: the mark «files_error» holds only while no list is stored."""
+    checkpoint = row.get("checkpoint") if isinstance(row, dict) else None
+    if store is None or not isinstance(checkpoint, dict) or not checkpoint.get("files_error"):
+        return row
+    import acs_openai_design as OD
+    try:
+        listed = stored_manifest(store, project_id, row["id"])
+        if listed is None:
+            return row
+        try:
+            review = json.loads(object_request(store, "GET", object_name(project_id, row["id"], OD.REVIEW)))
+        except StoredMissing:
+            review = None
+    except Exception as exc:
+        _log("designer_files_manifest_unreadable", exc, request_id=row.get("id"))
+        return row
+    seen = dict({k: v for k, v in checkpoint.items() if k != "files_error"}, files=len(listed))
+    return dict(row, checkpoint=dict(seen, review=review) if isinstance(review, dict) else seen)
+
+
 def _entries(raw):
     """A stored manifest, checked; ValueError when it is not one."""
     if len(raw) > MANIFEST_MAX_BYTES:
@@ -2670,7 +2699,7 @@ def _kept(row):
     session, has nothing to keep."""
     return (is_designer(row) and row.get("state") in ("SUCCEEDED", "FAILED") and not files_withheld(row)
             and isinstance(row["checkpoint"].get("session_id"), str) and bool(row["checkpoint"]["session_id"])
-            and not row["checkpoint"]["session_id"].startswith("oai_"))
+            and not by_text(row))
 
 
 _MIRRORING: set = set()
@@ -2783,6 +2812,8 @@ def files(project_id, row, client=None, store=None):
         import acs_openai_design as OD
         if OD.rebuild(store, row):
             raise PlanError("STORE_UNAVAILABLE", "نعيد رسم ملفات النسخة المحفوظة دون تكلفة. افتح الملفات بعد قليل.")
+    if by_text(row) and reimport_ready(store, project_id, row):
+        return []                           # nothing drawn yet: its reply is kept (reimport)
     listed = _provider_files(project_id, row, client)
     if store is not None:
         mirror_later(store, project_id, row, client)
@@ -2796,7 +2827,7 @@ def file(project_id, row, file_id, client=None, store=None):
     designer wrote it."""
     name, data = _file(project_id, row, file_id, client, store)
     if _basename(name) == "report.md":
-        data = annotate_report(row, data)
+        data = annotate_report(with_files(store, project_id, row), data)
     return name, data
 
 
@@ -2891,7 +2922,9 @@ def recoverable(row):
     # Refused at the save, by the review's or the store's own code. A run that
     # wrote no readable building (the designer's codes) or one too large for a
     # version would be refused the same way again: not offered.
-    refused_at_save = not (isinstance(code, str) and code.startswith("DESIGNER_")) and code not in SIZE_REFUSALS \
+    # A text design's DESIGNER_FAILED is a fault of ours after its reply was kept.
+    refused_at_save = (not (isinstance(code, str) and code.startswith("DESIGNER_"))
+                       or code == "DESIGNER_FAILED" and by_text(row)) and code not in SIZE_REFUSALS \
         and code != CLOSED_TYPE           # a type closed during the trial is refused again (S1)
     return (is_designer(row) and row.get("state") == "FAILED" and not row.get("revision_id") and refused_at_save
             and isinstance(checkpoint.get("session_id"), str) and bool(checkpoint["session_id"]))
@@ -2899,6 +2932,16 @@ def recoverable(row):
 
 def _reimport_refusal(code):
     return PlanError(code, REIMPORT_ERRORS[code])
+
+
+def _from_answer(store, project_id, row):
+    """(building, program) of a text design whose files were never made: read from its paid
+    reply, kept as it came (acs_openai_design.keep_answer); None when it is not there."""
+    if not by_text(row):
+        return None
+    import acs_openai_design as OD
+    text = OD.kept_answer(store, project_id, row["id"])
+    return OD.read_answer(text)[:2] if text else None
 
 
 def stored_building(store, project_id, row):
@@ -2910,7 +2953,10 @@ def stored_building(store, project_id, row):
         raise _reimport_refusal("DESIGNER_FILES_CORRUPT") from None
     found = [e for e in listed or () if e["filename"] == "building.json"]
     if not found:
-        raise _reimport_refusal("DESIGNER_FILES_NOT_STORED")
+        kept = _from_answer(store, project_id, row)
+        if kept is None:
+            raise _reimport_refusal("DESIGNER_FILES_NOT_STORED")
+        return kept[0]
     try:
         raw = object_request(store, "GET", object_name(project_id, row["id"], found[-1]["file_id"]))
     except StoredMissing:
@@ -2925,7 +2971,7 @@ def stored_program(store, project_id, row):
     try:
         found = [e for e in stored_manifest(store, project_id, row["id"]) or () if e["filename"] == "program.json"]
         if not found:
-            return None
+            return (_from_answer(store, project_id, row) or (None, None))[1]
         raw = object_request(store, "GET", object_name(project_id, row["id"], found[-1]["file_id"]))
         return raw if hashlib.sha256(raw).hexdigest() == found[-1]["sha256"] else None
     except Exception:
@@ -2939,10 +2985,10 @@ def reimport_ready(store, project_id, row):
     if not reimportable(row) or store is None:
         return False
     try:
-        listed = stored_manifest(store, project_id, row["id"])
+        return any(e["filename"] == "building.json" for e in stored_manifest(store, project_id, row["id"]) or ()) \
+            or _from_answer(store, project_id, row) is not None
     except Exception:
         return False
-    return any(e["filename"] == "building.json" for e in listed or ())
 
 
 def edit_label(revision):

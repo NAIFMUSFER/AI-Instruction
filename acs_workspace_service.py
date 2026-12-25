@@ -1782,13 +1782,10 @@ def correctable(revision, report, judgement=None):
                 for f in word_findings(revision, blocking) if f["message"] not in said]
     for issue in blocking:
         code = str(issue.get("code") or "")[:80]
-        words = str(issue.get("message") or GEOMETRY_MESSAGES.get(code) or "").strip()
+        words = finding_words(issue)
         if not words or issue.get("requirement_id") or isinstance(issue.get("accept"), str) \
                 or code.startswith(("SITE_", "GATE_", "PLOT_PARKING")):
             continue
-        path = issue.get("path")
-        if not issue.get("message") and isinstance(path, list):     # [template, room, the other room]
-            words += " (%s)" % "، ".join(str(p) for p in path)
         out.append({"code": code, "room_ref": issue.get("room_ref"), "message": words})
     return out
 
@@ -1870,10 +1867,96 @@ def _no_worse(after, before):
     return all(n <= b.get(code, 0) for code, n in a.items())
 
 
-def _admissible(ws, revision):
-    issues, _ = _geometry(revision.model)
+def _geometry_stops(model):
+    """What the drawing's own rules refuse in ``model``. Warehouse Design Options are allowed
+    to reach read-only 2D review while vertical engineering facts remain explicitly unknown:
+    only those three unknowns are deferred; every other defect is listed."""
     from warehouse_vertical_stage_gate import draft_geometry_admission
-    if draft_geometry_admission(revision.model, issues)["blocking"]:
+    return draft_geometry_admission(model, _geometry(model)[0])["blocking"]
+
+
+SLIP_M = 0.05       # two rooms this far over each other are a slip of the drawing, closed at once
+
+
+def _put_right(ws, revision, stops, proposed, correct, locked):
+    """A new plan whose rooms cross each other or the land's edge, put right before it is
+    refused for it (audit 25 Dec 2026: one wall 2 mm over the next room threw away a paid
+    design): a slip is trimmed as the quick generator trims it; anything more is the design's
+    one correction (``correct``); what that leaves is trimmed up to the generator's own limit,
+    and the review then says what a room lost. Each change is a row of the version's record.
+    Returns (revision, what still stops it, the correction when it was not spent)."""
+    import acs_design_correct as CORRECT
+    import acs_self_heal as SH
+    from acs_plan_bridge import _reject_provider_authority_changes
+    from acs_residential_generation import TRIM_MAX_M, _trim_overlaps
+
+    def attempt(step, build):
+        nonlocal revision, stops
+        try:
+            before = revision.model
+            model = build(before)
+            if model is None:
+                return
+            _reject_provider_authority_changes(before, model)
+            model = carry_roof_for_admission(before, SH.record(step, before, model))
+        except Exception as exc:                    # noqa: BLE001 - the plan stands as it was
+            _repair_refused(exc)
+            return
+        first = ws.withdraw(revision.id)
+        try:
+            trial = proposed(model)
+            left = _geometry_stops(trial.model)
+            if len(left) < len(stops):
+                revision, stops = trial, left
+                return
+        except Exception as exc:                    # noqa: BLE001 - e.g. a locked room: as it was
+            _repair_refused(exc)
+        if ws.head != first.parent_id:
+            ws.withdraw(ws.head)
+        ws.restore(first)
+
+    def trimmed(most):
+        pairs = [tuple(i["path"][:3]) for i in stops
+                 if i.get("code") == "ROOM_OVERLAP" and isinstance(i.get("path"), list) and len(i["path"]) >= 3]
+        return (lambda model: _trim_overlaps(model, pairs, most=most, fixed=set(map(tuple, locked)))) if pairs else None
+
+    if trimmed(SLIP_M):
+        attempt("overlap", trimmed(SLIP_M))
+    if stops and correct is not None:
+        findings = [{"code": str(i.get("code"))[:80], "room_ref": _stop_room(i), "message": finding_words(i)}
+                    for i in stops if finding_words(i)]
+        if findings:
+            attempt(CORRECT.STEP, lambda model: correct(model, findings))
+            correct = None
+    if stops and trimmed(TRIM_MAX_M):
+        attempt("overlap", trimmed(TRIM_MAX_M))
+    return revision, stops, correct
+
+
+def _repair_refused(exc):
+    from acs_logging import LOG
+    LOG.warn("design_geometry_repair_refused", cause=type(exc).__name__, error_code=str(getattr(exc, "code", ""))[:80])
+
+
+def _stop_room(issue):
+    """[layout, room] of a drawing rule's finding, or None."""
+    path = issue.get("path")
+    if isinstance(path, list):
+        return path[:2] if len(path) >= 2 else None
+    parts = str(path or "").split("/")              # /floors/<layout>/rooms/<room>
+    return [parts[2], parts[4]] if len(parts) >= 5 and parts[1] == "floors" else None
+
+
+def finding_words(issue):
+    """A finding in the review's words, with the rooms a drawing rule names by id."""
+    words = str(issue.get("message") or GEOMETRY_MESSAGES.get(str(issue.get("code") or "")) or "").strip()
+    if words and not issue.get("message") and isinstance(issue.get("path"), list):     # [template, room, the other room]
+        words += " (%s)" % "، ".join(str(p) for p in issue["path"])
+    return words
+
+
+def _admissible(ws, revision):
+    if _geometry_stops(revision.model):
         return False
     _view_result(ws, "generate", revision.id)
     return True
@@ -2256,17 +2339,16 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         # the stairs and the shapes above are ACS's own, not an edit of the layout).
         from acs_plan_review import layout_digest
         unmet["layout"] = layout_digest(result["building"])
-    revision = ws.propose(result["building"], brief=command["brief"], requirements=requirements,
-                          expected_head=expected, note=note)
-    issues, _ = _geometry(revision.model)
-    # Warehouse Design Options are allowed to reach read-only 2D review while
-    # vertical engineering facts remain explicitly unknown. Only those three
-    # unknowns are deferred; every horizontal/canonical defect remains blocking.
-    from warehouse_vertical_stage_gate import draft_geometry_admission
-    admission = draft_geometry_admission(revision.model, issues)
-    if admission["blocking"]:
+    proposed = lambda model: ws.propose(model, brief=command["brief"], requirements=requirements,
+                                        expected_head=expected, note=note)
+    revision = proposed(result["building"])
+    stops = _geometry_stops(revision.model)
+    if stops and not command.get("source_id") and not source_receipt:   # his own drawing is not changed
+        revision, stops, correct = _put_right(ws, revision, stops, proposed, correct,
+                                              _head.locked_rooms if _head is not None else ())
+    if stops:
         # First blocking category in the canonical validator's deterministic order.
-        reason = admission["blocking"][0].get("code")
+        reason = stops[0].get("code")
         code = "PLAN_GEOMETRY_" + reason if reason in GEOMETRY_MESSAGES else "INVALID_GEOMETRY"
         raise PlanError(code, geometry_failure_message(code))
     _view_result(ws, "generate", revision.id)  # stage-aware 2D projection admission before write

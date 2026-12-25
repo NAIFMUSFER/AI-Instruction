@@ -328,7 +328,7 @@ class Paid(unittest.TestCase):
     def test_each_request_is_counted_inside_the_designs_own_limit(self):
         row = {"id": "11111111-1111-4111-8111-111111111111", "project_id": "p", "created_by": "a",
                "resume_command": {"brief": TEXT}, "checkpoint": {"cost_cents": 50.0}, "provider_calls": 1}
-        store = Mock()
+        store = Mock(patience_s=0)
         store._request.side_effect = lambda *a, **k: [{"id": row["id"]}]
         judge, correct, spent = OD._follow_ups(store, row, time.monotonic(), "الأفضل أرض 400 م²")
         found = [{"key": "k", "message": "عدد غرف النوم", "said": "عدد غرف النوم."}]
