@@ -19,6 +19,7 @@ for _path in (ROOT / "tools", ROOT, ROOT / "tests/remediation"):
 from typology_fixtures import connect, finish, mosque, office, outside_door, room  # noqa: E402
 
 FLOOR, WALL_H, WALL_T = 3.5, 3.1, 0.2
+ONE = {"y": 0, "count": 1, "pitch": 1, "dir": "x"}         # what the approved 3D asks of an item besides its size
 
 
 def _rooms(*rooms):
@@ -27,7 +28,7 @@ def _rooms(*rooms):
 
 def _building(kind, site, storeys, floors, **more):
     """``storeys``: [(index, name, template)]; every elevation stated."""
-    out = {"meta": {"name": "مبنى تجريبي", "type": kind, "north": "-Z"}, "site": site, "floor_height": FLOOR,
+    out = {"meta": {"name": "مبنى تجريبي", "type": kind, "north": "-Z", "acs_item_anchor": "centre"}, "site": site, "floor_height": FLOOR,
            "wall_h": WALL_H, "wall_t": WALL_T,
            "levels": [{"index": i, "name": name, "template": t, "elevation": round(i * FLOOR, 3)}
                       for i, name, t in storeys],
@@ -37,13 +38,16 @@ def _building(kind, site, storeys, floors, **more):
 
 
 def home():
-    """A villa over a basement hall with its ramp: a court, a porch recessed into the front, a pool."""
+    """A villa over a basement hall with its ramp: a court, a porch recessed into the front, a pool,
+    a boundary wall with two gates."""
     b = _rooms(room("b_cars", "موقف القبو", "parking_hall", (2, 4, 9, 7)),
                room("b_ramp", "منحدر السيارات", "ramp", (11, 4, 4, 13)),
                room("b_hall", "صالة القبو", "hall", (2, 11, 6, 3)),
                room("b_stairs", "درج القبو", "stairs", (8, 11, 3, 6)),
                room("b_store", "مخزن", "storage", (2, 14, 6, 3)))
     connect(b, "b_cars", "b_ramp", 3.5)
+    for part in ("b_cars", "b_ramp"):
+        b[part]["doors"][0]["leaf"] = False           # the way the cars drive: a gap in the wall, not a door
     connect(b, "b_cars", "b_hall")
     connect(b, "b_hall", "b_stairs")
     connect(b, "b_hall", "b_store")
@@ -67,12 +71,11 @@ def home():
                  ("stairs_u", "lobby"), ("bed3", "sitting"), ("bed3", "balcony")):
         connect(u, a, c)
     finish(u, skip_windows={"well", "stairs_u", "balcony"})
-    site = {"w": 20.0, "d": 24.0, "streets": ["S"], "street_width_m": 15.0, "features": [
+    site = {"w": 20.0, "d": 24.0, "streets": ["S"], "street_width_m": 15.0, "boundary_wall": True, "boundary_wall_h": 2.5, "features": [
         {"id": "pool", "kind": "pool", "name": "مسبح", "rect": [16, 6, 3, 8]},
         {"id": "garden", "kind": "green", "name": "حديقة", "rect": [2, 19, 9, 3]},
-        {"id": "wall", "kind": "boundary_wall", "name": "سور", "rect": [0, 0, 20, 24], "height": 2.5,
-         "gates": [{"edge": "S", "offset": 7.0, "width": 1.5, "name": "بوابة المشاة"},
-                   {"edge": "S", "offset": 13.5, "width": 4.0, "name": "بوابة السيارات"}]}]}
+        {"id": "gate_walk", "kind": "gate", "name": "بوابة المشاة", "edge": "S", "x": 7.0, "width": 1.5},
+        {"id": "gate_car", "kind": "gate", "name": "بوابة السيارات", "edge": "S", "x": 13.5, "width": 4.0}]}
     return _building("villa", site, [(-1, "القبو", "basement"), (0, "الدور الأرضي", "ground"), (1, "الدور الأول", "first")],
                      {"basement": b, "ground": g, "first": u})
 
@@ -110,13 +113,15 @@ def flats():
     connect(up, "t_power", "e_bed")
     finish(up, skip_windows={"t_stairs", "t_lift", "t_power", "w_bath", "e_bath"})
     site = {"w": 29.0, "d": 24.0, "streets": [{"side": "S", "width": 20.0}], "features": [
-        {"id": "p1", "kind": "parking", "name": "مواقف الزوار", "rect": [2, 18, 10, 5.5], "bays": 4}]}
+        {"id": "p1", "kind": "parking", "name": "مواقف الزوار", "rect": [2, 18, 10, 5.5], "bays": 4,
+         "stalls": [[2 + 2.5 * k, 18, 2.5, 5.5] for k in range(4)]}]}
     return _building("apartment", site, [(0, "الدور الأرضي", "ground"), (1, "الدور الأول", "typical"), (2, "الدور الثاني", "typical")],
                      {"ground": g, "typical": up})
 
 
 def _shed(kind, hall, role):
-    """One hall, its offices and two docks; car stalls, truck bays, a driveway and a turning yard outside."""
+    """One hall, its offices and two docks; car stalls, truck bays, a driveway and a turning yard outside.
+    What stands in the hall stands off its middle, so that a file which mirrors it is seen."""
     g = _rooms(room("hall", hall, role, (6, 6, 24, 18), walls=["N", "S", "E", "W"], wall_h=8.0),
                room("office", "مكتب الإدارة", "office", (30, 6, 6, 5)), room("reception", "استقبال", "reception", (30, 11, 6, 4)),
                room("wc", "دورة مياه", "toilet", (30, 15, 6, 3)), room("store", "غرفة أدوات", "storage", (30, 18, 6, 6)))
@@ -128,6 +133,14 @@ def _shed(kind, hall, role):
     outside_door(g, "hall", "W", 1.2, "metal")
     outside_door(g, "hall", "N", 1.2, "metal")
     finish(g, skip_windows={"hall", "wc", "store"})
+    g["hall"].update(
+        objects=[dict(ONE, id="c%d" % k, kind="column", x=x, z=z, w=0.4, d=0.6, h=4.0)
+                 for k, (x, z) in enumerate(((4.0, 9.0), (13.0, 9.0), (13.0, 14.5)))],
+        racks=[{"id": "r", "kind": "pallet", "x": 1.0, "z": 2.0, "w": 16.0, "d": 1.1, "h": 6.0, "dir": "x",
+                "bays": 6, "bay": 2.6667, "rows": 1, "depth": 1.1, "levels": 4, "deep": 1, "aisle": 3.5}],
+        lanes=[{"id": "l", "kind": "forklift", "x": 1.0, "z": 3.5, "w": 18.0, "d": 3.5, "dir": "x"}],
+        stations=[{"id": "s", "kind": "charger", "x": 21.0, "z": 3.0, "w": 0.8, "d": 0.6, "h": 1.6, "dir": "z", "count": 3, "pitch": 1.4}])
+    g["office"]["furniture"] = [dict(ONE, id="desk", kind="desk", name="مكتب", mat="wood", x=1.6, z=3.4, w=1.6, d=0.8, h=0.75, rot=0)]
     g["hall"]["docks"] = [{"id": "dock", "edge": "S", "offset": 5.0, "width": 3.5, "height": 4.0, "count": 2, "pitch": 6.0}]
     site = {"w": 44.0, "d": 46.0, "streets": ["S", "E"], "street_widths_m": {"S": 30.0, "E": 15.0}, "features": [
         {"id": "yard", "kind": "paving", "name": "ساحة الشاحنات", "rect": [4, 26, 28, 8]},

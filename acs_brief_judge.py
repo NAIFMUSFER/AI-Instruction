@@ -28,6 +28,7 @@ from collections import Counter
 
 import acs_brief_check as BRIEF
 from acs_plot_rules import wall_half
+from acs_report_facts import room_area
 from acs_site_features import car_stalls, stalls_said, street_sides, street_width
 from acs_storey_names import storey_name
 
@@ -150,7 +151,7 @@ def _room_line(room, rooms, model):
     if room.get("unit_id"):
         parts.append("وحدة " + str(room["unit_id"])[:40])
     if size and all(_n(v) for v in size):
-        parts.append("%s × %s م (%s م²)" % (_n(size[0]), _n(size[1]), _n(round(size[0] * size[1], 1))))
+        parts.append("%s × %s م (%s م²)" % (_n(size[0]), _n(size[1]), _n(round(room_area(model, room, size)[0], 1))))
     opens = _doors(room, rooms)
     parts.append("يفتح على: " + opens)
     parts += _place(room, rooms, opens)

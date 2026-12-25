@@ -197,6 +197,18 @@ def clear_sizes(building, rooms):
     return out
 
 
+def room_area(building, room, size):
+    """(net area in m², acs_room_shape's parts or None): the clear rectangle ``size``, with
+    what the room's bays add and its cut corners take away."""
+    w, d = size
+    if _has_features(room):
+        import acs_room_shape as RS     # only for a room with bays or chamfers
+        parts = RS.area_parts(room, RS.wall_t_of(building, room), w * d)
+        if parts is not None:
+            return parts["total"], parts
+    return w * d, None
+
+
 def storeys(building):
     """[(level, template, rooms)] for every occupied level, lowest first."""
     floors = building.get("floors") if isinstance(building.get("floors"), dict) else {}
@@ -254,12 +266,11 @@ def facts(building):
                            "w": round(w, 3) if size else None, "d": round(d, 3) if size else None,
                            "area": round(w * d, 2) if size else None,
                            "axis_w": aw, "axis_d": ad, "axis_area": round(aw * ad, 2) if size else None})
-            if size and _has_features(room):
-                import acs_room_shape as RS     # only for a room with bays or chamfers
-                parts = RS.area_parts(room, RS.wall_t_of(building, room), w * d)
-                if parts is not None:
-                    listed[-1].update({"shape": RS.shape_words(room, RS.wall_t_of(building, room)),
-                                       "area_words": RS.area_words(parts), "area_total": round(parts["total"], 2)})
+            total, parts = room_area(building, room, (w, d)) if size else (None, None)
+            if parts is not None:
+                import acs_room_shape as RS
+                listed[-1].update({"shape": RS.shape_words(room, RS.wall_t_of(building, room)),
+                                   "area_words": RS.area_words(parts), "area_total": round(total, 2)})
             if size:
                 dimensions.update((round(w, 2), round(d, 2), round(aw, 2), round(ad, 2)))
                 if _role(room) in CORRIDOR_ROLES:
@@ -570,20 +581,20 @@ def covered_parking(building, level, rooms):
     """The net area of the car spaces inside a storey (below ground, or under the building), m²."""
     index, above = level.get("index"), GC.rooms_above(building, level)
     clear = clear_sizes(building, rooms)
-    return sum(clear[id(r)][0] * clear[id(r)][1] for r in rooms if id(r) in clear and GC.open_air(r)
+    return sum(room_area(building, r, clear[id(r)])[0] for r in rooms if id(r) in clear and GC.open_air(r)
                and GC.role_words(r)[1] & GC.CAR_WORDS and GC.has_floor(r, index, above))
 
 
 def flats(building):
     """[(level name, [net area of each flat])]: rooms that share a unit_id and hold a
-    bedroom and a kitchen, their clear areas added."""
+    bedroom and a kitchen, their net areas added."""
     out = []
     for name, _, rooms in levels(building):
         clear, units = clear_sizes(building, rooms), {}
         for room in rooms:
             if isinstance(room.get("unit_id"), str) and room["unit_id"] and _size(room) and not GC.open_air(room):
                 units.setdefault(room["unit_id"], []).append(room)
-        areas = [sum(clear[id(r)][0] * clear[id(r)][1] for r in own) for own in units.values()
+        areas = [sum(room_area(building, r, clear[id(r)])[0] for r in own) for own in units.values()
                  if any(_role(r) in KITCHEN_ROLES for r in own) and any("bedroom" in _role(r) for r in own)]
         if areas:
             out.append((name, areas))

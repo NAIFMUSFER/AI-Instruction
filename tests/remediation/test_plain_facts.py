@@ -126,6 +126,21 @@ def said_stalls(label, before):
     return int(re.match(r"\d+", label).group())
 
 
+class NetArea(unittest.TestCase):
+    """What a room's bay adds and a cut corner takes away is in every sum of net areas."""
+
+    def test_a_flat_with_a_bay_counts_what_the_bay_adds(self):
+        model = FB.flats()
+        plain = dict(RF.flats(model))
+        living = next(r for r in model["floors"]["typical"]["rooms"] if r["id"] == "w_living")
+        living["bays"] = [{"id": "bay", "edge": "S", "kind": "polygon3", "offset": 6.0, "width": 3.0, "depth": 0.8}]
+        listed = next(r for l in RF.facts(model)["levels"] for r in l["rooms"] if r["name"] == living["name"])
+        added = listed["area_total"] - listed["area"]
+        self.assertGreater(added, 1)
+        for name, areas in RF.flats(model):
+            self.assertAlmostEqual(sum(areas), sum(plain[name]) + added, places=1)
+
+
 class CarStalls(unittest.TestCase):
     # On the land of the shed: six staff stalls, one for a disabled driver and one 4 m long; two truck bays.
     def test_a_truck_bay_and_a_driveway_keep_their_own_names(self):
@@ -329,7 +344,7 @@ def parts(model):
     from acs_plan_ifc_export import export_approved_ifc
     ws, rid = FB.approved(model)
     review = ws.review(rid)
-    said = {"review": sorted((i["code"], str(i.get("room_ref"))) for i in review["issues"] + review["advisories"]),
+    said = {"review": sorted((i["code"], str(i.get("room_ref"))) for i in review["issues"] + (review.get("advisories") or [])),
             "report": RF.summary_rows(model)}
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
