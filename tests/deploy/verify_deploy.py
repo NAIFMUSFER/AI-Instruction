@@ -1072,20 +1072,21 @@ chk('the local texture root holds exactly the listed files and documents their s
 chk('no remote texture or environment host is referenced by the quality layer',
     _pq['remote_environment_allowed'] is False
     and _pq['texture_policy']['allowed_schemes'] == [])
-# Since 2026-12-08 the furnished show may draw real pieces (Poly Haven, CC0) for some of its
-# drawn shapes: exactly the files manifest.json lists, each with its recorded bytes and SHA-256,
+# Since 2026-12-08 the furnished show may draw real pieces (Poly Haven, CC0, and since
+# 2026-12-24 ACS's own, made from its own pictures) for some of its drawn shapes: exactly the files manifest.json lists, each with its recorded bytes and SHA-256,
 # each credited in the folder's README, fetched from this origin only.
 _furn = json.loads(rd('public/assets/furniture/manifest.json'))
 _furn_listed = {row['path']: row for row in _furn['pieces']}
 _furn_on_disk = {'assets/furniture/' + n for n in os.listdir(os.path.join(ROOT, 'public/assets/furniture'))
                  if n.lower().endswith('.glb')}
-chk('the furniture folder holds exactly the listed pieces, CC0 and credited, read from this origin',
+chk('the furniture folder holds exactly the listed pieces, CC0 or ACS\'s own, credited, read from this origin',
     exists('public/assets/furniture/README.txt')
-    and all(row['source']['asset'] in rd('public/assets/furniture/README.txt') for row in _furn['pieces'])
+    and all((row['source'].get('asset') or row['source']['made']) in rd('public/assets/furniture/README.txt') for row in _furn['pieces'])
     and _furn_on_disk == set(_furn_listed)
     and all(hashlib.sha256(open(os.path.join(ROOT, 'public', p), 'rb').read()).hexdigest() == r['sha256']
             for p, r in _furn_listed.items())
-    and all(r['source']['license'] == 'CC0-1.0' for r in _furn['pieces'])
+    and all(r['source']['license'] == 'CC0-1.0'
+            or (r['source']['site'], r['source']['license']) == ('ACS', 'ACS-own') for r in _furn['pieces'])
     and "FURNITURE_MANIFEST='/assets/furniture/manifest.json'" in rd('public/app/render/furniture-models.mjs')
     and 'http' not in rd('public/app/render/furniture-models.mjs'))
 

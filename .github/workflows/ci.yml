@@ -610,9 +610,51 @@ jobs:
           ACS_APPROVED_STAGING_OUTPUT=logs/approved-staging bash tools/ci_run.sh --log logs/chromium-browser.log \
                --label "the approved model furnished, a tap-walk's end" --runner "node" \
                    tests/remediation/test_approved_staging_browser.cjs || rc=1
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-chromium-walks
+          path: logs/
+          if-no-files-found: warn
+
+  # ---------------------------------------------------------------------------
+  # The visitor page suites and the frame-rate harness, split out of «3b» on 2026-12-25: the walks
+  # had grown to 41 minutes of their 45, and a runner 13% slower was cancelled with nothing failed
+  # (the first run of PR #575).
+  chromium-visitor-pages:
+    name: 3d · Real Chromium visitor page suites (Playwright — this job MAY use the network)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify a reachable Ubuntu-signed HTTPS package mirror
+        run: python tools/ci_prepare_apt.py
+      - name: Leave out the runner's Microsoft package source
+        run: bash tools/ci_leave_out_microsoft_apt.sh
+      - name: Install the locked Playwright and its browser binaries
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Vendor the frontend runtime libraries (three · shims · pdf.js)
+        run: bash tools/netlify-build.sh
+      - name: Install pinned Python dependencies for the page suites
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - name: Visitor page suites and the frame-rate harness
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p logs
+          rc=0
           # TC-03 (2026-12-10): visitor page suites in no workflow until now, and the frame-rate
           # harness (it writes to the runner's temporary folder, never over the committed
-          # tests/performance/outputs/perf.json). About 3 to 4 minutes together.
+          # tests/performance/outputs/perf.json). About 14 minutes together on a software GPU.
           bash tools/ci_run.sh --log logs/chromium-browser.log \
                --label "visitor page suites and the frame-rate harness (TC-03)" --runner "node" \
                    tests/remediation/test_guest_projects_list.cjs \
@@ -624,7 +666,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: log-chromium-walks
+          name: log-chromium-visitor-pages
           path: logs/
           if-no-files-found: warn
 
@@ -1110,6 +1152,7 @@ jobs:
       - chromium-browser
       - chromium-page-boot
       - chromium-walks
+      - chromium-visitor-pages
       - security
       - accessibility
       - deploy-verification
@@ -1610,6 +1653,7 @@ jobs:
       - chromium-browser
       - chromium-page-boot
       - chromium-walks
+      - chromium-visitor-pages
       - security
       - accessibility
       - deploy-verification
