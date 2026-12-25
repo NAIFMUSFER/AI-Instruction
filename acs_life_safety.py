@@ -192,6 +192,19 @@ def second_stair_needed(level_count):
     return type(level_count) is int and level_count > RESIDENTIAL_TWO_STAIRS_FROM
 
 
+def short_of_stairs(building, residential, single=False):
+    """{storey index: (stairs drawn, stairs needed)} of the storeys above grade with fewer
+    stairs than exits_needed asks: what check blocks as EXIT_COUNT, and what the quick
+    generator asks its layout repair for."""
+    out = {}
+    for index, _, rooms in _storeys(building):
+        area = sum(_rect(r)[2] * _rect(r)[3] for r in rooms if r.get("role") not in NOT_OCCUPIED)
+        drawn, need = sum(r.get("role") in STAIR_ROLES for r in rooms), exits_needed(index, area, residential, single)
+        if index >= 1 and drawn < need:
+            out[index] = (drawn, need)
+    return out
+
+
 # The quick generator's planner prompt and the plan's stated assumption for that second stair.
 SECOND_STAIR_PROMPT = ("درج ثانٍ منفصل role=stairs وcore_id=stairs_core_2 بالمستطيل نفسه في كل الأدوار من الأرضي إلى "
                        "الأعلى، بمقاس الدرج الأول، في الطرف المقابل من الدور: بين بابي الدرجين ثلث قطر الدور على الأقل، "
@@ -368,19 +381,18 @@ def check(building, sprinklered=True):
     def add(code, level, room, blocking, ar):
         findings.append({"code": code, "level": level, "room": room, "blocking": blocking, "ar": ar})
 
+    short = short_of_stairs(building, residential, single)
     for index, level_id, rooms in _storeys(building):
         stairs = [r for r in rooms if r.get("role") in STAIR_ROLES]
         occupied = [r for r in rooms if r.get("role") not in NOT_OCCUPIED]
         area = sum(_rect(r)[2] * _rect(r)[3] for r in occupied)
-        above_grade = index >= 1
-        if above_grade:
-            need = exits_needed(index, area, residential, single)    # the 4th storey above grade and higher
+        if index in short:
+            drawn, need = short[index]
             why = "دور سكني فوق الثالث" if residential else "دور يتجاوز 49 شخصًا (%.0f م² ÷ 9.3)" % area
-            if len(stairs) < need:
-                # B7: a storey that needs one stair is not «above the third».
-                add("EXIT_COUNT", level_id, None, blocks("EXIT_COUNT"),
-                    "%s يحتاج مخرجين (درجين منفصلين) وفيه %d فقط." % (why, len(stairs)) if need == 2 else
-                    "دور فوق الأرضي بلا درج يصل إليه، ويحتاج درجًا واحدًا على الأقل.")
+            # B7: a storey that needs one stair is not «above the third».
+            add("EXIT_COUNT", level_id, None, blocks("EXIT_COUNT"),
+                "%s يحتاج مخرجين (درجين منفصلين) وفيه %d فقط." % (why, drawn) if need == 2 else
+                "دور فوق الأرضي بلا درج يصل إليه، ويحتاج درجًا واحدًا على الأقل.")
         if len(stairs) >= 2:
             xs = [p for r in occupied for p in (_rect(r)[0], _rect(r)[0] + _rect(r)[2])]
             zs = [p for r in occupied for p in (_rect(r)[1], _rect(r)[1] + _rect(r)[3])]

@@ -450,10 +450,65 @@ wall run of at least 1.4 m cannot have a window (the review blocks it). Move it 
 an exterior wall of its flat, swapping places with a bathroom, kitchen, store or
 corridor of the same flat; bathrooms and corridors may be interior.'''
 
+# What the review blocks and only the layout can still change (2026-12-25), by the review's own
+# codes: the openings stage moves no wall and adds no stair, so the paid plan came back refused.
+ROOM_MINIMUM_REPAIR = '''\nROOM_TOO_NARROW: that room is below the least clear size of its use (the review
+blocks it). Give it at least min_width_m on its short side and min_area_m2, both clear between
+the faces of its walls (its rect less the wall on each side), from a larger room or a corridor
+of the same flat; never take another room below its own least size.'''
+SECOND_STAIR_REPAIR = '\nEXIT_COUNT: '     # then acs_life_safety.SECOND_STAIR_PROMPT
+
 STACK_REPAIR = '''\nUNSUPPORTED_UPPER_ROOM: that upper room stands over a void of storey_below
 (the review blocks it as floating). Move or resize it over rooms of
 storey_below, or add a covered porch under it (role porch, walls "none",
 covered true) on storey_below and each open storey beneath. Keep its program size.'''
+
+
+def _stated_rooms(building, brief, requirements, floors):
+    """(template, room id) of the rooms whose size the customer stated, in his words or in the
+    confirmed program of a floor (``floors``): the size is his, so the review asks him about
+    one below its minimum and the repair never overrides it."""
+    import acs_self_heal as SH
+    out = SH._stated_rooms(building, requirements, brief)
+    if floors is not None:
+        import acs_floor_program as F
+        for level, plan in zip(F._model_levels(building), floors['levels']):
+            out |= {(level['template'], r.get('id')) for _, r in F.size_matches(plan, F._rooms(building, level['template']))}
+    return out
+
+
+def _below_minimum_findings(building, brief, requirements, floors=None):
+    """The rooms the review would block as below the least size of their use
+    (acs_residential_access.room_quality, ROOM_TOO_NARROW), found while a wall can still
+    move. Measured on any numeric layout, so a free fix sees whether it adds one."""
+    from acs_residential_access import HABITABLE_WIDTH, below_minimum, minimum_of, residential
+    if not residential(building):
+        return []
+    out, walls = [], {}
+    for template in _storey_templates(building):
+        for room in building['floors'][template].get('rooms') or []:
+            if not (isinstance(room, dict) and _numeric_rect(room.get('rect'))
+                    and str(room.get('role') or '').lower() in HABITABLE_WIDTH):
+                continue
+            row = minimum_of(room)
+            short = below_minimum(building, room, row, _walls_by_template=walls) if row else None
+            if short:
+                out.append({'code': 'ROOM_TOO_NARROW', 'room_ref': [template, room.get('id')],
+                            'min_width_m': row.get('min_width_m'), 'min_area_m2': row.get('min_area_m2'),
+                            'measured': [round(short[2], 2), round(short[3], 2)]})
+    if out:
+        stated = _stated_rooms(building, brief, requirements, floors)
+        out = [i for i in out if tuple(i['room_ref']) not in stated]
+    return out[:32]
+
+
+def _second_stair_findings(building):
+    """The storeys of flats the review would block for want of a second stair
+    (acs_life_safety.check, EXIT_COUNT): the planner is asked for it once, and a plan it
+    left out of was found only by the review, after every call was paid for."""
+    import acs_life_safety as LS
+    levels = [index for index, (_, need) in LS.short_of_stairs(building, True).items() if need > 1]
+    return [{'code': 'EXIT_COUNT', 'levels': levels, 'needed': 2}] if levels else []
 
 
 def _unsupported_findings(building):
@@ -1388,8 +1443,10 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
     ride along on the repair call, or buy one call of their own when the
     budget also covers the openings stage, but never a second one and never a
     failed job. A layout without hard findings is kept even when they remain,
-    so the review states them instead. A stair reached only through the lift
-    (acs_residential_access, via_lift) is soft as well: the review blocks it.
+    so the review states them instead. What the review blocks and only the layout can
+    change is soft as well: a stair reached only through the lift (acs_residential_access,
+    via_lift), a room below the least size of its use (_below_minimum_findings), the
+    second stair of four storeys of flats (_second_stair_findings).
 
     ``program`` is a validated confirmed brief program (acs_brief_reader) or
     None. Its per-floor rows (room_count_by_level) are hard like any confirmed
@@ -1477,6 +1534,10 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         # stage cannot move rooms, so it rides on the repair. Measured on any
         # numeric layout, so a free fix sees whether it adds one.
         soft += _unsupported_findings(value)
+        # Blocking in the review too, and nothing after the layout can clear them.
+        soft += _below_minimum_findings(value, brief, requirements, floors)
+        if not single:
+            soft += _second_stair_findings(value)
         if geometry_ok:
             # The entrance door needs an exterior wall (live job 43d8751b): soft, like the above.
             soft += _entrance_wall_findings(value, kind)
@@ -1909,6 +1970,11 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             system += STATED_SIZE_REPAIR
         if any(i.get('code') == 'LAYOUT_ROOM_NO_EXTERIOR_WALL' for i in soft):
             system += WINDOW_WALL_REPAIR
+        if any(i.get('code') == 'ROOM_TOO_NARROW' for i in soft):
+            system += ROOM_MINIMUM_REPAIR
+        if any(i.get('code') == 'EXIT_COUNT' for i in soft):
+            from acs_life_safety import SECOND_STAIR_PROMPT
+            system += SECOND_STAIR_REPAIR + SECOND_STAIR_PROMPT
         try:
             response=U.extract_json(U.call_llm(canonical(context),btype='residential',user_msg='',
                              system_override=system,max_tokens=REPAIR_MAX_TOKENS,stage='repair'))

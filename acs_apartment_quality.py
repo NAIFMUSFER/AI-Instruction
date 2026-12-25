@@ -540,7 +540,12 @@ def _fits(room, rect):
     role = _role(room)
     if role not in MIN_SIDE_M:
         return True
-    return min(rect[2], rect[3]) >= MIN_SIDE_M[role] - EPS and rect[2] * rect[3] >= MIN_AREA_M2[role] - EPS
+    if min(rect[2], rect[3]) < MIN_SIDE_M[role] - EPS or rect[2] * rect[3] < MIN_AREA_M2[role] - EPS:
+        return False
+    # Never below the least size the review holds the room to: the living room grew by taking
+    # the majlis beside it to 2.80 x 3.80 m clear, which the review then blocked (2026-12-25).
+    from acs_residential_access import fits_minimum
+    return fits_minimum(room, rect[2], rect[3])
 
 
 def _score(own, option):

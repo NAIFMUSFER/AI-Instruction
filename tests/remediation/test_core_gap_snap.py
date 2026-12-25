@@ -64,7 +64,10 @@ class Job0d5f(unittest.TestCase):
             return json.dumps({"floors": json.loads(context)["building"]["floors"]})
         with patch.object(U, "call_llm", unchanged):
             out = G.prepare_layout(copy.deepcopy(building), brief, requirements, {"used": 2, "limit": 12}, plot=rules)
-        self.assertEqual([sorted(i["room_ref"][1] for i in found) for found in asked], [["apt-A-bed1", "apt-B-bed1"]])
+        self.assertEqual([sorted(i["room_ref"][1] for i in found if "room_ref" in i) for found in asked],
+                         [["apt-A-bed1", "apt-B-bed1"]])
+        # Its fourth storey of flats has one stair where the review asks for two (2026-12-25).
+        self.assertEqual([[i["code"] for i in found if "room_ref" not in i] for found in asked], [["EXIT_COUNT"]])
         lifts = cores(out, "elevator")
         self.assertEqual(len({tuple(r) for r in lifts.values()}), 1, "the lift stays on one axis on every storey")
         lift = lifts["typical"]
