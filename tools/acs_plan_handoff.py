@@ -774,6 +774,24 @@ def compile_approved_baseline(
                     pass
 
 
+def compile_draft_view(revision, limit: int) -> dict | None:
+    """A draft drawn by the approved files' own builder, for the 3D view and nothing else.
+
+    It carries the draft's own marker (extras.acs_plan_draft): never an approval's, and no
+    receipt, so verify_compiled_artifact refuses it. None when the file passes ``limit`` bytes.
+    """
+    import acs_compiler as _compiler
+    with tempfile.TemporaryDirectory(prefix="acs-draft-") as directory:
+        path = Path(directory) / "draft.gltf"
+        _compiler.compile_building(json.loads(canonical(revision.model)), str(path))
+        if path.stat().st_size > limit:
+            return None
+        file = json.loads(path.read_text(encoding="utf-8"))
+    file["extras"] = dict(file.get("extras") or {}, acs_plan_draft={
+        "revision_id": revision.id, "model_hash": revision.model_hash})
+    return file
+
+
 def verify_compiled_artifact(out_path: str | os.PathLike[str], receipt: dict | None = None) -> dict:
     """Verify artifact bytes and embedded baseline marker against the sidecar/receipt."""
     out, sidecar = _output_paths(out_path)

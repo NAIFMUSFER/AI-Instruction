@@ -143,6 +143,7 @@ console.log('PASS member studio panel words and versions');
   const building={levels:[],floors:{}},good={revision_id:'v2',building,changed_level:1};
   let seen=await run({answer:good});
   assert.deepEqual(seen.asked,[{action:'draft_model',revision_id:'v2'}]);
+  assert.equal(seen.shown[0].file,good,"with the server's own drawing of it, when it came");
   assert.equal(seen.shown[0].building,building);assert.equal(seen.shown[0].own,true);assert.equal(seen.shown[0].draft,true);assert.equal(seen.shown[0].ready,false);
   assert.deepEqual([seen.steps,seen.views],[[],[['cutaway','F1']]],'an edit inside one storey opens on it');
   assert.deepEqual((await run({answer:{...good,changed_level:null}})).views,[]);

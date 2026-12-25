@@ -9,7 +9,7 @@
 //    with an Arabic note), no visitor save, project file or model file, and the way back to the
 //    workspace's step and version (the page's button and the browser's Back); opened again, the
 //    model the studio holds shows again with nothing fetched;
-//  - a designer's draft opens from the designer's own model, labelled a draft, never approved,
+//  - a designer's draft opens from the server's drawing of its saved plan, labelled a draft, never approved,
 //    by itself when its design finishes (step 5, ui/member-studio.mjs land), and the way back
 //    returns to its review; opened again from there, the model the studio holds shows again;
 //  - a studio that cannot load (its files unreachable) leaves the version to the account's 3D
@@ -276,7 +276,7 @@ async function draftCase(page,press,ctx){
  const view=await studioView(page);
  assert.equal(view.open,true);assert.equal(view.connected,false);assert.equal(view.workspaceHidden,true);
  assert.equal(view.state.draft,true,'a draft');assert.equal(view.state.version,version);
- assert.equal(view.approved,null,'no approved file: the designer\'s own model');
+ assert.deepEqual([view.approved?.draft,view.approved?.shown,view.approved?.revision_id],[true,true,revisionId],'the server\'s drawing of its saved plan, as a draft');
  assert.equal(view.glCanvases,1,'one WebGL context');
  assert.equal(view.viewerCanvases,0);
  assert.equal(view.name,name);

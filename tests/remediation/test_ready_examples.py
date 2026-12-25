@@ -141,6 +141,8 @@ class OpenExample(Fixture):
         rid = R.open_example(self.store, PROJECT, ACTOR, "villa")
         saved = S.workspace(self.store, PROJECT, ACTOR).get(rid)
         shown = draft_model(self.store, PROJECT, ACTOR, rid)
+        self.assertEqual(shown.pop("gltf")["extras"]["acs_plan_draft"],
+                         {"revision_id": rid, "model_hash": saved.model_hash}, "drawn by the server, as its approval will be")
         self.assertEqual(shown, {"revision_id": rid, "model_hash": saved.model_hash, "building": saved.model,
                                  "changed_level": None})
         row = S.view(self.store, PROJECT, ACTOR)["history"][0]
