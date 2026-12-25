@@ -1635,7 +1635,14 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                     # it would draw identical floors. This one fits each floor's
                     # own program or names the floor it could not fit.
                     from acs_floor_layout import propose as propose_floors
-                    fallback = propose_floors(floor_program, brief, requirements, rules)
+                    try:
+                        fallback = propose_floors(floor_program, brief, requirements, rules)
+                    except PlanError:
+                        # The paid layout, kept below as a draft that names what it lacks, is worth
+                        # more than the name of a floor the free fallback could not fit.
+                        if not isinstance(unmet_layout, dict) and not getattr(exc, "openings_drawn", False):
+                            raise
+                        fallback = None
                 elif rules is None:
                     from acs_residential_layout import propose
                     fallback = propose(brief, requirements)

@@ -842,6 +842,34 @@ def simple_program():
 
 
 class Fallback(unittest.TestCase):
+    def test_a_paid_layout_with_a_finding_is_kept_when_no_fallback_fits_the_floor(self):
+        """Audit 25 Dec 2026 (generator1#1): the family bathroom drawn as a store, a repair that
+        changes nothing, and a program the free fallback cannot fit: the paid layout was thrown
+        away with «لم تُحفظ نسخة». It is a draft whose review names the finding."""
+        def store_for_bathroom():
+            building = owner_model()
+            [r for r in building['floors']['level_0']['rooms'] if r['role'] in ('bathroom', 'bath')][-1].update(
+                role='storage', name='مخزن')
+            return building
+
+        def unchanged(text, **kw):
+            consume()
+            return (json.dumps({'floors': json.loads(text)['building']['floors']}) if kw.get('stage') == 'repair'
+                    else json.dumps({'rooms': []}))
+        for used in (3, 12):
+            with self.subTest(used=used), patch.object(U, 'call_llm', side_effect=unchanged):
+                out = S.generate_plan_candidate(BRIEF, rows(), 'A', 12, plot=PLOT, program=program(), used_calls=used,
+                                                resume={'kind': 'layout', 'building': store_for_bathroom()})
+                building = out['building']
+                self.assertNotIn('acs_layout_method', building['meta'])      # the paid layout, not a substitute
+                findings = [f['message'] for f in building['meta']['acs_layout_unmet']['findings']]
+                self.assertTrue(any('الدور الأرضي' in m and 'المتطلب المؤكد' in m for m in findings), findings)
+                ws = PlanLockWorkspace(existing_geometry_verifier)
+                review = ws.review(ws.propose(copy.deepcopy(building), brief=BRIEF, requirements=rows(),
+                                              expected_head=None, note='draft').id)
+                self.assertFalse(review['can_approve'])
+                self.assertIn('LAYOUT_UNMET', {i['code'] for i in review['issues']})
+
     def test_the_owner_program_fails_naming_the_floor_it_cannot_fit(self):
         from acs_floor_layout import propose
         with self.assertRaises(PlanError) as caught:
@@ -891,9 +919,20 @@ class Fallback(unittest.TestCase):
             return '{}'   # a repair or openings reply without the requested data
         with patch('acs_plot_layout.propose', side_effect=AssertionError('uniform fallback')), \
                 patch('acs_residential_layout.propose', side_effect=AssertionError('uniform fallback')), \
-                patch.object(U, 'call_llm', side_effect=broken), self.assertRaises(PlanError) as caught:
-            S.generate_plan_candidate(BRIEF, rows(), 'A', 6, plot=PLOT, program=program())
-        self.assertTrue(caught.exception.code.startswith(F.FLOOR_NOT_FITTED))
+                patch.object(U, 'call_llm', side_effect=broken):
+            building = S.generate_plan_candidate(BRIEF, rows(), 'A', 6, plot=PLOT, program=program())['building']
+        # Where no free fallback fits, the layout that was paid for is the draft, with what it lacks.
+        self.assertTrue(building['meta']['acs_layout_unmet']['findings'])
+        self.assertEqual(len({l['template'] for l in building['levels']}), len(program()['levels']))
+
+    def test_without_a_kept_layout_the_floor_that_cannot_be_fitted_is_named(self):
+        import acs_residential_generation as G
+        lost = PlanError('PLAN_LAYOUT_INCOMPLETE', 'x')            # nothing readable came back: no layout with it
+        with patch.object(U, 'call_llm', side_effect=lambda text, **kw: consume() or '{}'), \
+                patch.object(G, 'prepare_layout', side_effect=lost), self.assertRaises(PlanError) as caught:
+            S.generate_plan_candidate(BRIEF, rows(), 'A', 6, plot=PLOT, program=program(),
+                                      resume={'kind': 'layout', 'building': owner_model()})
+        self.assertTrue(caught.exception.code.startswith(F.FLOOR_NOT_FITTED), caught.exception.code)
 
 
 # ── owner 2026-12-01: a stated clear size the plan does not keep waits for him ──
