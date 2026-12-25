@@ -52,11 +52,10 @@ from __future__ import annotations
 import math
 import re
 
-from acs_geometry_contract import OUTSIDE_FACE_ROLES
+from acs_geometry_contract import OUTSIDE_FACE_ROLES, core_room, lift_room, stair_room
 from acs_storey_names import floor_name, said_name
 
-STAIR_ROLES = ("stairs", "stair")
-NOT_OCCUPIED = ("stairs", "stair", "elevator", "lift", "shaft", "roof_deck", "void", "duct")
+NOT_OCCUPIED = ("shaft", "roof_deck", "void", "duct")          # beside the stairs and the lifts
 CROWD_ROLES = ("showroom", "shop", "retail", "hall", "assembly", "majlis_hall", "waiting", "prayer",
                "mosque", "classroom", "restaurant", "cafe", "auditorium", "multipurpose")
 # Whole words of the building type (review 2026-12-01 #4): «warehouse» contains
@@ -359,8 +358,8 @@ def check(building, sprinklered=True):
         findings.append({"code": code, "level": level, "room": room, "blocking": blocking, "ar": ar})
 
     for index, level_id, rooms in _storeys(building):
-        stairs = [r for r in rooms if r.get("role") in STAIR_ROLES]
-        occupied = [r for r in rooms if r.get("role") not in NOT_OCCUPIED]
+        stairs = [r for r in rooms if stair_room(r)]
+        occupied = [r for r in rooms if _occupied(r)]
         area = sum(_rect(r)[2] * _rect(r)[3] for r in occupied)
         above_grade = index >= 1
         if above_grade:
@@ -437,6 +436,11 @@ _EPS = 1e-4
 _SHARED_EDGE_MIN_M = 0.6           # a wall, not a corner touch (acs_validate.SHARED_EDGE_MIN)
 
 
+def _occupied(room):
+    """A room people stay in, counted in a storey's load: no stair, lift, shaft or roof deck."""
+    return not core_room(room) and _role_of(room) not in NOT_OCCUPIED
+
+
 def _role_of(room):
     return str(room.get("role") or "").strip().lower()
 
@@ -509,7 +513,7 @@ def _dead_end_storeys(building, residential=None):
         return residential, []
     out = []
     for index, level_id, rooms in storeys:
-        occupied = [r for r in rooms if r.get("role") not in NOT_OCCUPIED]
+        occupied = [r for r in rooms if _occupied(r)]
         if index >= 1 and exits_needed(index, sum(_rect(r)[2] * _rect(r)[3] for r in occupied),
                                        residential, single) >= 2:
             out.append((index, level_id, rooms))
@@ -541,7 +545,7 @@ def dead_ends(building, residential=None):
             other = rooms[j]
             if other.get("unit_id"):
                 return False
-            return any(k != i and (_role_of(rooms[k]) in STAIR_ROLES or
+            return any(k != i and (stair_room(rooms[k]) or
                                    (_role_of(rooms[k]) in WAY_ROLES and not rooms[k].get("unit_id")))
                        for k in links[j])
 
@@ -558,9 +562,9 @@ def dead_ends(building, residential=None):
             ways, doors = [], []
             for j, point in links[i].items():
                 role = _role_of(rooms[j])
-                if role in STAIR_ROLES or (role in WAY_ROLES and leads_on(j, i)):
+                if stair_room(rooms[j]) or (role in WAY_ROLES and leads_on(j, i)):
                     ways.append(point[axis])
-                elif role not in NOT_OCCUPIED:
+                elif _occupied(rooms[j]):
                     doors.append(point[axis])
             if not ways:
                 continue          # no way out at all: the review's reach and exit checks say it
@@ -926,7 +930,6 @@ def _discontinuous(drawn, building):
 
 
 # ── FB-13: a lift that opens into the stair room ──
-LIFT_ROLES = ("elevator", "lift")
 _WALL_TOL = 1e-3
 
 
@@ -961,7 +964,7 @@ def lift_behind(rooms, room, door):
     rect, at = _rect(room), _door_at(_rect(room) or [0, 0, 0, 0], door) if isinstance(door, dict) else None
     if rect is None or at is None:
         return None
-    return next((o for o in rooms if o is not room and str(o.get("role") or "").lower() in LIFT_ROLES
+    return next((o for o in rooms if o is not room and lift_room(o)
                  and _across(rect, at[0], at[1], o)), None)
 
 
@@ -970,7 +973,7 @@ def _lifts_into(rooms, room):
     onto a lift, or a lift's door onto the stair room (drawn on either side)."""
     found = [lift_behind(rooms, room, door) for door in room.get("doors") or [] if isinstance(door, dict)]
     for lift in rooms:
-        if lift is room or str(lift.get("role") or "").lower() not in LIFT_ROLES:
+        if lift is room or not lift_room(lift):
             continue
         for door in lift.get("doors") or []:
             at = _door_at(_rect(lift), door) if isinstance(door, dict) else None

@@ -204,7 +204,7 @@ def check(building, options=None):
     for template, index, n in storeys:
         rooms = C.rooms_of(building, template)
         total += C.occupant_load(rooms, LOADS) * n
-        nia += n * sum(C.net_area(r) for r in rooms if C.role(r) not in C.CORE_ROLES | C.TOILET_ROLES)
+        nia += n * sum(C.net_area(r) for r in rooms if not C.core_room(r) and C.role(r) not in C.TOILET_ROLES)
         for room in rooms:
             if C.role(room) in WORK_ROLES:
                 depth = C.daylight_depth(room, rooms)
@@ -218,7 +218,7 @@ def check(building, options=None):
                 + ' بلا دورات مياه. في مباني المكاتب تكون دورات المياه في كل دور.', 'practice', 'SA_PRACTICE',
                 template=template, storey=index, fix='add male and female toilets on this storey'))
     levels = len(occupied)
-    if levels >= 3 and not any(C.role(r) == 'elevator' for t, _, _ in storeys for r in C.rooms_of(building, t)):
+    if levels >= 3 and not any(C.people_lift(r) for t, _, _ in storeys for r in C.rooms_of(building, t)):
         out.append(C.finding('OFFICE_NO_ELEVATOR', 'advisory', 'مبنى من ' + str(levels)
             + ' أدوار بلا مصعد. أضف مصعدًا يخدم كل الأدوار.', 'practice', 'ISO8100_32', fix='add an elevator core'))
     if not any(C.role(r) == 'prayer_room' for t, _, _ in storeys for r in C.rooms_of(building, t)):

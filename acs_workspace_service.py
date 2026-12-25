@@ -237,11 +237,11 @@ def rooms_exceed_message(preflight):
     """FB-07 (D3-16): a warehouse whose confirmed room minima exceed its building area, in
     the owner's words: each room and its area, their total, the building's area, what to
     change. brief-program.mjs (roomsExceedMessage) says the same on the page, for free."""
-    from acs_design_library import ROLE_LABELS
+    from acs_storey_names import role_label
     import re
     named = []
     for role, area in (preflight.get("rooms") or [])[:12]:
-        words = role if re.search(r"[\u0600-\u06FF]", role) else ROLE_LABELS.get(role.lower(), "«%s»" % role[:40])
+        words = role if re.search(r"[\u0600-\u06FF]", role) else role_label(role) or "«%s»" % role[:40]
         named.append("%s %s" % (words, _m2(area)))
     return ("مجموع أقل مساحات الغرف التي أكدتها في المستودع (%s) هو %s، وهو أكبر من مساحة المبنى المستهدفة %s. "
             "قلّل مساحة غرفة أو أكثر، أو كبّر مساحة المبنى، ثم أعد المحاولة؛ لن يصغّر ACS غرفة أكدتها دون "

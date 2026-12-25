@@ -104,6 +104,7 @@ import sys
 from collections import defaultdict, deque
 
 import acs_typology_common as T
+from acs_geometry_contract import core_room
 from acs_api_errors import ar_count, unit_ar as _unit_ar, unit_names
 
 GUEST_WC_MAX_M = 6.0        # a guest WC "next to the majlis": a few steps from its door, never a walk down the flat
@@ -127,7 +128,7 @@ CIRCULATION_ROLES = frozenset({'entrance', 'entry', 'lobby', 'foyer', 'hall', 'h
                                'guest_lobby', 'vestibule', 'landing', 'distributor', 'circulation', 'reception'})
 CORRIDOR_ROLES = frozenset({'corridor', 'hallway', 'passage'})
 DRESSING_ROLES = frozenset({'dressing', 'closet', 'walk_in_closet', 'wardrobe'})
-CORE_ROLES = frozenset({'stairs', 'stair', 'elevator', 'lift', 'service_elevator', 'shaft', 'duct'})
+SHAFT_ROLES = frozenset({'shaft', 'duct'})
 ENTRY_ROLES = frozenset({'entrance', 'entry', 'lobby', 'foyer', 'hall', 'guest_lobby', 'vestibule'})
 HABITABLE_ROLES = frozenset({'bedroom', 'master_bedroom', 'living', 'family', 'majlis', 'kitchen', 'dining',
                              'bathroom', 'toilet', 'wc', 'office', 'maid_room', 'guest_room', 'multipurpose'})
@@ -171,7 +172,7 @@ def _named(room):
 def _passage(room):
     """A room whose role says it is a passage, a core or a dressing room: its name
     («ممر غرف النوم», «ممر الحمامات») names the rooms it serves, not what it is."""
-    return _role(room) in CIRCULATION_ROLES | CORE_ROLES | DRESSING_ROLES
+    return core_room(room) or _role(room) in CIRCULATION_ROLES | SHAFT_ROLES | DRESSING_ROLES
 
 
 def is_bath(room):
@@ -233,7 +234,7 @@ def is_majlis(room):
 
 def is_circulation(room):
     role, name = _role(room), _name(room)
-    if role in CORE_ROLES or role in MAJLIS_ROLES or role.startswith('majlis') or is_bath(room) or is_bedroom(room):
+    if core_room(room) or role in SHAFT_ROLES or role in MAJLIS_ROLES or role.startswith('majlis') or is_bath(room) or is_bedroom(room):
         return False
     return role in CIRCULATION_ROLES or _has(name, _PASSAGE_WORDS)
 
@@ -966,8 +967,8 @@ def _floor(rooms, own, place, wall_t, found, request=None):
     # corridors, and a common corridor that only leads to the flats' doors, are
     # not measured.
     for c in own if not place.single else ():
-        if is_corridor(rooms[c]) and any(j in mine and not is_circulation(rooms[j]) and _role(rooms[j]) not in CORE_ROLES
-                                         for j in links[c]):
+        if is_corridor(rooms[c]) and any(j in mine and not is_circulation(rooms[j]) and not core_room(rooms[j])
+                                         and _role(rooms[j]) not in SHAFT_ROLES for j in links[c]):
             clear = max(rooms[c]['rect'][2], rooms[c]['rect'][3]) - wall_t
             if clear > CORRIDOR_MAX_M + 1e-6:
                 found.append(place.finding(

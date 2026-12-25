@@ -55,7 +55,8 @@ import math
 import acs_plan_drafting as DR
 import acs_room_shape as RS
 import acs_storey_names as NAMES
-from acs_geometry_contract import SPLIT_LEVEL_KEY, court, level_elevation, open_air, open_passage, wall_edges
+from acs_geometry_contract import (SPLIT_LEVEL_KEY, court, level_elevation, lift_room, open_air, open_passage,
+                                   stair_room, wall_edges)
 
 SCHEMA = "acs.plan-ifc-elements/1.0"
 SLAB_PLATE_M = 0.15           # acs_compiler's level plate (defaults "slab_t")
@@ -408,11 +409,8 @@ def _contract_stair_boxes(model: dict, level: dict, stair: dict, base: float) ->
 # ---------------------------------------------------------------------------
 # One approved revision
 # ---------------------------------------------------------------------------
-_LIFT_ROLES = ("elevator", "lift")
-
-
 def lift_shaft_voids(model: dict) -> dict:
-    """{level index: [(x0, z0, x1, z1)]}: a lift room (role «elevator») that stands on
+    """{level index: [(x0, z0, x1, z1)]}: a lift room that stands on
     a lift room of the same footprint on the storey directly below opens this level's
     slab over the shaft's clear size, as the architecture voids do (final audit 524, A-1),
     so the slab still runs under the shaft's walls; the roof covers the shaft."""
@@ -421,7 +419,7 @@ def lift_shaft_voids(model: dict) -> dict:
         floor = (model.get("floors") or {}).get(level.get("template")) or {}
         out = []
         for r in floor.get("rooms") or []:
-            if isinstance(r, dict) and str(r.get("role") or "").lower() in _LIFT_ROLES:
+            if isinstance(r, dict) and lift_room(r):
                 rc = r.get("rect")
                 if rc and len(rc) >= 4 and all(_num(v) for v in rc[:4]) and rc[2] > 0 and rc[3] > 0:
                     out.append(tuple(float(v) for v in rc[:4]))
@@ -464,7 +462,7 @@ def _roof_stair_voids(rooms: list, stairs: list, industrial: bool) -> list:
     """The stairs that open a roof level's plate in the approved 3D: those of a level
     that draws more than its rooms' own walls (acs_compiler.level_plan_parity). A stair
     that only reaches the plain deck of the automatic roof opens nothing there."""
-    beyond = any(str(r.get("role") or "").lower() in DR.STAIR_ROLES or SPLIT_LEVEL_KEY in r
+    beyond = any(stair_room(r) or SPLIT_LEVEL_KEY in r
                  or (not isinstance(r.get("walls"), list) and not wall_edges(r, industrial) and not open_air(r))
                  for r in rooms)
     return [s for s in stairs if beyond and s.get("basis") == "STAIR_ROOM" and s["role"] in ("down", "both")]
@@ -927,17 +925,13 @@ def site_losses(site, plot=None, industrial=False) -> list:
 # ---------------------------------------------------------------------------
 # STEP writing (acs_bim.serialise_ifc extension)
 # ---------------------------------------------------------------------------
-ROLE_WORDS = {"roof_deck": "سطح", "stairs": "درج", "stair": "درج", "storage": "مخزن", "laundry": "غرفة غسيل",
-              "closet": "خزانة", "dressing": "غرفة ملابس", "balcony": "شرفة", "elevator": "مصعد"}
-
-
 def long_name(space: dict, role: str = "", storey: str = "") -> str:
     """«اسم الفراغ – الدور»: a space's readable name, never its plan id (a space
     named only by its id reads as its use), with the name of its ``storey``."""
     from acs_residential_access import ROLE_AR
     name = str(space.get("name") or "").strip()
     if not name or name == space.get("number") or re.fullmatch(r"[A-Za-z0-9_.:-]+", name):
-        name = ROLE_AR.get(role) or ROLE_WORDS.get(role) or "فراغ"
+        name = ROLE_AR.get(role) or NAMES.role_label(role) or "فراغ"
     return (name + " – " + storey)[:120]
 
 

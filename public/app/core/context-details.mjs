@@ -1,6 +1,6 @@
 /* Fresh conceptual context defaults; synchronous Python twin. No renderer,
    storage/auth/provider dependencies. Actual component AABBs, not nominal size. */
-import {stairConnections} from './stairs.mjs';
+import {liftRoom,stairConnections,stairRoom} from './stairs.mjs';
 const CD_MARKER={schema:'acs.context-details/1',source:'system_default',conceptual_only:true};
 const CD_MAX_ADDED=12,CD_MAX_ROOMS=512,CD_MAX_OBJECTS=256,CD_MAX_EXPANDED_PARTS=4096,CD_EPS=1e-8;
 const cdDict=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -129,7 +129,7 @@ function withContextDetails(model){
     try{
      const objects=[];let prospective=0;
      for(const other of rooms)for(const obj of other.objects||[]){if(obj.form==='u_return')continue;const parts=cdParts(obj).length*obj.count;if(parts>1000)cdError('CONTEXT_DETAILS_BOUNDS_UNSUPPORTED');prospective+=parts;if(expandedParts+prospective>CD_MAX_EXPANDED_PARTS)return [model,null,'CONTEXT_DETAILS_RESOURCE_LIMIT'];objects.push([obj,other]);}
-     for(const other of rooms){existingBlockers.push(...cdDoorReservations(other));if(['stairs','stair','elevator','lift'].includes(other.role)||['lanes','racks','docks','stations'].some(k=>other[k]?.length))existingBlockers.push(other.rect);}
+     for(const other of rooms){existingBlockers.push(...cdDoorReservations(other));if(stairRoom(other)||liftRoom(other)||['lanes','racks','docks','stations'].some(k=>other[k]?.length))existingBlockers.push(other.rect);}
      for(const [obj,other]of objects)existingBlockers.push(...cdFootprints(obj,other));expandedParts+=prospective;
     }catch{unknown=true;}
     blockerCache.set(index,[existingBlockers,unknown]);

@@ -10,6 +10,7 @@ import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from acs_geometry_contract import stair_room
 from acs_plan_review import PlanError
 from acs_storey_names import floor_name
 from acs_api_errors import ar_count
@@ -879,7 +880,6 @@ def _trim(rect, block, least=0.5):
 
 # ---- Several floors in one read (U4) ---------------------------------------
 MAX_FLOORS = 6
-STAIR_ROLES = ("stair", "stairs", "staircase")
 CORE_SNAP_M = 0.6
 
 
@@ -1234,7 +1234,7 @@ def source_receipt(store, project_id, command):
 def _stairs(rooms):
     """Stair rooms of one floor: by use, else by a name that is a stair and not
     its landing (بسطة الدرج is circulation, not the stair core)."""
-    found = [r for r in rooms if str(r.get("role", "")).lower() in STAIR_ROLES]
+    found = [r for r in rooms if stair_room(r)]
     if found:
         return found
     named = lambda r: isinstance(r.get("name"), str) and ("درج" in r["name"] or "سلم" in r["name"]) and "بسطة" not in r["name"]
@@ -1269,7 +1269,8 @@ def share_stair_core(building):
                 snapped += 1
     for found in stairs:
         for room in found:
-            room["role"] = room.get("role") if str(room.get("role", "")).lower() in STAIR_ROLES else "stair"
+            if not stair_room(room):
+                room["role"] = "stair"
     if snapped:
         building["meta"].setdefault("assumptions", []).append(
             "وُحّد موضع الدرج بين الأدوار (%s) بعد فرق قراءة لا يتجاوز %.1f م؛ راجعه مقابل ملفك."

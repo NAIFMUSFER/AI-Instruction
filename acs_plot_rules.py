@@ -24,6 +24,7 @@ import math
 import re
 
 from acs_api_errors import ar_count, unit_ar, unit_names
+from acs_geometry_contract import core_room, stair_room
 
 SCHEMA = 'acs.plot-rules/1'
 META_KEY = 'acs_plot_rules'
@@ -1656,10 +1657,10 @@ def _landing(building, rules, blocking, advisory):
         return
     for template, indices in _groups(building, 'upper'):
         rooms = _rooms(building, template)
-        stairs = [r for r in rooms if r.get('role') in ('stairs', 'stair')]
+        stairs = [r for r in rooms if stair_room(r)]
         mouths = {}
         for room in rooms:
-            if room.get('unit_id') or room.get('role') in ('stairs', 'stair', 'elevator'):
+            if room.get('unit_id') or core_room(room):
                 continue
             found = _stair_mouths(room, rooms, stairs)
             if found:

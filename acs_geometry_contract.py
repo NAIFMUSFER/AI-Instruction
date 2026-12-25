@@ -174,6 +174,46 @@ def open_air(room):
     return role in OPEN_AIR_EXACT or bool(words & OPEN_AIR_WORDS)
 
 
+# What a stair and a lift are called, for every file that reads a room's role. The last word
+# names the thing: «service_elevator», «bed_lift» and «fire_stair» are lifts and a stair,
+# «lift_lobby» and «forklift» are not. One reading for the sheets, the IFC, the 3D, the
+# report and the review (audit 2026-12-25: a hotel's service lift was drawn as a room, and
+# a slab closed its shaft on every storey). The page's twin is in public/app/core/stairs.mjs.
+STAIR_WORDS = frozenset({"stairs", "stair", "staircase", "stairwell"})
+LIFT_WORDS = frozenset({"elevator", "lift"})
+
+
+def _core_word(room):
+    """The word that names a stair's or a lift's room («fire_stair», «lift_shaft», «stairs_2»)."""
+    words = [w for w in role_words(room)[0].split("_") if w and not w.isdigit()]
+    while len(words) > 1 and words[-1] in ("core", "shaft", "room"):
+        words.pop()
+    return words[-1] if words else ""
+
+
+def stair_room(room):
+    return _core_word(room) in STAIR_WORDS
+
+
+def lift_room(room):
+    """True for the room of any lift: a passenger's, a bed's, a goods or a car's."""
+    return _core_word(room) in LIFT_WORDS
+
+
+def core_room(room):
+    return _core_word(room) in STAIR_WORDS | LIFT_WORDS
+
+
+def lift_thing(words):
+    """True when an element's kind or name says a lift; a forklift is none."""
+    return bool(re.search(r"(?<![a-z])(?:elevator|lift)|مصعد", words))
+
+
+def people_lift(room):
+    """A lift people ride. A rule that asks for a lift is not answered by a car's."""
+    return lift_room(room) and not role_words(room)[1] & {"car", "vehicle", "truck"}
+
+
 # A court or light well inside the building («فناء»، «منور»): open to the sky, so no roof
 # covers it and no storey above the lowest has a floor in it.
 COURT_ROLES = frozenset({"courtyard", "light_well"})

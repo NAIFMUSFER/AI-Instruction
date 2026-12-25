@@ -361,7 +361,8 @@ class Shaft(Store):
         out = subprocess.run([sys.executable, '-I', '-c', 'import sys; sys.path.insert(0, sys.argv[1]); '
                               'import acs_core_align; print(sorted(m for m in sys.modules if m.startswith("acs_")))',
                               str(ROOT)], capture_output=True, text=True, timeout=60, check=True)
-        self.assertEqual(json.loads(out.stdout.replace("'", '"')), ['acs_core_align', 'acs_storey_names'])
+        self.assertEqual(json.loads(out.stdout.replace("'", '"')), ['acs_core_align', 'acs_geometry_contract', 'acs_storey_names'])
+        self.assertTrue({'acs_core_align.py', 'acs_geometry_contract.py', 'acs_storey_names.py'} <= set(D.CHECK_FILES))
 
 
 class Consent(Store):

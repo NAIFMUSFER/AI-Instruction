@@ -9,6 +9,8 @@ import hashlib
 import json
 import math
 
+from acs_geometry_contract import stair_room
+
 EPS = 1e-6
 SCHEMA = 'acs.stairs/1'
 # A bounded default-authoring profile, deliberately below canonical admission's
@@ -183,7 +185,7 @@ def stair_connections(model):
                     position+1>=len(levels) or levels[position+1][0]['index']!=target[0]['index']):
                     raise ValueError('STAIR_CONNECTION_STALE')
                 candidates=[r for r in model['floors'][target[0]['template']].get('rooms',[])
-                            if r.get('core_id') and r.get('core_id')==room.get('core_id') and r.get('role') in ('stair','stairs')]
+                            if r.get('core_id') and r.get('core_id')==room.get('core_id') and stair_room(r)]
                 if len(candidates)!=1 or candidates[0].get('rect')!=room.get('rect'):
                     raise ValueError('STAIR_CORE_ALIGNMENT_CHANGED')
                 rc=room.get('rect'); wall=model.get('wall_t')
@@ -222,7 +224,7 @@ def _entry_matches(room, arrival, rotation, wall):
 
 def _cores(model, level):
     rooms=model['floors'][level['template']].get('rooms',[])
-    return [r for r in rooms if r.get('role') in ('stair','stairs')]
+    return [r for r in rooms if stair_room(r)]
 
 
 def has_u_stairs(model):
@@ -325,7 +327,7 @@ def validate_stair_report(model):
 def _resource_limited(model, levels):
     """Conservative prospective output admission before core searches or cloning."""
     physical_rooms=sum(len(model['floors'][l['template']]['rooms']) for l,_ in levels)
-    cores=sum(r.get('role') in ('stair','stairs') for r in model['floors'][levels[0][0]['template']]['rooms'])
+    cores=sum(stair_room(r) for r in model['floors'][levels[0][0]['template']]['rooms'])
     prospective=cores*(len(levels)-1)
     if prospective==0:
         return False

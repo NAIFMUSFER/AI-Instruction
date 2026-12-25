@@ -629,9 +629,9 @@ class Design:
         upper = self.above(level)
         if upper is None:
             return []
-        out, above = [], [r for r in self.floor(upper).rooms if RF._role(r) in RF.STAIR_ROLES]
+        out, above = [], [r for r in self.floor(upper).rooms if GC.stair_room(r)]
         for r in self.floor(level).rooms:
-            if RF._role(r) not in RF.STAIR_ROLES:
+            if not GC.stair_room(r):
                 continue
             core = r.get("core_id")
             if any((core and o.get("core_id") == core) or _overlap(r["rect"], o["rect"]) > 0.5 for o in above):
@@ -779,7 +779,7 @@ def section_cuts(design, stated=()):
             cuts.append({"line": "x" if layout["along"] == "z" else "z", "at": (flight["v0"] + flight["v1"]) / 2})
     if len(cuts) < 2:
         rooms = sorted(floor.inside or floor.rooms, key=lambda r: -r["rect"][2] * r["rect"][3])
-        big = next((r for r in rooms if RF._role(r) not in RF.STAIR_ROLES), rooms[0])
+        big = next((r for r in rooms if not GC.stair_room(r)), rooms[0])
         x, z, w, d = big["rect"]
         want = ("z" if cuts[0]["line"] == "x" else "x") if cuts else (
             "z" if design.box[2] - design.box[0] >= design.box[3] - design.box[1] else "x")
@@ -1070,7 +1070,7 @@ def room_fill(floor, room, at_grade=True):
         return SITE_STYLE[surface][0]
     if id(room) in floor.open_air:
         return FILLS["air"]
-    if role in RF.STAIR_ROLES or role in RF.LIFT_ROLES or "shaft" in role or "duct" in role:
+    if GC.core_room(room) or "shaft" in role or "duct" in role:
         return FILLS["core"]
     if any(word in role for word in WET_ROLES):
         return FILLS["wet"]
@@ -1146,7 +1146,7 @@ def label_room(sheet, floor, room, short=False, swings=()):
     free = free_boxes(full, blocked) if blocked else [full]
     words = name.split()
     halves = [" ".join(words[:(len(words) + 1) // 2]), " ".join(words[(len(words) + 1) // 2:])] if len(words) > 1 else None
-    back = RF._role(room) in RF.STAIR_ROLES or bool(room.get("racks") or room.get("furniture"))
+    back = GC.stair_room(room) or bool(room.get("racks") or room.get("furniture"))
 
     def place(lines, caps, turned, box, ground):
         centre = sheet.P((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
@@ -1407,7 +1407,7 @@ def stair_words(design, level, floor):
         under = max(lower, key=lambda l: l["index"])
         for room, layout in design.stairs(under):
             for r in floor.rooms:
-                if id(r) not in out and RF._role(r) in RF.STAIR_ROLES and _overlap(r["rect"], room["rect"]) > 0.5:
+                if id(r) not in out and GC.stair_room(r) and _overlap(r["rect"], room["rect"]) > 0.5:
                     out[id(r)] = (layout, "نزول")
     return out
 
@@ -1617,7 +1617,7 @@ def plan_sheet(design, level, cuts, number):
         role = RF._role(r)
         if id(r) in marked:
             stair_symbol(sheet, *marked[id(r)])
-        elif role in RF.LIFT_ROLES:
+        elif GC.lift_room(r):
             x, z, w, dd = r["rect"]
             a, b, c, e = P(x + t / 2, z + t / 2), P(x + w - t / 2, z + dd - t / 2), P(x + w - t / 2, z + t / 2), P(
                 x + t / 2, z + dd - t / 2)
@@ -1626,7 +1626,7 @@ def plan_sheet(design, level, cuts, number):
     swings = swing_boxes(floor) + feature_labels(sheet, floor)
     for r in sorted(floor.rooms, key=lambda r: -r["rect"][2] * r["rect"][3]):
         role = RF._role(r)
-        label_room(sheet, floor, r, short=role in RF.STAIR_ROLES or role in RF.LIFT_ROLES, swings=swings)
+        label_room(sheet, floor, r, short=GC.core_room(r), swings=swings)
     own = floor.bounds()
     left, bottom = P(own[0] - t / 2, own[3] + t / 2), P(own[2] + t / 2, own[3] + t / 2)
     top = P(own[0] - t / 2, own[1] - t / 2)

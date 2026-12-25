@@ -38,6 +38,7 @@ import math
 from functools import lru_cache
 
 import acs_room_shape as RS
+from acs_geometry_contract import stair_room
 
 VOID_MIN_M2 = 1.0         # stated tolerance: a smaller uncovered piece is drawing slack
 VOID_MIN_WIDTH_M = 0.5    # a strip narrower than this is a wall, a chase or drawing slack, not floor
@@ -572,7 +573,7 @@ def _door_gap(rooms, room, door, declared):
 
 
 _PASSAGE_ROLES = frozenset({'corridor', 'hall', 'hallway', 'lobby', 'entrance', 'entry', 'foyer', 'landing',
-                            'stair', 'stairs', 'circulation', 'passage'})
+                            'circulation', 'passage'})      # beside the stairs
 
 
 def door_gaps(model):
@@ -592,7 +593,7 @@ def door_gaps(model):
         airy = _airy_rooms(rooms)
         seen = set()
         # The room behind the door is named first, the passage it should open onto second.
-        order = sorted(range(len(rooms)), key=lambda k: _role(rooms[k]) in _PASSAGE_ROLES)
+        order = sorted(range(len(rooms)), key=lambda k: stair_room(rooms[k]) or _role(rooms[k]) in _PASSAGE_ROLES)
         for k in order:
             room = rooms[k]
             if k in airy:

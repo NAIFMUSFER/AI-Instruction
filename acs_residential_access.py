@@ -17,7 +17,7 @@ from pathlib import Path
 import re
 
 import acs_programs as P
-from acs_geometry_contract import court
+from acs_geometry_contract import core_room,court,lift_room,stair_room
 from acs_storey_names import street_index
 
 EPS = 0.0001
@@ -1041,8 +1041,6 @@ def issues_as_drawn(building,dwelling=None):
     mirror_shared_doors(drawn,exact=False)
     return _unreached(drawn)
 
-STAIR_ROLES={'stairs','stair','staircase','elevator','lift'}
-LIFT_ROLES={'elevator','lift'}
 # Pipes and ducts run in these; nobody walks to one or through one. An inspection hatch is
 # no entrance (live 2026-12-24: a hotel's pipe shaft blocked its approval on every storey).
 SHAFT_ROLES={'shaft','duct','void'}
@@ -1107,7 +1105,7 @@ def _unreached(building):
             roots={r['id'] for r in rooms if not enclosed(r) or opens_outside(r,rooms)}
             entered=entered or bool(roots)
         else:
-            roots={r['id'] for r in rooms if str(r.get('role') or '').lower() in STAIR_ROLES
+            roots={r['id'] for r in rooms if core_room(r)
                    or (below and (not enclosed(r) or opens_outside(r,rooms)))}
         # As in the apartment walk, a court or light well is open to
         # the sky, not an occupied room needing an entrance. There is
@@ -1175,7 +1173,7 @@ def _not_a_passage(by_id,graph,roots,area,doors,outside,issue,start,flat=False):
         wet_first=kind in WET_PASS_ROLES
         # A flat's bedroom opens onto a corridor or living room, not the kitchen or a bedroom.
         touching=any(door_run(by_id[rid],by_id[other]) for other in (dry_all if bedroom else dry)
-                     if role(other) not in STAIR_ROLES)
+                     if not core_room(by_id[other]))
         what='«'+str(by_id[rid].get('name') or rid)[:40]+'»'
         why=('ودورة المياه ليست ممرًا' if wet_first else 'والمطبخ ليس ممرًا إلى غرفة نوم' if kind=='kitchen'
              else 'وغرفة النوم ليست ممرًا إلى غرفة نوم أخرى')
@@ -1241,7 +1239,7 @@ def issues(building,doors=True,dwelling=None,every=False):
             -{r['id'] for r in rooms if court(r) or str(r.get('role') or '').lower() in SHAFT_ROLES}
         ground=street_index(occupied_levels)
         at_ground=any(l['index']==ground and l['template']==template for l in occupied_levels)
-        declared={r['id'] for r in rooms if r['id'] in common and r.get('role') in ({'entrance','lobby'} if at_ground else {'stairs','stair'})}
+        declared={r['id'] for r in rooms if r['id'] in common and (r.get('role') in {'entrance','lobby'} if at_ground else stair_room(r))}
         roots=declared
         if doors and at_ground:
             # A declared entrance needs an opening onto unoccupied exterior.
@@ -1294,12 +1292,12 @@ def issues(building,doors=True,dwelling=None,every=False):
         # only through one is not reached on foot (launch QA round 2, A-104: lobby,
         # then the lift, then the stair behind it). Said once, at the first room
         # behind the lift; the rooms beyond it are not listed again.
-        lifts={rid for rid in common if str(by_id[rid].get('role') or '').lower() in LIFT_ROLES}
+        lifts={rid for rid in common if lift_room(by_id[rid])}
         if lifts:
             on_foot=reachable(roots,common-lifts,graph)
             for rid in sorted(access-on_foot-lifts):
                 if not graph[rid]&lifts or outside(rid):continue
-                stair=by_id[rid].get('role') in {'stairs','stair'}
+                stair=stair_room(by_id[rid])
                 what='الدرج' if stair or not at_ground else 'هذا الفراغ'
                 # A door needs a shared wall: where the two do not touch, a room has to move.
                 touching=any(shared(by_id[rid],by_id[other],False) for other in on_foot)
@@ -1367,7 +1365,6 @@ def detail_issues(building,dwelling=None):
 # drawn on either side of a shared wall.
 NOT_REACHED_ROLES = {'roof_deck', 'void', 'shaft', 'duct', 'parking', 'garage', 'garden', 'yard', 'courtyard',
                      'pool', 'terrace', 'balcony', 'porch', 'portico', 'canopy', 'carport'}
-CORE_ROLES = {'stairs', 'stair', 'elevator', 'lift'}
 
 
 def _rect_ok(room):
@@ -1425,7 +1422,7 @@ def entry_findings(building, transcription=False):
         if not rooms:
             continue
         at_ground = level is ground or template == ground['template']
-        roots = [r for r in rooms if (_way_out(r, rooms) if at_ground else str(r.get('role') or '').lower() in CORE_ROLES)]
+        roots = [r for r in rooms if (_way_out(r, rooms) if at_ground else core_room(r))]
         if at_ground and not roots:
             out.append({'code': 'NO_EXTERIOR_DOOR', 'severity': 'error', 'room_ref': [template, rooms[0]['id']],
                         'message': 'لا يوجد في الدور الأرضي أي باب يفتح إلى الخارج، فلا مدخل للمبنى. '

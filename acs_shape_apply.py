@@ -30,7 +30,7 @@ import math
 import re
 
 import acs_room_shape as RS
-from acs_geometry_contract import OUTSIDE_FACE_ROLES
+from acs_geometry_contract import OUTSIDE_FACE_ROLES, core_room
 
 # What one generation may draw: a few shapes, each tried in a bounded number of places
 # (each try runs the full review once, about 0.03 s on a two-storey villa).
@@ -50,7 +50,7 @@ EPS = 1e-6
 # Rooms a shape is never drawn in: circulation, wet and service rooms, cores, outdoor
 # spaces. A shape the owner names for one of them is said not drawn (drawn_note).
 NOT_HOSTS = frozenset({
-    "stairs", "stair", "staircase", "lift", "elevator", "corridor", "hallway", "passage", "lobby_core",
+    "corridor", "hallway", "passage", "lobby_core",
     "bathroom", "toilet", "wc", "ensuite", "toilet_male", "toilet_female", "toilet_accessible",
     "public_toilet", "accessible_toilet", "shaft", "duct", "riser", "store", "storage", "storeroom",
     "store_room", "laundry", "garage", "parking", "carport", "plant", "electrical", "mechanical", "pump",
@@ -131,7 +131,7 @@ def _exterior_runs(room, rooms, side):
 
 
 def _host(room):
-    return (_rect(room) is not None and _enclosed(room) and _role(room) not in NOT_HOSTS
+    return (_rect(room) is not None and _enclosed(room) and not core_room(room) and _role(room) not in NOT_HOSTS
             and not room.get("polygon") and len(RS._items(room, "bays")) < RS.MAX_BAYS)
 
 

@@ -22,7 +22,7 @@ import contextvars
 import math
 from collections import defaultdict
 
-from acs_geometry_contract import OUTSIDE_FACE_ROLES
+from acs_geometry_contract import OUTSIDE_FACE_ROLES, core_room, people_lift, stair_room
 from acs_storey_names import floor_name
 
 EPS = 1e-4
@@ -36,10 +36,8 @@ BASES = ('program', 'code', 'saudi_guide', 'practice')
 MAX_FINDINGS = 128
 
 # Roles every pack shares. Outdoor spaces are exterior for daylight and doors.
-CORE_ROLES = frozenset({'stairs', 'elevator', 'service_elevator'})
-STAIR_ROLES = frozenset({'stairs'})
-CIRCULATION_ROLES = frozenset({'corridor', 'lobby', 'entrance', 'reception', 'stairs', 'elevator',
-                               'service_elevator', 'women_entrance', 'shoe_area', 'residential_lobby'})
+CIRCULATION_ROLES = frozenset({'corridor', 'lobby', 'entrance', 'reception', 'women_entrance', 'shoe_area',
+                               'residential_lobby'})     # beside the stairs and lifts (core_room)
 ENTRANCE_ROLES = frozenset({'entrance', 'lobby', 'women_entrance', 'residential_lobby'})
 TOILET_ROLES = frozenset({'toilet', 'toilet_male', 'toilet_female', 'toilet_accessible',
                           'toilet_students', 'toilet_staff', 'bathroom'})
@@ -96,8 +94,19 @@ def valid_rect(room):
 
 
 def role(room):
+    """The room's role; every spelling of a stair or a people's lift reads as the packs' own word."""
     value = room.get('role') if isinstance(room, dict) else None
-    return value.strip().lower() if isinstance(value, str) else ''
+    value = value.strip().lower() if isinstance(value, str) else ''
+    if value and stair_room(room):
+        return 'stairs'
+    if value and people_lift(room):
+        return 'service_elevator' if 'service' in value else 'elevator'
+    return value
+
+
+def circulation(room):
+    """A room people pass through: a corridor, a lobby, a stair or a lift."""
+    return core_room(room) or role(room) in CIRCULATION_ROLES
 
 
 def area(room):
@@ -441,12 +450,12 @@ def exits(rooms, at_ground, ground_roles=ENTRANCE_ROLES):
     out = []
     for i, room in enumerate(rooms):
         if not at_ground:
-            if role(room) in STAIR_ROLES:
+            if stair_room(room):
                 out.append(i)
         elif doors:
             if enclosed(room) and exterior_door(room, rooms):
                 out.append(i)
-        elif (role(room) in ground_roles or role(room) in STAIR_ROLES) \
+        elif (role(room) in ground_roles or stair_room(room)) \
                 and longest_exterior_run(room, rooms) >= 1.0 - EPS:
             out.append(i)
     return out
@@ -566,7 +575,7 @@ def egress_findings(building, loads, limits, options=None):
         if found:
             limit = limits['travel_m'][1 if use_spr else 0]
             far = travel_distances(rooms, set(found))
-            worst = max(((d, i) for i, d in far.items() if role(rooms[i]) not in CIRCULATION_ROLES),
+            worst = max(((d, i) for i, d in far.items() if not circulation(rooms[i])),
                         default=(0.0, None))
             if worst[1] is not None and worst[0] == math.inf:
                 room = rooms[worst[1]]
@@ -588,7 +597,7 @@ def egress_findings(building, loads, limits, options=None):
                     + 'عرض الممر ' + fmt(min_side(room)) + ' م أقل من ' + fmt(width) + ' م لحمل الدور.',
                     'code', 'IBC2015_T1020.2', fix='widen corridor to >= ' + fmt(width) + ' m',
                     template=template, room=room, width_m=round(min_side(room), 2), minimum_m=width))
-        stairs = [r for r in rooms if role(r) in STAIR_ROLES]
+        stairs = [r for r in rooms if stair_room(r)]
         if stairs and len(storeys(building)) > 1:
             per_occ = (0.0051 if options.get('voice_alarm') and sprinklered else 0.0076)
             flight = max(1.118 if load >= 50 else 0.914, load * per_occ / len(stairs))
@@ -613,7 +622,7 @@ def dead_end_findings(building, sprinklered=None):
         for i, room in enumerate(rooms):
             if role(room) != 'corridor':
                 continue
-            circ = [j for j in links[i] if role(rooms[j]) in CIRCULATION_ROLES]
+            circ = [j for j in links[i] if circulation(rooms[j])]
             length = max(room['rect'][2], room['rect'][3])
             if len(circ) <= 1 and length > limit + EPS and length >= 2.5 * min_side(room) - EPS:
                 out.append(finding('EGRESS_DEAD_END', 'advisory', label(template, room)
@@ -702,7 +711,7 @@ def fixture_findings(building, groups, male_share, source, roles=TOILET_ROLES, s
     toilet_storeys = {i for t in {t for t, _, _ in rooms} for i in indices[t]}
     for t, i, _ in storeys(building):
         occupied = [r for r in rooms_of(building, t) if (role(r) in served if served is not None else
-                    role(r) not in CIRCULATION_ROLES | TOILET_ROLES | OUTSIDE_FACE_ROLES)]
+                    not circulation(r) and role(r) not in TOILET_ROLES | OUTSIDE_FACE_ROLES)]
         if occupied and toilet_storeys and any(not ({k - 1, k, k + 1} & toilet_storeys) for k in indices[t]):
             out.append(finding('FIXTURES_TOO_FAR', 'error', floor_name(i, building) + ' بلا دورات مياه فيه أو في دور ملاصق.'
                 + ' أضف دورة مياه في هذا الدور.', 'code', 'IPC2015_T403.1', fix='add toilets on this storey',
@@ -841,9 +850,9 @@ def core_findings(building):
     for template, index, _ in levels:
         cores = {}
         for room in rooms_of(building, template):
-            if role(room) in CORE_ROLES:
+            if stair_room(room) or people_lift(room):      # a car lift may end in the basement
                 cores[room.get('core_id') or room.get('id')] = room
-        if not any(role(r) in STAIR_ROLES for r in cores.values()):
+        if not any(stair_room(r) for r in cores.values()):
             out.append(finding('CORE_STAIRS_MISSING', 'error', floor_name(index, building) + ' بلا درج. لكل دور درج role=stairs '
                 'بالمستطيل نفسه وcore_id نفسه في كل الأدوار.', 'program', fix='add the stairs core on this storey',
                 template=template, storey=index))
@@ -858,7 +867,7 @@ def core_findings(building):
                     + '» لا تطابق مستطيلها في الدور الأرضي ' + str(room['rect']) + '.', 'program',
                     fix='copy core rect ' + str(room['rect']) + ' with core_id ' + str(key),
                     template=template, room=other))
-            elif other is None and role(room) in CORE_ROLES:
+            elif other is None:
                 out.append(finding('CORE_MISSING_ON_STOREY', 'error', floor_name(index, building) + ': النواة «' + str(key)
                     + '» الموجودة في الأرضي غير موجودة هنا.', 'program',
                     fix='add core ' + str(key) + ' rect ' + str(room['rect']), template=template, storey=index))

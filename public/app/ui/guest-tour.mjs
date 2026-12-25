@@ -4,10 +4,10 @@
 // camera and the light only: nothing in the model changes.
 import { floorLabel, spaceName } from '../core/plan-labels.mjs';
 import { isRoofLevel } from '../core/roof.mjs';
+import { liftRoom, stairRoom } from '../core/stairs.mjs';
 
 // Ways through and ways up are passed through, not visited; roof decks are seen from outside.
-const PASSAGE = new Set(['stairs','stair','stair_core','elevator','lift','service_elevator','goods_lift','corridor',
-  'shared_corridor','hallway','passage','shaft','duct','riser','void','roof_deck','roof','mihrab']);
+const PASSAGE = new Set(['corridor','shared_corridor','hallway','passage','shaft','duct','riser','void','roof_deck','roof','mihrab']);
 const SIDES = {N:'الشقة الشمالية',E:'الشقة الشرقية',S:'الشقة الجنوبية',W:'الشقة الغربية'};
 const UNITS = {east:'الشقة الشرقية',west:'الشقة الغربية'};
 // The same names as the visitor's floor plan (guest-floor-plan.mjs).
@@ -38,7 +38,7 @@ export function tourStops(building) {
       if (!room || typeof room.id !== 'string' || !room.id || !Array.isArray(room.rect)) continue;
       const [, , w, d] = room.rect;
       if (!room.rect.every(Number.isFinite) || w < MIN_SIDE || d < MIN_SIDE) continue;
-      if (PASSAGE.has(String(room.role || '').toLowerCase())) continue;
+      if (stairRoom(room) || liftRoom(room) || PASSAGE.has(String(room.role || '').toLowerCase())) continue;
       stops.push({ id: room.id, name: spaceName(room.name, room.id, room.role), unit: typeof room.unit_id === 'string' ? room.unit_id : null,
         rank: hall ? 2 : rank(String(room.role || '').toLowerCase()), at: stops.length });
     }

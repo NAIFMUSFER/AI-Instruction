@@ -34,8 +34,9 @@ import acs_room_shape as RS
 import acs_site_features as SITE
 import acs_storey_names as NAMES
 from acs_geometry_contract import (INDOOR_COURT_ROLES, INDUSTRIAL_TYPES, OPEN_AIR_EXACT,  # noqa: F401 (re-exported)
-                                   OPEN_AIR_WORDS, built_rooms, has_floor, open_air, open_passage, outer_area,
-                                   parapet_spans, plan_north_deg, rooms_above, wall_edges)
+                                   OPEN_AIR_WORDS, built_rooms, core_room, has_floor, lift_room, open_air,
+                                   open_passage, outer_area, parapet_spans, plan_north_deg, rooms_above, stair_room,
+                                   wall_edges)
 from acs_plan_review import PlanError
 
 SCHEMA = "acs.plan-drafting/1.0"
@@ -43,14 +44,13 @@ SCOPE = "CANONICAL_WALLS_OPENINGS_STAIRS_ANNOTATION"
 EDGES = ("N", "S", "E", "W")
 TOL = 0.0025  # the local author rounds coincident offsets to a millimetre
 CIRCULATION_ROLES = frozenset({
-    "corridor", "hall", "hallway", "lobby", "entrance", "entry", "foyer", "stairs", "stair",
-    "elevator", "lift", "porch", "circulation", "passage", "landing", "vestibule",
+    "corridor", "hall", "hallway", "lobby", "entrance", "entry", "foyer", "porch", "circulation", "passage",
+    "landing", "vestibule",
 })
 PRIVATE_ROLES = frozenset({
     "bedroom", "bathroom", "wc", "toilet", "closet", "wardrobe", "dressing", "laundry",
     "storage", "store", "pantry", "maid", "driver", "ensuite",
 })
-ELEVATOR_ROLES = frozenset({"elevator", "lift"})
 DRAFTING_DEFAULTS = ("door_swing_side", "door_hinge_side", "double_leaf_at_or_above_1.4m")
 NOT_DRAWN = ("structural_grid", "columns", "MEP", "furniture", "warehouse_racks_lanes_stations")
 
@@ -577,7 +577,7 @@ def _room_rank(room: dict, industrial: bool) -> int:
     if not enclosed:
         return -1  # a wall-less space (porch) is exterior for swing purposes
     role = str(room.get("role") or "").lower()
-    if role in CIRCULATION_ROLES:
+    if role in CIRCULATION_ROLES or core_room(room):
         return 0
     if role in PRIVATE_ROLES or "bath" in role or "wc" in role:
         return 2
@@ -811,7 +811,7 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
             for side, room in ranked[1:]:
                 x, z, w, d = room["rect"]
                 u0, u1, deep = (x, x + w, d) if axis == "x" else (z, z + d, w)
-                if (_room_rank(room, industrial) > 0 and str(room.get("role") or "").lower() not in STAIR_ROLES
+                if (_room_rank(room, industrial) > 0 and not stair_room(room)
                         and u0 <= a + TOL and b <= u1 + TOL and deep - thick >= max(v["radius"] for v in leaves)):
                     other[1] += [(_hinged_leaves(axis, a, b, fixed + side * thick / 2, side, low), room["id"])
                                  for low in ((hinge_low, not hinge_low) if len(leaves) == 1 else (hinge_low,))]
@@ -987,7 +987,6 @@ def _stairs(model: dict, level: dict, rooms: list, generic: list | None = None,
 # other comes from acs_drafting_standards and is disclosed as a drafting default.
 # A plain stair object (kind "stairs" without the U-stair contract) is the 3D's
 # straight-run stair: drawn as the compiler builds it (h/0.17 steps rounded up).
-STAIR_ROLES = frozenset({"stairs", "stair"})
 STAIR_ROOM_GAP_M = 0.1       # the well between the flights when the room states none
 STAIR_ROOM_MIN_TREAD_M = 0.12
 # The floor landing kept at the foot of the stair (acs_stairs.CODE_MIN_ENTRY_M, the
@@ -1023,7 +1022,7 @@ def _elevations(model: dict) -> list:
 
 
 def _same_core(room: dict, other) -> bool:
-    if not isinstance(other, dict) or str(other.get("role") or "").lower() not in STAIR_ROLES:
+    if not isinstance(other, dict) or not stair_room(other):
         return False
     if room.get("core_id") and other.get("core_id"):
         return other.get("core_id") == room.get("core_id")
@@ -1355,7 +1354,7 @@ def _more_stairs(model: dict, level: dict, rooms: list, generic: list, clear_of,
                 break
             items.append(item)
     for room in rooms:
-        if str(room.get("role") or "").lower() not in STAIR_ROLES:
+        if not stair_room(room):
             continue
         if any(isinstance(o, dict) and (o.get("kind") == "stairs" or L.obj_kind(o) == "stairs")
                for o in room.get("objects") or []):
@@ -1379,7 +1378,7 @@ def _contract_stairs(level: dict, rooms: list, contract: list, objects: dict, cl
     1.0 m stair several flats share."""
     out = []
     for room in rooms:
-        if str(room.get("role") or "").lower() not in STAIR_ROLES:
+        if not stair_room(room):
             continue
         x, z, w, d = room["rect"]
         here = [s for s in contract if s["role"] in ("up", "down")
@@ -1439,7 +1438,7 @@ def drawn_room_stairs(model: dict) -> list:
             continue
         floor = model["floors"].get(level.get("template")) or {}
         rooms = [r for r in floor.get("rooms") or [] if isinstance(r, dict)]
-        if not any(str(r.get("role") or "").lower() in STAIR_ROLES for r in rooms):
+        if not any(stair_room(r) for r in rooms):
             continue
         snap = _Snap()
         try:
@@ -1519,7 +1518,7 @@ def _roof_arrivals(model: dict, level: dict, rooms: list, drawn: list, half: flo
     industrial = str((model.get("meta") or {}).get("type", "residential")).lower() in INDUSTRIAL_TYPES
     items, skipped = [], []
     for room in (model["floors"].get(below.get("template")) or {}).get("rooms") or []:
-        if not isinstance(room, dict) or str(room.get("role") or "").lower() not in STAIR_ROLES:
+        if not isinstance(room, dict) or not stair_room(room):
             continue
         rect = room.get("rect")
         if not (isinstance(rect, list) and len(rect) == 4 and all(_num(v) for v in rect)):
@@ -1922,7 +1921,7 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         if landing is not None:
             tags[-1]["center"] = landing["landing_center"]
             tags[-1]["fit_m"] = landing["landing_size"]
-        if room is not None and str(room.get("role") or "").lower() in ELEVATOR_ROLES:
+        if room is not None and lift_room(room):
             cx0, cz0 = x + half * present["W"], z + half * present["N"]
             cx1, cz1 = x + w - half * present["E"], z + d - half * present["S"]
             lifts.append([[_q(cx0), _q(cz0)], [_q(cx1), _q(cz1)]])

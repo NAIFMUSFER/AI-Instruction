@@ -112,6 +112,7 @@ def vertical_geometry_coverage(model: dict, core_alignment: str) -> dict:
     The architectural compiler's existing object classifier supplies the kind.
     """
     from acs_arch import _core_kind
+    from acs_geometry_contract import core_room, stair_room
     coverage = {'core_alignment': core_alignment, 'physical_traversal': 'NOT_VERIFIED',
                 'geometry_scope': 'EXPLICIT_CORE_OBJECTS',
                 'geometry': 'NOT_VERIFIED', 'missing_geometry': []}
@@ -144,13 +145,13 @@ def vertical_geometry_coverage(model: dict, core_alignment: str) -> dict:
     for level in levels if len(levels) > 1 else []:
         floor = model['floors'].get(level['template'], {})
         cores = [r for r in floor.get('rooms', [])
-                 if r.get('role') in ('stair', 'stairs', 'elevator')]
+                 if core_room(r)]
         floor_objects = [obj for r in floor.get('rooms', []) for obj in objects_of(r)
                          if isinstance(obj, dict) and _core_kind(obj) is not None]
         if not cores:
             unknown = unknown or not any(complete(obj) for obj in floor_objects)
         for room in cores:
-            kind = 'ELEVATOR_SHAFT' if room['role'] == 'elevator' else 'STAIR'
+            kind = 'STAIR' if stair_room(room) else 'ELEVATOR_SHAFT'
             represented = any(complete(obj) and _core_kind(obj) == kind for obj in objects_of(room))
             if kind=='STAIR' and connections:
                 represented=represented or any(c['target_level_index']==level.get('index') and

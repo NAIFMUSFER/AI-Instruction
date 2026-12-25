@@ -23,6 +23,7 @@ import math
 import re
 
 import acs_plot_rules as P
+from acs_geometry_contract import core_room
 from acs_residential_access import OPPOSITE, drawn_passage, edge, enclosed, reachable, shared, wall
 from acs_storey_names import floor_name, street_index
 
@@ -446,7 +447,7 @@ def _small_bedrooms(building, templates, first, rooms, merged, sizes, wall_t):
 
 
 # ── villa with rental flats (B10) ────────────────────────────────────────────
-_CIRCULATION = {'stairs', 'stair', 'corridor', 'lobby', 'entrance', 'landing', 'elevator'}
+_CIRCULATION = {'corridor', 'lobby', 'entrance', 'landing'}       # beside the stairs and lifts
 
 
 def _unit_of(room):
@@ -462,7 +463,7 @@ def _owned(room, unit):
 
 def _owner_room(room, unit):
     """A room of the owner's dwelling proper, not a shared stair or hall."""
-    return _unit_of(room) == unit if unit else (not _unit_of(room) and role(room) not in _CIRCULATION)
+    return _unit_of(room) == unit if unit else (not _unit_of(room) and not core_room(room) and role(room) not in _CIRCULATION)
 
 
 def owner_unit(building, brief=None, requirements=None):

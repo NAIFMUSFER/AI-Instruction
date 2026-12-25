@@ -11,6 +11,8 @@ his approval. Stdlib only; no provider call.
 """
 from __future__ import annotations
 
+from acs_geometry_contract import lift_room, stair_room
+
 _UNITS = ('', 'الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع')
 _TENS = ('', 'العاشر', 'العشرون', 'الثلاثون', 'الأربعون', 'الخمسون', 'الستون', 'السبعون', 'الثمانون', 'التسعون')
 
@@ -105,7 +107,7 @@ def floors_text(indices, model=None):
 
 
 # A room's role in ACS's own Arabic words (acs_residential_access.ROLE_AR and
-# acs_plan_ifc_elements.ROLE_WORDS, plus the roles of the families acs_brief_check reads).
+# the roles of the families acs_brief_check reads).
 # Here because the designer's sandbox mounts this module with the checks that read it.
 ROLE_LABELS = {
     "bedroom": "غرفة نوم", "master_bedroom": "غرفة نوم رئيسية", "guest_bedroom": "غرفة ضيوف",
@@ -125,7 +127,14 @@ ROLE_LABELS = {
 UNNAMED = "فراغ"
 
 
+def role_label(role) -> str:
+    """A role in Arabic, or "" for one this list does not know."""
+    room = {"role": role}
+    return (ROLE_LABELS.get(str(role or "").strip().lower())
+            or ("درج" if stair_room(room) else "مصعد" if lift_room(room) else ""))
+
+
 def said_name(room) -> str:
     """What a message calls a room: its own name, else its role in Arabic, else its id."""
     name = str(room.get("name") or "").strip()
-    return name or ROLE_LABELS.get(str(room.get("role") or "").strip().lower()) or str(room.get("id") or UNNAMED)
+    return name or role_label(room.get("role")) or str(room.get("id") or UNNAMED)

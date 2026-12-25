@@ -23,6 +23,7 @@ import math
 import re
 from pathlib import Path
 
+from acs_geometry_contract import core_room
 from acs_site_features import car_stalls, street_sides
 from acs_storey_names import floor_name
 from acs_api_errors import ar_count
@@ -3307,9 +3308,8 @@ def is_service_roof(building, level):
     rooms = floor.get('rooms') if isinstance(floor, dict) else None
     if not isinstance(rooms, list) or not rooms or not all(isinstance(r, dict) and _rect(r) for r in rooms):
         return False
-    roles = {str(r.get('role') or '').strip().lower() for r in rooms}
-    core = {'stairs', 'elevator', 'service_elevator'}
-    return bool(roles & core) and roles <= core | {'corridor', 'landing', 'roof_deck'}
+    return any(core_room(r) for r in rooms) and all(
+        core_room(r) or str(r.get('role') or '').strip().lower() in ('corridor', 'landing', 'roof_deck') for r in rooms)
 
 
 def storeys_drawn(model):

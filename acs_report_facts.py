@@ -53,8 +53,6 @@ import acs_geometry_contract as GC  # noqa: E402  (beside this file: the sandbox
 from acs_site_features import car_stalls, stalls_said  # noqa: E402
 from acs_storey_names import storey_name, street_index  # noqa: E402
 
-STAIR_ROLES = frozenset({"stairs", "stair", "staircase", "stairwell", "fire_stair", "escape_stair"})
-LIFT_ROLES = frozenset({"elevator", "lift", "service_elevator", "freight_elevator", "service_lift"})
 CORRIDOR_ROLES = frozenset({"corridor", "hallway", "passage"})
 SIZE_TOLERANCE_M = 0.06
 AREA_TOLERANCE = (0.5, 0.03)            # m², share of the area: the larger applies
@@ -220,12 +218,12 @@ def levels(building):
     return [(storey_name(level, listed) or template, template, rooms) for level, template, rooms in found]
 
 
-def _core_count(building, roles):
+def _core_count(building, kind):
     seen = set()
     floors = building.get("floors") if isinstance(building.get("floors"), dict) else {}
     for floor in floors.values():
         for room in _rooms(floor):
-            if _role(room) in roles:
+            if kind(room):
                 size = room.get("rect")
                 key = room.get("core_id") if isinstance(room.get("core_id"), str) and room["core_id"] else \
                     tuple(round(float(v), 2) for v in size) if _size(room) else id(room)
@@ -274,8 +272,8 @@ def facts(building):
                 if isinstance(lane, dict) and _number(lane.get("w")) and _number(lane.get("d")):
                     aisles.add(round(min(float(lane["w"]), float(lane["d"])), 2))
         out_levels.append({"name": name, "template": template, "rooms": listed})
-    return {"levels": out_levels, "stairs": _core_count(building, STAIR_ROLES),
-            "lifts": _core_count(building, LIFT_ROLES), "corridor_widths": sorted(corridors),
+    return {"levels": out_levels, "stairs": _core_count(building, GC.stair_room),
+            "lifts": _core_count(building, GC.lift_room), "corridor_widths": sorted(corridors),
             "corridor_axis_widths": sorted(axis_corridors),
             "dimensions": sorted(dimensions), "aisles": sorted(aisles),
             "stair_figures": stair_figures(building)}
@@ -289,7 +287,6 @@ def facts(building):
 # room's stated risers and tread, else acs_drafting_standards.comfortable_stair,
 # else the code limits when the comfortable flight does not fit), for the rise
 # acs_plan_drafting.stair_room_links finds. A parity test holds the two together.
-DRAWN_STAIR_ROLES = frozenset({"stairs", "stair"})
 STAIR_COMFORT_RISER_M = {"dwelling": 0.17, "general": 0.178}      # STAIR_COMFORT riser_max_m
 STAIR_CODE_M = {"dwelling": (0.196, 0.254), "general": (0.178, 0.279)}   # STAIR riser_max_m, tread_min_m
 STAIR_TREAD_M = (0.28, 0.30)
@@ -344,7 +341,7 @@ def _floor_offset(room, elevation, fh):
 
 
 def _same_core(room, other):
-    if not isinstance(other, dict) or str(other.get("role") or "").lower() not in DRAWN_STAIR_ROLES:
+    if not isinstance(other, dict) or not GC.stair_room(other):
         return False
     if room.get("core_id") and other.get("core_id"):
         return other.get("core_id") == room.get("core_id")
@@ -513,7 +510,7 @@ def stair_figures(building):
         rooms = _rooms(floors.get(level.get("template")))
         clear = clear_sizes(building, rooms)
         for room in rooms:
-            if str(room.get("role") or "").lower() not in DRAWN_STAIR_ROLES or id(room) not in clear:
+            if not GC.stair_room(room) or id(room) not in clear:
                 continue
             if any(isinstance(o, dict) and str(o.get("kind") or "").lower() in ("stairs", "stair")
                    for o in room.get("objects") or []):

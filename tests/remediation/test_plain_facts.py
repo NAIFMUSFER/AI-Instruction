@@ -319,5 +319,94 @@ class StoreyNames(unittest.TestCase):
         self.assertEqual(json.loads(page.stdout), [[NAMES.storey_name(l, levels) for l in levels] for levels in listed])
 
 
+def parts(model):
+    """What every file draws of the building: {file: how many of each thing}, the notes of
+    its review and the report's rows. Nothing here names a role."""
+    from collections import Counter
+    import ezdxf
+    from acs_plan_cad_export import export_approved_cad
+    from acs_plan_handoff import compile_approved_baseline
+    from acs_plan_ifc_export import export_approved_ifc
+    ws, rid = FB.approved(model)
+    review = ws.review(rid)
+    said = {"review": sorted((i["code"], str(i.get("room_ref"))) for i in review["issues"] + review["advisories"]),
+            "report": RF.summary_rows(model)}
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        export_approved_cad(ws, rid, "all", folder / "a.dxf")
+        export_approved_ifc(ws, rid, folder / "a.ifc")
+        compile_approved_baseline(ws, rid, folder / "a.gltf")
+        DD.write_dxf(DD.Design(copy.deepcopy(model)), str(folder / "k.dxf"))
+        for name in ("a.dxf", "k.dxf"):
+            doc = ezdxf.readfile(str(folder / name))
+            spaces = [doc.modelspace(), *(b for b in doc.blocks if not b.name.startswith("*"))]
+            said[name] = Counter((e.dxftype(), e.dxf.layer) for space in spaces for e in space)
+        said["a.ifc"] = Counter(re.findall(r"=(IFC\w+)\(", (folder / "a.ifc").read_text(encoding="utf-8")))
+        said["a.gltf"] = [n.get("name") for n in json.loads((folder / "a.gltf").read_text(encoding="utf-8"))["nodes"]]
+    return said
+
+
+def renamed(model, **words):
+    """The building with its stairs' and lifts' roles written in other words."""
+    model = copy.deepcopy(model)
+    for floor in model["floors"].values():
+        for room in floor["rooms"]:
+            room["role"] = words.get(room["role"], room["role"])
+    return model
+
+
+class StairAndLiftWords(unittest.TestCase):
+    """A stair or a lift is one whatever its role calls it, in every file and note."""
+
+    def test_the_word_a_design_uses_changes_no_file_and_no_note(self):
+        for make, words in ((FB.home, dict(stairs="staircase")), (FB.home, dict(stairs="Stairs")),
+                            (FB.flats, dict(stairs="fire_stair", elevator="service_elevator")),
+                            (FB.flats, dict(stairs="Stair-Core", elevator="Lift")),
+                            (FB.flats, dict(elevator="bed_lift"))):
+            plain, other = parts(make()), parts(renamed(make(), **words))
+            for said in plain:
+                with self.subTest(building=make.__name__, words=words, said=said):
+                    self.assertEqual(other[said], plain[said])
+
+    def test_a_building_with_a_car_lift_alone_still_has_no_lift_for_people(self):
+        import acs_typology_office as O
+        def missing(role):
+            model = FB.office()
+            levels = sorted(model["levels"], key=lambda l: l["index"])
+            model["levels"] = levels + [dict(levels[-1], index=levels[-1]["index"] + k) for k in (1, 2)]
+            for floor in model["floors"].values():
+                floor["rooms"].append({"id": "lift_%d" % len(floor["rooms"]), "name": "مصعد", "role": role,
+                                       "rect": [60, 60, 2, 2], "core_id": "lift", "doors": [], "windows": [], "walls": "all"})
+            return "OFFICE_NO_ELEVATOR" in {f["code"] for found in O.check(model) for f in found}
+        self.assertEqual({role: missing(role) for role in ("storage", "car_lift", "service_elevator", "Lift")},
+                         {"storage": True, "car_lift": True, "service_elevator": False, "Lift": False})
+
+    def test_a_forklift_is_no_lift(self):
+        import acs_arch
+        import acs_relations
+        for name, kind in (("forklift", None), ("رافعة شوكية forklift", None), ("lift", "ELEVATOR_SHAFT"),
+                           ("elevator_shaft", "ELEVATOR_SHAFT"), ("مصعد بضائع", "ELEVATOR_SHAFT")):
+            with self.subTest(name=name):
+                self.assertEqual(acs_arch._core_kind({"kind": name}), kind)
+                self.assertEqual(acs_relations._kind_of({"kind": name}), "elevator" if kind else None)
+
+    def test_the_page_reads_the_words_as_the_server_does(self):
+        import acs_geometry_contract as GC
+        roles = ["stairs", "stair", "Staircase", "fire stair", "fire-stair", "stair_core", "stairs_2", "stairwell", "elevator",
+                 "lift", "Service Lift", "elevator_shaft", "lift_room", "bed_lift", "goods_lift", "car_lift", "forklift",
+                 "lift_lobby", "stair_lobby", "shaft", "core", "storage", "", None, 7]
+        things = ["forklift", "lift", "goods lift", "service_elevator", "مصعد", "shoplift", "درج"]
+        script = ("import {stairRoom,liftRoom,liftThing} from './public/app/core/stairs.mjs';import fs from 'node:fs';"
+                  "const [roles,things]=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify("
+                  "[roles.map(role=>[stairRoom({role}),liftRoom({role})]),things.map(liftThing)]));")
+        page = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps([roles, things]),
+                              capture_output=True, text=True, cwd=ROOT, timeout=60)
+        self.assertEqual(page.returncode, 0, page.stderr[-800:])
+        here = [[GC.stair_room({"role": r}), GC.lift_room({"role": r})] for r in roles]
+        self.assertEqual(json.loads(page.stdout), [here, [GC.lift_thing(t) for t in things]])
+        self.assertEqual([r for r, (stair, _) in zip(roles, here) if stair], roles[:8])
+        self.assertEqual([r for r, (_, lift) in zip(roles, here) if lift], roles[8:16])
+
+
 if __name__ == "__main__":
     unittest.main()

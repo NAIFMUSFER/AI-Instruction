@@ -1840,7 +1840,6 @@ def _plate_rects(rooms, defaults):
 # acs_geometry_contract.room_floor_offset. A building whose rooms all state
 # their walls, with no split level and no stair room, compiles as before.
 LINE_TOL = 0.0025                 # acs_plan_drafting.TOL: one wall line
-STAIR_ROOM_ROLES = ("stairs", "stair")
 PLAN_PARITY_SCHEMA = "acs.compiler-plan-parity/1"
 PARITY_NOTES_AR = {
     "envelope": "محيط المبنى جدار كما في المخططات؛ الفراغات المفتوحة بلا جدران داخلية",
@@ -1853,8 +1852,8 @@ PARITY_NOTES_AR = {
 def _drawn_beyond_rooms(room, industrial):
     """True when the drawings may show more for this room than its own walls:
     an envelope around a wall-less room, a split level, or a stair room."""
-    from acs_geometry_contract import SPLIT_LEVEL_KEY, open_air, wall_edges
-    if str(room.get("role") or "").lower() in STAIR_ROOM_ROLES or SPLIT_LEVEL_KEY in room:
+    from acs_geometry_contract import SPLIT_LEVEL_KEY, open_air, stair_room, wall_edges
+    if stair_room(room) or SPLIT_LEVEL_KEY in room:
         return True
     try:
         return not isinstance(room.get("walls"), list) and not wall_edges(room, industrial) and not open_air(room)

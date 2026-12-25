@@ -58,6 +58,7 @@ import math
 import re
 
 import acs_room_shape as RS
+from acs_geometry_contract import core_room
 
 CLEAR = "clear"
 CENTRELINE = "centreline"
@@ -850,8 +851,7 @@ def enlarge(model, requirements, brief="", grow=True):
             growth[(template, room["id"])] = {"x": max(0.0, want[0] - have[0]), "z": max(0.0, want[1] - have[1])}
     for template, level in _templates(out):
         for room in out["floors"][template].get("rooms") or []:
-            if isinstance(room, dict) and (str(room.get("role") or "").lower() in ("stairs", "stair", "elevator", "lift")
-                                           or room.get("core_id")):
+            if isinstance(room, dict) and (core_room(room) or room.get("core_id")):
                 fixed_refs.add((template, room.get("id")))
     env = _envelope(out)
     notes, maps = [], {}
