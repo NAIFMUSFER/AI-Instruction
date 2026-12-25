@@ -1387,7 +1387,7 @@ export function siteFeatures(site,industrial){
   // destination without changing a surface.
   const deck=/deck|terrace|patio|(?:^|[^م])سطح|تراس/,paving=/apron|path|paving|walk|ممر|ممشى|drop[ _-]?off|playground|driveway|park|carport|garage|stall|موقف|مواقف|كراج|جراج/;
   const unsupported=/fountain|tank|cistern|نافور|نوافير|خزان/;
-  const garden=/garden|green|lawn|grass|planting|حديق|عشب|زرع/,yard=v=>industrial&&/yard|ساحة|فناء|حوش/.test(v);
+  const garden=/garden|green|lawn|grass|planting|landscap|حديق|عشب|زرع/,yard=v=>industrial&&/yard|ساحة|فناء|حوش/.test(v);
   const kindOf=(f,fallback)=>{
     for(const value of [f.kind,f.role,f.type,f.use]){
       if(typeof value!=='string')continue;

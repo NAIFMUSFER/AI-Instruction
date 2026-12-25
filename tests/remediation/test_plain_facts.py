@@ -408,5 +408,62 @@ class StairAndLiftWords(unittest.TestCase):
         self.assertEqual([r for r, (_, lift) in zip(roles, here) if lift], roles[8:16])
 
 
+class DesignersPictures(unittest.TestCase):
+    """The designer's own pictures, model and site plan say of the land what the approved
+    files say, and nothing under the ground is seen from outside."""
+
+    def seen(self, model):
+        """[(title, the boxes a picture shows)] of the outside pictures, and the design."""
+        design, shots, draw = DD.Design(copy.deepcopy(model)), [], DD.render_view
+        def shot(built, eye, target, path, hide=(), title=None, **_):
+            shots.append((title, [b for b in built.boxes if b[0] not in hide]))
+            return {"faces": 1, "covered": 1.0}
+        DD.render_view = shot
+        try:
+            DD.render_views(design, DD.build_model(design), "unused")
+        finally:
+            DD.render_view = draw
+        return design, shots
+
+    def test_a_basement_does_not_hang_below_the_land(self):
+        for make in (FB.home, FB.l_plate):
+            design, shots = self.seen(make())
+            below = {l["node"] for l in design.levels if l["index"] < 0}
+            for title, boxes in shots:
+                with self.subTest(building=make.__name__, picture=title):
+                    self.assertEqual([b for b in boxes if b[0] in below and b[3] < design.ground - 1e-6], [])
+                    self.assertTrue([b for b in boxes if b[0] == "L0"])
+
+    def test_the_part_of_a_half_basement_above_the_yard_is_still_seen(self):
+        model = FB.home()
+        for level in model["levels"]:
+            level["elevation"] = {-1: -1.5, 0: 2.0, 1: 5.5}[level["index"]]
+        design, shots = self.seen(model)
+        walls = [b for b in shots[0][1] if b[0] == "B1" and b[1] == "wall_ext"]
+        self.assertTrue(walls and min(b[3] for b in walls) >= design.ground - 1e-6 and max(b[6] for b in walls) > 1.0, walls)
+
+    def test_the_view_from_above_is_named_by_the_storey_it_shows(self):
+        model = FB.home()
+        for level in model["levels"]:
+            level.update(index=level["index"] + 2, name=None)
+        self.assertIn("الدور الأول", self.seen(model)[1][2][0])
+
+    def test_the_land_has_one_surface_in_the_designers_model_and_the_approved_one(self):
+        surface = {"water": "pool", "grass": "green", "deck": "deck", "paving": "paving", "asphalt": "paving"}
+        for said in ({"kind": "pool"}, {"role": "pool"}, {"role": "pool_deck"}, {"kind": "planting"}, {"kind": "landscape"},
+                     {"role": "garden"}, {"type": "surface", "role": "pool"}, {"name": "حديقة"}, {"name": "مسبح"},
+                     {"role": "parking"}, {"kind": "path", "name": "ممر المسبح"}, {"use": "driveway"}):
+            model = FB.home()
+            model["site"]["features"] = [{"id": "f1", "rect": [16, 18, 3, 4], **said}]
+            built = DD.build_model(DD.Design(copy.deepcopy(model)))
+            drawn = {surface.get(b[1]) for b in built.boxes if b[0] == "SITE" and b[2:5:2] == (16, 18)}
+            with self.subTest(said=said):
+                self.assertEqual(drawn, {f["kind"] for f in SITE.site_features(model["site"])})
+        # A word nobody knows stays plain ground: a wall written over the whole plot is no lawn.
+        model["site"]["features"] = [{"kind": "boundary_wall", "rect": [0, 0, 20, 24]}]
+        built = DD.build_model(DD.Design(copy.deepcopy(model)))
+        self.assertNotIn("grass", {b[1] for b in built.boxes})
+
+
 if __name__ == "__main__":
     unittest.main()

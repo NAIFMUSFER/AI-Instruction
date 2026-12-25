@@ -46,7 +46,7 @@ _STEPS = re.compile(r"step|stair|درج")
 # as planting. ACS does not draw either yet: such an item, unless its own kind or role
 # says it is a garden, is left undrawn and told (undrawn_notes), never planted silently.
 _UNDRAWN = re.compile(r"fountain|tank|cistern|نافور|نوافير|خزان")
-_GARDEN_OWN = re.compile(r"garden|green|lawn|grass|planting|حديق|عشب|زرع")
+_GARDEN_OWN = re.compile(r"garden|green|lawn|grass|planting|landscap|حديق|عشب|زرع")
 UNDRAWN = "undrawn"
 OWN_KEYS = ("kind", "role", "type", "use")     # where an item says what it is, before its id and name
 
@@ -178,6 +178,13 @@ def _gate(item) -> dict:
             if key in item:
                 gate[key] = item[key]
     return gate
+
+
+def surface_kind(feature, industrial=False) -> str:
+    """What the approved files read a site feature as: pool, green, deck, paving, ramp, steps,
+    gate or UNDRAWN; "" for a word nobody knows. One with no word of its own is planting."""
+    said = any(isinstance(feature.get(key), str) and feature[key].strip() for key in OWN_KEYS)
+    return _kind(feature, "" if said else "green", True, industrial)
 
 
 def _measured_site(site):
