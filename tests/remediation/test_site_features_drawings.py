@@ -64,10 +64,13 @@ def villa(site):
               "windows": [{"id": "west_window", "edge": "W", "offset": 4, "width": 2, "height": 1.5, "sill": 0.9}]},
              {"id": "stairs", "name": "نواة درج", "role": "stairs", "core_id": "stair_core", "rect": [12, 6, 4, 8],
               "walls": ["N", "S", "W", "E"], "doors": [door("living_access", "W", 1.5)], "windows": []}]
+    # The street door is the ground storey's alone: upstairs it opened onto a fall (audit 25 Dec 2026).
+    upper = copy.deepcopy(rooms)
+    upper[0]["doors"] = upper[0]["doors"][1:]
     return {"meta": {"type": "residential", "name": "Owner site villa"}, "site": copy.deepcopy(site),
             "wall_h": 4.05, "wall_t": 0.2, "floor_height": 3.2,
-            "levels": [{"index": 0, "template": "home", "elevation": 0}, {"index": 1, "template": "home", "elevation": 4.2}],
-            "floors": {"home": {"rooms": rooms}}}
+            "levels": [{"index": 0, "template": "home", "elevation": 0}, {"index": 1, "template": "upper", "elevation": 4.2}],
+            "floors": {"home": {"rooms": rooms}, "upper": {"rooms": upper}}}
 
 
 def approved(model):
