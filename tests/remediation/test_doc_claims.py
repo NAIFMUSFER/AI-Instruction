@@ -2,6 +2,7 @@
 import contextlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -173,9 +174,36 @@ class RepairDocs(unittest.TestCase):
                              [('README.md', name) for name in
                               ('acs_gone.py', 'tools/gone.py', 'tools/*.py', 'docs/gone.md')])
 
+    def test_the_versions_and_crawler_rules_they_quote_are_the_ones_in_use(self):
+        self.assertEqual(claims.stale_quotes(), [])
+
+    def test_a_quote_that_is_no_longer_true_is_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'public').mkdir()
+            Path(tmp, 'public/robots.txt').write_text('# was: Disallow: /\nUser-agent: *\nAllow: /\n')
+            Path(tmp, 'package-lock.json').write_text(json.dumps({'packages': {
+                '': {'name': 'x'}, 'node_modules/three': {'version': '0.160.0'},
+                'node_modules/pdfjs-dist': {'version': '4.10.38'}}}))
+            Path(tmp, 'README.md').write_text(
+                '`three@0.160.0` `pdfjs-dist@4.0.379` `es-module-shims@1.8.2` `a@example.com`\n'
+                '`robots.txt` says `Disallow: /`, then `Allow: /`.\n')
+            self.assertEqual(claims.stale_quotes(tmp),
+                             [('README.md', 'pdfjs-dist@4.0.379', '4.10.38'),
+                              ('README.md', 'es-module-shims@1.8.2', None),
+                              ('README.md', 'Disallow: /', None)])
+        with mock.patch.object(claims, 'stale_quotes', return_value=[('README.md', 'gone@1.0.0', None)]), \
+                mock.patch.object(claims, 'missing_files', return_value=[]), \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(claims.main([]), 1)
+        self.assertIn('gone@1.0.0', said.getvalue())
+
+    def test_the_module_readme_leaves_to_the_browser_is_not_in_the_server_image(self):
+        self.assertNotIn('acs_authoring.py', (ROOT / 'Dockerfile').read_text(encoding='utf-8'))
+
     def test_the_state_block_is_checked_when_no_count_is_written_anywhere(self):
         with mock.patch.object(claims, 'discover', return_value=[]), \
                 mock.patch.object(claims, 'missing_files', return_value=[]), \
+                mock.patch.object(claims, 'stale_quotes', return_value=[]), \
                 mock.patch.object(claims, 'check_state', return_value=(False, 'stale')), \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(claims.main([]), 1)

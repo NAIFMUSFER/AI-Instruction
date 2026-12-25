@@ -15,7 +15,8 @@ wrong by the next month. They are read where they are kept:
 | What a module does | the first lines of the module itself |
 
 `tools/check_doc_claims.py`, run by CI, fails when a file named in this README,
-in the runbook or in `CLAUDE.md` no longer exists.
+in the runbook or in `CLAUDE.md` no longer exists, and when a package version or
+a crawler rule quoted there is not the one in use.
 
 ---
 
@@ -224,17 +225,35 @@ Two invariants the suites pin:
 
 ---
 
-## 7. Authoring transaction model
+## 7. How a model changes
 
-`acs_authoring.py` is the **only** write path into the canonical model. Every
-edit is a classified `AuthoringCommand` moving through one pipeline:
+Two write paths, one per kind of user. Neither edits a model in place.
+
+**A signed-in member (the server).** `PlanLockWorkspace.propose`
+(`acs_plan_lock_binding.py`) builds the new version on top of the head it was
+asked for, holds the locked rooms, and validates the geometry; the older version
+stays as it was. `acs_supabase_plan_store.py` then saves it, and refuses it when
+the head has moved meanwhile. What reaches that step:
+
+- a design, a quick result or an import, through
+  `acs_workspace_service._admit_generated` (§1);
+- a written edit, a removed object and a lock, as one of the closed commands of
+  `acs_plan_commands.py` (an approval is recorded on its version the same way);
+- sizes, site pieces, openings and the other form edits, as named functions of
+  `acs_workspace_service.py`.
+
+**A visitor (the browser).** A written request redraws the draft kept in the
+browser. An edit made in the local studio's panels goes through
+`public/app/generated/authoring.js`, the browser copy of `acs_authoring.py` (the
+Python module is not in the server's image, see `Dockerfile`). Each of those
+edits is a classified `AuthoringCommand` moving through one pipeline:
 
 ```
 command → normalise → preview on a candidate copy → validate → ready
         → explicit commit → new revision + audit entry
 ```
 
-Rules the module enforces:
+Rules that module enforces:
 
 - There is no `setModel`, no `writeModel`, no free-path write, and no escape
   hatch. The runtime scene is ephemeral; the model is never edited in place.
@@ -274,8 +293,8 @@ engineering authority of its own:
   heuristic. Cycles are detected on every traversal, every bound is finite and
   declared, and no remote resource is fetched.
 - Imported content lands in an external *staging* model. It never writes into the
-  canonical model directly; acceptance goes through the phase-5 authoring path
-  like any other edit.
+  canonical model directly; acceptance goes through an authoring command (§7)
+  like any other edit there.
 - No unit is guessed, no thickness is invented, and an unsupported entity is
   never impersonated as a supported type.
 - An external material name is not evidence of fire resistance, a structural
@@ -364,8 +383,8 @@ uvicorn acs_understand_api:app --reload --port 8000
 Frontend, for local browsing:
 
 ```sh
-sh tools/vendor.sh                       # fetch three / es-module-shims / pdf.js
-                                         # into public/vendor — needs network
+bash tools/vendor.sh                     # fetch three and pdf.js into
+                                         # public/vendor — needs network
 python3 -m http.server 8080 --directory public
 ```
 
@@ -450,7 +469,7 @@ variable is unset by default and the code treats it as absent.
 | `ACS_MAX_TOKENS` | *(unset)* | Legacy alias for the above, read once then ignored. |
 | `ACS_MAX_TOKENS_PLAN` | *(unset → 0.50 × budget)* | Legacy explicit override for the plan stage. |
 | `ACS_MAX_TOKENS_DETAIL` | *(unset → 0.75 × budget)* | Legacy explicit override for the detail stage. |
-| `ACS_MAX_TOKENS_REPAIR` | *(unset → 1.00 × budget; `.env.example` suggests `48000`)* | Legacy explicit override for the repair round. |
+| `ACS_MAX_TOKENS_REPAIR` | *(unset → 1.00 × budget; `.env.example` suggests `48000`)* | Legacy explicit override for the repair round. Free-text edits (`acs_understand.apply_notes`) and their booking in the spend ledger use `48000` when it is unset. |
 | `ACS_MAX_ESCALATIONS` | `1` | Strategy changes allowed after a truncation. |
 | `ACS_MAX_GROUP_SPLITS` | `2` | Group splits allowed after a truncation. |
 | `ACS_DEEP` | `auto` | Two-stage generation mode. |
@@ -564,14 +583,15 @@ Two independent deployments.
 `netlify.toml` publishes `public/` and runs `bash tools/netlify-build.sh`. The
 build base is the repository root (no `base` is declared). The build script:
 
-1. Vendors pinned dependencies into `public/vendor` using `npm pack`, from the
-   networked Netlify build environment:
+1. Installs the locked packages (`npm ci`, `package-lock.json`) and copies what
+   the browser runs into `public/vendor`:
    - `three@0.160.0` — `build/three.module.js` plus the whole `examples/jsm`
      tree, so addon-internal imports resolve;
-   - `es-module-shims@1.8.2`;
-   - `pdfjs-dist@4.0.379` — module and worker.
-2. Verifies that every required vendored file is present and non-empty, and
-   asserts `REVISION = '160'` inside `three.module.js`.
+   - `pdfjs-dist@4.10.38` — module and worker. An older copy left by a cached
+     build is deleted.
+2. Verifies that every required vendored file is present and non-empty, asserts
+   `REVISION = '160'` inside `three.module.js`, and fails when a file nothing
+   loads (`es-module-shims`) is back.
 3. Runs `tools/check_integration.py` (one viewport contract across every layer),
    `tools/check_index_guard.py` (the published page is complete and carries the
    generated blocks), and `tools/check_api_base.py` (one API base, allowed by the
@@ -679,21 +699,17 @@ the rest) are read there too.
 
 ### Search-engine exposure
 
-The studio at `/` is an application behind a login card that displays private
-project data, so it must not be indexed. Three mechanisms, added together:
+The visitor pages are public since the launch (owner's decision, 2026-12-12). A
+search engine carries no session, so it sees what a visitor without an account
+sees; a project's data is sent only to its owner, by the server, after sign-in.
 
-- `public/robots.txt` — `Disallow: /` with explicit `Allow` for the public
-  entries, and a `Sitemap:` line pointing at the Netlify origin.
-- `public/sitemap.xml` — lists only publicly indexable pages. The studio is not
-  listed.
-- `netlify.toml` — `X-Robots-Tag: noindex, nofollow` scoped to `/` and
-  `/index.html` **only**, with `/privacy.html` explicitly set to `index, follow`.
-  `robots.txt` prevents crawling; the header prevents indexing even when a
-  crawler reaches the URL from an external link. Neither replaces the other.
-
-`public/privacy.html` is the only publicly indexable page: a bilingual
-Arabic/English privacy and data-use statement that carries its own
-`<meta name="robots" content="index,follow">`.
+- `public/robots.txt` — `Allow: /` for every crawler, and the `Sitemap:` line. It
+  names no private page.
+- `public/sitemap.xml` — the pages offered to search: `/`, `/install/`,
+  `/terms.html` and `/privacy.html`.
+- `netlify.toml` — the `X-Robots-Tag` header, which closes the owner's page
+  (`public/admin/`) to search. The header is what keeps a page out of results;
+  `robots.txt` only asks a crawler not to fetch.
 
 ### Rate limiting — `acs_rate_limit.py`
 
@@ -940,8 +956,7 @@ What such a run must establish, in this order:
    and an arbitrary origin is refused; the frontend response carries the CSP,
    `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`,
    `Cross-Origin-Opener-Policy` and `Permissions-Policy` from `netlify.toml`;
-   `/` and `/index.html` carry `X-Robots-Tag: noindex, nofollow` while
-   `/privacy.html` does not.
+   `/` and `/admin` carry the `X-Robots-Tag` that `netlify.toml` gives each.
 4. **Frontend integrity.** The published page is complete and carries every
    generated block (`tools/check_index_guard.py`), `public/vendor` is populated
    with every required file at the pinned versions, and `three.module.js`

@@ -43,6 +43,7 @@
 الحزم أصلاً.
 
 الصنف الثالث: ملفّ مسمّى في وثائق الإصلاح (REPAIR_DOCS) ولم يعد موجوداً.
+الصنف الرابع: نسخة حزمة أو قاعدة زحف مقتبسة فيها وليست هي المستعملة اليوم.
 
 الاستعمال:
     python3 tools/check_doc_claims.py            # يفحص ويعيد ١ عند الاختلاف
@@ -325,13 +326,48 @@ def missing_files(root=None):
     return out
 
 
+QUOTED = re.compile(r'`(?:([\w@/.-]+)@(\d+\.\d+\.\d+)|((?:Allow|Disallow): \S+))`')
+
+
+def stale_quotes(root=None):
+    """يعيد [(الوثيقة، المقتبس، الصحيح أو None)] لكل نسخة أو قاعدة زحف مقتبسة وليست المستعملة.
+
+    النسخة تُقارَن بـpackage-lock.json: منه يثبّت بناء الموقع حزمه، ويفشل إن خالف
+    ما يعلنه tools/netlify-build.sh. وقاعدة الزحف بسطور public/robots.txt نفسها."""
+    import json as _json
+    root = root or ROOT
+    quoted = []
+    for doc in REPAIR_DOCS:
+        path = os.path.join(root, doc)
+        if os.path.exists(path):
+            with open(path, encoding='utf-8') as fh:
+                quoted += [(doc,) + found for found in QUOTED.findall(fh.read())]
+    if not quoted:
+        return []
+    with open(os.path.join(root, 'package-lock.json'), encoding='utf-8') as fh:
+        packages = _json.load(fh)['packages']
+    with open(os.path.join(root, 'public', 'robots.txt'), encoding='utf-8') as fh:
+        rules = [line.strip() for line in fh]
+    out = []
+    for doc, name, version, rule in quoted:
+        used = packages.get('node_modules/' + name, {}).get('version')
+        if rule and rule not in rules:
+            out.append((doc, rule, None))
+        elif name and used != version:
+            out.append((doc, '%s@%s' % (name, version), used))
+    return out
+
+
 def main(argv):
     claims = discover()
-    lost = [] if '--list' in argv else missing_files()
+    lost, stale_text = ([], []) if '--list' in argv else (missing_files(), stale_quotes())
     for doc, name in lost:
         print('  ✗ %s يسمّي ملفّاً لا وجود له: %s' % (doc, name))
-    if lost:
-        print('DOC CLAIMS FAILED: %d ملفّ مسمّى في وثائق الإصلاح غير موجود.' % len(lost))
+    for doc, quoted, used in stale_text:
+        print('  ✗ %s يقتبس ما لم يعد مستعملاً: %s (المستعمل: %s)' % (doc, quoted, used or 'لا شيء'))
+    if lost or stale_text:
+        print('DOC CLAIMS FAILED: %d ملفّ مسمّى غير موجود، و%d اقتباس غير صحيح، في وثائق الإصلاح.'
+              % (len(lost), len(stale_text)))
         return 1
     if '--list' in argv:
         for doc, suite, n, _span in claims:
