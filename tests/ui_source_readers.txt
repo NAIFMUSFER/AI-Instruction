@@ -95,7 +95,6 @@ tests/remediation/test_review_plain_words.mjs
 tests/remediation/test_room_light.mjs
 tests/remediation/test_running_job_follow.mjs
 tests/remediation/test_site_features.mjs
-tests/remediation/test_site_features_3d.py
 tests/remediation/test_staging.mjs
 tests/remediation/test_stairs_approved_browser.cjs
 tests/remediation/test_stairs_local_integration.cjs
