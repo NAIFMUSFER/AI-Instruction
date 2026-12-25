@@ -521,11 +521,17 @@ class Photo(unittest.TestCase):
     """A photo and an album are held at their price before the row and fal
     (fixtures of test_photoreal.py and test_photoreal_album_video.py)."""
 
-    def harness(self, module, case, test, ledger):
+    def harness(self, module, case, test, ledger, key=None):
+        """The ledger answers from outside this process, so the server holds its
+        write key as in production (``key``: "" for a server that lacks it)."""
         import importlib
+        from test_photoreal import SERVER_KEY
         T = importlib.import_module(module)
         SPEND.set_backend(ledger)
         self.addCleanup(SPEND.set_backend, None)
+        env = patch.dict(os.environ, {SPEND.KEY_ENV: SERVER_KEY if key is None else key, SPEND.DERIVED_FROM_ENV: ""})
+        env.start()
+        self.addCleanup(env.stop)
         base = getattr(T, case)(test)
         base.setUp()
         self.addCleanup(base.doCleanups)
@@ -542,6 +548,22 @@ class Photo(unittest.TestCase):
         self.assertEqual(reserve[0][2:], ("photo", P.image_price() * 100))
         self.assertEqual(len(base.fal.of("submit")), 1)
         self.assertEqual(ledger.calls[-1], ("settle", reserve[0][1], P.image_price() * 100), "fal took it: its price")
+        written = [path for _, path in base.store.calls if "/rpc/" in path and "usage" not in path and "stale" not in path]
+        self.assertEqual(written, [P.SERVER_RPCS[P.BEGIN_RPC], P.SERVER_RPCS[P.RECORD_RPC]],
+                         "the shared counts move with the server's key, never by the member's own functions")
+
+    def test_a_server_without_its_write_key_starts_no_photo(self):
+        # The refusal is right: a database counts the photos of every customer, and
+        # without the key the server could only ask as the member. Nothing is sent
+        # and the money held for the photo is given back.
+        ledger = FakeLedger()
+        base = self.harness("test_photoreal", "Limits", "test_one_render_at_a_time_per_project", ledger, key="")
+        with self.assertRaises(PlanError) as caught:
+            base.start()
+        self.assertEqual(caught.exception.code, "STORE_UNAVAILABLE")
+        self.assertRegex(str(caught.exception), ARABIC)
+        self.assertEqual((base.fal.calls, base.store.rows), ([], {}))
+        self.assertEqual(ledger.kinds(), ["reserve", "release"])
 
     def test_an_album_is_held_whole_before_its_first_view(self):
         import acs_photoreal as P
