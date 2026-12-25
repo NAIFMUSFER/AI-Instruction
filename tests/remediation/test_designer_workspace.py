@@ -948,6 +948,18 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((status, body["rows"]), (200, []), "nothing read: no row, not «لا يوجد ما يُقارن بالتصميم»")
         status, body = await call(self.middleware, {"action": "design_rows", "brief": "", "source_id": "src_1"})
         self.assertEqual((status, body["rows"]), (200, []), "a drawing without a description")
+        # The boxes of the land that say otherwise than the words (acs_plot_rules.field_conflicts):
+        # both ways in ask here, before anything is started.
+        said = "فيلا دورين على أرض 20 × 30 م على شارع شمالي، والمدخل من الشمال. نسبة البناء 50%."
+        typed = {"streets": ["W", "N"], "setbacks_m": {}, "max_coverage": 0.7, "parking": {"placement": "front_setback"}}
+        status, body = await call(self.middleware, {"action": "design_rows", "brief": said, "as_written": True, "plot": typed, "front": "W"})
+        self.assertEqual((status, body["clashes"]), (200, [
+            {"box": "front", "label": "جهة المدخل", "said": "الشمال", "typed": "الغرب"},
+            {"box": "coverage", "label": "نسبة البناء", "said": "50%", "typed": "70%"}]))
+        status, body = await call(self.middleware, {"action": "design_rows", "brief": said, "as_written": True, "plot": dict(typed, max_coverage=0.5), "front": "N"})
+        self.assertNotIn("clashes", body)
+        status, body = await call(self.middleware, {"action": "design_rows", "brief": said, "as_written": True, "plot": {"streets": ["X"]}})
+        self.assertNotEqual(status, 200, "a land block no request may carry")
         for bad, code in (({"brief": ""}, "DESCRIPTION_REQUIRED"),
                           ({"brief": brief, "job_id": JOB}, "INVALID_PLAN_COMMAND"),
                           ({"brief": STATED_BRIEF, "requirements": [dict(stated_rows()[2], evidence="عدد الأدوار: 7")]},

@@ -501,6 +501,119 @@ def brief_streets(brief):
     return sides, widths, (loose.pop() if len(loose) == 1 else None)
 
 
+_BACK_OF = {'N': 'S', 'S': 'N', 'E': 'W', 'W': 'E'}
+_SIDES_OF = {'N': ('E', 'W'), 'S': ('E', 'W'), 'E': ('N', 'S'), 'W': ('N', 'S')}
+
+
+def setback_edges(side, street):
+    """The compass sides a setback said of ``side`` (a side, front, back, sides, all) keeps open,
+    with the entrance street on ``street`` (north when none is known, as resolve() assumes)."""
+    street = street or 'N'
+    return (SIDES if side == 'all' else (street,) if side == 'front' else (_BACK_OF[street],) if side == 'back'
+            else _SIDES_OF[street] if side == 'sides' else (side,) if side in SIDES else ())
+
+
+def entrance_street(brief, plot):
+    """The entrance street of the plot block, else the first the brief names, or None."""
+    streets = (plot or {}).get('streets') or brief_streets(brief)[0]
+    return streets[0] if streets else None
+
+
+# A part of the building or a thing on the land that has a setback of its own («ارتداد الملحق 3 م»،
+# «ارتداد 2 م للبلكونة»), beside the ones a space of the brief names (the pool, a guard's room).
+_OWN_SETBACK = r'(?:ملحق|ملاحق|روف|بنتهاوس|سطح|غرف|بلكون|شرف|تراس|برند|مظل|كراج|قراج|جراج|بروز|برجول|خزان|خيم|بيت\s+(?:ال)?شعر|درج|سلم)'
+
+
+def _of_a_thing(low, start):
+    """Whether the setback read at ``start`` of the plain words is said of a thing, not of the land."""
+    import acs_brief_check as BC
+    said = low[max(low.rfind('ارتداد', 0, start + len('ارتداد')), 0):start + 60]
+    head = re.split(r'\d', said)[0]
+    after = re.split(r'[.\n،,؛]|ارتداد', said[len(head):])[0]
+    return bool(re.search(r'\s(?:ال|لل|ل)?' + _OWN_SETBACK, head) or re.search(r'\sلل?' + _OWN_SETBACK, after)
+                or any(r.get('metric') == 'stated_space_present' for r in BC.extract(head)))
+
+
+def stated_setbacks(brief, street, land_only=False):
+    """{compass side: metres} the brief's words keep open (acs_brief_check.setback_words); a side
+    said twice keeps the larger. ``land_only``: without one said of a thing on the land («ارتداد
+    الملحق 3 م من كل الجهات»، «ارتداد المسبح 2 م») and without the land's own size («أرض 20 × 30 م
+    على شارع شمالي، ارتداد 3 م»): those are no reason to refuse the land's box."""
+    import acs_brief_check as BC
+    stated, low = {}, BC.plain(brief)
+    for start, _, side, value in BC.setback_words(low):
+        if land_only and (re.search(r'\d\s*(?:م\s*)?(?:[×x*]|في)\s*$', low[max(0, start - 12):start]) or _of_a_thing(low, start)):
+            continue
+        for edge in setback_edges(side, street):
+            stated[edge] = max(stated.get(edge, 0.0), float(value))
+    return stated
+
+
+# «نسبة البناء 50%»، «نسبة البناء لا تزيد على 60٪»: the ratio beside the box of the same name.
+_COVERAGE_SAID = re.compile(r'نسبه\s+(?:ال)?بناء(?:\s+[^\d\s%٪.،؛]+){0,4}\s*[:=]?\s*(?P<n>\d{1,3}(?:\.\d+)?)\s*[%٪]')
+
+
+def _sides_text(sides):
+    names = [SIDE_AR[s] for s in SIDES if s in sides]
+    return names[0] if len(names) == 1 else '، '.join(names[:-1]) + ' و' + names[-1]
+
+
+def field_conflicts(brief, plot, front=None):
+    """[{box, label, said, typed}]: the boxes of the land that say otherwise than his own words.
+
+    The one comparison of both ways in: a quick generation is refused with it (fields_conflict) and
+    a full design asks each (the page reads it from design_rows and writes no copy of it). Less than
+    the words: a setback, the parking places; more than them: the building ratio; other than them:
+    the sides with a street, a street's width, the entrance street (``front``, the one he chose
+    among several). A box that states more, or names one of the streets described, meets them."""
+    if not isinstance(brief, str) or not brief.strip() or not isinstance(plot, dict):
+        return []
+    import acs_brief_check as BC
+    from acs_programs import owner_words
+    words, out = owner_words(brief), []          # the form's own «جهة الشارع» is the box itself
+
+    def clash(box, label, said, typed):
+        out.append({'box': box, 'label': label, 'said': said, 'typed': typed})
+
+    streets = [s for s in plot.get('streets') or [] if s in SIDES]
+    sides, widths, loose = brief_streets(words)
+    if streets and sides and not (set(streets) <= set(sides) or set(sides) <= set(streets)):
+        clash('streets', 'جهة الشارع', _sides_text(sides), _sides_text(streets))
+    for side in streets:
+        typed = (plot.get('street_widths_m') or {}).get(side)
+        if typed is None and side == streets[0]:
+            typed = plot.get('street_width_m')
+        said = widths.get(side)
+        if said is None and len(streets) == 1 and set(sides) <= {side}:
+            said = loose
+        if typed is not None and said is not None and abs(typed - said) > 1e-8:
+            clash('width_' + side, 'عرض شارع ' + SIDE_AR[side], _fmt(said) + ' م', _fmt(typed) + ' م')
+    entrance = BC.stated_side(None, words) if front in SIDES and len(streets) > 1 else None
+    if entrance and entrance != front:
+        clash('front', 'جهة المدخل', SIDE_AR[entrance], SIDE_AR[front])
+    typed = {k: v for k, v in (plot.get('setbacks_m') or {}).items() if k in SIDES and _num(v)}
+    stated = stated_setbacks(words, entrance_street(brief, plot), land_only=True) if typed else {}
+    for side in SIDES:
+        if side in typed and side in stated and typed[side] < stated[side] - 1e-8:
+            clash('setback_' + side, 'ارتداد ' + SIDE_AR[side], _fmt(stated[side]) + ' م', _fmt(typed[side]) + ' م')
+    ratio, said = plot.get('max_coverage'), _COVERAGE_SAID.search(BC.plain(words))
+    if _num(ratio) and said and ratio * 100 > float(said.group('n')) + 1e-6:
+        clash('coverage', 'نسبة البناء', _fmt(float(said.group('n'))) + '%', _fmt(ratio * 100) + '%')
+    count = (plot.get('parking') or {}).get('count')
+    if type(count) is int:
+        for row in BC.extract(words):
+            if row.get('metric') == 'stated_parking_count' and count < row['expected']:
+                clash('parking', 'عدد المواقف', str(row['expected']), str(count))
+    return out
+
+
+def fields_conflict(brief, plot):
+    """The plain Arabic refusal of a generation whose land boxes say otherwise than its
+    description (field_conflicts), or None."""
+    return ' '.join('تعارض بين الوصف والحقول في %(label)s: الوصف يذكر %(said)s والحقل %(typed)s. صحّح أحدهما قبل البدء.' % c
+                    for c in field_conflicts(brief, plot)) or None
+
+
 def _from_brief(p, brief):
     """Fill what the plot block and the confirmed program leave empty from the brief's words.
 
@@ -511,8 +624,8 @@ def _from_brief(p, brief):
         return p
     sides, widths, loose = brief_streets(brief)
     out = dict(p, setbacks_m=dict(p['setbacks_m']), street_widths_m=dict(p.get('street_widths_m') or {}))
-    if not out['streets'] and sides:
-        out['streets'] = sides[:MAX_STREETS]
+    if set(out['streets']) < set(sides):   # none typed, or one of those described: the words name the others
+        out['streets'] = (out['streets'] + [s for s in sides if s not in out['streets']])[:MAX_STREETS]
     front = out['streets'][0] if out['streets'] else None
     if out['street_width_m'] is None:
         if front is not None and front in widths:
@@ -524,17 +637,7 @@ def _from_brief(p, brief):
             out['street_widths_m'][side] = widths[side]
     if front is not None:
         out['street_widths_m'][front] = out['street_width_m']
-    from acs_brief_check import plain, setback_words
-    street = front or 'N'
-    around = {'N': ('E', 'W'), 'S': ('E', 'W'), 'E': ('N', 'S'), 'W': ('N', 'S')}[street]
-    back = {'N': 'S', 'S': 'N', 'E': 'W', 'W': 'E'}[street]
-    stated = {}
-    for _, _, side, value in setback_words(plain(brief)):
-        edges = (SIDES if side == 'all' else (street,) if side == 'front' else (back,) if side == 'back'
-                 else around if side == 'sides' else (side,) if side in SIDES else ())
-        for edge in edges:
-            stated[edge] = max(stated.get(edge, 0.0), float(value))   # a side said twice: the larger
-    for edge, value in stated.items():
+    for edge, value in stated_setbacks(brief, front).items():
         if out['setbacks_m'][edge] is None and 0 <= value <= 30:
             out['setbacks_m'][edge] = value
     return out

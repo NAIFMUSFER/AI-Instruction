@@ -170,7 +170,9 @@ export function briefPlot(brief, {streets=[], streetWidth=null, streetWidths={},
   const out = {streets:[...streets], streetWidth, streetWidths:{...streetWidths}, setbacks:{...setbacks}};
   if (!String(brief ?? '').trim()) return out;
   const {sides, widths, loose} = briefStreets(brief);
-  if (!out.streets.length && sides.length) out.streets = sides.slice(0, MAX_STREETS);
+  // None typed, or one of those described: the words name the others.
+  if (out.streets.length < sides.length && out.streets.every(s => sides.includes(s)))
+    out.streets = [...out.streets, ...sides.filter(s => !out.streets.includes(s))].slice(0, MAX_STREETS);
   const front = out.streets[0] ?? null;
   if (out.streetWidth == null) {
     if (front != null && widths[front] != null) out.streetWidth = widths[front];

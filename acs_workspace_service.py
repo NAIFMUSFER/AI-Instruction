@@ -1019,8 +1019,10 @@ def _held_otherwise(row, requirements, command):
     if metric == "stated_plot_area_m2":      # both sides held are its width × depth (acs_brief_check.plot_conflict)
         return bool(same) or {"site_width_m", "site_depth_m"} <= {r.get("metric") for r in rows}
     if metric == "stated_setback_m":
-        sides = (plot or {}).get("setbacks_m")
-        return bool(sides) or any(r.get("side") == row.get("side") for r in same)
+        import acs_plot_rules
+        typed, brief = (plot or {}).get("setbacks_m") or {}, command.get("brief") or ""
+        edges = acs_plot_rules.setback_edges(row.get("side"), acs_plot_rules.entrance_street(brief, plot) if typed else None)
+        return bool(edges) and all(typed.get(e) is not None for e in edges) or any(r.get("side") == row.get("side") for r in same)
     if metric == "stated_parking_count":
         parking = (plot or {}).get("parking")
         return bool(same) or (isinstance(parking, dict) and parking.get("count") is not None)
@@ -1231,6 +1233,9 @@ def generation_command(command, *, kept=False):
         # a job already started is resumed as it was checked then.
         import acs_brief_check as BC
         clash = BC.plot_conflict(brief, requirements)
+        if not clash and out.get("plot") is not None:
+            import acs_plot_rules
+            clash = acs_plot_rules.fields_conflict(brief, acs_plot_rules.validate_input(out["plot"]))
         if clash:
             raise PlanError("BRIEF_FIELDS_CONFLICT", clash)
         # FB-41: a confirmed storey count that leaves out the annex or roof room the brief
