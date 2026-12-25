@@ -137,11 +137,8 @@ def message(code):
 
 
 def failure_message(code):
-    """The owner's reason for a failed design, never None (live 2026-11-29: a
-    hospital failed with INPUT_LIMIT and error_message null). A size refusal
-    saved under the review's own code says the building is too large; any other
-    code without a designer message keeps the geometry wording when there is one,
-    else the plain «لم يكتمل التصميم»."""
+    """The designer's own words for a failed design, or None: acs_failure_words goes on from
+    there. A size refusal saved under the review's own code says the building is too large."""
     if code in SIZE_REFUSALS:
         return _ERRORS[TOO_LARGE]
     if code == CLOSED_TYPE:
@@ -150,10 +147,7 @@ def failure_message(code):
     if code == "SERVER_RESTART":
         return ("توقف التصميم قبل أن يصل لأن الخادم أُعيد تشغيله لتحديثه. هذا من جهتنا: لم تُحفظ نسخة، ولم يُحتسب "
                 "عليك هذا التصميم، ووصفك محفوظ.")
-    if code in _ERRORS:
-        return message(code)
-    import acs_workspace_service as SERVICE
-    return SERVICE.geometry_failure_message(code) or _ERRORS["DESIGNER_FAILED"]
+    return message(code)
 
 
 def _listed():

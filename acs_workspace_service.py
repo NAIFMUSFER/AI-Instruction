@@ -260,9 +260,9 @@ def geometry_failure_message(code):
                                                     "أدخل مساحة مبنى أصغر أو موقعًا أكبر؛ لن يخترع ACS ارتدادات أو أبعادًا تنظيمية.",
         "WAREHOUSE_BUILDING_TARGET_INFEASIBLE":"مساحة المبنى المستهدفة أكبر من المساحة المتاحة في الموقع بعدد الأدوار المؤكد. "
                                                "عدّل مساحة المبنى أو أبعاد الموقع أو عدد الأدوار ثم أعد المحاولة.",
-        "ACS_TIMEOUT":"انتهت مهلة المعالجة وحالة الطلب لدى المزود غير مؤكدة. احتُفظ بالمراحل؛ لن يبدأ استدعاء مكرر تلقائيًا.",
+        "ACS_TIMEOUT":"انتهت مهلة المعالجة وحالة الطلب لدى المزود غير مؤكدة. لن يبدأ استدعاء مكرر تلقائيًا.",
         "ACS_UPSTREAM_TIMEOUT":"تأخر رد خدمة التوليد وحالة الطلب لدى المزود غير مؤكدة. لم يُعَد إرسال الطلب تلقائيًا.",
-        "ACS_UPSTREAM_CONNECTION":"انقطع اتصال خدمة التوليد وحالة الطلب غير مؤكدة. احتُفظ بالمراحل دون إعادة مدفوعة تلقائية.",
+        "ACS_UPSTREAM_CONNECTION":"انقطع اتصال خدمة التوليد وحالة الطلب غير مؤكدة. لم يُعَد إرسال الطلب تلقائيًا.",
         "GENERATION_WORKER_FAILED":"تعذّر إكمال الطلب بسبب خطأ داخلي في الخادم. يمكنك إرساله مرة أخرى.",
         "PROVIDER_OUTCOME_UNKNOWN":"توقفت متابعة المهمة أو أُلغيت. لا يمكن الجزم بأن المزود لم ينفذها؛ لم تُعَد تلقائيًا، ولا تسمح هذه الحالة باستئناف مكرر.",
         # D4-05 (FB-24): the job route says more (acs_workspace_http._restart_message).
@@ -277,8 +277,8 @@ def geometry_failure_message(code):
         "CONTEXT_DETAILS_PROVENANCE_INVALID":"تعذّر التحقق من مصدر التفاصيل الافتراضية؛ لم تُحفظ المحاولة. راجع بيانات المصدر قبل بدء طلب جديد.",
         "RESIDENTIAL_SHELL_ONLY":"المقترح لم يفصل الشقق إلى غرف داخلية. أعد المحاولة مع برنامج الغرف المختار.",
         "RESIDENTIAL_CORE_MISSING":"لم يكتمل اتصال الدرج بين الأدوار في المقترح.",
-        "PLAN_DETAIL_INCOMPLETE":"لم يكتمل تفصيل الفتحات. استأنف من آخر مجموعة محفوظة.",
-        "PLAN_LAYOUT_INCOMPLETE":"لم يكتمل توزيع الغرف بعد محاولة التصحيح. راجع البرنامج والمساحة، أو استأنف بما بقي من طلبات الذكاء الاصطناعي.",
+        "PLAN_DETAIL_INCOMPLETE":"لم يكتمل تفصيل الفتحات.",
+        "PLAN_LAYOUT_INCOMPLETE":"لم يكتمل توزيع الغرف بعد محاولة التصحيح. راجع البرنامج والمساحة.",
         "PLAN_SOURCE_READ_MALFORMED":"لم يُعد الذكاء الاصطناعي قراءة صالحة للمخطط حتى بعد إعادة واحدة. لم تُحفظ نسخة، والملف محفوظ؛ أعد القراءة لاحقًا.",
         "PLAN_SOURCE_GEOMETRY_INCOMPLETE":"تعذّر استخراج حدود الغرف دون تداخل بعد مراجعة الصورة. راجع وضوح الصفحة والأبعاد المرجعية ثم أعد القراءة؛ الملف الأصلي محفوظ ولم يُعد ترتيب غرفه تلقائيًا.",
         NEEDS_REPAIR_CODE:NEEDS_REPAIR_MESSAGE,
@@ -299,10 +299,8 @@ def geometry_failure_message(code):
         # The provider account's usage limit or credit (live 2026-11-29): on our
         # side, the team alerted, nothing charged. Never the provider's words.
         return E.OPERATOR_PAUSE_AR
-    if code in {"ACS_NOT_CONFIGURED","ACS_UPSTREAM_RATE_LIMIT","ACS_UPSTREAM_UNAVAILABLE","ACS_UPSTREAM_AUTH"}:
-        return "خدمة التوليد غير متاحة حاليًا. احتُفظ بالمراحل التي اكتملت؛ حاول لاحقًا."
     if code == "ACS_PROVIDER_BUDGET_EXHAUSTED":
-        return "استُعملت كل طلبات الذكاء الاصطناعي المسموح بها لهذا التوليد قبل أن يكتمل المخطط. استأنف المراحل المحفوظة، أو راجع طلبك قبل محاولة جديدة."
+        return "استُعملت كل طلبات الذكاء الاصطناعي المسموح بها لهذا التوليد قبل أن يكتمل المخطط."
     if code == "INVALID_GEOMETRY":
         # Launch test round 4 (L4-3): never «القديمة» (it was seconds old), and a way on.
         return ("لم يجتز المخطط الناتج فحص الهندسة (غرف متداخلة، أو خارج حدود الأرض، أو بمقاسات غير صالحة)، "

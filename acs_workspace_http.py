@@ -22,6 +22,7 @@ import acs_plan_session as SESSION
 import acs_rate_limit as RL
 import acs_request_admission as VISITORS
 import acs_supabase_plan_store as STORE
+import acs_failure_words as WORDS
 import acs_workspace_service as SERVICE
 import acs_brief_reader as BRIEF
 import acs_plan_sources as SOURCES
@@ -538,7 +539,7 @@ def _last_failed_job(store, project_id, actor_id, head):
     return {"id": row["id"], "kind": kind, "error_code": row.get("error_code"),
             "outcome": job.get("outcome"), "proposal": job.get("proposal"),
             **({"decision": job["decision"]} if job.get("decision") else {}),
-            "error_message": job.get("error_message"), "finished_at": row.get("finished_at") or row.get("created_at"),
+            "error_message": job.get("error_message"), "way": job.get("way"), "finished_at": row.get("finished_at") or row.get("created_at"),
             # FB-15: a draft saved for repair is the revision its card is about; the page
             # drops the card once the head moves past it (an edit, another version).
             "reference_revision_id": row.get("revision_id") if repair else row.get("expected_head"),
@@ -547,7 +548,8 @@ def _last_failed_job(store, project_id, actor_id, head):
             "files": job.get("files") is True, "brief": brief, "requirements": requirements, "plot": plot,
             **({"revision_id": row.get("revision_id"), "blocking": job.get("blocking") or [],
                 "blocking_total": job.get("blocking_total") or 0,
-                "counted": False, "next": job.get("next")} if repair else {})}
+                "counted": False, "next": job.get("next")} if repair else
+               {"counted": job["counted"]} if "counted" in job else {})}
 
 
 def _calls_to_finish(row):
@@ -1410,14 +1412,7 @@ def _job_view(row):
     view = {"ok": True, "job": {"id": row["id"], "state": state,
         "revision_id": row.get("revision_id"), "reference_revision_id": row.get("expected_head"),
         "error_code": row.get("error_code"),
-        "error_message": (SPEND.stopped_message(row.get("error_code"),
-                                                "reading" if reading else "edit" if chat else "job")
-                          or (BRIEF.failure_message(row.get("error_code")) if reading else None)
-                          or SERVICE.unchanged_chat_message(row)
-                          or SERVICE.proposed_message(row)
-                          or (SERVICE.chat_failure_message(row) if chat else None)
-                          or DESIGNER.message(row.get("error_code"))
-                          or SERVICE.geometry_failure_message(row.get("error_code"))) if failed else None,
+        "error_message": WORDS.reason(row) if failed else None,
         "phase": row.get("phase"), "progress": _public_progress(row.get("progress")),
         # When the job was created: the page's clock counts from it on every device
         # and every reopening, not from when the page was opened (launch test 2026-12-02).
@@ -1484,9 +1479,6 @@ def _job_view(row):
             view["job"]["files"] = False     # a design of a type closed during the trial (FB-01, S1)
         # Audit UXD-09: the failure card says whether this run used one of the account's designs.
         view["job"]["counted"] = DESIGNER.counts_as_design(row)
-        if failed:
-            # Never null (live 2026-11-29: a hospital failed with INPUT_LIMIT and no reason).
-            view["job"]["error_message"] = DESIGNER.failure_message(row.get("error_code"))
     elif not reading and needs_repair(row):
         # FB-15: the draft is saved and its review blocks it. Said plainly with what
         # blocks it and what to do; no paid resume is offered, and the attempt is not
@@ -1509,6 +1501,8 @@ def _job_view(row):
         view["job"].update(can_resume=False, beyond_quick=True, error_message=BEYOND_QUICK_MESSAGE)
     if view["job"]["choice"] and view["job"]["choice"]["adopted_revision_id"]:
         view["job"]["error_message"] = "اعتُمدت النسخة المولّدة كنسخة جديدة. تعديلك السابق محفوظ في سجل النسخ ويمكن استعادته."
+    if state == "FAILED" and view["job"]["error_code"]:
+        view["job"]["way"] = WORDS.way(row, can_resume=view["job"]["can_resume"])
     return view
 
 

@@ -5,15 +5,15 @@
 //   (design-status.mjs refusedByServer).
 // - A job a deploy cut (error_code SERVER_RESTART): with saved stages the page offers
 //   the resume, as for any resumable stop; without them it says to send the same
-//   request again, unchanged (design-status.mjs restartNext).
+//   request again, unchanged (failure-words.mjs failureNext).
 // - A brief reading so cut says so in Arabic (brief-reader.mjs READ_FAILURES).
 // No browser, no network.
 //
 //   node tests/remediation/test_fb24_restart_page.mjs
 import assert from 'node:assert/strict';
-import {refusedByServer,restartNext,transientPoll} from '../../public/app/ui/design-status.mjs';
+import {refusedByServer,transientPoll} from '../../public/app/ui/design-status.mjs';
 // The plan-read wording lives in failure-words.mjs (FB-15).
-import {PLAN_READ_NEXT} from '../../public/app/ui/failure-words.mjs';
+import {PLAN_READ_NEXT,failureNext} from '../../public/app/ui/failure-words.mjs';
 import {READ_FAILURES} from '../../public/app/ui/brief-reader.mjs';
 
 const ARABIC=/[؀-ۿ]/;
@@ -27,19 +27,16 @@ assert.equal(refusedByServer(refusal('SERVER_RESTART',0)),false,'no answer at al
 // A poll that meets the restart is asked again by itself (the next server answers it).
 assert.equal(transientPoll(refusal('SERVER_RESTART',503)),true);
 
-// A cut job: the way on.
-const cut=(kind,can_resume)=>({kind,error_code:'SERVER_RESTART',can_resume,state:'FAILED'});
-assert.equal(restartNext(cut('generate',true)),'','saved stages: the resume is offered as for any resumable stop');
-assert.equal(restartNext(cut('generate',false)),'الخطوة التالية: أرسل الطلب مرة أخرى بالوصف نفسه؛ لا يلزمك تغيير شيء.');
-assert.equal(restartNext(cut('chat_edit',false)),'الخطوة التالية: أرسل التعديل مرة أخرى كما هو؛ لا يلزمك تغييره.');
-assert.equal(restartNext(cut('design',false)),'الخطوة التالية: أرسل الطلب مرة أخرى بالوصف نفسه؛ لا يلزمك تغيير شيء.','a text design a deploy cut');
-assert.equal(restartNext(cut('read_plan',false)),'','a plan reading has its own next step');
-assert.equal(restartNext({kind:'generate',error_code:'ACS_TIMEOUT',can_resume:false}),'','only a deploy\'s cut');
-assert.equal(restartNext(null),'');
-for(const kind of ['generate','design','chat_edit']){
-  const text=restartNext(cut(kind,false));
-  assert.match(text,ARABIC);
-  assert.doesNotMatch(text,/[A-Za-z]{3,}/,'plain Arabic, no codes');
+// A cut job: the way on (the server's «again», or the resume when its stages were kept).
+const cut=(kind,can_resume=false)=>failureNext({kind,error_code:'SERVER_RESTART',way:can_resume?'resume':'again',can_resume,state:'FAILED'},{});
+assert.match(cut('generate',true),/^الخطوة التالية: استأنف المراحل المحفوظة/,'saved stages: the resume is offered as for any resumable stop');
+assert.equal(cut('generate'),'الخطوة التالية: أرسل الطلب مرة أخرى بالوصف نفسه؛ لا يلزمك تغيير شيء.');
+assert.equal(cut('chat_edit'),'الخطوة التالية: أرسل التعديل مرة أخرى كما هو؛ لا يلزمك تغييره.');
+assert.equal(cut('design'),'الخطوة التالية: أرسل الطلب مرة أخرى بالوصف نفسه؛ لا يلزمك تغيير شيء.','a text design a deploy cut');
+assert.equal(cut('read_plan'),'الخطوة التالية: أعد قراءة المخطط المحفوظ؛ الملف الأصلي محفوظ ولا يلزمك تغيير وصفك.');
+for(const kind of ['generate','design','chat_edit','read_plan']){
+  assert.match(cut(kind),ARABIC);
+  assert.doesNotMatch(cut(kind),/[A-Za-z]{3,}/,'plain Arabic, no codes');
 }
 
 assert.match(READ_FAILURES.SERVER_RESTART,ARABIC);

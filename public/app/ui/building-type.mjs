@@ -45,9 +45,21 @@ export function resetTrialBalance(state){
   delete next.designer_pending;
   return next;
 }
+// The balance as the server says it now, over an older one (a design that failed changed it).
+export function takeTrialBalance(state,source){
+  const next=resetTrialBalance(state);
+  for(const key of ['designer_remaining','designer_pending'])if(Object.hasOwn(source||{},key))next[key]=source[key];
+  return next;
+}
 function hasBalance(state){
   const left=state?.designer_remaining;
   return Number.isInteger(left)&&left>=0&&left<=trialLimit(state);
+}
+// The account has no design left (none held for a request still open): said on the failure card in
+// place of another try, and before the confirmation, never after it. '' when one may be left.
+export function trialUsedUp(state){
+  if(!trialLimit(state)||!hasBalance(state)||state.designer_remaining!==0||state.designer_pending>0)return '';
+  return 'لم يبق لحسابك تصميم كامل '+(state.designer_limit_scope==='day'?'اليوم':'في الفترة التجريبية')+'. يمكنك اختيار «التوليد السريع»، أو مراسلتنا من «تواصل معنا».';
 }
 // Show the last known allowance before expanding details. A zero limit closes
 // the trial for the account. A zero balance may include pending reservations.
@@ -79,7 +91,7 @@ const TEXT_TIME='من 3 إلى 16 دقيقة';
 // A drawing and a written brief have different turnaround and disclosure copy.
 // Keep the trial balance and the conceptual status in both confirmations.
 export function designConfirmation(state,briefNotice,planNotice=''){
-  const allowance=freeTrialText(state)+(trialLimit(state)?' تُحسب المحاولة حتى لو احتاج المخطط إلى تصحيح قبل الاعتماد.':'');
+  const allowance=freeTrialText(state)+(trialLimit(state)?' يُحتسب التصميم حين يصلك، حتى لو احتاج إلى تصحيح قبل الاعتماد، ولا يُحتسب إن لم يكتمل.':'');
   if(planNotice)return 'يفتح المصمم مخططك المرفوع نفسه ويقرأ مقاسات DXF من الملف. يضيف ما تختاره ويعدّ المخططات والمجسم وملف AutoCAD وتقريرًا. راجع المقاسات والفتحات، خصوصًا عند استخدام صورة أو PDF. '+planNotice+' '+briefNotice+' يستغرق عادةً من 20 إلى 37 دقيقة، '+allowance+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.';
   return 'يحوّل المصمم وصفك إلى مخططات ومجسم وملف AutoCAD، ويعرض الافتراضات ونتائج الفحص في التقرير. '+briefNotice+' '+'يستغرق عادةً '+(state?.designer_text_provider==='openai'?TEXT_TIME:'من 20 إلى 37 دقيقة')+'، '+allowance+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.';
 }

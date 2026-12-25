@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import * as failureWords from '../../public/app/ui/failure-words.mjs';   // imported by the page
 
 // A paid generation finished after the owner saved a manual edit (another tab).
 // The shipped job handler must show a plain Arabic two-option choice, never a
@@ -23,7 +24,7 @@ function setup({versions=[]}={}){
   // then says it all (with the card on screen it points to it: test_chat_edit_launch_ui.mjs).
   const node=id=>{if(!nodes.has(id))nodes.set(id,{id,hidden:id==='cwChoice'||id==='cwGeneratedVersions'||id==='cwLastFailure',dataset:{},children:[],textContent:'',
     replaceChildren(){this.children=[];},append(child){this.children.push(child);},addEventListener(name,fn){this['on'+name]=fn;}});return nodes.get(id);};
-  const context=vm.createContext({
+  const context=vm.createContext({...failureWords,
     $:node,pendingJob:JOB,pollTimer:null,state:{head:'R2',revision_id:'R2'},progressState:null,
     // QA 2026-11-30: a failure is also kept on the page as a card (renderLastFailure).
     renderLastFailure:info=>failures.push(info),

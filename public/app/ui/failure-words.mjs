@@ -1,7 +1,8 @@
-// The failure card's words (#cwLastFailure) that need nothing of the page: the way on
-// after a written edit that changed nothing or a plan read that failed, and FB-15's
-// «needs repair» card. Kept apart from connected-workspace.mjs (its size cap) and
-// imported by it.
+// The failure card's words (#cwLastFailure): what failed, the way on, the button, FB-15's
+// «needs repair» card. The reason and the kind of way on are the server's
+// (acs_failure_words.py: error_message and way), one table for every code: no list of codes
+// is kept here but for what a read plan and an edit's own findings say.
+import {trialLimit,trialUsedUp} from './building-type.mjs';
 
 export const UNCHANGED_NEXT='لطلب تغيير: اذكر الغرفة ودورها وما تريد فيها بالأرقام، مثل «وسّع المجلس في الدور الأرضي إلى 5 × 6 م» أو «انقل باب المطبخ إلى جداره الشرقي». ما يطابقه المخطط الآن لا يحتاج طلبًا.';
 // What the reply found decides the way on (live QA 2026-12-02, C-4/V-1: the owner
@@ -37,6 +38,88 @@ export const REPAIR_LIST='ما يمنع اعتماد المسودة:';
 const REPAIR_OTHER='ملاحظة أخرى تمنع الاعتماد؛ تفاصيلها في ملاحظات المراجعة.';
 const REPAIR_REASON='وجدت مراجعة ACS في المخطط ما يمنع اعتماده.';
 const arabic=text=>typeof text==='string'&&/[\u0600-\u06FF]/.test(text);
+
+const FAILED_WHAT={design:'لم يكتمل التصميم الكامل بالذكاء',generate:'لم يكتمل التوليد السريع',read_plan:'لم تكتمل قراءة المخطط المرفوع',chat_edit:'لم يكتمل التعديل بالكتابة'};
+// A design too large to save as one version, under any of the codes the save
+// refuses it with (live QA 2026-11-30: a hospital's INPUT_LIMIT offered «صمّم مرة
+// أخرى», the same paid run again): the way on is a first phase, never a retry.
+const SIZE_REFUSALS=new Set(['DESIGNER_BUILDING_TOO_LARGE','INPUT_LIMIT','STORE_INPUT_LIMIT','REVIEW_VIEW_LIMIT']);
+const tooLarge=job=>job?.kind==='design'&&SIZE_REFUSALS.has(job.error_code);
+// A written edit the model answered with the same plan (live QA 2026-11-30): often
+// right, since the plan already did what was asked. A notice, not a failure, and
+// the way on is how to word a change, never «أرسله مرة أخرى» (another paid request).
+const unchangedEdit=job=>job?.kind==='chat_edit'&&job.error_code==='CHAT_EDIT_NO_CHANGE';
+// «مقاس مقترح» (live QA 2026-12-02, C-4): a room that did not fit at the size asked,
+// offered at the nearest size that does; taken from the card, with no new AI request.
+export const proposedEdit=job=>job?.kind==='chat_edit'&&job.error_code==='CHAT_EDIT_PROPOSED_SIZE'&&!!job.proposal&&!job.proposal.adopted_revision_id;
+export const isNotice=job=>unchangedEdit(job)||proposedEdit(job);
+export const failureTitle=job=>unchangedEdit(job)?'لم يتغيّر المخطط بطلبك الأخير':proposedEdit(job)?'مقاس مقترح بانتظار موافقتك':needsRepair(job)?REPAIR_TITLE:FAILED_WHAT[job.kind];
+export function failureReason(job){
+  const text=arabic(job?.error_message)&&job.error_message.length<=600?job.error_message:'';
+  return text||(job?.kind==='design'?'لم يكتمل التصميم.':job?.kind==='chat_edit'?'تعذّر إكمال التعديل.':'تعذّر إكمال التوليد.');
+}
+// The server's word for the way on (acs_failure_words.WAYS), said for what was asked. A fault of
+// ours never sends him back to what he wrote, and a locked room is unlocked, not paid for again.
+const UNLOCK='ألغِ القفل من المخطط (اضغط الغرفة ثم «إلغاء قفل الغرفة»)';
+const WAY_ON={
+  chat_edit:{wait:'أرسل التعديل نفسه لاحقًا؛ لا يلزمك تغييره.',
+    again:'أرسل التعديل مرة أخرى كما هو؛ لا يلزمك تغييره.',
+    // A reply the AI did not get through (live QA 2026-12-02: P-3's unusable reply, A-3's timeout).
+    shorter:'أرسل الطلب مرة أخرى، ويفضَّل أن تقسمه إلى طلبات أقصر: تغيير واحد أو غرفة واحدة في كل طلب.',
+    latest:'افتح آخر نسخة من مخططك، ثم أرسل التعديل عليها.',
+    unlock:UNLOCK+' ثم أرسل التعديل، أو اطلب تغييرًا لا يمسّ المقفل.',
+    edit:'راجع طلب التعديل وأرسله مرة أخرى.'},
+  read_plan:{wait:'أعد قراءة المخطط المحفوظ لاحقًا؛ الملف الأصلي محفوظ ولا يلزمك تغيير وصفك.',
+    again:'أعد قراءة المخطط المحفوظ؛ الملف الأصلي محفوظ ولا يلزمك تغيير وصفك.',
+    latest:'افتح آخر نسخة من مخططك، ثم أعد قراءة المخطط المحفوظ.',
+    unlock:UNLOCK+' ثم أعد قراءة المخطط المحفوظ.',
+    edit:'أعد قراءة المخطط المحفوظ؛ الملف الأصلي محفوظ ولا يلزمك تغيير وصفك.'},
+  brief:{wait:'حاول مرة أخرى لاحقًا بالوصف نفسه؛ لا يلزمك تغيير شيء.',
+    again:'أرسل الطلب مرة أخرى بالوصف نفسه؛ لا يلزمك تغيير شيء.',
+    latest:'افتح آخر نسخة من مخططك، ثم أعد الطلب بالوصف نفسه.',
+    unlock:UNLOCK+' ثم أعد الطلب، أو اكتب ما تريد تغييره في «تعديل بالكتابة» فيبقى المقفل كما هو.',
+    edit:'راجع وصفك في خانة الوصف ثم حاول مرة أخرى.'},
+};
+function wayOn(job,state){
+  if(tooLarge(job))return 'اكتب في خانة الوصف المرحلة الأولى وحدها (جناحًا أو مجموعة أدوار) ثم صمّمها، ثم المراحل التالية بالطريقة نفسها.';
+  if(job.beyond_quick&&state?.designer_enabled===true)return 'اضغط «صمّم المشروع بالكامل» بالوصف نفسه.';
+  if(job.can_resume)return 'استأنف المراحل المحفوظة (طلبات جديدة للذكاء الاصطناعي)، أو راجع طلبك وحاول مرة أخرى.';
+  if(proposedEdit(job))return 'اعتمد المقاس المقترح لنحفظه نسخة جديدة دون طلب جديد للذكاء الاصطناعي، أو اكتب تعديلًا آخر.';
+  // Launch test round 4 (L4-3): the AI's plan failed the geometry check; the way on.
+  if(job.kind==='chat_edit'&&job.error_code==='INVALID_GEOMETRY')return 'اطلب تغييرًا واحدًا في كل مرة، وسمِّ الغرفة ودورها وشقتها كما في المخطط. ولتغيير مقاس غرفة بلا طلب للذكاء الاصطناعي اضغطها في المخطط واكتب مقاسها.';
+  const said=WAY_ON[job.kind]||WAY_ON.brief;
+  return said[job.way]||said.edit;
+}
+// ``state`` is the project's: an account with no design left is told so in place of another try.
+export function failureNext(job,state){
+  if(job.kind==='read_plan'&&PLAN_READ_NEXT[job.error_code])return PLAN_READ_NEXT[job.error_code];
+  if(unchangedEdit(job))return UNCHANGED_NEXT_BY[job.outcome]||UNCHANGED_NEXT;
+  // Phone QA 2026-12-08 (FV-2): a size the reply reached only past the building line
+  // or outside the building was not saved; the way on is a smaller size or a neighbour.
+  if(job.kind==='chat_edit'&&job.error_code==='CHAT_EDIT_OUTSIDE_FOOTPRINT')return UNCHANGED_NEXT_BY.no_space;
+  return 'الخطوة التالية: '+(noDesignLeft(job,state)||wayOn(job,state))+designCount(job,state);
+}
+const noDesignLeft=(job,state)=>job?.kind==='design'?trialUsedUp(state):'';
+// Audit UXD-09: whether a failed design used one of the account's designs, as the server
+// counts it. Told to the accounts the limit holds; it is the whole trial's unless
+// designer_limit_scope says 'day'.
+function designCount(job,state){
+  if(job?.kind!=='design'||!trialLimit(state)||typeof job.counted!=='boolean')return '';
+  const words=state.designer_limit_scope==='day'?'تصاميمك اليومية':'تصاميم الفترة التجريبية';
+  return job.counted?' حُسبت هذه المحاولة من '+words+'.':' هذه المحاولة لا تُحسب من '+words+'.';
+}
+// The card's button. «صمّم مرة أخرى» only where another try can be answered.
+export const designsAgain=(job,state)=>job?.kind==='design'&&!tooLarge(job)&&job.way!=='wait'&&!noDesignLeft(job,state);
+export const retryLabel=(job,state)=>proposedEdit(job)?'اكتب تعديلًا آخر':job.kind==='chat_edit'?'العودة إلى التعديل'
+  :designsAgain(job,state)?'صمّم مرة أخرى':tooLarge(job)&&!noDesignLeft(job,state)?'اكتب وصف المرحلة الأولى':'العودة إلى الوصف';
+// The status line once the button brought him back to his words.
+export function retryStatus(job,state){
+  if(noDesignLeft(job,state))return noDesignLeft(job,state);
+  if(tooLarge(job))return 'اكتب وصف المرحلة الأولى من المبنى؛ وصفك السابق كاملًا في الخانة لتأخذ منه.';
+  if(job.way==='wait')return 'وصفك محفوظ في خانة الوصف، ولم يكن التوقف بسببه. حاول لاحقًا بالوصف نفسه.';
+  const press=job.kind==='design'?'اضغط «صمّم المشروع بالكامل»':'حاول مرة أخرى';
+  return 'وصفك في خانة الوصف. '+(job.way==='again'?press+' بالوصف نفسه؛ لا يلزمك تغيير شيء.':'راجعه ثم '+press+'.');
+}
 export const needsRepair=job=>job?.outcome==='needs_repair'&&typeof job.revision_id==='string';
 // One plain line per blocking finding, at most twelve, as the server lists them.
 export function repairLines(job,names={}){
