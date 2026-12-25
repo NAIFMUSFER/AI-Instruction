@@ -1,4 +1,5 @@
-"""One local ACS drawing job with no provider access."""
+"""One local ACS drawing job with no provider access: the outside pictures (``views``), then
+everything else and the checks of what was drawn."""
 import json
 from pathlib import Path
 import sys
@@ -22,6 +23,26 @@ def not_drawn(kit, building):
     return list(dict.fromkeys(out))
 
 
+def small(kit):
+    # A 512 MiB service shares RAM with the HTTP process. The hosted
+    # drawing kit normally renders 6.4 million supersampled pixels per view.
+    # Keep vector sheets, DXF and GLB unchanged. Only PNG previews are smaller.
+    kit.VIEW_PX = (960, 600)
+    kit.VIEW_SAMPLES = 1
+    kit.PNG_WIDTH_PX = 1400
+
+
+def views(path):
+    """The three outside pictures, in a process of their own and first. After the sheets, the
+    DXF and the model they never had the memory left: every design drawn here lost them
+    without a word (seen 25 Dec 2026 on six flats)."""
+    import acs_designer_draw as kit
+    small(kit)
+    (path / "renders").mkdir(exist_ok=True)
+    design = kit.Design(json.loads((path / "building.json").read_bytes()))
+    kit.render_views(design, kit.build_model(design), str(path / "renders"))
+
+
 def draw(path):
     import acs_designer_draw as kit
     import acs_drawing_text as text
@@ -30,25 +51,18 @@ def draw(path):
     import acs_life_safety as life
     import acs_plan_integrity as plan
     building = json.loads((path / "building.json").read_bytes())
-    # A 512 MiB service shares RAM with the HTTP process. The hosted
-    # drawing kit normally renders 6.4 million supersampled pixels per view.
-    # Keep vector sheets, DXF and GLB unchanged. Only PNG previews are smaller.
-    kit.VIEW_PX = (960, 600)
-    kit.VIEW_SAMPLES = 1
-    kit.PNG_WIDTH_PX = 1400
-    try:
-        kit.draw(str(path))
-    except MemoryError:
-        # Optional perspective previews are last. Preserve the vector plans
-        # and model if only those previews exhausted the child process.
-        if not all((path / name).is_file() for name in ("plans.pdf", "plans.dxf", "model.glb")):
-            raise
-        for png in (path / "renders").glob("view_*.png"):
-            png.unlink()
+    small(kit)
+    kit.draw(str(path), views=False)
     # The files are the owner's either way: an opening with no wall to cut is told beside
     # them (24 Dec 2026: the drive-in openings of a covered car park, whose sides have no
     # wall, threw away every drawing of a paid design, and each later try did it again).
-    checks = [dict(module="acs_designer_draw", function="openings", blocking=[], advisory=not_drawn(kit, building))]
+    left_out = not_drawn(kit, building)
+    pictures = list((path / "renders").glob("view_*.png"))
+    if len(pictures) < 3:                       # the pictures ran before this and did not finish
+        for png in pictures:
+            png.unlink()
+        left_out.append("لم نتمكن من رسم الصور الخارجية لهذا التصميم. افتح المجسّم لترى المبنى من الخارج.")
+    checks = [dict(module="acs_designer_draw", function="openings", blocking=[], advisory=left_out)]
     issues, _, advisories = acs_validate.review_building(building)
     checks.append(dict(module="acs_validate", function="review_building", blocking=issues, advisory=advisories))
     safety = life.check(building)
@@ -65,4 +79,4 @@ if __name__ == "__main__":
     resource.setrlimit(resource.RLIMIT_CPU, (135, 150))
     resource.setrlimit(resource.RLIMIT_FSIZE, (40 << 20, 40 << 20))
     resource.setrlimit(resource.RLIMIT_AS, (320 << 20, 320 << 20))
-    draw(Path(sys.argv[1]))
+    (views if sys.argv[2:] == ["views"] else draw)(Path(sys.argv[1]))

@@ -310,13 +310,27 @@ class Record(unittest.TestCase):
             self.assertIn(said, JUDGE.facts(store))
 
 
+    def test_what_he_asked_to_be_delivered_is_judged_by_the_files_and_the_report(self):
+        # 25 Dec 2026: six flats were asked for with façades, areas and a comparison of two plots.
+        rules, bare = JUDGE.request(LIVABLE, TEXT, [])
+        self.assertIn("ملفات التسليم", rules)
+        for file in ("الواجهات الأربع", "صور خارجية", "المساحة الصافية لكل شقة"):
+            self.assertIn(file, bare)
+        self.assertNotIn("<report>", bare)
+        _, prompt = JUDGE.request(LIVABLE, TEXT, [], (), "الأفضل أرض 400 م²." + "ا" * 9000)
+        self.assertIn("<report>\nالأفضل أرض 400 م²", prompt)
+        self.assertLess(len(prompt) - len(bare), JUDGE.REPORT_CHARS + 100)
+        for text, note in ((json.dumps({"report": "ملاحظة"}), "ملاحظة"), ("not json", ""), ("[]", ""), ('{"report": 5}', "")):
+            self.assertEqual(OD._report(text), note)
+
+
 class Paid(unittest.TestCase):
     def test_each_request_is_counted_inside_the_designs_own_limit(self):
         row = {"id": "11111111-1111-4111-8111-111111111111", "project_id": "p", "created_by": "a",
                "resume_command": {"brief": TEXT}, "checkpoint": {"cost_cents": 50.0}, "provider_calls": 1}
         store = Mock()
         store._request.side_effect = lambda *a, **k: [{"id": row["id"]}]
-        judge, correct, spent = OD._follow_ups(store, row, time.monotonic())
+        judge, correct, spent = OD._follow_ups(store, row, time.monotonic(), "الأفضل أرض 400 م²")
         found = [{"key": "k", "message": "عدد غرف النوم", "said": "عدد غرف النوم."}]
         replies = [OA.Result(reply(), 10_000, 2_000, "end_turn"), OA.Result("{}", 20_000, 3_000, "end_turn"),
                    OA.Result(reply(), 10_000, 2_000, "end_turn")]
@@ -324,6 +338,7 @@ class Paid(unittest.TestCase):
             first = judge(LIVABLE, found)
             correct(cut_off(), [{"code": "x", "room_ref": None, "message": "y"}])
             judge(LIVABLE, [], first["demands"])
+        self.assertIn("الأفضل أرض 400 م²", str(paid.call_args_list[0].args[0]), "the judge reads the designer's own answer")
         self.assertEqual(first["misread"], [{"key": "k", "said": "عدد غرف النوم.", "why": MEANT}])
         self.assertEqual((spent["cents"], row["checkpoint"]["cost_cents"], row["provider_calls"]), (60.0, 110.0, 4))
         self.assertEqual([row["checkpoint"][k]["cost_cents"] for k in ("judgement", "correction", "judgement_again")], [16.0, 28.0, 16.0])

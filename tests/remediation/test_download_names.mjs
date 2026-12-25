@@ -178,7 +178,7 @@ for(const [what,name] of Object.entries(arabicNames)){
 assert.equal(new Set(Object.values(arabicNames)).size,Object.keys(arabicNames).length,'one name per file');
 assert.equal(designerFileName({name:'variant_b.png',version:1,project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V1-المصمم-variant_b.png','a file the designer named otherwise keeps its own name');
 for(const [stem,want] of [['plans','المخططات'],['model','المجسم'],['report','التقرير'],['program','برنامج-المشروع'],['building','نموذج-المبنى'],
-  ['site_plan','مخطط-الموقع'],['plan_L0','مخطط-الدور-الأرضي'],['plan_L2','مخطط-الدور-الثاني'],['section_a','مقطع-a'],['view_1','منظور-1'],['notes','']])
+  ['site_plan','مخطط-الموقع'],['plan_L0','مخطط-الدور-الأرضي'],['plan_L2','مخطط-الدور-الثاني'],['section_a','مقطع-a'],['elevation_N','الواجهة-الشمالية'],['elevation_W','الواجهة-الغربية'],['view_1','منظور-1'],['notes','']])
   assert.equal(designerWhat(stem),want,stem);
 assert.equal(fileWord('manifest',true),'إيصال-الملف');assert.equal(fileWord('manifest',false),'manifest');
 assert.equal(floorWords('all',{arabic:true}),'مخطط-كل-الأدوار');assert.equal(floorWords(2,{arabic:false}),'L2');

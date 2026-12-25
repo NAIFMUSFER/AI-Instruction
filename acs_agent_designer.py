@@ -864,7 +864,7 @@ DRAW_KIT_STEP = """6. Draw: ACS draws for you. Run
    It reads %(out)s/building.json (the single source of truth) and in under a
    minute writes every drawing and the model:
    - plans.pdf: A3 sheets at a stated scale - the site plan, one plan a floor
-     and two building sections - with walls, door swings, windows, stairs,
+     and two building sections, then the four façades - with walls, door swings, windows, stairs,
      Arabic room names with their clear sizes and areas, overall dimensions
      and, beside them, a string of each room's clear size along two faces,
      a north arrow, a scale bar, a title block and the stamp
@@ -877,7 +877,8 @@ DRAW_KIT_STEP = """6. Draw: ACS draws for you. Run
      ROOF and SITE, with the named cameras the owner walks from: CAM_01_من أعلى,
      CAM_02_المدخل, two or three inside the main rooms and CAM_<n>_من الخارج;
    - renders/site_plan.png, renders/plan_<floor>.png for every floor,
-     renders/section_1.png and section_2.png, and renders/view_1.png ..
+     renders/section_1.png and section_2.png, the four façades
+     renders/elevation_N.png, _E, _S and _W, and renders/view_1.png ..
      view_3.png (two from outside, one from above with the roof off).
    Write no drawing or modelling code of your own and never edit a file the
    command wrote. The owner is waiting for this design, and in earlier designs

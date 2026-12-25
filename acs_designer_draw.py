@@ -12,11 +12,12 @@ checks, then runs
 
 and looks at what was drawn. One building.json gives:
 
-  plans.pdf              A3 sheets: the site plan, one plan a floor, two sections
+  plans.pdf              A3 sheets: the site plan, one plan a floor, two sections, the four façades
   plans.dxf              one block a floor, on the layers the rubric names
   model.glb              nodes L0, L1 ... (B1 for a basement), ROOF and SITE, and
                          the named cameras the page offers the owner
   renders/site_plan.png, plan_<floor>.png, section_1.png, section_2.png,
+  renders/elevation_N.png, elevation_E.png, elevation_S.png, elevation_W.png,
   renders/view_1.png .. view_3.png (two outside, one with the roof off)
 
 Everything is read from building.json the way ACS reads it: walls centred on
@@ -1889,6 +1890,24 @@ def site_sheet(design, number):
     return sheet
 
 
+def level_marks(sheet, marks, left, right):
+    """The heights [(metres, name)] marked at ``left`` and the rise between them
+    dimensioned at ``right`` (page millimetres), on a section or a façade."""
+    P, seen = sheet.P, {}
+    for height, name in sorted(marks):
+        seen.setdefault(round(height, 2), name)
+    heights = sorted(seen)
+    for height in heights:
+        y = P(0, height)[1]
+        sheet.line([(left - 1.0, y), (left + 4.0, y)], lw=0.18, z=6)
+        sheet.poly([(left + 1.5, y), (left + 0.3, y + 1.8), (left + 2.7, y + 1.8)], fill=INK, lw=0.13, z=6)
+        sheet.text(left - 2.0, y + 1.6, level_text(height), cap=1.9, ha="right", bold=True)
+        sheet.text(left - 2.0, y - 1.7, seen[height], cap=1.5, ha="right", color=GREY)
+    for low, high in zip(heights, heights[1:]):
+        if high - low > 0.3:
+            sheet.dimension((right, P(0, low)[1]), (right, P(0, high)[1]), -4.0, _m(high - low), cap=1.8)
+
+
 def section_sheet(design, cut, number):
     """A building section along the cut, from building.json: ground, slabs, roof,
     cut walls with their openings, the stair, level marks and the spaces cut."""
@@ -1991,20 +2010,7 @@ def section_sheet(design, cut, number):
                 if layout["landing"]:
                     height = layout["landing"][2]
                     sheet.line([P(layout["room"][2], elev + height), P(layout["room"][3], elev + height)], lw=0.3, z=5)
-    left, right = P(lo - 3.0, 0)[0] - 3.0, P(hi + 3.0, 0)[0] + 5.0
-    seen = {}
-    for height, name in sorted(marks):
-        seen.setdefault(round(height, 2), name)
-    heights = sorted(seen)
-    for height in heights:
-        y = P(0, height)[1]
-        sheet.line([(left - 1.0, y), (left + 4.0, y)], lw=0.18, z=6)
-        sheet.poly([(left + 1.5, y), (left + 0.3, y + 1.8), (left + 2.7, y + 1.8)], fill=INK, lw=0.13, z=6)
-        sheet.text(left - 2.0, y + 1.6, level_text(height), cap=1.9, ha="right", bold=True)
-        sheet.text(left - 2.0, y - 1.7, seen[height], cap=1.5, ha="right", color=GREY)
-    for low, high in zip(heights, heights[1:]):
-        if high - low > 0.3:
-            sheet.dimension((right, P(0, low)[1]), (right, P(0, high)[1]), -4.0, _m(high - low), cap=1.8)
+    level_marks(sheet, marks, P(lo - 3.0, 0)[0] - 3.0, P(hi + 3.0, 0)[0] + 5.0)
     yard = P(lo - 1.2, d.ground)
     sheet.text(yard[0], yard[1] - 2.6, "منسوب الفناء", cap=1.5, color=GREY, ha="right")
     sheet.text(yard[0] + 1.0, yard[1] - 2.6, level_text(d.ground), cap=1.5, color=GREY, ha="left")
@@ -2016,8 +2022,100 @@ def section_sheet(design, cut, number):
     return sheet
 
 
-def draw_sheets(design, outputs, cuts):
-    """plans.pdf and the plan, site and section PNGs. Returns the sheets' names."""
+# ── the four façades ─────────────────────────────────────────────────────────
+# Live 2026-12-25: a customer asked for the four façades of six flats, and the set had
+# plans and sections only. Each is drawn from the same boxes as the model, seen square on.
+FACADE_FILL = {"glass": "#a9cbe0", "door": "#8f6f4d", "roller": "#b9bdc2", "stair": "#c9c7c2"}
+FACADE_WALL = (0.945, 0.925, 0.875)
+FACADE_PARTS = {"wall_ext": "wall", "wall_int": "wall", "slab": "wall", "roof": "wall", "parapet": "wall",
+                "glass": "glass", "stair": "stair"}
+FACADE_NAMES = {"N": "الواجهة الشمالية", "E": "الواجهة الشرقية", "S": "الواجهة الجنوبية", "W": "الواجهة الغربية"}
+
+
+def true_side(design, edge):
+    """The compass side a plan edge faces, on a plan whose north is not up."""
+    around = ("N", "E", "S", "W")
+    return around[(around.index(edge) - design.north_deg() // 90) % 4]
+
+
+def facade_faces(design, model, edge):
+    """What stands in one façade, as (nearness, part, u0, v0, u1, v1): u runs to the right as the
+    viewer sees it, v is the height. The yard, the fence and the furniture are left out."""
+    d, out = design, []
+    flip = -1.0 if edge in ("N", "E") else 1.0                   # east is on the left from the north
+    towards = -1.0 if edge in ("N", "W") else 1.0
+    level_line = edge in ("N", "S")
+
+    def put(near, part, a, b, v0, v1):
+        u0, u1 = sorted((flip * a, flip * b))
+        if v1 - max(v0, d.ground) > TOL and u1 - u0 > TOL:
+            out.append((round(near, 3), part, u0, max(v0, d.ground), u1, v1))
+
+    for node, material, x0, y0, z0, x1, y1, z1 in model.boxes:
+        part = FACADE_PARTS.get(material)
+        if node == "SITE" or part is None:
+            continue
+        a, b, c0, c1 = (x0, x1, z0, z1) if level_line else (z0, z1, x0, x1)
+        put(max(towards * c0, towards * c1), part, a, b, y0, y1)
+    for level in d.levels:
+        floor, elev = d.floor(level), level["elev"]
+        for o in floor.openings:                                 # a façade shows its doors closed
+            if o["kind"] == "door" and (o["axis"] == "x") == level_line:
+                put(towards * o["fixed"], "roller" if o["style"] == "roller" else "door", o["a"], o["b"], elev, elev + o["head"])
+        for f in floor.features:                                 # a bay: its wall, seen flat
+            points = [p for loop in f["band"]["loops"] for p in loop]
+            along, across = (0, 1) if level_line else (1, 0)
+            height = GUARD_H if f["low"] else d.room_h(f["room"])
+            put(max(towards * p[across] for p in points), "wall", min(p[along] for p in points),
+                max(p[along] for p in points), elev, elev + height)
+    return out
+
+
+def facade_sheet(design, model, edge, number):
+    """One façade seen square on: walls, windows, doors and parapets, the nearer over the
+    farther, with the storeys' heights and the building's width."""
+    d = design
+    side = true_side(d, edge)
+    street = edge in d.streets()
+    sheet = Sheet(d, FACADE_NAMES[side] + (" (على الشارع)" if street else ""), number, north=False)
+    faces = facade_faces(d, model, edge)
+    lo, hi = min(f[2] for f in faces), max(f[4] for f in faces)
+    top = max(f[5] for f in faces)
+    sheet.fit((lo - 3.0, d.ground - 1.2, hi + 3.0, top + 1.0), pad=(28, 14, 20, 8), plan=False)
+    P = sheet.P
+    sheet.box(lo - 3.0, d.ground - 0.5, hi + 3.0, d.ground, fill="#f1ede3", edge="none", z=1)
+    planes = {}
+    for near, part, *rect in faces:
+        planes.setdefault((near, part), []).append(rect)
+    front = max(near for near, _ in planes)
+    for order, ((near, part), rects) in enumerate(sorted(planes.items(), key=lambda item: item[0][0])):
+        region = Region(rects)
+        if not region:
+            continue
+        behind = min(1.0, max(0.0, front - near - 0.3) / 12.0)   # a wall farther back is a little darker
+        fill = FACADE_FILL.get(part) or tuple(c * (1.0 - 0.16 * behind) for c in FACADE_WALL)
+        sheet.loops([[P(u, v) for u, v in loop] for loop in region.loops()], fill, edge=INK if part == "wall" else GREY,
+                    lw=0.3 if part == "wall" and behind == 0.0 else 0.16, z=2 + 2.5 * order / len(planes))
+        if part == "roller":
+            for u0, v0, u1, v1 in rects:
+                for k in range(1, int((v1 - v0) / 0.4) + 1):
+                    if v0 + 0.4 * k < v1 - TOL:
+                        sheet.line([P(u0, v0 + 0.4 * k), P(u1, v0 + 0.4 * k)], lw=0.1, color=GREY, z=2 + 2.5 * (order + 0.5) / len(planes))
+    sheet.line([P(lo - 3.0, d.ground), P(hi + 3.0, d.ground)], lw=0.6, z=5)
+    marks = [(level["elev"], level["name"]) for level in d.levels if level["elev"] >= d.ground]
+    marks += [(d.ground, "منسوب الفناء"), (top, "أعلى الدروة" if top - d.top() > 0.3 else "السطح"), (min(top, d.top()), "السطح")]
+    level_marks(sheet, [(h, name) for h, name in marks if name != "منسوب الفناء" or all(
+        abs(h - other) > 0.3 for other, _ in marks if other != h)], P(lo - 3.0, 0)[0] - 3.0, P(hi + 3.0, 0)[0] + 5.0)
+    sheet.dimension(P(lo, d.ground), P(hi, d.ground), -8.0, _m(hi - lo))
+    sheet.notes += ["المناسيب والعرض بالمتر من ملف المبنى، والعرض من الوجه الخارجي للجدران.",
+                    "تظهر الأبواب مغلقة. السور والمواقف والحديقة غير مرسومة هنا، وتجدها في مخطط الموقع.",
+                    "مواد الواجهة وألوانها غير محددة، ويختارها المالك مع مكتبه الهندسي."]
+    sheet.finish()
+    return sheet
+
+
+def draw_sheets(design, outputs, cuts, model):
+    """plans.pdf and the plan, site, section and façade PNGs. Returns the sheets' names."""
     from matplotlib.backends.backend_pdf import PdfPages
     renders = os.path.join(outputs, "renders")
     os.makedirs(renders, exist_ok=True)
@@ -2026,6 +2124,8 @@ def draw_sheets(design, outputs, cuts):
         made.append(("plan_" + level["node"], plan_sheet(design, level, cuts, "A-1%02d" % (i + 1))))
     for i, cut in enumerate(cuts):
         made.append(("section_%d" % (i + 1), section_sheet(design, cut, "A-2%02d" % (i + 1))))
+    for i, edge in enumerate(sorted(EDGES, key=lambda e: "NESW".index(true_side(design, e)))):
+        made.append(("elevation_" + true_side(design, edge), facade_sheet(design, model, edge, "A-3%02d" % (i + 1))))
     with PdfPages(os.path.join(outputs, "plans.pdf"), metadata={"Title": design.name, "Creator": BRAND}) as pdf:
         for name, sheet in made:
             pdf.savefig(sheet.fig)
@@ -2865,7 +2965,8 @@ def _clip_near(points, near):
 
 def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
     """One PNG of the model from eye to target: every face hidden or seen by its
-    depth at each sample (no sorting), shaded by the sun, edges drawn in ink.
+    depth at each sample (no sorting), shaded by the sun, edges drawn in ink. Pieces
+    of one wall that lie in one plane are one face: no line where they meet.
     ``hide`` names the nodes left out (the roof, for the cut-away view)."""
     import numpy as np
     W, H = VIEW_PX[0] * VIEW_SAMPLES, VIEW_PX[1] * VIEW_SAMPLES
@@ -2879,7 +2980,7 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
     scale = (W / 2) / math.tan(math.radians(fov_deg) / 2)
     light = np.asarray(VIEW_LIGHT) / np.linalg.norm(VIEW_LIGHT)
 
-    faces = []                                                  # (camera-space corners, colour, id)
+    faces, planes = [], {}                                      # (camera-space corners, colour, id)
     shown = [b for b in model.boxes if b[0] not in hide]
     if shown:
         quads, normals = _quads([b[2:] for b in shown])
@@ -2887,17 +2988,21 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
         facing = np.einsum("nfk,fk->nf", eye - centres, normals) > 0
         shade = 0.52 + 0.48 * np.clip(normals @ light, 0.0, 1.0) + 0.06 * np.clip(-(normals @ light), 0.0, 1.0)
         for i, b in enumerate(shown):
-            colour = np.asarray(COLORS.get(b[1], COLORS.get("wall", (0.8, 0.8, 0.8, 1.0)))[:3])
+            # An inner wall's end lies in the outer wall's face: one surface there.
+            material = "wall_ext" if b[1] == "wall_int" else b[1]
+            colour = np.asarray(COLORS.get(material, COLORS.get("wall", (0.8, 0.8, 0.8, 1.0)))[:3])
             for j in range(6):
                 if facing[i, j]:
-                    faces.append(((quads[i, j] - eye) @ basis.T, colour * min(1.0, shade[j]), len(faces) + 1))
+                    plane = (j, material, round(float(quads[i, j, 0] @ normals[j]), 3))
+                    faces.append(((quads[i, j] - eye) @ basis.T, colour * min(1.0, shade[j]),
+                                  planes.setdefault(plane, len(planes) + 1)))
     up = 0.52 + 0.48 * max(0.0, float(light[1]))
     for node, material, points, y in model.tops:
         heights = _heights(points, y)
         if node in hide or eye[1] <= min(heights) or len(points) < 3:
             continue
         colour = np.asarray(COLORS.get(material, (0.8, 0.8, 0.8, 1.0))[:3]) * min(1.0, up)
-        ident = len(faces) + 1
+        ident = planes.setdefault(("top", len(planes)), len(planes) + 1)
         for ia, ib, ic in _triangles(points):
             corners = np.array([(points[k][0], heights[k], points[k][1]) for k in (ia, ib, ic)], dtype=np.float64)
             faces.append(((corners - eye) @ basis.T, colour, ident))
@@ -2905,7 +3010,8 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
     depth = np.zeros((H, W), dtype=np.float64)                   # 1 / distance ahead: larger is nearer
     ids = np.zeros((H, W), dtype=np.int32)
     rows = np.linspace(0.0, 1.0, H)[:, None, None]
-    image = (np.asarray(VIEW_SKY[0]) * (1 - rows) + np.asarray(VIEW_SKY[1]) * rows) * np.ones((1, W, 1))
+    # Single precision: this runs beside the web service, in a process with little memory.
+    image = np.repeat((np.asarray(VIEW_SKY[0]) * (1 - rows) + np.asarray(VIEW_SKY[1]) * rows).astype(np.float32), W, axis=1)
     for corners, colour, ident in faces:
         poly = _clip_near([tuple(p) for p in corners], VIEW_NEAR_M) if corners[:, 2].min() < VIEW_NEAR_M else corners
         if len(poly) < 3:
@@ -2961,7 +3067,10 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
         else:
             edge[:, 1:] |= line
     image[edge] = image[edge] * 0.35 + np.array((0.16, 0.16, 0.18)) * 0.65
+    covered = float((ids > 0).mean())
     small = image.reshape(VIEW_PX[1], VIEW_SAMPLES, VIEW_PX[0], VIEW_SAMPLES, 3).mean(axis=(1, 3))
+    small = (np.clip(small, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+    del image, edge, depth, ids, far, a, b, da, db, jump, crease, line
 
     import acs_drawing_text
     acs_drawing_text.install()
@@ -2970,14 +3079,14 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
     fig = Figure(figsize=(VIEW_PX[0] / 100, VIEW_PX[1] / 100), dpi=100)
     FigureCanvasAgg(fig)
     ax = fig.add_axes((0, 0, 1, 1))
-    ax.imshow(np.clip(small, 0.0, 1.0), interpolation="nearest", aspect="auto")
+    ax.imshow(small, interpolation="nearest", aspect="auto")
     ax.set_axis_off()
     if title:
         fig.text(0.985, 0.965, title, ha="right", va="top", fontsize=17, color="#1e2a2a", fontweight="bold",
                  bbox={"boxstyle": "round,pad=0.35", "facecolor": "white", "edgecolor": "#c9c5b8", "alpha": 0.92})
     fig.savefig(path, dpi=100)
     fig.clear()
-    return {"faces": len(faces), "covered": float((ids > 0).mean())}
+    return {"faces": len(faces), "covered": covered}
 
 
 def render_views(design, model, renders):
@@ -2998,9 +3107,10 @@ def render_views(design, model, renders):
 
 
 # ── everything, from one building.json ───────────────────────────────────────
-def draw(outputs=OUTPUTS, sections=(), cameras=()):
+def draw(outputs=OUTPUTS, sections=(), cameras=(), views=True):
     """Draw every file from <outputs>/building.json. Returns what was made and
-    what to look at; raises DrawingError with the reason when it cannot."""
+    what to look at; raises DrawingError with the reason when it cannot.
+    ``views=False`` leaves the outside views to a process of their own (acs_openai_draw.views)."""
     source = os.path.join(outputs, "building.json")
     try:
         with open(source, encoding="utf-8") as handle:
@@ -3013,11 +3123,11 @@ def draw(outputs=OUTPUTS, sections=(), cameras=()):
     cuts = section_cuts(design, sections)
     renders = os.path.join(outputs, "renders")
     os.makedirs(renders, exist_ok=True)
-    sheets = draw_sheets(design, outputs, cuts)
-    blocks = write_dxf(design, os.path.join(outputs, "plans.dxf"))
     model = build_model(design, cameras)
+    sheets = draw_sheets(design, outputs, cuts, model)
+    blocks = write_dxf(design, os.path.join(outputs, "plans.dxf"))
     glb = write_glb(design, model, os.path.join(outputs, "model.glb"))
-    views = render_views(design, model, renders)
+    views = render_views(design, model, renders) if views else []
     skipped = [{"level": level["name"], "room": room, "opening": opening, "why": why}
                for level in design.levels for room, opening, why in design.floor(level).skipped]
     return {"version": VERSION,

@@ -34,9 +34,14 @@ FINISH_S = 4 * 60           # what saving and drawing a design may still need af
 
 _TASK = """
 This text-only runtime returns a single compact JSON object, no tools, code or Markdown.
-The server runs all ACS checks and produces all drawings and measurements for you.
+The server runs all ACS checks and produces all drawings and measurements for you: every
+floor plan, the site plan, two sections, the four facades, outside views, a 3D model, DXF,
+and a table of the land, the built areas and the net area of each flat.
 Return {"program":{"building_type":"...","plot":{},"floors":[],"assumptions":[]},
 "building":{...complete ACS building...},"report":"brief Arabic design note"}.
+When the owner asks to compare options, to choose between them, or for a reason or an
+estimate, answer it in report: the figures of each option, one clear recommendation, and
+which one you drew. Name what you could not do and why.
 Within building include meta.type, meta.name, meta.assumptions. No unrequested storeys.
 Use short unique IDs. Do not copy the room list into program or report. Avoid verbosity.
 Every enclosed room must own at least one door record, including each lobby, stair,
@@ -254,10 +259,19 @@ def _leaving():
     return HOST.DRAIN["since"] is not None
 
 
-def _follow_ups(store, row, started):
+def _report(text):
+    """The designer's note to the owner in its reply, or "" when it cannot be read."""
+    try:
+        note = json.loads(text)["report"]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return ""
+    return note if isinstance(note, str) else ""
+
+
+def _follow_ups(store, row, started, report=""):
     """(judge, correct, spent): the short requests that may follow a new design, inside what
     one design may cost and the time its job has. ``judge`` reads the whole description
-    against the design (acs_brief_judge); ``correct`` is the one correction it may ask for
+    against the design and its ``report`` (acs_brief_judge); ``correct`` is the one correction it may ask for
     (acs_design_correct). ``spent`` receives their cost in cents. Any refusal, cut or
     unreadable reply leaves the design as it was."""
     spent = {"cents": 0}
@@ -315,7 +329,7 @@ def _follow_ups(store, row, started):
     def judge(building, findings, again=()):
         brief = row["resume_command"].get("brief") or ""
         text = ask("judgement_again" if again else "judgement", JUDGE,
-                   lambda: JUDGE.request(building, brief, findings, again), {"findings": len(findings)})
+                   lambda: JUDGE.request(building, brief, findings, again, report), {"findings": len(findings)})
         return JUDGE.result(text, brief, findings) if text is not None else None
 
     def correct(building, findings):
@@ -371,7 +385,7 @@ def _run(store, row, body, references):
             raise DW._refuse(DW.REPLY_CUT)
         if result.stop != "end_turn":
             raise DW._refuse("DESIGNER_OUTPUT_INVALID")
-        judge, correct, spent = _follow_ups(store, row, started)
+        judge, correct, spent = _follow_ups(store, row, started, _report(result.text))
 
         def admitted():
             # All that follows is local: the account's hold becomes what the design
@@ -404,11 +418,17 @@ def _run(store, row, body, references):
 def _draw(path):
     # No user-provided code, switches, environment, file names or URLs.
     # Isolate Matplotlib's global state and bound the worker's lifespan.
-    with _PLOT:
-        subprocess.run([sys.executable, str(Path(__file__).with_name("acs_openai_draw.py")), str(path)],
-                       check=True, timeout=180, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+    def step(seconds, *only):
+        subprocess.run([sys.executable, str(Path(__file__).with_name("acs_openai_draw.py")), str(path), *only],
+                       check=True, timeout=seconds, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, env={"MPLBACKEND": "Agg", "HOME": str(path),
                        "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "PYTHONUTF8": "1"})
+    with _PLOT:
+        try:
+            step(60, "views")
+        except subprocess.SubprocessError as exc:       # the plans and the model are worth more: they go on
+            DW._warn("openai_design_views_failed", cause=type(exc).__name__)
+        step(180)
 
 
 def _write(store, row, part, data, media):

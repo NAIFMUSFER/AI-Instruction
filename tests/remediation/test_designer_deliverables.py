@@ -300,6 +300,33 @@ class ReportFacts(unittest.TestCase):
 """
         self.assertEqual(R.mismatches(report, warehouse()), [])
 
+    def test_the_report_opens_with_one_table_of_the_areas(self):
+        """25 Dec 2026: a customer asked for the area of each flat and one table of the areas."""
+        def flat(unit, x, w):
+            return [{"id": unit + "_b", "name": "غرفة نوم", "role": "bedroom", "unit_id": unit, "rect": [x, 0, w, 4]},
+                    {"id": unit + "_k", "name": "مطبخ", "role": "kitchen", "unit_id": unit, "rect": [x, 4, w, 4]}]
+        rooms = flat("A", 0, 5) + flat("B", 5, 6)
+        building = {"wall_t": 0.2, "site": {"w": 20, "d": 25, "features": [{"kind": "parking", "bays": 3}, {"kind": "parking"}]},
+                    "levels": [{"index": 0, "template": "g", "name": "الأرضي"}, {"index": 1, "template": "t", "name": "الأول"},
+                               {"index": 2, "template": "t", "name": "الثاني"}],
+                    "floors": {"g": {"rooms": rooms + [{"id": "p", "name": "فناء", "role": "courtyard", "rect": [11, 0, 5, 8]}]},
+                               "t": {"rooms": rooms}}}
+        self.assertEqual(R.summary_rows(building), [
+            ("مساحة الأرض", "500.00 م² (20.00 × 25.00 م)"),
+            ("المساحة المبنية في الأرضي", "91.84 م²، أي 18% من الأرض"),      # 11.2 × 8.2, the court left out
+            ("المساحة المبنية في الأول", "91.84 م²"), ("المساحة المبنية في الثاني", "91.84 م²"),
+            ("المساحة المبنية في كل الأدوار", "275.52 م²"), ("عدد الشقق", "6"),
+            ("المساحة الصافية لكل شقة في الأرضي", "36.48 م²، 44.08 م²"),       # 4.8 × 3.8 twice, 5.8 × 3.8 twice
+            ("المساحة الصافية لكل شقة في الأول", "36.48 م²، 44.08 م²"),
+            ("المساحة الصافية لكل شقة في الثاني", "36.48 م²، 44.08 م²"), ("المواقف على الأرض", "4")])
+        report = R.facts_markdown(building)
+        self.assertLess(report.index("ملخص المساحات"), report.index("| غرفة نوم"))
+        self.assertEqual(R.mismatches(report, building), [], "ACS's own table is not a statement to correct")
+        # A villa: no count of flats, and a plot that was not stated is not invented.
+        home = {"levels": building["levels"][:1], "floors": {"g": {"rooms": [dict(r, unit_id="villa") for r in rooms]}}}
+        self.assertEqual([row[0] for row in R.summary_rows(home)], ["المساحة المبنية في الأرضي"])
+        self.assertEqual(R.summary_rows({}), [])
+
     def test_a_row_is_its_own_floors_room(self):
         """Review 86: rows were matched by base name across the building, so the
         kitchens of two floors, or two numbered bedrooms, swapped in the report passed."""

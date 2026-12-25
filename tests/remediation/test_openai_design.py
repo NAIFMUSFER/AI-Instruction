@@ -230,6 +230,8 @@ class Drawings(unittest.TestCase):
             (path / "report.md").write_text("x", encoding="utf-8")
             OD._draw(path)
             self.assertTrue(all((path / n).stat().st_size for n in ("plans.pdf", "plans.dxf", "model.glb")))
+            self.assertLessEqual({"view_%d.png" % n for n in (1, 2, 3)} | {"elevation_%s.png" % s for s in "NESW"},
+                                 {p.name for p in (path / "renders").iterdir()}, "within the memory the server gives")
             import acs_report_facts as FACTS
             summary = FACTS.checks_summary((path / "checks.json").read_bytes())
         [drawn] = [c for c in summary["checks"] if c["module"] == "acs_designer_draw"]
@@ -237,6 +239,33 @@ class Drawings(unittest.TestCase):
                          "the leaf is told; the wide passage is open air already")
         self.assertIn("اكتمال الرسم", FACTS.checks_markdown(summary))
         print("PASS: the plans, the DXF and the model are kept, and the door left out is named")
+
+    def test_outside_pictures_that_cannot_be_drawn_are_said_and_cost_nothing_else(self):
+        # 25 Dec 2026: every design drawn here had lost them without a word.
+        import subprocess
+        import tempfile
+        from test_design_correction import LIVABLE
+        run = subprocess.run
+
+        def cut(command, **more):
+            if command[-1] == "views":
+                (Path(command[2]) / "renders").mkdir()
+                (Path(command[2]) / "renders" / "view_1.png").write_bytes(b"half a picture")
+                raise subprocess.CalledProcessError(1, command)
+            return run(command, **more)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "building.json").write_bytes(OA.encode(LIVABLE))
+            (path / "report.md").write_text("x", encoding="utf-8")
+            with patch.object(OD.subprocess, "run", cut), patch.object(OD.DW, "_warn") as warn:
+                OD._draw(path)
+            self.assertEqual(warn.call_args.args, ("openai_design_views_failed",))
+            self.assertEqual([p.name for p in (path / "renders").glob("view_*")], [])
+            self.assertTrue(all((path / n).stat().st_size for n in ("plans.pdf", "plans.dxf", "model.glb")))
+            [drawn] = [c for c in json.loads((path / "checks.json").read_bytes())["checks"] if c["module"] == "acs_designer_draw"]
+        self.assertEqual((drawn["blocking"], len(drawn["advisory"])), ([], 1))
+        self.assertIn("الصور الخارجية", drawn["advisory"][0])
+        print("PASS: outside pictures that failed are named in the checks, and the rest is delivered")
 
 
 class Design(unittest.IsolatedAsyncioTestCase):

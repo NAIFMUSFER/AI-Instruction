@@ -534,6 +534,73 @@ def _m(value):
     return "%.2f" % value
 
 
+# ── the building in one table ────────────────────────────────────────────────
+# Live 2026-12-25: a customer asked for the area of each flat and one table of the land,
+# the built area and the flats; the report had only a list of rooms for each storey.
+KITCHEN_ROLES = frozenset({"kitchen", "main_kitchen", "kitchenette", "open_kitchen"})
+
+
+def built_area(building, rooms):
+    """A storey's area to the outer faces of its walls, its open-air rooms left out, m²."""
+    wall_t = _number(building.get("wall_t"))
+    half = (float(wall_t) if wall_t and wall_t > 0 else 0.15) / 2
+    rects = [tuple(float(v) for v in r["rect"]) for r in rooms if _size(r) and not _open_air(r)]
+    boxes = [(x - half, z - half, x + w + half, z + d + half) for x, z, w, d in rects]
+    xs, area = sorted({v for b in boxes for v in (b[0], b[2])}), 0.0
+    for x0, x1 in zip(xs, xs[1:]):
+        at = None
+        for z0, z1 in sorted((b[1], b[3]) for b in boxes if b[0] <= x0 and b[2] >= x1):
+            low = z0 if at is None else max(z0, at)
+            if z1 > low:
+                area += (x1 - x0) * (z1 - low)
+                at = z1
+    return area
+
+
+def flats(building):
+    """[(level name, [net area of each flat])]: rooms that share a unit_id and hold a
+    bedroom and a kitchen, their clear areas added."""
+    out = []
+    for name, _, rooms in levels(building):
+        clear, units = clear_sizes(building, rooms), {}
+        for room in rooms:
+            if isinstance(room.get("unit_id"), str) and room["unit_id"] and _size(room) and not _open_air(room):
+                units.setdefault(room["unit_id"], []).append(room)
+        areas = [sum(clear[id(r)][0] * clear[id(r)][1] for r in own) for own in units.values()
+                 if any(_role(r) in KITCHEN_ROLES for r in own) and any("bedroom" in _role(r) for r in own)]
+        if areas:
+            out.append((name, areas))
+    return out
+
+
+def summary_rows(building):
+    """[(what, value)] of the summary table: land, built areas, flats and parking."""
+    site = building.get("site") if isinstance(building.get("site"), dict) else {}
+    w, d = _number(site.get("w")), _number(site.get("d"))
+    land = float(w) * float(d) if w and d and w > 0 and d > 0 else None
+    rows = [("مساحة الأرض", "%s م² (%s × %s م)" % (_m(land), _m(w), _m(d)))] if land else []
+    storeys = [(name, built_area(building, rooms)) for name, _, rooms in levels(building)]
+    storeys = [(name, area) for name, area in storeys if area > 0]
+    grade = {str(l.get("name") or l.get("id")) for l in building.get("levels") or [] if isinstance(l, dict) and l.get("index") == 0}
+    for name, area in storeys:
+        rows.append(("المساحة المبنية في %s" % name.replace("|", "/"),
+                     _m(area) + " م²" + ("، أي %.0f%% من الأرض" % (100 * area / land) if land and name in grade else "")))
+    if len(storeys) > 1:
+        rows.append(("المساحة المبنية في كل الأدوار", _m(sum(area for _, area in storeys)) + " م²"))
+    units = flats(building)
+    count = sum(len(areas) for _, areas in units)
+    if count > 1:
+        rows.append(("عدد الشقق", str(count)))
+        rows += [("المساحة الصافية لكل شقة في %s" % name.replace("|", "/"),
+                  "، ".join("%s م²" % _m(a) for a in areas)) for name, areas in units]
+    stalls = sum(f["bays"] if type(f.get("bays")) is int and f["bays"] > 0 else 1
+                 for f in site.get("features") or [] if isinstance(f, dict) and f.get("kind") == "parking") \
+        if isinstance(site.get("features"), list) else 0
+    if stalls:
+        rows.append(("المواقف على الأرض", str(stalls)))
+    return rows
+
+
 def facts_markdown(building):
     """The facts section of report.md, in Arabic, from the final building.json."""
     found = facts(building)
@@ -551,6 +618,11 @@ def facts_markdown(building):
             % (_risers_ar(f["risers"]), _cm(f["riser_m"]), _cm(f["tread_m"]), _m(f["rise_m"]),
                " (%s)" % " و".join(f["levels"]) if len(figures) > 1 else "") for f in figures) + ".")
     lines.append("الأبعاد والمساحات صافية بين الأوجه الداخلية للجدران.")
+    rows = summary_rows(building) if isinstance(building, dict) else []
+    if rows:
+        lines += ["", "### ملخص المساحات", "", "| البند | القيمة |", "|---|---|"]
+        lines += ["| %s | %s |" % row for row in rows]
+        lines += ["", "المساحة المبنية محسوبة إلى الوجه الخارجي للجدران، بلا الفراغات المكشوفة."]
     drawn = {}
     for level in found["levels"]:
         lines += ["", "### " + level["name"], ""]
@@ -1045,7 +1117,7 @@ CHECK_SCOPE = {
                          "PDF والصور", "صحة الرسم نفسه"),
     "acs_report_facts": ("التقرير والملفات", "مطابقة التقرير للتصميم المحفوظ، ورسم كل ملف بعد آخر تعديل",
                          "التصميم نفسه"),
-    "acs_designer_draw": ("اكتمال الرسم", "رسم كل باب ونافذة على جداره", "صحة التصميم نفسه"),
+    "acs_designer_draw": ("اكتمال الرسم", "رسم كل باب ونافذة على جداره، ووجود الصور الخارجية", "صحة التصميم نفسه"),
     "warehouse_planning": ("تخطيط المستودع", "أبعاد الأرصفة وساحة الشاحنات والممرات حسب إرشادات التخطيط المنشورة",
                            "الاشتراطات أو منظومة الحريق"),
 }

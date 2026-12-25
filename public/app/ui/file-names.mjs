@@ -168,7 +168,7 @@ export function designerFileName({name,version=null,project='',arabic=keepsArabi
 }
 
 // The designer's own file names (acs_designer_draw: plans, model, report, program,
-// building, site_plan, plan_L0, section_1, view_1) in Arabic; any other name is kept.
+// building, site_plan, plan_L0, section_1, elevation_N, view_1) in Arabic; any other name is kept.
 const DESIGNER_FILES={booklet:'كتيّب-البناء',plans:'المخططات',model:'المجسم',report:'التقرير',program:'برنامج-المشروع',building:'نموذج-المبنى',site_plan:'مخطط-الموقع'};
 export function designerWhat(stem){
   const base=String(stem??'').replace(/^.*\//,'').toLowerCase();
@@ -176,6 +176,7 @@ export function designerWhat(stem){
   let m;
   if((m=/^(?:floor_?)?plan[_-]?(?:l|level|floor)?[_-]?(\d+)$/.exec(base)))return 'مخطط-'+floorLabel(Number(m[1])).split(/\s+/).join('-');
   if((m=/^section[_-]?([a-z0-9]+)$/.exec(base)))return 'مقطع-'+m[1];
+  if((m=/^elevation[_-]?([nsew])$/.exec(base)))return 'الواجهة-'+{n:'الشمالية',s:'الجنوبية',e:'الشرقية',w:'الغربية'}[m[1]];
   if((m=/^view[_-]?(\d+)$/.exec(base)))return 'منظور-'+m[1];
   return '';
 }
