@@ -13,7 +13,7 @@ const LOCAL_ROUTE=['../core/stairs.mjs','../core/apartment-door-pairs.mjs','../c
   '../render/warehouse-canonical-identity.js','../render/guest-presentation.mjs','../render/room-framing.mjs','../render/cinema.mjs','../render/surface-textures.mjs','../render/surface-patterns.mjs','../render/interior-fitout.mjs','../render/staging-plan.mjs','../render/furniture-models.mjs','../render/staging.mjs','../render/warehouse-kit.mjs','../render/roof-kit.mjs','../render/outdoors.mjs','../render/street-band.mjs','../render/site-band.mjs','../generated/pbr-bridge.js',
   '../ui/tap-gesture.mjs','../ui/walk-rules.mjs','../ui/finish-palette.mjs','../ui/shown-design.mjs','../ui/guest-floor-plan.mjs','../ui/building-text.mjs','../ui/presentation-board.mjs','../ui/workspace-ui-wiring.js','../render/approved-in-studio.mjs','../trust/core.js','../trust/saved-design.mjs','../trust/wiring.js','../ui/panels-entry.js',
   '../ui/workspace-viewport-selection.js','../ui/workspace-viewport-selection-runtime.js',
-  '../ui/residential-quality.js','../ui/generation-jobs.js','../ui/guest-room-card.mjs','../ui/guest-tour.mjs','../ui/back-step.mjs',
+  '../ui/residential-quality.js','../ui/generation-jobs.js','../ui/guest-room-card.mjs','../ui/guest-tour.mjs','../ui/back-step.mjs','../ui/guest-confirm-card.mjs',
   '../ui/guest-projects.mjs','../ui/guest-workspace.js'];
 // Preload the renderer's static dependencies only on this route. Missing
 // import.meta.resolve falls back to the browser's normal ESM discovery.
@@ -90,6 +90,7 @@ function webglRoute(){
     await import('../ui/guest-room-card.mjs');
     await import('../ui/guest-tour.mjs');
     await import('../ui/back-step.mjs');
+    await import('../ui/guest-confirm-card.mjs');
     await import('../ui/guest-projects.mjs');
     await import('../ui/guest-workspace.js');
   })();

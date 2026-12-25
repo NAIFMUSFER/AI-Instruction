@@ -2,11 +2,12 @@ import {carryGuestBrief} from './guest-brief-transfer.mjs';
 import { installDecisions } from './brief-decisions.mjs';
 import { closedRequest, closedMessage } from '../core/building-type.mjs';
 // Loaded only after the full guest renderer fails to initialize.
-import { CHANGE_SCOPE, NO_BUILDING_NAMED, apartmentConfirmation, apartmentFromBrief, apartmentFromRevision, isApartmentChange, namesNoBuilding } from '../core/local-apartment.mjs';
+import { CHANGE_SCOPE, NO_BUILDING_NAMED, apartmentFromBrief, apartmentFromRevision, isApartmentChange, namesNoBuilding } from '../core/local-apartment.mjs';
 import { carryAutoRoof, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { withContextDetails } from '../core/context-details.mjs';
 import { openGuestDraft } from '../trust/guest-draft-store.mjs';
 import { openGuestFloorPlan } from './guest-floor-plan.mjs';
+import { installConfirmCard } from './guest-confirm-card.mjs';
 // Round 5: the visitor's project file is named as every saved file is (not «acs-guest-model.json»).
 import { buildingFileName, exportFileName } from './file-names.mjs';
 import { compileArchitecture, projectArchitecturalLevel } from '../core/disciplines.js';
@@ -67,11 +68,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       <p id="guestSoftwareDesignerWay" class="guest-software-designer" hidden><a id="guestSoftwareDesigner" href="/?signin=1">سجّل مجانًا وصمّم بوصفك</a></p>
       <button id="guestSoftwareSubmit" type="submit" disabled>إنشاء التصميم</button>
     </form>
-    <section id="guestConfirm" class="guest-confirm" dir="rtl" role="region" aria-labelledby="guestConfirmTitle" aria-live="polite" hidden>
-      <h3 id="guestConfirmTitle">فهمنا:</h3><ul id="guestConfirmRows"></ul>
-      <div id="guestConfirmUnsupported" class="guest-confirm-unsupported" hidden><p>لن ترسمه المسودة المجانية:</p><ul></ul></div>
-      <div class="guest-confirm-actions"><button id="guestConfirmDraw" type="button">ارسم</button><button id="guestConfirmEdit" type="button">عدّل</button></div>
-    </section></section>
+    </section>
     <section id="guestSoftwareResult" hidden>
       <div class="gs-heading"><div><h1 id="guestSoftwareTitle">العمارة السكنية</h1><p id="guestSoftwareFacts"></p></div><button id="guestRevise" type="button">تعديل التصميم</button></div>
       <p id="guestSoftwareViewError" role="alert" hidden></p>
@@ -181,45 +178,9 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     saveQueue=saveQueue.then(()=>save(current));
     saveStatus.focus();
   };
-  // «فهمنا: …» before a new brief is drawn; «ارسم» draws exactly this model (owner decision 2).
-  const card=$('guestConfirm');
-  let pendingDraw=null;
-  function confirmBrief(raw,draw){
-    const summary=apartmentConfirmation(raw);
-    $('guestConfirmTitle').textContent=summary.title;
-    $('guestConfirmRows').replaceChildren(...summary.rows.map(row=>{
-      const item=document.createElement('li');item.dataset.key=row.key;
-      if(row.assumed)item.dataset.assumed='true';
-      const label=document.createElement('strong');label.textContent=row.label+': ';
-      const value=document.createElement('span');value.textContent=row.value;
-      item.append(label,value);
-      if(row.assumed){const tag=document.createElement('em');tag.className='guest-confirm-assumed';tag.textContent='افتراض';item.append(' ',tag);}
-      if(row.warn){item.dataset.warn='true';const tag=document.createElement('em');tag.className='guest-confirm-warn';tag.textContent='تنبيه';item.append(' ',tag);}
-      if(row.note){const note=document.createElement('small');note.textContent=row.note;item.append(note);}
-      return item;
-    }));
-    const unsupported=$('guestConfirmUnsupported');
-    unsupported.querySelector('ul').replaceChildren(...(summary.notDrawn||[]).map(text=>{const item=document.createElement('li');item.textContent=text;return item;}));
-    // Room sizes asked beside the sizes drawn, as a table (UI review 2026-12-10).
-    unsupported.querySelector('.guest-confirm-sizes')?.remove();
-    if((summary.sizes||[]).length){
-      const table=document.createElement('table');table.className='guest-confirm-sizes';
-      const head=table.createTHead().insertRow();
-      for(const text of ['الغرفة','طلبت','سيُرسم']){const cell=document.createElement('th');cell.scope='col';cell.textContent=text;head.append(cell);}
-      const body=table.createTBody();
-      for(const size of summary.sizes){
-        const row=body.insertRow();row.insertCell().textContent=size.label;row.insertCell().textContent=size.asked;
-        const drawn=row.insertCell();for(const text of [].concat(size.drawn))drawn.append(Object.assign(document.createElement('span'),{textContent:text}));
-      }
-      unsupported.append(table);
-    }
-    unsupported.hidden=!(summary.notDrawn||[]).length;
-    pendingDraw=draw;card.hidden=false;
-    $('guestConfirmDraw').scrollIntoView({block:'nearest'});$('guestConfirmDraw').focus({preventScroll:true});
-  }
-  $('guestConfirmDraw').onclick=()=>{const draw=pendingDraw;pendingDraw=null;card.hidden=true;draw?.();};
-  $('guestConfirmEdit').onclick=()=>{pendingDraw=null;card.hidden=true;description.focus();};
-  description.addEventListener('input',()=>{pendingDraw=null;card.hidden=true;description.removeAttribute('aria-invalid');});
+  // «فهمنا: …» before a new brief is drawn; «ارسم» draws exactly this model (ui/guest-confirm-card.mjs).
+  const card=installConfirmCard({place:node=>$('guestSoftwarePrompt').append(node),description,again:()=>$('guestSoftwareForm').requestSubmit()});
+  description.addEventListener('input',()=>{card.hide();description.removeAttribute('aria-invalid');});
   // Review finding 22 (core/journey.mjs): the first character the visitor types in the brief.
   description.addEventListener('input',event=>{if(event.isTrusted&&description.value.trim())journey('brief_started',{surface:'visitor'});});
   const designerWay=$('guestSoftwareDesignerWay');
@@ -231,7 +192,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   $('guestSoftwareSubmit').before(review);
   const decisions=installDecisions(review,description,{guest:true,guestSubmit:$('guestSoftwareSubmit')});
   decisions.render();
-  $('guestSoftwareForm').addEventListener('click',event=>carryGuestBrief(event,description,message=>{
+  $('guestSoftwarePrompt').addEventListener('click',event=>carryGuestBrief(event,description,message=>{
     const error=$('guestSoftwareError');
     error.hidden=false;error.textContent=message;error.scrollIntoView({block:'nearest'});
   }),true);
@@ -257,13 +218,13 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
         if(!raw&&namesNoBuilding(text))throw new Error(NO_BUILDING_NAMED);
         if(!raw){const error=new Error('يرسم العرض المبسّط على جهازك العمائر السكنية ذات الشقتين في كل دور. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته.');error.designer=true;throw error;}
         field.hidden=true;
-        confirmBrief(raw,()=>draw(raw,false,field));
+        card.confirm(raw,()=>draw(raw,false,field));
         return;
       }
       draw(raw,true,field);
       return;
     } catch(error){
-      card.hidden=true;pendingDraw=null;
+      card.hide();
       field.textContent=error.message;field.hidden=false;field.scrollIntoView({block:'nearest'});
       const designer=!editing&&!closed&&(error.designer===true||/المصمم بالذكاء الاصطناعي/.test(error.message));
       if(designer) designerWay.hidden=false;

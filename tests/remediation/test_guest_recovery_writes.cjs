@@ -63,7 +63,7 @@ async function guest(recovery, interact, scope = 'acs_guest_project_v2', device 
   const { closedRequest, closedMessage } = await import('../../public/app/core/building-type.mjs');
   const { carryGuestBrief } = await import('../../public/app/ui/guest-brief-transfer.mjs');
   const { decide, reviewBrief, splitDecisions } = await import('../../public/app/core/brief-decisions.mjs');
-  vm.runInNewContext(source, { document, CHANGE_SCOPE: '', installBackStep() {}, carryGuestBrief, decide, reviewBrief, splitDecisions, window: { history: {state:null}, addEventListener: (name, callback) => events.set(name, callback), ACS, ACS_AUTH: { storageScope: () => scope } }, navigator: device, innerWidth: 1440, setTimeout, clearTimeout, journey: () => false, OTHER_BUILDING, closedRequest, closedMessage, CHANGES_HERE: '' });
+  vm.runInNewContext(source, { document, CHANGE_SCOPE: '', installBackStep() {}, installConfirmCard: () => ({ hide() {}, edit() {}, confirm() {}, ask() {}, askConflict() {}, open: false }), carryGuestBrief, decide, reviewBrief, splitDecisions, window: { history: {state:null}, addEventListener: (name, callback) => events.set(name, callback), ACS, ACS_AUTH: { storageScope: () => scope } }, navigator: device, innerWidth: 1440, setTimeout, clearTimeout, journey: () => false, OTHER_BUILDING, closedRequest, closedMessage, CHANGES_HERE: '' });
   const ready = boot();
   if (interact) ACS.guestWorkspace.sample('warehouse');
   release(recovery);

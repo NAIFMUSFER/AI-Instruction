@@ -5,11 +5,12 @@ import { installDecisions } from './brief-decisions.mjs';
    (core/journey.mjs, review finding 22), and none under Do Not Track / GPC. */
 import { openGuestFloorPlan } from './guest-floor-plan.mjs';
 import { journey } from '../core/journey.mjs';
-import { CHANGE_SCOPE, apartmentConfirmation } from '../core/local-apartment.mjs';
+import { CHANGE_SCOPE } from '../core/local-apartment.mjs';
 import { installGuestRoomCard } from './guest-room-card.mjs';
 import { installGuestTour } from './guest-tour.mjs';
 import { openGuestProjectsDialog, listGuestProjects } from './guest-projects.mjs';
 import { installBackStep } from './back-step.mjs';
+import { installConfirmCard } from './guest-confirm-card.mjs';
 import { CHANGES_HERE } from '../trust/saved-design.mjs';
 // A house, or a building of another use the device does not draw: the server's own word
 // list (acs_programs.json building_words), whole words, written by tools/build_building_words.py.
@@ -19,29 +20,6 @@ import { closedRequest, closedMessage } from '../core/building-type.mjs';
 
 const A = window.ACS;
 const $ = id => document.getElementById(id);
-// «فهمنا»: each room size the visitor asked for beside the size the free draft will draw
-// (UI review 2026-12-10: one run-on sentence hid them).
-function roomSizesTable(sizes) {
-  const table = document.createElement('table');
-  table.className = 'guest-confirm-sizes';
-  const head = table.createTHead().insertRow();
-  for (const text of ['الغرفة', 'طلبت', 'سيُرسم']) {
-    const cell = document.createElement('th');
-    cell.scope = 'col';
-    cell.textContent = text;
-    head.append(cell);
-  }
-  const body = table.createTBody();
-  for (const size of sizes) {
-    const row = body.insertRow();
-    row.insertCell().textContent = size.label;
-    row.insertCell().textContent = size.asked;
-    // A room drawn in two sizes (a living room in each flat's half) shows one size per line.
-    const drawn = row.insertCell();
-    for (const text of [].concat(size.drawn)) drawn.append(Object.assign(document.createElement('span'), { textContent: text }));
-  }
-  return table;
-}
 
 async function openGuestWorkspace() {
   if (!A?.guest || $('acsGuestBanner')) return;
@@ -174,7 +152,11 @@ async function openGuestWorkspace() {
     if (inviteLink) { inviteLink.remove(); inviteLink = null; }
     feedback.textContent = text;
     warning.hidden = !text;
+    saidInSheet(false);
   };
+  // A reason said in the phone's open sheet is not said again, cut, in the bar behind it: the
+  // bar shows it once the sheet is closed.
+  const saidInSheet = said => { warning.dataset.inSheet = $('status').dataset.refused = String(said); };
   const closeOptions = (returnFocus = false) => {
     options.open = false;
     if (returnFocus) tools.focus();
@@ -541,230 +523,17 @@ async function openGuestWorkspace() {
       decisions.errorMessage(error.message);
     }
   }, true);
-  // «فهمنا: …» before anything is drawn (owner decision 2). One tap on «ارسم» draws
-  // exactly the model summarised here; «عدّل» returns to the description.
-  const confirmCard = document.createElement('section');
-  confirmCard.id = 'guestConfirm';
-  confirmCard.className = 'guest-confirm';
-  confirmCard.dir = 'rtl';
-  confirmCard.hidden = true;
-  confirmCard.setAttribute('role', 'region');
-  confirmCard.setAttribute('aria-labelledby', 'guestConfirmTitle');
-  confirmCard.setAttribute('aria-live', 'polite');
-  confirmCard.innerHTML = '<h3 id="guestConfirmTitle">فهمنا:</h3><p id="guestConfirmQuestion" hidden></p><ul id="guestConfirmRows"></ul>'
-    + '<ul id="guestConfirmChoices" class="guest-confirm-choices" hidden></ul>'
-    + '<div id="guestConfirmUnsupported" class="guest-confirm-unsupported" hidden><p>لن ترسمه المسودة المجانية:</p><ul></ul></div>'
-    + '<div class="guest-confirm-actions"><button id="guestConfirmDraw" type="button">ارسم</button><button id="guestConfirmEdit" type="button">عدّل</button></div>';
-  local.after(confirmCard);
-  let pendingDraw = null, askedFields = [];
+  // «فهمنا: …» before anything is drawn (ui/guest-confirm-card.mjs, one card for both studios).
   const briefGuide = 'اكتب وصف المبنى ثم راجع الموجز قبل الرسم.';
-  function hideConfirm() {
-    confirmCard.hidden = true;
-    pendingDraw = null;
-  }
-  function editConfirm() {
-    hideConfirm();
-    $('status').textContent = briefGuide;
-  }
-  function showConfirm(summary, draw) {
-    pendingDraw = draw;
-    askedFields = [];
-    $('guestConfirmTitle').textContent = summary.title;
-    $('guestConfirmQuestion').hidden = true;
-    const rows = $('guestConfirmRows');
-    rows.replaceChildren(...summary.rows.map(row => {
-      const item = document.createElement('li');
-      item.dataset.key = row.key;
-      if (row.assumed) item.dataset.assumed = 'true';
-      const label = document.createElement('strong');
-      label.textContent = row.label + ': ';
-      const value = document.createElement('span');
-      value.textContent = row.value;
-      item.append(label, value);
-      if (row.assumed) {
-        const tag = document.createElement('em');
-        tag.className = 'guest-confirm-assumed';
-        tag.textContent = 'افتراض';
-        item.append(' ', tag);
-      }
-      // A building that does not leave the land's default setbacks is flagged before drawing (L3-3).
-      if (row.warn) {
-        item.dataset.warn = 'true';
-        const tag = document.createElement('em');
-        tag.className = 'guest-confirm-warn';
-        tag.textContent = 'تنبيه';
-        item.append(' ', tag);
-      }
-      if (row.note) {
-        const note = document.createElement('small');
-        note.textContent = row.note;
-        item.append(note);
-      }
-      return item;
-    }));
-    rows.hidden = false;
-    $('guestConfirmChoices').replaceChildren();
-    $('guestConfirmChoices').hidden = true;
-    // What the visitor asked for that this generator cannot draw yet, before drawing.
-    const unsupported = $('guestConfirmUnsupported');
-    unsupported.querySelector('ul').replaceChildren(...(summary.notDrawn || []).map(text => {
-      const item = document.createElement('li');
-      item.textContent = text;
-      return item;
-    }));
-    unsupported.querySelector('.guest-confirm-sizes')?.remove();
-    if ((summary.sizes || []).length) unsupported.append(roomSizesTable(summary.sizes));
-    unsupported.hidden = !(summary.notDrawn || []).length;
-    // Final audit 2026-12-11 (UX-5, P3-1): sizes the draft replaces are the visitor's to
-    // accept; the button says so, and the way to the asked sizes is a button, not a sentence.
-    const resized = (summary.sizes || []).length > 0;
-    $('guestConfirmDraw').textContent = resized ? 'ارسم بالمقاسات المقترحة' : 'ارسم';
-    // Live check 2026-12-11: the line under the form named «ارسم» beside the renamed button.
-    if (resized) $('status').textContent = 'راجع ما فهمناه، ثم اضغط «ارسم بالمقاسات المقترحة» أو «صمّم بمقاساتي».';
-    $('guestConfirmSizesDesigner')?.remove();
-    if (resized) {
-      const link = document.createElement('a');
-      link.id = 'guestConfirmSizesDesigner'; link.href = '/?signin=1'; link.className = 'guest-invite';
-      link.textContent = 'صمّم بمقاساتي (حساب مجاني)';
-      // The page's sign-in handler (audit UXF-08) carries the brief for this link too.
-      confirmCard.querySelector('.guest-confirm-actions').append(link);
-    }
-    $('guestConfirmDraw').hidden = false;
-    confirmCard.dataset.mode = 'confirm';
-    confirmCard.hidden = false;
-    // A screen reader hears what it is asked to confirm with the button (A-4).
-    $('guestConfirmDraw').setAttribute('aria-describedby', 'guestConfirmTitle guestConfirmRows' + (unsupported.hidden ? '' : ' guestConfirmUnsupported'));
-    // Final audit 524 (UX-1): the whole row of choices, «صمّم بمقاساتي» included, comes into
-    // view; scrolling to «ارسم» alone left the third choice cut under the fold on a phone.
-    confirmCard.querySelector('.guest-confirm-actions').scrollIntoView({ block: 'nearest' });
-    $('guestConfirmDraw').focus({ preventScroll: true });
-  }
-  // The question is asked once, in the card; the status line under the form only points
-  // to it (launch round 3, L3-20: the same question was shown twice).
-  const pointToCard = () => { $('status').textContent = 'لم يُرسم شيء بعد: أجب في البطاقة أعلاه.'; };
-  // proposal: a building size the visitor approves in one tap (it fills the size fields);
-  // designer: this free layout cannot draw it, and the way on is the AI designer (L3-3).
-  function askQuestion(message, missing = [], { proposal = null, answers = null, designer = false } = {}) {
-    pendingDraw = null;
-    askedFields = missing;
-    $('guestConfirmTitle').textContent = 'نحتاج معلومة قبل الرسم';
-    const question = $('guestConfirmQuestion');
-    question.textContent = proposal || designer || answers ? message : message + ' اكتبها في الوصف أو في الحقول.';
-    question.hidden = false;
-    $('guestConfirmRows').replaceChildren();
-    $('guestConfirmRows').hidden = true;
-    const choices = $('guestConfirmChoices');
-    choices.replaceChildren();
-    if (proposal) {
-      const item = document.createElement('li');
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.id = 'guestConfirmProposal';
-      button.textContent = 'اعتمد مبنى ' + proposal.width + ' × ' + proposal.depth + ' م' + (proposal.smaller_setbacks ? ' بارتدادات أصغر' : '');
-      button.addEventListener('click', () => {
-        $('bldW').value = proposal.width;
-        $('bldD').value = proposal.depth;
-        // Review 2026-12-09: the size approved here wins over one written in the description
-        // (a courtyard that needs a larger building), instead of asking which one is meant.
-        A.guestFieldPreference = { ...A.guestFieldPreference, width: 'form', depth: 'form' };
-        hideConfirm();
-        $('genText').click();
-      });
-      item.append(button);
-      choices.append(item);
-    }
-    // A question with known answers: one press adds the answer to the brief and draws.
-    for (const answer of answers || []) {
-      const item = document.createElement('li');
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'guest-confirm-answer';
-      button.textContent = answer + ' م';
-      button.addEventListener('click', () => {
-        const text = $('descText');
-        text.value = text.value.trim().replace(/[.،,؛]?$/, '. ') + answer + ' م.';
-        text.dispatchEvent(new Event('input', { bubbles: true }));
-        hideConfirm();
-        $('genText').click();
-      });
-      item.append(button);
-      choices.append(item);
-    }
-    if (designer) {
-      const item = document.createElement('li');
-      const link = document.createElement('a');
-      link.id = 'guestConfirmDesigner'; link.href = '/?signin=1'; link.className = 'guest-invite';
-      link.textContent = 'سجّل مجانًا وصمّم بوصفك';
-      item.append(link);
-      choices.append(item);
-    }
-    choices.hidden = !choices.children.length;
-    $('guestConfirmUnsupported').hidden = true;
-    $('guestConfirmDraw').hidden = true;
-    $('guestConfirmSizesDesigner')?.remove();
-    confirmCard.dataset.mode = 'question';
-    confirmCard.hidden = false;
-    pointToCard();
-    const first = choices.querySelector('button, a') || $('guestConfirmEdit');
-    choices.scrollIntoView({ block: 'nearest' });  // both answers, then the first of them
-    first.scrollIntoView({ block: 'nearest' });
-    first.focus({ preventScroll: true });
-  }
-  // The description and a field disagree: the visitor picks one value for each; nothing is preferred silently.
+  const card = installConfirmCard({ place: node => local.after(node), description: $('descText'),
+    again: () => $('genText').click(), said: text => { $('status').textContent = text || briefGuide; } });
+  const { hide: hideConfirm, edit: editConfirm, ask: askQuestion, askConflict } = card;
+  // A value the visitor chose where the description and a field disagree.
   A.guestFieldPreference = {};
-  function askConflict(conflicts) {
-    pendingDraw = null;
-    askedFields = [];
-    $('guestConfirmTitle').textContent = 'الوصف والحقول مختلفان';
-    const question = $('guestConfirmQuestion');
-    question.textContent = 'اختر القيمة المقصودة لكل بند، ثم نعرض عليك ما فهمناه قبل الرسم.';
-    question.hidden = false;
-    $('guestConfirmRows').hidden = true;
-    $('guestConfirmUnsupported').hidden = true;
-    $('guestConfirmDraw').hidden = true;
-    $('guestConfirmSizesDesigner')?.remove();
-    const choices = $('guestConfirmChoices');
-    choices.replaceChildren(...conflicts.map(conflict => {
-      const item = document.createElement('li');
-      item.dataset.key = conflict.key;
-      const label = document.createElement('strong');
-      label.textContent = conflict.label + ': ';
-      item.append(label);
-      for (const [choice, value, source] of [['text', conflict.text, 'من الوصف'], ['form', conflict.form, 'من الحقل']]) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.dataset.choice = choice;
-        button.textContent = value + (conflict.unit || '') + ' ' + source;
-        button.addEventListener('click', () => {
-          A.guestFieldPreference = { ...A.guestFieldPreference, [conflict.key]: choice };
-          hideConfirm();
-          $('genText').click();
-        });
-        item.append(button);
-      }
-      return item;
-    }));
-    choices.hidden = false;
-    confirmCard.dataset.mode = 'conflict';
-    confirmCard.hidden = false;
-    pointToCard();
-    choices.querySelector('button')?.scrollIntoView({ block: 'nearest' });
-    choices.querySelector('button')?.focus({ preventScroll: true });
-  }
-  A.confirmGuestApartment = (model, draw) => showConfirm(apartmentConfirmation(model), draw);
-  $('guestConfirmDraw').addEventListener('click', () => {
-    const draw = pendingDraw;
-    hideConfirm();
-    draw?.();
-  });
-  $('guestConfirmEdit').addEventListener('click', () => {
-    const target = ({ width: 'bldW', depth: 'bldD', levels: 'nFloors', plotWidth: 'siteW', plotDepth: 'siteD' })[askedFields.find(key => key !== 'building_or_plot_size')] || 'descText';
-    editConfirm();
-    $(target).focus();
-  });
+  A.confirmGuestApartment = card.confirm;
   // A summary of an earlier description is never drawn after the visitor changes it.
   for (const id of ['descText','bldW','bldD','siteW','siteD','nFloors','bType'])
-    $(id)?.addEventListener('input', () => { A.guestFieldPreference = {}; if (!confirmCard.hidden) editConfirm(); });
+    $(id)?.addEventListener('input', () => { A.guestFieldPreference = {}; if (card.open) editConfirm(); });
   // Review finding 22: the first character the visitor types in the brief, or a file he opens.
   $('descText')?.addEventListener('input', event => { if (event.isTrusted && event.target.value.trim()) journey('brief_started', { surface: 'visitor' }); });
   // Audit UXF-08: the visitor may choose any sign-in link.
@@ -863,6 +632,7 @@ async function openGuestWorkspace() {
     const reason = feedback.textContent.trim();
     $('status').textContent = innerWidth <= 820 && reason && !inviteLink
       ? 'لم يُرسم شيء: ' + reason : 'لم يُرسم شيء: السبب في الشريط أعلى الصفحة.';
+    saidInSheet(innerWidth <= 820 && !!reason && !inviteLink);
   };
   document.addEventListener('click', event => {
     if (refusalShown && event.target?.closest?.('#genText')) { refusalShown = false; feedbackMessage(''); $('status').textContent = briefGuide; }
