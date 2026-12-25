@@ -21,6 +21,7 @@ edit (identities, validation, locks, admission).
 from __future__ import annotations
 
 import copy
+import math
 
 NEW_OPENING_NEEDS = ("edge", "width")
 OPENINGS = ("doors", "windows")
@@ -296,6 +297,86 @@ def _levels(plan, levels):
     if all(type(lv.get("index")) is int for lv in out):
         out.sort(key=lambda lv: lv["index"])
     plan["levels"] = out
+
+
+def _number(value):
+    return value if type(value) in (int, float) and math.isfinite(value) else None
+
+
+def _standing(levels, first, base, rise):
+    """The storeys as the reply gives them already follow one another, by number and by height."""
+    if [lv.get("index") for lv in levels] != [first + i - base for i in range(len(levels))]:
+        return False
+    heights = [_number(lv.get("elevation")) for lv in levels]
+    return rise is None or None not in heights and all(
+        0 < over - z < rise(lv) + 2 for lv, z, over in zip(levels, heights, heights[1:]))
+
+
+def restack(before: dict, plan: dict) -> dict:
+    """``plan`` with its storeys counted again when an edit added or removed one, or gave two the
+    same number: the ground storey keeps its number and its level, what is under the ground stays
+    under it (-1, -2, …), each storey stands on the one below it, and a roof stays on top. One
+    place for every written edit, whichever way the reply was written. ``plan`` itself when the
+    storeys are the ones the saved plan had, or already stand one on another."""
+    saved = [lv for lv in before.get("levels") or [] if isinstance(lv, dict)]
+    levels = plan.get("levels")
+    if (not isinstance(levels, list) or levels == before.get("levels") or not all(isinstance(lv, dict) for lv in levels)
+            or not saved or any(type(lv.get("index")) is not int for lv in saved)):
+        return plan
+    storey = _number(plan.get("floor_height")) or 3.2
+    roofs = [lv for lv in levels if lv.get("kind") == "roof"]
+    kept = [(at, lv) for lv in levels if lv.get("kind") != "roof" for at in [_level_at(saved, lv)] if at is not None]
+    if len({at for at, _ in kept}) != len(kept):
+        return plan                            # two storeys of the reply are one of the plan: not a list to count
+    added = [lv for lv in levels if lv.get("kind") != "roof" and not any(lv is k for _, k in kept)]
+    if not added and len(kept) == sum(lv.get("kind") != "roof" for lv in saved) \
+            and [lv.get("index") for _, lv in kept] == [saved[at]["index"] for at, _ in kept]:
+        return plan
+    told = any(_number(lv.get("elevation")) is not None for lv in saved)
+    was = {id(lv): saved[at] for at, lv in kept}
+
+    def rise(lv):                              # floor to floor, as the saved plan had it
+        own = was.get(id(lv), lv)
+        here = _number(own.get("elevation"))
+        over = [z for z in (_number(other.get("elevation")) for other in saved) if z is not None and here is not None and z > here]
+        return min(over) - here if own is not lv and over else _number(lv.get("height")) or storey
+
+    def under(lv):
+        z = _number(lv.get("elevation"))
+        return z < -0.5 if z is not None else type(lv.get("index")) is int and lv["index"] < 0 or lv.get("kind") == "basement"
+
+    order = [lv for _, lv in sorted(kept, key=lambda pair: saved[pair[0]]["index"])]
+    if len({lv.get("index") for lv in order}) == len(order) and all(type(lv.get("index")) is int for lv in order):
+        order.sort(key=lambda lv: lv["index"])  # the reply may have counted them itself
+    high = all(_number(lv.get("elevation")) is not None for lv in order)
+    for lv in added:
+        z, n = _number(lv.get("elevation")) if high else None, lv.get("index")
+        at = next((i for i, other in enumerate(order) if (
+            other["elevation"] > z - 0.01 if z is not None else
+            type(n) is int and type(other.get("index")) is int and other["index"] >= n)), len(order))
+        order.insert(at, lv)
+    base = next((i for i, lv in enumerate(order) if not under(lv)), len(order))
+    first = min((lv["index"] for lv in saved if lv.get("kind") != "roof" and not under(lv)), default=0)
+    if _standing(order + roofs, first, base, rise if told else None):
+        return plan
+    ground = [_number(lv.get("elevation")) for lv in saved if lv["index"] == first]
+    z = ground[0] if ground and ground[0] is not None else first * storey
+    height = {}
+    for i in range(base, len(order)):
+        height[i], z = z, z + rise(order[i])
+    top, z = z, height.get(base, 0.0)
+    for i in range(base - 1, -1, -1):
+        z -= rise(order[i])
+        height[i] = z
+    out = []
+    for i, lv in enumerate(order + roofs):
+        lv = dict(lv, index=first + min(i, len(order)) - base)
+        if told:
+            lv["elevation"] = round(height.get(i, top), 3)
+        elif _number(lv.get("elevation")) is not None and abs(lv["elevation"] - lv["index"] * storey) > storey / 2:
+            del lv["elevation"]                # the storeys are counted by their number here
+        out.append(lv)
+    return dict(plan, levels=out)
 
 
 def _lists(holder, ident, within):

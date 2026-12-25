@@ -1889,6 +1889,9 @@ def edited(building, inherited, shown, raw):
         rekey_new_openings(building, raw, inherited)
     except (AttributeError, TypeError, KeyError):
         pass                    # a malformed reply fails in validate() below, as before
+    # A storey added or removed: the storeys are counted again here, once, so a basement stays
+    # under the ground and no storey floats above a gap.
+    raw = CHANGES.restack(building, raw)
     reply_levels = json.loads(json.dumps(raw.get("levels")))
     # validate() rejects missing identities and any repeat the source lacked.
     try:

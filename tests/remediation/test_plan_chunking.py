@@ -624,9 +624,17 @@ def main():
             {"index": -1, "id": "Y", "template": "t"},
             {"index": 1.5, "id": "Z", "template": "t"}]
     _lv4, _ = PC.normalise_levels(_bad)
-    chk("وقيمة غير صالحة (نصّ · سالب · كسر) تُشتقّ ولا تُمرَّر",
-        all(isinstance(l["index"], int) and l["index"] >= 0 for l in _lv4),
-        json.dumps([l["index"] for l in _lv4]))
+    chk("وقيمة غير صالحة (نصّ · كسر) تُشتقّ ولا تُمرَّر، والسالب دورٌ تحت الأرض يبقى",
+        sorted((l["index"], l["id"]) for l in _lv4) == [(-1, "Y"), (0, "X"), (2, "Z")],
+        json.dumps([(l["id"], l["index"]) for l in _lv4]))
+    # قبو الفيلا (25 ديسمبر 2026): كان رقمه السالب يُرفض فيُعطى أوّل رقم حرّ فوق الأرض.
+    _lv6, _li6 = PC.normalise_levels(
+        [{"id": "B1", "index": -1, "template": "b", "elevation": -3.2},
+         {"id": "L0", "index": 0, "template": "t", "elevation": 0},
+         {"id": "L1", "index": 1, "template": "t", "elevation": 3.2}])
+    chk("والقبو يبقى تحت الدور الأرضي",
+        [(l["id"], l["index"]) for l in _lv6] == [("B1", -1), ("L0", 0), ("L1", 1)] and not _li6,
+        json.dumps([(l["id"], l["index"]) for l in _lv6]))
     _lv5, _li5 = PC.normalise_levels(
         [{"id": "L0", "index": 0, "template": "ghost"}],
         {"real": {"rooms": [{"id": "r1"}, {"id": "r2"}]}})

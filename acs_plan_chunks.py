@@ -792,6 +792,9 @@ def plan_report(strategy_plan, outline_zones, chunking, chunk_results,
 
 
 # ── ٦ · عقد المستويات (KI-25 · F-41) ───────────────────────────────────────
+GRADE_M = 0.5                # ما كان أدنى من الأرض بأكثر من هذا فهو تحتها
+
+
 def normalise_levels(levels, floors=None):
     """يُعيد المستويات إلى العقد القانونيّ: لكل مستوى `index` صحيح وفريد.
 
@@ -809,7 +812,7 @@ def normalise_levels(levels, floors=None):
 
     الاشتقاق حتميّ تماماً
     ---------------------
-      · `index` صحيح موجود ⇒ يُحترَم.
+      · `index` صحيح موجود ⇒ يُحترَم، وسالبه دورٌ تحت الأرض (القبو −1).
       · غائب أو غير صالح ⇒ يُشتقّ من ترتيب `elevation` إن صرّحت به المستويات
         كلّها بأرقام (فالأدنى هو الأرضي)، وإلّا من ترتيب المصفوفة.
       · مكرّر ⇒ الأوّل يحتفظ به والتالي ينزل إلى أوّل رقم حرّ — لا يُحذف
@@ -829,19 +832,22 @@ def normalise_levels(levels, floors=None):
             f = float(v)
         except (TypeError, ValueError):
             return None
-        if f != f or f in (float("inf"), float("-inf")) or f != int(f) or f < 0:
+        if f != f or f in (float("inf"), float("-inf")) or f != int(f):
             return None
         return int(f)
 
     # ترتيب الاشتقاق: الارتفاع إن صرّحت به المستويات كلّها، وإلّا ترتيب المصفوفة.
+    # الأدنى يبدأ من الصفر إلا ما تحت الأرض (ارتفاع سالب): القبو −1 لا دورٌ أرضيّ.
     elevs = [_num(l.get("elevation")) for l in raw]
+    below = 0
     if all(e is not None for e in elevs) and len(set(elevs)) == len(elevs):
         order = [i for i, _e in sorted(enumerate(elevs), key=lambda p: p[1])]
+        below = sum(1 for e in elevs if e < -GRADE_M)
     else:
         order = list(range(len(raw)))
     rank = {}
     for r, i in enumerate(order):
-        rank[i] = r
+        rank[i] = r - below
 
     declared = {}
     for i, l in enumerate(raw):
@@ -867,7 +873,7 @@ def normalise_levels(levels, floors=None):
                            "id": str(l.get("id") or i), "from": rank[i]})
         cand = rank[i]
         while cand in taken:
-            cand += 1
+            cand += -1 if rank[i] < 0 else 1
         taken.add(cand)
         out[i] = cand
 
