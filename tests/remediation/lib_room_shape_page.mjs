@@ -64,7 +64,7 @@ export function take(src, head) {
   return src.slice(start, end);
 }
 const FUNCTIONS = ['normHex', 'acsCapList', 'normEdge', 'edgeGeom', 'openU', 'wallSolids', 'wallOpenings',
-  'acsRoomRect', 'acsList', 'roomOpenings', 'neighbourOpenings', 'buildRoom', 'dockOpenings', 'slabStrips', 'acsCount',
+  'acsRoomRect', 'acsList', 'roomOpenings', 'neighbourOpenings', 'buildRoom', 'dockOpenings', 'slabStrips', 'acsCount', 'acsPlace',
   'runBox', 'buildShapedWalls', 'shapedFinish', 'shapePlates'];
 const CONSTS = ['ROLE_COLOR', 'POINT_KINDS', 'SCENE_LIMITS', 'ADMIN_ROLES'];
 /** compile()'s own statements that lay a level's plate: its strips, less the rooms'

@@ -385,6 +385,8 @@ function acsCount(value, fallback, max, label){
   }
   return n;
 }
+/* A place the plan states, 0 (at the wall) included; the usual one only where it states none. */
+function acsPlace(v,usual){return v===undefined||v===null||v===''||!isFinite(v)?usual:+v;}
 /* أخت acsCount لمقادير **مشتقّة من الهندسة** لا مذكورة في النموذج: «كم
    خليجاً يتّسع له طول الصفّ» أو «كم سهماً في ممرٍّ بهذا الطول». الفارق الوحيد
    أن ما دون الواحد هنا ليس عيباً بل واقعٌ هندسي طبيعي (ممرٌّ أقصر من ستّة
@@ -1216,7 +1218,7 @@ function buildStations(group, room, fkey, baseY, def){
     const dir=(S.dir==='z')?'z':'x';
     /* KI-26/F-46: كان ‎Math.min(+S.count||1,60)‎ — نفس الستّين، والقصّ مُحصى */
     const n=acsCount(S.count,1,SCENE_LIMITS.max_stations_per_room,'station.count');
-    const x0=rx+(+S.x||0.6), z0=rz+(+S.z||0.6);
+    const x0=rx+acsPlace(S.x,0.6), z0=rz+acsPlace(S.z,0.6);
     const tint=normHex(S.color);
     for(let i=0;i<n;i++){
       const cx=dir==='x'? x0+pitch*i+w/2 : x0+w/2;
@@ -1246,7 +1248,7 @@ function buildDocks(group, room, fkey, baseY, def){
     const n=acsCount(D.count,1,SCENE_LIMITS.max_docks_per_room,'dock.count');
     const pitch=+D.pitch||(( +D.width||3.0)+1.8);
     for(let i=0;i<n;i++){
-      const off=(+D.offset||3)+pitch*i, wd=+D.width||3.0, dh=+D.height||4.0;
+      const off=acsPlace(D.offset,3)+pitch*i, wd=+D.width||3.0, dh=+D.height||4.0;
       const e=normEdge(D.edge);
       const [axis,fixed]=edgeGeom(e,rect);
       const uc=openU(e,rect,off);
@@ -1271,7 +1273,7 @@ function dockOpenings(room){
   acsList(room,'docks').forEach(D=>{
     const n=acsCount(D.count,1,SCENE_LIMITS.max_docks_per_room,'dock.count');
     const wd=+D.width||3.0, dh=+D.height||4.0, pitch=+D.pitch||(wd+1.8), e=normEdge(D.edge);
-    for(let i=0;i<n;i++) out[e].push([openU(e,room.rect,(+D.offset||3)+pitch*i),wd,0,dh]);
+    for(let i=0;i<n;i++) out[e].push([openU(e,room.rect,acsPlace(D.offset,3)+pitch*i),wd,0,dh]);
   });
   return out;
 }
@@ -2481,7 +2483,7 @@ function whHandlingRoute(rooms,opt){
   const list=(Array.isArray(rooms)?rooms:[]).filter(r=>r&&Array.isArray(r.rect)&&r.rect.length===4&&r.rect.every(Number.isFinite));
   const items=(r,k)=>Array.isArray(r[k])?r[k].filter(o=>o&&typeof o==='object'):[];
   // المواضع كما يرسمها العارض (buildLanes/buildStations): ممرٌّ بلا نوع ممرُّ رافعات
-  const at=(r,o,w,d,o0)=>[r.rect[0]+(+o.x||o0||0),r.rect[1]+(+o.z||o0||0),w,d];
+  const at=(r,o,w,d,o0)=>[r.rect[0]+acsPlace(o.x,o0||0),r.rect[1]+acsPlace(o.z,o0||0),w,d];
   const lanes=[], blocks=[];
   for(const r of list){
     for(const o of items(r,'lanes')){

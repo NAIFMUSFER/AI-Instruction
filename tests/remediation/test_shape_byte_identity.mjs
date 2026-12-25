@@ -50,7 +50,7 @@ export function take(src, head) {
 }
 
 const FUNCTIONS = ['normHex', 'acsCapList', 'normEdge', 'edgeGeom', 'openU', 'wallSolids', 'wallOpenings',
-  'acsRoomRect', 'acsList', 'roomOpenings', 'buildRoom', 'dockOpenings', 'slabStrips', 'acsCount'];
+  'acsRoomRect', 'acsList', 'roomOpenings', 'buildRoom', 'dockOpenings', 'slabStrips', 'acsCount', 'acsPlace'];
 const CONSTS = ['ROLE_COLOR', 'POINT_KINDS', 'SCENE_LIMITS', 'ADMIN_ROLES'];
 const source = CONSTS.map(name => take(VIEWER, 'const ' + name)).join('\n') + '\n'
   + FUNCTIONS.map(name => take(VIEWER, 'function ' + name + '(')).join('\n');

@@ -630,7 +630,7 @@ console.log('PASS kitchen fitted by its design seen across to the middle of its 
   const geometry=[];
   const cut=src.slice(src.indexOf('function dockOpenings('),src.indexOf('const ADMIN_ROLES='));
   const run=vm.runInNewContext(openingMath+'\n'+cut+'\n'+build+'\nbuildRoom',{
-    ...context,acsCount:n=>n,buildDocks(){},addBox:(g,x,y,z,w,h,d,mat,id)=>{
+    ...context,acsCount:n=>n,acsPlace:(v,usual)=>v??usual,buildDocks(){},addBox:(g,x,y,z,w,h,d,mat,id)=>{
       if(id.startsWith('WALL|'))geometry.push({x,y,z,w,h,d,id});
     }});
   run({},dockZone,'F0',0,{industrial:true,wall_h:9,wall_t:.2,outline:spans.get(dockZone)});

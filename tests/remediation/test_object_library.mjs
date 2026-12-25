@@ -148,7 +148,27 @@ for (const [way, low] of [['N', b => b[2] === 9], ['S', b => b[2] === 3], ['E', 
   same([page(flat, 0)[0].size[1], r4(boxes(flat, 0)[0][3][1])], [LIB.RAMP_MARK_M, LIB.RAMP_MARK_M], 'with no way up stated it is marked on the floor: none is invented');
 }
 
-// 5. One owner: neither builder, the import nor the show keeps a list or a reading of its own.
+// 5. A bench or a dock the plan puts at 0 stands at the wall, in both; one with no place stated, at the usual one.
+{
+  const model = {id: 'r', rect: [4, 6, 20, 12], stations: [{kind: 'pack', x: 0, z: 0, count: 2}, {kind: 'qc', z: 5}, {kind: 'desk', x: 0, z: 9, dir: 'z'}],
+    docks: [{edge: 'S', offset: 0, count: 2}, {edge: 'E'}]};
+  const seen = [], context = {STA_DEF: null, acsBuildDefect() {}, addBox: (g, x, y, z, w, h, d, m, name) => seen.push([name, ...[x, y, z, w, h, d].map(r4)])};
+  vm.runInNewContext([...['SCENE_LIMITS', 'STA_DEF'].map(n => take(VIEWER, 'const ' + n)),
+    ...['normHex', 'acsCapList', 'acsCount', 'acsPlace', 'acsList', 'normEdge', 'edgeGeom', 'openU', 'buildStations', 'dockOpenings', 'buildDocks'].map(n => take(VIEWER, 'function ' + n + '('))].join('\n')
+    + '\nbuildStations({}, room, "F0", 0, {});buildDocks({}, room, "F0", 0, {});ways = dockOpenings(room);', Object.assign(context, {room: model, ways: null}));
+  const [there, ways] = python(`
+import json, sys, acs_compiler as C
+room, out, bld = json.load(sys.stdin), [], C.Builder()
+bld.add_box = lambda x, y, z, w, h, d, mat, name, *a: out.append([name] + [round(v, 4) + 0.0 for v in (x, y, z, w, h, d)])
+C.build_stations(bld, room, "F0", 0); C.build_docks(bld, room, "F0", 0)
+print(json.dumps([out, C.dock_openings(room)]))`, model);
+  same(seen, there, 'the same benches and docks');
+  same(JSON.parse(JSON.stringify(context.ways)), ways, 'and the wall is open for each dock');
+  const counters = seen.filter(b => /\|st\d+_0$/.test(b[0])).map(b => [r4(b[1] - b[4] / 2), r4(b[3] - b[6] / 2)]);
+  same(counters, [[4, 6], [4.6, 11], [4, 15]], 'where the plan puts them');
+}
+
+// 6. One owner: neither builder, the import nor the show keeps a list or a reading of its own.
 for (const [path, copies] of [['public/app/core/viewer.js', /const OBJ_LIB\b|const OBJ_AR\b|const OBJ_MAT\b|function objKind|function _wordIn/],
   ['public/app/render/staging-plan.mjs', /GIVEN_DEFAULT/], ['acs_compiler.py', /^OBJ_(?:LIB|AR|MAT)\s*=/m], ['acs_agent_designer.py', /^LIBRARY_WORDS = \{|def _singular/m]])
   ok(!copies.test(read(path)), path + ' keeps no list of its own');
