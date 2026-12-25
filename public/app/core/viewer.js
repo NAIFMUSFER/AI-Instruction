@@ -1239,7 +1239,8 @@ function buildStations(group, room, fkey, baseY, def){
     const dir=(S.dir==='z')?'z':'x';
     /* KI-26/F-46: كان ‎Math.min(+S.count||1,60)‎ — نفس الستّين، والقصّ مُحصى */
     const n=acsCount(S.count,1,SCENE_LIMITS.max_stations_per_room,'station.count');
-    const x0=rx+(+S.x||0.6), z0=rz+(+S.z||0.6);
+    const at=v=>v==null||v===''||!isFinite(+v)?0.6:+v;          // 0 is a place: at the wall
+    const x0=rx+at(S.x), z0=rz+at(S.z);
     const tint=normHex(S.color);
     for(let i=0;i<n;i++){
       const cx=dir==='x'? x0+pitch*i+w/2 : x0+w/2;

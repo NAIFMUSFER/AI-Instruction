@@ -198,6 +198,7 @@ function completedStatus(done){
   const some=counts=>Object.values(counts||{}).some(n=>Number(n)>0);
   const parts=[];
   if(some(done?.filled))parts.push('أُكملت فيها قيم الأبواب والنوافذ والأثاث والعناصر الناقصة بقيم افتراضية معلنة');
+  if(Number(done?.placed)>0)parts.push('وُضعت فيها العناصر في مواضعها المرسومة');
   if(Number(done?.walled)>0)parts.push('أُحيطت فيها الفراغات المغلقة بجدرانها');
   if(some(done?.removed))parts.push('أُزيلت منها العناصر الناقصة التي لا أبعاد لها');
   const said=parts.length?parts.slice(0,-1).join('، ')+(parts.length>1?'، و':'')+parts.at(-1):'أُكملت فيها قيم المجسّم';

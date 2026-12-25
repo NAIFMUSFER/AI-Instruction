@@ -464,7 +464,8 @@ class CompletingA3dSavedInTheDesignersForm(unittest.TestCase):
         self.assertEqual(done["walled"], 9)
         # A4-3: the version is named by what was done; nothing was removed, so no removal is said.
         self.assertEqual(ws.get(head).revision.note,
-                         "إكمال قيم المجسّم بالقيم الافتراضية المعلنة وإحاطة الفراغات المغلقة بجدرانها")
+                         "إكمال قيم المجسّم بالقيم الافتراضية المعلنة ووضع العناصر في مواضعها المرسومة "
+                         "وإحاطة الفراغات المغلقة بجدرانها")
         notes = model["meta"]["assumptions"]
         walls = [n for n in notes if "فراغًا مغلقًا" in n]
         self.assertEqual(len(walls), 1)

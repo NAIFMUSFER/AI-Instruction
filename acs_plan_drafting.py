@@ -36,6 +36,7 @@ from acs_geometry_contract import (INDOOR_COURT_ROLES, INDUSTRIAL_TYPES, OPEN_AI
                                    OPEN_AIR_WORDS, basement_hall, open_air, open_passage, parapet_spans, plan_north_deg,
                                    wall_edges)
 from acs_plan_review import PlanError
+from warehouse_planning import DOCK_PITCH
 
 SCHEMA = "acs.plan-drafting/1.0"
 SCOPE = "CANONICAL_WALLS_OPENINGS_STAIRS_ANNOTATION"
@@ -750,13 +751,20 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
                     "source_id": element_ids.get((room["id"], collection, item.get("id"))),
                 })
         for dock in room.get("docks") or []:
-            if not isinstance(dock, dict) or dock.get("edge") not in EDGES:
+            if not isinstance(dock, dict):
                 continue
-            if not all(_num(dock.get(k)) for k in ("offset", "width", "pitch")) or type(dock.get("count")) is not int:
+            if dock.get("edge") not in EDGES or not all(_num(dock.get(k)) for k in ("offset", "width")):
+                if extras is not None:      # said by the IFC's report, never left out in silence
+                    extras.setdefault("skipped", []).append({"room_id": room.get("id"), "object_id": dock.get("id"),
+                                                             "reason": "DOCK_PLACE_NOT_STATED"})
                 continue
             axis, fixed, _, _ = _edge_line(dock["edge"], rect)
-            for i in range(max(1, min(dock["count"], 24))):
-                uc = _opening_u(dock["edge"], rect, dock["offset"] + dock["pitch"] * i)
+            # A dock that states neither is one door; doors of no stated spacing stand as the 3D
+            # completes them (acs_agent_designer._complete_dock).
+            count = dock["count"] if type(dock.get("count")) is int else 1
+            pitch = dock["pitch"] if _num(dock.get("pitch")) else max(DOCK_PITCH, dock["width"])
+            for i in range(max(1, min(count, 24))):
+                uc = _opening_u(dock["edge"], rect, dock["offset"] + pitch * i)
                 half = dock["width"] / 2
                 docks.append({"kind": "overhead", "axis": axis, "fixed": snap(_fixed_dim(axis), fixed),
                               "a": _q(uc - half), "b": _q(uc + half), "width": _q(dock["width"]),
@@ -1866,7 +1874,7 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
     stairs += more
     arrivals, arrival_skipped = _roof_arrivals(model, level, rooms, stairs, half)
     stairs += arrivals
-    skipped += more_skipped + arrival_skipped + level_problems
+    skipped += more_skipped + arrival_skipped + level_problems + opening_extras.pop("skipped", [])
 
     def landing_in(rect):
         x, z, w, d = rect
