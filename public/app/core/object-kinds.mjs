@@ -35,7 +35,7 @@ export function objKind(o){
   while(said.length){
     for(let n=Math.min(3,said.length);n>0;n--){
       const before=said.slice(-n,-1),last=said.at(-1);
-      for(const word of [last,singular(last),last+'s']){
+      for(const word of [last,singular(last)]){
         const text=[...before,word].join(' ');if(has(ENGLISH,text))return ENGLISH[text];
       }
     }

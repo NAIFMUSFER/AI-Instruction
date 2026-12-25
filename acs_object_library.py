@@ -70,7 +70,7 @@ LIBRARY_WORDS = {
     "bookshelf": "shelf", "workstation": "desk", "couch": "sofa", "settee": "sofa", "bathtub": "bath", "tub": "bath",
     "refrigerator": "fridge", "cooker": "oven", "stove": "oven", "washing": "washer", "washing machine": "washer",
     "dryer": "washer", "carpet": "rug", "mat": "rug", "prayer": "rug", "prayer row": "rug", "prayer line": "rug",
-    "stool": "chair", "seat": "chair", "television": "tv", "staircase": "stairs", "dining table": "dining",
+    "stool": "chair", "seat": "chair", "television": "tv", "dining table": "dining",
     "fork lift": "forklift", "reach truck": "reachtruck", "flower bed": "planter", "planting bed": "planter",
     "parking bay": "parking", "parking space": "parking", "parking stall": "parking", "parking spot": "parking",
     "parking slot": "parking", "car park": "parking", "car parking": "parking", "car bay": "parking", "car stall": "parking",
@@ -151,7 +151,7 @@ def _kind_of(name):
     while words:
         for n in range(min(3, len(words)), 0, -1):
             head = words[-n:]
-            for last in (head[-1], singular(head[-1]), head[-1] + "s"):       # «stair» is the list's «stairs»
+            for last in (head[-1], singular(head[-1])):
                 text = " ".join(head[:-1] + [last])
                 if text in _ENGLISH:
                     return _ENGLISH[text]

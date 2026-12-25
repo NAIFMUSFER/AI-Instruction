@@ -47,7 +47,7 @@ const nouns={visitor_chair:'chair',engineer_desk:'desk',child_bed:'bed',worker_l
   // a design's own pieces, in both languages, and names whose noun is another piece's
   ramp:'ramp',car_ramp:'ramp','منحدر السيارات':'ramp','مواقف الموظفين':'parking',stall_3:'parking',toilet_stall:null,'سجادة صلاة':'rug',prayer_mat:'rug',
   ablution_seats:'ablution','مقاعد وضوء':'ablution',shower:'shower','رافعة':'forklift',pallet_truck:null,water_treatment_plant:null,'لوحة كهرباء':null,
-  stair:'stairs',stair_flight:null,bed_single:'bed_single',bed2:'bed',chairs:'chair',shelves:'shelf','طاولة طعام':'dining','12':null,'—':null};
+  stair:null,stair_flight:null,bed_single:'bed_single',bed2:'bed',chairs:'chair',shelves:'shelf','طاولة طعام':'dining','12':null,'—':null};
 const answers=python('import json,sys,acs_object_library as L\nprint(json.dumps([L.obj_kind({"kind":w}) for w in json.load(sys.stdin)]))',Object.keys(nouns));
 Object.entries(nouns).forEach(([name,kind],i)=>same([K.objKind({kind:name}),K.objKind({name}),answers[i]],[kind,kind,kind],name));
 for (const kind of Object.keys(LIB.OBJ_LIB)) same(K.objKind({kind}), kind, kind);
