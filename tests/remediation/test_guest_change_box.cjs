@@ -44,13 +44,14 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    assert.equal(await model(page),drawn,at('a refused change leaves the drawing'));
    if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/refused-'+size.name+'.png'});
    // The dialog says the same before he writes.
+   await page.evaluate(()=>window.ACS.setProjectPanelOpen(false));
    await L.press(page,size,'#guestTools');await L.press(page,size,'#guestReviseExisting');
    assert.match(await page.locator('#guestRevisionScope').innerText(),/الفناء.*جهة المدخل الرئيسي/);
    assert.equal(await page.locator('#guestRevisionText').getAttribute('aria-describedby'),'guestRevisionScope');
    if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/dialog-'+size.name+'.png'});
    await L.press(page,size,'#guestCancelRevision');
    // Another building is still another building.
-   await write(page,'فيلا دورين على أرض 20 في 30');
+   await write(page,'فيلا دورين مع مجلس');
    await page.locator('#guestDesignerInvite').waitFor({state:'visible'});
    assert.equal(await model(page),drawn);
    assert.deepEqual(backend,[],at('no request left the device'));assert.deepEqual(errors,[]);

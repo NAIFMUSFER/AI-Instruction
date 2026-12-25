@@ -48,7 +48,7 @@ function transact(db, stores, mode, work) {
     tx.oncomplete = () => resolve(result);
     tx.onerror = () => reject(refused || tx.error || new Error('transaction failed'));
     tx.onabort = () => reject(refused || tx.error || Object.assign(new Error('transaction aborted'), {name: 'AbortError'}));
-    const refuse = error => { refused = error; tx.abort(); };
+    const refuse = error => { refused = error; try { tx.abort(); } catch { reject(error); } };
     try { work(tx, value => { result = value; }, refuse); } catch (error) { refuse(error); }
   });
 }
@@ -68,7 +68,8 @@ async function write(db, project, {origin, check = () => null}) {
       const planned = P.planWrite({pointer: stored.id, records: stored.records}, project,
         {now: Math.max(Date.now(), stored.at + 1), origin, project_id: project.project_id || 'default'});
       if (!planned.ok) { refuse(Object.assign(new Error(planned.code), {code: planned.code})); return; }
-      store.put(planned.plan.new_record); done(planned.plan);
+      // An error thrown here ends the transaction as «aborted»; the page needs the reason (no room left).
+      try { store.put(planned.plan.new_record); done(planned.plan); } catch (error) { refuse(error); }
     };
   });
   const back = P.validateRecord(await transact(db, [RECORDS], 'readonly', (tx, done) => {
