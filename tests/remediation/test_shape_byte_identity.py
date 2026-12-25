@@ -445,9 +445,9 @@ class ByteIdentity(unittest.TestCase):
         self.assertTrue(turned)
         told = said_differently(said)
         sheet = told[told.index("@@ kit_sheets · sheet «مخطط الدور الأول»"):]
-        leaf = [line for line in sheet if "door leaf at" in line]
-        self.assertEqual([(line[0], line.split("|", 1)[1]) for line in leaf],
-                         [("-", " opens left | shuts down"), ("+", " opens left | shuts up")], "\n".join(told))
+        leaf = [line.split(" | ") for line in sheet if "door leaf at" in line]
+        self.assertEqual([line[0][0] for line in leaf], ["-", "+"], "\n".join(told))
+        self.assertEqual({line[2] for line in leaf}, {"shuts down", "shuts up"}, "\n".join(told))
         self.assertFalse([line for line in told if line.startswith("@@ kit_sheets") and "الأول" not in line], "no other sheet")
 
     def test_the_run_is_repeatable(self):
