@@ -131,6 +131,86 @@ async function readyDesignDuringARun(K){
  await K.op('finish');
  assert.deepEqual(context.errors,[]);
 }
+async function boxesTravelWithTheDesign(K){
+ const context=await K.device({studio:false}),page=await context.newPage();
+ await K.signIn(page);await K.project(page,'فيلا بالخانات');
+ await page.locator('#cwBrief').fill(BRIEF);
+ // typed in the advanced panel, which he then folds away
+ await page.locator('#cwQuickToggle').click();
+ await type(page,{cwPlotStreetS:true,cwPlotStreetWidthS:'20',cwPlotSetbackS:'6',cwPlotSetbackN:'3',cwPlotCoverage:'55',cwPlotParkingCount:'4',cwVillaMaid:'yes',cwVillaDriver:'yes',cwCity:'الطائف'});
+ await page.locator('#cwQuickToggle').click();
+ const text=await K.askDesign(page);
+ for(const part of ['أضفنا إلى وصفك ما كتبته في خانات الخطوة 1','شارع من الجنوب بعرض 20 م','6 م من الجنوب','3 م من الشمال','55%','4 مواقف سيارات','غرفة خادمة','غرفة سائق','الطائف'])
+  assert.ok(text.includes(part),part+' is said before he pays:\n'+text);
+ await K.shot(page,'typed-boxes');
+ // a box that says otherwise than the words is a question, not a silent choice
+ await page.locator('#cwCancelGenerate').click();await K.idle(page);
+ await page.locator('#cwQuickToggle').click();await type(page,{cwVillaBedrooms:'6'});
+ assert.match(await K.askDesign(page),/تعارض بين الوصف والحقول في غرف النوم: الوصف يذكر 4 والحقل 6/);
+ await K.shot(page,'typed-clash');
+ await page.locator('#cwEditRequest').click();await K.idle(page);
+ assert.equal(await page.locator('#cwVillaBedrooms').isVisible(),true,'«تعديل الطلب» shows the box it asks about');
+ await type(page,{cwVillaBedrooms:''});
+ await K.askDesign(page);await page.locator('#cwConfirmGenerate').click();await K.running(page);
+ const sent=context.sent.findLast(b=>b.action==='design');
+ assert.ok(sent.brief.startsWith(BRIEF),'his words come first');
+ for(const part of ['ارتداد 3 م من الشمال و6 م من الجنوب.','نسبة البناء لا تزيد على 55% من مساحة الأرض.','4 مواقف سيارات.','غرفة سائق.','المدينة: الطائف.'])assert.ok(sent.brief.includes(part),part+' is sent:\n'+sent.brief);
+ await K.op('finish');
+ assert.deepEqual(context.errors,[]);
+}
+
+// A drawing of a plan, made in the page: a border and straight walls.
+const drawing=async(page,name,walls)=>({name,mimeType:'image/png',buffer:Buffer.from((await page.evaluate(walls=>{
+ const c=document.createElement('canvas');c.width=900;c.height=700;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,900,700);g.lineWidth=8;g.strokeRect(40,40,820,620);
+ for(let i=1;i<walls;i++){g.beginPath();g.moveTo(40+i*820/walls,40);g.lineTo(40+i*820/walls,660);g.stroke();}
+ return c.toDataURL('image/png').split(',')[1];},walls)),'base64')});
+const sourceSays=(page,text)=>page.waitForFunction(t=>document.querySelector('#cwSourceStatus').textContent.includes(t),text);
+// Beside an uploaded plan the rooms' and the land's boxes are off the page: what they hold goes with
+// the drawing and is said; a box his words overrule is named, never dropped in silence.
+async function boxesTravelWithAnUploadedPlan(K){
+ const context=await K.device({studio:false}),page=await context.newPage();
+ await K.signIn(page);await K.project(page,'مخطط وخانات');
+ await page.locator('#cwBrief').fill('فيلا دورين على أرض 20 × 30 م كما في مخططي المرفق، أربع غرف نوم.');
+ await page.locator('#cwQuickToggle').click();
+ await type(page,{cwPlotStreetS:true,cwPlotStreetWidthS:'20',cwPlotCoverage:'55',cwVillaDriver:'yes',cwVillaBedrooms:'6'});
+ await page.locator('#cwStartMode').selectOption('upload');await page.locator('#cwSourceScale').selectOption('written');await page.locator('#cwSourceNorth').selectOption('up');
+ await page.locator('#cwTypeChips [data-type="villa"]').click();
+ await page.locator('#cwPlanFile').setInputFiles(await drawing(page,'plan.png',4));await sourceSays(page,'المعاينة جاهزة');
+ await page.locator('#cwSaveSource').click();await sourceSays(page,'حُفظ الأصل');
+ const text=await K.askDesign(page);
+ for(const part of ['أضفنا إلى وصفك ما كتبته في خانات الخطوة 1','شارع من الجنوب بعرض 20 م','55%','غرفة سائق','وأخذنا بوصفك لا بالخانة في غرف النوم'])assert.ok(text.includes(part),part+' is said before he pays:\n'+text);
+ await K.shot(page,'upload-boxes');
+ await page.locator('#cwConfirmGenerate').click();await K.running(page);
+ const sent=context.sent.findLast(b=>b.action==='design');
+ assert.ok(sent.source_id,'the drawing goes with it');
+ for(const part of ['غرفة سائق.','نسبة البناء لا تزيد على 55% من مساحة الأرض.'])assert.ok(sent.brief.includes(part),part+' is sent:\n'+sent.brief);
+ assert.ok(!/6 غرف نوم/.test(sent.brief),sent.brief);
+ await K.op('finish');
+ assert.deepEqual(context.errors,[]);
+}
+// A box of the land that says otherwise than the words is asked about on both ways on.
+async function theLandsBoxesAreComparedWithTheWords(K){
+ const context=await K.device({studio:false}),page=await context.newPage();
+ await K.signIn(page);await K.project(page,'أرض متعارضة');
+ await page.locator('#cwBrief').fill('فيلا دورين على أرض 20 × 30 م، ارتداد 3 م من كل الجهات، نسبة البناء 50%، على شارع شمالي، مجلس رجال قرب المدخل وصالة ومطبخ.');
+ await page.locator('#cwQuickToggle').click();
+ await type(page,{cwPlotStreetN:false,cwPlotStreetW:true,cwPlotCoverage:'70',cwPlotSetbackE:'2',cwLevels:'3'});
+ // while he sees the boxes, each one is a question; folded away, his words win and the boxes are named
+ let text=await K.askDesign(page);
+ for(const clash of ['في جهة الشارع: الوصف يذكر الشمال والحقل الغرب','في نسبة البناء: الوصف يذكر 50% والحقل 70%','في ارتداد الشرق: الوصف يذكر 3 م والحقل 2 م'])assert.ok(text.includes('تعارض بين الوصف والحقول '+clash),clash+'\n'+text);
+ await K.shot(page,'land-clash');await page.locator('#cwCancelGenerate').click();await K.idle(page);
+ await page.locator('#cwQuickToggle').click();text=await K.askDesign(page);
+ assert.match(text,/أخذنا بوصفك لا بالخانة في عدد الأدوار، جهة الشارع، ارتداد الشرق، نسبة البناء\./);assert.doesNotMatch(text,/تعارض/);
+ await page.locator('#cwCancelGenerate').click();await K.idle(page);
+ // the quick generation stops for the same reason before anything is confirmed
+ await page.locator('#cwQuickToggle').click();await type(page,{cwWidth:'20',cwDepth:'30',cwLevels:'2'});
+ await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();
+ await page.locator('[data-option]').first().waitFor({state:'visible'});await page.locator('[data-option]').first().click();
+ await K.says(page,'تعارض بين الوصف والحقول');
+ assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false,'nothing is confirmed over a clash');
+ assert.equal(await page.locator('#cwPlotCoverage').isVisible(),true,'the page is back at the box it names');
+ assert.deepEqual(context.errors,[]);
+}
 
 cases('MEMBER PAGE STATE BROWSER',9160,[
  ['question-studio','a design that ends while a question is open leaves the page usable, and the answer unsent is kept',K=>questionOpenWhenTheDesignEnds(K,true)],
@@ -138,6 +218,9 @@ cases('MEMBER PAGE STATE BROWSER',9160,[
  ['ready-words','a ready design never replaces a description he wrote: it opens in a project of its own',readyDesignKeepsHisWords],
  ['ready-empty','a ready design opens here when the project holds nothing of his',readyDesignInAnEmptyProject],
  ['replace','an example put in place of a description takes nothing typed for the one before',anotherExampleTakesNothingOfTheLast],
+ ['typed-boxes','what is typed in the boxes of step 1 goes with the full design, and is said before it starts',boxesTravelWithTheDesign],
+ ['upload-boxes','beside an uploaded plan what the boxes hold is sent and said, and what gives way to the words is named',boxesTravelWithAnUploadedPlan],
+ ['land-clash','a box of the land that contradicts the words is asked about before either way on starts',theLandsBoxesAreComparedWithTheWords],
  ['ready-running','a ready design pressed during a run asks first, and the running design is linked back to',readyDesignDuringARun],
  ['question-session','a session that ends while a question is open leaves the sign-in usable',questionOpenWhenTheSessionEnds],
 ]);

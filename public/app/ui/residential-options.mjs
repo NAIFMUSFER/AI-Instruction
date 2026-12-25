@@ -171,6 +171,14 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   },
   // The flats' or villa's boxes he filled (ids), for whatever would replace them.
   typed:()=>typedFields($,fields),
+  // What they hold, for a full design (core/typed-lines.mjs). A box that only follows an example's
+  // words (linked) holds nothing of his. A building with no homes keeps the city alone.
+  boxes(linked=()=>false){
+   const value=id=>linked(id)?'':$(id).value,city=value('cwCity');
+   if($('cwType').value!=='residential')return {home:{city}};
+   return {home:{villa:villa(),guests:value('cwGuests'),city,...(villa()?{bedrooms:value('cwVillaBedrooms'),bathrooms:value('cwVillaBathrooms'),master:value('cwVillaMaster'),maid:value('cwVillaMaid'),driver:value('cwVillaDriver')}
+    :{units:value('cwUnits'),unitsScope:$('cwUnitsScope').value,bedrooms:value('cwBedrooms'),bathrooms:value('cwBathrooms'),purpose:value('cwPurpose')})}};
+  },
   fill(){let data=null;try{data=JSON.parse(localStorage.getItem(storageKey())||'null');}catch(e){}masterChoice(data?.cwVillaMaster);restoreFields($,fields,data);summary();},
   // The summary again once the plot inputs it depends on are restored (parking under the building).
   refresh(){summary();},

@@ -1,5 +1,5 @@
 import {installDecisions} from './brief-decisions.mjs';
-import {analyzeBrief,asciiNumberText,buildBriefProgram,buildStatedProgram,ENTRANCE_METRIC,metricLabels,normalizeNumberText,requirementKey,requirementLabel,SHAPE_METRIC,SIZE_METRIC,SIZE_LABELS,sizeKinds,sizeText} from '../core/brief-program.mjs';
+import {analyzeBrief,asciiNumberText,buildBriefProgram,buildStatedProgram,ENTRANCE_METRIC,metricLabels,normalizeNumberText,plotConflict,requirementKey,requirementLabel,SHAPE_METRIC,SIZE_METRIC,SIZE_LABELS,sizeKinds,sizeText} from '../core/brief-program.mjs';
 import {requirementMetrics} from '../generated/requirement-metrics.mjs';
 
 // What a requirement row may name, by building type (launch test round 4, L4-6).
@@ -513,8 +513,27 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     checkDesign:decisions.check,doubts:decisions.doubts,
     program(){try{decisions.check({quick:true});const data=input();if(!data.brief.trim())data.brief=planBrief()||'';return buildBriefProgram(data);}catch(e){showQuestions();throw e;}},
     // The plot and floors the client stated, for a full design (review #1): the brief's
-    // explicit numbers, and the step ١ fields when they are shown (``fields``).
-    stated(brief,fields,doubts){return buildStatedProgram({brief,...(fields?{width:$('cwWidth').value,depth:$('cwDepth').value,levels:$('cwLevels').value}:{})},doubts);},
+    // explicit numbers, and the step ١ fields when they are ``shown``. Folded away, a box his
+    // words do not speak of is still his; one they overrule gives way to them and is named (``left``).
+    stated(brief,shown,doubts){
+      const typed={width:$('cwWidth').value,depth:$('cwDepth').value,levels:$('cwLevels').value},left=[];
+      if(!shown){
+        const said=analyzeBrief(String(brief||'').trim()).candidates,num=v=>Number(normalizeNumberText(v));
+        for(const [key,metric,sides] of [['width','site_width_m',1],['depth','site_depth_m',1],['levels','level_count',0]]){
+          const value=typed[key];if(!String(value).trim())continue;
+          const of=said.filter(c=>c.metric===metric||sides&&/^site_/.test(c.metric)&&c.source==='inferred').map(c=>c.expected);
+          const area=sides&&!of.length&&plotConflict(brief,key==='width'?num(value):null,key==='depth'?num(value):null,'التصميم');
+          if(!of.length&&!area)continue;
+          if(!of.includes(num(value))&&!linkedFields.has(fields[metric]))left.push(metricLabels[metric]);
+          typed[key]='';
+        }
+      }
+      return {...buildStatedProgram({brief,...typed},doubts),left};
+    },
+    // What the building's own boxes and the table hold beyond the land and the floors, for a full
+    // design (core/typed-lines.mjs). linked(id): a box that only follows an example's words.
+    boxes(){const own=id=>linkedFields.has(id)?'':$(id).value;return {building:[own('cwBldWidth'),own('cwBldDepth')],rows:rows()};},
+    linked:id=>linkedFields.has(id),
     // Confirmed values from another reader (the smart-reading card): fields or requirement rows.
     useValues(values){for(const value of values)apply(value);},
     fill(data,typology){

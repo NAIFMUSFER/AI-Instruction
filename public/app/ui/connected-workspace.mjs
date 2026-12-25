@@ -12,7 +12,8 @@ import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {designerFileName,exportFileName,fileWord,projectName,savedFileName} from './file-names.mjs';
 import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,designImageName,exitLabelAt,findingPlace,floorLabel,imageRank,isEngineerFile,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,requirementPlace,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel} from '../core/brief-program.mjs';
-import {designHeld,fillDoubts,sentBrief} from './design-start.mjs';
+import {designHeld,fillDoubts,landClashes,sentBrief,typedNote} from './design-start.mjs';
+import {typedLines} from '../core/typed-lines.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 import {svgPath} from '../core/room-shape.mjs';
 import {ambiguousTarget} from '../core/chat-target.mjs';
@@ -1634,6 +1635,7 @@ async function generation(option) {
   const source=planUpload.command(); // FB-01: an uploaded plan's type is chosen first, in step ١
   if(source.source_id&&!typePick.chosen()){step(1,{record:true});throw new Error(typePick.forUpload());}
   const plot=source.source_id?{}:plotRules.command(); // validated before any paid call
+  if(plot.plot){const clash=(await typedBoxes($('cwBrief').value,false,'البدء')).clashes;if(clash.length){backToPlot();throw new Error(clash.join(' '));}}
   const program=source.source_id?briefProgram():($('cwType').value==='residential'?residentialOptions.program(briefProgram(),option):briefProgram());
   const reading=source.source_id?{}:briefReader.command(); // the confirmed smart-reading card, checked before any paid call
   // The server's deterministic plot refusals (parking that does not fit, no buildable
@@ -1687,11 +1689,19 @@ const designNotices=v=>Array.isArray(v)?v.filter(n=>typeof n==='string'&&n.lengt
 const BRIEF_KEPT_HERE='وصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.';
 // Said only when there is a description to keep.
 const keptHere=brief=>brief?'، و'+BRIEF_KEPT_HERE:'.';
+// Everything step 1 holds beyond the description, the land's size and the floors: the building's own
+// boxes, the table, the rooms, the land. Beside an uploaded plan the rooms and the land are off the page.
+function designBoxes(){
+  return {...briefEditor.boxes(),...residentialOptions.boxes(briefEditor.linked),...plotRules.boxes(),away:planUpload.isRead()};
+}
+// What those boxes add to the words, and where they say otherwise (core/typed-lines.mjs; the land's
+// boxes are compared by the server). Both ways in ask through here before anything is started.
+async function typedBoxes(words,hidden,before){const boxes=designBoxes();return typedLines(words,boxes,{hidden,before,land:await landClashes(api,words,boxes)});}
 async function designFull(){
   if(pendingJob)throw new Error('توجد مهمة معلّقة. استعد حالتها أولًا.');
-  const current=()=>JSON.stringify([projectId,revisionEpoch,state?.head,$('cwBrief').value,typePick.chosen(),
+  const current=()=>JSON.stringify([projectId,revisionEpoch,state?.head,$('cwBrief').value,typePick.chosen(),designBoxes(),
     ...['cwWidth','cwDepth','cwLevels'].map(id=>$(id)?.value)]);
-  const atStart=current();
+  let atStart;try{atStart=current();}catch(e){backToPlot();throw e;}   // a box of the land that holds no number
   const doubts=briefEditor.doubts();
   const brief=typePick.forDesigner($('cwBrief').value.trim());
   // «عندي مخطط جاهز أرفعه»: the saved drawing goes with the brief (owner 2026-11-29:
@@ -1705,13 +1715,19 @@ async function designFull(){
   // Review 2026-11-30 (#1): the plot and floors the client stated travel with the design,
   // and the review holds the design to them. The step ١ fields count only when shown.
   const shown=!root.classList.contains('cw-designer-first')||root.classList.contains('cw-quick-open');
-  const words=brief||(uploaded?PLAN_BRIEF:''),stated=briefEditor.stated(words,shown,doubts),sent=sentBrief(stated,words,brief);
+  const words=brief||(uploaded?PLAN_BRIEF:''),stated=briefEditor.stated(words,shown,doubts),typed=await typedBoxes(words,!shown);
+  // Every box he filled goes with the brief, or is asked about, or is named as left out (field_links#1).
+  doubts.push(...typed.clashes);typed.left.unshift(...stated.left);
+  const sent=sentBrief(stated,words,brief,typed.lines);
+  if(briefLength(sent)>designerBriefMax())throw new Error('مع ما كتبته في الخانات يصير '+overLimitText(briefLength(sent),designerBriefMax()));
   // A drawing sent without a description: the drawing is the request, nothing to list.
-  const holds=brief||stated.requirements.length?await designHeld(api,sent,stated.requirements,source,doubts):null;
+  const holds=brief||stated.requirements.length||typed.lines.length?await designHeld(api,sent,stated.requirements,source,doubts,typedNote(typed)):null;
   const go=uploaded?confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds)
     :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds);
   if(!await go){
     // «أعدّل وصفي»: the open question comes up beside the description, or the doubt is said there.
+    // A box that says otherwise than the words is shown with them.
+    if(typed.clashes.length&&$('cwPaidConfirm').returnValue==='edit'&&root.classList.contains('cw-designer-first'))quickOpen(true);
     if(holds?.doubts.length&&$('cwPaidConfirm').returnValue==='edit'){briefEditor.checkDesign();throw new Error(holds.doubts[0]);}
     status('لم يبدأ التصميم. '+(uploaded?'مخططك المرفوع محفوظ في مشروعك'+keptHere(brief):BRIEF_KEPT_HERE));return;
   }
@@ -2792,7 +2808,7 @@ function mount(){
     confirmedProgram:()=>briefReader?.current()??null,parking:()=>plotRules?.placement()??null});
   const resumeButton=el('button','استئناف المراحل المحفوظة',$('cwRecoverJob').parentElement);resumeButton.id='cwResumeJob';resumeButton.type='button';resumeButton.hidden=true;
   const toDesigner=el('button','صمّم المشروع بالكامل بالذكاء',$('cwRecoverJob').parentElement,'cw-primary');toDesigner.id='cwToDesigner';toDesigner.type='button';toDesigner.hidden=true;
-  toDesigner.addEventListener('click',()=>{toDesigner.hidden=true;step(1);$('cwDesigner').scrollIntoView({block:'center'});$('cwDesignFull').focus();status('وصفك محفوظ في خانة الوصف. راجعه ثم اضغط «صمّم المشروع بالكامل».');});
+  toDesigner.addEventListener('click',()=>{toDesigner.hidden=true;step(1);$('cwDesigner').scrollIntoView({block:'center'});$('cwDesignFull').focus();status('وصفك محفوظ في خانة الوصف، وما كتبته في الخانات يذهب معه. راجعه ثم اضغط «صمّم المشروع بالكامل».');});
   resumeButton.addEventListener('click',()=>run(async()=>{
     const oldId=failedJob;if(!oldId||pendingJob)return;
     const extra=Math.max(1,Math.min(Number($('cwBudget').value),12-failedCalls));

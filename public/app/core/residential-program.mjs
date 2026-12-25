@@ -20,7 +20,7 @@ export function readResidential(text) {
   // FV-1: «كل شقة: غرفة نوم رئيسية … وثلاث غرف نوم» is 4, as the flat's counts are read (flatRooms).
   const flatBeds=flatRooms(text).find(c=>c.role==='bedroom');
   if(flatBeds)out.bedrooms=flatBeds.expected;else if(bedrooms)out.bedrooms=quantity(bedrooms[1]);
-  if(/مجلس\s*(?:منفصل|مستقل)/.test(s))out.guests='separate';
+  if(readGuests(text)==='separate')out.guests='separate';
   // FB-43 (live job 0d5f77ae): «كل شقة: … ومجلس 4.0 × 5.0 م صافي قريب من مدخل الشقة» asks for a
   // majlis in every flat; the cards offered «0 مجلس» and the confirmed rows dropped it.
   else if(flatMajlis(s))out.guests='separate';
@@ -38,6 +38,27 @@ export function readResidential(text) {
   const said=BASEMENT_PARKING.exec(s);
   if(said&&!ruledOutWords(text,'basement')&&!parkingNegated(s,said))out.parking='none';
   return out;
+}
+// The guests' majlis his words ask for on its own («مجلس مستقل»، «مجلس ضيوف مستقل») or rule out
+// («بدون مجلس»، «بدون مجلس ضيوف مستقل»): 'separate', 'none' or ''. A plain «مجلس» says neither.
+const MAJLIS_WORD=/(?<![ء-ي])(?:[وب]?ال|[وب])?مجلس(?![ء-ي])(?:\s+(?:(?:ال|لل)?(?:ضيوف|رجال|رجالي?))){0,1}(?<own>\s*(?:منفصل|مستقل)(?![ء-ي]))?/g;
+export function readGuests(text){
+  const s=normalize(String(text??'')).replace(/ى/g,'ي');let said='';
+  for(const m of s.matchAll(MAJLIS_WORD)){
+    const clause=s.slice(0,m.index).split(/[،,.؛;\n]/).pop();
+    if(new RegExp('(?:^|\\s)(?:'+NEGATION+')\\s+$','u').test(clause))said=said||'none';
+    else if(m.groups.own)return 'separate';
+  }
+  return said;
+}
+// Where his words put the cars: 'none' in a basement (as «مكان المواقف» names it), 'pilotis' under
+// the building, or ''.
+const UNDER_PARKING=/(?:مواقف|موقف)(?:\s+(?:ال)?سيارات)?\s+تحت\s+(?:ال)?(?:مبني|عماره|بيت|فيلا|فله|دور)|(?:ال)?بيلوتي/;
+export function readParkingPlace(text){
+  const s=normalize(String(text??'')).replace(/ى/g,'ي'),basement=readResidential(String(text??'')).parking;
+  if(basement)return basement;
+  const under=UNDER_PARKING.exec(s);
+  return under&&!parkingNegated(s,under)?'pilotis':'';
 }
 // A majlis named in the flat's own words («كل شقة: …، ومجلس …»), not ruled out in its clause.
 const FLAT_PART=/(?:^|[\s،,:(])(?:في\s+|ل)?كل\s+شقه[\s\S]*?(?=(?<![0-9])\.|\.(?![0-9])|[\n؛]|$)/g;
@@ -214,6 +235,13 @@ const EACH_ENSUITE = /(?:^|[\s،,.])(?:[وب]?ل?كل|[وب]?جميع)\s+(?:(?:�
 const EACH_ENSUITE_AFTER = /(?<![ء-ي])حمام(?:ات)?\s+(?:خاص[هة]?\s+)?ل?كل\s+(?:(?:ال)?غرف[هة]?|واحد[هة]?)(?![ء-ي])/u;
 const SUITE_WORDS = {اثنتين: 2, اثنين: 2, ثلاث: 3, ثلاثه: 3, اربع: 4, اربعه: 4, خمس: 5, خمسه: 5, ست: 6, سته: 6, سبع: 7, سبعه: 7, ثمان: 8, ثماني: 8, تسع: 9, عشر: 10};
 const SUITE_COUNT = new RegExp('(?:^|\\s)(' + Object.keys(SUITE_WORDS).join('|') + '|[0-9٠-٩]+)\\s+غرف(?![ء-ي])(?![\\s\\S]*غرف)', 'u');
+// «3 من غرف النوم بحمام خاص»، «بدون حمام خاص لغرفة النوم الرئيسية»: as «جناح رئيسي بحمام خاص» is sent
+// with a full design (typed-lines.mjs), so the box is read back from it.
+const SOME_ENSUITE = /(?<![0-9])([0-9]{1,2})\s+من\s+غرف\s+(?:ال)?نوم\s+بحمام\s+خاص/u;
+const NO_MASTER_ENSUITE = /بدون\s+حمام\s+خاص\s+لغرفه\s+(?:ال)?نوم\s+(?:ال)?رئيسيه/u;
+// The master bedroom's own bathroom, in his words («غرفة نوم رئيسية بحمامها»، «ماستر بحمام خاص»).
+const MASTER_BATH = /(?:غرف[ةه]\s+(?:ال)?نوم\s+(?:ال)?رئيسي[ةه]|(?:ال)?جناح\s+(?:ال)?رئيسي|(?:ال)?ماستر)(?:\s+(?:مع|لها|له|فيها|فيه))?\s+(?:و?ب|و)?(?:ال)?حمام(?:ها|ه)?(?:\s+(?:ال)?(?:خاص|داخلي|مستقل))?(?![ء-ي])/u;
+export const masterBathWords = text => MASTER_BATH.exec(String(text ?? ''))?.[0] || null;
 const EACH_ENSUITE_NOT = /(?:بدون|بلا|ما\s+(?:ابي|ابغى|ابغي|نبي))\s+(?:حمام\s+)?(?:خاص\s+)?ل?كل\s+غرف/u;
 export function readVilla(text) {
   const s = normalize(String(text || '')), out = {};
@@ -221,7 +249,8 @@ export function readVilla(text) {
     if (t.level !== null || (t.bound && !(t.bound === 'min' && t.said))) continue;
     out[t.family === 'bedroom' ? 'bedrooms' : 'bathrooms'] = t.expected;
   }
-  if (/غرف[هة]?\s*(?:ال)?(?:خادم|عامل|شغال)/.test(s)) out.maid = 'yes';
+  // «بدون غرفة خادمة» names the room and rules it out.
+  if (/غرف[هة]?\s*(?:ال)?(?:خادم|عامل|شغال)/.test(s) && !ruledOutWords(text, 'maid_room')) out.maid = 'yes';
   const each = EACH_ENSUITE.exec(s) || EACH_ENSUITE_AFTER.exec(s);
   if (each && !EACH_ENSUITE_NOT.test(s)) {
     // «وفوق اربع غرف كل وحده بحمامها» with a ground-floor bedroom besides: only the rooms counted
@@ -229,9 +258,24 @@ export function readVilla(text) {
     const said = s.slice(0, each.index).split(/[.؛\n]/).pop(), n = SUITE_COUNT.exec(said);
     const count = n ? Number(SUITE_WORDS[n[1]] ?? asciiNumberText(n[1])) : null;
     out.master = count && out.bedrooms !== count ? 'n:' + count : 'all';
-  }
-  if (/غرف[هة]?\s*(?:ال)?سائق/.test(s)) out.driver = 'yes';
+  } else if (SOME_ENSUITE.test(s)) out.master = 'n:' + SOME_ENSUITE.exec(s)[1];
+  else if (NO_MASTER_ENSUITE.test(s)) out.master = 'no';
+  if (/غرف[هة]?\s*(?:ال)?سائق/.test(s) && !ruledOutWords(text, 'driver_room')) out.driver = 'yes';
   return out;
+}
+/** The villa's boxes as the quick generator stated them in a saved version: {bedrooms, master,
+ *  bathrooms, maid, driver}, or null when it did not. Only its own line («برنامج الفيلا: » with
+ *  villaSummary of the program its rows give) is read; a full design's sentences are his words
+ *  like any other (readVilla), so no second device adds a choice he never made. */
+export function villaFields(brief, requirements) {
+  const rows = Array.isArray(requirements) ? requirements : [];
+  const n = (metric, role) => { const r = rows.find(r => r?.metric === metric && (r.role || '') === role && Number.isInteger(r.expected)); return r ? r.expected : null; };
+  const bedrooms = n('room_count', 'bedroom'), bathrooms = n('room_count', 'bathroom'), own = n('ensuite_bedroom_count', '') ?? 0;
+  if (!bedrooms || !bathrooms) return null;
+  const p = {bedrooms, master: own > 0, ensuite: own, bathrooms, autoBathrooms: false, maid: !!n('room_count', 'maid_room'), driver: !!n('room_count', 'driver_room')};
+  const lines = String(brief ?? '').split('\n');
+  if (!lines.some(l => [false, true].some(autoBathrooms => l === 'برنامج الفيلا: ' + villaSummary({...p, autoBathrooms})))) return null;
+  return {bedrooms, master: !own ? 'no' : own === 1 && bedrooms > 1 ? 'yes' : own === bedrooms ? 'all' : 'n:' + own, bathrooms, maid: p.maid ? 'yes' : 'no', driver: p.driver ? 'yes' : 'no'};
 }
 
 /** Where to change a villa's bathroom count that is below its least (N10), or null.

@@ -273,6 +273,8 @@ def build():
         # The type chips, the question «هل تقصد … أم …؟» and the trial words, out of the workspace.
         ('public/app/ui/building-type.mjs', 'initial-module'),
         ('public/app/core/building-type.mjs', 'initial-module'),
+        # What step 1's boxes say beyond the description, as sentences a design request carries.
+        ('public/app/core/typed-lines.mjs', 'initial-module'),
         ('public/app/generated/building-words.mjs', 'initial-module'),
         # «ما لم نفحصه لهذا النوع» in the review (plan B1).
         ('public/app/ui/type-scope.mjs', 'initial-module'),

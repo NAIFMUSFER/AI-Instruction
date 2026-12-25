@@ -43,8 +43,9 @@ const doubtText=text=>{
 // (``as_written``), so his yes covers what he read and no more. Advisory rows (a shape drawn straight, an element not drawn
 // yet) never hold the design back: they are listed apart, in notDone (B6). ``doubts``: the page's own
 // (brief-decisions doubts, buildStatedProgram); the server's are added. Without the list (the quick
-// run) a doubt of the server's is thrown, as before.
-export async function designHeld(api,brief,requirements,source,doubts=null){
+// run) a doubt of the server's is thrown, as before. ``note``: what is said with the list whether
+// the server answers or not (typedNote).
+export async function designHeld(api,brief,requirements,source,doubts=null,note=''){
   let items=null,notDone=null;
   const said=[],say=text=>{if(typeof text==='string'&&text.trim()&&!said.includes(text))said.push(text);};
   (doubts||[]).forEach(say);
@@ -66,12 +67,33 @@ export async function designHeld(api,brief,requirements,source,doubts=null){
   }
   if(!items)items=statedText(requirements).split('، ').filter(Boolean);
   const plan=source.source_id||source.quick;
-  return {...(items.length?{lead:HELD_LEAD,items,more:HELD_REST+(plan?NOT_READ:READ_AGAIN)}:{lead:'',items:[],more:said.length?'':HELD_NONE+(plan?'.':READ_AGAIN)}),notDone,said,doubts:[...new Set(said.map(doubtText))]};
+  return {...(items.length?{lead:HELD_LEAD,items,more:[HELD_REST+(plan?NOT_READ:READ_AGAIN),note].filter(Boolean).join(' ')}:{lead:'',items:[],more:[said.length?'':HELD_NONE+(plan?'.':READ_AGAIN),note].filter(Boolean).join(' ')}),notDone,said,doubts:[...new Set(said.map(doubtText))]};
+}
+
+// The land's boxes of step 1 that say otherwise than his description, [{box, label, said, typed}]:
+// compared by the server alone (acs_plot_rules.field_conflicts), free and with no job. Nothing to
+// ask without a description; without the server's answer the start itself still refuses.
+export async function landClashes(api,brief,{plot=null,front=''}={}){
+  if(!plot||!String(brief??'').trim())return [];
+  let read=null;
+  try{read=await api({action:'design_rows',brief,as_written:true,plot,...(front?{front}:{})});}catch(e){return [];}
+  return (Array.isArray(read?.clashes)?read.clashes:[]).filter(c=>[c?.box,c?.label,c?.said,c?.typed].every(v=>typeof v==='string'&&v));
+}
+
+// What step 1's boxes added to the description, and which gave way to it (core/typed-lines.mjs):
+// said before the start, so no box is sent or left out in silence. '' for neither.
+export function typedNote({lines=[],left=[]}={}){
+  const parts=[];
+  if(lines.length)parts.push('أضفنا إلى وصفك ما كتبته في خانات الخطوة 1: '+lines.join(' '));
+  if(left.length)parts.push((lines.length?'وأخذنا':'أخذنا')+' بوصفك لا بالخانة في '+left.join('، ')+'.');
+  return parts.join(' ');
 }
 
 // The brief a design is sent with. A typed value that contradicts the description leaves no row
-// (buildStatedProgram), but its line still goes with the brief: the designer reads both.
-export const sentBrief=(stated,words,brief)=>stated.requirements.length||stated.brief!==words.trim()?stated.brief:brief;
+// (buildStatedProgram), but its line still goes with the brief: the designer reads both. The other
+// boxes' sentences (typedLines) come last: the rows' evidence is measured in the brief before them.
+// Beside an uploaded plan with no description, PLAN_BRIEF (``words``) heads them.
+export const sentBrief=(stated,words,brief,lines=[])=>[stated.requirements.length||stated.brief!==words.trim()?stated.brief:brief||(lines.length?words:''),...lines].filter(Boolean).join('\n');
 
 // The doubts at the top of the confirmation (box: a lead, a list, what each button does), or
 // nothing. The start and the way back to the description are named for what they do.

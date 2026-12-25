@@ -275,6 +275,14 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
       if (changed) save();
       return changed;
     },
+    // What the land's boxes hold, for a full design (core/typed-lines.mjs) and the server's comparison
+    // with the description. The place of the cars is said only when he chose one: «تلقائي» is no wish.
+    // Throws on a value no box takes, as command() does.
+    boxes() {
+      if (value('cwType') !== 'residential') return {};
+      const place = chosen() === AUTO_PLACEMENT ? '' : chosen();
+      return {plot:plotCommand(inputs(place || 'front_setback')), front:picked(), place};
+    },
     // {plot} for a residential generation from the description; {} otherwise.
     // «تلقائي» is resolved here: the server receives the placement the page stated.
     command() {

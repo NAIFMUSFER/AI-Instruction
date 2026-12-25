@@ -584,6 +584,16 @@ await check('a new description after a ready design takes none of the ready desi
   editor.fill({brief: READY, requirements});
   write(OWN + ' واجهة عصرية.');
   assert.deepEqual(boxes(), ['20', '', '4']);
+  // Checker, 25 Dec: typed and then folded away, a box his words overrule is named, not only dropped;
+  // one they do not speak of is sent, and one that says the same has nothing to say.
+  for (const [id, value] of [['cwLevels', '٣'], ['cwWidth', '22'], ['cwDepth', '30']]) {
+    $(id).value = value; $('cwBriefForm').dispatchEvent({type: 'input', target: $(id)});
+  }
+  const folded = editor.stated('فيلا دورين على أرض عرضها 20 م وعمقها 30 م.', false);
+  assert.deepEqual(folded.left, ['عرض الموقع (م)', 'عدد الأدوار']);
+  assert.deepEqual(folded.requirements.map(r => r.expected), [20, 30, 2]);
+  assert.deepEqual([editor.stated('فيلا دورين.', false).left, editor.stated('فيلا دورين.', false).requirements.map(r => r.expected)], [['عدد الأدوار'], [22, 30, 2]]);
+  assert.deepEqual(editor.stated(OWN, true, []).left, []);
   // A small edit that keeps the plot's words keeps the boxes; so does «أرض 20 × 25 م».
   store.clear(); editor.fill({brief: READY, requirements}); write(READY + ' مع مصعد.');
   assert.deepEqual(boxes(), ['20', '25', '3']);
