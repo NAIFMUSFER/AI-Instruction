@@ -1304,6 +1304,7 @@ def _corridor_reaches(building, template, rid):
 # were, so a confirmed count of these it misses can never be put right by one (FB-41).
 DETERMINISTIC_METRICS = frozenset({'level_count', 'site_width_m', 'site_depth_m'})
 UNMET_MAX = 40
+_FINDING_ROOM = re.compile(r'\s*\[([^\]/]+)/([^\]/]+)\]')     # how the plan checks name the room they speak of
 
 
 def unmet_findings(issues, requirements):
@@ -1316,7 +1317,8 @@ def unmet_findings(issues, requirements):
         if not isinstance(issue, dict) or not isinstance(issue.get('code'), str):
             continue
         item = {'code': issue['code'][:80]}
-        ref = issue.get('room_ref')
+        named = _FINDING_ROOM.match(str(issue.get('message') or ''))
+        ref = issue.get('room_ref') or (list(named.groups()) if named else None)
         if isinstance(ref, list) and len(ref) == 2 and all(isinstance(v, str) for v in ref):
             item['room_ref'] = [ref[0][:120], ref[1][:120]]
         rid = issue.get('requirement_id')
