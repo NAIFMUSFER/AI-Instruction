@@ -1,14 +1,28 @@
-"""Fit provider-proposed soft warehouse room areas to a confirmed building target.
-No regulatory dimensions are invented; confirmed role minima remain hard.
+"""Fit a generated warehouse to its stated area and to its land, as one building.
+
+The planner's rectangles are a proposal: the brief states an area, the land has a length for
+trucks and for its setbacks. The rooms were each scaled alone round their own corner, so the
+building came back in pieces (audit 2026-12-25). Every line of every storey now stands on one
+grid; the lengths between the lines change together, as little as the asked sizes allow, and
+rooms that shared a wall share it still. Stairs, lifts, washrooms and a guard's room keep their
+size; confirmed role minima remain hard. No regulatory dimension is invented.
 """
 from __future__ import annotations
 import json, math
 from collections import Counter
+
+import warehouse_planning as WP
 from acs_geometry_contract import occupied_template_instances
 from acs_plan_review import EPS, PlanError, canonical
 
+SNAP_M = 0.05       # two lines this close are one line the planner drew twice
+OVERLAP_M = 0.3     # two rooms drawn over each other by a wall's thickness share one line
+ROOM_CHANGE = 1.25  # an office or a store keeps its size within this factor, besides the asked area's own
+HALL_CHANGE = 3.0   # and a hall within this one: the halls take what the land and the area ask for
+
 
 def _num(v): return type(v) in (int,float) and math.isfinite(v) and v >= 0
+
 
 def _weighted_rooms(building):
     templates, warnings = occupied_template_instances(building)
@@ -19,13 +33,261 @@ def _weighted_rooms(building):
             if counts[template] for r in f.get('rooms',[])]
 
 
-def fit_soft_area(building, requirements, target):
-    if not _num(target) or target <= 0: return building
-    rooms=_weighted_rooms(building)
-    if not rooms: return building
-    areas={(t,r['id']):r['rect'][2]*r['rect'][3]*count for t,r,count in rooms}
-    before=math.fsum(areas.values())
-    if before <= target + EPS: return building
+def _role(room):
+    return str(room.get('role') or '').strip().lower()
+
+
+def _area(items):
+    return math.fsum(r['rect'][2] * r['rect'][3] * count for _, r, count in items)
+
+
+class _Grid:
+    """The lines of ``rooms`` [(template, room, count)], every storey on one grid, and the
+    lengths between them (``size``: along x, then along z). Lines the planner meant as one are
+    one: within SNAP_M, across a slot nobody walks through, and a stair's on its storeys.
+
+    A measure takes the lengths and gives (value, {length: slope}); a rule is (measure, bound,
+    sense): 0 equal, 1 at least, -1 at most."""
+
+    def __init__(self, rooms):
+        self.rooms, self.rules, self.line, self.at, self.size = rooms, [], [], [], []
+        self.changed = False
+        for axis in (0, 1):
+            self._axis(axis)
+        self.first = (0, len(self.at[0]) - 1)
+
+    def _axis(self, axis):
+        spans = [(r['rect'][axis], r['rect'][axis] + r['rect'][axis + 2]) for _, r, _ in self.rooms]
+        values = sorted({v for span in spans for v in span})
+        place = {v: i for i, v in enumerate(values)}
+        first = list(range(len(values)))                  # the first value of each value's block
+        ends = [(place[a], place[b]) for a, b in spans]
+
+        def join(i, j):
+            i, j = min(first[i], first[j]), max(k for k in range(len(values)) if first[k] == first[max(i, j)])
+            if not any(i <= a and b <= j for a, b in ends):     # no room is closed with the slot
+                for k in range(i, j + 1):
+                    first[k] = i
+        for _, i, j in sorted(self._pairs(axis, spans, place)):
+            join(i, j)
+        blocks = {}
+        for i, k in enumerate(first):
+            blocks.setdefault(k, []).append(values[i])
+        lines = [math.fsum(b) / len(b) if b[0] != b[-1] else b[0] for b in blocks.values()]
+        index = {k: n for n, k in enumerate(blocks)}
+        self.line.append({v: index[first[i]] for i, v in enumerate(values)})
+        self.at.append(lines)
+        self.size += [b - a for a, b in zip(lines, lines[1:])]
+        self.changed = self.changed or any(b[-1] - b[0] > 1e-9 for b in blocks.values())
+
+    def _pairs(self, axis, spans, place):
+        """(distance, i, j) of the lines that are one."""
+        values = list(place)
+        out = [(b - a, place[a], place[b]) for a, b in zip(values, values[1:]) if b - a <= SNAP_M]
+        cores = {'stairs', 'stair', 'elevator', 'lift'}
+        for n, (t, room, _) in enumerate(self.rooms):
+            for m, (u, other, _) in enumerate(self.rooms):
+                a, b = room['rect'], other['rect']
+                along = min(a[1 - axis] + a[3 - axis], b[1 - axis] + b[3 - axis]) - max(a[1 - axis], b[1 - axis])
+                if t == u and m != n and along > SNAP_M:
+                    gap = spans[m][0] - spans[n][1]
+                    if -OVERLAP_M <= gap < WP.SLOT_M - 1e-6:
+                        out.append((abs(gap), place[spans[n][1]], place[spans[m][0]]))
+                elif t < u and _role(room) in cores and _role(room) == _role(other) and along > 0:
+                    for i in (0, 1):
+                        if min(spans[n][1], spans[m][1]) > max(spans[n][0], spans[m][0]):
+                            gap = abs(spans[n][i] - spans[m][i])
+                            if gap < WP.SLOT_M:
+                                out.append((gap, place[spans[n][i]], place[spans[m][i]]))
+        return out
+
+    def _index(self, axis, value):
+        line = self.line[axis]
+        return line[value] if value in line else line[min(line, key=lambda v: abs(v - value))]
+
+    def between(self, axis, lo, hi):
+        """The lengths (indices in ``size``) between two of the planner's lines."""
+        return range(self.first[axis] + self._index(axis, lo), self.first[axis] + self._index(axis, hi))
+
+    def length(self, axis, lo, hi):
+        part = self.between(axis, lo, hi)
+        return lambda size: (math.fsum(size[k] for k in part), dict.fromkeys(part, 1.0))
+
+    def area(self, items):
+        sides = [(self.between(0, r['rect'][0], r['rect'][0] + r['rect'][2]),
+                  self.between(1, r['rect'][1], r['rect'][1] + r['rect'][3]), count) for _, r, count in items]
+
+        def measure(size):
+            parts, slope = [], {}
+            for wide, deep, count in sides:
+                w, d = math.fsum(size[k] for k in wide), math.fsum(size[k] for k in deep)
+                parts.append(w * d * count)
+                for ks, by in ((wide, d * count), (deep, w * count)):
+                    for k in ks:
+                        slope[k] = slope.get(k, 0.0) + by
+            return math.fsum(parts), slope
+        return measure
+
+    def rule(self, measure, bound, sense):
+        self.rules.append((measure, bound, sense))
+
+    def missed(self, size):
+        """The largest share by which a rule is missed at ``size``."""
+        worst = 0.0
+        for measure, bound, sense in self.rules:
+            miss = measure(size)[0] / bound - 1.0 if bound > 0 else math.inf
+            worst = max(worst, abs(miss) if not sense else -sense * miss)
+        return worst
+
+    def solve(self, halves=3):
+        """The lengths nearest to the drawn ones that hold every rule, or None: the least change
+        for the rules as they slope here, again from there until none is missed."""
+        drawn, share = self.size, [0.0] * len(self.size)
+        if any(bound <= 0 for _, bound, _ in self.rules):
+            return None
+        now = list(drawn)
+        for _ in range(60):
+            rows = []
+            for measure, bound, sense in self.rules:
+                value, slope = measure(now)
+                row = {k: by * drawn[k] / bound for k, by in slope.items()}
+                rows.append((row, value / bound - 1.0, sense, math.fsum(by * share[k] for k, by in row.items())))
+            for half in range(halves + 1):               # a rule too far to reach in one step: part of the way
+                step = _least_change([
+                    ({k: -by for k, by in row.items()} if sense < 0 else row,
+                     (sense or 1) * (here - miss * (0.5 ** half if not sense or sense * miss < 0 else 1.0)), not sense)
+                    for row, miss, sense, here in rows], len(drawn))
+                if step is not None:
+                    break
+            if step is None or min(step) <= -0.95:
+                return None
+            moved, share = max(abs(a - b) for a, b in zip(step, share)), step
+            now = [size * (1.0 + by) for size, by in zip(drawn, share)]
+            if moved <= 1e-3 and self.missed(now) <= 1e-12:
+                return now
+        return now if self.missed(now) <= 1e-9 else None
+
+    def moved(self, size):
+        """(axis, value) -> where the grid's new lengths put one of the planner's coordinates."""
+        lines = []
+        for axis in (0, 1):
+            at, part = [self.at[axis][0]], size[self.first[axis]:self.first[axis] + len(self.at[axis]) - 1]
+            for by in part:
+                at.append(at[-1] + by)
+            lines.append(at)
+
+        def move(axis, value):
+            line, old, new = self.line[axis], self.at[axis], lines[axis]
+            if value in line:
+                return new[line[value]]
+            k = min(max(sum(v <= value for v in old) - 1, 0), len(old) - 2)
+            if value < old[0] or value > old[-1]:        # past the building: as far from it as before
+                edge = 0 if value < old[0] else -1
+                return new[edge] + value - old[edge]
+            return new[k] + (value - old[k]) * (new[k + 1] - new[k]) / (old[k + 1] - old[k])
+        return move
+
+
+def _least_change(rows, n):
+    """The shortest list x of ``n`` numbers with row . x >= bound for every (row, bound, equal) of
+    ``rows``, a row as {index: number} (== where equal), or None when none holds them all: the
+    dual active-set method (Goldfarb and Idnani 1983)."""
+    unit = []
+    for row, bound, equal in rows:
+        size = math.sqrt(math.fsum(v * v for v in row.values()))
+        if size < 1e-14:
+            if bound > 1e-12 or equal and bound < -1e-12:
+                return None
+            continue
+        unit.append((tuple((k, v / size) for k, v in row.items()), bound / size, equal))
+    unit.sort(key=lambda r: not r[2])                    # what is equal comes first
+    dot = lambda a, b: sum(p * q for p, q in zip(a, b))
+    x, active, force, turned = [0.0] * n, [], [], {}
+    basis, corner = [], []                               # the active normals are corner . basis
+
+    def split(vector):
+        """``vector`` by the active normals' own directions, and what is left of it beside them."""
+        parts, rest = [0.0] * len(basis), vector
+        for _ in range(2):
+            for k, q in enumerate(basis):
+                by = dot(q, rest)
+                parts[k] += by
+                rest = [a - by * b for a, b in zip(rest, q)]
+        return parts, rest
+
+    def take(vector):
+        parts, rest = split(vector)
+        size = math.sqrt(dot(rest, rest))
+        basis.append([v / size for v in rest])
+        corner.append(parts + [size])
+
+    for _ in range(40 * len(unit) + 40):
+        p, worst = -1, -1e-13
+        for k, (row, bound, equal) in enumerate(unit):
+            if k in active:
+                continue
+            miss = sum(v * x[i] for i, v in row) - bound
+            if (-abs(miss) if equal else miss) < worst:
+                p, worst = k, -abs(miss) if equal else miss
+                if equal:
+                    break
+        if p < 0:
+            return x
+        row, bound, equal = unit[p]
+        sign = -1.0 if equal and sum(v * x[i] for i, v in row) > bound else 1.0
+        normal, gain = [0.0] * n, 0.0
+        for i, v in row:
+            normal[i] = sign * v
+        while True:
+            left = sign * bound - dot(normal, x)
+            parts, way = split(normal)
+            back = [0.0] * len(active)
+            for k in range(len(active) - 1, -1, -1):
+                back[k] = (parts[k] - sum(corner[j][k] * back[j] for j in range(k + 1, len(active)))) / corner[k][k]
+            slope = dot(way, way)
+            full = left / slope if slope > 1e-11 else math.inf
+            part, drop = math.inf, -1
+            for k, by in enumerate(back):
+                if by > 1e-12 and not unit[active[k]][2] and force[k] / by < part:
+                    part, drop = force[k] / by, k
+            by = min(part, full)
+            if by == math.inf:
+                return None
+            force = [f - by * b for f, b in zip(force, back)]
+            gain += by
+            if full != math.inf:
+                x = [a + by * b for a, b in zip(x, way)]
+            if by == full:
+                active.append(p)
+                turned[p] = sign
+                force.append(gain)
+                take(normal)
+                break
+            del active[drop], force[drop]
+            basis, corner = basis[:drop], corner[:drop]
+            for k in active[drop:]:
+                vector = [0.0] * n
+                for i, v in unit[k][0]:
+                    vector[i] = turned.get(k, 1.0) * v
+                take(vector)
+    return None
+
+
+def _held(rooms):
+    """The rooms of ``rooms`` that keep the size the planner gave them: a stair, a lift, a shaft,
+    a washroom, a guard's room."""
+    return [r for _, r, _ in rooms if _role(r) in WP._CORE_ROLES or WP._is_wc(r) or WP._OUTSIDE_FIRST.search(WP._words(r))]
+
+
+def fit_soft_area(building, requirements, target, rows=(), keep=()):
+    """``building`` with its rooms' total at ``target`` m2 (as drawn when None), every confirmed
+    role minimum met, and the stretches of ``rows`` [(axis, lo, hi, least, most, ...)], named by
+    the planner's own lines, within their lengths; None when no plan close to the drawn one
+    holds them all, ``building`` itself when it holds them already. ``keep``: (template, room id)
+    of rooms that stand apart and stay as they are."""
+    target = float(target) if _num(target) and target > 0 else None
+    every = _weighted_rooms(building)
+    if not every: return building
     minima={}; source_ids={}
     for q in requirements or []:
         if not isinstance(q,dict) or q.get('metric')!='min_space_area_by_role_m2': continue
@@ -33,28 +295,251 @@ def fit_soft_area(building, requirements, target):
         if not isinstance(role,str) or not _num(value): continue
         key=role.strip().lower(); minima[key]=max(minima.get(key,0.0),float(value))
         source_ids.setdefault(key,[]).append(q.get('id'))
-    current={}
-    for t,r,count in rooms:
-        role=str(r.get('role') or '').strip().lower(); current[role]=current.get(role,0.0)+areas[(t,r['id'])]
     hard=math.fsum(minima.values())
-    if hard > target + EPS:
+    if target is not None and hard > target + EPS:
         raise PlanError('INFEASIBLE_HARD_PROGRAM','Confirmed warehouse role-area minima exceed the building target')
-    weights={role:max(0.0,area-minima.get(role,0.0)) for role,area in current.items()}
-    flex=math.fsum(weights.values()); remaining=target-hard
-    if flex <= 0: raise PlanError('INFEASIBLE_HARD_PROGRAM','No soft warehouse area remains available for target fitting')
-    role_targets={role:minima.get(role,0.0)+remaining*weights[role]/flex for role in current}
-    out=json.loads(canonical(building))
-    for t,r,count in _weighted_rooms(out):
-        role=str(r.get('role') or '').strip().lower(); cur=current[role]
-        if cur <= 0: continue
-        scale=math.sqrt(role_targets[role]/cur)
-        # These are canonical dimensions used by the equality check at approval.
-        # Only the diagnostic text below is rounded for display.
-        r['rect'][2] *= scale
-        r['rect'][3] *= scale
-    after=math.fsum(r['rect'][2]*r['rect'][3]*count for t,r,count in _weighted_rooms(out))
+    apart = {tuple(k) for k in keep}
+    rooms = [item for item in every if (item[0], item[1].get('id')) not in apart]
+    if not rooms: return building
+    before = _area(every)
+    grid, more_of = _Grid(rooms), {}
+    if target is not None:
+        grid.rule(grid.area(rooms), target - (before - _area(rooms)), 0)
+    for role, least in minima.items():
+        used = [item for item in every if _role(item[1]) == role]
+        inside = [item for item in rooms if _role(item[1]) == role]
+        if inside and least - (_area(used) - _area(inside)) > 0:
+            grid.rule(grid.area(inside), least - (_area(used) - _area(inside)), 1)
+            more_of[role] = max(1.0, least / _area(used))
+    asked = target / before if target is not None else 1.0
+
+    # A stair, a lift, a washroom keep the length they were drawn with, on every storey alike,
+    # or the length a row asks for (a stair whose storey is higher than the planner reckoned).
+    held = [r for r in _held(rooms) if more_of.get(_role(r), 1.0) == 1.0]
+    lengths, longer = {}, []
+    for room in held:
+        for axis in (0, 1):
+            lo, hi = room['rect'][axis], room['rect'][axis] + room['rect'][axis + 2]
+            part = grid.between(axis, lo, hi)
+            lengths[(axis, part)] = max(lengths.get((axis, part), (0.0,))[0], hi - lo), lo, hi
+    for axis, lo, hi, least, most, *_ in rows:
+        part = grid.between(axis, lo, hi)
+        if (axis, part) in lengths and least is not None:
+            if least > lengths[(axis, part)][0]:
+                longer.append((axis, lo, hi, least - lengths[(axis, part)][0]))
+                lengths[(axis, part)] = least, lo, hi
+            least = None
+        if least is not None:
+            grid.rule(grid.length(axis, lo, hi), least, 1)
+        if most is not None:
+            grid.rule(grid.length(axis, lo, hi), most, -1)
+    for (axis, _), (size, lo, hi) in lengths.items():
+        grid.rule(grid.length(axis, lo, hi), size, 0)
+    # A passage left open between two rooms stays wide enough to walk through.
+    for axis, lo, hi in _passages(rooms):
+        grid.rule(grid.length(axis, lo, hi), WP.SLOT_M, 1)
+
+    rules, size = grid.rules, None
+    for wide in (False, True) if longer else (False,):
+        # Beside a stair that has to be longer, a room grows by as much; a corridor stays as
+        # wide as it was drawn where another room can take it.
+        grid.rules = list(rules)
+        for item in rooms:
+            room = item[1]
+            if any(room is h for h in held) or WP._open_air_room(room):
+                continue
+            reach = HALL_CHANGE if WP._forklift_room(room) else ROOM_CHANGE
+            most = max(1.0, asked, more_of.get(_role(room), 1.0)) * reach       # a confirmed minimum is met
+            x, z, w, d = room['rect']
+            more = [math.fsum(by for along, lo, hi, by in longer
+                              if along == axis and min(hi, at + side) - max(lo, at) > SNAP_M
+                              and (wide or side > min(w, d) or _role(room) not in WP._PASS_ROLES))
+                    for axis, at, side in ((0, x, w), (1, z, d))]
+            for measure, now, by in ((grid.length(0, x, x + w), w, more[0]), (grid.length(1, z, z + d), d, more[1]),
+                                     (grid.area([item]), w * d * item[2], (more[0] * d + more[1] * w) * item[2])):
+                grid.rule(measure, now * most + by, -1)
+                grid.rule(measure, now * min(1.0, asked) / reach, 1)
+        if not grid.changed and grid.missed(grid.size) <= 1e-11:
+            return building
+        size = grid.solve()
+        if size is not None:
+            break
+    if size is None:
+        return None
+    out, move = json.loads(canonical(building)), grid.moved(size)
+    for (template, room, _), (_, new, _) in zip(every, _weighted_rooms(out)):
+        if (template, room.get('id')) in apart:
+            continue
+        x, z, w, d = room['rect']
+        left, top = move(0, x), move(1, z)
+        new['rect'][:4] = [left, top, move(0, x + w) - left, move(1, z + d) - top]
     diag=out.setdefault('meta',{}).setdefault('acs_stage_diagnostics',[])
-    diag.append({'code':'WAREHOUSE_SOFT_AREA_FIT','before_m2':round(before,4),'after_m2':round(after,4),
-                 'target_m2':float(target),'hard_minima_m2':round(hard,4),
+    diag.append({'code':'WAREHOUSE_SOFT_AREA_FIT','before_m2':round(before,4),'after_m2':round(_area(_weighted_rooms(out)),4),
+                 'target_m2':target,'hard_minima_m2':round(hard,4),
                  'requirement_ids':sorted({i for ids in source_ids.values() for i in ids if isinstance(i,str)})})
     return out
+
+
+def _passages(rooms):
+    """[(axis, lo, hi)] of the open strips wide enough to walk through between two rooms of one
+    storey that face each other with nothing between."""
+    out = []
+    for t, a, _ in rooms:
+        for u, b, _ in rooms:
+            if t != u or a is b:
+                continue
+            for axis in (0, 1):
+                lo, hi = a['rect'][axis] + a['rect'][axis + 2], b['rect'][axis]
+                along = max(a['rect'][1 - axis], b['rect'][1 - axis]), min(a['rect'][1 - axis] + a['rect'][3 - axis],
+                                                                           b['rect'][1 - axis] + b['rect'][3 - axis])
+                if hi - lo >= WP.SLOT_M - 1e-6 and along[1] - along[0] > SNAP_M and not any(
+                        v == t and min(c['rect'][axis] + c['rect'][axis + 2], hi) - max(c['rect'][axis], lo) > SNAP_M
+                        and min(c['rect'][1 - axis] + c['rect'][3 - axis], along[1]) - max(c['rect'][1 - axis], along[0]) > SNAP_M
+                        for v, c, _ in rooms):
+                    out.append((axis, lo, hi))
+    return out
+
+
+def _spans(docked, setbacks, court, short, share, wall=0):
+    """[(axis, lo, hi, least, most, what)] the building has to hold, by the planner's own lines:
+    'dock', the wall a zone's dock doors need at their least spacing (``short`` doors more on one
+    dock wall: the longest, or the ``wall``-th after it), and 'land', the length between the
+    stated setbacks, and behind a truck court ``court`` deep before every dock wall. ``share``:
+    how much of the land the planner left free round the building stays free."""
+    from acs_plot_rules import wall_half
+    site, main = WP._site(docked), WP._main(docked)
+    box = WP.footprint_of(docked, main)
+    if site is None or box is None:
+        return []
+    out, half = [], wall_half(docked)
+    rooms = WP._rooms(docked, WP.ground_template(docked))
+    walls = [(r, d['edge'], d['count']) for r in main if any(r is g for g in rooms) for d in r.get('docks') or []
+             if isinstance(d, dict) and d.get('edge') in WP.EDGES and type(d.get('count')) is int]
+    walls.sort(key=lambda w: (w[0]['rect'][2 if w[1] in 'NS' else 3], w[1]), reverse=True)
+    for k, (room, edge, count) in enumerate(walls):
+        axis = 0 if edge in 'NS' else 1
+        run = WP._longest_run(room, rooms, edge)
+        if run:
+            out.append((axis, room['rect'][axis] + run[0], room['rect'][axis] + run[1],
+                        (count + (short if k == wall else 0)) * WP.DOCK_PITCH_MIN + 1e-6, None, 'dock'))
+    faces = [(r, edge, court) for r, edge, _ in walls]
+    faces += [(r, d['edge'], min(court, WP.ARTICULATED_TRUCK_M)) for r, d in WP.outside_vehicle_doors(rooms)
+              if any(r is m for m in main)]
+    for axis, (low_edge, high_edge, size) in enumerate((('W', 'E', site['w']), ('N', 'S', site['d']))):
+        first, last = box[axis], box[axis + 2]
+        # A building drawn to the edge of its land by its lines may stay there; past it, never.
+        free = [setbacks[e] + half if e in setbacks else max(0.0, min(half, at))
+                for e, at in ((low_edge, first), (high_edge, size - last))]
+        lows = [(first, free[0])] + [(r['rect'][axis], deep) for r, e, deep in faces if e == low_edge and deep]
+        highs = [(last, free[1])] + [(r['rect'][axis] + r['rect'][axis + 2], deep) for r, e, deep in faces if e == high_edge and deep]
+        for lo, before in lows:
+            for hi, after in highs:
+                most = size - before - after
+                if hi - lo > 1e-6:
+                    out.append((axis, lo, hi, None, most - share * max(0.0, most - (hi - lo)), 'land'))
+    return out
+
+
+def _stairs(plan, building):
+    """[(axis, lo, hi, least, None, 'stair')] for the stair rooms of ``plan`` too small for the
+    stair the review draws in them (acs_life_safety.stair_review), by ``building``'s lines."""
+    import acs_life_safety as LS
+    out, wall = [], LS._wall_t(plan)
+    for found in LS.stair_review(plan)[0]:
+        if found.get('code') != 'STAIR_ROOM_SHORT':
+            continue
+        template, rid = found['room_ref']
+        room = next((r for r in building['floors'][template]['rooms'] if r.get('id') == rid), None)
+        if room is None:
+            continue
+        x, z, w, d = room['rect']
+        long_side = 0 if w >= d else 1
+        for axis, need, clear in ((long_side, found['need_m'][0], found['clear_m'][0]),
+                                  (1 - long_side, found['need_m'][1], found['clear_m'][1])):
+            if need > clear + 1e-3:
+                out.append((axis, (x, z)[axis], (x, z)[axis] + (w, d)[axis], need + wall + 2e-3, None, 'stair'))
+    return out
+
+
+def fit_to_land(building, requirements, target, intents=(), setbacks=None, court=0.0, truck=0.0, brief=None, margins=None):
+    """(plan, why): ``building`` as one building at its stated area (``target``, or None), on
+    its land between the stated ``setbacks``, with a truck court ``court`` deep before its dock
+    walls (at least ``truck``, one truck's length, where the full court does not fit), the stated
+    docks on its walls and stairs long enough for its storeys; ``why``: what the new sizes are for,
+    [] when the rooms stay as they are. Where the land cannot hold all of it, what is stated comes
+    first: the area, then the docks; the planning notes and the review say the rest."""
+    every = _weighted_rooms(building)
+    if not every or any(not WP._rect(r) for _, r, _ in every):
+        return building, []
+    target = float(target) if _num(target) and target > 0 else None
+    before, own_site = _area(every), WP.site_is_building(requirements)
+    setbacks = {} if own_site else dict(setbacks or {})
+    asked, main = WP.dock_target(requirements)[0], {id(r) for r in WP._main(building)}
+    keep = [(t, r.get('id')) for t, r, _ in every if id(r) not in main]
+    docked = WP.layout_docks(building, requirements, intents, brief)[0]
+    short = max(0, asked - WP.dock_doors(docked)) if asked and WP.ground_template(building) else 0
+    stairs = _stairs(building, building)
+
+    def fits(total, rows):
+        some, out = list(stairs), None
+        for _ in range(3):
+            out = fit_soft_area(building, requirements, total, rows + some, keep)
+            more = _stairs(out, building) if out is not None else []
+            if not more:
+                break
+            some = [s for s in some if all(s[:3] != m[:3] for m in more)] + more
+        return out
+
+    def why(plan):
+        """What the customer is told the new sizes are for."""
+        if plan is building:
+            return []
+        now, out = _area(_weighted_rooms(plan)), []
+        if target is not None and abs(now - target) <= 0.005 * target < abs(before - target):
+            out.append('تبلغ مساحة المبنى %s م² المطلوبة' % WP._fmt(target))
+        if short and WP.dock_doors(WP.layout_docks(plan, requirements, intents, brief)[0]) >= asked:
+            out.append('تتسع واجهات الأرصفة لأبوابها المطلوبة (%d)' % asked)
+        if stairs and not _stairs(plan, plan):
+            out.append('يتسع بيت الدرج لدرجات الدور كاملة')
+        if target is not None and abs(now - target) > 0.005 * target:
+            WP.disclose(plan, ['تنبيه: مساحة المبنى المطلوبة %s م²، والمرسوم %s م²؛ لا تتسع الأرض لها مع بقية المطلوب. '
+                               'وسّع الأرض أو عدّل المساحة أو أضف دورًا.' % (WP._fmt(target), WP._fmt(now))])
+        return out or ['يبقى المبنى متصلًا داخل حدود الأرض']
+
+    box = WP.footprint_of(building, WP._main(building))
+    if WP._site(building) is None or box is None or own_site:
+        rows = []
+        if own_site and box:                     # the site is the building itself: its outline stays
+            rows = [(axis, box[axis], box[axis + 2], box[axis + 2] - box[axis] - 1e-9, box[axis + 2] - box[axis] + 1e-9, 'land')
+                    for axis in (0, 1)]
+        fitted = fits(target, rows) or fits(None, rows) or fit_soft_area(building, requirements, target) or building
+        return fitted, why(fitted)
+    docks = any(r.get('docks') for _, r, _ in _weighted_rooms(docked))
+    courts = sorted({court, (court + truck) / 2, truck}, reverse=True) if docks and court > 0 else []
+    # What the brief states (its area, its docks) comes first, and takes of the land left free
+    # round the building no more than it needs. The planner's own area is its proposal: kept
+    # inside its own outline, or made smaller where a truck's length or a stated setback asks
+    # for the land. The doors still short go to one dock wall, each in its turn: the longest may
+    # stand on the line of a washroom behind it, which stays as it is.
+    walls = len({(r.get('id'), d['edge']) for r in WP._rooms(docked, WP.ground_template(docked)) for d in r.get('docks') or []})
+    places, tries = ([[(short, k) for k in range(walls)]] if short else []) + [[(0, 0)]], []
+    for some in places:
+        for share in (1.0, 0.5, 0.0) if target or some[0][0] else (1.0,):
+            for more in some:
+                tries += [(target or before, depth, share, more) for depth in courts or (0,)]
+                tries += [] if target else [(None, depth, share, more) for depth in courts[-1:]]
+    tries += [(target, 0, 0.0 if target else 1.0, more) for some in places for more in some]
+    kept, stacked = None, WP.overlaid(building)
+    for total, depth, share, more in dict.fromkeys(tries):
+        fitted = fits(total, _spans(docked, setbacks, depth, more[0], share, more[1]))
+        if fitted is None:
+            continue
+        placed = WP.place_for_truck_court(WP.layout_docks(fitted, requirements, intents, brief)[0],
+                                          requirements, setbacks, court or None, margins)[0]
+        if WP.overlaid(placed) <= stacked:
+            return fitted, why(fitted)
+        kept = kept or fitted
+    if kept is None:                             # the land cannot hold it all: the area alone
+        land = [row for row in _spans(docked, {}, 0, 0, 0.0) if row[5] == 'land']
+        kept = fits(target, land) or fit_soft_area(building, requirements, target, land, keep) or fits(None, land) or building
+    return kept, why(kept)

@@ -22,6 +22,7 @@ import acs_plan_chunks as PC
 import acs_understand as U
 import acs_workspace_service as S
 import warehouse_planning as WP
+from acs_brief_check import setbacks as measured_setbacks, stated_setbacks
 from acs_plan_overlap_repair import POSITION_REPAIR_SYSTEM, repair_overlap
 from acs_plan_review import PlanWorkspace, _geometry
 from acs_plan_scorecard import measure_plan
@@ -220,17 +221,17 @@ class TruckCourt(unittest.TestCase):
         tight['site']['d'] = 80  # 68 m of building leaves 12 m
         # QA 2026-12-08 (FE-3): this building used to stay on the north boundary, its
         # dock doors on the plot line with no court at all, and the review only noted
-        # it. It now takes the deepest court the plot allows (12 m); that is shorter
+        # it. It now takes the deepest court the plot allows (11.85 m); that is shorter
         # than one truck, so the truck stands outside the plot: on stated land that
         # blocks approval.
         out, notes = WP.place_for_truck_court(tight, [])
-        self.assertEqual(rooms(out)['receiving']['rect'][1], 12.0)
+        self.assertAlmostEqual(rooms(out)['receiving']['rect'][1], 11.85, places=6)    # the back wall whole on the land
         self.assertIn('أعمق ما تسمح به الأرض', notes[0])
         self.assertTrue(out['meta']['acs_stage_diagnostics'][-1]['court_short'])
         land = [req('site_width_m', 80), req('site_depth_m', 80)]
         self.assertEqual([(f['code'], f['severity']) for f in WP.blocking_findings(out, None, land) if f['topic'] == 'dock'],
                          [('WAREHOUSE_TRUCKS_OUTSIDE_PLOT', 'error')])
-        self.assertIn('تبقى 12 م فقط داخل الأرض', WP.blocking_findings(out, None, land)[0]['message'])
+        self.assertIn('تبقى 11.8 م فقط داخل الأرض', WP.blocking_findings(out, None, land)[0]['message'])
         self.assertNotIn('WAREHOUSE_TRUCK_COURT_SHALLOW', codes(WP.check(out, [])))
         self.assertNotIn('WAREHOUSE_TRUCKS_OUTSIDE_PLOT', codes(WP.blocking_findings(tight, None, [req('building_depth_m', 80)])))
 
@@ -358,23 +359,27 @@ class TrucksAndSetbacks(unittest.TestCase):
 
     def test_stated_setbacks_are_read_by_side_from_the_street(self):
         rows = [setback_row('front', 6), setback_row('sides', 3), setback_row('back', 3), setback_row('N', 4)]
-        self.assertEqual(WP.side_setbacks(rows, 'W'), {'W': 6.0, 'N': 4.0, 'S': 3.0, 'E': 3.0})
-        self.assertEqual(WP.side_setbacks(rows, None), {'N': 4.0})      # front/back unread without a street
-        self.assertEqual(WP.side_setbacks([setback_row('all', 2)], None), dict.fromkeys(WP.EDGES, 2.0))
+        # One owner for the brief's setbacks, the review's own (acs_brief_check.stated_setbacks).
+        self.assertFalse(hasattr(WP, 'side_setbacks'))
+        self.assertEqual(stated_setbacks({}, 'الشارع من الغرب', rows), {'W': 6.0, 'N': 4.0, 'S': 3.0, 'E': 3.0})
+        self.assertEqual(stated_setbacks({}, '', rows), {'N': 4.0})     # front/back unread without a street
+        self.assertEqual(stated_setbacks({}, '', [setback_row('all', 2)]), dict.fromkeys(WP.EDGES, 2.0))
 
     def test_the_building_keeps_the_stated_setbacks_and_the_full_court(self):
         b = model(site=(100, 120), rooms=[('receiving', [0, 0, 40, 18]), ('storage', [0, 18, 60, 50]),
                                           ('office', [0, 68, 20, 10])])
         docked, _ = WP.layout_docks(b, [], [{'template': 'ground', 'room': 'receiving', 'edge': 'N', 'count': 4}])
-        setbacks = WP.side_setbacks([setback_row('front', 6), setback_row('sides', 3), setback_row('back', 3)], 'W')
+        setbacks = stated_setbacks({}, 'الشارع من الغرب', [setback_row('front', 6), setback_row('sides', 3), setback_row('back', 3)])
         out, notes = WP.place_for_truck_court(docked, [], setbacks, 35.0)
-        self.assertEqual(rooms(out)['receiving']['rect'][:2], [6.0, 35.0])   # 6 m from the street, 35 m court
+        # 6 m from the street to the outer face of the wall, as the review measures it; a 35 m court.
+        self.assertEqual(rooms(out)['receiving']['rect'][:2], [6.15, 35.0])
+        self.assertAlmostEqual(measured_setbacks(out)['W'], 6.0, places=6)
         self.assertEqual(rooms(out)['office']['rect'][1] + 10, 113.0)       # 7 m from the back boundary
         self.assertIn('تبقى الارتدادات المذكورة في الوصف', notes[0])
         self.assertIn('ساحة شاحنات بعمق 35 م', notes[0])
         diag = out['meta']['acs_stage_diagnostics'][-1]
         self.assertEqual((diag['code'], diag['shift_m'], diag['court_short']),
-                         ('WAREHOUSE_TRUCK_COURT_PLACEMENT', [6.0, 35.0], False))
+                         ('WAREHOUSE_TRUCK_COURT_PLACEMENT', [6.15, 35.0], False))
         land = [req('site_width_m', 100), req('site_depth_m', 120)]
         self.assertNotIn('WAREHOUSE_TRUCKS_OUTSIDE_PLOT', codes(WP.blocking_findings(out, None, land)))
         self.assertNotIn('WAREHOUSE_TRUCK_COURT_SHALLOW', codes(WP.check(out, land)))

@@ -582,6 +582,16 @@ def _dock_intents(value):
     return out[:4]
 
 
+def _truck_doors(value):
+    """At most four ``{edge, width}`` doors on grade a truck drives in by; anything else is dropped."""
+    out = []
+    for item in value if isinstance(value, list) else []:
+        if isinstance(item, dict) and item.get("edge") in ("N", "S", "E", "W"):
+            width = _num(item.get("width"))
+            out.append(dict({"edge": item["edge"]}, **({"width": width} if width and 2.4 <= width <= 12 else {})))
+    return out[:4]
+
+
 def validate_chunk(chunk, payload):
     """يتحقّق من مخرج شريحة واحدة **وحدها**، بلا معرفة ببقيّة الشرائح.
 
@@ -645,6 +655,9 @@ def validate_chunk(chunk, payload):
         docks = _dock_intents(r.get("docks")) if out["role"].lower() in DOCK_INTENT_ROLES else []
         if docks:
             out["docks"] = docks
+        doors = _truck_doors(r.get("truck_doors"))
+        if doors:
+            out["truck_doors"] = doors
         got[rid] = out
     for zid in want:
         if zid not in got:

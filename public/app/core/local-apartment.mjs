@@ -1149,7 +1149,7 @@ function ask(message,missing,extra={}) {
 // [{side, metres}] in order; side: front, back, sides (read from the street), N, E, S, W or all.
 const setbackAround={N:['E','W'],S:['E','W'],E:['N','S'],W:['N','S']};
 // {edge: metres} of stated setbacks, front / back / sides read from the street side; a side
-// stated twice keeps the larger (warehouse_planning.side_setbacks).
+// stated twice keeps the largest (acs_brief_check.stated_setbacks).
 function setbackEdges(rows,street) {
   const out={};
   for(const {side,metres} of rows||[]) {

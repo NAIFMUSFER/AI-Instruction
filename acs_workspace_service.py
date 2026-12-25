@@ -1470,11 +1470,8 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
         import warehouse_planning as WP
         truck = WP.trucks(brief)
         street = WP.street_side(brief)
-        setback_rows = [r for r in requirements if isinstance(r, dict) and r.get('metric') == 'stated_setback_m']
-        if not setback_rows:
-            import acs_brief_check as BRIEF_CHECK
-            setback_rows = [r for r in BRIEF_CHECK.extract(brief) if r.get('metric') == 'stated_setback_m']
-        setbacks = WP.side_setbacks(setback_rows, street)
+        import acs_brief_check as BRIEF_CHECK
+        setbacks = BRIEF_CHECK.stated_setbacks({}, brief, requirements)
         prompt += stated_sizes_text(requirements)
         prompt += ("\nساحة الشاحنات: الشاحنة التصميمية " + truck['name'] + "؛ اترك أمام كل واجهة أرصفة ساحة داخل الأرض "
                    "بعمق " + WP._fmt(truck['court']) + " م، ولا تضع الأرصفة على حد الأرض أو على خط الشارع.")
@@ -1610,28 +1607,27 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 # Dock intents leave the rooms while their rectangles are fitted and
                 # repaired position-only; they return as exact dock groups below.
                 result['building'], dock_intents = WP.stash_dock_intents(result['building'])
-            if warehouse and target is not None:
-                from warehouse_program_feasibility import generated_indoor_area
-                from warehouse_soft_area_fit import fit_soft_area
-                generated=generated_indoor_area(result['building'])
-                if generated is not None and generated > target + EPS:
-                    # Provider room rectangles are proposals, not hard requirements.
-                    # Fit only their soft area budget deterministically; confirmed
-                    # role minima remain hard and fail structured when infeasible.
-                    result['building'] = fit_soft_area(result['building'], requirements, target)
             from acs_plan_overlap_repair import repair_overlap
             import acs_self_heal as SH
             # FB-35 (D1-65): every room the overlap repair moves is a row of the record.
             overlapping = copy.deepcopy(result["building"])
             result["building"] = SH.record("overlap", overlapping, repair_overlap(result["building"], prompt, budget))
             if warehouse:
-                # Free, deterministic and disclosed: exact dock doors on the dock
-                # zones' exterior walls, then one shift that keeps a truck court.
-                result['building'], notes = WP.layout_docks(result['building'], requirements, dock_intents)
+                # Free, deterministic and disclosed. The planner's rectangles are a proposal, not
+                # hard requirements: the rooms are fitted together to the stated area and to the
+                # land, as one building (confirmed role minima remain hard and fail structured when
+                # infeasible); then exact dock doors on the dock zones' exterior walls, and one
+                # shift that keeps a truck court and the setbacks.
+                from warehouse_soft_area_fit import fit_to_land
+                margins = WP.drawn_margins(result['building'], brief, setbacks)
+                result['building'], resized = fit_to_land(result['building'], requirements, target, dock_intents,
+                                                          setbacks, truck['court'], truck['length'], brief, margins)
+                result['building'], notes = WP.layout_docks(result['building'], requirements, dock_intents, brief)
                 unshifted = copy.deepcopy(result['building'])
-                result['building'], moved = WP.place_for_truck_court(result['building'], requirements,
-                                                                     setbacks, truck['court'])
+                result['building'], moved = WP.place_for_truck_court(result['building'], requirements, setbacks,
+                                                                     truck['court'], margins, resized)
                 result['building'] = SH.record("truck_court", unshifted, result['building'])
+                moved += WP.margins_note(result['building'], brief, setbacks)
                 # QA 2026-12-08 (FE-4): personnel exits, room doors and windows.
                 result['building'], opened = WP.place_openings(result['building'])
                 WP.disclose(result['building'], notes + moved + opened)
