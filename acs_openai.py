@@ -5,8 +5,11 @@ Anthropic path after a definite refusal to start. Never replay a paid stream.
 """
 from __future__ import annotations
 
+from collections import deque
 import json
 import os
+import re
+import threading
 import time
 from dataclasses import dataclass
 
@@ -44,6 +47,78 @@ class Interrupted(Exception):
     """Outcome unknown. Never launch a second paid generation."""
 
 
+# Answered before a reply starts, so nothing ran and nothing is paid: the request itself, the
+# key, the credit, the size, the rate, and a service with no room for it (503, 529). One list
+# for both services (acs_anthropic_text adds its own 403). A 403 here may be this service
+# declining the words themselves, which are then not sent to another one; 500, 502 and 504 may
+# come after the work was done.
+REFUSED = frozenset({400, 401, 402, 404, 413, 429, 503, 529})
+# What only the owner can put right (our key, our credit), told at once; a service that is
+# full passes by itself and is told only when it goes on.
+OWNERS = frozenset({401, 402, 403})
+FULL = frozenset({429, 503, 529})
+FULL_TIMES, FULL_WINDOW_S = 5, 600
+ALERTS = {"openai": ("TEXT_SERVICE_REFUSED", "TEXT_SERVICE_FULL"),
+          "anthropic": ("DESIGNER_NOT_CONFIGURED", None)}
+_FULL = {}
+_FULL_LOCK = threading.Lock()
+
+
+def heard(provider, status, kind="", now=None):
+    """The owner's alert for a refusal, raised in the server's own process, which /health reads.
+    Returns its code, or None. A worker process hands the refusal on (acs_workspace_progress)."""
+    owners, full = ALERTS.get(provider, (None, None))
+    if status == 402 and provider == "anthropic":
+        owners = "DESIGNER_PROVIDER_CREDIT"
+    now = time.monotonic() if now is None else now
+    code = owners if status in OWNERS or kind == "insufficient_quota" else None
+    if code is None and status in FULL and full:
+        with _FULL_LOCK:
+            times = _FULL.setdefault(provider, deque(maxlen=FULL_TIMES))
+            times.append(now)
+            if len(times) == FULL_TIMES and now - times[0] <= FULL_WINDOW_S:
+                code = full
+    if code:
+        import acs_logging
+        acs_logging.LOG.error("text_service_refused", status=status, error_code=code)
+        acs_logging.alert(code)
+    return code
+
+
+def _kind(response):
+    """The service's own name for a refusal, never its message."""
+    try:
+        name = str(json.loads(response.read())["error"]["type"])
+    except Exception:                               # noqa: BLE001 - the status alone is enough
+        return ""
+    return name if re.fullmatch(r"[a-z_]{1,40}", name) else ""
+
+
+def started(response, provider, refused=REFUSED):
+    """Nothing when the reply has started; else what its status says: refused, so the other
+    service may be asked, or an unknown outcome, never asked again."""
+    status = response.status_code
+    if status == 200:
+        return
+    kind = _kind(response) if status in refused | OWNERS else ""
+    if status in OWNERS | FULL or kind == "insufficient_quota":
+        try:
+            import acs_workspace_progress as PROGRESS
+            if not PROGRESS.refused(provider, status, kind):
+                heard(provider, status, kind)
+        except Exception:                           # noqa: BLE001 - an alert never changes the outcome
+            pass
+    if status in refused:
+        raise Unavailable(("http_%d %s" % (status, kind)).strip())
+    raise Interrupted()
+
+
+def json_object(text):
+    """The JSON object in a reply that may put a fence or a word around it."""
+    start, end = text.find("{"), text.rfind("}")
+    return text[start:end + 1] if 0 <= start < end else text.strip()
+
+
 @dataclass(frozen=True)
 class Result:
     text: str
@@ -78,11 +153,7 @@ def encode(obj):
 
 
 def _read(response, deadline):
-    status = response.status_code
-    if status in (401, 402, 404, 429):
-        raise Unavailable("http_%d" % status)
-    if status != 200:
-        raise Interrupted()
+    started(response, PROVIDER)
     size = 0
     for line in response.iter_lines():
         size += len(line)
@@ -106,7 +177,7 @@ def _read(response, deadline):
         parts = [part for item in data["output"] if item.get("type") == "message" for part in item["content"]]
         if any(p.get("type") == "refusal" for p in parts):
             return Result("", given, used, "refusal")
-        text = "".join(p["text"] for p in parts if p.get("type") == "output_text").strip()
+        text = json_object("".join(p["text"] for p in parts if p.get("type") == "output_text"))
         return Result(text, given, used, "end_turn" if text else "empty")
     raise Interrupted()
 
@@ -139,6 +210,7 @@ def text_request(system, prompt, limit, timeout, tel, bill):
     try:
         answer = respond(body, timeout)
     except Interrupted:
+        tel["outcome_uncertain"] = True
         raise E.AcsApiError(E.ACS_UPSTREAM_UNAVAILABLE, retryable=False,
                             upstream={"provider": "openai", "outcome_uncertain": True}) from None
     if isinstance(tel.get("_billed"), dict):

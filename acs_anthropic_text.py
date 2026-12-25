@@ -9,12 +9,11 @@ conversation, no redirects, and never a second paid try of the same request.
 from __future__ import annotations
 
 import json
-import re
 import time
 
 import acs_agent_designer as D
 from acs_openai import (DESIGN_LIMIT_CENTS, DESIGN_LIMIT_MICRO_USD, DESIGN_OUTPUT_TOKENS,  # noqa: F401
-                        DESIGN_TIMEOUT_S, Interrupted, Unavailable, encode)
+                        DESIGN_TIMEOUT_S, Interrupted, REFUSED, Unavailable, encode, json_object, started)
 from acs_openai import Result as _Result
 
 PROVIDER = "anthropic"
@@ -29,9 +28,7 @@ EFFORT = {True: "high", False: "medium"}
 MAX_BYTES = 16_000_000
 _STOPS = {"end_turn": "end_turn", "stop_sequence": "end_turn", "max_tokens": "max_tokens",
           "model_context_window_exceeded": "max_tokens", "refusal": "refusal"}
-# Refused before anything ran, so nothing is paid: the request itself, the key, the
-# credit (a 400 or 402), the size, the rate, and a service with no room for it.
-_REFUSED = frozenset({400, 401, 402, 403, 404, 413, 429, 529})
+_REFUSED = REFUSED | {403}       # 403 here is the key's own permission, never the words sent
 
 
 class Result(_Result):
@@ -64,12 +61,6 @@ def payload(instructions, prompt, limit, *, design=False):
     return obj
 
 
-def _object(text):
-    """The JSON object in a reply that may put a fence or a word around it."""
-    start, end = text.find("{"), text.rfind("}")
-    return text[start:end + 1] if 0 <= start < end else text.strip()
-
-
 def _tokens(usage, *names):
     out = 0
     for name in names:
@@ -82,20 +73,8 @@ def _tokens(usage, *names):
     return out
 
 
-def _kind(response):
-    """The service's own name for a refusal, never its message."""
-    try:
-        name = str(json.loads(response.read())["error"]["type"])
-    except Exception:                               # noqa: BLE001 - the status alone is enough
-        return ""
-    return name if re.fullmatch(r"[a-z_]{1,40}", name) else ""
-
-
 def _read(response, deadline):
-    if response.status_code in _REFUSED:
-        raise Unavailable(("http_%d %s" % (response.status_code, _kind(response))).strip())
-    if response.status_code != 200:
-        raise Interrupted()
+    started(response, PROVIDER, _REFUSED)
     size, given, used, stop, parts = 0, 0, 0, None, []
     for line in response.iter_lines():
         size += len(line)
@@ -123,7 +102,7 @@ def _read(response, deadline):
     if given <= 0 or stop not in _STOPS:
         raise Interrupted()
     stop = _STOPS[stop]
-    text = _object("".join(parts)) if stop == "end_turn" else ""
+    text = json_object("".join(parts)) if stop == "end_turn" else ""
     return Result(text, given, used, stop if text or stop != "end_turn" else "empty")
 
 
