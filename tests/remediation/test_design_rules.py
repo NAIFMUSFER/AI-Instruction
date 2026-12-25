@@ -19,6 +19,7 @@ import ast
 import copy
 import importlib
 import os
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -29,9 +30,17 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 os.environ.setdefault("ACS_ENV", "test")
 
+import acs_agent_designer as D  # noqa: E402
+import acs_design_rules as R  # noqa: E402
+import acs_dwelling_zoning as DZ  # noqa: E402
 import acs_geometry_contract as GC  # noqa: E402
+import acs_life_safety as LS  # noqa: E402
+import acs_openai_design as OD  # noqa: E402
+import acs_programs as P  # noqa: E402
+import acs_residential_access as RA  # noqa: E402
 import acs_type_review as TR  # noqa: E402
 import acs_typology_common as C  # noqa: E402
+import role_words as RW  # noqa: E402
 import typology_fixtures as F  # noqa: E402
 import warehouse_planning as WP  # noqa: E402
 
@@ -150,6 +159,182 @@ class OneListOfRoomWords(unittest.TestCase):
                     words = {e.value for e in node.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)}
                     copies += [(path.name, node.lineno, sorted(words & g)) for g in pairs if len(words & g) > 1]
         self.assertEqual(copies, [], "use acs_geometry_contract.every_word or read_role")
+
+
+
+# What each kind of building is reviewed by, beside its own pack: the modules whose source names the words.
+HOME = ("acs_dwelling_zoning", "acs_residential_access", "acs_life_safety")
+STORE = ("warehouse_planning", "acs_life_safety", "acs_plan_integrity")
+KINDS = {"villa": HOME, "apartment": HOME, "residential": HOME,
+         "warehouse": STORE, "factory": STORE, "industrial": STORE, "logistics": STORE,
+         "restaurant": ("acs_life_safety",), "event_hall": ("acs_life_safety",), "auto_workshop": ("acs_life_safety",),
+         **{name: ("acs_typology_" + name, "acs_typology_common", "acs_life_safety") for name in PACKS},
+         "hospital": ("acs_healthcare_program", "acs_life_safety")}
+# Compared by the same checks and no room: the words of a building's type, of a wall and of a flight.
+NOT_ROOMS = (LS.RESIDENTIAL | LS.SINGLE_DWELLING_WORDS | LS._MANY_DWELLING_WORDS | RA._OTHER_USE_TYPES
+             | {"glass", "both", "up", "down", "none"})
+BRIEFS = {"villa": "فيلا سكنية من دورين", "apartment": "عمارة شقق من أربعة أدوار", "office": "مبنى مكاتب من أربعة أدوار",
+          "retail": "مركز تجاري من دور واحد", "school": "مدرسة بنات من دورين فيها 12 فصل", "mosque": "مسجد في الرياض",
+          "hotel": "فندق من خمسة أدوار", "warehouse": "مستودع مع أربعة أرصفة تحميل", "factory": "مصنع تغليف",
+          "auto_workshop": "ورشة سيارات", "restaurant": "مطعم من دور واحد"}
+
+
+def told_words(kind):
+    """The words the designer of this kind is told, with the uses a home's checks read from a room's name."""
+    told = set(R.roles(kind))
+    if R.family(kind) == "home":
+        for role, name in R.HOME_NAMES:
+            room = {"id": "r", "role": role, "name": name}
+            told |= {word for word, read in (("master_bedroom", DZ.is_master), ("women_majlis", DZ.is_women_majlis),
+                                             ("muqallat", DZ.is_muqallat)) if read(room)}
+            if DZ.is_circulation(room) and DZ.is_guest_named(room):
+                told.add("guest_lobby")
+    return told
+
+
+def not_told(kind, told):
+    """What a check of ``kind`` compares or counts and the designer is not told."""
+    out = []
+    for name in KINDS[kind]:
+        module = importlib.import_module(name)
+        out += [(name, line, sorted(group)) for line, group in RW.compared(module)
+                if not group & told and not group <= NOT_ROOMS]
+        if name.startswith("acs_typology_") and name != "acs_typology_common":
+            out += [(name, "tables", [word]) for word in RW.tables(module) - told]
+    return out
+
+
+class TheDesignerIsTold(unittest.TestCase):
+    """acs_design_rules.text: the words and the numbers of the review, in the request itself."""
+
+    def test_every_word_a_check_compares_is_told(self):
+        for kind in KINDS:
+            with self.subTest(kind=kind):
+                self.assertEqual(not_told(kind, told_words(kind) | {"other"}), [])
+                text = R.text(BRIEFS[kind]) if kind in BRIEFS else ""
+                for word in R.roles(kind) if text else ():
+                    self.assertRegex(text, r"(?<![a-z_])%s(?![a-z_])" % word)
+
+    def test_a_word_left_out_is_caught(self):
+        """The test above can fail, for every kind of building."""
+        for kind, words in (("school", {"courtyard", "playground", "yard"}), ("villa", {"majlis", "women_majlis"}), ("villa", {"kitchen"}),
+                            ("warehouse", {"qc"}), ("warehouse", {"picking", "shipping"}), ("factory", {"production",
+                            "assembly", "workshop"}), ("office", {"open_office"}), ("hotel", {"guest_room"}),
+                            ("restaurant", {"elevator"})):
+            with self.subTest(kind=kind, words=words):
+                self.assertTrue(not_told(kind, (told_words(kind) | {"other"}) - words))
+
+    def test_the_pupils_yard_is_told_as_the_room_the_check_counts(self):
+        text = R.text(BRIEFS["school"])
+        self.assertIn("courtyard or playground", text)
+        self.assertIn("فناء 900 م²", text)              # 12 classes of 30, 2.5 m2 a pupil
+        school = pack("school")
+        building = F.school()
+        for floor in building["floors"].values():
+            floor["rooms"] = [r for r in floor["rooms"] if r["role"] not in ("courtyard", "playground")]
+        told = {role: [c for c in codes(school.check(dict(building, floors={
+            **building["floors"], "yard": {"rooms": [{"id": "y", "name": "فناء", "role": role, "rect": [0, 200, 20, 5],
+                                                      "doors": [], "windows": []}]}},
+            levels=building["levels"] + [{"id": "Y", "index": 0, "name": "فناء", "template": "yard"}]), {}))
+            if c[0] == "SCHOOL_YARD_SMALL"] for role in ("courtyard", "playground")}
+        self.assertTrue(all(told.values()), told)
+
+    def test_the_sizes_told_are_never_under_the_tables(self):
+        for name in PACKS:
+            text = R.text(BRIEFS[name])
+            sizes = dict()
+            for part in text.split("Least size", 1)[1].split(": ", 1)[1].split(".\nOther roles")[0].split("; "):
+                names, size = part.rsplit(" ", 1)
+                for word in names.split(", "):
+                    sizes[word.strip("*")] = [float(v) for v in size.split("/")] + [word.endswith("*")]
+            for role, row in pack(name).ROOM_TABLE.items():
+                if not row["min_area_m2"]:
+                    continue
+                area, width, outside = sizes[role]
+                with self.subTest(pack=name, role=role):
+                    self.assertTrue(0 <= area - row["min_area_m2"] < 0.011)
+                    self.assertTrue(0 <= width - row["min_width_m"] < 0.011)
+                    self.assertEqual(outside, row["exterior"] == "required")
+
+    def test_a_home_is_told_the_least_sizes_of_its_rooms(self):
+        text = R.text(BRIEFS["villa"])
+        for row in RA._MINIMUM_TABLE["rooms"]:
+            size = "%s/%g" % ("%g" % row["min_area_m2"] if row["min_area_m2"] else "-", row["min_width_m"])
+            self.assertTrue(any(re.search(r"\b%s\b[^;]* %s[;.]" % (role, re.escape(size)), text) for role in row["roles"]),
+                            row["key"])
+
+    def test_the_rooms_of_a_home_known_by_name_are_read(self):
+        told = told_words("villa")
+        self.assertLessEqual({"master_bedroom", "women_majlis", "muqallat", "guest_lobby"}, told)
+
+    def test_the_exits_and_the_walk_are_the_packs_own(self):
+        for name in PACKS:
+            text, limits = R.text(BRIEFS[name]), pack(name).EGRESS
+            with self.subTest(pack=name):
+                self.assertIn("%d on the ground floor" % limits["single_exit"][0], text)
+                self.assertEqual("on the first floor" in text, bool(limits["single_exit"][1]))
+                sprinkled, dry = (float(v) for v in re.search(r"at most ([\d.]+) m, ([\d.]+) without", text).groups())
+                self.assertTrue(0 <= limits["travel_m"][1] - sprinkled < 0.11 and 0 <= limits["travel_m"][0] - dry < 0.11)
+                for load in (1, 49, 50, 99, 100, 700):
+                    told = [float(w) for w, least in re.findall(r"([\d.]+) m(?: from (\d+) people)?",
+                            text.split("Corridors are clear ", 1)[1].split("\n")[0]) if load >= int(least or 1)][-1]
+                    self.assertTrue(0 <= told - limits["corridor_m"](load) < 0.011, (load, told))
+
+    def test_every_room_people_are_counted_in_is_told_with_its_count(self):
+        for name in PACKS:
+            said = R.text(BRIEFS[name]).split("People are counted one per ", 1)[1].split(". One exit")[0]
+            groups = {word: float(part.split(" m2 in ")[0]) for part in said.split("; ")
+                      for word in part.split(" m2 in ")[1].split(", ")}
+            self.assertEqual({k: round(v[0], 1 if v[0] >= 2 else 2) for k, v in pack(name).LOADS.items()}, groups)
+
+    def test_a_store_is_told_the_rooms_counted_as_offices_and_production(self):
+        text = R.text(BRIEFS["factory"])
+        said = text.split("People are counted one per ", 1)[1]
+        self.assertTrue(said.startswith("9.3 m2 in offices"))
+        for role in re.findall(r"[a-z_]+", " ".join(re.findall(r"\(([^)]*)\)", said))):
+            room = {"id": "r", "name": "", "role": role, "rect": [0, 0, 31, 30]}
+            self.assertEqual(WP.occupant_load([room]), 100, role)
+        self.assertEqual(WP.occupant_load([{"id": "r", "name": "", "role": "storage", "rect": [0, 0, 31, 30]}]), 20)
+
+    def test_the_truck_court_is_two_trucks_and_a_margin(self):
+        text = R.text(BRIEFS["warehouse"])
+        court, truck, margin, small, least = (float(v) for v in re.search(
+            r"Truck court ([\d.]+) m deep before the docks \(two articulated trucks of ([\d.]+) m plus a margin of "
+            r"([\d.]+) m\); a brief that names only rigid trucks of ([\d.]+) m needs ([\d.]+) m", text).groups())
+        self.assertEqual((court, truck, margin, small),
+                         (WP.TRUCK_COURT_MIN, WP.ARTICULATED_TRUCK_M, WP.COURT_MARGIN_M, WP.RIGID_TRUCK_M))
+        self.assertEqual((court, least), (2 * truck + margin, 2 * small + margin))
+
+    def test_a_car_workshop_is_told_the_rules_it_is_reviewed_by(self):
+        text = R.text(BRIEFS["auto_workshop"])
+        self.assertIn('meta.type is exactly "auto_workshop"', text)
+        self.assertFalse(WP.is_warehouse({"meta": {"type": "auto_workshop"}}))
+        self.assertNotIn("offices and production", text)
+        self.assertNotRegex(text, r"\bassembly\b")        # a hall of people there, not a line of work
+        self.assertIn("workshop", R.roles("auto_workshop"))
+        gathering = re.search(r"where people gather \(([^)]*)\)", text).group(1).split(", ")
+        self.assertTrue(gathering and all(LS.gathers(word) for word in gathering))
+        self.assertNotIn("workshop", gathering)
+
+    def test_the_type_told_is_the_one_the_design_is_checked_as(self):
+        for kind, brief in BRIEFS.items():
+            with self.subTest(kind=kind):
+                self.assertEqual(R.kind_of(brief), kind)
+                self.assertIn('meta.type is exactly "%s"' % kind, R.text(brief))
+                self.assertEqual(P.checked_type(kind), kind)
+        self.assertEqual(R.kind_of("مخزن تبريد"), "warehouse")       # a cold store is checked as a store
+        self.assertNotIn("exactly", R.text("مبنى فيه مطعم وفندق"))      # two uses: the brief decides
+        self.assertNotIn("meta.type", R.text("نادي رياضي"))            # no use ACS knows: none is made up
+
+    def test_both_design_services_are_sent_it_before_the_brief(self):
+        for brief in BRIEFS.values():
+            block = R.text(brief)
+            for sent in (D._task(brief), str(OD.request(brief))):
+                sent = sent.replace("\\n", "\n")
+                self.assertIn(block.split("\n")[1], sent)
+                self.assertLess(sent.index(block.split("\n")[1]), sent.index("<brief>"))
+        # The smallest allowance a villa is asked with still holds it (test_openai_design).
+        self.assertGreaterEqual(OD.request("أريد فيلا من دورين على أرض ٢٠ × ٢٥", max_cents=57)["max_output_tokens"], 8192)
 
 
 if __name__ == "__main__":

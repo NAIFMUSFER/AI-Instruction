@@ -114,6 +114,15 @@ class Exits(unittest.TestCase):
         showroom["doors"][1] = door("S", 3.2, to="corridor")
         self.assertEqual(L.check(building("office", 1, [showroom, store, wc] + stairs)), [])
 
+    def test_a_workshop_is_not_a_shop(self):
+        """«workshop» holds the word «shop»: a 200 m2 workshop with one door was counted as a sales
+        floor full of people and stopped the plan (audit of 25 Dec 2026)."""
+        room = {"id": "work_1", "role": "workshop", "rect": [0, 0, 20, 10], "doors": [door("N", to="outside")]}
+        for role, codes in (("workshop", []), ("auto_workshop", []), ("shop", ["ROOM_EXITS"]), ("coffee_shop", ["ROOM_EXITS"])):
+            with self.subTest(role=role):
+                found = L.check(building("industrial", 1, [dict(room, role=role)]))
+                self.assertEqual([f["code"] for f in found if f["code"] == "ROOM_EXITS"], codes)
+
     def test_parking_is_one_and_a_half_stalls_per_flat(self):
         self.assertEqual((L.apartment_parking(12), L.apartment_parking(20), L.apartment_parking(1)), (18, 30, 2))
 

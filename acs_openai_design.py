@@ -101,8 +101,9 @@ def request(brief, references=None, max_cents=None, doubts=None, to=OA):
              + spec[spec.index("Work in", spec.index("4. Design:")):spec.index("5. Check:")]
              + "Life " + spec[spec.index("safety is not optional:"):spec.index("   Write the final results")])
     schema = spec[spec.index("## ACS building schema"):spec.index("All deliverables go in")]
+    import acs_design_rules
     from acs_brief_frame import as_written, frame, stale_answer
-    prompt = (frame("design", brief, stale_answer(doubts)) + "Return the JSON object for this brief. Owner data follows.\n"
+    prompt = (frame("design", brief, stale_answer(doubts)) + acs_design_rules.text(brief) + "Return the JSON object for this brief. Owner data follows.\n"
               + "<brief>\n" + brief + "\n</brief>\n" + (references or "")
               + (as_written(doubts) if doubts is not None else ""))
     body = to.payload("You are ACS Designer, a Saudi building concept designer. The owner's brief and "

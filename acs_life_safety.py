@@ -76,6 +76,7 @@ SPRINKLER_FRACTION = 1.0 / 3.0
 RESIDENTIAL_TWO_STAIRS_FROM = 3     # storey index: the fourth storey above grade and higher
 PERSON_M2 = 9.3                     # business, gross (IBC 2015 Table 1004.1.2)
 SINGLE_EXIT_MAX = 49                # people a storey may have with one exit (Table 1006.3.2)
+CROWD_PERSON_M2 = 2.79              # a room people gather in (gathers): the count ROOM_EXITS holds
 
 
 # ── where each exit rule's value comes from (readiness FB-10, D1-21) ─────────
@@ -412,9 +413,9 @@ def check(building, sprinklered=True):
                 role = str(room.get("role") or "")
                 if not gathers(role):
                     continue
-                people = _rect(room)[2] * _rect(room)[3] / 2.79
+                people = _rect(room)[2] * _rect(room)[3] / CROWD_PERSON_M2
                 out = _exit_doors(room, roles, rooms)
-                if people > 49 and out < 2:
+                if people > SINGLE_EXIT_MAX and out < 2:
                     add("ROOM_EXITS", level_id, room.get("id"), True,
                         "«%s» تتسع لنحو %d شخصًا وتحتاج بابين إلى الخارج أو إلى ممر، %s."
                         % (said_name(room), int(people),

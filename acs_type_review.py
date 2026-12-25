@@ -210,6 +210,20 @@ def _same_finding(f):
     return (f.get("code"), f.get("template"), f.get("storey"), tuple(ref) if isinstance(ref, (list, tuple)) else None)
 
 
+def pack_options(pack, brief, city=None):
+    """What the pack is asked with, as far as the brief states it: a mosque's city, a school's
+    pupils. The designer is told the program counted from the same (acs_design_rules)."""
+    options = {}
+    if pack == "mosque" and city:
+        options["city"] = city
+    if pack == "school":
+        gender = _school_gender(brief)
+        if gender:
+            options["gender"] = gender
+        options.update(_school_counts(brief))
+    return options
+
+
 def _pack_findings(pack, model, brief, city):
     import acs_typology_common as C
     if pack == "healthcare":
@@ -220,14 +234,7 @@ def _pack_findings(pack, model, brief, city):
             blocking, advisory = HC.check(model, typology if typology in HC.TYPOLOGIES else "clinic")
     else:
         module = __import__(SPEC["pack_modules"][pack])
-        options = {}
-        if pack == "mosque" and city:
-            options["city"] = city
-        if pack == "school":
-            gender = _school_gender(brief)
-            if gender:
-                options["gender"] = gender
-            options.update(_school_counts(brief))
+        options = pack_options(pack, brief, city)
         with C.measured_clear(model):
             blocking, advisory = module.check(model, options)
         blocking = [dict(f) for f in blocking]
