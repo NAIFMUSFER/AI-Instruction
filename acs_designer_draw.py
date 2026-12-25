@@ -1447,7 +1447,7 @@ def item_boxes(floor, room, key):
             x, z = x - w / 2, z - d / 2
         elif rot:
             continue
-        pitch = _f(item.get("pitch"), 0) if key == "stations" else 0
+        pitch = _f(item.get("pitch"), 0) if key in ("stations", "objects") else 0     # a row of them, as the 3D builds it
         count = int(_f(item.get("count"), 1)) if pitch > 0 else 1
         for i in range(max(1, min(count, 60))):
             a, b = (x, z + i * pitch) if item.get("dir") == "z" else (x + i * pitch, z)
