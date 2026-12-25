@@ -2409,8 +2409,6 @@ tests/
            lib/        extract_browser_bundle.js · build_browser_page.js ·
                        run_browser.js · run.js
   security/test_security.py
-tools/  build_visual_browser.py   idempotent re-injection of the visual dev API and
-                                  presentation renderer pass into public/index.html
 ```
 
 `sh tests/phase3/run_all.sh` runs the whole Phase 3 verification; `--browser` adds the real Chromium

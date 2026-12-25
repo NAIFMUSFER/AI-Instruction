@@ -1644,6 +1644,13 @@ class WorkspaceMiddleware:
                         held["reported"] = cents
                         SPEND.report(store, held["hold"], cents, 0, path=held["path"])
                     return
+                if isinstance(event, dict) and isinstance(event.get("refused"), dict):
+                    # A text service refused our key, our credit or our rate: the owner is told.
+                    told = event["refused"]
+                    if type(told.get("status")) is int:
+                        import acs_openai
+                        acs_openai.heard(str(told.get("provider")), told["status"], str(told.get("kind") or ""))
+                    return
                 if isinstance(event, dict) and isinstance(event.get("unmet"), list):
                     # FB-41: the findings a kept layout did not clear, for the receipt and the log.
                     unmet[:] = unmet_of({"unmet": event["unmet"]})

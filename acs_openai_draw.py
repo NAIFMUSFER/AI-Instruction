@@ -53,10 +53,7 @@ def draw(path):
     building = json.loads((path / "building.json").read_bytes())
     small(kit)
     kit.draw(str(path), views=False)
-    # The files are the owner's either way: an opening with no wall to cut is told beside
-    # them (24 Dec 2026: the drive-in openings of a covered car park, whose sides have no
-    # wall, threw away every drawing of a paid design, and each later try did it again).
-    left_out = not_drawn(kit, building)
+    left_out = []
     pictures = list((path / "renders").glob("view_*.png"))
     if len(pictures) < 3:                       # the pictures ran before this and did not finish
         for png in pictures:
@@ -64,6 +61,10 @@ def draw(path):
         left_out.append("لم نتمكن من رسم الصور الخارجية لهذا التصميم. افتح المجسّم لترى المبنى من الخارج.")
     if not list((path / "renders").glob("elevation_*.png")):
         left_out.append("لا واجهات لهذا التصميم، لأنه مفتوح بلا جدران.")
+    # The files are the owner's either way: an opening with no wall to cut is told beside
+    # them (24 Dec 2026: the drive-in openings of a covered car park, whose sides have no
+    # wall, threw away every drawing of a paid design, and each later try did it again).
+    left_out += not_drawn(kit, building)
     checks = [dict(module="acs_designer_draw", function="openings", blocking=[], advisory=left_out)]
     issues, _, advisories = acs_validate.review_building(building)
     checks.append(dict(module="acs_validate", function="review_building", blocking=issues, advisory=advisories))

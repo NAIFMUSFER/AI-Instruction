@@ -762,7 +762,9 @@ class SigninGuardTests(unittest.TestCase):
                 await G.maybe_handle({'type': 'http', 'method': 'POST', 'path': '/v1/auth/signin',
                                       'headers': [], 'client': (client, 4000)}, receive, send)
                 results.append((messages[0]['status'], json.loads(messages[1]['body'])))
-        with patch.object(G, 'SIGNIN_GUARD', guard), patch.object(G, '_request', return_value=reply) as upstream:
+        roomy = {kind: G.VisitorShare(10 ** 6, 1) for kind in G.SHARES}   # not what is measured here
+        with patch.object(G, 'SIGNIN_GUARD', guard), patch.object(G, 'SHARES', roomy), \
+                patch.object(G, '_request', return_value=reply) as upstream:
             asyncio.run(go())
         return results, upstream.call_count
 
@@ -822,6 +824,130 @@ class SigninGuardTests(unittest.TestCase):
             guard.admit('v%d' % index, 'e%d' % index)
         self.assertLessEqual(len(guard.failures), 5)
         self.assertLessEqual(len(guard.attempts), 5)
+
+
+class VisitorShareTests(unittest.TestCase):
+    """Audit 25 Dec 2026: password sign-in was held at ten a minute, while renewing a
+    session, the Google return and the two e-mail routes reached the sign-in service at
+    the general 120 a minute. It limits this server's one address (about 1,800 token
+    requests an hour, 30 at once), so one visitor could stop everybody's sign-in."""
+    BODIES = {
+        '/v1/auth/signup': lambda n: {'email': 'u%d@example.test' % n, 'password': 'long-enough-1'},
+        '/v1/auth/signin': lambda n: {'email': 'u%d@example.test' % n, 'password': 'long-enough-1'},
+        '/v1/auth/refresh': lambda n: {'refresh_token': 'token-%d' % n},
+        '/v1/auth/google/exchange': lambda n: {'auth_code': '00000000-0000-4000-8000-%012d' % n, 'code_verifier': 'a' * 43},
+        '/v1/auth/google/start': lambda n: {'code_challenge': 'a' * 43},
+        '/v1/auth/recover': lambda n: {'email': 'u%d@example.test' % n},
+        '/v1/auth/resend-confirmation': lambda n: {'email': 'u%d@example.test' % n},
+    }
+    SESSION = (200, {'access_token': 'a', 'refresh_token': 'r', 'expires_in': 3600, 'user': {'id': 'u'}})
+    UNKNOWN = (400, {'error_code': 'refresh_token_not_found', 'msg': 'private detail'})
+    # What one visitor may put through in an hour, and of what: the service's own limits.
+    HOURLY = {G.TOKENS: 1800, G.MAILS: 30}
+
+    def setUp(self):
+        self.clock, self.sent = _Clock(), []
+        self.reply = self.SESSION
+        shares = {kind: G.VisitorShare(share.burst, share.every, clock=self.clock) for kind, share in G.SHARES.items()}
+
+        def upstream(method, path, **_kwargs):
+            self.sent.append(path)
+            return (200, {}) if path.startswith(('/auth/v1/recover', '/auth/v1/resend')) else self.reply
+        for p in (patch.object(G, 'SHARES', shares), patch.object(G, '_request', side_effect=upstream),
+                  patch.object(G, 'SIGNIN_GUARD', G.SigninGuard(clock=self.clock)),
+                  patch.object(G, 'SIGNUPS_BY_NETWORK', G.RL.NewcomersPerNetwork(3600, clock=self.clock)),
+                  patch.object(G, 'SIGNUPS_TODAY', G.RL.NewcomersPerNetwork(86400, clock=self.clock)),
+                  patch.object(G.ADMISSION, 'GATE', G.ADMISSION.AdmissionGate(clock=self.clock)),
+                  patch.dict('os.environ', {'ACS_AUTH_SUPABASE_URL': 'https://example.supabase.co',
+                                            'ACS_AUTH_SITE_URL': 'https://example.test'})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _post(self, path, body, client='203.0.113.7'):
+        messages = []
+
+        async def receive():
+            return {'type': 'http.request', 'body': json.dumps(body).encode()}
+
+        async def send(message):
+            messages.append(message)
+        asyncio.run(G.maybe_handle({'type': 'http', 'method': 'POST', 'path': path, 'headers': [],
+                                    'client': (client, 4000)}, receive, send))
+        return messages[0]['status'], json.loads(messages[1]['body'])
+
+    def _hour(self, path, client='203.0.113.7'):
+        """One visitor pressing one route for an hour: how many reached the service."""
+        before = len(self.sent)
+        for n in range(720):
+            for again in range(3 if n % 60 == 0 else 1):
+                self._post(path, self.BODIES[path](n * 10 + again), client)
+            self.clock.now += 5
+        return len(self.sent) - before
+
+    def test_every_route_says_what_it_spends(self):
+        self.assertEqual(set(self.BODIES), {path for path, kind in G._ROUTES.items() if kind != G.SESSION},
+                         'a new route without a session needs an answer in _ROUTES and a body here')
+        self.assertLessEqual(set(G._ROUTES.values()), {G.SESSION, G.TOKENS, G.MAILS, G.SIGNUPS, G.NOTHING})
+        self.assertEqual(set(G.SHARES), set(self.HOURLY))
+
+    def test_a_route_with_a_session_asks_the_service_for_nothing_without_one(self):
+        for path in (p for p, kind in G._ROUTES.items() if kind == G.SESSION):
+            with self.subTest(path=path):
+                self._post(path, {'password': 'long-enough-1'})
+                self.assertEqual(self.sent, [])
+
+    def test_what_a_route_spends_is_what_it_asks_the_service_for(self):
+        for path, body in self.BODIES.items():
+            with self.subTest(path=path):
+                self.sent.clear()
+                self._post(path, body(1))
+                asked = self.sent[0] if self.sent else ''
+                kind = (G.TOKENS if asked.startswith('/auth/v1/token') else
+                        G.MAILS if asked.startswith(('/auth/v1/recover', '/auth/v1/resend')) else
+                        G.SIGNUPS if asked.startswith('/auth/v1/signup') else G.NOTHING)
+                self.assertEqual(G._ROUTES[path], kind)
+
+    def test_one_visitor_cannot_use_up_what_all_members_share(self):
+        for index, path in enumerate(p for p, kind in G._ROUTES.items() if kind in G.SHARES):
+            with self.subTest(path=path):
+                self.assertLessEqual(self._hour(path, '192.0.2.%d' % index), self.HOURLY[G._ROUTES[path]] / 3)
+
+    def test_a_made_up_renewal_costs_more_than_a_real_one(self):
+        real = self._hour('/v1/auth/refresh', '192.0.2.1')
+        self.reply = self.UNKNOWN
+        self.assertLessEqual(self._hour('/v1/auth/refresh', '192.0.2.2') * 3, real)
+
+    def test_a_shared_office_renews_and_another_visitor_is_not_stopped(self):
+        # Sixty members behind one address, each page renewing about once an hour.
+        statuses = []
+        for n in range(60):
+            statuses.append(self._post('/v1/auth/refresh', {'refresh_token': 'member-%d' % n})[0])
+            self.clock.now += 60
+        self.assertEqual(set(statuses), {200})
+        self.reply = self.UNKNOWN
+        while self._post('/v1/auth/refresh', {'refresh_token': 'made-up'})[0] != 429:
+            pass
+        self.reply = self.SESSION
+        self.assertEqual(self._post('/v1/auth/refresh', {'refresh_token': 'member'}, '198.51.100.4')[0], 200)
+        status, payload = self._post('/v1/auth/refresh', {'refresh_token': 'member'})
+        # The page signs a member out on 400, 401 and 403 only: this answer keeps the session.
+        self.assertEqual((status, payload['error']['code']), (429, 'ACS_AUTH_SHARE_SPENT'))
+        self.assertIn('أعِد المحاولة بعد', payload['error']['message'])
+        self.clock.now += 120
+        self.assertEqual(self._post('/v1/auth/refresh', {'refresh_token': 'member'})[0], 200)
+
+    def test_the_table_of_visitors_stays_small(self):
+        share = G.VisitorShare(2, 10, max_entries=5, clock=self.clock)
+        for n in range(50):
+            share.take('visitor-%d' % n)
+        self.assertEqual(len(share.left), 5)
+
+    def test_a_member_inside_is_not_told_that_signing_in_is_busy(self):
+        full = G.ADMISSION.AdmissionGate(per_minute=0)
+        with patch.object(G.ADMISSION, 'GATE', full):
+            self.assertIn('الدخول', self._post('/v1/auth/google/start', {'code_challenge': 'a' * 43})[1]['error']['message'])
+            message = self._post('/v1/auth/projects', {'action': 'list'})[1]['error']['message']
+        self.assertNotIn('الدخول', message)
 
 
 class VisitorAddressTests(unittest.TestCase):

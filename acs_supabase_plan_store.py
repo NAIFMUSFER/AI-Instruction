@@ -41,6 +41,9 @@ _MAX_RESPONSE_BYTES = MAX_STORE_BYTES + 1_000_000
 _REVISION_BATCH = 25
 _REVISION_BATCH_BYTES = 1_000_000
 
+# A function, table or column this server uses and the database does not have: a migration of
+# supabase/migrations was not applied before the deploy. It never passes by itself.
+_NOT_IN_DATABASE = frozenset({"PGRST202", "PGRST204", "PGRST205", "42703", "42883", "42P01"})
 RUNNING_JOB_INDEX = "acs_workspace_jobs_one_running"
 RESUME_JOB_INDEX = "acs_workspace_jobs_one_resume"
 # One AI photoreal render running per project (acs_photoreal).
@@ -59,6 +62,7 @@ ADMIN_RPCS = ("acs_admin_report", "acs_admin_set_balance")
 JOURNEY_ADMIN_RPC = "acs_admin_journey"   # 20261208120000_acs_journey_events.sql
 JOURNEY_TRIAL_RPC = "acs_admin_journey_since"   # 20261215120000_acs_admin_journey_trial.sql
 TRIAL_USAGE_RPC = "acs_server_design_usage"
+SERVER_PHOTO_MISSING = "SERVER_PHOTO_MISSING"   # 20261225170000_acs_server_counters.sql is not applied yet
 TRIAL_PREVIEW_TIMEOUT_S = 1.5
 _ERROR_MAP = {
     "ACS_WRITE_UNAVAILABLE": ("STORE_UNAVAILABLE", "Server write authority is unavailable"),
@@ -244,6 +248,8 @@ class SupabasePlanStore:
                 raise PlanError("ADMIN_JOURNEY_TRIAL_MISSING", "The trial journey report function is not installed")
             if path == "/rest/v1/rpc/" + TRIAL_USAGE_RPC and err_code == "PGRST202":
                 raise PlanError("TRIAL_USAGE_MISSING", "The design allowance function is not installed")
+            if path.startswith("/rest/v1/rpc/acs_server_photoreal_") and (status == 404 or err_code == "PGRST202"):
+                raise PlanError(SERVER_PHOTO_MISSING, "The server's photo functions are not installed")
             if path.startswith("/rest/v1/rpc/acs_finisher_") and (status == 404 or err_code == "PGRST202"):
                 # 20261217120000_acs_design_finisher.sql is not applied yet.
                 raise PlanError("FINISHER_MISSING", "The design finisher functions are not installed")
@@ -260,6 +266,11 @@ class SupabasePlanStore:
                 raise PlanError("PHOTOREAL_IN_PROGRESS", "Another photoreal render is running for this project")
             if status == 404 and marker and RATE_LIMIT_RPC in marker:
                 raise PlanError("RATE_LIMIT_STORE_MISSING", "The shared rate-limit function is not installed")
+            if err_code in _NOT_IN_DATABASE:
+                import acs_logging
+                acs_logging.LOG.error("ACS_ALERT_DATABASE_UPDATE_MISSING", error_code="DATABASE_UPDATE_MISSING",
+                                      endpoint=path.split("?")[0])
+                acs_logging.alert("DATABASE_UPDATE_MISSING")
             raise PlanError("STORE_UNAVAILABLE", "Supabase plan-store request failed closed")
         if not raw:
             return None

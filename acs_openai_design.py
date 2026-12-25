@@ -17,6 +17,8 @@ import time
 from concurrent.futures import Future
 from datetime import datetime, timezone
 
+import acs_api_errors as E
+import acs_logging as LOGGING
 import acs_openai as OA
 import acs_anthropic_text as AT
 import acs_agent_designer as D
@@ -85,6 +87,19 @@ def services(brief, chosen=None):
     import acs_type_scopes as TS
     kind = TS._chosen(chosen, brief) or TS.building_type(None, brief)
     return [to for to in ((AT, OA) if kind in SECOND_TYPES else (OA,)) if to.enabled()]
+
+
+def services_status():
+    """For the owner's /admin/health: does each service have its key, does text go to it now, and
+    the last time it refused us (the codes of /health, kept as long). ``ok`` False: one of the two
+    has no key or refused us, so the other does the work of both, slower and dearer for the kinds
+    it is not first for. A chosen ACS_TEXT_PROVIDER is a rollback, not a fault."""
+    told = sorted(LOGGING.recent_alerts(), key=lambda alert: alert["minutes_ago"])
+    codes = {OA: set(OA.ALERTS[OA.PROVIDER]), AT: D.OPERATOR_ALERTS | E.OPERATOR_ALERT_CODES}
+    out = {to.PROVIDER: {"key": bool(to.key()), "in_use": to.enabled(),
+                         "refused": next((alert for alert in told if alert["code"] in codes[to]), None)}
+           for to in (OA, AT)}
+    return {"ok": all(one["key"] and not one["refused"] for one in out.values()), **out}
 
 
 def service(row):

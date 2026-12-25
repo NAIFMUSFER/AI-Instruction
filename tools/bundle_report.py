@@ -280,6 +280,8 @@ def build():
         ('public/app/ui/reference-consent.mjs', 'initial-module'),
         # What ACS does not do from his request (plan B6), split out under the cap.
         ('public/app/ui/not-done.mjs', 'initial-module'),
+        # The account an email link opened, named once (audit 2026-12-25).
+        ('public/app/ui/link-account.mjs', 'initial-module'),
         # What the free reading says before a full design starts, split out under the cap.
         ('public/app/ui/design-start.mjs', 'initial-module'),
         # The failure card's words and FB-15's «needs repair» card, split out under the cap.

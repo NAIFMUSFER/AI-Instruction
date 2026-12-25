@@ -694,6 +694,23 @@ w.write(sys.argv[1])`,pdfFixture]);
    // QA E-4 (2026-11-29): every floor in one SVG, through the same approved route.
    const allPromise=page.waitForEvent('download');await page.locator('[data-format=svg][data-levels=all]').click();const allFloors=await allPromise;assert.match(allFloors.suggestedFilename(),new RegExp('^ACS-mshrua-qbul-'+width+'-V\\d+-all-floors\\.svg$'),'one file with every floor');
    const sheets=(await fs.promises.readFile(await allFloors.path(),'utf8')).match(/class="acs-sheet"/g)||[];assert.equal(sheets.length,JSON.parse(lockedAfterRoof.review_packet.payload_json).projections.length,'one sheet per approved level');
+   // Owner 2026-12-08 («every one came out L0»): the floor chosen beside the downloads is the
+   // floor that is asked for, named and drawn; the choice is put back for what follows.
+   {const floors=JSON.parse(lockedAfterRoof.review_packet.payload_json).projections,ground=floors[0].primitives.map(r=>r.label);
+    const upper=floors.length-1,rooms=[...new Set(floors[upper].primitives.map(r=>r.label))].filter(name=>!ground.includes(name));
+    assert.ok(upper>0&&rooms.length>0,'the approved version has a second floor with rooms of its own');
+    const groundFile=await fs.promises.readFile(await download.path(),'utf8');
+    assert.deepEqual(rooms.filter(name=>groundFile.includes(name)),[],'the first file is the ground floor');
+    await page.locator('#cwExportLevel').selectOption(String(upper));
+    for(const format of ['svg','dxf']){
+     await page.evaluate(()=>{for(const more of document.querySelectorAll('[data-step-panel="4"] details.cw-more'))more.open=true;});
+     const [file]=await Promise.all([page.waitForEvent('download',{timeout:120000}),page.locator('[data-format='+format+']:not([data-levels])').click()]);
+     assert.match(file.suggestedFilename(),new RegExp('-L'+floors[upper].level_index+'\\.'+format+'$'),'the chosen floor: '+file.suggestedFilename());
+     const text=await fs.promises.readFile(await file.path(),'utf8');
+     assert.deepEqual(rooms.filter(name=>!text.includes(name)),[],format+': the chosen floor\'s rooms are in the file');
+    }
+    await page.locator('#cwExportLevel').selectOption('0');
+   }
    if(!limited){
     // Every export button, as the owner presses it: one file each, named in ASCII with its own extension.
     const named=tail=>new RegExp('^ACS-mshrua-qbul-'+width+'-V\\d+'+tail+'$');

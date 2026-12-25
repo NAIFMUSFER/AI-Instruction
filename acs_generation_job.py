@@ -301,6 +301,15 @@ def _child(target, kwargs, conn, job_id=None, answers=None):  # pragma: no cover
             pass
 
 
+def _unread(event):
+    """A worker's progress when its caller reads none (the direct routes of the API): only a
+    text service's refusal is kept, for the owner's alert in the process that serves /health."""
+    told = event.get("refused") if isinstance(event, dict) else None
+    if isinstance(told, dict) and type(told.get("status")) is int:
+        import acs_openai
+        acs_openai.heard(str(told.get("provider")), told["status"], str(told.get("kind") or ""))
+
+
 def _asker(on_progress):
     """The question a worker asks before each AI request (FB-02), put to the
     caller's progress callback: False stops the request. The workspace's
@@ -529,8 +538,7 @@ class JobRunner(object):
                     continue
                 if kind != "progress":
                     break
-                if on_progress:
-                    on_progress(payload)
+                (on_progress or _unread)(payload)
         except (EOFError, OSError) as exc:
             if timed_out:                       # لا نُخفي المهلة خلف خطأ أنبوب
                 raise

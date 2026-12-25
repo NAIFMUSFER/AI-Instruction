@@ -1037,7 +1037,10 @@ ALERT_LABELS = {
     "PHOTOREAL_UPSTREAM_REJECTED": "الصور الواقعية: رفضت fal الطلب",
     "DESIGNER_DAILY_CAP_REACHED": "المصمم الذكي: بلغ الإنفاق السقف اليومي، والتصاميم الجديدة متوقفة",
     "DESIGNER_REPLY_CUT": "المصمم الذكي: توقف تصميم عند حد الطول قبل أن يكتمل",
+    "TEXT_SERVICE_REFUSED": "التصميم والتعديل: رفضت خدمة OpenAI المفتاح أو الرصيد",
+    "TEXT_SERVICE_FULL": "التصميم والتعديل: خدمة OpenAI مزدحمة أو بلغنا حد طلباتها",
     "DESIGNER_LIST_INCOMPLETE": "المصمم الذكي: تعذّرت قراءة إنفاق اليوم، فتوقفت التصاميم الجديدة احتياطًا",
+    "DATABASE_UPDATE_MISSING": "قاعدة البيانات: ينقصها تحديث يحتاجه الخادم المنشور",
 }
 ALERT_WINDOW_S = 30 * 86400
 

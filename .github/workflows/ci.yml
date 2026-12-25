@@ -120,6 +120,7 @@ jobs:
                    tests/remediation/test_room_shape_3d.py \
                    tests/remediation/test_agent_designer.py \
                    tests/remediation/test_openai_design.py \
+                   tests/remediation/test_design_rehearsal.py \
                    tests/remediation/test_designer_workspace.py \
                    tests/remediation/test_ready_examples.py \
                    tests/remediation/test_design_library.py \
@@ -180,6 +181,7 @@ jobs:
                    tests/remediation/test_journey_events.py \
                    tests/remediation/test_audit_batch1.py \
                    tests/remediation/test_alert_notify.py \
+                   tests/remediation/test_text_service_refusals.py \
                    tests/remediation/test_review_latent_engine.py \
                    tests/remediation/test_life_safety.py \
                    tests/remediation/test_stair_review.py \
@@ -757,9 +759,9 @@ jobs:
           set -o pipefail
           mkdir -p logs
           sh tests/deploy/verify_deploy.sh 2>&1 | tee logs/deploy-verification.log
-      - name: Fail if the working tree was modified by the regenerators
-        # verify_deploy.sh re-runs the browser-block injectors. If that changes
-        # public/index.html, the committed page is stale.
+      - name: Fail if the working tree was modified by the generators
+        # verify_deploy.sh writes every generated block again and compares it itself
+        # (tools/regenerate_blocks.py); this catches anything else it left changed.
         run: git diff --exit-code
       - uses: actions/upload-artifact@v4
         if: always()
@@ -1162,6 +1164,7 @@ jobs:
       - delivery-critical
       - delivery-critical-viewers
       - postgres-schema
+      - plan-contracts
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -1326,16 +1329,12 @@ jobs:
           set -euo pipefail
           python tools/build_guest_schematics.py --check
           python tools/build_showcase_plan_preview.py --check
-          python tools/build_requirement_metrics.py
-          python tools/build_bim_browser.py
-          python tools/build_runtime_browser.py
-          python tools/build_pbr_browser.py
+          python tools/build_requirement_metrics.py --check
           python tools/build_surface_textures.py --check
           python tools/build_furniture_models.py --check
           python tools/build_unsupported_words.py --check
           python tools/build_building_words.py --check
-          python tools/build_docs_browser.py
-          git diff --exit-code -- public/app/generated/requirement-metrics.mjs public/app/generated/bim.js public/app/generated/runtime.js public/app/generated/pbr.js public/app/generated/pbr-bridge.js public/app/generated/docs.js public/app/styles/app.css public/index.html
+          # The generators without a --check are run and compared by tests/deploy/verify_deploy.sh.
       - name: Revision races and Arabic frontend contracts
         shell: bash
         run: |
@@ -1429,6 +1428,7 @@ jobs:
             tests/remediation/test_brief_shape_words.mjs \
             tests/remediation/test_brief_not_done.mjs \
             tests/remediation/test_not_done_lead.mjs \
+            tests/remediation/test_link_account_line.mjs \
             tests/remediation/test_assumption_notes.mjs \
             tests/remediation/test_negation_clause.mjs \
             tests/remediation/test_no_basement_parking.mjs \
@@ -1643,6 +1643,132 @@ jobs:
           path: logs/
           retention-days: 14
 
+  # ---------------------------------------------------------------------------
+  # The plan, building program, export and generation-job contracts that need no browser and
+  # no database: two minutes together, beside the long jobs. Most had a workflow of their own
+  # behind a list of paths that missed modules their tests import, so a change to those
+  # modules never started them; the rest ran outside the required check (audit 2026-12-25).
+  plan-contracts:
+    name: 11 · Plan, program, export and job contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install the pinned backend dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Plan, export, warehouse and store contracts
+        shell: bash
+        env:
+          ACS_ENV: test
+          ANTHROPIC_API_KEY: dummy
+          PYTHONPATH: .
+        run: |
+          set -euo pipefail
+          bash tools/ci_run.sh --log logs/plan-contracts.log --label "plan contracts" --runner python3 \
+            tests/remediation/test_apartment_quality.py \
+            tests/remediation/test_async_generation_jobs.py \
+            tests/remediation/test_basement_gate.py \
+            tests/remediation/test_floor_program.py \
+            tests/remediation/test_generated_files_gate.py \
+            tests/remediation/test_guest_quicklook.py \
+            tests/remediation/test_household_review.py \
+            tests/remediation/test_non_dwelling_review.py \
+            tests/remediation/test_open_terrace_access.py \
+            tests/remediation/test_overlap_trim.py \
+            tests/remediation/test_owner_assumptions_arabic.py \
+            tests/remediation/test_plan_bridge.py \
+            tests/remediation/test_plan_bridge_integration.py \
+            tests/remediation/test_plan_cad_export.py \
+            tests/remediation/test_plan_chat_*.py \
+            tests/remediation/test_plan_commands.py \
+            tests/remediation/test_plan_drafting.py \
+            tests/remediation/test_plan_drafting_exports.py \
+            tests/remediation/test_plan_element_provenance.py \
+            tests/remediation/test_plan_export_provenance_parity.py \
+            tests/remediation/test_plan_handoff*.py \
+            tests/remediation/test_plan_ifc_derived_authority.py \
+            tests/remediation/test_plan_import_isolation.py \
+            tests/remediation/test_plan_lock_binding.py \
+            tests/remediation/test_plan_options.py \
+            tests/remediation/test_plan_persisted_commands.py \
+            tests/remediation/test_plan_projection.py \
+            tests/remediation/test_plan_provenance_admission.py \
+            tests/remediation/test_plan_read_repair.py \
+            tests/remediation/test_plan_read_transcription.py \
+            tests/remediation/test_plan_requirement_evidence.py \
+            tests/remediation/test_plan_residential_revision_compare_restore.py \
+            tests/remediation/test_plan_residential_scorecard.py \
+            tests/remediation/test_plan_review.py \
+            tests/remediation/test_plan_review_packet.py \
+            tests/remediation/test_plan_revision_compare_restore.py \
+            tests/remediation/test_plan_role_area_constraints.py \
+            tests/remediation/test_plan_scorecard.py \
+            tests/remediation/test_plan_selective_lock_export_parity.py \
+            tests/remediation/test_plan_semantic_*.py \
+            tests/remediation/test_plan_source_span_artifacts.py \
+            tests/remediation/test_plan_source_upload.py \
+            tests/remediation/test_plan_store*.py \
+            tests/remediation/test_plan_svg_export.py \
+            tests/remediation/test_plan_typology_lifecycle.py \
+            tests/remediation/test_plan_warehouse_*.py \
+            tests/remediation/test_plot_rules.py \
+            tests/remediation/test_residential_layout_fallback.py \
+            tests/remediation/test_review_catches_edits.py \
+            tests/remediation/test_single_level_template_binding.py \
+            tests/remediation/test_supabase_auth_deployment_readiness.py \
+            tests/remediation/test_supabase_auth_integration.py \
+            tests/remediation/test_supabase_plan_store_adapter.py \
+            tests/remediation/test_supabase_plan_store_rpc_schema.py \
+            tests/remediation/test_truncated_resume.py \
+            tests/remediation/test_villa_generation.py \
+            tests/remediation/test_villa_program.py \
+            tests/remediation/test_warehouse_program_feasibility.py \
+            tests/remediation/test_warehouse_vertical_stage_gate.py
+      - name: Browser-side contracts that need only Node
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/ci_run.sh --log logs/plan-contracts-node.log --label "plan contracts (Node)" --runner node \
+            tests/remediation/test_apartment_options_ui.mjs \
+            tests/remediation/test_auth_session.js \
+            tests/remediation/test_brief_program.mjs \
+            tests/remediation/test_connected_semantic_locks.mjs \
+            tests/remediation/test_failure_card.mjs \
+            tests/remediation/test_floor_program_ui.mjs \
+            tests/remediation/test_generation_conflict_choice.mjs \
+            tests/remediation/test_generation_jobs.js \
+            tests/remediation/test_job_end_compare.mjs \
+            tests/remediation/test_plan_review_packet.mjs \
+            tests/remediation/test_plan_review_scorecard_disclosures.cjs \
+            tests/remediation/test_plot_rules_ui.mjs \
+            tests/remediation/test_poll_reconnect.mjs \
+            tests/remediation/test_residential_program.mjs \
+            tests/remediation/test_running_job_follow.mjs \
+            tests/remediation/test_villa_program_ui.mjs \
+            tests/remediation/test_warehouse_building_target.mjs \
+            tests/remediation/test_warehouse_render_identity.mjs \
+            tests/remediation/test_workspace_viewport_selection.mjs \
+            tests/remediation/test_workspace_warehouse_exact_selection.mjs
+      - name: The example apartment's drawings and phone model agree with their source
+        run: |
+          python tools/build_guest_apartment_plans.py --check
+          python tools/build_guest_apartment_usdz.py --check
+          git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-plan-contracts
+          path: logs/
+          retention-days: 14
+
   ci-required:
     name: CI required (mark THIS one as the required status check)
     runs-on: ubuntu-latest
@@ -1663,6 +1789,7 @@ jobs:
       - delivery-critical
       - delivery-critical-viewers
       - postgres-schema
+      - plan-contracts
     steps:
       - name: Fail unless every mandatory job succeeded
         shell: bash

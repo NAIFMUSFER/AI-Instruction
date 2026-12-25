@@ -6,17 +6,27 @@ than the one-piece-per-rectangle slab, and the frame-rate harness writing over
 its committed record), and the real-Chromium half of the WebGL diagnostics sat
 in a job with no browser.
 
-This guard reads every workflow and fails when a file named
+This guard reads the commands of every workflow and fails when a file named
 tests/**/test_*.py|js|mjs|cjs is neither named there (a path, a glob such as
 tests/remediation/test_audit_*.py, or a bare name the phase 3 browser runner
 resolves under tests/phase3/) nor listed in tests/RETIRED.txt with a reason.
-Comments in a workflow do not count as running a file. It also fails when a
-workflow names a test file that does not exist. Offline, no network.
+Only a step's `run` counts: a comment, or the list of paths that starts a
+workflow, runs nothing. It also fails when a workflow names a test file that
+does not exist. Offline, no network.
+
+Named somewhere was not enough (audit 2026-12-25). 78 files ran only in
+workflows that start when a listed path changes, and those lists missed modules
+the tests import, so most changes to the server never started them. A test now
+has to run on every pull request: in ci.yml, or in a workflow without a path
+filter. FILTERED names the two exceptions, browser suites only, and the filter
+must hold every file those suites load.
 """
 import fnmatch
 from pathlib import Path
 import re
 import unittest
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -26,6 +36,43 @@ TOKEN = re.compile(r"[\w$./*?{}\[\]-]+")
 TEST_PATH = re.compile(r"/test_[^/]*\.(py|js|mjs|cjs)$")
 BARE = re.compile(r"test_[\w*?]+\.(py|js|mjs|cjs)$")
 GLOB_CHARS = set("*?[")
+# Workflows that may keep a path filter, and the paths their suites open in the browser.
+FILTERED = {
+    # Eight browsers, up to an hour each, that open the visitor's page and call no server:
+    # a change outside public/ cannot reach them.
+    "public-apartment-journey.yml": ("public/index.html", "public/app/main.js"),
+    # The monitor of the published site, tried when the monitor itself changes.
+    "delivery-published.yml": (),
+}
+LOADED = re.compile(r"""(?:require\(|from\s+|import\()\s*['"](\.\.?/[^'"]+)['"]""")
+
+
+def commands(workflow):
+    """The text of every `run` step of a parsed workflow."""
+    return "\n".join(step.get("run", "") for job in workflow["jobs"].values()
+                     for step in job.get("steps", ()))
+
+
+def pull_request_paths(workflow):
+    """None when the workflow never runs on a pull request, [] when it always does, else its filter."""
+    on = workflow.get("on", workflow.get(True))        # YAML 1.1 reads the key `on` as true
+    if isinstance(on, str) or isinstance(on, list):
+        return [] if "pull_request" in on else None
+    if "pull_request" not in on:
+        return None
+    rule = on["pull_request"] or {}
+    return list(rule.get("paths") or ()) + ["!" + p for p in rule.get("paths-ignore") or ()]
+
+
+def loads(path, root, seen=None):
+    """The repository files a Node suite requires, and theirs."""
+    seen = set() if seen is None else seen
+    if path in seen or not path.is_file():
+        return seen
+    seen.add(path)
+    for name in LOADED.findall(path.read_text(encoding="utf-8")):
+        loads((path.parent / name).resolve(), root, seen)
+    return seen
 
 
 def strip_comments(text):
@@ -77,7 +124,9 @@ def unrun(files, named, retired_paths):
 class EveryTestRuns(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.texts = [p.read_text(encoding="utf-8") for p in sorted(WORKFLOWS.glob("*.yml"))]
+        cls.workflows = {p.name: yaml.safe_load(p.read_text(encoding="utf-8"))
+                         for p in sorted(WORKFLOWS.glob("*.yml"))}
+        cls.texts = [commands(w) for w in cls.workflows.values()]
         cls.named = named_in(cls.texts)
         cls.files = test_files(ROOT)
         cls.retired = retired(RETIRED.read_text(encoding="utf-8"))
@@ -92,6 +141,31 @@ class EveryTestRuns(unittest.TestCase):
         self.assertEqual(missing, [], "\n".join(
             ["Test files no workflow runs. Add each to a job in .github/workflows/ci.yml,"
              " or list it in tests/RETIRED.txt with the reason:"] + missing))
+
+    def test_every_test_runs_on_every_pull_request(self):
+        always = named_in(commands(w) for w in self.workflows.values()
+                          if pull_request_paths(w) == [])
+        filtered = named_in(commands(self.workflows[name]) for name in FILTERED)
+        missing = [f for f in unrun(self.files, always, set(self.retired))
+                   if not (f.endswith(".cjs") and not unrun([f], filtered, ()))]
+        self.assertEqual(missing, [], "\n".join(
+            ["Test files that only some pull requests run. Add each to a job in"
+             " .github/workflows/ci.yml:"] + missing))
+
+    def test_a_path_filter_is_kept_only_where_it_is_declared_and_holds_what_its_suites_load(self):
+        self.assertEqual({n for n, w in self.workflows.items() if pull_request_paths(w)}, set(FILTERED))
+        for name, opened in FILTERED.items():
+            paths = pull_request_paths(self.workflows[name])
+            suites = [ROOT / t for t in named_in([commands(self.workflows[name])]) if t.endswith(".cjs")]
+            self.assertTrue(suites, name)
+            reached = {f.relative_to(ROOT).as_posix() for s in suites for f in loads(s, ROOT)}
+            for path in sorted(reached | set(opened) | {".github/workflows/" + name}):
+                with self.subTest(workflow=name, path=path):
+                    self.assertTrue(any(fnmatch.fnmatchcase(path, p) for p in paths))
+
+    def test_every_job_of_ci_is_behind_the_required_check(self):
+        jobs = self.workflows["ci.yml"]["jobs"]
+        self.assertEqual(set(jobs) - {"ci-required", "test-logs"}, set(jobs["ci-required"]["needs"]))
 
     def test_every_retired_file_exists_and_says_why(self):
         for path, reason in self.retired.items():

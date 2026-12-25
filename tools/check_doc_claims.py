@@ -42,6 +42,9 @@
 وهو لهذا بطيء، فلا يُستدعى من بناء الواجهة. موضعه tools/ci_run.sh حيث تُشغَّل
 الحزم أصلاً.
 
+الصنف الثالث: ملفّ مسمّى في وثائق الإصلاح (REPAIR_DOCS) ولم يعد موجوداً.
+الصنف الرابع: نسخة حزمة أو قاعدة زحف مقتبسة فيها وليست هي المستعملة اليوم.
+
 الاستعمال:
     python3 tools/check_doc_claims.py            # يفحص ويعيد ١ عند الاختلاف
     python3 tools/check_doc_claims.py --list     # يعرض الادّعاءات بلا تشغيل
@@ -287,11 +290,85 @@ def check_state(fix=False):
     return True, 'أُعيد توليد كتلة الحالة الراهنة.'
 
 
+# الوثائق التي يعتمد عليها من يصلح النظام: كل ملفّ تسمّيه يجب أن يكون موجوداً.
+# لا تُنسَخ فيها قوائم الوحدات والمسارات والأعطال؛ يكفي أن يصل القارئ إلى الأصل.
+REPAIR_DOCS = ('README.md', 'CLAUDE.md', 'docs/RUNBOOK.md', 'docs/CURRENT-STATUS.md')
+NAMED = re.compile(r'`([^`\n]+)`|\]\(([^)#\s]+)')
+
+
+def missing_files(root=None):
+    """يعيد [(الوثيقة، الاسم)] لكل ملفّ تسمّيه وثائق الإصلاح ولا وجود له."""
+    import glob as _glob
+    root = root or ROOT
+    out = []
+    for doc in REPAIR_DOCS:
+        path = os.path.join(root, doc)
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding='utf-8') as fh:
+            text = fh.read()
+        for m in NAMED.finditer(text):
+            if m.group(2):                      # رابط: يُقرأ من مكان الوثيقة
+                if '://' in m.group(2) or m.group(2).startswith('mailto:'):
+                    continue
+                name, base = m.group(2), os.path.dirname(path)
+            else:
+                name, base = m.group(1).strip().split(':')[0], root
+                top = name.split('/')[0]
+                named = ('/' in name and os.path.isdir(os.path.join(root, top))
+                         or re.fullmatch(r'acs_\w+\.(?:py|json)', name))
+                # public/vendor يصنعه البناء ولا يُحفَظ في المستودع.
+                if not top or not named or re.search(r'[\s<>…]', name) \
+                        or name.startswith('public/vendor'):
+                    continue
+            if not _glob.glob(os.path.join(base, name)):
+                out.append((doc, name))
+    return out
+
+
+QUOTED = re.compile(r'`(?:([\w@/.-]+)@(\d+\.\d+\.\d+)|((?:Allow|Disallow): \S+))`')
+
+
+def stale_quotes(root=None):
+    """يعيد [(الوثيقة، المقتبس، الصحيح أو None)] لكل نسخة أو قاعدة زحف مقتبسة وليست المستعملة.
+
+    النسخة تُقارَن بـpackage-lock.json: منه يثبّت بناء الموقع حزمه، ويفشل إن خالف
+    ما يعلنه tools/netlify-build.sh. وقاعدة الزحف بسطور public/robots.txt نفسها."""
+    import json as _json
+    root = root or ROOT
+    quoted = []
+    for doc in REPAIR_DOCS:
+        path = os.path.join(root, doc)
+        if os.path.exists(path):
+            with open(path, encoding='utf-8') as fh:
+                quoted += [(doc,) + found for found in QUOTED.findall(fh.read())]
+    if not quoted:
+        return []
+    with open(os.path.join(root, 'package-lock.json'), encoding='utf-8') as fh:
+        packages = _json.load(fh)['packages']
+    with open(os.path.join(root, 'public', 'robots.txt'), encoding='utf-8') as fh:
+        rules = [line.strip() for line in fh]
+    out = []
+    for doc, name, version, rule in quoted:
+        used = packages.get('node_modules/' + name, {}).get('version')
+        if rule and rule not in rules:
+            out.append((doc, rule, None))
+        elif name and used != version:
+            out.append((doc, '%s@%s' % (name, version), used))
+    return out
+
+
 def main(argv):
     claims = discover()
-    if not claims:
-        print('لا ادّعاءات «N assertions» في ملفّات التوثيق — لا شيء يُفحَص.')
-        return 0
+    lost, stale_text = ([], []) if '--list' in argv else (missing_files(), stale_quotes())
+    for doc, name in lost:
+        print('  ✗ %s يسمّي ملفّاً لا وجود له: %s' % (doc, name))
+    for doc, quoted, used in stale_text:
+        print('  ✗ %s يقتبس ما لم يعد مستعملاً: %s (المستعمل: %s)' % (doc, quoted, used or 'لا شيء'))
+    if lost or stale_text:
+        print('DOC CLAIMS FAILED: %d ملفّ مسمّى غير موجود، و%d اقتباس غير صحيح، في وثائق الإصلاح.'
+              % (len(lost), len(stale_text)))
+        return 1
     if '--list' in argv:
         for doc, suite, n, _span in claims:
             print('%-22s %-52s %d' % (doc, suite, n))

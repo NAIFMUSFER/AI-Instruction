@@ -21,7 +21,7 @@
    -------------------
      §١  قياس أوّليّ: أي آلية تنسيق تعمل تحت هذه السياسة وأيّها لا يعمل.
      §٢  فحص ساكن على **المخرجات المشحونة** لا على المصدر وحده.
-     §٣  المولّدات ومخرجاتها متزامنة (لا انحراف مكتوب يدوياً).
+     §٣  انتقل إلى tools/regenerate_blocks.py (كل مولّد ومخرجه).
      §٤  workspace-ui-wiring.js مصدرٌ قانونيّ لا مخرجٌ مولَّد — بالبرهان.
      §٥  السياسة نفسها ما زالت صارمة (لا 'unsafe-inline' بأي صورة).
      §٦  جسر ACS_STYLE يطبّق المسموح ويُسقط الخطر (قائمة سماح، لا ثقة).
@@ -36,7 +36,6 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 
 const HERE = __dirname;
 const ROOT = path.resolve(HERE, '..', '..');
@@ -121,35 +120,8 @@ chk('الفاحص نفسه غير عبثيّ — يصطاد الآليات ال�
 chk('data-acs-style لا يُحسب خرقاً (وهو البديل المقصود)',
   !BLOCKED_PATTERNS[0].re.test(' data-acs-style="--dc-vp-x:5%" '));
 
-/* ────────────────── §٣ · المولّد ومخرجه متزامنان ───────────────────────── */
-console.log('\n== 3 · المولّدات ومخرجاتها متزامنة ==');
-const GENERATORS = [
-  ['tools/build_workspace_ui.py', 'public/app/generated/workspace-ui.js'],
-  ['tools/build_render_browser.py', 'public/app/generated/render-engine.js'],
-  ['tools/build_docs_browser.py', 'public/app/generated/docs.js'],
-  ['tools/build_bim_browser.py', 'public/app/generated/bim.js'],
-  ['tools/build_pbr_browser.py', 'public/app/generated/pbr.js'],
-  ['tools/build_archdetail_browser.py', 'public/app/generated/arch-detail.js'],
-  ['tools/build_runtime_browser.py', 'public/app/generated/runtime.js'],
-  ['tools/build_authoring_browser.py', 'public/app/generated/authoring.js'],
-];
-for (const [gen, out] of GENERATORS) {
-  const outPath = path.join(ROOT, out);
-  const cssPath = path.join(APP, 'styles', 'app.css');
-  const beforeJs = fs.readFileSync(outPath, 'utf8');
-  const beforeCss = fs.readFileSync(cssPath, 'utf8');
-  const beforeIdx = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8');
-  let ran = true;
-  try { execFileSync('python3', [path.join(ROOT, gen)], { cwd: ROOT, stdio: 'pipe' }); }
-  catch (e) { ran = false; }
-  const afterJs = fs.readFileSync(outPath, 'utf8');
-  const afterCss = fs.readFileSync(cssPath, 'utf8');
-  const afterIdx = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8');
-  chk(path.basename(gen) + ' يعيد إنتاج مخرجه بايتاً ببايت (لا انحراف يدويّ)',
-    ran && beforeJs === afterJs && beforeCss === afterCss
-    && beforeIdx === afterIdx,
-    ran ? 'drift' : 'generator failed to run');
-}
+/* §٣ (المولّدات ومخرجاتها متزامنة) يملكه tools/regenerate_blocks.py ويفحصه
+   test_generated_files_gate.py: القائمة اليدويّة هنا فاتها ملفّ. */
 
 /* ──────── §٤ · workspace-ui-wiring.js مصدرٌ قانونيّ لا مخرجٌ مولَّد ─────── */
 console.log('\n== 4 · هل workspace-ui-wiring.js مخرجٌ مولَّد؟ ==');

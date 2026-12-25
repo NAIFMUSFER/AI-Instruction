@@ -10,6 +10,7 @@ sentence and the code cannot drift apart again:
   never the whole file (the page said only the preview reaches the provider), and
   the files are deleted from the provider when the run ends, with an expiry asked
   for at upload; the start notice in the workspace says the same;
+- which AI company is asked first for which kind of building, from the routing itself;
 - render.yaml's ACS_DESIGNER_USER_IDS: «*» opens the designer to every account,
   with the limits; a named account is exempt from them.
 
@@ -31,7 +32,10 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 
 import acs_agent_designer as D  # noqa: E402
+import acs_anthropic_text as AT  # noqa: E402
 import acs_designer_workspace as DW  # noqa: E402
+import acs_openai as OA  # noqa: E402
+import acs_openai_design as OD  # noqa: E402
 import acs_plan_sources as PS  # noqa: E402
 
 PRIVACY = (ROOT / "public/privacy.html").read_text(encoding="utf-8")
@@ -115,6 +119,70 @@ class WhatTheDesignerSends(unittest.TestCase):
             self.assertIn(words, notice)
         self.assertNotRegex(notice.lower(), "openai|anthropic|claude")
         self.assertIn("confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),", WORKSPACE_UI, "shown in the confirmation of a design from a drawing")
+
+
+class WhichCompanyIsAskedFirst(unittest.TestCase):
+    """The page said one company designs from text and the other is a backup, while the
+    routing (acs_openai_design.services) already sent nine kinds of building to the other
+    one first (audit 25 Dec 2026). The sentence is held to the routing itself."""
+
+    def asked_first(self):
+        """{program id: the company the live server would ask first} for every open kind."""
+        import acs_programs as P
+        import acs_type_scopes as TS
+        with patch.object(OA, "enabled", lambda: True), patch.object(AT, "enabled", lambda: True):
+            return {kind: OD.services("", kind)[0].PROVIDER for kind in P.PROGRAMS if kind not in TS.closed_types()}
+
+    def test_the_page_names_exactly_the_kinds_the_routing_sends_to_the_second_company(self):
+        import acs_programs as P
+        routed = {P.PROGRAMS[kind]["name_ar"] for kind, to in self.asked_first().items() if to == "anthropic"}
+        said = re.search(r"إلى Anthropic أولًا:.*?لهذه الأنواع: ([^.]+)\.", plain(ARABIC)).group(1)
+        self.assertEqual({name.strip() for name in said.split("،")}, routed)
+        english = re.search(r"Anthropic first:.*?from a description of ([^.]+)\.", plain(ENGLISH)).group(1)
+        self.assertEqual(len(re.split(r",| or ", english)), len(routed), "the English line names as many: " + english)
+
+    def test_every_other_kind_and_every_written_request_goes_to_the_first_company(self):
+        first = {kind for kind, to in self.asked_first().items() if to == "openai"}
+        self.assertIn("villa", first, "the page names the villa on the first company's line")
+        arabic = plain(ARABIC)
+        self.assertIn("إلى OpenAI أولًا: قراءة وصفك، والتوليد السريع، والتعديل بالكتابة، والتصميم الكامل من الوصف "
+                      "للفيلا ولكل نوع مبنى لا يذكره السطر التالي", arabic)
+        # One door for a reading, a quick generation and a written edit (acs_understand._llm_text):
+        # text asks the first company, a picture never does.
+        source = (ROOT / "acs_understand.py").read_text(encoding="utf-8")
+        self.assertIn('if content is None and OA.enabled() and primary_cfg.provider == "anthropic":', source)
+        self.assertIn("المخطط الذي ترفعه، سواء طلبت قراءته أو تصميمًا كاملًا منه", arabic)
+        for gone in ("احتياطيًا", "acts as a backup", "is the default for text"):
+            self.assertNotIn(gone, PRIVACY)
+
+    def test_either_company_may_receive_the_text(self):
+        for words, page in (("قد يصل وصفك إلى أيٍّ منهما", ARABIC), ("إن لم تستطع الشركة الأولى أن تبدأ طلبًا مكتوبًا أرسلناه إلى الأخرى", ARABIC),
+                            ("Your description may reach either of them", ENGLISH)):
+            self.assertIn(words, plain(page))
+        with patch.object(OA, "enabled", lambda: True), patch.object(AT, "enabled", lambda: True):
+            self.assertEqual([s.PROVIDER for s in OD.services("", "warehouse")], ["anthropic", "openai"])
+
+    def test_only_one_of_them_is_asked_not_to_keep_its_response(self):
+        self.assertIs(OA.payload("r", "p", 100)["store"], False)
+        self.assertNotIn("store", AT.payload("r", "p", 100))
+        self.assertIn("نطلب من OpenAI ألا تحفظ ردّها عندها، ولا نرسل إلى Anthropic طلبًا مثله", plain(ARABIC))
+        self.assertIn("We ask OpenAI not to store its response; we send Anthropic no such request", plain(ENGLISH))
+
+    def test_the_design_is_read_again_by_the_company_that_drew_it(self):
+        for provider, module in (("anthropic", AT), ("openai", OA)):
+            self.assertIs(OD.service({"checkpoint": {"provider": provider}}), module)
+        self.assertIn("قد نرسل وصفك والتصميم مرة أخرى إلى الشركة التي صمّمته", plain(ARABIC))
+
+
+class TheTermsAndTheFiles(unittest.TestCase):
+    def test_a_copy_of_the_files_is_not_promised_from_the_account_menu(self):
+        terms = plain((ROOT / "public/terms.html").read_text(encoding="utf-8"))
+        self.assertIn("احتفظ بنسخة من ملفاتك: نزّل الرسومات والمجسّم والصور والملفات التي رفعتها من صفحة كل مشروع", terms)
+        self.assertIn("فيعطيك ملفًا واحدًا فيه بيانات حسابك ومشاريعك، وليست فيه هذه الملفات", terms)
+        self.assertNotIn("تنزيل نسخة من بياناتك متاح لك من زر", terms)
+        import acs_auth_gateway as GATEWAY
+        for parts in GATEWAY._EXPORT_PARTS.values():
+            self.assertNotRegex(parts, r"content|bytes_b64|data_url", "the copy lists files, never their contents")
 
 
 class DesignerAccounts(unittest.TestCase):

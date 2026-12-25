@@ -2,49 +2,12 @@ name: Production Supabase plan-store adapter
 
 on:
   pull_request:
-    paths:
-      - 'acs_supabase_plan_store.py'
-      - 'acs_plan_store_reload.py'
-      - 'acs_plan_session.py'
-      - 'tests/remediation/test_rls_history_transport.py'
-      - 'tests/remediation/test_rls_history_postgrest.py'
-      - 'tests/remediation/test_plan_store_authenticated_session.py'
-      - 'supabase/migrations/**'
-      - 'tests/remediation/test_supabase_plan_store_adapter.py'
-      - 'tests/remediation/test_supabase_plan_store_rpc_schema.py'
-      - '.github/workflows/production-supabase-plan-store-adapter.yml'
 
 permissions:
   contents: read
 
 jobs:
-  supabase-plan-store-adapter:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Compile adapter contracts
-        run: |
-          python -m py_compile acs_supabase_plan_store.py \
-            tests/remediation/test_supabase_plan_store_adapter.py \
-            tests/remediation/test_supabase_plan_store_rpc_schema.py
-      - name: Verify authenticated Supabase adapter
-        env:
-          PYTHONPATH: .
-        run: |
-          python tests/remediation/test_supabase_plan_store_adapter.py
-          python tests/remediation/test_rls_history_transport.py
-          python tests/remediation/test_plan_store_authenticated_session.py
-      - name: Verify atomic RPC schema
-        run: PYTHONPATH=. python tests/remediation/test_supabase_plan_store_rpc_schema.py
-      - name: No generated diff
-        run: git diff --exit-code
-
-
+  # The adapter's offline contracts run in ci.yml (job 11). This one needs a PostgREST server.
   postgrest-history:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
