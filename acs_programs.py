@@ -52,8 +52,8 @@ def suggested_spaces(pid):
     return list(REGISTRY.get("suggested_spaces", {}).get(str(pid or "").lower(), []))
 
 
-def _found(text, kw, guard=None):
-    """First index of ``kw`` in ``text`` that its guard allows, or -1.
+def _found(text, kw, guard=None, start=0):
+    """First index of ``kw`` in ``text`` from ``start`` that its guard allows, or -1.
 
     A guard drops an occurrence followed (not_followed_by) or preceded
     (not_preceded_by) by one of its strings: «قصر» in «قصر أفراح» is not a villa
@@ -61,7 +61,7 @@ def _found(text, kw, guard=None):
     page's reading (public/app/core/building-type.mjs) does exactly the same."""
     after = tuple((guard or {}).get("not_followed_by") or ())
     before = tuple((guard or {}).get("not_preceded_by") or ())
-    i = text.find(kw)
+    i = text.find(kw, start)
     while i >= 0:
         end = i + len(kw)
         if not (any(text.startswith(a, end) for a in after)
@@ -224,6 +224,22 @@ def type_question(reading):
     return "هل تقصد «%s» أم «%s»؟" % (first, second)
 
 
+_TYPE_LINE = re.compile(r"(?m)^[ \t]*نوع المبنى[ \t]*:[ \t]*(.+?)[ \t]*$")
+
+
+def chosen_type(explicit, brief=""):
+    """The owner's own choice of type, else None: a known type id sent with the request
+    (a chip, an answer, the form), else the «نوع المبنى: …» line the page adds to the
+    designer's brief for an answer (building-type.mjs forDesigner)."""
+    if isinstance(explicit, str) and program(explicit.strip().lower()) is not None:
+        return explicit.strip().lower()
+    found = _TYPE_LINE.findall(str(brief or ""))
+    if found:
+        name = found[-1].strip()
+        return next((pid for pid, p in PROGRAMS.items() if p.get("name_ar") == name), None)
+    return None
+
+
 # ── Words that name the building itself (building_words) ────────────────────
 # Whole words, with an optional conjunction (و/ف), preposition (لل/ب/ل/ك), article
 # and possessive suffix. One builder for the server's review (acs_residential_access)
@@ -312,6 +328,15 @@ def _alternatives(words):
     return "|".join(sorted({fold(w) for w in words}, key=lambda w: (-len(w), w)))
 
 
+def place_before():
+    """Regex source over folded text (fold) for the words that make the name after them a
+    place beside the building, not the building: «قرب المستشفى», «مقابل المدرسة»
+    (trial_closed.not_preceded_by); "" when none is set."""
+    words = (REGISTRY.get("trial_closed") or {}).get("not_preceded_by") or ()
+    before = "|".join(r"\s+".join(re.escape(p) for p in w.split()) for w in words)
+    return fold(r"(?:^|\s)(?:ال)?(?:" + before + r")\s+$") if before else ""
+
+
 def closed_vocabulary(word=r"\w"):
     r"""[{type, pattern, after, before, served}] for each type closed during the
     trial, as regex sources over folded text (fold): ``pattern`` finds a word of
@@ -324,7 +349,6 @@ def closed_vocabulary(word=r"\w"):
     word_not_followed_by is no hit before one of its words («مركز صحي رياضي»)."""
     trial = REGISTRY.get("trial_closed") or {}
     after = "|".join(re.escape(w) for w in trial.get("not_followed_by") or ())
-    before = "|".join(r"\s+".join(re.escape(p) for p in w.split()) for w in trial.get("not_preceded_by") or ())
     guarded = {" ".join(str(w).lower().split()): v for w, v in (trial.get("word_not_followed_by") or {}).items()}
     verbs = _alternatives(re.escape(w) for w in trial.get("served_after") or ())
     nouns = "".join("(?<!" + re.escape(fold(w)) + r"\s)" for w in trial.get("served_not_after") or ())
@@ -347,7 +371,7 @@ def closed_vocabulary(word=r"\w"):
                     "pattern": "(?<!" + word + ")(?:و|ف)?(?:لل|ب|ل|ك)?ـ?(?:ال)?(?:" + _alternatives(stems) + ")"
                                + OWNER + "?(?!" + word + ")",
                     "after": fold(r"\s+(?:ال)?(?:" + after + ")") if after else "",
-                    "before": fold(r"(?:^|\s)(?:ال)?(?:" + before + r")\s+$") if before else "",
+                    "before": place_before(),
                     "served": served})
     return out
 

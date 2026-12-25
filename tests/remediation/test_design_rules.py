@@ -165,7 +165,8 @@ class OneListOfRoomWords(unittest.TestCase):
 # What each kind of building is reviewed by, beside its own pack: the modules whose source names the words.
 HOME = ("acs_dwelling_zoning", "acs_residential_access", "acs_life_safety")
 STORE = ("warehouse_planning", "acs_life_safety", "acs_plan_integrity")
-KINDS = {"villa": HOME, "apartment": HOME, "residential": HOME,
+KINDS = {"mixed_use": ("acs_typology_retail", "acs_typology_common", *HOME),
+         "villa": HOME, "apartment": HOME, "residential": HOME,
          "warehouse": STORE, "factory": STORE, "industrial": STORE, "logistics": STORE,
          "restaurant": ("acs_life_safety",), "event_hall": ("acs_life_safety",), "auto_workshop": ("acs_life_safety",),
          **{name: ("acs_typology_" + name, "acs_typology_common", "acs_life_safety") for name in PACKS},
@@ -176,13 +177,48 @@ NOT_ROOMS = (LS.RESIDENTIAL | LS.SINGLE_DWELLING_WORDS | LS._MANY_DWELLING_WORDS
 BRIEFS = {"villa": "فيلا سكنية من دورين", "apartment": "عمارة شقق من أربعة أدوار", "office": "مبنى مكاتب من أربعة أدوار",
           "retail": "مركز تجاري من دور واحد", "school": "مدرسة بنات من دورين فيها 12 فصل", "mosque": "مسجد في الرياض",
           "hotel": "فندق من خمسة أدوار", "warehouse": "مستودع مع أربعة أرصفة تحميل", "factory": "مصنع تغليف",
-          "auto_workshop": "ورشة سيارات", "restaurant": "مطعم من دور واحد"}
+          "auto_workshop": "ورشة سيارات", "restaurant": "مطعم من دور واحد",
+          "mixed_use": "مبنى متعدد الاستخدامات من أربعة أدوار"}
+# What each brief means and how firmly it is told (audit of 25 Dec 2026, second check): the words
+# name one building, or two, or one ACS's type reader does not weigh.
+ONE, OPEN = "exactly", "unless the brief means another use"
+MEANT = (
+    ("مصنع بلاستيك 50 في 80 متر مع خط انتاج ومستودع خامات و3 ارصفة تحميل", "factory", OPEN),
+    ("مصنع أغذية 40×60 فيه صالة إنتاج ومخازن تبريد ومستودع تعبئة", "factory", OPEN),
+    ("مصنع أثاث مع مستودع للخشب ومكاتب إدارية ومعرض", "factory", OPEN),
+    ("ورشة نجارة 15×20 مع مستودع أخشاب", "factory", OPEN),
+    ("هايبرماركت 60×80 مع مستودع وثلاجات وأرصفة تحميل", "retail", OPEN),
+    ("سوبرماركت 25 × 40 م مع مستودع خلفي", "retail", OPEN),
+    ("محطة وقود مع محل تموينات ومسجد", "retail", OPEN),
+    ("مركز لوجستي مع مكاتب", "logistics", OPEN),
+    ("مستودع 3000 متر مع مكاتب إدارية دورين وسكن عمال", "warehouse", ONE),
+    ("مستودع مقابل مصنع الألبان", "warehouse", ONE),
+    ("محل تجاري 10 في 20 متر", "retail", OPEN),
+    ("محلات تجارية عدد 5 مع دورات مياه", "commercial", OPEN),
+    ("بقالة 6 في 10", "retail", OPEN),
+    ("دكان ٥ في ٨ مع حمام ومطبخ صغير", "retail", OPEN),
+    ("عمارة تجارية دورين: معارض تحت ومكاتب فوق", "commercial", OPEN),
+    ("مبنى مكاتب 5 أدوار مع محلات بالأرضي", "commercial", OPEN),
+    ("عمارة سكنية تجارية: محلات بالدور الأرضي وشقق فوقها ثلاثة أدوار", "mixed_use", OPEN),
+    ("عمارة 4 أدوار، الأرضي معارض تجارية والباقي شقق سكنية", "mixed_use", OPEN),
+    ("عمارة ٣ أدوار مع محلات بالأرضي", "mixed_use", OPEN),
+    ("محل تجاري وفوقه شقتين", "mixed_use", OPEN),
+    ("عمارة 5 أدوار كلها مكاتب", "office", OPEN),
+    ("عمارة سكنية 4 أدوار بدون محلات", "apartment", ONE),
+    ("عمارة 4 أدوار مع مسجد صغير", "apartment", OPEN),
+    ("فيلا دورين مع ملحق خارجي ومستودع صغير وغرفة سائق", "villa", ONE),
+    ("فيلا دورين مع محل", "villa", OPEN),
+    ("عندي محل وأبغى أبني فيلا دورين", "villa", OPEN),
+    ("محل في منطقة سكنية 6×10", "retail", OPEN),
+    ("مدرسة أهلية فيها مسجد ومقصف", "school", OPEN),
+    ("أرض 20 في 30 بجوار مسجد", None, None),
+)
 
 
 def told_words(kind):
     """The words the designer of this kind is told, with the uses a home's checks read from a room's name."""
     told = set(R.roles(kind))
-    if R.family(kind) == "home":
+    if R.family(kind) == "home" or R._with_homes(kind):
         for role, name in R.HOME_NAMES:
             room = {"id": "r", "role": role, "name": name}
             told |= {word for word, read in (("master_bedroom", DZ.is_master), ("women_majlis", DZ.is_women_majlis),
@@ -239,22 +275,47 @@ class TheDesignerIsTold(unittest.TestCase):
             if c[0] == "SCHOOL_YARD_SMALL"] for role in ("courtyard", "playground")}
         self.assertTrue(all(told.values()), told)
 
+    def told_sizes(self, text):
+        """{role: [area, width, on an outside wall]} of the size line."""
+        sizes = {}
+        for part in text.split("Least size", 1)[1].split(": ", 1)[1].split(".\nOther roles")[0].split("; "):
+            names, size = part.rsplit(" ", 1)
+            for word in names.split(", "):
+                self.assertNotIn(word.strip("*"), sizes, "one size a room")
+                sizes[word.strip("*")] = [0 if v == "-" else float(v) for v in size.split("/")] + [word.endswith("*")]
+        return sizes
+
     def test_the_sizes_told_are_never_under_the_tables(self):
-        for name in PACKS:
-            text = R.text(BRIEFS[name])
-            sizes = dict()
-            for part in text.split("Least size", 1)[1].split(": ", 1)[1].split(".\nOther roles")[0].split("; "):
-                names, size = part.rsplit(" ", 1)
-                for word in names.split(", "):
-                    sizes[word.strip("*")] = [float(v) for v in size.split("/")] + [word.endswith("*")]
-            for role, row in pack(name).ROOM_TABLE.items():
+        """Nor under the least size of a home's room, which the review holds in any building people sleep in:
+        a flat above the shops was told a living room of 6.5 m2 and held to 11.2."""
+        homes = {role: row for row in RA._MINIMUM_TABLE["rooms"] for role in row["roles"]}
+        for name in (*PACKS, "mixed_use"):
+            table, sizes = pack(TR.SPEC["packs"][name]).ROOM_TABLE, self.told_sizes(R.text(BRIEFS[name]))
+            for role, row in table.items():
                 if not row["min_area_m2"]:
                     continue
                 area, width, outside = sizes[role]
+                least = max(row["min_area_m2"], (homes.get(role) or {}).get("min_area_m2") or 0)
+                if (name, role) == ("school", "classroom"):
+                    least = 56                                  # the counted program's own figure, in whole metres
                 with self.subTest(pack=name, role=role):
-                    self.assertTrue(0 <= area - row["min_area_m2"] < 0.011)
-                    self.assertTrue(0 <= width - row["min_width_m"] < 0.011)
+                    self.assertTrue(0 <= area - least < 0.011)
+                    self.assertTrue(0 <= width - max(row["min_width_m"], (homes.get(role) or {}).get("min_width_m") or 0) < 0.011)
                     self.assertEqual(outside, row["exterior"] == "required")
+        mixed = self.told_sizes(R.text(BRIEFS["mixed_use"]))
+        for role in set(homes) & set(R.HOME_ROLES):
+            self.assertGreaterEqual(mixed[role][0], homes[role]["min_area_m2"] or 0, role)
+
+    def test_a_class_has_one_least_size(self):
+        """«كل فصل 20 طالب»: the size line said 55.74 m2 beside a counted program of 38 m2."""
+        school = pack("school")
+        for brief, pupils in (("مدرسة 12 فصل، كل فصل 20 طالب", 20), ("مدرسة 12 فصل", school.CLASS_SIZE), ("مدرسة من دورين", school.CLASS_SIZE)):
+            text = R.text(brief)
+            area = self.told_sizes(text)["classroom"][0]
+            with self.subTest(brief=brief):
+                self.assertTrue(0 <= area - pupils * school.CLASSROOM_M2 < 1)
+                self.assertIn("A class is %d pupils" % pupils, text)
+                self.assertEqual([float(v) for v in re.findall(r"مساحة الفصل ([\d.]+) م²", text)], [area] * ("فصل" in brief))
 
     def test_a_home_is_told_the_least_sizes_of_its_rooms(self):
         text = R.text(BRIEFS["villa"])
@@ -282,14 +343,14 @@ class TheDesignerIsTold(unittest.TestCase):
 
     def test_every_room_people_are_counted_in_is_told_with_its_count(self):
         for name in PACKS:
-            said = R.text(BRIEFS[name]).split("People are counted one per ", 1)[1].split(". One exit")[0]
+            said = R.text(BRIEFS[name]).split("Storey by storey, people are counted one per ", 1)[1].split(". One exit")[0]
             groups = {word: float(part.split(" m2 in ")[0]) for part in said.split("; ")
                       for word in part.split(" m2 in ")[1].split(", ")}
             self.assertEqual({k: round(v[0], 1 if v[0] >= 2 else 2) for k, v in pack(name).LOADS.items()}, groups)
 
     def test_a_store_is_told_the_rooms_counted_as_offices_and_production(self):
         text = R.text(BRIEFS["factory"])
-        said = text.split("People are counted one per ", 1)[1]
+        said = text.split("People are counted one per ", 1)[1].split("\n")[0]
         self.assertTrue(said.startswith("9.3 m2 in offices"))
         for role in re.findall(r"[a-z_]+", " ".join(re.findall(r"\(([^)]*)\)", said))):
             room = {"id": "r", "name": "", "role": role, "rect": [0, 0, 31, 30]}
@@ -325,6 +386,71 @@ class TheDesignerIsTold(unittest.TestCase):
         self.assertEqual(R.kind_of("مخزن تبريد"), "warehouse")       # a cold store is checked as a store
         self.assertNotIn("exactly", R.text("مبنى فيه مطعم وفندق"))      # two uses: the brief decides
         self.assertNotIn("meta.type", R.text("نادي رياضي"))            # no use ACS knows: none is made up
+
+    def test_the_building_he_means_is_told_as_firmly_as_his_words_name_it(self):
+        """Shops under flats and beside offices were ordered as «exactly "apartment"», a plastics factory and a
+        hypermarket as «exactly "warehouse"», a fuel station as «exactly "mosque"», and a shop as nothing."""
+        for brief, kind, said in MEANT:
+            with self.subTest(brief=brief):
+                text = R.text(brief)
+                self.assertEqual(R.kind_of(brief), kind)
+                self.assertEqual(re.findall(r'meta\.type is [^.]*', text),
+                                 [] if kind is None else ['meta.type is exactly "%s"' % kind if said == ONE
+                                                          else 'meta.type is "%s" %s' % (kind, OPEN)])
+
+    def test_shops_under_flats_or_beside_offices_are_told_the_rules_of_shops(self):
+        for brief, kind, _ in MEANT:
+            if kind in ("retail", "commercial", "mixed_use"):
+                self.assertIn("Shop front on the street at least 4 m", R.text(brief), brief)
+        text = R.text("عمارة 4 أدوار، الأرضي معارض تجارية والباقي شقق سكنية")
+        self.assertIn("The guest WC is within", text)            # and its flats, the rules of homes
+        flats, top = (int(v) for v in re.search(r"one stair serves up to (\d+) flats a storey, up to storey (\d+)", text).groups())
+        exits = pack("retail").EGRESS["exits"]
+        rooms = [{"role": "bedroom", "unit_id": str(i)} for i in range(flats + 1)]
+        self.assertEqual([exits(rooms[:flats], 0, top), exits(rooms, 0, top), exits(rooms[:flats], 0, top + 1)], [1, 2, 2])
+
+    def test_the_type_he_picked_is_told_whatever_his_words_name(self):
+        """The page sends it as building_type, or adds its line to the words; 123 of 162 were told another type."""
+        for picked, program in P.PROGRAMS.items():
+            for brief in BRIEFS.values():
+                line = brief + "\nنوع المبنى: " + program["name_ar"]
+                head = 'meta.type is exactly "%s"' % P.checked_type(picked)
+                for sent in (R.text(brief, picked), R.text(line)):
+                    self.assertIn(head, sent, (picked, brief))
+        for kind in ("factory", "school", "mixed_use"):
+            block = R.text("مستودع 40 × 60 م", kind).split("\n")[1]
+            self.assertIn('"%s"' % kind, block)
+            for sent in (D._task("مستودع 40 × 60 م", chosen=kind), str(OD.request("مستودع 40 × 60 م", chosen=kind))):
+                self.assertIn(block, sent.replace("\\n", "\n"))
+        self.assertIn('exactly "warehouse"', R.text("مستودع 40 × 60 م", "no such type"))
+
+    def test_the_way_out_of_a_room_is_told_by_the_count_that_stops_a_plan(self):
+        """Shops were told one person per 5.6 m2 and stopped at one per 2.79 (acs_life_safety ROOM_EXITS): the
+        rooms told are the rooms stopped, and the floor told is where they are."""
+        def stopped(kind, role, area):
+            room = {"id": "a", "name": "أ", "role": role, "rect": [0, 0, area / 8, 8],
+                    "doors": [{"id": "d", "edge": "S", "offset": 1, "width": 1}]}
+            building = {"meta": {"type": kind}, "levels": [{"index": 0, "template": "g"}], "floors": {"g": {"rooms": [room]}}}
+            return "ROOM_EXITS" in [f["code"] for f in LS.check(building) if f["blocking"]]
+        for kind, brief in BRIEFS.items():
+            text = R.text(brief)
+            with self.subTest(kind=kind):
+                if R.family(kind) == "home":
+                    self.assertNotIn("where people gather", text)
+                    self.assertFalse(any(stopped(kind, role, 400) for role in R.roles(kind)))
+                    continue
+                said, count, people, floor = re.search(r"where people gather \(([^)]*)\) one person per ([\d.]+) m2 is "
+                                                       r"counted; over (\d+) people \((\d+) m2\)", text).groups()
+                self.assertEqual((float(count), int(people)), (LS.CROWD_PERSON_M2, LS.SINGLE_EXIT_MAX))
+                self.assertEqual(set(said.split(", ")), {role for role in R.roles(kind) if stopped(kind, role, 400)})
+                for role in said.split(", "):
+                    self.assertFalse(stopped(kind, role, int(floor)), role)
+                    self.assertTrue(stopped(kind, role, int(floor) + 1), role)
+
+    def test_goods_and_a_factory_s_line_are_no_crowd(self):
+        self.assertFalse(LS.gathers("shop_storage"))
+        self.assertTrue(LS.gathers("shop") and LS.gathers("assembly") and LS.gathers("prayer_room", True))
+        self.assertFalse(LS.gathers("assembly", True) or LS.gathers("production_hall", True))
 
     def test_both_design_services_are_sent_it_before_the_brief(self):
         for brief in BRIEFS.values():

@@ -263,6 +263,19 @@
     "industrial": ["industrial", "industrial building", "light industrial", "مبنى صناعي", "مبنى صناعى"],
     "logistics": ["logistics center", "logistics centre"]
   },
+  "design_words": {
+    "_note": "أسماء مبانٍ يقولها العميل ولا يزنها قارئ النوع (read_type)، ولا تقرؤها الصفحة. تُقرأ مع building_words.other_use والكلمات القاطعة لتعليمات المصمّم وحدها (acs_design_rules): أي مبنى سُمّي أولًا، وهل سُمّي معه استعمال آخر. ground: أرض توصف بأنها سكنية، لا مبنى سكني.",
+    "words": {
+      "بقالة": "retail", "دكان": "retail", "دكاكين": "retail", "تموينات": "retail", "ميني ماركت": "retail",
+      "هايبرماركت": "retail", "هايبر ماركت": "retail", "سوبر ماركت": "retail",
+      "محطة وقود": "retail", "محطة بنزين": "retail", "محطة محروقات": "retail",
+      "معارض": "commercial", "عمارة تجارية": "commercial", "مجمع تجاري": "commercial", "سوق تجاري": "commercial",
+      "عمارة مكاتب": "office", "عمارة إدارية": "office",
+      "مركز لوجستي": "logistics",
+      "سكني تجاري": "mixed_use", "تجاري سكني": "mixed_use", "سكنية تجارية": "mixed_use", "تجارية سكنية": "mixed_use"
+    },
+    "ground": ["منطقة", "أرض", "مخطط", "قطعة"]
+  },
   "suggested_spaces": {
     "_note": "اقتراحات إرشادية فقط. أي عنصر يُضاف منها يجب تصنيفه AI_SUGGESTED أو SYSTEM_DEFAULT — ولا يُصنَّف USER_REQUESTED أبداً، ولا يُضاف بلا إذن.",
     "hotel": ["lobby", "reception", "guest_room", "service", "circulation"],

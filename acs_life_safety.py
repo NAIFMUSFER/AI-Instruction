@@ -60,11 +60,17 @@ CROWD_ROLES = ("showroom", "shop", "retail", "hall", "assembly", "majlis_hall", 
                "mosque", "classroom", "restaurant", "cafe", "auditorium", "multipurpose")
 
 
-def gathers(role):
+# A store's or a factory's own: its «assembly» and «production_hall» are where its people work.
+CROWD_AT_WORK = tuple(w for w in CROWD_ROLES if w not in ("hall", "assembly"))
+
+
+def gathers(role, industrial=False):
     """A room people gather in (CROWD_ROLES, within the role's words). «workshop» holds
-    «shop» and is a place of work, not a shop (audit of 25 Dec 2026)."""
+    «shop» and is a place of work, not a shop (audit of 25 Dec 2026); a shop's store
+    («shop_storage») holds goods, and its few people are the shop's. ``industrial``: the
+    room stands in a store or a factory, whose assembly line is no assembly hall."""
     role = str(role or "").lower().replace("workshop", "")
-    return any(word in role for word in CROWD_ROLES)
+    return "storage" not in role and any(word in role for word in (CROWD_AT_WORK if industrial else CROWD_ROLES))
 
 
 # Whole words of the building type (review 2026-12-01 #4): «warehouse» contains
@@ -408,10 +414,12 @@ def check(building, sprinklered=True):
                     "بعرض %.2f م. وسّع غرفة الدرج أو صحّح عرض القلبة."
                     % (stair.get("id"), flight, clear, max(0.0, clear / 2)))
         if not residential:
+            from acs_geometry_contract import INDUSTRIAL_TYPES
+            industrial = str((building.get("meta") or {}).get("type") or "").strip().lower() in INDUSTRIAL_TYPES
             roles = {r.get("id"): str(r.get("role") or "") for r in rooms}
             for room in occupied:
                 role = str(room.get("role") or "")
-                if not gathers(role):
+                if not gathers(role, industrial):
                     continue
                 people = _rect(room)[2] * _rect(room)[3] / CROWD_PERSON_M2
                 out = _exit_doors(room, roles, rooms)
