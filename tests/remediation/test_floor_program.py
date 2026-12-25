@@ -824,13 +824,16 @@ class PlotRules(unittest.TestCase):
 
 
 # ── the deterministic fallback ───────────────────────────────────────────────
+def room_(role, name, count=1, ensuite=False):
+    return {'role': role, 'name': name, 'count': count, 'width_m': None, 'depth_m': None, 'approx': False,
+            'ensuite': ensuite, 'note': None}
+
+
 def simple_program():
     """Two different floors without sizes: what the fallback can always fit."""
     prog = program()
     prog['site']['setbacks_m'] = {'N': 5.5, 'E': 3.0, 'S': 3.0, 'W': 1.5}
     prog['site']['footprint'] = {'width_m': 15.5, 'depth_m': 16.5, 'position': 'W'}
-    room_ = lambda role, name, count=1, ensuite=False: {'role': role, 'name': name, 'count': count, 'width_m': None,
-                                                       'depth_m': None, 'approx': False, 'ensuite': ensuite, 'note': None}
     prog['levels'] = [
         {'name': 'الدور الأرضي', 'use': 'residential', 'note': None, 'units': [{'name': None, 'bedrooms': 2, 'bathrooms': 2, 'rooms': [
             room_('majlis', 'مجلس'), room_('living', 'صالة'), room_('kitchen', 'مطبخ'), room_('bedroom', 'غرفة نوم', 2),
@@ -841,11 +844,47 @@ def simple_program():
     return B.validate_program(prog)
 
 
+def crowded_program():
+    """The owner's program with five more bedrooms on the ground floor: no arrangement holds it."""
+    prog = program()
+    rooms = prog['levels'][0]['units'][0]['rooms']
+    kid = next(r for r in rooms if r['role'] == 'bedroom')
+    rooms += [dict(kid, name='غرفة نوم زائدة ' + str(i), count=1, width_m=None, depth_m=None, ensuite=False) for i in range(5)]
+    return prog
+
+
+def flat(beds, suites, guests, extra):
+    """A flat's rooms: ``beds`` bedrooms, the first ``suites`` with their own bath; ``guests``
+    0 none, 1 a majlis and its WC, 2 a dining room too; ``extra`` more service rooms."""
+    rooms = [room_('living', 'صالة'), room_('kitchen', 'مطبخ')]
+    for i in range(beds):
+        suite = i < suites
+        rooms.append(room_('bedroom', 'جناح ' + str(i + 1) if suite else 'غرفة نوم ' + str(i + 1), 1, suite))
+        rooms += [room_('bathroom', 'حمام الجناح ' + str(i + 1))] if suite else []
+    rooms += [room_('bathroom', 'حمام مشترك')] if suites < beds else []
+    rooms += [room_('majlis', 'مجلس'), room_('bathroom', 'دورة مياه الضيوف')] if guests else []
+    rooms += [room_('dining', 'غرفة الطعام')] if guests > 1 else []
+    rooms += [room_('laundry', 'غسيل'), room_('storage', 'مخزن')][:extra]
+    return {'name': None, 'bedrooms': beds, 'bathrooms': sum(r['role'] == 'bathroom' for r in rooms), 'rooms': rooms}
+
+
+def flats_program(levels, *spec):
+    """(program, requirement rows) of ``levels`` storeys with one such flat each."""
+    prog = simple_program()
+    prog['levels'] = [{'name': F.floor_name(i), 'use': 'residential', 'note': None, 'units': [flat(*spec)]}
+                      for i in range(levels)]
+    prog = B.validate_program(prog)
+    requirements = [r for r in base_rows() if r['metric'] not in ('building_width_m', 'building_depth_m', 'unit_count')]
+    requirements = [dict(r, expected=levels) if r['metric'] == 'level_count' else r for r in requirements]
+    requirements += [{'id': 'units', 'metric': 'unit_count', 'expected': levels, 'confirmed': True, 'source': 'inferred'}]
+    return prog, requirements + F.requirement_rows(prog)
+
+
 class Fallback(unittest.TestCase):
-    def test_the_owner_program_fails_naming_the_floor_it_cannot_fit(self):
+    def test_a_crowded_program_fails_naming_the_floor_it_cannot_fit(self):
         from acs_floor_layout import propose
         with self.assertRaises(PlanError) as caught:
-            propose(program(), BRIEF, rows(), rules())
+            propose(crowded_program(), BRIEF, rows(), rules())
         self.assertTrue(caught.exception.code.startswith(F.FLOOR_NOT_FITTED), caught.exception.code)
         index = int(caught.exception.code[len(F.FLOOR_NOT_FITTED):])
         self.assertIn(F.floor_name(index), str(caught.exception))
@@ -875,9 +914,9 @@ class Fallback(unittest.TestCase):
         ws = PlanLockWorkspace(existing_geometry_verifier)
         rev = ws.propose(model, brief=BRIEF, requirements=requirements, expected_head=None, note='fallback')
         result = ws.review(rev.id)
-        # The openings replies here carry nothing, so no room has a window: since review
-        # 2026-12-01 (#7) that alone holds the fallback layout back.
-        self.assertEqual({i['code'] for i in result['issues']}, {'ROOM_NO_EXTERIOR_WINDOW'}, result['issues'][:3])
+        # The suite of the first floor stood behind its own bathroom, with no wall to the
+        # outside for its window, and the review held the plan back (2026-12-25).
+        self.assertEqual([i['code'] for i in result['issues']], [], result['issues'][:3])
         self.assertEqual(result['scopes']['brief_program'], 'PASS')
         self.assertEqual(F.level_role_count(building, 0, 'majlis'), 1)
         self.assertEqual(F.level_role_count(building, 1, 'majlis'), 0)
@@ -892,8 +931,35 @@ class Fallback(unittest.TestCase):
         with patch('acs_plot_layout.propose', side_effect=AssertionError('uniform fallback')), \
                 patch('acs_residential_layout.propose', side_effect=AssertionError('uniform fallback')), \
                 patch.object(U, 'call_llm', side_effect=broken), self.assertRaises(PlanError) as caught:
-            S.generate_plan_candidate(BRIEF, rows(), 'A', 6, plot=PLOT, program=program())
+            S.generate_plan_candidate(BRIEF, rows(), 'A', 6, plot=PLOT, program=crowded_program())
         self.assertTrue(caught.exception.code.startswith(F.FLOOR_NOT_FITTED))
+
+    def test_the_computed_layout_passes_the_review_whatever_its_suites_and_guest_rooms(self):
+        """2026-12-25: 113 of 160 flat programs on a 13 x 14 m block came back held by our own
+        review or not at all: a suite behind its bathroom and a living room behind its dining
+        room had no window, guests reached the dining room only through the family's living
+        room, a majlis fell under its least width."""
+        from acs_floor_layout import propose
+        for spec in ((1, 1, 0, 0), (2, 1, 1, 0), (2, 2, 0, 1), (2, 1, 2, 1), (3, 1, 0, 2), (3, 2, 1, 1), (3, 1, 2, 0), (3, 2, 2, 2)):
+            with self.subTest(beds=spec[0], suites=spec[1], guests=spec[2], extra=spec[3]):
+                prog, requirements = flats_program(2, *spec)
+                building = propose(prog, BRIEF, requirements, P.resolve(PLOT, BRIEF, requirements, 'A', program=prog))
+                model = copy.deepcopy(building)
+                B.stamp(model, prog)
+                ws = PlanLockWorkspace(existing_geometry_verifier)
+                rev = ws.propose(model, brief=BRIEF, requirements=requirements, expected_head=None, note='fallback')
+                self.assertEqual([(i['code'], i.get('room_ref')) for i in ws.review(rev.id)['issues']], [])
+                self.assertEqual(F.level_role_count(building, 0, 'bedroom'), spec[0])
+                self.assertEqual(F.level_ensuite_count(building, 0), spec[1])
+
+    def test_four_storeys_are_left_to_the_paid_layout(self):
+        """The computed layout draws one stair; four storeys of flats and more need two
+        (acs_life_safety.second_stair_needed), so its plan would only come back refused."""
+        from acs_floor_layout import propose
+        for levels in (3, 4):
+            prog, requirements = flats_program(levels, 2, 0, 0, 0)
+            made = propose(prog, BRIEF, requirements, P.resolve(PLOT, BRIEF, requirements, 'A', program=prog))
+            self.assertEqual(made is None, levels == 4, levels)
 
 
 # ── owner 2026-12-01: a stated clear size the plan does not keep waits for him ──

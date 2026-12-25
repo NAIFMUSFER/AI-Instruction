@@ -28,15 +28,29 @@ sized rows share the shortfall down to their least depth (the largest sizes
 that fit) and the saved plan proposes those sizes to the owner
 (acs_floor_program.size_proposals) instead of failing or reducing them silently.
 
+The layout is held to what the plan review holds before it is given (2026-12-25:
+134 of 160 flat programs on a 13 x 14 m block came back as drafts our own review
+refused): an en-suite bathroom or a dining room beside its host takes the host's
+outside wall, so such a row stands at an end of its column, where the host keeps
+the front or the back wall for its window; the guests' dining room opens onto the
+majlis; a room keeps its minimum size. _ways lists the arrangements, _held counts
+what the review would hold. It draws one stair: four storeys of flats and more need
+two (acs_life_safety.second_stair_needed) and are left to the paid layout.
+
 Every dimension below is an editable planning assumption, not a regulation.
 """
 from __future__ import annotations
 
 import copy
+import math
+import re
 from contextvars import ContextVar
+from functools import lru_cache
+from itertools import combinations
 
+from acs_life_safety import second_stair_needed
 from acs_plan_review import PlanError, _geometry, _program
-from acs_residential_access import min_area, min_width
+from acs_residential_access import HABITABLE_WIDTH, OPPOSITE, WINDOW_REQUIRED, edge, exterior_runs, min_area, min_width
 import acs_floor_program as F
 
 CORRIDOR_W = 1.2
@@ -47,8 +61,10 @@ MIN_SERVICE = 1.5                         # assumption: shortest side of a bathr
 # (acs_room_minimums.json, «اشتراطات المباني السكنية، البند 4-1-5»), which the review
 # reads (acs_residential_access): _least_side and _area_depth raise the two floors
 # above to them. A size the owner stated is his and is drawn as stated. A floor that
-# cannot hold every room at its minimum is laid out on the two floors alone, as
-# before (_best_width), and the review holds the rooms below it for the owner.
+# cannot hold every room so is laid out at the review's minimums alone (ALONE), then on
+# the two floors above alone, as before (_best_width), and the review holds the rooms
+# below their minimum for the owner.
+ALONE = 'alone'
 _MINIMUMS_HELD = ContextVar('acs_floor_layout_minimums_held', default=True)
 HABITABLE = {'bedroom', 'living', 'majlis', 'dining', 'office', 'maid_room', 'driver_room', 'kitchen'}
 DEFAULT_M2 = {'bedroom': 12.0, 'majlis': 16.0, 'living': 18.0, 'dining': 10.0, 'office': 9.0, 'kitchen': 10.0,
@@ -57,6 +73,8 @@ DEFAULT_M2 = {'bedroom': 12.0, 'majlis': 16.0, 'living': 18.0, 'dining': 10.0, '
 MAIN = ('terrace', 'balcony', 'majlis', 'living', 'dining', 'office', 'bedroom')
 SERVICE = ('kitchen', 'laundry', 'storage', 'bathroom', 'maid_room', 'driver_room', 'other')
 OPEN_ROLES = {'terrace', 'balcony'}
+WINDOW_RUN_M = 1.4                        # outside wall a 1.2 m window and its frame take
+_FAMILY_DINING = re.compile(r'عائل|[أا]سر[ةه]|خاص|family|private', re.I)   # the review reads it as no guests' room
 EPS = 1e-6
 
 
@@ -80,8 +98,10 @@ def _rooms_of(level):
     return out
 
 
-def _rows(rooms):
-    """Host rows with their dependents (en-suite bath, dressing, pantry)."""
+def _rows(rooms, dining='living', guest_wc=True):
+    """Host rows with their dependents (en-suite bath, dressing, pantry). ``dining``: the room
+    the dining room stands beside and opens into ('living', 'majlis') or 'own', a row of its own;
+    ``guest_wc``: the guests' WC opens from the majlis, else from the corridor."""
     hosts, free = [], list(rooms)
     for i, room in enumerate(rooms):
         if room['role'] == 'bedroom' and room['ensuite']:
@@ -95,9 +115,10 @@ def _rows(rooms):
                 room['deps'].append(dressing)
     # A pantry opens from its kitchen, a dining room from the living room and
     # a guest WC from the majlis: each sits beside its host and opens into it.
-    for host_role, dep_role, word in (('kitchen', 'pantry', None), ('living', 'dining', None),
-                                      ('majlis', 'bathroom', ('ضيوف', 'مجلس'))):
-        host = next((r for r in free if r['role'] == host_role and not r['deps']), None)
+    pairs = [('kitchen', 'pantry', None)] + ([(dining, 'dining', None)] if dining != 'own' else [])
+    pairs[1:1] = [('majlis', 'bathroom', ('ضيوف', 'مجلس'))] if guest_wc else []
+    for host_role, dep_role, word in pairs:
+        host = next((r for r in free if r['role'] == host_role and (not r['deps'] or dep_role == 'dining')), None)
         dep = next((r for r in free if r['role'] == dep_role and (word is None or any(w in r['name'] for w in word))), None)
         if host is not None and dep is not None:
             free.remove(dep)
@@ -128,18 +149,28 @@ def _rect_depth(room, width):
     return _area(room) / width
 
 
+@lru_cache(maxsize=512)
+def _minimums(role, name):
+    """(minimum clear width, minimum clear area) of a room, None where its use has none."""
+    room = {'role': role, 'name': name}
+    return min_width(room), min_area(room)
+
+
 def _least_side(room):
     """A room's least side on its wall centrelines: the planning floor of its kind,
     raised to its minimum clear width (acs_room_minimums.json) plus a wall."""
     floor = MIN_HABITABLE if room['role'] in HABITABLE else MIN_SERVICE
-    need = min_width(room) if _MINIMUMS_HELD.get() else None
-    return floor if need is None else max(floor, need + F.WALL_T)
+    held = _MINIMUMS_HELD.get()
+    need = _minimums(room['role'], room['name'])[0] if held else None
+    if need is None:
+        return floor
+    return need + F.WALL_T if held == ALONE else max(floor, need + F.WALL_T)
 
 
 def _area_depth(room, width):
     """The centreline depth across ``width`` that gives a room its minimum clear
     area (acs_room_minimums.json), or 0.0 when its use has none."""
-    least = min_area(room) if _MINIMUMS_HELD.get() else None
+    least = _minimums(room['role'], room['name'])[1] if _MINIMUMS_HELD.get() else None
     return 0.0 if least is None else least / max(width - F.WALL_T, EPS) + F.WALL_T
 
 
@@ -203,11 +234,64 @@ def _pack(rows, width, depth, shrink=False):
     return out
 
 
-def _floor(level, frame, kind, left_w=CORE_W, shrink=False):
+USUAL = ('living', True, (), None, None)
+
+
+def _columns(level, way=USUAL):
+    """(main rows, service rows) of a floor's program in the arrangement ``way``
+    (dining, guest_wc, moved, first, last): the bedroom rows ``moved`` (places in the main
+    column's usual order) stand under the core, and the rows ``first`` and ``last`` of those
+    left stand at the front and at the back of the main column."""
+    dining, guest_wc, moved, first, last = way
+    program_rooms = _rooms_of(level)
+    own = lambda role: next((r for r in program_rooms if r['role'] == role), None)
+    entrance, corridor = own('entrance'), own('corridor')
+    hosts = _rows([r for r in program_rooms if r is not entrance and r is not corridor], dining, guest_wc)
+    main = [r for r in hosts if r['role'] in MAIN and r.get('role_slot') != 'service']
+    # A dining room of its own stands by the majlis it serves.
+    main.sort(key=lambda r: MAIN.index('majlis' if dining == 'own' and r['role'] == 'dining' else r['role']))
+    service = [r for r in hosts if r not in main]
+    service.sort(key=lambda r: SERVICE.index(r['role']) if r['role'] in SERVICE else len(SERVICE))
+    service += [main[i] for i in moved]
+    left = [r for i, r in enumerate(main) if i not in moved]
+    ends = [left[i] for i in (first, last) if i is not None]
+    middle = [r for r in left if not any(r is e for e in ends)]
+    main = ([left[first]] if first is not None else []) + middle + ([left[last]] if last is not None else [])
+    return main, service, entrance, corridor
+
+
+def _ways(level):
+    """The columns of every arrangement to try for one floor, the usual one first, each kind once."""
+    names = [r for r in _rooms_of(level) if r['role'] == 'dining']
+    guests = any(r['role'] == 'majlis' for r in _rooms_of(level)) and any(not _FAMILY_DINING.search(r['name']) for r in names)
+    kind = lambda r: (r['role'], r['target'], r['ensuite'], tuple((d['role'], d['target']) for d in r['deps']))
+    out = []
+    for dining in ('living', 'majlis', 'own') if guests else ('living',):
+        for guest_wc in (True, False):
+            main = _columns(level, (dining, guest_wc, (), None, None))[0]
+            beds, seen = [i for i, r in enumerate(main) if r['role'] == 'bedroom'], set()
+            for moved in [m for n in range(min(3, len(beds)) + 1) for m in combinations(beds, n)]:
+                left = [r for i, r in enumerate(main) if i not in moved]
+                ends = [None] + [i for i, r in enumerate(left) if r['deps']]
+                for first in ends:
+                    for last in ends:
+                        if first is not None and first == last:
+                            continue
+                        mark = (sorted(map(repr, (kind(main[i]) for i in moved))),
+                                repr(None if first is None else kind(left[first])), repr(None if last is None else kind(left[last])))
+                        if repr(mark) not in seen:
+                            seen.add(repr(mark))
+                            out.append((dining, guest_wc, moved, first, last))
+    # The fewest changes to the usual arrangement first.
+    usual = lambda w: (len(w[2]) + sum(e is not None for e in w[3:]) + (w[0] != ('majlis' if guests else 'living')) + (not w[1]))
+    return [_columns(level, way) for way in sorted(out, key=usual)]
+
+
+def _floor(level, frame, kind, left_w=CORE_W, shrink=False, columns=None):
     """Rooms of one floor in the local frame, or raise _NotFitted.
 
     ``left_w`` is the service column's width (at least the core's): the foyer
-    widens to reach the corridor beside it. ``shrink``: see _pack."""
+    widens to reach the corridor beside it. ``shrink``: see _pack. ``columns``: _columns."""
     lw, ld, stairs, lift = frame['lw'], frame['ld'], frame['stairs'], frame['lift']
     if lw < left_w + CORRIDOR_W + MIN_HABITABLE - EPS or ld < F.STAIR_D + MIN_SERVICE - EPS:
         raise _NotFitted()
@@ -231,9 +315,8 @@ def _floor(level, frame, kind, left_w=CORE_W, shrink=False):
         park['walls'] = 'none'
         links.append((hub, park))
         return rooms, links
-    program_rooms = _rooms_of(level)
-    own = lambda role: next((r for r in program_rooms if r['role'] == role), None)
-    entrance, corridor_room = own('entrance'), own('corridor')
+    main, service, entrance, corridor_room = columns or _columns(level)
+    main, service = list(main), list(service)
     # A service column wider than the core starts below the core, so the floor
     # beside the lift and under the foyer belonged to no room (a 1.6 x 2.2 m
     # pocket the review now reports, acs_plan_integrity): the foyer then reaches
@@ -244,16 +327,12 @@ def _floor(level, frame, kind, left_w=CORE_W, shrink=False):
     corridor = add('corridor', corridor_room['name'] if corridor_room else 'ممر الشقة',
                    [left_w, foyer_d, CORRIDOR_W, ld - foyer_d], unit=True, slot='corridor')
     links += [(hub, foyer), (foyer, corridor)]
-    hosts = _rows([r for r in program_rooms if r is not entrance and r is not corridor_room])
-    main = [r for r in hosts if r['role'] in MAIN and r.get('role_slot') != 'service']
-    main.sort(key=lambda r: MAIN.index(r['role']))
-    service = [r for r in hosts if r not in main]
-    service.sort(key=lambda r: SERVICE.index(r['role']) if r['role'] in SERVICE else len(SERVICE))
     right_w = lw - left_w - CORRIDOR_W
     right_d, left_d = ld, ld - core_d
     # Overflow moves the last rows of a full column to the other one.
-    for _ in range(len(hosts) + 1):
+    for _ in range(len(main) + len(service) + 1):
         try:
+            service.sort(key=lambda r: r['role'] == 'bedroom' and bool(r['deps']))     # its window is in the back wall
             right, left = _pack(main, right_w, right_d, shrink), _pack(service, left_w, left_d, shrink)
             break
         except _NotFitted:
@@ -286,15 +365,65 @@ def _floor(level, frame, kind, left_w=CORE_W, shrink=False):
                 links.append((host, add(dep['role'], dep['name'], [dx, dz, dep_w, dd], unit=True, program=dep)))
                 dz += dd
             z += depth
+    # The guests' dining room opens onto the majlis, and one beside it onto the living room too.
+    at = lambda role: next((r for r in rooms if r['role'] == role and r.get('program') is not None), None)
+    dining, majlis, living = at('dining'), at('majlis'), at('living')
+    if dining is not None and majlis is not None and not _FAMILY_DINING.search(dining['name']):
+        for other in (majlis, living):
+            if other is not None and not any({id(a), id(b)} == {id(dining), id(other)} for a, b in links) \
+                    and _contact(dining, other) >= DOOR_RUN_M:
+                links.append((other, dining))
     return rooms, links
 
 
+DOOR_RUN_M = 1.1     # shared wall a 0.9 m door needs
+
+
+def _contact(a, b):
+    """Metres of wall two rooms share (their edges on one line)."""
+    best = 0.0
+    for side, other in OPPOSITE.items():
+        line, lo, hi = edge(a, side)
+        line2, lo2, hi2 = edge(b, other)
+        if abs(line - line2) < 1e-4:
+            best = max(best, min(hi, hi2) - max(lo, lo2))
+    return best
+
+
+def _window_run(room, rooms, side):
+    """(lo, hi) of the longest free stretch of a side with room for a window, or None."""
+    lo, hi = max(exterior_runs(room, rooms, side), key=lambda r: r[1] - r[0], default=(0.0, 0.0))
+    return (lo, hi) if hi - lo >= WINDOW_RUN_M - EPS else None
+
+
+def _held(rooms, links, frame, closed):
+    """How many rooms of a floor the plan review would hold for the owner: a room it asks a
+    window of with no free outside wall (``closed``: sides that may have none), a room people
+    live in below its minimum clear size that he did not size himself, and a guests' dining
+    room not entered from the majlis."""
+    placed = [dict(r, rect=_to_land(r['rect'], frame)) for r in rooms]
+    count = 0
+    for room in placed:
+        role, source = room['role'], room.get('program')
+        if role in WINDOW_REQUIRED and not any(_window_run(room, placed, s) for s in OPPOSITE if s not in closed):
+            count += 1
+        if role in HABITABLE_WIDTH and not (source or {}).get('target'):
+            w, d = room['rect'][2] - F.WALL_T, room['rect'][3] - F.WALL_T
+            side, area = _minimums(role, room['name'])
+            count += min(w, d) < (side or 0.0) - EPS or round(w * d, 2) < (area or 0.0) - EPS
+    dining = next((r for r in rooms if r['role'] == 'dining' and not _FAMILY_DINING.search(r['name'])), None)
+    if dining is not None and any(r['role'] == 'majlis' for r in rooms):
+        count += not any({a['role'], b['role']} == {'majlis', 'dining'} for a, b in links)
+    return count
+
+
 def _penalty(level, rooms):
-    """How far a candidate floor's sizes are beyond their advisory tolerance,
-    plus a small cost for long thin living rooms (sides beyond 2 : 1)."""
+    """(rooms off the size the owner stated beyond its tolerance, how far a candidate floor's
+    sizes are beyond their advisory tolerance plus a small cost for long thin living rooms,
+    sides beyond 2 : 1)."""
     if not level['units']:
-        return 0.0
-    total = 0.0
+        return 0, 0.0
+    total, wrong = 0.0, 0
     for room in rooms:
         if room['role'] in HABITABLE and room.get('program') is not None:
             w, d = room['rect'][2], room['rect'][3]
@@ -302,8 +431,9 @@ def _penalty(level, rooms):
     for target, room in F.size_matches(level, [r for r in rooms if r.get('program') is not None]):
         soft, hard = F.TOLERANCE[bool(target['approx'])]
         off = abs(F._deviation(target, room))
-        total += max(0.0, off - soft) + (10.0 if off > hard + 1e-9 else 0.0)
-    return total
+        total += max(0.0, off - soft)
+        wrong += off > hard + 1e-9
+    return wrong, total
 
 
 def _widths(frame):
@@ -315,44 +445,68 @@ def _widths(frame):
     return out
 
 
-def _best_width(floors, frame):
+def _best_width(floors, frame, closed=()):
     """One service-column width for every floor (wet rooms and walls stack), the
     one whose rooms come closest to their target sizes, with every room at its
-    minimum size where the floors hold them (B13), else on the planning floors
-    alone. Returns (width, {index: (rooms, links)}) or (None, index of the first
-    floor that fits no width)."""
-    width, laid = _widest(floors, frame)
-    if width is None:
-        token = _MINIMUMS_HELD.set(False)
+    minimum size where the floors hold them (B13), else at the review's minimums
+    alone, else on the planning floors alone: the first of the three with no room the
+    review would hold (_held), else the one with the fewest. Returns (width,
+    {index: (rooms, links)}) or (None, index of the first floor that fits no width)."""
+    best = failed = None
+    for held in (True, ALONE, False):
+        token = _MINIMUMS_HELD.set(held)
         try:
-            width, laid = _widest(floors, frame)
+            count, width, laid = _widest(floors, frame, closed)
         finally:
             _MINIMUMS_HELD.reset(token)
-    return width, laid
+        if width is None:
+            failed = laid
+        elif best is None or count < best[0]:
+            best = (count, width, laid)
+        if best is not None and not best[0]:
+            break
+    return best[1:] if best is not None else (None, failed)
 
 
-def _widest(floors, frame):
+def _widest(floors, frame, closed=()):
+    """(rooms held back: _held and the stated sizes missed, width, {index: (rooms, links)}) of the best service-column
+    width, each floor in the first of its arrangements (_ways) that leaves none held, else in
+    the one that leaves the fewest; (None, None, index) where a floor fits no width."""
     best, fits = None, {i: False for i, _, _ in floors}
+    ways = {i: _ways(level) if kind != 'parking' else [None] for i, level, kind in floors}
+    sized = {i: any(r['target'] for r in _rooms_of(level)) if kind != 'parking' else False for i, level, kind in floors}
     for width in _widths(frame):
-        laid, score = {}, 0.0
+        laid, score, count = {}, 0.0, 0
         for i, level, kind in floors:
-            try:
-                rooms, links = _floor(copy.deepcopy(level), frame, kind, width)
-            except _NotFitted:
-                try:    # the stated sizes do not fit: the largest that do, proposed to the owner
-                    rooms, links = _floor(copy.deepcopy(level), frame, kind, width, shrink=True)
-                except _NotFitted:
-                    laid = None
-                    continue
+            found = None
+            # Stated sizes that do not fit: the largest that do, proposed to the owner.
+            for shrink in (False, True) if sized[i] else (False,):
+                for columns in ways[i]:
+                    try:
+                        rooms, links = _floor(level, frame, kind, width, shrink, columns)
+                    except _NotFitted:
+                        continue
+                    held = _held(rooms, links, frame, closed) if kind != 'parking' else 0
+                    if found is None or held < found[0]:
+                        found = (held, rooms, links)
+                    if not held:
+                        break
+                if found is not None:
+                    break
+            if found is None:
+                laid = None
+                continue
             fits[i] = True
             if laid is not None:
-                laid[i] = (rooms, links)
-                score += _penalty(level, rooms)
-        if laid is not None and (best is None or score < best[0] - 1e-9):
-            best = (score, width, laid)
+                laid[i] = found[1:]
+                wrong, off = _penalty(level, found[1])
+                score += off
+                count += found[0] + wrong
+        if laid is not None and (best is None or (count, score) < (best[0], best[1] - 1e-9)):
+            best = (count, score, width, laid)
     if best is None:
-        return None, next((i for i, ok in fits.items() if not ok), floors[0][0])
-    return best[1], best[2]
+        return None, None, next((i for i, ok in fits.items() if not ok), floors[0][0])
+    return best[0], best[2], best[3]
 
 
 def _to_land(rect, frame):
@@ -407,7 +561,6 @@ STAIR_DOOR_JAMB_M = 0.1   # the stair door's jamb off the stair room's end wall
 
 
 def _doors(a, b, outside=None):
-    from acs_residential_access import OPPOSITE, edge
     for side, other in OPPOSITE.items():
         line, lo, hi = edge(a, side)
         line2, lo2, hi2 = edge(b, other)
@@ -437,8 +590,6 @@ def _doors(a, b, outside=None):
 
 def _finish(rooms, links, rules, ground, front):
     """Doors, the street door of the ground lobby, windows and one light per room."""
-    import acs_plot_rules as P
-    from acs_residential_access import edge
     for a, b in links:
         if not _doors(a, b) and a.get('walls') != 'none' and b.get('walls') != 'none':
             raise _NotFitted()
@@ -447,7 +598,7 @@ def _finish(rooms, links, rules, ground, front):
         _, lo, hi = edge(hub, front)
         hub['doors'].append({'id': hub['id'] + '_door_street', 'edge': front, 'offset': round((hi - lo) / 2, 4),
                              'width': 1.2, 'height': 2.1, 'material': 'wood'})
-    streets = set(rules['streets']) if rules else {front}
+    closed = _closed(rules)
     for room in rooms:
         x, z, w, d = room['rect']
         room['points'] = [{'id': room['id'] + '_light', 'type': 'light', 'x': round(w / 2, 4), 'z': round(d / 2, 4)}]
@@ -455,22 +606,20 @@ def _finish(rooms, links, rules, ground, front):
                 or room.get('walls') == 'none':
             continue
         for side in ('N', 'S', 'E', 'W'):
-            line, lo, hi = edge(room, side)
-            if hi - lo < 1.8 or any(o['edge'] == side for o in room['doors']):
+            run = _window_run(room, rooms, side) if side not in closed else None
+            if run is None:
                 continue
-            other, _ = P._across(rooms, room, {'edge': side, 'offset': (hi - lo) / 2})
-            if other is not None:
-                continue
-            if rules is not None:
-                gap = P._plot_distance(rules, room, side)
-                limit = min(rules['setbacks_m'][side], rules['window_min_m'])
-                if side not in streets and (gap < P.EPS or gap < limit - P.EPS):
-                    continue
+            _, lo, _ = edge(room, side)
             bath = room['role'] in ('bathroom', 'laundry')
-            room['windows'].append({'id': room['id'] + '_window', 'edge': side, 'offset': round((hi - lo) / 2, 4),
+            room['windows'].append({'id': room['id'] + '_window', 'edge': side, 'offset': round(sum(run) / 2 - lo, 4),
                                     'width': 0.6 if bath else 1.2, 'height': 0.6 if bath else 1.2,
                                     'sill': 1.5 if bath else 0.9})
             break
+
+
+def _closed(rules):
+    """The sides no window opens on: the building stands on that neighbour's line."""
+    return {s for s, m in rules['setbacks_m'].items() if m <= EPS and s not in rules['streets']} if rules else set()
 
 
 def _frame_inputs(program, requirements, rules, want=None):
@@ -499,8 +648,11 @@ def propose(program, brief, requirements, rules=None):
     could not be fitted or that fails a check; never returns identical floors
     for different programs. A side the owner states for the main entrance (GM
     decision 07) is the front where the floors fit facing it; where they do not,
-    they face the street as before and the review says so."""
+    they face the street as before and the review says so. None for a building that needs a
+    second stair: this layout draws one."""
     from acs_brief_check import stated_side
+    if second_stair_needed(len(program['levels'])):
+        return None
     inputs = _frame_inputs(program, requirements, rules)
     turned = _frame_inputs(program, requirements, rules, stated_side(requirements, brief))
     if inputs is not None and turned is not None and turned[1] != inputs[1]:
@@ -532,7 +684,7 @@ def _laid(program, brief, requirements, rules, inputs):
         if not parking and len(level['units']) != 1:
             raise _fail(i, 'التوزيع البديل يرتب شقة واحدة في الدور، وفي هذا الدور ' + str(len(level['units'])) + ' شقق.')
         todo.append((i, level, 'parking' if parking else 'ground' if i == 0 else 'upper'))
-    width, laid = _best_width(todo, frame)
+    width, laid = _best_width(todo, frame, _closed(rules))
     if width is None:
         raise _fail(laid, 'لا تتسع الغرف بمقاساتها الدنيا أو المستهدفة في ' + _dims(envelope) + '.')
     for i, level, kind in todo:
@@ -555,6 +707,7 @@ def _laid(program, brief, requirements, rules, inputs):
         for room in rooms:
             room.pop('slot', None)
         floors[template] = {'rooms': rooms}
+    side = min((min(r['rect'][2:]) for f in floors.values() for r in f['rooms'] if r['role'] in HABITABLE), default=MIN_HABITABLE)
     building = {'site': dict(site), 'floor_height': 3.2, 'wall_h': 3.0, 'wall_t': 0.2,
                 'levels': [{'id': 'L' + str(i), 'index': i, 'template': t} for i, t in enumerate(templates)],
                 'floors': floors,
@@ -562,7 +715,8 @@ def _laid(program, brief, requirements, rules, inputs):
                     'توزيع بديل حتمي بعد تعذّر مقترح الذكاء الاصطناعي: لكل دور برنامجه المؤكد؛ النواة (الدرج والبسطة '
                     'والمصعد) في الموضع نفسه بكل الأدوار، ومدخل الشقة بجوار البسطة ثم ممر إلى الخلف.',
                     'عمود الخدمات (المطبخ والحمامات والغسيل) تحت النواة في الموضع نفسه بكل الأدوار، والغرف الرئيسية '
-                    'في العمود المقابل؛ عرض الممر 1.2 م وأقل ضلع لغرفة سكنية 2.7 م افتراضات تصميمية قابلة للتعديل.',
+                    'في العمود المقابل؛ عرض الممر 1.2 م وأقل ضلع لغرفة سكنية ' + F._fmt(side) + ' م على محاور الجدران '
+                    'افتراضات تصميمية قابلة للتعديل.',
                     'لا يتضمن هذا التوزيع إثبات الإنشاء أو الإخلاء أو الحريق أو كفاية الإضاءة والتهوية.'],
                     'acs_layout_method': 'floor_program_fallback_v1'}}
     if rules is not None:
