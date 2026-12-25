@@ -933,7 +933,7 @@ def _leafless(door,industrial_building=False):
     return (not industrial_building and type(width) in (int,float) and math.isfinite(width)
             and width>OPEN_PASSAGE_MIN_WIDTH_M+1e-9)
 
-def mirror_shared_doors(building,exact=True):
+def mirror_shared_doors(building,exact=True,left_only=False):
     """Write each door that opens into a walled neighbour on that neighbour too
     (the same opening: centre, width and every other field; opposite edge), when
     the neighbour has no door there; a door on an open zone's edge is the walled
@@ -955,7 +955,11 @@ def mirror_shared_doors(building,exact=True):
     wall line); elsewhere the compiler and the sheets already open the wall behind
     from the door's own room, and the review reads it so. ``exact=False`` (the
     review): every such twin is written, and a door with a leaf that spans
-    neighbours opens into the one holding its centre, the wall the compiler cuts."""
+    neighbours opens into the one holding its centre, the wall the compiler cuts.
+
+    ``left_only`` (the review of flats, with exact=False): only the twins the import
+    left out for the last bit of a wall line or a centre. Two records of one door
+    that do not meet are still a fault there."""
     factory=industrial(building)
     walled=industrial_wall if factory else wall
     added=0
@@ -985,6 +989,9 @@ def mirror_shared_doors(building,exact=True):
                     if any(isinstance(d,dict) and d.get('edge')==OPPOSITE[side] and (twin:=_door_span(other,OPPOSITE[side],d))
                            and min(twin[1],part[1])-max(twin[0],part[0])>EPS for d in other.get('doors') or []):
                         continue
+                    if left_only and (leafless or not whole or (
+                            line==line2 and _one_centre(lo,float(door['offset']),lo2) is not None)):
+                        continue
                     if whole and leafless:
                         twin=dict(door,edge=OPPOSITE[side],offset=centre-lo2)
                     elif whole:
@@ -1008,16 +1015,23 @@ def mirror_shared_doors(building,exact=True):
 
 def issues_as_drawn(building,dwelling=None):
     """Access for every building (#10). A building whose bedrooms carry a unit_id
-    keeps issues() as it was: the dwelling and apartment rules, doors paired on
-    both sides (a designer's import pairs them, mirror_shared_doors). Any other
-    is one building entered by its outside doors, read through its doors as
+    keeps the dwelling and apartment rules of issues(), its doors paired on both
+    sides: the import pairs them (mirror_shared_doors) but for those it leaves out
+    for the last bit of a coordinate, and these are paired here, on a copy. Any
+    other is one building entered by its outside doors, read through its doors as
     drawn: a door on one side of a shared wall opens both rooms, and a wide
-    opening every neighbour it spans (mirror_shared_doors, the import's rule, on
-    a copy), and twins up to TWIN_SLACK_M apart pass."""
-    if scoped(building):
-        return issues(building,dwelling=dwelling)
+    opening every neighbour it spans (the import's rule, on a copy), and twins up
+    to TWIN_SLACK_M apart pass.
+
+    Live 2026-12-25: six flats, every door drawn, were told fifteen times that no
+    way led to their rooms. Their walls stood at 5.6 + 3.3 and at 8.9, one float
+    bit apart, so the import had left six doors on their own room alone (the 3D
+    opens both walls from it)."""
     import copy
     drawn=copy.deepcopy(building)
+    if scoped(building):
+        mirror_shared_doors(drawn,exact=False,left_only=True)
+        return issues(drawn,dwelling=dwelling)
     if industrial(drawn):
         # A warehouse zone without stated walls is open floor (the compiler's reading).
         for _,rooms in _rooms_of(drawn,every=True):
