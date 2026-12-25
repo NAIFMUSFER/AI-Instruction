@@ -2,6 +2,7 @@
 // builder draws for it. Pure Node: no browser, no network, a model written here.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import * as THREE from 'three';
 import {Plan,footprint,givenNames,STAGING_PLAN_VERSION,stageBuilding,stageRoom,spaceKind,isIndustrial,givenKind,roomsOfModel} from '../../public/app/render/staging-plan.mjs';
 import {STAGING_VERSION,createStaging} from '../../public/app/render/staging.mjs';
 
@@ -440,6 +441,64 @@ const onStorey=(set,key)=>set.group.children.filter(g=>g.userData.floor===key).f
 const storeys=[...new Set(staging.group.children.map(g=>g.userData.floor))].filter(k=>/^F\d/.test(k)),upper=storeys.filter(k=>k!=='F0').reduce((n,k)=>[n[0]+onStorey(coarse,k),n[1]+onStorey(staging,k)],[0,0]);
 assert.ok(storeys.length>1&&upper[0]<upper[1]*.6,'a coarse set is much lighter: '+upper);
 assert.equal(onStorey(coarse,'F0'),onStorey(staging,'F0'),'the storey shown first is drawn in full on every device');
+// Audit 2026-12-25: a curtain and its rail end at the side wall of a window near a corner; the rail
+// was always the window and 90 cm, through the wall and out of the next room's side of it.
+for(const edge of 'NSEW'){
+  const L=edge==='N'||edge==='S'?4:3.6,home={meta:{type:'villa'},wall_h:3,wall_t:.2,floor_height:3.2,levels:[{index:0,template:'G'}],floors:{G:{rooms:[
+    room('low','غرفة نوم','bedroom',[0,0,4,3.6],[],[win(edge,.95)]),room('high','غرفة نوم','bedroom',[10,0,4,3.6],[],[win(edge,L-.95)]),
+    room('mid','غرفة نوم','bedroom',[20,0,4,3.6],[],[win(edge,L/2)])]}}};
+  for(const entry of stageBuilding(home).rooms){
+    const hung=createStaging({rooms:[{...entry,items:entry.items.filter(i=>i.kind==='curtain')}],site:[]},{seed:1}),box=new THREE.Box3().setFromObject(hung.group);
+    const r=entry.room,[lo,hi]=L===4?[box.min.x-r.x,box.max.x-r.x]:[box.min.z-r.z,box.max.z-r.z];
+    assert.ok(lo>=.1-1e-6&&hi<=L-.1+1e-6,`${edge} ${r.roomId}: the rail ends inside the room's faces (${lo.toFixed(2)} to ${hi.toFixed(2)} of ${L})`);
+    if(r.roomId==='mid')assert.ok(Math.abs(hi-lo-(1.6+.9))<.01,'in the open the rail is the window and 45 cm each side');
+    hung.dispose();
+  }
+}
+// Audit 2026-12-25: a door is written in one of the two rooms it joins. Furniture stood across it, and a
+// mirror hung on it, in the other one. Both rooms keep the same ways through, whoever writes them.
+{
+  const doorsOf={living:door('S',1.2),majlis:door('S',1),dining:door('N',2),given:door('N',2.4),bed:door('N',3,1)};
+  const plan=(side)=>{   // side: the doors are written in the rooms, or in the corridor between them
+    const rooms=[room('living','الصالة','living',[0,0,5.4,4.6]),room('majlis','المجلس','majlis',[5.4,0,5.2,4.6]),room('dining','غرفة الطعام','dining',[0,6.2,4.6,4.2]),
+      room('given','غرفة جلوس','living',[9.2,6.2,5.2,4.2]),room('bed','غرفة نوم','bedroom',[4.6,6.2,4.6,4.2])],hall=room('hall','الردهة','lobby',[0,4.6,14.4,1.6]);
+    for(const r of rooms){const d=doorsOf[r.id];if(side==='rooms')r.doors.push(d);else hall.doors.push({...d,edge:d.edge==='S'?'N':'S',offset:r.rect[0]+d.offset});}
+    return stageBuilding({meta:{type:'villa'},wall_h:3,wall_t:.2,floor_height:3.2,levels:[{index:0,template:'G'}],floors:{G:{rooms:[hall,...rooms]}}});
+  };
+  const blocked=built=>built.rooms.flatMap(({room:r,items})=>items.filter(i=>!i.ceiling&&!i.finish&&i.kind!=='rug'&&i.kind!=='mat').flatMap(i=>{
+    const[a,b,c,d]=footprint({...i,d:i.d||.1}).map((v,k)=>v+(k%2?r.z:r.x));
+    return[...Object.entries(doorsOf)].filter(([id,o])=>{const R={living:[0,0],majlis:[5.4,0],dining:[0,6.2],given:[9.2,6.2],bed:[4.6,6.2]}[id],u=R[0]+o.offset,z=o.edge==='S'?4.6:6.2,h=(o.width||.9)/2;
+      return Math.min(c,u+h)-Math.max(a,u-h)>.02&&Math.min(d,z+.6)-Math.max(b,z-.6)>.005;}).map(([id])=>r.roomId+' '+i.kind+' at the door of '+id);}));
+  const inRooms=plan('rooms'),inHall=plan('hall');
+  assert.deepEqual(blocked(inRooms),[],'nothing stands or hangs in a doorway the room beside it wrote');
+  assert.deepEqual(blocked(inHall),[],'nor in one the room itself did not write');
+  for(const built of[inRooms,inHall])assert.ok(built.rooms.every(r=>r.items.some(i=>!i.soft&&!i.ceiling)||r.room.roomId==='hall'),'and every room is still furnished');
+  // a door both rooms list is one door, not two
+  const both=plan('rooms');assert.equal(new Plan({w:4,d:4,doors:[door('N',2)],crossed:{N:[[1.55,2.45]],S:[],E:[],W:[]}}).doorways.length,1);
+  assert.equal(new Plan({w:4,d:4,doors:[],crossed:{N:[[1.55,2.45]],S:[[-1,.5]],E:[[4.5,5.4]],W:[]}}).doorways.length,2,'cut to the room\'s own stretch of wall');
+  assert.ok(both);
+}
+// The lamps of a hall are hung once: where the design has a lamp, the show adds none beside it.
+{
+  const lamps=points=>stageBuilding({...WAREHOUSE,floors:{G:{rooms:[room('hall','صالة الإنتاج','production',[0,0,32,24],[door('S',15,3)],[],{points})]}}}).rooms[0].items.filter(i=>i.kind==='highbay');
+  const near=list=>list.flatMap((a,i)=>list.slice(0,i).filter(b=>Math.hypot(a.x-b.x,a.z-b.z)<4)).length;
+  assert.equal(lamps([]).length,12,'a hall with no lamp of its own is lit by a grid');
+  const full=[];for(let x=5;x<32;x+=7)for(let z=4;z<24;z+=8)full.push({type:'light',x,z});
+  assert.deepEqual([lamps(full).length,lamps(full).filter(i=>i.given).length],[full.length,full.length],'its own grid is its lighting');
+  const one=lamps([{type:'light',x:6.5,z:6.5}]);assert.deepEqual([near(one),one.filter(i=>i.given).length,one.length>8],[0,1,true],'one lamp of its own, and the grid where it does not reach');
+}
+// A truck drawn for show stands in an aisle, on no rack, bench or doorway of the design.
+{
+  const lift=extra=>stageBuilding({...WAREHOUSE,floors:{G:{rooms:[room('store','مخزن منصات','pallet_storage',[0,0,30,20],[door('W',10,3)],[],extra)]}}}).rooms[0].items.filter(i=>i.kind==='forklift');
+  const racks=[{kind:'pallet',x:2,z:2,w:26,d:15,dir:'x',rows:4,depth:1.1,aisle:3.4}],rows=[0,1,2,3].map(k=>[2,2+k*4.5,28,3.1+k*4.5]);
+  const hits=(b,list)=>list.some(o=>Math.min(b[2],o[2])-Math.max(b[0],o[0])>.01&&Math.min(b[3],o[3])-Math.max(b[1],o[1])>.01);
+  const [free]=lift({racks});assert.ok(free&&!hits(footprint(free),rows),'it works in an aisle between the rows');
+  const bench=[{kind:'pack',x:free.x-2,z:free.z-.6,w:4,d:1.2,count:1}],[moved]=lift({racks,stations:bench});
+  assert.ok(moved&&!hits(footprint(moved),[...rows,[free.x-2,free.z-.6,free.x+2,free.z+.6]]),'and where a bench stands it works beside it');
+  assert.equal(lift({racks:[{...racks[0],aisle:1.9}],stations:[0,1,2].map(k=>({kind:'pack',x:2,z:3.2+k*3,w:26,d:1.7,count:1}))}).length,0,'no room for it: none is drawn');
+}
+assert.ok(!stageRoom({id:'p',name:'مصلى',role:'prayer_room',w:7,d:6,h:3,doors:[door('S',3)],windows:[],objects:[{kind:'rug',x:3.5,z:3,w:5,d:.8,h:.02}]},{buildingType:'office'}).items.some(i=>i.kind==='plant'),
+  'a prayer room holds its rows alone');
 const single=createStaging({...plan,rooms:plan.rooms.filter(r=>r.room.level!==0)},{seed:7,detail:.5});
 assert.ok(single.stats.triangles>0);single.dispose();
 assert.equal(createStaging(cold,{seed:1}).floors().join(),'F0');

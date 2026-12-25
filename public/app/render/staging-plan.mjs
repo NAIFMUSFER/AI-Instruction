@@ -203,12 +203,24 @@ export function footprint({x,z,w,d,rot=0}){
   return [x-hx,z-hz,x+hx,z+hz];
 }
 
+// Every way through the room's walls: the doors it lists, and those the room beside it lists on
+// their common line (crossings), each cut to this room's own stretch of wall. One list for all that
+// keeps clear of a door, whichever of the two rooms wrote it.
+function waysOf(room){
+  const own=(room.doors||[]).map(o=>({edge:o.edge,offset:o.offset,width:o.width||.9}));
+  for(const e of EDGES)for(const [from,to]of room.crossed?.[e]||[]){
+    const a=Math.max(from,0),b=Math.min(to,e==='N'||e==='S'?room.w:room.d),c=(a+b)/2;
+    if(b-a>.02&&!own.some(o=>o.edge===e&&Math.abs(o.offset-c)<(o.width+b-a)/2))own.push({edge:e,offset:c,width:b-a});
+  }
+  return own;
+}
+
 export class Plan{
   constructor(room){
     this.w=room.w;this.d=room.d;this.h=room.h||3;this.m=room.inset??.12;
     this.items=[];this.solid=[];this.keep=[];this.open={N:[],S:[],W:[],E:[]};
-    for(const door of room.doors||[]){
-      const e=door.edge,c=door.offset,half=(door.width||.9)/2;if(!this.open[e])continue;
+    for(const door of waysOf(room)){
+      const e=door.edge,c=door.offset,half=door.width/2;if(!this.open[e])continue;
       this.open[e].push({a:c-half,b:c+half,door:true});
       // the way through a door stays clear a full step into the room; through a wide opening
       // people walk down its middle. In a room too shallow for that and a WC opposite (a small
@@ -217,6 +229,7 @@ export class Plan{
       const step=Math.min(1,Math.max(.55,across-.8-this.m));
       this.keep.push(this.box(e,c,step/2,way,step));
     }
+    this.doorways=this.keep.slice();
     for(const win of room.windows||[]){
       const e=win.edge,c=win.offset,half=(win.width||1.2)/2;if(!this.open[e])continue;
       const sill=win.sill??.9;
@@ -321,7 +334,7 @@ function between(p,e,cuts,least){
   if(L-f-u>=least)out.push([u,L-f]);
   return out;
 }
-const doorsOn=(p,room,e,pad)=>[...p.open[e].filter(o=>o.door).map(o=>[o.a-pad,o.b+pad]),...(room.crossed?.[e]||[]).map(([a,b])=>[a-pad,b+pad])];
+const doorsOn=(p,e,pad)=>p.open[e].filter(o=>o.door).map(o=>[o.a-pad,o.b+pad]);
 function wallItem(p,kind,e,a,b,extra){const[x,z]=p.at(e,(a+b)/2,faceOf(p));p.items.push({kind,x,z,w:b-a,rot:ROT[e],edge:e,wall:true,soft:true,fitout:true,...extra});}
 
 // A lamp hung over the middle of a sitting room high enough for it, unless the design's own
@@ -338,7 +351,7 @@ function fitout(p,room,kind,{homelike=false,type='',had=false}={}){
   const wet=WET.has(kind),top=p.h-.012-(p.tray?p.tray.drop:0);
   for(const e of EDGES){
     if(!standing(p,room,e))continue;
-    if(!wet)for(const[a,b]of between(p,e,doorsOn(p,room,e,.075),.12))wallItem(p,'skirting',e,a,b);
+    if(!wet)for(const[a,b]of between(p,e,doorsOn(p,e,.075),.12))wallItem(p,'skirting',e,a,b);
     wallItem(p,'cornice',e,faceOf(p),p.len(e)-faceOf(p),{y:top,ceiling:true,rich:!!p.tray});
     for(const win of p.windows(e)){if(win.width<.5||win.top>p.h-.1)continue;const[x,z]=p.at(e,win.c,faceOf(p));p.items.push({kind:'surround',x,z,w:win.width,rot:ROT[e],edge:e,sill:win.sill,top:win.top,wall:true,soft:true,fitout:true});}
   }
@@ -348,7 +361,7 @@ function fitout(p,room,kind,{homelike=false,type='',had=false}={}){
   }
   if(!PANELLED.has(kind))return;
   // what already hangs or stands high on each wall is kept clear
-  const busy=e=>[...doorsOn(p,room,e,.16),...p.windows(e).map(o=>[o.a-.44,o.b+.44]),
+  const busy=e=>[...doorsOn(p,e,.16),...p.windows(e).map(o=>[o.a-.44,o.b+.44]),
     ...p.items.filter(i=>i.edge===e&&!i.fitout&&i.kind!=='curtain'&&(i.wall||(i.h||0)>1.15)).map(i=>{const u=e==='N'||e==='S'?i.x:i.z;return[u-i.w/2-.1,u+i.w/2+.1];})];
   const spans=EDGES.filter(e=>standing(p,room,e)).flatMap(e=>between(p,e,busy(e),.55).map(([a,b])=>({e,a,b}))).sort((m,n)=>(n.b-n.a)-(m.b-m.a));
   // a majlis has one carved screen on its longest free wall, at the middle of it
@@ -405,11 +418,16 @@ function curtains(p){
   for(const e of EDGES)for(const win of p.windows(e)){
     if(win.sill>1.25||win.top-win.sill<.9||win.width<.8)continue;
     const top=Math.min(p.h-(p.tray?.22:.06),win.top+.22),[x,z]=p.at(e,win.c,p.m+.05);
+    // the rail passes the window by 45 cm on each side, and ends at the side wall or at a door
+    // that is nearer; the panels hang at its ends or beside the window
+    const doors=p.open[e].filter(o=>o.door),rail=[Math.max(win.a-.45,faceOf(p),...doors.filter(o=>o.b<=win.a+.02).map(o=>o.b+.05)),
+      Math.min(win.b+.45,p.len(e)-faceOf(p),...doors.filter(o=>o.a>=win.b-.02).map(o=>o.a-.05))].map(u=>u-win.c);
+    const hung=[Math.max(-win.width/2-.16,rail[0]+.18),Math.min(win.width/2+.16,rail[1]-.18)];
     // a panel hangs to the floor, stops above low furniture standing under it, and is left
     // out where something tall stands in its place
-    const drop=side=>{const b=p.box(e,win.c+side*(win.width/2+.16),p.m+.1,.36,.2);let y=.03;for(const s of p.solid)if(overlaps(b,s))y=Math.max(y,(s[4]||1)+.04);return y>win.sill+.2?null:y;};
+    const drop=side=>{const b=p.box(e,win.c+hung[side<0?0:1],p.m+.1,.36,.2);let y=.03;for(const s of p.solid)if(overlaps(b,s))y=Math.max(y,(s[4]||1)+.04);return y>win.sill+.2?null:y;};
     const left=drop(-1),right=drop(1);if(left===null&&right===null)continue;
-    p.items.push({kind:'curtain',x,z,w:win.width,rot:ROT[e],edge:e,top,left,right,sill:win.sill,soft:true,wall:true});
+    p.items.push({kind:'curtain',x,z,w:win.width,rot:ROT[e],edge:e,top,left,right,rail,hung,sill:win.sill,soft:true,wall:true});
   }
 }
 // An armchair and its lamp in a free corner, turned to the middle of the room.
@@ -544,7 +562,7 @@ function deskSet(p,edges,widths,depth,monitor){
 // A door clearance alone can still leave two entrances on opposite sides
 // of a sofa. For a through-room, try a straight, L or U-shaped 70 cm aisle
 // between all entrance pads. Prefer the route that keeps the main pieces.
-// Only re-stage a blocked layout, once. Never move the model's own items.
+// Only re-stage a blocked layout. Never move the model's own items.
 const THROUGH_ROOMS=new Set(['living','majlis','entrance','lobby','bedroom','single_bedroom','master','dining','kitchen','dressing','office']);
 function* aisleOptions(p){
   const r=.35,low=p.m+r,x1=p.w-low,z1=p.d-low;
@@ -559,19 +577,33 @@ function* aisleOptions(p){
     }
   }
 }
-function throughAisle(p){
-  if(p.keep.length<2||!p.solid.length)return null;
+const MAIN=['bed','sofa','majlis','dining_table','kitchen_run','desk'];
+// The aisles to try, the one past the least furniture first and of two equal ones the shorter;
+// none when the room as it stands already has one.
+function throughAisles(p){
+  if(p.keep.length<2||!p.solid.length)return [];
   const furniture=p.items.filter(i=>!i.soft&&!i.wall&&!i.ceiling&&i.w&&i.d).map(i=>({
-    box:footprint(i),cost:['bed','sofa','majlis','dining_table','kitchen_run','desk'].includes(i.kind)?10:1
-  }));
-  let best=null;
+    box:footprint(i),cost:MAIN.includes(i.kind)?10:1
+  })),out=[];
   for(const aisle of aisleOptions(p)){
     let cost=0;
     for(const f of furniture)if(aisle.some(b=>overlaps(b,f.box)))cost+=f.cost;
-    if(!cost)return null;
-    if(!best||cost<best.cost)best={cost,aisle};
+    if(!cost)return [];
+    out.push({cost:cost+aisle.reduce((sum,[a,b,c,d])=>sum+c-a+d-b,0)/1000,aisle});
   }
-  return best?.aisle;
+  return out.sort((a,b)=>a.cost-b.cost).map(o=>o.aisle);
+}
+// The room staged again with the first of these aisles that costs it no main piece, else with the
+// one that costs it the fewest.
+function restage(room,kind,o,before,aisles){
+  const count=p=>[...MAIN,'wardrobe'].map(k=>p.items.filter(i=>i.kind===k).length),had=count(before);let best=null;
+  for(const aisle of aisles){
+    const p=new Plan(room);p.keep.push(...aisle);
+    const mode=STAGERS[kind](p,{...o,reserved:true}),lost=count(p).reduce((sum,n,k)=>sum+Math.max(0,had[k]-n),0);
+    if(!best||lost<best.lost)best={p,mode,lost};
+    if(!lost)break;
+  }
+  return best;
 }
 
 // A bathroom doorway can interrupt a common headboard. Try two distinct
@@ -1087,7 +1119,7 @@ const pos=(v,dflt)=>num(v,0)>0?+v:dflt;
 const list=v=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[];
 const edgeOf=e=>{const c=String(e??'N').trim().toUpperCase()[0];return c==='N'||c==='S'||c==='E'||c==='W'?c:'N';};
 function hallObstacles(p,room){
-  p.racks=[];p.docks=[];p.lanes=[];
+  p.racks=[];p.docks=[];p.lanes=[];p.rows=[];p.blocks=[];
   for(const R of list(room.racks).slice(0,200)){
     const K=RACK_SIZE[R.kind]||RACK_SIZE.pallet,depth=pos(R.depth,K[0]),aisle=pos(R.aisle,K[3]),h=pos(R.h,K[2]);
     const ox=clamp(num(R.x,0),0,p.w),oz=clamp(num(R.z,0),0,p.d),bw=Math.min(pos(R.w,p.w-ox),p.w-ox),bd=Math.min(pos(R.d,p.d-oz),p.d-oz);
@@ -1095,7 +1127,8 @@ function hallObstacles(p,room){
     const dir=R.dir==='z'?'z':'x',across=dir==='x'?bd:bw,pitch=depth+aisle;
     const rows=clamp(num(R.rows,0)>=1?Math.floor(+R.rows):Math.floor((across+aisle)/pitch),1,60),used=Math.min(across,rows*pitch-aisle);
     const b=dir==='x'?[ox,oz,ox+bw,oz+used]:[ox,oz,ox+used,oz+bd];
-    p.solid.push([...b,h]);p.racks.push({b,dir,depth,aisle,rows});
+    p.solid.push([...b,h]);p.racks.push({b,dir,depth,aisle,rows});p.blocks.push(p.solid.at(-1));
+    for(let k=0;k<rows;k++){const q=k*pitch,end=Math.min(q+depth,used);if(end>q)p.rows.push(dir==='x'?[b[0],b[1]+q,b[2],b[1]+end]:[b[0]+q,b[1],b[0]+end,b[3]]);}
   }
   for(const L of list(room.lanes).slice(0,60)){
     const x=num(L.x,0),z=num(L.z,0),b=[x,z,x+pos(L.w,2.5),z+pos(L.d,2.5)],kind=String(L.kind||'forklift');
@@ -1113,10 +1146,16 @@ function hallObstacles(p,room){
       p.docks.push({e,u,wd,h:pos(D.height,4)});p.keep.push(p.box(e,u,2.25,wd+.6,4.5));}   // the doors' approach stays clear
   }
   // a hall's doors are reached: a forklift's run in front of a wide door, a walkway at a narrow one
-  for(const door of room.doors||[]){
-    const e=edgeOf(door.edge),wd=pos(door.width,.9),wide=wd>=1.8,dep=Math.min(p.depth(e)-2*p.m,wide?6:2.5);
-    if(dep>0)p.keep.push(p.box(e,num(door.offset,p.len(e)/2),p.m+dep/2,wd+(wide?1:.6),dep));
+  for(const e of EDGES)for(const{a,b}of p.open[e].filter(o=>o.door)){
+    const wd=b-a,wide=wd>=1.8,dep=Math.min(p.depth(e)-2*p.m,wide?6:2.5);
+    if(dep>0)p.keep.push(p.box(e,(a+b)/2,p.m+dep/2,wd+(wide?1:.6),dep));
   }
+}
+// May a truck drawn for show stand here: on no piece of the design or of the show (a rack block is
+// its rows, the aisles between them are free), and in no doorway.
+function standsFree(p,x,z,rot,w=1.2,d=2.6){
+  const b=footprint({x,z,w,d,rot});
+  return p.inside(b)&&![...p.rows,...p.solid.filter(s=>!p.blocks.includes(s)),...p.doorways].some(s=>overlaps(b,s));
 }
 // Rows of racking across a zone, a single row along each side and double rows between,
 // aisles between them and a cross aisle at each end. Returns the rows' layout.
@@ -1148,7 +1187,7 @@ function rackRows(p,{depth,double,aisle,bay,h,levels,kind,end=3.5,maxBays=240}){
 function liftAt(p,e0,u,q,{check=true}={}){
   const[x,z]=p.at(e0,u,q),rot=e0==='N'?Math.PI/2:0,ns=e0==='N';
   const b=ns?[x-1.35,z-.65,x+1.35,z+.65]:[x-.65,z-1.35,x+.65,z+1.35];
-  if(!p.inside(b)||(check&&!p.free(b)))return null;
+  if(!p.inside(b)||(check?!p.free(b):!standsFree(p,x,z,rot)))return null;
   const item={kind:'forklift',x,z,w:1.2,d:2.6,h:2.2,rot};p.items.push(item);p.solid.push([...b,2.2]);return item;
 }
 // Pallets with goods in a block of `nu` along by `nq` deep, from (u,q) on wall e.
@@ -1166,7 +1205,8 @@ function hallLights(p,points,kind){
   for(const l of points||[]){p.items.push({kind:'highbay',x:l.x,z:l.z,y,rod,ceiling:true,soft:true,given:true,point:l.index,cool});own.push(l);}
   const nx=Math.max(1,Math.round(p.w/8)),nz=Math.max(1,Math.round(p.d/8));let n=0;
   for(let i=0;i<nx;i++)for(let k=0;k<nz&&n<160;k++){
-    const x=(i+.5)*p.w/nx,z=(k+.5)*p.d/nz;if(own.some(l=>Math.hypot(l.x-x,l.z-z)<2.5))continue;
+    // where the design hangs its own lamp, none is added: one row of lamps, not two beside each other
+    const x=(i+.5)*p.w/nx,z=(k+.5)*p.d/nz;if(own.some(l=>Math.hypot(l.x-x,l.z-z)<6))continue;
     p.items.push({kind:'highbay',x,z,y,rod,ceiling:true,soft:true,cool});n++;
   }
   return own;
@@ -1183,12 +1223,13 @@ const HALLS={
     if(p.racks.length){
       // the design's racking: a forklift working in an aisle of the first blocks
       for(const r of p.racks.slice(0,3)){
-        if(r.rows<2||r.aisle<1.8)continue;const off=r.depth+r.aisle/2;
+        if(r.rows<2||r.aisle<1.8)continue;
         // part-way down the aisle, working there, not standing at its mouth where a visitor enters
-        const along=Math.max(2.2,(r.dir==='x'?r.b[2]-r.b[0]:r.b[3]-r.b[1])*.38);
-        const[x,z]=r.dir==='x'?[r.b[0]+along,r.b[1]+off]:[r.b[0]+off,r.b[1]+along];
-        if(x>p.w-p.m-1.4||z>p.d-p.m-1.4)continue;
-        p.items.push({kind:'forklift',x,z,w:1.2,d:2.6,h:2.2,rot:r.dir==='x'?Math.PI/2:0});
+        const L=r.dir==='x'?r.b[2]-r.b[0]:r.b[3]-r.b[1],rot=r.dir==='x'?Math.PI/2:0;
+        const spots=Array.from({length:Math.min(r.rows-1,8)},(_,k)=>[.38,.62].map(part=>[Math.max(2.2,L*part),r.depth+r.aisle/2+k*(r.depth+r.aisle)])).flat()
+          .map(([along,off])=>r.dir==='x'?[r.b[0]+along,r.b[1]+off]:[r.b[0]+off,r.b[1]+along]);
+        const at=spots.find(([x,z])=>standsFree(p,x,z,rot));if(!at)continue;
+        p.items.push({kind:'forklift',x:at[0],z:at[1],w:1.2,d:2.6,h:2.2,rot});p.solid.push([...footprint({x:at[0],z:at[1],w:1.2,d:2.6,rot}),2.2]);
       }
     }else{
       const H=clamp(p.h-1.4,3,11),lv=clamp(Math.floor(H/1.75),2,6);
@@ -1204,7 +1245,8 @@ const HALLS={
     for(const dk of p.docks.slice(0,16))n+=palletBlock(p,dk.e,dk.u,4.75+.6,2,4,R,Math.max(0,48-n));
     const mid=p.docks[Math.floor(p.docks.length/2)];
     if(mid){
-      const[x,z]=p.at(mid.e,mid.u,3.1),rot=ROT[OPPOSITE[mid.e]];p.items.push({kind:'forklift',x,z,w:1.2,d:2.6,h:2.2,rot});
+      const[x,z]=p.at(mid.e,mid.u,3.1),rot=ROT[OPPOSITE[mid.e]];
+      if(standsFree(p,x,z,rot)){p.items.push({kind:'forklift',x,z,w:1.2,d:2.6,h:2.2,rot});p.solid.push([...footprint({x,z,w:1.2,d:2.6,rot}),2.2]);}
       const first=p.docks[0],ju=first.u+first.wd/2+1.1,jb=p.box(first.e,ju,1.9,.6,1.6);
       if(p.free(jb)){const[jx,jz]=p.at(first.e,ju,1.9);p.items.push({kind:'pallet_jack',x:jx,z:jz,w:.6,d:1.6,h:1.2,rot:ROT[OPPOSITE[first.e]]});p.solid.push([...jb,1.2]);}
     }else{
@@ -1218,8 +1260,8 @@ const HALLS={
   hall_pick(p,o){
     if(p.racks.length)return HALLS.hall_storage(p,o);
     const r=rackRows(p,{depth:.6,double:1.3,aisle:1.6,bay:1.2,h:2.4,levels:5,kind:'shelf_run',end:2.5,maxBays:300});
-    if(r){let n=0;for(let gi=0;gi+1<r.groups.length&&n<4;gi+=2){const g=r.groups[gi],[x,z]=p.at(r.e0,r.u0+2+gi*1.7,g[0]+g[1]+r.aisle/2);
-      p.items.push({kind:'pick_cart',x,z,w:.6,d:1.1,h:1.1,rot:r.e0==='N'?Math.PI/2:0});n++;}}
+    if(r){let n=0;for(let gi=0;gi+1<r.groups.length&&n<4;gi+=2){const g=r.groups[gi],[x,z]=p.at(r.e0,r.u0+2+gi*1.7,g[0]+g[1]+r.aisle/2),rot=r.e0==='N'?Math.PI/2:0;
+      if(standsFree(p,x,z,rot,.6,1.1)){p.items.push({kind:'pick_cart',x,z,w:.6,d:1.1,h:1.1,rot});n++;}}}
   },
   hall_pack(p,o){
     if(!list(o.room?.stations).length)grid(p,'packing_table',[1.8,.9],{foot:[1.8,2],px:3,pz:3.2,inset:1.4,max:12,extra:{h:.9}});
@@ -1450,14 +1492,11 @@ export function stageRoom(room,{buildingType='',lightsOnly=false,singles=null}={
     if(!p.items.some(i=>i.kind==='rug')&&(seat||table)){const a=table||seat;p.rug(seat&&table?(seat.x+table.x)/2:a.x,seat&&table?(seat.z+table.z)/2:a.z,Math.max(a.w,seat?.w||0)+1.1,2.2,a.rot,{tone:'main'});}
     if(kind==='dining'&&table)p.items.push({kind:'pendant',x:table.x,z:table.z,y:p.h,w:Math.min(1.2,table.w*.55),rot:table.rot,ceiling:true,soft:true});
     if(o.homelike)complete(p,kind);
-    if(p.w*p.d>=10)plant(p);
+    if(p.w*p.d>=10&&kind!=='prayer')plant(p);   // a prayer hall holds its rows alone, laid by the design or for show
   }else if(!lightsOnly&&!room.furnished&&!(kind==='bedroom'&&room.objects?.length)){
     mode=STAGERS[kind]?.(p,o);
-    const aisle=o.homelike&&THROUGH_ROOMS.has(kind)&&throughAisle(p);
-    if(aisle){
-      p=new Plan(room);p.keep.push(...aisle);
-      mode=STAGERS[kind](p,{...o,reserved:true});
-    }
+    const aisles=o.homelike&&THROUGH_ROOMS.has(kind)?throughAisles(p):[];
+    if(aisles.length)({p,mode}=restage(room,kind,o,p,aisles));
   }
   // a hall is lit from its roof and has no ceiling of its own; open-air spaces have no
   // ceiling to light and no windows to curtain
