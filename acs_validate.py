@@ -20,8 +20,11 @@
 # NOT_EVALUATED، ولا تُصنَّع هنا كأخطاء إصلاح.
 # =============================================================================
 
+import re
+
 import acs_core_align as CA    # stairs, lifts and shafts: what they are, and one place on every storey
 import acs_room_shape as RS    # bays and chamfers
+from acs_geometry_contract import exterior_space, role_words   # what is outdoors
 
 MIN_ROOM_AREA = 1.0        # م² — أصغر من ذلك غالباً خطأ
 SPLIT_AREA = 30.0          # م² — حيّز أكبر من هذا يجب تفتيته لغرف (سكني فقط)
@@ -29,9 +32,10 @@ MIN_CORRIDOR_W = 1.2       # م — أقل عرض ممر
 OUTLET_H = 0.40            # م
 SWITCH_H = 1.20            # م
 GENERIC_IDS = ("apt", "apartment", "unit", "flat", "shaqqa", "شقة")
-# أحياز خارجية/غير مشغولة: لا تتطلّب باباً أو إنارة أو كاشف دخان
-OUTDOOR = ("parapet", "balcony", "terrace", "solar", "tank", "condenser", "ac_unit",
-           "seating", "garden", "yard", "roof_", "سور", "بلكونة", "شمسي", "خزان", "حديقة")
+# ما لا يدخله أحد: لا يتطلّب باباً أو إنارة أو كاشف دخان
+UNMANNED = ("parapet", "solar", "tank", "condenser", "ac_unit", "سور", "شمسي", "خزان")
+# كلمات المعرّف لحيّز خارجي، تُقرأ فقط حين لا يحمل الحيّز استخداماً (مخططات قديمة)
+OUTDOOR = UNMANNED + ("balcony", "terrace", "seating", "garden", "yard", "roof_", "بلكونة", "حديقة")
 # غلاف المبنى: مستطيل يحيط بكل شيء — يُستثنى من فحص التداخل
 ENVELOPE = ("envelope", "shell", "perimeter", "parapet", "building_shell", "غلاف", "سور")
 
@@ -48,27 +52,31 @@ def transcribed(b):
     return isinstance(src, dict) and src.get("mode") in ("preserve", "revise")
 
 
-def _is_envelope(rid):
-    low = str(rid).lower()
-    return any(k in low for k in ENVELOPE)
+def _stated(room):
+    """A room's role, or None when it has none that says anything (a plan older than roles)."""
+    role = str((room or {}).get("role") or "").strip().lower()
+    return None if role in CA.SILENT_ROLES else role
 
 
-def _is_outdoor(rid):
-    low = str(rid).lower()
-    return any(k in low for k in OUTDOOR)
+def _said(rid, room=None):
+    """What a space is, for the word checks: its role, and its id only where it states none. An
+    id is a hidden name: «garden_bedroom» is a bedroom, and one car shade is open under any id
+    (audit 2026-12-25)."""
+    return _stated(room) or str(rid).lower()
+
+
+def _is_envelope(rid, room=None):
+    return any(k in _said(rid, room) for k in ENVELOPE)
 
 
 def _enclosed(r):
     """False only for a space that declares no wall on any side."""
     walls = r.get("walls")
-    if isinstance(walls, str) and walls.lower() == "none":
+    if isinstance(walls, str) and walls.lower() in ("none", "line"):
         return False
     return not (isinstance(walls, list) and not walls)
 
 
-OPEN_AIR_ROLES = ("terrace", "balcony", "roof_terrace")
-# Covered open spaces at ground level (a porch on columns under an upper room).
-PORCH_ROLES = ("porch", "portico", "canopy")
 # A court or light well inside the building, open to the sky («فناء», «منور»).
 # Live 2026-12-07: a designer's 2 x 3.8 m light well, onto which both flats'
 # kitchens and en-suites open their only windows, was left out of building.json
@@ -76,17 +84,33 @@ PORCH_ROLES = ("porch", "portico", "canopy")
 # again, for having no door and for the windows onto it. Windows onto it look
 # outdoors, and it needs no door (acs_residential_access.OPEN_AIR_ROLES).
 COURT_ROLES = ("courtyard", "light_well")
-
-
 CAR_WORDS = {"parking", "carport", "driveway", "ramp"}
 # Under a roof or a storey: outdoors only where no wall closes them, and what is over them rests on them.
 COVERED_WORDS = CAR_WORDS | {"porch", "portico", "canopy", "garage"}
 
 
-def _open_air(r):
-    """A terrace, a balcony, a court or a light well: open to the sky whatever
-    parapets or walls it lists."""
-    return str(r.get("role") or "").lower() in OPEN_AIR_ROLES + COURT_ROLES
+def _is_outdoor(rid, room=None):
+    """Open to the sky, or a thing nobody walks into (a tank, a parapet)."""
+    said = _said(rid, room)
+    if _stated(room) is None:
+        return any(k in said for k in OUTDOOR)
+    return (said in COURT_ROLES or exterior_space(room) and not role_words(room)[1] & COVERED_WORDS
+            or any(k in said for k in UNMANNED))
+
+
+def _needs_door(rid, room):
+    """A space walls close and people enter: not a car's place, nor a shaft pipes run in."""
+    from acs_residential_access import shaft
+    said = _said(rid, room)
+    return (_enclosed(room) and not _is_outdoor(rid, room) and not room.get("docks") and not shaft(room)
+            and not any(k in said for k in CAR_WORDS))
+
+
+def _whole_flat(rid, room):
+    """A whole flat drawn as one room: its role ends in the word («apartment»), or, with no role,
+    its id holds it («apt_a»). A dining room of unit_a, or a community hall, is no flat."""
+    words = [w for w in re.split(r"[\W\d_]+", _said(rid, room)) if w]
+    return bool(set(words[-1:] if _stated(room) else words) & set(GENERIC_IDS))
 
 
 def _is_open_zone(r):
@@ -287,7 +311,7 @@ def room_feature_issues(tmpl, rid, r, b):
     lift shaft runs straight through the slabs, and the envelope is the outer line."""
     if not RS.has_shape(r):
         return []
-    if CA.core_kind(dict(r, id=rid)) or _is_envelope(rid):
+    if CA.core_kind(dict(r, id=rid)) or _is_envelope(rid, r):
         return ["[%s/%s] حيّز نواة أو غلاف لا يأخذ بروزًا ولا شطفًا — احذف البروز والشطف منه."
                 % (tmpl, rid)]
     return ["[%s/%s] %s" % (tmpl, rid, f["message"]) for f in RS.check_room(r, RS.wall_t_of(b, r))]
@@ -343,8 +367,10 @@ def _unsupported(levels, floors, tmpl_rects):
                     cov_all += ix * iz
         if up_area <= 0 or cov_all / up_area < 0.60:
             continue
+        upper_rooms = {r.get("id", "?"): r for r in (floors.get(upper) or {}).get("rooms") or [] if isinstance(r, dict)}
         for rid, rect in above:
-            if _is_envelope(rid) or _is_outdoor(rid):
+            room = upper_rooms.get(rid)
+            if _is_envelope(rid, room) or _is_outdoor(rid, room):
                 continue
             x, z, w, d = rect
             # مساحة هذا الحيّز التي يغطّيها أي حيّز أسفله
@@ -477,8 +503,7 @@ def review_building(b):
                                              and r.get("auto") is True):
                 issues.append("[%s/%s] مساحتها %.1f م² صغيرة جداً." % (tmpl, rid, area))
 
-            low = str(rid).lower()
-            openz = industrial and (_is_open_zone(r) or _is_envelope(rid))
+            openz = industrial and (_is_open_zone(r) or _is_envelope(rid, r))
 
             if industrial:
                 stats["racks"] += len(r.get("racks") or [])
@@ -494,8 +519,7 @@ def review_building(b):
             # it (carry_auto_roof rebuilds an automatic roof after every edit).
             if (not industrial) and not strict and area > SPLIT_AREA \
                     and tmpl not in roof_only_templates \
-                    and r.get('role') not in {'bedroom','living','kitchen','bathroom','majlis','corridor','entrance','lobby','stairs','elevator','roof_deck'} \
-                    and any(g in low for g in GENERIC_IDS):
+                    and _whole_flat(rid, r):
                 issues.append(
                     "[%s/%s] حيّز عام مساحته %.0f م² — قسّمه إلى غرف مسمّاة منفصلة "
                     "(مجلس، صالة، مطبخ، غرف نوم، حمامات، ممر) كلٌّ برُكنها وأبعادها."
@@ -503,14 +527,12 @@ def review_building(b):
 
             # A porch with no wall on any side (a covered porch under an upper
             # room) is outdoors: no wall to hang a door in, no room to light.
-            outdoor = tmpl in roof_only_templates or _is_outdoor(rid) or (
-                not _enclosed(r) and str(r.get("role") or "").lower() in PORCH_ROLES) \
-                or str(r.get("role") or "").lower() in COURT_ROLES
+            outdoor = tmpl in roof_only_templates or _is_outdoor(rid, r) or (
+                not _enclosed(r) and bool(role_words(r)[1] & COVERED_WORDS))
 
             # باب لكل غرفة داخلية (عدا الأسوار والمواقف والمناطق المفتوحة)
             if not strict and not _has_door(drawn.get(tmpl, {}).get(rid) or r) and not outdoor and not openz \
-                    and "parking" not in low and not r.get("docks") \
-                    and (tmpl in ground_templates or not no_floor(r)):
+                    and _needs_door(rid, r) and (tmpl in ground_templates or not no_floor(r)):
                 if transcription:
                     advisories.append({"code": "DOOR_NOT_VISIBLE", "room_ref": [tmpl, rid],
                                        "message": "[%s/%s] لا يظهر لهذا الفراغ باب مرسوم في ملفك." % (tmpl, rid)})
@@ -574,7 +596,7 @@ def review_building(b):
 
             tmpl_rects[tmpl].append((rid, (x, z, w, d)))
             # Keep the flag with this room, even when an invalid plan repeats an id.
-            if not _is_envelope(rid):
+            if not _is_envelope(rid, r):
                 rects.append((rid, (x, z, w, d), r, shaped))
 
         # التداخل — (الغلاف الخارجي يحتوي بقية الأحياز فنستثنيه)
@@ -652,7 +674,7 @@ def review_building(b):
         reported_o = 0
         for rid, rect in entries:
             r = rooms_of.get(rid) or {}
-            if _is_envelope(rid) or _is_outdoor(rid):
+            if _is_envelope(rid, r) or _is_outdoor(rid, r):
                 continue
             boundary = _on_site_boundary(rect, W, D)
             others = [(o_id, o_rect) for o_id, o_rect in entries if o_id != rid]
@@ -686,7 +708,7 @@ def review_building(b):
                     # So is an open-air terrace or balcony: it is roofless,
                     # and a window onto it is how a room opens to it.
                     nbrs = [n for n in _edge_neighbours(rect, e, others, (lo, hi), r, rooms_of)
-                            if _enclosed(rooms_of.get(n) or {}) and not _open_air(rooms_of.get(n) or {})]
+                            if _enclosed(rooms_of.get(n) or {}) and not _is_outdoor(n, rooms_of.get(n))]
                     # لا فحص «باب لا يفتح على شيء» هنا. كُتب ثم أُسقط بالقياس:
                     # على ١٦٥ نموذجاً حقيقياً أطلق ٣٣ بلاغاً، كلّها كاذبة. السبب
                     # افتراضٌ لا يصحّ في هذا النظام — أن كل فراغ ممثَّل كغرفة.
@@ -710,10 +732,10 @@ def review_building(b):
         # المداخل: حيّز فيه باب على حدّ الأرض، أو رصيف تحميل، أو منطقة مفتوحة.
         internal, entrances = [], []
         for rid, rect in entries:
-            if _is_envelope(rid):
-                continue
             r = rooms_of.get(rid) or {}
-            if _is_outdoor(rid) or _is_open_zone(r) or r.get("docks"):
+            if _is_envelope(rid, r):
+                continue
+            if _is_outdoor(rid, r) or _is_open_zone(r) or r.get("docks"):
                 entrances.append(rid)
                 continue
             internal.append(rid)
