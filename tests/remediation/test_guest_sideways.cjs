@@ -92,7 +92,12 @@ async function strips(page,left,right,from,to){
    await L.press(page,size,'#guestPlan');await page.locator('#guestPlanDialog svg').waitFor();await page.waitForTimeout(250);await snap('plan');
    const drawing=await box(page,'#guestPlanViewport'),drawn=await box(page,'#guestPlanViewport svg');
    assert.ok(drawing.h>=height*.7&&drawn.h>=height*.6,`${name}: the plan is drawn ${Math.round(drawn.h)} high in ${Math.round(drawing.h)} of ${height}`);
-   for(const id of ['guestPlanClose','guestPlanFloor','guestPlanPicture','guestPlanDownload'])assert.ok(await reached(page,'#'+id),name+': #'+id+' is in view beside the plan');
+   for(const id of ['guestPlanClose','guestPlanFloor','guestPlanDetails','guestPlanPicture'])assert.ok(await reached(page,'#'+id),name+': #'+id+' is in view beside the plan');
+   // What does not fit is scrolled beside the drawing, which stays where it is.
+   await page.locator('#guestPlanDownload').evaluate(e=>e.scrollIntoView({block:'nearest'}));
+   assert.ok(await reached(page,'#guestPlanDownload'),name+': the other ways to keep the plan are one short scroll away');
+   assert.ok(Math.abs((await box(page,'#guestPlanViewport')).y-drawing.y)<=1,name+': the drawing stays in view');
+   await page.locator('#guestPlanClose').scrollIntoViewIfNeeded();
    await L.press(page,size,'#guestPlanClose');
 
    // A room's card stands in the corner: the building stays the size it was, beside it.
