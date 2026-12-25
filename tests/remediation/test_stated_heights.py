@@ -16,8 +16,12 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 import acs_agent_designer as AD  # noqa: E402
+import acs_bim as BIM  # noqa: E402
 import acs_designer_draw as K  # noqa: E402
 import acs_openai_design as OD  # noqa: E402
+import acs_plan_drafting as DR  # noqa: E402
+from acs_plan_projection import project  # noqa: E402
+from acs_plan_review import PlanWorkspace  # noqa: E402
 
 
 def warehouse(ground=None, **site):
@@ -81,6 +85,24 @@ class StatedHeights(unittest.TestCase):
         for material in ("roof", "parapet"):           # the yard covers what lies beyond the building
             self.assertTrue(all(b[1] > 1 for b in boxes(model, "ROOF", material)), material)
         self.assertTrue(boxes(model, "ROOF", "parapet"), "the building's own roof keeps its parapet")
+
+    def test_the_approved_files_count_it_indoors(self):
+        """The sheet gave a hotel's 609 m² hall with the pools and the terraces, and the IFC as outside."""
+        building = dict(warehouse(), meta={"type": "office", "name": "مكاتب"})
+        hall = {"id": "p", "name": "مواقف", "role": "parking", "rect": [10, 5, 20, 15], "doors": [], "windows": []}
+        building["levels"].append({"id": "B1", "index": -1, "name": "القبو", "template": "b"})
+        building["floors"]["b"] = {"rooms": [hall]}
+        building["floors"]["g"]["rooms"].append(dict(hall, id="yard", rect=[31, 5, 6, 10]))
+        rev = PlanWorkspace().propose(building, brief="مكاتب بقبو", requirements=[], expected_head=None, note="قبو")
+        areas = {}
+        for index in (-1, 0):
+            sheet = project(rev, index)
+            areas[index] = DR.level_drafting(rev.model, index, sheet["primitives"], sheet["source_map"])
+        self.assertAlmostEqual(areas[-1]["net_area_total_m2"], 19.8 * 14.8, places=2)
+        self.assertNotIn("net_area_open_air_m2", areas[-1])
+        self.assertAlmostEqual(areas[0]["net_area_open_air_m2"], 5.8 * 9.8, places=2)
+        spaces = {(s["level_index"], s["number"]): s["exterior"] for s in BIM.build_exchange({"model": rev.model})["exchange"]["spaces"]}
+        self.assertEqual((spaces[(-1, "p")], spaces[(0, "yard")], spaces[(0, "hall")]), (False, True, False))
 
     def test_a_raised_floor_stands_on_its_base_and_is_reached(self):
         design = K.Design(warehouse(-1.2))

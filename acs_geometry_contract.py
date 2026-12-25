@@ -179,6 +179,11 @@ def open_air(room):
 INDOOR_VOID_WORDS = frozenset({"void", "atrium", "mezzanine"})
 
 
+def basement_hall(room, level_index):
+    """True for the parking hall of a storey below ground: open air at grade, indoors here."""
+    return isinstance(level_index, (int, float)) and level_index < 0 and role_words(room)[0] in ("parking", "parking_hall")
+
+
 def exterior_space(room):
     """True for an open-air room outside the building: a pool, a deck, a terrace,
     a garden, a parking bay. The IFC writes it as an EXTERNAL IfcSpace (AE-2)."""
