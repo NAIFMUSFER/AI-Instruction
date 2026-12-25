@@ -3,7 +3,7 @@ import {parseReviewFile} from '../core/plan-review-packet.mjs';
 // The delivered files' checks, shared with the studio's approved model (owner 2026-12-17).
 import {approvedModel,decodeBase64 as bytes64,verifyArtifactDelivery} from '../core/approved-files.mjs';
 import {PLAN_BRIEF,briefLength,createBriefEditor,overLimitText,ownerText as ownerWords} from './brief-review.mjs';
-import {createBuildingType,designConfirmation,fillDesignerFields,resetTrialBalance,takeTrialBalance,trialLimit,trialUsedUp} from './building-type.mjs';
+import {DESIGN_MINUTES,createBuildingType,designConfirmation,fillDesignerFields,resetTrialBalance,takeTrialBalance,trialLimit,trialUsedUp,usualMinutes} from './building-type.mjs';
 import {createPlotRules} from './plot-rules.mjs';
 import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
 import {createResidentialOptions} from './residential-options.mjs';
@@ -440,12 +440,13 @@ export function minutesText(n){
   if(m===2)return 'دقيقتان';
   return m+(last>=3&&last<=10?' دقائق':' دقيقة');
 }
-// Only the managed designer reports elapsed working minutes (audit V-03).
-export const DESIGN_USUAL_MINUTES=37;
+// Only the managed designer reports elapsed working minutes (audit V-03), so the usual time is
+// its own. «لهذا التصميم»: the time said above the brief can be that of the other way
+// (audit 25 Dec 2026, arabic#1: both were on the page at once, with no word between them).
 export function designerNote(minutes,waitedSeconds=0){
   const m=Math.max(0,Math.floor(Number(minutes)||0));
-  const long=m>DESIGN_USUAL_MINUTES||Number(waitedSeconds)>DESIGN_USUAL_MINUTES*60;
-  return ' مضت '+minutesText(m)+' من عمل المصمم'+(long?'. يستغرق هذا التصميم أطول من المعتاد؛ ما زال يعمل ويمكنك المغادرة والعودة.':'، والمعتاد 20 إلى 37 دقيقة.');   // one digit style in the line (journey 2026-11-30)
+  const end=DESIGN_MINUTES.session[1],long=m>end||Number(waitedSeconds)>end*60;
+  return ' مضت '+minutesText(m)+' من عمل المصمم'+(long?'. يستغرق هذا التصميم أطول من المعتاد؛ ما زال يعمل ويمكنك المغادرة والعودة.':'، والمعتاد لهذا التصميم '+usualMinutes('session')+'.');   // one digit style in the line (journey 2026-11-30)
 }
 // How long ago the server last answered (launch test 2026-12-02: «قبل 0 ثانية»,
 // «قبل 3 ثانية»): «الآن» for a few seconds, then counted as Arabic counts them.

@@ -85,25 +85,30 @@ export function freeTrialText(state){
   const n=trialLimit(state);
   return (n?'وهو مجاني في الفترة التجريبية ('+designsText(n)+perAccount(state)+').':'وهو مجاني في الفترة التجريبية.')+trialBalance(state)+afterTrial(state);
 }
-// A design from a written brief, measured on the live site to 25 Dec 2026: 17 designs in 2.5 to
-// 6.8 minutes, a hotel of 48 rooms in 10.4 and six flats from a long description in 15.4.
-const TEXT_TIME='من 3 إلى 16 دقيقة';
+// The usual minutes of a design by the way it is made, for every line that says them.
+// text: a written brief answered in one request, measured on the live site to 25 Dec 2026: 17
+// designs in 2.5 to 6.8 minutes, a hotel of 48 rooms in 10.4 and six flats from a long
+// description in 15.4. session: an uploaded plan, or a brief the first service could not take
+// (acs_agent_designer.USUAL_MINUTES).
+export const DESIGN_MINUTES=Object.freeze({text:Object.freeze([3,16]),session:Object.freeze([20,37])});
+export const usualMinutes=way=>DESIGN_MINUTES[way].join(' إلى ')+' دقيقة';
+const usually=(state,uploaded)=>'يستغرق عادةً من '+usualMinutes(!uploaded&&state?.designer_text_provider==='openai'?'text':'session');
 // A drawing and a written brief have different turnaround and disclosure copy.
 // Keep the trial balance and the conceptual status in both confirmations.
 export function designConfirmation(state,briefNotice,planNotice=''){
   const allowance=freeTrialText(state)+(trialLimit(state)?' يُحتسب التصميم حين يصلك، حتى لو احتاج إلى تصحيح قبل الاعتماد، ولا يُحتسب إن لم يكتمل.':'');
-  if(planNotice)return 'يفتح المصمم مخططك المرفوع نفسه ويقرأ مقاسات DXF من الملف. يضيف ما تختاره ويعدّ المخططات والمجسم وملف AutoCAD وتقريرًا. راجع المقاسات والفتحات، خصوصًا عند استخدام صورة أو PDF. '+planNotice+' '+briefNotice+' يستغرق عادةً من 20 إلى 37 دقيقة، '+allowance+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.';
-  return 'يحوّل المصمم وصفك إلى مخططات ومجسم وملف AutoCAD، ويعرض الافتراضات ونتائج الفحص في التقرير. '+briefNotice+' '+'يستغرق عادةً '+(state?.designer_text_provider==='openai'?TEXT_TIME:'من 20 إلى 37 دقيقة')+'، '+allowance+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.';
+  if(planNotice)return 'يفتح المصمم مخططك المرفوع نفسه ويقرأ مقاسات DXF من الملف. يضيف ما تختاره ويعدّ المخططات والمجسم وملف AutoCAD وتقريرًا. راجع المقاسات والفتحات، خصوصًا عند استخدام صورة أو PDF. '+planNotice+' '+briefNotice+' '+usually(state,true)+'، '+allowance+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.';
+  return 'يحوّل المصمم وصفك إلى مخططات ومجسم وملف AutoCAD، ويعرض الافتراضات ونتائج الفحص في التقرير. '+briefNotice+' '+usually(state)+'، '+allowance+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.';
 }
 // The designer's usual time and how the owner learns it ended (final audit UX-3, P3-3):
 // a background tab that follows the job is retitled «✓ اكتملت المهمة» (tabNotice in
 // connected-workspace.mjs); a closed one finds the design in the project.
-export const DESIGN_WAIT='يستغرق عادةً من 20 إلى 37 دقيقة ويستمر إن غادرت الصفحة: إن بقي التبويب مفتوحًا صار عنوانه «✓ اكتملت المهمة» عند الانتهاء، وإلا تجد التصميم في مشروعك عند عودتك.';
+const DESIGN_WAIT=' ويستمر إن غادرت الصفحة: إن بقي التبويب مفتوحًا صار عنوانه «✓ اكتملت المهمة» عند الانتهاء، وإلا تجد التصميم في مشروعك عند عودتك.';
 // Above the brief, before the owner writes: the trial and the designer's usual time.
 export function trialNote(state){
   if(trialClosedForAccount(state))return NO_TRIAL_DESIGNS;
   const n=trialLimit(state);
-  const wait=state?.designer_text_provider==='openai'?'يستغرق عادةً '+TEXT_TIME+'، ويستمر إذا غادرت الصفحة. يمكنك متابعة تقدّمه عند العودة إلى مشروعك.':DESIGN_WAIT;
+  const wait=usually(state)+(state?.designer_text_provider==='openai'?'، ويستمر إذا غادرت الصفحة. يمكنك متابعة تقدّمه عند العودة إلى مشروعك.':DESIGN_WAIT);
   return (n?'مجاني في الفترة التجريبية: '+designsText(n)+perAccount(state)+'.':'مجاني في الفترة التجريبية.')+trialBalance(state)+afterTrial(state)+' '+wait;
 }
 
