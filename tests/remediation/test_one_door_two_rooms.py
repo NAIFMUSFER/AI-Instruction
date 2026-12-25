@@ -14,6 +14,7 @@ from pathlib import Path
 
 import acs_apartment_quality as Q
 import acs_life_safety as LS
+import acs_plot_rules as P
 import acs_residential_access as A
 import acs_validate as V
 from review_plans import building, codes, door, flats, house, messages, review, room, rooms
@@ -66,6 +67,41 @@ class ADoorWrittenOnce(unittest.TestCase):
             rooms(narrow, template)[template[0] + '_a_bed']['doors'] = []
         self.assertTrue(Q.narrow_doors(whole))
         self.assertEqual(Q.narrow_doors(narrow), Q.narrow_doors(whole))
+
+    def test_a_distance_to_a_door_is_the_same_whichever_room_it_is_written_in(self):
+        def told(model, dwelling):
+            asked = [{'id': metric, 'metric': metric, 'expected': n, 'source': 'user', 'confirmed': True}
+                     for metric, n in (('site_width_m', 40), ('site_depth_m', 40), ('level_count', 2),
+                                       ('unit_count', 1 if dwelling == P.VILLA else 4))]
+            rules = dict(P.resolve({'streets': ['N'], 'parking': {'placement': 'none'}},
+                                   'فيلا' if dwelling == P.VILLA else 'عمارة شقق', asked),
+                         zoning_requested=True, landing_entries=True)
+            self.assertEqual(rules['dwelling'], dwelling)
+            return [(f['code'], f['message']) for part in P.check(model, rules) for f in part]
+
+        def guests(plan, template, far, near):       # a majlis far from the way in, a bedroom beside it
+            own = rooms(plan, template)
+            own[far].update(role='majlis', name='المجلس')
+            own[near].update(role='bedroom', name='غرفة نوم')
+            return plan
+
+        def stretched():                            # a lobby too long to be the stair's landing
+            plan = flats()
+            rooms(plan, 'upper')['u_lobby']['rect'][3] += 1
+            return plan
+        for plan, dwelling, seen in (
+                (lambda: guests(house(), 'ground', 'bath', 'living'), P.VILLA,
+                 {'PLOT_ZONING_MAJLIS_FAR', 'PLOT_ZONING_BEDROOM_AT_ENTRY'}),
+                (lambda: guests(flats(), 'upper', 'u_a_bed', 'u_a_kitchen'), P.APARTMENTS,
+                 {'PLOT_ZONING_MAJLIS_FAR', 'PLOT_ZONING_BEDROOM_AT_ENTRY'}),
+                (stretched, P.APARTMENTS, {'PLOT_ENTRY_NOT_ON_LANDING'})):
+            whole = told(plan(), dwelling)
+            self.assertLessEqual(seen, {code for code, _ in whole})
+            for template, rid, index in twins(plan()):
+                once = plan()
+                del rooms(once, template)[rid]['doors'][index]
+                with self.subTest(dwelling=dwelling, room=rid, door=index):
+                    self.assertEqual(told(once, dwelling), whole)
 
     def test_a_room_with_no_door_on_either_side_is_still_told(self):
         for plan, template, rid, other in ((house, 'upper', 'bed1', 'land'), (flats, 'upper', 'u_a_bed', 'u_a_hall')):
