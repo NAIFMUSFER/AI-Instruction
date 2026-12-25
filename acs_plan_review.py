@@ -1052,6 +1052,30 @@ class Approval:
     scope: str = "CONCEPTUAL_DESIGN_ONLY"
 
 
+# What stands on the land beside the building. None of it moves or resizes a room.
+ON_THE_LAND = ("features", "garden", "paths", "gates")
+
+
+def _around_a_room(model: dict) -> dict:
+    """What can move or resize a locked room without a word of the room changing: the land, the
+    levels, the heights and the wall thicknesses, and every part of the plan this code does not
+    know. Not in it: what the server writes beside a plan (``_opening_identity``, the notes and
+    counts of ``meta``) and the automatic roof it redraws after every edit; that there is one
+    stays in it. A written edit writes those itself, so with them in it every first edit of a
+    plan with one locked room was refused after it was paid for (audit 25-12)."""
+    import acs_roof
+    out = {k: v for k, v in model.items() if k not in ("floors", "meta") and not k.startswith("_")}
+    if isinstance(out.get("site"), dict):
+        out["site"] = {k: v for k, v in out["site"].items() if k not in ON_THE_LAND}
+    roofs = acs_roof._auto_roof_levels(model)
+    if roofs:
+        out["levels"] = [level for level in out["levels"] if level not in roofs]
+        out["automatic_roof"] = True
+    meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
+    out["meta"] = {k: meta[k] for k in ("exterior_wall_t", "interior_wall_t") if k in meta}
+    return out
+
+
 class PlanWorkspace:
     """Process-local revision aggregate. Persist externally; no cloud-save claim.
 
@@ -1159,11 +1183,7 @@ class PlanWorkspace:
             if ref not in index or canonical(index[ref]) != canonical(original[ref]):
                 raise PlanError("LOCK_VIOLATION", "A locked room was removed or changed")
         if previous.locked_rooms:
-            # Freeze all enclosing data rather than guessing which fields the
-            # compiler uses for placement/defaults. Unlocked room edits remain free.
-            before = {k: v for k, v in old.items() if k != "floors"}
-            after = {k: v for k, v in model.items() if k != "floors"}
-            if canonical(before) != canonical(after):
+            if canonical(_around_a_room(old)) != canonical(_around_a_room(model)):
                 raise PlanError("LOCK_CONTEXT_CHANGED", "The enclosing model context changed")
             for template, _ in previous.locked_rooms:
                 a = {k: v for k, v in old["floors"][template].items() if k != "rooms"}

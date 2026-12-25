@@ -1831,6 +1831,8 @@ class WorkspaceMiddleware:
                                                   await asyncio.to_thread(_unlimited_tester, store, actor_id)))
         if command.get("action") == "chat_edit":
             await asyncio.to_thread(SERVICE.refuse_closed_head, before)     # FB-01: before any row, quota or paid call
+        elif not reading:
+            await asyncio.to_thread(SERVICE.refuse_locked_head, before)
         return await self._admit_once(store, project_id, actor_id, command, job_id, fingerprint, design=False)
 
     async def _admit_once(self, store, project_id, actor_id, command, job_id, fingerprint, *, design, scope=None):
@@ -1900,6 +1902,7 @@ class WorkspaceMiddleware:
         _refuse_while_draining()      # D4-05: a deploy is stopping this process
         if before.head != command.get("expected_head"):
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التصميم.")
+        await asyncio.to_thread(SERVICE.refuse_locked_head, before)
         await asyncio.to_thread(SERVICE.ensure_history_capacity, before,
                                 tester_edits=await asyncio.to_thread(_unlimited_tester, store, actor_id))
         return await self._admit_once(store, project_id, actor_id, command, job_id, fingerprint,

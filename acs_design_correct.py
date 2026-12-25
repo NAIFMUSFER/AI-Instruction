@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import copy
 
+from acs_plan_review import ON_THE_LAND
+
 STEP = "correction"                 # its rows in meta.repairs (acs_self_heal.RULES)
 OUTPUT_TOKENS = 12_000              # the reasoning and the changed rooms; under USD 0.5
 TIMEOUT_S = 200                     # inside the shutdown grace (acs_workspace_http.SHUTDOWN_GRACE_S)
@@ -110,12 +112,9 @@ def _shell(model, site=True):
     stand on the land (a garden, a stall, a gate) are left out, never the land itself."""
     top = {k: v for k, v in model.items() if k not in ("floors", "meta", "_opening_identity")}
     if not site and isinstance(top.get("site"), dict):
-        top["site"] = {k: v for k, v in top["site"].items() if k not in _ON_THE_LAND}
+        top["site"] = {k: v for k, v in top["site"].items() if k not in ON_THE_LAND}
     return top, {name: {k: v for k, v in (floor or {}).items() if k != "rooms"}
                  for name, floor in (model.get("floors") or {}).items()}
-
-
-_ON_THE_LAND = ("features", "garden", "paths", "gates")
 
 
 def _other(room, now):

@@ -1369,6 +1369,26 @@ def refuse_closed_head(ws):
         raise PlanError("TRIAL_TYPE_CLOSED", TS.edit_message(type_id))
 
 
+def refuse_locked_head(ws):
+    """A new design draws the whole building again, so it cannot keep a locked room as it is and
+    its version would be refused after the request was paid for. Said before anything starts."""
+    get = getattr(ws, "get", None)
+    head = get(ws.head) if ws.head is not None and get else None
+    locked = getattr(head, "locked_rooms", ())
+    if not locked:
+        return
+    from acs_storey_names import floors_text, said_name
+    rooms = []
+    for template, room_id in locked:
+        at = [lv.get("index") for lv in head.model.get("levels") or [] if lv.get("template") == template]
+        room = next((r for r in head.model["floors"][template]["rooms"] if r.get("id") == room_id), {})
+        rooms.append("«%s»%s" % (said_name(room) or "غرفة", " (%s)" % floors_text(at) if at else ""))
+    more = " و%d غيرها" % (len(rooms) - 4) if len(rooms) > 4 else ""
+    raise PlanError("LOCK_VIOLATION", "التصميم الجديد يرسم المبنى كله من أوله، وفي نسختك المفتوحة مقفل: %s%s. "
+                    "ألغِ القفل أولًا ثم ابدأ، أو اكتب ما تريد تغييره في «تعديل بالكتابة» فيبقى المقفل كما هو. "
+                    "لم يبدأ شيء ولم يُحتسب عليك شيء." % ("، ".join(rooms[:4]), more))
+
+
 def chat_and_save(store, project_id, actor_id, command, *, on_progress=None):
     command = chat_command(command)
     refuse_closed_head(workspace(store, project_id, actor_id))   # FB-01, before the paid edit
