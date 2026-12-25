@@ -227,10 +227,10 @@ def ensure_essentials(room, W=None, D=None, industrial=False, strict=False,
     """
     if strict:
         return room
-    from acs_validate import _is_outdoor, _is_open_zone, _is_envelope
+    from acs_validate import _is_outdoor, _is_open_zone, _is_envelope, _said
     rid = str(room.get("id", ""))
-    low = rid.lower()
-    if _is_outdoor(rid) or "parking" in low:
+    low = _said(rid, room)
+    if _is_outdoor(rid, room) or "parking" in low:
         return room
     x, z, w, d = [float(v) for v in room["rect"]]
     area = w * d
@@ -241,7 +241,7 @@ def ensure_essentials(room, W=None, D=None, industrial=False, strict=False,
 
     if industrial:
         # منطقة مفتوحة/غلاف: لا أبواب ولا أفياش لكل حيّز — لكن إنارة وإنذار إلزاميان
-        if _is_open_zone(room) or _is_envelope(rid):
+        if _is_open_zone(room) or _is_envelope(rid, room):
             pts = room.setdefault("points", [])
             kinds = [p.get("type") for p in pts]
             if area >= 3.0 and not any(k in ("light", "spot") for k in kinds):
@@ -337,7 +337,7 @@ def _autofix_apply(building, rec):
             continue
         report["templates"] += 1
         # استثنِ الغلاف الخارجي/الأسوار من الرصّ (تحتوي البقية بطبيعتها)
-        rooms = [r for r in allr if not _is_envelope(r.get("id", ""))]
+        rooms = [r for r in allr if not _is_envelope(r.get("id", ""), r)]
 
         if industrial:
             rem, mv = resolve_overlaps(rooms, W, D, rec=rec, ctx=tmpl)

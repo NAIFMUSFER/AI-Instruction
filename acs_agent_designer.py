@@ -1826,25 +1826,27 @@ DOOR_MATERIAL, DOOR_HEIGHT = "wood", 2.1
 WINDOW_SILL, WINDOW_HEIGHT = 0.9, 1.4
 
 
-def fill_opening_defaults(building, lead="لم يحدّد المصمم"):
+def fill_opening_defaults(building, lead="لم يحدّد المصمم", only=None):
     """Doors without a material or height and windows without a sill or height
     take the stated defaults the approved 3D needs (a door is wood, glass when
     its kind says so, 2.1 m high; a window sits at 0.9 m and is 1.4 m high, the
     defaults of plan uploads). Each default used is stated once in
-    meta.assumptions, so the owner approves it knowingly. Returns the counts."""
+    meta.assumptions, so the owner approves it knowingly. ``only(template, room,
+    opening)`` says which openings to complete. Returns the counts."""
+    wanted = only or (lambda template, room, opening: True)
     defaulted = {"door": 0, "window": 0}
     floors = building.get("floors") if isinstance(building, dict) else None
-    for floor in (floors if isinstance(floors, dict) else {}).values():
+    for template, floor in (floors if isinstance(floors, dict) else {}).items():
         for room in (floor or {}).get("rooms") or [] if isinstance(floor, dict) else []:
             if not isinstance(room, dict):
                 continue
             for door in room.get("doors") if isinstance(room.get("doors"), list) else []:
-                if isinstance(door, dict) and ("material" not in door or "height" not in door):
+                if isinstance(door, dict) and ("material" not in door or "height" not in door) and wanted(template, room, door):
                     door.setdefault("material", "glass" if "glass" in str(door.get("kind") or "") else DOOR_MATERIAL)
                     door.setdefault("height", DOOR_HEIGHT)
                     defaulted["door"] += 1
             for window in room.get("windows") if isinstance(room.get("windows"), list) else []:
-                if isinstance(window, dict) and ("sill" not in window or "height" not in window):
+                if isinstance(window, dict) and ("sill" not in window or "height" not in window) and wanted(template, room, window):
                     window.setdefault("sill", WINDOW_SILL)
                     window.setdefault("height", WINDOW_HEIGHT)
                     defaulted["window"] += 1
@@ -2732,7 +2734,7 @@ def normalise_building(building):
     stairs and lifts had no core_id tying them across floors. Missing lists
     become explicit empty lists (the review then judges reach and daylight as
     drawn); a stair or lift without core_id gets one shared by every floor
-    where the same rectangle repeats. Live 2026-11-28 the warehouse's 386 points
+    where it stands in the same place (acs_core_align.tie_cores). Live 2026-11-28 the warehouse's 386 points
     (columns, stations' marks) had no id, so its approved version could not be
     built in 3D (DOWNSTREAM_PROVENANCE_NOT_SPECIFIED): a nested element without
     an id gets one from its room, collection and order, unique in that room.
@@ -2758,8 +2760,6 @@ def normalise_building(building):
     the same opening (mirror_shared_doors, review 2026-12-01 #10).
     Each default used and each removal is stated once in meta.assumptions, so
     the owner approves it knowingly. Nothing else changes."""
-    from acs_geometry_contract import lift_room, stair_room
-    seen = {}
     floors = building.get("floors") if isinstance(building, dict) else None
     for floor in (floors or {}).values():
         for room in (floor or {}).get("rooms") or []:
@@ -2800,14 +2800,8 @@ def normalise_building(building):
                     item["id"] = candidate
                     taken.add(candidate)
                     kept.add(candidate)
-            kind = "stairs" if stair_room(room) else "lift" if lift_room(room) else None
-            rect = room.get("rect")
-            if kind and not room.get("core_id") and isinstance(rect, list) and len(rect) == 4 \
-                    and all(isinstance(v, (int, float)) for v in rect):
-                key = (kind, tuple(round(float(v), 2) for v in rect))
-                if key not in seen:
-                    seen[key] = "core_%s_%d" % (kind, sum(1 for k in seen if k[0] == kind) + 1)
-                room["core_id"] = seen[key]
+    import acs_core_align
+    acs_core_align.tie_cores(building)
     name_staff_bedrooms(building)
     read_item_corners(building)
     state_enclosed_walls(building)

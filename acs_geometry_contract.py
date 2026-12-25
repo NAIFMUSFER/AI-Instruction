@@ -336,6 +336,12 @@ def outer_area(rooms, walled, half):
     return round(math.fsum(r[2] * r[3] for r in rectangle_union(grown)), 6)
 
 
+# A roof shallower than this is a ledge along a wall, not a surface: nobody stands on it
+# (roof.mjs keeps the twin LEDGE_M). Two slabs less than LEVEL_JOIN_M apart are one level.
+LEDGE_M = 0.6
+LEVEL_JOIN_M = 0.3
+
+
 def rectangle_union(rects):
     """Exact disjoint strips of axis-aligned rectangles; recesses/holes stay empty.
 

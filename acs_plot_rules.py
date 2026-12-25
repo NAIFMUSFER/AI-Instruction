@@ -20,6 +20,7 @@ out of scope.
 """
 from __future__ import annotations
 
+import copy
 import math
 import re
 
@@ -967,7 +968,7 @@ def prompt_text(rules, ground_template=None, typical_template=None):
 
 
 def opening_context(rules, building):
-    levels = _occupied(building)
+    levels = _from_street(building)
     ground = levels[0]['template'] if levels else None
     return {'land': rules['land'], 'streets': rules['streets'], 'envelope': rules['envelope'],
             'setbacks_m': rules['setbacks_m'], 'window_min_m': rules['window_min_m'],
@@ -1030,9 +1031,9 @@ def _column_lines(span, side=PILOTIS_COLUMN_M, most=PILOTIS_SPAN_M):
 
 def with_pilotis_columns(building):
     """``building`` with concept columns (room objects, kind column) in each wall-less
-    parking hall of the lowest storey that a storey stands over, and the assumption stated.
+    parking hall of the street storey that a storey stands over, and the assumption stated.
     A hall that already has columns keeps them. Deterministic; no provider call."""
-    levels = _occupied(building)
+    levels = _from_street(building)
     if len(levels) < 2:
         return building
     ground, upper = levels[0]['template'], levels[1]['template']
@@ -1069,6 +1070,20 @@ def _occupied(building):
     levels = [l for l in (building.get('levels') or []) if isinstance(l, dict) and l.get('kind') != 'roof'
               and isinstance(l.get('template'), str) and l['template'] in (building.get('floors') or {})]
     return sorted(levels, key=lambda l: l['index'] if type(l.get('index')) is int else 0)
+
+
+def _index(level):
+    return level['index'] if type(level.get('index')) is int else 0
+
+
+def _from_street(building):
+    """The occupied storeys from the one entered from the street up (acs_residential_access.
+    street_index): a basement under it is no ground floor. Until 25 Dec 2026 the lowest storey
+    was, so over a basement the real ground floor's street door was a door onto the air."""
+    from acs_residential_access import street_index
+    levels = _occupied(building)
+    street = street_index(levels)
+    return [l for l in levels if _index(l) >= street]
 
 
 def _rooms(building, template):
@@ -1287,18 +1302,18 @@ def _groups(building, part='all'):
     """Occupied storeys grouped by identical room layout: [(template, [indices])].
 
     Stair variants copy their source floor, so identical storeys are reported
-    once. ``part`` is 'all', 'ground' (lowest occupied storey) or 'upper'."""
-    levels = _occupied(building)
+    once. ``part`` is 'all', 'ground' (the storey entered from the street) or 'upper'
+    (the storeys above it); a basement is in 'all' alone."""
+    levels = _from_street(building)
     if not levels:
         return []
-    ground = levels[0]['index']
+    ground = _index(levels[0])
+    levels = {'all': _occupied(building), 'ground': levels[:1], 'upper': levels[1:]}[part]
     groups = {}
     for level in levels:
-        is_ground = level['index'] == ground
-        if (part == 'ground' and not is_ground) or (part == 'upper' and is_ground):
-            continue
-        key = (is_ground, _signature(_rooms(building, level['template'])))
-        groups.setdefault(key, (level['template'], []))[1].append(level['index'])
+        at = _index(level)
+        key = ((at > ground) - (at < ground), _signature(_rooms(building, level['template'])))
+        groups.setdefault(key, (level['template'], []))[1].append(at)
     return list(groups.values())
 
 
@@ -1355,7 +1370,7 @@ def opening_findings(building, rules):
     stage's corrective call sees them, and its free fixes may not add one."""
     blocking, advisory = [], []
     _openings(building, rules, blocking, advisory)
-    _upper_doors(building, blocking, advisory)
+    blocking += fall_findings(building)
     _landing(building, rules, blocking, advisory)
     return blocking
 
@@ -1412,48 +1427,177 @@ def _openings(building, rules, blocking, advisory, only=None):
                 dict(item, severity='advisory' if code == 'PLOT_WINDOW_BELOW_DEFAULT' else 'error'))
 
 
-def _upper_doors(building, blocking, advisory):
-    levels = _occupied(building)
-    if len(levels) < 2:
-        return
-    def under(index):
-        # Only the storey directly below holds a terrace: a deck two storeys down
-        # leaves the door opening onto the air (review 87).
-        lower = [l for l in levels if type(l.get('index')) is int and l['index'] < index]
-        return [r['rect'] for r in _rooms(building, lower[-1]['template'])] if lower else []
+def _roofs_under(building, index):
+    """The rects of the storey directly below ``index`` that carry a roof at its floor. A garden,
+    a pool, a court and a car space with no walls have none, and a room taller than its storey
+    ends above it. Only the storey directly below holds a terrace: a deck two storeys down
+    leaves the door opening onto the air (review 87)."""
+    from acs_geometry_contract import CAR_WORDS, LEVEL_JOIN_M, court, level_elevation, open_air, role_words
+    from acs_residential_access import enclosed
+    from acs_validate import COVERED_WORDS
+    levels = {_index(l): l for l in _from_street(building)}
+    below = [i for i in levels if i < index]
+    if not below:
+        return []
+    storey, default = building.get('floor_height'), building.get('wall_h')
+    base, floor = (level_elevation(dict(levels[i], index=i), storey if _num(storey) else 3.2) for i in (max(below), index))
+    out = []
+    for room in _rooms(building, levels[max(below)]['template']):
+        words, tall = role_words(room)[1], room.get('wall_h', default)
+        covered = words & COVERED_WORDS and (enclosed(room) or not words & CAR_WORDS)
+        if (covered or not open_air(room) and not court(room)) \
+                and not (_num(tall) and base + tall > floor + LEVEL_JOIN_M):
+            out.append(room['rect'])
+    return out
 
+
+def _stands_on(roofs, room, door):
+    """Whether the ``roofs`` hold whoever steps out of the door, across its whole width: a roof
+    shallower than LEDGE_M is a ledge along the wall."""
+    from acs_geometry_contract import LEDGE_M
+    from acs_plan_integrity import _minus
+    from acs_residential_access import WALL_GAP_M, _door_span, edge
+    span = _door_span(room, door['edge'], door)
+    if span is None:
+        return True         # a door with no size is asked for it (OPENING_INCOMPLETE)
+    line, (lo, hi), half = edge(room, door['edge'])[0], span, WALL_GAP_M / 2
+    near = line if door['edge'] in ('S', 'E') else line - LEDGE_M
+    left = [(lo, near, hi - lo, LEDGE_M) if door['edge'] in ('N', 'S') else (near, lo, LEDGE_M, hi - lo)]
+    for x, z, w, d in roofs:            # two roofs with their wall between them are one
+        left = [piece for r in left for piece in _minus(r, (x - half, z - half, w + 2 * half, d + 2 * half))]
+    return not left
+
+
+def _drops(room, other, door):
+    """Whether the door from ``other`` drops into ``room``: a space with no floor. A pipe shaft
+    has none either; it takes a hatch, and a service door from a landing or a service room."""
+    from acs_drafting_standards import DOOR_NOMINAL_LEAF_M
+    from acs_geometry_contract import role_words
+    from acs_residential_access import OWN_ENTRY_ROLES, no_floor, shaft
+    width = door.get('width', door.get('w'))
+    return no_floor(room) or (shaft(room) and role_words(other)[0] in OWN_ENTRY_ROLES and _num(width)
+                              and width >= min(row['value'] for row in DOOR_NOMINAL_LEAF_M.values()) - EPS)
+
+
+def upper_doors(building):
+    """[(template, room, door, indices over nothing, indices over the roof below, (the room it
+    leads out of, its wall, the space with no floor or None))]: every door of a storey above the
+    street's that leads onto no floor of its own storey. Over a roof of the storey below it opens
+    onto a terrace; over nothing it is a fall. Not listed: a door across a strip too narrow to be
+    floor (acs_plan_integrity.door_gaps names it), nor one on a side with no wall."""
+    if len(_from_street(building)) < 2:
+        return []
+    from acs_plan_integrity import _door_gap
+    from acs_residential_access import OPPOSITE, WALL_GAP_M, open_side
+    out = []
     for template, indices in _groups(building, 'upper'):
         rooms = _rooms(building, template)
-        below = {i: under(i) for i in indices}
-        where = _where(indices, building)
+        roofs = {i: _roofs_under(building, i) for i in indices}
         for room in rooms:
+            for door in room.get('doors') or []:
+                if not isinstance(door, dict) or door.get('edge') not in _OUT or open_side(room, door['edge']):
+                    continue
+                other, c = _across(rooms, room, door, WALL_GAP_M)       # nearer than this is one wall
+                if c is None:
+                    continue
+                if other is not None:
+                    wells = [r for r, inside in ((other, room), (room, other)) if _drops(r, inside, door)]
+                    if len(wells) == 1:
+                        inside, side = (room, door['edge']) if wells[0] is other else (other, OPPOSITE[door['edge']])
+                        out.append((template, room, door, indices, [], (inside, side, wells[0])))
+                elif _door_gap(rooms, room, door, []) is None:
+                    over = [i for i in indices if _stands_on(roofs[i], room, door)]
+                    out.append((template, room, door, [i for i in indices if i not in over], over, (room, door['edge'], None)))
+    return out
+
+
+def fall_findings(building):
+    """A door of an upper storey that opens onto a fall, blocking for every building whatever
+    its type or the path it came by. Until 25 Dec 2026 only a plan that carried plot rules was
+    asked, so a design's bedroom door three metres up passed without a word."""
+    from acs_room_shape import EDGE_AR
+    from acs_storey_names import said_name
+    out, told = [], set()
+    for template, room, door, void, _, (inside, side, well) in upper_doors(building):
+        if not void:
+            continue
+        x, z = _center(room, door)
+        key = (template, side in ('N', 'S'), round(x if side in ('N', 'S') else z, 1), frozenset({id(inside), id(well)}))
+        if key in told:     # one door written in both of its rooms
+            continue
+        told.add(key)
+        where = ('على «' + said_name(well) + '»، ولا أرضية فيه في هذا الدور' if well is not None
+                 else 'على الفراغ: لا أرضية خلفه في هذا الدور ولا سطح تحته')
+        out.append({'code': 'PLOT_UPPER_EXTERIOR_DOOR', 'room_ref': [template, inside.get('id')], 'severity': 'error',
+                    'message': _label(template, inside) + 'باب في الجدار ' + EDGE_AR[side] + ' يفتح ' + where + _where(void, building)
+                               + '. احذف هذا الباب، أو انقله إلى جدار يلاصق غرفة' + ('' if well is not None else
+                                 '، أو ارسم خلفه شرفة بحاجز') + '.'})
+    return out[:128]
+
+
+def _upper_notes(building, advisory):
+    """What an upper storey is told, never stopped for: a lobby repeated upstairs, and a door
+    onto the roof below, which needs a paved terrace with a rail before anyone uses it."""
+    for template, indices in _groups(building, 'upper'):
+        for room in _rooms(building, template):
             if room.get('role') == 'entrance' and not room.get('unit_id'):
                 advisory.append({'code': 'PLOT_UPPER_ENTRANCE_LOBBY', 'room_ref': [template, room.get('id')],
                                  'severity': 'advisory', 'message': _label(template, room)
-                                 + 'بهو مدخل العمارة يتكرر في دور علوي؛ فراغ الدور المتكرر المشترك بسطة الدرج فقط.' + where})
-            for door in room.get('doors') or []:
-                if not isinstance(door, dict) or door.get('edge') not in _OUT:
-                    continue
-                other, c = _across(rooms, room, door)
-                if c is None or other is not None:
-                    continue
-                dx, dz = _OUT[door['edge']]
-                point = (c[0] + dx * 0.5, c[1] + dz * 0.5)
-                over = [i for i in indices
-                        if any(x - 1e-6 <= point[0] <= x + w + 1e-6 and z - 1e-6 <= point[1] <= z + d + 1e-6
-                               for x, z, w, d in below[i])]
-                void = [i for i in indices if i not in over]
-                item = {'room_ref': [template, room.get('id')]}
-                if over:
-                    advisory.append(dict(item, code='PLOT_UPPER_TERRACE_DOOR', severity='advisory',
-                                         message=_label(template, room) + 'باب خارجي في دور علوي يفتح على سطح الدور الأسفل؛ '
-                                         'يحتاج سطحًا مستخدمًا وحاجزًا وتصريف مياه قبل اعتماده.'
-                                         + (where if not void else _where(over, building))))
-                if void:
-                    blocking.append(dict(item, code='PLOT_UPPER_EXTERIOR_DOOR', severity='error',
-                                         message=_label(template, room) + 'باب خارجي في دور علوي يفتح على الفراغ (لا يوجد تحته بناء). '
-                                         'الأبواب الخارجية ومدخل العمارة في الدور الأرضي فقط.'
-                                         + (where if not over else _where(void, building))))
+                                 + 'بهو مدخل العمارة يتكرر في دور علوي؛ فراغ الدور المتكرر المشترك بسطة الدرج فقط.'
+                                 + _where(indices, building)})
+    for template, room, _, _, over, _ in upper_doors(building):
+        if over:
+            advisory.append({'code': 'PLOT_UPPER_TERRACE_DOOR', 'room_ref': [template, room.get('id')], 'severity': 'advisory',
+                             'message': _label(template, room) + 'باب خارجي في دور علوي يفتح على سطح الدور الأسفل؛ '
+                                        'يحتاج سطحًا مستخدمًا وحاجزًا وتصريف مياه قبل اعتماده.' + _where(over, building)})
+
+
+def street_templates(building):
+    """The layout of the storey entered from the street, as a set (none in an empty plan)."""
+    return {l.get('template') for l in _from_street(building)[:1]}
+
+
+def drop_fall_doors(building, others, locked=(), split=True):
+    """Take away every upper door that opens onto a fall, when nothing else becomes a finding
+    without it: a room whose only door it is keeps it. Without ``split`` a door of a layout shared
+    with the street storey is left. ``others()`` is the set of the plan's other findings; ``locked``
+    holds (template, room id). Changes ``building``; [(template, the room it led out of)]."""
+    removed, kept = [], set()
+    while True:     # storeys drawn alike are read as one: with one of them corrected the next is read
+        row = next((r for r in upper_doors(building) if r[3] and id(r[2]) not in kept), None)
+        if row is None:
+            return removed
+        template, room, door, void, _, (inside, _, _) = row
+        before, levels = others(), [l for l in building['levels'] if l.get('template') == template]
+        fall = [l for l in levels if l.get('index') in void]
+        if len(fall) < len(levels):
+            if not split:
+                kept.add(id(door))
+                continue
+            # One layout serves the ground storey too, where the same door is its entrance:
+            # the storeys above get a copy of it, and lose the door there alone.
+            own = template + '__upper'
+            while own in building['floors']:
+                own += '_'
+            building['floors'][own] = copy.deepcopy(building['floors'][template])
+            for level in fall:
+                level['template'] = own
+            rooms, copied = building['floors'][template]['rooms'], building['floors'][own]['rooms']
+            spot, inside = (next(c for r, c in zip(rooms, copied) if r is x) for x in (room, inside))
+        else:
+            own, spot = template, room
+        doors, at = spot['doors'], next(i for i, d in enumerate(room['doors']) if d is door)
+        spot['doors'] = doors[:at] + doors[at + 1:]
+        after = {str(text).replace('[' + own + '/', '[' + template + '/') for text in others()}
+        if (template, room.get('id')) not in locked and after <= before:
+            removed.append((own, inside))
+            continue
+        kept.add(id(door))
+        spot['doors'] = doors
+        if own != template:
+            del building['floors'][own]
+            for level in fall:
+                level['template'] = template
 
 
 def stalls(building, rules):
@@ -1488,7 +1632,7 @@ def _front_row(building, rules):
     park = rules['parking']
     if park.get('placement') != 'front_setback' or not park.get('required'):
         return [], None
-    levels = _occupied(building)
+    levels = _from_street(building)
     if not levels:
         return [], None
     W, D = rules['land']['w'], rules['land']['d']
@@ -1534,7 +1678,7 @@ def parking_capacity(building, rules):
     if park.get('placement') == 'front_setback':
         return len(stalls(building, rules))
     if park.get('placement') == 'pilotis':
-        levels = _occupied(building)
+        levels = _from_street(building)
         area = sum(r['rect'][2] * r['rect'][3] for r in _rooms(building, levels[0]['template'])
                    if r.get('role') == 'parking') if levels else 0
         return int(math.floor(area / PILOTIS_M2_PER_STALL + 1e-9))
@@ -1590,11 +1734,11 @@ def _zoning(building, rules, blocking, advisory):
     target = blocking if hard else advisory
     severity = 'error' if hard else 'advisory'
     single = rules.get('dwelling') == VILLA
-    levels = _occupied(building)
+    street = [_index(l) for l in _from_street(building)[:1]]
     for template, indices in _groups(building, 'ground' if single else 'all'):
         where = _where(indices, building)
         rooms = _rooms(building, template)
-        entries = _entries(rooms, single, at_ground=bool(levels) and levels[0]['index'] in indices)
+        entries = _entries(rooms, single, at_ground=bool(set(street) & set(indices)))
         for unit in dict.fromkeys(e[0] for e in entries):
             doors = [(room, c) for u, room, c, _ in entries if u == unit]
             own = rooms if single else [r for r in rooms if r.get('unit_id') == unit]
@@ -1743,7 +1887,8 @@ def check(building, rules):
     # under a ratio the user gave for the ground) is held to the ground ratio, and its
     # finding says that this is an assumption.
     sized = [(sum(_covered(r, rooms) for rooms in [_rooms(building, l['template'])] for r in rooms), l) for l in levels]
-    ground = next((s for s in sized if s[1].get('index') == 0), sized[0] if sized else None)
+    street = _from_street(building)[:1]
+    ground = next((s for s in sized if any(s[1] is l for l in street)), None)
     over = []
     for footprint, level in sized:
         ratio, ref = coverage_limit(rules, 0 if ground is not None and level is ground[1] else level.get('index'))
@@ -1779,14 +1924,15 @@ def check(building, rules):
                              + str(capacity) + ' فقط' + (' (عمق الارتداد أمام المبنى أقل من ' + _fmt(_stall(rules)[1]) + ' م أو الواجهة لا تكفي)'
                                                          if park['placement'] == 'front_setback' else '')
                              + ('، والمرسوم ' + drawn_stalls_words(building) if found['drawn'] > found['usable'] else '') + '.'})
-    _upper_doors(building, blocking, advisory)
+    blocking += fall_findings(building)
+    _upper_notes(building, advisory)
     found = rules.get('villa_units') if rules.get('dwelling') == VILLA_UNITS else None
     frontage = found.get('frontage_m') if isinstance(found, dict) else None
     if _num(frontage) and villa_units_frontage_note(frontage):
         advisory.append({'code': 'PLOT_VILLA_UNITS_FRONTAGE', 'severity': 'advisory',
                          'message': villa_units_frontage_note(frontage)})
-    if levels and rules.get('dwelling') in (APARTMENTS, VILLA_UNITS):
-        ground_rooms = _rooms(building, levels[0]['template'])
+    if street and rules.get('dwelling') in (APARTMENTS, VILLA_UNITS):
+        ground_rooms = _rooms(building, street[0]['template'])
         door_sides = {d.get('edge') for r in ground_rooms if not r.get('unit_id') and r.get('role') in ('entrance', 'lobby')
                       for d in r.get('doors') or [] if isinstance(d, dict) and d.get('edge') in _OUT
                       and _across(ground_rooms, r, d)[0] is None}
@@ -1971,11 +2117,10 @@ def back_yard_note(building, brief):
     one street). Nothing when the plan cannot tell where the back is."""
     if not isinstance(building, dict) or not back_yard_requested(brief):
         return []
-    levels = _occupied(building)
+    levels = _from_street(building)
     if not levels:
         return []
-    ground = next((l for l in levels if l.get('index') == 0), levels[0])
-    floor = _rooms(building, ground['template'])
+    floor = _rooms(building, levels[0]['template'])
     yard_rooms = [r for r in floor if _yard_like(r)]
     rooms = [r for r in floor if not _yard_like(r)]
     site = building.get('site') if isinstance(building.get('site'), dict) else {}

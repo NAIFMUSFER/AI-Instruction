@@ -322,13 +322,61 @@ def non_rectangular_message(room: dict) -> str:
             "ارسم هذه الغرفة مستطيلًا أو قسّمها إلى مستطيلات، ثم ارفع المخطط من جديد أو أعد الطلب.")
 
 
+# What each finding of this check says. A job keeps the code alone (acs_workspace_service), never a
+# room's name or its geometry, so it reads these; the review names the room and reads ROOM_MESSAGES.
+GEOMETRY_MESSAGES = {
+    "AREA_EXCEEDS_SITE": "مجموع مساحات الفراغات التي ولّدها النظام أكبر من مساحة الموقع. لا يكفي تغيير مواقعها؛ يلزم مراجعة أحجام الفراغات والتوزيع.",
+    "SITE_NOT_SPECIFIED": "أبعاد الموقع في المخطط الناتج غير محددة أو غير صالحة.",
+    "DIMENSION_NOT_SPECIFIED": "بعض ارتفاعات المبنى أو سماكات الجدران في المخطط الناتج غير محددة أو غير صالحة.",
+    "LEVELS_NOT_SPECIFIED": "المخطط الناتج لا يحدد الأدوار.",
+    "INVALID_LEVEL": "تعريف الأدوار أو ربطها بالمخططات غير صالح.",
+    "INVALID_LEVEL_ELEVATION": "منسوب أحد الأدوار ليس رقمًا صالحًا.",
+    "NO_OCCUPIED_LEVEL": "المخطط الناتج سطح فقط، ولا دور تحته.",
+    "UNREFERENCED_TEMPLATE": "يوجد مخطط دور غير مرتبط بأدوار المبنى.",
+    "EMPTY_TEMPLATE": "أحد مخططات الأدوار لا يحتوي فراغات.",
+    "INVALID_RECT": "أبعاد أحد الفراغات في المخطط الناتج غير صالحة.",
+    "OUTSIDE_SITE": "يوجد فراغ خارج حدود الأرض في المخطط الناتج.",
+    "UNRESOLVED_SPACE": "لم يكتمل تخطيط بعض الفراغات؛ لم تُعتمد الأبعاد البديلة.",
+    # The job keeps this code only, never the room's name (the review's own finding names it).
+    "UNSUPPORTED_NON_RECTANGULAR_SPACE": "في المخطط غرفة مرسومة بشكل غير مستطيل، ويرسم ACS الغرف حاليًا مستطيلات فقط، "
+                                         "فلم تُحفظ النسخة. ارسم تلك الغرفة مستطيلًا أو قسّمها إلى مستطيلات، "
+                                         "ثم ارفع المخطط من جديد أو أعد الطلب.",
+    "ROOM_OVERLAP": "توجد غرف أو فراغات متداخلة في المخطط الناتج.",
+    "INVALID_ROOM_FEATURE": "في إحدى الغرف بروز أو شطف أبعاده أو موضعه غير صالح.",
+    "FEATURE_OUTSIDE_SITE": "بروز إحدى الغرف يخرج عن حدود الأرض في المخطط الناتج.",
+    "FEATURE_OVERLAP": "بروز إحدى الغرف يتداخل مع غرفة أخرى في المخطط الناتج.",
+    "NON_FINITE_MEASUREMENT": "تعذّر حساب قياسات صالحة للمخطط الناتج.",
+    "EMPTY_MODEL": "المخطط الناتج لا يحتوي مخططات أدوار.",
+    "ADDITIONAL_ISSUES_OMITTED": "بقيت ملاحظات أخرى لم تُعرض هنا. صحّح المعروض منها ثم راجع النسخة من جديد.",
+}
+# The same findings about one room or one storey, with what to do: %s is the room beside it.
+ROOM_MESSAGES = {
+    "INVALID_RECT": "مقاسه أو موضعه ناقص أو غير صالح. اكتب طوله وعرضه في تعديل مكتوب، أو احذفه.",
+    "OUTSIDE_SITE": "يخرج عن حدود الأرض. أزِحه إلى داخلها أو صغّره.",
+    "UNRESOLVED_SPACE": "لم يكتمل تخطيطه، ومقاسه المرسوم مؤقت. اكتب مقاسه في تعديل مكتوب، أو احذفه.",
+    "FEATURE_OUTSIDE_SITE": "بروزه يخرج عن حدود الأرض. قلّل عمق البروز أو أزِح الغرفة.",
+    "ROOM_OVERLAP": "يتداخل مع «%s» في الدور نفسه. أزِح أحدهما أو صغّره حتى يتلامس جداراهما.",
+    "FEATURE_OVERLAP": "يتداخل مع «%s» عند البروز. قلّل عمق البروز أو أزِح إحدى الغرفتين.",
+}
+DIMENSION_AR = {"floor_height": "ارتفاعات الأدوار", "wall_h": "ارتفاعات الجدران", "wall_t": "سماكات الجدران"}
+
+
 def _geometry(model: dict) -> tuple[list[dict], dict]:
+    """(issues, metrics). Every issue says in plain Arabic which room or storey and what to do:
+    an overlap told by its code alone read «ملاحظة تحتاج المراجعة» (audit, 25 Dec 2026)."""
+    from acs_storey_names import floors_text, said_name
     issues: list[dict] = []
-    def issue(code, path, message=None):
+    def issue(code, path, message=None, room=None, other=None):
+        """``room`` is (template, room); ``other`` the room it runs into."""
         if len(issues) < 256:
+            if room is not None and code in ROOM_MESSAGES:
+                words = ROOM_MESSAGES[code]
+                message = "[%s/%s] %s" % (room[0], room[1]["id"], words % said_name(other)[:60] if other is not None else words)
+            message = message or GEOMETRY_MESSAGES.get(code)
             issues.append({"code": code, "path": path, "severity": "error", **({"message": message} if message else {})})
         elif len(issues) == 256:
-            issues.append({"code": "ADDITIONAL_ISSUES_OMITTED", "severity": "error"})
+            issues.append({"code": "ADDITIONAL_ISSUES_OMITTED", "severity": "error",
+                           "message": GEOMETRY_MESSAGES["ADDITIONAL_ISSUES_OMITTED"]})
     site = model.get("site")
     w, d = (site.get("w"), site.get("d")) if isinstance(site, dict) else (None, None)
     good_site = all(_number(v) and v > 0 for v in (w, d))
@@ -337,7 +385,8 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
     for key in ("floor_height", "wall_h", "wall_t"):
         v = model.get(key)
         if not _number(v) or v <= 0:
-            issue("DIMENSION_NOT_SPECIFIED", "/" + key)
+            issue("DIMENSION_NOT_SPECIFIED", "/" + key,
+                  DIMENSION_AR[key] + " في هذا المخطط غير محددة أو غير صالحة. اكتبها في تعديل مكتوب.")
     levels = model.get("levels")
     levels_valid = isinstance(levels, list) and bool(levels)
     if not levels_valid:
@@ -363,21 +412,22 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
             issue("UNREFERENCED_TEMPLATE", path)
         rooms = floor["rooms"]
         if not rooms:
-            issue("EMPTY_TEMPLATE", path)
+            at = [l["index"] for l in levels if isinstance(l, dict) and l.get("template") == template and type(l.get("index")) is int]
+            issue("EMPTY_TEMPLATE", path, floors_text(at) + " بلا غرف مرسومة. أضف غرفه في تعديل مكتوب، أو احذف الدور." if at else None)
         valid = []
         for room in rooms:
             ref = path + "/rooms/" + room["id"]
             rect = room.get("rect")
             if (not isinstance(rect, list) or len(rect) != 4
                     or not all(_number(x) for x in rect) or rect[2] <= 0 or rect[3] <= 0):
-                issue("INVALID_RECT", ref)
+                issue("INVALID_RECT", ref, room=(template, room))
                 continue
             x, z, rw, rd = rect
             outside = good_site and (x < -EPS or z < -EPS or x + rw > w + EPS or z + rd > d + EPS)
             if outside:
-                issue("OUTSIDE_SITE", ref)
+                issue("OUTSIDE_SITE", ref, room=(template, room))
             if room.get("acs_unresolved"):
-                issue("UNRESOLVED_SPACE", ref)
+                issue("UNRESOLVED_SPACE", ref, room=(template, room))
             if room.get("polygon") is not None:
                 issue("UNSUPPORTED_NON_RECTANGULAR_SPACE", ref, non_rectangular_message(room))
             # Record the shape flag with each room before checking its neighbours.
@@ -385,12 +435,13 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
             if shaped:
                 # Bays and chamfers: the validator's own findings (acs_validate).
                 from acs_validate import room_feature_issues
-                if room_feature_issues(template, room["id"], room, model):
-                    issue("INVALID_ROOM_FEATURE", ref)
+                wrong = room_feature_issues(template, room["id"], room, model)
+                if wrong:
+                    issue("INVALID_ROOM_FEATURE", ref, " ".join([wrong[0]] + [w.split("] ", 1)[-1] for w in wrong[1:]]))
                 box = RS.bounds(room)
                 if good_site and not outside and box is not None and (
                         box[0] < -EPS or box[1] < -EPS or box[2] > w + EPS or box[3] > d + EPS):
-                    issue("FEATURE_OUTSIDE_SITE", ref)
+                    issue("FEATURE_OUTSIDE_SITE", ref, room=(template, room))
             valid.append((room, shaped))
         # Validate shell bounds above. Its walls enclose the zones, but the
         # shell itself contributes no occupied area. Use the scorecard's test.
@@ -403,9 +454,9 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
                 ox, oz, ow, od = other["rect"]
                 if (min(x + rw, ox + ow) - max(x, ox) > EPS
                         and min(z + rd, oz + od) - max(z, oz) > EPS):
-                    issue("ROOM_OVERLAP", [template, room["id"], other["id"]])
+                    issue("ROOM_OVERLAP", [template, room["id"], other["id"]], room=(template, room), other=other)
                 elif (shaped or other_shaped) and RS.bay_overlap(room, other, EPS) > 0:
-                    issue("FEATURE_OVERLAP", [template, room["id"], other["id"]])
+                    issue("FEATURE_OVERLAP", [template, room["id"], other["id"]], room=(template, room), other=other)
         areas[template] = sum(r["rect"][2] * r["rect"][3] for r, _ in valid)
         if not _number(areas[template]):
             issue("NON_FINITE_MEASUREMENT", path)
@@ -1335,6 +1386,11 @@ class PlanWorkspace:
             blocking, advisories = default_check(model, rev.brief, json.loads(rev.requirements_json), transcription,
                                                  ran=ran)
             issues.extend(blocking)
+        # An upper storey's door onto a fall blocks a plan of any type, whatever path it came
+        # by (audit 2026-12-25): the plot rules above ask it of the plans that carry them.
+        if not geometry_issues and "plot_rules" not in ran:
+            from acs_plot_rules import fall_findings
+            issues.extend(fall_findings(model))
         # Review 2026-12-01 #9: a ground floor with no exterior door, and a room of
         # a plan read from the owner's file that no drawn door reaches, block.
         # #6: a stair room too small for its stair, or a flight drawn narrower, is told.

@@ -1,0 +1,363 @@
+"""A review that refuses a plan always says why, and one shaft is one shaft on every storey.
+
+Audit of 25 December 2026: a lift added by an edit without its hidden core id, a storey without a stair, or
+one door without a height left the review «not verified»: approval was refused with no note at all, and the
+other checks of doors and windows were switched off for the whole building. A stair drawn at 15.3 m under
+one drawn at 15.300000000000002 m was refused as moved. A parking basement with its own ramp was refused.
+
+Run: PYTHONPATH=.:tests/remediation python3 tests/remediation/test_named_refusals.py
+"""
+import copy
+import math
+import re
+import unittest
+from pathlib import Path
+
+import acs_core_align as CA
+import acs_self_heal as SH
+from acs_plan_bridge import existing_geometry_verifier
+from review_plans import codes, door, flats, house, messages, review, room, rooms, window, with_basement
+
+ROOT = Path(__file__).resolve().parents[2]
+LIFT = {'ground': 'lift_g', 'upper': 'lift_u'}
+
+
+def with_lift(**upper):
+    """house() with a lift off the kitchen corner of both storeys, its core never written."""
+    model = house()
+    for template, rid in LIFT.items():
+        own = rooms(model, template)
+        host = own['hall' if template == 'ground' else 'land']
+        host['rect'] = [5, 0, 3, 4]
+        lift = room(rid, 'elevator', [5, -2, 3, 2], door('S', 1.5), name='المصعد')
+        host['doors'].append(door('N', 1.5))
+        model['floors'][template]['rooms'].append(lift)
+    own = rooms(model, 'ground')
+    own['hall']['doors'] = [d for d in own['hall']['doors'] if d['edge'] != 'N'] + [door('N', 1.5)]
+    own['living']['doors'].append(door('N', 2))              # the street door moves to the living room
+    own['living']['role'] = 'living'
+    rooms(model, 'upper')[LIFT['upper']].update(upper)
+    return model
+
+
+def garage(*doors, role='parking', name='مواقف القبو', **more):
+    return room('park', role, [0, 0, 12, 9], *doors, name=name, **more)
+
+
+class ARefusalIsNamed(unittest.TestCase):
+    def named(self, report):
+        """Approval refused: every note has words, in Arabic, with the place."""
+        self.assertFalse(report['can_approve'])
+        self.assertTrue(report['issues'], 'refused without a word: %s' % report['scopes'])
+        for note in report['issues']:
+            self.assertTrue(re.search('[ء-ي]', note.get('message') or ''), note)
+        return ' '.join(messages(report))
+
+    def test_the_plans_here_are_sound(self):
+        self.assertEqual(messages(review(house())), [])
+        self.assertTrue(review(house())['can_approve'])
+        self.assertTrue(review(flats())['can_approve'])
+
+    def test_a_stair_or_lift_without_its_hidden_id_is_read_by_its_place(self):
+        for model in (house(), flats()):
+            for floor in model['floors'].values():
+                for r in floor['rooms']:
+                    r.pop('core_id', None)
+            before = copy.deepcopy(model)
+            report = review(model)
+            self.assertEqual(messages(report), [])
+            self.assertTrue(report['can_approve'], report['scopes'])
+            self.assertEqual(model, before, 'the review never writes in the plan')
+        # Half of it written: the storey below has the id, the one above has none.
+        model = house()
+        rooms(model, 'upper')['stair_u'].pop('core_id')
+        self.assertTrue(review(model)['can_approve'])
+
+    def test_a_storey_without_a_stair_is_told_by_name(self):
+        model = house()
+        rooms(model, 'ground')['stair_g'].update(role='storage', name='المخزن')
+        rooms(model, 'ground')['stair_g'].pop('core_id')
+        text = self.named(review(model))
+        self.assertIn('لا يصل درج بين الدور الأرضي والدور الأول', text)
+        model = house()
+        for template, rid in (('ground', 'stair_g'), ('upper', 'stair_u')):
+            rooms(model, template)[rid].update(role='storage', name='المخزن')
+            rooms(model, template)[rid].pop('core_id')
+        self.assertIn('لا يصل درج بين الدور الأرضي والدور الأول', self.named(review(model)))
+
+    def test_one_door_without_a_height_is_told_and_hides_nothing(self):
+        model = house()
+        kitchen = rooms(model, 'ground')['kitchen']
+        kitchen['doors'].append({'id': 'k_new', 'edge': 'E', 'offset': 2.2, 'width': 1.0})     # over the window
+        report = review(model)
+        text = self.named(report)
+        self.assertIn('OPENING_INCOMPLETE', codes(report))
+        note = next(i for i in report['issues'] if i['code'] == 'OPENING_INCOMPLETE')
+        self.assertEqual(note['room_ref'], ['ground', 'kitchen'])
+        self.assertIn('الجدار الشرقي', note['message'])
+        self.assertIn('ارتفاع', note['message'])
+        self.assertIn('فتحتان متراكبتان', text)
+        # And a fault of another room is still told.
+        model = house()
+        rooms(model, 'ground')['bath']['windows'][0].pop('height')
+        rooms(model, 'upper')['bed1']['doors'] = []
+        rooms(model, 'upper')['land']['doors'] = [d for d in rooms(model, 'upper')['land']['doors'] if d['edge'] != 'W']
+        found = codes(review(model))
+        self.assertIn('OPENING_INCOMPLETE', found)
+        self.assertIn('RESIDENTIAL_ACCESS_DISCONNECTED', found)
+
+    def test_a_door_without_a_width_or_a_place_is_told_not_guessed(self):
+        for value, word in (('width', 'بلا عرض'), ('offset', 'بلا موضع على الجدار')):
+            model = house()
+            rooms(model, 'ground')['kitchen']['windows'][0].pop(value)
+            report = review(model)
+            self.assertFalse(report['can_approve'])
+            self.assertIn('[ground/kitchen] %s: نافذة الجدار الشرقي.' % word, self.named(report))
+
+    def test_one_door_with_two_widths_is_told(self):
+        model = house()
+        rooms(model, 'ground')['kitchen']['doors'][0]['w'] = 2
+        note = next(i for i in review(model)['issues'] if i['code'] == 'OPENING_INCOMPLETE')
+        self.assertIn('1 م و2 م', note['message'])
+        # The same width written twice is one width.
+        rooms(model, 'ground')['kitchen']['doors'][0]['w'] = 1
+        self.assertTrue(review(model)['can_approve'])
+
+    def test_a_room_without_a_list_of_doors_or_windows_has_none(self):
+        model = house()
+        stair = rooms(model, 'upper')['stair_u']
+        stair.pop('windows')
+        self.assertTrue(review(model)['can_approve'])
+        stair.pop('doors')                                   # its door is still written on the landing
+        self.assertTrue(review(model)['can_approve'])
+
+    def test_no_single_missing_value_refuses_in_silence(self):
+        """Every value of every room taken out once: approved, or refused in words."""
+        for base in (house(), flats()):
+            for template, floor in base['floors'].items():
+                for at, r in enumerate(floor['rooms']):
+                    cuts = [(k,) for k in ('core_id', 'doors', 'windows', 'walls', 'name', 'role', 'unit_id') if k in r]
+                    cuts += [(k, i, f) for k in ('doors', 'windows') for i, o in enumerate(r[k]) for f in o if f != 'id']
+                    for cut in cuts:
+                        model = copy.deepcopy(base)
+                        target = model['floors'][template]['rooms'][at]
+                        if len(cut) == 1:
+                            target.pop(cut[0])
+                        else:
+                            target[cut[0]][cut[1]].pop(cut[2])
+                        report = review(model)
+                        if not report['can_approve']:
+                            with self.subTest(room=r['id'], cut=cut):
+                                self.named(report)
+
+    def test_the_free_repair_completes_what_an_opening_lacks(self):
+        model = house()
+        rooms(model, 'ground')['bath']['doors'][0].pop('height')
+        rooms(model, 'upper')['bed2']['windows'][0].pop('sill')
+        rooms(model, 'upper')['bed2']['windows'][0].pop('height')
+        self.assertFalse(review(model)['can_approve'])
+        fixed, notes, rows_, _ = SH.heal(model, [], 'مخطط')
+        self.assertTrue(any('افتراض' in n for n in fixed['meta']['assumptions']))
+        self.assertIn('أُكمل ارتفاع أبواب ونوافذ «الحمام» في الدور الأرضي بالقيم المعتادة.', [r['text'] for r in rows_])
+        self.assertTrue(review(fixed)['can_approve'], messages(review(fixed)))
+        # A room its owner locked is left as he drew it.
+        kept, notes, _, _ = SH.heal(model, [], 'مخطط', locked=[('ground', 'bath'), ('upper', 'bed2')])
+        self.assertEqual((kept, notes), (model, []))
+
+
+class TheOwnersOwnFile(unittest.TestCase):
+    def test_what_a_file_does_not_show_stays_a_note(self):
+        model = house()
+        model['meta']['acs_plan_source'] = {'mode': 'preserve'}
+        for floor in model['floors'].values():
+            for r in floor['rooms']:
+                r.pop('core_id', None)
+        report = existing_geometry_verifier(model)
+        self.assertEqual(report['scopes']['vertical_circulation'], 'NOT_VERIFIED')
+        self.assertEqual(report['issues'], [])
+
+
+class OnePlace(unittest.TestCase):
+    """The same stair on two storeys: one measure, in acs_core_align, for every reader."""
+
+    def moved(self, by, side=0):
+        model = house()
+        rect = rooms(model, 'upper')['stair_u']['rect']
+        rect[side] = by(rect[side])
+        return model
+
+    def test_a_last_bit_is_not_a_move(self):
+        for by in (lambda x: math.nextafter(x, 99), lambda x: x + 1e-6, lambda x: x + .004):
+            model = self.moved(by)
+            self.assertNotIn('VERTICAL_CORE_MISMATCH', codes(review(model)))
+            self.assertEqual(CA.mismatches(model), [])
+
+    def test_a_real_move_is_told_once_with_the_storey_the_room_and_what_to_do(self):
+        model = self.moved(lambda y: y + .5, side=1)
+        told = [i for i in review(model)['issues'] if 'ليس فوق موضعه' in (i.get('message') or '')]
+        self.assertEqual([i['code'] for i in told], ['VERTICAL_CORE_MISMATCH'])
+        self.assertEqual(told[0]['room_ref'], ['upper', 'stair_u'])
+        self.assertIn('«الدرج» في الدور الأول ليس فوق موضعه في الدور الأرضي', told[0]['message'])
+        self.assertNotRegex(told[0]['message'], r'rect|stair_|\[\d')
+
+    def test_every_reader_uses_the_one_measure(self):
+        import acs_agent_designer
+        import acs_typology_common
+        import acs_validate
+        import inspect
+        for module in (acs_validate, acs_typology_common, acs_agent_designer):
+            source = inspect.getsource(module)
+            self.assertNotIn('CORE_TOL', source, module.__name__)
+            self.assertNotRegex(source, r"\['rect'\]\s*(?:!=|==)\s*\w+\['rect'\]", module.__name__)
+        self.assertNotRegex(inspect.getsource(existing_geometry_verifier), r"rect\s*(?:!=|==)")
+
+
+class ABasementForCars(unittest.TestCase):
+    def test_its_own_ramp_is_its_way_in(self):
+        """A stair down to it is advised, never asked for."""
+        for base in (house(), flats()):
+            model = with_basement(base, garage(door('S', 6, 5, kind='garage')))
+            report = review(model)
+            self.assertEqual(messages(report), [])
+            self.assertTrue(report['can_approve'], report['scopes'])
+            told = [i for i in report['advisories'] if i['code'] == 'BASEMENT_WITHOUT_STAIR']
+            self.assertEqual([i['room_ref'] for i in told], [['basement', 'park']])
+            self.assertIn('القبو', told[0]['message'])
+
+    def test_no_way_in_and_rooms_people_use_still_need_a_stair(self):
+        shut = review(with_basement(house(), garage()))
+        self.assertFalse(shut['can_approve'])
+        self.assertIn('لا يصل درج بين القبو والدور الأرضي', ' '.join(messages(shut)))
+        play = room('play', 'living', [0, 0, 12, 9], door('S', 6), name='صالة القبو', windows=[window('N', 6)])
+        lived = review(with_basement(house(), play))
+        self.assertIn('لا يصل درج بين القبو والدور الأرضي', ' '.join(messages(lived)))
+        store = [garage(door('S', 6, 5), door('E', 2)), room('gym', 'gym', [12, 0, 5, 9], door('W', 2), name='النادي')]
+        self.assertIn('لا يصل درج بين القبو والدور الأرضي', ' '.join(messages(review(with_basement(house(), *store)))))
+
+
+class AnEdit(unittest.TestCase):
+    """What a written edit's reply leaves out is completed when it is admitted, and said."""
+
+    def admitted(self, change):
+        from acs_plan_bridge import admit_bound_chat_edit_candidate
+        from acs_plan_lock_binding import PlanLockWorkspace
+        ws = PlanLockWorkspace(existing_geometry_verifier)
+        first = ws.propose(house(), brief='فيلا', requirements=[
+            {'id': 'r1', 'metric': 'level_count', 'expected': 2, 'source': 'inferred', 'confirmed': True}],
+            expected_head=None, note='x')
+        candidate = first.model
+        change(candidate)
+        revision = admit_bound_chat_edit_candidate(ws, [{'text': 'عدّل'}], expected_head=first.id, candidate=candidate)
+        return revision.model, ws.review(revision.id)
+
+    def test_a_new_door_without_its_height(self):
+        def change(model):
+            rooms(model, 'ground')['living']['doors'].append({'id': 'new', 'edge': 'S', 'offset': 2.5, 'width': 1.0})
+        model, report = self.admitted(change)
+        new = rooms(model, 'ground')['living']['doors'][-1]
+        self.assertEqual(new['height'], 2.1)
+        self.assertTrue(any('افتراض' in n for n in model['meta']['assumptions']))
+        self.assertTrue(report['can_approve'], messages(report))
+
+    def test_a_new_lift_without_its_hidden_id(self):
+        def change(model):
+            for template, host in (('ground', 'living'), ('upper', 'bed1')):
+                own = rooms(model, template)
+                own[host]['rect'] = [0, 2, 5, 7]
+                own[host]['doors'] = [door('E', .8)]
+                own[host]['windows'] = [window('W', 4, 1.8)]
+                near = own['hall' if template == 'ground' else 'land']
+                near['doors'] = [d for d in near['doors'] if d['edge'] != 'W'] + [door('W', 2.8), door('W', 1)]
+                model['floors'][template]['rooms'].append(
+                    {'id': 'lift_' + template, 'role': 'elevator', 'name': 'المصعد', 'rect': [0, 0, 5, 2],
+                     'walls': ['N', 'S', 'E', 'W'], 'doors': [door('E', 1)]})
+        model, report = self.admitted(change)
+        cores = {rooms(model, t)['lift_' + t].get('core_id') for t in ('ground', 'upper')}
+        self.assertEqual(len(cores), 1)
+        self.assertTrue(next(iter(cores)))
+        self.assertNotIn('VERTICAL_CORE_MISMATCH', codes(report))
+        self.assertTrue(report['can_approve'], messages(report))
+
+
+class ThePlansOwnGeometry(unittest.TestCase):
+    """An overlap or a room past the land was told by its code alone: no room, no storey, no words."""
+
+    def told(self, change):
+        model = house()
+        change(model)
+        return review(model)['issues']
+
+    def test_an_overlap_names_both_rooms_and_what_to_do(self):
+        def move(model):
+            room = rooms(model, 'upper')['stair_u']
+            room['rect'][2] += 1e-3
+        [note] = [i for i in self.told(move) if i['code'] == 'ROOM_OVERLAP']
+        names = {r['id']: r.get('name') for r in house()['floors']['upper']['rooms']}
+        template, first, second = note['path']
+        self.assertTrue(note['message'].startswith('[%s/%s] ' % (template, first)), note['message'])
+        self.assertIn('«%s»' % (names[second] or second), note['message'])
+        self.assertIn('أزِح', note['message'])
+
+    def test_a_room_past_the_land_is_named(self):
+        def move(model):
+            room = rooms(model, 'upper')['stair_u']
+            room['rect'][0] = model['site']['w'] - 1
+        [note] = [i for i in self.told(move) if i['code'] == 'OUTSIDE_SITE']
+        self.assertTrue(note['message'].startswith('[upper/stair_u] '), note['message'])
+        self.assertIn('حدود الأرض', note['message'])
+
+    def test_a_wall_is_named_not_lettered(self):
+        def openings(model):
+            own = rooms(model, 'upper')
+            own['stair_u'].setdefault('windows', []).append(window('E', 0))
+            for r in own.values():
+                r.setdefault('windows', [])
+                r['windows'] += [window(edge, 1) for edge in 'NSEW' for _ in (0, 1)]
+        found = [m for m in messages({'issues': self.told(openings)}) if 'جدار' in m]
+        self.assertTrue([m for m in found if 'خارج حدود الجدار' in m])
+        self.assertTrue([m for m in found if 'متراكبتان' in m])
+        self.assertTrue([m for m in found if 'جدار داخلي' in m])
+        for message in found:
+            with self.subTest(message=message):
+                self.assertNotRegex(re.sub(r'^\[[^]]*\] ', '', message), '[A-Za-z]')
+
+    def test_no_finding_of_a_broken_plan_is_a_bare_code(self):
+        def wreck(model):
+            model['levels'][0]['elevation'] = 'x'
+            model['floors']['spare'] = {'rooms': []}
+            rooms(model, 'upper')['stair_u']['rect'] = [0, 0, 0, 1]
+            model.pop('wall_t')
+        found = self.told(wreck)
+        self.assertGreaterEqual(len(found), 4)
+        for note in found:
+            with self.subTest(code=note['code']):
+                self.assertRegex(note.get('message') or '', '[\u0600-\u06ff]')
+
+
+class EveryCodeHasATitle(unittest.TestCase):
+    """The page shows a note under its code's title: with none it read «ملاحظة تحتاج المراجعة»."""
+
+    def test_each_code_that_can_stop_an_approval_has_one_title(self):
+        pages = {path: path.read_text(encoding='utf-8') for path in sorted((ROOT / 'public' / 'app').rglob('*.mjs'))}
+        for module in ('acs_validate', 'acs_plan_bridge', 'acs_plan_integrity', 'acs_residential_access', 'acs_door_junction',
+                       'acs_life_safety', 'acs_plot_rules', 'acs_plan_review'):
+            source = (ROOT / (module + '.py')).read_text(encoding='utf-8')
+            codes = set(re.findall(r"""["']code["']\s*:\s*["']([A-Z][A-Z0-9_]+)["']""", source)) \
+                | set(re.findall(r"CODE = '([A-Z_]+)'", source, re.M)) \
+                | set(re.findall(r'''issue\(["']([A-Z_]+)["']''', source))
+            self.assertTrue(codes, module)
+            for code in (c for c in codes if '_EDIT_' not in c):     # an edit's refusal has its own words
+                with self.subTest(module=module, code=code):
+                    self.assertTrue([p for p, text in pages.items() if re.search(r"\b%s ?: ?'[^']*[\u0600-\u06ff]" % code, text)])
+
+    def test_the_tables_the_review_merges_do_not_overwrite_each_other(self):
+        app = ROOT / 'public' / 'app'
+        seen = {}
+        for name in ('core/residential-program.mjs', 'core/plot-rules.mjs', 'ui/review-words.mjs'):
+            for code in set(re.findall(r"^ +([A-Z][A-Z0-9_]+): ?'[^']*[\u0600-\u06ff]", (app / name).read_text(encoding='utf-8'), re.M)):
+                self.assertNotIn(code, seen, name)
+                seen[code] = name
+
+
+if __name__ == '__main__':
+    unittest.main()

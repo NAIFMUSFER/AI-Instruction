@@ -627,7 +627,7 @@ def _support_porches(building, unsupported):
 # too, down to a ground porch: one column line reaches the ground.
 #
 # The space on N-1 is role porch, never terrace or balcony: the review reads a
-# terrace or balcony as open to the sky (acs_validate._open_air) and never
+# terrace or balcony as open to the sky (acs_validate._is_outdoor) and never
 # checks what carries it, and a confirmed floor program counts terraces and
 # balconies per floor (acs_floor_program.COUNTED_ROLES), so an added one would
 # be an extra program room. A porch is covered and wall-less, needs no door of
@@ -2834,47 +2834,32 @@ def _single_doors(building):
     return removed
 
 
-def _void_doors(building, plot, dwelling):
+def _void_doors(building, plot, dwelling, split=True):
     """Take away an upper storey's door that opens onto the air, for free.
 
     Live (job 1a4ee46b): an upper living room came back with its door to the kitchen
     1.8 m along the wall from the kitchen's own, past the kitchen's corner, so it
     opened onto nothing three metres up. The review blocks such a door, and the
-    request that was to correct it rewrote thirteen rooms. A door the plot rules
-    name (PLOT_UPPER_EXTERIOR_DOOR) is removed when its room is still reached
-    without it and nothing else becomes a finding; the plan's assumptions say so.
-    A room whose only door it is stays as it came. Returns the doors removed."""
-    if plot is None:
-        return 0
+    request that was to correct it rewrote thirteen rooms. Such a door
+    (acs_plot_rules.upper_doors) is removed, with plot rules or without, when its room is
+    still reached without it and nothing else becomes a finding; the plan's assumptions
+    say so. A room whose only door it is stays as it came. Where the storeys share the street
+    storey's layout, the upper ones get a copy of it without the street door; without
+    ``split`` that waits. Returns the doors removed."""
     import acs_plot_rules as P
     from acs_residential_access import detail_issues
 
-    def void():
-        return [tuple(i['room_ref']) for i in P.opening_findings(building, plot)
-                if i.get('code') == 'PLOT_UPPER_EXTERIOR_DOOR' and i.get('room_ref')]
-
     def others():
         return ({i.get('message') or i.get('code') for i in detail_issues(building, dwelling)}
-                | {i.get('message') for i in P.opening_findings(building, plot)})
+                | {i.get('message') for i in (P.opening_findings(building, plot) if plot is not None else [])})
 
-    removed = []
-    for template, rid in sorted(set(void())):
-        room = next((r for r in building['floors'][template]['rooms']
-                     if isinstance(r, dict) and r.get('id') == rid), None)
-        if room is None:
-            continue
-        for door in list(room.get('doors') or []):
-            count, before = len(void()), others()
-            index = room['doors'].index(door)
-            del room['doors'][index]
-            if len(void()) < count and others() <= before:
-                removed.append('«' + str(room.get('name') or rid).strip()[:40] + '»')
-            else:
-                room['doors'].insert(index, door)
+    removed = P.drop_fall_doors(building, others, split=split)
     if removed:
         meta = building.setdefault('meta', {})
         if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
-            meta['assumptions'].append('حُذف باب في دور علوي كان يفتح على الفراغ من ' + '، و'.join(removed)
+            meta['assumptions'].append('حُذف باب في دور علوي كان يفتح على الفراغ من '
+                                       + '، و'.join(dict.fromkeys('«' + str(r.get('name') or r.get('id')).strip()[:40] + '»'
+                                                                  for _, r in removed))
                                        + '؛ للغرفة مدخلها الآخر.')
     return len(removed)
 
@@ -3950,9 +3935,10 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     # was given at the same place goes; a doorway drawn in one of its two rooms only is
     # drawn in the other where that lets someone in; a room still cut off is opened
     # onto the circulation of its own flat that it touches; an upper storey's
-    # door that opens onto the air goes when its room has another way in.
+    # door that opens onto the air goes when its room has another way in. Storeys that share
+    # one layout keep sharing it until the corrective call is over: one request corrects both.
     if (_single_doors(building) | _twin_doors(building, dwelling) | _reach_doors(building, plot, dwelling)
-            | _void_doors(building, plot, dwelling)):
+            | _void_doors(building, plot, dwelling, split=False)):
         checkpoint()
     # Free: a bedroom door a little too close to the flat's door slides along
     # its own wall when the wall has room for it.
@@ -3989,7 +3975,12 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
         # external door) get the same corrective call but never fail the
         # job: whatever remains is a blocking finding in the review.
         extra=[i for i in every if review_only(i) and tuple(i['room_ref']) not in by_edges]
-        extra+=P.opening_findings(building,plot) if plot is not None else []
+        if plot is not None:
+            # An upper door the free split below takes away is nobody's to correct for money.
+            split=copy.deepcopy(building); _void_doors(split,plot,dwelling)
+            left={i['message'] for i in P.fall_findings(split)}
+            falls={i['message'] for i in P.fall_findings(building)}-left
+            extra+=[i for i in P.opening_findings(building,plot) if i['message'] not in falls]
         affected={i['room_ref'][0] for i in findings+extra if i.get('room_ref')}
         if any(not i.get('room_ref') for i in findings):
             affected=set()  # Legacy findings may span any template.
@@ -4030,6 +4021,11 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
         if (dwelling == SINGLE_DWELLING or Q.chosen_option(brief) is not None
                 and Q.applies(building, brief, requirements)) and _free_windows(building, plot):
             checkpoint()
+    # Free, once no request is left to correct a shared layout: the storeys above lose the
+    # street door that opens there onto a fall.
+    if _void_doors(building, plot, dwelling):
+        checkpoint()
+    if scoped(building):
         # keep_unresolved: every room already has its openings, so the paid plan
         # is kept as a draft; what remains is a blocking finding in the review.
         if not keep_unresolved and hard(detail_issues(building,dwelling)):

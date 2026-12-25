@@ -687,14 +687,11 @@ class EveryPath(unittest.TestCase):
 
     def test_the_quick_generator(self):
         from test_connected_workspace import Runner
-        # FB-15: the quick generation is reviewed before it ends: the drawn pool ends it
-        # «needs repair», the draft saved, and its list says the negation in his words.
-        with self.assertRaises(S.PlanNeedsRepair) as needs:
-            S.generate_and_save(self.store, PROJECT, ACTOR, generate_command(QUICK_BRIEF),
-                                runner=Runner(workspace_model(pool=True)))
-        rid = needs.exception.revision_id
-        self.assertTrue(any("«بدون مسبح»" in b["message"] for b in needs.exception.blocking),
-                        needs.exception.blocking)
+        # FB-15: the quick generation is reviewed before it ends. The drawn pool is all it finds
+        # (an open pool is no room «without a door», audit 25 Dec 2026), and that is his to settle:
+        # the draft is saved, refused in his words, until he keeps the pool or has it taken out.
+        rid = S.generate_and_save(self.store, PROJECT, ACTOR, generate_command(QUICK_BRIEF),
+                                  runner=Runner(workspace_model(pool=True)))
         rows = json.loads(S.workspace(self.store, PROJECT, ACTOR).get(rid).requirements_json)
         self.assertIn((B.ABSENT_METRIC, "pool"), {(r["metric"], r.get("key")) for r in rows})
         self.refused(rid)

@@ -174,7 +174,7 @@ class AReadNeedsAWayIn(unittest.TestCase):
         import acs_residential_access as A
         review, found = self.blocking(self.villa())
         self.assertFalse(review['can_approve'])
-        self.assertEqual([(i['code'], i['room_ref']) for i in found], [('NO_EXTERIOR_DOOR', ['ground', 'kitchen'])])
+        self.assertEqual([(i['code'], i['room_ref']) for i in found], [('NO_EXTERIOR_DOOR', ['ground', 'majlis'])])
         self.assertIn('أضف باب المدخل', found[0]['message'])
         # An entrance on the hall's outer wall, the stair reached from it, the rest not.
         doors = [('hall', 'S', 3), ('hall', 'N', 3)]     # the hall's north door is the stair's south wall

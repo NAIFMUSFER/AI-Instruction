@@ -101,7 +101,7 @@ class GuestApartmentApproval(unittest.TestCase):
         porch['walls'] = ['N', 'S', 'E', 'W']  # the same space, enclosed
         self.assertTrue(access_issues(model), 'a lobby that only opens into an enclosed room has no exterior door')
         findings, _ = validate_building(model)
-        self.assertTrue([f for f in findings if 'جدار داخلي' in f and 'entrance_porch' in f])
+        self.assertTrue([f for f in findings if 'جدار داخلي' in f and 'رواق المدخل' in f], 'named by the room\'s own name, not its id')
 
 
 if __name__ == '__main__':

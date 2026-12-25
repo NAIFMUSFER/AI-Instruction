@@ -326,8 +326,9 @@ class Review(unittest.TestCase):
         finally:
             fixture.tearDown()
         apt = [f for f in view['review_findings'] if str(f['code']).startswith('APT_')]
-        self.assertEqual(sorted({f['code'] for f in apt}),
-                         ['APT_LIVING_SMALLER_THAN_BEDROOM', 'APT_OPTION_LIVING_SMALL', 'APT_ROOM_PROPORTION'])
+        # The moved bedroom's door now stands across the end of its wall (0.56 m of it opens into the room).
+        self.assertEqual(sorted({f['code'] for f in apt}), ['APT_DOOR_NARROW', 'APT_LIVING_SMALLER_THAN_BEDROOM',
+                                                            'APT_OPTION_LIVING_SMALL', 'APT_ROOM_PROPORTION'])
         self.assertTrue(all(f['severity'] == 'advisory' and f['message'].startswith('ملاحظة استشارية لا تمنع الاعتماد: ')
                             for f in apt))
 

@@ -20,6 +20,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from acs_core_align import core_kind  # noqa: E402
 import acs_typology_common as C  # noqa: E402
 import acs_typology_hotel as HOTEL  # noqa: E402
 import acs_typology_mosque as MOSQUE  # noqa: E402
@@ -109,9 +110,9 @@ class DataIntegrity(unittest.TestCase):
         for name, pack in PACKS.items():
             for role in pack.ROLES:
                 with self.subTest(pack=name, role=role):
-                    self.assertEqual(V._is_core('room_x', {'role': role}), C.core_room({'role': role}))
+                    self.assertEqual(bool(core_kind({'id': 'room_x', 'role': role})), C.core_room({'role': role}))
                     self.assertFalse(any(g in role for g in V.GENERIC_IDS))
-                    self.assertFalse(V._is_outdoor(role))
+                    self.assertFalse(V._is_outdoor('room_x', {'role': role}))
 
     def test_table_errors_catch_a_broken_rule(self):
         table = copy.deepcopy(OFFICE.ROOM_TABLE)

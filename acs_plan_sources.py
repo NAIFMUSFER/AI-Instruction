@@ -504,11 +504,11 @@ def _interior_walls(room, rooms, site):
     (acs_validate: an open terrace or balcony is open air, the plot edge is a
     facade, an envelope or outdoor space has no interior wall)."""
     import acs_validate as V
-    if _rect(room) is None or V._is_envelope(room.get("id")) or V._is_outdoor(room.get("id")):
+    if _rect(room) is None or V._is_envelope(room.get("id"), room) or V._is_outdoor(room.get("id"), room):
         return None
     rect = [float(v) for v in room["rect"]]
     others = [(i, [float(v) for v in r["rect"]]) for i, r in enumerate(rooms)
-              if r is not room and _rect(r) is not None and V._enclosed(r) and not V._open_air(r)]
+              if r is not room and _rect(r) is not None and V._enclosed(r) and not V._is_outdoor(r.get("id"), r)]
     w, d = (site.get("w"), site.get("d")) if isinstance(site, dict) else (None, None)
     facade = V._on_site_boundary(rect, float(w), float(d)) if _finite(w) and _finite(d) else set()
     return lambda edge, lo, hi: edge not in facade and bool(V._edge_neighbours(rect, edge, others, (lo, hi)))
@@ -1237,7 +1237,8 @@ def _stairs(rooms):
     found = [r for r in rooms if stair_room(r)]
     if found:
         return found
-    named = lambda r: isinstance(r.get("name"), str) and ("درج" in r["name"] or "سلم" in r["name"]) and "بسطة" not in r["name"]
+    from acs_core_align import named_core
+    named = lambda r: named_core(r.get("name")) == "stairs"
     return [r for r in rooms if named(r)]
 
 

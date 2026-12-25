@@ -248,28 +248,34 @@ class WhatAFindingBecomes(unittest.TestCase):
         self.assertIn("الفراغات ذات الأبواب الخارجية 2", words(2))
 
     def test_hotel_bedroom_keeps_access_checks_with_guest_guidance(self):
-        # The connection exists, but the generic bedroom role does not verify entry.
-        rooms = {"lobby": TF.room("lobby", "البهو", "lobby", [1, 1, 6, 5]),
-                 "hall": TF.room("hall", "ممر", "corridor", [1, 6, 12, 3]),
-                 "guest": TF.room("guest", "غرفة", "bedroom", [7, 1, 6, 5], unit_id="u")}
-        TF.connect(rooms, "lobby", "hall", 1.3)
-        TF.connect(rooms, "guest", "hall", 1.2)
-        TF.outside_door(rooms, "hall", "W", 1.8)
-        TF.finish(rooms)
+        # A guest's room that opens on the corridor is entered, whatever its role is called; one that
+        # opens on nothing is told in a hotel's words, not a flat's (audit 25 Dec 2026).
         for kind, brief in (("hotel", "فندق"), ("فندق بوتيك", "فندق"), ("apartment", "عمارة سكنية")):
-            with self.subTest(kind=kind):
-                report = designer(TF.building(kind, (15, 12), [("ground", rooms, 1)]), brief)
-                notes = {r["room_ref"][1]: r["message"] for r in report["issues"]
-                         if r["code"] == "RESIDENTIAL_ACCESS_DISCONNECTED"}
-                self.assertFalse(report["can_approve"])
-                self.assertEqual(set(notes), {"lobby", "guest"})
-                if kind == "apartment":
-                    self.assertIn("هذه الشقة", notes["guest"])
-                else:
-                    self.assertIn("مدخل الفندق", notes["lobby"])
-                    self.assertIn("تصنيف غرفة النزلاء", notes["guest"])
-                    self.assertIn("الممر المشترك", notes["guest"])
-                    self.assertNotIn("شقة", notes["guest"])
+            for opens in (True, False):
+                with self.subTest(kind=kind, opens=opens):
+                    rooms = {"lobby": TF.room("lobby", "البهو", "lobby", [1, 1, 6, 5]),
+                             "hall": TF.room("hall", "ممر", "corridor", [1, 6, 12, 3]),
+                             "guest": TF.room("guest", "غرفة", "bedroom", [7, 1, 6, 5], unit_id="u")}
+                    TF.connect(rooms, "lobby", "hall", 1.3)
+                    if opens:
+                        TF.connect(rooms, "guest", "hall", 1.2)
+                    TF.outside_door(rooms, "hall", "W", 1.8)
+                    TF.finish(rooms)
+                    report = designer(TF.building(kind, (15, 12), [("ground", rooms, 1)]), brief)
+                    notes = {r["room_ref"][1]: r["message"] for r in report["issues"]
+                             if r["code"] == "RESIDENTIAL_ACCESS_DISCONNECTED"}
+                    self.assertFalse(report["can_approve"])
+                    self.assertEqual(set(notes), {"lobby"} if opens else {"lobby", "guest"})
+                    if kind != "apartment":
+                        self.assertIn("مدخل الفندق", notes["lobby"])
+                    if opens:
+                        continue
+                    if kind == "apartment":
+                        self.assertIn("هذه الشقة", notes["guest"])
+                    else:
+                        self.assertIn("تصنيف غرفة النزلاء", notes["guest"])
+                        self.assertIn("الممر المشترك", notes["guest"])
+                        self.assertNotIn("شقة", notes["guest"])
 
     def test_a_shadow_finding_is_kept_and_never_shown(self):
         model, brief = PACKS["school"]()

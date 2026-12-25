@@ -22,7 +22,7 @@ import contextvars
 import math
 from collections import defaultdict
 
-from acs_geometry_contract import OUTSIDE_FACE_ROLES, core_room, people_lift, stair_room
+from acs_geometry_contract import OUTSIDE_FACE_ROLES, core_room, lift_room, people_lift, stair_room
 from acs_storey_names import floor_name
 
 EPS = 1e-4
@@ -330,6 +330,12 @@ def storeys(building):
     return [(t, first[t], count[t]) for t in first]
 
 
+def ground_template(building):
+    """The layout of the storey entered from the street, or None: never a basement's."""
+    from acs_residential_access import street_level
+    return (street_level(occupied_levels(building)) or {}).get('template')
+
+
 def template_indices(building):
     """{template: [every occupied level index that uses it]}."""
     out = defaultdict(list)
@@ -545,12 +551,13 @@ def egress_findings(building, loads, limits, options=None):
     out = []
     tops = {t: max(ix) for t, ix in template_indices(building).items()}
     ground_roles = limits.get('ground_exit_roles', ENTRANCE_ROLES)
+    street = ground_template(building)
     for template, index, _ in storeys(building):
         rooms = rooms_of(building, template)
         if not rooms:
             continue
         load = occupant_load(rooms, loads)
-        at_ground = index == 0
+        at_ground = template == street
         # A template repeated over several storeys is judged at its highest one.
         need = (limits['exits'](rooms, load, tops[template]) if 'exits' in limits
                 else required_exits(load, tops[template], limits['single_exit']))
@@ -841,18 +848,23 @@ def required_role_findings(building, required, table):
 
 
 def core_findings(building):
-    """Every storey of a multi-storey building has stairs, and cores stack exactly."""
+    """Every storey of a multi-storey building has stairs, and cores stand over one another
+    (acs_core_align: the same stairs, lifts and places as the review's). A basement only cars
+    and plant use, entered by its own ramp, may have none."""
+    from acs_core_align import cores as core_rows, same_place
+    from acs_residential_access import driven_in
     out = []
     levels = storeys(building)
     if sum(n for _, _, n in levels) < 2:     # storeys, not templates: one may repeat (review 85)
         return out
-    ground = None
+    found, ground = core_rows(building), None
     for template, index, _ in levels:
-        cores = {}
-        for room in rooms_of(building, template):
-            if stair_room(room) or people_lift(room):      # a car lift may end in the basement
-                cores[room.get('core_id') or room.get('id')] = room
-        if not any(stair_room(r) for r in cores.values()):
+        cores = {(row['kind'], row['core']): row['room'] for row in found
+                 if row['template'] == template and row['kind'] != 'shaft'
+                 and (people_lift(row['room']) or not lift_room(row['room']))}      # a car lift may end in the basement
+        if not any(kind == 'stairs' for kind, _ in cores):
+            if index < 0 and driven_in(rooms_of(building, template)):
+                continue
             out.append(finding('CORE_STAIRS_MISSING', 'error', floor_name(index, building) + ' بلا درج. لكل دور درج role=stairs '
                 'بالمستطيل نفسه وcore_id نفسه في كل الأدوار.', 'program', fix='add the stairs core on this storey',
                 template=template, storey=index))
@@ -862,15 +874,15 @@ def core_findings(building):
             continue
         for key, room in ground[1].items():
             other = cores.get(key)
-            if other is not None and other['rect'] != room['rect']:
-                out.append(finding('CORE_MISALIGNED', 'error', label(template, other) + 'النواة الرأسية «' + str(key)
+            if other is not None and not same_place(other['rect'], room['rect']):
+                out.append(finding('CORE_MISALIGNED', 'error', label(template, other) + 'النواة الرأسية «' + str(key[1])
                     + '» لا تطابق مستطيلها في الدور الأرضي ' + str(room['rect']) + '.', 'program',
-                    fix='copy core rect ' + str(room['rect']) + ' with core_id ' + str(key),
+                    fix='copy core rect ' + str(room['rect']) + ' with core_id ' + str(key[1]),
                     template=template, room=other))
             elif other is None:
-                out.append(finding('CORE_MISSING_ON_STOREY', 'error', floor_name(index, building) + ': النواة «' + str(key)
+                out.append(finding('CORE_MISSING_ON_STOREY', 'error', floor_name(index, building) + ': النواة «' + str(key[1])
                     + '» الموجودة في الأرضي غير موجودة هنا.', 'program',
-                    fix='add core ' + str(key) + ' rect ' + str(room['rect']), template=template, storey=index))
+                    fix='add core ' + str(key[1]) + ' rect ' + str(room['rect']), template=template, storey=index))
     return out
 
 

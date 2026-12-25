@@ -106,6 +106,7 @@ export const APARTMENT_ISSUE_NAMES = Object.freeze({
   APT_LIFT_MISSING: 'مبنى من أربعة أدوار فأكثر بلا مصعد',
   APT_OPTION_LIVING_SMALL: 'الصالة أصغر مما يعد به خيار «صالة أوسع»',
   APT_DOOR_NARROW: 'باب أضيق من العرض المعتاد لغرفته',
+  APT_FLATS_CONNECTED: 'باب بين شقتين مختلفتين',
   // Owner journey 2026-11-30: the maid room's narrowness note read «ملاحظة تحتاج المراجعة»
   // (acs_residential_access codes had no title). B13: the same code now also covers a
   // room below its minimum area (اشتراطات المباني السكنية، البند 4-1-5).
@@ -123,6 +124,41 @@ export const APARTMENT_ISSUE_NAMES = Object.freeze({
   STAIR_FLIGHT_DISCONTINUOUS: 'الدرج لا يتصل بين دورين',
   STAIR_MAIN_WIDTH: 'عرض الدرج أو بسطته أقل من القيمة التخطيطية',
   LIFT_OPENS_INTO_STAIR: 'المصعد يفتح داخل غرفة الدرج',
+  // Audit 25 Dec 2026: every code that can stop an approval has its title here once
+  // (test_named_refusals.py); without one the note read «ملاحظة تحتاج المراجعة».
+  NO_EXTERIOR_DOOR: 'لا باب خارجي في الدور الأرضي',
+  VERTICAL_CORE_MISMATCH: 'درج أو مصعد لا يتصل بين الأدوار',
+  BASEMENT_WITHOUT_STAIR: 'قبو بلا درج يصل إليه',
+  OPENING_INCOMPLETE: 'باب أو نافذة بلا مقاس كامل',
+  BEDROOM_DOOR_JUNCTION: 'جدار يضيّق فتحة باب غرفة النوم',
+  // The same, for the plan's own geometry and the requirement rows (acs_plan_review).
+  ROOM_OVERLAP: 'فراغان متداخلان',
+  FEATURE_OVERLAP: 'بروز يتداخل مع فراغ آخر',
+  OUTSIDE_SITE: 'فراغ خارج حدود الأرض',
+  FEATURE_OUTSIDE_SITE: 'بروز خارج حدود الأرض',
+  INVALID_RECT: 'فراغ بلا مقاس صالح',
+  INVALID_ROOM_FEATURE: 'بروز أو شطف غير صالح',
+  UNRESOLVED_SPACE: 'فراغ لم يكتمل تخطيطه',
+  SITE_NOT_SPECIFIED: 'أبعاد الأرض غير محددة',
+  DIMENSION_NOT_SPECIFIED: 'ارتفاع أو سماكة جدار غير محددة',
+  LEVELS_NOT_SPECIFIED: 'الأدوار غير محددة',
+  INVALID_LEVEL: 'دور غير مربوط بمخطط',
+  INVALID_LEVEL_ELEVATION: 'منسوب دور غير صالح',
+  NO_OCCUPIED_LEVEL: 'سطح بلا أدوار تحته',
+  UNREFERENCED_TEMPLATE: 'مخطط دور غير مستخدم',
+  EMPTY_TEMPLATE: 'دور بلا فراغات',
+  EMPTY_MODEL: 'المخطط بلا أدوار',
+  NON_FINITE_MEASUREMENT: 'قياس غير صالح',
+  ADDITIONAL_ISSUES_OMITTED: 'ملاحظات أخرى غير معروضة',
+  INVALID_REQUIREMENT: 'متطلب لا يمكن فحصه كما كُتب',
+  INVALID_REQUIREMENT_SELECTOR: 'متطلب لا يمكن فحصه كما كُتب',
+  INVALID_EXPECTATION: 'متطلب لا يمكن فحصه كما كُتب',
+  REQUIREMENT_METRIC_NOT_SUPPORTED: 'متطلب لا يمكن فحصه كما كُتب',
+  REQUIREMENT_METRIC_NOT_APPLICABLE: 'متطلب لا ينطبق على هذا المبنى',
+  INVALID_PROVENANCE: 'متطلب لا يظهر مصدره في وصفك',
+  MISSING_SOURCE_EVIDENCE: 'متطلب لا يظهر مصدره في وصفك',
+  INVALID_SOURCE_SPAN: 'متطلب لا يظهر مصدره في وصفك',
+  SOURCE_SPAN_MISMATCH: 'متطلب لا يظهر مصدره في وصفك',
 });
 
 // ── One villa or house: the step-01 villa program ───────────────────────────

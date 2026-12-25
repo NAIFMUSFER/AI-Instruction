@@ -344,9 +344,20 @@ def _stated_flight(room):
     return None
 
 
+def _as_drawn(building):
+    """The plan with every door in both of the rooms it joins (acs_residential_access.as_drawn):
+    an exit or a passage is the same whichever of its two rooms the door is written in."""
+    try:
+        from acs_residential_access import as_drawn
+        return as_drawn(building)
+    except Exception:             # a plan the geometry check refuses is read as it is written
+        return building
+
+
 def check(building, sprinklered=True):
     if not isinstance(building, dict):
         return []
+    building = _as_drawn(building)
     residential = _residential(building)
     single = residential and _single_dwelling(building)
     floor_height = float(building.get("floor_height") or 3.2)
@@ -537,6 +548,7 @@ def dead_ends(building, residential=None):
     exits. Once per corridor, named with the first storey it is on."""
     if not isinstance(building, dict):
         return []
+    building = _as_drawn(building)
     out, seen = [], set()
     for index, level_id, rooms in _dead_end_storeys(building, residential)[1]:
         links = _passages(rooms)
@@ -795,8 +807,9 @@ def _door_onto(side, u0, u1, role, frame):
     flight rising from this floor (flight A, on its own side past its first
     riser), the flight descending from it (flight B, past its last riser), or
     the half landing at the far end (a storey height away from this floor: under
-    it, headroom about 1.5 m; over it, the stair well). None for a door onto the
-    floor landing, or onto floor under a flight high overhead."""
+    it, headroom about 1.5 m; over it, the stair well), or the open well over the
+    lower storey's flight A where no flight rises from this one (the top storey).
+    None for a door onto the floor landing, or onto floor under a flight high overhead."""
     up, down = role in ("up", "both"), role in ("down", "both")
     a0, b0, landing, length = frame["a0"], frame["b0"], frame["landing"], frame["length"]
 
@@ -807,6 +820,8 @@ def _door_onto(side, u0, u1, role, frame):
         return "بسطة منتصف الدرج"
     if side == "v0" and up and past(a0) or side == "v1" and down and past(b0):
         return "درجات القلبة" if u0 < landing - DOOR_OVERLAP_M else "بسطة منتصف الدرج"
+    if side == "v0" and down and a0 - 1e-6 <= u0 < landing - DOOR_OVERLAP_M:
+        return "فراغ الدرج فوق الدور الذي تحته"      # nothing of the doorway is on the floor landing
     if side in ("v0", "v1") and past(landing):
         return "بسطة منتصف الدرج"
     return None

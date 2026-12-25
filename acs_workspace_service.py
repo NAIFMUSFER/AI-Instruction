@@ -19,7 +19,7 @@ from pathlib import Path
 import tempfile
 import threading
 
-from acs_plan_review import EPS, PlanError, canonical, digest, _geometry
+from acs_plan_review import EPS, GEOMETRY_MESSAGES, PlanError, canonical, digest, _geometry
 from acs_plan_store_reload import ensure_history_capacity, load_workspace
 from acs_plan_commands import _command, _view_result
 from acs_plan_bridge import carry_roof_for_admission, existing_geometry_verifier, owner_notes, owner_words
@@ -33,31 +33,6 @@ OPTIONS = {
     "B": "اقتراح يركز على وضوح الحركة وقرب الأنشطة المرتبطة، بلا ادعاء قياس الإنتاجية.",
     "C": "اقتراح يركز على فصل الاستخدامات ومرونة التوسع ضمن القيود المؤكدة.",
 }
-
-# Persist only trusted validator categories, never provider text or geometry.
-GEOMETRY_MESSAGES = {
-    "AREA_EXCEEDS_SITE": "مجموع مساحات الفراغات التي ولّدها النظام أكبر من مساحة الموقع. لا يكفي تغيير مواقعها؛ يلزم مراجعة أحجام الفراغات والتوزيع.",
-    "SITE_NOT_SPECIFIED": "أبعاد الموقع في المخطط الناتج غير محددة أو غير صالحة.",
-    "DIMENSION_NOT_SPECIFIED": "بعض ارتفاعات المبنى أو سماكات الجدران في المخطط الناتج غير محددة أو غير صالحة.",
-    "LEVELS_NOT_SPECIFIED": "المخطط الناتج لا يحدد الأدوار.",
-    "INVALID_LEVEL": "تعريف الأدوار أو ربطها بالمخططات غير صالح.",
-    "UNREFERENCED_TEMPLATE": "يوجد مخطط دور غير مرتبط بأدوار المبنى.",
-    "EMPTY_TEMPLATE": "أحد مخططات الأدوار لا يحتوي فراغات.",
-    "INVALID_RECT": "أبعاد أحد الفراغات في المخطط الناتج غير صالحة.",
-    "OUTSIDE_SITE": "يوجد فراغ خارج حدود الأرض في المخطط الناتج.",
-    "UNRESOLVED_SPACE": "لم يكتمل تخطيط بعض الفراغات؛ لم تُعتمد الأبعاد البديلة.",
-    # The job keeps this code only, never the room's name (the review's own finding names it).
-    "UNSUPPORTED_NON_RECTANGULAR_SPACE": "في المخطط غرفة مرسومة بشكل غير مستطيل، ويرسم ACS الغرف حاليًا مستطيلات فقط، "
-                                         "فلم تُحفظ النسخة. ارسم تلك الغرفة مستطيلًا أو قسّمها إلى مستطيلات، "
-                                         "ثم ارفع المخطط من جديد أو أعد الطلب.",
-    "ROOM_OVERLAP": "توجد غرف أو فراغات متداخلة في المخطط الناتج.",
-    "INVALID_ROOM_FEATURE": "في إحدى الغرف بروز أو شطف أبعاده أو موضعه غير صالح.",
-    "FEATURE_OUTSIDE_SITE": "بروز إحدى الغرف يخرج عن حدود الأرض في المخطط الناتج.",
-    "FEATURE_OVERLAP": "بروز إحدى الغرف يتداخل مع غرفة أخرى في المخطط الناتج.",
-    "NON_FINITE_MEASUREMENT": "تعذّر حساب قياسات صالحة للمخطط الناتج.",
-    "EMPTY_MODEL": "المخطط الناتج لا يحتوي مخططات أدوار.",
-}
-
 
 # A paid result (a quick generation or a written edit) that finishes after a newer
 # revision was saved (for example a manual edit from another tab) is neither discarded
@@ -1670,7 +1645,8 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                         raise
                 else:
                     result["building"] = fallback
-                    from acs_residential_generation import detail_groups
+                    from acs_residential_generation import _void_doors, detail_groups
+                    _void_doors(fallback, rules, None)      # its storeys share one layout, street door and all
                     done = [t+':'+str(i) for t,f in fallback['floors'].items() for i,_ in detail_groups(f['rooms'])]
                     emit('ROOM_DETAILS',{'kind':'details','building':fallback,'done':done},
                          completed=len(done),total=len(done),provider_calls=budget['used'])

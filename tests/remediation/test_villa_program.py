@@ -100,9 +100,12 @@ class LiveVilla(unittest.TestCase):
                 self.assertFalse(result['can_approve'])
                 self.assertEqual(result['scopes']['dwelling_program'], 'FAIL')
                 # FE-1 (2026-12-08): the stair room's door, in the middle of its long side,
-                # opens onto the rising flight ACS draws there; that blocks too.
-                self.assertEqual(codes(result['issues']), ['MAJLIS_DINING_ACCESS', 'STAIR_DOOR_ON_FLIGHT', 'VILLA_AGGREGATE_ROOM',
-                                                           'VILLA_NO_BATHROOM'])
+                # opens onto the rising flight ACS draws there; upstairs the same door opens
+                # over the well of the flight below (audit 25 Dec 2026). Each blocks too.
+                self.assertEqual(codes(result['issues']), ['MAJLIS_DINING_ACCESS'] + ['STAIR_DOOR_ON_FLIGHT'] * 2
+                                 + ['VILLA_AGGREGATE_ROOM', 'VILLA_NO_BATHROOM'])
+                self.assertEqual([i['room_ref'][0] for i in result['issues'] if i['code'] == 'STAIR_DOOR_ON_FLIGHT'],
+                                 ['ground', 'upper'])
                 merged = next(i for i in result['issues'] if i['code'] == 'VILLA_AGGREGATE_ROOM')
                 self.assertEqual(merged['room_ref'], ['upper', 'bedrooms'])
                 self.assertIn('«غرف النوم»', merged['message'])
@@ -146,7 +149,8 @@ class LiveVilla(unittest.TestCase):
             view = S.view(store, PROJECT, ACTOR)
         self.assertFalse(view['authority']['can_approve_concept'])
         blocking = [f for f in view['review_findings'] if f.get('severity') != 'advisory']
-        self.assertEqual(codes(blocking), ['MAJLIS_DINING_ACCESS', 'STAIR_DOOR_ON_FLIGHT', 'VILLA_AGGREGATE_ROOM', 'VILLA_NO_BATHROOM'])
+        self.assertEqual(codes(blocking), ['MAJLIS_DINING_ACCESS'] + ['STAIR_DOOR_ON_FLIGHT'] * 2
+                         + ['VILLA_AGGREGATE_ROOM', 'VILLA_NO_BATHROOM'])
         self.assertTrue(all(any('؀' <= c <= 'ۿ' for c in f['message']) for f in blocking))
 
 
