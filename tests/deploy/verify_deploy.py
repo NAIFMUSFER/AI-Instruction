@@ -216,7 +216,6 @@ for r in REQUIRED:
 
 print('\n== 2 · BROWSER INJECTORS AND THEIR CANONICAL SPECS ==')
 INJECTORS = [
-    ('tools/build_visual_browser.py', 'acs_visual.json'),
     ('tools/build_runtime_browser.py', 'acs_runtime.json'),
     ('tools/build_authoring_browser.py', 'acs_authoring.json'),
     ('tools/build_workspace_ui.py', 'acs_workspace.json'),

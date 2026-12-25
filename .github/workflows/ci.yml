@@ -757,9 +757,9 @@ jobs:
           set -o pipefail
           mkdir -p logs
           sh tests/deploy/verify_deploy.sh 2>&1 | tee logs/deploy-verification.log
-      - name: Fail if the working tree was modified by the regenerators
-        # verify_deploy.sh re-runs the browser-block injectors. If that changes
-        # public/index.html, the committed page is stale.
+      - name: Fail if the working tree was modified by the generators
+        # verify_deploy.sh writes every generated block again and compares it itself
+        # (tools/regenerate_blocks.py); this catches anything else it left changed.
         run: git diff --exit-code
       - uses: actions/upload-artifact@v4
         if: always()
@@ -1327,16 +1327,12 @@ jobs:
           set -euo pipefail
           python tools/build_guest_schematics.py --check
           python tools/build_showcase_plan_preview.py --check
-          python tools/build_requirement_metrics.py
-          python tools/build_bim_browser.py
-          python tools/build_runtime_browser.py
-          python tools/build_pbr_browser.py
+          python tools/build_requirement_metrics.py --check
           python tools/build_surface_textures.py --check
           python tools/build_furniture_models.py --check
           python tools/build_unsupported_words.py --check
           python tools/build_building_words.py --check
-          python tools/build_docs_browser.py
-          git diff --exit-code -- public/app/generated/requirement-metrics.mjs public/app/generated/bim.js public/app/generated/runtime.js public/app/generated/pbr.js public/app/generated/pbr-bridge.js public/app/generated/docs.js public/app/styles/app.css public/index.html
+          # The generators without a --check are run and compared by tests/deploy/verify_deploy.sh.
       - name: Revision races and Arabic frontend contracts
         shell: bash
         run: |
@@ -1677,6 +1673,7 @@ jobs:
             tests/remediation/test_apartment_quality.py \
             tests/remediation/test_async_generation_jobs.py \
             tests/remediation/test_floor_program.py \
+            tests/remediation/test_generated_files_gate.py \
             tests/remediation/test_guest_quicklook.py \
             tests/remediation/test_household_review.py \
             tests/remediation/test_non_dwelling_review.py \
