@@ -159,6 +159,40 @@ def read_type(text, explicit=None, by_name=True):
             "explicit": False}
 
 
+def named_type(word):
+    """The program a design's own type word names, or None when nothing in the word is
+    evidence of one («building», «نادي رياضي»).
+
+    ``word`` is what a designer or an uploaded file wrote as the building's type, never a
+    customer's text: beside the types' ids and strong words it is read for the ``type_labels``
+    of acs_programs.json, plain words («industrial building», «مبنى صناعي») that inside a
+    description would only name its surroundings. The first evidence wins, in this order:
+    the id, a strong word, a label. A word written as a key that names nothing is read as words
+    ("office_building", "cold-storage")."""
+    raw = str(word or "").strip().lower()
+    if raw in PROGRAMS:
+        return raw
+    for text in (raw, re.sub(r"[_-]+", " ", raw)):
+        if text in PROGRAMS:
+            return text
+        pid = read_type(text)["type"]
+        if any(word in text for word in PROGRAMS[pid].get("strong", [])):
+            return pid
+    words = " " + " ".join(re.findall(r"\w+", re.sub(r"[_-]+", " ", raw))) + " "
+    return next((pid for pid, labels in REGISTRY["type_labels"].items() if pid in PROGRAMS
+                 and any(" " + label + " " in words for label in labels)), None)
+
+
+def checked_type(word):
+    """The program id a design whose type is ``word`` is checked, drawn and compiled as, or
+    None: named_type, and for an industrial type the readers have no list for (a cold
+    store) the one it is treated as."""
+    pid = named_type(word)
+    if pid and PROGRAMS[pid].get("domain") == "industrial" and not is_industrial(pid):
+        return treated_as(pid)
+    return pid
+
+
 def detect_type(text, explicit=None):
     """يكشف برنامج المبنى من الوصف. الاختيار الصريح من الواجهة يغلب الكشف دائماً.
 

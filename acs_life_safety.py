@@ -58,6 +58,15 @@ from acs_storey_names import floor_name, said_name
 NOT_OCCUPIED = ("shaft", "roof_deck", "void", "duct")          # beside the stairs and the lifts
 CROWD_ROLES = ("showroom", "shop", "retail", "hall", "assembly", "majlis_hall", "waiting", "prayer",
                "mosque", "classroom", "restaurant", "cafe", "auditorium", "multipurpose")
+
+
+def gathers(role):
+    """A room people gather in (CROWD_ROLES, within the role's words). «workshop» holds
+    «shop» and is a place of work, not a shop (audit of 25 Dec 2026)."""
+    role = str(role or "").lower().replace("workshop", "")
+    return any(word in role for word in CROWD_ROLES)
+
+
 # Whole words of the building type (review 2026-12-01 #4): «warehouse» contains
 # «house», so a warehouse was checked against the dwelling stair limits.
 RESIDENTIAL = frozenset({"residential", "residence", "residences", "villa", "villas", "apartment", "apartments",
@@ -67,6 +76,7 @@ SPRINKLER_FRACTION = 1.0 / 3.0
 RESIDENTIAL_TWO_STAIRS_FROM = 3     # storey index: the fourth storey above grade and higher
 PERSON_M2 = 9.3                     # business, gross (IBC 2015 Table 1004.1.2)
 SINGLE_EXIT_MAX = 49                # people a storey may have with one exit (Table 1006.3.2)
+CROWD_PERSON_M2 = 2.79              # a room people gather in (gathers): the count ROOM_EXITS holds
 
 
 # ── where each exit rule's value comes from (readiness FB-10, D1-21) ─────────
@@ -113,8 +123,9 @@ RULES = {
         "source": "IBC 2015 Table 1017.2 (S-1, sprinklered: 250 ft) and 1017.2.2 (400 ft)",
         "cited": True, "verified": False},
     "WAREHOUSE_EXITS_SHORT": {
-        "value": "people at 46.5 m2 gross in storage and 9.3 m2 in offices; one exit up to 49 people, two up "
-                 "to 500, three up to 1000, four above",
+        "value": "people at 46.5 m2 gross in storage and 9.3 m2 in offices and production halls; one exit up to "
+                 "49 people, two up to 500, three up to 1000, four above. A shortage found only by counting "
+                 "production halls (their figure is still to be confirmed) or rooms read under another word is told",
         "source": "IBC 2015 Table 1004.1.2 and Table 1006.3.1 (Table 1006.3.2(2) may allow fewer people on "
                   "one exit for storage: for the engineer, D1-21)",
         "cited": True, "verified": False},
@@ -411,11 +422,11 @@ def check(building, sprinklered=True):
             roles = {r.get("id"): str(r.get("role") or "") for r in rooms}
             for room in occupied:
                 role = str(room.get("role") or "")
-                if not any(k in role for k in CROWD_ROLES):
+                if not gathers(role):
                     continue
-                people = _rect(room)[2] * _rect(room)[3] / 2.79
+                people = _rect(room)[2] * _rect(room)[3] / CROWD_PERSON_M2
                 out = _exit_doors(room, roles, rooms)
-                if people > 49 and out < 2:
+                if people > SINGLE_EXIT_MAX and out < 2:
                     add("ROOM_EXITS", level_id, room.get("id"), True,
                         "«%s» تتسع لنحو %d شخصًا وتحتاج بابين إلى الخارج أو إلى ممر، %s."
                         % (said_name(room), int(people),

@@ -166,6 +166,37 @@ def role_words(room):
     return role, set(w for w in role.split("_") if w)
 
 
+# One room under every word its use goes by (audit of 25 Dec 2026). The designers were asked for
+# «meeting» and «prayer_hall» while the review's tables held «meeting_room» and «prayer_room»: an
+# office was told it had no prayer room beside the one it had, and its people were not counted.
+# The review packs, the store's exit check, the drawings, the instructions sent to the designers
+# (acs_design_rules) and the import read this list; a saved plan keeps the word it was given.
+SAME_ROOM = (
+    ("meeting_room", "meeting", "conference_room", "conference", "boardroom"),
+    ("prayer_room", "prayer_hall", "prayer", "musalla"),
+    ("guest_room", "hotel_room"),
+    ("waiting_room", "waiting", "waiting_area"),
+    ("toilet", "wc", "restroom", "washroom", "lavatory"),
+)
+_SAME_ROOM = {word: group for group in SAME_ROOM for word in group}
+
+
+def read_role(word, known):
+    """The word of ``known`` a room called ``word`` goes by: its own where ``known`` holds it,
+    else another word for the same room, else ``word`` itself."""
+    if word in known:
+        return word
+    plain = role_words({"role": word})[0]
+    if plain in known:
+        return plain
+    return next((other for other in _SAME_ROOM.get(plain, ()) if other in known), word)
+
+
+def every_word(words):
+    """``words`` with every other word for the same rooms."""
+    return frozenset(w for word in words for w in _SAME_ROOM.get(word, (word,)))
+
+
 def open_air(room):
     """True for a room whose outline is not part of the building envelope."""
     role, words = role_words(room)

@@ -83,6 +83,8 @@ ROOM_TABLE = {
 }
 
 ROLES = tuple(ROOM_TABLE)
+# The words this pack knows a room by; a plan that says another of a room's words is read under them (C.read_roles).
+KNOWN_ROLES = frozenset(ROOM_TABLE) | frozenset(LOADS) | C.TOILET_ROLES
 WORK_ROLES = ('open_office', 'office')
 EGRESS = {'travel_m': (200 * C.FT, 300 * C.FT), 'single_exit': {0: 49, 1: 29, 2: 0},
           'corridor_m': lambda load: 1.118 if load >= 50 else 0.914}
@@ -188,6 +190,7 @@ def check(building, options=None):
     """(blocking, advisory) findings of an office layout. ``options``:
     {'employees': int, 'sprinklered': bool|None, 'male_share': float}."""
     options = options or {}
+    building = C.read_roles(building, KNOWN_ROLES)
     out = []
     out += C.required_role_findings(building, {'lobby': 1, 'stairs': 1}, ROOM_TABLE)
     if not any(r for t, _, _ in C.storeys(building) for r in C.rooms_of(building, t)

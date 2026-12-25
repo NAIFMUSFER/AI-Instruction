@@ -667,6 +667,10 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
             elif row.get("reason", "").startswith("STAIR"):
                 losses.append(_loss("UNSUPPORTED_ENTITY", "WARNING", "%s.%s" % (lid, row["room_id"]),
                                     "stair in %s is not drawn or exported (%s)" % (row["room_id"], row["reason"])))
+            elif row.get("reason", "").startswith("DOCK"):
+                losses.append(_loss("UNSUPPORTED_ENTITY", "WARNING", "%s.%s" % (lid, row["room_id"]),
+                                    "dock %s in %s states no wall, place or width and is not drawn or exported"
+                                    % (row["object_id"], row["room_id"])))
         out["levels"].append({"index": index, "id": lid, "walls": walls, "openings": openings, "slabs": slabs,
                               "stairs": stairs, "columns": _columns(rooms, lid, offsets, fh)})
         if roof:

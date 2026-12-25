@@ -74,7 +74,7 @@ GUARD_H = 1.1                                # a wall that only open-air rooms s
 SECTION_LETTERS = ("أ", "ب")
 PLAN_NORTH_DEG = {"up": 0, "right": 90, "down": 180, "left": 270}
 MAIN_ROLES = ("majlis", "living", "family", "hall", "salon", "reception", "lobby", "dining", "open_office",
-              "prayer_hall", "classroom", "waiting", "showroom", "sales", "storage", "warehouse", "kitchen",
+              "prayer", "meeting", "classroom", "waiting", "showroom", "sales", "storage", "warehouse", "kitchen",
               "office", "bedroom", "entrance", "corridor")
 WET_ROLES = ("bath", "wc", "toilet", "wash", "laundry", "ablution", "shower", "kitchen", "pantry")
 WALK_ROLES = ("corridor", "hall", "lobby", "entrance", "passage", "stair", "elevator", "lift", "circulation")

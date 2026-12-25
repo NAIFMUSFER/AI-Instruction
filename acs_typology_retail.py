@@ -82,6 +82,8 @@ ROOM_TABLE['stairs'] = dict(OFFICE.ROOM_TABLE['stairs'], adjacent_to=('corridor'
 ROOM_TABLE['elevator'] = dict(OFFICE.ROOM_TABLE['elevator'], adjacent_to=('corridor', 'lobby', 'residential_lobby'))
 
 ROLES = tuple(ROOM_TABLE)
+# The words this pack knows a room by; a plan that says another of a room's words is read under them (C.read_roles).
+KNOWN_ROLES = frozenset(ROOM_TABLE) | frozenset(LOADS) | C.TOILET_ROLES
 
 
 def _exits(rooms, load, top):
@@ -212,6 +214,7 @@ def check(building, options=None):
     bool|None}."""
     options = options or {}
     streets = tuple(s for s in options.get('streets') or () if s in C.EDGES) or C.EDGES
+    building = C.read_roles(building, KNOWN_ROLES, flats=False)
     out = []
     storeys = C.storeys(building)
     sales = _sales_rooms(building)

@@ -241,11 +241,8 @@ def _require_explicit_object_geometry(building: dict) -> None:
                         )
 
 
-def _require_explicit_warehouse_rack_geometry(building: dict) -> None:
-    """Prevent approved warehouse 3D from defaulting or clamping rack geometry."""
-    meta = building.get("meta")
-    if not isinstance(meta, dict) or str(meta.get("type", "")).strip().lower() != "warehouse":
-        return
+def _require_explicit_rack_geometry(building: dict) -> None:
+    """Prevent an approved 3D from defaulting or clamping rack geometry, in any building."""
     floors = building.get("floors")
     if not isinstance(floors, dict):
         return  # PlanWorkspace structure validation owns the top-level model contract.
@@ -259,7 +256,7 @@ def _require_explicit_warehouse_rack_geometry(building: dict) -> None:
             if not isinstance(racks, list):
                 raise PlanError(
                     "DOWNSTREAM_GEOMETRY_INVALID",
-                    f"Approved warehouse racks must be a list at {template}/{room.get('id')}",
+                    f"Approved racks must be a list at {template}/{room.get('id')}",
                 )
             rect = room.get("rect")
             room_w = room_d = None
@@ -337,11 +334,8 @@ def _require_explicit_warehouse_rack_geometry(building: dict) -> None:
                     )
 
 
-def _require_explicit_warehouse_lane_geometry(building: dict) -> None:
-    """Prevent approved warehouse 3D from filling lane geometry with compiler defaults."""
-    meta = building.get("meta")
-    if not isinstance(meta, dict) or str(meta.get("type", "")).strip().lower() != "warehouse":
-        return
+def _require_explicit_lane_geometry(building: dict) -> None:
+    """Prevent an approved 3D from filling lane geometry with compiler defaults."""
     floors = building.get("floors")
     if not isinstance(floors, dict):
         return  # PlanWorkspace structure validation owns the top-level model contract.
@@ -367,7 +361,8 @@ def _require_explicit_warehouse_lane_geometry(building: dict) -> None:
                         f"Approved lane geometry is missing {','.join(missing)} at {where}",
                     )
                 if lane["kind"] not in lane_kinds:
-                    raise PlanError("DOWNSTREAM_GEOMETRY_INVALID", f"Lane kind is invalid at {where}")
+                    # The free completion reads a kind of its own from its word: offered, not refused.
+                    raise PlanError("DOWNSTREAM_GEOMETRY_NOT_SPECIFIED", f"Lane kind is not the 3D's at {where}")
                 if lane["dir"] not in {"x", "z"}:
                     raise PlanError("DOWNSTREAM_GEOMETRY_INVALID", f"Lane direction is invalid at {where}")
                 for key in ("x", "z"):
@@ -397,11 +392,8 @@ def _require_explicit_warehouse_lane_geometry(building: dict) -> None:
                             f"Conveyor lane h must be an explicit positive finite number at {where}",
                         )
 
-def _require_explicit_warehouse_station_geometry(building: dict) -> None:
-    """Prevent approved warehouse 3D from filling station geometry with compiler defaults."""
-    meta = building.get("meta")
-    if not isinstance(meta, dict) or str(meta.get("type", "")).strip().lower() != "warehouse":
-        return
+def _require_explicit_station_geometry(building: dict) -> None:
+    """Prevent an approved 3D from filling station geometry with compiler defaults."""
     floors = building.get("floors")
     if not isinstance(floors, dict):
         return  # PlanWorkspace structure validation owns the top-level model contract.
@@ -427,7 +419,7 @@ def _require_explicit_warehouse_station_geometry(building: dict) -> None:
                         f"Approved station geometry is missing {','.join(missing)} at {where}",
                     )
                 if station["kind"] not in station_kinds:
-                    raise PlanError("DOWNSTREAM_GEOMETRY_INVALID", f"Station kind is invalid at {where}")
+                    raise PlanError("DOWNSTREAM_GEOMETRY_NOT_SPECIFIED", f"Station kind is not the 3D's at {where}")
                 if station["dir"] not in {"x", "z"}:
                     raise PlanError("DOWNSTREAM_GEOMETRY_INVALID", f"Station direction is invalid at {where}")
                 for key in ("x", "z"):
@@ -452,11 +444,8 @@ def _require_explicit_warehouse_station_geometry(building: dict) -> None:
                     )
 
 
-def _require_explicit_warehouse_dock_geometry(building: dict) -> None:
-    """Prevent approved warehouse 3D from filling dock geometry with compiler defaults."""
-    meta = building.get("meta")
-    if not isinstance(meta, dict) or str(meta.get("type", "")).strip().lower() != "warehouse":
-        return
+def _require_explicit_dock_geometry(building: dict) -> None:
+    """Prevent an approved 3D from filling dock geometry with compiler defaults."""
     floors = building.get("floors")
     if not isinstance(floors, dict):
         return  # PlanWorkspace structure validation owns the top-level model contract.
@@ -470,7 +459,7 @@ def _require_explicit_warehouse_dock_geometry(building: dict) -> None:
             if not isinstance(docks, list):
                 raise PlanError(
                     "DOWNSTREAM_GEOMETRY_INVALID",
-                    f"Approved warehouse docks must be a list at {template}/{room.get('id')}",
+                    f"Approved docks must be a list at {template}/{room.get('id')}",
                 )
             for index, dock in enumerate(docks):
                 where = f"{template}/{room.get('id')}/docks/{index}"
@@ -650,10 +639,10 @@ def compile_approved_baseline(
     building = json.loads(canonical(handoff.get("building")))
     _require_traceable_approved_nested_elements(building)
     _require_explicit_object_geometry(building)
-    _require_explicit_warehouse_rack_geometry(building)
-    _require_explicit_warehouse_lane_geometry(building)
-    _require_explicit_warehouse_station_geometry(building)
-    _require_explicit_warehouse_dock_geometry(building)
+    _require_explicit_rack_geometry(building)
+    _require_explicit_lane_geometry(building)
+    _require_explicit_station_geometry(building)
+    _require_explicit_dock_geometry(building)
     _require_explicit_approved_room_presentation_geometry(building)
     baseline = json.loads(canonical(handoff.get("baseline")))
     provenance = provenance_map(revision)

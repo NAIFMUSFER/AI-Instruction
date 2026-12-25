@@ -256,6 +256,13 @@
       "بنك": "bank_branch", "فرع بنك": "bank_branch"
     }
   },
+  "type_labels": {
+    "_note": "كلمات يكتبها المصمّم أو الملف المستورد في خانة نوع المبنى نفسها (acs_programs.named_type)، ولا يُقرأ بها وصف العميل: «مبنى صناعي» داخل الوصف قد يصف الجوار لا المبنى.",
+    "warehouse": ["distribution center", "distribution centre", "storage building", "storage facility"],
+    "factory": ["manufacturing", "manufacturing facility", "manufacturing plant", "production facility", "production plant", "industrial plant"],
+    "industrial": ["industrial", "industrial building", "light industrial", "مبنى صناعي", "مبنى صناعى"],
+    "logistics": ["logistics center", "logistics centre"]
+  },
   "suggested_spaces": {
     "_note": "اقتراحات إرشادية فقط. أي عنصر يُضاف منها يجب تصنيفه AI_SUGGESTED أو SYSTEM_DEFAULT — ولا يُصنَّف USER_REQUESTED أبداً، ولا يُضاف بلا إذن.",
     "hotel": ["lobby", "reception", "guest_room", "service", "circulation"],

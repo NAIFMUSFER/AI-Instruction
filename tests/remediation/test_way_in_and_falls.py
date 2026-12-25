@@ -161,6 +161,24 @@ class AWayIn(unittest.TestCase):
         hall['walls'] = []
         self.assertEqual(told(model), [])
 
+    def test_a_zone_on_the_open_floor_of_a_warehouse_is_walked_into(self):
+        """Floor no room covers is the hall's own floor there: a changing room behind such a zone is
+        reached. A hall drawn «none» in an office stands inside the outline wall, and a zone shut in
+        by rooms on every side is reached from neither."""
+        def plan(kind, *more):
+            zone = room('zone', 'corridor', [10, 10, 4, 2])
+            del zone['walls']
+            if kind == 'office':
+                zone['walls'] = 'none'
+            street = dict(door('N', 2.5, 1.2), id='street')
+            return building([(0, 'ground', [room('lobby', 'lobby', [0, 0, 5, 5], street), zone,
+                                            room('changing', 'locker_room', [10, 12, 4, 4], door('N', 2)), *more])], kind)
+        behind = lambda model: [i['room_ref'][1] for i in A.issues_as_drawn(model)]
+        self.assertEqual(behind(plan('warehouse')), [])
+        self.assertIn('changing', behind(plan('office')))
+        shut_in = [room('w', 'storage', [6, 9, 4, 4]), room('e', 'storage', [14, 9, 4, 4]), room('n', 'storage', [10, 6, 4, 4])]
+        self.assertIn('changing', behind(plan('warehouse', *shut_in)))
+
     def test_the_wall_it_names_can_take_the_door(self):
         """Never a wall another room, or a slit, stands against."""
         model = shut(house())

@@ -802,12 +802,12 @@ class Instructions(unittest.TestCase):
         # reuses the packs' shared geometry (acs_typology_common) and is uploaded the
         # same way. The healthcare pack is one too and shares that geometry.
         # Plan B7: ACS's own review runs the same packs on every path, and
-        # acs_type_review is the one server module that imports them; generation
-        # imports none.
+        # acs_type_review is the one server module that runs them; generation
+        # imports none. acs_design_rules says their numbers to the designer.
         sandbox_only = {'acs_dwelling_zoning.py', 'acs_healthcare_program.py'}
-        wiring = 'acs_type_review.py'
+        wiring = ('acs_type_review.py', 'acs_design_rules.py')
         for path in ROOT.glob('*.py'):
-            if path.name.startswith('acs_typology_') or path.name == wiring:
+            if path.name.startswith('acs_typology_') or path.name in wiring:
                 continue
             with self.subTest(module=path.name):
                 text = path.read_text(encoding='utf-8')

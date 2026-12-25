@@ -43,10 +43,10 @@ from tools import acs_plan_handoff as HANDOFF  # noqa: E402
 HANDOFF_GUARDS = (
     HANDOFF._require_traceable_approved_nested_elements,
     HANDOFF._require_explicit_object_geometry,
-    HANDOFF._require_explicit_warehouse_rack_geometry,
-    HANDOFF._require_explicit_warehouse_lane_geometry,
-    HANDOFF._require_explicit_warehouse_station_geometry,
-    HANDOFF._require_explicit_warehouse_dock_geometry,
+    HANDOFF._require_explicit_rack_geometry,
+    HANDOFF._require_explicit_lane_geometry,
+    HANDOFF._require_explicit_station_geometry,
+    HANDOFF._require_explicit_dock_geometry,
     HANDOFF._require_explicit_approved_room_presentation_geometry,
 )
 
@@ -225,7 +225,8 @@ class Normalise(unittest.TestCase):
             {"id": "hall", "walls": "none", "points": [{"type": "light", "x": 1, "z": 1},
                                                         {"id": "hall_points_1", "type": "light", "x": 2, "z": 1},
                                                         {"type": "light", "x": 3, "z": 1}],
-             "racks": [{"id": "A01", "x": 0}], "stations": [{"rect": [0, 0, 1, 1]}]},
+             "rect": [0, 0, 20, 20], "racks": [{"id": "A01", "rect": [1, 1, 10, 1.1]}],
+             "stations": [{"kind": "desk", "rect": [5, 5, 1, 1]}]},
             {"id": "office", "points": [{"type": "light", "x": 1, "z": 1}], "doors": [], "windows": []}]}}}
         with self.assertRaises(PlanError):
             _require_traceable_approved_nested_elements(copy.deepcopy(building))
@@ -384,7 +385,7 @@ class Normalise(unittest.TestCase):
                          [("outlet", 0.4), ("switch", 1.0), ("light", None)], "a stated height is kept")
         [rack] = hall["racks"]
         self.assertEqual({k: rack[k] for k in ("dir", "depth", "bay", "aisle", "levels", "rows")},
-                         {"dir": "x", "depth": 1.1, "bay": 2.7, "aisle": 3.4, "levels": 4, "rows": 2})
+                         {"dir": "x", "depth": 1.1, "bay": 2.7, "aisle": 7.8, "levels": 4, "rows": 2}, "two rows, one at each side of its 10 m")
         conveyor, forklift, walkway = hall["lanes"]
         self.assertEqual((conveyor["dir"], conveyor["h"], forklift["dir"]), ("z", 0.85, "x"), "a lane runs along its length")
         self.assertEqual((walkway["kind"], walkway["name"]), ("pedestrian", "walkway"), "its kind from its word")
@@ -402,15 +403,16 @@ class Normalise(unittest.TestCase):
         # Review 2026-12-01 #3: a loading door is never one count in that list. It is named
         # first, and the plan records it so the review blocks until the door is drawn.
         self.assertEqual(notes[0], "تنبيه: أبواب التحميل رصيف في التصميم المسلَّم بلا جدار يمكن تحديده (لا ضلع ولا "
-                                   "بُعد على الجدار)، فلم تُرسم في هذه النسخة. لا يُعتمد المستودع قبل إضافة أبواب التحميل 1.")
+                                   "بُعد على الجدار)، فلم تُرسم في هذه النسخة. أضف أبواب التحميل الناقصة (1) قبل الاعتماد.")
         self.assertEqual(building["meta"][D.DOCKS_IMPORT_KEY],
                          {"delivered_doors": 5, "unplaced": [{"room_ref": ["level_0", "hall"], "doors": 1, "label": "رصيف"}]})
         self.assertEqual(D.fill_3d_defaults(copy.deepcopy(building))["removed"], dict.fromkeys(D.COMPLETED_COLLECTIONS, 0))
-        # Outside a warehouse the handoff does not check racks, lanes, stations or docks: they are left as drawn.
+        # One rule for every building type (audit 2026-12-25): a rack with no place or size is
+        # removed and said, in a home as in a warehouse, never drawn wall to wall.
         home = {"meta": {"type": "residential"}, "floors": {"g": {"rooms": [{"id": "r", "racks": [{"x": 0}]}]}}}
         D.fill_3d_defaults(home)
-        self.assertEqual(home["floors"]["g"]["rooms"][0]["racks"], [{"x": 0}])
-        self.assertNotIn("assumptions", home["meta"])
+        self.assertEqual(home["floors"]["g"]["rooms"][0]["racks"], [])
+        self.assertIn("الرفوف 1", home["meta"]["assumptions"][0])
 
     def test_docks_written_by_position_keep_their_doors_and_the_review_blocks_a_lost_one(self):
         """Review 2026-12-01 #3 («بيتي», 6e7b8b48): the brief stated R01/R02 and S01/S02 with 3 m

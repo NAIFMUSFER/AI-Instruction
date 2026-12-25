@@ -657,6 +657,21 @@ class Checks(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stderr[-800:])
             self.assertEqual(int(run.stdout.strip()), server)
 
+    def test_the_sandbox_reads_the_same_rules_as_the_task(self):
+        import subprocess
+        import tempfile
+        import acs_design_rules
+        briefs = ["فيلا من دورين", "مبنى مكاتب من أربعة أدوار", "مدرسة من دورين فيها 12 فصل", "مستودع"]
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, data in D.check_bundle():
+                (Path(tmp) / name).write_bytes(data)
+            code = ("import json, sys; sys.path.insert(0, %r); import acs_design_rules as R; "
+                    "print(json.dumps([R.text(brief) for brief in json.loads(sys.argv[1])]))" % tmp)
+            run = subprocess.run([sys.executable, "-I", "-c", code, json.dumps(briefs)],
+                                 capture_output=True, text=True, cwd=tmp)
+            self.assertEqual(run.returncode, 0, run.stderr[-800:])
+            self.assertEqual(json.loads(run.stdout), [acs_design_rules.text(brief) for brief in briefs])
+
     def test_the_readme_names_every_module_and_the_prompt_every_output(self):
         for name in D.CHECK_FILES:
             self.assertIn(name[:-3], D.CHECKS_README)

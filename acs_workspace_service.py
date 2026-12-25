@@ -2733,6 +2733,8 @@ def complete_note(counts) -> str:
     done = []
     if any((counts.get("filled") or {}).values()):
         done.append("بالقيم الافتراضية المعلنة")
+    if counts.get("placed"):
+        done.append("ووضع العناصر في مواضعها المرسومة" if done else "بوضع العناصر في مواضعها المرسومة")
     if counts.get("walled"):
         done.append("وإحاطة الفراغات المغلقة بجدرانها" if done else "بإحاطة الفراغات المغلقة بجدرانها")
     if any((counts.get("removed") or {}).values()):
@@ -2771,7 +2773,8 @@ def complete_openings(store, project_id, actor_id, command):
     walled = D.state_enclosed_walls(candidate, lead=lead)
     counts = D.fill_3d_defaults(candidate, lead=lead)
     counts["walled"] = len(walled)
-    if not walled and not any(counts["filled"].values()) and not any(counts["removed"].values()):
+    if not walled and not counts["placed"] and not any(counts["filled"].values()) \
+            and not any(counts["removed"].values()):
         raise PlanError("INVALID_GEOMETRY", "قيم المجسّم في هذه النسخة مكتملة؛ لا شيء لإكماله.")
     try:
         revision = ws.propose(candidate, brief=before.brief, requirements=json.loads(before.requirements_json),

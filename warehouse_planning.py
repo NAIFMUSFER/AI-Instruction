@@ -18,6 +18,7 @@ import math
 import re
 from decimal import ROUND_HALF_UP, Decimal
 
+from acs_geometry_contract import every_word, role_words
 from acs_storey_names import said_name
 
 # Dock doors and their spacing (metres).
@@ -842,7 +843,13 @@ def place_openings(building):
 # hall's outside walls allow, until every point is within EGRESS_TRAVEL_M of one.
 STORAGE_M2_PER_PERSON = 46.5
 OFFICE_M2_PER_PERSON = 9.3
-_OFFICE_ROLES = frozenset({'office', 'admin', 'meeting', 'reception', 'it'})
+# Audit of 25 Dec 2026: a production hall was counted as a store, so 1,200 m² of people at work
+# asked for one exit, and an open office or a room called «meeting_room» was too. The industrial
+# figure of the same table (100 sq ft) is the engineer's to confirm.
+PRODUCTION_M2_PER_PERSON = 9.3
+_STATED_OFFICE_ROLES = frozenset({'office', 'admin', 'meeting', 'reception', 'it'})
+_OFFICE_ROLES = every_word(_STATED_OFFICE_ROLES | {'open_office', 'staff_room'})
+_PRODUCTION_WORDS = frozenset({'production', 'manufacturing', 'assembly', 'workshop'})
 EXIT_SPACING_MIN = 10.0          # metres between two exits generation places
 MAX_HALL_EXITS = 8
 
@@ -852,15 +859,27 @@ def exits_words(n):
     return 'مخرج' if n == 1 else 'مخرجان' if n == 2 else '%d مخارج' % n if n <= 10 else '%d مخرجًا' % n
 
 
-def occupant_load(rooms):
-    """People on one storey: storage and open floor at STORAGE_M2_PER_PERSON gross,
-    offices at OFFICE_M2_PER_PERSON."""
+def works_in(room):
+    """'office', 'production' or None (storage and open floor): what a room's people are counted by."""
+    if _role(room) in _OFFICE_ROLES:
+        return 'office'
+    words = role_words(room)[1]
+    return 'production' if words & _PRODUCTION_WORDS and not words & {'storage', 'store', 'warehouse'} else None
+
+
+def occupant_load(rooms, stated_only=False):
+    """People on one storey: storage and open floor at STORAGE_M2_PER_PERSON gross, offices at
+    OFFICE_M2_PER_PERSON and production halls at PRODUCTION_M2_PER_PERSON. ``stated_only``
+    counts offices by the first words alone and production as storage, as the review did until
+    25 Dec 2026: an exit missing only by the fuller count is told, not blocked."""
     people = 0.0
     for room in rooms:
         rect = _rect(room)
         if rect is None or _open_air_room(room) or _role(room) in _NOT_A_ROOM:
             continue
-        people += rect[2] * rect[3] / (OFFICE_M2_PER_PERSON if _role(room) in _OFFICE_ROLES else STORAGE_M2_PER_PERSON)
+        use = ('office' if _role(room) in _STATED_OFFICE_ROLES else None) if stated_only else works_in(room)
+        people += rect[2] * rect[3] / {'office': OFFICE_M2_PER_PERSON, 'production': PRODUCTION_M2_PER_PERSON}.get(
+            use, STORAGE_M2_PER_PERSON)
     return int(math.ceil(people - 1e-9))
 
 
@@ -2095,10 +2114,15 @@ def _egress_findings(model):
     load = occupant_load(rooms)
     need = exits_required(load)
     if exits and len(exits) < need:
+        told = len(exits) >= exits_required(occupant_load(rooms, stated_only=True))
+        production = any(works_in(r) == 'production' for r in rooms)
         out.append(finding('WAREHOUSE_EXITS_SHORT',
                            'في الدور الأرضي للمستودع %s للأفراد، ويتسع لنحو %d شخصًا (46.5 م² للشخص في التخزين '
-                           'و9.3 م² في المكاتب)، فيلزمه %s على الأقل. أضف مخارج للأفراد على الجدران الخارجية '
-                           'للصالة متباعدة بعضها عن بعض.' % (exits_words(len(exits)), load, exits_words(need))))
+                           'و9.3 م² في المكاتب%s)، فيلزمه %s على الأقل. أضف مخارج للأفراد على الجدران الخارجية '
+                           'للصالة متباعدة بعضها عن بعض.%s'
+                           % (exits_words(len(exits)), load, ' وصالات الإنتاج' if production else '', exits_words(need),
+                              ' هذا العدد تقدير يراجعه المهندس، فلا يمنع الاعتماد.' if told else ''),
+                           severity='advisory' if told else None))
     limit, where = _travel_limit(model)
     travel, far = egress_measure(every)
     if travel is not None and travel[0] > EGRESS_TRAVEL_M:

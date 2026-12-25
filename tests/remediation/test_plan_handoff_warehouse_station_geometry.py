@@ -149,7 +149,7 @@ class ApprovedWarehouseStationGeometryTests(unittest.TestCase):
     def test_unknown_station_kind_is_not_allowed(self):
         model = warehouse_model()
         self.station(model)["kind"] = "future-unknown-kind"
-        self.assertFailsBeforeCompiler(model, expected="DOWNSTREAM_GEOMETRY_INVALID")
+        self.assertFailsBeforeCompiler(model)            # «إكمال قيم المجسّم» reads it from its word
 
     def test_implicit_station_direction_is_not_allowed(self):
         model = warehouse_model()

@@ -22,6 +22,7 @@ import contextvars
 import math
 from collections import defaultdict
 
+import acs_geometry_contract as GC
 from acs_geometry_contract import OUTSIDE_FACE_ROLES, core_room, lift_room, people_lift, stair_room
 from acs_storey_names import floor_name
 
@@ -350,6 +351,46 @@ def rooms_of(building, template):
     return [r for r in rooms or [] if isinstance(r, dict) and valid_rect(r)]
 
 
+def renamed(room, word):
+    """``room`` under another role word, a copy that keeps its measured clear size."""
+    if word == role(room):
+        return room
+    out, held = dict(room, role=word), _CLEAR.get()
+    if held is not None and id(room) in held:
+        held[id(out)] = held[id(room)]
+    return out
+
+
+_OWN_WORDS = contextvars.ContextVar('acs_typology_own_words', default=False)
+
+
+@contextlib.contextmanager
+def own_words():
+    """Inside this block a pack knows a room by its plan's own word alone, as every pack did
+    until 25 Dec 2026: what a review holds a plan to for its other words is told, not blocked
+    (acs_type_review)."""
+    token = _OWN_WORDS.set(True)
+    try:
+        yield
+    finally:
+        _OWN_WORDS.reset(token)
+
+
+def read_roles(building, known, flats=True):
+    """``building`` with each room under the word this pack's tables know it by
+    (acs_geometry_contract.read_role); the saved plan keeps its own word. ``flats`` False
+    leaves the rooms of a flat (``unit_id``) as they are: a pack of another use does not
+    count a family's prayer corner as a public one."""
+    if _OWN_WORDS.get():
+        return building
+    floors = {t: dict(f, rooms=[renamed(r, GC.read_role(role(r), known))
+                                if isinstance(r, dict) and (flats or not r.get('unit_id')) else r
+                                for r in f['rooms']])
+              if isinstance(f, dict) and isinstance(f.get('rooms'), list) else f
+              for t, f in (building.get('floors') or {}).items()}
+    return dict(building, floors=floors)
+
+
 def label(template, room):
     name = room.get('name') if isinstance(room.get('name'), str) and room['name'].strip() else room.get('id')
     return '[' + str(template) + '/' + str(room.get('id')) + '] «' + str(name).strip()[:60] + '» '
@@ -410,6 +451,14 @@ def linked_roles(index, rooms, links):
 
 
 # ── occupant load and egress ────────────────────────────────────────────────
+# A room a pack's loads do not list is counted as the listed use its people sit in: an open
+# office of a school or a hotel as its offices, a school's meeting room as its waiting room, a
+# dining room as its canteen or restaurant. Without it such a room was shared out as support
+# space and its people were not counted.
+COUNTED_WITH = {'open_office': ('office',), 'staff_room': ('office',), 'dining': ('canteen', 'restaurant'),
+                'meeting_room': ('waiting_room', 'lesson_hall')}
+
+
 def occupant_load(rooms, loads):
     """Occupants of one storey from {role: (m2 per occupant, 'net'|'gross')}.
 
@@ -422,7 +471,8 @@ def occupant_load(rooms, loads):
     for room in rooms:
         if not enclosed(room) and role(room) in OUTSIDE_FACE_ROLES:
             continue
-        factor = loads.get(role(room))
+        also = () if _OWN_WORDS.get() else COUNTED_WITH.get(role(room), ())
+        factor = next((loads[word] for word in (role(room), *also) if word in loads), None)
         if factor is None:
             support += area(room)
         elif factor[1] == 'net':
@@ -536,6 +586,15 @@ def _exit_short_words(storey, index, load, need, provided, rooms):
             + 'ووزّع مخارج المشاة على فراغات متباعدة.')
 
 
+# The stair flight: 0.3 in a person (IBC 2015 1005.3.1), at least 44 in, or 36 in up to 49 people (1011.2).
+FLIGHT_PER_PERSON_M = 0.0076
+
+
+def flight_width(load):
+    """The least flight width for a storey of ``load`` people, before their number is shared out."""
+    return 1.118 if load >= 50 else 0.914
+
+
 def egress_findings(building, loads, limits, options=None):
     """Exits per storey, exit separation, travel distance, corridor and stair widths.
 
@@ -606,8 +665,8 @@ def egress_findings(building, loads, limits, options=None):
                     template=template, room=room, width_m=round(min_side(room), 2), minimum_m=width))
         stairs = [r for r in rooms if stair_room(r)]
         if stairs and len(storeys(building)) > 1:
-            per_occ = (0.0051 if options.get('voice_alarm') and sprinklered else 0.0076)
-            flight = max(1.118 if load >= 50 else 0.914, load * per_occ / len(stairs))
+            per_occ = (0.0051 if options.get('voice_alarm') and sprinklered else FLIGHT_PER_PERSON_M)
+            flight = max(flight_width(load), load * per_occ / len(stairs))
             needed = 2 * flight + 0.1
             for room in stairs:
                 if min_side(room) < needed - EPS:

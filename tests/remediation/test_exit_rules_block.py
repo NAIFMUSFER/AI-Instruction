@@ -380,6 +380,50 @@ class Warehouses(unittest.TestCase):
         self.assertEqual(WP.occupant_load(hall), 484, "150 x 150 m of storage at 46.5 m2 a person")
         print("PASS: the exits a hall needs follow its people (46.5 m2 a person in storage)")
 
+    def test_a_production_hall_is_counted_as_people_at_work_not_as_a_store(self):
+        """Audit of 25 Dec 2026: 1,200 m2 of production with one exit was approvable without a word.
+        The figure is the same table's, not yet confirmed: told, and never a new block."""
+        def factory(side, role="production"):
+            plan = one_hall_warehouse()
+            plan["meta"]["type"] = "factory"
+            plan["floors"]["ground"]["rooms"][0].update(role=role, rect=[2, 2, side, side])
+            return plan
+        def short(plan):
+            return next((f for f in WP.blocking_findings(plan) if f["code"] == "WAREHOUSE_EXITS_SHORT"), None)
+        hall = factory(35)
+        self.assertEqual(WP.occupant_load(hall["floors"]["ground"]["rooms"]), 132)
+        note = short(hall)
+        self.assertEqual(note["severity"], "advisory")
+        for words in ("132 شخصًا", "صالات الإنتاج", "فيلزمه مخرجان على الأقل"):
+            self.assertIn(words, note["message"])
+        self.assertIsNone(short(factory(35, "storage")), "a store of that size keeps one exit")
+        self.assertIsNone(short(factory(20)), "forty-three people leave by one door")
+        big = short(factory(50))
+        self.assertEqual(big["severity"], "error", "short even counted as a store: it blocked before and still does")
+        for word in ("meeting", "meeting_room"):
+            self.assertEqual(WP.occupant_load(factory(10, word)["floors"]["ground"]["rooms"]), 11, word)
+
+    def test_the_people_of_an_open_office_are_counted_under_every_word_for_an_office(self):
+        """A 600 m2 office beside a store with one exit: 70 people whichever word the designer used
+        for the office. Only the words counted before block; the others are told."""
+        def plan(role, kind):
+            model = one_hall_warehouse()
+            model["meta"]["type"] = kind
+            store = model["floors"]["ground"]["rooms"][0]
+            store.update(role="storage", rect=[2, 2, 30, 8])
+            model["floors"]["ground"]["rooms"].append(
+                {"id": "work", "name": "المكاتب", "role": role, "rect": [2, 10, 30, 20], "walls": "full"})
+            return model
+        for kind in ("factory", "warehouse"):
+            for role, severity in (("office", "error"), ("meeting", "error"), ("open_office", "advisory"),
+                                   ("staff_room", "advisory"), ("meeting_room", "advisory"), ("boardroom", "advisory")):
+                with self.subTest(kind=kind, role=role):
+                    model = plan(role, kind)
+                    self.assertEqual(WP.occupant_load(model["floors"]["ground"]["rooms"]), 70)
+                    note = next(f for f in WP.blocking_findings(model) if f["code"] == "WAREHOUSE_EXITS_SHORT")
+                    self.assertEqual(note["severity"], severity)
+                    self.assertEqual("فلا يمنع الاعتماد" in note["message"], severity == "advisory")
+
     def test_quick_generation_places_enough_exits_and_the_review_passes_them(self):
         for staff in (True, False):
             with self.subTest(staff_door=staff):

@@ -204,6 +204,26 @@ def _item(code, pack, severity, message, room_ref=None):
     return out
 
 
+def _same_finding(f):
+    """What a pack's finding is about, whatever its figures: its code, storey and room."""
+    ref = f.get("room_ref")
+    return (f.get("code"), f.get("template"), f.get("storey"), tuple(ref) if isinstance(ref, (list, tuple)) else None)
+
+
+def pack_options(pack, brief, city=None):
+    """What the pack is asked with, as far as the brief states it: a mosque's city, a school's
+    pupils. The designer is told the program counted from the same (acs_design_rules)."""
+    options = {}
+    if pack == "mosque" and city:
+        options["city"] = city
+    if pack == "school":
+        gender = _school_gender(brief)
+        if gender:
+            options["gender"] = gender
+        options.update(_school_counts(brief))
+    return options
+
+
 def _pack_findings(pack, model, brief, city):
     import acs_typology_common as C
     if pack == "healthcare":
@@ -214,16 +234,20 @@ def _pack_findings(pack, model, brief, city):
             blocking, advisory = HC.check(model, typology if typology in HC.TYPOLOGIES else "clinic")
     else:
         module = __import__(SPEC["pack_modules"][pack])
-        options = {}
-        if pack == "mosque" and city:
-            options["city"] = city
-        if pack == "school":
-            gender = _school_gender(brief)
-            if gender:
-                options["gender"] = gender
-            options.update(_school_counts(brief))
+        options = pack_options(pack, brief, city)
         with C.measured_clear(model):
             blocking, advisory = module.check(model, options)
+        blocking = [dict(f) for f in blocking]
+        if any(f.get("severity") == "error" for f in blocking):
+            # Audit of 25 Dec 2026: the packs read every word a room goes by. What stops a plan
+            # only since its «meeting» is counted as a meeting room is told, not blocked: plans
+            # already held keep their approval. Measured apart: a pack's renamed rooms keep
+            # their clear sizes by identity.
+            with C.measured_clear(model), C.own_words():
+                before = {_same_finding(f) for f in module.check(model, options)[0]}
+            for f in blocking:
+                if f.get("severity") == "error" and _same_finding(f) not in before:
+                    f["severity"] = "advisory"
     out = [_item(f.get("code"), pack, f.get("severity") or "advisory", f.get("message"), f.get("room_ref"))
            for f in list(blocking) + list(advisory) if isinstance(f, dict)]
     for item in out:
