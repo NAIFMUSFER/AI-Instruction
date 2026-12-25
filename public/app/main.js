@@ -57,6 +57,8 @@ import './ui/design-start.mjs';
 /* The member's model in the visitor's studio on this page (owner 2026-12-17, one engine);
    it loads no studio module itself: ui/local-studio-entry.mjs owns that route. Its panel's
    «مشروعي» (the project's review, versions, approval, edit, files and photo) comes first. */
+/* What is open in a part of the page that goes off screen is closed first. */
+import './ui/dialogs.mjs';
 import './ui/member-studio-panel.mjs';
 import './ui/member-studio.mjs';
 /* The failure card's words and FB-15's «needs repair» card, split out under the cap. */

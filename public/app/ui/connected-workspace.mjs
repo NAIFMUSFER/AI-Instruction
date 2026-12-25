@@ -20,6 +20,7 @@ import {journey} from '../core/journey.mjs';
 import {attachVoiceInput} from './voice-input.mjs';
 import {findingsLine,metricNames,notesCount,unavailableReasons} from './review-words.mjs';
 import {typeScope} from './type-scope.mjs';
+import {closeDialogsIn} from './dialogs.mjs';
 import {closeReport,ownerReport,showReport} from './design-report.mjs';
 import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows} from './not-done.mjs';
 import {createReferenceConsent} from './reference-consent.mjs';
@@ -671,7 +672,7 @@ function step(n,{record=false}={}) {
     planUpload.step2(uploaded);syncDesignerHint();
     syncDesignDone(uploaded);
   }
-  root.querySelectorAll('[data-step-panel]').forEach(p=>{p.hidden=Number(p.dataset.stepPanel)!==n;});
+  root.querySelectorAll('[data-step-panel]').forEach(p=>{const off=Number(p.dataset.stepPanel)!==n;if(off)closeDialogsIn(p);p.hidden=off;});
   root.querySelectorAll('[data-step]').forEach(b=>{if(Number(b.dataset.step)===n)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');});
   syncStepsDone();
   if(n!==4)clearViewer();else renders?.refresh();
@@ -680,6 +681,8 @@ function step(n,{record=false}={}) {
 // Audit A11Y-08/A11Y-09: a step the owner opens, or the skip link, takes the focus to the
 // step's first shown heading, so a screen reader says where it is.
 function stepHeading(n,scroll=false){const h=[...root.querySelectorAll('[data-step-panel="'+n+'"] h2')].find(h=>h.offsetParent);if(h){h.tabIndex=-1;h.focus({preventScroll:!scroll});}}
+// The project on the page is left (sign-out here or in another tab, another project, a deletion): nothing of it stays shown, open or running.
+function leaveWorkspace(){stopProgress();clearTimeout(pollTimer);revisionEpoch++;clearViewer();state=null;packet=null;closeDialogsIn(document.body);root.hidden=true;}
 // Audit UXAD-15: a step the owner opens drops the last step's note (an error stays).
 const leaveStep=n=>{if(n!==activeStep&&!$('cwStatus').classList.contains('bad'))status('');};
 function briefProgram() { return briefEditor.program(); }
@@ -2927,7 +2930,7 @@ function mount(){
   $('cwReviewToDesign').addEventListener('click',()=>{step(1,{record:true});$('cwBrief')?.focus?.();});
   $('cwQuickOptions').addEventListener('click',()=>{const b=$('cwQuickOptions');b.setAttribute('aria-expanded',String(b.getAttribute('aria-expanded')!=='true'));syncDesignDone($('cwStartMode').value==='upload');});
   $('cwCompare').addEventListener('click',()=>run(async()=>{const reference=$('cwCompareRevision').value;if(!reference||reference===state.revision_id)throw new Error('اختر نسخة مرجعية مختلفة للمقارنة.');const data=await api({action:'compare',reference_revision_id:reference,target_revision_id:state.revision_id},true);showComparison(data);status('المقارنة من النسختين المحفوظتين.');}));
-  $('cwLogout').addEventListener('click',()=>{designerFiles.clear();stopProgress();clearTimeout(pollTimer);revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;document.body.classList.remove('acs-connected');$('acsLogout')?.click();});
+  $('cwLogout').addEventListener('click',()=>{designerFiles.clear();leaveWorkspace();document.body.classList.remove('acs-connected');$('acsLogout')?.click();});
   $('cwNewProject').addEventListener('click',()=>{$('cwNewProjectForm').hidden=false;syncNewProjectWhy();$('cwProjectName').focus();});
   $('cwCancelProject').addEventListener('click',()=>{$('cwNewProjectForm').hidden=true;});
   // Audit 2026-11-29 (DB-01): a project, or the whole account, can be deleted.
@@ -2950,7 +2953,6 @@ function mount(){
     keepProject({id:projectId,name});
     status('تغيّر اسم المشروع إلى «'+name+'».');}));
   $('cwDeleteAccountWord').addEventListener('input',e=>{$('cwDeleteAccount').disabled=e.target.value.trim()!=='حذف';});
-  const leaveWorkspace=()=>{stopProgress();clearTimeout(pollTimer);revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;};
   $('cwDeleteProject').addEventListener('click',()=>run(async()=>{
     if(!$('cwDeleteProjectConfirm').checked)return;
     const s=await window.ACS_AUTH.freshSession();if(!s)throw new Error('انتهت جلسة الدخول. سجّل الدخول ثم أعد المحاولة؛ لم يُحذف شيء.');
@@ -2982,7 +2984,7 @@ function mount(){
     }
     download(JSON.stringify(copy,null,1),'ACS-نسخة-بياناتي-'+copy.exported_at.slice(0,10)+'.json','application/json');
     status('نُزّلت نسخة بياناتك: '+copy.projects.length+' مشروع.');}));
-  $('cwProject').addEventListener('change',()=>{revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;keepProject({id:$('cwProject').value});location.reload();});
+  $('cwProject').addEventListener('change',()=>{leaveWorkspace();keepProject({id:$('cwProject').value});location.reload();});
   $('cwNewProjectForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{const s=await window.ACS_AUTH.freshSession();const data=await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'create',name:$('cwProjectName').value},s.access_token);keepProject(data.projects[0]);location.reload();});});
 }
 // Owner 2026-12-09: «ابدأ بمثال» examples with a ready design (acs_ready_examples) open it
@@ -3084,12 +3086,8 @@ window.addEventListener('storage',event=>{
     status('بدأت مهمة لهذا المشروع من صفحة أخرى؛ نتابعها هنا أيضًا.');schedulePoll(0);
   }else if(pendingJob)pollNow();
 });
-window.addEventListener('storage',event=>{
-  if(event.key!=='acs_supabase_session_v1'||!root)return;
-  let nextUser=null;try{nextUser=JSON.parse(event.newValue||'null')?.user?.id;}catch(error){}
-  if(nextUser&&nextUser===window.ACS?.authSession?.user?.id)return;
-  revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;
-});
+// Signed out, expired, or another person signed in on another tab (boot/engine-guard.js).
+document.addEventListener('acs:session-over',()=>{if(root)leaveWorkspace();});
 document.addEventListener('acs:authenticated',()=>{start().catch(e=>{if(root)safeError(e);});});
 if(document.body.classList.contains('acs-entered'))start().catch(e=>{if(root)safeError(e);});
 

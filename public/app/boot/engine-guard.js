@@ -276,6 +276,9 @@
     if(window.ACS){delete window.ACS.authSession;delete window.ACS.project;window.ACS.projectId=null;}
     var workspace=byId("designWorkspace");
     if(workspace)workspace.hidden=true;
+    // The workspace stops following and closes its windows (ui/connected-workspace.mjs): one left
+    // open and modal behind the sign-in took every press of it.
+    document.dispatchEvent(new CustomEvent("acs:session-over"));
     document.body.classList.remove("acs-connected","acs-entered");
     var login=byId("login");
     if(login){login.setAttribute("role","main");login.classList.remove("acs-hidden");}

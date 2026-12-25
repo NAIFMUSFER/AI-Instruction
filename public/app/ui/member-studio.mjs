@@ -26,6 +26,7 @@
 // while it loaded, and a project he left the studio from in this visit stay on the steps, as
 // before. «الخطوات التفصيلية» in the bar is the way to them.
 import {createMemberPanel} from './member-studio-panel.mjs';
+import {closeDialogsIn} from './dialogs.mjs';
 import {confirmedChildBeds} from '../core/household.mjs';
 import {designOrigin,ownDraft,readyDraft} from './design-status.mjs';
 const $=id=>document.getElementById(id);
@@ -168,7 +169,9 @@ function show(view){
     opened++;lastFocus=document.activeElement;
     if(!landingNow)prefer(false);
     body.classList.add('acs-member-open');body.classList.remove('acs-connected');
-    const ws=$('designWorkspace');if(ws)ws.hidden=true;
+    const ws=$('designWorkspace');
+    // its own dialogs (the cost, the photo) stay on screen for the studio; one inside a step would not
+    if(ws){for(const part of ws.children)closeDialogsIn(part);ws.hidden=true;}
     // the phone's Back returns to the workspace too
     try{history.pushState({...(history.state||{}),acsStudio:true},'');}catch(e){}
   }

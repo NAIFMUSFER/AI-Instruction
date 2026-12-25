@@ -288,6 +288,8 @@ def build():
         ('public/app/ui/repair-record.mjs', 'initial-module'),
         # The designer's report on the page, in the owner's words.
         ('public/app/ui/design-report.mjs', 'initial-module'),
+        # What is open in a part of the page that goes off screen is closed first.
+        ('public/app/ui/dialogs.mjs', 'initial-module'),
         # The assumptions card and the notes the AI wrote in another language (D3-02).
         ('public/app/ui/assumption-notes.mjs', 'initial-module'),
         ('public/app/core/plan-review-packet.mjs', 'initial-module'),
