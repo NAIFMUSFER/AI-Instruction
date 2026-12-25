@@ -17,6 +17,9 @@ review says is reached only through a bathroom (acs_residential_access, ``via_we
 A room that is locked, has a bay or a cut corner, or belongs to another home is left as
 it is. A change is kept only when the room is then reached and no other room is newly
 cut off; the model given is never changed.
+
+``close_fall_door`` is the other way round: a door of an upper storey that opens onto a fall
+(acs_plot_rules.fall_findings) is taken away when the room keeps another door.
 """
 from __future__ import annotations
 
@@ -54,7 +57,7 @@ def _pairs(a, b):
     for side, back in access.OPPOSITE.items():
         line, _, _ = access.edge(a, side)
         other, _, _ = access.edge(b, back)
-        if abs(line - other) > access.EPS:
+        if not access.one_wall(line, other):
             continue
         mine = [(d, access._door_span(a, side, d)) for d in a.get('doors') or [] if d.get('edge') == side]
         theirs = [(d, access._door_span(b, back, d)) for d in b.get('doors') or [] if d.get('edge') == back]
@@ -199,6 +202,19 @@ def open_door(model, requirements=None, brief='', *, locked=(), disclose=False):
                      + ' بدل المرور بـ«' + _name(bath, 'الحمام') + '»'
                      + ('، وصار الحمام خاصًّا بها' if closed else '') + '.')
     return (current, notes) if notes else (model, [])
+
+
+def close_fall_door(model, requirements=None, brief='', *, locked=(), disclose=False):
+    """(model, notes): without its upper doors onto a fall, where no room is cut off by it."""
+    from acs_plot_rules import drop_fall_doors
+    candidate = copy.deepcopy(model)
+    told = lambda: {i.get('message') or i.get('code') for i in
+                    access.issues_as_drawn(candidate) + access.detail_issues(candidate)}
+    gone = drop_fall_doors(candidate, told, locked)
+    if not gone:
+        return model, []
+    names = dict.fromkeys(_name(r, 'الغرفة') for _, r in gone)
+    return candidate, ['أُزيل من «' + n + '» باب في دور علوي كان يفتح على الفراغ، ولها بابها الآخر.' for n in names]
 
 
 def _hall_door_point(bath, rooms):

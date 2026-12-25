@@ -163,13 +163,16 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(ws.head, locked.id)
         self.u.apply_notes.assert_called_once()
 
-    def test_verifier_does_not_claim_missing_opening_or_core_intent(self):
+    def test_verifier_leaves_nothing_open_without_a_word(self):
         m = model()
         del m['floors']['g']['rooms'][2]['core_id']   # the stair, its core left unstated
         with patch.dict(sys.modules, {'acs_validate': SimpleNamespace(review_building=lambda m: ([], {}, []), transcribed=lambda m: False)}):
             report = B.existing_geometry_verifier(m)
-        self.assertEqual(report['scopes']['topology'], 'NOT_VERIFIED')
-        self.assertEqual(report['scopes']['vertical_circulation'], 'NOT_VERIFIED')
+            drawn = B.existing_geometry_verifier(dict(m, meta={}))
+        self.assertNotIn('NOT_VERIFIED', report['scopes'].values())
+        self.assertEqual(report['scopes'], drawn['scopes'])
+        self.assertNotIn('VERTICAL_CORE_MISMATCH', [i['code'] for i in report['issues']], 'read by its place')
+        self.assertTrue(all(i['message'] for i in report['issues']))
 
     def test_verifier_includes_all_existing_findings(self):
         with patch.dict(sys.modules, {'acs_validate': SimpleNamespace(review_building=lambda m: (['original issue'], {}, []), transcribed=lambda m: False)}):
@@ -187,7 +190,7 @@ class BridgeTests(unittest.TestCase):
         with patch.dict(sys.modules, {'acs_validate': SimpleNamespace(review_building=lambda m: ([], {}, []), transcribed=lambda m: False)}):
             report = B.existing_geometry_verifier(m)
         self.assertEqual(report['scopes']['vertical_circulation'], 'FAIL')
-        self.assertEqual(report['issues'][0]['code'], 'VERTICAL_CORE_MISMATCH')
+        self.assertEqual([i['code'] for i in report['issues']], ['NO_EXTERIOR_DOOR', 'VERTICAL_CORE_MISMATCH'])
 
     def shafts(self, *storeys, roof=False):
         """The core note of a building whose storeys, lowest first, hold these cores (id: x)."""
@@ -200,7 +203,9 @@ class BridgeTests(unittest.TestCase):
                  'rect': [x, 0, 2.5, 4], 'doors': [], 'windows': []} for key, (name, x) in cores.items()]}
         if roof:
             m['levels'].append({'index': len(storeys) - 1, 'template': 's0', 'kind': 'roof'})
-        with patch.dict(sys.modules, {'acs_validate': SimpleNamespace(review_building=lambda m: ([], {}, []), transcribed=lambda m: False)}):
+        # The stairs and lifts alone: these storeys have no doors, which is a finding of its own.
+        with patch.dict(sys.modules, {'acs_validate': SimpleNamespace(review_building=lambda m: ([], {}, []), transcribed=lambda m: False)}), \
+                patch('acs_residential_access.issues_as_drawn', return_value=[]):
             report = B.existing_geometry_verifier(m)
         notes = [i['message'] for i in report['issues'] if i['code'] == 'VERTICAL_CORE_MISMATCH']
         self.assertEqual(report['scopes']['vertical_circulation'], 'FAIL' if notes else 'PASS')
@@ -222,7 +227,8 @@ class BridgeTests(unittest.TestCase):
         self.assertIn('«مصعد السيارات» في الدور الأرضي ليس فوق موضعه في القبو', moved)
         self.assertEqual(self.shafts(stair | cars, stair, stair | cars),
                          '«مصعد السيارات» يمرّ خلال الدور الأرضي ولا يظهر فيه. ارسمه في موضعه نفسه في كل دور يمرّ به.')
-        self.assertEqual(self.shafts(stair, stair | cars, stair), '«مصعد السيارات» مرسوم في الدور الأرضي وحده، فلا يصل إلى دور آخر.')
+        self.assertEqual(self.shafts(stair, stair | cars, stair), '«مصعد السيارات» مرسوم في الدور الأرضي وحده، فلا يصل إلى دور آخر. '
+                         'ارسمه في موضعه نفسه في الدور الذي يصل إليه، أو احذفه.')
         other = {'st2': ('درج آخر', 9)}
         self.assertIn('لا يصل درج بين الدور الأرضي والدور الأول.', self.shafts(stair, stair, other, other))
 

@@ -26,12 +26,26 @@ def base_model(edge='N', levels=None, two_cores=False):
             'floors': {'shared': {'rooms': rooms}}}
 
 
-def canonical_fixture(**kwargs):
+def canonical_fixture(original=None, **kwargs):
     from acs_stairs import with_default_stairs
-    original = base_model(**kwargs)
+    original = original or base_model(**kwargs)
     model, report, reason = with_default_stairs(original)
     assert reason is None and report['generated_connections'] > 0, (reason, report)
     assert report['physical_traversal'] == 'NOT_VERIFIED'
+    return model
+
+
+def whole_building():
+    """base_model() as a building the review approves: the core stands 2 m back, and upstairs its
+    door opens onto a balcony (repeated on the bare upper storey, it opened onto a fall)."""
+    model = base_model()
+    model['site']['d'] = 7
+    stair = model['floors']['shared']['rooms'][0]
+    stair['rect'] = [0, 2, 5, 5]
+    balcony = {'id': 'balcony', 'name': 'شرفة', 'role': 'balcony', 'rect': [0, 0, 5, 2], 'walls': 'none',
+               'doors': [], 'windows': [], 'points': [], 'objects': []}
+    model['floors']['upper'] = {'rooms': [copy.deepcopy(stair), balcony]}
+    model['levels'][1]['template'] = 'upper'
     return model
 
 
@@ -40,11 +54,11 @@ def approved_fixture(output):
     from acs_plan_bridge import existing_geometry_verifier
     from tools.acs_plan_handoff import compile_approved_baseline, verify_compiled_artifact
     output = Path(output); output.mkdir(parents=True, exist_ok=True)
-    model = canonical_fixture()
+    model = canonical_fixture(whole_building())
     workspace = PlanLockWorkspace(existing_geometry_verifier)
-    rev = workspace.propose(model, brief='Synthetic two-level stair core with 50 m² total room area.',
-                            requirements=[{'id': 'area', 'metric': 'building_target_area_m2',
-                                           'expected': 50, 'source': 'requested', 'evidence': '50'}],
+    rev = workspace.propose(model, brief='Synthetic stair core on 2 storeys.',
+                            requirements=[{'id': 'levels', 'metric': 'level_count',
+                                           'expected': 2, 'source': 'requested', 'evidence': '2 storeys'}],
                             expected_head=None, note='Synthetic stairs QA; no provider call')
     review = workspace.review(rev.id)
     assert review['can_approve'], review

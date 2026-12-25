@@ -75,7 +75,7 @@ _OUTBOUND = frozenset({'shipping', 'dispatch', 'outbound'})
 _INDUSTRIAL = frozenset({'warehouse', 'industrial', 'factory', 'logistics', 'مستودع'})
 EDGES = ('N', 'E', 'S', 'W')
 SIDE_AR = {'N': 'الشمالية', 'S': 'الجنوبية', 'E': 'الشرقية', 'W': 'الغربية'}
-PROBE = 0.05                # metres outside an edge to look for a neighbouring room
+PIECE_M = 0.05              # two rooms overlapping by less than this only touch
 SLOT_M = 0.9                # a strip between two rooms narrower than a person's way: a gap in the drawing
 SMALL_BUILDING = 0.1        # a building apart, below this share of the main one: a gatehouse, a pump room
 FORKLIFT_ROOM_M = 5.0       # least side of a hall whose size the plan may change freely
@@ -142,11 +142,12 @@ def measured(model):
 
 
 def ground_template(model):
-    """Template of the lowest occupied level, or None."""
+    """Template of the storey entered from the street, or None."""
+    from acs_residential_access import street_level
     levels = [lv for lv in model.get('levels') or []
               if isinstance(lv, dict) and lv.get('kind') != 'roof' and type(lv.get('index')) is int
               and isinstance(lv.get('template'), str) and lv['template'] in (model.get('floors') or {})]
-    return min(levels, key=lambda lv: lv['index'])['template'] if levels else None
+    return (street_level(levels) or {}).get('template')
 
 
 def _rooms(model, template):
@@ -156,39 +157,16 @@ def _rooms(model, template):
 
 
 def exterior_runs(room, others, edge):
-    """Stretches of one edge with no neighbouring room just outside it.
+    """Stretches of one edge with room for a person outside it (acs_residential_access.exterior_runs:
+    a slit between two rooms is no frontage).
 
     Returned as (lo, hi) offsets from the edge's low end (x for N/S, z for E/W),
     the same measure a dock or door ``offset`` uses.
     """
-    x, z, w, d = _rect(room)
-    if edge in ('N', 'S'):
-        probe, span, lo0 = (z - PROBE if edge == 'N' else z + d + PROBE), w, x
-    else:
-        probe, span, lo0 = (x - PROBE if edge == 'W' else x + w + PROBE), d, z
-    covered = []
-    for other in others:
-        if other is room:
-            continue
-        o = _rect(other)
-        if o is None:
-            continue
-        ox, oz, ow, od = o
-        if edge in ('N', 'S'):
-            if oz < probe < oz + od:
-                covered.append((ox - lo0, ox + ow - lo0))
-        elif ox < probe < ox + ow:
-            covered.append((oz - lo0, oz + od - lo0))
-    runs, cursor = [], 0.0
-    for a, b in sorted(covered):
-        if a > cursor:
-            runs.append((cursor, min(a, span)))
-        cursor = max(cursor, b)
-        if cursor >= span:
-            break
-    if cursor < span:
-        runs.append((cursor, span))
-    return [(round(a, 6), round(b, 6)) for a, b in runs if b - a >= MIN_RUN]
+    import acs_residential_access as RA
+    start = RA.edge(room, edge)[1]
+    runs = RA.exterior_runs(room, [o for o in others if o is room or _rect(o) is not None], edge, True)
+    return [(round(a - start, 6), round(b - start, 6)) for a, b in runs if b - a >= MIN_RUN - 1e-9]
 
 
 def _longest_run(room, others, edge):
@@ -631,7 +609,7 @@ def _buildings(building):
     for template, room in every:
         rect = _rect(room)
         near = [g for g in out if any(
-            _apart(rect, _rect(r)) < (SLOT_M - 1e-6 if t == template else -PROBE) for t, r in g)]
+            _apart(rect, _rect(r)) < (SLOT_M - 1e-6 if t == template else -PIECE_M) for t, r in g)]
         out = [g for g in out if not any(g is n for n in near)] + [sum(near, []) + [(template, room)]]
     size = lambda g: sum(_rect(r)[2] * _rect(r)[3] for _, r in g)
     return [[r for _, r in g] for g in sorted(out, key=lambda g: -size(g))]
@@ -658,7 +636,7 @@ def overlaid(building):
     out = 0
     for template in building.get('floors') or {}:
         rects = [_rect(r) for r in _rooms(building, template)]
-        out += sum(_apart(a, b) < -PROBE for i, a in enumerate(rects) for b in rects[i + 1:])
+        out += sum(_apart(a, b) < -PIECE_M for i, a in enumerate(rects) for b in rects[i + 1:])
     return out
 
 
@@ -1362,10 +1340,12 @@ def is_vehicle_door(door):
 
 
 def _outside_doors(rooms):
-    """[(room, door)] of one storey's doors with no indoor room across."""
-    return [(room, door) for room in rooms for door in room.get('doors') or []
-            if isinstance(door, dict) and door.get('edge') in EDGES and _num(door.get('offset'))
-            and any(a - 1e-6 <= door['offset'] <= b + 1e-6 for a, b in _outside_runs(room, rooms, door['edge']))]
+    """[(room, door)] of one storey's doors that open whole onto the outside
+    (acs_residential_access.outside_doors, the review's own reading)."""
+    import acs_residential_access as RA
+    rooms = [r for r in rooms if _rect(r) is not None]
+    outside = RA._walked_into(rooms)
+    return [(room, door) for room in rooms for door in RA.outside_doors(room, rooms, outside) if _num(door.get('offset'))]
 
 
 def outside_vehicle_doors(rooms):
@@ -1374,8 +1354,8 @@ def outside_vehicle_doors(rooms):
 
 
 def personnel_exits_of(rooms):
-    """[(room, door)]: the doors of one storey's rooms a person leaves the building by,
-    narrower than a vehicle door, of no vehicle kind, with no indoor room across."""
+    """[(room, door)]: the doors of one storey's rooms a person leaves the building by: open whole
+    onto the outside, narrower than a vehicle door, of no vehicle kind."""
     return [(room, door) for room, door in _outside_doors(rooms) if not is_vehicle_door(door)]
 
 

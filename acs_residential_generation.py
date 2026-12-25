@@ -361,10 +361,17 @@ def _numeric_rect(rect):
 
 
 def _storey_templates(building):
-    """Distinct templates from the ground storey up."""
+    """Distinct templates from the lowest storey up."""
     levels = [l for l in building.get('levels', []) if isinstance(l, dict)]
     levels.sort(key=lambda l: l['index'] if type(l.get('index')) is int else 0)
     return list(dict.fromkeys(l.get('template') for l in levels))
+
+
+def _ground_template(building):
+    """The layout of the storey entered from the street, never the basement under it
+    (acs_plot_rules._from_street), or None."""
+    from acs_plot_rules import _from_street
+    return next((l['template'] for l in _from_street(building)), None)
 
 
 def _core_rooms(building, template):
@@ -583,10 +590,10 @@ PORCH_MIN_M2 = 1.5
 def _support_porches(building, unsupported):
     """A copy with covered porches under first-storey rooms over open ground, or None.
 
-    Only the lowest occupied storey gets porches, and only when its template is
+    Only the storey entered from the street gets porches, and only when its template is
     used by that storey alone (a shared template would repeat them upstairs)."""
-    from acs_plot_rules import _occupied
-    levels = _occupied(building)
+    from acs_plot_rules import _from_street
+    levels = _from_street(building)
     if len(levels) < 2:
         return None
     ground = levels[0]['template']
@@ -699,9 +706,9 @@ def _stacked_supports(building, unsupported):
     Each storey that gets a room must use its template alone (a shared
     template would repeat it). The N-1 support is kept only beside a room of
     N-1 it can be entered from; the storeys below are filled where open."""
-    from acs_plot_rules import _occupied
+    from acs_plot_rules import _from_street
     from acs_residential_access import wall_less
-    levels = _occupied(building)
+    levels = _from_street(building)
     if len(levels) < 3:
         return []
     position = {l['template']: n for n, l in enumerate(levels)}
@@ -769,9 +776,9 @@ def _stacked_supports(building, unsupported):
 def _with_supports(building, chains):
     """A copy of ``building`` with the chains' rooms added and disclosed in Arabic."""
     from acs_floor_program import floor_name
-    from acs_plot_rules import _occupied
+    from acs_plot_rules import _from_street
     value = json.loads(canonical(building))
-    position = {l['template']: n for n, l in enumerate(_occupied(value))}
+    position = {l['template']: n for n, l in enumerate(_from_street(value))}
     count = {}
     for chain in chains:
         for template, room in chain:
@@ -1006,7 +1013,8 @@ def _snap_stairs(building):
     meta = candidate.setdefault('meta', {})
     if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
         from acs_plan_voids import _floors
-        meta['assumptions'].append('نُقل الدرج في ' + _floors(candidate, moved) + ' ليقف فوق درج الدور الأرضي،'
+        meta['assumptions'].append('نُقل الدرج في ' + _floors(candidate, moved) + ' ليقف فوق درج '
+                                   + _floors(candidate, templates[:1]) + '،'
                                    ' ومقاسه كما هو. راجعه مع المعماري.')
     return candidate, moved
 
@@ -2082,13 +2090,12 @@ def _exterior_runs(room, rooms, side):
 
 def _entrance_rooms(building, dwelling):
     """(ground template, its rooms, the rooms the building is entered through): the common
-    entrance or lobby of the lowest occupied storey, as the access check reads them."""
+    entrance or lobby of the storey entered from the street, as the access check reads them."""
     import acs_plot_rules as P
     from acs_residential_access import SINGLE_DWELLING, scoped
-    levels = P._occupied(building)
-    if not levels or not scoped(building):
+    ground = _ground_template(building)
+    if ground is None or not scoped(building):
         return None, [], []
-    ground = levels[0]['template']
     rooms = [r for r in P._rooms(building, ground) if isinstance(r.get('id'), str)]
     single = dwelling == SINGLE_DWELLING
     declared = sorted((r for r in rooms if (single or not r.get('unit_id')) and r.get('role') in ('entrance', 'lobby')),
@@ -2436,10 +2443,9 @@ def _guest_doors(building, brief, plot, dwelling):
         rules = {'zoning_requested': P.zoning_requested(brief), 'dwelling': P.VILLA}
     else:
         return False
-    levels = P._occupied(building)
-    if not levels:
+    ground = _ground_template(building)
+    if ground is None:
         return False
-    ground = levels[0]['template']
     def zoning():
         hard, soft = [], []
         P._zoning(building, rules, hard, soft)
@@ -2747,47 +2753,32 @@ def _single_doors(building):
     return removed
 
 
-def _void_doors(building, plot, dwelling):
+def _void_doors(building, plot, dwelling, split=True):
     """Take away an upper storey's door that opens onto the air, for free.
 
     Live (job 1a4ee46b): an upper living room came back with its door to the kitchen
     1.8 m along the wall from the kitchen's own, past the kitchen's corner, so it
     opened onto nothing three metres up. The review blocks such a door, and the
-    request that was to correct it rewrote thirteen rooms. A door the plot rules
-    name (PLOT_UPPER_EXTERIOR_DOOR) is removed when its room is still reached
-    without it and nothing else becomes a finding; the plan's assumptions say so.
-    A room whose only door it is stays as it came. Returns the doors removed."""
-    if plot is None:
-        return 0
+    request that was to correct it rewrote thirteen rooms. Such a door
+    (acs_plot_rules.upper_doors) is removed, with plot rules or without, when its room is
+    still reached without it and nothing else becomes a finding; the plan's assumptions
+    say so. A room whose only door it is stays as it came. Where the storeys share the street
+    storey's layout, the upper ones get a copy of it without the street door; without
+    ``split`` that waits. Returns the doors removed."""
     import acs_plot_rules as P
     from acs_residential_access import detail_issues
 
-    def void():
-        return [tuple(i['room_ref']) for i in P.opening_findings(building, plot)
-                if i.get('code') == 'PLOT_UPPER_EXTERIOR_DOOR' and i.get('room_ref')]
-
     def others():
         return ({i.get('message') or i.get('code') for i in detail_issues(building, dwelling)}
-                | {i.get('message') for i in P.opening_findings(building, plot)})
+                | {i.get('message') for i in (P.opening_findings(building, plot) if plot is not None else [])})
 
-    removed = []
-    for template, rid in sorted(set(void())):
-        room = next((r for r in building['floors'][template]['rooms']
-                     if isinstance(r, dict) and r.get('id') == rid), None)
-        if room is None:
-            continue
-        for door in list(room.get('doors') or []):
-            count, before = len(void()), others()
-            index = room['doors'].index(door)
-            del room['doors'][index]
-            if len(void()) < count and others() <= before:
-                removed.append('«' + str(room.get('name') or rid).strip()[:40] + '»')
-            else:
-                room['doors'].insert(index, door)
+    removed = P.drop_fall_doors(building, others, split=split)
     if removed:
         meta = building.setdefault('meta', {})
         if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
-            meta['assumptions'].append('حُذف باب في دور علوي كان يفتح على الفراغ من ' + '، و'.join(removed)
+            meta['assumptions'].append('حُذف باب في دور علوي كان يفتح على الفراغ من '
+                                       + '، و'.join(dict.fromkeys('«' + str(r.get('name') or r.get('id')).strip()[:40] + '»'
+                                                                  for _, r in removed))
                                        + '؛ للغرفة مدخلها الآخر.')
     return len(removed)
 
@@ -2844,7 +2835,7 @@ def _reach_doors(building, plot, dwelling):
     if not scoped(building):
         return False
     single = (dwelling or dwelling_kind(building)) == SINGLE_DWELLING
-    ground = _storey_templates(building)[0] if single and building.get('levels') else None
+    ground = _ground_template(building) if single else None
 
     def others():
         # A room reached at last may stand behind a bathroom, the kitchen or a bedroom of its
@@ -3725,10 +3716,9 @@ def _support_doors(building, plot, dwelling):
     Mutates ``building`` like the openings stage; True when a door was added."""
     import acs_plot_rules as P
     from acs_residential_access import PORCH_ROLES, issues, detail_issues, wall_less
-    levels = P._occupied(building)
-    if len(levels) < 2:
+    if len(P._occupied(building)) < 2:
         return False
-    ground = levels[0]['template']
+    ground = _ground_template(building)
     def cut_off():
         return {tuple(i['room_ref']) for i in issues(building, doors=True, dwelling=dwelling)
                 if i.get('room_ref') and i['room_ref'][0] != ground}
@@ -3923,9 +3913,10 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     # was given at the same place goes; a doorway drawn in one of its two rooms only is
     # drawn in the other where that lets someone in; a room still cut off is opened
     # onto the circulation of its own flat that it touches; an upper storey's
-    # door that opens onto the air goes when its room has another way in.
+    # door that opens onto the air goes when its room has another way in. Storeys that share
+    # one layout keep sharing it until the corrective call is over: one request corrects both.
     if (_single_doors(building) | _twin_doors(building, dwelling) | _reach_doors(building, plot, dwelling)
-            | _void_doors(building, plot, dwelling)):
+            | _void_doors(building, plot, dwelling, split=False)):
         checkpoint()
     # Free: a bedroom door a little too close to the flat's door slides along
     # its own wall when the wall has room for it.
@@ -3938,8 +3929,7 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     if _fit_generated_windows(building, plot, brief):
         checkpoint()
     if dwelling == SINGLE_DWELLING:
-        ground = next(iter(_storey_templates(building)), None)
-        rooms = building['floors'].get(ground, {}).get('rooms', [])
+        rooms = building['floors'].get(_ground_template(building), {}).get('rooms', [])
         if rooms and not any(r.get('role') in ('entrance', 'lobby') for r in rooms):
             notes = building.setdefault('meta', {}).setdefault('assumptions', [])
             note = 'أضف بهو مدخل للعائلة على واجهة خارجية واربطه بممر غرف النوم. باب المجلس الخارجي وحده لا يكفي للوصول إلى الغرف.'
@@ -3962,7 +3952,12 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
         # external door) get the same corrective call but never fail the
         # job: whatever remains is a blocking finding in the review.
         extra=[i for i in every if review_only(i) and tuple(i['room_ref']) not in by_edges]
-        extra+=P.opening_findings(building,plot) if plot is not None else []
+        if plot is not None:
+            # An upper door the free split below takes away is nobody's to correct for money.
+            split=copy.deepcopy(building); _void_doors(split,plot,dwelling)
+            left={i['message'] for i in P.fall_findings(split)}
+            falls={i['message'] for i in P.fall_findings(building)}-left
+            extra+=[i for i in P.opening_findings(building,plot) if i['message'] not in falls]
         affected={i['room_ref'][0] for i in findings+extra if i.get('room_ref')}
         if any(not i.get('room_ref') for i in findings):
             affected=set()  # Legacy findings may span any template.
@@ -4003,6 +3998,11 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
         if (dwelling == SINGLE_DWELLING or Q.chosen_option(brief) is not None
                 and Q.applies(building, brief, requirements)) and _free_windows(building, plot):
             checkpoint()
+    # Free, once no request is left to correct a shared layout: the storeys above lose the
+    # street door that opens there onto a fall.
+    if _void_doors(building, plot, dwelling):
+        checkpoint()
+    if scoped(building):
         # keep_unresolved: every room already has its openings, so the paid plan
         # is kept as a draft; what remains is a blocking finding in the review.
         if not keep_unresolved and hard(detail_issues(building,dwelling)):

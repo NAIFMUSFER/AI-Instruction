@@ -149,6 +149,52 @@ class VillaGeneration(unittest.TestCase):
         self.assertEqual([c[0] for c in provider.calls], ['detail', 'detail'])
 
 
+class VillaWithBasement(unittest.TestCase):
+    """2026-12-25: a basement (-1) listed before the ground took the ground's place. On land with
+    a chosen street the villa was refused, or its street doors were removed, with a note asking
+    for an entrance lobby it already had."""
+
+    def made(self, basement, first=True):
+        livable = fixture('villa_livable')
+        model = json.loads(json.dumps(livable['model']))
+        building = building_of(model)
+        if basement:
+            stair = next(r for r in model['floors']['ground']['rooms'] if r['role'] == 'stairs')
+            x, z, w, d = stair['rect']
+            door = lambda edge, offset: {'id': edge + str(offset), 'edge': edge, 'offset': offset, 'width': 1.0, 'height': 2.1}
+            rooms = [dict(json.loads(json.dumps(stair)), id='stairs_b', name='درج القبو', doors=[door('W', 1)], windows=[]),
+                     {'id': 'b_hall', 'name': 'ممر القبو', 'role': 'corridor', 'rect': [5.5, z, x - 5.5, d], 'walls': 'all',
+                      'doors': [door('E', 1), door('N', 2)], 'windows': [], 'points': []},
+                     {'id': 'b_store', 'name': 'مستودع القبو', 'role': 'storage', 'rect': [5.5, z - 4, x - 5.5, 4], 'walls': 'all',
+                      'doors': [door('S', 2)], 'windows': [], 'points': []}]
+            model['floors']['basement'] = {'rooms': rooms}
+            building['floors']['basement'] = {'rooms': [{k: r[k] for k in ('id', 'name', 'role', 'rect', 'walls', 'core_id') if k in r}
+                                                        for r in rooms]}
+            level = {'id': 'B1', 'index': -1, 'template': 'basement', 'name': 'القبو', 'kind': 'basement'}
+            building['levels'].insert(0 if first else 2, level)
+        brief = livable['brief'] + (' وقبو فيه مستودع' if basement else '')
+        provider = Provider(model)
+        with patch.object(U, 'call_llm', side_effect=provider), patch.object(S, 'plot_rules', side_effect=as_planned):
+            out = S.generate_plan_candidate(brief, livable['requirements'], 'B', 12, plot=PLOT,
+                                            resume={'kind': 'layout', 'building': building})['building']
+        return out, review(out, brief, livable['requirements']), [c[0] for c in provider.calls]
+
+    def test_its_ground_storey_keeps_its_doors_on_the_street(self):
+        def street(b):
+            return {r['id']: sorted((d['edge'], round(d['offset'], 2)) for d in r['doors'])
+                    for r in b['floors']['ground']['rooms'] if r['role'] in ('entrance', 'lobby', 'majlis')}
+        plain, _, calls = self.made(False)
+        self.assertEqual(calls, ['detail'] * 2)
+        for first in (True, False):
+            with self.subTest(basement_listed_first=first):
+                out, seen, calls = self.made(True, first)
+                self.assertEqual(calls, ['detail'] * 3)                 # one a storey: no paid repair
+                self.assertEqual(sorted(lv['index'] for lv in out['levels']), [-1, 0, 1])
+                self.assertEqual(street(out), street(plain))
+                self.assertFalse([a for a in out['meta']['assumptions'] if 'بهو مدخل' in a])
+                self.assertTrue(seen['can_approve'], [(i['code'], i['message']) for i in seen['issues']][:4])
+
+
 class StairRoomLength(unittest.TestCase):
     """Live re-verify 2026-12-09 (N9): the villa's stair room was 3.80 m clear at a 3.6 m
     storey height, so the drafted stair left a 0.16 m floor landing and the review refused

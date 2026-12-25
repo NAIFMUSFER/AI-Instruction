@@ -106,6 +106,7 @@ export const APARTMENT_ISSUE_NAMES = Object.freeze({
   APT_LIFT_MISSING: 'مبنى من أربعة أدوار فأكثر بلا مصعد',
   APT_OPTION_LIVING_SMALL: 'الصالة أصغر مما يعد به خيار «صالة أوسع»',
   APT_DOOR_NARROW: 'باب أضيق من العرض المعتاد لغرفته',
+  APT_FLATS_CONNECTED: 'باب بين شقتين مختلفتين',
   // Owner journey 2026-11-30: the maid room's narrowness note read «ملاحظة تحتاج المراجعة»
   // (acs_residential_access codes had no title). B13: the same code now also covers a
   // room below its minimum area (اشتراطات المباني السكنية، البند 4-1-5).

@@ -100,7 +100,7 @@ class PlanReviewTests(unittest.TestCase):
         receipt = self.approve()
         original = self.ws.handoff(self.rev.id)
         changed = model()
-        changed['floors']['g']['rooms'][0]['rect'][2] = 3
+        changed['floors']['g']['rooms'][0]['rect'][3] = 3     # narrower, still against the hall its door opens to
         new = self.propose(changed)
         self.assertEqual(self.ws.baseline, receipt.revision_id)
         self.assertEqual(self.ws.handoff(self.rev.id), original)

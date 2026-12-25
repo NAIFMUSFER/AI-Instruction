@@ -1,0 +1,425 @@
+# -*- coding: utf-8 -*-
+"""How a person comes into a building, and doors onto a fall (audit of 25 December 2026).
+
+Until then only a plan with flats, or one read from a file, was asked for an entrance: a villa,
+an office or a clinic with no outside door was approved. A court walled all round, the slit
+between two rooms and a loading dock counted as the outside. A bedroom door three metres up,
+onto nothing, passed on every plan that carried no plot rules. One rule now for every building:
+acs_residential_access.ways_in and acs_plot_rules.fall_findings. Synthetic buildings only; no
+provider call.
+"""
+import copy
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT), str(ROOT / 'tests' / 'remediation')]
+
+import acs_plan_integrity as PI                                                     # noqa: E402
+import acs_plot_rules as P                                                          # noqa: E402
+import acs_residential_access as A                                                  # noqa: E402
+import acs_self_heal as SH                                                          # noqa: E402
+import warehouse_planning as W                                                      # noqa: E402
+from review_plans import (building, codes, door, flats, house, messages,      # noqa: E402
+                          review, room, rooms, window, with_basement)
+
+WAY, FALL, GAP = 'NO_EXTERIOR_DOOR', 'PLOT_UPPER_EXTERIOR_DOOR', 'DOOR_OPENS_ONTO_GAP'
+
+
+def shut(model, template='ground'):
+    """The plan with no door of its street storey onto the outside."""
+    out = copy.deepcopy(model)
+    every = out['floors'][template]['rooms']
+    for r in every:
+        out_doors = A.outside_doors(r, every)
+        r['doors'] = [d for d in r.get('doors') or [] if not any(d is o for o in out_doors)]
+    return out
+
+
+def told(model, code=WAY):
+    return [i for i in review(model)['issues'] if i['code'] == code]
+
+
+class AWayIn(unittest.TestCase):
+    """One rule for every building type, and the note says where the door goes."""
+
+    def test_a_building_of_any_type_with_no_outside_door_is_stopped(self):
+        for kind in ('villa', 'office', 'clinic', 'school', 'retail', 'restaurant'):
+            with self.subTest(kind=kind):
+                model = shut(house())
+                model['meta']['type'] = kind
+                self.assertEqual(len(told(model)), 1)
+                self.assertFalse(review(model)['can_approve'])
+        self.assertEqual(codes(review(house())), [])
+
+    def test_flats_are_held_to_the_same_rule(self):
+        self.assertEqual(codes(review(flats())), [])
+        report = review(shut(flats()))
+        self.assertFalse(report['can_approve'])
+        self.assertTrue(any('الخارج' in text or 'خارجي' in text for text in messages(report)), messages(report))
+
+    def test_the_note_names_the_storey_the_hall_and_its_outside_wall(self):
+        found = told(shut(house()))
+        self.assertEqual([i['room_ref'] for i in found], [['ground', 'hall']])
+        for words in ('الدور الأرضي', '«المدخل»', 'الشمالي', 'أضف باب المدخل'):
+            self.assertIn(words, found[0]['message'])
+        self.assertNotRegex(found[0]['message'], r'[A-Za-z]')
+
+    def test_it_is_told_once_and_not_for_every_room_behind_it(self):
+        report = review(shut(house()))
+        self.assertEqual(codes(report), [WAY])
+
+    def test_with_no_hall_it_names_a_room_visitors_enter(self):
+        model = shut(house())
+        for r in model['floors']['ground']['rooms']:
+            if r['id'] == 'hall':
+                r.update(role='storage', name='المخزن')
+        found = told(model)
+        self.assertEqual([i['room_ref'] for i in found], [['ground', 'living']])
+
+    def test_a_house_whose_rooms_open_only_onto_a_closed_court_is_told_which_wall_takes_the_gate(self):
+        for role in ('courtyard', 'garden', 'terrace', 'patio', 'yard'):
+            for walls in (None, ['N', 'S', 'E', 'W']):
+                with self.subTest(role=role, walls=walls):
+                    model = shut(house())
+                    court = room('out', role, [12, 0, 5, 9], dict(door('W', 2), id='c'), name='الحوش')
+                    court.pop('walls', None)
+                    if walls:
+                        court['walls'] = list(walls)
+                    model['floors']['ground']['rooms'].append(court)
+                    found = told(model)
+                    self.assertEqual([i['room_ref'] for i in found], [['ground', 'out']])
+                    for words in ('الدور الأرضي', '«الحوش»', 'بوابة', 'جدارها'):
+                        self.assertIn(words, found[0]['message'])
+                    court['doors'].append(dict(door('E', 4, 1.2), id='gate'))
+                    self.assertEqual(told(model), [])
+
+    def test_a_court_with_an_open_side_is_the_outside(self):
+        for walls in ('none', ['N', 'S', 'W']):
+            with self.subTest(walls=walls):
+                model = shut(house())
+                model['floors']['ground']['rooms'].append(
+                    room('out', 'courtyard', [12, 0, 5, 9], dict(door('W', 2), id='c'), name='الحوش', walls=walls))
+                rooms(model, 'ground')['kitchen']['doors'].append(dict(door('E', 2), id='k'))
+                self.assertEqual(told(model), [])
+
+    def test_a_gate_between_two_walled_open_spaces_lets_in(self):
+        """From the street through the garden's gate, on to the court, and into the house."""
+        model = shut(house())
+        garden = room('garden', 'garden', [12, 0, 5, 4], dict(door('E', 2, 1.2), id='street'), name='الحديقة')
+        court = room('court', 'courtyard', [12, 4, 5, 5], dict(door('N', 2, 1.2), id='between'), name='الحوش')
+        model['floors']['ground']['rooms'] += [garden, court]
+        rooms(model, 'ground')['kitchen']['doors'].append(dict(door('E', 2), id='k'))
+        court['doors'].append(dict(door('W', 2, 1.0), id='b'))
+        self.assertEqual(told(model), [])
+        # The street gate alone gone, both are shut, and one of them is named.
+        garden['doors'] = []
+        rooms(model, 'ground')['kitchen']['doors'].pop()
+        self.assertEqual([i['room_ref'][1] in ('garden', 'court') for i in told(model)], [True])
+
+    def test_the_slit_between_two_rooms_is_not_the_outside(self):
+        """review1#1: a door onto a gap of 0.3 m between two rooms made its room «entered»."""
+        for gap, out in ((0.3, False), (0.45, False), (0.5, True), (1.2, True)):
+            with self.subTest(gap=gap):
+                model = shut(house())
+                model['floors']['ground']['rooms'].append(room('store', 'storage', [12 + gap, 0, 3, 9], name='المخزن'))
+                kitchen = rooms(model, 'ground')['kitchen']
+                kitchen['doors'].append(dict(door('E', 2), id='slit'))
+                every = model['floors']['ground']['rooms']
+                self.assertEqual(A.opens_outside(kitchen, every), out)
+                self.assertEqual('kitchen' in A.ways_in(every), out)
+                self.assertEqual(WAY in codes(review(model)), not out)
+
+    def test_a_door_half_onto_the_outside_is_not_a_whole_way_in(self):
+        """The half of it against the neighbour's wall does not open."""
+        model = shut(house())
+        model['floors']['ground']['rooms'].append(room('store', 'storage', [12, 0, 3, 2.2], name='المخزن'))
+        kitchen = rooms(model, 'ground')['kitchen']
+        kitchen['doors'].append(dict(door('E', 2.2), id='half'))
+        self.assertFalse(A.opens_outside(kitchen, model['floors']['ground']['rooms']))
+        kitchen['doors'][-1]['offset'] = 2.8
+        self.assertTrue(A.opens_outside(kitchen, model['floors']['ground']['rooms']))
+
+    def test_a_loading_dock_is_no_door_for_people(self):
+        model = shut(house())
+        rooms(model, 'ground')['living']['docks'] = [{'edge': 'W', 'offset': 4, 'width': 3}]
+        self.assertEqual(len(told(model)), 1)
+
+    def test_a_door_in_the_outline_wall_of_an_open_hall_leads_out(self):
+        """The sheets draw the building's outline round a hall whose walls are «none»."""
+        model = shut(house())
+        hall = rooms(model, 'ground')['hall']
+        hall['walls'] = 'none'
+        self.assertEqual([i['room_ref'] for i in told(model)], [['ground', 'hall']])
+        self.assertIn('الشمالي', told(model)[0]['message'])
+        hall['doors'].append(dict(door('N', 1.5), id='street'))
+        self.assertEqual(told(model), [])
+        # A list naming no wall means exactly that: the hall is open to the street.
+        hall['doors'].pop()
+        hall['walls'] = []
+        self.assertEqual(told(model), [])
+
+    def test_the_wall_it_names_can_take_the_door(self):
+        """Never a wall another room, or a slit, stands against."""
+        model = shut(house())
+        model['floors']['ground']['rooms'].append(room('store', 'storage', [4, -0.0, 0.001, 0.001], name='x'))
+        model['floors']['ground']['rooms'].pop()
+        every = model['floors']['ground']['rooms']
+        for r in every:
+            best = A.entrance_wall(r, every)
+            if best is None:
+                continue
+            side, low, high = best
+            start = A.edge(r, side)[1]
+            r['doors'] = (r.get('doors') or []) + [dict(door(side, round((low + high) / 2 - start, 3), .9), id='new')]
+            self.assertTrue(A.opens_outside(r, every), r['id'])
+            r['doors'].pop()
+        # The stair stands between two rooms and the south: its one free wall is named.
+        self.assertEqual(A.entrance_wall(rooms(model, 'ground')['stair_g'], every)[0], 'S')
+
+    def test_a_building_with_no_free_wall_for_its_hall_is_told_to_bring_it_to_the_front(self):
+        every = [room('mid', 'lobby', [3, 3, 2, 2], name='البهو')] + [
+            room(rid, 'storage', rect, name=rid) for rid, rect in
+            (('n', [0, 0, 8, 3]), ('s', [0, 5, 8, 3]), ('w', [0, 3, 3, 2]), ('e', [5, 3, 3, 2]))]
+        self.assertIsNone(A.entrance_wall(every[0], every))
+        # Another room of the storey can take the door, so that one is named.
+        self.assertNotEqual(A.no_entrance('g', 0, every)['room_ref'], ['g', 'mid'])
+        # Each of these has under a metre of outside wall on every side.
+        small = [room('r%d%d' % (x, z), 'lobby' if x == z == 0 else 'storage', [x * .8, z * .8, .8, .8], name='البهو')
+                 for x in range(2) for z in range(2)]
+        note = A.no_entrance('g', 0, small)
+        self.assertEqual(note['room_ref'], ['g', 'r00'])
+        for words in ('لا جدار خارجي فيه يتسع لباب', 'انقل «البهو» إلى واجهة المبنى'):
+            self.assertIn(words, note['message'])
+
+    def test_the_personnel_door_of_a_hall_opens_whole_onto_the_outside(self):
+        hall = room('hall', 'storage', [0, 0, 20, 10], dict(door('E', 5, 1.0), id='p'))
+        self.assertEqual(len(W.personnel_exits_of([hall])), 1)
+        beside = room('b', 'storage', [20.3, 0, 5, 10])
+        self.assertEqual(W.personnel_exits_of([hall, beside]), [])
+        beside['rect'] = [20, 0, 5, 5]                       # half of the door against a wall
+        self.assertEqual(W.personnel_exits_of([hall, beside]), [])
+        beside['rect'] = [20, 0, 5, 4]
+        self.assertEqual(len(W.personnel_exits_of([hall, beside])), 1)
+
+    def test_the_outside_is_read_in_one_place(self):
+        """The rule has one owner; a copy that comes back fails here."""
+        for path in sorted(ROOT.glob('*.py')):
+            text = path.read_text(encoding='utf-8')
+            for name in ('ways_in', 'opens_outside', 'outside_doors', 'no_entrance', 'open_side', 'no_floor', '_way_out'):
+                want = int(path.name == 'acs_residential_access.py' and name != '_way_out')
+                self.assertEqual(len(re.findall(r'(?m)^def %s\(' % name, text)), want, (path.name, name))
+
+
+class DoorsOntoAFall(unittest.TestCase):
+    """An upper storey's door that opens onto no floor stops the plan, whatever carries it."""
+
+    def upstairs(self, **more):
+        """The house with a second door in the bedroom's outside wall, three metres up."""
+        model = house()
+        rooms(model, 'upper')['bed2']['doors'].append(dict(door('E', 2), id='fall', **more))
+        return model
+
+    def test_it_is_stopped_and_the_note_says_what_to_do(self):
+        report = review(self.upstairs())
+        self.assertFalse(report['can_approve'])
+        found = [i for i in report['issues'] if i['code'] == FALL]
+        self.assertEqual([i['room_ref'] for i in found], [['upper', 'bed2']])
+        for words in ('الدور الأول', 'الشرقي', 'الفراغ', 'احذف', 'انقله'):
+            self.assertIn(words, found[0]['message'])
+
+    def test_every_building_type_is_asked_with_plot_rules_or_without(self):
+        for kind in ('villa', 'office', 'clinic', 'retail', 'apartments', 'warehouse'):
+            model = self.upstairs()
+            model['meta']['type'] = kind
+            with self.subTest(kind=kind):
+                self.assertEqual(codes(review(model)).count(FALL), 1)
+        model = self.upstairs()
+        land = [{'id': m, 'metric': m, 'expected': v, 'source': 'explicit', 'confirmed': True}
+                for m, v in (('site_width_m', 24), ('site_depth_m', 16))]
+        rules = P.resolve({'streets': ['N'], 'parking': {'placement': 'none'}}, 'فيلا', land)
+        P.stamp(model, rules)
+        self.assertTrue(P.usable(rules))
+        self.assertEqual(codes(review(model)).count(FALL), 1)
+
+    def test_a_plan_read_from_a_file_is_asked_too(self):
+        model = self.upstairs()
+        model['meta']['acs_plan_source'] = {'mode': 'preserve'}
+        self.assertEqual(codes(review(model)).count(FALL), 1)
+
+    def test_the_free_repair_takes_the_door_away(self):
+        model = self.upstairs()
+        healed, notes, rows, _ = SH.heal(model, [], 'فيلا')
+        self.assertEqual(codes(review(healed)), [])
+        self.assertEqual([d.get('id') for d in rooms(healed, 'upper')['bed2']['doors']], [None, None])
+        self.assertEqual(len([n for n in notes if 'غرفة نوم 2' in n]), 1)
+        self.assertEqual([r['step'] for r in rows], ['fall_door'])
+        self.assertEqual(len(rooms(model, 'upper')['bed2']['doors']), 3, 'the plan given is not changed')
+
+    def test_a_locked_room_keeps_its_door(self):
+        healed, notes, _, _ = SH.heal(self.upstairs(), [], 'فيلا', locked=(('upper', 'bed2'),))
+        self.assertEqual([n for n in notes if 'الفراغ' in n], [])
+        self.assertIn(FALL, codes(review(healed)))
+
+    def test_one_layout_for_the_ground_and_the_storey_above_keeps_its_entrance_below(self):
+        both = [r for r in house()['floors']['ground']['rooms']]
+        model = building([(0, 'home', both), (1, 'home', None)], kind='villa')
+        self.assertEqual(codes(review(model)).count(FALL), 1)
+        healed, notes, rows, _ = SH.heal(model, [], 'فيلا')
+        self.assertNotIn(FALL, codes(review(healed)))
+        ground, above = (healed['floors'][lv['template']]['rooms'] for lv in healed['levels'])
+        self.assertIn('N', [d['edge'] for d in ground[0]['doors']])
+        self.assertNotIn('N', [d['edge'] for d in above[0]['doors']])
+        self.assertEqual(ground, model['floors']['home']['rooms'])
+        self.assertEqual([r['room'] for r in rows if r['step'] == 'fall_door'], ['المدخل'])
+        self.assertIn('الدور الأول', next(r['text'] for r in rows if r['step'] == 'fall_door'))
+
+    def test_storeys_drawn_alike_lose_it_together(self):
+        model = self.upstairs()
+        model['floors']['upper2'] = copy.deepcopy(model['floors']['upper'])
+        model['levels'].append({'id': 'L2', 'index': 2, 'template': 'upper2', 'elevation': 6.4, 'height': 3.2, 'name': 'دور'})
+        healed, notes, _, _ = SH.heal(model, [], 'فيلا')
+        self.assertNotIn(FALL, codes(review(healed)))
+        self.assertEqual(len([n for n in notes if 'الفراغ' in n]), 1)
+
+    def beside(self, below=None, above=None, *, width=1.0, offset=2.0, on='bed2', **written):
+        """The house with something at its east side on the ground (``below``) or upstairs (``above``),
+        and a door upstairs in the bedroom's east wall, or in the space above when ``on`` names it."""
+        model = house()
+        if below:
+            model['floors']['ground']['rooms'].append(room('low', *below, name='الملحق', **written))
+        if above:
+            model['floors']['upper']['rooms'].append(room('out', *above, name='المنور'))
+        rooms(model, 'upper')[on]['doors'].append(dict(door('E' if on == 'bed2' else 'W', offset, width), id='fall'))
+        return model
+
+    def test_only_a_covered_room_of_the_storey_below_is_a_roof_under_the_door(self):
+        for role in ('garden', 'yard', 'courtyard', 'light_well', 'pool', 'patio', 'terrace', 'deck'):
+            for walls in (None, 'none'):
+                with self.subTest(role=role, walls=walls):
+                    self.assertEqual(codes(review(self.beside((role, [12, 0, 4, 9]), walls=walls))).count(FALL), 1)
+        for role in ('parking', 'driveway'):
+            self.assertIn(FALL, codes(review(self.beside((role, [12, 0, 6, 9]), walls='none'))), role)
+        for role, more in (('storage', {}), ('garage', {}), ('parking', {}), ('porch', {'walls': 'none'})):
+            self.assertNotIn(FALL, codes(review(self.beside((role, [12, 0, 6, 9]), **more))), role)
+
+    def test_a_room_two_storeys_high_has_no_roof_at_the_first_floor(self):
+        self.assertIn(FALL, codes(review(self.beside(('living', [12, 0, 6, 9]), wall_h=6.2))))
+        self.assertNotIn(FALL, codes(review(self.beside(('living', [12, 0, 6, 9]), wall_h=3.2))))
+
+    def test_the_roof_below_has_to_hold_whoever_steps_out_across_the_whole_door(self):
+        for deep, told in ((0.3, True), (0.5, True), (0.6, False), (3, False)):
+            with self.subTest(deep=deep):
+                report = review(self.beside(('storage', [12, 0, deep, 9])))
+                self.assertEqual(FALL in codes(report), told)
+        # Two rooms with their wall between them are one roof; half a door over it is not.
+        model = self.beside(('storage', [12, 0, 3, 2]))
+        self.assertIn(FALL, codes(review(model)))
+        model['floors']['ground']['rooms'].append(room('low2', 'storage', [12, 2, 3, 3], name='مخزن'))
+        self.assertNotIn(FALL, codes(review(model)))
+
+    def test_a_space_upstairs_with_no_floor_is_a_fall_whichever_room_the_door_is_written_in(self):
+        for role in ('light_well', 'courtyard', 'void', 'atrium', 'open_to_below', 'double_height'):
+            for on in ('bed2', 'out'):
+                with self.subTest(role=role, on=on):
+                    model = self.beside(('living', [12, 0, 4, 9]), (role, [12, 0, 4, 4]), on=on)
+                    found = [i for i in review(model)['issues'] if i['code'] == FALL]
+                    self.assertEqual([i['room_ref'] for i in found], [['upper', 'bed2']])
+                    for words in ('الدور الأول', 'الشرقي', '«المنور»', 'احذف'):
+                        self.assertIn(words, found[0]['message'])
+                    healed, notes, _, _ = SH.heal(model, [], 'فيلا')
+                    self.assertNotIn(FALL, codes(review(healed)))
+                    self.assertEqual(len([n for n in notes if 'غرفة نوم 2' in n]), 1, notes)
+        # Written in both rooms it is one door, told once.
+        model = self.beside(None, ('light_well', [12, 0, 4, 4]))
+        rooms(model, 'upper')['out']['doors'] = [dict(door('W', 2), id='twin')]
+        self.assertEqual(codes(review(model)).count(FALL), 1)
+        # So nobody is asked to open a door into it.
+        for role in ('atrium', 'open_to_below', 'double_height'):
+            model = self.beside(('living', [12, 0, 4, 9]), (role, [12, 0, 4, 4]))
+            rooms(model, 'upper')['bed2']['doors'].pop()
+            report = review(model)
+            self.assertFalse([i['message'] for i in report['issues'] if 'upper/out' in i['message']], role)
+        # With a floor to stand on it is none.
+        for role in ('balcony', 'terrace', 'storage', 'roof_garden'):
+            self.assertNotIn(FALL, codes(review(self.beside(None, (role, [12, 0, 4, 4])))), role)
+
+    def test_a_pipe_shaft_takes_a_hatch_and_a_service_door_but_no_bedroom_door(self):
+        for role in ('shaft', 'duct', 'pipe_shaft', 'riser'):
+            with self.subTest(role=role):
+                self.assertEqual(codes(review(self.beside(None, (role, [12, 0, 1, 4])))).count(FALL), 1)
+                self.assertNotIn(FALL, codes(review(self.beside(None, (role, [12, 0, 1, 4]), width=0.6))))
+                for other in ('corridor', 'bathroom', 'mechanical'):
+                    model = self.beside(None, (role, [12, 0, 1, 4]))
+                    rooms(model, 'upper')['bed2'].update(role=other, name='الممر')
+                    self.assertNotIn(FALL, codes(review(model)), other)
+
+    def test_the_outline_wall_of_an_open_hall_upstairs_is_held_to_it_too(self):
+        model = self.beside()
+        rooms(model, 'upper')['bed2'].update(role='living', name='صالة علوية', walls='none')
+        self.assertEqual(codes(review(model)).count(FALL), 1)
+        rooms(model, 'upper')['bed2'].update(role='terrace', name='تراس علوي')
+        self.assertNotIn(FALL, codes(review(model)))
+
+    def test_a_slit_before_the_balcony_is_told_on_an_upper_storey(self):
+        for on in ('bed2', 'out'):
+            for gap, code in ((0.05, None), (0.08, None), (0.099, None), (0.1, GAP), (0.2, GAP), (0.45, GAP),
+                              (0.5, FALL), (0.7, FALL)):
+                with self.subTest(gap=gap, on=on):
+                    report = review(self.beside(None, ('balcony', [12 + gap, 0, 2, 4]), on=on))
+                    self.assertEqual([c for c in codes(report) if c in (GAP, FALL)], [code] if code else [])
+        # Over the roof of the storey below, or on the ground, he steps across it.
+        self.assertNotIn(GAP, codes(review(self.beside(('storage', [12, 0, 4, 9]), ('balcony', [12.2, 0, 2, 4])))))
+        model = house()
+        model['floors']['ground']['rooms'].append(room('out', 'terrace', [12.2, 0, 3, 4], name='التراس', walls='none'))
+        rooms(model, 'ground')['kitchen']['doors'].append(dict(door('E', 2), id='yard'))
+        self.assertNotIn(GAP, codes(review(model)))
+
+    def test_a_room_with_no_other_door_keeps_it_and_stays_stopped(self):
+        """Without it nobody reaches the room, so what to do is his decision."""
+        model = self.upstairs()
+        for r in model['floors']['upper']['rooms']:
+            if r['id'] == 'bed2':
+                r['doors'] = [d for d in r['doors'] if d.get('id') == 'fall']
+            elif r['id'] in ('land', 'bath_u'):
+                r['doors'] = [d for d in r['doors'] if d['edge'] != ('E' if r['id'] == 'land' else 'N')]
+        healed, notes, _, _ = SH.heal(model, [], 'فيلا')
+        self.assertIn(FALL, codes(review(model)))
+        self.assertIn(FALL, codes(review(healed)))
+
+    def test_a_door_onto_the_roof_below_is_a_terrace_and_told_as_one(self):
+        model = self.beside(('storage', [12, 0, 4, 9]))
+        report = review(model)
+        self.assertNotIn(FALL, codes(report))
+        self.assertEqual([row[4] for row in P.upper_doors(model)], [[1]])
+        advisory = []
+        P._upper_notes(model, advisory)
+        self.assertEqual([i['code'] for i in advisory], ['PLOT_UPPER_TERRACE_DOOR'])
+        self.assertIn('حاجز', advisory[0]['message'])
+
+    def test_a_roof_two_storeys_down_does_not_hold_it(self):
+        model = self.upstairs()
+        model['floors']['ground']['rooms'].append(room('low', 'storage', [12, 0, 4, 9], name='الملحق'))
+        self.assertNotIn(FALL, codes(review(model)))
+        third = copy.deepcopy(model['floors']['upper'])
+        model['floors']['third'] = third
+        rooms(model, 'upper')['bed2']['doors'].pop()
+        model['levels'].append({'id': 'L2', 'index': 2, 'template': 'third', 'elevation': 6.4, 'height': 3.2, 'name': 'دور'})
+        self.assertEqual([i['room_ref'] for i in P.fall_findings(model)], [['third', 'bed2']])
+
+    def test_the_street_door_over_a_basement_is_no_upper_door(self):
+        self.assertEqual(P.fall_findings(with_basement(house())), [])
+        self.assertNotIn(FALL, codes(review(with_basement(house()))))
+
+    def test_no_other_module_judges_a_fall(self):
+        for path in sorted(ROOT.glob('*.py')):
+            text = path.read_text(encoding='utf-8')
+            for name in ('upper_doors', 'fall_findings', 'drop_fall_doors', '_stands_on'):
+                self.assertEqual(len(re.findall(r'(?m)^def %s\(' % name, text)), int(path.name == 'acs_plot_rules.py'), path.name)
+        self.assertEqual(A.PASSAGE_MIN_M, PI.VOID_MIN_WIDTH_M, 'a strip a person cannot pass is no way out')
+
+
+if __name__ == '__main__':
+    unittest.main()

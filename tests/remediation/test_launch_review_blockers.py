@@ -266,9 +266,13 @@ class FlatsReadThroughTheirDoorsAsDrawn(unittest.TestCase):
     def test_two_records_of_one_door_that_do_not_meet_are_still_told(self):
         apart = self.flats()
         rooms = {r["id"]: r for r in apart["floors"]["level_0"]["rooms"]}
-        rooms["A_hall"]["doors"].append({"id": "d2", "edge": "S", "offset": 3.4, "width": 0.9, "height": 2.1})
+        rooms["A_hall"]["doors"].append({"id": "d2", "edge": "S", "offset": 2.4, "width": 0.9, "height": 2.1})
         self.assertEqual(rooms["A_hall"]["rect"][1] + rooms["A_hall"]["rect"][3], rooms["A_bed"]["rect"][1])
-        self.assertIn("A_bed", self.unreached(apart), "the bedroom's door is 1.4 m from the hall's")
+        self.assertIn("A_bed", self.unreached(apart), "the bedroom's door is 0.4 m from the hall's")
+        # Clear of each other they are two doors, each cut through the wall on every sheet and in the
+        # 3D, as the designer import and every building without flats already read them (25 Dec 2026).
+        rooms["A_hall"]["doors"][-1]["offset"] = 3.4
+        self.assertNotIn("A_bed", self.unreached(apart))
 
     def test_a_room_with_no_door_and_a_flat_entered_through_another_are_still_told(self):
         shut = D.normalise_building(self.flats())

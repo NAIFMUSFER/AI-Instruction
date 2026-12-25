@@ -5,7 +5,9 @@ No paid call may run on the request event loop. In particular, these functions
 must NOT be called automatically merely because this module is imported.
 """
 from __future__ import annotations
+import copy
 import json
+import math
 import re
 from acs_plan_review import PlanError, PlanWorkspace, canonical, _number, vertical_geometry_coverage
 
@@ -1225,6 +1227,23 @@ def _bound_chat_edit_context(workspace, notes: list[dict], expected_head: str):
     return before, parsed_notes
 
 
+def _state_new_openings_and_cores(before, candidate, locked):
+    """What a chat reply leaves out of what it adds, completed when it is admitted: the stated
+    height of a new door or window (said in meta.assumptions), and the hidden id that ties a
+    new stair or lift to itself on the other storeys. A locked room stays as it was."""
+    from acs_agent_designer import fill_opening_defaults
+    from acs_core_align import tie_cores
+    had = {(template, room.get('id'), str(opening.get('id')))
+           for template, floor in (before.get('floors') or {}).items() for room in floor.get('rooms') or []
+           for kind in ('doors', 'windows') for opening in room.get(kind) or [] if isinstance(opening, dict)
+           and opening.get('height', opening.get('h')) is None}
+    fill_opening_defaults(candidate, lead='لم يحدّد التعديل', only=lambda template, room, opening:
+                          opening.get('height', opening.get('h')) is None
+                          and (template, room.get('id')) not in locked
+                          and (template, room.get('id'), str(opening.get('id'))) not in had)
+    tie_cores(candidate, skip=locked)
+
+
 def _state_new_seating_defaults(before, candidate):
     """Prepare new, explicitly placed pieces for review, never at export time.
 
@@ -1373,6 +1392,7 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
         said, brief=before.brief, requirements=json.loads(before.requirements_json), locked=before.locked_rooms)
     reject_unchanged_chat_candidate(before.model, detached_candidate, outcome, said)
     _state_new_seating_defaults(before.model, detached_candidate)
+    _state_new_openings_and_cores(before.model, detached_candidate, {tuple(r) for r in before.locked_rooms})
     reason = (outcome or {}).get('reason') or _new_assumptions(before.model, detached_candidate)
     # A resize that took rooms past the building line or outside the building
     # (FV-2, FA-2): cut back and offered for the owner's yes («مقاس مقترح»), or
@@ -1463,17 +1483,20 @@ def propose_bound_chat_edit(workspace, notes: list[dict], *,
 def existing_geometry_verifier(building: dict) -> dict:
     """Conservative bridge to ACS's existing validator, not code certification.
 
-    Explicit door arrays or open-space intent are required for each space.
-    Multi-floor core alignment additionally requires explicit role/core_id and
-    an identical core rectangle on every level. Physical traversal is separately
-    NOT_VERIFIED even when dimensioned core objects are present.
+    A designed plan is always judged: what it lacks (a height, a stair) is a finding with
+    its room, never a scope left NOT_VERIFIED without a word (audit, 25 Dec 2026: a lift
+    without its hidden core id refused a plan in silence). Only a plan transcribed from the
+    owner's file may leave a scope open, since it shows what his file shows. Physical
+    traversal is separately NOT_VERIFIED even when dimensioned core objects are present.
     All existing validator findings block conceptual approval in this first pass;
     no substring-based filtering suppresses an inconvenient finding. The
     validator itself classifies what never blocks (missing lighting points, and
     unseen doors/paths on a plan transcribed from the owner's file) by code.
     """
     import acs_validate as V
+    unstated, assumed, building = _unstated_openings(building)
     findings, _, notes = V.review_building(building)
+    notes = notes + assumed
     # A kitchen, bathroom, WC or corridor below its minimum size (acs_room_minimums.json)
     # is a note in every lived-in building, a villa as an apartment (B13); never blocking.
     from acs_residential_access import narrow_rooms, residential
@@ -1486,64 +1509,51 @@ def existing_geometry_verifier(building: dict) -> dict:
     # accepts each in the review (#7, 2026-12-01; his decisions travel with the revision).
     from acs_residential_access import accepted_rooms, room_quality
     room_blocking, room_notes = room_quality(building, accepted_rooms(), transcription)
-    notes = notes + room_notes
+    # A garden or a terrace walled all round, with no gate, beside a sound house.
+    from acs_residential_access import as_drawn, shut_out
+    notes = notes + room_notes + shut_out(as_drawn(building))
     floors, levels = building['floors'], building['levels']
-    rooms = [r for f in floors.values() for r in f['rooms']]
-    def openings_explicit(room):
-        if room.get('walls') == 'none':
-            return True
-        if not isinstance(room.get('doors'), list) or not isinstance(room.get('windows'), list):
-            return False
-        def explicit(opening):
-            if not isinstance(opening, dict):
-                return False
-            for short, long in (('w', 'width'), ('h', 'height')):
-                value = opening.get(long, opening.get(short))
-                if not _number(value) or value <= 0:
-                    return False
-                if short in opening and long in opening and opening[short] != opening[long]:
-                    return False
-            return opening.get('edge') in ('N', 'S', 'E', 'W') and _number(opening.get('offset'))
-        return all(explicit(o) for o in room['doors'] + room['windows'])
-    topology_known = all(openings_explicit(r) for r in rooms)
     from acs_residential_access import issues_as_drawn, opening_collisions
     # Owner's phone 2026-12-08: a room no door reaches was titled «ملاحظة في الأبعاد أو
     # الفتحات تحتاج المراجعة», the name of every validator message. Access and opening
     # findings keep their own codes (and rooms), so the review names what is wrong.
-    coded = []
-    if topology_known:
-        # Every building's access, through its doors as drawn (#10, 2026-12-01).
-        access = issues_as_drawn(building)
-        if transcription:
-            notes += [dict(item, code='PATH_NOT_VISIBLE') for item in access]
-        else:
-            coded += access
-        coded += opening_collisions(building)
-        import acs_door_junction as junction
-        if not transcription and junction.enabled(building):
-            coded += junction.findings(building)
+    coded = unstated
+    # Every building's access, through its doors as drawn (#10, 2026-12-01).
+    access = issues_as_drawn(building)
+    if transcription:
+        notes += [dict(item, code='PATH_NOT_VISIBLE') for item in access]
+    else:
+        coded += access
+    coded += opening_collisions(building)
+    import acs_door_junction as junction
+    if not transcription and junction.enabled(building):
+        coded += junction.findings(building)
     # Vertical circulation is verified between occupied storeys. An explicit roof
     # level is an unoccupied deck: it needs no stair core to be a valid concept,
     # and nothing here claims that the roof is accessible.
     storeys = [level for level in levels if level.get('kind') != 'roof']
-    vertical_known = len(storeys) == 1
-    core_issue = ''
+    import acs_core_align as CA
+    vertical_known, cores = True, []
     if len(storeys) > 1:
         def tied(level):
             ids = [r.get('core_id') for r in floors[level['template']]['rooms']
-                   if r.get('role') in ('stair', 'stairs', 'elevator')]
+                   if CA.core_kind(r) in ('stairs', 'lift')]
             return bool(ids) and all(isinstance(i, str) and i.strip() for i in ids) and len(set(ids)) == len(ids)
-        vertical_known = all(tied(level) for level in storeys)
-        core_issue = _core_break(building, storeys) if vertical_known else ''
+        # A file draws what its owner drew: a stair it does not show is not a missing stair.
+        vertical_known = not transcription or all(tied(level) for level in storeys)
+        if vertical_known:
+            cores, stairless = _core_breaks(building, storeys)
+            notes += stairless
+            told = {CA.finding(row) for row in CA.mismatches(building)}
+            findings = [x for x in findings if x not in told]
     issues = [{'code': 'ACS_GEOMETRY_FINDING', 'message': str(x), 'severity': 'error'}
               for x in findings] + [
         {key: item[key] for key in ('code', 'message', 'room_ref') if key in item} | {'severity': 'error'}
         for item in coded] + room_blocking
     findings = findings + [item['message'] for item in coded]
-    if core_issue:
-        issues.append({'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error', 'message': core_issue})
-    vertical_state = ('FAIL' if core_issue or findings else 'PASS') if vertical_known else 'NOT_VERIFIED'
-    topology = ('FAIL' if findings else 'PASS') if topology_known else 'NOT_VERIFIED'
+    issues += cores
+    vertical_state = ('FAIL' if cores or findings else 'PASS') if vertical_known else 'NOT_VERIFIED'
+    topology = 'FAIL' if findings else 'PASS'
     if topology == 'PASS' and any(n['code'] in ('DOOR_NOT_VISIBLE', 'PATH_NOT_VISIBLE') for n in notes):
         topology = 'NOT_VERIFIED'  # a transcription with unseen doors proves no path
     return {'scopes': {'topology': topology, 'vertical_circulation': vertical_state},
@@ -1551,55 +1561,121 @@ def existing_geometry_verifier(building: dict) -> dict:
         'coverage': {'vertical_circulation': vertical_geometry_coverage(building, vertical_state)}}
 
 
-def _core_break(building, storeys):
-    """Why the stairs and lifts of these occupied storeys are not shafts, in plain Arabic; ''
-    when they are. A shaft keeps one place, and shows on every storey between its two ends.
-    It need not serve them all: a car lift between the street and the basement ends there (a
-    hotel was stopped for one, 24 Dec 2026). A building with stairs has one between every
-    two storeys. A stair on the top storey alone may lead to the roof."""
+def _unsized(opening, window):
+    """[(what, its keys)]: the sizes of an opening that are missing or are no size (text, a yes, nought)."""
+    rows = [('ارتفاع', ('height', 'h'), 1e-6), ('عرض', ('width', 'w'), 1e-6), ('موضع على الجدار', ('offset',), -math.inf)]
+    if window and 'sill' in opening:
+        rows.append(('ارتفاع عن الأرض', ('sill',), 0))
+    value = lambda keys: next((opening[k] for k in keys if k in opening), None)
+    return [(what, keys) for what, keys, least in rows if not (_number(value(keys)) and value(keys) >= least)]
+
+
+def _unstated_openings(building):
+    """(findings, notes, building): one finding per room whose doors or windows lack a size, or
+    state one twice, saying which wall and what to write; one note per room whose windows take the
+    drawings' own sill; and the building with what they lack on the stated defaults (a door with no
+    place in the middle of its wall), to check everything else by."""
+    from acs_agent_designer import WINDOW_SILL, fill_opening_defaults
+    from acs_room_shape import EDGE_AR
+    out, notes, short_of = [], [], False
+    size = lambda v: ('%.2f' % v).rstrip('0').rstrip('.') + ' م'
+    for template, floor in building['floors'].items():
+        for room in floor['rooms']:
+            lacks, twice, low = {}, [], []
+            for kind, word in (('doors', 'باب'), ('windows', 'نافذة')):
+                if not isinstance(room.get(kind), list):
+                    short_of = True
+                    continue
+                for opening in room[kind]:
+                    if not isinstance(opening, dict):
+                        continue
+                    where = word + (' الجدار ' + EDGE_AR[opening['edge']] if opening.get('edge') in EDGE_AR else '')
+                    for what, _ in _unsized(opening, kind == 'windows'):
+                        lacks.setdefault(what, []).append(where)
+                    if kind == 'windows' and 'sill' not in opening:
+                        low.append(where)
+                    for short, long, ar in (('w', 'width', 'عرضان'), ('h', 'height', 'ارتفاعان')):
+                        a, b = opening.get(long), opening.get(short)
+                        if _number(a) and _number(b) and a != b:
+                            twice.append('%s له %s: %s و%s' % (where, ar, size(a), size(b)))
+            said = ['بلا %s: %s.' % (what, '، '.join(dict.fromkeys(them))) for what, them in lacks.items()]
+            said += (['اكتب الناقص في تعديل مكتوب، مثل «ارتفاع الباب 2.1 م».'] if said else []) + (
+                ['، '.join(twice) + '. اكتب المقاس الصحيح في تعديل مكتوب.'] if twice else [])
+            short_of = short_of or bool(lacks)
+            tell = lambda severity, text: {'code': 'OPENING_INCOMPLETE', 'severity': severity, 'room_ref': [template, room.get('id')],
+                                           'message': '[%s/%s] %s' % (template, room.get('id'), text)}
+            if room.get('walls') != 'none':             # an open zone has no wall for it to stand in
+                out += [tell('error', ' '.join(said))] if said else []
+                notes += [tell('advisory', 'لم يُذكر ارتفاع الحافة السفلية عن الأرض: %s. افتراض الرسم %s؛ اكتب غيره في تعديل مكتوب '
+                               'إن أردت.' % ('، '.join(dict.fromkeys(low)), size(WINDOW_SILL)))] if low else []
+    if short_of:
+        building = copy.deepcopy(building)
+        for floor in building['floors'].values():
+            for room in floor['rooms']:
+                for kind in ('doors', 'windows'):
+                    if not isinstance(room.get(kind), list):
+                        room[kind] = []
+                    for opening in room[kind]:
+                        for _, keys in _unsized(opening, kind == 'windows') if isinstance(opening, dict) else ():
+                            for key in keys:
+                                opening.pop(key, None)
+                            if keys == ('offset',) and isinstance(room.get('rect'), list) and len(room['rect']) == 4:
+                                opening['offset'] = room['rect'][2 if opening.get('edge') in ('N', 'S') else 3] / 2
+        fill_opening_defaults(building, only=lambda template, room, opening: opening.get('h') is None
+                              and opening.get('height') is None)
+    return out, notes, building
+
+
+def _core_breaks(building, storeys):
+    """(findings, notes): what stops the stairs and lifts of these occupied storeys from being
+    shafts, each with its room, in plain Arabic. A shaft keeps one place, and shows on every storey
+    between its two ends. It need not serve them all: a car lift between the street and the
+    basement ends there (a hotel was stopped for one, 24 Dec 2026). A stair joins every two
+    storeys, but a basement cars enter by a ramp of its own is reached without one: that is a note.
+    A stair on the top storey alone may lead to the roof."""
+    import acs_core_align as CA
+    from acs_residential_access import driven_in, reviewing_approved, street_index
     from acs_storey_names import floor_name
     if all(type(level.get('index')) is int for level in storeys):
         storeys = sorted(storeys, key=lambda level: level['index'])
     name = lambda i: floor_name(storeys[i].get('index'))
-    cores, stairs, called = {}, set(), {}
+    street, found, cores, out, notes = street_index(storeys), CA.cores(building), {}, [], []
     for i, level in enumerate(storeys):
-        for room in building['floors'][level['template']]['rooms']:
-            if room.get('role') in ('stair', 'stairs', 'elevator'):
-                core = room['core_id']
-                cores.setdefault(core, {})[i] = room['rect']
-                called.setdefault(core, room.get('name') or ('المصعد' if room['role'] == 'elevator' else 'الدرج'))
-                if room['role'] != 'elevator':
-                    stairs.add(core)
-    out = []
-    if any(rect != next(iter(at.values())) for at in cores.values() for rect in at.values()):
-        out.append(_core_words(building) or 'درج أو مصعد ليس في الموضع نفسه في كل دور يمرّ به.')
+        for row in found:
+            if row['template'] == level['template'] and row['kind'] != 'shaft':
+                cores.setdefault((row['kind'], row['core']), {})[i] = row
+
+    def tell(text, row=None):
+        out.append({'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error', 'message': text}
+                   | ({'room_ref': [row['template'], row['room'].get('id')]} if row else {}))
+    for row in CA.mismatches(building):
+        tell('عمود المصعد أو الدرج أو المنور يمرّ خلال البلاطات، فيجب أن يكون في الموضع نفسه في كل دور. ' + CA.note(row),
+             {'template': row['template'], 'room': {'id': row['room_id']}})
     top, roof = len(storeys) - 1, any(level.get('kind') == 'roof' for level in building['levels'])
     for i in range(top):
-        if stairs and not any(i in cores[c] and i + 1 in cores[c] for c in stairs):
-            out.append('لا يصل درج بين %s و%s. ارسم درجًا في الموضع نفسه في الدورين.' % (name(i), name(i + 1)))
-    for core, at in cores.items():
+        if any(kind == 'stairs' and i in at and i + 1 in at for (kind, _), at in cores.items()):
+            continue
+        rooms = building['floors'][storeys[i]['template']]['rooms']
+        if type(storeys[i].get('index')) is int and storeys[i]['index'] < street and driven_in(rooms):
+            cars = next(r for r in rooms if str(r.get('role') or '').lower() in ('parking', 'garage'))
+            notes.append({'code': 'BASEMENT_WITHOUT_STAIR', 'severity': 'advisory', 'room_ref': [storeys[i]['template'], cars.get('id')],
+                          'message': 'لا درج بين %s و%s، ويُدخل إلى %s من منحدر السيارات وحده. أضف درجًا إن أردت النزول إليه من داخل المبنى.'
+                                     % (name(i), name(i + 1), name(i))})
+            continue
+        tell('لا يصل درج بين %s و%s. ارسم درجًا في الموضع نفسه في الدورين.' % (name(i), name(i + 1)))
+        if reviewing_approved() and not any(kind == 'stairs' for kind, _ in cores):
+            notes.append(out.pop())     # approved with lifts alone, before a stair was asked for
+    for (kind, _), at in cores.items():
+        first = at[min(at)]
+        called = first['room'].get('name') or CA.CORE_AR[kind]
         gaps = [i for i in range(min(at), max(at)) if i not in at]
         if gaps:
-            out.append('«%s» يمرّ خلال %s ولا يظهر فيه. ارسمه في موضعه نفسه في كل دور يمرّ به.'
-                       % (called[core], ' و'.join(name(i) for i in gaps)))
-        elif len(at) == 1 and not (core in stairs and top in at and roof):
-            out.append('«%s» مرسوم في %s وحده، فلا يصل إلى دور آخر.' % (called[core], name(min(at))))
-    return ' '.join(out[:3])
-
-
-def _core_words(building):
-    """FB-35 (D1-66): the core drawn off its place, by name and storey, and why the free
-    repair could not move it (acs_core_align); '' when the rooms cannot be named."""
-    try:
-        from acs_core_align import mismatches, note
-        rows = mismatches(building)
-    except Exception:
-        return ''
-    if not rows:
-        return ''
-    text = ' '.join(note(row) for row in rows[:3])
-    return ('عمود المصعد أو الدرج أو المنور يمرّ خلال البلاطات، فيجب أن يكون في الموضع نفسه '
-            'في كل دور. ' + text)
+            tell('«%s» يمرّ خلال %s ولا يظهر فيه. ارسمه في موضعه نفسه في كل دور يمرّ به.'
+                 % (called, ' و'.join(name(i) for i in gaps)), first)
+        elif len(at) == 1 and not (kind == 'stairs' and top in at and roof):
+            tell('«%s» مرسوم في %s وحده، فلا يصل إلى دور آخر. ارسمه في موضعه نفسه في الدور الذي يصل إليه، أو احذفه.'
+                 % (called, name(min(at))), first)
+    return out, notes
 
 
 TRANSCRIPTION_NOTE = 'المخطط مقروء من ملفك؛ الأبواب والنوافذ المرئية فقط مرسومة.'

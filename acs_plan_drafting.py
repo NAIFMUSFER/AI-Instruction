@@ -1343,6 +1343,25 @@ def _object_stair(room: dict, obj: dict, k: int) -> dict | None:
     return item
 
 
+def with_doors_drawn(model: dict, rooms: list) -> list:
+    """The storey's rooms for the stairs: a stair room carries the doors written in the
+    rooms beside it as well (acs_residential_access.as_drawn, the one reading of a door).
+    A stair starts at its door, so one whose door is written in the hall was drawn
+    turned the wrong way, and the storeys no longer matched. The other rooms are the
+    ones given, and the plan is not changed."""
+    if not any(str(r.get("role") or "").lower() in STAIR_ROLES for r in rooms if isinstance(r, dict)):
+        return rooms
+    from acs_residential_access import as_drawn
+    try:
+        whole = as_drawn({"meta": model.get("meta"), "levels": [{"index": 0, "template": "one"}],
+                          "floors": {"one": {"rooms": rooms}}})["floors"]["one"]["rooms"]
+    except Exception:            # a plan the checks refuse is still drawn from what it states
+        return rooms
+    return [dict(room, doors=twin["doors"]) if isinstance(room, dict) and isinstance(twin.get("doors"), list)
+            and str(room.get("role") or "").lower() in STAIR_ROLES else room
+            for room, twin in zip(rooms, whole)]
+
+
 def _more_stairs(model: dict, level: dict, rooms: list, generic: list, clear_of,
                  drawn: list | None = None) -> tuple[list, list]:
     """Plain stair objects of this level, then every stair room without a stair
@@ -1446,6 +1465,7 @@ def drawn_room_stairs(model: dict) -> list:
         rooms = [r for r in floor.get("rooms") or [] if isinstance(r, dict)]
         if not any(str(r.get("role") or "").lower() in STAIR_ROLES for r in rooms):
             continue
+        rooms = with_doors_drawn(model, rooms)
         snap = _Snap()
         try:
             elevation = level_elevation(level, fh)
@@ -1523,7 +1543,7 @@ def _roof_arrivals(model: dict, level: dict, rooms: list, drawn: list, half: flo
     fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
     industrial = str((model.get("meta") or {}).get("type", "residential")).lower() in INDUSTRIAL_TYPES
     items, skipped = [], []
-    for room in (model["floors"].get(below.get("template")) or {}).get("rooms") or []:
+    for room in with_doors_drawn(model, (model["floors"].get(below.get("template")) or {}).get("rooms") or []):
         if not isinstance(room, dict) or str(room.get("role") or "").lower() not in STAIR_ROLES:
             continue
         rect = room.get("rect")
@@ -1862,7 +1882,7 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         return (x + half * present["W"], z + half * present["N"],
                 x + w - half * present["E"], z + d - half * present["S"])
 
-    more, more_skipped = _more_stairs(model, level, rooms, generic, clear_of, stairs)
+    more, more_skipped = _more_stairs(model, level, with_doors_drawn(model, rooms), generic, clear_of, stairs)
     stairs += more
     arrivals, arrival_skipped = _roof_arrivals(model, level, rooms, stairs, half)
     stairs += arrivals

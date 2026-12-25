@@ -125,9 +125,11 @@ class RoomGroups(unittest.TestCase):
 
 
 class TheLivePlan(unittest.TestCase):
-    def test_as_saved_it_left_37_findings(self):
+    def test_as_saved_it_left_35_findings(self):
+        # 37 before 25 December 2026, when flats asked the two halves of a door to meet to the
+        # last bit; one door drawn a few centimetres apart is read as one in every building.
         found = hard(A.detail_issues(live()))
-        self.assertEqual(len(found), 37)
+        self.assertEqual(len(found), 35)
         self.assertEqual(len([i for i in found if i.get("room_ref", [None])[0] == UPPER]), 24)
         self.assertIn((GROUND, GROUND + "_elevator"), cut(live()))
         self.assertIn((UPPER, UPPER + "_elevator"), cut(live()))
@@ -424,11 +426,11 @@ class ADoorOntoTheAir(unittest.TestCase):
         self.assertEqual(model, before)
         self.assertEqual(self.void(model), [living["id"]])
 
-    def test_without_plot_rules_no_door_is_judged(self):
+    def test_without_plot_rules_the_door_goes_too(self):
+        # The review stops every plan on such a door since 25 Dec 2026, plot rules or none.
         model = self.ready()
-        before = copy.deepcopy(model)
-        self.assertEqual(G._void_doors(model, None, None), 0)
-        self.assertEqual(model, before)
+        self.assertEqual(G._void_doors(model, None, None), 1)
+        self.assertEqual(self.void(model), [])
 
 
 class APlanIsNotDiscarded(unittest.TestCase):
@@ -439,6 +441,7 @@ class APlanIsNotDiscarded(unittest.TestCase):
         G._single_doors(model)
         G._twin_doors(model, None)
         G._reach_doors(model, None, None)
+        G._void_doors(model, None, None)
         bedroom = room(model, UPPER, "apartment_2_bedroom_3")
         door = bedroom["doors"][0]
         bedroom["windows"] = [{"edge": door["edge"], "offset": door["offset"], "width": 1.0, "height": 1.2, "sill": 0.9}]

@@ -4,7 +4,7 @@ Uses the production geometry verifier and conceptual approval, then actual expor
 adapters. Revision IDs are runtime receipts; canonical hashes are deterministic.
 """
 from pathlib import Path
-import sys,json,hashlib,struct,base64
+import copy,sys,json,hashlib,struct,base64
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from acs_plan_lock_binding import PlanLockWorkspace
 from acs_plan_bridge import existing_geometry_verifier
@@ -22,9 +22,12 @@ def fixtures():
     # sits on the stair's floor landing (1.5 m along the 8 m wall). At 4 m, mid-wall,
     # it opened onto treads 3-7 of the flight drawn rising from the ground floor,
     # which the review now blocks.
-    villa={'meta':{'type':'residential','name':'Synthetic two-level villa'},'site':{'w':20,'d':20},'wall_h':4.05,'wall_t':.2,'floor_height':3.2,'levels':[{'index':0,'template':'home','elevation':0},{'index':1,'template':'home','elevation':4.2}], 'floors':{'home':{'rooms':[
+    villa={'meta':{'type':'residential','name':'Synthetic two-level villa'},'site':{'w':20,'d':20},'wall_h':4.05,'wall_t':.2,'floor_height':3.2,'levels':[{'index':0,'template':'home','elevation':0},{'index':1,'template':'upper','elevation':4.2}], 'floors':{'home':{'rooms':[
        {'id':'living','name':'مجلس العائلة','role':'living','rect':[0,0,8,8],'walls':['N','S','W','E'],'doors':[door('entry','N',4),door('core_access','E',1.5)],'windows':[{'id':'west_window','edge':'W','offset':4,'width':2,'height':1.5,'sill':.9}],'objects':[{'id':'dining_table','kind':'table','x':4,'z':4,'y':0,'w':2,'d':1,'h':.8,'rot':45,'count':1,'pitch':1,'dir':'x'}]},
        {'id':'stairs','name':'نواة درج — المسار الرأسي غير متحقق','role':'stairs','core_id':'stair_core','rect':[8,0,4,8],'walls':['N','S','W','E'],'doors':[door('living_access','W',1.5)],'windows':[]} ]}}}
+    # The street door is the ground storey's alone: repeated upstairs it opened onto a fall.
+    villa['floors']['upper']=copy.deepcopy(villa['floors']['home'])
+    villa['floors']['upper']['rooms'][0]['doors']=[door('core_access','E',1.5)]
     # FB-01 (interim exit gate): a warehouse with no personnel exit is not approved,
     # so the storage has a staff exit on its west wall. The 2026-11-10 delivery files
     # were compiled before it (test_gltf_compact_layout compares them without it).

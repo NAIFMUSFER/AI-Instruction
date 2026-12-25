@@ -376,7 +376,7 @@ class Doors(unittest.TestCase):
         hall["walls"] = rest["walls"] = ["N", "S", "E", "W"]
         self.assertFalse(A.shared(row, hall, True))
         hall["walls"] = ["S", "W"]
-        row["doors"][0].update(offset=7.25, width=3.5)                # only 0.5 m of it is on the hall
+        row["doors"][0].update(offset=7.3, width=3.5)                 # only 0.45 m of it is on the hall
         self.assertFalse(A.shared(row, hall, True))
 
     def test_nobody_walks_to_a_pipe_shaft_or_through_one(self):
@@ -384,7 +384,7 @@ class Doors(unittest.TestCase):
         model = one_sided()
         rooms = model["floors"]["g"]["rooms"]
         rooms[3].update(role="shaft", walls=["N", "S", "E", "W"],
-                        doors=[{"id": "hatch", "edge": "W", "offset": 1.5, "width": 0.5, "height": 2.1}])
+                        doors=[{"id": "hatch", "edge": "W", "offset": 1.5, "width": 0.45, "height": 2.1}])
         self.assertEqual(A.issues_as_drawn(model), [])
         rooms[3]["role"] = "storage"
         self.assertEqual([i["room_ref"] for i in A.issues_as_drawn(model)], [["g", "zone"]])
@@ -396,10 +396,11 @@ class Doors(unittest.TestCase):
         rooms[2]["doors"] = [{"id": "e", "edge": "E", "offset": 1.5, "width": 0.9, "height": 2.1}]
         self.assertEqual([i["room_ref"] for i in A.issues_as_drawn(model)], [["g", "store_b"]])
 
-    def test_a_building_with_no_outside_door_is_left_to_its_own_finding(self):
+    def test_a_building_with_no_outside_door_is_told_that_once(self):
+        """Not once for every room behind it (it was told nothing at all until 25 Dec 2026)."""
         model = one_sided()
         model["floors"]["g"]["rooms"][0]["doors"] = []
-        self.assertEqual(A.issues_as_drawn(model), [])
+        self.assertEqual([i["code"] for i in A.issues_as_drawn(model)], ["NO_EXTERIOR_DOOR"])
 
     def test_the_import_registers_each_shared_door_on_both_rooms(self):
         model = one_sided(industrial=True)

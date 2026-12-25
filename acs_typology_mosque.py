@@ -423,10 +423,10 @@ def check(building, options=None):
                 continue
             reach = C.reachable([k], allowed, links)
             ok = any(_outside(rooms[j], rooms) for j in reach)
-            if not ok and i > 0:
+            if not ok and t != C.ground_template(building):
                 cores = {rooms[j].get('core_id') or rooms[j].get('id') for j in reach
                          if C.role(rooms[j]) in C.STAIR_ROLES}
-                ground = C.rooms_of(building, storeys[0][0])
+                ground = C.rooms_of(building, C.ground_template(building))
                 glinks = C.graph(ground)
                 starts = [j for j, g in enumerate(ground) if C.role(g) in C.STAIR_ROLES
                           and (g.get('core_id') or g.get('id')) in cores]
