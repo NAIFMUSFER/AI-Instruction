@@ -1027,7 +1027,7 @@ def start(store, project_id, actor_id, command):
             if not created:                                    # written by a twin of this request
                 return {"ok": True, "render": view(row)}
             LEDGER.add(render_id, actor_id, _price(row, price), free)
-    except PlanError:
+    except Exception:              # of any kind: nothing was sent, so nothing is held
         _spend_unsent(store, held)
         raise
     try:
@@ -1117,7 +1117,7 @@ def _album_open(store, project_id, actor_id, key, command, album_id, render_id, 
             price = _price(row, price)
             for i in range(ALBUM_SIZE):
                 LEDGER.add(_slot(album_id, i), actor_id, price, free, kind="album", group=album_id)
-    except PlanError:
+    except Exception:              # of any kind: nothing was sent, so nothing is held
         _spend_unsent(store, held)
         raise
     _SIZES[render_id] = size

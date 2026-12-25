@@ -3024,7 +3024,7 @@ def _arabic_refusal(exc):
         return PlanError(code, _ERRORS[TOO_LARGE])
     if code == "STALE_REVISION":
         return PlanError(code, "تغيّرت النسخة الحالية. افتح آخر نسخة ثم أعد الاستيراد.")
-    return PlanError(code, "تعذّر إعادة استيراد التصميم (%s)، فلم تُحفظ نسخة جديدة." % code[:60])
+    return PlanError(code, "تعذّرت إعادة استيراد التصميم، فلم تُحفظ نسخة جديدة.")
 
 
 def reimport(store, project_id, actor_id, command):
@@ -3037,7 +3037,7 @@ def reimport(store, project_id, actor_id, command):
     ``expected_head`` (the head) and ``later_edits`` (the ids of the versions it
     leaves out, as previewed): the new version's view, or {"unchanged": True}."""
     import acs_workspace_service as SERVICE
-    from acs_workspace_http import _id, _read_job, _running_job
+    from acs_workspace_http import _id, _read_job, busy
     preview = command.get("preview") is True
     if not preview and command.get("confirmed") is not True:
         raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكّد إعادة استيراد التصميم أولًا.")
@@ -3051,7 +3051,7 @@ def reimport(store, project_id, actor_id, command):
     row = _read_job(store, project_id, _id(job_id)) if job_id is not None else latest_design(store, project_id, actor_id)
     if not row or not reimportable(row):
         raise _reimport_refusal("DESIGNER_REIMPORT_NONE")
-    if _running_job(store, project_id):
+    if busy(store, project_id):
         raise PlanError("GENERATION_IN_PROGRESS", REIMPORT_BUSY)
     history = ws.history()
     later = later_edits(history, row)

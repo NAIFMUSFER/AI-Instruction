@@ -212,6 +212,22 @@ class LastFailedJob(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((failed["files"], failed["brief"]), (False, None))
         self.assertIn("من جهتنا", failed["error_message"])
 
+    async def test_readings_of_the_description_never_hide_the_failure_before_them(self):
+        """Audit 25 Dec 2026 (lead service1+0): the failure was looked for in the five newest jobs only."""
+        self.job()
+        for n in range(7):
+            self.job("99999999-9999-4999-8999-99999999999%d" % n, minutes_ago=20 - n, state="SUCCEEDED", error_code=None,
+                     checkpoint={"kind": "brief_program"}, resume_command={"action": "read_brief", "brief": "x"})
+        self.assertEqual((await self.state())["last_failed_job"]["id"], JOB)
+
+    async def test_a_long_description_travels_with_its_running_job(self):
+        """Audit 25 Dec 2026 (lead service2+4): 60,000 characters are accepted, and another device got
+        an empty box for one over 20,000."""
+        long = "فيلا دورين. " * 2500
+        self.job(state="RUNNING", error_code=None, resume_command={"action": "generate", "brief": long})
+        self.assertGreater(len(long), 20000)
+        self.assertEqual(H._running_job(self.table, PROJECT)["brief"], long)
+
     async def test_a_listing_that_fails_never_stops_the_project_opening(self):
         self.job()
         real = self.table._request

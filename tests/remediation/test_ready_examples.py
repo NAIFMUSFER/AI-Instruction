@@ -55,7 +55,7 @@ class Store(SQLitePlanStoreAdapter):
 
     def __init__(self, db, examples):
         super().__init__(db)
-        self.examples, self.requests, self.fail_reads, self.jobs = examples, [], False, []
+        self.examples, self.requests, self.fail_reads, self.jobs, self.stale = examples, [], False, [], 0
 
     def _request(self, method, path, payload=None, **kwargs):
         self.requests.append((method, path))
@@ -67,6 +67,11 @@ class Store(SQLitePlanStoreAdapter):
                 wanted = path.split("id=eq.", 1)[1].split("&", 1)[0]
                 return [copy.deepcopy(self.examples[wanted])] if wanted in self.examples else []
             return [{"id": r["id"], "label": r["label"]} for r in sorted(self.examples.values(), key=lambda r: r["id"])]
+        if path == "/rest/v1/rpc/acs_release_stale_job":        # the database knows a job past every deadline
+            released, self.stale = self.stale, 0
+            if released:
+                self.jobs = []
+            return released
         if path.startswith("/rest/v1/acs_workspace_jobs"):
             if method != "GET":
                 raise AssertionError("opening an example writes no job: " + method)
@@ -220,6 +225,11 @@ class Http(Fixture):
         status, body = self.post({"action": "open_example", "example_id": "villa"})
         self.assertEqual((status, body["error"]["code"]), (409, "GENERATION_IN_PROGRESS"))
         self.assertIsNone(S.view(self.store, PROJECT, ACTOR)["head"])
+        # A job a crashed server left behind is ended first, as every other start ends it
+        # (audit 25 Dec 2026, lead service1+1: the example stayed refused).
+        self.store.stale = 1
+        status, body = self.post({"action": "open_example", "example_id": "villa"})
+        self.assertEqual(status, 200, body)
 
     def test_an_example_not_ready_is_404(self):
         status, body = self.post({"action": "open_example", "example_id": "overlap"})

@@ -405,7 +405,7 @@ def _running_job(store, project_id):
     brief = _flat(row, "brief", "resume_command", "brief")
     return {"id": row["id"], "design": DESIGNER.is_designer(row), "created_at": row.get("created_at"),
             "kind": _kind_of(row) or RUNNING_KINDS.get(action, "generate"),
-            "brief": brief if isinstance(brief, str) and 0 < len(brief) <= 20000 else None}
+            "brief": brief if isinstance(brief, str) and 0 < len(brief) <= SERVICE.QUICK_BRIEF_MAX_CHARS else None}
 
 
 def _kind_of(row):
@@ -470,20 +470,20 @@ def _last_failed_job(store, project_id, actor_id, head):
     «مشروعك جاهز» and «لا يوجد مخطط بعد». This is read from the server, so any
     device, a cleared browser or a tab closed at the time sees what failed, why,
     and the brief it was given (the owner's own, by the jobs table's RLS). A brief
-    read saves no revision and has its own card, so it is passed over; a kept
+    read saves no revision and has its own card, so it is passed over, however many
+    followed the failure; a kept
     generated version (GENERATION_CONFLICT) has its own choice."""
     try:
         rows = store._request("GET", "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
-                              + "&created_by=eq." + str(actor_id) + "&select=" + LAST_JOB_FIELDS
-                              + "&order=created_at.desc&limit=5")
+                              + "&created_by=eq." + str(actor_id) + "&resume_command->>action=neq.read_brief"
+                              + "&select=" + LAST_JOB_FIELDS + "&order=created_at.desc&limit=1")
     except PlanError:
         return None
     except Exception as exc:      # a notice, never a reason the project cannot open
         LOG.exception("workspace_last_job_unreadable", exc, project=project_id[:8])
         return None
-    rows = [r for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)] if isinstance(rows, list) else []
-    row = next((r for r in rows if _flat(r, "action", "resume_command", "action") != "read_brief"), None)
-    if row is None or row.get("state") != "FAILED" or row.get("error_code") == SERVICE.CONFLICT_CODE:
+    row = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else {}
+    if not isinstance(row.get("id"), str) or row.get("state") != "FAILED" or row.get("error_code") == SERVICE.CONFLICT_CODE:
         return None
     repair = needs_repair(row) and row.get("revision_id") == head
     if row.get("expected_head") != head and not repair:
@@ -524,7 +524,7 @@ def _last_failed_job(store, project_id, actor_id, head):
                      "resume_command": {"action": action, "source_id": source_id} if action else None,
                      "provider_calls": row.get("provider_calls"), "progress": row.get("progress")})["job"]
     brief = _flat(row, "brief", "resume_command", "brief")
-    if not isinstance(brief, str) or not brief.strip() or len(brief) > 60000 or brief == DESIGNER.PLAN_BRIEF:
+    if not isinstance(brief, str) or not brief.strip() or len(brief) > SERVICE.QUICK_BRIEF_MAX_CHARS or brief == DESIGNER.PLAN_BRIEF:
         brief = None                     # the designer's stand-in for «my uploaded plan» is not the owner's words
     # Launch test round 3 (L3-6): on another device the page showed the brief with its
     # appended form lines and every confirmed value empty (plot, storeys, flats, rooms,
@@ -631,6 +631,8 @@ def _recovered_outcome(ws, row):
         if not SERVICE.blocking_issues(revision.model, report):
             return row
         every = SERVICE.blocking_list(revision, report, every=True)
+        if SERVICE.only_decisions(every):
+            return row                   # saved for his yes, as the worker's own end says it
     except Exception:
         return row
     progress = dict(row.get("progress") or {}) if isinstance(row.get("progress"), dict) else {}
@@ -1209,6 +1211,18 @@ def _own_dead_job(store, project_id):
     return row if _dead(row, project_id) else None
 
 
+def _free_project(store, project_id):
+    """End the project's RUNNING job if no worker can still finish it. True when it was ended."""
+    dead = _own_dead_job(store, project_id)
+    return bool((dead and _release_dead(store, project_id, dead)) or _release_stale(store, project_id))
+
+
+def busy(store, project_id):
+    """Is a job at work in this project? One a crashed server left behind does not count, for the
+    free commands that wait for a job's end as for a new paid start."""
+    return bool(_running_job(store, project_id)) and not _free_project(store, project_id)
+
+
 def _require_quota(decision):
     if decision.get("degraded"):
         raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التوليد. حاول لاحقًا.")
@@ -1319,8 +1333,7 @@ def _insert_job(store, project_id, row, limits=None):
                 raise
             if attempt:
                 raise PlanError("GENERATION_IN_PROGRESS", IN_PROGRESS_MESSAGE) from None
-            dead = _own_dead_job(store, project_id)
-            if not ((dead and _release_dead(store, project_id, dead)) or _release_stale(store, project_id)):
+            if not _free_project(store, project_id):
                 raise PlanError("GENERATION_IN_PROGRESS", IN_PROGRESS_MESSAGE) from None
 
 
@@ -2337,7 +2350,7 @@ class WorkspaceMiddleware:
                 # An example's ready design saved as V1 of this empty project: no
                 # provider request, no job and no trial quota (acs_ready_examples).
                 SERVICE.checked_command(command, {"example_id"})
-                if ACTIVE_PROJECTS.get(project_id) or await asyncio.to_thread(_running_job, store, project_id):
+                if ACTIVE_PROJECTS.get(project_id) or await asyncio.to_thread(busy, store, project_id):
                     raise PlanError("GENERATION_IN_PROGRESS", IN_PROGRESS_MESSAGE)
                 rid = await asyncio.to_thread(READY.open_example, store, project_id, actor_id,
                                               command.get("example_id"))
@@ -2364,7 +2377,7 @@ class WorkspaceMiddleware:
                               and r["checkpoint"].get("kind") == "brief_program"), None)
                 program = BRIEF.usable(found["checkpoint"].get("program")) if found else None
                 original = found.get("resume_command") if found and isinstance(found.get("resume_command"), dict) else {}
-                brief = original.get("brief") if isinstance(original.get("brief"), str) and len(original["brief"]) <= 20000 else None
+                brief = original.get("brief") if isinstance(original.get("brief"), str) and len(original["brief"]) <= SERVICE.QUICK_BRIEF_MAX_CHARS else None
                 result = {"ok": True, "read": {"job_id": found.get("id"), "created_at": found.get("created_at"),
                                                "brief": brief, "program": program} if program and brief else None}
             elif action == "resume":

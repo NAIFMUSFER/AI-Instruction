@@ -1890,6 +1890,11 @@ def blocking_list(revision, report, every=False):
     return out if every else shown_blocking(out)
 
 
+def only_decisions(every):
+    """Is all that blocks this plan waiting for the owner's yes (blocking_list, every=True)?"""
+    return bool(every) and all(item.get("decision") for item in every)
+
+
 def shown_blocking(items):
     """The card's list: at most BLOCKING_SHOWN, each kind of finding first."""
     kinds, first, rest = set(), [], []
@@ -2454,7 +2459,7 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         # Only the owner's decisions left (a proposed size he accepts in the review, a room
         # he may accept as it is): the version is saved for his yes, as the clear-size rule
         # asks; it is not a plan that needs repair.
-        gate["decisions_only"] = bool(every) and all(i.get("decision") for i in every)
+        gate["decisions_only"] = only_decisions(every)
         gate["codes"] = sorted({str(i.get("code")) for i in blocking})
         if unchanged is not None and unchanged(revision):
             return None     # FB-35: repaired, it repeats the head (a re-import of the same design)

@@ -50,9 +50,11 @@ class JobsTable:
                     # The account's latest jobs of the project (acs_workspace_http._last_failed_job).
                     project = path.split("project_id=eq.", 1)[1].split("&", 1)[0]
                     actor = path.split("created_by=eq.", 1)[1].split("&", 1)[0]
-                    mine = [r for r in self.rows.values() if r.get("project_id") == project and r.get("created_by") == actor]
+                    mine = [r for r in self.rows.values() if r.get("project_id") == project and r.get("created_by") == actor
+                            and ("action=neq.read_brief" not in path
+                                 or (r.get("resume_command") or {}).get("action") not in (None, "read_brief"))]
                     mine.sort(key=lambda r: r.get("created_at", ""), reverse=True)
-                    return [copy.deepcopy(r) for r in mine][:5]
+                    return [copy.deepcopy(r) for r in mine][:int(path.rsplit("limit=", 1)[1])]
                 if "created_by=eq." in path:   # an account's designs in the last 24 h
                     actor = path.split("created_by=eq.", 1)[1].split("&", 1)[0]
                     since = datetime.fromisoformat(path.split("created_at=gte.", 1)[1].split("&", 1)[0].replace("Z", "+00:00"))
