@@ -374,12 +374,12 @@ def opens_to_storey(room, rect, siblings) -> bool:
 def _names_a_room(room) -> bool:
     """The role is a room of the house, whatever garden its name looks at: an open living or
     dining area, a playroom, a corridor. Any other role leaves the name to say what it is."""
-    from acs_dwelling_zoning import HABITABLE_ROLES, LIVING_ROLES
     from acs_floor_program import COUNTED_ROLES
     from acs_geometry_contract import open_air, role_words
     from acs_reach_door import HALLS
+    from acs_residential_access import OWN_ENTRY_ROLES, WET_PASS_ROLES
     role, words = role_words(room)
-    rooms = HABITABLE_ROLES | LIVING_ROLES | set(COUNTED_ROLES) | set(HALLS)
+    rooms = OWN_ENTRY_ROLES | WET_PASS_ROLES | set(COUNTED_ROLES) | set(HALLS) | {'multipurpose'}
     return not open_air(room) and bool(role in rooms or words & rooms or _HALL.search(role))
 
 

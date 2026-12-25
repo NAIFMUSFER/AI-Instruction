@@ -5,6 +5,7 @@ import math
 import re
 from acs_plan_review import PlanError, canonical, _structure, _geometry, _program
 from acs_residential_access import min_area, min_width
+from acs_villa_program import BEDROOM_MAX_M2, MASTER_BEDROOM_MAX_M2
 import acs_api_errors as E
 from acs_workspace_progress import emit
 from acs_brief_frame import layout_header
@@ -110,11 +111,13 @@ entrance 1.5, laundry/dressing/pantry/store 1.2.
 
 # A villa or house (acs_plot_rules.dwelling): a livable Saudi family home, not
 # one rectangle per kind of room. The review checks the same rules
-# (acs_villa_program), so a plan that ignores them is not approvable.
+# (acs_villa_program), so a plan that ignores them is not approvable; the largest
+# sizes are its own numbers, as is what the layout repair measures.
+_BED_MAX, _MASTER_MAX = '%g' % BEDROOM_MAX_M2, '%g' % MASTER_BEDROOM_MAX_M2
 VILLA_ROOM_PROGRAM = '''
 للفيلا أو البيت (مسكن عائلي واحد): كل غرفة نوم غرفةٌ مستقلة role=bedroom باسم مفرد مرقّم
 (غرفة نوم ١، غرفة نوم ٢…) ومساحة نحو 12 إلى 20 م² ولا تقل عن 9 م² صافية، وغرفة النوم الرئيسية
-أكبر غرف النوم، حتى 30 م².
+أكبر غرف النوم، حتى ''' + _MASTER_MAX + ''' م² صافية، وأي غرفة نوم أخرى حتى ''' + _BED_MAX + ''' م² صافية.
 لا تجمع عدة غرف في مستطيل واحد، ولا تستخدم اسمًا جمعيًا أو اسم منطقة مثل «غرف النوم» أو
 «الحمامات» أو «دورات المياه» أو «منطقة النوم». لغرفة النوم الرئيسية حمام خاص role=bathroom
 يلاصقها ويُدخل إليه منها فقط. في كل دور فيه غرف نوم حمام واحد على الأقل، ويُدخل إليه من الممر
@@ -141,7 +144,8 @@ SINGLE_DWELLING_PLANNING = '''
 This building is ONE single-family dwelling (a villa or house), not an apartment
 building: give all its rooms one unit_id and plan no common corridor between
 apartments. Every bedroom is its own room (role bedroom, about 12-20 m2 and never
-under 9 m2 clear; the master bedroom is the largest bedroom, at most 30 m2) with a
+under 9 m2 clear, at most ''' + _BED_MAX + ''' m2; the master bedroom is the largest bedroom, at
+most ''' + _MASTER_MAX + ''' m2 clear) with a
 singular Arabic name. Never draw or name one
 rectangle for several rooms («غرف النوم», «الحمامات», «دورات المياه», a sleeping
 zone). The master bedroom has an en-suite bathroom (role bathroom) sharing its
@@ -326,7 +330,8 @@ Connect every ground-floor room to the entrance, and every upper-floor room to
 that floor's stairs, through the dwelling's own rooms and corridors.
 Correct every VILLA_* finding as well: split an aggregate room into separate
 bedrooms and bathrooms with singular names, keep each bedroom near 12-20 m2 and
-never under 9 m2 clear (the master the largest bedroom, at most 30 m2), give every storey with bedrooms a bathroom entered from
+never under 9 m2 clear (at most ''' + _BED_MAX + ''' m2; the master is the
+largest bedroom, at most ''' + _MASTER_MAX + ''' m2 clear), give every storey with bedrooms a bathroom entered from
 its corridor or hall, move a room touching the house only at a bathroom or WC
 onto a corridor, hall or living room, put a guest WC
 (role bathroom) on the ground storey beside the majlis or entrance, place a
