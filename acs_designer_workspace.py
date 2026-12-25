@@ -2779,8 +2779,8 @@ def files(project_id, row, client=None, store=None):
         import acs_openai_design as OD
         if OD.rebuild(store, row):
             raise PlanError("STORE_UNAVAILABLE", "نعيد رسم ملفات النسخة المحفوظة دون تكلفة. افتح الملفات بعد قليل.")
-    if by_text(row) and reimport_ready(store, project_id, row):
-        return []                           # nothing drawn yet: its reply is kept (reimport)
+    if by_text(row):
+        return []                           # nothing was drawn, and no provider's session holds any
     listed = _provider_files(project_id, row, client)
     if store is not None:
         mirror_later(store, project_id, row, client)
@@ -2911,15 +2911,20 @@ def _from_answer(store, project_id, row):
     return OD.read_answer(text)[:2] if text else None
 
 
-def stored_building(store, project_id, row):
-    """The design's building.json as kept in our Storage: its manifest's last entry
-    of that name (the import read the last one written), its sha256 checked."""
+def stored_building(store, project_id, row, saved=None):
+    """The design's building.json as kept in our Storage: its manifest's last entry of that name
+    (the import read the last one written), its sha256 checked. Where it was never drawn: what
+    would have been, ``saved``, the version it became (its corrections are in it), and the
+    reply it kept only when it became none."""
     try:
         listed = stored_manifest(store, project_id, row["id"])
     except (ValueError, UnicodeDecodeError, RecursionError):
         raise _reimport_refusal("DESIGNER_FILES_CORRUPT") from None
     found = [e for e in listed or () if e["filename"] == "building.json"]
     if not found:
+        if saved is not None and by_text(row):
+            import acs_openai as OA
+            return OA.encode(saved.model)
         kept = _from_answer(store, project_id, row)
         if kept is None:
             raise _reimport_refusal("DESIGNER_FILES_NOT_STORED")
@@ -2945,13 +2950,18 @@ def stored_program(store, project_id, row):
         return None
 
 
-def reimport_ready(store, project_id, row):
-    """True when the page may offer «أعد استيراد التصميم» (a saved design) or «احفظ
-    التصميم كنسخة» (a finished design whose save was refused): its building.json
-    is in our Storage. Never raises."""
+def reimport_ready(store, project_id, row, actor_id=None):
+    """True when the page may offer «أعد استيراد التصميم» (a saved design whose building.json is
+    in our Storage) or «احفظ التصميم كنسخة» (a finished design whose save was refused): the same
+    import, run through for this member and not saved, is accepted now. Never raises."""
     if not reimportable(row) or store is None:
         return False
     try:
+        if recoverable(row):
+            actor_id = actor_id or row["created_by"]
+            import acs_workspace_service as SERVICE
+            _imported(store, project_id, actor_id, SERVICE.workspace(store, project_id, actor_id), row, dry=True)
+            return True
         return any(e["filename"] == "building.json" for e in stored_manifest(store, project_id, row["id"]) or ()) \
             or _from_answer(store, project_id, row) is not None
     except Exception:
@@ -3027,53 +3037,31 @@ def _arabic_refusal(exc):
     return PlanError(code, "تعذّرت إعادة استيراد التصميم، فلم تُحفظ نسخة جديدة.")
 
 
-def reimport(store, project_id, actor_id, command):
-    """«أعد استيراد التصميم»: the project's saved design (``job_id``, else this
-    account's latest) imported again from its stored building.json; no provider
-    call. The same for a finished design whose save was refused (recoverable,
-    named by its ``job_id``): its first version, on the current head or as the
-    project's first («احفظ التصميم كنسخة»; ``recover`` true in the preview). ``preview``: what it would do, {"reimport": {job_id, version,
-    later_edits}}, once its file is read and checked. ``confirmed`` with
-    ``expected_head`` (the head) and ``later_edits`` (the ids of the versions it
-    leaves out, as previewed): the new version's view, or {"unchanged": True}."""
+def _imported(store, project_id, actor_id, ws, row, *, expected=None, confirmed=None, dry=False):
+    """The kept design of ``row`` imported on the project's head and checked as any version is:
+    (the version it already is or None, the later versions it leaves out, the new revision's id,
+    None when it repeats the head). ``dry``: nothing asked of him and nothing saved, only the
+    refusal he would meet."""
     import acs_workspace_service as SERVICE
-    from acs_workspace_http import _id, _read_job, busy
-    preview = command.get("preview") is True
-    if not preview and command.get("confirmed") is not True:
-        raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكّد إعادة استيراد التصميم أولًا.")
-    try:
-        ws = SERVICE.workspace(store, project_id, actor_id)          # owner or editor
-    except PlanError as exc:
-        if exc.code == "PROJECT_ACCESS_DENIED":
-            raise PlanError("PROJECT_ACCESS_DENIED", "إعادة استيراد التصميم لمالك المشروع ومحرريه فقط.") from None
-        raise
-    job_id = command.get("job_id")
-    row = _read_job(store, project_id, _id(job_id)) if job_id is not None else latest_design(store, project_id, actor_id)
-    if not row or not reimportable(row):
-        raise _reimport_refusal("DESIGNER_REIMPORT_NONE")
-    if busy(store, project_id):
-        raise PlanError("GENERATION_IN_PROGRESS", REIMPORT_BUSY)
     history = ws.history()
     later = later_edits(history, row)
     if later is None:
         raise _reimport_refusal("DESIGNER_REIMPORT_NONE")
+    base = next((r for r in reversed(history) if r["revision_id"] == row.get("revision_id")
+                 or (r.get("note") or "").endswith(reimport_marker(row["id"]))), None)
     try:
-        building = parsed_building(stored_building(store, project_id, row), stored_program(store, project_id, row))
+        building = parsed_building(stored_building(store, project_id, row, ws.get(base["revision_id"]) if base else None),
+                                   stored_program(store, project_id, row))
     except PlanError as exc:
         if exc.code in ("DESIGNER_OUTPUT_INVALID", "DESIGNER_OUTPUT_MISSING"):
             raise _reimport_refusal("DESIGNER_FILES_CORRUPT") from None
         raise
-    base = next((r for r in reversed(history) if r["revision_id"] == row.get("revision_id")
-                 or (r.get("note") or "").endswith(reimport_marker(row["id"]))), None)
-    if preview:
-        return {"ok": True, "reimport": {"job_id": row["id"], "version": base.get("version") if base else None,
-                                         "head": ws.head, "later_edits": later, "recover": base is None}}
-    expected = command.get("expected_head")
+    if dry:
+        expected = ws.head
     # A design never saved may be the project's first version: no head to stand on.
-    if expected != ws.head or not (isinstance(expected, str) or expected is None and base is None):
+    elif expected != ws.head or not (isinstance(expected, str) or expected is None and base is None):
         raise PlanError("STALE_REVISION", "تغيّرت النسخة الحالية. افتح آخر نسخة ثم أعد الاستيراد.")
-    confirmed = command.get("later_edits") if command.get("later_edits") is not None else []
-    if not (isinstance(confirmed, list) and all(isinstance(v, str) for v in confirmed)) \
+    elif not (isinstance(confirmed, list) and all(isinstance(v, str) for v in confirmed)) \
             or sorted(confirmed) != sorted(e["revision_id"] for e in later):
         raise PlanError("LATER_EDITS_CONFIRMATION_REQUIRED", later_edits_message(later) if later else
                         "تغيّرت النسخ منذ عرض التعديلات اللاحقة. افتح آخر نسخة ثم أعد الاستيراد.")
@@ -3120,17 +3108,53 @@ def reimport(store, project_id, actor_id, command):
     RD.proposals(building, admitted["requirements"])
     building = _stair_doors(building, admitted, ws)
     head = _comparable(ws.get(expected)) if expected is not None else None
+    repeats = (lambda revision: True) if dry else \
+        None if head is None else lambda revision: _comparable(revision) == head
     try:
-        revision_id = SERVICE._admit_generated(
+        return base, later, SERVICE._admit_generated(
             store, project_id, actor_id, admitted, building, ws, source_receipt=None, on_progress=None,
-            note=REIMPORT_NOTE + reimport_marker(row["id"]), fresh_defaults=False,
-            unchanged=None if head is None else lambda revision: _comparable(revision) == head, gate={})
+            note=REIMPORT_NOTE + reimport_marker(row["id"]), fresh_defaults=False, unchanged=repeats, gate={})
     except PlanError as exc:
         raise _arabic_refusal(exc) from None
+
+
+def reimport(store, project_id, actor_id, command):
+    """«أعد استيراد التصميم»: the project's saved design (``job_id``, else this
+    account's latest) imported again from its stored building.json; no provider
+    call. The same for a finished design whose save was refused (recoverable,
+    named by its ``job_id``): its first version, on the current head or as the
+    project's first («احفظ التصميم كنسخة»; ``recover`` true in the preview). ``preview``: what it would do, {"reimport": {job_id, version,
+    later_edits}}, once its file is read and checked as the import checks it. ``confirmed`` with
+    ``expected_head`` (the head) and ``later_edits`` (the ids of the versions it
+    leaves out, as previewed): the new version's view, or {"unchanged": True}."""
+    import acs_workspace_service as SERVICE
+    from acs_workspace_http import _id, _read_job, busy
+    preview = command.get("preview") is True
+    if not preview and command.get("confirmed") is not True:
+        raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكّد إعادة استيراد التصميم أولًا.")
+    try:
+        ws = SERVICE.workspace(store, project_id, actor_id)          # owner or editor
+    except PlanError as exc:
+        if exc.code == "PROJECT_ACCESS_DENIED":
+            raise PlanError("PROJECT_ACCESS_DENIED", "إعادة استيراد التصميم لمالك المشروع ومحرريه فقط.") from None
+        raise
+    job_id = command.get("job_id")
+    row = _read_job(store, project_id, _id(job_id)) if job_id is not None else latest_design(store, project_id, actor_id)
+    if not row or not reimportable(row):
+        raise _reimport_refusal("DESIGNER_REIMPORT_NONE")
+    if busy(store, project_id):
+        raise PlanError("GENERATION_IN_PROGRESS", REIMPORT_BUSY)
+    before = ws.head
+    edits = command.get("later_edits")
+    base, later, revision_id = _imported(store, project_id, actor_id, ws, row, dry=preview,
+                                         expected=command.get("expected_head"), confirmed=[] if edits is None else edits)
+    if preview:
+        return {"ok": True, "reimport": {"job_id": row["id"], "version": base.get("version") if base else None,
+                                         "head": before, "later_edits": later, "recover": base is None}}
     _log_info("designer_reimported", request_id=row["id"], saved=revision_id is not None, later=len(later),
               recovered=base is None)
     if revision_id is None:
-        return {"ok": True, "unchanged": True, "head": expected, "message": REIMPORT_UNCHANGED}
+        return {"ok": True, "unchanged": True, "head": before, "message": REIMPORT_UNCHANGED}
     result = SERVICE.view(store, project_id, actor_id, revision_id)
     result["later_edits"] = later
     result["recovered"] = base is None

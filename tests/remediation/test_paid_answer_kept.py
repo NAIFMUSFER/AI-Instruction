@@ -345,10 +345,22 @@ class Geometry(Paid):
         self.assertEqual(self.ws().history(), [])
         self.assertIn(PREFIX + OD.ANSWER, self.bucket.objects)
         OD._HELD.clear()                                   # another server reads it
-        self.assertTrue(DW.recoverable(job) and DW.reimport_ready(self.store, PROJECT, job))
-        self.assertEqual(DW.files(PROJECT, job, store=self.store), [], "the list answers, so the page can offer it")
-        # An importer that reads it now saves it as the project's version, with its files.
-        with patch.object(DW, "parsed_building", return_value=villa()):
+        # Today's importer refuses it again: nothing is offered that cannot work, and a page
+        # that asks is refused before he is asked to confirm, with the reason.
+        self.assertTrue(DW.recoverable(job))
+        self.assertFalse(DW.reimport_ready(self.store, PROJECT, job, ACTOR))
+        for command in ({"preview": True}, {"confirmed": True, "expected_head": None}):
+            with self.assertRaises(PlanError) as refused:
+                self.reimport(**command)
+            self.assertEqual(str(refused.exception), WS.geometry_failure_message("PLAN_GEOMETRY_OUTSIDE_SITE"))
+        self.assertEqual(self.ws().history(), [])
+        self.assertEqual(DW.files(PROJECT, job, store=self.store), [], "nothing was drawn")
+        # An importer that puts it right offers it and saves it as the project's version, with its files.
+        with patch.object(WS, "_put_right", lambda ws, revision, stops, proposed, correct, locked:
+                          (ws.withdraw(revision.id), (proposed(villa()), [], None))[1]):
+            self.assertTrue(DW.reimport_ready(self.store, PROJECT, job, ACTOR))
+            self.assertEqual(self.reimport(preview=True)["reimport"]["head"], None)
+            self.assertEqual(self.ws().history(), [], "asked, and nothing saved")
             view = self.reimport(confirmed=True, expected_head=None)
         self.assertTrue(view["recovered"])
         self.assertEqual(len(self.ws().history()), 1)
@@ -552,9 +564,28 @@ class Reply(Paid):
         job = self.run_design(villa(), stop="max_tokens")
         self.assertEqual(job["error_code"], DW.REPLY_CUT)
         self.assertFalse(DW.reimport_ready(self.store, PROJECT, job))
+        self.assertEqual(DW.files(PROJECT, job, store=self.store), [], "none, not «try later»")
 
 
 class Files(Paid):
+    def test_a_design_never_drawn_is_imported_again_from_the_version_it_became(self):
+        """Its reply is what the service first wrote; the version has the correction he paid for."""
+        self.draw_fails = True
+        def correct(model, findings):
+            fixed = copy.deepcopy(model)
+            rooms(fixed)["bed_1"].update(rect=[9, 4, 4.5, 5], name="غرفة نوم مصححة")
+            return fixed
+        building = villa()
+        rooms(building)["bed_1"]["rect"] = [16, 4, 5, 5]        # a metre past the land
+        with patch.object(OD, "_follow_ups", lambda *a, **kw: (lambda *x, **k: None, correct, {"cents": 0})):
+            job = self.run_design(building)
+        self.assertEqual((job["state"], job["checkpoint"]["files_error"]), ("SUCCEEDED", True))
+        self.assertEqual(rooms(self.saved())["bed_1"]["name"], "غرفة نوم مصححة")
+        self.assertIsNone(DW.stored_manifest(self.store, PROJECT, JOB))
+        self.reimport(confirmed=True, expected_head=self.ws().head)
+        after = rooms(self.saved())["bed_1"]
+        self.assertEqual((after["name"], after["rect"]), ("غرفة نوم مصححة", [9, 4, 4.5, 5]), "nothing undone")
+
     def test_files_drawn_later_carry_the_designers_note_and_clear_the_warning(self):
         self.draw_fails = True
         job = self.run_design(villa(), report="سبب اختياري للتوزيع", program={"building_type": "villa"})

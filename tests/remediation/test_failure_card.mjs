@@ -118,6 +118,29 @@ console.log('PASS: a design too large to save, under any of its codes, offers a 
   console.log('PASS: a finished design whose save was refused is saved as a version from its kept file, with no new paid design');
 }
 
+// Repair 2026-12-25: a design refused for its own drawing is refused again by the same press.
+// The server offers the button only where the import is accepted now (reimport_ready); without
+// it the card keeps the way on its reason gives, and names files only where there are any.
+{
+  const reason='يوجد فراغ خارج حدود الأرض في المخطط الناتج.';
+  const refused=async answer=>{
+    const t=setup({head:null,answer:()=>answer});
+    t.card.renderLastFailure({id:'J10',kind:'design',error_code:'PLAN_GEOMETRY_OUTSIDE_SITE',error_message:reason,way:'edit',files:true,brief:'فيلا دورين'});
+    await new Promise(resolve=>setTimeout(resolve,0));
+    return t;
+  };
+  const dead=await refused({files:[],reimport:false});
+  assert.equal(dead.node('cwLastFailureFiles').hidden,true,'nothing to press and nothing to download: no empty box');
+  assert.equal(dead.node('cwLastFailureFiles').children.length,0,'no title over an empty list');
+  assert.equal(text(dead,'cwLastFailureNext'),'الخطوة التالية: راجع وصفك في خانة الوصف ثم حاول مرة أخرى.');
+  assert.equal(text(dead,'cwLastFailureRetry'),'صمّم مرة أخرى');
+  const kept=await refused({files:[],reimport:true}),box=kept.node('cwLastFailureFiles');
+  assert.equal(box.hidden,false);
+  assert.deepEqual(box.children.map(c=>c.id),['cwRecoverOffer'],'offered, and no title over an empty list');
+  assert.ok(text(kept,'cwLastFailureNext').startsWith('الخطوة التالية: احفظ التصميم كنسخة'));
+  console.log('PASS: a design that would be refused again offers no press that cannot work, and no empty list of files');
+}
+
 {
   const t=setup();
   const reason='لم يتغيّر المخطط: أعاد الذكاء الاصطناعي المخطط نفسه دون أي تعديل في الغرف أو الأبواب أو النوافذ، فلم نحسب طلبك منفّذًا. وذكر في رده: «مداخل الشقق أصلاً من بسطة الدرج المشترك كما هو مطلوب.». استُخدم في هذه المحاولة طلب واحد من رصيد الذكاء الاصطناعي.';

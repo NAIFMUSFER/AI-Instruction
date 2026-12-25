@@ -2310,7 +2310,7 @@ class WorkspaceMiddleware:
                               "notices": DESIGNER.notices(await asyncio.to_thread(
                                   DESIGNER.with_files, store, project_id, row)),
                               # «أعد استيراد التصميم» is offered for a saved design whose building.json we keep.
-                              "reimport": await asyncio.to_thread(DESIGNER.reimport_ready, store, project_id, row)}
+                              "reimport": await asyncio.to_thread(DESIGNER.reimport_ready, store, project_id, row, actor_id)}
                 elif action == "designer_booklet":
                     _actor_hour(actor_id, "file")
                     slot = await slots.enter_async_context(_limited_transfer(

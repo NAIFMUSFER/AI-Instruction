@@ -2107,9 +2107,9 @@ async function failureFiles(job){
   host.replaceChildren();
   if(keep)recoverOffer(host,job);
   // Said from the files listed, never promised by the reason (live QA 2026-11-30: «والتقرير» with no report).
-  el('p','ملفات المصمم من هذه المحاولة محفوظة ومتاحة للتنزيل:',host,'cw-muted cw-last-failure-files-title');
-  const list=el('div',null,host,'cw-actions');list.setAttribute('role','group');list.setAttribute('aria-label','ملفات المحاولة الأخيرة');
+  const list=el('div',null,null,'cw-actions');list.setAttribute('role','group');list.setAttribute('aria-label','ملفات المحاولة الأخيرة');
   fileButtons(list,job,files);
+  if(list.childElementCount){el('p','ملفات المصمم من هذه المحاولة محفوظة ومتاحة للتنزيل:',host,'cw-muted cw-last-failure-files-title');host.append(list);}
   host.hidden=!list.childElementCount&&!keep;
 }
 // Launch QA 2026-12-03: a villa the designer finished after 37 minutes was refused
