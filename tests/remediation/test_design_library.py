@@ -360,11 +360,11 @@ class Designer(unittest.TestCase):
         def start(*args, **kwargs):
             seen.append(kwargs)
             return {"session_id": "sesn_x0000000000"}
-        with patch.object(DW.D, "start", start), patch.object(DW, "sessions_counted", lambda *a: 0), \
+        with patch.object(DW.D, "start", start), \
                 patch.dict(os.environ, {"ACS_DESIGNER_USER_IDS": "*"}):
             for references in (None, "", "block"):
                 DW.begin(PROJECT, "22222222-2222-4222-8222-222222222222", "فيلا", client=object(),
-                         actor_id=ACTOR, per_account=None, references=references)
+                         actor_id=ACTOR, references=references)
         self.assertEqual(["references" in k for k in seen], [False, False, True])
         self.assertEqual(seen[2]["references"], "block")
 

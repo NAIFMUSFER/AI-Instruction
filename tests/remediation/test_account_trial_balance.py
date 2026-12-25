@@ -84,7 +84,8 @@ class Balance(Harness):
         requests = []
         def api(**request):
             requests.append(request["method"])
-            return (404, b'{"code":"PGRST202"}') if request["method"] == "POST" else (200, b'[{}]')
+            return (404, b'{"code":"PGRST202"}') if request["method"] == "POST" else (
+                200, b'[{"state":"SUCCEEDED","session_id":"sesn_1"}]')
         store = member(api)
         self.assertEqual(await H._trial_balance(store, ACTOR, True, 3), {})
         self.assertEqual(H.DESIGNER.designs_counted(store, ACTOR), 1)

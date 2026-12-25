@@ -553,6 +553,13 @@ class GraceAndPlatform(unittest.TestCase):
         # A stopped worker is joined twice at most before its job writes its receipt.
         self.assertLessEqual(2 * JOBS.TERMINATE_GRACE_S, H.RELEASE_WAIT_S)
 
+    def test_the_query_before_a_deploy_shows_the_designs_a_deploy_cuts(self):
+        """Audit 25-12: it left out every «designer» job «because a deploy does not cut it»,
+        while a text design is one request held by this server."""
+        import acs_openai_design as OD
+        query = re.search(r"```sql\n(.*?)```", (ROOT / "docs" / "RUNBOOK.md").read_text(encoding="utf-8"), re.S).group(1)
+        self.assertRegex(query, r"<> 'designer'\s+or checkpoint->>'session_id' like '" + re.escape(OD.SESSION_PREFIX.replace("_", "\\_")) + "%'")
+
     def test_the_cut_code_is_resumable_from_a_checkpoint_only(self):
         self.assertIn("SERVER_RESTART", H.RESUMABLE_WITH_CHECKPOINT)
         self.assertTrue(H._resumable_failure("SERVER_RESTART", STAGE))

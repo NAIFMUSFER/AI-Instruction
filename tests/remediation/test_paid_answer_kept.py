@@ -316,6 +316,54 @@ class Store(Paid):
         self.assertEqual(self.clock.waits, [])
 
 
+class Deploy(Paid):
+    """The server is replaced while the design runs, and its grace is over (acs_workspace_http)."""
+
+    def replaced(self, *, stored=True):
+        """The old server lets go after the reply came and before the design is saved; its thread
+        dies with it. What the next server finds is the row and Storage alone."""
+        class Killed(BaseException):
+            pass
+
+        def killed(*args, **kwargs):
+            ended.append(OD.let_go(self.store, self.job))
+            raise Killed()
+        ended, real = [], DW.object_request
+
+        def bucket(store, method, name, *rest):
+            if not stored and name.endswith(OD.ANSWER):
+                raise PlanError("STORE_UNAVAILABLE", "synthetic: Storage is away")
+            return real(store, method, name, *rest)
+        with patch.object(OD, "deliver", killed), patch.object(DW, "object_request", bucket), self.assertRaises(Killed):
+            self.run_design(villa())
+        OD._HELD.clear()
+        OD._LAST_WORD.clear()
+        DW._LAST.clear()
+        self.job["worker_id"] = "the-server-before"
+        return ended[0]
+
+    def next_look(self):
+        DW._LAST.clear()
+        DW.advance(self.store, PROJECT, ACTOR, copy.deepcopy(self.job))
+        self.wait()
+        return self.job
+
+    def test_a_reply_that_came_is_finished_by_the_next_server_at_once_and_for_nothing(self):
+        self.assertFalse(self.replaced(), "not an end: the design is there")
+        self.assertEqual((self.job["state"], self.ws().history()), ("RUNNING", []))
+        with patch.object(OD, "_BORN", OD.time.monotonic()):          # it began this second
+            job = self.next_look()
+        self.assertEqual((job["state"], job["checkpoint"]["cost_cents"]), ("SUCCEEDED", COST))
+        self.assertEqual((len(self.ws().history()), len([a for a in self.asked if a == {}])), (1, 1), "one request in all")
+        self.assertIn("plans.pdf", self.files())
+        self.assertTrue(DW.counts_as_design(job))
+
+    def test_a_reply_that_could_not_be_stored_is_an_end_and_not_a_wait(self):
+        self.assertTrue(self.replaced(stored=False))
+        self.assertEqual((self.job["state"], self.job["error_code"]), ("FAILED", "SERVER_RESTART"))
+        self.assertFalse(DW.counts_as_design(self.job))
+
+
 class Reply(Paid):
     def test_only_the_building_decides_for_both_services(self):
         building = villa()

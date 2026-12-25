@@ -511,9 +511,8 @@ class Designer(Ledgered):
 
     def test_the_designer_start_no_longer_holds_20_usd(self):
         seen = {}
-        with patch.object(DW.D, "start", lambda *a, **k: seen.update(k) or {"session_id": "sesn_x0000000000"}), \
-                patch.object(DW, "sessions_counted", lambda *a: 0):
-            DW.begin(PROJECT, JOB, "فيلا", client=object(), actor_id="someone-else", per_account=2)
+        with patch.object(DW.D, "start", lambda *a, **k: seen.update(k) or {"session_id": "sesn_x0000000000"}):
+            DW.begin(PROJECT, JOB, "فيلا", client=object(), actor_id="someone-else")
         self.assertEqual((seen["capped"], seen["cap_cents"]), (False, None))
 
 

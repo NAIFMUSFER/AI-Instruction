@@ -156,6 +156,7 @@ _LAST_WORD = {}                         # job id -> the end a worker could not w
 
 
 def keep_answer(store, row, text):
+    """The reply kept in this process and in Storage; True when it is there (or was already)."""
     with _ACTIVE_LOCK:
         _HELD[row["id"]] = text
         while len(_HELD) > _HELD_MOST:
@@ -163,8 +164,10 @@ def keep_answer(store, row, text):
     try:
         name = DW.object_name(row["project_id"], row["id"], ANSWER)
         outlast(lambda: DW.object_request(store, "POST", name, text.encode("utf-8"), "application/json"), 20.0)
+        return True
     except Exception as exc:            # noqa: BLE001 - the design goes on from the reply in hand
         DW._warn("openai_design_answer_not_stored", request_id=row["id"], cause=type(exc).__name__)
+        return False
 
 
 def kept_answer(store, project_id, job_id):
@@ -205,7 +208,7 @@ def read_answer(text):
 # Unlike remote sessions these paid calls and their results live on this
 # process. Expose completion to the ASGI drain without blocking its event loop
 # or tying the worker to a browser connection.
-_ACTIVE = {}  # completion -> local job id
+_ACTIVE = {}  # completion -> (store, row) of the design it runs
 _ACTIVE_LOCK = threading.Lock()
 
 
@@ -216,7 +219,7 @@ def pending():
 
 def running(job_id):
     with _ACTIVE_LOCK:
-        return job_id in _ACTIVE.values()
+        return any(row["id"] == job_id for _, row in _ACTIVE.values())
 
 
 def reserve_worker():
@@ -227,10 +230,10 @@ def reserve_worker():
 
 
 def _launch(store, row, body, references, release_worker):
-    _start_thread(row, lambda: _run(store, row, body, references), release_worker)
+    _start_thread(store, row, lambda: _run(store, row, body, references), release_worker)
 
 
-def _start_thread(row, work, release_worker):
+def _start_thread(store, row, work, release_worker):
     """``work()`` in its own thread, known to the shutdown and to polls until it ends."""
     done = Future()
     done.set_running_or_notify_cancel()
@@ -248,7 +251,7 @@ def _start_thread(row, work, release_worker):
             finish()
 
     with _ACTIVE_LOCK:
-        _ACTIVE[done] = row["id"]
+        _ACTIVE[done] = (store, row)
     try:
         threading.Thread(target=run, name="acs-text-design", daemon=True).start()
     except Exception:
@@ -270,8 +273,6 @@ def start(store, row, references, *, release_worker=None, pinned=False, to=OA):
         with DW._START:
             if not trial_exempt and DW.designs_counted(store, actor) >= DW.per_account_limit():
                 raise DW._refuse("DESIGNER_ACCOUNT_DAILY_LIMIT")
-            if not trial_exempt and DW.replies_cut(store, actor) >= DW.REPLY_CUTS_A_DAY:
-                raise DW._refuse(DW.TOO_LARGE)
             checkpoint = {"kind": DW.KIND, "session_id": SESSION_PREFIX + row["id"].replace("-", ""),
                           "provider": to.PROVIDER, "model": to.MODEL, "files": 0, "draw_kit": True}
             if pinned:
@@ -298,7 +299,6 @@ def _handoff(store, row, reason, references):
     _update(store, row, checkpoint=intent, phase="START_UNCONFIRMED")
     try:
         cp = DW.begin(row["project_id"], row["id"], command["brief"], actor_id=actor,
-                      per_account=None if DW.design_trial_exempt(store, actor) else DW.per_account_limit(),
                       draw_kit=command.get("draw_kit") is True, references=references,
                       doubts=command.get("doubts"))
     except PlanError as exc:
@@ -664,7 +664,36 @@ def gone(row):
     if running(row["id"]):
         return False
     return (row.get("worker_id") == WORKER_ID or time.monotonic() - _BORN > STOP_WINDOW_S
+            or row["checkpoint"].get("handed") is True
             or row.get("phase") == "SAVING" and (DW._age_s(row) or 0) > 180)    # its version is saved
+
+
+def let_go(store, row):
+    """This server is being replaced and its grace is over (acs_workspace_http). A design whose
+    reply is kept stays open, handed to the next server, which finishes it for nothing at the
+    member's next look (recover). Any other ends now, said as what it is: not one of the
+    member's designs, and his project is free. The service cannot be asked for the rest of its
+    reply, so the hold is kept whole. True when it ended here."""
+    store.patience_s = 0.0                      # nobody waits here any longer
+    try:
+        with _ACTIVE_LOCK:
+            text = _HELD.get(row["id"])
+        if text is not None and keep_answer(store, row, text):
+            _update(store, row, checkpoint=dict(row["checkpoint"], handed=True))
+            return False
+        _finish(store, row, state="FAILED", error_code="SERVER_RESTART")
+    except PlanError as exc:                    # it has just ended; or the store is away, and advance says the same
+        DW._warn("openai_design_not_let_go", request_id=row["id"], cause=exc.code)
+        return False
+    DW._settle(store, DW._hold(row["id"]), None)
+    return True
+
+
+def unfinished():
+    """(store, row) of every design this process still runs itself."""
+    with _ACTIVE_LOCK:
+        return [(store, row) for store, row in _ACTIVE.values() if DW.by_text(row)]
+
 
 def last_word(job_id):
     """The end a worker of this process reached and could not write, else None."""
@@ -699,7 +728,7 @@ def recover(store, row):
     row = dict(row)
     try:
         _update(store, row, phase="REVIEW")     # still running, and this one's to finish
-        _start_thread(row, lambda: _finish_from(store, row, text), _SLOTS.release)
+        _start_thread(store, row, lambda: _finish_from(store, row, text), _SLOTS.release)
     except BaseException as exc:
         _SLOTS.release()
         if isinstance(exc, Ended):

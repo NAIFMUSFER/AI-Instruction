@@ -65,7 +65,7 @@ export const refusedByServer=e=>Number.isInteger(e?.status)&&typeof e?.code==='s
 export function restartNext(job){
   if(job?.error_code!=='SERVER_RESTART'||job.can_resume)return '';
   if(job.kind==='chat_edit')return 'الخطوة التالية: أرسل التعديل مرة أخرى كما هو؛ لا يلزمك تغييره.';
-  return job.kind==='generate'?'الخطوة التالية: أرسل الطلب مرة أخرى بالوصف نفسه؛ لا يلزمك تغيير شيء.':'';
+  return job.kind==='generate'||job.kind==='design'?'الخطوة التالية: أرسل الطلب مرة أخرى بالوصف نفسه؛ لا يلزمك تغيير شيء.':'';
 }
 // The line of a refused paid start (FB-02): asked again every 30 s, in its own module.
 export {DESIGN_WAIT,inLine};

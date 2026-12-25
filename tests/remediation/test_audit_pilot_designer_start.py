@@ -56,15 +56,6 @@ class PilotDesignerStart(unittest.TestCase):
         self.launch.assert_not_called()
         self.update.assert_not_called()
 
-    def test_fallback_rechecks_pilot_instead_of_trusting_job_data(self):
-        for grant, limit in ((True, None), (False, 2)):
-            self.store.granted = grant
-            with patch.object(DW, "begin", return_value={"session_id": "backup"}) as begin:
-                OD._handoff(self.store, self.row, "provider_busy", None)
-                begin.assert_called_once()
-                self.assertEqual(begin.call_args.kwargs["actor_id"], ACTOR)
-                self.assertEqual(begin.call_args.kwargs["per_account"], limit)
-
     def test_preexisting_operator_exemption_needs_no_store(self):
         with patch.dict("os.environ", ACS_DESIGNER_USER_IDS=ACTOR):
             self.assertTrue(DW.design_trial_exempt(None, ACTOR))

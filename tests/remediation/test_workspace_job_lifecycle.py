@@ -56,10 +56,12 @@ class JobsTable:
                 if "created_by=eq." in path:   # an account's designs in the last 24 h
                     actor = path.split("created_by=eq.", 1)[1].split("&", 1)[0]
                     since = datetime.fromisoformat(path.split("created_at=gte.", 1)[1].split("&", 1)[0].replace("Z", "+00:00"))
-                    # The columns acs_designer_workspace.designs_counted selects.
-                    return [{"id": r["id"], "error_code": r.get("error_code"),
+                    # The columns designs_counted and refuse_unsaved_again select (acs_designer_workspace).
+                    return [{"id": r["id"], "state": r["state"], "error_code": r.get("error_code"),
+                             "session_id": (r.get("checkpoint") or {}).get("session_id"),
                              "provider_failure": (r.get("checkpoint") or {}).get("provider_failure")}
                             for r in self.rows.values() if r.get("created_by") == actor
+                            and ("&state=eq.FAILED" not in path or r["state"] == "FAILED")
                             and (r.get("checkpoint") or {}).get("kind") == "designer"
                             and (r.get("checkpoint") or {}).get("session_id")
                             and datetime.fromisoformat(r["created_at"]) >= since]

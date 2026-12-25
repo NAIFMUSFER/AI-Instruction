@@ -1079,7 +1079,7 @@ async def release_on_shutdown(tasks, grace=None, release_wait=None):
             break
         await asyncio.wait(pending, timeout=left)
     # A design may have launched in one of the admissions above. Wait only
-    # for the remaining grace. A timeout must never cancel a paid response.
+    # for the remaining grace.
     import acs_openai_design as OD
     designs = OD.pending()
     if designs and left > 0:
@@ -1097,12 +1097,14 @@ async def release_on_shutdown(tasks, grace=None, release_wait=None):
         if pending:
             await asyncio.wait(pending, timeout=RELEASE_WAIT_S if release_wait is None else release_wait)
     left = list(RUNNING_RECEIPTS.items())
-    if left:
-        await asyncio.gather(*(_release_receipt(job_id, store, project_id)
-                               for job_id, (store, project_id) in left))
-    marked = sum(1 for job_id in set(cut) | {job_id for job_id, _ in left} if CUT_JOBS.get(job_id))
+    # A design still waiting for its reply dies with this process: said now, with its true
+    # reason, not half an hour later as an unknown end that uses one of the member's designs.
+    ended, *_ = await asyncio.gather(
+        asyncio.gather(*(asyncio.to_thread(OD.let_go, *design) for design in OD.unfinished())),
+        *(_release_receipt(job_id, store, project_id) for job_id, (store, project_id) in left))
+    marked = sum(1 for job_id in set(cut) | {job_id for job_id, _ in left} if CUT_JOBS.get(job_id)) + sum(ended)
     LOG.info("workspace_drain_finished", by=DRAIN["by"], cut=len(cut), marked=marked,
-             local_designs=len(OD.pending()), unwritten=len(RUNNING_RECEIPTS), seconds=round(time.monotonic() - DRAIN["since"], 1))
+             designs_ended=sum(ended), local_designs=len(OD.pending()), unwritten=len(RUNNING_RECEIPTS), seconds=round(time.monotonic() - DRAIN["since"], 1))
     return marked
 
 
@@ -1445,7 +1447,7 @@ def _job_view(row):
         if checkpoint.get("provider") in ("openai", "anthropic"):
             # The page needs of it only how the design is made: one request answered here,
             # whichever service it asks, or a managed session.
-            view["job"]["provider"] = ("openai" if str(checkpoint.get("session_id")).startswith("oai_")
+            view["job"]["provider"] = ("openai" if DESIGNER.by_text(row)
                                        else checkpoint["provider"])
         counted = checkpoint.get("files")
         view["job"]["files"] = counted > 0 if type(counted) is int else bool(checkpoint.get("session_id"))
@@ -1904,9 +1906,10 @@ class WorkspaceMiddleware:
             # per account, over the whole trial (owner 2026-12-09), so one account
             # cannot spend the day's cap for all.
             exempt = await asyncio.to_thread(DESIGNER.design_trial_exempt, store, actor_id)
-            if not exempt and \
-                    await asyncio.to_thread(DESIGNER.designs_counted, store, actor_id) >= DESIGNER.per_account_limit():
-                raise PlanError("DESIGNER_ACCOUNT_DAILY_LIMIT", DESIGNER.message("DESIGNER_ACCOUNT_DAILY_LIMIT"))
+            if not exempt:
+                if await asyncio.to_thread(DESIGNER.designs_counted, store, actor_id) >= DESIGNER.per_account_limit():
+                    raise PlanError("DESIGNER_ACCOUNT_DAILY_LIMIT", DESIGNER.message("DESIGNER_ACCOUNT_DAILY_LIMIT"))
+                await asyncio.to_thread(DESIGNER.refuse_unsaved_again, store, actor_id)
             # FB-28: and a few accounts per network, so new accounts are not new free designs.
             if not exempt and scope:
                 network = VISITORS.identity(scope)
@@ -1976,8 +1979,7 @@ class WorkspaceMiddleware:
                         opened = True
                         return _job_view(started)
                 checkpoint = await asyncio.to_thread(
-                    DESIGNER.begin, project_id, job_id, command["brief"], None, actor_id,
-                    None if exempt else DESIGNER.per_account_limit(), plan,
+                    DESIGNER.begin, project_id, job_id, command["brief"], None, actor_id, plan,
                     command.get("draw_kit") is True, **({"references": references} if references else {}),
                     **({"doubts": command["doubts"]} if "doubts" in command else {}))
             except asyncio.CancelledError:

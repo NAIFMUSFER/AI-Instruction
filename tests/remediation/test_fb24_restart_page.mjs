@@ -32,10 +32,11 @@ const cut=(kind,can_resume)=>({kind,error_code:'SERVER_RESTART',can_resume,state
 assert.equal(restartNext(cut('generate',true)),'','saved stages: the resume is offered as for any resumable stop');
 assert.equal(restartNext(cut('generate',false)),'الخطوة التالية: أرسل الطلب مرة أخرى بالوصف نفسه؛ لا يلزمك تغيير شيء.');
 assert.equal(restartNext(cut('chat_edit',false)),'الخطوة التالية: أرسل التعديل مرة أخرى كما هو؛ لا يلزمك تغييره.');
+assert.equal(restartNext(cut('design',false)),'الخطوة التالية: أرسل الطلب مرة أخرى بالوصف نفسه؛ لا يلزمك تغيير شيء.','a text design a deploy cut');
 assert.equal(restartNext(cut('read_plan',false)),'','a plan reading has its own next step');
 assert.equal(restartNext({kind:'generate',error_code:'ACS_TIMEOUT',can_resume:false}),'','only a deploy\'s cut');
 assert.equal(restartNext(null),'');
-for(const kind of ['generate','chat_edit']){
+for(const kind of ['generate','design','chat_edit']){
   const text=restartNext(cut(kind,false));
   assert.match(text,ARABIC);
   assert.doesNotMatch(text,/[A-Za-z]{3,}/,'plain Arabic, no codes');

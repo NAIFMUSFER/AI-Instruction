@@ -66,13 +66,15 @@ TOO_LARGE = "DESIGNER_BUILDING_TOO_LARGE"
 DAY_LIMIT = "DESIGNER_DAY_LIMIT"   # the day's limit stopped a waiting design (FB-02 round 4)
 # FB-23: the run's session no longer answers at the provider (MISSING_POLLS reads
 # in a row found none: deleted, or out of this key's reach). Ours, never the
-# owner's: nothing is saved and the run is not one of the account's designs.
+# owner's: nothing is saved.
 SESSION_GONE = "DESIGNER_SESSION_GONE"
 # The reply reached our own length limit before the building file was whole (live
-# 2026-12-24, twice for one customer). Ours too, so it is not one of the account's
-# designs; it was paid for, so an account gets REPLY_CUTS_A_DAY of them in 24 hours.
+# 2026-12-24, twice for one customer).
 REPLY_CUT = "DESIGNER_REPLY_CUT"
-REPLY_CUTS_A_DAY = 3
+# A design that saved nothing is not one of the account's designs (counts_as_design), and it was
+# paid for all the same: an account gets this many of them in 24 hours (unsaved_tries).
+UNSAVED_A_DAY = 3
+TRIES_A_DAY = "DESIGNER_TRIES_A_DAY"
 # Refusals of a design too large to save as one revision, from the review
 # (JSON size, values, rooms, levels), the store or the review packet.
 SIZE_REFUSALS = frozenset({"INPUT_LIMIT", "STORE_INPUT_LIMIT", "REVIEW_VIEW_LIMIT", TOO_LARGE})
@@ -87,6 +89,9 @@ _ERRORS = {
     "DESIGNER_NETWORK_DAILY_LIMIT": "بدأت حسابات كثيرة تصاميمها المجانية من شبكتك خلال 24 ساعة، فلم يبدأ هذا التصميم ولم يُحتسب عليك. وصفك محفوظ. حاول غدًا، أو اختر «التوليد السريع» الآن، أو راسلنا من «تواصل معنا» إن كنت في شركة أو مكتب.",
     # Worded with the configured number when refused (account_limit_message).
     "DESIGNER_ACCOUNT_DAILY_LIMIT": None,
+    TRIES_A_DAY: "بدأنا لحسابك ثلاثة تصاميم خلال 24 ساعة ولم تُحفظ نسخة من أي منها، ولم يُحتسب عليك شيء منها. أوقفنا "
+                 "المحاولات مؤقتًا حتى لا يتكرر السبب نفسه، ووصفك محفوظ. قسّم المبنى إلى مراحل، أو اختر «التوليد السريع» "
+                 "الآن، أو حاول بعد 24 ساعة من أولها، أو راسلنا من «تواصل معنا».",
     "DESIGNER_IN_PROGRESS": "يوجد تصميم جارٍ لهذا المشروع. تابعه حتى ينتهي.",
     "DESIGNER_FAILED": "لم يكتمل التصميم. لم تُحفظ نسخة جديدة؛ يمكنك المحاولة مرة أخرى.",
     "DESIGNER_BUDGET_REACHED": "بلغ المصمم حد تكلفة الجلسة قبل أن يكتب ملف المبنى، فلم تُحفظ نسخة جديدة. "
@@ -142,6 +147,9 @@ def failure_message(code):
     if code == CLOSED_TYPE:
         import acs_type_scopes as TS
         return TS.design_job_message()       # read after the paid run; nothing saved or served (S1)
+    if code == "SERVER_RESTART":
+        return ("توقف التصميم قبل أن يصل لأن الخادم أُعيد تشغيله لتحديثه. هذا من جهتنا: لم تُحفظ نسخة، ولم يُحتسب "
+                "عليك هذا التصميم، ووصفك محفوظ.")
     if code in _ERRORS:
         return message(code)
     import acs_workspace_service as SERVICE
@@ -305,26 +313,6 @@ def account_limit_message(limit=None, scope=None):
             "يمكنك التصميم من جديد بعد 24 ساعة من " + oldest + ".")
 
 
-_NO_SESSION_ERRORS = frozenset({SESSION_GONE, REPLY_CUT, "DESIGNER_START_FAILED"})
-
-
-def _provider_stopped(row):
-    """A design the provider stopped (its credit, usage limit, key or load, at the
-    start or mid-run), whose session no longer answers there (SESSION_GONE, FB-23)
-    or whose reply our own limit cut (REPLY_CUT): ours, so it is not one of the account's designs of the day."""
-    if not isinstance(row, dict):
-        return False
-    # A local worker writes its session marker before thread launch. A
-    # confirmed start failure never consumes a trial design, even on an old
-    # receipt with that marker. Unknown outcomes remain counted.
-    if row.get("error_code") in _NO_SESSION_ERRORS:
-        return True
-    stopped = row.get("provider_failure")
-    if stopped is None and isinstance(row.get("checkpoint"), dict):
-        stopped = row["checkpoint"].get("provider_failure")
-    return row.get("error_code") in D.PROVIDER_FAILURES or stopped in D.PROVIDER_FAILURES
-
-
 CLOSED_TYPE = "TRIAL_TYPE_CLOSED"
 
 
@@ -332,15 +320,26 @@ def files_withheld(row):
     """True for a design refused at its admission because its own type is closed
     during the trial (FB-01, S1): its drawings, model and report are a clinic's or
     a hospital's, so none is served or copied to our Storage. The run still counts
-    against the account's designs (counts_as_design): it was paid for."""
+    against the account's designs (COUNTED_ENDS)."""
     return isinstance(row, dict) and row.get("error_code") == CLOSED_TYPE
 
 
+# The two ends without a version that still use one of the account's designs: the design was
+# finished, and the member's own act keeps it out. Its type is closed during the trial, or he saved
+# another version while it ran (the design waits for him: «احفظ التصميم كنسخة»).
+COUNTED_ENDS = (CLOSED_TYPE, "STALE_REVISION")
+
+
 def counts_as_design(row):
-    """Audit UXD-09: whether this design run is one of the account's designs, as
-    designs_counted counts it: a session was opened and the provider did not stop it."""
+    """Whether a run is one of the account's designs: by what he received, never by what went
+    wrong (audit 25 Dec 2026: every failure used one of his two designs unless its code had been
+    added to a list, so an unreadable reply, a lost connection or a store that was away did).
+    It counts while it runs and when it saved its version; an end without one does not, but for
+    COUNTED_ENDS. The one rule: the job view, designs_counted and, through trial_admission, the
+    database (acs_private.acs_trial_slot)."""
     checkpoint = row.get("checkpoint") if isinstance(row, dict) and isinstance(row.get("checkpoint"), dict) else {}
-    return isinstance(checkpoint.get("session_id"), str) and bool(checkpoint["session_id"]) and not _provider_stopped(row)
+    return isinstance(checkpoint.get("session_id"), str) and bool(checkpoint["session_id"]) \
+        and (row.get("state") != "FAILED" or row.get("error_code") in COUNTED_ENDS)
 
 
 def _trial_since(now):
@@ -348,11 +347,11 @@ def _trial_since(now):
 
 
 def trial_admission(now=None):
-    """Server-only policy for the atomic job insert. Share the read-side
-    exclusions and time window so a refunded session never takes a slot."""
-    return {"limit": per_account_limit(), "since": _trial_since(now),
-            "skip_errors": sorted(D.PROVIDER_FAILURES | _NO_SESSION_ERRORS),
-            "skip_failures": sorted(D.PROVIDER_FAILURES)}
+    """Server-only policy for the atomic job insert and the balance: the window, and the ends
+    that count (counts_as_design). The two lists of what does not count are read only by a
+    database that 20261225150000_acs_unsaved_design_not_counted has not reached yet."""
+    return {"limit": per_account_limit(), "since": _trial_since(now), "count_failed": sorted(COUNTED_ENDS),
+            "skip_errors": sorted(_NOT_THE_DESIGN | {REPLY_CUT}), "skip_failures": sorted(D.PROVIDER_FAILURES)}
 
 
 def trial_usage(store, actor_id, now=None, *, preview=False):
@@ -363,10 +362,8 @@ def trial_usage(store, actor_id, now=None, *, preview=False):
 
 
 def designs_counted(store, actor_id, now=None):
-    """Designs this account opened in its window (limit_window_start: the trial,
-    or the last 24 h). A start the provider refused opened no session and is not
-    counted, nor a run the provider stopped on its side (live 2026-11-30, credit
-    ran out after 915 s). The keyed aggregate includes uses after the project
+    """This account's designs in its window (limit_window_start: the trial, or the last 24 h),
+    each held to counts_as_design. The keyed aggregate includes uses after the project
     or membership is gone. Older stores see only their RLS-readable jobs."""
     usage = trial_usage(store, actor_id, now)
     if usage is not None:
@@ -374,18 +371,18 @@ def designs_counted(store, actor_id, now=None):
         # own pending row. Pending slots are guarded by the insert transaction.
         return usage["used"]
     since = _trial_since(now)
-    # A page full of provider stops cannot hide a later accepted session.
+    # A page full of designs that saved nothing cannot hide a later saved one.
     # Scan in stable primary-key order only until the allowance is exhausted.
     query = ("/rest/v1/acs_workspace_jobs?created_by=eq." + actor_id
              + "&checkpoint->>kind=eq." + KIND + "&checkpoint->>session_id=not.is.null"
              + "&created_at=gte." + since
-             + "&select=id,error_code,provider_failure:checkpoint->>provider_failure&order=id.asc&limit=50")
+             + "&select=id,state,error_code,session_id:checkpoint->>session_id&order=id.asc&limit=50")
     used, cap, after = 0, per_account_limit(), ""
     while True:
         rows = store._request("GET", query + ("&id=gt." + after if after else ""))
         if not isinstance(rows, list) or any(not isinstance(r, dict) for r in rows):
             raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التصميم. حاول لاحقًا.")
-        used += sum(1 for r in rows if not _provider_stopped(r))
+        used += sum(1 for r in rows if counts_as_design(dict(r, checkpoint={"session_id": r.get("session_id")})))
         if len(rows) < 50 or used >= cap:
             return used
         try:
@@ -397,16 +394,26 @@ def designs_counted(store, actor_id, now=None):
         after = cursor
 
 
-def replies_cut(store, actor_id, now=None):
-    """This account's designs of the last 24 hours that our length limit cut. They
-    are not counted as its designs, so a building that never fits is stopped here."""
+# These ends say nothing about the design: the service stopped or never began, or this server was
+# replaced under it. They never hold the member back.
+_NOT_THE_DESIGN = D.PROVIDER_FAILURES | {SESSION_GONE, "DESIGNER_START_FAILED", "SERVER_RESTART"}
+
+
+def refuse_unsaved_again(store, actor_id, now=None):
+    """Refuses a new design to an account whose last UNSAVED_A_DAY of the day were paid for and
+    saved nothing: they are not its designs (counts_as_design), so a building that never comes
+    out whole is stopped here, before anything is held or written."""
     since = ((now or datetime.now(timezone.utc)) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
     rows = store._request("GET", "/rest/v1/acs_workspace_jobs?created_by=eq." + actor_id
-                          + "&error_code=eq." + REPLY_CUT + "&created_at=gte." + since
-                          + "&select=id&limit=" + str(REPLY_CUTS_A_DAY))
+                          + "&checkpoint->>kind=eq." + KIND + "&checkpoint->>session_id=not.is.null"
+                          + "&created_at=gte." + since + "&state=eq.FAILED"
+                          + "&select=error_code,provider_failure:checkpoint->>provider_failure&limit=50")
     if not isinstance(rows, list):
         raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التصميم. حاول لاحقًا.")
-    return len(rows)
+    ends = [r.get("error_code") for r in rows if r.get("error_code") not in _NOT_THE_DESIGN
+            and r.get("provider_failure") not in D.PROVIDER_FAILURES and r.get("error_code") not in COUNTED_ENDS]
+    if len(ends) >= UNSAVED_A_DAY:
+        raise _refuse(TOO_LARGE if set(ends) <= SIZE_REFUSALS | {REPLY_CUT} else TRIES_A_DAY)
 
 
 def reply_cut_alert():
@@ -996,33 +1003,7 @@ def _ended_unconfirmed(session):
     return not results or results[-1] not in (CONFIRMED, OUT_OF_ITERATIONS)
 
 
-# The trial's window lists more sessions than a day's: read up to this many pages.
-ACCOUNT_PAGES = D.ALL_TIME_PAGES
-
-
-def sessions_counted(client, actor_id, since):
-    """The account's designs in the window, as the provider holds them: each
-    session carries its account in its metadata, which the user cannot edit. A
-    session the provider stopped on its side (its own error events say so) is
-    not counted: the owner did not use a design (live 2026-11-30)."""
-    count = 0
-    try:
-        sessions = D.pilot_sessions(client, D.PRODUCT_TAG, since, pages=ACCOUNT_PAGES)
-    except D.DesignerError as exc:
-        if exc.code != "DESIGNER_LIST_INCOMPLETE":
-            raise
-        raise _refuse("DESIGNER_DAILY_CAP_REACHED") from None   # the count is unknown: closed (#20)
-    for s in sessions:
-        if (s.get("metadata") or {}).get("actor") != actor_id:
-            continue
-        if _ended_unconfirmed(s) and isinstance(s.get("id"), str) and D.SESSION_ID.match(s["id"]) and \
-                D.session_failure(s["id"], client, outcomes=s.get("outcome_evaluations") or ()) in D.PROVIDER_FAILURES:
-            continue
-        count += 1
-    return count
-
-
-def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=None, plan=None, draw_kit=False,
+def begin(project_id, job_id, brief, client=None, actor_id=None, plan=None, draw_kit=False,
           references=None, doubts=None):
     """Open the session for one design; returns the job checkpoint.
 
@@ -1031,23 +1012,17 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
     the listed accounts only (the owner, QA), so no other account can choose how
     its design is drawn.
 
-    ``per_account`` (None for listed accounts) is checked again here, under the
-    start lock, against the provider's own sessions: the pre-check reads the
-    jobs table, which two parallel starts both pass and which a user's own role
-    can write (audit 2026-11-29, BR-02).
+    The account's designs were counted when its job was written (counts_as_design,
+    trial_admission), in one transaction and in a table no member can write.
 
     ``references`` is the library's block of reference designs (acs_design_library,
     ACS_DESIGN_REFERENCES); it is passed on only when there is one. ``doubts``: the owner
     starts on his description as written, with these doubts of ACS's reader (written_doubts)."""
     began = datetime.now(timezone.utc)
     since = (began - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%S")     # the day's cap
-    window = limit_window_start(began).strftime("%Y-%m-%dT%H:%M:%S")         # the account's designs
     try:
         with _START:
             client = client or D.Client()
-            if per_account is not None and isinstance(actor_id, str) and \
-                    sessions_counted(client, actor_id, window) >= per_account:
-                raise _refuse("DESIGNER_ACCOUNT_DAILY_LIMIT")
             meta = {"project": project_id, "job": job_id}
             if isinstance(actor_id, str) and actor_id:
                 meta["actor"] = actor_id
@@ -1070,7 +1045,7 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
         # Nothing ran: «لم يكتمل التصميم» would say a design started and stopped.
         raise _refuse(exc.code if exc.code in _ERRORS else "DESIGNER_START_FAILED") from None
     except PlanError:
-        raise                  # a refusal of ours (the account's daily design) stays as it is
+        raise                  # a refusal of ours stays as it is
     except Exception as exc:   # a reply that is not JSON, a missing id (audit DP-01)
         try:
             from acs_logging import LOG
@@ -1940,7 +1915,10 @@ def advance(store, project_id, actor_id, row, client=None, now=None, reread=None
             # finished here once that thread is gone (OD.recover); nothing is asked again.
             import acs_openai_design as OD
             from acs_workspace_http import WORKER_ID
-            here, late = row.get("worker_id") == WORKER_ID, (_age_s(row) or 0) > OD.MAX_AGE
+            here = row.get("worker_id") == WORKER_ID
+            # Its reply is kept and waits for the member: the finisher, which may not read it, ends
+            # it hours later only, and «احفظ التصميم كنسخة» still offers it then.
+            late = (_age_s(row) or 0) > (STALE_RUN_S if row["checkpoint"].get("handed") is True else OD.MAX_AGE)
             if not OD.gone(row) and not late:
                 return row
             try:
