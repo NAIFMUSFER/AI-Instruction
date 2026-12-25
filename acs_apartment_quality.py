@@ -420,13 +420,13 @@ def _door_width(a, b):
     """The widest doorway between two rooms, through doors drawn on both sides of their
     shared wall (acs_residential_access.shared), or None. A side without a wall is open
     floor, not a door."""
-    from acs_residential_access import OPPOSITE, edge, portals, wall
+    from acs_residential_access import OPPOSITE, edge, one_wall, portals, wall
     best = None
     for side, other in OPPOSITE.items():
         line, lo, hi = edge(a, side)
         line2, lo2, hi2 = edge(b, other)
         low, high = max(lo, lo2), min(hi, hi2)
-        if abs(line - line2) > 1e-4 or high - low <= 1e-4 or not wall(a, side) or not wall(b, other):
+        if not one_wall(line, line2) or high - low <= 1e-4 or not wall(a, side) or not wall(b, other):
             continue
         for p, q in portals(a, side):
             for r, s in portals(b, other):
@@ -439,6 +439,8 @@ def _door_width(a, b):
 def narrow_doors(building, where=None):
     """Advisory notes for flat doors narrower than their room's leaf (DOOR_KINDS)."""
     import acs_plot_rules as P
+    from acs_residential_access import as_drawn
+    building = as_drawn(building)
     out = []
     for template in _templates(building):
         rooms = [r for r in P._rooms(building, template) if isinstance(r.get('id'), str)]

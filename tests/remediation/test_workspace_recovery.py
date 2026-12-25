@@ -261,7 +261,7 @@ class Recovery(unittest.TestCase):
         self.assertTrue(issues(broken,False))
         broken=copy.deepcopy(b)
         bedroom=broken['floors']['residential_2']['rooms'][0]
-        bedroom['doors'][0]['offset']+=1
+        bedroom['doors'][0]['offset']+=.4      # the two records of one door lie partly over each other
         self.assertEqual(issues(broken,False),[])
         self.assertTrue(any(i['room_ref'][1]==bedroom['id'] for i in issues(broken)))
         self.assertEqual(existing_geometry_verifier(broken)['scopes']['topology'],'FAIL')

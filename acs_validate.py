@@ -276,6 +276,19 @@ def _edge_neighbours(rect, edge, others, opening_span=None, room=None, rooms=Non
     return hits
 
 
+def _drawn_rooms(building):
+    """{template: {room id: room}} with every door in both of the rooms it joins
+    (acs_residential_access.as_drawn, the reading every check shares): a room whose only
+    door is written in the hall beside it has a door. The plan itself is not changed."""
+    from acs_residential_access import as_drawn
+    try:
+        floors = as_drawn(building)["floors"]
+    except Exception:           # broken numbers are told below, from the plan as it is written
+        floors = building.get("floors")
+    return {tmpl: {r.get("id", "?"): r for r in floor.get("rooms") or [] if isinstance(r, dict)}
+            for tmpl, floor in (floors or {}).items() if isinstance(floor, dict)}
+
+
 def _has_door(r):
     """A door of the room's own, or one on its bays or chamfers."""
     return bool(r.get("doors")) or RS.has_feature_door(r)
@@ -439,6 +452,7 @@ def review_building(b):
     ground_templates = {level.get("template") for level in occupied
                         if type(level.get("index")) is not int or level["index"] <= street}
 
+    drawn = _drawn_rooms(b)
     for tmpl, fdef in (b.get("floors") or {}).items():
         rooms = fdef.get("rooms", []) or []
         tmpl_rects[tmpl] = []
@@ -520,7 +534,7 @@ def review_building(b):
                 or str(r.get("role") or "").lower() in COURT_ROLES
 
             # باب لكل غرفة داخلية (عدا الأسوار والمواقف والمناطق المفتوحة)
-            if not strict and not _has_door(r) and not outdoor and not openz \
+            if not strict and not _has_door(drawn.get(tmpl, {}).get(rid) or r) and not outdoor and not openz \
                     and "parking" not in low and not r.get("docks") \
                     and (tmpl in ground_templates or not no_floor(r)):
                 if transcription:
@@ -777,12 +791,12 @@ def review_building(b):
                         continue
                     # يُعبَر إلى حيّز إن كان له باب أصلاً — حيّز بلا باب
                     # مرصود سلفاً بفحص «بلا باب» أعلاه.
-                    if _has_door(rooms_of.get(nxt) or {}) \
+                    if _has_door(drawn.get(tname, {}).get(nxt) or {}) \
                             or _is_open_zone(rooms_of.get(nxt) or {}):
                         reach.add(nxt)
                         stack.append(nxt)
             unreachable = [rid for rid in internal
-                           if rid not in reach and _has_door(rooms_of.get(rid) or {})]
+                           if rid not in reach and _has_door(drawn.get(tname, {}).get(rid) or {})]
             for rid in unreachable[:PER_CHECK_CAP]:
                 text = ("[%s/%s] لا يوصل إليه: أبوابه لا تتّصل بأي مسار يبدأ من مدخل — "
                         "أضِف باباً على حافّة مشتركة مع ممرّ أو حيّز موصول." % (tname, rid))

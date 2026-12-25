@@ -125,9 +125,11 @@ class RoomGroups(unittest.TestCase):
 
 
 class TheLivePlan(unittest.TestCase):
-    def test_as_saved_it_left_37_findings(self):
+    def test_as_saved_it_left_35_findings(self):
+        # 37 before 25 December 2026, when flats asked the two halves of a door to meet to the
+        # last bit; one door drawn a few centimetres apart is read as one in every building.
         found = hard(A.detail_issues(live()))
-        self.assertEqual(len(found), 37)
+        self.assertEqual(len(found), 35)
         self.assertEqual(len([i for i in found if i.get("room_ref", [None])[0] == UPPER]), 24)
         self.assertIn((GROUND, GROUND + "_elevator"), cut(live()))
         self.assertIn((UPPER, UPPER + "_elevator"), cut(live()))

@@ -20,6 +20,8 @@ def fixture():
                 # landing of the stair drawn in the 3 x 4 m room. Mid-wall (offset 2)
                 # it opened onto the flight going down from the first floor (blocking).
                 room['doors'][0]['offset'] = 0.6
+            elif room['id'] == 'corridor' and room['doors'][0]['edge'] == 'W':
+                room['doors'][0]['offset'] = 0.6        # the corridor's record of that same door
             for kind in ('doors', 'windows'):
                 for opening in room.setdefault(kind, []):
                     opening.update(w=.9 if kind == 'doors' else 1.2,
