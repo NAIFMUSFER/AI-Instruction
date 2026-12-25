@@ -33,8 +33,8 @@ import acs_room_dimensions as RD
 import acs_room_shape as RS
 import acs_site_features as SITE
 from acs_geometry_contract import (INDOOR_COURT_ROLES, INDUSTRIAL_TYPES, OPEN_AIR_EXACT,  # noqa: F401 (re-exported)
-                                   OPEN_AIR_WORDS, basement_hall, open_air, open_passage, parapet_spans, plan_north_deg,
-                                   wall_edges)
+                                   OPEN_AIR_WORDS, built_rooms, has_floor, open_air, open_passage, outer_area,
+                                   parapet_spans, plan_north_deg, rooms_above, wall_edges)
 from acs_plan_review import PlanError
 
 SCHEMA = "acs.plan-drafting/1.0"
@@ -1629,23 +1629,6 @@ def _wall_category(room: dict, default_h: float) -> str:
     return "cut" if _room_height(room, default_h) >= STD.CUT_PLANE_HEIGHT_M else "low"
 
 
-def _legs_covered(room: dict, corner: str, others: list) -> bool:
-    """True when another room lies against either leg of a chamfer at ``corner``: the
-    corner is not an outside corner of the building (what it means for the walls is
-    acs_room_shape.solid_corners)."""
-    size = next((float(c["size"]) for c in RS._items(room, "chamfers") if c.get("corner") == corner
-                 and _num(c.get("size"))), 0.0)
-    for edge in corner:
-        _, fixed, u0, u1 = _edge_line(edge, room["rect"])
-        leg = (u0, u0 + size) if edge in ("N", "S") and corner[1] == "W" or edge in ("W", "E") and corner[0] == "N" \
-            else (u1 - size, u1)
-        for other in others:
-            span = _outside_covered(edge, fixed, other["rect"])
-            if span is not None and span[1] > leg[0] + TOL and span[0] < leg[1] - TOL:
-                return True
-    return False
-
-
 def _feature_walls(model: dict, rooms: list, t: float, element_ids: dict, industrial: bool) -> tuple[list, list]:
     """(walls, openings) of the level's bays and chamfers: each feature's band loops,
     its category, the solid corner a chamfer fills, and its doors and windows."""
@@ -1674,7 +1657,7 @@ def _feature_walls(model: dict, rooms: list, t: float, element_ids: dict, indust
             walls.append({"room": room.get("id"), "id": band["id"], "kind": band["kind"], "edge": band["edge"],
                           "corner": band["corner"], "category": category, "loops": _q_loops(band["loops"]),
                           "solid": _q_loops([band["solid"]])[0] if band["solid"] else None,
-                          "label": label, "outer_area_m2": band["outer_area"]})
+                          "label": label})
             walls[-1]["label_at"], walls[-1]["label_dir"] = _feature_label_at(room, band, t)
             swing = 0.0
             feature = next((f for key in ("bays", "chamfers") for f in RS._items(room, key)
@@ -1740,16 +1723,6 @@ def _feature_leaves(record: dict) -> list:
                  "radius": _q(r)} for ax, az in ((hx, hz), (lx, lz))]
     return [{"hinge": [_q(hx), _q(hz)], "closed": [_q(lx), _q(lz)], "open": [_q(hx + px * chord), _q(hz + pz * chord)],
              "radius": _q(chord)}]
-
-
-def _chamfer_gross(room: dict, corner: str, size: float, t: float, solid: bool) -> float:
-    """What a chamfer at an outside corner changes in the gross area at the outer
-    faces, against its rectangle's corner (with no wall around the corner)."""
-    half = t / 2
-    if solid:
-        return (size + half) ** 2 - size ** 2
-    legs = max(0.0, size + t - t / math.sqrt(2.0))
-    return (size + half) ** 2 - legs * legs / 2 - size ** 2
 
 
 def _feature_marks(rooms: list, t: float) -> list:
@@ -1972,33 +1945,19 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
                 chain_runs.append(("zone", axis, snap(_fixed_dim(axis), fixed), u0, u1))
     chains = _chains(bounds, chain_runs, all_openings, chain_t, _feature_marks(shaped, t) if shaped else None)
 
-    # Inside an envelope every room that is not open to the air is enclosed, even
-    # an open-plan zone with no wall of its own. A space open to the air enters the
-    # footprint only when recessed into the building (walls on two sides or more, a
-    # porch inside the west wall); a pool deck or outdoor seat that only meets the
-    # house wall counted 48 m² into a pool villa's footprint (final audit 2026-12-11, AE-1).
-    def walled_sides(room):
-        return sum(1 for present in present_edges(room["rect"]).values() if present)
-    # A basement's parking hall is indoors: it was given as an open space, with the pools.
-    def outdoors(room):
-        return open_air(room) and not basement_hall(room, level_index)
-    enclosed = [r for r in rooms if (walled_sides(r) >= 2 if outdoors(r) else
-                                     (walled_sides(r) > 0 or envelope))]
-    area_rects = [(r["rect"][0], r["rect"][1], r["rect"][0] + r["rect"][2], r["rect"][1] + r["rect"][3]) for r in enclosed]
-    ax, az, area_cells = _grid(area_rects + cut_rects + low_rects + glazed_rects, [])
-    gross = _cells_area(ax, az, area_cells) if area_cells and level.get("kind") != "roof" else None
-    if gross is not None:                # a bay out to its outer face; a chamfered outside corner
-        for wall in feature_walls:
-            room = by_id.get(wall["room"])
-            if room is None or not any(r is room for r in enclosed):
-                continue
-            if wall["kind"] == "bay":
-                gross += wall["outer_area_m2"]
-                continue
-            others = [r for r in rooms if r is not room and not open_air(r)]
-            size = next(float(c["size"]) for c in RS._items(room, "chamfers") if c.get("id") == wall["id"])
-            if not _legs_covered(room, wall["corner"], others):
-                gross += _chamfer_gross(room, wall["corner"], size, t, wall["solid"] is not None)
+    # What the storey's built area counts, and what stands open to the air (a pool, a deck, a
+    # terrace, a car park that no storey covers): acs_geometry_contract, for every output.
+    above = rooms_above(model, level)
+    built = built_rooms(rooms, level_index, above, industrial)
+    gross = None
+    if built and level.get("kind") != "roof":
+        walled = {id(room): [e for e, present in present_edges(room["rect"]).items() if present] for room in built}
+        gross = outer_area(built, walled, half) + sum(
+            RS.outer_change(room, t, [r for r in rooms if r is not room and not open_air(r)])
+            for room in built if RS.has_shape(room))
+
+    def under_the_sky(room):
+        return not has_floor(room, level_index, above)
     roof_sheet = level.get("kind") == "roof"
     drafting_defaults = list(DRAFTING_DEFAULTS)
     if envelope:
@@ -2017,17 +1976,16 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         # The rooms' net total leaves out the spaces open to the air, which are given
         # apart (a pool counted as a room made the net larger than the footprint). A roof
         # sheet is all roof decks: its total stays the roof's.
-        "net_area_total_m2": _q(sum(tag["net_area_m2"] for tag in tags if roof_sheet or not outdoors(tag))),
+        "net_area_total_m2": _q(sum(tag["net_area_m2"] for tag in tags if roof_sheet or not under_the_sky(tag))),
         "gross_area_outer_faces_m2": None if gross is None else _q(gross),
         "drafting_defaults": drafting_defaults, "not_drawn": list(NOT_DRAWN),
         "skipped": skipped,
     }
-    outdoor = [] if roof_sheet else [tag["net_area_m2"] for tag in tags if outdoors(tag)]
+    outdoor = [] if roof_sheet else [tag["net_area_m2"] for tag in tags if under_the_sky(tag)]
     if outdoor:                          # a plan without such spaces keeps its exact content
         geometry["net_area_open_air_m2"] = _q(sum(outdoor))
     if shaped:                           # a plan without bays or chamfers keeps its exact content
-        geometry["walls"]["features"] = [{k: v for k, v in wall.items() if k != "outer_area_m2"}
-                                         for wall in feature_walls]
+        geometry["walls"]["features"] = feature_walls
         geometry["feature_openings"] = feature_openings
     site, site_skipped = _site(model, level, surface_roles)
     if site is not None:  # a sheet without site features keeps its exact content and hash
@@ -3419,7 +3377,7 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
         totals = [("مجموع المساحات الصافية", draft["net_area_total_m2"])]
         if draft.get("net_area_open_air_m2"):
             totals = [("مجموع المساحات الصافية الداخلية", draft["net_area_total_m2"]),
-                      ("مساحات مكشوفة (مسبح، سطح، جلسة خارجية)", draft["net_area_open_air_m2"])]
+                      ("مساحات مكشوفة وفراغات مفتوحة", draft["net_area_open_air_m2"])]
         if draft.get("level_kind") == "roof":
             # A roof's deck is no floor area: it is not summed under the storeys' own words.
             totals[0] = ("مساحة السطح داخل الدروة", totals[0][1])

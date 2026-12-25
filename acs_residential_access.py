@@ -17,6 +17,7 @@ from pathlib import Path
 import re
 
 import acs_programs as P
+from acs_geometry_contract import court
 
 EPS = 0.0001
 OPPOSITE = {'N':'S','S':'N','E':'W','W':'E'}
@@ -732,7 +733,6 @@ RESIDENTIAL_ROLES={'bedroom','master_bedroom','majlis','maid_room','driver_room'
 # guest room's window onto the roof terrace looks outdoors (owner villa review, 2026-12-17).
 OPEN_AIR_ROLES={'courtyard','yard','garden','patio','terrace','balcony','pool','deck','porch','parking',
                 'carport','roof_deck','roof_terrace','roof_garden','light_well','open'}
-COURT_ROLES={'courtyard','light_well'}   # open to the sky inside the building (acs_validate.COURT_ROLES)
 ROOM_FINDINGS=('ROOM_NO_EXTERIOR_WINDOW','ROOM_TOO_NARROW')
 ACCEPT_AR={'ROOM_NO_EXTERIOR_WINDOW':'أقبل غرفة بلا نافذة','ROOM_TOO_NARROW':'أقبل غرفة ضيقة'}
 
@@ -1119,7 +1119,7 @@ def _unreached(building):
         # As in the apartment walk, a court or light well is open to
         # the sky, not an occupied room needing an entrance. There is
         # no slab across it upstairs, even if its edges have doors.
-        courts={r['id'] for r in rooms if str(r.get('role') or '').lower() in COURT_ROLES}
+        courts={r['id'] for r in rooms if court(r)}
         shafts={r['id'] for r in rooms if str(r.get('role') or '').lower() in SHAFT_ROLES}
         walkable={r['id'] for r in rooms}-shafts
         reached=reachable(roots,walkable if at_ground else walkable-courts,graph)
@@ -1245,7 +1245,7 @@ def issues(building,doors=True,dwelling=None,every=False):
         # or light well open to the sky is walked to by no one (live 2026-12-07: the
         # light well both flats' kitchens open onto was asked for a path to the stair).
         common=({r['id'] for r in rooms} if single else {r['id'] for r in rooms if not r.get('unit_id')}) \
-            -{r['id'] for r in rooms if str(r.get('role') or '').lower() in COURT_ROLES|SHAFT_ROLES}
+            -{r['id'] for r in rooms if court(r) or str(r.get('role') or '').lower() in SHAFT_ROLES}
         ground=street_index(occupied_levels)
         at_ground=any(l['index']==ground and l['template']==template for l in occupied_levels)
         declared={r['id'] for r in rooms if r['id'] in common and r.get('role') in ({'entrance','lobby'} if at_ground else {'stairs','stair'})}

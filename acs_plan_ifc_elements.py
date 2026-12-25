@@ -54,7 +54,7 @@ import math
 
 import acs_plan_drafting as DR
 import acs_room_shape as RS
-from acs_geometry_contract import SPLIT_LEVEL_KEY, level_elevation, open_air, open_passage, wall_edges
+from acs_geometry_contract import SPLIT_LEVEL_KEY, court, level_elevation, open_air, open_passage, wall_edges
 
 SCHEMA = "acs.plan-ifc-elements/1.0"
 SLAB_PLATE_M = 0.15           # acs_compiler's level plate (defaults "slab_t")
@@ -440,7 +440,6 @@ def lift_shaft_voids(model: dict) -> dict:
 # ---------------------------------------------------------------------------
 # Roof levels: the approved 3D's plate and parapets, in the storey they cover
 # ---------------------------------------------------------------------------
-COURT_ROLES = ("courtyard", "light_well")    # acs_compiler._plated: open to the sky, no plate
 
 
 def _roof_storey(model: dict, level: dict, rooms: list, fh: float):
@@ -599,7 +598,7 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                 losses.append(_loss("GEOMETRY_LOSS", "WARNING", lid,
                                     "stair(s) %s reach this roof; the approved 3D's plate has no opening over them, "
                                     "so the exported roof slab has none either" % ", ".join(closed)))
-            plated = [r for r in rooms if str(r.get("role") or "").lower() not in COURT_ROLES]
+            plated = [r for r in rooms if not court(r)]
         else:
             holes = [stair_void(s["frame"]) for s in draft["stairs"]
                      if s.get("basis") == "STAIR_ROOM" and s["role"] in ("down", "both")]

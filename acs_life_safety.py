@@ -52,6 +52,7 @@ from __future__ import annotations
 import math
 import re
 
+from acs_geometry_contract import OUTSIDE_FACE_ROLES
 from acs_storey_names import said_name
 
 STAIR_ROLES = ("stairs", "stair")
@@ -432,8 +433,6 @@ WAY_ROLES = frozenset({"corridor", "lobby", "landing", "hallway", "circulation",
 
 
 _OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
-_OPEN_ROLES = frozenset({"courtyard", "terrace", "balcony", "parking", "yard", "garden", "playground",
-                         "roof_deck", "sahn"})
 _EPS = 1e-4
 _SHARED_EDGE_MIN_M = 0.6           # a wall, not a corner touch (acs_validate.SHARED_EDGE_MIN)
 
@@ -452,7 +451,7 @@ def _walled(room):
     walls = room.get("walls")
     if (isinstance(walls, str) and walls.lower() in ("none", "line")) or (isinstance(walls, list) and not walls):
         return False
-    return _role_of(room) not in _OPEN_ROLES
+    return _role_of(room) not in OUTSIDE_FACE_ROLES
 
 
 def _side_doors(room, rect, side):

@@ -22,6 +22,8 @@ import contextvars
 import math
 from collections import defaultdict
 
+from acs_geometry_contract import OUTSIDE_FACE_ROLES
+
 EPS = 1e-4
 SHARED_EDGE_MIN_M = 0.6        # same as acs_validate.SHARED_EDGE_MIN: a wall, not a corner touch
 FT = 0.3048                    # metres per foot
@@ -38,8 +40,6 @@ STAIR_ROLES = frozenset({'stairs'})
 CIRCULATION_ROLES = frozenset({'corridor', 'lobby', 'entrance', 'reception', 'stairs', 'elevator',
                                'service_elevator', 'women_entrance', 'shoe_area', 'residential_lobby'})
 ENTRANCE_ROLES = frozenset({'entrance', 'lobby', 'women_entrance', 'residential_lobby'})
-OUTDOOR_ROLES = frozenset({'courtyard', 'terrace', 'balcony', 'parking', 'yard', 'garden', 'playground',
-                           'roof_deck', 'sahn'})
 TOILET_ROLES = frozenset({'toilet', 'toilet_male', 'toilet_female', 'toilet_accessible',
                           'toilet_students', 'toilet_staff', 'bathroom'})
 
@@ -176,7 +176,7 @@ def enclosed(room):
         return False
     if isinstance(walls, list) and not walls:
         return False
-    return role(room) not in OUTDOOR_ROLES
+    return role(room) not in OUTSIDE_FACE_ROLES
 
 
 def contact(a, b):
@@ -410,7 +410,7 @@ def occupant_load(rooms, loads):
     gross_area = support = 0.0
     gross_parts = []
     for room in rooms:
-        if not enclosed(room) and role(room) in OUTDOOR_ROLES:
+        if not enclosed(room) and role(room) in OUTSIDE_FACE_ROLES:
             continue
         factor = loads.get(role(room))
         if factor is None:
@@ -707,7 +707,7 @@ def fixture_findings(building, groups, male_share, source, roles=TOILET_ROLES, s
     toilet_storeys = {i for t in {t for t, _, _ in rooms} for i in indices[t]}
     for t, i, _ in storeys(building):
         occupied = [r for r in rooms_of(building, t) if (role(r) in served if served is not None else
-                    role(r) not in CIRCULATION_ROLES | TOILET_ROLES | OUTDOOR_ROLES)]
+                    role(r) not in CIRCULATION_ROLES | TOILET_ROLES | OUTSIDE_FACE_ROLES)]
         if occupied and toilet_storeys and any(not ({k - 1, k, k + 1} & toilet_storeys) for k in indices[t]):
             out.append(finding('FIXTURES_TOO_FAR', 'error', floor_name(i) + ' بلا دورات مياه فيه أو في دور ملاصق.'
                 + ' أضف دورة مياه في هذا الدور.', 'code', 'IPC2015_T403.1', fix='add toilets on this storey',

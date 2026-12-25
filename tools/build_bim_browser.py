@@ -129,14 +129,36 @@ const BX_MAPPER_VERSION = 'acs-bim-map/1.0.0';
 const BX_STEP_PARSER_IN_BROWSER = false;
 
 /* acs_geometry_contract.exterior_space, written from its own word lists by the
-   build script: a pool, a deck, a terrace or a parking bay is an exterior space. */
+   build script: a pool, a deck, a terrace, a court or a car park on the open land is
+   an exterior space; a car park below ground or under the storey above is not. */
 const BX_OPEN_AIR = __OPEN_AIR__;
-function _bxExterior(room){
-  const role=String((room||{}).role||'').trim().toLowerCase().split('-').join('_').split(' ').join('_');
-  const words=role.split('_').filter(w=>w);
-  if(BX_OPEN_AIR.indoor_court_roles.indexOf(role)>=0) return false;
-  if(words.some(w=>BX_OPEN_AIR.indoor_voids.indexOf(w)>=0)) return false;
-  return BX_OPEN_AIR.exact.indexOf(role)>=0||words.some(w=>BX_OPEN_AIR.words.indexOf(w)>=0); }
+function _bxRole(room){
+  return String((room||{}).role||'').trim().toLowerCase().split('-').join('_').split(' ').join('_'); }
+function _bxOpenAir(room){
+  const role=_bxRole(room);
+  return BX_OPEN_AIR.indoor_court_roles.indexOf(role)<0&&(BX_OPEN_AIR.exact.indexOf(role)>=0
+    ||role.split('_').some(w=>BX_OPEN_AIR.words.indexOf(w)>=0)); }
+function _bxAbove(model,level){
+  const over=(model.levels||[]).filter(l=>l&&l.kind!=='roof'&&typeof l.index==='number'&&l.index>level.index)
+    .sort((a,b)=>a.index-b.index)[0];
+  return over?(((model.floors||{})[over.template]||{}).rooms||[]):[]; }
+function _bxUnderStorey(room,above){
+  const [x,z,w,d]=room.rect||[0,0,0,0], over=[];
+  above.forEach(o=>{ const r=(o||{}).rect;
+    if(!Array.isArray(r)||_bxOpenAir(o)||BX_OPEN_AIR.courts.indexOf(_bxRole(o))>=0) return;
+    const x0=Math.max(x,r[0]),x1=Math.min(x+w,r[0]+r[2]),z0=Math.max(z,r[1]),z1=Math.min(z+d,r[1]+r[3]);
+    if(x1>x0&&z1>z0) over.push([x0,x1,z0,z1]); });
+  const xs=[...new Set(over.flatMap(o=>[o[0],o[1]]))].sort((a,b)=>a-b);
+  let area=0;
+  for(let i=1;i<xs.length;i++){ let at=-Infinity;
+    over.filter(o=>o[0]<=xs[i-1]&&o[1]>=xs[i]).sort((a,b)=>a[2]-b[2]).forEach(o=>{
+      if(o[3]>at){ area+=(xs[i]-xs[i-1])*(o[3]-Math.max(at,o[2])); at=o[3]; } }); }
+  return area>=w*d/2; }
+function _bxExterior(room,index,above){
+  const role=_bxRole(room), words=role.split('_'), has=list=>words.some(w=>list.indexOf(w)>=0);
+  if(BX_OPEN_AIR.courts.indexOf(role)>=0) return true;
+  if(!_bxOpenAir(room)||has(BX_OPEN_AIR.indoor_voids)) return false;
+  return !(has(BX_OPEN_AIR.cars)&&((typeof index==='number'&&index<0)||_bxUnderStorey(room,above||[]))); }
 function _bxQ(v){ return _pyRound(Number(v),6)+0; }
 function _bxNum(v){
   if(v===null||v===undefined||typeof v==='boolean') return null;
@@ -321,6 +343,7 @@ function bxBuildExchange(project,options){
       ?_bxNum(lv.elevation):(Number(idx||0)*floorH));
     ex.levels.push({canonical_id:bid+'.flr_'+idx,
       name:lv.name||('Level '+idx),index:idx,elevation:elev,template:lv.template});
+    const above=_bxAbove(model,lv);
     rooms.forEach(r=>{
       const rect=r.rect||[0,0,0,0];
       const x=coordinate(_bxNum(rect[0])||0), z=coordinate(_bxNum(rect[1])||0);
@@ -332,7 +355,7 @@ function bxBuildExchange(project,options){
         ex.spaces.push({canonical_id:sid,authoring_id:aid,
           name:r.name||String(r.id),number:String(r.id),level_index:idx,
           elevation:elev,height:coordinate(rh),footprint:[x,z,w,d],area_m2:_bxQ(w*d),
-          exterior:_bxExterior(r)});
+          exterior:_bxExterior(r,idx,above)});
       if(scope==='SPACES_ONLY') return;
       const declared=r.walls, industrial=['warehouse','industrial','factory','logistics'].includes(String((model.meta||{}).type||'').toLowerCase());
       const open=declared==='none'||declared==='line'||(!declared&&industrial&&r.role&&!['office','admin','it','staff','maintenance','meeting'].includes(r.role));
@@ -1015,7 +1038,8 @@ def build():
     body = body.replace("__OPEN_AIR__", json.dumps({
         "words": sorted(GC.OPEN_AIR_WORDS), "exact": sorted(GC.OPEN_AIR_EXACT),
         "indoor_court_roles": sorted(GC.INDOOR_COURT_ROLES),
-        "indoor_voids": sorted(GC.INDOOR_VOID_WORDS)}, separators=(",", ":")))
+        "indoor_voids": sorted(GC.INDOOR_VOID_WORDS), "cars": sorted(GC.CAR_WORDS),
+        "courts": sorted(GC.COURT_ROLES)}, separators=(",", ":")))
     js_block = JS_BEGIN + "\n" + body + "\n" + JS_END
     css_block = CSS_BEGIN + "\n" + CSS + "\n" + CSS_END
     dom_block = DOM_BEGIN + "\n" + DOM + "\n" + DOM_END

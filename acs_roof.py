@@ -21,7 +21,7 @@ import copy
 import hashlib
 import math
 
-from acs_geometry_contract import open_air
+from acs_geometry_contract import court as _court, open_air
 
 EDGES = ("N", "S", "W", "E")
 ROOF_ROOM_PREFIX = "roof_"
@@ -39,14 +39,9 @@ ROOF_PIECE_M = 0.15
 # One narrower than this on its own is a ledge along the wall of the storey above: a slab
 # with no parapet, which would stand in front of that storey's windows.
 LEDGE_M = 0.6
-# Live 2026-12-07: a court or light well inside the building (acs_validate.COURT_ROLES) is
-# open to the sky, so no roof deck covers it; the decks around it carry the parapet on
+# Live 2026-12-07: a court or light well inside the building (acs_geometry_contract.court)
+# is open to the sky, so no roof deck covers it; the decks around it carry the parapet on
 # their edges over it. Twin of roof.mjs COURT_ROLES.
-COURT_ROLES = ("courtyard", "light_well")
-
-
-def _court(room):
-    return str(room.get("role") or "").lower() in COURT_ROLES
 
 
 def is_roof_level(level):

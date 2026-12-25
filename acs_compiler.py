@@ -16,7 +16,7 @@ import bisect
 import json
 import math
 import os
-from acs_geometry_contract import level_elevation, open_air, open_passage, parapet_spans
+from acs_geometry_contract import court, level_elevation, open_air, open_passage, parapet_spans
 import re
 import sys
 import struct
@@ -1763,9 +1763,6 @@ def build_site_access(bld, f, ground):
 # ---------------------------------------------------------------------------
 # بناء دور كامل (لوح أرضية + غرف)
 # ---------------------------------------------------------------------------
-COURT_ROLES = ("courtyard", "light_well")   # open to the sky inside the building (acs_validate)
-
-
 def _plated(rooms, level, defaults):
     """The rooms the level's plate spans. A court or light well above the lowest
     storey is open to the sky, not a floor (round 5, 2026-12-07: a light well the
@@ -1774,7 +1771,7 @@ def _plated(rooms, level, defaults):
     lowest = defaults.get("lowest_level_index")
     if lowest is None or level.get("index") == lowest:
         return rooms
-    return [r for r in rooms if str(r.get("role") or "").lower() not in COURT_ROLES]
+    return [r for r in rooms if not court(r)]
 
 
 def _court_pools(rooms, level, base_y, defaults):
@@ -1793,7 +1790,7 @@ def _court_pools(rooms, level, base_y, defaults):
     ground = site_ground_top(defaults["site"])
     out = []
     for room in rooms:
-        if str(room.get("role") or "").lower() not in COURT_ROLES:
+        if not court(room):
             continue
         try:
             cx, cz, cw, cd = (float(v) for v in room["rect"])

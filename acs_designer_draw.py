@@ -42,7 +42,8 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import acs_report_facts as RF  # noqa: E402  (beside this file: the sandbox mounts both)
+import acs_geometry_contract as GC  # noqa: E402  (beside this file: the sandbox mounts them)
+import acs_report_facts as RF  # noqa: E402
 
 VERSION = 2
 OUTPUTS = "/mnt/session/outputs"
@@ -333,11 +334,6 @@ class Region:
         return loops
 
 
-def _parking(room):
-    """A parking hall: open air at grade, a room with walls and a ceiling in a basement."""
-    return str(room.get("role") or "").strip().lower().replace("-", "_").replace(" ", "_") in ("parking", "parking_hall")
-
-
 def _under_yard(d, level, top):
     """A basement's ceiling under the yard, or level with the ground floor: no roof, no parapet."""
     return level["index"] < 0 and top <= max(d.ground, 0.0) + 0.05
@@ -347,10 +343,10 @@ def _under_yard(d, level, top):
 class Floor:
     """One floor template: its walls, openings and outlines."""
 
-    def __init__(self, design, rooms, below=False):
+    def __init__(self, design, rooms, index=0):
         self.d = design
         self.rooms = [r for r in rooms if isinstance(r, dict) and _rect(r)]
-        self.open_air = {id(r) for r in self.rooms if RF._open_air(r) and not (below and _parking(r))}
+        self.open_air = {id(r) for r in self.rooms if GC.open_air(r) and not GC.below_ground(r, index)}
         self.inside = [r for r in self.rooms if id(r) not in self.open_air]
         self.clear = RF.clear_sizes(design.b, self.rooms)
         self._walls()
@@ -550,7 +546,7 @@ class Design:
                 continue
             self.levels.append({"id": str(level.get("id") or template), "index": index, "name": name,
                                 "template": template, "elev": elevation, "node": node})
-            self._floors[template] = Floor(self, rooms, below=index < 0)
+            self._floors[template] = Floor(self, rooms, index)
         self.levels = [l for l in self.levels if self._floors[l["template"]].rooms]
         if not self.levels:
             raise DrawingError("building.json has no room with a rect to draw")
@@ -1940,7 +1936,7 @@ def section_sheet(design, cut, number):
         over = [(a - t / 2, b + t / 2) for a, b, _ in cut_rooms(d.floor(upper))] if upper else []
         marks.append((elev, level["name"]))
         slabs = _merge([(a - t / 2, b + t / 2) for a, b, r in rooms
-                        if id(r) not in floor.open_air or (level["index"] > 0 and not _court(r))])
+                        if id(r) not in floor.open_air or (level["index"] > 0 and not GC.court(r))])
         for a, b in slabs:
             sheet.box(a, elev - d.slab, b, elev, fill="#9a9a9a", edge=INK, lw=0.18, z=3)
             if level is d.levels[0] and elev - d.slab > d.ground + TOL:      # the base a raised floor stands on
@@ -2194,11 +2190,6 @@ def _leaf(model, node, o, elev, t):
         put(o["a"], o["a"] + 0.045, t / 2, t / 2 + min(o["w"], 1.2), elev, top)
 
 
-def _court(room):
-    """A court or light well open to the sky inside the building (role courtyard)."""
-    return str(room.get("role") or "").strip().lower() in ("courtyard", "light_well")
-
-
 def build_model(design, camera_rooms=()):
     """Every part of building.json as a box: slabs open over the stairs, walls
     at their rooms' heights with the openings cut, glass, door leaves, stairs,
@@ -2214,7 +2205,7 @@ def build_model(design, camera_rooms=()):
                 voids.append((v0, u0, v1, u1) if layout["along"] == "z" else (u0, v0, u1, v1))
         # A terrace or balcony above the ground has a floor; a court or light well
         # («منور») is open to the sky on every storey (acs_compiler._plated).
-        floored = [r for r in floor.rooms if not _court(r)] if level["index"] > 0 else floor.inside
+        floored = [r for r in floor.rooms if not GC.court(r)] if level["index"] > 0 else floor.inside
         for x0, z0, x1, z1 in Region(floor.footprint(t / 2, floored), voids).boxes():
             model.box(node, "slab", x0, elev - d.slab, z0, x1, elev, z1)
             if level is d.levels[0] and elev - d.slab > d.ground + TOL:      # its base, down to the yard

@@ -30,6 +30,7 @@ import math
 import re
 
 import acs_room_shape as RS
+from acs_geometry_contract import OUTSIDE_FACE_ROLES
 
 # What one generation may draw: a few shapes, each tried in a bounded number of places
 # (each try runs the full review once, about 0.03 s on a two-storey villa).
@@ -86,10 +87,7 @@ def _name(room):
 
 
 # An outdoor space or a room with no wall is open air: it covers no wall of the room
-# beside it (the same reading as the review's shared geometry, which runs in the
-# designer's sandbox and is not imported by server modules).
-OUTDOOR_ROLES = frozenset({"courtyard", "terrace", "balcony", "parking", "yard", "garden", "playground",
-                           "roof_deck", "sahn"})
+# beside it (acs_geometry_contract.OUTSIDE_FACE_ROLES, as the review reads it).
 OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
 RUN_EPS = 1e-4
 
@@ -100,7 +98,7 @@ def _enclosed(room):
         return False
     if isinstance(walls, list) and not walls:
         return False
-    return _role(room) not in OUTDOOR_ROLES
+    return _role(room) not in OUTSIDE_FACE_ROLES
 
 
 def _edge(rect, side):
