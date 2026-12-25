@@ -72,7 +72,7 @@ async function member({port,args=['--designer'],env={}},body){
   K.shot=async(page,name)=>{const out=process.env.ACS_MEMBER_OUTPUT;if(!out)return null;fs.mkdirSync(out,{recursive:true});const file=path.join(out,name+'.png');await page.screenshot({path:file});return file;};
   try{await body(K);}
   catch(e){   // what each page said when the case stopped
-   for(const c of contexts)e.message+='\n[page] errors '+JSON.stringify(c.errors)+' last calls '+c.calls.slice(-6).join(', ')+' status '+JSON.stringify(await c.pages()[0]?.evaluate(()=>document.querySelector('#cwStatus')?.textContent).catch(()=>null));
+   for(const c of contexts)e.message+='\n[page] errors '+JSON.stringify(c.errors)+' last calls '+c.calls.slice(-6).join(', ')+' status '+JSON.stringify(await c.pages()[0]?.evaluate(()=>[document.querySelector('#cwStatus')?.textContent,document.querySelector('#cwLastFailure:not([hidden])')?.textContent].filter(Boolean).join(' | ')).catch(()=>null));
    throw e;
   }
  }catch(e){e.message+='\n[backend] '+log.slice(-900);throw e;}

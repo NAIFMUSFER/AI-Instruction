@@ -4,6 +4,7 @@
    لا تحرّره يدوياً إن كان مولَّداً — حرّر المولّد وأعِد التوليد.
    ============================================================ */
 import { COLOR_SWATCH, swatchClass } from './finish-palette.mjs';
+import { createEngineerNotes } from './engineer-notes.mjs';
 import { attachAlbumViews, streetFront } from './album-views.mjs';
 import { openPresentationBoard, boardShot, boardFurnishings, furnitureDetails } from './presentation-board.mjs';
 import { __ACS_SHARED } from '../shared-state.js';
@@ -440,7 +441,7 @@ function guestView(name,floorKey,roomId){
   updateVis();guestFrame();
   window.dispatchEvent(new CustomEvent('acs:guest-view',{detail:guestViewState()}));return true;
 }
-function setModel(data){
+function setModel(data,{edited=false}={}){
   // المرحلة 2: يقبل مشروعاً أو مبنى — يعرض المبنى النشط بلا أي تغيير في العارض
   if(isProjectModel(data)){ const ab=activeBuilding(data); if(ab) data=ab; }
   const incoming = data || lastBuilding;
@@ -470,7 +471,7 @@ function setModel(data){
     for(const k in _prevMats) matCache[k]=_prevMats[k];
     throw e;
   }
-  adoptModel(_next,_prevMats,data,incoming,approved);
+  adoptModel(_next,_prevMats,data,incoming,approved,edited);
 }
 /* An approved version (render/approved-in-studio.mjs): its meshes are built by record.build()
    on fresh materials, by the same rule as setModel (the old scene is retired only once the new
@@ -500,8 +501,9 @@ function approvedModelState(){
    presentation (joinery, street, staging, photographed surfaces) and the status line.
    _next: the new BUILDING group; _prevMats: the materials it replaced; data: the new model, or
    null for a presentation rebuild; incoming: the model shown; approved: the approved record
-   when the meshes are an approved version's (showApprovedModel), else null. */
-function adoptModel(_next,_prevMats,data,incoming,approved=null){
+   when the meshes are an approved version's (showApprovedModel), else null; edited: the same
+   building with one change made here, not another building. */
+function adoptModel(_next,_prevMats,data,incoming,approved=null,edited=false){
   // Every successful rebuild retires the old meshes, including presentation
   // rebuilds. Remove palette handlers that still capture those mesh identities.
   // Query locally: initial model application can precede infoEl's declaration.
@@ -517,6 +519,8 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null){
   if(data){
     // Measurement marks and hints belong to the previous scene, not the incoming project.
     if(lastBuilding&&lastBuilding!==data&&document.getElementById('measHUD')?.style.display==='block')setTool('none');
+    // So do the engineer's notes, unless this is the same building with one change of his.
+    engineerNotes.show(window.ACS?.memberStudio?.key||data,edited);
     lastBuilding=data;
     if(approvedShown&&approvedShown!==approved){ try{ approvedShown.release(); }catch(e){} }
     approvedShown=approved;
@@ -742,14 +746,14 @@ function applyLocalEdit(candidate,{generated=false}={}){
   const next=generated?localGeneratedModel(candidate):carryAutoRoof(lastBuilding,candidate);
   if(next.meta?.acs_roof?.omitted)throw new Error(next.meta.acs_roof.omitted);
   if((next.levels||[]).length>SCENE_LIMITS.max_levels)throw new Error('ROOF_LEVEL_LIMIT_EXCEEDED');
-  setModel(next);return next;
+  setModel(next,{edited:!generated});return next;
 }
 function changeLocalRoof(action){
   assertMemberEditable();
   assertLocalRoofMutable(lastBuilding);
   const next=action==='remove'?removeAutoRoof(lastBuilding):restoreDefaultRoof(lastBuilding);
   if((next.levels||[]).length>SCENE_LIMITS.max_levels)throw new Error('ROOF_LEVEL_LIMIT_EXCEEDED');
-  setModel(next);
+  setModel(next,{edited:true});
   return next;
 }
 /* The failure's own code (LOCAL_PROGRAM_UNSUPPORTED, ROOF_LEVEL_LIMIT_EXCEEDED…), never
@@ -1011,7 +1015,7 @@ renderer.domElement.addEventListener('click',ev=>{ if(walkState.active||!model)r
   if(!hits.length){infoEl.style.display='none';return;}
   const hit=hits[0], o=hit.object, t=(o.userData.tag||'').split('|');
   if(TOOL!=='none'){ addMeasurePoint(hit.point); return; }
-  if(noteMode){ openNote(o, hit.point); return; }
+  if(engineerNotes.on){ engineerNotes.open(o, hit.point); return; }
   // Guests get the room card (details and colours) from the viewport selection.
   if(window.ACS?.guest&&!doorTexture&&window.ACS.guestRoomCard){ infoEl.style.display='none'; return; }
   infoEl.style.display='block';
@@ -1445,127 +1449,22 @@ function applySunStudy(){
     + (a.elev<=0?' — <span class="acs-warn">بعد الغروب</span>':'');
 }
 
-/* ========================= ملاحظات المهندس (تحديد + طلب تعديل) ========================= */
-let noteMode=false, notes=[], noteTarget=null, notePoint=null, noteMarkers=new THREE.Group();
-scene.add(noteMarkers);
-const noteModal=document.getElementById('noteModal');
-
-function openNote(obj, point){
-  noteTarget=obj; notePoint=point.clone();
-  const t=(obj.userData.tag||'').split('|');
-  document.getElementById('nmTarget').textContent=
-    (LAYER_NAMES[t[0]]||t[0])+' · الدور: '+floorLabel(t[1])+' · الغرفة: '+roomTitle(obj.userData.tag);
-  document.getElementById('nmText').value='';
-  document.getElementById('nmColorMsg').textContent='';
-  noteModal.classList.add('on');
-  setTimeout(()=>document.getElementById('nmText').focus(),50);
-}
-/* لوحة الألوان السريعة داخل النافذة */
-(function initSwatches(){
-  const box=document.getElementById('nmSwatches'), inp=document.getElementById('nmColor');
-  COLOR_SWATCH.forEach(([nm,hx],ix)=>{
-    const i=document.createElement('i'); i.className=swatchClass(ix); i.title=nm;
-    i.dataset.hex=hx;
-    i.onclick=()=>{ inp.value=hx;
-      [...box.children].forEach(c=>c.classList.remove('on')); i.classList.add('on'); };
-    box.appendChild(i);
-  });
-})();
-document.querySelectorAll('.nm-color .cbtn').forEach(b=>{
-  b.onclick=()=>{
-    if(!noteTarget){document.getElementById('nmColorMsg').textContent='حدّد عنصراً أولاً.';return;}
-    const hex=document.getElementById('nmColor').value;
-    const msg=applyFinish(noteTarget.userData.tag||'', b.dataset.surface, hex, noteTarget);
-    document.getElementById('nmColorMsg').textContent=msg;
-    statusEl.textContent=msg;
-  };
-});
-function addMarker(p,idx){
-  const g=new THREE.SphereGeometry(0.22,14,12);
-  const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:0xffb020}));
-  m.position.copy(p); m.name='NOTE|'+idx; noteMarkers.add(m);
-  const ring=new THREE.Mesh(new THREE.RingGeometry(0.3,0.42,20),
-    new THREE.MeshBasicMaterial({color:0xffb020,side:THREE.DoubleSide,transparent:true,opacity:0.7}));
-  ring.position.copy(p); ring.lookAt(camera.position); noteMarkers.add(ring);
-}
-function renderNotes(){
-  const box=document.getElementById('notesList'); box.innerHTML='';
-  document.getElementById('noteCount').textContent=notes.length;
-  notes.forEach((n,i)=>{
-    const d=document.createElement('div'); d.className='noteItem'+(n.done?' done':'');
-    d.innerHTML='<span class="del" data-i="'+i+'">✕</span><b>'+esc(n.kind)+'</b> — '+
-      esc(n.room)+' ('+esc(n.layer)+')<br><span class="acs-dim-80">'+esc(n.text)+'</span>'+
-      (n.done?'<br><span class="ok">✓ نُفّذ فوراً محلياً</span>':'');
-    d.querySelector('.del').onclick=()=>{notes.splice(i,1);rebuildMarkers();renderNotes();};
-    box.appendChild(d);
-  });
-}
-function rebuildMarkers(){
-  while(noteMarkers.children.length) noteMarkers.remove(noteMarkers.children[0]);
-  notes.forEach((n,i)=>addMarker(new THREE.Vector3(n.p[0],n.p[1],n.p[2]),i));
-}
-document.getElementById('nmSave').onclick=()=>{
-  const txt=document.getElementById('nmText').value.trim();
-  if(!txt){document.getElementById('nmText').focus();return;}
-  const tag=noteTarget.userData.tag||'';
-  const t=tag.split('|');
-  const note={kind:document.getElementById('nmKind').value, text:txt,
-    layer:LAYER_NAMES[t[0]]||t[0], floor:floorLabel(t[1]), room:roomTitle(tag),
-    tag:tag, p:[notePoint.x,notePoint.y,notePoint.z]};
-
-  /* تنفيذ فوري لطلبات اللون — بلا انتظار الخادم */
-  let done='';
-  const hex=detectColor(txt);
-  // the member's colour request stays a note, carried to his written edit
-  if(hex&&!window.ACS?.memberStudio){
-    let surf=detectSurface(txt);
-    if(!surf) surf = (t[0]==='WALL')?'wall' : (t[0]==='FLOOR')?'floor' : 'self';
-    done=applyFinish(tag, surf, hex, noteTarget);
-    note.done=true; note.applied=surf+' '+hex;
-  }
-  notes.push(note);
-  addMarker(notePoint, notes.length-1);
-  noteModal.classList.remove('on'); renderNotes();
-  statusEl.textContent = done ? ('✓ '+done+' — نُفّذ محلياً بلا خادم.')
-    : ('أُضيفت ملاحظة ('+notes.filter(n=>!n.done).length+' بانتظار التنفيذ). '
-       +(window.ACS?.memberStudio?'انقلها إلى «تعديل بالكتابة» في مشروعك لتنفيذها.'
-         :window.ACS?.guest?'تنفيذها بالذكاء الاصطناعي يكون من حسابك بعد تسجيل الدخول؛ ويمكنك تصديرها الآن.'
-         :'اضغط «تنفيذ التعديلات».'));
-};
-document.getElementById('nmCancel').onclick=()=>noteModal.classList.remove('on');
-
-document.getElementById('bNoteMode').onclick=function(){
-  noteMode=!noteMode; this.classList.toggle('active',noteMode);
-  statusEl.textContent=noteMode?'وضع التعليق مفعّل — انقر أي عنصر لكتابة طلب تعديل.':'أُوقف وضع التعليق.';
-};
-document.getElementById('bNotesExport').onclick=()=>{
-  if(!notes.length){statusEl.textContent='لا توجد ملاحظات.';return;}
-  const lines=notes.map((n,i)=>(i+1)+'. ['+n.kind+'] '+n.layer+' · '+n.floor+' · '+n.room+' → '+n.text);
-  const blob=new Blob([lines.join('\n')+'\n\n---\nJSON:\n'+JSON.stringify(notes,null,1)],
-    {type:'text/plain;charset=utf-8'});
-  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-  a.download=exportName('notes'); a.click();
-};
-document.getElementById('bNotesApply').onclick=async()=>{
-  if(!notes.length){statusEl.textContent='أضِف ملاحظة واحدة على الأقل.';return;}
-  const pend=notes.filter(n=>!n.done);
-  if(!pend.length){statusEl.textContent='✓ كل الملاحظات نُفّذت فوراً محلياً — لا حاجة للخادم.';return;}
-  const llm=srvURL();
-  if(!llm){statusEl.textContent='محرّك الفهم غير مضبوط — الألوان والتعديلات المباشرة تعمل بلا خادم.';return;}
-  if(!lastBuilding){statusEl.textContent='ولّد نموذجاً أولاً.';return;}
-  statusEl.textContent='🤖 تنفيذ '+pend.length+' تعديلاً على النموذج… قد يأخذ دقائق.';
-  try{
+/* ملاحظات المهندس (تحديد + طلب تعديل): ui/engineer-notes.mjs */
+const engineerNotes=createEngineerNotes({scene,camera,layers:LAYER_NAMES,floorLabel,roomTitle,applyFinish,colourIn:detectColor,surfaceIn:detectSurface,
+  exportName,esc,say:text=>{statusEl.textContent=text;},
+  // the old server route, refused in the visitor's and the member's studio
+  async execute(notes){
+    if(!srvURL())throw new Error('محرّك الفهم غير مضبوط — الألوان والتعديلات المباشرة تعمل بلا خادم.');
+    if(!lastBuilding)throw new Error('ولّد نموذجاً أولاً.');
+    statusEl.textContent='🤖 تنفيذ '+notes.length+' تعديلاً على النموذج… قد يأخذ دقائق.';
     const res=await __ACS_SHARED.acsFetchJSON('/v1/edit',{method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({building:lastBuilding, notes:pend})}, 900000);
+      body:JSON.stringify({building:lastBuilding, notes})}, 900000);
     if(res.status!==ACS_NET.SUCCESS||!(res.body&&res.body.building))
       throw new Error(res.message+(res.request_id?(' · معرّف الطلب '+res.request_id):''));
-    const data=res.body;
-    setModel(data.building);
-    notes=[]; rebuildMarkers(); renderNotes();
-    statusEl.textContent='✓ نُفّذت التعديلات — '+(data.rooms||'?')+' غرفة · '+(data.levels||'?')+' مستوى';
-  }catch(e){ statusEl.textContent='تعذّر التنفيذ: '+e.message; console.error(e); }
-};
+    setModel(res.body.building);
+    return '✓ نُفّذت التعديلات — '+(res.body.rooms||'?')+' غرفة · '+(res.body.levels||'?')+' مستوى';
+  }});
 
 /* أوضاع */
 let mode='orbit',tourT=0,real=false;
@@ -3749,7 +3648,7 @@ window.ACS.walking=()=>walkState.active;
 window.ACS.walkState=()=>({active:walkState.active,feet:walkState.feet,eye:walkState.eye,yaw:walkState.yaw,turned:walkState.turned||0,door:walkState.door,
   position:camera.position.toArray(),hint:document.getElementById('walkHint')?.textContent||''});
 window.ACS.quickColourControls=o=>(o?.isMesh&&o.userData?.tag?quickColourControls(o):[]);
-window.ACS.viewportBusy=()=>walkState.active||TOOL!=='none'||noteMode;
+window.ACS.viewportBusy=()=>walkState.active||TOOL!=='none'||engineerNotes.on;
 window.ACS.applyLocalEdit=applyLocalEdit;
 window.ACS.localRoof={state:localRoofState,remove:()=>changeLocalRoof('remove'),restore:()=>changeLocalRoof('restore')};
 /* F-27: المبنى المعروض حالياً — قراءة فقط. lastBuilding كان محبوساً داخل هذه
@@ -3759,7 +3658,7 @@ window.ACS.localRoof={state:localRoofState,remove:()=>changeLocalRoof('remove'),
 window.ACS.exportModel = ()=>lastBuilding;
 /* Engineer notes, read-only: the member's model tools hand the unexecuted ones, as text,
    to «تعديل بالكتابة» in the project (ui/guest-workspace.js). Nothing is sent from here. */
-window.ACS.engineerNotes = ()=>notes.map(n=>({kind:n.kind,text:n.text,layer:n.layer,floor:n.floor,room:n.room,done:!!n.done}));
+window.ACS.engineerNotes = engineerNotes.list;
 window.ACS.ready = true;
 if(window.ACS.pending==='example'){ window.ACS.pending=null; showResidentialExample(); }
 
@@ -4275,10 +4174,6 @@ document.querySelectorAll('#camBar button[data-tool]').forEach(b=>{
   b.onclick=()=>setTool(b.dataset.tool);
 });
 document.getElementById('cbShot').onclick=()=>document.getElementById('bShot').click();
-document.getElementById('cbNote').onclick=()=>{
-  document.getElementById('bNoteMode').click();
-  document.getElementById('cbNote').classList.toggle('on', noteMode);
-};
 document.getElementById('cbClip').onclick=()=>{
   const el=document.getElementById('clipBox');
   const show=el.classList.contains('acs-hidden')
@@ -4610,4 +4505,4 @@ const lastBuildingRef = () => lastBuilding;
 Object.assign(__ACS_LATE, { camera, lastBuilding, lastBuildingRef, model, modelRef, orbit, setSun });
 
 
-export { ACS_APPLY_CONTRACT, ACS_APPLY_MIN_KEPT, floorLabel, ACS_LAST_APPLY, acsApplyBuilding, acsApplyFirstFrame, acsApplyTicket, _acsErrorSite, _acsStackHead, _acsZonesAsked, ACS_CODE_HINT, ACS_DIAG_KEYS, ACS_ERR_HINT, ACS_FAIL, ACS_LAST_CALL, ACS_LAST_FAILURE, ACS_NET, ACS_TRANSPORT_CLASSES, AR_COLORS, COLOR_SWATCH, EXAMPLE, MEAS_MAT, SRV_OK, TOOL, VIEWS, _acsBuildSha, _acsFin, _acsPixelProbe, _acsRendererName, acsFail, acsGenerateFromServer, addMarker, addMeasurePoint, apiURL, applyAllBtn, applyClip, applyDoorTex, applyFinish, applySunStudy, applyWalkCamera, arRestore, arScale, bounds, buildFloors, buildLayers, buildLocal, camWorld, camera, canvasToBlob, checkServer, clearMeasure, clip, decorateRoom, detectColor, detectSurface, dl, doorMeshes, doorTexture, drawTracer, drop, dxfToBuilding, ensureGround, esc, fileToImage, floorSel, floorsFound, flsInfoCard, fly, flyStep, flyTo, fmt, ground, handleImport, headLamp, infoEl, infoQuickColors, isolateTemplate, keys, last, last2, lastBuilding, loadPdfJs, markView, measure, mepInfoCard, meshesOfRoom, mode, model, mouse, noteMarkers, noteModal, noteMode, notePoint, noteTarget, notes, offerTracer, openNote, openTracer, orbit, pdfFirstPage, pdfPagesToBlobs, pdfText, photoApplied, pickedType, planToLLM, player, ray, real, rebuildMarkers, registry, renderNotes, resetClip, roomOfTag, setClip, setMeasureHUD, setMode, setModel, setSun, showApprovedModel, approvedModelState, setTool, shadeBy, showCoverage, showReport, showTab, srvPill, srvURL, startWalk, stopWalk, structInfoCard, sunAngles, sunStudy, tagOf, texRepeatEl, texTargetEl, tourStep, tourT, trCanvas, trCtx, trImg, trPos, trRooms, trStart, trView, updTrCount, updateVis, useDoorImage, viewPose, vr, vrEnter, vrExit, vrRotate, vrSetup, vrStep, vrTeleport, walkHUD, walkLook, walkMove, walkState, walkStep, wrapBuilding };
+export { ACS_APPLY_CONTRACT, ACS_APPLY_MIN_KEPT, floorLabel, ACS_LAST_APPLY, acsApplyBuilding, acsApplyFirstFrame, acsApplyTicket, _acsErrorSite, _acsStackHead, _acsZonesAsked, ACS_CODE_HINT, ACS_DIAG_KEYS, ACS_ERR_HINT, ACS_FAIL, ACS_LAST_CALL, ACS_LAST_FAILURE, ACS_NET, ACS_TRANSPORT_CLASSES, AR_COLORS, COLOR_SWATCH, EXAMPLE, MEAS_MAT, SRV_OK, TOOL, VIEWS, _acsBuildSha, _acsFin, _acsPixelProbe, _acsRendererName, acsFail, acsGenerateFromServer, addMeasurePoint, apiURL, applyAllBtn, applyClip, applyDoorTex, applyFinish, applySunStudy, applyWalkCamera, arRestore, arScale, bounds, buildFloors, buildLayers, buildLocal, camWorld, camera, canvasToBlob, checkServer, clearMeasure, clip, decorateRoom, detectColor, detectSurface, dl, doorMeshes, doorTexture, drawTracer, drop, dxfToBuilding, engineerNotes, ensureGround, esc, fileToImage, floorSel, floorsFound, flsInfoCard, fly, flyStep, flyTo, fmt, ground, handleImport, headLamp, infoEl, infoQuickColors, isolateTemplate, keys, last, last2, lastBuilding, loadPdfJs, markView, measure, mepInfoCard, meshesOfRoom, mode, model, mouse, offerTracer, openTracer, orbit, pdfFirstPage, pdfPagesToBlobs, pdfText, photoApplied, pickedType, planToLLM, player, ray, real, registry, resetClip, roomOfTag, setClip, setMeasureHUD, setMode, setModel, setSun, showApprovedModel, approvedModelState, setTool, shadeBy, showCoverage, showReport, showTab, srvPill, srvURL, startWalk, stopWalk, structInfoCard, sunAngles, sunStudy, tagOf, texRepeatEl, texTargetEl, tourStep, tourT, trCanvas, trCtx, trImg, trPos, trRooms, trStart, trView, updTrCount, updateVis, useDoorImage, viewPose, vr, vrEnter, vrExit, vrRotate, vrSetup, vrStep, vrTeleport, walkHUD, walkLook, walkMove, walkState, walkStep, wrapBuilding };

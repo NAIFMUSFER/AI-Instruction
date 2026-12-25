@@ -4,6 +4,7 @@
 // ACS_MEMBER_CASES: the names of the cases to run; ACS_MEMBER_OUTPUT: a folder for screenshots.
 const assert=require('node:assert/strict');
 const {cases,delay}=require('./lib_member_browser.cjs');
+const {roomPoint}=require('./lib_guest_browser.cjs');
 const BRIEF='فيلا دورين على أرض 20 × 30 م، مجلس رجال قرب المدخل، صالة عائلية، أربع غرف نوم.';
 
 // What a press would reach: a modal dialog with nothing on screen takes every press of the page.
@@ -277,6 +278,30 @@ async function theBoxesComeBackOnAnotherDevice(K){
  for(const id of Object.keys(typed))if(!['cwConfirmed'].includes(id)&&!/^cw(Read|Requirement|FloorSource)/.test(id))assert.equal(back[id],typed[id],id+' comes back');
  assert.deepEqual([...first.errors,...second.errors],[]);
 }
+// page_ui3#3: the note he had carried to his edit waited again on the version that carried it out.
+async function notesStayWithTheirVersion(K){
+ const context=await K.device(),page=await context.newPage();
+ await K.signIn(page);await K.project(page,'ملاحظات');await K.design(page,BRIEF);await K.running(page);await K.op('finish');
+ await K.studio(page);await K.idle(page);
+ const note=async text=>{
+  await page.evaluate(()=>{if(!document.getElementById('bNoteMode').classList.contains('active'))document.getElementById('bNoteMode').click();});
+  const at=await roomPoint(page);assert.ok(at);await page.mouse.click(at.x,at.y);await page.locator('#noteModal.on').waitFor();
+  await page.locator('#nmText').fill(text);await page.locator('#nmSave').click();};
+ const carry=()=>page.evaluate(()=>document.getElementById('bNotesApply').click()),notes=()=>page.evaluate(()=>window.ACS.engineerNotes().map(n=>n.text));
+ await note('وسّع هذه الغرفة مترًا واحدًا');
+ await page.locator('#cwChat').evaluate(n=>{n.value='غيّر اسم المجلس إلى مجلس الرجال.';});
+ await carry();
+ let box=await page.locator('#cwChat').inputValue();
+ assert.ok(box.startsWith('غيّر اسم المجلس إلى مجلس الرجال.\n')&&box.includes('وسّع هذه الغرفة مترًا واحدًا'),'his own words stay, the note after them: '+box);
+ await carry();assert.equal(await page.locator('#cwChat').inputValue(),box,'carried once');
+ const version=await page.evaluate(()=>window.ACS.memberStudioState().revision);
+ await page.locator('#cwChatSubmit').click();await page.locator('#cwPaidConfirm').waitFor({state:'visible'});await page.locator('#cwConfirmGenerate').click();
+ await page.waitForFunction(v=>window.ACS.memberStudioState().revision!==v,version,{timeout:120000});await K.idle(page);
+ assert.deepEqual(await notes(),[],'the version that carries it out starts without it');
+ await note('أضف نافذة هنا');await page.locator('#cwChat').evaluate(n=>{n.value='';});await carry();
+ box=await page.locator('#cwChat').inputValue();assert.ok(box.includes('أضف نافذة هنا')&&!box.includes('وسّع هذه الغرفة'),box);
+ assert.deepEqual(context.errors,[]);
+}
 
 cases('MEMBER PAGE STATE BROWSER',9160,[
  ['question-studio','a design that ends while a question is open leaves the page usable, and the answer unsent is kept',K=>questionOpenWhenTheDesignEnds(K,true)],
@@ -289,6 +314,7 @@ cases('MEMBER PAGE STATE BROWSER',9160,[
  ['land-clash','a box of the land that contradicts the words is asked about before either way on starts',theLandsBoxesAreComparedWithTheWords],
  ['second-device','every box of step 1 comes back with the version on another device',theBoxesComeBackOnAnotherDevice],
  ['plan-file','a corrected plan file is the one read, and the page names the file and its floor before he pays',theCorrectedPlanIsTheOneRead],
+ ['notes','a note stays with the version it was written on: the version that carries it out starts without it',notesStayWithTheirVersion],
  ['ready-running','a ready design pressed during a run asks first, and the running design is linked back to',readyDesignDuringARun],
  ['question-session','a session that ends while a question is open leaves the sign-in usable',questionOpenWhenTheSessionEnds],
 ]);

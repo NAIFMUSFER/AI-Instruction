@@ -875,10 +875,10 @@ const wired=await page.evaluate(async ([core, wire, spec])=>{
   window.__ACS_SHARED_PROBE=__ACS_SHARED;
   try{
     /* eslint-disable no-new-func */
-    new Function('setModel','statusEl','lastBuilding','notes',
+    new Function('setModel','statusEl','lastBuilding','engineerNotes',
                  'ACS_AUTHORING_SPEC','__ACS_SHARED',
                  core+'\n'+wire)
-      (setModel, statusEl, MODEL, [], spec, __ACS_SHARED);
+      (setModel, statusEl, MODEL, {list:()=>[]}, spec, __ACS_SHARED);
   }catch(e){ errs.push(String(e&&e.message||e)); }
   await new Promise(r=>setTimeout(r,600));
   const A=window.ACS||{};

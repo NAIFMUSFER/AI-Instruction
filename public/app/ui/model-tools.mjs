@@ -302,7 +302,7 @@ export function attachModelTools(a){
     });
     carry=button('انقلها إلى «تعديل بالكتابة»',row,()=>{
       if(!list.length)return;
-      const text=(NOTE_HEAD+list.map((note,i)=>(i+1)+'. '+note.place+': '+note.text).join('\n')).slice(0,4000);
+      const text=NOTE_HEAD+list.map((note,i)=>(i+1)+'. '+note.place+': '+note.text).join('\n');
       list.length=0;kept.delete(a.key);drawNotes();a.notes(text);
     });
     noteList=make('ol',null,notes,'mt-list');

@@ -35,7 +35,8 @@ const A=()=>window.ACS||(window.ACS={});
 // Staging is deferred until after the model's first frames. Bind only
 // confirmed bed counts to the exact model held by the studio. No family
 // answer is written to the geometry or carried to a different revision.
-const member={project_name:'',version:null,draft:false,attach:ui=>attach(ui),
+// key: the version or draft on screen; the engineer's notes are kept with it (ui/engineer-notes.mjs).
+const member={project_name:'',version:null,draft:false,key:'',attach:ui=>attach(ui),
   childBedsFor:building=>held?.building===building?held?.childBeds:null};
 let route=null,broken='',chrome=null,open=null,held=null,failure=null,lastFocus=null,opened=0;
 const panel=createMemberPanel(()=>memberStudio);
@@ -117,7 +118,7 @@ function reopen(key){
   const a=A(),state=a.approvedModelState?.();
   const same=held.view.designer||held.view.own?a.exportModel?.()===held.building:state?.revision_id===key&&state.shown;
   if(!same){held=null;return false;}
-  Object.assign(member,{version:held.view.version,draft:held.view.draft,preview:held.view.preview});
+  Object.assign(member,{key,version:held.view.version,draft:held.view.draft,preview:held.view.preview});
   show(held.view);
   return true;
 }
@@ -126,13 +127,13 @@ function reopen(key){
 // shown (or nothing is to be shown any more), false when the account's viewer should show it.
 async function approved({bytes,receipt,revisionId,building,version,revisionBrief,current=()=>true,retry=null}){
   if(broken)return false;
-  const a=A(),before={version:member.version,draft:member.draft,preview:member.preview},done=stage('نقرأ ملف النسخة المعتمدة ونرسمه في الاستوديو…');
+  const a=A(),before={key:member.key,version:member.version,draft:member.draft,preview:member.preview},done=stage('نقرأ ملف النسخة المعتمدة ونرسمه في الاستوديو…');
   try{
     if(!receipt||typeof receipt!=='object')throw Object.assign(new Error('receipt'),{code:'APPROVED_RECEIPT_MISSING'});
     const model=await building;
     if(!current())return true;
     if(!model)throw Object.assign(new Error('model'),{code:'APPROVED_BUILDING_MISSING'});
-    Object.assign(member,{version,draft:false,preview:null});
+    Object.assign(member,{key:revisionId,version,draft:false,preview:null});
     const result=await a.setApprovedGLTF({gltf:bytes,receipt,building:model,revisionId});
     if(!result?.shown||!current())return true;
     const view={key:revisionId,revisionId,version,draft:false,retry};
@@ -150,8 +151,8 @@ async function approved({bytes,receipt,revisionId,building,version,revisionBrief
 // Keep the source of the geometry separate from approval of the selected plan.
 function designer({building,key,preview,draft,revisionId,version,revisionBrief,retry=null,own=false,ready=false}){
   if(broken||!building||typeof building!=='object')return false;
-  const a=A(),before={version:member.version,draft:member.draft,preview:member.preview};
-  Object.assign(member,{version,draft,preview});
+  const a=A(),before={key:member.key,version:member.version,draft:member.draft,preview:member.preview};
+  Object.assign(member,{key,version,draft,preview});
   try{a.setModel(structuredClone(building));}
   catch(error){Object.assign(member,before);return failed(error,'DRAFT_STUDIO_FAILED');}
   const view={key,revisionId,version,draft,designer:!own,own,ready,preview,retry};
@@ -267,7 +268,7 @@ function attach(ui){
       const pending=(A().engineerNotes?.()||[]).filter(note=>!note.done);
       if(!pending.length){$('status').textContent='لا توجد ملاحظات بانتظار التنفيذ. فعّل «وضع التحديد والتعليق» واكتب ملاحظتك على العنصر أولًا.';return;}
       const lines=pending.map((note,i)=>(i+1)+'. '+note.kind+' · '+note.layer+' · الدور '+note.floor+' · '+note.room+': '+note.text);
-      const text=('نفّذ ملاحظات المهندس التالية على التصميم، مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف:\n'+lines.join('\n')).slice(0,4000);
+      const text='نفّذ ملاحظات المهندس التالية على التصميم، مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف:\n'+lines.join('\n');
       panel.edit(text);
     };
   }

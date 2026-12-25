@@ -2621,12 +2621,18 @@ async function exportFile(format, display=false, allLevels=false){
   }
 }
 // Engineer notes arrive as text in «تعديل بالكتابة» (step ٣): nothing is sent until the owner
-// presses send and confirms its cost, as for any written edit.
-function carryNotes(text,back=''){
-  const version=packet?.revision?.version;
+// presses send and confirms its cost, as for any written edit. What he wrote there stays, with the
+// notes after it (they used to take its place). whole: the studio's list, carried whole each time,
+// takes the place of the list it carried before.
+let carriedNotes='';
+function carryNotes(text,whole=false){
+  const version=packet?.revision?.version,box=$('cwChat'),notes=String(text).trim();
   step(3);
-  $('cwChat').value=String(text).trim().slice(0,4000);$('cwChatForm').scrollIntoView({block:'center'});$('cwChat').focus({preventScroll:true});
-  status(headRevisionSelected()?back+'النسخة '+version+' كما هي. ملاحظاتك من أدوات المجسّم مكتوبة في «تعديل بالكتابة»: راجعها ثم أرسلها إن أردت؛ لم يُرسل شيء بعد.':back+'النسخة '+version+' كما هي. ملاحظاتك مكتوبة في «تعديل بالكتابة»، والتعديل يكون على آخر نسخة: اخترها ثم أرسل.',false,{toast:true});
+  const own=(whole&&carriedNotes?box.value.replace(carriedNotes,()=>''):box.value).trim();
+  box.value=own?own+'\n'+notes:notes;if(whole)carriedNotes=notes;
+  $('cwChatForm').scrollIntoView({block:'center'});box.focus({preventScroll:true});
+  const long=box.maxLength>0&&box.value.length>box.maxLength?' النص '+box.value.length+' حرف والحد '+box.maxLength+'، فاختصره قبل الإرسال.':'';
+  status((headRevisionSelected()?'النسخة '+version+' كما هي. ملاحظاتك من أدوات المجسّم مكتوبة في «تعديل بالكتابة»: راجعها ثم أرسلها إن أردت؛ لم يُرسل شيء بعد.':'النسخة '+version+' كما هي. ملاحظاتك مكتوبة في «تعديل بالكتابة»، والتعديل يكون على آخر نسخة: اخترها ثم أرسل.')+long,false,{toast:true});
 }
 function showViewerFallback(host,message,retryView=()=>exportFile('gltf',true),source=''){
   host.replaceChildren();const panel=el('div',null,host,'cw-viewer-fallback');
@@ -2779,7 +2785,7 @@ function mount(){
     }
     }finally{if(note)note.hidden=true;focusViewer($('cwShow3D'));}
   }));
-  memberStudio.carry=text=>carryNotes(text);
+  memberStudio.carry=text=>carryNotes(text,true);
   // The studio's panel (ui/member-studio-panel.mjs): this state, a file, and a version opened as
   // «عرض المجسّم» and «عرض المجسّم هنا» open it; a draft with no model before approval is chosen only.
   memberStudio.workspace={boundary:f=>run(()=>f(api,renderState,showDraft,status)),view:()=>({state,busy,pending:!!pendingJob,projectId,renders}),download:f=>run(()=>exportFile(f)),
