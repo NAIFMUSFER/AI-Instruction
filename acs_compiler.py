@@ -2095,7 +2095,7 @@ def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceili
     pr = pp["rect"] if (pp.get("valid") and pp.get("rect")) else site_rect
     # Bays and chamfers: the plate follows the rooms' outlines (none: no change).
     g = SG.plate_outset(model)
-    plated = SG.plated(level, rooms, SG.lowest_storey(model) in (None, level.get("index")))
+    plated = [r for r, _ in SG.plated(model, level)]
     shape_holes, shape_plates = _shape_plates(rooms, plated, offsets, g)
     caps = _bay_caps([r for r in below or [] if isinstance(r, dict)], plated, g) if below else []
     strips = [s for rect in (pp.get("rectangles") or [pr])
@@ -2200,8 +2200,7 @@ def compile_building(data, out_path, gltf_layout=None):
         low = None
         for _, k in sorted((level_elevation(l, fh), k) for k, l in enumerate(data.get("levels", []))):
             if low is not None:
-                below_of[k] = SG.plated(low, (floors.get(low["template"]) or {}).get("rooms") or [],
-                                        low["index"] == SG.lowest_storey(data))
+                below_of[k] = list({id(r): r for r, _ in SG.plated(data, low)}.values())
             if data["levels"][k].get("kind") != "roof":
                 low = data["levels"][k]
     for li, lvl in enumerate(data.get("levels", [])):

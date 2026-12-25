@@ -7,7 +7,7 @@ two of its files disagree (whole-product audit, 25 Dec 2026):
   ``wall_heights`` (up to the slab over them, never short of it) and
   ``parapet_height``;
 * where a floor or roof plate lies and is open: ``plate`` (with ``plated``,
-  ``court_pools`` and ``standing_through``), ``lift_shafts`` and ``open_to_sky``.
+  ``court_floors``, ``court_pools`` and ``standing_through``), ``lift_shafts`` and ``open_to_sky``.
 
 The readers are the designer's drawing kit (acs_designer_draw: PDF, DXF, model,
 sections, facades), the approved sheets (acs_plan_drafting), the approved 3D
@@ -141,6 +141,11 @@ def exit_outward(rooms: list, axis: str, fixed: float, a: float, b: float, door)
         return None
     indoor = [side for side, room in rooms_beside(rooms, axis, fixed, a, b).items() if not open_air(room)]
     return -indoor[0] if len(indoor) == 1 else None
+
+
+def _yard(level_index, room: dict) -> bool:
+    """An open-air room of a storey; a basement's parking hall is indoors."""
+    return open_air(room) and not basement_hall(room, level_index)
 
 
 def _width(door) -> float | None:
@@ -476,11 +481,6 @@ def _share(a, b, margin=0.05) -> bool:
             and min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]) > margin)
 
 
-def _yard(level: dict, room: dict) -> bool:
-    """An open-air room of a storey; a basement's parking hall is indoors."""
-    return open_air(room) and not basement_hall(room, level.get("index"))
-
-
 def wall_heights(model: dict, level: dict) -> dict:
     """{id(room): metres}: how high the room's full-height walls stand above its own floor.
     Its stated height, or on up to the underside of the next floor or roof that lies over it
@@ -499,9 +499,9 @@ def wall_heights(model: dict, level: dict) -> dict:
     yard, storey_top = floor_at if (level.get("index") or 0) < 0 and floor is not None else None, \
         max(floor_at, at + storey_height(model))
     # A court is under the edge its own walls stand on, one storey up (``_court_walls``).
-    over = [(e, [_rect(r) for r in plated(l, those)], [_rect(r) for r in those if l is floor and _role(r) in COURT_ROLES])
+    over = [(e, [rect for _, rect in plated(model, l)], [_rect(r) for r in those if l is floor and _role(r) in COURT_ROLES])
             for e, l, those in over if l is floor or l.get("kind") == "roof"]
-    outside = {id(r) for r in rooms if _yard(level, r)}
+    outside = {id(r) for r in rooms if _yard(level.get("index"), r)}
     highest = max((room_height(r, clear) for r in rooms if id(r) not in outside), default=clear)
     out = {}
     for room in rooms:
@@ -547,24 +547,94 @@ def open_to_sky(room: dict) -> bool:
     return _role(room) in COURT_ROLES or (open_air(room) and not role_words(room)[1] & COVERED_WORDS)
 
 
-def plated(level: dict, rooms: list, lowest: bool = False) -> list:
-    """The rooms a level's plate lies under. A court or light well above the lowest storey
-    is open to the sky, not a floor (round 5, 2026-12-07)."""
-    return list(rooms) if lowest and level.get("kind") != "roof" else [r for r in rooms if _role(r) not in COURT_ROLES]
+def sky_over(level: dict, room: dict) -> bool:
+    """``open_to_sky`` for a room of a storey: a basement's parking hall is indoors."""
+    return open_to_sky(room) and not basement_hall(room, level.get("index"))
 
 
-def _court_walls(model: dict, rooms: list, plates: list) -> list:
-    """[(room, (x, z, w, d))]: the slab's edge under the walls of a court above the lowest storey,
-    where no room beside it (``plates``) carries one: a light well on the outside of a building
-    stood on air, a band open between its storeys."""
-    half, covers, out = plate_outset(model), list(plates), []
-    for room in (r for r in rooms if _role(r) in COURT_ROLES):
-        x, z, w, d = _rect(room)
-        for edge in wall_edges(room, SITE.is_industrial(model)):
-            x0, z0, w0, d0 = {"N": (x, z, w, 0), "S": (x, z + d, w, 0), "W": (x, z, 0, d), "E": (x + w, z, 0, d)}[edge]
-            parts = _rect_less((x0 - half, z0 - half, w0 + 2 * half, d0 + 2 * half), covers)
-            covers += parts
-            out += [(room, part) for part in parts]
+def over_a_storey(model: dict, level: dict, rect) -> bool:
+    """True for a part of a level that has a room of the storey below under it."""
+    return any(_share(rect, _rect(r)) for r in _under(model, level)[2])
+
+
+def _rooms(model: dict, level: dict) -> list:
+    """A level's rooms that have a rectangle."""
+    return [r for r in ((model.get("floors") or {}).get(level.get("template")) or {}).get("rooms") or [] if _rect(r)]
+
+
+def stands_on_ground(model: dict, level: dict) -> bool:
+    """True for the storey that stands on the ground, the lowest that is no basement (index 0 or
+    more), and for the basements in it: a basement under a part of a building does not lift its
+    ground floor off the ground."""
+    found = [l["index"] for l in model.get("levels") or [] if isinstance(l, dict)
+             and type(l.get("index")) is int and l["index"] >= 0 and l.get("kind") != "roof"]
+    index = level.get("index")
+    return level.get("kind") != "roof" and (type(index) is not int or index <= min(found, default=0))
+
+
+def _under(model: dict, level: dict) -> tuple:
+    """(elevation, level, rooms) of the storey directly under a level; no rooms where there is none."""
+    rows = _storeys(model)
+    at = next((row[0] for row in rows if row[1] is level), None)
+    return next((row for row in reversed(rows) if at is not None and row[0] < at - 0.5 and row[1].get("kind") != "roof"), (0.0, {}, []))
+
+
+def court_floors(model: dict, level: dict) -> dict:
+    """{id(room): ([rect], [rect])}: of each court and light well of a level, the parts it has a
+    floor on and the parts open to what is under them. Decided by what lies under it, never by the
+    building's lowest storey (a court on the ground lost its floor when a basement stood beside
+    it, check of 25 Dec 2026): on the ground it is open over a court or a light well of the
+    basement and closed over everything else; on an upper storey it is closed over a room, whose
+    roof it is, and open over a court, a yard or the air."""
+    rooms = [r for r in _rooms(model, level) if _role(r) in COURT_ROLES]
+    if not rooms or level.get("kind") == "roof":
+        return {id(r): ([], [_rect(r)]) for r in rooms}
+    at, below, under = _under(model, level)
+    ground, out = stands_on_ground(model, level), {}
+    sky = {id(r) for r in under if sky_over(below, r)}
+    if ground:
+        under = [_rect(r) for r in under if id(r) in sky]
+    elif under:                                  # a hall that rises through this storey has its roof higher up
+        here = level_elevation(level, storey_height(model))
+        under = [_rect(r) for r in under if id(r) not in sky and not _passes(model, at, r, here)]
+    for room in rooms:
+        x, z, w, d = rect = _rect(room)
+        parts = [(max(x, a), max(z, b), _q(min(x + w, a + c) - max(x, a)), _q(min(z + d, b + e) - max(z, b)))
+                 for a, b, c, e in under if _share(rect, (a, b, c, e))]
+        # Two storeys whose lines are a wall's rounding apart leave no strip between them.
+        rest = [part for part in _rect_less(rect, parts) if min(part[2:]) > 0.05] if parts else [rect]
+        out[id(room)] = (rest, parts) if ground else (parts, rest)
+    return out
+
+
+def plated(model: dict, level: dict) -> list:
+    """[(room, (x, z, w, d))]: the rooms, or the parts of them, that a level's plate lies under.
+    A court or a light well is open to the sky (round 5, 2026-12-07) down to its own floor
+    (``court_floors``)."""
+    courts = court_floors(model, level)
+    return [(r, rect) for r in _rooms(model, level) for rect in (courts[id(r)][0] if id(r) in courts else [_rect(r)])]
+
+
+def _side(rect, edge: str) -> tuple:
+    """One side of a rectangle, as a rectangle without a depth."""
+    x, z, w, d = rect
+    return {"N": (x, z, w, 0), "S": (x, z + d, w, 0), "W": (x, z, 0, d), "E": (x + w, z, 0, d)}[edge]
+
+
+def _court_walls(model: dict, level: dict, plates: list) -> list:
+    """[(room, (x, z, w, d))]: the slab's edge under the walls of a court where it is open to what
+    is under it and no room beside it (``plates``) carries one: a light well on the outside of a
+    building stood on air, a band open between its storeys."""
+    half, covers, out, courts = plate_outset(model), list(plates), [], court_floors(model, level)
+    for room in (r for r in _rooms(model, level) if id(r) in courts):
+        for rect in courts[id(room)][1]:
+            for edge in wall_edges(room, SITE.is_industrial(model)):
+                x, z, w, d = _side(rect, edge)
+                if abs((z if d == 0 else x) - _side(_rect(room), edge)[1 if d == 0 else 0]) > TOL:
+                    continue                     # its floor goes on past this side
+                parts = _rect_less((x - half, z - half, w + 2 * half, d + 2 * half), covers)
+                covers += parts
+                out += [(room, part) for part in parts]
     return out
 
 
@@ -574,32 +644,23 @@ def plate_outset(model: dict) -> float:
     return (_positive(model.get("wall_t")) or 0.15) / 2
 
 
-def lowest_storey(model: dict) -> int | None:
-    return min((l["index"] for l in model.get("levels") or [] if isinstance(l, dict)
-                and type(l.get("index")) is int and l.get("kind") != "roof"), default=None)
-
-
 def plate(model: dict, level: dict, voids=()) -> tuple[list, list]:
     """([(room, rect)], [hole]) of a level's floor or roof plate, each (x, z, w, d): the rooms it
     lies under out to their walls' outer faces (a yard on the ground ends at its own line), less
     ``voids`` (the stairs, the lifts and the shafts, acs_arch or the kit's own), a site pool
-    in a court of the lowest storey, and what stands through it (``standing_through``)."""
-    lowest = lowest_storey(model)
-    ground = lowest is None or level.get("index") == lowest
-    rooms = [r for r in ((model.get("floors") or {}).get(level.get("template")) or {}).get("rooms") or [] if _rect(r)]
-    half, rects = plate_outset(model), []
-    for room in plated(level, rooms, ground):
-        x, z, w, d = _rect(room)
-        out = 0.0 if ground and _yard(level, room) else half
+    in a court on the ground, and what stands through it (``standing_through``)."""
+    ground, half, rects = stands_on_ground(model, level), plate_outset(model), []
+    for room, (x, z, w, d) in plated(model, level):
+        out = 0.0 if ground and _yard(level.get("index"), room) and not over_a_storey(model, level, (x, z, w, d)) else half
         rects.append((room, (x - out, z - out, w + 2 * out, d + 2 * out)))
-    if not ground and level.get("kind") != "roof":
-        rects += _court_walls(model, rooms, [rect for _, rect in rects])
-    pools = court_pools(model, level, rooms) if ground and level.get("kind") != "roof" else []
+    if level.get("kind") != "roof":
+        rects += _court_walls(model, level, [rect for _, rect in rects])
+    pools = court_pools(model, level, _rooms(model, level)) if ground else []
     return rects, [tuple(v) for v in voids] + pools + standing_through(model, level)
 
 
 def court_pools(model: dict, level: dict, rooms: list) -> list:
-    """The part of each site pool that lies in a court of the lowest storey: its plate stays
+    """The part of each site pool that lies in a court on the ground: its plate stays
     open over the water, as the site's ground does. Plans study G-22: a court [10,10,9,7] was
     floored over the pool [12,12,5,3] the sheets draw. Only the court opens, not a room; a
     plate below the pool's own floor does not cover it."""
@@ -649,18 +710,21 @@ def standing_through(model: dict, level: dict) -> list:
     own = next((row for row in rows if row[1] is level), None)
     if own is None:
         return []
-    at, _, rooms = own
-    here = [_rect(r) for r in plated(level, rooms)]
-    out = []
+    at, here, out = own[0], [rect for _, rect in plated(model, level)], []
     for elevation, other, those in rows:
         if other.get("kind") == "roof" or other is level:
             continue
         if level.get("kind") == "roof" and abs(elevation - at) < 0.3:
-            out += [(x - half, z - half, w + 2 * half, d + 2 * half) for x, z, w, d in map(_rect, plated(other, those))]
+            out += [(x - half, z - half, w + 2 * half, d + 2 * half) for _, (x, z, w, d) in plated(model, other)]
         for room in those if elevation < at - 0.3 else ():
-            if not open_air(room) and elevation + room_height(room, clear_height(model)) > at + 0.3:
+            if _passes(model, elevation, room, at):
                 out += _rect_less(_rect(room), here)
     return out
+
+
+def _passes(model: dict, elevation: float, room: dict, at: float) -> bool:
+    """True for a room, on a floor at ``elevation``, that rises past a plate at ``at``."""
+    return not open_air(room) and elevation + room_height(room, clear_height(model)) > at + 0.3
 
 
 def _rect_less(rect, covers) -> list:

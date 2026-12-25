@@ -102,9 +102,10 @@ export function pageScene(model, rectangles) {
   const plates = {}, slabT = SG.slabThickness(model);
   const rows = levels.map(level => ({level, index: level.index, at: level.index * model.floor_height,
     rooms: JSON.parse(JSON.stringify(model.floors[level.template].rooms))}));
+  const plated = row => [...new Set(SG.plated(model, rows, row).map(([room]) => room))];
   levels.forEach((level, n) => {
     const {rooms, at: baseY} = rows[n], fkey = 'F' + level.index, tops = SG.wallHeights(model, rows, rows[n]);
-    plates[fkey] = page.shapePlates(rooms, SG.plated(rows, rows[n]), SG.plateOutset(model), n ? SG.plated(rows, rows[n - 1]) : null);
+    plates[fkey] = page.shapePlates(rooms, plated(rows[n]), SG.plateOutset(model), n ? plated(rows[n - 1]) : null);
     const rects = rectangles[fkey];
     page.levelPlate({}, {valid: true, rect: rects[0], rectangles: rects}, rects[0], [], plates[fkey], baseY, slabT, fkey);
     const shapeOthers = rooms.filter(r => !openAir(r));

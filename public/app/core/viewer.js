@@ -1464,10 +1464,10 @@ function compile(data){
     &&['bays','chamfers'].some(k=>r[k]!=null&&!(Array.isArray(r[k])&&r[k].length===0))));
   const rows=_levels.map(({raw,index})=>{const rooms=((data.floors||{})[raw.template]||{}).rooms;
     return {level:raw,index,at:Number.isFinite(raw.elevation)?raw.elevation:index*fh,rooms:Array.isArray(rooms)?rooms:[]};});
-  const slabT=SG.slabThickness(data),tops=rows.map(row=>SG.wallHeights(data,rows,row)),belowOf=new Map();
+  const slabT=SG.slabThickness(data),tops=rows.map(row=>SG.wallHeights(data,rows,row)),belowOf=new Map(),plated=row=>[...new Set(SG.plated(data,rows,row).map(([r])=>r))];
   if(shaped){
     let low=null;   // a lower roof is no storey
-    for(const row of rows.slice().sort((a,b)=>a.at-b.at)){if(low)belowOf.set(row,SG.plated(rows,low));if(row.level.kind!=='roof')low=row;}
+    for(const row of rows.slice().sort((a,b)=>a.at-b.at)){if(low)belowOf.set(row,plated(low));if(row.level.kind!=='roof')low=row;}
   }
   _levels.forEach((_lv,n)=>{
     const lvl=_lv.raw, li=_lv.index, row=rows[n], plate=SG.plate(data,rows,row);
@@ -1487,7 +1487,7 @@ function compile(data){
     const _pp=__ACS_LATE.pqPlateRect(plate.rects,[0,0,site.w,site.d]);
     const _pr=(_pp&&_pp.valid&&Array.isArray(_pp.rect))?_pp.rect:[0,0,site.w,site.d];
     /* Bays and chamfers: the plate follows the rooms' outlines (none: no change). */
-    const _shape=shaped?shapePlates(row.rooms,SG.plated(rows,row),SG.plateOutset(data),belowOf.get(row)):null;
+    const _shape=shaped?shapePlates(row.rooms,plated(row),SG.plateOutset(data),belowOf.get(row)):null;
     (_pp.rectangles||[_pr]).flatMap(r=>slabStrips(r[0],r[1],r[2],r[3],_shape?holes.concat(_shape.holes):holes)).forEach((s,k)=>
       addBox(grp,s[0]+s[2]/2,baseY-slabT/2,s[1]+s[3]/2,s[2],slabT,s[3],'floor',
              `FLOOR|${fkey}|slab|${k}`,true));

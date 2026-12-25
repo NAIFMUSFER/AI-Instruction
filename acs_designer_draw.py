@@ -45,7 +45,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import acs_report_facts as RF  # noqa: E402  (beside this file: the sandbox mounts them)
 import acs_roof as ROOF  # noqa: E402
 import acs_storey_geometry as SG  # noqa: E402
-from acs_geometry_contract import parapet_spans  # noqa: E402
+from acs_geometry_contract import basement_hall, parapet_spans  # noqa: E402
 
 VERSION = 2
 OUTPUTS = "/mnt/session/outputs"
@@ -202,6 +202,11 @@ def _m(value):
 
 
 # ── rectilinear regions (every room is a rectangle) ──────────────────────────
+def _boxed(rects):
+    """(x, z, w, d) rectangles as (x0, z0, x1, z1)."""
+    return [(x, z, x + w, z + d) for x, z, w, d in rects]
+
+
 class Region:
     """A union of rectangles less other rectangles, on the grid of their own
     coordinates: its boxes for the model and its outlines for the drawings."""
@@ -296,21 +301,17 @@ class Region:
         return loops
 
 
-def _parking(room):
-    """A parking hall: open air at grade, a room with walls and a ceiling in a basement."""
-    return str(room.get("role") or "").strip().lower().replace("-", "_").replace(" ", "_") in ("parking", "parking_hall")
-
-
 # ── the building as it is drawn ──────────────────────────────────────────────
 class Floor:
     """One storey: its walls, openings and outlines. ``tops``: how high each room's walls stand
     (acs_storey_geometry.wall_heights, by id)."""
 
-    def __init__(self, design, rooms, below=False, tops=None):
+    def __init__(self, design, rooms, index=0, tops=None):
         self.d = design
+        self.index = index
         self.rooms = rooms
         self.tops = tops or {}
-        self.open_air = {id(r) for r in self.rooms if RF._open_air(r) and not (below and _parking(r))}
+        self.open_air = {id(r) for r in self.rooms if RF._open_air(r) and not basement_hall(r, index)}
         self.inside = [r for r in self.rooms if id(r) not in self.open_air]
         self.clear = RF.clear_sizes(design.b, self.rooms)
         self._walls()
@@ -560,7 +561,7 @@ class Design:
             site=b.get("site") if isinstance(b.get("site"), dict) else {}))[0]
         self.levels = [l for l in self.built["levels"] if l.get("kind") != "roof"]
         self.roofs = sorted((l for l in self.built["levels"] if l.get("kind") == "roof"), key=lambda l: l["elevation"])
-        self._floors = {l["node"]: Floor(self, self.built["floors"][l["template"]]["rooms"], below=l["index"] < 0,
+        self._floors = {l["node"]: Floor(self, self.built["floors"][l["template"]]["rooms"], index=l["index"],
                                          tops=SG.wall_heights(self.built, l)) for l in self.levels}
         self.parapet = max((top for roof in self.roofs[-1:] for *_, top in self.roof_walls(roof)), default=0.0)
 
@@ -568,20 +569,33 @@ class Design:
         return self._floors[next(l["node"] for l in self.levels if l["template"] == level["template"]
                                  and l["index"] == level.get("index", l["index"]))]
 
-    def plate(self, level):
-        """The slab of a storey or a roof (acs_storey_geometry.plate), open over the stairs that
-        climb to it and the lifts that pass it. A yard on the ground is paved with the site."""
+    def _slab(self, level):
+        """([(room, rect)], [opening]) of a storey's or a roof's slab, each (x, z, w, d): open over
+        the stairs that climb to it and the lifts that pass it (acs_storey_geometry.plate)."""
         lower = [l for l in self.levels if l["elev"] < level["elevation"]]
         voids = []
         for _, layout in self.stairs(lower[-1]) if lower and level.get("kind") != "roof" else []:
             voids += [(v0, u0, v1 - v0, u1 - u0) if layout["along"] == "z" else (u0, v0, u1 - u0, v1 - v0)
                       for u0, u1, v0, v1 in stair_openings(layout)]
         voids += [rect for _, rect in SG.lift_shafts(self.built).get(id(level), [])]
-        rects, holes = SG.plate(self.built, level, voids)
-        if level.get("kind") != "roof" and level["index"] <= 0:
-            rects = [(r, rect) for r, rect in rects if id(r) not in self.floor(level).open_air]
-        corners = lambda rect: (rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3])  # noqa: E731
-        return Region([corners(rect) for _, rect in rects], [corners(hole) for hole in holes])
+        return SG.plate(self.built, level, voids)
+
+    def plate(self, level):
+        """The slab of a storey or a roof. A yard on the ground is paved with the site; over a
+        basement it has its slab."""
+        rects, holes = self._slab(level)
+        if level.get("kind") != "roof" and level["index"] == 0:
+            rects = [(r, rect) for r, rect in rects if id(r) not in self.floor(level).open_air or SG.over_a_storey(self.built, level, rect)]
+        return Region(_boxed(rect for _, rect in rects), _boxed(holes))
+
+    def yard_slab(self, level):
+        """What closes the part of a basement that lies under the yard, level with the storey over
+        it: the basement's rooms out to their walls, less that storey's slab and its openings."""
+        rects, holes = self._slab(self.above(level))
+        half, floor = SG.plate_outset(self.built), self.floor(level)
+        under = [(x - half, z - half, w + 2 * half, dd + 2 * half) for r in floor.rooms if not SG.sky_over(level, r)
+                 for x, z, w, dd in (r["rect"],)]
+        return Region(_boxed(under), _boxed([rect for _, rect in rects] + holes))
 
     def roof_walls(self, level):
         """[(axis, fixed, a, b, height)]: the parapets of a roof, and the walls of a room on it."""
@@ -1983,10 +1997,8 @@ def section_sheet(design, cut, number):
                         sheet.text(mid[0], mid[1] + ((len(lines) - 1) / 2 - i) * cap * 1.8, line, cap=cap, color="#3c3c3c")
                     break
         if level["index"] < 0 and upper:             # what of a basement lies under the yard has its slab too
-            over = cut_plate(d.plate(upper))
-            for a, b in _merge([(a - t / 2, b + t / 2) for a, b, r in rooms if id(r) not in floor.open_air]):
-                for u0, u1 in _cut(a, b, over):
-                    sheet.box(u0, upper["elev"] - d.slab, u1, upper["elev"], fill="#9a9a9a", edge=INK, lw=0.18, z=3)
+            for a, b in cut_plate(d.yard_slab(level)):
+                sheet.box(a, upper["elev"] - d.slab, b, upper["elev"], fill="#9a9a9a", edge=INK, lw=0.18, z=3)
         for room, layout in d.stairs(level):
             x, z, w, dd = room["rect"]
             c0, c1 = (z, z + dd) if along_x else (x, x + w)

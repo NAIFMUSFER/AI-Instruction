@@ -32,7 +32,8 @@ export function deckRise(height,clear,storey,slab){
   return short>=-EPS&&(short<=SLAB_MAX_M+EPS||height>=clear-EPS)?storey:height+slab;
 }
 // An open-air room of a storey; a basement's parking hall is indoors.
-const yard=(here,room)=>openAir(room)&&!(here.index<0&&['parking','parking_hall'].includes(role(room).replace(/[- ]/g,'_')));
+const hall=(here,room)=>here.index<0&&['parking','parking_hall'].includes(role(room).replace(/[- ]/g,'_'));
+const yard=(here,room)=>openAir(room)&&!hall(here,room);
 function reaches(height,under,highest){
   const short=under-height;
   return short>=-EPS&&(short<=SLAB_MAX_M+EPS||height>=COUNTER_M-EPS&&(short<LOWER_ROOM_M-EPS||height>highest-LOWER_ROOM_M+EPS));
@@ -42,7 +43,7 @@ export function wallHeights(model,rows,here){
   const clear=clearHeight(model),slab=slabThickness(model),rooms=here.rooms.filter(rect),out=new Map();
   const higher=rows.filter(row=>row.at>here.at+.5).sort((a,b)=>a.at-b.at),floor=higher.find(row=>row.level.kind!=='roof');
   // A court is under the edge its own walls stand on, one storey up (courtWalls).
-  const over=higher.filter(row=>row===floor||row.level.kind==='roof').map(row=>[row.at,row.rooms.filter(r=>rect(r)&&!isCourt(r)).map(rect),
+  const over=higher.filter(row=>row===floor||row.level.kind==='roof').map(row=>[row.at,plated(model,rows,row).map(([,r])=>r),
     row===floor?row.rooms.filter(r=>rect(r)&&isCourt(r)).map(rect):[]]);
   const storeyTop=Math.max(floor?floor.at:Infinity,here.at+storeyHeight(model));
   // What of a basement lies under the yard is closed level with the floor above it.
@@ -61,33 +62,56 @@ export function wallHeights(model,rows,here){
   }
   return out;
 }
-/** The rooms a storey's plate lies under: a court above the lowest storey is open to the sky. */
-export const plated=(rows,here)=>here.level.kind!=='roof'&&here.index===lowest(rows)?here.rooms:here.rooms.filter(r=>!isCourt(r));
-const lowest=rows=>Math.min(...rows.filter(row=>row.level.kind!=='roof').map(row=>row.index));
+/** True for the storey that stands on the ground (the lowest that is no basement) and the basements in it. */
+const onGround=(rows,here)=>here.level.kind!=='roof'&&here.index<=Math.min(...rows.filter(row=>row.level.kind!=='roof'&&row.index>=0).map(row=>row.index));
+const under=(rows,here)=>rows.filter(row=>row.level.kind!=='roof'&&row.at<here.at-.5).sort((a,b)=>b.at-a.at)[0];
+/** Map(court -> [the parts it has a floor on, the parts open to what is under them]): on the ground open over a
+ *  court of the basement, on an upper storey closed over a room, whose roof it is. */
+function courtFloors(model,rows,here){
+  const courts=here.rooms.filter(r=>rect(r)&&isCourt(r)),out=new Map();
+  if(!courts.length||here.level.kind==='roof')return new Map(courts.map(r=>[r,[[],[rect(r)]]]));
+  const low=under(rows,here),ground=onGround(rows,here),sky=r=>openToSky(r)&&!hall(low,r);
+  const those=(low?.rooms||[]).filter(rect).filter(r=>ground?sky(r):!sky(r)&&!passes(model,low,r,here)).map(rect);
+  for(const room of courts){
+    const own=rect(room),[x,z,w,d]=own,parts=those.filter(r=>share(own,r)).map(([a,b,c,e])=>
+      [Math.max(x,a),Math.max(z,b),q(Math.min(x+w,a+c)-Math.max(x,a)),q(Math.min(z+d,b+e)-Math.max(z,b))]);
+    const rest=parts.length?less(own,parts).filter(p=>Math.min(p[2],p[3])>.05):[own];
+    out.set(room,ground?[rest,parts]:[parts,rest]);
+  }
+  return out;
+}
+/** [[room, rect]]: the rooms, or the parts of them, a storey's plate lies under. */
+export function plated(model,rows,here){
+  const courts=courtFloors(model,rows,here);
+  return here.rooms.filter(rect).flatMap(r=>(courts.get(r)?.[0]||[rect(r)]).map(part=>[r,part]));
+}
 export const plateOutset=model=>(positive(model.wall_t)||.15)/2;
 /** {rects, holes} of a storey's plate, out to its walls' outer faces; the caller adds the stairs' and shafts' voids. */
 export function plate(model,rows,here){
-  const half=plateOutset(model),roof=here.level.kind==='roof',ground=!roof&&here.index===lowest(rows),grow=([x,z,w,d],by)=>[x-by,z-by,w+2*by,d+2*by];
-  const rects=plated(rows,here).filter(rect).map(room=>grow(rect(room),ground&&yard(here,room)?0:half));
-  return {rects:ground||roof?rects:rects.concat(courtWalls(model,here,rects,half,grow)),holes:standingThrough(model,rows,here,half,grow)};
+  const half=plateOutset(model),low=onGround(rows,here)?(under(rows,here)?.rooms||[]).filter(rect).map(rect):null;
+  const rects=plated(model,rows,here).map(([room,part])=>grow(part,low&&yard(here,room)&&!low.some(r=>share(part,r))?0:half));
+  return {rects:here.level.kind==='roof'?rects:rects.concat(courtWalls(model,rows,here,rects,half)),holes:standingThrough(model,rows,here,half)};
 }
-/** The slab's edge under the walls of a court above the lowest storey, where no room beside it carries one. */
-function courtWalls(model,here,rects,half,grow){
+const grow=([x,z,w,d],by)=>[x-by,z-by,w+2*by,d+2*by];
+const side=([x,z,w,d],edge)=>({N:[x,z,w,0],S:[x,z+d,w,0],W:[x,z,0,d],E:[x+w,z,0,d]})[edge];
+/** The slab's edge under the walls of a court where it is open to what is under it and no room beside it carries one. */
+function courtWalls(model,rows,here,rects,half){
   const covers=rects.slice(),industrial=['warehouse','industrial','factory','logistics'].includes(String(model.meta?.type??'').trim().toLowerCase());
-  for(const room of here.rooms.filter(r=>rect(r)&&isCourt(r))){
-    const [x,z,w,d]=rect(room);
-    for(const edge of wallEdges(room,industrial))
-      covers.push(...less(grow({N:[x,z,w,0],S:[x,z+d,w,0],W:[x,z,0,d],E:[x+w,z,0,d]}[edge],half),covers));
+  for(const [room,[,open]]of courtFloors(model,rows,here))for(const part of open)for(const edge of wallEdges(room,industrial)){
+    const line=side(part,edge),across=line[3]===0?1:0;
+    if(Math.abs(line[across]-side(rect(room),edge)[across])<=.0025)covers.push(...less(grow(line,half),covers));
   }
   return covers.slice(rects.length);
 }
-function standingThrough(model,rows,here,half,grow){
-  const covers=plated(rows,here).filter(rect).map(rect),roof=here.level.kind==='roof',out=[];
+/** A room that rises past the plate of a storey above it. */
+const passes=(model,row,room,here)=>!openAir(room)&&row.at+roomHeight(room,clearHeight(model))>here.at+.3;
+function standingThrough(model,rows,here,half){
+  const covers=plated(model,rows,here).map(([,r])=>r),roof=here.level.kind==='roof',out=[];
   for(const row of rows){
     if(row===here||row.level.kind==='roof')continue;
-    if(roof&&Math.abs(row.at-here.at)<.3)for(const room of plated(rows,row).filter(rect))out.push(grow(rect(room),half));
+    if(roof&&Math.abs(row.at-here.at)<.3)for(const [,r]of plated(model,rows,row))out.push(grow(r,half));
     if(row.at<here.at-.3)for(const room of row.rooms.filter(rect))
-      if(!openAir(room)&&row.at+roomHeight(room,clearHeight(model))>here.at+.3)out.push(...less(rect(room),covers));
+      if(passes(model,row,room,here))out.push(...less(rect(room),covers));
   }
   return out;
 }

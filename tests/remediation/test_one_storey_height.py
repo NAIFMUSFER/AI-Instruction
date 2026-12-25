@@ -92,6 +92,21 @@ def basement():
                      [room("living", "living", [2, 2, 8, 8])]], first=-1)
 
 
+def basement_core():
+    """A stair and a lift that rise from a basement, which goes on under the yard."""
+    core = [room("stair", "stairs", [10, 2, 2.8, 6], core_id="s"), room("lift", "elevator", [12.8, 2, 2.2, 6])]
+    return building([[room("cars", "parking", [2, 2, 8, 12]), *copy.deepcopy(core)],
+                     [room("living", "living", [2, 2, 8, 6]), *copy.deepcopy(core)],
+                     [room("bed", "bedroom", [2, 2, 8, 6]), *copy.deepcopy(core)]], first=-1)
+
+
+def court(under, first=-1):
+    """Two storeys round a court of 6 x 4 m at (5, 6), over what ``under`` holds."""
+    ring = [room("a", "living", [2, 2, 12, 4]), room("w", "office", [2, 6, 3, 4]), room("court", "courtyard", [5, 6, 6, 4]),
+            room("e", "office", [11, 6, 3, 4]), room("s", "living", [2, 10, 12, 4])]
+    return building([under, ring, copy.deepcopy(ring)], first=first)
+
+
 # ── what a plumb line passes through: [(bottom, top)] of the slabs, the roofs and the walls ──
 def joined(spans):
     out = []
@@ -248,6 +263,38 @@ class OneHeightInEveryFile(unittest.TestCase):
                     self.assertGreaterEqual(high, -0.2)
 
 
+    def test_a_stair_and_a_lift_that_rise_from_a_basement_are_open_at_the_ground_floor(self):
+        """Seen in a picture: the section closed the stair at +0.00 with the slab of the yard."""
+        self.measure(basement_core(), {
+            "in a room": ((6.3, 5.3), [(-3.4, -3.2), (-0.2, 0.0), (3.0, 3.2), (6.2, 6.4)]),
+            "over the stair's flights": ((10.7, 5.3), [(-3.4, -3.2), (6.2, 6.4)]),
+            "in the lift": ((13.9, 5.3), [(-3.4, -3.2), (6.2, 6.4)])})
+        self.assertEqual(kit_section(basement_core())(6.3, 11.3), [(-3.4, -3.2), (-0.2, 0.0)],
+                         "the section closes the basement under the yard")
+
+    def test_a_court_on_the_ground_keeps_its_floor_when_there_is_a_basement(self):
+        hall = room("hall", "storage", [2, 2, 12, 12])
+        self.measure(court([hall]), {"over a basement room": ((8.3, 8.3), [(-3.4, -3.2), (-0.2, 0.0)]),
+                                     "in a room beside it": ((3.3, 8.3), [(-3.4, -3.2), (-0.2, 0.0), (3.0, 3.2), (6.2, 6.4)])})
+        for name, read in FILES.items():
+            with self.subTest(file=name):
+                # The designer's drawings pave a yard that stands on the ground with the site.
+                self.assertEqual(read(court([room("hall", "storage", [2, 2, 12, 4])]))(8.3, 8.3),
+                                 [] if "designer" in name else [(-0.2, 0.0)])
+
+    def test_a_court_is_open_over_a_light_well_of_the_basement_and_there_alone(self):
+        under = [room("hall", "storage", [2, 2, 12, 4]), room("well", "light_well", [5, 6, 3, 4]), room("st", "storage", [8, 6, 3, 4])]
+        self.measure(court(under), {"over the well": ((6.3, 8.3), [(-3.4, -3.2)]),
+                                    "over the store beside it": ((9.7, 8.3), [(-3.4, -3.2), (-0.2, 0.0)])})
+
+    def test_a_court_that_begins_on_an_upper_storey(self):
+        """Over a room it is that room's roof; where the storey below states nothing it is the air
+        over the yard (a light well the ground floor does not name)."""
+        under = [room("hall", "living", [2, 2, 12, 4]), room("st", "storage", [8, 6, 3, 4])]
+        self.measure(court(under, first=0), {"over a room": ((9.7, 8.3), [(-0.2, 0.0), (3.0, 3.2)]),
+                                             "over the yard": ((6.3, 8.3), [])})
+
+
 class TheSheetsSayTheSame(unittest.TestCase):
     def marks(self, model):
         """{level name: its height} beside the designer's section."""
@@ -304,7 +351,10 @@ class ThePageHoldsTheSameRules(unittest.TestCase):
         dry["site"].pop("features")
         models = [acs_roof.with_default_roof(m)[0] for m in
                   (warehouse(), dry, dict(dry, floor_height=4.0), dict(dry, floor_height=3.4, slab_t=0.25, parapet_h=1.2),
-                   dict(dry, floor_height=3.1), basement(), overhang(), tall_hall())]
+                   dict(dry, floor_height=3.1), basement(), overhang(), tall_hall(), basement_core(),
+                   court([room("hall", "storage", [2, 2, 12, 12])]), court([room("hall", "storage", [2, 2, 12, 4])]),
+                   court([room("well", "light_well", [5, 6, 3, 4]), room("cars", "parking", [8, 2, 6, 12])]),
+                   court([room("st", "storage", [8, 6, 3, 4])], first=0))]
         asked = [{"model": m, "rows": [{"level": level, "index": level["index"], "at": SG.level_elevation(level, m["floor_height"])}
                                        for level in m["levels"]]} for m in models]
         ran = subprocess.run(["node", "--input-type=module", "-e", PAGE], cwd=ROOT, input=json.dumps(asked, ensure_ascii=False),
