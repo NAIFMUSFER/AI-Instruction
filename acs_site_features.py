@@ -750,8 +750,8 @@ def stalls_against(wanted, found):
         return "short", "المواقف: طلبتَ %d، وفي التصميم %s.%s" % (wanted, has, rest)
     from acs_plot_rules import STALL_D, STALL_W
     size = lambda w, d: "%s × %s م" % tuple(("%.2f" % v).rstrip("0").rstrip(".") for v in (w, d))
-    return "short", ("المواقف: طلبتَ %d، وفي التصميم %d مرسومة يصلح منها %d؛ أقل مقاس للموقف %s، والمرسوم %s.%s" % (
-        wanted, found["drawn"], found["usable"], size(STALL_W, STALL_D),
+    return "short", ("المواقف: طلبتَ %d، وفي التصميم %s يصلح منها %d؛ أقل مقاس للموقف %s، والمرسوم %s.%s" % (
+        wanted, has + ("،" if any(here) else " مرسومة"), found["usable"], size(STALL_W, STALL_D),
         "، ".join(sorted({size(w, d) for w, d in found["short"]})), rest))
 
 

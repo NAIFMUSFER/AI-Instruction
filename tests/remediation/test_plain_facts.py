@@ -206,6 +206,10 @@ class CarStalls(unittest.TestCase):
         for asked in (12, 20, 60):                      # with room for some of them in the hall, and for none
             short = [("error", "المواقف: طلبتَ %d، وفي التصميم 10 في القبو. صحّح التصميم أو غيّر طلبك قبل الاعتماد." % asked)]
             self.assertEqual(self.reviews(model, asked), [short, short])
+        cars = next(r for r in FB.stalls_below()["floors"]["below"]["rooms"] if r["id"] == "cars")
+        small = copy.deepcopy(model)
+        next(r for r in small["floors"]["below"]["rooms"] if r["id"] == "cars")["objects"] = [dict(cars["objects"][2], d=4.5, count=3, pitch=2.5)]
+        self.assertIn("وفي التصميم 3 في القبو، يصلح منها 0؛ أقل مقاس للموقف 2.5 × 5.5 م، والمرسوم 2.5 × 4.5 م.", self.reviews(small, 3)[0][0][1])
         ws = PlanLockWorkspace(verifier=lambda m: {"scopes": {}, "issues": []})
         brief = "مبنى فيه 12 مواقف سيارات"
         rev = ws.propose(model, brief=brief, requirements=BC.extract(brief), expected_head=None, note="t")
