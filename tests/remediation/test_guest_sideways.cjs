@@ -10,7 +10,7 @@ const L=require('./lib_guest_browser.cjs');
 const ORIGIN='https://acs-sideways.test';
 const SCREENS=[['sideways-844',844,390],['sideways-667',667,375],['sideways-568',568,320],['sideways-932',932,430]];
 const BRIEF='عمارة سكنية بعرض 20 م وعمق 25 م، أرضي وأول. شقتان في كل دور، وفي كل شقة ثلاث غرف نوم وصالة ومطبخ';
-const VILLA='فيلا دورين على أرض 20 × 30 م، مجلس رجال ومجلس نساء وأربع غرف نوم';
+const ROOMS='غرفة معيشة 5×4 ومطبخ 4×3 وغرفة نوم 4×4';
 
 const box=(page,selector)=>page.locator(selector).evaluate(e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom,height:r.height};});
 // What is really in view of an element: the middle and the two ends of it answer a finger there.
@@ -92,24 +92,31 @@ async function strips(page,left,right,from,to){
    await L.press(page,size,'#guestPlan');await page.locator('#guestPlanDialog svg').waitFor();await page.waitForTimeout(250);await snap('plan');
    const drawing=await box(page,'#guestPlanViewport'),drawn=await box(page,'#guestPlanViewport svg');
    assert.ok(drawing.h>=height*.7&&drawn.h>=height*.6,`${name}: the plan is drawn ${Math.round(drawn.h)} high in ${Math.round(drawing.h)} of ${height}`);
-   for(const id of ['guestPlanClose','guestPlanFloor','guestPlanDownload'])assert.ok(await reached(page,'#'+id),name+': #'+id+' is in view beside the plan');
+   for(const id of ['guestPlanClose','guestPlanFloor','guestPlanPicture','guestPlanDownload'])assert.ok(await reached(page,'#'+id),name+': #'+id+' is in view beside the plan');
    await L.press(page,size,'#guestPlanClose');
 
    // A room's card stands in the corner: the building stays the size it was, beside it.
    const spot=await L.roomPoint(page);assert.ok(spot,name+': a room is in view');
    await L.tapAt(page,size,spot.x,spot.y);await page.locator('#guestRoomCard').waitFor({state:'visible'});await page.waitForTimeout(300);await snap('card');
    const card=await box(page,'#guestRoomCard');
-   assert.ok(card.w<=width*.48&&card.y>=lowest-1&&card.bottom<=height,`${name}: the card is in its corner ${JSON.stringify(card)}`);
+   assert.ok(card.y>=0&&card.bottom<=height&&(phone?card.w<=width*.48&&card.y>=lowest-1:card.x>=free),`${name}: the card leaves the building in view ${JSON.stringify(card)}`);
    assert.equal(await page.evaluate(()=>window.ACS.guestSqueeze(200,true)),1,name+': the picture is not pressed into the strip above the card');
    await L.press(page,size,'#guestRoomClose');
 
    // A building the device does not draw: the reason and the way on are read without a scroll.
    if(phone){await L.press(page,size,'#panelToggle');await page.waitForTimeout(350);}
    await page.locator('#acsTabMake').click();
-   await page.locator('#descText').fill(VILLA);await page.locator('#genText').click();
-   await page.locator('#guestDesignerInvite').waitFor({state:'visible'});await page.waitForTimeout(300);await snap('refused');
+   await page.locator('#descText').fill('مرحبا');await page.locator('#genText').click();
+   await page.waitForFunction(()=>/لم تذكر نوع المبنى/.test(document.getElementById('guestFeedback').textContent));await page.waitForTimeout(300);await snap('refused');
+   // Said once: whole in the sheet of a phone, in the bar where the sheet does not cover it.
+   assert.equal(await page.locator('#guestWarning').isVisible(),!phone,name+': the reason is not said twice');
+   const why=phone?'#status':'#guestFeedback',line=await page.locator(why).evaluate(e=>[e.textContent,e.scrollHeight-e.clientHeight]);
+   assert.match(line[0],/لم تذكر نوع المبنى/);assert.ok(line[1]<=1&&(await box(page,why)).bottom<=height+1,`${name}: the whole reason is in view: ${line}`);
+   if(phone){await page.evaluate(()=>window.ACS.setProjectPanelOpen(false));assert.equal(await page.locator('#guestWarning').isVisible(),true,name+': the bar shows it once the sheet is closed');
+    await L.press(page,size,'#panelToggle');await page.waitForTimeout(350);}
+   await page.locator('#descText').fill(ROOMS);await page.locator('#genText').click();
+   await page.locator('#guestDesignerInvite').waitFor({state:'visible'});await page.waitForTimeout(300);await snap('invited');
    assert.ok(await reached(page,'#guestDesignerInvite'),name+': the way on is in view');
-   const said=await box(page,'#guestFeedback');assert.ok(said.y>=0&&said.bottom<=height,name+': the reason is in view');
 
    assert.deepEqual(errors,[],name+': no page error');
    assert.deepEqual(backend,[],name+': no backend request');

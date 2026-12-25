@@ -628,11 +628,15 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
   // The rooms too small to carry their name on a phone are named here, by number:
   // one line until opened, so the plan keeps its height on a phone.
   const key=element('details',null,'guestPlanKey'),keySummary=element('summary'),keyText=element('p');key.append(keySummary,keyText);
-  const footer=element('footer'),zoom=element('button','تكبير المخطط','guestPlanZoom'),download=element('button','تنزيل المخطط (ملف SVG)','guestPlanDownload');
-  for(const btn of [zoom,download])btn.type='button';
-  zoom.setAttribute('aria-pressed','false');footer.append(zoom,download);
+  const footer=element('footer'),zoom=element('button','تكبير المخطط','guestPlanZoom'),picture=element('button','تنزيل المخطط صورة','guestPlanPicture'),download=element('button','تنزيل ملف SVG','guestPlanDownload');
+  for(const btn of [picture,zoom,download])btn.type='button';
+  zoom.setAttribute('aria-pressed','false');footer.append(picture,zoom,download);
   dialog.append(header,controls,viewport,key,details,footer);document.body.append(dialog);
   let packet, info;
+  const sheet=()=>new Blob([renderGuestFloorSVG(packet,model)],{type:'image/svg+xml;charset=utf-8'});
+  function save(blob,name){
+    const url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download=name;dialog.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
   function showSelection(){
     if(!viewport.classList.contains('guest-plan-enlarged'))return;
     const id=roomChoice.value;
@@ -653,7 +657,7 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
     if (acs.exportModel()===model) return true;
     viewport.replaceChildren();key.hidden=true;
     details.textContent='تغيّر النموذج. أغلق المخطط وافتحه لعرض النسخة الحالية.';
-    download.disabled=zoom.disabled=roomChoice.disabled=true;
+    picture.disabled=download.disabled=zoom.disabled=roomChoice.disabled=true;
     return false;
   }
   function draw(){
@@ -679,11 +683,11 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
       packet=acs.floorPlan2D(Number(floor.value),'TECHNICAL');info=guestPlanChoices(packet,model);
       roomChoice.replaceChildren(element('option','كل الفراغات'));roomChoice.firstChild.value='';
       info.spaces.forEach(r=>{const opt=element('option',r.choiceLabel);opt.value=r.id;roomChoice.append(opt);});
-      draw();download.disabled=zoom.disabled=roomChoice.disabled=false;
+      draw();picture.disabled=download.disabled=zoom.disabled=roomChoice.disabled=false;
     } catch {
       viewport.replaceChildren();key.hidden=true;
       details.textContent='تعذّر عرض مساحات هذا الدور. اختر دورًا آخر.';
-      roomChoice.replaceChildren();download.disabled=zoom.disabled=roomChoice.disabled=true;
+      roomChoice.replaceChildren();picture.disabled=download.disabled=zoom.disabled=roomChoice.disabled=true;
     }
   }
   floor.addEventListener('change',changeFloor);
@@ -692,8 +696,22 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
   zoom.addEventListener('click',()=>setZoom(!viewport.classList.contains('guest-plan-enlarged')));
   download.addEventListener('click',()=>{
     if (!sameModel()) return;
-    const url=URL.createObjectURL(new Blob([renderGuestFloorSVG(packet,model)],{type:'image/svg+xml;charset=utf-8'}));
-    const a=element('a');a.href=url;a.download=guestPlanFileName(model,packet.level_index);dialog.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    save(sheet(),guestPlanFileName(model,packet.level_index));
+  });
+  // The same sheet as a picture: most phones do not open an SVG file (audit 25 Dec 2026).
+  picture.addEventListener('click',async()=>{
+    if (!sameModel()) return;
+    const name=guestPlanFileName(model,packet.level_index).replace(/svg$/,'png'),url=URL.createObjectURL(sheet());
+    picture.disabled=true;
+    try {
+      const drawn=new Image();drawn.src=url;await drawn.decode();
+      const canvas=element('canvas'),scale=2400/drawn.naturalWidth;canvas.width=2400;canvas.height=Math.round(drawn.naturalHeight*scale);
+      canvas.getContext('2d').drawImage(drawn,0,0,canvas.width,canvas.height);
+      const blob=await new Promise(done=>canvas.toBlob(done,'image/png'));
+      if(!blob)throw new Error('no picture');
+      save(blob,name);
+    } catch { details.textContent='تعذّر تجهيز الصورة على هذا المتصفح. نزّل ملف SVG بدلاً منها.'; }
+    finally { URL.revokeObjectURL(url);picture.disabled=false; }
   });
   dialog.addEventListener('close',()=>{dialog.remove();if(previous?.isConnected)previous.focus();},{once:true});
   changeFloor();

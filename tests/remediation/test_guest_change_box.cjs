@@ -43,6 +43,9 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    assert.equal(await invited(page),0);
    assert.equal(await model(page),drawn,at('a refused change leaves the drawing'));
    if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/refused-'+size.name+'.png'});
+   // The bar grows with what it says; the view tools stand under it, never behind it.
+   if(!size.hasTouch){const [bar,tools]=await page.evaluate(()=>['acsGuestBanner','camBar'].map(id=>{const r=document.getElementById(id).getBoundingClientRect();return [r.top,r.bottom];}));
+    assert.ok(bar[1]<=tools[0],at(`the bar (to ${bar[1]}) lies over the view tools (from ${tools[0]})`));}
    // The dialog says the same before he writes.
    await page.evaluate(()=>window.ACS.setProjectPanelOpen(false));
    await L.press(page,size,'#guestTools');await L.press(page,size,'#guestReviseExisting');

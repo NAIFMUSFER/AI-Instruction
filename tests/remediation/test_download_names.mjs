@@ -218,7 +218,8 @@ for(const model of [warehouse,guestVilla])for(const arabic of [true,false])
   assert.doesNotMatch(guestPlanFileName(model,0,arabic),/apartment/i,'a '+model.meta.type+' plan never says «apartment»');
 assert.equal(guestPlanFileName(warehouse,0),'ACS-warehouse-L0.svg','no browser known: the Latin name');
 const guestPlan=fs.readFileSync('public/app/ui/guest-floor-plan.mjs','utf8');
-assert.ok(guestPlan.includes('a.download=guestPlanFileName(model,packet.level_index);'),'the visitor\'s plan download');
+assert.ok(guestPlan.includes('save(sheet(),guestPlanFileName(model,packet.level_index));'),'the visitor\'s plan download');
+assert.ok(guestPlan.includes("guestPlanFileName(model,packet.level_index).replace(/svg$/,'png')"),'the same plan as a picture carries the same name');
 assert.ok(!/download\s*=\s*[`'"]apartment/.test(guestPlan),'no «apartment-floor-N.svg» left');
 const wiring=fs.readFileSync('public/app/ui/workspace-ui-wiring.js','utf8');
 assert.ok(wiring.includes("import { buildingFileName, exportFileName } from './file-names.mjs';"),'the model tools name their files with the same helper');

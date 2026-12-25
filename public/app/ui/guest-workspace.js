@@ -114,6 +114,8 @@ async function openGuestWorkspace() {
   const before = $('guestIntro')?.parentElement === document.body ? $('guestIntro') : skipLinks[skipLinks.length - 1];
   if (before) before.after(banner);
   else document.body.prepend(banner);
+  // The view tools stand under the bar, however many lines it says (a refusal takes three or four).
+  if (window.ResizeObserver) new ResizeObserver(() => document.body.style.setProperty('--guest-under', Math.ceil(banner.getBoundingClientRect().bottom + 8) + 'px')).observe(banner);
   // The member is signed in: the visitor's landing is not for him.
   if (member) { $('guestIntro')?.remove(); document.documentElement.classList.remove('acs-landing'); }
   else showIntro();
