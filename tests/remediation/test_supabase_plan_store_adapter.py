@@ -129,4 +129,31 @@ except PlanError as exc:
     assert exc.code == "STORE_UNAVAILABLE"
     assert "database internals" not in str(exc)
 
+# The server is deployed by itself and a migration is applied by hand: a call the database does
+# not know failed every member's request with the same words as a short pause, and nobody was
+# told. The member's answer is the same; the owner now gets an alert that names what is missing.
+import acs_admin, acs_alert_notify, acs_logging
+seen = []
+acs_logging.LOG.error, keep = (lambda event, **fields: seen.append((event, fields))), acs_logging.LOG.error
+acs_logging._ALERTS.clear()
+for status, code in ((404, "PGRST202"), (404, "PGRST205"), (400, "PGRST204"), (400, "42703")):
+    responses.append((status, {"code": code, "message": "not in the schema cache"}))
+    try:
+        store._request("POST", "/rest/v1/rpc/acs_server_start_job?select=" + PROJECT, {})
+        raise AssertionError("missing function accepted")
+    except PlanError as exc:
+        assert exc.code == "STORE_UNAVAILABLE"
+    assert [a["code"] for a in acs_logging.recent_alerts()] == ["DATABASE_UPDATE_MISSING"], code
+    assert seen.pop() == ("ACS_ALERT_DATABASE_UPDATE_MISSING", {
+        "error_code": "DATABASE_UPDATE_MISSING", "endpoint": "/rest/v1/rpc/acs_server_start_job"})
+    acs_logging._ALERTS.clear()
+responses.append((503, {"message": "pause"}))
+try:
+    store.project_state(PROJECT, actor_id=ACTOR)
+except PlanError:
+    pass
+assert not seen and not acs_logging.recent_alerts(), "a pause is not a missing update"
+acs_logging.LOG.error = keep
+assert "DATABASE_UPDATE_MISSING" in acs_alert_notify.NOTIFY_CODES and "DATABASE_UPDATE_MISSING" in acs_admin.ALERT_LABELS
+
 print("ACS Supabase PlanStore adapter contract: PASS")

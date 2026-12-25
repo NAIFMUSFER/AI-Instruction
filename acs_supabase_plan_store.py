@@ -41,6 +41,9 @@ _MAX_RESPONSE_BYTES = MAX_STORE_BYTES + 1_000_000
 _REVISION_BATCH = 25
 _REVISION_BATCH_BYTES = 1_000_000
 
+# A function, table or column this server uses and the database does not have: a migration of
+# supabase/migrations was not applied before the deploy. It never passes by itself.
+_NOT_IN_DATABASE = frozenset({"PGRST202", "PGRST204", "PGRST205", "42703", "42883", "42P01"})
 RUNNING_JOB_INDEX = "acs_workspace_jobs_one_running"
 RESUME_JOB_INDEX = "acs_workspace_jobs_one_resume"
 # One AI photoreal render running per project (acs_photoreal).
@@ -263,6 +266,11 @@ class SupabasePlanStore:
                 raise PlanError("PHOTOREAL_IN_PROGRESS", "Another photoreal render is running for this project")
             if status == 404 and marker and RATE_LIMIT_RPC in marker:
                 raise PlanError("RATE_LIMIT_STORE_MISSING", "The shared rate-limit function is not installed")
+            if err_code in _NOT_IN_DATABASE:
+                import acs_logging
+                acs_logging.LOG.error("ACS_ALERT_DATABASE_UPDATE_MISSING", error_code="DATABASE_UPDATE_MISSING",
+                                      endpoint=path.split("?")[0])
+                acs_logging.alert("DATABASE_UPDATE_MISSING")
             raise PlanError("STORE_UNAVAILABLE", "Supabase plan-store request failed closed")
         if not raw:
             return None
