@@ -718,7 +718,7 @@ async function journey(page,width,actions){
  await page.locator('#cwViewer canvas').waitFor({state:'visible',timeout:45000});
  await page.waitForFunction(()=>!!document.querySelector('#cwViewer')?.acsDesignerViewer);
  const model=await page.evaluate(()=>document.querySelector('#cwViewer').acsDesignerViewer.inspect());
- assert.deepEqual(model.floors.map(floor=>floor.label),['الأرضي','الأول','الثاني'],'the designer\'s model.glb (storeys L0 to L2), not the ACS model');
+ assert.deepEqual(model.floors.map(floor=>floor.label),['الأرضي','الأول','الملحق العلوي'],'the designer\'s model.glb, each storey by its name in the plan, not the ACS model');
  assert.ok(((await designObjects()).reads[folder+'file_glb0000001']||0)>(fromStorage[folder+'file_glb0000001']||0),'the model came from storage');
  assert.equal((await providerReads()).file_glb0000001,fromProvider.file_glb0000001,'the provider was not asked for the model');
  assert.ok((await page.locator('#cwStatus').textContent()).includes('هذا مجسّم المصمم كما سلّمه'));
