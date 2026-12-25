@@ -1789,6 +1789,14 @@ def review_notes(review):
     elif isinstance(review, dict) and review.get("section") is None and review.get("pdf_unread"):
         notes.append("تعذّر على ACS فحص ملف المخططات PDF، فلم يتحقق من وجود مقطع رأسي للمبنى فيه؛ "
                      "افتح الملف للتأكد.")
+    # What the drawings leave out (acs_openai_draw.draw): it stood in the checks file alone, so a
+    # design without its outside pictures said nothing where the member looks (25 Dec 2026).
+    checks = review.get("checks") if isinstance(review, dict) else None
+    left_out = [words for check in (checks or {}).get("checks") or [] if check.get("module") == "acs_designer_draw"
+                for _, words in check.get("open") or []]
+    notes += left_out[:3]
+    if len(left_out) > 3:
+        notes.append("نواقص أخرى في الرسم عددها %d، وتفصيلها في «ملف الفحوص»." % (len(left_out) - 3))
     return notes
 
 
