@@ -1593,7 +1593,9 @@ general manager): one row per (limit, subject, window start), one upsert that
 decides and counts, the subject taken from the member's token, the limits held
 under the database's settings. The in-process check stays first and stays the
 whole limiter whenever the database does not answer (before the migration, or
-unreachable) — never fewer limits than before. `/health` says where the counts
+unreachable) — never fewer limits than before. While the server holds its write key it
+counts inside `acs_server_start_job`, and members cannot call the counter themselves
+once `acs_private.acs_close_member_counters()` has been run (KI-42). `/health` says where the counts
 live: `rate_limit.store` `memory` with `rate_limit.shared.state`
 `unverified` / `not_installed` / `unreachable`, or `postgres` with `active`.
 `ACS_SINGLE_INSTANCE=1` stays declared: the boot rule still reads the primary
@@ -1652,7 +1654,7 @@ their rows stayed `RUNNING` under a `WORKER_ID` no process held, and the member'
 project was locked until the 35-minute stale release.
 
 * **At shutdown the process frees what it cannot finish.** On `lifespan.shutdown`
-  `WorkspaceMiddleware` gives its jobs `SHUTDOWN_GRACE_S` (20 s; Render waits 30 s
+  `WorkspaceMiddleware` gives its jobs `SHUTDOWN_GRACE_S` (230 s; Render waits 300 s
   before it stops the process) to end on their own. Each job still running is then
   marked `FAILED` / `PROVIDER_OUTCOME_UNKNOWN`, the same outcome
   `acs_release_dead_job` writes, with that member's own store and only while its row
@@ -2012,8 +2014,8 @@ still passes untouched. What was added:
    sit in a component no entrance reaches. **If no entrance can be identified at
    all, the check is skipped rather than reported** — absence of evidence is not
    evidence of isolation.
-7. A door on an interior edge with no neighbouring room across it and no plot
-   boundary under it — a door onto open air.
+7. *(Removed since.)* A door on an interior edge with no neighbouring room across it.
+   A door onto open air is an ordinary outside door, so it is no longer reported.
 8. A window on an interior wall, named with the room on the other side of it.
 9. Two openings overlapping on the same edge.
 
@@ -2447,7 +2449,8 @@ Declined with reasons in the round's report:
   Western digits («27 نوفمبر 2026»), where some places wrote Arabic-Indic digits.
 - **Plain words.** «النسخة 2» instead of «V2»; «قفل الغرفة»; «سطح» for the roof;
   «الدور» for a storey. A WebGL loss in either viewer says what to press.
-- **Times.** A design is said to take 20 to 37 minutes, as measured.
+- **Times.** A design is said to take 3 to 16 minutes from a written brief, and 20 to 37
+  in the longer way, as measured.
 - **Privacy page.** It states the sign-in scopes (openid, email, profile) and that
   deleting a project removes the designer's stored files.
 - **Accessibility.** The plan's room hit areas have labels. The skip link and each
@@ -2699,6 +2702,58 @@ Declined with reasons in the round's report:
   stored versions are unchanged: their lines appear in the new list when they are read.
 - **Not done: the reason of an edit that changed nothing** (`_new_assumptions`) still quotes
   the reply's new lines through `owner_words`, in whatever language they were written.
+
+## KI-42 · The whole-product audit of 25 December 2026, first release of repairs (OPEN in part)
+
+The audit found 307 faults and traced most of them to one rule written in several places. This
+release gives each such rule one owner, on the server and on the page: what a room is and what is
+outdoors (`acs_geometry_contract`), storey names (`acs_storey_names`), door swings, storey heights,
+slabs and walls (`acs_storey_geometry`, `core/storey-geometry.mjs`), streets and car stalls
+(`acs_site_features`), the words of a failure (`acs_failure_words`).
+`tests/remediation/test_same_facts_everywhere.py` reads nine buildings back from every file ACS
+gives (plan, SVG, DXF, PDF, IFC, 3D, report) and fails when two files disagree.
+`tools/review_compare.py OLD [NEW]` lists the buildings a new version judges otherwise.
+
+What stays open, by subject:
+
+*Drawings and files*
+
+- The approved sheets, the PDF and the IFC draw no car stalls inside a building; the 3D files and the
+  designer's own drawings do. A car park given only as a number is told in words.
+- Where no ground-floor space is drawn over a basement, the section closes it with a slab; the
+  approved 3D and the IFC do not. The slab's level against the yard is the owner's decision.
+- A room uncovered by the next storey, but under a storey two levels up, gets no roof.
+- A saved design keeps its stored roof until it is made again.
+- The façades are not in the DXF. The IFC has no lift element, rack, lane or furniture.
+- Walls beside upstairs terraces are drawn in the kit as a 1.1 m guard. The slab's edge shows as a
+  0.10 m square at outer corners in the 3D.
+- A door from a basement stair opens into the car park unless the design says otherwise. This is a
+  drawing assumption, marked as one.
+- An unknown word for a piece of the land, and a «حوش» outside industry, is painted as planting in the
+  approved files and plain in the designer's.
+
+*Paid designs*
+
+- A process that dies before the reply arrives holds the project for up to 35 minutes. The design is
+  not counted.
+- A design whose outcome is unknown after a deploy keeps its full price held in the day's money, and
+  trying again is a new request with its own hold.
+- A lock on one element still holds the whole plot and every storey.
+- One account can use the whole day's money for quick generation, written edits or retries. Its share is
+  the owner's decision.
+
+*Service*
+
+- Until `supabase/migrations/20261225170000_acs_server_counters.sql` is applied and
+  `acs_private.acs_close_member_counters()` has been run, an ordinary account can use up the day's
+  quick requests and pictures for everybody.
+- Netlify and Render deploy `main` without waiting for CI, and migrations are applied by hand. A missing
+  one raises the alert `DATABASE_UPDATE_MISSING`.
+- A 404 from the first text service sends the design to the other service without telling the owner.
+- Visitors behind one shared address share one allowance of 300 session requests an hour. Reaching it
+  keeps the session.
+- After a refusal is repaired, `text_services.ok` in the admin health stays false for up to a day, or
+  until the server restarts.
 
 ---
 

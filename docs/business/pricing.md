@@ -30,7 +30,8 @@ site charges nothing until the billing work below ships.
   less, never more than USD 20.
 - Owner, 23 December 2026: one full design stays free for each new account, and the first ten
   paying customers pay 99 for a residential project. The 49 launch offer waits until after them.
-- Payment before generation; a failed generation returns the project credit.
+- Payment before generation; a design counts once its version is saved in the project, so a failed
+  generation returns the project credit.
 - Payments on the website, not through app-store in-app purchase.
 - Prices are reviewed every 3 months: model costs are in USD.
 
