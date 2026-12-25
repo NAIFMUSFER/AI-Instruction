@@ -115,6 +115,29 @@ class ARefusalIsNamed(unittest.TestCase):
             self.assertFalse(report['can_approve'])
             self.assertIn('[ground/kitchen] %s: نافذة الجدار الشرقي.' % word, self.named(report))
 
+    def test_a_size_that_is_no_number_is_a_missing_size(self):
+        """«0.9» as text or a yes passed the review and was then refused by the drawings."""
+        for key, word in (('width', 'بلا عرض'), ('height', 'بلا ارتفاع'), ('offset', 'بلا موضع على الجدار'),
+                          ('sill', 'بلا ارتفاع عن الأرض')):
+            for value in ('0.9', 'واسع', True, None) + ((0, -1) if key in ('width', 'height') else ()):
+                with self.subTest(key=key, value=value):
+                    model = house()
+                    rooms(model, 'ground')['kitchen']['windows'][0][key] = value
+                    report = review(model)
+                    self.assertFalse(report['can_approve'])
+                    self.assertEqual([(i['code'], i['room_ref']) for i in report['issues']], [('OPENING_INCOMPLETE', ['ground', 'kitchen'])])
+                    self.assertIn('[ground/kitchen] %s: نافذة الجدار الشرقي.' % word, self.named(report))
+
+    def test_the_sill_the_drawings_take_is_said_as_an_assumption(self):
+        model = house()
+        rooms(model, 'ground')['kitchen']['windows'][0].pop('sill')
+        report = review(model)
+        self.assertTrue(report['can_approve'])
+        note, = [m for m in messages(report, 'advisories') if 'نافذة الجدار الشرقي' in m]
+        for words in ('[ground/kitchen]', '0.9 م', 'افتراض'):
+            self.assertIn(words, note)
+        self.assertFalse([m for m in messages(review(house()), 'advisories') if 'افتراض الرسم' in m])
+
     def test_one_door_with_two_widths_is_told(self):
         model = house()
         rooms(model, 'ground')['kitchen']['doors'][0]['w'] = 2

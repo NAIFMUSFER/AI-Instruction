@@ -1123,17 +1123,18 @@ def issues_as_drawn(building,dwelling=None):
     bit apart, so the import had left six doors on their own room alone (the 3D
     opens both walls from it)."""
     drawn=as_drawn(building)
-    found=issues(drawn,dwelling=dwelling) if scoped(building) else _unreached(drawn)
+    return _too_narrow_to_pass(drawn,issues(drawn,dwelling=dwelling) if scoped(building) else _unreached(drawn))
+
+def _too_narrow_to_pass(drawn,found):
+    """The findings, each room told of its door that is drawn but too narrow to walk through:
+    asked for a way in beside a door he sees, the customer would not know what is wrong."""
+    rooms={(template,r.get('id')):r for template,rows in _rooms_of(drawn,every=True) for r in rows}
     for item in found:
-        if item.get('code')!='RESIDENTIAL_ACCESS_DISCONNECTED' or not item.get('room_ref') or review_only(item):continue
-        template,rid=item['room_ref']
-        room=next((r for name,rooms in _rooms_of(drawn,every=True) if name==template for r in rooms if r.get('id')==rid),None)
-        slit=min((q-p for side in OPPOSITE for p,q in portals(room,side)),default=math.inf) if room else math.inf
-        if slit<PASSAGE_MIN_M-EPS:
-            from acs_storey_names import said_name
-            # It has a door, and the door is what is wrong with it.
-            item['message']=('['+template+'/'+rid+'] باب «'+said_name(room)[:60]+'» عرضه '+_metres(slit)+' م، أقل من '
-                             +_metres(PASSAGE_MIN_M)+' م فلا يمر منه شخص؛ وسّعه.')
+        room=rooms.get(tuple(item.get('room_ref') or ()))
+        slit=next(((side,hi-lo) for side in OPPOSITE for lo,hi in portals(room,side) if hi-lo<PASSAGE_MIN_M-EPS),None) if room else None
+        if slit and item['code']=='RESIDENTIAL_ACCESS_DISCONNECTED':
+            item['message']+=' بابه على الجدار '+EDGE_AR[slit[0]]+' عرضه '+_metres(slit[1])+' م، ولا يمر شخص من أقل من ' \
+                +_metres(PASSAGE_MIN_M)+' م في فحص ACS؛ وسّعه.'
     return found
 
 STAIR_ROLES={'stairs','stair','staircase','elevator','lift'}
