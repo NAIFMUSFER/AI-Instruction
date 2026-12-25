@@ -530,8 +530,11 @@ script that builds building.json, report.md, program.json, checks.json alike).
      allows: the kitchen has its own outside door towards the cars and the
      maid's room, and a door to the مقلط; the مقلط has a window; the family
      living opens to the garden. Draw the open yard: garden with planting,
-     paths from each gate and the cars to the doors, a seating terrace. Say in
-     meta.assumptions which of these you added. Never enlarge a storey to fill
+     paths from each gate and the cars to the doors, a seating terrace. A
+     guard's or driver's room (حارس، سائق) stands at the street boundary and is
+     entered from the street, not from the yard: its own outside door faces the
+     street, and the wall is open before it, a gate feature 1-1.2 m wide named
+     for that door. Say in meta.assumptions which of these you added. Never enlarge a storey to fill
      the plot: a basement is as large as its rooms and their circulation need.
    - On a narrow plot (under about 12 m) keep the majlis on the street front
      beside the parking, the entry with the guest WC between it and the family,

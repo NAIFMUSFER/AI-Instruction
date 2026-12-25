@@ -56,9 +56,33 @@ export function groundRooms(building) {
     .filter(r => r && r.every(Number.isFinite) && r[2] > 0 && r[3] > 0);
 }
 
+/** The doors of the storey at grade that stand on the plot's edge, just behind its wall: the side, and
+ *  the span along it. A driver's or a guard's room opens to the street this way (owner 2026-12-25). */
+const AT_THE_WALL_M = .5;
+export function streetDoors(building) {
+  const w = Number(building?.site?.w), d = Number(building?.site?.d), rooms = building?.floors?.[gradeTemplate(building)]?.rooms, out = [];
+  for (const r of Array.isArray(rooms) ? rooms : []) {
+    const rect = rectOf(r);
+    if (!rect) continue;
+    const [x, z, u, v] = rect, gap = {N: z, S: d - z - v, W: x, E: w - x - u};
+    for (const door of Array.isArray(r.doors) ? r.doors : []) {
+      const side = String(door?.edge || '').toUpperCase(), width = Number(door?.width) || .9;
+      if (!(gap[side] <= AT_THE_WALL_M) || !num(door.offset)) continue;
+      const at = (side === 'N' || side === 'S' ? x : z) + door.offset;
+      out.push({side, a: at - width / 2, b: at + width / 2});
+    }
+  }
+  return out;
+}
+
+/** The band's layout for a whole building: its site, its rooms at grade and their doors on the street. */
+export const siteLayout = building => siteBandLayout(building?.site, groundRooms(building), streetDoors(building));
+
 /** What the band draws for a site: plain data, no THREE. rooms: the lowest storey's room
- *  rects (a feature whose middle lies in a room sits on that room's floor, not the ground). */
-export function siteBandLayout(site, rooms = []) {
+ *  rects (a feature whose middle lies in a room sits on that room's floor, not the ground).
+ *  doors: the rooms' own doors on the plot's edge. A gate that is only the wall's opening for
+ *  such a door is marked `door`: the room's door is its leaf, and it is not counted as a gate. */
+export function siteBandLayout(site, rooms = [], doors = []) {
   const w = Number(site?.w), d = Number(site?.d);
   const plot = num(w) && num(d) && w > 0 && d > 0 ? [0, 0, w, d] : null;
   const list=key=>Array.isArray(site?.[key])?site[key].filter(f=>f&&typeof f==='object'):[];
@@ -149,7 +173,8 @@ export function siteBandLayout(site, rooms = []) {
     const [x, z, rw, rd] = rect, floor = onFloor(rect);
     count(kind);
     if (kind === 'gate') {
-      out.gates.push({id:f.id||null,name:f.name||null,...cut,rect:rect.slice()});continue;
+      const own=cut.side&&cut.b-cut.a<=2&&doors.some(o=>o.side===cut.side&&o.a>=cut.a-.05&&o.b<=cut.b+.05);
+      out.gates.push({id:f.id||null,name:f.name||null,...cut,rect:rect.slice(),...(own?{door:true}:{})});continue;
     }
     if (kind === 'pool') {
       out.pools.push({id: f.id || null, name: f.name || null, rect: rect.slice(), floor, coping: .3});
@@ -256,7 +281,7 @@ export function siteBandLayout(site, rooms = []) {
 
 /** How many of each thing a layout draws (the 3D band's counts and the plan's). */
 export function siteCounts(layout) {
-  return {wall: layout.wall.length, gates: layout.gates.filter(g => g.side).length, pools: layout.pools.length, cars: layout.cars.length,
+  return {wall: layout.wall.length, gates: layout.gates.filter(g => g.side && !g.door).length, pools: layout.pools.length, cars: layout.cars.length,
     trees: layout.trees.length, shrubs: layout.shrubs.length, surfaces: layout.surfaces.length,
     stalls: layout.surfaces.reduce((n,s)=>n+(s.stalls||0),0),...(layout.invalidAccess?{invalidAccess:true}:{})};
 }

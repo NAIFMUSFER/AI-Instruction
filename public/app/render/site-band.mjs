@@ -11,8 +11,8 @@
 //
 // Plan coordinates as everywhere: x grows east, z grows south; the north edge is z = 0.
 import * as THREE from 'three';
-import { groundRooms, siteBandLayout, siteCounts, siteKind, siteNote } from '../core/site-plan.mjs';
-export { groundRooms, siteBandLayout, siteKind, siteNote };
+import { groundRooms, siteBandLayout, siteCounts, siteKind, siteLayout, siteNote } from '../core/site-plan.mjs';
+export { groundRooms, siteBandLayout, siteKind, siteLayout, siteNote };
 
 export const WALL_H = 2.4, WALL_T = .2, GATE_H = 2.2, RECESS = .025;
 // Surface colours: render/realism.mjs PBR_PRESETS where it has the surface (paving, coping,
@@ -249,7 +249,7 @@ export function createSiteBand(layout, {ground = -.1, floor = 0, finish = false}
     if (finish) { const [w, d] = p.axis === 'x' ? [.38, .26] : [.26, .38]; box('gate', cx, ground + wallHeight + .17, cz, w, .04, d); box('plinth', cx, ground + .225, cz, w - .04, .45, d - .04); }
   }
   for (const g of layout.gates) {
-    if (!g.side) continue;   // a gate inside the plot is drawn on the plan only
+    if (!g.side || g.door) continue;   // a gate inside the plot is drawn on the plan only; a room's own street door is its leaf
     const len = g.b - g.a, mid = (g.a + g.b) / 2, inward = g.side === 'S' || g.side === 'E' ? -WALL_T / 2 : WALL_T / 2;
     if(!(layout.wall.length||layout.dress)||len<=.12){
       const [x,z,w,d]=g.rect;

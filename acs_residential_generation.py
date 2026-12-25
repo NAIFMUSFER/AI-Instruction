@@ -211,6 +211,7 @@ Keep openings within their wall spans and do not overlap openings. Provide one
 light point per enclosed occupied room. These are editable concept proposals.
 Do not claim daylight compliance, engineering approval, structure or fire design.
 A yard room (pool bathroom, store) opens on its exterior wall to that yard.
+A guard's or driver's room has its outside door on the wall facing the street.
 Guests with their own entrance get an external door into the majlis or its
 guest lobby; else the majlis door is within 5 m of the entrance door. Doors:
 entrance 1.0-1.2, rooms 0.9, baths 0.8. Habitable windows about 1/8 of the floor

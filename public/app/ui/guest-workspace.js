@@ -270,8 +270,9 @@ async function openGuestWorkspace() {
   function untouchedSample(model) {
     const json = JSON.stringify(model);
     if (json === referenceSample || exampleCopies.has(json)) return true;
-    for (const kind of ['villa', 'apartment']) {
-      try { if (JSON.stringify(A.sampleCopy?.(kind)) === json) return true; } catch { /* no copy: not a sample */ }
+    // The villa also as it was before its last change: it was saved then, and nobody changed it.
+    for (const [kind, before] of [['villa'], ['villa', true], ['apartment']]) {
+      try { if (JSON.stringify(A.sampleCopy?.(kind, before)) === json) return true; } catch { /* no copy: not a sample */ }
     }
     return false;
   }

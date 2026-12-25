@@ -18,7 +18,7 @@ import { givenNames, seedOf, stageBuilding } from '../render/staging-plan.mjs';
 import { createStaging, fitPoolPlot, showRoomSurfaces } from '../render/staging.mjs';
 import { createOutdoors, finishBuilding, faceSun } from '../render/outdoors.mjs';
 import { createStreetBand, sidewalkEye, statedStreets, streetBandLayout } from '../render/street-band.mjs';
-import { approvedBand, createSiteBand, groundRooms, siteBandLayout, siteKind } from '../render/site-band.mjs';
+import { approvedBand, createSiteBand, siteKind, siteLayout } from '../render/site-band.mjs';
 import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../core/local-apartment.mjs';
@@ -265,7 +265,7 @@ function buildGuestStreet(data,approved=null){
   // The plot inside its wall (render/site-band.mjs, owner 2026-12-11): the design's own site
   // features, its wall and gates, presentation only like the street.
   let gates=[];
-  try{let layout=siteBandLayout(data?.site,groundRooms(data));
+  try{let layout=siteLayout(data);
     gates=layout.gates; // keep the measured spans even when the approved file already draws the gates
     if(approved)layout=approvedBand(layout,approved.parts);
     const drawn=approved?layout.dress||layout.wall.length||layout.piers.length||layout.cars.length||layout.trees.length||layout.shrubs.length||layout.lines.length
@@ -2275,7 +2275,7 @@ window.ACS.studioAlbum=current=>{
     rooms.push({level:level.index,name:[r.role,r.name].join(' '),box:box(r.rect,ground,h)});
   }
   if(!rooms.length)return null;
-  const site=siteBandLayout(building.site,groundRooms(building));
+  const site=siteLayout(building);
   for(const pool of site?.pools||[])pools.push(box(pool.rect,ground,.1));
   const streets=guestStreet?.layout?.streets?.map(s=>s.side)||[];
   const gates=site?.gates||[];
@@ -3171,8 +3171,8 @@ function showVillaExample(){
 }
 // A fresh copy of a sample as it is drawn, without showing it: an untouched sample saved on
 // this device is told apart from the visitor's own design by being equal to it.
-function sampleCopy(kind){
-  return localGeneratedModel(kind==='villa'?villaSample():apartmentSample({withSite:true}),{freshSample:true});
+function sampleCopy(kind,before){
+  return localGeneratedModel(kind==='villa'?villaSample(before):apartmentSample({withSite:true}),{freshSample:true});
 }
 document.getElementById('loadExample').onclick=showResidentialExample;
 document.getElementById('loadWarehouse').onclick=()=>{

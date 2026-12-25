@@ -5,7 +5,7 @@ import { clearRoomSize, roomCardLines, thicknesses } from '../core/room-dimensio
 import {roomSurface,surfaceColours} from '../render/staging-plan.mjs';
 import { areaParts, bounds as shapeBounds, featureOpenings, featureSpans, featureWallPaths, hasShape, outlineLoop, svgPath } from '../core/room-shape.mjs';
 import { spaceName } from '../core/plan-labels.mjs';
-import { gradeLevel, groundRooms, siteBandLayout } from '../core/site-plan.mjs';
+import { gradeLevel, siteLayout } from '../core/site-plan.mjs';
 import { buildingFileName, exportFileName, keepsArabicNames } from './file-names.mjs';
 
 const units = {
@@ -248,7 +248,7 @@ const SITE_WALL_T = .2;
 function siteFor(model, level) {
   if (!level || level.kind === 'roof' || level !== gradeLevel(model)) return null;
   let layout;
-  try { layout = siteBandLayout(model.site, groundRooms(model)); } catch { return null; }
+  try { layout = siteLayout(model); } catch { return null; }
   return layout.plot && (layout.invalidAccess || layout.wall.length || layout.gates.length || layout.pools.length || layout.surfaces.some(s => s.kind !== 'plot')) ? layout : null;
 }
 const siteName = (name, fallback) => typeof name === 'string' && arabic.test(name) && name.trim().length <= 24 ? name.trim() : fallback;
@@ -314,6 +314,8 @@ function siteDrawing(layout, x, y, scale, spaces) {
   for (const g of layout.gates) {
     const name = siteName(g.name, 'بوابة');
     if (!g.side) { walls.push(`<g data-site-kind="gate"><title>${esc(name)}</title>${box(g.rect, 'none', '#93611c', 1.4).replace('/>', ' stroke-dasharray="5 3"/>')}</g>`); continue; }
+    // The wall's opening for a room's own street door: the room draws the door, so only the gap shows.
+    if (g.door) { walls.push(`<g data-site-kind="street_door" data-side="${g.side}"><title>${esc(name)} · ${esc(fmt(g.b - g.a))} م</title>${box(g.rect, 'none')}</g>`); continue; }
     const f = g.fixed + shift(g.side), ends = g.axis === 'x' ? [x(g.a), y(f), x(g.b), y(f)] : [x(f), y(g.a), x(f), y(g.b)];
     walls.push(`<g data-site-kind="gate" data-side="${g.side}"><title>${esc(name)} · ${esc(fmt(g.b - g.a))} م</title>${line(...ends, '#93611c', 2, 'stroke-dasharray="6 3"')}</g>`);
     const mid = (g.a + g.b) / 2, out = 13;
@@ -333,7 +335,7 @@ function siteDrawing(layout, x, y, scale, spaces) {
 }
 function siteSummary(layout) {
   const parts = [`الأرض ${fmt(layout.plot[2])} × ${fmt(layout.plot[3])} م`];
-  const gates = layout.gates.filter(g => g.side).length;
+  const gates = layout.gates.filter(g => g.side && !g.door).length;
   if(layout.invalidAccess)parts.push('راجع ارتفاع السور وقياسات البوابات قبل رسمه');
   else if(!layout.wall.length&&gates)parts.push('مواضع البوابات على حدود الأرض');
   if (layout.wall.length) parts.push(gates === 0 ? 'سور خارجي' : gates === 1 ? 'سور ببوابة' : gates === 2 ? 'سور ببوابتين' : `سور و${fmt(gates)} بوابات`);

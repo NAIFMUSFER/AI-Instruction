@@ -53,9 +53,10 @@ const ROOMS = [
   // The court is open to the sky. Its own wall is the glass one on the west: the other three
   // sides are the glass fronts and doors of the rooms around it, drawn by those rooms.
   ['courtyard', 'الفناء', 'courtyard', [4.2, 13.15, 12.35, 9.3], [[1, 'lobby', 'E', 1.6, 1.02, {leaves: 2, mirror: 'lobby_d_4'}], [2, 'wc_sw', 'S', 0.8, 1.5, {mirror: 'wc_sw_d_1'}], [3, 'outside', 'W', 0.9, 8.7]], [[1, 'W', 5.7, 4.8]], {open_to_sky: true, walls: ['W']}],
+  // The driver's room opens to the street, not into the yard (owner 2026-12-25, IMG_1182).
   ['driver', 'غرفة السائق', 'driver_room', [18.2, 31.9, 3.45, 2.45], [[1, 'driver_way', 'S', 1, 2.9, O]], [[1, 'E', 1.2, 1.225, 0.9, 1.3]]],
   ['driver_bath', 'حمام السائق', 'bathroom', [18.2, 34.35, 2.35, 1.35], [[1, 'driver_way', 'E', 0.8, 0.55]]],
-  ['driver_way', 'ممر السائق', 'corridor', [20.55, 34.35, 1.1, 1.35], [[1, 'driver', 'N', 1, 0.55, {...O, mirror: 'driver_d_1'}], [2, 'driver_bath', 'W', 0.8, 0.55, {mirror: 'driver_bath_d_1'}], [3, 'outside', 'E', 0.8, 0.55]]],
+  ['driver_way', 'ممر السائق', 'corridor', [20.55, 34.35, 1.1, 1.35], [[1, 'driver', 'N', 1, 0.55, {...O, mirror: 'driver_d_1'}], [2, 'driver_bath', 'W', 0.8, 0.55, {mirror: 'driver_bath_d_1'}], [3, 'outside', 'S', 0.9, 0.55]]],
 ];
 const id = n => `level_0_${n}`;
 // Each room has its own floor finish, as the residential sample does: it reads as a finished
@@ -99,7 +100,9 @@ const FEATURES = [
   {id: 'side_path', kind: 'path', name: 'ممر جانبي', rect: [21.65, 34.35, 3.15, 1.45]},
   {id: 'gate_cars', kind: 'gate', name: 'بوابة سيارات', rect: [8.3, 35.8, 6, 0.2], edge: 'S', span: [8.3, 14.3]},
   {id: 'gate_people', kind: 'gate', name: 'بوابة مشاة', rect: [16.15, 35.8, 1.85, 0.2], edge: 'S', span: [16.15, 18]},
-  {id: 'gate_service', kind: 'gate', name: 'بوابة جانبية', rect: [21.65, 35.8, 3.15, 0.2], edge: 'S', span: [21.65, 24.8]},
+  // The wall's opening for the driver's own street door.
+  {id: 'door_driver', kind: 'gate', name: 'باب غرفة السائق', rect: [20.6, 35.8, 1, 0.2], edge: 'S', span: [20.6, 21.6]},
+  {id: 'gate_service', kind: 'gate', name: 'بوابة جانبية', rect: [22.05, 35.8, 2.75, 0.2], edge: 'S', span: [22.05, 24.8]},
 ];
 // The example's wall height, the same as the ready apartment's: a drawing choice, not a rule.
 const WALL_H = 2.4;
@@ -108,7 +111,17 @@ export const VILLA_SAMPLE_NAME = 'فيلا سكنية بفناء داخلي وم
 // Said where the stair or the lift is picked in the plan (review 2026-12-11: a note nothing showed).
 const CORE_NOTE = 'الدرج والمصعد يخدمان الدور العلوي، وفيه غرف النوم، ولم يُرسم في هذا المثال.';
 
-export function villaSample() {
+// Until 2026-12-25 the driver's room opened into the side yard. An example saved on a device then and
+// never changed is still the example (ui/guest-workspace.js), so that visitor sees today's.
+const BEFORE = {
+  rooms: ROOMS.map(row => row[0] !== 'driver_way' ? row : row.map(cell => !Array.isArray(cell?.[0]) ? cell
+    : cell.map(door => door[1] === 'outside' ? [3, 'outside', 'E', 0.8, 0.55] : door))),
+  features: FEATURES.filter(f => f.id !== 'door_driver').map(f => f.id !== 'gate_service' ? f
+    : {...f, rect: [21.65, 35.8, 3.15, 0.2], span: [21.65, 24.8]}),
+};
+
+export function villaSample(before = false) {
+  const {rooms, features} = before ? BEFORE : {rooms: ROOMS, features: FEATURES};
   return {
     meta: {
       name: VILLA_SAMPLE_NAME, type: 'villa', north: '-Z', units: 'm',
@@ -121,9 +134,9 @@ export function villaSample() {
       },
     },
     site: {w: 25, d: 36, streets: ['S'], boundary_wall: true, boundary_wall_h: WALL_H,
-      features: FEATURES.map(f => structuredClone(f))},
+      features: features.map(f => structuredClone(f))},
     levels: [{id: 'L0', name: 'الدور الأرضي', index: 0, template: 'level_0', elevation: 0}],
-    floors: {level_0: {rooms: ROOMS.map(room)}},
+    floors: {level_0: {rooms: rooms.map(room)}},
     wall_h: 3, wall_t: 0.2, floor_height: 3.2,
   };
 }
