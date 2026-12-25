@@ -339,7 +339,8 @@ external entrance into the house, every ground-floor room to the entrance and
 every upper-floor room to that floor's stairs, through the dwelling's own rooms
 and corridors. The master bedroom's en-suite bathroom opens only into the master
 bedroom (matching doors on their shared wall), never into a corridor. The guest
-WC opens to the majlis, the entrance lobby or a guest corridor. No room's only
+WC opens to the majlis, the entrance lobby or a guest corridor. A driver_room has
+its outside door on the wall facing the street. No room's only
 door is into a bathroom, a WC or a service room: the kitchen opens onto a
 corridor, hall, dining or living room. Give the kitchen a window on its exterior
 wall, and every bedroom, living room and majlis a window on an exterior wall.

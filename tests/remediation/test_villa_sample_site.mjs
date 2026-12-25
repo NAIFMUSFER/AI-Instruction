@@ -3,8 +3,9 @@
 // browser: the sample itself, the site reading the 3D and the plan share (core/site-plan.mjs), the
 // plan's drawing of it, and the staging that must never put furniture on the water.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {villaSample, VILLA_SAMPLE_ID, VILLA_SAMPLE_NAME, sampleKind} from '../../public/app/core/villa-sample.mjs';
-import {gradeTemplate, groundRooms, siteBandLayout, siteCounts, siteKind, siteNote} from '../../public/app/core/site-plan.mjs';
+import {gradeTemplate, siteBandLayout, siteCounts, siteKind, siteLayout, siteNote} from '../../public/app/core/site-plan.mjs';
 import {renderGuestFloorSVG} from '../../public/app/ui/guest-floor-plan.mjs';
 import {stageSite} from '../../public/app/render/staging-plan.mjs';
 
@@ -35,14 +36,14 @@ check('the sample is a one-storey villa on a 25 × 36 m plot, the same on every 
 
 check('every site feature is read as a kind the band draws; nothing is skipped', () => {
   for (const f of villa.site.features) assert.ok(siteKind(f), `${f.id} has a kind`);
-  const layout = siteBandLayout(villa.site, groundRooms(villa));
+  const layout = siteLayout(villa);
   assert.deepEqual(layout.skipped, []);
-  assert.deepEqual(layout.drawn, {yard: 2, paving: 2, parking: 1, garden: 1, porch: 2, planter: 4, deck: 2, pool: 1, gate: 3});
+  assert.deepEqual(layout.drawn, {yard: 2, paving: 2, parking: 1, garden: 1, porch: 2, planter: 4, deck: 2, pool: 1, gate: 4});
 });
 
-check('the wall stands on the four edges, open exactly at the three gates on the street side', () => {
-  const layout = siteBandLayout(villa.site, groundRooms(villa));
-  assert.equal(layout.gates.length, 3);
+check('the wall stands on the four edges, open exactly at the three gates and the driver\'s door on the street side', () => {
+  const layout = siteLayout(villa);
+  assert.equal(layout.gates.filter(g => !g.door).length, 3);
   for (const g of layout.gates) assert.equal(g.side, 'S', `${g.id} sits in the south wall`);
   const south = layout.wall.filter(w => w.side === 'S').sort((a, b) => a.a - b.a);
   for (const g of layout.gates) for (const w of south) assert.ok(w.b <= g.a + 1e-9 || w.a >= g.b - 1e-9, `${g.id} is an opening, not walled over`);
@@ -52,8 +53,31 @@ check('the wall stands on the four edges, open exactly at the three gates on the
   assert.ok(layout.piers.length >= 30);
 });
 
+check('the driver\'s room opens to the street, not into the yard (owner 2026-12-25, IMG_1182)', () => {
+  const rooms = villa.floors.level_0.rooms, own = rooms.filter(r => /_driver/.test(r.id)), ids = new Set(own.map(r => r.id));
+  const out = own.flatMap(r => r.doors.filter(d => !ids.has(d.to)).map(d => ({...d, rect: r.rect})));
+  assert.deepEqual(out.map(d => [d.to, d.edge]), [['outside', 'S']], 'one way out, on the street side');
+  const layout = siteLayout(villa), [gap] = layout.gates.filter(g => g.door), at = out[0].rect[0] + out[0].offset;
+  assert.equal(gap.name, 'باب غرفة السائق');
+  assert.ok(gap.a <= at - out[0].width / 2 && gap.b >= at + out[0].width / 2, 'the wall is open for the whole door');
+  const beside = layout.wall.filter(w => w.side === 'S' && (Math.abs(w.b - gap.a) < .01 || Math.abs(w.a - gap.b) < .01));
+  assert.ok(beside.length === 2 && beside.every(w => w.b - w.a >= .3), 'a solid return stands on both sides of it');
+  // A gate with no room's door behind it keeps its leaf, and so does a wide one.
+  const [cars] = villa.site.features.filter(f => f.id === 'gate_cars');
+  assert.ok(!layout.gates.find(g => g.id === cars.id).door);
+  const away = structuredClone(villa);
+  away.floors.level_0.rooms.find(r => r.id === 'level_0_driver_way').doors.at(-1).edge = 'E';
+  assert.ok(!siteLayout(away).gates.some(g => g.door));
+});
+
+check('the example as saved before that change is still known, byte for byte', () => {
+  const before = JSON.stringify(villaSample(true));
+  assert.equal(createHash('sha256').update(before).digest('hex').slice(0, 16), 'e0984af21ddb8d8c');
+  assert.notEqual(before, JSON.stringify(villa));
+});
+
 check('the cars stand in the parking, side by side, facing the car gate', () => {
-  const layout = siteBandLayout(villa.site, groundRooms(villa));
+  const layout = siteLayout(villa);
   const parking = villa.site.features.find(f => f.id === 'parking').rect;
   assert.equal(layout.cars.length, 2);
   for (const c of layout.cars) {
@@ -95,11 +119,11 @@ check('a guest in the hall or the men\'s majlis sees no family room (final audit
 });
 
 check('the pool lies in the open court: it sits on the court floor, not the ground', () => {
-  const layout = siteBandLayout(villa.site, groundRooms(villa));
+  const layout = siteLayout(villa);
   assert.equal(layout.pools.length, 1);
   assert.equal(layout.pools[0].floor, true);
   const counts = siteCounts(layout);
-  assert.equal(counts.wall, 7, 'the corner beside the side gate stands'); assert.equal(counts.gates, 3); assert.equal(counts.pools, 1); assert.equal(counts.cars, 2);
+  assert.equal(counts.wall, 8, 'the corner beside the side gate stands'); assert.equal(counts.gates, 3); assert.equal(counts.pools, 1); assert.equal(counts.cars, 2);
   assert.match(siteNote(counts), /للتوضيح فقط/);
   assert.equal(siteNote(siteCounts(siteBandLayout({w: 20, d: 25}))), '', 'a bare plot draws nothing and says nothing');
 });
@@ -135,7 +159,7 @@ check('the plan at grade takes in the plot, its wall, gates, pool, parking and g
     'data-site-kind="pool" data-site-id="pool" data-width-m="9" data-depth-m="5.7"', 'الأرض 25 م', 'الأرض 36 م', 'موقفان',
     'القياس العام: حدود الأرض', 'السيارات والأشجار في المخطط للتوضيح فقط.', 'والمتقطع البني في السور بوابة']) assert.ok(svg.includes(token), token);
   const count = kind => (svg.match(new RegExp(`data-site-kind="${kind}"`, 'g')) || []).length;
-  assert.equal(count('boundary_wall'), 7); assert.equal(count('gate'), 3); assert.equal(count('car'), 2); assert.equal(count('pool'), 1);
+  assert.equal(count('boundary_wall'), 8); assert.equal(count('gate'), 3); assert.equal(count('street_door'), 1); assert.equal(count('car'), 2); assert.equal(count('pool'), 1);
   assert.match(svg, /الأرض 25 × 36 م · سور و3 بوابات · مسبح 9 × 5\.7 م · موقفان/);
   // the building keeps its own measure; the pool on the court floor is drawn over the court's fill
   assert.match(svg, /data-width-m="23" data-depth-m="35.4"/);

@@ -74,6 +74,16 @@ async function run(browser,size){
  await page.waitForFunction(()=>window.ACS?.guestWorkspace&&document.getElementById('acsGuestBanner')?.dataset.recovery==='complete',null,{timeout:60000});
  await G.leaveLanding(page);
  await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_sample?.kind==='villa'&&document.getElementById('status')?.textContent==='فيلا تجريبية');
+ // So does the villa as it was before its driver's room opened to the street (owner 2026-12-25).
+ const outside=()=>page.evaluate(()=>window.ACS.exportModel().floors.level_0.rooms.find(r=>r.id==='level_0_driver_way').doors.find(d=>d.to==='outside').edge);
+ await page.evaluate(()=>window.ACS.setModel(window.ACS.sampleCopy('villa',true)));
+ assert.equal(await outside(),'E');
+ assert.equal((await page.evaluate(()=>window.ACS.persistence.save('VILLA_BEFORE_TEST'))).ok,true);
+ await page.reload();
+ await page.waitForFunction(()=>window.ACS?.guestWorkspace&&document.getElementById('acsGuestBanner')?.dataset.recovery==='complete',null,{timeout:60000});
+ await G.leaveLanding(page);
+ await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_sample?.kind==='villa'&&document.getElementById('status')?.textContent==='فيلا تجريبية');
+ assert.equal(await outside(),'S',size.name+': an untouched example saved before the change opens as it is today');
  // The apartment's own link keeps the apartment.
  const example=await context.newPage();example.on('pageerror',e=>errors.push(e.message));
  await example.goto(ORIGIN+'/?guest=1&example=apartment-20x25');
