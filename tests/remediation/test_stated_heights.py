@@ -64,6 +64,24 @@ class StatedHeights(unittest.TestCase):
             self.assertTrue(all(b[4] - b[1] <= design.slab + 1e-9 for b in boxes(model, "L0", "slab")), "no base")
             self.assertLess(max(b[4] for b in boxes(model, "SITE", "paving")), 0)
 
+    def test_a_basements_parking_hall_is_a_room(self):
+        """25 Dec 2026, a hotel: its section showed soil where 30 cars stand."""
+        hall = {"id": "p", "name": "مواقف", "role": "parking", "rect": [6, 4, 20, 14], "doors": [], "windows": []}
+        building = dict(warehouse(), parapet_h=1.0)
+        building["levels"].append({"id": "B1", "index": -1, "name": "القبو", "template": "b"})
+        building["floors"]["b"] = {"rooms": [hall]}
+        building["floors"]["g"]["rooms"].append(dict(hall, id="yard", rect=[31, 5, 6, 10]))
+        design = K.Design(building)
+        below, ground = (design.floor(next(l for l in design.levels if l["index"] == i)) for i in (-1, 0))
+        self.assertEqual([r["id"] for r in below.inside], ["p"])
+        self.assertTrue(all(w["ext"] and w["h"] for w in below.walls))
+        self.assertNotIn("yard", [r["id"] for r in ground.inside], "a stall at grade stays in the open")
+        model = K.build_model(design)
+        self.assertTrue([b for b in model.boxes if b[0] == "B1" and b[6] - b[3] > 3], "its walls stand")
+        for material in ("roof", "parapet"):           # the yard covers what lies beyond the building
+            self.assertTrue(all(b[1] > 1 for b in boxes(model, "ROOF", material)), material)
+        self.assertTrue(boxes(model, "ROOF", "parapet"), "the building's own roof keeps its parapet")
+
     def test_a_raised_floor_stands_on_its_base_and_is_reached(self):
         design = K.Design(warehouse(-1.2))
         model = K.build_model(design)

@@ -110,7 +110,7 @@ check('a brief whose words do not settle the type is asked about, never read as 
 
 check('the trial is said above the brief before the owner writes', () => {
   const textTrial=trialNote({designer_daily_limit:2,designer_text_provider:'openai'});
-  assert.match(textTrial,/يستغرق عادةً من 3 إلى 8 دقائق، ويستمر إذا غادرت الصفحة\. يمكنك متابعة تقدّمه/);
+  assert.match(textTrial,/يستغرق عادةً من 3 إلى 11 دقيقة، ويستمر إذا غادرت الصفحة\. يمكنك متابعة تقدّمه/);
   assert.doesNotMatch(textTrial,/37 دقيقة/);
   assert.equal(trialNote({designer_daily_limit: 2}), 'مجاني في الفترة التجريبية: تصميمان كاملان لكل حساب. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها. يستغرق عادةً من 20 إلى 37 دقيقة ويستمر إن غادرت الصفحة: إن بقي التبويب مفتوحًا صار عنوانه «✓ اكتملت المهمة» عند الانتهاء، وإلا تجد التصميم في مشروعك عند عودتك.');
   assert.equal(trialNote({designer_unlimited: true}), 'مجاني في الفترة التجريبية. يستغرق عادةً من 20 إلى 37 دقيقة ويستمر إن غادرت الصفحة: إن بقي التبويب مفتوحًا صار عنوانه «✓ اكتملت المهمة» عند الانتهاء، وإلا تجد التصميم في مشروعك عند عودتك.');

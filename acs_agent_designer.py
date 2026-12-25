@@ -678,7 +678,10 @@ script that builds building.json, report.md, program.json, checks.json alike).
 meta.room_sizes lists every room whose size the owner stated, one entry per
 room; "proposed" is null when the stated size is kept.
 x runs west to east, z runs north to south; rect is the room's north-west corner
-plus its width (x) and depth (z). Rooms of a floor never overlap. A room taller
+plus its width (x) and depth (z). Rooms of a floor never overlap. An outer wall is
+centred on its rooms' edges and a setback ends at the wall's outer face: the outermost
+rects start half a wall inside the setback line (3.10 for a 3 m setback, 0.20 m walls),
+unless the brief states the building's own size. A room taller
 than the others (a production or storage hall beside offices on two storeys, a
 double-height lobby) states its own "wall_h" in metres and nothing is planned over
 it on the storeys it rises through. The ground floor is level +0.00. When it stands

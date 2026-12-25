@@ -332,14 +332,24 @@ class Region:
         return loops
 
 
+def _parking(room):
+    """A parking hall: open air at grade, a room with walls and a ceiling in a basement."""
+    return str(room.get("role") or "").strip().lower().replace("-", "_").replace(" ", "_") in ("parking", "parking_hall")
+
+
+def _under_yard(d, level, top):
+    """A basement's ceiling under the yard, or level with the ground floor: no roof, no parapet."""
+    return level["index"] < 0 and top <= max(d.ground, 0.0) + 0.05
+
+
 # ── the building as it is drawn ──────────────────────────────────────────────
 class Floor:
     """One floor template: its walls, openings and outlines."""
 
-    def __init__(self, design, rooms):
+    def __init__(self, design, rooms, below=False):
         self.d = design
         self.rooms = [r for r in rooms if isinstance(r, dict) and _rect(r)]
-        self.open_air = {id(r) for r in self.rooms if RF._open_air(r)}
+        self.open_air = {id(r) for r in self.rooms if RF._open_air(r) and not (below and _parking(r))}
         self.inside = [r for r in self.rooms if id(r) not in self.open_air]
         self.clear = RF.clear_sizes(design.b, self.rooms)
         self._walls()
@@ -539,7 +549,7 @@ class Design:
                 continue
             self.levels.append({"id": str(level.get("id") or template), "index": index, "name": name,
                                 "template": template, "elev": elevation, "node": node})
-            self._floors[template] = Floor(self, rooms)
+            self._floors[template] = Floor(self, rooms, below=index < 0)
         self.levels = [l for l in self.levels if self._floors[l["template"]].rooms]
         if not self.levels:
             raise DrawingError("building.json has no room with a rect to draw")
@@ -1950,7 +1960,7 @@ def section_sheet(design, cut, number):
             ends = {round(e, 2) for span in over for e in span}
             for u0, u1 in spans:
                 sheet.box(u0, height, u1, height + d.slab, fill="#9a9a9a", edge=INK, lw=0.18, z=3)
-                if d.parapet > 0:
+                if d.parapet > 0 and not _under_yard(d, level, height + d.slab):
                     for edge, inner in ((u0, u0 + t), (u1, u1 - t)):
                         if not any(abs(edge - e) < t + 0.02 for e in ends):
                             sheet.box(min(edge, inner), height + d.slab, max(edge, inner), height + d.slab + d.parapet,
@@ -2192,6 +2202,8 @@ def build_model(design, camera_rooms=()):
         for height, rooms in sorted(heights.items()):
             region = Region(floor.footprint(t / 2, rooms), over)
             y0 = elev + height
+            if _under_yard(d, level, y0 + d.slab):
+                continue
             for x0, z0, x1, z1 in region.boxes():
                 model.box("ROOF", "roof", x0, y0, z0, x1, y0 + d.slab, z1)
             if d.parapet <= 0:
