@@ -66,7 +66,7 @@
 
 > **CSP remediation pass (F-30).** **KI-13 is now CLOSED** and **KI-22** was
 > found and closed with it. Both are proved by
-> tests/remediation/test_csp_style_architecture.js — 64 assertions in real
+> tests/remediation/test_csp_style_architecture.js — 56 assertions in real
 > Chromium under the production policy read from `netlify.toml` and served as a
 > genuine response header: zero style violations across boot, login, model load,
 > the workspace, all five panels and a composed A3 documentation sheet, with the
@@ -2771,13 +2771,13 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **65,840 B** |
-| first-party JavaScript, all modules | **5,162,151 B in 122 modules** |
-| account/sign-in entry (static modules + boot) | **1,507,838 B** |
-|   of which core modules | **1,399,285 B in 47 modules** |
-| additional when the local guest studio is entered | **2,843,536 B in 56 modules** |
-| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **664,848 B in 16 modules** |
-| optional panels, after local studio entry | **492,331 B in 6 modules** |
-| share of first-party JS deferred from account entry | **70.8 %** |
+| first-party JavaScript, all modules | **5,180,498 B in 125 modules** |
+| account/sign-in entry (static modules + boot) | **1,523,200 B** |
+|   of which core modules | **1,412,602 B in 50 modules** |
+| additional when the local guest studio is entered | **2,842,951 B in 56 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **666,474 B in 16 modules** |
+| optional panels, after local studio entry | **493,795 B in 6 modules** |
+| share of first-party JS deferred from account entry | **70.6 %** |
 | largest single module | **307,007 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:

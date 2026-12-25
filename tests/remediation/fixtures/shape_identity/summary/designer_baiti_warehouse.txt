@@ -20,24 +20,24 @@ L0-A-WALL LINE × 348 | x 9.90..70.10 y -58.10..-17.90 | mean 53.53 -47.92
 L0-C-PROP LINE × 8 | x 0.00..80.00 y -100.00..0.00 | mean 40.00 -50.00
 == gltf
 DOOR F0 × 25 | x 10.00..70.00 y 1.05..1.50 z 18.00..58.00 | mean 49.89 1.16 45.37
-FLOOR F0 × 65 | x 10.00..70.00 y -0.07..0.06 z 18.00..58.90 | mean 43.08 0.00 41.13
+FLOOR F0 × 74 | x 10.00..70.00 y -0.07..0.06 z 18.00..58.90 | mean 43.88 -0.01 40.75
 SAFETY F0 × 8 | x 12.38..57.62 y 0.55..0.55 z 58.12..58.12 | mean 34.75 0.55 58.12
 SITE GROUND × 1 | x 40.00..40.00 y -0.12..-0.12 z 50.00..50.00 | mean 40.00 -0.12 50.00
 SITE green × 4 | x 14.00..56.00 y -0.08..-0.08 z 58.02..58.02 | mean 34.75 -0.08 58.02
 SITE paving × 8 | x 60.05..78.15 y -0.09..-0.09 z 91.25..91.25 | mean 68.88 -0.09 91.25
 WALL F0 × 137 | x 10.00..70.00 y 0.45..7.50 z 18.00..58.00 | mean 55.25 3.21 49.06
 WINDOW F0 × 5 | x 60.00..66.60 y 1.60..2.30 z 48.00..58.00 | mean 63.26 1.76 52.40
-corners: DOOR F0 600 · FLOOR F0 1560 · SAFETY F0 192 · SITE GROUND 24 · SITE green 96 · SITE paving 192 · WALL F0 3288 · WINDOW F0 120
+corners: DOOR F0 600 · FLOOR F0 1776 · SAFETY F0 192 · SITE GROUND 24 · SITE green 96 · SITE paving 192 · WALL F0 3288 · WINDOW F0 120
 == ifc
 IFCBUILDING × 1 | x 0.00..0.00 y 0.00..0.00 z 0.00..0.00 | mean 0.00 0.00 0.00
 IFCBUILDINGSTOREY × 1 | x 0.00..0.00 y 0.00..0.00 z 0.00..0.00 | mean 0.00 0.00 0.00
-IFCDOOR × 25 | x 10.00..70.00 y -58.00..-18.00 z 0.00..0.00 | mean 49.42 -45.13 0.00
+IFCDOOR × 25 | x 10.00..70.00 y -58.00..-18.00 z 0.00..0.00 | mean 49.67 -45.35 0.00
 IFCDOOR shape × 25 | x 0.45..1.50 y 0.00..0.00 z 0.00..0.00 | mean 0.72 0.00 0.00
 IFCOPENINGELEMENT × 30 | x 10.00..70.00 y -58.00..-18.00 z 0.00..2.00 | mean 51.62 -46.30 0.20
 IFCOPENINGELEMENT shape × 30 | x 0.30..1.50 y 0.00..0.00 z 0.00..0.00 | mean 0.75 0.00 0.00
 IFCSITE × 1 | x 0.00..0.00 y 0.00..0.00 z 0.00..0.00 | mean 0.00 0.00 0.00
 IFCSLAB × 1 | x 0.00..0.00 y 0.00..0.00 z 0.00..0.00 | mean 0.00 0.00 0.00
-IFCSLAB shape × 5 | x 0.00..70.00 y -58.00..0.00 z -0.15..0.00 | mean 32.00 -30.40 -0.03
+IFCSLAB shape × 5 | x 0.00..70.10 y -58.10..0.00 z -0.15..0.00 | mean 32.00 -30.40 -0.03
 IFCSPACE × 20 | x 10.00..67.60 y -56.00..-18.00 z 0.00..0.00 | mean 45.41 -43.05 0.00
 IFCSPACE shape × 20 | x 0.90..30.00 y -11.00..-0.75 z 0.00..0.00 | mean 6.85 -3.92 0.00
 IFCWALL × 25 | x 9.90..70.00 y -58.00..-17.90 z 0.00..3.00 | mean 46.78 -47.09 0.60
@@ -50,8 +50,8 @@ FLOOR_L0 A-ANNO-DIMS LINE × 12 | x 8.45..70.10 y -59.55..-17.90 | mean 24.30 -4
 FLOOR_L0 A-ANNO-DIMS TEXT × 23 | x 8.40..68.80 y -59.75..-20.63 | mean 49.29 -48.19
 FLOOR_L0 A-ANNO-TEXT TEXT × 3 | x 10.00..10.00 y -62.10..-60.60 | mean 10.00 -61.40
 FLOOR_L0 A-AREA-IDEN TEXT × 40 | x 17.00..68.80 y -57.19..-19.73 | mean 52.26 -46.95
-FLOOR_L0 A-DOOR ARC × 24 | x 10.00..70.00 y -56.50..-18.00 | mean 49.80 -43.82
-FLOOR_L0 A-DOOR LINE × 156 | x 8.80..71.20 y -58.10..-16.80 | mean 49.11 -45.50
+FLOOR_L0 A-DOOR ARC × 24 | x 9.90..70.10 y -56.50..-17.90 | mean 49.97 -43.88
+FLOOR_L0 A-DOOR LINE × 156 | x 8.70..71.30 y -58.10..-16.70 | mean 49.15 -45.56
 FLOOR_L0 A-GLAZ LINE × 30 | x 59.90..66.90 y -58.10..-47.90 | mean 63.26 -52.40
 FLOOR_L0 A-WALL LWPOLYLINE × 200 | x 9.90..70.10 y -58.10..-17.90 | mean 51.94 -48.02
 SITE A-ANNO-DIMS LINE × 12 | x -1.35..80.00 y -101.35..0.00 | mean 19.40 -75.60
@@ -64,23 +64,24 @@ SITE A-WALL LWPOLYLINE × 80 | x 9.90..70.10 y -58.10..-17.90 | mean 52.26 -46.9
 L0_door × 1 | x 40.00..40.00 y 1.19..1.19 z 36.62..36.62 | mean 40.00 1.19 36.62
 L0_glass × 1 | x 63.44..63.44 y 1.75..1.75 z 53.00..53.00 | mean 63.44 1.75 53.00
 L0_roller × 1 | x 35.00..35.00 y 2.81..2.81 z 58.00..58.00 | mean 35.00 2.81 58.00
-L0_slab × 1 | x 40.00..40.00 y -0.10..-0.10 z 38.00..38.00 | mean 40.00 -0.10 38.00
+L0_slab × 1 | x 40.00..40.00 y -0.07..-0.07 z 38.00..38.00 | mean 40.00 -0.07 38.00
 L0_wall_ext × 1 | x 40.00..40.00 y 6.00..6.00 z 38.00..38.00 | mean 40.00 6.00 38.00
 L0_wall_int × 1 | x 50.00..50.00 y 6.00..6.00 z 53.00..53.00 | mean 50.00 6.00 53.00
-ROOF_roof × 1 | x 40.00..40.00 y 7.60..7.60 z 38.00..38.00 | mean 40.00 7.60 38.00
+ROOF_parapet × 1 | x 40.00..40.00 y 8.10..8.10 z 38.00..38.00 | mean 40.00 8.10 38.00
+ROOF_roof × 1 | x 40.00..40.00 y 7.57..7.57 z 38.00..38.00 | mean 40.00 7.57 38.00
 SITE_asphalt × 1 | x 69.40..69.40 y -0.12..-0.12 z 91.25..91.25 | mean 69.40 -0.12 91.25
 SITE_ground × 1 | x 40.00..40.00 y -0.30..-0.30 z 50.00..50.00 | mean 40.00 -0.30 50.00
 SITE_paving × 1 | x 35.00..35.00 y -0.11..-0.11 z 58.02..58.02 | mean 35.00 -0.11 58.02
-corners: L0_door 576 · L0_glass 120 · L0_roller 96 · L0_slab 24 · L0_wall_ext 1008 · L0_wall_int 1032 · ROOF_roof 120 · SITE_asphalt 192 · SITE_ground 24 · SITE_paving 96
+corners: L0_door 576 · L0_glass 120 · L0_roller 96 · L0_slab 24 · L0_wall_ext 1008 · L0_wall_int 1032 · ROOF_parapet 312 · ROOF_roof 192 · SITE_asphalt 192 · SITE_ground 24 · SITE_paving 96
 == kit_sheets
 sheet «مخطط الموقع العام»
   lines × 63 | x 0.00..410.00 y 0.00..287.00 | mean 142.71 90.77
   shapes × 149 | x 0.00..410.00 y 0.00..287.00 | mean 231.12 141.72
-  texts × 30 | x 88.10..406.50 y 13.40..281.50 | mean 296.89 141.64
+  texts × 31 | x 88.10..406.50 y 13.40..281.50 | mean 300.43 144.04
 sheet «مخطط الدور الأرضي»
-  lines × 501 | x 0.00..410.00 y 0.00..287.00 | mean 208.42 114.60
+  lines × 501 | x 0.00..410.00 y 0.00..287.00 | mean 208.25 113.95
   shapes × 414 | x 0.00..410.00 y 0.00..287.00 | mean 233.24 127.90
-  texts × 93 | x 42.10..406.50 y 13.40..281.50 | mean 262.39 138.99
+  texts × 93 | x 42.10..406.50 y 13.40..281.50 | mean 262.37 138.84
   door leaf at 137.40 103.50 | opens right | shuts down
   door leaf at 137.40 77.50 | opens right | shuts up
   door leaf at 137.40 83.50 | opens right | shuts down
@@ -88,15 +89,15 @@ sheet «مخطط الدور الأرضي»
   door leaf at 142.00 110.10 | opens down | shuts right
   door leaf at 148.00 110.10 | opens down | shuts left
   door leaf at 174.60 230.90 | opens up | shuts right
-  door leaf at 263.20 88.90 | opens up | shuts right
   door leaf at 263.20 94.90 | opens up | shuts right
+  door leaf at 266.80 88.10 | opens down | shuts left
   door leaf at 275.40 230.90 | opens up | shuts left
-  door leaf at 277.60 88.90 | opens up | shuts left
+  door leaf at 277.60 88.10 | opens down | shuts left
   door leaf at 278.40 94.90 | opens up | shuts right
-  door leaf at 285.20 88.90 | opens up | shuts left
-  door leaf at 287.80 89.50 | opens right | shuts up
+  door leaf at 285.20 88.10 | opens down | shuts left
+  door leaf at 287.00 93.50 | opens left | shuts down
   door leaf at 290.20 110.10 | opens down | shuts right
-  door leaf at 290.20 88.90 | opens up | shuts right
+  door leaf at 290.20 88.10 | opens down | shuts right
   door leaf at 296.60 102.90 | opens left | shuts down
   door leaf at 296.60 76.50 | opens left | shuts down
   door leaf at 297.40 120.90 | opens right | shuts down
@@ -106,13 +107,13 @@ sheet «مخطط الدور الأرضي»
   door leaf at 56.60 224.90 | opens left | shuts down
   door leaf at 78.60 230.90 | opens up | shuts right
 sheet «مقطع أ-أ»
-  lines × 43 | x 0.00..410.00 y 0.00..287.00 | mean 168.03 98.32
-  shapes × 76 | x 0.00..410.00 y 0.00..287.00 | mean 171.36 134.45
-  texts × 25 | x 64.00..406.50 y 13.40..281.50 | mean 279.30 170.64
+  lines × 43 | x 0.00..410.00 y 0.00..287.00 | mean 168.03 97.73
+  shapes × 86 | x 0.00..410.00 y 0.00..287.00 | mean 172.24 137.90
+  texts × 27 | x 64.00..406.50 y 13.40..281.50 | mean 288.72 173.01
 sheet «مقطع ب-ب»
-  lines × 43 | x 0.00..410.00 y 0.00..287.00 | mean 168.73 97.96
-  shapes × 81 | x 0.00..410.00 y 0.00..287.00 | mean 185.93 140.21
-  texts × 28 | x 59.00..406.50 y 13.40..281.50 | mean 264.36 167.68
+  lines × 43 | x 0.00..410.00 y 0.00..287.00 | mean 168.73 97.08
+  shapes × 91 | x 0.00..410.00 y 0.00..287.00 | mean 185.16 143.69
+  texts × 30 | x 59.00..406.50 y 13.40..281.50 | mean 273.84 169.53
 == pdf
 page 0 0 2383.94 1683.78
 == report

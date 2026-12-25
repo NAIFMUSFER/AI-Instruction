@@ -326,12 +326,14 @@ def built_rooms(rooms, level_index=None, above=(), industrial=False):
 
 def outer_area(rooms, walled, half):
     """The plan area of ``rooms`` to the outer faces of their walls, m²: each rectangle grown
-    by half a wall (``half``) on the edges ``walled[id(room)]`` names, overlaps counted once."""
+    by half a wall (``half``) on the edges ``walled[id(room)]`` names, overlaps counted once.
+    To the millionth: an area such as 204.665 is then one number on every machine, and is not
+    printed 204.66 by one Python and 204.67 by the next (their sums differ in the last bit)."""
     grown = []
     for room in rooms:
         (x, z, w, d), on = _plan_rect(room), {e: half if e in walled.get(id(room), ()) else 0.0 for e in EDGES}
         grown.append([x - on["W"], z - on["N"], w + on["W"] + on["E"], d + on["N"] + on["S"]])
-    return sum(r[2] * r[3] for r in rectangle_union(grown))
+    return round(math.fsum(r[2] * r[3] for r in rectangle_union(grown)), 6)
 
 
 def rectangle_union(rects):

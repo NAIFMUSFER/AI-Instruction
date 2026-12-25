@@ -103,17 +103,6 @@ class TheWayOn(unittest.TestCase):
         self.assertEqual(job("generate", "PLAN_DETAIL_INCOMPLETE", checkpoint={"stage": "layout"})["way"], "resume")
         self.assertNotIn("way", HTTP._job_view({"id": "1", "state": "RUNNING", "error_code": None})["job"])
 
-    def test_the_page_words_every_way_and_keeps_no_table_of_codes_of_its_own(self):
-        from acs_failure_words import WAYS
-        page = (ROOT / "public/app/ui/failure-words.mjs").read_text(encoding="utf-8")
-        table = page[page.index("const WAY_ON="):page.index("};", page.index("const WAY_ON="))]
-        for way in set(WAYS) - {"resume", "shorter"}:
-            self.assertEqual(len(re.findall(r"\b%s:" % way, table)), 3, way)       # an edit, a plan reading, the rest
-        workspace = (ROOT / "public/app/ui/connected-workspace.mjs").read_text(encoding="utf-8")
-        for copy in ("ACS_UPSTREAM_", "DESIGNER_PROVIDER_", "PROVIDER_STOPS", "EDIT_RETRY_CODES"):
-            self.assertNotIn(copy, workspace, copy)
-            self.assertNotIn(copy, page, copy)
-
     def test_one_place_asks_the_tables(self):
         """A copy of the chain in the job route or in the design's card fails here."""
         for name in ("acs_workspace_http.py", "acs_designer_workspace.py"):
@@ -127,13 +116,32 @@ class ThePageSaysIt(unittest.TestCase):
     """The page's own words (failure-words.mjs), run on the server's own answers."""
 
     def cards(self, jobs, state):
-        script = ("import * as W from %s;let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const {jobs,state}=JSON.parse(s);"
-                  "console.log(JSON.stringify(jobs.map(j=>[W.failureReason(j),W.failureNext(j,state),W.retryLabel(j,state)])));});"
-                  % json.dumps((ROOT / "public/app/ui/failure-words.mjs").as_uri()))
+        script = ("import * as W from './public/app/ui/failure-words.mjs';let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const {jobs,state}=JSON.parse(s);"
+                  "console.log(JSON.stringify(jobs.map(j=>[W.failureReason(j),W.failureNext(j,state),W.retryLabel(j,state)])));});")
         done = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps({"jobs": jobs, "state": state}),
                               capture_output=True, text=True, timeout=60, cwd=str(ROOT))
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
+
+    def test_the_page_words_every_way_for_what_was_asked(self):
+        from acs_failure_words import WAYS
+        ways = sorted(set(WAYS) - {"resume", "shorter"})
+        for kind in ("chat_edit", "read_plan", "generate"):
+            told = {way: on for way, (_, on, _) in zip(ways, self.cards(
+                [job(kind, "ACS_TIMEOUT") | {"kind": kind, "way": way, "can_resume": False} for way in ways], {"head": "R1"}))}
+            if kind == "read_plan":     # it is read again as it is: his words are not at fault
+                self.assertEqual(told.pop("edit"), told["again"])
+            self.assertEqual(len(set(told.values())), len(told), (kind, told))
+
+    def test_the_page_keeps_no_table_of_codes_of_its_own(self):
+        """A code the page has never seen is worded as the known ones are: by the server's answer."""
+        asked = [job(kind, code) | {"kind": kind} for kind in ("generate", "chat_edit", "read_plan", "design")
+                 for code in sorted(OURS | set(upstream_codes()))]
+        state = {"head": "R1", "designer_daily_limit": 2}
+        known, unseen = (self.cards(jobs, state) for jobs in (
+            asked, [j | {"error_code": "A_CODE_THE_PAGE_NEVER_SAW"} for j in asked]))
+        for j, one, other in zip(asked, known, unseen):
+            self.assertEqual(one, other, (j["kind"], j["error_code"]))
 
     def test_no_card_says_a_fault_of_ours_is_in_his_words(self):
         asked = [(kind, code) for kind in ("generate", "chat_edit", "read_plan", "design") for code in sorted(OURS)]
