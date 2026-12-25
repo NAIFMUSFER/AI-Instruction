@@ -12,6 +12,7 @@ import signal
 import threading
 import time
 import uuid
+import weakref
 
 import acs_api_errors as E
 from acs_generation_job import CAPACITY as JOB_CAPACITY
@@ -223,7 +224,8 @@ def _needs_large_input(scope, maximum):
 # numbers are far above what a member's own use reaches: opening the approved 3D is two
 # exports, a download one.
 ACTOR_HOURLY = {"file": (120, "تنزيل ملفات التصميم"), "export": (150, "تجهيز الملفات والمجسّمات"),
-                "upload": (30, "رفع المخططات"), "edit": (300, "التعديلات المباشرة")}
+                "upload": (30, "رفع المخططات"), "edit": (300, "التعديلات المباشرة"),
+                "words": (120, "قراءة الأوصاف والطلبات المكتوبة")}
 _ACTOR_WINDOWS = RL.MemoryBackend(max_keys=20000)
 
 
@@ -234,6 +236,33 @@ def _actor_hour(actor_id, kind, now=None):
     if not allowed:
         raise E.AcsApiError(E.ACS_RATE_LIMITED, "بلغت حد %s في هذه الساعة. أعِد المحاولة بعد %s."
                             % (words, RL.wait_text(wait)), retryable=True, retry_after=int(wait))
+
+
+READ_WORDS_S = 30.0
+READ_BUSY = "الخادم مشغول بقراءة أوصاف أخرى. لم يبدأ طلبك ولم يُحتسب عليك شيء. أعِد المحاولة بعد قليل."
+READ_LONG = ("تأخرت قراءة وصفك أكثر من المتاح، فلم يبدأ طلبك ولم يُحتسب عليك شيء. اكتبه في أسطر وجمل قصيرة، "
+             "أو اختصره، ثم أعِد المحاولة.")
+_reading = weakref.WeakValueDictionary()    # one reading at a time an account: the other worker stays free
+
+
+async def _read_words(store, project_id, actor_id, command):
+    """(the project, the command read and checked): the one way a command with the customer's own
+    words is read. Whose project it is comes first, then the account's hourly count, and the reading
+    itself runs in the worker pool, never on this server's one event loop (audit 25-12)."""
+    before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
+    _actor_hour(actor_id, "words")
+    import acs_cpu_pool as CPU
+    turn = _reading.setdefault(actor_id, asyncio.Lock())
+    try:
+        async with turn:
+            read = await CPU.run("read_words", args=(command,), timeout_s=READ_WORDS_S)
+    except CPU.PoolSaturated:
+        raise PlanError("GENERATION_BUSY", READ_BUSY) from None
+    except CPU.PoolTimeout:
+        raise PlanError("DESCRIPTION_TOO_LONG", READ_LONG) from None
+    if "error" in read:
+        raise PlanError(read["error"]["code"], read["error"]["message"])
+    return before, read
 
 
 # An export runs in one of the generation runner's workers (acs_generation_job,
@@ -1782,7 +1811,8 @@ class WorkspaceMiddleware:
 
     async def _start(self, scope, store, project_id, actor_id, command):
         reading = command.get("action") == "read_brief"
-        command = BRIEF.read_command(command) if reading else SERVICE.job_command(command)
+        before, read = await _read_words(store, project_id, actor_id, command)
+        command = read["command"]
         job_id = _id(command.get("job_id"))
         fingerprint = digest(command)
         prior = await asyncio.to_thread(_read_job, store, project_id, job_id)
@@ -1793,8 +1823,6 @@ class WorkspaceMiddleware:
         _refuse_while_draining()      # D4-05: a deploy is stopping this process
         # Its worker runs with this token: before any row, quota or provider call.
         _job_token_check(scope)
-        # Membership is proven by this read, before any reservation below.
-        before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
         if not reading and before.head != command.get("expected_head"):
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التوليد.")
         if not reading:
@@ -1802,7 +1830,7 @@ class WorkspaceMiddleware:
                                     tester_edits=(command.get("action") == "chat_edit" or
                                                   await asyncio.to_thread(_unlimited_tester, store, actor_id)))
         if command.get("action") == "chat_edit":
-            SERVICE.refuse_closed_head(before)     # FB-01: before any row, quota or paid call
+            await asyncio.to_thread(SERVICE.refuse_closed_head, before)     # FB-01: before any row, quota or paid call
         return await self._admit_once(store, project_id, actor_id, command, job_id, fingerprint, design=False)
 
     async def _admit_once(self, store, project_id, actor_id, command, job_id, fingerprint, *, design, scope=None):
@@ -1860,7 +1888,8 @@ class WorkspaceMiddleware:
         the row's checkpoint; polls of the job advance it (acs_designer_workspace)."""
         if not DESIGNER.enabled(actor_id):
             raise PlanError("DESIGNER_NOT_ENABLED", DESIGNER.message("DESIGNER_NOT_ENABLED"))
-        command = DESIGNER.design_command(command)
+        before, read = await _read_words(store, project_id, actor_id, command)
+        command = read["command"]
         job_id = _id(command.get("job_id"))
         fingerprint = digest(dict(command, action="design"))
         prior = await asyncio.to_thread(_read_job, store, project_id, job_id)
@@ -1869,7 +1898,6 @@ class WorkspaceMiddleware:
                 raise PlanError("STALE_REVISION", "معرّف المهمة مستخدم لطلب مختلف؛ لم يبدأ تصميم آخر.")
             return await _current_job_view(store, project_id, actor_id, prior)
         _refuse_while_draining()      # D4-05: a deploy is stopping this process
-        before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
         if before.head != command.get("expected_head"):
             raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التصميم.")
         await asyncio.to_thread(SERVICE.ensure_history_capacity, before,
@@ -2224,11 +2252,8 @@ class WorkspaceMiddleware:
                 # confirmation before the start (round 5, 2026-12-07). No job, no provider request.
                 if not DESIGNER.enabled(actor_id):
                     raise PlanError("DESIGNER_NOT_ENABLED", DESIGNER.message("DESIGNER_NOT_ENABLED"))
-                doubts = []
-                rows = DESIGNER.held_rows(command, doubts)
-                await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
-                result = {"ok": True, "rows": rows,
-                          **({"doubts": [text for _, text in doubts]} if doubts else {})}
+                _, read = await _read_words(store, project_id, actor_id, command)
+                result = {"ok": True, "rows": read["rows"], **({"doubts": read["doubts"]} if read["doubts"] else {})}
             elif action in {"designer_files", "designer_file", "designer_booklet"}:
                 SERVICE.checked_command(command, {"job_id", "file_id"} if action == "designer_file" else {"job_id"})
                 await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)

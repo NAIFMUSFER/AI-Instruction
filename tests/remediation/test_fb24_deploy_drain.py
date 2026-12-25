@@ -50,6 +50,7 @@ import acs_generation_job as JOBS  # noqa: E402
 import acs_plan_http as HTTP  # noqa: E402
 import acs_supabase_plan_store as STORE  # noqa: E402
 import acs_workspace_http as H  # noqa: E402
+from lib_loop_probe import work_here  # noqa: E402
 from test_connected_workspace import ACTOR, PROJECT, command, model  # noqa: E402
 from test_workspace_job_lifecycle import (JOB, OTHER, Allow, Harness, JobsTable, Workspace,  # noqa: E402
                                           authorize, call)
@@ -140,7 +141,7 @@ class NewJobsAreRefused(Drained):
     async def test_a_design_start_is_refused_too(self):
         self.workspace.head = None
         patches = [patch.object(H.DESIGNER, "enabled", lambda a: True),
-                   patch.object(H.DESIGNER, "design_command", lambda c: c),
+                   work_here(), patch.object(H.DESIGNER, "design_command", lambda c: c),
                    patch.object(H.DESIGNER, "begin", lambda *a, **k: self.fail("a design session opened"))]
         for p in patches:
             p.start()
@@ -153,15 +154,15 @@ class NewJobsAreRefused(Drained):
     async def test_a_drain_that_begins_during_admission_releases_the_hold_it_took(self):
         # SIGTERM between the first check and the count: the second check refuses it,
         # and the money held for it meanwhile is released (nothing was sent).
-        reads = []
+        taken, reserve = [], H.SPEND.reserve
 
-        def workspace(*a):
-            reads.append(1)
+        def reserved(*a, **k):
+            taken.append(1)
             H.begin_drain("sigterm")
-            return self.workspace
-        with patch.object(H.SERVICE, "workspace", workspace):
+            return reserve(*a, **k)
+        with patch.object(H.SPEND, "reserve", reserved):
             self.assert_refused(*await call(self.middleware, command()))
-        self.assertEqual(reads, [1])
+        self.assertEqual(taken, [1])
         self.assertEqual(hold()["state"], "RELEASED")
         self.assertEqual((self.table.rows, self.limiter.calls, H.ACTIVE_PROJECTS), ({}, [], {}))
 
@@ -472,7 +473,7 @@ class DesignsGoOn(Drained):
     async def test_a_design_is_left_running_at_shutdown(self):
         self.workspace.head = None
         patches = [patch.object(H.DESIGNER, "enabled", lambda a: True),
-                   patch.object(H.DESIGNER, "design_command", lambda c: c),
+                   work_here(), patch.object(H.DESIGNER, "design_command", lambda c: c),
                    patch.object(H.DESIGNER, "plan_options", lambda c: None),
                    patch.object(H.DESIGNER, "unlimited", lambda a: False),
                    patch.object(H.DESIGNER, "designs_counted", lambda *a: 0),

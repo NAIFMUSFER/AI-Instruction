@@ -1321,6 +1321,30 @@ def job_command(command):
     return chat_command(command) if command.get("action") == "chat_edit" else generation_command(command)
 
 
+def read_words(command):
+    """CPU worker (acs_cpu_pool «read_words»): one command that carries the customer's own words,
+    read and checked. Its readers take a second or more of a long description, and the server has one
+    event loop: audit 25-12, one description of 20,000 characters kept every other customer waiting
+    14 seconds. {"command"} is the checked command, or {"rows", "doubts"} for the free listing;
+    a refusal comes back as data, {"error"}, since an exception does not cross the process."""
+    try:
+        action = command.get("action")
+        if action == "design_rows":
+            import acs_designer_workspace as DESIGNER
+            doubts = []
+            rows = DESIGNER.held_rows(command, doubts)
+            return {"rows": rows, "doubts": [text for _, text in doubts]}
+        if action == "design":
+            import acs_designer_workspace as DESIGNER
+            return {"command": DESIGNER.design_command(command)}
+        if action == "read_brief":
+            import acs_brief_reader as BRIEF
+            return {"command": BRIEF.read_command(command)}
+        return {"command": job_command(command)}
+    except PlanError as exc:
+        return {"error": {"code": exc.code, "message": str(exc)}}
+
+
 def budgeted_chat_candidate(building, notes, max_provider_calls):
     from acs_plan_chat_job import generate_chat_candidate
     from acs_provider_budget import limited

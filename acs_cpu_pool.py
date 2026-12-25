@@ -101,6 +101,8 @@ TARGETS = {
     "inspect_plan_source": ("acs_plan_sources", "inspect_upload"),
     # A DXF part's preview saved before its Arabic was shaped, drawn again when served.
     "redraw_plan_preview": ("acs_plan_sources", "redraw_preview"),
+    # A command that carries the customer's description or edit, read and checked (audit 25-12).
+    "read_words": ("acs_workspace_service", "read_words"),
     "validate_images": ("acs_upload_security", "validate_images"),
     "validate_image": ("acs_upload_security", "validate_image"),
     "validate_pdf": ("acs_upload_security", "validate_pdf"),

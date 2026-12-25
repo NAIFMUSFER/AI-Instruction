@@ -77,7 +77,9 @@ def normal(text):
         if _MARKS.match(ch):
             continue
         ch = ch.translate(_DIGITS)
-        if not ch:
+        # A blank after eight of the same is left out: a phrase reader tries every length of a gap
+        # at every place in it, so 20,000 spaces took 48 seconds (audit 25-12). No phrase needs more.
+        if not ch or ch.isspace() and out[-8:] == [ch] * 8:
             continue
         out.append(ch)
         where.append(i)
@@ -2035,7 +2037,9 @@ def _bathrooms(reader, level, groups):
     return total, bound or ("min" if open_ else None), start, end
 
 
-_AREA = re.compile(r"(?P<n>\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(?:م\s*(?:2|²)|م²|متر(?:ا)?\s+مربع(?:ا)?|m2|m²)(?![\w])")
+# Neither of these two looks for a number from inside one of more than 12 digits: a run of n digits
+# was scanned n times (10,000 digits took 10 seconds; audit 25-12). No size or area is that long.
+_AREA = re.compile(r"(?<!\d{12})(?P<n>\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(?:م\s*(?:2|²)|م²|متر(?:ا)?\s+مربع(?:ا)?|m2|m²)(?![\w])")
 _COORD = re.compile(r"[سص]\s*" + NUM + r"\s*[–—-]\s*" + NUM + r"\s*،?")
 _PRONOUN = re.compile(r"(?:مساحت(?:ه|ها))\s*(?:نحو|حوالي|تقريبا)?\s*$")
 _LEAD = re.compile(r"(?:\s|ب?مساح\S*|نحو|حوالي|تقريبا|اجمالي\S*)+$")
@@ -4395,8 +4399,8 @@ UNREAD_AREA_SHOWN = "لم نقرأ هذه المساحة آليًا؛ تصل إ�
 UNREAD_LISTED = 8
 _UD = r"[0-9\u0660-\u0669\u06f0-\u06f9]+(?:[.,\u066b][0-9\u0660-\u0669\u06f0-\u06f9]+)?"
 _UNREAD = re.compile(
-    r"(?P<size>" + _UD + r"\s*(?:م(?:تر)?\s*)?(?:[×xX*]|\s+في\s+)\s*" + _UD + r"(?:\s*م(?:تر)?(?![\w²]))?)"
-    r"|(?P<area>" + _UD + r"\s*(?:م²|م2|م\s*مربع|متر\s*مربع|مترمربع)(?!\w))")
+    r"(?<![0-9\u0660-\u0669\u06f0-\u06f9]{12})(?:(?P<size>" + _UD + r"\s*(?:م(?:تر)?\s*)?(?:[×xX*]|\s+في\s+)\s*" + _UD + r"(?:\s*م(?:تر)?(?![\w²]))?)"
+    r"|(?P<area>" + _UD + r"\s*(?:م²|م2|م\s*مربع|متر\s*مربع|مترمربع)(?!\w)))")
 _UNREAD_CLAUSE = re.compile(r"(?:[^،,.؛;:\n()]|(?<=\d)[.,](?=\d))+")
 _UNREAD_PLOT = re.compile(r"(?:^|\s)[وبفل]?(?:ال)?(?:ارض|قطع[ةه])(?:\s|$)")
 _UNREAD_WORDS = 4
