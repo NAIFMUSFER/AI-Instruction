@@ -209,6 +209,26 @@ class ClinicRampAndSteps(unittest.TestCase):
         self.assertTrue(verify_ifc_export(self.out / "a.ifc")["ok"])
         print("PASS C-2: the IFC carries two IfcRamp and the two flights of steps as IfcStair on the ground storey")
 
+    def test_a_ground_floor_above_the_site_does_not_lift_its_ramps_twice(self):
+        """The site states its heights itself: with the ground floor at +0.45 the ramp still
+        starts on the ground and ends where it is stated to, as the 3D draws it."""
+        import ifcopenshell
+        import ifcopenshell.geom
+        model = saved("clinic_v1")
+        model["levels"][0]["elevation"] = 0.45
+        settings = ifcopenshell.geom.settings()
+        settings.set("use-world-coords", True)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "a.ifc"
+            ws, rev = approved(model)
+            export_approved_ifc(ws, rev.id, path)
+            f = ifcopenshell.open(str(path))
+            self.assertEqual([round(s.Elevation, 3) for s in f.by_type("IfcBuildingStorey")][0], 0.45)
+            for element in [*f.by_type("IfcRamp"), *(s for s in f.by_type("IfcStair") if s.Name.startswith("درجات"))]:
+                heights = ifcopenshell.geom.create_shape(settings, element).geometry.verts[2::3]
+                self.assertAlmostEqual(min(heights), -0.45, places=3, msg=element.Name)
+                self.assertAlmostEqual(max(heights), 0.0, places=3, msg=element.Name)
+
     def test_the_emergency_exit_is_labelled_on_every_sheet(self):
         svg = ET.fromstring((self.out / "L0.svg").read_text(encoding="utf-8"))
         labels = [t for t in svg.iter(SVG + "text") if (t.text or "") == EXIT]

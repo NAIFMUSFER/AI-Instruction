@@ -1224,7 +1224,9 @@ class Writer:
             return
         placements = refs["storey_placements"]
         index = 0 if 0 in placements else min(placements)
-        parent = placements[index]
+        # Their heights are the site's own, so a ground floor above 0 is not added to them again.
+        parent = f.placement(placements[index], 0.0, 0.0, _q(0.0 - self.elevations[index])) \
+            if self.elevations[index] else placements[index]
         contained = refs["contained"].setdefault(index, [])
         guid, owner, s = refs["guid"], refs["owner"], B.step_string
         climb = {"E": (1.0, 0.0), "W": (-1.0, 0.0), "S": (0.0, 1.0), "N": (0.0, -1.0)}
