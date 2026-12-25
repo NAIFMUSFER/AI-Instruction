@@ -17,6 +17,7 @@ from pathlib import Path
 import re
 
 import acs_programs as P
+from acs_room_shape import EDGE_AR
 
 EPS = 0.0001
 OPPOSITE = {'N':'S','S':'N','E':'W','W':'E'}
@@ -1251,7 +1252,6 @@ def no_entrance(template,index,rooms):
     """NO_EXTERIOR_DOOR: nobody can come into the building. It names the room the door belongs to
     and the outside wall that takes it or, where the doors open onto a space walled all round,
     the wall of that space that takes a gate. Told once, for a building of any type."""
-    from acs_room_shape import EDGE_AR
     from acs_storey_names import floor_name,said_name
     name=lambda room:'«'+said_name(room)[:60]+'»'
     outside,storey=_walked_into(rooms),floor_name(index)
@@ -1282,7 +1282,6 @@ def shut_out(building):
     levels=[l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']
     street=street_level(levels)
     if street is None:return []
-    from acs_room_shape import EDGE_AR
     from acs_storey_names import floor_name,said_name
     rooms=next((rooms for template,rooms in _rooms_of(building) if template==street.get('template')),[])
     rooms=[r for r in rooms if isinstance(r.get('id'),str)]
@@ -1556,7 +1555,7 @@ def opening_collisions(building):
         for room in floor['rooms']:
             for door in room.get('doors',[]) or []:
                 for window in room.get('windows',[]) or []:
-                    if door.get('edge')!=window.get('edge'):continue
+                    if door.get('edge')!=window.get('edge') or door.get('edge') not in EDGE_AR:continue
                     try:
                         center=float(door['offset']);width=float(door.get('width',door.get('w')))
                         wc=float(window['offset']);ww=float(window.get('width',window.get('w')))
@@ -1566,7 +1565,7 @@ def opening_collisions(building):
                     if (min(center+width/2,wc+ww/2)-max(center-width/2,wc-ww/2)>EPS
                             and min(top,sill+height)-max(0,sill)>EPS):
                         out.append({'code':'RESIDENTIAL_OPENING_COLLISION','room_ref':[template,room['id']],
-                                    'severity':'error','message':'['+template+'/'+room['id']+'] باب ونافذة متداخلان على الحافة '+str(door['edge'])+'؛ باعد بين الفتحتين.'})
+                                    'severity':'error','message':'['+template+'/'+room['id']+'] باب ونافذة متداخلان في الجدار '+EDGE_AR[door['edge']]+'؛ باعد بين الفتحتين.'})
     return out[:128]
 
 def detail_issues(building,dwelling=None):

@@ -27,6 +27,8 @@ from collections import Counter
 import math
 import re
 
+from acs_room_shape import EDGE_AR
+
 TYPOLOGIES = ('clinic', 'polyclinic', 'hospital')
 EPS = 1e-6
 GEOM_TOL = 0.05            # half a wall thickness, as acs_validate.GEOM_TOL
@@ -993,7 +995,7 @@ def opening_findings(building, typology):
         a = role_of(room.get('role'))
         b = role_of(other.get('role')) if other is not None else ''
         width, height = float(door['width']), door.get('height')
-        where = _label(t, room) + 'باب على الحافة ' + door['edge'] + (' إلى ' + str(other.get('id')) if other else ' خارجي')
+        where = _label(t, room) + 'باب في الجدار ' + EDGE_AR[door['edge']] + (' إلى ' + str(other.get('id')) if other else ' خارجي')
         if _bed_door(a, b, other):
             if width < BED_DOOR_MIN_M - EPS or (_num(height) and height < BED_DOOR_HEIGHT_M - EPS):
                 out.append(_finding('HC_DOOR_NOT_BED_CAPABLE', 'error', where + ' يعبره سرير وعرضه ' + _fmt(width)

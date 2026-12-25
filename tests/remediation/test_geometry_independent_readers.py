@@ -78,7 +78,8 @@ class IndependentGeometryReaders(unittest.TestCase):
         rev=ws.propose(model,brief='Original synthetic apartment admission',requirements=[{'id':'area','metric':'building_target_area_m2','expected':area,'source':'requested','evidence':str(area)}],expected_head=None,note='Original unchanged negative fixture')
         review=ws.review(rev.id)
         self.assertFalse(review['can_approve'])
-        self.assertIn({'code':'DIMENSION_NOT_SPECIFIED','path':'/wall_t','severity':'error'},review['issues'])
+        [found]=[i for i in review['issues'] if i['code']=='DIMENSION_NOT_SPECIFIED']
+        self.assertEqual((found['path'],found['severity']),('/wall_t','error'));self.assertIn('سماكات الجدران',found['message'])
     def test_ifc_schema_world_bounds_and_instances(self):
         for name,model in self.models.items():
             f=ifcopenshell.open(str(self.root/(name+'.ifc')))
