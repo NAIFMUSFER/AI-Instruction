@@ -611,6 +611,10 @@ def _emit_generation_telemetry(tel, stage, model=None, strategy=None,
                                          tel.get("input_tokens"), tel.get("output_tokens"),
                                          tel.get("cache_read_input_tokens"), tel.get("cache_creation_input_tokens"))
             paid = 1 if isinstance(tel.get("output_tokens"), int) else 0
+        if tel.get("outcome_uncertain"):
+            # Sent, and no reply came back: it may have been paid. Never booked as free; an
+            # unpriced request keeps its money held (acs_workspace_http._spend_gate).
+            cost, basis = None, None
         fields["paid_requests"] = paid
         if cost is not None:
             fields["estimated_cost_usd"] = cost
@@ -640,6 +644,7 @@ def call_llm(description, model=None, max_tokens=None, truncate=True, content=No
     # Every paid attempt of this call, by model (acs_ai_usage.bill). A caller may
     # pass one telemetry dict to several calls, so each call starts its own.
     tel["_billed"] = {}
+    tel.pop("outcome_uncertain", None)
     t0 = time.time()
 
     def _ms():
@@ -1355,6 +1360,7 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
                     # provider may duplicate this uncertain operation.
                     err.upstream = dict(err.upstream or {}, outcome_uncertain=True)
                     err.retryable = False
+                    tel["outcome_uncertain"] = True
                 last_err = err
                 up = err.upstream if isinstance(err.upstream, dict) else {}
                 # F-50: حقول المزوّد الآمنة تُنقَل إلى التليمتري، فيصل السجلّ سببُ

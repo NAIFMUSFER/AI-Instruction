@@ -63,6 +63,15 @@ def usage(record):
         return
     callback({'usage': record})
 
+def refused(provider, status, kind=''):
+    """A text service's refusal, handed to the server process (acs_openai.heard tells the
+    owner there: a worker's own alert is lost with it). False where no job is listening."""
+    callback = _channel.get() or _PROCESS['sink']
+    if callback is None:
+        return False
+    callback({'refused': {'provider': provider, 'status': status, 'kind': kind}})
+    return True
+
 def saved():
     return _resume.get()
 

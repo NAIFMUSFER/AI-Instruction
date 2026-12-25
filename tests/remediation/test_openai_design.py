@@ -136,6 +136,71 @@ class Transport(unittest.TestCase):
             with self.assertRaises(outcome):
                 OA._read(httpx.Response(status, text='data: {"type":"response.created"}'), time.monotonic()+1)
 
+    def test_both_services_share_one_list_of_what_was_refused_before_it_started(self):
+        # Audit 25 Dec 2026: an overloaded first service (503) was «may have run», so the design
+        # failed, was counted, and the service with room for it was never asked.
+        self.assertEqual(AT._REFUSED - OA.REFUSED, {403}, "one list; a 403 there is the key's own permission")
+        for status in sorted(OA.REFUSED):
+            for service in (OA, AT):
+                with self.subTest(status=status, service=service.PROVIDER), patch.object(OA, "heard"), \
+                        self.assertRaises(OA.Unavailable):
+                    service._read(httpx.Response(status, text="{}"), time.monotonic() + 1)
+        for status in (500, 502, 504):
+            for service in (OA, AT):
+                with self.assertRaises(OA.Interrupted):
+                    service._read(httpx.Response(status, text="{}"), time.monotonic() + 1)
+        source = Path(OA.__file__).read_text() + Path(AT.__file__).read_text()
+        self.assertEqual(source.count("429, 503, 529"), 2, "the list and what «full» means, no third copy")
+
+    def test_the_owner_is_told_when_a_text_service_refuses_us(self):
+        import acs_admin
+        import acs_alert_notify
+        import acs_logging
+        import acs_workspace_progress as PROGRESS
+        quota = json.dumps({"error": {"type": "insufficient_quota", "message": "private words"}})
+        for status, text, service, code in ((401, "{}", OA, "TEXT_SERVICE_REFUSED"), (402, "{}", OA, "TEXT_SERVICE_REFUSED"),
+                                            (429, quota, OA, "TEXT_SERVICE_REFUSED"), (403, "{}", OA, "TEXT_SERVICE_REFUSED"),
+                                            (401, "{}", AT, "DESIGNER_NOT_CONFIGURED"),
+                                            (402, "{}", AT, "DESIGNER_PROVIDER_CREDIT")):
+            with self.subTest(status=status, service=service.PROVIDER), patch.object(acs_logging, "alert") as told, \
+                    self.assertRaises((OA.Unavailable, OA.Interrupted)):
+                service._read(httpx.Response(status, text=text), time.monotonic() + 1)
+            told.assert_called_once_with(code)
+        for code in ("TEXT_SERVICE_REFUSED", "TEXT_SERVICE_FULL"):
+            self.assertIn(code, acs_alert_notify.EXPLAIN)
+            self.assertIn(code, acs_admin.ALERT_LABELS)
+        OA._FULL.clear()
+        self.addCleanup(OA._FULL.clear)
+        with patch.object(acs_logging, "alert") as told:
+            self.assertEqual([OA.heard("openai", 503, now=t) for t in (0, 700, 710, 720, 730)], [None] * 5,
+                             "a service that is full for a moment passes by itself")
+            self.assertEqual(OA.heard("openai", 429, now=740), "TEXT_SERVICE_FULL")
+        told.assert_called_once_with("TEXT_SERVICE_FULL")
+        # A worker process hands it to the server, whose /health and notice the owner reads.
+        seen = []
+        with patch.object(acs_logging, "alert") as told, PROGRESS.channel(seen.append), self.assertRaises(OA.Unavailable):
+            OA._read(httpx.Response(401, text="{}"), time.monotonic() + 1)
+        told.assert_not_called()
+        self.assertEqual(seen, [{"refused": {"provider": "openai", "status": 401, "kind": ""}}])
+
+    def test_a_request_that_may_have_been_paid_is_never_booked_as_free(self):
+        import acs_api_errors as E
+        records = []
+        import acs_workspace_progress as PROGRESS
+        with patch.object(OA, "enabled", return_value=True), patch.object(OA, "respond", side_effect=OA.Interrupted()), \
+                PROGRESS.channel(records.append, job_id=fixture.JOB), self.assertRaises(E.AcsApiError):
+            U.call_llm("فيلا")
+        [record] = [r["usage"] for r in records if "usage" in r]
+        self.assertIsNone(record["cost_usd"])
+        tel = {"_billed": {}, "outcome_uncertain": True, "model": "claude-sonnet-5"}
+        with PROGRESS.channel(records.append, job_id=fixture.JOB):
+            U._emit_generation_telemetry(tel, "single", model="claude-sonnet-5", success=False)
+        self.assertIsNone(records[-1]["usage"]["cost_usd"], "the other text service is held to the same rule")
+        with PROGRESS.channel(records.append, job_id=fixture.JOB):
+            U._emit_generation_telemetry({"_billed": {}, "model": "claude-sonnet-5"}, "single",
+                                         model="claude-sonnet-5", success=False)
+        self.assertEqual(records[-1]["usage"]["cost_usd"], 0, "refused before it started: nothing to pay")
+
     def test_text_usage(self):
         tel = {"_billed": {}}
         with patch.object(OA, "enabled", return_value=True), patch.object(OA, "respond",
