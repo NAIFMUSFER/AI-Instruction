@@ -16,7 +16,7 @@
 import hashlib
 import json
 from decimal import Decimal
-from acs_geometry_contract import exterior_space, plan_north_deg, wall_edges
+from acs_geometry_contract import basement_hall, exterior_space, plan_north_deg, wall_edges
 import math
 import os
 
@@ -460,7 +460,8 @@ def build_exchange(project, options=None):
                     "number": str(r.get("id")), "level_index": idx,
                     "elevation": elev, "height": coordinate(rh),
                     "footprint": [x, z, w, d],
-                    "area_m2": _q(w * d), "exterior": exterior_space(r)})
+                    "area_m2": _q(w * d),
+                    "exterior": exterior_space(r) and not basement_hall(r, idx)})
                 outline = RS.footprint(r) if RS.has_shape(r) else None
                 if outline:
                     # Room shapes (stage 3): a room with bays or chamfers is its outline

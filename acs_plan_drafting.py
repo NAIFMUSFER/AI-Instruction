@@ -33,7 +33,8 @@ import acs_room_dimensions as RD
 import acs_room_shape as RS
 import acs_site_features as SITE
 from acs_geometry_contract import (INDOOR_COURT_ROLES, INDUSTRIAL_TYPES, OPEN_AIR_EXACT,  # noqa: F401 (re-exported)
-                                   OPEN_AIR_WORDS, open_air, open_passage, parapet_spans, plan_north_deg, wall_edges)
+                                   OPEN_AIR_WORDS, basement_hall, open_air, open_passage, parapet_spans, plan_north_deg,
+                                   wall_edges)
 from acs_plan_review import PlanError
 
 SCHEMA = "acs.plan-drafting/1.0"
@@ -1978,7 +1979,10 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
     # house wall counted 48 m² into a pool villa's footprint (final audit 2026-12-11, AE-1).
     def walled_sides(room):
         return sum(1 for present in present_edges(room["rect"]).values() if present)
-    enclosed = [r for r in rooms if (walled_sides(r) >= 2 if open_air(r) else
+    # A basement's parking hall is indoors: it was given as an open space, with the pools.
+    def outdoors(room):
+        return open_air(room) and not basement_hall(room, level_index)
+    enclosed = [r for r in rooms if (walled_sides(r) >= 2 if outdoors(r) else
                                      (walled_sides(r) > 0 or envelope))]
     area_rects = [(r["rect"][0], r["rect"][1], r["rect"][0] + r["rect"][2], r["rect"][1] + r["rect"][3]) for r in enclosed]
     ax, az, area_cells = _grid(area_rects + cut_rects + low_rects + glazed_rects, [])
@@ -2013,12 +2017,12 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         # The rooms' net total leaves out the spaces open to the air, which are given
         # apart (a pool counted as a room made the net larger than the footprint). A roof
         # sheet is all roof decks: its total stays the roof's.
-        "net_area_total_m2": _q(sum(tag["net_area_m2"] for tag in tags if roof_sheet or not open_air(tag))),
+        "net_area_total_m2": _q(sum(tag["net_area_m2"] for tag in tags if roof_sheet or not outdoors(tag))),
         "gross_area_outer_faces_m2": None if gross is None else _q(gross),
         "drafting_defaults": drafting_defaults, "not_drawn": list(NOT_DRAWN),
         "skipped": skipped,
     }
-    outdoor = [] if roof_sheet else [tag["net_area_m2"] for tag in tags if open_air(tag)]
+    outdoor = [] if roof_sheet else [tag["net_area_m2"] for tag in tags if outdoors(tag)]
     if outdoor:                          # a plan without such spaces keeps its exact content
         geometry["net_area_open_air_m2"] = _q(sum(outdoor))
     if shaped:                           # a plan without bays or chamfers keeps its exact content
