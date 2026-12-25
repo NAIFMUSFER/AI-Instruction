@@ -87,7 +87,7 @@ class HourlyWindow(unittest.TestCase):
 
     def test_the_limits_are_far_above_a_members_own_use(self):
         self.assertEqual({k: v[0] for k, v in H.ACTOR_HOURLY.items()},
-                         {"file": 120, "export": 150, "upload": 30, "edit": 300})
+                         {"file": 120, "export": 150, "upload": 30, "edit": 300, "words": 120})
         self.assertEqual(H.EXPORT_PER_ACTOR, 3)
 
     def test_exports_take_half_the_generation_slots_the_server_has(self):

@@ -471,8 +471,7 @@ def _last_failed_job(store, project_id, actor_id, head):
     device, a cleared browser or a tab closed at the time sees what failed, why,
     and the brief it was given (the owner's own, by the jobs table's RLS). A brief
     read saves no revision and has its own card, so it is passed over, however many
-    followed the failure; a kept
-    generated version (GENERATION_CONFLICT) has its own choice."""
+    followed the failure; a kept result (GENERATION_CONFLICT) has its own choice."""
     try:
         rows = store._request("GET", "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
                               + "&created_by=eq." + str(actor_id) + "&resume_command->>action=neq.read_brief"
