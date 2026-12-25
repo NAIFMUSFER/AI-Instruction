@@ -388,9 +388,11 @@ def designs_counted(store, actor_id, now=None):
         after = cursor
 
 
-# These ends say nothing about the design: the service stopped or never began, or this server was
-# replaced under it. They never hold the member back.
-_NOT_THE_DESIGN = D.PROVIDER_FAILURES | {SESSION_GONE, "DESIGNER_START_FAILED", "SERVER_RESTART"}
+# These ends say nothing about the design: the service stopped or never began, its answer was never
+# seen, this server was replaced under it, or a part of ours failed after it. They never hold the
+# member back: a shorter description would end the same.
+_NOT_THE_DESIGN = D.PROVIDER_FAILURES | {SESSION_GONE, "DESIGNER_START_FAILED", "SERVER_RESTART", "STORE_UNAVAILABLE",
+                                         "PROVIDER_OUTCOME_UNKNOWN", "DESIGNER_FAILED"}
 
 
 def refuse_unsaved_again(store, actor_id, now=None):

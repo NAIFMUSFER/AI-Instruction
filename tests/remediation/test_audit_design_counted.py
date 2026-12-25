@@ -106,6 +106,8 @@ class DesignCounted(unittest.TestCase):
         busy, stopped = ("DESIGNER_PROVIDER_BUSY", {}), ("DESIGNER_FAILED", {"provider_failure": "DESIGNER_PROVIDER_CREDIT"})
         ours = [busy, stopped, ("SERVER_RESTART", {}), ("DESIGNER_SESSION_GONE", {}), ("DESIGNER_START_FAILED", {})]
         self.assertIsNone(refused(cut, bad, *ours), "a stop of the service or of our server never holds him back")
+        ours = [(code, {}) for code in ("STORE_UNAVAILABLE", "DESIGNER_FAILED", "PROVIDER_OUTCOME_UNKNOWN")]
+        self.assertIsNone(refused(cut, bad, *ours), "nor a fault of ours, or an answer nobody saw: no word of his is at fault")
         words = DW.message("DESIGNER_TRIES_A_DAY")
         for part in ("ولم يُحتسب عليك", "وصفك محفوظ", "بعد 24 ساعة", "مراحل"):
             self.assertIn(part, words)
