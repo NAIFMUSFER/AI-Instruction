@@ -73,6 +73,8 @@ const DERIVED_SOURCES = new Set(['brief:program', 'brief:selected-option', 'brie
 // Every way in sends it in place of the empty description (the designer, and the read of
 // the plan behind «التالي»); it is never put back in the description box.
 export const PLAN_BRIEF = 'صمّم المبنى كما في مخططي المرفوع.';
+// His own words of a saved brief: nothing, when all he gave was the drawing.
+export const typedText = brief => { const own = ownerText(brief); return own.trim() === PLAN_BRIEF ? '' : own; };
 export function ownerText(brief) {
   const text = String(brief ?? '');
   const at = text.search(/\n+نوع المشروع: (?:سكني \/ عمارة \/ فيلا|مستودع \/ صناعي)(?:\n|$)/u);
@@ -552,7 +554,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
         if(!(saved.v>=2))dropVersionSizes(saved,data);
         for(const r of (Array.isArray(saved.rows)?saved.rows:[]).slice(0,97))if(r&&typeof r==='object'&&tableMetric(r.metric))add(r);
       }else if(data?.brief){
-        const own=ownerText(data.brief);$('cwBrief').value=own.trim()===PLAN_BRIEF?'':own;savedRequirements=data.requirements||[];
+        $('cwBrief').value=typedText(data.brief);savedRequirements=data.requirements||[];
         // The table holds the owner's own rows. Per-floor rows come from the confirmed program card, the
         // flats and rooms of a chosen option and the villa program from step 02 (each adds them again),
         // and his review decisions belong to the version he decided on (owner launch test 2026-12-02,

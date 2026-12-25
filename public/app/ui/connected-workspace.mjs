@@ -2,7 +2,7 @@ import {bindGuestBrief} from './guest-brief-transfer.mjs';
 import {parseReviewFile} from '../core/plan-review-packet.mjs';
 // The delivered files' checks, shared with the studio's approved model (owner 2026-12-17).
 import {approvedModel,decodeBase64 as bytes64,verifyArtifactDelivery} from '../core/approved-files.mjs';
-import {PLAN_BRIEF,briefLength,createBriefEditor,overLimitText,ownerText as ownerWords} from './brief-review.mjs';
+import {PLAN_BRIEF,briefLength,createBriefEditor,overLimitText,typedText as ownerWords} from './brief-review.mjs';
 import {createBuildingType,designConfirmation,trialLimit,fillDesignerFields,resetTrialBalance} from './building-type.mjs';
 import {createPlotRules} from './plot-rules.mjs';
 import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
@@ -30,7 +30,7 @@ import {createReferenceConsent} from './reference-consent.mjs';
 import {memberStudio,studioDrafts,fitoutText} from './member-studio.mjs';
 import {fillAssumptions,syncMore} from './assumption-notes.mjs';
 import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,ownDraft,forgetJob,inLine,modelRefusal,pollDelay,refusedByServer,restartNext,scrollMotion,transientPoll} from './design-status.mjs';
-import {PLAN_READ_NEXT,REPAIR_TITLE,UNCHANGED_NEXT,UNCHANGED_NEXT_BY,repairCard,repairRecord} from './failure-words.mjs';
+import {PLAN_READ_AGAIN,PLAN_READ_NEXT,REPAIR_TITLE,UNCHANGED_NEXT,UNCHANGED_NEXT_BY,repairCard,repairRecord} from './failure-words.mjs';
 import {REPAIR_ASK,REPAIR_DONE,REPAIR_KEPT,REPAIR_STALE,fillRecord} from './repair-record.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
 // opened (review 2026-11-30, #22): imported with the page, one failed load of three
@@ -1645,7 +1645,7 @@ async function generation(option) {
   const body={action:'generate',job_id:crypto.randomUUID(),...program,...source,...reading,...(typePick.chosen()?{building_type:typePick.chosen()}:{}),option,confirmed:true,expected_head:state?.head||null,max_provider_calls:(source.source_id&&planUpload.calls())||generationCalls(reading.program,program.requirements)};
   // A generation is a paid, multi-minute run: the owner confirms it first, told the call ceiling sent.
   const name=source.source_id?'قراءة المخطط المرفوع':'«'+(root.querySelector('[data-option="'+option+'"]')?.closest('article')?.querySelector('h2')?.textContent.replace(/\s*·\s*مقترح لك$/,'')||'البديل '+option)+'»';
-  const read=source.source_id?planUpload.confirm():null;
+  const read=source.source_id?planUpload.confirm(source):null;
   // B6: he reads first what ACS will not do.
   const missing=source.source_id?[]:await quickNotDone(program);
   if(!await confirmPaid(read?read.text:'سيبدأ إعداد '+name+'. يستغرق عادةً من ثلاث إلى عشر دقائق، ونحو ربع ساعة لمبنى من ثلاثة أدوار. التكلفة: حتى '+requestsText(body.max_provider_calls)+' للذكاء الاصطناعي، '+FREE_TRIAL+'؛ هذا حد أعلى ولا يُستخدم منه إلا ما يلزم. يمكنك مغادرة الصفحة والعودة لمتابعته.',read?read.go:'ابدأ التوليد',read?.title,null,missing)){status(read?'لم تبدأ القراءة، ولم يُستخدم أي طلب للذكاء الاصطناعي.':'لم يبدأ التوليد، ولم يُستخدم أي طلب للذكاء الاصطناعي.');return;}
@@ -1722,7 +1722,7 @@ async function designFull(){
   if(briefLength(sent)>designerBriefMax())throw new Error('مع ما كتبته في الخانات يصير '+overLimitText(briefLength(sent),designerBriefMax()));
   // A drawing sent without a description: the drawing is the request, nothing to list.
   const holds=brief||stated.requirements.length||typed.lines.length?await designHeld(api,sent,stated.requirements,source,doubts,typedNote(typed)):null;
-  const go=uploaded?confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds)
+  const go=uploaded?confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds)
     :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds);
   if(!await go){
     // «أعدّل وصفي»: the open question comes up beside the description, or the doubt is said there.
@@ -2144,7 +2144,7 @@ function renderLastFailure(job){
   $('cwLastFailureReason').textContent=failureReason(lastFailure);
   $('cwLastFailureKept').textContent=state?.head?'لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.':'لم تُحفظ نسخة، ولم يتغير شيء في مشروعك.';
   $('cwLastFailureNext').textContent=failureNext(lastFailure)+designCount(lastFailure);
-  $('cwLastFailureRetry').textContent=proposedEdit(lastFailure)?'اكتب تعديلًا آخر':lastFailure.kind==='chat_edit'?'العودة إلى التعديل':tooLarge(lastFailure)?'اكتب وصف المرحلة الأولى':lastFailure.kind==='design'&&!providerStop(lastFailure)?'صمّم مرة أخرى':'العودة إلى الوصف';
+  $('cwLastFailureRetry').textContent=proposedEdit(lastFailure)?'اكتب تعديلًا آخر':lastFailure.kind==='chat_edit'?'العودة إلى التعديل':tooLarge(lastFailure)?'اكتب وصف المرحلة الأولى':lastFailure.kind==='read_plan'?PLAN_READ_AGAIN:lastFailure.kind==='design'&&!providerStop(lastFailure)?'صمّم مرة أخرى':'العودة إلى الوصف';
   syncFailureBrief();
   if(lastFailure.kind==='design'&&lastFailure.files===true)failureFiles(lastFailure.id).catch(()=>{});
 }
@@ -2238,6 +2238,7 @@ function retryAfterFailure(){
   if(job.kind==='chat_edit'){step(3,{record:true});$('cwChat')?.focus();$('cwChatForm')?.scrollIntoView?.({block:'center',behavior:scrollMotion()});return;}
   step(1,{record:true});
   if(!$('cwBrief').value.trim())restoreFailureBrief();
+  if(job.kind==='read_plan'){quickOpen(true);status(planUpload.reread());return;}
   if(providerStop(job)){
     $('cwBrief').focus();
     status('وصفك محفوظ في خانة الوصف. التوقف كان من جهتنا وأُبلغ فريق ACS؛ حاول بعد قليل بالوصف نفسه.');return;
@@ -2248,7 +2249,7 @@ function retryAfterFailure(){
   }
   if(job.kind==='design'&&!tooLarge(job)&&$('cwDesigner')&&!$('cwDesigner').hidden){
     $('cwDesigner').scrollIntoView?.({block:'center'});$('cwDesignFull').focus();
-    status('وصفك في خانة الوصف. راجعه ثم اضغط «صمّم المشروع بالكامل».');return;
+    status(($('cwBrief').value.trim()?'وصفك في خانة الوصف. راجعه ثم':'راجع مخططك ثم')+' اضغط «'+$('cwDesignFull').textContent+'».');return;
   }
   $('cwBrief').focus();
   status(tooLarge(job)?'اكتب وصف المرحلة الأولى من المبنى؛ وصفك السابق كاملًا في الخانة لتأخذ منه.':'وصفك في خانة الوصف. راجعه ثم حاول مرة أخرى.');
@@ -2836,7 +2837,7 @@ function mount(){
   const sourceGenerate=el('button','قراءة المخطط وحفظ مسودة',null,'cw-primary');sourceGenerate.id='cwGenerateSource';sourceGenerate.type='button';sourceGenerate.dataset.mutate='';sourceGenerate.hidden=true;
   root.querySelector('[data-step-panel="2"] .cw-step-intro').append(sourceGenerate);
   sourceGenerate.addEventListener('click',()=>run(()=>generation('A')));
-  $('cwBriefForm').addEventListener('submit',e=>{e.preventDefault();try{if(exampleToDesigner()||typePick.ask(true))return;const confirmedProgram=briefProgram();const uploaded=!!planUpload.command().source_id;if(!$('cwConfirmed').checked)throw new Error('أكد المتطلبات قبل المتابعة.');if(uploaded&&!typePick.chosen())throw new Error(typePick.forUpload());let note='';if(!uploaded){
+  $('cwBriefForm').addEventListener('submit',e=>{e.preventDefault();try{if(exampleToDesigner()||typePick.ask(true))return;const confirmedProgram=briefProgram();const source=planUpload.command(),uploaded=!!source.source_id;if(!$('cwConfirmed').checked)throw new Error('أكد المتطلبات قبل المتابعة.');if(uploaded&&!typePick.chosen())throw new Error(typePick.forUpload());let note='';if(!uploaded){
     // Owner launch test 2026-12-02 (A-2): parking under the building that would take the ground floor's
     // flats is asked here, with both answers, before any card counts the flats.
     const asked=plotRules?.question?.();if(asked){backToPlot();status(asked,true);return;}
@@ -2844,7 +2845,7 @@ function mount(){
     // Owner QA 2026-11-29 (R-3): parking the server would refuse is said here, in step ١,
     // before any option card is offered, never after one is picked.
     const refused=upfrontRefusal(confirmedProgram);if(refused){backToPlot();status(refusalLine(refused),true);return;}}
-    root.querySelector('.cw-options').hidden=uploaded;sourceGenerate.hidden=!uploaded;planUpload.step2(uploaded);step(2,{record:true});status(uploaded?'ملفك محفوظ. ابدأ قراءة المخطط عندما تكون جاهزًا.':'اختر بديلًا لنبدأ؛ ستراجعه قبل الاعتماد.'+(note?' '+note:''),false,{toast:false});}catch(err){safeError(err,e.submitter);}});
+    root.querySelector('.cw-options').hidden=uploaded;sourceGenerate.hidden=!uploaded;planUpload.step2(uploaded);step(2,{record:true});status(uploaded?planUpload.named(source)+' ابدأ قراءة المخطط عندما تكون جاهزًا.':'اختر بديلًا لنبدأ؛ ستراجعه قبل الاعتماد.'+(note?' '+note:''),false,{toast:false});}catch(err){safeError(err,e.submitter);}});
   const designer=el('section',null,null,'cw-card cw-designer');designer.id='cwDesigner';designer.hidden=true;designer.setAttribute('aria-labelledby','cwDesignerTitle');
   designer.innerHTML='<details><summary id="cwDesignerTitle">صمّم بالذكاء الاصطناعي · ماذا ستحصل عليه؟</summary><ul class="cw-designer-points"><li>يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد وملف AutoCAD.</li><li>يراجع التصميم ويوضّح افتراضاته في تقرير.</li></ul></details><p class="cw-muted cw-designer-concept">النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>';
   const designButton=el('button','صمّم المشروع بالكامل',designer,'cw-primary');designButton.id='cwDesignFull';designButton.type='button';designButton.dataset.mutate='';

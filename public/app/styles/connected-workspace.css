@@ -68,6 +68,9 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace .cw-source-axes { border:1px solid var(--cw-line); border-radius:9px; padding:4px 12px 12px; margin:12px 0; min-width:0; }
 #designWorkspace .cw-source-axes legend { color:var(--cw-text); padding:0 4px; }
 #designWorkspace .cw-floor-map h3 { margin:16px 0 4px; }
+#designWorkspace .cw-floor-ask { margin:12px 0; padding:12px; border:1px solid var(--cw-line); border-radius:9px; }
+#designWorkspace .cw-floor-ask p { margin:0 0 8px; }
+#designWorkspace .cw-floor-ask button { display:block; width:100%; margin-top:8px; }
 #designWorkspace .cw-drawing:has(.cw-original) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; align-items:start; }
 #designWorkspace .cw-original { margin:0; min-width:0; }
 #designWorkspace .cw-original figcaption { color:#34495e; font-size:.9em; margin-bottom:6px; }

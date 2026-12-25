@@ -211,6 +211,50 @@ async function theLandsBoxesAreComparedWithTheWords(K){
  assert.equal(await page.locator('#cwPlotCoverage').isVisible(),true,'the page is back at the box it names');
  assert.deepEqual(context.errors,[]);
 }
+// page_ui3#0: a corrected drawing was ignored, or went to the floor above the one it corrects.
+async function theCorrectedPlanIsTheOneRead(K){
+ const context=await K.device({studio:false}),page=await context.newPage();
+ await K.signIn(page);await K.project(page,'مخطط مصحح');
+ const note=text=>page.waitForFunction(t=>document.querySelector('#cwSourceStatus').textContent.includes(t),text);
+ const choose=async(name,walls)=>{await page.locator('#cwPlanFile').setInputFiles(await drawing(page,name,walls));await note('المعاينة جاهزة');};
+ const save=async(name,walls)=>{await choose(name,walls);await page.locator('#cwSaveSource').click();await note('حُفظ الأصل');};
+ const rows=()=>page.evaluate(()=>[0,1].map(i=>document.querySelector('#cwFloorSource'+i).selectedOptions[0]?.textContent));
+ await page.locator('#cwBrief').fill('فيلا سكنية من دورين على أرض 20 × 30 م كما في مخططي المرفق.');
+ await page.locator('#cwQuickToggle').click();
+ for(const [box,value] of [['#cwWidth','20'],['#cwDepth','30'],['#cwLevels','2']])await page.locator(box).fill(value);
+ await page.locator('#cwStartMode').selectOption('upload');await page.locator('#cwSourceScale').selectOption('written');await page.locator('#cwSourceNorth').selectOption('up');
+ await page.locator('#cwTypeChips [data-type="villa"]').click();
+ await save('old.png',3);await note('ورُبط بالدور الأرضي');
+ // chosen and seen in the preview, not saved: neither way on reads the old drawing instead
+ await choose('new.png',5);
+ await page.locator('#cwDesignFull').click();await K.says(page,'ملف «new.png» لم يُحفظ في المشروع');
+ assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false,'nothing is confirmed over an unsaved file');
+ await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();await K.says(page,'ملف «new.png» لم يُحفظ في المشروع');
+ // saved: its floor is said, and one press puts it in place of the drawing it corrects
+ await page.locator('#cwSaveSource').click();await note('ورُبط بالدور الأول');
+ assert.match(await page.locator('#cwFloorAsk').innerText(),/«new\.png» مربوط بالدور الأول\. إن كان تصحيحًا/);
+ await page.locator('#cwFloorAsk').scrollIntoViewIfNeeded();await K.shot(page,'plan-correction');
+ await page.locator('#cwFloorAsk button',{hasText:'بدل «old.png» في الدور الأرضي'}).click();
+ assert.deepEqual(await rows(),['new.png','اختر صفحة أو صورة']);assert.equal(await page.locator('#cwFloorAsk').isVisible(),false);
+ assert.match(await K.askDesign(page),/المخطط: «new\.png»\./);await K.shot(page,'plan-named');
+ await page.locator('#cwCancelGenerate').click();await K.idle(page);
+ // every floor has its drawing: a further one is said to belong to none
+ await save('upper.png',4);await note('ورُبط بالدور الأول');
+ await save('upper2.png',6);await note('ولم يُربط بأي دور');
+ assert.match(await K.askDesign(page),/أما «upper2\.png» فمحفوظ في مشروعك ولن يُستخدم/);await page.locator('#cwCancelGenerate').click();await K.idle(page);
+ await page.locator('#cwFloorAsk button',{hasText:'بدل «upper.png» في الدور الأول'}).click();
+ assert.deepEqual(await rows(),['new.png','upper2.png']);
+ await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();
+ await K.says(page,'الدور الأرضي من «new.png»، الدور الأول من «upper2.png»');
+ await page.locator('#cwGenerateSource').click();await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ assert.match(await page.locator('#cwPaidConfirm').innerText(),/المخططات: الدور الأرضي من «new\.png»، الدور الأول من «upper2\.png»\./);
+ await page.locator('#cwCancelGenerate').click();await K.idle(page);
+ await page.locator('[data-step="1"]').click();await K.askDesign(page);await page.locator('#cwConfirmGenerate').click();await K.running(page);
+ const names=await page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#cwSavedSource option')].map(o=>[o.value,o.textContent])));
+ assert.deepEqual(context.sent.findLast(b=>b.action==='design').source_read.floors.map(f=>names[f.source_id]),['new.png','upper2.png']);
+ await K.op('finish');
+ assert.deepEqual(context.errors,[]);
+}
 // Every box of step 1 a villa uses, away from its blank value, saved and read back in a browser that never held it.
 const VILLA_BOXES={cwWidth:'24',cwDepth:'32',cwLevels:'2',cwBldWidth:'12',cwBldDepth:'16',cwVillaBedrooms:'5',cwVillaMaster:'all',cwVillaBathrooms:'9',cwVillaMaid:'yes',cwVillaDriver:'yes',cwGuests:'separate',cwCity:'أبها',
  cwPlotStreetW:true,cwPlotStreetWidthW:'25',cwPlotStreetN:true,cwPlotStreetWidthN:'15',cwPlotFront:'W',cwPlotSetbackN:'2.5',cwPlotSetbackE:'4',cwPlotSetbackS:'2.5',cwPlotSetbackW:'6',cwPlotCoverage:'45',cwPlotParkingCount:'3'};
@@ -244,6 +288,7 @@ cases('MEMBER PAGE STATE BROWSER',9160,[
  ['upload-boxes','beside an uploaded plan what the boxes hold is sent and said, and what gives way to the words is named',boxesTravelWithAnUploadedPlan],
  ['land-clash','a box of the land that contradicts the words is asked about before either way on starts',theLandsBoxesAreComparedWithTheWords],
  ['second-device','every box of step 1 comes back with the version on another device',theBoxesComeBackOnAnotherDevice],
+ ['plan-file','a corrected plan file is the one read, and the page names the file and its floor before he pays',theCorrectedPlanIsTheOneRead],
  ['ready-running','a ready design pressed during a run asks first, and the running design is linked back to',readyDesignDuringARun],
  ['question-session','a session that ends while a question is open leaves the sign-in usable',questionOpenWhenTheSessionEnds],
 ]);

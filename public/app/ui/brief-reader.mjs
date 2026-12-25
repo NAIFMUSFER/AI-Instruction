@@ -8,7 +8,7 @@ import {normalizeNumberText} from '../core/brief-program.mjs';
 import {flatHomes} from '../core/floor-program.mjs';
 import {AUTO_PLACEMENT} from '../core/plot-rules.mjs';
 import {readGuests,villaFields} from '../core/residential-program.mjs';
-import {PLAN_BRIEF,ownerText} from './brief-review.mjs';
+import {typedText} from './brief-review.mjs';
 
 const POLL_MS = 3000;
 // Review 95: the words that say one dwelling spans floors (a duplex), as the reader's instructions list them.
@@ -527,7 +527,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
       clearTimeout(timer); reading(false); jobId = null; sentBrief = null; program = null; confirmed = false; confirmedKey = null; source = null; readBrief = null; say('');
       const local = hasLocal(), saved = store.get(storageKey());
       // The words a version's card was read from: a later description is not them (page_ui1#4).
-      const own = data?.brief ? ownerText(data.brief) : null, from = own?.trim() === PLAN_BRIEF ? null : own;
+      const from = data?.brief ? typedText(data.brief) || null : null;
       if (saved?.program?.schema === SCHEMA) {
         ({program, confirmed, key:confirmedKey, source, brief:readBrief} = saved); confirmed = !!confirmed;
         if (source === 'cloud' && readBrief == null) readBrief = from;   // kept by an earlier page without them
