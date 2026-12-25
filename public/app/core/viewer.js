@@ -159,7 +159,7 @@ function acsFloorName(fkey, total){
   const t=Number(total);
   const known=(isFinite(t)&&t>=1)?Math.floor(t):null;
   if(known!==null&&known>1&&i===known-1) return 'السطح';
-  if(i<0) return 'القبو '+Math.abs(i);
+  if(i<0) return i===-1?'القبو':'القبو '+Math.abs(i);
   if(i===0) return 'الأرضي';
   return FLOOR_NAMES['F'+i]||('الدور '+i);
 }

@@ -51,8 +51,11 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/dialog-'+size.name+'.png'});
    await L.press(page,size,'#guestCancelRevision');
    // Another building is still another building.
+   // the questions panel says it needs an account and gives the way in (ui/brief-decisions.mjs).
    await write(page,'فيلا دورين مع مجلس');
-   await page.locator('#guestDesignerInvite').waitFor({state:'visible'});
+   const way=page.locator('#guestClarifications a');await way.first().waitFor({state:'visible'});
+   assert.match(await page.locator('#guestClarifications').innerText(),/تصميم هذا المبنى يحتاج حسابًا مجانيًا/);
+   assert.equal(await page.locator('#guestConfirm').isVisible(),false);
    assert.equal(await model(page),drawn);
    assert.deepEqual(backend,[],at('no request left the device'));assert.deepEqual(errors,[]);
    await context.close();

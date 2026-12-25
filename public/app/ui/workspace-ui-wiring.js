@@ -25,7 +25,7 @@ import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } 
 import { NO_BUILDING_NAMED, apartmentFromBrief, apartmentFromRevision, apartmentSample, askHalfSize, isApartmentChange, namesNoBuilding, storeysNotDrawn } from '../core/local-apartment.mjs';
 import { namedType } from '../core/building-type.mjs';
 import { villaSample } from '../core/villa-sample.mjs';
-import { assumeDoors, doorsSaid, dxfNotes, readDxfPlan, roomsFromList, SIGNED_IN_PATH, storeysAr } from '../core/plan-import.mjs';
+import { assumeDoors, doorsSaid, dxfNotes, readDxfPlan, roomsFromList, SIGNED_IN_PATH, storeysAr, tooLarge, unitSaid } from '../core/plan-import.mjs';
 import { statedShapes, statedFeatures } from '../core/brief-program.mjs';
 import { listContextDetails, withContextDetails } from '../core/context-details.mjs';
 import { autoRoofLevels, carryAutoRoof, isRoofLevel, removeAutoRoof, restoreDefaultRoof, roofDisclosure, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
@@ -721,7 +721,7 @@ function localModelCounts(building){
     const level=acsRenderLevel(row,index).raw;
     const rooms=building.floors?.[level.template]?.rooms||[];
     if(isRoofLevel(level)){counts.roof_levels++;counts.roof_decks+=rooms.length;}
-    else {counts.occupied_levels++;counts.occupied_rooms+=rooms.length;}
+    else {counts.occupied_levels++;counts.occupied_rooms+=rooms.filter(r=>!r?.piece_of).length;}
   }
   return counts;
 }
@@ -3660,7 +3660,7 @@ function decorateRoom(r){const w=+r.rect[2];
 function wrapBuilding(rooms, W, D, given={}){
   // A drawing of several storeys laid on its ground storey (core/plan-import.mjs), and the
   // plot and site features the file draws, when it draws them.
-  const storeys=Array.isArray(given.storeys)&&given.storeys.length>1?given.storeys:[{name:'الأرضي',rooms}];
+  const storeys=Array.isArray(given.storeys)&&given.storeys.length>1?given.storeys:[{name:given.storeys?.[0]?.name||'الأرضي',index:0,rooms}];
   let maxX=0,maxZ=0;
   for(const s of storeys)for(const r of s.rooms){maxX=Math.max(maxX,(+r.rect[0]||0)+(+r.rect[2]||0));maxZ=Math.max(maxZ,(+r.rect[1]||0)+(+r.rect[3]||0));}
   for(const f of given.site?.features||[]){maxX=Math.max(maxX,f.rect[0]+f.rect[2]);maxZ=Math.max(maxZ,f.rect[1]+f.rect[3]);}
@@ -3668,8 +3668,10 @@ function wrapBuilding(rooms, W, D, given={}){
   const site={w:Math.max(W||0,own.w||+(maxX+1).toFixed(2)),d:Math.max(D||0,own.d||+(maxZ+1).toFixed(2))};
   if(own.features?.length)site.features=own.features;
   if(own.boundary_wall===true)site.boundary_wall=true;
-  const levels=storeys.map((s,i)=>({index:i,name:s.name,template:i?'level_'+i:'ground'}));
-  const floors={};storeys.forEach((s,i)=>{floors[levels[i].template]={rooms:s.rooms};});
+  // A basement is under the ground storey (index -1), as in every design here.
+  const template=i=>i>0?'level_'+i:i?'basement'+(i<-1?'_'+-i:''):'ground';
+  const levels=storeys.map(s=>({index:s.index,name:s.name,template:template(s.index)}));
+  const floors={};for(const s of storeys)floors[template(s.index)]={rooms:s.rooms};
   const plan={site,floor_height:3.2,wall_h:3.0,wall_t:0.15,levels,floors};
   const [roofed,,reason]=withDefaultRoof(plan);
   return reason?plan:roofed;
@@ -3679,8 +3681,9 @@ function dxfToBuilding(text,W,D){
   const read=readDxfPlan(text,{W,D});
   const fitW=W||30, fitD=D||25;
   for(const s of read.storeys)for(const r of s.rooms)if(!r.points)r.points=[];
-  const b=wrapBuilding(read.rooms,read.trueScale?W:fitW,read.trueScale?D:fitD,{storeys:read.storeys,site:read.site});
-  b.meta={...(b.meta||{}),north:'-Z',acs_dxf_import:{insunits:read.insunits,metres_per_unit:read.unit,true_scale:read.trueScale,
+  const b=wrapBuilding(read.rooms,read.unit?W:fitW,read.unit?D:fitD,{storeys:read.storeys,site:read.site});
+  b.meta={...(b.meta||{}),north:'-Z',acs_dxf_import:{insunits:read.insunits,metres_per_unit:read.unit,true_scale:read.trueScale,unit:read.measure.code,unit_source:read.measure.source,
+    turned_deg:read.turned,reshaped:read.shapes.rough.length,
     doors_read:read.doorsRead,doors_assumed:read.said.between.length+read.said.alone.length,entrance_assumed:!!read.said.entrance,parts:read.parts,
     storeys:read.storeys.length,aligned_by:read.alignedBy,site_features:read.site?.features?.length||0,boundary_wall:!!read.site?.boundary_wall}};
   return {b,read};
@@ -3769,6 +3772,10 @@ async function handleImport(f){
   const opened=assumed=>window.dispatchEvent(new CustomEvent('acs:local-import',{detail:{assumed}}));
   try{
     if(name.endsWith('.json')){ const data=JSON.parse(await f.text());
+      // Numbers in millimetres drew a building kilometres wide.
+      const drawnRooms=data.levels&&data.floors?Object.values(data.floors).flatMap(fl=>fl?.rooms||[]):Array.isArray(data.rooms)?data.rooms:[];
+      const reach=k=>Math.max(+(k?data.site?.d:data.site?.w)||0,...drawnRooms.map(r=>Array.isArray(r?.rect)?(+r.rect[k]||0)+(+r.rect[k+2]||0):(+(k?r?.z??r?.y:r?.x)||0)+(+(k?r?.d??r?.depth??r?.h:r?.w??r?.width)||0)));
+      const large=tooLarge(reach(0),reach(1));if(large)throw new Error(large);
       if(data.levels&&data.floors){ setModel(data); info.textContent='تم استيراد JSON ✓'; }
       else { const drawn=Array.isArray(data.rooms)?data.rooms:[], noDoors=drawn.some(r=>!r||!r.doors);
         if(!drawn.length) throw new Error('لا توجد غرف في الملف.');
@@ -3783,13 +3790,12 @@ async function handleImport(f){
       // the file's door swings: the ones the page added, and the entrance, are named.
       const doors=doorsSaid(b.floors.ground.rooms,read.said,read.doorsRead);
       const assumed=read.doorsRead?doors:'الأبواب مفترضة لأن الملف يرسم حدود الغرف فقط.';
-      const notes=dxfNotes(read), n=read.storeys.length, count=read.storeys.reduce((t,s)=>t+s.rooms.length,0);
+      const notes=dxfNotes(read), unit=unitSaid(read), n=read.storeys.length, count=read.storeys.reduce((t,s)=>t+s.count,0);
       setModel(b); info.textContent='تم استيراد DXF ✓ ('+arCount(count,ROOMS_AR)+' · '+storeysAr(n)+' كما في الملف · '
-        +(b.meta.acs_dxf_import.true_scale?'بالأبعاد الفعلية للملف':'الملف بلا وحدة معلنة، فوُسِّع ليلائم حدود الموقع')
-        +'). '+assumed+(!read.doorsRead&&doors?' '+doors:'')+(notes.length?' '+notes.join(' '):'');
+        +unit.line+'). '+(unit.note&&unit.note+' ')+assumed+(!read.doorsRead&&doors?' '+doors:'')+(notes.length?' '+notes.join(' '):'');
       // Beside the drawing: what was assumed, and anything in the file that was not drawn.
       const told=dxfNotes(read,{drawn:false});
-      opened('رُسم المخطط '+storeysAr(n,true)+' كما في الملف. '+assumed+(told.length?' '+told.join(' '):'')); }
+      opened('رُسم المخطط '+storeysAr(n,true)+' كما في الملف. '+(unit.note&&unit.note+' ')+assumed+(told.length?' '+told.join(' '):'')); }
     else if(name.endsWith('.pdf')){
       // (أ) الأفضل: أرسل الـPDF نفسه لمحرّك الفهم — استخراج نصّ سليم + مواضع دقيقة
       const llm=srvURL();
