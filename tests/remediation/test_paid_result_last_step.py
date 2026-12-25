@@ -191,6 +191,7 @@ class LastStep(unittest.IsolatedAsyncioTestCase):
                 with patch.object(U, "call_llm", side_effect=AssertionError("paid twice")):
                     told = [await self.poll(job) for _ in range(2)]
                 self.assertEqual(len(self.history()), before + 1, "saved at the next look, once")
+                self.assertNotIn("أحدث", H.SERVICE.workspace(self.store, PROJECT, ACTOR).history()[-1]["note"], "none was newer")
                 for said in told:
                     self.assertNotIn("حُفظت نسخة أحدث", str(said["error_message"]))
                     self.assertEqual((said["choice"] or {}).get("adopted_revision_id") or said["revision_id"], self.head())

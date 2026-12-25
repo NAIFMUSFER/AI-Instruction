@@ -2307,8 +2307,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
             raise GeneratedVersionConflict(proposal, ws.head)
         revision_id = _admit_generated(store, project_id, actor_id, command, result["building"], ws,
                                        source_receipt=source_receipt, on_progress=on_progress,
-                                       note=("مقروء من ملفك" if command.get("source_id") else "البديل " + command["option"])
-                                       + " · " + adoption_marker(command["job_id"]), gate=gate)
+                                       note=_generated_note(command) + " · " + adoption_marker(command["job_id"]), gate=gate)
     except PlanError as exc:
         if exc.code not in NOT_SAVED:
             raise
@@ -2561,6 +2560,10 @@ def _admit_kept_edit(store, project_id, actor_id, row, building, ws, said):
     return ws.head
 
 
+def _generated_note(command):
+    return "مقروء من ملفك" if command.get("source_id") else "البديل " + command["option"]
+
+
 def adopt_generated_version(store, project_id, actor_id, row, expected_head):
     """Owner's explicit choice: append a kept result (a quick generation's or a written edit's)
     on top of the current head.
@@ -2581,9 +2584,10 @@ def adopt_generated_version(store, project_id, actor_id, row, expected_head):
         return saved
     if ws.head != expected_head:
         raise PlanError("STALE_REVISION", "تغيّرت النسخة الحالية. افتح آخر نسخة ثم اختر من جديد.")
+    newer = ws.head != row.get("expected_head")         # else only its save was late
     if original["action"] == "chat_edit":
         return _admit_kept_edit(store, project_id, actor_id, row, kept["building"], ws,
-                                "اعتماد نتيجة التعديل المكتوب بعد نسخة أحدث")
+                                "اعتماد نتيجة التعديل المكتوب بعد نسخة أحدث" if newer else "نتيجة التعديل المكتوب")
     command = generation_command(dict(original, expected_head=expected_head), kept=True)
     from acs_plan_bridge import _reject_provider_authority_changes
     building = json.loads(canonical(kept["building"]))
@@ -2594,8 +2598,8 @@ def adopt_generated_version(store, project_id, actor_id, row, expected_head):
         source_receipt = receipt(store, project_id, command)
     return _admit_generated(store, project_id, actor_id, command, building, ws, source_receipt=source_receipt,
                             on_progress=None,
-                            note="اعتماد النسخة المولّدة (البديل " + command["option"] + ") بعد تعديل أحدث · "
-                            + adoption_marker(row["id"]))
+                            note=("اعتماد النسخة المولّدة (%s) بعد تعديل أحدث" if newer else "%s") % _generated_note(command)
+                            + " · " + adoption_marker(row["id"]))
 
 
 def adopt_proposed_size(store, project_id, actor_id, row, expected_head):
