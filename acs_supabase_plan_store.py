@@ -59,6 +59,7 @@ ADMIN_RPCS = ("acs_admin_report", "acs_admin_set_balance")
 JOURNEY_ADMIN_RPC = "acs_admin_journey"   # 20261208120000_acs_journey_events.sql
 JOURNEY_TRIAL_RPC = "acs_admin_journey_since"   # 20261215120000_acs_admin_journey_trial.sql
 TRIAL_USAGE_RPC = "acs_server_design_usage"
+SERVER_PHOTO_MISSING = "SERVER_PHOTO_MISSING"   # 20261225170000_acs_server_counters.sql is not applied yet
 TRIAL_PREVIEW_TIMEOUT_S = 1.5
 _ERROR_MAP = {
     "ACS_WRITE_UNAVAILABLE": ("STORE_UNAVAILABLE", "Server write authority is unavailable"),
@@ -244,6 +245,8 @@ class SupabasePlanStore:
                 raise PlanError("ADMIN_JOURNEY_TRIAL_MISSING", "The trial journey report function is not installed")
             if path == "/rest/v1/rpc/" + TRIAL_USAGE_RPC and err_code == "PGRST202":
                 raise PlanError("TRIAL_USAGE_MISSING", "The design allowance function is not installed")
+            if path.startswith("/rest/v1/rpc/acs_server_photoreal_") and (status == 404 or err_code == "PGRST202"):
+                raise PlanError(SERVER_PHOTO_MISSING, "The server's photo functions are not installed")
             if path.startswith("/rest/v1/rpc/acs_finisher_") and (status == 404 or err_code == "PGRST202"):
                 # 20261217120000_acs_design_finisher.sql is not applied yet.
                 raise PlanError("FINISHER_MISSING", "The design finisher functions are not installed")
