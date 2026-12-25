@@ -332,14 +332,24 @@ class Region:
         return loops
 
 
+def _parking(room):
+    """A parking hall: open air at grade, a room with walls and a ceiling in a basement."""
+    return str(room.get("role") or "").strip().lower().replace("-", "_").replace(" ", "_") in ("parking", "parking_hall")
+
+
+def _under_yard(d, level, top):
+    """A basement's ceiling under the yard, or level with the ground floor: no roof, no parapet."""
+    return level["index"] < 0 and top <= max(d.ground, 0.0) + 0.05
+
+
 # ── the building as it is drawn ──────────────────────────────────────────────
 class Floor:
     """One floor template: its walls, openings and outlines."""
 
-    def __init__(self, design, rooms):
+    def __init__(self, design, rooms, below=False):
         self.d = design
         self.rooms = [r for r in rooms if isinstance(r, dict) and _rect(r)]
-        self.open_air = {id(r) for r in self.rooms if RF._open_air(r)}
+        self.open_air = {id(r) for r in self.rooms if RF._open_air(r) and not (below and _parking(r))}
         self.inside = [r for r in self.rooms if id(r) not in self.open_air]
         self.clear = RF.clear_sizes(design.b, self.rooms)
         self._walls()
@@ -539,7 +549,7 @@ class Design:
                 continue
             self.levels.append({"id": str(level.get("id") or template), "index": index, "name": name,
                                 "template": template, "elev": elevation, "node": node})
-            self._floors[template] = Floor(self, rooms)
+            self._floors[template] = Floor(self, rooms, below=index < 0)
         self.levels = [l for l in self.levels if self._floors[l["template"]].rooms]
         if not self.levels:
             raise DrawingError("building.json has no room with a rect to draw")
@@ -568,6 +578,10 @@ class Design:
         self.name = _text(self.meta.get("name") or self.meta.get("title") or self.meta.get("project") or "مشروع " + BRAND, 70)
         self.ground = min(0.0, min(l["elev"] for l in self.levels if l["index"] >= 0) if any(
             l["index"] >= 0 for l in self.levels) else 0.0) - 0.15
+        # The yard the site states lower (a raised loading dock, a floor reached by steps).
+        if self.site.get("ground_level_m") is not None:
+            from acs_site_features import ground_level
+            self.ground = min(self.ground, ground_level(self.site) or 0.0)
 
     def floor(self, level):
         return self._floors[level["template"]]
@@ -1910,6 +1924,8 @@ def section_sheet(design, cut, number):
                         if id(r) not in floor.open_air or (level["index"] > 0 and not _court(r))])
         for a, b in slabs:
             sheet.box(a, elev - d.slab, b, elev, fill="#9a9a9a", edge=INK, lw=0.18, z=3)
+            if level is d.levels[0] and elev - d.slab > d.ground + TOL:      # the base a raised floor stands on
+                sheet.box(a, d.ground, b, elev - d.slab, fill="#d8d4c8", edge=INK, lw=0.18, z=3)
         axis = "z" if along_x else "x"
         for w in floor.walls:
             height = d.wall_h(w, level)
@@ -1944,7 +1960,7 @@ def section_sheet(design, cut, number):
             ends = {round(e, 2) for span in over for e in span}
             for u0, u1 in spans:
                 sheet.box(u0, height, u1, height + d.slab, fill="#9a9a9a", edge=INK, lw=0.18, z=3)
-                if d.parapet > 0:
+                if d.parapet > 0 and not _under_yard(d, level, height + d.slab):
                     for edge, inner in ((u0, u0 + t), (u1, u1 - t)):
                         if not any(abs(edge - e) < t + 0.02 for e in ends):
                             sheet.box(min(edge, inner), height + d.slab, max(edge, inner), height + d.slab + d.parapet,
@@ -2030,7 +2046,7 @@ class Model:
 
     def __init__(self):
         self.boxes = []          # (node, material, x0, y0, z0, x1, y1, z1)
-        self.tops = []           # (node, material, [(x, z)], y): a flat polygon seen from above
+        self.tops = []           # (node, material, [(x, z)], y): a flat polygon seen from above (a ramp's: a y each)
         self.cameras = []        # (name, (x, y, z) eye, (x, y, z) target)
 
     def box(self, node, material, x0, y0, z0, x1, y1, z1):
@@ -2096,6 +2112,8 @@ def build_model(design, camera_rooms=()):
         floored = [r for r in floor.rooms if not _court(r)] if level["index"] > 0 else floor.inside
         for x0, z0, x1, z1 in Region(floor.footprint(t / 2, floored), voids).boxes():
             model.box(node, "slab", x0, elev - d.slab, z0, x1, elev, z1)
+            if level is d.levels[0] and elev - d.slab > d.ground + TOL:      # its base, down to the yard
+                model.box(node, "slab", x0, d.ground, z0, x1, elev - d.slab, z1)
         if level["index"] == 0 and elev - d.ground > 0.01:
             for r in floor.rooms:                     # a terrace or court on the ground: its paving
                 if id(r) in floor.open_air:
@@ -2184,6 +2202,8 @@ def build_model(design, camera_rooms=()):
         for height, rooms in sorted(heights.items()):
             region = Region(floor.footprint(t / 2, rooms), over)
             y0 = elev + height
+            if _under_yard(d, level, y0 + d.slab):
+                continue
             for x0, z0, x1, z1 in region.boxes():
                 model.box("ROOF", "roof", x0, y0, z0, x1, y0 + d.slab, z1)
             if d.parapet <= 0:
@@ -2238,8 +2258,8 @@ def _level_approach(d, shaped):
     if not entry:
         return None
     level, door, outward = entry
-    if level["index"] != 0 or level["elev"] != 0 or door["sill"] != 0:
-        return None
+    if level["index"] != 0 or level["elev"] != 0 or door["sill"] != 0 or d.ground < -0.15 - TOL:
+        return None                 # over a lower yard the way in climbs
     edge = door["edge"]
     if OUTWARD[edge] != outward:
         return None
@@ -2289,6 +2309,23 @@ def _level_approach(d, shaped):
     return None
 
 
+def _climb(d, feature):
+    """(low, high, way up, treads; None for a ramp) of a ramp, steps or a landing over a yard the site states
+    lower than the usual 0.15 m, or None: those keep their flat surface."""
+    if d.ground >= -0.15 - TOL:
+        return None
+    from acs_site_features import survey
+    entry = next(iter(survey({"w": d.site.get("w"), "d": d.site.get("d"), "features": [feature],
+                              "ground_level_m": d.ground})[0]), {})
+    if entry.get("kind") in ("ramp", "steps"):
+        low, high, way = entry.get("from_m"), entry.get("to_m"), entry.get("direction")
+        if low is None or high is None or way is None or high - low < TOL:
+            return None
+        return max(low, d.ground), high, way, max(1, entry.get("risers") or 1) if entry["kind"] == "steps" else None
+    level = entry.get("level_m")
+    return (d.ground, level, "E", 1) if level is not None and level > d.ground + 0.05 else None
+
+
 def _site_model(d, model):
     plot = d.plot or (d.box[0] - 4.0, d.box[1] - 4.0, d.box[2] + 4.0, d.box[3] + 4.0)
     y = d.ground
@@ -2306,6 +2343,7 @@ def _site_model(d, model):
         if shape and shape[0] != "line":
             area = shape[1][2] * shape[1][3] if shape[0] == "rect" else 1e9
             shaped.append((-area, len(shaped), feature, shape))
+    climbs = {id(f): climb for _, _, f, _ in shaped if (climb := _climb(d, f))}
     approach = _level_approach(d, shaped)
     if approach:
         (x, z, width, depth), replaced = approach
@@ -2329,6 +2367,21 @@ def _site_model(d, model):
                 model.box("SITE", "canopy", px, y, pz, px + 0.12, y + 2.6, pz + 0.12)
         elif material == "wall_ext":
             model.box("SITE", "wall_ext", x, y, z, x + w, y + 2.8, z + dd)
+        elif climbs.get(id(feature)):
+            low, high, way, risers = climbs[id(feature)]
+            along_x, lift = way in ("E", "W"), 1
+            if risers is None:                            # a ramp: one slope over a core that stays under it
+                risers, lift = max(1, int(math.ceil((high - low) / 0.05))), 0
+                corners = [(x, z), (x, z + dd), (x + w, z + dd), (x + w, z)]
+                upper = {"E": (2, 3), "W": (0, 1), "S": (1, 2), "N": (3, 0)}[way]
+                model.tops.append(("SITE", material, corners, [high if k in upper else low for k in range(4)]))
+            run = (w if along_x else dd) / risers
+            for step in range(risers):                    # each tread stands on the yard
+                at = step if way in ("E", "S") else risers - 1 - step
+                box = (x + at * run, z, x + (at + 1) * run, z + dd) if along_x else (
+                    x, z + at * run, x + w, z + (at + 1) * run)
+                model.box("SITE", material, box[0], y, box[1], box[2],
+                          low + (high - low) * (step + lift) / risers, box[3])
         else:
             model.box("SITE", material, x, y, z, x + w, top, z + dd)
     if d.access:
@@ -2441,6 +2494,11 @@ def _quads(boxes):
     return corners[:, pick, np.arange(3)], np.array([normal for normal, _ in _FACES], dtype=np.float64)
 
 
+def _heights(points, y):
+    """One height for each corner of a polygon seen from above."""
+    return list(y) if isinstance(y, (list, tuple)) else [y] * len(points)
+
+
 def _triangles(points):
     """Index triples that fill a simple polygon [(x, z)] (ear clipping)."""
     n = len(points)
@@ -2523,7 +2581,7 @@ def write_glb(design, model, path):
                 indices.append((base + np.array([0, 1, 2, 0, 2, 3])).reshape(-1))
                 count = quads.shape[0] * 24
             for points, y in tops:
-                positions.append(np.array([(px, y, pz) for px, pz in points], dtype=np.float64))
+                positions.append(np.array([(px, h, pz) for (px, pz), h in zip(points, _heights(points, y))], dtype=np.float64))
                 normals.append(np.tile(np.array([0.0, 1.0, 0.0]), (len(points), 1)))
                 for a, b, c in _triangles(points):
                     (ax, az), (bx, bz), (px, pz) = points[a], points[b], points[c]
@@ -2835,12 +2893,13 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
                     faces.append(((quads[i, j] - eye) @ basis.T, colour * min(1.0, shade[j]), len(faces) + 1))
     up = 0.52 + 0.48 * max(0.0, float(light[1]))
     for node, material, points, y in model.tops:
-        if node in hide or eye[1] <= y or len(points) < 3:
+        heights = _heights(points, y)
+        if node in hide or eye[1] <= min(heights) or len(points) < 3:
             continue
         colour = np.asarray(COLORS.get(material, (0.8, 0.8, 0.8, 1.0))[:3]) * min(1.0, up)
         ident = len(faces) + 1
         for ia, ib, ic in _triangles(points):
-            corners = np.array([(points[k][0], y, points[k][1]) for k in (ia, ib, ic)], dtype=np.float64)
+            corners = np.array([(points[k][0], heights[k], points[k][1]) for k in (ia, ib, ic)], dtype=np.float64)
             faces.append(((corners - eye) @ basis.T, colour, ident))
 
     depth = np.zeros((H, W), dtype=np.float64)                   # 1 / distance ahead: larger is nearer

@@ -111,9 +111,10 @@ class Transport(unittest.TestCase):
         for rule in ("5.5 m perpendicular", "unit_id", "clear landings", "shoe storage", "counted equipment",
                      "toilet_staff", "docks list"):
             self.assertIn(rule, instructions)
-        # 55, not 53: the villa sizes and layout habits made the instructions 0.3 cent longer.
-        limited = OD.request(brief, max_cents=55)
-        self.assertLessEqual((len(OA.encode(limited)) + 2048)*8 + limited["max_output_tokens"]*40, 550000)
+        # 57, not 53: the villa sizes and layout habits, then heights and setbacks, made the
+        # instructions about 1.5 cents longer.
+        limited = OD.request(brief, max_cents=57)
+        self.assertLessEqual((len(OA.encode(limited)) + 2048)*8 + limited["max_output_tokens"]*40, 570000)
         self.assertLess(limited["max_output_tokens"], OD.request(brief)["max_output_tokens"])
         with self.assertRaises(OD.PlanError):
             OD.request(brief, max_cents=2)
@@ -365,6 +366,23 @@ class Design(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(second.call_count, 1)
         first.assert_not_called()
         self.assertEqual(self.api.sent, [])
+
+    async def test_the_kinds_of_the_comparison(self):
+        """24 Dec 2026: flats, hotels, offices, warehouses and factories go to the second service, read from
+        the customer's own words or his choice; a villa and a kind not tried stay with the first."""
+        second = {"عمارة سكنية من أربعة أدوار، في كل دور شقتان": "apartment", "مبنى مكاتب إدارية من ثلاثة أدوار": "office",
+                  "مستودع لوجستي على أرض 60 × 80 م": "warehouse", "مصنع مواد غذائية على أرض 50 × 60 م": "factory",
+                  "فندق ثلاث نجوم من أربعة أدوار": "hotel"}
+        first = {"فيلا من دورين على أرض 20 × 25 م": "villa", "مدرسة ابتدائية من دورين": "school",
+                 "مسجد يتسع لخمسمئة مصلٍ": "mosque", "مطعم على أرض 20 × 30 م": "restaurant"}
+        with patch.object(AT, "enabled", return_value=True), patch.object(OA, "enabled", return_value=True):
+            for kinds, to in ((second, [AT, OA]), (first, [OA])):
+                for brief, kind in kinds.items():
+                    self.assertEqual(OD.services(brief), to, brief)
+                    self.assertEqual(OD.services("مبنى من دورين", kind), to, kind)
+            self.assertEqual(OD.services(""), [OA], "a kind that cannot be read")
+        with patch.object(AT, "enabled", return_value=False), patch.object(OA, "enabled", return_value=True):
+            self.assertEqual(OD.services("", "warehouse"), [OA], "the second service switched off")
 
     async def test_the_second_service_refusing_leaves_the_design_to_the_first_then_to_the_session(self):
         design = json.dumps({"program": {}, "building": json.loads(fixture.VILLA), "report": "مقترح"})

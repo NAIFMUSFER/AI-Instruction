@@ -43,7 +43,7 @@ for (const note of [byBrief,byDrawing]) {
   assert.doesNotMatch(note,/openai|anthropic/i);
 }
 assert.doesNotMatch(byBrief,/نرسل المخطط|37 دقيقة/);
-assert.match(byBrief,/نرسل الوصف\. يستغرق عادةً من 3 إلى 8 دقائق، وهو مجاني/);
+assert.match(byBrief,/نرسل الوصف\. يستغرق عادةً من 3 إلى 11 دقيقة، وهو مجاني/);
 assert.match(byDrawing,/نرسل المخطط\. نرسل الوصف\..*37 دقيقة/);
 assert.match(designConfirmation(snapshot(),'نرسل الوصف.'),/37 دقيقة/);
 console.log('PASS both design confirmations disclose scope and show trial balance');

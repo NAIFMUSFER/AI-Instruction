@@ -14,7 +14,9 @@ before it is saved, then the same review (acs_workspace_service.review_gate):
 5. a bathroom across a corridor's end made a bedroom's own (acs_ensuite_repair);
 6. a room entered only through a bathroom given a door from the hall, straight or
    through its dressing room (acs_reach_door);
-7. on a new designer draft with a hall junction, slide the obstructed bedroom leaf.
+7. on a new designer draft with a hall junction, slide the obstructed bedroom leaf;
+8. an outer wall drawn with its centre on a stated setback moved in by the half that
+   stands over the line (acs_setback_line).
 
 ``heal`` runs them in that order for at most REPAIR_ROUNDS rounds, stopping as soon
 as a round changes nothing. A step's change is kept only when the review then
@@ -45,7 +47,7 @@ from collections import Counter
 
 REPAIR_ROUNDS = 3
 META_KEY = 'repairs'
-STEPS = ('core', 'stair_room', 'stair_door', 'void', 'ensuite', 'reach_door', 'door_junction')
+STEPS = ('core', 'stair_room', 'stair_door', 'void', 'ensuite', 'reach_door', 'door_junction', 'setback')
 # The rule each repair answers, in the owner's words.
 RULES = {
     'core': 'عمود المصعد أو المنور في الموضع نفسه في كل دور',
@@ -57,6 +59,7 @@ RULES = {
     'overlap': 'لا تتداخل غرفتان',
     'truck_court': 'ساحة الشاحنات أمام أبواب التحميل',
     'door_junction': 'عرض باب غرفة النوم خالٍ من تقاطعات الممر',
+    'setback': 'الارتداد الذي طلبتَه يُقاس إلى وجه الجدار الخارجي',
     'owner': 'تصحيح طلبتَه من المراجعة',
     'correction': 'ملاحظة كانت تمنع اعتماد التصميم، صُحّحت قبل حفظه',
 }
@@ -64,7 +67,8 @@ RULES = {
 FINDINGS = {'core': 'VERTICAL_CORE_MISMATCH', 'stair_room': 'STAIR_ROOM_SHORT', 'stair_door': 'STAIR_DOOR_ON_FLIGHT',
             'void': 'PLAN_INTERIOR_VOID', 'ensuite': 'REQUIREMENT_MISMATCH', 'overlap': 'ROOM_OVERLAP',
             'reach_door': 'RESIDENTIAL_ACCESS_DISCONNECTED',
-            'truck_court': 'WAREHOUSE_TRUCK_COURT', 'door_junction': 'BEDROOM_DOOR_JUNCTION'}
+            'truck_court': 'WAREHOUSE_TRUCK_COURT', 'door_junction': 'BEDROOM_DOOR_JUNCTION',
+            'setback': 'REQUIREMENT_MISMATCH'}
 WALLS = {'N': 'الشمالي', 'S': 'الجنوبي', 'E': 'الشرقي', 'W': 'الغربي'}
 STATUS_WORDS = {'applied': 'صُحّح', 'proposed': 'ينتظر موافقتك', 'not_possible': 'لم يُصحَّح'}
 # Why every change to a plan read from his file waits for him.
@@ -72,9 +76,11 @@ DRAWING = 'هذا المخطط مقروء من ملفك، فلا يتغير في
 # A change made says what was done; a change proposed says what would be done.
 VERBS = {
     False: {'moved': 'نُقل ', 'same': 'ولم يتغير', 'became': 'صار', 'was': ' بعد أن كان ', 'changed': 'تغيّر',
-            'added': 'أُضيف ', 'removed': 'أُزيل ', 'door': 'انتقل باب ', 'doors': 'تغيّرت أبواب '},
+            'added': 'أُضيف ', 'removed': 'أُزيل ', 'door': 'انتقل باب ', 'doors': 'تغيّرت أبواب ',
+            'pulled': 'أُدخل '},
     True: {'moved': 'يُنقل ', 'same': 'ولا يتغير', 'became': 'يصير', 'was': ' بدل ', 'changed': 'يتغيّر',
-           'added': 'يُضاف ', 'removed': 'يُزال ', 'door': 'ينتقل باب ', 'doors': 'تتغيّر أبواب '},
+           'added': 'يُضاف ', 'removed': 'يُزال ', 'door': 'ينتقل باب ', 'doors': 'تتغيّر أبواب ',
+           'pulled': 'يُدخل '},
 }
 MOVE_EPS = 1e-6
 SIZE_EPS = 0.01
@@ -96,6 +102,9 @@ def _step(name):
     if name == 'door_junction':
         from acs_door_junction import slide
         return slide
+    if name == 'setback':
+        from acs_setback_line import pull_in
+        return pull_in
     if name == 'void':
         from acs_plan_voids import close_voids
         return close_voids
@@ -246,11 +255,25 @@ def changes(before, after):
     return out
 
 
+def _outer_walls(before, after):
+    """The one change of outer walls moved in to a stated setback: {side: metres}, not a
+    row for every room along them."""
+    import acs_brief_check as BC
+    a, b = BC.setbacks(before), BC.setbacks(after)
+    moved = {side: round(b[side] - a[side], 3) for side in WALLS if a and b and b[side] - a[side] > MOVE_EPS}
+    return [{'template': None, 'room_id': None, 'name': 'المبنى', 'kind': 'walls', 'before': None,
+             'after': moved}] if moved else []
+
+
 def _text(model, change, proposed=False):
     v = VERBS[bool(proposed)]
     kind, name, a, b = change['kind'], change['name'], change['before'], change['after']
     where = change.get('storey') or (_storey(model, [change['template']]) if change.get('template') else '')
     at = '«' + name + '» في ' + where
+    if kind == 'walls':
+        walls = ['الجدار الخارجي ' + WALLS[side] + ' ' + _fmt(m * 100) + ' سم' for side, m in b.items()]
+        return v['pulled'] + ' و'.join(walls) + ' إلى الداخل، فيبدأ الارتداد من وجه الجدار. ' \
+            'أخذ ذلك من الغرف الملاصقة له وحدها.'
     if kind == 'shifted':
         return v['moved'] + 'المبنى كله ' + _toward(b[0], b[1]) + ' بغرفه كلها، ' + v['same'] + ' مقاس أي غرفة.'
     sa, sb = change.get('size_before'), change.get('size_after')
@@ -275,7 +298,7 @@ def _text(model, change, proposed=False):
 
 
 # A step's changes said together: the room it adds or resizes first, the doors last.
-ORDER = ('shifted', 'added', 'resized', 'moved', 'removed', 'door')
+ORDER = ('shifted', 'walls', 'added', 'resized', 'moved', 'removed', 'door')
 
 
 def one_row(step, before, after, *, status='applied', round_=0):
@@ -291,7 +314,7 @@ def one_row(step, before, after, *, status='applied', round_=0):
 
 
 def _side_words(kind, value, size=None):
-    if value is None or kind == 'shifted':
+    if value is None or kind in ('shifted', 'walls'):
         return ''
     if kind == 'door':
         return _door_words(value)
@@ -301,7 +324,7 @@ def _side_words(kind, value, size=None):
 def rows_for(step, before, after, *, status='applied', round_=0, why=None):
     """One record row per change from ``before`` to ``after`` made by ``step``; the
     same change on several storeys drawn from one layout is one row naming them all."""
-    found = changes(before, after)
+    found = _outer_walls(before, after) if step == 'setback' else changes(before, after)
     merged = {}
     for change in found:
         key = (change['room_id'], change['name'], change['kind'], repr(change['before']), repr(change['after']),

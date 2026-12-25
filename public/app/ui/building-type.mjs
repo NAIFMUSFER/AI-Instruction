@@ -73,9 +73,9 @@ export function freeTrialText(state){
   const n=trialLimit(state);
   return (n?'وهو مجاني في الفترة التجريبية ('+designsText(n)+perAccount(state)+').':'وهو مجاني في الفترة التجريبية.')+trialBalance(state)+afterTrial(state);
 }
-// A design from a written brief, measured on the live site to 24 Dec 2026: 12 designs, 2.5 to
-// 6.2 minutes with the reading of the whole description. The page used to give no time for it.
-const TEXT_TIME='من 3 إلى 8 دقائق';
+// A design from a written brief, measured on the live site to 25 Dec 2026: 17 designs, 2.5 to
+// 6.8 minutes with the reading of the whole description, and a hotel of 48 rooms in 10.4.
+const TEXT_TIME='من 3 إلى 11 دقيقة';
 // A drawing and a written brief have different turnaround and disclosure copy.
 // Keep the trial balance and the conceptual status in both confirmations.
 export function designConfirmation(state,briefNotice,planNotice=''){

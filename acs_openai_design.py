@@ -66,9 +66,12 @@ Do not claim checks passed, regulatory approval or that files were generated.
 """
 
 
-# The kinds of building the second service designs better (the owner's comparison, 24 Dec 2026:
-# the same descriptions given to both). Every other kind goes to the first service.
-SECOND_TYPES = frozenset()
+# The kinds of building the second service designs better. 24 Dec 2026: the same descriptions
+# given to both, the drawings scored without names by an architect's, a client's and a designer's
+# reading; it led on every kind tried. With each kind go those of the same programme. A villa and
+# every kind not tried go to the first service.
+SECOND_TYPES = frozenset({"apartment", "hotel", "resort", "office", "warehouse", "logistics", "cold_store",
+                          "factory", "industrial"})
 
 
 def services(brief, chosen=None):
