@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-import copy, math, unittest
+import copy, unittest
+import warehouse_planning as WP
 from acs_plan_review import PlanError
 from warehouse_program_feasibility import generated_indoor_area
-from warehouse_soft_area_fit import fit_soft_area
+from warehouse_soft_area_fit import fit_soft_area, fit_to_land
 
 
 def model():
@@ -96,5 +97,152 @@ class OccupiedAreaContract(unittest.TestCase):
                 candidate["levels"].append(extra)
                 self.assertIsNone(generated_indoor_area(candidate))
                 self.assertIsNone(measure_plan(candidate)["metrics"]["space_rect_area_m2"])
+
+
+def neighbours():
+    """One building of six rooms, walls shared: docks before, the office block at one end."""
+    rows = [('sto', 'storage', [5, 40, 40, 30], 'none'), ('rec', 'receiving', [5, 28, 24, 12], 'none'),
+            ('shp', 'shipping', [29, 28, 16, 12], 'none'), ('off', 'office', [45, 28, 8, 20], 'full'),
+            ('co', 'corridor', [45, 48, 8, 2], 'none'), ('wc', 'staff', [45, 50, 8, 4], 'full'),
+            ('sp', 'storage', [45, 54, 8, 16], 'none')]
+    return {'site': {'w': 60.0, 'd': 80.0}, 'floor_height': 8.0, 'wall_h': 7.5, 'wall_t': 0.3,
+            'levels': [{'id': 'L0', 'index': 0, 'template': 'ground', 'elevation': 0.0}],
+            'floors': {'ground': {'rooms': [{'id': i, 'role': role, 'name': i, 'rect': [float(v) for v in rect], 'walls': walls}
+                                            for i, role, rect, walls in rows]}}, 'meta': {'type': 'warehouse'}}
+
+
+def minimum(role, m2):
+    return {'id': 'least-' + role, 'metric': 'min_space_area_by_role_m2', 'role': role, 'expected': m2, 'confirmed': True}
+
+
+def rects(plan):
+    return {r['id']: r['rect'] for r in plan['floors']['ground']['rooms']}
+
+
+def intents(**doors):
+    return [{'template': 'ground', 'room': room, 'edge': 'N', 'count': n} for room, n in doors.items()]
+
+
+class OneBuilding(unittest.TestCase):
+    """Each room was scaled alone round its own corner, so the building came back in pieces."""
+
+    SHARED = [('sto', 'rec', 1), ('sto', 'shp', 1), ('rec', 'shp', 0), ('shp', 'off', 0), ('off', 'co', 1),
+              ('co', 'wc', 1), ('wc', 'sp', 1), ('sto', 'sp', 0)]
+
+    def one(self, plan):
+        now = rects(plan)
+        for a, b, axis in self.SHARED:
+            (low, high) = sorted((now[a], now[b]), key=lambda r: r[axis])
+            self.assertAlmostEqual(low[axis] + low[axis + 2], high[axis], places=6, msg=(a, b))
+        self.assertFalse(WP.overlaid(plan))
+        return now
+
+    def test_the_stated_area_is_met_and_walls_stay_shared(self):
+        drawn = generated_indoor_area(neighbours())
+        for target in (drawn * 0.7, drawn * 0.9, drawn * 1.1, drawn * 1.3):
+            with self.subTest(target=round(target)):
+                out = fit_soft_area(neighbours(), [], target)
+                self.one(out)
+                self.assertAlmostEqual(generated_indoor_area(out), target, places=6)
+
+    def test_the_halls_take_the_change_before_the_small_rooms(self):
+        before, out = rects(neighbours()), fit_soft_area(neighbours(), [], 1200)
+        now = self.one(out)
+        share = lambda k: now[k][2] * now[k][3] / (before[k][2] * before[k][3])
+        self.assertGreaterEqual(share('off'), 1200 / generated_indoor_area(neighbours()) / 1.25 - 1e-6)
+        self.assertLess(share('sto'), 0.8)
+
+    def test_a_washroom_and_a_stair_keep_the_size_they_were_drawn_with(self):
+        plan = neighbours()
+        plan['floors']['ground']['rooms'][5]['role'] = 'bathroom'
+        plan['floors']['ground']['rooms'][4].update(role='stairs', name='الدرج')
+        now = self.one(fit_soft_area(plan, [], 1250))
+        self.assertAlmostEqual(now['wc'][2], 8, places=6)
+        self.assertAlmostEqual(now['wc'][3], 4, places=6)
+        self.assertAlmostEqual(now['co'][3], 2, places=6)
+
+    def test_a_confirmed_minimum_is_met_whatever_the_limits(self):
+        out = fit_soft_area(neighbours(), [minimum('office', 260), minimum('staff', 60)], None)
+        now = self.one(out)
+        self.assertGreaterEqual(now['off'][2] * now['off'][3], 260 - 1e-6)
+        self.assertGreaterEqual(now['wc'][2] * now['wc'][3], 60 - 1e-6)
+
+    def test_a_minimum_and_the_stated_area_hold_together(self):
+        out = fit_soft_area(neighbours(), [minimum('receiving', 420)], 1500)
+        now = self.one(out)
+        self.assertGreaterEqual(now['rec'][2] * now['rec'][3], 420 - 1e-6)
+        self.assertAlmostEqual(generated_indoor_area(out), 1500, places=6)
+
+    def test_a_plan_nothing_fits_is_not_bent(self):
+        b = neighbours()
+        self.assertIsNone(fit_soft_area(b, [], None, [(0, 45, 53, None, 4.0)]))        # half the office's width
+        self.assertEqual(b, neighbours())
+
+    def test_a_slot_nobody_walks_through_is_closed(self):
+        plan = neighbours()
+        for r in plan['floors']['ground']['rooms']:
+            if r['id'] in ('off', 'co', 'wc', 'sp'):
+                r['rect'][0] += 0.3          # a gap of 30 cm between the halls and the office block
+        self.one(fit_soft_area(plan, [], 1500))
+
+    def test_a_passage_left_open_stays_wide_enough_to_walk_through(self):
+        plan = neighbours()
+        for r in plan['floors']['ground']['rooms']:
+            if r['id'] in ('off', 'co', 'wc', 'sp'):
+                r['rect'][0] += 1.2
+        now = rects(fit_soft_area(plan, [], 1200))
+        self.assertGreaterEqual(now['off'][0] - (now['sto'][0] + now['sto'][2]), WP.SLOT_M - 1e-6)
+
+
+class OnItsLand(unittest.TestCase):
+    """fit_to_land: the area, the docks, the truck court and the setbacks together."""
+
+    def laid(self, plan, requirements, target=None, setbacks=None, truck=16.5, **doors):
+        out = fit_to_land(plan, requirements, target, intents=intents(**doors), setbacks=setbacks, court=35.0, truck=truck)
+        self.assertIsNotNone(out)
+        plan, notes = out if isinstance(out, tuple) else (out, [])
+        placed, more = WP.layout_docks(plan, requirements, intents(**doors))
+        return placed, plan['meta'].get('assumptions', []) + list(notes) + list(more)
+
+    def test_the_dock_wall_grows_for_the_doors_it_was_meant_for(self):
+        rows = [{'id': 'd', 'metric': 'dock_count', 'expected': 13, 'confirmed': True, 'source': 'requested', 'evidence': '13'}]
+        plan, _ = self.laid(neighbours(), rows, rec=9, shp=4)
+        self.assertEqual((WP.dock_doors(plan), WP.docks_not_fitting(plan)), (13, []))
+        self.assertGreaterEqual(rects(plan)['rec'][2], 9 * WP.DOCK_PITCH_MIN)
+
+    def test_the_building_leaves_the_stated_setbacks_and_a_trucks_length(self):
+        from acs_brief_check import setbacks as measured
+        plan = neighbours()
+        plan['site'] = {'w': 56.0, 'd': 66.0}
+        for r in plan['floors']['ground']['rooms']:
+            r['rect'][1] -= 6
+        stated = {'E': 3.0, 'W': 3.0, 'S': 3.0}
+        out, _ = self.laid(plan, [], setbacks=stated, rec=3, shp=2)
+        out, _ = WP.place_for_truck_court(out, [], court=35.0, setbacks=stated)
+        for edge, least in stated.items():
+            self.assertGreaterEqual(measured(out)[edge], least - 1e-6, edge)
+        for room in out['floors']['ground']['rooms']:
+            for dock in room.get('docks') or []:
+                self.assertGreaterEqual(WP.court_depth(room, dock['edge'], out['site']), 16.5 - 1e-6)
+
+    def test_an_area_its_land_cannot_hold_is_said_and_the_truck_kept(self):
+        plan, notes = self.laid(neighbours(), [], target=3900, rec=3, shp=2)
+        self.assertLess(generated_indoor_area(plan), 3900)
+        said = [n for n in notes if 'مساحة المبنى المطلوبة' in n]
+        self.assertEqual(len(said), 1, notes)
+        self.assertIn('3900 م²', said[0])
+
+    def test_docks_no_wall_of_the_land_holds_are_said(self):
+        rows = [{'id': 'd', 'metric': 'dock_count', 'expected': 30, 'confirmed': True, 'source': 'requested', 'evidence': '30'}]
+        plan, notes = self.laid(neighbours(), rows, rec=20, shp=10)
+        self.assertLess(WP.dock_doors(plan), 30)
+        self.assertEqual(WP.docks_not_fitting(plan), [])
+        self.assertEqual(len([n for n in notes if n.startswith('تنبيه: عدد الأرصفة المؤكد 30، ووضع النظام منها %d'
+                                                               % WP.dock_doors(plan))]), 1, notes)
+
+    def test_a_plan_that_holds_everything_already_is_left_as_drawn(self):
+        plan, _ = self.laid(neighbours(), [], rec=3, shp=2)
+        self.assertEqual(rects(plan), rects(neighbours()))
+
 
 if __name__=='__main__': unittest.main()
