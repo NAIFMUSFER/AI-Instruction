@@ -1496,6 +1496,8 @@ def existing_geometry_verifier(building: dict) -> dict:
     import acs_validate as V
     unstated, assumed, building = _unstated_openings(building)
     findings, _, notes = V.review_building(building)
+    if V.transcribed(building):         # the file does not show it: a note, like a door it does not show
+        unstated, assumed = [], [dict(item, severity='advisory') for item in unstated] + assumed
     notes = notes + assumed
     # A kitchen, bathroom, WC or corridor below its minimum size (acs_room_minimums.json)
     # is a note in every lived-in building, a villa as an apartment (B13); never blocking.

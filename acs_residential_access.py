@@ -1131,9 +1131,9 @@ SHAFT_WORDS={'shaft','duct','riser','void'}
 
 def shaft(room):
     """A room pipes run in, whatever they are called («pipe_shaft»); a lift's or a stair's is entered."""
+    from acs_core_align import core_kind
     from acs_geometry_contract import role_words
-    words=role_words(room)[1]
-    return bool(words&SHAFT_WORDS) and not words&STAIR_ROLES
+    return bool(role_words(room)[1]&SHAFT_WORDS) and core_kind(room) not in ('stairs','lift')
 
 def no_floor(room):
     """A space of an upper storey with nothing to stand on: a court and a light well are open to
@@ -1526,8 +1526,9 @@ def issues(building,doors=True,dwelling=None,every=False):
         for unit in sorted({r.get('unit_id') for r in rooms if isinstance(r.get('unit_id'),str) and r['unit_id']}):
             own={r['id'] for r in rooms if r.get('unit_id')==unit and not shaft(r)}
             # Entered from the shared walk, or by the street door of a ground-floor home (the
-            # guest wing a brief brings in from the street, majlis and guest lobby).
-            ways={rid for rid in own if graph[rid]&access}|(own&way if doors and at_ground else set())
+            # guest wing a brief brings in from the street, majlis and guest lobby). A pool bathroom
+            # entered from the yard is reached there, and is no way into the flat.
+            ways={rid for rid in own if graph[rid]&access}|({rid for rid in own&way if not yard_service(by_id[rid],rooms)} if doors and at_ground else set())
             entries={rid for rid in ways if flat_entrance(rid,own,by_id)}
             if ways and not entries:
                 first,text,belongs=_wrong_entry(by_id,own,ways,access,doors,hotel)

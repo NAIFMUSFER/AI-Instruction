@@ -627,7 +627,7 @@ def _support_porches(building, unsupported):
 # too, down to a ground porch: one column line reaches the ground.
 #
 # The space on N-1 is role porch, never terrace or balcony: the review reads a
-# terrace or balcony as open to the sky (acs_validate._open_air) and never
+# terrace or balcony as open to the sky (acs_validate._is_outdoor) and never
 # checks what carries it, and a confirmed floor program counts terraces and
 # balconies per floor (acs_floor_program.COUNTED_ROLES), so an added one would
 # be an extra program room. A porch is covered and wall-less, needs no door of

@@ -112,7 +112,7 @@ class DataIntegrity(unittest.TestCase):
                 with self.subTest(pack=name, role=role):
                     self.assertEqual(bool(core_kind({'id': 'room_x', 'role': role})), role in C.CORE_ROLES)
                     self.assertFalse(any(g in role for g in V.GENERIC_IDS))
-                    self.assertFalse(V._is_outdoor(role))
+                    self.assertFalse(V._is_outdoor('room_x', {'role': role}))
 
     def test_table_errors_catch_a_broken_rule(self):
         table = copy.deepcopy(OFFICE.ROOM_TABLE)
