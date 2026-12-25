@@ -17,7 +17,9 @@ rows say what was read, and nothing is guessed from the design.
 """
 from __future__ import annotations
 
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
+import functools
+from itertools import islice
 import json
 import math
 import re
@@ -203,12 +205,22 @@ _CLAUSE_END = re.compile(r"[.؛!؟:\n،,;?]")
 _NEW_ASK = re.compile(r"و?(?:فيه|فيها|نبي|نبغي|ابي|ابغي|نريد|اريد|نحتاج|احتاج|يكون|يوجد|مع|ثم|كذلك|ايضا)")
 
 
+@functools.lru_cache(maxsize=4)
+def _deductions(low):
+    """(where each clause of the text begins, where each of its deduction words ends), worked out
+    once a text: a description without marks is one clause, and scanning it again from its start
+    for every item in it took seconds of a long one (audit 25-12)."""
+    begins = [0] + [m.end() for m in _CLAUSE_END.finditer(low)]
+    return begins, [[a + m.end() for m in _DEDUCT.finditer(low[a:b])] for a, b in zip(begins, begins[1:] + [len(low)])]
+
+
 def _deducted(low, start):
     """True where the item at ``start`` is in a list that follows a deduction word in its
     clause («قبل خصم الجدران والمصعد»): the brief leaves it out of an area, not asks for it."""
-    ends = [m.end() for m in _CLAUSE_END.finditer(low, 0, start)]
-    clause = ends[-1] if ends else 0
-    said = [m.end() for m in _DEDUCT.finditer(low[clause:start])]
+    begins, words = _deductions(low)
+    at = bisect_right(begins, start) - 1
+    clause = begins[at]
+    said = [end - clause for end in words[at] if end <= start]
     if not said:
         return False
     if (re.search(r"(?:باستثناء|ما\s*عدا|عدا)\s*$", low[clause:start])
@@ -422,15 +434,19 @@ _EXCLUDED_AREA = re.compile(r"ارض|مبني|المبني|مجموع|اجمال
 
 
 def _tokens(text):
-    out = []
-    for word in re.findall(r"[^\W\d_]+", plain(text)):
+    return list(_words_of(plain(text)))
+
+
+def _words_of(low):
+    """The words of plain() text that name something, one by one."""
+    for m in re.finditer(r"[^\W\d_]+", low):
+        word = m.group(0)
         for prefix in ("وال", "بال", "لل", "فال", "كال", "ال", "و"):
             if word.startswith(prefix) and len(word) - len(prefix) >= 3:
                 word = word[len(prefix):]
                 break
         if len(word) >= 2 and word not in _STOP:
-            out.append(word)
-    return out
+            yield word
 
 
 def _token_match(want, have):
@@ -1720,10 +1736,15 @@ def _wc_counts(reader, level, groups):
                    n, family=family, level=level, bound=bound, accessible_one=access or None, marks=True)
 
 
+@functools.lru_cache(maxsize=4)
+def _sentence_ends(low):
+    return [m.start() for m in _SENTENCE.finditer(low)]            # each is one mark
+
+
 def _sentence_of(low, pos):
-    start = max((m.end() for m in _SENTENCE.finditer(low, 0, pos)), default=0)
-    end = _SENTENCE.search(low, pos)
-    return start, end.start() if end else len(low)
+    ends = _sentence_ends(low)
+    at = bisect_left(ends, pos)
+    return ends[at - 1] + 1 if at else 0, ends[at] if at < len(ends) else len(low)
 
 
 def _qual(low, end):
@@ -1757,9 +1778,18 @@ def _not_the_buildings(reader, start, end, sized=True):
 def _in_a_flat(low, start, end):
     if _PER_FLAT.search(low[max(0, start - 30):end + 30]):
         return True
-    said = low[_sentence_of(low, start)[0]:start]
-    flat = list(_PER_FLAT.finditer(said))
-    return bool(flat) and not _FLAT_FLOOR.search(said, flat[-1].end())
+    flats = [floor for flat, floor in _flats_said(low, *_sentence_of(low, start)) if flat <= start]
+    return bool(flats) and flats[-1] > start
+
+
+@functools.lru_cache(maxsize=64)
+def _flats_said(low, begin, end):
+    """In one sentence: where each «كل شقة» ends, and where the floor said next after it does."""
+    out = []
+    for flat in _PER_FLAT.finditer(low, begin, end):
+        floor = _FLAT_FLOOR.search(low, flat.end(), end)
+        out.append((flat.end(), floor.end() if floor else math.inf))
+    return out
 
 
 class _Group:
@@ -2113,10 +2143,10 @@ def _other_area(reader, work, m, value, line_start, before, name):
     if cue:
         lead = work[:m.start()]
         in_lead = not re.search(r"[:؛\n]|(?<!\d)\.|\.(?!\d)", lead)
-        rest = set(_tokens(clause[:cue.start()])) - _LEVELS_ONLY
         # «فندق فيه 108 غرف على مساحة 1,195 م²»: on an area, said of the building, not of a room in it.
         on_area = re.match(r"علي\s+(?:ال)?مساحه", cue.group(0).strip())
-        if _PROJECT.match(clause) and (on_area or not _HOLDS.search(clause)) or (in_lead and not rest):
+        if _PROJECT.match(clause) and (on_area or not _HOLDS.search(clause)) or (
+                in_lead and all(word in _LEVELS_ONLY for word in _words_of(clause[:cue.start()]))):
             return "whole", line_start + clause_at + len(clause) - len(clause.lstrip()), None
     return None
 
@@ -2144,7 +2174,7 @@ def _areas(reader):
         if other:
             _other_row(reader, work, m, value, line_start, name, *other)
             continue
-        words = _tokens(name)
+        words = list(islice(_words_of(name), 6))
         if not words or len(words) > 5 or _EXCLUDED_AREA.search(name) or re.match(r"\s*لكل\s+(?:دور|طابق)", after):
             continue
         start = line_start + work[line_start:m.start()].find(name) if name in work[line_start:m.start()] else m.start()

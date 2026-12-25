@@ -192,6 +192,25 @@ class Linear(unittest.TestCase):
                 RD.size_basis(text, m.start())
         self.assertLessEqual(len([n for n in folds if n > 1000]), 2)
 
+    def test_a_long_description_without_a_mark_is_read_as_fast_as_any(self):
+        """No comma, no stop, no line break: one clause, which each item in it had read again
+        from its start (9 seconds for each of these before)."""
+        import acs_designer_workspace as DW
+        from acs_room_dimensions import plain
+        land = "فيلا دورين على أرض 20 × 25 م مجلس 5 × 6 م وصالة 6 × 7 م ومطبخ 4 × 4 م وأربع غرف نوم مع حمام لكل غرفة ومصعد ودرج ومواقف سيارتين وملحق خارجي بمساحة 30 م² "
+        for name, said in (("sizes and areas", land), ("rooms joined", "غرفة نوم 4 × 5 م وحمام 2 × 3 م و")):
+            text = (said * 700)[:19900]
+            self.assertIsNone(BC._CLAUSE_END.search(plain(text)), name)
+            spent = []
+            for part in (text[:4975], text):
+                began = time.process_time()
+                rows = DW.held_rows({"action": "design_rows", "brief": part, "as_written": True}, [])
+                spent.append(time.process_time() - began)
+                self.assertTrue(rows)
+            with self.subTest(name, seconds=spent):
+                self.assertLess(spent[1], 6)
+                self.assertLess(spent[1], 10 * max(spent[0], 0.1), "four times the words, not sixteen times the work")
+
     def test_a_run_of_digits_or_blanks_is_read_in_a_moment(self):
         for name, text in (("digits", "فيلا دورين " + "1" * 19000), ("blanks", "فيلا دورين" + " " * 19000 + "وقبو"),
                            ("tabs", "ثلاثة أدوار" + "\t" * 19000 + "وملحق")):
