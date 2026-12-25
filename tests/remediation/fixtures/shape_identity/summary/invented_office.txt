@@ -110,39 +110,52 @@ ROOF_roof × 1 | x 6.00..6.00 y 6.90..6.90 z 5.25..5.25 | mean 6.00 6.90 5.25
 SITE_ground × 1 | x 12.00..12.00 y -0.30..-0.30 z 12.00..12.00 | mean 12.00 -0.30 12.00
 corners: L0_door 168 · L0_glass 96 · L0_slab 72 · L0_stair 456 · L0_wall_ext 528 · L0_wall_int 432 · L1_door 144 · L1_glass 96 · L1_slab 144 · L1_wall_ext 480 · L1_wall_int 432 · ROOF_parapet 192 · ROOF_roof 72 · SITE_ground 24
 == kit_sheets
-sheet «ﻡﺎﻌﻟﺍ ﻊﻗﻮﻤﻟﺍ ﻂﻄﺨﻣ»
+sheet «مخطط الموقع العام»
   lines × 47 | x 0.00..410.00 y 0.00..287.00 | mean 130.87 82.63
   shapes × 107 | x 0.00..410.00 y 0.00..287.00 | mean 232.41 181.54
   texts × 20 | x 72.10..406.50 y 13.40..281.50 | mean 311.46 184.41
-sheet «ﻲﺿﺭﻷﺍ ﺭﻭﺪﻟﺍ ﻂﻄﺨﻣ»
+sheet «مخطط الدور الأرضي»
   lines × 278 | x 0.00..410.00 y 0.00..287.00 | mean 125.14 129.03
   shapes × 230 | x 0.00..410.00 y 0.00..287.00 | mean 191.40 174.71
   texts × 50 | x 40.50..406.50 y 13.40..281.50 | mean 235.98 164.76
-sheet «ﻝﻭﻷﺍ ﺭﻭﺪﻟﺍ ﻂﻄﺨﻣ»
+  door leaf at 127.00 157.50 | opens up | shuts right
+  door leaf at 167.00 193.50 | opens down | shuts right
+  door leaf at 227.00 157.50 | opens up | shuts left
+  door leaf at 267.00 193.50 | opens down | shuts left
+  door leaf at 59.00 185.50 | opens right | shuts down
+  door leaf at 77.00 157.50 | opens up | shuts right
+  door leaf at 87.00 193.50 | opens down | shuts right
+sheet «مخطط الدور الأول»
   lines × 263 | x 0.00..410.00 y 0.00..287.00 | mean 128.22 126.42
   shapes × 234 | x 0.00..410.00 y 0.00..287.00 | mean 192.52 172.95
   texts × 50 | x 40.50..406.50 y 13.40..281.50 | mean 235.98 164.76
-sheet «ﺃ-ﺃ ﻊﻄﻘﻣ»
+  door leaf at 127.00 157.50 | opens up | shuts right
+  door leaf at 167.00 193.50 | opens down | shuts right
+  door leaf at 227.00 157.50 | opens up | shuts left
+  door leaf at 267.00 193.50 | opens down | shuts left
+  door leaf at 77.00 157.50 | opens up | shuts right
+  door leaf at 87.00 193.50 | opens down | shuts right
+sheet «مقطع أ-أ»
   lines × 109 | x 0.00..410.00 y 0.00..287.00 | mean 199.97 112.67
   shapes × 135 | x 0.00..410.00 y 0.00..287.00 | mean 178.06 141.29
   texts × 31 | x 64.00..406.50 y 13.40..281.50 | mean 252.89 161.92
-sheet «ﺏ-ﺏ ﻊﻄﻘﻣ»
+sheet «مقطع ب-ب»
   lines × 93 | x 0.00..410.00 y 0.00..287.00 | mean 161.28 111.77
   shapes × 155 | x 0.00..410.00 y 0.00..287.00 | mean 169.92 145.68
   texts × 29 | x 54.00..406.50 y 13.40..281.50 | mean 256.37 163.22
-sheet «ﺔﻴﻟﺎﻤﺸﻟﺍ ﺔﻬﺟﺍﻮﻟﺍ»
+sheet «الواجهة الشمالية»
   lines × 77 | x 0.00..410.00 y 0.00..287.00 | mean 201.15 119.81
   shapes × 456 | x 0.00..410.00 y 0.00..287.00 | mean 193.68 138.78
   texts × 29 | x 52.67..406.50 y 13.40..281.50 | mean 276.02 176.72
-sheet «ﺔﻴﻗﺮﺸﻟﺍ ﺔﻬﺟﺍﻮﻟﺍ»
+sheet «الواجهة الشرقية»
   lines × 77 | x 0.00..410.00 y 0.00..287.00 | mean 198.30 119.81
   shapes × 413 | x 0.00..410.00 y 0.00..287.00 | mean 184.07 141.08
   texts × 29 | x 62.67..406.50 y 13.40..281.50 | mean 277.75 176.72
-sheet «ﺔﻴﺑﻮﻨﺠﻟﺍ ﺔﻬﺟﺍﻮﻟﺍ»
+sheet «الواجهة الجنوبية»
   lines × 77 | x 0.00..410.00 y 0.00..287.00 | mean 201.15 119.81
   shapes × 433 | x 0.00..410.00 y 0.00..287.00 | mean 157.37 137.18
   texts × 29 | x 52.67..406.50 y 13.40..281.50 | mean 276.02 176.72
-sheet «ﺔﻴﺑﺮﻐﻟﺍ ﺔﻬﺟﺍﻮﻟﺍ»
+sheet «الواجهة الغربية»
   lines × 77 | x 0.00..410.00 y 0.00..287.00 | mean 198.30 119.81
   shapes × 415 | x 0.00..410.00 y 0.00..287.00 | mean 170.56 141.00
   texts × 29 | x 62.67..406.50 y 13.40..281.50 | mean 277.75 176.72

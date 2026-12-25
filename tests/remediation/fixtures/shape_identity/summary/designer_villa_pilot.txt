@@ -169,27 +169,63 @@ SITE_ground × 1 | x 10.00..10.00 y -0.30..-0.30 z 15.00..15.00 | mean 10.00 -0.
 SITE_paving × 1 | x 11.15..11.15 y -0.13..-0.13 z 14.20..14.20 | mean 11.15 -0.13 14.20
 corners: L0_door 480 · L0_glass 384 · L0_slab 24 · L0_stair 384 · L0_wall_ext 1488 · L0_wall_int 1056 · L1_door 360 · L1_glass 384 · L1_slab 120 · L1_stair 384 · L1_wall_ext 1272 · L1_wall_int 1104 · L2_door 120 · L2_glass 144 · L2_slab 240 · L2_wall_ext 816 · L2_wall_int 360 · ROOF_parapet 432 · ROOF_roof 360 · SITE_asphalt 24 · SITE_ground 24 · SITE_paving 72
 == kit_sheets
-sheet «ﻡﺎﻌﻟﺍ ﻊﻗﻮﻤﻟﺍ ﻂﻄﺨﻣ»
+sheet «مخطط الموقع العام»
   lines × 47 | x 0.00..410.00 y 0.00..287.00 | mean 137.11 76.67
   shapes × 134 | x 0.00..410.00 y 0.00..287.00 | mean 230.28 169.41
   texts × 25 | x 101.43..406.50 y 13.40..281.50 | mean 293.26 169.13
-sheet «ﻲﺿﺭﻷﺍ ﺭﻭﺪﻟﺍ ﻂﻄﺨﻣ»
+sheet «مخطط الدور الأرضي»
   lines × 493 | x 0.00..410.00 y 0.00..287.00 | mean 173.83 127.15
   shapes × 477 | x 0.00..410.00 y 0.00..287.00 | mean 199.03 146.56
   texts × 79 | x 55.83..406.50 y 13.40..281.50 | mean 228.71 142.69
-sheet «ﻝﻭﻷﺍ ﺭﻭﺪﻟﺍ ﻂﻄﺨﻣ»
+  door leaf at 107.67 249.17 | opens down | shuts right
+  door leaf at 137.00 177.17 | opens up | shuts left
+  door leaf at 159.67 169.17 | opens left | shuts down
+  door leaf at 159.67 53.83 | opens left | shuts up
+  door leaf at 162.33 147.83 | opens right | shuts down
+  door leaf at 170.33 249.17 | opens down | shuts right
+  door leaf at 171.67 150.50 | opens up | shuts right
+  door leaf at 189.00 249.17 | opens down | shuts left
+  door leaf at 197.00 155.83 | opens left | shuts up
+  door leaf at 210.33 177.17 | opens up | shuts right
+  door leaf at 212.33 51.83 | opens up | shuts left
+  door leaf at 215.67 101.83 | opens left | shuts down
+  door leaf at 223.67 86.50 | opens up | shuts right
+  door leaf at 239.67 131.83 | opens up | shuts left
+  door leaf at 253.00 168.50 | opens left | shuts down
+  door leaf at 258.33 73.83 | opens left | shuts down
+  door leaf at 281.00 125.17 | opens left | shuts down
+  door leaf at 98.33 168.50 | opens left | shuts down
+sheet «مخطط الدور الأول»
   lines × 437 | x 0.00..410.00 y 0.00..287.00 | mean 158.65 126.98
   shapes × 463 | x 0.00..410.00 y 0.00..287.00 | mean 188.27 154.81
   texts × 78 | x 55.83..406.50 y 13.40..281.50 | mean 215.31 153.02
-sheet «ﻱﻮﻠﻌﻟﺍ ﻖﺤﻠﻤﻟﺍ ﻂﻄﺨﻣ»
+  door leaf at 111.67 131.83 | opens up | shuts right
+  door leaf at 127.00 211.83 | opens up | shuts left
+  door leaf at 127.67 107.17 | opens left | shuts down
+  door leaf at 133.00 150.50 | opens up | shuts left
+  door leaf at 139.00 94.50 | opens up | shuts right
+  door leaf at 159.67 54.50 | opens left | shuts up
+  door leaf at 166.33 150.50 | opens up | shuts right
+  door leaf at 187.67 150.50 | opens up | shuts left
+  door leaf at 215.67 55.17 | opens left | shuts up
+  door leaf at 221.00 150.50 | opens up | shuts right
+  door leaf at 227.00 211.83 | opens up | shuts right
+  door leaf at 239.67 131.83 | opens up | shuts left
+  door leaf at 273.67 211.83 | opens up | shuts left
+  door leaf at 80.33 211.83 | opens up | shuts right
+sheet «مخطط الملحق العلوي»
   lines × 251 | x 0.00..410.00 y 0.00..287.00 | mean 162.89 109.76
   shapes × 248 | x 0.00..410.00 y 0.00..287.00 | mean 206.16 160.24
   texts × 47 | x 55.83..406.50 y 13.40..281.50 | mean 248.60 150.05
-sheet «ﺃ-ﺃ ﻊﻄﻘﻣ»
+  door leaf at 141.00 157.83 | opens right | shuts up
+  door leaf at 183.67 147.83 | opens down | shuts right
+  door leaf at 239.00 131.83 | opens up | shuts left
+  door leaf at 247.67 146.50 | opens left | shuts down
+sheet «مقطع أ-أ»
   lines × 161 | x 0.00..410.00 y 0.00..287.00 | mean 208.31 122.71
   shapes × 199 | x 0.00..410.00 y 0.00..287.00 | mean 185.47 144.07
   texts × 42 | x 69.00..406.50 y 13.40..281.50 | mean 239.77 157.15
-sheet «ﺏ-ﺏ ﻊﻄﻘﻣ»
+sheet «مقطع ب-ب»
   lines × 145 | x 0.00..410.00 y 0.00..287.00 | mean 190.09 122.03
   shapes × 234 | x 0.00..410.00 y 0.00..287.00 | mean 186.19 148.43
   texts × 40 | x 65.00..406.50 y 13.40..281.50 | mean 237.93 156.19

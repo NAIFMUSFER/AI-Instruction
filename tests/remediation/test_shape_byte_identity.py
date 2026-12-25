@@ -22,9 +22,10 @@ tests/remediation/test_shape_byte_identity.mjs, against the same fixtures.
 Beside the hashes stands a short text per building (fixtures/shape_identity/summary,
 written by output_summary.py): what each output holds and where. A hash alone said only
 that something changed, so the usual answer was to record again. When an output changes,
-the lines that changed are printed; read them before recording. The texts also cover three
-invented buildings with what the saved ones do not have: a basement, furniture, racks,
-work stations, columns, a boundary wall and its gates, and the façade sheets.
+the lines that changed are printed under their output and sheet; read them before recording.
+The texts also cover three invented buildings with what the saved ones do not have: a
+basement, furniture, racks, work stations, columns, a boundary wall and its gates, and the
+façade sheets.
 
 What is not deterministic is fixed or normalised here, and nothing else is:
 
@@ -64,7 +65,6 @@ which are rounded and the same for both:
 from __future__ import annotations
 
 import copy
-import difflib
 import hashlib
 import importlib.util
 import json
@@ -352,8 +352,9 @@ def all_outputs(names=None, said=None) -> dict:
     return result
 
 
-def invented_outputs(said) -> None:
-    for name, (build, brief) in INVENTED.items():
+def invented_outputs(said, only=tuple(INVENTED)) -> None:
+    for name in only:
+        build, brief = INVENTED[name]
         lines, model = said.setdefault(name, {}), AD.normalise_building(build())
         plan_outputs(model, brief, [], lines)
         measured(model, lines)
@@ -373,8 +374,7 @@ def said_differently(said) -> list:
         want = path.read_text(encoding="utf-8") if path.is_file() else ""
         if ABSENT and not REQUIRED:                 # without matplotlib the kit's sheets are not drawn
             want = re.sub(r"(?ms)^== kit_(sheets|views)\n.*?(?=^== |\Z)", "", want)
-        out += list(difflib.unified_diff(want.splitlines(), text_of(lines).splitlines(),
-                                         name + " (recorded)", name + " (now)", lineterm="", n=0))
+        out += SUMMARY.differences(name, want, text_of(lines))
     return out
 
 
@@ -424,6 +424,31 @@ class ByteIdentity(unittest.TestCase):
         """Read the lines below: is each one the change you meant? Then record again."""
         self.assertEqual({p.stem for p in TEXTS.glob("*.txt")}, set(self.said))
         self.assertEqual("\n".join(said_differently(self.said)), "")
+
+    @unittest.skipIf(ABSENT and not REQUIRED, "the sheets need matplotlib")
+    def test_a_door_hung_on_the_wrong_side_is_named_with_its_sheet(self):
+        """Independent check, 25 Dec 2026: a turned leaf was told only as «lines × 501 | mean
+        208.42 114.60» becoming 208.38 114.65, without its sheet."""
+        import acs_designer_draw as K
+        real, turned = K.door_leaves, []
+
+        def leaves(opening):
+            out = real(opening)
+            if out and opening["room"]["id"] == "landing" and opening["edge"] == "E":
+                [(hinge, along, radius, into)] = out
+                out = [(hinge + along * radius, -along, radius, into)]
+                turned.append(opening)
+            return out
+        said = {}
+        with mock.patch.object(K, "door_leaves", leaves):
+            invented_outputs(said, only=("invented_house",))
+        self.assertTrue(turned)
+        told = said_differently(said)
+        sheet = told[told.index("@@ kit_sheets · sheet «مخطط الدور الأول»"):]
+        leaf = [line for line in sheet if "door leaf at" in line]
+        self.assertEqual([(line[0], line.split("|", 1)[1]) for line in leaf],
+                         [("-", " opens left | shuts down"), ("+", " opens left | shuts up")], "\n".join(told))
+        self.assertFalse([line for line in told if line.startswith("@@ kit_sheets") and "الأول" not in line], "no other sheet")
 
     def test_the_run_is_repeatable(self):
         """Two runs in one process give the same bytes: the normalisation is complete."""

@@ -6,10 +6,12 @@ furniture, a missing fence or a storey at the wrong height is one changed line. 
 test_shape_byte_identity.py, which keeps one text file per building beside its hashes.
 """
 from collections import defaultdict
+import difflib
 import io
 import json
 import math
 import re
+import unicodedata
 
 
 def _n(value):
@@ -133,15 +135,64 @@ def gltf(data):
     return _groups(middles) + ["corners: " + " · ".join("%s %d" % item for item in sorted(corners.items()))]
 
 
+def _readable(title):
+    """A sheet's title as it is read: the kit writes Arabic letter shapes in drawing order."""
+    if any("\ufb50" <= letter <= "\ufeff" for letter in title):
+        title = unicodedata.normalize("NFKC", title[::-1])
+    return title.replace("\n", " ")
+
+
+def door_leaf(line):
+    """«door leaf at 120.10 88.00 | opens up | shuts left» of the quarter circle a leaf's end
+    draws on its sheet, from open to shut; None for any other line."""
+    if len(line) < 8:
+        return None
+    opened, middle, shut = (tuple(line[i][:2]) for i in (0, len(line) // 2, -1))
+    half = [(b - a) / 2 for a, b in zip(opened, shut)]
+    radius = math.sqrt(2) * math.hypot(*half)
+    for turn in (1, -1):
+        hinge = (opened[0] + half[0] - turn * half[1], opened[1] + half[1] + turn * half[0])
+        if radius and all(abs(math.dist(hinge, point[:2]) - radius) < 0.01 * radius for point in line):
+            def side(end):
+                x, y = end[0] - hinge[0], end[1] - hinge[1]
+                return ("right" if x > 0 else "left") if abs(x) > abs(y) else ("up" if y > 0 else "down")
+            return "door leaf at %s %s | opens %s | shuts %s" % (_n(hinge[0]), _n(hinge[1]), side(opened), side(shut))
+    return None
+
+
 def figure(rows):
-    """One drawn sheet of the kit, from test_shape_byte_identity.figure_print's rows."""
+    """One drawn sheet of the kit, from test_shape_byte_identity.figure_print's rows. Each door's
+    leaf has its own line: one hung on the wrong side moves a sheet's mean by a hair."""
     texts = [row for row in rows if row[0] == "T"]
     title = max(texts, key=lambda row: (row[3], row[1]))[1] if texts else ""
     points = [("texts", tuple(row[2][:2])) for row in texts]
     for name, key, held in (("lines", "L", 1), ("shapes", "P", 2)):
         points += [(name, tuple(p[:2])) for row in rows if row[0] == key
                    for p in row[held] if all(map(math.isfinite, p[:2]))]
-    return ["sheet «%s»" % title.replace("\n", " ")] + ["  " + line for line in _groups(points)]
+    leaves = sorted(filter(None, (door_leaf(row[1]) for row in rows if row[0] == "L")))
+    return ["sheet «%s»" % _readable(title)] + ["  " + line for line in _groups(points) + leaves]
+
+
+def heading(lines, number):
+    """Where line ``number`` of a building's text stands: its output, and its sheet when it has one."""
+    above = lines[:number + 1]
+    output = next((line[3:] for line in reversed(above) if line.startswith("== ")), "")
+    sheet = next((line for line in reversed(above) if not line.startswith("  ")), "") if lines[number].startswith("  ") else ""
+    return " · ".join(filter(None, (output, sheet)))
+
+
+def differences(name, want, now):
+    """The lines of two texts of one building that are not the same, each group under its heading."""
+    want, now, out, under = want.splitlines(), now.splitlines(), [], None
+    for change, a, b, c, d in difflib.SequenceMatcher(None, want, now, autojunk=False).get_opcodes():
+        if change == "equal":
+            continue
+        here = heading(now, c) if d > c else heading(want, a)
+        if here != under:
+            out.append("@@ " + here)
+            under = here
+        out += ["-" + line for line in want[a:b]] + ["+" + line for line in now[c:d]]
+    return ["--- %s (- recorded, + now)" % name] + out if out else []
 
 
 def view(title, eye, target):
