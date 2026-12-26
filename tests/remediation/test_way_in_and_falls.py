@@ -9,11 +9,15 @@ acs_residential_access.ways_in and acs_plot_rules.fall_findings. Synthetic build
 provider call.
 """
 import copy
+import json
 import re
 import sys
+import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tests' / 'remediation')]
@@ -620,6 +624,73 @@ class AnEntranceOnEachStreet(unittest.TestCase):
                 self.assertIn('«الدور الأول (على الشارع العلوي)»', note)
                 self.assertIs('وعددنا بابه الخارجي مدخلًا من الشارع' in note, counted)
 
+    def sent(self, text, reply=None, lock=None, kept=False):
+        """What the page's own command does with ``text``: through S.chat_and_save, the worker's own code included, with the
+        AI's text faked (``reply``: what it changed), and with ``kept`` through S.adopt_generated_version, where that save came
+        late. (the saved version, its review) or the refusal, and how many requests were made."""
+        import acs_generation_job as JOBS
+        import acs_understand as U
+        import acs_workspace_service as S
+        from acs_plan_review import PlanError
+        from acs_plan_store import SQLitePlanStore
+        from acs_plan_store_port import SQLitePlanStoreAdapter
+        project, actor, job = (str(uuid.UUID(int=n)) for n in (1, 2, 3))
+        plan, asked = two_entrances(), []
+        every = [o for f in plan['floors'].values() for r in f['rooms'] for o in r['doors'] + r['windows']]
+        for n, opening in enumerate(every):
+            opening.setdefault('id', 'o%d' % n)
+        with tempfile.TemporaryDirectory() as directory:
+            db = SQLitePlanStore(Path(directory) / 'plans.sqlite3')
+            db.create_project(project, owner_id=actor)
+            store = SQLitePlanStoreAdapter(db)
+            ws = S.workspace(store, project, actor)
+            first = ws.propose(plan, brief='فيلا دورين', requirements=[], expected_head=None, note='V1')
+            store.save_revision(project, actor_id=actor, revision=first, expected_head=None)
+            if lock:
+                locked = ws.set_room_lock(lock, locked=True, expected_head=first.id)
+                store.save_revision(project, actor_id=actor, revision=locked, expected_head=first.id)
+                first = locked
+            command = {'action': 'chat_edit', 'job_id': job, 'expected_head': first.id, 'notes': [{'text': text}],
+                       'confirmed': True, 'max_provider_calls': 3}
+            try:
+                if kept:
+                    late = S.GeneratedVersionConflict(plan, None).checkpoint()
+                    saved = S.adopt_generated_version(store, project, actor, {
+                        'id': job, 'state': 'FAILED', 'error_code': S.CONFLICT_CODE, 'expected_head': first.id,
+                        'resume_command': command, 'checkpoint': late}, first.id)
+                else:
+                    with patch('acs_generation_job.default_runner', return_value=JOBS.JobRunner(executor='thread')), patch.object(
+                            U, 'call_llm', side_effect=lambda *a, **k: asked.append(a) or json.dumps({'edit': reply or {}})):
+                        saved = S.chat_and_save(store, project, actor, command)
+            except PlanError as refusal:
+                return refusal, len(asked)
+            ws = S.workspace(store, project, actor)
+            return (ws.get(saved), ws.review(saved)), len(asked)
+
+    def test_the_answer_sent_from_the_page_is_taken(self):
+        """The last checker, 26 December 2026: the service writes its own line under the customer's words, so the answer was
+        never the whole text there: each «نعم» was one more paid edit, refused as no change."""
+        note, = [m for m in messages(review(two_entrances(), brief='فيلا دورين')) if 'على شارع؟' in m]
+        own, = re.findall('«([^«»؟]*على الشارع[^«»]*)»', note)
+        unclear = {'meta': {'chat_outcome': {'kind': 'unclear', 'reason': 'لم أفهم المطلوب.'}}}
+        for text, way in (('نعم', {}), (own, {}), ('نعم', {'reply': unclear}), ('نعم', {'kept': True}), (own, {'kept': True}),
+                          ('نعم', {'lock': ('ground', 'kitchen')}), (own, {'lock': ('upper', 'bed1')})):
+            with self.subTest(text=text, **way):
+                done, asked = self.sent(text, **way)
+                self.assertIsInstance(done, tuple, done)
+                saved, report = done
+                self.assertEqual(asked, 0 if way.get('kept') else 1)
+                self.assertEqual(saved.model['levels'][1]['name'], 'الدور الأول (على الشارع العلوي)')
+                self.assertNotIn(FALL, codes(report))
+                self.assertIn(STREET, codes(report, 'advisories'))
+                self.assertIn('سجّلنا جوابك في اسم الدور', ' '.join(saved.model['meta']['assumptions']))
+                self.assertEqual({tuple(r) for r in saved.locked_rooms}, {way['lock']} if 'lock' in way else set())
+        # What is more than the answer, or a no, is still an edit that changed nothing.
+        for text in ('لا', 'نعم احذف الباب', own + '. أضف بلكونة'):
+            for kept in (False, True):
+                with self.subTest(text=text, kept=kept):
+                    self.assertEqual(getattr(self.sent(text, kept=kept)[0], 'code', None), 'CHAT_EDIT_NO_CHANGE')
+
     def test_a_bedroom_or_a_living_room_upstairs_has_no_street_door(self):
         for rid, side, at in (('bed1', 'W', 7), ('bed2', 'E', 3.3), ('land', 'N', 1.5)):
             model = house()
@@ -822,8 +893,6 @@ class AnEntranceOnEachStreet(unittest.TestCase):
     def test_the_question_is_never_bought_as_a_correction(self):
         """The independent checker, 26 December 2026: both paid paths sent it to the AI, which cannot know the land, paid for
         the answer and took the entrance away. It reaches the customer, with the entrance still drawn."""
-        import json
-        from unittest.mock import patch
         import acs_plan_bridge as B
         import acs_residential_generation as G
         import acs_understand as U

@@ -758,6 +758,8 @@ def footprint_proposal(before: dict, candidate: dict, text: str, line_only: bool
 # in the owner's message), with the reply's own reason when it gave one.
 CHAT_PARTIAL_LEAD = 'لم يُنفَّذ كل طلبك: '
 _ADOPTED = 'مقاس مقترح وافق عليه المالك'
+# The line the service writes under the customer's words, with the job's id (acs_workspace_service.adoption_marker).
+_JOB_LINE = re.compile(r'\n[^\n]*\btask:\S+\s*$')
 
 
 def unmet_parts(before: dict, candidate: dict, text: str, skip=()) -> list:
@@ -1393,7 +1395,7 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
         said, brief=before.brief, requirements=json.loads(before.requirements_json), locked=before.locked_rooms)
     # «هل الدور الأول على شارع؟»: a text that is the customer's answer and nothing more is kept, whatever the reply
     # did with it. An edit that asks for anything is not read for one, so an unchanged reply is refused as it was.
-    acs_plot_rules.take_street_answer(before.model, detached_candidate, said, before.brief)
+    acs_plot_rules.take_street_answer(before.model, detached_candidate, _JOB_LINE.sub('', said), before.brief)
     reject_unchanged_chat_candidate(before.model, detached_candidate, outcome, said)
     _state_new_seating_defaults(before.model, detached_candidate)
     manifest = getattr(before, 'semantic_lock_manifest', None) or {}

@@ -1123,14 +1123,17 @@ def _around_a_room(model: dict) -> dict:
     know. Not in it: what the server writes beside a plan (``_opening_identity``, the notes and
     counts of ``meta``) and the automatic roof it redraws after every edit; that there is one
     stays in it. A written edit writes those itself, so with them in it every first edit of a
-    plan with one locked room was refused after it was paid for (audit 25-12)."""
+    plan with one locked room was refused after it was paid for (audit 25-12). Nor a storey's
+    name: the answer to «هل الدور الأول على شارع؟» is kept in it (acs_plot_rules.take_street_answer)."""
     import acs_roof
     out = {k: v for k, v in model.items() if k not in ("floors", "meta") and not k.startswith("_")}
     if isinstance(out.get("site"), dict):
         out["site"] = {k: v for k, v in out["site"].items() if k not in ON_THE_LAND}
     roofs = acs_roof._auto_roof_levels(model)
+    if isinstance(out.get("levels"), list):
+        out["levels"] = [{k: v for k, v in level.items() if k != "name"} if isinstance(level, dict) else level
+                         for level in out["levels"] if level not in roofs]
     if roofs:
-        out["levels"] = [level for level in out["levels"] if level not in roofs]
         out["automatic_roof"] = True
     meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
     out["meta"] = {k: meta[k] for k in ("exterior_wall_t", "interior_wall_t") if k in meta}
