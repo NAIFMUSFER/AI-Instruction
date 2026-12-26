@@ -4,7 +4,9 @@
 // never written to the model, never exported and never counted. Two rules follow from that:
 //   1. Where the model already holds furniture objects in a space, those objects are the
 //      layout: they are only drawn better (`given` items keep the model's place and size) and
-//      the plan adds soft dressing around them (rug, curtains, plants, lights).
+//      the plan adds soft dressing around them (rug, curtains, plants, lights) and what a stated
+//      piece needs to be used: chairs at a table or a desk, a basin by a WC (attend). A mat or a
+//      plant alone is no layout.
 //   2. Operational zones of industrial buildings (storage, cold stores, docks) are dressed as
 //      working halls: high-bay lights, a forklift, pallets waiting at the docks, packing
 //      tables. Where the design holds racks, they are the racks (the viewer draws them) and
@@ -477,14 +479,15 @@ function showerOptions(p){
 }
 
 function bathroomSet(p,bath){
-  const area=p.w*p.d;
-  const toilets=wallOptions(p,p.walls(e=>(p.hasDoor(OPPOSITE[e])?-.6:0)+(p.hasDoor(e)?-1:0)+p.len(e)*.1),
+  const area=p.w*p.d,own=p.items.find(i=>i.given&&i.kind==='wc'),bathed=p.items.some(i=>i.given&&(i.kind==='shower'||i.kind==='bathtub'));
+  // the design's own WC stays where it is, with room before it; the rest is placed round it
+  const toilets=own?[{own:true,box:footprint(own),front:footprint({x:own.x+Math.sin(own.rot)*(own.d/2+.25),z:own.z+Math.cos(own.rot)*(own.d/2+.25),w:.5,d:.5})}]:wallOptions(p,p.walls(e=>(p.hasDoor(OPPOSITE[e])?-.6:0)+(p.hasDoor(e)?-1:0)+p.len(e)*.1),
     .78,.7,{windows:'under',height:.85},clamp(Math.min(p.w,p.d)-2*p.m-.7,.5,.6));
   const edges=p.walls(e=>(p.windows(e).length?-2:0)+p.len(e)*.2-(p.hasDoor(e)?.5:0));
   const wide=bath?clamp(Math.max(p.w,p.d)*.42,.7,1.3):.7;
   const basins=[...new Set([wide,.7,.55])].flatMap(w=>wallOptions(p,edges,w,.5,{windows:'avoid'}));
   if(Math.min(p.w,p.d)<1.6)basins.push(...wallOptions(p,edges,.42,.42,{windows:'avoid'}),...wallOptions(p,edges,.42,.4,{windows:'avoid'}));
-  const showers=bath&&area>=3?showerOptions(p):[];
+  const showers=bath&&!bathed&&area>=3?showerOptions(p):[];
   // Find a working WC and basin together. Prefer a smaller basin over
   // losing the shower. Only look for a bathtub after the essentials fit.
   let pair=null,shower=null;
@@ -496,7 +499,7 @@ function bathroomSet(p,bath){
     if(shower){pair={wc,v};break search;}
   }
   const {wc,v}=pair||{wc:toilets[0],v:toilets.length?null:basins[0]};
-  if(wc)p.put('wc',wc.e,wc.u,wc.w,wc.d,{h:.8});
+  if(wc&&!own)p.put('wc',wc.e,wc.u,wc.w,wc.d,{h:.8});
   if(v){
     const basin=p.put('vanity',v.e,v.u,v.w,v.d,{h:.96});
     if(bath){
@@ -508,7 +511,7 @@ function bathroomSet(p,bath){
     const {x,z,s,walls,entry}=shower;
     p.float('shower',x,z,s,s,0,{h:2,walls,entry});
   }
-  if(bath&&pair&&area>=7){
+  if(bath&&!bathed&&pair&&area>=7){
     const tub=wallOptions(p,p.walls(e=>-Math.abs(p.len(e)-2.2)),1.72,.78,{windows:'under',height:.6})
       .find(t=>compatible(t,wc)&&compatible(t,v)&&(!shower||compatible(t,shower)));
     if(tub)p.put('bathtub',tub.e,tub.u,tub.w,tub.d,{h:.58});
@@ -593,15 +596,15 @@ function throughAisles(p){
   }
   return out.sort((a,b)=>a.cost-b.cost).map(o=>o.aisle);
 }
-// The room staged again with the first of these aisles that costs it no main piece, else with the
-// one that costs it the fewest.
+// The room staged again with the aisle that costs it the fewest main pieces, and of those the one
+// that leaves it the fullest: a through-room keeps its screen and armchairs where a way past them
+// stands open.
 function restage(room,kind,o,before,aisles){
   const count=p=>[...MAIN,'wardrobe'].map(k=>p.items.filter(i=>i.kind===k).length),had=count(before);let best=null;
   for(const aisle of aisles){
-    const p=new Plan(room);p.keep.push(...aisle);
-    const mode=STAGERS[kind](p,{...o,reserved:true}),lost=count(p).reduce((sum,n,k)=>sum+Math.max(0,had[k]-n),0);
-    if(!best||lost<best.lost)best={p,mode,lost};
-    if(!lost)break;
+    const p=new Plan(room);p.keep.push(...aisle);given(p,room);
+    const mode=STAGERS[kind](p,{...o,reserved:true}),lost=count(p).reduce((sum,n,k)=>sum+Math.max(0,had[k]-n),0),full=p.items.length;
+    if(!best||lost<best.lost||lost===best.lost&&full>best.full)best={p,mode,lost,full};
   }
   return best;
 }
@@ -926,7 +929,7 @@ const STAGERS={
   retail(p){
     let n=0;
     for(const e of p.walls(x=>p.len(x)-(p.hasDoor(x)?2:0)))for(const[a,b]of p.intervals(e,.45,{windows:'avoid'})){for(let u=a+.6;u+.6<=b+EPS&&n<14;u+=1.2){p.put('shelving',e,u,1.16,.45,{h:2,retail:true});n++;}}
-    const door=p.keep[0];if(door){const x=clamp((door[0]+door[2])/2+1.6,p.m+.9,p.w-p.m-.9),z=clamp((door[1]+door[3])/2,p.m+.5,p.d-p.m-.5);p.float('counter',x,z,1.6,.6,0,{h:1});}
+    const door=p.keep[0];if(door&&!p.items.some(i=>i.given&&i.kind==='counter')){const x=clamp((door[0]+door[2])/2+1.6,p.m+.9,p.w-p.m-.9),z=clamp((door[1]+door[3])/2,p.m+.5,p.d-p.m-.5);p.float('counter',x,z,1.6,.6,0,{h:1});}
   },
   // a basin and a WC, nothing to bathe in
   wc_room(p){bathroomSet(p,false);},
@@ -1317,7 +1320,7 @@ export function givenKind(object){
   if(![object?.w,object?.d,object?.h].every(v=>+v>0))return null;
   if(Object.hasOwn(BOXED_KIND,k))return k;
   const read=objKind(object);
-  return read&&Object.hasOwn(GIVEN_KIND,read)?read:null;
+  return read&&(Object.hasOwn(GIVEN_KIND,read)||Object.hasOwn(BOXED_KIND,read))?read:null;
 }
 // A shower of the design's own: glass round it in its nearest corner, open on the side with more
 // floor before it (the same walls and entry as showerOptions gives the ones placed here).
@@ -1327,10 +1330,11 @@ function showerIn(room,x,z,w,d,rot){
   return{w,d,h:2,rot:0,walls,entry:walls[room.d-d>room.w-w?0:1]};
 }
 // The model's own pieces that are drawn here, each once for every copy: its kind, place and size.
-function*piecesOf(objects,w0,d0){
+// With `others`, those this layer does not draw instead.
+function*piecesOf(objects,w0,d0,others=false){
   for(const [at,o] of (objects||[]).entries()){
-    const key=givenKind(o);if(!key)continue;
-    const def=OBJ_LIB[key]||[],w=+o.w||def[0],d=+o.d||def[1],h=+o.h||def[2],rot=-(+o.rot||0)*Math.PI/180,count=Math.min(Math.max(1,Math.floor(+o.count||1)),40),pitch=+o.pitch||1.2;
+    const key=givenKind(o);if(!key!==others)continue;
+    const def=OBJ_LIB[key||objKind(o)]||OBJ_LIB.box,w=+o.w||def[0],d=+o.d||def[1],h=+o.h||def[2],rot=-(+o.rot||0)*Math.PI/180,count=Math.min(Math.max(1,Math.floor(+o.count||1)),40),pitch=+o.pitch||1.2;
     for(let i=0;i<count;i++)yield{key,o,n:at*1000+i,x:(o.x!=null?+o.x:w0/2)+(o.dir==='z'?0:pitch*i),z:(o.z!=null?+o.z:d0/2)+(o.dir==='z'?pitch*i:0),w,d,h,rot};
   }
 }
@@ -1343,11 +1347,63 @@ function given(p,room){
   let n=0;
   for(const {key,x,z,w,d,h,rot} of piecesOf(room.objects,room.w,room.d)){
     if(![x,z,w,d,h].every(Number.isFinite))continue;
-    const kind=key==='table'&&h<.56?'coffee':GIVEN_KIND[key]||BOXED_KIND[key];
+    // a low table is one before a sofa, a small one stands beside a bed or a seat
+    const kind=key==='table'&&h<.7&&Math.max(w,d)<=.65?'nightstand':key==='table'&&h<.56?'coffee':GIVEN_KIND[key]||BOXED_KIND[key];
     p.items.push({kind,x,z,w,d,h,rot,given:true,single:key==='bed_single',soft:key==='rug',...(kind==='shower'?showerIn(room,x,z,w,d,rot):{})});
     if(key!=='rug')p.solid.push([...footprint({x,z,w,d,rot}),h]);n++;
   }
+  // what the model draws itself (a machine, a column, a pallet) stands there: nothing goes over it
+  for(const {o,x,z,w,d,h,rot} of piecesOf(room.objects,room.w,room.d,true))
+    if([x,z,w,d,h].every(Number.isFinite)&&h>.05&&!(+o?.y>.05))p.solid.push([...footprint({x,z,w,d,rot}),h]);
   return n;
+}
+// Has the design laid the room out? A mat, a rug or a plant alone is no layout, but for the rows of
+// a prayer room.
+const LAID=(p,kind)=>p.items.some(i=>i.given&&(kind==='prayer'||!['rug','plant','planter'].includes(i.kind)));
+const states=(room,kinds,words)=>(room.objects||[]).some(o=>kinds.includes(objKind(o))||words.test([o?.kind,o?.name].filter(v=>typeof v==='string').join(' ')));
+
+/* What a stated piece needs to be used, where the design states nothing of the sort: the chairs of
+   its table or its desk, the screen of a meeting, the board of a class, the basin and the shower
+   beside its WC, the shelves of a store or a shop that states one. The design's own pieces stay as
+   they are; what is added is for show, as in a room it says nothing about, and it stands clear of
+   the doors and of every piece. */
+const SEATED=new Set(['living','majlis','dining','kitchen','office','open_office','meeting','classroom','library','computer_lab','restaurant','reception','lobby','staff','guest_room','bedroom','master','single_bedroom']);
+const EDGE_TO=(dx,dz)=>Math.abs(dx)>Math.abs(dz)?dx>0?'E':'W':dz>0?'S':'N';
+function attend(p,room,kind){
+  const own=kinds=>p.items.filter(i=>i.given&&kinds.includes(i.kind));
+  if((kind==='bathroom'||kind==='wc_room')&&own(['wc']).length&&!states(room,['sink'],/basin|vanity/i))bathroomSet(p,kind==='bathroom');
+  if((kind==='storage'||kind==='retail')&&own(['shelving','cabinet','wardrobe']).length<2&&own(Object.values(GIVEN_KIND)).length<4)STAGERS[kind](p,{});
+  if(!SEATED.has(kind)||states(room,['chair'],/stool|seat|bench|مقعد|مقاعد|كرسي|كراسي/i))return;
+  const at=(t,u,v)=>[t.x+u*Math.cos(t.rot)+v*Math.sin(t.rot),t.z-u*Math.sin(t.rot)+v*Math.cos(t.rot)];
+  const sat=[],sets=new Map();
+  // a table before a sofa has its seat
+  const served=t=>t.kind==='table'&&own(['sofa','armchair']).some(s=>{const n=nearestOf(t,s),m=nearestOf(s,n);return Math.hypot(n.x-m.x,n.z-m.z)<1;});
+  for(const t of own(['table','dining_table','desk']))if(quarterOf(t.rot)&&t.h>=.6&&t.h<=(t.kind==='desk'?1.2:.85)&&Math.min(t.w,t.d)>=.4&&Math.max(t.w,t.d)>=.7&&!served(t)){
+    const alike=[t.kind,t.w,t.d,t.rot].join();sets.set(alike,[...sets.get(alike)||[],t]);}
+  for(const alike of sets.values()){
+    const {w,d,kind:what}=alike[0],across=w>=d,L=Math.max(w,d),D=Math.min(w,d),desk=what==='desk';
+    const [seat,sw,sd,out]=desk&&kind!=='classroom'||kind==='meeting'?['office_chair',.62,.62,.33]:['chair',.46,.52,.28];
+    // a place at the table: along its long side `u` from the middle, on side `s`; or at an end
+    const place=(t,u,s,end)=>{const v=s*((end?L:D)/2+out),[x,z]=(across!==!!end)?at(t,u,v):at(t,v,u);return{x,z,w:sw,d:sd,rot:Math.atan2(t.x-x+(end?0:(across?u*Math.cos(t.rot):u*Math.sin(t.rot))),t.z-z+(end?0:(across?-u*Math.sin(t.rot):u*Math.cos(t.rot))))};};
+    const n=desk?L>=1.9?2:1:clamp(Math.floor(L/.65),1,8),row=(t,s)=>Array.from({length:n},(_,k)=>place(t,(k-(n-1)/2)*L/n,s));
+    let sides=[1,-1];
+    if(desk){   // one side of a desk, the same for all alike: where the chairs fit, then where there is more room
+      const room=s=>alike.reduce((sum,t)=>{const c=place(t,0,s);return sum+(p.free(footprint(c))?100:0)+Math.min(...EDGES.map(e=>gapsOf(p,c)[e]));},0);
+      sides=[room(1)>=room(-1)?1:-1];
+    }
+    for(const t of alike)for(const c of[...sides.flatMap(s=>row(t,s)),...(desk||D<.75?[]:[place(t,0,1,true),place(t,0,-1,true)])])
+      if(sat.length<80&&p.float(seat,c.x,c.z,c.w,c.d,c.rot,{h:seat==='chair'?.92:1.06}))sat.push({...c,t});
+  }
+  if(!sat.length)return;
+  const {t,rot}=sat[0],bare=(e,u,w)=>!p.solid.some(s=>s[4]>1.1&&overlaps(s,p.box(e,u,p.m+.15,w,.3)));
+  if(kind==='meeting'&&!states(room,['tv'],/screen|board|شاش|سبور/i)){
+    const [x,z]=at(t,...(t.w>=t.d?[1,0]:[0,1])),e=EDGE_TO(x-t.x,z-t.z);
+    for(const wall of[OPPOSITE[e],e]){const u=wall==='N'||wall==='S'?t.x:t.z;if(bare(wall,u,1.4)&&p.hang('tv',wall,u,1.4,1.4,.8))break;}
+  }
+  if(kind==='classroom'&&!states(room,['tv'],/board|سبور|شاش/i)){
+    const e=EDGE_TO(Math.sin(rot),Math.cos(rot)),u=p.len(e)/2,w=Math.min(3.6,p.len(e)-1.4);
+    if(w>1&&bare(e,u,w))p.hang('whiteboard',e,u,1.45,w,1.15);
+  }
 }
 
 // Curtains hang where people sit or sleep; a kitchen, a bathroom or a store keeps a bare window.
@@ -1478,7 +1534,7 @@ export function stageRoom(room,{buildingType='',lightsOnly=false,singles=null}={
   let p=new Plan(room);
   const hall=kind.startsWith('hall_');
   if(hall)hallObstacles(p,room);
-  const had=given(p,room);if(had&&!hall)settle(p);
+  const had=given(p,room),laid=LAID(p,kind);if(had&&!hall)settle(p);
   if(had&&['bathroom','wc_room','washroom'].includes(kind))basinsOf(p);
   const o={kind,room,singles,type:buildingType,homelike:isHomelike(buildingType)};
   let mode;
@@ -1486,8 +1542,9 @@ export function stageRoom(room,{buildingType='',lightsOnly=false,singles=null}={
     // the model's own pieces stand as drawn; nothing is added to them
   }else if(had&&hall){
     // a hall holding the design's own pieces: they are its layout, nothing is added
-  }else if(had){
-    // the model's layout stands; only a rug under a seating group, if there is none
+  }else if(laid){
+    // the model's layout stands, with what its pieces need; a rug under a seating group, if there is none
+    attend(p,room,kind);
     const seat=p.items.find(i=>i.kind==='sofa'),table=p.items.find(i=>i.kind==='coffee'||i.kind==='dining_table');
     if(!p.items.some(i=>i.kind==='rug')&&(seat||table)){const a=table||seat;p.rug(seat&&table?(seat.x+table.x)/2:a.x,seat&&table?(seat.z+table.z)/2:a.z,Math.max(a.w,seat?.w||0)+1.1,2.2,a.rot,{tone:'main'});}
     if(kind==='dining'&&table)p.items.push({kind:'pendant',x:table.x,z:table.z,y:p.h,w:Math.min(1.2,table.w*.55),rot:table.rot,ceiling:true,soft:true});
@@ -1495,6 +1552,7 @@ export function stageRoom(room,{buildingType='',lightsOnly=false,singles=null}={
     if(p.w*p.d>=10&&kind!=='prayer')plant(p);   // a prayer hall holds its rows alone, laid by the design or for show
   }else if(!lightsOnly&&!room.furnished&&!(kind==='bedroom'&&room.objects?.length)){
     mode=STAGERS[kind]?.(p,o);
+    if(p.items.some(i=>i.given&&i.kind==='rug'))p.items=p.items.filter(i=>i.given||i.kind!=='rug');
     const aisles=o.homelike&&THROUGH_ROOMS.has(kind)?throughAisles(p):[];
     if(aisles.length)({p,mode}=restage(room,kind,o,p,aisles));
   }

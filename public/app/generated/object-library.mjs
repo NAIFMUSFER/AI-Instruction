@@ -26,12 +26,12 @@ export const OBJ_AR=Object.freeze({
 // other words for the same pieces, English in the singular
 export const LIBRARY_WORDS=Object.freeze({
 "wc":"toilet","urinal":"toilet","toilet seat":"toilet","basin":"sink","washbasin":"sink","lavatory":"sink","handwash":"sink","shelving":"shelf",
-"shelving unit":"shelf","bookcase":"shelf","bookshelf":"shelf","workstation":"desk","couch":"sofa","settee":"sofa","bathtub":"bath","tub":"bath",
-"refrigerator":"fridge","cooker":"oven","stove":"oven","washing":"washer","washing machine":"washer","dryer":"washer","carpet":"rug","mat":"rug",
-"prayer":"rug","prayer row":"rug","prayer line":"rug","stool":"chair","seat":"chair","television":"tv","dining table":"dining","fork lift":"forklift",
-"reach truck":"reachtruck","flower bed":"planter","planting bed":"planter","parking bay":"parking","parking space":"parking","parking stall":"parking",
-"parking spot":"parking","parking slot":"parking","car park":"parking","car parking":"parking","car bay":"parking","car stall":"parking",
-"car space":"parking","disabled bay":"parking","accessible bay":"parking","shower tray":"shower","ablution seat":"ablution",
+"gondola":"shelf","shelving unit":"shelf","bookcase":"shelf","bookshelf":"shelf","workstation":"desk","couch":"sofa","settee":"sofa","bathtub":"bath",
+"tub":"bath","refrigerator":"fridge","cooker":"oven","stove":"oven","washing":"washer","washing machine":"washer","dryer":"washer","carpet":"rug",
+"mat":"rug","prayer":"rug","prayer row":"rug","prayer line":"rug","stool":"chair","seat":"chair","television":"tv","dining table":"dining",
+"fork lift":"forklift","reach truck":"reachtruck","flower bed":"planter","planting bed":"planter","parking bay":"parking","parking space":"parking",
+"parking stall":"parking","parking spot":"parking","parking slot":"parking","car park":"parking","car parking":"parking","car bay":"parking",
+"car stall":"parking","car space":"parking","disabled bay":"parking","accessible bay":"parking","shower tray":"shower","ablution seat":"ablution",
 "ablution stool":"ablution","ablution unit":"ablution","ablution station":"ablution","ablution basin":"ablution","ablution tap":"ablution",
 "رافعة متوازنة":"forklift","رافعة ريتش":"reachtruck","ريتش تراك":"reachtruck","موقف":"parking","مواقف":"parking","منحدر":"ramp","سجاد":"rug",
 "سجاجيد":"rug","صف صلاة":"rug","صفوف الصلاة":"rug","صف المصلين":"rug","صفوف المصلين":"rug","حوض غسيل":"sink","حوض استحمام":"bath","حوض زهور":"planter",

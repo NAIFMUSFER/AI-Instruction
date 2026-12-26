@@ -66,7 +66,7 @@ OBJ_AR = {
 # this table too, where the import completes a size the design left out.
 LIBRARY_WORDS = {
     "wc": "toilet", "urinal": "toilet", "toilet seat": "toilet", "basin": "sink", "washbasin": "sink",
-    "lavatory": "sink", "handwash": "sink", "shelving": "shelf", "shelving unit": "shelf", "bookcase": "shelf",
+    "lavatory": "sink", "handwash": "sink", "shelving": "shelf", "gondola": "shelf", "shelving unit": "shelf", "bookcase": "shelf",
     "bookshelf": "shelf", "workstation": "desk", "couch": "sofa", "settee": "sofa", "bathtub": "bath", "tub": "bath",
     "refrigerator": "fridge", "cooker": "oven", "stove": "oven", "washing": "washer", "washing machine": "washer",
     "dryer": "washer", "carpet": "rug", "mat": "rug", "prayer": "rug", "prayer row": "rug", "prayer line": "rug",

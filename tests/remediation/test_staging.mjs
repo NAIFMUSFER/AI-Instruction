@@ -95,6 +95,49 @@ assert.equal(givenKind({kind:'cabinet',w:1,d:.35,h:.7,y:1.4}),null,'a wall cupbo
   assert.ok(dress('bathroom',2.7,2.1,[{kind:'sink',x:2.2,z:.4,w:.8,d:.5,h:.85}],{windows:[{edge:'N',offset:2.2,width:.8,sill:1.2,height:.6}]})[0].bare,'no mirror before a window');
   assert.ok(dress('kitchen',4,3,[{kind:'sink',x:1,z:.4,w:.8,d:.6,h:.9}]).some(i=>i.kind==='sink_unit'),'a kitchen keeps its sink');
 }
+// A design that states one piece is not a bare room (2026-12-26): the piece gets what it needs to be
+// used, and stays the design's; what the design states of that sort itself is not added to.
+{
+  const dress=(role,w,d,objects,type='office',extra={})=>stageRoom({id:role,role,w,d,h:3,doors:[door('S',1)],windows:[],objects,...extra},{buildingType:type}).items.filter(i=>!i.ceiling&&!i.fitout);
+  const piece=(kind,x,z,w,d,h,extra={})=>({kind,x,z,w,d,h,...extra}),of=(items,...kinds)=>items.filter(i=>kinds.includes(i.kind)&&!i.given);
+  const apart=(a,b)=>{const m=footprint(a),n=footprint(b);return Math.min(m[2],n[2])-Math.max(m[0],n[0])<.01||Math.min(m[3],n[3])-Math.max(m[1],n[1])<.01;};
+  const seated=(items,label)=>{const own=items.filter(i=>i.given),seats=of(items,'chair','office_chair');
+    for(const c of seats){assert.ok([...own,...seats].every(o=>o===c||apart(o,c)),label+': no seat stands in another piece');
+      const x=c.x+Math.sin(c.rot)*.6,z=c.z+Math.cos(c.rot)*.6;assert.ok(own.some(t=>{const b=footprint(t);return x>b[0]&&x<b[2]&&z>b[1]&&z<b[3];}),label+': a seat looks at its table');
+      assert.ok(apart(c,{x:1,z:d0-.5,w:.9,d:1}),label+': the door is clear');}
+    return seats;};
+  let d0=5;
+  const table=piece('meeting_table',3.5,2.4,3.6,1.2,.75),meeting=dress('meeting',7,5,[table]);
+  assert.equal(seated(meeting,'meeting').length,12,'five on each side of the table and one at each end');
+  assert.equal(of(meeting,'tv').length,1,'its screen is on the wall');assert.equal(of(meeting,'meeting_table').length,0,'and no second table');
+  for(const turned of[90,180])assert.ok(seated(dress('meeting',7,5,[{...table,rot:turned}]),'meeting, turned '+turned).length>=8);
+  assert.equal(of(dress('meeting',7,5,[table,piece('كرسي',1,1,.5,.5,.9)]),'chair','office_chair').length,0,'a design that places its chairs has placed them all');
+  assert.equal(of(dress('meeting',7,5,[table,piece('شاشة عرض',.2,2.5,.1,1.6,1)]),'tv').length,0,'nor a second screen');
+  const desks=dress('classroom',8,5,[piece('student_desk',2.2,1.6,1.2,.6,.75,{count:4,pitch:1.5})],'school'),chairs=seated(desks,'classroom');
+  assert.ok(chairs.length===4&&chairs.every(c=>Math.abs(c.z-chairs[0].z)<1e-9),'a chair at every desk, all on one side');
+  assert.equal(of(desks,'whiteboard').length,1,'and the board they look at');assert.equal(of(desks,'school_desk','desk').length,0,'no desk beside the ones stated');
+  assert.equal(seated(dress('office',5,5,[piece('desk',2,2,1.6,.8,.75)]),'office').length,1,'a desk has its chair');
+  assert.equal(of(dress('majlis',6,5,[piece('sofa',3,.6,2.4,.9,.8),piece('table',3,1.7,1,.6,.7)],'villa'),'chair').length,0,'a table before a sofa has its seat');
+  const bath=dress('bathroom',3,3,[piece('مرحاض',2.5,.5,.4,.7,.8)],'villa'),wc=bath.filter(i=>i.kind==='wc');
+  assert.ok(wc.length===1&&wc[0].given&&of(bath,'vanity').length===1&&of(bath,'shower').length===1,'a WC stated alone has its basin and its shower');
+  assert.equal(of(dress('bathroom',3,3,[piece('مرحاض',2.5,.5,.4,.7,.8),piece('مغسلة',.4,1.5,.5,.6,.9)],'villa'),'vanity','shower').length,0,'a basin of its own: nothing is added');
+  assert.ok(of(dress('bathroom',4,3,[piece('مرحاض',3.5,.5,.4,.7,.8),piece('بانيو',.6,1.2,.8,1.7,.6)],'villa'),'shower','bathtub').length===0,'nor a second bath');
+  const store=n=>of(dress('storage',6,5,Array.from({length:n},(_,k)=>piece('رفوف',2+k,.4,.9,.4,2)),'villa'),'shelving').length;
+  assert.ok(store(1)>=3&&store(3)===0,'a store that states one shelf is shown with its rows, one laid out is not');
+  const shop=dress('shop',7,5,[piece('gondola',3.5,2.5,2,.8,1.6),piece('checkout_counter',5.5,3.5,1.4,.6,1)],'shop');
+  assert.ok(shop.some(i=>i.kind==='shelving'&&i.given)&&of(shop,'shelving').length>=4&&of(shop,'counter').length===0,'a shop keeps its one counter');
+  const gym=dress('gym',6,4,[piece('yoga mat',3,2,.7,1.8,.02),piece('treadmill',1,1.2,.8,1.8,1.3)],'villa');
+  assert.ok(of(gym,'treadmill').length>=2&&of(gym,'rug').length===0,'a mat is no layout: the gym has its machines, and the one mat');
+  assert.ok(of(gym,'treadmill','dumbbell_rack').every(i=>apart(i,{x:1,z:1.2,w:.8,d:1.8})),'none of them over the machine the design draws');
+  assert.equal(givenKind(piece('دش',1,1,.9,.9,.1)),'shower','a shower in any word');
+  assert.equal(dress('bedroom',4,4,[piece('سرير',2,1.2,1.6,2,.5),piece('كومدينة',3.1,.4,.5,.4,.55)],'villa').filter(i=>i.kind==='nightstand'&&i.given).length,1,'a small table beside a bed is a bedside one');
+}
+// A through-room keeps its screen where a way past it stands open (a sitting room with four doors).
+{
+  const crossed={N:[],S:[[.55,1.45],[2.55,3.45]],W:[[3.55,4.45]],E:[[4.1,4.9]]};
+  const items=stageRoom({id:'hall',role:'living',w:4,d:6,h:3,doors:[door('E',1)],windows:[win('N',2,2)],objects:[],crossed},{buildingType:'villa'}).items;
+  for(const kind of['sofa','tvunit','tv'])assert.ok(items.some(i=>i.kind===kind),'a sitting room people walk through keeps its '+kind);
+}
 assert.ok(byId.given.given,'the furnished room is known as furnished');
 assert.equal(byId.given.items.filter(i=>i.kind==='sofa').length,1,'a furnished room keeps its own sofa and gets no second one');
 assert.ok(byId.given.items.find(i=>i.kind==='sofa').given);
