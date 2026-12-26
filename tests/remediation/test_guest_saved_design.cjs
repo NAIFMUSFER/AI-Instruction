@@ -209,8 +209,57 @@ async function windows(browser){
  console.log('PASS two windows: the later save never replaces a newer design, and both ways on work');
 }
 
+// A project deleted from the list while another window shows it. A window holds the project's storage only while
+// it reads or saves: then the browser keeps the deletion until it lets go. The page used to say the deletion had
+// failed, and the project disappeared later all the same.
+async function deletedWhileOpen(browser){
+ const {context}=await L.guestContext(browser,L.SIZES[1],ORIGIN);
+ const {page:list}=await L.openGuest(context,ORIGIN);
+ for(const name of ['بيت النافذتين','بيت القراءة','البيت التالي']){await openFile(list,house(name));assert.equal((await save(list)).ok,true);}
+ const all=await projects(list),scopeOf=name=>Object.keys(all).find(scope=>scope!==MAIN&&all[scope].model.meta.name===name);
+ const stored=()=>list.evaluate(async()=>(await indexedDB.databases()).map(db=>db.name));
+ const window2=async name=>{
+  const {page}=await L.openGuest(context,ORIGIN,'?guest=1&project='+scopeOf(name).replace('acs_guest_draft_',''));
+  await named(page,name);await page.waitForFunction(()=>window.ACS.persistence.status().key==='SAVED');return page;
+ };
+ const drop=async name=>{
+  const item=list.locator('#guestProjectsList li',{hasText:name}),button=item.locator('.guest-project-delete');
+  await button.click();await button.click();return {item,button};
+ };
+ const first=await window2('بيت النافذتين'),second=await window2('بيت القراءة');
+ await second.evaluate(scope=>new Promise(yes=>{const r=indexedDB.open(scope);r.onsuccess=()=>{window.__reading=r.result;yes();};}),scopeOf('بيت القراءة'));
+ await list.bringToFront();await list.locator('#guestStart').click();await list.locator('#guestRecentAll').click();
+
+ // Only on the other window's screen: deleted at once, still on that screen, and not written back while he only looks.
+ const gone=await drop('بيت النافذتين');await gone.item.waitFor({state:'detached'});
+ assert.equal((await stored()).includes(scopeOf('بيت النافذتين')),false);
+ await first.bringToFront();await first.waitForTimeout(3500);
+ assert.equal(await first.evaluate(()=>window.ACS.exportModel().meta.name),'بيت النافذتين','the window that shows it keeps it on screen');
+ assert.equal((await stored()).includes(scopeOf('بيت النافذتين')),false,'a deleted project does not come back by itself');
+ // What he does there afterwards is his work: it is saved, and nothing of the other designs is touched.
+ await L.noteOnWall(first,'أكملت هنا');assert.equal((await save(first)).ok,true);
+ assert.deepEqual((await projects(list))[scopeOf('بيت النافذتين')].notes.map(n=>n.text),['أكملت هنا']);
+ await first.close();
+
+ // While the other window holds its storage: the list says what will happen, and keeps the project until it has.
+ await list.bringToFront();
+ const held=await drop('بيت القراءة'),SAYS='مفتوح في نافذة أخرى: يُحذف عند إغلاقها';
+ await list.waitForFunction(()=>[...document.querySelectorAll('.guest-project-delete')].some(b=>b.disabled&&/نافذة أخرى|تعذّر/.test(b.textContent))
+  ||[...document.querySelectorAll('.guest-project-delete')].some(b=>/تعذّر/.test(b.textContent)));
+ assert.equal(await held.button.textContent(),SAYS);
+ await list.locator('#guestProjectsClose').focus();await list.waitForTimeout(300);
+ assert.equal(await held.button.textContent(),SAYS,'and goes on saying it when he moves on');
+ assert.equal((await stored()).includes(scopeOf('بيت القراءة')),true);
+ await second.close();
+ await held.item.waitFor({state:'detached'});
+ assert.equal((await stored()).includes(scopeOf('بيت القراءة')),false,'the project is deleted once that window closes');
+ assert.equal((await projects(list))[MAIN].model.meta.name,'البيت التالي');
+ await context.close();
+ console.log('PASS a project deleted while another window shows it goes, or goes when that window lets it, and the page says so');
+}
+
 (async()=>{
  const browser=await PW.launch();
- try{for(const size of L.SIZES)await replaced(browser,size);await whole(browser);await windows(browser);}
+ try{for(const size of L.SIZES)await replaced(browser,size);await whole(browser);await windows(browser);await deletedWhileOpen(browser);}
  finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

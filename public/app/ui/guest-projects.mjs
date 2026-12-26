@@ -81,7 +81,7 @@ function deleteButton(scope, name, item) {
   const button = document.createElement('button');
   button.type = 'button'; button.textContent = 'حذف'; button.className = 'guest-project-delete';
   button.setAttribute('aria-label', 'حذف ' + name);
-  button.addEventListener('blur', () => { button.textContent = 'حذف'; button.setAttribute('aria-label', 'حذف ' + name); delete button.dataset.sure; });
+  button.addEventListener('blur', () => { if (button.disabled) return; button.textContent = 'حذف'; button.setAttribute('aria-label', 'حذف ' + name); delete button.dataset.sure; });
   button.addEventListener('click', async () => {
     if (!button.dataset.sure) { button.dataset.sure = '1'; button.textContent = 'احذفه نهائيًا؟'; button.setAttribute('aria-label', 'تأكيد حذف ' + name + ' نهائيًا'); return; }
     button.disabled = true;
@@ -89,7 +89,7 @@ function deleteButton(scope, name, item) {
       await new Promise((resolve, reject) => {
         const gone = indexedDB.deleteDatabase(scope);
         gone.onsuccess = resolve; gone.onerror = () => reject(gone.error);
-        // The browser holds the request: it is carried out when the window that has it open lets it go.
+        // Another window is reading or saving it: the browser keeps the request, and carries it out when that window lets go.
         gone.onblocked = () => { button.textContent = 'مفتوح في نافذة أخرى: يُحذف عند إغلاقها'; };
       });
       (item.nextElementSibling || item.previousElementSibling)?.querySelector('a,button')?.focus();
