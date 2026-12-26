@@ -644,8 +644,9 @@ def _sides_text(sides):
 def field_conflicts(brief, plot, front=None):
     """[{box, label, said, typed}]: the boxes of the land that say otherwise than his own words.
 
-    The one comparison of both ways in: a quick generation is refused with it (fields_conflict) and
-    a full design asks each (the page reads it from design_rows and writes no copy of it). Less than
+    The one comparison of both ways in: the page reads it from design_rows, writes no copy of it and
+    asks each before either starts; a quick generation he was not asked about is refused with it
+    (fields_conflict). Less than
     the words: a setback, the parking places; more than them: the building ratio; other than them:
     the sides with a street, a street's width, the entrance street (``front``, the one he chose
     among several). A box that states more, or names one of the streets described, meets them."""
@@ -694,11 +695,13 @@ def field_conflicts(brief, plot, front=None):
     return out
 
 
-def fields_conflict(brief, plot):
+def fields_conflict(brief, plot, shown=()):
     """The plain Arabic refusal of a generation whose land boxes say otherwise than its
-    description (field_conflicts), or None."""
-    return ' '.join('تعارض بين الوصف والحقول في %(label)s: الوصف يذكر %(said)s والحقل %(typed)s. صحّح أحدهما قبل البدء.' % c
-                    for c in field_conflicts(brief, plot)) or None
+    description (field_conflicts), or None. ``shown``: the sentences he read before he started
+    all the same (generation_command's as_written); his boxes are taken in those."""
+    said = ['تعارض بين الوصف والحقول في %(label)s: الوصف يذكر %(said)s والحقل %(typed)s. صحّح أحدهما قبل البدء.' % c
+            for c in field_conflicts(brief, plot)]
+    return ' '.join(t for t in said if t not in shown) or None
 
 
 def _from_brief(p, brief):

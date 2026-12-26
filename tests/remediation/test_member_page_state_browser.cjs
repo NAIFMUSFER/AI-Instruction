@@ -203,13 +203,22 @@ async function theLandsBoxesAreComparedWithTheWords(K){
  await page.locator('#cwQuickToggle').click();text=await K.askDesign(page);
  assert.match(text,/أخذنا بوصفك لا بالخانة في عدد الأدوار، جهة الشارع، ارتداد الشرق، نسبة البناء\./);assert.doesNotMatch(text,/تعارض/);
  await page.locator('#cwCancelGenerate').click();await K.idle(page);
- // the quick generation stops for the same reason before anything is confirmed
+ // the quick generation asks the same in its own confirmation, and never stops at a box: it takes the boxes
  await page.locator('#cwQuickToggle').click();await type(page,{cwWidth:'20',cwDepth:'30',cwLevels:'2'});
  await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();
  await page.locator('[data-option]').first().waitFor({state:'visible'});await page.locator('[data-option]').first().click();
- await K.says(page,'تعارض بين الوصف والحقول');
- assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false,'nothing is confirmed over a clash');
- assert.equal(await page.locator('#cwPlotCoverage').isVisible(),true,'the page is back at the box it names');
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});text=await page.locator('#cwPaidConfirm').innerText();
+ for(const clash of ['في نسبة البناء: الوصف يذكر 50% والحقل','يأخذ التوليد السريع بما في الخانات'])assert.ok(text.includes(clash),clash+' in '+text);
+ assert.doesNotMatch(text,/صحّح أحدهما|يحسم هذا بنفسه/);assert.equal(await page.locator('#cwConfirmGenerate').innerText(),'ابدأ بما في الخانات');
+ await K.shot(page,'land-clash-quick');await page.locator('#cwEditRequest').click();await K.idle(page);
+ assert.equal(await page.locator('#cwBrief').isVisible(),true,'the way back is to his description');
+ // his yes goes with the start, and the server takes it
+ await page.locator('#cwBriefForm button[type=submit]').click();await page.locator('[data-option]').first().waitFor({state:'visible'});await page.locator('[data-option]').first().click();
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});await page.locator('#cwConfirmGenerate').click();
+ for(let i=0;i<200&&!context.calls.some(c=>/^generate /.test(c));i++)await K.delay(100);
+ assert.match(context.calls.find(c=>/^generate /.test(c))||'',/^generate 20\d$/,context.calls.slice(-4).join(', '));
+ const quick=context.sent.findLast(b=>b.action==='generate');assert.equal(quick.plot.max_coverage,.7);
+ assert.ok(quick.as_written.some(t=>t.startsWith('تعارض بين الوصف والحقول في نسبة البناء')),JSON.stringify(quick.as_written));
  assert.deepEqual(context.errors,[]);
 }
 // page_ui3#0: a corrected drawing was ignored, or went to the floor above the one it corrects.

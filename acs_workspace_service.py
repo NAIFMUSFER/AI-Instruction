@@ -1177,7 +1177,7 @@ def _quick_draws(out):
 
 
 def generation_command(command, *, kept=False):
-    out = checked_command(command, {"job_id", "brief", "requirements", "expected_head", "option", "confirmed", "max_provider_calls", "source_id", "source_mode", "source_read", "resume_job_id", "plot", "program", "reread", "building_type"})
+    out = checked_command(command, {"job_id", "brief", "requirements", "expected_head", "option", "confirmed", "max_provider_calls", "source_id", "source_mode", "source_read", "resume_job_id", "plot", "program", "reread", "building_type", "as_written"})
     if "reread" in out and (out["reread"] is not True or "source_id" not in out):
         raise PlanError("INVALID_PLAN_SOURCE", "«اقرأ الملف من جديد» يكون مع مخطط محفوظ.")
     if "source_id" in out:
@@ -1191,6 +1191,8 @@ def generation_command(command, *, kept=False):
         raise PlanError("INVALID_PLAN_SOURCE", "اختر ملف مخطط محفوظًا أولًا.")
     if out.get("confirmed") is not True:
         raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "راجع المتطلبات وأكدها قبل التوليد.")
+    from acs_designer_workspace import written_doubts
+    written_doubts(out)   # the doubts he read before the start, word for word
     brief, requirements = out.get("brief"), out.get("requirements")
     if not isinstance(brief, str) or not brief.strip():
         raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع أولًا.")
@@ -1234,8 +1236,10 @@ def generation_command(command, *, kept=False):
         import acs_brief_check as BC
         clash = BC.plot_conflict(brief, requirements)
         if not clash and out.get("plot") is not None:
+            # A box of the land that says otherwise is asked about in the page's confirmation, as a
+            # full design's is; what he was not shown (``as_written``) is refused here.
             import acs_plot_rules
-            clash = acs_plot_rules.fields_conflict(brief, acs_plot_rules.validate_input(out["plot"]))
+            clash = acs_plot_rules.fields_conflict(brief, acs_plot_rules.validate_input(out["plot"]), out.get("as_written") or ())
         if clash:
             raise PlanError("BRIEF_FIELDS_CONFLICT", clash)
         # FB-41: a confirmed storey count that leaves out the annex or roof room the brief

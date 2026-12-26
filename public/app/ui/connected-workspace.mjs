@@ -12,7 +12,7 @@ import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {designerFileName,exportFileName,fileWord,projectName,savedFileName} from './file-names.mjs';
 import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,designImageName,exitLabelAt,findingPlace,floorLabel,imageRank,isEngineerFile,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,requirementPlace,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel} from '../core/brief-program.mjs';
-import {designHeld,fillDoubts,landClashes,sentBrief,typedNote} from './design-start.mjs';
+import {designHeld,fillDoubts,landClashes,quickDoubts,sentBrief,typedNote} from './design-start.mjs';
 import {typedLines} from '../core/typed-lines.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 import {svgPath} from '../core/room-shape.mjs';
@@ -1591,7 +1591,7 @@ function confirmPaid(text,go,title='بدء توليد بالذكاء الاصط�
     link.href='/privacy.html';link.target='_blank';link.rel='noopener';
     link.before(' ');
   }
-  const box=$('cwPaidConfirmHeld'),list=$('cwPaidConfirmList');box.hidden=!held;list.replaceChildren();
+  const box=$('cwPaidConfirmHeld'),list=$('cwPaidConfirmList');box.hidden=!held?.lead&&!held?.more;list.replaceChildren();
   $('cwPaidConfirmHeldLead').textContent=held?.lead||'';$('cwPaidConfirmHeldLead').hidden=!held?.lead;
   for(const item of held?.items||[])el('li',item,list);
   list.hidden=!list.children.length;$('cwPaidConfirmMore').textContent=held?.more||'';
@@ -1655,20 +1655,20 @@ async function generation(option) {
   const source=planUpload.command(); // FB-01: an uploaded plan's type is chosen first, in step ١
   if(source.source_id&&!typePick.chosen()){step(1,{record:true});throw new Error(typePick.forUpload());}
   const plot=source.source_id?{}:plotRules.command(); // validated before any paid call
-  if(plot.plot){const clash=(await typedBoxes($('cwBrief').value,false,'البدء')).clashes;if(clash.length){backToPlot();throw new Error(clash.join(' '));}}
+  const asked=quickDoubts(plot.plot?(await typedBoxes($('cwBrief').value,false,'البدء')).clashes:[]); // asked in the confirmation, never a stop
   const program=source.source_id?briefProgram():($('cwType').value==='residential'?residentialOptions.program(briefProgram(),option):briefProgram());
   const reading=source.source_id?{}:briefReader.command(); // the confirmed smart-reading card, checked before any paid call
   // The server's deterministic plot refusals (parking that does not fit, no buildable
   // area) are checked on this exact request here, before the paid confirmation.
   const refused=plotRules.preflight({...plot,brief:program.brief,requirements:program.requirements,program:reading.program});
   if(refused){backToPlot();throw new Error(refused.message);}
-  const body={action:'generate',job_id:crypto.randomUUID(),...program,...source,...reading,...(typePick.chosen()?{building_type:typePick.chosen()}:{}),option,confirmed:true,expected_head:state?.head||null,max_provider_calls:(source.source_id&&planUpload.calls())||generationCalls(reading.program,program.requirements)};
+  const body={action:'generate',job_id:crypto.randomUUID(),...program,...source,...reading,...(typePick.chosen()?{building_type:typePick.chosen()}:{}),option,confirmed:true,...(asked?{as_written:asked.said}:{}),expected_head:state?.head||null,max_provider_calls:(source.source_id&&planUpload.calls())||generationCalls(reading.program,program.requirements)};
   // A generation is a paid, multi-minute run: the owner confirms it first, told the call ceiling sent.
   const name=source.source_id?'قراءة المخطط المرفوع':'«'+(root.querySelector('[data-option="'+option+'"]')?.closest('article')?.querySelector('h2')?.textContent.replace(/\s*·\s*مقترح لك$/,'')||'البديل '+option)+'»';
   const read=source.source_id?planUpload.confirm(source):null;
   // B6: he reads first what ACS will not do.
   const missing=source.source_id?[]:await quickNotDone(program);
-  if(!await confirmPaid(read?read.text:'سيبدأ إعداد '+name+'. يستغرق عادةً من ثلاث إلى عشر دقائق، ونحو ربع ساعة لمبنى من ثلاثة أدوار. التكلفة: حتى '+requestsText(body.max_provider_calls)+' للذكاء الاصطناعي، '+FREE_TRIAL+'؛ هذا حد أعلى ولا يُستخدم منه إلا ما يلزم. يمكنك مغادرة الصفحة والعودة لمتابعته.',read?read.go:'ابدأ التوليد',read?.title,null,missing)){status(read?'لم تبدأ القراءة، ولم يُستخدم أي طلب للذكاء الاصطناعي.':'لم يبدأ التوليد، ولم يُستخدم أي طلب للذكاء الاصطناعي.');return;}
+  if(!await confirmPaid(read?read.text:'سيبدأ إعداد '+name+'. يستغرق عادةً من ثلاث إلى عشر دقائق، ونحو ربع ساعة لمبنى من ثلاثة أدوار. التكلفة: حتى '+requestsText(body.max_provider_calls)+' للذكاء الاصطناعي، '+FREE_TRIAL+'؛ هذا حد أعلى ولا يُستخدم منه إلا ما يلزم. يمكنك مغادرة الصفحة والعودة لمتابعته.',read?read.go:'ابدأ التوليد',read?.title,asked,missing)){status(read?'لم تبدأ القراءة، ولم يُستخدم أي طلب للذكاء الاصطناعي.':'لم يبدأ التوليد، ولم يُستخدم أي طلب للذكاء الاصطناعي.');return;}
   beginJob(body.job_id,null,!!read);
   Object.assign(body,plot);
   setBusy(true);$('cwRecoverJob').hidden=false;status(read?read.sent:'جارٍ إرسال البديل '+option+' وحفظ رقم المهمة…');

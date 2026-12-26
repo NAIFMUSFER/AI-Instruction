@@ -95,6 +95,19 @@ class BriefPlot(unittest.TestCase):
         with self.assertRaises(S.PlanError) as caught:
             S.generation_command(command)
         self.assertEqual(caught.exception.code, "BRIEF_FIELDS_CONFLICT")
+        # Read in the page's confirmation before he started, it is his yes; another one is not.
+        said = str(caught.exception)
+        start = S.generation_command(dict(command, as_written=[said]))
+        self.assertEqual(start["plot"], {"setbacks_m": {"N": 3}})
+        self.assertEqual(S.generation_command(start), start, "the job reads the command it was given again")
+        with self.assertRaises(S.PlanError) as other:
+            S.generation_command(dict(command, as_written=[said], plot={"setbacks_m": {"N": 3}, "max_coverage": 0.9},
+                                      brief=LIVE + " نسبة البناء 60%."))
+        self.assertIn("نسبة البناء", str(other.exception))
+        self.assertNotIn("ارتداد", str(other.exception))
+        for bad in (True, [], "نعم", [""], [3]):
+            with self.assertRaises(S.PlanError, msg=bad):
+                S.generation_command(dict(command, as_written=bad))
 
     def test_a_number_said_of_a_part_or_as_a_limit_does_not_stop_a_sound_request(self):
         # Checker, 26 Dec 2026: the annex's ratio, the first floor's setback, a minimum and a range

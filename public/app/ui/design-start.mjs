@@ -30,6 +30,11 @@ export const EDIT_DOUBT='أعدّل وصفي';
 // Said with a doubt that the land does not hold what he asked: starting is his yes to smaller sizes.
 export const DOUBT_SIZES='إن بدأت الآن ولم تتسع الأرض لمقاس ذكرته، ننفّذ أقرب مقاس ممكن ونكتب لك كل مقاس تغيّر وسببه.';
 const SIZES=/لن نصغّر غرفة|لن نقلّص المبنى|لا تترك مساحة بناء/;
+// The quick generator reads the boxes themselves (its land block and its rows), so a box that says
+// otherwise than the description is asked about, never a stop (second check, 26 Dec 2026).
+const QUICK_NEXT='صحّح الوصف أو الخانة إن أردت، أو ابدأ الآن: يأخذ التوليد السريع بما في الخانات.';
+const QUICK_START='ابدأ بما في الخانات';
+export const quickDoubts=said=>said.length?{said,doubts:[...new Set(said.map(doubtText))],next:QUICK_NEXT,start:QUICK_START}:null;
 // Written for a refusal, a doubt also says that nothing started, what to correct first and that
 // ACS will not shrink a room. Here the choice stands under it (DOUBT_NEXT, DOUBT_SIZES), so those
 // sentences are left out; one that is nothing else stays whole.
@@ -107,7 +112,7 @@ export function fillDoubts(box,held,go,edit){
   line('p',DOUBT_LEAD,box);
   const list=line('ul','',box);
   for(const doubt of doubts)line('li',doubt,list);
-  line('p',DOUBT_NEXT,box);
+  line('p',held.next||DOUBT_NEXT,box);
   if(held.said.some(text=>SIZES.test(text)))line('p',DOUBT_SIZES,box);
-  go.textContent=START_AS_WRITTEN;
+  go.textContent=held.start||START_AS_WRITTEN;
 }

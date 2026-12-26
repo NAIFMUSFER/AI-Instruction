@@ -17,6 +17,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import {plotPreflight, preview, summaryText} from '../../public/app/core/plot-rules.mjs';
 import {typedLines} from '../../public/app/core/typed-lines.mjs';
+import {quickDoubts} from '../../public/app/ui/design-start.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let passed = 0;
@@ -122,7 +123,7 @@ assert.ok(reference, 'the reference helper is found');
 assert.match(source, /if\(!session\)throw Object\.assign\(new Error\('انتهت جلسة الدخول[^']*'\),\{code:'AUTH_REQUIRED',status:401\}\)/,
   'a missing session fails before sending, as a refusal');
 
-function setup({request = LIVE, clashes = [], answer, budget = '12', reading = {}, running = null, chosen = null, upload = null} = {}) {
+function setup({request = LIVE, clashes = [], answer, budget = '12', reading = {}, running = null, chosen = null, upload = null, yes = true} = {}) {
   const nodes = new Map(), storage = new Map(), t = {confirms: [], requests: [], statuses: [], steps: [], shown: 0, handled: [], refreshed: 0, polls: []};
   const $ = id => { if (!nodes.has(id)) nodes.set(id, {id, hidden: true, checked: true, value: id === 'cwBudget' ? budget : id === 'cwType' ? 'residential' : ''}); return nodes.get(id); };
   const context = vm.createContext({
@@ -133,7 +134,7 @@ function setup({request = LIVE, clashes = [], answer, budget = '12', reading = {
     localStorage: {getItem: k => storage.has(k) ? JSON.stringify({jobId: storage.get(k)}) : null,
       setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k)},
     // The boxes against the words (typed-lines.mjs); the land's comparison is the server's answer.
-    typedLines, landClashes: async () => clashes, briefEditor: {boxes: () => ({}), linked: () => false},
+    typedLines, quickDoubts, landClashes: async () => clashes, briefEditor: {boxes: () => ({}), linked: () => false},
     planUpload: {isRead: () => !!upload, command: () => ({...upload}), calls: () => upload ? 2 : null, confirm: () => null},
     // Audit G-02: the type the owner chose above the brief (a chip or an answer) is sent with the request.
     // FB-01 re-review: an uploaded plan with none is asked for one (building-type.mjs forUpload).
@@ -141,7 +142,7 @@ function setup({request = LIVE, clashes = [], answer, budget = '12', reading = {
     plotRules: {boxes: () => ({plot: request.plot}), command: () => ({plot: request.plot}), preflight: plotPreflight, show: () => { t.shown++; }},
     residentialOptions: {program: base => base, boxes: () => ({})}, briefProgram: () => ({brief: request.brief, requirements: request.requirements}),
     briefReader: {command: () => reading},
-    confirmPaid: async text => { t.confirms.push(text); return true; }, notDoneRows,
+    confirmPaid: async (text, go, title, held) => { t.confirms.push(text); t.held = held; return yes; }, notDoneRows,
     beginJob: id => { context.pendingJob = id; storage.set('job', id); $('cwJobProgress').hidden = false; },
     stopProgress: () => { $('cwJobProgress').hidden = true; }, progressPhase() {}, setBusy() {}, clearTimeout() {},
     status: (text, bad) => t.statuses.push([!!bad, text]), step: n => t.steps.push(n),
@@ -170,11 +171,23 @@ await check('a refusal the client can see stops before the paid dialog, with not
   assert.deepEqual(t.steps, [1], 'back to step 01'); assert.equal(t.shown, 1, 'the plot inputs are opened');
 });
 
-await check('a land box that contradicts the description stops the quick generation at that box, before the paid dialog', async () => {
-  const {t, context, storage} = setup({request: FITS, clashes: [{box: 'coverage', label: 'نسبة البناء', said: '50%', typed: '70%'}]});
-  await assert.rejects(context.generation('A'), e => e.message.startsWith('تعارض بين الوصف والحقول في نسبة البناء: الوصف يذكر 50% والحقل 70%'));
-  assert.equal(t.confirms.length, 0); assert.equal(t.requests.length, 0); assert.equal(storage.has('job'), false);
-  assert.deepEqual(t.steps, [1]); assert.equal(t.shown, 1, 'the box is shown');
+// Second check (26 Dec 2026): a box that says otherwise than the words stopped the quick generation, a
+// false contradiction included. It is asked about in the confirmation, as a full design's is, and his
+// yes goes with the start (the server refuses one he was not shown).
+await check('a box that says otherwise than the description is asked about in the confirmation, and never stops the quick generation', async () => {
+  const request = {request: FITS, answer: {job: {id: 'J1', status: 'queued'}}, clashes: [{box: 'coverage', label: 'نسبة البناء', said: '50%', typed: '70%'}]};
+  const said = 'تعارض بين الوصف والحقول في نسبة البناء: الوصف يذكر 50% والحقل 70%.';
+  const {t, context} = setup(request);
+  await context.generation('A');
+  assert.equal(t.confirms.length, 1); assert.deepEqual([...t.held.doubts], [said]);
+  assert.match(t.held.next, /يأخذ التوليد السريع بما في الخانات/); assert.equal(t.held.start, 'ابدأ بما في الخانات');
+  assert.equal(t.requests.length, 1); assert.deepEqual([...t.requests[0].as_written], [said + ' صحّح أحدهما قبل البدء.']);
+  const no = setup({...request, yes: false});
+  await no.context.generation('A');
+  assert.equal(no.t.requests.length, 0, 'nothing is sent without his yes'); assert.equal(no.storage.has('job'), false);
+  const none = setup({request: FITS, answer: {job: {id: 'J1', status: 'queued'}}});
+  await none.context.generation('A');
+  assert.equal(none.t.held, null); assert.equal('as_written' in none.t.requests[0], false, 'nothing doubted, nothing said');
 });
 
 await check('a server refusal (4xx with its code) shows its Arabic reason, keeps the inputs and leaves no job to recover', async () => {
