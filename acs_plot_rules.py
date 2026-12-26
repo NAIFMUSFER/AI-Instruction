@@ -1905,14 +1905,15 @@ def open_edge_notes(building):
 def _upper_notes(building, advisory, brief=None):
     """What an upper storey is told, never stopped for: a lobby repeated upstairs, and a door
     onto the roof below, which needs a paved terrace with a rail before anyone uses it."""
-    street = {(row[0], id(row[5][0])) for row, _, met, held in _upper_voids(building, brief) if (met, held) != (None, None)}
+    street = {(row[0], id(row[5][0]), at) for row, _, *way_in in _upper_voids(building, brief) for at in way_in}
     for template, indices in _groups(building, 'upper'):
         for room in _rooms(building, template):
-            if room.get('role') == 'entrance' and not room.get('unit_id') and (template, id(room)) not in street:
+            again = [i for i in indices if (template, id(room), i) not in street]
+            if again and room.get('role') == 'entrance' and not room.get('unit_id'):
                 advisory.append({'code': 'PLOT_UPPER_ENTRANCE_LOBBY', 'room_ref': [template, room.get('id')],
                                  'severity': 'advisory', 'message': _label(template, room)
                                  + 'بهو مدخل العمارة يتكرر في دور علوي؛ فراغ الدور المتكرر المشترك بسطة الدرج فقط.'
-                                 + _where(indices, building)})
+                                 + _where(again, building)})
     for template, room, _, _, over, _ in upper_doors(building):
         if over:
             advisory.append({'code': 'PLOT_UPPER_TERRACE_DOOR', 'room_ref': [template, room.get('id')], 'severity': 'advisory',
