@@ -71,14 +71,15 @@ function sideOf(rect, others) {
 
 /**
  * The answer, among those the review's questions carry (finding.answer), that a written text is
- * and nothing more: the words its note gives him, or its button's own. Such a text is kept as the
- * button keeps it, at no cost; it is not sent to the AI. null for an edit, or for a question of his.
+ * and nothing more: the words its note gives him, its button's own, or a short way of writing them
+ * («نعم»), in one spelling (wordKey). Such a text is kept as the button keeps it, at no cost; it is
+ * not sent to the AI. null for an edit, or for a question of his.
  */
 export function answerIn(text, findings) {
   const said = String(text ?? '').trim();
-  const bare = t => t.replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+  const bare = t => (t.match(/[\p{L}\p{M}\p{N}]+/gu) || []).map(wordKey).join(' ');
   const same = own => typeof own === 'string' && bare(own) !== '' && (said === own || !/[?؟]/.test(said) && bare(said) === bare(own));
-  return (Array.isArray(findings) ? findings : []).map(f => f?.answer).find(a => a && (same(a.words) || same(a.label))) || null;
+  return (Array.isArray(findings) ? findings : []).map(f => f?.answer).find(a => a && [a.words, a.label, ...(a.short || [])].some(same)) || null;
 }
 
 /**

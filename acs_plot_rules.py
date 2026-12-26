@@ -1630,8 +1630,8 @@ def fall_findings(building, brief=None):
     paid correction is asked to (acs_workspace_service.correctable, the quick generator).
 
     ``answer`` is what the page needs to let him answer it with one press, at no cost: which question, about which
-    storey, the button's words, the words the answer is (kept by the server), and the change to ask for where his
-    answer is the other one."""
+    storey, the button's words, the words the answer is (kept by the server), the ``short`` ways of writing it, so that
+    the page never offers to send one to the AI, and the change to ask for where his answer is the other one."""
     from acs_room_shape import EDGE_AR
     from acs_storey_names import floor_name, said_name
     out = []
@@ -1647,6 +1647,7 @@ def fall_findings(building, brief=None):
             words = storey + ' على الشارع العلوي'
             answer = {'asks': True, 'answer': {
                 'question': 'upper_street', 'level_index': void[0], 'label': 'نعم، ' + storey + ' على شارع', 'words': words,
+                'short': ['نعم', 'نعم على شارع', 'نعم على الشارع', storey + ' على شارع', storey + ' على الشارع'],
                 'change': 'في ' + storey + ': ارسم خلف باب «' + said_name(inside) + '» في الجدار ' + EDGE_AR[side]
                           + ' شرفة بحاجز، أو احذف هذا الباب.'}}
             todo = ('. هل ' + storey + ' على شارع؟ إن كان كذلك فاضغط زر جوابك تحت هذه الملاحظة في المراجعة، بلا تكلفة، '
@@ -1664,7 +1665,8 @@ def fall_findings(building, brief=None):
 def take_street_answer(before, candidate, text, brief=None):
     """What the customer's answer to a question of the review about the street does to the plan, whether he wrote it or
     pressed the button under the note: the one place that does it. ``before`` is the saved plan the review asks about,
-    ``candidate`` the version that keeps the answer. False, and nothing is changed, where ``text`` is no such answer.
+    ``candidate`` the version that keeps the answer. Returns the question it answers ('upper_street', 'street_storey'), or
+    None, and nothing is changed, where ``text`` is no such answer.
 
     «هل الدور الأول على شارع؟» (fall_findings): the whole text is the note's own words, or «نعم», and the storey is named
     as standing on the upper street. «أي الدورين على مستوى الشارع؟» (acs_residential_access.no_entrance): the whole text is
@@ -1691,7 +1693,7 @@ def take_street_answer(before, candidate, text, brief=None):
                 and (street_question(candidate) or [None, None])[1] == asked[1]:
             named, place = [l for l in levels if l.get('index') in asked[1] and not says_under_street(l)], ' (تحت مستوى الشارع)'
     if not named:
-        return False
+        return None
     was = [storey_name(level, levels) for level in named]
     for level, name in zip(named, was):
         level['name'] = name + place
@@ -1708,7 +1710,7 @@ def take_street_answer(before, candidate, text, brief=None):
             street == at for _, _, street, _ in _upper_voids(candidate, brief)) else ''
     notes.append('سجّلنا جوابك في ' + ('اسم الدور' if len(named) == 1 else 'أسماء الأدوار') + ': أصبح '
                  + '، و'.join('«' + name + '» يُسمّى «' + level['name'] + '»' for level, name in zip(named, was)) + kept + '.')
-    return True
+    return 'street_storey' if asked else 'upper_street'
 
 
 def street_door_notes(building, brief=None):

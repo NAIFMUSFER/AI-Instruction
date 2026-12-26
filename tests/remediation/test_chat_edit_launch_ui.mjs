@@ -453,11 +453,17 @@ await check('a question of the review gets one button from the note itself, free
 // the AI, for up to three requests and five minutes; and the end of the job never said that it was free.
 await check('the words of an answer the review carries are kept as its button keeps them, not sent to the AI',async()=>{
   const {answerIn}=await import('../../public/app/core/chat-target.mjs');
-  const answer={question:'street_storey',level_index:1,label:'الدور الأول هو الذي على مستوى الشارع',words:'الدور الأرضي تحت مستوى الشارع، والمدخل من الدور الأول',change:'في الدور الأرضي: أضف باب المدخل.'};
-  const other={question:'upper_street',level_index:2,label:'نعم، الدور الثاني على شارع',words:'الدور الثاني على الشارع العلوي',change:'احذف الباب.'};
+  const answer={question:'street_storey',level_index:1,label:'الدور الأول هو الذي على مستوى الشارع',words:'الدور الأرضي تحت مستوى الشارع، والمدخل من الدور الأول',short:[],change:'في الدور الأرضي: أضف باب المدخل.'};
+  const other={question:'upper_street',level_index:2,label:'نعم، الدور الثاني على شارع',words:'الدور الثاني على الشارع العلوي',
+    short:['نعم','نعم على شارع','نعم على الشارع','الدور الثاني على شارع','الدور الثاني على الشارع'],change:'احذف الباب.'};
   const findings=[{code:'STAIR_WIDTH',message:'الدرج أضيق من حده.'},{code:'A',answer:other},{code:'B',answer}];
   for(const said of [answer.words,'  «'+answer.words+'».\n',answer.words.replace('،',''),answer.label])ok(answerIn(said,findings)===answer,said);
   ok(answerIn('نعم الدور الثاني على شارع',findings)===other,'the words of the other button');
+  // The short words that the note carries as an answer too: «نعم» was shown the paid confirmation, and then kept free.
+  for(const said of [...other.short,' نعم. ','نعم!','نَعَم','الدور الثانى على شارع'])ok(answerIn(said,findings)===other,said);
+  ok(answerIn('الدور الارضي تحت مستوي الشارع والمدخل من الدور الاول',findings)===answer,'one spelling, as the server reads it');
+  for(const said of ['نعم؟','لا','نعم، ووسّع الصالة','نعم الدور الأول على شارع'])ok(answerIn(said,findings)===null,'no answer: '+said);
+  ok(answerIn('نعم',[{code:'B',answer}])===null&&answerIn('نعم',[{code:'B',answer:{...answer,short:undefined}}])===null,'«نعم» does not say which storey');
   for(const said of [answer.words+'، ووسّع الصالة',answer.words+'؟','وسّع الصالة','','؟',null])ok(answerIn(said,findings)===null,'an edit, or a question: '+said);
   for(const none of [undefined,null,[],[{code:'A'}],[{code:'A',answer:{question:'q',label:'',words:undefined}}]])ok(answerIn('',none)===null&&answerIn(answer.words,none)===null,'nothing is asked');
   ok(answerIn('دور ثاني؟ على الشارع العلوي',[{answer:{words:'دور ثاني؟ على الشارع العلوي',label:'نعم'}}])!==null,'the note\'s own words, whatever the storey is named');
@@ -471,6 +477,8 @@ await check('the words of an answer the review carries are kept as its button ke
   await send(answer.words);
   ok(kept.length===1&&kept[0]===answer&&confirms.length===0&&sent.length===0,'the button\'s own free confirmation, no request');
   ok($('cwChat').value===answer.words,'he held back: his words stay');
+  await send('نعم');
+  ok(kept.length===2&&kept.pop()===other&&confirms.length===0&&sent.length===0&&$('cwChat').value==='نعم','«نعم»: the free confirmation of the question it answers');
   yes=true;await send(answer.words);
   ok(kept.length===2&&$('cwChat').value==='','kept: nothing is left to send');
   await send(answer.words+'، ووسّع الصالة');

@@ -602,6 +602,16 @@ async function streetCase(page,press,ctx){
   await press('#cwIssues > li:has(button[data-street-answer]) details button:not([data-street-answer])');
   const asked=await page.locator('#cwChat').inputValue();
   assert.ok(!asked.includes('؟')&&!asked.includes('على شارع')&&/الباب|باب المدخل/.test(asked),asked);
+  // the same answer, typed: «نعم», or the words of the note in his own spelling. He is shown the free confirmation, and may hold back
+  const typed=panel?'نعم':'الدور الارضي تحت مستوى الشارع والمدخل من الدور الاول';
+  await page.locator('#cwChat').fill(typed);await press('#cwChatForm button[type="submit"]');
+  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+  const told=await page.locator('#cwPaidConfirm').textContent();
+  assert.ok(told.includes('«'+label+'»')&&/لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة/.test(told),told);
+  await delay(300);ctx.shots.push(await shot(page,'street-typed-'+(panel?'panel-':'steps-')+ctx.width));
+  await press('#cwCancelGenerate');await page.locator('#cwPaidConfirm').waitFor({state:'hidden'});
+  assert.equal(await page.locator('#cwChat').inputValue(),typed,'he held back: his words stay');
+  assert.deepEqual(ctx.workspaceActions.filter(a=>!READS.has(a)),[],'nothing was sent');
   await page.locator('#cwChat').fill('');
   if(panel)await section(page,press,ctx,'review');
   await press(button);

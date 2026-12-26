@@ -1848,7 +1848,7 @@ def no_entrance(template,index,rooms,building=None):
     elif asked:
         above,_,words=asked
         up=floor_name(above[0],building)
-        answer={'asks':True,'answer':{'question':'street_storey','level_index':above[0],'words':words,
+        answer={'asks':True,'answer':{'question':'street_storey','level_index':above[0],'words':words,'short':[],
                                       'label':up+' هو الذي على مستوى الشارع','change':'في '+storey+': '+fix.rstrip('،')+'.'}}
         # A storey may have any name of its own («التسوية»، «مواقف السيارات»): «من» fits them all.
         why='لا يُدخل إلى '+storey+' من الخارج، وفي '+up+' باب خارجي في جدار '+name(above[1])+' '+EDGE_AR[above[2]] \

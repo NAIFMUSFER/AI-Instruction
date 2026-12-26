@@ -458,6 +458,28 @@ class TheWrittenAnswer(unittest.TestCase):
                         write(store, first, text)
                     self.assertEqual(late.exception.code, 'STALE_REVISION')
 
+    def test_the_version_is_listed_by_the_answer_and_not_by_a_bare_yes(self):
+        """The list of versions showed «V2: نعم» for the same answer that the button lists as «جواب المالك: …»."""
+        for question, texts in ((UPPER, ('نعم', 'نعم على شارع', ASKED[UPPER]['words'])), (STOREY, (ASKED[STOREY]['words'],))):
+            for text in texts:
+                with self.subTest(text=text), saved(ASKED[question]['plan']()) as (store, first):
+                    rid = write(store, first, text)
+                    said, mark = S.view(store, PROJECT, ACTOR)['history'][-1]['note'].split('\n')
+                    self.assertEqual(said, 'جواب المالك: ' + ASKED[question]['label'])
+                    self.assertEqual(mark, S.FOLLOW_LINE + S.adoption_marker(JOB))
+                    self.assertEqual(S.saved_by(S.workspace(store, PROJECT, ACTOR), JOB), rid)
+
+    def test_the_note_carries_the_short_words_that_answer_it_too(self):
+        """The page reads them from the note, to show the free confirmation and not the paid one (answerIn)."""
+        for question, case in ASKED.items():
+            plan = case['plan']()
+            answer, = questions(review(plan, brief=BRIEF)['issues'])
+            for text in answer['short']:
+                self.assertEqual(P.take_street_answer(plan, copy.deepcopy(plan), text, BRIEF), question, text)
+            self.assertEqual('نعم' in answer['short'], question == UPPER, '«نعم» does not say which storey')
+            with saved(plan) as (store, _):
+                self.assertEqual([a['short'] for a in questions(S.view(store, PROJECT, ACTOR)['review_findings'])], [answer['short']])
+
     def test_the_note_gives_the_words_that_are_the_answer(self):
         for question, case in ASKED.items():
             issue, = [i for i in review(case['plan'](), brief=BRIEF)['issues'] if i.get('answer')]
@@ -542,7 +564,7 @@ class EveryQuestionHasItsButton(unittest.TestCase):
                     continue
                 answer = issue['answer']
                 seen.add(answer['question'])
-                self.assertEqual(set(answer), {'question', 'level_index', 'label', 'words', 'change'})
+                self.assertEqual(set(answer), {'question', 'level_index', 'label', 'words', 'short', 'change'})
                 for part in ('label', 'words', 'change'):
                     self.assertNotRegex(answer[part], r'[A-Za-z؟?]', part)
                 self.assertIn('زر جوابك', issue['message'])

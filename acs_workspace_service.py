@@ -579,7 +579,7 @@ def view(store, project_id, actor_id, revision_id=None):
         if isinstance(issue.get("accept"), str):
             item["accept_room"] = issue["accept"]  # «أقبل غرفة بلا نافذة/ضيقة», this room only (#7)
         if isinstance(issue.get("answer"), dict):  # a question only he can answer, and its button (street_answer)
-            item["answer"] = {k: issue["answer"].get(k) for k in ("question", "level_index", "label", "words", "change")}
+            item["answer"] = {k: issue["answer"].get(k) for k in ("question", "level_index", "label", "words", "short", "change")}
     # Owner 2026-12-01: a room size he stated that the design does not keep is his
     # to approve («مقاس مقترح»), or a new version grown to it (clear_sizes_version).
     sized = {r.get("id"): r for r in brief_size_rows(revision)}
@@ -1393,9 +1393,8 @@ def chat_and_save(store, project_id, actor_id, command, *, on_progress=None):
     if ws.head == command["expected_head"]:
         # «نعم», or the words the review's question gives him, and nothing more: kept as the button
         # under the question keeps it. Nobody is asked to read it, so no AI request is made.
-        said = "\n".join(note["text"] for note in command["notes"])
-        note = said + "\n" + FOLLOW_LINE + adoption_marker(command["job_id"])
-        answered = _street_answered(ws, "chat_edit", said, note)
+        answered = _street_answered(ws, "chat_edit", "\n".join(note["text"] for note in command["notes"]),
+                                    "\n" + FOLLOW_LINE + adoption_marker(command["job_id"]))
         if answered is not None:
             store.save_revision(project_id, actor_id=actor_id, revision=answered[0], expected_head=command["expected_head"])
             return answered[0].id
@@ -2954,15 +2953,24 @@ def stair_door_version(store, project_id, actor_id, command):
     return result
 
 
-def _street_answered(ws, action, text, note):
+def _street_questions(ws, revision_id):
+    """What the review of one version asks about the street: the ``answer`` of each note that asks."""
+    return [i["answer"] for i in ws.review(revision_id).get("issues") or [] if isinstance(i.get("answer"), dict)]
+
+
+def _street_answered(ws, action, text, mark=""):
     """(the version of ``ws``'s head that keeps the customer's answer to a question of the review about the
     street, its result), not saved yet, or None where ``text`` is no such answer. What the answer does to the
-    plan is acs_plot_rules.take_street_answer's; here it is put on the head as every free version is."""
+    plan is acs_plot_rules.take_street_answer's; here it is put on the head as every free version is. The version
+    is listed by the answer's own words, however he gave it: «نعم» alone says nothing among the versions.
+    ``mark``: what follows them, the job's mark of a written edit."""
     from acs_plot_rules import take_street_answer
     before = ws.get(ws.head)
     candidate = before.model
-    if not take_street_answer(before.model, candidate, text, before.brief):
+    question = take_street_answer(before.model, candidate, text, before.brief)
+    if not question:
         return None
+    label = next((a["label"] for a in _street_questions(ws, before.id) if a["question"] == question), text)
     was = (before.model.get("meta") or {}).get("assumptions") or []
     notes = [a for a in candidate["meta"]["assumptions"] if a not in was]
     candidate = carry_roof_for_admission(before.model, candidate)
@@ -2970,7 +2978,7 @@ def _street_answered(ws, action, text, note):
     candidate = SH.reset(candidate)
     try:
         revision = ws.propose(candidate, brief=before.brief, requirements=json.loads(before.requirements_json),
-                              expected_head=before.id, note=note)
+                              expected_head=before.id, note="جواب المالك: " + label + mark)
     except PlanError as exc:
         if exc.code in ("LOCK_CONTEXT_CHANGED", "LOCK_VIOLATION"):
             raise PlanError("LOCK_CONTEXT_CHANGED", "فكّ أقفال الفراغات أولًا: هذا التعديل يغيّر دورًا فيه فراغ مقفل.")
@@ -2995,10 +3003,9 @@ def street_answer(store, project_id, actor_id, command):
     expected = command.get("expected_head")
     if not expected or ws.head != expected:
         raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل الإجابة.")
-    asked = [i["answer"] for i in ws.review(expected).get("issues") or [] if isinstance(i.get("answer"), dict)]
-    answer = next((a for a in asked if a["question"] == command.get("question") and type(command.get("level_index")) is int
-                   and a["level_index"] == command["level_index"]), None)
-    answered = answer and _street_answered(ws, "street_answer", answer["words"], "جواب المالك: " + answer["label"])
+    answer = next((a for a in _street_questions(ws, expected) if a["question"] == command.get("question")
+                   and type(command.get("level_index")) is int and a["level_index"] == command["level_index"]), None)
+    answered = answer and _street_answered(ws, "street_answer", answer["words"])
     if not answered:
         raise PlanError("REVIEW_QUESTION_NOT_FOUND", "لا تسأل مراجعة النسخة الحالية هذا السؤال. حدّث الصفحة واقرأ ملاحظاتها.")
     revision, result = answered
