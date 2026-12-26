@@ -1694,22 +1694,31 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
             from acs_plan_overlap_repair import repair_overlap
             import acs_self_heal as SH
             # FB-35 (D1-65): every room the overlap repair moves is a row of the record.
-            overlapping = copy.deepcopy(result["building"])
-            result["building"] = SH.record("overlap", overlapping, repair_overlap(result["building"], prompt, budget))
+            overlapping, clear = result["building"], False
             if warehouse:
                 # Free, deterministic and disclosed. The planner's rectangles are a proposal, not
                 # hard requirements: the rooms are fitted together to the stated area and to the
                 # land, as one building (confirmed role minima remain hard and fail structured when
                 # infeasible); then exact dock doors on the dock zones' exterior walls, and one
-                # shift that keeps a truck court and the setbacks.
-                from warehouse_soft_area_fit import fit_to_land
-                margins = WP.drawn_margins(result['building'], brief, setbacks)
-                result['building'], resized = fit_to_land(result['building'], requirements, target, dock_intents,
-                                                          setbacks, truck['court'], truck['length'], brief, margins)
+                # shift that keeps a truck court and the setbacks. Rooms that stand on each other are
+                # parted by these free steps wherever they can be, before the paid correction.
+                from warehouse_soft_area_fit import clear_free, fit_to_land
+                def fitted(plan):
+                    left = WP.drawn_margins(plan, brief, setbacks)
+                    return *fit_to_land(plan, requirements, target, dock_intents, setbacks, truck['court'],
+                                        truck['length'], brief, left), left
+                overlapping, result["building"], clear, smaller = clear_free(result["building"], requirements, target,
+                                                                             lambda plan: fitted(plan)[0])
+            overlapping = copy.deepcopy(overlapping)
+            if not clear:
+                result["building"] = repair_overlap(result["building"], prompt, budget)
+            result["building"] = SH.record("overlap", overlapping, result["building"])
+            if warehouse:
+                result['building'], resized, margins = fitted(result['building'])
                 result['building'], notes = WP.layout_docks(result['building'], requirements, dock_intents, brief)
                 unshifted = copy.deepcopy(result['building'])
                 result['building'], moved = WP.place_for_truck_court(result['building'], requirements, setbacks,
-                                                                     truck['court'], margins, resized)
+                                                                     truck['court'], margins, resized or smaller)
                 result['building'] = SH.record("truck_court", unshifted, result['building'])
                 moved += WP.margins_note(result['building'], brief, setbacks)
                 # QA 2026-12-08 (FE-4): personnel exits, room doors and windows.

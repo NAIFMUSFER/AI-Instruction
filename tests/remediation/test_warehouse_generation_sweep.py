@@ -643,6 +643,35 @@ class OneLandingEnd(unittest.TestCase):
         self.assertEqual(sum(r['id'] == 'stair_lobby' for r in plan['floors']['upper']['rooms']), 0, 'the plan given is as it was')
 
 
+class RoomsThatStandOnEachOther(unittest.TestCase):
+    """26 Dec 2026: a reply whose rooms overlap and are larger than the stated area asked one more paid
+    request than before, where making the rooms smaller first had cleared them for nothing."""
+
+    @staticmethod
+    def order(site, deep, z, over, area):
+        """A dock zone, a store that reaches ``over`` metres into it, and three closed rooms: 90% of the land."""
+        w = site[0] - 6
+        rows = [('rec', 'receiving', 'الاستلام', [3, z, w, 12], 'none', {'docks': [{'edge': 'N', 'count': 2}]}),
+                ('sto', 'storage', 'التخزين', [3, z + 12 - over, w - 10, deep - 12 + over], 'none', None),
+                ('off', 'office', 'مكتب الإدارة', [w - 7, z + 12, 10, 8], 'full', None),
+                ('wc', 'staff', 'دورة مياه', [w - 7, z + 20, 10, 4], 'full', None),
+                ('ele', 'electrical', 'غرفة الكهرباء', [w - 7, z + 24, 10, deep - 24], 'full', None)]
+        brief = 'مستودع على أرض %d × %d م، 1 دور، الشارع شمالي، فيه 2 أرصفة تحميل، مساحة المبنى %d م².' % (*site, area)
+        return brief, site, rows, (), [req('dock_count', 2), req('building_target_area_m2', area)]
+
+    def test_the_free_steps_come_before_the_paid_correction(self):
+        """The worker here has the outline and the rooms to give: a third request ends the order."""
+        for case, site, deep, z, over, area in (('as drawn they do not fit', (70, 90), 88.6, .2, 2, 3400),
+                                                ('and stand past the land', (60, 80), 80.0, .2, 2, 2590),
+                                                ('parted by the fit alone', (60, 80), 80.0, .2, .3, 3240)):
+            with self.subTest(case=case):
+                plan, view, _ = generated(*self.order(site, deep, z, over, area))
+                self.assertTrue(WP.clear_apart(plan))
+                self.assertTrue(approvable(view), why(view))
+                self.assertLess(abs(sum(r['rect'][2] * r['rect'][3] for r in plan['floors']['ground']['rooms']) - area), .01 * area)
+                self.assertTrue([a for a in plan['meta']['assumptions'] if a.startswith('ضُبطت مقاسات')], 'the new sizes are told')
+
+
 class RoomsKeepTheirSize(unittest.TestCase):
     """A guard's room of 3.2 x 3 m came back as 40 x 24 m, a stair room of 7.3 x 3.2 m as
     16 x 6 m, and the land left free as a setback was built on (2026-12-25)."""

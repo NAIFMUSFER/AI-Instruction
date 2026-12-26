@@ -381,6 +381,65 @@ def fit_soft_area(building, requirements, target, rows=(), keep=(), widen=True):
     return out
 
 
+def clear_free(building, requirements, target, fitted):
+    """(drawn, plan, clear, why): the rooms of ``building`` cleared of each other with no paid request,
+    as far as they go: placed beside each other as drawn (acs_plan_overlap_repair); or left to
+    ``fitted`` (plan -> plan, the fit that follows), where that parts them; or, for a reply larger
+    than the stated area, each made smaller to its share of it, then placed. ``clear`` is False when
+    none of them does: the plan is then the smaller one, for the paid correction. ``drawn``: the rooms
+    before any was moved; ``why`` as in fit_to_land, for the smaller one."""
+    from acs_plan_overlap_repair import repair_overlap
+    from acs_plan_review import _geometry, _structure
+    crossed = lambda plan: any(i['code'] == 'ROOM_OVERLAP' for i in _geometry(plan)[0])
+
+    def placed(plan):
+        try:
+            return repair_overlap(plan, '', {'used': 0, 'limit': 0})      # its free step alone
+        except PlanError:                       # the rooms as drawn are more than the land
+            return plan
+    _structure(building)
+    if not crossed(building):
+        return building, building, True, []
+    out = placed(building)
+    if not crossed(out):
+        return building, out, True, []
+    small = _made_smaller(building, requirements, target)
+    if not crossed(fitted(building)):
+        return building, building, True, []
+    if small is building:
+        return building, building, False, []
+    out = placed(small)
+    return small, (small if crossed(out) else out), not crossed(out), ['تبلغ مساحة المبنى %s م² المطلوبة' % WP._fmt(target)]
+
+
+def _made_smaller(building, requirements, target):
+    """``building`` at ``target`` m2, every room made smaller round its own corner by its role's share
+    of what is over, no role under its confirmed minimum; ``building`` itself when it is no larger, or
+    when the minima leave no room for it."""
+    every, minima, drawn = _weighted_rooms(building), {}, Counter()
+    before = _area(every)
+    if not (_num(target) and target > 0) or before <= target + EPS:
+        return building
+    for q in requirements or []:
+        if isinstance(q, dict) and q.get('metric') == 'min_space_area_by_role_m2' and isinstance(q.get('role'), str) and _num(q.get('expected')):
+            minima[q['role'].strip().lower()] = max(minima.get(q['role'].strip().lower(), 0.0), float(q['expected']))
+    for item in every:
+        drawn[_role(item[1])] += _area([item])
+    free = {role: max(0.0, area - minima.get(role, 0.0)) for role, area in drawn.items()}
+    left = float(target) - math.fsum(minima.values())
+    if left < 0 or not math.fsum(free.values()):
+        return building
+    part = left / math.fsum(free.values())
+    out = json.loads(canonical(building))
+    for _, room, _ in _weighted_rooms(out):
+        role = _role(room)
+        if drawn[role] > 0:
+            by = math.sqrt((minima.get(role, 0.0) + part * free[role]) / drawn[role])
+            room['rect'][2] *= by
+            room['rect'][3] *= by
+    return out
+
+
 def _passages(rooms):
     """[(axis, lo, hi)] of the open strips wide enough to walk through between two rooms of one
     storey that face each other with nothing between."""
