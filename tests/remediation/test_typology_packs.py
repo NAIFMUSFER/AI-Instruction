@@ -434,7 +434,7 @@ class RetailViolations(unittest.TestCase):
                                                        'doors': [], 'windows': []}, **({'unit_id': unit} if unit else {})))
             found = RETAIL.check(no_doors(b), self.OPT)
             return {f['code'] for group in found for f in group if f.get('room_ref') == ['flats', 'own']}, codes(RETAIL, b, self.OPT)[0]
-        for word in ('musalla', 'prayer', 'meeting', 'wc', 'washroom', 'lavatory', 'restroom'):
+        for word in ('musalla', 'prayer', 'meeting', 'wc', 'washroom', 'lavatory', 'restroom', 'toilet'):
             with self.subTest(word=word):
                 own, blocking = checked(word, 'A', 1.0)
                 self.assertEqual(own, set(), 'a room of the family is not measured as a public one')

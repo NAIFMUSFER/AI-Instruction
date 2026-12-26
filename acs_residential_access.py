@@ -20,7 +20,7 @@ import re
 import acs_programs as P
 from acs_geometry_contract import core_room,court,lift_room,stair_room
 from acs_room_shape import EDGE_AR
-from acs_storey_names import below_grade, street_index
+from acs_storey_names import below_grade, said_name, street_index
 
 EPS = 0.0001
 OPPOSITE = {'N':'S','S':'N','E':'W','W':'E'}
@@ -563,7 +563,9 @@ STREET_ROLES={'shop','retail','showroom','store','kiosk','pharmacy','cafe','rest
               'storage','equipment','utility','service','electrical','mechanical','plant','pump_room','fire_pump',
               'generator','transformer','water_tank','waste','waste_hold','garbage'}
 # What may be reached only through such a room: its own bathroom, store or pantry.
-STREET_BEHIND={'dressing','pantry','kitchenette','storage','store'}
+STREET_BEHIND={'dressing','pantry','kitchenette','storage','store','shop_storage'}
+# The rooms a building is entered by, whatever stands beside them: the flats' own over the shops too.
+ENTRANCE_ROLES=frozenset({'entrance','lobby','women_entrance','residential_lobby'})
 
 def street_room(room,single=False):
     role=str(room.get('role') or '').lower()
@@ -573,7 +575,8 @@ def street_room(room,single=False):
 def street_entered(by_id,area,graph,rooms,single=False):
     """The rooms of ``area`` entered by a street_room's own outside door, and what is behind it."""
     own={rid for rid in area if street_room(by_id[rid],single)}
-    behind={rid for rid in area if str(by_id[rid].get('role') or '').lower() in WET_PASS_ROLES|STREET_BEHIND}
+    behind={rid for rid in area if str(by_id[rid].get('role') or '').lower() in WET_PASS_ROLES|STREET_BEHIND
+            |(set() if single else {'kitchen'})}                       # a restaurant's under flats
     return reachable({rid for rid in own if opens_outside(by_id[rid],rooms)},own|behind,graph)
 
 def wall_less(room):
@@ -1538,7 +1541,7 @@ def issues(building,doors=True,dwelling=None,every=False):
         at_ground=any(l['index']==ground and l['template']==template for l in occupied_levels)
         common=({r['id'] for r in rooms} if single else {r['id'] for r in rooms if not r.get('unit_id')}) \
             -{r['id'] for r in rooms if court(r) or shaft(r) or (not at_ground and no_floor(r))}
-        declared={r['id'] for r in rooms if r['id'] in common and (r.get('role') in {'entrance','lobby'} if at_ground else stair_room(r))}
+        declared={r['id'] for r in rooms if r['id'] in common and (r.get('role') in ENTRANCE_ROLES if at_ground else stair_room(r))}
         roots=declared
         if doors and not declared and all(l['index']<ground for l in occupied_levels if l['template']==template):
             roots=ways_in(rooms)        # a car basement without a stair is entered by its ramp
@@ -1568,11 +1571,12 @@ def issues(building,doors=True,dwelling=None,every=False):
                 roots=declared
         access=reachable(roots,common,graph)
         street=street_entered(by_id,common,graph,rooms,single) if doors and at_ground else set()
+        walked=_walked_into(rooms) if doors and at_ground else ()
         def outside(rid):
-            # Reached from the yard: a porch open to it, a small service room (pool
-            # bathroom, pump room) whose door opens to it, or a street_room. An outdoor
-            # space nobody can enter is advice (shut_out).
-            return at_ground and (rid in street or open_air(by_id[rid],rooms) or doors and (
+            # Reached from the yard: a porch open to it, parking under the building with a side
+            # open to it, a small service room (pool bathroom, pump room) whose door opens to it,
+            # or a street_room. An outdoor space nobody can enter is advice (shut_out).
+            return at_ground and (rid in street or id(by_id[rid]) in walked or open_air(by_id[rid],rooms) or doors and (
                 outdoor_role(by_id[rid]) or yard_service(by_id[rid],rooms)))
         if single:
             for rid in sorted(common-access):
@@ -1584,7 +1588,9 @@ def issues(building,doors=True,dwelling=None,every=False):
             continue
         for rid in sorted(common-access):
             if outside(rid):continue
-            issue(rid,'اربط المدخل والممر المشترك والدرج والمصعد بمسار متصل'+(' وأبواب متقابلة متطابقة.' if doors else ' وحواف متلامسة.'))
+            by=next((by_id[o] for o in sorted(access|street) if doors and shared(by_id[rid],by_id[o],False)),None)
+            issue(rid,'اربط المدخل والممر المشترك والدرج والمصعد بمسار متصل'+(' وأبواب متقابلة متطابقة.' if doors else ' وحواف متلامسة.')
+                  +(' لا باب يُمر منه بين «%s» و«%s».'%(said_name(by_id[rid]),said_name(by)) if by else ''))
         # A lift shaft is entered, never walked through: what the common walk reaches
         # only through one is not reached on foot (launch QA round 2, A-104: lobby,
         # then the lift, then the stair behind it). Said once, at the first room

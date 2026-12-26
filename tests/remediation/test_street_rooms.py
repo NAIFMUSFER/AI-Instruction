@@ -11,7 +11,10 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import acs_residential_access as A
+import review_plans as RP
+import typology_fixtures as TF
 
 
 def door(edge, offset, width=1.0):
@@ -56,6 +59,46 @@ class StreetRooms(unittest.TestCase):
         for role in ("shop", "retail", "showroom", "electrical", "pump_room", "storage"):
             self.assertEqual(held(side(block(), role=role, name="محل")), [], role)
         print("PASS: a shop or a plant room under flats is entered from the street")
+
+    def test_shops_under_flats_with_an_entrance_of_their_own(self):
+        """26 Dec 2026: three shops under two flats, each part with its own street door, could not be approved: the
+        flats' lobby was not read as an entrance under the word the designer is told to use, nor a shop's store as its own."""
+        def shops(change=lambda own: None):
+            model = TF.mixed_use()
+            change({r["id"]: r for r in model["floors"]["ground"]["rooms"]})
+            return model
+        report = RP.review(shops())
+        self.assertTrue(report["can_approve"], report["issues"])
+        self.assertEqual(held(shops(lambda own: (own["shop_03"].update(role="restaurant"), own["store_03"].update(role="kitchen")))), [],
+                         "a restaurant's kitchen is behind it")
+        def no_street_door(own):
+            own["res_lobby"]["doors"] = [d for d in own["res_lobby"]["doors"] if d["edge"] != "N"]
+        note, = A.issues(shops(no_street_door))
+        self.assertEqual(note["room_ref"], ["ground", "res_lobby"])
+        self.assertIn("لا باب لهذا المدخل على الخارج", note["message"])
+        def no_door_to_the_stair(own):
+            own["stairs"]["doors"] = []
+            own["res_lobby"]["doors"] = [d for d in own["res_lobby"]["doors"] if d["edge"] == "N"]
+        note, = A.issues(shops(no_door_to_the_stair))
+        self.assertEqual(note["room_ref"], ["ground", "stairs"])
+        self.assertIn("لا باب يُمر منه بين «الدرج» و«مدخل السكن»", note["message"])
+        print("PASS: shops under flats, each part entered from the street; the door that is missing is named")
+
+    def test_open_parking_under_flats_is_reached_from_outside(self):
+        def raised(walls, role="parking"):
+            model = RP.flats()
+            floor = model["floors"]["ground"]
+            floor["rooms"] = [r for r in floor["rooms"] if r["id"] in ("g_lobby", "g_stair")] + [
+                RP.room(rid, role, [x, 0, 6.5, 12], name="مواقف", walls=walls) for rid, x in (("west", 0), ("east", 9.5))]
+            for r in floor["rooms"]:
+                r["doors"] = [d for d in r["doors"] if d["edge"] in "NS"]
+            return sorted(i["room_ref"][1] for i in A.issues(model))
+        for walls in ("none", [], ["N"], ["N", "S"]):
+            for role in ("parking", "carport"):
+                with self.subTest(walls=walls, role=role):
+                    self.assertEqual(raised(walls, role), [])
+        self.assertEqual(raised("full"), ["east", "west"], "walled on every side with no way out")
+        self.assertEqual(raised(["N", "W", "S"]), ["west"], "its one open side gives onto the stair's wall")
 
     def test_a_room_of_the_building_is_still_held(self):
         for role, name in (("bedroom", "غرفة نوم"), ("living", "صالة"), ("corridor", "ممر السائق"), ("majlis", "مجلس الحارس")):
