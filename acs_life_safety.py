@@ -1188,17 +1188,18 @@ def _lift_finding(level, room, lifts, served, words):
             "message": _ended(message, "LIFT_OPENS_INTO_STAIR")}
 
 
-def stair_review(building, transcription=False):
+def stair_review(building, transcription=False, notes_too=True):
     """(blocking issues, advisory notes) for the review: the stair drawn in each
     stair room against the code minimum (risers, treads, flight width, half
     landing), its floor landing, and the doors onto it; then the room notes of
-    stair_advisories for what is not already a blocking finding."""
+    stair_advisories for what is not already a blocking finding. No note changes what
+    blocks: a search that reads only the blocking issues leaves them out (``notes_too``)."""
     import acs_drafting_standards as STD
     try:
         from acs_plan_drafting import drawn_room_stairs
         drawn = drawn_room_stairs(building)
     except Exception:
-        return [], stair_advisories(building) + shut_stairs(building)
+        return [], stair_advisories(building) + shut_stairs(building) if notes_too else []
     from acs_core_align import core_ids
     cores = core_ids(building)
     kind = "dwelling" if STD.residential_type((building.get("meta") or {}).get("type", "residential")) else "general"
@@ -1286,7 +1287,7 @@ def stair_review(building, transcription=False):
     # The room notes of a core already found short are that finding's words.
     skip = [[lv.get("template"), r.get("id")] for lv, r, _, _ in drawn
             if isinstance(r, dict) and (cores.get((lv.get("template"), r.get("id"))) or (lv.get("template"), r.get("id"))) in sized]
-    notes = unjoined + stair_advisories(building, skip=skip) + shut_stairs(building)
+    notes = unjoined + (stair_advisories(building, skip=skip) + shut_stairs(building) if notes_too else [])
     later = _later_rule()
     if told_only:
         # The explicit stairs are measured since 2026-12-23. A stair ACS wrote itself is

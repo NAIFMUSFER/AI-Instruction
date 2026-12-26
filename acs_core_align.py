@@ -29,6 +29,7 @@ no provider call. It is also one of the designer's read-only checks.
 from __future__ import annotations
 
 import copy
+import functools
 import math
 import re
 
@@ -82,18 +83,25 @@ def _name(room):
     return name.strip()[:60] if isinstance(name, str) and name.strip() else None
 
 
+@functools.lru_cache(maxsize=2048)
+def _read(text):
+    """(words, kinds) of one text. A search for a better stair door reads the same names thousands of times."""
+    found = re.findall('[a-z]+|[\u0621-\u064a]+', text.lower().translate(str.maketrans('ةىأإآ', 'هيااا')))
+    words = tuple(w[2:] if w.startswith('ال') and len(w) > 4 else w for w in found)
+    return words, tuple(next((kind for kind, known in CORE_WORDS.items() for w in known
+                              if word == w or (w.isascii() and w != 'core' and word.startswith(w))), None)
+                        for word in words)
+
+
 def _words(text):
     """The words of an id, a role or a name: whole, without digits, Arabic letters in one spelling."""
-    found = re.findall('[a-z]+|[\u0621-\u064a]+', str(text or '').lower().translate(str.maketrans('ةىأإآ', 'هيااا')))
-    return [w[2:] if w.startswith('ال') and len(w) > 4 else w for w in found]
+    return list(_read(str(text or ''))[0])
 
 
 def _word_kinds(text):
     """The kind of core each word of ``text`` names, or None. Words are read whole: «production» is no
     duct, «forklift» no lift and «سلمان» no stair; «stairwell» and «liftcar» are one."""
-    return [next((kind for kind, words in CORE_WORDS.items() for w in words
-                  if word == w or (w.isascii() and w != 'core' and word.startswith(w))), None)
-            for word in _words(text)]
+    return list(_read(str(text or ''))[1])
 
 
 def named_core(name):

@@ -541,7 +541,7 @@ def _stair_short_findings(building):
     it, and the paid draft could not be approved."""
     try:
         import acs_life_safety as LS
-        return [i for i in LS.stair_review(building)[0] if i.get('code') == 'STAIR_ROOM_SHORT']
+        return [i for i in LS.stair_review(building, notes_too=False)[0] if i.get('code') == 'STAIR_ROOM_SHORT']
     except Exception:
         return []
 
@@ -3258,7 +3258,7 @@ def _stair_landing_moves(building, plot, dwelling, locked=(), accept=None):
 
     def held():
         try:
-            return LS.stair_review(building)[0]
+            return LS.stair_review(building, notes_too=False)[0]
         except Exception:
             return []
 
@@ -3557,7 +3557,7 @@ def land_stair_doors(model, requirements=None, brief='', *, locked=(), disclose=
     from acs_plan_voids import _blocking, _floors, _fmt
     from acs_residential_access import dwelling_kind
     try:
-        if transcribed(model) or not any(i.get('code') in STAIR_DOOR_CODES for i in LS.stair_review(model)[0]):
+        if transcribed(model) or not any(i.get('code') in STAIR_DOOR_CODES for i in LS.stair_review(model, notes_too=False)[0]):
             return model, []
     except Exception:
         return model, []
@@ -3802,7 +3802,7 @@ def widen_stair_rooms(model, requirements=None, brief='', *, locked=(), disclose
     import acs_life_safety as LS
     from acs_plan_voids import _blocking, _floors, _fmt
     try:
-        short = [i for i in LS.stair_review(model)[0] if i.get('code') == 'STAIR_ROOM_SHORT'
+        short = [i for i in LS.stair_review(model, notes_too=False)[0] if i.get('code') == 'STAIR_ROOM_SHORT'
                  and isinstance(i.get('clear_m'), list) and isinstance(i.get('need_m'), list) and i.get('room_ref')]
     except Exception:
         return model, []
