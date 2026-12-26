@@ -182,6 +182,14 @@ class EveryTestRuns(unittest.TestCase):
                         if not GLOB_CHARS & set(n) and not (ROOT / n).is_file())
         self.assertEqual(absent, [], "workflows name test files that do not exist")
 
+    def test_a_suite_run_in_parts_runs_each_of_its_cases_once(self):
+        """The signed-in page's suite takes ten minutes whole, so ci.yml runs its cases in four parts."""
+        suite = (ROOT / "tests/remediation/test_member_page_state_browser.cjs").read_text("utf-8")
+        cases = re.findall(r"^ \['([a-z-]+)','", suite[suite.index("\ncases("):], re.M)
+        parts = re.findall(r"ACS_MEMBER_CASES=([a-z,-]+) ", (WORKFLOWS / "ci.yml").read_text("utf-8"))
+        self.assertGreater(len(cases), 20)
+        self.assertEqual(sorted(name for part in parts for name in part.split(",")), sorted(cases))
+
     def test_every_glob_a_workflow_names_matches_a_file(self):
         for g in sorted(n for n in self.named if GLOB_CHARS & set(n)):
             with self.subTest(glob=g):

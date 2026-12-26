@@ -86,6 +86,8 @@ async function member({port,args=['--designer'],env={}},body){
 // Runs the named cases in order; ACS_MEMBER_CASES=a,b runs those only. Every case is tried; one failure fails the suite.
 async function cases(suite,port,list){
  const only=(process.env.ACS_MEMBER_CASES||'').split(',').filter(Boolean);let failed=0,n=0;
+ const unknown=only.filter(name=>!list.some(row=>row[0]===name));
+ if(unknown.length){console.error(suite+': no case called '+unknown.join(', '));process.exitCode=1;return;}
  for(const [name,title,body,options] of list){
   if(only.length&&!only.includes(name))continue;
   try{await member({port:port+n,...options},body);console.log('PASS: '+title);}

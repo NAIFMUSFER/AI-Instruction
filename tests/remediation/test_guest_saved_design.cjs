@@ -131,7 +131,8 @@ async function whole(browser){
  });
  assert.ok(both.every(r=>r.ok),JSON.stringify(both));
  assert.equal(await page.locator('#guestDraftChanged').isVisible(),false);
- await describe(page,brief);await L.noteOnWall(page,'خلّ الجدار أخضر وانقل الباب');
+ await describe(page,brief);
+ assert.deepEqual((await page.evaluate(()=>window.ACS.engineerNotes())).map(n=>n.text),['خلّ الجدار أخضر وانقل الباب'],'the same building again brings back the note that waited on it');
  assert.equal((await save(page)).ok,true);
  await page.reload();await page.waitForFunction(()=>document.getElementById('acsGuestBanner')?.dataset.recovery==='complete');
  assert.equal((await notesShown(page)).length,1,'the note comes back after a reload');
