@@ -529,7 +529,7 @@ class Design:
         self.access = None
         self.stalls = drawn_stalls(site)
         if any(site.get(key) for key in ("garden", "paths", "gates")):
-            self.features += site_features({key: site.get(key) for key in ("garden", "paths")})
+            self.features += site_features({key: site.get(key) for key in ("garden", "paths")}, self.industrial)
             self.features += [dict(g, kind="gate") for g in site.get("gates") or [] if isinstance(g, dict)]
         if self.plot and (site.get("boundary_wall") is False or
                           (site.get("boundary_wall") is True and site.get("boundary_wall_h") is not None)):
@@ -1681,11 +1681,12 @@ def _feature_kind(feature):
     return str(feature.get("kind") or feature.get("type") or feature.get("use") or feature.get("role") or "").strip().lower()
 
 
-def _feature_style(feature):
+def _feature_style(feature, industrial=False):
     """A site feature's SITE_STYLE: by its own word, else by what every output reads it as
-    (acs_site_features), so a pool named by its role is water here as in the approved 3D."""
+    (acs_site_features), so a pool named by its role is water here as in the approved 3D and
+    the loading yard of a factory (``industrial``) is paved, not a lawn."""
     kind = _feature_kind(feature)
-    word = next((word for word in SITE_STYLE if word in kind), None) or surface_kind(feature)
+    word = next((word for word in SITE_STYLE if word in kind), None) or surface_kind(feature, industrial)
     return SITE_STYLE.get(word, ("#efece4", "paving", 0.02) if word == OUTLINE else SITE_STYLE["paving"])
 
 
@@ -1772,7 +1773,7 @@ def site_sheet(design, number):
             continue
         points = value if form == "poly" else [(value[0], value[1]), (value[0] + value[2], value[1]),
                                                (value[0] + value[2], value[1] + value[3]), (value[0], value[1] + value[3])]
-        sheet.poly([P(*p) for p in points], fill=_feature_style(feature)[0], edge=GREY, lw=0.13, z=2)
+        sheet.poly([P(*p) for p in points], fill=_feature_style(feature, d.industrial)[0], edge=GREY, lw=0.13, z=2)
         stalls = feature.get("stall_rects") if isinstance(feature.get("stall_rects"), list) else feature.get("stalls")
         for stall in stalls if isinstance(stalls, list) else []:
             r = _rect(stall) if isinstance(stall, dict) else _rect({"rect": stall})
@@ -2417,7 +2418,7 @@ def _site_model(d, model):
     for rank, (_, _, feature, (form, value)) in enumerate(sorted(shaped, key=lambda item: item[:2])):
         if approach and id(feature) in replaced:
             continue
-        style = _feature_style(feature)
+        style = _feature_style(feature, d.industrial)
         material = style[1]
         if material is None:
             continue

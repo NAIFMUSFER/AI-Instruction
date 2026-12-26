@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -242,6 +243,30 @@ class SiteReaderTwin(unittest.TestCase):
         self.assertNotIn("named", drawn(kind="path", name="ممشى"))
         # A pond is not the swimming pool the customer asked for or ruled out: no basin, no depth nobody stated.
         self.assertEqual(S.survey({"w": 20, "d": 25, "features": [{"kind": "pond", "name": "بركة أسماك", "rect": [1, 1, 3, 3]}]})[0][0]["kind"], "area")
+
+    def test_a_yard_is_the_same_ground_on_the_designers_sheet_and_model_as_in_the_approved_3d(self):
+        """Third release's check, 26 Dec 2026: «ساحة التحميل» of a factory was paved in the approved 3D
+        and a lawn on the site sheet and in the designer's own model."""
+        import acs_designer_draw as kit
+        read = {"grass": "green", "paving": "paving", "asphalt": "paving"}
+        for kind, name in (("loading_area", "ساحة التحميل"), ("loading", "ساحة التحميل"), ("hardstanding", "ساحة"),
+                           ("open_storage", "ساحة تخزين مكشوفة"), ("maneuvering", "ساحة المناورة")):
+            for building_type in ("factory", "warehouse", "logistics", "residential"):
+                with self.subTest(kind=kind, type=building_type):
+                    model = building({"w": 30, "d": 30, "features": [
+                        {"id": "yd", "kind": kind, "name": name, "rect": [1, 20, 25, 8]}]})
+                    model["meta"]["type"] = building_type
+                    approved = [f["kind"] for f in S.site_features(model["site"], S.is_industrial(model))]
+                    if building_type != "residential":
+                        self.assertEqual(approved, ["paving"])
+                    design = kit.Design(model)
+                    drawn = [b[1] for b in kit.build_model(design).boxes if b[0] == "SITE" and [b[2], b[4]] == [1, 20]]
+                    self.assertEqual([read[m] for m in drawn], approved)
+                    fills = []
+                    with mock.patch.object(kit.Sheet, "poly", lambda self, points, **k: fills.append(k.get("fill"))):
+                        kit.site_sheet(design, "1")
+                    material = {fill: m for fill, m, _ in kit.SITE_STYLE.values()}
+                    self.assertIn(approved[0], [read.get(material.get(fill)) for fill in fills])
 
     def test_one_list_of_garden_words_for_the_server_the_page_and_a_read_picture(self):
         import acs_plan_read_repair as REPAIR
