@@ -206,16 +206,12 @@ def open_door(model, requirements=None, brief='', *, locked=(), disclose=False):
 
 def close_fall_door(model, requirements=None, brief='', *, locked=(), disclose=False):
     """(model, notes): without its upper doors onto a fall, where no room is cut off by it."""
-    from acs_plot_rules import drop_fall_doors, lost_way_in
+    from acs_plot_rules import drop_fall_doors
     candidate = copy.deepcopy(model)
-    told = lambda: {i.get('message') or i.get('code') for i in
-                    access.issues_as_drawn(candidate) + access.detail_issues(candidate)}
-    gone = drop_fall_doors(candidate, told, locked, brief=brief)
-    if not gone:
-        return model, []
-    names = dict.fromkeys(_name(r, 'الغرفة') for _, r in gone)
-    asked = lost_way_in(candidate, brief, gone)
-    return candidate, ['أُزيل من «' + n + '» باب في دور علوي كان يفتح على الفراغ، ولها بابها الآخر.' + asked for n in names]
+    gone = {_name(r, 'الغرفة'): words for _, r, words in
+            sorted(drop_fall_doors(candidate, locked=locked, brief=brief), key=lambda door: door[2])}
+    return candidate if gone else model, ['أُزيل من «' + n + '» باب في دور علوي كان يفتح على الفراغ، ولها بابها الآخر.' + words
+                                          for n, words in gone.items()]
 
 
 def _hall_door_point(bath, rooms):

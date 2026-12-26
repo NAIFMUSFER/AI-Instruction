@@ -1702,8 +1702,8 @@ def street_question(building):
     return above,under,low+' تحت مستوى الشارع، والمدخل من '+up
 
 # A house on a slope has a street at two of its storeys, and only the plan or the customer can say so.
-# A customer's words never open an upper door: they turn the review's question into a stated assumption, or
-# a door that would go for free into a question (acs_plot_rules._upper_voids).
+# A customer's words never open an upper door, and none is read for one: they turn the review's question about an
+# entrance of the storey's own into a stated assumption (acs_plot_rules._upper_voids).
 _ENTRANCE_ROOM={'entrance','entry','women_entrance'}
 UPPER_HALLS=CIRCULATION_ROLES|ENTRANCE_ROLES
 # The letters are acs_storey_names._plain's: «على» is «علي», «منحدرة» is «منحدره».
@@ -1761,51 +1761,6 @@ def upper_entrance_told(brief=None):
 def upper_street_told(brief=None):
     """Whether the brief tells of a slope, of an upper street or of an upper entrance."""
     return upper_entrance_told(brief) or _in_brief(_uphill(),brief)
-
-# A way in asked for on the first storey above the street, as people write it. «باب غرفة النوم» is no way in.
-_TO=r'(?<!\w)(?:و|ف)?(?:ب|ل)?(?:ال|لل)?'
-_WAY_IN=re.compile(_TO+r'(?:(?<!ما له )مدخل(?:ين|ان|ا|ه|ها)?|مداخل|دخول(?:ه|ها)?|[يتنا]دخل(?:ون|ه)?|باب(?:ين|ان|ا|ه)?(?!\s+(?:(?:علي|الي|بين)\s+)?'
-                       r'(?:ل|لل|ال)?(?:غرف|حمام|مطبخ|صال|بلكون|شرف|تراس|مصعد|موزع|ممر|سطح)))(?!\w)')
-_ITS=re.compile(r'(?<!\w)(?:و|ف)?(?:له|فيه|عليه)(?!\w)')
-_OF_STREET=re.compile(r'(?<!\w)(?:(?:و|ف)?(?:من|علي)\s+|ب)(?:ال)?(?:(?:مستوي|منسوب|جهه)\s+(?:ال)?)?(?:شارع|خلف|خلفي|امامي|جانبي|ورا|وراء)(?!\w)')
-_ITS_ROOMS=re.compile(r'غرف|نوم|صال|حمام|مجلس|مطبخ|جناح|اجنحه|مكتب|مكاتب|شق[هقت]|سكن|بلكون|تراس')
-_BY_STAIR=re.compile(r'(?<!\w)(?:و|ب)?(?:درج|سلم|سلالم)(?!\w)(?!\s+داخل)|(?<!\w)(?:بال|(?:عبر|من|مع|طريق)\s+ال)(?:درج|سلم)(?!\w)|(?:درج|سلم)\s+(?:ال)?خارجي')
-
-def _storey_said(words):
-    """A storey as a sentence names it: «للدور الأول»، «في الأول»، and «والأول …» where a part of it begins."""
-    return (r'(?:'+_TO+r'(?:دور|طابق)\s+(?:ال)?|(?<!\w)(?:و|ف)?(?:(?:في|من|علي)\s+ال|لل|بال)|^\s*(?:و|ف)?ال)(?:'+words+r')(?!\w)')
-_OTHER_STOREY=re.compile(_storey_said('ارضي|سفلي|ثاني|ثالث|رابع|خامس|سادس|سابع|اخير')+'|'+_TO+r'(?:ارضي|سطح|ملحق)(?!\w)')
-_PART=re.compile(r'[،,]|\s(?=و(?:(?:في|من)\s+)?(?:ال|لل|بال|ل|ب)?(?:دور|طابق|ارضي|سفلي|اول|علوي|ثاني|ثالث|اخير|قبو|سطح)(?!\w))')
-
-@lru_cache(maxsize=4)
-def _first_above(second,uphill):
-    return re.compile(_storey_said('اول|علوي|فوقي|فوقاني'+('|ثاني' if second else ''))+r'|(?:(?<=مدخل )|(?<=مدخلا ))(?:ال)?علويا?(?!\w)|'
-        r'(?:(?<=مدخل )|(?<=دخول ))من\s+فوق(?!\w)|(?<!\w)و?لكل\s+(?:دور|طابق)(?!\w)|(?<!\w)و?كل\s+(?:دور|طابق)(?=\s+(?:له\s+|فيه\s+|ب)مدخل)'
-        +(r'|(?<!\w)(?:من\s+|علي\s+|ل|ب)كل\s+شارع(?!\w)' if uphill else ''))
-
-def upper_way_in_asked(brief=None,second=False):
-    """Whether the customer's words may ask for a way in on the first storey above the street: a word for one and a word
-    for that storey in one sentence, whatever stands between them. It is generous, for it opens no door: the review ASKS
-    about a door of that storey's halls instead of taking it away (acs_plot_rules._upper_voids). Left out are a way in
-    ruled out, one reached by a stair outside, one said of another storey («الأرضي مدخل ومجلس، والأول غرف»), and the
-    house's own in a sentence that only tells that storey's rooms («المدخل من الشمال، والدور الأول ثلاث غرف نوم»).
-    ``second``: that storey is the one «الدور الثاني» says."""
-    from acs_storey_names import BASEMENT_ASKED,_plain
-    if upper_entrance_told(brief):return True
-    if brief is None:brief=(_dwelling_brief.get() or ('',))[0]
-    if not isinstance(brief,str):return False
-    first=_first_above(bool(second),_in_brief(_uphill(),brief))
-    for sentence in re.split(r'[.\n؛;!؟?](?!\d)',_plain(brief)):
-        ways=[];said=[];last=None                           # the storey named last: this one, another, or none yet
-        for part in _PART.split(sentence):
-            if _BY_STAIR.search(part):continue
-            mine,way=_said(first,part),_said(_WAY_IN,part)
-            if mine and way:return True
-            last=True if mine else False if _OTHER_STOREY.search(part) or BASEMENT_ASKED.search(part) else last
-            if way:ways.append((last,bool(last and _ITS.search(part))))
-            if mine:said.append((bool(_OF_STREET.search(part)),not _ITS_ROOMS.search(part)))
-        if any(street or bare and storey is not False or its for street,bare in said for storey,its in ways):return True
-    return False
 
 _ON_STREET=re.compile(r'(?<![^\s(«-])(?<!مطل )(?<!يطل )(?<!اطلاله )(?:'+_STREET+r'|(?<=دور )(?:ال)?شارع(?!\w))')
 

@@ -273,8 +273,12 @@ def shape_unchanged_reason(request: str | None) -> str | None:
     return 'طلبتَ ' + ' و'.join('«%s»' % v for v in labels) + tail
 
 
-def chat_unchanged_message(reason: str | None = None) -> str:
-    """Owner text for a chat edit whose reply left the plan as it was."""
+def chat_unchanged_message(reason: str | None = None, asks: bool = False) -> str:
+    """Owner text for a chat edit whose reply left the plan as it was. ``asks``: the plan's review holds a question
+    about the street that he can answer for free."""
+    if asks:
+        return chat_unchanged_message(reason) + (' وفي المراجعة سؤال عن الشارع ينتظر جوابك: أجب عنه بالزر الذي تحت '
+                                                 'ملاحظته، بلا تكلفة.')
     if isinstance(reason, str) and reason.startswith('طلبتَ «') and reason.endswith((_SHAPE_TAIL, _FEATURE_TAIL, _SPACE_TAIL)):
         return reason                        # shape_unchanged_reason: ACS's own words
     from acs_stairs import EDIT_LEAD
@@ -335,15 +339,15 @@ class ChatEditUnchanged(PlanError):
     Live QA 2026-11-29 (R-1): two paid edits reported «تم حفظ المخطط سحابيًا»
     while the plan and its review notes stayed exactly the same."""
 
-    def __init__(self, reason: str | None = None, outcome: str | None = None):
-        PlanError.__init__(self, CHAT_UNCHANGED_CODE, chat_unchanged_message(reason))
-        self.reason = reason
+    def __init__(self, reason: str | None = None, outcome: str | None = None, asks: bool = False):
+        PlanError.__init__(self, CHAT_UNCHANGED_CODE, chat_unchanged_message(reason, asks))
+        self.reason, self.asks = reason, asks
         self.outcome = outcome_of(reason, outcome)
 
     def checkpoint(self) -> dict | None:
-        if not self.reason and self.outcome == 'unclear':
+        if not self.reason and self.outcome == 'unclear' and not self.asks:
             return None
-        kept = {'kind': 'chat_unchanged', 'outcome': self.outcome}
+        kept = {'kind': 'chat_unchanged', 'outcome': self.outcome, **({'question': True} if self.asks else {})}
         if self.reason:
             kept['reason'] = self.reason
         return kept
@@ -1408,8 +1412,13 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     # «هل الدور الأول على شارع؟»: a text that is the customer's answer and nothing more is kept, whatever the reply
     # did with it. An edit that asks for anything is not read for one, so an unchanged reply is refused as it was.
     acs_plot_rules.take_street_answer(before.model, detached_candidate, _JOB_LINE.sub('', said), before.brief)
-    acs_plot_rules.keep_way_in(before.model, detached_candidate, _JOB_LINE.sub('', said))
-    reject_unchanged_chat_candidate(before.model, detached_candidate, outcome, said)
+    try:
+        reject_unchanged_chat_candidate(before.model, detached_candidate, outcome, said)
+    except ChatEditUnchanged as same:
+        if type(same) is ChatEditUnchanged and any(
+                note.get('asks') for note in acs_plot_rules.fall_findings(before.model, before.brief)):
+            raise ChatEditUnchanged(same.reason, same.outcome, asks=True) from None
+        raise
     _state_new_seating_defaults(before.model, detached_candidate)
     manifest = getattr(before, 'semantic_lock_manifest', None) or {}
     _state_new_openings_and_cores(before.model, detached_candidate, {tuple(r) for r in before.locked_rooms}, {

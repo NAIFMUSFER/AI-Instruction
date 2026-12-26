@@ -2966,8 +2966,8 @@ def _void_doors(building, plot, dwelling, split=True, brief=None):
         if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
             meta['assumptions'].append('حُذف باب في دور علوي كان يفتح على الفراغ من '
                                        + '، و'.join(dict.fromkeys('«' + str(r.get('name') or r.get('id')).strip()[:40] + '»'
-                                                                  for _, r in removed))
-                                       + '؛ للغرفة مدخلها الآخر.' + P.lost_way_in(building, brief, removed))
+                                                                  for _, r, _ in removed))
+                                       + '؛ للغرفة مدخلها الآخر.' + max(words for _, _, words in removed))
     return len(removed)
 
 

@@ -1018,10 +1018,10 @@ async function renderState(data, {keepStep=false}={}) {
         keep.addEventListener('click',()=>run(()=>acceptRoomFinding(issue)));
       }
       // 26 Dec 2026: a question only he can answer (is this storey on a street?) carries its answer:
-      // one press keeps it, free. The other answer has a door to draw or remove: that is the written edit.
-      if(issue.answer?.label){
-        const say=el('button',issue.answer.label,more);say.type='button';say.dataset.streetAnswer=issue.answer.question;
-        say.addEventListener('click',()=>run(()=>streetAnswerVersion(issue.answer)));
+      // one press keeps it, free. So does «no», where the door it is about may go.
+      for(const answer of [issue.answer,issue.answer?.no])if(answer?.label){
+        const say=el('button',answer.label,more);say.type='button';say.dataset.streetAnswer=answer.question;
+        say.addEventListener('click',()=>run(()=>streetAnswerVersion(answer)));
       }
       const fix=el('button','اطلب إصلاحها بالكتابة',more);fix.type='button';
       fix.addEventListener('click',()=>{const match=issue.message?.match(/\[([^/\]]+)\/([^\]]+)\]/);const ref=Array.isArray(issue.room_ref)?issue.room_ref:match?.slice(1);if(ref){const index=packet.projections.findIndex(p=>p.primitives.some(r=>r.source.template===ref[0]&&r.source.room_id===ref[1]));if(index>=0){$('cwLevel').value=String(index);draw();selectRoom(packet.projections[index].primitives.find(r=>r.source.template===ref[0]&&r.source.room_id===ref[1]));}}
@@ -1089,10 +1089,10 @@ async function acceptRoomFinding(issue){
   status('حُفظ قرارك «'+issue.accept_room+'» في نسخة جديدة. لم يُستدعَ مزود ذكاء اصطناعي.');
 }
 // His answer to a question of the review («نعم، الدور الأول على شارع»): a new version of the same
-// plan in which only the answer is kept, checked again. No AI call, no credit.
+// plan in which only the answer is kept, or the door taken away («لا»), checked again. No AI call, no credit.
 async function streetAnswerVersion(answer){
   if(pendingJob||!headRevisionSelected())throw new Error('أجب عن السؤال على آخر نسخة، بعد انتهاء المهمة الحالية.');
-  if(!await confirmPaid('جوابك: «'+answer.label+'». تُحفظ نسخة جديدة بالتصميم نفسه يُسجَّل فيها جوابك وحده في أسماء الأدوار، فلا يتغير فراغ ولا باب ولا مقاس. النسخة الحالية تبقى كما هي، وتُفحص النسخة الجديدة من جديد. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.','احفظ جوابي','حفظ جوابك؟')){status('لم يُحفظ جوابك، ولم يتغيّر شيء.');return false;}
+  if(!await confirmPaid('جوابك: «'+answer.label+'». تُحفظ نسخة جديدة بالتصميم نفسه '+(answer.removes?'بعد '+answer.removes+'، فلا يتغير فراغ ولا مقاس':'يُسجَّل فيها جوابك وحده في أسماء الأدوار، فلا يتغير فراغ ولا باب ولا مقاس')+'. النسخة الحالية تبقى كما هي، وتُفحص النسخة الجديدة من جديد. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.','احفظ جوابي','حفظ جوابك؟')){status('لم يُحفظ جوابك، ولم يتغيّر شيء.');return false;}
   const data=await api({action:'street_answer',expected_head:state.head,question:answer.question,level_index:answer.level_index});
   await refresh(data.head,true);
   status('حُفظت نسخة جديدة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+(data.edit_warnings?.length?' لكنها أضافت ملاحظات تمنع الاعتماد: '+data.edit_warnings.map(findingMessage).join(' · '):'')+' لم يُستدعَ مزود ذكاء اصطناعي.',data.edit_warnings?.length>0);

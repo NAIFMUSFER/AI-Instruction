@@ -122,7 +122,7 @@ def unchanged_chat_message(row):
         return None
     kept = row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}
     reason = kept.get("reason") if kept.get("kind") == "chat_unchanged" else None
-    text = chat_unchanged_message(reason if isinstance(reason, str) and 0 < len(reason) <= 200 else None)
+    text = chat_unchanged_message(reason if isinstance(reason, str) and 0 < len(reason) <= 200 else None, kept.get("question") is True)
     return text + spent_text(row.get("provider_calls"))
 
 
@@ -579,7 +579,7 @@ def view(store, project_id, actor_id, revision_id=None):
         if isinstance(issue.get("accept"), str):
             item["accept_room"] = issue["accept"]  # «أقبل غرفة بلا نافذة/ضيقة», this room only (#7)
         if isinstance(issue.get("answer"), dict):  # a question only he can answer, and its button (street_answer)
-            item["answer"] = {k: issue["answer"].get(k) for k in ("question", "level_index", "label", "words", "short", "change")}
+            item["answer"] = issue["answer"]
     # Owner 2026-12-01: a room size he stated that the design does not keep is his
     # to approve («مقاس مقترح»), or a new version grown to it (clear_sizes_version).
     sized = {r.get("id"): r for r in brief_size_rows(revision)}
@@ -2967,8 +2967,9 @@ def stair_door_version(store, project_id, actor_id, command):
 
 
 def _street_questions(ws, revision_id):
-    """What the review of one version asks about the street: the ``answer`` of each note that asks."""
-    return [i["answer"] for i in ws.review(revision_id).get("issues") or [] if isinstance(i.get("answer"), dict)]
+    """What the review of one version asks about the street: the answers each note that asks carries."""
+    return [a for i in ws.review(revision_id).get("issues") or [] if isinstance(i.get("answer"), dict)
+            for a in (i["answer"], i["answer"].get("no")) if a]
 
 
 def _street_answered(ws, action, text, note_end=""):
@@ -3006,11 +3007,11 @@ def _street_answered(ws, action, text, note_end=""):
 
 def street_answer(store, project_id, actor_id, command):
     """The button under a question of the review («هل الدور الأول على شارع؟»، «أي الدورين على مستوى الشارع؟»,
-    26 Dec 2026): a new version of the head in which only his answer is kept, in the names of its storeys, and
-    which is reviewed like any other. Until then the only way to answer was a written edit, a paid request to
-    the AI, and the plan could not be approved before it. No provider call; no room, door or size changes, and
-    the head and every stored version stay as they are. The question is the note's own (``answer``): one the
-    review of this version does not ask is refused."""
+    26 Dec 2026): a new version of the head in which only his answer is kept, in the names of its storeys or, for
+    «لا، احذف هذا الباب», by taking the doors it is about away, and which is reviewed like any other. Until then the
+    only way to answer was a written edit, a paid request to the AI, and the plan could not be approved before it. No
+    provider call; nothing else changes, and the head and every stored version stay as they are. The question is the
+    note's own (``answer``): one the review of this version does not ask is refused."""
     command = checked_command(command, {"expected_head", "question", "level_index"})
     ws = workspace(store, project_id, actor_id)
     expected = command.get("expected_head")
