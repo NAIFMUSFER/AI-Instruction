@@ -1054,6 +1054,19 @@ class SpacesOutside(unittest.TestCase):
         self.assertEqual([(d['edge'], d['width']) for r, d in WP.outside_vehicle_doors(plan['floors']['ground']['rooms'])], [('N', 5.0)])
         self.told(plan, 'قُصّت «رواق المدخل»', 'طريق الشاحنات')
 
+    def test_of_two_yards_drawn_on_each_other_between_the_halls_one_has_the_place(self):
+        """The other was moved off the land with the building, and the whole order failed."""
+        rows = [('sto', 'storage', 'التخزين', [0.2, 43.8, 35.6, 11], 'none', None),
+                ('rec', 'receiving', 'الاستلام', [0.2, 32.8, 10.7, 11], 'none', {'docks': [{'edge': 'N', 'count': 1}]}),
+                ('shp', 'shipping', 'الشحن', [25.1, 32.8, 10.7, 11], 'none', {'docks': [{'edge': 'N', 'count': 2}]}),
+                ('wy', 'waste_yard', 'ساحة النفايات', [10.9, 32.8, 14.2, 11], 'none', None),
+                ('tc', 'truck_court', 'ساحة الشاحنات', [10.9, 32.8, 14.2, 11], ['N', 'E', 'W'], None)]
+        plan, view, _ = generated('مستودع مواد غذائية على أرض 36 × 55 م، 1 دور، الشارع شمالي، فيه 3 أرصفة تحميل، وبابان للشاحنات. '
+                                  'مساحة المبنى 685 م².', (36, 55), rows, (), [req('dock_count', 3), req('building_target_area_m2', 685)])
+        self.assertTrue(approvable(view), why(view))
+        self.assertEqual(sorted(r['id'] for r in plan['floors']['ground']['rooms']), ['rec', 'shp', 'sto', 'wy'])
+        self.told(plan, 'لم يبق في الأرض مكان لـ«ساحة الشاحنات»')
+
     def test_no_exit_is_placed_twice_before_a_closed_canopy(self):
         """Its wall shuts the way: the hall was given eight doors in one place and was still refused."""
         plan, view, rooms, _ = self.made([('cn', 'canopy', 'مظلة التحميل', [6, 31, 60, 5], 'full')],

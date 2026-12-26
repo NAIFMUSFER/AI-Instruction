@@ -784,7 +784,11 @@ def ground_apart(building, requirements):
         x, z, w, d = _rect(g)
         return (min(x - box[0], z - box[1], box[2] - x - w, box[3] - z - d) >= -PIECE_M
                 and all(_apart(_rect(g), r) >= -PIECE_M for r in halls))
-    outside = [g for g in outside if not within(g)]
+    stays = []                      # of two drawn on each other there, one has the place
+    for g in sorted(outside, key=lambda g: _role(g) not in counted):
+        if within(g) and all(_apart(_rect(g), _rect(o)) >= -PIECE_M for o in stays):
+            stays.append(g)
+    outside = [g for g in outside if all(g is not o for o in stays)]
     return without(outside), [
         {'room': copy.deepcopy(g), 'box': box, 'size': list(_rect(g)[2:]),
          'built': _role(g) in counted or not (role_words(g)[1] | {_role(g)}) & _GROUND_WORDS or bool(role_words(g)[1] & _ROOFED_WORDS)}
