@@ -473,8 +473,10 @@ class AnEntranceOnEachStreet(unittest.TestCase):
                     self.assertEqual(codes(report), [FALL])
                     self.assertNotIn('على شارع؟', ' '.join(messages(report)))
                     self.assertFalse(self.kept(model, brief))
-        # Nor does the storey's own name.
-        self.assertFalse(self.kept(two_entrances('corridor', 'الموزع', levels=('الدور الأرضي', 'الدور الأول (على الشارع الخلفي)'))))
+        # The storey's own name does, for the customer's answer is kept there: the door is told, and stays.
+        named = two_entrances('corridor', 'الموزع', levels=('الدور الأرضي', 'الدور الأول (على الشارع الخلفي)'))
+        self.assertTrue(self.kept(named))
+        self.assertEqual((codes(review(named)), codes(review(named), 'advisories').count(STREET)), ([], 1))
 
     def test_the_upper_entrance_the_customer_asked_for_is_asked_about_wherever_it_is_drawn(self):
         """The independent checker, 26 December 2026: «مدخل علوي من الشارع الخلفي» drawn on the upper corridor was taken away for
@@ -503,6 +505,117 @@ class AnEntranceOnEachStreet(unittest.TestCase):
         self.assertEqual(('up' in ids, 'stray' in ids), (True, False))
         self.assertFalse(self.kept(two_entrances('corridor', 'الموزع'), 'فيلا دورين ومدخل علوي بدرج خارجي'))
         self.assertFalse(self.kept(two_entrances('corridor', 'الموزع'), 'فيلا دورين بدون مدخل علوي'))
+
+    # The same entrance, as people write it.
+    ORDINARY = ('وللدور الأول مدخل من الشارع الخلفي', 'وللدور الأول مدخل مستقل من الشارع الخلفي', 'الدور الأول له مدخل مستقل من الشارع الخلفي',
+                'الدور الأول له باب على الشارع الخلفي', 'وأبي باب في الدور الأول على الشارع الخلفي', 'مدخل ثاني في الدور الأول على الشارع الخلفي',
+                'مدخل من الدور الأول على الشارع الخلفي', 'أرض منحدرة والمدخل من الدور العلوي', 'المدخل الرئيسي من الدور الأول',
+                'الأرض منحدرة والدخول من الدور الأول', 'مدخل للضيوف من الشارع الخلفي في الدور الأول', 'الدور الأول له مدخل مستقل',
+                'الأرض على شارعين والشارع الخلفي أعلى، وأبي مدخل من كل شارع', 'على شارعين الخلفي أعلى ولكل دور مدخل',
+                'على أرض منحدرة بين شارعين، ولكل دور مدخل من شارعه', 'الأرض مايلة والمدخل من فوق', 'يدخل الضيوف من الدور الأول والعائلة من الأرضي',
+                'أبي مدخلين، واحد في الأرضي وواحد في الدور الأول', 'مدخل الأرضي من الشارع الأمامي، والأول من الشارع الخلفي',
+                'أبي مدخل ثاني من الشارع الخلفي، يكون في الدور الأول', 'مدخل للدور الثاني من الشارع الخلفي',
+                'الدور الأول على الشارع الخلفي، افتح له مدخل')
+    # An entrance ruled out, one up a stair outside, the house's own, and the door of a room: nobody asks for one upstairs.
+    NOT_ONE = ('بدون مدخل علوي', 'الدور الأول بدون مدخل خارجي', 'الدور الأول ما له مدخل من الشارع', 'لا أريد مدخلًا في الدور الأول',
+               'للدور الأول مدخل مستقل بدرج خارجي', 'مدخل مستقل ودرج خارجي للدور الأول', 'المدخل من الشمال والدور الأول ثلاث غرف نوم',
+               'الدور الأرضي مدخل ومجلس وصالة، الدور الأول ثلاث غرف نوم', 'الأرضي مدخل وكراج، والأول غرفتين وحمامين',
+               'مجلس قريب من المدخل، والدور الأول أربع غرف نوم', 'الدور الأول ثلاث غرف نوم، والمدخل من الشمال',
+               'الدور الأول غرف نوم وكل غرفة لها باب على الموزع', 'مدخل واسع في الدور الأرضي ودرج للدور الأول',
+               'في كل دور شقة بمدخل مستقل من بهو مشترك فيه درج')
+
+    def test_an_upper_entrance_asked_for_in_ordinary_words_is_never_told_to_be_deleted(self):
+        """The last look, 26 December 2026: eight of nine such briefs were told to delete the upper corridor's door, and the free
+        repair took it. The words open no door: they only turn «احذف هذا الباب» into the question."""
+        for words in self.ORDINARY:
+            for brief in ('فيلا دورين، ' + words, 'أبغى فيلا دورين فيها مجلس رجال وصالة ومطبخ وثلاث غرف نوم. ' + words):
+                with self.subTest(brief=brief):
+                    model = two_entrances('corridor', 'الموزع')
+                    report = review(model, brief=brief)
+                    self.assertEqual((codes(report), report['can_approve']), ([FALL], False))
+                    self.assertIn('هل الدور الأول على شارع؟', messages(report)[0])
+                    self.assertTrue(self.kept(model, brief))
+        for words in self.NOT_ONE:
+            with self.subTest(brief=words):
+                self.assertFalse(self.kept(two_entrances('corridor', 'الموزع'), 'فيلا دورين، ' + words))
+        # «الدور الثاني» is another storey where there are two over the street; a private room's door is no entrance.
+        for storey, stays in (('الأول', True), ('الثاني', False)):
+            healed = SH.heal(self.tall(1), [], 'فيلا، وللدور %s مدخل مستقل' % storey)[0]
+            self.assertIs('up1' in [d.get('id') for d in rooms(healed, 'u1')['land']['doors']], stays, storey)
+        for role, name in (('bedroom', 'غرفة نوم'), ('kitchen', 'المطبخ'), ('bathroom', 'حمام')):
+            with self.subTest(role=role):
+                self.assertFalse(self.kept(two_entrances(role, name), 'فيلا دورين، ' + self.ORDINARY[0]))
+
+    def test_a_door_taken_away_may_be_the_entrance_he_asked_for_and_the_note_says_so(self):
+        import acs_residential_generation as G
+        asked = 'فيلا دورين، وللدور الأول مدخل من الشارع الخلفي'
+        for brief, told in ((asked, True), ('فيلا دورين', False)):
+            with self.subTest(brief=brief):
+                model = two_entrances('living', 'صالة علوية')
+                note, = [n for n in SH.heal(copy.deepcopy(model), [], brief)[1] if 'الفراغ' in n]
+                G._void_doors(model, None, None, brief=brief)
+                for text in (note, model['meta']['assumptions'][-1]):
+                    self.assertIs('إن كان هذا هو المدخل الذي طلبته في الدور الأول فاطلبه في تعديل مكتوب' in text, told, text)
+        # Another door of the storey stands that may be the one: nothing is said.
+        both = two_entrances('corridor', 'الموزع')
+        rooms(both, 'upper')['bed1']['doors'].append(dict(door('W', 7), id='stray'))
+        note, = [n for n in SH.heal(both, [], asked)[1] if 'الفراغ' in n]
+        self.assertNotIn('المدخل الذي طلبته', note)
+
+    def test_a_door_the_written_edit_asked_for_or_drew_is_asked_about(self):
+        """The last look, 26 December 2026: five of five written edits that asked for this door were answered «احذف هذا الباب»."""
+        def opened(model):
+            rooms(model, 'upper')['land']['doors'].append(dict(door('N', 1.5, 1.2), id='up'))
+
+        def plain(entrance=False):
+            model = two_entrances('corridor', 'الموزع')
+            hall = rooms(model, 'upper')['land']
+            hall['doors'] = [d for d in hall['doors'] if d.get('id') != 'up']
+            if entrance:                                    # the storey has an entrance already
+                rooms(model, 'upper')['bed1'].update(role='entrance', name='المدخل العلوي')
+                rooms(model, 'upper')['bed1']['doors'].append(dict(door('W', 7), id='own'))
+            return model
+        for entrance in (False, True):
+            for text in ('أضف بابًا في الدور الأول على الشارع الخلفي', 'أبي مدخل للدور الأول من الشارع الخلفي',
+                         'افتح باب خارجي لموزع الدور الأول', 'أضف مدخلًا علويًا من الشارع الخلفي', 'حسّن الموزع العلوي'):
+                with self.subTest(text=text, entrance=entrance):
+                    saved = self.edited(plain(entrance), text, opened)
+                    found = [i['message'] for i in review(saved, brief='فيلا دورين')['issues'] if i.get('room_ref') == ['upper', 'land']]
+                    self.assertEqual((len(found), 'هل الدور الأول على شارع؟' in found[0]), (1, True))
+                    self.assertTrue(self.kept(saved, 'فيلا دورين'))
+        # It is remembered in the later versions, and only ACS writes it.
+        def wider(model):
+            rooms(model, 'upper')['bed1']['windows'][0]['width'] = 2.6
+
+        def forgets(model):
+            wider(model)
+            model['meta'].pop('acs_upper_way_in')
+        self.assertIn('هل الدور الأول على شارع؟', messages(review(self.edited(saved, 'وسّع النافذة', forgets), brief='فيلا دورين'))[-1])
+
+        def claims(model):
+            wider(model)
+            model.setdefault('meta', {})['acs_upper_way_in'] = True
+        self.assertFalse(self.kept(self.edited(two_entrances('corridor', 'الموزع'), 'وسّع النافذة', claims), 'فيلا دورين'))
+        # His yes lets it pass, and an entrance drawn on that storey later does not undo it.
+        asked = self.edited(plain(), 'أضف بابًا في الدور الأول على الشارع الخلفي', opened)
+        settled = self.edited(asked, 'نعم')
+        self.assertEqual(codes(review(settled, brief='فيلا دورين')), [])
+
+        def another(model):
+            wider(model)
+            rooms(model, 'upper')['bed1'].update(role='entrance', name='المدخل العلوي')
+            rooms(model, 'upper')['bed1']['doors'].append(dict(door('W', 7), id='own'))
+        answered = self.edited(two_entrances('corridor', 'الموزع'), 'نعم', brief='فيلا دورين، ' + self.ORDINARY[0])
+        self.assertNotIn(FALL, codes(review(self.edited(answered, 'أضف بهو مدخل', another), brief='فيلا دورين')))
+
+    def test_the_ground_entrance_drawn_again_on_a_new_storey_is_no_new_entrance(self):
+        def above(model):
+            model['floors']['upper'] = copy.deepcopy(model['floors']['ground'])
+            model['levels'].append(dict(model['levels'][0], id='L1', index=1, template='upper', elevation=3.2, name='الدور الأول'))
+        one = house()
+        one['floors'].pop('upper')
+        one['levels'] = one['levels'][:1]
+        self.assertNotIn('acs_upper_way_in', self.edited(one, 'أضف دورًا فوقه مثله', above).get('meta') or {})
 
     def test_other_words_do_not(self):
         for brief in ('مخطط', 'فيلا على أرض مستوية غير منحدرة', 'فيلا بدون شارع علوي', 'فيلا بسقف منحدر', 'فيلا على شارعين',
@@ -538,13 +651,13 @@ class AnEntranceOnEachStreet(unittest.TestCase):
             with self.assertRaises(B.ChatEditUnchanged):
                 B.admit_bound_chat_edit_candidate(ws, [{'text': text}], expected_head=saved.id, candidate=copy.deepcopy(saved.model))
 
-    def edited(self, model, text, change=None):
+    def edited(self, model, text, change=None, brief='فيلا دورين'):
         """The version saved from ``text`` over ``model``, whose reply is the plan itself or that plan after ``change``;
         None when it is refused as no change."""
         import acs_plan_bridge as B
         from acs_plan_lock_binding import PlanLockWorkspace
         ws = PlanLockWorkspace(verifier=B.existing_geometry_verifier)
-        head = ws.propose(model, brief='فيلا دورين', requirements=[], expected_head=None, note='V1')
+        head = ws.propose(model, brief=brief, requirements=[], expected_head=None, note='V1')
         reply = copy.deepcopy(model)
         if change:
             change(reply)

@@ -276,6 +276,29 @@ def own_stairs(plan):
     return out
 
 
+def from_its_rooms(plan):
+    """``plan`` as the version customers used before saved it: its stair rooms name no core, ACS drew no stair, and the
+    sheets show the one each stair room holds."""
+    out = U.validate(copy.deepcopy(plan))
+    for f in out['floors'].values():
+        for r in f['rooms']:
+            r.pop('core_id', None)
+    first = next(r['id'] for r in out['floors'][out['levels'][0]['template']]['rooms'] if r['role'] == 'stairs')
+    out['meta']['acs_stairs'] = {
+        'schema': ST.SCHEMA, 'source': 'system_default', 'generated_connections': 0, 'physical_traversal': 'NOT_VERIFIED',
+        'unsupported': [{'core_id': None, 'room_id': first, 'code': 'STAIR_CORE_ID_NOT_SPECIFIED'}],
+        'not_verified': ['structure', 'guards', 'headroom', 'accessibility', 'fire escape', 'code compliance']}
+    ST.validate_stair_report(out)
+    return out
+
+
+def two_stairs(plan):
+    """``plan`` (a plan, or a reply that adds storeys) with a second stair room beside the first, on every floor."""
+    for t, f in plan.get('edit', plan)['floors'].items():
+        f['rooms'].append(room(t + '_service', 'stairs', [14, 4, 3, 5.5], ('N', 1.5), name='درج الخدمة', core_id='s2'))
+    return plan
+
+
 def shared_floor():
     """A saved plan of three storeys drawn from one floor, its stairs drawn by ACS (a test fixture)."""
     return json.loads((HERE / 'fixtures/notes_job/job_1b21c5d2.json').read_text(encoding='utf-8'))['model']
@@ -717,6 +740,80 @@ class StairsAcsDrew(unittest.TestCase):
         out = edited(plan, resized(plan, another(2, elevation=6.4), flight_width_m=.8))
         self.assertEqual((widths(out), said(out)), ([(0, 1.0), (1, 1.0)], [
             ST.EDIT_LEAD + 'بقي الدرج بين الدور الأرضي والدور الأول بعرض 1.00 م: المقاس المطلوب أضيق مما نرسمه من أنفسنا.']))
+
+    def test_the_width_the_sheets_showed_stays_when_acs_first_draws_the_stairs(self):
+        """The last look at the second release, 26 Dec 2026: a design saved before ACS drew stairs for a room that names
+        no core showed 1.35 m on every sheet, taken from the room; its first edit of a storey drew them at 1.00 m, or at
+        0.91 m in a shorter room, and nothing said so."""
+        shorter = villa(2, basement=False)
+        for f in shorter['floors'].values():
+            f['rooms'][-1]['rect'][3] = 4.6
+        over = another(2, elevation=6.4)
+        over['edit']['floors']['new']['rooms'][-1]['rect'][3] = 4.6
+        for name, plan, reply, storeys, wide in (
+                ('a storey on top', villa(2, basement=False), another(2, elevation=6.4), [0, 1, 2], 1.35),
+                ('a basement', villa(2, basement=False), basement(), [-1, 0, 1], 1.35),
+                ('a storey taken away', villa(3, basement=False), {'removed': [{'level': 'L1'}]}, [0, 1], 1.35),
+                ('a shorter stair room', shorter, over, [0, 1, 2], 1.18)):
+            with self.subTest(name):
+                saved = from_its_rooms(plan)
+                self.assertEqual(set(on_the_sheets(saved).values()), {('STAIR_ROOM', wide)})
+                out = edited(saved, reply)
+                self.assertEqual(self.joined(out), storeys)
+                self.assertEqual(widths(out), [(n, wide) for n in storeys[:-1]])
+                self.assertEqual(on_the_sheets(out), {n: ('STAIR_CONTRACT', wide) for n in storeys[:-1]})
+        fresh = ST.with_default_stairs(U.validate(villa(2, basement=False)))[0]
+        self.assertEqual(widths(fresh), [(0, 1.0)], 'a new plan keeps the usual measures of ACS')
+
+    def test_a_width_the_sheets_showed_and_the_stair_cannot_have_is_told(self):
+        """The door of its room is not in the middle, or the room or the storey is another now: the note gives both widths."""
+        aside, over = villa(2, basement=False), another(2, elevation=6.4)
+        for f in [*aside['floors'].values(), *over['edit']['floors'].values()]:
+            f['rooms'][-1]['doors'][0]['offset'] = 1.3
+        small = lambda rid: {'rooms': [{'id': rid, 'rect': [5.3, 4, 2.4, 5.5], 'doors': [{'id': rid + '_d0', 'offset': 1.2}]}]}
+        for name, plan, reply, now in (
+                ('the door', aside, over, 1.0),
+                ('the room', villa(2, basement=False), {'edit': {'floors': {'ground': small('stair_g'), 'up1': small('u1_stair')}}}, 1.05),
+                ('the height', villa(2, basement=False), {'edit': {'levels': [{'id': 'L1', 'elevation': 3.6}]}}, 1.17)):
+            with self.subTest(name):
+                saved = from_its_rooms(plan)
+                self.assertEqual(on_the_sheets(saved), {0: ('STAIR_ROOM', 1.35)})
+                out = edited(saved, reply)
+                self.assertEqual((widths(out)[0], said(out)), ((0, now), [
+                    ST.EDIT_LEAD + 'أصبح الدرج بين الدور الأرضي والدور الأول بعرض %.2f م بعد أن كان 1.35 م، واطلب بتعديل مكتوب العرض الذي تريده.' % now]))
+
+        out = edited(from_its_rooms(villa(3, basement=False)), {'edit': {'levels': [{'id': 'L1', 'elevation': 3.6}, {'id': 'L2', 'elevation': 6.8}]}})
+        self.assertEqual((widths(out), said(out)), ([(0, 1.17), (1, 1.17)], [
+            ST.EDIT_LEAD + 'أصبح الدرج بين الدور الأرضي والدور الأول، وبين الدور الأول والدور الثاني بعرض 1.17 م بعد أن كان 1.35 م، '
+            'واطلب بتعديل مكتوب العرض الذي تريده.']), 'a stair no wider than the landing it starts on')
+
+    def test_a_width_the_edit_names_goes_before_the_one_the_sheets_showed(self):
+        """The width he names is drawn; one the room does not hold, or under the least ACS draws, is told, never dropped."""
+        why = 'رُسم الدرج بين الدور الأرضي والدور الأول بعرض %.2f م: المقاس المطلوب '
+        for asked, now, note in ((1.2, 1.2, ()), (1.05, 1.05, ()),
+                                 (1.6, 1.35, (why % 1.35 + 'لا تتسع له غرفته، أو لا يلتقي ببابيها في الدورين.',)),
+                                 (.7, 1.0, (why % 1.0 + 'أضيق مما نرسمه من أنفسنا.',))):
+            with self.subTest(asked=asked):
+                reply = another(2, elevation=6.4)
+                reply['edit']['floors'].update({t: {'rooms': [{'id': r, 'stair': {'flight_width_m': asked}}]}
+                                                for t, r in (('ground', 'stair_g'), ('up1', 'u1_stair'))})
+                out = edited(from_its_rooms(villa(2, basement=False)), reply)
+                self.joined(out, note)
+                self.assertEqual(widths(out), [(0, now), (1, now)])
+
+    def test_two_stairs_between_the_same_storeys_are_said_once(self):
+        """The same look: «أُعيد أيضًا رسم الدرج بين الدور الأرضي والدور الأول، وبين الدور الأرضي والدور الأول»."""
+        ground_first, first_second = 'بين الدور الأرضي والدور الأول', 'بين الدور الأول والدور الثاني'
+        both = 'أُعيد أيضًا رسم الدرجين %s بقدر ما تتسع غرفتاهما، فراجع مقاسيهما قبل الاعتماد.'
+        for storeys, pairs in ((2, ground_first), (3, ground_first + '، و' + first_second)):
+            with self.subTest(storeys=storeys):
+                plan = ST.with_default_stairs(U.validate(two_stairs(villa(storeys, basement=False))))[0]
+                high = two_stairs(another(storeys, elevation=round(3.2 * storeys + .8, 2)))
+                note, = said(edited(plan, high))
+                self.assertTrue(note.endswith(both % pairs), note)
+        plan = from_its_rooms(two_stairs(villa(2, basement=False)))
+        note, = said(edited(plan, {'edit': {'levels': [{'id': 'L1', 'elevation': 3.6}]}}))
+        self.assertEqual(note, ST.EDIT_LEAD + 'أصبح كل درج ' + ground_first + ' بعرض 1.17 م بعد أن كان 1.35 م، واطلب بتعديل مكتوب العرض الذي تريده.')
 
     def test_a_storey_another_stair_reaches_is_not_called_unreached(self):
         """Round three, 26 Dec 2026: two stairs, the main one drawn up to the new storey, and the note said that no stair
