@@ -177,8 +177,8 @@ class CountedFromTheBasement(unittest.TestCase):
                 self.assertTrue(review(healed)['can_approve'])
 
     def test_the_free_repair_never_takes_the_last_way_in(self):
-        """A plan that says nothing of its lowest storey, or a house on a slope: a door upstairs that leads
-        outside may be the entrance, so it is left for the customer. A door onto a hole is taken all the same."""
+        """A plan that says nothing of its lowest storey: the street door over it may be the entrance, so it
+        is left for the customer. A door upstairs of it leads nowhere and is taken all the same."""
         for elevation in (None, 0.0):
             model = counted_up(cellar(house()), name='الدور السفلي', template='lower', elevation=elevation, id='L0')
             model['floors']['lower'] = model['floors'].pop('basement')
@@ -188,11 +188,8 @@ class CountedFromTheBasement(unittest.TestCase):
             rooms(model, 'upper')['bed1']['doors'].append(door('W', 7))
             healed = H.heal(copy.deepcopy(model), [], 'فيلا')[0]
             with self.subTest(elevation=elevation):
-                for template in ('ground', 'upper'):
-                    self.assertEqual({k: r['doors'] for k, r in rooms(healed, template).items()},
-                                     {k: r['doors'] for k, r in rooms(model, template).items()})
-            rooms(model, 'lower')['store']['doors'].append(door('N', 1))        # now the lowest storey is walked into
-            self.assertNotIn('W', [d['edge'] for d in rooms(H.heal(model, [], 'فيلا')[0], 'upper')['bed1']['doors']])
+                self.assertEqual(rooms(healed, 'ground')['hall']['doors'], rooms(model, 'ground')['hall']['doors'])
+                self.assertEqual([d['edge'] for d in rooms(healed, 'upper')['bed1']['doors']], ['E'])
 
     def test_no_storey_more_than_it_has(self):
         """The stairs a tall building needs are counted from the street, not from the basement's floor."""

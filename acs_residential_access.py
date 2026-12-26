@@ -402,9 +402,10 @@ def _before(room,rooms,side,every=False):
             out.append((max(lo,a),min(hi,b)))
     return sorted(out)
 
-def outside_doors(room,rooms,outside=None):
+def outside_doors(room,rooms,outside=None,narrow=False):
     """The doors of a room's own walls that open whole, and wide enough for a person, onto what
-    is outside: the open air or a space of ``outside`` (_walked_into, read when not given)."""
+    is outside: the open air or a space of ``outside`` (_walked_into, read when not given).
+    ``narrow``: those that open there and are not wide enough, instead."""
     if outside is None:outside=_walked_into(rooms)
     held,out={},[]
     for door in room.get('doors') or []:
@@ -413,7 +414,8 @@ def outside_doors(room,rooms,outside=None):
         for p,q in portals({'rect':room['rect'],'doors':[door]},side):
             _,lo,hi=edge(room,side)
             if side not in held:held[side]=_before(room,[o for o in rooms if id(o) not in outside],side,True)
-            if min(q,hi)-max(p,lo)>=PASSAGE_MIN_M-EPS and not any(min(q,b)-max(p,a)>EPS for a,b in held[side]):out.append(door)
+            open_m,need=min(q,hi)-max(p,lo),PASSAGE_MIN_M if not narrow else q-p if q-p<PASSAGE_MIN_M-EPS else math.inf
+            if open_m>=need-EPS and not any(min(q,b)-max(p,a)>EPS for a,b in held[side]):out.append(door)
     return out
 
 def _entered(room,rooms,outside):
@@ -1246,15 +1248,6 @@ def street_level(levels):
     at=street_index(levels)
     return next((l for l in levels if isinstance(l,dict) and l.get('index',0)==at),None)
 
-def entered(building):
-    """Whether a person walks from outside into the storey at the street (ways_in). A storey with
-    nothing indoors on it, a deck of cars on columns, is walked into from every side."""
-    level=street_level([l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof'])
-    rooms=next((rooms for template,rooms in _rooms_of(building) if level and template==level.get('template')),[])
-    rooms=[r for r in rooms if isinstance(r.get('id'),str)]
-    indoor={r['id'] for r in rooms if not _open_ground(r)}
-    return not indoor or bool(indoor&ways_in(rooms))
-
 CAR_ROLES={'parking','garage','carport','driveway','ramp','car_ramp'}
 
 def driven_in(rooms):
@@ -1273,33 +1266,85 @@ def measured(building):
 _FIRST_ROOMS=(ENTRY_ROLES,CIRCULATION_ROLES,{'living','living_room','family','family_living','majlis','reception','waiting',
                                              'showroom','shop','retail','sales','office','prayer_hall','dining'})
 
-def no_entrance(template,index,rooms):
+def _welcome(room):
+    """How far a room is from the one a visitor is let into: (private, how late in _FIRST_ROOMS)."""
+    role=str(room.get('role') or '').lower()
+    return (shaft(room) or role in WET_PASS_ROLES|STAIR_ROLES|SLEEPING|{'kitchen'},
+            next((n for n,roles in enumerate(_FIRST_ROOMS) if role in roles),len(_FIRST_ROOMS)))
+
+def _narrow_way(rooms):
+    """(room, metres) of the street door a person cannot walk through because it is narrower than
+    PASSAGE_MIN_M, or None. A hatch of a bathroom, a kitchen or a stair is no street door."""
+    outside=_walked_into(rooms)
+    found=[(room,door) for room in rooms if not _welcome(room)[0] for door in outside_doors(room,rooms,outside,True)]
+    if not found:return None
+    room,door=min(found,key=lambda f:_welcome(f[0]))
+    lo,hi=portals({'rect':room['rect'],'doors':[door]},door['edge'])[0]
+    return room,hi-lo
+
+def street_door_above(building):
+    """(index, room, side) of the door that may be the entrance of a house on a slope: the storey
+    at the street has its doors and none to the outside, and the lowest storey above it with a
+    door to the outside has one in a room a visitor is let into. Which of the two meets the
+    street is the customer's to say (no_entrance asks), so until then no door of that storey is
+    called a fall (acs_plot_rules.falls). None otherwise."""
+    street=street_level([l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof'])
+    rooms=next((rooms for template,rooms in _rooms_of(building) if street and template==street.get('template')),[])
+    rooms=[r for r in rooms if isinstance(r.get('id'),str)]
+    indoor={r['id'] for r in rooms if not _open_ground(r)}
+    if not any(r.get('doors') for r in rooms) or not indoor or indoor&ways_in(rooms) or measured(building):return None
+    from acs_plot_rules import upper_doors
+    found=[(min(void),room,side,door) for _,_,door,void,_,(room,side,well) in upper_doors(building) if void and well is None]
+    found=[f for f in found if (not _welcome(f[1])[0] or str(f[1].get('role') or '').lower() in STAIR_ROLES-LIFT_ROLES)
+           and any(hi-lo>=PASSAGE_MIN_M-EPS for lo,hi in portals({'rect':f[1]['rect'],'doors':[f[3]]},f[3]['edge']))]
+    return min(found,key=lambda f:(f[0],_welcome(f[1])))[:3] if found else None
+
+def no_entrance(template,index,rooms,building=None):
     """NO_EXTERIOR_DOOR: nobody can come into the building. It names the room the door belongs to
-    and the outside wall that takes it or, where the doors open onto a space walled all round,
-    the wall of that space that takes a gate. Told once, for a building of any type."""
+    and the outside wall that takes it or, where there is a street door too narrow for a person,
+    that door, or, where the doors open onto a garage or a space walled all round, the wall of
+    that space that takes a gate. A house on a slope whose door is upstairs is asked which storey
+    meets the street (street_door_above). Told once, for a building of any type."""
     from acs_storey_names import floor_name,said_name
+    from acs_geometry_contract import role_words
     name=lambda room:'«'+said_name(room)[:60]+'»'
     outside,storey=_walked_into(rooms),floor_name(index)
     fits=lambda room:(best:=entrance_wall(room,rooms)) is not None and best[2]-best[1]>=ENTRANCE_RUN_M-EPS
     indoor=[r for r in rooms if not _open_ground(r)] or rooms
-    for shut in rooms:
-        if not _open_ground(shut) or id(shut) in outside or not any(_drawn_link(shut,r) for r in indoor) or not fits(shut):continue
-        side=entrance_wall(shut,rooms)[0]
-        return {'code':'NO_EXTERIOR_DOOR','room_ref':[template,shut['id']],'severity':'error','no_way_in':True,
-                'message':'لا يُدخل إلى المبنى من الخارج: أبواب '+storey+' تفتح على '+name(shut)+'، وهذه المساحة يحيط بها '
-                          'الجدار من كل جهة. افتح بوابة في جدارها '+EDGE_AR[side]+' الخارجي، أو أضف باب المدخل على جدار '
-                          'خارجي للمبنى قبل الاعتماد.'}
     def rank(room):
-        role=str(room.get('role') or '').lower()
-        first=next((n for n,roles in enumerate(_FIRST_ROOMS) if role in roles),len(_FIRST_ROOMS))
-        private=shaft(room) or role in WET_PASS_ROLES|STAIR_ROLES|SLEEPING|{'kitchen'}
-        run=entrance_wall(room,rooms)
+        run=entrance_wall(room,rooms);private,first=_welcome(room)
         return (not fits(room),private,first,-round(run[2]-run[1],2) if run else 0)
     room=min(indoor,key=rank);best=entrance_wall(room,rooms)
-    where=(' في جدار '+name(room)+' '+EDGE_AR[best[0]]+'، فهو خارجي بطول '+_metres(best[2]-best[1])+' م،' if fits(room)
-           else ': لا جدار خارجي فيه يتسع لباب ('+_metres(ENTRANCE_RUN_M)+' م)، فانقل '+name(room)+' إلى واجهة المبنى وافتح بابه عليها')
+    add='أضف باب المدخل'+(
+        ' في جدار '+name(room)+' '+EDGE_AR[best[0]]+'، فهو خارجي بطول '+_metres(best[2]-best[1])+' م،' if fits(room)
+        else ': لا جدار خارجي فيه يتسع لباب ('+_metres(ENTRANCE_RUN_M)+' م)، فانقل '+name(room)+' إلى واجهة المبنى وافتح بابه عليها')
+    why,fix='لا يوجد في '+storey+' أي باب يفتح إلى الخارج، فلا مدخل للمبنى.',add
+    slit,yard=_narrow_way(rooms),lambda r:_open_ground(r) or enclosed(r) and bool(role_words(r)[1]&{'garage','parking','carport'})
+    shut=min((r for r in rooms if yard(r) and id(r) not in outside and any(o is not r and _drawn_link(r,o) for o in indoor)
+              and fits(r)),key=lambda r:not _open_ground(r),default=None)
+    if slit:
+        room,what=slit[0],'بوابة ' if _open_ground(slit[0]) else 'باب '
+        why='لا يُدخل إلى المبنى من الخارج: '+what+name(room)+' الخارجي'+('ة' if _open_ground(room) else '')+' في '+storey \
+            +' عرض'+('ها ' if _open_ground(room) else 'ه ')+_metres(slit[1])+' م، ولا يمر شخص من أقل من '+_metres(PASSAGE_MIN_M)+' م في فحص ACS.'
+        fix='وسّع '+what+name(room)+' إلى '+_metres(PASSAGE_MIN_M)+' م أو أكثر'
+    elif shut is not None:
+        room,gate=shut,EDGE_AR[entrance_wall(shut,rooms)[0]]+' الخارجي، أو '
+        why='لا يُدخل إلى المبنى من الخارج: أبواب '+storey+' تفتح على '+name(shut)+'، و'
+        if _open_ground(shut):
+            why+='هذه المساحة يحيط بها الجدار من كل جهة.'
+            fix='افتح بوابة في جدارها '+gate+'أضف باب المدخل على جدار خارجي للمبنى'
+        else:
+            why+='هو مغلق من الخارج بلا بوابة.'
+            fix='افتح بوابة في جداره '+gate+add
+    above=street_door_above(building) if building is not None else None
+    if above:
+        up=floor_name(above[0]);low=storey if above[0]==index+1 else 'ما تحت '+up
+        why='لا يُدخل إلى '+storey+' من الخارج، وفي '+up+' باب يفتح إلى الخارج في جدار '+name(above[1])+' '+EDGE_AR[above[2]] \
+            +'. أي الدورين على مستوى الشارع؟ إن كان '+up+' فاكتب في تعديل مكتوب: «'+low+' تحت مستوى الشارع، والمدخل من '+up \
+            +'». وإن كان '+storey
+        fix='ف'+fix
     return {'code':'NO_EXTERIOR_DOOR','room_ref':[template,room['id']],'severity':'error','no_way_in':True,
-            'message':'لا يوجد في '+storey+' أي باب يفتح إلى الخارج، فلا مدخل للمبنى. أضف باب المدخل'+where+' قبل الاعتماد.'}
+            'message':why+' '+fix+' قبل الاعتماد.'}
 
 def shut_out(building):
     """Advice, never a stop: a garden, a terrace or a pool of the street storey with a wall all round
@@ -1346,7 +1391,7 @@ def _unreached(building):
             if indoor and not indoor&roots:
                 if not measured(building):
                     # Told once and alone: where the walk starts is not known yet.
-                    return [no_entrance(template,ground,rooms)]
+                    return [no_entrance(template,ground,rooms,building)]
                 roots|={r['id'] for r in rooms if r.get('docks')} or indoor-{r['id'] for r in rooms if enclosed(r)}
             if industrial(building):
                 # A zone with no walls stands on the hall's open floor: from any side that no room stands
@@ -1506,7 +1551,9 @@ def issues(building,doors=True,dwelling=None,every=False):
                     return best is not None and best[2]-best[1]>=ENTRANCE_RUN_M-EPS
                 rid=sorted(declared,key=lambda r:(not fits(r),by_id[r].get('role')!='entrance',r))[0]
                 best=entrance_wall(by_id[rid],rooms)
-                if hotel:
+                if _narrow_way(rooms) or street_door_above(building):
+                    out.append(no_entrance(template,ground,rooms,building))
+                elif hotel:
                     issue(rid,'تعذّر التحقق من مدخل الفندق. حدّد المدخل الفعلي في المخطط وتأكد من أن بابه يفتح بكامل عرضه على الخارج.')
                 else:
                     issue(rid,'لا باب لهذا المدخل على الخارج: باب الدخول الرئيسي يجب أن يقع كله على جدار خارجي لا يلامسه فراغ آخر.'
@@ -1667,7 +1714,7 @@ def entry_findings(building, transcription=False):
         at_ground = level is ground or template == ground['template']
         roots = ways_in(rooms) if at_ground else {r['id'] for r in rooms if str(r.get('role') or '').lower() in CORE_ROLES}
         if at_ground and not any(r['id'] in roots and not _open_ground(r) for r in rooms):
-            return [no_entrance(template, ground['index'], rooms)]
+            return [no_entrance(template, ground['index'], rooms, building)]
         if not roots:
             continue
         graph = defaultdict(set)

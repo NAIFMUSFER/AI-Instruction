@@ -166,7 +166,7 @@ class BridgeTests(unittest.TestCase):
     def test_verifier_leaves_nothing_open_without_a_word(self):
         m = model()
         del m['floors']['g']['rooms'][2]['core_id']   # the stair, its core left unstated
-        with patch.dict(sys.modules, {'acs_validate': SimpleNamespace(review_building=lambda m: ([], {}, []), transcribed=lambda m: False)}):
+        with patch.multiple('acs_validate', review_building=lambda m: ([], {}, []), transcribed=lambda m: False):
             report = B.existing_geometry_verifier(m)
             drawn = B.existing_geometry_verifier(dict(m, meta={}))
         self.assertNotIn('NOT_VERIFIED', report['scopes'].values())
@@ -175,7 +175,7 @@ class BridgeTests(unittest.TestCase):
         self.assertTrue(all(i['message'] for i in report['issues']))
 
     def test_verifier_includes_all_existing_findings(self):
-        with patch.dict(sys.modules, {'acs_validate': SimpleNamespace(review_building=lambda m: (['original issue'], {}, []), transcribed=lambda m: False)}):
+        with patch.multiple('acs_validate', review_building=lambda m: (['original issue'], {}, []), transcribed=lambda m: False):
             report = B.existing_geometry_verifier(model())
         self.assertEqual(report['issues'][0]['message'], 'original issue')
 
@@ -187,7 +187,7 @@ class BridgeTests(unittest.TestCase):
         m['floors']['f'] = copy.deepcopy(m['floors']['g'])
         m['levels'][1]['template'] = 'f'
         m['floors']['f']['rooms'][0]['rect'][0] = .5
-        with patch.dict(sys.modules, {'acs_validate': SimpleNamespace(review_building=lambda m: ([], {}, []), transcribed=lambda m: False)}):
+        with patch.multiple('acs_validate', review_building=lambda m: ([], {}, []), transcribed=lambda m: False):
             report = B.existing_geometry_verifier(m)
         self.assertEqual(report['scopes']['vertical_circulation'], 'FAIL')
         self.assertEqual([i['code'] for i in report['issues']], ['NO_EXTERIOR_DOOR', 'VERTICAL_CORE_MISMATCH'])
@@ -204,7 +204,7 @@ class BridgeTests(unittest.TestCase):
         if roof:
             m['levels'].append({'index': len(storeys) - 1, 'template': 's0', 'kind': 'roof'})
         # The stairs and lifts alone: these storeys have no doors, which is a finding of its own.
-        with patch.dict(sys.modules, {'acs_validate': SimpleNamespace(review_building=lambda m: ([], {}, []), transcribed=lambda m: False)}), \
+        with patch.multiple('acs_validate', review_building=lambda m: ([], {}, []), transcribed=lambda m: False), \
                 patch('acs_residential_access.issues_as_drawn', return_value=[]):
             report = B.existing_geometry_verifier(m)
         notes = [i['message'] for i in report['issues'] if i['code'] == 'VERTICAL_CORE_MISMATCH']

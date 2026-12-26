@@ -1510,6 +1510,19 @@ def upper_doors(building):
     return out
 
 
+def falls(building):
+    """The upper_doors that open onto a fall, each with the storeys it is a fall on. Left out: the
+    doors to the outside of a storey that may be the one at the street, a house on a slope, until
+    the customer says which it is (acs_residential_access.street_door_above, no_entrance asks)."""
+    from acs_residential_access import street_door_above
+    rows = [row for row in upper_doors(building) if row[3]]
+    asked = (street_door_above(building) or [None])[0] if rows else None
+    for template, room, door, void, over, inner in rows:
+        void = [i for i in void if inner[2] is not None or i != asked]
+        if void:
+            yield template, room, door, void, over, inner
+
+
 def fall_findings(building):
     """A door of an upper storey that opens onto a fall, blocking for every building whatever
     its type or the path it came by. Until 25 Dec 2026 only a plan that carried plot rules was
@@ -1517,9 +1530,7 @@ def fall_findings(building):
     from acs_room_shape import EDGE_AR
     from acs_storey_names import said_name
     out, told = [], set()
-    for template, room, door, void, _, (inside, side, well) in upper_doors(building):
-        if not void:
-            continue
+    for template, room, door, void, _, (inside, side, well) in falls(building):
         x, z = _center(room, door)
         key = (template, side in ('N', 'S'), round(x if side in ('N', 'S') else z, 1), frozenset({id(inside), id(well)}))
         if key in told:     # one door written in both of its rooms
@@ -1558,17 +1569,14 @@ def street_templates(building):
 
 def drop_fall_doors(building, others, locked=(), split=True):
     """Take away every upper door that opens onto a fall, when nothing else becomes a finding
-    without it: a room whose only door it is keeps it. So does a building nobody walks into at the
-    street: a door upstairs that leads outside may be its entrance (a house on a slope), and the
-    customer is asked. Without ``split`` a door of a layout shared with the street storey is left.
-    ``others()`` is the set of the plan's other findings; ``locked`` holds (template, room id).
-    Changes ``building``; [(template, the room it led out of)]."""
-    from acs_residential_access import entered
+    without it: a room whose only door it is keeps it. A door that may be the building's one
+    entrance, upstairs in a house on a slope, is none of them (falls). Without ``split`` a door of
+    a layout shared with the street storey is left. ``others()`` is the set of the plan's other
+    findings; ``locked`` holds (template, room id). Changes ``building``; [(template, the room it
+    led out of)]."""
     removed, kept = [], set()
-    if not entered(building):
-        kept = {id(door) for _, _, door, _, _, (_, _, well) in upper_doors(building) if well is None}
     while True:     # storeys drawn alike are read as one: with one of them corrected the next is read
-        row = next((r for r in upper_doors(building) if r[3] and id(r[2]) not in kept), None)
+        row = next((r for r in falls(building) if id(r[2]) not in kept), None)
         if row is None:
             return removed
         template, room, door, void, _, (inside, _, _) = row
