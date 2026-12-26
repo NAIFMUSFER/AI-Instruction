@@ -131,8 +131,9 @@ const near=(a,b)=>Math.abs(a-b)<1e-6;
       await page.screenshot({path:process.env.SHOT+'/dxf-plan.png'});await page.keyboard.press('Escape');
     }
     // 4c. A file that cannot be opened: the bar said the earlier one was drawn, over the form's «خطأ».
-    // The page saves an opened file a moment later, and then says where it kept the design before it: once that is said, not in the middle.
-    await page.waitForFunction(()=>/^محفوظ/.test(document.getElementById('guestSaveStatus')?.textContent||''),null,{timeout:30000});
+    // The page saves an opened file when it is at rest, and the bar then adds where the design before
+    // it is kept (test_guest_saved_design.cjs): at any moment here, so that sentence is read apart.
+    const KEPT='حفظنا تصميمك السابق مشروعًا مستقلًا، وتجده في «مشاريعي على هذا الجهاز».';
     const failed=async(name,type,text)=>{
       await page.locator('#impFile').setInputFiles({name,mimeType:type,buffer:Buffer.from(text,'utf8')});
       await page.waitForFunction(()=>/^(خطأ|يمكن استيراد)/.test(document.getElementById('impInfo')?.textContent||''),null,{timeout:30000});
@@ -141,7 +142,7 @@ const near=(a,b)=>Math.abs(a-b)<1e-6;
     const kept=JSON.stringify(levels.model),reason=info=>info.replace(/^خطأ: /,'');
     for(const [name,type,text] of [['walls-only.dxf','application/dxf',dxf({insunits:6,rooms:[{pts:[],label:[2,2,'مجلس']},{pts:[],label:[7,2,'مطبخ']}]})],['notes.pdf','application/pdf','%PDF-1.4'],['broken.json','application/json','{']]){
       const no=await failed(name,type,text);
-      assert.equal(no.bar,'لم نفتح الملف. '+reason(no.info)+' بقي الرسم المعروض كما كان.',name);assert.equal(no.model,kept,name+' changes nothing');assert.ok(no.shown);
+      assert.equal(no.bar.replace(KEPT,'').trim(),'لم نفتح الملف. '+reason(no.info)+' بقي الرسم المعروض كما كان.',name);assert.equal(no.model,kept,name+' changes nothing');assert.ok(no.shown);
       assert.doesNotMatch(no.bar,/رُسم/);
     }
     // On a phone the open sheet says it under the file field; once closed, the bar does.

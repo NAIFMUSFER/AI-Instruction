@@ -9,7 +9,7 @@ import { attachAlbumViews, streetFront } from './album-views.mjs';
 import { openPresentationBoard, boardShot, boardFurnishings, furnitureDetails } from './presentation-board.mjs';
 import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
-import { apartmentJoinery, disposeGuestJoinery, doorCasings, fitGuestCamera, guestEntrance, guestFloorWalker, guestFocus, guestGround, guestKeepSight, guestRenderLoop, interiorPicture, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, nightRoom, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
+import { apartmentJoinery, disposeGuestJoinery, doorCasings, fitGuestCamera, guestEntrance, guestFloorWalker, guestFocus, guestGround, guestKeepSight, guestRenderLoop, interiorPicture, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, nightRoom, onViewMoved, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
 import { createSurfaceTextures } from '../render/surface-textures.mjs';
 import { glbInImageOrder } from '../core/glb-order.mjs';
 import { _sMaterialName, archDoorConnectsConfirmed, archElementById, archSharedWallBetween, archSummary, compileArchitecture, compileFls, compileMep, compileStructure, flsAudit, flsEgressFacts, flsElementById, flsRenderItems, flsRuleInputs, flsSummary, mepElementById, mepInterferences, mepRenderItems, mepRuleInputs, mepSummary, mepSystemById, structElementById, structGridToWorld, structRenderItems, structRuleInputs, structSummary, suggestStructuralGrid } from '../core/disciplines.js';
@@ -2204,7 +2204,7 @@ renderer.xr.addEventListener('sessionend',syncLegacyRendering);
 orbit.addEventListener?.('start',()=>{
   if(guestFrames.isGuest()){last2=performance.now();orbit.dampingFactor=.12;}
 });
-orbit.addEventListener?.('change',window.ACS.requestGuestRender);
+onViewMoved(orbit,window.ACS.requestGuestRender);
 for(const event of ['input','change','click','pointerdown','pointerup','keydown','keyup']){
   document.addEventListener(event,e=>{
     // Opening a menu does not change the model. A software GPU can spend
