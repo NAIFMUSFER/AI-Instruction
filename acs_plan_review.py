@@ -1123,14 +1123,17 @@ def _around_a_room(model: dict) -> dict:
     know. Not in it: what the server writes beside a plan (``_opening_identity``, the notes and
     counts of ``meta``) and the automatic roof it redraws after every edit; that there is one
     stays in it. A written edit writes those itself, so with them in it every first edit of a
-    plan with one locked room was refused after it was paid for (audit 25-12)."""
+    plan with one locked room was refused after it was paid for (audit 25-12). Nor a storey's
+    name: the answer to «هل الدور الأول على شارع؟» is kept in it (acs_plot_rules.take_street_answer)."""
     import acs_roof
     out = {k: v for k, v in model.items() if k not in ("floors", "meta") and not k.startswith("_")}
     if isinstance(out.get("site"), dict):
         out["site"] = {k: v for k, v in out["site"].items() if k not in ON_THE_LAND}
     roofs = acs_roof._auto_roof_levels(model)
+    if isinstance(out.get("levels"), list):
+        out["levels"] = [{k: v for k, v in level.items() if k != "name"} if isinstance(level, dict) else level
+                         for level in out["levels"] if level not in roofs]
     if roofs:
-        out["levels"] = [level for level in out["levels"] if level not in roofs]
         out["automatic_roof"] = True
     meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
     out["meta"] = {k: meta[k] for k in ("exterior_wall_t", "interior_wall_t") if k in meta}
@@ -1391,7 +1394,7 @@ class PlanWorkspace:
                 scopes["plot_rules"] = "NOT_VERIFIED"
             else:
                 from acs_plot_rules import check as plot_check
-                blocking, advisories = plot_check(model, plot)
+                blocking, advisories = plot_check(model, plot, rev.brief)
                 issues.extend(blocking)
                 if not any(item.get("code") == "PLOT_RULES_INVALID" for item in blocking):
                     ran.append("plot_rules")
@@ -1405,9 +1408,11 @@ class PlanWorkspace:
             issues.extend(blocking)
         # An upper storey's door onto a fall blocks a plan of any type, whatever path it came
         # by (audit 2026-12-25): the plot rules above ask it of the plans that carry them.
-        if not geometry_issues and "plot_rules" not in ran:
-            from acs_plot_rules import fall_findings
-            issues.extend(fall_findings(model))
+        if not geometry_issues:
+            from acs_plot_rules import fall_findings, open_edge_notes, street_door_notes
+            if "plot_rules" not in ran:
+                issues.extend(fall_findings(model, rev.brief))
+            advisories = advisories + street_door_notes(model, rev.brief) + open_edge_notes(model)
         # Review 2026-12-01 #9: a ground floor with no exterior door, and a room of
         # a plan read from the owner's file that no drawn door reaches, block.
         # #6: a stair room too small for its stair, or a flight drawn narrower, is told.
@@ -1450,6 +1455,8 @@ class PlanWorkspace:
             from acs_residential_access import SINGLE_DWELLING, VILLA_WITH_UNITS, dwelling_kind
             kind = dwelling_kind(model, rev.brief, requirements)
             single, with_units = kind == SINGLE_DWELLING, kind == VILLA_WITH_UNITS
+            # What only the plan's type says makes the villa program advice (26 December 2026).
+            typed = single and dwelling_kind(model, rev.brief, requirements, by_type=False) != SINGLE_DWELLING
         if single or with_units:
             from acs_villa_program import check as villa_check, owner_unit, units_check
             if single:
@@ -1460,7 +1467,7 @@ class PlanWorkspace:
                                     if owner is not None else ([], []))
                 flat_blocking, flat_advice = units_check(model, rev.brief, requirements, owner)
                 blocking, advice = blocking + flat_blocking, advice + flat_advice
-            if transcription:
+            if transcription or typed:
                 # The owner's own drawing is read, not designed here: livability
                 # notes are shown, and the owner decides what to change.
                 advice = [dict(item, severity="advisory") for item in blocking] + advice

@@ -145,6 +145,7 @@ class WhatALockHolds(unittest.TestCase):
             "the identity record": lambda m: m.update(_opening_identity={"schema": "x", "next": 0}),
             "the notes": lambda m: m["meta"].update(acs_issues=2, assumptions=["افتراض"], repairs=[{"step": "x"}]),
             "a pool in the garden": lambda m: m["site"].setdefault("features", []).append({"type": "pool", "rect": [0, 0, 1, 1]}),
+            "a storey's name": lambda m: m["levels"][0].update(name="الدور الأول (على الشارع العلوي)"),
         }.items():
             with self.subTest(name):
                 ws, _, _, _ = locked_plan("villa")
@@ -156,6 +157,7 @@ class WhatALockHolds(unittest.TestCase):
         for name, change in {
             "the land": lambda m: m["site"].update(w=m["site"]["w"] + 1),
             "a storey": lambda m: m["levels"].append(dict(m["levels"][0], index=9)),
+            "a storey's elevation": lambda m: m["levels"][0].update(elevation=0.5),
             "the wall thickness": lambda m: m.update(wall_t=0.4),
             "the inside wall thickness": lambda m: m["meta"].update(interior_wall_t=0.4),
             "the height": lambda m: m.update(wall_h=9),

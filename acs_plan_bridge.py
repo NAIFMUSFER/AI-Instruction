@@ -758,6 +758,8 @@ def footprint_proposal(before: dict, candidate: dict, text: str, line_only: bool
 # in the owner's message), with the reply's own reason when it gave one.
 CHAT_PARTIAL_LEAD = 'لم يُنفَّذ كل طلبك: '
 _ADOPTED = 'مقاس مقترح وافق عليه المالك'
+# The line the service writes under the customer's words, with the job's id (acs_workspace_service.adoption_marker).
+_JOB_LINE = re.compile(r'\n[^\n]*\btask:\S+\s*$')
 
 
 def unmet_parts(before: dict, candidate: dict, text: str, skip=()) -> list:
@@ -1391,6 +1393,9 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     detached_candidate, _ = apply_shapes(
         detached_candidate, [r for r in acs_brief_check.extract(said) if r.get('metric') == acs_brief_check.SHAPE_METRIC],
         said, brief=before.brief, requirements=json.loads(before.requirements_json), locked=before.locked_rooms)
+    # «هل الدور الأول على شارع؟»: a text that is the customer's answer and nothing more is kept, whatever the reply
+    # did with it. An edit that asks for anything is not read for one, so an unchanged reply is refused as it was.
+    acs_plot_rules.take_street_answer(before.model, detached_candidate, _JOB_LINE.sub('', said), before.brief)
     reject_unchanged_chat_candidate(before.model, detached_candidate, outcome, said)
     _state_new_seating_defaults(before.model, detached_candidate)
     manifest = getattr(before, 'semantic_lock_manifest', None) or {}
@@ -1515,8 +1520,8 @@ def existing_geometry_verifier(building: dict) -> dict:
     from acs_residential_access import accepted_rooms, room_quality
     room_blocking, room_notes = room_quality(building, accepted_rooms(), transcription)
     # A garden or a terrace walled all round, with no gate, beside a sound house.
-    from acs_residential_access import as_drawn, shut_out, two_widths
-    notes = notes + room_notes + shut_out(as_drawn(building)) + two_widths(building)
+    from acs_residential_access import as_drawn, outside_only, shut_out, two_widths
+    notes = notes + room_notes + shut_out(as_drawn(building)) + outside_only(as_drawn(building)) + two_widths(building)
     floors, levels = building['floors'], building['levels']
     from acs_residential_access import issues_as_drawn, opening_collisions
     # Owner's phone 2026-12-08: a room no door reaches was titled «ملاحظة في الأبعاد أو
@@ -1529,7 +1534,7 @@ def existing_geometry_verifier(building: dict) -> dict:
         notes += [dict(item, code='PATH_NOT_VISIBLE') for item in access]
     else:
         coded += access
-    coded += opening_collisions(building)
+    coded += opening_collisions(building, findings)
     import acs_door_junction as junction
     if not transcription and junction.enabled(building):
         coded += junction.findings(building)

@@ -522,6 +522,9 @@ class MosqueViolations(unittest.TestCase):
         b = F.mosque()
         rooms(b, 'ground')['prayer_hall']['qibla_edge'] = 'E'
         self.assertIn('MOSQUE_QIBLA_WALL_WRONG', codes(MOSQUE, b, self.OPT)[0])
+        told = next(f['message'] for f in MOSQUE.check(b, self.OPT)[0] if f['code'] == 'MOSQUE_QIBLA_WALL_WRONG')
+        self.assertIn('الضلع الشرقي والقبلة إلى الضلع', told)
+        self.assertNotRegex(told, r'\([NSEW]\)')        # the wall's name, not its letter
 
     def test_toilet_behind_the_qibla_wall(self):
         b = no_doors(F.mosque())

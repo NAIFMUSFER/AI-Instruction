@@ -550,6 +550,27 @@ class ThePlansOwnGeometry(unittest.TestCase):
         self.assertTrue(note['message'].startswith('[upper/stair_u] '), note['message'])
         self.assertIn('حدود الأرض', note['message'])
 
+    def test_one_overlap_is_one_note(self):
+        """The last look, 26 December 2026: in a building of flats a door and a window over each other were told
+        twice, in two wordings, by the check of the geometry and by the check of the homes."""
+        for make, template, rid, side in ((flats, 'ground', 'g_a_bed', 'E'), (house, 'ground', 'kitchen', 'E')):
+            model = make()
+            own = rooms(model, template)[rid]
+            own['doors'] = [dict(own['doors'][0], edge=side, offset=1.5)]
+            own['windows'] = [window(side, 1.5)]
+            over = [i for i in review(model)['issues'] if 'متراكبتان' in i['message'] or 'متداخلان' in i['message']]
+            with self.subTest(building=make.__name__):
+                self.assertEqual(len(over), 1, [i['message'] for i in over])
+                self.assertIn('الجدار الشرقي', over[0]['message'])
+                self.assertIn('عند 1.50', over[0]['message'])
+        # A deck outside, which the check of the geometry leaves out, is still told by the check of the homes.
+        model = flats()
+        model['floors']['ground']['rooms'].append({'id': 'deck', 'role': 'terrace', 'rect': [0, -4, 4, 3],
+                                                   'doors': [{'edge': 'N', 'offset': 1.5, 'width': 1, 'height': 2.1}],
+                                                   'windows': [window('N', 1.5)]})
+        issues = existing_geometry_verifier(model)['issues']
+        self.assertEqual([i['room_ref'] for i in issues if i['code'] == 'RESIDENTIAL_OPENING_COLLISION'], [['ground', 'deck']])
+
     def test_a_wall_is_named_not_lettered(self):
         def openings(model):
             own = rooms(model, 'upper')
