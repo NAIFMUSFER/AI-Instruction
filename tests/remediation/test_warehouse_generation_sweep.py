@@ -338,8 +338,7 @@ class TruckDoors(unittest.TestCase):
         self.assertEqual(got, [WP.TRUCK_DOOR_W])
         self.assertIn('تنبيه: طلبت «باب شاحنات بعرض 50 م»، والمرسوم باب بعرض 3.7 م. وسّع الواجهة أو عدّل الطلب.', notes)
         got, notes, _, _ = self.hall('فيه باب شاحنات بعرض 5 م.', 0, [{'edge': 'N', 'width': 4}])
-        self.assertEqual(got, [4])
-        self.assertIn('تنبيه: طلبت «باب شاحنات بعرض 5 م»، والمرسوم باب بعرض 4 م. وسّع الواجهة أو عدّل الطلب.', notes)
+        self.assertEqual((got, [a for a in notes if a.startswith('تنبيه')]), ([5], []), 'his width, not the planner\'s')
         b = {'site': {'w': 20.0, 'd': 20.0}, 'wall_h': 6.0, 'wall_t': 0.3, 'levels': [{'id': 'L0', 'index': 0, 'template': 'g'}],
              'floors': {'g': {'rooms': [{'id': 'r', 'role': 'storage', 'name': 'المخزن', 'rect': [9, 9, 3, 3], 'walls': 'none'}]}}}
         out, notes = WP.layout_docks(b, [], [], 'مخزن صغير وله باب شاحنات بعرض 5 م')
@@ -352,10 +351,65 @@ class TruckDoors(unittest.TestCase):
                 got, notes, view, _ = self.hall(words)
                 self.assertEqual((got, notes), ([], []))
                 self.assertTrue(approvable(view), why(view))
-        for words, read in (('أبواب تحميل للشاحنات عدد 4', None), ('باب الأفراد بعيد عن الشاحنات', None),
-                            ('بدون أرصفة، وباب شاحنات واحد', ('باب شاحنات', None, 1)), ('بوابة للشاحنات في السور', None),
-                            ('3 أبواب للشاحنات 4 × 5.5 م', ('3 أبواب للشاحنات 4 × 5.5 م', 4, 3))):
-            self.assertEqual(WP.truck_door_said(words), read, words)
+        # The planner's reply holds one all the same: his words win (checker, 2026-12-26).
+        for words in ('فيه 3 أرصفة تحميل، بدون باب شاحنات.', 'فيه 3 أرصفة تحميل ولا نريد أبوابًا للشاحنات.'):
+            with self.subTest(words=words):
+                got, notes, view, plan = self.hall(words, 3, [{'edge': 'W', 'width': 5}])
+                self.assertEqual((got, notes, WP.dock_doors(plan)), ([], [], 3))
+                self.assertTrue(approvable(view), why(view))
+        self.assertEqual(self.hall('فيه 3 أرصفة تحميل.', 3, [{'edge': 'W', 'width': 5}])[0], [5], 'his words say nothing of one')
+
+    def test_what_is_said_of_the_truck_door_is_read_from_its_own_clause(self):
+        street = 'مستودع على أرض 40 × 60 م، الشارع شمالي. '
+        for words, *read in (
+                ('أبواب تحميل للشاحنات عدد 4', None), ('باب الأفراد بعيد عن الشاحنات', None), ('بوابة للشاحنات في السور', None),
+                ('بدون باب شاحنات', False), ('بدون باب شاحنات من الشمال', None),
+                ('بدون أرصفة، وباب شاحنات واحد', ('باب شاحنات', None, None, '', 1)),
+                ('3 أبواب للشاحنات 4 × 5.5 م', ('3 أبواب للشاحنات 4 × 5.5 م', 4, 5.5, '', 3)),
+                ('باب شاحنات في الجهة الشرقية بعرض 5 م', ('باب شاحنات في الجهة الشرقية بعرض 5 م', 5, None, 'E', 1)),
+                ('وباب للشاحنات على الشارع الشمالي عرضه 4.5 متر', ('باب للشاحنات على الشارع الشمالي عرضه 4.5 متر', 4.5, None, 'N', 1)),
+                ('باب شاحنات، عرضه 5 م وارتفاعه 5.5 م، ومكتب 4 × 6 م', ('باب شاحنات، عرضه 5 م وارتفاعه 5.5 م', 5, 5.5, '', 1)),
+                ('باب بعرض 450 سم للشاحنات', ('باب بعرض 450 سم للشاحنات', 4.5, None, '', 1)),
+                ('باب شاحنات بعرض خمسة أمتار', ('باب شاحنات بعرض خمسة أمتار', 5, None, '', 1)),
+                ('من الشرق باب شاحنات ومكتب بعرض 7 م', ('باب شاحنات', None, None, 'E', 1)),
+                ('باب شاحنات في غرفة الاستلام 5 × 6 م', ('باب شاحنات', None, None, '', 1)),        # the room's size
+                ('باب شاحنات على شارع شمالي عرض 20 م', ('باب شاحنات على شارع شمالي', None, None, 'N', 1)),        # the street's
+                ('باب شاحنات خلفي', ('باب شاحنات خلفي', None, None, 'S', 1)),
+                ('بابان للشاحنات واحد من الشمال وواحد من الشرق', ('بابان للشاحنات واحد من الشمال وواحد من الشرق', None, None, 'NE', 2)),
+                ('باب شاحنات من الشمال وباب شاحنات من الغرب بعرض 4 م', ('باب شاحنات من الشمال', None, None, 'N', 1),
+                 ('باب شاحنات من الغرب بعرض 4 م', 4, None, 'W', 1)),
+                ('فيه باب شاحنات. باب الشاحنات من الشرق بعرض 5 م.', ('باب الشاحنات من الشرق بعرض 5 م', 5, None, 'E', 1))):
+            with self.subTest(words=words):
+                got = WP.truck_door_said(street + words)
+                self.assertEqual([(o['said'], o['width'], o['height'], ''.join(o['sides']), o['many']) for o in got] if got else [got], read)
+
+    def test_the_side_the_size_and_the_number_the_customer_states_are_drawn(self):
+        """Each of them was dropped with no word: his side, his width past «على الشارع»، a second door
+        beside the planner's one, and the height (checker, 2026-12-26)."""
+        for words, docks, said, drawn in (
+                ('باب شاحنات في الجهة الشرقية بعرض 5 م، بدون أرصفة.', 0, None, [('E', 5, 4.5)]),
+                ('فيه 3 أرصفة تحميل وباب للشاحنات على الشارع الشمالي عرضه 4.5 متر.', 3, None, [('N', 4.5, 4.5)]),
+                ('فيه 3 أرصفة تحميل وباب للشاحنات على الشارع الشمالي عرضه 4.5 متر.', 3, [{'edge': 'W', 'width': 4.5}], [('N', 4.5, 4.5)]),
+                ('بابان للشاحنات بعرض 5 م، بدون أرصفة.', 0, [{'edge': 'N', 'width': 5}], [('N', 5, 4.5)] * 2),
+                ('باب شاحنات واحد، بدون أرصفة.', 0, [{'edge': 'N', 'width': 5}, {'edge': 'W', 'width': 5}], [('N', 5, 4.5)]),
+                ('بابان للشاحنات واحد من الشمال وواحد من الغرب، بدون أرصفة.', 0, [{'edge': 'N'}], [('N', 3.7, 4.5), ('W', 3.7, 4.5)]),
+                ('باب للشاحنات 4 × 4 م، بدون أرصفة.', 0, None, [('N', 4, 4)])):
+            with self.subTest(words=words, said=said):
+                _, notes, view, plan = self.hall(words, docks, said)
+                self.assertEqual([(d['edge'], d['width'], d['height']) for r in plan['floors']['ground']['rooms']
+                                  for d in r.get('doors') or [] if d.get('kind') == 'roller'], drawn)
+                self.assertEqual([a for a in notes if a.startswith('تنبيه')], [])
+                self.assertEqual(WP.dock_doors(plan), docks)
+                self.assertTrue(approvable(view), why(view))
+
+    def test_what_the_walls_do_not_take_is_told_with_what_is_drawn(self):
+        for words, docks, told in (
+                ('باب رول للشاحنات 4×5 م، بدون أرصفة.', 0,          # the walls are 5 m high
+                 'تنبيه: طلبت «باب رول للشاحنات 4×5 م»، والمرسوم باب بعرض 4 م وارتفاع 4.5 م. ارفع جدار الدور أو عدّل الطلب.'),
+                ('فيه 9 أرصفة تحميل وباب شاحنات من الشمال بعرض 12 م.', 9,
+                 'تنبيه: طلبت «باب شاحنات من الشمال بعرض 12 م»، والمرسوم باب بعرض 12 م على الواجهة الجنوبية. وسّع الواجهة أو عدّل الطلب.')):
+            with self.subTest(words=words):
+                self.assertEqual([a for a in self.hall(words, docks)[1] if a.startswith('تنبيه')], [told])
 
     def test_the_planner_may_state_truck_doors_on_any_zone(self):
         """Beside docks, on the store's own wall, the width as the planner states it."""

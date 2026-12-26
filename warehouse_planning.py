@@ -322,12 +322,12 @@ def _door_height(height, room, building):
     return min(height, round(own * 0.9, 2)) if _num(own) and own > 0 else height
 
 
-def _truck_door(room, rooms, site, edge, width, street):
+def _truck_door(room, rooms, site, edge, width, street, only=EDGES):
     """(side, (lo, hi)): the outside stretch of ``room``'s wall a truck door ``width`` wide goes
     on, on ``edge`` when that side takes it; else where a truck has its own length to stand in,
-    then towards the street. None where no outside wall is free for it."""
+    then towards the street. None where no outside wall on the sides ``only`` is free for it."""
     best = None
-    for side in EDGES:
+    for side in only:
         for lo, hi in _outside_runs(room, rooms, side):
             free = max((b - a for a, b in _free(lo, hi, _taken(room, side), 1.0)), default=0.0)
             if free < width + 0.2 - 1e-9:
@@ -339,75 +339,90 @@ def _truck_door(room, rooms, site, edge, width, street):
     return best and best[1:]
 
 
-# «باب شاحنات أرضي بعرض 5 م»، «بابان للشاحنات»: a door for trucks and the width said with it; the
-# doors of a dock are counted by brief_docks. Until the brief's reader keeps a row for it, this is
-# what tells the customer that his door was left out or drawn at another width.
-_TRUCK_DOOR_SAID = re.compile(
-    r'(?<!\w)[وب]?(?P<door>(?:ال)?(?:ابوابا?|باب(?P<two>ان|ين)?ا?)(?!\w)(?:\s+(?!عن\s|\S*(?:رصيف|ارصف|تحميل))[^\s\d،,.؛:]+){0,2}?'
-    r'\s+(?:لل|ال|ل)?شاحن\w*)(?:(?:\s+(?!\S*ارتفاع)[^\s\d،,.؛:]+){0,3}?\s+(?P<w>\d+(?:\.\d+)?)\s*'
-    r'(?:[×xX*]\s*\d+(?:\.\d+)?(?:\s*م(?!\w))?|م(?!\w)|متر))?')
-
-
-def truck_door_said(brief):
-    """(his words, the width in metres or None, how many) of the door for trucks ``brief`` asks
-    for, False where it asks for none («بدون باب شاحنات»), None where it says nothing of one."""
-    from acs_brief_check import _Reader
-    said, refused = _Reader(brief if isinstance(brief, str) else ''), False
-    for m in _TRUCK_DOOR_SAID.finditer(said.low):
-        if said.negated(m.start('door'), m.end('door')):
-            refused = True
-            continue
-        count = _COUNT_BEFORE.search(said.low, max(0, m.start() - 24), m.start())
-        n = count and _count(count.group('n')) or (2 if m.group('two') else 1)
-        start = count.start('n') if count else m.start('door')
-        return said.original(start, m.end()).strip(), float(m.group('w')) if m.group('w') else None, max(1, min(n, 4))
-    return False if refused else None
+def _wanted_doors(said):
+    """One row for each door the customer's words ask for: {'width', 'height', 'sides'}."""
+    rows = []
+    for one in said or []:
+        each = len(one['sides']) == one['many']      # «بابان، واحد من الشمال وواحد من الشرق»: one on each
+        rows += [dict(one, sides=one['sides'][i:i + 1] if each else one['sides']) for i in range(one['many'])]
+    return rows
 
 
 def _truck_doors(out, rooms, site, intents, brief, notes, needed):
-    """The doors a truck drives in by: those the planner read in the brief; else those the brief
-    asks for and the planner left out, or one where the building would have no way in for a truck
-    at all (``needed``, audit 2026-12-25, generator3#4) and the brief does not refuse it. A width
-    no wall takes is drawn at the usual one, and the customer is told what his words got."""
-    street, words = street_side(brief), truck_door_said(brief)
-    said, width, many = words or ('', None, 1)
+    """The doors a truck drives in by: those the customer's own words ask for, at the side, width,
+    height and number they give, in the room the planner chose; those the planner read in the
+    brief beside them; or one where the building would have no way in for a truck at all
+    (``needed``, audit 2026-12-25, generator3#4). A door the brief refuses is not drawn, the
+    planner's either. What no wall takes as said is drawn the nearest way, and he is told."""
+    words = truck_door_said(brief)
+    if words is False:
+        return 0
+    street = street_side(brief)
     by_id = {r.get('id'): r for r in rooms if isinstance(r.get('id'), str)}
-    asked = [([by_id[i['room']]], i['edge'], i['truck_door'] or width or TRUCK_DOOR_W) for i in intents if i['room'] in by_id]
-    named = len(asked)
-    if not asked and (said or needed and words is None):
-        inside = [r for r in by_id.values() if not _open_air_room(r) and _role(r) not in _NOT_A_ROOM]
-        asked = [(sorted(inside, key=lambda r: (_role(r) not in DOCK_ROLES, len(_walls(r)) == 4, -_rect(r)[2] * _rect(r)[3])),
-                  None, width or TRUCK_DOOR_W)] * many
+    inside = [r for r in by_id.values() if not _open_air_room(r) and _role(r) not in _NOT_A_ROOM]
+    inside.sort(key=lambda r: (_role(r) not in DOCK_ROLES, len(_walls(r)) == 4, -_rect(r)[2] * _rect(r)[3]))
+    left = [(by_id[i['room']], i['edge'], i['truck_door']) for i in intents if i['room'] in by_id]
+    named, asked = bool(left), []
+    for want in _wanted_doors(words):
+        sides = want['sides']
+        mine = next((d for d in left if not sides or d[1] in sides), left[0] if left else None)
+        if mine:
+            left.remove(mine)
+        first = [mine[0]] if mine else []
+        asked.append((first + [r for r in inside if r is not (mine and mine[0])] if sides or not mine else first,
+                      mine and mine[1], want['width'] or mine and mine[2], want['height'], sides))
+    if not words or not all(one['exact'] for one in words):
+        asked += [([room], edge, width, None, ()) for room, edge, width in left]
+    if not asked and needed:
+        asked = [(inside, None, None, None, ())]
     drawn, placed = [], {}
-    for choices, edge, wide in asked:
-        door = None
-        for room, w in [(room, w) for w in sorted({wide, min(wide, TRUCK_DOOR_W)}, reverse=True) for room in choices]:
-            found = _truck_door(room, rooms, site, edge, w, street)
-            height = _door_height(TRUCK_DOOR_H, room, out)
+    for choices, edge, wide, high, sides in asked:
+        door, wide = None, max(wide or TRUCK_DOOR_W, VEHICLE_DOOR_MIN_W)
+        for only, w, room in [(only, w, room) for only in ([sides] if sides else []) + [EDGES]
+                              for w in sorted({wide, min(wide, TRUCK_DOOR_W)}, reverse=True) for room in choices]:
+            found = _truck_door(room, rooms, site, edge, w, street, only)
+            height = _door_height(high or TRUCK_DOOR_H, room, out)
             if not isinstance(room.get('doors'), list):
                 room['doors'] = []
             door = found and _door_on(room, found[0], found[1][0], found[1][1], w, {
                 'height': height, 'kind': 'roller', 'name': 'باب شاحنات', 'to': 'outside', 'material': 'metal'}, 1.0)
             if door:
                 break
+        drawn.append(door and (door['width'], height, found[0]))
         if not door:
-            if named:
+            if not words and choices:
                 notes.append('تنبيه: لا يتسع أي جدار خارجي من «%s» لباب شاحنات بعرض %s م، فلم يُرسم.' % (
                     said_name(choices[0]), _fmt(wide)))
             continue
         door['id'] = '%s_truck_%d' % (room['id'], sum(1 for d in room['doors'] if is_vehicle_door(d)))
-        drawn.append(door['width'])
         where = 'باب شاحنات %s × %s م في «%s» على الواجهة %s' % (_fmt(w), _fmt(height), said_name(room), SIDE_AR[found[0]])
         placed[where] = placed.get(where, 0) + 1
     for where, n in placed.items():
         notes.append('افتراض: %s%s%s؛ قيم تخطيطية قابلة للتعديل.' % (
             where, ' (العدد %d)' % n if n > 1 else '',
-            '' if named or said else '، لأن المستودع بلا أرصفة تحميل ولا بد أن تدخله شاحنة'))
-    if said and not named and len(drawn) < many or width and drawn and any(abs(w - width) > 0.05 for w in drawn):
-        notes.append('تنبيه: طلبت «%s»، %s. وسّع الواجهة أو عدّل الطلب.' % (
-            said, 'والمرسوم %s' % ' و'.join('باب بعرض %s م' % _fmt(w) for w in drawn) if drawn else
-            'ولم يُرسم لأن الجدران الخارجية لا تتسع له بجانب ما عليها من أبواب'))
-    return len(drawn)
+            '' if named or words else '، لأن المستودع بلا أرصفة تحميل ولا بد أن تدخله شاحنة'))
+    at = 0
+    for one in words or []:
+        _truck_doors_told(one, _wanted_doors([one]), drawn[at:at + one['many']], notes)
+        at += one['many']
+    return sum(1 for d in drawn if d)
+
+
+def _truck_doors_told(one, wanted, drawn, notes):
+    """The note of the doors of one statement of the customer's drawn otherwise than he said: a
+    width, a height, a side, or a door missing. ``drawn``: [(width, height, side) or None]."""
+    got = [d for d in drawn if d]
+    pairs = [(w, d) for w, d in zip(wanted, drawn) if d]
+    low = any(w['height'] and abs(w['height'] - d[1]) > 0.05 for w, d in pairs)
+    off = len(got) < len(wanted) or any(w['width'] and abs(w['width'] - d[0]) > 0.05 or w['sides'] and d[2] not in w['sides']
+                                        for w, d in pairs)
+    if not low and not off:
+        return
+    what = 'ولم يُرسم لأن الجدران الخارجية لا تتسع له بجانب ما عليها من أبواب' if not got else 'والمرسوم ' + ' و'.join(
+        'باب بعرض %s م%s%s' % (_fmt(w), ' وارتفاع %s م' % _fmt(h) if one['height'] else '',
+                               ' على الواجهة %s' % SIDE_AR[side] if one['sides'] else '') for w, h, side in got)
+    notes.append('تنبيه: طلبت «%s»، %s. %s أو عدّل الطلب.' % (
+        one['said'], what, ' و'.join(['وسّع الواجهة'] * off + ['ارفع جدار الدور'] * low)))
 
 
 def layout_docks(building, requirements, intents, brief=None):
@@ -2341,6 +2356,100 @@ def _count(word):
     word = word.strip()
     word = word[2:] if word.startswith('ال') and word[2:] in _AR_NUMBERS else word
     return int(word) if word.isdigit() else _AR_NUMBERS.get(word, _EN_NUMBERS.get(word))
+
+
+# ------------------------------------------- the brief's door for trucks ----
+# «باب شاحنات أرضي بعرض 5 م»، «بابان للشاحنات»: a door a truck drives in by; the doors of a dock
+# are brief_docks'. What is said of it stands in its own clause (_door_said) or just before it
+# («من الشرق باب شاحنات»). Until the brief's reader keeps a row for it, this is what tells the
+# customer that his door was drawn otherwise than he said.
+_DOOR_N = r'(?P<%s>\d+(?:\.\d+)?|(?:' + _AR_WORD + r')(?!\w))'
+_DOOR_UNIT = r'\s*(?:(?P<%s>سم)|(?:م|متر|مترا|امتار)(?![\w²2])(?P<%s>\s+ونصف)?)'
+_TRUCK_DOOR_SAID = re.compile(
+    r'(?<!\w)[وب]?(?P<door>(?:ال)?(?:ابوابا?|باب(?P<two>ان|ين)?ا?)(?!\w)'
+    r'(?P<in>(?:\s+(?!عن\s|\S*(?:رصيف|ارصف|تحميل|باب|ابواب))[^\s،,؛:]+){0,4}?)\s+(?:لل|ال|ل)?شاحن\w*)')
+_DOOR_SIZES = (
+    re.compile(_DOOR_N % 'w' + r'\s*(?:م|متر|مترا|امتار)?\s*(?:[×xX*]|في)\s*' + _DOOR_N % 'h' + r'(?:%s)?' % (_DOOR_UNIT % ('cm', 'half'))),
+    re.compile(r'عرض\w*(?:\s+الباب)?\s*[:=]?\s*' + _DOOR_N % 'w' + r'(?:%s)?' % (_DOOR_UNIT % ('cm', 'half'))),
+    re.compile(_DOOR_N % 'w' + _DOOR_UNIT % ('cm', 'half') + r'\s+عرض'),
+    re.compile(r'(?:ارتفاع|علو)\w*(?:\s+الباب)?\s*[:=]?\s*' + _DOOR_N % 'h' + r'(?:%s)?' % (_DOOR_UNIT % ('cm', 'half'))),
+    re.compile(_DOOR_N % 'h' + _DOOR_UNIT % ('cm', 'half') + r'\s+(?:ارتفاع|علو)'))
+_DOOR_PLAIN = re.compile(r'(?<![\d.×xX*])(?<!بعد )(?<!مسافه )' + _DOOR_N % 'w' + _DOOR_UNIT % ('cm', 'half') + r'(?!\s+(?:عن|من)\s)')
+# The clause ends with the sentence, at a new item («ومكتب»، «، غرفة حارس») or at a room's or the
+# yard's name; a «و» or a comma that goes on with the door's own size or side does not end it.
+_DOOR_ON = (r'(?:(?:(?:ب|وب|و)?(?:ال)?(?:عرض|ارتفاع|علو|مقاس|قياس|ابعاد)|(?:من|علي|في|جهه|ناحيه)\s+(?:ال)?(?:جهه|واجهه|ناحيه|شارع|شمال|جنوب|'
+            r'شرق|غرب|خلف|امام|جانب)|يكون|يفتح|يطل)|(?:ال)?(?:واحد|ثاني|اخر|نصف)(?!\w)|ل?كل\s+(?:باب|منها|واحد)|\s*\d+(?:\.\d+)?\s*(?:م|متر)(?!\w))')
+_DOOR_ENDS = re.compile(r'[\n؛]|\.(?!\d)|\s*[،,](?!\s*و?\s*%s)|\sو(?!%s|اجه|احد|اسع|سط)' % (_DOOR_ON, _DOOR_ON)
+                        + r'|\s(?:ل|لل|في\s+|ب|بال)?(?:ال)?(?:غرف|صال|مكتب|مكاتب|رصيف|ارصف|ارض(?!ي)|ساح|موقف|مواقف|سور|مبني|ممر|رف|رفوف)\w*')
+_DOOR_AT = re.compile(r'\s(?:علي|من|في|نحو|لل|ل)\s*(?:جهه\s+)?(?:ال)?(?P<street>شارع)|(?:ال(?=امام|خلف|جانب)|(?=(?:امام|خلف|جانب)ي))'
+                      r'(?:(?P<front>امام)|(?P<back>خلف)|(?P<beside>جانب))(?:ي|يه)?(?!\w)')
+STREET_WIDTH_MIN = 10.0     # «على شارع شمالي عرض 20 م»: a width this large after «شارع» is the street's
+
+
+def _door_said(t, start, end, inner):
+    """({'w', 'h', 'sides'}, where it ends): what the folded text ``t`` says of the truck door
+    whose words stand at [start, end); ``inner``: the words between «باب» and «شاحنات» («باب
+    بعرض 5 م للشاحنات»)."""
+    from acs_brief_check import _AT_SIDE, _SIDE_KEY
+    metres = lambda n, m: ((float(n) if n[0].isdigit() else _AR_NUMBERS[n]) + (0.5 if m.group('half') else 0)) / (100 if m.group('cm') else 1)
+    out, last, stop = {}, end, _DOOR_ENDS.search(t, end)
+    tail = t[end:stop.start() if stop else len(t)]
+    for text, base in ((tail, end), (inner, None)):
+        street = text.find('شارع')
+        for pattern in _DOOR_SIZES + (_DOOR_PLAIN,):
+            m = None if pattern is _DOOR_PLAIN and out else pattern.search(text)
+            got = {k: metres(m.group(k), m) for k in 'wh' if k in pattern.groupindex} if m else {}
+            if not got or 0 <= street < m.start() and got.get('w', 0) >= STREET_WIDTH_MIN:
+                continue
+            for k, v in got.items():
+                out.setdefault(k, v)
+            last = max(last, base + m.end()) if base is not None else last
+    named = list(re.finditer(_AT_SIDE + r'|\s(?:ال)?(?P<face>شمال|شرق|جنوب|غرب)(?:ي|يه)(?!\w)', tail))
+    before = re.search(_AT_SIDE + r'(?:\s+(?:يوجد|فيه|نريد|اريد|نبي|ابي|ابغي|نبغي))?\s*:?\s*$', t[max(0, start - 40):start])
+    if named:
+        out['sides'], last = tuple(dict.fromkeys(_SIDE_KEY[m.group('side') or m.group('face')] for m in named)), max(last, end + named[-1].end())
+    elif before:
+        out['sides'] = (_SIDE_KEY[before.group('side')],)
+    else:
+        way, front = _DOOR_AT.search(tail), street_side(t)
+        if way and front:
+            out['sides'] = (_OPPOSITE[front],) if way.group('back') else ('E', 'W') if way.group('beside') and front in 'NS' else \
+                ('N', 'S') if way.group('beside') else (front,)
+            last = max(last, end + way.end())
+    return out, last
+
+
+def truck_door_said(brief):
+    """[{'said', 'width', 'height', 'sides', 'many', 'exact'}]: each door for trucks ``brief`` asks
+    for, in his words, with the clear size in metres, the façades and the number it gives (None
+    and () where it gives none; ``exact``: the number is said), False where it asks for none
+    («بدون باب شاحنات»), None where it says nothing of one."""
+    from acs_brief_check import _Reader
+    said, refused, out = _Reader(brief if isinstance(brief, str) else ''), False, []
+    t = said.low
+    for m in _TRUCK_DOOR_SAID.finditer(t):
+        got, end = _door_said(t, m.start(), m.end(), m.group('in'))
+        if said.negated(m.start('door'), m.end('door')):
+            refused = refused or not got.get('sides')       # «بدون باب شاحنات من الشمال» refuses that side alone
+            continue
+        count = _COUNT_BEFORE.search(t, max(0, m.start() - 24), m.start())
+        n = count and _count(count.group('n')) or (2 if m.group('two') else 1)
+        one = {'said': said.original(count.start('n') if count else m.start('door'), end).strip(), 'width': got.get('w'),
+               'height': got.get('h'), 'sides': got.get('sides') or (), 'many': max(1, min(n, 4)),
+               'exact': bool(count or m.group('two') or re.match(r'\s+واحد(?!\w)', t[m.end():]))}
+        first = out[-1] if out else None
+        other = first and not t.startswith('ال', m.start('door')) and (
+            re.match(r'\s+(?:اخر|ثاني)', t[m.end():]) or any(one[k] and first[k] and one[k] != first[k] for k in ('width', 'sides')))
+        if first is None or other:
+            out.append(one)
+            continue
+        # «وفيه باب شاحنات. باب الشاحنات من الشرق»: the same door, and more said of it.
+        more = [k for k in ('width', 'height', 'sides') if one[k] and not first[k]]
+        if more:
+            first['said'] = '%s» و«%s' % (first['said'], one['said']) if any(first[k] for k in ('width', 'height', 'sides')) or first['exact'] \
+                else one['said']
+            first.update({k: one[k] for k in more})
+    return out or (False if refused else None)
 
 
 def _use_of(word):
