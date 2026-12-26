@@ -62,7 +62,7 @@ export const TYPE_ISSUE_NAMES={
   SCHOOL_MIXED_GENDER:'مدرسة لم يُحدد أنها للبنين أو للبنات',SCHOOL_NO_STAFF_TOILET:'لا دورة مياه للمعلمين',SCHOOL_NO_WAITING_ROOM:'لا غرفة انتظار لأولياء الأمور',
   SCHOOL_PRIVACY_WINDOW:'نافذة فصل منخفضة على الشارع',SCHOOL_YARD_SMALL:'فناء المدرسة صغير',SERVING_PATH_THROUGH_MAJLIS:'طريق التقديم إلى المقلط يمر بالمجلس',
   SINGLE_BATHROOM:'حمامات أقل من غرف النوم',
-  UNASKED_BASEMENT:'قبو لم يُطلب',UNASKED_STOREY:'دور لم يُطلب',WOMEN_MAJLIS_NO_WC:'مجلس النساء بلا دورة مياه خاصة',
+  UNASKED_BASEMENT:'قبو لم يُطلب',UNASKED_STOREY:'دور زائد على ما كتبته',WOMEN_MAJLIS_NO_WC:'مجلس النساء بلا دورة مياه خاصة',
 };
 // A warehouse's, factory's or cold store's notes (warehouse_planning.py): those that can stop an
 // approval first. 26 Dec 2026: each read «ملاحظة تحتاج المراجعة». Held by test_named_refusals.py.

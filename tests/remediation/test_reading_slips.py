@@ -182,7 +182,7 @@ class StoreysNamedApart(unittest.TestCase):
         """«عمارة 3 أدوار فوق شقق وتحت محلات» is three storeys. No rule of words tells it from three
         storeys over the shops, so none is added to a count (tried and taken back on 26 Dec 2026)."""
         cases = json.loads((Path(__file__).parent / "fixtures/brief_check/storeys_over.json").read_text(encoding="utf-8"))
-        for brief, n, _ in cases["silent"] + cases["told"]:
+        for brief, n, *_ in cases["briefs"]:
             self.assertEqual([r["expected"] for r in rows(brief, "level_count")], [n] if n else [], brief)
 
 

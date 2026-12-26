@@ -48,8 +48,7 @@ Blocking:
   dwelling has another way in: one front door for all is never judged.
 - UNASKED_BASEMENT, UNASKED_STOREY (only when ``brief`` is given): a basement,
   or a storey above the count the brief states, a mezzanine or a roof annex,
-  that the brief does not ask for. Where his words can also mean one storey more («محلات وفوقها
-  3 أدوار شقق»), that one is not called unasked (perhaps_more). A basement is a level below grade (a
+  that the brief does not ask for. A basement is a level below grade (a
   negative index, an elevation of acs_storey_names.BELOW_GRADE_M or lower, kind "basement", an
   id B1, B2 ... or a name with «قبو»); the brief asks for one with «قبو», «سرداب», «بدروم», basement or
   cellar, not negated («بدون قبو», «ما طلبت قبو», "no basement"). A roof (kind
@@ -57,6 +56,7 @@ Blocking:
   to live in stand on it, as a roof annex. The storey count is the one the
   brief states («٣ أدوار» is the ground, first and second floors; «أرضي +
   دورين» is three; G+2 is three); none is checked when it states none or two.
+  One storey more than the count is told with both meanings of his number.
 
 Advisory:
 - BEDROOM_WALL_MAJLIS: a bedroom shares a wall with the majlis.
@@ -331,29 +331,27 @@ def _count(word):
     return int(word) if word.isdigit() else _COUNT_WORDS.get(word)
 
 
-def _storey_counts(brief):
-    """(text, [(from, to, storeys)]): the storey counts the brief states, in its folded text; one that
-    counts the ground floor by its name («أرضي + دورين») is blanked there."""
-    text, found = _norm(brief), []
-    for m in _GROUND_PLUS.finditer(text):
-        n = _count(m.group(1)) if m.group(1) else 2 if m.group(2) else 1
-        if n:
-            found.append((m.start(), m.end(), n + 1))
-        text = text[:m.start()] + ' ' * (m.end() - m.start()) + text[m.end():]
-    for pattern, value in _STOREY_SAID:
-        for m in pattern.finditer(text):
-            n = int(m.group(1)) + 1 if value == 'g+' else value if value is not None else _count(m.group(1))
-            if n:
-                found.append((m.start(), m.end(), n))
-    return text, found
-
-
 def stated_storeys(brief):
     """The storey count above ground the brief states («٣ أدوار» is three: the
     ground, the first and the second; «أرضي + دورين» is three), or None when it
     states none, two different ones, or names a storey above its count."""
-    text, counts = _storey_counts(brief)
-    found = {n for _, _, n in counts}
+    text = _norm(brief)
+    found = set()
+    for m in _GROUND_PLUS.finditer(text):
+        n = _count(m.group(1)) if m.group(1) else 2 if m.group(2) else 1
+        if n:
+            found.add(n + 1)
+        text = text[:m.start()] + ' ' * (m.end() - m.start()) + text[m.end():]
+    for pattern, value in _STOREY_SAID:
+        for m in pattern.finditer(text):
+            if value == 'g+':
+                found.add(int(m.group(1)) + 1)
+            elif value is not None:
+                found.add(value)
+            else:
+                n = _count(m.group(1))
+                if n:
+                    found.add(n)
     if len(found) != 1:
         return None
     stated = found.pop()
@@ -362,59 +360,6 @@ def stated_storeys(brief):
     import acs_brief_check as BC
     named = [_ORDINALS[m.group(1)] for m in _ORDINAL.finditer(text) if not BC.said_state(text, m.start(), m.end())]
     return None if named and max(named) + 1 > stated else stated
-
-
-# What a brief says of a storey apart from the ones it counts (perhaps_more): the ground storey, a use
-# that fills a storey under others, and how the two stand (above, below, repeated, then, the rest).
-_OVER = r'(?:فوق|تحت|اسفل|اعلا|بعد|يعلو|تعلو|علي)(?:ه|ها|هم|نا)'
-_GROUND = re.compile(_B + r'(?:[وبف]?(?:ال|لل?)?(?:دور|طابق)\s+(?:ال)?|[وبف]?(?:ال|لل))ارضي' + _E + r'|\bground\s+(?:floor|storey|story)\b')
-_LAND = re.compile(_B + r'و?ارضي' + _E)                    # «أرضي محلات وفوقه 3 أدوار», or his land
-_PARKING = re.compile(_B + r'[وبف]?(?:ال|لل?)?(?:مواقف|موقف|كراج(?:ات)?|قراج|جراج)(?:ه|نا)?' + _E + r'|\b(?:garages?|parking)\b')
-_SHOPS = re.compile(_B + r'[وبف]?(?:ال|لل?)?(?:محل(?:ات|ين|ان)?|معرض(?:ين|ان)?|معارض|دكان(?:ين)?|دكاكين|متجر|متاجر|سوبرماركت|بقاله|'
-                    r'تجاري(?:ه)?|مكتب(?:ين)?|مكاتب|مطعم|مطاعم|مقهي|كافيه|صيدليه|عياده|عيادات|ورشه|ورش|مستودع(?:ات)?|بنك|مسجد|مصلي|'
-                    r'قاعه|قاعات|حضانه|روضه|نادي|بهو|استقبال|خدمات)(?:ي|ه|ها|نا)?' + _E
-                    + r'|\b(?:shops?|offices?|showrooms?|restaurants?|retail)\b')
-_STANDS = re.compile(_B + r'و?(?:من\s+|في\s+)?(?:ال|بال)?(?:' + _OVER + r'|فوق|تحت|اسفل|اعلي|عليا|سفلي|متكرر(?:ه|ات)?|ثم|باقي)' + _E
-                     + r'|\b(?:above|over|below|under)\b')
-_JOINED = re.compile(r'(?:(?<!\w)و(?:(?:ال)?(?:شقق|سكن)\s+)?|\+|(?<!\w)زائد|\band)\s*$')
-_OVER_IT = re.compile(_B + r'و?(?:من\s+)?فوق(?:ه|ها|هم)\s*$')
-_UNDER_ALL = re.compile(_B + r'و?(?:ال)?(?:ارض|قبو|بدروم|بدرون|سرداب)' + _E)
-_FILLED = re.compile(r'\s*(?:متكرره\s+)?(?:لل?|ال)?(?:شقق|سكن|سكني|سكنيه|مكاتب|عيادات|اداريه?)' + _E)      # «3 أدوار شقق ومحلات»
-_AND_A_STOREY = re.compile(r'\s*(?:(?:غير|عدا|ماعدا|بخلاف)\s+(?:ال)?(?:دور|طابق|ارضي|محلات|معارض|مواقف)|(?:و|(?:بدون|زائد|\+)\s*(?:ال)?)(?:(?:دور|طابق)\s+)?ارضي|'
-                          r'و(?:دور|طابق)|ونصف?(?!\s+(?:حمام|ملحق))|زياده|وفوق(?:ه|ها)(?!\s+(?:ال)?(?:سطح|ملحق|روف)))' + _E)
-_ADDED = re.compile(_B + r'(?:(?:بيت|عماره|مبني|دور)\s+قائمه?|(?:اضيف|نضيف|تعليه)\s+(?:دور|طابق))' + _E)
-_AND_COUNT = re.compile(r'(?<!\w)و' + _COUNT_AR + _E)          # «دورين محلات و3 أدوار سكنية»
-_STOP = re.compile(r'[؛;!?؟\n]|\.(?!\d)')
-
-
-def perhaps_more(brief):
-    """How many storeys more than stated_storeys the brief may ask for. Where the sentence of a count also
-    speaks of a ground storey, shops, a garage or the like apart from it («محلات في الدور الأرضي وفوقها
-    3 أدوار شقق»), the count can be the whole building's or the storeys over that one: no new count is read,
-    and one storey over it is not called unasked, for he may have asked for it (26 Dec 2026: «احذفه»)."""
-    import acs_brief_check as BC
-    said = lambda pattern, words: any(not BC.said_state(words, *m.span()) for m in pattern.finditer(words))
-    text, counts = _storey_counts(brief)
-    more = 0
-    for start, end, _ in counts:
-        if not text[start:end].strip():
-            continue                                       # «أرضي + دورين»: the ground is counted
-        # Read near the count: his sentence, and what stands below may be named in the one before it.
-        cut = max(0, start - 200)
-        near, at, to = text[cut:end + 120], start - cut, end - cut
-        before, after = _STOP.split(near[:at])[-1], _STOP.split(near[to:])[0]
-        joined = _JOINED.search(before + ('و' if near[at] == 'و' else ''))
-        stands = joined or _STANDS.search(before) or _STANDS.search(after)
-        filled = _FILLED.match(after)
-        rest = near[:to] + near[to + filled.end():] if filled else near
-        apart = (stands and (_GROUND.search(near) or _LAND.search(near) or said(_PARKING, near) or said(_SHOPS, rest))
-                 or filled and said(_SHOPS, rest) or _ADDED.search(near)
-                 # Whatever he named, the storeys are over it: «صالون وفوقه دورين», «سكن الوالد تحت ودورين فوق».
-                 or (_OVER_IT.search(before) or joined and _STANDS.search(before)) and not _UNDER_ALL.search(before))
-        more = max(more, bool(apart or _AND_A_STOREY.match(near, to)) + bool(BC._ONE_MORE.match(near, to)))
-    # A second count beside the first, unless it is a part of it («4 أدوار: محلات و3 أدوار شقق»).
-    second = [_count(m.group(1)) or 0 for m in _AND_COUNT.finditer(text)]
-    return max([more] + [n for n in second if n >= max([c for _, _, c in counts], default=0)])
 
 
 def asks_for(brief, pattern):
@@ -525,13 +470,25 @@ def storey_findings(building, brief):
         unasked('UNASKED_STOREY', by_kind['roof_annex'], 'annex', 'ملحق علوي', kind='roof_annex')
     stated = stated_storeys(brief)
     above = sorted(by_kind['storey'], key=lambda l: l['index'] if type(l.get('index')) is int else 0)
-    asked = stated + perhaps_more(brief) if stated and len(above) > stated else len(above)
-    if len(above) > asked:
-        finding('UNASKED_STOREY', above[asked:],
+    if stated and len(above) > stated:
+        finding('UNASKED_STOREY', above[stated:],
                 'رُسم في التصميم %s فوق الأرض، وكتبتَ في وصفك %s؛ الدور الزائد (%%s) لم تطلبه. احذفه من التصميم، '
                 'أو اكتب في الوصف عدد الأدوار الذي تريده.' % (_floors_ar(len(above)), _floors_ar(stated, True)),
                 'رُسم %s فوق الأرض والوصف يذكر %s؛ الدور الزائد (%%s) لم يطلبه المالك.%s'
                 % (_floors_ar(len(above)), _floors_ar(stated, True), decision), kind='extra', stated=stated, drawn=len(above))
+        if len(above) == stated + 1:
+            # «محلات وفوقها 3 أدوار» counts the storeys over the ground floor, «عمارة 3 أدوار» the whole building.
+            # No list of words tells the two apart: read one way, he was told to delete a storey he asked for; read
+            # the other, one he never asked for went untold (26 Dec 2026). So one more is told with both meanings.
+            from acs_storey_names import storey_name
+            drawn, wrote = _floors_ar(len(above)), _floors_ar(stated, True)
+            out[-1].update(
+                ar='رُسم في التصميم %s فوق الأرض، وكتبتَ في وصفك %s. إن قصدتَ %s فوق الدور الأرضي فالتصميم كما طلبت. '
+                   'وإن كان العدد للمبنى كله فالدور الزائد (%s) لم تطلبه: احذفه من التصميم، أو اكتب في الوصف عدد '
+                   'الأدوار الذي تريده.' % (drawn, wrote, wrote, storey_name(above[stated], levels)),
+                designer='رُسم %s فوق الأرض والوصف يذكر %s. إن كان يعدّ الأدوار فوق الدور الأرضي فالتصميم كما طُلب، فاذكر '
+                         'ذلك في افتراضات التصميم؛ وإن كان العدد للمبنى كله فالدور الزائد (%s) لم يطلبه المالك.%s'
+                         % (drawn, wrote, out[-1]['levels'][0], decision))
     return out
 
 

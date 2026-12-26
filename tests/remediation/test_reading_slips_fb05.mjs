@@ -89,7 +89,7 @@ check('D1-11: a lab or a store in a school or a health brief is no factory or wa
 
 check('a count is read as he said it beside a storey named apart (the page; the server in test_reading_slips.py)', () => {
   const cases = JSON.parse(fs.readFileSync(new URL('./fixtures/brief_check/storeys_over.json', import.meta.url), 'utf8'));
-  for (const [brief, , n] of [...cases.silent, ...cases.told])
+  for (const [brief, , n] of cases.briefs)
     assert.deepEqual(analyzeBrief(brief).candidates.filter(c => c.metric === 'level_count').map(c => c.expected), n ? [n] : [], brief);
 });
 
