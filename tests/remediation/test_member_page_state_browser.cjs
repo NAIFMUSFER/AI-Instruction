@@ -303,6 +303,66 @@ async function notesStayWithTheirVersion(K){
  assert.deepEqual(context.errors,[]);
 }
 
+// member_journey#2 and the checker's «the description changed» said when it did not: step 1 says
+// that a run does not take what is changed now, and the end says it only when he changed something.
+async function runTakesTheWordsOfItsStart(K){
+ const context=await K.device({studio:false}),page=await context.newPage();
+ const step1=()=>page.locator('[data-step="1"]').click(),line=()=>page.locator('#cwBriefRunning');
+ await K.signIn(page);await K.project(page,'تصميم وأنا أكتب');
+ assert.equal(await line().isVisible(),false,'nothing runs yet');
+ await type(page,{cwVillaMaid:'yes'});await K.design(page,BRIEF);await K.running(page);await step1();
+ assert.match(await line().innerText(),/بوصفك كما كان عند البدء.*لا يدخل فيه.*محفوظًا/,'said beside the description');
+ await K.shot(page,'run-words');
+ // a word typed and taken back is no change, and a page opened again still knows it
+ await page.locator('#cwBrief').fill(BRIEF+' مع مسبح.');await page.reload();await K.running(page);await step1();
+ await page.locator('#cwBrief').fill(BRIEF);
+ await K.op('finish');await K.says(page,'اكتمل التصميم الكامل');
+ assert.ok(!/غيّرت الوصف/.test(await K.status(page)),'the same words: '+await K.status(page));
+ await step1();assert.equal(await line().isVisible(),false);assert.equal(await page.locator('#cwBrief').inputValue(),BRIEF);
+ // typed after the start: said at the end and kept
+ await K.design(page);await K.running(page);await step1();await page.locator('#cwBrief').fill(BRIEF+' مع مسبح.');
+ await K.op('finish');await K.says(page,'غيّرت الوصف أو الخانات أثناء العمل');
+ await step1();assert.match(await line().innerText(),/ليس في النسخة الجديدة/);assert.equal(await page.locator('#cwBrief').inputValue(),BRIEF+' مع مسبح.','his later words wait for the next design');
+ await K.shot(page,'run-words-changed');
+ // on another device an older draft gives way to the words of the version the run made, and that is said
+ const there=await (await K.device({studio:false})).newPage();await K.signIn(there);await K.idle(there);
+ await there.locator('[data-step="1"]').click();await there.locator('#cwBrief').fill('استراحة صغيرة قديمة.');
+ await K.design(page);await K.running(page);
+ await there.reload();await K.running(there);await K.op('finish');await K.says(there,'بدأ هذا التصميم من جهاز آخر');
+ assert.ok(!/غيّرت الوصف/.test(await K.status(there)),await K.status(there));
+ assert.equal(await there.locator('#cwBrief').inputValue(),BRIEF+' مع مسبح.','the words of the version');
+ assert.equal((await boxes(there)).cwVillaMaid,'yes','with its boxes');
+ assert.deepEqual(context.errors,[]);
+}
+
+const refusal=(code,message)=>({status:409,body:{ok:false,error:{code,message}}});
+// A finished design of his own, on its step 3 (the studio's files left out).
+const reviewed=async(K,page,name)=>{
+ await K.signIn(page);await K.project(page,name);await K.design(page,BRIEF);await K.running(page);
+ await K.op('finish');await K.says(page,'اكتمل التصميم الكامل');await K.idle(page);await page.locator('[data-step="3"]').click();
+};
+
+// page_ui2#3: the reason stood a quarter of a second, then «الأقفال المحفوظة…» took its place.
+async function aRefusedLockKeepsItsReason(K){
+ const why='القفل لم يُحفظ: وصل تعديل أحدث لهذا المشروع. افتح آخر نسخة ثم أعد القفل.';let refused=true;
+ const context=await K.device({studio:false,before:async action=>refused&&action==='replace_semantic_locks'?refusal('STALE_REVISION',why):null}),page=await context.newPage();
+ await reviewed(K,page,'قفل باب');
+ await page.evaluate(()=>{for(let n=document.querySelector('#cwSemanticLocks');n;n=n.parentElement)if(n.tagName==='DETAILS')n.open=true;});
+ const ready=()=>page.waitForFunction(()=>{const b=document.querySelector('#cwSemanticLockToggle');return b&&!b.disabled;},null,{timeout:60000});
+ const said=()=>page.locator('#cwSemanticLockStatus').innerText();
+ await ready();const usual=await said();assert.match(usual,/^الأقفال المحفوظة/);
+ await page.locator('#cwSemanticLockToggle').click();
+ await page.waitForFunction(why=>document.querySelector('#cwSemanticLockStatus').textContent===why,why);
+ await delay(2500);assert.equal(await said(),why,'the reason is still there when he looks');
+ assert.equal(await page.locator('#cwSemanticLockStatus').getAttribute('role'),'alert');
+ await page.locator('#cwSemanticLockStatus').scrollIntoViewIfNeeded();await K.shot(page,'lock-refused');
+ // another element is another question
+ await page.locator('#cwSemanticLockTarget').selectOption({index:1});assert.equal(await said(),usual);
+ refused=false;await ready();await page.locator('#cwSemanticLockToggle').click();
+ await page.waitForFunction(()=>/الأقفال المحفوظة في النسخة الحالية: 1\./.test(document.querySelector('#cwSemanticLockStatus').textContent),null,{timeout:60000});
+ assert.deepEqual(context.errors,[]);
+}
+
 cases('MEMBER PAGE STATE BROWSER',9160,[
  ['question-studio','a design that ends while a question is open leaves the page usable, and the answer unsent is kept',K=>questionOpenWhenTheDesignEnds(K,true)],
  ['question-steps','the same where the 3D studio cannot run and the page stays on its steps',K=>questionOpenWhenTheDesignEnds(K,false)],
@@ -314,6 +374,8 @@ cases('MEMBER PAGE STATE BROWSER',9160,[
  ['land-clash','a box of the land that contradicts the words is asked about before either way on starts',theLandsBoxesAreComparedWithTheWords],
  ['second-device','every box of step 1 comes back with the version on another device',theBoxesComeBackOnAnotherDevice],
  ['plan-file','a corrected plan file is the one read, and the page names the file and its floor before he pays',theCorrectedPlanIsTheOneRead],
+ ['run-words','step 1 says a run takes the words of its start, and a change is said only when there is one',runTakesTheWordsOfItsStart],
+ ['locks','a refused lock keeps its reason until he chooses something else',aRefusedLockKeepsItsReason],
  ['notes','a note stays with the version it was written on: the version that carries it out starts without it',notesStayWithTheirVersion],
  ['ready-running','a ready design pressed during a run asks first, and the running design is linked back to',readyDesignDuringARun],
  ['question-session','a session that ends while a question is open leaves the sign-in usable',questionOpenWhenTheSessionEnds],

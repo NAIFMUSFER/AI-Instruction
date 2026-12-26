@@ -29,3 +29,40 @@ export function restoreFields($,ids,saved){
 }
 // The boxes that hold something other than their blank.
 export function typedFields($,ids){return ids.filter(id=>{const node=$(id);return node&&String(held(node)).trim()!==String(blank(node));});}
+
+// Step 1 stays open while a design runs, and nothing said that what is changed there is not in it
+// (audit 25 Dec 2026, member_journey#2). What the run was started with is remembered with the job
+// (one text of every box), so the change is said when there is one, and only then.
+const NOT_WORDS=/^cw(?:Confirmed|StartMode|Floor|Plan|Source)/;
+const RUNNING={
+  design:'يجري الآن تصميم بوصفك كما كان عند البدء. ما تغيّره هنا الآن لا يدخل فيه، ويبقى محفوظًا لتصميم جديد.',
+  read_plan:'تجري الآن قراءة مخططك. ما تغيّره هنا الآن لا يدخل فيها، ويبقى محفوظًا لتصميم جديد.',
+  chat_edit:'يجري الآن تنفيذ تعديلك على المخطط. ما تغيّره هنا الآن لا يدخل فيه، ويبقى محفوظًا لتصميم جديد.',
+};
+const CHANGED='غيّرت الوصف أو الخانات بعد البدء، وما غيّرته ليس في النسخة الجديدة. هو محفوظ هنا: ابدأ تصميمًا جديدًا إن أردته.';
+export const CHANGED_AFTER=' غيّرت الوصف أو الخانات أثناء العمل، وما غيّرته ليس في هذه النسخة؛ هو محفوظ في الخطوة 1 لتصميم جديد.';
+export const OTHER_WORDS=' بدأ هذا التصميم من جهاز آخر، فوضعنا وصفه في الخطوة 1 بدل الوصف الذي كان محفوظًا هنا.';
+export function createRunWords(form,line){
+  let words=null,touched=false,on=false,last=null;
+  const stamp=()=>JSON.stringify([...form.querySelectorAll('input,select,textarea')].filter(n=>n.type!=='file'&&!NOT_WORDS.test(n.id))
+    .map(n=>[n.id,typeof held(n)==='string'?held(n).replace(/\s+/g,' ').trim():held(n)]).filter(([,v])=>v!==''&&v!==false));
+  const say=text=>{line.textContent=text;line.hidden=!text;};
+  for(const kind of ['input','change'])form.addEventListener(kind,()=>{if(on)touched=true;});
+  return {
+    // given: what the job was started with, when this browser started it. Returns what to keep with the job.
+    begin(kind,given=null){on=true;touched=false;last=null;words=typeof given==='string'?given:null;
+      const started=words??stamp();if(words!==null)touched=started!==stamp();
+      words={started,own:typeof given==='string'};say(RUNNING[kind]||RUNNING.design);return started;},
+    // This browser starts the job now: its words are the ones on the page.
+    start(kind){return this.begin(kind,stamp());},
+    // A resumed run goes on with the words of the run before it.
+    resume(kind){const before=last;return this.begin(kind,before??stamp());},
+    // 'changed': he typed here after the start; 'other': the run came from elsewhere, with words this
+    // browser does not hold; 'same': the words here are the version's own.
+    end(done){if(!on)return 'same';on=false;last=words.started;
+      const changed=touched&&stamp()!==words.started;say(done&&changed?CHANGED:'');
+      return changed?'changed':words.own?'same':'other';},
+    // Another project, version or description is in the boxes now.
+    clear(){on=false;last=null;say('');},
+  };
+}

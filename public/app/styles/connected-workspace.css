@@ -777,6 +777,8 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
    when the job is done. connected-workspace.mjs syncRunning sets cw-job-running. */
 #designWorkspace .cw-left-running,#acsPanelMember .cw-left-running{margin:8px 0;padding:8px 12px;border:1px solid var(--cw-line,var(--ui-line));border-radius:10px}
 #cwRunningNote{display:none}
+#designWorkspace .cw-brief-running{margin:0 0 6px;padding:8px 12px;border:1px solid var(--cw-line,var(--ui-line));border-radius:10px;font-size:14px;line-height:1.7}
+#designWorkspace .cw-brief-running[hidden]{display:none}
 #designWorkspace.cw-job-running #cwRunningNote{display:block}
 #designWorkspace.cw-job-running [data-step-panel="2"]>:not(#cwRunningNote){display:none!important}
 #cwReviewEmpty .cw-review-running{display:none}
