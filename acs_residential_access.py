@@ -254,6 +254,14 @@ def _unit_ids(rooms):
             and isinstance(r.get('unit_id'), str) and r['unit_id']}
 
 
+def _type_says(building):
+    """What the building's own type names: APARTMENTS, SINGLE_DWELLING, or None («سكني» names neither)."""
+    from acs_drafting_standards import APARTMENT_TYPE_WORDS, HOUSE_TYPE_WORDS
+    meta = building.get('meta') if isinstance(building.get('meta'), dict) else {}
+    words = set(re.findall(r'[^\W\d_]+', str(meta.get('type') or '').lower()))
+    return APARTMENTS if words & APARTMENT_TYPE_WORDS else SINGLE_DWELLING if words & HOUSE_TYPE_WORDS else None
+
+
 def dwelling_kind(building, brief=None, requirements=None):
     """Return SINGLE_DWELLING for one villa/house, VILLA_WITH_UNITS for a villa with
     flats (its brief names one villa or house and a flat), NON_DWELLING for a
@@ -261,10 +269,11 @@ def dwelling_kind(building, brief=None, requirements=None):
 
     A villa with units is told by its brief alone: its units share floors as a
     building of flats does. Otherwise apartment evidence always wins: two
-    dwellings on one floor, a dwelling on a template repeated over several
-    storeys, an apartment brief, or a confirmed unit count other than one. A
-    single dwelling then needs positive evidence: a villa/house brief, exactly
-    one confirmed unit, or one unit_id spanning every occupied room of the building.
+    dwellings on one floor, a dwelling on a template repeated over several storeys of a
+    building nobody calls a house, a type or a brief that names flats, or a confirmed unit
+    count other than one. A single dwelling then needs positive evidence: a type («villa»)
+    or a brief that names a house, exactly one confirmed unit, or one unit_id in the whole
+    building: the balcony, the garage or the stair left without it belong to that home.
     """
     if brief is None and requirements is None and _dwelling_brief.get() is not None:
         brief, requirements = _dwelling_brief.get()
@@ -277,27 +286,29 @@ def dwelling_kind(building, brief=None, requirements=None):
         return VILLA_WITH_UNITS
     occupied = Counter(l.get('template') for l in levels
                        if isinstance(l, dict) and l.get('kind') != 'roof')
-    house_ids, rooms = set(), []
+    house_ids, repeated = set(), False
     for template, floor in floors.items():
         if template not in occupied or not isinstance(floor, dict) or not isinstance(floor.get('rooms'), list):
             continue
         ids = _unit_ids(floor['rooms'])
-        if len(ids) > 1 or (ids and occupied[template] > 1):
+        if len(ids) > 1:
             return APARTMENTS
         house_ids |= ids
-        rooms += floor['rooms']
+        repeated |= bool(ids) and occupied[template] > 1
+    named = _type_says(building)
+    house = named == SINGLE_DWELLING or said == SINGLE_DWELLING
+    if repeated and not (house and len(house_ids) == 1):
+        return APARTMENTS
     if _other_use(building, said, brief):
         return NON_DWELLING
-    if said == APARTMENTS:
+    if APARTMENTS in (named, said):
         return APARTMENTS
     units = [r.get('expected') for r in requirements or [] if isinstance(r, dict) and r.get('metric') == 'unit_count']
     per_level = [r.get('expected') for r in requirements or [] if isinstance(r, dict) and r.get('metric') == 'unit_count_per_level']
     if (any(type(n) is not int or n != 1 for n in units)
             or (per_level and (not units or any(type(n) is not int or n != 1 for n in per_level)))):
         return APARTMENTS
-    spans_house = (len(house_ids) == 1 and bool(rooms)
-                   and all(isinstance(r, dict) and r.get('unit_id') in house_ids for r in rooms))
-    return SINGLE_DWELLING if said == SINGLE_DWELLING or units or spans_house else APARTMENTS
+    return SINGLE_DWELLING if house or units or len(house_ids) == 1 else APARTMENTS
 
 def scoped(building):
     return any(r.get('unit_id') and r.get('role') in FLAT_BEHIND_ROLES
@@ -363,8 +374,7 @@ def door_run(a,b):
     return out
 
 # A small ground-floor service room the brief opens to a yard (pump and filter
-# room, garden store, pool bathroom) is reached from outside. Habitable rooms
-# never are.
+# room, garden store, pool bathroom) is reached from outside, and is no way into a flat.
 YARD_SERVICE_ROLES={'storage','equipment','utility','pump_room','service','bathroom'}
 YARD_SERVICE_MAX_M2=6.0
 
@@ -609,6 +619,17 @@ def street_room(room,single=False):
 def _behind_business(room,single=False):
     """Its own bathroom, store or pantry, and a restaurant's kitchen under flats: reached through it."""
     return str(room.get('role') or '').lower() in WET_PASS_ROLES|STREET_BEHIND|(set() if single else {'kitchen'})
+
+def by_own_door(by_id,way,area,graph):
+    """The rooms of ``area`` a person comes to by the outside doors of ``way``, whatever their unit_id says: the
+    villa's detached kitchen, garage or gym, an annex entered by its living room, and what is behind them. A
+    bedroom, a driver's room or a bathroom is entered, and lets into its own bathroom or closet, never through to
+    a kitchen or a living room."""
+    role=lambda rid:str(by_id[rid].get('role') or '').lower()
+    private={rid for rid in area if role(rid) in WET_PASS_ROLES|FLAT_BEHIND_ROLES or street_room(by_id[rid],True)}
+    walked=reachable(way-private,area-private,graph)
+    entered={rid for rid in private if rid in way or graph[rid]&walked}
+    return walked|reachable(entered,entered|{rid for rid in area-walked if role(rid) not in OWN_ENTRY_ROLES},graph)
 
 def street_entered(by_id,area,graph,rooms,single=False,by=None):
     """The rooms of ``area`` entered by a street_room's own outside door, and what is behind it;
@@ -1410,6 +1431,8 @@ NO_FLAT_ENTRY_ROLES=WET_PASS_ROLES|FLAT_PASS_ROLES|{
     'kitchenette','pantry','storage','store','laundry','utility','equipment','service','closet','wardrobe','dressing',
     'dressing_room','maid_room','driver_room','terrace','balcony','roof_terrace','pool'}
 FLAT_LIVING_ROLES=OWN_ENTRY_ROLES-FLAT_BEHIND_ROLES-{'kitchen','maid_room','driver_room'}
+# The rooms a family goes to from inside its house: one entered from the yard alone is told (outside_only).
+FAMILY_DAY_ROLES={'kitchen','dining','dining_room','living','living_room','family','family_living','family_room','bedroom','master_bedroom'}
 
 def flat_entrance(rid,own,by_id):
     """Whether a person comes into the flat ``own`` by its room ``rid``."""
@@ -1682,6 +1705,34 @@ def shut_out(building):
                               +'، وهذه المساحة يحيط بها الجدار من كل جهة. '+gate+' من غرفة تلاصقها.'})
     return out[:16]
 
+def outside_only(building):
+    """Advice: a room of the family's day drawn against the house, with a door to the outside and none to the
+    house, so whoever wants the kitchen goes out into the yard. It is reached, and may be meant so."""
+    from acs_storey_names import floor_name,said_name
+    if not residential(building) or dwelling_kind(building)!=SINGLE_DWELLING:return []
+    street=street_level([l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']) or {}
+    rooms=next((rows for template,rows in _rooms_of(building) if template==street.get('template')),[])
+    by_id={r['id']:r for r in rooms if isinstance(r.get('id'),str) and not shaft(r) and not court(r)};graph=defaultdict(set)
+    for a in by_id:
+        for b in by_id:
+            if a<b and _shared_drawn(by_id[a],by_id[b]):graph[a].add(b);graph[b].add(a)
+    way=ways_in(rooms)&set(by_id)
+    house=reachable({r for r in way if by_id[r].get('role') in ENTRANCE_ROLES-{'women_entrance'}},set(by_id),graph)
+    alone=by_own_door(by_id,way-house,set(by_id),graph) if house else set()
+    out,told=[],set()
+    for rid in sorted(alone):
+        if rid in told or outdoor_role(by_id[rid]):continue
+        part=reachable({rid},alone,graph);told|=part
+        beside=max(((high-low,a,b) for a in part for b in house if not outdoor_role(by_id[b]) and not core_room(by_id[b])
+                    and str(by_id[a].get('role') or '').lower() in FAMILY_DAY_ROLES
+                    for _,low,high in door_run(by_id[a],by_id[b])),default=None)
+        if beside is None or beside[0]<ENTRANCE_RUN_M-EPS:continue
+        out.append({'code':'RESIDENTIAL_ACCESS_DISCONNECTED','room_ref':[street['template'],beside[1]],'severity':'advisory',
+                    'message':'لا يُدخل إلى «'+said_name(by_id[beside[1]])[:60]+'» في '+floor_name(street.get('index',0),building)
+                              +' إلا من خارج البيت: لا باب بينه وبين «'+said_name(by_id[beside[2]])[:60]+'» الملاصق له. '
+                              'إن لم تقصد ذلك فافتح بينهما بابًا على الجدار المشترك.'})
+    return out[:16]
+
 def _unreached(building):
     """Rooms of one building not reached through its doors: on the storey entered from the street
     from its ways in (ways_in), on the others from their stairs or lift (a basement also from a
@@ -1817,6 +1868,20 @@ def _hotel_wording(building):
     return bool(label) and P.detect_type(label) == 'hotel'
 
 
+def _climbs(building,template,room):
+    """Whether the stair ``room`` of an upper storey or a basement goes on, for every storey drawn by ``template``, as
+    the same home's stair on the storey next to it on the way to the street: one stair is one core (acs_core_align)."""
+    from acs_core_align import joined
+    levels=sorted((l for l in building['levels'] if l.get('kind')!='roof'),key=lambda l:l['index'])
+    ground,stairs=street_index(levels),joined(building,template,room)
+    for at,level in enumerate(levels):
+        if level['template']!=template:continue
+        if level['index']==ground:return False
+        beside=at-1 if level['index']>ground else at+1
+        below=stairs.get(levels[beside]['template']) if 0<=beside<len(levels) else None
+        if below is None or below.get('unit_id')!=room.get('unit_id'):return False
+    return True
+
 def issues(building,doors=True,dwelling=None,every=False):
     """Rooms not reached from the entrance (or a storey's stair). ``every``: any
     building, not only one whose bedrooms carry a unit_id (#10)."""
@@ -1851,8 +1916,9 @@ def issues(building,doors=True,dwelling=None,every=False):
         # A women's entrance is one more way into a home that has its own: it never stands for that one.
         declared={r['id'] for r in rooms if r['id'] in common and (
             r.get('role') in ENTRANCE_ROLES-{'women_entrance'} if at_ground else stair_room(r))}
-        roots=declared
-        if doors and not declared and all(l['index']<ground for l in occupied_levels if l['template']==template):
+        roots,way=declared,set()
+        below=all(l['index']<ground for l in occupied_levels if l['template']==template)
+        if doors and not declared and below:
             roots=ways_in(rooms)        # a car basement without a stair is entered by its ramp
         if doors and at_ground:
             # A declared entrance is entered from outside (ways_in, the one rule).
@@ -1876,18 +1942,21 @@ def issues(building,doors=True,dwelling=None,every=False):
                 else:
                     issue(rid,'لا باب لهذا المدخل على الخارج: باب الدخول الرئيسي يجب أن يقع كله على جدار خارجي لا يلامسه فراغ آخر.'
                           +('' if not enclosed(by_id[rid])
-                            else ' الحافة '+best[0]+' من هذا الفراغ خارجية بطول '+_metres(best[2]-best[1])+' م وتتسع له.' if fits(rid)
+                            else ' جداره '+EDGE_AR[best[0]]+' خارجي بطول '+_metres(best[2]-best[1])+' م ويتسع له.' if fits(rid)
                             else ' لا جدار خارجي لهذا الفراغ يتسع لباب ('+_metres(ENTRANCE_RUN_M)+' م)، فانقله إلى واجهة المبنى ثم افتح بابه عليها.'))
                 out[-1]['no_way_in']=True
                 roots=declared
         access=reachable(roots,common,graph)
         street=street_entered(by_id,common,graph,rooms,single) if doors and at_ground else set()
         walked=_walked_into(rooms) if doors and at_ground else ()
+        yard=by_own_door(by_id,way&common-access,common,graph)
+        if not single and any(core_room(by_id[rid]) for rid in yard):
+            yard={rid for rid in yard if not any(core_room(by_id[r]) for r in reachable({rid},common,graph))}
         def outside(rid):
             # Reached from the yard: a porch open to it, parking under the building with a side
             # open to it, a small service room (pool bathroom, pump room) whose door opens to it,
             # or a street_room. An outdoor space nobody can enter is advice (shut_out).
-            return at_ground and (rid in street or id(by_id[rid]) in walked or open_air(by_id[rid],rooms) or doors and (
+            return at_ground and (rid in yard or rid in street or id(by_id[rid]) in walked or open_air(by_id[rid],rooms) or doors and (
                 outdoor_role(by_id[rid]) or yard_service(by_id[rid],rooms)))
         if single:
             for rid in sorted(common-access):
@@ -1925,8 +1994,13 @@ def issues(building,doors=True,dwelling=None,every=False):
             # Entered from the shared walk, or by the street door of a ground-floor home (the
             # guest wing a brief brings in from the street, majlis and guest lobby). A pool bathroom
             # entered from the yard is reached there, and is no way into the flat.
-            ways={rid for rid in own if graph[rid]&access}|({rid for rid in own&way if not yard_service(by_id[rid],rooms)} if doors and at_ground else set())
+            # Upstairs a home of its own, half of a duplex or a town house, is entered by its own stair.
+            by_door={rid for rid in own&way if not yard_service(by_id[rid],rooms)}
+            by_stair=set() if at_ground else {rid for rid in own if stair_room(by_id[rid]) and _climbs(building,template,by_id[rid])}
+            ways={rid for rid in own if graph[rid]&access}|by_door|by_stair
             entries={rid for rid in ways if flat_entrance(rid,own,by_id)}
+            if not entries and not any(str(by_id[r].get('role') or '').lower() in FLAT_LIVING_ROLES|FLAT_BEHIND_ROLES for r in own):
+                entries=by_door        # no home: a driver's room, a garage or a kitchen in the garden, whatever its unit_id
             if ways and not entries:
                 first,text,belongs=_wrong_entry(by_id,own,ways,access,doors,hotel)
                 issue(first,text)
@@ -1938,6 +2012,12 @@ def issues(building,doors=True,dwelling=None,every=False):
                 if hotel:
                     issue(rid,'تعذّر التحقق من مسار الدخول إلى وحدة النزيل. راجع تصنيف غرفة النزلاء واتصالها بالممر المشترك وبحمامها الخاص دون المرور بوحدة أخرى.'
                           +(' طابق مواضع الأبواب على جانبي الجدار المشترك.' if doors else ''))
+                elif not access:
+                    # No shared walk on this storey: a home of its own, never told of a corridor nobody drew.
+                    issue(rid,('افتح لهذا المسكن بابًا من الخارج يُدخل منه إلى مدخله أو صالته، ثم اربط به هذا الفراغ' if not ways and at_ground
+                               else 'لا طريق من الدرج إلى هذا المسكن في هذا الدور. صِله بالدرج عبر الممر المشترك، أو ارسم درجه الخاص '+('تحت درجه في الدور الأعلى' if below else 'فوق درجه في الدور الأسفل')+'، ثم اربط به هذا الفراغ' if not ways
+                               else 'اربط هذا الفراغ '+('بمدخل' if at_ground else 'بدرج')+' هذا المسكن')
+                          +'، دون المرور بمسكن آخر'+('؛ يجب أن تتقابل الأبواب على الجدار المشترك.' if doors else '.'))
                 else:
                     issue(rid,'أكمل مسار الدخول من الممر المشترك إلى هذه الشقة ثم غرفها، دون المرور بشقة أخرى'+('؛ يجب أن تتقابل الأبواب على الجدار المشترك.' if doors else '.'))
             # Readiness D1-31: the villa's rule inside each flat (a room reached only through a

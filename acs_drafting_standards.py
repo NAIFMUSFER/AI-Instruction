@@ -353,6 +353,9 @@ RESIDENTIAL_TYPE_WORDS = frozenset({
 # A building type that names flats: its common stair serves several dwellings.
 APARTMENT_TYPE_WORDS = frozenset({"apartment", "apartments", "flat", "flats", "شقة", "شقق", "عمارة", "عمائر"})
 
+# One that names one house: its stair serves one home, and its rooms are one dwelling.
+HOUSE_TYPE_WORDS = frozenset({"villa", "house", "townhouse", "duplex", "home", "فيلا", "فيلة", "فلة", "بيت", "منزل", "قصر", "دوبلكس"})
+
 
 def residential_type(kind) -> bool:
     """True when a building type names a dwelling, word by word (never inside a word)."""

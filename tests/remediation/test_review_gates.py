@@ -263,6 +263,11 @@ class Rooms(unittest.TestCase):
         self.addCleanup(held.temp.cleanup)
         model = villa_two_bedrooms()
         model["floors"]["g"]["rooms"][2]["windows"] = []
+        # The plan's own type names a villa (26 December 2026), and a villa is asked for a bathroom.
+        model["floors"]["g"]["rooms"][0]["doors"].append({"edge": "E", "offset": 1, "width": 0.9, "height": 2.1, "material": "wood"})
+        model["floors"]["g"]["rooms"].append({"id": "bath", "role": "bathroom", "name": "حمام", "rect": [8, 4, 3, 2], "walls": ["N", "S", "E", "W"],
+                                              "doors": [{"edge": "W", "offset": 1, "width": 0.9, "height": 2.1, "material": "wood"}],
+                                              "windows": [{"edge": "E", "offset": 1, "width": 0.6, "sill": 1.5, "height": 0.6}]})
         rid = held.admit(model, "مبنى سكني من دور واحد")
         view = S.view(held.store, PROJECT, ACTOR)
         finding = next(f for f in view["review_findings"] if f["code"] == "ROOM_NO_EXTERIOR_WINDOW")

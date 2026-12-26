@@ -524,6 +524,141 @@ class AnEntranceOnEachStreet(unittest.TestCase):
             self.assertIn('up', [d.get('id') for d in rooms(model, 'upper')['land']['doors']])
 
 
+def pair(units=('A', 'B'), gap=0):
+    """Two houses of two storeys with a party wall between them (or ``gap`` metres), each with its street door
+    and its own stair; the second is the first one mirrored."""
+    model = house()
+    model['site']['w'] = 40
+    for template, floor in model['floors'].items():
+        for r in floor['rooms']:
+            if r['rect'][0] == 8:                   # what faces the other house takes its light from the front or the back
+                r['windows'] = [window('N', 1.2, .8) if r['rect'][1] == 0 else window('S', 2, .6)]
+        other = copy.deepcopy(floor['rooms'])
+        for r in other:
+            x, _, w, _ = r['rect']
+            r['rect'][0] = 24 + gap - x - w
+            for o in r['doors'] + r['windows']:
+                o.update({'edge': {'E': 'W', 'W': 'E'}[o['edge']]} if o['edge'] in 'EW' else {'offset': round(w - o['offset'], 2)})
+            r.update(id='b_' + r['id'], name=r['name'] + ' ب', **({'core_id': 's2'} if r.get('core_id') else {}))
+        for own, unit in ((floor['rooms'], units[0]), (other, units[1])):
+            for r in own:
+                if unit:
+                    r['unit_id'] = unit
+        floor['rooms'] += other
+    return model
+
+
+def beside(*own, unit=None):
+    """The house with ``own`` rooms added on its street storey; every room carries ``unit``."""
+    model = house()
+    model['floors']['ground']['rooms'] += own
+    for floor in model['floors'].values():
+        for r in floor['rooms']:
+            if unit:
+                r['unit_id'] = unit
+    return model
+
+
+class EachHomeByItsOwnWay(unittest.TestCase):
+    """The last look, 26 December 2026: a unit_id is a label. Two villas side by side were refused upstairs for
+    want of a corridor between flats, and a villa's detached kitchen because its rooms carried the villa's id."""
+
+    def test_two_houses_side_by_side_are_two_homes(self):
+        for brief in ('فيلتان متلاصقتان كل واحدة دورين', 'دوبلكس', 'تاون هاوس عدد 2', 'أربع شقق دوبلكس'):
+            for units, gap in ((('A', 'B'), 0), (('A', 'B'), 3), (('A', None), 3)):
+                with self.subTest(brief=brief, units=units, gap=gap):
+                    self.assertEqual(codes(review(pair(units, gap), brief=brief)), [])
+
+    def test_a_second_house_with_no_street_door_is_refused(self):
+        for units in (('A', 'B'), (None, None)):
+            with self.subTest(units=units):
+                model = pair(units, 3)
+                own = rooms(model, 'ground')['b_hall']
+                own['doors'] = [d for d in own['doors'] if d['edge'] != 'N']
+                report = review(model, brief='فيلتان')
+                self.assertFalse(report['can_approve'])
+                self.assertIn(['ground', 'b_living'], [i.get('room_ref') for i in report['issues']])
+                self.assertNotIn('شقة', ' '.join(messages(report)), 'nobody drew flats or a corridor between them')
+
+    def test_a_second_house_is_climbed_to_by_its_own_stair_only(self):
+        def refused(model):
+            report = review(model, brief='فيلتان متلاصقتان')
+            return [i['message'] for i in report['issues'] if i.get('room_ref') == ['upper', 'b_bed1']]
+        self.assertEqual(refused(pair()), [])
+        none = pair()
+        for template, rid in (('ground', 'b_stair_g'), ('upper', 'b_stair_u')):
+            rows = none['floors'][template]['rooms']
+            rows.remove(rooms(none, template)[rid])
+            for hall in rows:
+                if hall['id'] in ('b_hall', 'b_land'):
+                    hall['doors'] = [d for d in hall['doors'] if d['edge'] != 'S']
+        borrowed = pair()                                       # the stair under it is the first house's
+        rooms(borrowed, 'ground')['b_stair_g']['unit_id'] = 'A'
+        for model in (none, borrowed):
+            text, = refused(model)
+            for words in ('لا طريق من الدرج إلى هذا المسكن في هذا الدور', 'فوق درجه في الدور الأسفل'):
+                self.assertIn(words, text)
+
+    def test_what_stands_beside_the_house_is_entered_by_its_own_door(self):
+        out = lambda role, name, width=1.0, **more: room('zz', role, [16, 2, 4, 4], door('W', 2, width), name=name,
+                                                          windows=[window('E', 2, 1.2)], **more)
+        for role, name, width in (('storage', 'مستودع خارجي', 1.0), ('garage', 'كراج', 2.6), ('laundry', 'غرفة غسيل', 1.0),
+                                  ('kitchen', 'مطبخ خارجي', 1.0), ('gym', 'نادٍ رياضي', 1.0), ('driver_room', 'غرفة السائق', 1.0)):
+            for unit in (None, 'villa'):
+                with self.subTest(role=role, unit=unit):
+                    self.assertEqual(codes(review(beside(out(role, name, width), unit=unit), brief='فيلا دورين')), [])
+            with self.subTest(role=role, unit='its own'):
+                self.assertEqual(codes(review(beside(out(role, name, width, unit_id='zz')), brief='فيلا دورين')), [])
+            with self.subTest(role=role, door='none'):
+                model = beside(out(role, name, width), unit='villa')
+                rooms(model, 'ground')['zz']['doors'] = []
+                self.assertFalse(review(model, brief='فيلا دورين')['can_approve'])
+
+    def test_an_annex_is_entered_by_its_living_room(self):
+        def annex(unit):
+            return [room('an_l', 'living', [16, 1, 4, 5], door('N', 2), door('S', 2), door('E', 1, .9), name='صالة الملحق',
+                         windows=[window('W', 2.5)], unit_id=unit),
+                    room('an_b', 'bathroom', [20, 1, 3, 2.5], door('W', 1, .9), name='حمام الملحق', windows=[window('E', 1, .6)], unit_id=unit),
+                    room('an_r', 'bedroom', [16, 6, 7, 4], door('N', 2), name='غرفة نوم الملحق', windows=[window('S', 3)], unit_id=unit)]
+        for unit in (None, 'annex'):
+            with self.subTest(unit=unit):
+                self.assertEqual(codes(review(beside(*annex(unit)), brief='فيلا دورين وملحق أرضي')), [])
+        whole = beside(*annex(None), unit='villa')
+        self.assertEqual(codes(review(whole, brief='فيلا دورين وملحق أرضي')), [])
+        # Its bedroom's outside door is no way through to its living room.
+        lone = beside(*annex('annex'))
+        own = rooms(lone, 'ground')
+        own['an_l']['doors'] = [d for d in own['an_l']['doors'] if d['edge'] != 'N']
+        own['an_r']['doors'].append(door('E', 2))
+        self.assertFalse(review(lone, brief='فيلا دورين وملحق أرضي')['can_approve'])
+
+    def test_a_flat_of_the_street_storey_may_have_a_street_door_alone(self):
+        model = flats()
+        own, lobby = rooms(model, 'ground')['g_a_hall'], rooms(model, 'ground')['g_lobby']
+        own['doors'] = [d for d in own['doors'] if not (d['edge'] == 'E' and d['offset'] == 7)] + [door('S', 1)]
+        lobby['doors'] = [d for d in lobby['doors'] if d['edge'] != 'W']
+        self.assertEqual(codes(review(model, brief='عمارة')), [])
+        upstairs = flats()
+        own, lobby = rooms(upstairs, 'upper')['u_a_hall'], rooms(upstairs, 'upper')['u_lobby']
+        own['doors'] = [d for d in own['doors'] if not (d['edge'] == 'E' and d['offset'] == 7)]
+        lobby['doors'] = [d for d in lobby['doors'] if d['edge'] != 'W']
+        self.assertFalse(review(upstairs, brief='عمارة')['can_approve'])
+
+    def test_a_kitchen_entered_only_from_the_yard_is_told_and_never_refused(self):
+        model = house()
+        own = rooms(model, 'ground')
+        own['kitchen']['doors'] = [d for d in own['kitchen']['doors'] if d['edge'] != 'W'] + [door('N', 3)]
+        own['hall']['doors'] = [d for d in own['hall']['doors'] if d['edge'] != 'E']
+        report = review(model, brief='فيلا دورين')
+        self.assertEqual(codes(report), [])
+        told, = [i for i in report['advisories'] if i.get('room_ref') == ['ground', 'kitchen']]
+        for words in ('«المطبخ»', 'الدور الأرضي', 'إلا من خارج البيت', '«المدخل»', 'إن لم تقصد ذلك'):
+            self.assertIn(words, told['message'])
+        self.assertEqual([i for i in review(house(), brief='فيلا دورين')['advisories'] if 'خارج البيت' in i['message']], [])
+        apart = beside(room('zz', 'kitchen', [16, 2, 4, 4], door('W', 2), name='مطبخ خارجي', windows=[window('E', 2)]))
+        self.assertEqual([i for i in review(apart, brief='فيلا دورين')['advisories'] if 'خارج البيت' in i['message']], [])
+
+
 class DoorsOntoAFall(unittest.TestCase):
     """An upper storey's door that opens onto no floor stops the plan, whatever carries it."""
 

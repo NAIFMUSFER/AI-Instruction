@@ -959,7 +959,6 @@ def _door_onto(side, u0, u1, role, frame):
 
 
 # ── FB-12: the main stair's width and landings, and one stair through the storeys ──
-SINGLE_TYPE_WORDS = frozenset({"villa", "villas", "house", "townhouse", "home", "dwelling", "فيلا", "منزل", "بيت"})
 ENDS_AR = {"W": "الغربي", "E": "الشرقي", "N": "الشمالي", "S": "الجنوبي"}
 
 
