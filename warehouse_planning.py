@@ -2669,9 +2669,12 @@ def dock_doors(model):
 
 
 def vehicle_doors(model):
-    """Ground-floor doors a truck drives into the building by (outside_vehicle_doors)."""
+    """Ground-floor doors a truck drives into the building by (outside_vehicle_doors). The gate of an
+    open yard lets it onto the land, not into the building (26 Dec 2026: a warehouse with no loading
+    door was approved for the gate in its plot's wall)."""
     template = ground_template(model)
-    return len(outside_vehicle_doors(_drawn(model, template))) if template else 0
+    doors = outside_vehicle_doors(_drawn(model, template)) if template else []
+    return sum(not _open_air_room(room) for room, _ in doors)
 
 
 def docks_not_fitting(model):
