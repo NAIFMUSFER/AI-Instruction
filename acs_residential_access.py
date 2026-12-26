@@ -18,7 +18,7 @@ from pathlib import Path
 import re
 
 import acs_programs as P
-from acs_geometry_contract import core_room,court,lift_room,stair_room
+from acs_geometry_contract import VEHICLE_DOOR_WORDS,core_room,court,lift_room,open_passage,stair_room
 from acs_room_shape import EDGE_AR
 from acs_storey_names import below_grade, over_another, said_name, street_index
 
@@ -471,15 +471,21 @@ def opens_outside(room,rooms):
 # acs_understand KNOWLEDGE_WAREHOUSE). Narrower is a pedestrian door. acs_plan_integrity blocks an
 # edit that narrows a vehicle door below it.
 VEHICLE_DOOR_MIN_W=2.7
-VEHICLE_DOOR_WORDS=('roller','overhead','sectional','shutter','garage','vehicle','loading','truck','dock','rolling')
+# Two leaves of 1 m, the widest door made for people (acs_drafting_standards.DOOR_NOMINAL_LEAF_M): no wider,
+# and a name that speaks of cars says what the door stands beside («باب يؤدي إلى الكراج»).
+PERSON_DOOR_MAX_W=2.0
+_PERSON_DOOR=re.compile(r'personnel|pedestrian|exit|emergency|escape|أفراد|افراد|مشاة|طوار')
 
 def vehicle_door(door,industrial=False):
-    """A door for cars or goods: one its own words call so and, in a store or a factory, any door
-    that wide (elsewhere a wide opening is the open front of a hall, geometry_contract.open_passage)."""
+    """A door for cars or goods (VEHICLE_DOOR_WORDS): one whose kind or type says so, one whose name or
+    label says so and that is wider than a person's door and not called one, and, in a store or a factory,
+    any door VEHICLE_DOOR_MIN_W wide (elsewhere a wide opening is the open front of a hall, open_passage)."""
     width=door.get('width',door.get('w'))
-    words=' '.join(str(door.get(k) or '') for k in ('kind','type','name')).lower()
-    return any(w in words for w in VEHICLE_DOOR_WORDS) or (
-        industrial and type(width) in (int,float) and width>=VEHICLE_DOOR_MIN_W-1e-6)
+    wide=width if type(width) in (int,float) else 0
+    kind,name=(' '.join(str(door.get(k) or '') for k in keys).lower() for keys in (('kind','type'),('name','label')))
+    return bool(VEHICLE_DOOR_WORDS.search(kind)
+                or wide>PERSON_DOOR_MAX_W+1e-6 and VEHICLE_DOOR_WORDS.search(name) and not _PERSON_DOOR.search(kind)
+                or industrial and wide>=VEHICLE_DOOR_MIN_W-1e-6)
 
 def exit_doors(rooms,industrial=False,street=True):
     """[(room, door)] of one storey: the doors a person leaves the building by. Each opens whole, and
@@ -1067,26 +1073,6 @@ def _one_centre(origin,offset,origin2):
         if own is not None and other is not None:return own,other
     return None
 
-# acs_geometry_contract.open_passage, the compiler's and the sheets' reading of a
-# door record with no leaf, kept here so this check stays self-contained in the
-# designer's sandbox (twin pinned by tests/remediation/test_launch_review_blockers.py).
-OPEN_PASSAGE_MIN_WIDTH_M=2.4
-OPEN_PASSAGE_WORDS=re.compile(r'opening|passage|archway|\barch\b|فتحة|فتحه|قوس')
-DOOR_KIND_WORDS=re.compile(r'garage|overhead|roller|rolling|shutter|slid|folding|bifold|pocket|gate|'
-                           r'كراج|جراج|قراج|منزلق|سحاب|جرار|شتر|بوابة')
-
-def _leafless(door,industrial_building=False):
-    """An opening with no door leaf, as the compiler reads it."""
-    if not isinstance(door,dict):return False
-    if door.get('leaf') is False:return True
-    words=' '.join(door[k] for k in ('kind','type','name','label') if isinstance(door.get(k),str)).lower()
-    if DOOR_KIND_WORDS.search(words):return False
-    if OPEN_PASSAGE_WORDS.search(words):return True
-    if door.get('material')=='glass' or 'glass' in words:return False
-    width=door.get('width')
-    return (not industrial_building and type(width) in (int,float) and math.isfinite(width)
-            and width>OPEN_PASSAGE_MIN_WIDTH_M+1e-9)
-
 def mirror_shared_doors(building,exact=True):
     """Write each door that opens into a walled neighbour on that neighbour too
     (the same opening: centre, width and every other field; opposite edge), when
@@ -1129,7 +1115,7 @@ def mirror_shared_doors(building,exact=True):
                 line,lo,hi=edge(room,side)
                 if span[0]<lo-EPS or span[1]>hi+EPS:continue
                 centre=(span[0]+span[1])/2
-                leafless=_leafless(door,factory)
+                leafless=open_passage(door,factory)
                 if side not in faces:
                     faces[side]=sorted((*edge(r,OPPOSITE[side]),i) for i,r in enumerate(rooms) if walled(r,OPPOSITE[side]))
                 near=faces[side][bisect_left(faces[side],(line-WALL_GAP_M,)):bisect_right(faces[side],(line+WALL_GAP_M,math.inf))]

@@ -50,9 +50,14 @@ def wall_edges(room, industrial=False):
 # (buildRoom in public/app/core/viewer.js, which keeps an inline twin).
 OPEN_PASSAGE_MIN_WIDTH_M = 2.4    # a leaf wider than this (clear) is an opening, not a door
 OPEN_PASSAGE_WORDS = re.compile(r'opening|passage|archway|\barch\b|فتحة|فتحه|قوس')
+# The words of a door for cars or goods, in one place for the three questions asked of a door: whether it
+# has a leaf (here), whether the leaf rolls up (acs_storey_geometry.leaf_style) and whether people leave by
+# it (acs_residential_access.vehicle_door).
+CAR_DOOR = r'garage|overhead|roller|rolling|shutter|كراج|جراج|قراج'
 # A wide door its source names as a kind of door keeps its leaf (a garage or sliding door).
-DOOR_KIND_WORDS = re.compile(r'garage|overhead|roller|rolling|shutter|slid|folding|bifold|pocket|gate|'
-                             r'كراج|جراج|قراج|منزلق|سحاب|جرار|شتر|بوابة')
+DOOR_KIND_WORDS = re.compile(CAR_DOOR + r'|slid|folding|bifold|pocket|gate|منزلق|سحاب|جرار|شتر|بوابة')
+VEHICLE_DOOR_WORDS = re.compile(CAR_DOOR + r'|sectional|vehicle|loading|truck|dock|تحميل|(?<!\w)(?:ال)?(?:شتر|رول)|'
+                                r'(?:باب|بوابة|بوابه|مدخل|مخرج|فتحة)\s+(?:(?:دخول|خروج|مرور)\s+)?(?:ال|لل)?(?:سيار|شاحن)')
 
 
 def open_passage(door, industrial=False):

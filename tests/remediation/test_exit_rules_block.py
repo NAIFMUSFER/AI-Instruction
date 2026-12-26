@@ -43,9 +43,11 @@ os.environ.setdefault("ACS_ENV", "test")
 import acs_agent_designer as AD  # noqa: E402
 import acs_designer_workspace as DW  # noqa: E402
 import acs_floor_program as F  # noqa: E402
+import acs_geometry_contract as GC  # noqa: E402
 import acs_life_safety as LS  # noqa: E402
 import acs_plan_sources as SRC  # noqa: E402
 import acs_plot_rules as P  # noqa: E402
+import acs_residential_access as A  # noqa: E402
 import acs_type_review as TR  # noqa: E402
 import acs_understand as U  # noqa: E402
 import acs_workspace_service as S  # noqa: E402
@@ -411,6 +413,21 @@ class WhereTheExitRulesMeet(unittest.TestCase):
                 told = exits_told(shop_hall(*doors), "ROOM_EXITS")
                 self.assertEqual(bool(told), blocked)
                 self.assertTrue(all("لا يُحسب باب السيارات ولا فتحة أضيق من نصف متر" in m for m in told), told)
+        # In Arabic as in English and in any of the four places a door is named; a door as wide as a person's is
+        # his whatever stands beside it, and a hall may be called after the cars it shows.
+        both = lambda width, **said: shop_hall(RP.door("N", 3, width, **said), RP.door("N", 11, width, **said))
+        for width, said, blocked in (
+                (4, {"label": "roller shutter"}, True), (4, {"type": "Garage door"}, True), (4, {"name": "باب كراج"}, True),
+                (4, {"name": "الشتر الكهربائي"}, True), (4, {"name": "بوابة سيارات"}, True), (4, {"name": "مدخل السيارات"}, True),
+                (4, {"name": "باب دخول الشاحنات"}, True), (4, {"name": "باب التحميل"}, True), (2.6, {"name": "Garage door"}, True),
+                (1, {"name": "Personnel door beside loading dock"}, False), (1, {"name": "Staff door next to garage"}, False),
+                (1, {"kind": "personnel", "name": "loading bay personnel door"}, False), (1.2, {"name": "باب يؤدي إلى الكراج"}, False),
+                (2.4, {"kind": "exit", "name": "مخرج الأفراد بجانب باب التحميل"}, False),
+                (3, {"name": "باب معرض السيارات"}, False), (3, {"name": "المدخل المشترك"}, False), (3, {"name": "باب سحاب زجاجي"}, False)):
+            with self.subTest(width=width, said=said):
+                self.assertEqual(bool(exits_told(both(width, **said), "ROOM_EXITS")), blocked)
+                self.assertEqual(any(A.vehicle_door(dict(said, width=width), k) for k in (False, True)), blocked or width >= A.VEHICLE_DOOR_MIN_W)
+        self.assertIs(A.VEHICLE_DOOR_WORDS, GC.VEHICLE_DOOR_WORDS, "one list, beside the words of a door's leaf")
         rooms = shop_hall(roller(3), RP.door("N", 11))["floors"]["ground"]["rooms"]
         self.assertEqual([d["offset"] for _, d in WP.personnel_exits_of(rooms)], [11], "the warehouse counts by the same rule")
 

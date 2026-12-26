@@ -26,7 +26,7 @@ import re
 
 from acs_drafting_standards import DOUBLE_LEAF_MIN_WIDTH_M
 import acs_site_features as SITE
-from acs_geometry_contract import (EDGES, OPEN_PASSAGE_MIN_WIDTH_M, below_ground, core_room, court, level_elevation, lift_room,
+from acs_geometry_contract import (CAR_DOOR, EDGES, OPEN_PASSAGE_MIN_WIDTH_M, below_ground, core_room, court, level_elevation, lift_room,
                                    open_air, open_passage, role_words, room_floor_offset, stair_room, wall_edges)
 from acs_storey_names import street_index
 
@@ -79,7 +79,7 @@ EXIT_KINDS = frozenset({"exit", "emergency_exit", "fire_exit"})
 # factory's 5.0 m roller door was drawn as two 2.5 m hinged leaves). What the record's
 # kind or type says is read in full; its name only for words of the leaf itself, since
 # «باب الكراج» may be the hinged door that leads to the garage.
-ROLLER_KIND = re.compile(r"garage|overhead|roller|rolling|shutter|sectional|dock|high_speed|كراج|جراج|قراج|شتر|رول")
+ROLLER_KIND = re.compile(CAR_DOOR + r"|sectional|dock|high_speed|شتر|رول")
 ROLLER_NAME = re.compile(r"roller|rolling|shutter|sectional|overhead|(?<!\w)(?:ال)?(?:رول|شتر)")
 SLIDING_WORDS = re.compile(r"slid|pocket|(?<!\w)(?:ال)?(?:منزلق|سحاب|جرار)")
 STATED_INWARD = ("in", "inside", "inward")
