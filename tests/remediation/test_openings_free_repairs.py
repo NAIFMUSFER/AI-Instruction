@@ -433,6 +433,45 @@ class ADoorOntoTheAir(unittest.TestCase):
         self.assertEqual(self.void(model), [])
 
 
+class ARoomOffItsPlaceBuysNoOpenings(unittest.TestCase):
+    """25 Dec 2026: a stair off the storey below, or an upper room over nothing, asked for every
+    room's openings a second time, and no door or window can move a room."""
+    def asked(self, change):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import review_plans as RP
+        model = RP.flats()
+        change(model, RP.rooms(model, "ground"), RP.rooms(model, "upper"))
+        rooms = [r for f in model["floors"].values() for r in f["rooms"]]
+
+        def reply(text, **_):
+            wanted = json.loads(text)["requested_ids"]
+            return json.dumps({"rooms": [{"id": r["id"], **{k: r.get(k) or [] for k in ("doors", "windows", "points")}}
+                                         for r in copy.deepcopy(rooms) if r["id"] in wanted]})
+
+        with patch.object(U, "call_llm", side_effect=reply) as paid:
+            G.detail(model, "عمارة", {"used": 0, "limit": 12}, requirements=[], keep_unresolved=True)
+        return paid.call_count, model
+
+    def test_only_what_openings_can_cure_is_asked_again(self):
+        from acs_validate import position_findings, validate_building
+        first, _ = self.asked(lambda *_: None)
+        for change, word in ((lambda m, ground, upper: upper["u_stair"].update(rect=[6.5, .5, 3, 5.5]), "ليس فوق موضعه"),
+                             (lambda m, ground, upper: m["floors"]["ground"]["rooms"].remove(ground["g_b_kitchen"]), "معلّق")):
+            calls, model = self.asked(change)
+            told = position_findings(model)
+            self.assertTrue(told and all(word in line for line in told), told)
+            self.assertLessEqual(set(told), set(validate_building(model)[0]))
+            self.assertEqual(calls, first)
+
+    def test_what_openings_can_cure_is_still_asked_beside_it(self):
+        first, _ = self.asked(lambda *_: None)
+        def both(model, ground, upper):
+            upper["u_stair"]["rect"] = [6.5, .5, 3, 5.5]
+            door = upper["u_a_bed"]["doors"][0]
+            upper["u_a_bed"]["windows"] = [{"edge": door["edge"], "offset": door["offset"], "width": 1.0, "height": 1.2, "sill": .9}]
+        self.assertGreater(self.asked(both)[0], first)
+
+
 class APlanIsNotDiscarded(unittest.TestCase):
     def flawed(self):
         """Every room with its openings, and a window laid over one bedroom door."""

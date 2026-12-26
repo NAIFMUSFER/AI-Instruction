@@ -4138,7 +4138,11 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
         def hard(found):
             return [i for i in found if not review_only(i)]
         every=detail_issues(building,dwelling)
-        findings=hard(every)
+        # Nor does a request for openings move a room: a stair off its place, or a room over nothing,
+        # asked for every room's openings again (25 Dec 2026). The last check and the review judge it.
+        from acs_validate import position_findings
+        placed=set(position_findings(building))
+        findings=[i for i in hard(every) if i.get('message') not in placed]
         # Plot opening findings (a window on a neighbour's line, an upper
         # external door) get the same corrective call but never fail the
         # job: whatever remains is a blocking finding in the review.
