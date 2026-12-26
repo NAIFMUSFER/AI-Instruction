@@ -1315,13 +1315,12 @@ WINDOW = (1.2, 1.2, 0.9)                   # width, height, sill of a room's win
 WC_WINDOW = (0.6, 0.6, 1.6)                # a WC's high window
 DOOR_RUN_MIN = 1.1                         # wall a 0.9 m door needs, with 0.1 m each side
 _PASS_ROLES = frozenset({'corridor', 'lobby', 'entrance', 'circulation', 'foyer', 'reception', 'hall'})
-# A guard's room opens to the gate. «أبواب», «بوابات» and the trucks' own gate are no doorman.
-_OUTSIDE_FIRST = re.compile(r'guard|security|gatehouse|حارس|حراس|(?<!ا)بواب(?!ات|ه (?:ال)?(?:شاحن|تحميل|استلام|شحن))|الامن\b')
+_OUTSIDE_FIRST = re.compile(r'guard|security|gatehouse|حارس|حراس|(?<!ا)بواب|الامن\b')   # a guard room opens to the gate («أبواب» is no doorman)
 _ENTRY_ROLES = ('lobby', 'entrance', 'reception', 'foyer', 'corridor', 'office', 'admin', 'staff')
 _NO_WINDOW = frozenset({'storage', 'cold', 'cold_storage', 'freezer', 'electrical', 'plant', 'pump', 'server',
                         'it', 'charging', 'stairs', 'stair', 'elevator', 'lift', 'corridor', 'circulation',
                         'shaft', 'duct', 'void'})
-_WC = re.compile(r'bath|toilet|wc\b|restroom|ablution|wudu|دور(?:ه|ات) (?:ال)?مياه|حمام|مرحاض|مغاسل|وضوء')
+_WC = re.compile(r'bath|toilet|wc\b|restroom|ablution|wudu|دوره مياه|دورات مياه|حمام|مرحاض|مغاسل|وضوء')
 _NOT_A_ROOM = frozenset({'roof_deck', 'void', 'shaft', 'duct'})
 
 
@@ -1356,10 +1355,11 @@ def _words(room):
 
 
 # How the name of a store, a workshop or a factory begins. What follows says what is kept or made there:
-# «ورشة الأبواب» is no doorman's room and «مخزن المغاسل» no washroom (26 Dec 2026).
-_HEAD = r'^(?:(?:ال)?(?:منطقه|قسم|مبني) )?(?:ال)?'
+# «ورشة البوابات» is no doorman's room and «مخزن المغاسل» no washroom (26 Dec 2026).
+_HEAD = r'^(?:(?:ال)?(?:منطقه|قسم|مبني|غرفه|مساحه|ركن) )?(?:ال)?'
 _WORKS_NAME = re.compile(_HEAD + r'(?:مخزن|مخازن|مستودع|تخزين|ورش|مصنع|هنقر|هنجر|عنبر|معرض'
-                                 r'|صاله (?:ال)?(?:انتاج|تصنيع|تجميع|تركيب|تعبئه|تغليف|تخزين|عرض))|workshop|hangar')
+                                 r'|صاله (?:ال)?(?:انتاج|تصنيع|تجميع|تركيب|تعبئه|تغليف|تخزين|عرض|بوابات))|workshop|hangar')
+_TRUCK_WAY = re.compile(r'^(?:(?:ال)?(?:منطقه|قسم) )?(?:ال)?(?:ممر|طريق|مسار|بوابه) .*(?:تحميل|تنزيل|رافع|شاحن|شحن|استلام)|loading|forklift')
 
 
 def _name(room):
@@ -1374,19 +1374,27 @@ def _goods_hall(room):
         words & (_PRODUCTION_WORDS | {'storage', 'store', 'warehouse'}) and not words & {'office', 'manager'})
 
 
-def _goes_by(room, words):
-    """True for a room its role calls by one of ``words``, or its name where the role is not one of goods
-    or work and the name does not begin as a store's or a workshop's."""
-    return bool(words.search(_folded(str(room.get('role') or ''))[0]) or words.search(_words(room))
-                and not _goods_hall(room) and not _WORKS_NAME.search(_name(room)))
+def _called(room, words):
+    """True for a role that ends in one of ``words``: a warehouse_guard and a storage_wc, not a security_store."""
+    role = [w for w in re.split(r'[\s_-]+', _folded(str(room.get('role') or ''))[0]) if w not in ('room', 'area', 'block')]
+    return bool(role and words.search(role[-1]))
+
+
+def _named(room, words):
+    """True for a name (or id) with one of ``words``, where the role is not one of goods or work and the name
+    does not begin as a store's or a workshop's."""
+    return bool(words.search(_words(room))) and not _goods_hall(room) and not _WORKS_NAME.search(_name(room))
 
 
 def _is_wc(room):
-    return _goes_by(room, _WC)
+    return _called(room, _WC) or _named(room, _WC)
 
 
 def _is_guard(room):
-    return _goes_by(room, _OUTSIDE_FIRST)
+    """The trucks' own way or gate, drawn as a passage, and the repair of gates are nobody's room; the guard's
+    room beside that gate is his."""
+    return _called(room, _OUTSIDE_FIRST) or _named(room, _OUTSIDE_FIRST) and not (
+        _role(room) in _PASS_ROLES and _TRUCK_WAY.search(_name(room)) or re.match('(?:ال)?صيانه (?:ال)?بوابات', _name(room)))
 
 
 def _taken(room, side):
@@ -1477,8 +1485,8 @@ _NO_TRUCK = frozenset({'electrical', 'electric', 'transformer', 'generator', 'su
                        'kitchen', 'pantry', 'locker', 'lockers', 'changing', 'rest', 'lounge', 'aid', 'clinic',
                        'training', 'office', 'manager', 'driver', 'laboratory', 'lab'})
 _NO_TRUCK_ROLES = every_word({'prayer_room', 'waiting_room', 'break_room', 'control_room'})
-_HALL_NAME = re.compile(_HEAD + r'(?:صاله(?! ?(?:ال)?(?:استقبال|انتظار|مدخل|دخول|مراجع|عملاء|زوار|موظف|عمال|طعام|اجتماع|جلوس))'
-                                r'|(?:ممر|طريق|مسار|بوابه) .*(?:تحميل|تنزيل|رافع|شاحن))|loading|forklift')
+_HALL_NAME = re.compile(r'(?<!\w)(?:ال)?(?:ورش|هنقر|هنجر|عنبر|صاله(?! ?(?:ال)?(?:استقبال|انتظار|مدخل|دخول|مراجع|عملاء|زوار|موظف'
+                        r'|عمال|طعام|اجتماع|جلوس)))')
 
 
 def _truck_hall(room):
@@ -1491,7 +1499,8 @@ def _truck_hall(room):
     if not _goods_hall(room):
         if role in _NO_TRUCK_ROLES | _OFFICE_ROLES | _ADMIN_ROLES - {'maintenance'} or words & _NO_TRUCK:
             return 0
-        if role in _PASS_ROLES | {'maintenance'} and not _WORKS_NAME.search(_name(room)) and not _HALL_NAME.search(_name(room)):
+        if role in _PASS_ROLES | {'maintenance'} and not any(
+                names.search(_name(room)) for names in (_WORKS_NAME, _HALL_NAME, _TRUCK_WAY)):
             return 1
     return 2 if min(_rect(room)[2:]) >= TRUCK_DOOR_W else 1
 
