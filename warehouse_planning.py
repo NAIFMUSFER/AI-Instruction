@@ -210,14 +210,17 @@ def exterior_runs(room, others, edge):
     return [(round(a - start, 6), round(b - start, 6)) for a, b in runs if b - a >= MIN_RUN - 1e-9]
 
 
+def _trucks_under(room):
+    """A space the trucks stand in at the docks: a designated open loading apron, or a canopy with no
+    wall. Ordinary open-plan rooms, pedestrian paths, enclosed yards, porticos and rooms merely named
+    "yard" still occupy the frontage."""
+    return (_role(room) in ('truck_court', 'loading_yard', 'loading_apron') and room.get('walls') == 'none'
+            or 'canopy' in role_words(room)[1] and not _walls(room))
+
+
 def _longest_run(room, others, edge):
-    # Only dock layout/review uses this helper. A designated open loading
-    # apron is outside the hall, and so is a canopy with no wall: the trucks stand
-    # under it. Ordinary open-plan rooms, pedestrian paths, enclosed yards and
-    # rooms merely named "yard" still occupy the frontage.
-    neighbours = [other for other in others if not (isinstance(other, dict) and (
-        _role(other) in ('truck_court', 'loading_yard', 'loading_apron') and other.get('walls') == 'none'
-        or 'canopy' in role_words(other)[1] and not _walls(other)))]
+    # Only dock layout/review uses this helper.
+    neighbours = [other for other in others if not (isinstance(other, dict) and _trucks_under(other))]
     runs = exterior_runs(room, neighbours, edge)
     return max(runs, key=lambda r: (r[1] - r[0], -r[0])) if runs else None
 
@@ -679,12 +682,6 @@ def _main(building):
     return [r for g in found if size(g) >= SMALL_BUILDING * size(found[0]) for r in g]
 
 
-def _porch(rooms):
-    """Only the porches of a warehouse (a portico, an arcade), drawn a step away from its wall."""
-    from acs_residential_access import PORCH_ROLES
-    return all(_role(r) in PORCH_ROLES for r in rooms)
-
-
 def footprint_of(building, rooms):
     """(x0, z0, x1, z1) of the indoor rooms among ``rooms``, on their lines, or None."""
     boxes = [_rect(r) for r in rooms if not _open_air_room(r)]
@@ -744,30 +741,33 @@ def margins_note(building, brief, setbacks):
             'غير ذلك فاكتبه بصيغة مثل «الارتداد 5 م من كل الجهات».' % now]
 
 
-# What the planner drew as a room and is the ground itself: the trucks' yard, the cars' places, a
-# path. A canopy, a porch or a terrace is built, and stays a room.
+# What the planner drew as a room and is the ground itself: the trucks' yard, the cars' places, a path,
+# a ramp, a terrace. A canopy, a porch or a portico is built (_ROOFED_WORDS), and stays a room.
 _GROUND_WORDS = frozenset({'yard', 'court', 'apron', 'parking', 'driveway', 'plaza', 'path', 'walkway', 'garden', 'lawn',
                            'playground', 'outdoor', 'outside', 'external', 'exterior', 'setback', 'open_air', 'truck_court',
-                           'loading_yard', 'site', 'street', 'sidewalk'})
+                           'loading_yard', 'site', 'street', 'sidewalk', 'courtyard', 'forecourt', 'terrace', 'patio', 'deck', 'ramp'})
+_ROOFED_WORDS = frozenset({'canopy', 'porch', 'portico', 'arcade', 'colonnade', 'loggia', 'riwaq', 'veranda', 'verandah',
+                           'shade', 'pergola'})
 GROUND_LEAST_M = 1.0        # a strip of ground narrower than this is not drawn
+ROOF_STEP_M = 0.5           # what is cut of a canopy or a portico is cut to whole steps of this
 
 
 def ground_apart(building, requirements):
-    """(building, taken): ``building`` without the ground the planner drew as rooms beside it (a
-    truck court, a yard, a car park), against its own instructions. It would be resized with the
-    halls, stand before their docks as a room does and be pushed off the land with them; the site
-    holds it once the building stands (ground_back). What a confirmed requirement counts by its
-    role stays a room, and so does a canopy or a porch, cut here where it is drawn over a hall or
-    past the land. ``taken``: 'ground' [(room, the building's outline then)], 'cut' the ids of the
-    rooms made smaller and 'gone' the rooms no free land is left for."""
-    template, site, taken = ground_template(building), _site(building), {'ground': [], 'cut': [], 'gone': []}
+    """(building, aside): ``building`` without the spaces outside it (_outside_space) the planner drew
+    as rooms: a truck court, a car park, a ramp, a canopy, a portico. Left among the rooms, one was
+    resized with the halls, was pulled against the dock wall over the step it was drawn away from it,
+    stood before the docks and was pushed off the land with them, and the order failed. They come
+    back once the building stands (ground_back). ``aside``: [{'room', 'box' (the building's outline
+    then), 'size' ([w, d], None where no land is left for it), 'built' (it comes back as a room: a
+    roof stands over it, or a confirmed requirement counts its role)}]. A court the building stands
+    round is part of its plan."""
+    template, site = ground_template(building), _site(building)
     if template is None or site is None or site_is_building(requirements) or 1 != sum(
             1 for lv in building.get('levels') or [] if isinstance(lv, dict) and lv.get('template') == template):
-        return building, taken
+        return building, []
     counted = {str(q['role']).strip().lower() for q in requirements or [] if isinstance(q, dict) and q.get('role')}
-    outside = [r for r in _rooms(building, template) if _open_air_room(r) and isinstance(r.get('id'), str)
-               and _role(r) not in counted]
-    ground = [r for r in outside if _role(r) in _GROUND_WORDS or role_words(r)[1] & _GROUND_WORDS]
+    outside = [r for r in _rooms(building, template) if _outside_space(r) and isinstance(r.get('id'), str)
+               and not role_words(r)[1] & {'void', 'atrium', 'mezzanine'}]      # an opening over a hall is inside
 
     def without(some):
         out = copy.deepcopy(building)
@@ -777,33 +777,32 @@ def ground_apart(building, requirements):
     out = without(outside)
     box = footprint_of(out, _main(out)) if outside else None
     if box is None:
-        return building, taken
-    halls = [_rect(r) for r in _rooms(out, template) if not _open_air_room(r)]
+        return building, []
+    halls = [_rect(r) for r in _rooms(out, template)]
 
     def within(g):
-        """Ground the building stands round, a court between two halls, is part of its plan."""
         x, z, w, d = _rect(g)
         return (min(x - box[0], z - box[1], box[2] - x - w, box[3] - z - d) >= -PIECE_M
                 and all(_apart(_rect(g), r) >= -PIECE_M for r in halls))
-    ground = [g for g in ground if not within(g)]
-    taken['ground'] = [(copy.deepcopy(g), box) for g in ground]
-    parts = {}
-    for room in [r for r in outside if all(r is not g for g in ground)]:
-        rect = _rect(room)
-        if (min(rect[0], rect[1], site['w'] - rect[0] - rect[2], site['d'] - rect[1] - rect[3]) >= -PIECE_M
-                and all(_apart(rect, r) >= -PIECE_M for r in halls)):
-            continue
-        part = _clear_part(rect, (0.0, 0.0, site['w'], site['d']), halls)
-        if part is None or min(part[2:]) < min(GROUND_LEAST_M, *rect[2:]) - 1e-6:
-            taken['gone'].append(room)
-        else:
-            parts[room['id']] = part
-            taken['cut'].append(room['id'])
-    out = without(ground + taken['gone'])
-    for room in _rooms(out, template):
-        if room.get('id') in parts:
-            room['rect'] = parts[room['id']]
-    return out, taken
+    outside = [g for g in outside if not within(g)]
+    return without(outside), [
+        {'room': copy.deepcopy(g), 'box': box, 'size': list(_rect(g)[2:]),
+         'built': _role(g) in counted or not (role_words(g)[1] | {_role(g)}) & _GROUND_WORDS or bool(role_words(g)[1] & _ROOFED_WORDS)}
+        for g in outside]
+
+
+def built_area(aside):
+    """m2 of the spaces of ``aside`` (ground_apart) that come back as rooms: the review counts them in
+    the building's area, so the halls are fitted to the rest of the stated one."""
+    return math.fsum(item['size'][0] * item['size'][1] for item in aside if item['built'] and item['size'])
+
+
+def indoor_needs(requirements, aside):
+    """``requirements`` without the least area of a role that stands ``aside`` (ground_apart): it is no
+    part of the area the halls are fitted to."""
+    roles = {_role(item['room']) for item in aside}
+    return [q for q in requirements or [] if not (isinstance(q, dict) and q.get('metric') == 'min_space_area_by_role_m2'
+                                                  and str(q.get('role') or '').strip().lower() in roles)]
 
 
 def _beside(rect, was, now):
@@ -847,22 +846,61 @@ def _whole_place(rect, land, taken, apart):
     return list(min(near)[2:]) if near else None
 
 
-def _before_trucks(rooms, court, truck):
-    """The land the trucks stand on, before each dock wall (``court`` deep) and each truck's door."""
-    faces = [(r, d['edge'], court) for r in rooms for d in r.get('docks') or [] if isinstance(d, dict) and d.get('edge') in EDGES]
-    faces += [(r, door['edge'], truck) for r, door in outside_vehicle_doors(rooms)]
+def _before_trucks(rooms, court, truck, whole=True):
+    """The land the trucks stand on, before each dock wall (``court`` deep) and each truck's door; not
+    ``whole``: before the dock doors alone, whatever else is on their wall."""
+    faces = [(r, d['edge'], court, None if whole else [(d['offset'], d['offset'] + (d['count'] - 1) * (d.get('pitch') or 0.0))])
+             for r in rooms for d in r.get('docks') or [] if isinstance(d, dict) and d.get('edge') in EDGES]
+    faces += [(r, door['edge'], truck, None if whole else [(door['offset'], door['offset'])]) for r, door in outside_vehicle_doors(rooms)]
     out = []
-    for room, edge, deep in faces:
+    for room, edge, deep, doors in faces:
         x, z, w, d = _rect(room)
+        for first, last in doors or ():
+            lane = first - DOCK_PITCH_MIN / 2, last - first + DOCK_PITCH_MIN
+            x, w, z, d = (x + lane[0], lane[1], z, d) if edge in 'NS' else (x, w, z + lane[0], lane[1])
         out.append({'N': [x, z - deep, w, deep], 'S': [x, z + d, w, deep],
                     'W': [x - deep, z, deep, d], 'E': [x + w, z, deep, d]}[edge])
     return out
 
 
-def ground_back(building, taken, setbacks=None, court=TRUCK_COURT_MIN):
-    """(building, notes): the spaces outside once the building stands. The ground of ``taken``
-    (ground_apart) is drawn in the site, at the wall it was drawn at; an open space that is still a
-    room is kept on the land and, where the review measures it, between the stated ``setbacks``.
+def _roof_place(item, now, land, taken):
+    """(where a canopy or a portico of ``ground_apart`` was drawn, by the building's outline ``now``: at the
+    same wall, as far from it and no further past its ends; the part of it that stands there, no larger
+    than its 'size', on ``land`` and on none of ``taken``, or None). What has to be cut is cut to whole
+    steps, so that the halls fitted to the rest of the stated area do not chase it."""
+    drawn, was = _rect(item['room']), item['box']
+    rect, side = _beside(drawn, was, now), [0, 0]
+    for axis in (0, 1):
+        lo, hi = drawn[axis], drawn[axis] + drawn[axis + 2]
+        side[axis] = -1 if hi <= was[axis] + SLOT_M else 1 if lo >= was[axis + 2] - SLOT_M else 0
+    for axis in (0, 1):
+        if side[axis] and not side[1 - axis]:       # drawn over the wall by less than a step: at the wall
+            over = rect[axis] + rect[axis + 2] - now[axis] if side[axis] < 0 else now[axis + 2] - rect[axis]
+            rect[axis] += side[axis] * max(0.0, over)
+        elif not side[axis]:
+            least = max(rect[axis], now[axis] - max(0.0, was[axis] - drawn[axis]))
+            most = min(rect[axis] + rect[axis + 2], now[axis + 2] + max(0.0, drawn[axis] + drawn[axis + 2] - was[axis + 2]))
+            rect[axis], rect[axis + 2] = least, most - least
+    part = _clear_part(rect, land, taken) if min(rect[2:]) > 0 else None
+    for axis in (0, 1) if part else ():
+        size = part[axis + 2]
+        if size < drawn[axis + 2] - 1e-6:
+            size = math.floor(size / ROOF_STEP_M + 1e-6) * ROOF_STEP_M
+        size, long = min(size, item['size'][axis]), part[axis + 2]
+        if part[axis] + long <= now[axis] + 1e-6:                       # what is cut goes on the side away from the wall
+            low = False
+        else:
+            low = part[axis] >= now[axis + 2] - 1e-6 or part[axis] - rect[axis] <= rect[axis] + rect[axis + 2] - part[axis] - long
+        part[axis], part[axis + 2] = part[axis] + (0.0 if low else long - size), size
+    return rect, part if part and min(part[2:]) >= min(GROUND_LEAST_M, *drawn[2:]) - 1e-6 else None
+
+
+def ground_back(building, aside, setbacks=None, court=TRUCK_COURT_MIN):
+    """(building, notes): the spaces outside of ``aside`` (ground_apart) once the building stands. What a
+    roof covers comes back first, as a room (_roof_place): on the land and, where the review measures
+    it, between the stated ``setbacks``, clear of every room and of the trucks' way to their doors; its
+    'size' then says what it kept, for the halls to be fitted again. The open ground is drawn in the
+    site, at the wall it was drawn at.
     A car park whose place is no longer free goes whole, as drawn or turned, to the nearest free
     land that is not before the trucks' doors (the ``court``, or a truck's length where the land
     leaves no more). The others, and a car park no land holds, are cut to the land that is free,
@@ -877,53 +915,58 @@ def ground_back(building, taken, setbacks=None, court=TRUCK_COURT_MIN):
     keep = {e: v + half for e, v in (setbacks or {}).items() if e in EDGES and _num(v) and v > 0}
     inside = (keep.get('W', 0.0), keep.get('N', 0.0), site['w'] - keep.get('E', 0.0), site['d'] - keep.get('S', 0.0))
     ground = [lv for lv in out['levels'] if isinstance(lv, dict) and lv.get('template') == template][:1]
-    cut, gone = {}, ['«%s»' % said_name(r) for r in taken['gone']]
-
-    def told(room, part):
-        cut[room.get('id')] = '«%s» إلى %s × %s م' % (said_name(room), _fmt(part[2]), _fmt(part[3]))
-
-    def fitted(room, rect, land, others):
-        part = _clear_part(rect, land, others)
-        if part is None or min(part[2:]) < min(GROUND_LEAST_M, *rect[2:]) - 1e-6:
-            gone.append('«%s»' % said_name(room))
-            return None
-        if max(abs(a - b) for a, b in zip(part[2:], rect[2:])) >= PIECE_M:
-            told(room, part)
-        return part
-    for room in [r for r in _rooms(out, template) if _open_air_room(r)]:
-        if room.get('walls') is None and not _walls(room):
-            room['walls'] = 'none'                      # as the sheets draw it
-        rect = _rect(room)
-        if room.get('id') in taken['cut']:
-            told(room, rect)
-        land = inside if footprint(dict(out, levels=ground, floors={template: {'rooms': [room]}})) else plot
-        if min(rect[0] - land[0], rect[1] - land[1], land[2] - rect[0] - rect[2], land[3] - rect[1] - rect[3]) < -1e-6:
-            part = fitted(room, rect, land, [])
-            if part is None:
-                cut.pop(room.get('id'), None)
-                floor['rooms'] = [r for r in floor['rooms'] if r is not room]
-            else:
-                room['rect'] = part
-                if room.get('id') in cut:
-                    told(room, part)
+    now, truck = footprint_of(out, _main(out)), (court - COURT_MARGIN_M) / 2.0
     rooms = _rooms(out, template)
-    now, kept, moved, busy = footprint_of(out, _main(out)), [], [], [_rect(r) for r in rooms]
+    busy, lanes = [_rect(r) for r in rooms], _before_trucks(rooms, truck, truck, False)
+    cut, gone, kept, moved, opened, off_lanes = [], [], [], [], [], False
+
+    def told(room, rect, part, least=PIECE_M):
+        """Whether ``room`` is drawn; what was cut of ``rect``, or that it is not there, is told."""
+        if part is None:
+            gone.append('«%s»' % said_name(room))
+        elif max(abs(a - b) for a, b in zip(part[2:], rect[2:])) >= least:
+            cut.append('«%s» إلى %s × %s م' % (said_name(room), _fmt(part[2]), _fmt(part[3])))
+        return part is not None
+    for item in aside:
+        room = copy.deepcopy(item['room'])
+        if not item['built']:
+            continue
+        land = inside if footprint(dict(out, levels=ground, floors={template: {'rooms': [room]}})) else plot
+        rect, part = _roof_place(item, now or item['box'], land, busy) if item['size'] else (None, None)
+        crossed = part is not None and any(_apart(part, lane) < -1e-6 for lane in lanes)
+        if _open_air_room(room) and _walls(room) and (crossed and 'canopy' in role_words(room)[1]
+                                                      or len(_walls(room)) == 4 and not room.get('doors')):
+            room['walls'] = 'none'                      # its walls would shut the docks, or everybody, out
+            opened.append(room)
+        if crossed and not _trucks_under(room):
+            part, off_lanes = _roof_place(item, now or item['box'], land, busy + lanes)[1], True
+        item['size'] = part and part[2:]
+        if told(room, rect, part, ROOF_STEP_M):
+            room['rect'] = part
+            floor['rooms'].append(room)
+            busy.append(part)
+    rooms = _rooms(out, template)
+    for room in rooms:
+        if _open_air_room(room) and room.get('walls') is None and not _walls(room):
+            room['walls'] = 'none'                      # as the sheets draw it
 
     def no_longer_free(item):
         room, rect = item
         part = _clear_part(rect, plot, busy) if 'parking' in role_words(room)[1] else rect
         return part is None or max(abs(a - b) for a, b in zip(part, rect)) >= PIECE_M
     # The car parks that have to move come last, on what the others leave.
-    for room, rect in sorted(((r, _beside(_rect(r), was, now or was)) for r, was in taken['ground']), key=no_longer_free):
+    for room, rect in sorted(((i['room'], _beside(_rect(i['room']), i['box'], now or i['box'])) for i in aside if not i['built']),
+                             key=no_longer_free):
         if 'parking' in role_words(room)[1] and no_longer_free((room, rect)):
-            truck = (court - COURT_MARGIN_M) / 2.0
             place = next(filter(None, (_whole_place(rect, plot, busy, _before_trucks(rooms, deep, truck))
                                        for deep in (court, truck))), None)
             if place:
                 rect = place
                 moved.append(room)
-        part = fitted(room, rect, plot, busy)
-        if part is None:
+        part = _clear_part(rect, plot, busy)
+        if part is not None and min(part[2:]) < min(GROUND_LEAST_M, *rect[2:]) - 1e-6:
+            part = None
+        if not told(room, rect, part):
             continue
         busy.append(part)
         kept.append(room)
@@ -939,10 +982,13 @@ def ground_back(building, taken, setbacks=None, court=TRUCK_COURT_MIN):
     if kept:
         notes.append('افتراض: %s أرض مفتوحة خارج المبنى، فرُسمت ضمن عناصر الموقع ولم تُحسب من مساحة المبنى.%s' % (
             names(kept), ' ولم تُرسم جدران حول %s؛ اطلبها إن أردتها مسوّرة.' % names(walled) if walled else ''))
+    if opened := [r for r in opened if any(r is q for q in floor['rooms'])]:
+        notes.append('افتراض: رُسمت %s مفتوحة من كل الجهات بلا جدران، ليمر تحتها الناس والشاحنات؛ اطلب جدرانها إن أردتها.' % names(opened))
     if moved:
         notes.append('نُقلت %s بمقاسها نفسه إلى أقرب أرض خالية تتسع لها، لأن مكانها الأول لم يعد خاليًا كله بعد وضع المبنى.' % names(moved))
     if cut:
-        notes.append('قُصّت %s، لتبقى في الأرض الخالية حول المبنى.' % ' و'.join(cut.values()))
+        notes.append('قُصّت %s، لتبقى في الأرض الخالية حول المبنى%s.' % (
+            ' و'.join(cut), ' ولا تقف في طريق الشاحنات إلى أبوابها' if off_lanes else ''))
     if gone:
         notes.append('تنبيه: لم يبق في الأرض مكان لـ%s بعد وضع المبنى، فلم تُرسم. وسّع الأرض أو صغّر المبنى إن كنت '
                      'تحتاجها.' % ' ولـ'.join(dict.fromkeys(gone)))
@@ -966,7 +1012,7 @@ def _placed(building, every, faces, setbacks, margins, site, truck):
     """Where the building stands on its land: {'moves': [(room, [x, z])], 'shift', 'court_short',
     'kept'}. One shift for the warehouse with all its storeys (place_for_truck_court); ``faces``:
     [(room, edge, metres of land kept before it)], ``truck`` of them for one truck. The ``small`` buildings beside it move only to
-    stand on the land, between the stated setbacks and clear of it; a porch that stands apart moves with it."""
+    stand on the land, between the stated setbacks and clear of it."""
     from acs_plot_rules import wall_half
     half, main = wall_half(building), _main(building)
     moving = [r for r in every if any(r is m for m in main)]
@@ -979,8 +1025,6 @@ def _placed(building, every, faces, setbacks, margins, site, truck):
         lo_trucks = [(_rect(r)[axis], min(deep, truck)) for r, e, deep in faces if e == lo_edge]
         hi_trucks = [(_rect(r)[axis] + _rect(r)[axis + 2], min(deep, truck)) for r, e, deep in faces if e == hi_edge]
         low, high = _on_land(moving, axis, box, half, size)
-        if low > high + 1e-9 and box:            # a canopy past the land is cut there (ground_back)
-            low, high = _on_land([r for r in moving if not _open_air_room(r)], axis, box, half, size)
         if low > high + 1e-9:
             short, kept = True, False            # larger than the land: left as it is
             continue
@@ -1028,8 +1072,6 @@ def _placed(building, every, faces, setbacks, margins, site, truck):
             tries.append([round(min(max(v, low), high), 7) if fits else 0.0 for v in (0.0, shift[axis], low, high)])
         clear = lambda by: min(_apart(at(r, by), at(m, shift)) for r in group for m in moving)
         ways = [[tries[0][0], tries[1][0]], [tries[0][1], tries[1][1]]] + [[x, z] for x in tries[0] for z in tries[1]]
-        if _porch(group):
-            ways = [shift if ways[1] == shift else ways[1]] + ways
         by = next((w for w in ways if clear(w) >= SLOT_M - 1e-6), ways[0])
         moves += [(r, by) for r in group]
     return {'moves': moves, 'shift': shift, 'court_short': short, 'kept': kept}

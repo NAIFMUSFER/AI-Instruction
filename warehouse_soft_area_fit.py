@@ -91,7 +91,9 @@ class _Grid:
                 along = min(a[1 - axis] + a[3 - axis], b[1 - axis] + b[3 - axis]) - max(a[1 - axis], b[1 - axis])
                 if t == u and m != n and along > SNAP_M:
                     gap = spans[m][0] - spans[n][1]
-                    if -OVERLAP_M <= gap < WP.SLOT_M - 1e-6:
+                    # The step a court between two halls is drawn away from one is no slot in the drawing.
+                    slot = 1e-9 if WP._outside_space(room) or WP._outside_space(other) else WP.SLOT_M - 1e-6
+                    if -OVERLAP_M <= gap < slot:
                         out.append((abs(gap), place[spans[n][1]], place[spans[m][0]]))
                 elif t < u and core_kind(room) in ('stairs', 'lift') and core_kind(room) == core_kind(other) and along > 0:
                     for i in (0, 1):
@@ -316,23 +318,13 @@ def fit_soft_area(building, requirements, target, rows=(), keep=(), widen=True):
 
     # A stair, a lift, a washroom keep the length they were drawn with, on every storey alike,
     # or the length a row asks for (a stair whose storey is higher than the planner reckoned).
-    # A canopy or a porch keeps the depth it stands out from the building, and its part past the
-    # building's ends takes none of the land the building was made for.
     held = [r for r in _held(rooms) if more_of.get(_role(r), 1.0) == 1.0]
-    lengths, longer, box = {}, [], WP.footprint_of(building, [r for _, r, _ in rooms])
-    out = [(r, axis) for _, r, _ in rooms if box and WP._open_air_room(r) and not any(r is h for h in held) for axis in (0, 1)
-           if r['rect'][axis] >= box[axis + 2] - SNAP_M or r['rect'][axis] + r['rect'][axis + 2] <= box[axis] + SNAP_M]
-    for room, axes in [(r, (0, 1)) for r in held] + [(r, (axis,)) for r, axis in out]:
-        for axis in axes:
+    lengths, longer = {}, []
+    for room in held:
+        for axis in (0, 1):
             lo, hi = room['rect'][axis], room['rect'][axis] + room['rect'][axis + 2]
             part = grid.between(axis, lo, hi)
             lengths[(axis, part)] = max(lengths.get((axis, part), (0.0,))[0], hi - lo), lo, hi
-    for _, room, _ in rooms:
-        for axis in (0, 1) if box and WP._open_air_room(room) else ():
-            lo, hi = room['rect'][axis], room['rect'][axis] + room['rect'][axis + 2]
-            for a, b in ((lo, box[axis]), (box[axis + 2], hi)):
-                if b - a > SNAP_M and hi - lo - (b - a) > SNAP_M:
-                    grid.rule(grid.length(axis, a, b), b - a, -1)
     for axis, lo, hi, least, most, *_ in rows:
         part = grid.between(axis, lo, hi)
         if (axis, part) in lengths and least is not None:
@@ -542,22 +534,17 @@ def _spans(docked, setbacks, court, more, share, still=True):
             of.append((line, setbacks[edge] + half if edge in setbacks else max(0.0, min(half, at)) if still else half))
             of += [(r['rect'][axis] + (r['rect'][axis + 2] if of is highs else 0.0), deep)
                    for r, e, deep in faces if e == edge and deep]
-        # A canopy that stands past the building's end stays on the land with it.
-        ends = [(r['rect'][axis], r['rect'][axis] + r['rect'][axis + 2]) for r in main if WP._open_air_room(r)]
-        past = ([(a, 0.0) for a, _ in ends if a < first - SNAP_M], [(b, 0.0) for _, b in ends if b > last + SNAP_M])
-        for lo, before in lows + past[0]:
-            for hi, after in highs + past[1]:
+        for lo, before in lows:
+            for hi, after in highs:
                 most = size - before - after
                 if hi - lo > 1e-6:
-                    kept = share if (lo, before) in lows and (hi, after) in highs else 0.0
-                    out.append((axis, lo, hi, None, most - kept * max(0.0, most - (hi - lo)), 'land'))
+                    out.append((axis, lo, hi, None, most - share * max(0.0, most - (hi - lo)), 'land'))
     return out
 
 
 def _still_apart(plan, building, main):
     """``plan``, the fitted ``building``, with what stood apart from the warehouse (``main``, the id() of
-    its rooms) set off again, as far from the side it stands at as it was drawn: its porch, and a small
-    building it now meets."""
+    its rooms) set off again, as far from the side it stands at as it was drawn, where it now meets it."""
     if plan is None or plan is building:
         return plan
     now = {(t, r.get('id')): r for t, r, _ in _weighted_rooms(plan)}
@@ -567,7 +554,7 @@ def _still_apart(plan, building, main):
         if any(id(r) in main for r in group):
             continue
         moved = [new for old, new in pairs if any(old is r for r in group)]
-        if WP._porch(group) or any(WP._apart(new['rect'], other['rect']) < WP.SLOT_M - SNAP_M for new in moved for old, other in pairs if id(old) in main):
+        if any(WP._apart(new['rect'], other['rect']) < WP.SLOT_M - SNAP_M for new in moved for old, other in pairs if id(old) in main):
             x, z = min(r['rect'][0] for r in group), min(r['rect'][1] for r in group)
             own = [x, z, max(r['rect'][0] + r['rect'][2] for r in group) - x, max(r['rect'][1] + r['rect'][3] for r in group) - z]
             by = [b - a for a, b in zip(own[:2], WP._beside(own, was, box))]

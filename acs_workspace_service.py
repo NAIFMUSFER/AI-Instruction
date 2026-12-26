@@ -1689,9 +1689,10 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 # Dock intents leave the rooms while their rectangles are fitted and
                 # repaired position-only; they return as exact dock groups below.
                 result['building'], dock_intents = WP.stash_dock_intents(result['building'])
-                # A truck court or a car park drawn as a room is ground of the site: it stands
-                # aside until the building is placed.
-                result['building'], ground = WP.ground_apart(result['building'], requirements)
+                # A truck court, a car park, a canopy or a portico drawn as a room stands aside until
+                # the building is placed.
+                result['building'], aside = WP.ground_apart(result['building'], requirements)
+                needs = WP.indoor_needs(requirements, aside)
             from acs_plan_overlap_repair import repair_overlap
             import acs_self_heal as SH
             # FB-35 (D1-65): every room the overlap repair moves is a row of the record.
@@ -1704,24 +1705,28 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 # shift that keeps a truck court and the setbacks. Rooms that stand on each other are
                 # parted by these free steps wherever they can be, before the paid correction.
                 from warehouse_soft_area_fit import clear_free, fit_to_land
+                def halls_target():              # a canopy that comes back counts in the stated area
+                    return target and max(0.0, target - WP.built_area(aside))
                 def fitted(plan):
                     left = WP.drawn_margins(plan, brief, setbacks)
-                    return *fit_to_land(plan, requirements, target, dock_intents, setbacks, truck['court'],
+                    return *fit_to_land(plan, needs, halls_target(), dock_intents, setbacks, truck['court'],
                                         truck['length'], brief, left), left
-                overlapping, result["building"], clear, smaller = clear_free(result["building"], requirements, target,
+                overlapping, result["building"], clear, smaller = clear_free(result["building"], needs, halls_target(),
                                                                              lambda plan: fitted(plan)[0])
             overlapping = copy.deepcopy(overlapping)
             if not clear:
                 result["building"] = repair_overlap(result["building"], prompt, budget)
             result["building"] = SH.record("overlap", overlapping, result["building"])
             if warehouse:
-                result['building'], resized, margins = fitted(result['building'])
-                result['building'], notes = WP.layout_docks(result['building'], requirements, dock_intents, brief)
-                unshifted = copy.deepcopy(result['building'])
-                result['building'], moved = WP.place_for_truck_court(result['building'], requirements, setbacks,
-                                                                     truck['court'], margins, resized or smaller)
-                result['building'] = SH.record("truck_court", unshifted, result['building'])
-                result['building'], outside = WP.ground_back(result['building'], ground, setbacks, truck['court'])
+                halls, fitted_to = result['building'], -1.0
+                while fitted_to != (fitted_to := halls_target()):     # a canopy cut to the free land leaves them more
+                    result['building'], resized, margins = fitted(halls)
+                    result['building'], notes = WP.layout_docks(result['building'], requirements, dock_intents, brief)
+                    unshifted = copy.deepcopy(result['building'])
+                    result['building'], moved = WP.place_for_truck_court(result['building'], requirements, setbacks,
+                                                                         truck['court'], margins, resized or smaller)
+                    result['building'] = SH.record("truck_court", unshifted, result['building'])
+                    result['building'], outside = WP.ground_back(result['building'], aside, setbacks, truck['court'])
                 moved += outside + WP.margins_note(result['building'], brief, setbacks)
                 # QA 2026-12-08 (FE-4): personnel exits, room doors and windows.
                 result['building'], opened = WP.place_openings(result['building'], requirements)
