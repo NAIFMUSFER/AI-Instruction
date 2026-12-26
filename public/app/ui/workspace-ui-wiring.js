@@ -3622,6 +3622,7 @@ window.ACS.exportModel = ()=>lastBuilding;
 /* Engineer notes, read-only: the member's model tools hand the unexecuted ones, as text,
    to «تعديل بالكتابة» in the project (ui/guest-workspace.js). Nothing is sent from here. */
 window.ACS.engineerNotes = shownDesign.list;
+window.ACS.engineerNotesCarried = shownDesign.carried;   // the text of the edit that made a new version
 window.ACS.ready = true;
 if(window.ACS.pending==='example'){ window.ACS.pending=null; showResidentialExample(); }
 

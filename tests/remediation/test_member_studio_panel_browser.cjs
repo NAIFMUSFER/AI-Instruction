@@ -320,7 +320,7 @@ async function quickCase(page,press,ctx){
  assert.deepEqual(ctx.workspaceActions.filter(a=>!READS.has(a)),[],'reads only so far');
  assert.deepEqual(await stats(ctx.backend),paid,'nothing paid started');
 
- // Two notes on the model: the first is carried to the written edit, the second is still to send.
+ // Two notes on the model: the first is moved to the written edit, the second is still to move.
  await writeNote(page,'وسّع المدخل');
  await page.evaluate(()=>document.getElementById('bNotesApply').click());
  assert.ok((await page.locator('#cwChat').inputValue()).includes(': وسّع المدخل'),'carried to the written edit');
@@ -331,7 +331,8 @@ async function quickCase(page,press,ctx){
  await section(page,press,ctx,'edit');
  assert.equal(await shown(page,'#cwEditApprovalNotice'),true,'an approved version: the new-draft box');
  await page.locator('#cwEditApprovalConfirm').check();
- await page.locator('#cwChat').fill('غيّر عرض الفراغ B مع تثبيت الفراغ المقفل.');
+ // his own request before the note, which stays in the box
+ await page.locator('#cwChat').fill('غيّر عرض الفراغ B مع تثبيت الفراغ المقفل.\n'+await page.locator('#cwChat').inputValue());
  await press('#cwChatSubmit');
  const confirm=page.locator('#cwPaidConfirm[open]');await confirm.waitFor({state:'visible'});
  assert.ok((await confirm.textContent()).includes(COST),'the cost, as in the workspace');

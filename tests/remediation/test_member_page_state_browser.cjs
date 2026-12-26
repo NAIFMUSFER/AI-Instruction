@@ -337,12 +337,25 @@ async function notesStayWithTheirVersion(K){
  let box=await page.locator('#cwChat').inputValue();
  assert.ok(box.startsWith('غيّر اسم المجلس إلى مجلس الرجال.\n')&&box.includes('وسّع هذه الغرفة مترًا واحدًا'),'his own words stay, the note after them: '+box);
  await carry();assert.equal(await page.locator('#cwChat').inputValue(),box,'carried once');
- const version=await page.evaluate(()=>window.ACS.memberStudioState().revision);
- await page.locator('#cwChatSubmit').click();await page.locator('#cwPaidConfirm').waitFor({state:'visible'});await page.locator('#cwConfirmGenerate').click();
- await page.waitForFunction(v=>window.ACS.memberStudioState().revision!==v,version,{timeout:120000});await K.idle(page);
+ // «اطلب إصلاحها بالكتابة» writes after what is in the box: it used to take its place.
+ const fix=()=>page.evaluate(()=>[...document.querySelectorAll('#cwIssues button')].find(b=>b.textContent==='اطلب إصلاحها بالكتابة').click());
+ await fix();const asked=await page.locator('#cwChat').inputValue();
+ assert.ok(asked.startsWith(box+'\nعالج الملاحظة التالية'),'the review note after his words and his note: '+asked);
+ await fix();assert.equal(await page.locator('#cwChat').inputValue(),asked,'asked once');
+ const send=async()=>{
+  const version=await page.evaluate(()=>window.ACS.memberStudioState().revision);
+  await page.evaluate(()=>document.getElementById('cwChatSubmit').click());await page.locator('#cwPaidConfirm').waitFor({state:'visible'});await page.locator('#cwConfirmGenerate').click();
+  await page.waitForFunction(v=>window.ACS.memberStudioState().revision!==v,version,{timeout:120000});await K.idle(page);};
+ await send();
  assert.deepEqual(await notes(),[],'the version that carries it out starts without it');
  await note('أضف نافذة هنا');await page.locator('#cwChat').evaluate(n=>{n.value='';});await carry();
  box=await page.locator('#cwChat').inputValue();assert.ok(box.includes('أضف نافذة هنا')&&!box.includes('وسّع هذه الغرفة'),box);
+ // Third release's check: moved to the box, then written over there. It was never sent, and it left
+ // the list with the next version without a word.
+ await page.locator('#cwChat').evaluate(n=>{n.value='غيّر اسم المجلس إلى مجلس الضيوف.';});await send();
+ assert.deepEqual(await notes(),['أضف نافذة هنا'],'a note that was not in what he sent still waits');
+ await carry();await send();
+ assert.deepEqual(await notes(),[],'sent at last, it is in that version');
  assert.deepEqual(context.errors,[]);
 }
 

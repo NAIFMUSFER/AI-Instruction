@@ -1047,7 +1047,9 @@ async function renderState(data, {keepStep=false}={}) {
       }
       const fix=el('button','اطلب إصلاحها بالكتابة',more);fix.type='button';
       fix.addEventListener('click',()=>{const match=issue.message?.match(/\[([^/\]]+)\/([^\]]+)\]/);const ref=Array.isArray(issue.room_ref)?issue.room_ref:match?.slice(1);if(ref){const index=packet.projections.findIndex(p=>p.primitives.some(r=>r.source.template===ref[0]&&r.source.room_id===ref[1]));if(index>=0){$('cwLevel').value=String(index);draw();selectRoom(packet.projections[index].primitives.find(r=>r.source.template===ref[0]&&r.source.room_id===ref[1]));}}
-        $('cwChat').value='عالج الملاحظة التالية مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف: '+text; $('cwChat').focus();$('cwChatForm').scrollIntoView({block:'center',behavior:scrollMotion()});});
+        // After what is in the box, as carryNotes writes: it used to take the place of his words and notes.
+        const box=$('cwChat'),own=box.value.trim(),ask='عالج الملاحظة التالية مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف: '+text;
+        if(!own.includes(ask))box.value=own?own+'\n'+ask:ask;box.focus();$('cwChatForm').scrollIntoView({block:'center',behavior:scrollMotion()});});
     }
     if(!findings.length)el('li','لا توجد ملاحظات في الفحوصات المنفذة.', $('cwIssues')).dataset.severity='ok';
     $('cwIssuesSummary').textContent=!findings.length?'✓ لا ملاحظات في فحوص ACS التخطيطية.':[fixCount?(fixCount===1?'ملاحظة واحدة تحتاج إصلاحًا':fixCount===2?'ملاحظتان تحتاجان إصلاحًا':notesCount(fixCount)+' تحتاج إصلاحًا'):'',infoCount?(infoCount===1?'ملاحظة واحدة للعلم':notesCount(infoCount)+' للعلم'):''].filter(Boolean).join(' · ')
@@ -2141,7 +2143,7 @@ async function adoptProposedSize(){
     data=await api({action:'adopt_proposed_size',job_id:job.id,expected_head:ref,confirmed:true,
       ...(job.decision?.id?{question_id:job.decision.id}:{})});
   }catch(e){if(e?.code==='STALE_REVISION')await refresh();throw e;}
-  renderLastFailure(null);await refresh(data.revision_id);
+  renderLastFailure(null);editMade(job.id);await refresh(data.revision_id);
   status('حُفظ المقاس المقترح نسخة جديدة دون طلب جديد للذكاء الاصطناعي. راجعه ثم اعتمده.');
 }
 function retryAfterFailure(){
@@ -2174,7 +2176,7 @@ async function handleJob(job) {
     $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;
     if(job.kind==='generate'||job.kind==='design')journey('plan_drawn',{surface:'workspace',kind:job.kind==='design'?'designer':'quick',project:projectId});
     else if(job.kind==='chat_edit')journey('saved',{surface:'workspace',kind:'save',project:projectId});
-    await refresh(job.revision_id);
+    editMade(job.id);await refresh(job.revision_id);
     // Live QA 2026-12-02 (P-7): this browser kept the id of a job that ended long
     // ago; on reopening it followed that job and opened its version (V2), not the
     // project's latest, and the written edit stayed locked («اختر آخر نسخة»). A
@@ -2222,7 +2224,7 @@ async function handleJob(job) {
     // never discarded, never written over the newer revision. The owner chooses.
     runWords?.end(true);stopProgress();clearTimeout(pollTimer);pendingJob=null;try{localStorage.removeItem(jobKey());}catch(e){}
     $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;$('cwResumeJob').hidden=true;
-    if(job.choice.adopted_revision_id){hideChoice();await refresh(job.choice.adopted_revision_id);status(job.error_message);return;}
+    if(job.choice.adopted_revision_id){hideChoice();editMade(job.id);await refresh(job.choice.adopted_revision_id);status(job.error_message);return;}
     await refresh();showChoice(job.id);
     status(job.error_message,true);return;
   }
@@ -2303,16 +2305,21 @@ function tabNotice(text){
 // on a storey of two flats' kitchens, and the reply asked which one. The page asks
 // first, from the rooms the plan shows (core/chat-target.mjs), and sends nothing.
 let chatAskSkip=false;
+// The text of each written edit sent from this page, by its job: a note written on the model is in
+// the version an edit made only when its words were really in that text (ui/shown-design.mjs).
+// chatNamed: his text with a room's name completed below, and the text as he had it.
+const sentEdits=new Map();let chatNamed=null;
+function editMade(jobId){const text=sentEdits.get(jobId);if(!text)return;sentEdits.delete(jobId);window.ACS?.engineerNotesCarried?.(text);}
 function chatRooms(){
   return (packet?.projections||[]).filter(p=>!isRoofProjection(p)).flatMap(p=>(p.primitives||[]).map(item=>({level:p.level_index,name:roomLabel(item.label),rect:item.rect_xz_m})));
 }
 function hideChatAsk(){const box=$('cwChatAsk');if(box&&!box.hidden){box.hidden=true;$('cwChatAskOptions').replaceChildren();}}
-function showChatAsk(ask){
+function showChatAsk(ask,asked){
   $('cwChatAskText').textContent='«'+ask.phrase+'» '+ask.where+' أكثر من غرفة واحدة. أيها تقصد؟ اختر لنكتب اسمها في طلبك كما في المخطط، ثم أرسله. لم يُرسل شيء، ولم يُستخدم أي طلب للذكاء الاصطناعي.';
   const host=$('cwChatAskOptions');host.replaceChildren();
   for(const option of ask.options){
     const b=el('button',option.name,host);b.type='button';b.dataset.chatTarget='';
-    b.addEventListener('click',()=>{$('cwChat').value=option.text;hideChatAsk();$('cwChat').focus();});
+    b.addEventListener('click',()=>{$('cwChat').value=option.text;chatNamed={text:option.text.trim(),asked};hideChatAsk();$('cwChat').focus();});
   }
   const as=el('button','أرسله كما كتبته',host);as.type='button';
   as.addEventListener('click',()=>{chatAskSkip=true;hideChatAsk();$('cwChatForm').requestSubmit();});
@@ -2325,7 +2332,7 @@ async function useGenerated(jobId){
   if(!jobId)throw new Error('اختر النتيجة المحفوظة من جديد.');
   if(!state)throw new Error('افتح المشروع أولًا.');
   const data=await api({action:'adopt_generated',job_id:jobId,expected_head:state.head??null,confirmed:true});   // null: his first version
-  hideChoice();await refresh(data.revision_id);status(data.job.error_message);await listGenerated();
+  hideChoice();editMade(jobId);await refresh(data.revision_id);status(data.job.error_message);await listGenerated();
 }
 async function listGenerated(){
   const host=$('cwGeneratedVersions');if(!host)return;
@@ -2819,12 +2826,12 @@ function mount(){
     // asked about here, before any request is spent.
     const skip=chatAskSkip;chatAskSkip=false;hideChatAsk();
     const ask=skip?null:ambiguousTarget(text,chatRooms());
-    if(ask){showChatAsk(ask);return;}
+    if(ask){showChatAsk(ask,chatNamed?.text===text?chatNamed.asked:text);return;}
     // Rule 5 (live QA 2026-12-02): an edit is a paid AI request; it starts only
     // after the owner confirms it with its cost (it sent confirmed:true at once).
     if(!await confirmPaid(chatConfirmText(),'أرسل التعديل','إرسال التعديل إلى الذكاء الاصطناعي؟')){status('لم يُرسل التعديل، ولم يُستخدم أي طلب للذكاء الاصطناعي. طلبك باقٍ في الخانة.');return;}
     const body={action:'chat_edit',job_id:crypto.randomUUID(),expected_head:state.head,notes:[{text}],confirmed:true,max_provider_calls:CHAT_CALLS};
-    beginJob(body.job_id,null,false,false,'chat_edit');
+    beginJob(body.job_id,null,false,false,'chat_edit');sentEdits.set(body.job_id,chatNamed?.text===text?chatNamed.asked:text);
     $('cwRecoverJob').hidden=false;setBusy(true);status('جارٍ إرسال طلب التعديل…');
     try{let result;try{result=await api(body);}catch(err){if(refusedByServer(err)){await refusedGeneration(err,'التعديل');return;}throw err;}await handleJob(result.job);}
     catch(err){progressPhase('UNKNOWN');status('لم يصل تأكيد طلب التعديل. تابع المهمة قبل إرسال طلب آخر. '+ownerMessage(err?.code,err?.message,''),true);}

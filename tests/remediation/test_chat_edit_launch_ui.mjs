@@ -36,7 +36,7 @@ const handler=slice('async function handleJob(','function download(');
 // card: the failure card is on screen once the job ends (renderLastFailure shows it).
 // Without it the status line says the reason and the way on itself.
 function jobSetup({state={head:'R1',revision_id:'R1'},refreshTo=null,card=false}={}){
-  const statuses=[],failures=[],refreshes=[],toasts=[],landed=[];
+  const statuses=[],failures=[],refreshes=[],toasts=[],landed=[],made=[];
   const node=new Map(),$=id=>{if(!node.has(id))node.set(id,{id,hidden:false,dataset:{},options:[],value:'',textContent:'',closest:()=>null,scrollIntoView(){toasts.push('scroll:'+id);}});return node.get(id);};
   $('cwLastFailure').hidden=!card;
   const context=vm.createContext({...failureWords,trialUsedUp:()=>'',freshTrialBalance:async()=>{},lastFailure:null,$,pendingJob:'J1',pollTimer:null,state,packet:null,progressState:null,
@@ -44,11 +44,11 @@ function jobSetup({state={head:'R1',revision_id:'R1'},refreshTo=null,card=false}
     hideToast:()=>toasts.push('hidden'),matchMedia:()=>({matches:true}),scrollMotion:()=>'auto',
     renderLastFailure:job=>failures.push(job),jobKey:()=>'job',localStorage:{removeItem(){},setItem(){}},
     status:(text,error,opts)=>statuses.push([error?'error':'info',text,opts]),showComparison(){},hideChoice(){},showChoice(){},listGenerated:async()=>{},
-    designNotices:()=>[],api:async()=>{throw new Error('no request expected');},
+    designNotices:()=>[],api:async()=>{throw new Error('no request expected');},window:{ACS:{engineerNotesCarried:text=>made.push(text)}},
     memberStudio:{land(){landed.push(context.state?.revision_id);},inspect:()=>({open:false})}});
   context.refresh=async rid=>{refreshes.push(rid??null);context.state=rid?{head:refreshTo||rid,revision_id:rid,history:[{},{},{},{}]}:{head:refreshTo,revision_id:refreshTo,history:[{},{},{},{}]};};
-  vm.runInContext(handler,context);
-  return {context,statuses,failures,refreshes,toasts,landed};
+  vm.runInContext(handler+";sentEdits.set('J1','المطبخ: وسّعه');",context);
+  return {context,statuses,failures,refreshes,toasts,landed,made};
 }
 await check('A-3: a failed edit is said as an edit',async()=>{
   // A-3: an edit followed from another device (no progress state here) ended as
@@ -57,6 +57,7 @@ await check('A-3: a failed edit is said as an edit',async()=>{
   await t.context.handleJob({id:'J1',kind:'chat_edit',state:'FAILED',error_code:'ACS_TIMEOUT',way:'shorter',provider_calls:2,can_resume:false,choice:null,
     error_message:'لم يُنهِ الذكاء الاصطناعي التعديل خلال مهلته (14 دقيقة)، فأوقفناه ولم يُطبّق. نسختك كما هي. استُخدم في هذه المحاولة طلبان للذكاء الاصطناعي، مجانًا في الفترة التجريبية.'});
   ok(t.failures[0].kind==='chat_edit','the failure card is an edit\'s: '+t.failures[0].kind);
+  assert.deepEqual(t.made,[],'a failed edit carried out no note');
   // Audit 25 Dec 2026: the page's own record dropped both, so the card guessed the way on from
   // a list of its own and never said whether a failed design was counted.
   ok(t.failures[0].way==='shorter','the card is told the server\'s way on');
@@ -122,12 +123,12 @@ function card({head='R1'}={}){
   const node=id=>{if(!nodes.has(id)){const classes=new Set();nodes.set(id,{id,hidden:id==='cwLastFailure'||id==='cwLastFailureAdopt',dataset:{},children:[],textContent:'',value:'',
     classList:{toggle:(name,on)=>{on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name)},
     replaceChildren(){this.children=[];},append(child){this.children.push(child);},focus(){},scrollIntoView(){},dispatchEvent(){}});}return nodes.get(id);};
-  const requests=[],statuses=[];
-  const context=vm.createContext({...failureWords,$:node,pendingJob:null,state:{head,revision_id:head},Event:class{},
+  const requests=[],statuses=[],made=[];
+  const context=vm.createContext({...failureWords,editMade:id=>made.push(id),$:node,pendingJob:null,state:{head,revision_id:head},Event:class{},
     el:()=>({append(){},setAttribute(){}}),fileButtons(){},step(){},status:(text)=>statuses.push(text),
     api:async body=>{requests.push(body);return {revision_id:'R2'};},refresh:async()=>{}});
   vm.runInContext(cardSource+';globalThis.__card={renderLastFailure,adoptProposedSize};',context);
-  return {...context.__card,node,requests,statuses};
+  return {...context.__card,node,requests,statuses,made};
 }
 await check('the size confirmation identifies the persisted question and its revision',async()=>{
   const receipt={id:'J9',kind:'chat_edit',error_code:'CHAT_EDIT_PROPOSED_SIZE',
@@ -137,6 +138,7 @@ await check('the size confirmation identifies the persisted question and its rev
   c.renderLastFailure(receipt);
   await c.adoptProposedSize();
   ok(c.requests.length===1 && c.requests[0].question_id==='Q9' && c.requests[0].expected_head==='R1','question and head travel together');
+  assert.deepEqual(c.made,['J9'],'the notes this edit carried are done with its version');
   const stale=card({head:'R3'});
   stale.renderLastFailure(receipt);
   await assert.rejects(stale.adoptProposedSize(),/تغيّرت النسخة/);
@@ -292,6 +294,7 @@ await check('phone QA 2026-12-08 (FV-2, FA-2): a size past the building line, an
     done.context.refresh=async rid=>{done.context.state={head:rid,revision_id:rid,history:[{},{}],planning_assumptions:notes};};
     await done.context.handleJob({id:'J1',kind:'chat_edit',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:1,choice:null});
     ok(done.statuses.at(-1)[1].startsWith(start),done.statuses.at(-1)[1]);
+    assert.deepEqual(done.made,['المطبخ: وسّعه'],'the notes this edit carried are done once its version is saved');
   }
 });
 await check('round 4 (L4-2): which flat\'s kitchen is asked on the page, before any request is spent',async()=>{

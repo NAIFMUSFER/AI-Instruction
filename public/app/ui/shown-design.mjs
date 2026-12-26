@@ -49,6 +49,21 @@ export function createShownDesign({THREE, scene, camera, status, esc, layerNames
   }
   const setNotes = list => { notes.splice(0, notes.length, ...(Array.isArray(list) ? list : []).map(readNote).filter(Boolean)); render(); };
 
+  const stillWaits = note => !note.done && !note.carried;
+  /* An edit made a new version of his project: `sent` is the text it was given. Only a note whose
+     place and words are in it went with it. One he moved to the box and then cleared, rewrote or
+     replaced there was never sent, and still waits. */
+  function carried(sent) {
+    const project = window.ACS?.memberStudio?.project?.(), waits = kept.get(project);
+    let rest = String(sent ?? '');
+    for (const note of project && project === owner ? notes : waits?.notes || []) {
+      const words = note.room + ': ' + note.text;
+      if (note.done || !rest.includes(words)) continue;
+      note.carried = true; rest = rest.replace(words, () => '');
+    }
+    if (waits) waits.notes = waits.notes.filter(stillWaits);
+  }
+
   function mode(on) {
     noteMode = on;
     $('bNoteMode').classList.toggle('active', on); $('cbNote')?.classList.toggle('on', on);
@@ -57,15 +72,15 @@ export function createShownDesign({THREE, scene, camera, status, esc, layerNames
      design changed keeps its identity and its notes. Any other is another design: the notes of
      the last leave with it (window.ACS.designLeaves, the local save's record of what is
      replaced), and it brings back what still waited on it. A member's notes stay with his
-     project, whichever of its versions opens; one carried to his written edit is in its text,
-     and is not brought to the version that carries it out.
+     project, whichever of its versions opens; one his written edit really held is in the
+     version that edit made (carried), and is not brought to it.
      `design`, `request`: known when a saved one is put back. */
   function show(next, previous, {edit = false, design, request: asked = ''} = {}) {
     const project = window.ACS?.memberStudio?.project?.() || '', key = project || JSON.stringify(next);
     if (edit) { owner = key; return; }
     if (design === undefined && same(next, previous) && (!project || key === owner)) return;
     if (previous) window.ACS?.designLeaves?.();
-    const waiting = notes.filter(note => !note.done && !note.carried);
+    const waiting = notes.filter(stillWaits);
     if (waiting.length) kept.set(owner, {id, request, notes: waiting}); else kept.delete(owner);
     const back = kept.get(key);
     away = key === owner ? 0 : waiting.length; owner = key;
@@ -127,12 +142,9 @@ export function createShownDesign({THREE, scene, camera, status, esc, layerNames
     if (await apply(pending)) setNotes([]);
   };
 
-  return {show, setNotes, openNote, markers, noteMode: () => noteMode,
-    /* What is written, as text; `carried`: those still waiting have just gone into the written edit. */
-    list: carried => notes.map(note => {
-      if (carried === true && !note.done) note.carried = true;
-      return {kind: note.kind, text: note.text, layer: note.layer, floor: note.floor, room: note.room, done: Boolean(note.done)};
-    }),
+  return {show, setNotes, openNote, markers, carried, noteMode: () => noteMode,
+    /* What is written, as text. */
+    list: () => notes.map(note => ({kind: note.kind, text: note.text, layer: note.layer, floor: note.floor, room: note.room, done: Boolean(note.done)})),
     /* What is saved with the model (trust/wiring.js pProject). */
     saved: () => ({design_id: id, request_text: request, notes: notes.map(note => ({...note}))})};
 }
