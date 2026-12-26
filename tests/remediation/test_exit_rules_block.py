@@ -426,6 +426,8 @@ class WhereTheExitRulesMeet(unittest.TestCase):
             one["levels"][0].update(index=1, id="L1", elevation=0)
             with self.subTest(kind=kind, storey="the only one, numbered 1"):
                 self.assertTrue(RP.review(one)["can_approve"])
+                one["floors"]["ground"]["rooms"].pop()               # its toilet: a street storey may share the next one's
+                self.assertNotIn("OFFICE_STOREY_WITHOUT_TOILETS", RP.codes(RP.review(one), "advisories") if kind == "office" else [])
             floor = RP.building([(1, "first", [
                 RP.room("hall", role, [0, 0, 8, 8], RP.door("S", 2), name="القاعة", windows=[RP.window("N", 4, 2)]),
                 RP.room("way", "corridor", [0, 8, 8, 2], RP.door("S", 1.5), name="الممر", windows=[RP.window("W", 1)]),

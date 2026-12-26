@@ -276,6 +276,14 @@ def _one_exit(limits):
     return ", ".join("%d %s" % (limits[i], names[i]) for i in sorted(limits) if limits[i]) + " and nobody higher"
 
 
+def _below(limit):
+    """The basement one stair may serve (acs_typology_common.egress_findings), and the stair that is no exit
+    (acs_life_safety EXIT_STAIR_STOPS)."""
+    return ("The first basement may keep one stair for up to %d people, an assumption until a licensed engineer "
+            "confirms it; any other basement needs two. An exit stair goes down to the street storey: one that stops "
+            "above it is no exit.\n" % limit)
+
+
 def _own_numbers(name, pack, options):
     """The numbers one pack holds beside its room table."""
     if name == "office":
@@ -304,10 +312,11 @@ def _gather(kind):
     """The way out of a room people gather in: one count for every building that is not a home
     (acs_life_safety ROOM_EXITS), apart from the count of the storey it stands on."""
     import acs_life_safety as LS
+    from acs_residential_access import PASSAGE_MIN_M
     return ("Room by room: where people gather (%s) one person per %s m2 is counted; over %d people (%d m2) the room "
-            "needs two doors out, to the outside or to a corridor.\n"
+            "needs two doors out, to the outside or to a corridor. A door for cars or an opening under %s m is no exit.\n"
             % (", ".join(w for w in roles(kind) if LS.gathers(w, family(kind) == "store")), LS.CROWD_PERSON_M2, LS.SINGLE_EXIT_MAX,
-               int(LS.SINGLE_EXIT_MAX * LS.CROWD_PERSON_M2)))
+               int(LS.SINGLE_EXIT_MAX * LS.CROWD_PERSON_M2), _m(PASSAGE_MIN_M)))
 
 
 def _flat_exits(pack):
@@ -340,9 +349,10 @@ def _table(name, kind, brief):
             + ".\nOther roles: " + _words(said, roles(kind)) + ".\n" + _own_numbers(name, pack, options) + flats
             + "Storey by storey, people are counted one per " + _people(pack.LOADS) + ". One exit serves at most "
             + _one_exit(limits["single_exit"]) + "; more people need two separate exits, over 500 three, over 1000 "
-            "four. Walk to an exit at most %s m, %s without sprinklers. Corridors are clear %s.\n"
+            "four. Two far doors of one hall are two exits. Walk to an exit at most %s m, %s without sprinklers. "
+            "Corridors are clear %s.\n"
             % (_most(limits["travel_m"][1]), _most(limits["travel_m"][0]), _steps(limits["corridor_m"]))
-            + _gather(kind) + (counted + "\n" if counted else ""))
+            + _below(limits["single_exit"][0]) + _gather(kind) + (counted + "\n" if counted else ""))
 
 
 def _healthcare(kind):
@@ -374,7 +384,7 @@ def _public(kind):
     import acs_life_safety as LS
     return ("Roles: " + ", ".join(roles(kind)) + ".\n"
             "A storey counts one person per %s m2: over %d people it needs two separate exits.\n"
-            % (_each(LS.PERSON_M2), LS.SINGLE_EXIT_MAX) + _gather(kind))
+            % (_each(LS.PERSON_M2), LS.SINGLE_EXIT_MAX) + _below(LS.SINGLE_EXIT_MAX) + _gather(kind))
 
 
 def text(brief, chosen=None):

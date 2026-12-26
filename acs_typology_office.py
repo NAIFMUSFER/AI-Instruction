@@ -9,6 +9,7 @@ REPAIR_SYSTEM is appended to PLANNING_SYSTEM for the layout repair call.
 import math
 
 import acs_typology_common as C
+from acs_residential_access import street_storey
 
 TYPOLOGY = 'office'
 NAME_AR = 'مبنى مكاتب'
@@ -202,6 +203,7 @@ def check(building, options=None):
     # QA17 G: a roof stair and its service passage are not an office storey.
     occupied = [lv for lv in C.occupied_levels(building) if not C.is_service_roof(building, lv)]
     storeys = C.storeys(dict(building, levels=occupied))
+    street = street_storey(building)            # None: upper floors handed in alone
     total = 0
     nia = 0.0
     for template, index, n in storeys:
@@ -216,7 +218,7 @@ def check(building, options=None):
                         + 'أبعد نقطة عمل على بعد ' + C.fmt(depth) + ' م من النافذة، أكثر من ' + C.fmt(DAYLIGHT_DEPTH_M)
                         + ' م. قلّل العمق أو أضف واجهة.', 'practice', 'BCO2019', template=template, room=room,
                         fix='keep workrooms within 10.5 m of an exterior wall', depth_m=round(depth, 2)))
-        if index > 0 and not any(C.role(r) in C.TOILET_ROLES for r in rooms):
+        if (street is None or index > street) and not any(C.role(r) in C.TOILET_ROLES for r in rooms):
             out.append(C.finding('OFFICE_STOREY_WITHOUT_TOILETS', 'advisory', C.floor_name(index, building)
                 + ' بلا دورات مياه. في مباني المكاتب تكون دورات المياه في كل دور.', 'practice', 'SA_PRACTICE',
                 template=template, storey=index, fix='add male and female toilets on this storey'))

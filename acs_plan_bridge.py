@@ -1572,6 +1572,42 @@ def _unsized(opening, window):
     return [(what, keys) for what, keys, least in rows if not (_number(value(keys)) and value(keys) >= least)]
 
 
+def _example(what, opening, room, rooms, window):
+    """A line he can copy for one size an opening lacks: that size, this wall and this room. A door the
+    room on its other side states too takes the size written there."""
+    from acs_agent_designer import DOOR_HEIGHT, WINDOW_HEIGHT, WINDOW_SILL
+    from acs_residential_access import OPPOSITE, edge
+    from acs_room_shape import EDGE_AR
+    side, value = opening.get('edge'), lambda o, *keys: next((o[k] for k in keys if _number(o.get(k))), None)
+    walled = lambda r: isinstance(r.get('rect'), list) and len(r['rect']) == 4 and all(map(_number, r['rect']))
+    said = ('نافذة' if window else 'باب') + ' الجدار ' + EDGE_AR[side] if side in EDGE_AR else 'النافذة' if window else 'الباب'
+    said += ' في ' + str(room['name']) if room.get('name') else ''
+    twin, at, lo, hi = None, opening.get('offset'), 0, 2
+    if side in EDGE_AR and walled(room):
+        line, lo, hi = edge(room, side)
+        # The doors the rooms across this wall state on it, but those another door of this room answers to.
+        own = [lo + o['offset'] for o in room.get('doors') or [] if o is not opening and isinstance(o, dict)
+               and o.get('edge') == side and _number(o.get('offset'))]
+        across = [(edge(r, OPPOSITE[side])[1] + o['offset'], o, r) for r in rooms if r is not room and walled(r)
+                  and abs(edge(r, OPPOSITE[side])[0] - line) < .3 for o in r.get('doors') or []
+                  if isinstance(o, dict) and o.get('edge') == OPPOSITE[side] and _number(o.get('offset'))]
+        across = [row for row in across if not window and lo < row[0] < hi and all(abs(row[0] - c) > .3 for c in own)
+                  and (not _number(at) or abs(row[0] - lo - at) < .3)]
+        twin = across[0] if len(across) == 1 else None
+    size = lambda v: ('%.2f' % v).rstrip('0').rstrip('.') + ' م'
+    if what == 'موضع على الجدار':
+        end = {'N': 'طرفه الغربي', 'S': 'طرفه الغربي', 'E': 'طرفه الشمالي', 'W': 'طرفه الشمالي'}.get(side, 'طرف الجدار')
+        text = 'منتصف %s على بعد %s من %s' % (said, size(twin[0] - lo if twin else (hi - lo) / 2), end)
+    elif what == 'ارتفاع عن الأرض':
+        text, twin = 'أسفل %s على ارتفاع %s عن الأرض' % (said, size(WINDOW_SILL)), None
+    else:
+        keys, usual = (('width', 'w'), 1.2 if window else .9) if what == 'عرض' else (
+            ('height', 'h'), WINDOW_HEIGHT if window else DOOR_HEIGHT)
+        there = value(twin[1], *keys) if twin else None
+        text, twin = '%s %s %s' % (what, said, size(there or usual)), twin if there else None
+    return '«%s»' % text + (' كما كُتب لهذا الباب في «%s»' % twin[2]['name'] if twin and twin[2].get('name') else '')
+
+
 def _unstated_openings(building):
     """(findings, notes, building): one finding per room whose doors or windows lack a size, or
     state one twice, saying which wall and what to write; one note per room whose windows take the
@@ -1583,7 +1619,7 @@ def _unstated_openings(building):
     size = lambda v: ('%.2f' % v).rstrip('0').rstrip('.') + ' م'
     for template, floor in building['floors'].items():
         for room in floor['rooms']:
-            lacks, twice, low = {}, [], []
+            lacks, like, twice, low = {}, {}, [], []
             for kind, word in (('doors', 'باب'), ('windows', 'نافذة')):
                 if not isinstance(room.get(kind), list):
                     short_of = True
@@ -1594,6 +1630,7 @@ def _unstated_openings(building):
                     where = word + (' الجدار ' + EDGE_AR[opening['edge']] if opening.get('edge') in EDGE_AR else '')
                     for what, _ in _unsized(opening, kind == 'windows'):
                         lacks.setdefault(what, []).append(where)
+                        like.setdefault(what, (opening, kind == 'windows'))
                     if kind == 'windows' and 'sill' not in opening:
                         low.append(where)
                     for short, long, ar in (('w', 'width', 'عرضان'), ('h', 'height', 'ارتفاعان')):
@@ -1601,7 +1638,9 @@ def _unstated_openings(building):
                         if _number(a) and _number(b) and a != b:
                             twice.append('%s له %s: %s و%s' % (where, ar, size(a), size(b)))
             said = ['بلا %s: %s.' % (what, '، '.join(dict.fromkeys(them))) for what, them in lacks.items()]
-            said += (['اكتب الناقص في تعديل مكتوب، مثل «ارتفاع الباب 2.1 م».'] if said else []) + (
+            said += (['اكتب الناقص في تعديل مكتوب، مثل %s.' % ' و'.join(
+                _example(what, opening, room, floor['rooms'], window) for what, (opening, window) in like.items())]
+                     if said else []) + (
                 ['، '.join(twice) + '. اكتب المقاس الصحيح في تعديل مكتوب.'] if twice else [])
             short_of = short_of or bool(lacks)
             tell = lambda severity, text: {'code': 'OPENING_INCOMPLETE', 'severity': severity, 'room_ref': [template, room.get('id')],

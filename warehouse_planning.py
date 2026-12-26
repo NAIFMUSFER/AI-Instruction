@@ -18,6 +18,7 @@ import math
 import re
 from decimal import ROUND_HALF_UP, Decimal
 
+from acs_api_errors import people
 from acs_geometry_contract import every_word, role_words
 from acs_residential_access import VEHICLE_DOOR_MIN_W, exit_doors, vehicle_door  # noqa: F401 (the width re-exported)
 from acs_storey_names import said_name
@@ -2110,10 +2111,10 @@ def _egress_findings(model):
         told = len(exits) >= exits_required(occupant_load(rooms, stated_only=True))
         production = any(works_in(r) == 'production' for r in rooms)
         out.append(finding('WAREHOUSE_EXITS_SHORT',
-                           'في الدور الأرضي ل%s %s للأفراد، ويتسع لنحو %d شخصًا (46.5 م² للشخص في التخزين '
+                           'في الدور الأرضي ل%s %s للأفراد، ويتسع لنحو %s (46.5 م² للشخص في التخزين '
                            'و9.3 م² في المكاتب%s)، فيلزمه %s على الأقل. أضف مخارج للأفراد على الجدران الخارجية '
                            'للصالة متباعدة بعضها عن بعض.%s'
-                           % (_the(own)[1:], exits_words(len(exits)), load, ' وصالات الإنتاج' if production else '', exits_words(need),
+                           % (_the(own)[1:], exits_words(len(exits)), people(load), ' وصالات الإنتاج' if production else '', exits_words(need),
                               ' هذا العدد تقدير يراجعه المهندس، فلا يمنع الاعتماد.' if told else ''),
                            severity='advisory' if told else None))
     limit, where = _travel_limit(model)

@@ -197,6 +197,13 @@ class TheOwnersFlat(unittest.TestCase):
         found = codes(self.advisory)
         for code in ("MASTER_NO_ENSUITE", "SINGLE_BATHROOM", "LONG_CORRIDOR", "BEDROOM_WALL_MAJLIS"):
             self.assertIn(code, found)
+        one = next(f for f in self.advisory if f["code"] == "SINGLE_BATHROOM")
+        self.assertIn("ولها حمام واحد فقط عدا دورة مياه الضيوف", one["ar"])
+        bare = owner_building()
+        for floor in bare["floors"].values():
+            floor["rooms"] = [r for r in floor["rooms"] if r["role"] != "bathroom"]
+        none = next(f for f in Z.check(bare, OWNER_BRIEF)[1] if f["code"] == "SINGLE_BATHROOM")
+        self.assertIn("ولا حمام لها عدا دورة مياه الضيوف", none["ar"])
         master = [f for f in self.advisory if f["code"] == "MASTER_NO_ENSUITE"]
         self.assertEqual(sorted(f["rooms"][0] for f in master), ["f_e_master", "f_e_master", "f_w_master", "f_w_master"])
         corridor = next(f for f in self.advisory if f["code"] == "LONG_CORRIDOR")

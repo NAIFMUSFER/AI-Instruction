@@ -1036,8 +1036,8 @@ def zoning_findings(building, brief=None):
             place = floors[0]['place'] if not single else _Place(None, [], None, True)
             found.append(place.finding(
                 'SINGLE_BATHROOM', False,
-                'عدد غرف النوم في المسكن %d، ولها %s (عدا دورة مياه الضيوف). اجعل لغرفة النوم الرئيسية '
-                'حمامًا خاصًا، ولبقية الغرف حمامًا آخر.' % (len(beds), 'حمام واحد فقط' if family == 1 else 'لا حمام'),
+                'عدد غرف النوم في المسكن %d، و%s عدا دورة مياه الضيوف. اجعل لغرفة النوم الرئيسية '
+                'حمامًا خاصًا، ولبقية الغرف حمامًا آخر.' % (len(beds), 'لها حمام واحد فقط' if family == 1 else 'لا حمام لها'),
                 [b[0] for b in beds], bedrooms=len(beds), bathrooms=family))
     # An uploaded drawing records only the openings visible in the source.
     # For unnamed dining only, report the uncertainty without vetoing
