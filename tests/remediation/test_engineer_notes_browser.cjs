@@ -37,6 +37,20 @@ const is=(at,notes,mode,why)=>assert.deepEqual(at,{notes,count:String(notes.leng
   is(await seen(page),['أضف رصيف تحميل ثالثًا'],true,'and takes its own');
   await showResidential(page);
   is(await seen(page),['وسّع هذه الغرفة مترًا واحدًا'],false,'the first building brings its note back');
+  // The box says what saving does (third release's check, 26 Dec 2026): it promised that a colour written in it
+  // is painted at once, and the note was saved and nothing was painted.
+  const painted=()=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel())),before=await painted();
+  await note(page,size,'الجدار أخضر');
+  const hint=await page.locator('#noteModal .nm-hint').textContent();
+  assert.equal(await painted(),before,'a written colour paints nothing');
+  assert.equal(await page.evaluate(()=>window.ACS.engineerNotes().at(-1).done),false);
+  assert.match(await page.locator('#status').textContent(),/بانتظار التنفيذ/);
+  assert.match(hint,/ما تكتبه هنا فيُحفظ ملاحظةً بانتظار التنفيذ/);assert.doesNotMatch(hint,/عند الحفظ|سيُنفَّذ/);
+  // and the colours above it are applied at once, as it says
+  const at=await roomPoint(page);await tapAt(page,size,at.x,at.y);await page.locator('#noteModal.on').waitFor();
+  await page.locator('#nmSwatches i').first().click();await page.locator('.nm-color .cbtn[data-surface="wall"]').click();
+  assert.notEqual(await page.locator('#nmColorMsg').textContent(),'');
+  await page.locator('#nmCancel').click();
   assert.deepEqual(errors,[]);
   console.log('ENGINEER NOTES BROWSER: passed');
  }finally{await browser.close();}
