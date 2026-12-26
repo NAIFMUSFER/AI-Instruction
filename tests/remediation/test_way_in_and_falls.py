@@ -500,6 +500,7 @@ class AnEntranceOnEachStreet(unittest.TestCase):
         goes for free from a new design alone, and only where the brief tells of no upper street (the last checkers, 26
         December 2026)."""
         import acs_residential_generation as G
+        import acs_workspace_service as S
         words = 'وإن أردته مدخلًا من شارع فاطلب في تعديل مكتوب: «أضف بهو مدخل في الدور الأول بابه على الشارع».'
         for role, name, told in (('living', 'صالة علوية', True), ('family_living', 'صالة العائلة', True), ('majlis', 'المجلس', True),
                                  ('family_room', 'المعيشة', True), ('dining', 'غرفة الطعام', True),
@@ -508,7 +509,15 @@ class AnEntranceOnEachStreet(unittest.TestCase):
                 with self.subTest(role=role, brief=brief):
                     model = two_entrances(role, name)
                     rooms(model, 'ground')['hall']['name'] = 'المدخل'
-                    stopped, = [i['message'] for i in review(model, brief=brief)['issues'] if i['code'] == FALL]
+                    issue, = [i for i in review(model, brief=brief)['issues'] if i['code'] == FALL]
+                    stopped = issue['message']
+                    # «اطلب إصلاحها بالكتابة» and the paid correction ask for the note without that offer: it is his to take.
+                    self.assertEqual('change' in issue, told)
+                    if told:
+                        self.assertTrue(issue['change'].startswith('باب «' + name + '» في الجدار '), issue['change'])
+                        self.assertTrue(stopped.endswith(issue['change'].split('»', 1)[1] + ' ' + words), issue['change'])
+                    sent, = [i['message'] for i in S.correctable(SimpleNamespace(model=model), review(model, brief=brief)) if i['code'] == FALL]
+                    self.assertEqual(sent, issue['change'] if told else stopped)
                     note, = [n for n in SH.heal(copy.deepcopy(model), [], brief)[1] if 'الفراغ' in n]
                     G._void_doors(model, None, None, brief=brief)
                     for text in (stopped, note, model['meta']['assumptions'][-1]):

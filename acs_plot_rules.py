@@ -1669,7 +1669,8 @@ def fall_findings(building, brief=None):
     ``answer`` is what the page needs to let him answer it with one press, at no cost: which question, about which
     storey, the button's words, the words the answer is (kept by the server), the ``short`` ways of writing it, so that
     the page never offers to send one to the AI, and the change to ask for in writing. ``no`` in it is the other answer
-    in the same shape (_no_street), where the door may go."""
+    in the same shape (_no_street), where the door may go. ``change`` beside a note that tells him how to have an
+    entrance there instead (_way_in_words): the note without that offer, which is his to take, not to be sent for him."""
     from acs_room_shape import EDGE_AR
     from acs_storey_names import floor_name, said_name
     out = []
@@ -1681,7 +1682,7 @@ def fall_findings(building, brief=None):
         template, _, _, _, _, (inside, side, well) = row
         where = ('على «' + said_name(well) + '»، ولا أرضية فيه في هذا الدور' if well is not None
                  else 'على الفراغ: لا أرضية خلفه في هذا الدور ولا سطح تحته')
-        answer = {}
+        answer, offer = {}, ''
         if held:
             storey = floor_name(void[0], building)
             yes = 'نعم، ' + storey + ' على شارع'
@@ -1696,10 +1697,13 @@ def fall_findings(building, brief=None):
                         '. وإن لم يكن على شارع، فارسم خلف الباب شرفة بحاجز، أو احذفه.'))
         else:
             todo = ('. احذف هذا الباب، أو انقله إلى جدار يلاصق غرفة' + ('' if well is not None else
-                    '، أو ارسم خلفه شرفة بحاجز') + '.' + _way_in_words(building, row, void))
+                    '، أو ارسم خلفه شرفة بحاجز') + '.')
+            offer = _way_in_words(building, row, void)
+        told = ' في الجدار ' + EDGE_AR[side] + ' يفتح ' + where + _where(void, building) + todo
+        if offer:
+            answer = {'change': 'باب «' + said_name(inside) + '»' + told}
         out.append({'code': 'PLOT_UPPER_EXTERIOR_DOOR', 'room_ref': [template, inside.get('id')], 'severity': 'error',
-                    **answer, 'message': _label(template, inside) + 'باب في الجدار ' + EDGE_AR[side] + ' يفتح ' + where
-                               + _where(void, building) + todo})
+                    **answer, 'message': _label(template, inside) + 'باب' + told + offer})
     return out[:128]
 
 

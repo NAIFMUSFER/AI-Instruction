@@ -580,6 +580,8 @@ def view(store, project_id, actor_id, revision_id=None):
             item["accept_room"] = issue["accept"]  # «أقبل غرفة بلا نافذة/ضيقة», this room only (#7)
         if isinstance(issue.get("answer"), dict):  # a question only he can answer, and its button (street_answer)
             item["answer"] = issue["answer"]
+        if isinstance(issue.get("change"), str):   # what «اطلب إصلاحها بالكتابة» asks for, where the note says more
+            item["change"] = issue["change"]
     # Owner 2026-12-01: a room size he stated that the design does not keep is his
     # to approve («مقاس مقترح»), or a new version grown to it (clear_sizes_version).
     sized = {r.get("id"): r for r in brief_size_rows(revision)}
@@ -1876,8 +1878,9 @@ def correctable(revision, report, judgement=None):
                 for f in word_findings(revision, blocking) if f["message"] not in said]
     for issue in blocking:
         code = str(issue.get("code") or "")[:80]
-        # The review's question about the street, as what to draw where the answer is no.
-        words = (issue.get("answer") or {}).get("change") or finding_words(issue)
+        # The review's question about the street, as what to draw where the answer is no; and a note
+        # that also tells him how to have an entrance there, without that offer.
+        words = (issue.get("answer") or {}).get("change") or issue.get("change") or finding_words(issue)
         if not words or issue.get("requirement_id") or issue.get("asks") and code != "NO_EXTERIOR_DOOR" \
                 or isinstance(issue.get("accept"), str) or code.startswith(("SITE_", "GATE_", "PLOT_PARKING")):
             continue

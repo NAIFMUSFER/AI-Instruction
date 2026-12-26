@@ -878,6 +878,17 @@ class EveryQuestionHasItsButton(unittest.TestCase):
                 for item in sent:
                     self.assertTrue(item['message'].startswith('في الدور الأرضي: أضف باب المدخل'), item)
 
+    def test_the_page_gets_the_correction_apart_from_the_way_to_an_entrance(self):
+        """A living room's door onto the air: the note also tells him how to have an entrance there, and what the page
+        writes in his edit for him is the note without that offer (the page's checker, 26 December 2026)."""
+        plan = two_entrances('living', 'صالة علوية')
+        with saved(plan) as (store, first):
+            note, = [f for f in S.view(store, PROJECT, ACTOR)['review_findings'] if f['code'] == FALL]
+            self.assertTrue(note['message'].endswith(WAY_IN), note['message'])
+            self.assertIn('احذف هذا الباب، أو انقله', note['change'])
+            self.assertNotIn('مدخل', note['change'])
+            self.assertNotIn('[', note['change'])
+
     def test_the_written_edit_is_sent_the_change_and_not_the_question(self):
         for question, case in ASKED.items():
             answer, = questions(review(case['plan'](), brief=BRIEF)['issues'])

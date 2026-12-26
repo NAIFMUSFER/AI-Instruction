@@ -410,7 +410,8 @@ await check('a question of the review gets a button for each answer of the note 
   const no={question:'no_upper_street',level_index:1,label:'لا، احذف هذا الباب',removes:'حذف باب «المدخل العلوي» في الجدار الشمالي من الدور الأول'};
   const findings=[{code:'PLOT_UPPER_EXTERIOR_DOOR',room_ref:['upper','land'],message:'باب على الفراغ. هل الدور الأول على شارع؟',answer:{...answer,no}},
     {code:'ANY_OTHER_QUESTION',message:'أي الدورين على مستوى الشارع؟',answer:{...answer,question:'street_storey',label:'الدور الأول هو الذي على مستوى الشارع'}},
-    {code:'STAIR_WIDTH',message:'الدرج أضيق من حده.'}];
+    {code:'STAIR_WIDTH',message:'الدرج أضيق من حده.'},
+    {code:'PLOT_UPPER_EXTERIOR_DOOR',message:'باب على الفراغ. احذف هذا الباب. وإن أردته مدخلًا من شارع فاطلب في تعديل مكتوب: «أضف بهو مدخل».',change:'باب «الصالة» في الجدار الشمالي على الفراغ. احذف هذا الباب.'}];
   const node=(tag,text)=>({tag,textContent:text||'',dataset:{},children:[],value:'',on:{},addEventListener(e,f){this.on[e]=f;},focus(){},scrollIntoView(){},replaceChildren(){this.children=[];}});
   const nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,node(id));return nodes.get(id);};
   const el=(tag,text,parent)=>{const n=node(tag,text);parent?.children.push(n);return n;};
@@ -420,7 +421,7 @@ await check('a question of the review gets a button for each answer of the note 
   vm.runInContext(slice('const findings=data.review_findings||packet.review.issues;',"if(!findings.length)el('li'"),ctx);
   const buttons=$('cwIssues').children.map(li=>li.children.find(n=>n.tag==='details').children.filter(n=>n.tag==='button'));
   const general='اطلب إصلاحها بالكتابة';
-  ok(JSON.stringify(buttons.map(row=>row.map(b=>b.textContent)))===JSON.stringify([[answer.label,no.label,general],['الدور الأول هو الذي على مستوى الشارع',general],[general]]),
+  ok(JSON.stringify(buttons.map(row=>row.map(b=>b.textContent)))===JSON.stringify([[answer.label,no.label,general],['الدور الأول هو الذي على مستوى الشارع',general],[general],[general]]),
     'the answers of each question under it, whatever its code: '+JSON.stringify(buttons.map(row=>row.map(b=>b.textContent))));
   ok(buttons[0][0].dataset.streetAnswer==='upper_street'&&buttons[0][0].type==='button','marked with its question');
   buttons[0][0].on.click();buttons[0][1].on.click();
@@ -429,6 +430,7 @@ await check('a question of the review gets a button for each answer of the note 
   ok($('cwChat').value==='عالج الملاحظة التالية مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف: '+answer.change,$('cwChat').value);
   ok(!$('cwChat').value.includes('؟'),'the question itself is never sent as the request');
   buttons[2][0].on.click();ok($('cwChat').value.endsWith('الدرج أضيق من حده.'),'another note is sent as before');
+  buttons[3][0].on.click();ok($('cwChat').value.endsWith(': '+findings[3].change),'the way to an entrance there is his to take, not sent for him: '+$('cwChat').value);
   ok(/const SAVE_ACTIONS=new Set\([^)]*'street_answer'/.test(source),'a saving action: the page waits for the new version');
 
   const confirms=[],sent=[],refreshed=[],statuses=[];let job=null,head=true;
