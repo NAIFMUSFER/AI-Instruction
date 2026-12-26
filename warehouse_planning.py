@@ -54,14 +54,16 @@ PALLET_AISLE_MIN = 2.4      # reach truck lower bound, 96 in              [aisle
 VNA_AISLE_MIN = 1.6         # turret / VNA truck lower bound, about 5.5 ft [aisle]
 COUNTERBALANCE_AISLE_MIN = 3.4  # counterbalanced forklift lower bound, 11 ft [aisle]
 
+# Said to the customer after his note, so in Arabic and in metres; the English titles, their
+# figures in feet and the links are in docs/research/warehouse_planning.md.
 SOURCES = {
-    'dock': 'Blue Giant / Rite-Hite dock planning guides: 9-10 ft doors, 12-14 ft centres',
-    'staging': 'Rite-Hite dock design: 53-57 ft to floor-drop a trailer load; 60 ft speed bays',
-    'apron': 'American Trucking Associations rule via Rite-Hite: approach = 2 x longest truck + 5-15 ft',
-    'height': 'Industrial market practice: 28-40 ft (8.5-12.2 m) clear heights',
-    'egress': 'IBC 2015/2018 Table 1017.2 and 1017.2.2 (SBC 201 is derived from the IBC)',
-    'sprinkler': 'NFPA 13: 18 in (0.46 m) clearance to storage; 36 in (0.91 m) for ESFR',
-    'aisle': 'OSHA powered industrial trucks eTool; Toyota aisle-width guide',
+    'dock': 'أدلة تخطيط أرصفة التحميل لدى صانعي معداتها: عرض الباب 2.7 إلى 3 م، وبين مراكز الأبواب 3.66 إلى 4.27 م',
+    'staging': 'أدلة تخطيط أرصفة التحميل لدى صانعي معداتها: 16.2 إلى 17.4 م لإنزال حمولة مقطورة كاملة على الأرض',
+    'apron': 'قاعدة قطاع النقل البري الأمريكي: ضعف طول أطول شاحنة وهامش 1.5 إلى 4.5 م',
+    'height': 'العرف السائد في مباني المستودعات: ارتفاع صافٍ من 8.5 إلى 12.2 م',
+    'egress': 'الكود الدولي للمباني (IBC)، الجدول 1017.2 والبند 1017.2.2، وهو أصل كود البناء السعودي 201',
+    'sprinkler': 'المعيار الأمريكي لرشاشات الحريق (NFPA 13): 0.46 م فوق المخزون، و0.91 م لرشاشات الاستجابة السريعة المبكرة',
+    'aisle': 'دليل السلامة المهنية الأمريكي للرافعات الصناعية، وأدلة عرض الممرات لدى صانعي الرافعات',
 }
 # The one Saudi rule ACS cites for the truck court (docs/research/warehouse_planning.md):
 # a blocking finding names it in Arabic; the court's depth (the apron rule above) is
@@ -2194,7 +2196,7 @@ def check(model, requirements=None, brief=None, topics=None):
         for d in docks:
             if type(d.get('count')) is int and d['count'] > 1 and _num(d.get('pitch')) and d['pitch'] + 1e-6 < DOCK_PITCH_MIN:
                 notes.append(_note('WAREHOUSE_DOCK_SPACING_TIGHT',
-                                   'تباعد مراكز أبواب أرصفة «%s» %s م، أقل من 3.66 م (12 قدمًا) التي تسع شاحنة بمراياها.'
+                                   'تباعد مراكز أبواب أرصفة «%s» %s م، أقل من 3.66 م التي تسع شاحنة بمراياها.'
                                    % (name, _fmt(d['pitch'])), 'dock', ref))
     target, _ = dock_target(requirements)
     if target and frontage < target:
@@ -2242,15 +2244,15 @@ def check(model, requirements=None, brief=None, topics=None):
                         text = ('ممر رفوف البالتات في «%s» بعرض %s م، أضيق من أقل ممر تعمل فيه %s (%s م).'
                                 % (name, _fmt(aisle), truck_in_aisles['name'], _fmt(least)))
                     else:
-                        text = ('ممر رفوف البالتات في «%s» بعرض %s م، أضيق من أقل ممر لرافعة ريتش (2.4 م)؛ يحتاج رافعات VNA '
-                                'موجّهة. اذكر نوع الرافعة في الوصف لتقاس الممرات عليها.' % (name, _fmt(aisle)))
+                        text = ('ممر رفوف البالتات في «%s» بعرض %s م، أضيق من أقل ممر لرافعة ريتش (2.4 م)؛ يحتاج رافعات '
+                                'الممرات الضيقة جدًا (VNA). اذكر نوع الرافعة في الوصف لتقاس الممرات عليها.' % (name, _fmt(aisle)))
                     notes.append(_note('WAREHOUSE_RACK_AISLE_NARROW', text, 'aisle', [t, room.get('id')]))
                 if _num(rack.get('h')) and _num(own_h) and rack['h'] > own_h - clearance + 1e-6:
                     if sprinklers_esfr:
                         text = ('قمة رفوف «%s» (%s م) تترك أقل من 0.91 م تحت سقف ارتفاعه %s م، وهي المسافة التي تحتاجها '
-                                'رشاشات ESFR المذكورة في الوصف.' % (name, _fmt(rack['h']), _fmt(own_h)))
+                                'رشاشات الاستجابة السريعة المبكرة (ESFR) المذكورة في الوصف.' % (name, _fmt(rack['h']), _fmt(own_h)))
                     else:
-                        text = ('قمة رفوف «%s» (%s م) تترك أقل من 0.46 م تحت سقف ارتفاعه %s م؛ رشاشات ESFR تحتاج 0.91 م.'
+                        text = ('قمة رفوف «%s» (%s م) تترك أقل من 0.46 م تحت سقف ارتفاعه %s م؛ ورشاشات الاستجابة السريعة المبكرة (ESFR) تحتاج 0.91 م.'
                                 % (name, _fmt(rack['h']), _fmt(own_h)))
                     notes.append(_note('WAREHOUSE_RACK_SPRINKLER_CLEARANCE', text, 'sprinkler', [t, room.get('id')]))
     # Review 06: a broken or narrowed handling route is told, never left silent; it keeps

@@ -275,10 +275,21 @@ class ReviewNotes(unittest.TestCase):
                 # with no foreign citation (it was in part English and cited a US rule).
                 self.assertEqual(note['code'], 'WAREHOUSE_TRUCK_COURT_SHALLOW')
                 self.assertNotIn('المرجع', note['message'])
-                self.assertNotRegex(re.sub('«[^»]*»', '', note['message']), '[A-Za-z]')   # but the room's own name
             else:
                 self.assertIn(WP.SOURCES[note['source']], note['message'])
+            # 2026-12-26: «المرجع: ... 53-57 ft to floor-drop a trailer load» ended an Arabic note.
+            self.assertPlain(note['message'])
             self.assertNotRegex(note['message'], 'مطابق|compliant|معتمد')
+
+    def assertPlain(self, text):
+        """Arabic and metres, but the room's own name and a standard's or a truck's letters in brackets."""
+        self.assertNotRegex(re.sub(r'«[^»]*»|\((?:[A-Z]{3,4}(?: \d+)?)\)', '', text), '[A-Za-z]|قدم|بوصة')
+
+    def test_every_source_a_note_may_name_is_arabic_and_in_metres(self):
+        for key, text in WP.SOURCES.items():
+            with self.subTest(source=key):
+                self.assertPlain(text)
+                self.assertRegex(text, '[ء-ي]{3}')
 
     def test_only_a_building_for_storage_is_measured_by_its_pallets(self):
         """A joinery workshop of 4.5 m was told its wall holds three levels of pallets."""
