@@ -423,6 +423,27 @@ class TruckDoors(unittest.TestCase):
         self.assertFalse([a for a in notes if a.startswith('تنبيه')], notes)
         self.assertTrue(approvable(view), why(view))
 
+    def test_a_closed_room_with_a_truck_door_keeps_its_door_into_the_building(self):
+        """26 Dec 2026: the truck door drawn in a closed receiving hall, or behind a cold room, was read as
+        that room's way in, so it got no other: what was unloaded there could not reach the store."""
+        hall = [('rec', 'receiving', 'الاستلام', [5, 38, 40, 11], 'full', None),
+                ('sto', 'storage', 'التخزين', [5, 49, 40, 25], 'none', None)]
+        cold = [('rec', 'receiving', 'صالة الاستلام', [5, 34, 40, 12], 'none', None),
+                ('cor', 'corridor', 'الممر', [5, 46, 40, 4], 'none', None),
+                ('c1', 'cold_storage', 'غرفة تبريد 1', [5, 50, 20, 14], 'full', None),
+                ('c2', 'cold_storage', 'غرفة تبريد 2', [25, 50, 20, 14], 'full', None)]
+        for words, docks, rows, shut in (('فيه 2 أرصفة تحميل وباب شاحنات بعرض 5 م.', 2, hall, ['rec']),
+                                         ('بدون أرصفة تحميل.', 0, hall, ['rec']),
+                                         ('مبرد، فيه 2 أرصفة تحميل وباب شاحنات من الجنوب بعرض 4 م.', 2, cold, ['c1', 'c2'])):
+            with self.subTest(words=words, room=shut[0]):
+                got, _, view, plan = self.hall(words, docks, rows=copy.deepcopy(rows))
+                self.assertEqual(len(got), 1, 'the truck door is drawn')
+                self.assertTrue(any(d.get('kind') == 'roller' for rid in shut for d in doors(plan, rid)), 'and stands in a closed room')
+                for rid in shut:
+                    inside = [d for d in doors(plan, rid) if d.get('kind') != 'roller' and d.get('to') != 'outside']
+                    self.assertEqual([d['width'] for d in inside], [WP.ROOM_DOOR_W], rid)
+                self.assertTrue(approvable(view), why(view))
+
     def test_a_warehouse_with_no_docks_gets_one_way_in_for_a_truck(self):
         """No dock and no truck door in the brief: one is drawn and told as our assumption."""
         got, _, view, plan = self.hall('للتخزين الجاف.')
@@ -620,6 +641,104 @@ class OneLandingEnd(unittest.TestCase):
                 size = lambda b: sum(r['rect'][2] * r['rect'][3] for r in b['floors']['upper']['rooms'])
                 self.assertAlmostEqual(size(placed), size(plan), places=6)
         self.assertEqual(sum(r['id'] == 'stair_lobby' for r in plan['floors']['upper']['rooms']), 0, 'the plan given is as it was')
+
+
+class RoomsThatStandOnEachOther(unittest.TestCase):
+    """26 Dec 2026: a reply whose rooms overlap and are larger than the stated area asked one more paid
+    request than before, where making the rooms smaller first had cleared them for nothing."""
+
+    @staticmethod
+    def order(site, deep, z, over, area):
+        """A dock zone, a store that reaches ``over`` metres into it, and three closed rooms: 90% of the land."""
+        w = site[0] - 6
+        rows = [('rec', 'receiving', 'الاستلام', [3, z, w, 12], 'none', {'docks': [{'edge': 'N', 'count': 2}]}),
+                ('sto', 'storage', 'التخزين', [3, z + 12 - over, w - 10, deep - 12 + over], 'none', None),
+                ('off', 'office', 'مكتب الإدارة', [w - 7, z + 12, 10, 8], 'full', None),
+                ('wc', 'staff', 'دورة مياه', [w - 7, z + 20, 10, 4], 'full', None),
+                ('ele', 'electrical', 'غرفة الكهرباء', [w - 7, z + 24, 10, deep - 24], 'full', None)]
+        brief = 'مستودع على أرض %d × %d م، 1 دور، الشارع شمالي، فيه 2 أرصفة تحميل، مساحة المبنى %d م².' % (*site, area)
+        return brief, site, rows, (), [req('dock_count', 2), req('building_target_area_m2', area)]
+
+    def test_the_free_steps_come_before_the_paid_correction(self):
+        """The worker here has the outline and the rooms to give: a third request ends the order."""
+        for case, site, deep, z, over, area in (('as drawn they do not fit', (70, 90), 88.6, .2, 2, 3400),
+                                                ('and stand past the land', (60, 80), 80.0, .2, 2, 2590),
+                                                ('parted by the fit alone', (60, 80), 80.0, .2, .3, 3240)):
+            with self.subTest(case=case):
+                plan, view, _ = generated(*self.order(site, deep, z, over, area))
+                self.assertTrue(WP.clear_apart(plan))
+                self.assertTrue(approvable(view), why(view))
+                self.assertLess(abs(sum(r['rect'][2] * r['rect'][3] for r in plan['floors']['ground']['rooms']) - area), .01 * area)
+                self.assertTrue([a for a in plan['meta']['assumptions'] if a.startswith('ضُبطت مقاسات')], 'the new sizes are told')
+
+
+class SpacesOutside(unittest.TestCase):
+    """26 Dec 2026: a yard the reply drew before the docks as a room was resized with the halls, took
+    the docks' wall from them and was pushed off the land: the whole order failed."""
+
+    @staticmethod
+    def order(outside, site=(50, 90), hall=(5, 36, 40, 40), docks=4, area=None, back=None):
+        x, z, w, d = hall
+        rows = [('rec', 'receiving', 'الاستلام والشحن', [x, z, w, 14], 'none', {'docks': [{'edge': 'N', 'count': docks}]}),
+                ('sto', 'storage', 'التخزين', [x, z + 14, w, d - 14], 'none', None)]
+        brief = 'مستودع على أرض %d × %d م، 1 دور، الشارع شمالي، فيه %d أرصفة تحميل.' % (*site, docks)
+        more = [req('dock_count', docks)] + ([req('building_target_area_m2', area)] if area else [])
+        return (brief + (' مساحة المبنى %d م².' % area if area else '') + (' الارتداد %d م من كل الجهات.' % back if back else ''),
+                site, rows + [(*row, None) for row in outside], (), more)
+
+    def made(self, *args, **kw):
+        plan, view, _ = generated(*self.order(*args, **kw))
+        site, rooms = plan['site'], {r['id']: r for r in plan['floors']['ground']['rooms']}
+        for item in [*rooms.values(), *(site.get('features') or [])]:
+            x, z, w, d = item['rect']
+            self.assertTrue(min(x, z, site['w'] - x - w, site['d'] - z - d) >= -1e-3, item)
+        return plan, view, rooms, {f['id']: f for f in site.get('features') or []}
+
+    def told(self, plan, *words):
+        self.assertTrue([a for a in plan['meta']['assumptions'] if all(w in a for w in words)], plan['meta']['assumptions'])
+
+    def test_open_ground_drawn_as_a_room_is_part_of_the_site(self):
+        yard = ('yd', 'yard', 'ساحة خارجية', [5, 24, 40, 12], 'none')
+        court = lambda walls: ('tc', 'truck_court', 'ساحة الشاحنات', [6, 1, 60, 35], walls)
+        wide = dict(site=(75, 100), hall=(6, 36, 60, 45), docks=8)
+        for case, outside, kw in (('a yard, the area stated', yard, dict(area=1600)),
+                                  ('a yard and a setback', yard, dict(area=1600, back=5)),
+                                  ('a court past the setback', court('none'), dict(wide, back=5)),
+                                  ('a court with a wall round it', court('full'), dict(wide, area=2700))):
+            with self.subTest(case=case):
+                plan, view, rooms, ground = self.made([outside], **kw)
+                self.assertTrue(approvable(view), why(view))
+                self.assertEqual(sorted(rooms), ['rec', 'sto'])
+                self.assertEqual({dk['edge'] for dk in rooms['rec']['docks']}, {'N'}, 'the docks stay on the wall they were asked on')
+                self.assertEqual(ground[outside[0]]['name'], outside[2])
+                if kw.get('area'):
+                    self.assertAlmostEqual(sum(r['rect'][2] * r['rect'][3] for r in rooms.values()), kw['area'], 3)
+                self.told(plan, outside[2], 'ضمن عناصر الموقع')
+        self.told(plan, 'ولم تُرسم جدران حول «ساحة الشاحنات»')
+
+    def test_ground_with_no_land_left_is_told_and_not_drawn(self):
+        plan, view, _, ground = self.made([('yd', 'yard', 'ساحة خلفية', [5, 76, 40, 8], 'none')],
+                                          site=(50, 80), hall=(5, 36, 40, 43.8))
+        self.assertTrue(approvable(view), why(view))
+        self.assertEqual(ground, {})
+        self.told(plan, 'لم يبق في الأرض مكان لـ«ساحة خلفية»')
+
+    def test_a_canopy_over_a_hall_or_past_the_land_is_cut(self):
+        for case, rect in (('over the hall', [10, 30, 30, 12]), ('past the land', [30, 31, 30, 5])):
+            with self.subTest(case=case):
+                plan, view, rooms, _ = self.made([('cn', 'canopy', 'مظلة التحميل', rect, 'none')], area=1600)
+                self.assertTrue(approvable(view), why(view))
+                self.assertTrue(WP.clear_apart(plan))
+                self.assertAlmostEqual(sum(r['rect'][2] * r['rect'][3] for r in rooms.values()), 1600, 3)
+                self.told(plan, 'قُصّت «مظلة التحميل»')
+
+    def test_no_exit_is_placed_twice_before_a_closed_canopy(self):
+        """Its wall shuts the way: the hall was given eight doors in one place and was still refused."""
+        plan, view, rooms, _ = self.made([('cn', 'canopy', 'مظلة التحميل', [6, 31, 60, 5], 'full')],
+                                         site=(75, 100), hall=(6, 36, 60, 45), docks=8)
+        self.assertTrue(approvable(view), why(view))
+        exits = [(d['edge'], d['offset']) for d in rooms['rec']['doors'] if d.get('kind') == 'exit']
+        self.assertEqual(len(exits), len(set(exits)))
 
 
 class RoomsKeepTheirSize(unittest.TestCase):
