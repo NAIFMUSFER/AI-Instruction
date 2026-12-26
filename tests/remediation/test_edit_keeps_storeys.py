@@ -794,6 +794,23 @@ class Saved(unittest.TestCase):
         self.assertTrue(review['can_approve'], [i.get('message') for i in review['issues']])
         self.assertEqual(held, [2])
 
+    def test_a_stair_left_as_it_was_is_told_in_acs_s_own_words(self):
+        """Round three, 26 Dec 2026: «احذف الدرج», and the card said that the AI had returned the same plan; it had not:
+        ACS drew the stair again."""
+        from acs_plan_bridge import ChatEditUnchanged
+        plan = own_stairs(villa(2, basement=False))
+        for name, reply, words in (
+                ('taken out', resized(plan, stair=None), 'أبقينا الدرج بين الدور الأرضي والدور الأول، إذ لا يصل بينهما درج غيره.'),
+                ('too wide', resized(plan, flight_width_m=1.6),
+                 'بقي الدرج بين الدور الأرضي والدور الأول بعرض 1.00 م: المقاس المطلوب لا تتسع له غرفته، أو لا يلتقي ببابيها في الدورين.')):
+            with self.subTest(name):
+                with self.assertRaises(ChatEditUnchanged) as caught:
+                    self.journey(villa(2, basement=False), reply)
+                told = 'لم يتغيّر المخطط، فلم نحسب طلبك منفّذًا. ' + words
+                self.assertEqual(str(caught.exception), told)
+                row = {'error_code': caught.exception.code, 'checkpoint': caught.exception.checkpoint()}
+                self.assertEqual(S.unchanged_chat_message(row), told, 'the page reads it from the saved job')
+
 
 if __name__ == '__main__':
     unittest.main()

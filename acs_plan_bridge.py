@@ -277,6 +277,9 @@ def chat_unchanged_message(reason: str | None = None) -> str:
     """Owner text for a chat edit whose reply left the plan as it was."""
     if isinstance(reason, str) and reason.startswith('طلبتَ «') and reason.endswith((_SHAPE_TAIL, _FEATURE_TAIL, _SPACE_TAIL)):
         return reason                        # shape_unchanged_reason: ACS's own words
+    from acs_stairs import EDIT_LEAD
+    if isinstance(reason, str) and reason.startswith(EDIT_LEAD):     # so are those on a stair it drew again
+        return 'لم يتغيّر المخطط، فلم نحسب طلبك منفّذًا. ' + reason[len(EDIT_LEAD):]
     text = ('لم يتغيّر المخطط: أعاد الذكاء الاصطناعي المخطط نفسه دون أي تعديل في الغرف أو الأبواب '
             'أو النوافذ، فلم نحسب طلبك منفّذًا.')
     reason = owner_words(quotable(reason)) if reason else None
@@ -986,15 +989,19 @@ def clip_reason(text: str, limit: int = _REASON_MAX_CHARS) -> str:
     return (cut[:space] if space > 0 else cut).rstrip(' ،؛:') + '…'
 
 
-def _new_assumptions(before: dict, candidate: dict) -> str | None:
-    """Lines the reply added to meta.assumptions: the model's own explanation."""
+def _added_lines(before: dict, candidate: dict) -> list:
+    """The lines of meta.assumptions the plan did not have."""
     def lines(model):
         meta = model.get('meta') if isinstance(model.get('meta'), dict) else {}
         values = meta.get('assumptions') if isinstance(meta.get('assumptions'), list) else []
         return [v.strip() for v in values if isinstance(v, str) and v.strip()]
     known = {_line_key(v) for v in lines(before)}
-    added = [plain_reason(v) for v in lines(candidate) if _line_key(v) not in known]
-    text = owner_words('؛ '.join(dict.fromkeys(v for v in added if v)), before)
+    return [v for v in lines(candidate) if _line_key(v) not in known]
+
+
+def _new_assumptions(before: dict, candidate: dict) -> str | None:
+    """Lines the reply added to meta.assumptions: the model's own explanation."""
+    text = owner_words('؛ '.join(dict.fromkeys(v for v in map(plain_reason, _added_lines(before, candidate)) if v)), before)
     if not text:
         return None
     return clip_reason(text)
@@ -1011,6 +1018,11 @@ def reject_unchanged_chat_candidate(before: dict, candidate: dict, outcome: dict
         if key not in a and b.get(key) == default:
             b.pop(key, None)
     if canonical(a) == canonical(b):
+        # The reply did change the plan: a stair ACS draws, which ACS drew again as it was (26 Dec 2026).
+        from acs_stairs import EDIT_LEAD
+        stair = ' '.join(v[len(EDIT_LEAD):] for v in _added_lines(before, candidate) if v.startswith(EDIT_LEAD))
+        if stair:
+            raise ChatEditUnchanged(clip_reason(EDIT_LEAD + stair), 'not_possible')
         reason = _new_assumptions(before, candidate)
         if not reason and outcome and outcome.get('reason'):
             reason = clip_reason(owner_words(plain_reason(outcome['reason']), before))
