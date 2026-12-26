@@ -314,6 +314,8 @@ def _floor(level, frame, kind, left_w=CORE_W, shrink=False, columns=None):
         park = add('parking', 'مواقف تحت المبنى', [CORE_W, 0, lw - CORE_W, ld], slot='parking')
         park['walls'] = 'none'
         links.append((hub, park))
+        # The ground under the core's column too: the kitchens and bathrooms of the floors above stand on it.
+        add('parking', 'مواقف تحت المبنى', [0, core_d, CORE_W, ld - core_d], slot='parking_2')['walls'] = 'none'
         return rooms, links
     main, service, entrance, corridor_room = columns or _columns(level)
     main, service = list(main), list(service)

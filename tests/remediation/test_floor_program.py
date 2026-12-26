@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 from pathlib import Path
 import sys
 import tempfile
@@ -908,6 +909,33 @@ class Fallback(unittest.TestCase):
                                               expected_head=None, note='draft').id)
                 self.assertFalse(review['can_approve'])
                 self.assertIn('LAYOUT_UNMET', {i['code'] for i in review['issues']})
+
+    def test_flats_over_a_car_park_stand_on_it_all(self):
+        """26 December 2026: with the cars under the building more than half of the programs were refused:
+        the car park stopped beside the stair and the lift, and the kitchens above that strip stood on nothing."""
+        from acs_floor_layout import propose
+        plot = {'streets': ['N'], 'parking': {'placement': 'pilotis'}}
+        for spec in ((2, 1, 0, 0), (3, 1, 1, 1), (4, 1, 0, 2), (3, 2, 2, 0)):
+            with self.subTest(spec=spec):
+                prog, _ = flats_program(3, *spec)
+                prog = copy.deepcopy(prog)
+                prog['site'].update(setbacks_m=None, footprint=None)
+                prog['levels'][0].update(use='parking', units=[])
+                prog = B.validate_program(prog)
+                asked = [r for r in base_rows() if r['metric'] not in ('building_width_m', 'building_depth_m')]
+                asked = [dict(r, expected=2) if r['metric'] == 'unit_count' else r for r in asked] + F.requirement_rows(prog)
+                resolved = P.resolve(plot, 'عمارة سكنية', asked, 'A', program=prog)
+                building = P.with_pilotis_columns(propose(prog, 'عمارة سكنية', asked, resolved))
+                ground = building['floors']['level_0']['rooms']
+                x, z, w, d = resolved['envelope']
+                self.assertAlmostEqual(sum(r['rect'][2] * r['rect'][3] for r in ground), w * d, 3, 'no ground without a room')
+                columns = [(r['rect'][0] + o['x'], r['rect'][1] + o['z']) for r in ground for o in r.get('objects') or []]
+                self.assertTrue(columns)
+                self.assertGreater(min(math.dist(a, b) for i, a in enumerate(columns) for b in columns[:i]), 1.0,
+                                   'the two halves of the car park share a line of columns')
+                ws = PlanLockWorkspace(existing_geometry_verifier)
+                said = ws.review(ws.propose(building, brief='عمارة سكنية', requirements=asked, expected_head=None, note='x').id)
+                self.assertTrue(said['can_approve'], said['issues'])
 
     def test_a_crowded_program_fails_naming_the_floor_it_cannot_fit(self):
         from acs_floor_layout import propose
