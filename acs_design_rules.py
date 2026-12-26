@@ -138,11 +138,13 @@ def _building(brief, chosen=None):
             text = text[:start] + " " * (end - start) + text[end:]
     named = [n for n in named if n[2]]
     read = P.read_type(text)
-    kind = read["type"] if read["score"] else None
+    kind, first = read["type"] if read["score"] else None, named[0][0] if named else 0
     if not named:
         return (P.checked_type(kind) if kind else None), read["confident"]
-    if kind in HOMES:                                      # a store named beside a house is its store room
+    sure = read["confident"]
+    if kind in HOMES:                                      # a store named beside a house is its store room,
         named = [n for n in named if P.PROGRAMS[n[2]].get("domain") != "industrial"] or named
+        sure = sure and named[0][0] == first               # but one named before it can be a building of its own
     ids = {pid for _, _, pid, _ in named}
     # The building's own name is the first; the reading stands unless it only names a part of that one.
     own = kind if any(n[:3] == (*named[0][:2], kind) for n in named) else named[0][2]
@@ -159,7 +161,7 @@ def _building(brief, chosen=None):
     elif block and offices and not flats:
         kind = "office"
     parts = {P.family(pid) for _, _, pid, word in named if word != _OFFICES or kind in HOMES}
-    return P.checked_type(kind), bool(read["confident"] and kind == read["type"] and parts <= {P.family(kind)})
+    return P.checked_type(kind), bool(sure and kind == read["type"] and parts <= {P.family(kind)})
 
 
 def kind_of(brief, chosen=None):
