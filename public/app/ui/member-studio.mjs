@@ -36,6 +36,7 @@ const A=()=>window.ACS||(window.ACS={});
 // confirmed bed counts to the exact model held by the studio. No family
 // answer is written to the geometry or carried to a different revision.
 const member={project_name:'',version:null,draft:false,attach:ui=>attach(ui),
+  project:()=>projectId(),   // his notes stay with the project, whichever version is on screen
   childBedsFor:building=>held?.building===building?held?.childBeds:null};
 let route=null,broken='',chrome=null,open=null,held=null,failure=null,lastFocus=null,opened=0;
 const panel=createMemberPanel(()=>memberStudio);
@@ -273,7 +274,7 @@ function attach(ui){
       if(!pending.length){$('status').textContent='لا توجد ملاحظات بانتظار التنفيذ. فعّل «وضع التحديد والتعليق» واكتب ملاحظتك على العنصر أولًا.';return;}
       const lines=pending.map((note,i)=>(i+1)+'. '+note.kind+' · '+note.layer+' · الدور '+note.floor+' · '+note.room+': '+note.text);
       const text=('نفّذ ملاحظات المهندس التالية على التصميم، مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف:\n'+lines.join('\n')).slice(0,4000);
-      panel.edit(text);
+      panel.edit(text);A().engineerNotes(true);
     };
   }
   if(hint){hint.textContent='لا يُرسل شيء من هنا. تُنقل ملاحظاتك غير المنفّذة نصًا إلى «تعديل بالكتابة» في تبويب «مشروعي»؛ هناك ترى تكلفة التعديل وتؤكّده قبل إرساله.';hint.hidden=false;}

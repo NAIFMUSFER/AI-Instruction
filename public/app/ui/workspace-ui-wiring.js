@@ -527,7 +527,8 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null,edited=false){
   if(data){
     floorSel='all';
     // the roof he hid, the cut he made, the photos he put and his notes are of the building that leaves
-    if(lastBuilding&&!edited){roofViewHidden=false;photoApplied.length=0;section.reset();notesFollow(lastBuilding,data);}
+    if(lastBuilding&&!edited){roofViewHidden=false;photoApplied.length=0;section.reset();}
+    if(!edited&&(lastBuilding||window.ACS?.memberStudio))notesFollow(lastBuilding,data);
   }
   if(data){
     // Measurement marks and hints belong to the previous scene, not the incoming project.
@@ -1471,7 +1472,8 @@ function addMarker(p,idx){
   ring.position.copy(p); ring.lookAt(camera.position); noteMarkers.add(ring);
 }
 function renderNotes(){
-  const box=document.getElementById('notesList'); box.innerHTML='';
+  const box=document.getElementById('notesList');
+  box.innerHTML=notesAway?'<div class="note">ملاحظاتك التي لم تُنفَّذ ('+notesAway+') بقيت مع التصميم السابق، وتعود حين تفتحه.</div>':'';
   document.getElementById('noteCount').textContent=notes.length;
   notes.forEach((n,i)=>{
     const d=document.createElement('div'); d.className='noteItem'+(n.done?' done':'');
@@ -1486,12 +1488,15 @@ function rebuildMarkers(){
   while(noteMarkers.children.length) noteMarkers.remove(noteMarkers.children[0]);
   notes.forEach((n,i)=>addMarker(new THREE.Vector3(n.p[0],n.p[1],n.p[2]),i));
 }
-/* Notes stand on the building they were written on: put aside when another opens, back with it. */
-const notesOf=new Map();
+/* Notes stand on what they were written on: a member's project, whichever of its versions opens
+   (one carried to his written edit is in its text, and stays behind), else that one building. Put
+   aside when another opens, back with it; their list says how many stayed behind. */
+const notesOf=new Map();let notesProject='',notesAway=0;
 function notesFollow(leaves,opens){
-  const key=JSON.stringify(leaves),open=notes.filter(n=>!n.done);
-  if(open.length)notesOf.set(key,open);else notesOf.delete(key);
-  notes=notesOf.get(JSON.stringify(opens))||[];
+  const from=notesProject||JSON.stringify(leaves),left=notes.filter(n=>!n.done&&!n.carried);
+  notesProject=window.ACS?.memberStudio?.project?.()||'';const to=notesProject||JSON.stringify(opens);
+  if(left.length)notesOf.set(from,left);else notesOf.delete(from);
+  notes=notesOf.get(to)||[];notesAway=from===to?0:left.length;
   noteMode=false;document.getElementById('bNoteMode').classList.remove('active');
   document.getElementById('cbNote')?.classList.remove('on');
   noteModal.classList.remove('on');rebuildMarkers();renderNotes();
@@ -3747,7 +3752,7 @@ window.ACS.localRoof={state:localRoofState,remove:()=>changeLocalRoof('remove'),
 window.ACS.exportModel = ()=>lastBuilding;
 /* Engineer notes, read-only: the member's model tools hand the unexecuted ones, as text,
    to «تعديل بالكتابة» in the project (ui/guest-workspace.js). Nothing is sent from here. */
-window.ACS.engineerNotes = ()=>notes.map(n=>({kind:n.kind,text:n.text,layer:n.layer,floor:n.floor,room:n.room,done:!!n.done}));
+window.ACS.engineerNotes = carried=>notes.map(n=>(carried&&!n.done&&(n.carried=true),{kind:n.kind,text:n.text,layer:n.layer,floor:n.floor,room:n.room,done:!!n.done}));
 window.ACS.ready = true;
 if(window.ACS.pending==='example'){ window.ACS.pending=null; showResidentialExample(); }
 

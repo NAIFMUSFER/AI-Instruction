@@ -166,8 +166,12 @@ async function run(browser,size,body){
       check('another building has its roof',other.roof>0&&other.shown>0,JSON.stringify(other));
       const elsewhere=await notes();
       check('his notes are not on another building',JSON.stringify(elsewhere)===JSON.stringify({said:[],dots:0,count:'0',mode:false}),JSON.stringify(elsewhere));
+      const line=()=>page.evaluate(()=>document.getElementById('notesList').textContent);
+      const left=await line();
+      check('and he is told how many stayed behind',left==='ملاحظاتك التي لم تُنفَّذ (1) بقيت مع التصميم السابق، وتعود حين تفتحه.',left);
       await page.evaluate(()=>window.ACS.setModel(structuredClone(window.__noted)));
       const again=await notes();
+      check('nothing is said where none stayed',!(await line()).includes('بقيت مع'),await line());
       check('and are back with their own',again.said.join()==='وسّع هذه الغرفة'&&again.dots===1&&again.count==='1',JSON.stringify(again));
       await page.evaluate(()=>window.ACS.setModel(structuredClone(window.__noted),{edited:true}));
       check('a change to the same building keeps them',(await notes()).dots===1,'');
