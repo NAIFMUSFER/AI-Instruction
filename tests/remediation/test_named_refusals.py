@@ -334,6 +334,33 @@ class OnePlace(unittest.TestCase):
                     rooms(saved, saved['levels'][1]['template'])['land']['rect'] = rooms(before, 'upper')['land']['rect']
                     self.assertTrue(review(saved)['can_approve'], messages(review(saved)))
 
+    def test_a_stair_known_only_by_its_name_is_one_stair_for_every_check(self):
+        """The core check read «الدرج» as the stair and the exits and ways in said the storey had none:
+        a designer's plan, a file read and an edit write its use, once, as an assumption."""
+        from acs_agent_designer import normalise_building
+        for use in ('درج', 'الدرج', 'سلم', 'other', '', None):
+            with self.subTest(use=use):
+                model = house()
+                for template in ('ground', 'upper'):
+                    stair = rooms(model, template)['stair_' + template[0]]
+                    stair.update(id='r_' + template, name='الدرج', role=use)
+                    stair.pop('core_id', None)
+                self.assertFalse(review(model)['can_approve'])          # as it came, two answers in one review
+                read = normalise_building(copy.deepcopy(model))
+                self.assertEqual([rooms(read, t)['r_' + t]['role'] for t in ('ground', 'upper')], ['stairs'] * 2)
+                self.assertTrue(review(read)['can_approve'], messages(review(read)))
+                told = [n for n in read['meta']['assumptions'] if '«الدرج»' in n]
+                self.assertEqual(len(told), 1, read['meta']['assumptions'])
+                self.assertIn('في الدور الأرضي والدور الأول غرفة درج', told[0])
+                again = CA.name_cores(copy.deepcopy(read))
+                self.assertEqual(again, read)
+                kept = CA.name_cores(copy.deepcopy(model), skip={('upper', 'r_upper')})     # a locked room
+                self.assertEqual(rooms(kept, 'upper')['r_upper'], rooms(model, 'upper')['r_upper'])
+        beside = house()
+        for name in ('بهو الدرج', 'مخزن الدرج', 'بسطة الدرج', 'غرفة سلمان'):
+            rooms(beside, 'ground')['living'].update(name=name, role='other')
+            self.assertEqual(CA.name_cores(copy.deepcopy(beside)), beside, name)
+
     def test_a_stair_mostly_over_the_one_below_is_told_as_off_its_place(self):
         """Not «there is no stair»: with two hidden ids the customer was told to draw one, over the one he drew."""
         for core in ('s1', 'other', None):

@@ -43,6 +43,7 @@ CORE_WORDS = {
     'shaft': ('shaft', 'duct', 'riser', 'core', 'منور', 'ناظور'),
 }
 CORE_AR = {'stairs': 'الدرج', 'lift': 'المصعد', 'shaft': 'المنور'}
+CORE_USE = {'stairs': 'stairs', 'lift': 'elevator'}    # the use every check reads (name_cores)
 SILENT_ROLES = ('', 'room', 'space', 'zone', 'area', 'other', 'unknown', 'none')     # roles that say nothing
 # An id's word for a room about a stair or a lift, not the stair itself («lift_lobby», «stair_hall»).
 ABOUT = ('lobby', 'hall', 'landing', 'corridor', 'passage', 'vestibule', 'store', 'storage', 'closet', 'wc', 'toilet', 'machine')
@@ -216,9 +217,37 @@ def core_ids(model):
     return {(row['template'], row['room'].get('id')): (row['kind'], row['core']) for row in cores(model)}
 
 
+def name_cores(model, skip=()):
+    """Write the use on a stair or lift known only by its Arabic word or its name («درج», or no use
+    and «الدرج»), and say it once in the assumptions. The core check read that room as the stair, and
+    the exits and the ways in, which read the use, said the storey had none (26 Dec 2026)."""
+    floors = model.get('floors') if isinstance(model, dict) and isinstance(model.get('floors'), dict) else {}
+    index = {level.get('template'): level.get('index') for level in model.get('levels') or []
+             if isinstance(level, dict)} if floors else {}
+    said = {}
+    for template in floors:
+        for room in _rooms(model, template):
+            kind = core_kind(room)
+            if kind in CORE_USE and not (stair_room(room) or lift_room(room)) and (template, room.get('id')) not in skip:
+                room['role'] = CORE_USE[kind]
+                at = index.get(template)
+                said.setdefault((kind, str(room.get('name') or '').strip()), set()).update([at] if type(at) is int else [])
+    if said:
+        meta = model.get('meta') if isinstance(model.get('meta'), dict) else model.setdefault('meta', {})
+        lines = ['قرأنا «%s»%s %s من اسمها أو استعمالها المكتوب، ونفحصها ونرسمها على ذلك. إن كانت غرفة أخرى فسمّها باسمها في تعديل مكتوب.'
+                 % (name or CORE_AR[kind], ' في ' + floors_text(sorted(at), model) if at else '',
+                    'غرفة درج' if kind == 'stairs' else 'غرفة مصعد') for (kind, name), at in said.items()]
+        old = meta.get('assumptions') if isinstance(meta, dict) and isinstance(meta.get('assumptions'), list) else []
+        if isinstance(meta, dict):
+            meta['assumptions'] = old + [line for line in lines if line not in old]
+    return model
+
+
 def tie_cores(model, skip=()):
-    """Write on every stair and lift of ``model`` the core id it is read with (cores), so the
-    sheets, the 3D and the files join it between storeys. ``skip``: (template, room id) left as is."""
+    """Write on every stair and lift of ``model`` its use (name_cores) and the core id it is read with
+    (cores), so the checks read it and the sheets, the 3D and the files join it between storeys.
+    ``skip``: (template, room id) left as is."""
+    name_cores(model, skip)
     for row in cores(model):
         if row['kind'] != 'shaft' and (row['template'], row['room'].get('id')) not in skip:
             row['room']['core_id'] = row['core']

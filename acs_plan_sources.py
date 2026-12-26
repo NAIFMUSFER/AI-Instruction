@@ -1489,6 +1489,8 @@ def candidate(brief, requirements, option, max_provider_calls, plan_source):
         north_read = (reads[0][1].get("meta") or {}).get("north_read") if isinstance(reads[0][1].get("meta"), dict) else None
         building = reads[0][1] if len(reads) == 1 else merge_floors(reads)
         building.setdefault("meta", {}).pop("north_read", None)
+        from acs_core_align import name_cores
+        name_cores(building)       # a stair or lift known only by its name is one for every check
         if plan_source.get("north") == "arrow" and north_read in ("up", "down", "left", "right", "unknown"):
             building["meta"]["north_read"] = north_read   # the model's reading of the arrow, disclosed
         from acs_opening_identity import stabilise_opening_ids
