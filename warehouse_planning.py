@@ -404,6 +404,9 @@ def _truck_doors(out, rooms, site, intents, brief, notes, needed):
     street = street_side(brief)
     by_id = {r.get('id'): r for r in rooms if isinstance(r.get('id'), str)}
     inside = [r for r in by_id.values() if not _open_air_room(r) and _role(r) not in _NOT_A_ROOM]
+    # A truck drives into a hall, not into an office: on the side asked for only where a hall has a free wall
+    # there, else on another side, and he is told.
+    inside = [r for r in inside if _forklift_room(r)] or inside
     inside.sort(key=lambda r: (_role(r) not in DOCK_ROLES, len(_walls(r)) == 4, -_rect(r)[2] * _rect(r)[3]))
     left = [(by_id[i['room']], i['edge'], i['truck_door']) for i in intents if i['room'] in by_id]
     named, asked = bool(left), []
