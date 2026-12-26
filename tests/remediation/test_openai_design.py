@@ -384,6 +384,11 @@ class Design(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(body["job"]["provider"], "openai")
             await asyncio.wait_for(done.wait(), timeout=5)
             self.assertEqual(responder.call_count, 1)
+        # The thread itself ends a moment later. Every test uses the same job, and a job still
+        # listed as running is left alone by the next one.
+        async with asyncio.timeout(5):
+            while OD.running(fixture.JOB):
+                await asyncio.sleep(.005)
         return self.table.rows[fixture.JOB]
 
     def route(self, provider):
