@@ -172,12 +172,14 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   // The flats' or villa's boxes he filled (ids), for whatever would replace them.
   typed:()=>typedFields($,fields),
   // What they hold, for a full design (core/typed-lines.mjs). A box that only follows an example's
-  // words (linked) holds nothing of his. A building with no homes keeps the city alone.
+  // words (linked) holds nothing of his. homes: the boxes this kind of building has no use for, off the
+  // page now (the flats' beside «فيلا», all of them beside «مستودع»): said, never dropped in silence.
   boxes(linked=()=>false){
-   const value=id=>linked(id)?'':$(id).value,city=value('cwCity');
-   if($('cwType').value!=='residential')return {home:{city}};
-   return {home:{villa:villa(),guests:value('cwGuests'),city,...(villa()?{bedrooms:value('cwVillaBedrooms'),bathrooms:value('cwVillaBathrooms'),master:value('cwVillaMaster'),maid:value('cwVillaMaid'),driver:value('cwVillaDriver')}
-    :{units:value('cwUnits'),unitsScope:$('cwUnitsScope').value,bedrooms:value('cwBedrooms'),bathrooms:value('cwBathrooms'),purpose:value('cwPurpose')})}};
+   const value=id=>linked(id)?'':$(id).value,city=value('cwCity'),guests=value('cwGuests');
+   const house={villa:true,bedrooms:value('cwVillaBedrooms'),bathrooms:value('cwVillaBathrooms'),master:value('cwVillaMaster'),maid:value('cwVillaMaid'),driver:value('cwVillaDriver')};
+   const flat={villa:false,units:value('cwUnits'),unitsScope:$('cwUnitsScope').value,bedrooms:value('cwBedrooms'),bathrooms:value('cwBathrooms'),purpose:value('cwPurpose')};
+   if($('cwType').value!=='residential')return {home:{city},homes:[{...flat,guests},house]};
+   return villa()?{home:{...house,guests,city},homes:[flat]}:{home:{...flat,guests,city},homes:[house]};
   },
   fill(){let data=null;try{data=JSON.parse(localStorage.getItem(storageKey())||'null');}catch(e){}masterChoice(data?.cwVillaMaster);restoreFields($,fields,data);summary();},
   // The summary again once the plot inputs it depends on are restored (parking under the building).

@@ -407,6 +407,16 @@ print(json.dumps(sorted(seen)))`, null);
   $('cwType').value = 'warehouse'; $('cwType').fire('change');
   assert.equal(registry.get('cwPlotSummary').parent.hidden, true);
   assert.deepEqual(plot.command(), {});
+  // The land is the same land for every building: what its boxes hold is still told (second check,
+  // 26 Dec 2026: typed, then «مستودع» pressed, and dropped without a word). A value no box takes is
+  // named, for there is no box on the page to lead him to; on the page it is an error at the box.
+  $('cwPlotStreetWidthW').value = '400'; $('cwPlotCoverage').value = '٥٠'; $('cwPlotParkingCount').value = '3.5';
+  assert.deepEqual(plot.boxes(), {plot: {streets: ['N', 'W'], street_width_m: 20, setbacks_m: {W: 0}, max_coverage: 0.5, parking: {placement: 'none'}, landing_entries: false},
+    front: 'N', place: 'none', unread: ['عرض شارع الغرب «400»', 'عدد المواقف «3.5»']});
+  $('cwType').value = 'residential'; $('cwType').fire('change');
+  assert.throws(() => plot.boxes(), /راجع عرض شارع الغرب/);
+  $('cwPlotStreetWidthW').value = ''; $('cwPlotCoverage').value = ''; $('cwPlotParkingCount').value = '';
+  assert.deepEqual(plot.boxes().unread, []);
   const drawn = [];
   plot.draw({level_index: 0}, {envelope: [2, 3, 16, 20], parking: {stalls: [[0, 0, 2.5, 5.5]]}}, (tag, attrs) => drawn.push([tag, attrs['data-plot']]));
   assert.deepEqual(drawn, [['rect', 'envelope'], ['rect', 'stall']]);

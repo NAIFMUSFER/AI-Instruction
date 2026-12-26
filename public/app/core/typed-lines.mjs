@@ -37,12 +37,15 @@ export const clashText=(label,said,typed,before='التصميم')=>'تعارض �
 // text: his description. boxes: what step 1 holds beyond it.
 //   building: [width, depth] as typed. rows: the table's [{metric, role, expected}].
 //   home: the rooms' boxes (ui/residential-options.mjs boxes()). plot, front, place: the land's
-//   (ui/plot-rules.mjs boxes()). away: the rooms' and the land's boxes are off the page (an uploaded plan).
+//   (ui/plot-rules.mjs boxes()). away: the rooms' and the land's boxes are off the page (an uploaded
+//   plan, a building that is no home). homes: the rooms' boxes this kind of building has no use for;
+//   dwelling: it is a home.
 // hidden: none of the boxes is on the page now. before: what the clash is said ahead of.
-// {lines, clashes, left}: the sentences to send, the questions, the names of the boxes left out.
-export function typedLines(text,{building=[],rows=[],home=null,plot=null,front='',place:parking='',away=false}={},{hidden=false,before='التصميم',land=[]}={}){
+// {lines, clashes, left, unused}: the sentences to send, the questions, the names of the boxes that gave
+// way to his words, and what the boxes of another kind of building held (said, never sent).
+export function typedLines(text,{building=[],rows=[],home=null,homes=[],plot=null,front='',place:parking='',away=false,dwelling=true}={},{hidden=false,before='التصميم',land=[]}={}){
   text=String(text??'');
-  const lines=[],clashes=[],left=[],asked=new Set(),line=s=>lines.push(s+'.');
+  const lines=[],clashes=[],left=[],unused=[],asked=new Set(),line=s=>lines.push(s+'.');
   // One box: what the words say of it (or '' when they do not), what it holds, its sentence.
   // A number the words allow («4 غرف نوم على الأقل» and five) is said beside them, never asked about.
   const against=(label,said,typed,out)=>{
@@ -156,11 +159,16 @@ export function typedLines(text,{building=[],rows=[],home=null,plot=null,front='
       const said=readParkingPlace(text);
       box('مكان المواقف',PLACE_SAID[said],PLACE[parking],()=>line('المواقف '+PLACE[parking]),said===parking);
     }
-    if(plot.landing_entries)line('مدخل كل شقة من بسطة الدرج مباشرة');
+    if(plot.landing_entries){const says='مدخل كل شقة من بسطة الدرج مباشرة';if(dwelling)line(says);else unused.push(says+'.');}
+  }
+  // the rooms of another kind of building («8 شقق» typed, then «مستودع» or «فيلا»)
+  for(const other of homes){
+    const off=typedLines(text,{home:other,away:true});
+    unused.push(...off.lines);left.push(...off.left.filter(l=>!left.includes(l)));
   }
   // A sentence his words hold as it stands is not said again («غرفة سائق» stands in «بدون غرفة سائق»: one
   // asked about is always said).
   const flat=' '+text.replace(/\s+/g,' ')+' ';
   const held=l=>[' ',' و'].some(join=>{const part=join+l.slice(0,-1),at=flat.indexOf(part);return at>=0&&!/[0-9]/.test(flat[at+part.length]);});
-  return {lines:[...new Set(lines)].filter(l=>asked.has(l)||!held(l)),clashes,left};
+  return {lines:[...new Set(lines)].filter(l=>asked.has(l)||!held(l)),clashes,left,unused:[...new Set(unused)]};
 }

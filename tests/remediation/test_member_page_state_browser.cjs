@@ -189,6 +189,40 @@ async function boxesTravelWithAnUploadedPlan(K){
  await K.op('finish');
  assert.deepEqual(context.errors,[]);
 }
+// He types the land, then presses «مستودع»: the land's and the rooms' boxes leave the page. What they hold
+// of the land goes with either way on, and the rooms of a home are named (second check, 26 Dec 2026).
+async function boxesTravelWithAnotherType(K){
+ const context=await K.device({studio:false}),page=await context.newPage();
+ const BRIEF='مستودع على أرض 60 × 80 م بارتفاع صافٍ 10 م مع رصيفي تحميل ومكتب صغير، دور واحد.';
+ const open=()=>page.locator('#cwPlotCoverage').evaluate(n=>{for(let a=n.parentElement;a;a=a.parentElement)if(a.tagName==='DETAILS')a.open=true;});
+ await K.signIn(page);await K.project(page,'مستودع وخانات');
+ await page.locator('#cwQuickToggle').click();await open();
+ await type(page,{cwPlotStreetN:true,cwPlotStreetWidthN:'40',cwPlotSetbackN:'10',cwPlotCoverage:'50',cwPlotParkingCount:'8',cwUnits:'8',cwCity:'الدمام'});
+ assert.equal(await page.locator('#cwPlotCoverage').isVisible(),true,'he sees the box he fills');
+ await page.locator('#cwTypeChips [data-type="warehouse"]').click();await page.locator('#cwBrief').fill(BRIEF);
+ assert.equal(await page.locator('#cwPlotCoverage').isVisible(),false,'the type takes it off the page');
+ const LAND=['شارع من الشمال بعرض 40 م.','ارتداد 10 م من الشمال.','نسبة البناء لا تزيد على 50% من مساحة الأرض.','8 مواقف سيارات.','المدينة: الدمام.'];
+ let text=await K.askDesign(page);
+ for(const part of [...LAND,'لا تخص نوع مبناك: 8 شقق في المبنى كله.'])assert.ok(text.includes(part),part+' is said before he pays:\n'+text);
+ await K.shot(page,'other-type');await page.locator('#cwConfirmGenerate').click();await K.running(page);
+ const sent=context.sent.findLast(b=>b.action==='design');
+ assert.ok(sent.brief.startsWith(BRIEF),sent.brief);for(const part of LAND)assert.ok(sent.brief.includes(part),part+' is sent:\n'+sent.brief);
+ assert.ok(!sent.brief.includes('شقق'),sent.brief);
+ await K.op('finish');await K.says(page,'اكتمل');await K.idle(page);
+ // the quick generator, in a project of its own
+ await K.project(page,'مستودع سريع');if(!await page.locator('#cwConfirmed').isVisible())await page.locator('#cwQuickToggle').click();
+ await open();await type(page,{cwPlotStreetN:true,cwPlotStreetWidthN:'40',cwPlotCoverage:'50',cwWidth:'60',cwDepth:'80',cwLevels:'1'});
+ await page.locator('#cwTypeChips [data-type="warehouse"]').click();await page.locator('#cwBrief').fill(BRIEF);
+ await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();
+ await page.locator('[data-option]').first().waitFor({state:'visible'});await page.locator('[data-option]').first().click();
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});text=await page.locator('#cwPaidConfirm').innerText();
+ for(const part of [LAND[0],LAND[2]])assert.ok(text.includes(part),part+' in '+text);
+ await K.shot(page,'other-type-quick');await page.locator('#cwConfirmGenerate').click();
+ for(let i=0;i<200&&!context.calls.some(c=>/^generate /.test(c));i++)await K.delay(100);
+ const quick=context.sent.findLast(b=>b.action==='generate');assert.ok(quick.brief.includes(LAND[2]),quick.brief);assert.equal(quick.plot,undefined);
+ assert.match(context.calls.find(c=>/^generate /.test(c))||'',/^generate 20\d$/,context.calls.slice(-4).join(', '));
+ assert.deepEqual(context.errors,[]);
+}
 // A box of the land that says otherwise than the words is asked about on both ways on.
 async function theLandsBoxesAreComparedWithTheWords(K){
  const context=await K.device({studio:false}),page=await context.newPage();
@@ -552,6 +586,7 @@ cases('MEMBER PAGE STATE BROWSER',9160,[
  ['replace','an example put in place of a description takes nothing typed for the one before',anotherExampleTakesNothingOfTheLast],
  ['typed-boxes','what is typed in the boxes of step 1 goes with the full design, and is said before it starts',boxesTravelWithTheDesign],
  ['upload-boxes','beside an uploaded plan what the boxes hold is sent and said, and what gives way to the words is named',boxesTravelWithAnUploadedPlan],
+ ['other-type','the boxes that leave the page with another type are sent or named on both ways on',boxesTravelWithAnotherType],
  ['land-clash','a box of the land that contradicts the words is asked about before either way on starts',theLandsBoxesAreComparedWithTheWords],
  ['second-device','every box of step 1 comes back with the version on another device',theBoxesComeBackOnAnotherDevice],
  ['plan-file','a corrected plan file is the one read, and the page names the file and its floor before he pays',theCorrectedPlanIsTheOneRead],

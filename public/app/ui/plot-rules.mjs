@@ -276,12 +276,23 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
       return changed;
     },
     // What the land's boxes hold, for a full design (core/typed-lines.mjs) and the server's comparison
-    // with the description. The place of the cars is said only when he chose one: «تلقائي» is no wish.
-    // Throws on a value no box takes, as command() does.
+    // with the description, for every type of building: the land is the same land. The place of the
+    // cars is said only when he chose one: «تلقائي» is no wish. Throws on a value no box takes, as
+    // command() does, so he is led to the box; off the page there is no box to lead him to, so the
+    // value is left out and named (``unread``).
     boxes() {
-      if (value('cwType') !== 'residential') return {};
-      const place = chosen() === AUTO_PLACEMENT ? '' : chosen();
-      return {plot:plotCommand(inputs(place || 'front_setback')), front:picked(), place};
+      const place = chosen() === AUTO_PLACEMENT ? '' : chosen(), typed = inputs(place || 'front_setback'), unread = [];
+      const readable = (part, label, text) => {
+        if (section.hidden) try { plotCommand(part); } catch (e) { unread.push(label+' «'+String(text).trim()+'»'); return ''; }
+        return text;
+      };
+      for (const s of SIDES) {
+        if (typed.streetWidths[s] != null) typed.streetWidths[s] = readable({streets:[s], streetWidths:{[s]:typed.streetWidths[s]}}, 'عرض شارع '+SIDE_AR[s], typed.streetWidths[s]);
+        typed.setbacks[s] = readable({setbacks:{[s]:typed.setbacks[s]}}, 'ارتداد '+SIDE_AR[s], typed.setbacks[s]);
+      }
+      typed.coverage = readable({coverage:typed.coverage}, 'نسبة البناء', typed.coverage);
+      typed.count = readable({count:typed.count}, 'عدد المواقف', typed.count);
+      return {plot:plotCommand(typed), front:picked(), place, unread};
     },
     // {plot} for a residential generation from the description; {} otherwise.
     // «تلقائي» is resolved here: the server receives the placement the page stated.

@@ -1655,14 +1655,18 @@ async function generation(option) {
   const source=planUpload.command(); // FB-01: an uploaded plan's type is chosen first, in step ١
   if(source.source_id&&!typePick.chosen()){step(1,{record:true});throw new Error(typePick.forUpload());}
   const plot=source.source_id?{}:plotRules.command(); // validated before any paid call
-  const asked=quickDoubts(plot.plot?(await typedBoxes($('cwBrief').value,false,'البدء')).clashes:[]); // asked in the confirmation, never a stop
-  const program=source.source_id?briefProgram():($('cwType').value==='residential'?residentialOptions.program(briefProgram(),option):briefProgram());
+  // A box that says otherwise than his words is asked about in the confirmation, never a stop. The boxes
+  // off the page (another type, a plan) are said there; those of the land go with a building's description.
+  const home=$('cwType').value==='residential',off=!home||!!source.source_id,typed=await typedBoxes($('cwBrief').value,false,'البدء',off);
+  const asked=quickDoubts(source.source_id?[]:typed.clashes,typedNote(off?typed:{...typed,lines:[]},!!source.source_id));
+  const program=!source.source_id&&home?residentialOptions.program(briefProgram(),option):briefProgram();
+  if(!source.source_id&&!home)program.brief=[program.brief,...typed.lines].join('\n');
   const reading=source.source_id?{}:briefReader.command(); // the confirmed smart-reading card, checked before any paid call
   // The server's deterministic plot refusals (parking that does not fit, no buildable
   // area) are checked on this exact request here, before the paid confirmation.
   const refused=plotRules.preflight({...plot,brief:program.brief,requirements:program.requirements,program:reading.program});
   if(refused){backToPlot();throw new Error(refused.message);}
-  const body={action:'generate',job_id:crypto.randomUUID(),...program,...source,...reading,...(typePick.chosen()?{building_type:typePick.chosen()}:{}),option,confirmed:true,...(asked?{as_written:asked.said}:{}),expected_head:state?.head||null,max_provider_calls:(source.source_id&&planUpload.calls())||generationCalls(reading.program,program.requirements)};
+  const body={action:'generate',job_id:crypto.randomUUID(),...program,...source,...reading,...(typePick.chosen()?{building_type:typePick.chosen()}:{}),option,confirmed:true,...(asked?.said.length?{as_written:asked.said}:{}),expected_head:state?.head||null,max_provider_calls:(source.source_id&&planUpload.calls())||generationCalls(reading.program,program.requirements)};
   // A generation is a paid, multi-minute run: the owner confirms it first, told the call ceiling sent.
   const name=source.source_id?'قراءة المخطط المرفوع':'«'+(root.querySelector('[data-option="'+option+'"]')?.closest('article')?.querySelector('h2')?.textContent.replace(/\s*·\s*مقترح لك$/,'')||'البديل '+option)+'»';
   const read=source.source_id?planUpload.confirm(source):null;
@@ -1710,13 +1714,19 @@ const BRIEF_KEPT_HERE='وصفك محفوظ في هذا المتصفح فقط، �
 // Said only when there is a description to keep.
 const keptHere=brief=>brief?'، و'+BRIEF_KEPT_HERE:'.';
 // Everything step 1 holds beyond the description, the land's size and the floors: the building's own
-// boxes, the table, the rooms, the land. Beside an uploaded plan the rooms and the land are off the page.
+// boxes, the table, the rooms, the land. Beside an uploaded plan, and for a building that is no home,
+// the rooms and the land are off the page.
 function designBoxes(){
-  return {...briefEditor.boxes(),...residentialOptions.boxes(briefEditor.linked),...plotRules.boxes(),away:planUpload.isRead()};
+  const dwelling=$('cwType').value==='residential';
+  return {...briefEditor.boxes(),...residentialOptions.boxes(briefEditor.linked),...plotRules.boxes(),dwelling,away:!dwelling||planUpload.isRead()};
 }
 // What those boxes add to the words, and where they say otherwise (core/typed-lines.mjs; the land's
 // boxes are compared by the server). Both ways in ask through here before anything is started.
-async function typedBoxes(words,hidden,before){const boxes=designBoxes();return typedLines(words,boxes,{hidden,before,land:await landClashes(api,words,boxes)});}
+// off: those off the page alone (the quick generator sends the others as rows of its own).
+async function typedBoxes(words,hidden,before,off=false){
+  const boxes={...designBoxes(),...(off?{building:[],rows:[]}:{})};
+  return {...typedLines(words,boxes,{hidden,before,land:await landClashes(api,words,boxes)}),unread:boxes.unread||[]};
+}
 async function designFull(){
   if(pendingJob)throw new Error('توجد مهمة معلّقة. استعد حالتها أولًا.');
   const current=()=>JSON.stringify([projectId,revisionEpoch,state?.head,$('cwBrief').value,typePick.chosen(),designBoxes(),

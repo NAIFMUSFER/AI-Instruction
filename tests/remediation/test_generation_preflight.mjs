@@ -17,7 +17,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import {plotPreflight, preview, summaryText} from '../../public/app/core/plot-rules.mjs';
 import {typedLines} from '../../public/app/core/typed-lines.mjs';
-import {quickDoubts} from '../../public/app/ui/design-start.mjs';
+import {quickDoubts, typedNote} from '../../public/app/ui/design-start.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let passed = 0;
@@ -123,9 +123,9 @@ assert.ok(reference, 'the reference helper is found');
 assert.match(source, /if\(!session\)throw Object\.assign\(new Error\('انتهت جلسة الدخول[^']*'\),\{code:'AUTH_REQUIRED',status:401\}\)/,
   'a missing session fails before sending, as a refusal');
 
-function setup({request = LIVE, clashes = [], answer, budget = '12', reading = {}, running = null, chosen = null, upload = null, yes = true} = {}) {
+function setup({request = LIVE, clashes = [], answer, budget = '12', reading = {}, running = null, chosen = null, upload = null, yes = true, type = 'residential', off = {}} = {}) {
   const nodes = new Map(), storage = new Map(), t = {confirms: [], requests: [], statuses: [], steps: [], shown: 0, handled: [], refreshed: 0, polls: []};
-  const $ = id => { if (!nodes.has(id)) nodes.set(id, {id, hidden: true, checked: true, value: id === 'cwBudget' ? budget : id === 'cwType' ? 'residential' : ''}); return nodes.get(id); };
+  const $ = id => { if (!nodes.has(id)) nodes.set(id, {id, hidden: true, checked: true, value: id === 'cwBudget' ? budget : id === 'cwType' ? type : ''}); return nodes.get(id); };
   const context = vm.createContext({
     $, root: {querySelector: () => null}, state: {head: 'R1'}, pendingJob: null, pollTimer: null, refusedByServer,
     crypto: {randomUUID: () => 'J1'}, jobKey: () => 'job', forgetJob,
@@ -134,13 +134,13 @@ function setup({request = LIVE, clashes = [], answer, budget = '12', reading = {
     localStorage: {getItem: k => storage.has(k) ? JSON.stringify({jobId: storage.get(k)}) : null,
       setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k)},
     // The boxes against the words (typed-lines.mjs); the land's comparison is the server's answer.
-    typedLines, quickDoubts, landClashes: async () => clashes, briefEditor: {boxes: () => ({}), linked: () => false},
+    typedLines, quickDoubts, typedNote, landClashes: async () => clashes, briefEditor: {boxes: () => ({}), linked: () => false},
     planUpload: {isRead: () => !!upload, command: () => ({...upload}), calls: () => upload ? 2 : null, confirm: () => null},
     // Audit G-02: the type the owner chose above the brief (a chip or an answer) is sent with the request.
     // FB-01 re-review: an uploaded plan with none is asked for one (building-type.mjs forUpload).
     typePick: {chosen: () => chosen, forUpload: () => { t.askedType = (t.askedType || 0) + 1; return trialClosed.upload_type_ar; }},
-    plotRules: {boxes: () => ({plot: request.plot}), command: () => ({plot: request.plot}), preflight: plotPreflight, show: () => { t.shown++; }},
-    residentialOptions: {program: base => base, boxes: () => ({})}, briefProgram: () => ({brief: request.brief, requirements: request.requirements}),
+    plotRules: {boxes: () => ({plot: request.plot}), command: () => type === 'residential' ? {plot: request.plot} : {}, preflight: r => r.plot ? plotPreflight(r) : null, show: () => { t.shown++; }},
+    residentialOptions: {program: base => base, boxes: () => off}, briefProgram: () => ({brief: request.brief, requirements: request.requirements}),
     briefReader: {command: () => reading},
     confirmPaid: async (text, go, title, held) => { t.confirms.push(text); t.held = held; return yes; }, notDoneRows,
     beginJob: id => { context.pendingJob = id; storage.set('job', id); $('cwJobProgress').hidden = false; },
@@ -188,6 +188,26 @@ await check('a box that says otherwise than the description is asked about in th
   const none = setup({request: FITS, answer: {job: {id: 'J1', status: 'queued'}}});
   await none.context.generation('A');
   assert.equal(none.t.held, null); assert.equal('as_written' in none.t.requests[0], false, 'nothing doubted, nothing said');
+});
+
+// Second check (26 Dec 2026): 50% typed for the land, then «مستودع» pressed, and the box was dropped in silence.
+await check('the boxes off the page are told before a quick generation, and those of the land go with a warehouse', async () => {
+  const job = {answer: {job: {id: 'J1', status: 'queued'}}}, off = {home: {city: ''}, homes: [{units: '8', unitsScope: 'total'}]};
+  const STORE = {brief: 'مستودع على أرض 60 × 80 م مع مكتب صغير.', requirements: rows({w: 60, d: 80, levels: 1, units: null}),
+    plot: {streets: ['N'], street_width_m: 40, setbacks_m: {N: 10}, max_coverage: 0.5, parking: {placement: 'front_setback', count: 8}}};
+  const LINES = 'شارع من الشمال بعرض 40 م.\nارتداد 10 م من الشمال.\nنسبة البناء لا تزيد على 50% من مساحة الأرض.\n8 مواقف سيارات.';
+  const {t, context} = setup({...job, request: STORE, type: 'warehouse', off});
+  await context.generation('A');
+  const [sent] = t.requests;
+  assert.equal(sent.brief, STORE.brief + '\n' + LINES); assert.equal(sent.plot, undefined); assert.equal('as_written' in sent, false);
+  assert.deepEqual([...t.held.doubts], []);
+  for (const said of [...LINES.split('\n'), '8 شقق في المبنى كله', 'لا تخص نوع مبناك']) assert.ok(t.held.more.includes(said), said + ' in ' + t.held.more);
+  // The quick reading of his own plan takes none of them, and says so.
+  const upload = {source_id: 'S1', source_mode: 'preserve', source_read: {scale: {kind: 'written'}, north: 'up'}};
+  const read = setup({...job, request: STORE, type: 'warehouse', off, chosen: 'warehouse', upload});
+  await read.context.generation('A');
+  assert.equal(read.t.requests[0].brief, STORE.brief);
+  assert.match(read.t.held.more, /^لا تدخل خانات الأرض والغرف مع مخططك المرفوع، فلم نأخذ منها: .*50%.*8 شقق/);
 });
 
 await check('a server refusal (4xx with its code) shows its Arabic reason, keeps the inputs and leaves no job to recover', async () => {

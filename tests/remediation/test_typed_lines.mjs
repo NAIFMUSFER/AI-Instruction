@@ -66,9 +66,9 @@ assert.match(typedLines(VILLA,{rows}).lines.at(-1),/مطبخ.*16/);
 // what the description says already is not said twice
 const words='فيلا من دورين على أرض 22 × 28 م في الطائف، 6 غرف نوم و7 حمامات وغرفة خادمة ومجلس ضيوف مستقل، شارع من الجنوب بعرض 20 م، ارتداد 7 م من الجنوب.';
 assert.deepEqual(typedLines(words,{rows:[{metric:'room_count',role:'bedroom',expected:'6'}],home:{...villa,bedrooms:'6',bathrooms:'7',maid:'yes',guests:'separate',city:'الطائف'},
-  plot:plot({streets:['S'],streetWidths:{S:'20'},front:'S',setbacks:{S:'7'}}),front:'S'}),{lines:[],clashes:[],left:[]});
+  plot:plot({streets:['S'],streetWidths:{S:'20'},front:'S',setbacks:{S:'7'}}),front:'S'}),{lines:[],clashes:[],left:[],unused:[]});
 // nothing typed, nothing said
-assert.deepEqual(typedLines(VILLA,{building:['',''],rows:[],home:villa,plot:plot({})}),{lines:[],clashes:[],left:[]});
+assert.deepEqual(typedLines(VILLA,{building:['',''],rows:[],home:villa,plot:plot({})}),{lines:[],clashes:[],left:[],unused:[]});
 
 // a box that says otherwise is asked about, both values named (field_links#2 on this route)
 const smaller={home:{...villa,bedrooms:'4'},plot:plot({streets:['S'],streetWidths:{S:'20'},setbacks:{S:'3'}})};
@@ -77,10 +77,10 @@ assert.equal(other.clashes.length,2);
 assert.match(other.clashes[0],/غرف النوم.*6.*4/);assert.match(other.clashes[1],/ارتداد الجنوب.*7 م.*3 م/);
 // a larger setback meets the words: no question
 const larger={plot:plot({streets:['S'],streetWidths:{S:'20'},setbacks:{S:'8'}})};
-assert.deepEqual(typedLines(words,larger,{land:await land(words,larger)}),{lines:['ارتداد 8 م من الجنوب.'],clashes:[],left:[]});
+assert.deepEqual(typedLines(words,larger,{land:await land(words,larger)}),{lines:['ارتداد 8 م من الجنوب.'],clashes:[],left:[],unused:[]});
 // a box he cannot see now gives way to his words, and is named
 const folded=typedLines(words,{home:{...villa,bedrooms:'4',driver:'yes'}},{hidden:true});
-assert.deepEqual(folded,{lines:['غرفة سائق.'],clashes:[],left:['غرف النوم']});
+assert.deepEqual(folded,{lines:['غرفة سائق.'],clashes:[],left:['غرف النوم'],unused:[]});
 assert.match(typedNote(folded),/أضفنا إلى وصفك.*غرفة سائق\..*وأخذنا بوصفك لا بالخانة في غرف النوم\./);
 assert.equal(typedNote({lines:[],left:[]}),'');
 
@@ -123,7 +123,7 @@ for(const [brief,boxes,label,said,typed] of [
   const m=new RegExp('^تعارض بين الوصف والحقول في '+label+': الوصف يذكر (.*) والحقل (.*)\\. صحّح أحدهما قبل التصميم\\.$').exec(shown.clashes[0]);
   assert.ok(m,shown.clashes[0]);assert.match(m[1],said);assert.match(m[2],typed);
   assert.equal(shown.lines.length,1,'the box still travels when he starts all the same: '+brief);
-  assert.deepEqual(gone,{lines:[],clashes:[],left:[label]});
+  assert.deepEqual(gone,{lines:[],clashes:[],left:[label],unused:[]});
 }
 // Not against the words: the same thing said, more than the master's own bath, a second room of its
 // kind, a city with its district, and the boxes as they open.
@@ -194,6 +194,29 @@ const uploaded=typedLines(words,{rows:[{metric:'room_count',role:'bedroom',expec
 assert.deepEqual(uploaded.lines,['المجموع 4 غرف نوم.','غرفة سائق.','ارتداد 8 م من الجنوب.']);
 assert.equal(uploaded.clashes.length,1);assert.deepEqual(uploaded.left,['الحمامات ودورات المياه']);
 
+// A building that is no home takes them off the page too: 40 m of street, 10 m of setback, 50% and 8
+// places typed before «مستودع» was pressed went nowhere and nothing said so (second check, 26 Dec).
+// The land is the same land; the rooms of a home are named, and not sent.
+const STORE='مستودع على أرض 60 × 80 م بارتفاع صافٍ 10 م مع رصيفي تحميل ومكتب صغير.';
+const store={home:{city:'الدمام'},homes:[{...flats,units:'8',guests:'separate'},{...villa,driver:'yes'}],dwelling:false,away:true,
+  plot:plot({streets:['N'],streetWidths:{N:'40'},setbacks:{N:'10'},coverage:'50',count:'8',landing:true})};
+const sent=typedLines(STORE,store,{land:await land(STORE,store)});
+assert.deepEqual(sent,{lines:['المدينة: الدمام.','شارع من الشمال بعرض 40 م.','ارتداد 10 م من الشمال.','نسبة البناء لا تزيد على 50% من مساحة الأرض.','8 مواقف سيارات.'],clashes:[],left:[],
+  unused:['مدخل كل شقة من بسطة الدرج مباشرة.','8 شقق في المبنى كله.','مجلس ضيوف مستقل.','غرفة سائق.']});
+const kept=held(STORE+'\n'+sent.lines.join('\n'));
+assert.equal(kept['الارتداد الشمالي'],'10 م على الأقل');assert.equal(kept['عدد المواقف'],'8');
+const note=typedNote({...sent,unread:['عرض شارع الشرق «400»']});
+for(const l of [...sent.lines,...sent.unused,'لا تخص نوع مبناك','عرض شارع الشرق «400»'])assert.ok(note.includes(l),l+' in '+note);
+assert.match(typedNote({unused:['غرفة سائق.']}),/^لم نُدخل خانات لا تخص نوع مبناك: غرفة سائق\. اكتبها في وصفك إن أردتها\.$/);
+// the quick reading of his own plan takes nothing of them, and says so
+assert.match(typedNote(sent,true),/^لا تدخل خانات الأرض والغرف مع مخططك المرفوع، فلم نأخذ منها: .*نسبة البناء.*غرفة سائق/);assert.equal(typedNote({lines:[]},true),'');
+// his words win over a box out of his sight, which is named
+const HALF=STORE+' نسبة البناء 60%.',half={...store,plot:plot({coverage:'70'}),homes:[]};
+assert.deepEqual(typedLines(HALF,half,{land:await land(HALF,half)}),{lines:['المدينة: الدمام.'],clashes:[],left:['نسبة البناء'],unused:[]});
+// the flats typed, then «فيلا» written: the villa's boxes take their place on the page
+assert.deepEqual(typedLines(VILLA,{home:villa,homes:[{...flats,units:'8'}]}),{lines:[],clashes:[],left:[],unused:['8 شقق في المبنى كله.']});
+assert.deepEqual(typedLines('عمارة 8 شقق.',{home:{city:''},homes:[{...flats,units:'8'}],dwelling:false,away:true}).unused,[],'what his words say is not named');
+
 // A second device (checker, 25 Dec): only the bathrooms typed, and the finished design read back there
 // as «بدون حمام خاص، بدون خادمة، بدون سائق», sent with the next design. The boxes of the quick
 // generator are read back from its own line alone; a full design's sentences are words like any other.
@@ -202,7 +225,7 @@ const requirements=[{metric:'room_count',role:'bathroom',expected:5}];
 assert.equal(villaFields(first,requirements),null);
 assert.equal(villaFields(VILLA+'\nبرنامج الفيلا: المجموع 5 حمامات.',requirements),null);
 const there=readVilla(first);
-assert.deepEqual(typedLines(first,{home:{...villa,bedrooms:String(there.bedrooms??''),bathrooms:String(there.bathrooms??''),master:there.master||'yes',maid:there.maid||'no',driver:there.driver||'no'}}),{lines:[],clashes:[],left:[]});
+assert.deepEqual(typedLines(first,{home:{...villa,bedrooms:String(there.bedrooms??''),bathrooms:String(there.bathrooms??''),master:there.master||'yes',maid:there.maid||'no',driver:there.driver||'no'}}),{lines:[],clashes:[],left:[],unused:[]});
 const quick=villaProgram({bedrooms:'4',bathrooms:'6',master:'no',maid:'yes',driver:'no'});
 assert.deepEqual(villaFields('فيلا\nبرنامج الفيلا: '+villaSummary(quick)+'\nالمدينة: جدة.',villaRows(quick)),{bedrooms:4,master:'no',bathrooms:6,maid:'yes',driver:'no'});
 

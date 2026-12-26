@@ -34,7 +34,8 @@ const SIZES=/لن نصغّر غرفة|لن نقلّص المبنى|لا تترك
 // otherwise than the description is asked about, never a stop (second check, 26 Dec 2026).
 const QUICK_NEXT='صحّح الوصف أو الخانة إن أردت، أو ابدأ الآن: يأخذ التوليد السريع بما في الخانات.';
 const QUICK_START='ابدأ بما في الخانات';
-export const quickDoubts=said=>said.length?{said,doubts:[...new Set(said.map(doubtText))],next:QUICK_NEXT,start:QUICK_START}:null;
+// more: what else his boxes did (typedNote).
+export const quickDoubts=(said,more='')=>said.length||more?{said,doubts:[...new Set(said.map(doubtText))],next:QUICK_NEXT,start:QUICK_START,more}:null;
 // Written for a refusal, a doubt also says that nothing started, what to correct first and that
 // ACS will not shrink a room. Here the choice stands under it (DOUBT_NEXT, DOUBT_SIZES), so those
 // sentences are left out; one that is nothing else stays whole.
@@ -86,12 +87,17 @@ export async function landClashes(api,brief,{plot=null,front=''}={}){
 }
 
 // What step 1's boxes added to the description, and which gave way to it (core/typed-lines.mjs):
-// said before the start, so no box is sent or left out in silence. '' for neither.
-export function typedNote({lines=[],left=[]}={}){
+// said before the start, so no box is sent or left out in silence. '' for neither. unused: what boxes of
+// another kind of building held; unread: a value off the page that no box takes. reading: the quick
+// reading of his own plan, which none of these boxes goes with.
+export function typedNote({lines=[],left=[],unused=[],unread=[]}={},reading=false){
+  if(reading){const off=[...lines,...unused];return off.length?'لا تدخل خانات الأرض والغرف مع مخططك المرفوع، فلم نأخذ منها: '+off.join(' '):'';}
   const parts=[];
   if(lines.length)parts.push('أضفنا إلى وصفك ما كتبته في خانات الخطوة 1: '+lines.join(' '));
   if(left.length)parts.push((lines.length?'وأخذنا':'أخذنا')+' بوصفك لا بالخانة في '+left.join('، ')+'.');
-  return parts.join(' ');
+  if(unused.length)parts.push('ولم نُدخل خانات لا تخص نوع مبناك: '+unused.join(' ')+' اكتبها في وصفك إن أردتها.');
+  if(unread.length)parts.push('ولم نأخذ قيمة لا تصح في خانتها: '+unread.join('، ')+'.');
+  return parts.join(' ').replace(/^و(?=لم )/,'');
 }
 
 // The brief a design is sent with. A typed value that contradicts the description leaves no row
