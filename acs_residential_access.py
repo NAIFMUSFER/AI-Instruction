@@ -2025,8 +2025,10 @@ def issues(building,doors=True,dwelling=None,every=False):
             _not_a_passage(by_id,graph,entries,own,doors,outside,issue,'مدخل وحدة النزيل' if hotel else 'مدخل الشقة',flat=True)
     return out[:128]
 
-def opening_collisions(building):
-    """Doors and windows share a wall; compare both height and wall position."""
+def opening_collisions(building,told=()):
+    """Doors and windows share a wall; compare both height and wall position.
+    ``told``: the validator's own lines. A wall one of them names already is not named twice."""
+    from acs_validate import OVERLAP_LINE
     out=[]
     if not scoped(building):return out
     for template,floor in building['floors'].items():
@@ -2041,7 +2043,8 @@ def opening_collisions(building):
                         sill=float(window.get('sill',0));height=float(window.get('height',window.get('h')))
                     except (TypeError,ValueError,KeyError):continue
                     if (min(center+width/2,wc+ww/2)-max(center-width/2,wc-ww/2)>EPS
-                            and min(top,sill+height)-max(0,sill)>EPS):
+                            and min(top,sill+height)-max(0,sill)>EPS
+                            and not any(str(x).startswith(OVERLAP_LINE%(template,room['id'],EDGE_AR[door['edge']])) for x in told)):
                         out.append({'code':'RESIDENTIAL_OPENING_COLLISION','room_ref':[template,room['id']],
                                     'severity':'error','message':'['+template+'/'+room['id']+'] باب ونافذة متداخلان في الجدار '+EDGE_AR[door['edge']]+'؛ باعد بين الفتحتين.'})
     return out[:128]
@@ -2050,7 +2053,7 @@ def detail_issues(building,dwelling=None):
     import acs_validate as V
     findings,_=V.validate_building(building)
     return ([{'code':'ACS_GEOMETRY_FINDING','message':str(x)} for x in findings]
-            + issues(building,dwelling=dwelling) + opening_collisions(building))[:128]
+            + issues(building,dwelling=dwelling) + opening_collisions(building,findings))[:128]
 
 
 # ── a way in (review 2026-12-01 #9) ─────────────────────────────────────────

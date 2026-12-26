@@ -125,6 +125,8 @@ SHARED_EDGE_MIN = 0.60
 GEOM_TOL = 0.05
 # سقف بلاغات كل فحص على حدة: التقرير للنموذج ليصلح، لا لِيُغرَق.
 PER_CHECK_CAP = 8
+# The start of the line that names two openings over each other: template, room, wall.
+OVERLAP_LINE = "[%s/%s] فتحتان متراكبتان في الجدار %s "
 
 
 def _finite(v):
@@ -695,8 +697,7 @@ def review_building(b):
                         if (lo < phi - GEOM_TOL and plo < hi - GEOM_TOL
                                 and _opening_vertical_overlap(vertical, pvertical, kind == pkind)):
                             issues.append(
-                                "[%s/%s] فتحتان متراكبتان في الجدار %s "
-                                "(%s عند %.2f و%s عند %.2f) — باعِد بينهما."
+                                (OVERLAP_LINE + "(%s عند %.2f و%s عند %.2f) — باعِد بينهما.")
                                 % (tname, rid, RS.EDGE_AR[e],
                                    "باب" if kind == "doors" else "نافذة", off,
                                    "باب" if pkind == "doors" else "نافذة",

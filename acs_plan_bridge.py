@@ -1533,7 +1533,7 @@ def existing_geometry_verifier(building: dict) -> dict:
         notes += [dict(item, code='PATH_NOT_VISIBLE') for item in access]
     else:
         coded += access
-    coded += opening_collisions(building)
+    coded += opening_collisions(building, findings)
     import acs_door_junction as junction
     if not transcription and junction.enabled(building):
         coded += junction.findings(building)
