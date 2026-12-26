@@ -77,7 +77,7 @@ class BriefPlot(unittest.TestCase):
     def test_a_box_that_says_otherwise_than_the_words_is_refused_before_paying(self):
         # field_links#2 (audit 25 Dec 2026): 3 m typed over «6 م من الشارع» was built without a word;
         # so were a street, its width, the entrance side, the building ratio and the parking places.
-        self.assertGreaterEqual(len(CASES["conflicts"]), 30)
+        self.assertGreaterEqual(len(CASES["conflicts"]), 59)
         for case in CASES["conflicts"]:
             plot = P.validate_input(case["plot"])
             found = P.field_conflicts(case["brief"], plot, case.get("front"))
@@ -95,6 +95,24 @@ class BriefPlot(unittest.TestCase):
         with self.assertRaises(S.PlanError) as caught:
             S.generation_command(command)
         self.assertEqual(caught.exception.code, "BRIEF_FIELDS_CONFLICT")
+
+    def test_a_number_said_of_a_part_or_as_a_limit_does_not_stop_a_sound_request(self):
+        # Checker, 26 Dec 2026: the annex's ratio, the first floor's setback, a minimum and a range
+        # were read as the land's own, and «ابدأ توليد هذا الخيار» was refused with a contradiction
+        # that was not there. Release 1 accepted each of these.
+        land = "فيلا دورين%s على أرض 20 × 30 م، أربع غرف نوم. "
+        ways = [(" وملحق علوي", 3, "نسبة بناء الملحق العلوي 50% من السطح.", {"max_coverage": 0.6}),
+                (" وملحق علوي", 3, "نسبة بناء الملحق 50% ونسبة البناء 60%.", {"max_coverage": 0.6}),
+                ("", 2, "نسبة البناء لا تقل عن 50%.", {"max_coverage": 0.6}),
+                ("", 2, "نسبة البناء من 50% إلى 60%.", {"max_coverage": 0.6}),
+                ("", 2, "ارتداد الدور الأول 3 م من الأمام.", {"setbacks_m": {"N": 2, "E": 2, "S": 2, "W": 2}}),
+                ("", 2, "نسبة البناء 60%.", {"max_coverage": 0.6})]
+        for annex, levels, said, plot in ways:
+            with self.subTest(said=said):
+                command = {"action": "generate", "job_id": "11111111-1111-4111-8111-111111111111", "brief": land % annex + said,
+                           "requirements": villa(levels=levels), "expected_head": None, "option": "A", "confirmed": True,
+                           "max_provider_calls": 12, "plot": plot, "building_type": "villa"}
+                self.assertEqual(S.generation_command(command)["brief"], command["brief"])
 
     def test_the_page_keeps_no_comparison_of_the_land_of_its_own(self):
         # A copy in core/plot-rules.mjs compared the setbacks alone; the page asks the server for all of them.
