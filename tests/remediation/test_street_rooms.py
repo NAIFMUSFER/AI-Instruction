@@ -126,6 +126,10 @@ class StreetRooms(unittest.TestCase):
         self.assertEqual(held(home, **one), [], "a villa's driver is entered from the yard")
         rooms[1].update(role="storage", name="مخزن")
         self.assertIn("side", held(home, **one), "a villa's large store still needs a way from the house")
+        rooms[1].update(role="women_entrance", name="مدخل النساء")
+        self.assertIn("side", held(home, **one), "a women's entrance still needs a way into the house")
+        rooms[0]["doors"] = []
+        self.assertIn("lobby", held(home, **one), "and does not stand for the street door the main entrance lacks")
         print("PASS: in a villa only the staff's rooms are entered from the yard")
 
 

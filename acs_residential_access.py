@@ -1541,7 +1541,9 @@ def issues(building,doors=True,dwelling=None,every=False):
         at_ground=any(l['index']==ground and l['template']==template for l in occupied_levels)
         common=({r['id'] for r in rooms} if single else {r['id'] for r in rooms if not r.get('unit_id')}) \
             -{r['id'] for r in rooms if court(r) or shaft(r) or (not at_ground and no_floor(r))}
-        declared={r['id'] for r in rooms if r['id'] in common and (r.get('role') in ENTRANCE_ROLES if at_ground else stair_room(r))}
+        # A women's entrance is one more way into a home that has its own: it never stands for that one.
+        declared={r['id'] for r in rooms if r['id'] in common and (
+            r.get('role') in ENTRANCE_ROLES-{'women_entrance'} if at_ground else stair_room(r))}
         roots=declared
         if doors and not declared and all(l['index']<ground for l in occupied_levels if l['template']==template):
             roots=ways_in(rooms)        # a car basement without a stair is entered by its ramp
