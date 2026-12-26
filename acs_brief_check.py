@@ -709,6 +709,7 @@ _FEW_ABOVE = re.compile(r"(?:\s+" + _FREE + r"){0,3}?\s+فوق\s+(?!و)")
 _ONLY_FEW = re.compile(r"(?:\s+(?:و?" + _HELD + "|" + _FREE + r")){0,4}\s*$")
 _GROUND_AND = re.compile(r"(?<!\w)و?(?:ال)?ارضي\s*(?:\+|زائد|و)\s*$")
 _BESIDE_GROUND = re.compile(r"\s+(?:غير|عدا|ماعدا|بخلاف|فوق)\s+(?:(?:ال)?(?:دور|طابق)\s+)?(?:ال)?ارضي(?![\w])")
+_NEAR_BEFORE, _NEAR_AFTER = 200, 120     # characters: a count is said over the storey named beside it
 _AND_COUNT = re.compile(r"(?:(?:^|\s)و|\+|(?:^|\s)زائد)\s*$")
 
 
@@ -741,6 +742,12 @@ def storeys_over(text, start, end):
     own; False where the words leave it unclear, so the count stays as he said it and nobody is told he
     asked for fewer (26 Dec 2026: «محلات في الدور الأرضي وفوقها 3 أدوار شقق» was three, and the fourth
     was «احذفه»)."""
+    # Read near the count alone: a description with no stop in it was read again for each of its counts.
+    cut = max(0, start - _NEAR_BEFORE)
+    if cut or len(text) > end + _NEAR_AFTER:
+        cut += len(re.match(r"\S*", text[cut:start]).group()) if cut else 0
+        near = storeys_over(text[cut:end + _NEAR_AFTER], start - cut, end - cut)
+        return (near[0] + cut, near[1] + cut) if near else near
     if text.startswith("عدد", start):
         return None                                             # «الأرضي محلات وعدد الأدوار 3»
     lo = max((m.end() for m in _SENTENCE_END.finditer(text, 0, start)), default=0)

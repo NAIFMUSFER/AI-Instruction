@@ -1939,6 +1939,9 @@ const heldWord='(?:لل|ل|ال)?(?:'+roomWords.storeys_over.held+')(?!\\w)',fre
 const holdsWords=wordsRe('^(?:\\s+'+heldWord+'(?:\\s+و?'+heldWord+')*)?','u'),fewAbove=wordsRe('^(?:\\s+'+freeWord+'){0,3}?\\s+فوق\\s+(?!و)','u'),
   onlyFew=wordsRe('^(?:\\s+(?:و?'+heldWord+'|'+freeWord+')){0,4}\\s*$','u'),joinedCount=/(?:(?:^|\s)و|\+|(?:^|\s)زائد)\s*$/u;
 function storeysOver(said,start,stop){
+  // Read near the count alone, as on the server.
+  const near=Math.max(0,start-200),from=near?near+said.slice(near,start).match(/^\S*/u)[0].length:0;
+  if(near||said.length>stop+120){const over=storeysOver(said.slice(from,stop+120),start-from,stop-from);return over&&over.map(i=>i+from);}
   if(said.startsWith('عدد',start))return null;                      // «الأرضي محلات وعدد الأدوار 3»
   const text=said.replace(/ة/g,'ه').replace(/ى/g,'ي'),all=(k,from,to)=>[...text.slice(0,to).matchAll(overWords[k])].filter(m=>m.index>=from);
   const at=(k,i,to)=>[...text.slice(i,to).matchAll(overWords[k])].find(m=>m.index===0),within=(k,from,to)=>[...text.slice(from,to).matchAll(overWords[k])][0];
