@@ -209,7 +209,7 @@ class StairRoomLength(unittest.TestCase):
         import acs_life_safety as LS
         text = LS.stair_room_text()
         for words in ('clear width at least 1.93 m', '3.80 m for a 3.2 m storey height',
-                      '4.05 m for a 3.6 m storey height', '4.30 m for a 4.0 m storey height', '0.85 m floor landing'):
+                      '4.05 m for a 3.6 m storey height', '4.31 m for a 4.0 m storey height', '0.85 m floor landing'):
             self.assertIn(words, text)
         provider = Provider(self.livable['model'])
         with patch.object(U, 'call_llm', side_effect=provider), self.assertRaises(Stop):

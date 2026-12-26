@@ -583,7 +583,8 @@ script that builds building.json, report.md, program.json, checks.json alike).
    about 2.0 x 2.2 m on wall centrelines unless the brief gives its size (ACS's
    planning size, not a code value), its door on the floor's lobby or common
    corridor, never into a stair room. Any other storey or room with
-   more than 49 people needs two exits (two separate stairs, or two doors out
+   more than 49 people (or this building's own number in "What ACS
+   measures") needs two exits (two separate stairs, or two doors out
    of the room). Two exits' doors are at least a third of the floor's diagonal
    apart; each stair room must hold its stair for the floor height. A
    warehouse's halls have personnel doors to the outside on their own walls

@@ -809,22 +809,39 @@ def _short_parts(item, rmax, tmin, wmin):
     return short
 
 
-def stair_room_text(heights=(3.2, 3.6, 4.0)):
+def _up(value):
+    """A least size to the centimetre, never under what the check holds: 4.304 -> 4.31, 0.914 -> 0.92."""
+    return math.ceil(value * 100 - 1e-6) / 100
+
+
+def stair_size(height, served=None):
+    """(clear length, clear width, flight, floor landing, tread, riser) of the two-flight stair room
+    the review passes at a storey ``height``. ``served`` None: the code minimum of a home. "villa" or
+    "shared": the main stair of one home, or of several, with the width the review notes on top
+    (MAIN_STAIR_WIDTH_MIN_M: each landing at least the flight). "general": a building of another use."""
+    import acs_drafting_standards as STD
+    code = STD.STAIR["general" if served == "general" else "dwelling"]
+    rmax, tmin = code["riser_max_m"]["value"], code["tread_min_m"]["value"]
+    flight, landing = code["width_min_m"]["value"], FLOOR_LANDING_MIN_M
+    if served in STD.MAIN_STAIR_WIDTH_MIN_M:
+        flight = landing = _up(max(flight, STD.MAIN_STAIR_WIDTH_MIN_M[served]["value"]))
+    length, _ = _needed({}, set(), None, height, 0.0, rmax, tmin, flight, flight)
+    return length + landing - FLOOR_LANDING_MIN_M, 2 * flight + STAIR_GAP, flight, landing, tmin, rmax
+
+
+def stair_room_text(heights=(3.2, 3.6, 4.0), served=None, width_min=0.0):
     """One prompt line: the clear size a two-flight stair room needs (N9, live 2026-12-09:
     a villa's 3.80 m stair room left a 0.16 m floor landing at a 3.6 m storey height and
-    the review refused the paid draft). The sizes stair_review asks, for a dwelling."""
-    import acs_drafting_standards as STD
-    code = STD.STAIR["dwelling"]
-    rmax, tmin = code["riser_max_m"]["value"], code["tread_min_m"]["value"]
-    wmin = code.get("width_min_small_m", code["width_min_m"])["value"]
-    wdraw = code["width_min_m"]["value"]
-    lengths = [(h, _needed({}, set(), None, h, 0.0, rmax, tmin, wmin, wdraw)) for h in heights]
-    width = lengths[0][1][1]
-    return ("Stair room (role stairs, two flights and a half landing): clear width at least %.2f m and "
-            "clear length at least %s (a 0.85 m floor landing at the door, %.3f m treads, risers up to %.3f m); "
+    the review refused the paid draft). The sizes stair_review asks, for the stair ``served``
+    names (stair_size), each rounded up: 4.30 m was told for the 4.304 m a 4.0 m storey needs.
+    ``width_min``: the width another check of the same building holds, when it is the larger."""
+    rows = [(h, stair_size(h, served)) for h in heights]
+    _, width, flight, landing, tread, riser = rows[0][1]
+    return ("Stair room (role stairs, two flights of %.2f m and a half landing): clear width at least %.2f m and "
+            "clear length at least %s (a %.2f m floor landing at the door, %.3f m treads, risers up to %.3f m); "
             "add the wall thickness to the rectangle." % (
-                width, ", ".join("%.2f m for a %.1f m storey height" % (need[0], h) for h, need in lengths),
-                tmin, rmax))
+                _up(flight), _up(max(width, width_min)),
+                ", ".join("%.2f m for a %.1f m storey height" % (_up(row[0]), h) for h, row in rows), landing, tread, riser))
 
 
 def _door_onto(side, u0, u1, role, frame):

@@ -111,10 +111,10 @@ class Transport(unittest.TestCase):
         for rule in ("5.5 m perpendicular", "unit_id", "clear landings", "shoe storage", "counted equipment",
                      "toilet_staff", "docks list"):
             self.assertIn(rule, instructions)
-        # 57, not 53: the villa sizes and layout habits, then heights and setbacks, made the
-        # instructions about 1.5 cents longer.
-        limited = OD.request(brief, max_cents=57)
-        self.assertLessEqual((len(OA.encode(limited)) + 2048)*8 + limited["max_output_tokens"]*40, 570000)
+        # 58, not 53: the villa sizes and layout habits, then heights and setbacks, then the land,
+        # cars and stair room the review measures, made the instructions about 2 cents longer.
+        limited = OD.request(brief, max_cents=58)
+        self.assertLessEqual((len(OA.encode(limited)) + 2048)*8 + limited["max_output_tokens"]*40, 580000)
         self.assertLess(limited["max_output_tokens"], OD.request(brief)["max_output_tokens"])
         with self.assertRaises(OD.PlanError):
             OD.request(brief, max_cents=2)
