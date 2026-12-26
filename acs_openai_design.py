@@ -110,7 +110,8 @@ def service(row):
     return AT if (row.get("checkpoint") or {}).get("provider") == AT.PROVIDER else OA
 
 
-def request(brief, references=None, max_cents=None, doubts=None, to=OA):
+def request(brief, references=None, max_cents=None, doubts=None, to=OA, chosen=None):
+    """The one request of a design. ``chosen``: the building type the owner picked on the page, or None."""
     # Keep the same spatial rules and schema as the managed designer. Omit
     # its shell, file-management, and tool workflow from the text-only path.
     spec = D.system_prompt(True)
@@ -119,8 +120,9 @@ def request(brief, references=None, max_cents=None, doubts=None, to=OA):
              + spec[spec.index("Work in", spec.index("4. Design:")):spec.index("5. Check:")]
              + "Life " + spec[spec.index("safety is not optional:"):spec.index("   Write the final results")])
     schema = spec[spec.index("## ACS building schema"):spec.index("All deliverables go in")]
+    import acs_design_rules
     from acs_brief_frame import as_written, frame, stale_answer
-    prompt = (frame("design", brief, stale_answer(doubts)) + "Return the JSON object for this brief. Owner data follows.\n"
+    prompt = (frame("design", brief, stale_answer(doubts)) + acs_design_rules.text(brief, chosen) + "Return the JSON object for this brief. Owner data follows.\n"
               + "<brief>\n" + brief + "\n</brief>\n" + (references or "")
               + (as_written(doubts) if doubts is not None else ""))
     body = to.payload("You are ACS Designer, a Saudi building concept designer. The owner's brief and "
@@ -286,7 +288,7 @@ def start(store, row, references, *, release_worker=None, pinned=False, to=OA):
         brief = row["resume_command"]["brief"]
         actor = row["created_by"]
         body = request(brief, references, row["resume_command"].get("openai_max_cents"),
-                       row["resume_command"].get("doubts"), to)
+                       row["resume_command"].get("doubts"), to, row["resume_command"].get("building_type"))
         trial_exempt = DW.design_trial_exempt(store, actor)
         # Keep the lock only across the account recheck and checkpoint.
         # Mark the job before any paid network traffic or thread creation.
@@ -320,7 +322,7 @@ def _handoff(store, row, reason, references):
     try:
         cp = DW.begin(row["project_id"], row["id"], command["brief"], actor_id=actor,
                       draw_kit=command.get("draw_kit") is True, references=references,
-                      doubts=command.get("doubts"))
+                      doubts=command.get("doubts"), chosen=command.get("building_type"))
     except PlanError as exc:
         if not getattr(exc, "may_have_run", False):
             raise
@@ -447,7 +449,7 @@ def _run(store, row, body, references):
                     raise
                 # Refused before it started, so nothing was paid: the other service is asked.
                 to = rest[0]
-                body = request(command["brief"], references, None, command.get("doubts"), to)
+                body = request(command["brief"], references, None, command.get("doubts"), to, command.get("building_type"))
                 _update(store, row, checkpoint=dict(row["checkpoint"], provider=to.PROVIDER, model=to.MODEL,
                                                     fallback_reason=str(exc)[:60]))
                 result = to.respond(body, to.DESIGN_TIMEOUT_S)
@@ -576,7 +578,7 @@ def deliver(store, row, text, correct=None, admitted=None, judge=None):
     project, actor = row["project_id"], row["created_by"]
     building, program, report = read_answer(text)
     building = DW.parsed_building(building, program)
-    DW._life_safety_notes(building)
+    DW._life_safety_notes(building, (row.get("resume_command") or {}).get("brief") or "")
     try:
         try:
             revision = DW.admit(store, project, actor, row, building,
@@ -636,6 +638,8 @@ def _render(store, row, revision, program, report):
             path = Path(directory)
             for name, raw in files.items():
                 (path / name).write_bytes(raw)
+            # Read by the checks of the exits only, never delivered.
+            (path / "brief.txt").write_text((row.get("resume_command") or {}).get("brief") or "", encoding="utf-8")
             _draw(path)
             for f in [path / "plans.pdf", path / "plans.dxf", path / "model.glb", path / "checks.json",
                       *sorted((path / "renders").glob("*.png"))]:

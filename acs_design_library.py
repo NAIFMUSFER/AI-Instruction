@@ -29,6 +29,8 @@ import os
 import re
 from decimal import ROUND_HALF_UP, Decimal
 
+from acs_core_align import STOREY_SUFFIX
+
 # Room names are not kept: each room is named by its role, in ACS's own Arabic words. The
 # migration holds the same map.
 from acs_site_features import street_sides
@@ -48,8 +50,6 @@ TOKEN = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,23}$")
 LIMIT = 10000             # |number| kept in a reference, metres
 MAX_INDEX = 200           # storeys
 WALL_WORDS = ("all", "full", "none", "line", "low", "rail", "partial")
-# acs_validate._core_key: a stair drawn as 'stair_l0' and 'stair_l1' is one core.
-KEY_SUFFIXES = ("_l0", "_l1", "_l2", "_l3", "_l4", "_l5", "_g", "_ground", "_typical", "_roof")
 CONTACT_TOL = Decimal("0.05")     # acs_validate.GEOM_TOL
 SHARED_EDGE = Decimal("0.6")      # acs_validate.SHARED_EDGE_MIN
 
@@ -93,9 +93,9 @@ def _ascii_lower(text: str) -> str:
 
 
 def _key(room_id: str) -> str:
-    """One key for a room drawn on several storeys (acs_validate._core_key, ASCII only)."""
+    """One key for a room drawn on several storeys (acs_core_align, ASCII only)."""
     low = re.sub(r"[^a-z0-9_]", "_", _ascii_lower(room_id))
-    for suffix in KEY_SUFFIXES:
+    for suffix in STOREY_SUFFIX:
         if low.endswith(suffix):
             return low[:-len(suffix)]
     return low

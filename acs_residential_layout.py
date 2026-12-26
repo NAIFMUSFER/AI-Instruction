@@ -8,7 +8,7 @@ import copy
 import re
 from acs_plan_review import _geometry, _program
 from acs_residential_manifest import manifest, WALL_T
-from acs_residential_access import edge, OPPOSITE, EPS, detail_issues, row_ends
+from acs_residential_access import edge, OPPOSITE, EPS, detail_issues, outer_column, row_ends
 
 NAMES={'bedroom':'غرفة نوم','living':'صالة','majlis':'مجلس','kitchen':'مطبخ',
        'bathroom':'دورة مياه','corridor':'ممر','entrance':'مدخل','stairs':'درج','elevator':'مصعد'}
@@ -42,9 +42,9 @@ def _laid(brief, requirements, want):
     width,depth=(D,W) if front in {'E','W'} else (W,D)
     core_depth=4.;common_width=2.;private_width=1.4
     unit_width=(width-common_width)/2;unit_depth=depth-core_depth
-    outer_width=(unit_width-private_width)*.58
+    outer_width=outer_column(unit_width-private_width,wall_t=WALL_T)
     inner_width=unit_width-private_width-outer_width
-    if outer_width<2.7 or inner_width<2 or unit_depth<8:return None
+    if outer_width<2.7 or inner_width<2-EPS or unit_depth<8:return None
     rooms=[];connections=[]
     def add(zone,rect):
         r={k:v for k,v in zone.items() if k!='template'}
@@ -91,6 +91,9 @@ def _laid(brief, requirements, want):
                 cursor=end
         if unit_number==2:
             for r in local:r['rect'][0]=width-r['rect'][0]-r['rect'][2]
+    # A room of the program this subdivision has no place for (the second stair of four
+    # storeys and more) is never dropped with a plan that says it is there.
+    if {z['id'] for z in zones}-{r['id'] for r in rooms}:return None
     # Orient the entire common/private circulation system before adding portals.
     for r in rooms:
         x,z,w,d=r['rect']

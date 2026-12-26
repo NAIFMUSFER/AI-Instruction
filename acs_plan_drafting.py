@@ -40,6 +40,8 @@ from acs_geometry_contract import (INDOOR_COURT_ROLES, INDUSTRIAL_TYPES, OPEN_AI
                                    open_passage, outer_area, parapet_spans, plan_north_deg, rooms_above, stair_room,
                                    wall_edges)
 from acs_plan_review import PlanError
+from acs_residential_access import one_doorway, with_doors_drawn
+from warehouse_planning import DOCK_PITCH
 
 SCHEMA = "acs.plan-drafting/1.0"
 SCOPE = "CANONICAL_WALLS_OPENINGS_STAIRS_ANNOTATION"
@@ -605,13 +607,20 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
                     "source_id": element_ids.get((room["id"], collection, item.get("id"))),
                 })
         for dock in room.get("docks") or []:
-            if not isinstance(dock, dict) or dock.get("edge") not in EDGES:
+            if not isinstance(dock, dict):
                 continue
-            if not all(_num(dock.get(k)) for k in ("offset", "width", "pitch")) or type(dock.get("count")) is not int:
+            if dock.get("edge") not in EDGES or not all(_num(dock.get(k)) for k in ("offset", "width")):
+                if extras is not None:      # said by the IFC's report, never left out in silence
+                    extras.setdefault("skipped", []).append({"room_id": room.get("id"), "object_id": dock.get("id"),
+                                                             "reason": "DOCK_PLACE_NOT_STATED"})
                 continue
             axis, fixed, _, _ = _edge_line(dock["edge"], rect)
-            for i in range(max(1, min(dock["count"], 24))):
-                uc = _opening_u(dock["edge"], rect, dock["offset"] + dock["pitch"] * i)
+            # A dock that states neither is one door; doors of no stated spacing stand as the 3D
+            # completes them (acs_agent_designer._complete_dock).
+            count = dock["count"] if type(dock.get("count")) is int else 1
+            pitch = dock["pitch"] if _num(dock.get("pitch")) else max(DOCK_PITCH, dock["width"])
+            for i in range(max(1, min(count, 24))):
+                uc = _opening_u(dock["edge"], rect, dock["offset"] + pitch * i)
                 half = dock["width"] / 2
                 docks.append({"kind": "overhead", "axis": axis, "fixed": snap(_fixed_dim(axis), fixed),
                               "a": _q(uc - half), "b": _q(uc + half), "width": _q(dock["width"]),
@@ -643,22 +652,29 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
         first = group["records"][0]
         swing = swings[id(first["room"]), first["index"]]
         passage, basis = swing["style"] == "opening", swing["basis"]
+        # Two walls a few centimetres apart: the leaf stands in one, this is its cut in the other.
+        behind = passage and all(SG.cut_behind(r["item"]) for r in group["records"])
+        across = [r["item"][SG.SAME_DOOR] for r in group["records"] if r["item"].get(SG.SAME_DOOR)]
         if extras is not None:
             heights = [r["item"]["height"] for r in group["records"] if _num(r["item"].get("height"))]
             extras.setdefault("doors", []).append({
                 "room": first["room"].get("id"), "id": first["item"].get("id"),
                 "height": max(heights) if heights else None, "sill": 0.0,
                 "glass": any(r["item"].get("material") == "glass" for r in group["records"])})
-            extras["doors"][-1].update({"side": swing["side"]}, **({"passage": True} if passage else {}))
+            extras["doors"][-1].update({"side": swing["side"]}, **({"passage": True} if passage else {}),
+                                      **({"same_door": True} if behind else {}))
         doors.append({
             "kind": swing["style"], "axis": axis, "fixed": fixed,
             "a": a, "b": b, "width": _q(width), "wall_thickness": _q(thick),
             "leaves": SG.leaf_lines(dict(swing, fixed=fixed), thick),
             "swing_room": swing["into"] if basis in ("STATED", "DRAFTING_DEFAULT") else None, "swing_basis": basis,
             "glass": any(r["item"].get("material") == "glass" for r in group["records"]),
-            "rooms": sorted({r["room"]["id"] for r in group["records"]}),
-            "source_ids": sorted({r["source_id"] for r in group["records"] if r["source_id"]}),
+            "rooms": sorted({r["room"]["id"] for r in group["records"]} | {o["room_id"] for o in across}),
+            "source_ids": sorted({s for s in [r["source_id"] for r in group["records"]] + [
+                element_ids.get((o["room_id"], "doors", o.get("opening_id"))) for o in across] if s}),
         })
+        if behind:
+            doors[-1]["same_door"] = True
         if swing["outward"] is not None:
             doors[-1]["exit_label"] = EXIT_LABEL
             doors[-1]["outward"] = swing["outward"]
@@ -845,27 +861,20 @@ def _elevations(model: dict) -> list:
     return sorted(out, key=lambda row: (row[0], row[1].get("index", 0)))
 
 
-def _same_core(room: dict, other) -> bool:
-    if not isinstance(other, dict) or not stair_room(other):
-        return False
-    if room.get("core_id") and other.get("core_id"):
-        return other.get("core_id") == room.get("core_id")
-    a, b = room.get("rect"), other.get("rect")
-    return (isinstance(b, list) and len(b) == 4 and all(_num(v) for v in b)
-            and all(abs(float(p) - float(q)) <= 0.01 for p, q in zip(a, b)))
-
-
 def stair_room_links(model: dict, level: dict, room: dict) -> dict:
     """The floors a stair room serves from ``level``: the adjacent levels (by
-    elevation) whose plan holds the same stair core. Elevations are each room's
-    own finished floor (split levels included)."""
+    elevation) whose plan holds the same stair core, as the review joins them
+    (acs_core_align.joined). Elevations are each room's own finished floor (split
+    levels included)."""
+    from acs_core_align import joined
     from acs_geometry_contract import room_floor_offset
+    mates = joined(model, level.get("template"), room)
     fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
     # A roof level without this core is passed over: a lower roof (acs_roof, launch
     # test W-4) between two floors of a building never cuts its stairs.
     rows = [(e, lv) for e, lv in _elevations(model)
             if lv is level or lv.get("kind") != "roof"
-            or any(_same_core(room, r) for r in (model["floors"].get(lv.get("template")) or {}).get("rooms") or [])]
+            or lv.get("template") in mates]
     position = next((i for i, (_, lv) in enumerate(rows) if lv is level or lv.get("index") == level.get("index")), None)
     out = {"above": None, "below": None}
     if position is None:
@@ -876,8 +885,7 @@ def stair_room_links(model: dict, level: dict, room: dict) -> dict:
         if not 0 <= k < len(rows):
             continue
         elevation, other = rows[k]
-        floor = model["floors"].get(other.get("template")) or {}
-        mate = next((r for r in floor.get("rooms") or [] if _same_core(room, r)), None)
+        mate = mates.get(other.get("template"))
         if mate is not None:
             floor_at = elevation + room_floor_offset(mate, elevation, fh)[0]
             out[key] = {"level_index": other.get("index"), "room_id": mate.get("id"),
@@ -1252,7 +1260,7 @@ def drawn_room_stairs(model: dict) -> list:
     room whose flights left no floor landing, and whose door opened onto the
     treads, reviewed as PASS). Roof levels are left out: a roof deck's stair head
     is the storey below's stair."""
-    out = []
+    model, out = one_doorway(model), []              # the doors level_drafting draws
     t = float(model["wall_t"]) if _num(model.get("wall_t")) and model["wall_t"] > 0 else 0.15
     half = t / 2
     from acs_geometry_contract import level_elevation, room_floor_offset
@@ -1264,6 +1272,7 @@ def drawn_room_stairs(model: dict) -> list:
         rooms = [r for r in floor.get("rooms") or [] if isinstance(r, dict)]
         if not any(stair_room(r) for r in rooms):
             continue
+        rooms = with_doors_drawn(model, rooms)
         snap = _Snap()
         try:
             elevation = level_elevation(level, fh)
@@ -1327,6 +1336,7 @@ def _roof_arrivals(model: dict, level: dict, rooms: list, drawn: list, half: flo
     """Stairs of the floor below that arrive on this roof (roof levels only)."""
     if level.get("kind") != "roof":
         return [], []
+    from acs_core_align import joined
     from acs_geometry_contract import room_floor_offset
     # The floor below is the storey under this roof (another roof in between, a lower
     # roof of acs_roof, is not a floor stairs rise from).
@@ -1341,13 +1351,13 @@ def _roof_arrivals(model: dict, level: dict, rooms: list, drawn: list, half: flo
     fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
     industrial = str((model.get("meta") or {}).get("type", "residential")).lower() in INDUSTRIAL_TYPES
     items, skipped = [], []
-    for room in (model["floors"].get(below.get("template")) or {}).get("rooms") or []:
+    for room in with_doors_drawn(model, (model["floors"].get(below.get("template")) or {}).get("rooms") or []):
         if not isinstance(room, dict) or not stair_room(room):
             continue
         rect = room.get("rect")
         if not (isinstance(rect, list) and len(rect) == 4 and all(_num(v) for v in rect)):
             continue
-        if any(_same_core(room, other) for other in rooms):
+        if level.get("template") in joined(model, below.get("template"), room):
             continue  # the roof's own stair room is drawn as every other floor's
         x, z, w, d = rect
         if decks and not any(min(x + w, a[0] + a[2]) - max(x, a[0]) > TOL and min(z + d, a[1] + a[3]) - max(z, a[1]) > TOL
@@ -1555,6 +1565,7 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
     level = next((v for v in model["levels"] if v.get("index") == level_index), None)
     if level is None:
         raise PlanError("LEVEL_NOT_FOUND", "Requested level is absent")
+    model = one_doorway(model, level["template"])       # a door stated by both its rooms is one door
     rooms = [r for r in model["floors"][level["template"]]["rooms"] if isinstance(r, dict)]
     t = float(model["wall_t"]) if _num(model.get("wall_t")) and model["wall_t"] > 0 else 0.15
     half = t / 2
@@ -1637,11 +1648,11 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         return (x + half * present["W"], z + half * present["N"],
                 x + w - half * present["E"], z + d - half * present["S"])
 
-    more, more_skipped = _more_stairs(model, level, rooms, generic, clear_of, stairs)
+    more, more_skipped = _more_stairs(model, level, with_doors_drawn(model, rooms), generic, clear_of, stairs)
     stairs += more
     arrivals, arrival_skipped = _roof_arrivals(model, level, rooms, stairs, half)
     stairs += arrivals
-    skipped += more_skipped + arrival_skipped + level_problems
+    skipped += more_skipped + arrival_skipped + level_problems + opening_extras.pop("skipped", [])
 
     def landing_in(rect):
         x, z, w, d = rect
@@ -2710,7 +2721,7 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
             ops["lines"].append(dict(_line("A-GLAZ", _point(axis, a, f + v), _point(axis, b, f + v)),
                                      source_ids=window["source_ids"]))
     for door in draft["doors"]:
-        if door["kind"] == "opening" and door["wall_thickness"]:
+        if door["kind"] == "opening" and door["wall_thickness"] and not door.get("same_door"):
             # An opening without a leaf: its head above the cut, dashed on both wall faces.
             axis, f, a, b, t = door["axis"], door["fixed"], door["a"], door["b"], door["wall_thickness"]
             for v in (-t / 2, t / 2):
@@ -3254,7 +3265,7 @@ def summary(draft: dict, sheet: dict) -> dict:
         "drafting_defaults": draft["drafting_defaults"], "not_drawn": draft["not_drawn"],
         "skipped": draft["skipped"],
     }
-    passages = sum(1 for d in draft["doors"] if d["kind"] == "opening")
+    passages = sum(1 for d in draft["doors"] if d["kind"] == "opening" and not d.get("same_door"))
     if passages:  # only a sheet with an opening without a leaf reports it
         out["counts"]["open_passages"] = passages
     site = draft.get("site")

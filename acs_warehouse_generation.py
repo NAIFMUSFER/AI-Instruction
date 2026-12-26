@@ -50,8 +50,15 @@ room areas. Truck courts, parking and expansion outside the building are site us
 not indoor rooms. Keep circulation connected; neighbours share edges.
 plan_chunk only: each dock zone adds "docks":[{"edge":"N|S|E|W","count":n}] for its
 exterior door wall, counts per the brief summing to the confirmed dock count; the
-server sizes and spaces doors. Emit no racks, lanes, stations, furniture, equipment,
+server sizes and spaces doors. A stated grade-level truck door is no dock: its zone
+adds "truck_doors":[{"edge":"N","width":5}]. Emit no racks, lanes, stations, furniture, equipment,
 doors, windows or electrical points. Do not invent setbacks, fire dimensions,
 required exits or regulatory quantities, or claim compliance, approval, structural
 safety or measured metrics.
 '''
+
+# Joins the request of a warehouse of more than one storey, beside the stair room's clear size
+# (acs_life_safety.stair_room_text). warehouse_planning._stair_landings keeps it for free.
+STAIR_ENTRY_TEXT = ('A stair room has its floor landing at one short end, the same end on every storey: '
+                    'each storey\'s corridor touches the stair room there (its end wall, or the first 1.5 m of a '
+                    'long side at that end), never only the middle of its long side. Keep the lift off that end.')

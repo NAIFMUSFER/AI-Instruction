@@ -5,6 +5,7 @@ the Managed Agents API reference documents, and records what was sent.
 """
 from __future__ import annotations
 
+import copy
 import json
 from datetime import datetime, timezone
 import os
@@ -634,6 +635,65 @@ class Checks(unittest.TestCase):
             run = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, cwd=tmp)
             self.assertEqual(run.returncode, 0, run.stderr[-800:])
 
+    # Every check CHECKS_README names, as a program the sandbox and the server both run.
+    RUN_CHECKS = """
+import importlib, json, sys
+sys.path.insert(0, sys.argv[1])
+said = {}
+for name, plan in json.load(open(sys.argv[2], encoding="utf-8")).items():
+    for module, function, *more in json.loads(sys.argv[3]):
+        key = "%s: %s.%s" % (name, module, function)
+        try:
+            found = getattr(importlib.import_module(module), function)(plan, *more)
+            rows = [f for part in found for f in (part if isinstance(part, list) else [part])]
+            said[key] = sorted("%s %s" % (f.get("code"), f.get("message") or f.get("ar")) if isinstance(f, dict) else str(f)
+                               for f in rows)
+        except Exception as error:
+            said[key] = "%s: %s" % (type(error).__name__, error)
+print(json.dumps(said))
+"""
+
+    def test_every_check_the_readme_names_runs_in_the_sandbox_and_says_what_the_server_says(self):
+        """Audit of 25 Dec 2026: the README told the designer to run its building's own pack, and in the
+        sandbox all six raised «No module named acs_room_dimensions» on every plan."""
+        import subprocess
+        import tempfile
+        import facts_buildings
+        import test_healthcare_program
+        import typology_fixtures as F
+        calls = [["acs_typology_" + name, "check", {}] for name in ("office", "retail", "school", "mosque", "hotel")] + [
+            ["acs_healthcare_program", "check", "clinic"], ["warehouse_planning", "check"],
+            ["warehouse_planning", "blocking_findings", "", []], ["acs_validate", "validate_building"],
+            ["acs_validate", "review_building"], ["acs_residential_access", "issues_as_drawn"], ["acs_residential_access", "issues"],
+            ["acs_residential_access", "detail_issues"], ["acs_dwelling_zoning", "check", ""], ["acs_life_safety", "check"],
+            ["acs_core_align", "mismatches"], ["acs_plan_integrity", "interior_voids"]]
+        for line in D.CHECKS_README.splitlines():
+            cells = [cell.strip() for cell in line.split("|")]
+            if len(cells) > 4 and "check(b" in cells[4]:
+                self.assertIn([cells[2], "check"], [call[:2] for call in calls])
+        plans = {"office": F.office(), "retail": F.mixed_use(), "school": F.school(), "mosque": F.mosque(), "hotel": F.hotel(),
+                 "clinic": test_healthcare_program.clinic(), "warehouse": facts_buildings.warehouse(), "home": facts_buildings.home()}
+        for name in list(plans):                           # and with thicker walls, so that sizes have something to say
+            plans[name + " in thick walls"] = dict(copy.deepcopy(plans[name]), wall_t=0.45)
+        with tempfile.TemporaryDirectory() as tmp:
+            box = Path(tmp) / "checks"
+            box.mkdir()
+            for name, data in D.check_bundle():
+                (box / name).write_bytes(data)
+            (Path(tmp) / "plans.json").write_text(json.dumps(plans, ensure_ascii=False), encoding="utf-8")
+
+            def run(folder):
+                done = subprocess.run([sys.executable, "-I", "-c", self.RUN_CHECKS, str(folder), str(Path(tmp) / "plans.json"),
+                                       json.dumps(calls)], capture_output=True, text=True, cwd=tmp)
+                self.assertEqual(done.returncode, 0, done.stderr[-800:])
+                return json.loads(done.stdout)
+            sandbox, server = run(box), run(ROOT)
+        self.assertEqual(len(server), len(plans) * len(calls))
+        for key, said in server.items():
+            with self.subTest(check=key):
+                self.assertNotIsInstance(said, str, said)
+                self.assertEqual(sandbox[key], said)
+
     def test_the_sandbox_counts_the_stalls_a_plan_draws_as_the_server_does(self):
         """Live re-test 2026-12-08 («بدون-قبو-2»): acs_plot_rules counted no drawn stall in
         the sandbox, because acs_brief_check was not mounted, and the designer reported a
@@ -656,6 +716,21 @@ class Checks(unittest.TestCase):
                                  capture_output=True, text=True, cwd=tmp)
             self.assertEqual(run.returncode, 0, run.stderr[-800:])
             self.assertEqual(int(run.stdout.strip()), server)
+
+    def test_the_sandbox_reads_the_same_rules_as_the_task(self):
+        import subprocess
+        import tempfile
+        import acs_design_rules
+        briefs = ["فيلا من دورين", "مبنى مكاتب من أربعة أدوار", "مدرسة من دورين فيها 12 فصل", "مستودع"]
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, data in D.check_bundle():
+                (Path(tmp) / name).write_bytes(data)
+            code = ("import json, sys; sys.path.insert(0, %r); import acs_design_rules as R; "
+                    "print(json.dumps([R.text(brief) for brief in json.loads(sys.argv[1])]))" % tmp)
+            run = subprocess.run([sys.executable, "-I", "-c", code, json.dumps(briefs)],
+                                 capture_output=True, text=True, cwd=tmp)
+            self.assertEqual(run.returncode, 0, run.stderr[-800:])
+            self.assertEqual(json.loads(run.stdout), [acs_design_rules.text(brief) for brief in briefs])
 
     def test_the_readme_names_every_module_and_the_prompt_every_output(self):
         for name in D.CHECK_FILES:

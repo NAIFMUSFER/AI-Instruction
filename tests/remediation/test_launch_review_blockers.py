@@ -200,16 +200,14 @@ class P1OneSidedDoors(unittest.TestCase):
             {("level_0_corridor_1", "N"), ("level_0_bedroom_2", "W")})
         self.assertEqual(A.mirror_shared_doors(building), 0, "never twice")
 
-    def test_the_sandbox_copy_reads_a_leafless_opening_as_the_compiler_does(self):
+    def test_the_review_reads_a_leafless_opening_as_the_compiler_does(self):
+        """One reading in one place: the review's module kept a copy of it until 26 Dec 2026."""
         import acs_geometry_contract as G
-        self.assertEqual((A.OPEN_PASSAGE_MIN_WIDTH_M, A.OPEN_PASSAGE_WORDS.pattern, A.DOOR_KIND_WORDS.pattern),
-                         (G.OPEN_PASSAGE_MIN_WIDTH_M, G.OPEN_PASSAGE_WORDS.pattern, G.DOOR_KIND_WORDS.pattern))
+        self.assertIs(A.open_passage, G.open_passage)
         cases = [{"kind": "opening", "width": 1.0}, {"width": 2.55}, {"width": 2.55, "kind": "sliding"},
                  {"width": 3.0, "material": "glass"}, {"leaf": False, "width": 0.9}, {"name": "فتحة"},
                  {"width": 0.9}, None, {"width": True}, {"width": 2.5, "type": "Garage door"}]
-        for industrial in (False, True):
-            self.assertEqual([A._leafless(c, industrial) for c in cases],
-                             [G.open_passage(c, industrial) for c in cases])
+        self.assertEqual([G.open_passage(c) for c in cases], [True, True, False, False, True, True, False, False, False, False])
 
     def test_the_3d_of_the_imported_plan_keeps_one_leaf_per_door(self):
         import acs_compiler as C
@@ -266,9 +264,13 @@ class FlatsReadThroughTheirDoorsAsDrawn(unittest.TestCase):
     def test_two_records_of_one_door_that_do_not_meet_are_still_told(self):
         apart = self.flats()
         rooms = {r["id"]: r for r in apart["floors"]["level_0"]["rooms"]}
-        rooms["A_hall"]["doors"].append({"id": "d2", "edge": "S", "offset": 3.4, "width": 0.9, "height": 2.1})
+        rooms["A_hall"]["doors"].append({"id": "d2", "edge": "S", "offset": 2.4, "width": 0.9, "height": 2.1})
         self.assertEqual(rooms["A_hall"]["rect"][1] + rooms["A_hall"]["rect"][3], rooms["A_bed"]["rect"][1])
-        self.assertIn("A_bed", self.unreached(apart), "the bedroom's door is 1.4 m from the hall's")
+        self.assertIn("A_bed", self.unreached(apart), "the bedroom's door is 0.4 m from the hall's")
+        # Clear of each other they are two doors, each cut through the wall on every sheet and in the
+        # 3D, as the designer import and every building without flats already read them (25 Dec 2026).
+        rooms["A_hall"]["doors"][-1]["offset"] = 3.4
+        self.assertNotIn("A_bed", self.unreached(apart))
 
     def test_a_room_with_no_door_and_a_flat_entered_through_another_are_still_told(self):
         shut = D.normalise_building(self.flats())

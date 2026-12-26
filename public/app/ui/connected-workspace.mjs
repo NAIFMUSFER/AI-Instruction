@@ -15,7 +15,7 @@ import {requirementLabel} from '../core/brief-program.mjs';
 import {designHeld,fillDoubts,sentBrief} from './design-start.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 import {svgPath} from '../core/room-shape.mjs';
-import {ambiguousTarget} from '../core/chat-target.mjs';
+import {ambiguousTarget,answerIn} from '../core/chat-target.mjs';
 import {journey} from '../core/journey.mjs';
 import {attachVoiceInput} from './voice-input.mjs';
 import {findingsLine,metricNames,unavailableReasons} from './review-words.mjs';
@@ -199,6 +199,7 @@ function completedStatus(done){
   const some=counts=>Object.values(counts||{}).some(n=>Number(n)>0);
   const parts=[];
   if(some(done?.filled))parts.push('أُكملت فيها قيم الأبواب والنوافذ والأثاث والعناصر الناقصة بقيم افتراضية معلنة');
+  if(Number(done?.placed)>0)parts.push('وُضعت فيها العناصر في مواضعها المرسومة');
   if(Number(done?.walled)>0)parts.push('أُحيطت فيها الفراغات المغلقة بجدرانها');
   if(some(done?.removed))parts.push('أُزيلت منها العناصر الناقصة التي لا أبعاد لها');
   const said=parts.length?parts.slice(0,-1).join('، ')+(parts.length>1?'، و':'')+parts.at(-1):'أُكملت فيها قيم المجسّم';
@@ -393,7 +394,17 @@ function status(text, bad=false, {toast=null,submitter}={}) {
   const line=$('cwStatus');line.textContent=text;line.classList.toggle('bad',bad);line.setAttribute('role',bad?'alert':'status');
   notify(text,bad,toast,submitter);
 }
-function inView(node){const r=node?.getBoundingClientRect?.();return !!r&&r.height>0&&r.bottom>0&&r.top<innerHeight;}
+// Whether any of it shows on the screen. In the 3D studio the page's panels scroll on their own: a line
+// scrolled out of one still lies within the screen, and «سجّلنا جوابك» was said where nobody saw it (26 Dec 2026).
+function inView(node){
+  const r=node?.getBoundingClientRect?.();if(!r?.height)return false;
+  let top=Math.max(r.top,0),bottom=Math.min(r.bottom,innerHeight);
+  for(let box=node.parentElement;box;box=box.parentElement){
+    if(/^(?:visible)?$/.test(getComputedStyle(box).overflowY))continue;
+    const b=box.getBoundingClientRect();top=Math.max(top,b.top);bottom=Math.min(bottom,b.bottom);
+  }
+  return bottom>top;
+}
 function notify(text,bad,force,submitter){
   const box=$('cwToast');if(!box)return;
   if(force===false){if(!bad)hideToast(false);return;}   // a repeated error leaves its banner as it is
@@ -539,7 +550,7 @@ function safeError(e,submitter) {
 // Server messages without Arabic text (engine diagnostics) never reach the owner raw.
 const hasArabic=text=>/[\u0600-\u06FF]/.test(text);
 const englishServerMessages={
-  INVALID_GEOMETRY:'لم يُحفظ التعديل: الأبعاد الجديدة تُحدث تداخلًا أو خللًا يمنع رسم المخطط. نسختك كما هي؛ جرّب أبعادًا أخرى.',
+  INVALID_GEOMETRY:'تعذّر رسم المخطط: في غرفه أو أدواره خلل لم نتعرف عليه. نسختك المحفوظة كما هي.',
   OPTION_TYPOLOGY_UNKNOWN:'مقارنة مؤشرات النسخ غير متاحة لهذا المشروع لأن نوع المبنى غير مسجّل في نسخه المحفوظة.',
   OPTION_TYPOLOGY_MISMATCH:'لا يمكن مقارنة نسختين لنوعي مبنى مختلفين.',
   ROOM_NOT_FOUND:'الفراغ المحدد غير موجود في هذه النسخة. افتح آخر نسخة ثم أعد الاختيار.',
@@ -598,7 +609,7 @@ async function api(body, commands=false) {
 // and a save or a job start the server refused, by its error code; nothing of the body.
 const SAVE_ACTIONS=new Set(['accept_design_value','accept_room_finding','adopt_generated','adopt_proposed_size','clear_sizes_version',
   'close_voids','complete_openings','edit_geometry','add_boundary','ensuite_version','remove_object','restore','set_roof','set_room_lock','reimport_design',
-  'stair_door_version','accept_repair']);
+  'stair_door_version','accept_repair','street_answer']);
 function journeyOf(body,error){
   const action=body?.action;
   const saves=SAVE_ACTIONS.has(action)&&(action!=='reimport_design'||body.confirmed===true);
@@ -1016,9 +1027,15 @@ async function renderState(data, {keepStep=false}={}) {
         const keep=el('button',issue.accept_room,more);keep.type='button';keep.dataset.acceptRoom=issue.room_ref.join('/');
         keep.addEventListener('click',()=>run(()=>acceptRoomFinding(issue)));
       }
+      // 26 Dec 2026: a question only he can answer (is this storey on a street?) carries its answer:
+      // one press keeps it, free. So does «no», where the door it is about may go.
+      for(const answer of [issue.answer,issue.answer?.no])if(answer?.label){
+        const say=el('button',answer.label,more);say.type='button';say.dataset.streetAnswer=answer.question;
+        say.addEventListener('click',()=>run(()=>streetAnswerVersion(answer)));
+      }
       const fix=el('button','اطلب إصلاحها بالكتابة',more);fix.type='button';
       fix.addEventListener('click',()=>{const match=issue.message?.match(/\[([^/\]]+)\/([^\]]+)\]/);const ref=Array.isArray(issue.room_ref)?issue.room_ref:match?.slice(1);if(ref){const index=packet.projections.findIndex(p=>p.primitives.some(r=>r.source.template===ref[0]&&r.source.room_id===ref[1]));if(index>=0){$('cwLevel').value=String(index);draw();selectRoom(packet.projections[index].primitives.find(r=>r.source.template===ref[0]&&r.source.room_id===ref[1]));}}
-        $('cwChat').value='عالج الملاحظة التالية مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف: '+text; $('cwChat').focus();$('cwChatForm').scrollIntoView({block:'center',behavior:scrollMotion()});});
+        $('cwChat').value='عالج الملاحظة التالية مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف: '+(issue.answer?.change||issue.change||text); $('cwChat').focus();$('cwChatForm').scrollIntoView({block:'center',behavior:scrollMotion()});});
     }
     if(!findings.length)el('li','لا توجد ملاحظات في الفحوصات المنفذة.', $('cwIssues')).dataset.severity='ok';
     $('cwIssuesSummary').textContent=!findings.length?'✓ لا ملاحظات في فحوص ACS التخطيطية.':[fixCount?(fixCount===1?'ملاحظة واحدة تحتاج إصلاحًا':fixCount===2?'ملاحظتان تحتاجان إصلاحًا':notesCount(fixCount)+' تحتاج إصلاحًا'):'',infoCount?(infoCount===1?'ملاحظة واحدة للعلم':notesCount(infoCount)+' للعلم'):''].filter(Boolean).join(' · ')
@@ -1080,6 +1097,16 @@ async function acceptRoomFinding(issue){
   const data=await api({action:'accept_room_finding',expected_head:state.head,room_ref:issue.room_ref,code:issue.code,confirmed:true});
   await refresh(data.head,true);
   status('حُفظ قرارك «'+issue.accept_room+'» في نسخة جديدة. لم يُستدعَ مزود ذكاء اصطناعي.');
+}
+// His answer to a question of the review («نعم، الدور الأول على شارع»): a new version of the same
+// plan in which only the answer is kept, or the door taken away («لا»), checked again. No AI call, no credit.
+async function streetAnswerVersion(answer){
+  if(pendingJob||!headRevisionSelected())throw new Error('أجب عن السؤال على آخر نسخة، بعد انتهاء المهمة الحالية.');
+  if(!await confirmPaid('جوابك: «'+answer.label+'». تُحفظ نسخة جديدة بالتصميم نفسه '+(answer.removes?'بعد '+answer.removes+'، فلا يتغير فراغ ولا مقاس':'يُسجَّل فيها جوابك وحده في أسماء الأدوار، فلا يتغير فراغ ولا باب ولا مقاس')+'. النسخة الحالية تبقى كما هي، وتُفحص النسخة الجديدة من جديد. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.','احفظ جوابي','حفظ جوابك؟')){status('لم يُحفظ جوابك، ولم يتغيّر شيء.');return false;}
+  const data=await api({action:'street_answer',expected_head:state.head,question:answer.question,level_index:answer.level_index});
+  await refresh(data.head,true);
+  status('حُفظت نسخة جديدة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+(data.edit_warnings?.length?' لكنها أضافت ملاحظات تمنع الاعتماد: '+data.edit_warnings.map(findingMessage).join(' · '):'')+' لم يُستدعَ مزود ذكاء اصطناعي.',data.edit_warnings?.length>0);
+  return true;
 }
 // FE-1 (2026-12-08): a stair door that opens onto the flights slides along its own wall onto
 // the floor landing, with the door of the room across, in a new version that is checked
@@ -2320,6 +2347,9 @@ async function handleJob(job) {
     // which rooms it left, and why (the version's first note, written by the server).
     const partial=job.kind==='chat_edit'?(state?.planning_assumptions||[]).find(t=>typeof t==='string'&&t.startsWith('لم يُنفَّذ كل طلبك: ')):null;
     if(partial){status('تم حفظ المخطط سحابيًا، لكن '+partial+' راجعه قبل الاعتماد.'+used);setBusy(false);return;}
+    // An answer to a question of the review, written («نعم»): no request was made, and the version's last note says what was kept.
+    const kept=job.kind==='chat_edit'&&job.provider_calls===0?(state?.planning_assumptions||[]).filter(t=>typeof t==='string'&&t.startsWith('سجّلنا جوابك')).pop():null;
+    if(kept){status('حُفظت نسخة جديدة: '+kept+' لم يُستخدم أي طلب للذكاء الاصطناعي. راجعها قبل الاعتماد.');setBusy(false);return;}
     if(job.kind==='chat_edit'&&state?.edit_preview&&state.revision_id===job.revision_id){
       status('تم حفظ المخطط كمسودة للنسخة '+packet.revision.version+'. '+fitoutText(state.edit_preview)+' راجعها قبل الاعتماد.'+used);
       setBusy(false);return;
@@ -2915,6 +2945,9 @@ function mount(){
     // Launch test round 4 (L4-2): a room the plan shows several of on that storey is
     // asked about here, before any request is spent.
     const skip=chatAskSkip;chatAskSkip=false;hideChatAsk();
+    // 26 Dec 2026: the very words the review gave him as his answer are kept as its button keeps them, free.
+    const answer=answerIn(text,state.review_findings);
+    if(answer){if(await streetAnswerVersion(answer))$('cwChat').value='';return;}
     const ask=skip?null:ambiguousTarget(text,chatRooms());
     if(ask){showChatAsk(ask);return;}
     // Rule 5 (live QA 2026-12-02): an edit is a paid AI request; it starts only

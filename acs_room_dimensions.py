@@ -616,6 +616,20 @@ def size_findings(model, requirements, brief="", thickness=None):
 DRAWN_SOURCE = "designer:drawing"   # a size the designer read off the owner's own drawing
 
 
+def size_misses(model, requirements, brief=""):
+    """{row id: metres}: how far the rooms each stated size names are from it, both sides together; 0.0
+    within the review's tolerance."""
+    import acs_brief_check as BC
+    out = {}
+    for row, rooms in size_targets(model, size_rows(requirements, brief)):
+        basis = row.get("basis") if row.get("basis") in BASES else CLEAR
+        out[row.get("id")] = 0.0
+        for size in (BC._size(room, model, basis) for _, room in rooms):
+            if not BC.keeps(size, row):
+                out[row.get("id")] += sum(abs(a - b) for a, b in zip(row["sides"], oriented(row["sides"], size)))
+    return out
+
+
 def drawn_row(building, item, taken=()):
     """The size row of one meta.room_sizes entry whose proposal no stated row
     answers, or None. The size is the one written on the owner's drawing

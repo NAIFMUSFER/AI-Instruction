@@ -34,7 +34,7 @@ from acs_logging import LOG
 from acs_workspace_progress import PHASES
 import acs_ai_usage as USAGE
 import acs_spend_ledger as SPEND
-from acs_plan_review import PlanError, digest
+from acs_plan_review import GeometryRefused, PlanError, digest
 from acs_plan_bridge import CHAT_PROPOSED_CODE, CHAT_UNCHANGED_CODE, ChatEditProposedSize, ChatEditUnchanged
 
 ROUTE = re.compile(r"^/v1/projects/([0-9a-f-]+)/workspace(?:(?P<source>/plan-source)|(?P<photoreal>/photoreal))?$")
@@ -428,7 +428,8 @@ def _kind_of(row):
 # checkpoint holds its building and a state read must stay light.
 LAST_JOB_FIELDS = ("id,state,error_code,created_at,finished_at,expected_head,revision_id,provider_calls,progress,"
                    "checkpoint_kind:checkpoint->>kind,session_id:checkpoint->>session_id,files_kept:checkpoint->>files,"
-                   "unchanged_reason:checkpoint->>reason,unchanged_outcome:checkpoint->>outcome,proposal:checkpoint->>proposal,"
+                   "unchanged_reason:checkpoint->>reason,unchanged_outcome:checkpoint->>outcome,"
+                   "unchanged_question:checkpoint->>question,proposal:checkpoint->>proposal,"
                    "action:resume_command->>action,brief:resume_command->>brief,source_id:resume_command->>source_id,"
                    "requirements:resume_command->>requirements,plot:resume_command->>plot")
 
@@ -502,11 +503,13 @@ def _last_failed_job(store, project_id, actor_id, head):
     # or the designer is the way on.
     checkpoint = {"kind": checkpoint_kind, "session_id": _flat(row, "session_id", "checkpoint", "session_id"),
                   "files": _count(_flat(row, "files_kept", "checkpoint", "files"))} if checkpoint_kind else None
-    if checkpoint is not None and checkpoint_kind == "chat_unchanged":
-        # The model's reason and what it found, as the job route says them (they
-        # were left out: a reopened page said the bare «لم يتغيّر المخطط»).
+    if checkpoint is not None and checkpoint_kind in ("chat_unchanged", "geometry_refused"):
+        # The model's reason, what it found and whether a question of the review is still open,
+        # as the job route says them (they were left out: a reopened page said the bare «لم
+        # يتغيّر المخطط»). ->> gives true as text.
         checkpoint.update(reason=_flat(row, "unchanged_reason", "checkpoint", "reason"),
-                          outcome=_flat(row, "unchanged_outcome", "checkpoint", "outcome"))
+                          outcome=_flat(row, "unchanged_outcome", "checkpoint", "outcome"),
+                          question=str(_flat(row, "unchanged_question", "checkpoint", "question")).lower() == "true")
     if checkpoint is not None and checkpoint_kind == "proposed_size":
         # Selected as text (->>, as every path here): the proposal's JSON.
         proposal = _flat(row, "proposal", "checkpoint", "proposal")
@@ -631,7 +634,7 @@ def _recovered_outcome(ws, row):
             return row
         every = SERVICE.blocking_list(revision, report, every=True)
         if SERVICE.only_decisions(every):
-            return row                   # saved for his yes, as the worker's own end says it
+            return row                   # saved for his word, as the worker's own end says it
     except Exception:
         return row
     progress = dict(row.get("progress") or {}) if isinstance(row.get("progress"), dict) else {}
@@ -1761,9 +1764,10 @@ class WorkspaceMiddleware:
                 blocking_total[0] = max(len(blocking), int(getattr(exc, "total", 0) or 0))
             if isinstance(exc, (SERVICE.GeneratedVersionConflict, ChatEditProposedSize)):
                 payload["checkpoint"] = exc.checkpoint()
-            elif isinstance(exc, ChatEditUnchanged) and exc.checkpoint():
-                # The model's reason for leaving the plan as it was, for the
-                # owner's message; best effort, the code alone still says it.
+            elif (isinstance(exc, ChatEditUnchanged)
+                  or command["action"] == "chat_edit" and isinstance(exc, GeometryRefused)) and exc.checkpoint():
+                # The model's reason for leaving the plan as it was, or what stopped the
+                # drawing of his edit, for the owner's message; best effort, the code alone still says it.
                 try:
                     await asyncio.to_thread(store._request, "PATCH", _job_query(project_id, command["job_id"]),
                                             {"checkpoint": exc.checkpoint()})
@@ -2057,7 +2061,8 @@ class WorkspaceMiddleware:
                 checkpoint = await asyncio.to_thread(
                     DESIGNER.begin, project_id, job_id, command["brief"], None, actor_id, plan,
                     command.get("draw_kit") is True, **({"references": references} if references else {}),
-                    **({"doubts": command["doubts"]} if "doubts" in command else {}))
+                    **({"doubts": command["doubts"]} if "doubts" in command else {}),
+                    **({"chosen": command["building_type"]} if command.get("building_type") else {}))
             except asyncio.CancelledError:
                 # The process itself stopped after its drain deadline. A launch
                 # in a thread may still succeed. Let reconciliation settle it.
@@ -2553,6 +2558,8 @@ class WorkspaceMiddleware:
                 result = await asyncio.to_thread(SERVICE.ensuite_version, store, project_id, actor_id, command)
             elif action == "stair_door_version":
                 result = await asyncio.to_thread(SERVICE.stair_door_version, store, project_id, actor_id, command)
+            elif action == "street_answer":
+                result = await asyncio.to_thread(SERVICE.street_answer, store, project_id, actor_id, command)
             elif action == "artifact":
                 _actor_hour(actor_id, "export")
                 from acs_generation_job import JobRejected

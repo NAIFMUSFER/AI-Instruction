@@ -158,7 +158,7 @@ PLAN_ERROR_ARABIC: dict[str, str] = {
     "INVALID_DIFF_IDENTITY": "تعذّرت مقارنة النسختين لأن إحداهما بلا قائمة فراغات.",
     "INVALID_DIFF_PROVENANCE": "تعذّرت مقارنة النسختين لأن ربط الفراغات بمتطلباتك غير مكتمل.",
     "INVALID_EDIT": "اكتب التعديل المطلوب بوضوح ثم أعد المحاولة.",
-    "INVALID_GEOMETRY": "لم يُحفظ التعديل: الأبعاد الجديدة تُحدث تداخلًا أو خللًا يمنع رسم المخطط. نسختك كما هي؛ جرّب أبعادًا أخرى.",
+    "INVALID_GEOMETRY": "تعذّر رسم المخطط: في غرفه أو أدواره خلل لم نتعرف عليه. نسختك المحفوظة كما هي.",
     "INVALID_IDENTITY": "معرّف الطلب غير صالح. حدّث الصفحة ثم أعد المحاولة.",
     "INVALID_JSON_KEY": _BAD_PLAN,
     "INVALID_JSON_VALUE": _BAD_PLAN,
@@ -250,7 +250,7 @@ def _log_plan_error_detail(scope: dict[str, Any], code: str, message: str) -> No
 
 def _english_detail(exc: Any) -> str | None:
     """The engine's English text of a refusal, for the server log only (audit BE-07)."""
-    text = str(exc or "")
+    text = str(getattr(exc, "detail", None) or exc or "")
     return None if not text or _has_arabic(text) else text[:300]
 
 

@@ -177,6 +177,15 @@ def sizes(brief):
     return [(r["family"], r["sides"], r["count"]) for r in rows(brief, "stated_room_size_m")]
 
 
+class StoreysNamedApart(unittest.TestCase):
+    def test_a_count_is_read_as_he_said_it_beside_a_storey_named_apart(self):
+        """«عمارة 3 أدوار فوق شقق وتحت محلات» is three storeys. No rule of words tells it from three
+        storeys over the shops, so none is added to a count (tried and taken back on 26 Dec 2026)."""
+        cases = json.loads((Path(__file__).parent / "fixtures/brief_check/storeys_over.json").read_text(encoding="utf-8"))
+        for brief, n, *_ in cases["briefs"]:
+            self.assertEqual([r["expected"] for r in rows(brief, "level_count")], [n] if n else [], brief)
+
+
 class RoomSizes(unittest.TestCase):
     def test_a_bathroom_said_hammam(self):
         self.assertEqual(sizes("استراحة: وحمام عائلي 3.5 × 2.5 م، وغرفة نوم 5 × 3 م"),

@@ -28,6 +28,7 @@ const RULED = [
   ['عمارة سكنية، بدون قبو', 'بدون قبو'],
   ['عمارة سكنية، مابي قبو', 'مابي قبو'],
   ['عمارة سكنية، ما نبي بدروم', 'ما نبي بدروم'],
+  ['عمارة سكنية، بدون بيسمنت', 'بدون بيسمنت'],
   ['عمارة سكنية، القبو ماله داعي', 'القبو ماله داعي'],
   ['عمارة سكنية، القبو مو لازم', 'القبو مو لازم'],
   ['عمارة سكنية، بلا قبو', 'بلا قبو'],
@@ -118,6 +119,11 @@ print(json.dumps(out, ensure_ascii=False))`, briefs);
 check('a basement the description rules out is never chosen for the parking', () => {
   assert.equal(readResidential('عمارة سكنية، مواقف في القبو').parking, 'none');
   assert.equal(readResidential('عمارة سكنية، قبو للمواقف').parking, 'none');
+  // «بيسمنت» is the same word (26 Dec 2026), here as on the server (acs_residential_manifest).
+  assert.equal(readResidential('عمارة سكنية، مواقف في البيسمنت').parking, 'none');
+  assert.equal(readResidential('عمارة سكنية، بدون بيسمنت للمواقف').parking, undefined);
+  assert.deepEqual(python("import acs_residential_manifest as M\nprint(json.dumps([bool(M.BASEMENT_PARKING.search(b)) for b in json.load(sys.stdin)]))",
+    ['مواقف في البيسمنت', 'بيسمنت للمواقف']), [true, true]);
   assert.equal(readResidential('عمارة سكنية بدون محلات، مواقف السيارات بالقبو').parking, 'none', 'another clause\'s negation');
   for (const brief of ['عمارة سكنية، بدون قبو للمواقف', 'عمارة سكنية، مابي مواقف في القبو', 'عمارة سكنية، المواقف في القبو مو لازم',
     'عمارة سكنية، لا نريد قبو للسيارات', 'عمارة سكنية، ما ابي ابدا مواقف في القبو', 'عمارة سكنية، مواقف السيارات بالقبو ماله داعي'])
@@ -143,7 +149,7 @@ check('a basement the description rules out is never chosen for the parking', ()
 const FLATS = 'عمارة سكنية 3 أدوار، عرض المبنى 20 م وعمقه 25 م، شقتين في كل دور، ';
 const notDrawn = text => (apartmentFromBrief(FLATS + text).meta.acs_apartment.understanding.not_drawn || []).map(item => item.key);
 check('the free apartment draft reads a Saudi negation as «بدون»', () => {
-  for (const text of ['بدون قبو', 'مابي قبو', 'القبو ماله داعي', 'ما نبي بدروم', 'قبو لا', 'مابي مسبح', 'المسبح ماله داعي',
+  for (const text of ['بدون قبو', 'مابي قبو', 'القبو ماله داعي', 'ما نبي بدروم', 'بدون بيسمنت', 'قبو لا', 'مابي مسبح', 'المسبح ماله داعي',
     'شيل المسبح', 'مابي ملحق', 'مابي غرفة خادمة', 'ما نبي مجلس نساء', 'بلا منور'])
     assert.deepEqual(notDrawn(text), [], text);
   assert.deepEqual(notDrawn('المصعد مو لازم'), ['no_elevator']);
@@ -153,6 +159,7 @@ check('the free apartment draft reads a Saudi negation as «بدون»', () => {
 check('the free apartment draft still names what it cannot draw', () => {
   assert.throws(() => apartmentFromBrief(FLATS + 'مع قبو'), /يتضمن وصفك قبواً/);
   assert.throws(() => apartmentFromBrief(FLATS + 'لا بد من قبو'), /يتضمن وصفك قبواً/);
+  assert.throws(() => apartmentFromBrief(FLATS + 'مع بيسمنت'), /يتضمن وصفك قبواً/);
   assert.deepEqual(notDrawn('مع مسبح'), ['pool']);
   assert.deepEqual(notDrawn('ملحق علوي'), ['annex']);
   assert.deepEqual(notDrawn('غرفة خادمة'), ['staff_room']);

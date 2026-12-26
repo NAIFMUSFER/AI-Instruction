@@ -661,6 +661,14 @@ def application(database,designer=False,cafe=False):
             expected_head=expected,note='مسودة محفوظة قبل الفترة التجريبية')
         store.save_revision(project,actor_id=ACTOR,revision=revision,expected_head=expected)
         return {'revision_id':revision.id}
+    @app.post('/test-seed-street')
+    def seed_street(command:dict):
+        # A synthetic villa whose review asks him about the street (test_street_answer), as the first
+        # version of the project. No provider, no job.
+        from acs_agent_designer import fill_3d_defaults
+        from test_street_answer import ASKED,seed
+        plan=ASKED[command['question']]['plan']();fill_3d_defaults(plan)     # what its approved 3D needs
+        return {'revision_id':seed(Store(db),str(command['project']),ACTOR,plan)}
     @app.get('/test-plan-reads')
     def plan_reads():return PLAN_READS
     @app.get('/test-references')

@@ -171,8 +171,8 @@ class LiveAfter(unittest.TestCase):
 class RoleChoice(unittest.TestCase):
     """A porch is covered and wall-less; a terrace or balcony is open to the sky."""
     def test_the_review_and_the_program_read_the_roles_as_stated(self):
-        self.assertFalse(V._open_air({'role': 'porch'}), 'covered')
-        self.assertTrue(V._open_air({'role': 'terrace'}) and V._open_air({'role': 'balcony'}), 'open to the sky')
+        self.assertFalse(V._is_outdoor('x', {'role': 'porch'}), 'covered')
+        self.assertTrue(V._is_outdoor('x', {'role': 'terrace'}) and V._is_outdoor('x', {'role': 'balcony'}), 'open to the sky')
         self.assertNotIn('porch', F.COUNTED_ROLES, 'no confirmed program counts a porch')
         self.assertIn('terrace', F.COUNTED_ROLES)
         self.assertIn('balcony', F.COUNTED_ROLES)

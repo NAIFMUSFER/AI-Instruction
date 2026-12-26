@@ -13,7 +13,7 @@ import acs_residential_access as A
 import acs_understand as U
 import acs_workspace_service as S
 from acs_plan_review import PlanError, _geometry, _program
-from test_workspace_recovery import apartment_fixture
+from test_workspace_recovery import apartment_fixture, street_door_below
 from test_audit_backend_corpus import corpus
 
 ARABIC = {'bedroom': 'غرفة نوم', 'bathroom': 'دورة مياه', 'living': 'صالة',
@@ -68,9 +68,10 @@ def assert_sound_translation(test):
 
 def generated(model):
     """``typed(model)`` as a generation saves it: in a storey of two flats each flat's
-    room names its flat (launch test round 4, L4-2: acs_flat_names)."""
+    room names its flat (launch test round 4, L4-2: acs_flat_names), and the street door
+    is on the ground storey alone."""
     from acs_flat_names import name_flats
-    out = copy.deepcopy(typed(model))
+    out = street_door_below(typed(model))
     name_flats(out)
     return out
 

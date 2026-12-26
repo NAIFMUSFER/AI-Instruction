@@ -18,9 +18,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def sample():
     model = fixtures()["villa"]
-    for room in model["floors"]["home"]["rooms"]:
-        room["rect"][0] += 3
-        room["rect"][1] += 4
+    for floor in model["floors"].values():
+        for room in floor["rooms"]:
+            room["rect"] = [room["rect"][0] + 3, room["rect"][1] + 4, *room["rect"][2:]]
     model["site"] = {"w": 20, "d": 25, "streets": ["E"], "boundary_wall": True, "boundary_wall_h": 2.4,
                      "features": [
                          {"kind": "gate", "id": "ped1", "name": "بوابة مشاة", "rect": [19.8, 3, .2, 1.2]},

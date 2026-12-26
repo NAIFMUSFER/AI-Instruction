@@ -20,6 +20,8 @@
 //  - realistic photo: ui/photoreal.mjs on the studio's view with its cost confirmation; the
 //    service is faked on (the server has no key, so the start is refused and nothing renders);
 //  - the way back returns every part to the workspace.
+//  - a question of the review about the street: answered free with the button under its note, on
+//    the steps and in the panel, and the version then approved;
 // Every case: no page error, no console error, no request leaves the page's origin or the
 // fixture backend, and the only writes are the edit and the approval asked for.
 // ACS_MEMBER_PANEL_OUTPUT: the folder for the screenshots (default: under the system's temp).
@@ -42,6 +44,12 @@ const MISMATCH='تعذّر مطابقة ملف التسليم مع النسخة 
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
 const statusHas=(page,text,timeout=30000)=>page.waitForFunction(t=>document.querySelector('#cwStatus')?.textContent.includes(t),text,{timeout});
+// The words are on the screen: in the status line, inside every panel that scrolls over it, or in the banner.
+const saidOnScreen=(page,text,timeout=30000)=>page.waitForFunction(t=>['cwStatus','cwToastText'].some(id=>{
+ const node=document.getElementById(id),r=node?.getBoundingClientRect();if(!r?.height||!node.textContent.includes(t))return false;
+ const at=document.elementFromPoint((r.left+r.right)/2,Math.min(Math.max(r.top+4,4),innerHeight-4));
+ return !!at&&(node.contains(at)||at.id==='cwToast');
+}),text,{timeout});
 async function workspace(page,body){return page.evaluate(async body=>{const session=await window.ACS_AUTH.freshSession();return window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/workspace',body,session.access_token);},body);}
 const stats=async backend=>(await fetch(backend+'/test-stats')).json();
 async function shot(page,name){fs.mkdirSync(OUTPUT,{recursive:true});const file=path.join(OUTPUT,name+'.png');await page.screenshot({path:file});return file;}
@@ -330,6 +338,7 @@ async function quickCase(page,press,ctx){
  }else await press('#cwCancelGenerate');
  await page.waitForFunction(()=>document.querySelector('#cwStatus').textContent.startsWith('لم يُرسل التعديل'));
  assert.equal(await inPanel(page,'#cwStatus'),true,'said in the panel');
+ await saidOnScreen(page,'لم يُرسل التعديل');
  assert.deepEqual(ctx.workspaceActions.filter(a=>!READS.has(a)),[],'cancelled: nothing sent');
  await press('#cwChatSubmit');await confirm.waitFor({state:'visible'});await press('#cwConfirmGenerate');
  await page.waitForFunction(()=>document.querySelector('#cwStatus').textContent.includes('تم حفظ المخطط'),null,{timeout:60000});
@@ -360,6 +369,7 @@ async function quickCase(page,press,ctx){
  await page.locator('#cwApproveConfirm').check();
  assert.equal(await page.locator('#cwApprove').isDisabled(),false);
  ctx.shots.push(await shot(page,'panel-approve-'+width));
+ const said=saidOnScreen(page,'اعتُمد المخطط',120000);said.catch(()=>{});
  await press('#cwApprove');
  await page.waitForFunction(v=>{const s=window.ACS.memberStudioState();return s.open&&s.revision===v&&!s.draft;},v2,{timeout:120000});
  await idle(page);
@@ -367,6 +377,7 @@ async function quickCase(page,press,ctx){
  view=await panelView(page);
  assert.equal(view.shown,'في الاستوديو: النسخة '+version2+' المعتمدة. الأقسام أدناه لهذه النسخة.');
  assert.equal(view.badges.approve,'معتمدة تخطيطيًا');
+ await said;   // 26 December 2026: the status line was scrolled out of the panel, and nothing was said
  ctx.shots.push(await shot(page,'panel-approved-'+width));
 
  // Versions: the first one opens in the studio from the list.
@@ -569,6 +580,73 @@ async function cafeCase(page,press,ctx){
  console.log('PASS: explicit approval opened the edited version without fallback');
 }
 
+// 26 Dec 2026: the review asks him which storey is on the street, and he answers without paying: on the
+// steps for one question, in the studio's panel for the other, whose «لا» is pressed on the steps too. The note goes
+// and the version is approved.
+async function streetCase(page,press,ctx){
+ const paid=await stats(ctx.backend);
+ const yes='نعم، الدور الأول على شارع',no='لا، احذف هذا الباب';
+ for(const [question,label,panel] of [['street_storey','الدور الأول هو الذي على مستوى الشارع',false],['upper_street',yes,true],['no_upper_street',no,false]]){
+  const step=(panel?'panel-':label===no?'no-':'steps-')+ctx.width;
+  await toSteps(page,press);
+  await newProject(page,press,'سؤال الشارع '+step);
+  const project=await page.evaluate(()=>window.ACS.projectId);
+  const seeded=await fetch(ctx.backend+'/test-seed-street',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project,question:question.replace('no_','')})});
+  assert.ok(seeded.ok,'the plan is in the project');
+  const first=(await seeded.json()).revision_id;
+  await page.reload();await statusHas(page,'مشروعك جاهز');
+  if(panel){if(!(await landed(page)).open){await press('#cwShow3D');await waitOpen(page);}await section(page,press,ctx,'review');}
+  else await toSteps(page,press);
+  assert.equal((await workspace(page,{action:'state'})).authority.can_approve_concept,false,'the question stops the approval');
+  ctx.workspaceActions.length=0;
+  const button='#cwIssues button[data-street-answer="'+question+'"]';
+  assert.equal(await inPanel(page,'#cwIssues'),panel);
+  const summary='#cwIssues > li:has(button[data-street-answer]) details > summary';
+  await press(summary);
+  assert.deepEqual(await page.locator('#cwIssues button[data-street-answer]').allTextContents(),question==='street_storey'?[label]:[yes,no]);
+  await page.locator(button).scrollIntoViewIfNeeded();await delay(200);
+  ctx.shots.push(await shot(page,'street-question-'+step));
+  // each a finger high, and none touches the next: the free answers, and the paid way beside or under them
+  const [gap,high,wide]=await page.locator('#cwIssues > li:has(button[data-street-answer]) details button').evaluateAll(all=>{
+   const at=all.map(n=>n.getBoundingClientRect());
+   return [Math.min(...at.flatMap((a,i)=>at.slice(i+1).map(b=>Math.max(a.left-b.right,b.left-a.right,b.top-a.bottom)))),
+    Math.min(...at.map(r=>r.height)),at.every(r=>r.left>=0&&r.right<=innerWidth)];});
+  assert.ok(gap>=6&&high>=44&&wide,'a finger\'s way between the buttons, each 44 high and whole: '+[gap,high,wide]);
+  // the written edit is given the change to draw, never our question
+  await press('#cwIssues > li:has(button[data-street-answer]) details button:not([data-street-answer])');
+  const asked=await page.locator('#cwChat').inputValue();
+  assert.ok(!asked.includes('؟')&&!asked.includes('على شارع')&&/الباب|باب المدخل/.test(asked),asked);
+  // the same answer, typed: «نعم», or the words of the note in his own spelling. He is shown the free confirmation, and may hold back
+  const typed=panel?'نعم':label===no?'لا':'الدور الارضي تحت مستوى الشارع والمدخل من الدور الاول';
+  await page.locator('#cwChat').fill(typed);await press('#cwChatForm button[type="submit"]');
+  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+  const told=await page.locator('#cwPaidConfirm').textContent();
+  assert.ok(told.includes('«'+label+'»')&&/لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة/.test(told),told);
+  await delay(300);ctx.shots.push(await shot(page,'street-typed-'+step));
+  await press('#cwCancelGenerate');await page.locator('#cwPaidConfirm').waitFor({state:'hidden'});
+  assert.equal(await page.locator('#cwChat').inputValue(),typed,'he held back: his words stay');
+  assert.deepEqual(ctx.workspaceActions.filter(a=>!READS.has(a)),[],'nothing was sent');
+  await page.locator('#cwChat').fill('');
+  if(panel)await section(page,press,ctx,'review');
+  await press(button);
+  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+  assert.match(await page.locator('#cwPaidConfirm').textContent(),label===no?/بعد حذف باب «المدخل العلوي» في الجدار الشمالي من الدور الأول.*فهو بلا تكلفة/:/لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة/);
+  await delay(300);ctx.shots.push(await shot(page,'street-confirm-'+step));
+  await press('#cwConfirmGenerate');
+  await statusHas(page,label===no?'سجّلنا جوابك: تم حذف باب «المدخل العلوي»':'سجّلنا جوابك في اسم الدور',60000);await idle(page);
+  const after=await workspace(page,{action:'state'});
+  assert.notEqual(after.head,first);assert.equal(after.history.length,2,'one new version, and the first is kept');
+  assert.equal(after.authority.can_approve_concept,true,JSON.stringify(after.review_findings));
+  assert.equal(await page.locator('#cwIssues button[data-street-answer]').count(),0,'the question is gone');
+  assert.deepEqual(ctx.workspaceActions.filter(a=>!READS.has(a)),['street_answer']);
+  assert.deepEqual(await stats(ctx.backend),paid,'nothing paid started');
+  if(panel){await landed(page);if(!(await studio(page)).open){await press('#cwShow3D');await waitOpen(page);}await section(page,press,ctx,'approve');}
+  await page.locator('#cwApproveConfirm').check();await press('#cwApprove');await idle(page);
+  await page.waitForFunction(async head=>{const s=await window.ACS_AUTH.freshSession();const v=await window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/workspace',{action:'state'},s.access_token);return v.baseline===head;},after.head,{timeout:60000});
+  console.log('PASS: «'+label+'» free '+(panel?'in the studio\'s panel':'on the steps')+', then approved');
+ }
+}
+
 (async()=>{
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'acs-member-panel-'));
  const servers=[],logs=[];
@@ -598,6 +676,8 @@ async function cafeCase(page,press,ctx){
    ...cafes,
    {key:'quick-393',width:393,viewport:PHONE,phone:true,run:quickCase,backend:quickBackend},
    {key:'quick-1440',width:1440,viewport:DESKTOP,phone:false,run:quickCase,backend:quickBackend},
+   {key:'street-393',width:393,viewport:PHONE,phone:true,run:streetCase,backend:quickBackend},
+   {key:'street-1440',width:1440,viewport:DESKTOP,phone:false,run:streetCase,backend:quickBackend},
    {key:'designer-393',width:393,viewport:PHONE,phone:true,run:designerCase,backend:designerBackend},
    {key:'designer-1440',width:1440,viewport:DESKTOP,phone:false,run:designerCase,backend:designerBackend},
   ].filter(item=>!only||only.has(item.key));

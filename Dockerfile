@@ -71,7 +71,7 @@ COPY acs_plot_rules.py acs_plot_layout.py ./
 # Admission net: a pool or garden a candidate drew as a room or room object moves to the site.
 COPY acs_site_admission.py ./
 # Smart brief reading: one bounded provider call, strictly validated program.
-COPY acs_brief_reader.py acs_brief_frame.py ./
+COPY acs_brief_reader.py acs_brief_frame.py acs_design_rules.py ./
 # ACS Designer (Managed Agents): the typology and healthcare packs ship as
 # read-only checks the designer agent runs on its own design in its sandbox.
 COPY acs_openai.py acs_anthropic_text.py acs_openai_design.py acs_openai_draw.py ./

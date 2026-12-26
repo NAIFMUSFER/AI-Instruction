@@ -111,6 +111,7 @@ The metric values below are conversions of the IBC values, not quotations of SBC
 | Common path, S sprinklered | 100 ft | 30 m | [ICC 2012 excerpts](https://iccsafe.org/wp-content/uploads/ahc/2012CodeExcerts.pdf) |
 | Exit separation (1007.1.1) | >= 1/3 of the area's diagonal when sprinklered, 1/2 otherwise | | [ICC BU 21-86-22](https://www3.iccsafe.org/cs/committeeArea/pdf_file/BU_21_86_22.pdf) |
 | Occupant load factor | Warehouses 500 sq ft gross per person | 46.5 m2 | [WAC 51-54A-1004](https://lawfilesext.leg.wa.gov/Law/WAC/WAC%20%2051%20%20TITLE/WAC%20%2051%20-%2054A%20CHAPTER/WAC%20%2051%20-%2054A-1004.htm) |
+| Occupant load factor | Industrial areas (production, assembly, workshops) 100 sq ft gross per person; IBC 2015 Table 1004.1.2 from memory, to be confirmed by the engineer | 9.3 m2 | not opened |
 | Egress capacity | 0.2 in/occupant non-stair (0.15 with sprinklers and voice alarm) | 5.1 / 3.8 mm | [ICC 2021 MoE slides](https://iccsafe.org/wp-content/uploads/2021-IBC-Means-of-Egress.pdf) |
 | Egress door width | 32 in clear (not verified in this search) | 813 mm | study guides only |
 | Mezzanine | Aggregate <= 1/3 of the room's floor area (505.2.1); 7 ft headroom above and below | 2.13 m | [WAC 51-50-0505](https://lawfilesext.leg.wa.gov/Law/WACArchive/2019/htm/WAC%20%2051%20%20TITLE/WAC%20%2051%20-%2050%20%20CHAPTER/WAC%20%2051%20-%2050%20-0505.htm) |

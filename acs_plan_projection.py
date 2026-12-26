@@ -25,7 +25,7 @@ import json
 import math
 import xml.etree.ElementTree as ET
 import acs_room_shape as RS
-from acs_plan_review import Revision, PlanError, _geometry, canonical, digest
+from acs_plan_review import GeometryRefused, Revision, PlanError, _geometry, canonical, digest
 
 SCOPE = 'SPACE_BOUNDARIES_ONLY'
 PROVENANCE_SCHEMA = 'acs.plan-provenance/1.0'
@@ -199,7 +199,7 @@ def _admitted_model(revision):
     from warehouse_vertical_stage_gate import draft_geometry_admission
     admission = draft_geometry_admission(model, issues)
     if admission['blocking']:
-        raise PlanError('INVALID_GEOMETRY', 'Resolve blocking geometry issues before 2D projection')
+        raise GeometryRefused(admission['blocking'], model)
     return model
 
 

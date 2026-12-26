@@ -199,12 +199,13 @@ class EveryPathGivesTheSameFindings(unittest.TestCase):
 
 
 class WhatAFindingBecomes(unittest.TestCase):
-    def test_ground_exit_count_names_spaces_even_with_distant_doors_in_one_hall(self):
-        # The storey check credits one space, even with two doors on opposite walls.
-        rooms = {"hall": TF.room("hall", "صالة العرض", "showroom", [1, 1, 24, 18])}
-        TF.outside_door(rooms, "hall", "W", 1.8)
-        TF.outside_door(rooms, "hall", "E", 1.2)
-        TF.finish(rooms)
+    def test_two_close_doors_of_one_hall_are_one_exit_and_two_far_ones_two(self):
+        # Until 26 Dec 2026 a hall's doors were one exit however far apart, and no showroom of one
+        # hall could be approved.
+        far = TF.building("car_showroom", (28, 22), [("ground", self.showroom(("W", 1.8), ("E", 1.2)), 1)])
+        self.assertNotIn("EGRESS_EXITS_SHORT", [f["code"] for f in TR.findings(far, "معرض سيارات")[1]])
+        rooms = self.showroom(("W", 1.8))
+        rooms["hall"]["doors"].append(dict(rooms["hall"]["doors"][0], offset=3.0))
         model = TF.building("car_showroom", (28, 22), [("ground", rooms, 1)])
         original = copy.deepcopy(model)
         temp, st = store()
@@ -215,16 +216,25 @@ class WhatAFindingBecomes(unittest.TestCase):
             ws = S.workspace(st, PROJECT, ACTOR)
             revision = ws.get(ws.head)
             doors = revision.model["floors"]["ground"]["rooms"][0]["doors"]
-            self.assertEqual(doors, original["floors"]["ground"]["rooms"][0]["doors"])
+            self.assertEqual([(d["edge"], d["offset"], d["width"]) for d in doors],
+                             [(d["edge"], d["offset"], d["width"]) for d in original["floors"]["ground"]["rooms"][0]["doors"]])
             result = S.view(st, PROJECT, ACTOR)
             self.assertFalse(result["authority"]["can_approve_concept"])
             report = ws.review(ws.head)
             for rows in (report["issues"], result["review_findings"], S.blocking_list(revision, report)):
                 note, = [r for r in rows if r["code"] == "EGRESS_EXITS_SHORT"]
                 self.assertIn("الحد الأدنى للمخارج في هذا الفحص 2", note["message"])
-                self.assertIn("فراغًا واحدًا", note["message"])
-                self.assertIn("أبواب الفراغ الواحد", note["message"])
-                self.assertIn("استقلال مسارات الخروج", note["message"])
+                self.assertIn("رصد الفحص مخرجًا واحدًا إلى الخارج", note["message"])
+                self.assertIn("الأبواب التي بينها أقل من 10 م في فراغ واحد تُحسب مخرجًا واحدًا", note["message"])
+                self.assertIn("أضف بابًا خارجيًا للأشخاص بعيدًا عن غيره", note["message"])
+
+    @staticmethod
+    def showroom(*doors):
+        rooms = {"hall": TF.room("hall", "صالة العرض", "showroom", [1, 1, 24, 18])}
+        for side, width in doors:
+            TF.outside_door(rooms, "hall", side, width)
+        TF.finish(rooms)
+        return rooms
 
     def test_exit_message_distinguishes_a_sketch_internal_doors_and_an_upper_floor(self):
         rooms = {"a": TF.room("a", "البهو", "lobby", [1, 1, 12, 25]),
@@ -245,31 +255,37 @@ class WhatAFindingBecomes(unittest.TestCase):
         self.assertIn("لم يرصد الفحص", words(0))
         TF.outside_door(rooms, "a", "W")
         TF.outside_door(rooms, "b", "E")
-        self.assertIn("الفراغات ذات الأبواب الخارجية 2", words(2))
+        self.assertIn("المخارج المنفصلة إلى الخارج 2", words(2))
 
     def test_hotel_bedroom_keeps_access_checks_with_guest_guidance(self):
-        # The connection exists, but the generic bedroom role does not verify entry.
-        rooms = {"lobby": TF.room("lobby", "البهو", "lobby", [1, 1, 6, 5]),
-                 "hall": TF.room("hall", "ممر", "corridor", [1, 6, 12, 3]),
-                 "guest": TF.room("guest", "غرفة", "bedroom", [7, 1, 6, 5], unit_id="u")}
-        TF.connect(rooms, "lobby", "hall", 1.3)
-        TF.connect(rooms, "guest", "hall", 1.2)
-        TF.outside_door(rooms, "hall", "W", 1.8)
-        TF.finish(rooms)
+        # A guest's room that opens on the corridor is entered, whatever its role is called; one that
+        # opens on nothing is told in a hotel's words, not a flat's (audit 25 Dec 2026).
         for kind, brief in (("hotel", "فندق"), ("فندق بوتيك", "فندق"), ("apartment", "عمارة سكنية")):
-            with self.subTest(kind=kind):
-                report = designer(TF.building(kind, (15, 12), [("ground", rooms, 1)]), brief)
-                notes = {r["room_ref"][1]: r["message"] for r in report["issues"]
-                         if r["code"] == "RESIDENTIAL_ACCESS_DISCONNECTED"}
-                self.assertFalse(report["can_approve"])
-                self.assertEqual(set(notes), {"lobby", "guest"})
-                if kind == "apartment":
-                    self.assertIn("هذه الشقة", notes["guest"])
-                else:
-                    self.assertIn("مدخل الفندق", notes["lobby"])
-                    self.assertIn("تصنيف غرفة النزلاء", notes["guest"])
-                    self.assertIn("الممر المشترك", notes["guest"])
-                    self.assertNotIn("شقة", notes["guest"])
+            for opens in (True, False):
+                with self.subTest(kind=kind, opens=opens):
+                    rooms = {"lobby": TF.room("lobby", "البهو", "lobby", [1, 1, 6, 5]),
+                             "hall": TF.room("hall", "ممر", "corridor", [1, 6, 12, 3]),
+                             "guest": TF.room("guest", "غرفة", "bedroom", [7, 1, 6, 5], unit_id="u")}
+                    TF.connect(rooms, "lobby", "hall", 1.3)
+                    if opens:
+                        TF.connect(rooms, "guest", "hall", 1.2)
+                    TF.outside_door(rooms, "hall", "W", 1.8)
+                    TF.finish(rooms)
+                    report = designer(TF.building(kind, (15, 12), [("ground", rooms, 1)]), brief)
+                    notes = {r["room_ref"][1]: r["message"] for r in report["issues"]
+                             if r["code"] == "RESIDENTIAL_ACCESS_DISCONNECTED"}
+                    self.assertFalse(report["can_approve"])
+                    self.assertEqual(set(notes), {"lobby"} if opens else {"lobby", "guest"})
+                    if kind != "apartment":
+                        self.assertIn("مدخل الفندق", notes["lobby"])
+                    if opens:
+                        continue
+                    if kind == "apartment":
+                        self.assertIn("هذه الشقة", notes["guest"])
+                    else:
+                        self.assertIn("تصنيف غرفة النزلاء", notes["guest"])
+                        self.assertIn("الممر المشترك", notes["guest"])
+                        self.assertNotIn("شقة", notes["guest"])
 
     def test_a_shadow_finding_is_kept_and_never_shown(self):
         model, brief = PACKS["school"]()

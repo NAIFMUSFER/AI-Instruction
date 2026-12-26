@@ -252,8 +252,8 @@ class RoofLevel(unittest.TestCase):
                            expected_head=None, note="synthetic")
         locked = ws.set_room_lock(("home", "living"), locked=True, expected_head=first.id)
         candidate = locked.model
-        stairs = next(r for r in candidate["floors"]["home"]["rooms"] if r["id"] == "stairs")
-        stairs["rect"] = [8, 0, 5, 8]
+        for template in ("home", "upper"):
+            next(r for r in candidate["floors"][template]["rooms"] if r["id"] == "stairs")["rect"] = [8, 0, 5, 8]
         candidate = acs_roof.carry_auto_roof(locked.model, candidate)
         second = ws.propose(candidate, brief="Synthetic lock regression.", requirements=[],
                             expected_head=locked.id, note="synthetic edit")

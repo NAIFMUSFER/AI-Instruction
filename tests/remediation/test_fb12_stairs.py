@@ -177,6 +177,11 @@ class TheMainStairWidth(unittest.TestCase):
             self.assertEqual(L.stair_served(plain, {}), "villa")
         with dwelling_context("عمارة سكنية من دورين فيها شقتان في كل دور", []):
             self.assertEqual(L.stair_served(plain, {}), "shared")
+        # The building's own type names the villa; the customer need not write the word (26 December 2026).
+        for brief in ("سكن خاص دورين لعائلة واحدة", "أرض 20 في 25، دورين، مجلس وصالة ومطبخ وأربع غرف نوم"):
+            with dwelling_context(brief, []):
+                self.assertEqual(L.stair_served(block(kind="villa"), {}), "villa")
+                self.assertEqual(L.stair_served(block(kind="apartment"), {}), "shared")
 
     def test_a_building_of_another_use_is_not_told(self):
         self.assertEqual(self.width_notes(block(kind="office")), ([], []))
@@ -266,6 +271,51 @@ class LocalWidening(unittest.TestCase):
         for words in ("وُسّعت «الدرج» في الدور الأرضي والدور الأول 0.03 م", "بنقل جدارها الشمالي",
                       "على حساب «غرفة الجلوس»"):
             self.assertIn(words, note)
+
+    def furnished(self, *pieces):
+        """The block with a sofa against the wall that moves, on both storeys: the room across is
+        the sitting room, x 4 to 8 and z 0 to 3; the stair stands south of it."""
+        model = block()
+        for floor in model["floors"].values():
+            rooms = {r["id"]: r for r in floor["rooms"]}
+            rooms["north"]["furniture"] = [dict(p) for p in pieces]
+            rooms["north"]["points"] = [{"id": "sock", "type": "socket", "x": 1.0, "z": 2.95}]
+            rooms["stair"]["points"] = [{"id": "lamp", "type": "light", "x": 2.0, "z": 1.05}]
+        return model
+
+    def test_what_stands_in_the_rooms_stays_out_of_the_wall_that_moved(self):
+        """The stair room took 3 cm of the sitting room: the sofa was left inside the wall, and the
+        stair's own light moved with its corner."""
+        model = self.furnished({"kind": "sofa", "x": 2.0, "z": 2.45, "w": 2.0, "d": 0.9},
+                               {"kind": "table", "x": 2.0, "z": 1.2, "w": 1.0, "d": 0.6})
+        healed, notes = G.widen_stair_rooms(model, [], self.BRIEF, disclose=False)
+        self.assertEqual(len(notes), 1)
+        for floor in healed["floors"].values():
+            rooms = {r["id"]: r for r in floor["rooms"]}
+            sofa, table = rooms["north"]["furniture"]
+            self.assertAlmostEqual(rooms["north"]["rect"][3] - sofa["z"] - 0.45, 0.10, places=6, msg="against the wall's face")
+            self.assertEqual((table["x"], table["z"]), (2.0, 1.2), "what the wall does not reach stays")
+            self.assertAlmostEqual(rooms["north"]["rect"][3] - rooms["north"]["points"][0]["z"], 0.05, places=6)
+            stair = rooms["stair"]
+            self.assertAlmostEqual(stair["rect"][1] + stair["points"][0]["z"], 4.05, places=6, msg="its place on the plan")
+
+    def test_a_wall_stays_where_a_piece_has_no_room_to_go(self):
+        """The sofa against that wall has the table at its front: the wall across moves instead,
+        or none does."""
+        tight = self.furnished({"kind": "sofa", "x": 2.0, "z": 2.45, "w": 2.0, "d": 0.9},
+                               {"kind": "table", "x": 2.0, "z": 1.7, "w": 1.0, "d": 0.6})
+        healed, notes = G.widen_stair_rooms(tight, [], self.BRIEF, disclose=False)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("بنقل جدارها الجنوبي", notes[0])
+        for template, floor in healed["floors"].items():
+            old = {r["id"]: r for r in tight["floors"][template]["rooms"]}
+            now = {r["id"]: r for r in floor["rooms"]}
+            self.assertEqual(now["north"], old["north"])
+        for floor in tight["floors"].values():
+            south = next(r for r in floor["rooms"] if r["id"] == "south")
+            south["objects"] = [{"kind": "counter", "x": 2.0, "z": 0.4, "w": 3.0, "d": 0.6},
+                                {"kind": "island", "x": 2.0, "z": 1.0, "w": 1.6, "d": 0.6}]
+        self.assertEqual(G.widen_stair_rooms(tight, [], self.BRIEF)[1], [], "no wall has room to move")
 
     def test_the_free_repairs_record_it(self):
         healed, notes, rows, _ = SH.heal(block(), [], self.BRIEF)

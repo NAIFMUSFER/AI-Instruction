@@ -22,20 +22,19 @@ import hashlib
 import math
 
 import acs_storey_geometry as SG
-from acs_geometry_contract import court, open_air
+from acs_geometry_contract import LEDGE_M, LEVEL_JOIN_M as ROOF_JOIN_M, court, open_air
 
 EDGES = ("N", "S", "W", "E")
 ROOF_ROOM_PREFIX = "roof_"
 _EPS = 1e-6
 # Launch round 4 (L3-16): «إطلاق2-مستودع» listed three roof storeys, two of them 5 cm apart
 # (+7.15 m over its cold room's walls, +7.20 m over the office). Roof heights less than
-# ROOF_JOIN_M apart are one roof surface with a small step, so one roof storey.
-ROOF_JOIN_M = 0.3
+# ROOF_JOIN_M (acs_geometry_contract) apart are one roof surface with a small step, so one
+# roof storey.
 # An uncovered strip narrower than this is the wall's own thickness, not a roof.
 ROOF_PIECE_M = 0.15
-# One narrower than this on its own is a ledge along the wall of the storey above: a slab
+# One narrower than LEDGE_M on its own is a ledge along the wall of the storey above: a slab
 # with no parapet, which would stand in front of that storey's windows.
-LEDGE_M = 0.6
 
 
 def is_roof_level(level):
@@ -326,6 +325,14 @@ def _uncovered(occupied, floors, top, wall_h, floor_height, slab):
     return out
 
 
+def _line(value):
+    """A cut's place without its float noise, never moved: a wall that stands between two
+    micrometres (a plan fitted to its area) stays where it is, or the piece would reach over
+    the room beside it and the review refuse the plan for ACS's own roof."""
+    near = round(value, 6)
+    return near if abs(near - value) < 1e-9 else value
+
+
 def _open_pieces(rc, above):
     """The rectangles of ``rc`` that no room above covers: the room itself when none does.
     Until 2026-12-23 a room under the corner of an upper one stood open to the sky whole. Cut
@@ -336,8 +343,8 @@ def _open_pieces(rc, above):
              for o in above if _overlaps(rc, o)]
     if not cover:
         return [rc]
-    xs = sorted({round(v, 6) for v in [x0, x1] + [v for c in cover for v in (c[0], c[2])]})
-    zs = sorted({round(v, 6) for v in [z0, z1] + [v for c in cover for v in (c[1], c[3])]})
+    xs = sorted({_line(v) for v in [x0, x1] + [v for c in cover for v in (c[0], c[2])]})
+    zs = sorted({_line(v) for v in [z0, z1] + [v for c in cover for v in (c[1], c[3])]})
 
     def covered(x, z):
         return any(c[0] < x < c[2] and c[1] < z < c[3] for c in cover)
@@ -363,7 +370,7 @@ def _open_pieces(rc, above):
                     strips.append([start, i, j, j + 1])
         kept, lost = [], 0.0
         for a, b, c, d in strips:
-            u, v, w, h = us[a], vs[c], round(us[b] - us[a], 6), round(vs[d] - vs[c], 6)
+            u, v, w, h = us[a], vs[c], _line(us[b] - us[a]), _line(vs[d] - vs[c])
             if min(w, h) < ROOF_PIECE_M - _EPS:
                 lost += w * h
             else:

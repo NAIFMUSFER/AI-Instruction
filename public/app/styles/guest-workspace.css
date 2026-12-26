@@ -550,7 +550,7 @@ body.acs-guest-touring #tip { display:none; }
 #acsPanelMember .cw-issue-title { flex: 1 1 160px; min-width: 0; }
 #acsPanelMember .cw-issue-more { flex: 1 0 100%; }
 #acsPanelMember .cw-issue-more > summary, #acsPanelMember .cw-more > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 14px; color: var(--ui-link); }
-#acsPanelMember .cw-issue-more button { margin: 4px 0; }
+#acsPanelMember .cw-issue-more button { margin: 4px 0; margin-inline-end: 8px; }
 #acsPanelMember .cw-findings-summary { font-weight: 700; }
 #acsPanelMember .cw-table-wrap { overflow-x: auto; max-width: 100%; }
 #acsPanelMember table { border-collapse: collapse; font-size: 13px; }

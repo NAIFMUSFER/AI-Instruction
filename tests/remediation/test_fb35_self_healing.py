@@ -55,6 +55,7 @@ from acs_plan_review import PlanError  # noqa: E402
 from acs_plan_store import SQLitePlanStore  # noqa: E402
 from acs_plan_store_port import SQLitePlanStoreAdapter  # noqa: E402
 from test_connected_workspace import ACTOR, PROJECT, Runner, command  # noqa: E402
+from review_plans import house, rooms, with_store  # noqa: E402
 import test_designer_reimport as REIMPORT  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -76,14 +77,16 @@ def door(did, edge, offset, width=1.0):
     return {'id': did, 'edge': edge, 'offset': offset, 'width': width, 'height': 2.2, 'material': 'wood'}
 
 
-def storey(lift_x, server=None):
+def storey(lift_x, server=None, way_out=False):
+    """``way_out``: the corridor opens to the outside, on the ground storey alone."""
     rooms = [
         {'id': 'office', 'name': 'المكتب', 'role': 'office', 'rect': [0, 0, 10, 6], 'walls': ['N', 'S', 'E', 'W'],
          'doors': [door('d-office', 'S', 5)],
          'windows': [{'id': 'w-office', 'edge': 'N', 'offset': 5, 'width': 1.5, 'height': 1.4, 'sill': 0.9}],
          'points': [{'id': 'p1', 'type': 'light', 'x': 5, 'z': 3}]},
         {'id': 'corridor', 'name': 'الممر', 'role': 'corridor', 'rect': [0, 6, 10, 2], 'walls': ['N', 'S', 'E', 'W'],
-         'doors': [door('d-out', 'W', 1)], 'windows': [], 'points': [{'id': 'p2', 'type': 'light', 'x': 5, 'z': 1}]},
+         'doors': [door('d-out', 'W', 1)] if way_out else [door('d-office-hall', 'N', 5)],
+         'windows': [], 'points': [{'id': 'p2', 'type': 'light', 'x': 5, 'z': 1}]},
         {'id': 'stair', 'name': 'الدرج', 'role': 'stairs', 'core_id': 'stair-core', 'rect': [0, 8, 5, 5],
          'walls': ['N', 'S', 'E', 'W'], 'doors': [door('d-stair', 'N', 2.5)], 'windows': [],
          'stair': {'floor_landing_end': 'N'}, 'points': [{'id': 'p3', 'type': 'light', 'x': 2, 'z': 2}]},
@@ -105,7 +108,7 @@ def office(upper_lift_x=7, taken=False):
             'floor_height': 3.6, 'wall_h': 3.4, 'wall_t': 0.2,
             'levels': [{'id': 'L0', 'index': 0, 'template': 'ground', 'elevation': 0},
                        {'id': 'L1', 'index': 1, 'template': 'upper', 'elevation': 3.6}],
-            'floors': {'ground': storey(6, 1 if taken else None),
+            'floors': {'ground': storey(6, 1 if taken else None, way_out=True),
                        'upper': storey(upper_lift_x, 1.5 if taken else None)}}
 
 
@@ -243,6 +246,45 @@ class EveryPath(Store):
         rid = S.admit_prior_reading(self.store, PROJECT, ACTOR, dict(cmd, expected_head=earlier), {
             'same_project': True, 'project_id': PROJECT, 'revision_id': earlier}, note='قراءة سابقة')
         self.assert_proposed(rid, self.saved(earlier))
+
+    def test_a_stair_known_only_by_its_name_in_a_reused_reading(self):
+        """The first reading of such a file could be approved and the same file read again was told that no
+        stair joins its storeys: the reused reading alone did not write the use (26 Dec 2026)."""
+        found = []
+        for named in (True, False):
+            model = house()
+            if not named:
+                for template, stair in (('ground', 'stair_g'), ('upper', 'stair_u')):
+                    rooms(model, template)[stair].update(id='r77_' + template, role='', core_id=None)
+            earlier = self.old_head(model)
+            rid = S.admit_prior_reading(self.store, PROJECT, ACTOR, dict(command(), requirements=[], expected_head=earlier), {
+                'same_project': True, 'project_id': PROJECT, 'revision_id': earlier}, note='قراءة سابقة')
+            found.append(([i['code'] for i in self.ws().review(rid)['issues']],
+                          [n for n in self.saved(rid)['meta']['assumptions'] if n.startswith('قرأنا «الدرج»')]))
+            self.setUp()
+        (known, silent), (unknown, said) = found
+        self.assertEqual((unknown, silent, len(said)), (known, [], 1))
+        self.assertNotIn('EXIT_COUNT', known)
+
+    def test_a_written_edit_of_another_room_makes_no_stair_of_a_store_under_it(self):
+        head = self.old_head(with_store('under_stairs', 'مخزن تحت الدرج', 'other'))
+
+        class Edit:
+            def run(self, target, kwargs, **controls):
+                building = copy.deepcopy(kwargs['building'])
+                rooms(building, 'ground')['living']['windows'][0]['width'] = 1.4
+                return building
+        with patch('acs_generation_job.default_runner', return_value=Edit()):
+            rid = S.chat_and_save(self.store, PROJECT, ACTOR, {
+                'action': 'chat_edit', 'job_id': CHAT_JOB, 'expected_head': head, 'confirmed': True,
+                'max_provider_calls': 3, 'notes': [{'text': 'عرض نافذة الصالة في الدور الأرضي 1.4 م'}]})
+        before, after = self.saved(head), self.saved(rid)
+        self.assertEqual(rooms(after, 'ground')['living']['windows'][0]['width'], 1.4)
+        for template in ('ground', 'upper'):
+            store = 'under_stairs_' + template
+            self.assertEqual(rooms(after, template)[store], rooms(before, template)[store])
+        self.assertEqual(Counter(i['code'] for i in self.ws().review(rid)['issues']),
+                         Counter(i['code'] for i in self.ws().review(head)['issues']))
 
 
 class Reimport(REIMPORT.Base):

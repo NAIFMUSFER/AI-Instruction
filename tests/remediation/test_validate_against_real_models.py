@@ -46,7 +46,7 @@ import acs_validate as V  # noqa: E402
 
 # البلاغات التي أضافها F-51. الفحوص الثمانية السابقة (بلا إنارة، بلا باب…)
 # مطالبُ محتوى تُطلقها التجهيزات المصغّرة بطبيعتها، ولا شأن لها بهذا السقف.
-F51_MARKERS = ('النواة', 'معلّق', 'لا يوصل إليه', 'جدار داخلي', 'متراكبتان',
+F51_MARKERS = ('ليس فوق موضعه', 'معلّق', 'لا يوصل إليه', 'جدار داخلي', 'متراكبتان',
                'غير معرَّف', 'لا يشير إليه', 'مكرّر داخل القالب',
                'غير عددية', 'غير موجب')
 
@@ -181,7 +181,7 @@ class StillDetects(unittest.TestCase):
                      'points': [{'type': 'light', 'x': 1, 'z': 6}]}]}},
         }
         issues, _ = V.validate_building(broken)
-        self.assertTrue([i for i in issues if 'النواة' in i], issues)
+        self.assertTrue([i for i in issues if 'ليس فوق موضعه' in i], issues)
 
 
 if __name__ == '__main__':

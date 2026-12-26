@@ -75,11 +75,13 @@ page 0 0 2383.94 1683.78
 == review
 can approve: False
 issues ACS_GEOMETRY_FINDING × 9
-issues EXIT_COUNT × 1
+issues NO_EXTERIOR_DOOR × 1
 issues PROGRAM_NOT_CONFIRMED × 1
+issues VERTICAL_CORE_MISMATCH × 1
 advisories LIGHTING_NOT_DECLARED × 1
 advisories PLOT_OUTSIDE_ENVELOPE × 2
 advisories PLOT_PARKING_SHORTFALL × 1
+advisories VILLA_NO_BATHROOM × 1
 == svg
 sheet 1: circle 1 · path 5 · polygon 8 · rect 8 · text 96
 sheet 1 says: S1 · ‏60.62 م²

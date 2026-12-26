@@ -2,6 +2,7 @@
 // slip, read by the page (brief-program.mjs, scene.js) and by the server (acs_brief_check,
 // acs_programs) the same way.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
@@ -84,6 +85,12 @@ check('D1-11: a lab or a store in a school or a health brief is no factory or wa
     const page = readType(b);
     assert.deepEqual([page.treated_as, page.confident], server[i], 'page: ' + b);
   });
+});
+
+check('a count is read as he said it beside a storey named apart (the page; the server in test_reading_slips.py)', () => {
+  const cases = JSON.parse(fs.readFileSync(new URL('./fixtures/brief_check/storeys_over.json', import.meta.url), 'utf8'));
+  for (const [brief, , n] of cases.briefs)
+    assert.deepEqual(analyzeBrief(brief).candidates.filter(c => c.metric === 'level_count').map(c => c.expected), n ? [n] : [], brief);
 });
 
 check('D1-39: «4 أدوار وقبو» holds four storeys on the page, in the program and on the server', () => {

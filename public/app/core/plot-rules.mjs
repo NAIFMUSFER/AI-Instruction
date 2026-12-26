@@ -496,6 +496,8 @@ export const PLOT_ISSUE_NAMES = {
   PLOT_NOT_GIVEN:'لم تُذكر أبعاد الأرض، فلم تُفحص الارتدادات',   // acs_plot_rules.plot_not_given
   PLOT_UPPER_EXTERIOR_DOOR:'باب خارجي في دور علوي',
   PLOT_UPPER_TERRACE_DOOR:'باب علوي على سطح الدور الأسفل',
+  PLOT_UPPER_STREET_DOOR:'مدخل من شارع عند دور علوي',
+  PLOT_UPPER_OPEN_EDGE:'جانب مفتوح بلا حاجز في دور علوي',
   PLOT_UPPER_ENTRANCE_LOBBY:'بهو المدخل يتكرر في دور علوي',
   PLOT_ENTRANCE_NOT_ON_STREET:'المدخل لا يطل على الشارع',
   PLOT_VILLA_UNITS_FRONTAGE:'عرض الأرض على الشارع أقل مما يشترطه فصل الفيلا إلى وحدات',   // B10, clause 1-4 (11)
@@ -527,7 +529,6 @@ export const PLOT_ISSUE_NAMES = {
   SITE_STALL_OVERLAP:'موقف يتداخل مع السور أو موقف آخر',
   SITE_STALL_ROOM:'موقف يتداخل مع المبنى',
   SITE_STALL_LIMIT:'عدد المواقف يتجاوز حد الرسم',
-  RESIDENTIAL_ACCESS_DISCONNECTED:'مسار الدخول يحتاج مراجعة',
   PLOT_ENTRY_NOT_ON_LANDING:'مدخل الشقة ليس على بسطة الدرج',
   PLOT_UNIT_AREA_OFF_TARGET:'مساحة الشقة بعيدة عن التقدير',
   PLOT_ZONING_MAJLIS_FAR:'المجلس بعيد عن المدخل',

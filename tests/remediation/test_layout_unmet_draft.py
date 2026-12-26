@@ -36,7 +36,7 @@ import acs_understand as U  # noqa: E402
 import acs_workspace_http as H  # noqa: E402
 import acs_workspace_service as S  # noqa: E402
 from acs_plan_bridge import existing_geometry_verifier  # noqa: E402
-from acs_plan_review import PlanError, PlanWorkspace  # noqa: E402
+from acs_plan_review import PlanError, PlanWorkspace, layout_unmet_issues  # noqa: E402
 import fb41_jobs_fixture as F  # noqa: E402
 
 JOB = "99999999-9999-4999-8999-999999999999"
@@ -126,6 +126,19 @@ class Draft(unittest.TestCase):
         self.assertTrue(all(i["severity"] == "error" for i in unmet))
         self.assertIn("«غرفة النوم الرئيسية» في الدور العلوي", " ".join(i["message"] for i in unmet))
         self.assertFalse(any("[typical/" in i["message"] for i in unmet), "no internal ids in his text")
+
+    def test_a_room_the_plan_checks_name_inside_their_words_is_named_to_him(self):
+        # Two rooms over each other: the check writes its room as «[storey/room]» and keeps no
+        # other reference; he read «يتداخل مع «الصالة»» without which room does.
+        rooms = [{"id": "a", "name": "المجلس", "role": "majlis", "rect": [0, 0, 5, 5]},
+                 {"id": "b", "name": "الصالة", "role": "living", "rect": [3, 0, 5, 5]}]
+        building = {"site": {"w": 20, "d": 20}, "floors": {"ground": {"rooms": rooms}}, "meta": {},
+                    "levels": [{"index": 0, "name": "الدور الأرضي", "template": "ground"}]}
+        kept = G.unmet_findings([{"code": "ROOM_OVERLAP", "message": "[ground/a] يتداخل مع «الصالة» — أزِح أحدهما أو صغّره."},
+                                 {"code": "ADDITIONAL_ISSUES_OMITTED", "message": "في المخطط ملاحظات أخرى"}], [])
+        self.assertEqual([i.get("room_ref") for i in kept], [["ground", "a"], None])
+        said = layout_unmet_issues(G.unmet_stamp(building, kept), [])
+        self.assertIn("«المجلس» في الدور الأرضي: يتداخل مع «الصالة»", said[0]["message"])
 
     def test_a_requirement_is_named_in_his_own_words(self):
         building, brief, requirements = self.draft("b1a6")

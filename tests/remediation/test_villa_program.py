@@ -100,9 +100,12 @@ class LiveVilla(unittest.TestCase):
                 self.assertFalse(result['can_approve'])
                 self.assertEqual(result['scopes']['dwelling_program'], 'FAIL')
                 # FE-1 (2026-12-08): the stair room's door, in the middle of its long side,
-                # opens onto the rising flight ACS draws there; that blocks too.
-                self.assertEqual(codes(result['issues']), ['MAJLIS_DINING_ACCESS', 'STAIR_DOOR_ON_FLIGHT', 'VILLA_AGGREGATE_ROOM',
-                                                           'VILLA_NO_BATHROOM'])
+                # opens onto the rising flight ACS draws there; upstairs the same door opens
+                # over the well of the flight below (audit 25 Dec 2026). Each blocks too.
+                self.assertEqual(codes(result['issues']), ['MAJLIS_DINING_ACCESS'] + ['STAIR_DOOR_ON_FLIGHT'] * 2
+                                 + ['VILLA_AGGREGATE_ROOM', 'VILLA_NO_BATHROOM'])
+                self.assertEqual([i['room_ref'][0] for i in result['issues'] if i['code'] == 'STAIR_DOOR_ON_FLIGHT'],
+                                 ['ground', 'upper'])
                 merged = next(i for i in result['issues'] if i['code'] == 'VILLA_AGGREGATE_ROOM')
                 self.assertEqual(merged['room_ref'], ['upper', 'bedrooms'])
                 self.assertIn('«غرف النوم»', merged['message'])
@@ -146,7 +149,8 @@ class LiveVilla(unittest.TestCase):
             view = S.view(store, PROJECT, ACTOR)
         self.assertFalse(view['authority']['can_approve_concept'])
         blocking = [f for f in view['review_findings'] if f.get('severity') != 'advisory']
-        self.assertEqual(codes(blocking), ['MAJLIS_DINING_ACCESS', 'STAIR_DOOR_ON_FLIGHT', 'VILLA_AGGREGATE_ROOM', 'VILLA_NO_BATHROOM'])
+        self.assertEqual(codes(blocking), ['MAJLIS_DINING_ACCESS'] + ['STAIR_DOOR_ON_FLIGHT'] * 2
+                         + ['VILLA_AGGREGATE_ROOM', 'VILLA_NO_BATHROOM'])
         self.assertTrue(all(any('؀' <= c <= 'ۿ' for c in f['message']) for f in blocking))
 
 
@@ -254,6 +258,35 @@ class LivableVilla(unittest.TestCase):
         text = next(f['message'] for f in sum(VP.check(model, 'villa', []), []) if f['code'] == 'VILLA_BEDROOM_OVERSIZED')
         self.assertIn('مساحتها الصافية 30.8 م²', text)
         self.assertNotIn('33.12', text, 'never the centreline area, unlabelled')
+
+    def test_the_layout_stage_measures_a_bedroom_as_the_review_does(self):
+        """Audit 2026-12-25: the layout repair compared the centreline area, the review the clear
+        one: a bedroom the review accepts was sent to a paid repair as too large."""
+        rows, brief = self.case['requirements'], self.case['brief']
+        for rect, name in (([5.5, 1.5, 4.3, 7.2], 'غرفة نوم 2'), ([5.5, 1.5, 4.6, 7.2], 'غرفة نوم 2'),
+                           ([5.5, 1.5, 6.2, 6.6], 'غرفة النوم الرئيسية'), ([5.5, 1.5, 7.2, 6.2], 'غرفة النوم الرئيسية')):
+            model = copy.deepcopy(self.case['model'])
+            bed = room(model, 'upper', 'master_bedroom')
+            bed.update(rect=rect, name=name)
+            if name == 'غرفة نوم 2':
+                bed['id'] = 'bed_2'
+            with self.subTest(rect=rect, name=name):
+                told = [f for f in sum(VP.check(model, brief, rows), []) if f['code'] == 'VILLA_BEDROOM_OVERSIZED']
+                sent = [f for f in VP.layout_findings(model, rows, brief) if f['code'] == 'VILLA_BEDROOM_OVERSIZED']
+                self.assertEqual([f['room_ref'] for f in sent], [f['room_ref'] for f in told])
+                for f in sent:
+                    self.assertIn('مساحتها الصافية ' + VP._fmt(f['area_m2']) + ' م²', told[0]['message'])
+
+    def test_the_planner_is_told_the_limits_the_review_holds(self):
+        """It was told 30 m² of the master bedroom, which the review measures against 40."""
+        import acs_residential_generation as G
+        one, main, least = ('%g' % v for v in (VP.BEDROOM_MAX_M2, VP.MASTER_BEDROOM_MAX_M2, VP.BEDROOM_MIN_M2))
+        self.assertIn('حتى ' + main + ' م² صافية، وأي غرفة نوم أخرى حتى ' + one + ' م² صافية', G.VILLA_ROOM_PROGRAM)
+        self.assertIn('ولا تقل عن ' + least + ' م² صافية', G.VILLA_ROOM_PROGRAM)
+        for text in (G.SINGLE_DWELLING_PLANNING, G.SINGLE_DWELLING_REPAIR):
+            words = ' '.join(text.split())
+            self.assertRegex(words, 'under ' + least + ' m2 clear.{0,3}at most ' + one + ' m2')
+            self.assertRegex(words, 'the largest bedroom, at most ' + main + ' m2')
 
     def test_a_master_bedroom_is_measured_against_a_master_not_one_bedroom(self):
         """Owner's phone 2026-12-08 («k»): «غرفة نوم أكبر من المعتاد… 31.2 م² أكبر من 30 م²… قسّمها إلى

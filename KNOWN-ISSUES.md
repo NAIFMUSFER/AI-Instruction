@@ -52,7 +52,7 @@
 > with chunk size derived from the budget and **re-derived from measured
 > output**; a chunk that reaches its ceiling is halved rather than re-sent or
 > given a bigger ceiling, and no stage ceiling was raised. See **KI-24**, pinned
-> by tests/remediation/test_plan_chunking.py (76 assertions against a provider
+> by tests/remediation/test_plan_chunking.py (83 assertions against a provider
 > double that enforces `max_tokens`). `LIVE LARGE GENERATION: NOT VERIFIED —
 > EXTERNAL ENVIRONMENT REQUIRED`. **KI-14 remains OPEN and untouched.**
 
@@ -2012,10 +2012,16 @@ still passes untouched. What was added:
    loading dock, an open operational zone), rooms are linked by shared walls of
    at least 0.60 m, and a breadth-first search reports rooms that have doors yet
    sit in a component no entrance reaches. **If no entrance can be identified at
-   all, the check is skipped rather than reported** — absence of evidence is not
-   evidence of isolation.
-7. *(Removed since.)* A door on an interior edge with no neighbouring room across it.
-   A door onto open air is an ordinary outside door, so it is no longer reported.
+   all, the building has no way in and is told so once** (`NO_EXTERIOR_DOOR`),
+   naming a room and an outside wall that can take the entrance, or the walled
+   open space or garage that needs a gate, or the street door that is too narrow,
+   or asking which storey meets the street.
+7. A door on an upper storey that opens onto a fall: no balcony behind it, no roof at
+   least 0.6 m deep below it, or an atrium, void or double height of its own storey. A
+   court or light well upstairs is judged by what lies under it: over a roof it is a floor.
+   It blocks approval in every building (`PLOT_UPPER_EXTERIOR_DOOR`). A ground-storey
+   door facing an undrawn gap is still not reported as a fault, and is not counted as
+   an entrance.
 8. A window on an interior wall, named with the room on the other side of it.
 9. Two openings overlapping on the same edge.
 
@@ -2058,7 +2064,231 @@ remaining 14 % is aisle and envelope that is deliberately not modelled as
 rooms — so the door opens onto a real corridor. The signal it was thought to
 carry ("this space is isolated") is carried by the reachability check without
 that assumption: **one report in 165 models**. The check was deleted, and
-`test_validate_topology.py` now asserts it has not come back.
+`test_validate_topology.py` now asserts it has not come back. Since the 25 December
+2026 audit a door on an **upper** storey is judged again, but only by what lies
+behind and below it, so an undrawn aisle on the ground storey does not set it off.
+
+*What the way-in and door checks do not say* (25 December 2026):
+
+- A door of 0.5 m or more is a way in, and is told as narrow below 0.7 m (in flats,
+  below the room's own usual leaf); below 0.5 m it is a hatch. 0.5 m is ACS's own
+  working minimum, not a figure from a code. A door across a wall's end is told to
+  be moved.
+- Overlapping rooms are a strict error, with no tolerance beyond the present one.
+- A pipe shaft's hatch, and a service door from a corridor or a service room onto a
+  shaft upstairs, are not told. From a room people live in, a door of 0.7 m or more
+  onto a shaft is a fall.
+- An open hall, terrace or court with no stated walls is judged with the outline wall
+  the sheets draw round it, so it needs a door, a gate or an open side.
+- A door or window size that is not a number is asked for (`OPENING_INCOMPLETE`). A
+  missing window sill is an advisory that states the drawings' 0.9 m as an assumption.
+- In a plan with no doors at all, each room is told twice.
+- A house on a slope, whose street storey has no door outside while the storey above has
+  one in a room visitors enter, is asked which storey meets the street. Where both have one, a
+  door of 0.5 m or more from a hall, a corridor or an entrance of the first storey above the
+  street is always asked about, whatever the brief says, and the approval waits for one free
+  press: «نعم» counts it as an entrance, «لا» takes it away. It is not asked where the storey's
+  name puts it on a street, nor, for an entrance room, where the brief tells of a slope, an upper
+  street or an upper entrance: it is then a stated assumption.
+- The street's entrance drawn again upstairs (the same name, and a door on the same side within
+  1 m, or one layout for both storeys) is asked about too. In a new design or a quick plan whose
+  brief tells of none of these, it is removed free instead, and the record of the correction says
+  how to ask for an entrance there. After a written edit, a move by hand, or in the customer's own
+  file it is never removed unasked: a slip there costs him one free press.
+- His answer is about the first storey above the street. The same door on the storeys over it, and
+  any other door onto a fall, are then closed by the free repairs, as after an edit, and told; in
+  his own file they wait for his yes.
+- A quick plan that waits only for this question is saved and its job ends as done, not as a
+  failure. Where «لا» is not offered, the job still says that the plan needs repair.
+- So a corridor's stray door that was taken away free is now asked about, in flats and hotels too.
+- «لا» takes every door the question is about, and names each by its room, its wall and the storeys
+  that lose it. Where two storeys share a layout the door goes from both; a door in the same place
+  on another storey with a layout of its own is told apart. It is not offered where one of them is
+  needed (a hall's only door): the note then asks for a balcony with a rail, or for the door to
+  go, in a written edit.
+- Any other upper door onto the air is a fall and is removed free where the room has another, also
+  where the customer meant it as an entrance. In a living room, a majlis or another room people sit
+  in, the note gives the words that ask for an entrance hall there. In a bedroom, a kitchen, a
+  bathroom or a store it does not.
+- Few words for a slope are read («الأرض طالعة من ورا» and «على تلة» are not). An upper
+  entrance is then asked about.
+- When a door is taken from the upper of two storeys that share one layout, that storey gets a copy
+  of its own. A room the customer locked in the shared layout is not locked in the copy.
+- The review of a hotel with about 1,100 rooms and many halls whose only door opens onto the air
+  takes minutes: whether that door can go is worked out for each hall. An ordinary building does
+  not.
+- The one flat over shops whose entrance is on the first storey is asked which street it
+  stands on; the door is not removed.
+- The answer to the street question names the storey «(على الشارع العلوي)», whichever street
+  the customer writes. An answer written together with another request is not taken, and the
+  question stays. «لا، ليس على شارع» is read as an edit too: only «لا» and the button's own words
+  are the free answer.
+- An upper storey's open side is advice only. The rails of balconies and terraces are not
+  judged, and a piece named only `handrail` or `rail` is not recognised as one.
+- A building's type says it is one house only when it is one plain word (villa, house,
+  townhouse, duplex, فيلا, فله, بيت, منزل, قصر, دوبلكس). With a longer type and a brief that
+  names no house, one home whose balcony or stair has no `unit_id`, or whose storeys share a
+  layout, can still be judged by the rules of flats.
+- A house whose only street door is on a storey numbered below 0 («التسوية», «المواقف»), under
+  a «الدور الأرضي» with no outside door, is refused until the ground floor gets a door.
+- A building's one wall height counts a room of the storey below as rising past the
+  floor above only from half a storey up, and never a room at least half under that floor.
+- Stairs or lifts of one kind within 0.10 m of each other on two storeys are one, whatever
+  hidden ids are written. Mostly over each other but further off, they are told as off
+  their place.
+- A new plan counted from its basement is numbered again from the street, and heights
+  counted from the basement's floor are measured again from the street's. A saved plan
+  keeps its numbers. A plan whose storeys carry no number is refused, not numbered.
+- A version approved before these rules stays approved. A new edit of a plan with an upper
+  door onto a fall, or with no way in, is refused until it is corrected or repaired free.
+- The floor area for one person in a production hall (9.3 m²) and the depth behind a
+  dock (16 m) are working figures, to be confirmed by a licensed engineer.
+
+*What the exit checks do not say* (26 December 2026):
+
+- One stair is taken to be enough for a basement of at most 49 people in an office, a shop
+  or a school (10 in a hotel). It is told as an assumption until a licensed engineer
+  confirms it. A building type without a rule pack of its own has no such note.
+- A stair that starts above the street storey is told, and still counts for the storeys it
+  serves: refusing it would refuse plans customers already hold.
+- An upper floor handed in alone, with a balcony, is not told that the ground floor is
+  missing. One called «الدور الأول» with no height is judged by its doors, so one with a
+  door straight onto the open air is still read as the street storey.
+- A hotel for cats is read as a hotel.
+- Shops with three storeys of flats above (four storeys) on one stair are refused for their second
+  exit, as the same drawing named flats was before.
+- «محلات في الدور الأرضي وفوقها 3 أدوار شقق» and the like are read as three storeys, not four, on
+  the server; the page asks. A four-storey design is then refused by the storey row. Two trials of
+  a wider reading put right 127 sentences and broke 120, so it waits for the AI reading (round 2).
+- A yard whose own whole wall stands 0.7 m or more behind the plot's gate is told as shut. A gate
+  given without its place is not taken.
+- Where no boundary wall is stated, the sheets do not draw a gate given by span or rect, though
+  the review counts it.
+- A walled car park with only a roller gate passes as a way out.
+- One storey more than the number written is told with both meanings, also where the words leave
+  one meaning only («أرضي + 3 أدوار», «دورين فقط»).
+- A canopy, porch, yard, truck court or parking area walled on all four sides whose only opening
+  is a gate in the plot's wall is refused as having no loading door, and so is a hall with one
+  side open straight to the street.
+- A hall that states no walls, beside a yard with a vehicle gate, is refused as having no loading
+  door, because the sheets draw the hall's outline on the yard's side.
+- A warehouse or factory whose only vehicle door leads into a portico or a driveway with a closed
+  wall behind it is refused as having no loading door, and so is an imported distribution centre
+  whose hall opens on a yard entered only by a person's gate or a gap of about 1 m.
+- A quick warehouse draws a canopy or porch nobody can come into without walls, and says so. In
+  other designs, where the building's own size is stated, and where two storeys share one floor
+  plan, it is still refused as unreachable.
+- A wedding hall or a mosque whose only doors open into a portico, arcade, forecourt, colonnade or
+  loggia stated without walls is refused, because the sheets draw that space closed.
+- The count of a storey's exits still takes a door that leads into such a space, though the hall
+  itself is refused for it. A hall whose door says it leads to `outside` while it stands on such a
+  space is refused too.
+- A workshop whose only door leads into such a space passes when a separate office block on the
+  same storey has its own street door.
+- An open zone whose only door is a truck door is still counted as having a way in for people.
+- In a quick warehouse a yard, courtyard, terrace, ramp or forecourt outside the building becomes
+  site ground without walls and does not count in the area. Canopies, porches and porticos stay
+  rooms and count. The note says so and how to ask for walls. Outside spaces counted by a confirmed
+  requirement stay rooms.
+- When a reply draws two yards on the same spot between the halls, the second goes to free land if
+  it is a car park; otherwise it is left out, and the note says so.
+- A quick warehouse order that states both the building's own width and depth and a smaller area is
+  refused for the area.
+- Two walled dock halls about 100 m long, one on each side of the storage, can be refused for the
+  walk to an exit, and so can a warehouse with a walled arcade about 88 m long.
+- On badly overcrowded land some quick warehouse orders still end in an error for rooms that stand
+  on each other (6 of 120 such orders when last measured).
+- On badly overcrowded land a quick warehouse can come out in separate pieces; its note
+  names the rooms that stand apart.
+- A quick warehouse order that states a number of parking places is refused when the car
+  park the reply drew is too small for them: ACS moves it whole to free land, but does not
+  make it larger.
+- A truck door asked for on a side wall takes a truck's length of land there, so the halls
+  can end below the stated area although another wall was free.
+- A truck door asked for on a side where only offices stand, or where the docks fill the halls'
+  wall, is drawn in a hall on another side and the customer is told. The docks are not moved
+  along the wall to make room for it, so on narrow land the plan can be refused for its area.
+- A walled yard that stands before the docks and has only a person's door is not told as a yard no
+  truck can enter.
+- A car park that was moved or cut is not checked against the exit doors that open onto it.
+- The page's own draft 3D does not merge a doorway stated twice. A door written in one room only,
+  beside a wall up to 10 cm off, is not cut through that wall.
+- Two door records of one doorway with different heights, materials or pair ids still give two leaves.
+- English storey names are not counted anew after an edit.
+- A hall with one row of stalls is counted as parking by its size.
+- 14.4 to 14.6 m wide plots with two flats a storey wait for the owner's decision.
+- A locked wall thickness in the plan's meta is not held.
+- A bathroom known only by its Arabic name (role other or empty) is told as missing in a villa.
+
+*What the designer is told, and what it is not* (26 December 2026):
+
+- No paid design has been made with the new instructions yet. They cost about 0.7 cent
+  more a design.
+- The review takes the main street to be 15 m wide when nobody gives its width, so the
+  designer may be told a stricter front line than the land needs.
+- «بدورين» and «بطابقين» are not read as a number of storeys. The size of the stair room is
+  told all the same.
+- The note at the head of a design no longer names a stair room that is too short; the
+  review does.
+- «سكن طلاب», «سكن عمال» and «مغسلة سيارات» have no room program of their own.
+- A factory, an office, a shop or a logistics building approved before 26 December 2026 opens its
+  3D from its saved plan, with each rack, lane, station and dock where the plan draws it and the
+  free completion's usual values. The values are not said beside the model until the version is
+  completed with «إكمال قيم المجسّم». Racks, lanes and work stations are not yet on the sheets or in
+  IFC (docks are), and a stated rack taller than the ceiling is kept as written.
+- A 4.5 m garage door is drawn on a home's sheet as an open passage.
+
+*What the quick generator does not do yet* (26 December 2026):
+
+- A long walled store with one door (94 m) is refused for the walk to an exit; the truck
+  door asked for on a side with little land gets no note about the depth in front of it.
+- A small building order on a 50 × 30 m plot of two storeys can still end with rooms the
+  planner could not place, and says so. The layout made storey by storey refuses many
+  programs that also ask for parking under the building.
+- The free layout of flats is blocked by the review on some narrow plots (11 of 240 orders
+  when last measured) and is then not offered; it takes 0.13 s as a rule and about 5 s at worst.
+- On a 15 m plot some of its rooms come out at 2.76 m, and the living-room advice is told twice.
+- A written edit that must move a locked door or window fails, and a storey is renamed after
+  an edit only when it was called exactly «الدور الثاني».
+- Saving a design whose stair door opens onto the flights can take about one and a half times as
+  long as before 26 December 2026: more places for the door are tried, on more walls.
+
+*What a written edit and a free answer do not do yet* (26 December 2026):
+
+- «بدون تسوية» is not read as no basement, because the word also means levelling the land.
+- Where the stair rooms line up but ACS cannot draw the flight to an added storey (a room too
+  small, doors on two walls, a rise outside 2.4 to 3.6 m), the sound stairs under it are drawn
+  again from their rooms. The note says so.
+- A storey added on a floor plan it shares with another storey, over stairs already drawn in that
+  plan, gets no stair. The note asks for the stair, and not for a floor plan of its own first.
+- An older design's 0.90 m stairs become 1.20 m when a storey is added over them. The note says so.
+- Where a written edit changes a storey's height or the stair room itself and ACS draws no stair
+  for it, the width on the sheets follows the room without a note, as before.
+- A stair whose door is not in the middle of its room can be drawn narrower than the sheets showed
+  when ACS first draws it. The note gives both widths.
+- A customer who asks for his own stair to be removed is not told that the two storeys are left
+  without one.
+- Where the building has two stair rooms and only one of the customer's own stairs can go on up to
+  an added storey, the second is not mentioned.
+- A storey numbered below 0 and asked for by its use only («وتحتهم كراج للسيارات») is still told
+  as a basement nobody asked for, as advice.
+- A house over its cars whose upper storey is called «الدور الأول», not the ground floor, is told
+  that its entrance is a door onto the air until the lower storey is said to be under the street:
+  one free press on the note's own answer.
+- Two storeys both named «الدور الأرضي» are asked about by the same name. Storeys with English
+  names only are counted from the lowest.
+- A flat's own street door is not counted as the building's entrance: after the answer the plan
+  still needs a door in the common hall, and the note names the wall.
+- The server keeps some longer answers free that the page does not know («نعم على الشارع الخلفي»):
+  for those the page still shows the paid confirmation. No request is used, and the final status
+  says so.
+- A hall for more than 49 people with one way out is refused on every storey, a basement and a
+  storey under the street too. Plans saved before 26 December 2026 with such a hall in a basement
+  can no longer be approved until it has its second door; an approved version stays approved.
+- In an office, a large meeting room with one door is told as advice only.
+- In a villa whose guests can reach a bathroom on the storey under the street only, the missing
+  guest bathroom of the entrance storey is told as advice, with where the other one is.
+- The server does not refuse a free answer while a job runs; only the page does.
 
 *Unsupported room* assumed each template is a complete floor plate. Many models
 represent a partial lower storey — the hotel fixture has a 60 m² ground under a
@@ -2774,13 +3004,13 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **65,840 B** |
-| first-party JavaScript, all modules | **5,180,498 B in 125 modules** |
-| account/sign-in entry (static modules + boot) | **1,523,200 B** |
-|   of which core modules | **1,412,602 B in 50 modules** |
-| additional when the local guest studio is entered | **2,842,951 B in 56 modules** |
+| first-party JavaScript, all modules | **5,191,829 B in 125 modules** |
+| account/sign-in entry (static modules + boot) | **1,532,878 B** |
+|   of which core modules | **1,422,280 B in 50 modules** |
+| additional when the local guest studio is entered | **2,844,604 B in 56 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **666,474 B in 16 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
-| share of first-party JS deferred from account entry | **70.6 %** |
+| share of first-party JS deferred from account entry | **70.5 %** |
 | largest single module | **307,007 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:

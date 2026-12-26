@@ -139,6 +139,24 @@ class SemanticLockTests(unittest.TestCase):
         self.assertCode("LOCK_CONTEXT_CHANGED",
                         lambda: L.verify_lock_manifest(source, candidate, manifest))
 
+    def test_the_automatic_roof_and_the_land_are_free_and_a_storey_is_held(self):
+        source = model()
+        source["levels"].append({"index": 1, "template": "roof", "kind": "roof", "auto": True, "elevation": 3.2})
+        manifest = L.build_lock_manifest(source, [selector("racks", "rack_a")])
+        for name, change, held in (
+                ("the roof is drawn again", lambda m: m["levels"][-1].update(elevation=3.6), False),
+                ("a pool", lambda m: m.setdefault("site", {}).setdefault("features", []).append({"type": "pool"}), False),
+                ("no automatic roof", lambda m: m["levels"].pop(), True),
+                ("a storey", lambda m: m["levels"][0].update(elevation=1), True),
+                ("the land", lambda m: m.setdefault("site", {}).update(w=99), True)):
+            with self.subTest(name):
+                candidate = copy.deepcopy(source)
+                change(candidate)
+                if held:
+                    self.assertCode("LOCK_CONTEXT_CHANGED", lambda: L.verify_lock_manifest(source, candidate, manifest))
+                else:
+                    self.assertTrue(L.verify_lock_manifest(source, candidate, manifest)["ok"])
+
     def test_global_geometry_context_cannot_move_locked_element(self):
         source = model()
         manifest = L.build_lock_manifest(source, [selector("racks", "rack_a")])

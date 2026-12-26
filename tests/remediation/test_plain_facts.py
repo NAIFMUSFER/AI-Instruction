@@ -246,6 +246,25 @@ class CarStalls(unittest.TestCase):
         # cars_e is 10 x 12 m with no stall drawn or stated: no count is made up for it.
         self.assertEqual(dict(RF.summary_rows(FB.flats()))["المواقف داخل المبنى"], "4، ومساحة وقوف 120 م² غير مقسمة إلى مواقف")
 
+    def test_the_strip_beside_the_stair_is_no_stall_of_its_own(self):
+        """The two parts of the car park under a building of flats are one floor: «والمرسوم منها 1» was told of a
+        strip of 9.8 x 4.6 m where nobody drew a stall (26 Dec 2026)."""
+        def told(part, **more):
+            model = FB.flats()
+            model["site"]["features"] = []
+            keep = [r for r in model["floors"]["ground"]["rooms"] if r["role"] != "parking"]
+            parts = [dict(id="p1", rect=[2.1, 6.7, 14.8, 16.2]), dict(id="p2", rect=part, **more)]
+            model["floors"]["ground"]["rooms"] = keep + [dict({"role": "parking", "name": "مواقف تحت المبنى", "walls": "none",
+                                                               "doors": [], "windows": []}, **p) for p in parts]
+            found = SITE.car_stalls(model)
+            return found["drawn"], found["holds"], round(found["undivided_m2"], 2), P.drawn_stalls_words(model)
+        strip, hall = [2.1, 2.1, 9.8, 4.6], 14.8 * 16.2
+        area = "مساحة وقوف %s م² غير مقسمة إلى مواقف"
+        self.assertEqual(told(strip), (0, 13, round(hall + 9.8 * 4.6, 2), area % "284.84"))
+        for case in (([2.1, 1.1, 9.8, 4.6], {}), (strip, {"walls": ["N", "S", "E", "W"]}), (strip, {"bays": 1}),
+                     (strip, {"stalls": [[2.2, 2.1, 2.5, 5.5]]})):      # apart, behind walls, stated, drawn
+            self.assertEqual(told(case[0], **case[1])[::2], (1, 239.76), case)
+
     def test_stalls_drawn_too_short_are_not_said_to_be_missing(self):
         self.assertEqual(P.drawn_stalls_words(FB.warehouse()), "8 مواقف، يصلح منها 7 مواقف (مقاس الموقف 2.5 × 5.5 م)")
         self.assertEqual(P.drawn_stalls_words(FB.mezzanine()), "لا شيء")
@@ -375,7 +394,8 @@ class StoreyNames(unittest.TestCase):
         self.assertEqual(self.said(FB.home()), {-1: "القبو", 0: "الدور الأرضي", 1: "الدور الأول"})
 
     def test_a_storey_named_by_its_number_in_other_letters_or_like_another_is_said_by_its_number(self):
-        for names in (("B1", "GF", "L1"), ("القبو 1", "الأرضي", "دور 1"), (None, None, None), ("الدور المتكرر",) * 3, ("مخطط القبو", " ", 7)):
+        for names in (("B1", "GF", "L1"), ("القبو 1", "الأرضي", "دور 1"), (None, None, None), ("الدور المتكرر",) * 3, ("مخطط القبو", " ", 7),
+                      ("دور", "الدور", "طابق"), ("القبو", "الطابق", "مخطط الدور")):
             model = FB.home()
             for level, name in zip(sorted(model["levels"], key=lambda l: l["index"]), names):
                 level["name"] = name
@@ -392,16 +412,26 @@ class StoreyNames(unittest.TestCase):
         self.assertTrue(said and all("في القبو" in m and "-1" not in m for m in said), said)
 
     def test_the_street_storey_has_one_owner(self):
+        import acs_life_safety as L
         import acs_residential_access as A
-        import acs_villa_program as V
-        self.assertIs(A.street_index, NAMES.street_index)
-        self.assertIs(V.street_index, NAMES.street_index)
+        import acs_typology_common as T
+        for reader in (A, T):
+            self.assertIs(reader.street_index, NAMES.street_index)
+        # The exit checks count from it through acs_residential_access.street_storey, not by a reading of their own.
+        for row in ([-2, -1, 0, 1], [0, 1, 2], [1, 2]):
+            model = {"meta": {"type": "office"}, "levels": [{"index": i, "template": "t%d" % i} for i in row], "floors": {
+                "t%d" % i: {"rooms": [{"id": "r", "role": "office", "rect": [0, 0, 6, 6], "doors": [{"edge": "N", "offset": 3, "width": 1}]}]}
+                for i in row}}
+            street = NAMES.street_index(model["levels"])
+            self.assertEqual(A.street_storey(model), street, row)
+            self.assertEqual([at + street for at, _, _ in L._storeys(model)], [i for i in row if i >= street], row)
         self.assertEqual([NAMES.street_index([{"index": i} for i in row]) for row in ([-2, -1, 0, 1], [1, 2], [-3, -2], [])], [0, 1, -3, 0])
 
     def test_the_page_names_a_designs_storeys_as_the_sheets_do(self):
         listed = [make()["levels"] for make in FB.KINDS.values()]
         listed += [[{"index": i, "name": n} for i, n in enumerate(names)] for names in
-                   (("مخطط الملحق", "دور 1", "B1"), ("متكرر", "متكرر", "الروف"), ("الأرضي", "الأول", " الدور  الثاني "), (None, 4, ""))]
+                   (("مخطط الملحق", "دور 1", "B1"), ("متكرر", "متكرر", "الروف"), ("الأرضي", "الأول", " الدور  الثاني "), (None, 4, ""),
+                    ("الدور", "طابق", "الطابق"), ("الدور الأول", "دور", "الطابق الثاني"))]
         script = ("import {storeyTitle} from './public/app/core/plan-labels.mjs';import fs from 'node:fs';"
                   "process.stdout.write(JSON.stringify(JSON.parse(fs.readFileSync(0,'utf8')).map(list=>list.map(l=>storeyTitle(l,list)))));")
         page = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps(listed), capture_output=True,
@@ -534,10 +564,14 @@ class DesignersPictures(unittest.TestCase):
         self.assertTrue(walls and min(b[3] for b in walls) >= design.ground - 1e-6 and max(b[6] for b in walls) > 1.0, walls)
 
     def test_the_view_from_above_is_named_by_the_storey_it_shows(self):
-        model = FB.home()
-        for level in model["levels"]:
-            level.update(index=level["index"] + 2, name=None)
-        self.assertIn("الدور الأول", self.seen(model)[1][2][0])
+        for storeys, shown in (((0, 1), "الدور الأول"), ((-1, 0, 1), "الدور الأرضي")):     # a basement counted 1 is under it, as in the plan ACS keeps
+            model = FB.home()
+            model["levels"] = [l for l in model["levels"] if l["index"] in storeys]
+            lowest = min(storeys)
+            for level in model["levels"]:
+                level.update(index=level["index"] - lowest + 1, name=None)
+            with self.subTest(storeys=storeys):
+                self.assertIn(shown, self.seen(model)[1][2][0])
 
     def test_the_land_has_one_surface_in_the_designers_model_and_the_approved_one(self):
         surface = {"water": "pool", "grass": "green", "deck": "deck", "paving": "paving", "asphalt": "paving"}

@@ -37,6 +37,12 @@ def ar_count(n, one, two, few, many):
         return "%d %s" % (n, many)
     return "%d %s" % (n, one.rsplit(" ", 1)[0])
 
+
+def people(n):
+    """«شخص واحد»، «4 أشخاص»، «12 شخصًا»: a head count in a review's note."""
+    return ar_count(n, "شخص واحد", "شخصان", "أشخاص", "شخصًا")
+
+
 ERROR_CONTRACT_VERSION = "acs-error-envelope/1.0.0"
 
 # ── رموز محلية (عطل عندنا أو في الطلب) ──────────────────────────────────────

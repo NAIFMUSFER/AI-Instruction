@@ -67,7 +67,7 @@ function parkingNegated(s,said){
   if(PARKING_ONLY.test(head))return false;
   return PARKING_NOT.test(head)||PARKING_NOT_AFTER.test(tail);
 }
-const BASEMENT_PARKING=/(?:مواقف|موقف)(?:\s+(?:ال)?سيارات)?\s+(?:في\s+|ب)(?:ال)?(?:قبو|بدروم)|(?:ال)?(?:قبو|بدروم)\s+(?:لل|ل)?(?:مواقف|سيارات)|basement\s+(?:car\s+)?parking|parking\s+(?:in|at)\s+(?:the\s+)?basement/i;
+const BASEMENT_PARKING=/(?:مواقف|موقف)(?:\s+(?:ال)?سيارات)?\s+(?:في\s+|ب)(?:ال)?(?:قبو|بدروم|بيسمي?نت)|(?:ال)?(?:قبو|بدروم|بيسمي?نت)\s+(?:لل|ل)?(?:مواقف|سيارات)|basement\s+(?:car\s+)?parking|parking\s+(?:in|at)\s+(?:the\s+)?basement/i;
 // The city a description names («في الرياض», «بمدينة جدة»), for «المدينة»; '' when it names none.
 const CITY=/(?:^|[\s،.])(?:في|بمدينة|مدينة)\s+(الرياض|جدة|الدمام|مكة المكرمة|مكة|المدينة المنورة|الخبر|الطائف|تبوك|أبها|بريدة|حائل|جازان|نجران|الأحساء|الجبيل|ينبع)(?![\p{L}])/u;
 export function readCity(text){return CITY.exec(String(text??''))?.[1]||'';}
@@ -106,12 +106,14 @@ export const APARTMENT_ISSUE_NAMES = Object.freeze({
   APT_LIFT_MISSING: 'مبنى من أربعة أدوار فأكثر بلا مصعد',
   APT_OPTION_LIVING_SMALL: 'الصالة أصغر مما يعد به خيار «صالة أوسع»',
   APT_DOOR_NARROW: 'باب أضيق من العرض المعتاد لغرفته',
+  APT_FLATS_CONNECTED: 'باب بين شقتين مختلفتين',
   // Owner journey 2026-11-30: the maid room's narrowness note read «ملاحظة تحتاج المراجعة»
   // (acs_residential_access codes had no title). B13: the same code now also covers a
   // room below its minimum area (اشتراطات المباني السكنية، البند 4-1-5).
   ROOM_TOO_NARROW: 'غرفة أصغر أو أضيق من الحد الأدنى لاستخدامها',
   RESIDENTIAL_ACCESS_DISCONNECTED: 'فراغ لا يُوصل إليه من المدخل أو الدرج',
   RESIDENTIAL_OPENING_COLLISION: 'فتحتان متداخلتان في جدار واحد',
+  DOOR_TWO_WIDTHS: 'باب واحد مكتوب بعرضين',
   // Review 2026-12-01 #6 (acs_life_safety.stair_advisories): stair notes of any dwelling.
   STAIR_FIT: 'غرفة درج لا تتسع لدرج بالحدود الدنيا',
   STAIR_FLIGHT_FITTED: 'قلبة درج رُسمت أضيق لتتسع في غرفتها',
@@ -122,7 +124,43 @@ export const APARTMENT_ISSUE_NAMES = Object.freeze({
   // the main stair's width and landings against a planning value awaiting confirmation (a note).
   STAIR_FLIGHT_DISCONTINUOUS: 'الدرج لا يتصل بين دورين',
   STAIR_MAIN_WIDTH: 'عرض الدرج أو بسطته أقل من القيمة التخطيطية',
+  STAIR_SHUT: 'درج لا باب له على أحد الأدوار',
   LIFT_OPENS_INTO_STAIR: 'المصعد يفتح داخل غرفة الدرج',
+  // Audit 25 Dec 2026: every code that can stop an approval has its title here once
+  // (test_named_refusals.py); without one the note read «ملاحظة تحتاج المراجعة».
+  NO_EXTERIOR_DOOR: 'لا مدخل إلى المبنى من الخارج',
+  VERTICAL_CORE_MISMATCH: 'درج أو مصعد لا يتصل بين الأدوار',
+  BASEMENT_WITHOUT_STAIR: 'قبو بلا درج يصل إليه',
+  OPENING_INCOMPLETE: 'باب أو نافذة بلا مقاس كامل',
+  BEDROOM_DOOR_JUNCTION: 'جدار يضيّق فتحة باب غرفة النوم',
+  // The same, for the plan's own geometry and the requirement rows (acs_plan_review).
+  ROOM_OVERLAP: 'فراغان متداخلان',
+  FEATURE_OVERLAP: 'بروز يتداخل مع فراغ آخر',
+  OUTSIDE_SITE: 'فراغ خارج حدود الأرض',
+  FEATURE_OUTSIDE_SITE: 'بروز خارج حدود الأرض',
+  INVALID_RECT: 'فراغ بلا مقاس صالح',
+  INVALID_ROOM_FEATURE: 'بروز أو شطف غير صالح',
+  UNRESOLVED_SPACE: 'فراغ لم يكتمل تخطيطه',
+  SITE_NOT_SPECIFIED: 'أبعاد الأرض غير محددة',
+  DIMENSION_NOT_SPECIFIED: 'ارتفاع أو سماكة جدار غير محددة',
+  LEVELS_NOT_SPECIFIED: 'الأدوار غير محددة',
+  INVALID_LEVEL: 'دور غير مربوط بمخطط',
+  INVALID_LEVEL_ELEVATION: 'منسوب دور غير صالح',
+  NO_OCCUPIED_LEVEL: 'سطح بلا أدوار تحته',
+  UNREFERENCED_TEMPLATE: 'مخطط دور غير مستخدم',
+  EMPTY_TEMPLATE: 'دور بلا فراغات',
+  EMPTY_MODEL: 'المخطط بلا أدوار',
+  NON_FINITE_MEASUREMENT: 'قياس غير صالح',
+  ADDITIONAL_ISSUES_OMITTED: 'ملاحظات أخرى غير معروضة',
+  INVALID_REQUIREMENT: 'متطلب لا يمكن فحصه كما كُتب',
+  INVALID_REQUIREMENT_SELECTOR: 'متطلب لا يمكن فحصه كما كُتب',
+  INVALID_EXPECTATION: 'متطلب لا يمكن فحصه كما كُتب',
+  REQUIREMENT_METRIC_NOT_SUPPORTED: 'متطلب لا يمكن فحصه كما كُتب',
+  REQUIREMENT_METRIC_NOT_APPLICABLE: 'متطلب لا ينطبق على هذا المبنى',
+  INVALID_PROVENANCE: 'متطلب لا يظهر مصدره في وصفك',
+  MISSING_SOURCE_EVIDENCE: 'متطلب لا يظهر مصدره في وصفك',
+  INVALID_SOURCE_SPAN: 'متطلب لا يظهر مصدره في وصفك',
+  SOURCE_SPAN_MISMATCH: 'متطلب لا يظهر مصدره في وصفك',
 });
 
 // ── One villa or house: the step-01 villa program ───────────────────────────
@@ -291,7 +329,7 @@ export function villaOptions(program, {levels = 1, buildable = null, guests = 's
 }
 // Arabic names of the villa review findings (acs_villa_program.py) and scope.
 export const VILLA_ISSUE_NAMES = Object.freeze({
-  VILLA_ELDER_ROOM: 'غرفة الأجداد في الدور الأرضي',
+  VILLA_ELDER_ROOM: 'غرفة الأجداد في دور المدخل',
   VILLA_ELDER_BATH_ROUTE: 'طريق الأجداد إلى الحمام',
   VILLA_ELDER_BATH_FAR: 'الحمام بعيد عن غرفة الأجداد',
   VILLA_ELDER_CORRIDOR: 'عرض الممر إلى حمام الأجداد',
@@ -306,7 +344,7 @@ export const VILLA_ISSUE_NAMES = Object.freeze({
   VILLA_NO_BATHROOM: 'المسكن بلا حمام',
   VILLA_FLOOR_WITHOUT_BATHROOM: 'دور فيه غرف نوم بلا حمام',
   VILLA_FLOOR_WITHOUT_SHARED_BATHROOM: 'غرف نوم بلا حمام مشترك تصل إليه',
-  VILLA_GUEST_WC_MISSING: 'لا دورة مياه للضيوف في الدور الأرضي',
+  VILLA_GUEST_WC_MISSING: 'لا دورة مياه للضيوف في دور المدخل',
   VILLA_MAJLIS_FAR: 'المجلس بعيد عن المدخل',
   VILLA_KITCHEN_INTERIOR: 'المطبخ بلا جدار خارجي',
   VILLA_ENSUITE_MISSING: 'غرفة النوم الرئيسية بلا حمام خاص',

@@ -49,7 +49,7 @@ def draw(path):
     import acs_drawing_text as text
     import acs_report_facts as facts
     import acs_validate
-    import acs_life_safety as life
+    import acs_type_review as review
     import acs_plan_integrity as plan
     building = json.loads((path / "building.json").read_bytes())
     small(kit)
@@ -69,9 +69,10 @@ def draw(path):
     checks = [dict(module="acs_designer_draw", function="openings", blocking=[], advisory=left_out)]
     issues, _, advisories = acs_validate.review_building(building)
     checks.append(dict(module="acs_validate", function="review_building", blocking=issues, advisory=advisories))
-    safety = life.check(building)
-    checks.append(dict(module="acs_life_safety", function="check", blocking=life.summary_ar(safety),
-                       advisory=[item["ar"] for item in safety if not item["blocking"]]))
+    # The exits and stairs as the review reads them, never a second count.
+    brief = path / "brief.txt"
+    safety = review.ways_out(building, brief.read_text(encoding="utf-8") if brief.is_file() else "")
+    checks.append(dict(module="acs_life_safety", function="check", blocking=safety[0], advisory=safety[1]))
     checks.append(dict(module="acs_plan_integrity", function="interior_voids",
                        blocking=plan.interior_voids(building), advisory=[]))
     checks.extend([text.check_outputs(str(path)), facts.check(str(path))])

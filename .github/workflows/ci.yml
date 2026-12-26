@@ -98,6 +98,15 @@ jobs:
                    tests/remediation/test_validate_against_real_models.py \
                    tests/remediation/test_healthcare_program.py \
                    tests/remediation/test_typology_packs.py \
+                   tests/remediation/test_edit_keeps_storeys.py \
+                   tests/remediation/test_layout_review_codes.py \
+                   tests/remediation/test_warehouse_generation_sweep.py \
+                   tests/remediation/test_design_rules.py \
+                   tests/remediation/test_designer_item_places.py \
+                   tests/remediation/test_designer_type_word.py \
+                   tests/remediation/test_read_opening_sizes.py \
+                   tests/remediation/test_way_in_and_falls.py \
+                   tests/remediation/test_street_answer.py \
                    tests/remediation/test_type_review.py \
                    tests/remediation/test_school_counts.py \
                    tests/remediation/test_trial_type_gate.py \
@@ -1407,6 +1416,7 @@ jobs:
             tests/remediation/test_furniture_models.mjs \
             tests/remediation/test_room_furniture.mjs \
             tests/remediation/test_guest_views.mjs \
+            tests/remediation/test_designer_item_places.mjs \
             tests/remediation/test_cinema.mjs \
             tests/remediation/test_room_framing.mjs \
             tests/remediation/test_moving_light.mjs \
@@ -1678,6 +1688,11 @@ jobs:
             tests/remediation/test_apartment_quality.py \
             tests/remediation/test_async_generation_jobs.py \
             tests/remediation/test_basement_gate.py \
+            tests/remediation/test_flat_entries.py \
+            tests/remediation/test_ground_storey.py \
+            tests/remediation/test_named_refusals.py \
+            tests/remediation/test_one_door_two_rooms.py \
+            tests/remediation/test_room_is_its_role.py \
             tests/remediation/test_failure_words.py \
             tests/remediation/test_floor_program.py \
             tests/remediation/test_generated_files_gate.py \

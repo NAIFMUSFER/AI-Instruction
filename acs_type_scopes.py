@@ -143,7 +143,6 @@ def no_type_checks(type_id):
 
 
 # ── types closed during the trial (readiness FB-01, D1-14) ───────────────────
-_TYPE_LINE = re.compile(r"(?m)^[ \t]*نوع المبنى[ \t]*:[ \t]*(.+?)[ \t]*$")
 _CLAUSE = re.compile(r"[\n.،,؛;!?؟]")
 
 
@@ -158,19 +157,9 @@ def closed_types():
 
 
 def _chosen(explicit, brief):
-    """The owner's own choice of type: a known type id sent with the request (a
-    chip, an answer, the form), else the «نوع المبنى: …» line the page adds to the
-    designer's brief for an answer (building-type.mjs forDesigner); else None."""
+    """The owner's own choice of type, or None (acs_programs.chosen_type)."""
     import acs_programs as P
-    if isinstance(explicit, str) and P.program(explicit.strip().lower()) is not None:
-        return explicit.strip().lower()
-    found = _TYPE_LINE.findall(str(brief or ""))
-    if found:
-        name = found[-1].strip()
-        for pid, program in P.PROGRAMS.items():
-            if program.get("name_ar") == name:
-                return pid
-    return None
+    return P.chosen_type(explicit, brief)
 
 
 _VOCABULARY = None

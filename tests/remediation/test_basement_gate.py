@@ -20,7 +20,6 @@ import unittest
 import acs_agent_designer as AD
 import acs_bim as BIM
 import acs_plan_drafting as DR
-import acs_residential_access as ACCESS
 import acs_room_dimensions as RD
 from acs_plan_bridge import existing_geometry_verifier
 from acs_plan_lock_binding import PlanLockWorkspace
@@ -36,9 +35,6 @@ PLANS = {"villa": ("designer/villa_kit.building", "فيلا"),
 # What a basement does change: the count of rooms, the stalls, which are in it, the storeys a
 # lift is asked for by, and the storey a note about a whole stair names (its lowest).
 WHOLE_BUILDING = {"LIGHTING_NOT_DECLARED", "PLOT_PARKING_SHORTFALL", "OFFICE_NO_ELEVATOR", "STAIR_MAIN_WIDTH"}
-# Repaired by the one rule for the street storey, acs_residential_access.street_level: until
-# that rule is in the tree these two readers still take the lowest storey.
-WAITING = () if hasattr(ACCESS, "street_level") else ("warehouse", "clinic")
 OPEN = ("pool", "deck", "garden", "yard", "terrace", "porch", "courtyard", "balcony")
 
 
@@ -105,8 +101,6 @@ def notes_above(report):
 class ABasementChangesNothingAbove(unittest.TestCase):
     def test_the_review_says_the_same(self):
         for kind, (name, brief) in PLANS.items():
-            if kind in WAITING:
-                continue
             with self.subTest(building=kind):
                 model = load(name)
                 alone = notes_above(review(model, brief)[1])
@@ -115,8 +109,6 @@ class ABasementChangesNothingAbove(unittest.TestCase):
 
     def test_a_building_nobody_can_enter_is_still_stopped(self):
         for kind, (name, brief) in PLANS.items():
-            if kind in WAITING:
-                continue
             with self.subTest(building=kind):
                 model = load(name)
                 for room in ground(model):

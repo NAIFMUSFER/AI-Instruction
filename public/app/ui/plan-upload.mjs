@@ -11,7 +11,7 @@ export const TRANSCRIPTION={
   approved:'حُفظ اعتماد المخطط المقروء من ملفك كنسخة منقولة مبدئية. يمكنك الآن تحويلها أو تصديرها.',
   issues:{PLAN_SOURCE_TRANSCRIPTION:'مخطط مقروء من ملفك',DOOR_NOT_VISIBLE:'باب غير ظاهر في ملفك',PATH_NOT_VISIBLE:'مسار وصول غير ظاهر في ملفك',LIGHTING_NOT_DECLARED:'نقاط الإنارة لم تُحدَّد بعد',TRANSCRIPTION_ACKNOWLEDGEMENT_REQUIRED:'أكد اعتماد المخطط كنسخة مقروءة من ملفك',
     // Review 2026-12-01 #9 (acs_residential_access.entry_findings): they block a read's approval.
-    NO_EXTERIOR_DOOR:'لا باب خارجي في الدور الأرضي',ROOM_UNREACHABLE:'فراغ لا يُوصل إليه بباب مرسوم'},
+    ROOM_UNREACHABLE:'فراغ لا يُوصل إليه بباب مرسوم'},
 };
 // Limits shared with the engine (acs_plan_sources / acs_upload_security):
 // 5 MB stored file, 40 MP and 12000 px per side at most, and the vision read's

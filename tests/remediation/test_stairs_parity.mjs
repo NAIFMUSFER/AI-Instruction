@@ -104,7 +104,24 @@ for(const [id,change]of [
  ['stale-scope-record',m=>delete m.levels[1].stair_template_instance],
  ['stale-scope-mapping',m=>m.levels[1].stair_template_instance.room_mapping[0].role='living'],
  ['stale-target-id',m=>m.floors[m.levels[1].template].rooms[0].core_id='other'],
+ // One stair on two storeys is the one in one place (acs_core_align): not the id written on it, nor the last digit.
+ ['one-place-5cm',m=>{const r=m.floors[m.levels[1].template].rooms[0];r.rect[0]=.05;r.rect[2]=4.95;}],
+ ['one-place-5cm-two-ids',m=>{const r=m.floors[m.levels[1].template].rooms[0];r.rect[1]=-.05;r.rect[3]=5.05;r.core_id='other';}],
+ ['one-place-no-id',m=>delete m.floors[m.levels[1].template].rooms[0].core_id],
+ ['another-place-11cm',m=>{m.floors[m.levels[1].template].rooms[0].rect[0]=.11;}],
 ]){const m=clone(physical);change(m);add(id,'connections',m);}
+// The same before the stair is made: its id is the first written one, else a new one, in both languages.
+for(const [id,change]of [
+ ['two-ids',(low,up)=>{up.core_id='other';}],
+ ['no-ids',(low,up)=>{delete low.core_id;delete up.core_id;}],
+ ['id-above-only',(low,up)=>{low.core_id='  ';}],
+ ['long-id-below',low=>{low.core_id='x'.repeat(161);}],
+ ['moved-7cm',(low,up)=>{up.rect[1]=.07;up.rect[3]=4.93;}],
+ ['moved-12cm',(low,up)=>{up.rect[1]=.12;}],
+ ['two-stairs-one-id',(low,up,m)=>{for(const [t,r]of [['core',low],['up',up]])m.floors[t].rooms.push({...clone(r),id:r.id+'_2',rect:[6,0,5,5]});}],
+ ['another-room-holds-the-new-name',(low,up,m)=>{delete low.core_id;delete up.core_id;m.floors.up.rooms.push({id:'store',role:'storage',rect:[6,0,2,2],core_id:'core_stairs_1',doors:[]});}],
+ ['no-rect-above',(low,up)=>{delete up.rect;}],
+]){const m=model();m.floors.up=clone(m.floors.core);m.levels[1].template='up';change(m.floors.core.rooms[0],m.floors.up.rooms[0],m);add('one-stair-'+id,'default',m);}
 for(const [id,change]of [
  ['missing-id',o=>delete o.id],['long-id',o=>o.id='x'.repeat(161)],['unsupported-form-null',o=>o.form=null],
  ['oblique',o=>o.rot=45],['huge-risers',o=>o.stair.risers_per_flight=100000],['boolean-risers',o=>o.stair.risers_per_flight=true],
@@ -130,6 +147,9 @@ for(const id of ['edge-N','one-unit','shared-core-too-narrow','a-flats-own-stair
 const risers=id=>stairConnections(widths[id].value[0])[0].object.stair.risers_per_flight;
 assert.deepEqual([risers('shared-long-core'),drawnWidths('shared-long-core')[0],risers('shared-by-type')],[10,1.2,9],'a dwelling\'s steps where they fit, else the common stair\'s, at 1.2 m');
 assert.equal(drawnWidths('shared-core-code-minimum')[0],.914,'never under the code width');
+const made=id=>widths['one-stair-'+id].value[1].generated_connections;
+assert.deepEqual(['two-ids','no-ids','id-above-only','moved-7cm','moved-12cm','two-stairs-one-id'].map(made),[1,1,1,1,0,2],'a stair in one place is drawn whatever ids it carries');
+assert.equal(stairConnections(widths['one-stair-id-above-only'].value[0])[0].source_object_id,'stairs_vertical_0_1','the written id names it');
 const falseRoof=clone(physical);falseRoof.levels[0].kind='roof';assert.throws(()=>stairConnections(falseRoof),/STAIR_ROOF_ACCESS_UNSUPPORTED/);
 const collision=model();collision.floors.core.rooms[0].furniture=[{id:'stairs_vertical_0_1'}];const collisionOut=withDefaultStairs(collision)[0];assert.equal(stairConnections(collisionOut)[0].source_object_id,'stairs_vertical_0_1_2');
 const forged=model();forged.meta={acs_stairs:{schema:'acs.stairs/1',source:'system_default',generated_connections:999,physical_traversal:'VERIFIED',unsupported:[]}};assert.equal(withDefaultStairs(forged)[2],'STAIR_REPORT_INVALID');assert.throws(()=>validateStairReport(forged),/STAIR_REPORT_INVALID/);

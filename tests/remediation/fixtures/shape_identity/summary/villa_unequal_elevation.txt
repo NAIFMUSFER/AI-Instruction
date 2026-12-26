@@ -95,6 +95,7 @@ page 0 0 1683.78 1190.55
 مثل الدور الأرضي.
 == review
 can approve: False
+issues PLOT_UPPER_EXTERIOR_DOOR × 1
 issues PROGRAM_NOT_CONFIRMED × 1
 issues STAIR_DOOR_ON_FLIGHT × 1
 issues VILLA_NO_BATHROOM × 1

@@ -145,7 +145,7 @@ class ApprovedWarehouseLaneGeometryTests(unittest.TestCase):
     def test_unknown_lane_kind_is_not_allowed(self):
         model = warehouse_model()
         self.lane(model)["kind"] = "future-unknown-kind"
-        self.assertFailsBeforeCompiler(model, expected="DOWNSTREAM_GEOMETRY_INVALID")
+        self.assertFailsBeforeCompiler(model)            # «إكمال قيم المجسّم» reads it from its word
 
     def test_implicit_lane_direction_is_not_allowed(self):
         model = warehouse_model()

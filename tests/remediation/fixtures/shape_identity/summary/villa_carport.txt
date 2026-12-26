@@ -117,6 +117,7 @@ page 0 0 1683.78 1190.55
 == review
 can approve: False
 issues ACS_GEOMETRY_FINDING × 25
+issues NO_EXTERIOR_DOOR × 1
 issues ROOM_NO_EXTERIOR_WINDOW × 8
 advisories GUEST_WC_FAR × 1
 advisories LIGHTING_NOT_DECLARED × 1

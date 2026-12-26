@@ -88,6 +88,61 @@ class LayoutFallback(unittest.TestCase):
         more=copy.deepcopy(rows);more.append({'metric':'minimum_area_m2','expected':40,'confirmed':True,'source':'requested'})
         self.assertIsNone(propose('عمارة',more))
 
+    def test_a_building_that_needs_a_second_stair_is_not_drawn_with_one(self):
+        """Four storeys of flats and more need two separate stairs. The free layout has a place for
+        one: it drew one and its notes said there were two, and the review refused the plan."""
+        from acs_life_safety import second_stair_needed
+        for storeys in (2,3,4,5):
+            rows=program(2,2,0)
+            for r in rows:
+                if r['metric']=='level_count':r['expected']=storeys
+                elif r['metric']=='unit_count':r['expected']=2*storeys
+                elif r['metric']=='room_count':r['expected']=r['expected']//4*2*storeys
+            brief='عمارة سكنية. جهة الشارع: جنوب'
+            with self.subTest(storeys=storeys):
+                self.assertIsNotNone(manifest(brief,rows))
+                b=propose(brief,rows)
+                self.assertEqual(b is None,second_stair_needed(storeys))
+                if b is not None:                       # and every room of the program is there
+                    self.assertLessEqual({z['id'] for z in manifest(brief,rows)['zones']},
+                                         {r['id'] for f in b['floors'].values() for r in f['rooms']})
+
+    def test_nor_inside_the_plots_rules(self):
+        """The same building on land with a street, setbacks and parking (checker, 2026-12-25)."""
+        import acs_plot_layout as L
+        import acs_plot_rules as P
+        from acs_life_safety import second_stair_needed
+        from test_plot_rules import program as flats
+        for storeys in (2,3,4,5):
+            for parking in ('none','pilotis'):
+                with self.subTest(storeys=storeys,parking=parking):
+                    rows=flats(24,26,storeys,2*(storeys-(parking=='pilotis')),2,majlis=0)
+                    rules=P.resolve({'streets':['N'],'parking':{'placement':parking}},'عمارة سكنية',rows,'C')
+                    b=L.propose('عمارة سكنية',rows,rules)
+                    self.assertEqual(b is None,second_stair_needed(storeys))
+                    if b is not None:                   # and every room of the program is there
+                        self.assertEqual({r['id'] for f in b['floors'].values() for r in f['rooms']},
+                                         {z['id'] for z in manifest('عمارة سكنية',rows,rules)['zones']})
+
+    def test_a_narrow_plot_keeps_the_living_room_and_the_majlis_wide_enough_to_be_approved(self):
+        """26 December 2026: on land 15 m wide they were drawn 2.76 m clear, and the review holds both to 2.80."""
+        import acs_plot_layout as L
+        import acs_plot_rules as P
+        from acs_plan_review import PlanWorkspace
+        from test_plot_rules import program as flats
+        brief,seen='عمارة سكنية. جهة الشارع: شمال',set()
+        for width in (15,17,17.2,17.4,17.6,18,18.6,19,20):
+            rows=flats(width,24,1,2,2,majlis=1)
+            rules=P.resolve({'streets':['N'],'parking':{'placement':'none'}},brief,rows,'C')
+            for kind,b in (('whole plot',propose(brief,rows)),('inside its setbacks',L.propose(brief,rows,rules))):
+                if b is None:continue
+                with self.subTest(width=width,kind=kind):
+                    seen.add(kind)
+                    workspace=PlanWorkspace(existing_geometry_verifier)
+                    said=workspace.review(workspace.propose(b,brief=brief,requirements=rows,expected_head=None,note='x').id)
+                    self.assertEqual([i['message'] for i in said['issues'] if i['code']=='ROOM_TOO_NARROW'],[])
+        self.assertEqual(len(seen),2)
+
     def test_failed_layout_resume_uses_no_extra_calls_for_computed_fallback(self):
         brief='عمارة دورين، كل دور شقتين. جهة الشارع: جنوب';rows=program()
         cp=manifest(brief,rows);bad=copy.deepcopy(cp['envelope'])
@@ -101,7 +156,7 @@ class LayoutFallback(unittest.TestCase):
         self.assertEqual(call.call_count,1);self.assertEqual(out['provider_calls'],4)
         self.assertEqual(detail_issues(out['building']),[])
         last=next(e['checkpoint'] for e in reversed(events) if e.get('checkpoint'))
-        self.assertEqual(last['kind'],'details');self.assertEqual(len(last['done']),2)
+        self.assertEqual(last['kind'],'details');self.assertEqual(len(last['done']),4)   # two groups of each storey
         with patch.object(U,'call_llm') as call:
             resumed=S.generate_plan_candidate(brief,rows,'A',6,last,used_calls=4)
         call.assert_not_called();self.assertEqual(resumed['provider_calls'],4)
