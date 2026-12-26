@@ -349,6 +349,39 @@ class StairsAcsDrew(unittest.TestCase):
                 self.assertEqual(said(edited(out, {'edit': {'floors': {'ground': {'rooms': [{'id': 'living', 'name': 'صالة العائلة'}]}}}})), [],
                                  'the next edit does not repeat it')
 
+    def test_the_stairs_under_a_storey_that_takes_none_are_said_too(self):
+        """An added storey ACS's stair does not reach leaves the whole core to be drawn from its rooms: the sound 1.0 m
+        stair of the two storeys below was replaced, and no note said so (26 Dec 2026)."""
+        from acs_plan_drafting import drawn_room_stairs
+        aside = another(2, elevation=6.4)
+        aside['edit']['floors']['new']['rooms'][-1]['rect'] = [9, 4, 3, 5.5]
+        for name, plan, reply, pairs in (
+                ('beside the one below', villa(2, basement=False), aside, 'بين الدور الأرضي والدور الأول'),
+                ('a storey too high', villa(2, basement=False), another(2, elevation=7.2), 'بين الدور الأرضي والدور الأول'),
+                ('a basement with its door in another wall', villa(3, basement=False), another(-1, 'below', elevation=-3.2, name='القبو'),
+                 'بين الدور الأرضي والدور الأول، وبين الدور الأول والدور الثاني')):
+            with self.subTest(name):
+                out = edited(own_stairs(plan), reply)
+                self.assertIn('أُعيد أيضًا رسم الدرج %s بقدر ما تتسع غرفته' % pairs, said(out)[0])
+                self.assertEqual({item['basis'] for level, room, item, _ in drawn_room_stairs(out) if item}, {'STAIR_ROOM'})
+        plan = villa(2, basement=False)                             # none of ACS's own below: nothing was replaced
+        next(r for r in plan['floors']['up1']['rooms'] if r['id'] == 'u1_stair')['rect'] = [9, 4, 3, 5.5]
+        plan = ST.with_default_stairs(U.validate(plan))[0]
+        self.assertNotIn('أُعيد أيضًا', ' '.join(said(edited(plan, another(2, elevation=6.4)))))
+
+    def test_a_stair_room_put_right_later_is_given_its_stairs(self):
+        """The note asks him for one stair room in both storeys; the edit that did it left them without ACS's stairs."""
+        aside = another(2, elevation=6.4)
+        aside['edit']['floors']['new']['rooms'][-1]['rect'] = [9, 4, 3, 5.5]
+        rooms = lambda floor, *rows: {'edit': {'floors': {floor: {'rooms': list(rows)}}}}
+        out = edited(own_stairs(villa(2, basement=False)), aside)
+        for reply in (rooms('ground', {'id': 'living', 'name': 'صالة العائلة'}), rooms('new', {'id': 'new_u1_stair', 'rect': [9, 4, 3, 5.4]})):
+            left = edited(out, reply)                               # another room, and a stair room no better: nothing moves
+            self.assertEqual((stairs(left), left['meta']['acs_stairs'], said(left)), ([], out['meta']['acs_stairs'], []))
+            self.assertIs(ST.redraw_stairs(out, left), left)
+            out = left
+        self.assertEqual(self.joined(edited(out, rooms('new', {'id': 'new_u1_stair', 'rect': [5, 4, 3, 5.5]}))), [0, 1, 2])
+
     def test_a_stair_that_is_not_acs_s_stays_and_follows_its_storey(self):
         def drawn(n, **more):
             plan = own_stairs(villa(n, basement=False, **more))
