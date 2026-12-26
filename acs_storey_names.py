@@ -300,13 +300,20 @@ def number_from_street(building, saved=None):
     it -1, the next one down -2, and the street's floor is height 0. Said to the designers too;
     done here for one that counts from its basement up. ``saved``: the levels of the plan an edit
     started from, whose street storey keeps the number it has. True when it changed them. A plan
-    with nothing under its street storey keeps its numbers."""
+    with nothing under its street storey keeps its numbers. A new plan's street storey is the one
+    the review says people come into (acs_residential_access.entered_index): a house entered from
+    «التسوية» alone was put 3.2 m under its yard and its sheets had no entrance (26 Dec 2026). An
+    edit is read by the storeys alone: a door it adds or moves changes no storey's number."""
     levels = building.get('levels') if isinstance(building, dict) else None
     levels = [l for l in levels if isinstance(l, dict)] if isinstance(levels, list) else []
     if not levels or any(type(l.get('index')) is not int for l in levels):
         return False
     storeys = [l for l in levels if l.get('kind') != 'roof']
-    street = street_index(storeys)
+    if saved:
+        street = street_index(storeys)
+    else:
+        from acs_residential_access import entered_index
+        street = entered_index(building, storeys)
     under = [l for l in storeys if l['index'] < street]
     by = max(0, street - (street_index(saved) if saved else 0))
     if not under or saved and not by:

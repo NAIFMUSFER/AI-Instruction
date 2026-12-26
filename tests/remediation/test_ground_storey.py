@@ -14,6 +14,7 @@ Run: PYTHONPATH=.:tests/remediation python3 tests/remediation/test_ground_storey
 """
 import copy
 import re
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -507,30 +508,80 @@ class UnderTheNamedGroundFloor(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(messages(review(model)), [])
 
+    def entered_low(self, name, role='entrance', width=1.2, heights=HEIGHTS[0]):
+        """The house whose only street door is in the storey under its ground floor."""
+        model = self.over(name, heights)
+        at = model['floors']['low']['rooms']
+        store = next(r for r in at if r['id'] == 'store')
+        street = next(s for s in 'NSEW' if A.entrance_wall(store, at) and A.entrance_wall(store, at)[0] == s)
+        store.update(role=role, name='بهو المدخل')
+        store['doors'].append(door(street, 1.0, width))
+        for r in model['floors']['ground']['rooms']:
+            r['doors'] = [d for d in r['doors'] if not any(d is o for o in A.outside_doors(r, model['floors']['ground']['rooms']))]
+        return model
+
     def test_a_house_entered_from_the_storey_under_it_has_its_entrance(self):
         """The only street door is in «التسوية», on the lower street: no door is asked of the ground floor. A door
         into a storey called «قبو» opens onto the ground, and a bathroom's or a garage's lets nobody in."""
-        def lower(name, role='entrance', width=1.2, count=True):
-            model = self.over(name)
-            at = model['floors']['low']['rooms']
-            store = next(r for r in at if r['id'] == 'store')
-            street = next(s for s in 'NSEW' if A.entrance_wall(store, at) and A.entrance_wall(store, at)[0] == s)
-            store.update(role=role, name='بهو المدخل')
-            store['doors'].append(door(street, 1.0, width))
-            for r in model['floors']['ground']['rooms']:
-                r['doors'] = [d for d in r['doors'] if not any(d is o for o in A.outside_doors(r, model['floors']['ground']['rooms']))]
-            if not count:
-                N.number_from_street(model)
-                self.assertEqual([l['index'] for l in model['levels']], [-1, 0, 1])
-            return model
-        for count in (True, False):
-            with self.subTest(numbered_from_the_street=not count):
-                report = review(lower('التسوية', count=count))
+        for down in (0, 1):
+            def lower(*said):
+                model = self.entered_low(*said)
+                for level in model['levels']:
+                    level['index'] -= down
+                return model
+            with self.subTest(numbered_from_the_ground_floor=bool(down)):
+                report = review(lower('التسوية'))
                 self.assertEqual(messages(report), [])
                 self.assertTrue(report['can_approve'], report['scopes'])
-                for model in (lower('قبو الخدمات', count=count), lower('التسوية', 'bathroom', 1.0, count),
-                              lower('التسوية', 'garage', 1.2, count)):
+                for model in (lower('قبو الخدمات'), lower('التسوية', 'bathroom', 1.0), lower('التسوية', 'garage', 1.2)):
                     self.assertIn('NO_EXTERIOR_DOOR', codes(review(model)))
+
+    def test_its_sheets_show_the_entrance_the_review_names(self):
+        """Its storeys were counted from «الدور الأرضي» and «التسوية» put 3.2 m under the yard: no arrow on the site
+        plan, no door on the façade, while the review said that the house is entered from there."""
+        import acs_designer_draw as KIT
+        for heights in self.HEIGHTS:
+            for down in (0, 1):
+                model = self.entered_low('التسوية', heights=heights)
+                for level in model['levels']:
+                    level['index'] -= down
+                stated = [(l['index'], l.get('elevation')) for l in model['levels']]
+                with self.subTest(heights=heights, numbered_from_the_ground_floor=bool(down)):
+                    for bring in (D.normalise_building, U.validate):
+                        self.assertEqual([(l['index'], l.get('elevation')) for l in bring(copy.deepcopy(model))['levels']], stated)
+                    kit = KIT.Design(copy.deepcopy(model))
+                    level, opening, outward = kit.main_entrance()
+                    self.assertEqual((level['template'], outward), ('low', KIT.OUTWARD[opening['edge']]))
+                    self.assertAlmostEqual(kit.ground, min(0.0, level['elev']) - 0.15, msg='the yard is at its door')
+                    drawn = [unicodedata.normalize('NFKC', t.get_text())[::-1] for t in KIT.site_sheet(kit, 'A-100').ax.texts]
+                    self.assertIn('المدخل', drawn)              # the word beside the arrow, as shaped for the page
+                    door_at = {'x': opening['c'], 'z': opening['fixed']} if opening['axis'] == 'x' else {
+                        'x': opening['fixed'], 'z': opening['c']}
+                    camera = next(c for c in KIT.build_model(kit).cameras if c[0] == 'CAM_02_المدخل')
+                    self.assertAlmostEqual(camera[2][0], door_at['x'], msg='the entrance camera looks at the door')
+                    self.assertAlmostEqual(camera[2][2], door_at['z'])
+        for name, role, width in (('التسوية', 'garage', 1.2), ('قبو الخدمات', 'entrance', 1.2)):
+            levels = D.normalise_building(self.entered_low(name, role, width, self.HEIGHTS[1]))['levels']
+            self.assertEqual([(l['index'], l['elevation']) for l in levels], [(-1, -3.2), (0, 0), (1, 3.2)], name)
+
+    def test_a_written_edit_moves_none_of_its_storeys(self):
+        """A street door added to the ground floor of the house entered from «التسوية» changes no storey's number or
+        height, and a basement added under it is -1 with the entered storey still 0."""
+        saved = U.validate(self.entered_low('التسوية', heights=self.HEIGHTS[1]))
+        numbers = lambda plan: {l['name']: (l['index'], l['elevation']) for l in plan['levels']}
+        def edit(asked, change):
+            staged, inherited, shown, _ = U.edit_request(copy.deepcopy(saved), [{'text': asked}])
+            return U.edited(staged, inherited, shown, {'edit': change, 'copies': [], 'removed': []})
+        hall = rooms(house(), 'ground')['hall']
+        out = edit('أضف بابًا للدور الأرضي من الشارع', {'floors': {'ground': {'rooms': [{'id': 'hall', 'doors': hall['doors']}]}}})
+        self.assertTrue(A.exit_doors(out['floors']['ground']['rooms']))
+        self.assertEqual(numbers(out), numbers(saved))
+        store = dict(rooms(cellar(house()), 'basement')['store'], id='pump', name='مستودع', doors=[])
+        out = edit('أضف قبوًا', {'floors': {'under': {'rooms': [store]}}, 'levels': [
+            {'id': 'B1', 'index': 0, 'name': 'القبو', 'template': 'under'},
+            *({'id': l['id'], 'index': l['index'] + 1} for l in saved['levels'])]})
+        self.assertEqual({name: index for name, (index, _) in numbers(out).items()},
+                         {'القبو': -1, 'التسوية': 0, 'الدور الأرضي': 1, 'الدور الأول': 2})
 
     def test_he_is_not_told_that_the_storey_he_named_was_not_asked_for(self):
         told = lambda name, brief: [f['ar'] for f in Z.storey_findings(self.over(name), brief) if f['code'] == 'UNASKED_BASEMENT']

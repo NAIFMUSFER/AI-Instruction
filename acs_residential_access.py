@@ -1463,6 +1463,12 @@ def _shared_drawn(a,b):
     """shared() with twin doors up to TWIN_SLACK_M apart, as the sheets draw them."""
     return drawn_passage(a,b) is not None
 
+def _readable(rooms):
+    """The rooms of a plan nothing has checked yet, as the door rules can read them: the rooms with an id
+    and, of each, the doors that name their wall. The storeys are numbered before the plan is checked."""
+    return [dict(r,doors=[d for d in r['doors'] if isinstance(d,dict) and isinstance(d.get('edge'),str)]
+                 if isinstance(r.get('doors'),list) else []) for r in rooms if isinstance(r.get('id'),str)]
+
 def entered_index(building,levels):
     """street_index of ``levels`` or, where nobody comes into that storey from outside, the number of the
     one under it that people do come into, by a door made for them in a room a visitor is let into: a house
@@ -1471,7 +1477,7 @@ def entered_index(building,levels):
     street=street_index(levels)
     under=[l for l in levels if l.get('index',0)<street and not says_basement(l)]
     if not under:return street
-    of=dict(_rooms_of(building));rooms=lambda level:of.get(level.get('template')) or []
+    of={template:_readable(rooms) for template,rooms in _rooms_of(building)};rooms=lambda level:of.get(level.get('template')) or []
     if any(r.get('id') in ways_in(rooms(l)) and not _open_ground(r) for l in levels if l.get('index',0)==street for r in rooms(l)):return street
     return max((l.get('index',0) for l in under if any(not _welcome(r)[0] and r.get('role') not in CAR_ROLES
                 for r,_ in exit_doors(rooms(l),industrial(building)))),default=street)
