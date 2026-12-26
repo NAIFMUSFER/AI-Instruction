@@ -12,7 +12,7 @@ let labels={};
 const alignment='محاذاة النوى بين الأدوار';
 const traversal='المشي/الانتقال الفعلي بين الأدوار';
 class Element {
-  constructor(){this.children=[];this.value='';this.dataset={};this.hidden=false;this._text='';this.classList={contains:()=>false,toggle(){},add(){}};}
+  constructor(){this.children=[];this.value='';this.dataset={};this.hidden=false;this._text='';this.classList={contains:()=>false,toggle(){},add(){},remove(){}};}
   set textContent(value){this._text=String(value);this.children=[];}
   get textContent(){return this._text+this.children.map(c=>c.textContent).join('');}
   append(...items){this.children.push(...items);}
