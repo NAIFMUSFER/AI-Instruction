@@ -740,9 +740,8 @@ def _program(typology, templates, instances, rooms, out):
 
 
 def _sizes(templates, rooms, out, building=None):
-    import acs_room_dimensions as RD
     import acs_typology_common as C
-    noted = RD.noted_sizes(building if isinstance(building, dict) else {})
+    noted = C.noted_sizes(building)
     for t in templates:
         for room in rooms[t]:
             name = role_of(room.get('role'))
