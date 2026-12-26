@@ -14,9 +14,10 @@ const materialsOf=object=>object.isMesh?[].concat(object.material||[]).filter(m=
 /** Whether a picked point lies on the part that is cut away, so nothing unseen answers a tap. */
 export const cutAway=hit=>materialsOf(hit.object).some(m=>(m.clippingPlanes||[]).some(plane=>plane.distanceToPoint(hit.point)<0));
 
-/** scene; whole(): the scene's children the cut leaves whole; bounds: {c, r} of the model;
+/** scene; whole(): the scene's children the cut leaves whole; built(): the building's own box
+    (render/frame-bounds.mjs builtBox), or null;
     changed(): the picture must be drawn again (it calls sync); say(text): the status line. */
-export function createSectionCut({scene,whole,bounds,changed,say,byId=id=>document.getElementById(id)}){
+export function createSectionCut({scene,whole,built,changed,say,byId=id=>document.getElementById(id)}){
   // a plane keeps what lies before it
   const planes=[[-1,0,0],[0,-1,0],[0,0,-1]].map(way=>new THREE.Plane(new THREE.Vector3(...way),FAR));
   const on=()=>planes.some(plane=>plane.constant<FAR);
@@ -29,9 +30,12 @@ export function createSectionCut({scene,whole,bounds,changed,say,byId=id=>docume
       for(const m of materialsOf(object))if((m.clippingPlanes||null)!==want){m.clippingPlanes=want;m.clipShadows=cut;m.needsUpdate=true;}
     });
   }
-  // percent of the way across the model; the far end cuts nothing, not the garden beyond the model
+  // percent of the way across the building itself, its height from its lowest floor to its roof (a
+  // sphere round a wide, low building emptied the picture over half the way); the far end cuts
+  // nothing, not the garden beyond the building
   function set(axis,percent){
-    const i=AXES.indexOf(axis),at=bounds.c.getComponent(i)+bounds.r*(percent/50-1),cut=percent<100;
+    const i=AXES.indexOf(axis),box=built();if(!box)return;
+    const from=axis==='y'?box.floor:box.min.getComponent(i),at=from+(box.max.getComponent(i)-from)*percent/100,cut=percent<100;
     planes[i].constant=cut?at:FAR;label(axis,cut?at.toFixed(1)+' م':'—');changed();
   }
   function reset(){

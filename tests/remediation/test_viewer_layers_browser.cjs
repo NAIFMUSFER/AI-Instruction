@@ -3,7 +3,7 @@
 // basement car park:
 //   1. the section cuts everything the picture holds, not only the model's own materials;
 //   2. a basement storey is seen from above, with nothing of the plot over it;
-//   3. a view keeps the building clear of a computer's toolbar;
+//   3. a view keeps the building clear of the toolbar, on a computer and a phone held sideways;
 //   4. the roof he hid and the cut he made leave with the building they were made on;
 //   5. a part painted under a cut is cut too, and a press on a basement room reads and colours
 //      the basement, not the first floor's room of the same id;
@@ -13,7 +13,8 @@ const {ROOT,guestContext,openGuest}=require('./lib_guest_browser.cjs');
 const {launch}=require(path.join(ROOT,'tools/pw_chromium.js'));
 const ORIGIN='https://acs-viewer-layers.test';
 const PLAN=require('./fixtures/viewer/office_basement.json');
-const DESKTOP={name:'desktop',viewport:{width:1280,height:800}},PHONE={name:'phone',viewport:{width:393,height:852},isMobile:true,hasTouch:true};
+const DESKTOP={name:'desktop',viewport:{width:1280,height:800}},PHONE={name:'phone',viewport:{width:393,height:852},isMobile:true,hasTouch:true},
+  SIDEWAYS={name:'phone held sideways',viewport:{width:852,height:393},isMobile:true,hasTouch:true};
 const failures=[];
 const check=(name,value,detail='')=>{if(!value)failures.push(name+' '+detail);console.log((value?'PASS ':'FAIL ')+name+(value?'':' '+detail));};
 
@@ -64,6 +65,17 @@ const seenOn=(page,floor,template)=>page.evaluate(async([floor,template])=>{
   return {n,own,count};
 },[floor,template]);
 
+/* Where the drawn building begins and ends on the screen, and the bars over the picture. */
+const standing=page=>page.evaluate(async()=>{
+  const {model,camera}=await import('/app/ui/workspace-ui-wiring.js'),T=await import('three'),v=new T.Vector3();let top=Infinity,bottom=-Infinity;
+  camera.updateMatrixWorld(true);
+  model.traverseVisible(o=>{if(!o.isMesh||o.userData.acs_approved?.site)return;const b=new T.Box3().setFromObject(o);
+    for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z]){v.set(x,y,z).project(camera);const at=(1-v.y)/2*innerHeight;top=Math.min(top,at);bottom=Math.max(bottom,at);}});
+  const bar=document.getElementById('camBar'),line=document.getElementById('guestTour'),box=bar.getBoundingClientRect();
+  return {top,bottom,bar:box.bottom,barHeight:box.height,line:line&&!line.hidden?line.getBoundingClientRect().top:innerHeight,
+    tools:[...bar.querySelectorAll('button')].every(b=>{b.scrollIntoView({block:'nearest',inline:'nearest'});const r=b.getBoundingClientRect(),m=bar.getBoundingClientRect();return r.left>=m.left-1&&r.right<=m.right+1;})};
+});
+
 async function run(browser,size,body){
   const {context}=await guestContext(browser,size,ORIGIN),{page,errors}=await openGuest(context,ORIGIN);
   try{await show(page,PLAN);await body(page);check(size.name+': no page error',errors.length===0,errors.join(' | '));}
@@ -83,11 +95,7 @@ async function run(browser,size,body){
       const plot=await page.evaluate(async()=>{const {model}=await import('/app/ui/workspace-ui-wiring.js');let s=model;while(s.parent)s=s.parent;let g=null;s.traverse(o=>{if(o.name==='GROUND_PLANE')g=o;});return g.position.y;});
       check('the ground is back at its own height',Math.abs(plot+.1)<1e-6,String(plot));
       // 3 · the storey drawn below the toolbar
-      const clear=await page.evaluate(async()=>{
-        const {model,camera}=await import('/app/ui/workspace-ui-wiring.js'),T=await import('three'),v=new T.Vector3();let top=Infinity;
-        model.traverseVisible(o=>{if(!o.isMesh||o.userData.acs_approved?.site)return;const b=new T.Box3().setFromObject(o);
-          for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z]){v.set(x,y,z).project(camera);top=Math.min(top,(1-v.y)/2*innerHeight);}});
-        return {top,bar:document.getElementById('camBar').getBoundingClientRect().bottom};});
+      const clear=await standing(page);
       check('no part of the building lies under the toolbar',clear.bar>0&&clear.top>=clear.bar-1,JSON.stringify(clear));
       // 1 · the cut, on every layer
       await page.evaluate(()=>window.ACS.guestView('exterior'));
@@ -98,6 +106,14 @@ async function run(browser,size,body){
         check('nothing stands past the cut ('+axis+')',past.beyond>20&&Object.keys(past.out).length===0,JSON.stringify(past));
         if(axis==='x')await slide(page,axis,100);
       }
+      // the height slider runs over the building itself, from its lowest floor to its roof
+      const heights=await page.evaluate(async()=>{
+        const {model}=await import('/app/ui/workspace-ui-wiring.js'),T=await import('three'),s=document.getElementById('clip_y'),kept=s.value,out=[];
+        for(const v of [0,10,50,99]){s.value=v;s.dispatchEvent(new Event('input',{bubbles:true}));out.push(parseFloat(document.getElementById('clipVal_y').textContent));}
+        s.value=kept;s.dispatchEvent(new Event('input',{bubbles:true}));let roof=-Infinity;
+        model.traverse(o=>{if(o.isMesh&&/^(ROOF|WALL)\|/.test(o.userData.tag||''))roof=Math.max(roof,new T.Box3().setFromObject(o).max.y);});
+        return {out,roof};});
+      check('the height slider runs from the lowest floor to the roof',Math.abs(heights.out[0]+3.5)<.11&&heights.out[1]>heights.out[0]&&heights.out[3]<=heights.roof&&heights.out[3]>heights.roof-.4,JSON.stringify(heights));
       // 5 · painted under the cut, and in the basement
       const painted=await page.evaluate(async()=>{
         const W=await import('/app/ui/workspace-ui-wiring.js'),room=(template,id)=>W.lastBuilding.floors[template].rooms.find(r=>r.id===id);
@@ -175,6 +191,15 @@ async function run(browser,size,body){
       await page.evaluate(()=>window.ACS.guestView('top','F-1'));await rest(page);
       const under=await seenOn(page,'F-1','base');
       check('phone: the basement is what its own view shows',under.n>10&&under.own===under.n,JSON.stringify(under));
+    });
+    await run(browser,SIDEWAYS,async page=>{
+      for(const [floor,template] of [['F0','ground'],['F-1','base']]){
+        await page.evaluate(f=>window.ACS.guestView('top',f),floor);await rest(page);
+        const at=await standing(page),seen=await seenOn(page,floor,template);
+        check('sideways: the whole storey stands between the toolbar and the line of rooms ('+floor+')',at.bar>0&&at.top>=at.bar-1&&at.bottom<=at.line+1&&at.bottom-at.top>90,JSON.stringify(at));
+        check('sideways: every tool can be reached, in one row',at.tools&&at.barHeight<70,JSON.stringify(at));
+        check('sideways: the storey is what its own view shows',seen.n>10&&seen.own/seen.n>.95,JSON.stringify(seen));
+      }
     });
   }finally{await browser.close();}
   if(failures.length){console.error('FAILED '+failures.length+'\n'+failures.join('\n'));process.exit(1);}

@@ -33,7 +33,7 @@ import { createSectionCut, cutAway } from './section-cut.mjs';
 import { WALK_SPEED, walkEscape, walkFinger, fingerId, walkHeading, walkTrail, eventTime, stationaryControls } from './walk-rules.mjs';
 import { attachVoiceInput } from './voice-input.mjs';
 import { createNorthMarker, planNorthDeg } from '../render/north-marker.mjs';
-import { nearFollows } from '../render/frame-bounds.mjs';
+import { builtBox, nearFollows } from '../render/frame-bounds.mjs';
 import { createCinema, steadyTurn } from '../render/cinema.mjs';
 import { enterRoom } from '../render/room-framing.mjs';
 import { buildingFileName, exportFileName } from './file-names.mjs';
@@ -140,7 +140,7 @@ function ensureGround(cx,cz,size,siteRect){
 let model=null,registry={},floorsFound=new Set(),floorSel='all',doorMeshes=[],doorTexture=null,bounds={c:new THREE.Vector3(),r:60};
 renderer.localClippingEnabled=true;
 // what he drew himself (a measure, the notes) stays whole, with the ground and his own camera
-const section=createSectionCut({scene,bounds,whole:()=>[ground,player,measure.marks,noteMarkers,scene.getObjectByName('ACS_MEASURE')],changed:()=>updateVis(),say:text=>{statusEl.textContent=text;}});
+const section=createSectionCut({scene,built:()=>builtBox(registry,bounds),whole:()=>[ground,player,measure.marks,noteMarkers,scene.getObjectByName('ACS_MEASURE')],changed:()=>updateVis(),say:text=>{statusEl.textContent=text;}});
 function tagOf(o){let p=o;while(p){if(p.name&&p.name.indexOf('|')>=0)return p.name;p=p.parent;}return null;}
 
 let guestBounce=null,guestJoinery=null,guestCameraMode='exterior',guestFocusTarget=null;
@@ -363,7 +363,7 @@ function guestViewport(inside=guestCameraMode==='interior'){
   const tour=document.getElementById('guestTour'),line=tour&&!tour.hidden?tour.getBoundingClientRect():null;
   const under=Math.max(width<=820&&dock?.height?height-dock.top+8:0,line?.height?height-line.top+8:0);
   return {width,height,right:width>820&&panel?.width?Math.max(0,width-panel.left):0,
-    top:Math.min(Math.max(banner?.bottom||0,bar?.height?bar.bottom+8:0),height*.24),bottom:Math.max(0,Math.min(under,height*.4))};
+    top:Math.min(Math.max(banner?.bottom||0,bar?.height?bar.bottom+8:0),height*.4),bottom:Math.max(0,Math.min(under,height*.4))};
 }
 function guestFrame(){
   const box=new THREE.Box3(),part=new THREE.Box3(),viewport=guestViewport();
@@ -2246,15 +2246,11 @@ window.ACS.studioStill=(ratio,read)=>{
 window.ACS.studioAlbum=current=>{
   const building=lastBuilding;
   if(!model||!building||!window.ACS.memberStudio)return null;
-  const built=new THREE.Box3(),rooms=[],pools=[],obstacles=[];
+  const rooms=[],pools=[],obstacles=[];
   const box=([x,z,w,d],y,h)=>new THREE.Box3(new THREE.Vector3(x,y,z),new THREE.Vector3(x+w,y+h,z+d));
   model.updateMatrixWorld(true);
-  for(const layer of ['WALL','FLOOR','ROOF'])for(const mesh of registry[layer]?.meshes||[]){
-    if(mesh.userData.acs_approved?.site)continue;
-    const part=new THREE.Box3().setFromObject(mesh);
-    if(!part.isEmpty()&&part.distanceToPoint(bounds.c)<=bounds.r*1.5)built.union(part);
-  }
-  if(built.isEmpty()||![...built.min,...built.max].every(Number.isFinite))return null;
+  const built=builtBox(registry,bounds);
+  if(!built)return null;
   const level=building.levels?.find(l=>l.index===0)||building.levels?.find(l=>l.index>=0);
   if(!level)return null;
   const ground=Number.isFinite(level.elevation)?level.elevation:level.index*(Number(building.floor_height)||3.2);
