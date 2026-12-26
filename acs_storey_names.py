@@ -89,9 +89,11 @@ def _counted_anew(name, was, now):
         for form in (ordinal, lambda n: ordinal(n)[2:], str if said else ordinal):
             word, count = form(n), n + abs(now) - abs(was)
             if re.match(re.escape(word.translate(_LETTERS)) + r'(?!\w|\s+و)', folded[said:]):
+                if not 1 <= count <= 99:
+                    return name
                 zero = ord(name[said]) - int(folded[said]) if folded[said].isdigit() else ord('0')     # «الدور ٢» is written «الدور ١»
                 again = ''.join(chr(zero + int(c)) if c.isdigit() else c for c in form(count))
-                return name[:said] + again + name[said + len(word):] if 1 <= count <= 99 else name
+                return name[:said] + again + name[said + len(word):]
     return name
 
 

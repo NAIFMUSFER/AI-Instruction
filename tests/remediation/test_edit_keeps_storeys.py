@@ -186,6 +186,9 @@ class Restack(unittest.TestCase):
             with self.subTest(added=names[0]):
                 self.assertEqual([l['name'] for l in edited(villa(2), another(1, name=names[0]))['levels']], ['القبو', 'الدور الأرضي', *names])
         self.assertEqual(edited(villa(3), {'removed': [{'level': 'L1'}], 'edit': {'levels': [{'id': 'L2', 'name': 'جناح الضيوف'}]}})['levels'][-1]['name'], 'جناح الضيوف')
+        # No number counts the ground floor: a short name stays as it was written.
+        self.assertEqual(recount([('الدور الأول', 1, 0), ('الأول', 1, 0), ('الدور ١', 1, 0), ('الدور الثاني', 2, 1)]),
+                         ['الدور الأرضي', 'الأول', 'الدور ١', 'الدور الأول'])
 
     def test_an_edit_that_leaves_the_storeys_changes_no_number(self):
         plan = villa(2)
