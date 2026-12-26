@@ -20,7 +20,7 @@ import re
 import acs_programs as P
 from acs_geometry_contract import core_room,court,lift_room,stair_room
 from acs_room_shape import EDGE_AR
-from acs_storey_names import below_grade, said_name, street_index
+from acs_storey_names import below_grade, over_another, said_name, street_index
 
 EPS = 0.0001
 OPPOSITE = {'N':'S','S':'N','E':'W','W':'E'}
@@ -484,18 +484,27 @@ def exit_doors(rooms,industrial=False,street=True):
     return [(room,door) for room in rooms if not outdoor_role(room) for door in outside_doors(room,rooms,outside)
             if type(door.get('offset')) in (int,float) and not vehicle_door(door,industrial)]
 
+# What a person walks up to from the street. A balcony, a terrace, a deck or a garden may hang on any storey.
+GROUND_WORDS={'porch','portico','canopy','arcade','colonnade','riwaq','forecourt','yard','sidewalk','street','plaza','driveway','parking','carport'}
+
 def street_storey(building):
     """The number of the storey people leave the building by, from which the exit checks count the
-    others (street_index); None for upper floors handed in without it: the lowest one is not numbered
-    as the ground, and nobody comes into its rooms from outside. A shop of one storey numbered 1 was
-    asked for an escape stair, and one upper floor alone was told that its stairs are none."""
+    others (street_index); None for upper floors handed in without it. A lowest storey not numbered as
+    the ground says which it is by its name or height (acs_storey_names.over_another), else by its doors:
+    one straight onto the open air or onto a space on the ground, never one onto a balcony. A shop of one
+    storey numbered 1 was asked for an escape stair, and an upper floor alone was told that its stairs
+    are none, then (26 Dec 2026) that its balcony is the street."""
+    from acs_geometry_contract import role_words
     levels=[l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']
     street=street_index(levels)
     if not street or any(type(l.get('index')) is int and l['index']<street for l in levels):return street
     level=street_level(levels)
+    over=over_another(level) if level else None
+    if over is not None:return None if over else street
     rooms=next((rooms for template,rooms in _rooms_of(building) if level and template==level.get('template')),[])
-    inside=ways_in(rooms)
-    return street if any(r.get('id') in inside and not outdoor_role(r) for r in rooms) else None
+    walked=_walked_into(rooms)
+    ground={id(r) for r in rooms if id(r) in walked and role_words(r)[1]&GROUND_WORDS}
+    return street if any(_entered(r,rooms,ground) for r in rooms if not outdoor_role(r)) else None
 
 # A bay's or a chamfer's door or window (acs_room_shape, beside this file in the
 # designer's sandbox) faces outside when, just beyond its facet, no enclosed indoor
@@ -1330,7 +1339,8 @@ _FIRST_ROOMS=(ENTRY_ROLES,CIRCULATION_ROLES,{'living','living_room','family','fa
 def no_entrance(template,index,rooms,building=None):
     """NO_EXTERIOR_DOOR: nobody can come into the building. It names the room the door belongs to
     and the outside wall that takes it or, where the doors open onto a space walled all round,
-    the wall of that space that takes a gate. Told once, for a building of any type."""
+    the wall of that space that takes a gate. For upper floors handed in alone it names
+    the storey the file lacks. Told once, for a building of any type."""
     from acs_storey_names import floor_name,said_name
     name=lambda room:'«'+said_name(room)[:60]+'»'
     outside,storey=_walked_into(rooms),floor_name(index,building)
@@ -1352,8 +1362,14 @@ def no_entrance(template,index,rooms,building=None):
     room=min(indoor,key=rank);best=entrance_wall(room,rooms)
     where=(' في جدار '+name(room)+' '+EDGE_AR[best[0]]+'، فهو خارجي بطول '+_metres(best[2]-best[1])+' م،' if fits(room)
            else ': لا جدار خارجي فيه يتسع لباب ('+_metres(ENTRANCE_RUN_M)+' م)، فانقل '+name(room)+' إلى واجهة المبنى وافتح بابه عليها')
-    return {'code':'NO_EXTERIOR_DOOR','room_ref':[template,room['id']],'severity':'error','no_way_in':True,
-            'message':'لا يوجد في '+storey+' أي باب يفتح إلى الخارج، فلا مدخل للمبنى. أضف باب المدخل'+where+' قبل الاعتماد.'}
+    text='لا يوجد في '+storey+' أي باب يفتح إلى الخارج، فلا مدخل للمبنى. أضف باب المدخل'+where+' قبل الاعتماد.'
+    if building is not None and street_storey(building) is None:
+        # Upper floors handed in alone: nobody is asked to open a door to the street upstairs.
+        lowest=street_level([l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof'])
+        missing='أضف مخطط الدور الأرضي بباب مدخله ودرجه قبل الاعتماد.'
+        text=('أدنى دور في المخطط هو '+storey+'، والدور الأرضي غير موجود فيه، فلا يُعرف من أين يُدخل إلى المبنى ويُخرج منه. '+missing
+              if over_another(lowest or {}) else text+' وإن كان '+storey+' دورًا علويًا، ف'+missing)
+    return {'code':'NO_EXTERIOR_DOOR','room_ref':[template,room['id']],'severity':'error','no_way_in':True,'message':text}
 
 def shut_out(building):
     """Advice, never a stop: a garden, a terrace or a pool of the street storey with a wall all round
