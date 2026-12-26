@@ -214,6 +214,33 @@ class SameFactsEverywhere(unittest.TestCase):
             finally:
                 del FB.KINDS["one door"]
 
+    def test_a_stair_whose_only_door_is_written_in_the_hall_is_the_same_stair_everywhere(self):
+        """The sheets start its flights from that door; the report counted 19 risers for the 17 drawn, and
+        the drawing kit turned it the other way (26 Dec 2026)."""
+        import acs_plan_drafting as DR
+        from review_plans import door, house, room, rooms
+
+        def said(model):
+            sheet, = DR.level_drafting(model, 0, [], [])["stairs"]
+            design = DD.Design(model)
+            (_, layout), = design.stairs(design.levels[0])
+            report = next(f for f in RF.stair_figures(model) if "الدور الأرضي" in f["levels"])
+            return (sheet["risers_total"], sheet["floor_landing_end"]), report["risers"], (layout["risers"], layout["up"][0] < layout["up"][1])
+        for name, edge, offset, beside in (("at its far end", "S", 1.5, [5, 9, 3, 3]), ("beside its landing", "E", 1.3, [8, 4, 4, 5])):
+            with self.subTest(name):
+                model = house()
+                stair = rooms(model, "ground")["stair_g"]
+                hall = room("way", "corridor", beside, door({"S": "N", "E": "W"}[edge], offset, .9))
+                model["floors"]["ground"]["rooms"] = [stair, hall]
+                stair["doors"] = [door(edge, offset, .9)]
+                both = said(model)
+                stair["doors"] = []
+                before = copy.deepcopy(model)
+                (sheet, end), report, (kit, down) = alone = said(model)
+                self.assertEqual(alone, both)
+                self.assertEqual((report, kit, down), (sheet, sheet, end == "N"))
+                self.assertEqual(model, before, "a reader never writes in the plan")
+
     def altered(self, kind, name, change):
         """The facts found to disagree once one file is changed by hand."""
         folder = Path(self.folder.name) / kind

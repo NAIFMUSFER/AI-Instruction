@@ -1212,6 +1212,31 @@ def as_drawn(building):
     mirror_shared_doors(drawn,exact=False)
     return drawn
 
+def with_doors_drawn(model,rooms):
+    """The storey's rooms for the stairs: a stair room carries the doors written in the rooms beside
+    it as well (as_drawn, the one reading of a door). A stair starts at its door, so one whose door
+    is written in the hall was drawn turned the wrong way, and the storeys no longer matched. The
+    other rooms are the ones given, and the plan is not changed."""
+    if not any(stair_room(r) for r in rooms if isinstance(r,dict)):return rooms
+    try:
+        whole=as_drawn({'meta':model.get('meta'),'levels':[{'index':0,'template':'one'}],
+                        'floors':{'one':{'rooms':rooms}}})['floors']['one']['rooms']
+    except Exception:            # a plan the checks refuse is still drawn from what it states
+        return rooms
+    return [dict(room,doors=twin['doors']) if isinstance(room,dict) and isinstance(twin.get('doors'),list)
+            and stair_room(room) else room for room,twin in zip(rooms,whole)]
+
+def stair_as_drawn(building,room):
+    """One stair room with the doors the sheets start its flights from (with_doors_drawn): the
+    report and the drawing kit read its own list alone, and a stair whose only door is written in the
+    hall was counted and turned otherwise there than on ACS's sheets (26 Dec 2026)."""
+    floors=building.get('floors') if isinstance(building,dict) and isinstance(building.get('floors'),dict) else {}
+    for template,floor in floors.items():
+        rooms=floor.get('rooms') if isinstance(floor,dict) and isinstance(floor.get('rooms'),list) else []
+        at=next((i for i,r in enumerate(rooms) if r is room),None)
+        if at is not None:return with_doors_drawn(building,one_doorway(building,template)['floors'][template]['rooms'])[at]
+    return room
+
 def issues_as_drawn(building,dwelling=None):
     """Access for every building (#10), read through its doors as drawn (as_drawn). A building
     whose bedrooms carry a unit_id keeps the dwelling and apartment rules of issues(); any

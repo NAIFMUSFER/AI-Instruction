@@ -47,7 +47,7 @@ import acs_report_facts as RF  # noqa: E402
 import acs_residential_access as ACCESS  # noqa: E402
 import acs_roof as ROOF  # noqa: E402
 import acs_storey_geometry as SG  # noqa: E402
-from acs_core_align import joined  # noqa: E402
+from acs_core_align import core_kind, joined  # noqa: E402
 from acs_geometry_contract import parapet_spans  # noqa: E402
 from acs_site_features import access_layout, car_stalls, drawn_stalls, ground_level, site_features, stalls_said, street_sides, street_width, surface_kind  # noqa: E402
 from acs_storey_names import storey_name, street_index  # noqa: E402
@@ -678,8 +678,9 @@ class Design:
                 continue
             if upper["template"] in joined(self.b, level["template"], r):
                 rise = self.rise(level)
-                risers = RF.drawn_risers(self.b, r, rise, self.floor(level).clear.get(id(r)))
-                out.append((r, stair_layout(self, r, rise, risers)))
+                own = ACCESS.stair_as_drawn(self.built, r)        # its door may be written in the hall
+                risers = RF.drawn_risers(self.b, own, rise, self.floor(level).clear.get(id(r)))
+                out.append((r, stair_layout(self, own, rise, risers)))
         return out
 
     def main_entrance(self):
@@ -1112,7 +1113,7 @@ def room_fill(floor, room, at_grade=True):
         return SITE_STYLE[surface][0]
     if id(room) in floor.open_air:
         return FILLS["air"]
-    if GC.core_room(room) or "shaft" in role or "duct" in role:
+    if core_kind(room):              # by whole words: «production» holds «duct» and is no shaft
         return FILLS["core"]
     if any(word in role for word in WET_ROLES):
         return FILLS["wet"]
@@ -1638,7 +1639,7 @@ def plan_sheet(design, level, cuts, number):
             sheet.line([c, e], lw=0.13, color=GREY, z=3)
     swings = swing_boxes(floor) + feature_labels(sheet, floor)
     for r in sorted(floor.rooms, key=lambda r: -r["rect"][2] * r["rect"][3]):
-        label_room(sheet, floor, r, short=GC.core_room(r), swings=swings)
+        label_room(sheet, floor, r, short=core_kind(r) in ("stairs", "lift"), swings=swings)
     own = floor.bounds()
     left, bottom = P(own[0] - t / 2, own[3] + t / 2), P(own[2] + t / 2, own[3] + t / 2)
     top = P(own[0] - t / 2, own[1] - t / 2)
