@@ -405,9 +405,13 @@ def _truck_doors(out, rooms, site, intents, brief, notes, needed):
     by_id = {r.get('id'): r for r in rooms if isinstance(r.get('id'), str)}
     inside = [r for r in by_id.values() if not _open_air_room(r) and _role(r) not in _NOT_A_ROOM]
     # A truck drives into a hall, not into an office: on the side asked for only where a hall has a free wall
-    # there, else on another side, and he is told.
-    inside = [r for r in inside if _forklift_room(r)] or inside
-    inside.sort(key=lambda r: (_role(r) not in DOCK_ROLES, len(_walls(r)) == 4, -_rect(r)[2] * _rect(r)[3]))
+    # there, else on another side, and he is told. The planner's own room too, unless it can only be a hall's.
+    fit = {id(r): _truck_hall(r) for r in inside}
+    halls = [r for r in inside if fit[id(r)] == 2]
+    takes = lambda room: not halls or fit.get(id(room), 0) > 0
+    inside = halls or [r for r in inside if fit[id(r)]] or inside
+    inside.sort(key=lambda r: (min(_rect(r)[2:]) < FORKLIFT_ROOM_M, _role(r) not in DOCK_ROLES, len(_walls(r)) == 4,
+                               -_rect(r)[2] * _rect(r)[3]))
     left = [(by_id[i['room']], i['edge'], i['truck_door']) for i in intents if i['room'] in by_id]
     named, asked = bool(left), []
     for want in _wanted_doors(words):
@@ -415,11 +419,11 @@ def _truck_doors(out, rooms, site, intents, brief, notes, needed):
         mine = next((d for d in left if not sides or d[1] in sides), left[0] if left else None)
         if mine:
             left.remove(mine)
-        first = [mine[0]] if mine else []
-        asked.append((first + [r for r in inside if r is not (mine and mine[0])] if sides or not mine else first,
+        first = [mine[0]] if mine and takes(mine[0]) else []
+        asked.append((first + [r for r in inside if r is not (mine and mine[0])] if sides or not first else first,
                       mine and mine[1], want['width'] or mine and mine[2], want['height'], sides))
     if not words or not all(one['exact'] for one in words):
-        asked += [([room], edge, width, None, ()) for room, edge, width in left]
+        asked += [([room] if takes(room) else inside, edge, width, None, ()) for room, edge, width in left]
     if not asked and needed:
         asked = [(inside, None, None, None, ())]
     drawn, placed = [], {}
@@ -448,28 +452,33 @@ def _truck_doors(out, rooms, site, intents, brief, notes, needed):
         notes.append('افتراض: %s%s%s؛ قيم تخطيطية قابلة للتعديل.' % (
             where, ' (العدد %d)' % n if n > 1 else '',
             '' if named or words else '، لأن المستودع بلا أرصفة تحميل ولا بد أن تدخله شاحنة'))
-    at = 0
+    at, bare = 0, {side for side in EDGES if not any(_outside_runs(r, rooms, side) for r in halls)} if halls else set()
     for one in words or []:
-        _truck_doors_told(one, _wanted_doors([one]), drawn[at:at + one['many']], notes)
+        _truck_doors_told(one, _wanted_doors([one]), drawn[at:at + one['many']], notes, bare)
         at += one['many']
     return sum(1 for d in drawn if d)
 
 
-def _truck_doors_told(one, wanted, drawn, notes):
+def _truck_doors_told(one, wanted, drawn, notes, bare=()):
     """The note of the doors of one statement of the customer's drawn otherwise than he said: a
-    width, a height, a side, or a door missing. ``drawn``: [(width, height, side) or None]."""
+    width, a height, a side, or a door missing. ``drawn``: [(width, height, side) or None];
+    ``bare``: the sides no hall stands on, where a wider wall would not help."""
     got = [d for d in drawn if d]
     pairs = [(w, d) for w, d in zip(wanted, drawn) if d]
     low = any(w['height'] and abs(w['height'] - d[1]) > 0.05 for w, d in pairs)
-    off = len(got) < len(wanted) or any(w['width'] and abs(w['width'] - d[0]) > 0.05 or w['sides'] and d[2] not in w['sides']
-                                        for w, d in pairs)
-    if not low and not off:
+    away = [w['sides'] for w, d in pairs if w['sides'] and d[2] not in w['sides']]
+    none = list(dict.fromkeys(SIDE_AR[side] for sides in away if set(sides) <= set(bare) for side in sides))
+    off = len(got) < len(wanted) or any(w['width'] and abs(w['width'] - d[0]) > 0.05 for w, d in pairs) \
+        or any(not set(sides) <= set(bare) for sides in away)
+    if not low and not off and not none:
         return
     what = 'ولم يُرسم لأن الجدران الخارجية لا تتسع له بجانب ما عليها من أبواب' if not got else 'والمرسوم ' + ' و'.join(
         'باب بعرض %s م%s%s' % (_fmt(w), ' وارتفاع %s م' % _fmt(h) if one['height'] else '',
                                ' على الواجهة %s' % SIDE_AR[side] if one['sides'] else '') for w, h, side in got)
-    notes.append('تنبيه: طلبت «%s»، %s. %s أو عدّل الطلب.' % (
-        one['said'], what, ' و'.join(['وسّع الواجهة'] * off + ['ارفع جدار الدور'] * low)))
+    here = 'الواجهة ' + ' و'.join(none)
+    notes.append('تنبيه: طلبت «%s»، %s%s. %s أو عدّل الطلب.' % (
+        one['said'], what, '، لأن %s لا تقع عليها صالة تدخلها شاحنة' % here if none else '',
+        ' و'.join(['وسّع الواجهة'] * off + ['اطلب صالة على ' + here] * bool(none) + ['ارفع جدار الدور'] * low)))
 
 
 def layout_docks(building, requirements, intents, brief=None):
@@ -1276,7 +1285,7 @@ def _loose_rooms(building):
             for o in map(_rect, g)))]
         parts = [g for g in parts if not any(g is n for n in near)] + [sum(near, []) + [room]]
     parts.sort(key=lambda g: -sum(_rect(r)[2] * _rect(r)[3] for r in g))
-    return [r for g in parts[1:] if not any(_OUTSIDE_FIRST.search(_words(r)) for r in g) for r in g]
+    return [r for g in parts[1:] if not any(_is_guard(r) for r in g) for r in g]
 
 
 def _resized_note(building, resized, why):
@@ -1342,8 +1351,20 @@ def _words(room):
     return _folded('%s %s %s' % (room.get('role') or '', room.get('name') or '', room.get('id') or ''))[0]
 
 
+def _goods_hall(room):
+    """A room whose role alone says goods or work: a store, a dock, a workshop. Its name then makes no
+    guard's room or washroom of it («تخزين الأبواب» holds «بواب»: 26 Dec 2026)."""
+    from acs_plan_integrity import VEHICLE_ROLES
+    return _role(room) in VEHICLE_ROLES - _PASS_ROLES or bool(
+        role_words(room)[1] & (_PRODUCTION_WORDS | {'storage', 'store', 'warehouse'}))
+
+
 def _is_wc(room):
-    return bool(_WC.search(_words(room)))
+    return not _goods_hall(room) and bool(_WC.search(_words(room)))
+
+
+def _is_guard(room):
+    return not _goods_hall(room) and bool(_OUTSIDE_FIRST.search(_words(room)))
 
 
 def _taken(room, side):
@@ -1425,7 +1446,33 @@ def _forklift_room(room):
     role, rect = _role(room), _rect(room)
     return (rect is not None and min(rect[2:]) >= FORKLIFT_ROOM_M and not core_kind(room) and role not in _PASS_ROLES
             and role not in _ADMIN_ROLES and role not in _OFFICE_ROLES and not _is_wc(room)
-            and not _OUTSIDE_FIRST.search(_words(room)))
+            and not _is_guard(room))
+
+
+# Rooms of people and of the building's plant: no truck drives into one, whatever its size.
+_NO_TRUCK = frozenset({'electrical', 'electric', 'transformer', 'generator', 'substation', 'mechanical', 'plant', 'pump',
+                       'tank', 'server', 'data', 'service', 'utility', 'mosque', 'canteen', 'cafeteria', 'dining',
+                       'kitchen', 'pantry', 'locker', 'lockers', 'changing', 'rest', 'lounge', 'aid', 'clinic',
+                       'training'})
+_NO_TRUCK_ROLES = every_word({'prayer_room', 'waiting_room'})
+_HALL_NAME = re.compile(r'(?<!\w)(?:ال)?(?:ورش|هنقر|هنجر|عنبر|صاله(?! ?(?:ال)?(?:استقبال|انتظار|مدخل|طعام|اجتماع|جلوس))'
+                        r'|ممر (?:ال)?(?:تحميل|رافع|شاحن))|workshop|hangar|loading|forklift')
+
+
+def _truck_hall(room):
+    """2 for a hall a truck may drive into, 0 for a room of people or of plant, 1 where the planner's word
+    leaves it open: a corridor or a maintenance room that its name does not call a workshop, a hall or a
+    loading way, and a hall narrower than the door itself."""
+    role, words = role_words(room)
+    if core_kind(room) or _is_wc(room) or _is_guard(room):
+        return 0
+    if not _goods_hall(room):
+        if role in _NO_TRUCK_ROLES | _OFFICE_ROLES | _ADMIN_ROLES - {'maintenance'} or words & _NO_TRUCK:
+            return 0
+        if role in _PASS_ROLES | {'maintenance'} and not _HALL_NAME.search(_folded(str(room.get('name') or ''))[0]):
+            return 1
+    return 2 if min(_rect(room)[2:]) >= TRUCK_DOOR_W else 1
+
 
 # ------------------------------------------ a stair's landing end ----
 # A stair of two flights has its floor landing at one short end of its room, the same end on
@@ -1733,7 +1780,7 @@ def _template_openings(rooms, ground, notes, landings=None, outside_of=None):
     def step():
         if ground:
             for room in pending:
-                if _OUTSIDE_FIRST.search(_words(room)) and outside(room):
+                if _is_guard(room) and outside(room):
                     return room
         for some, least in ((pending, 2), ([r for r in pending if _role(r) in _PASS_ROLES], 1),
                             (sorted(pending, key=size), 1), (pending, 0)):
@@ -1764,7 +1811,7 @@ def _template_openings(rooms, ground, notes, landings=None, outside_of=None):
                 outside(stair)
         # One personnel entrance into the office block, where it has an outside wall.
         block = [r for r in walled + [r for part in pockets for r in part] if _role(r) in _ENTRY_ROLES and id(r) in reached
-                 and not _OUTSIDE_FIRST.search(_words(r)) and not _is_wc(r)]
+                 and not _is_guard(r) and not _is_wc(r)]
         has_door = any(any(r is b for b in block) for r, _ in personnel_exits_of(rooms))
         for role in _ENTRY_ROLES:
             if has_door:
