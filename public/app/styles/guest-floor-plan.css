@@ -47,7 +47,8 @@
   #guestPlanDialog[open] > :not(#guestPlanViewport) { grid-column: 1; }
   #guestPlanDialog .guest-plan-fields { flex-wrap: wrap; gap: 4px 8px; }
   #guestPlanDialog .guest-plan-fields label { flex: 1 1 6.5rem; }
-  #guestPlanDetails { font-size: .85rem; }
+  /* A minimum height tells the grid the text may shrink to it, and its other lines went under the buttons. */
+  #guestPlanDetails { font-size: .85rem; min-height: auto; }
   #guestPlanDialog footer { align-self: start; gap: 6px; }
   #guestPlanDialog footer button { flex: 1 1 auto; padding-inline: 6px; font-size: 14px; }
 }

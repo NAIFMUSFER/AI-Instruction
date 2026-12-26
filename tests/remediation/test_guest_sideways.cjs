@@ -93,6 +93,23 @@ async function strips(page,left,right,from,to){
    const drawing=await box(page,'#guestPlanViewport'),drawn=await box(page,'#guestPlanViewport svg');
    assert.ok(drawing.h>=height*.7&&drawn.h>=height*.6,`${name}: the plan is drawn ${Math.round(drawn.h)} high in ${Math.round(drawing.h)} of ${height}`);
    for(const id of ['guestPlanClose','guestPlanFloor','guestPlanDetails','guestPlanPicture'])assert.ok(await reached(page,'#'+id),name+': #'+id+' is in view beside the plan');
+   // The words of a chosen room, its sizes among them, are read whole above the buttons: the grid took the
+   // paragraph for one line high and gave the rest of it to the buttons below (third release's check, 26 Dec 2026).
+   for(const [w,h] of name==='sideways-844'?[[width,height],[740,360]]:[[width,height]]){
+    await page.setViewportSize({width:w,height:h});await page.waitForTimeout(150);
+    const cut=await page.evaluate(async()=>{
+     const keys=[...new Set([...document.querySelectorAll('#guestPlanViewport [data-room-key]')].map(e=>e.dataset.roomKey))],details=document.getElementById('guestPlanDetails'),bad=[];let longest=0;
+     for(const key of keys){
+      document.querySelector('#guestPlanViewport [data-room-key="'+CSS.escape(key)+'"]').dispatchEvent(new MouseEvent('click',{bubbles:true}));await new Promise(requestAnimationFrame);
+      const words=document.createRange();words.selectNodeContents(details);const text=words.getBoundingClientRect(),own=details.getBoundingClientRect(),below=details.nextElementSibling.getBoundingClientRect();
+      longest=Math.max(longest,text.height);if(text.bottom>own.bottom+1||text.bottom>below.top+1)bad.push(key+': '+Math.round(text.bottom)+' over '+Math.round(own.bottom)+' and '+Math.round(below.top));
+     }
+     return {rooms:keys.length,longest,bad};
+    });
+    assert.ok(cut.rooms>5&&cut.longest>30,name+': rooms of more than one line are measured '+JSON.stringify(cut));
+    assert.deepEqual(cut.bad,[],`${name}: the words of a chosen room are whole above the buttons at ${w}x${h}`);
+   }
+   await snap('plan-room');await page.setViewportSize({width,height});await page.waitForTimeout(150);
    // What does not fit is scrolled beside the drawing, which stays where it is.
    await page.locator('#guestPlanDownload').evaluate(e=>e.scrollIntoView({block:'nearest'}));
    assert.ok(await reached(page,'#guestPlanDownload'),name+': the other ways to keep the plan are one short scroll away');
