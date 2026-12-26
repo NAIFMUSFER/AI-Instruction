@@ -272,7 +272,7 @@ console.log('PASS selected physical leaf finish persists on both matched canonic
  console.log('PASS approved phone exterior, aerial and ground cutaway keep the measured wall with a margin');
 }
 
-const {guestFrameScheduler,guestRenderLoop}=await import('../../public/app/render/guest-presentation.mjs');
+const {guestFrameScheduler,guestRenderLoop,onViewMoved}=await import('../../public/app/render/guest-presentation.mjs');
 assert.equal(typeof guestFrameScheduler,'function','a static public model must stop submitting frames');
 {
  let available=true,moving=false,drawn=0,sequence=0,damping=0;
@@ -311,7 +311,7 @@ console.log('PASS guest menu avoids redundant paints and view controls still inv
 // the corrected path must settle by elapsed time at both fast and slow rates.
 const frameSource=wiring.slice(wiring.indexOf('let last2=performance.now();'),wiring.indexOf('const acsLegacyVisibility='));
 const controlSource=wiring.slice(wiring.indexOf("orbit.addEventListener?.('start'"),wiring.indexOf("for(const event of ['input'"));
-assert.ok(frameSource.startsWith('let last2=performance.now();')&&controlSource.includes("'change'"));
+assert.ok(frameSource.startsWith('let last2=performance.now();')&&controlSource.includes('onViewMoved(orbit,'));
 function orbitIdleFixture(width,pointerType,frameMs,oldDamping=false){
   const height=width===393?852:900,listeners=new Map(),callbacks=new Map(),classes=new Set(['acs-entered']);
   let sequence=0,clock=0,rendered=0;
@@ -326,7 +326,7 @@ function orbitIdleFixture(width,pointerType,frameMs,oldDamping=false){
   orbit.target.set(10,5.475,12.5);orbit.update();
   // Round 5: the frame also turns the north marker of the view from above (render/north-marker.mjs);
   // this camera looks across, so it is never made here.
-  const state={orbit,camera,guestFrameScheduler,guestRenderLoop,keepGuestAboveGrade,guestFocusTarget:null,createNorthMarker,planNorthDeg,lastBuilding:null,
+  const state={orbit,camera,guestFrameScheduler,guestRenderLoop,onViewMoved,keepGuestAboveGrade,guestFocusTarget:null,createNorthMarker,planNorthDeg,lastBuilding:null,
     // a closer near plane with distance is render/frame-bounds.mjs's own; the lens here stays as it is
     nearFollows,bounds:{c:new THREE.Vector3(10,5,12),r:18},
     guestViewport:()=>({top:0,height}),
