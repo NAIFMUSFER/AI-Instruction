@@ -1030,13 +1030,15 @@ def zoning_findings(building, brief=None):
                     'الصالة أكبر من غرفة النوم الرئيسية، أو اذكر السبب في افتراضات التصميم.'
                     % (_named(room), _fmt(area), _named(master), _fmt(master_area)),
                     [room, master], living_m2=round(area, 2), master_m2=round(master_area, 2)))
-        family = sum(c['baths'] - c['guest_baths'] for c in floors)
+        guest = sum(c['guest_baths'] for c in floors)             # named only where one is drawn
+        family = sum(c['baths'] for c in floors) - guest
         if len(beds) >= MASTER_FROM_BEDROOMS and family <= 1:
             place = floors[0]['place'] if not single else _Place(None, [], None, True)
             found.append(place.finding(
                 'SINGLE_BATHROOM', False,
-                'عدد غرف النوم في المسكن %d، و%s عدا دورة مياه الضيوف. اجعل لغرفة النوم الرئيسية '
-                'حمامًا خاصًا، ولبقية الغرف حمامًا آخر.' % (len(beds), 'لها حمام واحد فقط' if family == 1 else 'لا حمام لها'),
+                'عدد غرف النوم في المسكن %d، و%s%s. اجعل لغرفة النوم الرئيسية '
+                'حمامًا خاصًا، ولبقية الغرف حمامًا آخر.' % (len(beds), 'لها حمام واحد فقط' if family == 1 else 'لا حمام لها',
+                                                          ' عدا دورة مياه الضيوف' if guest else ''),
                 [b[0] for b in beds], bedrooms=len(beds), bathrooms=family))
     # An uploaded drawing records only the openings visible in the source.
     # For unnamed dining only, report the uncertainty without vetoing

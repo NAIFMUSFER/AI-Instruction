@@ -201,9 +201,15 @@ class TheOwnersFlat(unittest.TestCase):
         self.assertIn("ولها حمام واحد فقط عدا دورة مياه الضيوف", one["ar"])
         bare = owner_building()
         for floor in bare["floors"].values():
-            floor["rooms"] = [r for r in floor["rooms"] if r["role"] != "bathroom"]
+            floor["rooms"] = [r for r in floor["rooms"] if r["role"] != "bathroom" or Z.is_guest_named(r)]
         none = next(f for f in Z.check(bare, OWNER_BRIEF)[1] if f["code"] == "SINGLE_BATHROOM")
         self.assertIn("ولا حمام لها عدا دورة مياه الضيوف", none["ar"])
+        # 26 Dec 2026: a guest WC is named only where one is drawn.
+        for floor in bare["floors"].values():
+            floor["rooms"] = [r for r in floor["rooms"] if not Z.is_bath(r)]
+        none = next(f for f in Z.check(bare, OWNER_BRIEF)[1] if f["code"] == "SINGLE_BATHROOM")
+        self.assertIn("ولا حمام لها. اجعل لغرفة النوم الرئيسية حمامًا خاصًا", none["ar"])
+        self.assertNotIn("الضيوف", none["ar"])
         master = [f for f in self.advisory if f["code"] == "MASTER_NO_ENSUITE"]
         self.assertEqual(sorted(f["rooms"][0] for f in master), ["f_e_master", "f_e_master", "f_w_master", "f_w_master"])
         corridor = next(f for f in self.advisory if f["code"] == "LONG_CORRIDOR")
