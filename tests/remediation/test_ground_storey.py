@@ -3,7 +3,12 @@
 Audit of 25 December 2026: with a cellar under part of a villa every ground-floor room beside it was told
 to hang in the air, the street door was told to open onto the void, the free repair took it away, the car
 stalls were measured on the cellar's walls, and the shop and mosque rules looked for their entrance in
-the cellar. One reading serves every check now (acs_residential_access.street_index).
+the cellar. One reading serves every check now (acs_storey_names.street_index).
+
+The independent checker of that repair, the same day: a plan that counts its storeys from the basement
+up (0, 1, 2) got all of it back, and the free repair took away the house's only street door. Which
+storey is a basement is read from what the plan says of it (acs_storey_names.below_grade), a new plan is
+numbered from the street, and the repair never leaves a house with no way in.
 
 Run: PYTHONPATH=.:tests/remediation python3 tests/remediation/test_ground_storey.py
 """
@@ -12,12 +17,19 @@ import re
 import unittest
 from pathlib import Path
 
+import acs_agent_designer as D
+import acs_brief_check as B
+import acs_dwelling_zoning as Z
+import acs_life_safety as L
 import acs_plot_rules as P
 import acs_residential_access as A
 import acs_residential_generation as G
+import acs_self_heal as H
+import acs_storey_names as N
 import acs_typology_common as C
 import acs_typology_mosque as MOSQUE
 import acs_typology_retail as RETAIL
+import acs_understand as U
 import acs_validate as V
 import warehouse_planning as W
 from review_plans import building, codes, door, flats, house, messages, review, room, rooms, with_basement
@@ -34,6 +46,24 @@ def cellar(model):
     stair.update(id='stair_b', windows=[])
     return with_basement(model, stair, room('store', 'storage', [x, z - 4 if side == 'N' else z + d, w, 4],
                                             door(A.OPPOSITE[side], w / 2), name='مخزن القبو'))
+
+
+def counted_up(model, **said):
+    """``model`` with its basement as storey 0, as a plan that counts from the bottom; ``said`` is what its
+    level says of itself (``None`` takes a key away)."""
+    for level in model['levels']:
+        level['index'] += 1
+        level['id'] = 'L%d' % level['index']
+    lowest = model['levels'][0]
+    lowest.update(said)
+    for key in [k for k, v in lowest.items() if v is None]:
+        del lowest[key]
+    return model
+
+
+# What a basement may say of itself: its name and height; its name alone; its height alone; its kind.
+BASEMENTS = {'name and height': {}, 'name': {'elevation': None}, 'height': {'name': 'مخزن'},
+             'kind': {'name': None, 'elevation': None, 'kind': 'basement', 'template': 'basement'}}
 
 
 def rules(plan, brief):
@@ -97,7 +127,104 @@ class OneStreetStorey(unittest.TestCase):
                      'acs_typology_mosque.py', 'warehouse_planning.py', 'acs_validate.py', 'acs_plan_bridge.py'):
             text = (ROOT / name).read_text(encoding='utf-8')
             self.assertNotRegex(text, r"_occupied\(building\)\[0\]|storeys\[0\]\[0\]|min\(levels, key", name)
-            self.assertEqual(len(re.findall(r'def street_index', text)), int(name == 'acs_residential_access.py'), name)
+        self.assertIs(A.street_index, N.street_index)
+        for path in ROOT.glob('*.py'):
+            text, own = path.read_text(encoding='utf-8'), path.name == 'acs_storey_names.py'
+            self.assertEqual(len(re.findall(r'^def (?:street_index|below_grade)\b', text, re.M)), 2 * own, path.name)
+            self.assertEqual(bool(re.search(r'BELOW_GRADE_M = |سرداب\|', text)), own, path.name)
+            self.assertIsNone(re.search(r'^def _basement\b', text, re.M) if not own else None, path.name)
+
+
+class CountedFromTheBasement(unittest.TestCase):
+    """A basement stored as storey 0 is still a basement, and the ground floor over it the ground floor."""
+    def test_what_a_storey_says_of_itself(self):
+        for level, below in (({'index': -1}, True), ({'index': 0, 'kind': 'basement'}, True), ({'index': 0, 'id': 'B1'}, True),
+                             ({'index': 0, 'name': 'القبو'}, True), ({'index': 0, 'name': 'سرداب الخدمات'}, True),
+                             ({'index': 0, 'name': 'الدور تحت الأرضي'}, True), ({'index': 0, 'name': 'Basement'}, True),
+                             ({'index': 0, 'name': 'القبو تحت الدور الأرضي'}, True), ({'index': 0, 'elevation': -3.2}, True),
+                             ({'index': 0, 'name': 'الدور الأرضي فوق القبو', 'id': 'L0'}, False), ({'index': 1}, False),
+                             ({'index': 0, 'name': 'الدَّور الأرضي', 'template': 'over_basement'}, False),
+                             ({'index': 0, 'elevation': -.6}, False), ({'index': 2, 'name': 'الدور الأول'}, False)):
+            with self.subTest(level=level):
+                self.assertEqual(N.below_grade(level), below)
+                self.assertEqual(B.storey_kind({}, level) == 'basement', below)
+                self.assertEqual(Z.level_kind({}, level) == 'basement', below)
+
+    def test_the_street_storey_whatever_it_is_numbered(self):
+        for said in BASEMENTS.values():
+            for plan in (house, flats):
+                self.assertEqual(N.street_index(counted_up(cellar(plan()), **said)['levels']), 1, said)
+        # A floor a metre under the yard with no other at the street is entered by steps, and named by its number.
+        self.assertEqual(N.street_index([{'index': 0, 'elevation': -1.2}, {'index': 1, 'elevation': 2.0}]), 0)
+        self.assertEqual(N.street_index([{'index': 0, 'elevation': -1.2}, {'index': 1}]), 0)
+
+    def test_the_house_is_approved_as_it_is_with_the_basement_under_zero(self):
+        for plan in (house, flats):
+            for case, said in BASEMENTS.items():
+                with self.subTest(plan=plan.__name__, basement=case):
+                    report = review(counted_up(cellar(plan()), **said))
+                    self.assertEqual(messages(report), [])
+                    self.assertTrue(report['can_approve'], report['scopes'])
+
+    def test_the_free_repair_leaves_the_street_door(self):
+        for case, said in BASEMENTS.items():
+            model = counted_up(cellar(house()), **said)
+            rooms(model, 'upper')['bed1']['doors'].append(door('W', 7))       # and a real fall upstairs
+            healed = H.heal(model, [], 'فيلا بقبو')[0]
+            with self.subTest(basement=case):
+                self.assertEqual(rooms(healed, 'ground')['hall']['doors'], rooms(model, 'ground')['hall']['doors'])
+                self.assertEqual([d['edge'] for d in rooms(healed, 'upper')['bed1']['doors']], ['E'])
+                self.assertTrue(review(healed)['can_approve'])
+
+    def test_the_free_repair_never_takes_the_last_way_in(self):
+        """A plan that says nothing of its lowest storey, or a house on a slope: a door upstairs that leads
+        outside may be the entrance, so it is left for the customer. A door onto a hole is taken all the same."""
+        for elevation in (None, 0.0):
+            model = counted_up(cellar(house()), name='الدور السفلي', template='lower', elevation=elevation, id='L0')
+            model['floors']['lower'] = model['floors'].pop('basement')
+            if elevation is not None:
+                for level in model['levels']:
+                    level['elevation'] = round(3.2 * level['index'], 2)
+            rooms(model, 'upper')['bed1']['doors'].append(door('W', 7))
+            healed = H.heal(copy.deepcopy(model), [], 'فيلا')[0]
+            with self.subTest(elevation=elevation):
+                for template in ('ground', 'upper'):
+                    self.assertEqual({k: r['doors'] for k, r in rooms(healed, template).items()},
+                                     {k: r['doors'] for k, r in rooms(model, template).items()})
+            rooms(model, 'lower')['store']['doors'].append(door('N', 1))        # now the lowest storey is walked into
+            self.assertNotIn('W', [d['edge'] for d in rooms(H.heal(model, [], 'فيلا')[0], 'upper')['bed1']['doors']])
+
+    def test_no_storey_more_than_it_has(self):
+        """The stairs a tall building needs are counted from the street, not from the basement's floor."""
+        for said in BASEMENTS.values():
+            self.assertEqual([(index, len(own)) for index, _, own in L._storeys(counted_up(cellar(house()), **said))],
+                             [(index, len(own)) for index, _, own in L._storeys(house())], said)
+
+    def test_a_new_plan_is_numbered_from_the_street(self):
+        as_drawn = lambda model: [(l['index'], l['template'], l.get('elevation')) for l in model['levels']]
+        for case, said in BASEMENTS.items():
+            for bring in (D.normalise_building, U.validate):
+                with self.subTest(basement=case, by=bring.__name__):
+                    model = bring(counted_up(cellar(house()), **said))
+                    self.assertEqual(sorted(l['index'] for l in model['levels']), [-1, 0, 1])
+                    self.assertEqual(next(l['template'] for l in model['levels'] if l['index'] == 0), 'ground')
+                    self.assertEqual(as_drawn(bring(copy.deepcopy(model))), as_drawn(model))
+                    self.assertTrue(review(model)['can_approve'])
+        for plan in (house(), cellar(house())):
+            self.assertEqual(as_drawn(D.normalise_building(copy.deepcopy(plan))), as_drawn(plan))
+        above = house()
+        for level in above['levels']:
+            level['index'] += 1                                 # a plan that counts its ground floor as one
+        self.assertEqual(as_drawn(D.normalise_building(copy.deepcopy(above))), as_drawn(above))
+
+    def test_an_edit_keeps_the_numbers_of_the_saved_plan(self):
+        model = counted_up(cellar(house()))
+        self.assertEqual([l['index'] for l in U.validate(model, inherited_opening_ids={})['levels']], [0, 1, 2])
+
+    def test_who_draws_is_told_how_storeys_are_numbered(self):
+        self.assertIn('a basement under it is B1, index -1', D.SYSTEM)
+        self.assertIn('والقبو تحته -1', U.SCHEMA_BRIEF)
+        self.assertIn('والقبو تحته -1', U.OUTLINE_MSG)
 
 
 class PlotRulesOverACellar(unittest.TestCase):

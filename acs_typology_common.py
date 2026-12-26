@@ -22,7 +22,7 @@ import contextvars
 import math
 from collections import defaultdict
 
-from acs_storey_names import floor_name
+from acs_storey_names import floor_name, street_index
 
 EPS = 1e-4
 SHARED_EDGE_MIN_M = 0.6        # same as acs_validate.SHARED_EDGE_MIN: a wall, not a corner touch
@@ -849,12 +849,12 @@ def core_findings(building):
     levels = storeys(building)
     if sum(n for _, _, n in levels) < 2:     # storeys, not templates: one may repeat (review 85)
         return out
-    found, ground = core_rows(building), None
+    found, ground, street = core_rows(building), None, street_index(occupied_levels(building))
     for template, index, _ in levels:
         cores = {(row['kind'], row['core']): row['room'] for row in found
                  if row['template'] == template and row['kind'] != 'shaft'}
         if not any(kind == 'stairs' for kind, _ in cores):
-            if index < 0 and driven_in(rooms_of(building, template)):
+            if index < street and driven_in(rooms_of(building, template)):
                 continue
             out.append(finding('CORE_STAIRS_MISSING', 'error', floor_name(index) + ' بلا درج. لكل دور درج role=stairs '
                 'بالمستطيل نفسه وcore_id نفسه في كل الأدوار.', 'program', fix='add the stairs core on this storey',

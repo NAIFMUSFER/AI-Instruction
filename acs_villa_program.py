@@ -246,13 +246,11 @@ def _storeys(building):
     return list(first), first
 
 
-def _ground(templates, first):
+def _ground(building, templates):
     """The storey entered from the street among ``templates`` (never the basement under it), or None."""
-    from acs_residential_access import street_index
-    if not templates:
-        return None
-    level = street_index([{'index': first[t]} for t in templates])
-    return next(t for t in templates if first[t] == level)
+    from acs_residential_access import street_level
+    levels = [l for l in P._occupied(building) if l['template'] in templates]
+    return (street_level(levels) or (levels[0] if levels else {})).get('template')
 
 
 def _floor_name(index):
@@ -752,12 +750,12 @@ def check(building, brief, requirements, plot=None, unit=None):
         return blocking, advisory
     every = {t: P._rooms(building, t) for t in templates}
     rooms = {t: [r for r in every[t] if _owned(r, unit)] for t in templates}
-    building_ground = _ground(templates, first)
+    building_ground = _ground(building, templates)
     if unit is not None:
         templates = [t for t in templates if any(_owner_room(r, unit) for r in rooms[t])]
         if not templates:
             return blocking, advisory
-    ground = _ground(templates, first)
+    ground = _ground(building, templates)
     merged = set()
     for t in templates:
         for room in rooms[t]:
@@ -857,7 +855,7 @@ def layout_findings(building, requirements, brief=None):
     bedroom the brief sized itself (``brief``) is not called oversized."""
     program = confirmed_program(requirements)
     templates, first = _storeys(building)
-    ground = _ground(templates, first)
+    ground = _ground(building, templates)
     rooms = {t: P._rooms(building, t) for t in templates}
     sizes, wall_t = stated_sizes(brief), _wall_t(building)
     out = []

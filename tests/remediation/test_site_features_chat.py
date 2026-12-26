@@ -406,18 +406,15 @@ class Rules(unittest.TestCase):
                 self.assertIs(A.lift_outdoor(building), building)
         # Only basements: no floor holds the garden.
         self.assertIsNone(A.ground_template(villa([{'index': -1, 'template': 'basement', 'kind': 'basement'}])))
-        # The basement test is the zoning check's, restated (server modules do not import it).
-        from acs_dwelling_zoning import level_kind
-        building = villa([ground])
-        for level in (ground, dict(ground, index=1), {'index': -1, 'template': 'ground'},
-                      {'index': 0, 'template': 'ground', 'elevation': -1.0},
-                      {'index': 0, 'template': 'ground', 'elevation': -0.9}, {'index': 0, 'template': 'ground', 'id': 'B1'},
-                      {'index': 0, 'template': 'ground', 'id': 'lb1'}, {'index': 0, 'template': 'ground', 'name': 'القبو'},
-                      {'index': 0, 'template': 'ground', 'name': 'تحت مستوى الأرض'},
-                      {'index': 0, 'template': 'ground', 'name': 'Cellar'}, {'index': 0, 'template': 'ground', 'kind': 'Basement'},
-                      {'index': 0, 'template': 'ground', 'name': 'الدور الأرضي'}):
+        # The garden goes to the storey at the street, whatever one says of the storey under it.
+        for level in ({'index': -1}, {'index': 0, 'elevation': -1.0}, {'index': 0, 'id': 'B1'}, {'index': 0, 'name': 'القبو'},
+                      {'index': 0, 'name': 'تحت مستوى الأرض'}, {'index': 0, 'name': 'Cellar'}, {'index': 0, 'kind': 'Basement'}):
             with self.subTest(level=level):
-                self.assertEqual(A._basement(level), level_kind(building, level) == 'basement')
+                self.assertEqual(A.ground_template(villa([dict(level, template='under'), dict(ground, index=1)])), 'ground')
+        for level in ({'index': 0, 'elevation': -0.9}, {'index': 0, 'name': 'الدور الأرضي'}, {'index': 0}):
+            with self.subTest(level=level):
+                self.assertEqual(A.ground_template(villa([dict(level, template='ground'), {'index': 1, 'template': 'up'}])),
+                                 'ground')
 
     def test_a_walk_asked_around_a_pool_in_a_large_garden_is_a_disclosed_ring(self):
         building = model()

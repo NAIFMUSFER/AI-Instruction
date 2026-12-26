@@ -125,18 +125,20 @@ class DarkBasement(unittest.TestCase):
     """A real villa with a games hall in its basement could not be approved: the review asked
     for a window in an outside wall, and earth stands behind that wall (2026-12-23)."""
 
-    def dark(self, role, level=-1):
+    def dark(self, role, storey="basement", up=0):
         model = villa()
-        model["levels"][0]["index"] = level
-        model["floors"]["basement"]["rooms"].append(room("games", role, [0, 0, 6, 5], name="صالة ألعاب"))
+        for level in model["levels"]:
+            level["index"] += up
+        model["floors"][storey]["rooms"].append(room("games", role, [0, 0, 6, 5], name="صالة ألعاب"))
         found = A.room_quality(model)
         return [[i for i in part if i["code"] == "ROOM_NO_EXTERIOR_WINDOW" and i["room_ref"][1] == "games"] for part in found]
 
     def test_a_games_hall_below_ground_is_a_note_that_says_what_it_needs(self):
-        blocking, notes = self.dark("living")
-        self.assertEqual((len(blocking), len(notes)), (0, 1))
-        self.assertIn("تهوية ميكانيكية", notes[0]["message"])
-        self.assertNotIn("أضف نافذة", notes[0]["message"])
+        for up in (0, 1):               # numbered -1, or 0 by a plan that counts from the basement
+            blocking, notes = self.dark("living", up=up)
+            self.assertEqual((len(blocking), len(notes)), (0, 1))
+            self.assertIn("تهوية ميكانيكية", notes[0]["message"])
+            self.assertNotIn("أضف نافذة", notes[0]["message"])
 
     def test_a_bedroom_below_ground_still_stops_the_approval(self):
         for role in ("bedroom", "maid_room", "driver_room"):
@@ -145,8 +147,9 @@ class DarkBasement(unittest.TestCase):
             self.assertIn("منور", blocking[0]["message"])
 
     def test_above_ground_nothing_changes(self):
-        blocking, _ = self.dark("living", level=0)
-        self.assertIn("أضف نافذة", blocking[0]["message"])
+        for up in (0, 1):
+            blocking, _ = self.dark("living", "ground", up)
+            self.assertIn("أضف نافذة", blocking[0]["message"])
 
 
 class ReadingCorner(unittest.TestCase):

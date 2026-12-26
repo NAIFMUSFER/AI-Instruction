@@ -52,7 +52,7 @@ from __future__ import annotations
 import math
 import re
 
-from acs_storey_names import said_name
+from acs_storey_names import said_name, street_index
 
 STAIR_ROLES = ("stairs", "stair")
 NOT_OCCUPIED = ("stairs", "stair", "elevator", "lift", "shaft", "roof_deck", "void", "duct")
@@ -299,14 +299,17 @@ def _residential(building):
 
 
 def _storeys(building):
-    """Occupied storeys above grade, in order, with their rooms."""
+    """Occupied storeys above grade, in order, with their rooms: counted from the one entered from
+    the street, so that a plan numbered from its basement up has no storey more than it has."""
     floors = building.get("floors") or {}
     out = []
-    for level in building.get("levels") or []:
-        if not isinstance(level, dict) or level.get("kind") in ("roof", "basement"):
-            continue
-        index = level.get("index")
-        if not isinstance(index, int) or index < 0:
+    levels = [level for level in building.get("levels") or []
+              if isinstance(level, dict) and level.get("kind") != "roof" and isinstance(level.get("index"), int)]
+    street = max(0, street_index(levels))
+    under = street if any(0 <= level["index"] < street for level in levels) else 0
+    for level in levels:
+        index = level["index"] - under
+        if level.get("kind") == "basement" or index < 0:
             continue
         rooms = (floors.get(level.get("template")) or {}).get("rooms") or []
         out.append((index, level.get("id") or level.get("template"), [r for r in rooms if _rect(r)]))
