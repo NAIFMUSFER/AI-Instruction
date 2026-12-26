@@ -369,10 +369,16 @@ YARD_SERVICE_MAX_M2=6.0
 def outdoor_role(room):
     """An open-air space by its role (acs_geometry_contract), whatever low walls stand round
     it: a garden, a yard, a court, a terrace. A walled car park or a walled porch is a room."""
-    from acs_geometry_contract import exterior_space,role_words
+    from acs_geometry_contract import OUTSIDE_FACE_ROLES,exterior_space,role_words
+    role=role_words(room)[0]
+    if role not in OPEN_AIR_ROLES|PORCH_ROLES|OUTSIDE_FACE_ROLES and not exterior_space(room):return False
+    return wall_less(room) or not _roofed(room)
+
+def _roofed(room):
+    """A porch, an arcade or parking under a roof: outside only where it has no wall."""
+    from acs_geometry_contract import role_words
     role,words=role_words(room)
-    if role not in OPEN_AIR_ROLES|PORCH_ROLES and not exterior_space(room):return False
-    return wall_less(room) or not (role in PORCH_ROLES or words&{'porch','canopy','parking'})
+    return role in PORCH_ROLES or bool(words&{'porch','canopy','parking'})
 
 def _open_ground(room):
     """A space outside: an outdoor one, or a room listed with no wall at all."""
@@ -429,9 +435,11 @@ def _entered(room,rooms,outside):
 
 def _walked_into(rooms):
     """id() of the open spaces of a storey a person walks into: over a side with no wall, or
-    through a gate, from the open air or from another such space. A court, a garden or a
-    terrace walled on every side with no gate is not one of them."""
-    airy,out=[r for r in rooms if _open_ground(r)],set()
+    through a gate, from the open air or from another such space. A porch or open parking with a
+    wall on some of its sides is one; a court, a garden or a terrace walled on every side with no
+    gate is not."""
+    airy=[r for r in rooms if _open_ground(r) or _roofed(r) and any(open_side(r,side) for side in OPPOSITE)]
+    out=set()
     while True:
         more={id(r) for r in airy if id(r) not in out and _entered(r,rooms,out)}
         if not more:return out
@@ -449,6 +457,45 @@ def opens_outside(room,rooms):
     outside=_walked_into(rooms)
     return bool(outside_doors(room,rooms,outside)) or any(
         f['width']>=PASSAGE_MIN_M-EPS for f in feature_outside(room,[o for o in rooms if id(o) not in outside],'doors'))
+
+# The doors people leave a building by. One rule for the review's exit checks, the building-type
+# packs and the warehouse planner (26 Dec 2026): a roller door and a 0.4 m hatch were ways out of a
+# shop and none of a warehouse, and a door onto an open porch was a way in and no way out.
+# A door forklifts drive through: the low end of the dock opening the planner is given (2.7-3.0 m,
+# acs_understand KNOWLEDGE_WAREHOUSE). Narrower is a pedestrian door. acs_plan_integrity blocks an
+# edit that narrows a vehicle door below it.
+VEHICLE_DOOR_MIN_W=2.7
+VEHICLE_DOOR_WORDS=('roller','overhead','sectional','shutter','garage','vehicle','loading','truck','dock','rolling')
+
+def vehicle_door(door,industrial=False):
+    """A door for cars or goods: one its own words call so and, in a store or a factory, any door
+    that wide (elsewhere a wide opening is the open front of a hall, geometry_contract.open_passage)."""
+    width=door.get('width',door.get('w'))
+    words=' '.join(str(door.get(k) or '') for k in ('kind','type','name')).lower()
+    return any(w in words for w in VEHICLE_DOOR_WORDS) or (
+        industrial and type(width) in (int,float) and width>=VEHICLE_DOOR_MIN_W-1e-6)
+
+def exit_doors(rooms,industrial=False,street=True):
+    """[(room, door)] of one storey: the doors a person leaves the building by. Each opens whole, and
+    wide enough for him, onto the open air or an open space he walks out of (outside_doors), and is
+    not for cars or goods. The gate of a court or a yard is no door of the building. On a storey not
+    at the ``street`` nobody walks off a terrace, so only a door straight onto the open air counts."""
+    outside=_walked_into(rooms) if street else set()
+    return [(room,door) for room in rooms if not outdoor_role(room) for door in outside_doors(room,rooms,outside)
+            if type(door.get('offset')) in (int,float) and not vehicle_door(door,industrial)]
+
+def street_storey(building):
+    """The number of the storey people leave the building by, from which the exit checks count the
+    others (street_index); None for upper floors handed in without it: the lowest one is not numbered
+    as the ground, and nobody comes into its rooms from outside. A shop of one storey numbered 1 was
+    asked for an escape stair, and one upper floor alone was told that its stairs are none."""
+    levels=[l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']
+    street=street_index(levels)
+    if not street or any(type(l.get('index')) is int and l['index']<street for l in levels):return street
+    level=street_level(levels)
+    rooms=next((rooms for template,rooms in _rooms_of(building) if level and template==level.get('template')),[])
+    inside=ways_in(rooms)
+    return street if any(r.get('id') in inside and not outdoor_role(r) for r in rooms) else None
 
 # A bay's or a chamfer's door or window (acs_room_shape, beside this file in the
 # designer's sandbox) faces outside when, just beyond its facet, no enclosed indoor
@@ -537,7 +584,7 @@ def wall_less(room):
     return (isinstance(walls,str) and walls.strip().lower() in ('none','line')) or (
         isinstance(walls,list) and not any(side in walls for side in OPPOSITE))
 
-PORCH_ROLES={'porch','portico','canopy'}
+PORCH_ROLES={'porch','portico','canopy','arcade','colonnade','loggia','riwaq','forecourt'}
 
 def open_air(room,rooms):
     """A wall-less porch (a covered porch under an upper room) with a side on

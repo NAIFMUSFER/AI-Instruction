@@ -53,7 +53,8 @@ import math
 import re
 
 from acs_geometry_contract import OUTSIDE_FACE_ROLES, core_room, lift_room, stair_room
-from acs_storey_names import floor_name, said_name, street_index
+from acs_api_errors import people
+from acs_storey_names import floor_name, floors_text, said_name
 
 NOT_OCCUPIED = ("shaft", "roof_deck", "void", "duct")          # beside the stairs and the lifts
 CROWD_ROLES = ("showroom", "shop", "retail", "hall", "assembly", "majlis_hall", "waiting", "prayer",
@@ -264,13 +265,13 @@ def _door_points(room):
     return out
 
 
-EXIT_TO = ("corridor", "lobby", "stair", "hall", "entrance", "foyer", "circulation", "outside")
+EXIT_TO = ("corridor", "lobby", "stair", "hall", "entrance", "foyer", "circulation")
 
 
 def _behind(room, door, rooms):
     """The role of the room on the other side of ``door`` (a door the plan gives
-    no "to" or "pair", as ACS's own plans draw them), or "outside" when no room of
-    the storey is there. B7 (2026-12-10): a mosque hall with doors on its north and
+    no "to" or "pair", as ACS's own plans draw them), or "" when no room of the
+    storey is there. B7 (2026-12-10): a mosque hall with doors on its north and
     west facades was told «فيها باب واحد»; those doors were read as leading nowhere."""
     rect = _rect(room)
     c = door.get("offset")
@@ -288,15 +289,27 @@ def _behind(room, door, rooms):
         if other is not room and r and r[0] - 1e-6 <= p[0] <= r[0] + r[2] + 1e-6 \
                 and r[1] - 1e-6 <= p[1] <= r[1] + r[3] + 1e-6:
             return str(other.get("role") or "")
-    return "outside"
+    return ""
 
 
-def _exit_doors(room, roles, rooms=()):
-    """Doors that lead out (outside, a corridor, lobby or stair), not into a
-    store room or a WC: a showroom's three doors were one exit (audit ENG-02)."""
-    count = 0
+def _exit_doors(room, roles, rooms, outside):
+    """(doors that lead out (outside, a corridor, lobby or stair), doors nobody
+    leaves by). A door into a store room or a WC is neither: a showroom's three
+    doors were one exit (audit ENG-02).
+    ``outside``: the id() of the storey's doors to the outside
+    (acs_residential_access.exit_doors); a door for cars or one too narrow for a
+    person leads nobody out, whatever is behind it."""
+    from acs_residential_access import PASSAGE_MIN_M, vehicle_door
+    count = shut = 0
     for door in room.get("doors") or []:
         if not isinstance(door, dict) or door.get("kind") == "window":
+            continue
+        width = door.get("width", door.get("w"))
+        if id(door) in outside:
+            count += 1
+            continue
+        if vehicle_door(door) or isinstance(width, (int, float)) and width < PASSAGE_MIN_M - 1e-6:
+            shut += 1
             continue
         target = str(door.get("to") or "")
         if not target and isinstance(door.get("pair"), str):
@@ -307,7 +320,7 @@ def _exit_doors(room, roles, rooms=()):
             target = roles.get(target, target)
         if any(k in target for k in EXIT_TO):
             count += 1
-    return count
+    return count, shut
 
 
 def _residential(building):
@@ -317,15 +330,15 @@ def _residential(building):
 
 def _storeys(building):
     """Occupied storeys above grade, in order, with their rooms: counted from the one entered from
-    the street, so that a plan numbered from its basement up has no storey more than it has."""
+    the street (acs_residential_access.street_storey), whatever the plan numbers it."""
+    from acs_residential_access import street_storey
     floors = building.get("floors") or {}
     out = []
     levels = [level for level in building.get("levels") or []
               if isinstance(level, dict) and level.get("kind") != "roof" and isinstance(level.get("index"), int)]
-    street = max(0, street_index(levels))
-    under = street if any(0 <= level["index"] < street for level in levels) else 0
+    street = street_storey(building) or 0
     for level in levels:
-        index = level["index"] - under
+        index = level["index"] - street
         if level.get("kind") == "basement" or index < 0:
             continue
         rooms = (floors.get(level.get("template")) or {}).get("rooms") or []
@@ -374,6 +387,29 @@ def _as_drawn(building):
         return building
 
 
+def _stopping_stairs(building, storeys):
+    """[(stair room, the storey it starts from, the storeys it serves)]: the stairs above the street
+    storey that do not go down to it, on ``storeys`` (_storeys, in order). One that stands over another
+    stair, or starts on a storey with its own door outside, does."""
+    from acs_core_align import cores
+    from acs_residential_access import exit_doors
+    runs = {}
+    for row in cores(building):
+        if row["kind"] == "stairs":
+            runs.setdefault(row["core"], []).extend((at, r) for at, (_, _, rooms) in enumerate(storeys)
+                                                    for r in rooms if r is row["room"])
+    out = []
+    for run in filter(None, runs.values()):
+        at, room = min(run, key=lambda r: r[0])
+        if storeys[at][0] <= 0 or not at or exit_doors(storeys[at][2], street=False):
+            continue
+        x, z, w, d = _rect(room)
+        if not any(stair_room(o) and _rect(o)[0] < x + w and x < _rect(o)[0] + _rect(o)[2]
+                   and _rect(o)[1] < z + d and z < _rect(o)[1] + _rect(o)[3] for o in storeys[at - 1][2]):
+            out.append((room, at, sorted({a for a, _ in run})))
+    return out
+
+
 def check(building, sprinklered=True):
     if not isinstance(building, dict):
         return []
@@ -383,24 +419,40 @@ def check(building, sprinklered=True):
     floor_height = float(building.get("floor_height") or 3.2)
     wall_t = _wall_t(building)
     fraction = SPRINKLER_FRACTION if sprinklered else 0.5
-    findings = []
+    findings, told = [], {}
+    storeys = _storeys(building)
+    from acs_residential_access import exit_doors, street_storey
+    base = street_storey(building) or 0           # a storey's own number is its place above the street and this
+    street = floor_name(base, building)
 
     def add(code, level, room, blocking, ar):
         findings.append({"code": code, "level": level, "room": room, "blocking": blocking, "ar": ar})
 
-    for index, level_id, rooms in _storeys(building):
+    def tell(code, room, blocking, ar):
+        """One note for a fault several storeys share, naming them all where it says [floors]."""
+        if (code, room, ar) not in told:
+            add(code, level_id, room, blocking, ar)
+            told[code, room, ar] = (findings[-1], [])
+        told[code, room, ar][1].append(base + index)
+
+    for index, level_id, rooms in storeys:
         stairs = [r for r in rooms if stair_room(r)]
         occupied = [r for r in rooms if _occupied(r)]
         area = sum(_rect(r)[2] * _rect(r)[3] for r in occupied)
         above_grade = index >= 1
         if above_grade:
             need = exits_needed(index, area, residential, single)    # the 4th storey above grade and higher
-            why = "دور سكني فوق الثالث" if residential else "دور يتجاوز 49 شخصًا (%.0f م² ÷ 9.3)" % area
             if len(stairs) < need:
+                why = ("الدور السكني الذي تحته ثلاثة أدوار أو أكثر يحتاج درجين منفصلين" if residential else
+                       "دور بمساحة %.0f م² يُحسب فيه %s (شخص لكل 9.3 م²)، وما زاد على 49 شخصًا يحتاج درجين منفصلين"
+                       % (area, people(area / PERSON_M2)))
                 # B7: a storey that needs one stair is not «above the third».
-                add("EXIT_COUNT", level_id, None, blocks("EXIT_COUNT"),
-                    "%s يحتاج مخرجين (درجين منفصلين) وفيه %d فقط." % (why, len(stairs)) if need == 2 else
-                    "دور فوق الأرضي بلا درج يصل إليه، ويحتاج درجًا واحدًا على الأقل.")
+                tell("EXIT_COUNT", None, blocks("EXIT_COUNT"),
+                     "[floors] %s. %s. أضف %s إلى %s ويصل إلى الخارج."
+                     % ("بدرج واحد فقط" if stairs else "بلا درج", why,
+                        "درجًا ثانيًا بعيدًا عن الأول، ينزل" if stairs else "درجين متباعدين، ينزل كل منهما", street)
+                     if need == 2 else
+                     "[floors] بلا درج، وكل دور فوق %s يحتاج درجًا واحدًا على الأقل. أضف درجًا ينزل إلى %s." % (street, street))
         if len(stairs) >= 2:
             xs = [p for r in occupied for p in (_rect(r)[0], _rect(r)[0] + _rect(r)[2])]
             zs = [p for r in occupied for p in (_rect(r)[1], _rect(r)[1] + _rect(r)[3])]
@@ -409,9 +461,9 @@ def check(building, sprinklered=True):
                 best = max(min(math.dist(a, b) for a in _door_points(s1) for b in _door_points(s2))
                            for i, s1 in enumerate(stairs) for s2 in stairs[i + 1:])
                 if best < fraction * diagonal - 1e-6:
-                    add("EXIT_SEPARATION", level_id, None, blocks("EXIT_SEPARATION"),
-                        "الدرجان متقاربان: %.1f م بين بابيهما، والمطلوب %.1f م على الأقل (ثلث قطر الدور %.1f م، بافتراض مرشات)."
-                        % (best, fraction * diagonal, diagonal))
+                    tell("EXIT_SEPARATION", None, blocks("EXIT_SEPARATION"),
+                         "[floors]: الدرجان متقاربان، %.1f م بين بابيهما، والمطلوب %.1f م على الأقل (ثلث قطر الدور %.1f م، "
+                         "بافتراض مرشات). أبعد أحد الدرجين، أو انقل بابه إلى الطرف الأبعد." % (best, fraction * diagonal, diagonal))
         for stair in stairs:
             if not _stair_fits(_rect(stair), floor_height, residential, wall_t):
                 add("STAIR_FIT", level_id, stair.get("id"), True,
@@ -431,17 +483,36 @@ def check(building, sprinklered=True):
             from acs_geometry_contract import INDUSTRIAL_TYPES
             industrial = str((building.get("meta") or {}).get("type") or "").strip().lower() in INDUSTRIAL_TYPES
             roles = {r.get("id"): str(r.get("role") or "") for r in rooms}
+            outside = None
             for room in occupied:
                 role = str(room.get("role") or "")
                 if not gathers(role, industrial):
                     continue
-                people = _rect(room)[2] * _rect(room)[3] / CROWD_PERSON_M2
-                out = _exit_doors(room, roles, rooms)
-                if people > SINGLE_EXIT_MAX and out < 2:
-                    add("ROOM_EXITS", level_id, room.get("id"), True,
-                        "«%s» تتسع لنحو %d شخصًا وتحتاج بابين إلى الخارج أو إلى ممر، %s."
-                        % (said_name(room), int(people),
-                           "وفيها باب واحد منهما" if out == 1 else "ولا يؤدي أي من أبوابها إلى الخارج أو إلى ممر"))
+                if _rect(room)[2] * _rect(room)[3] / CROWD_PERSON_M2 <= SINGLE_EXIT_MAX:
+                    continue
+                if outside is None:
+                    outside = {id(door) for _, door in exit_doors(rooms, industrial, index == 0)}
+                out, shut = _exit_doors(room, roles, rooms, outside)
+                if out < 2:
+                    # The storey's note says how many people are counted on it; a second count of the
+                    # same hall, by another table, read as an error (26 Dec 2026).
+                    tell("ROOM_EXITS", room.get("id"), True,
+                         "«%s» في [floors] قاعة تتسع لأكثر من %d شخصًا وتحتاج بابين إلى الخارج أو إلى ممر، %s%s. %s."
+                         % (said_name(room), SINGLE_EXIT_MAX,
+                            "وفيها باب واحد منهما" if out == 1 else "ولا يؤدي أي من أبوابها إلى الخارج أو إلى ممر",
+                            "، ولا يُحسب باب السيارات ولا فتحة أضيق من نصف متر" if shut else "",
+                            "أضف بابًا ثانيًا بعيدًا عن الأول" if out == 1 else "أضف بابين متباعدين"))
+    for note, on in told.values():
+        note["ar"] = note["ar"].replace("[floors]", floors_text(on, building))
+    stops = _stopping_stairs(building, storeys) if not single else ()
+    for room, at, serves in stops:
+        # Told where the stairs that do go down are fewer than two (of a home's storey, than it needs).
+        if any(sum(stair_room(r) for r in storeys[s][2]) - sum(s in other for _, _, other in stops)
+               < (exits_needed(storeys[s][0], 0, True) if residential else 2) for s in serves):
+            add("EXIT_STAIR_STOPS", storeys[at][1], room.get("id"), False,
+                "الدرج «%s» يبدأ من %s ولا ينزل إلى %s، فلا يخرج به أحد من المبنى ولا يُعد مخرج هروب. مدّه إلى %s وافتحه "
+                "على الخارج أو على ممر يصل إلى باب خارجي، أو أضف درجًا آخر يصل إليه."
+                % (said_name(room), floor_name(base + storeys[at][0], building), street, street))
     return findings + dead_ends(building, residential)
 
 

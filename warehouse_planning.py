@@ -19,6 +19,7 @@ import re
 from decimal import ROUND_HALF_UP, Decimal
 
 from acs_geometry_contract import every_word, role_words
+from acs_residential_access import VEHICLE_DOOR_MIN_W, exit_doors, vehicle_door  # noqa: F401 (the width re-exported)
 from acs_storey_names import said_name
 
 # Dock doors and their spacing (metres).
@@ -26,11 +27,6 @@ DOCK_DOOR_W = 3.0           # 9-10 ft wide openings (2.74-3.05 m)        [dock]
 DOCK_DOOR_H = 3.0           # 10 ft high openings (3.05 m)                [dock]
 DOCK_PITCH = 4.0            # door centres, 12-14 ft (3.66-4.27 m)        [dock]
 DOCK_PITCH_MIN = 3.66       # 12 ft minimum centres                       [dock]
-# A door forklifts drive through: the low end of the dock opening the planner is
-# given (2.7-3.0 m, acs_understand KNOWLEDGE_WAREHOUSE). Narrower is a
-# pedestrian door. acs_plan_integrity blocks an edit that narrows a vehicle
-# door below it.                                                         [dock]
-VEHICLE_DOOR_MIN_W = 2.7
 MAX_DOCKS_PER_GROUP = 24    # canonical dock-group count limit (scorecard/handoff)
 # Planning depths (metres).
 STAGING_DEPTH_MIN = 16.0    # floor-drop one 53 ft / 13.6 m trailer load  [staging]
@@ -1033,22 +1029,9 @@ def _place_exits(rooms):
 
 
 def personnel_exits_of(rooms):
-    """[(room, door)]: the doors of one storey's rooms a person leaves the building by: open whole
-    onto the outside (acs_residential_access.outside_doors), narrower than a vehicle door, of no
-    vehicle kind."""
-    import acs_residential_access as RA
-    rooms = [r for r in rooms if _rect(r) is not None]
-    outside, out = RA._walked_into(rooms), []
-    for room in rooms:
-        for door in RA.outside_doors(room, rooms, outside):
-            if not _num(door.get('offset')):
-                continue
-            width = door.get('width', door.get('w'))
-            words = ' '.join(str(door.get(k) or '') for k in ('kind', 'type', 'name')).lower()
-            if (_num(width) and width >= VEHICLE_DOOR_MIN_W - 1e-6) or any(w in words for w in _VEHICLE_DOOR_WORDS):
-                continue
-            out.append((room, door))
-    return out
+    """[(room, door)]: the doors of one storey's rooms a person leaves the building by
+    (acs_residential_access.exit_doors, the one rule for every building)."""
+    return exit_doors([r for r in rooms if _rect(r) is not None], industrial=True)
 
 
 def disclose(building, notes):
@@ -1697,8 +1680,6 @@ def check(model, requirements=None, brief=None, topics=None):
 # states or than the delivered design held (meta.acs_import_docks, written by
 # acs_agent_designer.fill_3d_defaults when a dock's wall could not be read).
 DOCKS_IMPORT_KEY = 'acs_import_docks'
-_VEHICLE_DOOR_WORDS = ('roller', 'overhead', 'sectional', 'shutter', 'garage', 'vehicle', 'loading', 'truck',
-                       'dock', 'rolling')
 
 
 # ------------------------------------------ the docks a brief states ----
@@ -1957,18 +1938,14 @@ def dock_doors(model):
 
 
 def vehicle_doors(model):
-    """Ground-floor doors a truck or forklift drives through (a door at least
-    VEHICLE_DOOR_MIN_W wide, or one its kind names: roller, overhead, sectional…)."""
+    """Ground-floor doors a truck or forklift drives through (acs_residential_access.vehicle_door)."""
     template = ground_template(model)
     count = 0
     for room in _rooms(model, template) if template else []:
         for door in room.get('doors') or []:
             if not isinstance(door, dict):
                 continue
-            words = ' '.join(str(door.get(k) or '') for k in ('kind', 'type', 'name')).lower()
-            width = door.get('width')
-            if (_num(width) and width >= VEHICLE_DOOR_MIN_W - 1e-6) or any(w in words for w in _VEHICLE_DOOR_WORDS):
-                count += 1
+            count += vehicle_door(door, industrial=True)
     return count
 
 

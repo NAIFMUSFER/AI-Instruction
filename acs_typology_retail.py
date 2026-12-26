@@ -12,6 +12,7 @@ remains the residential pipeline's job.
 import math
 
 import acs_typology_common as C
+from acs_api_errors import people
 import acs_typology_office as OFFICE
 
 TYPOLOGY = 'retail'
@@ -92,7 +93,7 @@ def _exits(rooms, load, top):
     units = {r.get('unit_id') for r in rooms if C.role(r) in RESIDENTIAL_ROLES and isinstance(r.get('unit_id'), str)}
     if units:
         return 1 if len(units) <= 4 and top <= 3 else 2
-    return C.required_exits(load, top, {0: 49, 1: 29, 2: 0})
+    return C.required_exits(load, top, EGRESS['single_exit'])
 
 
 EGRESS = {'travel_m': (200 * C.FT, 250 * C.FT), 'single_exit': {0: 49, 1: 29, 2: 0},
@@ -191,7 +192,7 @@ def program_text(options=None):
     load = int(math.ceil(shops * each / MERCANTILE_M2))
     lines = ['برنامج المحلات المحسوب (أرقام يُفحص المخطط عليها):',
              '- ' + str(shops) + ' محلات، كل محل ' + C.fmt(each) + ' م² على الأقل وبواجهة 4 م على الشارع.',
-             '- حمل إشغال المحلات نحو ' + str(load) + ' شخصًا (5.6 م² للشخص)، و' + ('مخرجان' if load > 49 else 'مخرج')
+             '- حمل إشغال المحلات نحو ' + people(load) + ' (5.6 م² للشخص)، و' + ('مخرجان' if load > 49 else 'مخرج')
              + ' في الدور الأرضي على الأقل.',
              '- المواقف المطلوبة عادةً ' + str(parking_required(shops * each, shops)) + ' (موقف لكل 45 م²، وواحد لكل محل على الأقل).']
     upper = options.get('upper')
