@@ -911,6 +911,21 @@ def stands_before(roof, hall, edge, reach=SLOT_M):
     return -SLOT_M <= gap <= reach + 1e-6 and min(roof[axis] + roof[axis + 2], hall[axis] + hall[axis + 2]) - max(roof[axis], hall[axis]) >= GROUND_LEAST_M
 
 
+def doors_under(rooms, roofs):
+    """How many dock doors of ``rooms`` stand whole under one of ``roofs``."""
+    under = 0
+    for r in rooms:
+        for d in r.get('docks') or []:
+            if not (isinstance(d, dict) and d.get('edge') in EDGES and type(d.get('count')) is int):
+                continue
+            axis, half = int(d['edge'] in 'WE'), (d.get('width') or DOCK_PITCH_MIN) / 2.0
+            over = [_rect(roof) for roof in roofs if stands_before(_rect(roof), _rect(r), d['edge'], ROOF_REACH_M)]
+            for n in range(d['count']):
+                at = _rect(r)[axis] + d['offset'] + n * (d.get('pitch') or 0.0)
+                under += any(o[axis] <= at - half + 1e-6 and at + half <= o[axis] + o[axis + 2] + 1e-6 for o in over)
+    return under
+
+
 def _over_doors(rooms, rect, axis, low, long, size):
     """Where a roof ``size`` long, drawn at ``rect``, begins in the ``long`` that is free from ``low``: over the
     most whole dock doors of the wall it stands before, then over the most of them, then nearest their middle; the
@@ -968,7 +983,7 @@ def _roof_place(item, now, land, taken, rooms=()):
     return rect, part if part and min(part[2:]) >= min(GROUND_LEAST_M, *drawn[2:]) - 1e-6 else None
 
 
-def ground_back(building, aside, setbacks=None, court=TRUCK_COURT_MIN):
+def ground_back(building, aside, setbacks=None, court=TRUCK_COURT_MIN, area=None):
     """(building, notes): the spaces outside of ``aside`` (ground_apart) once the building stands. What a
     roof covers comes back first, as a room (_roof_place): on the land and, where the review measures
     it, between the stated ``setbacks``, clear of every room and of the trucks' way to their doors; its
@@ -977,7 +992,8 @@ def ground_back(building, aside, setbacks=None, court=TRUCK_COURT_MIN):
     A car park whose place is no longer free goes whole, as drawn or turned, to the nearest free
     land that is not before the trucks' doors (the ``court``, or a truck's length where the land
     leaves no more). The others, and a car park no land holds, are cut to the land that is free,
-    and the customer is told: a space outside never makes the plan fail."""
+    and the customer is told: a space outside never makes the plan fail. ``area``: the stated one, which
+    the halls took when they were fitted again beside a roof cut before."""
     template, site = ground_template(building), _site(building)
     if template is None or site is None:
         return building, []
@@ -1018,13 +1034,25 @@ def ground_back(building, aside, setbacks=None, court=TRUCK_COURT_MIN):
         rect, part = _roof_place(item, now or item['box'], land, busy, rooms) if item['size'] else (None, None)
         crossed = part is not None and any(_apart(rect, lane) < -1e-6 for lane in lanes)
         over = crossed and 'canopy' in role_words(room)[1]              # the trucks stand under it
+        others = busy
         if crossed and not over and not _trucks_under(room):
-            part, off_lanes = _roof_place(item, now or item['box'], land, busy + lanes, rooms)[1], True
+            part, off_lanes, others = _roof_place(item, now or item['box'], land, busy + lanes, rooms)[1], True, busy + lanes
+        if part is not None and any(item.get('front', ())) and not item.get('why'):
+            # Cut before to the front the halls had then, not to the land; fitted again, they stand longer.
+            whole = _rect(room)[2:]
+            free = _roof_place(dict(item, size=whole), now or item['box'], land, others, rooms)[1] or part
+            sizes = [size if front and f - p >= ROOF_STEP_M - 1e-6 else w
+                     for size, front, f, p, w in zip(item['size'], item['front'], free[2:], part[2:], whole)]
+            if sizes != whole:
+                item['why'] = ('لأن بقية الغرف تأخذ مساحة المبنى المطلوبة (%s م²)' % _fmt(area), sizes)
+                part = _roof_place(item, now or item['box'], land, others, rooms)[1]        # over the dock doors
         if part is not None and _open_air_room(room) and _walls(room) and (over or shut(dict(room, rect=part), floor['rooms'])):
             room['walls'] = 'none'                      # its walls would keep the trucks, or everybody, out
             opened.append(room)
         if part is None and item['size']:               # its place is the trucks' way, or another roof's
             item['taken'] = _roof_place(item, now or item['box'], land, busy[:len(rooms)])[1] is not None
+        if part and area:                               # the sides on which the land took nothing from it
+            item['front'] = [r - p < ROOF_STEP_M - 1e-6 and p < w - 1e-6 for r, p, w in zip(rect[2:], part[2:], _rect(room)[2:])]
         item['size'] = part and part[2:]
         if told(room, rect, part, ROOF_STEP_M, item.get('taken'), item.get('why')):
             room['rect'] = part

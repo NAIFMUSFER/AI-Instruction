@@ -405,20 +405,50 @@ def _least_hall(hall, intents, more):
     return max(math.prod(drawn) / HALL_CHANGE, docks)
 
 
-def short_of(building, requirements, target):
-    """What ``building`` misses of the docks, the stated area (``target``) and the least areas he confirmed."""
-    every, asked, area = _weighted_rooms(building), WP.dock_target(requirements)[0], Counter()
+def _short_of(building, requirements, target):
+    """How far ``building`` is from the docks he asked for or were drawn, the stated area (``target``) and the least
+    areas he confirmed: {what: how much}."""
+    every, area = _weighted_rooms(building), Counter()
     for item in every:
         area[_role(item[1])] += _area([item])
-    return ((['docks'] if asked and WP.dock_doors(building) < asked else [])
-            + (['area'] if target and abs(_area(every) - target) > EPS else [])
-            + [role for role, least in _least_areas(requirements).items() if area[role] < least - EPS])
+    return {'docks': -WP.dock_doors(building), 'area': abs(_area(every) - target) if target else 0.0,
+            **{role: max(0.0, least - area[role]) for role, least in _least_areas(requirements).items()}}
+
+
+ROOM_KEEPS = .8                                 # of the narrow side a room has beside shorter canopies
+
+
+def as_good(plan, other, outside, requirements, target, blocks):
+    """Whether ``plan``, whose canopies or porches are longer than ``other``'s, is no worse in anything the review
+    or his own words measure: nothing more to stop it (``blocks``: plan -> Counter), no fewer docks, no more
+    missing of the stated area (``target``) or of a least area, every roof of ``other`` there and no smaller,
+    no fewer dock doors under them, and no room, stair or covered way between two buildings much narrower
+    (ROOM_KEEPS): the longer roof takes its area from them. ``outside``: the ids of the roofs."""
+    ground = lambda p: WP._rooms(p, WP.ground_template(p))
+    roofs = lambda p: {r['id']: r for r in ground(p) if r['id'] in outside}
+    mine, its = roofs(plan), roofs(other)
+    area = lambda some: math.fsum(math.prod(r['rect'][2:]) for r in some.values())
+    if area(mine) <= area(its) + EPS or any(i not in mine or any(a < b - EPS for a, b in zip(mine[i]['rect'][2:], r['rect'][2:]))
+                                            for i, r in its.items()):
+        return False
+    if WP.doors_under(ground(plan), mine.values()) < WP.doors_under(ground(other), its.values()):
+        return False
+    width = lambda p: {(t, r['id']): min(r['rect'][2:]) for t, f in p['floors'].items() for r in f['rooms'] if r['id'] not in outside}
+    wide = width(plan)
+    if any(wide.get(key, w) < w * ROOM_KEEPS - EPS for key, w in width(other).items()):
+        return False
+    here, there = (_short_of(p, requirements, target) for p in (plan, other))
+    if any(here[what] > there[what] + EPS for what in here):
+        return False
+    stops, before = blocks(plan), blocks(other)
+    return stops is not None and (before is None or all(n <= before[code] for code, n in stops.items()))
 
 
 def roof_ways(building, aside, needs, requirements, target, intents=()):
     """[(aside, notes)]: the ways the canopies and porches of ``aside`` (WP.ground_apart) may stand beside the
-    rooms of ``building``, the first with every one whole, each other with them shorter (roofs_within), for the
-    plan that misses something with the one before (short_of). Each has an ``aside`` of its own."""
+    rooms of ``building``: with every one whole, with them shorter beside halls of a part of their size, and last
+    beside halls that keep the wall their docks need (roofs_within). Only the last where they are all one.
+    Each has an ``aside`` of its own."""
     ways = [(copy.deepcopy(aside), [])]
     for docks in (False, True):
         roofs = copy.deepcopy(aside)

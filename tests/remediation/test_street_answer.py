@@ -1077,6 +1077,42 @@ class StoreysThatShareOneLayout(unittest.TestCase):
             press(store, head, UPPER, 1)
             self.assertEqual(doors_by_storey(store), {0: [], 1: ['up'], 2: ['up']})
 
+    def test_a_repair_that_waits_is_offered_once_and_changes_every_storey_it_names(self):
+        """A villa saved before the question, its stair a few centimetres narrow beside a bedroom whose size he stated: the
+        repair waits for his yes. «نعم» drew the third storey apart, and the repair stood there twice in the same words, the
+        first leaving out that storey; with a room locked, his answer took it away (the last checker, 26 Dec 2026)."""
+        import acs_self_heal as SH
+        size, brief = 'غرفة نوم 4.8 × 8.8', 'فيلا ثلاثة أدوار، غرفة نوم 4.8 × 8.8'
+        need = {'id': 'size', 'metric': 'stated_room_size_m', 'family': 'bedroom', 'role': 'bedroom', 'basis': 'clear',
+                'count': 1, 'sides': [4.8, 8.8], 'expected': 42.24, 'evidence': size, 'label': 'مقاس الغرفة', 'shown': size,
+                'source': 'requested', 'source_id': 'brief:text', 'confirmed': True,
+                'source_span': {'start': brief.index(size), 'end': len(brief)}}
+        plan = one_layout_twice()
+        for template, hall, stair, bath in (('ground', 'hall', 'stair_g', 'bath'), ('upper', 'land', 'stair_u', 'bath_u')):
+            own = rooms(plan, template)
+            own[stair]['rect'], own[bath]['rect'], own[bath]['doors'][0]['offset'] = [5, 4, 2.1, 5], [7.1, 4, 4.9, 5], 2.9
+            for d in own[stair]['doors'] + [d for d in own[hall]['doors'] if d['edge'] == 'S']:
+                d['offset'] = 1.1
+        with patch.object(SH, 'STEPS', tuple(s for s in SH.STEPS if s != 'fall_door')):    # as it was saved then
+            SH.stamp(plan, SH.heal(plan, [need], brief)[2])
+        waits = lambda view: [r for r in view['repairs'] if r['status'] == 'proposed']
+        for lock in (None, ('upper', 'bed2')):
+            with self.subTest(lock=lock), saved(plan, lock=lock, brief=brief, needs=(need,)) as (store, head):
+                self.assertEqual(len(waits(S.view(store, PROJECT, ACTOR))), 1)
+                press(store, head, UPPER, 1)
+                view = S.view(store, PROJECT, ACTOR)
+                row, = waits(view)
+                self.assertRegex(row['text'], '«الدرج» في الدور الأول.* والدور الثاني')
+                S.accept_repair(store, PROJECT, ACTOR, {'action': 'accept_repair', 'expected_head': view['head'],
+                                                        'repair_id': row['id'], 'confirmed': True})
+                view, ws = S.view(store, PROJECT, ACTOR), S.workspace(store, PROJECT, ACTOR)
+                model = ws.get(ws.head).model
+                self.assertEqual({r['rect'][2] for l in model['levels'][:3] for r in model['floors'][l['template']]['rooms']
+                                  if r['role'] == 'stairs'}, {2.13})
+                self.assertEqual((waits(view), 'STAIR_ROOM_SHORT' in [f['code'] for f in view['review_findings']]), ([], False))
+                # The locked room keeps the layout of both storeys, and with it the door above, until he unlocks it.
+                self.assertEqual(view['authority']['can_approve_concept'], lock is None)
+
     def test_a_bedroom_with_no_window_on_both_storeys_is_one_decision_of_his(self):
         for how in ('design', 'quick'):
             for answer in (UPPER, 'no_upper_street'):
