@@ -1001,6 +1001,10 @@ assert.equal(JSON.stringify(sample),original,'other local creations leave existi
     ['ممكن تخلي المدخل من الشرق؟','شرق'],['ياليت المدخل يكون شرق','شرق'],['ابي اغير المدخل للشرق','شرق'],['خليها على الشارع الشرقي','شرق'],['الشارع عندي من الجنوب مو من الشمال','جنوب'],['لف المبنى على الجنوب','جنوب'],
     ['حط المدخل بالجنوب','جنوب'],['المدخل المفروض يكون من الجنوب','جنوب'],['المدخل غلط، المفروض من الجنوب','جنوب'],['أبغى أغير مكان المدخل ويصير من الشرق','شرق'],['المدخل مو من الشمال، من الجنوب','جنوب'],
     ['لا أريد المدخل من الشمال ولا من الشرق، من الجنوب','جنوب'],
+    // What he wants kept, and the side alone: the entrance is the one thing here that has a side.
+    ['المدخل على الشارع الشرقي والباقي نفس الشي','شرق',/^بقيت/],['المدخل من الشرق وما أبي تغيير ثاني','شرق',/^بقيت/],['المدخل من الشرق ومن غير ما تلمس الباقي','شرق',/^بقيت/],['المدخل من الشرق وابقي الشقق كما هي','شرق',/^بقيت/],
+    ['المدخل من الشرق مع الحفاظ على عدد الشقق','شرق',/^بقيت/],['المدخل من الشرق وعدد الأدوار نفسه','شرق',/^بقيت/],['المدخل من الشرق ونفس عدد الأدوار','شرق',/^بقيت/],['please move the entrance to the east, keep the rest as is','شرق',/^بقيت/],
+    ['المدخل من الشرق وخلاص','شرق'],['المدخل من الشرق وألف شكر','شرق'],['خله من الشرق','شرق'],['أبيه من الشرق','شرق'],['من الشرق أفضل','شرق'],['الشرق','شرق'],
     // Words that are not understood do not stop the change, and are named beside it.
     ['خل المدخل من الشرق وابغى الموضوع يخلص بسرعة','شرق',/^لم نفهم من كلامك: «ابغى الموضوع يخلص بسرعة»، فلم نغيّر بسببه شيئًا\.$/]]) {
     assert.equal(isApartmentChange(text,drawn),true,text);
@@ -1013,9 +1017,17 @@ assert.equal(JSON.stringify(sample),original,'other local creations leave existi
     assert.deepEqual(changed.meta.acs_apartment.courtyard.rect_m.slice(2),[4,5],text); assert.equal(changeNote(text,drawn,changed),note,text);
     assert.equal(isApartmentChange(text,drawn),true,text);
   }
+  // A negation is a requirement: these drew a courtyard for the customer who refused one.
+  const withCourt=apartmentFromRevision('أضف فناء 4 في 5',drawn);
+  for(const text of ['ما نبي فناء','ما أبغى فناء','ما نبغى فناء','لا نريد فناء','لا تحط فناء','لا تضع فناء','بلاش فناء','من غير فناء','مو لازم فناء','ما له داعي الفناء','الفناء ما أبيه','الفناء ما نبيه','الفناء ما له داعي','الفناء غير مطلوب','إلغاء الفناء','ابي تحذف الفناء','شيلوا الفناء','without a courtyard','remove the courtyard']) {
+    assert.equal(apartmentFromRevision(text,withCourt).meta.acs_apartment.courtyard,undefined,text);
+    assert.equal(apartmentFromBrief('عمارة سكنية 28 × 28 م، ثلاثة أدوار، شقتين في كل دور، '+text).meta.acs_apartment.courtyard,undefined,text);
+  }
+  const both=apartmentFromRevision('الفناء ما أبيه والمدخل من الشرق',withCourt).meta.acs_apartment; assert.deepEqual([both.courtyard,both.street_edge],[undefined,'E']);
+  for(const text of ['فناء غير مسقوف','أبي فناء لا تغطيه','أبي فناء ما أبيه مسقوف']) assert.deepEqual(apartmentFromRevision(text,drawn).meta.acs_apartment.courtyard.rect_m.slice(2),[4,5],text+' asks for an open one');
   // What the change cannot do is still named in his words, and nothing is changed.
   for(const [text,named] of [['المدخل من الشرق وارتفاع الدور 3.5','«ارتفاع الدور 3.5»'],['السلام عليكم، المدخل من الشرق واللون أبيض','«اللون أبيض»'],['المدخل من الشرق والدرج قدامه','«الدرج قدامه»'],['المدخل من الشرق بعرض 3 متر','«المدخل من الشرق بعرض 3 متر»'],
-    ['المدخل من الشرق ومدخل السيارات من الغرب','«مدخل السيارات من الغرب»'],['المدخل من الشرق والباقي كما هو وضيف بلكونة','«ضيف بلكونة»'],['عدل السور','«عدل السور»'],['المطبخ أكبر','«المطبخ أكبر»'],['أبغى المطبخ يكون أكبر','«أبغى المطبخ يكون أكبر»'],['المجلس أكبر','«المجلس أكبر»'],['الدرج قدام','«الدرج قدام»'],['الشقق صغيرة','«الشقق صغيرة»']]) {
+    ['المدخل من الشرق ومدخل السيارات من الغرب','«مدخل السيارات من الغرب»'],['خل المدخل من الشرق وغرف النوم بعيدة عن الشارع','«غرف النوم بعيدة عن الشارع»'],['المدخل من الشرق والمجلس قريب من المدخل','«المجلس قريب من المدخل»'],['المدخل من الشرق وخلي الأدوار أربعة','«خلي الأدوار أربعة»'],['أضف منور للتهوية','«أضف منور للتهوية»'],['المدخل من الشرق والباقي كما هو وضيف بلكونة','«ضيف بلكونة»'],['عدل السور','«عدل السور»'],['المطبخ أكبر','«المطبخ أكبر»'],['أبغى المطبخ يكون أكبر','«أبغى المطبخ يكون أكبر»'],['المجلس أكبر','«المجلس أكبر»'],['الدرج قدام','«الدرج قدام»'],['الشقق صغيرة','«الشقق صغيرة»']]) {
     assert.equal(isApartmentChange(text,drawn),true,text);
     assert.throws(()=>apartmentFromRevision(text,drawn),error=>error.message.includes(named)&&!/نوع المبنى/.test(error.message),text);
   }

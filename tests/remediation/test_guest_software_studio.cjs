@@ -127,6 +127,16 @@ async function run(){
     await page.locator(loaded).waitFor();
     assert.equal(page.url(),initialUrl);
     assert.deepEqual(await page.evaluate(()=>window.ACS.exportModel()),model);
+    // The simple view reads the same words the same way (core/written-change.mjs): a change written in the
+    // description box is made, and what moved with it is said beside the box.
+    report.phase='change_in_the_description_box';
+    await page.locator('#descText').fill('السلام عليكم، ابي المدخل من الشرق والباقي كما هو');
+    await page.locator('#guestSoftwareSubmit').click();
+    await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.street_edge==='E');
+    assert.match(await page.locator('#guestSoftwareError').innerText(),/^بقيت مقاسات المبنى وأدواره وشققه كما هي، وتغيّر توزيع الغرف مع جهة المدخل\.$/);
+    assert.ok((await page.evaluate(()=>window.ACS.exportModel())).meta.acs_apartment.courtyard,'the courtyard he asked for before stays');
+    await page.locator('#descText').fill('كيف الحال');await page.locator('#guestSoftwareSubmit').click();
+    await page.waitForFunction(()=>/تعديل الفناء أو تحديد جهة المدخل/.test(document.getElementById('guestSoftwareError').textContent));
     assert.deepEqual(denied,[]);assert.deepEqual(errors,[]);
     fs.writeFileSync(path.join(out,'models.json'),JSON.stringify({sourceSHA,brief,change,before:beforeModel,after:model}));
     report.result='PASS';

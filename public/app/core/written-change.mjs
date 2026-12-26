@@ -25,8 +25,8 @@ const COURTESY=new RegExp(word('(?:و|ف)?(?:'+[
   'مرحبا|مرحبتين|اهلا(?:\\s+و?سهلا)?|هلا(?:\\s+(?:والله|وغلا))?|هاي|حياك(?:م)?(?:\\s+الله)?','(?:صباح|مساء)\\s+(?:ال)?(?:خير|نور|ورد)','كيف\\s+(?:حالك(?:م)?|الحال)',
   '(?:و?الله\\s+)?(?:يعطيك(?:م)?|يعافيك(?:م)?|يسعدك(?:م)?|يخليك(?:م)?|يحفظك(?:م)?|يوفقك(?:م)?|يسلمك(?:م)?)(?:\\s+(?:ال)?عافيه)?','(?:جزاك(?:م)?\\s+الله|الله\\s+يجزاك(?:م)?)\\s+(?:كل\\s+)?خير(?:ا)?','بارك\\s+الله\\s+فيك(?:م)?',
   '(?:لو|اذا)\\s+(?:سمحت(?:ي|م|وا)?|تكرمت(?:ي|م)?|ممكن|ما\\s+عليك\\s+امر)|ان\\s+امكن|من\\s+فضلك(?:م)?|بعد\\s+اذنك(?:م)?|فضلا|رجاء|ارجو(?:ك|كم)?|تكف(?:ي|ى|ون)|عفوا|بليز',
-  '(?:شكرا|مشكور(?:ين)?|تسلم(?:ون)?)(?:\\s+(?:لك(?:م)?|جزيلا|مقدما|يا\\s+[ء-ي]+))?','يا\\s+(?:مهندس|بشمهندس|باشمهندس|اخي|اخوي|خوي|استاذ|غالي|حبيبي|جماعه)',
-  'تمام|طيب|اوكي|اوك|زين|ماشي|واضح'].join('|')+')')+'|\\b(?:hello|hi|hey|please|thanks|thank\\s+you|ok|okay)\\b','g');
+  '(?:الف\\s+)?(?:ال)?(?:شكرا?|مشكور(?:ين)?|تسلم(?:ون)?)(?:\\s+(?:لك(?:م)?|جزيلا|مقدما|يا\\s+[ء-ي]+))?','يا\\s+(?:مهندس|بشمهندس|باشمهندس|اخي|اخوي|خوي|استاذ|غالي|حبيبي|جماعه)',
+  'خلاص|بس\\s+كذا|فقط\\s+لا\\s+غير|تمام|طيب|اوكي|اوك|زين|ماشي|واضح'].join('|')+')')+'|\\b(?:hello|hi|hey|please|thanks|thank\\s+you|ok|okay)\\b','g');
 const blank=match=>' '.repeat(match.length);
 const plain=text=>normalize(text).replace(COURTESY,blank);
 
@@ -52,6 +52,9 @@ const ACTION='(?:ال)?(?:تعديل|تغيير|تبديل|نقل|تحويل|ا�
 const THING='ارتفاع|علو|دور|ادوار|دورين|طابق|طابقين|طوابق|غرف|غرفه|غرفتين|مجلس|مجالس|صاله|صالات|مطبخ|حمام|حمامات|حمامين|دورات|درج|سلم|سلالم|مصعد|مصاعد|سطح|سور|بوابه|بوابات|مسبح|حديقه|اشجار|شجر|موقف|مواقف|كراج|جراج|قبو|بدروم|ملحق|بلكونه|بلكونات|شرفه|شرفات|نافذه|نوافذ|شباك|شبابيك|باب|ابواب|جدار|جدران|حائط|سقف|ارضيات|رخام|لون|الوان|دهان|تكييف|خزان|مظله|شقه|شقق|محل|محلات|ديوانيه|مستودع|مخزن|غسيل|خادمه|سائق|حارس|منور|لوبي|بهو|اثاث|حجر';
 // ... of which these may be a building of their own: «جراج», «محل 5 × 8».
 const PLACE='محل|محلات|كراج|جراج|مواقف|موقف|مستودع|مخزن|ديوانيه|ملحق|مسبح|حديقه';
+// A part whose words are of the rooms or the stair («والمجلس قريب من المدخل», «وغرف النوم بعيدة عن الشارع») asks for them,
+// though it names the entrance or the street: this change does not place rooms.
+const PLACES_ROOMS=new RegExp(word('(?:و|ب|ل)?(?:ال)?(?:'+THING.split('|').filter(w=>!/^(?:باب|ابواب|بوابه|بوابات|دور|ادوار|دورين|طابق|طابقين|طوابق|شقه|شقق)$/.test(w)).join('|')+')(?:ه|ها)?'));
 const COLOUR='ابيض|بيضاء|اسود|رمادي|بيج|بني|احمر|ازرق|اخضر|اصفر|ذهبي|كحلي|سكري';
 const ASKS=new RegExp(word('(?:و|ف)?(?:'+VERB+'|'+ACTION+')')+'|'+word('(?:و|ب|ل|لل)?(?:ال)?(?:'+THING+')(?:ه|ها)?')+'|'+word('(?:ال)?(?:'+COLOUR+')')+'|\\d');
 const STATES_NUMBER=/\d+(?:\.\d+)?\s*(?:متر|امتار|سم|م(?![ء-ي]))|%/;
@@ -59,13 +62,20 @@ const EDIT_MANNER=/^(?:(?:يكون|تكون|خله|خلها|اجعله|اجعل�
 const BARE_VERB=new RegExp('^(?:'+VERB+'|ابي|ابغ[يى]|اريد|نبي|ممكن|ياليت|يا\\s+ليت|ودي|المطلوب|مطلوب)$');
 // What stays: the rest of the building, or a thing named with «مكانه».
 const REST='(?:ال)?باقي(?:ه)?|بقيه|سائر|كل\\s+شي(?:ء)?|كل\\s+(?:ال)?(?:اشياء|حاجه)|(?:ال)?(?:اشياء|امور)\\s+(?:ال)?(?:ثانيه|اخرى|اخري)|ما\\s*عدا(?:ه|\\s+ذلك)|غير\\s*(?:ه|ذلك)|(?:ال)?(?:تصميم|مخطط|توزيع|عماره|مبنى)';
-const STAYS='كما\\s+(?:هو|هي|كان|كانت)|(?:زي|مثل)\\s*ما\\s*(?:هو|هي|كان|كانت)|زي\\s*(?:ماهو|ماهي)|على\\s+(?:حال|وضع)(?:ه|ها|هم)|(?:في\\s+)?(?:نفس\\s+)?(?:ال)?مكان(?:ه|ها)?|نفس(?:ه|ها)|[يت]بقي|[يت]بقى|[يت]ظل|ثابت(?:ه)?|(?:لا|ما)\\s+(?:[يت]تغير|تغير(?:ه|ها)?|تعدل(?:ه|ها)?|تلمس(?:ه|ها)?)|(?:ب)?دون\\s+(?:تغيير|تعديل)';
-const KEEP=new RegExp('^(?:(?:خلي?|اتركي?|ابقي?|دعي?|(?:مع\\s+)?(?:ال)?(?:ابقاء|بقاء|ترك)(?:\\s+على)?)\\s+)?(?:'+REST+')(?![ء-ي]).*(?:'+STAYS+')|^(?:خلي?|اتركي?|ابقي?|دعي?)\\s+(?:'+REST+')$|^(?:لا|ما)\\s+(?:تغير|تعدل|تبدل)(?:ي)?\\s+(?:اي\\s+)?(?:شي|غير)');
+const STAYS='كما\\s+(?:هو|هي|كان|كانت)|(?:زي|مثل)\\s*ما\\s*(?:هو|هي|كان|كانت)|زي\\s*(?:ماهو|ماهي)|على\\s+(?:حال|وضع)(?:ه|ها|هم)|(?:في\\s+)?(?:نفس\\s+)?(?:ال)?مكان(?:ه|ها)?|نفس(?:ه|ها)|نفس\\s+(?:ال)?شي(?:ء)?|[يت]بقي|[يت]بقى|[يت]ظل|ثابت(?:ه)?|(?:لا|ما)\\s+(?:[يت]تغير|تغير(?:ه|ها)?|تعدل(?:ه|ها)?|تلمس(?:ه|ها)?)|(?:ب)?دون\\s+(?:تغيير|تعديل)';
+const KEEP=new RegExp('^(?:(?:خلي?|اتركي?|ابقي?|دعي?|(?:مع\\s+)?(?:ال)?(?:ابقاء|بقاء|ترك)(?:\\s+على)?)\\s+)?(?:'+REST+')(?![ء-ي]).*(?:'+STAYS+')|^(?:خلي?|اتركي?|ابقي?|دعي?)\\s+(?:'+REST+')$|^(?:لا|ما)\\s+(?:تغير|تعدل|تبدل)(?:ي)?\\s+(?:اي\\s+)?(?:شي|غير)'
+  +'|^(?:ما|لا)\\s+(?:ا?ن?بي|ا?ن?بغ[يى]|ا?ن?ريد)\\s+(?:اي\\s+)?(?:تغيير|تعديل)|^(?:من\\s+غير|من\\s+دون|بدون|دون)\\s+(?:ما\\s+)?(?:[تن]?(?:لمس|مس|غير|عدل|بدل)|تغيير|تعديل)|^keep\\s+(?:the\\s+)?(?:rest|others?|everything)'
+  // The counts are never moved by this change: «مع الحفاظ على عدد الشقق», «عدد الأدوار نفسه».
+  +'|^(?:(?:مع\\s+)?(?:ال)?(?:حفاظ|محافظه|ابقاء|بقاء)\\s+(?:على\\s+)?|حافظي?\\s+على\\s+|(?:خلي?|اتركي?|ابقي?)\\s+)?(?:نفس\\s+)?(?:ال)?(?:عدد|اعداد)\\s+(?:ال)?(?:شقق|ادوار|طوابق|غرف)(?:\\s+(?:'+STAYS+'))?$'
+  +'|^(?:(?:خلي?|اتركي?|ابقي?)\\s+)?(?:ال)?(?:شقق|ادوار|طوابق)\\s+(?:'+STAYS+')$|^نفس\\s+(?:ال)?(?:شقق|ادوار|طوابق)$');
 const KEPT_THING=new RegExp('^(?:(?:خلي?|اتركي?|ابقي?|دعي?)\\s+)?((?:ال)?(?:درج|سلم|مصعد|لوبي|بهو))\\s+(?:'+STAYS+')');
 // What this plan always has: its lobby opens on the entrance, and each flat has its own door on the shared lobby.
 const ALREADY=/^(?:(?:كل|لكل)\s+شقه\s+(?:يكون\s+)?(?:لها\s+)?باب(?:ها)?(?:\s+(?:ال)?(?:خاص|مستقل))?|(?:ال)?(?:لوبي|بهو|ردهه)\s+[يت]?(?:فتح|كون|طل)\s*(?:مباشره\s+)?(?:عليه|عليها|على\s+(?:ال)?(?:مدخل|شارع)|قدامه|امامه)?)$/;
 const BENEFIT='تهويه|هواء|هوا|اضاءه|انارته?|ضوء|نور|شمس|خصوصيه|راحه|برود|بروده|حراره|حر|منظر|اطلاله|جمال|ازدحام|ضوضاء|ازعاج|جيران|جار';
 const PURPOSE=new RegExp('^(?:'+REASON_WORDS+')(?![ء-ي])|(?<![ء-ي])لل(?!'+SIDES+')[ء-ي]{3,}|(?<![ء-ي])[يت](?:دخل|جيب|عطي|حسن|زيد|جدد|وفر)(?![ء-ي])|^(?:مع\\s+مراعاه\\s+)?(?:ال)?(?:'+BENEFIT+')(?:\\s+(?:و?(?:ال)?(?:'+BENEFIT+')))*$');
+
+// «أضف منور للتهوية» asks for the light well, whatever it is for.
+const PURPOSE_WORDS=new RegExp('(?<![ء-ي])(?:لل[ء-ي]{3,}|[يت](?:دخل|جيب|عطي|حسن|زيد|جدد|وفر)|(?:ال)?(?:'+BENEFIT+'))(?![ء-ي])','g');
 
 /* [{part, said, start, end}] of a written change, in order; `said` is the visitor's own words. */
 export function changeParts(text) {
@@ -82,9 +92,9 @@ export function changeParts(text) {
     const reads=EDIT_READ.test(p.t);
     p.part=OTHER_ENTRANCE.test(p.t)?'ask':ALREADY.test(p.t)?'manner':KEEP.test(p.t)||KEPT_THING.test(p.t)?'keep':
       new RegExp('^(?:'+REASON_WORDS+')(?![ء-ي])').test(p.t)?'manner':
-      reads?(new RegExp(word('(?:ال)?(?:'+COLOUR+')')).test(p.t)||(STATES_NUMBER.test(p.t)&&!COURT.test(p.t)&&!/شارع/.test(p.t))?'ask':'read'):
+      reads?(new RegExp(word('(?:ال)?(?:'+COLOUR+')')).test(p.t)||(STATES_NUMBER.test(p.t)&&!COURT.test(p.t)&&!/شارع/.test(p.t))||PLACES_ROOMS.test(p.t)?'ask':'read'):
       BARE_VERB.test(p.t)||EDIT_MANNER.test(p.t)?'manner':/^[\d\s×x*.متر]+$/.test(p.t)?'read':
-      PURPOSE.test(p.t)?'manner':ASKS.test(p.t)?'ask':purpose?'manner':'unknown';
+      PURPOSE.test(p.t)&&!ASKS.test(p.t.replace(PURPOSE_WORDS,' '))?'manner':ASKS.test(p.t)?'ask':purpose?'manner':'unknown';
     if(p.part==='keep') p.thing=p.t.match(KEPT_THING)?.[1];
     purpose=p.part==='manner'||p.part==='unknown'?purpose||PURPOSE.test(p.t):PURPOSE.test(p.t);
   }
@@ -128,19 +138,20 @@ const PART_OPENS=new RegExp('^'+WANT+'(?:(?:بدون|بلا|من\\s+غير|من\
 const WHOLE_BUILDING=new RegExp('^'+WANT+'(?:'+VERB+'|'+ACTION+')[\\s:،,]+(?:(?:لي|لنا|(?:ال)?(?:مبنى|عماره|تصميم|بيت))(?:ي|نا)?\\s+)?(?:(?:الى|الي)\\s+|ل)?(?:عماره|عمارات|بنايه|مبنى|فيلا|فله|بيت|قصر|مستودع|مصنع|مسجد|مدرسه|محطه|استراحه|فندق)(?![ء-ي])');
 const OWN_PROGRAM=/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:ادوار|دورين|طوابق|طابقين|شقق|شقتين|شقه)(?![ء-ي])|(?<![ء-ي])ارض(?![ء-ي])|عماره(?![ء-ي])[^،.]*?\d+\s*(?:x|×|في|\*)\s*\d/;
 const COUNTED=new RegExp('\\d|'+word('واحده?|غرفتين|ثلاث|ثلاثه|اربع|اربعه|خمس|خمسه|ست|سته|سبع|سبعه'));
-const OF_THIS=new RegExp('^(?:(?:و|ف)?(?:'+VERB+'|'+ACTION+')|(?:و|ب|ل|لل|ف)?(?:ال(?:'+THING+')|(?!(?:'+PLACE+')$)(?:'+THING+')|(?:ال)?(?:مدخل|فناء|حوش|باحه|واجهه|نوم|'+COLOUR+'))(?:ه|ها)?|'+STAYS+'|courtyard|atrium|entrance|change|make|move|add|remove|north|south|east|west)$');
-const EACH_FLAT=/(?<![ء-ي])و?(?:كل|لكل)\s+شقه\s+(?:لها\s+)?باب(?:ها)?(?![ء-ي])/g;
+const OF_THIS=new RegExp('^(?:(?:و|ف)?(?:'+VERB+'|'+ACTION+')|(?:و|ب|ل|لل|ف)?(?:ال(?:'+THING+')|(?!(?:'+PLACE+')$)(?:'+THING+')|(?:ال)?(?:مدخل|فناء|حوش|باحه|واجهه|نوم|'+COLOUR+'))(?:ه|ها)?|'+STAYS+'|(?:خلي?|اجعلي?|حطي?|ابي|ابغ[يى]|اريد|نبي)(?:ه|ها)|courtyard|atrium|entrance|change|make|move|add|remove|north|south|east|west)$');
 /* `building` is the one on screen. When this device drew it, words that name no other building are about it:
    answered with what can be changed, never with «لم تذكر نوع المبنى». */
 export function isApartmentChange(text,building=null) {
   const t=plain(text).trim().replace(/^[\s،,.:؛!؟?-]+/,'');
   if(EDIT_OPENS.test(t+' ')) return !WHOLE_BUILDING.test(t);
   // «بدون قبو، فيلا دورين» and «المدخل من الجنوب، ثلاثة أدوار» open like a change and describe a building.
-  const program=OWN_PROGRAM.test(t.replace(EACH_FLAT,' '));
+  // What is to stay is not one («مع الحفاظ على عدد الشقق»), nor is a verb said of this building's («وخلي الأدوار ثلاثة»).
+  const own=changeParts(text).filter(p=>!['keep','manner'].includes(p.part)&&!EDIT_OPENS.test(p.t+' ')).map(p=>p.t).join(' ، ');
+  const program=OWN_PROGRAM.test(own);
   if(PART_OPENS.test(t)) return ['apartment',null].includes(namedType(text))&&!program;
   if(!(building?.meta?.acs_apartment||building?.meta?.acs_warehouse)) return false;
   // Rooms name no building («المطبخ أكبر»), and «الشقق صغيرة» with no count is said of the flats on screen.
-  const ownFlats=!COUNTED.test(t)&&!OWN_PROGRAM.test(t.replace(/(?<![ء-ي])ال(?:ادوار|طوابق|شقق|شقه)(?![ء-ي])/g,' '));
+  const ownFlats=!COUNTED.test(t)&&!OWN_PROGRAM.test(own.replace(/(?<![ء-ي])ال(?:ادوار|طوابق|شقق|شقه)(?![ء-ي])/g,' '));
   if((program&&!ownFlats)||!['apartment',null].includes(namedType(text))||closedHits(String(text||'').toLowerCase()).length) return false;
   // «المطبخ أكبر», «الشارع جنوبي والجيران كثير»: its first words are all of this building. «معارض على شارع» are not.
   const first=changeParts(text)[0];
@@ -163,6 +174,7 @@ const GENERAL=new Set(('مبنى مبني مباني بناء بنا البنا 
   +'اكبر اصغر اوسع اضيق اطول اقصر اعلى مو مب مش ليس ليست مثل مثلا '
   +'كبير كبيره صغير صغيره متوسط متوسطه جميل جميله حلو حلوه حديث حديثه مودرن عصري عصريه جديد جديده راقي فخم فخمه بسيط بسيطه واسع رخيص مناسب ممتاز كامل كامله خاص خاصه سريع افضل احسن '
   +'واحد واحده اثنان اثنين ثلاث ثلاثه اربع اربعه خمس خمسه ست سته سبع سبعه ثمان ثماني ثمانيه تسع تسعه عشر عشره عشرين ثلاثين اربعين خمسين ستين سبعين ثمانين تسعين ميه مئه مائه ميتين '
+  +'from to at as same side front back '
   +'a an the my i we want need to of with on in for and or is it m x by building buildings floor floors storey storeys story land plot design plan meter meters metre metres how much cost').split(' '));
 const isGeneral=w=>/^[\d×x*.]+م?$/.test(w)||[w,w.replace(/^[وف]/,''),w.replace(/^[وف]?[بلك]/,''),w.replace(/^[وف]?[بك]?ال/,''),w.replace(/^[وف]?لل/,'')].some(x=>GENERAL.has(x));
 const unnamedWords=text=>plain(text).split(/[^\p{L}\d.×*]+/u).filter(w=>w&&w!=='.'&&!isGeneral(w));

@@ -953,7 +953,11 @@ function courtyardChoice(text,previous=null) {
   const noun='(?:فناء|افنيه|حوش|باحه|courtyard|atrium)';
   text=withoutYards(text);
   if(!new RegExp(noun).test(text)) return undefined;
-  const removed=new RegExp('(?:لا\\s+(?:يوجد|توجد|اريد|يتضمن|يشمل)(?:\\s+(?:بها|فيها|به|فيه))?\\s+|بدون\\s+|بلا\\s*|من دون\\s+|احذف\\s+|ازل\\s+|الغ\\s+|شيل\\s+|ما ابي\\s+|(?:no|without)\\s+)(?:اي\\s*)?(?:ال)?'+noun,'g');
+  // A negation is a requirement: «بلاش فناء», «ما نبغى فناء» and «الفناء ما نبيه» drew one. The words are the
+  // shared ones (brief-program.mjs NEGATION, NOT_NEEDED) and the verbs that take it away.
+  const removed=new RegExp('(?:(?:لا\\s+(?:يوجد|توجد|يتضمن|يشمل)(?:\\s+(?:بها|فيها|به|فيه))?|(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|دون|لا\\s+(?:ا?ن?ريد|ا?ن?بي|ا?ن?بغ[يىا]|تضع|تجعل|ترسم)'
+    +'|[اتن]?(?:حذف|شيل|لغي|زيل)(?:ي|وا|و)?|remove|delete))\\s+|بلا(?=ال))(?:اي\\s*|(?:the|a|any)\\s+)?(?:ال)?'+noun
+    +'|(?:ال)?'+noun+'(?:\\s+(?:ال)?داخلي)?\\s+'+NOT_NEEDED+'(?=\\s*(?:[.،,؛;:!؟?\\n]|$)|\\s+و)','gu');
   if(removed.test(text)) {
     removed.lastIndex=0;
     if(new RegExp(noun).test(text.replace(removed,'')))
@@ -962,7 +966,7 @@ function courtyardChoice(text,previous=null) {
   }
   const start=text.search(new RegExp(noun));
   const scope=text.slice(start,start+240).split(/\n/)[0];
-  const positive=scope.replace(/(?:غير\s+(?:مسقوف|مغط[ىي])|(?:بلا|بدون|دون)\s+سقف|لا\s+(?:تغلقه|تغطه|تضع)[^،.!\n]{0,50})/g,'');
+  const positive=scope.replace(/(?:غير\s+(?:مسقوف|مغط[ىي])|(?:بلا|بدون|دون)\s+سقف|لا\s+(?:تغلقه|تغطه|تضع)[^،.!\n]{0,50}|(?:مو|مب|مش|(?:ما|لا)\s+[ان]?(?:بي|بغ[يىا]|ريد)ه?)\s+(?:مسقوف|مغط[ىي]))/g,'');
   // A refusal names what was asked, never a different request (outside test team, round 4).
   const kind=positive.match(/مسقوف|مغط[ىي]|سقف\s+زجاجي|covered\s+(?:court|atrium)|جانبي|امامي|خلفي/)?.[0];
   if(kind) {
@@ -1793,6 +1797,8 @@ export function apartmentAsDrawn(a,height) {
 }
 const onExampleLot=a=>a.example_plot===samplePlotVersion&&a.width_m===20&&a.depth_m===25;
 
+// «خله من الشرق», «من الشرق أفضل»: with the building on screen the one thing with a side is its entrance.
+const ONLY_SIDE=new RegExp('^(?:(?:خلي?|اجعلي?|حطي?|ابي|ابغ[يى]|اريد|نبي)(?:ه|ها)?\\s+)?(?:(?:من|على|الى)\\s+)?(?:(?:ال)?(?:جهه|ناحيه)\\s+)?(?:ال|ب?ال|لل)?'+directionWord+'(?:\\s+(?:افضل|احسن))?[\\s.!؟?،]*$');
 const courtOnly=t=>/^(?:\S+\s+){0,3}?(?:كبر|صغر|وسع|عدل|غير|بدل|زد|قلل|زود|تعديل|تغيير|تكبير|تصغير|توسيع|توسعه)(?:ي|وا)?\s+(?:(?:مساحه|مقاس|حجم|ابعاد)\s+)?(?:ال)?(?:فناء|حوش|باحه)(?:\s+(?:ال)?داخلي)?[\s.!؟?،]*$/.test(t.trim());
 export function apartmentFromRevision(text,currentModel) {
   const prior=currentModel?.meta?.acs_apartment;
@@ -1805,7 +1811,7 @@ export function apartmentFromRevision(text,currentModel) {
   if(features.length) unsupported(featureRefusal(features)+' يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
   // Greetings, reasons and what is to stay are not requests: read without them, unless the side is only there.
   const whole=normalize(text), t=changeWords(text), asks=asksBeyond(text);
-  const courtyard=courtyardChoice(whole,prior.courtyard), entrance=entranceDirection(t)??entranceDirection(whole);
+  const courtyard=courtyardChoice(whole,prior.courtyard), entrance=entranceDirection(t)??entranceDirection(whole)??directions[t.trim().match(ONLY_SIDE)?.[1]];
   // A yard is the land beside the building, which a written edit does not move: said by name.
   const yard=yardChoice(t)[0];
   if(yard) unsupported(yardLabel[yard]+(prior.on_plot?': لا يغيّر هذا التعديل موضع المبنى على أرضك':': ترسم المسودة المبنى وحده، ويبقى الحوش في أرضك '+yardWhere[yard])+'. يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
