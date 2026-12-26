@@ -758,6 +758,8 @@ _ROOFED_WORDS = frozenset({'canopy', 'porch', 'portico', 'arcade', 'colonnade', 
                            'shade', 'pergola'})
 GROUND_LEAST_M = 1.0        # a strip of ground narrower than this is not drawn
 ROOF_STEP_M = 0.5           # what is cut of a canopy or a portico is cut to whole steps of this
+ROOF_FINE_STEP_M = 0.1      # and to these where he confirmed its least area: half a metre may be what it is short of
+ROOF_REACH_M = 1.6          # a canopy drawn this far off a dock wall is still that wall's
 
 
 def _land_reaches(rect, box, halls):
@@ -785,8 +787,9 @@ def ground_apart(building, requirements):
     resized with the halls, was pulled against the dock wall over the step it was drawn away from it,
     stood before the docks and was pushed off the land with them, and the order failed. They come
     back once the building stands (ground_back). ``aside``: [{'room', 'box' (the building's outline
-    then), 'size' ([w, d], None where no land is left for it), 'built' (it comes back as a room: a
-    roof stands over it, or a confirmed requirement counts its role)}]. A court the building stands
+    then), 'size' ([w, d], None where no land is left for it), 'step' (what is cut of it is cut to whole
+    steps of this), 'built' (it comes back as a room: a roof stands over it, or a confirmed
+    requirement counts its role)}]. A court the building stands
     round is part of its plan, and so is the yard between two halls that stand apart; the notch an
     office leaves beside the docks is open land."""
     template, site = ground_template(building), _site(building)
@@ -819,8 +822,10 @@ def ground_apart(building, requirements):
         if within(g) and all(_apart(_rect(g), _rect(o)) >= -PIECE_M for o in stays):
             stays.append(g)
     outside = [g for g in outside if all(g is not o for o in stays)]
+    least = {str(q.get('role') or '').strip().lower() for q in requirements or [] if isinstance(q, dict)
+             and q.get('metric') == 'min_space_area_by_role_m2'}
     return without(outside), [
-        {'room': copy.deepcopy(g), 'box': box, 'size': list(_rect(g)[2:]),
+        {'room': copy.deepcopy(g), 'box': box, 'size': list(_rect(g)[2:]), 'step': ROOF_FINE_STEP_M if _role(g) in least else ROOF_STEP_M,
          'built': _role(g) in counted or not (role_words(g)[1] | {_role(g)}) & _GROUND_WORDS or bool(role_words(g)[1] & _ROOFED_WORDS)}
         for g in outside]
 
@@ -898,12 +903,12 @@ def _before_trucks(rooms, court, truck, whole=True):
     return out
 
 
-def stands_before(roof, hall, edge):
-    """Whether ``roof`` is drawn before the wall ``edge`` of ``hall``, at it or within a slot of it."""
+def stands_before(roof, hall, edge, reach=SLOT_M):
+    """Whether ``roof`` is drawn before the wall ``edge`` of ``hall``, at it or within ``reach`` of it."""
     axis = 0 if edge in 'NS' else 1                                 # along the wall
     gap = {'N': hall[1] - roof[1] - roof[3], 'S': roof[1] - hall[1] - hall[3],
            'W': hall[0] - roof[0] - roof[2], 'E': roof[0] - hall[0] - hall[2]}[edge]
-    return abs(gap) <= SLOT_M and min(roof[axis] + roof[axis + 2], hall[axis] + hall[axis + 2]) - max(roof[axis], hall[axis]) >= GROUND_LEAST_M
+    return -SLOT_M <= gap <= reach + 1e-6 and min(roof[axis] + roof[axis + 2], hall[axis] + hall[axis + 2]) - max(roof[axis], hall[axis]) >= GROUND_LEAST_M
 
 
 def _over_doors(rooms, rect, axis, low, long, size):
@@ -912,7 +917,7 @@ def _over_doors(rooms, rect, axis, low, long, size):
     middle of where it was drawn, where it stands before none."""
     doors = [(_rect(r)[axis] + d['offset'] + n * (d.get('pitch') or 0.0), (d.get('width') or DOCK_PITCH_MIN) / 2.0)
              for r in rooms for d in r.get('docks') or [] if isinstance(d, dict) and d.get('edge') in ('NS', 'WE')[axis]
-             and stands_before(rect, _rect(r), d['edge']) for n in range(d['count'])]
+             and stands_before(rect, _rect(r), d['edge'], ROOF_REACH_M) for n in range(d['count'])]
     doors = sorted((at, half) for at, half in doors if low <= at <= low + long)
     middle = (doors[0][0] + doors[-1][0]) / 2.0 if doors else rect[axis] + rect[axis + 2] / 2.0
 
@@ -948,7 +953,7 @@ def _roof_place(item, now, land, taken, rooms=()):
     for axis in (0, 1) if part else ():
         size = part[axis + 2]
         if size < drawn[axis + 2] - 1e-6:
-            size = math.floor(size / ROOF_STEP_M + 1e-6) * ROOF_STEP_M
+            size = math.floor(size / item['step'] + 1e-6) * item['step']
         size, long = min(size, item['size'][axis]), part[axis + 2]
         if item.get('why') and size < long - 1e-6 and item['why'][1][axis] < drawn[axis + 2] - 1e-6:
             part[axis], part[axis + 2] = _over_doors(rooms, rect, axis, part[axis], long, size), size

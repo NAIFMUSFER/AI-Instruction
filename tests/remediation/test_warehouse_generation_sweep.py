@@ -1191,9 +1191,9 @@ class SpacesOutside(unittest.TestCase):
 
     def shortened(self, side, count, site, area, least, rows):
         """(the plan, the notes on what was made smaller, {roof: (its distance from the dock wall, the doors under it whole)})."""
-        role = {'receiving': 'الاستلام', 'shipping': 'الشحن', 'storage': 'التخزين', 'office': 'المكاتب'}
+        role = {'receiving': 'الاستلام', 'shipping': 'الشحن', 'storage': 'التخزين', 'office': 'المكاتب', 'canopy': 'المظلة'}
         plan, view, _ = generated('مستودع توزيع على أرض %d × %d م، دور واحد، الشارع %s، فيه %d رصيف تحميل. مساحة المبنى %d م².%s' % (
-            *site, {'N': 'شمالي', 'E': 'شرقي'}[side], count, area, ''.join(' مساحة %s لا تقل عن %d م².' % (role[r], v) for r, v in least.items())),
+            *site, {'N': 'شمالي', 'E': 'شرقي', 'S': 'جنوبي', 'W': 'غربي'}[side], count, area, ''.join(' مساحة %s لا تقل عن %d م².' % (role[r], v) for r, v in least.items())),
             site, rows, (), [req('dock_count', count, evidence='رصيف'), req('building_target_area_m2', area),
                              *(req('min_space_area_by_role_m2', v, id='least_' + r, role=r) for r, v in least.items())])
         self.assertTrue(approvable(view), why(view))
@@ -1201,11 +1201,12 @@ class SpacesOutside(unittest.TestCase):
         for x, z, w, d, rid in ((*r['rect'], r['id']) for r in rooms if r['role'] == 'canopy'):
             for hall in (r for r in rooms if r.get('docks')):
                 u, v, s, t = hall['rect']
-                low, long, first, gap = (x, w, u, v - z - d) if side == 'N' else (z, d, v, x - u - s)
+                low, long, first = (x, w, u) if side in 'NS' else (z, d, v)
+                gap = {'N': v - z - d, 'S': z - v - t, 'E': x - u - s, 'W': u - x - w}[side]
                 doors = [first + k['offset'] + n * k['pitch'] for k in hall['docks'] for n in range(k['count'])]
-                if low < first + (s if side == 'N' else t) and first < low + long:
+                if low < first + (s if side in 'NS' else t) and first < low + long:
                     out[rid] = (round(gap, 3), sum(low <= at - 1.2 and at + 1.2 <= low + long for at in doors))
-        return plan, [a for a in plan['meta']['assumptions'] if 'صُغّرت' in a or 'قُصّت' in a], out
+        return plan, [a for a in plan['meta']['assumptions'] if any(word in a for word in ('صُغّرت', 'قُصّت', 'لم تُرسم'))], out
 
     def test_each_of_two_canopies_stays_over_its_own_docks(self):
         """26 Dec 2026: receiving and shipping apart on one wall, a canopy before each: both were pushed towards the middle of the
@@ -1236,6 +1237,48 @@ class SpacesOutside(unittest.TestCase):
                 self.assertEqual(len(notes), 1, notes)
                 w, d = next(r['rect'][2:] for r in plan['floors']['ground']['rooms'] if r['id'] == 'xc')
                 self.assertIn('«مظلة التحميل» إلى %s × %s م،' % tuple(('%.2f' % v).rstrip('0').rstrip('.') for v in (w, d)), notes[0])
+
+    def test_a_hall_keeps_the_wall_its_docks_need_beside_a_canopy(self):
+        """26 Dec 2026: a hall with no least area was counted at a third of its size. The canopy kept 11.5 m of its 14, the two halls
+        came to 6 m, and of the four docks he asked for two were drawn: refused, though a shorter canopy leaves them their place."""
+        rows = [('rec', 'receiving', 'الاستلام', [8, 34, 14, 10], 'none', {'docks': [{'edge': 'S', 'count': 2}]}),
+                ('mid', 'office', 'مكاتب الإدارة', [22, 34, 18, 10], 'full', None),
+                ('shp', 'shipping', 'الشحن', [40, 34, 14, 10], 'none', {'docks': [{'edge': 'S', 'count': 2}]}),
+                ('sto', 'storage', 'التخزين', [8, 4, 46, 30], 'none', None),
+                ('xa', 'canopy', 'مظلة الاستلام', [8, 44, 14, 8], 'none', None), ('xb', 'canopy', 'مظلة الشحن', [40, 44, 14, 8], 'none', None)]
+        plan, notes, over = self.shortened('S', 4, (62, 80), 1840, {'storage': 1380, 'office': 180}, rows)
+        self.assertEqual(WP.dock_doors(plan), 4)
+        self.assertEqual(over, {'xa': (0, 2), 'xb': (0, 2)})
+        self.assertEqual(len(notes), 1, notes)
+
+    def test_a_canopy_drawn_a_step_off_the_wall_still_covers_its_docks(self):
+        """26 Dec 2026: one drawn 1 m off the wall over two halls was shortened to stand before the office between them, over no door."""
+        rows = [('rec', 'receiving', 'الاستلام', [6, 19, 14, 14], 'none', {'docks': [{'edge': 'S', 'count': 1}]}),
+                ('mid', 'office', 'مكاتب الإدارة', [20, 19, 14, 14], 'full', None),
+                ('shp', 'shipping', 'الشحن', [34, 19, 16, 14], 'none', {'docks': [{'edge': 'S', 'count': 3}]}),
+                ('sto', 'storage', 'التخزين', [6, 3, 44, 16], 'none', None), ('xc', 'canopy', 'مظلة التحميل', [6, 34, 44, 6], 'none', None)]
+        _, _, over = self.shortened('S', 4, (56, 63), 1370, {'storage': 700, 'receiving': 195, 'shipping': 220, 'office': 195}, rows)
+        self.assertEqual(over, {'xc': (1, 2)})
+
+    def test_a_canopy_is_not_cut_under_its_least_area_by_a_step(self):
+        """26 Dec 2026: cut to a whole half metre, two canopies came to 224.22 of the 225 m2 he confirmed, and the order was refused."""
+        rows = [('rec', 'receiving', 'الاستلام والشحن', [6, 36, 20, 15], 'none', {'docks': [{'edge': 'N', 'count': 1}]}),
+                ('sto', 'storage', 'التخزين الأول', [6, 51, 20, 30], 'none', None), ('st2', 'storage', 'التخزين الثاني', [6, 85, 20, 30], 'none', None),
+                ('cn', 'canopy', 'مظلة بين المستودعين', [6, 81, 20, 4], 'none', None), ('xc', 'canopy', 'مظلة التحميل', [6, 28, 20, 8], 'none', None)]
+        plan, _, _ = self.shortened('N', 1, (32, 119), 1635, {'storage': 1125, 'receiving': 280, 'canopy': 225}, rows)
+        self.assertGreaterEqual(sum(r['rect'][2] * r['rect'][3] for r in plan['floors']['ground']['rooms'] if r['role'] == 'canopy'), 225)
+
+    def test_of_two_canopies_of_one_name_he_is_told_which_is_left_out(self):
+        """26 Dec 2026: two notes on «مظلة التحميل», one that it is not drawn and one that it is made shorter."""
+        rows = [('rec', 'receiving', 'الاستلام', [30, 3, 12, 16], 'none', {'docks': [{'edge': 'W', 'count': 2}]}),
+                ('mid', 'office', 'مكاتب الإدارة', [30, 19, 12, 18], 'full', None),
+                ('shp', 'shipping', 'الشحن', [30, 37, 12, 12], 'none', {'docks': [{'edge': 'W', 'count': 1}]}),
+                ('sto', 'storage', 'التخزين', [42, 3, 30, 46], 'none', None),
+                ('xa', 'canopy', 'مظلة التحميل', [26, 3, 4, 16], 'none', None), ('xb', 'canopy', 'مظلة التحميل', [26, 40, 4, 6], 'none', None)]
+        _, notes, over = self.shortened('W', 3, (75, 52), 1945, {'storage': 1380, 'receiving': 190, 'shipping': 140, 'office': 215}, rows)
+        self.assertEqual(list(over), ['xa'])
+        self.assertEqual([('لم تُرسم «مظلة التحميل» أمام «الشحن»،' in note, 'صُغّرت «مظلة التحميل» إلى' in note) for note in notes],
+                         [(True, False), (False, True)])
 
     def test_a_canopy_with_no_area_left_for_it_is_left_out_and_told(self):
         plan, view, rooms = self.beside(1802, self.LEAST, [18, 33, 50, 6])
