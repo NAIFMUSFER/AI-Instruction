@@ -9,8 +9,8 @@ core/viewer.js
 core/standards.js
 core/roof.mjs
 core/written-change.mjs
-core/local-apartment.mjs
 core/villa-sample.mjs
+core/local-apartment.mjs
 core/site-plan.mjs
 core/plan-outline.mjs
 core/plan-import.mjs
