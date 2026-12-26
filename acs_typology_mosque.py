@@ -16,6 +16,7 @@ import math
 
 import acs_typology_common as C
 from acs_core_align import core_ids
+from acs_room_shape import EDGE_AR
 
 TYPOLOGY = 'mosque'
 NAME_AR = 'مسجد'
@@ -270,7 +271,8 @@ INSTRUCTION_SIZES = {'ROOM_PROGRAM': 772, 'PLANNING_SYSTEM': 1708, 'OPENINGS_SYS
                      'REPAIR_SYSTEM': 1027}
 INSTRUCTION_LIMITS = {'ROOM_PROGRAM': 900, 'PLANNING_SYSTEM': 2400, 'OPENINGS_SYSTEM': 2400,
                       'REPAIR_SYSTEM': 1600, 'program_text': 900}
-_EDGE_AR = {'N': 'الشمالي (N)', 'S': 'الجنوبي (S)', 'E': 'الشرقي (E)', 'W': 'الغربي (W)'}
+# The designer writes the wall's letter in the plan; a customer's note reads EDGE_AR.
+_EDGE_LETTER = {side: '%s (%s)' % (word, side) for side, word in EDGE_AR.items()}
 
 
 def requirements_for(men, women=0, district='residential'):
@@ -295,7 +297,7 @@ def program_text(options=None, building=None):
         lines.append('- اتجاه القبلة غير محدد: حدّد المدينة أو إحداثيات الموقع قبل التخطيط.')
     else:
         lines.append('- اتجاه القبلة ' + C.fmt(q['bearing_deg']) + '° من الشمال الحقيقي (' + q['basis'] + ')، وشمال '
-                     'الأرض ' + C.fmt(q['plot_north_deg']) + '°: جدار القبلة هو الضلع ' + _EDGE_AR[q['edge']]
+                     'الأرض ' + C.fmt(q['plot_north_deg']) + '°: جدار القبلة هو الضلع ' + _EDGE_LETTER[q['edge']]
                      + ' من المصلى، وتُرسم الصفوف بزاوية ' + C.fmt(abs(q['residual_deg'])) + '° عن موازاته.')
     men = options.get('worshippers')
     if type(men) is int and men > 0:
@@ -387,7 +389,7 @@ def check(building, options=None):
                 continue
             if side is not None and side != q['edge']:
                 out.append(C.finding('MOSQUE_QIBLA_WALL_WRONG', 'error', C.label(t, hall) + 'جدار القبلة في المخطط هو '
-                    'الضلع ' + _EDGE_AR[side] + ' والقبلة إلى الضلع ' + _EDGE_AR[q['edge']] + ' (' + C.fmt(q['bearing_deg'])
+                    'الضلع ' + EDGE_AR[side] + ' والقبلة إلى الضلع ' + EDGE_AR[q['edge']] + ' (' + C.fmt(q['bearing_deg'])
                     + '°). انقل المحراب إلى منتصف ذلك الجدار.', 'saudi_guide', 'QIBLA_GC', template=t, room=hall,
                     fix='qibla wall is edge ' + q['edge'] + ': move the mihrab there', expected_edge=q['edge']))
             wall = q['edge']

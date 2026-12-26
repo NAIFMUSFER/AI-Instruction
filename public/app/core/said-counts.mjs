@@ -48,7 +48,7 @@ const USE='(?:مواقف|موقف|محلات|محل|معارض|معرض|مكات
 const GROUND_USED=re('ارضي\\S*\\s+(?:(?:كله|كامل|كاملا|بالكامل|يكون|عباره\\s+عن|فيه|به)\\s+)*(?:لل?|ل)?(?:ال)?'+USE+'|'+USE+'(?:\\s+\\S+){0,2}\\s+(?:في\\s+|ب|لل|ل)?(?:ال)?(?:(?:دور|طابق)\\s+(?:ال)?)?ارضي');
 // «أرضي مواقف وثلاثة أدوار»، «وفوقها 3 أدوار»: the count is of the storeys over the ground floor.
 const OVER_GROUND=re('ارضي[^.\\n؛]{0,40}?(?:\\+\\s*|\\sو\\s*|فوق\\S*\\s+)'+COUNT+'\\s*(?:ادوار|طوابق)');
-const GROUND_MAYBE=re('محلات|معارض|بيلوتي|تحت\\s+(?:ال)?(?:مبني|عماره|بنايه)|قبو|بدروم');
+const GROUND_MAYBE=re('محلات|معارض|بيلوتي|تحت\\s+(?:ال)?(?:مبني|عماره|بنايه)|قبو|بدروم|بيسمي?نت');
 
 /** The flats his words give: {each, whole, parts, above} (windows) and the storeys «كل دور» may mean. */
 function flatsSaid(text,under){

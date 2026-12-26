@@ -177,6 +177,11 @@ class TheMainStairWidth(unittest.TestCase):
             self.assertEqual(L.stair_served(plain, {}), "villa")
         with dwelling_context("عمارة سكنية من دورين فيها شقتان في كل دور", []):
             self.assertEqual(L.stair_served(plain, {}), "shared")
+        # The building's own type names the villa; the customer need not write the word (26 December 2026).
+        for brief in ("سكن خاص دورين لعائلة واحدة", "أرض 20 في 25، دورين، مجلس وصالة ومطبخ وأربع غرف نوم"):
+            with dwelling_context(brief, []):
+                self.assertEqual(L.stair_served(block(kind="villa"), {}), "villa")
+                self.assertEqual(L.stair_served(block(kind="apartment"), {}), "shared")
 
     def test_a_building_of_another_use_is_not_told(self):
         self.assertEqual(self.width_notes(block(kind="office")), ([], []))

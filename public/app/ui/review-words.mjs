@@ -64,7 +64,22 @@ export const TYPE_ISSUE_NAMES={
   SCHOOL_MIXED_GENDER:'مدرسة لم يُحدد أنها للبنين أو للبنات',SCHOOL_NO_STAFF_TOILET:'لا دورة مياه للمعلمين',SCHOOL_NO_WAITING_ROOM:'لا غرفة انتظار لأولياء الأمور',
   SCHOOL_PRIVACY_WINDOW:'نافذة فصل منخفضة على الشارع',SCHOOL_YARD_SMALL:'فناء المدرسة صغير',SERVING_PATH_THROUGH_MAJLIS:'طريق التقديم إلى المقلط يمر بالمجلس',
   SINGLE_BATHROOM:'حمامات أقل من غرف النوم',
-  UNASKED_BASEMENT:'قبو لم يُطلب',UNASKED_STOREY:'دور لم يُطلب',WOMEN_MAJLIS_NO_WC:'مجلس النساء بلا دورة مياه خاصة',
+  UNASKED_BASEMENT:'قبو لم يُطلب',UNASKED_STOREY:'دور زائد على ما كتبته',WOMEN_MAJLIS_NO_WC:'مجلس النساء بلا دورة مياه خاصة',
+};
+// A warehouse's, factory's or cold store's notes (warehouse_planning.py): those that can stop an
+// approval first. 26 Dec 2026: each read «ملاحظة تحتاج المراجعة». Held by test_type_review_words.mjs.
+export const WAREHOUSE_ISSUE_NAMES={
+  WAREHOUSE_NO_PERSONNEL_EXIT:'لا باب للأفراد يخرجون منه إلى الخارج',WAREHOUSE_EXITS_SHORT:'مخارج الأفراد أقل من حاجة المبنى',
+  WAREHOUSE_EGRESS_DISTANCE:'المسافة إلى أقرب مخرج طويلة',WAREHOUSE_ROOM_NO_DOOR:'غرفة مغلقة بلا باب',
+  WAREHOUSE_NO_LOADING_DOORS:'لا أبواب تحميل للشاحنات',WAREHOUSE_DOCKS_FEWER_THAN_STATED:'أبواب التحميل أقل من المطلوب',
+  WAREHOUSE_DOCKS_DO_NOT_FIT:'أبواب أرصفة لا يتسع لها الجدار',WAREHOUSE_TRUCKS_OUTSIDE_PLOT:'الشاحنة عند الرصيف تقف خارج الأرض',
+  WAREHOUSE_HALL_NO_EXIT:'الصالة بلا مخرج مباشر إلى الخارج',
+  WAREHOUSE_HANDLING_ROUTE_BROKEN:'مسار الرافعات لا يصل بين كل المناطق',WAREHOUSE_HANDLING_ROUTE_NARROW:'مسار الرافعات أضيق من المطلوب',
+  WAREHOUSE_DOCK_ZONE_INTERIOR:'منطقة أرصفة بلا واجهة خارجية',WAREHOUSE_DOCK_ON_INTERIOR_WALL:'أرصفة على جدار داخلي',
+  WAREHOUSE_DOCK_FRONTAGE_SHORT:'الواجهات لا تتسع لعدد الأرصفة المطلوب',WAREHOUSE_DOCK_SPACING_TIGHT:'أبواب الأرصفة متقاربة',
+  WAREHOUSE_STAGING_SHALLOW:'عمق منطقة التفريغ خلف الرصيف قليل',WAREHOUSE_TRUCK_COURT_SHALLOW:'ساحة الشاحنات أقصر من حاجة المناورة',
+  WAREHOUSE_SETBACKS_NOT_STATED:'المبنى على حد الأرض ولم تُذكر ارتدادات',WAREHOUSE_CLEAR_HEIGHT_LOW:'ارتفاع الجدار منخفض للتخزين',
+  WAREHOUSE_RACK_AISLE_NARROW:'ممر الرفوف ضيق على الرافعة',WAREHOUSE_RACK_SPRINKLER_CLEARANCE:'قمة الرفوف قريبة من السقف',
 };
 const count=n=>n===1?'ملاحظة واحدة':n===2?'ملاحظتان':n<=10?n+' ملاحظات':n+' ملاحظة';
 // The workspace's approval line for the findings that block approval (connected-workspace

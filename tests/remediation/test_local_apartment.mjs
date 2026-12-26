@@ -1045,6 +1045,9 @@ assert.equal(JSON.stringify(sample),original,'other local creations leave existi
   for(const text of ['مرحبا','السلام عليكم ورحمة الله وبركاته','20 × 30','أبي تصميم حلو','عندي أرض 20 في 30 وأبي أبني','مبنى من ٣ أدوار ٢٠ × ٢٥','صمم لي مبنى حديث','كم تكلفة المتر؟','hello']) assert.equal(namesNoBuilding(text),true,text);
   assert.deepEqual(changeParts('السلام عليكم، المدخل من الشرق وكبّر المجلس والباقي كما هو').map(p=>[p.part,p.said]),[['read','المدخل من الشرق'],['ask','كبر المجلس'],['keep','الباقي كما هو']]);
 
+  // «بيسمنت» is a basement here too (26 Dec 2026): what he asks for it is named, as «القبو» is.
+  for(const low of ['القبو','البيسمنت']) assert.deepEqual(changeParts('خل المدخل من الشرق و'+low+' للمواقف').map(p=>p.part),['read','ask'],low);
+
   // The same words in a description: the side is read, and another entrance is said, not dropped.
   const read=tail=>apartmentFromBrief('عمارة سكنية 24 × 28 م، ثلاثة أدوار، شقتين في كل دور، '+tail).meta.acs_apartment;
   for(const tail of ['حط المدخل بالجنوب','المدخل المفروض يكون من الجنوب','المدخل: الجنوب','المدخل مو من الشمال، من الجنوب']) assert.deepEqual([read(tail).street_edge,read(tail).understanding.entrance.source,read(tail).understanding.not_drawn],['S','text',[]],tail);

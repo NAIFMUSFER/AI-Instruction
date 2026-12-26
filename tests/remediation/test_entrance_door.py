@@ -71,7 +71,7 @@ class TheEntranceDoor(unittest.TestCase):
         self.assertEqual((note["code"], note["severity"]), ("RESIDENTIAL_ACCESS_DISCONNECTED", "error"))
         self.assertIs(note.get("no_way_in"), True)
         self.assertIn(NO_WAY_IN + ": باب الدخول الرئيسي يجب أن يقع كله على جدار خارجي لا يلامسه فراغ آخر.", note["message"])
-        self.assertIn("الحافة N من هذا الفراغ خارجية بطول 3.2 م وتتسع له.", note["message"])
+        self.assertIn("جداره الشمالي خارجي بطول 3.2 م ويتسع له.", note["message"])
         self.assertEqual(entry(A.issues_as_drawn(live())), found, "the review reads the same note")
         print("PASS: a street door on the wall to the stair is one note at the lobby, naming the free front wall")
 

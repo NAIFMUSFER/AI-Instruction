@@ -252,7 +252,7 @@ def _ground(building, templates):
     """The storey entered from the street among ``templates`` (never the basement under it), or None."""
     from acs_residential_access import street_level
     levels = [l for l in P._occupied(building) if l['template'] in templates]
-    return (street_level(levels) or (levels[0] if levels else {})).get('template')
+    return (street_level(levels, building) or (levels[0] if levels else {})).get('template')
 
 
 def _area(room):

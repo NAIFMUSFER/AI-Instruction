@@ -162,7 +162,7 @@ const PARKED_BELOW='عمارة سكنية 4 أدوار على أرض 20 × 25 م
   EVERY_STOREY='عمارة سكنية 3 أدوار كل دور شقتين.',WHOLE='عمارة 6 شقق على 3 أدوار.',EACH='عمارة 3 أدوار، الأرضي شقة والأول شقتين والثاني شقتين.';
 for(const [brief,units,scope='total'] of [[PARKED_BELOW,6],[PARKED_BELOW,2,'per_level'],[PARKED_AND_TOTAL,6],[PARKED_AND_TOTAL,2,'per_level'],[SHOPS_BELOW,6],
   [ANNEX+'، 10 شقق.',10],[ANNEX+'.',10],[ANNEX+'.',9],[TWO_STOREYS,5],['عمارة أرضي مواقف و3 أدوار كل دور شقتين.',6],['عمارة 5 أدوار، 4 شقق في كل دور متكرر والأرضي تجاري.',16],
-  ['عمارة 4 أدوار مع قبو للمواقف، كل دور شقتين.',8],['عمارة 3 أدوار، الدور الأول 3 شقق.',7],['عمارة 4 شقق على الأقل.',6],['عمارة سكنية من 3 أدوار، كل شقة 3 غرف نوم.',6],
+  ['عمارة 4 أدوار مع قبو للمواقف، كل دور شقتين.',8],['عمارة 4 أدوار منها البيسمنت، كل دور شقتين.',6],['عمارة 3 أدوار، الدور الأول 3 شقق.',7],['عمارة 4 شقق على الأقل.',6],['عمارة سكنية من 3 أدوار، كل شقة 3 غرف نوم.',6],
   [EVERY_STOREY,6],[WHOLE,2,'per_level'],[EACH,5]])
   assert.deepEqual(flatBox(brief,units,scope).clashes,[],brief+' '+units);
 // He chose to park under the building: its ground storey holds no flats.

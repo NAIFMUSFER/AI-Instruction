@@ -51,12 +51,17 @@ class OpeningGeometry(unittest.TestCase):
     def test_invalid_edge_is_reported(self):
         m = model()
         room(m)["doors"][0]["edge"] = "Q"
-        self.assertTrue(issues(m, "حافّة غير صالحة"))
+        text, = issues(m, "باب لم يُحدَّد جداره")
+        self.assertIn("الشمالي أو الجنوبي أو الشرقي أو الغربي", text)
+        room(m)["doors"][0]["edge"] = "S"
+        room(m)["windows"] = [dict(window(), edge="north")]
+        text, = issues(m, "نافذة لم يُحدَّد جدارها")
+        self.assertNotRegex(text.split("]")[1], "[A-Za-z]", "a customer reads it")
 
     def test_invalid_edges_do_not_create_topology_findings(self):
         m = model(True)
         room(m)["doors"] = [{"edge": "Q", "offset": 2, "width": 1, "height": 2} for _ in range(2)]
-        self.assertEqual(len(issues(m, "حافّة غير صالحة")), 2)
+        self.assertEqual(len(issues(m, "باب لم يُحدَّد جداره")), 2)
         self.assertEqual(issues(m, "متراكبتان"), [])
 
     def test_nonpositive_width_is_reported(self):

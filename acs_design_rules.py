@@ -239,7 +239,7 @@ def _storeys(brief):
     import acs_plot_rules as PR
     import acs_storey_names as SN
     told = [r.get("expected") for r in BC.extract(brief) if r.get("metric") == "level_count"] if isinstance(brief, str) else []
-    below = bool(told and SN.BASEMENT_WORDS.search(brief) and not PR.basement_ruled_out(brief))
+    below = bool(told and SN.BASEMENT_ASKED.search(brief) and not PR.basement_ruled_out(brief))
     return int(told[0]) + below if told else 0
 
 
@@ -247,7 +247,22 @@ def _storeys(brief):
 _ABOVE = re.compile(r"علوي|(?<![ء-ي])و?فوق(?:ه|ها)(?![ء-ي])|(?<![ء-ي])[وب]?(?:ال)?درج(?![ء-ي])")
 
 
-def _stair(brief, served, width=0.0):
+def _width(pack, role):
+    """The least clear width the pack's room table holds ``role`` to, or 0."""
+    return (pack.ROOM_TABLE.get(role) or {}).get("min_width_m") or 0
+
+
+def _crowded_stair(width):
+    """What egress_findings asks of a stair many share (acs_typology_common.stair_room_width; 26 Dec 2026:
+    a school's stairs drawn at the 2.40 m told were noted at 3.18 m). ``width``: the width told before it."""
+    import acs_typology_common as C
+    wide = next(n for n in range(50, 1000) if C.stair_room_width(n) > width)
+    each = C.stair_room_width(wide + 1000) - C.stair_room_width(wide + 999)
+    return (" From %d people a stair (its storey's people shared among its stairs) the room is wider: %.4f m a person "
+            "plus 0.1 m, %.2f m for 200." % (wide, each, math.ceil(C.stair_room_width(200) * 100 - 1e-9) / 100))
+
+
+def _stair(brief, served, width=0.0, crowds=False):
     """The stair room the review passes, by the stair it is measured as (acs_life_safety.stair_size). Left
     out of a building of one storey alone: a brief that gives no number, or puts a mezzanine or rooms over
     its one storey or a stair in it, is told, for the review measures every stair room drawn."""
@@ -257,7 +272,7 @@ def _stair(brief, served, width=0.0):
         return ""
     heights = (3.6, 4.0, 4.5) if served == "general" else (3.2, 3.6, 4.0)
     more = (" A stair inside one home may have flights and landings of %s m." % _m(LS.stair_size(3.2, "villa")[2])
-            if served == "shared" else "")
+            if served == "shared" else _crowded_stair(max(width, LS.stair_size(heights[0], served)[1])) if crowds else "")
     return LS.stair_room_text(heights, served, width) + more + "\n"
 
 
@@ -308,12 +323,13 @@ def _people(loads):
     return "; ".join("%s m2 in %s" % (area, ", ".join(names)) for area, names in groups.items())
 
 
-def _steps(width):
-    """A corridor's width for the people it serves, read from the check's own rule."""
+def _steps(width, least=0.0):
+    """A corridor's width for the people it serves, read from the check's own rule; ``least``: its
+    room's own width in the pack's table, which holds from the first person."""
     out, last = [], None
     for load in range(1, 1001):
-        if width(load) != last:
-            last = width(load)
+        if max(width(load), least) != last:
+            last = max(width(load), least)
             out.append(_m(last) + " m" + (" from %d people" % load if load > 1 else ""))
     return ", ".join(out)
 
@@ -344,15 +360,16 @@ def _own_numbers(name, pack, options):
                 % (_m(pack.SHOP_FRONTAGE_M), _m(pack.SHOWROOM_FRONTAGE_M), _m(pack.PARKING_PER_M2)))
     if name == "school":
         return ("A class is %d pupils%s, %s m2 each. The pupils' yard is a room with role courtyard or playground, "
-                "%s m2 a pupil.\n"
+                "%s m2 a pupil. A corridor on a storey of %d people or more is usually %s m wide; a narrower one is noted.\n"
                 % (options.get("class_size") or pack.CLASS_SIZE, "" if options.get("class_size") else
-                   ", as the brief gives no number", _m(pack.CLASSROOM_M2), _m(pack.YARD_M2)))
+                   ", as the brief gives no number", _m(pack.CLASSROOM_M2), _m(pack.YARD_M2), pack.CORRIDOR_CROWD,
+                   _m(pack.CORRIDOR_USUAL_M)))
     if name == "mosque":
         return ("A worshipper takes %s m2 of prayer hall, at least %s m high; one wudu place per %d.\n"
                 % (_m(pack.ROW_M2), _m(pack.HALL_MIN_HEIGHT_M), pack.WUDU_PER))
     if name == "hotel":
-        return ("A guest room with its bathroom has at least %s m2, a suite %s.\n"
-                % (_m(pack.ROOM_DEFAULT_M2), _m(pack.SUITE_MIN_M2)))
+        return ("A guest room with its bathroom has at least %s m2, a suite %s. The guests' corridor is %s m wide.\n"
+                % (_m(pack.ROOM_DEFAULT_M2), _m(pack.SUITE_MIN_M2), _m(pack.GUEST_CORRIDOR_M)))
     return ""
 
 
@@ -390,18 +407,22 @@ def _table(name, kind, brief):
         said |= words
         line += "; " + more
         flats = ("Every flat above the shops has its own unit_id, a kitchen and a bathroom; one stair serves up to %d "
-                 "flats a storey, up to storey %d above the ground. " % _flat_exits(pack)) + _dwelling()
+                 "flats a storey, up to storey %d above the ground; any higher storey of flats needs two. " % _flat_exits(pack)
+                 + _dwelling())
     limits = pack.EGRESS
+    hall, service = (_width(pack, role) for role in ("corridor", "service_corridor"))
     counted = pack.program_text(options).strip()
     return ("Least size, m2/width (* on an outside wall): " + line
             + ".\nOther roles: " + _words(said, roles(kind)) + ".\n" + _own_numbers(name, pack, options) + flats
-            + "Storey by storey, people are counted one per " + _people(pack.LOADS) + ". One exit serves at most "
+            + "Storey by storey, people are counted one per " + _people(pack.LOADS) + ". One exit "
+            + ("of any other storey " if flats else "") + "serves at most "
             + _one_exit(limits["single_exit"]) + "; more people need two separate exits, over 500 three, over 1000 "
             "four. Two far doors of one hall are two exits. Walk to an exit at most %s m, %s without sprinklers. "
-            "Corridors are clear %s.\n"
-            % (_most(limits["travel_m"][1]), _most(limits["travel_m"][0]), _steps(limits["corridor_m"]))
+            "%sCorridors are clear %s.\n"
+            % (_most(limits["travel_m"][1]), _most(limits["travel_m"][0]),
+               "A service_corridor is %s m wide. " % _m(service) if service else "", _steps(limits["corridor_m"], hall))
             + _below(limits["single_exit"][0]) + _gather(kind)
-            + _stair(brief, "general", (pack.ROOM_TABLE.get("stairs") or {}).get("min_width_m") or 0)
+            + _stair(brief, "general", _width(pack, "stairs"), True)
             + (counted + "\n" if counted else ""))
 
 

@@ -198,7 +198,8 @@ class Linear(unittest.TestCase):
         import acs_designer_workspace as DW
         from acs_room_dimensions import plain
         land = "فيلا دورين على أرض 20 × 25 م مجلس 5 × 6 م وصالة 6 × 7 م ومطبخ 4 × 4 م وأربع غرف نوم مع حمام لكل غرفة ومصعد ودرج ومواقف سيارتين وملحق خارجي بمساحة 30 م² "
-        for name, said in (("sizes and areas", land), ("rooms joined", "غرفة نوم 4 × 5 م وحمام 2 × 3 م و")):
+        for name, said in (("sizes and areas", land), ("rooms joined", "غرفة نوم 4 × 5 م وحمام 2 × 3 م و"),
+                           ("storeys over shops", "محلات في الأرضي وفوقها 3 أدوار سكنية ")):
             text = (said * 700)[:19900]
             self.assertIsNone(BC._CLAUSE_END.search(plain(text)), name)
             spent = []

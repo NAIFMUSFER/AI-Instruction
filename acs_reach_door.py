@@ -210,7 +210,7 @@ def close_fall_door(model, requirements=None, brief='', *, locked=(), disclose=F
     candidate = copy.deepcopy(model)
     told = lambda: {i.get('message') or i.get('code') for i in
                     access.issues_as_drawn(candidate) + access.detail_issues(candidate)}
-    gone = drop_fall_doors(candidate, told, locked)
+    gone = drop_fall_doors(candidate, told, locked, brief=brief)
     if not gone:
         return model, []
     names = dict.fromkeys(_name(r, 'الغرفة') for _, r in gone)

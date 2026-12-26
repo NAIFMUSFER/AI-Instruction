@@ -1183,7 +1183,7 @@ class Writer:
             cid = "site:wall:%d" % i
             pl = f.placement(parent, x + w / 2, B._ifc_y(z + d / 2), plot["ground"])
             solid = box(w, d, plot["height_m"], centred=True)
-            name = "سور الأرض %s %d" % (wall["edge"], i + 1)
+            name = "سور الأرض %s %d" % (RS.EDGE_AR[wall["edge"]], i + 1)
             ref = f.add("IFCWALL", "'%s',%s,%s,$,'BOUNDARY_WALL',%s,%s,%s,.USERDEFINED." % (
                 guid(cid), owner, s(name), pl, body(solid), s("wall_%d" % i)))
             contained.append(ref)

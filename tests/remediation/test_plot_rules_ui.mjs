@@ -270,6 +270,7 @@ check('step-01 module wiring: placement, defaults shown, Arabic digits, re-confi
   const issueNames = {OTHER: 'x'}, scopeNames = {};
   const plot = createPlotRules(root, {storageKey: () => 'draft:plot', issueNames, scopeNames});
   assert.equal(issueNames.PLOT_UPPER_EXTERIOR_DOOR, 'باب خارجي في دور علوي');
+  assert.equal(issueNames.WAREHOUSE_NO_PERSONNEL_EXIT, 'لا باب للأفراد يخرجون منه إلى الخارج', 'the warehouse table is merged too');
   const siteCodes = python(`
 from acs_site_features import access_findings, _ACCESS_NOTES
 site = dict(w=26,d=34,boundary_wall=True,boundary_wall_h=2.4,

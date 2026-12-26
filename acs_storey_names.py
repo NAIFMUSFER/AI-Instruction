@@ -89,9 +89,11 @@ def _counted_anew(name, was, now):
         for form in (ordinal, lambda n: ordinal(n)[2:], str if said else ordinal):
             word, count = form(n), n + abs(now) - abs(was)
             if re.match(re.escape(word.translate(_LETTERS)) + r'(?!\w|\s+و)', folded[said:]):
+                if not 1 <= count <= 99:
+                    return name
                 zero = ord(name[said]) - int(folded[said]) if folded[said].isdigit() else ord('0')     # «الدور ٢» is written «الدور ١»
                 again = ''.join(chr(zero + int(c)) if c.isdigit() else c for c in form(count))
-                return name[:said] + again + name[said + len(word):] if 1 <= count <= 99 else name
+                return name[:said] + again + name[said + len(word):]
     return name
 
 
@@ -118,6 +120,28 @@ def storey_name(level, levels=()):
     return str(level.get('name') or level.get('id') or level.get('template') or '')
 
 
+def said_storeys(chosen, levels=(), label=''):
+    """ («الدور الثالث»)», the names of the storeys ``chosen`` after the word ``label`` for what they are, and
+    '' when the only one is called by that word («قبو» of «القبو»): never the plan's own ids. Two basements are
+    «القبو» and «القبو الثاني», as every other note calls them, and storeys of one name are counted: a note that
+    named two as one had the customer delete one and left him refused (26 Dec 2026)."""
+    plain = lambda text: {w[2:] if w.startswith('ال') else w for w in text.translate(_LETTERS).split()}
+    # One with no Arabic name of its own, under the street and numbered 0, is not «الدور الأرضي»: it is
+    # counted from the street.
+    low, street = {id(levels[at]) for at in under_street(levels)}, street_index(levels)
+
+    def called(level):
+        if id(level) not in low or own_name(level, levels):
+            return storey_name(level, levels)
+        return floor_name(min(-1, level['index'] - street)) if type(level.get('index')) is int else 'القبو'
+    names = [called(level) for level in chosen]
+    if len(names) == 1 and plain(names[0]) <= plain(label):
+        return ''
+    count = lambda name: names.count(name)
+    return ' (%s)' % '، '.join(name if count(name) == 1 else '%s باسم %s' % (
+        'دوران' if count(name) == 2 else '%d أدوار' % count(name), name) for name in dict.fromkeys(names))
+
+
 # A storey under the ground. One reading for every check, whatever number the plan gives it: the
 # designers and the quick generator were told that 0 is the lowest storey, or nothing, so a
 # basement stored as storey 0 is common (repair round 1, 25 Dec 2026: such a house was told that
@@ -125,10 +149,15 @@ def storey_name(level, levels=()):
 BELOW_GRADE_M = -1.0        # a storey whose floor is this far below the ground is a basement
 # «قبو» as a word of its own: «دور القبول والتسجيل» and «المراقبون» hold its letters and no basement
 # (25 Dec 2026: a ground floor so named was numbered -1 and sunk 3.2 m, and a sound house refused).
-_CELLAR, _CELLARS = r'قبو(?:ا|ان|ين|ات|ها)?(?![ء-ي])', r'سرداب|بدروم|بدرون'
-BASEMENT_NOUN = _CELLAR + '|' + _CELLARS        # the noun alone, for a rule that reads its article itself («للقبو»)
+# The words are kept in parts, so no rule writes them a second time: the names a drawing gives a basement,
+# and «بيسمنت», which customers write for one and which says no storey's number.
+_CELLAR, _CELLARS, _BY_CUSTOMER = r'قبو(?:ا|ان|ين|ات|ها)?(?![ء-ي])', r'سرداب|بدروم|بدرون', r'بيسمي?نت'
 BASEMENT_WORDS = re.compile(r'(?<![ء-ي])[وف]?[بلك]?(?:ال|لل)?' + _CELLAR + '|' + _CELLARS
                             + r'|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض')
+# A customer who writes «مع بيسمنت» asks for one. A storey so named is numbered by none of it.
+BASEMENT_ASKED = re.compile(BASEMENT_WORDS.pattern + '|' + _BY_CUSTOMER)
+# The noun alone, in a customer's words, for a rule that reads its article itself («ارتداد القبو», «للبيسمنت»).
+BASEMENT_NOUN = '|'.join((_CELLAR, _CELLARS, _BY_CUSTOMER))
 _GROUND_WORDS = re.compile(r'(?:^|[\s_(-])(?:ال)?ارضي|ground')
 _OVER = re.compile(r'(?:^|[\s_(-])(?:فوق|اعلي|مع|over|above|with)\b')          # «الدور الأول فوق القبو» is no basement
 _MEZZANINE = re.compile(r'ميزان|mezzanine', re.I)
@@ -218,6 +247,25 @@ def over_another(level):
     if height is not None and height >= STOREY_UP_M or type(level.get('index')) is int and level['index'] > 1 and not low:
         return True
     return False if low else None
+
+
+# What two storeys' own names say of the street, read only where their doors leave it open
+# (acs_residential_access.entered_index): no number, no height and no basement comes of them.
+_CALLED_GROUND = re.compile(r'(?:(?:ال)?(?:دور|طابق|مستوي)\s+)?(?:ال)?ارضي(?!\w|\s+(?:ال)?(?:سفلي|منخفض))|ground(?![a-z])')
+_UNDER_STREET = re.compile(r'تحت\s+(?:مستوي\s+)?(?:ال)?شارع|' + _BY_CUSTOMER)
+
+
+def says_ground(level):
+    """Whether a storey is called the ground floor, by its name or, with none, by its number, as it is told
+    (floor_name): «الدور الأرضي», and no other name that speaks of it («سطح الدور الأرضي», «ملحق أرضي», «دور نصف
+    أرضي», «المواقف تحت الدور الأرضي»)."""
+    return bool(_CALLED_GROUND.match(_plain(_written(level) or floor_name(level.get('index', 0)))))
+
+
+def says_under_street(level):
+    """Whether a storey's name puts it under the street: «تحت مستوى الشارع», the words the question about the
+    street asks him to write (acs_residential_access.no_entrance), or «بيسمنت»."""
+    return bool(_UNDER_STREET.search(_plain(level.get('name'))))
 
 
 def _follow(part, keys, had, by):

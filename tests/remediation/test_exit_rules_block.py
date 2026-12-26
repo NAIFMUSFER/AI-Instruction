@@ -62,6 +62,7 @@ from acs_plan_store_port import SQLitePlanStoreAdapter  # noqa: E402
 from acs_residential_manifest import manifest  # noqa: E402
 from test_chat_edit_launch import provider  # noqa: E402
 import review_plans as RP  # noqa: E402
+import typology_fixtures as TF  # noqa: E402
 from test_trial_type_gate import ACTOR, JOB, PROJECT, SOURCE, Runner, generate, picture, source_row  # noqa: E402
 
 CORPUS = HERE / "fixtures" / "study_182" / "models.json"
@@ -632,6 +633,59 @@ class WhereTheExitRulesMeet(unittest.TestCase):
                 for word in words:
                     self.assertIn(word, note)
 
+    def shops_under_flats(self, storeys, own=False):
+        """typology_fixtures.mixed_use: shops and ``storeys - 1`` storeys of two flats on one stair;
+        ``own``: each storey of flats drawn by itself."""
+        model = TF.mixed_use()
+        flats = model["floors"].pop("flats")
+        model["levels"] = [{"index": i, "name": T.floor_name(i), "template": "ground" if not i else "f%d" % i if own else "f"}
+                           for i in range(storeys)]
+        model["floors"].update({level["template"]: copy.deepcopy(flats) for level in model["levels"][1:]})
+        return model
+
+    def test_flats_above_shops_keep_the_rule_of_flats_alone(self):
+        """26 Dec 2026: shops under three storeys of flats on one stair were approved, and refused once
+        the same drawing was called flats: the shops' rule counted the storeys over the street's."""
+        for storeys, blocked in ((3, False), (4, True), (5, True)):
+            for own in (False, True):
+                model = self.shops_under_flats(storeys, own)
+                with self.subTest(storeys=storeys, own=own):
+                    self.assertEqual(bool(exits_told(model, "EGRESS_EXITS_SHORT")), blocked)
+                    self.assertEqual(bool(exits_told(dict(model, meta={"type": "apartment"}), "EXIT_COUNT")), blocked)
+        self.assertEqual([LS.exits_needed(at, 10, True) for at in range(5)], [1, 1, 1, 2, 2])
+        rule = importlib.import_module("acs_typology_retail").EGRESS["exits"]
+        flats = [{"role": "bedroom", "unit_id": unit, "rect": [0, 0, 3, 3]} for unit in "ABCD"]
+        self.assertEqual([rule(flats, 10, at) for at in range(5)], [LS.exits_needed(at, 10, True) for at in range(5)])
+
+    def test_the_storeys_that_are_short_are_named_with_the_reason(self):
+        """26 Dec 2026: «الدور الأول، 15 شخصًا، الحد الأدنى 2» was said of five storeys drawn once, of which
+        only the upper two are short, and for their height."""
+        note, = exits_told(self.shops_under_flats(5), "EGRESS_EXITS_SHORT")
+        for words in ("الدور الثالث والدور الرابع، ", "السبب ارتفاع الدور: كل دور من الدور الثالث فما فوق يحتاج درجين منفصلين",
+                      "عدد أدراج الهروب المرصودة 1", "وفّر أدراج هروب مستقلة"):
+            self.assertIn(words, note)
+        self.assertNotIn("الدور الأول", note)
+        self.assertEqual([m.split("،")[0] for m in exits_told(self.shops_under_flats(5, own=True), "EGRESS_EXITS_SHORT")],
+                         ["الدور الثالث", "الدور الرابع"])
+        crowd = exits_told(shop_hall(RP.door("N", 3), size=(20, 15), role="showroom"), "EGRESS_EXITS_SHORT")
+        self.assertTrue(crowd and all("السبب" not in m and "يكفي" not in m for m in crowd), "its people say why")
+        five = TF.mixed_use()
+        five["floors"]["flats"]["rooms"] = [dict(RP.room("u%d" % i, "living", [2 + 4 * i, 2, 4, 6], name="صالة"), unit_id="U%d" % i)
+                                            for i in range(5)] + [RP.room("stairs", "stairs", [12, 8, 3, 6], name="الدرج", core_id="core")]
+        self.assertIn("فيه 5 شقق، ودرج واحد يكفي 4 شقق في الدور على الأكثر", exits_told(five, "EGRESS_EXITS_SHORT")[0])
+
+    def test_a_storey_drawn_like_the_street_s_is_left_by_its_stairs(self):
+        """One drawing used on the ground and above was judged by its street doors on every storey."""
+        rooms = lambda *stairs: [RP.room("hall", "open_office", [0, 0, 20, 8], RP.door("N", 2), RP.door("N", 17), name="القاعة"),
+                                 *(RP.room("s%d" % at, "stairs", [at, 8, 3, 6], RP.door("N", 1.5), name="الدرج", core_id="c%d" % at)
+                                   for at in stairs)]
+        for stairs, short in (((0,), True), ((0, 17), False)):
+            model = RP.building([(at, "one", rooms(*stairs)) for at in range(3)], kind="office", site=(40, 40))
+            with self.subTest(stairs=len(stairs)):
+                told = exits_told(model, "EGRESS_EXITS_SHORT")
+                self.assertEqual(bool(told), short)
+                self.assertTrue(all(m.startswith("الدور الثاني، ") for m in told), told)
+
     def no_way_up(self):
         model = RP.house()
         model["floors"]["upper"]["rooms"] = [r for r in model["floors"]["upper"]["rooms"] if r["role"] != "stairs"]
@@ -703,6 +757,207 @@ class Warehouses(unittest.TestCase):
                     note = next(f for f in WP.blocking_findings(model) if f["code"] == "WAREHOUSE_EXITS_SHORT")
                     self.assertEqual(note["severity"], severity)
                     self.assertEqual("فلا يمنع الاعتماد" in note["message"], severity == "advisory")
+
+    def store_beside_a_yard(self, *gate, kind="warehouse", role="courtyard", docks=True, size=(18, 14), street=(), **yard):
+        """A hall whose doors for people open onto the yard north of it, and those of ``street`` onto the street."""
+        hall = RP.room("hall", {"office": "office", "factory": "production"}.get(kind, "storage"), [6, 12, *size],
+                       RP.door("N", 3), RP.door("N", 14), *street, name="الصالة", windows=[RP.window("W", 4)])
+        if docks and kind != "office":
+            hall["docks"] = [{"id": "d", "edge": "S", "offset": 3.0, "width": 3.0, "height": 3.0, "count": 1}]
+        own = RP.room("yard", role, [6, 4, 18, 8], *gate, name="الحوش الأمامي", **yard)
+        return RP.building([(0, "ground", [hall, own])], kind=kind, site=(36, 50))
+
+    def test_a_door_onto_a_yard_walled_all_round_is_no_way_out(self):
+        """26 Dec 2026: with loading docks, a store whose every door opened onto a yard with no gate was approved,
+        while an office in that yard was refused. The yard was dropped before the doors were read."""
+        def exits(model):
+            return [f for f in WP.blocking_findings(model) if f["code"] == "WAREHOUSE_NO_PERSONNEL_EXIT"]
+        shut = {"no gate": {}, "a terrace": {"role": "terrace"}, "a truck court": {"role": "truck_court"},
+                "a car park": {"role": "parking"}}
+        for kind in ("warehouse", "factory", "cold_store"):
+            for docks in (True, False):
+                for case, more in shut.items():
+                    with self.subTest(kind=kind, docks=docks, case=case):
+                        model = self.store_beside_a_yard(kind=kind, docks=docks, **more)
+                        report = RP.review(model)
+                        self.assertFalse(report["can_approve"])
+                        note, = [i for i in report["issues"] if i["code"] in ("WAREHOUSE_NO_PERSONNEL_EXIT", "NO_EXTERIOR_DOOR",
+                                                                              "RESIDENTIAL_ACCESS_DISCONNECTED")]
+                        self.assertEqual((note["code"], note["room_ref"]), ("WAREHOUSE_NO_PERSONNEL_EXIT", ["ground", "yard"]))
+                        for words in ("في الدور الأرضي", "مساحة مغلقة بلا بوابة: «الحوش الأمامي»",
+                                      "افتح بوابة في جدار «الحوش الأمامي» الشمالي الخارجي"):
+                            self.assertIn(words, note["message"])
+                for case, model in (
+                        ("a gate for people", self.store_beside_a_yard(RP.door("N", 9, 1.2), kind=kind, docks=docks)),
+                        ("a gate for trucks", self.store_beside_a_yard(RP.door("N", 9, 4.0), kind=kind, docks=docks)),
+                        ("a car park with a gate", self.store_beside_a_yard(RP.door("N", 9, 4.0), kind=kind, docks=docks, role="parking")),
+                        ("an open side", self.store_beside_a_yard(kind=kind, docks=docks, walls=["E", "W", "S"])),
+                        ("no wall", self.store_beside_a_yard(kind=kind, docks=docks, walls=[])),
+                        ("a door on the street", self.store_beside_a_yard(kind=kind, docks=docks, street=[RP.door("W", 9)]))):
+                    with self.subTest(kind=kind, docks=docks, case=case):
+                        self.assertEqual(exits(model), [])
+                        travel, _ = WP.egress_measure(model["floors"]["ground"]["rooms"])
+                        self.assertIsNotNone(travel, "the walk to that exit is measured")
+        self.assertIn("NO_EXTERIOR_DOOR", RP.codes(RP.review(self.store_beside_a_yard(kind="office"))), "as an office")
+
+    def test_a_yard_s_gate_is_no_truck_door_of_the_warehouse(self):
+        """26 Dec 2026: with the gate in the plot's wall read as the yard's, a store with a receiving zone and
+        no loading door was approved for it. The gate lets a truck onto the land, not into the building."""
+        gate = RP.door("N", 9, 6, kind="roller", height=4)
+        def told(*own, site=False, truck=False):
+            model = self.store_beside_a_yard(*own, role="courtyard", docks=False, walls="full",
+                                             street=(RP.door("S", 9, 4, kind="roller", height=4),) if truck else (RP.door("S", 9),))
+            hall, yard = model["floors"]["ground"]["rooms"]
+            hall["role"], yard["rect"] = "receiving", [6, .2, 18, 11.8]
+            if site:
+                model["site"].update(boundary_wall=True, features=[
+                    {"kind": "gate", "id": "g", "name": "البوابة", "edge": "N", "span": [12, 18], "rect": [12, 0, 6, .2]}])
+            return [(f["code"], f["severity"]) for f in WP.blocking_findings(model) if f["code"] == "WAREHOUSE_NO_LOADING_DOORS"]
+        for case, found in (("no gate", told()), ("in the plot's wall", told(site=True)), ("the yard's own", told(gate))):
+            self.assertEqual(found, [("WAREHOUSE_NO_LOADING_DOORS", "error")], case)
+        self.assertEqual(told(gate, truck=True), [], "a truck door of the hall is one")
+
+    def test_a_truck_door_onto_a_yard_with_its_own_gate_is_one(self):
+        """26 Dec 2026: a hall whose roller door opens onto a walled truck park, a canopy or a porch that a truck
+        enters by its gate was refused, «لا يوجد في المستودع أي باب تحميل»; the gate alone is still none."""
+        gate, truck = RP.door("N", 9, 6, kind="roller", height=4), RP.door("N", 9, 4, kind="roller", height=4)
+        def told(*own, role="parking", hall=(), site=False, hall_walls="full", walls="full", kind="warehouse"):
+            model = self.store_beside_a_yard(*own, role=role, kind=kind, docks=False, walls=walls, street=(RP.door("S", 9),))
+            store, yard = model["floors"]["ground"]["rooms"]
+            store.update(role="receiving", walls=hall_walls)
+            store["doors"] = [d for d in store["doors"] if d["edge"] != "N"] + [dict(d) for d in hall]
+            yard["rect"] = [6, .2, 18, 11.8]
+            if site:
+                model["site"].update(boundary_wall=True, features=[
+                    {"kind": "gate", "id": "g", "name": "البوابة", "edge": "N", "span": [12, 18], "rect": [12, 0, 6, .2]}])
+            return [f["severity"] for f in WP.blocking_findings(model) if f["code"] == "WAREHOUSE_NO_LOADING_DOORS"]
+        written = dict(truck, edge="S")                       # the same door, in the yard's own list
+        for role in ("parking", "truck_parking", "canopy", "porch", "courtyard", "truck_court"):
+            for kind in ("warehouse", "factory"):
+                with self.subTest(role=role, kind=kind):
+                    at = dict(role=role, kind=kind)
+                    self.assertEqual(told(gate, hall=[truck], **at), [], "the yard's own gate")
+                    if role not in ("canopy", "porch"):       # the plot's wall is a yard's, not that of a roofed space
+                        self.assertEqual(told(hall=[truck], site=True, **at), [], "a gate in the plot's wall")
+                    self.assertEqual(told(gate, written, **at), [], "the door written in the yard")
+                    self.assertEqual(told(gate, written, hall_walls=None, **at), [], "into a zone with no walls stated")
+                    self.assertEqual(told(hall=[truck], walls=["E", "W", "S"], **at), [], "a yard open to the street")
+                    self.assertEqual(told(hall_walls=["E", "W", "S"], walls="none", **at), [], "a hall open to the yard")
+                    self.assertEqual(told(gate, **at), ["error"], "the gate alone")
+                    self.assertEqual(told(site=True, **at), ["error"], "the plot's gate alone")
+                    self.assertEqual(told(hall=[truck], **at), ["error"], "a yard with no gate")
+                    self.assertEqual(told(gate, hall=[RP.door("N", 9)], **at), ["error"], "a door for people")
+                    for sides in (["E", "W"], ["E"], ["W"], ["N", "E", "W"], [], "none"):
+                        for hall in ("none", None):
+                            # The sheets draw the outline of a hall that lists no walls between it and the yard.
+                            self.assertEqual(told(walls=sides, hall_walls=hall, **at), ["error"], "a hall with no list of walls")
+                            self.assertEqual(told(written, walls=sides, hall_walls=hall, **at), [] if sides != ["N", "E", "W"] else ["error"],
+                                             "its truck door written in the yard")
+
+    def test_a_door_under_a_canopy_that_states_no_walls_is_a_way_out(self):
+        """26 Dec 2026: a warehouse whose only door for people, or for trucks, opens under a canopy or a porch was
+        refused: the canopy states no "walls", as the designer leaves it, and was read as a closed room."""
+        truck, codes = RP.door("N", 9, 4, kind="roller", height=4), ("WAREHOUSE_NO_PERSONNEL_EXIT", "WAREHOUSE_NO_LOADING_DOORS")
+        for kind in ("warehouse", "factory"):
+            for role in ("canopy", "porch", "entrance_canopy", "entrance_porch", "guard_canopy", "loading_canopy"):
+                for doors, code in (([RP.door("N", 3)], codes[0]), ([truck, RP.door("S", 9)], codes[1])):
+                    for walls in ("absent", None, "none", [], "full"):
+                        with self.subTest(kind=kind, role=role, code=code, walls=walls):
+                            model = self.store_beside_a_yard(kind=kind, role=role, docks=code == codes[0], walls=walls)
+                            hall, canopy = model["floors"]["ground"]["rooms"]
+                            hall.update(role="receiving", doors=copy.deepcopy(doors))
+                            if walls == "absent":
+                                del canopy["walls"]
+                            before = copy.deepcopy(model)
+                            told = [f["code"] for f in WP.blocking_findings(model) if f["code"] in codes]
+                            self.assertEqual(told, [code] if walls == "full" else [])
+                            self.assertEqual(model, before, "the review changes no plan")
+
+    def test_a_gate_in_the_plot_s_wall_is_the_gate_of_the_yard_behind_it(self):
+        """26 Dec 2026: the designer is told to draw each gate in site.features, on the plot's edge. A warehouse,
+        a shop and a home with their yard behind that gate were told «بلا بوابة» and refused."""
+        def gate(start=8.0, end=12.0, edge="N", depth=24, **more):
+            rect = {"N": [start, 0, end - start, .2], "S": [start, depth - .2, end - start, .2]}[edge]
+            return dict({"kind": "gate", "id": "g", "name": "البوابة", "edge": edge, "span": [start, end], "rect": rect}, **more)
+
+        def plan(kind, *gates, z=.2, wall=True, key="features", **yard):
+            if kind == "villa":
+                model = RP.house()
+                for floor in model["floors"].values():
+                    for room in floor["rooms"]:
+                        room["rect"][0] += 4
+                        room["rect"][1] += 6
+                yard = dict({"name": "الحوش الأمامي"}, **yard)
+                model["floors"]["ground"]["rooms"].append(RP.room("yard", "courtyard", [4, z, 12, 6 - z], **yard))
+                model["site"] = {"w": 24, "d": 24}
+            else:
+                hall = RP.room("hall", {"retail": "shop"}.get(kind, "storage"), [4, 6, 18, 14], RP.door("N", 3), RP.door("N", 14),
+                               name="الصالة", windows=[RP.window("W", 4)])
+                own = RP.room("yard", "courtyard", [4, z, 18, 6 - z], name="الحوش الأمامي", **yard)
+                model = RP.building([(0, "ground", [hall, own])], kind=kind, site=(30, 24))
+            if wall is not None:
+                model["site"]["boundary_wall"] = wall
+            if wall:
+                model["site"]["boundary_wall_h"] = 2.4
+            if gates:
+                model["site"][key] = [dict(g) for g in gates]
+            return model
+
+        def shut(model):
+            before = copy.deepcopy(model)
+            told = [i for i in RP.review(model)["issues"] if i["code"] in ("WAREHOUSE_NO_PERSONNEL_EXIT", "NO_EXTERIOR_DOOR", "EXIT_COUNT")]
+            self.assertEqual(model, before, "the review changes no plan")
+            return [i["code"] for i in told]
+        for kind in ("warehouse", "factory", "retail", "villa"):
+            for case, model in (
+                    ("in the wall", plan(kind, gate())), ("no wall all round", plan(kind, gate(), wall=False)),
+                    ("a wall not stated", plan(kind, gate(), wall=None)), ("in site.gates", plan(kind, gate(), key="gates")),
+                    ("a yard at the edge", plan(kind, gate(), z=0, wall=False)),
+                    ("a hand's breadth behind the wall", plan(kind, gate(), z=.5)),
+                    ("for people", plan(kind, gate(8, 9.2))), ("half before the yard", plan(kind, gate(2, 5.2)))):
+                with self.subTest(kind=kind, case=case):
+                    self.assertEqual(shut(model), [])
+            for case, model in (
+                    ("no gate", plan(kind)), ("on another side", plan(kind, gate(edge="S"))),
+                    ("beside the yard", plan(kind, gate(23, 23.9))), ("a slit", plan(kind, gate(8, 8.4))),
+                    ("a wall of its own behind an alley", plan(kind, gate(), z=1.5)),
+                    ("two places", plan(kind, gate(span=[14, 16])))):
+                with self.subTest(kind=kind, case=case):
+                    self.assertEqual(len(shut(model)), 1)
+        # A warehouse draws no wall round a yard that states none, so nobody is shut in it.
+        for kind, told in (("warehouse", 0), ("villa", 1)):
+            model = plan(kind, wall=False)
+            next(r for r in model["floors"]["ground"]["rooms"] if r["id"] == "yard").pop("walls", None)
+            self.assertEqual(len(shut(model)), told, kind)
+        # The gate is the ground's: a terrace over it has none.
+        model = plan("villa", gate())
+        upper = model["floors"]["upper"]["rooms"]
+        self.assertIs(A.yards_drawn(model, "upper", upper), upper)
+
+    def test_a_closed_yard_with_no_outside_wall_asks_for_a_door_not_a_gate(self):
+        def side(rid, rect, *doors):
+            return RP.room(rid, "storage", rect, *doors, name="مخزن " + rid)
+        rooms = [side("a", [0, 0, 20, 6], RP.door("S", 10), RP.door("W", 5)), side("b", [0, 14, 20, 6], RP.door("N", 10), RP.door("W", 5)),
+                 side("c", [0, 6, 6, 8], RP.door("N", 3), RP.door("E", 4)), side("d", [14, 6, 6, 8], RP.door("N", 3), RP.door("W", 4)),
+                 RP.room("well", "courtyard", [6, 6, 8, 8], name="المنور")]
+        rooms[0]["docks"] = [{"id": "d", "edge": "N", "offset": 3.0, "width": 3.0, "height": 3.0, "count": 1}]
+        for room in rooms[:2]:
+            room["doors"] = [d for d in room["doors"] if d["edge"] != "W"]
+        model = RP.building([(0, "ground", rooms)], kind="warehouse", site=(30, 30))
+        note, = [f for f in WP.blocking_findings(model) if f["code"] == "WAREHOUSE_NO_PERSONNEL_EXIT"]
+        self.assertIn("مساحة مغلقة بلا بوابة: «المنور». أضف بابًا للأفراد على جدار خارجي", note["message"])
+        self.assertNotIn("افتح بوابة", note["message"])
+
+    def test_a_hall_with_one_way_out_and_one_into_a_closed_yard_is_told_why_it_is_short(self):
+        def short(*gate):
+            model = self.store_beside_a_yard(*gate, size=(60, 45), street=[RP.door("W", 9)])
+            model["site"] = {"w": 80, "d": 80}
+            return next((f for f in WP.blocking_findings(model) if f["code"] == "WAREHOUSE_EXITS_SHORT"), None)
+        note = short()
+        self.assertEqual(note["severity"], "error")
+        for words in ("فيلزمه مخرجان على الأقل", "ولا يُعدّ مخرجًا باب يفتح على مساحة مغلقة بلا بوابة: «الحوش الأمامي»؛ افتح بوابة"):
+            self.assertIn(words, note["message"])
+        self.assertIsNone(short(RP.door("N", 9, 1.2)))
 
     def test_quick_generation_places_enough_exits_and_the_review_passes_them(self):
         for staff in (True, False):
@@ -857,7 +1112,8 @@ class Generation(unittest.TestCase):
 
     def test_the_ai_designer_is_asked_for_it(self):
         text = re.sub(r"\s+", " ", (ROOT / "acs_agent_designer.py").read_text(encoding="utf-8"))
-        self.assertIn("a building of flats of four storeys or more (the ground counted) needs a second, separate stair", text)
+        self.assertIn("a building of flats, alone or above shops, of four storeys or more (the street storey counted) needs a second, "
+                      "separate stair", text)
         self.assertIn("each with its own core_id and the same rect on every floor from the ground up", text)
         self.assertIn("no point is more than 76 m walk from the nearest", text)
         self.assertIn("blocking_findings(b, brief, requirements)", text)

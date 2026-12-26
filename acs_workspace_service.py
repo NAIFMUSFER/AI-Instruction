@@ -93,6 +93,9 @@ def adoption_marker(job_id):
     return "task:" + job_id
 
 
+FOLLOW_LINE = "معرّف متابعة التعديل: "         # the line under a written edit that ends with its mark
+
+
 def saved_by(ws, job_id, *marks):
     """The version a job left in this project, by the mark its note ends with, whatever became
     of the job's own answer; or None. ``marks``: others that count, the latest version wins."""
@@ -208,6 +211,10 @@ def chat_failure_message(row):
     said = kept.get("reason") if kept.get("kind") == "chat_unchanged" else None
     if row.get("error_code") == FOOTPRINT_CODE and isinstance(said, str) and 0 < len(said) <= 520:
         return said + spent_text(row.get("provider_calls"))     # it says that nothing was saved
+    stopped = kept.get("reason") if kept.get("kind") == "geometry_refused" else None
+    if row.get("error_code") == "INVALID_GEOMETRY" and isinstance(stopped, str) and 0 < len(stopped) <= 520:
+        # What stopped it (acs_plan_review.GeometryRefused); a job of before kept the code alone.
+        return "لم يُطبّق التعديل: " + stopped + " نسختك كما هي." + spent_text(row.get("provider_calls"))
     if row.get("error_code") == "ACS_TIMEOUT":
         from acs_generation_job import DEFAULT_TIMEOUT_S
         text = ("لم يُنهِ الذكاء الاصطناعي التعديل خلال مهلته (" + str(max(1, round(DEFAULT_TIMEOUT_S / 60)))
@@ -571,6 +578,8 @@ def view(store, project_id, actor_id, revision_id=None):
     for item, issue in zip(findings, report.get("issues", [])[:512]):
         if isinstance(issue.get("accept"), str):
             item["accept_room"] = issue["accept"]  # «أقبل غرفة بلا نافذة/ضيقة», this room only (#7)
+        if isinstance(issue.get("answer"), dict):  # a question only he can answer, and its button (street_answer)
+            item["answer"] = {k: issue["answer"].get(k) for k in ("question", "level_index", "label", "words", "change")}
     # Owner 2026-12-01: a room size he stated that the design does not keep is his
     # to approve («مقاس مقترح»), or a new version grown to it (clear_sizes_version).
     sized = {r.get("id"): r for r in brief_size_rows(revision)}
@@ -1390,6 +1399,15 @@ def chat_and_save(store, project_id, actor_id, command, *, on_progress=None):
     command = chat_command(command)
     ws = workspace(store, project_id, actor_id)
     refuse_closed_head(ws)                        # FB-01, before the paid edit
+    if ws.head == command["expected_head"]:
+        # «نعم», or the words the review's question gives him, and nothing more: kept as the button
+        # under the question keeps it. Nobody is asked to read it, so no AI request is made.
+        said = "\n".join(note["text"] for note in command["notes"])
+        note = said + "\n" + FOLLOW_LINE + adoption_marker(command["job_id"])
+        answered = _street_answered(ws, "chat_edit", said, note)
+        if answered is not None:
+            store.save_revision(project_id, actor_id=actor_id, revision=answered[0], expected_head=command["expected_head"])
+            return answered[0].id
     from acs_plan_chat_orchestration import execute_isolated_persisted_chat_edit
     from acs_generation_job import default_runner
     import acs_self_heal as SH
@@ -1412,7 +1430,7 @@ def chat_and_save(store, project_id, actor_id, command, *, on_progress=None):
             return paid["building"]
 
     notes = json.loads(canonical(command["notes"]))
-    notes[-1]["text"] += "\nمعرّف متابعة التعديل: " + adoption_marker(command["job_id"])
+    notes[-1]["text"] += "\n" + FOLLOW_LINE + adoption_marker(command["job_id"])
     try:
         result = execute_isolated_persisted_chat_edit(store, project_id, {
             "action": "chat_edit", "expected_head": command["expected_head"], "notes": notes,
@@ -1665,7 +1683,7 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 else:
                     result["building"] = fallback
                     from acs_residential_generation import _void_doors, detail_groups
-                    _void_doors(fallback, rules, None)      # its storeys share one layout, street door and all
+                    _void_doors(fallback, rules, None, brief=brief)      # its storeys share one layout, street door and all
                     done = [t+':'+str(i) for t,f in fallback['floors'].items() for i,_ in detail_groups(f['rooms'])]
                     emit('ROOM_DETAILS',{'kind':'details','building':fallback,'done':done},
                          completed=len(done),total=len(done),provider_calls=budget['used'])
@@ -1844,9 +1862,11 @@ def _judged(ws, revision, blocking, model, requirements, brief, note):
 def correctable(revision, report, judgement=None):
     """What stops approval of ``revision`` and moving walls or doors can settle, as the
     review words it, each with its room (acs_design_correct). Left out: what the owner
-    settles himself (his program, a size he may take as designed), a stated count the
-    design misses, which would need a room added, and what stands on the land. With the AI's
-    ``judgement`` of the description, what he asked for and the design misses is sent too."""
+    settles himself (his program, a size he may take as designed), what the review asks him
+    (``asks``: is this storey on a street?), a stated count the design misses, which would need
+    a room added, and what stands on the land. A missing entrance is sent although the review
+    asks which storey meets the street: a design may simply have forgotten its door. With the
+    AI's ``judgement`` of the description, what he asked for and the design misses is sent too."""
     import acs_brief_judge as JUDGE
     blocking = blocking_issues(revision.model, report)
     out = JUDGE.findings(judgement)
@@ -1856,9 +1876,10 @@ def correctable(revision, report, judgement=None):
                 for f in word_findings(revision, blocking) if f["message"] not in said]
     for issue in blocking:
         code = str(issue.get("code") or "")[:80]
-        words = finding_words(issue)
-        if not words or issue.get("requirement_id") or isinstance(issue.get("accept"), str) \
-                or code.startswith(("SITE_", "GATE_", "PLOT_PARKING")):
+        # The review's question about the street, as what to draw where the answer is no.
+        words = (issue.get("answer") or {}).get("change") or finding_words(issue)
+        if not words or issue.get("requirement_id") or issue.get("asks") and code != "NO_EXTERIOR_DOOR" \
+                or isinstance(issue.get("accept"), str) or code.startswith(("SITE_", "GATE_", "PLOT_PARKING")):
             continue
         out.append({"code": code, "room_ref": issue.get("room_ref"), "message": words})
     return out
@@ -1869,7 +1890,8 @@ def blocking_list(revision, report, every=False):
     its plain Arabic words, without the plan's raw ids (owner_words; the page names a
     finding without words by its code's title). ``decision`` marks one the owner settles
     in the review with no new request: a stated value he may take as designed (a
-    proposed room size, a plot or floor count) or a room he may accept as it is.
+    proposed room size, a plot or floor count), a room he may accept as it is, or a
+    question he answers there (``asks``).
 
     At most BLOCKING_SHOWN, each kind of finding first (in the review's order) so none
     is hidden behind many of another; ``every`` gives the whole list (its length is
@@ -1882,20 +1904,23 @@ def blocking_list(revision, report, every=False):
     out = []
     for item, issue in zip(_finding_rows(model, issues, stated), issues):
         code = str(item.get("code") or "")[:80]
-        message = _plain_finding(item["message"], model)[:400]
+        message = whole_words(_plain_finding(item["message"], model))
         if any(o["code"] == code and o["message"] == message for o in out):
             continue
         row = stated.get(item.get("requirement_id"))
-        decision = isinstance(issue.get("accept"), str) or (
+        asks = isinstance(issue.get("answer"), dict)
+        decision = asks or isinstance(issue.get("accept"), str) or (
             code == "REQUIREMENT_MISMATCH" and isinstance(row, dict)
             and designed_value(model, row.get("metric"), row, revision.brief) is not None)
-        out.append({"code": code, "message": message, **({"decision": True} if decision else {})})
+        out.append({"code": code, "message": message, **({"decision": True} if decision else {}),
+                    **({"asks": True} if asks else {})})
     return out if every else shown_blocking(out)
 
 
 def only_decisions(every):
-    """Is all that blocks this plan waiting for the owner's yes (blocking_list, every=True)?"""
-    return bool(every) and all(item.get("decision") for item in every)
+    """Is all that blocks this plan waiting for the owner's yes (blocking_list, every=True)? A question
+    of the review is not that yet: where his answer is no, a door has to be drawn or removed."""
+    return bool(every) and all(item.get("decision") and not item.get("asks") for item in every)
 
 
 def shown_blocking(items):
@@ -2938,6 +2963,58 @@ def stair_door_version(store, project_id, actor_id, command):
     return result
 
 
+def _street_answered(ws, action, text, note):
+    """(the version of ``ws``'s head that keeps the customer's answer to a question of the review about the
+    street, its result), not saved yet, or None where ``text`` is no such answer. What the answer does to the
+    plan is acs_plot_rules.take_street_answer's; here it is put on the head as every free version is."""
+    from acs_plot_rules import take_street_answer
+    before = ws.get(ws.head)
+    candidate = before.model
+    if not take_street_answer(before.model, candidate, text, before.brief):
+        return None
+    was = (before.model.get("meta") or {}).get("assumptions") or []
+    notes = [a for a in candidate["meta"]["assumptions"] if a not in was]
+    candidate = carry_roof_for_admission(before.model, candidate)
+    import acs_self_heal as SH      # his answer is no repair of ACS: the version's notes and its name say it
+    candidate = SH.reset(candidate)
+    try:
+        revision = ws.propose(candidate, brief=before.brief, requirements=json.loads(before.requirements_json),
+                              expected_head=before.id, note=note)
+    except PlanError as exc:
+        if exc.code in ("LOCK_CONTEXT_CHANGED", "LOCK_VIOLATION"):
+            raise PlanError("LOCK_CONTEXT_CHANGED", "فكّ أقفال الفراغات أولًا: هذا التعديل يغيّر دورًا فيه فراغ مقفل.")
+        raise
+    result = _view_result(ws, action, revision.id, reference_revision_id=before.id)
+    result["edit_notes"] = notes
+    warnings = added_findings(ws.review(before.id), ws.review(revision.id))
+    if warnings:
+        result["edit_warnings"] = warnings
+    return revision, result
+
+
+def street_answer(store, project_id, actor_id, command):
+    """The button under a question of the review («هل الدور الأول على شارع؟»، «أي الدورين على مستوى الشارع؟»,
+    26 Dec 2026): a new version of the head in which only his answer is kept, in the names of its storeys, and
+    which is reviewed like any other. Until then the only way to answer was a written edit, a paid request to
+    the AI, and the plan could not be approved before it. No provider call; no room, door or size changes, and
+    the head and every stored version stay as they are. The question is the note's own (``answer``): one the
+    review of this version does not ask is refused."""
+    command = checked_command(command, {"expected_head", "question", "level_index"})
+    ws = workspace(store, project_id, actor_id)
+    expected = command.get("expected_head")
+    if not expected or ws.head != expected:
+        raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل الإجابة.")
+    asked = [i["answer"] for i in ws.review(expected).get("issues") or [] if isinstance(i.get("answer"), dict)]
+    answer = next((a for a in asked if a["question"] == command.get("question") and type(command.get("level_index")) is int
+                   and a["level_index"] == command["level_index"]), None)
+    answered = answer and _street_answered(ws, "street_answer", answer["words"], "جواب المالك: " + answer["label"])
+    if not answered:
+        raise PlanError("REVIEW_QUESTION_NOT_FOUND", "لا تسأل مراجعة النسخة الحالية هذا السؤال. حدّث الصفحة واقرأ ملاحظاتها.")
+    revision, result = answered
+    store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
+    return result
+
+
 def edit_geometry(store, project_id, actor_id, command):
     command = checked_command(command, {"expected_head", "room_ref", "rect"})
     ws = workspace(store, project_id, actor_id)
@@ -2998,6 +3075,17 @@ def _finding_key(item):
     return (code, item.get("requirement_id"), text, json.dumps(item.get("path"), ensure_ascii=False))
 
 
+def whole_words(message, most=400):
+    """``message`` within ``most`` characters: ended at a sentence, or at a word with «…», never inside a word."""
+    if len(message) <= most:
+        return message
+    cut = message[:most]
+    at = max(cut.rfind(end) for end in (". ", "؟ ", "\n"))
+    if at >= most // 2:
+        return cut[:at + 1].rstrip()
+    return cut[:most - 1].rsplit(" ", 1)[0].rstrip(" ،؛:") + "…"
+
+
 def added_findings(before, after):
     """Owner messages of blocking findings ``after`` has and ``before`` had not."""
     known = {_finding_key(i) for i in before.get("issues") or []}
@@ -3006,7 +3094,7 @@ def added_findings(before, after):
         if _finding_key(item) in known:
             continue
         message = str(item.get("message") or "").strip()
-        out.append(message[:400] if message else GEOMETRY_MESSAGES.get(str(item.get("code")), "ملاحظة جديدة تحتاج المراجعة"))
+        out.append(whole_words(message) if message else GEOMETRY_MESSAGES.get(str(item.get("code")), "ملاحظة جديدة تحتاج المراجعة"))
         if len(out) >= 6:
             break
     return out

@@ -1811,7 +1811,8 @@ def edit_request(building, notes):
         "- الغرفة الجديدة تُكتب كاملة بـid جديد وrect، وكذلك الباب والنافذة والقطعة الجديدة.\n"
         "- عدم الذكر ليس حذفًا. اكتب الحذف في removed: غرفة {\"floor\": \"<template>\", \"room\": \"<id>\"}، "
         "أو عنصر فيها بإضافة \"in\": \"doors\" و\"id\": \"<id العنصر>\"، "
-        "أو عنصر موقع {\"site\": \"garden\", \"id\": \"<id>\"}، أو دور {\"level\": \"<id الدور>\"}. ولإزالة مفتاح اجعله null.\n"
+        "أو عنصر موقع {\"site\": \"garden\", \"id\": \"<id>\"}، أو دور {\"level\": \"<id الدور>\"}، "
+        "أو مخطط كامل لا يستعمله أي دور في levels {\"floor\": \"<template>\"}. ولإزالة مفتاح اجعله null.\n"
         "- إذا تغيّر جدار بين غرفتين، أو باب مكتوب في الغرفتين على جانبيه، فاكتب الغرفتين معًا.\n"
         "- إن كان قالب الدور مشتركًا بين عدّة levels والمطلوب دور منها وحده فانسخ القالب في copies: "
         "{\"from\": \"<template>\", \"to\": \"<اسم جديد>\", \"levels\": [\"<id الدور>\"]}، ثم عدّل القالب الجديد في edit.\n"
@@ -1915,6 +1916,9 @@ def edited(building, inherited, shown, raw):
     else:                       # «أضف قبوًا»: a basement added as 0 leaves the ground floor its number
         from acs_storey_names import number_from_street
         number_from_street(out, saved=building.get("levels"))
+    # The storeys have their final numbers here: the stairs that name them are drawn for them, once.
+    from acs_stairs import redraw_stairs
+    out = redraw_stairs(building, out)
     out.setdefault("meta", {}).setdefault("type", bt)
     from acs_brief_check import JUDGED_KEY
     out["meta"].pop(JUDGED_KEY, None)
