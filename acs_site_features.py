@@ -2,8 +2,8 @@
 
 Owner 2026-11-29: «أضف مسبح» saved a pool in the villa's site. The ground-floor
 plan in the page drew it, but the approved 3D model and the PDF/SVG/DXF sheets
-did not. This is the one Python reading of the site, the twin of siteFeatures()
-in public/app/ui/connected-workspace.mjs, kept rule for rule so the page, the
+did not. This is the one Python reading of the site, the twin of
+public/app/core/site-reading.mjs, kept rule for rule so the page, the
 3D compiler (acs_compiler) and the drawing sheets (acs_plan_drafting) agree.
 
 Designers write site.garden / paths / gates, or site.features ({id, name, role,
@@ -18,14 +18,18 @@ import re
 
 _GATE = re.compile(r"gate|بوابة")
 _DECK = re.compile(r"deck|terrace|patio|(?:^|[^م])سطح|تراس")   # «سطح المسبح» is the deck, not the pool
-_POOL = re.compile(r"pool|مسبح")
+_POOL = re.compile(r"pool|مسبح|سباح")
 # The words of a car park, and those of a parking place that is not a car's: the trucks', a
 # forklift's, a charger, the lane or driveway between the stalls. One pair for the site and
 # for the rooms, read by the review, the sheets, the report and the page.
 PARKING_WORDS = re.compile(r"park|carport|garage|stall|موقف|مواقف|كراج|جراج")
 OTHER_WHEELS = re.compile(r"شاحن|truck|lorry|رافع|forklift|charg|شحن|انتظار")
 NOT_CAR_WORDS = re.compile(OTHER_WHEELS.pattern + r"|aisle|drive|lane")
-_PAVING = re.compile(r"apron|path|paving|walk|ممر|ممشى|drop[ _-]?off|playground|driveway|" + PARKING_WORDS.pattern)
+# A raised place at a door (porch, platform, landing) and a court are paved, not planted.
+_PAVING = re.compile(r"apron|path|paving|walk|ممر|ممشى|رص[يو]?ف|بلا?ط|(?:^|[^a-z])courts?(?![a-z])|"
+                     r"drop[ _-]?off|playground|driveway|porch|platform|landing|بسطة|مصطبة|" + PARKING_WORDS.pattern)
+# «مدخل السيارات» is the paved way in, or the gate itself when it has an edge and no rectangle.
+_WAY_IN = re.compile(r"مدخل\s+(?:ال)?سيار")
 # Paved industrial surfaces are neither planting nor car parking.
 _PAVED_ACCESS = re.compile(r"^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$")
 # An apron is the paved apron before a door, and an industrial building's yard is a
@@ -35,6 +39,8 @@ _YARD = re.compile(r"yard|ساحة|فناء|حوش")
 # Structures and furniture do not describe the surface underneath them. A
 # separate deck or parking record at these coordinates keeps its own finish.
 _NON_SURFACE = re.compile(r"canopy|pergola|awning|screen|barrier|seating|مظلة|حاجز|حاجب|جلسة")
+# A sign is named after what it stands beside («لوحة رصيف 1»): it is a sign, not a dock.
+_SIGN = re.compile(r"(?:^|[^a-z])sign(?:s|age|boards?|posts?)?(?![a-z])|لافت|(?:^|\s)(?:ال)?لوح(?:ة|ات)(?!\s+(?:ال)?(?:كهرب|توزيع|تحكم))")
 PARKING_BAY_KEYS = ("bays", "stalls", "spaces", "count")   # a stated number of bays in one surface
 # Launch test 2026-12-02 (C-2): the clinic's «منحدر ذوي الإعاقة» (kind "ramp") and
 # «درجات المدخل» (kind "steps") fell to the green fallback, so the approved 3D, the
@@ -43,12 +49,29 @@ PARKING_BAY_KEYS = ("bays", "stalls", "spaces", "count")   # a stated number of 
 # paving), then from its id or name when nothing else names it.
 _RAMP = re.compile(r"ramp|منحدر")
 _STEPS = re.compile(r"step|stair|درج")
+_LEAD = re.compile(r"\s*(?:ال)?(منحدر|درج)")
 # G-65: a fountain or a water tank on the site fell to the green fallback and was drawn
 # as planting. ACS does not draw either yet: such an item, unless its own kind or role
 # says it is a garden, is left undrawn and told (undrawn_notes), never planted silently.
 _UNDRAWN = re.compile(r"fountain|tank|cistern|نافور|نوافير|خزان")
-_GARDEN_OWN = re.compile(r"garden|green|lawn|grass|planting|landscap|حديق|عشب|زرع")
+# The words of planting, once for the server, the page (GARDEN in core/site-reading.mjs) and the
+# reader of a plan's picture (acs_plan_read_repair): «نخيل» and «مسطح أخضر» were on one list only.
+GARDEN_WORDS = (r"(?:^|[^r])garden(?!er)|lawn|grass|planting|landscap|softscape|shrub|hedge|greenery|green[ _-]*(?:area|space|zone|belt|strip)|"
+                r"(?:^|[^a-z])(?:bush(?:es)?|palms?|trees?)(?![a-z])|(?:^|[^a-z])plants?(?![a-z]|[ _-]*room)|"
+                r"حديق|حدائق|عشب|نجيل|زرع|زراع|نبات|شجر|[أا]شجار|شجير|نخي?ل|(?:مسطح|مساح|منا?طق|[أا]رض)\S*\s+(?:ال)?[أا]?خضر")
+_GARDEN_OWN = re.compile(GARDEN_WORDS + r"|green(?!house)|planter|(?:^|[^s])tree|حوض(?!\s*سباح)|تشجير")
+# What a design names a place on its land by when no word above names it (25 Dec 2026): the pitch was drawn
+# as grass until then, the entrance, the asphalt and the play area as lawn, and for some hours nothing was.
+# The place itself decides, not what stands beside it («مدخل الملعب» is the way in): _place reads the first
+# of these words of an Arabic name and the last of an English one.
+_PITCH = re.compile(r"(?:ال)?ملعب|(?:ال)?ملاعب|(?:^|[^a-z])pitch(?:es)?(?![a-z])|football|soccer|sports?[ _-]*(?:field|ground)")
+_HARD_COURT = re.compile(r"سلة|سله|تنس|طائرة|طائره|بادل|[اأإ]سكواش|[أا]طفال|basket|tennis|volley|padel|squash")   # played on a hard floor
+_PAVED_PLACE = re.compile(r"مدخل|مداخل|entrances?|entry|[أإا]?سفلت|خرسان|[أإا]?نترلوك|(?:^|\s)(?:ال)?(?:طريق|طرق|شارع)(?!\S)|[أا]لعاب|تحميل|تنزيل|"
+                          r"asphalt|concrete|interlock|pav(?:er|ement)|(?:^|[^a-z])(?:roads?|roadway|street)(?![a-z])|"
+                          r"(?:^|[^a-z])play(?![a-z])|loading|unloading|forecourt")
+_KNOWN_BY_NAME = re.compile(_PITCH.pattern + r"|[أا]لعاب|playground|play[ _-]*area")   # paved by a word above, named all the same
 UNDRAWN = "undrawn"
+OUTLINE = "area"       # an item ACS has no form for: drawn as its boundary and its own name, and told
 OWN_KEYS = ("kind", "role", "type", "use")     # where an item says what it is, before its id and name
 
 SURFACE_KINDS = ("pool", "green", "deck", "paving")
@@ -96,6 +119,7 @@ def _kind(item: dict, fallback: str, measured=False, industrial=False) -> str:
     # A path can lead to a pool, a deck or a gate. Its destination is not
     # what it is. Use the first recognised declaration before ids or captions.
     edge = _js_truthy(item.get("edge"))
+    way_in = fallback if edge and not _js_truthy(item.get("rect")) else "paving"
     for key in OWN_KEYS:
         value = item.get(key)
         if not isinstance(value, str):
@@ -107,12 +131,14 @@ def _kind(item: dict, fallback: str, measured=False, industrial=False) -> str:
             return "ramp"
         if _STEPS.search(own):
             return "steps"
-        if _UNDRAWN.search(own) or (_NON_SURFACE.search(own) and not _states_stalls(item)):
+        if _UNDRAWN.search(own) or _SIGN.search(own) or (_NON_SURFACE.search(own) and not _states_stalls(item)):
             return UNDRAWN
         if _DECK.search(own):
             return "deck"
         if _PAVING.search(own) or _PAVED_ACCESS.search(own.strip()):
             return "paving"
+        if _WAY_IN.search(own):
+            return way_in
         if _GARDEN_OWN.search(own):
             return "green"
         if industrial and _YARD.search(own):
@@ -124,10 +150,16 @@ def _kind(item: dict, fallback: str, measured=False, industrial=False) -> str:
         return "gate"
     if _DECK.search(tag):
         return "deck"
-    if _NON_SURFACE.search(tag) and not _states_stalls(item):
+    if _SIGN.search(tag) or (_NON_SURFACE.search(tag) and not _states_stalls(item)):
         return UNDRAWN
+    # «منحدر الرصيف» and «درج الممر» are a ramp and steps, whatever they lead to.
+    lead = _LEAD.match(item["name"]) if isinstance(item.get("name"), str) else None
+    if lead:
+        return "ramp" if lead[1] == "منحدر" else "steps"
     if _PAVING.search(tag):
         return "paving"
+    if _WAY_IN.search(tag):
+        return way_in
     if _POOL.search(tag):
         return "pool"
     if _RAMP.search(tag):
@@ -136,9 +168,41 @@ def _kind(item: dict, fallback: str, measured=False, industrial=False) -> str:
         return "steps"
     if _UNDRAWN.search(tag):
         return UNDRAWN
-    if industrial and _YARD.search(tag) and not _GARDEN_OWN.search(tag):
-        return "paving"
+    if _GARDEN_OWN.search(tag):
+        return "green"
+    if _YARD.search(tag):
+        return "paving" if industrial else "green"
+    if any(isinstance(item.get(key), str) and _YARD.search(item[key].lower()) for key in OWN_KEYS):
+        return "green"
     return fallback
+
+
+def _place(item) -> str:
+    """What a site item is when none of the words of _kind names it: a pitch is grass (a court or a
+    children's playground is paved), an entrance, a road, asphalt, a play or a loading area is paved.
+    Anything else that says what it is becomes OUTLINE: its boundary and its own name, told in the review
+    (undrawn_notes), never a lawn (until 25 Dec 2026 an electrical room was green on the plan and in the
+    approved files) and never left out. One with no word at all is the ground beside the building."""
+    said = [item[key].lower() for key in OWN_KEYS + ("name", "id") if isinstance(item.get(key), str) and item[key].strip()]
+    for words in said:
+        words = re.split(r"[ _-](?:of|to|for|near|beside|at)[ _-]", words)[0]   # «entrance of the pitch» is the entrance
+        found = [(m.start(), kind) for kind, pattern in (("green", _PITCH), ("paving", _PAVED_PLACE)) for m in pattern.finditer(words)]
+        if found:
+            kind = (min if re.search(r"[\u0600-\u06ff]", words) else max)(found)[1]
+            return "paving" if any(_HARD_COURT.search(other) for other in said) else kind
+    return OUTLINE if any(isinstance(item.get(key), str) and item[key].strip() for key in OWN_KEYS + ("name",)) else "green"
+
+
+def said_name(item) -> str:
+    """What the design calls a site item: its name, else its own kind when that is an Arabic word, else ""."""
+    name = _js_text(item.get("name")).strip() if isinstance(item, dict) else ""
+    return name or next((_js_text(item[key]).strip() for key in OWN_KEYS if isinstance(item, dict)
+                         and isinstance(item.get(key), str) and re.search(r"[\u0600-\u06ff]", item[key])), "")
+
+
+def is_sign(item) -> bool:
+    """A signboard of the site, by any of its words."""
+    return any(isinstance(item.get(key), str) and _SIGN.search(item[key].lower()) for key in OWN_KEYS + ("id", "name"))
 
 
 def is_industrial(model) -> bool:
@@ -172,20 +236,27 @@ def _parking_reference(item):
                 or re.match(r"\s*(?:ال)?(?:ممر|ممشى|مدخل)(?!.*و(?:موقف|مواقف))", name))
 
 
-def _gate(item) -> dict:
+def _gate(item, size=None) -> dict:
+    """A gate as the plan draws it: its side, the centre along it and its width, stated or read
+    from its rectangle or span on the edge of a plot of ``size``."""
     gate = {"kind": "gate", "name": _js_text(item.get("name")) if isinstance(item, dict) else ""}
     if isinstance(item, dict):
         for key in ("edge", "x", "width"):
             if key in item:
                 gate[key] = item[key]
+        if size and not _js_finite(item.get("x")):
+            edge, at, width = _gate_measure(item, size)
+            if at is not None and width is not None:
+                limit = size[0] if edge in ("N", "S") else size[1]
+                if at - width / 2 >= -1e-6 and at + width / 2 <= limit + 1e-6:
+                    gate.update({"edge": edge, "x": round(at, 6), "width": round(width, 6)})
     return gate
 
 
 def surface_kind(feature, industrial=False) -> str:
-    """What the approved files read a site feature as: pool, green, deck, paving, ramp, steps,
-    gate or UNDRAWN; "" for a word nobody knows. One with no word of its own is planting."""
-    said = any(isinstance(feature.get(key), str) and feature[key].strip() for key in OWN_KEYS)
-    return _kind(feature, "" if said else "green", True, industrial)
+    """What the approved files read a site feature as (site_features): pool, green, deck, paving,
+    ramp, steps, gate or UNDRAWN; OUTLINE for a word nobody knows. One with no word is planting."""
+    return _kind(feature, "", True, industrial) or _place(feature)
 
 
 def _measured_site(site):
@@ -195,7 +266,7 @@ def _measured_site(site):
     return isinstance(site, dict) and isinstance(site.get("boundary_wall"), bool)
 
 
-def _items(site, *, review=False, industrial=False) -> list:
+def _items(site, *, industrial=False) -> list:
     """[(record, source item)] in the page's order; record is what siteFeatures returns."""
     out = []
     if not isinstance(site, dict):
@@ -205,38 +276,43 @@ def _items(site, *, review=False, industrial=False) -> list:
         value = site.get(key)
         return value if isinstance(value, list) else []
 
-    measured = review or _measured_site(site)
+    size = plot_size(site)
     for f in listed("garden"):
         if isinstance(f, dict) and _rect(f.get("rect")):
-            out.append(({"kind": _kind(f, "green", measured, industrial), "name": _js_text(f.get("name")), "rect": list(f["rect"])}, f))
+            out.append(({"kind": _kind(f, "green", True, industrial), "name": _js_text(f.get("name")), "rect": list(f["rect"])}, f))
     for f in listed("paths"):
         if isinstance(f, dict) and _rect(f.get("rect")):
             out.append(({"kind": "paving", "name": "", "rect": list(f["rect"])}, f))
     for f in listed("features"):
         if not isinstance(f, dict):
             continue
-        kind = _kind(f, "", measured, industrial)
+        kind = _kind(f, "", True, industrial)
         # Only an untyped edge marker may stand for a legacy gate. A path
         # or a canopy with no rectangle cannot cut a hole in the perimeter.
         if kind == "gate" or (not kind and not _js_truthy(f.get("rect")) and _js_truthy(f.get("edge"))):
-            out.append((_gate(f), f))
+            out.append((_gate(f, size), f))
         elif _rect(f.get("rect")):
-            out.append(({"kind": kind or "green", "name": _js_text(f.get("name")), "rect": list(f["rect"])}, f))
+            read = kind or _place(f)
+            record = {"kind": read, "name": _js_text(f.get("name")), "rect": list(f["rect"])}
+            if not kind and read in ("paving", OUTLINE) or read == "paving" and _KNOWN_BY_NAME.search(record["name"].lower()):
+                record["name"] = said_name(f)
+                record["named"] = True       # its name is what tells it from a path, so it is written on it
+            out.append((record, f))
     for g in listed("gates"):
         if isinstance(g, (dict, list)):
-            out.append((_gate(g), g))
+            out.append((_gate(g, size), g))
     return out
 
 
 def site_features(site, industrial=False) -> list:
-    """Python twin of siteFeatures(site, industrial) in public/app/ui/connected-workspace.mjs.
+    """Python twin of siteFeatures(site, industrial) in public/app/core/site-reading.mjs.
 
-    Kinds are pool / green / deck / paving / ramp / steps / gate. The deck test comes
+    Kinds are pool / green / deck / paving / ramp / steps / gate / area (OUTLINE). The deck test comes
     before the pool test, so «سطح المسبح» (the pool deck) is a deck, not a second pool.
     A recognised kind, role or type has priority over descriptive words in an id or name.
     Malformed items (a bad rect, a non-object) are skipped; nothing is invented. A
-    fountain or a tank is not drawn (undrawn_notes tells the owner). ``industrial``: the
-    building is one (is_industrial), so its yard is paved.
+    fountain or a tank is not drawn (undrawn_notes tells the owner); an item nobody knows is OUTLINE.
+    ``industrial``: the building is one (is_industrial), so its yard is paved.
     """
     return [record for record, _ in _items(site, industrial=industrial) if record["kind"] != UNDRAWN]
 
@@ -402,17 +478,29 @@ def slope_notes(site) -> list:
 
 def undrawn_notes(site) -> list:
     """Review notes, one per site item ACS does not draw yet (a fountain, a water tank,
-    G-65): told in plain Arabic, never blocking, never drawn as a garden instead."""
+    G-65) or draws as its outline and name only, and one for all its signs, which are named
+    «R01», «S02» …: told in plain Arabic, never blocking, never drawn as a garden instead."""
     if not isinstance(site, dict):
         return []
-    out = []
-    for record, _ in _items(site):
-        if record["kind"] == UNDRAWN:
+    out, signs = [], []
+    for record, item in _items(site):
+        if record["kind"] == UNDRAWN and is_sign(item):
+            signs.append(record["name"])
+        elif record["kind"] == UNDRAWN:
             out.append({"code": "SITE_ITEM_NOT_DRAWN", "severity": "advisory",
                         "message": "«%s» في الموقع لم يُرسم بعد: يرسم ACS حاليًا في الموقع المسابح والمساحات الخضراء "
                                    "والأسطح والممرات والمنحدرات والدرج والبوابات فقط. لا يمنع ذلك الاعتماد."
-                                   % (record["name"] or "عنصر")})
-    return out[:16]
+                                   % (said_name(item) or "عنصر")})
+        elif record["kind"] == OUTLINE:
+            out.append({"code": "SITE_ITEM_OUTLINE_ONLY", "severity": "advisory",
+                        "message": "«%s» في الموقع مرسوم بحدوده واسمه فقط، لأن ACS لا يرسم هذا النوع من العناصر بشكله بعد. "
+                                   "لا يمنع ذلك الاعتماد." % (record["name"] or "عنصر")})
+    if not signs:
+        return out[:16]
+    names = ["«%s»" % name for name in signs if name.strip()]
+    said = ": " + "، ".join(names[:12]) + (" وغيرها" if len(names) > 12 else "") if names else ""
+    return out[:15] + [{"code": "SITE_ITEM_NOT_DRAWN", "severity": "advisory",
+                        "message": "لوحات الموقع لا تُرسم بعد، وعددها هنا %d%s. لا يمنع ذلك الاعتماد." % (len(signs), said)}]
 
 
 def _gate_measure(source, size):
@@ -504,7 +592,7 @@ def survey(site, ids=False, industrial=False):
         if kind == UNDRAWN:
             not_drawn.append({"kind": kind, "id": _js_text(raw), "name": record["name"], "reason": "NOT_DRAWN_YET"})
             continue
-        if kind not in SURFACE_KINDS and kind not in ACCESS_KINDS:
+        if kind not in SURFACE_KINDS and kind not in ACCESS_KINDS and kind != OUTLINE:
             continue
         x, z, rw, rd = (float(v) for v in record["rect"])
         if not (x >= -0.01 and z >= -0.01 and x + rw <= w + 0.01 and z + rd <= d + 0.01):
@@ -518,6 +606,8 @@ def survey(site, ids=False, industrial=False):
         used.add(node_id)
         entry = {"kind": kind, "id": node_id, "source_id": _js_text(raw), "name": record["name"],
                  "rect": [x, z, rw, rd]}
+        if record.get("named"):
+            entry["named"] = True
         cars = _car_surface(source, "") if kind == "paving" and isinstance(source, dict) else None
         if cars:
             entry["parking"] = True
@@ -574,7 +664,7 @@ def site_gates(site) -> list:
 # was drawn and blocked approval for good (it read stalls as objects only), and
 # the plan drew an unlabelled grey box. One reading of what a car parks on and one
 # count of it, for the review, the sheets, the report, the 3D, the IFC and the page
-# (siteParking() in connected-workspace.mjs, its twin rule for rule): until 25 Dec 2026
+# (siteParking() in core/site-reading.mjs, its twin rule for rule): until 25 Dec 2026
 # five counts disagreed, and a truck bay or a driveway was numbered as a car stall.
 _FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ـ": None})
 STALL_TOL_M = 0.05                 # a stall this much short of the size is that size
@@ -844,7 +934,7 @@ def access_layout(site, *, review=False):
     def problem(code):
         if code not in problems:
             problems.append(code)
-    for record, source in _items(site, review=review):
+    for record, source in _items(site):
         if record["kind"] != "gate":
             continue
         side, at, width = _gate_measure(source, size)

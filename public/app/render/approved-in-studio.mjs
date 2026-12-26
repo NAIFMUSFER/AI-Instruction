@@ -16,6 +16,11 @@
 // keeps the file's own colour. Nothing approved is moved or removed, and what steps aside for the
 // furnished view (racks, furniture) comes back when «الأثاث» is switched off.
 //
+// A draft is drawn from its file too (setDraftGLTF: acs_edit_preview.draft_file, read with its saved
+// plan): the server draws it with the builder of the approved files, so a design looks the same
+// before and after its approval, with its stairs, its floors and the doorways the room beside
+// records (audit 2026-12-25). It carries a draft's marker and is never said to be approved.
+//
 // What compile() alone gives its meshes, and how an approved version does without it:
 //  - a pair of doors drawn as one leaf (acs_door_pair) is read from the file's
 //    acs_opening_sources and acs_door_pair_id;
@@ -28,9 +33,9 @@
 //    site states, its piers, the cars, the planting and the bay lines.
 // Presentation only: nothing here writes to the version, its model or its files.
 import { THREE, MAT, TEXMAP, getMat, matCache } from '../core/viewer.js';
-import { embeddedGLB, nodeIdentity } from '../core/approved-gltf.mjs';
+import { draftGLB, embeddedGLB, nodeIdentity } from '../core/approved-gltf.mjs';
 import { givenNames, stageBuilding } from './staging-plan.mjs';
-import { showApprovedModel } from '../ui/workspace-ui-wiring.js';
+import { openedBuilding, showApprovedModel } from '../ui/workspace-ui-wiring.js';
 
 let approvedStudioTicket=0;
 
@@ -131,16 +136,16 @@ function approvedStudioStage(building,parts,built,childBeds){
   return {...plan,rooms,hide,illustrative:rooms.some(r=>r.items.some(i=>i.illustrative)),site:[]};
 }
 // The approved record the studio adopts (ui/workspace-ui-wiring.js showApprovedModel).
-function approvedStudioRecord(gltf,building,revisionId){
+function approvedStudioRecord(gltf,building,revisionId,draft){
   const nodes=Array.isArray(gltf.parser?.json?.nodes)?gltf.parser.json.nodes:[];
   const found=[];
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse(o=>{if(o.isMesh)found.push(o);});
   if(!found.length)throw approvedStudioError('لم يتضمن ملف المجسّم عناصر قابلة للعرض.','APPROVED_MODEL_EMPTY');
   const group=new THREE.Group();group.name='BUILDING';
-  group.userData.acs_approved_model={revision_id:revisionId};
+  group.userData[draft?'acs_draft_model':'acs_approved_model']={revision_id:revisionId};
   const parts=[],sources=new Set(),pieces=[],built=new THREE.Box3(),box=new THREE.Box3();
-  let pools=0,groundBottom=Infinity,groundTop=-Infinity;
+  let pools=0,stairs=false,groundBottom=Infinity,groundTop=-Infinity;
   for(const mesh of found){
     const ref=gltf.parser.associations?.get(mesh),node=nodes[ref?.nodes]||{};
     const original=String(node.name??mesh.userData?.name??mesh.name??'');
@@ -165,7 +170,9 @@ function approvedStudioRecord(gltf,building,revisionId){
       if(original.split('|')[1]==='pool')pools++;
     }else built.union(box);
     // the file's own furniture: no view stands inside a piece of it (stairs are walked on)
-    if((identity.kind==='FURN'||identity.kind==='OBJ')&&identity.level!==null&&!/stair/i.test(original.split('|').slice(3).join('|'))&&box.max.y-box.min.y>.25)
+    const stair=(identity.kind==='FURN'||identity.kind==='OBJ')&&(!!extras.acs_stair_room||/stair/i.test(original.split('|').slice(3).join('|')));
+    stairs||=stair;
+    if((identity.kind==='FURN'||identity.kind==='OBJ')&&identity.level!==null&&!stair&&box.max.y-box.min.y>.25)
       pieces.push({floor:'F'+identity.level,kind:identity.kind,minX:box.min.x,maxX:box.max.x,minY:box.min.y,maxY:box.max.y,minZ:box.min.z,maxZ:box.max.z});
   }
   const plan=built.isEmpty()?null:[built.min.x,built.min.z,built.max.x,built.max.z];
@@ -180,7 +187,7 @@ function approvedStudioRecord(gltf,building,revisionId){
     return m;
   };
   return {
-    revisionId,building,group,parts,pieces,pools,
+    revisionId,draft,building,group,parts,pieces,pools,stairs,
     // the presentation ground lies under the file's plot, as the account's viewer lays its own
     groundY:Number.isFinite(groundBottom)?groundBottom-.035:null,
     siteTop:Number.isFinite(groundTop)?groundTop:-.1,
@@ -199,17 +206,20 @@ export async function setApprovedModel({glb,building,revisionId}={}){
   if(!(glb instanceof ArrayBuffer)||!glb.byteLength)throw approvedStudioError('ملف المجسّم للنسخة المعتمدة غير صالح.','APPROVED_GLB_INVALID');
   if(!building||typeof building!=='object'||!Array.isArray(building.levels))throw approvedStudioError('نموذج النسخة المعتمدة غير صالح.','APPROVED_BUILDING_INVALID');
   if(typeof revisionId!=='string'||!revisionId)throw approvedStudioError('رقم النسخة المعتمدة مفقود.','APPROVED_REVISION_MISSING');
-  const ticket=++approvedStudioTicket;
+  return approvedStudioShow(glb,building,revisionId,false);
+}
+async function approvedStudioShow(glb,building,revisionId,draft){
+  const ticket=++approvedStudioTicket,before=openedBuilding;
   // the reader is fetched on first use only: the visitor's own studio never waits on it
   const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
   let gltf;
   try{gltf=await new GLTFLoader().parseAsync(glb,'');}
   catch(cause){throw approvedStudioError('تعذّرت قراءة ملف المجسّم لهذه النسخة.','MODEL_UNREADABLE',cause);}
-  // a later call wins: this file is released unseen
-  if(ticket!==approvedStudioTicket){approvedStudioDrop(gltf.scene);return {shown:false,revision_id:revisionId,reason:'SUPERSEDED'};}
+  // a later call wins, or a building opened while this file was read: it is released unseen
+  if(ticket!==approvedStudioTicket||openedBuilding!==before){approvedStudioDrop(gltf.scene);return {shown:false,revision_id:revisionId,reason:'SUPERSEDED'};}
   let record;
   try{
-    record=approvedStudioRecord(gltf,structuredClone(building),revisionId);
+    record=approvedStudioRecord(gltf,structuredClone(building),revisionId,draft);
     showApprovedModel(record);
   }catch(error){
     // a file that never reached the scene is released; one the scene shows stays as it is
@@ -229,6 +239,16 @@ export async function setApprovedGLTF({gltf,receipt,building,revisionId}={}){
   catch(cause){throw approvedStudioError(cause?.message||'ملف المجسّم لا يطابق النسخة المختارة.','APPROVED_GLB_INVALID',cause);}
   return setApprovedModel({glb,building,revisionId});
 }
+// The signed-in member's draft: the server's drawing of its saved plan (gltf: the file's own object,
+// read with that plan), shown when its marker names this version and the plan it was drawn from.
+export async function setDraftGLTF({gltf,building,revisionId,modelHash}={}){
+  if(!building||typeof building!=='object'||!Array.isArray(building.levels))throw approvedStudioError('نموذج المسودة غير صالح.','DRAFT_BUILDING_INVALID');
+  let glb;
+  try{glb=draftGLB(gltf,revisionId,modelHash);}
+  catch(cause){throw approvedStudioError(cause?.message||'ملف المجسّم لا يطابق النسخة المختارة.','DRAFT_GLB_INVALID',cause);}
+  return approvedStudioShow(glb,building,revisionId,true);
+}
 window.ACS=window.ACS||{};
 window.ACS.setApprovedModel=setApprovedModel;
 window.ACS.setApprovedGLTF=setApprovedGLTF;
+window.ACS.setDraftGLTF=setDraftGLTF;

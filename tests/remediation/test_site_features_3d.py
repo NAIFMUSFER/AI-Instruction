@@ -4,7 +4,7 @@ Owner 2026-11-29: «أضف مسبح» saved a pool in the villa's site. The grou
 plan shows it (tests/remediation/test_site_features.mjs), but the approved 3D
 (acs_compiler, served as the gltf artifact) drew only the plot, so the pool was
 missing. acs_site_features.site_features is the Python twin of siteFeatures() in
-public/app/ui/connected-workspace.mjs: it is pinned here against the same cases
+public/app/core/site-reading.mjs: it is pinned here against the same cases
 and against the page's own function, then the owner's site is compiled.
 """
 import copy
@@ -85,16 +85,38 @@ ODD_SITES = [
                 {"kind": "walkway", "rect": [0, 0, 1, 1]}, {"name": "سطح", "rect": [0, 0, 1, 1]}]},
 ]
 
-# Runs the shipped siteFeatures() exactly as test_site_features.mjs does.
+# Every word a design uses for its land, said by the item's kind, by its name, or by the name of an item
+# whose kind says nothing: the page and the server must read each of them alike.
+WORDS = ("pool swimming_pool deck terrace garden lawn green planter tree yard courtyard paving path driveway parking carport garage "
+         "porch platform landing steps stairs ramp canopy pergola screen fountain water_tank dock loading_dock truck_lane apron "
+         "gate street kiosk electrical_room playground dropoff plants plant shrubs bushes hedge palms softscape greenery greenhouse plant_room "
+         "court truck_court sign signage").split() + [
+    "مسبح", "حمام سباحة", "سطح المسبح", "ممشى المسبح", "تراس", "حديقة", "حوض زراعة", "حوض سباحة", "تشجير", "فناء", "حوش", "ساحة",
+    "بسطة", "بسطة المنحدر", "مصطبة", "درجات المدخل", "منحدر", "موقف سيارتين", "مواقف", "كراج", "مظلة سيارات", "نافورة", "خزان مياه",
+    "غرفة كهرباء", "بوابة", "ممشى إلى موقف السيارة", "ممر ومواقف",
+    "مسطح أخضر", "المسطحات الخضراء", "المجلس الأخضر", "أشجار", "نخيل", "شجيرات", "نجيلة", "زراعة", "نباتات", "سياج نباتي", "حدائق",
+    "رصيف", "أرصفة", "بلاط", "أرضية مبلطة", "مدخل السيارات", "منحدر الرصيف", "لوحة", "لوحات إرشادية", "لوحة رصيف 1"]
+# What each of these is, whichever place says it: planting and paving whose words were lost on 25 Dec 2026.
+GREEN = ["plants", "plant", "shrubs", "bushes", "hedge", "palms", "softscape", "greenery", "lawn", "trees", "مسطح أخضر", "المسطحات الخضراء",
+         "أشجار", "نخيل", "شجيرات", "نجيلة", "زراعة", "نباتات", "سياج نباتي", "حدائق", "عشب", "تشجير"]
+PAVED = ["court", "truck_court", "رصيف", "أرصفة", "بلاط", "أرضية مبلطة", "مدخل السيارات"]
+TOLD = ["sign", "signage", "لوحة", "لوحة رصيف 1", "fountain", "نافورة", "water_tank", "خزان مياه", "canopy", "مظلة"]
+# Places a design names on its land that no word above names. Until 25 Dec 2026 all of them were lawn; for some
+# hours after it none was drawn at all, not even the pitch of a school (the second check of this branch).
+PITCHES = ["football_pitch", "pitch", "soccer field", "sports_field", "Football pitch", "ملعب", "ملعب كرة قدم", "الملاعب", "ملعب الطلاب"]
+PAVED_PLACES = ["main entrance", "entry", "road", "service road", "asphalt", "concrete_pad", "interlock", "play_area", "loading_area", "unloading bay",
+                "entrance of the pitch", "مدخل رئيسي", "مدخل العمارة", "مدخل الملعب", "مدخل الطلاب", "أسفلت", "اسفلت", "خرسانة", "انترلوك",
+                "طريق", "الطريق الداخلي", "شارع داخلي", "منطقة ألعاب", "منطقة العاب", "منطقة تحميل", "التحميل والتنزيل",
+                "ملعب كرة سلة", "ملعب تنس", "basketball pitch", "ملعب أطفال"]
+OUTLINED = ["greenhouse", "plant_room", "electrical_room", "assembly_point", "pond", "بئر", "غرفة حارس", "غرفة كهرباء", "نقطة التجمع", "بركة",
+            "بركة ماء", "مصلى خارجي", "display unit", "playbook store", "طريقة العرض"]
+
+# Runs the shipped siteFeatures() on [[site, industrial], ...], as test_site_features.mjs imports it.
 JS_READER = r"""
-import fs from 'node:fs';import vm from 'node:vm';
-const source=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
-const start=source.indexOf('const SITE_STYLE='),end=source.indexOf('function drawSiteFeatures(');
-if(!(start>0&&end>start))throw new Error('the site reader is not found');
-const context=vm.createContext({});
-vm.runInContext(source.slice(start,end).replace('export function siteFeatures','function siteFeatures')+';globalThis.siteFeatures=siteFeatures;',context);
+import fs from 'node:fs';import {pathToFileURL} from 'node:url';
+const {siteFeatures}=await import(pathToFileURL('public/app/core/site-reading.mjs').href);
 const cases=JSON.parse(fs.readFileSync(0,'utf8'));
-process.stdout.write(JSON.stringify(cases.map(site=>context.siteFeatures(site))));
+process.stdout.write(JSON.stringify(cases.map(([site,industrial])=>siteFeatures(site,industrial))));
 """
 
 GROUND = C.SITE_GROUND_TOP
@@ -163,17 +185,111 @@ class SiteReaderTwin(unittest.TestCase):
     def test_matches_the_page_reader(self):
         node = shutil.which("node")
         self.assertIsNotNone(node, "node runs the page's own siteFeatures()")
-        cases = [OWNER_SITE, PILOT_SITE, MALFORMED, CAPTION_SITE, WAREHOUSE_SITE] + ODD_SITES
+        spoken = [{"w": 20, "d": 25, "features": [
+            {"kind": word, "rect": [1, 1, 3, 3]}, {"name": word, "rect": [1, 1, 3, 3]}, {"id": word, "rect": [1, 1, 3, 3]},
+            {"use": word, "name": "منطقة", "rect": [1, 1, 3, 3]}, {"kind": "zone", "name": word, "rect": [1, 1, 3, 3]},
+            {"kind": word, "rect": [1, 1, 3, 3], "stalls": 2}, {"name": word, "edge": "S", "x": 5, "width": 3},
+            {"kind": word, "edge": "N", "rect": [4, 0, 3, 0.2]}, {"role": "yard", "name": word, "rect": [1, 1, 3, 3]}],
+            "garden": [{"kind": word, "rect": [1, 1, 3, 3]}, {"name": word, "rect": [1, 1, 3, 3]}]} for word in WORDS]
+        placed = [{"w": 20, "d": 25, "gates": [gate], "features": [dict(gate, kind="gate")]} for gate in (
+            {"edge": "S", "span": [3, 7]}, {"rect": [3, 24.8, 4, 0.2]}, {"rect": [0, 24.8, 4, 0.2]}, {"edge": "south", "rect": [3, 24.8, 4, 0.2]},
+            {"edge": "S", "rect": [3, 10, 4, 0.2]}, {"edge": "S", "span": [3, 7], "width": 2}, {"edge": "E", "z": 8, "width_m": 2},
+            {"edge": "N", "x": 5}, {"edge": "N", "x": 19.8, "width": 2}, {"span": [3, 7]}, {"rect": [6, 6, 2, 2]})]
+        spoken += [{"w": 20, "d": 25, "features": [dict(item, rect=[1, 1, 3, 3])]} for word in PITCHES + PAVED_PLACES + OUTLINED
+                   for item in ({"kind": word}, {"name": word}, {"id": word}, {"kind": "zone", "name": word}, {"kind": word, "name": "بلا"}, {"kind": "court", "name": word})]
+        cases = [OWNER_SITE, PILOT_SITE, MALFORMED, CAPTION_SITE, WAREHOUSE_SITE] + ODD_SITES + spoken + placed
+        cases = [[site, industrial] for site in cases for industrial in (False, True)]
         result = subprocess.run([node, "--input-type=module", "-e", JS_READER], cwd=ROOT, check=True,
                                 input=json.dumps(cases).encode(), stdout=subprocess.PIPE)
         page = json.loads(result.stdout)
-        python = json.loads(json.dumps([S.site_features(site) for site in cases]))
+        python = json.loads(json.dumps([S.site_features(site, industrial) for site, industrial in cases]))
         for site, expected, actual in zip(cases, page, python):
             self.assertEqual(actual, expected, json.dumps(site, ensure_ascii=False)[:200])
         print("PASS: site_features equals the page's siteFeatures on %d sites, malformed ones included" % len(cases))
 
+    def test_an_item_nobody_knows_is_its_outline_and_name_and_told_and_never_a_lawn(self):
+        site = {"w": 20, "d": 25, "features": [{"kind": "electrical_room", "name": "غرفة كهرباء", "rect": [1, 1, 3, 3]},
+                                               {"rect": [5, 5, 3, 3]}]}
+        self.assertEqual([(f["kind"], f["name"]) for f in S.site_features(site)], [("area", "غرفة كهرباء"), ("green", "")],
+                         "only the item with no word is the ground beside the building")
+        notes = S.undrawn_notes(site)
+        self.assertEqual([(n["code"], n["severity"]) for n in notes], [("SITE_ITEM_OUTLINE_ONLY", "advisory")])
+        self.assertIn("«غرفة كهرباء»", notes[0]["message"])
+
+    def test_the_words_of_planting_and_paving_are_drawn_and_the_rest_told(self):
+        def seen(item):
+            site = {"w": 20, "d": 25, "features": [dict(item, rect=[1, 1, 3, 3])]}
+            drawn = S.site_features(site)
+            told = S.undrawn_notes(site)
+            self.assertTrue(drawn or told, "drawn or told: %s" % item)
+            self.assertEqual(bool(told), not drawn or drawn[0]["kind"] == "area", str(item))
+            return drawn[0]["kind"] if drawn else None
+        for words, kind in ((GREEN, "green"), (PAVED, "paving"), (TOLD, None), (PITCHES, "green"), (PAVED_PLACES, "paving"), (OUTLINED, "area")):
+            for word in words:
+                for item in ({"kind": word}, {"name": word}, {"kind": "zone", "name": word}):
+                    self.assertEqual(seen(item), kind, str(item))
+        self.assertEqual([seen({"name": n}) for n in ("منحدر الرصيف", "درج الممر", "لوحة توزيع الكهرباء")], ["ramp", "steps", "area"], "a distribution board is no sign")
+        # «مدخل السيارات» with an edge and no rectangle is the gate, not a paved surface that is nowhere.
+        gate = {"w": 20, "d": 25, "features": [{"name": "مدخل السيارات", "edge": "S", "x": 5, "width": 3}]}
+        self.assertEqual([g["edge"] for g in S.site_gates(gate)], ["S"])
+
+    def test_a_place_the_land_is_known_by_keeps_its_own_name(self):
+        def drawn(**item):
+            return S.site_features({"features": [dict(item, rect=[1, 1, 3, 3])]})[0]
+        self.assertEqual(drawn(kind="entrance", name="مدخل الطلاب"), {"kind": "paving", "name": "مدخل الطلاب", "rect": [1, 1, 3, 3], "named": True})
+        self.assertEqual(drawn(kind="بركة ماء"), {"kind": "area", "name": "بركة ماء", "rect": [1, 1, 3, 3], "named": True}, "its own kind is its name")
+        self.assertTrue(drawn(kind="court", name="ملعب كرة سلة")["named"] and drawn(kind="playground", name="ساحة ألعاب")["named"])
+        self.assertNotIn("named", drawn(kind="path", name="ممشى"))
+        # A pond is not the swimming pool the customer asked for or ruled out: no basin, no depth nobody stated.
+        self.assertEqual(S.survey({"w": 20, "d": 25, "features": [{"kind": "pond", "name": "بركة أسماك", "rect": [1, 1, 3, 3]}]})[0][0]["kind"], "area")
+
+    def test_one_list_of_garden_words_for_the_server_the_page_and_a_read_picture(self):
+        import acs_plan_read_repair as REPAIR
+        page = subprocess.run([shutil.which("node"), "--input-type=module", "-e",
+                               "import {pathToFileURL} from 'node:url';const m=await import(pathToFileURL('public/app/core/site-reading.mjs').href);"
+                               "process.stdout.write(m.GARDEN.source);"], cwd=ROOT, check=True, stdout=subprocess.PIPE).stdout.decode()
+        self.assertEqual(page, S._GARDEN_OWN.pattern)
+        self.assertTrue(S._GARDEN_OWN.pattern.startswith(S.GARDEN_WORDS) and REPAIR._GREEN.pattern.startswith(S.GARDEN_WORDS))
+        for word in GREEN:
+            self.assertEqual(REPAIR._outdoor_kind({"name": word}), "garden", word)
+        for word in ("المجلس الأخضر", "غرفة خضروات", "plant room"):
+            self.assertIsNone(REPAIR._outdoor_kind({"name": word}), word)
+
+    def test_the_signs_of_the_site_are_one_note_that_names_them(self):
+        signs = [{"kind": "sign", "name": name, "rect": [2 + 4 * i, 1, 1, 0.2]} for i, name in enumerate(("R01", "R02", "S01", "S02"))]
+        site = {"w": 60, "d": 60, "features": signs[:2] + [{"kind": "tank", "name": "خزان", "rect": [1, 9, 3, 3]}] + signs[2:]}
+        self.assertEqual(S.site_features(site), [])
+        notes = S.undrawn_notes(site)
+        self.assertEqual([n["severity"] for n in notes], ["advisory", "advisory"])
+        self.assertIn("«خزان»", notes[0]["message"])
+        self.assertEqual(notes[1]["message"], "لوحات الموقع لا تُرسم بعد، وعددها هنا 4: «R01»، «R02»، «S01»، «S02». لا يمنع ذلك الاعتماد.")
+
+    def test_a_gate_known_by_its_span_or_rectangle_is_drawn_on_any_plan(self):
+        for gate in ({"edge": "S", "span": [3, 7]}, {"rect": [3, 24.8, 4, 0.2]}, {"edge": "S", "x": 5, "width": 4}):
+            for site in ({"gates": [gate]}, {"features": [dict(gate, kind="gate")]}):
+                self.assertEqual([(g["edge"], g["a"], g["b"]) for g in S.site_gates({"w": 20, "d": 25, **site})],
+                                 [("S", [3.0, 25.0], [7.0, 25.0])], str(site))
+        self.assertEqual(S.site_gates({"w": 20, "d": 25, "gates": [{"edge": "S", "span": [3, 7], "width": 2}]}), [], "contradictory: not guessed")
+
 
 class SiteFeaturesIn3D(unittest.TestCase):
+    def test_every_named_place_stands_on_the_land_in_the_3d(self):
+        site = {"w": 60, "d": 60, "features": [
+            {"id": "pitch", "kind": "sports_field", "name": "ملعب كرة قدم", "rect": [30, 5, 20, 30]},
+            {"id": "way", "kind": "entrance", "name": "مدخل الطلاب", "rect": [20, 5, 4, 2]},
+            {"id": "play", "kind": "play_area", "name": "منطقة ألعاب", "rect": [30, 40, 8, 6]},
+            {"id": "pond", "kind": "pond", "name": "بركة أسماك", "rect": [2, 30, 5, 4]}]}
+        _, doc = compile_gltf(building(site))
+        got = boxes(doc)
+        self.assertEqual({n.split("|")[2]: got[n][2] for n in got if n.startswith(("SITE|green", "SITE|paving", "SITE|area"))},
+                         {"pitch": "grass", "way": "paving", "play": "paving", "pond": C.SITE_ACCESS_MAT})
+        line = [got[n] for n in got if n.startswith("SITE|area|pond|")]
+        self.assertEqual(len(line), 4, "a line round it")
+        self.assertAlmostEqual(sum((b[1][0] - b[0][0]) * (b[1][2] - b[0][2]) for b in line), 2 * (5 + 4) * .12 - 4 * .12 ** 2, places=4)
+        self.assertEqual([min(b[0][0] for b in line), max(round(b[1][0], 5) for b in line)], [2, 7])
+        self.assertEqual({b[3]["acs_site_feature"]["name"] for b in line}, {"بركة أسماك"})
+        self.assertNotIn("not_drawn", {k for k, v in doc["scenes"][0].get("extras", {}).get("acs_site", {}).items() if v})
+
     def test_pool_captions_and_unsupported_structures_do_not_add_basins_or_grass(self):
         model = building(CAPTION_SITE)
         before = copy.deepcopy(model)

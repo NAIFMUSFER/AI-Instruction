@@ -230,6 +230,12 @@ body.acs-member-open :is(#guestExport,#guestPlanPicture,#guestPlanDownload,#bGlb
     justify-content:center;
   }
 }
+/* A phone held sideways: a second row of tools took a quarter of its height, so the row scrolls
+   sideways instead, as the line of rooms does. */
+@media (min-width:821px) and (max-height:520px) {
+  body.acs-guest #camBar { flex-wrap:nowrap; justify-content:safe center; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:thin; }
+  body.acs-guest #camBar > * { flex:none; }
+}
 
 /* Classic read-only fallback stays usable if the complete module graph fails. */
 body.acs-guest-fallback-active>:not(#acsGuestFallback):not(#guestIntro):not(script):not(link){visibility:hidden!important;pointer-events:none!important}

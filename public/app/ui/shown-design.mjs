@@ -127,7 +127,7 @@ export function createShownDesign({THREE, scene, camera, status, esc, layerNames
     if (await apply(pending)) setNotes([]);
   };
 
-  return {show, setNotes, openNote, noteMode: () => noteMode,
+  return {show, setNotes, openNote, markers, noteMode: () => noteMode,
     /* What is written, as text; `carried`: those still waiting have just gone into the written edit. */
     list: carried => notes.map(note => {
       if (carried === true && !note.done) note.carried = true;

@@ -24,9 +24,14 @@
 # sun, notes, text, the model file), imported by the viewer, before it; the account's only.
 # 2026-12-17: the approved file's reading (core/approved-gltf.mjs: glTF to GLB, node names, object
 # sources), imported by the viewer, before it; the visitor studio reads the same file with it.
+# 2026-12-25: the one list of the pieces a plan places (generated/object-library.mjs, from
+# acs_object_library.py) and how a word reads as one of them (core/object-kinds.mjs): the
+# staging reads both, so both routes carry them, before it.
 render/frame-bounds.mjs
 render/north-marker.mjs
 render/realism.mjs
+generated/object-library.mjs
+core/object-kinds.mjs
 render/surface-patterns.mjs
 render/interior-fitout.mjs
 render/staging-plan.mjs

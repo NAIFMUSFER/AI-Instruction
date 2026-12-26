@@ -19,6 +19,8 @@ import './core/room-shape.mjs';
 import './core/room-dimensions.mjs';
 /* How high walls, slabs and roofs stand, one rule with the server's files (audit 2026-12-25). */
 import './core/storey-geometry.mjs';
+import './core/site-reading.mjs';
+import './core/stair-words.mjs';
 /* Which room a written edit means, asked on the page before the paid request (launch round 4). */
 import './core/chat-target.mjs';
 /* The 3D viewer route (ui/approved-viewer.mjs, its realism layer, album views

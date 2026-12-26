@@ -504,6 +504,7 @@ export const PLOT_ISSUE_NAMES = {
   PLOT_BACK_YARD_NO_DOOR:'حوش خلفي بلا باب من المبنى',   // acs_plot_rules.back_yard_note (round 6)
   SITE_RAMP_SLOPE_MISMATCH:'ميل المنحدر المكتوب لا يطابق أبعاده',   // acs_site_features.slope_notes (review 52)
   SITE_ITEM_NOT_DRAWN:'عنصر في الموقع لم يُرسم بعد',   // acs_site_features.undrawn_notes (G-65)
+  SITE_ITEM_OUTLINE_ONLY:'عنصر في الموقع مرسوم بحدوده واسمه فقط',   // the same
   // The collapsed review and the approval line show only this title.
   SITE_PLOT_SIZE_MISSING:'أبعاد الأرض مطلوبة لفحص السور',
   SITE_BOUNDARY_MISSING:'السور المطلوب غائب عن المخطط',

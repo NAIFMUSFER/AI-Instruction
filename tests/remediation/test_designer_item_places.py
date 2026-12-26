@@ -271,7 +271,7 @@ class APieceIsNamedInArabicOrNotAtAll(unittest.TestCase):
     def test_every_name_of_the_table_is_arabic(self):
         for words, name in D.ITEM_NAMES:
             self.assertRegex(name, "^[\u0621-\u0652 ]+$", words)
-            self.assertEqual(tuple(D._singular(w) for w in words), words, "looked up in the singular")
+            self.assertEqual(tuple(D.L.singular(w) for w in words), words, "looked up in the singular")
 
 
 class TheApprovedFilesPutThemWhereDrawn(unittest.TestCase):

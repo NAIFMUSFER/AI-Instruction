@@ -526,6 +526,20 @@ class Normalise(unittest.TestCase):
         self.assertEqual((W.DOCK_DOOR_W, W.DOCK_DOOR_H, W.DOCK_PITCH), (3.0, 3.0, 4.0), "the dock note's numbers")
         self.assertTrue(D.RUG_KINDS <= HANDOFF.PANEL_OBJECT_KINDS)
 
+    def test_a_missing_size_is_taken_from_the_noun_of_the_name_only(self):
+        # A truck's dock without a height was 4 m high and a visitor's chair a man's size: any known
+        # word inside the name gave its size (review 25 Dec 2026).
+        def filled(kind, **size):
+            room = {"id": "r", "role": "office", "rect": [0, 0, 20, 20], "objects": [{"id": "o", "kind": kind, "x": 9, "z": 9, **size}]}
+            D.fill_3d_defaults({"meta": {"type": "office"}, "levels": [{"index": 0, "template": "g"}], "floors": {"g": {"rooms": [room]}}})
+            return [tuple(o[k] for k in "wdh") for o in room["objects"]]
+        self.assertEqual(filled("visitor_chair"), [(0.48, 0.50, 0.90)])
+        self.assertEqual(filled("child_bed"), [(1.90, 2.10, 0.55)])
+        self.assertEqual(filled("كرسي زائر"), [(0.48, 0.50, 0.90)])
+        self.assertEqual(filled("truck_dock", w=3, d=2), [(3, 2, D.NEUTRAL_OTHER)])
+        self.assertEqual(filled("worker_locker", w=0.9, d=0.5), [(0.9, 0.5, 1.8)], "its category's height")
+        self.assertEqual(filled("hand_truck"), [], "no size, no kind: removed and told, never a road truck")
+
     def test_every_designer_like_fixture_passes_the_handoff_and_builds_after_import(self):
         """Every building in tests/ in the designer's schema (levels with index and
         template, rooms with id and rect) goes through the import normalisation,

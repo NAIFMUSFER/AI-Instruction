@@ -48,6 +48,7 @@ import re
 
 from acs_api_errors import ar_count
 from acs_storey_names import floor_name
+from acs_site_features import GARDEN_WORDS
 
 TOL = 0.30           # m: one wall read twice (wall thickness and reading error) is within this
 MIN_FACE = 0.30      # m: two rooms face each other along at least this much wall
@@ -98,8 +99,7 @@ def _size(r):
 _PARKING = re.compile(r"(?<![a-z])(?:parking|car[\s_-]*park|carport|driveway)|موقف|مواقف|مظله\s+سيار")
 _PATH = re.compile(r"(?<![a-z])(?:walkway|footpath|outdoor[\s_-]*path|paving)(?![a-z])|ممشي|ممشى|ممر\s+خارجي|رصيف|بلاط\s+خارجي")
 _SETBACK = re.compile(r"(?<![a-z])setback|ارتداد")
-_GREEN = re.compile(r"(?<![a-z])(?:garden|landscap\w*|lawn|trees?|planting|plants?|green[\s_-]*area|yard|backyard)(?![a-z])|"
-                    r"حديقه|حدائق|اشجار|شجر|نخيل|مسطح(?:ات)?\s+(?:ال)?خضر|عشب|نجيل|زراع|تشجير|حوش|فناء\s+خارجي|ساحه\s+خارجيه")
+_GREEN = re.compile(GARDEN_WORDS + r"|(?<![a-z])(?:yard|backyard)(?![a-z])|حوش|فناء\s+خارجي|ساحه\s+خارجيه")
 _INDOOR = re.compile(r"(?<![a-z])(?:indoor|inner|internal|atrium|court(?:yard)?)(?![a-z])|داخلي|صحن|منور")
 _GENERIC_ROLES = {"", "other", "space", "area", "open", "open_space", "site", "unknown"}
 _OUTDOOR_ROLES = {"garden", "landscape", "lawn", "yard", "backyard", "outdoor", "exterior", "external", "parking",

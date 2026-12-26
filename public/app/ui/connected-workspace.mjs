@@ -15,6 +15,7 @@ import {requirementLabel} from '../core/brief-program.mjs';
 import {designHeld,fillDoubts,landClashes,quickDoubts,sentBrief,typedNote} from './design-start.mjs';
 import {typedLines} from '../core/typed-lines.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
+import {siteFeatures,siteParking} from '../core/site-reading.mjs';
 import {svgPath} from '../core/room-shape.mjs';
 import {ambiguousTarget} from '../core/chat-target.mjs';
 import {journey} from '../core/journey.mjs';
@@ -44,6 +45,7 @@ let viewerModule=null;
 async function viewerRoute(){
   viewerModule=viewerModule||Promise.all([
     import('../render/frame-bounds.mjs'),import('../render/north-marker.mjs'),import('../render/realism.mjs'),
+    import('../generated/object-library.mjs'),import('../core/object-kinds.mjs'),
     import('../render/surface-patterns.mjs'),import('../render/interior-fitout.mjs'),import('../render/staging-plan.mjs'),import('../render/furniture-models.mjs'),import('../render/staging.mjs'),
     import('../render/street-band.mjs'),import('./tap-gesture.mjs'),import('./walk-rules.mjs'),import('./finish-palette.mjs'),
     import('./album-views.mjs'),import('./model-tools.mjs'),import('../core/approved-gltf.mjs'),
@@ -1410,89 +1412,14 @@ const lengthText=v=>typeof v==='number'&&Number.isFinite(v)?String(Math.round(v*
 // drew only rooms, so the edit looked lost. The ground floor now shows what the
 // site holds outside the building: pools, gardens, decks, paving and gates.
 // Designers write them as site.garden/paths/gates or as site.features.
-const SITE_STYLE={pool:['#cfe6f5','#2b7bb9'],green:['#e2eed6','#8db27a'],deck:['#efe6d6','#b8a27e'],paving:['#ecebe6','#b5b2a8'],parking:['#d9d7cf','#8f8b80'],ramp:['#efe2c8','#8a6a3c'],steps:['#e9dfcf','#6e5a3e']};
-// The stalls a parking surface lists, or their number.
-const stallList=f=>[f.stalls,f.stall_rects].find(v=>Array.isArray(v)&&v.length)||[];
-const statesStalls=f=>stallList(f).length>0||[f.bays,f.stalls,f.spaces,f.count].some(n=>Number.isFinite(n)&&n>0);
-const SITE_STRUCTURE=/canopy|pergola|awning|screen|barrier|seating|مظلة|حاجز|حاجب|جلسة/;
-export function siteFeatures(site,industrial){
-  const out=[],text=v=>typeof v==='string'?v.slice(0,60):'';
-  const rect=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>0&&r[3]>0?r:null;
-  // Mirror acs_site_features._kind. A caption can name a
-  // destination without changing a surface.
-  const deck=/deck|terrace|patio|(?:^|[^م])سطح|تراس/,paving=/apron|path|paving|walk|ممر|ممشى|drop[ _-]?off|playground|driveway|park|carport|garage|stall|موقف|مواقف|كراج|جراج/;
-  const unsupported=/fountain|tank|cistern|نافور|نوافير|خزان/;
-  const garden=/garden|green|lawn|grass|planting|landscap|حديق|عشب|زرع/,yard=v=>industrial&&/yard|ساحة|فناء|حوش/.test(v);
-  const kindOf=(f,fallback)=>{
-    for(const value of [f.kind,f.role,f.type,f.use]){
-      if(typeof value!=='string')continue;
-      const own=value.toLowerCase();
-      if(/gate|بوابة/.test(own)&&(f.edge||(typeof site?.boundary_wall==='boolean'&&rect(f.rect))))return 'gate';
-      if(/ramp|منحدر/.test(own))return 'ramp';
-      if(/step|stair|درج/.test(own))return 'steps';
-      if(unsupported.test(own)||SITE_STRUCTURE.test(own)&&!statesStalls(f))return 'undrawn';
-      if(deck.test(own))return 'deck';
-      if(paving.test(own)||/^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$/.test(own.trim()))return 'paving';
-      if(garden.test(own))return 'green';
-      if(yard(own))return 'paving';
-      if(/pool|مسبح/.test(own))return 'pool';
-    }
-    const tag=[f.id,f.name].filter(v=>typeof v==='string').join(' ').toLowerCase();
-    if(/gate|بوابة/.test(tag)&&f.edge)return 'gate';
-    if(deck.test(tag))return 'deck';
-    if(SITE_STRUCTURE.test(tag)&&!statesStalls(f))return 'undrawn';
-    if(paving.test(tag))return 'paving';
-    if(/pool|مسبح/.test(tag))return 'pool';
-    if(/ramp|منحدر/.test(tag))return 'ramp';
-    if(/step|stair|درج/.test(tag))return 'steps';
-    if(unsupported.test(tag))return 'undrawn';
-    if(yard(tag)&&!garden.test(tag))return 'paving';
-    return fallback;};
-  for(const f of Array.isArray(site?.garden)?site.garden:[]){const kind=f&&typeof f==='object'&&rect(f.rect)?kindOf(f,'green'):'undrawn';if(kind!=='undrawn')out.push({kind,name:text(f.name),rect:f.rect});}
-  for(const f of Array.isArray(site?.paths)?site.paths:[])if(f&&typeof f==='object'&&rect(f.rect))out.push({kind:'paving',name:'',rect:f.rect});
-  for(const f of Array.isArray(site?.features)?site.features:[]){
-    if(!f||typeof f!=='object')continue;
-    const kind=kindOf(f,'');
-    if(kind==='gate'||(!kind&&!f.rect&&f.edge))out.push({kind:'gate',name:text(f.name),edge:f.edge,x:f.x,width:f.width});
-    else if(rect(f.rect)&&kind!=='undrawn')out.push({kind:kind||'green',name:text(f.name),rect:f.rect});
-  }
-  for(const g of Array.isArray(site?.gates)?site.gates:[])if(g&&typeof g==='object')out.push({kind:'gate',name:text(g.name),edge:g.edge,x:g.x,width:g.width});
-  return out;
-}
-// Launch QA 2026-12-02 (V-1): a villa's «موقف مظلل لسيارتين» (paving, a canopy and
-// two stalls [x,z,w,d]) was an unlabelled grey box. The car parking on the site
-// and its stalls, read rule for rule as acs_site_features.parking reads them for
-// the review: an item of any list of the site whose words say car parking.
-const PARKING_WORDS=/park|carport|garage|stall|موقف|مواقف|كراج|جراج/,NOT_CAR_WORDS=/شاحن|truck|lorry|رافع|forklift|charg|شحن|انتظار|aisle|drive|lane/;
-function siteParking(site){
-  const out=[],text=v=>typeof v==='string'?v.slice(0,60):'';
-  const rect=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>0&&r[3]>0?r:null;
-  if(!site||typeof site!=='object'||Array.isArray(site))return out;
-  for(const [key,list] of Object.entries(site)){
-    if(!Array.isArray(list))continue;
-    for(const f of list){
-      if(!f||typeof f!=='object'||Array.isArray(f))continue;
-      const tag=[f.kind,f.type,f.role,f.use,f.name,f.id,key].filter(v=>typeof v==='string').join(' ').toLowerCase().replace(/[أإآٱ]/g,'ا').replace(/ـ/g,'');
-      if(!PARKING_WORDS.test(tag)||NOT_CAR_WORDS.test(tag))continue;
-      // Never count the footprint of a parking canopy or footpath as extra stalls.
-      const kind=([f.kind,f.role,f.type,f.use].find(v=>typeof v==='string'&&v.trim())||'').trim().toLowerCase();
-      if(!statesStalls(f)&&(SITE_STRUCTURE.test(kind)||/path|walk|pedestrian|ممر|ممشى/.test(kind)
-          ||/^\s*(?:ال)?(?:ممر|ممشى|مدخل)(?!.*و(?:موقف|مواقف))/.test(typeof f.name==='string'?f.name:'')))continue;
-      const own=rect(f.rect),stalls=stallList(f).map(s=>s&&typeof s==='object'&&!Array.isArray(s)?rect(s.rect):rect(s)).filter(Boolean).map(r=>[...r]);
-      if(!own&&!stalls.length)continue;
-      const bays=['bays','stalls','spaces','count'].map(k=>f[k]).find(v=>Number.isInteger(v)&&v>0)??null;
-      out.push({name:text(f.name),rect:own?[...own]:null,stalls,bays});
-    }
-  }
-  return out;
-}
+const SITE_STYLE={pool:['#cfe6f5','#2b7bb9'],green:['#e2eed6','#8db27a'],deck:['#efe6d6','#b8a27e'],paving:['#ecebe6','#b5b2a8'],parking:['#d9d7cf','#8f8b80'],ramp:['#efe2c8','#8a6a3c'],steps:['#e9dfcf','#6e5a3e'],area:['none','#6f6a60']};
 // What each colour of the ground-floor plan is, for the kinds drawn on it.
 function siteLegend(kinds){
   const words={pool:'المسبح بالأزرق الفاتح.',green:'الحديقة بالأخضر.',deck:'سطح المسبح والتراس بالبيج.',
     parking:'المواقف بالرمادي الداكن، وكل موقف سيارة بإطار متقطع.',paving:'الممرات والأرضيات المرصوفة بالرمادي الفاتح.',
-    access:'المنحدرات والدرجات بالبيج، والسهم إلى أعلاها.'};
+    access:'المنحدرات والدرجات بالبيج، والسهم إلى أعلاها.',area:'ما لا يعرف ACS شكله بخط متقطع حول حدوده مع اسمه.'};
   const drawn=kinds.includes('ramp')||kinds.includes('steps')?[...kinds,'access']:kinds;
-  return ['pool','green','deck','parking','paving','access'].filter(k=>drawn.includes(k)).map(k=>words[k]).join(' ');
+  return ['pool','green','deck','parking','paving','access','area'].filter(k=>drawn.includes(k)).map(k=>words[k]).join(' ');
 }
 // The way up a ramp or steps climbs, from the site item it was read from (its rect is
 // the same array siteFeatures passes on): an arrow to the high end, and for steps a
@@ -1513,7 +1440,7 @@ function accessMarks(f,site,g){
   return arrow;
 }
 function drawSiteFeatures(site,extent,rooms=[],layout=null,industrial){
-  const plan=$('cwPlan'),kinds=[],order={paving:0,deck:1,green:2,pool:3,ramp:4,steps:4};
+  const plan=$('cwPlan'),kinds=[],order={paving:0,deck:1,green:2,pool:3,ramp:4,steps:4,area:5};
   const onPlot=r=>r[0]>=-.01&&r[1]>=-.01&&r[0]+r[2]<=site.w+.01&&r[1]+r[3]<=site.d+.01;
   const items=siteFeatures(site,industrial).filter(f=>f.kind==='gate'||onPlot(f.rect));
   // Parking is named on the plan, its stalls outlined, and its grey said in the legend (V-1).
@@ -1540,7 +1467,7 @@ function drawSiteFeatures(site,extent,rooms=[],layout=null,industrial){
     const name=f.kind==='pool'?(f.name||'مسبح')+' '+w+' × '+d+' م':car?(f.name||'مواقف السيارات'):f.name;
     // A paved yard is named too, its name kept within it (launch QA round 2, W-101: a warehouse's
     // «مواقف الشاحنات» and «ساحة الشاحنات والمناورة» were grey boxes with no name); a path is not.
-    const yard=f.kind==='paving'&&!car&&Math.min(w,d)>=4&&w*d>=40;
+    const yard=f.named||f.kind==='paving'&&!car&&Math.min(w,d)>=4&&w*d>=40;
     if(name&&w*d>=1.5&&(f.kind!=='paving'||car||yard))label(g,name,x,z,w,d,f.kind==='pool'?'#14507a':car||yard?'#3d3b35':access?'#4a3a22':'#35512a',access||yard||car,
       [...drawn.slice(index+1).map(later=>later.rect),...rooms]);
     const kind=car?'parking':f.kind;if(!kinds.includes(kind))kinds.push(kind);

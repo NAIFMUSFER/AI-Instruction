@@ -14,14 +14,15 @@ import { createSurfaceTextures } from '../render/surface-textures.mjs';
 import { glbInImageOrder } from '../core/glb-order.mjs';
 import { _sMaterialName, archDoorConnectsConfirmed, archElementById, archSharedWallBetween, archSummary, compileArchitecture, compileFls, compileMep, compileStructure, flsAudit, flsEgressFacts, flsElementById, flsRenderItems, flsRuleInputs, flsSummary, mepElementById, mepInterferences, mepRenderItems, mepRuleInputs, mepSummary, mepSystemById, structElementById, structGridToWorld, structRenderItems, structRuleInputs, structSummary, suggestStructuralGrid } from '../core/disciplines.js';
 import { activeOccupancyPacks, addOccupancyClassification, aggregateRuleResults, allRules, assessCandidate, auditOccupancy, canonicalBuilding, canonicalProject, checkResultIntegrity, declareOccupancy, evaluateProject, evaluateRule, evaluateRuleSet, exportOccupancy, exportSnapshot, fragmentsOf, ingCandidate, ingRulePack, ingestAuditExport, ingestStoreIssues, modelHash, modelRevision, occClassification, occPack, occPacks, occupancyIndex, occupancyIssues, regulatoryRuleCount, resolveActiveRules, resolveOccupancy, resolveSubject, revisionDiff, ruleDefinitionHash, ruleIssues, ruleMatches, ruleSetById, ruleSets, ruleSources, snapshotResult, staleResults, suggestOccupancyFromProgram, validateRule, verifyCandidate, verifyOccupancy, verifyOccupancyPack, verifyPack } from '../core/standards.js';
-import { ACS_PROJECT_CODE_CONTEXT, RoomEnvironment, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, requestedFloorsFromText, stampMeta, stripBidi, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
+import { ACS_PROJECT_CODE_CONTEXT, RoomEnvironment, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, requestedFloorsFromText, stampMeta, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
 import { givenNames, seedOf, stageBuilding } from '../render/staging-plan.mjs';
 import { createStaging, fitPoolPlot, showRoomSurfaces } from '../render/staging.mjs';
-import { createOutdoors, finishBuilding, faceSun } from '../render/outdoors.mjs';
+import { createOutdoors, finishBuilding, faceSun, measured } from '../render/outdoors.mjs';
 import { createStreetBand, sidewalkEye, statedStreets, streetBandLayout } from '../render/street-band.mjs';
 import { approvedBand, createSiteBand, siteKind, siteLayout } from '../render/site-band.mjs';
 import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
+import { STAIR_CAVEAT, STAIR_IN_FILE, STAIR_REASONS } from '../core/stair-words.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample, askHalfSize, storeysNotDrawn } from '../core/local-apartment.mjs';
 import { NO_BUILDING_NAMED, changeNote, isApartmentChange, namesNoBuilding } from '../core/written-change.mjs';
 import { namedType } from '../core/building-type.mjs';
@@ -31,10 +32,11 @@ import { statedShapes, statedFeatures } from '../core/brief-program.mjs';
 import { listContextDetails, withContextDetails } from '../core/context-details.mjs';
 import { autoRoofLevels, carryAutoRoof, isRoofLevel, removeAutoRoof, restoreDefaultRoof, roofDisclosure, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { createTapTracker } from './tap-gesture.mjs';
+import { createSectionCut, cutAway } from './section-cut.mjs';
 import { WALK_SPEED, walkEscape, walkFinger, fingerId, walkHeading, walkTrail, eventTime, stationaryControls } from './walk-rules.mjs';
 import { attachVoiceInput } from './voice-input.mjs';
 import { createNorthMarker, planNorthDeg } from '../render/north-marker.mjs';
-import { nearFollows } from '../render/frame-bounds.mjs';
+import { builtBox, nearFollows } from '../render/frame-bounds.mjs';
 import { createCinema, steadyTurn } from '../render/cinema.mjs';
 import { enterRoom } from '../render/room-framing.mjs';
 import { buildingFileName, exportFileName } from './file-names.mjs';
@@ -132,12 +134,16 @@ function ensureGround(cx,cz,size,siteRect){
     new THREE.MeshStandardMaterial({color:0x2b2f36,roughness:0.95,metalness:0}));
   g.rotation.x=-Math.PI/2; g.position.set(gx,-0.1,gz); g.receiveShadow=true;
   g.name='GROUND_PLANE'; g.userData.presentation_context=true;
+  g.userData.level=g.position.y;   // where it lies; under a basement being seen it goes lower (updateVis)
   g.userData.acs_site_plane={site_rect:sr,covers_site:!!sr,size_m:sz,
     policy:'PHASE10_FOOTPRINT_PLATE',separate_from_level_slabs:true,
     in_building_group:false};
   ground=g; scene.add(g);}
 
 let model=null,registry={},floorsFound=new Set(),floorSel='all',doorMeshes=[],doorTexture=null,bounds={c:new THREE.Vector3(),r:60};
+renderer.localClippingEnabled=true;
+// what he drew himself (a measure, the notes) stays whole, with the ground and his own camera
+const section=createSectionCut({scene,built:()=>builtBox(registry,bounds),whole:()=>[ground,player,measure.marks,shownDesign.markers,scene.getObjectByName('ACS_MEASURE')],changed:()=>updateVis(),say:text=>{statusEl.textContent=text;}});
 function tagOf(o){let p=o;while(p){if(p.name&&p.name.indexOf('|')>=0)return p.name;p=p.parent;}return null;}
 
 let guestBounce=null,guestJoinery=null,guestCameraMode='exterior',guestFocusTarget=null;
@@ -191,15 +197,15 @@ function buildStaging(building,models=null){
   // pieces step aside while they are drawn in their place (approved-in-studio.mjs stage).
   const childBeds=window.ACS?.memberStudio?.childBedsFor?.(building);
   const plan=approvedShown?approvedShown.stage(building,childBeds):stageBuilding(building,{childBeds}),hidden=new Set(plan.hide),given=new Set(plan.rooms.filter(r=>r.given).map(r=>r.room.level+'|'+r.room.roomId));
+  // Only the design's own FURN boxes are detailed, each in its place; staging off restores them.
+  const own=building.meta?.acs_item_anchor==='centre'?measured(registry.FURN?.meshes,approvedShown):[];
   (building.levels||[]).forEach((level,i)=>{
     if(level?.kind==='roof')return;
     const li=Number.isInteger(level?.index)?level.index:i;
-    // Detail only the exact FURN boxes of this draft. The approved file
-    // owns all its meshes. Turning staging off restores the source boxes.
-    if(!approvedShown&&building.meta?.acs_item_anchor==='centre'&&registry.FURN?.meshes?.length){
+    if(own.length){
       const rows=(building.floors?.[level.template]?.rooms||[]).map(r=>({...r,centred:true}));
       const y=Number.isFinite(level.elevation)?level.elevation:li*(building.floor_height||3.2);
-      const detail=furnitureDetails({index:li},rows,y,registry.FURN.meshes,false);
+      const detail=furnitureDetails({index:li},rows,y,own,false);
       if(detail&&hidden.size+detail.hide.length<=360){
         plan.rooms.push(...detail.rooms);
         for(const mesh of detail.hide)hidden.add(mesh.name);
@@ -273,13 +279,13 @@ function buildGuestStreet(data,approved=null){
     if(approved)layout=approvedBand(layout,approved.parts);
     const drawn=approved?layout.dress||layout.wall.length||layout.piers.length||layout.cars.length||layout.trees.length||layout.shrubs.length||layout.lines.length
       :layout.surfaces.length||layout.pools.length||layout.wall.length||layout.gates.length;
-    if(layout.plot&&drawn){guestSite=createSiteBand(layout,{ground:approved?approved.siteTop:ground?.position.y??-.1,floor:0,finish:true});scene.add(guestSite.group);}}
+    if(layout.plot&&drawn){guestSite=createSiteBand(layout,{ground:approved?approved.siteTop:ground?.userData.level??-.1,floor:0,finish:true});scene.add(guestSite.group);}}
   catch(error){console.warn('ACS site skipped:',error?.message||error);guestSite?.dispose();guestSite=null;}
   const w=Number(data?.site?.w)||0,d=Number(data?.site?.d)||0;
   const streets=statedStreets({site:data?.site,rules:data?.meta?.acs_plot_rules,apartment:data?.meta?.acs_apartment});
   if(!streets.length||!(w>0&&d>0))return;
   // a street must never cost the visitor the model: a fault leaves the view without it
-  try{guestStreet=createStreetBand(streetBandLayout([0,0,w,d],streets,gates),{level:ground?.position.y??0});scene.add(guestStreet.group);}
+  try{guestStreet=createStreetBand(streetBandLayout([0,0,w,d],streets,gates),{level:ground?.userData.level??0});scene.add(guestStreet.group);}
   catch(error){console.warn('ACS street skipped:',error?.message||error);disposeGuestStreet();}
 }
 function siteState(){
@@ -315,8 +321,9 @@ function furnish(job,plan,detail){
     if(ready&&typeof ready.then==='function')ready.then(swap,swap);else swap();
   },()=>{});
 }
-let lastBuilding=null;
-/* An approved version shown in this studio (render/approved-in-studio.mjs, owner 2026-12-17):
+let lastBuilding=null,openedBuilding=null;   // the model shown; the building it was before he changed anything
+/* An approved version shown in this studio (render/approved-in-studio.mjs, owner 2026-12-17), or a
+   draft from the same builder's file (`draft`):
    its own meshes, read from the server's approved 3D file, never rebuilt here by compile(). The
    record holds them with what the studio needs to present them: build() gives them the studio's
    materials (again on a presentation rebuild, setModel(null)), stage(building) the rooms to
@@ -347,20 +354,21 @@ function guestViewState(){
     orbitMaxPolar:orbit.maxPolarAngle,cameraY:camera.position.y,targetY:orbit.target.y,groundY:ground?.position.y??0,
     lookAcross:Math.hypot(camera.position.x-orbit.target.x,camera.position.z-orbit.target.z),focusClear:guestFocusTarget?.seen??null,night:!!guestNight};
 }
-function guestViewport(){
+function guestViewport(inside=guestCameraMode==='interior'){
   const width=renderer.domElement.clientWidth||innerWidth,height=renderer.domElement.clientHeight||innerHeight;
   const panel=document.getElementById('left')?.getBoundingClientRect();
   const banner=document.getElementById('acsGuestBanner')?.getBoundingClientRect();
+  // the toolbar lies under the banner, over the picture, on a computer and on a phone held
+  // sideways (an upright phone's opens from below);
+  // inside a room only its ceiling is behind it, and the room keeps the whole picture
+  const bar=width>820&&!inside?document.getElementById('camBar')?.getBoundingClientRect():null;
   const dock=document.getElementById('panelToggle')?.getBoundingClientRect();
   // the line of room names (ui/guest-tour.mjs) sits under the building in these views
   const tour=document.getElementById('guestTour'),line=tour&&!tour.hidden?tour.getBoundingClientRect():null;
   // sideways the phone's two buttons are at the top, beside the project's bar (styles/guest-workspace.css)
   const under=Math.max(width<=820&&dock?.height&&dock.top>height/2?height-dock.top+8:0,line?.height?height-line.top+8:0);
-  // the row of view tools under the project's bar, where it stands over the picture and not beside it
-  const bar=height<=520&&width>820?document.getElementById('camBar')?.getBoundingClientRect():null;
   return {width,height,right:width>820&&panel?.width?Math.max(0,width-panel.left):0,
-    top:Math.max(Math.min(banner?.bottom||0,height*.24),bar?.height?Math.min(bar.bottom+6,height*.36):0),
-    bottom:Math.max(0,Math.min(under,height*.4))};
+    top:Math.min(Math.max(banner?.bottom||0,bar?.height?bar.bottom+8:0),height*.4),bottom:Math.max(0,Math.min(under,height*.4))};
 }
 function guestFrame(){
   const box=new THREE.Box3(),part=new THREE.Box3(),viewport=guestViewport();
@@ -418,7 +426,7 @@ function guestView(name,floorKey,roomId){
   const where=name==='interior'?{floor:typeof roomId==='string'&&roomId?floorKey:null,room:typeof roomId==='string'&&roomId?roomId:null,blocked,furniture}:null;
   const focus=close?guestFocus(model,lastBuilding,name,guestIsWarehouse(),where):null;
   if(close&&!focus)return false;
-  if(where&&focus&&mode!=='cinema'&&stagingOn&&guestStaging)enterRoom(focus,lastBuilding,{pieces:stagedPieces(),blocked,...interiorPicture(camera,guestViewport())});
+  if(where&&focus&&mode!=='cinema'&&stagingOn&&guestStaging)enterRoom(focus,lastBuilding,{pieces:stagedPieces(),blocked,...interiorPicture(camera,guestViewport(true))});
   // the storey being seen before this view: one cut open, or the one a room or a door is on
   const seen=floorSel!=='all'?floorSel:/(?:^|\|)(F-?\d+)\|/.exec(guestFocusTarget?.source||'')?.[1]||null;
   guestFocusTarget=focus;
@@ -502,7 +510,7 @@ function showApprovedModel(record){
 function approvedModelState(){
   if(!approvedShown)return null;
   let meshes=0;approvedShown.group.traverse(o=>{if(o.isMesh)meshes++;});
-  return {revision_id:approvedShown.revisionId,meshes,shown:model===approvedShown.group,pools:approvedShown.pools};
+  return {revision_id:approvedShown.revisionId,meshes,shown:model===approvedShown.group,pools:approvedShown.pools,draft:!!approvedShown.draft};
 }
 /* Everything after a model's meshes exist (setModel's «adopt»): the old scene retired, the
    layers and storeys registered, the camera, ground and sun reconciled, the visitor's
@@ -522,12 +530,16 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null,design={}){
   window.__ACS_VIEWPORT_SELECTION?.clearHighlight?.();
   guestRoomSurfaces?.dispose();guestRoomSurfaces=null;
   // Reset the floor filter only for a new model; null is a presentation rebuild.
-  if(data) floorSel='all';
+  if(data){
+    floorSel='all';
+    // the roof he hid, the cut he made and the photos he put are of the building that leaves (as his notes: shownDesign)
+    if(lastBuilding&&!design.edit){roofViewHidden=false;photoApplied.length=0;section.reset();}
+  }
   if(data){
     // Measurement marks and hints belong to the previous scene, not the incoming project.
     if(lastBuilding&&lastBuilding!==data&&document.getElementById('measHUD')?.style.display==='block')setTool('none');
     shownDesign.show(data,lastBuilding,design);
-    lastBuilding=data;
+    lastBuilding=data;if(!design.edit)openedBuilding=data;
     if(approvedShown&&approvedShown!==approved){ try{ approvedShown.release(); }catch(e){} }
     approvedShown=approved;
     if(approved){
@@ -608,7 +620,7 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null,design={}){
     [0,0,Number((data.site||{}).w)||0,Number((data.site||{}).d)||0]);
   // An approved file draws its own plot at the ground's height: the presentation ground lies
   // under it (approved.groundY), so the two never fight; the plot is never moved.
-  if(approved&&Number.isFinite(approved.groundY)) ground.position.y=approved.groundY;
+  if(approved&&Number.isFinite(approved.groundY)) ground.position.y=ground.userData.level=approved.groundY;
   buildFloors(); buildLayers(); updateVis();
   if(!window.ACS?.guest)disposeGuestStreet();
   if(window.ACS?.guest){
@@ -656,7 +668,7 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null,design={}){
   const builtWhat=arCount(localCounts.occupied_levels,['دور واحد','دوران','أدوار','دور','دورًا'])+' و'
     +(apartmentMeta?.units_total>0?arCount(apartmentMeta.units_total,['شقة واحدة','شقتان','شقق','شقة'])
       :arCount(nz,warehouseMeta?['منطقة واحدة','منطقتان','مناطق','منطقة']:['غرفة واحدة','غرفتان','غرف','غرفة']));
-  statusEl.textContent=(window.ACS?.memberStudio?.preview?window.ACS.memberStudio.preview+' · ':'')+(_deg?'⚠ بُني ناقصاً: ':window.ACS?.memberStudio?.preview?'':approved?'النسخة المعتمدة: ':window.ACS?.memberStudio?.draft?'مسودة — قبل الاعتماد: ':window.ACS?.memberStudio?'مجسّم نسختك ✓ ':'جاهز: ')+builtWhat
+  statusEl.textContent=(window.ACS?.memberStudio?.preview?window.ACS.memberStudio.preview+' · ':'')+(_deg?'⚠ بُني ناقصاً: ':window.ACS?.memberStudio?.preview?'':approved&&!approved.draft?'النسخة المعتمدة: ':window.ACS?.memberStudio?.draft?'مسودة — قبل الاعتماد: ':window.ACS?.memberStudio?'مجسّم نسختك ✓ ':'جاهز: ')+builtWhat
     +(_deg?(' — سقط: '+(_sum.degradation_reasons||[]).join(' · ')):'');
   const statEl=document.getElementById('statCount');
   if(statEl) statEl.innerHTML=`<b>${n}</b> عنصر ثلاثي الأبعاد مبنيّ من <b>${nz}</b> منطقة مشغولة في الأدوار.`+roofCountLabel
@@ -851,37 +863,22 @@ function buildLocalRoofControl(wrap){
   wrap.appendChild(disclosure);
 }
 /* Physical stair disclosure is contextual and never authors imported geometry. */
-function localStairsText(building){
+function localStairsText(building,drawn=false){
   const report=building?.meta?.acs_stairs;
-  // Launch test L3-20: plain words for the visitor («الخلوص الرأسي» is the height above the stair).
-  // Final audit 524 (X-6): «تحقّق» takes «من»; «لم تُتحقّق قابلية» was not Arabic.
-  const caveat='لم نتحقّق من سهولة المشي عليه، ولا من ارتفاع السقف فوقه، ولا من الدرابزين أو الإنشاء أو سهولة الوصول أو مطابقة الأنظمة؛ يراجعها المكتب الهندسي.';
-  const messages={
-    STAIR_CORE_NOT_DECLARED:'لا توجد نواة درج معلنة ومتطابقة بين المستويات؛ اسم الغرفة وحده لا ينشئ درجات.',
-    STAIR_CORE_ID_NOT_SPECIFIED:'أكمل هوية نواة الدرج لربط الغرف بين المستويات.',
-    STAIR_CORE_ALIGNMENT_CHANGED:'غرف النواة غير متطابقة بين المستويات؛ لم نغيّر مواضعها.',
-    STAIR_AUTHORED_GEOMETRY_PRESERVED:'احتفظنا بهندسة الدرج المؤلفة؛ لم نضف درجاً افتراضياً فوقها.',
-    STAIR_CORE_DIMENSION_NOT_SPECIFIED:'أكمل أبعاد النواة وسماكة الجدار قبل إنشاء الدرج.',
-    STAIR_CORE_TOO_SMALL:'مساحة النواة لا تتسع للسلم المدعوم؛ لم نوسّع الغرفة أو نصغّر الدرج.',
-    STAIR_ENTRY_UNSUPPORTED:'موضع باب النواة لا يطابق بسطة الدخول المدعومة؛ راجع الباب والمساحة.',
-    STAIR_INSTANCE_LIMIT_EXCEEDED:'تكرار قوالب الدرج يتجاوز حد الغرف المدعوم؛ لم ننسخ القوالب أو نضف درجات جزئية.',
-    STAIR_ENTRY_CHANGED:'تغيّر باب الدخول أو الوصول؛ راجع اتصاله بالبسطة قبل عرض الدرج.',
-    STAIR_DEFAULT_RISE_UNSUPPORTED:'فرق المنسوب خارج نطاق السلم الافتراضي المدعوم (2.4 إلى 3.6 م).'
-  };
   if(report){
     let connections;try{validateStairReport(building);connections=stairConnections(building);}
-    catch(error){return 'تقرير السلالم لا يطابق الهندسة المعلنة؛ لا نعتمد العدد أو حالة التحقق الواردة فيه. '+caveat;}
+    catch(error){return 'تقرير السلالم لا يطابق الهندسة المعلنة؛ لا نعتمد العدد أو حالة التحقق الواردة فيه. '+STAIR_CAVEAT;}
     const count=connections.filter(connection=>connection.object.stair_provenance?.source==='system_default').length;
-    const prefix=count?'الدرج مرسوم بين الأدوار بمقاسات افتراضية: قلبتان بينهما بسطة وسطية. ':'لم يُنشأ درج افتراضي مادي. ';
-    const reasons=[...new Set(report.unsupported.map(item=>Object.hasOwn(messages,item?.code)?messages[item.code]:'توجد حالة درج غير مدعومة؛ راجع بيانات النواة.'))];
-    return prefix+reasons.join(' ')+(reasons.length?' ':'')+caveat;
+    const prefix=count?'الدرج مرسوم بين الأدوار بمقاسات افتراضية: قلبتان بينهما بسطة وسطية. ':drawn?STAIR_IN_FILE:'لم يُنشأ درج افتراضي مادي. ';
+    const reasons=[...new Set(report.unsupported.map(item=>Object.hasOwn(STAIR_REASONS,item?.code)?STAIR_REASONS[item.code]:'توجد حالة درج غير مدعومة؛ راجع بيانات النواة.'))];
+    return prefix+reasons.join(' ')+(reasons.length?' ':'')+STAIR_CAVEAT;
   }
-  if(hasUStairs(building))return 'هندسة سلالم معلنة في النموذج؛ تظهر كما هي دون توليد بديل. '+caveat;
-  if(localModelCounts(building).occupied_levels>1)return 'لم تُنشأ سلالم مادية تلقائياً لهذا النموذج. '+caveat;
+  if(hasUStairs(building))return 'هندسة سلالم معلنة في النموذج؛ تظهر كما هي دون توليد بديل. '+STAIR_CAVEAT;
+  if(localModelCounts(building).occupied_levels>1)return (drawn?STAIR_IN_FILE:'لم تُنشأ سلالم مادية تلقائياً لهذا النموذج. ')+STAIR_CAVEAT;
   return '';
 }
 function buildLocalStairsDisclosure(wrap){
-  const text=localStairsText(lastBuilding);if(!text)return;
+  const text=localStairsText(lastBuilding,approvedShown?.stairs);if(!text)return;
   const note=document.createElement('p');note.id='localStairsDisclosure';note.className='note';note.textContent=text;wrap.appendChild(note);
 }
 function localContextDetailsText(building){
@@ -928,6 +925,11 @@ function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
   // A hidden roof is a view choice only: the roof stays in the model, saves and exports.
   // Choosing the roof floor itself always shows it.
   const roofKeys=roofViewHidden&&floorSel==='all'?roofFloorKeys():null;
+  // A storey under the ground is seen with nothing of the plot over it (its garden, wall, street
+  // and paving hid every basement room): the ground goes down under that storey's floor.
+  const below=floorSel!=='all'&&acsFloorIndex(floorSel)<0;
+  for(const band of [guestSite,guestStreet])if(band)band.group.visible=!below;
+  if(ground)ground.position.y=below?Math.min(ground.userData.level,storeyOf(floorSel).y-.2):ground.userData.level;
   const shown=floor=>(floorSel==='all'||floor===floorSel)&&!(roofKeys&&roofKeys.has(floor));
   // an opened view (a cut, one storey, the roof off) looks down into the rooms: no ceiling is drawn
   // the visitor's storey views, from the side and from above, cut the storey under its ceiling
@@ -941,7 +943,7 @@ function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
   // the design's light points the staging draws as fittings: their plain markers step aside
   // for as long as the ceiling they hang from is drawn (an opened view shows the markers)
   const fitted=l==='LIGHT'&&stagingOn&&guestStaging&&stagingLights.size>0&&!opened;
-  r.meshes.forEach(m=>{m.visible=r.visible&&!(walking&&!/^dock/.test(String(m.name).split('|')[3]||''))&&(m.userData.acs_approved?.site||shown(m.userData.floor))&&(!cut||visibleInGuestCut(m.name,warehouse))&&!(staged&&stagingHidden.has(m.name))&&!(fitted&&stagingLights.has(m.name));});}
+  r.meshes.forEach(m=>{m.visible=r.visible&&!(walking&&!/^dock/.test(String(m.name).split('|')[3]||''))&&(m.userData.acs_approved?.site?!below:shown(m.userData.floor))&&(!cut||visibleInGuestCut(m.name,warehouse))&&!(staged&&stagingHidden.has(m.name))&&!(fitted&&stagingLights.has(m.name));});}
   if(guestJoinery)for(const mesh of guestJoinery.children){
     mesh.visible=registry[mesh.userData.sourceLayer]?.visible===true&&shown(mesh.userData.floor)&&!(walkState.active&&mesh.userData.sourceLayer==='DOOR');
   }
@@ -949,7 +951,7 @@ function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
     // a ceiling is drawn only under a whole building with its roof on: any opened view looks down into the rooms
     const cut=opened,lit=guestStaging.night()>.02;
     for(const level of guestStaging.group.children){
-      level.visible=stagingOn&&(level.userData.floor==='SITE'||shown(level.userData.floor));
+      level.visible=stagingOn&&(level.userData.floor==='SITE'?!below:shown(level.userData.floor));
       for(const mesh of level.children){
         // what hangs from a ceiling goes with it when the storey is cut open
         const here=!(cut&&mesh.userData.ceiling);
@@ -957,6 +959,7 @@ function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
       }
     }
   }
+  section.sync();
 }
 
 /* صورة الباب */
@@ -1016,7 +1019,7 @@ renderer.domElement.addEventListener('click',ev=>{ if(walkState.active||!model)r
   if(!canvasTaps.wasTap(ev))return;
   mouse.x=(ev.clientX/innerWidth)*2-1;mouse.y=-(ev.clientY/innerHeight)*2+1;
   ray.setFromCamera(mouse,camera);
-  const hits=ray.intersectObjects([model],true).filter(h=>h.object.visible);
+  const hits=ray.intersectObjects([model],true).filter(h=>h.object.visible&&!cutAway(h));
   if(!hits.length){infoEl.style.display='none';return;}
   const hit=hits[0], o=hit.object, t=(o.userData.tag||'').split('|');
   if(TOOL!=='none'){ addMeasurePoint(hit.point); return; }
@@ -1190,11 +1193,17 @@ function quickColourControls(o){
 }
 
 /* ========================= محرّك الألوان والتشطيبات (فوري · بلا خادم) ========================= */
+/* A storey by its key: its row of the plan and the height of its floor. «F-1» is the basement,
+   never the first floor (its minus used to be dropped, and a basement room's colour went to the
+   storey above). */
+function storeyOf(fkey){
+  const index=acsFloorIndex(fkey),level=(lastBuilding?.levels||[]).find((row,i)=>acsRenderLevel(row,i).index===index)||null;
+  return {level,y:Number.isFinite(level?.elevation)?level.elevation:(index||0)*(lastBuilding?.floor_height||(lastBuilding?.wall_h||3)+.2)};
+}
 /* يفصل قالب الدور إذا كان مشتركاً بين عدّة أدوار، حتى لا يتلوّن باقي الأدوار */
 function isolateTemplate(fkey){
   if(!lastBuilding) return null;
-  const idx=parseInt(String(fkey).replace(/[^0-9]/g,''),10);
-  const lvl=(lastBuilding.levels||[]).find(l=>+l.index===idx);
+  const lvl=storeyOf(fkey).level;
   if(!lvl) return null;
   const shared=(lastBuilding.levels||[]).filter(l=>l.template===lvl.template).length>1;
   if(shared){
@@ -1234,7 +1243,7 @@ function applyFinish(tag, surface, hex, mesh){
   if(surface==='self'){
     if(!mesh) return 'لم يُحدَّد عنصر.';
     const base=(mesh.material&&mesh.material.userData&&mesh.material.userData.matName)||'wall';
-    mesh.material=getMat(base,hex); mesh.material.needsUpdate=true;
+    mesh.material=getMat(base,hex); mesh.material.needsUpdate=true;section.sync();
     const rr=roomOfTag(tag), t=String(tag||'').split('|');
     if(rr && t[0]==='DOOR'){ const i=parseInt(t[3],10);
       if(rr.room.doors&&rr.room.doors[i])rr.room.doors[i].color=hex;
@@ -1257,18 +1266,16 @@ function applyFinish(tag, surface, hex, mesh){
   if(surface==='wall'){
     const ms=meshesOfRoom(rr.fkey,rr.rid,['WALL']);
     const m=getMat('wall',hex);
-    ms.forEach(o=>{o.material=m;});
+    ms.forEach(o=>{o.material=m;}); section.sync();
     return 'طُبّق اللون على '+ms.length+' جزء جدار في غرفة «'+roomTitle(tag)+'» (الدور '+floorLabel(rr.fkey)+') ✓';
   }
   // أرضية/سقف: قد لا يكون اللوح موجوداً بعد → أنشئه في مكانه
   const det=surface==='floor'?'plate':'ceil';
   let found=meshesOfRoom(rr.fkey,rr.rid,['FLOOR']).filter(o=>(o.userData.tag||'').endsWith('|'+det));
-  if(found.length){ const m=getMat(surface==='floor'?'floor':'ceiling',hex); found.forEach(o=>{o.material=m;}); }
+  if(found.length){ const m=getMat(surface==='floor'?'floor':'ceiling',hex); found.forEach(o=>{o.material=m;}); section.sync(); }
   else {
     const def={wall_h:lastBuilding.wall_h||3.0, wall_t:lastBuilding.wall_t||0.15};
-    const fh=lastBuilding.floor_height||(def.wall_h+0.2);
-    const idx=parseInt(rr.fkey.replace(/[^0-9]/g,''),10);
-    const [x,z,w,d]=rr.room.rect; const H=rr.room.wall_h||def.wall_h, baseY=idx*fh, t=def.wall_t;
+    const [x,z,w,d]=rr.room.rect; const H=rr.room.wall_h||def.wall_h, baseY=storeyOf(rr.fkey).y, t=def.wall_t;
     const g=new THREE.Group();
     if(surface==='floor') addBox(g,x+w/2,baseY+0.012,z+d/2,Math.max(w-t,0.1),0.024,Math.max(d-t,0.1),
         'floor',`FLOOR|${rr.fkey}|${rr.rid}|plate`,false,hex);
@@ -1347,34 +1354,6 @@ function setTool(t){
   if(TOOL==='area')    setMeasureHUD('<b>المساحة</b><span>انقر أركان المساحة ثم اقرأ الناتج</span>');
   statusEl.textContent = TOOL==='none' ? 'أُوقفت أداة القياس.' :
     (TOOL==='measure' ? 'أداة القياس: انقر نقطتين.' : 'أداة المساحة: انقر الأركان.');
-}
-
-/* ── المقاطع: قصّ المبنى بمستويات لرؤية الداخل بلا دخول وضع المشي ── */
-renderer.localClippingEnabled=true;
-const clip={x:new THREE.Plane(new THREE.Vector3(-1,0,0),1e6),
-            y:new THREE.Plane(new THREE.Vector3(0,-1,0),1e6),
-            z:new THREE.Plane(new THREE.Vector3(0,0,-1),1e6), on:false};
-function applyClip(){
-  const planes = clip.on ? [clip.x,clip.y,clip.z] : [];
-  for(const k in matCache){ const m=matCache[k];
-    if(m){ m.clippingPlanes=planes; m.clipShadows=true; m.needsUpdate=true; } }
-  if(model) model.traverse(o=>{ if(o.isMesh&&o.material&&!o.material.clippingPlanes)
-    { o.material.clippingPlanes=planes; o.material.needsUpdate=true; } });
-}
-function setClip(axis,pct){
-  const b=bounds, r=b.r;
-  const lo={x:b.c.x-r, y:b.c.y-r, z:b.c.z-r}[axis];
-  const v=lo + 2*r*(pct/100);
-  clip[axis].constant = v;                       // normal سالب ⇒ يبقى ما قبل المستوي
-  clip.on=true; applyClip();
-  const lbl=document.getElementById('clipVal_'+axis);
-  if(lbl) lbl.textContent=v.toFixed(1)+' م';
-}
-function resetClip(){
-  clip.on=false; clip.x.constant=clip.y.constant=clip.z.constant=1e6; applyClip();
-  ['x','y','z'].forEach(a=>{ const s=document.getElementById('clip_'+a); if(s)s.value=100;
-    const l=document.getElementById('clipVal_'+a); if(l)l.textContent='—'; });
-  statusEl.textContent='أُلغي المقطع.';
 }
 
 /* ── دراسة الشمس والظل: موضع الشمس الحقيقي بالتاريخ والوقت وخط العرض ── */
@@ -1676,15 +1655,15 @@ function walkSetup(){
   return {start,feet,solid,door:door?{label:door.label,x:door.x,z:door.z}:null};
 }
 // The walk's controls keep clear of the bars around the view: below the project
-// bar at the top, above the phone's bottom bar, left of the desktop side panel.
+// bar and the tools, above the phone's bottom bar, left of the desktop side panel.
 function walkInsets(){
   // The bars are fixed in place (no offsetParent): drawn means a size and not hidden.
   const shown=el=>{const r=el?.getBoundingClientRect?.();if(!r||!(r.width>0&&r.height>0))return null;
     const style=getComputedStyle(el);return style.display==='none'||style.visibility==='hidden'?null:r;};
-  const banner=shown(document.getElementById('acsGuestBanner'));
+  const bars=['acsGuestBanner','camBar'].map(id=>shown(document.getElementById(id))).filter(r=>r&&r.top<innerHeight*0.3);
   const docks=['panelToggle','mobileToolsToggle'].map(id=>shown(document.getElementById(id))).filter(r=>r&&r.top>innerHeight/2);
   const panel=innerWidth>820?shown(document.getElementById('left')):null;
-  return {top:banner&&banner.top<innerHeight*0.3?Math.ceil(banner.bottom):0,
+  return {top:Math.ceil(Math.max(0,...bars.map(r=>r.bottom))),
     bottom:docks.length?Math.max(0,Math.ceil(innerHeight-Math.min(...docks.map(r=>r.top)))):0,
     right:panel&&panel.left>innerWidth/2?Math.ceil(innerWidth-panel.left):0};
 }
@@ -2096,9 +2075,9 @@ window.ACS.openPresentationBoard=options=>openPresentationBoard(window.ACS,optio
     guestCameraMode=room?'interior':'top';
     stagingOn=!!illustration;
     updateVis();
-    if(!illustration&&!approvedShown){
+    if(!illustration){
       const y=Number.isFinite(level.elevation)?level.elevation:level.index===0?0:level.index*lastBuilding.floor_height;
-      if(Number.isFinite(y))detail=boardFurnishings(level,rows,y,registry.FURN?.meshes||[],createStaging,registry.OBJ?.meshes||[]);
+      if(Number.isFinite(y))detail=boardFurnishings(level,rows,y,measured(registry.FURN?.meshes,approvedShown),createStaging,measured(registry.OBJ?.meshes,approvedShown));
       if(detail)scene.add(detail.group);
     }
     return boardShot(THREE,scene,renderer,lastBuilding,...args);
@@ -2123,15 +2102,11 @@ window.ACS.studioStill=(ratio,read)=>{
 window.ACS.studioAlbum=current=>{
   const building=lastBuilding;
   if(!model||!building||!window.ACS.memberStudio)return null;
-  const built=new THREE.Box3(),rooms=[],pools=[],obstacles=[];
+  const rooms=[],pools=[],obstacles=[];
   const box=([x,z,w,d],y,h)=>new THREE.Box3(new THREE.Vector3(x,y,z),new THREE.Vector3(x+w,y+h,z+d));
   model.updateMatrixWorld(true);
-  for(const layer of ['WALL','FLOOR','ROOF'])for(const mesh of registry[layer]?.meshes||[]){
-    if(mesh.userData.acs_approved?.site)continue;
-    const part=new THREE.Box3().setFromObject(mesh);
-    if(!part.isEmpty()&&part.distanceToPoint(bounds.c)<=bounds.r*1.5)built.union(part);
-  }
-  if(built.isEmpty()||![...built.min,...built.max].every(Number.isFinite))return null;
+  const built=builtBox(registry,bounds);
+  if(!built)return null;
   const level=building.levels?.find(l=>l.index===0)||building.levels?.find(l=>l.index>=0);
   if(!level)return null;
   const ground=Number.isFinite(level.elevation)?level.elevation:level.index*(Number(building.floor_height)||3.2);
@@ -4185,13 +4160,8 @@ document.getElementById('cbClip').onclick=()=>{
   if(show){ showTab('model');
     document.querySelectorAll('.tabs button').forEach(b=>
       b.classList.toggle('active', b.dataset.tab==='model'));
-  } else resetClip();
+  } else section.cancel();
 };
-['x','y','z'].forEach(ax=>{
-  const sl=document.getElementById('clip_'+ax);
-  if(sl) sl.oninput=()=>setClip(ax, +sl.value);
-});
-document.getElementById('clipReset').onclick=resetClip;
 /* The section tools open from their own heading too: on a phone the ✂️ of the toolbar is
    two taps away, under «أدوات العرض» (owner 2026-12-02). */
 {const open=document.getElementById('clipOpen');if(open)open.onclick=()=>document.getElementById('cbClip').click();}
@@ -4504,4 +4474,4 @@ const lastBuildingRef = () => lastBuilding;
 Object.assign(__ACS_LATE, { camera, lastBuilding, lastBuildingRef, model, modelRef, orbit, setSun });
 
 
-export { ACS_APPLY_CONTRACT, ACS_APPLY_MIN_KEPT, floorLabel, ACS_LAST_APPLY, acsApplyBuilding, acsApplyFirstFrame, acsApplyTicket, _acsErrorSite, _acsStackHead, _acsZonesAsked, ACS_CODE_HINT, ACS_DIAG_KEYS, ACS_ERR_HINT, ACS_FAIL, ACS_LAST_CALL, ACS_LAST_FAILURE, ACS_NET, ACS_TRANSPORT_CLASSES, COLOR_SWATCH, EXAMPLE, MEAS_MAT, SRV_OK, TOOL, VIEWS, _acsBuildSha, _acsFin, _acsPixelProbe, _acsRendererName, acsFail, acsGenerateFromServer, addMeasurePoint, apiURL, applyAllBtn, applyClip, applyDoorTex, applyFinish, applySunStudy, applyWalkCamera, arRestore, arScale, bounds, buildFloors, buildLayers, buildLocal, camWorld, camera, canvasToBlob, checkServer, clearMeasure, clip, decorateRoom, dl, doorMeshes, doorTexture, drawTracer, drop, dxfToBuilding, ensureGround, esc, fileToImage, floorSel, floorsFound, flsInfoCard, fly, flyStep, flyTo, fmt, ground, handleImport, headLamp, infoEl, infoQuickColors, isolateTemplate, keys, last, last2, lastBuilding, loadPdfJs, markView, measure, mepInfoCard, meshesOfRoom, mode, model, mouse, offerTracer, openTracer, orbit, pdfFirstPage, pdfPagesToBlobs, pdfText, photoApplied, pickedType, planToLLM, player, ray, real, registry, resetClip, restoreProject, roomOfTag, setClip, setMeasureHUD, setMode, setModel, setSun, showApprovedModel, shownDesign, approvedModelState, setTool, showCoverage, showReport, showTab, srvPill, srvURL, startWalk, stopWalk, structInfoCard, sunAngles, sunStudy, tagOf, texRepeatEl, texTargetEl, tourStep, tourT, trCanvas, trCtx, trImg, trPos, trRooms, trStart, trView, updTrCount, updateVis, useDoorImage, viewPose, vr, vrEnter, vrExit, vrRotate, vrSetup, vrStep, vrTeleport, walkHUD, walkLook, walkMove, walkState, walkStep, wrapBuilding };
+export { ACS_APPLY_CONTRACT, ACS_APPLY_MIN_KEPT, floorLabel, ACS_LAST_APPLY, acsApplyBuilding, acsApplyFirstFrame, acsApplyTicket, _acsErrorSite, _acsStackHead, _acsZonesAsked, ACS_CODE_HINT, ACS_DIAG_KEYS, ACS_ERR_HINT, ACS_FAIL, ACS_LAST_CALL, ACS_LAST_FAILURE, ACS_NET, ACS_TRANSPORT_CLASSES, COLOR_SWATCH, EXAMPLE, MEAS_MAT, SRV_OK, TOOL, VIEWS, _acsBuildSha, _acsFin, _acsPixelProbe, _acsRendererName, acsFail, acsGenerateFromServer, addMeasurePoint, apiURL, applyAllBtn, applyDoorTex, applyFinish, applySunStudy, applyWalkCamera, arRestore, arScale, bounds, buildFloors, buildLayers, buildLocal, camWorld, camera, canvasToBlob, checkServer, clearMeasure, decorateRoom, dl, doorMeshes, doorTexture, drawTracer, drop, dxfToBuilding, ensureGround, esc, fileToImage, floorSel, floorsFound, flsInfoCard, fly, flyStep, flyTo, fmt, ground, handleImport, headLamp, infoEl, infoQuickColors, isolateTemplate, keys, last, last2, lastBuilding, openedBuilding, loadPdfJs, markView, measure, mepInfoCard, meshesOfRoom, mode, model, mouse, offerTracer, openTracer, orbit, pdfFirstPage, pdfPagesToBlobs, pdfText, photoApplied, pickedType, planToLLM, player, ray, real, registry, restoreProject, roomOfTag, setMeasureHUD, setMode, setModel, setSun, showApprovedModel, shownDesign, approvedModelState, setTool, showCoverage, showReport, showTab, srvPill, srvURL, startWalk, stopWalk, structInfoCard, sunAngles, sunStudy, tagOf, texRepeatEl, texTargetEl, tourStep, tourT, trCanvas, trCtx, trImg, trPos, trRooms, trStart, trView, updTrCount, updateVis, useDoorImage, viewPose, vr, vrEnter, vrExit, vrRotate, vrSetup, vrStep, vrTeleport, walkHUD, walkLook, walkMove, walkState, walkStep, wrapBuilding };

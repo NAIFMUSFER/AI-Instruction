@@ -79,6 +79,8 @@ MAT = {
     "paint_car":  (0.18, 0.31, 0.48, 1.0, 0.30, 0.35),
     "leaf":       (0.22, 0.55, 0.28, 1.0, 0.00, 0.80),
     "concrete_m": (0.62, 0.62, 0.64, 1.0, 0.00, 0.85),
+    "neutral":    (0.66, 0.67, 0.68, 1.0, 0.00, 0.70),   # a piece of no known kind
+    "sanitary":   (0.93, 0.93, 0.92, 1.0, 0.00, 0.25),   # glazed ware
     # ---- الموقع خارج المبنى: ماء المسبح وجداره وعشب وسطح خشبي ورصف ----
     "water":      (0.06, 0.36, 0.64, 1.0, 0.00, 0.08),
     "pool_wall":  (0.88, 0.89, 0.87, 1.0, 0.00, 0.60),
@@ -955,14 +957,8 @@ def build_docks(bld, room, fkey, base_y):
 # عامّ لكل أنواع المباني (سكني/فندقي/عيادة/مكتب/مستودع) وغير مشروط بالصناعي.
 # أي kind غير معروف يُبنى بصندوق بأبعاده واسمه (لا يُسقَط)، ويُسجَّل في تقرير التغطية.
 # ---------------------------------------------------------------------------
-from acs_object_library import (  # noqa: E402  one table for the API and the compiler
-    OBJ_LIB, OBJ_AR, _AR_OBJ_KEYS, _EN_OBJ_KEYS, _AL_RANGE, _obj_word_in, obj_kind)
-
-OBJ_MAT = {"person": "skin", "robot": "robot", "car": "paint_car", "truck": "paint_car",
-           "forklift": "guard", "tree": "leaf", "palm": "leaf", "plant": "leaf",
-           "column": "concrete_m", "stairs": "concrete_m", "elevator": "frame",
-           "railing": "frame", "shelfobj": "deck", "pallet": "pallet", "panel": "tv",
-           "sofa": "furn_soft", "bed": "furn_soft", "chair": "furn", "table": "furn", "box": "furn"}
+from acs_object_library import (  # noqa: E402  one table for the API, the compiler and the page
+    OBJ_LIB, STALL_PAINT, obj_kind, obj_material, ramp_climb, stall_lines)
 
 
 def build_object(bld, o, kind, cx, cz, base_y, fkey, room, idx):
@@ -972,8 +968,8 @@ def build_object(bld, o, kind, cx, cz, base_y, fkey, room, idx):
     w = float(o.get("w") or dfl[0]); d = float(o.get("d") or dfl[1])
     h = float(o.get("h") or dfl[2]); shape = dfl[3]
     col = o.get("color")
-    tag = "OBJ|%s|%s|%s%d" % (fkey, room, (o.get("name") or kind), idx)
-    Mbase = OBJ_MAT.get(shape, "furn")
+    tag = "OBJ|%s|%s|%s%d" % (fkey, room, (o.get("name") or kind or "box"), idx)
+    material = obj_material(o, kind)
 
     rot = math.radians(float(o.get("rot") or 0.0))
     def B(dx, dy, dz, ex, ey, ez, mat, c=None):
@@ -1075,10 +1071,21 @@ def build_object(bld, o, kind, cx, cz, base_y, fkey, room, idx):
     elif shape == "pallet":
         B(0, h*0.5, 0, w, h, d, "pallet")
     elif shape == "panel":
-        hy = float(o["height"]) if o.get("height") is not None else (0.01 if kind == "rug" else 1.35)
-        B(0, hy, 0, w, h, max(d, 0.04), Mbase)
-    else:  # مجهول → صندوق بأبعاده
-        B(0, h*0.5, 0, w, h, d, o.get("mat") or Mbase)
+        hy = float(o["height"]) if o.get("height") is not None else 1.35
+        B(0, hy, 0, w, h, max(d, 0.04), material)
+    elif shape == "mat":                              # a carpet or a prayer row lies on its floor
+        B(0, float(o["height"]) if o.get("height") is not None else h*0.5, 0, w, h, d, material)
+    elif shape == "stall":                            # paint on the floor, never a block a car would stand on
+        for x, z, ex, ez in stall_lines(w, d, o.get("bays")):
+            B(x, 0.01, z, ex, 0.02, ez, "paint_zone", col or STALL_PAINT)
+    elif shape == "ramp":                             # its top climbs the way the design says, else a mark on the floor
+        foot, rise, way = ramp_climb(o, h, base_y)
+        if way:
+            bld.add_wedge([cx - w/2, cz - d/2, w, d], foot, foot, foot + rise, way, tinted(material, col), tag)
+        else:
+            bld.add_box(cx, foot + rise/2, cz, w, rise, d, tinted(material, col), tag)
+    else:  # مجهول → صندوق محايد بأبعاده
+        B(0, h*0.5, 0, w, h, d, material)
 
 def build_objects(bld, room, fkey, base_y, acc=None):
     """يبني كل عناصر الغرفة مع التكرار (count/pitch/dir). لا يُسقَط أي عنصر:
@@ -1105,7 +1112,7 @@ def build_objects(bld, room, fkey, base_y, acc=None):
             context = getattr(bld, '_object_context', None)
             track_source = context is not None and isinstance(o.get('id'), str) and o['id'].strip()
             before = len(bld.parts) if track_source else None
-            build_object(bld, o, kind or "box", rx+ox, rz+oz,
+            build_object(bld, o, kind, rx+ox, rz+oz,
                          base_y+float(o.get("y") or 0), fkey, nm, i*1000+k)
             # Assign from the canonical call context, never infer from a mesh
             # name or position. All emitted components share one source tuple.
@@ -1497,7 +1504,7 @@ def build_room(bld, room, fkey, base_y, defaults):
     for k, fu in enumerate(room.get("furniture", [])):
         fx = x + fu["x"]; fz = z + fu["z"]
         fw = fu.get("w", 0.8); fd = fu.get("d", 0.8); fh = fu.get("h", 0.8)
-        mat = fu.get("mat", "furn")
+        mat = obj_material(fu, obj_kind(fu))
         bld.add_box(fx, base_y + fh/2.0, fz, fw, fh, fd, mat,
                     "FURN|%s|%s|%s%d" % (fkey, name, fu.get("name", "obj"), k))
 
@@ -1600,8 +1607,11 @@ SITE_OMISSION_AR = {
     "NO_PLOT_SIZE": "عناصر الموقع %s لم تُرسم في المجسّم لعدم توفّر أبعاد صالحة للأرض.",
 }
 SITE_KIND_AR = {"pool": "مسبح", "green": "مساحة خضراء", "deck": "سطح خارجي", "paving": "ممر أو رصف",
-                "gate": "بوابة", "ramp": "منحدر", "steps": "درج"}
+                "gate": "بوابة", "ramp": "منحدر", "steps": "درج", "area": "منطقة في الموقع"}
 SITE_ACCESS_MAT = "concrete_m"   # a ramp's and steps' solid (the gate markers' concrete)
+
+
+AREA_LINE_T_M, AREA_LINE_H_M = 0.12, 0.05   # the line round a named place drawn as its outline only
 
 
 def site_report_extras(report):
@@ -1690,6 +1700,13 @@ def build_site_features(bld, defaults):
             water = ground - POOL_WATER_DROP_M
             _site_box(bld, x + w / 2.0, (bottom + water) / 2.0, z + d / 2.0, w - 2 * t, water - bottom, d - 2 * t,
                       "water", name + "|water", source)
+            continue
+        if f["kind"] == SITE.OUTLINE:
+            # A place whose form ACS does not know: a line on the ground round it, over whatever lies there.
+            t, h = min(AREA_LINE_T_M, w / 2.0, d / 2.0), AREA_LINE_H_M
+            for k, (u, v, a, b) in enumerate(((x, z, w, t), (x, z + d - t, w, t), (x, z + t, t, d - 2 * t), (x + w - t, z + t, t, d - 2 * t))):
+                if b > 1e-6:
+                    _site_box(bld, u + a / 2.0, ground + h / 2.0, v + b / 2.0, a, h, b, SITE_ACCESS_MAT, "%s|%d" % (name, k), source)
             continue
         mat, height = SITE_SURFACES[f["kind"]]
         # A landing or path stated at a level above the ground (the clinic's landings

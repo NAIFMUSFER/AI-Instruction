@@ -1,5 +1,7 @@
 """Synthetic café. Real SQLite revisions, review and draft/approval boundaries."""
+import base64
 import copy
+import json
 import tempfile
 import unittest
 import sys
@@ -13,7 +15,7 @@ from acs_plan_store_port import SQLitePlanStoreAdapter
 import acs_workspace_service as service
 from acs_plan_review import PlanError
 from acs_plan_bridge import admit_bound_chat_edit_candidate
-from acs_edit_preview import draft_model
+from acs_edit_preview import draft_file, draft_model
 from test_connected_workspace import ACTOR, JOB, PROJECT, command, model
 
 
@@ -90,6 +92,47 @@ class CafeEdit(unittest.TestCase):
         result = service.artifact(self.store,PROJECT,ACTOR,dict(action='artifact',format='gltf',revision_id=rev.id))
         self.assertTrue(result['data_base64'])
         self.assertEqual(self.base.model['floors']['ground']['rooms'][0]['objects'],[])
+
+    def test_a_draft_is_drawn_as_its_approval_will_be(self):
+        """One builder for both: approving a design changes its standing, never its picture."""
+        rev, _ = self.change(furnish)
+        shown = draft_model(self.store, PROJECT, ACTOR, rev.id)
+        draft = shown["gltf"]
+        self.assertEqual(draft["extras"], {"acs_plan_draft": {"revision_id": rev.id, "model_hash": rev.model_hash}},
+                         "a draft's own marker, never an approval's")
+        self.assertNotIn("receipt", shown)
+        execute_persisted_plan_command(self.store, PROJECT, dict(action='approve', expected_head=rev.id,
+            confirmed=True, acknowledge_concept_only=True), actor_id=ACTOR, verifier=service.existing_geometry_verifier)
+        raw = service.artifact(self.store, PROJECT, ACTOR, dict(action='artifact', format='gltf', revision_id=rev.id))
+        approved = json.loads(base64.b64decode(raw["data_base64"]))
+        self.assertIn("acs_plan_baseline", approved.pop("extras"))
+        draft.pop("extras")
+        self.assertEqual(draft, approved)
+
+    def test_a_drafts_file_holds_its_stairs_and_the_ways_the_room_beside_records(self):
+        class Saved:
+            id, model_hash = "r1", "h1"
+            model = json.loads((Path(__file__).parent / "fixtures/viewer/office_basement.json").read_text(encoding="utf-8"))
+        before = copy.deepcopy(Saved.model)
+        file = draft_file(Saved)
+        nodes = file["nodes"]
+        self.assertEqual(Saved.model, before, "the saved plan is read, never written")
+        rooms = {n["extras"]["acs_stair_room"]["room_id"] for n in nodes if "acs_stair_room" in (n.get("extras") or {})}
+        self.assertEqual(rooms, {"b_stair", "g_stair"}, "its stairs, from the basement up")
+        def boxes(kind, level):
+            for node in nodes:
+                if node["name"].startswith(f"{kind}|F{level}|"):
+                    spot = file["accessors"][file["meshes"][node["mesh"]]["primitives"][0]["attributes"]["POSITION"]]
+                    yield node["name"], spot["min"], spot["max"]
+        walls = list(boxes("WALL", -1))
+        height = min(low[1] for _, low, _ in walls) + 1
+        def closed(x, z):
+            return [name for name, low, high in walls if low[0] < x < high[0] and low[1] < height < high[1] and low[2] - .15 < z < high[2] + .15]
+        # the basement stair's own list has no door: the corridor beside it holds the one between them
+        self.assertEqual(closed(18.4 + 1.2, 7.8), [], "the way out of the stair is open")
+        self.assertTrue(closed(18.4 + 3.4, 7.8), "beside it the wall stands")
+        Saved.model = {"levels": "not a plan"}
+        self.assertIsNone(draft_file(Saved), "the page then draws the plan itself")
 
     def test_missing_items_not_replaced_by_original(self):
         def empty(b):

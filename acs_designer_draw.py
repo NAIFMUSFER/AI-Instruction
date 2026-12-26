@@ -49,7 +49,7 @@ import acs_roof as ROOF  # noqa: E402
 import acs_storey_geometry as SG  # noqa: E402
 from acs_core_align import core_kind, joined  # noqa: E402
 from acs_geometry_contract import parapet_spans  # noqa: E402
-from acs_site_features import access_layout, car_stalls, drawn_stalls, ground_level, site_features, stalls_said, street_sides, street_width, surface_kind  # noqa: E402
+from acs_site_features import access_layout, car_stalls, drawn_stalls, ground_level, site_features, stalls_said, street_sides, street_width, surface_kind, OUTLINE  # noqa: E402
 from acs_storey_names import number_from_street, storey_name, street_index  # noqa: E402
 
 VERSION = 2
@@ -1686,7 +1686,7 @@ def _feature_style(feature):
     (acs_site_features), so a pool named by its role is water here as in the approved 3D."""
     kind = _feature_kind(feature)
     word = next((word for word in SITE_STYLE if word in kind), None) or surface_kind(feature)
-    return SITE_STYLE.get(word, SITE_STYLE["paving"] if word else ("#efece4", "paving", 0.02))
+    return SITE_STYLE.get(word, ("#efece4", "paving", 0.02) if word == OUTLINE else SITE_STYLE["paving"])
 
 
 def _boundary_gate(feature):

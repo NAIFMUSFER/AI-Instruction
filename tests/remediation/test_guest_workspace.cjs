@@ -28,7 +28,9 @@ function assertDefaultRoof(model,stage){
  const top=[...occupied].sort((a,b)=>elevation(b)-elevation(a)||b.index-a.index)[0];
  // What is open to the sky has no roof over it: the deck follows every other rectangle.
  const sourceRooms=model.floors[top.template].rooms.filter(room=>room.open_to_sky!==true&&!SKY.has(room.role));
- assert.equal(rooms.length,sourceRooms.length,stage+': deck follows every top-floor rectangle under a roof');
+ // A room inside a larger one (a warehouse's zones in their hall) is under that one's deck (acs_roof._one_deck).
+ const under=(a,b)=>[0,1].every(i=>a[i]>=b[i]-.151&&a[i]+a[i+2]<=b[i]+b[i+2]+.151);
+ for(const source of sourceRooms)assert.equal(rooms.filter(room=>under(source.rect,room.rect)).length,1,stage+': one deck over '+source.id);
  for(const room of rooms){
   assert.equal(room.auto,true);assert.equal(room.role,'roof_deck');assert.equal(room.wall_h,.9);
   assert.equal(room.roof_provenance?.source,'system_default');
