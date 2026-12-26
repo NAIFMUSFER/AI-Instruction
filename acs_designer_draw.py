@@ -46,6 +46,7 @@ import acs_geometry_contract as GC  # noqa: E402  (beside this file: the sandbox
 import acs_report_facts as RF  # noqa: E402
 import acs_roof as ROOF  # noqa: E402
 import acs_storey_geometry as SG  # noqa: E402
+from acs_core_align import joined  # noqa: E402
 from acs_geometry_contract import parapet_spans  # noqa: E402
 from acs_site_features import access_layout, car_stalls, drawn_stalls, ground_level, site_features, stalls_said, street_sides, street_width, surface_kind  # noqa: E402
 from acs_storey_names import storey_name, street_index  # noqa: E402
@@ -666,16 +667,15 @@ class Design:
 
     # ── stairs ──
     def stairs(self, level):
-        """The stair rooms of a level that climb to the next, with their layout."""
+        """The stair rooms of a level that climb to the next (acs_core_align.joined), with their layout."""
         upper = self.above(level)
         if upper is None:
             return []
-        out, above = [], [r for r in self.floor(upper).rooms if GC.stair_room(r)]
+        out = []
         for r in self.floor(level).rooms:
             if not GC.stair_room(r):
                 continue
-            core = r.get("core_id")
-            if any((core and o.get("core_id") == core) or _overlap(r["rect"], o["rect"]) > 0.5 for o in above):
+            if upper["template"] in joined(self.b, level["template"], r):
                 rise = self.rise(level)
                 risers = RF.drawn_risers(self.b, r, rise, self.floor(level).clear.get(id(r)))
                 out.append((r, stair_layout(self, r, rise, risers)))
@@ -1417,8 +1417,9 @@ def stair_words(design, level, floor):
     if lower:
         under = max(lower, key=lambda l: l["index"])
         for room, layout in design.stairs(under):
+            mate = joined(design.b, under["template"], room).get(level["template"])
             for r in floor.rooms:
-                if id(r) not in out and GC.stair_room(r) and _overlap(r["rect"], room["rect"]) > 0.5:
+                if mate and r.get("id") == mate.get("id") and id(r) not in out:
                     out[id(r)] = (layout, "نزول")
     return out
 

@@ -697,6 +697,7 @@ def lift_shafts(model: dict, rooms_of=None) -> dict:
     caps the shaft; the roof still covers its top (final audit 524, A-1). The plate runs on
     under the shaft's walls. ``rooms_of(level)`` leaves out the rooms whose lift is opened
     another way (acs_arch: a lift object)."""
+    from acs_core_align import same_place      # a lift the review passed as one shaft is opened as one
     half = plate_outset(model)
     floors = model.get("floors") or {}
     rooms_of = rooms_of or (lambda level: (floors.get(level.get("template")) or {}).get("rooms") or [])
@@ -706,7 +707,7 @@ def lift_shafts(model: dict, rooms_of=None) -> dict:
     out = {}
     for lower, level in zip(order, order[1:]):
         for room, rect in lifts[id(level)]:
-            if any(all(abs(a - b) <= 0.05 for a, b in zip(rect, low)) for _, low in lifts[id(lower)]):
+            if any(same_place(rect, low) for _, low in lifts[id(lower)]):
                 x, z, w, d = rect
                 inside = (x + half, z + half, w - 2 * half, d - 2 * half) if min(w, d) > 2 * half else rect
                 out.setdefault(id(level), []).append((room, tuple(round(v, 6) for v in inside)))

@@ -923,20 +923,21 @@ def _main_width(level, room, item, served, words):
             "message": _ended(message, "STAIR_MAIN_WIDTH")}
 
 
-def _discontinuous(drawn, building):
+def _discontinuous(drawn, cores, building):
     """STAIR_FLIGHT_DISCONTINUOUS findings (FB-12, D1-30): two storeys one stair joins
     (acs_plan_drafting.stair_room_links) whose floor landings ACS draws at different
     ends of the stair room, or with the flights turned, so the flight that leaves one
     storey does not arrive on the other's floor landing. The finding names the
     storey whose end the core's other storeys do not share (the upper one on a tie),
-    the one a door move mends (acs_residential_generation._stair_landing_moves)."""
+    the one a door move mends (acs_residential_generation._stair_landing_moves). ``cores``:
+    acs_core_align.core_ids of the building."""
     from collections import Counter
     runs = {}
     for level, room, item, _ in drawn:
         if item is None or not isinstance(room, dict) or item.get("role") == "none":
             continue
-        core = room.get("core_id") or tuple(_rect(room) or ())
-        runs.setdefault(core, []).append((level, room, item))
+        ref = (level.get("template"), room.get("id"))
+        runs.setdefault(cores.get(ref) or ref, []).append((level, room, item))
     out, seen = [], set()
     for entries in runs.values():
         way = lambda it: (bool(it["frame"]["along_x"]), it["frame"]["end"])
@@ -1051,6 +1052,8 @@ def stair_review(building, transcription=False):
         drawn = drawn_room_stairs(building)
     except Exception:
         return [], stair_advisories(building)
+    from acs_core_align import core_ids
+    cores = core_ids(building)
     kind = "dwelling" if STD.residential_type((building.get("meta") or {}).get("type", "residential")) else "general"
     code = STD.STAIR[kind]
     rmax, tmin = code["riser_max_m"]["value"], code["tread_min_m"]["value"]
@@ -1063,7 +1066,7 @@ def stair_review(building, transcription=False):
         if not isinstance(room, dict):
             continue
         ref = [level.get("template"), room.get("id")]
-        core = room.get("core_id") or tuple(_rect(room) or ref)   # one core on several storeys: once
+        core = cores.get(tuple(ref)) or tuple(ref)   # one core on several storeys: once
         words = _room_words(room, level, building)
         if item is None:
             if core not in sized:
@@ -1132,10 +1135,10 @@ def stair_review(building, transcription=False):
                                         % (str(lift.get("name") or lift.get("id")).strip()[:40], words, onto))
                 blocking.append(found)
                 break
-    blocking += _discontinuous(drawn, building)
+    blocking += _discontinuous(drawn, cores, building)
     # The room notes of a core already found short are that finding's words.
     skip = [[lv.get("template"), r.get("id")] for lv, r, _, _ in drawn
-            if isinstance(r, dict) and (r.get("core_id") or tuple(_rect(r) or ())) in sized]
+            if isinstance(r, dict) and (cores.get((lv.get("template"), r.get("id"))) or (lv.get("template"), r.get("id"))) in sized]
     notes = unjoined + stair_advisories(building, skip=skip)
     later = _later_rule()
     if told_only:

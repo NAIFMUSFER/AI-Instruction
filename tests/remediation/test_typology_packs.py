@@ -683,7 +683,9 @@ class RemainingChecks(unittest.TestCase):
             rooms(b, 'typical')[rid]['role'] = 'storage'
         self.assertIn('CORE_STAIRS_MISSING', codes(OFFICE, b, F.OPTIONS['office'])[0])
         b = no_doors(F.office())
-        rooms(b, 'typical')['stairs_b']['core_id'] = 'core_x'
+        rooms(b, 'typical')['stairs_b']['core_id'] = 'core_x'       # over its place: the hidden id takes no stair away
+        self.assertNotIn('CORE_MISSING_ON_STOREY', codes(OFFICE, b, F.OPTIONS['office'])[0])
+        rooms(b, 'typical')['stairs_b']['role'] = 'storage'
         self.assertIn('CORE_MISSING_ON_STOREY', codes(OFFICE, b, F.OPTIONS['office'])[0])
         # Review 85: two storeys that reuse one template are two storeys.
         b = no_doors(F.office())

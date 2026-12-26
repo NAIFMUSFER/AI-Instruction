@@ -6,7 +6,8 @@ footprint on every storey. The review blocks a plan whose cores do not stack
 nothing repaired it for free.
 
 This module alone says what a core is (``core_kind``), which rooms are one core on
-several storeys (``cores``) and when two rooms are one place (``same_place``).
+several storeys (``cores``) and when two rooms are one place (``same_place``). The review,
+the sheets, the 3D, the files and the report read it (``joined``, ``core_ids``).
 
 ``align_cores`` moves the upper room onto the rectangle its core has on the lowest
 storey that draws it, when nothing stops it:
@@ -144,31 +145,75 @@ def _key(rid):
 
 def cores(model):
     """Every stair, lift and shaft, the lowest storey first: {template, room, kind, core}. ``core`` is
-    one word for one shaft on every storey: the core id written on the room or, where none is written
-    (or one storey writes it twice), that of the same kind standing in the same place on another
-    storey, then of the same id but for its storey's letters. Read only."""
+    one word for one shaft on every storey. Its place says it first, as a person reads the plan: rooms
+    of one kind in the same place on different storeys are one, whatever ids are written on them (two
+    stairs one over the other with two hidden ids were «not joined», and the customer was asked to draw
+    what he had drawn, 26 Dec 2026). Then the core id written on the rooms, then the same id but for its
+    storey's letters where one of the two states no core id, then a room mostly over the other: these
+    are one shaft drawn off its place. No storey holds two rooms of one core. Read only."""
     rows = [{'template': template, 'room': room, 'kind': kind, 'core': None}
             for template, _, _ in _storeys(model) for room in _rooms(model, template)
             for kind in [core_kind(room)] if kind and _rect(room)]
-    written = [str(row['room'].get('core_id') or '').strip() for row in rows]
-    seen = [(row['template'], row['kind'], core) for row, core in zip(rows, written)]
+    seen = [(row['template'], row['kind'], str(row['room'].get('core_id') or '').strip()) for row in rows]
     twice = {(kind, core) for template, kind, core in seen if seen.count((template, kind, core)) > 1}
-    for row, core in zip(rows, written):
-        row['core'] = core if core and (row['kind'], core) not in twice else None
-    for row in rows:
-        if row['core']:
-            continue
-        own, rid = _rect(row['room']), _key(row['room'].get('id'))
-        others = [o for o in rows if o['core'] and o['kind'] == row['kind']
-                  and not any(r['core'] == o['core'] and r['kind'] == o['kind'] and r['template'] == row['template'] for r in rows)]
-        row['core'] = next((o['core'] for o in others if same_place(_rect(o['room']), own)),
-                           next((o['core'] for o in others if _key(o['room'].get('id')) == rid), None))
-        if row['core'] is None:
-            taken, count = {r['core'] for r in rows} | set(written), 1
-            while 'core_%s_%d' % (row['kind'], count) in taken:
+
+    def own(row):
+        """The core id written on a room, or '' where one storey writes it on two."""
+        core = str(row['room'].get('core_id') or '').strip()
+        return '' if (row['kind'], core) in twice else core
+
+    def shared(read, a, b):
+        return {read(r) for r in a} & {read(r) for r in b} - {''}
+
+    def over(a, b):
+        return any(_overlap(p, q) > min(p[2] * p[3], q[2] * q[3]) / 2
+                   for p in (_rect(r['room']) for r in a) for q in (_rect(r['room']) for r in b))
+    key = lambda row: _key(row['room'].get('id'))
+    groups = [[row] for row in rows]
+    for one in (lambda a, b: any(same_place(_rect(p['room']), _rect(q['room'])) for p in a for q in b),
+                lambda a, b: shared(own, a, b),
+                lambda a, b: shared(key, a, b) and not (any(map(own, a)) and any(map(own, b))),
+                over):
+        kept = []
+        for group in groups:
+            mate = next((k for k in kept if k[0]['kind'] == group[0]['kind'] and one(k, group)
+                         and not {r['template'] for r in k} & {r['template'] for r in group}), None)
+            kept.append(group) if mate is None else mate.extend(group)
+        groups = kept
+    taken = {core for _, _, core in seen}
+    used = set()
+    for group in groups:
+        kind = group[0]['kind']
+        core = next((c for c in map(own, group) if c and (kind, c) not in used), None)
+        if core is None:
+            count = 1
+            while 'core_%s_%d' % (kind, count) in taken:
                 count += 1
-            row['core'] = 'core_%s_%d' % (row['kind'], count)
+            core = 'core_%s_%d' % (kind, count)
+            taken.add(core)
+        used.add((kind, core))
+        for row in group:
+            row['core'] = core
     return rows
+
+
+def joined(model, template, room):
+    """{template: room} of the storeys that hold the stair or lift ``room`` of ``template``, its own
+    included: what the sheets, the 3D and the report join between storeys is what the review passed as
+    joined. They matched equal ids, or a place within a centimetre, and a stair approved a few
+    centimetres apart was drawn on two storeys as two stairs that lead nowhere (26 Dec 2026)."""
+    found = cores(model)
+    own = next((r for r in found if r['room'] is room), None) or next(
+        (r for r in found if r['template'] == template and r['room'].get('id') == room.get('id')), None)
+    return {template: room} | ({} if own is None else {
+        r['template']: r['room'] for r in found
+        if (r['kind'], r['core']) == (own['kind'], own['core']) and r['template'] != template})
+
+
+def core_ids(model):
+    """{(template, room id): (kind, core)} of every stair, lift and shaft: who counts them, or tells
+    one note for one shaft, counts it once."""
+    return {(row['template'], row['room'].get('id')): (row['kind'], row['core']) for row in cores(model)}
 
 
 def tie_cores(model, skip=()):

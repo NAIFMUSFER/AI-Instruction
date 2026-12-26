@@ -2014,9 +2014,11 @@ still passes untouched. What was added:
    sit in a component no entrance reaches. **If no entrance can be identified at
    all, the building has no way in and is told so once** (`NO_EXTERIOR_DOOR`),
    naming a room and an outside wall that can take the entrance, or the walled
-   open space that needs a gate.
+   open space or garage that needs a gate, or the street door that is too narrow,
+   or asking which storey meets the street.
 7. A door on an upper storey that opens onto a fall: no balcony behind it, no roof at
-   least 0.6 m deep below it, or a court, light well, atrium or void of its own storey.
+   least 0.6 m deep below it, or an atrium, void or double height of its own storey. A
+   court or light well upstairs is judged by what lies under it: over a roof it is a floor.
    It blocks approval in every building (`PLOT_UPPER_EXTERIOR_DOOR`). A ground-storey
    door facing an undrawn gap is still not reported as a fault, and is not counted as
    an entrance.
@@ -2081,6 +2083,18 @@ behind and below it, so an undrawn aisle on the ground storey does not set it of
 - A door or window size that is not a number is asked for (`OPENING_INCOMPLETE`). A
   missing window sill is an advisory that states the drawings' 0.9 m as an assumption.
 - In a plan with no doors at all, each room is told twice.
+- A house on a slope, whose street storey has no door outside while the storey above has
+  one in a room visitors enter, is asked which storey meets the street. No door of that
+  upper storey is called a fall until it is answered.
+- A building's one wall height counts a room of the storey below as rising past the
+  floor above only from half a storey up, and never a room at least half under that floor.
+- Stairs or lifts of one kind within 0.10 m of each other on two storeys are one, whatever
+  hidden ids are written. Mostly over each other but further off, they are told as off
+  their place.
+- A new plan counted from its basement is numbered again from the street; the heights it
+  states are kept as written. A saved plan keeps its numbers.
+- A version approved before these rules stays approved. A new edit of a plan with an upper
+  door onto a fall, or with no way in, is refused until it is corrected or repaired free.
 - The floor area for one person in a production hall (9.3 m²) and the depth behind a
   dock (16 m) are working figures, to be confirmed by a licensed engineer.
 

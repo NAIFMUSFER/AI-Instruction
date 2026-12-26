@@ -853,27 +853,20 @@ def _elevations(model: dict) -> list:
     return sorted(out, key=lambda row: (row[0], row[1].get("index", 0)))
 
 
-def _same_core(room: dict, other) -> bool:
-    if not isinstance(other, dict) or not stair_room(other):
-        return False
-    if room.get("core_id") and other.get("core_id"):
-        return other.get("core_id") == room.get("core_id")
-    a, b = room.get("rect"), other.get("rect")
-    return (isinstance(b, list) and len(b) == 4 and all(_num(v) for v in b)
-            and all(abs(float(p) - float(q)) <= 0.01 for p, q in zip(a, b)))
-
-
 def stair_room_links(model: dict, level: dict, room: dict) -> dict:
     """The floors a stair room serves from ``level``: the adjacent levels (by
-    elevation) whose plan holds the same stair core. Elevations are each room's
-    own finished floor (split levels included)."""
+    elevation) whose plan holds the same stair core, as the review joins them
+    (acs_core_align.joined). Elevations are each room's own finished floor (split
+    levels included)."""
+    from acs_core_align import joined
     from acs_geometry_contract import room_floor_offset
+    mates = joined(model, level.get("template"), room)
     fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
     # A roof level without this core is passed over: a lower roof (acs_roof, launch
     # test W-4) between two floors of a building never cuts its stairs.
     rows = [(e, lv) for e, lv in _elevations(model)
             if lv is level or lv.get("kind") != "roof"
-            or any(_same_core(room, r) for r in (model["floors"].get(lv.get("template")) or {}).get("rooms") or [])]
+            or lv.get("template") in mates]
     position = next((i for i, (_, lv) in enumerate(rows) if lv is level or lv.get("index") == level.get("index")), None)
     out = {"above": None, "below": None}
     if position is None:
@@ -884,8 +877,7 @@ def stair_room_links(model: dict, level: dict, room: dict) -> dict:
         if not 0 <= k < len(rows):
             continue
         elevation, other = rows[k]
-        floor = model["floors"].get(other.get("template")) or {}
-        mate = next((r for r in floor.get("rooms") or [] if _same_core(room, r)), None)
+        mate = mates.get(other.get("template"))
         if mate is not None:
             floor_at = elevation + room_floor_offset(mate, elevation, fh)[0]
             out[key] = {"level_index": other.get("index"), "room_id": mate.get("id"),
@@ -1355,6 +1347,7 @@ def _roof_arrivals(model: dict, level: dict, rooms: list, drawn: list, half: flo
     """Stairs of the floor below that arrive on this roof (roof levels only)."""
     if level.get("kind") != "roof":
         return [], []
+    from acs_core_align import joined
     from acs_geometry_contract import room_floor_offset
     # The floor below is the storey under this roof (another roof in between, a lower
     # roof of acs_roof, is not a floor stairs rise from).
@@ -1375,7 +1368,7 @@ def _roof_arrivals(model: dict, level: dict, rooms: list, drawn: list, half: flo
         rect = room.get("rect")
         if not (isinstance(rect, list) and len(rect) == 4 and all(_num(v) for v in rect)):
             continue
-        if any(_same_core(room, other) for other in rooms):
+        if level.get("template") in joined(model, below.get("template"), room):
             continue  # the roof's own stair room is drawn as every other floor's
         x, z, w, d = rect
         if decks and not any(min(x + w, a[0] + a[2]) - max(x, a[0]) > TOL and min(z + d, a[1] + a[3]) - max(z, a[1]) > TOL
