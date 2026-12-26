@@ -4149,11 +4149,12 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
         # job: whatever remains is a blocking finding in the review.
         extra=[i for i in every if review_only(i) and tuple(i['room_ref']) not in by_edges]
         if plot is not None:
-            # An upper door the free split below takes away is nobody's to correct for money.
+            # An upper door the free split below takes away is nobody's to correct for money, and
+            # one the review asks the customer about (is this storey on a street?) is his to settle.
             split=copy.deepcopy(building); _void_doors(split,plot,dwelling,brief=brief)
             left={i['message'] for i in P.fall_findings(split,brief)}
             falls={i['message'] for i in P.fall_findings(building,brief)}-left
-            extra+=[i for i in P.opening_findings(building,plot,brief) if i['message'] not in falls]
+            extra+=[i for i in P.opening_findings(building,plot,brief) if i['message'] not in falls and not i.get('asks')]
         affected={i['room_ref'][0] for i in findings+extra if i.get('room_ref')}
         if any(not i.get('room_ref') for i in findings):
             affected=set()  # Legacy findings may span any template.

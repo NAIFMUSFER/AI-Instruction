@@ -1554,36 +1554,52 @@ def upper_doors(building):
     return out
 
 
+# A door of the same room this near the place of the street storey's own entrance is that entrance drawn again.
+SAME_DOOR_M = .5
+
+
 def _upper_voids(building, brief=None):
     """[(an upper_doors row, the storeys it is a fall on, those where it leads out to a street, the one whose
     customer is asked or None)] of the upper doors over nothing.
 
     A house on a slope has a street at two of its storeys. Where the plan or the customer says that a storey meets
     one (acs_residential_access.street_above), a door of its halls is an entrance. Where nobody says so, the
-    door of an entrance hall is still never taken away: the review asks about the lowest of its storeys. Only
-    the street storey's own entrance, repeated with its room upstairs, is no second one: nobody drew it there."""
-    from acs_residential_access import PASSAGE_MIN_M, entrance_hall, portals, street_above, street_door_above, street_hall
+    door of the entrance hall of the building or of a house (own_entrance) is still never taken away on the first
+    storey above the street, the one an upper street can meet: the review asks. Higher up, in a flat's own hall, and
+    where the street storey's own entrance is drawn again with its room it is a door nobody meant, which goes for
+    free as before."""
+    from acs_residential_access import (PASSAGE_MIN_M, entrance_hall, outside_doors, own_entrance, portals, street_above,
+                                        street_door_above, street_hall)
+    from acs_storey_names import _plain
     rows = [row for row in upper_doors(building) if row[3]]
     if not rows:
         return []
     asked = (street_door_above(building) or [None])[0]
-    below = {(r.get('id'), *map(float, r['rect']), d.get('edge'), d.get('offset'))
-             for t in street_templates(building) for r in _rooms(building, t) for d in r.get('doors') or [] if isinstance(d, dict)}
+    levels = _from_street(building)
+    first = _index(levels[1]) if len(levels) > 1 else None
+    street_rooms = [r for t in street_templates(building) for r in _rooms(building, t)]
+    below = [(r, d.get('edge'), _center(r, d)) for r in street_rooms for d in outside_doors(r, street_rooms)]
 
     def way(row, hall):
         (room, _, well), door = row[5], row[2]
         return well is None and hall(room) and any(
             hi - lo >= PASSAGE_MIN_M - EPS for lo, hi in portals({'rect': room['rect'], 'doors': [door]}, door['edge']))
 
+    def called(room):
+        return {room.get('id'), re.sub(r'(?:ال)?(?:دور|طابق)\s+\S+', '', _plain(room.get('name'))).strip()} - {None, ''}
+
     def repeated(row):
-        return (row[1].get('id'), *map(float, row[1]['rect']), row[2].get('edge'), row[2].get('offset')) in below
+        at = _center(row[1], row[2])
+        return any(edge == row[2].get('edge') and at and there and math.dist(at, there) <= SAME_DOOR_M
+                   and called(room) & called(row[1]) for room, edge, there in below)
     halls = {min(row[3]) for row in rows if way(row, entrance_hall if repeated(row) else street_hall)}
     met = street_above(building, halls, brief)
     out = []
     for row in rows:
         street = [i for i in row[3] if i in met and way(row, entrance_hall if repeated(row) else street_hall)]
         void = [i for i in row[3] if i not in street and (row[5][2] is not None or i != asked)]
-        held = min(void) if void == row[3] and not repeated(row) and way(row, entrance_hall) else None
+        held = first if (void == row[3] and first in void and way(row, entrance_hall) and not repeated(row)
+                         and own_entrance(building, row[0], row[5][0], brief)) else None
         out.append((row, void, [i for i in street if i != asked], held))
     return out
 
@@ -1614,7 +1630,8 @@ def fall_findings(building, brief=None):
     its type or the path it came by. Until 25 Dec 2026 only a plan that carried plot rules was
     asked, so a design's bedroom door three metres up passed without a word. The door of an entrance
     hall may be the way in from a street above the first one: the note asks, and gives the words
-    that settle it (acs_residential_access.name_street_storeys)."""
+    that settle it (acs_residential_access.name_street_storeys). ``asks`` marks that note: only the customer
+    can answer it, so no paid correction is asked to (acs_workspace_service.correctable, the quick generator)."""
     from acs_room_shape import EDGE_AR
     from acs_storey_names import floor_name, said_name
     out = []
@@ -1632,7 +1649,7 @@ def fall_findings(building, brief=None):
             todo = ('. احذف هذا الباب، أو انقله إلى جدار يلاصق غرفة' + ('' if well is not None else
                     '، أو ارسم خلفه شرفة بحاجز') + '.')
         out.append({'code': 'PLOT_UPPER_EXTERIOR_DOOR', 'room_ref': [template, inside.get('id')], 'severity': 'error',
-                    'message': _label(template, inside) + 'باب في الجدار ' + EDGE_AR[side] + ' يفتح ' + where
+                    **({'asks': True} if held else {}), 'message': _label(template, inside) + 'باب في الجدار ' + EDGE_AR[side] + ' يفتح ' + where
                                + _where(void, building) + todo})
     return out[:128]
 

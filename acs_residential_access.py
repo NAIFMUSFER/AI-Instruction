@@ -1608,6 +1608,16 @@ def entrance_hall(room):
     from acs_storey_names import _plain
     return str(room.get('role') or '').lower() in ENTRANCE_HALLS or bool(re.match(r'(?:ال)?مدخل(?!\w)',_plain(room.get('name')).strip()))
 
+def own_entrance(building,template,room,brief=None):
+    """Whether an upper storey's entrance hall can be a way in from a street: the building's own, or that of a house,
+    which has a stair of its own. A flat's hall is entered from the common landing, so its door to the outside is a slip."""
+    from acs_storey_names import _plain
+    unit=room.get('unit_id')
+    if not unit:return not re.search(r'(?<!\w)(?:لل|ال|ل)?شقه(?!\w)',_plain(room.get('name')))
+    rooms=(building['floors'].get(template) or {}).get('rooms') or []
+    return (dwelling_kind(building,brief)==SINGLE_DWELLING
+            or any(r.get('unit_id')==unit and stair_room(r) and _climbs(building,template,r) for r in rooms))
+
 def street_hall(room):
     """A room whose outside door is its entrance on a storey that meets a street."""
     return entrance_hall(room) or stair_room(room) or str(room.get('role') or '').lower() in _STREET_HALLS

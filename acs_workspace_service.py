@@ -1835,9 +1835,10 @@ def _judged(ws, revision, blocking, model, requirements, brief, note):
 def correctable(revision, report, judgement=None):
     """What stops approval of ``revision`` and moving walls or doors can settle, as the
     review words it, each with its room (acs_design_correct). Left out: what the owner
-    settles himself (his program, a size he may take as designed), a stated count the
-    design misses, which would need a room added, and what stands on the land. With the AI's
-    ``judgement`` of the description, what he asked for and the design misses is sent too."""
+    settles himself (his program, a size he may take as designed), what the review asks him
+    (``asks``: is this storey on a street?), a stated count the design misses, which would need
+    a room added, and what stands on the land. With the AI's ``judgement`` of the description,
+    what he asked for and the design misses is sent too."""
     import acs_brief_judge as JUDGE
     blocking = blocking_issues(revision.model, report)
     out = JUDGE.findings(judgement)
@@ -1848,7 +1849,7 @@ def correctable(revision, report, judgement=None):
     for issue in blocking:
         code = str(issue.get("code") or "")[:80]
         words = finding_words(issue)
-        if not words or issue.get("requirement_id") or isinstance(issue.get("accept"), str) \
+        if not words or issue.get("requirement_id") or issue.get("asks") or isinstance(issue.get("accept"), str) \
                 or code.startswith(("SITE_", "GATE_", "PLOT_PARKING")):
             continue
         out.append({"code": code, "room_ref": issue.get("room_ref"), "message": words})
