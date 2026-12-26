@@ -131,6 +131,8 @@ const near=(a,b)=>Math.abs(a-b)<1e-6;
       await page.screenshot({path:process.env.SHOT+'/dxf-plan.png'});await page.keyboard.press('Escape');
     }
     // 4c. A file that cannot be opened: the bar said the earlier one was drawn, over the form's «خطأ».
+    // The page saves an opened file a moment later, and then says where it kept the design before it: once that is said, not in the middle.
+    await page.waitForFunction(()=>/^محفوظ/.test(document.getElementById('guestSaveStatus')?.textContent||''),null,{timeout:30000});
     const failed=async(name,type,text)=>{
       await page.locator('#impFile').setInputFiles({name,mimeType:type,buffer:Buffer.from(text,'utf8')});
       await page.waitForFunction(()=>/^(خطأ|يمكن استيراد)/.test(document.getElementById('impInfo')?.textContent||''),null,{timeout:30000});
