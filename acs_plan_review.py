@@ -1452,6 +1452,8 @@ class PlanWorkspace:
             from acs_residential_access import SINGLE_DWELLING, VILLA_WITH_UNITS, dwelling_kind
             kind = dwelling_kind(model, rev.brief, requirements)
             single, with_units = kind == SINGLE_DWELLING, kind == VILLA_WITH_UNITS
+            # What only the plan's type says makes the villa program advice (26 December 2026).
+            typed = single and dwelling_kind(model, rev.brief, requirements, by_type=False) != SINGLE_DWELLING
         if single or with_units:
             from acs_villa_program import check as villa_check, owner_unit, units_check
             if single:
@@ -1462,7 +1464,7 @@ class PlanWorkspace:
                                     if owner is not None else ([], []))
                 flat_blocking, flat_advice = units_check(model, rev.brief, requirements, owner)
                 blocking, advice = blocking + flat_blocking, advice + flat_advice
-            if transcription:
+            if transcription or typed:
                 # The owner's own drawing is read, not designed here: livability
                 # notes are shown, and the owner decides what to change.
                 advice = [dict(item, severity="advisory") for item in blocking] + advice

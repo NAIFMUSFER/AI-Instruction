@@ -52,7 +52,6 @@ from __future__ import annotations
 import math
 import re
 
-from acs_drafting_standards import one_house_type
 from acs_geometry_contract import OUTSIDE_FACE_ROLES, core_room, lift_room, stair_room
 from acs_api_errors import people
 from acs_storey_names import floor_name, floors_text, said_name
@@ -243,12 +242,16 @@ SECOND_STAIR_PROMPT = ("درج ثانٍ منفصل role=stairs وcore_id=stairs_
 SECOND_STAIR_NOTE = ("درج ثانٍ منفصل للهروب في كل الأدوار: عمارة الشقق من أربعة أدوار فأكثر (شاملة الأرضي) تحتاج درجين "
                      "منفصلين متباعدين، وهي قاعدة من كود البناء الدولي الذي بُني عليه كود البناء السعودي، لم يراجعها مكتب "
                      "هندسي مرخّص بعد على النص السعودي.")
+SINGLE_DWELLING_WORDS = frozenset({"villa", "house", "home", "townhouse", "duplex", "فيلا", "منزل", "بيت", "دوبلكس"})
+_MANY_DWELLING_WORDS = frozenset({"guest", "apartment", "apartments", "flat", "flats", "residential", "residences",
+                                  "عمارة", "شقة", "شقق", "سكنية"})
 
 
 def _single_dwelling(building):
-    """One dwelling: its type names one house (acs_drafting_standards.one_house_type), and no storey
-    holds two flats."""
-    if not one_house_type((building.get("meta") or {}).get("type") or building.get("type")):
+    """One dwelling: its type names a villa or a house, and no storey holds two flats."""
+    kind = str(((building.get("meta") or {}).get("type")) or building.get("type") or "").lower()
+    words = set(re.findall(r"[^\W\d_]+", kind))
+    if not words & SINGLE_DWELLING_WORDS or words & _MANY_DWELLING_WORDS:
         return False
     return all(len({r.get("unit_id") for r in rooms if r.get("unit_id")}) <= 1 for _, _, rooms in _storeys(building))
 
@@ -956,6 +959,7 @@ def _door_onto(side, u0, u1, role, frame):
 
 
 # ── FB-12: the main stair's width and landings, and one stair through the storeys ──
+SINGLE_TYPE_WORDS = frozenset({"villa", "villas", "house", "townhouse", "home", "dwelling", "فيلا", "منزل", "بيت"})
 ENDS_AR = {"W": "الغربي", "E": "الشرقي", "N": "الشمالي", "S": "الجنوبي"}
 
 

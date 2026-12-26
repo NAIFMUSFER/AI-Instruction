@@ -479,8 +479,16 @@ def storey_findings(building, brief):
 
 
 # ── the dwellings of a floor ────────────────────────────────────────────────
+_HOUSE_TYPES = frozenset({'villa', 'house', 'townhouse', 'duplex', 'فيلا', 'فله', 'بيت', 'منزل', 'قصر', 'دوبلكس'})
+
+
 def _dwelling_kind(building, brief):
-    """'single', 'other' (not a dwelling) or 'apartments', as acs_residential_access reads the building."""
+    """'single', 'other' (not a dwelling) or 'apartments', as acs_residential_access reads the building.
+    Without a brief, a building whose meta.type names a villa or house is read as one (two flats on a
+    floor, or a flat repeated over storeys, still make it apartments there)."""
+    if not (isinstance(brief, str) and brief.strip()):
+        said = (building.get('meta') or {}).get('type') if isinstance(building.get('meta'), dict) else None
+        brief = 'فيلا' if set(re.findall(r'[^\W\d_]+', _norm(str(said or '')))) & _HOUSE_TYPES else None
     try:
         import acs_residential_access as A
         kind = A.dwelling_kind(building, brief)

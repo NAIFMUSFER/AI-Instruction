@@ -928,38 +928,84 @@ def shared_home(kind, *own):
 
 
 class WhoLivesInIt(unittest.TestCase):
-    """The independent checker, 26 December 2026: a guest house, a care home and a club were read as one villa for
-    the word «house» or «home» in their type, and refused for a washroom «يجمع عدة غرف»."""
+    """26 December 2026. Three lists of words that told a family's house from a shared one by its type were each broken by an
+    independent checker: a students' house was refused as a villa, a villa with a guest wing for its one stair. Only a type
+    that is one plain word for a house says so now; any other is read by its rooms and its brief, as before those lists."""
 
-    SHARED = ('nursing_home', 'nursing home', 'elderly_care_home', 'care home', 'guest_house', 'staff_house', 'youth_house',
-              'club_house', 'community_house', 'coffee_house', 'house_museum', 'villa_compound', 'بيت ضيافة', 'بيت شباب',
-              'بيت الشباب', 'منزل للمسنين', 'بيت لكبار السن', 'قصر أفراح', 'قصر الأفراح', 'قصر مؤتمرات', 'قصر احتفالات', 'فيلا وشقة', 'villa hotel', 'فيلا فندقية', 'مطعم بيت المندي', 'dormitory', 'labor_housing')
-    HOUSES = ('villa', 'Villa', 'house', 'townhouse', 'private_villa', 'residential_villa', 'two-storey house', 'فيلا', 'فيلة', 'فله',
-              'فيلا سكنية', 'فيلا خاصة من دورين', 'بيت', 'منزل عائلي', 'قصر', 'دوبلكس', 'دبلكس', 'تاون هاوس',
-              'luxury villa with elevator', 'villa_with_lift', 'Najdi villa', 'courtyard house', 'beach house', 'smart home',
-              'villa with staff quarters', 'villa with roof terrace', 'G+3 villa', 'villa in a compound', 'فيلا بمصعد', 'فيلا أربع أدوار',
-              'فيلا نجدية', 'فيلا وملحق علوي', 'فيلا وملحق ضيافة', 'فيلا مع سطح', 'فيلا على أرض منحدرة', 'فيلا شبه منفصلة',
-              'بيت أربع طوابق', 'بيت شعبي', 'بيت العائلة', 'منزل عائلي بمصعد')
+    PLAIN = ('villa', 'Villa', ' house ', 'townhouse', 'duplex', 'فيلا', 'فيلة', 'فيله', 'فله', 'فلة', 'بيت', 'منزل', 'قصر', 'دوبلكس')
+    SHARED = ('nursing_home', 'nurses_home', 'care home', 'guest_house', 'boarding_house', 'staff_house', 'youth_house', 'club_house',
+              'community_house', 'villa hotel', 'بيت طلبة', 'بيت الحجاج', 'بيت ضيافة', 'بيت شباب', 'منزل للمسنين', 'قصر الضيافة',
+              'قصر أفراح', 'فيلا ضيافة', 'فيلا فندقية', 'dormitory', 'labor_housing')
+    PHRASES = ('فيلا سكنية فاخرة', 'فيلا مجلس ضيوف', 'فيلا وملحق ضيافة', 'villa with staff quarters', 'courtyard house', 'بيت العائلة')
 
-    def test_the_whole_type_names_a_house_or_none_of_it_does(self):
-        import acs_drafting_standards as DS
-        import acs_life_safety as LS
-        for names, one in ((self.SHARED, False), (self.HOUSES, True), (('', None, 'سكني', 'residential', 'office'), False)):
+    def marked(self, model, unit='home'):
+        for floor in model['floors'].values():
+            for r in floor['rooms']:
+                r['unit_id'] = unit
+        return model
+
+    def test_only_a_plain_word_for_one_house_says_who_lives_in_it(self):
+        for names, one in ((self.PLAIN, True), (self.SHARED + self.PHRASES + ('', None, 'سكني', 'residential', 'office'), False)):
             for kind in names:
                 with self.subTest(kind=kind):
-                    self.assertIs(DS.one_house_type(kind), one)
-                    self.assertIs(LS._single_dwelling(shared_home(kind)), one, 'the exits ask the same owner')
-                    self.assertEqual(A.dwelling_kind(shared_home(kind), 'مخطط') == A.SINGLE_DWELLING, one)
+                    self.assertEqual(A.dwelling_kind(building([(0, 'g', [])], kind=kind), 'مخطط') == A.SINGLE_DWELLING, one)
+        for stated, one in (('فيلا', True), ('بيت طلبة', False), ('guest_house', False)):     # the word its designer wrote
+            with self.subTest(stated=stated):
+                model = house()
+                model['meta']['type_stated'] = stated
+                self.assertEqual(A.dwelling_kind(model, 'مخطط') == A.SINGLE_DWELLING, one)
+
+    def test_a_home_typed_a_villa_is_one_house_where_the_brief_does_not_say_it(self):
+        """A balcony without the home's unit_id, or two storeys drawn alike, made it a building of flats."""
+        def balcony():
+            model = self.marked(house())
+            rooms(model, 'upper')['bed2']['doors'].append(door('E', 3.4, .9))
+            model['floors']['upper']['rooms'].append(room('bal', 'balcony', [12, 2, 2, 2], door('W', 1.4, .9), name='شرفة', walls='none'))
+            return model
+
+        def alike():
+            model = self.marked(house())
+            model['levels'].append(dict(model['levels'][1], id='L2', index=2, elevation=6.4, name='الدور الثاني'))
+            return model
+        for plan in (balcony, alike):
+            for brief in ('سكن خاص', 'أرض 20 في 25، مجلس وصالة ومطبخ وأربع غرف نوم'):
+                with self.subTest(plan=plan.__name__, brief=brief):
+                    self.assertEqual(codes(review(plan(), brief=brief)), [])
+        self.assertEqual(A.dwelling_kind(balcony(), 'عمارة شقق'), A.APARTMENTS, 'the brief comes first')
+
+    def test_no_type_refuses_a_plan_that_its_rooms_and_its_brief_let_pass(self):
+        """What only the type says is advice: a dormitory whose designer wrote «villa», an upper room named for two."""
+        two = house()
+        rooms(two, 'upper')['bed1']['name'] = 'غرف نوم'
+        by_the_living_room = self.marked(house())       # the entrance hall has no street door, the living room has
+        hall, living = (rooms(by_the_living_room, 'ground')[rid] for rid in ('hall', 'living'))
+        hall['doors'] = [d for d in hall['doors'] if d['edge'] != 'N']
+        living['doors'].append(door('N', 1.5, 1.1))
+        rooms(by_the_living_room, 'upper')['stair_u'].pop('unit_id')
+        for model, brief, advice in ((shared_home(''), 'نزل 4 غرف مع دورات مياه مشتركة', True), (two, 'مبنى سكني', True),
+                                     (by_the_living_room, 'سكن خاص', False)):
+            for kind in self.PLAIN:
+                with self.subTest(brief=brief, kind=kind):
+                    model['meta']['type'] = kind
+                    report = review(model, brief=brief)
+                    self.assertEqual((codes(report), report['can_approve']), ([], True))
+                    self.assertIs('VILLA_AGGREGATE_ROOM' in codes(report, 'advisories'), advice)
+        self.assertIn('VILLA_AGGREGATE_ROOM', codes(review(two, brief='فيلا دورين')))
 
     def test_a_house_of_four_storeys_keeps_its_one_stair_whatever_its_type_says_beside_the_word(self):
-        """The independent checker, 26 December 2026: «فيلا بمصعد», «بيت العائلة» and "courtyard house" were refused for a second stair."""
+        """The last two checkers, 26 December 2026: «فيلا بمصعد», «فيلا مجلس ضيوف» and "courtyard house" were refused for a second
+        stair. The exits read the type by their own words, as before this repair."""
         def tall(kind):
             model = AnEntranceOnEachStreet().tall()
             model['meta']['type'] = kind
             return model
-        for kind in self.HOUSES:
+        for kind in ('villa', 'فيلا', 'بيت', 'منزل', 'دوبلكس', 'فيلا مجلس ضيوف', 'فيلا بملحق ضيوف', 'فيلا وملحق ضيافة', 'فيلا بغرفة عمال',
+                     'villa with staff quarters', 'villa staff annex', 'فيلا بمصعد', 'بيت العائلة', 'courtyard house', 'villa with lift'):
             with self.subTest(kind=kind):
                 self.assertNotIn('EXIT_COUNT', codes(review(tall(kind), brief='فيلا أربعة أدوار')))
+        for kind in ('apartments', 'residential', 'سكني'):
+            with self.subTest(kind=kind):
+                self.assertIn('EXIT_COUNT', codes(review(tall(kind), brief='فيلا أربعة أدوار')))
 
     def test_two_homes_one_over_the_other_are_two_whatever_the_type_says(self):
         """The independent checker, 26 December 2026: two families' homes, the upper one reached only through the lower, were
@@ -981,8 +1027,7 @@ class WhoLivesInIt(unittest.TestCase):
         self.assertEqual(codes(review(stacked(), brief='بيت من دورين')), [])
 
     def test_a_place_people_share_is_not_refused_as_a_villa(self):
-        for kind, brief in (('nursing_home', 'دار مسنين 8 نزلاء دور واحد'), ('guest_house', 'نزل 4 غرف مع دورات مياه مشتركة'),
-                            ('staff_house', 'سكن موظفين 4 غرف'), ('club_house', 'نادي سكني')):
+        for kind, brief in ((kind, brief) for kind in self.SHARED for brief in ('نزل 4 غرف مع دورات مياه مشتركة', 'مبنى دور واحد')):
             with self.subTest(kind=kind):
                 report = review(shared_home(kind), brief=brief)
                 self.assertEqual((codes(report), report['can_approve']), ([], True))

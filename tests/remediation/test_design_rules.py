@@ -176,7 +176,7 @@ KINDS = {"mixed_use": ("acs_typology_retail", "acs_typology_common", *HOME),
          "hospital": ("acs_healthcare_program", "acs_life_safety")}
 # Compared by the same checks and no room: the words of a building's type, of a wall and of a flight,
 # and the names an opened plan may give the part of a storey that has no floor.
-NOT_ROOMS = (LS.RESIDENTIAL | DS.HOUSE_TYPE_WORDS | DS.APARTMENT_TYPE_WORDS | RA._OTHER_USE_TYPES
+NOT_ROOMS = (LS.RESIDENTIAL | LS.SINGLE_DWELLING_WORDS | LS._MANY_DWELLING_WORDS | RA._OTHER_USE_TYPES
              | {"glass", "both", "up", "down", "none"} | {"open_to_below", "double_height", "void", "atrium"})
 BRIEFS = {"villa": "فيلا سكنية من دورين", "apartment": "عمارة شقق من أربعة أدوار", "office": "مبنى مكاتب من أربعة أدوار",
           "retail": "مركز تجاري من دور واحد", "school": "مدرسة بنات من دورين فيها 12 فصل", "mosque": "مسجد في الرياض",

@@ -33,7 +33,7 @@ def block():
         {"id": "stair", "name": "درج", "role": "stairs", "rect": [6, 8, 4, 5], "doors": [door("N", 2, 1.2)], "windows": []},
         {"id": "hall", "name": "ممر", "role": "corridor", "unit_id": "a", "rect": [4, 4, 2, 6], "doors": [door("E", 2), door("W", 2)], "windows": []},
         {"id": "bed", "name": "غرفة نوم", "role": "bedroom", "unit_id": "a", "rect": [0, 4, 4, 4], "doors": [door("E", 2)], "windows": []}]
-    return {"meta": {"type": "apartments"}, "levels": [{"index": 0, "template": "g"}, {"index": 1, "template": "f"}],
+    return {"levels": [{"index": 0, "template": "g"}, {"index": 1, "template": "f"}],
             "floors": {"g": {"rooms": ground}, "f": {"rooms": flat}}}
 
 

@@ -254,38 +254,34 @@ def _unit_ids(rooms):
             and isinstance(r.get('unit_id'), str) and r['unit_id']}
 
 
-def _type_says(building):
-    """What the building's own type names: APARTMENTS, SINGLE_DWELLING, or None («سكني», «بيت ضيافة»
-    and a type of another kind name neither)."""
-    from acs_drafting_standards import APARTMENT_TYPE_WORDS, one_house_type
+# A building's own type says who lives in it only when it is one of these words and nothing more. Any longer phrase
+# («بيت طلبة»، «قصر الضيافة»، «فيلا سكنية فاخرة») says nothing here: every list that tried to tell a family's house
+# from a shared one by its words refused sound buildings (26 December 2026).
+_ONE_HOUSE = frozenset({'villa', 'house', 'townhouse', 'duplex', 'فيلا', 'فيله', 'فله', 'بيت', 'منزل', 'قصر', 'دوبلكس'})
+
+
+def _typed_house(building):
+    """Whether the building's type is one plain word for one house, and so is the word its designer wrote, where
+    another was read from it (acs_agent_designer.read_type_word)."""
+    from acs_storey_names import _plain
     meta = building.get('meta') if isinstance(building.get('meta'), dict) else {}
-    words = set(re.findall(r'[^\W\d_]+', str(meta.get('type') or '').lower()))
-    return APARTMENTS if words & APARTMENT_TYPE_WORDS else SINGLE_DWELLING if one_house_type(meta.get('type')) else None
+    return all(_plain(word).strip() in _ONE_HOUSE for word in (meta.get('type'), meta.get('type_stated') or meta.get('type')))
 
 
-def _shares(building, rooms):
-    """True when the one home of a building shares it: its type names something else than a dwelling
-    (a guest house or a club with the keeper's flat), or a shop, a clinic or a bedroom stands
-    outside the home. The balcony, the garage and the stair left without its unit_id do not."""
-    from acs_drafting_standards import plain_home_type
-    meta = building.get('meta') if isinstance(building.get('meta'), dict) else {}
-    apart = [str(r.get('role') or '').lower() for r in rooms if isinstance(r, dict) and not r.get('unit_id')]
-    return bool(apart) and (not plain_home_type(meta.get('type')) or any(
-        role in SLEEPING or role in BUSINESS_ROLES and role not in ('office', 'store') for role in apart))
-
-
-def dwelling_kind(building, brief=None, requirements=None):
+def dwelling_kind(building, brief=None, requirements=None, by_type=True):
     """Return SINGLE_DWELLING for one villa/house, VILLA_WITH_UNITS for a villa with
     flats (its brief names one villa or house and a flat), NON_DWELLING for a
     building of another use (a clinic, a warehouse…), otherwise APARTMENTS.
 
     A villa with units is told by its brief alone: its units share floors as a
     building of flats does. Otherwise apartment evidence always wins: two
-    dwellings on one floor, a dwelling on a template repeated over several storeys of a
-    building nobody calls a house, a type or a brief that names flats, or a confirmed unit
-    count other than one. A single dwelling then needs positive evidence: a type («villa»)
-    over a plan that does not draw two homes, a brief that names a house, exactly one confirmed
-    unit, or one unit_id in the whole building, when no one else has a part of it (_shares).
+    dwellings on one floor, a dwelling on a template repeated over several
+    storeys, an apartment brief, or a confirmed unit count other than one. A
+    single dwelling then needs positive evidence: a villa/house brief, exactly
+    one confirmed unit, one unit_id spanning every occupied room of the building, or its
+    own type (_typed_house) over a plan that does not draw two homes, whose repeated storeys
+    are then one home's. ``by_type`` False leaves the type out: what only the type says may
+    spare a home the rules of flats, and refuses no plan (issues, acs_plan_review).
     """
     if brief is None and requirements is None and _dwelling_brief.get() is not None:
         brief, requirements = _dwelling_brief.get()
@@ -307,23 +303,23 @@ def dwelling_kind(building, brief=None, requirements=None):
             return APARTMENTS
         house_ids |= ids
         repeated |= bool(ids) and occupied[template] > 1
-        rooms += [r for r in floor['rooms'] if isinstance(r, dict)]
-    # The type tells who lives in it only where the plan itself does not draw two homes: «villa» over two families,
-    # one above the other, was approved with the upper one reached through the lower (26 December 2026).
-    named = _type_says(building) if len(lived_in(rooms)) < 2 else None
-    house = named == SINGLE_DWELLING or said == SINGLE_DWELLING
-    if repeated and not (house and len(house_ids) == 1):
+        rooms += floor['rooms']
+    # «villa» over two families, one above the other, was approved with the upper one reached through the lower.
+    typed = by_type and _typed_house(building) and len(lived_in(r for r in rooms if isinstance(r, dict))) < 2
+    if repeated and not (typed and len(house_ids) == 1):
         return APARTMENTS
     if _other_use(building, said, brief):
         return NON_DWELLING
-    if APARTMENTS in (named, said):
+    if said == APARTMENTS:
         return APARTMENTS
     units = [r.get('expected') for r in requirements or [] if isinstance(r, dict) and r.get('metric') == 'unit_count']
     per_level = [r.get('expected') for r in requirements or [] if isinstance(r, dict) and r.get('metric') == 'unit_count_per_level']
     if (any(type(n) is not int or n != 1 for n in units)
             or (per_level and (not units or any(type(n) is not int or n != 1 for n in per_level)))):
         return APARTMENTS
-    return SINGLE_DWELLING if house or units or len(house_ids) == 1 and not _shares(building, rooms) else APARTMENTS
+    spans_house = (len(house_ids) == 1 and bool(rooms)
+                   and all(isinstance(r, dict) and r.get('unit_id') in house_ids for r in rooms))
+    return SINGLE_DWELLING if said == SINGLE_DWELLING or typed or units or spans_house else APARTMENTS
 
 def scoped(building):
     return any(r.get('unit_id') and r.get('role') in FLAT_BEHIND_ROLES
@@ -1911,6 +1907,8 @@ def issues(building,doors=True,dwelling=None,every=False):
     building, not only one whose bedrooms carry a unit_id (#10)."""
     if not every and not scoped(building):return []
     single=(dwelling or dwelling_kind(building))==SINGLE_DWELLING
+    if single and dwelling is None and dwelling_kind(building,by_type=False)!=SINGLE_DWELLING and not issues(building,doors,APARTMENTS,every):
+        return []           # one house by its type alone: what stands by the rules of flats is not refused by a house's
     hotel=not single and _hotel_wording(building)
     out=[]
     # A declared roof deck is unoccupied; this check proves apartment/common

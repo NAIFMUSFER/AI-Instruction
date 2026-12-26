@@ -353,44 +353,6 @@ RESIDENTIAL_TYPE_WORDS = frozenset({
 # A building type that names flats: its common stair serves several dwellings.
 APARTMENT_TYPE_WORDS = frozenset({"apartment", "apartments", "flat", "flats", "شقة", "شقق", "عمارة", "عمائر"})
 
-# One that names one house: its stair serves one home, and its rooms are one dwelling. Letters as _folded writes them.
-HOUSE_TYPE_WORDS = frozenset({
-    "villa", "house", "townhouse", "duplex", "home", "فيلا", "فيله", "فله", "بيت", "منزل", "قصر", "دوبلكس", "دبلكس",
-    "تاونهاوس", "هاوس"})
-# What makes such a word a place for people who are no family: a guest house, a care home, a palace for weddings.
-# Every other phrase that holds a house word is a house (26 December 2026: a list of what a house may say of itself
-# refused a «luxury villa with elevator» and a «فيلا نجدية» of four storeys for their one stair).
-_NO_FAMILY = re.compile(
-    r"\b(?:guests?|nursing|care|elderly|senior|retirement|orphans?|staff|workers?|labou?r|employees?|students?|youth|clubs?|"
-    r"community (?:house|home)|(?:villa|house) compound|cultural|coffee|tea|museum|hostels?|hotels?|events?|weddings?|conference|restaurant)\b|"
-    r"\b(?:ال|لل|ل)?(?:ضيافه|ضيوف|شباب|طلاب|طالبات|مسنين|كبار السن|عجزه|ايتام|رعايه|تمريض|نقاهه|عمال|عماله|موظفين|موظفات|"
-    r"افراح|زفاف|مناسبات|احتفالات|مؤتمرات|ثقافه|ثقافي|متحف|نادي|نزل|فندق|فندقي|فندقيه|قهوه|مقهي|شاي|مطعم)\b")
-# Read before what the type says the house has beside it: «villa with staff quarters», «فيلا وملحق ضيافة» are houses.
-_BESIDE = re.compile(r"\b(?:with|and|plus|in)\b|\b(?:مع|في)\b|\s(?:و|ب(?!يت\b))(?=\w)|[+&،,(]")
-_FLATS = re.compile(r"\b(?:apartments?|flats?)\b|\bو?(?:ال)?(?:شقه|شقق|شقت[اي]ن|عماره|عمائر)\b")
-
-
-def _folded(kind) -> str:
-    """A building's type in lower case, its words parted by spaces and the letters people write in two ways made one."""
-    return str(kind or "").lower().replace("_", " ").translate(str.maketrans("أإآةى", "اااهي"))
-
-
-def _family_words(kind) -> set:
-    """The words of a building's type, or none where it names a place for people who are no family (_NO_FAMILY)."""
-    text = _folded(kind)
-    return set() if _NO_FAMILY.search(_BESIDE.split(text, maxsplit=1)[0]) else set(re.findall(r"[^\W\d_]+", text))
-
-
-def one_house_type(kind) -> bool:
-    """True when a building's type names one house: «فيلا نجدية من دورين» does, «بيت ضيافة», "staff_house" and
-    «فيلا وشقتان» do not."""
-    return bool(_family_words(kind) & HOUSE_TYPE_WORDS) and not _FLATS.search(_folded(kind))
-
-
-def plain_home_type(kind) -> bool:
-    """True for no type at all and for one that names a dwelling: «سكني», «فيلا»."""
-    return not _folded(kind).strip() or bool(_family_words(kind) & (HOUSE_TYPE_WORDS | RESIDENTIAL_TYPE_WORDS))
-
 
 def residential_type(kind) -> bool:
     """True when a building type names a dwelling, word by word (never inside a word)."""

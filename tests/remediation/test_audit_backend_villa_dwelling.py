@@ -153,7 +153,8 @@ class SavedVillaRegression(unittest.TestCase):
 
     def test_the_same_geometry_under_apartment_rules_still_needs_a_shared_corridor(self):
         building = R._canonical_room_roles(saved())
-        for brief, rows in [(APARTMENT_BRIEF, requirements()),
+        self.assertEqual(A.dwelling_kind(building), A.APARTMENTS, 'no brief: today\'s rules')
+        for brief, rows in [(None, None), (APARTMENT_BRIEF, requirements()),
                             (BRIEF, requirements() + [{'id': 'units', 'metric': 'unit_count', 'expected': 2}])]:
             with self.subTest(brief=brief, rows=rows and len(rows)):
                 found = A.issues(building, doors=False, dwelling=A.dwelling_kind(building, brief, rows))
@@ -355,16 +356,12 @@ class DwellingDetection(unittest.TestCase):
         room(two_units, 'villa_upper', 'bedroom_3')['unit_id'] = 'second_unit'
         repeated = copy.deepcopy(villa)
         repeated['levels'].append({'id': 'L2', 'index': 2, 'template': 'villa_upper'})
-        unmarked = copy.deepcopy(villa)
-        for floor in unmarked['floors'].values():
-            for r in floor['rooms']:
-                r.pop('unit_id', None)
         for building, brief, rows in [
                 (villa, 'شقتين في كل دور', []),
                 (villa, BRIEF, [{'metric': 'unit_count', 'expected': 2}]),
                 (villa, BRIEF, [{'metric': 'unit_count_per_level', 'expected': 1}]),
-                (two_units, BRIEF, []), (repeated, 'مبنى سكني', []), (dict(villa, meta={'type': 'apartment'}), 'سكني', []),
-                (unmarked, 'بيت الدرج على السطح', [])]:
+                (two_units, BRIEF, []), (repeated, BRIEF, []),
+                (villa, 'بيت الدرج على السطح', [])]:
             with self.subTest(brief=brief, rows=rows):
                 self.assertEqual(A.dwelling_kind(building, brief, rows), A.APARTMENTS)
 
@@ -396,16 +393,6 @@ class DwellingDetection(unittest.TestCase):
         for r in whole['floors']['villa_ground']['rooms']:
             r['unit_id'] = 'villa_upper_unit'
         self.assertEqual(A.dwelling_kind(whole), A.SINGLE_DWELLING, 'one unit_id spanning the whole house')
-        # The rooms left without it (a balcony, the ground storey) belong to the one home (26 December 2026).
-        self.assertEqual(A.dwelling_kind(villa), A.SINGLE_DWELLING, 'one unit_id in the building')
-        shop = copy.deepcopy(villa)
-        shop['floors']['villa_ground']['rooms'][0]['role'] = 'shop'
-        self.assertEqual(A.dwelling_kind(shop), A.APARTMENTS, 'one flat over a shop makes no house')
-        # A house whose two upper storeys are drawn alike is still one house, by its brief or by its own type.
-        taller = copy.deepcopy(whole)
-        taller['levels'].append({'id': 'L2', 'index': 2, 'template': 'villa_upper'})
-        self.assertEqual(A.dwelling_kind(taller, BRIEF, []), A.SINGLE_DWELLING)
-        self.assertEqual(A.dwelling_kind(dict(taller, meta={'type': 'villa'}), 'سكن خاص', []), A.SINGLE_DWELLING)
         self.assertEqual(A.issues(whole, doors=False), [])
 
     def test_the_apartment_fixture_keeps_apartment_rules(self):
