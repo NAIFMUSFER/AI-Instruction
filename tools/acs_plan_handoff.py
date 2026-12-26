@@ -639,10 +639,13 @@ def compile_approved_baseline(
     building = json.loads(canonical(handoff.get("building")))
     _require_traceable_approved_nested_elements(building)
     _require_explicit_object_geometry(building)
-    _require_explicit_rack_geometry(building)
-    _require_explicit_lane_geometry(building)
-    _require_explicit_station_geometry(building)
-    _require_explicit_dock_geometry(building)
+    meta = building.get("meta")
+    warehouse = isinstance(meta, dict) and str(meta.get("type", "")).strip().lower() == "warehouse"
+    if warehouse:
+        _require_explicit_rack_geometry(building)
+        _require_explicit_lane_geometry(building)
+        _require_explicit_station_geometry(building)
+        _require_explicit_dock_geometry(building)
     _require_explicit_approved_room_presentation_geometry(building)
     baseline = json.loads(canonical(handoff.get("baseline")))
     provenance = provenance_map(revision)
@@ -690,12 +693,20 @@ def compile_approved_baseline(
         os.unlink(temp_name)  # compiler owns creation; existence is verified below
         temp_artifact = Path(temp_name)
 
-        result = compiler(building, str(temp_artifact))
+        drawn = building
+        if not warehouse:
+            # A factory or an office approved before its racks and lines were read on saving
+            # opens as it always did, now with each where the plan draws it.
+            from acs_agent_designer import placed_for_3d
+            drawn = placed_for_3d(building)
+            drawn = building if drawn == building else drawn
+        drawn_json = canonical(drawn)
+        result = compiler(drawn, str(temp_artifact))
         if (not isinstance(result, tuple) or len(result) != 2
                 or type(result[0]) is not int or type(result[1]) is not int
                 or result[0] < 0 or result[1] < 0):
             raise PlanError("INVALID_COMPILER_RESULT", "3D compiler returned invalid node/buffer measurements")
-        if canonical(building) != before_json or digest(building) != before_hash:
+        if canonical(building) != before_json or digest(building) != before_hash or canonical(drawn) != drawn_json:
             raise PlanError("COMPILER_MUTATED_BASELINE", "3D compiler modified the approved canonical plan")
         if not temp_artifact.exists() or not temp_artifact.is_file() or temp_artifact.stat().st_size <= 0:
             raise PlanError("MISSING_3D_ARTIFACT", "3D compiler did not produce a non-empty glTF artifact")
