@@ -381,7 +381,9 @@ class TruckDoors(unittest.TestCase):
         whose role is a corridor's, and a store 4.8 m wide."""
         for role, name, width in (('storage', 'تخزين الأبواب والنوافذ', 14), ('storage', 'تخزين المغاسل والأدوات الصحية', 14),
                                   ('storage', 'تخزين معدات الأمن والسلامة', 14), ('maintenance', 'ورشة صيانة الشاحنات', 14),
-                                  ('hall', 'صالة', 14), ('corridor', 'ممر التحميل', 14), ('storage', 'مخزن جانبي', 4.8)):
+                                  ('hall', 'صالة', 14), ('corridor', 'ممر التحميل', 14), ('storage', 'مخزن جانبي', 4.8),
+                                  ('maintenance', 'ورشة الأبواب', 14), ('maintenance', 'صالة إنتاج المغاسل', 14),
+                                  ('circulation', 'ممر بوابة الشاحنات', 14), ('maintenance', 'مخزن قطع الغيار', 14)):
             with self.subTest(role=role, name=name):
                 got, told, view = self.beside('، وباب شاحنات من الشرق', ('x', role, name, [48, 50, width, 18], 'full', None))
                 self.assertEqual((got, told), ([('x', 'E')], []))
@@ -397,17 +399,39 @@ class TruckDoors(unittest.TestCase):
                     'تنبيه: طلبت «باب شاحنات من الشرق»، والمرسوم باب بعرض 3.7 م على الواجهة الشمالية، لأن الواجهة الشرقية لا تقع '
                     'عليها صالة تدخلها شاحنة. اطلب صالة على الواجهة الشرقية أو عدّل الطلب.']))
                 self.assertTrue(approvable(view), why(view))
+        with self.subTest('its side is kept where a store stands there, in words nobody read'):
+            got, told, _ = self.beside('، ومدخل للشاحنات من الشرق', ('x', 'storage', 'مخزن جانبي', [48, 50, 14, 18], 'full', None), [{'edge': 'E'}])
+            self.assertEqual((got, told), ([('x', 'E')], []))
+        with self.subTest('two sides'):
+            plan, _, _ = generated('مستودع على أرض 80 × 80 م، 1 دور، الشارع جنوبي، فيه 4 أرصفة تحميل، وبابان للشاحنات، واحد من الشرق وواحد من الغرب.', (80, 80), [
+                ('rec', 'receiving', 'الاستلام والشحن', [8, 30, 40, 14], 'none', {'docks': [{'edge': 'S', 'count': 4}]}),
+                ('sto', 'storage', 'التخزين', [8, 12, 40, 18], 'none', None), ('off', 'office', 'مكاتب الإدارة', [48, 12, 6, 32], 'full', None),
+                ('of2', 'office', 'مكاتب المبيعات', [2, 12, 6, 32], 'full', None)], (), [req('dock_count', 4)])
+            told = [n for n in plan['meta']['assumptions'] if n.startswith('تنبيه: طلبت «بابان')]
+            self.assertEqual(len(told), 1, plan['meta']['assumptions'])
+            self.assertIn('لأن الواجهتين الشرقية والغربية لا تقع عليهما صالة تدخلها شاحنة. اطلب صالة على الواجهتين الشرقية والغربية', told[0])
         for words in ('', '، وباب شاحنات'):
             with self.subTest(planner='office', words=words):
                 got, told, _ = self.beside(words, ('x', 'staff', 'استراحة', [48, 50, 14, 18], 'full', None), [{'edge': 'E'}])
                 self.assertEqual(([room for room, _ in got], told), (['rec'], []))
 
+    def test_a_guards_room_and_a_washroom_are_known_by_role_or_by_name(self):
+        for role, name, wc, guard in (
+                ('staff', 'دورات المياه', 1, 0), ('office', 'حمامات العمال', 1, 0), ('warehouse_restroom', 'خدمات', 1, 0),
+                ('storage_wc', 'دورة مياه', 1, 0), ('staff', 'غرفة البواب', 0, 1), ('', 'بوابة الدخول', 0, 1),
+                ('office', 'غرفة الحارس', 0, 1), ('warehouse_guard', 'غرفة', 0, 1), ('staff', 'مكتب الأمن', 0, 1),
+                ('maintenance', 'ورشة الأبواب', 0, 0), ('storage', 'مخزن معدات الأمن', 0, 0), ('circulation', 'بوابة الشاحنات', 0, 0),
+                ('', 'مخزن المغاسل', 0, 0), ('hall', 'صالة الأبواب', 0, 0), ('maintenance', 'صيانة البوابات', 0, 0)):
+            with self.subTest(role=role, name=name):
+                room = {'id': 'x', 'role': role, 'name': name, 'rect': [0, 0, 6, 6]}
+                self.assertEqual((WP._is_wc(room), WP._is_guard(room)), (bool(wc), bool(guard)))
+
     def test_a_store_of_doors_or_basins_is_fitted_to_the_stated_area(self):
         """The same names kept the store at the size the planner drew: 1,300 m² asked, 1,800 drawn, refused."""
-        for name in ('تخزين الأبواب والنوافذ', 'تخزين المغاسل والأدوات الصحية'):
+        for role, name in (('storage', 'تخزين الأبواب والنوافذ'), ('storage', 'تخزين المغاسل والأدوات الصحية'), ('maintenance', 'صالة تجميع الأبواب')):
             with self.subTest(name=name):
                 rows = [('rec', 'receiving', 'الاستلام والشحن', [10, 36, 44, 14], 'none', {'docks': [{'edge': 'N', 'count': 3}]}),
-                        ('sto', 'storage', name, [10, 50, 44, 22], 'none', None),
+                        ('sto', role, name, [10, 50, 44, 22], 'none', None),
                         ('off', 'office', 'مكتب الإدارة', [54, 36, 6, 20], 'full', None),
                         ('wc', 'staff', 'دورات المياه', [54, 56, 6, 16], 'full', None)]
                 _, view, _ = generated('مستودع على أرض 70 × 90 م، 1 دور، الشارع شمالي، فيه 3 أرصفة تحميل. مساحة المبنى 1300 م².',
