@@ -108,15 +108,16 @@ async function strips(page,left,right,from,to){
    assert.equal(await page.evaluate(()=>window.ACS.guestSqueeze(200,true)),1,name+': the picture is not pressed into the strip above the card');
    await L.press(page,size,'#guestRoomClose');
 
-   // A building the device does not draw: the reason and the way on are read without a scroll.
+   // Words that name no building are answered with what can be changed in the one on screen, and a building the
+   // device does not draw with the reason and the way on: both are read without a scroll.
    if(phone){await L.press(page,size,'#panelToggle');await page.waitForTimeout(350);}
    await page.locator('#acsTabMake').click();
    await page.locator('#descText').fill('مرحبا');await page.locator('#genText').click();
-   await page.waitForFunction(()=>/لم تذكر نوع المبنى/.test(document.getElementById('guestFeedback').textContent));await page.waitForTimeout(300);await snap('refused');
+   await page.waitForFunction(()=>/يمكنك تعديل الفناء أو تحديد جهة المدخل/.test(document.getElementById('guestFeedback').textContent));await page.waitForTimeout(300);await snap('refused');
    // Said once: whole in the sheet of a phone, in the bar where the sheet does not cover it.
    assert.equal(await page.locator('#guestWarning').isVisible(),!phone,name+': the reason is not said twice');
    const why=phone?'#status':'#guestFeedback',line=await page.locator(why).evaluate(e=>[e.textContent,e.scrollHeight-e.clientHeight]);
-   assert.match(line[0],/لم تذكر نوع المبنى/);assert.ok(line[1]<=1&&(await box(page,why)).bottom<=height+1,`${name}: the whole reason is in view: ${line}`);
+   assert.match(line[0],/يمكنك تعديل الفناء أو تحديد جهة المدخل/);assert.ok(line[1]<=1&&(await box(page,why)).bottom<=height+1,`${name}: the whole reason is in view: ${line}`);
    if(phone){await page.evaluate(()=>window.ACS.setProjectPanelOpen(false));assert.equal(await page.locator('#guestWarning').isVisible(),true,name+': the bar shows it once the sheet is closed');
     await L.press(page,size,'#panelToggle');await page.waitForTimeout(350);}
    await page.locator('#descText').fill(ROOMS);await page.locator('#genText').click();
