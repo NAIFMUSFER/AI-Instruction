@@ -243,6 +243,12 @@ def basement():
     return reply
 
 
+def parking(*more):
+    """A basement for cars, entered by a ramp of its own."""
+    return {'edit': {'levels': [{'id': 'LB', 'index': -1, 'template': 'cars', 'name': 'القبو', 'elevation': -3.2}],
+                     'floors': {'cars': {'rooms': [room('cars', 'parking', [0, 0, 5, 9.5], ('N', 2.5), name='مواقف القبو'), *more]}}}}
+
+
 def own_stairs(plan):
     """``plan`` with the stairs ACS draws itself, as the quick generator saves it."""
     out = ST.with_default_stairs(U.validate(copy.deepcopy(plan)))[0]
@@ -380,8 +386,18 @@ class StairsAcsDrew(unittest.TestCase):
                 for word in words:
                     self.assertIn(word, said(out)[0])
                 ST.validate_stair_report(out)
-                self.assertEqual(said(edited(out, {'edit': {'floors': {'ground': {'rooms': [{'id': 'living', 'name': 'صالة العائلة'}]}}}})), [],
-                                 'the next edit does not repeat it')
+                # The last look, 26 Dec 2026: the next edit, of a colour or a room's name, took the note away.
+                for change in ({'id': 'living', 'name': 'صالة العائلة'}, {'id': 'living', 'wall_color': '#aabbcc'}):
+                    later = edited(out, {'edit': {'floors': {'ground': {'rooms': [change]}}}})
+                    self.assertEqual(said(later), said(out))
+                    self.assertIs(ST.redraw_stairs(out, later), later)
+                self.assertEqual(said(edited(later, {'removed': [{'level': 'LN'}]})), [], 'the storey it speaks of is gone')
+                again = edited(later, {'removed': [{'level': 'LN'}], 'edit': {'levels': [
+                    {'id': 'LT', 'index': 2, 'template': 'up9', 'name': 'الدور الثاني', 'elevation': 6.4}], 'floors': {'up9': {'rooms': upstairs('u9')}}}})
+                self.assertEqual((said(again), len(stairs(again))), ([], 2))
+        roofless = edited(own_stairs(villa(2, basement=False)), aside)
+        more = {'edit': {'levels': [{'id': 'LT', 'index': 3, 'template': 'up9', 'name': 'الدور الثالث'}], 'floors': {'up9': {'rooms': upstairs('u9')}}}}
+        self.assertIn('لا يصل درج بين الدور الأول والدور الجديد', ' '.join(said(edited(roofless, more))), 'said anew: it still holds')
 
     def test_the_stairs_under_a_storey_that_takes_none_are_said_too(self):
         """An added storey ACS's stair does not reach leaves the whole core to be drawn from its rooms: the sound 1.0 m
@@ -403,15 +419,48 @@ class StairsAcsDrew(unittest.TestCase):
         plan = ST.with_default_stairs(U.validate(plan))[0]
         self.assertNotIn('أُعيد أيضًا', ' '.join(said(edited(plan, another(2, elevation=6.4)))))
 
+    def test_the_stairs_over_a_basement_with_no_stair_room_are_kept(self):
+        """The last look, 26 Dec 2026: a basement for cars, entered by its ramp, was asked for a stair room, and the
+        sound stair between the two storeys over it, which nobody touched, was drawn anew at another width."""
+        shape = lambda plan: [(r['id'], r['objects']) for f in plan['floors'].values() for r in f['rooms'] if r.get('objects')]
+        dry = another(-1, 'below', elevation=-3.2, name='القبو')
+        dry['edit']['floors']['new']['rooms'].pop()
+        for name, reply, asked in (('for cars, with a ramp', parking(), 0), ('for stores', dry, 1)):
+            for shared in (False, True):
+                with self.subTest(basement=name, one_floor_for_every_storey=shared):
+                    plan = shared_floor() if shared else own_stairs(villa(3, basement=False))
+                    out = edited(plan, reply)
+                    self.assertEqual((stairs(out), shape(out)), (stairs(plan), shape(plan)))
+                    self.assertEqual([lv['index'] for lv in out['levels']], sorted(lv['index'] for lv in out['levels']))
+                    self.assertEqual(len(said(out)), asked)
+                    self.assertNotIn('أُعيد أيضًا', ' '.join(said(out)))
+                    ST.validate_stair_report(out)
+                    top = edited(out, {'removed': [{'level': 'L2'}]})
+                    self.assertEqual((stairs(top), len(said(top))), (stairs(plan)[:1], asked))
+        self.assertEqual({o['stair']['flight_width_m'] for _, rows in shape(shared_floor()) for o in rows}, {.9}, 'drawn by an older rule')
+        added = edited(shared_floor(), {'edit': {'levels': [{'id': 'LT', 'index': 3, 'template': 'more', 'name': 'الدور الثالث', 'elevation': 9.6}],
+                                                 'floors': {'more': {'rooms': [dict({k: v for k, v in r.items() if k != 'objects'}, id='t_' + r['id'], **{
+                                                     k: [dict(o, id='t_%s_%s%d' % (r['id'], k, i)) for i, o in enumerate(r.get(k) or [])] for k in ('doors', 'windows')})
+                                                     for r in shared_floor()['floors']['residential_2']['rooms']]}}}})
+        self.assertEqual((self.joined(added), {o['stair']['flight_width_m'] for _, rows in shape(added) for o in rows}), ([0, 1, 2, 3], {1.2}),
+                         'a core with a stair more is drawn whole: its flights meet on landings of one depth')
+        plan = own_stairs(villa(2, basement=False))
+        out = edited(plan, parking(room('lobby', 'corridor', [5, 0, 3, 4], ('W', 2), name='موزع القبو')))
+        given = edited(out, {'edit': {'floors': {'cars': {'rooms': [
+            {'id': 'lobby', 'doors': [{'id': 'l9', 'edge': 'S', 'offset': 1.5, 'width': 1.0, 'height': 2.1, 'material': 'wood'}]},
+            room('stair_b', 'stairs', [5, 4, 3, 5.5], ('N', 1.5), name='الدرج', core_id='s1')]}}}})
+        self.assertEqual(self.joined(given), [-1, 0, 1], 'a stair room given to it later has its stair')
+
     def test_a_stair_room_put_right_later_is_given_its_stairs(self):
         """The note asks him for one stair room in both storeys; the edit that did it left them without ACS's stairs."""
         aside = another(2, elevation=6.4)
         aside['edit']['floors']['new']['rooms'][-1]['rect'] = [9, 4, 3, 5.5]
         rooms = lambda floor, *rows: {'edit': {'floors': {floor: {'rooms': list(rows)}}}}
         out = edited(own_stairs(villa(2, basement=False)), aside)
-        for reply in (rooms('ground', {'id': 'living', 'name': 'صالة العائلة'}), rooms('new', {'id': 'new_u1_stair', 'rect': [9, 4, 3, 5.4]})):
+        other = rooms('ground', {'id': 'living', 'name': 'صالة العائلة'})
+        for reply in (other, rooms('new', {'id': 'new_u1_stair', 'rect': [9, 4, 3, 5.4]})):
             left = edited(out, reply)                               # another room, and a stair room no better: nothing moves
-            self.assertEqual((stairs(left), left['meta']['acs_stairs'], said(left)), ([], out['meta']['acs_stairs'], []))
+            self.assertEqual((stairs(left), left['meta']['acs_stairs'], said(left)), ([], out['meta']['acs_stairs'], [said(out)[0].split(' أُعيد')[0]] if reply != other else said(out)))
             self.assertIs(ST.redraw_stairs(out, left), left)
             out = left
         self.assertEqual(self.joined(edited(out, rooms('new', {'id': 'new_u1_stair', 'rect': [5, 4, 3, 5.5]}))), [0, 1, 2])
@@ -435,6 +484,7 @@ class StairsAcsDrew(unittest.TestCase):
         out = edited(plan, {'removed': [{'level': 'L2'}]})
         self.assertEqual(stairs(out, own=False), [(0, 0, 1, 3.2)])
         self.assertIn('أزلنا الدرج المرسوم في الدور الأول', said(out)[0])
+        self.assertEqual(said(edited(out, {'edit': {'floors': {'ground': {'rooms': [{'id': 'living', 'wall_color': '#aabbcc'}]}}}})), said(out))
 
 
 class OnePlace(unittest.TestCase):

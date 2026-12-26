@@ -679,8 +679,8 @@ def fault_words(exc, model):
     return words.format(a=storey_name(level,model['levels'])) if level else _FAULT_NOWHERE
 
 
-# What an edit that changed the storeys says of their stairs, in the version's notes. One of an
-# earlier edit is taken out by the next, which may have put it right.
+# What an edit that changed the storeys says of their stairs, in the version's notes. It stays there until the
+# storeys, their stair rooms or their stairs change again (_as_told): then it is said anew if it still holds.
 EDIT_LEAD = 'الدرج بعد تعديل الأدوار: '
 _OWN_RISE = 'خارج ما نرسم له درجًا من أنفسنا (من 2.4 إلى 3.6 م)'
 _STOPPED = {
@@ -718,6 +718,12 @@ def _stair_rooms(model):
     return [[(r.get('id'),r.get('core_id'),r.get('rect'),r.get('doors')) for r in _cores(model,level)] for level,_ in _levels(model)]
 
 
+def _as_told(model):
+    """What the notes of an edit on the stairs (EDIT_LEAD) speak of: the storeys, their stair rooms and their stairs."""
+    return _joins(model),_stair_rooms(model),[o for level,_ in _levels(model) for r in model['floors'][level['template']]['rooms']
+                                              for o in r.get('objects') or [] if o.get('form')=='u_return' or _stair_object(o)]
+
+
 def _own_joins(model):
     """[(storey, the one above it, stair room)] that a stair of ACS's own joins."""
     levels=[level for level,_ in _levels(model)]
@@ -741,6 +747,45 @@ def _holds(model):
         return True
     except ValueError:
         return False
+
+
+def _drawn_again(before, model, stops):
+    """``model`` with ACS's own stairs (with_default_stairs). Where ``before`` had some, a basement with no stair room,
+    for cars above all, is left out of their core: it took the stairs of every storey over it away (26 Dec 2026)."""
+    rows=[level for level,_ in _levels(model)]
+    low=next((n for n,level in enumerate(rows) if _cores(model,level)),0)
+    if not low or len(rows)-low<2 or _joins(before) is None or not _own_joins(before):
+        return with_default_stairs(model,stops)[0]
+    under=lambda level:any(level is row for row in rows[:low])
+    out=with_default_stairs(dict(model,levels=[l for l in model['levels'] if not under(l)]),stops)[0]
+    none={'code':'STAIR_CORE_NOT_DECLARED'}; over=iter(out['levels'])
+    stops[:0]=[(none,a,b,()) for a,b in zip(rows[:low],rows[1:])]
+    if 'acs_stairs' in (out.get('meta') or {}):
+        out['meta']['acs_stairs']['unsupported'].insert(0,none)     # a stair room given to it later is drawn for
+    return dict(out,levels=[l if under(l) else next(over) for l in model['levels']])
+
+
+def _as_they_were(before, model):
+    """``model`` with ACS's own stairs of a core as ``before`` had them, where every one of them joins the same two
+    storeys at the same heights: an older plan's have other widths than ACS draws now. A core with a stair more is
+    drawn whole, or the new flight would start off the landing the old one ends on."""
+    own=lambda plan:[(room,o) for _,_,room in _own_joins(plan) for o in room['objects'] if _own_stair(o) and isinstance(o.get('stair'),dict)]
+    joins=lambda o:[o['stair'].get(k) for k in ('source_level_index','source_elevation_m','target_level_index','target_elevation_m')]+[
+        o['stair_provenance'].get('source_room_id')]
+    core=lambda o:o['stair_provenance'].get('core_id')
+    had=[(joins(o),o) for _,o in own(before)]; out=copy.deepcopy(model); rows=own(out)
+    more={core(o) for _,o in rows if joins(o) not in [at for at,_ in had]}
+    for room,o in rows:
+        if core(o) not in more:
+            room['objects'][room['objects'].index(o)]=copy.deepcopy(next(old for at,old in had if at==joins(o)))
+    return out if _holds(out) else model
+
+
+def _cars_alone(level, model):
+    """A basement for cars, entered by a ramp of its own: no stair room is asked of it (acs_plan_bridge._core_breaks)."""
+    from acs_residential_access import driven_in
+    from acs_storey_names import street_index
+    return level['index']<street_index(model['levels']) and driven_in(model['floors'][level['template']]['rooms'])
 
 
 def _instances_as_they_stand(model):
@@ -792,13 +837,13 @@ def redraw_stairs(before, model):
     the plan had and ACS's own stairs still hold: not a letter of it changes."""
     if not _shape_valid(model) or not _shape_valid(before):
         return model
-    meta=model.get('meta'); said=meta.get('assumptions') if isinstance(meta,dict) else None
-    if isinstance(said,list) and any(isinstance(a,str) and a.startswith(EDIT_LEAD) for a in said):
-        meta['assumptions']=[a for a in said if not (isinstance(a,str) and a.startswith(EDIT_LEAD))]
     own='acs_stairs' in (before.get('meta') or {}); joins=_joins(model)
     known=before['meta']['acs_stairs'] if own else None
     known=known.get('unsupported') if isinstance(known,dict) else None
-    same=joins==_joins(before)
+    same=joins==_joins(before); said=(model.get('meta') or {}).get('assumptions')
+    told=[a for a in said if isinstance(a,str) and a.startswith(EDIT_LEAD)] if isinstance(said,list) else []
+    if told and joins is not None and (not same or _as_told(before)!=_as_told(model)):
+        model['meta']['assumptions']=[a for a in said if a not in told]
     if not _uses_stair_contract(before) or joins is None or same and (not own or not _holds(before)):
         return model
     kept=model if same and _holds(model) else None
@@ -817,15 +862,18 @@ def redraw_stairs(before, model):
         (model.get('meta') or {}).pop('acs_stairs',None)
         stops=[]; redrawn=[]
         try:
-            model=with_default_stairs(model,stops)[0]
-            redrawn=_drawn_from_rooms(before,model) if _joins(before) is not None else []
+            model=_drawn_again(before,model,stops)
+            if _joins(before) is not None:
+                model=_as_they_were(before,model); redrawn=_drawn_from_rooms(before,model)
         except ValueError:
             stops=[]                                        # a stair that is not ACS's: its own check says why
         if kept is not None and len(_own_joins(model))<=len(_own_joins(kept)):
-            return kept
+            if not told:
+                return kept
+            model=kept; redrawn=[]; notes=[]
         for row,below,above,rooms in stops:
-            if row in (known or []):
-                continue                                    # a stair ACS could not draw before the edit either
+            if row in (known or []) and not told or row['code']=='STAIR_CORE_NOT_DECLARED' and _cars_alone(below,model):
+                continue                                    # one ACS could not draw before the edit either, or none is needed
             walls={d.get('edge') for r in rooms for d in r.get('doors') or [] if isinstance(d,dict)}
             code='STAIR_ENTRY_UNSUPPORTED' if len(walls)>1 else row['code']     # two doors, before a wider room
             notes.append(_STOPPED.get(code,_STOPPED_ELSE).format(
