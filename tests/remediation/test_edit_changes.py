@@ -320,10 +320,14 @@ class Edit(unittest.TestCase):
         self.assertFalse(first & ground)
 
     def test_a_reply_that_does_not_fit_is_refused_in_plain_arabic(self):
-        with self.assertRaises(E.AcsApiError) as caught:
-            self.edit(rooms_reply({'id': 'level_0_kitchen_9', 'name': 'مطبخ'}))
-        self.assertEqual(caught.exception.code, E.ACS_UPSTREAM_INVALID_JSON)
-        self.assertNotIn('level_0_kitchen_9', str(caught.exception))
+        for reply in (rooms_reply({'id': 'level_0_kitchen_9', 'name': 'مطبخ'}),
+                      {'removed': [{'level': 0}]}, {'removed': [{'level': 0}, {'floor': 'level_0'}]}):      # no storey is left
+            with self.subTest(reply=reply):
+                with self.assertRaises(E.AcsApiError) as caught:
+                    self.edit(reply)
+                self.assertEqual(caught.exception.code, E.ACS_UPSTREAM_INVALID_JSON)
+                self.assertIn('لم يُطبّق التعديل', str(caught.exception))
+                self.assertNotIn('level', str(caught.exception))
 
     def save(self, call):
         import acs_generation_job as JOBS

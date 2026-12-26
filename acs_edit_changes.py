@@ -451,6 +451,8 @@ def _remove(plan, removed):
             plan["levels"].pop(at[0])
         else:
             raise ChangesError("a removal names nothing")
+    if removed and not plan["levels"]:
+        raise ChangesError("no storey is left")
     for template in spare:
         if template in _used(plan):            # a storey is removed by its level, never through its floor
             raise ChangesError("floor %s to remove is the floor of a level" % template)
