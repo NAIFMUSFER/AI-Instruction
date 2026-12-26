@@ -76,8 +76,15 @@ function levelPlate() {
   return 'function levelPlate(grp,_pp,_pr,holes,_shape,baseY,slabT,fkey){\n'
     + VIEWER.slice(start, VIEWER.indexOf('\n', last)) + '\n}';
 }
+/** compile()'s own statement that hands buildRoom the ways through written in the rooms beside:
+ * what it gives is what the page draws, so a page that stops asking is seen here. */
+function levelOpenings() {
+  const said = [...VIEWER.matchAll(/^ *(def\.beside=.+;)$/gm)].map(m => m[1]);
+  assert.equal(said.length, 1, 'compile() gives buildRoom the openings of the rooms beside, once');
+  return 'function levelOpenings(rooms){\nconst def={};' + said[0] + '\nreturn def.beside;\n}';
+}
 const SOURCE = CONSTS.map(name => take(VIEWER, 'const ' + name)).join('\n') + '\n'
-  + FUNCTIONS.map(name => take(VIEWER, 'function ' + name + '(')).join('\n') + '\n' + levelPlate();
+  + FUNCTIONS.map(name => take(VIEWER, 'function ' + name + '(')).join('\n') + '\n' + levelPlate() + '\n' + levelOpenings();
 
 /** The page's scene of a plan, level by level, as compile() builds its rooms and level
  * plates (the plan's levels are on the ground, none open to the air), each plate over
@@ -96,7 +103,7 @@ export function pageScene(model, rectangles) {
     buildRacks: record(), buildLanes: record(), buildStations: record(), buildDocks: record(), buildObjects: record(),
     Math, Number, String, Array, Object, JSON, Set, Map, isFinite,
   };
-  const page = vm.runInNewContext(SOURCE + '\n({buildRoom, neighbourOpenings, shapePlates, levelPlate})', context);
+  const page = vm.runInNewContext(SOURCE + '\n({buildRoom, levelOpenings, shapePlates, levelPlate})', context);
   const def = {site: model.site, wall_h: model.wall_h, wall_t: model.wall_t, industrial: model.meta?.type === 'warehouse'};
   const levels = [...model.levels].sort((a, b) => a.index - b.index);
   const plates = {};
@@ -107,7 +114,7 @@ export function pageScene(model, rectangles) {
     plates[fkey] = page.shapePlates(rooms, rooms, 0, below);
     const rects = rectangles[fkey];
     page.levelPlate({}, {valid: true, rect: rects[0], rectangles: rects}, rects[0], [], plates[fkey], baseY, SLAB_T, fkey);
-    const shapeOthers = rooms.filter(r => !openAir(r)), beside = page.neighbourOpenings(rooms);
+    const shapeOthers = rooms.filter(r => !openAir(r)), beside = page.levelOpenings(rooms);
     for (const room of rooms)
       page.buildRoom({}, room, fkey, baseY, {...def, holes: [], ceilingHoles: [], doorPairs: null, beside,
         shapeOthers});

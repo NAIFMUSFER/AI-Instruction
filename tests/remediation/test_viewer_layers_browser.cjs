@@ -7,7 +7,8 @@
 //   4. the roof he hid and the cut he made leave with the building they were made on;
 //   5. a part painted under a cut is cut too, and a press on a basement room reads and colours
 //      the basement, not the first floor's room of the same id;
-//   6. what he drew himself, his measure and his notes, is never cut.
+//   6. what he drew himself, his measure and his notes, is never cut;
+//   8. a door written in one room only is open in the wall of the room beside it too.
 const path=require('node:path');
 const {ROOT,guestContext,openGuest}=require('./lib_guest_browser.cjs');
 const {launch}=require(path.join(ROOT,'tools/pw_chromium.js'));
@@ -85,6 +86,21 @@ async function run(browser,size,body){
   const browser=await launch();
   try{
     await run(browser,DESKTOP,async page=>{
+      // 8 · every way through of the plan is open in the picture, whichever of its two rooms lists it
+      const ways=await page.evaluate(async()=>{
+        const {model,lastBuilding}=await import('/app/ui/workspace-ui-wiring.js'),T=await import('three'),walls=[],out={ways:0,oneSided:0,walls:0,shut:[]};
+        model.updateMatrixWorld(true);model.traverse(o=>{if(o.isMesh&&/^WALL\|/.test(o.userData.tag||''))walls.push([o.userData.tag,new T.Box3().setFromObject(o).expandByScalar(-.01)]);});
+        out.walls=walls.length;
+        const line={N:([x,z])=>[true,z,x],S:([x,z,,d])=>[true,z+d,x],W:([x,z])=>[false,x,z],E:([x,z,w])=>[false,x+w,z]};
+        const at=(room,door)=>{const [along,fixed,start]=line[door.edge](room.rect),u=start+door.offset;return along?[u,fixed]:[fixed,u];};
+        for(const level of lastBuilding.levels){const rooms=lastBuilding.floors[level.template].rooms;
+          const all=rooms.flatMap(r=>(r.doors||[]).map(d=>[r,d,at(r,d)]));
+          for(const [room,door,[x,z]] of all){
+            out.ways++;if(door.to!=='outside'&&!all.some(([r,,q])=>r!==room&&Math.hypot(q[0]-x,q[1]-z)<.3))out.oneSided++;
+            const point=new T.Vector3(x,(level.elevation||0)+1,z),wall=walls.find(([,box])=>box.containsPoint(point));
+            if(wall)out.shut.push(door.id+' · '+wall[0]);}}
+        return out;});
+      check('no wall stands in a doorway of the plan',ways.walls>20&&ways.oneSided>=5&&ways.shut.length===0,JSON.stringify(ways));
       // 2 · the basement, by its own button and from above
       await page.evaluate(()=>window.ACS.guestView('top','F-1'));await rest(page);
       const under=await seenOn(page,'F-1','base');
