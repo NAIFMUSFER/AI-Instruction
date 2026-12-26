@@ -118,14 +118,24 @@ def storey_name(level, levels=()):
 
 def said_storeys(chosen, levels=(), label=''):
     """ («الدور الثالث»)», the names of the storeys ``chosen`` after the word ``label`` for what they are, and
-    '' when the only one is called by that word («قبو» of «القبو»): never the plan's own ids."""
+    '' when the only one is called by that word («قبو» of «القبو»): never the plan's own ids. Two basements are
+    «القبو» and «القبو الثاني», as every other note calls them, and storeys of one name are counted: a note that
+    named two as one had the customer delete one and left him refused (26 Dec 2026)."""
     plain = lambda text: {w[2:] if w.startswith('ال') else w for w in text.translate(_LETTERS).split()}
-    # One with no Arabic name of its own, under the street and numbered 0, is not «الدور الأرضي».
-    low = {id(levels[at]) for at in under_street(levels)}
-    names = [storey_name(level, levels) if id(level) not in low or own_name(level, levels) else 'القبو' for level in chosen]
+    # One with no Arabic name of its own, under the street and numbered 0, is not «الدور الأرضي»: it is
+    # counted from the street.
+    low, street = {id(levels[at]) for at in under_street(levels)}, street_index(levels)
+
+    def called(level):
+        if id(level) not in low or own_name(level, levels):
+            return storey_name(level, levels)
+        return floor_name(min(-1, level['index'] - street)) if type(level.get('index')) is int else 'القبو'
+    names = [called(level) for level in chosen]
     if len(names) == 1 and plain(names[0]) <= plain(label):
         return ''
-    return ' (%s)' % '، '.join(dict.fromkeys(names))
+    count = lambda name: names.count(name)
+    return ' (%s)' % '، '.join(name if count(name) == 1 else '%s باسم %s' % (
+        'دوران' if count(name) == 2 else '%d أدوار' % count(name), name) for name in dict.fromkeys(names))
 
 
 # A storey under the ground. One reading for every check, whatever number the plan gives it: the
@@ -135,12 +145,10 @@ def said_storeys(chosen, levels=(), label=''):
 BELOW_GRADE_M = -1.0        # a storey whose floor is this far below the ground is a basement
 # «قبو» as a word of its own: «دور القبول والتسجيل» and «المراقبون» hold its letters and no basement
 # (25 Dec 2026: a ground floor so named was numbered -1 and sunk 3.2 m, and a sound house refused).
-BASEMENT_WORDS = re.compile(r'(?<![ء-ي])[وف]?[بلك]?(?:ال|لل)?قبو(?:ا|ان|ين|ات|ها)?(?![ء-ي])|سرداب|بدروم|بدرون'
+BASEMENT_WORDS = re.compile(r'(?<![ء-ي])[وف]?[بلك]?(?:ال|لل)?قبو(?:ا|ان|ين|ات|ها)?(?![ء-ي])|سرداب|بدروم|بدرون|بيسمي?نت'
                             r'|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض')
-# In a storey's own name «بيسمنت» is one too, and «تحت مستوى الشارع» settles it even after «الدور الأرضي»: they are
-# the words the question about the street asks him to write (acs_residential_access.no_entrance). In a brief
-# they may speak of the land.
-_BELOW_WORDS = re.compile(BASEMENT_WORDS.pattern + r'|بيسمنت')
+# In a storey's own name «تحت مستوى الشارع» settles it even after «الدور الأرضي»: they are the words the question
+# about the street asks him to write (acs_residential_access.no_entrance). In a brief they may speak of the land.
 _BELOW_STREET = re.compile(r'تحت\s+(?:مستوي\s+)?(?:ال)?شارع')
 # A floor half under the ground says the ground's word and is not the ground floor.
 _HALF_GROUND = re.compile(r'(?:نصف|نص|شبه|half|semi|sub|lower)[\s_-]*(?:ال)?(?:ارضي|ground)|ارضي\s+(?:ال)?(?:سفلي|منخفض)')
@@ -184,7 +192,7 @@ def says_basement(level):
         street = _BELOW_STREET.search(text)
         if street and not _OVER.search(text[:street.start()]):
             return True
-        below, ground = _BELOW_WORDS.search(text), None if _HALF_GROUND.search(text) else _GROUND_WORDS.search(text)
+        below, ground = BASEMENT_WORDS.search(text), None if _HALF_GROUND.search(text) else _GROUND_WORDS.search(text)
         if below or ground:
             return bool(below) and not (ground and ground.start() < below.start()) and not _OVER.search(text[:below.start()])
         if key == 'id' and re.match(r'\s*b\d', text):          # B1, B2

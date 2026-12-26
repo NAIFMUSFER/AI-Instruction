@@ -4541,6 +4541,62 @@
    "unclear": [
     "brief-conflict-pool"
    ]
+  },
+  {
+   "id": "BS-01",
+   "group": "«بيسمنت» is a basement (26 Dec 2026)",
+   "brief": "فيلا دورين على أرض 20 × 30 م، بدون بيسمنت",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "BS-02",
+   "group": "«بيسمنت» is a basement (26 Dec 2026)",
+   "brief": "فيلا دورين، مابي بيسمنت",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "BS-03",
+   "group": "«بيسمنت» is a basement (26 Dec 2026)",
+   "brief": "فيلا دورين، البيسمنت ماله داعي",
+   "absent": [
+    "basement"
+   ],
+   "present": [],
+   "asks_basement": false,
+   "extra_level": false,
+   "level_count": 2
+  },
+  {
+   "id": "BS-04",
+   "group": "«بيسمنت» is a basement (26 Dec 2026)",
+   "brief": "فيلا دورين مع بيسمنت",
+   "absent": [],
+   "present": [],
+   "asks_basement": true,
+   "extra_level": true,
+   "level_count": 2
+  },
+  {
+   "id": "BS-05",
+   "group": "«بيسمنت» is a basement (26 Dec 2026)",
+   "brief": "فيلا من دورين وبيسمنت للمواقف",
+   "absent": [],
+   "present": [],
+   "asks_basement": true,
+   "extra_level": true,
+   "level_count": 2
   }
  ]
 }

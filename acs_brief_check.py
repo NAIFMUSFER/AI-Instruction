@@ -5133,7 +5133,7 @@ def absent_found(model, key):
     kind, label = _ABSENT_KIND.get(key), _ABSENT_LABEL.get(key)
     if kind == "storey":
         levels = ruled_storeys(model, [key])
-        return label + said_storeys(levels[:4], model["levels"], label) if levels else None
+        return ("أكثر من " * (len(levels) > 1) + label + said_storeys(levels[:4], model["levels"], label)) if levels else None
     if kind == "majlis":
         named = [r for _, r in _rooms(model) if in_family(r, "majlis")
                  and (key == "majlis" or re.search(_MAJLIS_NAMED[key]["design"], plain(_name(r))))]

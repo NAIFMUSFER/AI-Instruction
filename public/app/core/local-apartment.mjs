@@ -1537,8 +1537,8 @@ function buildRequestedApartment(t,form,options) {
   // «ما نبي مجلس نساء» say what «بدون» says, so they neither refuse the draft nor list an
   // element as not drawn.
   const ruledWords=RULED_HERE.map(key=>ruledOutWords(t,key)).filter(Boolean);
-  const positive=ruledWords.reduce((s,w)=>s.split(w).join(' '),t).replace(/(?:لا\s+(?:يوجد|توجد|اريد|ابي|يتضمن|يشمل)(?:\s+(?:بها|فيها|به|فيه))?\s+|(?<![ء-ي])و?لا\s+|بلا\s*|(?:ب|من\s+)?دون\s+)(?:اي\s*)?(?:ال)?(?:قبو|بدروم|افنيه|فناء|حوش|دوبلكس|دوبليكس|منور|مناور|ملحق|محلات|مواقف|مجلس|مسبح|غرفه\s+(?:خادمه|سائق))/g,'');
-  if(/قبو|بدروم/.test(positive)) unsupported('يتضمن وصفك قبواً. يدعم مخطط الشقق المحلي الأدوار فوق الأرض فقط.');
+  const positive=ruledWords.reduce((s,w)=>s.split(w).join(' '),t).replace(/(?:لا\s+(?:يوجد|توجد|اريد|ابي|يتضمن|يشمل)(?:\s+(?:بها|فيها|به|فيه))?\s+|(?<![ء-ي])و?لا\s+|بلا\s*|(?:ب|من\s+)?دون\s+)(?:اي\s*)?(?:ال)?(?:قبو|بدروم|بيسمي?نت|افنيه|فناء|حوش|دوبلكس|دوبليكس|منور|مناور|ملحق|محلات|مواقف|مجلس|مسبح|غرفه\s+(?:خادمه|سائق))/g,'');
+  if(/قبو|بدروم|بيسمي?نت/.test(positive)) unsupported('يتضمن وصفك قبواً. يدعم مخطط الشقق المحلي الأدوار فوق الأرض فقط.');
   // Requests the local plan cannot draw are never dropped silently: listed before drawing, or refused.
   if(/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:منور|مناور)(?![ء-ي])/.test(positive))
     cannotDraw('lightwell','منور للتهوية: ترسم المسودة المجانية فناءً مركزياً مفتوحاً للسماء فقط (اكتب «فناء» بأبعاده إن كان هذا مقصودك)',

@@ -50,7 +50,7 @@ Blocking:
   or a storey above the count the brief states, a mezzanine or a roof annex,
   that the brief does not ask for. A basement is a level below grade (a
   negative index, an elevation of acs_storey_names.BELOW_GRADE_M or lower, kind "basement", an
-  id B1, B2 ... or a name with «قبو»); the brief asks for one with «قبو», «سرداب», «بدروم», basement or
+  id B1, B2 ... or a name with «قبو»); the brief asks for one with «قبو», «سرداب», «بدروم», «بيسمنت», basement or
   cellar, not negated («بدون قبو», «ما طلبت قبو», "no basement"). A roof (kind
   "roof", or a level named for it: «السطح», roof, id R) counts only when rooms
   to live in stand on it, as a roof annex. The storey count is the one the
@@ -108,7 +108,7 @@ from acs_geometry_contract import core_room
 from acs_api_errors import ar_count, unit_ar as _unit_ar, unit_names
 from acs_core_align import PASSAGE_WORDS as _PASSAGE_WORDS
 from acs_residential_access import CIRCULATION_ROLES, ENTRY_ROLES     # where a person comes in and walks
-from acs_storey_names import BASEMENT_WORDS as _BASEMENT, below_grade, own_name, said_storeys, says_basement
+from acs_storey_names import BASEMENT_WORDS as _BASEMENT, below_grade, own_name, said_storeys
 
 GUEST_WC_MAX_M = 6.0        # a guest WC "next to the majlis": a few steps from its door, never a walk down the flat
 SHARED_WALL_MIN_M = T.SHARED_EDGE_MIN_M   # 0.6 m: a wall, not a corner touch (as acs_validate)
@@ -385,10 +385,19 @@ def asks_for(brief, pattern):
     return False
 
 
+# A storey's name that no room carries; «المواقف» and «المستودع» are rooms' names too.
+_STOREY_NAME = re.compile(r'دور|طابق|تسويه|ارضي')
+
+
 def _named_in(brief, level):
-    """Whether the brief asks for a storey by the design's own name for it («تسوية» of «التسوية»)."""
+    """Whether the brief asks for a storey by the design's own name for it («تسوية» of «التسوية»). «مواقف لسيارتين»
+    asks for no storey called «المواقف»: a name a room carries too is asked for as «دور المواقف» (26 Dec 2026).
+    «تسوية الأرض» levels the land."""
     words = [w[2:] if w.startswith('ال') else w for w in _norm(own_name(level) or '').split()]
-    return bool(words) and asks_for(brief, re.compile(r'(?<![\w])[وفبل]?(?:ال|لل)?' + r'\s+(?:ال)?'.join(map(re.escape, words)) + r'(?!\w)'))
+    said = r'\s+(?:ال)?'.join(map(re.escape, words))
+    if not _STOREY_NAME.search(' '.join(words)):
+        said = r'(?:دور|طابق)\s+(?:ال|لل)?' + said
+    return bool(words) and asks_for(brief, re.compile(r'(?<![\w])[وفبل]?(?:ال|لل)?' + said + r'(?!\w)(?!\s+(?:ال)?(?:ارض|موقع))'))
 
 
 def _level_text(level):
@@ -453,22 +462,23 @@ def storey_findings(building, brief):
 
     def unasked(code, chosen, key, what, **data):
         said = BC.ruled_out(brief, key) if isinstance(brief, str) else None
+        drawn, away, asked = ('أكثر من ' + what, 'احذفها كلها', 'لم تطلبها') if len(chosen) > 1 else (what, 'احذفه', 'لم تطلبه')
         if said:
-            finding(code, chosen, 'كتبتَ في وصفك «%s»، وفي التصميم %s%%s. احذفه من التصميم.'
-                    % (' '.join(said.split()).replace('%', '%%')[:80], what), ruled_out=key, what=what, **data)
+            finding(code, chosen, 'كتبتَ في وصفك «%s»، وفي التصميم %s%%s. %s من التصميم.'
+                    % (' '.join(said.split()).replace('%', '%%')[:80], drawn, away), ruled_out=key, what=what, **data)
         elif key in unclear:
             quote, word, bare, feminine, how = unclear[key]
             ending = 'ة' if feminine else ''
             also, about = ('', ' بما كتبته عنه') if how == 'said' else (' أيضًا', '')
             finding(code, chosen, ('كتبتَ في وصفك «%s»، ولم يتضح هل «%s» مستبعد%s%s أم مطلوب%s%s، وفي التصميم %s%%s. '
-                                   'لا يُضاف قبل أن تجيب: احذفه من التصميم، أو اكتب «بدون %s» أو «مع %s» في الوصف.')
-                    % tuple(str(v).replace('%', '%%')[:80] for v in (quote, word, ending, also, ending, about, what, bare, bare)),
+                                   'لا يُضاف قبل أن تجيب: %s من التصميم، أو اكتب «بدون %s» أو «مع %s» في الوصف.')
+                    % tuple(str(v).replace('%', '%%')[:80] for v in (quote, word, ending, also, ending, about, drawn, away, bare, bare)),
                     unclear=key, what=what, **data)
         else:
-            finding(code, chosen, 'أُضيف إلى التصميم %s%%s لم تطلبه في وصفك. احذفه من التصميم، أو اكتب «مع %s» في الوصف '
-                    'إن أردته.' % (what, what), 'أُضيف %s (%%s) لم يطلبه الوصف.' % what + decision, what=what, **data)
+            finding(code, chosen, 'أُضيف إلى التصميم %s%%s %s في وصفك. %s من التصميم، أو اكتب «مع %s» في الوصف '
+                    'إن أردته.' % (drawn, asked, away, what), 'أُضيف %s (%%s) لم يطلبه الوصف.' % what + decision, what=what, **data)
     # «التسوية»، «دور الخدمات»: he asks for it by the name the storey has.
-    low = [l for l in by_kind['basement'] if says_basement(l) or not _named_in(brief, l)]
+    low = [l for l in by_kind['basement'] if not _named_in(brief, l)]
     if low and not asks_for(brief, _BASEMENT):
         unasked('UNASKED_BASEMENT', low, 'basement', 'قبو')
     if by_kind['mezzanine'] and not asks_for(brief, _MEZZANINE):
