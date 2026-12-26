@@ -1429,30 +1429,42 @@ def _openings(building, rules, blocking, advisory, only=None):
 def _roofs_under(building, index):
     """The rects of the storey directly below ``index`` that carry a roof at its floor. A garden,
     a pool, a court and a car space with no walls have none, and a room taller than its storey
-    ends above it. Only the storey directly below holds a terrace: a deck two storeys down
-    leaves the door opening onto the air (review 87)."""
+    ends above it. Taller by its own stated wall height, that is: the building's default says so
+    only of a hall, from half a storey over the floor above, and never of a room that floor
+    covers. A default a little higher than its storeys is a slip of the plan, and a real terrace
+    was called a fall for it. Only the storey directly below holds a terrace: a deck two storeys
+    down leaves the door opening onto the air (review 87)."""
     from acs_geometry_contract import LEVEL_JOIN_M, level_elevation, open_air, role_words
     from acs_residential_access import COURT_ROLES, enclosed
-    from acs_validate import CAR_WORDS, COVERED_WORDS
+    from acs_validate import CAR_WORDS, COVERED_WORDS, SUPPORTED_SHARE
     levels = {_index(l): l for l in _from_street(building)}
     below = [i for i in levels if i < index]
     if not below:
         return []
     storey, default = building.get('floor_height'), building.get('wall_h')
     base, floor = (level_elevation(dict(levels[i], index=i), storey if _num(storey) else 3.2) for i in (max(below), index))
+    here = [r['rect'] for r in _rooms(building, levels[index]['template'])] if index in levels else []
+
+    def passes(room):
+        own = room.get('wall_h')
+        if _num(own):
+            return base + own > floor + LEVEL_JOIN_M
+        x, z, w, d = room['rect']
+        under = sum(max(0, min(x + w, a + c) - max(x, a)) * max(0, min(z + d, b + e) - max(z, b)) for a, b, c, e in here)
+        return _num(default) and base + default > floor + (floor - base) / 2 and under < SUPPORTED_SHARE * w * d
+
     out = []
     for room in _rooms(building, levels[max(below)]['template']):
-        (role, words), tall = role_words(room), room.get('wall_h', default)
+        role, words = role_words(room)
         covered = words & COVERED_WORDS and (enclosed(room) or not words & CAR_WORDS)
-        if (covered or not open_air(room) and role not in COURT_ROLES) \
-                and not (_num(tall) and base + tall > floor + LEVEL_JOIN_M):
+        if (covered or not open_air(room) and role not in COURT_ROLES) and not passes(room):
             out.append(room['rect'])
     return out
 
 
-def _stands_on(roofs, room, door):
-    """Whether the ``roofs`` hold whoever steps out of the door, across its whole width: a roof
-    shallower than LEDGE_M is a ledge along the wall."""
+def _stands_on(roofs, room, door, into=False):
+    """Whether the ``roofs`` hold whoever steps out of the door, or ``into`` its room, across its
+    whole width: a roof shallower than LEDGE_M is a ledge along the wall."""
     from acs_geometry_contract import LEDGE_M
     from acs_plan_integrity import _minus
     from acs_residential_access import WALL_GAP_M, _door_span, edge
@@ -1460,7 +1472,7 @@ def _stands_on(roofs, room, door):
     if span is None:
         return True         # a door with no size is asked for it (OPENING_INCOMPLETE)
     line, (lo, hi), half = edge(room, door['edge'])[0], span, WALL_GAP_M / 2
-    near = line if door['edge'] in ('S', 'E') else line - LEDGE_M
+    near = line if (door['edge'] in ('S', 'E')) != into else line - LEDGE_M
     left = [(lo, near, hi - lo, LEDGE_M) if door['edge'] in ('N', 'S') else (near, lo, LEDGE_M, hi - lo)]
     for x, z, w, d in roofs:            # two roofs with their wall between them are one
         left = [piece for r in left for piece in _minus(r, (x - half, z - half, w + 2 * half, d + 2 * half))]
@@ -1482,12 +1494,14 @@ def upper_doors(building):
     """[(template, room, door, indices over nothing, indices over the roof below, (the room it
     leads out of, its wall, the space with no floor or None))]: every door of a storey above the
     street's that leads onto no floor of its own storey. Over a roof of the storey below it opens
-    onto a terrace; over nothing it is a fall. Not listed: a door across a strip too narrow to be
-    floor (acs_plan_integrity.door_gaps names it), nor one on a side with no wall."""
+    onto a terrace; over nothing it is a fall. A court or a light well of the storey is held to
+    the same: over a roof it stands on it, over an open court or the air it has no floor. Not
+    listed: a door across a strip too narrow to be floor (acs_plan_integrity.door_gaps names
+    it), nor one on a side with no wall."""
     if len(_from_street(building)) < 2:
         return []
     from acs_plan_integrity import _door_gap
-    from acs_residential_access import OPPOSITE, WALL_GAP_M, open_side
+    from acs_residential_access import COURT_ROLES, OPPOSITE, WALL_GAP_M, open_side
     out = []
     for template, indices in _groups(building, 'upper'):
         rooms = _rooms(building, template)
@@ -1502,8 +1516,12 @@ def upper_doors(building):
                 if other is not None:
                     wells = [r for r, inside in ((other, room), (room, other)) if _drops(r, inside, door)]
                     if len(wells) == 1:
-                        inside, side = (room, door['edge']) if wells[0] is other else (other, OPPOSITE[door['edge']])
-                        out.append((template, room, door, indices, [], (inside, side, wells[0])))
+                        well = wells[0]
+                        inside, side = (room, door['edge']) if well is other else (other, OPPOSITE[door['edge']])
+                        court = str(well.get('role') or '').lower() in COURT_ROLES
+                        void = [i for i in indices if not (court and _stands_on(roofs[i], room, door, well is room))]
+                        if void:
+                            out.append((template, room, door, void, [], (inside, side, well)))
                 elif _door_gap(rooms, room, door, []) is None:
                     over = [i for i in indices if _stands_on(roofs[i], room, door)]
                     out.append((template, room, door, [i for i in indices if i not in over], over, (room, door['edge'], None)))

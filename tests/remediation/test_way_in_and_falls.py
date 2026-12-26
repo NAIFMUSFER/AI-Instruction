@@ -483,6 +483,44 @@ class DoorsOntoAFall(unittest.TestCase):
         self.assertIn(FALL, codes(review(self.beside(('living', [12, 0, 6, 9]), wall_h=6.2))))
         self.assertNotIn(FALL, codes(review(self.beside(('living', [12, 0, 6, 9]), wall_h=3.2))))
 
+    def test_a_building_default_a_little_over_its_storeys_takes_no_terrace_away(self):
+        """The independent checker, 26 December 2026: with one wall height for the whole building over the
+        storey height, a terrace on the ground floor's roof was a fall, and the free repair took its door."""
+        def tall(walls, **written):
+            model = self.beside(('living', [12, 0, 6, 9]), **written)
+            storey = model['levels'][1]['elevation'] - model['levels'][0]['elevation']
+            return dict(model, wall_h=round(storey + walls, 2)), storey
+        for walls in (-.2, .2, .4, .8, 1.2):
+            with self.subTest(walls=walls):
+                model, _ = tall(walls)
+                self.assertNotIn(FALL, codes(review(model)))
+                healed, notes, _, _ = SH.heal(model, [], 'فيلا')
+                self.assertIn('fall', [d.get('id') for d in rooms(healed, 'upper')['bed2']['doors']], notes)
+        # A room's own height says so, whatever the building's, and so does the building's of a hall.
+        self.assertIn(FALL, codes(review(tall(-.2, wall_h=3.9)[0])))
+        self.assertNotIn(FALL, codes(review(tall(5, wall_h=3.0)[0])))
+        self.assertIn(FALL, codes(review(tall(5)[0])))
+        # A room under the storey itself has that storey's floor over it: a terrace there is one.
+        model, _ = tall(5)
+        model['floors']['upper']['rooms'].append(room('out', 'terrace', [12, 0, 6, 9], walls='none', name='السطح'))
+        self.assertNotIn(FALL, codes(review(model)))
+
+    def test_a_court_upstairs_stands_on_the_roof_below_it(self):
+        """The same check: a court drawn upstairs over a room was «a space with no floor», and the bedroom's
+        door onto it was removed. Over an open court, or over nothing, it has none."""
+        for role in ('courtyard', 'light_well'):
+            for on in ('bed2', 'out'):
+                with self.subTest(role=role, on=on):
+                    model = self.beside(('living', [12, 0, 4, 9]), (role, [12, 0, 4, 4]), on=on)
+                    self.assertNotIn(FALL, codes(review(model)))
+                    healed, notes, _, _ = SH.heal(model, [], 'فيلا')
+                    self.assertIn('fall', [d.get('id') for d in rooms(healed, 'upper')['bed2' if on == 'bed2' else 'out']['doors']], notes)
+                    for below in ('courtyard', 'garden'):
+                        self.assertIn(FALL, codes(review(self.beside((below, [12, 0, 4, 9]), (role, [12, 0, 4, 4]), on=on))), below)
+                    self.assertIn(FALL, codes(review(self.beside(None, (role, [12, 0, 4, 4]), on=on))))
+                    # Half over the roof is a fall at the other half.
+                    self.assertIn(FALL, codes(review(self.beside(('living', [12, 0, 4, 2]), (role, [12, 0, 4, 4]), on=on))))
+
     def test_the_roof_below_has_to_hold_whoever_steps_out_across_the_whole_door(self):
         for deep, told in ((0.3, True), (0.5, True), (0.6, False), (3, False)):
             with self.subTest(deep=deep):
@@ -498,7 +536,8 @@ class DoorsOntoAFall(unittest.TestCase):
         for role in ('light_well', 'courtyard', 'void', 'atrium', 'open_to_below', 'double_height'):
             for on in ('bed2', 'out'):
                 with self.subTest(role=role, on=on):
-                    model = self.beside(('living', [12, 0, 4, 9]), (role, [12, 0, 4, 4]), on=on)
+                    below = 'courtyard' if role in A.COURT_ROLES else 'living'
+                    model = self.beside((below, [12, 0, 4, 9]), (role, [12, 0, 4, 4]), on=on)
                     found = [i for i in review(model)['issues'] if i['code'] == FALL]
                     self.assertEqual([i['room_ref'] for i in found], [['upper', 'bed2']])
                     for words in ('الدور الأول', 'الشرقي', '«المنور»', 'احذف'):
