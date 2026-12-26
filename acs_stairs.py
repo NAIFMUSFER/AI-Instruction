@@ -893,7 +893,7 @@ def redraw_stairs(before, model):
     them; the storeys were counted again and it was not, so every written edit that took a storey away, or put one
     between two, was refused after it was paid for, and one that added a storey on top left it with no stair (26 Dec
     2026). ACS's own stairs are taken out and drawn again by with_default_stairs, as for a new plan; one the customer
-    or the designer drew stays and follows its storey. An edit that changes the stair rooms where ACS could draw no
+    or the designer drew stays, follows its storey, and goes on up to one put over it (_goes_on_up). An edit that changes the stair rooms where ACS could draw no
     stair of its own is drawn for again, and kept when it takes more. ``model`` itself where the storeys are the ones
     the plan had and ACS's own stairs still hold: not a letter of it changes."""
     if not _shape_valid(model) or not _shape_valid(before):
