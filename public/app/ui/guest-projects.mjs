@@ -88,11 +88,13 @@ function deleteButton(scope, name, item) {
     try {
       await new Promise((resolve, reject) => {
         const gone = indexedDB.deleteDatabase(scope);
-        gone.onsuccess = resolve; gone.onerror = () => reject(gone.error); gone.onblocked = () => reject(new Error('OPEN_ELSEWHERE'));
+        gone.onsuccess = resolve; gone.onerror = () => reject(gone.error);
+        // The browser holds the request: it is carried out when the window that has it open lets it go.
+        gone.onblocked = () => { button.textContent = 'مفتوح في نافذة أخرى: يُحذف عند إغلاقها'; };
       });
       (item.nextElementSibling || item.previousElementSibling)?.querySelector('a,button')?.focus();
       item.remove();
-    } catch { button.disabled = false; button.textContent = 'تعذّر الحذف: المشروع مفتوح في نافذة أخرى'; }
+    } catch { button.disabled = false; button.textContent = 'تعذّر الحذف. أعد المحاولة'; }
   });
   return button;
 }
