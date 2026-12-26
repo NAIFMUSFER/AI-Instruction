@@ -1582,7 +1582,7 @@ def _upper_voids(building, brief=None, apart=False):
     if not rows:
         return []
     street, level, at_first = _above_street(building, rows)
-    first, named = _index(level), on_a_street(level)
+    first, named = level and _index(level), level and on_a_street(level)
     doors = {id(row[2]): row for row in at_first if upper_hall(row[5][0])}
     own = {key for key, row in doors.items() if own_upper_entrance(building, row[0], row[5][0], row[2], brief)}
     met = set(doors) if named else own if upper_street_told(brief) else set()
@@ -1595,13 +1595,22 @@ def _upper_voids(building, brief=None, apart=False):
     return out
 
 
+def _first_above(building):
+    """The first storey above the one people come into (acs_residential_access.entered_index), or None. Over a storey
+    whose name puts it under the street, that one is the second from the lowest: until 26 Dec 2026 the door of its
+    corridor was told as a fall, or taken away without a word."""
+    from acs_residential_access import entered_index
+    at = entered_index(building, _occupied(building))
+    return next((l for l in _from_street(building) if _index(l) > at), None)
+
+
 def _above_street(building, rows):
-    """(the storeys that are at the street, the first storey above it, the upper_doors rows of that storey that may be
-    a way into it from a street of its own)."""
+    """(the storeys that are at the street, the first storey above it or None, the upper_doors rows of that storey that
+    may be a way into it from a street of its own)."""
     from acs_residential_access import entered_index, street_door_above
     street = {entered_index(building, _occupied(building)), *(street_door_above(building) or [])[:1]}
-    level = _from_street(building)[1]
-    first = _index(level)
+    level = _first_above(building)
+    first = level and _index(level)
     return street, level, [row for row in rows if first in row[3] and first not in street and row[5][2] is None and _lets_a_person(row)]
 
 
@@ -1610,7 +1619,8 @@ def _way_in_words(building, row, void):
     first storey above the street, wide enough for a person, of a hall or of a room people sit in. Empty for others."""
     from acs_residential_access import _FIRST_ROOMS, LIVING_ROLES, MAJLIS_ROLES, _welcome, upper_hall
     from acs_storey_names import floor_name
-    room, first = row[5][0], _index(_from_street(building)[1])
+    room, level = row[5][0], _first_above(building)
+    first = level and _index(level)
     if first not in void or row[5][2] is not None or not _lets_a_person(row) or not (
             upper_hall(room) or _welcome(room)[1] < len(_FIRST_ROOMS)
             or str(room.get('role') or '').lower() in LIVING_ROLES | MAJLIS_ROLES):
@@ -1623,7 +1633,7 @@ def way_in_words(building):
     """{(storey, room id): _way_in_words} of the rooms with an upper door onto the air that he may have meant as an
     entrance: what the record of its removal from that storey says too (acs_self_heal)."""
     rows = [row for row in upper_doors(building, True) if row[3]]
-    return {(_index(_from_street(building)[1]), row[5][0].get('id')): words
+    return {(_index(_first_above(building)), row[5][0].get('id')): words
             for row, words in ((row, _way_in_words(building, row, row[3])) for row in rows) if words}
 
 

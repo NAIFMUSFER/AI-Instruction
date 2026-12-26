@@ -1793,7 +1793,7 @@ def street_entrance_again(building,room,door):
         lo,hi=portals({'rect':r['rect'],'doors':[d]},d['edge'])[0]
         return d['edge'],(lo+hi)/2
     name=lambda r:' '.join(_plain(said_name(r)).split())
-    street=(street_level([l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']) or {}).get('template')
+    street=(street_level([l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof'],building) or {}).get('template')
     below=next((rows for t,rows in _rooms_of(building) if t==street),[])
     side,at=place(room,door)
     return any(name(r)==name(room) and any(s==side and abs(a-at)<=SAME_DOOR_M+EPS for s,a in (place(r,d) for d in outside_doors(r,below)))

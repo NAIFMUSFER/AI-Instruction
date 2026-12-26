@@ -840,6 +840,34 @@ class AnEntranceOnEachStreet(unittest.TestCase):
                 self.assertEqual(at, {1: [True], 2: [False]})
                 self.assertEqual([c for c in codes(review(healed, brief=brief)) if c == FALL], left)
 
+    def test_over_a_storey_under_the_street_the_first_storey_is_asked_about_too(self):
+        """26 December 2026: with «التسوية (تحت مستوى الشارع)» stored as 0, the ground floor was read as the first storey
+        above the street, and the corridor's door of the real first storey went for free without a word."""
+        def over(name, role='corridor', own='الموزع'):
+            model = two_entrances(role, own, levels=('الدور الأرضي', 'الدور الأول'))
+            under = copy.deepcopy(model['floors'][model['levels'][0]['template']])
+            for room in under['rooms']:
+                room.update(windows=[], doors=[d for d in room['doors'] if (room['id'], d['edge']) != ('hall', 'N')])
+            for level in model['levels']:
+                level.update(index=level['index'] + 1, elevation=level['elevation'] + 3.2)
+            model['floors']['under'] = under
+            model['levels'].insert(0, {'id': 'U', 'index': 0, 'template': 'under', 'elevation': 0, 'height': 3.2, 'name': name})
+            return model
+        for name in ('التسوية (تحت مستوى الشارع)', 'التسوية'):
+            with self.subTest(under=name):
+                model = over(name)
+                self.assertEqual(A.entered_index(model, model['levels']), 1)
+                asked, = [i for i in review(model)['issues'] if i['code'] == FALL]
+                self.assertEqual((asked['answer']['question'], asked['answer']['level_index']), ('upper_street', 2))
+                self.assertIn('هل الدور الأول على شارع؟', asked['message'])
+                self.assertIn('no', asked['answer'])
+                self.assertTrue(self.kept(model))
+                # A living room's goes for free, and its record says how to ask for an entrance there.
+                sitting = over(name, 'living', 'صالة')
+                fall, = [i for i in review(sitting)['issues'] if i['code'] == FALL]
+                self.assertIn('«أضف بهو مدخل في الدور الأول بابه على الشارع»', fall['message'])
+                self.assertFalse(self.kept(sitting))
+
     def test_the_quick_generator_keeps_it_too(self):
         import acs_residential_generation as G
         for brief in ('فيلا', 'فيلا على أرض منحدرة'):
