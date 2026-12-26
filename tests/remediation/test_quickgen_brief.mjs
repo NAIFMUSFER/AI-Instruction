@@ -509,7 +509,7 @@ await check('Household handoff asks only remaining questions and requires consen
     return {dialog,press,survey,field,launch:panel.querySelector('.cw-ask-start'),check:decisions.check};
   }
   const prior=globalThis.window;
-  globalThis.window={history:{state:null,replaceState(){}}};
+  globalThis.window={history:{state:null,replaceState(){}},addEventListener(){}};
   try{
     const guest=mount(brief,true);
     guest.survey(true);
