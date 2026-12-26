@@ -813,6 +813,57 @@ class Pipeline(unittest.TestCase):
         self.assertLess(len(POSITION_REPAIR_SYSTEM) * 20, len(U.system_prompt('warehouse')))
 
 
+class TheBuildingIsCalledWhatItIs(unittest.TestCase):
+    """25 Dec 2026, second check: a factory was told of «المستودع», and a note that lets the plan be approved
+    said «لا يُعتمد مستودع بلا أبواب تحميل»."""
+
+    def said(self, kind):
+        """{code: {severity: message}} of one hall drawn seven ways, under ``kind``."""
+        door = {'id': 'd', 'edge': 'S', 'offset': 5, 'width': 1.2, 'height': 2.1}
+        dock = {'id': 'k', 'edge': 'N', 'offset': 4, 'width': 3.0, 'height': 3.0, 'count': 9, 'pitch': 4.0}
+        out = {}
+        for w, d, high, role, more, brief in (
+                (50, 30, 8, 'production', {'doors': [door]}, None), (50, 30, 8, 'production', {'doors': []}, None),
+                (50, 30, 8, 'shipping', {'doors': [door]}, None), (50, 30, 8, 'production', {'doors': [door]}, 'فيه 4 أرصفة شحن'),
+                (20, 20, 8, 'shipping', {'doors': [door], 'docks': [dock]}, None),
+                (100, 40, 8, 'production', {'doors': [door]}, None), (100, 40, 6, 'production', {'doors': [door]}, None),
+                (200, 170, 8, 'storage', {'doors': []}, None), (200, 200, 6, 'storage', {'doors': []}, None)):
+            hall = dict({'id': 'h', 'name': 'صالة', 'role': role, 'rect': [0, 0, w, d], 'walls': 'full', 'windows': []}, **more)
+            plan = model((w, d), [], high)
+            plan['meta']['type'], plan['floors']['ground']['rooms'] = kind, [hall]
+            for found in WP.blocking_findings(plan, brief, []) + WP.check(plan, [], brief or 'صالة'):
+                out.setdefault((found['code'], found['severity']), set()).add(found['message'])
+        return out
+
+    def test_a_factory_is_never_told_of_a_store(self):
+        store = self.said('warehouse')
+        for wanted in ('WAREHOUSE_NO_LOADING_DOORS', 'WAREHOUSE_EXITS_SHORT', 'WAREHOUSE_NO_PERSONNEL_EXIT',
+                       'WAREHOUSE_EGRESS_DISTANCE', 'WAREHOUSE_DOCKS_DO_NOT_FIT', 'WAREHOUSE_SETBACKS_NOT_STATED'):
+            self.assertIn(wanted, {code for code, _ in store})
+        self.assertIn(('WAREHOUSE_EGRESS_DISTANCE', 'advisory'), store)
+        for kind, one, the in (('factory', 'مصنع', 'المصنع'), ('مصنع بلاستيك', 'مصنع', 'المصنع'),
+                               ('industrial', 'مبنى صناعي', 'المبنى الصناعي')):
+            told = self.said(kind)
+            self.assertEqual(set(told), set(store), "the same rules")
+            for key, words in store.items():
+                with self.subTest(kind=kind, code=key):
+                    self.assertEqual({m.replace(the, 'المستودع').replace(the[1:], 'لمستودع').replace(one, 'مستودع') for m in told[key]},
+                                     words)
+                    self.assertFalse([m for m in told[key] if 'مستودع' in m.replace(WP.LOADING_INSIDE_PLOT_AR, '')])
+        self.assertEqual(self.said('logistics'), store)
+
+    def test_a_note_that_lets_the_plan_be_approved_does_not_say_it_is_refused(self):
+        for kind in ('warehouse', 'factory'):
+            told = self.said(kind)
+            for (code, severity), messages in told.items():
+                for message in messages:
+                    with self.subTest(kind=kind, code=code, severity=severity):
+                        if severity != 'error':
+                            self.assertNotRegex(message, 'لا يُعتمد|قبل الاعتماد|(?<!لا )[يت]منع الاعتماد')
+            self.assertIn('هذه ملاحظة لا تمنع الاعتماد', ' '.join(told['WAREHOUSE_NO_LOADING_DOORS', 'advisory']))
+            self.assertIn('بلا أبواب تحميل: أضفها', ' '.join(told['WAREHOUSE_NO_LOADING_DOORS', 'error']))
+
+
 class Policy(unittest.TestCase):
     def test_policy_keeps_the_measured_contract_and_a_token_budget(self):
         for phrase in ('non-overlapping', 'Do not add an envelope', '"docks":[{"edge":"N|S|E|W","count":n}]',

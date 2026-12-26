@@ -2057,7 +2057,8 @@ class WorkspaceMiddleware:
                 checkpoint = await asyncio.to_thread(
                     DESIGNER.begin, project_id, job_id, command["brief"], None, actor_id, plan,
                     command.get("draw_kit") is True, **({"references": references} if references else {}),
-                    **({"doubts": command["doubts"]} if "doubts" in command else {}))
+                    **({"doubts": command["doubts"]} if "doubts" in command else {}),
+                    **({"chosen": command["building_type"]} if command.get("building_type") else {}))
             except asyncio.CancelledError:
                 # The process itself stopped after its drain deadline. A launch
                 # in a thread may still succeed. Let reconciliation settle it.

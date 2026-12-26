@@ -508,6 +508,31 @@ class Design(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.api.posted("/v1/sessions")), 1)
         self.assertEqual(len(self.table.rows), 1)
 
+    async def test_the_type_he_picked_is_told_to_every_service_that_designs_for_him(self):
+        """25 Dec 2026, second check: he picks «مصنع» for words that read as a store, and every service was
+        told the store («exactly "warehouse"»)."""
+        words, told = "مستودع ومبنى إنتاج 40 × 60 م على أرض 60 × 80 م", 'meta.type is exactly "factory"'
+        with patch.object(AT, "enabled", return_value=True), patch.object(OA, "enabled", return_value=True), \
+                patch.object(AT, "respond", side_effect=[OA.Unavailable("http_529")]) as second, \
+                patch.object(OA, "respond", side_effect=[OA.Unavailable("http_429")]) as first:
+            status, body = await self.design(brief=words, building_type="factory")
+            self.assertEqual(status, 202, body)
+            for _ in range(200):
+                await asyncio.sleep(.02)
+                if self.api.posted("/v1/sessions"):
+                    break
+        for asked in (second, first):
+            self.assertIn(told, json.dumps(asked.call_args_list[0].args[0]).replace('\\\\\\"', '"').replace('\\"', '"'))
+        handed, = self.api.posted("/v1/sessions")
+        self.assertIn(told, handed["initial_events"][0]["description"])
+
+    async def test_the_type_he_picked_is_told_to_the_session_started_first(self):
+        with self.route("anthropic"), patch.object(OA, "enabled", return_value=True):
+            status, body = await self.design(brief="مستودع ومبنى إنتاج 40 × 60 م على أرض 60 × 80 م", building_type="factory")
+        self.assertEqual(status, 202, body)
+        session, = self.api.posted("/v1/sessions")
+        self.assertIn('meta.type is exactly "factory"', session["initial_events"][0]["description"])
+
     async def test_a_connection_lost_on_the_second_service_is_never_asked_elsewhere(self):
         with patch.object(OD, "SECOND_TYPES", frozenset({"warehouse"})), patch.object(AT, "enabled", return_value=True), \
                 patch.object(OA, "enabled", return_value=True), patch.object(OA, "respond") as first, \

@@ -1000,7 +1000,7 @@ def _ended_unconfirmed(session):
 
 
 def begin(project_id, job_id, brief, client=None, actor_id=None, plan=None, draw_kit=False,
-          references=None, doubts=None):
+          references=None, doubts=None, chosen=None):
     """Open the session for one design; returns the job checkpoint.
 
     Every design draws with the drawing kit (acs_agent_designer.DRAW_KIT_DEFAULT,
@@ -1013,7 +1013,8 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, plan=None, draw
 
     ``references`` is the library's block of reference designs (acs_design_library,
     ACS_DESIGN_REFERENCES); it is passed on only when there is one. ``doubts``: the owner
-    starts on his description as written, with these doubts of ACS's reader (written_doubts)."""
+    starts on his description as written, with these doubts of ACS's reader (written_doubts).
+    ``chosen``: the building type he picked on the page (building_type), told to the designer."""
     began = datetime.now(timezone.utc)
     since = (began - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%S")     # the day's cap
     try:
@@ -1034,7 +1035,8 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, plan=None, draw
                           capped=False, exclude_actors=listed, plan=plan,
                           draw_kit=True if draw_kit is True and unlimited(actor_id) else None,
                           **({"references": references} if references else {}),
-                          **({"doubts": doubts} if doubts is not None else {}))
+                          **({"doubts": doubts} if doubts is not None else {}),
+                          **({"chosen": chosen} if chosen else {}))
     except D.StartUnconfirmed as exc:
         return _unconfirmed_start(job_id, client, began, exc)
     except D.DesignerError as exc:

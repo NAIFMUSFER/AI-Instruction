@@ -419,6 +419,29 @@ class RetailViolations(unittest.TestCase):
             rooms(b, 'ground')[wc]['role'] = 'shop_storage'
         self.assertIn('FIXTURES_NONE', codes(RETAIL, b, self.OPT)[0])
 
+    def test_a_flat_s_rooms_stay_the_family_s(self):
+        """25 Dec 2026, second check: nothing held the pack to leave a flat's own words alone. Read as public
+        rooms, a family's prayer corner is too small for a crowd and its WC serves the customers of the shops."""
+        def checked(role, unit, wide):
+            b = F.mixed_use()
+            for r in rooms(b, 'ground').values():
+                if r['role'] == 'toilet':
+                    r['role'] = 'storage'
+            rs = rooms(b, 'flats')
+            rs['a_bath']['rect'][2] -= wide
+            x, z, w, d = rs['a_bath']['rect']
+            b['floors']['flats']['rooms'].append(dict({'id': 'own', 'name': 'غرفة الأسرة', 'role': role, 'rect': [x + w, z, wide, d],
+                                                       'doors': [], 'windows': []}, **({'unit_id': unit} if unit else {})))
+            found = RETAIL.check(no_doors(b), self.OPT)
+            return {f['code'] for group in found for f in group if f.get('room_ref') == ['flats', 'own']}, codes(RETAIL, b, self.OPT)[0]
+        for word in ('musalla', 'prayer', 'meeting', 'wc', 'washroom', 'lavatory', 'restroom'):
+            with self.subTest(word=word):
+                own, blocking = checked(word, 'A', 1.0)
+                self.assertEqual(own, set(), 'a room of the family is not measured as a public one')
+                self.assertIn('FIXTURES_NONE', blocking, 'the shops still have no toilet')
+        self.assertTrue(checked('musalla', None, 1.0)[0], 'the same room outside the flats is')
+        self.assertNotIn('FIXTURES_NONE', checked('wc', None, 1.0)[1])
+
     def test_parking_and_program(self):
         self.assertEqual(RETAIL.parking_required(204, 3), 5)
         self.assertEqual(RETAIL.parking_required(60, 3), 3)

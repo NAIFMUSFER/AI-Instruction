@@ -209,6 +209,12 @@ def _students(options):
     return size, (k if type(k) is int and k > 0 else None)
 
 
+def class_floor(options=None):
+    """The least floor of a class of the brief's size, in the whole metres the designer is told: the
+    one figure of the counted program and of the sizes sent with it (acs_design_rules)."""
+    return math.ceil(_students(options or {})[0] * CLASSROOM_M2)
+
+
 def program_text(options=None):
     """{'gender': 'boys'|'girls'|'early_childhood', 'classrooms': n, 'class_size': n}."""
     options = options or {}
@@ -219,7 +225,7 @@ def program_text(options=None):
     gender = options.get('gender')
     lines = ['برنامج المدرسة المحسوب (أرقام يُفحص المخطط عليها):',
              '- ' + str(rooms) + ' فصلًا × ' + str(size) + ' طالبًا = ' + str(students) + ' طالبًا.',
-             '- مساحة الفصل ' + C.fmt(math.ceil(size * CLASSROOM_M2)) + ' م² على الأقل وعرضه 6 م.',
+             '- مساحة الفصل ' + C.fmt(class_floor(options)) + ' م² على الأقل وعرضه 6 م.',
              '- مراحيض الطلاب ' + str(C.tiered(students, WC_E)) + ' ومغاسلهم ' + str(C.tiered(students, WC_E))
              + '، ودورة مياه مستقلة للمعلمين.',
              '- فناء ' + str(int(students * YARD_M2)) + ' م² تقريبًا (2.5 م² للطالب).']

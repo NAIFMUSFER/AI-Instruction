@@ -111,10 +111,25 @@ def is_warehouse(model):
     return bool(raw) and _industrial_label(raw)
 
 
-def _industrial_label(raw):
+def _program(raw):
     import acs_programs as P
-    pid = raw if raw in P.PROGRAMS else P.read_type(raw)["type"]
-    return (P.PROGRAMS.get(pid) or {}).get("domain") == "industrial"
+    return P.PROGRAMS.get(raw if raw in P.PROGRAMS else P.read_type(raw)["type"]) or {}
+
+
+def _industrial_label(raw):
+    return _program(raw).get("domain") == "industrial"
+
+
+def _said_type(model):
+    """The building as a finding names it, without its article: a factory held to these
+    rules is never told of «المستودع»."""
+    meta = model.get('meta') if isinstance(model.get('meta'), dict) else {}
+    raw = str(meta.get('type') or meta.get('building_type') or '').strip().lower()
+    return {'factory': 'مصنع', 'industrial': 'مبنى صناعي'}.get(raw if raw == 'industrial' else _program(raw).get('id'), 'مستودع')
+
+
+def _the(word):
+    return ' '.join('ال' + part for part in word.split())
 
 
 def _role(room):
@@ -1622,7 +1637,7 @@ def check(model, requirements=None, brief=None, topics=None):
     if touching:
         notes.append(_note('WAREHOUSE_SETBACKS_NOT_STATED',
                            'المبنى ملاصق لحد الأرض %s، ولم يذكر الوصف ارتدادات. تحدد الأمانة أو البلدية ارتدادات '
-                           'المستودعات من الشارع والجوانب والخلف؛ اذكرها في الوصف ليتقيد بها التصميم وتقيسها المراجعة.'
+                           'المبنى من الشارع والجوانب والخلف؛ اذكرها في الوصف ليتقيد بها التصميم وتقيسها المراجعة.'
                            % ('من كل الجهات' if len(touching) == 4 else 'من الجهة ' + ' و'.join(SIDE_AR[e] for e in touching)),
                            None))
     wall_h = model.get('wall_h')
@@ -2071,10 +2086,10 @@ def _travel_limit(model):
     """(blocking limit, where it comes from in Arabic): 122 m for a building of one
     storey whose walls are at least 7.3 m high (IBC 2015 1017.2.2), else 76 m."""
     storeys = [lv for lv in model.get('levels') or [] if isinstance(lv, dict) and lv.get('kind') != 'roof']
-    wall_h = model.get('wall_h')
+    wall_h, own = model.get('wall_h'), 'ل' + _said_type(model)
     if len(storeys) == 1 and _num(wall_h) and wall_h >= 7.3 - 1e-6:
-        return EGRESS_TRAVEL_ONE_STOREY_M, ('لمستودع من دور واحد لا يقل ارتفاعه عن 7.3 م ومرشوش بالرشاشات كاملًا')
-    return EGRESS_TRAVEL_M, 'لمستودع مرشوش بالرشاشات'
+        return EGRESS_TRAVEL_ONE_STOREY_M, own + ' من دور واحد لا يقل ارتفاعه عن 7.3 م ومرشوش بالرشاشات كاملًا'
+    return EGRESS_TRAVEL_M, own + ' مرشوش بالرشاشات'
 
 
 def _egress_findings(model):
@@ -2105,22 +2120,23 @@ def _egress_findings(model):
     if not rooms:
         return []
     out = []
+    own = _said_type(model)
     exits = personnel_exits_of(rooms)
     if not exits:
         out.append(finding('WAREHOUSE_NO_PERSONNEL_EXIT',
-                           'لا يوجد في المستودع باب للأفراد يُخرج منه إلى الخارج؛ أبواب الأرصفة والشاحنات لا تُعدّ '
+                           'لا يوجد في %s باب للأفراد يُخرج منه إلى الخارج؛ أبواب الأرصفة والشاحنات لا تُعدّ '
                            'مخرجًا للأفراد. أضف بابًا للأفراد على جدار خارجي للصالة (ويُفضّل مخرجان متباعدان)، '
-                           'وبابًا لمدخل الإدارة.'))
+                           'وبابًا لمدخل الإدارة.' % _the(own)))
     load = occupant_load(rooms)
     need = exits_required(load)
     if exits and len(exits) < need:
         told = len(exits) >= exits_required(occupant_load(rooms, stated_only=True))
         production = any(works_in(r) == 'production' for r in rooms)
         out.append(finding('WAREHOUSE_EXITS_SHORT',
-                           'في الدور الأرضي للمستودع %s للأفراد، ويتسع لنحو %d شخصًا (46.5 م² للشخص في التخزين '
+                           'في الدور الأرضي ل%s %s للأفراد، ويتسع لنحو %d شخصًا (46.5 م² للشخص في التخزين '
                            'و9.3 م² في المكاتب%s)، فيلزمه %s على الأقل. أضف مخارج للأفراد على الجدران الخارجية '
                            'للصالة متباعدة بعضها عن بعض.%s'
-                           % (exits_words(len(exits)), load, ' وصالات الإنتاج' if production else '', exits_words(need),
+                           % (_the(own)[1:], exits_words(len(exits)), load, ' وصالات الإنتاج' if production else '', exits_words(need),
                               ' هذا العدد تقدير يراجعه المهندس، فلا يمنع الاعتماد.' if told else ''),
                            severity='advisory' if told else None))
     limit, where = _travel_limit(model)
@@ -2134,8 +2150,8 @@ def _egress_findings(model):
                                % (walked, _fmt(limit), where)))
         else:
             out.append(finding('WAREHOUSE_EGRESS_DISTANCE',
-                               '%s، أطول من %s م لمستودع مرشوش، ويُقبل حتى %s م %s. أكّد الرشاشات الكاملة في الوصف '
-                               'أو أضف مخرجًا أقرب.' % (walked, _fmt(EGRESS_TRAVEL_M), _fmt(limit), where),
+                               '%s، أطول من %s م ل%s مرشوش، ويُقبل حتى %s م %s. أكّد الرشاشات الكاملة في الوصف '
+                               'أو أضف مخرجًا أقرب.' % (walked, _fmt(EGRESS_TRAVEL_M), own, _fmt(limit), where),
                                severity='advisory'))
     if far is not None and far > EGRESS_TRAVEL_M:
         line = ('أبعد نقطة في الدور الأرضي تبعد %s م في خط مستقيم عن أقرب جدار خارجي، فلا يقصر مسار الهروب منها إلى '
@@ -2145,8 +2161,8 @@ def _egress_findings(model):
                                '%s، والحد %s م %s. يلزم مخرج داخلي محمي أو تقسيم الكتلة.' % (line, _fmt(limit), where)))
         else:
             out.append(finding('WAREHOUSE_EGRESS_DISTANCE',
-                               '%s، وهو أطول من %s م لمستودع مرشوش، ويُقبل حتى %s م %s. أكّد الرشاشات الكاملة في الوصف أو قسّم '
-                               'الكتلة.' % (line, _fmt(EGRESS_TRAVEL_M), _fmt(limit), where), severity='advisory'))
+                               '%s، وهو أطول من %s م ل%s مرشوش، ويُقبل حتى %s م %s. أكّد الرشاشات الكاملة في الوصف أو قسّم '
+                               'الكتلة.' % (line, _fmt(EGRESS_TRAVEL_M), own, _fmt(limit), where), severity='advisory'))
     zones = sorted([r for r in rooms if not _walls(r)], key=lambda r: -_rect(r)[2] * _rect(r)[3])
     if exits and zones and not any(room is zones[0] for room, _ in exits) and any(
             _outside_runs(zones[0], rooms, side) for side in EDGES):
@@ -2181,13 +2197,13 @@ def _access_findings(model, transcription):
 
 def _dock_findings(model, brief, requirements, transcription):
     """The dock doors' findings (blocking_findings)."""
-    crowded = docks_not_fitting(model)
+    crowded, own = docks_not_fitting(model), _said_type(model)
     fit = [{'code': 'WAREHOUSE_DOCKS_DO_NOT_FIT', 'severity': 'error', 'topic': 'dock',
-            'message': '%s. لا يُعتمد مستودع بأبواب أرصفة متداخلة: قلّل عددها أو وسّع الواجهة قبل الاعتماد.'
-                       % '؛ '.join('أبواب أرصفة «%s» على الواجهة %s (عددها %d) لا يتسع لها جدار طوله %s م، '
+            'message': '%s. لا يُعتمد %s بأبواب أرصفة متداخلة: قلّل عددها أو وسّع الواجهة قبل الاعتماد.'
+                       % ('؛ '.join('أبواب أرصفة «%s» على الواجهة %s (عددها %d) لا يتسع لها جدار طوله %s م، '
                                    'فتتداخل أو تخرج عن طرفيه' % (said_name(room), SIDE_AR[edge],
                                                                   n, _fmt(length))
-                                   for room, edge, n, length in crowded[:8])}] if crowded else []
+                                   for room, edge, n, length in crowded[:8]), own)}] if crowded else []
     doors = dock_doors(model)
     meta = model.get('meta') if isinstance(model.get('meta'), dict) else {}
     record = meta.get(DOCKS_IMPORT_KEY) if isinstance(meta.get(DOCKS_IMPORT_KEY), dict) else {}
@@ -2206,13 +2222,15 @@ def _dock_findings(model, brief, requirements, transcription):
     said = ('، والمذكور في الوصف %d' % stated) if stated else ''
     if doors == 0 and (expected or not vehicle_doors(model)):
         # Blocking where docks are stated, or the plan has a receiving or shipping
-        # zone for them; a store with neither (and no truck door) is told.
+        # zone for them; a store with neither (and no truck door) is told, in words
+        # that do not say its approval is refused.
         zones = any(_role(r) in DOCK_ROLES for r in _rooms(model, ground_template(model)))
         advisory = not expected and (transcription or not zones)
         return [{'code': 'WAREHOUSE_NO_LOADING_DOORS', 'severity': 'advisory' if advisory else 'error', 'topic': 'dock',
-                 'message': 'لا يوجد في المستودع أي باب تحميل (رصيف أو باب شاحنات)%s.%s '
-                            'لا يُعتمد مستودع بلا أبواب تحميل: أضفها على الواجهة الخارجية لمنطقة الاستلام أو الشحن.'
-                            % (said, lost)}]
+                 'message': 'لا يوجد في %s أي باب تحميل (رصيف أو باب شاحنات)%s.%s ' % (_the(own), said, lost)
+                            + ('إن كانت الشاحنات تحمّل منه أو تفرّغ فيه فأضف بابًا على واجهة خارجية تصل إليها. هذه ملاحظة لا '
+                               'تمنع الاعتماد.' if advisory else
+                               'لا يُعتمد %s بلا أبواب تحميل: أضفها على الواجهة الخارجية لمنطقة الاستلام أو الشحن.' % own)}]
     if expected and doors < expected and target is None:
         return [{'code': 'WAREHOUSE_DOCKS_FEWER_THAN_STATED', 'severity': 'error', 'topic': 'dock',
                  'message': 'في المخطط %d من أبواب التحميل، والمطلوب %d%s.%s أضف الأبواب الناقصة قبل الاعتماد.'

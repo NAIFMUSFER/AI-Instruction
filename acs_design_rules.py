@@ -4,7 +4,7 @@ The audit of 25 Dec 2026: the review counts people, sizes, exits and docks by it
 and the designer who draws the building was never told them, nor the words the tables know. A
 design came back with notes its designer could have avoided.
 
-``text(brief)`` is the block both design services are sent (acs_agent_designer._task and
+``text(brief, chosen)`` is the block both design services are sent (acs_agent_designer._task and
 acs_openai_design.request), before the owner's brief: the exact meta.type, the room words the
 checks of that type read (``roles``), and the numbers they hold. Every number comes from the
 check's own constant or table, never typed here, so the two cannot part. The words are the
@@ -18,7 +18,9 @@ check modules only; nothing here reaches the customer.
 """
 from __future__ import annotations
 
+import functools
 import math
+import re
 
 HOMES = frozenset({"residential", "villa", "apartment"})
 CORE = ("corridor", "lobby", "entrance", "stairs", "elevator", "shaft")
@@ -68,16 +70,103 @@ def _each(value):
     return "%g" % round(value, 1 if value >= 2 else 2)
 
 
-def _read(brief):
+_SHOPS, _OFFICES = frozenset({"retail", "commercial"}), "مكاتب"
+# A use named as part of another: «مع مستودع», «فيه مسجد», «ومحل», «و3 أرصفة تحميل».
+_JOINED = re.compile(r"(?:^|\s)(?:و(?:ال)?|و?(?:مع|معه|معها|فيه|فيها|به|بها|يضم|تضم|يشمل|تشمل|يحتوي|تحتوي|علي)\s+(?:ال)?)"
+                     r"(?:[\d٠-٩]+\s+)?$")
+
+
+@functools.lru_cache(maxsize=1)
+def _names():
+    """What names a building in the owner's words: the strong words of the programs with their
+    guards, as read_type weighs them, and the whole words of building_words.other_use and
+    design_words (acs_programs.json), all in folded letters."""
     import acs_programs as P
-    return P.read_type(P.owner_words(brief))
+    more = P.REGISTRY["design_words"]
+    words = dict(P.BUILDING_WORDS["other_use"], **more["words"])
+    # Two of a thing are the thing: عيادتين (word_stems), and محلين, دكانان («محلين تحت وفوقهم شقق»).
+    whole = [(w, pid, re.compile(P.fold(P.words_pattern(["(?P<word>%s%s)" % (
+        P.word_stems([w], dual=True)[0], "" if " " in w or w.endswith("ة") else "(?:ين|ان)?")]))))
+             for w, pid in words.items()]
+    strong = [(P.fold(w.lower()), pid, {k: [P.fold(x) for x in v] for k, v in (program.get("guards") or {}).get(w, {}).items()})
+              for pid, program in P.PROGRAMS.items() for w in program.get("strong", [])]
+    return whole, strong, re.compile(r"(?:^|\s)(?:ال)?(?:" + "|".join(P.fold(w) for w in more["ground"]) + r")\s+$")
 
 
-def kind_of(brief):
+def _named(text):
+    """[(start, end, program id, word)] of the buildings ``text`` (folded, lower case) names,
+    in its order: the longest name at a place («معرض سيارات», not «معرض»), and no name ruled out
+    («بدون محلات»), of a place beside («مقابل المدرسة») or of the land («أرض سكنية»)."""
+    import acs_programs as P
+    import acs_residential_access as RA
+    whole, strong, ground = _names()
+    found = [(m.start("word"), m.end("word"), pid, P.fold(word)) for word, pid, pattern in whole
+             for m in pattern.finditer(text)]
+    for word, pid, guard in strong:
+        at = P._found(text, word, guard)
+        while at >= 0:
+            found.append((at, at + len(word.rstrip()), pid, word))
+            at = P._found(text, word, guard, at + 1)
+    beside, ruled_out, out = re.compile(P.place_before() or "(?!)"), RA._ruled_out(), []
+    for start, end, pid, word in sorted(found):
+        if any(s <= start and end <= e and e - s > end - start for s, e, _, _ in found):
+            continue
+        token = max(text.rfind(c, 0, start) for c in " \n\t،,.:؛()/") + 1
+        before = text[max(0, token - 40):token]
+        if beside.search(before) or ruled_out.search(before) or (word.startswith("سكني") and ground.search(before)):
+            out.append((start, end, None, word))
+        else:
+            out.append((start, end, pid, word))
+    return out
+
+
+def _building(brief, chosen=None):
+    """(program id or None, sure): what the design of this brief is to be, and whether the brief
+    can mean nothing else. The owner's own choice first; else his words. A building named with a
+    second use is never ordered as one of them for certain, and shops under flats or beside offices
+    are a building whose shops are reviewed (audit of 25 Dec 2026, second check)."""
+    import acs_programs as P
+    import acs_residential_access as RA
+    choice = P.chosen_type(chosen, brief)
+    if choice:
+        return P.checked_type(choice), True
+    text = P.owner_words(brief).lower()
+    folded = P.fold(text)                                  # the same length: a place in one is its place in the other
+    named = _named(folded)
+    for start, end, pid, _ in named:
+        if pid is None:                                    # ruled out, or a neighbour: not read as his building
+            text = text[:start] + " " * (end - start) + text[end:]
+    named = [n for n in named if n[2]]
+    read = P.read_type(text)
+    kind, first = read["type"] if read["score"] else None, named[0][0] if named else 0
+    if not named:
+        return (P.checked_type(kind) if kind else None), read["confident"]
+    sure = read["confident"]
+    if kind in HOMES:                                      # a store named beside a house is its store room,
+        named = [n for n in named if P.PROGRAMS[n[2]].get("domain") != "industrial"] or named
+        sure = sure and named[0][0] == first               # but one named before it can be a building of its own
+    ids = {pid for _, _, pid, _ in named}
+    # The building's own name is the first; the reading stands unless it only names a part of that one.
+    own = kind if any(n[:3] == (*named[0][:2], kind) for n in named) else named[0][2]
+    if own not in HOMES and all(_JOINED.search(folded[:start]) for start, _, pid, _ in named if pid == kind):
+        kind = own
+    lived = any("سكني" in word for _, _, _, word in named)
+    house = kind == "villa" or (kind == "residential" and not lived)
+    flats, block = lived or RA._said(RA._FLAT, folded), "apartment" in ids
+    shops, offices = bool(_SHOPS & ids), "office" in ids
+    if "mixed_use" in ids or (shops and not house and own in HOMES | _SHOPS and (flats or (block and not offices))):
+        kind = "mixed_use"
+    elif shops and offices and own in _SHOPS | {"apartment", "office"}:
+        kind = "commercial"
+    elif block and offices and not flats:
+        kind = "office"
+    parts = {P.family(pid) for _, _, pid, word in named if word != _OFFICES or kind in HOMES}
+    return P.checked_type(kind), bool(sure and kind == read["type"] and parts <= {P.family(kind)})
+
+
+def kind_of(brief, chosen=None):
     """The program id a design of this brief is checked as, or None when nothing names its use."""
-    import acs_programs as P
-    read = _read(brief)
-    return P.checked_type(read["type"]) if read["score"] else None
+    return _building(brief, chosen)[0]
 
 
 def family(kind):
@@ -101,6 +190,12 @@ def _pack(name):
     return __import__(TR.SPEC["pack_modules"][name])
 
 
+def _with_homes(kind):
+    """True for a building with a pack of its own whose flats the review also holds as homes: a mixed one."""
+    import acs_type_review as TR
+    return kind not in HOMES and kind in TR.SPEC["dwelling_types"]
+
+
 def roles(kind):
     """Every room word the designer of this kind is told, once each, in the order they are told."""
     group = family(kind)
@@ -115,7 +210,7 @@ def roles(kind):
         words = tuple(sorted(HC.TYPOLOGY_ROLES[kind])) + PACK_ROLES[group]
     else:
         pack = _pack(group)
-        words = tuple(pack.ROOM_TABLE) + tuple(pack.LOADS) + PACK_ROLES[group]
+        words = tuple(pack.ROOM_TABLE) + tuple(pack.LOADS) + PACK_ROLES[group] + (HOME_ROLES if _with_homes(kind) else ())
     return tuple(dict.fromkeys(words + CORE + OUTSIDE))
 
 
@@ -124,23 +219,37 @@ def _words(said, words):
     return ", ".join(w for w in words if w not in said)
 
 
-def _home(kind):
+def _home_sizes():
+    """{role: (area or None, width)} of the rooms people live in (acs_room_minimums.json, as the review reads it)."""
+    import acs_residential_access as RA
+    return {role: (row.get("min_area_m2"), row["min_width_m"]) for row in RA._MINIMUM_TABLE["rooms"] for role in row["roles"]}
+
+
+def _sizes(rows):
+    """(«majlis, dining 11.2/2.8; ...», the words said) from {word: (area or None, width)}."""
+    groups = {}
+    for word, (area, width) in rows.items():
+        groups.setdefault((_m(area) + "/" if area else "-/") + _m(width), []).append(word)
+    return "; ".join(", ".join(words) + " " + size for size, words in groups.items()), {w.strip("*") for w in rows}
+
+
+def _dwelling():
+    """The rules one home keeps, whatever stands under it."""
     import acs_drafting_standards as DS
     import acs_dwelling_zoning as Z
-    import acs_residential_access as RA
     stairs = DS.MAIN_STAIR_WIDTH_MIN_M
-    sizes, said = {}, set()
-    for row in RA._MINIMUM_TABLE["rooms"]:      # acs_room_minimums.json, as the review reads it
-        area, width = row.get("min_area_m2"), row["min_width_m"]
-        name = next(w for w in ("guest_wc", *row["roles"]) if w in row["roles"])
-        sizes.setdefault((_m(area) + "/" if area else "-/") + _m(width), []).append(name)
-        said.add(name)
-    return ("Least size, m2/width: " + "; ".join(", ".join(names) + " " + size for size, names in sizes.items())
-            + ".\nOther roles: " + _words(said, roles(kind))
-            + ".\nTold apart by name: " + ", ".join("%s «%s»" % pair for pair in HOME_NAMES)
+    return ("Told apart by name: " + ", ".join("%s «%s»" % pair for pair in HOME_NAMES)
             + ".\nThe guest WC is within %s m of the majlis door; a flat's corridor over %s m is noted. The main stair "
               "is clear at least %s m, %s m when flats share it.\n"
             % (_most(Z.GUEST_WC_MAX_M), _most(Z.CORRIDOR_MAX_M), _m(stairs["villa"]["value"]), _m(stairs["shared"]["value"])))
+
+
+def _home(kind):
+    import acs_residential_access as RA
+    held = _home_sizes()
+    names = [next(w for w in ("guest_wc", *row["roles"]) if w in row["roles"]) for row in RA._MINIMUM_TABLE["rooms"]]
+    line, said = _sizes({name: held[name] for name in names})
+    return "Least size, m2/width: " + line + ".\nOther roles: " + _words(said, roles(kind)) + ".\n" + _dwelling()
 
 
 def _people(loads):
@@ -167,19 +276,21 @@ def _one_exit(limits):
     return ", ".join("%d %s" % (limits[i], names[i]) for i in sorted(limits) if limits[i]) + " and nobody higher"
 
 
-def _own_numbers(name, pack):
+def _own_numbers(name, pack, options):
     """The numbers one pack holds beside its room table."""
     if name == "office":
         return ("Workplaces stand within %s m of a window; plan %s m2 of open office a desk.\n"
                 % (_most(pack.DAYLIGHT_DEPTH_M), _m(pack.WORKSPACE_M2)))
     if name == "retail":
-        return ("Shop front on the street at least %s m, showroom %s m; one stall per %s m2 of shops. Flats above "
-                "have their own residential_lobby, stairs and lift, apart from the shops.\n"
+        return ("At least one room is a shop or a showroom. Shop front on the street at least %s m, showroom %s m; one "
+                "stall per %s m2 of shops. Storeys above the shops have their own residential_lobby on the street, "
+                "stairs and lift, reached without crossing a shop; no shop on a storey of flats or above one.\n"
                 % (_m(pack.SHOP_FRONTAGE_M), _m(pack.SHOWROOM_FRONTAGE_M), _m(pack.PARKING_PER_M2)))
     if name == "school":
-        return ("A class is %d pupils unless the brief says so, %s m2 each. The pupils' yard is a room with role "
-                "courtyard or playground, %s m2 a pupil.\n"
-                % (pack.CLASS_SIZE, _m(pack.CLASSROOM_M2), _m(pack.YARD_M2)))
+        return ("A class is %d pupils%s, %s m2 each. The pupils' yard is a room with role courtyard or playground, "
+                "%s m2 a pupil.\n"
+                % (options.get("class_size") or pack.CLASS_SIZE, "" if options.get("class_size") else
+                   ", as the brief gives no number", _m(pack.CLASSROOM_M2), _m(pack.YARD_M2)))
     if name == "mosque":
         return ("A worshipper takes %s m2 of prayer hall, at least %s m high; one wudu place per %d.\n"
                 % (_m(pack.ROW_M2), _m(pack.HALL_MIN_HEIGHT_M), pack.WUDU_PER))
@@ -189,31 +300,55 @@ def _own_numbers(name, pack):
     return ""
 
 
+def _gather(kind):
+    """The way out of a room people gather in: one count for every building that is not a home
+    (acs_life_safety ROOM_EXITS), apart from the count of the storey it stands on."""
+    import acs_life_safety as LS
+    return ("Room by room: where people gather (%s) one person per %s m2 is counted; over %d people (%d m2) the room "
+            "needs two doors out, to the outside or to a corridor.\n"
+            % (", ".join(w for w in roles(kind) if LS.gathers(w, family(kind) == "store")), LS.CROWD_PERSON_M2, LS.SINGLE_EXIT_MAX,
+               int(LS.SINGLE_EXIT_MAX * LS.CROWD_PERSON_M2)))
+
+
+def _flat_exits(pack):
+    """The flats one stair may serve and the highest storey it may, read from the pack's own rule."""
+    def one(flats, top):
+        return pack.EGRESS["exits"]([{"role": "bedroom", "unit_id": str(i)} for i in range(flats)], 0, top) == 1
+    return max(n for n in range(1, 50) if one(n, 1)), max(t for t in range(1, 50) if one(1, t))
+
+
 def _table(name, kind, brief):
-    pack = _pack(name)
-    sizes = {}
-    for role, row in pack.ROOM_TABLE.items():
-        if row["min_area_m2"]:
-            sizes.setdefault("%s/%s" % (_m(row["min_area_m2"]), _m(row["min_width_m"])), []).append(
-                role + ("*" if row["exterior"] == "required" else ""))
-    said = {w.strip("*") for names in sizes.values() for w in names}
-    limits = pack.EGRESS
     import acs_type_review as TR
-    counted = pack.program_text(TR.pack_options(name, brief, TR.city_of({}, brief)))
-    return ("Least size, m2/width (* on an outside wall): "
-            + "; ".join(", ".join(names) + " " + size for size, names in sizes.items())
-            + ".\nOther roles: " + _words(said, roles(kind)) + ".\n" + _own_numbers(name, pack)
-            + "People are counted one per " + _people(pack.LOADS) + ". One exit serves at most "
+    pack, options = _pack(name), TR.pack_options(name, brief, TR.city_of({}, brief))
+    homes, rows = _home_sizes(), {}
+    for role, row in pack.ROOM_TABLE.items():
+        area, width = homes.pop(role, (0, 0))                 # two checks hold it: the larger is told
+        least = pack.class_floor(options) if (name, role) == ("school", "classroom") else row["min_area_m2"]
+        if row["min_area_m2"]:
+            rows[role + ("*" if row["exterior"] == "required" else "")] = max(least, area or 0), max(row["min_width_m"], width)
+    line, said = _sizes(rows)
+    flats = ""
+    if _with_homes(kind):
+        more, words = _sizes({role: size for role, size in homes.items() if role in HOME_ROLES})
+        said |= words
+        line += "; " + more
+        flats = ("Every flat above the shops has its own unit_id, a kitchen and a bathroom; one stair serves up to %d "
+                 "flats a storey, up to storey %d above the ground. " % _flat_exits(pack)) + _dwelling()
+    limits = pack.EGRESS
+    counted = pack.program_text(options).strip()
+    return ("Least size, m2/width (* on an outside wall): " + line
+            + ".\nOther roles: " + _words(said, roles(kind)) + ".\n" + _own_numbers(name, pack, options) + flats
+            + "Storey by storey, people are counted one per " + _people(pack.LOADS) + ". One exit serves at most "
             + _one_exit(limits["single_exit"]) + "; more people need two separate exits, over 500 three, over 1000 "
             "four. Walk to an exit at most %s m, %s without sprinklers. Corridors are clear %s.\n"
             % (_most(limits["travel_m"][1]), _most(limits["travel_m"][0]), _steps(limits["corridor_m"]))
-            + (counted.strip() + "\n" if counted.strip() else ""))
+            + _gather(kind) + (counted + "\n" if counted else ""))
 
 
 def _healthcare(kind):
     import acs_healthcare_program as HC
     return (HC.role_minimums_text(kind).strip() + "\nOther roles: "
-            + _words(set(HC.TYPOLOGY_ROLES[kind]), roles(kind)) + ".\n")
+            + _words(set(HC.TYPOLOGY_ROLES[kind]), roles(kind)) + ".\n" + _gather(kind))
 
 
 def _warehouse(kind):
@@ -232,27 +367,24 @@ def _warehouse(kind):
             WP.TRUCK_COURT_MIN, WP.ARTICULATED_TRUCK_M, WP.COURT_MARGIN_M, WP.RIGID_TRUCK_M,
             2 * WP.RIGID_TRUCK_M + WP.COURT_MARGIN_M, WP.CLEAR_HEIGHT_MIN, WP.PALLET_AISLE_MIN,
             WP.COUNTERBALANCE_AISLE_MIN, WP.VNA_AISLE_MIN, WP.SPRINKLER_CLEARANCE, WP.ESFR_CLEARANCE,
-            WP.PRODUCTION_M2_PER_PERSON, WP.STORAGE_M2_PER_PERSON)))
+            WP.PRODUCTION_M2_PER_PERSON, WP.STORAGE_M2_PER_PERSON))) + _gather(kind)
 
 
 def _public(kind):
     import acs_life_safety as LS
-    told = roles(kind)
-    return (
-        "Roles: " + ", ".join(told) + ".\n"
-        "A storey counts one person per %s m2: over %d people it needs two separate exits. A room where people gather "
-        "(%s) counts one per %s m2: over %d people it needs two doors out, to the outside or to a corridor.\n"
-        % (_each(LS.PERSON_M2), LS.SINGLE_EXIT_MAX, ", ".join(w for w in told if LS.gathers(w)),
-           LS.CROWD_PERSON_M2, LS.SINGLE_EXIT_MAX))
+    return ("Roles: " + ", ".join(roles(kind)) + ".\n"
+            "A storey counts one person per %s m2: over %d people it needs two separate exits.\n"
+            % (_each(LS.PERSON_M2), LS.SINGLE_EXIT_MAX) + _gather(kind))
 
 
-def text(brief):
-    """The block for ``brief``: English, compact, ending with a line break."""
-    kind = kind_of(brief)
+def text(brief, chosen=None):
+    """The block for ``brief``: English, compact, ending with a line break. ``chosen`` is the
+    type the owner picked on the page (the command's building_type), which his words never change."""
+    kind, sure = _building(brief, chosen)
     group = family(kind)
     head = "## What ACS measures\nSizes are clear, inside the finished walls. "
     if kind:
-        head += 'meta.type is %s"%s"%s. ' % (("exactly ", kind, "") if _read(brief)["confident"]
+        head += 'meta.type is %s"%s"%s. ' % (("exactly ", kind, "") if sure
                                              else ("", kind, " unless the brief means another use"))
     head += "Use these role words.\n"
     body = (_home(kind) if group == "home" else _warehouse(kind) if group == "store" else _public(kind)

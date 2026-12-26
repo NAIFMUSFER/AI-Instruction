@@ -24,6 +24,7 @@ import acs_designer_workspace as DW  # noqa: E402
 import acs_plan_drafting as DR  # noqa: E402
 import acs_plan_ifc_elements as IE  # noqa: E402
 import tools.acs_plan_handoff as H  # noqa: E402
+import warehouse_planning as WP  # noqa: E402
 from acs_plan_review import PlanError  # noqa: E402
 from test_approved_3d_matches_drawings import compiled  # noqa: E402
 from test_designer_item_forms import ACTOR, JOB, PROJECT, approve, boxes, gltf, rooms_of, store  # noqa: E402
@@ -148,10 +149,129 @@ class ARackIsBuiltAtTheSizeItWasGiven(unittest.TestCase):
 
     def test_rows_that_cannot_stand_in_the_size_are_not_invented(self):
         room = {"rect": [0.0, 0.0, 30.0, 30.0]}
-        crowded = {"id": "r", "kind": "pallet", "x": 1.0, "z": 1.0, "w": 20.0, "d": 2.0, "depth": 1.0, "rows": 3}
-        self.assertIsNone(D._complete_rack(crowded, room, {}), "three rows of 1 m do not stand in 2 m")
+        crowded = {"id": "r", "kind": "pallet", "x": 1.0, "z": 1.0, "w": 20.0, "d": 2.0, "depth": 1.0, "rows": 3, "aisle": 3.0}
+        self.assertIsNone(D._complete_rack(crowded, room, {}), "three rows of 1 m and their aisles do not stand in 2 m")
         for bad in ({"depth": 0}, {"aisle": -1}, {"bay": "x"}):
             self.assertIsNone(D._complete_rack({"id": "r", "x": 1.0, "z": 1.0, "w": 20.0, "d": 2.0, **bad}, room, {}))
+
+
+def one_rack(rack, kind="warehouse", high=9.0, name="صالة"):
+    """The rack a design saves, and what its assumptions say of it."""
+    room = {"id": "s", "name": name, "role": "storage", "rect": [2.0, 2.0, 40.0, 30.0], "wall_h": high, "doors": [],
+            "windows": [], "racks": [{"id": "r", **rack}]}
+    model = {"meta": {"type": kind}, "wall_t": 0.2, "wall_h": 3.4, "floor_height": 3.8, "site": {"w": 60, "d": 50},
+             "levels": [{"index": 0, "template": "g"}], "floors": {"g": {"rooms": [room]}}}
+    D.fill_3d_defaults(model)
+    again = copy.deepcopy(model)
+    D.fill_3d_defaults(again)
+    assert again == model, "filled once"
+    H._require_explicit_rack_geometry(model)
+    return (room["racks"] or [None])[0], " ".join(model["meta"].get("assumptions", []))
+
+
+class ARackNobodyMeasured(unittest.TestCase):
+    """25 Dec 2026, second check: a rack with no stated kind or height was an 8 m pallet rack of four levels in an
+    archive, a grocery, a school's book store and a restaurant, its top through the roof of the storey."""
+
+    def test_a_shelf_stands_where_no_pallets_are_stacked(self):
+        for kind, name, high in (("office", "أرشيف", 3.2), ("retail", "بقالة", 3.5), ("school", "مستودع كتب", 3.2),
+                                 ("restaurant", "مخزن", 3.2), ("warehouse", "مخزن قطع", 4.0), ("factory", "عدد", 3.0)):
+            rack, said = one_rack({"rect": [3.0, 3.0, 6.0, 0.9]}, kind, high, name)
+            with self.subTest(kind=kind, high=high):
+                self.assertEqual((rack["kind"], rack["h"], rack["levels"], rack["aisle"]), ("shelf", 2.4, 5, 1.4))
+                self.assertIn("الرف اليدوي: 2.4 م", said)
+                self.assertNotIn("8.0 م", said)
+        self.assertEqual(one_rack({"rect": [3.0, 3.0, 6.0, 1.1]})[0]["kind"], "pallet")
+        for kind in ("retail", "office", "school", "auto_workshop"):
+            self.assertEqual(one_rack({"rect": [3.0, 3.0, 6.0, 1.1]}, kind)[0]["kind"], "shelf", "a high hall is not a store: " + kind)
+        self.assertEqual(one_rack({"rect": [3.0, 3.0, 6.0, 0.5]})[0]["kind"], "shelf", "no pallet stands on half a metre")
+        self.assertEqual(one_rack({"rect": [3.0, 3.0, 6.0, 1.1], "h": 6.0}, "retail")[0]["kind"], "pallet", "stated 6 m high")
+        for word, kind in (("selective", "pallet"), ("gondola", "shelf"), ("shelves", "shelf"), ("cage", "cage")):
+            rack, _ = one_rack({"rect": [3.0, 3.0, 6.0, 1.1], "kind": word}, "retail", 6.0)
+            self.assertEqual((rack["kind"], rack.get("kind_stated", word)), (kind, word))
+
+    def test_no_rack_is_filled_higher_than_its_room(self):
+        for name, (_, _, height, levels, _) in D.RACK_STANDARD.items():
+            for high in (2.4, 3.2, 5.0, 8.0, 12.0):
+                rack, _ = one_rack({"rect": [3.0, 3.0, 6.0, 1.0], "kind": name}, "warehouse", high)
+                with self.subTest(kind=name, high=high):
+                    self.assertLessEqual(rack["h"], min(height, high - WP.SPRINKLER_CLEARANCE) + 1e-9)
+                    self.assertGreaterEqual(rack["h"], min(height, high - WP.SPRINKLER_CLEARANCE) - 0.1 - 1e-9)
+                    self.assertLessEqual(abs(rack["levels"] - max(1, rack["h"] * levels / height)), 0.5 + 1e-9)
+        building_wide, _ = one_rack({"rect": [3.0, 3.0, 6.0, 1.0], "kind": "pallet"}, "warehouse", None)
+        self.assertEqual((building_wide["h"], building_wide["levels"]), (2.9, 1), "no room height: the building's walls")
+        self.assertEqual(one_rack({"rect": [3.0, 3.0, 6.0, 1.0], "kind": "pallet", "h": 9.5}, "warehouse", 9.0)[0]["h"], 9.5,
+                         "a stated height is kept: the review speaks of the roof")
+
+    def test_no_rack_is_deeper_than_two_rows_back_to_back(self):
+        """A zone 3.5 to 6 m wide with no stated depth became one rack as deep."""
+        for name, (depth, _, _, _, _) in D.RACK_STANDARD.items():
+            pair = 2 * depth + (0.2 if name == "pallet" else 0)
+            for wide in (1.0, 2.4, 3.5, 4.5, 4.9, 5.2, 6.0, 9.0, 14.0):
+                for more in ({}, {"rows": 1}, {"aisle": 3.0}):
+                    rack, _ = one_rack({"rect": [3.0, 3.0, 20.0, wide], "kind": name, **more})
+                    with self.subTest(kind=name, wide=wide, more=more):
+                        self.assertLessEqual(rack["depth"], pair + 1e-9)
+                        self.assertLessEqual(rack["rows"] * rack["depth"] + (rack["rows"] - 1) * rack["aisle"], wide + 1e-4)
+        self.assertEqual([(r["rows"], r["depth"], r["aisle"]) for r in (
+            one_rack({"rect": [3.0, 3.0, 20.0, w], "kind": "pallet"})[0] for w in (3.5, 5.2))], [(1, 2.4, 3.4), (2, 1.1, 3.0)])
+        deep, _ = one_rack({"rect": [3.0, 3.0, 20.0, 5.0], "kind": "drive_in"})
+        self.assertEqual((deep["kind"], deep["rows"], deep["depth"]), ("pallet", 1, 5.0), "pallets stand one behind another")
+
+    def test_rows_are_never_drawn_with_an_aisle_no_one_passes(self):
+        """Three rows in 4 m were drawn with 0.35 m between them."""
+        for name in D.RACK_STANDARD:
+            least = WP.PALLET_AISLE_MIN if name == "pallet" else 1.1
+            for wide in (2.4, 4.0, 6.5, 9.0, 12.0):
+                for rows in range(1, 7):
+                    rack, said = one_rack({"rect": [3.0, 3.0, 20.0, wide], "kind": name, "rows": rows}, name="صالة الرفوف")
+                    with self.subTest(kind=name, wide=wide, rows=rows):
+                        self.assertGreaterEqual(rack["aisle"], least - 1e-9)
+                        self.assertLessEqual(rack["rows"], rows)
+                        self.assertEqual("عدد صفوف الرفوف المذكور في «صالة الرفوف»" in said, rack["rows"] != rows)
+        for rows, wide, drawn in ((3, 4.0, (1, 2.4)), (2, 2.4, (1, 2.4)), (4, 9.0, (2, 2.4)), (2, 4.6, (2, 1.1))):
+            rack, _ = one_rack({"rect": [3.0, 3.0, 20.0, wide], "kind": "pallet", "rows": rows})
+            self.assertEqual((rack["rows"], rack["depth"]), drawn, (rows, wide))
+        stated = {"rect": [3.0, 3.0, 20.0, 4.0], "kind": "pallet", "rows": 2, "depth": 1.1, "aisle": 1.7}
+        self.assertEqual({k: one_rack(stated)[0][k] for k in ("rows", "depth", "aisle")}, {k: stated[k] for k in ("rows", "depth", "aisle")})
+
+
+class APieceIsNamedInArabicOrNotAtAll(unittest.TestCase):
+    """The designer's own kind became the name: «service_bay», «car_lift» and «checkout», read by the customer."""
+
+    def items(self, collection, *kinds):
+        room = {"id": "s", "name": "صالة", "role": "workshop", "rect": [0.0, 0.0, 40.0, 30.0], "wall_h": 6.0, "doors": [],
+                "windows": [], collection: [{"id": "i%d" % k, "kind": word, "rect": [2.0 + 3 * k, 2.0, 2.5, 5.0]}
+                                            for k, word in enumerate(kinds)]}
+        model = {"meta": {"type": "auto_workshop"}, "site": {"w": 60, "d": 50}, "wall_h": 6.0, "wall_t": 0.2, "floor_height": 6.2,
+                 "floor_t": 0.2, "levels": [{"index": 0, "template": "g", "name": "الأرضي"}], "floors": {"g": {"rooms": [room]}}}
+        D.fill_3d_defaults(model)
+        found = {i["id"]: i for c in (collection, "furniture") for i in room.get(c) or []}
+        return model, [found["i%d" % k] for k in range(len(kinds))]
+
+    def test_lanes_and_stations(self):
+        kinds = ("service_bay", "waiting line", "parking", "walkway", "mystery_strip")
+        _, lanes = self.items("lanes", *kinds)
+        self.assertEqual([i.get("name") for i in lanes], ["موقف صيانة", "طابور انتظار", "مواقف سيارات", "ممر مشاة", None])
+        self.assertEqual([i["kind_stated"] for i in lanes], list(kinds), "the designer's word is kept")
+        kinds = ("car_lift", "checkout", "queue", "forklift_charger", "blast_cell")
+        model, stations = self.items("stations", *kinds)
+        self.assertEqual([i.get("name") for i in stations],
+                         ["رافعة سيارات", "كاشير", "طابور انتظار", "شاحن رافعات", D.FURNITURE_NAME])
+        parts = " ".join(b[0] for b in boxes(compiled(model), "FURN|"))
+        self.assertIn("رافعة سيارات", parts)
+        self.assertNotRegex(parts, "|".join(kinds))
+
+    def test_a_name_the_design_gives_is_kept(self):
+        room = {"id": "s", "rect": [0.0, 0.0, 40.0, 30.0]}
+        lane = {"id": "l", "kind": "service_bay", "name": "موقف 3", "x": 1.0, "z": 1.0, "w": 3.0, "d": 5.0}
+        D._complete_lane(lane, room, {"lane": H.LANE_KINDS})
+        self.assertEqual((lane["name"], lane["kind"]), ("موقف 3", "zone"))
+
+    def test_every_name_of_the_table_is_arabic(self):
+        for words, name in D.ITEM_NAMES:
+            self.assertRegex(name, "^[\u0621-\u0652 ]+$", words)
+            self.assertEqual(tuple(D._singular(w) for w in words), words, "looked up in the singular")
 
 
 class TheApprovedFilesPutThemWhereDrawn(unittest.TestCase):

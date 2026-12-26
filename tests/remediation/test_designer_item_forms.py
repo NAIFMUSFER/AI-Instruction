@@ -319,11 +319,11 @@ class TheDesignersRectIsReadAsTheDrawingPutsIt(unittest.TestCase):
         })
         [charger] = rooms["l0_battery"]["stations"]
         self.assertEqual({k: charger[k] for k in ("id", "kind", "name", "h", "count")},
-                         {"id": "chg0", "kind": "charger", "name": "forklift_charger", "h": 0.5, "count": 1},
+                         {"id": "chg0", "kind": "charger", "name": "شاحن رافعات", "h": 0.5, "count": 1},
                          "a charger station at the 3D's own height")
         [eyewash] = rooms["l0_battery"]["furniture"]
         self.assertEqual({k: eyewash[k] for k in ("id", "kind", "name", "h", "mat")},
-                         {"id": "eyewash", "kind": "eyewash", "name": "eyewash", "h": 0.9, "mat": "furn"},
+                         {"id": "eyewash", "kind": "eyewash", "name": "محطة غسل عيون", "h": 0.9, "mat": "furn"},
                          "no 3D station: a neutral block with the furniture")
         for (rid, collection, iid), rect in drawn.items():
             if (rid, collection, iid) == ("l0_battery", "stations", "eyewash"):
@@ -486,7 +486,7 @@ class CompletingA3dSavedInTheDesignersForm(unittest.TestCase):
         self.assertEqual([round(v, 3) for v in (lo[0], lo[2], hi[0], hi[2], hi[1])], [10.2, 21.8, 10.65, 22.3, 1.95],
                          "a locker: its drawn footprint, 1.8 m above the room's floor")
         self.assertTrue(boxes(built, "FURN|F0|l0_battery|st0_"), "the charger station is built")
-        self.assertTrue(boxes(built, "FURN|F0|l0_battery|eyewash"), "the eyewash is built, as a block")
+        self.assertTrue(boxes(built, "FURN|F0|l0_battery|محطة غسل عيون"), "the eyewash is built, as a block")
         # The IFC hosts the wc's door in its wall now (live: 31 doors and windows without a host wall).
         def wc_doors(rid):
             level = IFC.collect(ws.get(rid).model, {0: project(ws.get(rid).revision, 0)})["levels"][0]
