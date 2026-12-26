@@ -316,10 +316,13 @@ def fit_soft_area(building, requirements, target, rows=(), keep=(), widen=True):
 
     # A stair, a lift, a washroom keep the length they were drawn with, on every storey alike,
     # or the length a row asks for (a stair whose storey is higher than the planner reckoned).
+    # A canopy or a porch keeps the depth it stands out from the building.
     held = [r for r in _held(rooms) if more_of.get(_role(r), 1.0) == 1.0]
-    lengths, longer = {}, []
-    for room in held:
-        for axis in (0, 1):
+    lengths, longer, box = {}, [], WP.footprint_of(building, [r for _, r, _ in rooms])
+    out = [(r, axis) for _, r, _ in rooms if box and WP._open_air_room(r) and not any(r is h for h in held) for axis in (0, 1)
+           if r['rect'][axis] >= box[axis + 2] - SNAP_M or r['rect'][axis] + r['rect'][axis + 2] <= box[axis] + SNAP_M]
+    for room, axes in [(r, (0, 1)) for r in held] + [(r, (axis,)) for r, axis in out]:
+        for axis in axes:
             lo, hi = room['rect'][axis], room['rect'][axis] + room['rect'][axis + 2]
             part = grid.between(axis, lo, hi)
             lengths[(axis, part)] = max(lengths.get((axis, part), (0.0,))[0], hi - lo), lo, hi

@@ -1691,6 +1691,9 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 # Dock intents leave the rooms while their rectangles are fitted and
                 # repaired position-only; they return as exact dock groups below.
                 result['building'], dock_intents = WP.stash_dock_intents(result['building'])
+                # A truck court or a car park drawn as a room is ground of the site: it stands
+                # aside until the building is placed.
+                result['building'], ground = WP.ground_apart(result['building'], requirements)
             from acs_plan_overlap_repair import repair_overlap
             import acs_self_heal as SH
             # FB-35 (D1-65): every room the overlap repair moves is a row of the record.
@@ -1720,7 +1723,8 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 result['building'], moved = WP.place_for_truck_court(result['building'], requirements, setbacks,
                                                                      truck['court'], margins, resized or smaller)
                 result['building'] = SH.record("truck_court", unshifted, result['building'])
-                moved += WP.margins_note(result['building'], brief, setbacks)
+                result['building'], outside = WP.ground_back(result['building'], ground, setbacks)
+                moved += outside + WP.margins_note(result['building'], brief, setbacks)
                 # QA 2026-12-08 (FE-4): personnel exits, room doors and windows.
                 result['building'], opened = WP.place_openings(result['building'], requirements)
                 WP.disclose(result['building'], notes + moved + opened)
