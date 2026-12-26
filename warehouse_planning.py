@@ -849,15 +849,16 @@ def _whole_place(rect, land, taken, apart):
 def _before_trucks(rooms, court, truck, whole=True):
     """The land the trucks stand on, before each dock wall (``court`` deep) and each truck's door; not
     ``whole``: before the dock doors alone, whatever else is on their wall."""
-    faces = [(r, d['edge'], court, None if whole else [(d['offset'], d['offset'] + (d['count'] - 1) * (d.get('pitch') or 0.0))])
+    faces = [(r, d['edge'], court, d['offset'], (d['count'] - 1) * (d.get('pitch') or 0.0), DOCK_PITCH_MIN)
              for r in rooms for d in r.get('docks') or [] if isinstance(d, dict) and d.get('edge') in EDGES]
-    faces += [(r, door['edge'], truck, None if whole else [(door['offset'], door['offset'])]) for r, door in outside_vehicle_doors(rooms)]
+    faces += [(r, door['edge'], truck, door['offset'], 0.0, max(DOCK_PITCH_MIN, door.get('width') or 0.0))
+              for r, door in outside_vehicle_doors(rooms)]
     out = []
-    for room, edge, deep, doors in faces:
+    for room, edge, deep, first, along, wide in faces:
         x, z, w, d = _rect(room)
-        for first, last in doors or ():
-            lane = first - DOCK_PITCH_MIN / 2, last - first + DOCK_PITCH_MIN
-            x, w, z, d = (x + lane[0], lane[1], z, d) if edge in 'NS' else (x, w, z + lane[0], lane[1])
+        if not whole:
+            first, along = first - wide / 2, along + wide
+            x, w, z, d = (x + first, along, z, d) if edge in 'NS' else (x, w, z + first, along)
         out.append({'N': [x, z - deep, w, deep], 'S': [x, z + d, w, deep],
                     'W': [x - deep, z, deep, d], 'E': [x + w, z, deep, d]}[edge])
     return out
@@ -910,6 +911,7 @@ def ground_back(building, aside, setbacks=None, court=TRUCK_COURT_MIN):
         return building, []
     from acs_brief_check import footprint
     from acs_plot_rules import wall_half
+    import acs_residential_access as RA
     out, half = copy.deepcopy(building), wall_half(building)
     floor, plot = out['floors'][template], (0.0, 0.0, site['w'], site['d'])
     keep = {e: v + half for e, v in (setbacks or {}).items() if e in EDGES and _num(v) and v > 0}
@@ -927,6 +929,10 @@ def ground_back(building, aside, setbacks=None, court=TRUCK_COURT_MIN):
         elif max(abs(a - b) for a, b in zip(part[2:], rect[2:])) >= least:
             cut.append('«%s» إلى %s × %s م' % (said_name(room), _fmt(part[2]), _fmt(part[3])))
         return part is not None
+
+    def shut(room, others):
+        """Whether nobody comes into ``room``, from outside or from the building."""
+        return not (room.get('doors') or room['id'] in RA.ways_in(others + [room]) or any(RA._drawn_link(room, o) for o in others))
     for item in aside:
         room = copy.deepcopy(item['room'])
         if not item['built']:
@@ -934,12 +940,12 @@ def ground_back(building, aside, setbacks=None, court=TRUCK_COURT_MIN):
         land = inside if footprint(dict(out, levels=ground, floors={template: {'rooms': [room]}})) else plot
         rect, part = _roof_place(item, now or item['box'], land, busy) if item['size'] else (None, None)
         crossed = part is not None and any(_apart(rect, lane) < -1e-6 for lane in lanes)
-        if _open_air_room(room) and _walls(room) and (crossed and 'canopy' in role_words(room)[1]
-                                                      or len(_walls(room)) == 4 and not room.get('doors')):
-            room['walls'] = 'none'                      # its walls would shut the docks, or everybody, out
-            opened.append(room)
-        if crossed and not _trucks_under(room):
+        over = crossed and 'canopy' in role_words(room)[1]              # the trucks stand under it
+        if crossed and not over and not _trucks_under(room):
             part, off_lanes = _roof_place(item, now or item['box'], land, busy + lanes)[1], True
+        if part is not None and _open_air_room(room) and _walls(room) and (over or shut(dict(room, rect=part), floor['rooms'])):
+            room['walls'] = 'none'                      # its walls would keep the trucks, or everybody, out
+            opened.append(room)
         item['size'] = part and part[2:]
         if told(room, rect, part, ROOF_STEP_M):
             room['rect'] = part
@@ -982,7 +988,7 @@ def ground_back(building, aside, setbacks=None, court=TRUCK_COURT_MIN):
     if kept:
         notes.append('افتراض: %s أرض مفتوحة خارج المبنى، فرُسمت ضمن عناصر الموقع ولم تُحسب من مساحة المبنى.%s' % (
             names(kept), ' ولم تُرسم جدران حول %s؛ اطلبها إن أردتها مسوّرة.' % names(walled) if walled else ''))
-    if opened := [r for r in opened if any(r is q for q in floor['rooms'])]:
+    if opened:
         notes.append('افتراض: رُسمت %s مفتوحة من كل الجهات بلا جدران، ليمر تحتها الناس والشاحنات؛ اطلب جدرانها إن أردتها.' % names(opened))
     if moved:
         notes.append('نُقلت %s بمقاسها نفسه إلى أقرب أرض خالية تتسع لها، لأن مكانها الأول لم يعد خاليًا كله بعد وضع المبنى.' % names(moved))

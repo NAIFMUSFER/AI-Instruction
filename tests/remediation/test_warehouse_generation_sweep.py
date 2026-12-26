@@ -1033,6 +1033,27 @@ class SpacesOutside(unittest.TestCase):
                 self.assertFalse([a for a in plan['meta']['assumptions'] if 'قُصّت' in a], 'and it is not said to be cut')
                 self.told(plan, '«مظلة التحميل» مفتوحة من كل الجهات')
 
+    def test_a_porch_nobody_can_come_into_is_drawn_open(self):
+        """Three walls and the hall's own wall on the fourth side: the customer was told to join it to a door."""
+        for walls, hall, kept in ((['N', 'E', 'S'], 'full', 'none'), (['N', 'E', 'S'], 'none', ['N', 'E', 'S']), (['E'], 'full', ['E'])):
+            with self.subTest(walls=walls, hall=hall):
+                brief, site, rows, _, more = self.order([('pr', 'porch', 'مظلة المدخل', [45, 56, 4, 8], walls)], site=(60, 90))
+                rows[1] = (*rows[1][:4], hall, None)
+                plan, view, _ = generated(brief, site, rows, (), more)
+                self.assertTrue(approvable(view), why(view))
+                self.assertEqual(next(r for r in plan['floors']['ground']['rooms'] if r['id'] == 'pr')['walls'], kept)
+                self.assertEqual(any('مفتوحة من كل الجهات' in a for a in plan['meta']['assumptions']), kept == 'none')
+
+    def test_an_arcade_beside_the_trucks_door_leaves_it_its_whole_width(self):
+        """A door 5 m wide lost half a metre of its width behind the arcade's wall: a warehouse with no loading door."""
+        brief, site, rows, _, _ = self.order([('po', 'arcade', 'رواق المدخل', [27, 33, 18, 3], ['N', 'E', 'W'])])
+        rows[0] = (*rows[0][:5], None)
+        brief = brief.replace('فيه 4 أرصفة تحميل', 'بدون أرصفة تحميل، وباب شاحنات بعرض 5 م')
+        plan, view, _ = generated(brief, site, rows)
+        self.assertTrue(approvable(view), why(view))
+        self.assertEqual([(d['edge'], d['width']) for r, d in WP.outside_vehicle_doors(plan['floors']['ground']['rooms'])], [('N', 5.0)])
+        self.told(plan, 'قُصّت «رواق المدخل»', 'طريق الشاحنات')
+
     def test_no_exit_is_placed_twice_before_a_closed_canopy(self):
         """Its wall shuts the way: the hall was given eight doors in one place and was still refused."""
         plan, view, rooms, _ = self.made([('cn', 'canopy', 'مظلة التحميل', [6, 31, 60, 5], 'full')],
