@@ -108,7 +108,7 @@ from acs_geometry_contract import core_room
 from acs_api_errors import ar_count, unit_ar as _unit_ar, unit_names
 from acs_core_align import PASSAGE_WORDS as _PASSAGE_WORDS
 from acs_residential_access import CIRCULATION_ROLES, ENTRY_ROLES     # where a person comes in and walks
-from acs_storey_names import BASEMENT_WORDS as _BASEMENT, below_grade, said_storeys
+from acs_storey_names import BASEMENT_WORDS as _BASEMENT, below_grade, own_name, said_storeys, says_basement
 
 GUEST_WC_MAX_M = 6.0        # a guest WC "next to the majlis": a few steps from its door, never a walk down the flat
 SHARED_WALL_MIN_M = T.SHARED_EDGE_MIN_M   # 0.6 m: a wall, not a corner touch (as acs_validate)
@@ -385,6 +385,12 @@ def asks_for(brief, pattern):
     return False
 
 
+def _named_in(brief, level):
+    """Whether the brief asks for a storey by the design's own name for it («تسوية» of «التسوية»)."""
+    words = [w[2:] if w.startswith('ال') else w for w in _norm(own_name(level) or '').split()]
+    return bool(words) and asks_for(brief, re.compile(r'(?<![\w])[وفبل]?(?:ال|لل)?' + r'\s+(?:ال)?'.join(map(re.escape, words)) + r'(?!\w)'))
+
+
 def _level_text(level):
     return _norm(' '.join(str(level.get(k) or '') for k in ('id', 'name', 'kind', 'template')))
 
@@ -399,7 +405,7 @@ def level_kind(building, level):
     """'basement', 'mezzanine', 'roof_annex', 'storey', or None for a roof that holds no rooms to live in."""
     kind = str(level.get('kind') or '').lower()
     words = _level_text(level)
-    if below_grade(level):
+    if below_grade(level, building.get('levels') or ()):
         return 'basement'
     if _MEZZANINE.search(words) or kind == 'mezzanine':
         return 'mezzanine'
@@ -461,8 +467,10 @@ def storey_findings(building, brief):
         else:
             finding(code, chosen, 'أُضيف إلى التصميم %s%%s لم تطلبه في وصفك. احذفه من التصميم، أو اكتب «مع %s» في الوصف '
                     'إن أردته.' % (what, what), 'أُضيف %s (%%s) لم يطلبه الوصف.' % what + decision, what=what, **data)
-    if by_kind['basement'] and not asks_for(brief, _BASEMENT):
-        unasked('UNASKED_BASEMENT', by_kind['basement'], 'basement', 'قبو')
+    # «التسوية»، «دور الخدمات»: he asks for it by the name the storey has.
+    low = [l for l in by_kind['basement'] if says_basement(l) or not _named_in(brief, l)]
+    if low and not asks_for(brief, _BASEMENT):
+        unasked('UNASKED_BASEMENT', low, 'basement', 'قبو')
     if by_kind['mezzanine'] and not asks_for(brief, _MEZZANINE):
         unasked('UNASKED_STOREY', by_kind['mezzanine'], 'mezzanine', 'دور ميزانين', kind='mezzanine')
     if by_kind['roof_annex'] and not asks_for(brief, _ANNEX):

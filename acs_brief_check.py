@@ -5105,7 +5105,7 @@ def storey_kind(model, level):
         return None
     kind = str(level.get("kind") or "").strip().lower()
     words = plain(" ".join(str(level.get(k) or "") for k in ("id", "name", "kind", "template")))
-    if below_grade(level):
+    if below_grade(level, model.get("levels") or ()):
         return "basement"
     if _LEVEL_MEZZANINE.search(words) or kind == "mezzanine":
         return "mezzanine"

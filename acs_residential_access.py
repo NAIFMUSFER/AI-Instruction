@@ -20,7 +20,7 @@ import re
 import acs_programs as P
 from acs_geometry_contract import VEHICLE_DOOR_WORDS,core_room,court,lift_room,open_passage,stair_room
 from acs_room_shape import EDGE_AR,opening_record
-from acs_storey_names import below_grade, over_another, said_name, street_index
+from acs_storey_names import below_grade, over_another, said_name, says_basement, street_index
 
 EPS = 0.0001
 OPPOSITE = {'N':'S','S':'N','E':'W','W':'E'}
@@ -520,7 +520,7 @@ def street_storey(building):
     are none, then (26 Dec 2026) that its balcony is the street."""
     from acs_geometry_contract import role_words
     levels=[l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']
-    street=street_index(levels)
+    street=entered_index(building,levels)
     if not street or any(type(l.get('index')) is int and l['index']<street for l in levels):return street
     level=street_level(levels)
     over=over_another(level) if level else None
@@ -1018,7 +1018,7 @@ def _underground(building):
     used=defaultdict(list)
     for level in building.get('levels') or []:
         if isinstance(level,dict) and level.get('kind')!='roof' and type(level.get('index',0)) is int:
-            used[level.get('template')].append(below_grade(level))
+            used[level.get('template')].append(below_grade(level,building['levels']))
     return {template for template,found in used.items() if all(found)}
 
 def room_quality(building,accepted=frozenset(),transcription=False):
@@ -1463,9 +1463,22 @@ def _shared_drawn(a,b):
     """shared() with twin doors up to TWIN_SLACK_M apart, as the sheets draw them."""
     return drawn_passage(a,b) is not None
 
-def street_level(levels):
-    """The storey street_index names among ``levels`` (the occupied ones), or None."""
-    at=street_index(levels)
+def entered_index(building,levels):
+    """street_index of ``levels`` or, where nobody comes into that storey from outside, the number of the
+    one under it that people do come into, by a door made for them in a room a visitor is let into: a house
+    entered from «التسوية» alone, on the lower street, has its entrance (26 Dec 2026). A storey its own
+    words call a basement is not asked: a door there opens onto the ground."""
+    street=street_index(levels)
+    under=[l for l in levels if l.get('index',0)<street and not says_basement(l)]
+    if not under:return street
+    of=dict(_rooms_of(building));rooms=lambda level:of.get(level.get('template')) or []
+    if any(r.get('id') in ways_in(rooms(l)) and not _open_ground(r) for l in levels if l.get('index',0)==street for r in rooms(l)):return street
+    return max((l.get('index',0) for l in under if any(not _welcome(r)[0] and r.get('role') not in CAR_ROLES
+                for r,_ in exit_doors(rooms(l),industrial(building)))),default=street)
+
+def street_level(levels,building=None):
+    """The storey street_index (entered_index, of a whole ``building``) names among the occupied ``levels``, or None."""
+    at=entered_index(building,levels) if building else street_index(levels)
     return next((l for l in levels if isinstance(l,dict) and l.get('index',0)==at),None)
 
 CAR_ROLES={'parking','garage','carport','driveway','ramp','car_ramp'}
@@ -1603,7 +1616,7 @@ def _unreached(building):
     out=[]
     levels=[l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']
     if not levels:return out
-    ground=street_index(levels)
+    ground=entered_index(building,levels)
     home=residential(building)
     for template,rooms in _rooms_of(building):
         at_ground=any(l.get('index',0)==ground and l.get('template')==template for l in levels)
@@ -1757,7 +1770,7 @@ def issues(building,doors=True,dwelling=None,every=False):
         # One dwelling owns every room; apartments share only unit-less rooms. A court
         # or light well open to the sky is walked to by no one (live 2026-12-07: the
         # light well both flats' kitchens open onto was asked for a path to the stair).
-        ground=street_index(occupied_levels)
+        ground=entered_index(building,occupied_levels)
         at_ground=any(l['index']==ground and l['template']==template for l in occupied_levels)
         common=({r['id'] for r in rooms} if single else {r['id'] for r in rooms if not r.get('unit_id')}) \
             -{r['id'] for r in rooms if court(r) or shaft(r) or (not at_ground and no_floor(r))}
@@ -1933,7 +1946,7 @@ def entry_findings(building, transcription=False):
                       key=lambda l: l['index'])
     if not occupied:
         return []
-    ground = street_level(occupied)
+    ground = street_level(occupied, building)
     out, seen = [], set()
     for level in occupied:
         template = level['template']
