@@ -802,7 +802,9 @@ def storeys_over(text, start, end):
     if joined and _OVER["home"].search(text[lo:start]) and not low:
         return None                                             # «فيلا فيها كراج ودورين»
     dual = not re.search(r"ادوار|طوابق", text[start:end])
-    return False if typical or low or joined and (use or not dual) else None
+    # «عمارة 3 أدوار متكررة» are his building's; «عمارة فيها محلات، 3 أدوار متكررة» may be over the shops.
+    apart = typical and use and _OVER["shop"].match(text, use.start()) and re.search("[،,:]", text[use.end():start])
+    return False if apart or low or joined and (use or not dual) else None
 
 
 _LIST_GUARD = re.compile(r"(?:^|\s)و?(?:لا|ليس|بدون|اذا|او)(?:\s|$)|تقريب|حوالي|(?:في|علي|عن|الي)\s*$")
