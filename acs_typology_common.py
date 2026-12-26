@@ -25,9 +25,10 @@ from collections import defaultdict
 import acs_geometry_contract as GC
 from acs_geometry_contract import OUTSIDE_FACE_ROLES, core_room, lift_room, people_lift, stair_room
 from acs_api_errors import people
+from acs_life_safety import SINGLE_EXIT_MAX
 from acs_residential_access import ENTRANCE_ROLES, lived_in
 from acs_room_shape import has_feature_door
-from acs_storey_names import floor_name, street_index
+from acs_storey_names import floor_name, floors_text, street_index
 
 EPS = 1e-4
 SHARED_EDGE_MIN_M = 0.6        # same as acs_validate.SHARED_EDGE_MIN: a wall, not a corner touch
@@ -596,10 +597,39 @@ def storey_diagonal(rooms):
     return math.hypot(max(xs) - min(xs), max(zs) - min(zs)) if rooms else 0.0
 
 
-def _exit_short_words(storey, at_ground, load, need, provided, rooms, apart):
-    """Say what separate_exits() counted, and what to do."""
-    lead = (storey + '، الإشغال التقديري ' + people(load)
-            + '. الحد الأدنى للمخارج في هذا الفحص ' + str(need) + '. ')
+def _exits_due(limits, rooms, load, at):
+    """The exits a storey of ``load`` people needs, ``at`` storeys above the street's."""
+    return (limits['exits'](rooms, load, at) if 'exits' in limits
+            else required_exits(load, at, limits['single_exit']))
+
+
+def _why_words(building, limits, rooms, load, need, short, street):
+    """Why the ``short`` storeys need more exits than so few people do (26 Dec 2026: «15 شخصًا», two
+    stairs, and no word of the height that asks for them), or '' where their number says it."""
+    def due(count, at):
+        return _exits_due(limits, rooms, count, at)
+
+    at = min(short) - street
+    if at < 0:
+        return ('السبب موضع الدور: كل قبو تحت القبو الأول يحتاج درجين منفصلين ولو قلّ من فيه. '
+                if max(short) - street < -1 else '')
+    if load > SINGLE_EXIT_MAX and due(load, 0) >= need:
+        return ''
+    if at and due(1, at) >= need > due(1, 0):
+        first = next(i for i in range(1, at + 1) if due(1, i) >= need)
+        return ('السبب ارتفاع الدور: كل دور من ' + floor_name(first + street, building)
+                + ' فما فوق يحتاج درجين منفصلين ولو قلّ من فيه. ')
+    enough = next((n for n in range(load - 1, 0, -1) if due(n, at) < need), 0)
+    if enough:
+        return (('درج واحد يكفي ' if at else 'مخرج واحد يكفي ') + floor_name(at + street, building) + ' حتى '
+                + people(enough) + ' فقط. ')
+    return limits['why'](rooms) if 'why' in limits else ''
+
+
+def _exit_short_words(building, short, why, at_ground, load, need, provided, rooms, apart):
+    """Name the storeys, say what separate_exits() counted on each, why it is short, and what to do."""
+    lead = (floors_text(short, building) + '، الإشغال التقديري ' + people(load) + (' في كل دور' if len(short) > 1 else '')
+            + '. الحد الأدنى للمخارج في هذا الفحص ' + str(need) + '. ' + why)
     if not at_ground:
         return lead + 'عدد أدراج الهروب المرصودة ' + str(provided) + '. راجع مسارات الخروج ووفّر أدراج هروب مستقلة ومتباعدة.'
     if not has_doors(rooms):
@@ -628,12 +658,37 @@ def flight_width(load):
     return 1.118 if load >= 50 else 0.914
 
 
+def stair_room_width(load, stairs=1, per_person=FLIGHT_PER_PERSON_M):
+    """The clear width of each of the ``stairs`` rooms of a storey: two flights and the gap between them."""
+    return 2 * max(flight_width(load), load * per_person / stairs) + 0.1
+
+
+def _travel_findings(template, rooms, found, limit, sev):
+    """The room farthest from the ``found`` exits, or one that no way joins to them."""
+    far = travel_distances(rooms, {i for i, _ in found})
+    distance, i = max(((d, i) for i, d in far.items() if not circulation(rooms[i])), default=(0.0, None))
+    if i is None or distance <= limit + EPS:
+        return []
+    room = rooms[i]
+    if distance == math.inf:
+        return [finding('EGRESS_NO_PATH', 'error', label(template, room)
+                + 'لا يتصل هذا الفراغ بمخرج عبر جدران مشتركة أو أبواب. اربطه بممر يؤدي إلى مخرج.',
+                'program', fix='connect the room to circulation that leads to an exit',
+                template=template, room=room)]
+    return [finding('EGRESS_TRAVEL_TOO_LONG', sev, label(template, room)
+            + 'مسافة الوصول التقريبية إلى أقرب مخرج ' + fmt(distance) + ' م تتجاوز ' + fmt(limit)
+            + ' م. أضف مخرجًا أو قرّب الدرج.', 'code', 'IBC2015_T1017.2',
+            fix='travel ' + fmt(distance) + ' m > ' + fmt(limit) + ' m: add or move an exit',
+            template=template, room=room, travel_m=round(distance, 1), limit_m=limit)]
+
+
 def egress_findings(building, loads, limits, options=None):
     """Exits per storey, exit separation, travel distance, corridor and stair widths.
 
     ``limits``: {'travel_m': (unsprinklered, sprinklered), 'single_exit': {storey: max load},
     'corridor_m': callable(load) -> min width, optional 'ground_exit_roles' and
-    'exits': callable(rooms, load, highest storey index) -> required exits}. ``options['sprinklered']``
+    'exits': callable(rooms, load, storeys above the street's) -> required exits and 'why':
+    callable(rooms) -> why, where that rule counts something other than people}. ``options['sprinklered']``
     is True, False or None (unknown). Unknown sprinklers use the sprinklered limits as
     advisories: the stricter unsprinklered limits apply until the system is designed."""
     options = options or {}
@@ -641,62 +696,56 @@ def egress_findings(building, loads, limits, options=None):
     sev = 'advisory' if sprinklered is None else 'error'
     use_spr = sprinklered is not False
     out = []
-    from acs_residential_access import street_storey
+    from acs_residential_access import street_storey, yards_drawn
     street_at = street_storey(building)
     # Storeys are counted from the street's, whatever the plan numbers it.
-    tops = {t: max(ix) - (street_at or 0) for t, ix in template_indices(building).items()}
+    street = street_at or 0
+    ground = ground_template(building) if street_at is not None else None
     ground_roles = limits.get('ground_exit_roles', ENTRANCE_ROLES)
-    street = ground_template(building) if street_at is not None else None
-    for template, index, _ in storeys(building):
-        rooms = rooms_of(building, template)
+    for template, indices in template_indices(building).items():
+        rooms = yards_drawn(building, template, rooms_of(building, template))
         if not rooms:
             continue
         load = occupant_load(rooms, loads)
-        at_ground = template == street
-        # A template repeated over several storeys is judged at its highest one.
-        need = (limits['exits'](rooms, load, tops[template]) if 'exits' in limits
-                else required_exits(load, tops[template], limits['single_exit']))
-        found = exits(rooms, at_ground, ground_roles)
         # What two exits must be apart: a share of the storey's diagonal.
         apart = storey_diagonal(rooms) / (3.0 if use_spr else 2.0)
-        provided = separate_exits(found, apart)
-        if need and provided < need:
+        # Each storey is judged where it stands: one drawing may serve the street storey, left by its
+        # doors, and the storeys over it, left by their stairs; and a fourth storey that asks for two
+        # stairs is named, not the first one drawn like it (26 Dec 2026).
+        on_street = [street] if template == ground and street in indices else []
+        for at_ground, on in ((True, on_street), (False, sorted(set(indices) - set(on_street)))):
+            if not on:
+                continue
+            due = {i: _exits_due(limits, rooms, load, i - street) for i in on}
+            found = exits(rooms, at_ground, ground_roles)
+            provided = separate_exits(found, apart)
             # The basement under the street storey may keep the one stair its few people walk up
             # (26 Dec 2026: an office store for 4 people could not be approved): told as an assumption.
             limit = limits['single_exit'].get(0, 0)
-            told = tops[template] == -1 and provided and load <= limit
-            out.append(finding('EGRESS_EXITS_SHORT', 'advisory' if told else 'error',
-                _basement_words(floor_name(index, building), load, provided, limit) if told else
-                _exit_short_words(floor_name(index, building), at_ground, load, need, provided, rooms, apart),
-                'code', 'IBC2015_T1006.3.1', fix='add independent exits: ' + str(need) + ' needed for load '
-                + str(load), template=template, storey=index, occupant_load=load, required=need,
-                provided=provided))
-        if need >= 2 and provided >= 2:
-            gap, minimum = max(math.dist(a, b) for _, a in found for _, b in found), apart
-            if gap < minimum - EPS:
-                out.append(finding('EGRESS_EXITS_TOO_CLOSE', sev,
-                    floor_name(index, building) + ': المسافة بين المخرجين ' + fmt(gap) + ' م أقل من '
-                    + ('ثلث' if use_spr else 'نصف') + ' قطر الدور (' + fmt(minimum) + ' م). باعد بين الدرجين أو المخرجين.',
-                    'code', 'IBC2015_1007.1.1', fix='move exits apart: >= ' + fmt(minimum) + ' m',
-                    template=template, storey=index, separation_m=round(gap, 2), minimum_m=round(minimum, 2)))
-        if found:
-            limit = limits['travel_m'][1 if use_spr else 0]
-            far = travel_distances(rooms, {i for i, _ in found})
-            worst = max(((d, i) for i, d in far.items() if not circulation(rooms[i])),
-                        default=(0.0, None))
-            if worst[1] is not None and worst[0] == math.inf:
-                room = rooms[worst[1]]
-                out.append(finding('EGRESS_NO_PATH', 'error', label(template, room)
-                    + 'لا يتصل هذا الفراغ بمخرج عبر جدران مشتركة أو أبواب. اربطه بممر يؤدي إلى مخرج.',
-                    'program', fix='connect the room to circulation that leads to an exit',
-                    template=template, room=room))
-            elif worst[1] is not None and worst[0] > limit + EPS:
-                room = rooms[worst[1]]
-                out.append(finding('EGRESS_TRAVEL_TOO_LONG', sev, label(template, room)
-                    + 'مسافة الوصول التقريبية إلى أقرب مخرج ' + fmt(worst[0]) + ' م تتجاوز ' + fmt(limit)
-                    + ' م. أضف مخرجًا أو قرّب الدرج.', 'code', 'IBC2015_T1017.2',
-                    fix='travel ' + fmt(worst[0]) + ' m > ' + fmt(limit) + ' m: add or move an exit',
-                    template=template, room=room, travel_m=round(worst[0], 1), limit_m=limit))
+            told = [i for i in on if i - street == -1 and provided and load <= limit]
+            for assumed, storeys_of in ((True, told), (False, [i for i in on if i not in told])):
+                short = [i for i in storeys_of if provided < due[i]]
+                if not short:
+                    continue
+                need = max(due[i] for i in short)
+                out.append(finding('EGRESS_EXITS_SHORT', 'advisory' if assumed else 'error',
+                    _basement_words(floors_text(short, building), load, provided, limit) if assumed else
+                    _exit_short_words(building, short, _why_words(building, limits, rooms, load, need, short, street),
+                                      at_ground, load, need, provided, rooms, apart),
+                    'code', 'IBC2015_T1006.3.1', fix='add independent exits: ' + str(need) + ' needed for load '
+                    + str(load), template=template, storey=storeys_of[0], storeys=short,
+                    occupant_load=load, required=need, provided=provided))
+            two = [i for i in on if due[i] >= 2]
+            if two and provided >= 2:
+                gap = max(math.dist(a, b) for _, a in found for _, b in found)
+                if gap < apart - EPS:
+                    out.append(finding('EGRESS_EXITS_TOO_CLOSE', sev,
+                        floors_text(two, building) + ': المسافة بين المخرجين ' + fmt(gap) + ' م أقل من '
+                        + ('ثلث' if use_spr else 'نصف') + ' قطر الدور (' + fmt(apart) + ' م). باعد بين الدرجين أو المخرجين.',
+                        'code', 'IBC2015_1007.1.1', fix='move exits apart: >= ' + fmt(apart) + ' m',
+                        template=template, storey=on[0], separation_m=round(gap, 2), minimum_m=round(apart, 2)))
+            if found:
+                out += _travel_findings(template, rooms, found, limits['travel_m'][1 if use_spr else 0], sev)
         width = limits['corridor_m'](load)
         for room in rooms:
             if role(room) == 'corridor' and min_side(room) < width - EPS:
@@ -707,8 +756,8 @@ def egress_findings(building, loads, limits, options=None):
         stairs = [r for r in rooms if stair_room(r)]
         if stairs and len(storeys(building)) > 1:
             per_occ = (0.0051 if options.get('voice_alarm') and sprinklered else FLIGHT_PER_PERSON_M)
-            flight = max(flight_width(load), load * per_occ / len(stairs))
-            needed = 2 * flight + 0.1
+            needed = stair_room_width(load, len(stairs), per_occ)
+            flight = (needed - 0.1) / 2
             for room in stairs:
                 if min_side(room) < needed - EPS:
                     out.append(finding('EGRESS_STAIR_NARROW', 'error', label(template, room)

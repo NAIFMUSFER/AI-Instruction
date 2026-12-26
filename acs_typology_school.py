@@ -119,9 +119,12 @@ KNOWN_ROLES = frozenset(ROOM_TABLE) | frozenset(LOADS)
 TEACHING_ROLES = ('classroom', 'science_lab', 'computer_lab')
 
 
+CORRIDOR_CROWD = 100      # IBC 2015 Table 1020.2: 1829 mm in Group E for a corridor serving 100 or more
+CORRIDOR_USUAL_M = 2.4    # Saudi practice from the same number (SA_SCHOOL_PRACTICE); narrower is noted
+
+
 def _corridor(load):
-    """IBC 2015 Table 1020.2: 1829 mm in Group E for a corridor serving 100 or more."""
-    return 1.829 if load >= 100 else 1.118 if load >= 50 else 0.914
+    return 1.829 if load >= CORRIDOR_CROWD else 1.118 if load >= 50 else 0.914
 
 
 EGRESS = {'travel_m': (200 * C.FT, 250 * C.FT), 'single_exit': {0: 49, 1: 0, 2: 0}, 'corridor_m': _corridor}
@@ -290,11 +293,11 @@ def check(building, options=None):
         rooms = C.rooms_of(building, t)
         load = C.occupant_load(rooms, LOADS)
         for r in rooms:
-            if C.role(r) == 'corridor' and load >= 100:
-                if C.min_side(r) < 2.4 - C.EPS and C.min_side(r) >= 1.829 - C.EPS:
+            if C.role(r) == 'corridor' and load >= CORRIDOR_CROWD:
+                if _corridor(load) - C.EPS <= C.min_side(r) < CORRIDOR_USUAL_M - C.EPS:
                     out.append(C.finding('SCHOOL_CORRIDOR_PRACTICE', 'advisory', C.label(t, r) + 'عرض الممر '
-                        + C.fmt(C.min_side(r)) + ' م يكفي الحد الأدنى ويقل عن 2.4 م المعتادة في المدارس.', 'practice',
-                        'SA_SCHOOL_PRACTICE', template=t, room=r, fix='school corridors 2.4 m preferred'))
+                        + C.fmt(C.min_side(r)) + ' م يكفي الحد الأدنى ويقل عن ' + C.fmt(CORRIDOR_USUAL_M) + ' م المعتادة في المدارس.', 'practice',
+                        'SA_SCHOOL_PRACTICE', template=t, room=r, fix='school corridors ' + C.fmt(CORRIDOR_USUAL_M) + ' m preferred'))
     yards = sum(C.area(r) for _, _, _, r in _all(building, ('courtyard', 'playground')))
     if students and yards and yards < students * YARD_M2 - C.EPS:
         out.append(C.finding('SCHOOL_YARD_SMALL', 'advisory', 'الفناء ' + C.fmt(yards) + ' م² أقل من 2.5 م² لكل طالب ('

@@ -448,7 +448,37 @@ class TheDesignerIsTold(unittest.TestCase):
                 for load in (1, 49, 50, 99, 100, 700):
                     told = [float(w) for w, least in re.findall(r"([\d.]+) m(?: from (\d+) people)?",
                             text.split("Corridors are clear ", 1)[1].split("\n")[0]) if load >= int(least or 1)][-1]
-                    self.assertTrue(0 <= told - limits["corridor_m"](load) < 0.011, (load, told))
+                    # The corridor's own row of the pack's table holds beside its people (26 Dec 2026).
+                    least = max(limits["corridor_m"](load), pack(name).ROOM_TABLE["corridor"]["min_width_m"])
+                    self.assertTrue(0 <= told - least < 0.011, (load, told))
+
+    def test_the_widths_the_review_notes_are_the_widths_told(self):
+        """26 Dec 2026: a hotel's corridor and a school's stairs drawn as told came back with a note."""
+        self.assertIn("The guests' corridor is %g m wide" % pack("hotel").GUEST_CORRIDOR_M, R.text(BRIEFS["hotel"]))
+        self.assertIn("on a storey of %d people or more is usually %g m wide" % (pack("school").CORRIDOR_CROWD,
+                                                                                pack("school").CORRIDOR_USUAL_M), R.text(BRIEFS["school"]))
+        for name in PACKS:
+            with self.subTest(pack=name):
+                text = R.text({"mosque": "مسجد من دورين", "retail": "مركز تجاري من دورين"}.get(name, BRIEFS[name]))
+                width = float(re.search(r"clear width at least ([\d.]+) m", text).group(1))
+                many, each, plus, sample = (float(v) for v in re.search(
+                    r"From (\d+) people a stair .*? wider: ([\d.]+) m a person plus ([\d.]+) m, ([\d.]+) m for 200", text).groups())
+                self.assertLessEqual(C.stair_room_width(many - 1), width)
+                self.assertGreater(C.stair_room_width(many), width)
+                for people, stairs in ((200, 1), (400, 2), (900, 3)):
+                    self.assertAlmostEqual(each * people / stairs + plus, C.stair_room_width(people, stairs), places=3)
+                self.assertTrue(0 <= sample - C.stair_room_width(200) < 0.011)
+
+    def test_a_school_s_stairs_drawn_as_told_are_not_noted(self):
+        """The formula told is the one that notes: a storey of 400 people on two stairs."""
+        def noted(width):
+            rooms = [{"id": "h", "name": "قاعة", "role": "multipurpose_hall", "rect": [0, 0, 26, 10], "doors": [], "windows": []},
+                     *({"id": s, "name": "درج", "role": "stairs", "rect": [x, 10, width, 9], "doors": [], "windows": []}
+                       for s, x in (("a", 0), ("b", 20)))]
+            building = {"meta": {"type": "school"}, "levels": [{"index": i, "template": t} for i, t in enumerate("gf")],
+                        "floors": {t: {"rooms": rooms} for t in "gf"}}
+            return "EGRESS_STAIR_NARROW" in [f["code"] for f in C.egress_findings(building, pack("school").LOADS, pack("school").EGRESS)]
+        self.assertEqual((noted(2.4), noted(3.14)), (True, False))
 
     def test_a_public_building_is_told_the_basement_and_the_stair_that_is_no_exit(self):
         """26 Dec 2026: the review holds a small basement with one stair as an assumption; the designer said two."""
@@ -541,6 +571,8 @@ class TheDesignerIsTold(unittest.TestCase):
                 self.assertIn("Shop front on the street at least 4 m", R.text(brief), brief)
         text = R.text("عمارة 4 أدوار، الأرضي معارض تجارية والباقي شقق سكنية")
         self.assertIn("The guest WC is within", text)            # and its flats, the rules of homes
+        self.assertIn("any higher storey of flats needs two", text)
+        self.assertIn("One exit of any other storey serves at most", text)
         flats, top = (int(v) for v in re.search(r"one stair serves up to (\d+) flats a storey, up to storey (\d+)", text).groups())
         exits = pack("retail").EGRESS["exits"]
         rooms = [{"role": "bedroom", "unit_id": str(i)} for i in range(flats + 1)]

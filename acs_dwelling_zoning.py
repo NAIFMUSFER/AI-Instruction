@@ -56,6 +56,7 @@ Blocking:
   to live in stand on it, as a roof annex. The storey count is the one the
   brief states («٣ أدوار» is the ground, first and second floors; «أرضي +
   دورين» is three; G+2 is three); none is checked when it states none or two.
+  One storey more than the count is told with both meanings of his number.
 
 Advisory:
 - BEDROOM_WALL_MAJLIS: a bedroom shares a wall with the majlis.
@@ -475,6 +476,19 @@ def storey_findings(building, brief):
                 'أو اكتب في الوصف عدد الأدوار الذي تريده.' % (_floors_ar(len(above)), _floors_ar(stated, True)),
                 'رُسم %s فوق الأرض والوصف يذكر %s؛ الدور الزائد (%%s) لم يطلبه المالك.%s'
                 % (_floors_ar(len(above)), _floors_ar(stated, True), decision), kind='extra', stated=stated, drawn=len(above))
+        if len(above) == stated + 1:
+            # «محلات وفوقها 3 أدوار» counts the storeys over the ground floor, «عمارة 3 أدوار» the whole building.
+            # No list of words tells the two apart: read one way, he was told to delete a storey he asked for; read
+            # the other, one he never asked for went untold (26 Dec 2026). So one more is told with both meanings.
+            from acs_storey_names import storey_name
+            drawn, wrote = _floors_ar(len(above)), _floors_ar(stated, True)
+            out[-1].update(
+                ar='رُسم في التصميم %s فوق الأرض، وكتبتَ في وصفك %s. إن قصدتَ %s فوق الدور الأرضي فالتصميم كما طلبت. '
+                   'وإن كان العدد للمبنى كله فالدور الزائد (%s) لم تطلبه: احذفه من التصميم، أو اكتب في الوصف عدد '
+                   'الأدوار الذي تريده.' % (drawn, wrote, wrote, storey_name(above[stated], levels)),
+                designer='رُسم %s فوق الأرض والوصف يذكر %s. إن كان يعدّ الأدوار فوق الدور الأرضي فالتصميم كما طُلب، فاذكر '
+                         'ذلك في افتراضات التصميم؛ وإن كان العدد للمبنى كله فالدور الزائد (%s) لم يطلبه المالك.%s'
+                         % (drawn, wrote, out[-1]['levels'][0], decision))
     return out
 
 
@@ -1031,13 +1045,15 @@ def zoning_findings(building, brief=None):
                     'الصالة أكبر من غرفة النوم الرئيسية، أو اذكر السبب في افتراضات التصميم.'
                     % (_named(room), _fmt(area), _named(master), _fmt(master_area)),
                     [room, master], living_m2=round(area, 2), master_m2=round(master_area, 2)))
-        family = sum(c['baths'] - c['guest_baths'] for c in floors)
+        guest = sum(c['guest_baths'] for c in floors)             # named only where one is drawn
+        family = sum(c['baths'] for c in floors) - guest
         if len(beds) >= MASTER_FROM_BEDROOMS and family <= 1:
             place = floors[0]['place'] if not single else _Place(None, [], None, True)
             found.append(place.finding(
                 'SINGLE_BATHROOM', False,
-                'عدد غرف النوم في المسكن %d، و%s عدا دورة مياه الضيوف. اجعل لغرفة النوم الرئيسية '
-                'حمامًا خاصًا، ولبقية الغرف حمامًا آخر.' % (len(beds), 'لها حمام واحد فقط' if family == 1 else 'لا حمام لها'),
+                'عدد غرف النوم في المسكن %d، و%s%s. اجعل لغرفة النوم الرئيسية '
+                'حمامًا خاصًا، ولبقية الغرف حمامًا آخر.' % (len(beds), 'لها حمام واحد فقط' if family == 1 else 'لا حمام لها',
+                                                          ' عدا دورة مياه الضيوف' if guest else ''),
                 [b[0] for b in beds], bedrooms=len(beds), bathrooms=family))
     # An uploaded drawing records only the openings visible in the source.
     # For unnamed dining only, report the uncertainty without vetoing

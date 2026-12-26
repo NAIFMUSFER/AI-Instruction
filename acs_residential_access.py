@@ -1037,14 +1037,16 @@ def _looks_out(room,side,window,rooms):
         return False
     return True
 
+def _measured_rect(room):
+    rect=room.get('rect')
+    return isinstance(rect,list) and len(rect)==4 and all(isinstance(v,(int,float)) and math.isfinite(v) for v in rect)
+
 def _rooms_of(building,every=False):
     levels=building.get('levels') or []
     used=[l.get('template') for l in levels if isinstance(l,dict) and (every or l.get('kind')!='roof')]
     for template in dict.fromkeys(used):
         floor=(building.get('floors') or {}).get(template)
-        rooms=[r for r in (floor.get('rooms') or []) if isinstance(r,dict) and isinstance(r.get('rect'),list)
-               and len(r['rect'])==4 and all(isinstance(v,(int,float)) and math.isfinite(v) for v in r['rect'])] \
-            if isinstance(floor,dict) else []
+        rooms=[r for r in (floor.get('rooms') or []) if isinstance(r,dict) and _measured_rect(r)] if isinstance(floor,dict) else []
         yield template,rooms
 
 def _underground(building):
@@ -1370,10 +1372,48 @@ def as_drawn(building):
         # A warehouse zone without stated walls is open floor (the compiler's reading), under a roof.
         for _,rooms in _rooms_of(drawn,every=True):
             for room in rooms:
-                sides=[side for side in OPPOSITE if industrial_wall(room,side)]
-                room['walls']=sides if sides or isinstance(room.get('walls'),list) else 'none'
+                room['walls']=_industrial_walls(room)
     mirror_shared_doors(drawn,exact=False)
+    if isinstance(drawn.get('floors'),dict):
+        for template,floor in drawn['floors'].items():
+            if isinstance(floor,dict) and isinstance(floor.get('rooms'),list):
+                floor['rooms']=yards_drawn(building,template,floor['rooms'])
     return drawn
+
+def _industrial_walls(room):
+    sides=[side for side in OPPOSITE if industrial_wall(room,side)]
+    return sides if sides or isinstance(room.get('walls'),list) else 'none'
+
+def yards_drawn(building,template,rooms):
+    """The rooms of one storey, its yards and car parks as the sheets draw them. A gate of the plot's
+    wall (site.features, site.gates: acs_site_features.gate_spans) standing in the wall of a yard is
+    the yard's gate: the designer is told to draw it there, and a warehouse and a home so drawn were
+    told that their yard is shut (26 Dec 2026). The two walls are one where nobody can stand between
+    them. A yard of a warehouse with no walls stated has none. The other rooms are the ones given,
+    and the plan is not changed."""
+    levels=[l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']
+    street=street_index(levels)
+    if not any(l.get('template')==template and l.get('index',0)==street for l in levels):return rooms
+    from acs_site_features import BOUNDARY_T_M,gate_spans,plot_size
+    factory,site=industrial(building),building.get('site')
+    size,gates=plot_size(site),gate_spans(site)
+    if not factory and not gates:return rooms
+    out=[]
+    for room in rooms:
+        # Its walls are stated first: a canopy that states none has none, and read before that it was a closed room.
+        drawn=dict(room,walls=_industrial_walls(room)) if factory and isinstance(room,dict) else room
+        if isinstance(room,dict) and _measured_rect(room) and (_yard(room) or _yard(drawn)):
+            room=drawn
+            for side,start,end,name in gates:
+                line,lo,hi=edge(room,side)
+                a,b=max(lo,start),min(hi,end)
+                if (b-a<=EPS or not wall(room,side)
+                        or abs(line-{'N':0,'W':0,'S':size[1],'E':size[0]}[side])>=BOUNDARY_T_M+PASSAGE_MIN_M-EPS
+                        or any(min(b,q)-max(a,p)>EPS for p,q in portals(room,side))):continue
+                room=dict(room,doors=[*(room.get('doors') or []),{'edge':side,'offset':(a+b)/2-lo,'width':b-a,
+                                                                 'kind':'gate','name':name}])
+        out.append(room)
+    return out
 
 def with_doors_drawn(model,rooms):
     """The storey's rooms for the stairs: a stair room carries the doors written in the rooms beside
@@ -1686,9 +1726,8 @@ def no_entrance(template,index,rooms,building=None):
     meets the street (street_door_above); for upper floors handed in alone it names the storey the
     file lacks. Told once, for a building of any type."""
     from acs_storey_names import floor_name,said_name
-    from acs_geometry_contract import role_words
     name=lambda room:'«'+said_name(room)[:60]+'»'
-    outside,storey=_walked_into(rooms),floor_name(index,building)
+    storey=floor_name(index,building)
     fits=lambda room:(best:=entrance_wall(room,rooms)) is not None and best[2]-best[1]>=ENTRANCE_RUN_M-EPS
     indoor=[r for r in rooms if not _open_ground(r)] or rooms
     def rank(room):
@@ -1699,9 +1738,7 @@ def no_entrance(template,index,rooms,building=None):
         ' في جدار '+name(room)+' '+EDGE_AR[best[0]]+'، فهو خارجي بطول '+_metres(best[2]-best[1])+' م،' if fits(room)
         else ': لا جدار خارجي فيه يتسع لباب ('+_metres(ENTRANCE_RUN_M)+' م)، فانقل '+name(room)+' إلى واجهة المبنى وافتح بابه عليها')
     why,fix='لا يوجد في '+storey+' أي باب يفتح إلى الخارج، فلا مدخل للمبنى.',add
-    slit,yard=_narrow_way(rooms),lambda r:_open_ground(r) or enclosed(r) and bool(role_words(r)[1]&{'garage','parking','carport'})
-    shut=min((r for r in rooms if yard(r) and id(r) not in outside and any(o is not r and _drawn_link(r,o) for o in indoor)
-              and fits(r)),key=lambda r:not _open_ground(r),default=None)
+    slit,shut=_narrow_way(rooms),next((r for r,side in shut_yards(rooms) if side),None)
     if slit:
         room,what=slit[0],'بوابة ' if _open_ground(slit[0]) else 'باب '
         why='لا يُدخل إلى المبنى من الخارج: '+what+name(room)+' الخارجي'+('ة' if _open_ground(room) else '')+' في '+storey \
@@ -1733,6 +1770,23 @@ def no_entrance(template,index,rooms,building=None):
         fix='ف'+fix
     return {'code':'NO_EXTERIOR_DOOR','room_ref':[template,room['id']],'severity':'error','no_way_in':True,
             'message':why+' '+fix+' قبل الاعتماد.'}
+
+def _yard(room):
+    """A space outside, or a car park with walls: one whose outside wall takes a gate."""
+    from acs_geometry_contract import role_words
+    return _open_ground(room) or enclosed(room) and bool(role_words(room)[1]&{'garage','parking','carport'})
+
+def shut_yards(rooms):
+    """[(space, side)] of one storey: the yards and car parks the doors of its rooms open onto and nobody
+    walks out of, with a wall all round and no gate. ``side`` is the outside wall that takes a gate, None
+    where there is none. A yard under the sky first."""
+    outside,out=_walked_into(rooms),[]
+    indoor=[r for r in rooms if not _open_ground(r)] or rooms
+    for room in rooms:
+        if (not _yard(room) or _entered(room,rooms,outside) or not any(o is not room and _drawn_link(room,o) for o in indoor)):continue
+        best=entrance_wall(room,rooms)
+        out.append((room,best[0] if best and best[2]-best[1]>=ENTRANCE_RUN_M-EPS else None))
+    return sorted(out,key=lambda found:not _open_ground(found[0]))
 
 def shut_out(building):
     """Advice, never a stop: a garden, a terrace or a pool of the street storey with a wall all round
@@ -1815,6 +1869,8 @@ def _unreached(building):
                 held=[o for o in rooms if not _open_ground(o)]
                 roots|={r['id'] for r in held if not enclosed(r)
                         and any(b-a>=PASSAGE_MIN_M-EPS for side in OPPOSITE for a,b in exterior_runs(r,held,side,True))}
+            # No way in and nowhere to walk from: the warehouse check has told it, once (measured).
+            if indoor and not roots:continue
         else:
             roots={r['id'] for r in rooms if core_room(r)}|(ways_in(rooms) if below else set())
         # As in the apartment walk, a court or light well is open to

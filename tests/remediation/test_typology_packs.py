@@ -157,8 +157,10 @@ class Numbers(unittest.TestCase):
         self.assertAlmostEqual(SCHOOL.EGRESS['travel_m'][0], 60.96)
 
     def test_apartment_storeys_allow_one_stair_for_four_units_up_to_the_third_storey(self):
+        """The third storey is two above the street's (26 Dec 2026: a fourth passed too)."""
         flats = [{'role': 'bedroom', 'unit_id': u, 'rect': [0, 0, 3, 3]} for u in 'ABCD']
-        self.assertEqual(RETAIL._exits(flats, 30, 3), 1)
+        self.assertEqual(RETAIL._exits(flats, 30, 2), 1)
+        self.assertEqual(RETAIL._exits(flats, 30, 3), 2)
         self.assertEqual(RETAIL._exits(flats + [{'role': 'living', 'unit_id': 'E', 'rect': [0, 0, 3, 3]}], 30, 1), 2)
         self.assertEqual(RETAIL._exits(flats, 30, 4), 2)
 
