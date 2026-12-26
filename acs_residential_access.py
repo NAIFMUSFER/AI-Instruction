@@ -1560,14 +1560,17 @@ def street_door_above(building):
     return min(found,key=lambda f:(f[0],_welcome(f[1])))[:3] if found else None
 
 # A house on a slope has a street at two of its storeys, and only the plan or the customer can say so.
-# The rooms a person comes into from a street; a bedroom's or a living room's door is never one.
-ENTRANCE_HALLS=(ENTRANCE_ROLES|ENTRY_ROLES)-{'hall'}
-_STREET_HALLS=CIRCULATION_ROLES|ENTRANCE_HALLS|{'majlis','waiting','showroom','shop','retail','sales','office'}
+# A customer's words never open an upper door: they turn the review's question into a stated assumption, or
+# a door that would go for free into a question (acs_plot_rules._upper_voids).
+_ENTRANCE_ROOM={'entrance','entry','women_entrance'}
+UPPER_HALLS=CIRCULATION_ROLES|ENTRANCE_ROLES
 # The letters are acs_storey_names._plain's: «على» is «علي», «منحدرة» is «منحدره».
-_STREET=r'(?:علي\s+|من\s+|ب)(?:(?:ال)?(?:مستوي|منسوب)\s+)?(?:ال)?شارع(?!\w)(?:\s+(?:ال)?(?P<which>خلفي|امامي|جانبي|ثاني|علوي|اعلي|فوقي)(?!\w))?'
-_IS=r'\s*[(«-]?\s*(?:(?:هو|يقع|يكون|يصير|مدخله|بابه|يفتح|ايضا|كذلك)\s+){0,2}'
+_WHICH=r'(?:خلفي|امامي|جانبي|ثاني|علوي|اعلي|فوقي)'
+_STREET=r'(?:علي\s+|من\s+|ب)(?:(?:ال)?(?:مستوي|منسوب)\s+)?(?:ال)?شارع(?!\w)'
+_LEVEL_STREET=r'(?:علي\s+|ب)(?:ال)?(?:مستوي|منسوب)\s+(?:ال)?شارع(?!\w)'
+_FIRST=r'(?:ال)?(?:دور|طابق)\s+(?:ال)?(?:اول|علوي)'
+_IS=r'\s*[(«-]?\s*(?:(?:هو|يقع|يكون|يصير|يفتح|ايضا|كذلك)\s+){0,2}'
 _CLAUSE=r'(?:(?:^|[\n.,،؛;:(«"!؟?-]\s*|(?<!\w)(?:ان|لان|اجعل|خل|خلي|يكون|و)\s+)و?|(?<=\s)و)'
-_LEVEL_STREET=r'(?:علي\s+|ب)(?:ال)?(?:مستوي|منسوب)\s+(?:ال)?شارع(?!\w)|(?:علي|من)\s+(?:ال)?شارع\s+(?:ال)?(?:علوي|اعلي|فوقي)(?!\w)'
 
 # The words a brief tells a slope by, in the letters of _plain; the ramp a person or a car goes up is «منحدر» too.
 _LAND=r'(?:(?:ال)?(?:ارض|قطعه|موقع)|(?<!دور )(?<!طابق )(?<!ملحق )(?:ارضي|ارضنا|قطعتي|قطعتنا|موقعنا))'
@@ -1575,15 +1578,17 @@ _LAND_IS=(r'(?:\s+(?:الارض|المشروع|البناء|البيت|الفي�
           r'خفيفه?|بسيطه?|متوسطه?)){0,3}')
 _RAMP=r'(?!\s+(?:ل?ل?سيارات|لل?معاق|لذوي|ل?ل?مواقف|لل?مشاه|لل?عرب|لل?كراسي|لل?تحميل))'
 _LEVELS=r'(?:ال)?(?:منسوب|مناسيب|مستوي|مستويات|ارتفاع|ارتفاعات)'
-_SLOPES=(r'(?:منحدره?'+_RAMP+r'|ما[يئ]له?|ميول|ميل|ميلان|انحدار|جبليه?|مناسيب|(?:فرق|اختلاف|تفاوت)\s+(?:في\s+|ب)?'+_LEVELS+r'|غير\s+مستويه?)')
+_SLOPES=(r'(?:منحدره?'+_RAMP+r'|ما[يئ]له?|نازله|ميول|ميل|ميلان|انحدار|جبليه?|مناسيب|(?:فرق|اختلاف|تفاوت)\s+(?:في\s+|ب)?'+_LEVELS
+         +r'|(?:غير|مو|مش)\s+مستويه?)')
 _WHICH_STREET=r'(?:ال)?(?:خلفي|امامي|جانبي|ثاني|اول|رئيسي|فرعي|شمالي|جنوبي|شرقي|غربي)'
-_HIGHER=r'(?:اعلي|ارفع|اخفض|اوطي|انزل|اوطا)'
+_HIGHER=r'(?:اعلي|ارفع|اخفض|اوطي|انزل|اوطا|مرتفع)'
 _STREETS=r'(?:ال)?شارعين(?:\s+|\s*[،,:]\s*)'
 
 @lru_cache(maxsize=1)
 def _uphill():
     """A slope, or a street above another, as a brief tells it («أرض شديدة الانحدار»، «الأرض فيها ميول»، «شارع علوي»،
-    «على شارعين الأمامي أعلى من الخلفي»). Two streets alone tell of none, and a wall or a room's level is no land's."""
+    «على شارعين الأمامي أعلى من الخلفي»، «الدور الأول على الشارع الخلفي»). Two streets alone tell of none, and a wall
+    or a room's level is no land's; nor is a room of the first storey that looks onto the street."""
     from acs_brief_check import UNSUPPORTED_WORDS
     slope=next(w for w in UNSUPPORTED_WORDS if w['key']=='site_slope')
     return re.compile(r'(?<!\w)(?:و|ف)?(?:ب|لل|ل)?(?:(?:ال)?(?:'+slope['ar']+r')'+_RAMP+r'|'
@@ -1592,84 +1597,61 @@ def _uphill():
         +_STREETS+r'(?:(?:ب|علي\s+)(?:منسوبين|مستويين|ارتفاعين)|(?:مختلفين|غير\s+متساويين)\s+(?:في\s+|ب)'+_LEVELS+'|'
         r'(?:و?بينهما?\s+(?:فرق|فارق)|بفارق|بفرق)\s+(?:[^\s.،,؛;:!؟?]+\s+)?(?:دور|طابق|مترين|متر|م|امتار|'+_LEVELS+r')(?!\s+(?:في\s+|ب)?(?:ال)?عرض)|'
         r'(?:'+_WHICH_STREET+r'|واحد|احدهما?)\s+(?:منهما?\s+)?'+_HIGHER+r')|'
-        r'(?<!سور )(?:ال)?شارع\s+'+_WHICH_STREET+r'\s+'+_HIGHER+r'|'
+        r'(?<!سور )(?<!علي )(?:ال)?شارع\s+'+_WHICH_STREET+r'\s+(?:'+_HIGHER+r'(?=\s+(?:من|عن|ب)|\s*(?:[^\w\s]|$))|(?:علي\s+|ب)(?:ال)?(?:مستوي|منسوب)\s+'+_FIRST+r')|'
         r'(?:فرق|فارق|اختلاف|تفاوت)\s+'+_LEVELS+r'\s+(?:بين\s+)?(?:ال)?شارعين)(?!\w)|'
+        +_CLAUSE+_FIRST+_IS+_STREET+r'\s+(?:ال)?'+_WHICH+r'(?!\w)|(?<!\w)(?:و|ف)?'+_FIRST+_IS+_LEVEL_STREET+'|'
         r'(?<![\w-])(?:'+slope['en']+r'|hillside|(?:upper|higher)\s+(?:street|road))(?![\w-])')
 
-@lru_cache(maxsize=64)
-def _told_uphill(text):
-    from acs_storey_names import _plain
-    return _said(_uphill(),_plain(text))
+# «مدخل علوي»، «مدخل الدور الأول من الشارع الخلفي»، «الدور الأول له مدخل من الشارع»: not one reached by a stair outside.
+_UPPER_ENTRANCE=re.compile(r'(?<!\w)(?:و|ف)?(?:ال)?مدخل\s+(?:(?:ال)?علوي(?!\w)|(?:لل|ل)?'+_FIRST+r'\s+'+_STREET+')(?![^.،,؛\n]*درج)|'
+                           r'(?<!\w)(?:و|ف)?'+_FIRST+r'\s+(?:(?:له|فيه)\s+مدخل|مدخله|بابه)\s+'+_STREET+r'(?![^.،,؛\n]*درج)')
 
-def storeys_on_street(building,text):
-    """{number: the street's own word or None} of the storeys above the street's that ``text`` puts on a street by
-    their name: «الدور الأول على الشارع العلوي»، «الدور الأول بمستوى الشارع الخلفي». A room of that storey that
-    looks onto the street («غرف الدور الأول على الشارع») says nothing of the storey."""
-    from acs_storey_names import _plain,floor_name,storey_name
-    levels=[l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof' and type(l.get('index')) is int]
-    low,street=_plain(text),street_index(levels)
-    names={l['index']:_plain(storey_name(l,levels)) for l in levels};out={}
-    for n,name in names.items():
-        counted=_plain(floor_name(n))
-        words=[re.escape(name)]
-        if counted.startswith('الدور ') and counted not in [w for i,w in names.items() if i!=n]:
-            words.append(r'(?:ال)?(?:دور|طابق)\s+(?:ال)?'+re.escape(counted[6:].removeprefix('ال')))
-        if n<=street or not name:continue
-        for before,after in ((_CLAUSE,_STREET),(r'(?<!\w)(?:و|ف)?',_LEVEL_STREET)):
-            for found in _kept(re.compile(before+'(?:'+'|'.join(words)+')'+_IS+'(?:'+after+')'),low):
-                out.setdefault(n,found.groupdict().get('which'))
-    return out
-
-def entrance_hall(room):
-    """A room drawn to be come in by: its role says so, or its own name («المدخل العلوي»)."""
-    from acs_storey_names import _plain
-    return str(room.get('role') or '').lower() in ENTRANCE_HALLS or bool(re.match(r'(?:ال)?مدخل(?!\w)',_plain(room.get('name')).strip()))
-
-def own_entrance(building,template,room,brief=None):
-    """Whether an upper storey's entrance hall can be a way in from a street: the building's own, or that of a house,
-    which has a stair of its own. A flat's hall is entered from the common landing, so its door to the outside is a slip."""
-    from acs_storey_names import _plain
-    unit=room.get('unit_id')
-    if not unit:return not re.search(r'(?<!\w)(?:لل|ال|ل)?شقه(?!\w)',_plain(room.get('name')))
-    rooms=(building['floors'].get(template) or {}).get('rooms') or []
-    return (dwelling_kind(building,brief)==SINGLE_DWELLING
-            or any(r.get('unit_id')==unit and stair_room(r) and _climbs(building,template,r) for r in rooms))
-
-def street_hall(room):
-    """A room whose outside door is its entrance on a storey that meets a street."""
-    return entrance_hall(room) or stair_room(room) or str(room.get('role') or '').lower() in _STREET_HALLS
-
-def street_above(building,halls,brief=None):
-    """{number: what says so} of the storeys above the street's that meet a street too: 'name', its own name; 'brief',
-    the customer's words name it; or 'slope', they tell only of a slope or an upper street, which is the lowest of
-    ``halls``, the numbers of the storeys with a hall that opens to the outside. ``brief``: the customer's words
-    (dwelling_context's when None)."""
+def _in_brief(pattern,brief):
+    """Whether the customer's words (dwelling_context's when None) hold ``pattern`` and do not rule it out."""
     from acs_storey_names import _plain
     if brief is None:brief=(_dwelling_brief.get() or ('',))[0]
-    brief=brief if isinstance(brief,str) else ''
-    levels=[l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof' and type(l.get('index')) is int]
-    street=street_index(levels)
-    on=re.compile(r'(?<![^\s(«-])(?<!مطل )(?<!يطل )(?<!اطلاله )(?:'+_STREET+r'|(?<=دور )(?:ال)?شارع(?!\w))')
-    out={l['index']:'name' for l in levels if l['index']>street
-         and (_said(on,_plain(l.get('name'))) or _told_uphill(str(l.get('name') or '')))}
-    for n in storeys_on_street(building,brief):out.setdefault(n,'brief')
-    if not out and halls and _told_uphill(brief):out[min(halls)]='slope'
-    return out
+    return isinstance(brief,str) and _said(pattern,_plain(brief))
 
-STREET_WORD={'خلفي':'الخلفي','امامي':'الأمامي','جانبي':'الجانبي','ثاني':'الثاني'}
+def upper_entrance_told(brief=None):
+    """Whether the brief asks for an entrance of the upper storey («مدخل علوي من الشارع الخلفي»)."""
+    return _in_brief(_UPPER_ENTRANCE,brief)
 
-def name_street_storeys(building,text):
-    """A written edit that says a storey above the street's meets a street («الدور الأول على الشارع العلوي», the words
-    the review asks for) is kept in that storey's own name, so every later review reads it. True when it changed one."""
-    from acs_storey_names import storey_name
-    said=storeys_on_street(building,text) if isinstance(text,str) and text else {}
-    known=street_above(building,(),'') if said else {}
-    changed=False
-    for level in building.get('levels') or [] if said else []:
-        if isinstance(level,dict) and level.get('kind')!='roof' and level.get('index') in said and level['index'] not in known:
-            level['name']=storey_name(level,building['levels'])+' (على الشارع '+STREET_WORD.get(said[level['index']],'العلوي')+')'
-            changed=True
-    return changed
+def upper_street_told(brief=None):
+    """Whether the brief tells of a slope, of an upper street or of an upper entrance."""
+    return upper_entrance_told(brief) or _in_brief(_uphill(),brief)
+
+_ON_STREET=re.compile(r'(?<![^\s(«-])(?<!مطل )(?<!يطل )(?<!اطلاله )(?:'+_STREET+r'|(?<=دور )(?:ال)?شارع(?!\w))')
+
+def on_a_street(level):
+    """Whether a storey's own name puts it on a street: «الدور العلوي (على الشارع الأمامي)»."""
+    from acs_storey_names import _plain
+    name=_plain(level.get('name'))
+    return _said(_ON_STREET,name) or _said(_uphill(),name)
+
+def _named_entrance(room):
+    from acs_storey_names import _plain
+    return bool(re.match(r'(?:(?:بهو|ردهه|صاله)\s+)?(?:ال)?مدخل(?!\w)',_plain(room.get('name')).strip()))
+
+def upper_hall(room):
+    """A hall, a corridor or an entrance of an upper storey, whoever's it is."""
+    return str(room.get('role') or '').lower() in UPPER_HALLS or _named_entrance(room)
+
+def own_upper_entrance(building,template,room,brief=None):
+    """Whether a room of the first storey above the street's is an entrance of its own there: drawn as an entrance by
+    its role or its name, and not the street storey's drawn again, by its layout or by its name with the storey's word
+    left out. A flat's hall is entered from the common landing; one of a house has a stair of its own. A name that
+    says «علوي» or a street is always its own."""
+    from acs_storey_names import _plain,said_name
+    if str(room.get('role') or '').lower() not in _ENTRANCE_ROOM and not _named_entrance(room):return False
+    street=(street_level([l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']) or {}).get('template')
+    if template==street or re.search(r'(?<!\w)(?:لل|ال|ل)?شقه(?!\w)',_plain(room.get('name'))):return False
+    if re.search('علوي|شارع',_plain(room.get('name'))):return True
+    name=lambda r:re.sub(r'(?:ال)?(?:دور|طابق)\s+\S+','',_plain(said_name(r))).strip().removeprefix('ال')
+    rooms_of=lambda t:[r for r in (building['floors'].get(t) or {}).get('rooms') or [] if isinstance(r,dict)]
+    if name(room) in {name(r) for r in rooms_of(street)}:return False
+    unit=room.get('unit_id')
+    return (not unit or dwelling_kind(building,brief)==SINGLE_DWELLING
+            or any(r.get('unit_id')==unit and stair_room(r) and _climbs(building,template,r) for r in rooms_of(template)))
 
 def no_entrance(template,index,rooms,building=None):
     """NO_EXTERIOR_DOOR: nobody can come into the building. It names the room the door belongs to

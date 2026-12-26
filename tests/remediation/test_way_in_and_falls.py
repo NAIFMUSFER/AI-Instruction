@@ -13,6 +13,7 @@ import re
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tests' / 'remediation')]
@@ -414,7 +415,7 @@ class AnEntranceOnEachStreet(unittest.TestCase):
         return 'up' in every
 
     def test_the_entrance_upstairs_is_asked_about_and_never_removed(self):
-        for role, name in (('entrance', 'المدخل العلوي'), ('lobby', 'البهو'), ('corridor', 'مدخل علوي')):
+        for role, name in (('entrance', 'المدخل العلوي'), ('lobby', 'بهو المدخل العلوي'), ('corridor', 'مدخل علوي')):
             with self.subTest(role=role):
                 model = two_entrances(role, name)
                 report = review(model)
@@ -423,8 +424,8 @@ class AnEntranceOnEachStreet(unittest.TestCase):
                 for words in ('الدور الأول', 'الشمالي', 'هل الدور الأول على شارع؟', '«الدور الأول على الشارع العلوي»', 'شرفة بحاجز', 'احذفه'):
                     self.assertIn(words, text)
                 self.assertTrue(self.kept(model))
-        # A corridor, a bedroom or a living room upstairs is no entrance: its door goes, as before.
-        for role, name in (('corridor', 'الموزع'), ('bedroom', 'غرفة نوم'), ('living', 'صالة علوية')):
+        # A lobby, a corridor, a bedroom or a living room upstairs is no entrance: its door goes, as before.
+        for role, name in (('lobby', 'البهو'), ('corridor', 'الموزع'), ('bedroom', 'غرفة نوم'), ('living', 'صالة علوية')):
             with self.subTest(role=role):
                 self.assertFalse(self.kept(two_entrances(role, name)))
 
@@ -433,7 +434,9 @@ class AnEntranceOnEachStreet(unittest.TestCase):
                       'فيلا دورين. الدور الأول على مستوى الشارع الخلفي', 'فيلا على أرض مائلة', 'فيلا على أرض شديدة الانحدار',
                       'فيلا والأرض بها فرق مناسيب 3 م', 'فيلا على أرض ذات مناسيب', 'فيلا، الأرض فيها ميلان', 'أرضي ميلان',
                       'فيلا على شارعين الأمامي أعلى من الخلفي', 'فيلا على شارعين، الخلفي أعلى من الأمامي بدور',
-                      'الأرض على شارعين بينهما فرق دور كامل', 'أرض على شارعين مختلفين في الارتفاع'):
+                      'الأرض على شارعين بينهما فرق دور كامل', 'أرض على شارعين مختلفين في الارتفاع',
+                      'فيلا دورين، الشارع الخلفي على مستوى الدور الأول', 'فيلا دورين، الأرض نازلة من ورا',
+                      'فيلا دورين، الأرض مو مستوية والشارع الخلفي مرتفع عن الأمامي ٣ متر', *self.STATED):
             with self.subTest(brief=brief):
                 model = two_entrances()
                 report = review(model, brief=brief)
@@ -447,8 +450,55 @@ class AnEntranceOnEachStreet(unittest.TestCase):
         report = review(named)
         self.assertEqual(codes(report), [])
         self.assertIn('اسم الدور', next(i['message'] for i in report['advisories'] if i['code'] == STREET))
-        # A corridor is the entrance of a storey that is said to be on a street.
-        self.assertEqual(codes(review(two_entrances('corridor', 'الموزع'), brief='مخطط على أرض منحدرة')), [])
+
+    # Two words for an entrance of the upper storey, and what a customer says of it on his own.
+    STATED = ('فيلا دورين، أبي مدخلين: مدخل أرضي من الشارع الأمامي ومدخل علوي من الشارع الخلفي',
+              'فيلا دورين، مدخل الدور الأول من الشارع الخلفي', 'فيلا دورين والدور الأول له مدخل من الشارع الخلفي')
+    # The first storey looks onto the street, or a wall does: nothing is said of the land.
+    FACING = ('فيلا دورين، الدور الأول على الشارع مجلس وصالة', 'فيلا دورين، الدور الأول من الشارع يبان زجاج',
+              'فيلا دورين، ارتفاع السور على الشارع الخلفي أعلى', 'فيلا دورين، الشارع الأمامي أعلى حركة من الخلفي')
+
+    def test_no_words_of_the_brief_open_the_door_of_a_corridor(self):
+        """The independent checker, 26 December 2026: a slope in the brief, or a first storey that looks onto the street, let
+        a stray corridor door three metres up pass, and the free repair that took it away was lost."""
+        for brief in ('فيلا دورين على أرض منحدرة', 'فيلا دورين. الدور الأول على مستوى الشارع الخلفي', *self.FACING):
+            for role, name in (('corridor', 'الموزع'), ('lobby', 'بهو الدور الأول'), ('foyer', 'مدخل')):
+                with self.subTest(brief=brief, role=role):
+                    model = two_entrances(role, name)
+                    report = review(model, brief=brief)
+                    self.assertEqual(codes(report), [FALL])
+                    self.assertNotIn('على شارع؟', ' '.join(messages(report)))
+                    self.assertFalse(self.kept(model, brief))
+        # Nor does the storey's own name.
+        self.assertFalse(self.kept(two_entrances('corridor', 'الموزع', levels=('الدور الأرضي', 'الدور الأول (على الشارع الخلفي)'))))
+
+    def test_the_upper_entrance_the_customer_asked_for_is_asked_about_wherever_it_is_drawn(self):
+        """The independent checker, 26 December 2026: «مدخل علوي من الشارع الخلفي» drawn on the upper corridor was taken away for
+        free, and the customer was told to delete it. Asked now, and his answer lets that door pass."""
+        import acs_plan_bridge as B
+        from acs_plan_lock_binding import PlanLockWorkspace
+        for brief in self.STATED:
+            for role, name in (('corridor', 'الموزع'), ('lobby', 'بهو الدور الأول'), ('foyer', 'مدخل')):
+                with self.subTest(brief=brief, role=role):
+                    model = two_entrances(role, name)
+                    report = review(model, brief=brief)
+                    self.assertEqual((codes(report), report['can_approve']), ([FALL], False))
+                    self.assertIn('هل الدور الأول على شارع؟', messages(report)[0])
+                    self.assertTrue(self.kept(model, brief))
+        ws = PlanLockWorkspace(verifier=B.existing_geometry_verifier)
+        head = ws.propose(model, brief=brief, requirements=[], expected_head=None, note='V1')
+        saved = B.admit_bound_chat_edit_candidate(ws, [{'text': 'نعم'}], expected_head=head.id, candidate=copy.deepcopy(model))
+        self.assertNotIn(FALL, codes(ws.review(saved.id)))
+        self.assertIn(STREET, codes(ws.review(saved.id), 'advisories'))
+        # A second door of the corridor beside the upper entrance is not the one he means; nor is one reached by a stair outside.
+        both = two_entrances()
+        rooms(both, 'upper')['bed1'].update(role='corridor', name='الموزع')
+        rooms(both, 'upper')['bed1']['doors'].append(dict(door('W', 7), id='stray'))
+        healed = SH.heal(copy.deepcopy(both), [], self.STATED[0])[0]
+        ids = [d.get('id') for r in healed['floors']['upper']['rooms'] for d in r['doors']]
+        self.assertEqual(('up' in ids, 'stray' in ids), (True, False))
+        self.assertFalse(self.kept(two_entrances('corridor', 'الموزع'), 'فيلا دورين ومدخل علوي بدرج خارجي'))
+        self.assertFalse(self.kept(two_entrances('corridor', 'الموزع'), 'فيلا دورين بدون مدخل علوي'))
 
     def test_other_words_do_not(self):
         for brief in ('مخطط', 'فيلا على أرض مستوية غير منحدرة', 'فيلا بدون شارع علوي', 'فيلا بسقف منحدر', 'فيلا على شارعين',
@@ -456,9 +506,10 @@ class AnEntranceOnEachStreet(unittest.TestCase):
                       'فيلا دورين بدون أرض منحدرة', 'فيلا، الأرض مستوية وليست منحدرة', 'فيلا، الأرض ما فيها ميلان',
                       'فيلا على شارعين مختلفين في العرض', 'فيلا على شارعين بينهما 30 متر', 'فيلا على شارعين، الأمامي أعرض من الخلفي',
                       'فيلا، سور الشارع الخلفي أعلى من الجانبي', 'فيلا، في الموقع منحدر لذوي الإعاقة',
-                      'فيلا بدون فرق منسوب بين الشارعين', 'فيلا، الدور الأرضي ميول أرضياته للصرف'):
+                      'فيلا بدون فرق منسوب بين الشارعين', 'فيلا، الدور الأرضي ميول أرضياته للصرف', *self.FACING):
             with self.subTest(brief=brief):
                 self.assertIn(FALL, codes(review(two_entrances(), brief=brief)))
+                self.assertTrue(self.kept(two_entrances(), brief))
 
     def test_the_words_of_the_note_written_in_an_edit_clear_it(self):
         """Whatever the reply does with them: here it leaves the plan as it was."""
@@ -477,10 +528,56 @@ class AnEntranceOnEachStreet(unittest.TestCase):
                 self.assertNotIn(FALL, codes(report))
                 self.assertIn(STREET, codes(report, 'advisories'))
                 self.assertEqual(saved.model['floors'], model['floors'], 'the entrance stays')
+                self.assertIn('سجّلنا جوابك في اسم الدور', ' '.join(saved.model['meta']['assumptions']))
         # Said of the street storey, or not said at all, it changes nothing.
         for text in ('الدور الأرضي على الشارع العلوي', 'الدور الأول ليس على الشارع', 'لوّن الجدران'):
             with self.assertRaises(B.ChatEditUnchanged):
                 B.admit_bound_chat_edit_candidate(ws, [{'text': text}], expected_head=saved.id, candidate=copy.deepcopy(saved.model))
+
+    def edited(self, model, text, change=None):
+        """The version saved from ``text`` over ``model``, whose reply is the plan itself or that plan after ``change``;
+        None when it is refused as no change."""
+        import acs_plan_bridge as B
+        from acs_plan_lock_binding import PlanLockWorkspace
+        ws = PlanLockWorkspace(verifier=B.existing_geometry_verifier)
+        head = ws.propose(model, brief='فيلا دورين', requirements=[], expected_head=None, note='V1')
+        reply = copy.deepcopy(model)
+        if change:
+            change(reply)
+        try:
+            return B.admit_bound_chat_edit_candidate(ws, [{'text': text}], expected_head=head.id, candidate=reply).model
+        except B.ChatEditUnchanged:
+            return None
+
+    def test_an_edit_that_only_mentions_the_first_storey_and_the_street_renames_nothing(self):
+        """The independent checker, 26 December 2026: «الدور الأول على الشارع أضف له بلكونة» was saved as done though the reply
+        changed nothing, and the storey was renamed «(على الشارع العلوي)» without a word."""
+        def wider(model):
+            rooms(model, 'upper')['bed1']['windows'][0]['width'] = 2.6
+        for plan in (house, two_entrances):                         # with the review's question open, and without
+            for text in ('الدور الأول على الشارع أضف له بلكونة', 'الدور الأول يفتح على الشارع ببلكونة',
+                         'خلي الدور الأول على الشارع غرفة نوم رئيسية', 'أضف بلكونة'):
+                with self.subTest(plan=plan.__name__, text=text):
+                    self.assertIsNone(self.edited(plan(), text), 'the reply changed nothing')
+            for text in ('الدور الأول على الشارع خل نوافذه أكبر', 'وسّع نافذة غرفة نوم 1، والدور الأول على الشارع أبي نوافذه كبيرة'):
+                with self.subTest(plan=plan.__name__, text=text):
+                    saved = self.edited(plan(), text, wider)
+                    self.assertEqual(saved['levels'], plan()['levels'])
+                    self.assertNotIn('اسم الدور', ' '.join((saved.get('meta') or {}).get('assumptions') or []))
+        # The very words of the note answer nothing where nothing was asked.
+        for text in ('الدور الأول على الشارع العلوي', 'نعم'):
+            self.assertIsNone(self.edited(house(), text))
+
+    def test_a_plain_yes_answers_the_question(self):
+        for text in ('نعم', 'نعم.', 'نعم الدور الأول على شارع', 'نعم، الدور الأول على شارع', 'نعم على الشارع العلوي',
+                     'نعم هو على شارع', 'الدور الأول عليه شارع', '«الدور الأول على الشارع العلوي»', 'الدور الأول على الشارع الخلفي'):
+            with self.subTest(text=text):
+                saved = self.edited(two_entrances(), text)
+                self.assertEqual(saved and saved['levels'][1]['name'], 'الدور الأول (على الشارع العلوي)')
+                self.assertEqual(codes(review(saved, brief='فيلا دورين')), [])
+        for text in ('لا', 'لا، الدور الأول ليس على شارع', 'الدور الأول مو على الشارع العلوي', 'نعم احذف الباب'):
+            with self.subTest(text=text):
+                self.assertIsNone(self.edited(two_entrances(), text))
 
     def test_a_bedroom_or_a_living_room_upstairs_has_no_street_door(self):
         for rid, side, at in (('bed1', 'W', 7), ('bed2', 'E', 3.3), ('land', 'N', 1.5)):
@@ -497,19 +594,66 @@ class AnEntranceOnEachStreet(unittest.TestCase):
 
     def test_the_street_door_of_a_layout_repeated_upstairs_is_no_second_entrance(self):
         """The storey above shares the street storey's layout, or is a copy of it, so its door is drawn on both:
-        nobody meant it there, and it goes for free unless the customer speaks of a slope."""
+        nobody meant it there, and it goes for free, whatever the customer says of the land."""
         ground = house()['floors']['ground']['rooms']
         for own in (None, copy.deepcopy(ground)):
             def model():
                 return building([(0, 'home', copy.deepcopy(ground)), (1, 'home' if own is None else 'copy', own)])
             with self.subTest(own=bool(own)):
-                self.assertEqual(codes(review(model())).count(FALL), 1)
-                self.assertNotIn('على شارع؟', ' '.join(messages(review(model()))))
-                healed = SH.heal(model(), [], 'فيلا')[0]
-                self.assertNotIn(FALL, codes(review(healed)))
-                told = review(model(), brief='فيلا على أرض منحدرة')
-                self.assertNotIn(FALL, codes(told))
-                self.assertIn(STREET, codes(told, 'advisories'))
+                for brief in ('فيلا', 'فيلا على أرض منحدرة'):
+                    report = review(model(), brief=brief)
+                    self.assertEqual(codes(report).count(FALL), 1)
+                    self.assertNotIn('على شارع؟', ' '.join(messages(report)))
+                    healed = review(SH.heal(model(), [], brief)[0], brief=brief)
+                    self.assertNotIn(FALL, codes(healed))
+                    self.assertNotIn(STREET, codes(healed, 'advisories'))
+
+    def test_the_quick_generators_own_storeys_lose_the_copied_street_door_on_a_slope_too(self):
+        import acs_residential_generation as G
+        from acs_residential_layout import propose
+        from test_residential_layout_fallback import program
+        for brief in ('عمارة دورين، كل دور شقتين. جهة الشارع: جنوب', 'عمارة دورين على أرض منحدرة، كل دور شقتين. جهة الشارع: جنوب'):
+            with self.subTest(brief=brief):
+                model = propose(brief, program())
+                self.assertEqual(G._void_doors(model, None, None, brief=brief), 1)
+                self.assertEqual(P.fall_findings(model, brief) + P.street_door_notes(model, brief), [])
+
+    def tall(self, *with_door, role='corridor', name='الموزع'):
+        """The house with three storeys over the street's, each with its own layout, and a door of the hall on those named."""
+        model = house()
+        upper = model['floors'].pop('upper')
+        model['levels'] = model['levels'][:1]
+        for n, storey in enumerate(('الدور الأول', 'الدور الثاني', 'الدور الثالث'), 1):
+            model['floors']['u%d' % n] = copy.deepcopy(upper)
+            hall = rooms(model, 'u%d' % n)['land']
+            hall.update(role=role, name=name)
+            if n in with_door:
+                hall.update(windows=[], doors=hall['doors'] + [dict(door('N', 1.5, 1.2), id='up%d' % n)])
+            model['levels'].append({'id': 'L%d' % n, 'index': n, 'template': 'u%d' % n, 'elevation': round(3.2 * n, 2), 'height': 3.2, 'name': storey})
+        return model
+
+    def test_a_slope_makes_no_street_of_a_higher_storey(self):
+        """The independent checker, 26 December 2026: the stray door of a third storey, 9.6 m up, passed for a slope in the brief."""
+        for role, name in (('corridor', 'الموزع'), ('entrance', 'المدخل العلوي')):
+            for at in ((2,), (3,), (2, 3)):
+                with self.subTest(role=role, at=at):
+                    healed = SH.heal(self.tall(*at, role=role, name=name), [], 'فيلا على أرض منحدرة')[0]
+                    self.assertEqual([d['id'] for f in healed['floors'].values() for r in f['rooms'] for d in r['doors'] if 'up' in str(d.get('id'))], [])
+                    self.assertEqual(P.fall_findings(healed, 'فيلا على أرض منحدرة'), [])
+
+    def test_storeys_drawn_alike_in_two_layouts_lose_the_door_on_each_of_them(self):
+        """The independent checker, 26 December 2026: the first of the two kept its door, the second was read under the first
+        one's layout, and nothing went: the customer was blocked and the door was sent to a paid correction."""
+        import acs_workspace_service as S
+        for role, name, brief, left in (('corridor', 'الموزع', 'فيلا ثلاثة أدوار', []), ('corridor', 'الموزع', 'فيلا على أرض منحدرة', []),
+                                        ('entrance', 'المدخل العلوي', 'فيلا على أرض منحدرة', ['up1']),
+                                        ('entrance', 'المدخل العلوي', 'فيلا ثلاثة أدوار', ['up1'])):
+            with self.subTest(role=role, brief=brief):
+                healed = SH.heal(self.tall(1, 2, role=role, name=name), [], brief)[0]
+                self.assertEqual([d['id'] for f in healed['floors'].values() for r in f['rooms'] for d in r['doors'] if 'up' in str(d.get('id'))], left)
+                report = review(healed, brief=brief)
+                self.assertEqual([i.get('asks') for i in report['issues'] if i['code'] == FALL], [True] if left and 'منحدرة' not in brief else [])
+                self.assertEqual([i for i in S.correctable(SimpleNamespace(model=healed), report) if i['code'] == FALL], [])
 
     def test_of_the_storeys_that_share_a_layout_only_the_lowest_can_be_on_the_upper_street(self):
         def three():
@@ -558,18 +702,24 @@ class AnEntranceOnEachStreet(unittest.TestCase):
         rooms(model, 'up1')['u_lobby']['name'] = 'المدخل العلوي'
         self.assertIn('على شارع؟', ' '.join(messages(review(model, brief='عمارة شقق'))))
         self.assertTrue(self.kept(model, 'عمارة شقق'))
-        # And a flat's own hall is one, once the customer speaks of a slope.
-        self.assertNotIn(FALL, codes(review(tower(1, 'u_a_hall', flat), brief='عمارة شقق على أرض منحدرة')))
+        # A slope in the brief makes none of them an entrance.
+        self.assertFalse(self.kept(tower(1, 'u_a_hall', flat), 'عمارة شقق على أرض منحدرة'))
 
-    def test_the_street_storeys_entrance_drawn_again_is_told_by_its_place_and_name(self):
-        """Its room may be renamed upstairs («hall», «upper_hall»): the same door of the same «المدخل» is no second one."""
-        model = two_entrances(name='المدخل')
-        self.assertNotIn('على شارع؟', ' '.join(messages(review(model, brief='فيلا دورين'))))
-        self.assertFalse(self.kept(model, 'فيلا دورين'))
-        moved = two_entrances(name='المدخل')                    # another door, a metre and a half to the side
-        rooms(moved, 'ground')['hall']['doors'][0]['offset'] = .6
-        rooms(moved, 'upper')['land']['doors'][-1]['offset'] = 2.4
-        self.assertTrue(self.kept(moved, 'فيلا دورين'))
+    def test_the_street_storeys_entrance_drawn_again_is_told_by_its_name_alone(self):
+        """The independent checker, 26 December 2026: with the ground entrance's id, «المدخل العلوي» was taken for a copy of
+        «المدخل الرئيسي» and deleted without a question. An id is nothing the customer reads: it decides nothing."""
+        for name in ('المدخل', 'مدخل', 'مدخل الدور الأول', 'مدخل الشقة العلوية', ''):       # and a flat's, from its landing
+            with self.subTest(name=name):
+                model = two_entrances(name=name)
+                self.assertNotIn('على شارع؟', ' '.join(messages(review(model, brief='فيلا دورين'))))
+                self.assertFalse(self.kept(model, 'فيلا دورين'))
+        for name in ('المدخل العلوي', 'مدخل الشارع العلوي', 'المدخل الخلفي'):
+            for rid in ('hall', 'land'):
+                with self.subTest(name=name, id=rid):
+                    model = two_entrances(name=name)
+                    rooms(model, 'upper')['land']['id'] = rid
+                    self.assertIn('على شارع؟', ' '.join(messages(review(model, brief='فيلا دورين'))))
+                    self.assertTrue(self.kept(model, 'فيلا دورين'))
 
     def test_the_upper_hall_of_each_of_two_houses_is_a_house_entrance(self):
         model = pair()
@@ -1202,7 +1352,17 @@ class SidesOntoAFall(unittest.TestCase):
         half = opened('land', 'N')                      # a room stands behind one half of the side
         half['floors']['upper']['rooms'].append(room('bed3', 'bedroom', [5, -3, 1.5, 3], name='غرفة نوم 3'))
         self.assertIn('بطول 1.5 م', P.open_edge_notes(half)[0]['message'])
-        self.assertEqual(P.open_edge_notes(opened('land', 'N', role='entrance'), 'فيلا على أرض منحدرة'), [], 'at the upper street')
+
+    def test_a_slope_in_the_brief_takes_the_note_away_from_no_side(self):
+        """The independent checker, 26 December 2026: the open side of an upper landing lost its note for a slope in the brief.
+        Only the storey's own name, the street said of that very storey, takes it."""
+        for brief in ('فيلا على أرض منحدرة', 'فيلا دورين، الدور الأول على الشارع العلوي'):
+            for role in ('entrance', 'corridor'):
+                with self.subTest(brief=brief, role=role):
+                    self.assertEqual(len(self.told(opened('land', 'N', role=role), brief)), 1)
+        named = opened('land', 'N')
+        named['levels'][1]['name'] = 'الدور الأول (على الشارع العلوي)'
+        self.assertEqual(self.told(named), [])
 
     def test_a_mezzanine_over_its_own_hall_is_asked_for_a_rail(self):
         def shop(walls, void=True, own=None):

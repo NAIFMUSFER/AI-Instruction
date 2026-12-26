@@ -1391,10 +1391,9 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     detached_candidate, _ = apply_shapes(
         detached_candidate, [r for r in acs_brief_check.extract(said) if r.get('metric') == acs_brief_check.SHAPE_METRIC],
         said, brief=before.brief, requirements=json.loads(before.requirements_json), locked=before.locked_rooms)
-    # «الدور الأول على الشارع العلوي», the words the review asks for on a house on a slope: kept in
-    # that storey's own name whatever the reply did with them, and every later review reads them there.
-    from acs_residential_access import name_street_storeys
-    name_street_storeys(detached_candidate, said)
+    # «هل الدور الأول على شارع؟»: the customer's answer to the review of the saved plan is kept whatever the
+    # reply did with it. No other sentence is read for it, so an unchanged reply is refused below as it was.
+    acs_plot_rules.take_street_answer(before.model, detached_candidate, said, before.brief)
     reject_unchanged_chat_candidate(before.model, detached_candidate, outcome, said)
     _state_new_seating_defaults(before.model, detached_candidate)
     manifest = getattr(before, 'semantic_lock_manifest', None) or {}
