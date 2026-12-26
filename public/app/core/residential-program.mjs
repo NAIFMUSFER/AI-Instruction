@@ -128,7 +128,7 @@ export const APARTMENT_ISSUE_NAMES = Object.freeze({
   LIFT_OPENS_INTO_STAIR: 'المصعد يفتح داخل غرفة الدرج',
   // Audit 25 Dec 2026: every code that can stop an approval has its title here once
   // (test_named_refusals.py); without one the note read «ملاحظة تحتاج المراجعة».
-  NO_EXTERIOR_DOOR: 'لا باب خارجي في الدور الأرضي',
+  NO_EXTERIOR_DOOR: 'لا مدخل إلى المبنى من الخارج',
   VERTICAL_CORE_MISMATCH: 'درج أو مصعد لا يتصل بين الأدوار',
   BASEMENT_WITHOUT_STAIR: 'قبو بلا درج يصل إليه',
   OPENING_INCOMPLETE: 'باب أو نافذة بلا مقاس كامل',
@@ -329,7 +329,7 @@ export function villaOptions(program, {levels = 1, buildable = null, guests = 's
 }
 // Arabic names of the villa review findings (acs_villa_program.py) and scope.
 export const VILLA_ISSUE_NAMES = Object.freeze({
-  VILLA_ELDER_ROOM: 'غرفة الأجداد في الدور الأرضي',
+  VILLA_ELDER_ROOM: 'غرفة الأجداد في دور المدخل',
   VILLA_ELDER_BATH_ROUTE: 'طريق الأجداد إلى الحمام',
   VILLA_ELDER_BATH_FAR: 'الحمام بعيد عن غرفة الأجداد',
   VILLA_ELDER_CORRIDOR: 'عرض الممر إلى حمام الأجداد',
@@ -344,7 +344,7 @@ export const VILLA_ISSUE_NAMES = Object.freeze({
   VILLA_NO_BATHROOM: 'المسكن بلا حمام',
   VILLA_FLOOR_WITHOUT_BATHROOM: 'دور فيه غرف نوم بلا حمام',
   VILLA_FLOOR_WITHOUT_SHARED_BATHROOM: 'غرف نوم بلا حمام مشترك تصل إليه',
-  VILLA_GUEST_WC_MISSING: 'لا دورة مياه للضيوف في الدور الأرضي',
+  VILLA_GUEST_WC_MISSING: 'لا دورة مياه للضيوف في دور المدخل',
   VILLA_MAJLIS_FAR: 'المجلس بعيد عن المدخل',
   VILLA_KITCHEN_INTERIOR: 'المطبخ بلا جدار خارجي',
   VILLA_ENSUITE_MISSING: 'غرفة النوم الرئيسية بلا حمام خاص',

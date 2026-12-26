@@ -352,7 +352,8 @@ def hall_under_the_street():
 
 class TheAnswerSettlesTheStreetAlone(unittest.TestCase):
     """The independent checker, 26 December 2026. The answer moves the street up a storey, and what stands under it is
-    the same building: a crowded hall there still needs its second way out."""
+    the same building: a crowded hall there still needs its second way out, and a villa is not told that its guests
+    have no bathroom on «الدور الأرضي», where the bathroom is."""
 
     def told(self, store, code):
         return [f for f in S.view(store, PROJECT, ACTOR)['review_findings'] if f['code'] == code]
@@ -374,6 +375,56 @@ class TheAnswerSettlesTheStreetAlone(unittest.TestCase):
         self.assertIn('ROOM_EXITS', [i['code'] for i in report['issues']])
         rooms(plan, 'ground')['events']['doors'].append(door('W', 12))
         self.assertNotIn('ROOM_EXITS', [i['code'] for i in review(plan, brief=brief)['issues']], 'the second door it asks for')
+
+    def test_a_guest_bathroom_under_the_street_does_not_stop_the_villa(self):
+        """With the counts the villa form confirms, and with a brief that asks for the guests' bathroom."""
+        def villa():
+            plan = on_a_slope()
+            bed = rooms(plan, 'upper')['bed1']
+            glass = dict(bed['windows'][0], offset=2.0)
+            bed.update(rect=[0, 0, 5, 5], windows=[glass])
+            plan['floors']['upper']['rooms'].append(room('own_bath', 'bathroom', [0, 5, 5, 4], door('N', 2.5), name='حمام غرفة نوم 1',
+                                                         windows=[dict(glass, width=.6)]))
+            return plan
+        form = (counted(2, 'room_count', role='bedroom'), counted(3, 'room_count', role='bathroom'))
+        for plan, how in ((villa(), dict(needs=form)), (on_a_slope(), dict(brief='فيلا دورين مع دورة مياه للضيوف'))):
+            with self.subTest(how=how), saved(plan, **how) as (store, first):
+                self.assertEqual(self.told(store, 'VILLA_GUEST_WC_MISSING'), [], 'the guests have one before the answer')
+                done = press(store, first, STOREY, 1)
+                self.assertNotIn('edit_warnings', done)
+                view = S.view(store, PROJECT, ACTOR)
+                self.assertTrue(view['authority']['can_approve_concept'],
+                                [f['message'] for f in view['review_findings'] if f.get('severity') != 'advisory'])
+                note, = self.told(store, 'VILLA_GUEST_WC_MISSING')
+                self.assertEqual(note.get('severity'), 'advisory')
+                self.assertIn('لا توجد دورة مياه للضيوف في الدور الأول (', note['message'], 'the storey that was read')
+                self.assertIn('«الحمام» في الدور الأرضي (تحت مستوى الشارع)', note['message'], 'and where the bathroom is')
+                self.assertNotRegex(note['message'], r'الدور الأرضي(?! \(تحت)')
+
+    def test_a_villa_with_no_bathroom_for_guests_on_either_storey_is_still_blocked(self):
+        plan = on_a_slope()
+        rooms(plan, 'ground')['bath'].update(role='storage', name='المخزن')
+        with saved(plan, brief='فيلا دورين مع دورة مياه للضيوف') as (store, first):
+            before, = self.told(store, 'VILLA_GUEST_WC_MISSING')
+            self.assertIn('في الدور الأرضي (', before['message'])
+            press(store, first, STOREY, 1)
+            note, = self.told(store, 'VILLA_GUEST_WC_MISSING')
+            self.assertNotEqual(note.get('severity'), 'advisory')
+            self.assertIn('في الدور الأول (', note['message'])
+            self.assertFalse(S.view(store, PROJECT, ACTOR)['authority']['can_approve_concept'])
+
+    def test_the_notes_about_the_grandparents_name_the_storey_that_was_read(self):
+        """Their room is looked for on the storey entered from the street, which is «الدور الأول» after the answer."""
+        brief = 'فيلا دورين\nإقامة الأجداد: غرفة في الدور الأرضي قرب حمام مهيأ مع وصول دون درجات.'
+        for where, name, words in (('upper', None, 'غرفة نوم للأجداد في الدور الأول.'),
+                                   ('ground', 'غرفة نوم الأجداد', 'تقع خارج الدور الأول. انقلها إلى الدور الأول')):
+            plan = on_a_slope()
+            if name:
+                rooms(plan, where)['living'].update(role='bedroom', name=name)
+            _, report = after(plan, brief=brief)
+            note, = [i['message'] for i in report['advisories'] if i['code'] == 'VILLA_ELDER_ROOM']
+            self.assertIn(words, note)
+            self.assertNotRegex(note, r'الأرضي(?! \(تحت)')
 
 
 class TheNoteTheStatusLineQuotes(unittest.TestCase):

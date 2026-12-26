@@ -1610,12 +1610,17 @@ def entered_index(building,levels,under=()):
             return rows[at].get('index',0)
     return street
 
+def under_entrance(building,levels):
+    """The storeys under the one people come into (entered_index) that are no basement (street_index): those a
+    house on a slope leaves under its street."""
+    at,street=entered_index(building,levels),street_index(levels)
+    return [l for l in levels if isinstance(l,dict) and type(l.get('index',0)) is int and street<=l.get('index',0)<at]
+
 def street_by_word(building,levels):
     """The number of the storey people come into (entered_index) where only words put it at the street: every storey
     under it is said to be under the street, and it is not the one called the ground floor. Nothing drawn shows the
     ground there, so the review says it is an assumption (acs_plot_rules.street_door_notes). None otherwise."""
-    at,street=entered_index(building,levels),street_index(levels)
-    under=[l for l in levels if isinstance(l,dict) and type(l.get('index',0)) is int and street<=l.get('index',0)<at]
+    at,under=entered_index(building,levels),under_entrance(building,levels)
     here=next((l for l in levels if isinstance(l,dict) and l.get('index',0)==at),None)
     return at if under and here and (not says_ground(here) or any(map(says_ground,under))) else None
 

@@ -821,6 +821,16 @@ class EveryCodeHasATitle(unittest.TestCase):
                 with self.subTest(module=module, code=code):
                     self.assertTrue([p for p, text in pages.items() if re.search(r"\b%s ?: ?'[^']*[\u0600-\u06ff]" % code, text)])
 
+    def test_a_title_names_no_storey(self):
+        """26 Dec 2026: «لا باب خارجي في الدور الأرضي» stood over a note about «التسوية», and «لا دورة مياه للضيوف في
+        الدور الأرضي» over one about «الدور الأول»: the storey is the note's to name, by the name it has in the plan."""
+        named = []
+        for path in sorted((ROOT / 'public' / 'app').rglob('*.mjs')):
+            titles = re.findall(r"\b([A-Z][A-Z0-9]*_[A-Z0-9_]+) ?: ?'([^']*[\u0600-\u06ff][^']*)'", path.read_text(encoding='utf-8'))
+            named += [(path.name, code, title) for code, title in titles if re.search('الدور (?:ال)?(?:أرضي|أول|ثاني|ثالث)', title)]
+        # The healthcare layout's own rule is about the ground floor itself, and its note says so.
+        self.assertEqual([n for n in named if n[1] != 'HC_ENTRANCE_NOT_GROUND'], [])
+
     def test_a_warehouse_s_notes_reach_the_page_under_their_titles(self):
         """26 Dec 2026: «لا يوجد في المستودع باب للأفراد» was shown as «ملاحظة تحتاج المراجعة»."""
         source = (ROOT / 'warehouse_planning.py').read_text(encoding='utf-8')
