@@ -84,6 +84,47 @@ class StreetRooms(unittest.TestCase):
         self.assertIn("لا باب يُمر منه بين «الدرج» و«مدخل السكن»", note["message"])
         print("PASS: shops under flats, each part entered from the street; the door that is missing is named")
 
+    def test_a_shop_is_sent_to_the_street_and_its_store_to_the_shop(self):
+        """The independent check of 26 Dec 2026: a shop without a street door was told to open into the flats'
+        lobby, and its store into another shop's toilet: the first neighbour by its id was named."""
+        def cut(change, model=None):
+            model = model or TF.mixed_use()
+            change({r["id"]: r for r in model["floors"]["ground"]["rooms"]})
+            return {i["room_ref"][1]: i["message"] for i in A.issues(model)}
+        def no_street_door(own):
+            own["shop_02"]["doors"] = [d for d in own["shop_02"]["doors"] if d["edge"] != "N"]
+        told = cut(no_street_door)
+        self.assertEqual(sorted(told), ["shop_02", "store_02", "wc_02"])
+        self.assertIn("لا يُدخل إلى «محل 2» من الخارج. افتح له بابًا في جداره الشمالي", told["shop_02"])
+        self.assertNotIn("مدخل السكن", "".join(told.values()))
+        for rid in ("store_02", "wc_02"):
+            self.assertIn("يُدخل إليه من «محل 2»", told[rid])
+            self.assertNotIn("محل 1", told[rid])
+        def as_told(own):
+            no_street_door(own)
+            own["shop_02"]["doors"].append(door("N", 2.5, 1.2))
+        self.assertEqual(cut(as_told), {}, "the door the note asks for is enough for the shop and all behind it")
+        def no_store_door(own):
+            own["shop_02"]["doors"] = [d for d in own["shop_02"]["doors"] if (d["edge"], d["offset"]) != ("S", 1.5)]
+            own["store_02"]["doors"] = []
+        self.assertIn("لا باب يُمر منه بين «مستودع محل 2» و«محل 2»", cut(no_store_door)["store_02"])
+        def no_door_at_all(own):
+            no_street_door(own); no_store_door(own)
+        self.assertIn("لا باب يُمر منه بين «مستودع محل 2» و«محل 2»", cut(no_door_at_all)["store_02"])
+        for role in ("office", "clinic"):
+            with self.subTest(role=role):
+                self.assertEqual(held(side(block(), role=role, name="عيادة")), [], "its own street door is its way in")
+                shut = side(block(), role=role, name="عيادة", doors=[door("S", 1, .9)])
+                note = next(i for i in A.issues(shut) if i["room_ref"][1] == "side")
+                self.assertRegex(note["message"], "افتح له بابًا في جداره (الشمالي|الغربي)")
+        inner = block()                              # an electrical room beside the stair and a bathroom that are reached
+        rooms = {r["id"]: r for r in inner["floors"]["g"]["rooms"]}
+        rooms["side"].update(role="bathroom", name="حمام", doors=[door("E", 2)])
+        rooms["lobby"]["doors"].append(door("W", 2))
+        rooms["side_wc"].update(role="electrical", name="غرفة كهرباء", rect=[1, 8, 5, 2], doors=[])
+        self.assertNotIn("حمام", next(i for i in A.issues(inner) if i["room_ref"][1] == "side_wc")["message"], "nobody walks through a bathroom")
+        print("PASS: a shop without a street door is told the wall that takes one; its store is sent to the shop")
+
     def test_open_parking_under_flats_is_reached_from_outside(self):
         def raised(walls, role="parking"):
             model = RP.flats()

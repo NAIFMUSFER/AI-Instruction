@@ -590,9 +590,10 @@ def yard_service(room,rooms):
 STAFF_ROLES={'guard','guard_room','security','driver_room'}
 STAFF_NAMED_ROLES={'bedroom','office','staff','staff_room','other','room',''}
 _STAFF_NAME=re.compile(r'(?<!\w)(?:ال|لل)?(?:حارس|بواب|سا[ئي]ق|سواق)(?!\w)|\b(?:guard|driver|caretaker)\b',re.I)
-STREET_ROLES={'shop','retail','showroom','store','kiosk','pharmacy','cafe','restaurant','commercial',
-              'storage','equipment','utility','service','electrical','mechanical','plant','pump_room','fire_pump',
-              'generator','transformer','water_tank','waste','waste_hold','garbage'}
+# A business under flats has its customers come from the street, never through the homes' lobby.
+BUSINESS_ROLES={'shop','retail','showroom','store','kiosk','pharmacy','cafe','restaurant','commercial','office','clinic'}
+STREET_ROLES=BUSINESS_ROLES|{'storage','equipment','utility','service','electrical','mechanical','plant','pump_room',
+              'fire_pump','generator','transformer','water_tank','waste','waste_hold','garbage'}
 # What may be reached only through such a room: its own bathroom, store or pantry.
 STREET_BEHIND={'dressing','pantry','kitchenette','storage','store','shop_storage'}
 # The rooms a building is entered by, whatever stands beside them: the flats' own over the shops too.
@@ -603,12 +604,49 @@ def street_room(room,single=False):
     if role in STAFF_ROLES or role in STAFF_NAMED_ROLES and _STAFF_NAME.search(str(room.get('name') or '')):return True
     return not single and role in STREET_ROLES
 
-def street_entered(by_id,area,graph,rooms,single=False):
-    """The rooms of ``area`` entered by a street_room's own outside door, and what is behind it."""
+def _behind_business(room,single=False):
+    """Its own bathroom, store or pantry, and a restaurant's kitchen under flats: reached through it."""
+    return str(room.get('role') or '').lower() in WET_PASS_ROLES|STREET_BEHIND|(set() if single else {'kitchen'})
+
+def street_entered(by_id,area,graph,rooms,single=False,by=None):
+    """The rooms of ``area`` entered by a street_room's own outside door, and what is behind it;
+    ``by`` asks what these street rooms would let in once each has its door."""
     own={rid for rid in area if street_room(by_id[rid],single)}
-    behind={rid for rid in area if str(by_id[rid].get('role') or '').lower() in WET_PASS_ROLES|STREET_BEHIND
-            |(set() if single else {'kitchen'})}                       # a restaurant's under flats
-    return reachable({rid for rid in own if opens_outside(by_id[rid],rooms)},own|behind,graph)
+    behind={rid for rid in area if _behind_business(by_id[rid],single)}
+    return reachable({rid for rid in own if opens_outside(by_id[rid],rooms)} if by is None else set(by),own|behind,graph)
+
+def _missing_ways(cut,by_id,common,graph,rooms,access,street,at_ground):
+    """{room id: what to do} for the rooms ``cut`` off in a finished plan of flats. A business with an
+    outside wall opens to the street; what is behind it is reached with it; any other room is told
+    the neighbour its door is missing to: its own shop, a corridor, the entrance; never a bathroom
+    or a lift, never a business as a way through and never the flats' entrance as a way into one."""
+    role=lambda rid:str(by_id[rid].get('role') or '').lower()
+    out={};told=[]
+    for rid in cut:
+        if not at_ground or role(rid) not in BUSINESS_ROLES or rid in street_entered(by_id,common,graph,rooms,by=told):continue
+        run=entrance_wall(by_id[rid],rooms)
+        if run is None or run[2]-run[1]<ENTRANCE_RUN_M-EPS:continue
+        told.append(rid)
+        out[rid]='لا يُدخل إلى «%s» من الخارج. افتح له بابًا في جداره %s، فهو خارجي بطول %s م.'%(
+            said_name(by_id[rid]),EDGE_AR[run[0]],_metres(run[2]-run[1]))
+    for rid in cut:
+        if rid in out:continue
+        shop=next((s for s in told if rid in street_entered(by_id,common,graph,rooms,by=[s])),None)
+        if shop:
+            out[rid]='يُدخل إليه من «%s»، ولا يُدخل إلى «%s» من الخارج: يكفيه الباب المطلوب هناك.'%((said_name(by_id[shop]),)*2)
+            continue
+        own=at_ground and (role(rid) in BUSINESS_ROLES or role(rid)=='shop_storage')
+        near=[]
+        for o in access|street|set(told):
+            r=by_id[o];business=role(o) in BUSINESS_ROLES
+            if role(o) in WET_PASS_ROLES or lift_room(r) or business and not _behind_business(by_id[rid]) \
+                    or not business and o not in access or own and role(o) in ENTRANCE_ROLES:continue
+            wall=max((high-low for _,low,high in door_run(by_id[rid],r)),default=0)
+            if wall:near.append((0 if business else 1 if role(o) in CIRCULATION_ROLES-ENTRY_ROLES else 2 if role(o) in ENTRY_ROLES|ENTRANCE_ROLES
+                                 else 3,-round(wall,2),o))
+        out[rid]='اربط المدخل والممر المشترك والدرج والمصعد بمسار متصل وأبواب متقابلة متطابقة.'+(
+            ' لا باب يُمر منه بين «%s» و«%s».'%(said_name(by_id[rid]),said_name(by_id[min(near)[2]])) if near else '')
+    return out
 
 def wall_less(room):
     """Declares no wall at all (walls "none", "line" or []): a porch or canopy, never a room."""
@@ -1606,11 +1644,10 @@ def issues(building,doors=True,dwelling=None,every=False):
             # A bathroom is entered, never walked through (N3, _not_a_passage).
             _not_a_passage(by_id,graph,roots,common,doors,outside,issue,'المدخل' if at_ground else 'الدرج')
             continue
-        for rid in sorted(common-access):
-            if outside(rid):continue
-            by=next((by_id[o] for o in sorted(access|street) if doors and shared(by_id[rid],by_id[o],False)),None)
-            issue(rid,'اربط المدخل والممر المشترك والدرج والمصعد بمسار متصل'+(' وأبواب متقابلة متطابقة.' if doors else ' وحواف متلامسة.')
-                  +(' لا باب يُمر منه بين «%s» و«%s».'%(said_name(by_id[rid]),said_name(by)) if by else ''))
+        cut=[rid for rid in sorted(common-access) if not outside(rid)]
+        ways=_missing_ways(cut,by_id,common,graph,rooms,access,street,at_ground) if cut and doors else {}
+        for rid in cut:
+            issue(rid,ways.get(rid,'اربط المدخل والممر المشترك والدرج والمصعد بمسار متصل وحواف متلامسة.'))
         # A lift shaft is entered, never walked through: what the common walk reaches
         # only through one is not reached on foot (launch QA round 2, A-104: lobby,
         # then the lift, then the stair behind it). Said once, at the first room
