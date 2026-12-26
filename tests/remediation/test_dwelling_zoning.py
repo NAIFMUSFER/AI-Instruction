@@ -438,19 +438,19 @@ class StoreysTheOwnerDidNotAskFor(unittest.TestCase):
             self.assertEqual(Z.stated_storeys(brief), n, brief)
 
 
-    def test_a_storey_he_asked_for_is_never_called_extra(self):
+    def test_a_storey_he_may_have_asked_for_is_never_called_extra(self):
         """«محلات في الدور الأرضي وفوقها 3 أدوار شقق»: the fourth storey was «لم تطلبه … احذفه»."""
         cases = json.loads((Path(__file__).parent / "fixtures/brief_check/storeys_over.json").read_text(encoding="utf-8"))
-        for brief, n in cases["over"] + cases["own"]:
-            self.assertEqual(Z.stated_storeys(brief), n, brief)
-        four, three = good_building(storeys=4), "عمارة 3 أدوار"
-        self.assertEqual(codes(Z.check(four, three)[0]), ["UNASKED_STOREY"], "a real extra storey is still named")
-        for brief in [b for b, n in cases["over"] if n == 4] + [b for b, _ in cases["unclear"]]:
-            self.assertEqual(Z.check(four, brief)[0], [], brief)
-        # «فيلا دورين، صالة في الدور الأرضي بارتفاع دورين»: a storey he did not ask for is still told.
-        for brief in [b for b, n in cases["own"] if n in (2, 3)] + ["مبنى بارتفاع دورين"]:
-            self.assertEqual(codes(Z.check(four, brief)[0]), ["UNASKED_STOREY"], brief)
-        self.assertIsNone(Z.stated_storeys("صالة بارتفاع دورين"))
+        def extra(brief, storeys):
+            return [f["levels"] for f in Z.check(good_building(storeys=storeys), brief)[0] if f["code"] == "UNASKED_STOREY"]
+        for brief, *_ in cases["silent"]:
+            self.assertEqual(extra(brief, (Z.stated_storeys(brief) or 3) + 1), [], brief)
+        for brief, *_ in cases["told"]:
+            self.assertEqual(len(extra(brief, Z.stated_storeys(brief) + 1)), 1, brief)
+        # A second count beside the first; and a storey over both readings is still named, alone.
+        self.assertEqual(extra("دورين تجاري و3 أدوار سكني", 5), [])
+        one = good_building(storeys=5)["levels"][4]["id"]
+        self.assertEqual(extra("محلات في الدور الأرضي وفوقها 3 أدوار شقق", 5), [[one]])
 
 
 class TheCommandLine(unittest.TestCase):

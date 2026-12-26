@@ -87,17 +87,10 @@ check('D1-11: a lab or a store in a school or a health brief is no factory or wa
   });
 });
 
-check('a count over a storey named apart is one more, on the page and on the server', () => {
+check('a count is read as he said it beside a storey named apart (the page; the server in test_reading_slips.py)', () => {
   const cases = JSON.parse(fs.readFileSync(new URL('./fixtures/brief_check/storeys_over.json', import.meta.url), 'utf8'));
-  for (const [brief, n] of [...cases.over, ...cases.own]) {
-    const page = analyzeBrief(brief);
-    assert.deepEqual(page.candidates.filter(c => c.metric === 'level_count').map(c => c.expected), [n], brief);
-    // «في الدور الأرضي» names the storey under the count: nothing left to ask about.
-    assert.deepEqual(page.questions.filter(q => q.includes('لا للمبنى كله')), [], brief);
-  }
-  // Unclear words: the page offers the count as he said it, or asks.
-  for (const [brief, n] of cases.unclear) if (n)
-    assert.deepEqual(analyzeBrief(brief).candidates.filter(c => c.metric === 'level_count').map(c => c.expected), [n], brief);
+  for (const [brief, , n] of [...cases.silent, ...cases.told])
+    assert.deepEqual(analyzeBrief(brief).candidates.filter(c => c.metric === 'level_count').map(c => c.expected), n ? [n] : [], brief);
 });
 
 check('D1-39: «4 أدوار وقبو» holds four storeys on the page, in the program and on the server', () => {

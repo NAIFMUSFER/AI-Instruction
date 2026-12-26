@@ -177,17 +177,12 @@ def sizes(brief):
     return [(r["family"], r["sides"], r["count"]) for r in rows(brief, "stated_room_size_m")]
 
 
-class StoreysOverOne(unittest.TestCase):
-    def test_a_count_over_a_storey_named_apart_is_one_more(self):
-        """26 Dec 2026: «محلات في الدور الأرضي وفوقها 3 أدوار شقق» was read as three storeys in all."""
+class StoreysNamedApart(unittest.TestCase):
+    def test_a_count_is_read_as_he_said_it_beside_a_storey_named_apart(self):
+        """«عمارة 3 أدوار فوق شقق وتحت محلات» is three storeys. No rule of words tells it from three
+        storeys over the shops, so none is added to a count (tried and taken back on 26 Dec 2026)."""
         cases = json.loads((Path(__file__).parent / "fixtures/brief_check/storeys_over.json").read_text(encoding="utf-8"))
-        for brief, n in cases["over"] + cases["own"]:
-            with self.subTest(brief=brief):
-                [row] = rows(brief, "level_count")
-                self.assertEqual(row["expected"], n)
-                # Its words alone say the same number, so a stored row keeps it (held_to_its_words).
-                self.assertEqual(B._levels_said(B.plain(row["evidence"])), {n}, row["evidence"])
-        for brief, n in cases["unclear"]:
+        for brief, n, _ in cases["silent"] + cases["told"]:
             self.assertEqual([r["expected"] for r in rows(brief, "level_count")], [n] if n else [], brief)
 
 
