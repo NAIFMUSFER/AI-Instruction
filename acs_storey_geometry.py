@@ -83,6 +83,10 @@ ROLLER_KIND = re.compile(r"garage|overhead|roller|rolling|shutter|sectional|dock
 ROLLER_NAME = re.compile(r"roller|rolling|shutter|sectional|overhead|(?<!\w)(?:ال)?(?:رول|شتر)")
 SLIDING_WORDS = re.compile(r"slid|pocket|(?<!\w)(?:ال)?(?:منزلق|سحاب|جرار)")
 STATED_INWARD = ("in", "inside", "inward")
+# On both records of a door whose two rooms have their walls a few centimetres apart, in the
+# drawing copy alone (acs_residential_access.one_doorway): the other record. One of the two keeps
+# the leaf, and the one that says ``leaf`` False is the cut in the wall behind it.
+SAME_DOOR = "acs_same_door"
 SWEEP_TOL_M = 0.02            # two door sweeps that meet by less only touch
 
 
@@ -134,12 +138,28 @@ def rooms_beside(rooms: list, axis: str, fixed: float, a: float, b: float) -> di
     return sides
 
 
+def _sides(rooms: list, axis: str, fixed: float, a: float, b: float, doors: list) -> dict:
+    """rooms_beside, with the room behind a wall a few centimetres off (``SAME_DOOR``)."""
+    sides = rooms_beside(rooms, axis, fixed, a, b)
+    for door in doors:
+        if isinstance(door, dict) and door.get(SAME_DOOR) and -INTO[door["edge"]] not in sides:
+            behind = next((r for r in rooms if isinstance(r, dict) and r.get("id") == door[SAME_DOOR]["room_id"]), None)
+            if behind is not None:
+                sides[-INTO[door["edge"]]] = behind
+    return sides
+
+
+def cut_behind(door) -> bool:
+    """The record of a door that is only its cut in the wall behind the one its leaf stands in."""
+    return isinstance(door, dict) and bool(door.get(SAME_DOOR)) and door.get("leaf") is False
+
+
 def exit_outward(rooms: list, axis: str, fixed: float, a: float, b: float, door, level_index=None) -> int | None:
     """The side (+1 or -1 across the wall) an emergency exit to the outside opens to,
     outward; None for any other door. An outside door has an indoor room on one side only."""
     if not is_emergency_exit(door):
         return None
-    indoor = [side for side, room in rooms_beside(rooms, axis, fixed, a, b).items() if not _yard(level_index, room)]
+    indoor = [side for side, room in _sides(rooms, axis, fixed, a, b, [door]).items() if not _yard(level_index, room)]
     return -indoor[0] if len(indoor) == 1 else None
 
 
@@ -313,7 +333,7 @@ def door_swings(rooms: list, industrial: bool = False, wall_t: float = 0.15, lev
     for group in groups:
         axis, fixed, width, records = group["axis"], group["fixed"], group["width"], group["records"]
         a, b = _q(group["centre"] - width / 2), _q(group["centre"] + width / 2)
-        sides = rooms_beside(rooms, axis, fixed, a, b) or {INTO[records[0][2]["edge"]]: records[0][0]}
+        sides = _sides(rooms, axis, fixed, a, b, [row[2] for row in records]) or {INTO[records[0][2]["edge"]]: records[0][0]}
         ranked = sorted(sides.items(), key=lambda kv: (-_rank(kv[1], industrial, level_index), kv[1]["rect"][2] * kv[1]["rect"][3],
                                                        str(kv[1].get("id"))))
         doors = [door for _, _, door in records]

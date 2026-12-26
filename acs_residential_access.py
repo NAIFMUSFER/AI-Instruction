@@ -1158,10 +1158,52 @@ def _one_span(a,i,b,j):
     spans=[(_door_span(room,room['doors'][k]['edge'],room['doors'][k]),str(room.get('id'))) for room,k in ((a,i),(b,j))]
     return next((s for s,_ in sorted(spans,key=lambda s:(-round(s[0][1]-s[0][0],6),s[1])) if free(s)),None)
 
+# Two walls nearer than this are one line in every file: the 3D keys on the micron (acs_compiler.add_door_box).
+_ONE_LINE_M=1e-6
+# What a record says of its own place or of the room behind it, never of the leaf.
+_PLACE=('id','edge','offset','width','w','to','pair','acs_door_pair')
+
+def _one_leaf(ends,industrial_building,level_index):
+    """[(room, index, record)] of a door whose two rooms have their walls a few centimetres apart:
+    its leaf stands in one of the two, the wall of the room it opens into, and the other record is
+    the cut in the wall behind (acs_storey_geometry.cut_behind). ``ends``: its two (room, index,
+    record), the first room by id first: what the two say of the leaf is read in that order."""
+    from acs_storey_geometry import SAME_DOOR,door_swings,twin_side
+    walled=industrial_wall if industrial_building else wall
+    (one,_,_),(two,_,_)=ends
+    if not all(isinstance(r.get('id'),str) for r in (one,two)) or one['id']==two['id']:return ends
+    said={}
+    for (room,_,door),(other,_,_) in (ends,ends[::-1]):
+        door=dict(door);twin_side(door,other,room)          # «in» and «out» name their room
+        said={**{k:v for k,v in door.items() if k not in _PLACE and v is not None},**said}
+    tall=[d['height'] for _,_,d in ends if type(d.get('height')) in (int,float) and math.isfinite(d['height'])]
+    out=[]
+    for (room,k,door),(other,n,twin) in (ends,ends[::-1]):
+        mark={'room_id':other['id'],'opening_index':n,'edge':twin['edge'],**({'opening_id':twin['id']} if 'id' in twin else {})}
+        out.append((room,k,{**said,**door,**({'height':max(tall)} if tall else {}),SAME_DOOR:mark,
+                            **({'swing_into':said['swing_into']} if 'swing_into' in said else {})}))
+    held=[walled(r,d['edge']) for r,_,d in out]
+    if held[0]!=held[1]:leaf=held.index(True)               # an open side has no wall for it to stand in
+    else:
+        swings=door_swings([dict(one,doors=[out[0][2]]),dict(two,doors=[])],industrial_building,level_index=level_index)
+        leaf=int(any(s['into']==two['id'] for s in swings))
+    room,k,door=out[1-leaf]
+    out[1-leaf]=(room,k,{**{f:v for f,v in door.items() if f in ends[1-leaf][2] or f in ('height',SAME_DOOR)},'leaf':False})
+    return out
+
+def _one_line(ends):
+    """Whether the files draw the two records on one wall line: they share it, or they are one leaf
+    the local author wrote to the millimetre (acs_compiler._declared_door_pairs)."""
+    (a,_,one),(b,_,two)=ends
+    gap=abs(edge(a,one['edge'])[0]-edge(b,two['edge'])[0])
+    pair=[d['acs_door_pair'].get('id') if isinstance(d.get('acs_door_pair'),dict) else None for d in (one,two)]
+    return gap<=_ONE_LINE_M or pair[0] is not None and pair[0]==pair[1] and gap<=0.00101
+
 def one_doorway(building,template=None):
     """The plan with every door that its two rooms state apart, or in two widths, written at one
     place in one width: what the sheets, the exchange files and the 3D draw. Both records keep
-    their ids and every other field. The building given comes back when it states each door once,
+    their ids and every other field; where the two walls stand a few centimetres apart one of them
+    alone keeps the leaf (_one_leaf). The building given comes back when it states each door once,
     and is never changed. The review tells the two widths (two_widths).
 
     25 December 2026: a door of 1 m in the kitchen and 0.8 m in the bath, or two records 1 cm
@@ -1171,11 +1213,19 @@ def one_doorway(building,template=None):
         moved={}
         for a,i,b,j in _doorways(building,name):
             span=_one_span(a,i,b,j)
-            for room,k in ((a,i),(b,j)) if span else ():
+            if not span:continue
+            ends=[]
+            for room,k in sorted(((a,i),(b,j)),key=lambda end:str(end[0].get('id'))):
                 door=room['doors'][k];own=_door_span(room,door['edge'],door)
                 if abs(own[0]-span[0])>1e-6 or abs(own[1]-span[1])>1e-6:
-                    moved.setdefault(id(room),{})[k]=dict({f:v for f,v in door.items() if f!='w'},width=round(span[1]-span[0],6),
-                                                         offset=round((span[0]+span[1])/2-edge(room,door['edge'])[1],6))
+                    door=dict({f:v for f,v in door.items() if f!='w'},width=round(span[1]-span[0],6),
+                              offset=round((span[0]+span[1])/2-edge(room,door['edge'])[1],6))
+                ends.append((room,k,door))
+            if not _one_line(ends):
+                ends=_one_leaf(ends,industrial(building),next((l.get('index') for l in building.get('levels') or []
+                                                               if isinstance(l,dict) and l.get('template')==name),None))
+            for room,k,door in ends:
+                if door is not room['doors'][k]:moved.setdefault(id(room),{})[k]=door
         if moved:
             if drawn is building:drawn=dict(building,floors=dict(floors))
             drawn['floors'][name]=dict(floors[name],rooms=[

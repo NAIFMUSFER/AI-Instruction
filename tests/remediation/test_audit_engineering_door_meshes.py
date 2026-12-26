@@ -91,7 +91,8 @@ class SharedDoorMeshes(unittest.TestCase):
         self.assertEqual(len(doors(render(third))), 3)
         shifted = copy.deepcopy(base)
         rooms(shifted)[1]['rect'][0] += .02
-        self.assertEqual(len(doors(render(shifted))), 2)
+        leaf, = doors(render(shifted))              # one wall to the eye and one leaf, but not by the claim
+        self.assertNotIn('acs_door_pair_id', leaf['extras'])
 
     def test_generated_apartment_leaf_count_and_source_links(self):
         script = '''import {apartmentSample} from './public/app/core/local-apartment.mjs';
@@ -129,6 +130,16 @@ class SharedDoorMeshes(unittest.TestCase):
                 self.assertEqual({s["opening_id"] for s in leaf["extras"]["acs_opening_sources"]}, {"left-door", "right-door"})
                 (hinge, latch), = [(l["hinge"], l["closed"]) for l in leaf["extras"]["acs_door"]["leaves"]]
                 self.assertAlmostEqual(abs(hinge[1] - latch[1]), width, 3)
+
+    def test_a_door_whose_two_walls_stand_a_few_centimetres_apart_has_one_leaf(self):
+        """Up to 10 cm they are one wall in the review; the leaf was built twice, 26 December 2026."""
+        for by in (.001, .005, .02, .05):
+            with self.subTest(by=by):
+                m = model()
+                rooms(m)[1]["rect"][0] += by
+                leaf, = doors(render(m))
+                self.assertEqual({(s["node_name"], s["opening_id"], s["edge"]) for s in leaf["extras"]["acs_opening_sources"]},
+                                 {("DOOR|F0|left|0", "left-door", "E"), ("DOOR|F0|right|0", "right-door", "W")})
 
     def test_different_geometry_and_semantics_are_preserved(self):
         for key, value in (("offset", 2.6), ("height", 2.2),

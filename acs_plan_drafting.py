@@ -652,22 +652,29 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
         first = group["records"][0]
         swing = swings[id(first["room"]), first["index"]]
         passage, basis = swing["style"] == "opening", swing["basis"]
+        # Two walls a few centimetres apart: the leaf stands in one, this is its cut in the other.
+        behind = passage and all(SG.cut_behind(r["item"]) for r in group["records"])
+        across = [r["item"][SG.SAME_DOOR] for r in group["records"] if r["item"].get(SG.SAME_DOOR)]
         if extras is not None:
             heights = [r["item"]["height"] for r in group["records"] if _num(r["item"].get("height"))]
             extras.setdefault("doors", []).append({
                 "room": first["room"].get("id"), "id": first["item"].get("id"),
                 "height": max(heights) if heights else None, "sill": 0.0,
                 "glass": any(r["item"].get("material") == "glass" for r in group["records"])})
-            extras["doors"][-1].update({"side": swing["side"]}, **({"passage": True} if passage else {}))
+            extras["doors"][-1].update({"side": swing["side"]}, **({"passage": True} if passage else {}),
+                                      **({"same_door": True} if behind else {}))
         doors.append({
             "kind": swing["style"], "axis": axis, "fixed": fixed,
             "a": a, "b": b, "width": _q(width), "wall_thickness": _q(thick),
             "leaves": SG.leaf_lines(dict(swing, fixed=fixed), thick),
             "swing_room": swing["into"] if basis in ("STATED", "DRAFTING_DEFAULT") else None, "swing_basis": basis,
             "glass": any(r["item"].get("material") == "glass" for r in group["records"]),
-            "rooms": sorted({r["room"]["id"] for r in group["records"]}),
-            "source_ids": sorted({r["source_id"] for r in group["records"] if r["source_id"]}),
+            "rooms": sorted({r["room"]["id"] for r in group["records"]} | {o["room_id"] for o in across}),
+            "source_ids": sorted({s for s in [r["source_id"] for r in group["records"]] + [
+                element_ids.get((o["room_id"], "doors", o.get("opening_id"))) for o in across] if s}),
         })
+        if behind:
+            doors[-1]["same_door"] = True
         if swing["outward"] is not None:
             doors[-1]["exit_label"] = EXIT_LABEL
             doors[-1]["outward"] = swing["outward"]
@@ -2714,7 +2721,7 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
             ops["lines"].append(dict(_line("A-GLAZ", _point(axis, a, f + v), _point(axis, b, f + v)),
                                      source_ids=window["source_ids"]))
     for door in draft["doors"]:
-        if door["kind"] == "opening" and door["wall_thickness"]:
+        if door["kind"] == "opening" and door["wall_thickness"] and not door.get("same_door"):
             # An opening without a leaf: its head above the cut, dashed on both wall faces.
             axis, f, a, b, t = door["axis"], door["fixed"], door["a"], door["b"], door["wall_thickness"]
             for v in (-t / 2, t / 2):
@@ -3258,7 +3265,7 @@ def summary(draft: dict, sheet: dict) -> dict:
         "drafting_defaults": draft["drafting_defaults"], "not_drawn": draft["not_drawn"],
         "skipped": draft["skipped"],
     }
-    passages = sum(1 for d in draft["doors"] if d["kind"] == "opening")
+    passages = sum(1 for d in draft["doors"] if d["kind"] == "opening" and not d.get("same_door"))
     if passages:  # only a sheet with an opening without a leaf reports it
         out["counts"]["open_passages"] = passages
     site = draft.get("site")

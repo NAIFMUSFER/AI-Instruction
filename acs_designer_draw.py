@@ -414,10 +414,13 @@ class Floor:
                     head = sill + (height if height and height > 0 else (1.4 if window else 2.1))
                     # Listed on both rooms: one opening. One above another on the same wall
                     # (a high window over a low one, their heights apart) is two (review 93).
-                    if any(p["axis"] == axis and abs(p["fixed"] - fixed) < 0.01 and abs(p["c"] - centre) < 0.11
-                           and (p["kind"] == "window") == window
-                           and min(p["head"], head) - max(p["sill"], sill) > TOL for p in out):
-                        continue
+                    listed = next((p for p in out if p["axis"] == axis and abs(p["fixed"] - fixed) < 0.01
+                                   and abs(p["c"] - centre) < 0.11 and (p["kind"] == "window") == window
+                                   and min(p["head"], head) - max(p["sill"], sill) > TOL), None)
+                    if listed is not None:
+                        if not SG.cut_behind(listed["item"]) or SG.cut_behind(o):
+                            continue
+                        out.remove(listed)            # the door itself, not its cut in the wall behind
                     a, b = centre - width / 2, centre + width / 2
                     if not self.on_wall(axis, fixed, a, b):
                         self.skipped.append((_text(r.get("id")), _text(o.get("id")), "no wall under its whole width"))
@@ -1263,7 +1266,7 @@ def opening_symbol(sheet, o):
         sheet.line([at(a, 0), at(b, 0)], lw=0.3, color=BLUE, z=5)
         return
     if o["kind"] == "opening":
-        for off in (-t / 2, t / 2):
+        for off in () if SG.cut_behind(o["item"]) else (-t / 2, t / 2):
             sheet.line([at(a, off), at(b, off)], lw=0.13, color=GREY, ls=(0, (2, 2)), z=5)
         return
     into = door_into(o)
