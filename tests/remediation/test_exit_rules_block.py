@@ -847,6 +847,31 @@ class Warehouses(unittest.TestCase):
                     self.assertEqual(told(site=True, **at), ["error"], "the plot's gate alone")
                     self.assertEqual(told(hall=[truck], **at), ["error"], "a yard with no gate")
                     self.assertEqual(told(gate, hall=[RP.door("N", 9)], **at), ["error"], "a door for people")
+                    for sides in (["E", "W"], ["E"], ["W"], ["N", "E", "W"], [], "none"):
+                        for hall in ("none", None):
+                            # The sheets draw the outline of a hall that lists no walls between it and the yard.
+                            self.assertEqual(told(walls=sides, hall_walls=hall, **at), ["error"], "a hall with no list of walls")
+                            self.assertEqual(told(written, walls=sides, hall_walls=hall, **at), [] if sides != ["N", "E", "W"] else ["error"],
+                                             "its truck door written in the yard")
+
+    def test_a_door_under_a_canopy_that_states_no_walls_is_a_way_out(self):
+        """26 Dec 2026: a warehouse whose only door for people, or for trucks, opens under a canopy or a porch was
+        refused: the canopy states no "walls", as the designer leaves it, and was read as a closed room."""
+        truck, codes = RP.door("N", 9, 4, kind="roller", height=4), ("WAREHOUSE_NO_PERSONNEL_EXIT", "WAREHOUSE_NO_LOADING_DOORS")
+        for kind in ("warehouse", "factory"):
+            for role in ("canopy", "porch", "entrance_canopy", "entrance_porch", "guard_canopy", "loading_canopy"):
+                for doors, code in (([RP.door("N", 3)], codes[0]), ([truck, RP.door("S", 9)], codes[1])):
+                    for walls in ("absent", None, "none", [], "full"):
+                        with self.subTest(kind=kind, role=role, code=code, walls=walls):
+                            model = self.store_beside_a_yard(kind=kind, role=role, docks=code == codes[0], walls=walls)
+                            hall, canopy = model["floors"]["ground"]["rooms"]
+                            hall.update(role="receiving", doors=copy.deepcopy(doors))
+                            if walls == "absent":
+                                del canopy["walls"]
+                            before = copy.deepcopy(model)
+                            told = [f["code"] for f in WP.blocking_findings(model) if f["code"] in codes]
+                            self.assertEqual(told, [code] if walls == "full" else [])
+                            self.assertEqual(model, before, "the review changes no plan")
 
     def test_a_gate_in_the_plot_s_wall_is_the_gate_of_the_yard_behind_it(self):
         """26 Dec 2026: the designer is told to draw each gate in site.features, on the plot's edge. A warehouse,

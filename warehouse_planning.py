@@ -2683,8 +2683,10 @@ def vehicle_doors(model):
     trucks = [dict(r, doors=[d for d in r.get('doors') or [] if isinstance(d, dict) and vehicle_door(d, industrial=True)])
               for r in rooms]
     yards = [t for r, t in zip(rooms, trucks) if id(r) in outside and _open_air_room(r)]
+    # A hall that lists no walls is open to the rooms beside it, and the sheets draw its outline on the yard's side.
+    halls = [r if isinstance(r.get('walls'), list) else dict(r, walls=list(EDGES)) for r in trucks if not _open_air_room(r)]
     return (sum(not _open_air_room(room) for room, _ in outside_vehicle_doors(rooms, outside))
-            or sum(RA._drawn_link(yard, room) for yard in yards for room in trucks if not _open_air_room(room)))
+            or sum(RA._drawn_link(yard, hall) for yard in yards for hall in halls))
 
 
 def docks_not_fitting(model):

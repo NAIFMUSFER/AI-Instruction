@@ -1344,8 +1344,10 @@ def yards_drawn(building,template,rooms):
     if not factory and not gates:return rooms
     out=[]
     for room in rooms:
-        if isinstance(room,dict) and _measured_rect(room) and _yard(room):
-            if factory:room=dict(room,walls=_industrial_walls(room))
+        # Its walls are stated first: a canopy that states none has none, and read before that it was a closed room.
+        drawn=dict(room,walls=_industrial_walls(room)) if factory and isinstance(room,dict) else room
+        if isinstance(room,dict) and _measured_rect(room) and (_yard(room) or _yard(drawn)):
+            room=drawn
             for side,start,end,name in gates:
                 line,lo,hi=edge(room,side)
                 a,b=max(lo,start),min(hi,end)
