@@ -549,7 +549,7 @@ class EndToEnd(unittest.TestCase):
                 model = villa(basement=True)
                 blocking, _ = blocks(model, brief)
                 self.assertEqual(len(blocking), 1)
-                self.assertIn("قبو (B1)", blocking[0]["message"])
+                self.assertIn("وفي التصميم قبو. ", blocking[0]["message"], "its name, never the plan's own id")
                 self.assertIn("كتبتَ في وصفك «", blocking[0]["message"])
                 # The type review's UNASKED_BASEMENT names his words and blocks too.
                 found = [f for f in DZ.storey_findings(model, brief) if f["code"] == "UNASKED_BASEMENT"]
@@ -594,7 +594,7 @@ class EndToEnd(unittest.TestCase):
         [found] = [f for f in DZ.storey_findings(annex, brief) if f.get("kind") == "roof_annex"]
         self.assertEqual((found["code"], found["unclear"]), ("UNASKED_STOREY", "annex"))
         self.assertEqual(found["ar"], "كتبتَ في وصفك «بدون قبو وملحق»، ولم يتضح هل «ملحق» مستبعد أيضًا أم مطلوب، وفي "
-                                      "التصميم ملحق علوي (R). لا يُضاف قبل أن تجيب: احذفه من التصميم، أو اكتب «بدون ملحق» "
+                                      "التصميم ملحق علوي. لا يُضاف قبل أن تجيب: احذفه من التصميم، أو اكتب «بدون ملحق» "
                                       "أو «مع ملحق» في الوصف.")
         [said] = [i["message"] for i in TR._dwelling(annex, brief) if i["code"] == "UNASKED_STOREY"]
         self.assertTrue(said.startswith("كتبتَ في وصفك «بدون قبو وملحق»، ولم يتضح هل «ملحق» مستبعد"), said)
@@ -617,9 +617,9 @@ class EndToEnd(unittest.TestCase):
                 with self.subTest(level=level["id"]):
                     theirs = DZ.level_kind(model, level)
                     self.assertEqual(B.storey_kind(model, level), theirs if theirs != "storey" else None)
-        self.assertEqual(B.absent_found(annex, "annex"), "ملحق (R)")
+        self.assertEqual(B.absent_found(annex, "annex"), "ملحق (الملحق العلوي)")
         self.assertIsNone(B.absent_found(bare_roof, "annex"))
-        self.assertEqual(B.absent_found(mezzanine, "mezzanine"), "ميزانين (M)")
+        self.assertEqual(B.absent_found(mezzanine, "mezzanine"), "ميزانين")
 
 
 # ── every path ────────────────────────────────────────────────────────────────

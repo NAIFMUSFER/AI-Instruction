@@ -409,7 +409,7 @@ class StoreysTheOwnerDidNotAskFor(unittest.TestCase):
         [extra] = Z.check(b, OWNER_BRIEF)[0]
         self.assertEqual((extra["code"], extra["kind"], extra["levels"]), ("UNASKED_STOREY", "extra", ["L3"]))
         # FB-04 round 5 (F8): to the owner in the second person; the designer's words in «designer».
-        self.assertIn("رُسم في التصميم 4 أدوار فوق الأرض، وكتبتَ في وصفك 3 أدوار؛ الدور الزائد (L3) لم تطلبه.", extra["ar"])
+        self.assertIn("رُسم في التصميم 4 أدوار فوق الأرض، وكتبتَ في وصفك 3 أدوار؛ الدور الزائد (الدور الثالث) لم تطلبه.", extra["ar"])
         self.assertIn("رُسم 4 أدوار فوق الأرض والوصف يذكر 3", extra["designer"])
         self.assertEqual(Z.check(b, "عمارة سكنية من ٤ أدوار")[0], [])
         for level in b["levels"]:

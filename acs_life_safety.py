@@ -455,10 +455,11 @@ def check(building, sprinklered=True):
 
     short = short_of_stairs(building, residential, single, storeys)
 
-    def tell(code, room, blocking, ar):
+    def tell(code, room, blocking, ar, **more):
         """One note for a fault several storeys share, naming them all where it says [floors]."""
         if (code, room, ar) not in told:
             add(code, level_id, room, blocking, ar)
+            findings[-1].update(more)
             told[code, room, ar] = (findings[-1], [])
         told[code, room, ar][1].append(level["index"])
 
@@ -478,7 +479,8 @@ def check(building, sprinklered=True):
                  % ("بدرج واحد فقط" if stairs else "بلا درج", why,
                     "درجًا ثانيًا بعيدًا عن الأول، ينزل" if stairs else "درجين متباعدين، ينزل كل منهما", street)
                  if need == 2 else
-                 "[floors] بلا درج، وكل دور فوق %s يحتاج درجًا واحدًا على الأقل. أضف درجًا ينزل إلى %s." % (street, street))
+                 "[floors] بلا درج، وكل دور فوق %s يحتاج درجًا واحدًا على الأقل. أضف درجًا ينزل إلى %s." % (street, street),
+                 **({} if need == 2 else {"stairless": []}))      # the storeys with no stair at all, which the review tells once
         if len(stairs) >= 2:
             xs = [p for r in occupied for p in (_rect(r)[0], _rect(r)[0] + _rect(r)[2])]
             zs = [p for r in occupied for p in (_rect(r)[1], _rect(r)[1] + _rect(r)[3])]
@@ -530,6 +532,8 @@ def check(building, sprinklered=True):
                             "أضف بابًا ثانيًا بعيدًا عن الأول" if out == 1 else "أضف بابين متباعدين"))
     for note, on in told.values():
         note["ar"] = note["ar"].replace("[floors]", floors_text(on, building))
+        if "stairless" in note:
+            note["stairless"] = on
     stops = _stopping_stairs(building, storeys) if not single else ()
     for room, at, serves in stops:
         # Told where the stairs that do go down are fewer than two (of a home's storey, than it needs).

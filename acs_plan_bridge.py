@@ -1538,7 +1538,7 @@ def existing_geometry_verifier(building: dict) -> dict:
     # and nothing here claims that the roof is accessible.
     storeys = [level for level in levels if level.get('kind') != 'roof']
     import acs_core_align as CA
-    vertical_known, cores = True, []
+    vertical_known, cores, unserved, stairless = True, [], {}, []
     if len(storeys) > 1:
         def tied(level):
             ids = [r.get('core_id') for r in floors[level['template']]['rooms']
@@ -1547,14 +1547,15 @@ def existing_geometry_verifier(building: dict) -> dict:
         # A file draws what its owner drew: a stair it does not show is not a missing stair.
         vertical_known = not transcription or all(tied(level) for level in storeys)
         if vertical_known:
-            cores, stairless = _core_breaks(building, storeys)
-            notes += stairless
+            cores, basements, (unserved, stairless) = _core_breaks(building, storeys)
+            notes += basements
             told = {CA.finding(row) for row in CA.mismatches(building)}
             findings = [x for x in findings if x not in told]
     issues = [{'code': 'ACS_GEOMETRY_FINDING', 'message': str(x), 'severity': 'error'}
               for x in findings] + [
         {key: item[key] for key in ('code', 'message', 'room_ref') if key in item} | {'severity': 'error'}
-        for item in coded] + room_blocking
+        for item in coded if not (item['code'] == 'RESIDENTIAL_ACCESS_DISCONNECTED'
+                                  and item['room_ref'][1] in unserved.get(item['room_ref'][0], ()))] + room_blocking
     findings = findings + [item['message'] for item in coded]
     issues += cores
     vertical_state = ('FAIL' if cores or findings else 'PASS') if vertical_known else 'NOT_VERIFIED'
@@ -1562,7 +1563,7 @@ def existing_geometry_verifier(building: dict) -> dict:
     if topology == 'PASS' and any(n['code'] in ('DOOR_NOT_VISIBLE', 'PATH_NOT_VISIBLE') for n in notes):
         topology = 'NOT_VERIFIED'  # a transcription with unseen doors proves no path
     return {'scopes': {'topology': topology, 'vertical_circulation': vertical_state},
-        'issues': issues, 'advisories': advisory_notes(notes, transcription),
+        'issues': issues, 'advisories': advisory_notes(notes, transcription), 'stairless': stairless,
         'coverage': {'vertical_circulation': vertical_geometry_coverage(building, vertical_state)}}
 
 
@@ -1671,14 +1672,21 @@ def _unstated_openings(building):
 
 
 def _core_breaks(building, storeys):
-    """(findings, notes): what stops the stairs and lifts of these occupied storeys from being
-    shafts, each with its room, in plain Arabic. A shaft keeps one place, and shows on every storey
-    between its two ends. It need not serve them all: a car lift between the street and the
+    """(findings, notes, said): what stops the stairs and lifts of these occupied storeys from
+    being shafts, each with its room, in plain Arabic. A shaft keeps one place, and shows on every
+    storey between its two ends. It need not serve them all: a car lift between the street and the
     basement ends there (a hotel was stopped for one, 24 Dec 2026). A stair joins every two
     storeys, but a basement cars enter by a ramp of its own is reached without one: that is a note.
-    A stair on the top storey alone may lead to the roof."""
+    A stair on the top storey alone may lead to the roof.
+
+    A missing stair is told once (26 Dec 2026: seven notes, one of them to delete the only stair).
+    ``said``: {floor nobody comes to for want of the stairs told here: its rooms a note on each, to join
+    it to a stair that is not there, says nothing more of}, and the storeys told to have no stair.
+    Of a storey his brief rules out (acs_plan_review.ruled_out_here) no stair is asked: the brief's
+    own finding stops the plan."""
     import acs_core_align as CA
-    from acs_residential_access import driven_in, reviewing_approved, street_index
+    from acs_plan_review import ruled_out_here
+    from acs_residential_access import as_drawn, driven_in, reviewing_approved, street_index, ways_in
     from acs_storey_names import floor_name
     if all(type(level.get('index')) is int for level in storeys):
         storeys = sorted(storeys, key=lambda level: level['index'])
@@ -1696,30 +1704,74 @@ def _core_breaks(building, storeys):
         tell('عمود المصعد أو الدرج أو المنور يمرّ خلال البلاطات، فيجب أن يكون في الموضع نفسه في كل دور. ' + CA.note(row),
              {'template': row['template'], 'room': {'id': row['room_id']}})
     top, roof = len(storeys) - 1, any(level.get('kind') == 'roof' for level in building['levels'])
-    for i in range(top):
-        if any(kind == 'stairs' and i in at and i + 1 in at for (kind, _), at in cores.items()):
+    ruled = ruled_out_here(building)
+    kept = [i for i, level in enumerate(storeys) if not any(level is r for r in ruled)]
+    stairs = [at for (kind, _), at in cores.items() if kind == 'stairs']
+    called = lambda row: row['room'].get('name') or CA.CORE_AR[row['kind']]
+    missing, named = [], []     # the storeys no stair joins, and the stairs a note on them names
+    for i, up in zip(kept, kept[1:]):
+        if any(i in at and up in at for at in stairs):
             continue
         rooms = building['floors'][storeys[i]['template']]['rooms']
         if type(storeys[i].get('index')) is int and storeys[i]['index'] < street and driven_in(rooms):
             cars = next(r for r in rooms if str(r.get('role') or '').lower() in ('parking', 'garage'))
             notes.append({'code': 'BASEMENT_WITHOUT_STAIR', 'severity': 'advisory', 'room_ref': [storeys[i]['template'], cars.get('id')],
                           'message': 'لا درج بين %s و%s، ويُدخل إلى %s من منحدر السيارات وحده. أضف درجًا إن أردت النزول إليه من داخل المبنى.'
-                                     % (name(i), name(i + 1), name(i))})
+                                     % (name(i), name(up), name(i))})
             continue
-        tell('لا يصل درج بين %s و%s. ارسم درجًا في الموضع نفسه في الدورين.' % (name(i), name(i + 1)))
-        if reviewing_approved() and not any(kind == 'stairs' for kind, _ in cores):
+        if any(min(at) <= i and up <= max(at) for at in stairs):
+            missing += [i, up]
+            continue        # a stair that passes through without being drawn there: told below
+        text, row = 'لا يصل درج بين %s و%s. ' % (name(i), name(up)), None
+        # Of the stairs on one of the two, the one that joins nothing yet is the one to carry on.
+        low, high = ([at for at in sorted(stairs, key=len) if n in at] for n in (i, up))
+        if low and high:
+            row = low[0][i]
+            text += ('«%s» في %s و«%s» في %s ليسا درجًا واحدًا: ارسم أحدهما في موضعه نفسه في الدورين.'
+                     % (called(row), name(i), called(high[0][up]), name(up)))
+            named += [low[0], high[0]]
+        elif low or high:
+            here, there = (i, up) if low else (up, i)
+            row = (low or high)[0][here]
+            text += '«%s» مرسوم في %s ولا يظهر في %s: ارسمه في موضعه نفسه في %s.' % (called(row), name(here), name(there), name(there))
+            named.append((low or high)[0])
+        else:
+            text += 'ارسم درجًا في الموضع نفسه في الدورين.'
+        tell(text, row)
+        if reviewing_approved() and not stairs:
             notes.append(out.pop())     # approved with lifts alone, before a stair was asked for
+        else:
+            missing += [i, up]
     for (kind, _), at in cores.items():
+        gaps = [i for i in kept if min(at) < i < max(at) and i not in at]
         first = at[min(at)]
-        called = first['room'].get('name') or CA.CORE_AR[kind]
-        gaps = [i for i in range(min(at), max(at)) if i not in at]
         if gaps:
             tell('«%s» يمرّ خلال %s ولا يظهر فيه. ارسمه في موضعه نفسه في كل دور يمرّ به.'
-                 % (called, ' و'.join(name(i) for i in gaps)), first)
-        elif len(at) == 1 and not (kind == 'stairs' and top in at and roof):
-            tell('«%s» مرسوم في %s وحده، فلا يصل إلى دور آخر. ارسمه في موضعه نفسه في الدور الذي يصل إليه، أو احذفه.'
-                 % (called, name(min(at))), first)
-    return out, notes
+                 % (called(first), ' و'.join(name(i) for i in gaps)), first)
+        elif len(at) == 1 and min(at) in kept and not (kind == 'stairs' and top in at and roof) \
+                and not any(at is one for one in named):
+            # A stair is taken out only where another already leads up from its storey, or to the top one.
+            served = kind != 'stairs' or min(at) not in missing
+            tell('«%s» مرسوم في %s وحده، فلا يصل إلى دور آخر. ارسمه في موضعه نفسه في الدور الذي يصل إليه%s.'
+                 % (called(first), name(min(at)), '، أو احذفه' if served else ''), first)
+    told = [i for i in range(len(storeys)) if i in missing or i not in kept]
+    number = lambda i: storeys[i].get('index', 0)
+
+    def cut_off(i):
+        return (i in told and not any(i in at for at in cores.values()) and number(i) != street
+                and not (number(i) < street and ways_in(building['floors'][storeys[i]['template']]['rooms'])))
+    unserved = {level['template'] for level in storeys} - {level['template'] for i, level in enumerate(storeys) if not cut_off(i)}
+    drawn = as_drawn(building)['floors'] if unserved else {}
+    return out, notes, ({t: _walked_together(drawn[t]['rooms']) for t in unserved}, [number(i) for i in told if not any(i in at for at in stairs)])
+
+
+def _walked_together(rooms):
+    """The ids of the most rooms of a storey that its doors join to each other: they wait for its stair
+    together. A room those doors do not reach stays cut off when the stair is drawn, and is told."""
+    import acs_residential_access as A
+    walked = [r for r in rooms if not (A.shaft(r) or A.court(r) or A.no_floor(r))]
+    graph = {r['id']: {o['id'] for o in walked if o is not r and A._shared_drawn(r, o)} for r in walked}
+    return max((A.reachable({rid}, set(graph), graph) for rid in graph), key=len, default=set())
 
 
 TRANSCRIPTION_NOTE = 'المخطط مقروء من ملفك؛ الأبواب والنوافذ المرئية فقط مرسومة.'

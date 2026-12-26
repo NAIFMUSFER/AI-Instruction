@@ -14,6 +14,8 @@ import threading
 import re
 import uuid
 from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import cached_property
 from datetime import datetime, timezone
@@ -1194,6 +1196,27 @@ def _around_a_room(model: dict) -> dict:
     return out
 
 
+# The storeys a review's own brief check already stops the plan for («بدون قبو»): keys of
+# acs_brief_check.STOREY_KEYS. The verifier is given the plan alone, so it reads them here.
+_ruled_out = ContextVar("acs_plan_review_ruled_out", default=frozenset())
+
+
+@contextmanager
+def _ruling_out(keys):
+    token = _ruled_out.set(frozenset(keys))
+    try:
+        yield
+    finally:
+        _ruled_out.reset(token)
+
+
+def ruled_out_here(model):
+    """The storeys of ``model`` the brief under review rules out, and whose drawing it already blocks:
+    told to be taken out, no note asks for a stair to them (26 Dec 2026)."""
+    from acs_brief_check import ruled_storeys
+    return ruled_storeys(model, _ruled_out.get()) if _ruled_out.get() else []
+
+
 class PlanWorkspace:
     """Process-local revision aggregate. Persist externally; no cloud-save claim.
 
@@ -1384,7 +1407,7 @@ class PlanWorkspace:
         from acs_validate import transcribed
         transcription = transcribed(model)
         approved = rev.id in self._approvals
-        notes = []
+        notes, stairless = [], []
         if self._verifier is not None and not geometry_issues:
             try:
                 # The revision's own brief tells a villa from an apartment building. A
@@ -1392,7 +1415,7 @@ class PlanWorkspace:
                 # under: what only the newer table finds is a note there (B13).
                 from acs_residential_access import approved_context, dwelling_context
                 with dwelling_context(rev.brief, json.loads(rev.requirements_json)), \
-                        approved_context(self.approved(revision_id)):
+                        approved_context(self.approved(revision_id)), _ruling_out(ruled_blocked):
                     evidence = self._verifier(model)
                 if digest(model) != rev.model_hash:
                     raise PlanError("MUTATING_VERIFIER", "Verifier must not rewrite the plan")
@@ -1407,6 +1430,7 @@ class PlanWorkspace:
                     if not isinstance(item, dict) or not _id(item.get("code")):
                         raise PlanError("INVALID_VERIFICATION", "Malformed issue")
                 issues.extend(evidence["issues"])
+                stairless = evidence.get("stairless") or []
                 notes = evidence.get("advisories") or []
                 if not isinstance(notes, list) or any(
                         not isinstance(item, dict) or not _id(item.get("code")) for item in notes):
@@ -1619,6 +1643,10 @@ class PlanWorkspace:
                                      if not i.get("ruled_out") or i["ruled_out"] not in ruled_blocked]
                 # A living room smaller than its flat's largest bedroom is told once, not again as smaller than the master.
                 told = [n.get("room_ref") for n in apartment_notes if n.get("code") == "APT_LIVING_SMALLER_THAN_BEDROOM"]
+                # A storey with no stair is told by the storeys the stair should join, not again as an exit.
+                for kind in ("blocking", "advisory"):
+                    typed[kind] = [{k: v for k, v in i.items() if k != "stairless"} for i in typed[kind]
+                                   if not i.get("stairless") or not set(i["stairless"]) <= set(stairless)]
                 typed["advisory"] = [{k: v for k, v in i.items() if k != "ruled_out"} for i in typed["advisory"]
                                      if i.get("code") != "LIVING_SMALLER_THAN_MASTER" or i.get("room_ref") not in told]
             if typed is not None and typed["packs"]:

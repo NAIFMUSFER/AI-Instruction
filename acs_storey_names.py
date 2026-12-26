@@ -116,6 +116,16 @@ def storey_name(level, levels=()):
     return str(level.get('name') or level.get('id') or level.get('template') or '')
 
 
+def said_storeys(chosen, levels=(), label=''):
+    """ («الدور الثالث»)», the names of the storeys ``chosen`` after the word ``label`` for what they are, and
+    '' when the only one is called by that word («قبو» of «القبو»): never the plan's own ids."""
+    plain = lambda text: {w[2:] if w.startswith('ال') else w for w in text.translate(_LETTERS).split()}
+    names = [storey_name(level, levels) for level in chosen]
+    if len(names) == 1 and plain(names[0]) <= plain(label):
+        return ''
+    return ' (%s)' % '، '.join(dict.fromkeys(names))
+
+
 # A storey under the ground. One reading for every check, whatever number the plan gives it: the
 # designers and the quick generator were told that 0 is the lowest storey, or nothing, so a
 # basement stored as storey 0 is common (repair round 1, 25 Dec 2026: such a house was told that

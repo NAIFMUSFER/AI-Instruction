@@ -230,7 +230,20 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.shafts(stair, stair | cars, stair), '«مصعد السيارات» مرسوم في الدور الأرضي وحده، فلا يصل إلى دور آخر. '
                          'ارسمه في موضعه نفسه في الدور الذي يصل إليه، أو احذفه.')
         other = {'st2': ('درج آخر', 9)}
-        self.assertIn('لا يصل درج بين الدور الأرضي والدور الأول.', self.shafts(stair, stair, other, other))
+        self.assertEqual(self.shafts(stair, stair, other, other), 'لا يصل درج بين الدور الأرضي والدور الأول. «الدرج» في الدور الأرضي '
+                         'و«درج آخر» في الدور الأول ليسا درجًا واحدًا: ارسم أحدهما في موضعه نفسه في الدورين.')
+
+    def test_a_stair_is_taken_out_only_where_another_leads_up(self):
+        """The only stair of a villa was offered for deletion, beside a note asking for one (26 Dec 2026)."""
+        stair, second = {'st': ('الدرج', 0)}, {'st2': ('درج الخدمة', 9)}
+        alone = '«درج الخدمة» مرسوم في القبو وحده، فلا يصل إلى دور آخر. ارسمه في موضعه نفسه في الدور الذي يصل إليه'
+        self.assertEqual(self.shafts(stair | second, stair), alone + '، أو احذفه.')
+        one = 'لا يصل درج بين القبو والدور الأرضي. «الدرج» مرسوم في القبو ولا يظهر في الدور الأرضي: ارسمه في موضعه نفسه في الدور الأرضي.'
+        self.assertEqual(self.shafts(stair, {}), one)
+        self.assertEqual(self.shafts(stair | second, {}), one + ' ' + alone + '.')
+        self.assertEqual(self.shafts({}, stair), 'لا يصل درج بين القبو والدور الأرضي. «الدرج» مرسوم في الدور الأرضي ولا يظهر في القبو: '
+                                                 'ارسمه في موضعه نفسه في القبو.')
+        self.assertEqual(self.shafts(stair, {}, stair), '«الدرج» يمرّ خلال الدور الأرضي ولا يظهر فيه. ارسمه في موضعه نفسه في كل دور يمرّ به.')
 
 
 if __name__ == '__main__':

@@ -453,6 +453,66 @@ class ABasementForCars(unittest.TestCase):
         self.assertIn('لا يصل درج بين القبو والدور الأرضي', ' '.join(messages(review(with_basement(house(), *store)))))
 
 
+class AMissingStairIsToldOnce(unittest.TestCase):
+    """26 Dec 2026: a villa whose stair is drawn on the ground alone read seven notes for it, one to delete that stair."""
+
+    @staticmethod
+    def no_stair(model, template, rid):
+        rooms(model, template)[rid].update(role='storage', name='المخزن')
+        rooms(model, template)[rid].pop('core_id')
+        return model
+
+    def test_one_note_names_the_stair_and_the_storey_it_lacks(self):
+        report = review(self.no_stair(house(), 'upper', 'stair_u'))
+        self.assertEqual(messages(report), ['لا يصل درج بين الدور الأرضي والدور الأول. «الدرج» مرسوم في الدور الأرضي ولا يظهر في الدور '
+                                            'الأول: ارسمه في موضعه نفسه في الدور الأول.'])
+        self.assertEqual(report['issues'][0]['room_ref'], ['ground', 'stair_g'])
+        self.assertEqual([report['scopes'][k] for k in ('topology', 'vertical_circulation')], ['FAIL', 'FAIL'])
+        self.assertFalse(report['can_approve'])
+
+    def test_no_stair_at_all_is_one_note_too(self):
+        report = review(self.no_stair(self.no_stair(house(), 'upper', 'stair_u'), 'ground', 'stair_g'))
+        self.assertEqual(messages(report), ['لا يصل درج بين الدور الأرضي والدور الأول. ارسم درجًا في الموضع نفسه في الدورين.'])
+
+    def test_a_room_the_storeys_own_doors_do_not_reach_is_still_told(self):
+        model = self.no_stair(house(), 'upper', 'stair_u')
+        own = rooms(model, 'upper')
+        shut = next(r for r in own.values() if r['role'] == 'bedroom')
+        for r in own.values():
+            r['doors'] = [d for d in r['doors'] if r is not shut and not (
+                r['id'] == 'land' and d['edge'] == ('W' if shut['rect'][0] < r['rect'][0] else 'E'))]
+        report = review(model)
+        cut = [i['room_ref'] for i in report['issues'] if i['code'] == 'RESIDENTIAL_ACCESS_DISCONNECTED']
+        self.assertIn(['upper', shut['id']], cut)
+        self.assertNotIn(['upper', 'land'], cut)
+
+    def test_a_storey_he_ruled_out_gets_no_stair(self):
+        """«بدون قبو» was told to take the basement out and to draw a stair down to it."""
+        model = with_basement(house())
+        asked = ' '.join(messages(review(model)))
+        self.assertIn('لا يصل درج بين القبو والدور الأرضي', asked)
+        report = review(model, brief='فيلا دورين بدون قبو')
+        self.assertEqual(messages(report), ['كتبتَ في وصفك «بدون قبو»، وفي التصميم قبو. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'])
+        # Nor is one offered him to a basement cars enter by a ramp of its own.
+        report = review(with_basement(house(), garage(door('S', 6, 5, kind='garage'))), brief='فيلا دورين بدون قبو')
+        self.assertNotIn('BASEMENT_WITHOUT_STAIR', codes(report) + codes(report, 'advisories'))
+
+    def test_a_storey_he_ruled_out_between_two_others_hides_no_missing_stair(self):
+        def between(model):
+            model['floors']['mezz'] = {'rooms': [room('desk', 'office', [0, 0, 5, 4], name='مكتب', windows=[window('W', 2)])]}
+            model['levels'][1].update(index=2, elevation=6.4)
+            model['levels'].insert(1, {'id': 'M', 'index': 1, 'template': 'mezz', 'elevation': 3.2, 'height': 3.2, 'name': 'الميزانين'})
+            return model
+        said = 'فيلا دورين بدون ميزانين'
+        report = review(between(house()), brief=said)
+        self.assertIn('كتبتَ في وصفك «بدون ميزانين»، وفي التصميم ميزانين. ', messages(report)[0])
+        self.assertNotIn('درج', ' '.join(messages(report)))
+        report = review(between(self.no_stair(house(), 'upper', 'stair_u')), brief=said)
+        self.assertEqual([m for m in messages(report) if 'درج' in m], [
+            'لا يصل درج بين الدور الأرضي والدور الأول. «الدرج» مرسوم في الدور الأرضي ولا يظهر في الدور الأول: '
+            'ارسمه في موضعه نفسه في الدور الأول.'])
+
+
 class AnEdit(unittest.TestCase):
     """What a written edit's reply leaves out is completed when it is admitted, and said."""
 
