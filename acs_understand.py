@@ -1915,6 +1915,9 @@ def edited(building, inherited, shown, raw):
     else:                       # «أضف قبوًا»: a basement added as 0 leaves the ground floor its number
         from acs_storey_names import number_from_street
         number_from_street(out, saved=building.get("levels"))
+    # The storeys have their final numbers here: the stairs that name them are drawn for them, once.
+    from acs_stairs import redraw_stairs
+    out = redraw_stairs(building, out)
     out.setdefault("meta", {}).setdefault("type", bt)
     from acs_brief_check import JUDGED_KEY
     out["meta"].pop(JUDGED_KEY, None)
