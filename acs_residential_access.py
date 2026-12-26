@@ -1632,22 +1632,29 @@ def upper_hall(room):
     """A hall, a corridor or an entrance of an upper storey, whoever's it is."""
     return str(room.get('role') or '').lower() in UPPER_HALLS or _named_entrance(room)
 
-def own_upper_entrance(building,template,room,brief=None):
-    """Whether a room of the first storey above the street's is an entrance of its own there: drawn as an entrance by
-    its role or its name, and not the street storey's drawn again, by its layout or by its name with the storey's word
-    left out. A flat's hall is entered from the common landing; one of a house has a stair of its own. A name that
-    says «علوي» or a street is always its own."""
+# A door upstairs stands in the place of the one below it no further than this along the wall.
+SAME_DOOR_M=1.0
+
+def own_upper_entrance(building,template,room,door,brief=None):
+    """Whether ``door``, of a room of the first storey above the street's, is that storey's own way in. It is where the
+    room is an entrance by its role or its name, but for two. The street storey's entrance drawn again: the same name as
+    it is written, and its outside door on the same side, in the same place. And the inner hall of a flat, among two
+    lived-in homes or more, which is entered from the common landing; a house of a pair has a stair of its own."""
     from acs_storey_names import _plain,said_name
     if str(room.get('role') or '').lower() not in _ENTRANCE_ROOM and not _named_entrance(room):return False
+    def place(r,d):
+        lo,hi=portals({'rect':r['rect'],'doors':[d]},d['edge'])[0]
+        return d['edge'],(lo+hi)/2
+    name=lambda r:' '.join(_plain(said_name(r)).split())
+    storeys=list(_rooms_of(building))
     street=(street_level([l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']) or {}).get('template')
-    if template==street or re.search(r'(?<!\w)(?:لل|ال|ل)?شقه(?!\w)',_plain(room.get('name'))):return False
-    if re.search('علوي|شارع',_plain(room.get('name'))):return True
-    name=lambda r:re.sub(r'(?:ال)?(?:دور|طابق)\s+\S+','',_plain(said_name(r))).strip().removeprefix('ال')
-    rooms_of=lambda t:[r for r in (building['floors'].get(t) or {}).get('rooms') or [] if isinstance(r,dict)]
-    if name(room) in {name(r) for r in rooms_of(street)}:return False
+    below=next((rows for t,rows in storeys if t==street),[])
+    side,at=place(room,door)
+    if any(name(r)==name(room) and any(s==side and abs(a-at)<=SAME_DOOR_M+EPS for s,a in (place(r,d) for d in outside_doors(r,below)))
+           for r in below):return False
     unit=room.get('unit_id')
-    return (not unit or dwelling_kind(building,brief)==SINGLE_DWELLING
-            or any(r.get('unit_id')==unit and stair_room(r) and _climbs(building,template,r) for r in rooms_of(template)))
+    return (not unit or len(lived_in(r for _,rows in storeys for r in rows))<2 or dwelling_kind(building,brief)==SINGLE_DWELLING
+            or any(r.get('unit_id')==unit and stair_room(r) and _climbs(building,template,r) for t,rows in storeys if t==template for r in rows))
 
 def no_entrance(template,index,rooms,building=None):
     """NO_EXTERIOR_DOOR: nobody can come into the building. It names the room the door belongs to

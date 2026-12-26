@@ -462,7 +462,7 @@ class AnEntranceOnEachStreet(unittest.TestCase):
         """The independent checker, 26 December 2026: a slope in the brief, or a first storey that looks onto the street, let
         a stray corridor door three metres up pass, and the free repair that took it away was lost."""
         for brief in ('فيلا دورين على أرض منحدرة', 'فيلا دورين. الدور الأول على مستوى الشارع الخلفي', *self.FACING):
-            for role, name in (('corridor', 'الموزع'), ('lobby', 'بهو الدور الأول'), ('foyer', 'مدخل')):
+            for role, name in (('corridor', 'الموزع'), ('lobby', 'بهو الدور الأول'), ('foyer', 'الردهة')):
                 with self.subTest(brief=brief, role=role):
                     model = two_entrances(role, name)
                     report = review(model, brief=brief)
@@ -478,7 +478,7 @@ class AnEntranceOnEachStreet(unittest.TestCase):
         import acs_plan_bridge as B
         from acs_plan_lock_binding import PlanLockWorkspace
         for brief in self.STATED:
-            for role, name in (('corridor', 'الموزع'), ('lobby', 'بهو الدور الأول'), ('foyer', 'مدخل')):
+            for role, name in (('corridor', 'الموزع'), ('lobby', 'بهو الدور الأول'), ('foyer', 'الردهة')):
                 with self.subTest(brief=brief, role=role):
                     model = two_entrances(role, name)
                     report = review(model, brief=brief)
@@ -705,21 +705,71 @@ class AnEntranceOnEachStreet(unittest.TestCase):
         # A slope in the brief makes none of them an entrance.
         self.assertFalse(self.kept(tower(1, 'u_a_hall', flat), 'عمارة شقق على أرض منحدرة'))
 
-    def test_the_street_storeys_entrance_drawn_again_is_told_by_its_name_alone(self):
-        """The independent checker, 26 December 2026: with the ground entrance's id, «المدخل العلوي» was taken for a copy of
-        «المدخل الرئيسي» and deleted without a question. An id is nothing the customer reads: it decides nothing."""
-        for name in ('المدخل', 'مدخل', 'مدخل الدور الأول', 'مدخل الشقة العلوية', ''):       # and a flat's, from its landing
-            with self.subTest(name=name):
-                model = two_entrances(name=name)
-                self.assertNotIn('على شارع؟', ' '.join(messages(review(model, brief='فيلا دورين'))))
-                self.assertFalse(self.kept(model, 'فيلا دورين'))
-        for name in ('المدخل العلوي', 'مدخل الشارع العلوي', 'المدخل الخلفي'):
-            for rid in ('hall', 'land'):
-                with self.subTest(name=name, id=rid):
+    def elsewhere(self, name, side, at, below='المدخل', levels=()):
+        """The house whose room over the kitchen is an entrance with a door to the ``side``. The street door is the hall's,
+        on the north, 6.5 m along it; this room begins 8 m along."""
+        model = house()
+        rooms(model, 'ground')['hall']['name'] = below
+        own = rooms(model, 'upper')['bed2']
+        own.update(role='entrance', name=name, windows=[], doors=own['doors'] + [dict(door(side, at, 1.2), id='up')])
+        for level, given in zip(model['levels'], levels):
+            level['name'] = given
+        return model
+
+    def test_only_the_same_name_in_the_same_place_is_the_street_storeys_entrance_drawn_again(self):
+        """The last checker, 26 December 2026: the entrance of the upper street was deleted without a word, slope in the brief
+        or not, where it had the ground entrance's name or differed from it by the storey's word."""
+        def held(model, brief='فيلا دورين'):
+            report = review(model, brief=brief)
+            self.assertTrue(self.kept(model, brief))
+            return codes(report), 'على شارع؟' in ' '.join(messages(report)), STREET in codes(report, 'advisories')
+        for name in ('المدخل', 'المَدخَل'):
+            for at in (1.5, .8, 2.3):                       # the hall's own place, and 0.8 m along the wall from it
+                with self.subTest('drawn again', name=name, at=at):
                     model = two_entrances(name=name)
+                    rooms(model, 'upper')['land']['doors'][-1]['offset'] = at
+                    for brief in ('فيلا دورين', 'فيلا دورين على أرض منحدرة'):
+                        self.assertNotIn('على شارع؟', ' '.join(messages(review(model, brief=brief))))
+                        self.assertFalse(self.kept(model, brief))
+        for name, below, side, at in (('المدخل', 'المدخل', 'E', 1), ('المدخل', 'المدخل', 'N', 1), ('المدخل الرئيسي', 'المدخل الرئيسي', 'E', 1),
+                                      ('مدخل الدور الأول', 'مدخل الدور الأرضي', 'E', 1)):
+            with self.subTest('another place', name=name, side=side):
+                self.assertEqual(held(self.elsewhere(name, side, at, below)), ([FALL], True, False))
+                for brief in ('فيلا دورين على أرض منحدرة', 'فيلا دورين على أرض منحدرة بين شارعين، ولكل دور مدخل من شارعه'):
+                    self.assertEqual(held(self.elsewhere(name, side, at, below), brief), ([], False, True))
+                streets = 'الدور السفلي (على الشارع الأمامي)', 'الدور العلوي (على الشارع الخلفي)'
+                self.assertEqual(held(self.elsewhere(name, side, at, below, streets)), ([], False, True))
+        for name in ('مدخل الدور الأول', 'مدخل', 'مدخل الشقة العلوية', 'المدخل العلوي', 'مدخل الشارع العلوي', 'المدخل الخلفي'):
+            for rid in ('hall', 'land'):                    # and with the ground entrance's id, which decides nothing
+                with self.subTest('another name', name=name, id=rid):
+                    model = two_entrances(name=name)
+                    rooms(model, 'ground')['hall']['name'] = 'مدخل الدور الأرضي'
                     rooms(model, 'upper')['land']['id'] = rid
-                    self.assertIn('على شارع؟', ' '.join(messages(review(model, brief='فيلا دورين'))))
-                    self.assertTrue(self.kept(model, 'فيلا دورين'))
+                    self.assertEqual(held(model), ([FALL], True, False))
+
+    def test_the_one_home_over_the_shops_keeps_its_entrance_from_the_upper_street(self):
+        """The last checker, 26 December 2026: it was deleted as soon as the home's rooms carried a unit_id."""
+        import acs_workspace_service as S
+        for kind, own in (('commercial', 'home'), ('mixed_use', 'home'), ('villa', 'home'), ('apartments', 'home'), ('commercial', None)):
+            model = two_entrances(name='مدخل السكن')
+            model['meta']['type'] = kind
+            for r in model['floors']['ground']['rooms']:
+                if r['role'] in ('living', 'kitchen'):
+                    r.update(role='shop', name='محل ' + r['name'], doors=r['doors'] + [door('N' if r['role'] == 'kitchen' else 'W', 1.2)], windows=[])
+            for r in model['floors']['upper']['rooms']:
+                if own and r['role'] != 'stairs':
+                    r['unit_id'] = own
+            for brief, asks in (('محلات وفوقها سكن المالك', [True]), ('عمارة على أرض منحدرة: محلات على الشارع السفلي وسكن من الشارع العلوي', [])):
+                with self.subTest(kind=kind, unit=own, brief=brief):
+                    report = review(model, brief=brief)
+                    self.assertEqual([i.get('asks') for i in report['issues'] if i['code'] == FALL], asks)
+                    self.assertTrue(self.kept(model, brief))
+                    self.assertEqual([i for i in S.correctable(SimpleNamespace(model=model), report) if i['code'] == FALL], [])
+        # Two lived-in homes, each entered from the common landing: the door of a flat's hall goes for free, as before.
+        two = flats()
+        hall = rooms(two, 'upper')['u_a_hall']
+        hall.update(windows=[], doors=hall['doors'] + [dict(door('S', 1), id='up')])
+        self.assertFalse(self.kept(two, 'عمارة شقق على أرض منحدرة'))
 
     def test_the_upper_hall_of_each_of_two_houses_is_a_house_entrance(self):
         model = pair()

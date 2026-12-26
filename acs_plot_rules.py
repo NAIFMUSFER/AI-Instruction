@@ -1576,7 +1576,7 @@ def _upper_voids(building, brief=None, apart=False):
     first, named = _index(level), on_a_street(level)
     at_first = [row for row in rows if first in row[3] and first != asked and row[5][2] is None and any(
         hi - lo >= PASSAGE_MIN_M - EPS for lo, hi in portals({'rect': row[5][0]['rect'], 'doors': [row[2]]}, row[2]['edge']))]
-    own = {id(row[2]) for row in at_first if own_upper_entrance(building, row[0], row[5][0], brief)}
+    own = {id(row[2]) for row in at_first if own_upper_entrance(building, row[0], row[5][0], row[2], brief)}
     if own:
         met = named or upper_street_told(brief)
     else:
