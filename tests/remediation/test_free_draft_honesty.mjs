@@ -52,6 +52,34 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
   console.log('PASS A: a warehouse\'s offices are drawn, and the side asked for them is said, applied or not');
 }
 
+// A (fields) · a size typed in one field without its pair was left out in silence: a warehouse 60 m
+// wide was drawn 80, and an apartment's land was «not given» though its width was typed (25 Dec audit).
+{
+  const viewer=await import('../../public/app/core/viewer.js');
+  const flats=(text,form)=>local.askHalfSize(form,local.apartmentFromBrief(text,form));
+  const store=(text,form)=>{const {building}=viewer.warehouseFromText(text,30,25,{form});local.askHalfSize(form,building);return building;};
+  const STORE='مستودع على أرض 80×50 فيه استلام وتخزين بالتات وشحن';
+  const land=caught(()=>flats(BASE+'بدرج مركزي',{plotWidth:'30'}));
+  assert.equal(land.question,true);assert.deepEqual(land.missing,['plotDepth']);
+  assert.match(land.message,/^كتبت عرض الأرض 30 م دون عمقها\. .*كم عمق الأرض بالمتر؟$/);
+  const built=caught(()=>store(STORE,{width:'60'}));
+  assert.deepEqual([built.question,built.missing],[true,['depth']]);
+  assert.match(built.message,/^كتبت عرض المبنى 60 م دون عمقه\./);
+  assert.deepEqual(caught(()=>store('مستودع، المبنى 60×40 م، استلام وتخزين بالتات وشحن',{plotDepth:'70'})).missing,['plotWidth']);
+  // A side the drawing already has, both sides, or none: nothing to ask.
+  flats(BASE+'على أرض 30 × 40 م، بدرج مركزي',{plotWidth:'30'});flats(BASE,{plotWidth:'30',plotDepth:'40'});flats(BASE,{});
+  store(STORE,{plotWidth:'80'});
+  // The free warehouse has one storey: more is said, one is not.
+  const one=store(STORE,{});
+  assert.equal(viewer.requestedFloorsFromText('مستودع من دورين على أرض 80×50'),2);
+  // Rack levels are not storeys (2026-12-25).
+  assert.notEqual(viewer.requestedFloorsFromText('مستودع 60 × 40 م برفوف 5 طوابق'),5);
+  assert.match(local.storeysNotDrawn(2,one),/^طلبت دورين، وترسم المسودة المجانية المستودع بدور واحد\./);
+  assert.equal(local.storeysNotDrawn('1',one),'');assert.equal(local.storeysNotDrawn('',one),'');
+  assert.equal(local.storeysNotDrawn(3,local.apartmentFromBrief(BASE)),'','an apartment building is drawn with its storeys');
+  console.log('PASS A: a size typed without its pair is asked, and storeys a warehouse is not given are said');
+}
+
 // B · «حوش خلفي» is a yard on the plot, never a refused courtyard.
 {
   const plot=read(BASE+'على قطعة أرض 28 × 34 م، بدرج مركزي وحوش خلفي');

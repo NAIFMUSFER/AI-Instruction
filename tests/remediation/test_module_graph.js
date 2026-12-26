@@ -609,6 +609,16 @@ console.log('\n== §6 — EVERY DECLARED LAZY MODULE IS FETCHED BY EXACTLY ONE '
         && !(t && LAZY.has(t))).map(e => String(e[1]))));
 }
 
+/* One owner of the visitor's confirmation card (audit 2026-12-25): the 3D page and the simplified
+   studio each held a copy, and a note added to one was missing from the other. */
+{
+  const holders = Object.keys(mods).filter(f => /id="guestConfirm"|guestConfirmRows/.test(String(mods[f].code || mods[f].source || mods[f])));
+  chk('the confirmation card is written in one module, used by both visitor pages',
+      holders.join() === 'ui/guest-confirm-card.mjs'
+      && ['ui/guest-workspace.js', 'ui/guest-software-studio.mjs'].every(f => /installConfirmCard\(/.test(String(mods[f].code || mods[f].source || mods[f]))),
+      holders.join());
+}
+
 console.log('\n──────────────────────────────────────────────');
 console.log('F-09 MODULE GRAPH: ' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

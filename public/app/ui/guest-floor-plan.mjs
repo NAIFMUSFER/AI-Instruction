@@ -1,10 +1,10 @@
 // The drawing consumes the existing architectural projection for a single physical
 // level. Colours, index labels and scale annotations belong only to the drawing.
 import { hasUStairs, resolveStairGeometry, stairConnections } from '../core/stairs.mjs';
-import { clearRoomSize, roomCardLines, thicknesses } from '../core/room-dimensions.mjs';
+import { roomCardLines, roomFacts } from '../core/room-dimensions.mjs';
 import {roomSurface,surfaceColours} from '../render/staging-plan.mjs';
-import { areaParts, bounds as shapeBounds, featureOpenings, featureSpans, featureWallPaths, hasShape, outlineLoop, svgPath } from '../core/room-shape.mjs';
-import { spaceName } from '../core/plan-labels.mjs';
+import { bounds as shapeBounds, featureOpenings, featureSpans, featureWallPaths, outlineLoop, svgPath } from '../core/room-shape.mjs';
+import { floorLabel, spaceName } from '../core/plan-labels.mjs';
 import { gradeLevel, siteLayout } from '../core/site-plan.mjs';
 import { buildingFileName, exportFileName, keepsArabicNames } from './file-names.mjs';
 
@@ -20,6 +20,8 @@ function unitName(model,unit) {
   const authoredName=typeof name==='string' && name.trim() && name.length<=80 ? name.trim() : null;
   return apartmentNames[edge] || authoredName || units[unit].name;
 }
+/* The flat a room belongs to, by its name on the plan; null for a shared room or a building without flats. */
+export const flatName = (model, room) => (room?.unit_id === 'east' || room?.unit_id === 'west' ? unitName(model, room.unit_id) : null);
 const arabic = /[\u0600-\u06ff]/;
 const metric = new Intl.NumberFormat('ar-SA-u-nu-latn', { maximumFractionDigits: 2 });
 const fmt = value => metric.format(value);
@@ -32,9 +34,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => (
 const roomMeasure = r => `${fmt(r.clearW ?? r.w)} × ${fmt(r.clearD ?? r.d)} م`;
 const roomArea = r => Number.isFinite(r.shapeArea) ? r.shapeArea : Number.isFinite(r.clearW) ? r.clearW * r.clearD : r.area_m2;
 const validRect = rect => Array.isArray(rect) && rect.length===4 && rect.every(Number.isFinite) && rect[2]>0 && rect[3]>0;
-function levelLabel(level) {
+export function levelLabel(level) {
   if (level?.name && /^(الأرضي|الأول|الثاني|الثالث|الرابع|الخامس)$/.test(level.name)) return `الدور ${level.name}`;
-  return level?.name || ({0:'الدور الأرضي',1:'الدور الأول',2:'الدور الثاني'}[level?.index] ?? `الدور ${fmt(level?.index ?? 0)}`);
+  return level?.name || (level?.kind === 'roof' ? 'السطح' : floorLabel(level?.index ?? 0));
 }
 function floorData(packet, model) {
   const level = (model.levels || []).find(item => item.index === packet.level_index);
@@ -50,14 +52,14 @@ function floorData(packet, model) {
   const byId = new Map(rooms.map(item => [String(item.id), item]));
   const hasUnits = rooms.some(room => room.unit_id === 'east' || room.unit_id === 'west');
   const spaces = (packet.spaces || [])
-    .filter(room => room.boundary_basis === 'rectangle_edges' && [room.x,room.z,room.w,room.d].every(Number.isFinite) && room.w > 0 && room.d > 0)
+    // 'outline': a room with bays or cut corners (core/disciplines.js); its rectangle is x, z, w, d here too.
+    .filter(room => (room.boundary_basis === 'rectangle_edges' || room.boundary_basis === 'outline') && [room.x,room.z,room.w,room.d].every(Number.isFinite) && room.w > 0 && room.d > 0)
     .map(room => {
       const source = byId.get(String(room.name)) || {};
       const unit = source.unit_id === 'east' || source.unit_id === 'west' ? source.unit_id : 'shared';
-      let clear = null;
-      try { if (validRect(source.rect)) clear = clearRoomSize(source, rooms, model); } catch {}
+      const {clear = null, outline = null} = roomFacts(source, rooms, model) || {};
       // A bay or a chamfer (core/room-shape.mjs): the room's own outline and its area with them.
-      const shaped = clear && hasShape(source) ? {shape: source, shapeArea: areaParts(source, thicknesses(model, source).exterior, clear[0] * clear[1]).total} : {};
+      const shaped = outline !== null ? {shape: source, shapeArea: outline} : {};
       return { ...room, displayName: spaceName(source.name, source.id ?? room.name ?? room.space_id, source.role), unit,
         surface:level?.index===0&&level.kind!=='roof'?roomSurface(source):null,
         ...(clear ? {clearW: clear[0], clearD: clear[1]} : {}), ...shaped };
@@ -565,22 +567,15 @@ export function guestRoomFacts(acs, levelIndex, roomId) {
   const rect=validRect(room.rect)?room.rect:null;
   const w=space?space.w:rect?.[2],d=space?space.d:rect?.[3];
   if(!Number.isFinite(w)||!Number.isFinite(d))return null;
-  // Owner 2026-12-01: the card gives the clear size between the wall faces, as the plan does.
-  let clear=space&&Number.isFinite(space.clearW)?[space.clearW,space.clearD]:null;
-  if(!clear&&rect){try{clear=clearRoomSize(room,model.floors[level.template].rooms,model);}catch{}}
-  const roof=level.kind==='roof';
-  // The card's lines (area, size, basis) as the 3D viewers' room cards write them (roomCardLines).
-  const lines=roomCardLines(w,d,clear);
-  const shaped=Number.isFinite(space?.shapeArea);
-  if(shaped){
-    lines.area=fmt(space.shapeArea)+' م²';
-    lines.basis='المساحة تراعي شكل الجدار. الأبعاد للمستطيل الأساسي بين أوجه الجدران.';
-  }
+  // Owner 2026-12-01: the card gives the clear size between the wall faces, as the plan does: both
+  // ask core/room-dimensions.mjs roomFacts, as the written description and the 3D viewers' cards do.
+  const said=roomFacts(room,model.floors[level.template].rooms,model);
+  const roof=level.kind==='roof',lines=said?.lines||roomCardLines(w,d);
   return {
     name:space?.displayName||String(room.name||room.id),
     unit:space&&info?.hasUnits&&space.unit!=='shared'?unitName(model,space.unit):null,
     floor:roof?'السطح':levelLabel(level),levelIndex,roomId:String(room.id),spaceId:space?.id||null,
-    ...lines,hasClearSize:!!clear,shaped,rectangle:roomCardLines(w,d),
+    ...lines,hasClearSize:!!said?.clear,shaped:Number.isFinite(said?.outline),rectangle:roomCardLines(w,d),
   };
 }
 function element(tag, text, id) {
@@ -633,11 +628,15 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
   // The rooms too small to carry their name on a phone are named here, by number:
   // one line until opened, so the plan keeps its height on a phone.
   const key=element('details',null,'guestPlanKey'),keySummary=element('summary'),keyText=element('p');key.append(keySummary,keyText);
-  const footer=element('footer'),zoom=element('button','تكبير المخطط','guestPlanZoom'),download=element('button','تنزيل المخطط (ملف SVG)','guestPlanDownload');
-  for(const btn of [zoom,download])btn.type='button';
-  zoom.setAttribute('aria-pressed','false');footer.append(zoom,download);
+  const footer=element('footer'),zoom=element('button','تكبير المخطط','guestPlanZoom'),picture=element('button','تنزيل المخطط صورة','guestPlanPicture'),download=element('button','تنزيل ملف SVG','guestPlanDownload');
+  for(const btn of [picture,zoom,download])btn.type='button';
+  zoom.setAttribute('aria-pressed','false');footer.append(picture,zoom,download);
   dialog.append(header,controls,viewport,key,details,footer);document.body.append(dialog);
   let packet, info;
+  const sheet=()=>new Blob([renderGuestFloorSVG(packet,model)],{type:'image/svg+xml;charset=utf-8'});
+  function save(blob,name){
+    const url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download=name;dialog.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
   function showSelection(){
     if(!viewport.classList.contains('guest-plan-enlarged'))return;
     const id=roomChoice.value;
@@ -658,7 +657,7 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
     if (acs.exportModel()===model) return true;
     viewport.replaceChildren();key.hidden=true;
     details.textContent='تغيّر النموذج. أغلق المخطط وافتحه لعرض النسخة الحالية.';
-    download.disabled=zoom.disabled=roomChoice.disabled=true;
+    picture.disabled=download.disabled=zoom.disabled=roomChoice.disabled=true;
     return false;
   }
   function draw(){
@@ -684,11 +683,11 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
       packet=acs.floorPlan2D(Number(floor.value),'TECHNICAL');info=guestPlanChoices(packet,model);
       roomChoice.replaceChildren(element('option','كل الفراغات'));roomChoice.firstChild.value='';
       info.spaces.forEach(r=>{const opt=element('option',r.choiceLabel);opt.value=r.id;roomChoice.append(opt);});
-      draw();download.disabled=zoom.disabled=roomChoice.disabled=false;
+      draw();picture.disabled=download.disabled=zoom.disabled=roomChoice.disabled=false;
     } catch {
       viewport.replaceChildren();key.hidden=true;
       details.textContent='تعذّر عرض مساحات هذا الدور. اختر دورًا آخر.';
-      roomChoice.replaceChildren();download.disabled=zoom.disabled=roomChoice.disabled=true;
+      roomChoice.replaceChildren();picture.disabled=download.disabled=zoom.disabled=roomChoice.disabled=true;
     }
   }
   floor.addEventListener('change',changeFloor);
@@ -697,8 +696,22 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
   zoom.addEventListener('click',()=>setZoom(!viewport.classList.contains('guest-plan-enlarged')));
   download.addEventListener('click',()=>{
     if (!sameModel()) return;
-    const url=URL.createObjectURL(new Blob([renderGuestFloorSVG(packet,model)],{type:'image/svg+xml;charset=utf-8'}));
-    const a=element('a');a.href=url;a.download=guestPlanFileName(model,packet.level_index);dialog.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    save(sheet(),guestPlanFileName(model,packet.level_index));
+  });
+  // The same sheet as a picture: most phones do not open an SVG file (audit 25 Dec 2026).
+  picture.addEventListener('click',async()=>{
+    if (!sameModel()) return;
+    const name=guestPlanFileName(model,packet.level_index).replace(/svg$/,'png'),url=URL.createObjectURL(sheet());
+    picture.disabled=true;
+    try {
+      const drawn=new Image();drawn.src=url;await drawn.decode();
+      const canvas=element('canvas'),scale=2400/drawn.naturalWidth;canvas.width=2400;canvas.height=Math.round(drawn.naturalHeight*scale);
+      canvas.getContext('2d').drawImage(drawn,0,0,canvas.width,canvas.height);
+      const blob=await new Promise(done=>canvas.toBlob(done,'image/png'));
+      if(!blob)throw new Error('no picture');
+      save(blob,name);
+    } catch { details.textContent='تعذّر تجهيز الصورة على هذا المتصفح. نزّل ملف SVG بدلاً منها.'; }
+    finally { URL.revokeObjectURL(url);picture.disabled=false; }
   });
   dialog.addEventListener('close',()=>{dialog.remove();if(previous?.isConnected)previous.focus();},{once:true});
   changeFloor();

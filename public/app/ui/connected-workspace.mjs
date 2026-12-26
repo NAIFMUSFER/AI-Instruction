@@ -1596,7 +1596,8 @@ async function refresh(rid, keepStep=false) {
 }
 // ``held`` (a full design's start only): {lead, items, more}, what the review will
 // hold the design to, one line each; notDone (B6): what ACS will not do, with «تعديل الطلب».
-function confirmPaid(text,go,title='بدء توليد بالذكاء الاصطناعي؟',held=null,notDone=held?.notDone||[]){
+function confirmPaid(text,go,title='بدء توليد بالذكاء الاصطناعي؟',held=null,notDone=held?.notDone||[],kind=''){
+  text=kind+text;
   const dialog=$('cwPaidConfirm');$('cwPaidConfirmTitle').textContent=title;$('cwPaidConfirmText').textContent=text;$('cwConfirmGenerate').textContent=go;
   if(text.includes(BRIEF_TO_PROVIDER)){
     const link=el('a','سياسة الخصوصية', $('cwPaidConfirmText'));
@@ -1766,8 +1767,8 @@ async function designFull(){
   if(briefLength(sent)>designerBriefMax())throw new Error('مع ما كتبته في الخانات يصير '+overLimitText(briefLength(sent),designerBriefMax()));
   // A drawing sent without a description: the drawing is the request, nothing to list.
   const holds=brief||stated.requirements.length||typed.lines.length?await designHeld(api,sent,stated.requirements,source,doubts,typedNote(typed)):null;
-  const go=uploaded?confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds)
-    :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds);
+  const kind=typePick.line(),go=uploaded?confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds,undefined,kind)
+    :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds,undefined,kind);
   if(!await go){
     // «أعدّل وصفي»: the open question comes up beside the description, or the doubt is said there.
     // A box that says otherwise than the words is shown with them.
@@ -2531,7 +2532,7 @@ async function exportFile(format, display=false, allLevels=false){
     // stillName: its picture «ACS-<project>-V7-لقطة.png» (ui/file-names.mjs), not «acs-لقطة.png».
     const stillName=exportFileName({format:'png',version:packet.revision.version,project:fileProject()});
     const revision=packet.revision;
-    const show=file=>showApprovedGLTF(host,file.bytes,revisionId,{isCurrent:current,projections:packet.projections,planNorthDeg:packet.plan_north_deg,stillName,receipt:file.data.receipt,assumptions:state?.planning_assumptions,streets:state?.plot_rules?.streets,roomSizes:state?.room_sizes?.clear,
+    const show=file=>showApprovedGLTF(host,file.bytes,revisionId,{isCurrent:current,projections:packet.projections,planNorthDeg:packet.plan_north_deg,stillName,receipt:file.data.receipt,assumptions:state?.planning_assumptions,streets:state?.plot_rules?.streets,roomSizes:state?.room_sizes?.clear,roomShapes:state?.room_sizes?.shape,
       // the plot rules of this revision (current() holds it): the street is drawn only where they state one
       revisionBrief:state?.brief,plotRules:state?.plot_rules,
       // the model's tools under it (ui/model-tools.mjs, owner 2026-12-10), view only: notes go to

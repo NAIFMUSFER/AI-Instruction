@@ -68,7 +68,7 @@ assert.ok(once.includes("? 'لم يُرسم شيء: ' + reason : 'لم يُرس�
 // Re-verify 2026-12-09 (N6): on a phone the open sheet covers the bar, so the sheet's own
 // line says the reason; an invite closes the sheet, so it points to the bar there.
 assert.ok(once.includes("innerWidth <= 820 && reason && !inviteLink"),'on a phone the reason is said in the sheet');
-assert.ok(once.includes("if (refusalShown && event.target?.closest?.('#genText')) { refusalShown = false; feedbackMessage(''); }")&&once.includes('}, true);'),
+assert.ok(once.includes("if (refusalShown && event.target?.closest?.('#genText')) { refusalShown = false; feedbackMessage(''); $('status').textContent = briefGuide; }")&&once.includes('}, true);'),
   'a new request clears it before the generator answers (capture phase)');
 assert.ok(guest.includes('refusal(() => { designerInvite(brief); feedback.textContent = result.message; });'),'a size this layout cannot draw, the same way');
 for(const brief of ['مجلس 5×4، غرفة نوم 4×4، مطبخ 3×4، حمام 2×3','مبنى من أربعة أدوار على أرض ٢٠×٣٠'])

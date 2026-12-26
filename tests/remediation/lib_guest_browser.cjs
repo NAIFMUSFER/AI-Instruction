@@ -95,6 +95,17 @@ async function roomPoint(page){
   return null;
  });
 }
+// A note on the first wall in the model, written in the page's own dialog (ui/shown-design.mjs).
+async function noteOnWall(page,text){
+ await page.evaluate(async()=>{
+  const {shownDesign,model}=await import('/app/ui/workspace-ui-wiring.js');
+  const {Vector3}=await import('three');let wall=null;
+  model.traverse(o=>{if(!wall&&o.isMesh&&/^WALL\|/.test(o.userData.tag||''))wall=o;});
+  shownDesign.openNote(wall,new Vector3(3,1,4));
+ });
+ await page.locator('#nmText').fill(text);
+ await page.locator('#nmSave').click();
+}
 async function press(page,size,selector){return size.hasTouch?page.locator(selector).tap():page.locator(selector).click();}
 async function tapAt(page,size,x,y){return size.hasTouch?page.touchscreen.tap(x,y):page.mouse.click(x,y);}
-module.exports={ROOT,PUB,SIZES,guestContext,openGuest,showResidential,leaveLanding,touchPath,mousePath,outAndBack,gesture,roomPoint,press,tapAt};
+module.exports={ROOT,PUB,SIZES,guestContext,openGuest,showResidential,leaveLanding,touchPath,mousePath,outAndBack,gesture,roomPoint,press,tapAt,noteOnWall};

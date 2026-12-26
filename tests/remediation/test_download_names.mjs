@@ -218,13 +218,14 @@ for(const model of [warehouse,guestVilla])for(const arabic of [true,false])
   assert.doesNotMatch(guestPlanFileName(model,0,arabic),/apartment/i,'a '+model.meta.type+' plan never says «apartment»');
 assert.equal(guestPlanFileName(warehouse,0),'ACS-warehouse-L0.svg','no browser known: the Latin name');
 const guestPlan=fs.readFileSync('public/app/ui/guest-floor-plan.mjs','utf8');
-assert.ok(guestPlan.includes('a.download=guestPlanFileName(model,packet.level_index);'),'the visitor\'s plan download');
+assert.ok(guestPlan.includes('save(sheet(),guestPlanFileName(model,packet.level_index));'),'the visitor\'s plan download');
+assert.ok(guestPlan.includes("guestPlanFileName(model,packet.level_index).replace(/svg$/,'png')"),'the same plan as a picture carries the same name');
 assert.ok(!/download\s*=\s*[`'"]apartment/.test(guestPlan),'no «apartment-floor-N.svg» left');
 const wiring=fs.readFileSync('public/app/ui/workspace-ui-wiring.js','utf8');
 assert.ok(wiring.includes("import { buildingFileName, exportFileName } from './file-names.mjs';"),'the model tools name their files with the same helper');
-const notes=fs.readFileSync('public/app/ui/engineer-notes.mjs','utf8');
-for(const [kind,source] of [['notes',notes],['view',wiring],['model',wiring],['building',wiring]])assert.ok(source.includes("exportName('"+kind+"')"),'the '+kind+' download');
-assert.ok(!/exportBase\(|'ACS-(?:view|notes|model|building)'/.test(wiring+notes),'no file named apart from the helper');
+assert.ok(fs.readFileSync('public/app/ui/shown-design.mjs','utf8').includes("exportName('notes')"),'the notes download, in the design\'s own notes');
+for(const kind of ['view','model','building'])assert.ok(wiring.includes("exportName('"+kind+"')"),'the '+kind+' download');
+assert.ok(!/exportBase\(|'ACS-(?:view|notes|model|building)'/.test(wiring),'no file named apart from the helper');
 assert.ok(wiring.includes("return exportFileName({format,project:buildingFileName(lastBuilding&&lastBuilding.meta),what:{model:'model',building:'project',view:'snapshot',notes:'notes'}[kind]});"),'the visitor\'s files carry the building');
 const studio=fs.readFileSync('public/app/ui/guest-software-studio.mjs','utf8');
 assert.ok(studio.includes("link.download=exportFileName({format:'json',project:buildingFileName(model?.meta),what:'project'});"),'the visitor studio\'s project file');

@@ -201,7 +201,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
         const li = el('li', null, list);
         el('strong', item.name, li);
         el('span', ' · ' + [OUTDOOR_AR[item.kind], item.width_m != null ? item.width_m + ' × ' + item.depth_m + ' م' : null, item.location ? POSITION_AR[item.location] : null].filter(Boolean).join(' · '), li);
-        tag(li, 'سيُرسم لاحقًا', 'cw-badge cw-later');
+        // What of the outdoors is drawn is the server's line's to say (acs_brief_reader, #cwProgramUnsupported).
         if (item.note) el('small', item.note, li);
       }
     }

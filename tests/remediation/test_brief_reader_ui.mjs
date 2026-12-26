@@ -268,7 +268,10 @@ await check('one read, polled to a validated program shown in an editable card',
   assert.equal($('cwProgramWidth').value, '20');
   assert.equal($('cwProgramSetbackW').value, '1.5');
   assert.match(card.textContent, /من وصفك/);
-  assert.match(card.textContent, /سيُرسم لاحقًا/);
+  // A pool asked for is drawn; the card marked it «سيُرسم لاحقًا» above the server's line that says so.
+  assert.match(card.textContent, /المسبح/);
+  assert.ok(!/سيُرسم لاحقًا/.test(card.textContent), 'no outdoor item is said to come later');
+  assert.match($('cwProgramUnsupported').textContent, /المسبح والحديقة .*تُرسم في الموقع/);
   assert.match(card.textContent, /الدور الأول/);
   assert.match($('cwProgramChecks').textContent, /عدد الحمامات في الوصف 3، والمدرج في البرنامج 2/);
   assert.match($('cwProgramUnsupported').textContent, /القطاع الرأسي غير متاح بعد/);

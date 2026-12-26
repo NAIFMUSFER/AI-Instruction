@@ -91,10 +91,14 @@
 #acsGuestBanner .guest-warning { color: var(--ui-warn-text); font-size: 13px; }
 #acsGuestBanner .guest-invite { display: inline-flex; align-items: center; box-sizing: border-box; margin-top: 8px; padding: 10px 14px; border-radius: 10px; background: var(--ui-accent, var(--guest-invite)); color: #fff; font-weight: 700; text-decoration: none; min-height: 44px; }
 #acsGuestBanner #guestDownload { justify-self: start; background: var(--ui-warn-bg); border-color: var(--ui-warn-border); color: var(--ui-warn-text); }
-/* Shared light/dark dialog surface: start sheet, revision, projects, example over a design. */
-:is(#guestStartDialog,#guestRevisionDialog,#guestProjectsDialog,#guestReplaceDialog) { box-sizing:border-box; margin:auto; border:1px solid var(--ui-border); border-radius:20px; background:var(--ui-surface); color:var(--ui-text); font:16px/1.55 var(--ui-font); box-shadow:var(--ui-shadow); }
-:is(#guestStartDialog,#guestRevisionDialog,#guestProjectsDialog,#guestReplaceDialog)::backdrop { background:var(--ui-scrim); }
-:is(#guestStartDialog,#guestRevisionDialog,#guestProjectsDialog,#guestReplaceDialog) :focus-visible { outline:3px solid var(--ui-focus); outline-offset:2px; }
+/* Another window saved a newer design of this project: the two ways on (trust/saved-design.mjs). */
+#acsGuestBanner .guest-changed { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 8px; }
+#acsGuestBanner .guest-changed[hidden] { display: none; }
+#acsGuestBanner .guest-changed > :is(a,button) { display: inline-flex; align-items: center; box-sizing: border-box; min-height: 44px; padding: 8px 14px; border: 1px solid var(--ui-warn-border); border-radius: 10px; background: var(--ui-warn-bg); color: var(--ui-warn-text); font: 600 14px/1.4 var(--ui-font); text-decoration: none; }
+/* Shared light/dark dialog surface: start sheet, revision, projects. */
+:is(#guestStartDialog,#guestRevisionDialog,#guestProjectsDialog) { box-sizing:border-box; margin:auto; border:1px solid var(--ui-border); border-radius:20px; background:var(--ui-surface); color:var(--ui-text); font:16px/1.55 var(--ui-font); box-shadow:var(--ui-shadow); }
+:is(#guestStartDialog,#guestRevisionDialog,#guestProjectsDialog)::backdrop { background:var(--ui-scrim); }
+:is(#guestStartDialog,#guestRevisionDialog,#guestProjectsDialog) :focus-visible { outline:3px solid var(--ui-focus); outline-offset:2px; }
 /* «مشروع جديد»: three ways to begin, then the visitor's projects. */
 #guestStartDialog { width:min(30rem, calc(100% - 24px)); max-height:90dvh; padding:20px; overflow-y:auto; }
 #guestStartDialog .guest-sheet-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
@@ -128,21 +132,12 @@
 #guestRevisionForm > div { display:flex; flex-wrap:wrap; gap:8px; }
 #acsGuestBanner #guestCancelRevision { border-color:var(--ui-border-strong); }
 #guestRevisionError { color:var(--ui-warn-text); }
-/* An example over the visitor's own design is asked first (review 12). */
-#guestReplaceDialog { width:min(27rem, calc(100% - 24px)); padding:20px; }
-#guestReplaceDialog h2 { margin:0 0 8px; padding:0; border:0; font-size:1.2rem; color:inherit; }
-#guestReplaceDialog p { margin:0 0 14px; }
-#guestReplaceDialog > div { display:flex; flex-wrap:wrap; gap:8px; }
-#acsGuestBanner #guestReplaceDialog button { min-height:44px; border-color:var(--ui-border-strong); }
-/* Final audit UX-11: keeping the design is the main answer; the choice that deletes it is marked. */
-#acsGuestBanner #guestReplaceDialog #guestReplaceKeep { background:var(--ui-primary); border-color:var(--ui-primary); color:var(--ui-on-primary); }
-#acsGuestBanner #guestReplaceDialog #guestReplaceKeep:hover { background:var(--ui-primary-hover); }
-#acsGuestBanner #guestReplaceDialog #guestReplaceGo { border-color:var(--ui-danger); color:var(--ui-danger); background:transparent; }
-body.acs-guest #camBar { top: 88px; }
+body.acs-guest #camBar { top: max(88px, var(--guest-under, 0px)); }
 body.acs-guest #genLLM:disabled,body.acs-guest #bNotesApply:disabled { opacity:.55; cursor:not-allowed; }
 body.acs-guest #left [hidden] { display: none!important; }
 /* The bar already says the project is kept on this device. */
-body.acs-guest #left #who { display: none; }
+/* #srvPill is the server's state: a visitor's page asks no server, so it held «…» for good. */
+body.acs-guest #left :is(#who,#srvPill) { display: none; }
 /* The member's model tools (owner 2026-12-02): the visitor's studio on a signed-in
    customer's approved version, read-only. No new project, sign-in, device projects or
    local revision in the bar; no description tab and no local-save block in the panel. */
@@ -151,7 +146,7 @@ body.acs-member-studio :is(#acsTabMake,#acsPanelMake,.acs-member-off) { display:
 /* The member's model on the account's own page (ui/member-studio.mjs, owner 2026-12-17): no
    file of the building from the studio (his files come from his account), no landing and no
    sign-out in the studio's panel (the way back is «العودة إلى المشروع»). */
-body.acs-member-open :is(#guestExport,#guestPlanDownload,#bGlb,#bJson,#acsLogout,#guestIntro) { display: none!important; }
+body.acs-member-open :is(#guestExport,#guestPlanPicture,#guestPlanDownload,#bGlb,#bJson,#acsLogout,#guestIntro) { display: none!important; }
 #acsGuestBanner #memberBack { background: var(--ui-primary); color: var(--ui-on-primary); padding-inline: 14px; white-space: nowrap; }
 #acsGuestBanner #memberBack:hover { background: var(--ui-primary-hover); }
 /* A visible way in, beside «•••» (audit UXF-01). */
@@ -632,3 +627,84 @@ body.acs-guest-touring #tip { display:none; }
   #guestRoomCard .qc { row-gap:3px; }
   #guestRoomCard .qc summary { line-height:32px; }
 }
+
+/* Why nothing was drawn is said once: in the phone's open sheet, whole, and in the bar once it
+   is closed (ui/guest-workspace.js saidInSheet). */
+@media (max-width:820px) { body:has(#left.open) #acsGuestBanner .guest-warning[data-in-sheet=true] { display:none; } }
+
+/* ===== A PHONE HELD SIDEWAYS (audit 25 Dec 2026) =====
+   The project's bar, the phone's own bar and the tools took more than half of a screen 320
+   to 430 px high, and the form showed one line. Sideways everything that floats is one row
+   high and the form, the plan and the cards take the rest.
+   Up to 820 px the page is the phone's: its two buttons stand at the top beside the
+   project's bar, nothing is left at the bottom, and the sheet stands at the side from that
+   bar to the edge. Wider than that (844, 932) the panel stands beside the building, as on a computer.
+   From 480 px: an upright phone with its keyboard open is wider than it is high too. */
+@media (orientation:landscape) and (min-width:480px) and (max-height:520px) {
+  body.acs-guest { --side-bar:44px; --side-top:calc(6px + env(safe-area-inset-top,0px)); --side-under:calc(var(--side-top) + var(--side-bar) + 14px); }
+  #acsGuestBanner { inset-block-start:var(--side-top); gap:0 8px; padding:3px 4px; border-radius:14px; }
+  #acsGuestBanner .guest-controls { gap:2px; }
+  #acsGuestBanner .guest-controls > button, #acsGuestBanner .guest-signin-top { padding-inline:8px; font-size:14px; white-space:nowrap; }
+  #acsGuestBanner :is(#guestStart,#guestApplyRevision) { padding-inline:10px; }
+  #acsGuestBanner #guestTools { padding-inline:4px; }
+  #acsGuestBanner .guest-identity { line-height:1.3; }
+  #acsGuestBanner .guest-identity strong { font-size:14px; }
+  #acsGuestBanner #guestSaveStatus { font-size:12px; }
+  #acsGuestBanner .guest-menu { width:min(290px,calc(100vw - 32px)); max-height:calc(100dvh - var(--side-under)); }
+  body.acs-guest #left > .body { padding-block-end:10px; }
+  body.acs-guest #left > #status { padding-block:4px; max-height:44px; overflow-y:auto; }
+  /* the words he wrote, then the way to draw them: the sentence about what to write leaves once he has */
+  body.acs-guest:not(.acs-member-studio) #left #descText { height:84px; min-height:84px; margin-top:0; }
+  body.acs-guest #acsPanelMake:has(#descText:not(:placeholder-shown)) > .note:first-child { display:none; }
+  .guest-confirm-actions { scroll-margin-block-end:12px; }
+  #guestRoomCard { inset-block-end:8px; max-height:calc(100dvh - var(--side-under) - 60px); }
+  body.acs-guest-touring #guestRoomCard { inset-block-end:68px; max-height:calc(100dvh - var(--side-under) - 68px); }
+  #guestTour { inset-block-end:8px; padding:3px 6px; }
+  #guestCinemaStop { inset-block-end:72px; }
+  body.acs-guest #tip { display:none; }
+  #guestStartDialog { max-height:calc(100dvh - 8px); padding-block:12px; }
+}
+@media (orientation:landscape) and (min-width:480px) and (max-height:520px) and (min-width:821px) {
+  /* the tools: one row that is drawn along, never a second one over the building */
+  /* not quite solid: a solid scrolling row leaves a blank strip as wide as its hidden part over
+     the building when the browser draws it as a layer of its own */
+  body.acs-guest #camBar { background:color-mix(in srgb,var(--ui-surface) 97%,transparent); top:max(var(--side-under),var(--guest-under,0px)); left:12px; transform:none; box-sizing:border-box; width:max-content; max-width:calc(100% - 384px); flex-wrap:nowrap; justify-content:flex-start; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; padding:3px; }
+  body.acs-guest #camBar button { flex:none; }
+  /* the heading, the tabs and the state on as few lines as they need: the form gets the rest */
+  body.acs-guest #left > header { padding:6px 14px; }
+  body.acs-guest #left > header .sub { display:none; }
+  body.acs-guest #left > .tabs { margin-block:2px 6px; padding:2px; }
+  #acsGuestBanner { inset-inline:372px 12px; }
+  /* a room's card stands over the panel, never over the building it speaks of */
+  #guestRoomCard, body.acs-guest-touring #guestRoomCard { inset-inline:8px auto; width:344px; inset-block-end:8px; max-height:calc(100dvh - 16px); }
+}
+@media (orientation:landscape) and (min-width:480px) and (max-height:520px) and (max-width:820px) {
+  body.acs-guest { --side-tools:122px; --side-panel:104px; }
+  #acsGuestBanner { inset-inline:8px calc(8px + var(--side-tools) + var(--side-panel) + 12px); }
+  /* the name stays for a reader of the page aloud; its line is worth more than the name here */
+  #acsGuestBanner .guest-identity { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); }
+  #acsGuestBanner .guest-controls { grid-column:1/-1; }
+  body.acs-guest.acs-entered::after { content:none; }
+  body.acs-guest :is(#panelToggle,#mobileToolsToggle) { top:calc(var(--side-top) + 3px); bottom:auto; height:46px; min-height:46px; padding:4px 6px; font-size:14px; gap:5px; box-shadow:var(--ui-shadow); }
+  body.acs-guest #mobileToolsToggle { left:8px; right:auto; width:var(--side-tools); }
+  body.acs-guest #panelToggle { left:calc(8px + var(--side-tools) + 6px); right:auto; width:var(--side-panel); }
+  /* the sheet stands at the side, as wide as an upright phone, and the building beside it */
+  body.acs-guest #left, body.acs-guest.acs-member-open #left { right:env(safe-area-inset-right,0px); left:auto; width:min(420px,66vw); bottom:0; height:calc(100dvh - var(--side-under)); border-radius:16px 0 0 0; border-block-end:0; padding-block-end:env(safe-area-inset-bottom,0px); box-sizing:border-box; }
+  body.acs-guest #camBar { bottom:0; max-height:calc(100dvh - var(--side-under)); grid-template-columns:repeat(6,minmax(0,1fr)); padding:8px; border-radius:16px 16px 0 0; }
+  body.acs-guest #camBar .cam-heading { padding:0 4px 2px; }
+  body.acs-guest #camBar button { height:58px; gap:4px; padding:4px 2px; }
+  /* a card stands in the corner, beside the building instead of over all of it */
+  #guestRoomCard { inset-inline:auto 8px; width:min(300px,46vw); }
+  #guestTour { inset-inline:8px; }
+  body.acs-guest #info { bottom:8px; }
+}
+@media (orientation:landscape) and (min-width:480px) and (max-height:520px) and (max-width:620px) {
+  body.acs-guest { --side-tools:44px; --side-panel:84px; }
+  /* the smallest phones: the tools are their sign alone, its name is still read aloud */
+  body.acs-guest #mobileToolsToggle > span:last-child { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  body.acs-guest #camBar { grid-template-columns:repeat(5,minmax(0,1fr)); }
+  #acsGuestBanner .guest-controls > button, #acsGuestBanner .guest-signin-top { padding-inline:4px; font-size:13px; }
+}
+/* ===== END PHONE HELD SIDEWAYS ===== */
+/* after every rule that keeps the line under the form short */
+body.acs-guest:not(.acs-member-studio) #left > #status[data-refused=true] { max-height:34dvh; }

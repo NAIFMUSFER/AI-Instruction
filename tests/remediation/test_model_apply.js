@@ -351,7 +351,7 @@ console.log('\n== ح · F-43: بناءٌ قبل هدم، وتراجع معرَّ
 const src = require('fs').readFileSync(
   require('path').join(__dirname, '..', '..', 'public', 'app', 'ui',
                        'workspace-ui-wiring.js'), 'utf8');
-const setModelSrc = src.slice(src.indexOf('function setModel(data'),
+const setModelSrc = src.slice(src.indexOf('function setModel(data,design){'),
                               src.indexOf('/* الأدوار */'));
 const iCompile = setModelSrc.indexOf('_next=compile(incoming)');
 const iRemove = setModelSrc.indexOf('scene.remove(model)');

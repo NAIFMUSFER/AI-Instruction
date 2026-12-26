@@ -8,7 +8,9 @@ import { __ACS_SHARED } from '../shared-state.js';
 import { ACS_AUTHORING_SPEC } from '../generated/authoring.js';
 import { statusEl } from '../render/scene.js';
 import { ACS_TRUST } from './core.js';
-import { acsGenerateFromServer, engineerNotes, lastBuilding, setModel } from '../ui/workspace-ui-wiring.js';
+import { contentOf, designOf, keepAsOwnProject, openStore, saveDraft } from './saved-design.mjs';
+import { acsGenerateFromServer, lastBuilding, restoreProject, shownDesign } from '../ui/workspace-ui-wiring.js';
+import { showBuildingText } from '../ui/building-text.mjs';
 import { journey } from '../core/journey.mjs';
 
 /* ===== ACS PRODUCTION TRUST WIRING (hand-written · DOM · IndexedDB · network) =====
@@ -35,7 +37,7 @@ window.ACS.concurrency  = T.concurrency;
 
 /* ═══════════ 1 · F-15 · الحفظ المحلي على IndexedDB ═══════════ */
 const P=T.persistence;
-const DB_NAME='acs_local_project', DB_VER=2;
+const DB_NAME='acs_local_project';
 const ST_REC='records', ST_META='meta', ST_VER='design_versions';
 const PTR_KEY='pointer';
 let pState={pointer:null, records:[], last_good:null, last_error:null,
@@ -49,24 +51,8 @@ function storageScope(){
 }
 
 function idbOpen(){
-  return new Promise((res,rej)=>{
-    const scope=storageScope();
-    if(!scope){rej(new Error('Authenticated project required for local storage'));return;}
-    let rq;
-    try{ rq=indexedDB.open(scope,DB_VER); }
-    catch(e){ rej(e); return; }
-    rq.onupgradeneeded=()=>{ const db=rq.result;
-      if(!db.objectStoreNames.contains(ST_REC))
-        db.createObjectStore(ST_REC,{keyPath:'record_id'});
-      if(!db.objectStoreNames.contains(ST_META))
-        db.createObjectStore(ST_META);
-      if(!db.objectStoreNames.contains(ST_VER))
-        db.createObjectStore(ST_VER,{keyPath:'record_id'}); };
-    rq.onsuccess=()=>res(rq.result);
-    rq.onerror=()=>rej(rq.error||new Error('indexedDB open failed'));
-    rq.onblocked=()=>rej(Object.assign(new Error('indexedDB blocked'),
-                                       {name:'InvalidStateError'}));
-  });
+  const scope=storageScope();
+  return scope?openStore(scope):Promise.reject(new Error('Authenticated project required for local storage'));
 }
 function idbTx(db, stores, mode, work){
   return new Promise((res,rej)=>{
@@ -95,51 +81,61 @@ async function pReadAll(){
   return {records:recs, pointer:ptr};
 }
 
-/* الكتابة المعاملاتية: سجلّ جديد ⇒ قراءة تحقّق ⇒ قلب المؤشّر ⇒ تقليم.
-   لا نكتب فوق السجلّ السليم الوحيد أبداً، ولا يتحرّك المؤشّر قبل التحقّق. */
-async function pSave(project, origin){
+/* What this window last read or wrote (saved-design.mjs `seen`), the visitor's designs that
+   left the screen since the last save, and the saves of this window, one after the other. */
+let pSeen={id:null,content:''}, pLeft=[], pTurn=Promise.resolve();
+const guestKeeps=()=>!!window.ACS.guest && !window.ACS.memberStudio
+  && (window.ACS.guestRecoveryPending!==false || !!window.ACS.guestRecoveryReadable);
+/* A design about to leave the page (ui/shown-design.mjs), as it is now. */
+window.ACS.designLeaves=()=>{ if(!guestKeeps()) return;
+  const design=pProject(); if(design.model && design.own!==false) pLeft.push(design); };
+/* الكتابة المعاملاتية في saved-design.mjs: سجلّ جديد ⇒ قراءة تحقّق ⇒ قلب المؤشّر ⇒ تقليم.
+   لا نكتب فوق السجلّ السليم الوحيد أبداً، ولا يحلّ تصميمٌ محلّ آخر قبل حفظ الآخر مستقلاً. */
+function pSave(project, origin){
+  const run=pTurn.then(()=>pWrite(project,origin||'AUTOSAVE'));
+  pTurn=run.catch(()=>{});
+  return run;
+}
+async function pWrite(project, origin){
   // A temporary guest sample must not replace a snapshot still being recovered.
   // Fail closed before guest UI initialization as well as during a slow read.
   if(window.ACS.guest && window.ACS.guestRecoveryPending!==false)
     return {ok:false,code:'RECOVERY_PENDING'};
   if(window.ACS.guest && (!window.ACS.guestRecoveryReadable || (origin==='AUTOSAVE' && !window.ACS.guestAutosaveReady)))
     return {ok:false,code:'RECOVERY_UNAVAILABLE'};
-  const plan=P.planWrite(pState, project, {now:Date.now(), origin:origin||'AUTOSAVE',
-    project_id:(project&&project.project_id)||'default'});
-  if(!plan.ok){ pApply(P.applyWriteResult(pState,null,{ok:false})); return plan; }
-  pSetStatus('SAVING');
+  // another window's newer design is still there: the line that says so stays while it is asked again
+  if(pStatusKey!=='CHANGED') pSetStatus('SAVING');
+  const guest=!!window.ACS.guest, left=guest?pLeft.slice():[];
   let db=null;
   try{
     db=await idbOpen();
-    /* 1) اكتب سجلاً جديداً بمعرّف جديد */
-    await idbTx(db,[ST_REC],'readwrite',tx=>{
-      tx.objectStore(ST_REC).put(plan.plan.new_record); });
-    /* 2) اقرأه وتحقّق منه فعلاً قبل أن تثق به */
-    let back=null;
-    await idbTx(db,[ST_REC],'readonly',tx=>{
-      tx.objectStore(ST_REC).get(plan.plan.new_record_id).onsuccess
-        =e=>{ back=e.target.result||null; }; });
-    const v=P.validateRecord(back);
-    if(!v.usable) throw Object.assign(new Error('read-back validation failed: '+v.code),
-                                      {name:'DataError'});
-    /* 3) الآن فقط اقلب المؤشّر */
-    await idbTx(db,[ST_META],'readwrite',tx=>{
-      tx.objectStore(ST_META).put(plan.plan.new_record_id, PTR_KEY); });
-    /* 4) قلّم القديم — بعد أن صار للمؤشّر هدف سليم */
-    if(plan.plan.prune.length)
-      await idbTx(db,[ST_REC],'readwrite',tx=>{
-        const s=tx.objectStore(ST_REC);
-        plan.plan.prune.forEach(id=>s.delete(id)); });
-    db.close();
-    pApply(P.applyWriteResult(pState, plan.plan, {ok:true}));
-    if(window.ACS.guest && project.model !== lastBuilding) pSetStatus('IDLE');
-    return {ok:true, code:'SAVED', record_id:plan.plan.new_record_id};
+    const r=await saveDraft(db, project, {left, seen:pSeen, origin,
+      owns:saved=>guest && (saved.own??(saved.notes?.length>0 || !window.ACS.guestWorkspace?.untouched?.(saved.model)))});
+    pLeft=pLeft.filter(design=>!left.includes(design));
+    if(r.written){
+      pSeen={id:r.plan.new_record_id, content:contentOf(r.written)};
+      pApply(P.applyWriteResult(pState,r.plan,{ok:true}));
+    }
+    if(r.kept) document.dispatchEvent(new CustomEvent('acs:design-kept',{detail:{count:r.kept}}));
+    if(guest && project.model !== lastBuilding) pSetStatus('IDLE');
+    else if(r.code==='EXAMPLE'){ pSetStatus('EXAMPLE'); document.dispatchEvent(new CustomEvent('acs:design-behind')); }
+    return {ok:true, code:r.code, record_id:r.plan?r.plan.new_record_id:null};
   }catch(e){
-    if(db) try{ db.close(); }catch(_e){}
-    const r=P.applyWriteResult(pState, plan.plan, {ok:false, error:e});
+    if(e?.code==='DRAFT_CHANGED'){
+      pLastCode=e.code; pSetStatus('CHANGED');
+      document.dispatchEvent(new CustomEvent('acs:draft-changed',{detail:{here:e.here===true}}));
+      return {ok:false, code:e.code};
+    }
+    const r=P.applyWriteResult(pState, {new_record:true}, {ok:false, error:e});
     pApply(r);
-    return {ok:false, code:r.code, error_name:String(e&&e.name||'')};
-  }
+    return {ok:false, code:typeof e?.code==='string'?e.code:r.code, error_name:String(e&&e.name||'')};
+  }finally{ if(db) try{ db.close(); }catch(_e){} }
+}
+/* What this window holds, as projects of their own; resolves to the one on screen. */
+async function pKeepApart(){
+  for(const design of pLeft) await keepAsOwnProject(design);
+  pLeft=[];
+  return keepAsOwnProject(pProject());
 }
 function pApply(r){
   pState=r.state; pLastCode=r.code;
@@ -212,6 +208,8 @@ async function pRecover(){
   }
   const d=P.decode(pick.chosen);
   if(!d.ok){ pSetStatus('FAILED'); pBanner(pick); return {ok:false, code:d.code}; }
+  d.project.design_id=designOf(d.project);
+  pSeen={id:pick.chosen_id, content:contentOf(d.project)};
   pSetStatus('RECOVERED');
   pBanner(pick, d);
   return {ok:true, code:'RECOVERED', project:d.project, migrated:d.migrated,
@@ -241,9 +239,8 @@ function pBanner(pick, decoded){
   box.innerHTML=h; box.style.display=h?'block':'none';
   const rb=$('acsRecRestore');
   if(rb) rb.onclick=()=>{
-    const d=P.decode(pick.chosen);
-    if(d.ok&&d.project&&d.project.model){
-      try{ setModel(d.project.model); }catch(e){}
+    if(decoded.project&&decoded.project.model){
+      try{ restoreProject(decoded.project,{saved:true}); }catch(e){}
       statusEl.textContent='✓ استُعيد آخر عمل محفوظ محلياً على هذا الجهاز.';
     }
     box.style.display='none'; };
@@ -263,18 +260,22 @@ async function pClear(){
       tx.objectStore(ST_VER).clear(); });
     db.close();
     pState={pointer:null,records:[],last_good:null,last_error:null,last_saved_at_ms:null};
+    pSeen={id:null,content:''}; pLeft=[];
     pSetStatus('IDLE');
     const box=$('acsRecoverBox'); if(box){ box.innerHTML=''; box.style.display='none'; }
     return {ok:true, code:'CLEARED'};
   }catch(e){ return {ok:false, code:P.classifyStorageError(e)}; }
 }
 function pProject(){
+  const guest=!!window.ACS.guest, shown=shownDesign.saved();
+  // `own`: the visitor's, not an example as it was drawn.
+  const example=guest && window.ACS.guestWorkspace?.savedSubject?.()==='example';
   return {contract:'acs-local-project-payload/1',
     project_id:'default',
     current_revision:(window.ACS_CURRENT_REVISION||null),
     model:(typeof lastBuilding!=='undefined')?lastBuilding:null,
-    request_text:(typeof __ACS_SHARED.LAST_REQUEST_TEXT!=='undefined')?__ACS_SHARED.LAST_REQUEST_TEXT:'',
-    notes:engineerNotes.list(),
+    ...shown,
+    own:!example||shown.notes.length>0,
     generation_in_flight:!!ACS_GEN_IN_FLIGHT};
 }
 
@@ -309,8 +310,7 @@ async function vRestore(id){
     tx.objectStore(ST_VER).get(id).onsuccess=e=>{rec=e.target.result||null;}; }); db.close();
   const d=P.decode(rec);
   if(!d.ok||!d.project||!d.project.model) return {ok:false,code:d.code||'VERSION_INVALID'};
-  setModel(d.project.model); __ACS_SHARED.LAST_REQUEST_TEXT=d.project.request_text||'';
-  const desc=$('descText'); if(desc&&d.project.request_text) desc.value=d.project.request_text;
+  restoreProject(d.project);
   try{ if(typeof statusEl!=='undefined'&&statusEl)
     statusEl.textContent='✓ استُعيدت '+(rec.version_label||'نسخة محفوظة')+' — يمكنك متابعة التعديل أو توليد نسخة جديدة.'; }catch(e){}
   return {ok:true,code:'VERSION_RESTORED',label:rec.version_label};
@@ -366,6 +366,7 @@ window.ACS.persistence={
   /* غلاف IndexedDB */
   save:(origin)=>pSave(pProject(), origin||'MANUAL'),
   recover:()=>pRecover(),
+  keepApart:()=>pKeepApart(),
   clear:()=>pClear(),
   state:()=>JSON.parse(JSON.stringify(pState)),
   status:()=>({key:pStatusKey, label:P.statusLabel(pStatusKey),
@@ -607,83 +608,12 @@ function paintDisclosure(){
 function liveSay(t){ const el=$('acsLiveRegion'); if(el) el.textContent=String(t||''); }
 window.ACS.announce=liveSay;
 
-/* البنّاء نقيّ في النواة؛ هنا نُمرّر له النموذج الحيّ من نطاق الوحدة. */
-const a11yBuild=b=>T.accessibility.buildModel(
-  b||((typeof lastBuilding!=='undefined')?lastBuilding:null));
-const a11yPlanSvg=p=>T.accessibility.planSvg(p, escT);
-/* Owner rule 4 (2026-12-02): the customer reads the severity in Arabic; the code and
-   every English twin below are for the developer view (styles/app.css, [lang="en"]). */
-const SEVERITY_AR={ERROR:'خطأ',WARNING:'تنبيه',INFO:'للعلم'};
+/* The words are ui/building-text.mjs's, from the design on screen; each storey's plan is the page's own drawing. */
 function a11yRender(){
   const host=$('acsA11yBody'); if(!host) return null;
-  const d=a11yBuild(null);
-  const N='<span class="unk" lang="ar">غير محدد</span>'
-        +'<span class="unk en" lang="en" dir="ltr">Not specified</span>';
-  const num=v=>(v==null||!isFinite(v))?N:escT(String(Math.round(v*100)/100));
-  let h='';
-  if(d.empty){
-    h='<p lang="ar">لا يوجد مشروع محمَّل بعد. ولّد مبنى أو افتح مثالاً، ثمّ عُد إلى هنا.</p>'
-     +'<p lang="en" dir="ltr">No project is loaded yet. Generate a building or open an '
-     +'example, then return here.</p>';
-    host.innerHTML=h; return d;
-  }
-  h+='<h3 id="acsA11yTreeH" lang="ar">الأدوار والغرف <span lang="en" dir="ltr">· Project tree</span></h3>'
-    +'<ul role="tree" aria-labelledby="acsA11yTreeH" class="acs-a11y-tree">';
-  d.tree.forEach(l=>{
-    h+='<li role="treeitem" aria-expanded="true"><span>'+escT(l.name)+'</span><ul role="group">'
-      +l.children.map(c=>'<li role="treeitem">'+escT(c.name)+'</li>').join('')
-      +'</ul></li>';
-  });
-  h+='</ul>';
-  /* Owner's phone 2026-12-08: the table ran off the screen and «نقاط» meant nothing.
-     Each table scrolls inside its own frame; the points column is named and explained. */
-  h+='<h3 id="acsA11yElH" lang="ar">الغرف ومقاساتها '
-    +'<span lang="en" dir="ltr">· Element list and properties</span></h3>'
-    +'<div class="acs-a11y-scroll" tabindex="0" role="region" aria-labelledby="acsA11yElH">'
-    +'<table class="acs-a11y-tbl"><caption>نقاط الخدمات: الإنارة والفيش والمفاتيح والتكييف وما يشبهها في الغرفة. '
-    +'وما لم يُحدَّد بعدُ يُكتب «غير محدد». على الجوال اسحب الجدول جانبيًا لترى بقية الأعمدة. '
-    +'<span lang="en" dir="ltr">/ Any unknown value is shown as Not specified, '
-    +'never as zero or an estimate.</span></caption><thead><tr>'
-    +'<th scope="col">الدور</th><th scope="col">الفراغ</th>'
-    +'<th scope="col">العرض (م)</th><th scope="col">العمق (م)</th>'
-    +'<th scope="col">المساحة (م²)</th><th scope="col">أبواب</th>'
-    +'<th scope="col">نوافذ</th><th scope="col">نقاط الخدمات</th></tr></thead><tbody>';
-  d.elements.forEach(e=>{
-    h+='<tr><td>'+escT(e.level)+'</td><th scope="row">'+escT(e.name||e.id)+'</th>'
-      +'<td>'+num(e.w)+'</td><td>'+num(e.d)+'</td><td>'+num(e.area)+'</td>'
-      +'<td>'+escT(String(e.doors))+'</td><td>'+escT(String(e.windows))+'</td>'
-      +'<td>'+escT(String(e.points))+'</td></tr>';
-  });
-  h+='</tbody></table></div>';
-  h+='<h3 lang="ar">المسقط الأفقي <span lang="en" dir="ltr">· Floor plan</span></h3>'
-    +'<div class="acs-a11y-plan">'+a11yPlanSvg(d.plan)+'</div>';
-  h+='<h3 id="acsA11yIsH" lang="ar">الملاحظات <span lang="en" dir="ltr">· Issues</span></h3>'
-    +'<ul aria-labelledby="acsA11yIsH" class="acs-a11y-iss">'
-    +(d.issues.length?d.issues.map(i=>'<li data-sev="'+escT(i.severity)+'">'
-      +'<b>'+escT(SEVERITY_AR[i.severity]||'ملاحظة')+'</b> <b lang="en" dir="ltr">'+escT(i.severity)+'</b> <span lang="ar">'+escT(i.ar)+'</span> '
-      +'<span lang="en" dir="ltr">'+escT(i.en)+'</span></li>').join('')
-      :'<li lang="ar">لا ملاحظات مسجّلة على النموذج الحالي.</li>')
-    +'</ul>';
-  d.schedules.forEach((s,si)=>{
-    const title=String(s.name).split(' / ');
-    h+='<h3 id="acsA11ySch'+si+'">'+escT(title[0])
-      +(title[1]?' <span lang="en" dir="ltr">· '+escT(title.slice(1).join(' / '))+'</span>':'')+'</h3>'
-      +'<div class="acs-a11y-scroll" tabindex="0" role="region" aria-labelledby="acsA11ySch'+si+'">'
-      +'<table class="acs-a11y-tbl" aria-labelledby="acsA11ySch'+si+'"><thead><tr>'
-      +'<th scope="col">الدور</th><th scope="col">الفراغ</th>'
-      +'<th scope="col">العرض</th><th scope="col">العمق</th>'
-      +'<th scope="col">المساحة</th><th scope="col">أبواب</th>'
-      +'<th scope="col">نوافذ</th></tr></thead><tbody>'
-      +s.rows.map(r=>'<tr><td>'+escT(r.level)+'</td><th scope="row">'+escT(r.name||r.id)
-        +'</th><td>'+num(r.w)+'</td><td>'+num(r.d)+'</td><td>'+num(r.area)
-        +'</td><td>'+escT(String(r.doors))+'</td><td>'+escT(String(r.windows))
-        +'</td></tr>').join('')
-      +'</tbody></table></div>';
-  });
-  host.innerHTML=h;
-  return d;
+  return showBuildingText(host, typeof lastBuilding!=='undefined'?lastBuilding:null,
+    index=>window.ACS.floorPlan2D(index,'TECHNICAL'));
 }
-window.ACS.accessibleModel=()=>a11yBuild(null);
 window.ACS.renderAccessibleAlternative=()=>a11yRender();
 
 /* إدارة تركيز الحوارات — للبديل النصّي ولنافذة ملاحظة المهندس */
@@ -759,7 +689,7 @@ function wireAll(){
       const r=P.restoreBackup(rd.result);
       const out=$('acsRestoreState');
       if(r.ok&&r.project&&r.project.model){
-        try{ setModel(r.project.model); }catch(e){}
+        try{ restoreProject(r.project); }catch(e){}
         if(out) out.textContent='✓ استُعيدت النسخة الاحتياطية من ملفّك المحلي.';
         liveSay('استُعيدت النسخة الاحتياطية.');
       }else{
@@ -814,7 +744,7 @@ function wireAll(){
         showErrorState({class:'STALE_REVISION', operation:'COMMIT'});
         return; }
       lockedRun('EDIT','bNotesApply',
-        {notes:engineerNotes.list(), base:cur},
+        {notes:shownDesign.list(), base:cur},
         ()=>base.call(na), {requires_ownership:true, base_revision:cur});
     };
   }
@@ -865,7 +795,7 @@ function wireAll(){
       let has=false;
       try{ has=!!lastBuilding; }catch(e){ has=false; }
       if(!has){
-        try{ setModel(r.project.model); }catch(e){}
+        try{ restoreProject(r.project,{saved:true}); }catch(e){}
         pSetStatus('RECOVERED');
         try{ if(typeof statusEl!=='undefined'&&statusEl)
           statusEl.textContent='✓ استُعيد آخر عمل محفوظ محلياً على هذا الجهاز'

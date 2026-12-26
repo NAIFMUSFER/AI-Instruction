@@ -55,9 +55,12 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
   if(guest){
     const scope=window.ACS_AUTH?.storageScope?.();
     if(!field.value && scope && historyState()?.acsScope===scope && typeof historyState()?.acsDescription==='string')field.value=historyState().acsDescription;
-    field.addEventListener('input',()=>{
+    const remember=()=>{
       try{window.history.replaceState({...historyState(),acsScope:scope,acsDescription:field.value},'');}catch(e){}
-    });
+    };
+    field.addEventListener('input',remember);
+    // Back inside the page (ui/back-step.mjs) lands on an entry that holds an older text.
+    window.addEventListener('popstate',()=>{if(field.value||historyState()?.acsDescription)remember();});
   }
   function historyState(){return window.history.state;}
   panel.setAttribute('aria-label','مراجعة الوصف قبل التصميم');

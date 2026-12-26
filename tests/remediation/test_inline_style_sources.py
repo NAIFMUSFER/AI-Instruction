@@ -117,13 +117,14 @@ chk("NO shipped module paints an element through el.style.background — the "
 print("\n== ب · الأصناف موجودة وتطابق القائمة ترتيباً ولوناً ==")
 wiring = rd(WIRING)
 member = rd(os.path.join(APP, "ui", "model-tools.mjs"))
-notes = rd(os.path.join(APP, "ui", "engineer-notes.mjs"))
+shown = rd(os.path.join(APP, "ui", "shown-design.mjs"))
 palette = rd(os.path.join(APP, "ui", "finish-palette.mjs"))
 chk("both viewers import the shared swatches and class mapping", all(
     "import { COLOR_SWATCH, swatchClass } from './finish-palette.mjs'" in source
-    and "const COLOR_SWATCH=" not in source for source in (wiring, member, notes)))
+    and "const COLOR_SWATCH=" not in source for source in (wiring, member))
+    and "import { swatchClass } from './finish-palette.mjs'" in shown)
 chk("palette and member tools paint no inline backgrounds",
-    not any(PAINT.search(code_only(source)) for source in (member, notes, palette)))
+    not any(PAINT.search(code_only(source)) for source in (member, shown, palette)))
 m = re.search(r"const COLOR_SWATCH\s*=\s*\[(.*?)\];", palette, re.S)
 chk("COLOR_SWATCH is still the single declared palette", m is not None)
 hexes = re.findall(r"'(#[0-9a-fA-F]{6})'", m.group(1)) if m else []
@@ -143,8 +144,8 @@ chk("and each class carries the colour at the SAME index — the list and the "
 chk("the mapping is computed in ONE place (swatchClass) rather than spelled "
     "out at each call site", "function swatchClass(ix)" in palette
     and "swatchClass(i)" in member
-    and all(len(re.findall(r"className\s*=\s*swatchClass\(ix\)", source)) == 1 for source in (wiring, notes)),
-    [len(re.findall(r"className\s*=\s*swatchClass\(", source)) for source in (wiring, notes)])
+    and [len(re.findall(r"className\s*=\s*swatchClass\(ix\)", source)) for source in (wiring, shown)] == [1, 1],
+    [len(re.findall(r"className\s*=\s*swatchClass\(", source)) for source in (wiring, shown)])
 
 print("\n== ج · الكانفس يُقاس من ورقة الأنماط لا من العلامة ==")
 def _args(src, at):

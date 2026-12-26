@@ -352,7 +352,8 @@ console.log('\n== §14 — الصفحة المشحونة تُعلن الحفظ �
   chk('the shipped page exposes window.ACS.persistence',
       page.indexOf('window.ACS.persistence={')>=0);
   chk('the shipped page uses IndexedDB, not localStorage, for the project record',
-      page.indexOf("indexedDB.open(scope,DB_VER)")>=0
+      /indexedDB\.open\(scope, ?DB_VERSION\)/.test(require('fs').readFileSync(require('path').join(__dirname,'../../public/app/trust/saved-design.mjs'),'utf8'))
+      && page.indexOf('openStore(scope)')>=0
       && page.indexOf('const scope=storageScope()')>=0
       && page.indexOf('Authenticated project required for local storage')>=0);
   chk('the visible Arabic status string ships in the page',

@@ -1,9 +1,10 @@
 'use strict';
 // Review 12: in the visitor's own draft («/»), an example opened from «ابدأ من مثال» or from
 // the panel's example cards replaced his design unasked, and autosave then wrote over it.
-// It is asked first now, in the page's own dialog. The shipped guest entry runs here with a
-// fake DOM that keeps the real order of a click: the document's capture listeners, then the
-// button's own handler (set by the workspace before this page loads), then this page's.
+// Audit 2026-12-25: the protection is in the save (trust/saved-design.mjs, tried in a real
+// browser by test_guest_saved_design.cjs), so nothing is asked here: this page only has to tell
+// the save what is an example and what is his. The shipped guest entry runs here with a fake
+// DOM that keeps the real order of a click.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -17,19 +18,18 @@ const RESIDENTIAL = () => ({ meta: { acs_apartment: { source: 'synthetic_sample'
 const WAREHOUSE = () => ({ meta: { acs_warehouse: { sample: true } }, site: { w: 120, d: 80 } });
 // The first sample a visitor sees is the villa on its plot (owner IMG_1070).
 const VILLA = () => ({ meta: { acs_sample: { kind: 'villa', source: 'synthetic_sample', storeys_drawn: 1 } }, site: { w: 25, d: 36, boundary_wall: true, features: [] } });
-const settle = () => new Promise(resolve => setImmediate(resolve));
 
 async function guest({ recovery, scope = 'acs_guest_project_v2', projectId = null }) {
   const nodes = new Map(), capture = [];
-  let boot, release, focused = null, downloads = 0, model = null;
-  const drawn = [];
+  let boot, release, model = null;
+  const drawn = [], restored = [], notes = [], events = new Map();
   function element(id) {
     if (nodes.has(id)) return nodes.get(id);
     const listeners = {};
     const node = {
       id, value: '', dataset: {}, classList: { add() {}, remove() {} }, open: false, returnValue: '',
       setAttribute() {}, before() {}, after() {}, append() {}, replaceChildren() {},
-      focus() { focused = id; },
+      focus() {},
       closest(selector) { return selector.split(',').includes('#' + id) ? node : null; },
       getBoundingClientRect: () => ({ left: 0, right: 1e4, top: 0, bottom: 1e4 }),
       addEventListener(name, fn, options) { (listeners[name] ||= []).push({ fn, once: options?.once === true }); },
@@ -48,8 +48,7 @@ async function guest({ recovery, scope = 'acs_guest_project_v2', projectId = nul
         node.dispatch('click', event);
       },
       showModal() { node.open = true; },
-      // A native dialog closed by Escape keeps an empty returnValue.
-      close(value) { if (!node.open) return; node.open = false; if (value !== undefined) node.returnValue = value; node.dispatch('close'); },
+      close() { node.open = false; },
     };
     nodes.set(id, node);
     return node;
@@ -65,6 +64,7 @@ async function guest({ recovery, scope = 'acs_guest_project_v2', projectId = nul
     addEventListener(name, fn, useCapture) {
       if (name === 'DOMContentLoaded') boot = fn;
       if (name === 'click' && useCapture === true) capture.push(fn);
+      if (name.startsWith('acs:')) events.set(name, fn);
     },
     removeEventListener() {},
   };
@@ -73,106 +73,75 @@ async function guest({ recovery, scope = 'acs_guest_project_v2', projectId = nul
     exportModel: () => model,
     showExample() { drawn.push('residential'); this.setModel(RESIDENTIAL()); },
     showVillaExample() { drawn.push('villa'); this.setModel(VILLA()); },
-    setModel(value) { model = value; this.guestWorkspace?.modelChanged(); },
+    setModel(value) { model = value; notes.length = 0; this.guestWorkspace?.modelChanged(); },
+    engineerNotes: () => notes,
+    sampleCopy: kind => (kind === 'villa' ? VILLA() : RESIDENTIAL()),
+    restoreProject(project, options) { restored.push([project, options]); this.setModel(project.model); },
     persistence: { recover: () => new Promise(resolve => { release = resolve; }) },
   };
   // The workspace's own handlers (workspace-ui-wiring.js), in place before this page loads.
   element('loadExample').onclick = () => ACS.showExample();
   element('loadWarehouse').onclick = () => { drawn.push('warehouse'); ACS.setModel(WAREHOUSE()); };
-  element('bJson').onclick = () => { downloads++; };
   const { carryGuestBrief } = await import('../../public/app/ui/guest-brief-transfer.mjs');
   const { decide, reviewBrief, splitDecisions } = await import('../../public/app/core/brief-decisions.mjs');
-  vm.runInNewContext(source, { document, carryGuestBrief, decide, reviewBrief, splitDecisions, window: { history: {state:null}, addEventListener() {}, ACS, ACS_AUTH: { storageScope: () => scope, guestProjectId: projectId } }, innerWidth: 1440, setTimeout, clearTimeout,
-    journey: () => false });   // core/journey.mjs, an import of the module
+  vm.runInNewContext(source, { document, CHANGE_SCOPE: '', installBackStep() {}, installConfirmCard: () => ({ hide() {}, edit() {}, confirm() {}, ask() {}, askConflict() {}, open: false }), carryGuestBrief, decide, reviewBrief, splitDecisions, window: { history: {state:null}, addEventListener() {}, ACS, ACS_AUTH: { storageScope: () => scope, guestProjectId: projectId } }, innerWidth: 1440, setTimeout, clearTimeout,
+    journey: () => false, CHANGES_HERE: 'ما غيّرته هنا لم يُحفظ بعد.' });   // core/journey.mjs, an import of the module
   const ready = boot();
   release(recovery);
   await ready;
   drawn.length = 0;   // the example the page opens with is drawn at boot
-  return { ACS, element, drawn, model: () => model, focused: () => focused, downloads: () => downloads };
+  return { ACS, element, drawn, restored, notes, model: () => model, send: (name, detail) => events.get(name)({ detail }) };
 }
 
 (async () => {
   // The visitor's own design, recovered in the default scope.
   const g = await guest({ recovery: { ok: true, project: { model: OWN() } } });
-  const dialog = g.element('guestReplaceDialog');
   assert.deepEqual(g.model(), OWN());
   assert.equal(g.ACS.guestWorkspace.savedSubject(), 'draft', "the bar names the visitor's own design as his draft");
 
-  g.element('guestExample').click();
-  assert.equal(dialog.open, true, 'an example over his design is asked first');
-  assert.equal(g.focused(), 'guestReplaceKeep', 'keeping the design is the default answer');
-  assert.deepEqual(g.model(), OWN(), 'nothing is drawn before the answer');
-  g.element('guestReplaceDownload').click();
-  assert.equal(g.downloads(), 1, 'the design can be downloaded from the question');
-  assert.equal(dialog.open, true, 'and the question stays open after the download');
-  g.element('guestReplaceKeep').click();
-  await settle();
-  assert.equal(dialog.open, false);
-  assert.deepEqual(g.model(), OWN(), 'keeping the design keeps it');
-  assert.deepEqual(g.drawn, []);
-  assert.equal(g.focused(), 'guestStart', 'the focus returns to «مشروع جديد»');
-  // «فيلا بمسبح» is an example like the others: asked first, and kept by the default answer.
-  g.element('guestVilla').click();
-  assert.equal(dialog.open, true, 'the villa over his design is asked first');
-  g.element('guestReplaceKeep').click();
-  await settle();
-  assert.deepEqual(g.model(), OWN(), 'keeping the design keeps it');
-  assert.deepEqual(g.drawn, []);
-
-  g.element('guestExample').click();
-  dialog.close();   // Escape
-  await settle();
-  assert.deepEqual(g.model(), OWN(), 'Escape keeps the design');
-
+  // An example is looked at: it is drawn at once, without a question, and it is an example to
+  // the save (trust/saved-design.mjs), which leaves his design where it is.
+  for (const [button, kind, model] of [['guestExample', 'residential', RESIDENTIAL], ['guestVilla', 'villa', VILLA], ['guestWarehouse', 'warehouse', WAREHOUSE],
+    ['loadExample', 'residential', RESIDENTIAL], ['loadWarehouse', 'warehouse', WAREHOUSE]]) {
+    g.ACS.setModel(OWN());
+    assert.equal(g.ACS.guestWorkspace.savedSubject(), 'draft');
+    g.drawn.length = 0;
+    g.element(button).click();
+    assert.deepEqual(g.drawn, [kind], button + ' draws its example once');
+    assert.deepEqual(g.model(), model());
+    assert.equal(g.ACS.guestWorkspace.savedSubject(), 'example', button + ' is an example, not his design');
+    assert.equal(g.ACS.guestWorkspace.untouched(g.model()), true);
+    assert.equal(g.ACS.guestWorkspace.untouched(OWN()), false);
+  }
+  // A changed example, or one he wrote a note on, is his.
+  const changed = WAREHOUSE(); changed.site.w = 100;
+  g.ACS.setModel(changed);
+  assert.equal(g.ACS.guestWorkspace.savedSubject(), 'draft', "a changed example is the visitor's draft");
   g.element('guestWarehouse').click();
-  assert.equal(dialog.open, true);
-  g.element('guestReplaceGo').click();
-  await settle();
-  assert.deepEqual(g.model(), WAREHOUSE(), 'a confirmed example is drawn');
-  assert.deepEqual(g.drawn, ['warehouse']);
-  assert.equal(g.ACS.guestWorkspace.savedSubject(), 'example', 'the bar then names the example');
+  g.notes.push({ text: 'وسّع الرصيف' });
+  assert.equal(g.ACS.guestWorkspace.savedSubject(), 'draft', "an example with the visitor's note is his");
 
-  // Over an example nothing is asked: one example replaces the other at once, as before.
-  g.element('guestExample').click();
-  assert.equal(dialog.open, false, 'no question over an example');
-  assert.deepEqual(g.model(), RESIDENTIAL());
-  assert.deepEqual(g.drawn, ['warehouse', 'residential']);
-
-  // The panel's example cards draw over the same draft: asked the same way.
-  g.ACS.setModel(OWN());
-  g.element('loadWarehouse').click();
-  assert.equal(dialog.open, true, 'a panel card over his design is asked first');
-  assert.deepEqual(g.drawn, ['warehouse', 'residential'], "the card's own handler waits for the answer");
-  g.element('guestReplaceKeep').click();
-  await settle();
-  assert.deepEqual(g.model(), OWN());
-  assert.equal(g.focused(), 'loadWarehouse');
-  g.element('loadExample').click();
-  g.element('guestReplaceGo').click();
-  await settle();
-  assert.deepEqual(g.model(), RESIDENTIAL(), 'a confirmed card draws its example');
-  assert.equal(g.ACS.guestWorkspace.savedSubject(), 'example');
-  g.element('loadWarehouse').click();
-  assert.equal(dialog.open, false, 'a card over an example is not asked');
-  assert.deepEqual(g.model(), WAREHOUSE());
-  assert.equal(g.ACS.guestWorkspace.savedSubject(), 'example');
-
-  // The example the page opens with: nothing asked; once changed, it is the visitor's draft.
+  // The example the page opens with.
   const fresh = await guest({ recovery: { ok: false, code: 'NO_RECORDS' } });
   assert.equal(fresh.ACS.guestWorkspace.savedSubject(), 'example');
-  fresh.element('guestWarehouse').click();
-  assert.equal(fresh.element('guestReplaceDialog').open, false, 'the opening example is replaced without a question');
-  assert.deepEqual(fresh.model(), WAREHOUSE());
-  const changed = WAREHOUSE(); changed.site.w = 100;
-  fresh.ACS.setModel(changed);
-  assert.equal(fresh.ACS.guestWorkspace.savedSubject(), 'draft', 'a changed example is the visitor\'s draft');
-  fresh.element('guestExample').click();
-  assert.equal(fresh.element('guestReplaceDialog').open, true, 'a changed example is asked for');
 
-  // A named project is left as it was.
-  const named = await guest({ recovery: { ok: true, project: { model: OWN() } }, scope: 'acs_guest_draft_0f8fad5b-d9cb-469f-a165-70867728950e', projectId: '0f8fad5b-d9cb-469f-a165-70867728950e' });
-  named.element('loadWarehouse').click();
-  assert.equal(named.element('guestReplaceDialog').open, false, 'a named project keeps its behaviour');
-  assert.deepEqual(named.drawn, ['warehouse']);
-  console.log('PASS an example never replaces the visitor\'s own design unasked, and the save line names what it saves');
+  // What came back from the device comes back whole, under its own name.
+  assert.deepEqual(JSON.parse(JSON.stringify(g.restored)), [[{ model: OWN() }, { saved: true }]]);
+  const noted = await guest({ recovery: { ok: true, project: { model: VILLA(), notes: [{ text: 'وسّع هذه الغرفة' }] } } });
+  assert.equal(noted.restored.length, 1, 'an example with his note on it is put back, not today\'s sample');
+  const kept = await guest({ recovery: { ok: true, project: { model: VILLA() } } });
+  assert.equal(kept.restored.length, 0, 'an example saved untouched is not his project');
+
+  // What the save says, said in the bar (trust/wiring.js sends these).
+  g.send('acs:design-kept', { count: 1 });
+  assert.match(g.element('guestFeedback').textContent, /حفظنا تصميمك السابق.*مشاريعي على هذا الجهاز/);
+  g.send('acs:design-behind');
+  assert.match(g.element('guestFeedback').textContent, /تصميمك محفوظ كما هو/);
+  g.element('guestDraftChanged').hidden = true;
+  g.send('acs:draft-changed', { here: true });
+  assert.equal(g.element('guestDraftChanged').hidden, false, 'the two ways on are shown');
+  assert.match(g.element('guestFeedback').textContent, /نافذة أخرى.*فلم نحفظ فوقه.*لم يُحفظ بعد/);
+  g.send('acs:draft-changed', { here: false });
+  assert.doesNotMatch(g.element('guestFeedback').textContent, /لم يُحفظ بعد/);
+  console.log('PASS an example is looked at, never saved over the visitor\'s own design, and the save line names what it saves');
 })().catch(error => { console.error(error); process.exitCode = 1; });
