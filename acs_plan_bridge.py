@@ -1227,10 +1227,11 @@ def _bound_chat_edit_context(workspace, notes: list[dict], expected_head: str):
     return before, parsed_notes
 
 
-def _state_new_openings_and_cores(before, candidate, locked):
+def _state_new_openings_and_cores(before, candidate, locked, held=()):
     """What a chat reply leaves out of what it adds, completed when it is admitted: the stated
     height of a new door or window (said in meta.assumptions), and the hidden id that ties a
-    new stair or lift to itself on the other storeys. A locked room stays as it was."""
+    new stair or lift to itself on the other storeys. A locked room stays as it was, and so does
+    the record of a stair or lift that holds a locked door (``held``)."""
     from acs_agent_designer import fill_opening_defaults
     from acs_core_align import tie_cores
     had = {(template, room.get('id'), str(opening.get('id')))
@@ -1241,7 +1242,7 @@ def _state_new_openings_and_cores(before, candidate, locked):
                           opening.get('height', opening.get('h')) is None
                           and (template, room.get('id')) not in locked
                           and (template, room.get('id'), str(opening.get('id'))) not in had)
-    tie_cores(candidate, skip=locked)
+    tie_cores(candidate, skip={*locked, *held})
 
 
 def _state_new_seating_defaults(before, candidate):
@@ -1392,7 +1393,9 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
         said, brief=before.brief, requirements=json.loads(before.requirements_json), locked=before.locked_rooms)
     reject_unchanged_chat_candidate(before.model, detached_candidate, outcome, said)
     _state_new_seating_defaults(before.model, detached_candidate)
-    _state_new_openings_and_cores(before.model, detached_candidate, {tuple(r) for r in before.locked_rooms})
+    manifest = getattr(before, 'semantic_lock_manifest', None) or {}
+    _state_new_openings_and_cores(before.model, detached_candidate, {tuple(r) for r in before.locked_rooms}, {
+        (lock['selector'].get('template'), lock['selector'].get('room_id')) for lock in manifest.get('locks') or []})
     reason = (outcome or {}).get('reason') or _new_assumptions(before.model, detached_candidate)
     # A resize that took rooms past the building line or outside the building
     # (FV-2, FA-2): cut back and offered for the owner's yes («مقاس مقترح»), or
