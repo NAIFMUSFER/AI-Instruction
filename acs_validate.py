@@ -580,8 +580,10 @@ def review_building(b):
                 for o in (r.get(kind) or []):
                     e = o.get("edge")
                     if e not in ("N", "S", "E", "W"):
-                        issues.append("[%s/%s] حافّة غير صالحة للفتحة: %s — استخدم N أو S أو E أو W."
-                                      % (tmpl, rid, e))
+                        # The customer reads this; the letters are in what each design service is sent.
+                        issues.append("[%s/%s] %s أحد جدران الغرفة الأربعة: الشمالي أو الجنوبي أو الشرقي أو الغربي."
+                                      % (tmpl, rid, "باب لم يُحدَّد جداره. اختر له" if kind == "doors"
+                                         else "نافذة لم يُحدَّد جدارها. اختر لها"))
                         continue
                     opening = _opening_plan(o)
                     if opening is None:

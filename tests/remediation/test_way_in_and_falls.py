@@ -430,7 +430,10 @@ class AnEntranceOnEachStreet(unittest.TestCase):
 
     def test_the_customers_words_or_the_storeys_own_name_settle_it(self):
         for brief in ('فيلا دورين على أرض منحدرة', 'فيلا، الأرض فيها ميول', 'بيت له شارع علوي وشارع سفلي',
-                      'فيلا دورين. الدور الأول على مستوى الشارع الخلفي', 'فيلا على أرض مائلة'):
+                      'فيلا دورين. الدور الأول على مستوى الشارع الخلفي', 'فيلا على أرض مائلة', 'فيلا على أرض شديدة الانحدار',
+                      'فيلا والأرض بها فرق مناسيب 3 م', 'فيلا على أرض ذات مناسيب', 'فيلا، الأرض فيها ميلان', 'أرضي ميلان',
+                      'فيلا على شارعين الأمامي أعلى من الخلفي', 'فيلا على شارعين، الخلفي أعلى من الأمامي بدور',
+                      'الأرض على شارعين بينهما فرق دور كامل', 'أرض على شارعين مختلفين في الارتفاع'):
             with self.subTest(brief=brief):
                 model = two_entrances()
                 report = review(model, brief=brief)
@@ -449,7 +452,11 @@ class AnEntranceOnEachStreet(unittest.TestCase):
 
     def test_other_words_do_not(self):
         for brief in ('مخطط', 'فيلا على أرض مستوية غير منحدرة', 'فيلا بدون شارع علوي', 'فيلا بسقف منحدر', 'فيلا على شارعين',
-                      'فيلا، غرف النوم في الدور الأول على الشارع', 'فيلا، ليس الدور الأول على الشارع', 'منحدر لذوي الإعاقة'):
+                      'فيلا، غرف النوم في الدور الأول على الشارع', 'فيلا، ليس الدور الأول على الشارع', 'منحدر لذوي الإعاقة',
+                      'فيلا دورين بدون أرض منحدرة', 'فيلا، الأرض مستوية وليست منحدرة', 'فيلا، الأرض ما فيها ميلان',
+                      'فيلا على شارعين مختلفين في العرض', 'فيلا على شارعين بينهما 30 متر', 'فيلا على شارعين، الأمامي أعرض من الخلفي',
+                      'فيلا، سور الشارع الخلفي أعلى من الجانبي', 'فيلا، في الموقع منحدر لذوي الإعاقة',
+                      'فيلا بدون فرق منسوب بين الشارعين', 'فيلا، الدور الأرضي ميول أرضياته للصرف'):
             with self.subTest(brief=brief):
                 self.assertIn(FALL, codes(review(two_entrances(), brief=brief)))
 
@@ -1128,11 +1135,25 @@ class SidesOntoAFall(unittest.TestCase):
             with self.subTest(room=rid):
                 note, = self.told(opened(rid, side))
                 self.assertEqual(note['room_ref'], ['upper', rid])
-                for words in (name, metres, 'الدور الأول', 'على الفراغ', 'جدار أو نافذة', 'حاجزًا'):
+                for words in (name, metres, 'الدور الأول', 'على الفراغ', 'أغلقه بجدار، ولو بنافذة فيه', 'حاجزًا'):
                     self.assertIn(words, note['message'])
         self.assertTrue(review(opened('land', 'N'))['can_approve'])
         for sound in (house(), flats(), opened('hall', 'N', 'ground')):
             self.assertEqual(self.told(sound), [])
+
+    def test_what_the_note_offers_clears_it(self):
+        """A window alone leaves the side open, so it is offered in a wall; a rail is one by any of its names."""
+        glazed = opened('land', 'N')
+        own = rooms(glazed, 'upper')['land']
+        own['windows'] = [window('N', 1.5, 1.2)]
+        self.assertEqual(len(self.told(glazed)), 1)
+        own['walls'] = [*own['walls'], 'N']
+        self.assertEqual(self.told(glazed), [])
+        for kind, name in (('guardrail', None), ('parapet', None), ('custom', 'دربزين زجاج'), ('fence', 'سياج')):
+            with self.subTest(kind=kind):
+                railed = opened('land', 'N')
+                rooms(railed, 'upper')['land']['objects'] = [{'id': 'r', 'kind': kind, 'name': name, 'x': 1.5, 'z': .2, 'w': 2.8, 'd': .06, 'h': 1.1}]
+                self.assertEqual(self.told(railed), [])
 
     def test_a_floor_a_terrace_or_a_rail_behind_it_is_no_fall(self):
         self.assertEqual(self.told(opened('bed1', 'E')), [], 'the landing')

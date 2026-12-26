@@ -1673,7 +1673,7 @@ def street_door_notes(building, brief=None):
     return out[:16]
 
 
-_RAIL = re.compile('railing|barrier|balustrade|درابزين|حاجز', re.I)
+_RAIL = re.compile('railing|guard[ _-]?rail|barrier|balustrade|parapet|درابزين|دربزين|حاجز|سياج', re.I)
 
 
 def _railed(room, side, line):
@@ -1755,7 +1755,7 @@ def open_edge_notes(building, brief=None):
                         found.setdefault(key, (room, []))[1].append(index)
     return [{'code': 'PLOT_UPPER_OPEN_EDGE', 'room_ref': [template, rid], 'severity': 'advisory',
              'message': _label(template, room) + 'الجانب ' + EDGE_AR[side] + ' مفتوح بطول ' + _fmt(run) + ' م على '
-             + ('الفراغ: لا جدار عليه، ولا أرضية خلفه في هذا الدور ولا سطح تحته. أغلقه بجدار أو نافذة، أو ضع عليه حاجزًا يمنع السقوط.'
+             + ('الفراغ: لا جدار عليه، ولا أرضية خلفه في هذا الدور ولا سطح تحته. أغلقه بجدار، ولو بنافذة فيه، أو ضع عليه حاجزًا يمنع السقوط.'
                 if hall is None else '«' + hall + '» بلا حاجز، ولا أرضية خلفه في هذا الدور. ضع على حافته حاجزًا يمنع السقوط.')
              + _where(indices, building)}
             for (template, rid, side, run, hall), (room, indices) in found.items()][:16]
