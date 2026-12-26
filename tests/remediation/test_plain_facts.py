@@ -375,7 +375,8 @@ class StoreyNames(unittest.TestCase):
         self.assertEqual(self.said(FB.home()), {-1: "القبو", 0: "الدور الأرضي", 1: "الدور الأول"})
 
     def test_a_storey_named_by_its_number_in_other_letters_or_like_another_is_said_by_its_number(self):
-        for names in (("B1", "GF", "L1"), ("القبو 1", "الأرضي", "دور 1"), (None, None, None), ("الدور المتكرر",) * 3, ("مخطط القبو", " ", 7)):
+        for names in (("B1", "GF", "L1"), ("القبو 1", "الأرضي", "دور 1"), (None, None, None), ("الدور المتكرر",) * 3, ("مخطط القبو", " ", 7),
+                      ("دور", "الدور", "طابق"), ("القبو", "الطابق", "مخطط الدور")):
             model = FB.home()
             for level, name in zip(sorted(model["levels"], key=lambda l: l["index"]), names):
                 level["name"] = name
@@ -410,7 +411,8 @@ class StoreyNames(unittest.TestCase):
     def test_the_page_names_a_designs_storeys_as_the_sheets_do(self):
         listed = [make()["levels"] for make in FB.KINDS.values()]
         listed += [[{"index": i, "name": n} for i, n in enumerate(names)] for names in
-                   (("مخطط الملحق", "دور 1", "B1"), ("متكرر", "متكرر", "الروف"), ("الأرضي", "الأول", " الدور  الثاني "), (None, 4, ""))]
+                   (("مخطط الملحق", "دور 1", "B1"), ("متكرر", "متكرر", "الروف"), ("الأرضي", "الأول", " الدور  الثاني "), (None, 4, ""),
+                    ("الدور", "طابق", "الطابق"), ("الدور الأول", "دور", "الطابق الثاني"))]
         script = ("import {storeyTitle} from './public/app/core/plan-labels.mjs';import fs from 'node:fs';"
                   "process.stdout.write(JSON.stringify(JSON.parse(fs.readFileSync(0,'utf8')).map(list=>list.map(l=>storeyTitle(l,list)))));")
         page = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps(listed), capture_output=True,

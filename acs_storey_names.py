@@ -63,19 +63,44 @@ def _written(level):
 
 def own_name(level, levels=()):
     """The Arabic name the design itself gives a storey, or None: one that only counts it
-    («الأول»، «دور 1»), one that another of ``levels`` carries too («الدور المتكرر»), and a
-    name in other letters are no name of its own."""
+    («الأول»، «دور 1»), the word for a storey alone («الدور»), one that another of ``levels``
+    carries too («الدور المتكرر»), and a name in other letters are no name of its own."""
     name = _written(level)
     if not any('\u0621' <= ch <= '\u064a' for ch in name):
         return None
     words = name.split()
     if words[0] in ('دور', 'الدور', 'قبو', 'القبو') and len(words) == 2 and words[1].lstrip('-').isdigit():
         return None
+    if name in ('دور', 'الدور', 'طابق', 'الطابق'):
+        return None
     if type(level.get('index')) is int and floor_name(level['index']) in (name, 'الدور ' + name):
         return None
     if sum(1 for l in levels if isinstance(l, dict) and l.get('kind') != 'roof' and _written(l) == name) > 1:
         return None
     return name
+
+
+def _counted_anew(name, was, now):
+    if name == floor_name(was):
+        return floor_name(now)
+    folded = name.translate(_LETTERS)          # letter for letter, so the places are those of ``name``
+    said = re.match(r'(?:(?:ال)?(?:دور|طابق|قبو)\s+)?', folded).end()
+    for n in range(99, 0, -1):                 # «الثاني عشر» before «الثاني»
+        for form in (ordinal, lambda n: ordinal(n)[2:], str if said else ordinal):
+            word, count = form(n), n + abs(now) - abs(was)
+            if re.match(re.escape(word.translate(_LETTERS)) + r'(?!\w|\s+و)', folded[said:]):
+                return name[:said] + form(count) + name[said + len(word):] if 1 <= count <= 99 else name
+    return name
+
+
+def recount(storeys):
+    """The storeys' written names after some were added or removed. ``storeys``: [(name, its number before or
+    None when it is new, its number now or None when it is gone)]. A name that counts the storey counts it
+    anew («الدور الثاني»، «الثاني»، «دور ثاني»، «الطابق الثاني (إداري)»، «دور 2»), and any other is the design's own
+    and stays. A mezzanine is not counted: «الدور الأول» over a new one is still «الدور الأول»."""
+    def floor(number, side):
+        return number - sum(1 for s in storeys if s[side] is not None and 0 < s[side] < number and _MEZZANINE.search(s[0].translate(_LETTERS)))
+    return [name if None in (was, now) or was == now else _counted_anew(name, floor(was, 1), floor(now, 2)) for name, was, now in storeys]
 
 
 def storey_name(level, levels=()):
@@ -102,6 +127,7 @@ BASEMENT_WORDS = re.compile(r'(?<![ء-ي])[وف]?[بلك]?(?:ال|لل)?قبو(?
                             r'|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض')
 _GROUND_WORDS = re.compile(r'(?:^|[\s_(-])(?:ال)?ارضي|ground')
 _OVER = re.compile(r'(?:^|[\s_(-])(?:فوق|اعلي|مع|over|above|with)\b')          # «الدور الأول فوق القبو» is no basement
+_MEZZANINE = re.compile(r'ميزان|mezzanine', re.I)
 _LETTERS = {ord(a): b for a, b in (('أ', 'ا'), ('إ', 'ا'), ('آ', 'ا'), ('ٱ', 'ا'), ('ة', 'ه'), ('ى', 'ي'))}
 
 

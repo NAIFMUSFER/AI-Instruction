@@ -17,6 +17,7 @@ from unittest import mock
 import acs_core_align as CA
 import acs_self_heal as SH
 from acs_plan_bridge import existing_geometry_verifier
+from acs_stairs import with_default_stairs
 from review_plans import codes, door, flats, house, messages, review, room, rooms, window, with_basement
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -331,6 +332,43 @@ class OnePlace(unittest.TestCase):
                 for low, high in zip(stairs['ground'], stairs['upper']):
                     self.assertEqual(low['core_id'], high['core_id'])
                 self.assertEqual(len({r['core_id'] for r in stairs['ground']}), len(stairs['ground']))
+                if model is not two:                    # the U stair ACS draws, and one saved before the storeys differed
+                    drawn, made, _ = with_default_stairs(before)
+                    self.assertEqual(made['generated_connections'], 1, made['unsupported'])
+                    self.assertTrue(review(drawn)['can_approve'], messages(review(drawn)))
+                    saved, _, _ = with_default_stairs(ids('s1', 's1'))
+                    for level, template in zip(saved['levels'], ('ground', 'upper')):
+                        rid = 'stair_' + template[0]
+                        rooms(saved, level['template'])[rid].update({k: rooms(before, template)[rid].get(k) for k in ('rect', 'core_id')})
+                    rooms(saved, saved['levels'][1]['template'])['land']['rect'] = rooms(before, 'upper')['land']['rect']
+                    self.assertTrue(review(saved)['can_approve'], messages(review(saved)))
+
+    def test_a_stair_known_only_by_its_name_is_one_stair_for_every_check(self):
+        """The core check read «الدرج» as the stair and the exits and ways in said the storey had none:
+        a designer's plan, a file read and an edit write its use, once, as an assumption."""
+        from acs_agent_designer import normalise_building
+        for use in ('درج', 'الدرج', 'سلم', 'other', '', None):
+            with self.subTest(use=use):
+                model = house()
+                for template in ('ground', 'upper'):
+                    stair = rooms(model, template)['stair_' + template[0]]
+                    stair.update(id='r_' + template, name='الدرج', role=use)
+                    stair.pop('core_id', None)
+                self.assertFalse(review(model)['can_approve'])          # as it came, two answers in one review
+                read = normalise_building(copy.deepcopy(model))
+                self.assertEqual([rooms(read, t)['r_' + t]['role'] for t in ('ground', 'upper')], ['stairs'] * 2)
+                self.assertTrue(review(read)['can_approve'], messages(review(read)))
+                told = [n for n in read['meta']['assumptions'] if '«الدرج»' in n]
+                self.assertEqual(len(told), 1, read['meta']['assumptions'])
+                self.assertIn('في الدور الأرضي والدور الأول غرفة درج', told[0])
+                again = CA.name_cores(copy.deepcopy(read))
+                self.assertEqual(again, read)
+                kept = CA.name_cores(copy.deepcopy(model), skip={('upper', 'r_upper')})     # a locked room
+                self.assertEqual(rooms(kept, 'upper')['r_upper'], rooms(model, 'upper')['r_upper'])
+        beside = house()
+        for name in ('بهو الدرج', 'مخزن الدرج', 'بسطة الدرج', 'غرفة سلمان'):
+            rooms(beside, 'ground')['living'].update(name=name, role='other')
+            self.assertEqual(CA.name_cores(copy.deepcopy(beside)), beside, name)
 
     def test_a_stair_mostly_over_the_one_below_is_told_as_off_its_place(self):
         """Not «there is no stair»: with two hidden ids the customer was told to draw one, over the one he drew."""
@@ -369,14 +407,13 @@ class OnePlace(unittest.TestCase):
             arch = acs_arch.compile_architecture(model, 'bld_0')
             voids = [v for v in arch['voids'] if v['footprint_source'] == 'lift_room']
             self.assertEqual((len(voids), len(CA.mismatches(model))), (opened, 1 - opened), by)
-        page = (ROOT / 'public/app/core/disciplines.js').read_text(encoding='utf-8')
-        found = re.search(r'Math\.abs\(v-low\[j\]\)<=([0-9.]+)\+1e-9', page)
-        self.assertEqual(float(found.group(1)), CA.PLACE_TOL_M)
+        page = (ROOT / 'public/app/core/stairs.mjs').read_text(encoding='utf-8')
+        self.assertEqual(float(re.search(r'const PLACE_TOL_M=([0-9.]+);', page).group(1)), CA.PLACE_TOL_M)
+        self.assertIn('samePlace(rc,low)', (ROOT / 'public/app/core/disciplines.js').read_text(encoding='utf-8'))
 
     def test_no_module_keeps_a_rule_of_its_own_for_one_core_on_two_storeys(self):
-        # acs_stairs checks the U stairs ACS writes itself, whose rooms must be equal to the last digit.
         self.assertEqual({p.name for p in ROOT.glob('acs_*.py') if re.search(
-            r'def _?same_core|core_id[\'"]\)\s*==\s*\w+\.get\([\'"]core_id|core_id[\'"]\) or tuple\(', p.read_text(encoding='utf-8'))}, {'acs_stairs.py'})
+            r'def _?same_core|core_id[\'"]\)\s*==\s*\w+\.get\([\'"]core_id|core_id[\'"]\) or tuple\(', p.read_text(encoding='utf-8'))}, set())
         for name in ('acs_plan_drafting', 'acs_report_facts', 'acs_residential_generation', 'acs_designer_draw'):
             self.assertRegex((ROOT / (name + '.py')).read_text(encoding='utf-8'), r'from acs_core_align import [^\n]*\bjoined\b', name)
 

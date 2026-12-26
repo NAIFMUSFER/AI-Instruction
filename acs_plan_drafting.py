@@ -40,6 +40,7 @@ from acs_geometry_contract import (INDOOR_COURT_ROLES, INDUSTRIAL_TYPES, OPEN_AI
                                    open_passage, outer_area, parapet_spans, plan_north_deg, rooms_above, stair_room,
                                    wall_edges)
 from acs_plan_review import PlanError
+from acs_residential_access import one_doorway, with_doors_drawn
 from warehouse_planning import DOCK_PITCH
 
 SCHEMA = "acs.plan-drafting/1.0"
@@ -1161,25 +1162,6 @@ def _object_stair(room: dict, obj: dict, k: int) -> dict | None:
     return item
 
 
-def with_doors_drawn(model: dict, rooms: list) -> list:
-    """The storey's rooms for the stairs: a stair room carries the doors written in the
-    rooms beside it as well (acs_residential_access.as_drawn, the one reading of a door).
-    A stair starts at its door, so one whose door is written in the hall was drawn
-    turned the wrong way, and the storeys no longer matched. The other rooms are the
-    ones given, and the plan is not changed."""
-    if not any(stair_room(r) for r in rooms if isinstance(r, dict)):
-        return rooms
-    from acs_residential_access import as_drawn
-    try:
-        whole = as_drawn({"meta": model.get("meta"), "levels": [{"index": 0, "template": "one"}],
-                          "floors": {"one": {"rooms": rooms}}})["floors"]["one"]["rooms"]
-    except Exception:            # a plan the checks refuse is still drawn from what it states
-        return rooms
-    return [dict(room, doors=twin["doors"]) if isinstance(room, dict) and isinstance(twin.get("doors"), list)
-            and stair_room(room) else room
-            for room, twin in zip(rooms, whole)]
-
-
 def _more_stairs(model: dict, level: dict, rooms: list, generic: list, clear_of,
                  drawn: list | None = None) -> tuple[list, list]:
     """Plain stair objects of this level, then every stair room without a stair
@@ -1271,7 +1253,7 @@ def drawn_room_stairs(model: dict) -> list:
     room whose flights left no floor landing, and whose door opened onto the
     treads, reviewed as PASS). Roof levels are left out: a roof deck's stair head
     is the storey below's stair."""
-    out = []
+    model, out = one_doorway(model), []              # the doors level_drafting draws
     t = float(model["wall_t"]) if _num(model.get("wall_t")) and model["wall_t"] > 0 else 0.15
     half = t / 2
     from acs_geometry_contract import level_elevation, room_floor_offset
@@ -1576,6 +1558,7 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
     level = next((v for v in model["levels"] if v.get("index") == level_index), None)
     if level is None:
         raise PlanError("LEVEL_NOT_FOUND", "Requested level is absent")
+    model = one_doorway(model, level["template"])       # a door stated by both its rooms is one door
     rooms = [r for r in model["floors"][level["template"]]["rooms"] if isinstance(r, dict)]
     t = float(model["wall_t"]) if _num(model.get("wall_t")) and model["wall_t"] > 0 else 0.15
     half = t / 2

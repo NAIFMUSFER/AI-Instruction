@@ -322,7 +322,8 @@ def plan_openings(model):
     import acs_room_shape as RS
     def finite(v):
         return type(v) in (int, float) and math.isfinite(v)
-    openings = []
+    from acs_residential_access import one_doorway
+    model, openings = one_doorway(model), []
     for level in model["levels"]:
         rooms = [r for r in model["floors"][level["template"]]["rooms"] if isinstance(r, dict)]
         for room in rooms:

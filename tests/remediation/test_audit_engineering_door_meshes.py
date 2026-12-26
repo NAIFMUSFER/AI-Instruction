@@ -79,7 +79,7 @@ class SharedDoorMeshes(unittest.TestCase):
         rooms(base).reverse()
         self.assertEqual(doors(render(base))[0]['extras'], leaf['extras'], 'stable primary host independent of room order')
         rooms(base).reverse()
-        for field, value in [('offset', 2.01), ('height', 2.3), ('color', '#ffffff'),
+        for field, value in [('offset', 2.6), ('height', 2.3), ('color', '#ffffff'),
                              ('swing', 'out'), ('edge', 'E'),
                              ('acs_door_pair', {'id': 'leaf', 'peer_room_id': 'unrelated'})]:
             with self.subTest(field=field):
@@ -119,8 +119,19 @@ class SharedDoorMeshes(unittest.TestCase):
         rooms(m)[1]["doors"][0]["edge"] = "N"
         self.assertEqual(len(doors(render(m))), 1)
 
+    def test_a_door_its_two_rooms_place_or_size_apart_has_one_leaf(self):
+        """Two leaves until 26 December 2026, one through the other; the review tells the two widths."""
+        for key, value, width in (("offset", 2.001, .9), ("offset", 2.05, .9), ("width", .91, .91), ("width", .7, .9)):
+            with self.subTest(key=key, value=value):
+                m = model()
+                rooms(m)[1]["doors"][0][key] = value
+                leaf, = doors(render(m))
+                self.assertEqual({s["opening_id"] for s in leaf["extras"]["acs_opening_sources"]}, {"left-door", "right-door"})
+                (hinge, latch), = [(l["hinge"], l["closed"]) for l in leaf["extras"]["acs_door"]["leaves"]]
+                self.assertAlmostEqual(abs(hinge[1] - latch[1]), width, 3)
+
     def test_different_geometry_and_semantics_are_preserved(self):
-        for key, value in (("offset", 2.001), ("width", .91), ("height", 2.2),
+        for key, value in (("offset", 2.6), ("height", 2.2),
                            ("material", "glass"), ("material", "steel"),
                            ("color", "#ff0000"), ("swing", "outward"),
                            ("hinge", "right")):

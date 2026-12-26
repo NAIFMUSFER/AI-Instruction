@@ -1051,14 +1051,15 @@ def _column_lines(span, side=PILOTIS_COLUMN_M, most=PILOTIS_SPAN_M):
 def with_pilotis_columns(building):
     """``building`` with concept columns (room objects, kind column) in each wall-less
     parking hall of the street storey that a storey stands over, and the assumption stated.
-    A hall that already has columns keeps them. Deterministic; no provider call."""
+    A hall that already has columns keeps them; two halls side by side share the line between
+    them. Deterministic; no provider call."""
     levels = _from_street(building)
     if len(levels) < 2:
         return building
     ground, upper = levels[0]['template'], levels[1]['template']
     above = [r['rect'] for r in _rooms(building, upper)]
     height = building.get('floor_height') if _num(building.get('floor_height')) else 3.2
-    added = 0
+    added, columned = 0, []
     for room in _rooms(building, ground):
         if str(room.get('role') or '').lower() not in ('parking', 'carport', 'garage') or room.get('walls') not in ('none', []):
             continue
@@ -1069,6 +1070,9 @@ def with_pilotis_columns(building):
         for cz in _column_lines(d):
             for cx in _column_lines(w):
                 gx, gz = x + cx, z + cz
+                reach = PILOTIS_COLUMN_M / 2 + EPS
+                if any(h[0] - reach <= gx <= h[0] + h[2] + reach and h[1] - reach <= gz <= h[1] + h[3] + reach for h in columned):
+                    continue
                 if any(a[0] - EPS <= gx <= a[0] + a[2] + EPS and a[1] - EPS <= gz <= a[1] + a[3] + EPS for a in above):
                     columns.append({'id': '%s_column_%d' % (room.get('id'), len(columns) + 1), 'kind': 'column',
                                     'name': 'عمود', 'x': cx, 'z': cz, 'w': PILOTIS_COLUMN_M, 'd': PILOTIS_COLUMN_M,
@@ -1076,6 +1080,7 @@ def with_pilotis_columns(building):
         if columns:
             room['objects'] = [o for o in room.get('objects') or [] if isinstance(o, dict)] + columns
             added += len(columns)
+            columned.append(room['rect'])
     if added:
         meta = building.setdefault('meta', {})
         if isinstance(meta, dict):

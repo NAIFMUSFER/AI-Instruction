@@ -1492,6 +1492,8 @@ def candidate(brief, requirements, option, max_provider_calls, plan_source):
         from acs_storey_names import number_from_street
         number_from_street(building)        # one drawing of the whole building may count from its basement up
         building.setdefault("meta", {}).pop("north_read", None)
+        from acs_core_align import name_cores
+        name_cores(building)       # a stair or lift known only by its name is one for every check
         if plan_source.get("north") == "arrow" and north_read in ("up", "down", "left", "right", "unknown"):
             building["meta"]["north_read"] = north_read   # the model's reading of the arrow, disclosed
         from acs_opening_identity import stabilise_opening_ids

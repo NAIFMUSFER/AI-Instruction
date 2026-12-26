@@ -5,7 +5,7 @@ import math
 import re
 from acs_geometry_contract import lift_room, stair_room
 from acs_plan_review import PlanError, canonical, _structure, _geometry, _program
-from acs_core_align import CORE_AR, core_kind, same_place
+from acs_core_align import CORE_AR, core_kind, cores, joined, same_place, seat_cores, tie_cores
 from acs_residential_access import min_area, min_width
 from acs_villa_program import BEDROOM_MAX_M2, MASTER_BEDROOM_MAX_M2
 import acs_api_errors as E
@@ -294,23 +294,18 @@ def check_rooms(building):
             if role in {'flat','apartment','unit','residential_unit','شقة','شقه'} or (not role and str(room.get('id','')).startswith(('flat_','apartment_'))):
                 raise PlanError('RESIDENTIAL_SHELL_ONLY', 'الشقة تحتاج غرفًا داخلية منفصلة.')
     if len(building.get('levels', [])) > 1:
-        stacks=[]
-        has_elevator = any(core_kind(r) == 'lift' for f in floors.values() for r in f.get('rooms',[]))
-        for level in building['levels']:
-            cores=[r for r in floors.get(level['template'],{}).get('rooms',[]) if core_kind(r) == 'stairs']
-            if not cores:
-                raise PlanError('RESIDENTIAL_CORE_MISSING','أكمل الدرج في جميع الأدوار.')
-            elevators=[r for r in floors.get(level['template'],{}).get('rooms',[]) if core_kind(r) == 'lift']
-            if has_elevator and not elevators:
-                raise PlanError('RESIDENTIAL_CORE_MISSING','أكمل نواة المصعد في جميع الأدوار.')
-            cores += elevators
-            stacks.append({r.get('core_id') or r['id']:r['rect'] for r in cores})
+        # Which rooms are one stair is acs_core_align's answer, as in the review: one written id was
+        # asked here, so a stair over the stair below with another hidden id bought a paid request.
+        rows=[r for r in cores(building) if r['kind'] != 'shaft']
+        stacks=[{(r['kind'],r['core']):r['room']['rect'] for r in rows if r['template'] == level['template']}
+                for level in building['levels']]
+        for kind, message in (('stairs','أكمل الدرج في جميع الأدوار.'),('lift','أكمل نواة المصعد في جميع الأدوار.')):
+            has=[any(key[0] == kind for key in stack) for stack in stacks]
+            if not all(has) and (kind == 'stairs' or any(has)):
+                raise PlanError('RESIDENTIAL_CORE_MISSING',message)
         if any(s.keys() != stacks[0].keys() or not all(same_place(s[k], stacks[0][k]) for k in s) for s in stacks[1:]):
             raise PlanError('RESIDENTIAL_CORE_MISSING','يجب أن تتطابق مواضع الدرج بين الأدوار.')
-        for floor in floors.values():
-            for room in floor.get('rooms',[]):
-                if core_kind(room) in ('stairs', 'lift'):
-                    room.setdefault('core_id',room['id'])
+        tie_cores(building)
 
 _OVERLAP_EPS = 0.0001
 
@@ -388,21 +383,30 @@ def _core_rooms(building, template):
 
 def _core_report(building):
     """Data for a core finding: the ground core rectangles and every storey
-    whose core differs from them. A misaligned core is copied, never guessed."""
+    whose core differs from them. A misaligned core is copied, never guessed.
+    Its ``message`` and ``room_ref`` say the first of them to the customer."""
     templates = _storey_templates(building)
     if len(templates) < 2:
         return {}
+    known = {id(r['room']): (r['kind'], r['core']) for r in cores(building)}
+    named = lambda room: known.get(id(room)) or (core_kind(room), room.get('core_id') or room.get('id'))
     ground = {}
     for room in _core_rooms(building, templates[0]):
-        ground.setdefault(room.get('core_id') or room.get('id'), room)
+        ground.setdefault(named(room), room)
     report = {'ground_template': templates[0],
-              'ground_cores': [{'core_id': key, 'role': room['role'], 'rect': room.get('rect')}
+              'ground_cores': [{'core_id': key[1], 'role': room['role'], 'rect': room.get('rect')}
                                for key, room in ground.items()],
               'misaligned': [], 'missing': []}
+    from acs_storey_names import floors_text
+    storey = lambda t: floors_text(sorted(l['index'] for l in building['levels'] if l.get('template') == t), building)
+    def tell(template, room, words):
+        if 'message' not in report:
+            report.update(room_ref=[template, str(room.get('id'))], message=words)
+    called = lambda room: '«' + (str(room.get('name') or '').strip()[:60] or CORE_AR[core_kind(room)]) + '»'
     for template in templates[1:]:
         present = set()
         for room in _core_rooms(building, template):
-            key = room.get('core_id') or room.get('id')
+            key = named(room)
             present.add(key)
             target = ground.get(key)
             if target is None:
@@ -410,14 +414,20 @@ def _core_report(building):
                 target = same[0] if len(same) == 1 else None
             if key not in ground or target is None or not _numeric_rect(room.get('rect')) or not (
                     _numeric_rect(target.get('rect')) and same_place(room['rect'], target['rect'])):
+                tell(template, room, 'ليس فوق %s في %s. انقله من محرر الغرف ليقع فوقه تمامًا.' % (called(target), storey(templates[0]))
+                     if target is not None else 'لا يقابله شيء في %s. احذفه من هذا الدور أو ارسمه في موضعه نفسه في كل الأدوار.'
+                     % storey(templates[0]))
                 report['misaligned'].append({
-                    'template': template, 'room_id': room.get('id'), 'core_id': key,
+                    'template': template, 'room_id': room.get('id'), 'core_id': key[1],
                     'rect': room.get('rect'), 'copy_rect': target.get('rect') if target else None,
                     'copy_core_id': (target.get('core_id') or target.get('id')) if target else None})
         for key in ground:
             if key not in present:
-                report['missing'].append({'template': template, 'core_id': key,
+                tell(templates[0], ground[key], 'لا يظهر في %s. ارسمه هناك في موضعه نفسه.' % storey(template))
+                report['missing'].append({'template': template, 'core_id': key[1],
                                           'copy_rect': ground[key].get('rect')})
+    if 'message' not in report:
+        report['message'] = 'لا يصل درج بين أدوار المبنى. ارسم درجًا في الموضع نفسه في كل دور.'
     return report
 
 
@@ -1141,11 +1151,10 @@ def _snap_stairs(building):
     if any(len(rooms) != 1 for rooms in stairs):
         return None, 'not applied: every storey needs exactly one stairs room'
     stairs = [rooms[0] for rooms in stairs]
-    core_id = stairs[0].get('core_id')
-    if not isinstance(core_id, str) or not core_id.strip() or any(r.get('core_id') != core_id for r in stairs):
-        return None, 'not applied: the stairs rooms do not share one core_id'
     if not all(_numeric_rect(r.get('rect')) for r in stairs):
         return None, 'not applied: a stairs rectangle is not numeric'
+    if len(joined(building, templates[0], stairs[0])) != len(templates):
+        return None, 'not applied: the stairs rooms do not share one core_id'
     target = stairs[0]['rect']
     if any(abs(r['rect'][2] - target[2]) > 1e-9 or abs(r['rect'][3] - target[3]) > 1e-9 for r in stairs):
         return None, 'not applied: the stairs rooms differ in width or depth'
@@ -1224,19 +1233,16 @@ def _with_core_rect(building, template, rid, rect):
     """``building`` with that core room at ``rect`` on its own storey and on every storey
     whose room of the same core stands where it stood, so the core stays aligned; None
     when the new rectangle overlaps any other room of a storey it moves on."""
-    room = next(r for r in building['floors'][template]['rooms'] if isinstance(r, dict) and r.get('id') == rid)
-    before, key = list(room['rect']), room.get('core_id') or rid
     candidate = copy.deepcopy(building)
-    for name in _storey_templates(candidate):
-        rooms = [r for r in ((candidate['floors'].get(name) or {}).get('rooms') or []) if isinstance(r, dict)]
-        same = [r for r in rooms if r.get('role') == room.get('role') and (r.get('core_id') or r.get('id')) == key
-                and r.get('rect') == before]
-        if name == template:
-            same = [r for r in rooms if r.get('id') == rid]
-        for core in same:
-            if any(o is not core and _numeric_rect(o.get('rect')) and _overlaps(rect, o['rect']) for o in rooms):
-                return None
-            core['rect'] = list(rect)
+    room = next(r for r in candidate['floors'][template]['rooms'] if isinstance(r, dict) and r.get('id') == rid)
+    before = list(room['rect'])
+    for name, core in joined(candidate, template, room).items():
+        if not same_place(core['rect'], before):
+            continue
+        if any(o is not core and isinstance(o, dict) and _numeric_rect(o.get('rect')) and _overlaps(rect, o['rect'])
+               for o in candidate['floors'][name]['rooms']):
+            return None
+        core['rect'] = list(rect)
     return candidate
 
 
@@ -1514,10 +1520,12 @@ def unmet_stamp(building, unmet):
     """FB-41: a kept layout's unmet findings on the plan itself (meta.acs_layout_unmet),
     with the rooms they were measured on (acs_plan_review.layout_digest; the worker
     stamps it again once the plan is final), and an assumption that says so plainly."""
-    from acs_plan_review import layout_digest
+    from acs_plan_review import layout_digest, layout_unmet_issues
     meta = building.setdefault('meta', {})
     meta['acs_layout_unmet'] = {'findings': list(unmet or [])[:UNMET_MAX], 'layout': layout_digest(building)}
-    shown = sorted({i.get('message', '').split('،')[0][:80] for i in unmet or [] if i.get('message')})[:3]
+    # As the review says each one: the room and its storey by name, never by their ids.
+    said = [i['message'].split(' — ', 1)[1].split('،')[0].rstrip('.') for i in layout_unmet_issues(building, [])]
+    shown = [t if len(t) <= 120 else t[:120].rsplit(' ', 1)[0] + '…' for t in dict.fromkeys(said)][:3]
     meta.setdefault('assumptions', []).append(
         'حُفظ هذا المخطط مسودة غير قابلة للاعتماد: بقي فيه %s دون تصحيح تلقائي%s. '
         'المراجعة تسمّي كل ملاحظة؛ عدّلها أو اطلب توليدًا جديدًا.' % (
@@ -1607,7 +1615,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         try:
             check_rooms(value)
         except PlanError as exc:
-            issues.append({'code':exc.code, **(_core_report(value) if exc.code == 'RESIDENTIAL_CORE_MISSING' else {})})
+            issues.append({'code':exc.code, 'message':str(exc), **(_core_report(value) if exc.code == 'RESIDENTIAL_CORE_MISSING' else {})})
         # Other engineering requirements remain visible in the normal review.
         counts=[r for r in requirements if r.get('metric') in {'site_width_m','site_depth_m','building_width_m','building_depth_m','level_count','unit_count','unit_count_per_level','room_count','room_count_per_unit','room_count_by_level'}]
         # Measured as the review measures it: with plot rules the confirmed
@@ -1678,6 +1686,18 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         meta = trimmed.setdefault('meta', {})
         meta.setdefault('assumptions', []).append(note + '؛ راجع المقاسين.')
         return trimmed, after
+    def seat(value, found):
+        """A stair or lift a few centimetres off the storey below stands on its place again, for free
+        (acs_core_align.seat_cores): it is one with it, but the landing beside it was drawn to the exact
+        place, and the gap between them cut the whole storey off and bought a paid request."""
+        seated, notes = seat_cores(value)
+        if seated is value:
+            return value, found
+        after = findings(seated)
+        if added(found, after):
+            return value, found
+        seated.setdefault('meta', {}).setdefault('assumptions', []).extend(notes)
+        return seated, after
     def uncover(value, found):
         """A storey's common room drawn on a stair or lift moves to free floor, for
         free (live job 9d7f3944: the typical storey's landing on the lift's own
@@ -2008,7 +2028,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         return turned[0], after
     def settle(value, found):
         """Try the deterministic fixes; keep each only if it adds no finding."""
-        value, found = face_street(*livable(*fit(*stack(*support(*stair(*core_gap(*reach(*trim(*uncover(value, found))))))))))
+        value, found = face_street(*livable(*fit(*stack(*support(*stair(*core_gap(*reach(*trim(*uncover(*seat(value, found)))))))))))
         issues, soft = found
         core = next((i for i in issues if i.get('code') == 'RESIDENTIAL_CORE_MISSING'), None)
         if core is None or not core.get('misaligned') or dwelling_kind(value, brief, requirements) != SINGLE_DWELLING:
@@ -4118,7 +4138,11 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
         def hard(found):
             return [i for i in found if not review_only(i)]
         every=detail_issues(building,dwelling)
-        findings=hard(every)
+        # Nor does a request for openings move a room: a stair off its place, or a room over nothing,
+        # asked for every room's openings again (25 Dec 2026). The last check and the review judge it.
+        from acs_validate import position_findings
+        placed=set(position_findings(building))
+        findings=[i for i in hard(every) if i.get('message') not in placed]
         # Plot opening findings (a window on a neighbour's line, an upper
         # external door) get the same corrective call but never fail the
         # job: whatever remains is a blocking finding in the review.

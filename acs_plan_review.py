@@ -155,7 +155,7 @@ def vertical_geometry_coverage(model: dict, core_alignment: str) -> dict:
             represented = any(complete(obj) and _core_kind(obj) == kind for obj in objects_of(room))
             if kind=='STAIR' and connections:
                 represented=represented or any(c['target_level_index']==level.get('index') and
-                    c['target_room_id']==room.get('id') and c['core_id']==room.get('core_id') for c in connections)
+                    c['target_room_id']==room.get('id') for c in connections)
             if not represented:
                 # عنصر في غرفة أخرى لا يثبت ارتباطه بهذه النواة ولا يثبت غيابه.
                 if any(complete(obj) and _core_kind(obj) == kind for obj in floor_objects):
@@ -1560,7 +1560,10 @@ class PlanWorkspace:
             if typed is not None:
                 typed["blocking"] = [{k: v for k, v in i.items() if k != "ruled_out"} for i in typed["blocking"]
                                      if not i.get("ruled_out") or i["ruled_out"] not in ruled_blocked]
-                typed["advisory"] = [{k: v for k, v in i.items() if k != "ruled_out"} for i in typed["advisory"]]
+                # A living room smaller than its flat's largest bedroom is told once, not again as smaller than the master.
+                told = [n.get("room_ref") for n in apartment_notes if n.get("code") == "APT_LIVING_SMALLER_THAN_BEDROOM"]
+                typed["advisory"] = [{k: v for k, v in i.items() if k != "ruled_out"} for i in typed["advisory"]
+                                     if i.get("code") != "LIVING_SMALLER_THAN_MASTER" or i.get("room_ref") not in told]
             if typed is not None and typed["packs"]:
                 issues.extend(typed["blocking"])
                 type_notes, type_shadow = typed["advisory"], typed["shadow"]

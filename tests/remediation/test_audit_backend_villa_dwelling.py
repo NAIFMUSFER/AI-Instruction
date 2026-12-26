@@ -239,6 +239,40 @@ class DeterministicStairAlignment(unittest.TestCase):
                 core = next(f for f in context['findings'] if f['code'] == 'RESIDENTIAL_CORE_MISSING')
                 self.assertIn(reason, core['deterministic_alignment'])
 
+    def test_a_stair_a_few_centimetres_off_or_with_another_hidden_id_costs_nothing(self):
+        """25 December 2026: 1 mm to 10 cm off, or another hidden id, spent a request and stamped the plan."""
+        stair = lambda b: room(b, 'villa_upper', 'stairs_upper')
+        x, z, w, d = GROUND_STAIRS
+        for name, change in (('1 mm', {'rect': [x, z + .001, w, d - .001]}), ('5 cm', {'rect': [x, z + .05, w, d - .05]}),
+                             ('10 cm', {'rect': [x, z + .1, w, d]}), ('another id', {'core_id': 'other'}),
+                             ('no id', {'core_id': None}), ('both', {'core_id': 'other', 'rect': [x, z + .05, w, d - .05]})):
+            building = dict(saved(), floors=copy.deepcopy(aligned_floors()))
+            stair(building).update(change)
+            with self.subTest(name), limited(6, 3) as budget, patch.object(U, 'call_llm', side_effect=AssertionError('no paid call')):
+                result = R.prepare_layout(building, BRIEF, requirements(), budget)
+                self.assertEqual(stair(result)['rect'], GROUND_STAIRS)
+                self.assertEqual(stair(result)['core_id'], 'core_stairs')
+                notes = [a for a in result.get('meta', {}).get('assumptions') or [] if a.startswith('ضُبط «')]
+                self.assertEqual(len(notes), int('cm' in name or name == 'both'), notes)
+
+    def test_a_core_finding_names_the_storey_the_room_and_what_to_do(self):
+        from acs_plan_review import layout_unmet_issues
+        def missing(building):
+            building['floors']['villa_upper']['rooms'].remove(room(building, 'villa_upper', 'stairs_upper'))
+        def moved(building):
+            room(building, 'villa_upper', 'stairs_upper')['rect'][0] += 3
+        for change, told, place in ((missing, 'لا يظهر في', 'villa_ground'), (moved, 'ليس فوق', 'villa_upper')):
+            building = dict(saved(), floors=copy.deepcopy(aligned_floors()))
+            change(building)
+            report = R._core_report(building)
+            kept = R.unmet_findings([dict(report, code='RESIDENTIAL_CORE_MISSING')], [])
+            self.assertEqual(kept[0]['room_ref'][0], place)
+            stamped = R.unmet_stamp(building, kept)
+            said, = layout_unmet_issues(stamped, [])
+            self.assertRegex(said['message'], 'في الدور .*: ' + told + ' .*الدور .*(ارسمه|انقله)')
+            self.assertIn(told, stamped['meta']['assumptions'][-1])
+            self.assertNotRegex(stamped['meta']['assumptions'][-1], r'villa_|stairs|\[')
+
     def test_apartment_buildings_never_snap(self):
         context, system = first_repair_request(snappable(), APARTMENT_BRIEF)
         core = next(f for f in context['findings'] if f['code'] == 'RESIDENTIAL_CORE_MISSING')

@@ -113,6 +113,7 @@ export const APARTMENT_ISSUE_NAMES = Object.freeze({
   ROOM_TOO_NARROW: 'غرفة أصغر أو أضيق من الحد الأدنى لاستخدامها',
   RESIDENTIAL_ACCESS_DISCONNECTED: 'فراغ لا يُوصل إليه من المدخل أو الدرج',
   RESIDENTIAL_OPENING_COLLISION: 'فتحتان متداخلتان في جدار واحد',
+  DOOR_TWO_WIDTHS: 'باب واحد مكتوب بعرضين',
   // Review 2026-12-01 #6 (acs_life_safety.stair_advisories): stair notes of any dwelling.
   STAIR_FIT: 'غرفة درج لا تتسع لدرج بالحدود الدنيا',
   STAIR_FLIGHT_FITTED: 'قلبة درج رُسمت أضيق لتتسع في غرفتها',

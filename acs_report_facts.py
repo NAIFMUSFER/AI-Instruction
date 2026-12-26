@@ -51,6 +51,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import acs_geometry_contract as GC  # noqa: E402  (beside this file: the sandbox mounts them)
 from acs_core_align import core_ids, joined  # noqa: E402
+from acs_residential_access import stair_as_drawn  # noqa: E402
 from acs_site_features import car_stalls, stalls_said  # noqa: E402
 from acs_storey_names import number_from_street, storey_name, street_index  # noqa: E402
 
@@ -487,7 +488,7 @@ def drawn_risers(building, room, rise, size=None):
     if size is None and isinstance(building, dict):
         size = clear_sizes(building, [room]).get(id(room))
     shared = isinstance(building, dict) and _shared_stair(building, room)
-    drawn = _drawn_stair(room, size, rise, kind, shared) if size else None
+    drawn = _drawn_stair(stair_as_drawn(building, room), size, rise, kind, shared) if size else None
     if drawn:
         return drawn[0]
     stair = room.get("stair") if isinstance(room.get("stair"), dict) else {}
@@ -515,7 +516,7 @@ def stair_figures(building):
                    for o in room.get("objects") or []):
                 continue          # a stair object of its own is drawn instead
             rise = _stair_rise(building, level, room, rows, fh)
-            drawn = _drawn_stair(room, clear[id(room)], rise, kind, _shared_stair(building, room))
+            drawn = _drawn_stair(stair_as_drawn(building, room), clear[id(room)], rise, kind, _shared_stair(building, room))
             if drawn is None:
                 continue
             risers, tread = drawn

@@ -57,18 +57,30 @@ def locked_plan(name):
 
 
 class APaidEditOfAnotherRoom(unittest.TestCase):
-    def saved(self, name):
+    def saved(self, name, element=False):
+        """One locked room of a saved plan, or with ``element`` one locked door of its stair and one window."""
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         db = SQLitePlanStore(Path(temp.name) / "p.sqlite3")
         db.create_project(PROJECT, owner_id=ACTOR)
         store = SQLitePlanStoreAdapter(db)
         model = plan(name)
+        for room in [r for f in model["floors"].values() for r in f["rooms"] if element]:
+            room.pop("core_id", None)       # the edit writes it on a stair, not on one that holds a locked door
         ws = S.workspace(store, PROJECT, ACTOR)
         store.save_revision(PROJECT, actor_id=ACTOR, expected_head=None, revision=ws.propose(
             model, brief="مشروع", requirements=[], expected_head=None, note="V1"))
         template = model["levels"][0]["template"]
         rooms = model["floors"][template]["rooms"]
+        if element:
+            pick = lambda kind, role=None: next((r, r[kind][0]) for r in rooms if r.get(kind) and role in (None, r["role"]))
+            held = [("doors", *pick("doors", "stairs" if name == "villa" else None)), ("windows", *pick("windows"))]
+            execute_persisted_plan_command(store, PROJECT, {"action": "replace_semantic_locks", "note": "قفل",
+                "expected_head": S.workspace(store, PROJECT, ACTOR).head, "selectors": [
+                    {"kind": "element", "template": template, "room_id": r["id"], "collection": kind,
+                     "element_id": item["id"]} for kind, r, item in held]}, actor_id=ACTOR, verifier=S.existing_geometry_verifier)
+            free = next(r for r in rooms if not any(r is h[1] for h in held))
+            return store, template, held, free["id"]
         execute_persisted_plan_command(store, PROJECT, {"action": "set_room_lock", "locked": True,
             "expected_head": S.workspace(store, PROJECT, ACTOR).head, "room_ref": [template, rooms[0]["id"]]},
             actor_id=ACTOR, verifier=S.existing_geometry_verifier)
@@ -101,6 +113,25 @@ class APaidEditOfAnotherRoom(unittest.TestCase):
                 self.assertEqual(after.get(after.head).locked_rooms, ((template, kept),), "the lock stays")
                 self.assertEqual(next(r for r in after.get(after.head).model["floors"][template]["rooms"]
                                       if r["id"] == kept), room)
+
+    def test_one_locked_door_or_window_holds_that_and_no_other_room(self):
+        """Every edit redraws the automatic roof, and the storeys were compared with it (26 Dec 2026)."""
+        for name in ("villa", "warehouse"):
+            with self.subTest(name):
+                store, template, held, other = self.saved(name, element=True)
+                rename = lambda text: {"edit": {"floors": {template: {"rooms": [{"id": other, "name": text}]}}}}
+                self.assertEqual(self.edit(store, rename("مخزن المؤونة")), ("SAVED", 1), "the first edit")
+                self.assertEqual(self.edit(store, rename("مستودع")), ("SAVED", 1), "the next one")
+                after = S.workspace(store, PROJECT, ACTOR)
+                head = after.get(after.head)
+                self.assertEqual(head.semantic_lock_count, 2, "the locks stay")
+                rooms = {r["id"]: r for r in head.model["floors"][template]["rooms"]}
+                for kind, room, item in held:
+                    self.assertIn(item, rooms[room["id"]][kind])
+                kind, room, item = held[1]
+                wider = {"edit": {"floors": {template: {"rooms": [{"id": room["id"], kind: [
+                    dict(w, width=w["width"] - .1) if w["id"] == item["id"] else w for w in room[kind]]}]}}}}
+                self.assertEqual(self.edit(store, wider)[0], "LOCK_VIOLATION")
 
     def test_an_edit_of_the_locked_room_itself_is_still_refused(self):
         store, template, kept, _ = self.saved("villa")

@@ -124,6 +124,25 @@ class LayoutFallback(unittest.TestCase):
                         self.assertEqual({r['id'] for f in b['floors'].values() for r in f['rooms']},
                                          {z['id'] for z in manifest('عمارة سكنية',rows,rules)['zones']})
 
+    def test_a_narrow_plot_keeps_the_living_room_and_the_majlis_wide_enough_to_be_approved(self):
+        """26 December 2026: on land 15 m wide they were drawn 2.76 m clear, and the review holds both to 2.80."""
+        import acs_plot_layout as L
+        import acs_plot_rules as P
+        from acs_plan_review import PlanWorkspace
+        from test_plot_rules import program as flats
+        brief,seen='عمارة سكنية. جهة الشارع: شمال',set()
+        for width in (15,17,17.2,17.4,17.6,18,18.6,19,20):
+            rows=flats(width,24,1,2,2,majlis=1)
+            rules=P.resolve({'streets':['N'],'parking':{'placement':'none'}},brief,rows,'C')
+            for kind,b in (('whole plot',propose(brief,rows)),('inside its setbacks',L.propose(brief,rows,rules))):
+                if b is None:continue
+                with self.subTest(width=width,kind=kind):
+                    seen.add(kind)
+                    workspace=PlanWorkspace(existing_geometry_verifier)
+                    said=workspace.review(workspace.propose(b,brief=brief,requirements=rows,expected_head=None,note='x').id)
+                    self.assertEqual([i['message'] for i in said['issues'] if i['code']=='ROOM_TOO_NARROW'],[])
+        self.assertEqual(len(seen),2)
+
     def test_failed_layout_resume_uses_no_extra_calls_for_computed_fallback(self):
         brief='عمارة دورين، كل دور شقتين. جهة الشارع: جنوب';rows=program()
         cp=manifest(brief,rows);bad=copy.deepcopy(cp['envelope'])

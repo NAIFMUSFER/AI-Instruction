@@ -169,6 +169,78 @@ class SameFactsEverywhere(unittest.TestCase):
                 if found:
                     self.fail("\n" + "\n".join("%s · %s %s: %s says %s, %s says %s" % ((kind,) + row) for row in found))
 
+    def test_one_stair_is_in_every_file_whatever_its_hidden_ids(self):
+        """26 December 2026: a stair approved as one, with two hidden ids or a few centimetres between
+        its storeys, was drawn on the sheets; the U stair ACS writes was missing from the 3D and the files."""
+        from acs_stairs import with_default_stairs
+        for drawn in (False, True):
+            model = FB.flats()
+            for template, z in (("ground", 4), ("typical", 4.05)):
+                stair = next(r for r in model["floors"][template]["rooms"] if r["role"] == "stairs")
+                stair.update(core_id="core_of_" + template, rect=[12, z, 3, 10 - z])
+            if drawn:
+                model, report, _ = with_default_stairs(model)
+                self.assertEqual(report["generated_connections"], 2)
+            with self.subTest(u_stair=drawn), tempfile.TemporaryDirectory() as folder:
+                FB.KINDS["one stair"] = lambda: copy.deepcopy(model)
+                try:
+                    facts = make("one stair", Path(folder))
+                finally:
+                    del FB.KINDS["one stair"]
+                for source in STATES["stairs"].split():
+                    self.assertEqual([facts[source][("stairs", i)] for i in range(3)], [1, 1, 0], source)
+
+    def test_a_door_its_two_rooms_state_apart_is_one_door_in_every_file(self):
+        """25 December 2026: 1 m in one room and 0.8 m in the other, or two records 1 cm apart, passed the
+        review as one door and stood in the IFC, the 3D and the sheets as two, one over the other."""
+        sources = {"svg": "ways", "dxf": "ways", "ifc": "doors", "gltf": "doors", "obj": "doors", "kit_dxf": "doors"}
+        sound = {s: self.facts["flats"][s][(fact, 1)] for s, fact in sources.items()}
+        for name, by, width in (("1 cm", .01, .9), ("5 cm", .05, .9), ("two widths", 0, .7), ("one jamb", .1, .7)):
+            model = FB.flats()
+            rooms = {r["id"]: r for r in model["floors"]["typical"]["rooms"]}
+            door = rooms["w_bed"]["doors"][0]
+            door.update(offset=door["offset"] + by, width=width)
+            saved = copy.deepcopy(model)
+            FB.KINDS["one door"] = lambda: model
+            try:
+                with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                    facts = make("one door", Path(folder))
+                    for source, fact in sources.items():
+                        got = facts[source][(fact, 1)]
+                        self.assertEqual(len(got), len(sound[source]), source)
+                        self.assertEqual(sorted(round(d[3], 2) for d in got), sorted(round(d[3], 2) for d in sound[source]), source)
+                    self.assertEqual([row for row in disagreements(facts) if "plan" not in (row[2], row[4])], [])
+                    self.assertEqual(model, saved, "the plan the customer saved is not changed")
+            finally:
+                del FB.KINDS["one door"]
+
+    def test_a_stair_whose_only_door_is_written_in_the_hall_is_the_same_stair_everywhere(self):
+        """The sheets start its flights from that door; the report counted 19 risers for the 17 drawn, and
+        the drawing kit turned it the other way (26 Dec 2026)."""
+        import acs_plan_drafting as DR
+        from review_plans import door, house, room, rooms
+
+        def said(model):
+            sheet, = DR.level_drafting(model, 0, [], [])["stairs"]
+            design = DD.Design(model)
+            (_, layout), = design.stairs(design.levels[0])
+            report = next(f for f in RF.stair_figures(model) if "الدور الأرضي" in f["levels"])
+            return (sheet["risers_total"], sheet["floor_landing_end"]), report["risers"], (layout["risers"], layout["up"][0] < layout["up"][1])
+        for name, edge, offset, beside in (("at its far end", "S", 1.5, [5, 9, 3, 3]), ("beside its landing", "E", 1.3, [8, 4, 4, 5])):
+            with self.subTest(name):
+                model = house()
+                stair = rooms(model, "ground")["stair_g"]
+                hall = room("way", "corridor", beside, door({"S": "N", "E": "W"}[edge], offset, .9))
+                model["floors"]["ground"]["rooms"] = [stair, hall]
+                stair["doors"] = [door(edge, offset, .9)]
+                both = said(model)
+                stair["doors"] = []
+                before = copy.deepcopy(model)
+                (sheet, end), report, (kit, down) = alone = said(model)
+                self.assertEqual(alone, both)
+                self.assertEqual((report, kit, down), (sheet, sheet, end == "N"))
+                self.assertEqual(model, before, "a reader never writes in the plan")
+
     def altered(self, kind, name, change):
         """The facts found to disagree once one file is changed by hand."""
         folder = Path(self.folder.name) / kind

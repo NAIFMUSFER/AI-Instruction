@@ -20,6 +20,7 @@
 # NOT_EVALUATED، ولا تُصنَّع هنا كأخطاء إصلاح.
 # =============================================================================
 
+import itertools
 import re
 
 import acs_core_align as CA    # stairs, lifts and shafts: what they are, and one place on every storey
@@ -405,6 +406,20 @@ def unsupported_rooms(b):
     return list(_unsupported(levels, floors, tmpl_rects))
 
 
+def _position_lines(b, hanging):
+    """Checks (2) and (3): a core drawn off its place, and an upper room with nothing under it."""
+    return [CA.finding(row) for row in CA.mismatches(b)[:PER_CHECK_CAP]] + [
+        "[%s/%s] معلّق: %.0f%% فقط من مسقطه يقع فوق حيّز في الدور "
+        "الذي تحته — أعِد وضعه فوق مسقط مبنيّ أو أضِف ما يسنده." % (upper, rid, ratio * 100)
+        for upper, rid, ratio, _lower in itertools.islice(hanging, PER_CHECK_CAP)]
+
+
+def position_findings(b):
+    """The lines of validate_building that only moving a room puts right: no door or window does,
+    so the openings stage buys no request for them."""
+    return _position_lines(b, unsupported_rooms(b))
+
+
 def validate_building(b):
     """يعيد (issues, stats). issues = قائمة نصوص عربية موجّهة للنموذج."""
     issues, stats, _advisories = review_building(b)
@@ -649,19 +664,8 @@ def review_building(b):
     # هذا هو العطل الذي أعلن المدقّق السابق «٠ مشاكل» بوجوده: عمود درج
     # يتحرّك بين دور ودور يجعل البلاطة تُصبّ فوق فراغ الدرج.
     # أي حيّز نواة، وأي نواتين واحدة، ومتى يكون الموضع نفسه: acs_core_align وحدها تقرّر.
-    for row in CA.mismatches(b)[:PER_CHECK_CAP]:
-        issues.append(CA.finding(row))
-
     # ── (٣) الإسناد الإنشائي: حيّز في الأعلى بلا ما تحته ────────────────
-    reported = 0
-    for upper, rid, ratio, _lower in _unsupported(levels, floors, tmpl_rects):
-        issues.append(
-            "[%s/%s] معلّق: %.0f%% فقط من مسقطه يقع فوق حيّز في الدور "
-            "الذي تحته — أعِد وضعه فوق مسقط مبنيّ أو أضِف ما يسنده."
-            % (upper, rid, ratio * 100))
-        reported += 1
-        if reported >= PER_CHECK_CAP:
-            break
+    issues += _position_lines(b, _unsupported(levels, floors, tmpl_rects))
 
     # ── (٤) الطوبولوجيا داخل كل قالب: أبواب · نوافذ · وصول ──────────────
     for tname, entries in tmpl_rects.items():
