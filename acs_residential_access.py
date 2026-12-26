@@ -635,7 +635,7 @@ def _missing_ways(cut,by_id,common,graph,rooms,access,street,at_ground):
         if shop:
             out[rid]='يُدخل إليه من «%s»، ولا يُدخل إلى «%s» من الخارج: يكفيه الباب المطلوب هناك.'%((said_name(by_id[shop]),)*2)
             continue
-        own=at_ground and (role(rid) in BUSINESS_ROLES or role(rid)=='shop_storage')
+        own=at_ground and role(rid) in BUSINESS_ROLES|{'shop_storage'}
         near=[]
         for o in access|street|set(told):
             r=by_id[o];business=role(o) in BUSINESS_ROLES
