@@ -685,7 +685,12 @@ async function openGuestWorkspace() {
   // An opened plan closes the sheet on a phone, and the line that says what the device
   // assumed stays inside it. It is said again here, beside the drawing.
   window.addEventListener('acs:local-import', event => {
-    if (event.detail?.assumed && A.guestRecoveryReadable) feedbackMessage(event.detail.assumed);
+    const { assumed, failed } = event.detail || {};
+    if (!(assumed || failed) || !A.guestRecoveryReadable) return;
+    // The bar went on saying the earlier file was drawn while the new one had not opened (checker,
+    // 26 December). A phone's open sheet says it under the file field, so the bar waits behind it.
+    feedbackMessage(assumed || 'لم نفتح الملف. ' + failed + ' بقي الرسم المعروض كما كان.');
+    if (failed) warning.dataset.inSheet = String(innerWidth <= 820);
   });
   // What the local save holds, named in the bar's save line (trust/wiring.js).
   const savedSubject = () => (ownDesignShown() || A.engineerNotes?.().length ? 'draft' : 'example');

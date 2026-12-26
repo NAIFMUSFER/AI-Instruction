@@ -3763,7 +3763,7 @@ async function pdfPagesToBlobs(f, maxPages){
 
 async function handleImport(f){
   if(window.ACS&&window.ACS.guest&&!/\.(json|dxf)$/i.test(f.name)){
-    document.getElementById('impInfo').textContent='يمكن استيراد JSON وDXF محليًا. سجّل الدخول لقراءة الصور وPDF بالذكاء.';return;
+    importFailed('يمكن استيراد JSON وDXF محليًا. سجّل الدخول لقراءة الصور وPDF بالذكاء.');return;
   }
   const info=document.getElementById('impInfo'), name=f.name.toLowerCase();
   // What the visitor typed, or null: an opened plan is not fitted to a lot nobody stated.
@@ -3857,7 +3857,12 @@ async function handleImport(f){
       offerTracer(f, info, !llm ? 'محرّك القراءة غير متاح الآن.' : 'تعذّرت القراءة الآلية.');
     }
     else info.textContent='صيغة غير مدعومة (JSON / DXF / صورة / PDF).';
-  }catch(err){ info.textContent='خطأ: '+importError(err,name); console.error(err); }
+  }catch(err){ importFailed(importError(err,name),'خطأ: '); console.error(err); }
+}
+// A file that was not opened: said in the form, and in the bar beside the drawing it left as it was.
+function importFailed(failed,lead=''){
+  document.getElementById('impInfo').textContent=lead+failed;
+  window.dispatchEvent(new CustomEvent('acs:local-import',{detail:{failed}}));
 }
 /* محرّر الرسم اليدوي لم يعد يُفتح تلقائياً — يبقى مخرجاً أخيراً باختيار المستخدم */
 async function offerTracer(fileOrImg, info, why){
