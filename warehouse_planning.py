@@ -1029,7 +1029,7 @@ def _placed(building, every, faces, setbacks, margins, site, truck):
         clear = lambda by: min(_apart(at(r, by), at(m, shift)) for r in group for m in moving)
         ways = [[tries[0][0], tries[1][0]], [tries[0][1], tries[1][1]]] + [[x, z] for x in tries[0] for z in tries[1]]
         if _porch(group):
-            ways = ways[1:2] + ways
+            ways = [shift if ways[1] == shift else ways[1]] + ways
         by = next((w for w in ways if clear(w) >= SLOT_M - 1e-6), ways[0])
         moves += [(r, by) for r in group]
     return {'moves': moves, 'shift': shift, 'court_short': short, 'kept': kept}

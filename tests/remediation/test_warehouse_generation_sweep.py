@@ -853,6 +853,7 @@ class SpacesOutside(unittest.TestCase):
                 rects = {r['id']: r['rect'] for r in plan['floors']['ground']['rooms']}
                 self.assertAlmostEqual(min(WP._apart(rects['po'], rects[i]) for i in ('rec', 'sto')), 2, 2)
                 self.assertGreater(min(rects['rec'][1], deep - rects['rec'][1] - 9), 30, 'and the trucks have their room')
+                self.assertFalse([a for a in plan['meta']['assumptions'] if 'المبنى الصغير المنفصل' in a], 'it is no building of its own')
 
     def test_no_window_looks_into_a_canopy_with_walls(self):
         """26 Dec 2026: the closed receiving hall's window stood behind the canopy with two walls the reply drew before
