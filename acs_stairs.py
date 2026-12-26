@@ -8,6 +8,7 @@ import copy
 import hashlib
 import json
 import math
+import re
 
 from acs_geometry_contract import stair_room
 
@@ -694,8 +695,10 @@ _STOPPED_ELSE = 'لم نرسم من أنفسنا درجًا بين {a} و{b}، �
 # One stop leaves the whole core without ACS's stairs (with_default_stairs): the sheets then draw each of its storeys'
 # stair from its room, and a room a stair arrives in from below is given no second one (acs_plan_drafting._more_stairs),
 # so the lower stairs are not kept beside it: they are said.
-_REDRAWN = 'أُعيد أيضًا رسم الدرج {pairs} بقدر ما تتسع غرفته، فراجع مقاسه قبل الاعتماد.'
+_REDRAWN = 'أُعيد{also} رسم الدرج {pairs} بقدر ما تتسع غرفته، فراجع مقاسه قبل الاعتماد.'
 _LEADS_NOWHERE = 'أزلنا الدرج المرسوم في {a} إلى دور فوقه، إذ لم يعد فوقه دور.'
+_GOES_ON = 'رُسم {pair} درج مثل الدرج المرسوم تحته، فراجع مقاسه قبل الاعتماد.'
+_NOT_REACHED = 'لا يصل درج {pair}.'
 
 
 def _own_stair(obj):
@@ -731,14 +734,26 @@ def _own_joins(model):
             if any(_own_stair(o) for o in room.get('objects') or [])]
 
 
+def _pair(low, over, model):
+    """«بين الدور الأرضي والدور الأول»: two storeys as every note of this module calls them."""
+    from acs_storey_names import storey_name
+    return 'بين %s و%s'%(storey_name(low,model['levels']),storey_name(over,model['levels']))
+
+
 def _drawn_from_rooms(before, model):
     """The storeys, two by two, that ACS's own stair joined in ``before`` and whose stair room has none now."""
-    from acs_storey_names import storey_name
     ids=lambda rows:[(low.get('id'),over.get('id'),room.get('id')) for low,over,room in rows]
     had,has=ids(_own_joins(before)),ids(_own_joins(model)); levels=[level for level,_ in _levels(model)]
-    return list(dict.fromkeys('بين %s و%s'%(storey_name(low,model['levels']),storey_name(over,model['levels']))
-                              for low,over in zip(levels,levels[1:]) for room in _cores(model,low)
+    return list(dict.fromkeys(_pair(low,over,model) for low,over in zip(levels,levels[1:]) for room in _cores(model,low)
                               for key in ids([(low,over,room)]) if key in had and key not in has))
+
+
+def _renamed(before, model, told):
+    """The notes ``told`` of a plan whose storeys kept their places, with the names the storeys have now."""
+    from acs_storey_names import storey_name
+    now={storey_name(was,before['levels']):storey_name(level,model['levels']) for (was,_),(level,_) in zip(_levels(before),_levels(model))}
+    names=re.compile(r'(?:(?<!\w)|(?<=\sو))(?:%s)(?!\w)'%'|'.join(re.escape(n) for n in sorted(now,key=len,reverse=True)))
+    return [EDIT_LEAD+names.sub(lambda name:now[name.group()],note[len(EDIT_LEAD):]) for note in told]
 
 
 def _holds(model):
@@ -824,6 +839,52 @@ def _follow_their_storey(model):
     return notes
 
 
+def _goes_on_up(before, model, told):
+    """The stair the customer or the designer drew goes on up between two storeys an edit put one over the other, where
+    it arrives in the lower one and none leaves it: the sheets draw no other stair in that room (acs_plan_drafting.
+    _more_stairs), and nobody was told that the storey over it has none (26 Dec 2026). Two storeys the plan had so
+    before are left as they are, unless a note of ``told`` says so of them. Returns what is said of it."""
+    try:
+        stair_connections(model)
+        ids=[level.get('id') for level,_ in _levels(before)]
+    except ValueError:
+        return []                                           # a stair already wrong: its own check says why
+    had=set(zip(ids,ids[1:])); levels=_levels(model); joined=_joined(model); notes=[]
+    for (low,_),(level,elevation),(over,top) in zip(levels,levels[1:],levels[2:]):
+        pair=_pair(level,over,model)
+        if None in ids or (level.get('id'),over.get('id')) in had and not any(_NOT_REACHED.format(pair=pair) in note for note in told):
+            continue
+        drew=stuck=False
+        for room in _cores(model,low):
+            here=_stair_above(joined,low['template'],room,level['template'])
+            drawn=[o for o in room.get('objects') or [] if o.get('form')=='u_return' and not _own_stair(o)]
+            if (not drawn or here is None or _stair_above(joined,level['template'],here,over['template']) is None
+                    or any(o.get('form')=='u_return' or _stair_object(o) for o in here.get('objects') or [])):
+                continue
+            obj=copy.deepcopy(drawn[0]); obj.pop('stair_provenance',None)
+            obj.update(id=_id('stairs_%s_%d_%d'%(here.get('id'),level['index'],over['index'])),h=_q(top-elevation))
+            obj['stair'].update(source_level_index=level['index'],source_elevation_m=elevation,
+                                target_level_index=over['index'],target_elevation_m=top)
+            kept=here.get('objects') or []; here['objects']=[*kept,obj]
+            try:
+                stair_connections(model); drew=True
+            except ValueError:
+                here['objects']=kept; stuck=True
+        if drew:
+            notes.append(_GOES_ON.format(pair=pair))
+        elif stuck and all(c['source_level_index']!=level['index'] for c in stair_connections(model)):
+            notes.append(_NOT_REACHED.format(pair=pair)+_AGAIN)
+    return notes
+
+
+def _noted(model, notes):
+    """``model`` with what an edit says of its stairs in the version's notes."""
+    if notes:
+        meta=model.setdefault('meta',{}); said=meta.get('assumptions')
+        meta['assumptions']=(said if isinstance(said,list) else [])+[EDIT_LEAD+note for note in dict.fromkeys(notes)]
+    return model
+
+
 def redraw_stairs(before, model):
     """``model``, the plan a written edit made of ``before``, with the stairs of the storeys it has now. The one
     place that does it, after the storeys have their final numbers (acs_understand.edited).
@@ -841,11 +902,15 @@ def redraw_stairs(before, model):
     known=before['meta']['acs_stairs'] if own else None
     known=known.get('unsupported') if isinstance(known,dict) else None
     same=joins==_joins(before); said=(model.get('meta') or {}).get('assumptions')
-    told=[a for a in said if isinstance(a,str) and a.startswith(EDIT_LEAD)] if isinstance(said,list) else []
-    if told and joins is not None and (not same or _as_told(before)!=_as_told(model)):
-        model['meta']['assumptions']=[a for a in said if a not in told]
-    if not _uses_stair_contract(before) or joins is None or same and (not own or not _holds(before)):
+    is_note=lambda a:isinstance(a,str) and a.startswith(EDIT_LEAD)
+    told=[a for a in said if is_note(a)] if isinstance(said,list) else []; stands=True
+    if told and joins is not None:
+        told=_renamed(before,model,told) if same else told; stands=same and _as_told(before)==_as_told(model)
+        left=iter(told); model['meta']['assumptions']=[next(left) if is_note(a) else a for a in said if stands or not is_note(a)]
+    if not _uses_stair_contract(before) or joins is None or same and own and not _holds(before):
         return model
+    if same and not own:
+        return model if stands else _noted(model,_goes_on_up(before,model,told))
     kept=model if same and _holds(model) else None
     if kept is not None:
         if not known or _stair_rooms(before)==_stair_rooms(model):
@@ -878,9 +943,7 @@ def redraw_stairs(before, model):
             code='STAIR_ENTRY_UNSUPPORTED' if len(walls)>1 else row['code']     # two doors, before a wider room
             notes.append(_STOPPED.get(code,_STOPPED_ELSE).format(
                 a=storey_name(below,model['levels']),b=storey_name(above,model['levels'])))
+            redrawn=[pair for pair in redrawn if pair!=_pair(below,above,model)]        # the note says it of these two
         if redrawn:
-            notes[-1:]=[' '.join(notes[-1:]+[_REDRAWN.format(pairs='، و'.join(redrawn))])]
-    if notes:
-        meta=model.setdefault('meta',{}); said=meta.get('assumptions')
-        meta['assumptions']=(said if isinstance(said,list) else [])+[EDIT_LEAD+note for note in dict.fromkeys(notes)]
-    return model
+            notes[-1:]=[' '.join(notes[-1:]+[_REDRAWN.format(also=' أيضًا' if notes else '',pairs='، و'.join(redrawn))])]
+    return _noted(model,notes+_goes_on_up(before,model,told))
