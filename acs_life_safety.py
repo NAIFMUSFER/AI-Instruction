@@ -292,22 +292,20 @@ def _behind(room, door, rooms):
     return ""
 
 
-def _exit_doors(room, roles, rooms, outside):
+def _exit_doors(room, roles, rooms, ways_out):
     """(doors that lead out (outside, a corridor, lobby or stair), doors nobody
     leaves by). A door into a store room or a WC is neither: a showroom's three
     doors were one exit (audit ENG-02).
-    ``outside``: the id() of the storey's doors to the outside
-    (acs_residential_access.exit_doors); a door for cars or one too narrow for a
-    person leads nobody out, whatever is behind it."""
+    ``ways_out``: the storey's doors to the outside (acs_residential_access.
+    exit_doors), those of a bay or a cut corner among them; a door for cars or one
+    too narrow for a person leads nobody out, whatever is behind it."""
     from acs_residential_access import PASSAGE_MIN_M, vehicle_door
-    count = shut = 0
+    outside = {id(door) for _, door in ways_out}
+    count, shut = sum(owner is room for owner, _ in ways_out), 0
     for door in room.get("doors") or []:
-        if not isinstance(door, dict) or door.get("kind") == "window":
+        if not isinstance(door, dict) or door.get("kind") == "window" or id(door) in outside:
             continue
         width = door.get("width", door.get("w"))
-        if id(door) in outside:
-            count += 1
-            continue
         if vehicle_door(door) or isinstance(width, (int, float)) and width < PASSAGE_MIN_M - 1e-6:
             shut += 1
             continue
@@ -483,16 +481,16 @@ def check(building, sprinklered=True):
             from acs_geometry_contract import INDUSTRIAL_TYPES
             industrial = str((building.get("meta") or {}).get("type") or "").strip().lower() in INDUSTRIAL_TYPES
             roles = {r.get("id"): str(r.get("role") or "") for r in rooms}
-            outside = None
+            ways_out = None
             for room in occupied:
                 role = str(room.get("role") or "")
                 if not gathers(role, industrial):
                     continue
                 if _rect(room)[2] * _rect(room)[3] / CROWD_PERSON_M2 <= SINGLE_EXIT_MAX:
                     continue
-                if outside is None:
-                    outside = {id(door) for _, door in exit_doors(rooms, industrial, index == 0)}
-                out, shut = _exit_doors(room, roles, rooms, outside)
+                if ways_out is None:
+                    ways_out = exit_doors(rooms, industrial, index == 0)
+                out, shut = _exit_doors(room, roles, rooms, ways_out)
                 if out < 2:
                     # The storey's note says how many people are counted on it; a second count of the
                     # same hall, by another table, read as an error (26 Dec 2026).

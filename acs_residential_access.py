@@ -19,7 +19,7 @@ import re
 
 import acs_programs as P
 from acs_geometry_contract import VEHICLE_DOOR_WORDS,core_room,court,lift_room,open_passage,stair_room
-from acs_room_shape import EDGE_AR
+from acs_room_shape import EDGE_AR,opening_record
 from acs_storey_names import below_grade, over_another, said_name, street_index
 
 EPS = 0.0001
@@ -491,10 +491,20 @@ def exit_doors(rooms,industrial=False,street=True):
     """[(room, door)] of one storey: the doors a person leaves the building by. Each opens whole, and
     wide enough for him, onto the open air or an open space he walks out of (outside_doors), and is
     not for cars or goods. The gate of a court or a yard is no door of the building. On a storey not
-    at the ``street`` nobody walks off a terrace, so only a door straight onto the open air counts."""
+    at the ``street`` nobody walks off a terrace, so only a door straight onto the open air counts.
+    The door of a bay or a cut corner is one too: its record with its ``point`` on the plan, and the
+    ``edge`` and ``offset`` of the wall it stands before."""
     outside=_walked_into(rooms) if street else set()
-    return [(room,door) for room in rooms if not outdoor_role(room) for door in outside_doors(room,rooms,outside)
-            if type(door.get('offset')) in (int,float) and not vehicle_door(door,industrial)]
+    out=[]
+    for room in rooms:
+        if outdoor_role(room):continue
+        out+=[(room,door) for door in outside_doors(room,rooms,outside) if type(door.get('offset')) in (int,float)]
+        for f in feature_outside(room,[o for o in rooms if id(o) not in outside],'doors'):
+            if f['width']<PASSAGE_MIN_M-EPS:continue
+            side=f['edge'] or f['corner'][0]
+            out.append((room,dict(opening_record(room,f),width=f['width'],point=tuple(f['point']),edge=side,
+                                  offset=f['point'][0 if side in ('N','S') else 1]-edge(room,side)[1])))
+    return [(room,door) for room,door in out if not vehicle_door(door,industrial)]
 
 # What a person walks up to from the street. A balcony, a terrace, a deck or a garden may hang on any storey.
 GROUND_WORDS={'porch','portico','canopy','arcade','colonnade','riwaq','forecourt','yard','sidewalk','street','plaza','driveway','parking','carport'}

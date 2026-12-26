@@ -26,6 +26,7 @@ import acs_geometry_contract as GC
 from acs_geometry_contract import OUTSIDE_FACE_ROLES, core_room, lift_room, people_lift, stair_room
 from acs_api_errors import people
 from acs_residential_access import ENTRANCE_ROLES, lived_in
+from acs_room_shape import has_feature_door
 from acs_storey_names import floor_name, street_index
 
 EPS = 1e-4
@@ -227,7 +228,7 @@ def door_spans(room, side):
 
 
 def has_doors(rooms):
-    return any(isinstance(r.get('doors'), list) and r['doors'] for r in rooms)
+    return any(isinstance(r.get('doors'), list) and r['doors'] or has_feature_door(r) for r in rooms)
 
 
 def portal(a, b, doors):
@@ -512,7 +513,7 @@ def exits(rooms, at_ground, ground_roles=ENTRANCE_ROLES):
     if at_ground and has_doors(rooms):
         from acs_residential_access import exit_doors
         at = {id(room): i for i, room in enumerate(rooms)}
-        return [(at[id(room)], point_on(room, door['edge'], edge(room, door['edge'])[1] + door['offset']))
+        return [(at[id(room)], door.get('point') or point_on(room, door['edge'], edge(room, door['edge'])[1] + door['offset']))
                 for room, door in exit_doors(rooms)]
     return [(i, centre(room)) for i, room in enumerate(rooms)
             if stair_room(room) and not at_ground

@@ -49,6 +49,7 @@ import acs_plan_sources as SRC  # noqa: E402
 import acs_plot_rules as P  # noqa: E402
 import acs_residential_access as A  # noqa: E402
 import acs_type_review as TR  # noqa: E402
+import acs_typology_common as T  # noqa: E402
 import acs_understand as U  # noqa: E402
 import acs_workspace_service as S  # noqa: E402
 import warehouse_planning as WP  # noqa: E402
@@ -430,6 +431,41 @@ class WhereTheExitRulesMeet(unittest.TestCase):
         self.assertIs(A.VEHICLE_DOOR_WORDS, GC.VEHICLE_DOOR_WORDS, "one list, beside the words of a door's leaf")
         rooms = shop_hall(roller(3), RP.door("N", 11))["floors"]["ground"]["rooms"]
         self.assertEqual([d["offset"] for _, d in WP.personnel_exits_of(rooms)], [11], "the warehouse counts by the same rule")
+
+    def test_a_door_in_a_cut_corner_or_a_bay_is_a_way_out(self):
+        """The independent check of 26 Dec 2026: a corner shop entered by the door of its cut corner was
+        told it has no door outside, though the same review lets its customers in by it."""
+        def shop(*doors, size=(7, 6), bay=False, **said):
+            leaf = dict({"id": "d", "offset": 1.1, "width": 1.0, "height": 2.1}, **said)
+            model = shop_hall(*doors, size=size, role="shop")
+            hall = model["floors"]["ground"]["rooms"][0]
+            hall["windows"] = [RP.window("W", 3, 2)]
+            if bay:
+                hall["bays"] = [{"id": "b", "edge": "N", "kind": "polygon3", "offset": size[0] / 2, "width": 3, "depth": 1,
+                                  "doors": [dict(leaf, facet=1, offset=.8)]}]
+            else:
+                hall["chamfers"] = [{"id": "c", "corner": "NE", "size": 1.6, "doors": [leaf]}]
+            return model
+        rooms = lambda model: model["floors"]["ground"]["rooms"]
+        for case in ({}, {"bay": True}):
+            with self.subTest(case=case):
+                (room, door), = A.exit_doors(rooms(shop(**case)))
+                self.assertEqual((room["id"], door["width"]), ("hall", 1.0))
+                self.assertEqual(exits_told(shop(**case), "EGRESS_EXITS_SHORT"), [])
+                self.assertEqual(len(WP.personnel_exits_of(rooms(shop(**case)))), 1)
+                self.assertIsNotNone(WP.exit_travel(rooms(shop(**case))))
+        x, z = T.exits(rooms(shop()), True)[0][1]           # where it stands, in the middle of the cut
+        self.assertTrue(abs(x - 10.2) < .1 and abs(z - 5.8) < .1, (x, z))
+        for said, bay in (({"width": .4}, False), ({"width": 2.2, "name": "باب كراج"}, False), ({"kind": "roller"}, True)):
+            with self.subTest(said=said):
+                self.assertEqual(A.exit_doors(rooms(shop(bay=bay, **said))), [], "the same rules as a door of a wall")
+        big = lambda *doors: shop(*doors, size=(20, 15))
+        for doors, codes in (((RP.door("W", 12),), []), ((RP.door("N", 17),), ["EGRESS_EXITS_SHORT"]), ((), ["EGRESS_EXITS_SHORT", "ROOM_EXITS"])):
+            with self.subTest(doors=doors):
+                self.assertEqual(sorted(set(RP.codes(RP.review(big(*doors)))) & {"EGRESS_EXITS_SHORT", "ROOM_EXITS"}), codes)
+        cut = shop()
+        rooms(cut)[0]["chamfers"][0]["residual"] = "solid"
+        self.assertEqual(A.exit_doors(rooms(cut)), [], "a cut whose corner is built up opens on nothing")
 
     def test_a_hall_with_two_far_doors_has_two_exits(self):
         for offsets, blocked in (((3, 15), False), ((3, 6), True)):
