@@ -315,6 +315,28 @@ def _behind(room, door, rooms):
     return None
 
 
+def shut_space(space, rooms, hall=None):
+    """Why nobody leaves by a space outside that a door opens into, as the sheets draw it: "closed", a
+    wall on every side and no opening in it but the doors of the rooms beside it (of ``hall`` alone,
+    where given: by another room's door people may go on); "gate", a wall on every side and a gate a
+    person passes, under a roof (an open yard with a gate is a way out). None where neither is sure:
+    the space is then not named."""
+    from acs_geometry_contract import open_air
+    from acs_residential_access import OPPOSITE, PORCH_ROLES, _entered, _walked_into, exterior_runs, open_side
+    outside = lambda room: open_air(room) or str(room.get("role") or "").strip().lower() in PORCH_ROLES
+    indoor = [r for r in rooms if r is not space and not outside(r)]
+    if any(open_side(space, side) and exterior_runs(space, indoor, side, True) for side in OPPOSITE):
+        return None
+    if _entered(space, rooms, _walked_into(rooms)):
+        return "gate"
+    for door in space.get("doors") or []:
+        if isinstance(door, dict) and door.get("kind") != "window":
+            beyond = _behind(space, door, rooms)
+            if beyond is None or outside(beyond) or hall is not None and beyond is not hall:
+                return None
+    return "closed"
+
+
 def _exit_doors(room, roles, rooms, ways_out):
     """(doors that lead out (outside, a corridor, lobby or stair), doors nobody
     leaves by, the canopies, porches and yards doors open into that have no way
@@ -535,18 +557,24 @@ def check(building, sprinklered=True):
                 if out < 2:
                     # The storey's note says how many people are counted on it; a second count of the
                     # same hall, by another table, read as an error (26 Dec 2026).
-                    # A door drawn under a canopy the sheets close on every side: the customer sees two
-                    # doors on the plan, so the message names the space and says why one is not counted.
-                    names = " و".join(dict.fromkeys("«%s»" % said_name(r) for r in closed))
+                    # A door drawn under a canopy with a wall on every side: the customer sees two doors
+                    # on the plan, so the message names the space and says why one is not counted. On the
+                    # street storey alone: no door of an upper storey leads outside.
+                    why = [(r, shut_space(r, rooms, room)) for r in closed] if index == 0 else []
+                    names, gated = (" و".join(dict.fromkeys("«%s»" % said_name(r) for r, how in why if how == kind))
+                                    for kind in ("closed", "gate"))
                     tell("ROOM_EXITS", room.get("id"), True,
-                         "«%s» في [floors] قاعة تتسع لأكثر من %d شخصًا وتحتاج بابين إلى الخارج أو إلى ممر، %s%s%s. %s%s."
+                         "«%s» في [floors] قاعة تتسع لأكثر من %d شخصًا وتحتاج بابين إلى الخارج أو إلى ممر، %s%s%s%s. %s%s%s."
                          % (said_name(room), SINGLE_EXIT_MAX,
                             "وفيها باب واحد منهما" if out == 1 else "ولا يؤدي أي من أبوابها إلى الخارج أو إلى ممر",
                             "، ولا يُحسب باب يفتح على %s لأن المساحة هناك مرسومة مغلقة من كل الجهات بلا فتحة يخرج منها أحد"
-                            % names if closed else "",
+                            % names if names else "",
+                            "، ولا يُحسب باب يفتح على %s لأن المساحة هناك تُعدّ مسقوفة وحولها جدران، فلا تُحسب بوابتها مخرجًا للقاعة"
+                            % gated if gated else "",
                             "، ولا يُحسب باب السيارات ولا فتحة أضيق من نصف متر" if shut else "",
-                            "افتح جانبًا من %s على الخارج، أو " % names if out + len(closed) >= 2 else "",
-                            "أضف بابًا ثانيًا بعيدًا عن الأول" if out == 1 else "أضف بابين متباعدين"))
+                            "افتح جانبًا من %s على الخارج، أو " % names if names and out + sum(h == "closed" for _, h in why) >= 2 else "",
+                            "أضف بابًا ثانيًا بعيدًا عن الأول" if out == 1 else "أضف بابين متباعدين",
+                            " على جدار خارجي للقاعة" if gated else ""))
     for note, on in told.values():
         note["ar"] = note["ar"].replace("[floors]", floors_text(on, building))
         if "stairless" in note:
