@@ -500,10 +500,12 @@ class DoorsOntoAFall(unittest.TestCase):
         self.assertIn(FALL, codes(review(tall(-.2, wall_h=3.9)[0])))
         self.assertNotIn(FALL, codes(review(tall(5, wall_h=3.0)[0])))
         self.assertIn(FALL, codes(review(tall(5)[0])))
-        # A room under the storey itself has that storey's floor over it: a terrace there is one.
-        model, _ = tall(5)
-        model['floors']['upper']['rooms'].append(room('out', 'terrace', [12, 0, 6, 9], walls='none', name='السطح'))
-        self.assertNotIn(FALL, codes(review(model)))
+        # A room mostly under the storey itself has that storey's floor over it: the rest of its roof is a terrace.
+        for deep, told in ((12, False), (16, True)):
+            model = dict(house(), wall_h=8.2)
+            rooms(model, 'ground')['living']['rect'] = [0, 0, 5, deep]
+            rooms(model, 'upper')['bed1']['doors'].append(door('S', 2.5))
+            self.assertEqual([i['code'] for i in P.fall_findings(model)], [FALL] if told else [], deep)
 
     def test_a_court_upstairs_stands_on_the_roof_below_it(self):
         """The same check: a court drawn upstairs over a room was «a space with no floor», and the bedroom's
