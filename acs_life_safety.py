@@ -383,6 +383,7 @@ def check(building, sprinklered=True):
     floor_height = float(building.get("floor_height") or 3.2)
     wall_t = _wall_t(building)
     fraction = SPRINKLER_FRACTION if sprinklered else 0.5
+    import warehouse_planning as WP
     findings = []
 
     def add(code, level, room, blocking, ar):
@@ -394,8 +395,14 @@ def check(building, sprinklered=True):
         area = sum(_rect(r)[2] * _rect(r)[3] for r in occupied)
         above_grade = index >= 1
         if above_grade:
-            need = exits_needed(index, area, residential, single)    # the 4th storey above grade and higher
             why = "دور سكني فوق الثالث" if residential else "دور يتجاوز 49 شخصًا (%.0f م² ÷ 9.3)" % area
+            if WP.is_warehouse(building):
+                # A store's or a factory's people are warehouse_planning's count, goods and work apart.
+                people = WP.occupant_load(occupied)
+                area = people * PERSON_M2
+                why = "%s بنحو %d شخصًا (%g م² للشخص في التخزين و%g م² في المكاتب والإنتاج)" % (
+                    floor_name(index, building), people, WP.STORAGE_M2_PER_PERSON, WP.OFFICE_M2_PER_PERSON)
+            need = exits_needed(index, area, residential, single)    # the 4th storey above grade and higher
             if len(stairs) < need:
                 # B7: a storey that needs one stair is not «above the third».
                 add("EXIT_COUNT", level_id, None, blocks("EXIT_COUNT"),
@@ -624,10 +631,6 @@ def dead_ends(building, residential=None):
 def apartment_parking(units):
     """Stalls MOMAH requires for apartments (اشتراطات المباني السكنية 2024): 1.5 per flat."""
     return math.ceil(1.5 * max(0, int(units)))
-
-
-def summary_ar(findings):
-    return ["تنبيه سلامة: " + f["ar"] for f in findings if f.get("blocking")]
 
 
 def stair_advisories(building, skip=()):

@@ -578,7 +578,7 @@ def deliver(store, row, text, correct=None, admitted=None, judge=None):
     project, actor = row["project_id"], row["created_by"]
     building, program, report = read_answer(text)
     building = DW.parsed_building(building, program)
-    DW._life_safety_notes(building)
+    DW._life_safety_notes(building, (row.get("resume_command") or {}).get("brief") or "")
     try:
         try:
             revision = DW.admit(store, project, actor, row, building,
@@ -638,6 +638,8 @@ def _render(store, row, revision, program, report):
             path = Path(directory)
             for name, raw in files.items():
                 (path / name).write_bytes(raw)
+            # Read by the checks of the exits only, never delivered.
+            (path / "brief.txt").write_text((row.get("resume_command") or {}).get("brief") or "", encoding="utf-8")
             _draw(path)
             for f in [path / "plans.pdf", path / "plans.dxf", path / "model.glb", path / "checks.json",
                       *sorted((path / "renders").glob("*.png"))]:
