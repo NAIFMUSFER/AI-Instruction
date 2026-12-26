@@ -124,6 +124,7 @@ export const APARTMENT_ISSUE_NAMES = Object.freeze({
   // the main stair's width and landings against a planning value awaiting confirmation (a note).
   STAIR_FLIGHT_DISCONTINUOUS: 'الدرج لا يتصل بين دورين',
   STAIR_MAIN_WIDTH: 'عرض الدرج أو بسطته أقل من القيمة التخطيطية',
+  STAIR_SHUT: 'درج لا باب له على أحد الأدوار',
   LIFT_OPENS_INTO_STAIR: 'المصعد يفتح داخل غرفة الدرج',
   // Audit 25 Dec 2026: every code that can stop an approval has its title here once
   // (test_named_refusals.py); without one the note read «ملاحظة تحتاج المراجعة».
