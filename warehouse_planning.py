@@ -173,9 +173,28 @@ def _rooms(model, template):
 
 def _drawn(model, template):
     """The storey's rooms, its yards with the walls and the gates the sheets draw
-    (acs_residential_access.yards_drawn), for every reading of who comes in and goes out."""
+    (acs_residential_access.yards_drawn), for every reading of who comes in and goes out. A
+    portico that lists no walls has the building's outline round it there (_outlined)."""
     from acs_residential_access import yards_drawn
-    return yards_drawn(model, template, _rooms(model, template))
+    return [_outlined(r) for r in yards_drawn(model, template, _rooms(model, template))]
+
+
+def _outlined(room):
+    """A portico, an arcade, a colonnade or a forecourt that lists no walls, with a wall on every
+    side: the sheets do not know these roles as open air (acs_geometry_contract.open_air), so they
+    draw the building's outline round one (acs_plan_drafting._envelope_pieces). Nobody walks out
+    of it and no truck drives in, whatever its role says. Any other room as it is."""
+    if _outside_space(room) and not _open_air_room(room) and not isinstance(room.get('walls'), list):
+        return dict(room, walls=list(EDGES))
+    return room
+
+
+def _outside_space(room):
+    """A space whose role says it is outside: the contract's open air, or a porch by any of its
+    names (acs_residential_access.PORCH_ROLES). One list for who drives in and who walks out;
+    whether such a space is open is what the sheets draw."""
+    from acs_residential_access import PORCH_ROLES
+    return _open_air_room(room) or _role(room) in PORCH_ROLES
 
 
 def exterior_runs(room, others, edge):
@@ -2670,24 +2689,78 @@ def dock_doors(model):
     return total
 
 
+def _way_for_trucks(a, b):
+    """How a truck passes between two spaces of one storey that share a wall: 'door', a door or a
+    gate stands in it (``a`` and ``b`` with their vehicle doors alone); 'side', neither has a wall
+    there for a truck's width; or None."""
+    import acs_residential_access as RA
+    found = None
+    for side, other in _OPPOSITE.items():
+        (line, lo, hi), (line2, lo2, hi2) = RA.edge(a, side), RA.edge(b, other)
+        low, high = max(lo, lo2), min(hi, hi2)
+        if not RA.one_wall(line, line2) or high - low < SLOT_M - 1e-6:
+            continue
+        if any(min(q, high) - max(p, low) > 1e-6 for p, q in RA.portals(a, side) + RA.portals(b, other)):
+            return 'door'
+        if high - low >= VEHICLE_DOOR_MIN_W - 1e-6 and not RA.walled_from(a, side, b) and not RA.walled_from(b, other, a):
+            found = 'side'
+    return found
+
+
+def _driven_into(rooms):
+    """id() of the rooms of a storey a truck drives into, from the open air or from another of them:
+    over a side left open for a truck's width (VEHICLE_DOOR_MIN_W), or by a door or a gate for
+    vehicles. ``rooms`` with their vehicle doors alone. What a person walks into, by any gate of
+    0.6 m, is acs_residential_access._walked_into."""
+    import acs_residential_access as RA
+    out = set()
+
+    def reached(room):
+        if RA.outside_doors(room, rooms, out) or any(id(o) in out and _way_for_trucks(room, o) for o in rooms if o is not room):
+            return True
+        for side, facing in _OPPOSITE.items():
+            if RA.open_side(room, side):
+                held = [o for o in rooms if id(o) not in out or RA.walled_from(o, facing, room)]
+                if any(b - a >= VEHICLE_DOOR_MIN_W - 1e-6 for a, b in RA.exterior_runs(room, held, side, True)):
+                    return True
+        return False
+
+    while more := {id(r) for r in rooms if id(r) not in out and reached(r)}:
+        out |= more
+    return out
+
+
 def vehicle_doors(model):
     """Ground-floor ways a truck drives into the building by: the truck doors of its rooms onto the
-    outside (outside_vehicle_doors), or onto a yard, a truck park, a canopy or a porch with walls that
-    it enters by a gate; or, with none, those written in such a space on the wall of a room, and a room's
-    side left open to it. The gate alone lets it onto the land, not into the building (26 Dec 2026)."""
+    outside (outside_vehicle_doors) or onto an open space people walk into; or, with none, the truck
+    doors written in such a space, or in a room with an open front, on the wall of another room, and a
+    room's side left open to a yard a truck drives into (_driven_into). A yard entered by a person's
+    gate lets no truck in: with one left open to its hall, a warehouse no truck can enter was approved
+    (26 Dec 2026). A truck door in a room's own wall behind such a gate, or behind a portico drawn
+    closed (_outlined), counts as it always did: nobody measured what stands before it."""
     import acs_residential_access as RA
     template = ground_template(model)
-    rooms = _drawn(model, template) if template else []
-    outside = RA._walked_into(rooms)
-    while gated := {id(r) for r, _ in outside_vehicle_doors(rooms, outside) if _open_air_room(r)} - outside:
+    stated = _rooms(model, template) if template else []
+    storey = RA.yards_drawn(model, template, stated) if template else []
+    outside = RA._walked_into(storey)
+    while gated := {id(r) for r, _ in outside_vehicle_doors(storey, outside) if _outside_space(r)} - outside:
         outside |= gated
-    trucks = [dict(r, doors=[d for d in r.get('doors') or [] if isinstance(d, dict) and vehicle_door(d, industrial=True)])
-              for r in rooms]
-    yards = [t for r, t in zip(rooms, trucks) if id(r) in outside and _open_air_room(r)]
+    count = sum(not _outside_space(room) for room, _ in outside_vehicle_doors(storey, outside))
+    if count:
+        return count
+    trucks = [dict(_outlined(r), doors=[d for d in r.get('doors') or []
+                                        if isinstance(d, dict) and vehicle_door(d, industrial=True)]) for r in storey]
+    driven = _driven_into(trucks)
     # A hall that lists no walls is open to the rooms beside it, and the sheets draw its outline on the yard's side.
-    halls = [r if isinstance(r.get('walls'), list) else dict(r, walls=list(EDGES)) for r in trucks if not _open_air_room(r)]
-    return (sum(not _open_air_room(room) for room, _ in outside_vehicle_doors(rooms, outside))
-            or sum(RA._drawn_link(yard, hall) for yard in yards for hall in halls))
+    halls = [(t, t if isinstance(r.get('walls'), list) else dict(t, walls=list(EDGES)))
+             for r, t in zip(stated, trucks) if not _outside_space(r)]
+    count = 0
+    for room, truck in zip(storey, trucks):
+        in_yard = _outside_space(room) and id(truck) in driven
+        if id(truck) in driven or id(room) in outside and _outlined(room) is room:
+            ways = [_way_for_trucks(truck, hall) for own, hall in halls if own is not truck]
+            count += sum(way == 'door' or way == 'side' and in_yard for way in ways)
+    return count
 
 
 def docks_not_fitting(model):

@@ -854,6 +854,61 @@ class Warehouses(unittest.TestCase):
                             self.assertEqual(told(written, walls=sides, hall_walls=hall, **at), [] if sides != ["N", "E", "W"] else ["error"],
                                              "its truck door written in the yard")
 
+    def test_a_truck_reaches_a_yard_only_over_an_open_side_or_by_a_gate_it_fits(self):
+        """26 Dec 2026: a yard walled on three sides with a 1.2 m gate for people counted as open to trucks, so
+        a warehouse whose hall lies open to it was approved with no way in for one."""
+        wide, narrow = RP.door("N", 9, WP.VEHICLE_DOOR_MIN_W), RP.door("N", 9, 1.2)
+        def told(*own, role="parking", kind="warehouse", hall=(), walls=("N", "E", "W"), open_hall=True, beside=()):
+            model = self.store_beside_a_yard(*own, role=role, kind=kind, docks=False, walls=list(walls), street=(RP.door("S", 9),))
+            store, yard = model["floors"]["ground"]["rooms"]
+            store.update(role="receiving", walls=["E", "W", "S"] if open_hall else "full")
+            store["doors"] = [d for d in store["doors"] if d["edge"] != "N"] + [dict(d) for d in hall]
+            yard["rect"] = [6, .2, 18, 11.8]
+            model["floors"]["ground"]["rooms"] += beside
+            return [f["severity"] for f in WP.blocking_findings(model) if f["code"] == "WAREHOUSE_NO_LOADING_DOORS"]
+        def garden(z):                                        # behind the yard's west side, z m of it left open
+            return RP.room("garden", "garden", [2, z, 4, 12 - z], walls="full", name="الحديقة")
+        for role in ("parking", "truck_court", "yard", "canopy", "porch", "portico"):
+            for kind in ("warehouse", "cold_store", "factory"):
+                with self.subTest(role=role, kind=kind):
+                    at = dict(role=role, kind=kind)
+                    self.assertEqual(told(narrow, **at), ["error"], "a gate for people alone")
+                    self.assertEqual(told(wide, **at), [], "a gate a truck fits")
+                    self.assertEqual(told(wide, open_hall=False, **at), ["error"], "and a hall closed behind it")
+                    self.assertEqual(told(walls="EW", **at), [], "open to the street")
+                    self.assertEqual(told(walls="NE", beside=[garden(1.2)], **at), ["error"], "one metre left open")
+                    self.assertEqual(told(walls="NE", beside=[garden(3.2)], **at), [], "three metres left open")
+                    truck = dict(hall=[RP.door("N", 9, 4, kind="roller", height=4)], open_hall=False)
+                    self.assertEqual(told(narrow, **truck, **at), [], "a truck door behind the narrow gate, as before")
+
+    def test_a_truck_door_written_in_a_portico_leads_into_the_hall(self):
+        """26 Dec 2026: the door written in the record of a canopy counted, in that of a portico, an arcade, a
+        colonnade or a forecourt it did not: two lists said which roles are outside."""
+        written = RP.door("S", 9, 4, kind="roller", height=4)
+        for role in ("canopy", "portico", "arcade", "colonnade", "forecourt"):
+            for kind in ("warehouse", "cold_store", "factory"):
+                for walls in ([], ["E", "W"]):
+                    for hall_walls in ("full", None):
+                        with self.subTest(role=role, kind=kind, walls=walls, hall=hall_walls):
+                            model = self.store_beside_a_yard(written, role=role, kind=kind, docks=False, walls=walls,
+                                                             street=(RP.door("S", 9),))
+                            store = model["floors"]["ground"]["rooms"][0]
+                            store.update(role="receiving", walls=hall_walls)
+                            store["doors"] = [d for d in store["doors"] if d["edge"] != "N"]
+                            self.assertNotIn("WAREHOUSE_NO_LOADING_DOORS", [f["code"] for f in WP.blocking_findings(model)])
+
+    def test_nobody_leaves_by_a_portico_the_sheets_draw_closed(self):
+        """26 Dec 2026: the sheets draw the outline round a portico that lists no walls; a store whose only door
+        for people opens under it was approved. With its walls listed it is open where the list says."""
+        for role in ("portico", "arcade", "colonnade", "forecourt", "canopy"):
+            for walls, shut in ((None, role != "canopy"), ("none", role != "canopy"), ([], False), (["E", "W"], False), ("full", True)):
+                with self.subTest(role=role, walls=walls):
+                    model = self.store_beside_a_yard(role=role, walls=walls)
+                    before = copy.deepcopy(model)
+                    told = [f["code"] for f in WP.blocking_findings(model) if f["code"] == "WAREHOUSE_NO_PERSONNEL_EXIT"]
+                    self.assertEqual(told, ["WAREHOUSE_NO_PERSONNEL_EXIT"] if shut else [])
+                    self.assertEqual(model, before, "the review changes no plan")
+
     def test_a_door_under_a_canopy_that_states_no_walls_is_a_way_out(self):
         """26 Dec 2026: a warehouse whose only door for people, or for trucks, opens under a canopy or a porch was
         refused: the canopy states no "walls", as the designer leaves it, and was read as a closed room."""
