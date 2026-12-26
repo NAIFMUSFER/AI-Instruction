@@ -292,6 +292,45 @@ def twin_side(door: dict, room: dict, other: dict) -> None:
         door["swing_into"] = (other if said.strip().lower() in STATED_INWARD else room).get("id")
 
 
+# What a door's record says of its own place or of the room behind it, never of its leaf.
+_PLACE = ("id", "edge", "offset", "width", "w", "to", "pair", "acs_door_pair")
+
+
+def one_leaf(ends: list, walled: list, industrial: bool = False, level_index=None) -> list:
+    """[(room, index, record)] of a door whose two rooms have their walls a few centimetres apart:
+    its leaf stands in one of the two, the wall of the room it opens into, and the other record is
+    its cut in the wall behind (``cut_behind``). ``ends``: its two (room, index, record), the first
+    room by id first, and what the two say of the leaf is read in that order; ``walled``: whether
+    each room has a wall on that side."""
+    (one, _, _), (two, _, _) = ends
+    if not all(isinstance(r.get("id"), str) for r in (one, two)) or one["id"] == two["id"]:
+        return ends
+    said = {}
+    for (room, _, door), (other, _, _) in (ends, ends[::-1]):
+        door = dict(door)
+        twin_side(door, other, room)                 # «in» and «out» name their room
+        said = {**{k: v for k, v in door.items() if k not in _PLACE and v is not None}, **said}
+    heights = [door["height"] for _, _, door in ends if _num(door.get("height"))]
+    if heights:
+        said["height"] = max(heights)
+    whole = []
+    for (room, k, door), (other, n, twin) in (ends, ends[::-1]):
+        across = {"room_id": other["id"], "opening_index": n, "edge": twin["edge"]}
+        if "id" in twin:
+            across["opening_id"] = twin["id"]
+        both = {k: said[k] for k in ("height", "swing_into") if k in said}
+        whole.append((room, k, {**said, **door, **both, SAME_DOOR: across}))
+    if walled[0] != walled[1]:                       # an open side has no wall for it to stand in
+        leaf = walled.index(True)
+    else:
+        swings = door_swings([dict(one, doors=[whole[0][2]]), dict(two, doors=[])], industrial, level_index=level_index)
+        leaf = int(any(swing["into"] == two["id"] for swing in swings))
+    room, k, door = whole[1 - leaf]
+    own = {f: v for f, v in door.items() if f in ends[1 - leaf][2] or f in ("height", SAME_DOOR)}
+    whole[1 - leaf] = (room, k, dict(own, leaf=False))
+    return whole
+
+
 def door_swings(rooms: list, industrial: bool = False, wall_t: float = 0.15, level_index=None) -> list:
     """Every door of one storey (``level_index``: below ground its parking hall is a room) and how
     it opens, decided once: a list of
