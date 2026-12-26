@@ -62,6 +62,7 @@ from acs_plan_store_port import SQLitePlanStoreAdapter  # noqa: E402
 from acs_residential_manifest import manifest  # noqa: E402
 from test_chat_edit_launch import provider  # noqa: E402
 import review_plans as RP  # noqa: E402
+import typology_fixtures as TF  # noqa: E402
 from test_trial_type_gate import ACTOR, JOB, PROJECT, SOURCE, Runner, generate, picture, source_row  # noqa: E402
 
 CORPUS = HERE / "fixtures" / "study_182" / "models.json"
@@ -632,6 +633,59 @@ class WhereTheExitRulesMeet(unittest.TestCase):
                 for word in words:
                     self.assertIn(word, note)
 
+    def shops_under_flats(self, storeys, own=False):
+        """typology_fixtures.mixed_use: shops and ``storeys - 1`` storeys of two flats on one stair;
+        ``own``: each storey of flats drawn by itself."""
+        model = TF.mixed_use()
+        flats = model["floors"].pop("flats")
+        model["levels"] = [{"index": i, "name": T.floor_name(i), "template": "ground" if not i else "f%d" % i if own else "f"}
+                           for i in range(storeys)]
+        model["floors"].update({level["template"]: copy.deepcopy(flats) for level in model["levels"][1:]})
+        return model
+
+    def test_flats_above_shops_keep_the_rule_of_flats_alone(self):
+        """26 Dec 2026: shops under three storeys of flats on one stair were approved, and refused once
+        the same drawing was called flats: the shops' rule counted the storeys over the street's."""
+        for storeys, blocked in ((3, False), (4, True), (5, True)):
+            for own in (False, True):
+                model = self.shops_under_flats(storeys, own)
+                with self.subTest(storeys=storeys, own=own):
+                    self.assertEqual(bool(exits_told(model, "EGRESS_EXITS_SHORT")), blocked)
+                    self.assertEqual(bool(exits_told(dict(model, meta={"type": "apartment"}), "EXIT_COUNT")), blocked)
+        self.assertEqual([LS.exits_needed(at, 10, True) for at in range(5)], [1, 1, 1, 2, 2])
+        rule = importlib.import_module("acs_typology_retail").EGRESS["exits"]
+        flats = [{"role": "bedroom", "unit_id": unit, "rect": [0, 0, 3, 3]} for unit in "ABCD"]
+        self.assertEqual([rule(flats, 10, at) for at in range(5)], [LS.exits_needed(at, 10, True) for at in range(5)])
+
+    def test_the_storeys_that_are_short_are_named_with_the_reason(self):
+        """26 Dec 2026: «الدور الأول، 15 شخصًا، الحد الأدنى 2» was said of five storeys drawn once, of which
+        only the upper two are short, and for their height."""
+        note, = exits_told(self.shops_under_flats(5), "EGRESS_EXITS_SHORT")
+        for words in ("الدور الثالث والدور الرابع، ", "السبب ارتفاع الدور: كل دور من الدور الثالث فما فوق يحتاج درجين منفصلين",
+                      "عدد أدراج الهروب المرصودة 1", "وفّر أدراج هروب مستقلة"):
+            self.assertIn(words, note)
+        self.assertNotIn("الدور الأول", note)
+        self.assertEqual([m.split("،")[0] for m in exits_told(self.shops_under_flats(5, own=True), "EGRESS_EXITS_SHORT")],
+                         ["الدور الثالث", "الدور الرابع"])
+        crowd = exits_told(shop_hall(RP.door("N", 3), size=(20, 15), role="showroom"), "EGRESS_EXITS_SHORT")
+        self.assertTrue(crowd and all("السبب" not in m and "يكفي" not in m for m in crowd), "its people say why")
+        five = TF.mixed_use()
+        five["floors"]["flats"]["rooms"] = [dict(RP.room("u%d" % i, "living", [2 + 4 * i, 2, 4, 6], name="صالة"), unit_id="U%d" % i)
+                                            for i in range(5)] + [RP.room("stairs", "stairs", [12, 8, 3, 6], name="الدرج", core_id="core")]
+        self.assertIn("فيه 5 شقق، ودرج واحد يكفي 4 شقق في الدور على الأكثر", exits_told(five, "EGRESS_EXITS_SHORT")[0])
+
+    def test_a_storey_drawn_like_the_street_s_is_left_by_its_stairs(self):
+        """One drawing used on the ground and above was judged by its street doors on every storey."""
+        rooms = lambda *stairs: [RP.room("hall", "open_office", [0, 0, 20, 8], RP.door("N", 2), RP.door("N", 17), name="القاعة"),
+                                 *(RP.room("s%d" % at, "stairs", [at, 8, 3, 6], RP.door("N", 1.5), name="الدرج", core_id="c%d" % at)
+                                   for at in stairs)]
+        for stairs, short in (((0,), True), ((0, 17), False)):
+            model = RP.building([(at, "one", rooms(*stairs)) for at in range(3)], kind="office", site=(40, 40))
+            with self.subTest(stairs=len(stairs)):
+                told = exits_told(model, "EGRESS_EXITS_SHORT")
+                self.assertEqual(bool(told), short)
+                self.assertTrue(all(m.startswith("الدور الثاني، ") for m in told), told)
+
     def no_way_up(self):
         model = RP.house()
         model["floors"]["upper"]["rooms"] = [r for r in model["floors"]["upper"]["rooms"] if r["role"] != "stairs"]
@@ -857,7 +911,8 @@ class Generation(unittest.TestCase):
 
     def test_the_ai_designer_is_asked_for_it(self):
         text = re.sub(r"\s+", " ", (ROOT / "acs_agent_designer.py").read_text(encoding="utf-8"))
-        self.assertIn("a building of flats of four storeys or more (the ground counted) needs a second, separate stair", text)
+        self.assertIn("a building of flats, alone or above shops, of four storeys or more (the street storey counted) needs a second, "
+                      "separate stair", text)
         self.assertIn("each with its own core_id and the same rect on every floor from the ground up", text)
         self.assertIn("no point is more than 76 m walk from the nearest", text)
         self.assertIn("blocking_findings(b, brief, requirements)", text)

@@ -574,9 +574,9 @@ script that builds building.json, report.md, program.json, checks.json alike).
    below, as acs_core_align does; a stair door slid onto its landing; floor no
    room covers closed) and saves one that still blocks as a draft with its
    review; never hide a finding to get past it. Life
-   safety is not optional: a building of flats of four storeys or more (the
-   ground counted) needs a second, separate stair: two stair rooms, each with
-   its own core_id and the same rect on every floor from the ground up, both
+   safety is not optional: a building of flats, alone or above shops, of four
+   storeys or more (the street storey counted) needs a second, separate stair:
+   two stair rooms, each with its own core_id and the same rect on every floor from the ground up, both
    reached from every flat through common circulation, at opposite ends of the
    floor (one villa or house may keep one stair). A lift (3+ storeys, or when the
    brief asks) stands beside the first stair with the same rect on every floor,
@@ -733,10 +733,10 @@ toilet_male or toilet_female) with no guest unit_id. Give the entry lobby
 a real exterior pedestrian door. Trace every guest room's door through
 common corridors to the required separate stairs and exits, never via a suite.
 For public buildings plan independent separated pedestrian exits. Vehicle
-doors do not count. In offices, retail, showrooms, schools, mosques and
-hotels the storey check counts each ground-floor space once, even with
-several exterior doors. Route independent exits through distinct connected
-spaces in new designs. Preserve uploaded plans and flag unresolved routes.
+doors do not count. Two exterior doors of one hall are two exits when they
+stand at least a third of the storey's diagonal apart (half without
+sprinklers); nearer ones are one exit. Doors of two different spaces need
+the same distance. Preserve uploaded plans and flag unresolved routes.
 Bank service counters are furniture at a staffed
 interface, never windows in internal walls.
 For a requested loading dock include a matching exterior dock in the receiving

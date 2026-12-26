@@ -68,13 +68,19 @@ class Transport(unittest.TestCase):
                          "first dock centre from the room edge's start"):
                 self.assertIn(rule, words)
 
-    def test_both_designers_distinguish_exit_rooms_from_door_counts(self):
+    def test_both_designers_are_told_two_far_doors_of_one_hall_are_two_exits(self):
+        """26 Dec 2026: the instructions said each space counts once, the review and its block two."""
+        import acs_typology_common as C
+        far, near = ([(0, (0.0, 0.0)), (0, (x, 0.0))] for x in (9.0, 3.0))
+        self.assertEqual((C.separate_exits(far, 8), C.separate_exits(near, 8)), (2, 1))
         prompts = [OD.request("فندق بوتيك على أرض ٢٦ × ٣٤")["instructions"]]
         prompts.extend(OD.D.system_prompt(kit) for kit in (True, False))
         for prompt in prompts:
             words = " ".join(prompt.split())
-            self.assertIn("counts each ground-floor space once, even with several exterior doors", words)
-            self.assertIn("independent exits through distinct connected spaces in new designs", words)
+            self.assertNotIn("counts each ground-floor space once", words)
+            self.assertIn("Two exterior doors of one hall are two exits when they stand at least a third of the storey's "
+                          "diagonal apart", words)
+            self.assertIn("a building of flats, alone or above shops, of four storeys or more (the street storey counted)", words)
             self.assertIn("Preserve uploaded plans and flag unresolved routes", words)
 
     def test_production_default_and_rollback(self):

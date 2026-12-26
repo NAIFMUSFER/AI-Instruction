@@ -180,7 +180,7 @@ def program_text(options=None):
              '- مساحة العمل الصافية ' + str(int(per * WORKSPACE_M2)) + ' م² في الدور على الأقل (10 م² لكل مكتب).',
              '- مراحيض الرجال ' + str(C.tiered(males, WC_MALE)) + ' والنساء ' + str(C.tiered(females, WC_FEMALE))
              + ' في كل دور، والمغاسل ' + str(C.tiered(males, LAV)) + ' و' + str(C.tiered(females, LAV)) + '.',
-             '- المخارج: ' + ('درج واحد يكفي' if floors == 1 and per <= 49 else 'درجان متباعدان على الأقل') + '.',
+             '- المخارج: ' + ('درج واحد يكفي' if C.required_exits(per, floors - 1, EGRESS['single_exit']) <= 1 else 'درجان متباعدان على الأقل') + '.',
              '- مقاعد الاجتماعات نحو ' + str(max(4, int(math.ceil(per * 0.2)))) + ' مقعدًا (2 م² للمقعد).']
     if floors >= 3:
         lines.append('- مصعد واحد على الأقل يخدم كل الأدوار.')
