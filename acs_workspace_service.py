@@ -1711,58 +1711,71 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 # infeasible); then exact dock doors on the dock zones' exterior walls, and one
                 # shift that keeps a truck court and the setbacks. Rooms that stand on each other are
                 # parted by these free steps wherever they can be, before the paid correction.
-                from warehouse_soft_area_fit import clear_free, fit_to_land, roof_ways, short_of
+                from warehouse_soft_area_fit import as_good, clear_free, fit_to_land, roof_ways
+                laid, blocks = result["building"], lambda plan: _warehouse_blocks(plan, brief, requirements, confirmed, rules)
 
-                def fitted(plan):
+                def fitted(plan, roofs):
                     left = WP.drawn_margins(plan, brief, setbacks)
                     return *fit_to_land(plan, needs, target, dock_intents, setbacks, truck['court'],
-                                        truck['length'], brief, left, WP.built_area(aside)), left
-                laid = result["building"]
-                ways = roof_ways(laid, aside, needs, requirements, target, dock_intents)
-                for aside, _ in ways:
-                    overlapping, result["building"], clear, smaller = clear_free(laid, needs, target, lambda plan: fitted(plan)[0],
-                                                                                 WP.built_area(aside))
-                    if clear:
-                        break
+                                        truck['length'], brief, left, WP.built_area(roofs)), left
+
+                def parted(roofs):
+                    return clear_free(laid, needs, target, lambda plan: fitted(plan, roofs)[0], WP.built_area(roofs))
+
+                def stood(halls, roofs, spared, smaller):
+                    """The plan of these rooms and roofs on the land, its doors and its notes in it, or the refusal."""
+                    roofs, area = copy.deepcopy(roofs), -1.0
+                    try:
+                        while area != (area := target and WP.built_area(roofs)):    # a canopy cut to the free land leaves the halls more
+                            plan, resized, margins = fitted(halls, roofs)
+                            plan, notes = WP.layout_docks(plan, requirements, dock_intents, brief)
+                            unshifted = copy.deepcopy(plan)
+                            plan, moved = WP.place_for_truck_court(plan, requirements, setbacks, truck['court'], margins, resized or smaller)
+                            plan = SH.record("truck_court", unshifted, plan)
+                            plan, outside = WP.ground_back(plan, roofs, setbacks, truck['court'], target)
+                    except PlanError as exc:
+                        return exc
+                    told = notes + moved + spared + outside + WP.margins_note(plan, brief, setbacks)
+                    # QA 2026-12-08 (FE-4): personnel exits, room doors and windows.
+                    plan, opened = WP.place_openings(plan, requirements)
+                    WP.disclose(plan, told + opened)
+                    # A stair or lift of several storeys carries one core id, whether the planner wrote it or not.
+                    from acs_core_align import tie_cores
+                    tie_cores(plan)
+                    return plan
+
+                def way(roofs, spared, overlapping, halls, smaller):
+                    return stood(SH.record("overlap", copy.deepcopy(overlapping), copy.deepcopy(halls)), roofs, spared, smaller)
+                outside_ids = {item['room']['id'] for item in aside}
+                *longer, (aside, spared) = roof_ways(laid, aside, needs, requirements, target, dock_intents)
+                overlapping, result["building"], clear, smaller = parted(aside)
+                kept = None if clear else next((plan for plan in (way(*roofs, *again[:2], again[3]) for roofs in longer
+                                                                  for again in [parted(roofs[0])] if again[2])
+                                                if isinstance(plan, dict) and blocks(plan) == {}), None)
             overlapping = copy.deepcopy(overlapping)
-            if not clear:
+            if not clear and not (warehouse and kept):
                 result["building"] = repair_overlap(result["building"], prompt, budget)
-            result["building"] = SH.record("overlap", overlapping, result["building"])
-            if warehouse:
-                halls, best = result['building'], None
-                for aside, spared in ways:                      # a canopy is made shorter only where the plan needs it
-                    roofs = -1.0
-                    while roofs != (roofs := target and WP.built_area(aside)):     # a canopy cut to the free land leaves the halls more
-                        plan, resized, margins = fitted(halls)
-                        plan, notes = WP.layout_docks(plan, requirements, dock_intents, brief)
-                        unshifted = copy.deepcopy(plan)
-                        plan, moved = WP.place_for_truck_court(plan, requirements, setbacks, truck['court'], margins, resized or smaller)
-                        plan = SH.record("truck_court", unshifted, plan)
-                        plan, outside = WP.ground_back(plan, aside, setbacks, truck['court'])
-                    missed = len(short_of(plan, requirements, target))
-                    if best is None or missed < best[0]:
-                        best = missed, plan, notes + moved + spared + outside
-                    if not missed:
+            if not warehouse:
+                result["building"] = SH.record("overlap", overlapping, result["building"])
+            elif kept:                              # with its canopies longer it needed no paid correction
+                result["building"] = kept
+            else:
+                # The canopies as short as the least areas and the docks leave them; longer ones only
+                # where the plan is as good with them (26 Dec 2026).
+                kept = way(aside, spared, overlapping, result["building"], smaller)
+                for roofs in longer:
+                    again = parted(roofs[0]) if clear else (overlapping, result["building"], True, smaller)
+                    plan = way(*roofs, *again[:2], again[3]) if again[2] else None
+                    if isinstance(plan, dict) and (as_good(plan, kept, outside_ids, requirements, target, blocks) if isinstance(kept, dict)
+                                                   else blocks(plan) == {}):
+                        kept = plan
                         break
-                _, result['building'], told = best
-                told += WP.margins_note(result['building'], brief, setbacks)
-                # QA 2026-12-08 (FE-4): personnel exits, room doors and windows.
-                result['building'], opened = WP.place_openings(result['building'], requirements)
-                WP.disclose(result['building'], told + opened)
-                # A stair or lift of several storeys carries one core id, whether the planner wrote it or not.
-                from acs_core_align import tie_cores
-                tie_cores(result['building'])
+                if isinstance(kept, PlanError):
+                    raise kept
+                result["building"] = kept
         emit("REVIEW",provider_calls=budget["used"])
     candidate = result["building"]
-    land = [confirmed.get(k) for k in ("site_width_m", "site_depth_m")]
-    if (rules is None and all(type(confirmed.get(k)) in (int, float) and confirmed[k] > 0
-                              for k in ("building_width_m", "building_depth_m", "site_width_m", "site_depth_m"))):
-        # Review 48: the site is the confirmed building (the prompt above), and the
-        # land is recorded beside it, as the manifests do, so the review measures
-        # the land the plan was made for instead of taking «the building fits» for it.
-        if not isinstance(candidate.get('meta'), dict):
-            candidate['meta'] = {}
-        candidate['meta']['acs_plot'] = {'w': land[0], 'd': land[1]}
+    _land_beside(candidate, confirmed, rules)
     if residential or building_type:
         # Server-derived like the warehouse type above (detect_type of the brief),
         # never left to the provider. Without it a residential revision had no
@@ -1961,6 +1974,28 @@ def shown_blocking(items):
         (rest if item["code"] in kinds else first).append(item)
         kinds.add(item["code"])
     return (first + rest)[:BLOCKING_SHOWN]
+
+
+def _land_beside(plan, confirmed, rules):
+    """Review 48: the site is the confirmed building (the planner's prompt), and the land is recorded beside it,
+    as the manifests do, so the review measures the land the plan was made for instead of taking «the building
+    fits» for it."""
+    if (rules is None and all(type(confirmed.get(k)) in (int, float) and confirmed[k] > 0
+                              for k in ("building_width_m", "building_depth_m", "site_width_m", "site_depth_m"))):
+        if not isinstance(plan.get('meta'), dict):
+            plan['meta'] = {}
+        plan['meta']['acs_plot'] = {'w': confirmed["site_width_m"], 'd': confirmed["site_depth_m"]}
+    return plan
+
+
+def _warehouse_blocks(plan, brief, requirements, confirmed, rules):
+    """What the review would stop ``plan`` for, by code, or None for a plan it cannot read."""
+    from acs_plan_voids import _blocking
+    seen = _land_beside(copy.deepcopy(plan), confirmed, rules)
+    if rules is not None:
+        import acs_plot_rules as P
+        P.stamp(seen, rules)
+    return _blocking(seen, brief, requirements)
 
 
 def _free_repairs(model, requirements, brief, locked, *, hold=False, edit=False):
