@@ -55,6 +55,21 @@ class PlanError(ValueError):
         super().__init__(message)
 
 
+class GeometryRefused(PlanError):
+    """A plan its drawing cannot be made of, with what stops it: every refusal said «غرف متداخلة، أو خارج
+    حدود الأرض» and «جرّب أبعادًا أخرى», of a stair left behind by its storey too (26 Dec 2026).
+    ``issues``: the findings that stop it (_geometry); ``reason``: the first one, for the customer."""
+
+    def __init__(self, issues: list[dict], model: dict):
+        self.reason = stop_words(issues[0], model)
+        self.detail = " ".join("%s %s" % (i.get("code"), i.get("path") or "") for i in issues[:4])
+        PlanError.__init__(self, "INVALID_GEOMETRY", "تعذّر رسم المخطط: " + self.reason)
+
+    def checkpoint(self) -> dict:
+        """What a written edit's job keeps of it (acs_workspace_service.chat_failure_message)."""
+        return {"kind": "geometry_refused", "reason": self.reason}
+
+
 def canonical(value: Any) -> str:
     """Bounded JSON only; do not coerce missing/invalid values or use defaults."""
     count = 0
@@ -358,6 +373,48 @@ ROOM_MESSAGES = {
     "ROOM_OVERLAP": "يتداخل مع «%s» في الدور نفسه. أزِح أحدهما أو صغّره حتى يتلامس جداراهما.",
     "FEATURE_OVERLAP": "يتداخل مع «%s» عند البروز. قلّل عمق البروز أو أزِح إحدى الغرفتين.",
 }
+
+
+def stop_words(issue: dict, model: dict) -> str:
+    """A finding of _geometry in one sentence for a customer who has no review to open: the room and its
+    storey by their names, never «[template/room]»."""
+    from acs_storey_names import floors_text, said_name
+    words = str(issue.get("message") or "في المخطط خلل يمنع رسمه. أعد طلبك بتغيير واحد في كل مرة.")
+    lead = re.match(r"\[([^/\]]+)/([^\]]+)\]\s*", words)
+    if not lead:
+        return words
+    template, room_id = lead.groups()
+    room = next((r for r in model["floors"][template]["rooms"] if r["id"] == room_id), {})
+    at = [l["index"] for l in model["levels"] if l.get("template") == template]
+    return "«%s»%s: %s" % (said_name(room)[:60], " في " + floors_text(at, model) if at else "", words[lead.end():])
+
+
+def _level_fault(level: Any, seen: set, model: dict) -> str:
+    """What is wrong with one storey of the list, by its name, and what to do."""
+    from acs_storey_names import floor_name, own_name, storey_name
+    if not isinstance(level, dict):
+        return "أحد أدوار المبنى بلا اسم ولا رقم ولا غرف. اطلب بتعديل مكتوب حذفه، أو اكتب اسمه وغرفه."
+    index = level.get("index")
+    name = storey_name(level, model["levels"]) if type(index) is int or own_name(level, model["levels"]) else "أحد أدوار المبنى"
+    if type(index) is not int:
+        return name + " بلا رقم يبيّن مكانه بين الأدوار. اطلب بتعديل مكتوب أن يوضع فوق دور تسمّيه أو تحته."
+    if index in seen:
+        same = floor_name(index)
+        return ("في التصميم دوران كلاهما %s" % same if name == same else "%s يحمل رقم دور آخر، وهو رقم %s" % (name, same)) \
+            + ". اطلب بتعديل مكتوب ترتيب الأدوار واحدًا فوق الآخر، أو حذف المكرر."
+    return name + " بلا مخطط: لا غرف مرسومة له. اطلب بتعديل مكتوب إضافة غرفه، أو حذف الدور."
+
+
+def _spare_words(rooms: list) -> str:
+    """A floor plan no storey uses, told by its rooms: its key is ACS's own."""
+    from acs_storey_names import said_name
+    if not rooms:
+        return "في التصميم مخطط دور فارغ لا يتبع أي دور من أدوار المبنى. اطلب بتعديل مكتوب حذفه."
+    named = list(dict.fromkeys("«%s»" % said_name(dict(r, id=None))[:40] for r in rooms))
+    return ("في التصميم مخطط دور لا يتبع أي دور من أدوار المبنى، وفيه %s%s. اطلب بتعديل مكتوب أن يُجعل لدور تسمّيه، أو أن يُحذف."
+            % ("، ".join(named[:3]), " وغيرها" if len(named) > 3 else ""))
+
+
 DIMENSION_AR = {"floor_height": "ارتفاعات الأدوار", "wall_h": "ارتفاعات الجدران", "wall_t": "سماكات الجدران"}
 
 
@@ -397,7 +454,7 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
         if (not isinstance(level, dict) or type(level.get("index")) is not int
                 or level["index"] in seen or not _id(level.get("template"))
                 or level["template"] not in model["floors"]):
-            issue("INVALID_LEVEL", "/levels")
+            issue("INVALID_LEVEL", "/levels", _level_fault(level, seen, model))
             levels_valid = False
             continue
         if "elevation" in level and not _number(level["elevation"]):
@@ -408,9 +465,9 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
     areas, room_counts = {}, {}
     for template, floor in model["floors"].items():
         path = "/floors/" + template
-        if template not in used:
-            issue("UNREFERENCED_TEMPLATE", path)
         rooms = floor["rooms"]
+        if template not in used:
+            issue("UNREFERENCED_TEMPLATE", path, _spare_words(rooms))
         if not rooms:
             at = [l["index"] for l in levels if isinstance(l, dict) and l.get("template") == template and type(l.get("index")) is int]
             issue("EMPTY_TEMPLATE", path, floors_text(at, model) + " بلا غرف مرسومة. أضف غرفه في تعديل مكتوب، أو احذف الدور." if at else None)
@@ -463,14 +520,14 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
         room_counts[template] = len(rooms) - int(shell is not None)
     if not model["floors"]:
         issue("EMPTY_MODEL", "/floors")
-    from acs_stairs import _uses_stair_contract, stair_connections, template_scope_aliases, validate_stair_report
+    from acs_stairs import _uses_stair_contract, fault_words, stair_connections, template_scope_aliases, validate_stair_report
     if not issues and _uses_stair_contract(model):
         try:
             template_scope_aliases(model)
             stair_connections(model)
             validate_stair_report(model)
         except ValueError as exc:
-            issue(str(exc), '/floors')
+            issue(str(exc), '/floors', fault_words(exc, model))
     # A level explicitly declared ``kind: "roof"`` is a roof deck, never an occupied
     # storey (acs_arch reports it the same way). It stays in the model, the plans
     # and the 3D artifact, and is measured separately instead of inflating storey

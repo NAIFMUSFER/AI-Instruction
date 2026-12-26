@@ -208,6 +208,10 @@ def chat_failure_message(row):
     said = kept.get("reason") if kept.get("kind") == "chat_unchanged" else None
     if row.get("error_code") == FOOTPRINT_CODE and isinstance(said, str) and 0 < len(said) <= 520:
         return said + spent_text(row.get("provider_calls"))     # it says that nothing was saved
+    stopped = kept.get("reason") if kept.get("kind") == "geometry_refused" else None
+    if row.get("error_code") == "INVALID_GEOMETRY" and isinstance(stopped, str) and 0 < len(stopped) <= 520:
+        # What stopped it (acs_plan_review.GeometryRefused); a job of before kept the code alone.
+        return "لم يُطبّق التعديل: " + stopped + " نسختك كما هي." + spent_text(row.get("provider_calls"))
     if row.get("error_code") == "ACS_TIMEOUT":
         from acs_generation_job import DEFAULT_TIMEOUT_S
         text = ("لم يُنهِ الذكاء الاصطناعي التعديل خلال مهلته (" + str(max(1, round(DEFAULT_TIMEOUT_S / 60)))

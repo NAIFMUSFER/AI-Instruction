@@ -160,7 +160,17 @@ def _world_rect(rect, obj, room):
 
 
 def stair_connections(model):
-    """Validate all U connections against current physical instances; never repair."""
+    """Validate all U connections against current physical instances; never repair. A fault carries the
+    storey of its stair (``exc.level``), for who tells the customer of it (fault_words)."""
+    at=[None]
+    try:
+        return _connections(model,at)
+    except ValueError as exc:
+        exc.level=at[0]
+        raise
+
+
+def _connections(model, at):
     if not _shape_valid(model):
         raise ValueError('STAIR_MODEL_INVALID')
     _validate_forms(model)
@@ -178,6 +188,7 @@ def stair_connections(model):
             for obj in room.get('objects',[]) or []:
                 if not isinstance(obj,dict) or obj.get('form') != 'u_return':
                     continue
+                at[0]=level
                 geometry=resolve_stair_geometry(obj); s=obj['stair']
                 target=by_index.get(s['target_level_index'])
                 if (s['source_level_index']!=level['index'] or abs(s['source_elevation_m']-elev)>EPS or
@@ -642,6 +653,30 @@ def with_default_stairs(model, stops=None):
         return model,None,'STAIR_MODEL_INVALID'
     meta['acs_stairs']=copy.deepcopy(report)
     return out,report,None
+
+
+# Why a plan is not drawn with the stairs it holds, by the code of this module's own check: the finding
+# had no words, and the customer was told to try other sizes.
+_AGAIN = ' اطلب بتعديل مكتوب أن يُرسم الدرج بين الدورين من جديد.'
+_FAULTS = {
+    'STAIR_CONNECTION_STALE': 'الدرج المرسوم في {a} لم يعد يصل إلى دور فوقه: تغيّرت الأدوار أو ارتفاعاتها بعد رسمه. اطلب بتعديل مكتوب أن يُرسم من جديد، أو أن يُحذف.',
+    'STAIR_CORE_ALIGNMENT_CHANGED': 'الدرج المرسوم في {a} لا تقابله غرفة درج في الموضع نفسه من الدور الذي فوقه. اطلب بتعديل مكتوب غرفتي درج متطابقتين في الدورين.',
+    'STAIR_CORE_TOO_SMALL': 'الدرج المرسوم في {a} لا تتسع له غرفته. اطلب بتعديل مكتوب توسيع غرفة الدرج في الدورين، أو درجًا أصغر.',
+    'STAIR_ENTRY_CHANGED': 'باب غرفة الدرج في {a} أو في الدور الذي فوقه لا يفتح على أول الدرج المرسوم. اطلب بتعديل مكتوب بابًا واحدًا لها في الجدار نفسه من الدورين.',
+    'STAIR_ROOF_ACCESS_UNSUPPORTED': 'في السطح درج مرسوم، ولا دور فوقه. اطلب بتعديل مكتوب حذفه.',
+}
+_FAULT_ELSE = 'الدرج المرسوم في {a} ناقص المقاسات، أو لا يطابق الدورين اللذين يصل بينهما.' + _AGAIN
+_FAULT_NOWHERE = 'الدرج المرسوم في المبنى لا يطابق أدواره كما هي الآن. اطلب بتعديل مكتوب أن يُرسم الدرج بين الأدوار من جديد.'
+
+
+def fault_words(exc, model):
+    """A fault of stair_connections, template_scope_aliases or validate_stair_report for the customer."""
+    from acs_storey_names import storey_name
+    level=getattr(exc,'level',None)
+    words=_FAULTS.get(str(exc),_FAULT_ELSE if level else _FAULT_NOWHERE)
+    if '{a}' not in words:
+        return words
+    return words.format(a=storey_name(level,model['levels'])) if level else _FAULT_NOWHERE
 
 
 # What an edit that changed the storeys says of their stairs, in the version's notes. One of an

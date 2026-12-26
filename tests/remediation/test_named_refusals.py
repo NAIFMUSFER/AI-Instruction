@@ -17,6 +17,7 @@ from unittest import mock
 import acs_core_align as CA
 import acs_self_heal as SH
 from acs_plan_bridge import existing_geometry_verifier
+from acs_plan_review import PlanError, _geometry
 from acs_stairs import with_default_stairs
 from review_plans import codes, door, flats, house, messages, review, room, rooms, window, with_basement
 
@@ -549,6 +550,106 @@ class ThePlansOwnGeometry(unittest.TestCase):
         for note in found:
             with self.subTest(code=note['code']):
                 self.assertRegex(note.get('message') or '', '[\u0600-\u06ff]')
+
+
+    def test_a_storey_and_a_floor_plan_that_do_not_meet_are_named(self):
+        """«تعريف الأدوار أو ربطها بالمخططات غير صالح» named no storey and gave nothing to do (26 Dec 2026)."""
+        def unbound(model):
+            model['levels'][1]['template'] = 'gone'
+
+        def twice(model):
+            model['levels'].append(dict(model['levels'][1], id='L9', name='الملحق'))
+
+        def uncounted(model):
+            model['levels'][1].update(index=None, name='الملحق')
+
+        def unread(model):
+            model['levels'].append('x')
+
+        def spare(model):
+            model['floors']['spare'] = {'rooms': [room('spare_a', 'majlis', [0, 0, 4, 4], name='المجلس الشتوي'), dict(room('spare_b', 'wc', [4, 0, 2, 2]), name=' ')]}
+
+        def empty(model):
+            model['floors']['spare'] = {'rooms': []}
+        for change, code, words in ((unbound, 'INVALID_LEVEL', ('الدور الأول بلا مخطط', 'إضافة غرفه، أو حذف الدور')),
+                                    (twice, 'INVALID_LEVEL', ('الملحق يحمل رقم دور آخر، وهو رقم الدور الأول', 'ترتيب الأدوار')),
+                                    (uncounted, 'INVALID_LEVEL', ('الملحق بلا رقم', 'فوق دور تسمّيه أو تحته')),
+                                    (unread, 'INVALID_LEVEL', ('أحد أدوار المبنى', 'حذفه')),
+                                    (spare, 'UNREFERENCED_TEMPLATE', ('«المجلس الشتوي»، «دورة مياه»', 'يُجعل لدور تسمّيه، أو أن يُحذف')),
+                                    (empty, 'UNREFERENCED_TEMPLATE', ('مخطط دور فارغ', 'حذفه'))):
+            with self.subTest(change.__name__):
+                model = house()
+                change(model)
+                [note] = [i for i in _geometry(model)[0] if i['code'] == code]
+                for word in words:
+                    self.assertIn(word, note['message'])
+                self.assertNotRegex(note['message'], '[A-Za-z]')
+
+
+class ARefusedEditSaysWhatStoppedIt(unittest.TestCase):
+    """A written edit refused for a stair was told «غرف متداخلة» and «جرّب أبعادًا أخرى», after it was paid for."""
+
+    def refused(self, change):
+        from types import SimpleNamespace
+        from acs_plan_projection import project
+        model = with_default_stairs(house())[0]
+        change(model)
+        with self.assertRaises(PlanError) as caught:
+            project(SimpleNamespace(model=model), 0)
+        self.assertEqual(caught.exception.code, 'INVALID_GEOMETRY')
+        return caught.exception
+
+    def left_behind(self, model):
+        model['levels'][1]['elevation'] = 4.0                   # the storey went up and its stair did not
+
+    def crossed(self, model):
+        rooms(model, 'upper')['land']['rect'][2] += 1
+
+    def test_the_reason_names_the_storey_and_what_to_do(self):
+        for change, words in ((self.left_behind, ('الدرج المرسوم في الدور الأرضي', 'أن يُرسم من جديد')),
+                              (self.crossed, ('في الدور الأول: يتداخل مع «', 'صغّره')),
+                              (lambda m: m['meta']['acs_stairs'].update(generated_connections=5), ('لا يطابق أدواره', 'من جديد'))):
+            said = str(self.refused(change))
+            for word in words:
+                self.assertIn(word, said)
+            self.assertNotRegex(said, r'أبعاد[ًا]* أخرى|[A-Za-z\[]')
+
+    def test_a_direct_command_and_the_job_of_a_paid_edit_say_it(self):
+        import asyncio
+        import acs_failure_words as W
+        import acs_plan_http as DIRECT
+        import acs_workspace_http as H
+        stopped = self.refused(self.left_behind)
+        self.assertEqual(DIRECT.plan_error_message(stopped.code, str(stopped)), str(stopped))
+        self.assertIn('STAIR_CONNECTION_STALE', DIRECT._english_detail(stopped), 'the operator reads the code')
+        row = {'id': 'j', 'state': 'RUNNING', 'expected_head': 'r', 'resume_command': {'action': 'chat_edit'}}
+
+        class Store:
+            def _request(self, method, path, payload=None, **kwargs):
+                row.update(payload)
+
+        def chat(*args, on_progress=None):
+            on_progress({'phase': 'UNDERSTANDING', 'provider_calls': 1})
+            raise stopped
+        with mock.patch.object(H.SERVICE, 'chat_and_save', side_effect=chat):
+            asyncio.run(H.WorkspaceMiddleware(None)._finish(Store(), 'p', 'a', {'action': 'chat_edit', 'job_id': 'j'}))
+        self.assertEqual((row['error_code'], row['checkpoint']), ('INVALID_GEOMETRY', {'kind': 'geometry_refused', 'reason': stopped.reason}))
+        listed = {'id': 'j', 'state': 'FAILED', 'error_code': row['error_code'], 'expected_head': 'r', 'provider_calls': 1, 'action': 'chat_edit',
+                  'checkpoint_kind': row['checkpoint']['kind'], 'unchanged_reason': row['checkpoint']['reason']}
+
+        class Listing:
+            def _request(self, *args, **kwargs):
+                return [listed]
+        for job in (H._job_view(row)['job'], H._last_failed_job(Listing(), 'p', 'a', 'r')):     # at once, and on another device
+            self.assertTrue(job['error_message'].startswith('لم يُطبّق التعديل: ' + stopped.reason + ' نسختك كما هي.'), job['error_message'])
+            self.assertNotIn('متداخلة', job['error_message'])
+        self.assertIn('غرف متداخلة', W.reason(dict(row, checkpoint=None)), 'a job of before keeps the code alone')
+
+    def test_no_table_tells_him_to_try_other_sizes_for_every_refusal(self):
+        from acs_plan_http import PLAN_ERROR_ARABIC
+        page = (ROOT / 'public/app/ui/connected-workspace.mjs').read_text(encoding='utf-8')
+        self.assertNotIn('أبعادًا أخرى', PLAN_ERROR_ARABIC['INVALID_GEOMETRY'])
+        self.assertIn("INVALID_GEOMETRY:'%s'" % PLAN_ERROR_ARABIC['INVALID_GEOMETRY'], page)
 
 
 class EveryCodeHasATitle(unittest.TestCase):

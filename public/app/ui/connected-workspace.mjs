@@ -540,7 +540,7 @@ function safeError(e,submitter) {
 // Server messages without Arabic text (engine diagnostics) never reach the owner raw.
 const hasArabic=text=>/[\u0600-\u06FF]/.test(text);
 const englishServerMessages={
-  INVALID_GEOMETRY:'لم يُحفظ التعديل: الأبعاد الجديدة تُحدث تداخلًا أو خللًا يمنع رسم المخطط. نسختك كما هي؛ جرّب أبعادًا أخرى.',
+  INVALID_GEOMETRY:'تعذّر رسم المخطط: في غرفه أو أدواره خلل لم نتعرف عليه. نسختك المحفوظة كما هي.',
   OPTION_TYPOLOGY_UNKNOWN:'مقارنة مؤشرات النسخ غير متاحة لهذا المشروع لأن نوع المبنى غير مسجّل في نسخه المحفوظة.',
   OPTION_TYPOLOGY_MISMATCH:'لا يمكن مقارنة نسختين لنوعي مبنى مختلفين.',
   ROOM_NOT_FOUND:'الفراغ المحدد غير موجود في هذه النسخة. افتح آخر نسخة ثم أعد الاختيار.',
