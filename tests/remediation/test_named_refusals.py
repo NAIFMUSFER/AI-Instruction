@@ -115,6 +115,21 @@ class ARefusalIsNamed(unittest.TestCase):
             self.assertFalse(report['can_approve'])
             self.assertIn('[ground/kitchen] %s: نافذة الجدار الشرقي.' % word, self.named(report))
 
+    def test_the_example_writes_what_this_room_lacks(self):
+        """The independent checker, 26 December 2026: windows with no height were told «مثل «ارتفاع الباب 2.1 م»»."""
+        for kind, key, example in (('doors', 'height', 'ارتفاع باب الجدار الغربي 2.1 م'), ('windows', 'height', 'ارتفاع نافذة الجدار الشرقي 1.4 م'),
+                                   ('doors', 'width', 'عرض باب الجدار الغربي 1 م'), ('windows', 'width', 'عرض نافذة الجدار الشرقي 1.5 م'),
+                                   ('windows', 'offset', 'ضع نافذة الجدار الشرقي في منتصفه'), ('doors', 'offset', 'ضع باب الجدار الغربي في منتصفه')):
+            model = house()
+            opening = rooms(model, 'ground')['kitchen'][kind][0]
+            del opening[key]
+            told = [i['message'] for i in review(model)['issues'] if i['code'] == 'OPENING_INCOMPLETE']
+            self.assertEqual(len(told), 1, told)
+            self.assertIn('اكتب الناقص في تعديل مكتوب، مثل «%s».' % example, told[0])
+        model = house()
+        rooms(model, 'ground')['kitchen']['windows'][0]['sill'] = 'منخفض'
+        self.assertIn('مثل «اجعل حافة نافذة الجدار الشرقي السفلية على ارتفاع 0.9 م»', messages(review(model))[0])
+
     def test_a_size_that_is_no_number_is_a_missing_size(self):
         """«0.9» as text or a yes passed the review and was then refused by the drawings."""
         for key, word in (('width', 'بلا عرض'), ('height', 'بلا ارتفاع'), ('offset', 'بلا موضع على الجدار'),
