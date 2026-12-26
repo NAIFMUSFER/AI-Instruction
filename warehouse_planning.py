@@ -827,12 +827,40 @@ def _clear_part(rect, land, taken):
     return [x0, z0, x1 - x0, z1 - z0]
 
 
-def ground_back(building, taken, setbacks=None):
+def _whole_place(rect, land, taken, apart):
+    """The place nearest ``rect`` on ``land`` that holds it whole, as drawn or turned, on none of
+    ``taken`` and out of ``apart``; or None."""
+    near, blocks = [], list(taken) + list(apart)
+    for turned, (w, d) in enumerate(((rect[2], rect[3]), (rect[3], rect[2]))):
+        for x in {land[0], land[2] - w} | {v for a, _, c, _ in blocks for v in (a - w, a, a + c - w, a + c)}:
+            for z in {land[1], land[3] - d} | {v for _, b, _, e in blocks for v in (b - d, b, b + e - d, b + e)}:
+                if min(x - land[0], z - land[1], land[2] - x - w, land[3] - z - d) >= -1e-6 and all(
+                        _apart([x, z, w, d], other) >= -1e-6 for other in blocks):
+                    far = abs(x + w / 2 - rect[0] - rect[2] / 2) + abs(z + d / 2 - rect[1] - rect[3] / 2)
+                    near.append((round(far, 6), turned, x, z, w, d))
+    return list(min(near)[2:]) if near else None
+
+
+def _before_trucks(rooms, court, truck):
+    """The land the trucks stand on, before each dock wall (``court`` deep) and each truck's door."""
+    faces = [(r, d['edge'], court) for r in rooms for d in r.get('docks') or [] if isinstance(d, dict) and d.get('edge') in EDGES]
+    faces += [(r, door['edge'], truck) for r, door in outside_vehicle_doors(rooms)]
+    out = []
+    for room, edge, deep in faces:
+        x, z, w, d = _rect(room)
+        out.append({'N': [x, z - deep, w, deep], 'S': [x, z + d, w, deep],
+                    'W': [x - deep, z, deep, d], 'E': [x + w, z, deep, d]}[edge])
+    return out
+
+
+def ground_back(building, taken, setbacks=None, court=TRUCK_COURT_MIN):
     """(building, notes): the spaces outside once the building stands. The ground of ``taken``
     (ground_apart) is drawn in the site, at the wall it was drawn at; an open space that is still a
     room is kept on the land and, where the review measures it, between the stated ``setbacks``.
-    Each is cut to the land that is free, and the customer is told: a space outside never makes
-    the plan fail."""
+    A car park whose place is no longer free goes whole, as drawn or turned, to the nearest free
+    land that is not before the trucks' doors (the ``court``, or a truck's length where the land
+    leaves no more). The others, and a car park no land holds, are cut to the land that is free,
+    and the customer is told: a space outside never makes the plan fail."""
     template, site = ground_template(building), _site(building)
     if template is None or site is None:
         return building, []
@@ -843,7 +871,7 @@ def ground_back(building, taken, setbacks=None):
     keep = {e: v + half for e, v in (setbacks or {}).items() if e in EDGES and _num(v) and v > 0}
     inside = (keep.get('W', 0.0), keep.get('N', 0.0), site['w'] - keep.get('E', 0.0), site['d'] - keep.get('S', 0.0))
     ground = [lv for lv in out['levels'] if isinstance(lv, dict) and lv.get('template') == template][:1]
-    cut, gone, drawn = {}, ['«%s»' % said_name(r) for r in taken['gone']], []
+    cut, gone = {}, ['«%s»' % said_name(r) for r in taken['gone']]
 
     def told(room, part):
         cut[room.get('id')] = '«%s» إلى %s × %s م' % (said_name(room), _fmt(part[2]), _fmt(part[3]))
@@ -873,12 +901,25 @@ def ground_back(building, taken, setbacks=None):
                 if room.get('id') in cut:
                     told(room, part)
     rooms = _rooms(out, template)
-    now, kept = footprint_of(out, _main(out)), []
-    for room, was in taken['ground']:
-        part = fitted(room, _beside(_rect(room), was, now or was), plot, [_rect(r) for r in rooms] + drawn)
+    now, kept, moved, busy = footprint_of(out, _main(out)), [], [], [_rect(r) for r in rooms]
+
+    def no_longer_free(item):
+        room, rect = item
+        part = _clear_part(rect, plot, busy) if 'parking' in role_words(room)[1] else rect
+        return part is None or max(abs(a - b) for a, b in zip(part, rect)) >= PIECE_M
+    # The car parks that have to move come last, on what the others leave.
+    for room, rect in sorted(((r, _beside(_rect(r), was, now or was)) for r, was in taken['ground']), key=no_longer_free):
+        if 'parking' in role_words(room)[1] and no_longer_free((room, rect)):
+            truck = (court - COURT_MARGIN_M) / 2.0
+            place = next(filter(None, (_whole_place(rect, plot, busy, _before_trucks(rooms, deep, truck))
+                                       for deep in (court, truck))), None)
+            if place:
+                rect = place
+                moved.append(room)
+        part = fitted(room, rect, plot, busy)
         if part is None:
             continue
-        drawn.append(part)
+        busy.append(part)
         kept.append(room)
         if not isinstance(out['site'].get('features'), list):
             out['site']['features'] = []
@@ -892,6 +933,8 @@ def ground_back(building, taken, setbacks=None):
     if kept:
         notes.append('افتراض: %s أرض مفتوحة خارج المبنى، فرُسمت ضمن عناصر الموقع ولم تُحسب من مساحة المبنى.%s' % (
             names(kept), ' ولم تُرسم جدران حول %s؛ اطلبها إن أردتها مسوّرة.' % names(walled) if walled else ''))
+    if moved:
+        notes.append('نُقلت %s بمقاسها نفسه إلى أقرب أرض خالية تتسع لها، لأن مكانها الأول لم يعد خاليًا كله بعد وضع المبنى.' % names(moved))
     if cut:
         notes.append('قُصّت %s، لتبقى في الأرض الخالية حول المبنى.' % ' و'.join(cut.values()))
     if gone:

@@ -723,6 +723,42 @@ class SpacesOutside(unittest.TestCase):
         self.assertEqual(ground, {})
         self.told(plan, 'لم يبق في الأرض مكان لـ«ساحة خلفية»')
 
+    def test_a_car_park_goes_whole_to_free_land_before_it_is_cut(self):
+        """26 Dec 2026: six places drawn 22 x 5.5 m behind the halls were cut to 1 m, or left out, once the halls had
+        moved back for the trucks, and the order was refused for its cars. Turned to ``side``."""
+        for side, along, deep, hall, area in (('S', 40, 60, (7, 18, 26, 33), None), ('E', 50, 70, (6, 29, 38, 34), 1162),
+                                              ('W', 50, 70, (6, 27, 38, 34), None), ('N', 60, 60, (6, 25, 48, 26), 1372)):
+            for behind in (True, False):
+                with self.subTest(side=side, behind=behind):
+                    x, z, w, d = hall
+                    cars = [x, min(z + d, deep - 5.6), 22, 5.5] if behind else [x + w, z, 5.5, 22]
+                    rows = turned(side, along, deep, [
+                        ('rec', 'receiving', 'الاستلام والشحن', [x, z, w, 10], 'none', {'docks': [{'edge': 'N', 'count': 2}]}),
+                        ('sto', 'storage', 'التخزين', [x, z + 10, w, d - 10], 'none', None),
+                        ('pk', 'parking', 'مواقف السيارات', cars, 'none', None)])
+                    site = (along, deep) if side in 'NS' else (deep, along)
+                    brief = 'مستودع على أرض %d × %d م، 1 دور، الشارع %s، فيه 2 أرصفة تحميل و6 مواقف سيارات للموظفين.%s' % (
+                        *site, STREET[side], ' مساحة المبنى %d م².' % area if area else '')
+                    plan, view, _ = generated(brief, site, rows, (), [req('dock_count', 2)] + (
+                        [req('building_target_area_m2', area)] if area else []))
+                    self.assertTrue(approvable(view), why(view))
+                    rooms = {r['id']: r['rect'] for r in plan['floors']['ground']['rooms']}
+                    ground = {f['id']: f['rect'] for f in plan['site']['features']}
+                    self.assertEqual(sorted(ground['pk'][2:]), [5.5, 22.0])
+                    self.assertGreaterEqual(min([WP._apart(ground['pk'], r) for r in rooms.values()]), -1e-3)
+                    a, b, c, e = rooms['rec']                            # and no truck stands before its docks on the cars
+                    wait = {'N': [a, b - 16, c, 16], 'S': [a, b + e, c, 16], 'W': [a - 16, b, 16, e], 'E': [a + c, b, 16, e]}[side]
+                    self.assertGreaterEqual(WP._apart(ground['pk'], wait), -1e-3)
+                    if behind or side == 'N':                            # the others keep the place they were drawn at
+                        self.told(plan, 'نُقلت «مواقف السيارات» بمقاسها نفسه')
+
+    def test_a_car_park_no_land_holds_whole_is_cut_and_told(self):
+        plan, _, _, ground = self.made([('pk', 'car_parking', 'مواقف السيارات', [5, 56, 30, 5.5], 'none')],
+                                       site=(40, 58), hall=(1, 18, 38, 38), docks=2)
+        self.assertLess(min(ground['pk']['rect'][2:]) if ground else 0, 5.5)
+        self.told(plan, '«مواقف السيارات»', 'لتبقى في الأرض الخالية' if ground else 'لم يبق في الأرض مكان')
+        self.assertFalse([a for a in plan['meta']['assumptions'] if 'نُقلت' in a])
+
     def test_a_canopy_over_a_hall_or_past_the_land_is_cut(self):
         for case, rect in (('over the hall', [10, 30, 30, 12]), ('past the land', [30, 31, 30, 5])):
             with self.subTest(case=case):

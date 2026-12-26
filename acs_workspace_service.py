@@ -1723,7 +1723,7 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 result['building'], moved = WP.place_for_truck_court(result['building'], requirements, setbacks,
                                                                      truck['court'], margins, resized or smaller)
                 result['building'] = SH.record("truck_court", unshifted, result['building'])
-                result['building'], outside = WP.ground_back(result['building'], ground, setbacks)
+                result['building'], outside = WP.ground_back(result['building'], ground, setbacks, truck['court'])
                 moved += outside + WP.margins_note(result['building'], brief, setbacks)
                 # QA 2026-12-08 (FE-4): personnel exits, room doors and windows.
                 result['building'], opened = WP.place_openings(result['building'], requirements)
