@@ -16,6 +16,7 @@ from acs_core_align import core_kind
 from acs_geometry_contract import occupied_template_instances
 from acs_plan_review import EPS, PlanError, canonical
 
+ROOF_LEAST_M = 2.0  # a canopy or a porch made shorter than this covers nobody: it is left out
 SNAP_M = 0.05       # two lines this close are one line the planner drew twice
 OVERLAP_M = 0.3     # two rooms drawn over each other by a wall's thickness share one line
 ROOM_CHANGE = 1.25  # an office or a store keeps its size within this factor, besides the asked area's own
@@ -391,6 +392,45 @@ def fit_soft_area(building, requirements, target, rows=(), keep=(), widen=True):
     return out
 
 
+def roofs_within(building, aside, needs, requirements, target, intents=()):
+    """[] or the notes on the canopies and porches of ``aside`` (WP.ground_apart) made shorter along their
+    wall, or left out: the least areas he confirmed (``needs``) come first, and the stated area (``target``)
+    has no place for these roofs whole beside them and beside the other rooms, a hall at the least the fit
+    makes of it. A canopy keeps to the dock doors, and a roof to the least area he confirmed for it."""
+    least, own, area = _least_areas(needs), _least_areas(requirements), Counter()
+    roofs = [i for i in aside if i['built'] and i['size']]
+    for item in roofs:
+        area[_role(item['room'])] += WP.built_area([item])
+    left = (target or 0) - math.fsum(least.values()) - math.fsum(
+        _area([item]) / (HALL_CHANGE if WP._forklift_room(item[1]) else 1.0) for item in _weighted_rooms(building) if _role(item[1]) not in least)
+    whole, held = math.fsum(area.values()), {role: min(1.0, own.get(role, 0.0) / m2) for role, m2 in area.items()}
+    fixed = math.fsum(area[role] * part for role, part in held.items())
+    if not (least and target) or whole <= max(left, fixed) + EPS:
+        return []
+    share = max(0.0, left - fixed) / (whole - fixed)
+    halls = {r.get('id'): r['rect'] for r in WP._rooms(building, WP.ground_template(building))}
+    cut, gone = [], []
+    for item in roofs:
+        rect, was = item['room']['rect'], item['box']
+        side = ['WN'[a] if rect[a] + rect[a + 2] <= was[a] + WP.SLOT_M else 'ES'[a] if rect[a] >= was[a + 2] - WP.SLOT_M else '' for a in (0, 1)]
+        axis = side.index('') if side.count('') == 1 else 0 if rect[2] >= rect[3] else 1
+        part, name = held[_role(item['room'])], WP.said_name(item['room'])
+        long = rect[axis + 2] * (part + (1.0 - part) * share)
+        long = long if part else math.floor(long / WP.ROOF_STEP_M + 1e-6) * WP.ROOF_STEP_M
+        if not part and long < min(ROOF_LEAST_M, rect[axis + 2]) - 1e-6:
+            aside[:] = [i for i in aside if i is not item]
+            gone.append('«%s»' % name)
+            continue
+        docks = [halls[i['room']] for i in intents if i.get('edge') == side[1 - axis] and i.get('room') in halls]
+        middle = (min(h[axis] for h in docks) + max(h[axis] + h[axis + 2] for h in docks)) / 2 if docks else rect[axis] + rect[axis + 2] / 2
+        rect[axis] = min(max(middle - long / 2, rect[axis]), rect[axis] + rect[axis + 2] - long)
+        rect[axis + 2] = item['size'][axis] = long
+        cut.append('«%s» إلى %s × %s م' % (name, WP._fmt(rect[2]), WP._fmt(rect[3])))
+    why = 'لأن أقل المساحات التي أكدتها تأخذ بقية مساحة المبنى المطلوبة (%s م²). زد مساحة المبنى إن أردت غير ذلك.' % WP._fmt(target)
+    return (['تنبيه: صُغّرت %s، %s' % (' و'.join(cut), why)] if cut else []) + (
+        ['تنبيه: لم تُرسم %s، %s' % (' و'.join(dict.fromkeys(gone)), why)] if gone else [])
+
+
 def clear_free(building, requirements, target, fitted, outside=0.0):
     """(drawn, plan, clear, why): the rooms of ``building`` cleared of each other with no paid request,
     as far as they go: placed beside each other as drawn (acs_plan_overlap_repair); or left to
@@ -600,8 +640,8 @@ def fit_to_land(building, requirements, target, intents=(), setbacks=None, court
     every = _weighted_rooms(building)
     if not every or any(not WP._rect(r) for _, r, _ in every):
         return building, []
-    stated, least_rooms = target, math.fsum(_least_areas(requirements).values())
-    target = float(target) - outside if _num(target) and target > outside else None
+    stated, least_rooms = float(target) if _num(target) and target > 0 else None, math.fsum(_least_areas(requirements).values())
+    target = stated - outside if stated and stated > outside else None
     if target is not None and target < least_rooms <= stated:       # the least areas come before a canopy
         target = least_rooms
     before, own_site = _area(every), WP.site_is_building(requirements)
@@ -624,22 +664,25 @@ def fit_to_land(building, requirements, target, intents=(), setbacks=None, court
             some = [s for s in some if all(s[:3] != m[:3] for m in more)] + more
         return _still_apart(out, building, main)
 
-    def why(plan):
-        """What the customer is told the new sizes are for."""
-        if plan is building:
-            return []
-        now, out = _area(_weighted_rooms(plan)), []
-        missed = target is not None and abs(now - target) > EPS         # as the review measures it (acs_plan_review)
-        if target is not None and not missed and abs(before - target) > 0.005 * target:
-            out.append('تبلغ مساحة المبنى %s م² المطلوبة' % WP._fmt(target + outside))
-        if short and WP.dock_doors(WP.layout_docks(plan, requirements, intents, brief)[0]) >= asked:
-            out.append('تتسع واجهات الأرصفة لأبوابها المطلوبة (%d)' % asked)
-        if stairs and not _stairs(plan, plan):
-            out.append('يتسع بيت الدرج لدرجات الدور كاملة')
+    def answer(plan):
+        """(plan, why): what the customer is told the new sizes are for; and, where the building is not as
+        large as he stated, the same two numbers as the review."""
+        now, out = _area(_weighted_rooms(plan)) + outside, []
+        missed = stated is not None and abs(now - stated) > EPS         # as the review measures it (acs_plan_review)
+        if plan is not building:
+            if stated is not None and not missed and abs(before + outside - stated) > 0.005 * stated:
+                out.append('تبلغ مساحة المبنى %s م² المطلوبة' % WP._fmt(stated))
+            if short and WP.dock_doors(WP.layout_docks(plan, requirements, intents, brief)[0]) >= asked:
+                out.append('تتسع واجهات الأرصفة لأبوابها المطلوبة (%d)' % asked)
+            if stairs and not _stairs(plan, plan):
+                out.append('يتسع بيت الدرج لدرجات الدور كاملة')
+            out = out or ['يبقى المبنى كله داخل حدود الأرض']
         if missed:
-            WP.disclose(plan, ['تنبيه: مساحة المبنى المطلوبة %s م²، والمرسوم %s م²؛ لا تتسع الأرض لها مع بقية المطلوب. '
-                               'وسّع الأرض أو عدّل المساحة أو أضف دورًا.' % (WP._fmt(target + outside), WP._fmt(now + outside))])
-        return out or ['يبقى المبنى كله داخل حدود الأرض']
+            reason = ('لا تتسع الأرض لها مع بقية المطلوب. وسّع الأرض أو عدّل المساحة أو أضف دورًا.' if now < stated else
+                      'لم تصغر الفراغات إليها مع بقاء ترتيبها كما رُسمت. عدّل المساحة أو قلّل الفراغات.')
+            plan = WP.disclose(json.loads(canonical(plan)) if plan is building else plan, [
+                'تنبيه: مساحة المبنى المطلوبة %s م²، والمرسوم %s م²؛ %s' % (WP._fmt(stated), WP._fmt(now), reason)])
+        return plan, out
 
     box = WP.footprint_of(building, WP._main(building))
     if WP._site(building) is None or box is None or own_site:
@@ -648,7 +691,7 @@ def fit_to_land(building, requirements, target, intents=(), setbacks=None, court
             rows = [(axis, box[axis], box[axis + 2], box[axis + 2] - box[axis] - 1e-9, box[axis + 2] - box[axis] + 1e-9, 'land')
                     for axis in (0, 1)]
         fitted = fits(target, rows) or fits(None, rows) or fit_soft_area(building, requirements, target) or building
-        return fitted, why(fitted)
+        return answer(fitted)
     docks = any(r.get('docks') for _, r, _ in _weighted_rooms(docked))
     courts = sorted({court, (court + truck) / 2, truck}, reverse=True) if docks and court > 0 else []
     # What the brief states (its area, its docks) comes first, and takes of the land left free
@@ -690,7 +733,7 @@ def fit_to_land(building, requirements, target, intents=(), setbacks=None, court
         fitted = first(tries)
         if fitted is None and target and courts:
             # The land holds not both the stated area and a truck before its dock: the building
-            # is smaller, as little as it takes, and the customer is told (``why``).
+            # is smaller, as little as it takes, and the customer is told (``answer``).
             low, high = 0.0, 1.0
             for part in (0.95, 0.9, 0.8, 0.65, 0.5):
                 fitted = first([(target * part, courts[-1], 0.0, more) for more in some], holds[-1:])
@@ -703,12 +746,12 @@ def fit_to_land(building, requirements, target, intents=(), setbacks=None, court
                 more_of = first([(target * part, courts[-1], 0.0, more) for more in some], holds[-1:])
                 low, high, fitted = (part, high, more_of) if more_of is not None else (low, part, fitted)
         if fitted is not None:
-            return fitted, why(fitted)
+            return answer(fitted)
     fitted = first([(target, 0, 0.0 if target else 1.0, more) for some in places for more in some])
     if fitted is not None:
-        return fitted, why(fitted)
+        return answer(fitted)
     kept = kept[0] if kept else None
     if kept is None:                             # the land cannot hold it all: the area alone
         land = [row for row in _spans(docked, {}, 0, (0,) * len(walls), 0.0) if row[5] == 'land']
         kept = fits(target, land) or fit_soft_area(building, requirements, target, land, keep) or fits(None, land) or building
-    return kept, why(kept)
+    return answer(kept)

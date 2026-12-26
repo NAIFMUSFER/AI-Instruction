@@ -676,10 +676,18 @@ def _buildings(building):
 
 
 def _main(building):
-    """The rooms of the warehouse itself: its largest building and any other that is not small
-    beside it (SMALL_BUILDING); a gatehouse at the street is no part of it."""
+    """The rooms of the warehouse itself: its largest building, any other that is not small beside
+    it (SMALL_BUILDING), and what stands free in a court it stands round: a garden or a car park there
+    is fitted and moved with the halls. A gatehouse at the street is no part of it."""
     size, found = (lambda g: sum(_rect(r)[2] * _rect(r)[3] for r in g)), _buildings(building)
-    return [r for g in found if size(g) >= SMALL_BUILDING * size(found[0]) for r in g]
+    main = [g for g in found if size(g) >= SMALL_BUILDING * size(found[0])]
+    out, storey = [r for g in main for r in g], {id(r): t for t, r in _every(building)}
+    for group in found:
+        walls = [_rect(r) for r in out if storey[id(r)] == storey[id(group[0])] and not _open_air_room(r)]
+        if walls and not any(group is g for g in main):
+            box = [min(r[a] for r in walls) for a in (0, 1)] + [max(r[a] + r[a + 2] for r in walls) for a in (0, 1)]
+            out += group if not any(_land_reaches(_rect(r), box, walls) for r in group) else []
+    return out
 
 
 def footprint_of(building, rooms):
@@ -984,6 +992,10 @@ def ground_back(building, aside, setbacks=None, court=TRUCK_COURT_MIN):
     for room in rooms:
         if _open_air_room(room) and room.get('walls') is None and not _walls(room):
             room['walls'] = 'none'                      # as the sheets draw it
+        elif (_open_air_room(room) and role_words(room)[1] & _ROOFED_WORDS and _walls(room) and all(room['id'] != i['room']['id'] for i in aside)
+              and shut(room, [r for r in rooms if r is not room])):
+            room['walls'] = 'none'                      # a roof between two halls, closed to both
+            opened.append(room)
 
     def no_longer_free(item):
         room, rect = item

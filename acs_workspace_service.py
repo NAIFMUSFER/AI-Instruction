@@ -1706,7 +1706,8 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 # infeasible); then exact dock doors on the dock zones' exterior walls, and one
                 # shift that keeps a truck court and the setbacks. Rooms that stand on each other are
                 # parted by these free steps wherever they can be, before the paid correction.
-                from warehouse_soft_area_fit import clear_free, fit_to_land
+                from warehouse_soft_area_fit import clear_free, fit_to_land, roofs_within
+                spared = roofs_within(result['building'], aside, needs, requirements, target, dock_intents)
                 def fitted(plan):
                     left = WP.drawn_margins(plan, brief, setbacks)
                     return *fit_to_land(plan, needs, target, dock_intents, setbacks, truck['court'],
@@ -1727,7 +1728,7 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                                                                          truck['court'], margins, resized or smaller)
                     result['building'] = SH.record("truck_court", unshifted, result['building'])
                     result['building'], outside = WP.ground_back(result['building'], aside, setbacks, truck['court'])
-                moved += outside + WP.margins_note(result['building'], brief, setbacks)
+                moved += spared + outside + WP.margins_note(result['building'], brief, setbacks)
                 # QA 2026-12-08 (FE-4): personnel exits, room doors and windows.
                 result['building'], opened = WP.place_openings(result['building'], requirements)
                 WP.disclose(result['building'], notes + moved + opened)
