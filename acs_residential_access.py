@@ -1850,9 +1850,10 @@ def no_entrance(template,index,rooms,building=None):
         up=floor_name(above[0],building)
         answer={'asks':True,'answer':{'question':'street_storey','level_index':above[0],'words':words,
                                       'label':up+' هو الذي على مستوى الشارع','change':'في '+storey+': '+fix.rstrip('،')+'.'}}
-        why='لا يُدخل إلى '+storey+' من الخارج، وفي '+up+' باب يفتح إلى الخارج في جدار '+name(above[1])+' '+EDGE_AR[above[2]] \
-            +'. أي الدورين على مستوى الشارع؟ إن كان '+up+' فاضغط زر جوابك تحت هذه الملاحظة في المراجعة، بلا تكلفة، ' \
-            'أو اكتب في تعديل مكتوب: «'+words+'». وإن كان '+storey
+        # A storey may have any name of its own («التسوية»، «مواقف السيارات»): «من» fits them all.
+        why='لا يُدخل إلى '+storey+' من الخارج، وفي '+up+' باب خارجي في جدار '+name(above[1])+' '+EDGE_AR[above[2]] \
+            +'. أي الدورين على مستوى الشارع؟ إن كان المدخل من '+up+' فاضغط زر جوابك تحت هذه الملاحظة في المراجعة، بلا تكلفة، ' \
+            'أو اكتب في تعديل مكتوب: «'+words+'». وإن كان من '+storey
         fix='ف'+fix
     return {'code':'NO_EXTERIOR_DOOR','room_ref':[template,room['id']],'severity':'error','no_way_in':True,**answer,
             'message':why+' '+fix+' قبل الاعتماد.'}

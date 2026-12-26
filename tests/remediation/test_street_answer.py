@@ -552,6 +552,18 @@ class EveryQuestionHasItsButton(unittest.TestCase):
                 self.assertNotIn(answer, [i.get('answer') for i in review(kept, brief=BRIEF)['issues']], 'pressed, and settled')
         self.assertEqual(seen, set(ASKED), 'both questions were asked here')
 
+    def test_the_question_reads_well_whatever_the_storeys_are_called(self):
+        """«وإن كان التسوية فأضف…»، «وإن كان مواقف السيارات…»: the sentence was made for a name that begins with «الدور»."""
+        for below, up in (('التسوية', 'الدور الأول'), ('مواقف السيارات', 'الدور الأول'), ('دور الخدمات', 'الاستقبال'), ('الدور الأرضي', 'صالة العرض')):
+            plan = on_a_slope()
+            for level, name in zip(plan['levels'], (below, up)):
+                level['name'] = name
+            with self.subTest(below=below, up=up):
+                note, = [i['message'] for i in review(plan, brief=BRIEF)['issues'] if i.get('asks')]
+                self.assertIn('إن كان المدخل من ' + up + ' فاضغط زر جوابك', note)
+                self.assertIn('وإن كان من ' + below + ' فأضف باب المدخل', note)
+                self.assertLessEqual(len(note), 400)
+
     def test_no_module_marks_a_question_without_its_answer(self):
         marked = 0
         for path in sorted(ROOT.glob('*.py')):
