@@ -3051,8 +3051,14 @@ def _street_answered(ws, action, text, note_end=""):
         raise
     # The free repairs, as after every change to a saved plan, only proposed on his own drawing: «نعم» and «لا» are about
     # the first storey above the street, and the same door above it had nothing he could press to have it closed.
-    revision, _, _ = review_gate(ws, revision, requirements, before.brief, note, locked=tuple(before.locked_rooms),
-                                 repair=True, hold=bool(candidate["meta"].get("acs_plan_source")), edit=True)
+    revision, _, blocking = review_gate(ws, revision, requirements, before.brief, note, locked=tuple(before.locked_rooms),
+                                        repair=True, hold=bool(candidate["meta"].get("acs_plan_source")), edit=True)
+    # A locked room can refuse the repairs as a whole; what waited for his yes before the answer still waits then.
+    left = SH.waiting(before.model, revision.model) if blocking and not SH.rows(revision.model) else []
+    if left:
+        first = ws.withdraw(revision.id)
+        revision = ws.propose(SH.stamp(copy.deepcopy(first.model), left), brief=before.brief, requirements=requirements,
+                              expected_head=before.id, note=note)
     result = _view_result(ws, action, revision.id, reference_revision_id=before.id)
     result["edit_notes"] = notes + [row["text"] for row in SH.rows(revision.model) if row.get("status") == "applied"]
     warnings = added_findings(ws.review(before.id), ws.review(revision.id))

@@ -567,8 +567,16 @@ def heal(model, requirements, brief, *, locked=(), rounds=REPAIR_ROUNDS, hold=Fa
     locked = tuple(tuple(r) for r in locked or () if isinstance(r, (list, tuple)) and len(r) == 2)
     keep = _stated_rooms(model, requirements, brief)
     current, notes, rows, held, used = model, [], [], set(), 0
-    for round_ in range(1, max(0, int(rounds)) + 1):
-        used, changed = round_, False
+    rounds, again = max(0, int(rounds)), False
+    for round_ in range(1, rounds + 2):
+        # A proposal is a patch of the rooms as they stood: one worked out before a change that was then
+        # applied named a storey it no longer touched, beside the new one in the same words (26 Dec 2026).
+        # A change drops what was proposed before it, and the rounds after it work it out again; past the
+        # last round this is done once more, and nothing is applied.
+        last = round_ > rounds
+        if last and not again:
+            break
+        used, changed = min(round_, rounds), False
         for name, step in steps():
             if name == 'door_junction' and not base.get(FINDINGS[name]):
                 continue
@@ -600,11 +608,13 @@ def heal(model, requirements, brief, *, locked=(), rounds=REPAIR_ROUNDS, hold=Fa
                 key = repr(patch)
                 if key not in held:
                     held.add(key)
-                    row = one_row(name, current, candidate, status='proposed', round_=round_)
+                    row = one_row(name, current, candidate, status='proposed', round_=used)
                     if row:
                         row['why'] = 'لم يُطبَّق دون موافقتك: ' + '؛ '.join(reasons) + '.'
                         row['patch'] = patch
                         rows.append(row)
+                continue
+            if last:
                 continue
             if not helps(after, base, candidate):
                 if name == 'core':
@@ -617,6 +627,8 @@ def heal(model, requirements, brief, *, locked=(), rounds=REPAIR_ROUNDS, hold=Fa
             rows.extend(rows_for(name, current, candidate, round_=round_))
             notes.extend(more)
             current, base, changed = candidate, after, True
+            again = again or bool(held)
+            rows, held = [r for r in rows if r['status'] != 'proposed'], set()
             if not sum(base.values()):
                 break
         if not changed or not sum(base.values()):
