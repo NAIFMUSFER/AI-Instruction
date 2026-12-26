@@ -48,6 +48,22 @@ def cellar(model):
                                             door(A.OPPOSITE[side], w / 2), name='مخزن القبو'))
 
 
+def wide_cellar(plan):
+    """``plan`` over a basement under more than 60 % of it, and none of its east rooms: from there on the check
+    of rooms hanging in the air reads the storey below (acs_validate._unsupported)."""
+    east, stair = {'house': (8, [5, 4, 3, 5]), 'flats': (11.5, [6.5, 0, 3, 6])}[plan.__name__]
+    x, z, w, d = stair
+    side, lobby = ('N', [x, 0, w, z]) if z else ('S', [x, d, w, (9 if east == 8 else 12) - d])
+    deep = 9 if east == 8 else 12
+    own = [room('stair_b', 'stairs', stair, door(side, w / 2), name='الدرج', core_id='s1'),
+           room('lobby_b', 'corridor', lobby, door(A.OPPOSITE[side], w / 2), door('W', 2), name='موزع القبو'),
+           room('store', 'storage', [0, 0, x, deep], door('E', lobby[1] + 2), name='مخزن القبو')]
+    if x + w < east:
+        own[1]['doors'].append(door('E', 2))
+        own.append(room('store2', 'storage', [x + w, 0, east - x - w, deep], door('W', lobby[1] + 2), name='مخزن القبو 2'))
+    return with_basement(plan(), *own)
+
+
 def counted_up(model, **said):
     """``model`` with its basement as storey 0, as a plan that counts from the bottom; ``said`` is what its
     level says of itself (``None`` takes a key away)."""
@@ -80,6 +96,29 @@ class TheGroundStandsOnTheGround(unittest.TestCase):
             with self.subTest(plan=plan.__name__):
                 self.assertEqual(messages(report), [])
                 self.assertTrue(report['can_approve'], report['scopes'])
+
+    def test_a_basement_under_most_of_it_leaves_the_rooms_beside_it_on_the_ground(self):
+        """The independent checker, 26 December 2026: the small cellar above is below the 60 % at which the check
+        speaks, so nothing held the repair. Here it speaks, and every room beside the basement would hang."""
+        for plan in (house, flats):
+            for up in (lambda model: model, counted_up):
+                model = up(wide_cellar(plan))
+                area = lambda t: sum(r['rect'][2] * r['rect'][3] for r in model['floors'][t]['rooms'])
+                beside = [r['id'] for r in model['floors']['ground']['rooms']
+                          if not any(V._overlap(r['rect'], b['rect']) for b in model['floors']['basement']['rooms'])]
+                with self.subTest(plan=plan.__name__, first=model['levels'][0]['index']):
+                    self.assertGreater(area('basement') / area('ground'), .6)
+                    self.assertGreater(len(beside), 1)
+                    self.assertEqual(V.unsupported_rooms(model), [])
+                    report = review(model)
+                    self.assertEqual(messages(report), [])
+                    self.assertTrue(report['can_approve'])
+                    # The same storeys one higher, nothing at the street under them: those rooms do hang.
+                    for level in model['levels']:
+                        level.update(index=level['index'] + 5, id='L%d' % level['index'], name='دور', elevation=16 + level['elevation'],
+                                     template={'basement': 'lower'}.get(level['template'], level['template']))
+                    model['floors']['lower'] = model['floors'].pop('basement')
+                    self.assertEqual({row[1] for row in V.unsupported_rooms(model)}, set(beside))
 
     def test_a_room_over_the_open_air_upstairs_is_still_told(self):
         model = cellar(house())
