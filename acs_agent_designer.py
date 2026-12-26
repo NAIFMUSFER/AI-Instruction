@@ -28,6 +28,7 @@ routes): the pilot is operated by the owner's team, not by site visitors.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
@@ -2640,6 +2641,39 @@ def _place(item):
     return tuple(item.get(k) for k in ("x", "z", "edge", "offset")) if isinstance(item, dict) else None
 
 
+def _completion_kinds(building):
+    from tools.acs_plan_handoff import (LANE_KINDS, PANEL_OBJECT_KINDS, POINT_HEIGHT_KINDS, POINT_KINDS,
+                                        STATION_KINDS)
+    return {"panel": PANEL_OBJECT_KINDS, "lane": LANE_KINDS, "station": STATION_KINDS,
+            "point": POINT_KINDS, "point_height": POINT_HEIGHT_KINDS, "neutral": _counter(),
+            "industrial": _industrial(building),
+            "wall_h": next((building[k] for k in ("wall_h", "floor_height") if _positive(building.get(k))), None)}
+
+
+def placed_for_3d(building):
+    """The approved plan as its 3D reads it: a copy whose racks, lanes, stations and docks stand
+    where the plan draws them, with the free completion's own values.
+
+    For a version approved before 26 Dec 2026 in a building that is not a warehouse: its save
+    did not read them (fill_3d_defaults), its approved 3D always opened, and it still does. An
+    item the completion cannot read stays as it is written, never removed; the plan itself, its
+    hash and its approval are not touched."""
+    drawn = copy.deepcopy(building)
+    kinds = _completion_kinds(drawn)
+    for floor in (drawn.get("floors") or {}).values():
+        for room in (floor.get("rooms") if isinstance(floor, dict) else None) or []:
+            for collection in ("racks", "lanes", "stations", "docks"):
+                items = room.get(collection) if isinstance(room, dict) else None
+                for index, item in enumerate(items if isinstance(items, list) else []):
+                    if not isinstance(item, dict):
+                        continue
+                    read = copy.deepcopy(item)
+                    _read_designer_form(read, room, collection)
+                    if _COMPLETERS[collection](read, room, kinds) not in (None, TO_FURNITURE):
+                        items[index] = read
+    return drawn
+
+
 def fill_3d_defaults(building, lead="لم يحدّد المصمم"):
     """Make every nested element the approved 3D needs complete, or remove it.
 
@@ -2667,12 +2701,7 @@ def fill_3d_defaults(building, lead="لم يحدّد المصمم"):
     filled["doors"], filled["windows"] = openings["door"], openings["window"]
     if not isinstance(building, dict):
         return {"filled": filled, "removed": removed, "placed": 0}
-    from tools.acs_plan_handoff import (LANE_KINDS, PANEL_OBJECT_KINDS, POINT_HEIGHT_KINDS, POINT_KINDS,
-                                        STATION_KINDS)
-    kinds = {"panel": PANEL_OBJECT_KINDS, "lane": LANE_KINDS, "station": STATION_KINDS,
-             "point": POINT_KINDS, "point_height": POINT_HEIGHT_KINDS, "neutral": _counter(),
-             "industrial": _industrial(building),
-             "wall_h": next((building[k] for k in ("wall_h", "floor_height") if _positive(building.get(k))), None)}
+    kinds = _completion_kinds(building)
     moved = placed = 0
     floors = building.get("floors")
     unplaced, delivered = [], 0

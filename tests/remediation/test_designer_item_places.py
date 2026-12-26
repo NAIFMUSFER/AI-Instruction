@@ -311,16 +311,44 @@ class TheApprovedFilesPutThemWhereDrawn(unittest.TestCase):
         self.assertAlmostEqual(spans[0], 10.8, delta=0.2)
         self.assertTrue(any(abs(span - 2.4) <= 0.2 for span in spans[1:]), ("drawn 2.4 m wide", spans))
 
-    def test_a_version_saved_in_the_old_form_is_completed_in_place(self):
-        """A factory or office approved before this repair: «إكمال قيم المجسّم», free, once."""
+    def old_form(self, model):
         tmp, plans = store()
         self.addCleanup(tmp.cleanup)
         rid = DW.admit(plans, PROJECT, ACTOR, {"id": JOB, "expected_head": None, "resume_command": {"brief": "مصنع"}},
-                       plant("factory", basement=False))
+                       model)
         approve(plans, rid)
+        return plans, rid
+
+    def test_a_version_approved_in_the_old_form_opens_where_its_plan_draws_it(self):
+        """26 Dec 2026, third release's check: every factory and office approved on the live site keeps its
+        racks and lines as rects; their approved 3D opens there, and was refused here."""
+        for kind in ("factory", "office", "logistics", "retail"):
+            with self.subTest(kind=kind):
+                plans, rid = self.old_form(plant(kind, basement=False))
+                before = S.workspace(plans, PROJECT, ACTOR).get(rid).model_hash
+                self.check(gltf(plans, rid), kind)
+                self.assertEqual(S.workspace(plans, PROJECT, ACTOR).get(rid).model_hash, before, "the plan is not touched")
+
+    def test_values_the_free_completion_refuses_still_open(self):
+        for bad in ({"rows": 40, "depth": 1.1, "aisle": 3.0}, {"levels": 11}, {"levels": 0}, {"dir": "y"}, {"aisle": 0},
+                    {"w": 400.0}, {"rows": "2"}):
+            model = plant("factory", basement=False)
+            hall = next(r for f in model["floors"].values() for r in f["rooms"] if r["id"] == "hall")
+            hall["racks"][0].update(bad)
+            with self.subTest(bad=bad):
+                plans, rid = self.old_form(model)
+                nodes = [n["name"] for n in gltf(plans, rid)["nodes"] if "|hall|rack" in n.get("name", "")]
+                self.assertTrue(nodes, "the rack is drawn, not removed")
+
+    def test_a_warehouse_is_refused_as_before_until_completed(self):
+        plans, rid = self.old_form(plant("warehouse", basement=False))
         with self.assertRaises(PlanError) as refused:
             gltf(plans, rid)
         self.assertEqual(refused.exception.code, "DOWNSTREAM_GEOMETRY_NOT_SPECIFIED")
+
+    def test_a_version_saved_in_the_old_form_is_completed_in_place(self):
+        """«إكمال قيم المجسّم», free, once: the values are then the version's own, and said."""
+        plans, rid = self.old_form(plant("factory", basement=False))
         result = S.complete_openings(plans, PROJECT, ACTOR, {"action": "complete_openings", "expected_head": rid})
         self.assertGreaterEqual(result["completed_3d"]["placed"], 7)
         self.assertFalse(any(result["completed_3d"]["removed"].values()))
