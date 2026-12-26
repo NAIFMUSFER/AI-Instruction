@@ -1573,12 +1573,11 @@ def _upper_voids(building, brief=None, apart=False):
     A house on a slope has a street at two of its storeys, and no drawing here shows the land. Only a door of the
     first storey above the street, wide enough for a person, can lead to the upper one. One that leads out of a hall, a
     corridor or an entrance there (acs_residential_access.upper_hall) is a slip or the entrance the customer wants, and
-    only he can say which: it is always asked about, whatever his words, and never taken away. Until 26 Dec 2026 they
-    were read for it, and three times ordinary ones were not. It is told as an assumption where the storey's own name
-    puts it on a street, as his answer does, and an entrance of its own (own_upper_entrance) where the brief tells of
-    such a street too. The street's entrance drawn again in the same place (street_entrance_again) has no street of its
-    own: it goes for free, as every other door onto the air."""
-    from acs_residential_access import on_a_street, own_upper_entrance, street_entrance_again, upper_hall, upper_street_told
+    only he can say which: it is always asked about, whatever his words, and never taken away but in a new plan
+    (drop_fall_doors, the street's entrance drawn again). Until 26 Dec 2026 they were read for it, and three times
+    ordinary ones were not. It is told as an assumption where the storey's own name puts it on a street, as his answer
+    does, and an entrance of its own (own_upper_entrance) where the brief tells of such a street too."""
+    from acs_residential_access import on_a_street, own_upper_entrance, upper_hall, upper_street_told
     rows = [row for row in upper_doors(building, apart) if row[3]]
     if not rows:
         return []
@@ -1586,14 +1585,13 @@ def _upper_voids(building, brief=None, apart=False):
     first, named = _index(level), on_a_street(level)
     doors = {id(row[2]): row for row in at_first if upper_hall(row[5][0])}
     own = {key for key, row in doors.items() if own_upper_entrance(building, row[0], row[5][0], row[2], brief)}
-    halls = {key for key, row in doors.items() if key in own or not street_entrance_again(building, row[5][0], row[2])}
-    met = (halls if own else set(doors)) if named else own if upper_street_told(brief) else set()
+    met = set(doors) if named else own if upper_street_told(brief) else set()
     out = []
     for row in rows:
         void = [i for i in row[3] if row[5][2] is not None or i not in street]
         passes = id(row[2]) in met
         out.append((row, [i for i in void if not (passes and i == first)], first if passes else None,
-                    first if not passes and id(row[2]) in halls else None))
+                    first if not passes and id(row[2]) in doors else None))
     return out
 
 
@@ -1621,6 +1619,14 @@ def _way_in_words(building, row, void):
             + ' بابه على الشارع».')
 
 
+def way_in_words(building):
+    """{(storey, room id): _way_in_words} of the rooms with an upper door onto the air that he may have meant as an
+    entrance: what the record of its removal from that storey says too (acs_self_heal)."""
+    rows = [row for row in upper_doors(building, True) if row[3]]
+    return {(_index(_from_street(building)[1]), row[5][0].get('id')): words
+            for row, words in ((row, _way_in_words(building, row, row[3])) for row in rows) if words}
+
+
 def falls(building, brief=None):
     """The upper_doors that open onto a fall, each with the storeys it is a fall on. Left out: the doors to the
     street of an upper storey, and of one that may stand on it (_upper_voids)."""
@@ -1630,12 +1636,13 @@ def falls(building, brief=None):
 
 
 def _each_door(rows):
-    """The rows, a door written in both of its rooms once."""
+    """The rows, a door written in both of its rooms once. The wall is that of the room it leads out of, whichever room
+    it is written in, so the doors at the two ends of a corridor are two."""
     told = set()
     for row in rows:
         (template, room, door, _, _, (inside, side, well)) = row[0]
         x, z = _center(room, door)
-        key = (template, side in ('N', 'S'), round(x if side in ('N', 'S') else z, 1), frozenset({id(inside), id(well)}))
+        key = (template, side, round(x if side in ('N', 'S') else z, 1), id(inside), id(well))
         if key not in told:
             told.add(key)
             yield row
@@ -1686,20 +1693,29 @@ def fall_findings(building, brief=None):
     return out[:128]
 
 
-def _no_street(building, brief=None):
-    """The other answer to «هل الدور الأول على شارع؟», as fall_findings carries it: every door the question is about is
-    taken away. ``removes`` names them, for the page and for the version's note. None where one of them is needed."""
+def _doors_words(doors, building):
+    """«باب «الموزع» في الجدار الشمالي من الدور الأول»: what drop_fall_doors took away, each door by its room, its wall
+    and the storeys that lost it."""
     from acs_room_shape import EDGE_AR
     from acs_storey_names import floors_text, said_name
-    held = [(row, void, at) for row, void, _, at in _each_door(_upper_voids(building, brief)) if at is not None]
+    storeys = {}
+    for _, room, _, side, at in doors:
+        storeys.setdefault(tuple(at), []).append('«' + said_name(room) + '» في الجدار ' + EDGE_AR[side])
+    return '، و'.join('، و'.join({1: 'باب ', 2: 'بابي '}.get(told.count(door), 'أبواب ') + door for door in dict.fromkeys(told))
+                      + ' من ' + floors_text(list(at), building) for at, told in storeys.items())
+
+
+def _no_street(building, brief=None):
+    """The other answer to «هل الدور الأول على شارع؟», as fall_findings carries it: every door the question is about is
+    taken away. ``removes`` names those that go, for the page's confirmation. None where one of them is needed."""
     without = copy.deepcopy(building)
-    drop_fall_doors(without, brief=brief, asked=True)
-    if not held or any(at is not None for _, _, _, at in _upper_voids(without, brief)):
+    gone = drop_fall_doors(without, brief=brief, asked=True)
+    at = next((at for _, _, _, at in _upper_voids(building, brief) if at is not None), None)
+    if not gone or any(at is not None for _, _, _, at in _upper_voids(without, brief)):
         return None
-    doors = dict.fromkeys('باب «' + said_name(row[5][0]) + '» في الجدار ' + EDGE_AR[row[5][1]] for row, _, _ in held)
-    label = 'لا، احذف ' + ('هذا الباب' if len(held) == 1 else 'هذين البابين' if len(held) == 2 else 'هذه الأبواب')
-    return {'question': 'no_upper_street', 'level_index': held[0][2], 'label': label, 'words': label, 'short': ['لا'],
-            'removes': 'حذف ' + '، و'.join(doors) + ' من ' + floors_text(sorted({i for _, void, _ in held for i in void}), building)}
+    label = 'لا، احذف ' + {1: 'هذا الباب', 2: 'هذين البابين'}.get(len(gone), 'هذه الأبواب')
+    return {'question': 'no_upper_street', 'level_index': at, 'label': label, 'words': label, 'short': ['لا'],
+            'removes': 'حذف ' + _doors_words(gone, building)}
 
 
 def _version_notes(building):
@@ -1729,8 +1745,10 @@ def take_street_answer(before, candidate, text, brief=None):
     named, place, asked = [], '', None
     if at is not None and words(text).startswith('لا') and not re.search('[?؟]', text):
         no = _no_street(before, brief)
-        if no and words(text) in ('لا', words(no['label'])) and drop_fall_doors(candidate, brief=brief, asked=True):
-            _version_notes(candidate).append('سجّلنا جوابك: تم ' + no['removes'] + '، وكان يفتح على الفراغ.')
+        gone = drop_fall_doors(candidate, brief=brief, asked=True) if no and words(text) in ('لا', words(no['label'])) else []
+        if gone:
+            _version_notes(candidate).append('سجّلنا جوابك: تم حذف ' + _doors_words(gone, candidate) + {
+                1: '، وكان يفتح', 2: '، وكانا يفتحان'}.get(len(gone), '، وكانت تفتح') + ' على الفراغ.')
             return no['question']
     if at is not None:
         storey = '(?:%s)' % '|'.join({words(floor_name(at, before)), words(floor_name(at))})
@@ -1756,8 +1774,9 @@ def take_street_answer(before, candidate, text, brief=None):
         counted = entered_index(candidate, levels) == up and not any(i.get('no_way_in') for i in issues_as_drawn(candidate))
         kept = '، وعددنا باب ' + floor_name(up, candidate) + ' الخارجي مدخلًا من الشارع' if counted else ''
     else:
-        kept = '، وعددنا بابه الخارجي مدخلًا من الشارع' if any(
-            street == at for _, _, street, _ in _upper_voids(candidate, brief)) else ''
+        doors = sum(street == at for _, _, street, _ in _each_door(_upper_voids(candidate, brief)))
+        kept = '، وعددنا ' + {1: 'بابه الخارجي مدخلًا', 2: 'بابيه الخارجيين مدخلين'}.get(
+            doors, 'أبوابه الخارجية مداخل') + ' من الشارع' if doors else ''
     _version_notes(candidate).append('سجّلنا جوابك في ' + ('اسم الدور' if len(named) == 1 else 'أسماء الأدوار') + ': أصبح '
                  + '، و'.join('«' + name + '» يُسمّى «' + level['name'] + '»' for level, name in zip(named, was)) + kept + '.')
     return 'street_storey' if asked else 'upper_street'
@@ -1901,21 +1920,28 @@ def _upper_notes(building, advisory, brief=None):
                                         'يحتاج سطحًا مستخدمًا وحاجزًا وتصريف مياه قبل اعتماده.' + _where(over, building)})
 
 
-def drop_fall_doors(building, others=None, locked=(), split=True, brief=None, asked=False):
+def drop_fall_doors(building, others=None, locked=(), split=True, brief=None, asked=False, edit=False):
     """Take away every upper door that opens onto a fall, when nothing else becomes a finding
     without it: a room whose only door it is keeps it. A door the customer is asked
-    about (_upper_voids) is never taken away; with ``asked``, his «لا», those alone are. Without ``split`` a door of
+    about (_upper_voids) is left to his answer; with ``asked``, his «لا», those alone are taken. Without ``split`` a door of
     a layout shared with the street storey is left. ``others()`` is the set of the plan's other
     findings, as the review reads them unless given; ``locked`` holds (template, room id). Changes ``building``;
-    [(template, the room it led out of, what the note of it adds (_way_in_words))].
+    [(template, the room it led out of, what the note of it adds (_way_in_words), its wall, the storeys that lost it)].
+
+    One door he would be asked about goes unasked: the street's entrance drawn again upstairs in the same place
+    (acs_residential_access.street_entrance_again), a slip of a design or a layout that arrives whole. Not in the owner's
+    own drawing or after a change to a saved plan (``edit``): he asked for that door, or has seen it. And not where the
+    brief tells of an upper street or entrance (upper_street_told): it may be the one he asked for.
 
     The doors of one storey are tried together, and by halves where one of them is needed: read
     again after every single door, a hotel of 1,080 rooms took minutes to save (26 Dec 2026)."""
-    from acs_residential_access import detail_issues, issues_as_drawn
+    from acs_residential_access import detail_issues, issues_as_drawn, street_entrance_again, upper_street_told
     others = others or (lambda: {i.get('message') or i.get('code') for i in issues_as_drawn(building) + detail_issues(building)})
+    slips = not (asked or edit or upper_street_told(brief))
     removed, kept, before, size = [], set(), None, None
     while True:     # each layout is read on its own (``apart``), whichever of the storeys drawn alike keeps its door
-        rows = [(*row[:3], [i for i in void if asked and held is not None or not asked and i != held], *row[4:])
+        rows = [(*row[:3], [i for i in void if (held is not None if asked else i != held)
+                            or slips and street_entrance_again(building, row[5][0], row[2])], *row[4:])
                 for row, void, _, held in _upper_voids(building, brief, apart=True)]
         rows = [r for r in rows if r[3] and id(r[2]) not in kept]
         if not rows:
@@ -1954,7 +1980,8 @@ def drop_fall_doors(building, others=None, locked=(), split=True, brief=None, as
             spot['doors'] = [d for i, d in enumerate(spot['doors']) if i not in places]
         found = others()
         if {str(text).replace('[' + own + '/', '[' + template + '/') for text in found} <= before:
-            removed += [(own, twin[id(r[5][0])], _way_in_words(building, r, void)) for r in rows]
+            removed += [(own, twin[id(r[5][0])], _way_in_words(building, r, void), r[5][1], [_index(l) for l in fall])
+                        for (r,) in _each_door((r,) for r in rows)]
             before, size = found, size and size * 2
             continue
         for spot, doors in was:

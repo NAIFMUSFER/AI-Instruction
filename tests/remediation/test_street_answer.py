@@ -83,6 +83,15 @@ def over_a_garden(role, name, walls='full', joined=True, gate=True):
     return model
 
 
+def needed_door():
+    """The hall upstairs whose one door is the one onto the air: without it the hall has none at all."""
+    plan = two_entrances('corridor', 'الموزع')
+    rooms(plan, 'upper')['bed1'].update(role='lobby', name='بهو العائلة', doors=[dict(door('W', 7), id='only')])
+    for r in plan['floors']['upper']['rooms']:
+        r['doors'] = [d for d in r['doors'] if d.get('id') != 'up' and (r['id'], d['edge']) != ('land', 'W')]
+    return plan
+
+
 def after(plan, words=None, brief=BRIEF):
     """The review of ``plan`` with the answer of its one question kept."""
     asked, = questions(review(plan, brief=brief)['issues'])
@@ -594,11 +603,7 @@ class TheOtherAnswer(unittest.TestCase):
 
     def test_it_is_not_offered_where_the_plan_needs_the_door(self):
         """The hall's one door: without it the hall has none at all. «لا» is then an edit, and the note says what to do."""
-        plan = two_entrances('corridor', 'الموزع')
-        rooms(plan, 'upper')['bed1'].update(role='lobby', name='بهو العائلة', doors=[dict(door('W', 7), id='only')])
-        for r in plan['floors']['upper']['rooms']:
-            r['doors'] = [d for d in r['doors'] if d.get('id') != 'up' and (r['id'], d['edge']) != ('land', 'W')]
-        with saved(plan) as (store, first):
+        with saved(needed_door()) as (store, first):
             note, = [f for f in S.view(store, PROJECT, ACTOR)['review_findings'] if f['code'] == FALL]
             self.assertNotIn('no', note['answer'])
             self.assertIn('«نعم، الدور الأول على شارع»', note['message'])
@@ -628,6 +633,174 @@ class TheOtherAnswer(unittest.TestCase):
                 self.assertIs(str(same).endswith(told), asks)
                 # The job keeps it, so the card says the same after the page is opened again.
                 self.assertEqual(S.unchanged_chat_message({'error_code': same.code, 'checkpoint': same.checkpoint()}), str(same))
+
+
+WAY_IN = ' وإن أردته مدخلًا من شارع فاطلب في تعديل مكتوب: «أضف بهو مدخل في الدور الأول بابه على الشارع».'
+TOLD = 'فيلا دورين، ومدخل مستقل للدور الأول من الشارع العلوي'
+
+
+def over_the_street_door(drawn=True):
+    """The upper hall is the street entrance drawn again: the same name, side and place; or without its door yet."""
+    plan = two_entrances(name='المدخل')
+    if not drawn:
+        rooms(plan, 'upper')['land']['doors'].pop()
+    return plan
+
+
+@contextlib.contextmanager
+def arrived(plan, how, brief=BRIEF):
+    """(the store after ``plan`` came in as the first version, what its job says of it): by the AI designer, the quick
+    generator or a file of his, through the server's own way in, with the free repairs. No request to the AI."""
+    class Drawn:
+        def run(self, *args, **kwargs):
+            return {'building': identified(copy.deepcopy(plan))}
+    needs = [counted(len(plan['levels']))]
+    with tempfile.TemporaryDirectory() as directory, patch('acs_understand.call_llm', refuse_paid):
+        db = SQLitePlanStore(Path(directory) / 'plans.sqlite3')
+        db.create_project(PROJECT, owner_id=ACTOR)
+        store, gate, failed = SQLitePlanStoreAdapter(db), {}, None
+        if how == 'quick':
+            try:
+                S.generate_and_save(store, PROJECT, ACTOR, {
+                    'action': 'generate', 'brief': brief, 'requirements': needs, 'option': 'A', 'max_provider_calls': 8,
+                    'job_id': JOB, 'expected_head': None, 'confirmed': True}, runner=Drawn())
+            except S.PlanNeedsRepair as error:
+                failed = error
+        else:
+            command = {'brief': brief, 'requirements': needs, 'expected_head': None}
+            if how == 'file':
+                command['source_id'] = str(uuid.UUID(int=5))
+            S._admit_generated(store, PROJECT, ACTOR, command, identified(copy.deepcopy(plan)), S.workspace(store, PROJECT, ACTOR),
+                               source_receipt=None, on_progress=None, note='V1', fresh_defaults=False, gate=gate)
+        yield store, failed
+
+
+def doors_of(store, *ids):
+    """Those of ``ids`` still drawn upstairs in the latest version."""
+    ws = S.workspace(store, PROJECT, ACTOR)
+    every = [d['id'] for f in ws.get(ws.head).model['floors'].values() for r in f['rooms'] for d in r['doors']]
+    return [i for i in ids if i in every]
+
+
+class TheEntranceDrawnAgainUpstairs(unittest.TestCase):
+    """The last checkers, 26 December 2026: it was taken away though he had asked for an upper entrance, without a word;
+    and an edit he had paid for, in the very words our note gave him, drew it and was told it was a fall."""
+
+    def test_a_new_design_loses_it_with_the_way_to_have_it_and_never_where_he_asked_for_it(self):
+        for how in ('design', 'quick', 'file'):
+            for brief in (BRIEF, TOLD, 'فيلا دورين على أرض منحدرة'):
+                with self.subTest(how=how, brief=brief), arrived(over_the_street_door(), how, brief) as (store, failed):
+                    view = S.view(store, PROJECT, ACTOR)
+                    self.assertIsNone(failed)
+                    if brief == BRIEF and how != 'file':
+                        self.assertEqual((doors_of(store, 'up'), questions(view['review_findings'])), ([], []))
+                        self.assertTrue(view['authority']['can_approve_concept'])
+                        row, = view['repairs']
+                        self.assertEqual(row['text'], 'أُزيل باب على الجدار الشمالي لـ«المدخل» في الدور الأول.' + WAY_IN)
+                    else:
+                        self.assertEqual((doors_of(store, 'up'), view['repairs']), (['up'], []))
+                        self.assertEqual([a['no']['label'] for a in questions(view['review_findings'])], ['لا، احذف هذا الباب'])
+
+    def test_the_door_he_paid_for_in_an_edit_is_asked_about_and_his_yes_is_free(self):
+        import acs_generation_job as JOBS
+        for brief in (BRIEF, TOLD):
+            with self.subTest(brief=brief), saved(over_the_street_door(drawn=False), brief=brief) as (store, first):
+                reply = {'edit': {'floors': {'upper': {'rooms': [{'id': 'land', 'doors': [dict(door('N', 1.5, 1.2), id='up')]}]}}}}
+                with patch('acs_generation_job.default_runner', return_value=JOBS.JobRunner(executor='thread')), \
+                        patch('acs_understand.call_llm', return_value=json.dumps(reply)) as paid:
+                    write(store, first, 'أضف بهو مدخل في الدور الأول بابه على الشارع')
+                self.assertEqual((paid.call_count, doors_of(store, 'up')), (1, ['up']))
+                view = S.view(store, PROJECT, ACTOR)
+                self.assertEqual([(a['question'], a['no']['label']) for a in questions(view['review_findings'])], [(UPPER, 'لا، احذف هذا الباب')])
+                write(store, view['head'], 'نعم')
+                self.assertTrue(S.view(store, PROJECT, ACTOR)['authority']['can_approve_concept'])
+
+    def test_another_room_moved_by_hand_leaves_it_and_the_question(self):
+        plan = over_the_street_door()
+        rooms(plan, 'upper')['bed2']['doors'].append(dict(door('E', 3.3), id='bedroom'))
+        with saved(plan) as (store, first):
+            S.edit_geometry(store, PROJECT, ACTOR, {'action': 'edit_geometry', 'expected_head': first, 'room_ref': ['upper', 'bath_u'],
+                                                    'rect': [8, 4, 4, 4.8]})
+            self.assertEqual(doors_of(store, 'up', 'bedroom'), ['up'], 'the free repairs still take the other')
+            self.assertEqual(len(questions(S.view(store, PROJECT, ACTOR)['review_findings'])), 1)
+
+
+class WhatTheCustomerReadsAfterwards(unittest.TestCase):
+    """The last checkers, 26 December 2026: what the note and the answer promise reaches him by every way in."""
+
+    def sitting(self, role='living', name='صالة علوية'):
+        plan = house()
+        rooms(plan, 'upper')['bed1'].update(role=role, name=name)
+        rooms(plan, 'upper')['bed1']['doors'].append(dict(door('W', 7), id='air'))
+        return plan
+
+    def test_the_record_of_the_door_taken_from_a_sitting_room_says_how_to_have_an_entrance(self):
+        """It was said in a sentence no page shows: 94 of 95 designs had lost it."""
+        for role, name, more in (('living', 'صالة علوية', WAY_IN), ('majlis', 'المجلس', WAY_IN), ('bedroom', 'غرفة نوم 1', '')):
+            for how in ('design', 'quick', 'file'):
+                with self.subTest(role=role, how=how), arrived(self.sitting(role, name), how) as (store, _):
+                    row, = S.view(store, PROJECT, ACTOR)['repairs']
+                    words = ' باب على الجدار الغربي لـ«' + name + '» في الدور الأول.' + more
+                    self.assertEqual(row['text'], ('يُزال' if how == 'file' else 'أُزيل') + words)
+                    if how == 'file':
+                        head = S.view(store, PROJECT, ACTOR)['head']
+                        S.accept_repair(store, PROJECT, ACTOR, {'action': 'accept_repair', 'expected_head': head, 'repair_id': row['id'], 'confirmed': True})
+                        self.assertEqual([r['text'] for r in S.view(store, PROJECT, ACTOR)['repairs']], ['أُزيل' + words])
+
+    def test_his_answer_keeps_the_repairs_that_wait_for_his_yes(self):
+        """His own drawing: the repair of the bedroom's door was gone once he had answered, and with it the way to approve."""
+        def both(shared):
+            plan = two_entrances('corridor', 'الموزع')
+            if shared:                          # the room whose door is asked about has the other fault too
+                plan['levels'].append(dict(plan['levels'][1], id='L2', index=2, elevation=6.4, name='الدور الثاني'))
+            else:
+                rooms(plan, 'upper')['bed1']['doors'].append(dict(door('W', 7), id='bed'))
+            return plan
+        for shared in (False, True):
+            for answer in (UPPER, 'no_upper_street'):
+                with self.subTest(shared=shared, answer=answer), arrived(both(shared), 'file') as (store, _):
+                    before = S.view(store, PROJECT, ACTOR)
+                    self.assertEqual([r['status'] for r in before['repairs']], ['proposed'])
+                    press(store, before['head'], answer, 1)
+                    view = S.view(store, PROJECT, ACTOR)
+                    if shared and answer != UPPER:          # one layout for both storeys: «لا» took the door from both
+                        self.assertEqual(view['repairs'], [])
+                    else:
+                        row, = view['repairs']
+                        self.assertEqual((row['status'], row['text']), ('proposed', before['repairs'][0]['text']))
+                        S.accept_repair(store, PROJECT, ACTOR, {'action': 'accept_repair', 'expected_head': view['head'],
+                                                                'repair_id': row['id'], 'confirmed': True})
+                    self.assertTrue(S.view(store, PROJECT, ACTOR)['authority']['can_approve_concept'])
+
+    def test_a_quick_plan_that_waits_for_his_answer_alone_is_saved_and_has_not_failed(self):
+        plan = two_entrances('corridor', 'الموزع')
+        with arrived(plan, 'quick') as (store, failed):
+            self.assertIsNone(failed)
+            self.assertEqual(len(questions(S.view(store, PROJECT, ACTOR)['review_findings'])), 1)
+        with arrived(needed_door(), 'quick') as (store, failed):          # «لا» is not one press there: a plan to repair
+            self.assertIsInstance(failed, S.PlanNeedsRepair)
+
+    def test_the_card_of_a_refused_edit_says_the_question_is_open_after_the_page_is_opened_again(self):
+        """The state reads the job by JSON paths, each value as text: the question was not among them."""
+        import re
+        from acs_plan_bridge import ChatEditUnchanged
+        for asks in (True, False):
+            refused = ChatEditUnchanged('المساحة لا تكفي', 'cannot', asks=asks)
+            job = {'id': JOB, 'state': 'FAILED', 'error_code': refused.code, 'expected_head': 'R1', 'provider_calls': 1,
+                   'checkpoint': refused.checkpoint(), 'resume_command': {'action': 'chat_edit'}}
+
+            class Listing:
+                def _request(self, method, path, payload=None, **kw):
+                    row = {}
+                    for field in re.search('select=([^&]*)', path)[1].split(','):
+                        alias, _, column = field.rpartition(':')
+                        column, _, key = column.partition('->>')
+                        value = (job.get(column) or {}).get(key) if key else job.get(column)
+                        row[alias or column] = value if not key or value is None or isinstance(value, str) else json.dumps(value)
+                    return [row]
+            shown = H._last_failed_job(Listing(), PROJECT, ACTOR, 'R1')['error_message']
+            self.assertEqual(shown, H._job_view(job)['job']['error_message'], 'as when the edit ended')
+            self.assertIs('وفي المراجعة سؤال عن الشارع ينتظر جوابك' in shown, asks)
 
 
 class EveryQuestionHasItsButton(unittest.TestCase):
@@ -689,16 +862,18 @@ class EveryQuestionHasItsButton(unittest.TestCase):
             self.assertEqual(held, ['acs_plot_rules.py'], words)
 
     def test_a_question_is_not_a_yes_and_a_forgotten_door_is_still_corrected(self):
-        """What a job says of its draft and what a paid design is corrected for stay as they were."""
-        for question, case in ASKED.items():
-            with self.subTest(question=question), saved(case['plan']()) as (store, first):
+        """What a paid design is corrected for stays as it was. A job counts a question as his own decision, at no cost,
+        where each of its two answers is one press; where one still needs a door drawn or moved, it does not."""
+        for question, case, free in ((UPPER, ASKED[UPPER], True), (UPPER, dict(ASKED[UPPER], plan=needed_door), False),
+                                     (STOREY, ASKED[STOREY], False)):
+            with self.subTest(question=question, free=free), saved(case['plan']()) as (store, first):
                 ws = S.workspace(store, PROJECT, ACTOR)
                 revision, report = ws.get(first), ws.review(first)
-                every = S.blocking_list(revision, report, every=True)
-                self.assertEqual([(b.get('decision'), b.get('asks')) for b in every], [(True, True)])
-                self.assertFalse(S.only_decisions(every))
+                every = [b for b in S.blocking_list(revision, report, every=True) if b['code'] in (FALL, 'NO_EXTERIOR_DOOR')]
+                self.assertEqual([(b.get('decision'), b.get('asks')) for b in every], [(True, None if free else True)])
+                self.assertIs(S.only_decisions(every), free)
                 self.assertEqual(H.blocking_of({'blocking': every}), [{k: b[k] for k in ('code', 'message', 'decision')} for b in every])
-                sent = S.correctable(revision, report)
+                sent = [i for i in S.correctable(revision, report) if i['code'] in (FALL, 'NO_EXTERIOR_DOOR')]
                 self.assertEqual(len(sent), 1 if question == STOREY else 0)
                 for item in sent:
                     self.assertTrue(item['message'].startswith('في الدور الأرضي: أضف باب المدخل'), item)

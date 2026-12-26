@@ -250,7 +250,8 @@ def _heights(room):
 def changes(before, after):
     """The room-level changes from ``before`` to ``after``: one dict each (template,
     room_id, name, kind: moved | resized | added | removed | door | opening | shifted, before,
-    after). A whole building moved as one is one change (``shifted``)."""
+    after; ``gone``: every door of a room that lost more than one, and nothing else of its doors
+    changed). A whole building moved as one is one change (``shifted``)."""
     if not isinstance(before, dict) or not isinstance(after, dict):
         return []
     from acs_roof import is_auto_roof_template
@@ -281,9 +282,11 @@ def changes(before, after):
                 moved = [(was[k], now[k]) for k in now if k in was and was[k] != now[k]]
                 moved += [(None, now[k]) for k in now if k not in was] + [(was[k], None) for k in was if k not in now]
                 first = moved[0] if moved else (None, None)
+                gone = [dict(zip(('edge', 'offset', 'width'), a)) for a, b in moved if b is None]
                 out.append({'template': template, 'room_id': rid, 'name': _name(room), 'kind': 'door',
                             'before': dict(zip(('edge', 'offset', 'width'), first[0])) if first[0] else None,
-                            'after': dict(zip(('edge', 'offset', 'width'), first[1])) if first[1] else None})
+                            'after': dict(zip(('edge', 'offset', 'width'), first[1])) if first[1] else None,
+                            **({'gone': gone} if len(gone) == len(moved) > 1 else {})})
             elif _heights(old[rid]) != _heights(room):
                 out.append({'template': template, 'room_id': rid, 'name': _name(room), 'kind': 'opening',
                             'before': None, 'after': None})
@@ -341,8 +344,9 @@ def _text(model, change, proposed=False):
         return v['door'] + at + ' على الجدار ' + WALLS.get(str(b.get('edge')), '') + ' من ' \
             + _fmt(float(a.get('offset') or 0)) + ' م إلى ' + _fmt(float(b.get('offset') or 0)) + ' م من طرفه.'
     if b or a:
-        wall = WALLS.get(str((b or a).get('edge')))
-        return (v['added'] if b else v['removed']) + 'باب' + (' على الجدار ' + wall if wall else '') + ' لـ' + at + '.'
+        walls = [WALLS.get(str(d.get('edge'))) for d in change.get('gone') or [b or a]]
+        return (v['added'] if b else v['removed']) + ' و'.join(
+            'باب' + (' على الجدار ' + wall if wall else '') for wall in walls) + ' لـ' + at + '.'
     return v['doors'] + at + '.'
 
 
@@ -353,31 +357,41 @@ ORDER = ('shifted', 'walls', 'added', 'resized', 'moved', 'removed', 'door', 'op
 def one_row(step, before, after, *, status='applied', round_=0):
     """Every change ``step`` made from ``before`` to ``after`` as one row (its main room's),
     its text each change's sentence in turn; None when nothing changed."""
-    found = sorted(rows_for(step, before, after, status=status, round_=round_),
-                   key=lambda r: ORDER.index(r['kind']) if r['kind'] in ORDER else len(ORDER))
+    found = sorted(_told_rows(step, before, after, status, round_),
+                   key=lambda told: ORDER.index(told[0]['kind']) if told[0]['kind'] in ORDER else len(ORDER))
     if not found:
         return None
-    row = found[0]
-    row['text'] = ' '.join(r['text'] for r in found)
+    row = found[0][0]
+    row['text'] = ' '.join(r['text'] for r, _ in found) + ''.join(dict.fromkeys(more for _, more in found))
     return row
 
 
-def _side_words(kind, value, size=None):
+def _side_words(kind, value, size=None, gone=None):
     if value is None or kind in ('shifted', 'walls'):
         return ''
     if kind == 'door':
-        return _door_words(value)
+        return ' و'.join(_door_words(door) for door in gone or [value])
     return ('مقاسه الصافي ' + _size(size) + '، ' if size else '') + _place(value)
 
 
 def rows_for(step, before, after, *, status='applied', round_=0, why=None):
     """One record row per change from ``before`` to ``after`` made by ``step``; the
     same change on several storeys drawn from one layout is one row naming them all."""
+    return [dict(row, text=row['text'] + more) for row, more in _told_rows(step, before, after, status, round_, why)]
+
+
+def _told_rows(step, before, after, status, round_, why=None):
+    """[(a row of rows_for, what its text goes on to say)]: where a door onto the air may have been meant as an
+    entrance, how to have one there. The record is what the customer reads of a free repair, so it is said in it."""
     found = _outer_walls(before, after) if step == 'setback' else changes(before, after)
+    ways = {}
+    if step == 'fall_door' and found:
+        from acs_plot_rules import way_in_words
+        ways = way_in_words(before)
     merged = {}
     for change in found:
         key = (change['room_id'], change['name'], change['kind'], repr(change['before']), repr(change['after']),
-               repr(change.get('size_before')), repr(change.get('size_after')))
+               repr(change.get('size_before')), repr(change.get('size_after')), repr(change.get('gone')))
         merged.setdefault(key, []).append(change)
     out = []
     for group in merged.values():
@@ -392,7 +406,10 @@ def rows_for(step, before, after, *, status='applied', round_=0, why=None):
                'text': _text(after, change, status == 'proposed'), 'status': status, 'round': round_}
         if why:
             row['why'] = why
-        out.append(row)
+        if change.get('gone'):
+            row['gone'] = change['gone']
+        out.append((row, next((ways[at] for at in ((lv.get('index'), change['room_id']) for lv in _levels(after)
+                                                   if lv.get('template') in templates) if at in ways), '')))
     return out
 
 
@@ -441,14 +458,21 @@ def _held_reasons(before, after, requirements, brief, keep):
 
 
 def patch_of(before, after):
-    """The rooms a held change replaces: [{template, room_id, before, after}]."""
+    """The rooms a held change replaces: [{template, room_id, before, after}]. On a storey it gives a layout of its own
+    (acs_plot_rules.drop_fall_doors), each says that storey (``levels``) and the layout it had (``of``) too."""
     out = []
+    used = {lv.get('index'): lv.get('template') for lv in _levels(before)}
     templates = set((before.get('floors') or {}).keys()) | set((after.get('floors') or {}).keys())
     for template in sorted(templates):
-        old, new = _rooms(before, template), _rooms(after, template)
+        split = {}
+        if template not in (before.get('floors') or {}):
+            levels = [lv.get('index') for lv in _levels(after) if lv.get('template') == template]
+            if len({used.get(i) for i in levels}) == 1 and used.get(levels[0]) in (before.get('floors') or {}):
+                split = {'of': used[levels[0]], 'levels': levels}
+        old, new = _rooms(before, split.get('of', template)), _rooms(after, template)
         for rid in list(dict.fromkeys(list(old) + list(new))):
             if old.get(rid) != new.get(rid):
-                out.append({'template': template, 'room_id': rid, 'before': old.get(rid), 'after': new.get(rid)})
+                out.append({'template': template, 'room_id': rid, 'before': old.get(rid), 'after': new.get(rid), **split})
     return out
 
 
@@ -458,6 +482,13 @@ def apply_patch(model, patch):
     candidate = copy.deepcopy(model)
     floors = candidate.get('floors') if isinstance(candidate.get('floors'), dict) else {}
     for item in patch or []:
+        if item.get('of') in floors and item.get('template') not in floors:
+            storeys = [lv for lv in _levels(candidate) if lv.get('index') in (item.get('levels') or [])]
+            if not storeys or any(lv.get('template') != item['of'] for lv in storeys):
+                return None
+            floors[item['template']] = copy.deepcopy(floors[item['of']])
+            for level in storeys:
+                level['template'] = item['template']
         floor = floors.get(item.get('template'))
         rooms = floor.get('rooms') if isinstance(floor, dict) else None
         if not isinstance(rooms, list):
@@ -485,12 +516,14 @@ def _stated_rooms(model, requirements, brief):
         return set()
 
 
-def heal(model, requirements, brief, *, locked=(), rounds=REPAIR_ROUNDS, hold=False):
+def heal(model, requirements, brief, *, locked=(), rounds=REPAIR_ROUNDS, hold=False, edit=False):
     """(model, notes, rows, rounds used): ``model`` given the free repairs while its
     review blocks, at most ``rounds`` rounds; ``rows`` are its record rows (applied,
     proposed and not possible), ``notes`` the steps' own sentences for what was
     applied. The model given is never changed. ``hold``: ``model`` is the owner's
-    own drawing; every change that would help is proposed, none is applied."""
+    own drawing; every change that would help is proposed, none is applied. ``edit``: it is a
+    saved plan with a change of his; what he sees drawn in it or asked for is no slip of a new
+    design (acs_plot_rules.drop_fall_doors)."""
     requirements = requirements if isinstance(requirements, list) else []
     if not isinstance(model, dict) or not isinstance(model.get('floors'), dict):
         return model, [], [], 0
@@ -508,6 +541,8 @@ def heal(model, requirements, brief, *, locked=(), rounds=REPAIR_ROUNDS, hold=Fa
             kwargs = {'locked': locked, 'disclose': False}
             if name == 'core':
                 kwargs['keep'] = keep
+            if name == 'fall_door':
+                kwargs['edit'] = hold or edit
             try:
                 candidate, more = step(current, requirements, brief, **kwargs)
             except Exception:
@@ -611,13 +646,21 @@ def view_rows(model):
                     'state': STATUS_WORDS.get(row.get('status'), STATUS_WORDS['applied']),
                     'text': str(row.get('text') or ''), 'rule': str(row.get('rule') or ''),
                     'storey': str(row.get('storey') or ''), 'room': str(row.get('room') or ''),
-                    'before': _side_words(kind, row.get('before'), row.get('size_before')),
+                    'before': _side_words(kind, row.get('before'), row.get('size_before'), row.get('gone')),
                     'after': '' if row.get('status') == 'not_possible' else _side_words(kind, row.get('after'), row.get('size_after')),
                     'why': str(row.get('why') or ''),
                     # Made by a short AI request (acs_design_correct), not by a free step.
                     'asked': row.get('step') == 'correction',
                     'can_accept': row.get('status') == 'proposed' and isinstance(row.get('patch'), list)})
     return out
+
+
+def waiting(before, after, but=None):
+    """The proposals of the version ``before`` that still wait for his yes in the version ``after`` made from it: those
+    whose rooms are as they found them. ``but``: the id of the one he took."""
+    return [{k: v for k, v in row.items() if k != 'id'} for row in rows(before)
+            if row.get('status') == 'proposed' and row.get('id') != but
+            and isinstance(row.get('patch'), list) and apply_patch(after, row['patch']) is not None]
 
 
 def held(model, repair_id):

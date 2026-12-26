@@ -802,10 +802,7 @@ def accept_repair(store, project_id, actor_id, command):
     SH.stamp(candidate, [dict({k: v for k, v in held.items() if k not in ("id", "patch", "why")},
                               status="applied", why="وافقتَ عليه في المراجعة.",
                               text=(done or held).get("text") or "")])
-    # The other proposals of that version wait for him still, while their rooms are as they found them.
-    SH.stamp(candidate, [dict({k: v for k, v in row.items() if k != "id"}) for row in SH.rows(before.model)
-                         if row.get("status") == "proposed" and row.get("id") != held.get("id")
-                         and isinstance(row.get("patch"), list) and SH.apply_patch(candidate, row["patch"]) is not None])
+    SH.stamp(candidate, SH.waiting(before.model, candidate, but=held.get("id")))
     revision = ws.propose(candidate, brief=brief, requirements=requirements, expected_head=expected,
                           note=("وافق المالك على تصحيح: " + str((done or held).get("text") or ""))[:1000])
     result = _view_result(ws, "accept_repair", revision.id, reference_revision_id=expected)
@@ -1452,7 +1449,7 @@ def _chat_gate(ws, expected, result):
     edited = tuple(sorted({(c["template"], c["room_id"]) for c in SH.changes(ws.get(expected).model, model)
                            if isinstance(c.get("template"), str) and isinstance(c.get("room_id"), str)}))
     revision, _, _ = review_gate(ws, revision, requirements, revision.brief, revision.note,
-                                 locked=tuple(revision.locked_rooms) + edited, repair=True)
+                                 locked=tuple(revision.locked_rooms) + edited, repair=True, edit=True)
     if revision.id == result.get("revision_id"):
         return result
     return _view_result(ws, "chat_edit", revision.id, reference_revision_id=expected)
@@ -1894,7 +1891,8 @@ def blocking_list(revision, report, every=False):
     finding without words by its code's title). ``decision`` marks one the owner settles
     in the review with no new request: a stated value he may take as designed (a
     proposed room size, a plot or floor count), a room he may accept as it is, or a
-    question he answers there (``asks``).
+    question he answers there. ``asks`` marks a question that has no free answer for
+    one of its two cases yet: a door is then to be drawn or moved.
 
     At most BLOCKING_SHOWN, each kind of finding first (in the review's order) so none
     is hidden behind many of another; ``every`` gives the whole list (its length is
@@ -1911,8 +1909,9 @@ def blocking_list(revision, report, every=False):
         if any(o["code"] == code and o["message"] == message for o in out):
             continue
         row = stated.get(item.get("requirement_id"))
-        asks = isinstance(issue.get("answer"), dict)
-        decision = asks or isinstance(issue.get("accept"), str) or (
+        answer = issue.get("answer") if isinstance(issue.get("answer"), dict) else None
+        asks = answer is not None and not answer.get("no")
+        decision = answer is not None or isinstance(issue.get("accept"), str) or (
             code == "REQUIREMENT_MISMATCH" and isinstance(row, dict)
             and designed_value(model, row.get("metric"), row, revision.brief) is not None)
         out.append({"code": code, "message": message, **({"decision": True} if decision else {}),
@@ -1921,8 +1920,9 @@ def blocking_list(revision, report, every=False):
 
 
 def only_decisions(every):
-    """Is all that blocks this plan waiting for the owner's yes (blocking_list, every=True)? A question
-    of the review is not that yet: where his answer is no, a door has to be drawn or removed."""
+    """Does all that blocks this plan wait for the owner's own word, at no cost (blocking_list, every=True)?
+    A question of the review is that where both of its answers are one free press («هل الدور الأول على
+    شارع؟» with its «لا»); where one of them still needs a door drawn or moved (``asks``), it is not."""
     return bool(every) and all(item.get("decision") and not item.get("asks") for item in every)
 
 
@@ -1935,7 +1935,7 @@ def shown_blocking(items):
     return (first + rest)[:BLOCKING_SHOWN]
 
 
-def _free_repairs(model, requirements, brief, locked, *, hold=False):
+def _free_repairs(model, requirements, brief, locked, *, hold=False, edit=False):
     """FB-15, FB-35: the free steps a blocked plan is given before it is saved, on every
     path (quick generation, the designer, an imported or uploaded drawing, a chat edit,
     the room editor), with no provider call: acs_self_heal.heal, at most REPAIR_ROUNDS
@@ -1945,9 +1945,10 @@ def _free_repairs(model, requirements, brief, locked, *, hold=False):
     one that would change what the owner stated waits for his yes. Every change is a
     row of the version's record (meta.repairs), in plain Arabic. ``hold``: ``model`` is
     the owner's own drawing (read from his file), so every change waits for his yes.
+    ``edit``: it is a saved plan with a change of his (a chat edit, the room editor).
     Returns (model, notes); no notes: nothing was applied."""
     import acs_self_heal as SH
-    healed, notes, rows, _ = SH.heal(model, requirements, brief, locked=locked, hold=hold)
+    healed, notes, rows, _ = SH.heal(model, requirements, brief, locked=locked, hold=hold, edit=edit)
     if rows:
         healed = SH.stamp(copy.deepcopy(healed) if healed is model else healed, rows)
     meta = healed.get("meta") if isinstance(healed, dict) else None
@@ -2079,19 +2080,21 @@ def _admissible(ws, revision):
     return True
 
 
-def review_gate(ws, revision, requirements, brief, note, *, locked=(), repair=False, hold=False):
+def review_gate(ws, revision, requirements, brief, note, *, locked=(), repair=False, hold=False, edit=False):
     """FB-15 (D1-26): the full plan review (PlanWorkspace.review, the one the review page
     and approval use) of a generated revision before it is saved. While it blocks and
     ``repair`` is set, the free repairs are tried on a second proposal, kept only when
     it blocks on fewer findings and on none it did not; else the first stands. ``hold``
     (FB-35): the revision is the owner's own drawing; the repairs are only proposed, for
-    his yes (accept_repair), and its rooms are saved as read. Returns (revision, report,
+    his yes (accept_repair), and its rooms are saved as read. ``edit``: it is a change to a
+    saved plan, not one that arrives whole (acs_self_heal.heal). Returns (revision, report,
     blocking) for the revision to save."""
     report = ws.review(revision.id)
     blocking = blocking_issues(revision.model, report)
     if not blocking or not repair:
         return revision, report, blocking
-    model, notes = _free_repairs(revision.model, requirements, brief, locked, **({"hold": True} if hold else {}))
+    model, notes = _free_repairs(revision.model, requirements, brief, locked, **{
+        way: True for way, on in (("hold", hold), ("edit", edit)) if on})
     from acs_self_heal import rows as record
     recorded = record(model) != record(revision.model)
     if not notes and not recorded:
@@ -2505,8 +2508,8 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         every = blocking_list(revision, report, every=True) if blocking else []
         gate["blocking"], gate["total"] = shown_blocking(every), len(every)
         # Only the owner's decisions left (a proposed size he accepts in the review, a room
-        # he may accept as it is): the version is saved for his yes, as the clear-size rule
-        # asks; it is not a plan that needs repair.
+        # he may accept as it is, a question with two free answers): the version is saved for
+        # his word, as the clear-size rule asks; it is not a plan that needs repair.
         gate["decisions_only"] = only_decisions(every)
         gate["codes"] = sorted({str(i.get("code")) for i in blocking})
         if unchanged is not None and unchanged(revision):
@@ -2989,9 +2992,15 @@ def _street_answered(ws, action, text, note_end=""):
     notes = [a for a in candidate["meta"]["assumptions"] if a not in was]
     candidate = carry_roof_for_admission(before.model, candidate)
     import acs_self_heal as SH      # his answer is no repair of ACS: the version's notes and its name say it
-    candidate = SH.reset(candidate)
+    requirements = json.loads(before.requirements_json)
+    candidate, waiting = SH.reset(candidate), SH.waiting(before.model, candidate)
+    if len(waiting) < sum(row.get("status") == "proposed" for row in SH.rows(before.model)) and candidate["meta"].get("acs_plan_source"):
+        # «لا» took a door of a room one of them changes too: they are worked out again on his drawing as it is now.
+        waiting = [row for row in SH.heal(candidate, requirements, before.brief, locked=before.locked_rooms, hold=True)[2]
+                   if row.get("status") == "proposed"]
+    candidate = SH.stamp(candidate, waiting)        # the repairs that waited for his yes wait for it still
     try:
-        revision = ws.propose(candidate, brief=before.brief, requirements=json.loads(before.requirements_json),
+        revision = ws.propose(candidate, brief=before.brief, requirements=requirements,
                               expected_head=before.id, note="جواب المالك: " + label + note_end)
     except PlanError as exc:
         if exc.code in ("LOCK_CONTEXT_CHANGED", "LOCK_VIOLATION"):
@@ -3064,7 +3073,7 @@ def edit_geometry(store, project_id, actor_id, command):
     revision = ws.propose(candidate, brief=before.brief, requirements=requirements, expected_head=expected, note=note)
     # FB-35: the same free repairs as every path, never on the room he just placed.
     revision, _, _ = review_gate(ws, revision, requirements, before.brief, note,
-                                 locked=tuple(before.locked_rooms) + ((ref[0], ref[1]),), repair=True)
+                                 locked=tuple(before.locked_rooms) + ((ref[0], ref[1]),), repair=True, edit=True)
     result = _view_result(ws, "edit_geometry", revision.id, reference_revision_id=expected)
     repaired = [row["text"] for row in SH.rows(revision.model) if row.get("status") == "applied"]
     if moved or repaired:
