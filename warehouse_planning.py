@@ -212,11 +212,12 @@ def exterior_runs(room, others, edge):
 
 def _longest_run(room, others, edge):
     # Only dock layout/review uses this helper. A designated open loading
-    # apron is outside the hall. Ordinary open-plan rooms, pedestrian paths,
-    # enclosed yards and rooms merely named "yard" still occupy the frontage.
-    neighbours = [other for other in others if not (
-        isinstance(other, dict) and _role(other) in ('truck_court', 'loading_yard', 'loading_apron')
-        and other.get('walls') == 'none')]
+    # apron is outside the hall, and so is a canopy with no wall: the trucks stand
+    # under it. Ordinary open-plan rooms, pedestrian paths, enclosed yards and
+    # rooms merely named "yard" still occupy the frontage.
+    neighbours = [other for other in others if not (isinstance(other, dict) and (
+        _role(other) in ('truck_court', 'loading_yard', 'loading_apron') and other.get('walls') == 'none'
+        or 'canopy' in role_words(other)[1] and not _walls(other)))]
     runs = exterior_runs(room, neighbours, edge)
     return max(runs, key=lambda r: (r[1] - r[0], -r[0])) if runs else None
 
@@ -929,6 +930,8 @@ def _placed(building, every, faces, setbacks, margins, site, truck):
         lo_trucks = [(_rect(r)[axis], min(deep, truck)) for r, e, deep in faces if e == lo_edge]
         hi_trucks = [(_rect(r)[axis] + _rect(r)[axis + 2], min(deep, truck)) for r, e, deep in faces if e == hi_edge]
         low, high = _on_land(moving, axis, box, half, size)
+        if low > high + 1e-9 and box:            # a canopy past the land is cut there (ground_back)
+            low, high = _on_land([r for r in moving if not _open_air_room(r)], axis, box, half, size)
         if low > high + 1e-9:
             short, kept = True, False            # larger than the land: left as it is
             continue

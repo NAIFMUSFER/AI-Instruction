@@ -732,6 +732,54 @@ class SpacesOutside(unittest.TestCase):
                 self.assertAlmostEqual(sum(r['rect'][2] * r['rect'][3] for r in rooms.values()), 1600, 3)
                 self.told(plan, 'قُصّت «مظلة التحميل»')
 
+    def test_a_canopy_past_the_halls_ends_stands_with_the_building(self):
+        """26 Dec 2026: a canopy over the docks that stands 1 to 2 m past the hall was stretched to 47 m and pushed the
+        halls off the land, so the order failed after its requests or lost the stated area; and the docks under it
+        went to another wall, or were not drawn. Drawn with the street in the north, turned to ``side``."""
+        for side, along, deep, hall, canopy, docks, area, back in (
+                ('S', 70, 70, (8, 16, 54, 32), (6.5, 11, 57, 5), 4, 1900, None),          # past both ends
+                ('N', 60, 90, (6, 38, 48, 28), (4.5, 33, 51.5, 5), 3, 1209, None),
+                ('W', 40, 80, (6, 38, 28, 32), (4.5, 33, 24, 5), 4, 806, 2),              # past one end, and a setback
+                ('E', 60, 90, (6, 38, 48, 28), (4, 33, 52, 5), 3, None, None),            # and no area stated
+                ('N', 50, 80, (2, 36, 46, 28), (.5, 32, 49.5, 4), 3, 1674, None),         # as wide as the land
+                ('S', 36, 80, (2, 36, 32, 28), (0, 31, 36, 5), 3, 1164, None)):
+            for walls in ('none', None):
+                with self.subTest(side=side, area=area, walls=walls):
+                    x, z, w, d = hall
+                    rows = [('rec', 'receiving', 'الاستلام والشحن', [x, z, w, 12], 'none', {'docks': [{'edge': 'N', 'count': docks}]}),
+                            ('sto', 'storage', 'التخزين', [x, z + 12, w - 9, d - 12], 'none', None),
+                            ('off', 'office', 'مكتب الإدارة', [x + w - 9, z + 12, 9, 6], 'full', None),
+                            ('wc', 'staff', 'دورة مياه', [x + w - 9, z + 18, 9, 4], 'full', None),
+                            ('ele', 'electrical', 'غرفة الكهرباء', [x + w - 9, z + 22, 9, d - 22], 'full', None),
+                            ('cn', 'canopy', 'مظلة التحميل', list(canopy), walls, None)]
+                    site = (along, deep) if side in 'NS' else (deep, along)
+                    brief = 'مستودع على أرض %d × %d م، 1 دور، الشارع %s، فيه %d أرصفة تحميل ومظلة فوقها.%s%s' % (
+                        *site, STREET[side], docks, ' مساحة المبنى %d م².' % area if area else '',
+                        ' الارتداد %d م من كل الجهات.' % back if back else '')
+                    plan, view, _ = generated(brief, site, turned(side, along, deep, rows), (), [req('dock_count', docks)] + (
+                        [req('building_target_area_m2', area)] if area else []))
+                    self.assertTrue(approvable(view), why(view))
+                    rooms = {r['id']: r for r in plan['floors']['ground']['rooms']}
+                    self.assertEqual([(k['edge'], k['count']) for k in rooms['rec']['docks']], [(side, docks)],
+                                     'the docks stay under their canopy')
+                    axis = 0 if side in 'NS' else 1
+                    lo, hi = (min(r['rect'][axis] for i, r in rooms.items() if i != 'cn'),
+                              max(r['rect'][axis] + r['rect'][axis + 2] for i, r in rooms.items() if i != 'cn'))
+                    at, long = rooms['cn']['rect'][axis], rooms['cn']['rect'][axis + 2]
+                    self.assertLessEqual(max(lo - at - max(0, x - canopy[0]), at + long - hi - max(0, canopy[0] + canopy[2] - x - w)), 1e-3,
+                                         'and it stands no further past the hall than it was drawn')
+
+    def test_a_canopy_wider_than_the_land_does_not_hold_the_building_back(self):
+        model = {'site': {'w': 40, 'd': 60}, 'wall_t': .3, 'meta': {'type': 'warehouse'},
+                 'levels': [{'index': 0, 'template': 'g'}], 'floors': {'g': {'rooms': [
+                     {'id': 'h', 'role': 'storage', 'name': 'الصالة', 'rect': [3, 5, 36, 20], 'walls': 'none'},
+                     {'id': 'cn', 'role': 'canopy', 'name': 'المظلة', 'rect': [1, 25, 41, 4], 'walls': 'none'}]}}}
+        placed, _ = WP.place_for_truck_court(model, [], {'E': 2.0})
+        self.assertAlmostEqual(placed['floors']['g']['rooms'][0]['rect'][0], 1.85, 6, 'between its setbacks')
+        out, notes = WP.ground_back(placed, {'ground': [], 'cut': [], 'gone': []})
+        self.assertEqual([round(v, 3) for v in out['floors']['g']['rooms'][1]['rect']], [0, 25, 40, 4])
+        self.assertTrue(any('قُصّت «المظلة»' in n for n in notes), notes)
+
     def test_no_exit_is_placed_twice_before_a_closed_canopy(self):
         """Its wall shuts the way: the hall was given eight doors in one place and was still refused."""
         plan, view, rooms, _ = self.made([('cn', 'canopy', 'مظلة التحميل', [6, 31, 60, 5], 'full')],
