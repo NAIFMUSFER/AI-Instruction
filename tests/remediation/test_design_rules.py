@@ -426,7 +426,9 @@ class TheDesignerIsTold(unittest.TestCase):
                 self.assertEqual([float(v) for v in re.findall(r"مساحة الفصل ([\d.]+) م²", text)], [area] * ("فصل" in brief))
 
     def test_a_home_is_told_the_least_sizes_of_its_rooms(self):
-        text = R.text(BRIEFS["villa"])
+        """A villa's bedroom by the size its review notes: told 6.5 m2, one drawn so was then called small (26 Dec 2026)."""
+        self.assertEqual(self.told_sizes(R.text(BRIEFS["villa"]))["bedroom"][0], DZ.VILLA_BEDROOM_MIN_M2)
+        text = R.text(BRIEFS["apartment"])
         for row in RA._MINIMUM_TABLE["rooms"]:
             size = "%s/%g" % ("%g" % row["min_area_m2"] if row["min_area_m2"] else "-", row["min_width_m"])
             self.assertTrue(any(re.search(r"\b%s\b[^;]* %s[;.]" % (role, re.escape(size)), text) for role in row["roles"]),

@@ -113,6 +113,7 @@ from acs_storey_names import BASEMENT_ASKED as _BASEMENT, below_grade, own_name,
 
 GUEST_WC_MAX_M = 6.0        # a guest WC "next to the majlis": a few steps from its door, never a walk down the flat
 SHARED_WALL_MIN_M = T.SHARED_EDGE_MIN_M   # 0.6 m: a wall, not a corner touch (as acs_validate)
+VILLA_BEDROOM_MIN_M2 = 9.0   # a bed, a wardrobe and the way round them; an assumption, told and noted (acs_villa_program), never a block
 CORRIDOR_MAX_M = 8.0        # a flat's own corridor longer than this only lines rooms up
 MASTER_FROM_BEDROOMS = 2    # with no room named master, the largest of this many bedrooms or more is the master
 MAX_FINDINGS = 64           # enough to name every defect of a large building; more only repeat them

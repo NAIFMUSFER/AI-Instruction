@@ -23,6 +23,7 @@ import math
 import re
 
 import acs_plot_rules as P
+from acs_dwelling_zoning import VILLA_BEDROOM_MIN_M2 as BEDROOM_MIN_M2
 from acs_geometry_contract import core_room
 from acs_residential_access import OPPOSITE, drawn_passage, edge, enclosed, reachable, shared, under_entrance, wall
 from acs_storey_names import floor_name
@@ -37,9 +38,8 @@ MASTER_BEDROOM_MAX_M2 = 40.0
 # Live re-verify 2026-12-09 (N11): a quick generation drew the master bedroom 3.30 x 2.80 m
 # (9.2 m² clear) beside bedrooms of 14 m² and a fourth bedroom of 2.80 x 2.80 m (7.8 m²),
 # and the review said «لا توجد ملاحظات». Both are advisory notes, never a block: the
-# smallest bedroom a bed, a wardrobe and the way round them fit in, and a master bedroom
+# smallest bedroom (BEDROOM_MIN_M2, acs_dwelling_zoning), and a master bedroom
 # smaller than another bedroom by more than MASTER_SMALLER_TOL_M2.
-BEDROOM_MIN_M2 = 9.0           # assumption, not a regulation
 MASTER_SMALLER_TOL_M2 = 0.5
 _MASTER = re.compile(r'ماستر|رئيسي|master|principal')
 WINDOW_RUN_M = 0.9             # assumption: exterior wall run long enough for a window
