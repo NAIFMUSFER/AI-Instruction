@@ -31,9 +31,6 @@ _EPS = 1e-6
 # (+7.15 m over its cold room's walls, +7.20 m over the office). Roof heights less than
 # ROOF_JOIN_M (acs_geometry_contract) apart are one roof surface with a small step, so one
 # roof storey.
-# A room of the top storey has a roof of its own where its walls end this far below the highest.
-ROOF_STEP_M = 1.5
-LOW_ROOM_M = 2.1
 # An uncovered strip narrower than this is the wall's own thickness, not a roof.
 ROOF_PIECE_M = 0.15
 # One narrower than LEDGE_M on its own is a ledge along the wall of the storey above: a slab
