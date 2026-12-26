@@ -112,6 +112,11 @@ for(const [brief,boxes,label,said,typed] of [
   [LAND+'، المجلس 5.75 × 5.50 م.',{rows:[{metric:'stated_room_size_m',role:'majlis',expected:'4 × 5'}]},'مقاس المجلس',/5\.75 × 5\.5/,/4 × 5/],
   [LAND+' والمواقف في القبو.',{plot:plot({}),place:'front_setback'},'مكان المواقف',/في القبو/,/أمام المبنى/],
   ['عمارة سكنية 3 أدوار على أرض 20 × 30 م، كل شقة 3 غرف نوم وحمامين.',{home:{...flats,bathrooms:'1'}},'دورات المياه في الشقة',/2/,/1/],
+  // a bound of his words, and a box beyond it
+  [LAND+'، ٤ غرف نوم على الأقل.',{home:{...villa,bedrooms:'3'}},'غرف النوم',/^4 على الأقل$/,/^3$/],
+  [LAND+'، 4 غرف نوم لا تزيد عن 5.',{home:{...villa,bedrooms:'6'}},'غرف النوم',/^من 4 إلى 5$/,/^6$/],
+  [LAND+' بدون مجلس، وبدون مجلس نساء.',{home:{...villa,guests:'separate'}},'مجلس الضيوف',/بدون مجلس/,/مجلس ضيوف مستقل/],
+  [LAND+' في الأحساء الهفوف.',{home:{...villa,city:'المبرز'}},'المدينة',/الأحساء/,/المبرز/],
 ]){
   const shown=typedLines(brief,boxes),gone=typedLines(brief,{rows:[],...boxes},{hidden:true});
   assert.equal(shown.clashes.length,1,brief);
@@ -131,8 +136,57 @@ for(const [brief,boxes] of [
   [LAND+' في جدة.',{home:{...villa,city:'جدة، حي الشاطئ'}}],
   [LAND+' بدون غرفة خادمة وبدون غرفة سائق.',{home:villa}],
   [LAND+' بدون قبو.',{plot:plot({}),place:'none'}],
+  // his words give the least or the most, and the box keeps to it
+  [LAND+'، ٤ غرف نوم على الأقل.',{home:{...villa,bedrooms:'5'}}],
+  [LAND+'، لا تقل عن 4 غرف نوم.',{home:{...villa,bedrooms:'5'}}],
+  [LAND+'، 4 غرف نوم لا تزيد عن 5.',{home:{...villa,bedrooms:'5'}}],
+  [LAND+'، 5 غرف نوم كحد أقصى.',{home:{...villa,bedrooms:'4'}}],
+  [LAND+'، 3 حمامات على الأقل.',{home:{...villa,bathrooms:'5'}}],
+  ['عمارة سكنية 3 أدوار على أرض 20 × 30 م، كل شقة 3 غرف نوم على الأقل.',{home:{...flats,bedrooms:'4'}}],
+  // two names of one place, and another majlis than the guests'
+  [LAND+' في الأحساء الهفوف.',{home:{...villa,city:'الهفوف'}}],
+  [LAND+' بدون مجلس نساء، مجلس رجال فقط.',{home:{...villa,guests:'separate'}}],
+  [LAND+' بدون مجلس في الدور الأول.',{home:{...villa,guests:'separate'}}],
 ])assert.deepEqual(typedLines(brief,boxes).clashes,[],brief);
 assert.deepEqual(typedLines(LAND+' بدون قبو.',{plot:plot({}),place:'none'}).lines,['المواقف لا تُرسم في هذا المقترح.']);
+
+// The flats of a building whose storeys do not all hold flats: parking or shops below, one flat in
+// the annex, a storey of its own. «كل دور» was multiplied by every storey, so a correct total was
+// asked about, and the quick generator stopped at it (second check, 26 Dec).
+const flatBox=(brief,units,unitsScope='total',more={})=>typedLines(brief,{home:{...flats,units:String(units),unitsScope},...more});
+const PARKED_BELOW='عمارة سكنية 4 أدوار على أرض 20 × 25 م، الدور الأرضي مواقف وشقتين في كل دور من الأدوار الثلاثة العلوية.',
+  PARKED_AND_TOTAL='عمارة 4 أدوار، الأرضي مواقف، وفوقه ثلاثة أدوار في كل دور شقتين، المجموع 6 شقق.',
+  SHOPS_BELOW='عمارة تجارية سكنية 4 أدوار، الأرضي محلات، والأدوار المتكررة كل دور شقتين.',
+  ANNEX='عمارة 3 أدوار وملحق، كل دور 3 شقق والملحق شقة واحدة',
+  TWO_STOREYS='عمارة 3 أدوار على أرض 20 × 25 م، دورين كل دور شقتين والأرضي شقة واحدة كبيرة.',
+  EVERY_STOREY='عمارة سكنية 3 أدوار كل دور شقتين.',WHOLE='عمارة 6 شقق على 3 أدوار.',EACH='عمارة 3 أدوار، الأرضي شقة والأول شقتين والثاني شقتين.';
+for(const [brief,units,scope='total'] of [[PARKED_BELOW,6],[PARKED_BELOW,2,'per_level'],[PARKED_AND_TOTAL,6],[PARKED_AND_TOTAL,2,'per_level'],[SHOPS_BELOW,6],
+  [ANNEX+'، 10 شقق.',10],[ANNEX+'.',10],[ANNEX+'.',9],[TWO_STOREYS,5],['عمارة أرضي مواقف و3 أدوار كل دور شقتين.',6],['عمارة 5 أدوار، 4 شقق في كل دور متكرر والأرضي تجاري.',16],
+  ['عمارة 4 أدوار مع قبو للمواقف، كل دور شقتين.',8],['عمارة 3 أدوار، الدور الأول 3 شقق.',7],['عمارة 4 شقق على الأقل.',6],['عمارة سكنية من 3 أدوار، كل شقة 3 غرف نوم.',6],
+  [EVERY_STOREY,6],[WHOLE,2,'per_level'],[EACH,5]])
+  assert.deepEqual(flatBox(brief,units,scope).clashes,[],brief+' '+units);
+// He chose to park under the building: its ground storey holds no flats.
+assert.deepEqual(flatBox('عمارة 4 أدوار كل دور شقتين.',6,'total',{plot:plot({}),place:'pilotis'}).clashes,[]);
+// A number his words do not allow is still asked about, both named, as they are said in the object.
+for(const [brief,units,scope,said,typed] of [[PARKED_BELOW,8,'total','شقتين في كل دور','8 شقق في المبنى كله'],[PARKED_AND_TOTAL,7,'total','6 شقق في المبنى كله','7 شقق في المبنى كله'],
+  [ANNEX+'.',12,'total','3 شقق في كل دور','12 شقة في المبنى كله'],[TWO_STOREYS,8,'total','شقتين في كل دور','8 شقق في المبنى كله'],[EVERY_STOREY,4,'total','شقتين في كل دور','4 شقق في المبنى كله'],
+  [EVERY_STOREY,3,'per_level','شقتين في كل دور','3 شقق في كل دور'],[WHOLE,8,'total','6 شقق في المبنى كله','8 شقق في المبنى كله'],[WHOLE,3,'per_level','6 شقق في المبنى كله','3 شقق في كل دور'],
+  [EACH,6,'total','5 شقق في المبنى كله','6 شقق في المبنى كله'],['عمارة 4 شقق على الأقل.',2,'total','4 شقق على الأقل في المبنى كله','شقتين في المبنى كله']])
+  assert.deepEqual(flatBox(brief,units,scope).clashes,['تعارض بين الوصف والحقول في عدد الشقق: الوصف يذكر '+said+' والحقل '+typed+'. صحّح أحدهما قبل التصميم.'],brief);
+
+// Counts in the words Arabic says them in, still read by the review.
+for(const [boxes,line,label,shown] of [
+  [{plot:plot({count:'1'})},'موقف واحد للسيارات.','عدد المواقف','1'],
+  [{home:{...villa,bedrooms:'1'}},'المجموع غرفة نوم واحدة.','عدد غرف النوم','1'],
+  [{home:{...villa,bathrooms:'1'}},'المجموع حمام واحد.','عدد الحمامات ودورات المياه','1'],
+  [{home:{...villa,bathrooms:'12'}},'المجموع 12 حمامًا ودورة مياه.','عدد الحمامات ودورات المياه','12'],
+]){
+  const lines=typedLines(VILLA,boxes).lines;
+  assert.ok(lines.includes(line),lines.join(' '));assert.equal(held(VILLA+'\n'+lines.join('\n'))[label],shown,line);
+}
+// «4 غرف نوم على الأقل» and five in the box: the review holds the design to five.
+const five=LAND+'، ٤ غرف نوم على الأقل.';
+assert.equal(held(five+'\n'+typedLines(five,{home:{...villa,bedrooms:'5'}}).lines.join('\n'))['عدد غرف النوم'],'5');
 
 // A plan he uploaded takes the land and the rooms off the page: what he typed there travels all the
 // same, and the rows still on the page are asked about as before.

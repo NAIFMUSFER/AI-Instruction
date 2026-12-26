@@ -290,6 +290,14 @@ class OtherFacts(unittest.TestCase):
                       "مستودع 20 موقف انتظار", "عرض الموقف 2.5 م"):
             self.assertEqual(facts(brief, "stated_parking_count"), [], brief)
 
+    def test_one_parking_place_in_words(self):
+        # The line a parking box of one is sent as (core/typed-lines.mjs), and one place for each flat, which is not a total.
+        for brief in ("فيلا دورين. موقف واحد للسيارات.", "فيلا: وموقف لسيارة واحدة", "فيلا: حديقة وموقف سيارة واحد"):
+            self.assertEqual([n for n, _ in facts(brief, "stated_parking_count")], [1], brief)
+        for brief in ("فيلا بدون موقف واحد للسيارات", "عمارة: لكل شقة موقف واحد للسيارات", "عمارة: موقف واحد للسيارات لكل شقة",
+                      "كل فيلا لها موقف واحد للسيارات", "مستودع: موقف واحد للشاحنات"):
+            self.assertEqual(facts(brief, "stated_parking_count"), [], brief)
+
     def test_prayer_rooms_and_lifts_said_in_the_plural(self):
         self.assertEqual(facts("مكاتب: ونادي رياضي ومصليات ودورات مياه", "stated_space_present"), ["prayer", "gym"])
         self.assertIn("elevator", facts("مكاتب: ولكل برج نواة فيها الدرج والمصاعد", "stated_space_present"))

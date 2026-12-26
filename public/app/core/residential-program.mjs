@@ -42,11 +42,13 @@ export function readResidential(text) {
 // The guests' majlis his words ask for on its own («مجلس مستقل»، «مجلس ضيوف مستقل») or rule out
 // («بدون مجلس»، «بدون مجلس ضيوف مستقل»): 'separate', 'none' or ''. A plain «مجلس» says neither.
 const MAJLIS_WORD=/(?<![ء-ي])(?:[وب]?ال|[وب])?مجلس(?![ء-ي])(?:\s+(?:(?:ال|لل)?(?:ضيوف|رجال|رجالي?))){0,1}(?<own>\s*(?:منفصل|مستقل)(?![ء-ي]))?/g;
+// «بدون مجلس نساء»، «بدون مجلس في الدور الأول» rule out another majlis, or one place for it.
+const OTHER_MAJLIS=/^\s+(?:(?:ال|لل)?(?:نساء|نسائي|حريم|سيدات|عائل|عوائل|اهل|خارجي|ثاني|ثان|اضافي|اخر|عربي|شعبي|شتوي|صيفي)\S*|(?:في\s+|ب)(?:ال)?(?:دور|طابق|ملحق|سطح|حوش|قبو))(?![ء-ي])/;
 export function readGuests(text){
   const s=normalize(String(text??'')).replace(/ى/g,'ي');let said='';
   for(const m of s.matchAll(MAJLIS_WORD)){
     const clause=s.slice(0,m.index).split(/[،,.؛;\n]/).pop();
-    if(new RegExp('(?:^|\\s)(?:'+NEGATION+')\\s+$','u').test(clause))said=said||'none';
+    if(new RegExp('(?:^|\\s)(?:'+NEGATION+')\\s+$','u').test(clause)){if(!OTHER_MAJLIS.test(s.slice(m.index+m[0].length)))said=said||'none';}
     else if(m.groups.own)return 'separate';
   }
   return said;

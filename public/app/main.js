@@ -34,6 +34,7 @@ import './ui/brief-decisions.mjs';
 import './ui/guest-brief-transfer.mjs';
 import './core/residential-program.mjs';
 import './core/plot-rules.mjs';
+import './core/said-counts.mjs';
 import './core/typed-lines.mjs';
 import './core/floor-program.mjs';
 /* What step 1 keeps for a project: its draft's parts and its boxes' blank values. */

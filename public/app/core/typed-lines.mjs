@@ -9,19 +9,19 @@
 // ui/design-start.mjs landClashes): ``land`` is its answer.
 import {analyzeBrief,entranceSides,flatRooms,normalizeNumberText,parseSize,requirementLabel,roomSizes,ruledOutWords,SIZE_LABELS,SIZE_METRIC,sizeSides} from './brief-program.mjs';
 import {bathroomsText,bedroomsText,masterBathWords,readCity,readGuests,readParkingPlace,readResidential,readVilla} from './residential-program.mjs';
+import {allowedRooms,flatsAgainst} from './said-counts.mjs';
 import {briefStreets,SIDE_AR,SIDES} from './plot-rules.mjs';
 import {roleName} from './plan-labels.mjs';
 
 const num=v=>{const s=normalizeNumberText(String(v??''));return /^[0-9]+(?:\.[0-9]+)?$/.test(s)?Number(s):null;};
 const counted=(n,one,two,few,many)=>n===1?one:n===2?two:n>=3&&n<=10?n+' '+few:n+' '+many;
 const quoted=text=>text?'«'+text+'»':'';
-const flats=n=>counted(n,'شقة واحدة','شقتان','شقق','شقة');
+const flats=(n,two='شقتان')=>counted(n,'شقة واحدة',two,'شقق','شقة');
 const flatBeds=n=>counted(n,'غرفة نوم واحدة','غرفتا نوم','غرف نوم','غرفة نوم');
 const flatBaths=n=>counted(n,'دورة مياه واحدة','دورتا مياه','دورات مياه','دورة مياه');
-const PARKED={0:'بدون مواقف سيارات',1:'1 موقف للسيارات',2:'موقفان للسيارات'};
+const PARKED={0:'بدون مواقف سيارات',1:'موقف واحد للسيارات',2:'موقفان للسيارات'};
 const parked=n=>PARKED[n]||n+(n<=10?' مواقف سيارات':' موقف سيارات');
-// A total the readers take from one phrase alone: «المجموع 12 حمامات ودورات مياه».
-const totals={bedroom:n=>'المجموع '+(n===1?'1 غرفة نوم':bedroomsText(n)),bathroom:n=>'المجموع '+(n===1||n>10?n+' حمامات ودورات مياه':bathroomsText(n))};
+const totals={bedroom:n=>'المجموع '+bedroomsText(n),bathroom:n=>'المجموع '+bathroomsText(n)};
 const TOTAL_LABEL={bedroom:'غرف النوم',bathroom:'الحمامات ودورات المياه'};
 const ROOMS={living:['صالة واحدة','صالتان','صالات','صالة'],kitchen:['مطبخ واحد','مطبخان','مطابخ','مطبخًا'],office:['مكتب واحد','مكتبان','مكاتب','مكتبًا'],majlis:['مجلس واحد','مجلسان','مجالس','مجلسًا'],
   elevator:['مصعد واحد','مصعدان','مصاعد','مصعدًا'],maid_room:['غرفة خادمة','غرفتا خادمات','غرف خادمات','غرفة خادمة'],driver_room:['غرفة سائق','غرفتا سائقين','غرف سائقين','غرفة سائق']};
@@ -44,6 +44,7 @@ export function typedLines(text,{building=[],rows=[],home=null,plot=null,front='
   text=String(text??'');
   const lines=[],clashes=[],left=[],asked=new Set(),line=s=>lines.push(s+'.');
   // One box: what the words say of it (or '' when they do not), what it holds, its sentence.
+  // A number the words allow («4 غرف نوم على الأقل» and five) is said beside them, never asked about.
   const against=(label,said,typed,out)=>{
     if(out){if(!left.includes(label))left.push(label);return false;}
     clashes.push(clashText(label,said,typed,before));return true;
@@ -61,7 +62,8 @@ export function typedLines(text,{building=[],rows=[],home=null,plot=null,front='
     return found.length===1?found[0]:null;
   };
   const totalSaid=kind=>stated('room_count',kind)??readVilla(text)[kind==='bedroom'?'bedrooms':'bathrooms']??null;
-  const total=(kind,n,out)=>box(TOTAL_LABEL[kind],totalSaid(kind),n,()=>line(totals[kind](n)),totalSaid(kind)===n,out);
+  const rooms=(label,kind,said,n,say,out)=>{const w=allowedRooms(text,kind,said);box(label,w&&(n<w.lo||n>w.hi)?w.shown:'',n,say,said===n,out);};
+  const total=(kind,n,out)=>rooms(TOTAL_LABEL[kind],kind,totalSaid(kind),n,()=>line(totals[kind](n)),out);
   const sizes=roomSizes(text);
 
   // the building's own size, beside the land's
@@ -116,13 +118,12 @@ export function typedLines(text,{building=[],rows=[],home=null,plot=null,front='
     }else{
       const units=num(home.units),scope=home.unitsScope==='per_level'?'per_level':'total',words=readResidential(text);
       if(units>0){
-        const levels=words.levels||1,all=(n,s)=>s==='per_level'?n*levels:n,scoped=s=>s==='per_level'?' في كل دور':' في المبنى كله';
-        const same=words.units===units&&(words.scope===scope||levels===1)||words.units&&words.levels&&all(words.units,words.scope)===all(units,scope);
-        box('عدد الشقق',words.units?flats(words.units)+scoped(words.scope):'',flats(units)+scoped(scope),()=>line(flats(units)+scoped(scope)),same);
+        const scoped=s=>s==='per_level'?' في كل دور':' في المبنى كله',{held,said:other}=flatsAgainst(text,units,scope,{under:!!plot&&parking==='pilotis'});
+        box('عدد الشقق',other&&other.pre+flats(other.n,'شقتين')+other.post+scoped(other.where),flats(units,'شقتين')+scoped(scope),()=>line(flats(units)+scoped(scope)),held);
       }
       const of=kind=>flatRooms(text).find(c=>c.role===kind)?.expected??(kind==='bedroom'?words.bedrooms:null)??null,parts=[];
-      if(beds>0)box('غرف النوم في الشقة',of('bedroom'),beds,()=>parts.push(flatBeds(beds)),of('bedroom')===beds);
-      if(baths>0)box('دورات المياه في الشقة',of('bathroom'),baths,()=>parts.push(flatBaths(baths)),of('bathroom')===baths);
+      if(beds>0)rooms('غرف النوم في الشقة','bedroom',of('bedroom'),beds,()=>parts.push(flatBeds(beds)));
+      if(baths>0)rooms('دورات المياه في الشقة','bathroom',of('bathroom'),baths,()=>parts.push(flatBaths(baths)));
       if(parts.length)line('في كل شقة '+parts.join(' و'));
       if(home.purpose==='rental')line('الاستخدام: شقق للتأجير');
       if(home.purpose==='family')line('الاستخدام: سكن عائلي');
@@ -130,8 +131,9 @@ export function typedLines(text,{building=[],rows=[],home=null,plot=null,front='
     const guests=readGuests(text);
     if(GUESTS[home.guests])box('مجلس الضيوف',GUESTS_SAID[guests],GUESTS[home.guests],()=>line(GUESTS[home.guests]),guests===home.guests);
     const city=String(home.city||'').trim().replace(/[.،,\s]+$/,''),named=readCity(text);
-    // «جدة، حي الشاطئ» in the box says more than «في جدة», not otherwise.
-    if(city)box('المدينة',named&&!place(city).includes(place(named))&&!place(named).includes(place(city))?named:'',city,()=>line('المدينة: '+city),named&&place(named)===place(city));
+    // «جدة، حي الشاطئ» in the box says more than «في جدة», not otherwise; and «في الأحساء الهفوف» names both.
+    const near=(a,b)=>place(a).includes(place(b))||place(b).includes(place(a)),also=(' '+place(text).replace(/[.،,؛:]/g,' ')+' ').includes(' '+place(city)+' ');
+    if(city)box('المدينة',named&&!near(city,named)&&!also?named:'',city,()=>line('المدينة: '+city),named&&place(named)===place(city));
   }
 
   // the land's boxes, as the server compared them with the words

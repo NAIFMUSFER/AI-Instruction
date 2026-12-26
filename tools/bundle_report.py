@@ -274,6 +274,8 @@ def build():
         ('public/app/ui/building-type.mjs', 'initial-module'),
         ('public/app/core/building-type.mjs', 'initial-module'),
         # What step 1's boxes say beyond the description, as sentences a design request carries.
+        # What a count in the description allows the box beside it to hold.
+        ('public/app/core/said-counts.mjs', 'initial-module'),
         ('public/app/core/typed-lines.mjs', 'initial-module'),
         ('public/app/generated/building-words.mjs', 'initial-module'),
         # «ما لم نفحصه لهذا النوع» in the review (plan B1).
