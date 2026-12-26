@@ -177,9 +177,9 @@ class TheButton(unittest.TestCase):
                 self.assertTrue(line.startswith('سجّلنا جوابك في اسم الدور: أصبح «') and line.endswith('الخارجي مدخلًا من الشارع.'), line)
                 self.assertIn(line, new['meta']['assumptions'])
                 self.assertNotIn('edit_warnings', done)
-                self.assertEqual([(r['step'], r['status'], r['text']) for r in new['meta']['repairs']], [('answer', 'applied', line)])
-                self.assertEqual([r['text'] for r in after['repairs']['applied']] if isinstance(after['repairs'], dict)
-                                 else [r['text'] for r in after['repairs']], [line], 'his record shows it')
+                # «صُحّح: سجّلنا جوابك…» under «تصحيحات ACS المجانية» told him that his own answer was a repair of ours.
+                self.assertEqual((new['meta'].get('repairs'), after['repairs']), (None, []), 'no repair of ACS')
+                self.assertEqual(after['history'][-1]['note'], 'جواب المالك: ' + case['label'])
                 self.assertNotRegex(line, r'[A-Za-z]')
                 approval = ws.approve(done['revision_id'], expected_head=done['revision_id'], actor_label=ACTOR,
                                       confirmed=True, acknowledge_concept_only=True)
@@ -265,7 +265,8 @@ class TheAnswerLeadsSomewhere(unittest.TestCase):
             view = S.view(store, PROJECT, ACTOR)
             self.assertEqual(questions(view['review_findings']), [])
             self.assertFalse(view['authority']['can_approve_concept'])
-            self.assertEqual(len(done['edit_warnings']), 1, 'what is still missing is told with the version')
+            warning, = done['edit_warnings']
+            self.assertTrue(warning.endswith(' م.'), 'what is still missing is told whole with the version')
 
     def test_the_landing_upstairs_is_the_entrance_whatever_its_use_is_called(self):
         """The common hall of an upper storey is drawn as a corridor: with its door on the street it lets people in."""
@@ -327,6 +328,20 @@ class TheAnswerLeadsSomewhere(unittest.TestCase):
         plan['levels'][0]['name'] = 'بيسمنت'
         self.assertEqual(entered_index(plan, plan['levels']), 0)
         self.assertIn('NO_EXTERIOR_DOOR', [i['code'] for i in review(plan, brief=BRIEF)['issues']])
+
+
+class TheNoteTheStatusLineQuotes(unittest.TestCase):
+    def test_a_long_note_ends_at_a_sentence_or_a_word(self):
+        """«…قبل الا لم يُستدعَ مزود ذكاء اصطناعي»: the 400th letter of a note was inside a word."""
+        def quoted(message):
+            told, = S.added_findings({'issues': []}, {'issues': [{'code': 'X', 'message': message}]})
+            self.assertLessEqual(len(told), 400)
+            return told
+        sentence = 'لا يُدخل إلى الدور الأرضي من الخارج، وعرض الباب 0.7 م. '
+        self.assertEqual(quoted((sentence * 9).strip()), (sentence * 7).strip())
+        self.assertEqual(quoted('[upper/hall] ' + 'كلمة ' * 200), ('[upper/hall] ' + 'كلمة ' * 77).strip() + '…')
+        self.assertEqual(quoted(sentence.strip()), sentence.strip())
+        self.assertEqual(quoted('أ' * 500), 'أ' * 399 + '…')
 
 
 class TheWrittenAnswer(unittest.TestCase):
@@ -395,16 +410,23 @@ class TheAction(unittest.IsolatedAsyncioTestCase):
             await middleware(scope, receive, send)
             return events[0]['status'], json.loads(events[1]['body'])
 
-        for question, case in ASKED.items():
-            with self.subTest(question=question), saved(case['plan']()) as (store, first), \
+        plans = [(question, case['plan']()) for question, case in ASKED.items()] + [
+            (STOREY, flats_with_doors(('u_a_hall', 'S', None), ('u_b_hall', 'S', None))), (STOREY, over_a_garden('garden', 'الحديقة الأمامية'))]
+        for question, plan in plans:
+            with self.subTest(question=question), saved(plan) as (store, first), \
                     patch.object(H.AUTH, 'authorize_asgi', authorize), \
                     patch.object(H.SESSION, 'authenticated_supabase_plan_store', return_value=store):
                 body = {'action': 'street_answer', 'expected_head': first, 'question': question, 'level_index': 1}
+                asked, = questions(S.view(store, PROJECT, ACTOR)['review_findings'])
+                self.assertEqual({k for k, v in asked.items() if v}, {'question', 'level_index', 'label', 'words', 'change'}, 'all the page needs')
                 status, data = await call(body)
                 self.assertEqual(status, 200, data)
                 self.assertEqual(data['head'], data['revision_id'])
                 self.assertNotEqual(data['head'], first)
                 self.assertTrue(data['edit_notes'])
+                self.assertEqual(questions(S.view(store, PROJECT, ACTOR)['review_findings']), [], 'no second press is offered')
+                status, refused = await call(dict(body, expected_head=data['head']))
+                self.assertEqual((status, refused['error']['code']), (400, 'REVIEW_QUESTION_NOT_FOUND'), refused)
                 status, refused = await call(body)
                 self.assertEqual((status, refused['error']['code']), (409, 'STALE_REVISION'), refused)
                 self.assertRegex(json.dumps(refused, ensure_ascii=False), 'افتح آخر نسخة')
