@@ -495,11 +495,11 @@ def exit_doors(rooms,industrial=False,street=True):
     The door of a bay or a cut corner is one too: its record with its ``point`` on the plan, and the
     ``edge`` and ``offset`` of the wall it stands before."""
     outside=_walked_into(rooms) if street else set()
-    out=[]
+    held=[o for o in rooms if id(o) not in outside];out=[]
     for room in rooms:
         if outdoor_role(room):continue
         out+=[(room,door) for door in outside_doors(room,rooms,outside) if type(door.get('offset')) in (int,float)]
-        for f in feature_outside(room,[o for o in rooms if id(o) not in outside],'doors'):
+        for f in feature_outside(room,held,'doors'):
             if f['width']<PASSAGE_MIN_M-EPS:continue
             side=f['edge'] or f['corner'][0]
             out.append((room,dict(opening_record(room,f),width=f['width'],point=tuple(f['point']),edge=side,
