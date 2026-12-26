@@ -65,7 +65,7 @@ export const TYPE_ISSUE_NAMES={
   UNASKED_BASEMENT:'قبو لم يُطلب',UNASKED_STOREY:'دور زائد على ما كتبته',WOMEN_MAJLIS_NO_WC:'مجلس النساء بلا دورة مياه خاصة',
 };
 // A warehouse's, factory's or cold store's notes (warehouse_planning.py): those that can stop an
-// approval first. 26 Dec 2026: each read «ملاحظة تحتاج المراجعة». Held by test_named_refusals.py.
+// approval first. 26 Dec 2026: each read «ملاحظة تحتاج المراجعة». Held by test_type_review_words.mjs.
 export const WAREHOUSE_ISSUE_NAMES={
   WAREHOUSE_NO_PERSONNEL_EXIT:'لا باب للأفراد يخرجون منه إلى الخارج',WAREHOUSE_EXITS_SHORT:'مخارج الأفراد أقل من حاجة المبنى',
   WAREHOUSE_EGRESS_DISTANCE:'المسافة إلى أقرب مخرج طويلة',WAREHOUSE_ROOM_NO_DOOR:'غرفة مغلقة بلا باب',

@@ -536,5 +536,11 @@ await check('live 2026-12-07: the report names the ministry in Arabic, not «MOM
   ok(words({engineer:true}).ownerReport(line)===line,'the engineer view keeps the report as written');
 });
 
+// 26 Dec 2026: every refused edit was told to try other sizes, whatever stopped it.
+await check('the sentence for a plan that cannot be drawn is the server’s own, and tells no one to try other sizes',async()=>{
+  const said=vm.runInNewContext('('+slice('{\n  INVALID_GEOMETRY:','\nfunction ownerMessage(').replace(/;\s*$/,'')+')').INVALID_GEOMETRY;
+  ok(!said.includes('أبعادًا أخرى')&&fs.readFileSync('acs_plan_http.py','utf8').includes('"INVALID_GEOMETRY": "'+said+'"'),said);
+});
+
 if(failed.length){console.log('CHAT EDIT LAUNCH UI: '+failed.length+' failed: '+failed.join(' | '));process.exit(1);}
 console.log('CHAT EDIT LAUNCH UI: '+passed+' passed; the edit asks first with its cost, failures and no-changes said as edits with their way on, «مقاس مقترح» taken free, the latest version reopened, no codes or English, the walk tip per device, the album from the street; round 4: a fresh failure said once in its card, the way on after an unclear reply or a failed geometry check, which flat asked before any request');
