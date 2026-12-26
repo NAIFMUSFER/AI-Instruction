@@ -398,6 +398,9 @@ class DwellingDetection(unittest.TestCase):
         self.assertEqual(A.dwelling_kind(whole), A.SINGLE_DWELLING, 'one unit_id spanning the whole house')
         # The rooms left without it (a balcony, the ground storey) belong to the one home (26 December 2026).
         self.assertEqual(A.dwelling_kind(villa), A.SINGLE_DWELLING, 'one unit_id in the building')
+        shop = copy.deepcopy(villa)
+        shop['floors']['villa_ground']['rooms'][0]['role'] = 'shop'
+        self.assertEqual(A.dwelling_kind(shop), A.APARTMENTS, 'one flat over a shop makes no house')
         # A house whose two upper storeys are drawn alike is still one house, by its brief or by its own type.
         taller = copy.deepcopy(whole)
         taller['levels'].append({'id': 'L2', 'index': 2, 'template': 'villa_upper'})

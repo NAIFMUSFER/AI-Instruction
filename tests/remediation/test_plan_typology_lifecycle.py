@@ -64,6 +64,15 @@ def minimal_model(program_id: str) -> dict:
     }
 
 
+def with_a_bathroom(model: dict) -> dict:
+    """A plan typed «villa» is held to the villa checks whatever its brief says: it has a bathroom."""
+    model["floors"]["ground"]["rooms"].append({
+        "id": "bath", "role": "bathroom", "rect": [10.0, 0.0, 3.0, 3.0],
+        "doors": [{"id": "bath_door", "edge": "W", "offset": 1.5, "width": 0.9, "height": 2.1, "material": "wood"}],
+        "windows": [{"id": "bath_window", "edge": "E", "offset": 1.5, "width": 0.6, "height": 0.6, "sill": 1.8}]})
+    return model
+
+
 def registry_programs() -> list[dict]:
     data = json.loads((ROOT / "acs_programs.json").read_text(encoding="utf-8"))
     programs = data.get("programs")
@@ -88,6 +97,8 @@ class RegisteredTypologyLifecycleTests(unittest.TestCase):
             program_id = program["id"]
             with self.subTest(program=program_id):
                 model = minimal_model(program_id)
+                if program_id == "villa":
+                    model = with_a_bathroom(model)
                 ws = PlanWorkspace(verified)
                 rev = ws.propose(
                     copy.deepcopy(model),

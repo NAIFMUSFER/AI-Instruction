@@ -273,7 +273,8 @@ def dwelling_kind(building, brief=None, requirements=None):
     building nobody calls a house, a type or a brief that names flats, or a confirmed unit
     count other than one. A single dwelling then needs positive evidence: a type («villa»)
     or a brief that names a house, exactly one confirmed unit, or one unit_id in the whole
-    building: the balcony, the garage or the stair left without it belong to that home.
+    building: the balcony, the garage or the stair left without it belong to that home. A
+    shop or a clinic does not: one flat over it makes no house.
     """
     if brief is None and requirements is None and _dwelling_brief.get() is not None:
         brief, requirements = _dwelling_brief.get()
@@ -286,7 +287,7 @@ def dwelling_kind(building, brief=None, requirements=None):
         return VILLA_WITH_UNITS
     occupied = Counter(l.get('template') for l in levels
                        if isinstance(l, dict) and l.get('kind') != 'roof')
-    house_ids, repeated = set(), False
+    house_ids, repeated, business = set(), False, False
     for template, floor in floors.items():
         if template not in occupied or not isinstance(floor, dict) or not isinstance(floor.get('rooms'), list):
             continue
@@ -295,6 +296,8 @@ def dwelling_kind(building, brief=None, requirements=None):
             return APARTMENTS
         house_ids |= ids
         repeated |= bool(ids) and occupied[template] > 1
+        business |= any(isinstance(r, dict) and str(r.get('role') or '').lower() in BUSINESS_ROLES-{'office', 'store'}
+                        for r in floor['rooms'])
     named = _type_says(building)
     house = named == SINGLE_DWELLING or said == SINGLE_DWELLING
     if repeated and not (house and len(house_ids) == 1):
@@ -308,7 +311,7 @@ def dwelling_kind(building, brief=None, requirements=None):
     if (any(type(n) is not int or n != 1 for n in units)
             or (per_level and (not units or any(type(n) is not int or n != 1 for n in per_level)))):
         return APARTMENTS
-    return SINGLE_DWELLING if house or units or len(house_ids) == 1 else APARTMENTS
+    return SINGLE_DWELLING if house or units or len(house_ids) == 1 and not business else APARTMENTS
 
 def scoped(building):
     return any(r.get('unit_id') and r.get('role') in FLAT_BEHIND_ROLES
@@ -624,12 +627,14 @@ def by_own_door(by_id,way,area,graph):
     """The rooms of ``area`` a person comes to by the outside doors of ``way``, whatever their unit_id says: the
     villa's detached kitchen, garage or gym, an annex entered by its living room, and what is behind them. A
     bedroom, a driver's room or a bathroom is entered, and lets into its own bathroom or closet, never through to
-    a kitchen or a living room."""
+    a kitchen or a living room. An entrance or a corridor that lets into no room is a way to nowhere."""
     role=lambda rid:str(by_id[rid].get('role') or '').lower()
     private={rid for rid in area if role(rid) in WET_PASS_ROLES|FLAT_BEHIND_ROLES or street_room(by_id[rid],True)}
     walked=reachable(way-private,area-private,graph)
     entered={rid for rid in private if rid in way or graph[rid]&walked}
-    return walked|reachable(entered,entered|{rid for rid in area-walked if role(rid) not in OWN_ENTRY_ROLES},graph)
+    found=walked|reachable(entered,entered|{rid for rid in area-walked if role(rid) not in OWN_ENTRY_ROLES},graph)
+    halls={rid for rid in found if role(rid) in (CIRCULATION_ROLES|ENTRANCE_ROLES)-{'hall'}}
+    return found-{rid for rid in halls if all(r in halls or role(r) in WET_PASS_ROLES for r in reachable({rid},found,graph))}
 
 def street_entered(by_id,area,graph,rooms,single=False,by=None):
     """The rooms of ``area`` entered by a street_room's own outside door, and what is behind it;
@@ -2053,7 +2058,7 @@ def detail_issues(building,dwelling=None):
     import acs_validate as V
     findings,_=V.validate_building(building)
     return ([{'code':'ACS_GEOMETRY_FINDING','message':str(x)} for x in findings]
-            + issues(building,dwelling=dwelling) + opening_collisions(building,findings))[:128]
+            + issues(building,dwelling=dwelling) + opening_collisions(building))[:128]     # each names its room, for the repair
 
 
 # ── a way in (review 2026-12-01 #9) ─────────────────────────────────────────

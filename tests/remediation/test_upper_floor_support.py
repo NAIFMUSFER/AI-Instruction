@@ -238,11 +238,12 @@ class YardRooms(unittest.TestCase):
         self.assertFalse(self.flagged(self.ground()))
         self.assertFalse(self.flagged(self.ground(), A.SINGLE_DWELLING), 'a villa too')
 
-    def test_a_bedroom_or_a_large_bathroom_opening_only_to_the_yard_is_not(self):
-        self.assertTrue(self.flagged(self.ground('bedroom')))
+    def test_a_flats_bedroom_or_large_bathroom_opening_only_to_the_yard_is_not(self):
         large = self.ground(rect=[2.5, 21.0, 2.1, 3.0])                                   # 6.3 m2
         room(large, 'level_0', 'level_0_bathroom_2')['rect'] = [2.5, 19.6, 2.5, 1.4]
-        self.assertTrue(self.flagged(large))
+        for value in (self.ground('bedroom'), large):
+            self.assertTrue(self.flagged(value, A.APARTMENTS))
+            self.assertFalse(self.flagged(value, A.SINGLE_DWELLING), 'one house: reached by its own door')
 
 
 class GuestEntrance(unittest.TestCase):

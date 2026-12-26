@@ -33,7 +33,7 @@ def block():
         {"id": "stair", "name": "درج", "role": "stairs", "rect": [6, 8, 4, 5], "doors": [door("N", 2, 1.2)], "windows": []},
         {"id": "hall", "name": "ممر", "role": "corridor", "unit_id": "a", "rect": [4, 4, 2, 6], "doors": [door("E", 2), door("W", 2)], "windows": []},
         {"id": "bed", "name": "غرفة نوم", "role": "bedroom", "unit_id": "a", "rect": [0, 4, 4, 4], "doors": [door("E", 2)], "windows": []}]
-    return {"levels": [{"index": 0, "template": "g"}, {"index": 1, "template": "f"}],
+    return {"meta": {"type": "apartments"}, "levels": [{"index": 0, "template": "g"}, {"index": 1, "template": "f"}],
             "floors": {"g": {"rooms": ground}, "f": {"rooms": flat}}}
 
 
@@ -142,13 +142,22 @@ class StreetRooms(unittest.TestCase):
         self.assertEqual(raised(["N", "W", "S"]), ["west"], "its one open side gives onto the stair's wall")
 
     def test_a_room_of_the_building_is_still_held(self):
-        for role, name in (("bedroom", "غرفة نوم"), ("living", "صالة"), ("corridor", "ممر السائق"), ("majlis", "مجلس الحارس")):
-            self.assertIn("side", held(side(block(), role=role, name=name)), role + " " + name)
+        # 26 December 2026: a room a person comes to by its own street door is reached, whatever it is called.
+        for role, name in (("bedroom", "غرفة نوم"), ("living", "صالة"), ("majlis", "مجلس الحارس")):
+            self.assertEqual(held(side(block(), role=role, name=name)), [], role + " " + name)
+            self.assertIn("side", held(side(block(), role=role, name=name, doors=[door("S", 1, .9)])), role + " " + name)
+        self.assertIn("side", held(side(block(), role="corridor", name="ممر السائق")), "a corridor that lets into no room")
+        flat = block()                              # the bedroom of a flat that is entered from the lobby
+        rooms = flat["floors"]["g"]["rooms"]
+        rooms[2].update(name="غرفة نوم", unit_id="b"); rooms[3]["unit_id"] = "b"
+        rooms.append({"id": "own_hall", "name": "صالة", "role": "living", "unit_id": "b", "rect": [10, 4, 4, 4], "doors": [door("W", 2)], "windows": []})
+        rooms[0]["doors"].append(door("E", 2))
+        self.assertIn("side", held(flat), "a flat's bedroom is not reached by the yard alone")
         shut = side(block(), doors=[door("S", 1, .9)])
         self.assertEqual(held(shut), ["side", "side_wc"], "with no door of its own the guard's room is cut off")
         cut = block(); cut["floors"]["g"]["rooms"][0]["doors"] = [door("N", 2, 1.4)]; cut["floors"]["g"]["rooms"][1]["doors"] = []
         self.assertEqual(held(cut), ["stair"], "a shop's or a guard's door never stands for the way to the stair")
-        print("PASS: bedrooms, corridors and the stair still need the way from the entrance")
+        print("PASS: a flat's bedroom, a corridor and the stair still need the way from the entrance")
 
     def test_only_on_the_ground_floor(self):
         upstairs = block()
@@ -166,12 +175,15 @@ class StreetRooms(unittest.TestCase):
         rooms[1].update(role="driver_room", name="غرفة السائق")
         self.assertEqual(held(home, **one), [], "a villa's driver is entered from the yard")
         rooms[1].update(role="storage", name="مخزن")
-        self.assertIn("side", held(home, **one), "a villa's large store still needs a way from the house")
+        self.assertEqual(held(home, **one), [], "a villa's store with its own door to the yard")
+        shut = copy.deepcopy(home)
+        shut["floors"]["g"]["rooms"][1]["doors"] = [door("S", 1, .9)]
+        self.assertIn("side", held(shut, **one), "with no door of its own it still needs a way from the house")
         rooms[1].update(role="women_entrance", name="مدخل النساء")
         self.assertIn("side", held(home, **one), "a women's entrance still needs a way into the house")
         rooms[0]["doors"] = []
         self.assertIn("lobby", held(home, **one), "and does not stand for the street door the main entrance lacks")
-        print("PASS: in a villa only the staff's rooms are entered from the yard")
+        print("PASS: in a villa a room with its own door is entered from the yard, and a women's entrance leads into the house")
 
 
 if __name__ == "__main__":

@@ -536,14 +536,13 @@ class ThePlansOwnGeometry(unittest.TestCase):
                 self.assertEqual(len(over), 1, [i['message'] for i in over])
                 self.assertIn('الجدار الشرقي', over[0]['message'])
                 self.assertIn('عند 1.50', over[0]['message'])
-        # A roof's deck, which the check of the geometry leaves out, is still told by the check of the homes.
-        import acs_residential_access as A
+        # A deck outside, which the check of the geometry leaves out, is still told by the check of the homes.
         model = flats()
         model['floors']['ground']['rooms'].append({'id': 'deck', 'role': 'terrace', 'rect': [0, -4, 4, 3],
                                                    'doors': [{'edge': 'N', 'offset': 1.5, 'width': 1, 'height': 2.1}],
                                                    'windows': [window('N', 1.5)]})
-        self.assertEqual([i['room_ref'] for i in A.detail_issues(model) if i['code'] == 'RESIDENTIAL_OPENING_COLLISION'],
-                         [['ground', 'deck']])
+        issues = existing_geometry_verifier(model)['issues']
+        self.assertEqual([i['room_ref'] for i in issues if i['code'] == 'RESIDENTIAL_OPENING_COLLISION'], [['ground', 'deck']])
 
     def test_a_wall_is_named_not_lettered(self):
         def openings(model):
