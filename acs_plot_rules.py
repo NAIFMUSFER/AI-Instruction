@@ -1855,6 +1855,35 @@ def fall_findings(building, brief=None):
     return out[:128]
 
 
+_ANSWERED = 'سجّلنا جوابك'
+_PLACES = (' (على الشارع العلوي)', ' (تحت مستوى الشارع)')
+
+
+def answered_street(text):
+    """Whether a saved plan's text holds an answer that take_street_answer wrote."""
+    return _ANSWERED in text
+
+
+def without_street_answer(model):
+    """``model`` (a copy of a saved plan) as it is without the answers take_street_answer wrote in it: the storeys by
+    the names they had, and none of its notes. An answer changes nothing drawn, so two versions that are one plan
+    here are one design (the designer's files are not «قبل تعديلاتك» after it). The record of ACS's own repairs
+    is a version's, not the plan's, and a version that keeps an answer starts it empty."""
+    from acs_self_heal import reset
+    from acs_storey_names import storey_name
+    levels = [l for l in model.get('levels') or [] if isinstance(l, dict) and l.get('kind') != 'roof']
+    for level, name in zip(levels, [storey_name(l, levels) for l in levels]):
+        level['name'] = next((name[:-len(place)] for place in _PLACES if name.endswith(place)), name)
+    meta = reset(model).get('meta')
+    if isinstance(meta, dict) and isinstance(meta.get('assumptions'), list):
+        meta['assumptions'] = [a for a in meta['assumptions'] if not str(a).startswith(_ANSWERED)]
+        if not meta['assumptions']:
+            meta.pop('assumptions')
+    if not meta:
+        model.pop('meta', None)
+    return model
+
+
 def take_street_answer(before, candidate, text, brief=None):
     """What the customer's answer to a question of the review about the street does to the plan, whether he wrote it or
     pressed the button under the note: the one place that does it. ``before`` is the saved plan the review asks about,
@@ -1877,13 +1906,13 @@ def take_street_answer(before, candidate, text, brief=None):
         on = '(?:هو )?(?:عليه? |ب)(?:(?:ال)?(?:مستوي|منسوب) )?(?:ال)?شارع(?: (?:ال)?(?:علوي|اعلي|خلفي|امامي|جانبي|ثاني))?'
         if text == floor_name(at, before) + ' على الشارع العلوي' or not re.search('[?؟]', text) and re.fullmatch(
                 f'نعم|(?:نعم )?{storey} {on}|نعم {on}', words(text)):
-            named, place = [l for l in levels if l.get('index') == at and not on_a_street(l)], ' (على الشارع العلوي)'
+            named, place = [l for l in levels if l.get('index') == at and not on_a_street(l)], _PLACES[0]
     if not named:
         asked = street_question(before)
         # Where the reply to a written edit has settled it (its own names, its own numbers), nothing is left to name.
         if asked and (text == asked[2] or not re.search('[?؟]', text) and words(text) == words(asked[2])) \
                 and (street_question(candidate) or [None, None])[1] == asked[1]:
-            named, place = [l for l in levels if l.get('index') in asked[1] and not says_under_street(l)], ' (تحت مستوى الشارع)'
+            named, place = [l for l in levels if l.get('index') in asked[1] and not says_under_street(l)], _PLACES[1]
     if not named:
         return False
     was = [storey_name(level, levels) for level in named]
@@ -1900,7 +1929,7 @@ def take_street_answer(before, candidate, text, brief=None):
     else:
         kept = '، وعددنا بابه الخارجي مدخلًا من الشارع' if any(
             street == at for _, _, street, _ in _upper_voids(candidate, brief)) else ''
-    notes.append('سجّلنا جوابك في ' + ('اسم الدور' if len(named) == 1 else 'أسماء الأدوار') + ': أصبح '
+    notes.append(_ANSWERED + ' في ' + ('اسم الدور' if len(named) == 1 else 'أسماء الأدوار') + ': أصبح '
                  + '، و'.join('«' + name + '» يُسمّى «' + level['name'] + '»' for level, name in zip(named, was)) + kept + '.')
     return True
 

@@ -185,6 +185,30 @@ class TheButton(unittest.TestCase):
                                       confirmed=True, acknowledge_concept_only=True)
                 self.assertTrue(approval)
 
+    def test_the_version_that_keeps_the_answer_is_the_same_design(self):
+        """The page calls a designer's files «قبل تعديلاتك» where the version's plan is another one (plan_version). It
+        told him so after the answer that promised him «بالتصميم نفسه». Names left out, a repair of ACS's and another
+        note of the plan are no reason either; a change to a room is."""
+        for question, case in ASKED.items():
+            for bare in (False, True):
+                plan = case['plan']()
+                plan.setdefault('meta', {}).update(repairs=[{'code': 'X', 'text': 'وسّعنا الباب.'}], assumptions=['ارتفاع الدور 3.2 م.'])
+                for level in plan['levels'] if bare else ():
+                    level.pop('name', None)
+                with self.subTest(question=question, bare=bare), saved(plan) as (store, first):
+                    was = S.workspace(store, PROJECT, ACTOR).get(first).model
+                    done = press(store, first, question, case['level'])['revision_id']
+                    ws = S.workspace(store, PROJECT, ACTOR)
+                    self.assertEqual([r['plan_version'] for r in ws.history()], [1, 1])
+                    moved = ws.get(done).model
+                    room = next(iter(moved['floors'].values()))['rooms'][0]
+                    room['name'] = str(room.get('name') or '') + ' الجديدة'
+                    ws.propose(moved, expected_head=done, brief=ws.get(done).brief,
+                               requirements=json.loads(ws.get(done).requirements_json), note='x')
+                    ws.propose(was, expected_head=ws.head, brief=ws.get(done).brief,
+                               requirements=json.loads(ws.get(done).requirements_json), note='x')
+                    self.assertEqual([r['plan_version'] for r in ws.history()], [1, 1, 3, 1])
+
     def test_refused_on_an_old_version_and_where_nothing_asks(self):
         for question, case in ASKED.items():
             other = next(q for q in ASKED if q != question)
