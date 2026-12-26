@@ -27,6 +27,7 @@ from bisect import bisect_left
 
 from acs_api_errors import ar_count, unit_ar, unit_names
 from acs_geometry_contract import core_room, stair_room
+from acs_storey_names import BASEMENT_NOUN
 
 SCHEMA = 'acs.plot-rules/1'
 META_KEY = 'acs_plot_rules'
@@ -549,7 +550,7 @@ def entrance_street(brief, plot):
 _UPPER_STOREY = (r'(?:(?:(?:دور|طابق)\s+(?:ال)?|(?<=لل))(?:اول|ثاني|ثالث|رابع|خامس|سادس|سابع|ثامن|تاسع|عاشر|اخير|علوي|متكرر)(?!\w)'
                  r'|(?:ادوار|طوابق)\s+(?:ال)?(?:علوي|متكرر|باقي|اخر)\S*)')
 _OWN_SETBACK = (r'(?:ملحق|ملاحق|روف|بنتهاوس|سطح|غرف|بلكون|شرف|تراس|برند|مظل|كراج|قراج|جراج|بروز|برجول|خزان|خيم'
-                r'|بيت\s+(?:ال)?شعر|درج|سلم|قبو|بدروم|سرداب|ميزانين|' + _UPPER_STOREY + r')')
+                r'|بيت\s+(?:ال)?شعر|درج|سلم|ميزانين|' + BASEMENT_NOUN + '|' + _UPPER_STOREY + r')')
 # «للملحق»، «في القبو»، «من السطح» after a number; and a clause that opens with the thing
 # («في الدور الأول ارتداد 3 م»، «الملحق نسبة بنائه 50%»).
 _OF_IT = r'\s(?:لل?|ب(?:ال)?|(?:من|في|علي)\s+(?:مساحه\s+)?(?:ال)?)'

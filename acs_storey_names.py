@@ -125,8 +125,10 @@ def storey_name(level, levels=()):
 BELOW_GRADE_M = -1.0        # a storey whose floor is this far below the ground is a basement
 # «قبو» as a word of its own: «دور القبول والتسجيل» and «المراقبون» hold its letters and no basement
 # (25 Dec 2026: a ground floor so named was numbered -1 and sunk 3.2 m, and a sound house refused).
-BASEMENT_WORDS = re.compile(r'(?<![ء-ي])[وف]?[بلك]?(?:ال|لل)?قبو(?:ا|ان|ين|ات|ها)?(?![ء-ي])|سرداب|بدروم|بدرون'
-                            r'|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض')
+_CELLAR, _CELLARS = r'قبو(?:ا|ان|ين|ات|ها)?(?![ء-ي])', r'سرداب|بدروم|بدرون'
+BASEMENT_NOUN = _CELLAR + '|' + _CELLARS        # the noun alone, for a rule that reads its article itself («للقبو»)
+BASEMENT_WORDS = re.compile(r'(?<![ء-ي])[وف]?[بلك]?(?:ال|لل)?' + _CELLAR + '|' + _CELLARS
+                            + r'|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض')
 _GROUND_WORDS = re.compile(r'(?:^|[\s_(-])(?:ال)?ارضي|ground')
 _OVER = re.compile(r'(?:^|[\s_(-])(?:فوق|اعلي|مع|over|above|with)\b')          # «الدور الأول فوق القبو» is no basement
 _MEZZANINE = re.compile(r'ميزان|mezzanine', re.I)
