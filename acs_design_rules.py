@@ -84,7 +84,9 @@ def _names():
     import acs_programs as P
     more = P.REGISTRY["design_words"]
     words = dict(P.BUILDING_WORDS["other_use"], **more["words"])
-    whole = [(w, pid, re.compile(P.fold(P.words_pattern(["(?P<word>%s)" % P.word_stems([w], dual=True)[0]]))))
+    # Two of a thing are the thing: عيادتين (word_stems), and محلين, دكانان («محلين تحت وفوقهم شقق»).
+    whole = [(w, pid, re.compile(P.fold(P.words_pattern(["(?P<word>%s%s)" % (
+        P.word_stems([w], dual=True)[0], "" if " " in w or w.endswith("ة") else "(?:ين|ان)?")]))))
              for w, pid in words.items()]
     strong = [(P.fold(w.lower()), pid, {k: [P.fold(x) for x in v] for k, v in (program.get("guards") or {}).get(w, {}).items()})
               for pid, program in P.PROGRAMS.items() for w in program.get("strong", [])]
