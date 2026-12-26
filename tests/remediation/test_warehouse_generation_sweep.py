@@ -643,6 +643,39 @@ class OneLandingEnd(unittest.TestCase):
         self.assertEqual(sum(r['id'] == 'stair_lobby' for r in plan['floors']['upper']['rooms']), 0, 'the plan given is as it was')
 
 
+class ExitsOfSeveralHalls(unittest.TestCase):
+    """26 Dec 2026: a cold store got the truck doors it asked for, they took its receiving hall's walls, and the exits
+    that hall could not hold were never tried in the hall beside it: one exit for 54 people, and the order refused."""
+
+    def test_what_the_first_hall_cannot_hold_goes_to_the_next(self):
+        for side in 'NW':
+            with self.subTest(side=side):
+                site, third = ((70, 90) if side in 'NS' else (90, 70)), 58 / 3.0
+                rows = [('rec', 'receiving', 'الاستلام', [6, 20, 29, 9], 'none', {'docks': [{'edge': 'N', 'count': 1}]}),
+                        ('shp', 'shipping', 'الشحن', [35, 20, 29, 9], 'none', None),
+                        ('cor', 'corridor', 'الممر', [6, 29, 58, 4], 'none', None)] + [
+                    ('c%d' % k, 'cold_storage', 'غرفة تبريد %d' % (k + 1), [6 + k * third, 33, third, 35], 'full', None) for k in range(3)]
+                brief = ('مستودع مبرد على أرض %d × %d م، 1 دور، الشارع %s، فيه 1 أرصفة تحميل، وبابان للشاحنات. مساحة المبنى 2505 م². '
+                         'الارتداد 3 م من كل الجهات.' % (*site, STREET[side]))
+                plan, view, _ = generated(brief, site, turned(side, 70, 90, rows), (),
+                                          [req('dock_count', 1), req('building_target_area_m2', 2505)])
+                self.assertTrue(approvable(view), why(view))
+                self.assertEqual(sorted(rid for rid in ('rec', 'shp', 'cor') for d in doors(plan, rid) if d.get('kind') == 'exit'),
+                                 ['rec', 'shp'])
+                self.assertEqual(sum(d.get('kind') == 'roller' for d in doors(plan, 'rec')), 2, 'and the trucks keep their doors')
+                self.assertTrue([a for a in plan['meta']['assumptions'] if 'من «الاستلام» و«الشحن» إلى الخارج' in a])
+
+    def test_a_walk_no_exit_can_shorten_leaves_no_idle_doors(self):
+        """A room 100 m deep behind two halls: the second hall's doors would bring nobody nearer."""
+        rooms = [{'id': 'a', 'role': 'receiving', 'rect': [0, 0, 30, 12], 'walls': 'none'},
+                 {'id': 'b', 'role': 'shipping', 'rect': [30, 0, 20, 12], 'walls': 'none'},
+                 {'id': 'c', 'role': 'cold_storage', 'rect': [0, 12, 50, 100], 'walls': 'full',
+                  'doors': [{'edge': 'N', 'offset': 15, 'w': 1, 'h': 2.1}]}]
+        WP._place_exits(rooms)
+        self.assertTrue([d for d in rooms[0]['doors'] if d['kind'] == 'exit'])
+        self.assertFalse(rooms[1].get('doors'))
+
+
 class RoomsThatStandOnEachOther(unittest.TestCase):
     """26 Dec 2026: a reply whose rooms overlap and are larger than the stated area asked one more paid
     request than before, where making the rooms smaller first had cleared them for nothing."""

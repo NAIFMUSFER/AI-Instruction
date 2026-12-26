@@ -1671,7 +1671,7 @@ def place_openings(building, requirements=None):
         notes.append('افتراض: %s للأفراد بعرض %s م من «%s» إلى الخارج، بعيدًا عن أبواب الأرصفة، بعدد يتبع مساحة '
                      'الصالة ومسافة الهروب؛ عددها ومواقعها وعروضها تحددها دراسة الإخلاء والدفاع المدني.'
                      % (exits_words(len(exits)), _fmt(EXIT_DOOR_W),
-                        exits[0][0].get('name') or exits[0][0].get('id')))
+                        '» و«'.join(dict.fromkeys(str(room.get('name') or room.get('id')) for room, _ in exits))))
     out.setdefault('meta', {}).setdefault('acs_stage_diagnostics', []).append(
         {'code': 'WAREHOUSE_OPENINGS_PLACED', 'rooms': len(opened), 'exits': len(exits), 'source': 'system_default'})
     return out, notes
@@ -1778,8 +1778,8 @@ def _place_exits(rooms):
     one fits). Then, readiness FB-10, more until the storey has the exits its people
     need (exits_required) and every point is within EGRESS_TRAVEL_M of one, each as
     far from the others as the walls allow, at least EXIT_SPACING_MIN apart and at
-    most MAX_HALL_EXITS on the hall; a hall that cannot be served from its walls
-    keeps what fits, and the review says the rest."""
+    most MAX_HALL_EXITS on the hall; what the hall's walls cannot serve goes to the next
+    open zone's, and the review says the rest."""
     if not rooms:
         return []
     zones = sorted([r for r in rooms if not _walls(r) and not _open_air_room(r)] or
@@ -1791,10 +1791,11 @@ def _place_exits(rooms):
     hall_has = any(room is zones[0] for room, _ in personnel_exits_of(rooms))
     if hall_has and len(personnel_exits_of(rooms)) >= need and _walk_ok(rooms):
         return []
+    every = []
     for zone in zones:
         if not isinstance(zone.get('doors'), list):
             zone['doors'] = []
-        spots = []
+        spots, enough = [], len(personnel_exits_of(rooms)) >= need
         for side in EDGES:
             for lo, hi in _way_out_runs(zone, rooms, side):
                 for a, b in _free(lo, hi, _taken(zone, side), 2.0):
@@ -1858,8 +1859,15 @@ def _place_exits(rooms):
                 zone['doors'].remove(placed.pop()[1])
                 candidates.remove(best[1:])
                 number -= 1
-        return placed
-    return []
+        done = _walk_ok(rooms)
+        if every and enough and not done:       # the walk stays too long with them too
+            zone['doors'] = [dr for dr in zone['doors'] if all(dr is not door for _, door in placed)]
+            placed = []
+        every += placed
+        if done and len(personnel_exits_of(rooms)) >= need:
+            break
+        hall_has = True
+    return every
 
 
 def outside_vehicle_doors(rooms, outside=None):
