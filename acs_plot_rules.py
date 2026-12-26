@@ -1562,19 +1562,28 @@ def drop_fall_doors(building, others, locked=(), split=True):
     """Take away every upper door that opens onto a fall, when nothing else becomes a finding
     without it: a room whose only door it is keeps it. Without ``split`` a door of a layout shared
     with the street storey is left. ``others()`` is the set of the plan's other findings; ``locked``
-    holds (template, room id). Changes ``building``; [(template, the room it led out of)]."""
-    removed, kept = [], set()
+    holds (template, room id). Changes ``building``; [(template, the room it led out of)].
+
+    The doors of one storey are tried together, and by halves where one of them is needed: read
+    again after every single door, a hotel of 1,080 rooms took minutes to save (26 Dec 2026)."""
+    removed, kept, before, size = [], set(), None, None
     while True:     # storeys drawn alike are read as one: with one of them corrected the next is read
-        row = next((r for r in upper_doors(building) if r[3] and id(r[2]) not in kept), None)
-        if row is None:
+        rows = [r for r in upper_doors(building) if r[3] and id(r[2]) not in kept]
+        if not rows:
             return removed
-        template, room, door, void, _, (inside, _, _) = row
-        before, levels = others(), [l for l in building['levels'] if l.get('template') == template]
+        template, void = rows[0][0], rows[0][3]
+        levels = [l for l in building['levels'] if l.get('template') == template]
         fall = [l for l in levels if l.get('index') in void]
-        if len(fall) < len(levels):
-            if not split:
-                kept.add(id(door))
-                continue
+        shared = len(fall) < len(levels)
+        rows = [r for r in rows if r[0] == template and set(r[3]) == set(void)]
+        left = [r for r in rows if (template, r[1].get('id')) in locked or shared and not split]
+        if left:
+            kept.update(id(r[2]) for r in left)
+            continue
+        rows = rows[:size]
+        if before is None:
+            before = others()
+        if shared:
             # One layout serves the ground storey too, where the same door is its entrance:
             # the storeys above get a copy of it, and lose the door there alone.
             own = template + '__upper'
@@ -1583,22 +1592,31 @@ def drop_fall_doors(building, others, locked=(), split=True):
             building['floors'][own] = copy.deepcopy(building['floors'][template])
             for level in fall:
                 level['template'] = own
-            rooms, copied = building['floors'][template]['rooms'], building['floors'][own]['rooms']
-            spot, inside = (next(c for r, c in zip(rooms, copied) if r is x) for x in (room, inside))
         else:
-            own, spot = template, room
-        doors, at = spot['doors'], next(i for i, d in enumerate(room['doors']) if d is door)
-        spot['doors'] = doors[:at] + doors[at + 1:]
-        after = {str(text).replace('[' + own + '/', '[' + template + '/') for text in others()}
-        if (template, room.get('id')) not in locked and after <= before:
-            removed.append((own, inside))
+            own = template
+        # The room each door stands on and the one it leads out of, in the layout that loses it.
+        twin = {id(r): c for r, c in zip(building['floors'][template]['rooms'], building['floors'][own]['rooms'])}
+        drop, was = {}, []
+        for _, room, door, _, _, _ in rows:
+            drop.setdefault(id(room), (room, set()))[1].add(next(i for i, d in enumerate(room['doors']) if d is door))
+        for room, places in drop.values():
+            spot = twin[id(room)]
+            was.append((spot, spot['doors']))
+            spot['doors'] = [d for i, d in enumerate(spot['doors']) if i not in places]
+        found = others()
+        if {str(text).replace('[' + own + '/', '[' + template + '/') for text in found} <= before:
+            removed += [(own, twin[id(r[5][0])]) for r in rows]
+            before, size = found, size and size * 2
             continue
-        kept.add(id(door))
-        spot['doors'] = doors
+        for spot, doors in was:
+            spot['doors'] = doors
         if own != template:
             del building['floors'][own]
             for level in fall:
                 level['template'] = template
+        if len(rows) == 1:
+            kept.add(id(rows[0][2]))
+        size = max(1, len(rows) // 2)
 
 
 def stalls(building, rules):

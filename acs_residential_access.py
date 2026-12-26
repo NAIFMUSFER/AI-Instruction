@@ -1224,6 +1224,9 @@ TWIN_SLACK_M=0.10   # two doors of one opening drawn up to 10 cm apart still pas
 
 def drawn_passage(a,b):
     """Centre of the usable overlap between the two drawn faces of a passage."""
+    x,z,w,d=a['rect'];u,v,p,q=b['rect']
+    if x>u+p+WALL_GAP_M or u>x+w+WALL_GAP_M or z>v+q+WALL_GAP_M or v>z+d+WALL_GAP_M:
+        return None     # nowhere near each other: most pairs of a large storey
     for side,other in OPPOSITE.items():
         line,lo,hi=edge(a,side);line2,lo2,hi2=edge(b,other)
         low,high=max(lo,lo2),min(hi,hi2)

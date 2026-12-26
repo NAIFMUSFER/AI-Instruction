@@ -413,7 +413,7 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
         rooms = floor["rooms"]
         if not rooms:
             at = [l["index"] for l in levels if isinstance(l, dict) and l.get("template") == template and type(l.get("index")) is int]
-            issue("EMPTY_TEMPLATE", path, floors_text(at) + " بلا غرف مرسومة. أضف غرفه في تعديل مكتوب، أو احذف الدور." if at else None)
+            issue("EMPTY_TEMPLATE", path, floors_text(at, model) + " بلا غرف مرسومة. أضف غرفه في تعديل مكتوب، أو احذف الدور." if at else None)
         valid = []
         for room in rooms:
             ref = path + "/rooms/" + room["id"]

@@ -727,6 +727,28 @@ class RemainingChecks(unittest.TestCase):
         self.assertTrue({'SCHOOL_CORRIDOR_PRACTICE', 'SCHOOL_YARD_SMALL'} <= advisory)
 
 
+class OneReadingOfARoom(unittest.TestCase):
+    """A pack is run a second time only where a room goes by another word than the pack's own:
+    run twice for every building, a large hotel's review took half the time again."""
+    def looks(self, change=None):
+        import acs_type_review as TR
+        model, runs, check = F.office(), [], OFFICE.check
+        rooms = [r for f in model['floors'].values() for r in f['rooms']]
+        rooms[0]['rect'] = [rooms[0]['rect'][0], rooms[0]['rect'][1], -1, 1]      # one fault that blocks
+        if change:
+            next(r for r in rooms if r['role'] == 'meeting_room')['role'] = change
+        OFFICE.check = lambda *a, **k: runs.append(1) or check(*a, **k)
+        try:
+            found = TR._pack_findings('office', model, 'مبنى مكاتب', None)
+        finally:
+            OFFICE.check = check
+        self.assertTrue(any(f['severity'] == 'error' for f in found), found)
+        return len(runs)
+
+    def test_a_second_run_only_for_another_word(self):
+        self.assertEqual((self.looks(), self.looks('meeting')), (1, 2))
+
+
 class Instructions(unittest.TestCase):
 
     def test_each_text_has_its_stated_size_within_its_bound(self):

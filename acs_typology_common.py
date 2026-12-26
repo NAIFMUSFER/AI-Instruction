@@ -252,10 +252,10 @@ def exterior_runs(room, rooms, side):
     line, lo, hi = edge(room, side)
     covered = []
     for other in rooms:
-        if other is room or not enclosed(other):
+        if other is room:
             continue
         line2, lo2, hi2 = edge(other, OPPOSITE[side])
-        if abs(line - line2) <= EPS and min(hi, hi2) - max(lo, lo2) > EPS:
+        if abs(line - line2) <= EPS and min(hi, hi2) - max(lo, lo2) > EPS and enclosed(other):
             covered.append((max(lo, lo2), min(hi, hi2)))
     runs, cursor = [], lo
     for a, b in sorted(covered):
@@ -374,6 +374,15 @@ def own_words():
         yield
     finally:
         _OWN_WORDS.reset(token)
+
+
+def other_words(building, known, loads):
+    """True when a pack that knows ``known`` reads some room under another word than its own, or
+    counts its people under one (``loads``): only then can own_words() change what the pack says."""
+    return any(known and GC.read_role(role(r), known) != role(r)
+               or loads and role(r) not in loads and any(w in loads for w in COUNTED_WITH.get(role(r), ()))
+               for f in (building.get('floors') or {}).values() if isinstance(f, dict)
+               for r in f.get('rooms') or [] if isinstance(r, dict))
 
 
 def read_roles(building, known, flats=True):

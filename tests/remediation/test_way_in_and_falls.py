@@ -430,6 +430,33 @@ class DoorsOntoAFall(unittest.TestCase):
         self.assertEqual(P.fall_findings(with_basement(house())), [])
         self.assertNotIn(FALL, codes(review(with_basement(house()))))
 
+    def test_a_long_storey_is_corrected_in_a_few_looks(self):
+        """A hotel's save read the whole plan again after every door, and took minutes for 150 of
+        them. The doors of a storey go together; one a room needs is found by halves and stays."""
+        def plan(shared):
+            wing = [room('r%d' % n, 'guest_room', [4 * n, 0, 4, 5], door('N', 2), door('S', 2)) for n in range(32)]
+            wing[21]['doors'].pop()
+            hall = room('hall', 'corridor', [0, 5, 128, 2])
+            template = 'typical' if shared else 'upper'
+            storeys = [(0, 'typical' if shared else 'ground', wing + [hall] if shared else [room('shop', 'shop', [0, 0, 128, 7], door('S', 9))]),
+                       (1, template, None if shared else wing + [hall])]
+            return building(storeys, 'hotel', (140, 20))
+        for shared in (False, True):
+            with self.subTest(shared=shared):
+                model, looks = plan(shared), []
+                def others():
+                    looks.append(1)
+                    return {'%s بلا باب' % r['id'] for f in model['floors'].values() for r in f['rooms']
+                            if r['id'] != 'hall' and not r['doors']}
+                gone = P.drop_fall_doors(model, others)
+                self.assertEqual(sorted(r['id'] for _, r in gone), sorted('r%d' % n for n in range(32) if n != 21))
+                self.assertLessEqual(len(looks), 16)
+                above = rooms(model, model['levels'][1]['template'])
+                self.assertEqual({rid: [d['edge'] for d in r['doors']] for rid, r in above.items() if r['doors'][:1] and r['doors'][0]['edge'] == 'N'},
+                                 {'r21': ['N']})
+                street = rooms(model, model['levels'][0]['template'])
+                self.assertEqual(len(street['r3']['doors']) if shared else 2, 2, 'the street storey keeps its doors')
+
     def test_no_other_module_judges_a_fall(self):
         for path in sorted(ROOT.glob('*.py')):
             text = path.read_text(encoding='utf-8')

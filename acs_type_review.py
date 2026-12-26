@@ -238,7 +238,8 @@ def _pack_findings(pack, model, brief, city):
         with C.measured_clear(model):
             blocking, advisory = module.check(model, options)
         blocking = [dict(f) for f in blocking]
-        if any(f.get("severity") == "error" for f in blocking):
+        if (any(f.get("severity") == "error" for f in blocking)
+                and C.other_words(model, *(getattr(module, name, None) for name in ("KNOWN_ROLES", "LOADS")))):
             # Audit of 25 Dec 2026: the packs read every word a room goes by. What stops a plan
             # only since its «meeting» is counted as a meeting room is told, not blocked: plans
             # already held keep their approval. Measured apart: a pack's renamed rooms keep
