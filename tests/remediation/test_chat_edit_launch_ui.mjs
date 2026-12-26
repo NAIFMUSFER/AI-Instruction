@@ -478,12 +478,21 @@ await check('the words of an answer the review carries are kept as its button ke
   const answers=slice('async function streetAnswerVersion(','// FE-1 (2026-12-08): a stair door');
   ok(/return false;\}/.test(answers)&&/return true;\s*\}\s*$/.test(answers),'it says whether the answer was kept');
 
-  // «نعم» alone, or his own way of saying it, still goes through the written edit: its end says that it was free.
-  const free=jobSetup(),paid=jobSetup();
-  await free.context.handleJob({id:'J1',kind:'chat_edit',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:0,choice:null});
-  ok(free.statuses.at(-1)[1]==='حُفظ جوابك في نسخة جديدة، ولم يُستخدم أي طلب للذكاء الاصطناعي. راجعها قبل الاعتماد.',free.statuses.at(-1)[1]);
-  await paid.context.handleJob({id:'J1',kind:'chat_edit',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:1,choice:null});
-  ok(paid.statuses.at(-1)[1].endsWith('طلبات الذكاء الاصطناعي المستخدمة: 1.')&&!paid.statuses.at(-1)[1].includes('جوابك'),paid.statuses.at(-1)[1]);
+  // «نعم» alone still goes through the written edit: its end says what was kept, and that it was free. The version's own
+  // last note decides it, never the count alone: an edit counted as 0 is no answer, nor is a paid edit after an answer.
+  const older='سجّلنا جوابك في اسم الدور: أصبح «الدور الأرضي» يُسمّى «الدور الأرضي (تحت مستوى الشارع)».',line='سجّلنا جوابك في اسم الدور: أصبح «الدور الثاني» يُسمّى «الدور الثاني (على الشارع العلوي)».';
+  const ended=async(kind,calls,notes)=>{
+    const t=jobSetup();
+    t.context.refresh=async rid=>{t.context.state={head:rid,revision_id:rid,history:[{},{}],planning_assumptions:notes};};
+    await t.context.handleJob({id:'J1',kind,state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:calls,choice:null});
+    return t.statuses.at(-1)[1];
+  };
+  const free=await ended('chat_edit',0,['افتراض آخر',older,line]);
+  ok(free==='حُفظت نسخة جديدة: '+line+' لم يُستخدم أي طلب للذكاء الاصطناعي. راجعها قبل الاعتماد.',free);
+  for(const [kind,calls,notes] of [['chat_edit',0,['افتراض آخر']],['chat_edit',0,undefined],['chat_edit',1,[line]],['quick',0,[line]]]){
+    const text=await ended(kind,calls,notes);
+    ok(text.startsWith('تم حفظ المخطط سحابيًا')&&!text.includes('جوابك'),text);
+  }
 });
 
 await check('round 5: the facts heading names the building file once, and the stall count is not «فحص السلامة» again',async()=>{

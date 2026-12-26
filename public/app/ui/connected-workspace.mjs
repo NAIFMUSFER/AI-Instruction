@@ -2337,11 +2337,14 @@ async function handleJob(job) {
     // which rooms it left, and why (the version's first note, written by the server).
     const partial=job.kind==='chat_edit'?(state?.planning_assumptions||[]).find(t=>typeof t==='string'&&t.startsWith('لم يُنفَّذ كل طلبك: ')):null;
     if(partial){status('تم حفظ المخطط سحابيًا، لكن '+partial+' راجعه قبل الاعتماد.'+used);setBusy(false);return;}
+    // An answer to a question of the review, written («نعم»): no request was made, and the version's last note says what was kept.
+    const kept=job.kind==='chat_edit'&&job.provider_calls===0?(state?.planning_assumptions||[]).filter(t=>typeof t==='string'&&t.startsWith('سجّلنا جوابك')).pop():null;
+    if(kept){status('حُفظت نسخة جديدة: '+kept+' لم يُستخدم أي طلب للذكاء الاصطناعي. راجعها قبل الاعتماد.');setBusy(false);return;}
     if(job.kind==='chat_edit'&&state?.edit_preview&&state.revision_id===job.revision_id){
       status('تم حفظ المخطط كمسودة للنسخة '+packet.revision.version+'. '+fitoutText(state.edit_preview)+' راجعها قبل الاعتماد.'+used);
       setBusy(false);return;
     }
-    status(job.kind==='design'?(notes.length?'اكتمل التصميم الكامل وحُفظ كنسخة جديدة، وقبل اعتماده انتبه: '+notes.join(' ')+' التفاصيل وملفاته في «ملفات التصميم».':'اكتمل التصميم الكامل وحُفظ كنسخة جديدة. راجعه واعتمده، وملفاته (PDF وAutoCAD والمجسم والتقرير) في «ملفات التصميم».'):job.kind==='chat_edit'&&job.provider_calls===0?'حُفظ جوابك في نسخة جديدة، ولم يُستخدم أي طلب للذكاء الاصطناعي. راجعها قبل الاعتماد.':(comparisonShown?'تم حفظ المخطط سحابيًا وعرض أثره المقاس من نسخة المصدر الدقيقة. راجعه قبل الاعتماد.':'تم حفظ المخطط سحابيًا. راجعه قبل الاعتماد.')+used);setBusy(false);return;
+    status(job.kind==='design'?(notes.length?'اكتمل التصميم الكامل وحُفظ كنسخة جديدة، وقبل اعتماده انتبه: '+notes.join(' ')+' التفاصيل وملفاته في «ملفات التصميم».':'اكتمل التصميم الكامل وحُفظ كنسخة جديدة. راجعه واعتمده، وملفاته (PDF وAutoCAD والمجسم والتقرير) في «ملفات التصميم».'):(comparisonShown?'تم حفظ المخطط سحابيًا وعرض أثره المقاس من نسخة المصدر الدقيقة. راجعه قبل الاعتماد.':'تم حفظ المخطط سحابيًا. راجعه قبل الاعتماد.')+used);setBusy(false);return;
   }
   if(job.choice&&job.choice.kind==='generated_version'){
     // A newer revision landed while this paid job ran. Its result is kept apart:
