@@ -155,7 +155,7 @@ def vertical_geometry_coverage(model: dict, core_alignment: str) -> dict:
             represented = any(complete(obj) and _core_kind(obj) == kind for obj in objects_of(room))
             if kind=='STAIR' and connections:
                 represented=represented or any(c['target_level_index']==level.get('index') and
-                    c['target_room_id']==room.get('id') and c['core_id']==room.get('core_id') for c in connections)
+                    c['target_room_id']==room.get('id') for c in connections)
             if not represented:
                 # عنصر في غرفة أخرى لا يثبت ارتباطه بهذه النواة ولا يثبت غيابه.
                 if any(complete(obj) and _core_kind(obj) == kind for obj in floor_objects):

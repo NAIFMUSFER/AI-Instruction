@@ -169,6 +169,27 @@ class SameFactsEverywhere(unittest.TestCase):
                 if found:
                     self.fail("\n" + "\n".join("%s · %s %s: %s says %s, %s says %s" % ((kind,) + row) for row in found))
 
+    def test_one_stair_is_in_every_file_whatever_its_hidden_ids(self):
+        """26 December 2026: a stair approved as one, with two hidden ids or a few centimetres between
+        its storeys, was drawn on the sheets; the U stair ACS writes was missing from the 3D and the files."""
+        from acs_stairs import with_default_stairs
+        for drawn in (False, True):
+            model = FB.flats()
+            for template, z in (("ground", 4), ("typical", 4.05)):
+                stair = next(r for r in model["floors"][template]["rooms"] if r["role"] == "stairs")
+                stair.update(core_id="core_of_" + template, rect=[12, z, 3, 10 - z])
+            if drawn:
+                model, report, _ = with_default_stairs(model)
+                self.assertEqual(report["generated_connections"], 2)
+            with self.subTest(u_stair=drawn), tempfile.TemporaryDirectory() as folder:
+                FB.KINDS["one stair"] = lambda: copy.deepcopy(model)
+                try:
+                    facts = make("one stair", Path(folder))
+                finally:
+                    del FB.KINDS["one stair"]
+                for source in STATES["stairs"].split():
+                    self.assertEqual([facts[source][("stairs", i)] for i in range(3)], [1, 1, 0], source)
+
     def altered(self, kind, name, change):
         """The facts found to disagree once one file is changed by hand."""
         folder = Path(self.folder.name) / kind

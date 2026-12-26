@@ -172,7 +172,7 @@ def stair_connections(model):
             floor=model.get('floors',{}).get(level.get('template'),{})
             if any(isinstance(o,dict) and o.get('form')=='u_return' for r in floor.get('rooms',[]) for o in (r.get('objects') or [])):
                 raise ValueError('STAIR_ROOF_ACCESS_UNSUPPORTED')
-    levels=_levels(model); by_index={l['index']:(l,e) for l,e in levels}; out=[]
+    levels=_levels(model); by_index={l['index']:(l,e) for l,e in levels}; out=[]; joined=_joined(model)
     for position,(level,elev) in enumerate(levels):
         for room in model['floors'][level['template']].get('rooms',[]):
             for obj in room.get('objects',[]) or []:
@@ -184,9 +184,8 @@ def stair_connections(model):
                     target is None or abs(target[1]-s['target_elevation_m'])>EPS or
                     position+1>=len(levels) or levels[position+1][0]['index']!=target[0]['index']):
                     raise ValueError('STAIR_CONNECTION_STALE')
-                candidates=[r for r in model['floors'][target[0]['template']].get('rooms',[])
-                            if r.get('core_id') and r.get('core_id')==room.get('core_id') and stair_room(r)]
-                if len(candidates)!=1 or candidates[0].get('rect')!=room.get('rect'):
+                upper=_stair_above(joined,level['template'],room,target[0]['template'])
+                if upper is None:
                     raise ValueError('STAIR_CORE_ALIGNMENT_CHANGED')
                 rc=room.get('rect'); wall=model.get('wall_t')
                 if not isinstance(rc,list) or len(rc)!=4 or any(not _number(v) for v in rc) or not _number(wall) or wall<=0:
@@ -195,17 +194,42 @@ def stair_connections(model):
                 if box[0]<rc[0]+wall/2-EPS or box[1]<rc[1]+wall/2-EPS or box[0]+box[2]>rc[0]+rc[2]-wall/2+EPS or box[1]+box[3]>rc[1]+rc[3]-wall/2+EPS:
                     raise ValueError('STAIR_CORE_TOO_SMALL')
                 arrival=_world_rect(geometry['arrival'],obj,room)
-                if not all(_entry_matches(r,arrival,obj['rot'],wall) for r in (room,candidates[0])):
+                if not all(_entry_matches(r,arrival,obj['rot'],wall,_apart(room,r)) for r in (room,upper)):
                     raise ValueError('STAIR_ENTRY_CHANGED')
                 out.append({'source_level_index':level['index'],'target_level_index':target[0]['index'],
-                    'room_id':room.get('id'),'target_room_id':candidates[0].get('id'),
+                    'room_id':room.get('id'),'target_room_id':upper.get('id'),
                     'core_id':room.get('core_id'),'source_object_id':obj.get('id'), 'object':obj,
                     'opening':_world_rect(geometry['opening'],obj,room),
                     'arrival':arrival})
     return out
 
 
-def _entry_matches(room, arrival, rotation, wall):
+def _joined(model):
+    """{template: {core: stair room}}, joined between the storeys by acs_core_align: this stair joins what
+    the review passed as one. It wanted one written id and two rooms equal to the last digit, so a stair
+    approved with two hidden ids, or 5 cm off, was drawn on the sheets and refused here (26 Dec 2026)."""
+    from acs_core_align import cores
+    out={}
+    for row in cores(model):
+        if stair_room(row['room']):
+            out.setdefault(row['template'],{})[row['core']]=row['room']
+    return out
+
+
+def _stair_above(joined, template, room, above):
+    """The room of ``above`` where the stair of ``room`` arrives, or None: one core in one place."""
+    from acs_core_align import same_place
+    core=next((c for c,r in joined.get(template,{}).items() if r is room),None)
+    upper=joined.get(above,{}).get(core)
+    return upper if upper is not None and same_place(room['rect'],upper['rect']) else None
+
+
+def _apart(room, other):
+    """How far two rooms of one stair stand apart: its arrival strip may miss the other's wall by that."""
+    return EPS+max(abs(a-b) for a,b in zip(room['rect'],other['rect']))
+
+
+def _entry_matches(room, arrival, rotation, wall, slack):
     doors=room.get('doors') or []
     if len(doors)!=1 or not isinstance(doors[0],dict):
         return False
@@ -215,11 +239,11 @@ def _entry_matches(room, arrival, rotation, wall):
     x,z,w,d=room['rect']; ax,az,aw,ad=arrival
     fixed={'N':(az,z+wall/2),'S':(az+ad,z+d-wall/2),
            'E':(ax+aw,x+w-wall/2),'W':(ax,x+wall/2)}[edge]
-    if abs(fixed[0]-fixed[1])>EPS:
+    if abs(fixed[0]-fixed[1])>slack:
         return False
     center=(x if edge in ('N','S') else z)+door['offset']
     a0,a1=(ax,ax+aw) if edge in ('N','S') else (az,az+ad)
-    return center-door['width']/2>=a0-EPS and center+door['width']/2<=a1+EPS
+    return center-door['width']/2>=a0-slack and center+door['width']/2<=a1+slack
 
 
 def _cores(model, level):
@@ -452,7 +476,7 @@ def _default_profiles(h, model, room):
             (n,code['tread_min_m']['value'],code['width_min_m']['value'],CODE_MIN_ENTRY_M,code['width_min_m']['value'])]
 
 
-def _default_stair(model, core, level, elev, room, target, target_elev, profile):
+def _default_stair(model, core, level, elev, room, target, target_elev, target_room, profile):
     """One default U stair object for one core connection, or (None, code)."""
     rc=room.get('rect'); wall=model.get('wall_t')
     if not isinstance(rc,list) or len(rc)!=4 or any(not _number(v) for v in rc) or not _number(wall) or wall<=0:
@@ -495,8 +519,7 @@ def _default_stair(model, core, level, elev, room, target, target_elev, profile)
          'stair_provenance':{'source':'system_default','source_room_id':room.get('id'),'core_id':core}}
     geometry=resolve_stair_geometry(obj)
     arrival=_world_rect(geometry['arrival'],obj,room)
-    target_room=next(r for r in _cores(model,target) if r.get('core_id')==core)
-    if not _entry_matches(target_room,arrival,rot,wall):
+    if not _entry_matches(target_room,arrival,rot,wall,_apart(room,target_room)):
         return None,'STAIR_ENTRY_UNSUPPORTED'
     return obj,None
 
@@ -533,37 +556,34 @@ def with_default_stairs(model):
         # No allocation of a new model and no claimed provenance is attached.
         # Fresh-generation callers must reject this result before publication.
         return model,report,'STAIR_RESOURCE_LIMIT'
-    first_cores=_cores(model,levels[0][0]); plans=[]
+    first_cores=_cores(model,levels[0][0]); plans=[]; joined=_joined(model)
     for first in first_cores:
-        core=first.get('core_id'); code=None; chain=[]
-        if not isinstance(core,str) or not core.strip() or len(core)>160:
-            code='STAIR_CORE_ID_NOT_SPECIFIED'
+        core=next((c for c,r in joined.get(levels[0][0]['template'],{}).items() if r is first),None)
+        code='STAIR_CORE_ID_NOT_SPECIFIED' if core is not None and len(core)>160 else None; chain=[]
         for level,elev in levels:
-            candidates=[r for r in _cores(model,level) if r.get('core_id')==core]
-            if len(candidates)!=1:
+            room=_stair_above(joined,chain[-1][0]['template'],chain[-1][2],level['template']) if chain else first
+            if core is None or room is None:
                 code=code or 'STAIR_CORE_ALIGNMENT_CHANGED';break
-            room=candidates[0]; chain.append((level,elev,room))
-            if room.get('rect') != first.get('rect'):
-                code=code or 'STAIR_CORE_ALIGNMENT_CHANGED'
+            chain.append((level,elev,room))
             if any(isinstance(o,dict) and (o.get('form')=='u_return' or _stair_object(o))
                 for o in (room.get('objects') or [])):
                 code=code or 'STAIR_AUTHORED_GEOMETRY_PRESERVED'
         proposed=[]
         if not code:
-            for (level,elev,room),(target,target_elev,_) in zip(chain,chain[1:]):
+            for (level,elev,room),(target,target_elev,target_room) in zip(chain,chain[1:]):
                 obj=None
                 # A stair several dwellings share at its planning width, then a comfortable
                 # stair, when it fits its core, else the code-minimum one; never below the
                 # code (review 2026-12-01 #6).
                 for profile in _default_profiles(target_elev-elev,model,room):
-                    obj,code=_default_stair(model,core,level,elev,room,target,target_elev,profile)
+                    obj,code=_default_stair(model,core,level,elev,room,target,target_elev,target_room,profile)
                     if obj is not None:
                         break
                 if obj is None:
                     break
                 proposed.append((level['index'],room.get('id'),obj))
         if code:
-            report['unsupported'].append({'core_id':core,'room_id':first.get('id'),'code':code})
+            report['unsupported'].append({'core_id':first.get('core_id'),'room_id':first.get('id'),'code':code})
         else:
             plans.extend(proposed)
     if not first_cores:
