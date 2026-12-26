@@ -607,6 +607,23 @@ class WhereTheExitRulesMeet(unittest.TestCase):
                 deep, = exits_told(self.basement(kind, role, index=-2), "EGRESS_EXITS_SHORT")
                 self.assertTrue(deep.startswith("القبو الثاني"), deep)
 
+    def test_a_crowded_hall_in_a_basement_needs_its_second_way_out(self):
+        """26 Dec 2026: the doors of a crowded room were counted on the storeys at the street and over it only, so a
+        hall of 168 m² with one door passed in a basement, and on a storey the customer said is under the street."""
+        for index in (-1, -2):
+            model = self.basement("commercial", "hall", size=(12, 14), index=index)
+            template = model["levels"][0]["template"]
+            told = lambda: [f for f in LS.check(model) if f["code"] == "ROOM_EXITS" and f["level"] == model["levels"][0]["id"]]
+            with self.subTest(index=index):
+                note, = told()
+                self.assertTrue(note["blocking"])
+                self.assertIn("«غرفة القبو» في " + model["levels"][0]["name"], note["ar"])
+                self.assertFalse(RP.review(model)["can_approve"])
+                hall = next(r for r in model["floors"][template]["rooms"] if r["id"] == "store")
+                hall["doors"].append(RP.door("W", 12))
+                self.assertEqual(told(), [], "a second door is what it asks for")
+        self.assertEqual([f for f in LS.check(self.basement("office", "open_office")) if f["code"] == "ROOM_EXITS"], [], "few people")
+
     def test_a_stair_that_stops_above_the_street_is_named(self):
         model = corridor_building("office", 3)
         model["floors"]["ground"] = {"rooms": corridor_floor()}

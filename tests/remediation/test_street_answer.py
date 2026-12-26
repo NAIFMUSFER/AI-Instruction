@@ -27,7 +27,7 @@ import acs_workspace_service as S                                               
 from acs_plan_review import PlanError                                               # noqa: E402
 from acs_plan_store import SQLitePlanStore                                          # noqa: E402
 from acs_plan_store_port import SQLitePlanStoreAdapter                              # noqa: E402
-from review_plans import door, flats, house, review, room, rooms                    # noqa: E402
+from review_plans import building, door, flats, house, review, room, rooms          # noqa: E402
 from acs_residential_access import entered_index, exterior_runs                     # noqa: E402
 from test_way_in_and_falls import FALL, STREET, on_a_slope, shut, two_entrances             # noqa: E402
 
@@ -83,12 +83,12 @@ def over_a_garden(role, name, walls='full', joined=True, gate=True):
     return model
 
 
-def after(plan, words=None):
+def after(plan, words=None, brief=BRIEF):
     """The review of ``plan`` with the answer of its one question kept."""
-    asked, = questions(review(plan, brief=BRIEF)['issues'])
+    asked, = questions(review(plan, brief=brief)['issues'])
     kept = copy.deepcopy(plan)
-    assert P.take_street_answer(plan, kept, words or asked['words'], BRIEF)
-    return kept, review(kept, brief=BRIEF)
+    assert P.take_street_answer(plan, kept, words or asked['words'], brief)
+    return kept, review(kept, brief=brief)
 
 
 ASKED = {UPPER: dict(plan=two_entrances, level=1, label='نعم، الدور الأول على شارع', words='الدور الأول على الشارع العلوي',
@@ -118,10 +118,16 @@ def identified(plan):
     return plan
 
 
-def seed(store, project, actor, plan, brief=BRIEF, lock=None):
+def counted(expected, metric='level_count', **more):
+    """A count the customer confirmed, as the page stores it."""
+    return dict({'id': 'r-%s-%s' % (metric, more.get('role')), 'metric': metric, 'expected': expected,
+                 'source': 'inferred', 'confirmed': True}, **more)
+
+
+def seed(store, project, actor, plan, brief=BRIEF, lock=None, needs=()):
     ws = S.workspace(store, project, actor)
-    first = ws.propose(identified(plan), brief=brief, expected_head=None, note='V1', requirements=[
-        {'id': 'r1', 'metric': 'level_count', 'expected': len(plan['levels']), 'source': 'inferred', 'confirmed': True}])
+    first = ws.propose(identified(plan), brief=brief, expected_head=None, note='V1',
+                       requirements=[counted(len(plan['levels'])), *needs])
     store.save_revision(project, actor_id=actor, revision=first, expected_head=None)
     if lock:
         locked = ws.set_room_lock(lock, locked=True, expected_head=first.id)
@@ -131,14 +137,14 @@ def seed(store, project, actor, plan, brief=BRIEF, lock=None):
 
 
 @contextlib.contextmanager
-def saved(plan, lock=None):
+def saved(plan, lock=None, **how):
     """(the store that holds ``plan`` as its one version, that version's id), where any request to the AI fails."""
     with tempfile.TemporaryDirectory() as directory, patch('acs_understand.call_llm', refuse_paid), \
             patch('acs_generation_job.default_runner', NoRequest):
         db = SQLitePlanStore(Path(directory) / 'plans.sqlite3')
         db.create_project(PROJECT, owner_id=ACTOR)
         store = SQLitePlanStoreAdapter(db)
-        yield store, seed(store, PROJECT, ACTOR, plan, lock=lock)
+        yield store, seed(store, PROJECT, ACTOR, plan, lock=lock, **how)
 
 
 def press(store, head, question, level):
@@ -330,6 +336,46 @@ class TheAnswerLeadsSomewhere(unittest.TestCase):
         self.assertIn('NO_EXTERIOR_DOOR', [i['code'] for i in review(plan, brief=BRIEF)['issues']])
 
 
+def hall_under_the_street():
+    """An events hall of 168 m² with one door, on the storey under the one people come in by."""
+    window_w = dict(edge='W', offset=7, width=3, height=1.2, sill=.9)
+    plan = building([
+        (0, 'ground', [room('lobby', 'lobby', [12, 0, 4, 5], door('S', 2), door('W', 2.5), name='البهو', windows=[dict(window_w, edge='E', offset=2.5, width=1.2)]),
+                       room('events', 'hall', [0, 0, 12, 14], door('E', 2.5), name='قاعة المناسبات', windows=[window_w]),
+                       room('stair_g', 'stairs', [12, 5, 4, 6], door('N', 2), name='الدرج', core_id='s1')]),
+        (1, 'upper', [room('entry', 'lobby', [12, 0, 4, 5], door('N', 2, 1.8), door('S', 2), door('W', 2.5), name='بهو المدخل'),
+                      room('office', 'office', [0, 0, 12, 5], door('E', 2.5), name='مكتب مفتوح', windows=[dict(window_w, offset=2.5, width=2)]),
+                      room('stair_u', 'stairs', [12, 5, 4, 6], door('N', 2), name='الدرج', core_id='s1')])])
+    plan['meta']['type'] = 'commercial'
+    return plan
+
+
+class TheAnswerSettlesTheStreetAlone(unittest.TestCase):
+    """The independent checker, 26 December 2026. The answer moves the street up a storey, and what stands under it is
+    the same building: a crowded hall there still needs its second way out."""
+
+    def told(self, store, code):
+        return [f for f in S.view(store, PROJECT, ACTOR)['review_findings'] if f['code'] == code]
+
+    def test_a_crowded_hall_with_one_way_out_is_still_blocked_under_the_street(self):
+        brief = 'مبنى تجاري من دورين فيه قاعة مناسبات على أرض منحدرة'
+        with saved(hall_under_the_street(), brief=brief) as (store, first):
+            before, = self.told(store, 'ROOM_EXITS')
+            self.assertIn('«قاعة المناسبات» في الدور الأرضي', before['message'])
+            press(store, first, STOREY, 1)
+            view = S.view(store, PROJECT, ACTOR)
+            self.assertEqual(questions(view['review_findings']), [], 'the question is settled')
+            kept, = self.told(store, 'ROOM_EXITS')
+            self.assertNotEqual(kept.get('severity'), 'advisory')
+            self.assertIn('«قاعة المناسبات» في الدور الأرضي (تحت مستوى الشارع)', kept['message'], 'the storey by its new name')
+            self.assertEqual(kept['message'].replace(' (تحت مستوى الشارع)', ''), before['message'], 'its doors did not change')
+            self.assertFalse(view['authority']['can_approve_concept'])
+        plan, report = after(hall_under_the_street(), brief=brief)
+        self.assertIn('ROOM_EXITS', [i['code'] for i in report['issues']])
+        rooms(plan, 'ground')['events']['doors'].append(door('W', 12))
+        self.assertNotIn('ROOM_EXITS', [i['code'] for i in review(plan, brief=brief)['issues']], 'the second door it asks for')
+
+
 class TheNoteTheStatusLineQuotes(unittest.TestCase):
     def test_a_long_note_ends_at_a_sentence_or_a_word(self):
         """«…قبل الا لم يُستدعَ مزود ذكاء اصطناعي»: the 400th letter of a note was inside a word."""
@@ -418,7 +464,7 @@ class TheAction(unittest.IsolatedAsyncioTestCase):
                     patch.object(H.SESSION, 'authenticated_supabase_plan_store', return_value=store):
                 body = {'action': 'street_answer', 'expected_head': first, 'question': question, 'level_index': 1}
                 asked, = questions(S.view(store, PROJECT, ACTOR)['review_findings'])
-                self.assertEqual({k for k, v in asked.items() if v}, {'question', 'level_index', 'label', 'words', 'change'}, 'all the page needs')
+                self.assertEqual(asked, questions(review(plan, brief=BRIEF)['issues'])[0], 'all the page needs')
                 status, data = await call(body)
                 self.assertEqual(status, 200, data)
                 self.assertEqual(data['head'], data['revision_id'])

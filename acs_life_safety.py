@@ -349,10 +349,11 @@ def _residential(building):
     return any(word in RESIDENTIAL for word in re.findall(r"[^\W\d_]+", kind))
 
 
-def _storeys(building):
+def _storeys(building, under=False):
     """[(index, level, rooms)] of the occupied storeys above grade, in order: ``index`` counts from the
     one entered from the street (acs_residential_access.street_storey), so that a plan numbered from its
-    basement up has no storey more than it has. A note names the storey by its ``level``."""
+    basement up has no storey more than it has. A note names the storey by its ``level``. ``under``: with
+    the storeys under the street, whose ``index`` is negative."""
     from acs_residential_access import street_storey
     floors = building.get("floors") or {}
     out = []
@@ -361,7 +362,7 @@ def _storeys(building):
     street = street_storey(building) or 0
     for level in levels:
         index = level["index"] - street
-        if level.get("kind") == "basement" or index < 0:
+        if not under and (level.get("kind") == "basement" or index < 0):
             continue
         rooms = (floors.get(level.get("template")) or {}).get("rooms") or []
         out.append((index, level, [r for r in rooms if _rect(r)]))
@@ -463,9 +464,13 @@ def check(building, sprinklered=True):
             told[code, room, ar] = (findings[-1], [])
         told[code, room, ar][1].append(level["index"])
 
-    for index, level, rooms in storeys:
+    # The count from the street decides how many stairs a storey needs, and nothing else: a hall of more than
+    # 49 people with one door passed once its storey was said to be under the street (26 Dec 2026). A crowded
+    # room is measured on every storey, and the stairs on every one but a basement (street_index).
+    lowest = street_index([l for l in building.get("levels") or [] if isinstance(l, dict) and l.get("kind") != "roof"])
+    for index, level, rooms in _storeys(building, under=True):
         level_id = _level_id(level)
-        stairs = [r for r in rooms if stair_room(r)]
+        stairs = [r for r in rooms if stair_room(r)] if level["index"] >= lowest else []
         occupied = [r for r in rooms if _occupied(r)]
         if index in short:
             _, need = short[index]
@@ -519,7 +524,7 @@ def check(building, sprinklered=True):
                 if _rect(room)[2] * _rect(room)[3] / CROWD_PERSON_M2 <= SINGLE_EXIT_MAX:
                     continue
                 if ways_out is None:
-                    ways_out = exit_doors(rooms, industrial, index == 0)
+                    ways_out = exit_doors(rooms, industrial, index <= 0)
                 out, shut = _exit_doors(room, roles, rooms, ways_out)
                 if out < 2:
                     # The storey's note says how many people are counted on it; a second count of the
