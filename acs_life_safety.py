@@ -443,7 +443,7 @@ def check(building, sprinklered=True):
             if len(stairs) < need:
                 why = ("الدور السكني الذي تحته ثلاثة أدوار أو أكثر يحتاج درجين منفصلين" if residential else
                        "دور بمساحة %.0f م² يُحسب فيه %s (شخص لكل 9.3 م²)، وما زاد على 49 شخصًا يحتاج درجين منفصلين"
-                       % (area, people(area / PERSON_M2)))
+                       % (area, people(math.ceil(area / PERSON_M2 - 1e-6))))   # part of a person is a person
                 # B7: a storey that needs one stair is not «above the third».
                 tell("EXIT_COUNT", None, blocks("EXIT_COUNT"),
                      "[floors] %s. %s. أضف %s إلى %s ويصل إلى الخارج."

@@ -637,6 +637,16 @@ class WhereTheExitRulesMeet(unittest.TestCase):
         self.assertEqual(counted, {"EGRESS_EXITS_SHORT": ["55"], "ROOM_EXITS": ["49"]})
 
 
+    def test_a_storey_just_over_the_limit_is_not_told_the_limit(self):
+        """The independent check of 26 Dec 2026: 457 to 463 m² were told «49 people, and more than 49 need two stairs»."""
+        for depth, count in ((22.7, []), (22.85, ["50"]), (23.1, ["50"]), (23.3, ["51"]), (28, ["61"])):
+            with self.subTest(area=20 * depth):
+                rooms = [RP.room("hall", "office", [0, 0, 20, depth], name="مكتب"), RP.room("st", "stairs", [20, 0, 3, 6], name="الدرج", core_id="s")]
+                model = RP.building([(0, "g", copy.deepcopy(rooms)), (1, "f", rooms)], kind="office", site=(40, 40))
+                notes = [f["ar"] for f in LS.check(model) if f["code"] == "EXIT_COUNT"]
+                self.assertEqual([re.search(r"(\d+) شخصًا \(", n).group(1) for n in notes], count)
+
+
 class Warehouses(unittest.TestCase):
     def test_exits_follow_the_halls_people(self):
         self.assertEqual([WP.exits_required(n) for n in (1, 49, 50, 500, 501, 1000, 1001)], [1, 1, 2, 2, 3, 3, 4])
