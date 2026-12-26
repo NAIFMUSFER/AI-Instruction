@@ -52,7 +52,7 @@
 > with chunk size derived from the budget and **re-derived from measured
 > output**; a chunk that reaches its ceiling is halved rather than re-sent or
 > given a bigger ceiling, and no stage ceiling was raised. See **KI-24**, pinned
-> by tests/remediation/test_plan_chunking.py (76 assertions against a provider
+> by tests/remediation/test_plan_chunking.py (83 assertions against a provider
 > double that enforces `max_tokens`). `LIVE LARGE GENERATION: NOT VERIFIED —
 > EXTERNAL ENVIRONMENT REQUIRED`. **KI-14 remains OPEN and untouched.**
 
@@ -2826,10 +2826,10 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **65,840 B** |
-| first-party JavaScript, all modules | **5,180,498 B in 125 modules** |
-| account/sign-in entry (static modules + boot) | **1,523,200 B** |
-|   of which core modules | **1,412,602 B in 50 modules** |
-| additional when the local guest studio is entered | **2,842,951 B in 56 modules** |
+| first-party JavaScript, all modules | **5,183,331 B in 125 modules** |
+| account/sign-in entry (static modules + boot) | **1,525,710 B** |
+|   of which core modules | **1,415,112 B in 50 modules** |
+| additional when the local guest studio is entered | **2,843,274 B in 56 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **666,474 B in 16 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
 | share of first-party JS deferred from account entry | **70.6 %** |

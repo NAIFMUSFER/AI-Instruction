@@ -176,7 +176,7 @@ can approve: False
 issues PROGRAM_NOT_CONFIRMED × 1
 issues RESIDENTIAL_ACCESS_DISCONNECTED × 9
 issues STAIR_DOOR_ON_FLIGHT × 2
-advisories APT_DOOR_NARROW × 1
+advisories APT_DOOR_NARROW × 2
 advisories LIFT_OPENS_INTO_STAIR × 3
 advisories LIGHTING_NOT_DECLARED × 1
 advisories LONG_CORRIDOR × 4
