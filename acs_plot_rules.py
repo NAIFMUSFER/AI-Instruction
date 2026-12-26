@@ -1596,7 +1596,7 @@ def drop_fall_doors(building, others, locked=(), split=True):
             return removed
         template, void = rows[0][0], rows[0][3]
         levels = [l for l in building['levels'] if l.get('template') == template]
-        fall = [l for l in levels if l.get('index') in void]
+        fall = [l for l in levels if _index(l) in void]
         shared = len(fall) < len(levels)
         rows = [r for r in rows if r[0] == template and set(r[3]) == set(void)]
         left = [r for r in rows if (template, r[1].get('id')) in locked or shared and not split]
