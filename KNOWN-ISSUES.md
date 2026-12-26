@@ -2173,6 +2173,14 @@ behind and below it, so an undrawn aisle on the ground storey does not set it of
   how to ask for walls. Outside spaces counted by a confirmed requirement stay rooms.
 - On badly overcrowded land some quick warehouse orders still end in an error for rooms that stand
   on each other (6 of 120 such orders when last measured).
+- On badly overcrowded land a quick warehouse can come out in separate pieces; its note
+  names the rooms that stand apart.
+- A quick warehouse order that states a number of parking places is refused when the car
+  park the reply drew is too small for them: ACS moves it whole to free land, but does not
+  make it larger.
+- A truck door asked for on a side wall takes a truck's length of land there, so the halls
+  can end below the stated area although another wall was free.
+- A car park that was moved or cut is not checked against the exit doors that open onto it.
 - The page's own draft 3D does not merge a doorway stated twice. A door written in one room only,
   beside a wall up to 10 cm off, is not cut through that wall.
 - Two door records of one doorway with different heights, materials or pair ids still give two leaves.
