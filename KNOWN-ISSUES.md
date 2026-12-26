@@ -2095,6 +2095,9 @@ behind and below it, so an undrawn aisle on the ground storey does not set it of
   brief tells of none of these, it is removed free instead, and the record of the correction says
   how to ask for an entrance there. After a written edit, a move by hand, or in the customer's own
   file it is never removed unasked: a slip there costs him one free press.
+- His answer is about the first storey above the street. The same door on the storeys over it, and
+  any other door onto a fall, are then closed by the free repairs, as after an edit, and told; in
+  his own file they wait for his yes.
 - A quick plan that waits only for this question is saved and its job ends as done, not as a
   failure. Where «لا» is not offered, the job still says that the plan needs repair.
 - So a corridor's stray door that was taken away free is now asked about, in flats and hotels too.

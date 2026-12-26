@@ -806,9 +806,14 @@ def accept_repair(store, project_id, actor_id, command):
     SH.stamp(candidate, [dict({k: v for k, v in held.items() if k not in ("id", "patch", "why")},
                               status="applied", why="وافقتَ عليه في المراجعة.",
                               text=(done or held).get("text") or "")])
-    SH.stamp(candidate, SH.waiting(before.model, candidate, but=held.get("id")))
-    revision = ws.propose(candidate, brief=brief, requirements=requirements, expected_head=expected,
-                          note=("وافق المالك على تصحيح: " + str((done or held).get("text") or ""))[:1000])
+    note = ("وافق المالك على تصحيح: " + str((done or held).get("text") or ""))[:1000]
+    own = bool(candidate["meta"].get("acs_plan_source"))
+    if not own:
+        SH.stamp(candidate, SH.waiting(before.model, candidate, but=held.get("id")))
+    revision = ws.propose(candidate, brief=brief, requirements=requirements, expected_head=expected, note=note)
+    if own:     # the others are worked out again: one of them named two storeys, which this one has just drawn apart
+        revision, _, _ = review_gate(ws, revision, requirements, brief, note, locked=tuple(before.locked_rooms),
+                                     repair=True, hold=True, edit=True)
     result = _view_result(ws, "accept_repair", revision.id, reference_revision_id=expected)
     result["edit_notes"] = [str((done or held).get("text") or "")]
     warnings = added_findings(ws.review(expected), ws.review(revision.id))
@@ -1715,7 +1720,8 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 # infeasible); then exact dock doors on the dock zones' exterior walls, and one
                 # shift that keeps a truck court and the setbacks. Rooms that stand on each other are
                 # parted by these free steps wherever they can be, before the paid correction.
-                from warehouse_soft_area_fit import clear_free, fit_to_land
+                from warehouse_soft_area_fit import clear_free, fit_to_land, roofs_within
+                spared = roofs_within(result['building'], aside, needs, requirements, target, dock_intents)
                 def fitted(plan):
                     left = WP.drawn_margins(plan, brief, setbacks)
                     return *fit_to_land(plan, needs, target, dock_intents, setbacks, truck['court'],
@@ -1736,7 +1742,7 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                                                                          truck['court'], margins, resized or smaller)
                     result['building'] = SH.record("truck_court", unshifted, result['building'])
                     result['building'], outside = WP.ground_back(result['building'], aside, setbacks, truck['court'])
-                moved += outside + WP.margins_note(result['building'], brief, setbacks)
+                moved += spared + outside + WP.margins_note(result['building'], brief, setbacks)
                 # QA 2026-12-08 (FE-4): personnel exits, room doors and windows.
                 result['building'], opened = WP.place_openings(result['building'], requirements)
                 WP.disclose(result['building'], notes + moved + opened)
@@ -3032,22 +3038,20 @@ def _street_answered(ws, action, text, note_end=""):
     candidate = carry_roof_for_admission(before.model, candidate)
     import acs_self_heal as SH      # his answer is no repair of ACS: the version's notes and its name say it
     requirements = json.loads(before.requirements_json)
-    candidate, waiting = SH.reset(candidate), SH.waiting(before.model, candidate)
-    if candidate["meta"].get("acs_plan_source"):
-        # On his own drawing they are worked out again: «لا» took a door of a room one of them changes too, and «نعم»
-        # left the doors of the storeys above, with nothing he could press to have them closed.
-        waiting = [row for row in SH.heal(candidate, requirements, before.brief, locked=before.locked_rooms, hold=True)[2]
-                   if row.get("status") == "proposed"]
-    candidate = SH.stamp(candidate, waiting)        # the repairs that waited for his yes wait for it still
+    note = "جواب المالك: " + label + note_end
     try:
-        revision = ws.propose(candidate, brief=before.brief, requirements=requirements,
-                              expected_head=before.id, note="جواب المالك: " + label + note_end)
+        revision = ws.propose(SH.reset(candidate), brief=before.brief, requirements=requirements,
+                              expected_head=before.id, note=note)
     except PlanError as exc:
         if exc.code in ("LOCK_CONTEXT_CHANGED", "LOCK_VIOLATION"):
             raise PlanError("LOCK_CONTEXT_CHANGED", "فكّ أقفال الفراغات أولًا: هذا التعديل يغيّر دورًا فيه فراغ مقفل.")
         raise
+    # The free repairs, as after every change to a saved plan, only proposed on his own drawing: «نعم» and «لا» are about
+    # the first storey above the street, and the same door above it had nothing he could press to have it closed.
+    revision, _, _ = review_gate(ws, revision, requirements, before.brief, note, locked=tuple(before.locked_rooms),
+                                 repair=True, hold=bool(candidate["meta"].get("acs_plan_source")), edit=True)
     result = _view_result(ws, action, revision.id, reference_revision_id=before.id)
-    result["edit_notes"] = notes
+    result["edit_notes"] = notes + [row["text"] for row in SH.rows(revision.model) if row.get("status") == "applied"]
     warnings = added_findings(ws.review(before.id), ws.review(revision.id))
     if warnings:
         result["edit_warnings"] = warnings
@@ -3059,8 +3063,9 @@ def street_answer(store, project_id, actor_id, command):
     26 Dec 2026): a new version of the head in which only his answer is kept, in the names of its storeys or, for
     «لا، احذف هذا الباب», by taking the doors it is about away, and which is reviewed like any other. Until then the
     only way to answer was a written edit, a paid request to the AI, and the plan could not be approved before it. No
-    provider call; nothing else changes, and the head and every stored version stay as they are. The question is the
-    note's own (``answer``): one the review of this version does not ask is refused."""
+    provider call; besides it only the free repairs every change is given are made, and told (review_gate). The head and
+    every stored version stay as they are. The question is the note's own (``answer``): one the review of this version
+    does not ask is refused."""
     command = checked_command(command, {"expected_head", "question", "level_index"})
     ws = workspace(store, project_id, actor_id)
     expected = command.get("expected_head")
