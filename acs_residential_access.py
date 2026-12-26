@@ -1468,12 +1468,21 @@ def _from_ground(rooms):
     ground={id(r) for r in rooms if id(r) in walked and role_words(r)[1]&GROUND_WORDS}
     return any(_entered(r,rooms,ground) for r in rooms if not outdoor_role(r))
 
+CAR_ROLES={'parking','garage','carport','driveway','ramp','car_ramp'}
+
+def _people_come_in(rooms):
+    """Whether people come into the rooms of a storey from outside, and not its cars alone: neither a door for
+    cars nor the door of a garage is a way in for the house."""
+    walked=[dict(r,doors=[d for d in r.get('doors') or [] if not (isinstance(d,dict) and vehicle_door(d))]) for r in rooms]
+    return bool({r['id'] for r in walked if not _open_ground(r) and str(r.get('role') or '').lower() not in CAR_ROLES}&ways_in(walked))
+
 def entered_index(building,levels):
     """The number, among the occupied ``levels``, of the storey people come into from the street. It is
-    street_index while that storey has a way in, whatever the names say. Where it has none, it is the lowest
-    storey above it that has one from the ground, when that one is called the ground floor or all under it are
-    said to be under the street: a house whose «التسوية» is stored as 0 under its «الدور الأرضي» was told that it
-    has no entrance (26 Dec 2026). Told by the review and the sheets; no storey is numbered by it."""
+    street_index while they have a way into that storey, whatever the names say. Where they have none, it is the
+    lowest storey above it that has one from the ground, when that one is called the ground floor and none under it
+    is, or all under it are said to be under the street: a house whose «التسوية» is stored as 0 under its «الدور
+    الأرضي» was told that it has no entrance, and one over its cars to delete it (26 Dec 2026). Told by the review
+    and the sheets; no storey is numbered by it."""
     street=street_index(levels)
     rows=sorted((l for l in levels if isinstance(l,dict) and type(l.get('index',0)) is int and l.get('index',0)>=street),
                 key=lambda l:l.get('index',0))
@@ -1481,17 +1490,16 @@ def entered_index(building,levels):
     rooms=lambda level:next((found for template,found in of.items() if template==level.get('template')),[])
     try:
         of={template:[r for r in rooms if isinstance(r.get('id'),str)] for template,rooms in _rooms_of(building)}
-        if {r['id'] for r in rooms(rows[0]) if not _open_ground(r)}&ways_in(rooms(rows[0])):return street
+        if _people_come_in(rooms(rows[0])):return street
         at=next((n for n,level in enumerate(rows) if n and _from_ground(rooms(level))),0)
     except TypeError:return street                          # doors no one can read: the plan's own check says so
-    return rows[at].get('index',0) if at and (says_ground(rows[at]) or all(map(says_under_street,rows[:at]))) else street
+    named=at and says_ground(rows[at]) and not any(map(says_ground,rows[:at]))
+    return rows[at].get('index',0) if named or at and all(map(says_under_street,rows[:at])) else street
 
 def street_level(levels,building=None):
     """The storey street_index (entered_index, of a whole ``building``) names among the occupied ``levels``, or None."""
     at=entered_index(building,levels) if building else street_index(levels)
     return next((l for l in levels if isinstance(l,dict) and l.get('index',0)==at),None)
-
-CAR_ROLES={'parking','garage','carport','driveway','ramp','car_ramp'}
 
 def driven_in(rooms):
     """A basement for cars and the plant beside them, entered by a ramp or door of its own: it is

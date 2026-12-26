@@ -241,18 +241,15 @@ def over_another(level):
 
 # What two storeys' own names say of the street, read only where their doors leave it open
 # (acs_residential_access.entered_index): no number, no height and no basement comes of them.
-_NOT_GROUND = re.compile(r'(?:نصف|نص|شبه|تحت|half|semi|sub|lower|under|below)[\s_-]*(?:(?:ال)?دور\s+)?(?:ال)?(?:ارضي|ground)'
-                         r'|ارضي\s+(?:ال)?(?:سفلي|منخفض)')
+_CALLED_GROUND = re.compile(r'(?:(?:ال)?(?:دور|طابق|مستوي)\s+)?(?:ال)?ارضي(?!\w|\s+(?:ال)?(?:سفلي|منخفض))|ground(?![a-z])')
 _UNDER_STREET = re.compile(r'تحت\s+(?:مستوي\s+)?(?:ال)?شارع|بيسمي?نت')
 
 
 def says_ground(level):
-    """Whether a storey calls itself the ground floor, by its name, else by its id: not «دور نصف أرضي»,
-    «المواقف تحت الدور الأرضي» nor «الدور الأول فوق الأرضي»."""
-    text = _plain(level.get('name')).strip() or _plain(level.get('id'))
-    ground, upper = _GROUND_WORDS.search(text), _UPPER_WORDS.search(text)
-    return bool(ground) and not (upper and upper.start() < ground.start() or _OVER.search(text[:ground.start()])
-                                 or _NOT_GROUND.search(text))
+    """Whether a storey is called the ground floor, by its name or, with none, by its number, as it is told
+    (floor_name): «الدور الأرضي», and no other name that speaks of it («سطح الدور الأرضي», «ملحق أرضي», «دور نصف
+    أرضي», «المواقف تحت الدور الأرضي»)."""
+    return bool(_CALLED_GROUND.match(_plain(_written(level) or floor_name(level.get('index', 0)))))
 
 
 def says_under_street(level):

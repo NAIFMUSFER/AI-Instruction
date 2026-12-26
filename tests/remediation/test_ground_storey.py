@@ -551,6 +551,65 @@ class EnteredByItsDoors(unittest.TestCase):
         self.assertEqual(A.entered_index(model, model['levels']), 0)
         self.assertIn('NO_EXTERIOR_DOOR', codes(review(model)))
 
+    def test_a_ground_floor_with_no_way_in_is_told_whatever_the_storey_over_it_is_called(self):
+        """The checker of this repair, 26 December 2026: a house nobody can come into was approved, because the storey
+        over its «الدور الأرضي» was «سطح الدور الأرضي», with the door of its laundry on the roof."""
+        from test_way_in_and_falls import on_a_slope
+        for over in ('سطح الدور الأرضي', 'سقف الدور الأرضي', 'تراس الدور الأرضي', 'ملحق أرضي', 'ملحق الدور الأرضي', 'ميزان الأرضي',
+                     'الدور الأرضي', 'دور أرضي', 'الدور الأرضي المرتفع', 'الدور الأرضي ب', 'الدور الأرضي العلوي', 'الدور الأرضي مكرر'):
+            for low in ('الدور الأرضي', 'دور أرضي', None, 'التسوية'):   # with no name it is told as «الدور الأرضي», its number
+                if low == 'التسوية' and N.says_ground({'name': over}):
+                    continue                                        # over a storey called something else it is the ground floor
+                model = on_a_slope()
+                model['levels'][0]['name'], model['levels'][1]['name'] = low, over
+                if low is None:
+                    del model['levels'][0]['name']
+                with self.subTest(low=low, over=over):
+                    report = review(model)
+                    self.assertEqual((A.entered_index(model, model['levels']), report['can_approve']), (0, False))
+                    self.assertEqual(codes(report), ['NO_EXTERIOR_DOOR'], messages(report))
+                    self.assertIn('أي الدورين على مستوى الشارع؟', messages(report)[0])
+
+    def test_a_storey_calls_itself_the_ground_floor_by_its_own_name(self):
+        for name in ('الدور الأرضي', 'دور أرضي', 'الأرضي', 'أرضي', 'الطابق الأرضي', 'الدَّور الأرضي', 'الدور الأرضي (المدخل)', 'Ground floor', 'ground'):
+            self.assertTrue(N.says_ground({'name': name}), name)
+        self.assertEqual([N.says_ground({'id': 'L', 'index': n}) for n in (-1, 0, 1)], [False, True, False], 'with no name it is told by its number')
+        for name in (*self.LOW, 'سطح الدور الأرضي', 'سقف الدور الأرضي', 'تراس الدور الأرضي', 'ملحق أرضي', 'ميزان الأرضي', 'ميزانين الدور الأرضي',
+                     'المواقف تحت الدور الأرضي', 'الدور الأول فوق الأرضي', 'الدور الأرضي المنخفض', 'Lower ground', 'غرفة أرضية', 'القبو'):
+            self.assertFalse(N.says_ground({'name': name, 'index': 0}), name)
+
+    def cars_under(self, name, heights, plan=house):
+        """The house over its cars, which come in by a door of their own; people come in over them."""
+        model = self.over(name, heights, plan)
+        at = model['floors']['low']['rooms']
+        cars = next(r for r in at if r['id'] == 'store')
+        cars.update(role='parking', name='المواقف')
+        side = A.entrance_wall(cars, at)[0]
+        cars['doors'].append(door(side, cars['rect'][2 if side in 'NS' else 3] / 2, 3.0, kind='garage'))
+        return model
+
+    def test_cars_come_in_under_the_ground_floor_and_people_over_them(self):
+        """The same checker: a house whose cars are stored as storey 0 was told to delete the street door of its
+        «الدور الأرضي», and the free repair of the next edit took that door away."""
+        for name in ('المواقف', 'دور المواقف', 'البيسمنت', 'بيسمنت المواقف', 'الكراج', 'التسوية', 'الدور السفلي'):
+            for heights in self.HEIGHTS:
+                with self.subTest(name=name, heights=heights):
+                    model = self.cars_under(name, heights)
+                    self.assertEqual((A.entered_index(model, model['levels']), A.street_storey(model)), (1, 1))
+                    self.assertEqual((messages(review(model)), P.fall_findings(model)), ([], []))
+                    before = copy.deepcopy(model)
+                    self.assertEqual((P.drop_fall_doors(model, set), model), ([], before))
+        other = self.cars_under('المواقف', self.HEIGHTS[1])            # not called the ground floor: nothing says so but his words
+        other['levels'][1]['name'] = 'الدور الأول'
+        self.assertEqual((A.entered_index(other, other['levels']), codes_of(P.fall_findings(other))), (0, ['PLOT_UPPER_EXTERIOR_DOOR']))
+        other['levels'][0]['name'] = 'المواقف تحت مستوى الشارع'
+        self.assertEqual((A.entered_index(other, other['levels']), P.fall_findings(other)), (1, []))
+        walked = self.cars_under('المواقف', self.HEIGHTS[1])           # a door for people beside the cars: entered from there
+        stair = next(r for r in walked['floors']['low']['rooms'] if r['role'] == 'stairs')
+        side = A.entrance_wall(stair, walked['floors']['low']['rooms'])[0]
+        stair['doors'].append(door(side, 1.0, 1.0))
+        self.assertEqual(A.entered_index(walked, walked['levels']), 0)
+
     def test_the_words_the_question_asks_for_answer_it(self):
         """«الدور الأرضي تحت مستوى الشارع، والمدخل من الدور الأول», in whatever the edit writes them."""
         from test_way_in_and_falls import on_a_slope

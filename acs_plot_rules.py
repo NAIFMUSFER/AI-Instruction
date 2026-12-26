@@ -1556,13 +1556,14 @@ def upper_doors(building):
 
 def falls(building):
     """The upper_doors that open onto a fall, each with the storeys it is a fall on. Left out: the
-    doors to the outside of a storey that may be the one at the street, a house on a slope, until
-    the customer says which it is (acs_residential_access.street_door_above, no_entrance asks)."""
-    from acs_residential_access import street_door_above
+    doors to the outside of the storey people come into (acs_residential_access.entered_index), and of
+    one that may be it, a house on a slope, until the customer says which it is (street_door_above,
+    no_entrance asks)."""
+    from acs_residential_access import entered_index, street_door_above
     rows = [row for row in upper_doors(building) if row[3]]
-    asked = (street_door_above(building) or [None])[0] if rows else None
+    street = {entered_index(building, _occupied(building)), *(street_door_above(building) or [])[:1]} if rows else ()
     for template, room, door, void, over, inner in rows:
-        void = [i for i in void if inner[2] is not None or i != asked]
+        void = [i for i in void if inner[2] is not None or i not in street]
         if void:
             yield template, room, door, void, over, inner
 
