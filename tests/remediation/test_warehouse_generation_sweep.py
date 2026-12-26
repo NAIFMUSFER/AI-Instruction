@@ -675,6 +675,19 @@ class ExitsOfSeveralHalls(unittest.TestCase):
         self.assertTrue([d for d in rooms[0]['doors'] if d['kind'] == 'exit'])
         self.assertFalse(rooms[1].get('doors'))
 
+    def test_a_long_closed_receiving_hall_gets_its_own_exit(self):
+        """26 Dec 2026: its one door stood in the middle of 85 m of wall, so its corner was further than a person may
+        walk to the corridor's exits, and the order was refused."""
+        rooms = [{'id': 'rec', 'role': 'receiving', 'rect': [0, 0, 85, 14], 'walls': 'full', 'docks': [{'edge': 'N', 'count': 2, 'offset': 42.5}],
+                  'doors': [{'edge': 'S', 'offset': 42.5, 'width': 1, 'height': 2.1}]},
+                 {'id': 'cor', 'role': 'corridor', 'rect': [0, 14, 85, 4], 'walls': 'none'}] + [
+            {'id': 'c%d' % k, 'role': 'cold_storage', 'rect': [k * 42.5, 18, 42.5, 20], 'walls': 'full',
+             'doors': [{'edge': 'N', 'offset': 21.25, 'width': 1, 'height': 2.1}]} for k in (0, 1)]
+        WP._place_exits(rooms)
+        self.assertTrue(WP._walk_ok(rooms))
+        self.assertTrue([d for d in rooms[0]['doors'] if d.get('kind') == 'exit'])
+        self.assertLessEqual(len(WP.personnel_exits_of(rooms)), 3, 'and the corridor keeps no door it does not need')
+
 
 class RoomsThatStandOnEachOther(unittest.TestCase):
     """26 Dec 2026: a reply whose rooms overlap and are larger than the stated area asked one more paid
@@ -820,6 +833,40 @@ class SpacesOutside(unittest.TestCase):
         self.assertLess(min(ground['pk']['rect'][2:]) if ground else 0, 5.5)
         self.told(plan, '«مواقف السيارات»', 'لتبقى في الأرض الخالية' if ground else 'لم يبق في الأرض مكان')
         self.assertFalse([a for a in plan['meta']['assumptions'] if 'نُقلت' in a])
+
+    def test_a_porch_that_stands_apart_goes_with_the_building(self):
+        """26 Dec 2026: a porch drawn 2 m before the dock wall kept its place while the halls grew towards it, so every
+        try stood on it and the order was refused for an area the land holds; or the halls moved back for the trucks and
+        left it 17 m away. Turned to ``side``."""
+        for side, along, deep, hall, area in (('S', 75, 90, (2, 32, 71, 50), 3905), ('N', 60, 90, (6, 22, 48, 36), None)):
+            with self.subTest(side=side):
+                x, z, w, d = hall
+                rows = turned(side, along, deep, [
+                    ('rec', 'receiving', 'الاستلام والشحن', [x, z, w, 9], 'none', {'docks': [{'edge': 'N', 'count': 2}]}),
+                    ('sto', 'storage', 'التخزين', [x, z + 9, w, d - 9], 'none', None),
+                    ('po', 'portico', 'رواق المدخل', [x, z - 5, 10, 3], 'none', None)])
+                brief = 'مستودع على أرض %d × %d م، 1 دور، الشارع %s، فيه 2 أرصفة تحميل.%s' % (
+                    along, deep, STREET[side], ' مساحة المبنى %d م².' % area if area else '')
+                plan, view, _ = generated(brief, (along, deep), rows, (), [req('dock_count', 2)] + (
+                    [req('building_target_area_m2', area)] if area else []))
+                self.assertTrue(approvable(view), why(view))
+                rects = {r['id']: r['rect'] for r in plan['floors']['ground']['rooms']}
+                self.assertAlmostEqual(min(WP._apart(rects['po'], rects[i]) for i in ('rec', 'sto')), 2, 2)
+                self.assertGreater(min(rects['rec'][1], deep - rects['rec'][1] - 9), 30, 'and the trucks have their room')
+
+    def test_no_window_looks_into_a_canopy_with_walls(self):
+        """26 Dec 2026: the closed receiving hall's window stood behind the canopy with two walls the reply drew before
+        it, which the review reads as a room, and the order was refused."""
+        for canopy, windows in (([5, 31, 32, 5], 1), ([5, 31, 40, 5], 0)):
+            with self.subTest(canopy=canopy):
+                rooms = [{'id': 'rec', 'role': 'receiving', 'rect': [5, 36, 40, 14], 'walls': 'full'},
+                         {'id': 'sto', 'role': 'storage', 'rect': [5, 50, 40, 26], 'walls': 'none'},
+                         {'id': 'a', 'role': 'office', 'rect': [0, 36, 5, 14], 'walls': 'full'},
+                         {'id': 'b', 'role': 'office', 'rect': [45, 36, 5, 14], 'walls': 'full'},
+                         {'id': 'cn', 'role': 'canopy', 'rect': canopy, 'walls': ['E', 'W']}]
+                WP._template_openings(rooms, False, [])
+                self.assertEqual(len(rooms[0].get('windows') or []), windows)
+                self.assertTrue(all(w['offset'] - w['width'] / 2 >= canopy[2] for w in rooms[0].get('windows') or []))
 
     def test_a_canopy_over_a_hall_or_past_the_land_is_cut(self):
         for case, rect in (('over the hall', [10, 30, 30, 12]), ('past the land', [30, 31, 30, 5])):

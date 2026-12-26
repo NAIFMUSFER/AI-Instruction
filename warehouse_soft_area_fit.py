@@ -554,6 +554,28 @@ def _spans(docked, setbacks, court, more, share, still=True):
     return out
 
 
+def _still_apart(plan, building, main):
+    """``plan``, the fitted ``building``, with what stood apart from the warehouse (``main``, the id() of
+    its rooms) set off again, as far from the side it stands at as it was drawn: its porch, and a small
+    building it now meets."""
+    if plan is None or plan is building:
+        return plan
+    now = {(t, r.get('id')): r for t, r, _ in _weighted_rooms(plan)}
+    pairs = [(r, now[(t, r.get('id'))]) for t, r, _ in _weighted_rooms(building)]
+    was, box = (WP.footprint_of(building, [p[k] for p in pairs if id(p[0]) in main]) for k in (0, 1))
+    for group in WP._buildings(building) if was and box else ():
+        if any(id(r) in main for r in group):
+            continue
+        moved = [new for old, new in pairs if any(old is r for r in group)]
+        if WP._porch(group) or any(WP._apart(new['rect'], other['rect']) < WP.SLOT_M - SNAP_M for new in moved for old, other in pairs if id(old) in main):
+            x, z = min(r['rect'][0] for r in group), min(r['rect'][1] for r in group)
+            own = [x, z, max(r['rect'][0] + r['rect'][2] for r in group) - x, max(r['rect'][1] + r['rect'][3] for r in group) - z]
+            by = [b - a for a, b in zip(own[:2], WP._beside(own, was, box))]
+            for new in moved:
+                new['rect'][:2] = [new['rect'][0] + by[0], new['rect'][1] + by[1]]
+    return plan
+
+
 def _stairs(plan, building):
     """[(axis, lo, hi, least, None, 'stair')] for the stair rooms of ``plan`` too small for the
     stair the review draws in them (acs_life_safety.stair_review), by ``building``'s lines."""
@@ -602,7 +624,7 @@ def fit_to_land(building, requirements, target, intents=(), setbacks=None, court
             if not more:
                 break
             some = [s for s in some if all(s[:3] != m[:3] for m in more)] + more
-        return out
+        return _still_apart(out, building, main)
 
     def why(plan):
         """What the customer is told the new sizes are for."""

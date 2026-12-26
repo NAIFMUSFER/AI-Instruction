@@ -679,6 +679,12 @@ def _main(building):
     return [r for g in found if size(g) >= SMALL_BUILDING * size(found[0]) for r in g]
 
 
+def _porch(rooms):
+    """Only the porches of a warehouse (a portico, an arcade), drawn a step away from its wall."""
+    from acs_residential_access import PORCH_ROLES
+    return all(_role(r) in PORCH_ROLES for r in rooms)
+
+
 def footprint_of(building, rooms):
     """(x0, z0, x1, z1) of the indoor rooms among ``rooms``, on their lines, or None."""
     boxes = [_rect(r) for r in rooms if not _open_air_room(r)]
@@ -960,7 +966,7 @@ def _placed(building, every, faces, setbacks, margins, site, truck):
     """Where the building stands on its land: {'moves': [(room, [x, z])], 'shift', 'court_short',
     'kept'}. One shift for the warehouse with all its storeys (place_for_truck_court); ``faces``:
     [(room, edge, metres of land kept before it)], ``truck`` of them for one truck. The ``small`` buildings beside it move only to
-    stand on the land, between the stated setbacks and clear of it."""
+    stand on the land, between the stated setbacks and clear of it; a porch that stands apart moves with it."""
     from acs_plot_rules import wall_half
     half, main = wall_half(building), _main(building)
     moving = [r for r in every if any(r is m for m in main)]
@@ -1022,6 +1028,8 @@ def _placed(building, every, faces, setbacks, margins, site, truck):
             tries.append([round(min(max(v, low), high), 7) if fits else 0.0 for v in (0.0, shift[axis], low, high)])
         clear = lambda by: min(_apart(at(r, by), at(m, shift)) for r in group for m in moving)
         ways = [[tries[0][0], tries[1][0]], [tries[0][1], tries[1][1]]] + [[x, z] for x in tries[0] for z in tries[1]]
+        if _porch(group):
+            ways = ways[1:2] + ways
         by = next((w for w in ways if clear(w) >= SLOT_M - 1e-6), ways[0])
         moves += [(r, by) for r in group]
     return {'moves': moves, 'shift': shift, 'court_short': short, 'kept': kept}
@@ -1600,7 +1608,10 @@ def _template_openings(rooms, ground, notes, landings=None, outside_of=None):
     for room in pending:
         notes.append('تنبيه: «%s» لا يجاور فراغًا موصولًا ولا جدارًا خارجيًا يتسع لباب، فلم يُرسم له باب؛ '
                      'أضفه يدويًا.' % said_name(room))
-    # Windows: one on an outside wall of each room that has one, a high one for a WC.
+    # Windows: one on an outside wall of each room that has one, a high one for a WC; none into a
+    # canopy drawn with walls, which the review reads as a room.
+    from acs_validate import _enclosed, _is_outdoor
+    roofed = [r for r in rooms if _open_air_room(r) and _enclosed(r) and not _is_outdoor(r.get('id'), r)]
     for room in walled:
         if room.get('windows') or _role(room) in _NO_WINDOW:
             continue
@@ -1608,8 +1619,10 @@ def _template_openings(rooms, ground, notes, landings=None, outside_of=None):
         done = False
         for side in sorted(walls[id(room)], key=lambda s: (any(isinstance(d, dict) and d.get('edge') == s
                                                                    for d in room['doors']), EDGES.index(s))):
+            start = _edge_line(_rect(room), side)[1]
+            taken = _taken(room, side) + [(a - start, b - start) for o in roofed for e, a, b in _shared(room, o) if e == side]
             for lo, hi in sorted(_outside_runs(room, rooms, side), key=lambda r: r[0] - r[1]):
-                parts = [(a, b) for a, b in _free(lo, hi, _taken(room, side), 0.3) if b - a >= size[0] + 0.4 - 1e-9]
+                parts = [(a, b) for a, b in _free(lo, hi, taken, 0.3) if b - a >= size[0] + 0.4 - 1e-9]
                 if parts:
                     a, b = max(parts, key=lambda p: p[1] - p[0])
                     _put(room, 'windows', side, (a + b) / 2, size, {})
@@ -1798,7 +1811,8 @@ def _place_exits(rooms):
     need (exits_required) and every point is within EGRESS_TRAVEL_M of one, each as
     far from the others as the walls allow, at least EXIT_SPACING_MIN apart and at
     most MAX_HALL_EXITS on the hall; what the hall's walls cannot serve goes to the next
-    open zone's, and the review says the rest."""
+    open zone's, then to those of a closed receiving or shipping hall, and the review says
+    the rest."""
     if not rooms:
         return []
     zones = sorted([r for r in rooms if not _walls(r) and not _open_air_room(r)] or
@@ -1806,12 +1820,14 @@ def _place_exits(rooms):
                    key=lambda r: (-_rect(r)[2] * _rect(r)[3], str(r.get('id'))))
     if not zones:
         return []
+    closed = sorted([r for r in rooms if _role(r) in DOCK_ROLES and not _open_air_room(r) and all(r is not z for z in zones)],
+                    key=lambda r: (-_rect(r)[2] * _rect(r)[3], str(r.get('id'))))
     need = exits_required(occupant_load(rooms))
     hall_has = any(room is zones[0] for room, _ in personnel_exits_of(rooms))
     if hall_has and len(personnel_exits_of(rooms)) >= need and _walk_ok(rooms):
         return []
-    every = []
-    for zone in zones:
+    every, drop = [], lambda room, door: room.update(doors=[dr for dr in room['doors'] if dr is not door])
+    for zone in zones + closed:
         if not isinstance(zone.get('doors'), list):
             zone['doors'] = []
         spots, enough = [], len(personnel_exits_of(rooms)) >= need
@@ -1879,11 +1895,19 @@ def _place_exits(rooms):
                 candidates.remove(best[1:])
                 number -= 1
         done = _walk_ok(rooms)
-        if every and enough and not done:       # the walk stays too long with them too
-            zone['doors'] = [dr for dr in zone['doors'] if all(dr is not door for _, door in placed)]
+        if enough and not done and (every or any(zone is r for r in closed)):   # the walk stays too long with them too
+            for _, door in placed:
+                drop(zone, door)
             placed = []
-        every += placed
+        idle, every = every[2:], every + placed
         if done and len(personnel_exits_of(rooms)) >= need:
+            for room, door in idle[::-1] if placed else ():         # what the first hall got for nothing
+                kept = room['doors']
+                drop(room, door)
+                if len(personnel_exits_of(rooms)) >= need and _walk_ok(rooms):
+                    every = [(r, d) for r, d in every if d is not door]
+                else:
+                    room['doors'] = kept
             break
         hall_has = True
     return every
