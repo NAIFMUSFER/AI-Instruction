@@ -156,7 +156,7 @@ Run only for revisions that carry `meta.acs_plot_rules`; identical storeys
 | `PLOT_WINDOW_BELOW_DEFAULT` user setback below the regulatory default | advisory |
 | `PLOT_PARKING_SHORTFALL` (front stalls derived from the ground floor, or pilotis area) | blocking |
 | `PLOT_PARKING_NOT_PROVIDED` (placement «none») | advisory |
-| `PLOT_UPPER_EXTERIOR_DOOR` upper door to the void: taken away for free, or asked about («هل الدور الأول على شارع؟», with two free answers) where a hall, a corridor or an entrance of the first upper storey has it: it may be the way in from an upper street. The brief's words are not read for it | blocking |
+| `PLOT_UPPER_EXTERIOR_DOOR` upper door to the void: taken away for free, or asked about («هل الدور الأول على شارع؟», with two free answers) where a hall, a corridor or an entrance of the first upper storey has it: it may be the way in from an upper street. The brief's words are not read for it. The street's entrance drawn again upstairs goes free from a new design or quick plan alone, and only where the brief tells of no slope or upper street | blocking |
 | `PLOT_UPPER_STREET_DOOR` that way in, where the storey's own name or the customer's answer puts it on a street | advisory |
 | `PLOT_UPPER_TERRACE_DOOR` upper door onto a lower roof | advisory |
 | `PLOT_UPPER_ENTRANCE_LOBBY` entrance lobby repeated upstairs | advisory |
