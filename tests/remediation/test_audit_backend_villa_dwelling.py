@@ -216,7 +216,8 @@ class DeterministicStairAlignment(unittest.TestCase):
         self.assertEqual(budget['used'], 3)
         self.assertEqual(room(result, 'villa_upper', 'stairs_upper')['rect'], GROUND_STAIRS)
         self.assertEqual(room(building, 'villa_upper', 'stairs_upper')['rect'], [13.8, 13.2, 4.2, 6])
-        self.assertTrue(any('مستطيل درج الدور الأرضي' in a for a in result['meta']['assumptions']))
+        note, = [a for a in result['meta']['assumptions'] if 'ليقف فوق درج الدور الأرضي' in a]
+        self.assertNotRegex(note, r'[\[\]]|النواة|رأسي')          # no list of numbers, no trade words
 
     def test_an_overlapping_copy_is_refused_and_reported(self):
         building = snappable()

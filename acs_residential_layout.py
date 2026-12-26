@@ -91,6 +91,9 @@ def _laid(brief, requirements, want):
                 cursor=end
         if unit_number==2:
             for r in local:r['rect'][0]=width-r['rect'][0]-r['rect'][2]
+    # A room of the program this subdivision has no place for (the second stair of four
+    # storeys and more) is never dropped with a plan that says it is there.
+    if {z['id'] for z in zones}-{r['id'] for r in rooms}:return None
     # Orient the entire common/private circulation system before adding portals.
     for r in rooms:
         x,z,w,d=r['rect']

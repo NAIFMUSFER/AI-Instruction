@@ -175,7 +175,8 @@ def _floor(template, zones, rules, kind, front=None, building=None):
 
 
 def propose(brief, requirements, rules):
-    """Return a checked fallback building inside the envelope, or None."""
+    """Return a checked fallback building inside the envelope, or None (it lays one stair: four
+    storeys of flats and more need two)."""
     if re.search(r'منور|فناء|حوش|ماستر|حمام داخلي|جناح|دوبلكس|مفتوح|شمالي[ةه]?|جنوبي[ةه]?|master|ensuite|en-suite|courtyard|duplex',
                  brief, re.I):
         return None
@@ -215,7 +216,9 @@ def _laid(brief, requirements, rules, cp, front):
         if (kind == 'pilotis') != (not units) or (units and len(units) != 2):
             return None
         rooms = _floor(template, zones, rules, kind, front, b)
-        if rooms is None:
+        # A room of the program this subdivision has no place for (the second stair four storeys
+        # of flats and more need, acs_life_safety.second_stair_needed) is never left out unsaid.
+        if rooms is None or len(rooms) != len(zones):
             return None
         floors[template] = {'rooms': rooms}
     b['floors'] = floors

@@ -1114,7 +1114,7 @@ class GenerationPipeline(unittest.TestCase):
         result = self.run_pipeline(offset=(2.0, 3.0))
         self.assertFalse(any(c['stage'] == 'repair' for c in self.calls))
         self.assertEqual(P.envelope_findings(result['building'], self.rules), [])
-        self.assertTrue(any('إزاحةً واحدة' in a for a in result['building']['meta']['assumptions']))
+        self.assertTrue(any('نُقل المبنى كله 3.61 م ليقع داخل المساحة القابلة للبناء' in a for a in result['building']['meta']['assumptions']))
 
     def test_layout_outside_the_envelope_is_repaired_with_the_numbers(self):
         from acs_workspace_progress import planning_system

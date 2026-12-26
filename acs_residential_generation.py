@@ -3,9 +3,11 @@ import copy
 import json
 import math
 import re
-from acs_geometry_contract import core_room, lift_room, stair_room
+from acs_geometry_contract import lift_room, stair_room
 from acs_plan_review import PlanError, canonical, _structure, _geometry, _program
+from acs_core_align import CORE_AR, core_kind, same_place
 from acs_residential_access import min_area, min_width
+from acs_villa_program import BEDROOM_MAX_M2, MASTER_BEDROOM_MAX_M2
 import acs_api_errors as E
 from acs_workspace_progress import emit
 from acs_brief_frame import layout_header
@@ -111,11 +113,13 @@ entrance 1.5, laundry/dressing/pantry/store 1.2.
 
 # A villa or house (acs_plot_rules.dwelling): a livable Saudi family home, not
 # one rectangle per kind of room. The review checks the same rules
-# (acs_villa_program), so a plan that ignores them is not approvable.
+# (acs_villa_program), so a plan that ignores them is not approvable; the largest
+# sizes are its own numbers, as is what the layout repair measures.
+_BED_MAX, _MASTER_MAX = '%g' % BEDROOM_MAX_M2, '%g' % MASTER_BEDROOM_MAX_M2
 VILLA_ROOM_PROGRAM = '''
 للفيلا أو البيت (مسكن عائلي واحد): كل غرفة نوم غرفةٌ مستقلة role=bedroom باسم مفرد مرقّم
 (غرفة نوم ١، غرفة نوم ٢…) ومساحة نحو 12 إلى 20 م² ولا تقل عن 9 م² صافية، وغرفة النوم الرئيسية
-أكبر غرف النوم، حتى 30 م².
+أكبر غرف النوم، حتى ''' + _MASTER_MAX + ''' م² صافية، وأي غرفة نوم أخرى حتى ''' + _BED_MAX + ''' م² صافية.
 لا تجمع عدة غرف في مستطيل واحد، ولا تستخدم اسمًا جمعيًا أو اسم منطقة مثل «غرف النوم» أو
 «الحمامات» أو «دورات المياه» أو «منطقة النوم». لغرفة النوم الرئيسية حمام خاص role=bathroom
 يلاصقها ويُدخل إليه منها فقط. في كل دور فيه غرف نوم حمام واحد على الأقل، ويُدخل إليه من الممر
@@ -142,7 +146,8 @@ SINGLE_DWELLING_PLANNING = '''
 This building is ONE single-family dwelling (a villa or house), not an apartment
 building: give all its rooms one unit_id and plan no common corridor between
 apartments. Every bedroom is its own room (role bedroom, about 12-20 m2 and never
-under 9 m2 clear; the master bedroom is the largest bedroom, at most 30 m2) with a
+under 9 m2 clear, at most ''' + _BED_MAX + ''' m2; the master bedroom is the largest bedroom, at
+most ''' + _MASTER_MAX + ''' m2 clear) with a
 singular Arabic name. Never draw or name one
 rectangle for several rooms («غرف النوم», «الحمامات», «دورات المياه», a sleeping
 zone). The master bedroom has an en-suite bathroom (role bathroom) sharing its
@@ -290,21 +295,21 @@ def check_rooms(building):
                 raise PlanError('RESIDENTIAL_SHELL_ONLY', 'الشقة تحتاج غرفًا داخلية منفصلة.')
     if len(building.get('levels', [])) > 1:
         stacks=[]
-        has_elevator = any(lift_room(r) for f in floors.values() for r in f.get('rooms',[]))
+        has_elevator = any(core_kind(r) == 'lift' for f in floors.values() for r in f.get('rooms',[]))
         for level in building['levels']:
-            cores=[r for r in floors.get(level['template'],{}).get('rooms',[]) if stair_room(r)]
+            cores=[r for r in floors.get(level['template'],{}).get('rooms',[]) if core_kind(r) == 'stairs']
             if not cores:
                 raise PlanError('RESIDENTIAL_CORE_MISSING','أكمل الدرج في جميع الأدوار.')
-            elevators=[r for r in floors.get(level['template'],{}).get('rooms',[]) if lift_room(r)]
+            elevators=[r for r in floors.get(level['template'],{}).get('rooms',[]) if core_kind(r) == 'lift']
             if has_elevator and not elevators:
                 raise PlanError('RESIDENTIAL_CORE_MISSING','أكمل نواة المصعد في جميع الأدوار.')
             cores += elevators
             stacks.append({r.get('core_id') or r['id']:r['rect'] for r in cores})
-        if any(s != stacks[0] for s in stacks[1:]):
+        if any(s.keys() != stacks[0].keys() or not all(same_place(s[k], stacks[0][k]) for k in s) for s in stacks[1:]):
             raise PlanError('RESIDENTIAL_CORE_MISSING','يجب أن تتطابق مواضع الدرج بين الأدوار.')
         for floor in floors.values():
             for room in floor.get('rooms',[]):
-                if core_room(room):
+                if core_kind(room) in ('stairs', 'lift'):
                     room.setdefault('core_id',room['id'])
 
 _OVERLAP_EPS = 0.0001
@@ -326,7 +331,8 @@ Connect every ground-floor room to the entrance, and every upper-floor room to
 that floor's stairs, through the dwelling's own rooms and corridors.
 Correct every VILLA_* finding as well: split an aggregate room into separate
 bedrooms and bathrooms with singular names, keep each bedroom near 12-20 m2 and
-never under 9 m2 clear (the master the largest bedroom, at most 30 m2), give every storey with bedrooms a bathroom entered from
+never under 9 m2 clear (at most ''' + _BED_MAX + ''' m2; the master is the
+largest bedroom, at most ''' + _MASTER_MAX + ''' m2 clear), give every storey with bedrooms a bathroom entered from
 its corridor or hall, move a room touching the house only at a bathroom or WC
 onto a corridor, hall or living room, put a guest WC
 (role bathroom) on the ground storey beside the majlis or entrance, place a
@@ -356,16 +362,28 @@ def _numeric_rect(rect):
 
 
 def _storey_templates(building):
-    """Distinct templates from the ground storey up."""
+    """Distinct templates from the lowest storey up."""
     levels = [l for l in building.get('levels', []) if isinstance(l, dict)]
     levels.sort(key=lambda l: l['index'] if type(l.get('index')) is int else 0)
     return list(dict.fromkeys(l.get('template') for l in levels))
 
 
+def _ground_template(building):
+    """The layout of the storey entered from the street, never the basement under it
+    (acs_plot_rules._from_street), or None."""
+    from acs_plot_rules import _from_street
+    return next((l['template'] for l in _from_street(building)), None)
+
+
+def _core(room):
+    """Whether the room is a stair or a lift, by the one reader of what names a core."""
+    return core_kind(room) in ('stairs', 'lift')
+
+
 def _core_rooms(building, template):
     floor = building['floors'].get(template)
     rooms = floor.get('rooms') if isinstance(floor, dict) else None
-    return [r for r in rooms or [] if isinstance(r, dict) and core_room(r)]
+    return [r for r in rooms or [] if isinstance(r, dict) and _core(r)]
 
 
 def _core_report(building):
@@ -388,9 +406,10 @@ def _core_report(building):
             present.add(key)
             target = ground.get(key)
             if target is None:
-                same = [r for r in ground.values() if lift_room(r) == lift_room(room)]
+                same = [r for r in ground.values() if core_kind(r) == core_kind(room)]
                 target = same[0] if len(same) == 1 else None
-            if key not in ground or target is None or room.get('rect') != target.get('rect'):
+            if key not in ground or target is None or not _numeric_rect(room.get('rect')) or not (
+                    _numeric_rect(target.get('rect')) and same_place(room['rect'], target['rect'])):
                 report['misaligned'].append({
                     'template': template, 'room_id': room.get('id'), 'core_id': key,
                     'rect': room.get('rect'), 'copy_rect': target.get('rect') if target else None,
@@ -411,7 +430,7 @@ def _core_instruction(issues):
     if not core or not (core.get('misaligned') or core.get('missing')):
         return ''
     rects = [c['role'] + ' rect ' + json.dumps(c['rect']) for c in core.get('ground_cores', [])
-             if core_room(c) and _numeric_rect(c.get('rect'))]
+             if _core(c) and _numeric_rect(c.get('rect'))]
     if not rects:
         return ''
     return ('\nVERTICAL CORE MISALIGNED: the ground-floor core is ' + '; '.join(rects)
@@ -432,10 +451,65 @@ wall run of at least 1.4 m cannot have a window (the review blocks it). Move it 
 an exterior wall of its flat, swapping places with a bathroom, kitchen, store or
 corridor of the same flat; bathrooms and corridors may be interior.'''
 
+# What the review blocks and only the layout can still change (2026-12-25), by the review's own
+# codes: the openings stage moves no wall and adds no stair, so the paid plan came back refused.
+ROOM_MINIMUM_REPAIR = '''\nROOM_TOO_NARROW: that room is below the least clear size of its use (the review
+blocks it). Give it at least min_width_m on its short side and min_area_m2, both clear between
+the faces of its walls (its rect less the wall on each side), from a larger room or a corridor
+of the same flat; never take another room below its own least size.'''
+SECOND_STAIR_REPAIR = '\nEXIT_COUNT: '     # then acs_life_safety.SECOND_STAIR_PROMPT
+
 STACK_REPAIR = '''\nUNSUPPORTED_UPPER_ROOM: that upper room stands over a void of storey_below
 (the review blocks it as floating). Move or resize it over rooms of
 storey_below, or add a covered porch under it (role porch, walls "none",
 covered true) on storey_below and each open storey beneath. Keep its program size.'''
+
+
+def _stated_rooms(building, brief, requirements, floors):
+    """(template, room id) of the rooms whose size the customer stated, in his words or in the
+    confirmed program of a floor (``floors``): the size is his, so the review asks him about
+    one below its minimum and the repair never overrides it."""
+    import acs_self_heal as SH
+    out = SH._stated_rooms(building, requirements, brief)
+    if floors is not None:
+        import acs_floor_program as F
+        for level, plan in zip(F._model_levels(building), floors['levels']):
+            out |= {(level['template'], r.get('id')) for _, r in F.size_matches(plan, F._rooms(building, level['template']))}
+    return out
+
+
+def _below_minimum_findings(building, brief, requirements, floors=None):
+    """The rooms the review would block as below the least size of their use
+    (acs_residential_access.room_quality, ROOM_TOO_NARROW), found while a wall can still
+    move. Measured on any numeric layout, so a free fix sees whether it adds one."""
+    from acs_residential_access import HABITABLE_WIDTH, below_minimum, minimum_of, residential
+    if not residential(building):
+        return []
+    out, walls = [], {}
+    for template in _storey_templates(building):
+        for room in building['floors'][template].get('rooms') or []:
+            if not (isinstance(room, dict) and _numeric_rect(room.get('rect'))
+                    and str(room.get('role') or '').lower() in HABITABLE_WIDTH):
+                continue
+            row = minimum_of(room)
+            short = below_minimum(building, room, row, _walls_by_template=walls) if row else None
+            if short:
+                out.append({'code': 'ROOM_TOO_NARROW', 'room_ref': [template, room.get('id')],
+                            'min_width_m': row.get('min_width_m'), 'min_area_m2': row.get('min_area_m2'),
+                            'measured': [round(short[2], 2), round(short[3], 2)]})
+    if out:
+        stated = _stated_rooms(building, brief, requirements, floors)
+        out = [i for i in out if tuple(i['room_ref']) not in stated]
+    return out[:32]
+
+
+def _second_stair_findings(building):
+    """The storeys of flats the review would block for want of a second stair
+    (acs_life_safety.check, EXIT_COUNT): the planner is asked for it once, and a plan it
+    left out of was found only by the review, after every call was paid for."""
+    import acs_life_safety as LS
+    levels = [index for index, (_, need) in LS.short_of_stairs(building, True).items() if need > 1]
+    return [{'code': 'EXIT_COUNT', 'levels': levels, 'needed': 2}] if levels else []
 
 
 def _unsupported_findings(building):
@@ -578,10 +652,10 @@ PORCH_MIN_M2 = 1.5
 def _support_porches(building, unsupported):
     """A copy with covered porches under first-storey rooms over open ground, or None.
 
-    Only the lowest occupied storey gets porches, and only when its template is
+    Only the storey entered from the street gets porches, and only when its template is
     used by that storey alone (a shared template would repeat them upstairs)."""
-    from acs_plot_rules import _occupied
-    levels = _occupied(building)
+    from acs_plot_rules import _from_street
+    levels = _from_street(building)
     if len(levels) < 2:
         return None
     ground = levels[0]['template']
@@ -694,9 +768,9 @@ def _stacked_supports(building, unsupported):
     Each storey that gets a room must use its template alone (a shared
     template would repeat it). The N-1 support is kept only beside a room of
     N-1 it can be entered from; the storeys below are filled where open."""
-    from acs_plot_rules import _occupied
+    from acs_plot_rules import _from_street
     from acs_residential_access import wall_less
-    levels = _occupied(building)
+    levels = _from_street(building)
     if len(levels) < 3:
         return []
     position = {l['template']: n for n, l in enumerate(levels)}
@@ -764,9 +838,9 @@ def _stacked_supports(building, unsupported):
 def _with_supports(building, chains):
     """A copy of ``building`` with the chains' rooms added and disclosed in Arabic."""
     from acs_floor_program import floor_name
-    from acs_plot_rules import _occupied
+    from acs_plot_rules import _from_street
     value = json.loads(canonical(building))
-    position = {l['template']: n for n, l in enumerate(_occupied(value))}
+    position = {l['template']: n for n, l in enumerate(_from_street(value))}
     count = {}
     for chain in chains:
         for template, room in chain:
@@ -832,7 +906,7 @@ def _trim_overlaps(building, pairs, *, fixed=()):
             return None
         options = []
         for room, other in ((a, b), (b, a)):
-            if core_room(room) or room.get('core_id') or (level, room.get('id')) in fixed:
+            if _core(room) or room.get('core_id') or (level, room.get('id')) in fixed:
                 continue
             if _too_small_without(value, room, axis, depth):
                 continue
@@ -967,7 +1041,7 @@ def _common_on_core(building, pairs):
         a, b = rooms.get(a_id), rooms.get(b_id)
         if a is None or b is None:
             continue
-        is_core = lambda r: core_room(r) or bool(r.get('core_id'))
+        is_core = lambda r: _core(r) or bool(r.get('core_id'))
         for room, core in ((a, b), (b, a)):
             if is_core(room) or not is_core(core) or room.get('unit_id') or room.get('role') not in COMMON_ROLES:
                 continue
@@ -993,7 +1067,7 @@ def _common_rects(building, template, room_id):
         return []
     here = [r for r in (floors.get(template) or {}).get('rooms') or []
             if isinstance(r, dict) and _numeric_rect(r.get('rect')) and r.get('id') != room_id]
-    stairs = [r['rect'] for r in here if stair_room(r)]
+    stairs = [r['rect'] for r in here if core_kind(r) == 'stairs']
     def touches(a, b):
         ax, az, aw, ad = a; bx, bz, bw, bd = b
         along_x = min(ax + aw, bx + bw) - max(ax, bx)
@@ -1061,9 +1135,9 @@ def _snap_stairs(building):
     templates = _storey_templates(building)
     if len(templates) < 2:
         return None, 'not applied: one storey template'
-    if any(lift_room(r) for t in templates for r in _core_rooms(building, t)):
+    if any(core_kind(r) == 'lift' for t in templates for r in _core_rooms(building, t)):
         return None, 'not applied: an elevator core is present'
-    stairs = [[r for r in _core_rooms(building, t) if stair_room(r)] for t in templates]
+    stairs = [[r for r in _core_rooms(building, t) if core_kind(r) == 'stairs'] for t in templates]
     if any(len(rooms) != 1 for rooms in stairs):
         return None, 'not applied: every storey needs exactly one stairs room'
     stairs = [rooms[0] for rooms in stairs]
@@ -1095,9 +1169,10 @@ def _snap_stairs(building):
         return None, 'not applied: the stairs rectangles already match'
     meta = candidate.setdefault('meta', {})
     if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
-        meta['assumptions'].append('نُقل درج الأدوار العليا إلى مستطيل درج الدور الأرضي '
-                                   + json.dumps(target) + ' لمحاذاة النواة رأسيًا دون تداخل؛ '
-                                   'تعديل حتمي يحتاج مراجعة معمارية.')
+        from acs_plan_voids import _floors
+        meta['assumptions'].append('نُقل الدرج في ' + _floors(candidate, moved) + ' ليقف فوق درج '
+                                   + _floors(candidate, templates[:1]) + '،'
+                                   ' ومقاسه كما هو. راجعه مع المعماري.')
     return candidate, moved
 
 
@@ -1114,12 +1189,12 @@ def _core_gap_moves(building, template, rid, most=CORE_GAP_MAX_M):
     rooms = [r for r in ((building.get('floors') or {}).get(template) or {}).get('rooms') or []
              if isinstance(r, dict)]
     room = next((r for r in rooms if r.get('id') == rid and _numeric_rect(r.get('rect'))), None)
-    if room is None or not core_room(room):
+    if room is None or not _core(room):
         return []
     x, z, w, d = room['rect']
     out = []
     for other in rooms:
-        if other is room or core_room(other) or not _numeric_rect(other.get('rect')):
+        if other is room or _core(other) or not _numeric_rect(other.get('rect')):
             continue
         ox, oz, ow, od = other['rect']
         run_x = min(x + w, ox + ow) - max(x, ox)
@@ -1399,6 +1474,7 @@ def _corridor_reaches(building, template, rid):
 # were, so a confirmed count of these it misses can never be put right by one (FB-41).
 DETERMINISTIC_METRICS = frozenset({'level_count', 'site_width_m', 'site_depth_m'})
 UNMET_MAX = 40
+_FINDING_ROOM = re.compile(r'\s*\[([^\]/]+)/([^\]/]+)\]')     # how the plan checks name the room they speak of
 
 
 def unmet_findings(issues, requirements):
@@ -1411,7 +1487,8 @@ def unmet_findings(issues, requirements):
         if not isinstance(issue, dict) or not isinstance(issue.get('code'), str):
             continue
         item = {'code': issue['code'][:80]}
-        ref = issue.get('room_ref')
+        named = _FINDING_ROOM.match(str(issue.get('message') or ''))
+        ref = issue.get('room_ref') or (list(named.groups()) if named else None)
         if isinstance(ref, list) and len(ref) == 2 and all(isinstance(v, str) for v in ref):
             item['room_ref'] = [ref[0][:120], ref[1][:120]]
         rid = issue.get('requirement_id')
@@ -1463,8 +1540,10 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
     ride along on the repair call, or buy one call of their own when the
     budget also covers the openings stage, but never a second one and never a
     failed job. A layout without hard findings is kept even when they remain,
-    so the review states them instead. A stair reached only through the lift
-    (acs_residential_access, via_lift) is soft as well: the review blocks it.
+    so the review states them instead. What the review blocks and only the layout can
+    change is soft as well: a stair reached only through the lift (acs_residential_access,
+    via_lift), a room below the least size of its use (_below_minimum_findings), the
+    second stair of four storeys of flats (_second_stair_findings).
 
     ``program`` is a validated confirmed brief program (acs_brief_reader) or
     None. Its per-floor rows (room_count_by_level) are hard like any confirmed
@@ -1552,6 +1631,10 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         # stage cannot move rooms, so it rides on the repair. Measured on any
         # numeric layout, so a free fix sees whether it adds one.
         soft += _unsupported_findings(value)
+        # Blocking in the review too, and nothing after the layout can clear them.
+        soft += _below_minimum_findings(value, brief, requirements, floors)
+        if not single:
+            soft += _second_stair_findings(value)
         if geometry_ok:
             # The entrance door needs an exterior wall (live job 43d8751b): soft, like the above.
             soft += _entrance_wall_findings(value, kind)
@@ -1741,7 +1824,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         fewer hard findings remain, nothing is added and the plot's coverage holds."""
         cut = [i['room_ref'] for i in found[0] if i.get('code') == 'RESIDENTIAL_ACCESS_DISCONNECTED'
                and isinstance(i.get('room_ref'), list) and len(i['room_ref']) == 2]
-        notes = []
+        notes, kinds = [], set()
         for template, rid in cut:
             if not any(i.get('room_ref') == [template, rid] for i in found[0]):
                 continue
@@ -1758,6 +1841,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
                     continue
                 room = next(r for r in candidate['floors'][template]['rooms']
                             if isinstance(r, dict) and r.get('id') == rid)
+                kinds.add(CORE_AR[core_kind(room)])
                 notes.append('«%s» %s %.2f م حتى «%s»%s' % (
                     str(room.get('name') or rid)[:40], 'زُحزح' if kind == 'shift' else 'مُدّ', gap,
                     str(other.get('name') or other.get('id'))[:40],
@@ -1767,8 +1851,8 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         if notes:
             meta = value.setdefault('meta', {})
             meta.setdefault('assumptions', []).append(
-                'أُغلقت فجوة صغيرة بين النواة وبسطتها دون طلب إضافي: ' + '، و'.join(notes)
-                + '، بالمقدار نفسه في كل الأدوار لتبقى النواة على محور واحد؛ راجع موضعها ومقاسها.')
+                'أُغلقت فجوة صغيرة بين ' + ' و'.join(sorted(kinds)) + ' وما يوصل إليه دون طلب إضافي: ' + '، و'.join(notes)
+                + '، بالمقدار نفسه في كل الأدوار ليبقى بعضها فوق بعض؛ راجع الموضع والمقاس.')
         return value, found
     def floating_of(found):
         return [i for i in found[1] if i.get('code') == 'UNSUPPORTED_UPPER_ROOM']
@@ -1983,6 +2067,11 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             system += STATED_SIZE_REPAIR
         if any(i.get('code') == 'LAYOUT_ROOM_NO_EXTERIOR_WALL' for i in soft):
             system += WINDOW_WALL_REPAIR
+        if any(i.get('code') == 'ROOM_TOO_NARROW' for i in soft):
+            system += ROOM_MINIMUM_REPAIR
+        if any(i.get('code') == 'EXIT_COUNT' for i in soft):
+            from acs_life_safety import SECOND_STAIR_PROMPT
+            system += SECOND_STAIR_REPAIR + SECOND_STAIR_PROMPT
         try:
             response=U.extract_json(U.call_llm(canonical(context),btype='residential',user_msg='',
                              system_override=system,max_tokens=REPAIR_MAX_TOKENS,stage='repair'))
@@ -2169,13 +2258,12 @@ def _exterior_runs(room, rooms, side):
 
 def _entrance_rooms(building, dwelling):
     """(ground template, its rooms, the rooms the building is entered through): the common
-    entrance or lobby of the lowest occupied storey, as the access check reads them."""
+    entrance or lobby of the storey entered from the street, as the access check reads them."""
     import acs_plot_rules as P
     from acs_residential_access import SINGLE_DWELLING, scoped
-    levels = P._occupied(building)
-    if not levels or not scoped(building):
+    ground = _ground_template(building)
+    if ground is None or not scoped(building):
         return None, [], []
-    ground = levels[0]['template']
     rooms = [r for r in P._rooms(building, ground) if isinstance(r.get('id'), str)]
     single = dwelling == SINGLE_DWELLING
     declared = sorted((r for r in rooms if (single or not r.get('unit_id')) and r.get('role') in ('entrance', 'lobby')),
@@ -2354,8 +2442,7 @@ The elevator's door opens onto the lobby or common corridor, never into the stai
 def _lift_and_stair(building):
     """True when one storey of the plan holds a lift room and a stair room."""
     for floor in (building.get('floors') or {}).values():
-        rooms = [r for r in (floor or {}).get('rooms') or [] if isinstance(r, dict)]
-        if any(map(lift_room, rooms)) and any(map(stair_room, rooms)):
+        if {'lift', 'stairs'} <= {core_kind(r) for r in (floor or {}).get('rooms') or []}:
             return True
     return False
 
@@ -2523,10 +2610,9 @@ def _guest_doors(building, brief, plot, dwelling):
         rules = {'zoning_requested': P.zoning_requested(brief), 'dwelling': P.VILLA}
     else:
         return False
-    levels = P._occupied(building)
-    if not levels:
+    ground = _ground_template(building)
+    if ground is None:
         return False
-    ground = levels[0]['template']
     def zoning():
         hard, soft = [], []
         P._zoning(building, rules, hard, soft)
@@ -2916,7 +3002,7 @@ def _reach_doors(building, plot, dwelling):
     if not scoped(building):
         return False
     single = (dwelling or dwelling_kind(building)) == SINGLE_DWELLING
-    ground = _storey_templates(building)[0] if single and building.get('levels') else None
+    ground = _ground_template(building) if single else None
 
     def others():
         # A room reached at last may stand behind a bathroom, the kitchen or a bedroom of its
@@ -3138,8 +3224,8 @@ def _stair_landing_moves(building, plot, dwelling, locked=(), accept=None):
     plan of test_floor_program had its upper storeys' stair door 0.85-1.75 m along
     the stair's 4.8 m side, 0.38 m past the top riser of the flight going down
     (1.37 m), while the same shared wall had room nearer the landing. Both halves
-    of the doorway (the stair's door and the matching door of the room across)
-    move together, in 5 cm steps, to the nearest position clear of the finding and
+    of the doorway (the stair's door and the matching door of the room across, where
+    that is not an open floor) move together, in 5 cm steps, to the nearest position clear of the finding and
     of the walls' other openings. A move is kept only if no other access, opening,
     zoning or stair finding is new, and ``accept()`` (when given) agrees; a stair
     room or a room across in ``locked`` ((template, id) pairs) is never touched.
@@ -3205,6 +3291,8 @@ def _stair_landing_moves(building, plot, dwelling, locked=(), accept=None):
                 mate = next((d for d in other.get('doors') or [] if isinstance(d, dict)
                              and d.get('edge') == OPPOSITE[side] and isinstance(d.get('offset'), (int, float))
                              and abs(lo2 + d['offset'] - centre) <= EPS + 1e-3), None)
+                if mate is None and other.get('walls') == 'none' and low - EPS <= centre <= high + EPS:
+                    mate = {'offset': centre - lo2}          # an open floor has no wall to carry its half
                 if mate is None:
                     continue
                 taken = (_door_spans(stair, side, skip=door, kinds=('doors', 'windows'))
@@ -3574,11 +3662,66 @@ def _shift_openings(room, edges, by, length):
     return True
 
 
-def _move_wall(near, far, side, delta):
+def _span_of(item, axis):
+    """(from, to) of a placed item along ``axis`` ('x' or 'z') of its room; one point for a
+    light or a socket. Furniture and objects stand on their centre, a row of them on the
+    centre of its first."""
+    at, w, d = item[axis], item.get('w'), item.get('d')
+    if not all(type(v) in (int, float) and v > 0 for v in (w, d)):
+        return at, at
+    turn = item.get('rot') if type(item.get('rot')) in (int, float) else 0
+    cos, sin = abs(math.cos(math.radians(turn))), abs(math.sin(math.radians(turn)))
+    half = (cos * w + sin * d) / 2 if axis == 'x' else (sin * w + cos * d) / 2
+    row = (item['count'] - 1) * item['pitch'] if type(item.get('count')) is int and item['count'] > 1 \
+        and type(item.get('pitch')) in (int, float) and (item.get('dir') or 'x') == axis else 0
+    return at - half, at + half + row
+
+
+def _keep_pieces(room, was, side, half):
+    """What stands in ``room`` stays where it is on the plan when the room's wall on ``side``
+    moved (``was``: its rectangle before); a piece the wall would stand on goes in with it, as
+    far from its middle as it was, ``half`` a wall at most, and a socket on the wall goes with
+    it both ways. False when a piece has nowhere to go: it would reach the wall across, or
+    stand on another it did not stand on."""
+    from acs_plan_voids import LAID_OUT, PLACED
+    if any(room.get(key) for key in LAID_OUT):
+        return False                    # racks and docks are laid out from the room's own box
+    axis, k = ('x', 0) if side in ('W', 'E') else ('z', 1)
+    items = [(key, item) for key in PLACED for item in room.get(key) or []]
+    if not all(isinstance(i, dict) and type(i.get(axis)) in (int, float) for _, i in items):
+        return False
+    before = {id(i): {a: _span_of(i, a) for a in ('x', 'z') if type(i.get(a)) in (int, float)} for _, i in items}
+    shift, length, long = float(was[k]) - float(room['rect'][k]), float(room['rect'][2 + k]), float(was[2 + k])
+    low, moved = side in ('W', 'N'), []
+    for key, item in items:
+        lo, hi = before[id(item)][axis]
+        left = lo if low else long - hi                                 # from the wall's middle, before
+        now = lo + shift if low else length - hi - shift                # and after
+        into = min(left, half) - now if now < min(left, half) or key == 'points' and left <= half else 0.0
+        item[axis] = round(item[axis] + shift + (into if low else -into), 6)
+        if abs(into) > 1e-6 and key != 'points':
+            moved.append(item)
+            far = (long - hi) if low else lo
+            left = length - _span_of(item, axis)[1] if low else _span_of(item, axis)[0]
+            if left < min(far, half) - 1e-6:
+                return False
+        elif not -1e-6 <= item[axis] <= length + 1e-6:
+            return False
+
+    def over(a, b):
+        return all(p in a and p in b and min(a[p][1], b[p][1]) - max(a[p][0], b[p][0]) > 0.01 for p in ('x', 'z'))
+    solid = [i for key, i in items if key != 'points']
+    after = {id(i): {a: _span_of(i, a) for a in ('x', 'z') if type(i.get(a)) in (int, float)} for i in solid}
+    return not any(a is not b and over(after[id(a)], after[id(b)]) and not over(before[id(a)], before[id(b)])
+                   for a in moved for b in solid)
+
+
+def _move_wall(near, far, side, delta, half=0.1):
     """Move the wall on ``side`` of the near rooms by ``delta`` toward the far rooms:
     the near rooms grow, the far ones shrink, every opening stays where it is in the
-    plan. Mutates the rooms; False when an opening would leave its wall or a far room
-    would vanish."""
+    plan, and so does what stands in the rooms, except what the wall would stand on
+    (_keep_pieces). Mutates the rooms; False when an opening would leave its wall, a
+    piece has nowhere to go or a far room would vanish."""
     vertical = side in ('W', 'E')
     along = ('N', 'S') if vertical else ('W', 'E')
     for room, grow in [(r, True) for r in near] + [(r, False) for r in far]:
@@ -3589,12 +3732,16 @@ def _move_wall(near, far, side, delta):
         # The edge that moves is this room's origin when the room grows toward W/N or
         # shrinks from its W/N wall (the far rooms of an E/S move).
         moves_origin = side in ('W', 'N') if grow else side in ('E', 'S')
+        was = list(room['rect'])
         shift = (-delta if grow else delta) if moves_origin else 0.0
         if vertical:
             room['rect'] = [round(x + shift, 3), z, round(size, 3), d]
         else:
             room['rect'] = [x, round(z + shift, 3), w, round(size, 3)]
         if not _shift_openings(room, along, -shift, size):
+            return False
+        own = side if grow else {'W': 'E', 'E': 'W', 'N': 'S', 'S': 'N'}[side]
+        if not _keep_pieces(room, was, own, half):
             return False
     return True
 
@@ -3645,7 +3792,8 @@ def widen_stair_rooms(model, requirements=None, brief='', *, locked=(), disclose
     if base is None:
         return model, []
     locked = {tuple(ref) for ref in locked or () if isinstance(ref, (list, tuple)) and len(ref) == 2}
-    current, notes = model, []
+    from acs_plot_rules import wall_half
+    current, notes, half = model, [], wall_half(model)
     for finding in short:
         template, rid = finding['room_ref']
         rooms = ((current['floors'].get(template) or {}).get('rooms') or [])
@@ -3688,7 +3836,7 @@ def widen_stair_rooms(model, requirements=None, brief='', *, locked=(), disclose
                             continue        # a roof deck over the top storey follows the review, not the move
                         ok = False
                         break
-                    if not _move_wall(groups[0], groups[1], side, gap):
+                    if not _move_wall(groups[0], groups[1], side, gap, half):
                         ok = False
                         break
                     if not roof:
@@ -3739,10 +3887,9 @@ def _support_doors(building, plot, dwelling):
     Mutates ``building`` like the openings stage; True when a door was added."""
     import acs_plot_rules as P
     from acs_residential_access import PORCH_ROLES, issues, detail_issues, wall_less
-    levels = P._occupied(building)
-    if len(levels) < 2:
+    if len(P._occupied(building)) < 2:
         return False
-    ground = levels[0]['template']
+    ground = _ground_template(building)
     def cut_off():
         return {tuple(i['room_ref']) for i in issues(building, doors=True, dwelling=dwelling)
                 if i.get('room_ref') and i['room_ref'][0] != ground}
@@ -3953,8 +4100,7 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     if _fit_generated_windows(building, plot, brief):
         checkpoint()
     if dwelling == SINGLE_DWELLING:
-        ground = next(iter(_storey_templates(building)), None)
-        rooms = building['floors'].get(ground, {}).get('rooms', [])
+        rooms = building['floors'].get(_ground_template(building), {}).get('rooms', [])
         if rooms and not any(r.get('role') in ('entrance', 'lobby') for r in rooms):
             notes = building.setdefault('meta', {}).setdefault('assumptions', [])
             note = 'أضف بهو مدخل للعائلة على واجهة خارجية واربطه بممر غرف النوم. باب المجلس الخارجي وحده لا يكفي للوصول إلى الغرف.'

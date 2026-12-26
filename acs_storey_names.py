@@ -98,6 +98,7 @@ def storey_name(level, levels=()):
 BELOW_GRADE_M = -1.0        # a storey whose floor is this far below the ground is a basement
 BASEMENT_WORDS = re.compile(r'قبو|سرداب|بدروم|بدرون|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض')
 _GROUND_WORDS = re.compile(r'(?:^|[\s_(-])(?:ال)?ارضي|ground')
+_OVER = re.compile(r'(?:^|[\s_(-])(?:فوق|اعلي|مع|over|above|with)\b')          # «الدور الأول فوق القبو» is no basement
 _LETTERS = {ord(a): b for a, b in (('أ', 'ا'), ('إ', 'ا'), ('آ', 'ا'), ('ٱ', 'ا'), ('ة', 'ه'), ('ى', 'ي'))}
 
 
@@ -116,7 +117,7 @@ def _basement(level):
         text = re.sub('[\u064b-\u0652\u0670\u0640]', '', str(level.get(key) or '')).lower().translate(_LETTERS)
         below, ground = BASEMENT_WORDS.search(text), _GROUND_WORDS.search(text)
         if below or ground:
-            return bool(below) and not (ground and ground.start() < below.start())
+            return bool(below) and not (ground and ground.start() < below.start()) and not _OVER.search(text[:below.start()])
         if key == 'id' and re.match(r'\s*b\d', text):          # B1, B2
             return True
     return False
@@ -129,35 +130,71 @@ def below_grade(level):
     return _basement(level) or (height is not None and height <= BELOW_GRADE_M)
 
 
+def under_street(levels):
+    """The places in ``levels`` of the storeys under the one entered from the street: the basements,
+    and one that is low by its stated height alone only where another stands at the street (a house
+    on a slope): a floor a metre under the yard with nothing beside it is entered by steps. None
+    where every storey is below: the lowest is then the one entered."""
+    rows = [(at, l) for at, l in enumerate(levels or []) if isinstance(l, dict) and l.get('kind') != 'roof']
+    under = {at for at, l in rows if _basement(l)}
+    if any(_elevation(l) is not None and abs(_elevation(l)) < -BELOW_GRADE_M for at, l in rows if at not in under):
+        under |= {at for at, l in rows if below_grade(l)}
+    return under if len(under) < len(rows) else set()
+
+
 def street_index(levels):
-    """The index of the storey a person walks into from the street: the lowest one that is not a
-    basement, whatever the plan numbers it; the lowest of all when every storey is below. A storey
-    that is low by its stated height alone is under the street only where another one stands at it
-    (a house on a slope): a floor a metre under the yard with nothing beside it is entered by steps.
+    """The index of the storey a person walks into from the street: the lowest one that is not
+    under it (under_street), whatever the plan numbers it.
     Live 2026-12-23: a villa's basement (index -1) was read as its ground floor, so the
     guest WC upstairs was reported missing and no room was walked to at all."""
     found = [l for l in levels if isinstance(l, dict) and type(l.get('index', 0)) is int]
-    stands = [l for l in found if not _basement(l)]
-    if any(abs(_elevation(l) if _elevation(l) is not None else 9.0) < -BELOW_GRADE_M for l in stands):
-        stands = [l for l in stands if not below_grade(l)]
-    return min((l.get('index', 0) for l in stands or found), default=0)
+    under = under_street(found)
+    return min((l.get('index', 0) for at, l in enumerate(found) if at not in under), default=0)
 
 
-def number_from_street(building):
-    """Number a new plan's storeys from the one entered from the street: that is 0, a basement
-    under it -1. Said to the designers too; done here for one that counts from its basement up.
-    True when it changed them. A plan with nothing under its street storey keeps its numbers."""
+# What a part of a plan calls the storey it stands on or leads to (a stair drawn as an object, acs_stairs).
+_STOREY_KEYS = ('level_index', 'source_level_index', 'target_level_index')
+
+
+def _move_references(part, by):
+    """Every number of a storey written inside ``part`` moves with the storeys."""
+    if isinstance(part, dict):
+        for key in _STOREY_KEYS:
+            if type(part.get(key)) is int:
+                part[key] -= by
+    if isinstance(part, (dict, list)):
+        for item in part.values() if isinstance(part, dict) else part:
+            _move_references(item, by)
+
+
+def number_from_street(building, saved=None):
+    """Number a plan's storeys from the one entered from the street: that is 0, a basement under
+    it -1, the next one down -2, and the street's floor is height 0. Said to the designers too;
+    done here for one that counts from its basement up. ``saved``: the levels of the plan an edit
+    started from, whose street storey keeps the number it has. True when it changed them. A plan
+    with nothing under its street storey keeps its numbers."""
     levels = building.get('levels') if isinstance(building, dict) else None
     levels = [l for l in levels if isinstance(l, dict)] if isinstance(levels, list) else []
     if not levels or any(type(l.get('index')) is not int for l in levels):
         return False
     storeys = [l for l in levels if l.get('kind') != 'roof']
     street = street_index(storeys)
-    if street <= 0 or all(l['index'] >= street for l in storeys):
+    under = [l for l in storeys if l['index'] < street]
+    by = max(0, street - (street_index(saved) if saved else 0))
+    if not under or saved and not by:
         return False
-    for level in levels:
-        level['index'] -= street
-    return True
+    if by:
+        for level in levels:
+            level['index'] -= by
+        _move_references(building.get('floors'), by)
+    # A basement whose floor stands at the street or over it is measured from its own floor.
+    base = next((_elevation(l) for l in storeys if l['index'] == street - by), None)
+    lifted = (base or 0) > 0 and any((_elevation(l) if _elevation(l) is not None else -1) >= 0 for l in under)
+    if lifted:
+        for level in levels:
+            if _elevation(level) is not None:
+                level['elevation'] = round(level['elevation'] - base, 4)
+    return bool(by) or lifted
 
 
 def floors_text(indices, model=None):

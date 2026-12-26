@@ -1735,12 +1735,10 @@ def validate(building, inherited_opening_ids=None):
     for tmpl, fdef in building["floors"].items():
         for r in fdef.get("rooms", []):
             assert "rect" in r and len(r["rect"]) == 4, "غرفة بلا rect صحيح: %s" % r.get("id")
-    lv, lv_issues = PC.normalise_levels(building.get("levels"), building.get("floors"))
+    # A new plan is numbered from the street; an edit keeps its saved plan's numbers (edited).
+    lv, lv_issues = PC.normalise_levels(building.get("levels"), building.get("floors"), recount=inherited_opening_ids is None)
     if lv:
         building["levels"] = lv
-    if inherited_opening_ids is None:       # a new plan, not an edit of a saved one
-        from acs_storey_names import number_from_street
-        number_from_street(building)
     if lv_issues:
         diag = building.setdefault("meta", {}).setdefault("acs_stage_diagnostics", [])
         for i in lv_issues:
@@ -1898,6 +1896,9 @@ def edited(building, inherited, shown, raw):
         rekey_new_openings(building, raw, inherited)
     except (AttributeError, TypeError, KeyError):
         pass                    # a malformed reply fails in validate() below, as before
+    # A storey added or removed: the storeys are counted again here, once, so a basement stays
+    # under the ground and no storey floats above a gap.
+    raw = CHANGES.restack(building, raw)
     reply_levels = json.loads(json.dumps(raw.get("levels")))
     # validate() rejects missing identities and any repeat the source lacked.
     try:

@@ -858,7 +858,7 @@ def layout_findings(building, requirements, brief=None):
     out = []
     for t in templates:
         for room in rooms[t]:
-            area = round(_area(room), 2)
+            area = round(_clear_area(building, room), 2)     # the size the review reads
             if aggregate(room):
                 out.append({'code': 'VILLA_AGGREGATE_ROOM', 'room_ref': [t, room.get('id')], 'area_m2': area,
                             'fix': 'split into separate rooms: one bedroom or one bathroom each, singular names'})

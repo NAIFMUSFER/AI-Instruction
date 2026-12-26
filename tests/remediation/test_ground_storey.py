@@ -253,6 +253,19 @@ class CountedFromTheBasement(unittest.TestCase):
             level['index'] += 1                                 # a plan that counts its ground floor as one
         self.assertEqual(as_drawn(D.normalise_building(copy.deepcopy(above))), as_drawn(above))
 
+    def test_what_stands_under_the_street_is_read_once(self):
+        """The numbering, the review and a written edit ask one reader (acs_storey_names.under_street)."""
+        named = lambda *names: [{'index': i, 'name': name} for i, name in enumerate(names)]
+        for levels, under in ((named('القبو', 'الدور الأرضي', 'الدور الأول'), {0}),
+                              (named('القبو تحت الدور الأرضي', 'الدور الأرضي فوق القبو'), {0}),
+                              (named('الدور الأرضي مع القبو', 'الدور الأول'), set()),
+                              (named('القبو', 'القبو الثاني'), set()),
+                              ([{'index': 0, 'name': 'أ', 'elevation': -3.2}, {'index': 1, 'name': 'ب', 'elevation': 0.0}], {0}),
+                              ([{'index': 0, 'name': 'أ', 'elevation': -1.2}, {'index': 1, 'name': 'ب', 'elevation': 2.0}], set())):
+            with self.subTest(names=[l['name'] for l in levels]):
+                self.assertEqual(N.under_street(levels), under)
+                self.assertEqual(N.street_index(levels), len(under))
+
     def test_an_edit_keeps_the_numbers_of_the_saved_plan(self):
         model = counted_up(cellar(house()))
         self.assertEqual([l['index'] for l in U.validate(model, inherited_opening_ids={})['levels']], [0, 1, 2])

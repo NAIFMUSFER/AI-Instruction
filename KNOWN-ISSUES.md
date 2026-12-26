@@ -2091,12 +2091,26 @@ behind and below it, so an undrawn aisle on the ground storey does not set it of
 - Stairs or lifts of one kind within 0.10 m of each other on two storeys are one, whatever
   hidden ids are written. Mostly over each other but further off, they are told as off
   their place.
-- A new plan counted from its basement is numbered again from the street; the heights it
-  states are kept as written. A saved plan keeps its numbers.
+- A new plan counted from its basement is numbered again from the street, and heights
+  counted from the basement's floor are measured again from the street's. A saved plan
+  keeps its numbers. A plan whose storeys carry no number is refused, not numbered.
 - A version approved before these rules stays approved. A new edit of a plan with an upper
   door onto a fall, or with no way in, is refused until it is corrected or repaired free.
 - The floor area for one person in a production hall (9.3 m²) and the depth behind a
   dock (16 m) are working figures, to be confirmed by a licensed engineer.
+
+*What the quick generator does not do yet* (26 December 2026):
+
+- A long walled store with one door (94 m) is refused for the walk to an exit; the truck
+  door asked for on a side with little land gets no note about the depth in front of it.
+- A small building order on a 50 × 30 m plot of two storeys can still end with rooms the
+  planner could not place, and says so. The layout made storey by storey refuses many
+  programs that also ask for parking under the building.
+- The free layout of flats is blocked by the review on some narrow plots (11 of 240 orders
+  when last measured) and is then not offered; it takes 0.13 s as a rule and about 5 s at worst.
+- On a 15 m plot some of its rooms come out at 2.76 m, and the living-room advice is told twice.
+- A written edit that must move a locked door or window fails, and a storey is renamed after
+  an edit only when it was called exactly «الدور الثاني».
 
 *Unsupported room* assumed each template is a complete floor plate. Many models
 represent a partial lower storey — the hotel fixture has a 60 m² ground under a

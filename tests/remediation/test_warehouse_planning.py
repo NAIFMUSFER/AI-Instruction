@@ -22,10 +22,11 @@ import acs_plan_chunks as PC
 import acs_understand as U
 import acs_workspace_service as S
 import warehouse_planning as WP
+from acs_brief_check import setbacks as measured_setbacks, stated_setbacks
 from acs_plan_overlap_repair import POSITION_REPAIR_SYSTEM, repair_overlap
 from acs_plan_review import PlanWorkspace, _geometry
 from acs_plan_scorecard import measure_plan
-from acs_warehouse_generation import PLANNING_SYSTEM
+from acs_warehouse_generation import PLANNING_SYSTEM, STAIR_ENTRY_TEXT
 from test_audit_backend_provider import provider
 
 BRIEF = ('مستودع توزيع في الرياض على أرض 80×120 م، الارتفاع الصافي 11 م. الاستلام من الجهة الشمالية '
@@ -88,6 +89,21 @@ class DockLayout(unittest.TestCase):
         self.assertEqual(measure_plan(out)['metrics']['dock_count'], 10)  # a minimum never trims
         out, _ = WP.layout_docks(model(), [], intents)
         self.assertEqual(measure_plan(out)['metrics']['dock_count'], 10)  # no requirement: as planned
+
+    def test_a_long_wall_takes_more_than_twenty_four_doors_in_one_even_row(self):
+        """24 is what one group holds, not what a wall holds: 40 doors were cut to 24."""
+        plan = {'meta': {'type': 'warehouse'}, 'site': {'w': 170.0, 'd': 110.0}, 'wall_t': 0.3, 'wall_h': 9.0,
+                'levels': [{'id': 'L0', 'index': 0, 'template': 'g'}],
+                'floors': {'g': {'rooms': [{'id': 'rec', 'role': 'receiving', 'rect': [5, 40, 160, 18], 'walls': 'none'},
+                                           {'id': 'sto', 'role': 'storage', 'rect': [5, 58, 160, 40], 'walls': 'none'}]}}}
+        for planned in (40, 24):
+            out, notes = WP.layout_docks(plan, [req('dock_count', 40)],
+                                         [{'template': 'g', 'room': 'rec', 'edge': 'N', 'count': planned}])
+            groups = out['floors']['g']['rooms'][0]['docks']
+            self.assertEqual([(d['id'], d['count']) for d in groups], [('dock-n', 24), ('dock-n-2', 16)])
+            self.assertAlmostEqual(groups[1]['offset'], groups[0]['offset'] + 24 * groups[0]['pitch'], places=3)
+            self.assertEqual((WP.dock_doors(out), WP.docks_not_fitting(out)), (40, []))
+            self.assertFalse([n for n in notes if n.startswith('تنبيه')], notes)
 
     def test_intent_on_an_interior_wall_moves_to_the_exterior_wall(self):
         intents = [{'template': 'ground', 'room': 'receiving', 'edge': 'S', 'count': 3}]
@@ -220,17 +236,17 @@ class TruckCourt(unittest.TestCase):
         tight['site']['d'] = 80  # 68 m of building leaves 12 m
         # QA 2026-12-08 (FE-3): this building used to stay on the north boundary, its
         # dock doors on the plot line with no court at all, and the review only noted
-        # it. It now takes the deepest court the plot allows (12 m); that is shorter
+        # it. It now takes the deepest court the plot allows (11.85 m); that is shorter
         # than one truck, so the truck stands outside the plot: on stated land that
         # blocks approval.
         out, notes = WP.place_for_truck_court(tight, [])
-        self.assertEqual(rooms(out)['receiving']['rect'][1], 12.0)
+        self.assertAlmostEqual(rooms(out)['receiving']['rect'][1], 11.85, places=6)    # the back wall whole on the land
         self.assertIn('أعمق ما تسمح به الأرض', notes[0])
         self.assertTrue(out['meta']['acs_stage_diagnostics'][-1]['court_short'])
         land = [req('site_width_m', 80), req('site_depth_m', 80)]
         self.assertEqual([(f['code'], f['severity']) for f in WP.blocking_findings(out, None, land) if f['topic'] == 'dock'],
                          [('WAREHOUSE_TRUCKS_OUTSIDE_PLOT', 'error')])
-        self.assertIn('تبقى 12 م فقط داخل الأرض', WP.blocking_findings(out, None, land)[0]['message'])
+        self.assertIn('تبقى 11.8 م فقط داخل الأرض', WP.blocking_findings(out, None, land)[0]['message'])
         self.assertNotIn('WAREHOUSE_TRUCK_COURT_SHALLOW', codes(WP.check(out, [])))
         self.assertNotIn('WAREHOUSE_TRUCKS_OUTSIDE_PLOT', codes(WP.blocking_findings(tight, None, [req('building_depth_m', 80)])))
 
@@ -259,10 +275,35 @@ class ReviewNotes(unittest.TestCase):
                 # with no foreign citation (it was in part English and cited a US rule).
                 self.assertEqual(note['code'], 'WAREHOUSE_TRUCK_COURT_SHALLOW')
                 self.assertNotIn('المرجع', note['message'])
-                self.assertNotRegex(re.sub('«[^»]*»', '', note['message']), '[A-Za-z]')   # but the room's own name
             else:
                 self.assertIn(WP.SOURCES[note['source']], note['message'])
+            # 2026-12-26: «المرجع: ... 53-57 ft to floor-drop a trailer load» ended an Arabic note.
+            self.assertPlain(note['message'])
             self.assertNotRegex(note['message'], 'مطابق|compliant|معتمد')
+
+    def assertPlain(self, text):
+        """Arabic and metres, but the room's own name and a standard's or a truck's letters in brackets."""
+        self.assertNotRegex(re.sub(r'«[^»]*»|\((?:[A-Z]{3,4}(?: \d+)?)\)', '', text), '[A-Za-z]|قدم|بوصة')
+
+    def test_every_source_a_note_may_name_is_arabic_and_in_metres(self):
+        for key, text in WP.SOURCES.items():
+            with self.subTest(source=key):
+                self.assertPlain(text)
+                self.assertRegex(text, '[ء-ي]{3}')
+
+    def test_only_a_building_for_storage_is_measured_by_its_pallets(self):
+        """A joinery workshop of 4.5 m was told its wall holds three levels of pallets."""
+        def told(kind, racks=None):
+            plan = model(wall_h=4.5)
+            plan['meta']['type'] = kind
+            if racks:
+                rooms(plan)['storage']['racks'] = racks
+            return [n for n in WP.check(plan, []) if n['code'] == 'WAREHOUSE_CLEAR_HEIGHT_LOW']
+        for kind in ('warehouse', 'مستودع', 'logistics', 'cold_store'):
+            self.assertEqual(len(told(kind)), 1, kind)
+        for kind in ('factory', 'ورشة نجارة', 'مصنع أثاث'):
+            self.assertEqual(told(kind), [], kind)
+        self.assertEqual(len(told('factory', [{'id': 'r1', 'kind': 'pallet', 'x': 2, 'z': 2, 'w': 10, 'd': 1.1, 'h': 3}])), 1)
 
     def test_interior_dock_zone_is_flagged(self):
         b = model(rooms=[('storage', [0, 0, 80, 20]), ('qc', [0, 20, 30, 20]), ('receiving', [30, 20, 20, 20]),
@@ -358,23 +399,27 @@ class TrucksAndSetbacks(unittest.TestCase):
 
     def test_stated_setbacks_are_read_by_side_from_the_street(self):
         rows = [setback_row('front', 6), setback_row('sides', 3), setback_row('back', 3), setback_row('N', 4)]
-        self.assertEqual(WP.side_setbacks(rows, 'W'), {'W': 6.0, 'N': 4.0, 'S': 3.0, 'E': 3.0})
-        self.assertEqual(WP.side_setbacks(rows, None), {'N': 4.0})      # front/back unread without a street
-        self.assertEqual(WP.side_setbacks([setback_row('all', 2)], None), dict.fromkeys(WP.EDGES, 2.0))
+        # One owner for the brief's setbacks, the review's own (acs_brief_check.stated_setbacks).
+        self.assertFalse(hasattr(WP, 'side_setbacks'))
+        self.assertEqual(stated_setbacks({}, 'الشارع من الغرب', rows), {'W': 6.0, 'N': 4.0, 'S': 3.0, 'E': 3.0})
+        self.assertEqual(stated_setbacks({}, '', rows), {'N': 4.0})     # front/back unread without a street
+        self.assertEqual(stated_setbacks({}, '', [setback_row('all', 2)]), dict.fromkeys(WP.EDGES, 2.0))
 
     def test_the_building_keeps_the_stated_setbacks_and_the_full_court(self):
         b = model(site=(100, 120), rooms=[('receiving', [0, 0, 40, 18]), ('storage', [0, 18, 60, 50]),
                                           ('office', [0, 68, 20, 10])])
         docked, _ = WP.layout_docks(b, [], [{'template': 'ground', 'room': 'receiving', 'edge': 'N', 'count': 4}])
-        setbacks = WP.side_setbacks([setback_row('front', 6), setback_row('sides', 3), setback_row('back', 3)], 'W')
+        setbacks = stated_setbacks({}, 'الشارع من الغرب', [setback_row('front', 6), setback_row('sides', 3), setback_row('back', 3)])
         out, notes = WP.place_for_truck_court(docked, [], setbacks, 35.0)
-        self.assertEqual(rooms(out)['receiving']['rect'][:2], [6.0, 35.0])   # 6 m from the street, 35 m court
+        # 6 m from the street to the outer face of the wall, as the review measures it; a 35 m court.
+        self.assertEqual(rooms(out)['receiving']['rect'][:2], [6.15, 35.0])
+        self.assertAlmostEqual(measured_setbacks(out)['W'], 6.0, places=6)
         self.assertEqual(rooms(out)['office']['rect'][1] + 10, 113.0)       # 7 m from the back boundary
         self.assertIn('تبقى الارتدادات المذكورة في الوصف', notes[0])
         self.assertIn('ساحة شاحنات بعمق 35 م', notes[0])
         diag = out['meta']['acs_stage_diagnostics'][-1]
         self.assertEqual((diag['code'], diag['shift_m'], diag['court_short']),
-                         ('WAREHOUSE_TRUCK_COURT_PLACEMENT', [6.0, 35.0], False))
+                         ('WAREHOUSE_TRUCK_COURT_PLACEMENT', [6.15, 35.0], False))
         land = [req('site_width_m', 100), req('site_depth_m', 120)]
         self.assertNotIn('WAREHOUSE_TRUCKS_OUTSIDE_PLOT', codes(WP.blocking_findings(out, None, land)))
         self.assertNotIn('WAREHOUSE_TRUCK_COURT_SHALLOW', codes(WP.check(out, land)))
@@ -788,6 +833,16 @@ class Pipeline(unittest.TestCase):
         review = ws.review(rev.id)
         self.assertTrue(review['can_approve'], review['issues'])
         self.assertNotIn('WAREHOUSE_NO_PERSONNEL_EXIT', codes(review['advisories']))
+
+    def test_a_warehouse_of_two_storeys_is_told_the_size_its_stair_needs(self):
+        """The planner drew a house's stair in it, and the review refused the paid plan."""
+        import acs_life_safety as LS
+        size = LS.stair_room_text((4.0, 6.0, 8.0), 'general')
+        self.assertIn('8.11 m for a 8.0 m storey height', size)
+        for storeys in (1, 2):
+            _, requests = run_worker(outline_and_chunk(), [req('dock_count', 8), req('level_count', storeys)])
+            sent = json.dumps(requests, ensure_ascii=False)
+            self.assertEqual((size in sent, STAIR_ENTRY_TEXT in sent), (storeys == 2,) * 2)
 
     def test_missing_intents_are_completed_free_from_the_confirmed_total(self):
         result, _ = run_worker(outline_and_chunk(dock_intents=False), [req('dock_count', 6)])

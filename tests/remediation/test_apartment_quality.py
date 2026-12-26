@@ -226,6 +226,27 @@ class PrepareLayout(unittest.TestCase):
         self.assertEqual(len(note), 1)
         self.assertIn('«صالة 1 — الشقة 1» من 3.57 × 3.80 م صافيًا إلى 3.57 × 5.35 م صافيًا', note[0])
 
+    def test_the_living_room_does_not_grow_by_taking_a_room_below_its_least_size(self):
+        """The review blocks a dining room under 11.2 m2 clear. The cut that also gave the living
+        room the card's size left it 3.57 x 2.95 m (10.5 m2): it was refused whole, no smaller cut
+        was tried, and the living room stayed smaller than the bedroom."""
+        bad = layout()
+        room(bad, A1('living_1'))['rect'] = [2.1, 7.1, 3.77, 3.5]
+        room(bad, A1('bedroom_1'))['rect'] = [2.1, 15.7, 3.77, 3.6]
+        room(bad, A1('bedroom_2'))['rect'] = [2.1, 19.3, 3.77, 3.6]
+        bad['floors']['residential_2']['rooms'].append(
+            {'id': A1('dining_1'), 'name': 'غرفة طعام', 'role': 'dining', 'unit_id': 'apartment_1',
+             'rect': [2.1, 10.6, 3.77, 5.1], 'walls': ['N', 'S', 'E', 'W']})
+        self.assertEqual(codes(Q.check(bad, BRIEF, ROWS)), ['APT_LIVING_SMALLER_THAN_BEDROOM', 'APT_OPTION_LIVING_SMALL'])
+        out, calls = self.run_prepare(bad, {'used': 6, 'limit': 8})
+        self.assertEqual(calls, [], 'no paid call')
+        hall, table = room(out, A1('living_1'))['rect'], room(out, A1('dining_1'))['rect']
+        self.assertEqual((round(hall[3], 2), round(table[3], 2)), (3.6, 5.0), 'the cut both rooms bear is made')
+        self.assertEqual(codes(Q.check(out, BRIEF, ROWS)), ['APT_OPTION_LIVING_SMALL'])
+        from acs_residential_access import fits_minimum
+        self.assertTrue(all(fits_minimum(r, r['rect'][2], r['rect'][3])
+                            for r in out['floors']['residential_2']['rooms'] if r.get('unit_id') == 'apartment_1'))
+
     def test_a_strip_bedroom_is_recut_with_its_neighbour(self):
         # R-6's strip: a bedroom 3.77 x 8.08 m (1:2.14) behind a 1.5 m sliver of a bedroom.
         bad = layout()

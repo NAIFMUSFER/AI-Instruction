@@ -98,6 +98,9 @@ jobs:
                    tests/remediation/test_validate_against_real_models.py \
                    tests/remediation/test_healthcare_program.py \
                    tests/remediation/test_typology_packs.py \
+                   tests/remediation/test_edit_keeps_storeys.py \
+                   tests/remediation/test_layout_review_codes.py \
+                   tests/remediation/test_warehouse_generation_sweep.py \
                    tests/remediation/test_design_rules.py \
                    tests/remediation/test_designer_item_places.py \
                    tests/remediation/test_designer_type_word.py \

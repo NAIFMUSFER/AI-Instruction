@@ -625,7 +625,7 @@ def main():
             {"index": 1.5, "id": "Z", "template": "t"}]
     _lv4, _ = PC.normalise_levels(_bad)
     chk("وقيمة غير صالحة (نصّ · كسر) تُشتقّ ولا تُمرَّر، والسالب دورٌ تحت الأرض يبقى",
-        sorted((l["index"], l["id"]) for l in _lv4) == [(-1, "Y"), (0, "X"), (2, "Z")],
+        sorted((l["index"], l["id"]) for l in _lv4) == [(-1, "Y"), (0, "X"), (1, "Z")],
         json.dumps([(l["id"], l["index"]) for l in _lv4]))
     # قبو الفيلا (25 ديسمبر 2026): كان رقمه السالب يُرفض فيُعطى أوّل رقم حرّ فوق الأرض.
     _lv6, _li6 = PC.normalise_levels(
@@ -635,6 +635,24 @@ def main():
     chk("والقبو يبقى تحت الدور الأرضي",
         [(l["id"], l["index"]) for l in _lv6] == [("B1", -1), ("L0", 0), ("L1", 1)] and not _li6,
         json.dumps([(l["id"], l["index"]) for l in _lv6]))
+    # والقبو المعدود من الصفر (26 ديسمبر 2026): الأرضيّ يصير 0 والقبو −1، بنوعه أو ارتفاعه أو اسمه.
+    for _told in ({"kind": "basement"}, {"elevation": -3.2}, {"name": "القبو"}, {"name": "بدروم المواقف"}):
+        _lv7, _li7 = PC.normalise_levels([dict({"id": "B", "index": 0, "template": "b"}, **_told)]
+                                         + [dict({"id": "L%d" % n, "index": n, "template": "t%d" % n},
+                                                 **({"elevation": 3.2 * n - 3.2} if "elevation" in _told else {})) for n in (1, 2)])
+        chk("والقبو المعدود 0 ينزل تحت الأرضيّ (%s)" % list(_told)[0],
+            [(l["id"], l["index"]) for l in _lv7] == [("B", -1), ("L1", 0), ("L2", 1)]
+            and [i["code"] for i in _li7] == ["PLAN_LEVELS_RECOUNTED"],
+            json.dumps([(l["id"], l["index"]) for l in _lv7]))
+    _lv8, _ = PC.normalise_levels([{"id": i, "index": n, "template": i, "elevation": 3.5 * n, "name": m} for n, (i, m) in enumerate(
+        (("b", "القبو الثاني"), ("a", "القبو"), ("g", "الأرضي"), ("u", "الأول")))])
+    chk("وقبوان عُدّا من أرضية أسفلهما: الأرضيّ على الأرض، رقمًا وارتفاعًا",
+        [(l["id"], l["index"], l["elevation"]) for l in _lv8] == [("b", -2, -7.0), ("a", -1, -3.5), ("g", 0, 0.0), ("u", 1, 3.5)],
+        json.dumps([(l["id"], l["index"], l["elevation"]) for l in _lv8]))
+    _same = [{"id": "L0", "index": 0, "template": "t", "name": "الدور الأرضي"},
+             {"id": "L1", "index": 1, "template": "t", "name": "الأول فوق القبو"}]
+    chk("واسمٌ يذكر القبو فوق دورٍ آخر لا يجعله قبوًا",
+        [l["index"] for l in PC.normalise_levels(_same)[0]] == [0, 1])
     _lv5, _li5 = PC.normalise_levels(
         [{"id": "L0", "index": 0, "template": "ghost"}],
         {"real": {"rooms": [{"id": "r1"}, {"id": "r2"}]}})
