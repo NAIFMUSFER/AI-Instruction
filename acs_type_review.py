@@ -49,6 +49,7 @@ finding of a code the JSON lists in "replaced_pack_codes" is kept in shadow.
 
   review(model, brief, transcription=False, approved=False)
       -> {"blocking", "advisory", "shadow", "checks", "packs", "city"}
+  ways_out(model, brief)   (blocking, advisory): the review's own findings on exits and stairs
   pack_of(model, brief)    the pack's name or None
   city_of(model, brief)    the city the plan or its brief names, or None
 """
@@ -271,12 +272,16 @@ def _lived_in(model, brief, type_id):
 
 def _safety_model(model, type_id, brief=""):
     """The plan as acs_life_safety reads it: one the review knows as homes is read
-    as residential (one villa as a villa, which keeps one stair), for this check only."""
+    as residential (one villa as a villa, which keeps one stair), and one it knows as
+    a store or a factory by the brief alone as that, for this check only."""
     import acs_life_safety as LS
+    import warehouse_planning as WP
+    read = None
     if not LS._residential(model) and _lived_in(model, brief, type_id):
-        meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
-        return dict(model, meta=dict(meta, type="villa" if type_id == "villa" else "residential"))
-    return model
+        read = "villa" if type_id == "villa" else "residential"
+    elif not WP.is_warehouse(model) and WP.is_warehouse({"meta": {"type": type_id}}):
+        read = type_id
+    return dict(model, meta=dict(_meta(model), type=read)) if read else model
 
 
 def _life_safety(model, skip, type_id, brief=""):
@@ -346,6 +351,12 @@ def findings(model, brief=""):
         # Readiness FB-10 (D1-64): the dead-end corridors on every type; a warehouse's
         # exits are warehouse_planning's, its office block's corridors are measured here.
         found += _safety_items(model, LS.dead_ends(model), (), "dead_ends")
+        if industrial or type_id in SPEC["life_safety_skip_types"]:
+            # The stairs of its storeys above the ground, which warehouse_planning does not count: told.
+            above = [dict(f, blocking=False) for f in LS.check(_safety_model(model, type_id, brief))
+                     if f["code"] == "EXIT_COUNT"]
+            found += _safety_items(model, above)
+            ran += ["stairs_above"] * bool(above)      # named, so the review shows it
     # Its row reads checked only where a storey's common corridor was measured.
     if LS.dead_ends_measured(_safety_model(model, type_id, brief)):
         ran.append("dead_ends")
@@ -426,3 +437,27 @@ def review(model, brief="", transcription=False, approved=False):
             advisory.append(dict(item, severity="advisory"))
     return {"blocking": blocking[:_MAX], "advisory": advisory[:_MAX], "shadow": shadow[:_MAX],
             "checks": checks(model, ran), "packs": ran, "city": city}
+
+
+# The findings of a revision's review that are about its ways out and the size of its stairs.
+_WAYS_OUT = frozenset({"EGRESS_EXITS_SHORT", "EXIT_COUNT", "EXIT_SEPARATION", "ROOM_EXITS", "EGRESS_DEAD_END",
+                       "STAIR_ROOM_SHORT", "STAIR_FIT", "STAIR_FLIGHT_FITTED"})
+
+
+def ways_out(model, brief="", requirements=None):
+    """(blocking, advisory): what the review says of this plan's exits and stairs, for the notes a
+    design is saved with and for its checks file. One reading: the audit of 25 Dec 2026 found a
+    hall of 600 m2 warned of 215 people in a design whose review counted 67 and approved it,
+    because the notes came from acs_life_safety.check alone, which knows no building's own count."""
+    import acs_life_safety as LS
+    import warehouse_planning as WP
+    typed = review(model, brief)
+    stairs, stair_notes = LS.stair_review(model)
+    egress = [f for f in WP.blocking_findings(model, brief, requirements) if f.get("topic") == "egress"]
+    found = [(f, "error") for f in typed["blocking"]] + [(f, "advisory") for f in typed["advisory"]] \
+        + [(f, f["severity"]) for f in egress] + [(f, "error") for f in stairs] + [(f, "advisory") for f in stair_notes]
+    out = {"error": [], "advisory": []}
+    for f, severity in found:
+        if f["code"] in _WAYS_OUT or f.get("topic") == "egress":
+            out[severity].append(f)
+    return out["error"], out["advisory"]

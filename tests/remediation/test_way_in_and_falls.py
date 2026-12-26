@@ -656,6 +656,22 @@ class DoorsOntoAFall(unittest.TestCase):
                 street = rooms(model, model['levels'][0]['template'])
                 self.assertEqual(len(street['r3']['doors']) if shared else 2, 2, 'the street storey keeps its doors')
 
+    def test_storeys_without_numbers_do_not_hold_the_free_repairs_for_ever(self):
+        """26 Dec 2026: one door over a fall in a plan whose storeys carry no number was removed from a
+        copy no storey used, and found again without end: a server thread would never have come back."""
+        model = building([(0, 'ground', [room('shop', 'shop', [0, 0, 8, 7], door('S', 4))]),
+                          (1, 'upper', [room('store', 'office', [0, 0, 8, 7], door('N', 4))])], 'office', (30, 30))
+        for level in model['levels']:
+            del level['index']
+        looks = []
+
+        def others():
+            looks.append(1)
+            self.assertLess(len(looks), 9, 'the same door is found again')
+            return set()
+        P.drop_fall_doors(copy.deepcopy(model), others)
+        self.assertEqual(len(SH.heal(model, [], 'مكتب')[0]['levels']), 2)
+
     def test_no_other_module_judges_a_fall(self):
         for path in sorted(ROOT.glob('*.py')):
             text = path.read_text(encoding='utf-8')

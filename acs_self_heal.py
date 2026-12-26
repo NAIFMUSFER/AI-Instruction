@@ -434,7 +434,7 @@ def _held_reasons(before, after, requirements, brief, keep):
                 reasons.append('طلبتَ «' + str(words).strip()[:80] + '» وكان التصحيح سيخالفه')
     except Exception:
         pass
-    storeys = lambda m: sorted(lv.get('index') for lv in _levels(m) if lv.get('kind') != 'roof')
+    storeys = lambda m: sorted(str(lv.get('index')) for lv in _levels(m) if lv.get('kind') != 'roof')
     if storeys(before) != storeys(after):
         reasons.append('كان التصحيح سيغيّر عدد الأدوار')
     return reasons, settled

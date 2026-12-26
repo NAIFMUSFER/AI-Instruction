@@ -191,7 +191,17 @@ def _ended(message, code):
     return message + " " + note if note else message
 
 
-def exits_needed(index, area, residential, single=False):
+def _people_on(building, rooms):
+    """(people on one storey, how they are counted): its rooms at PERSON_M2 each. A store's or a factory's
+    are warehouse_planning's count, the goods and the work apart."""
+    import warehouse_planning as WP
+    if WP.is_warehouse(building):
+        return WP.occupant_load(rooms), "شخص لكل %g م² في التخزين، ولكل %g م² في المكاتب والإنتاج" % (
+            WP.STORAGE_M2_PER_PERSON, WP.OFFICE_M2_PER_PERSON)
+    return sum(_rect(r)[2] * _rect(r)[3] for r in rooms) / PERSON_M2, "شخص لكل %g م²" % PERSON_M2
+
+
+def exits_needed(index, people, residential, single=False):
     """Exits (stairs) one storey needs: two on a storey of flats from the fourth
     above grade, and on any other storey of more than 49 people; else one. One
     dwelling (``single``: a villa or house) may have one exit on every storey
@@ -200,7 +210,7 @@ def exits_needed(index, area, residential, single=False):
         return 1
     if residential:
         return 2 if index >= RESIDENTIAL_TWO_STAIRS_FROM else 1
-    return 2 if area / PERSON_M2 > SINGLE_EXIT_MAX else 1
+    return 2 if people > SINGLE_EXIT_MAX else 1
 
 
 def second_stair_needed(level_count):
@@ -216,8 +226,8 @@ def short_of_stairs(building, residential, single=False, storeys=None):
     generator asks its layout repair for. ``storeys``: _storeys, when at hand."""
     out = {}
     for index, _, rooms in _storeys(building) if storeys is None else storeys:
-        area = sum(_rect(r)[2] * _rect(r)[3] for r in rooms if _occupied(r))
-        drawn, need = sum(1 for r in rooms if stair_room(r)), exits_needed(index, area, residential, single)
+        count, _ = _people_on(building, [r for r in rooms if _occupied(r)])
+        drawn, need = sum(1 for r in rooms if stair_room(r)), exits_needed(index, count, residential, single)
         if index >= 1 and drawn < need:
             out[index] = (drawn, need)
     return out
@@ -340,8 +350,9 @@ def _residential(building):
 
 
 def _storeys(building):
-    """Occupied storeys above grade, in order, with their rooms: counted from the one entered from
-    the street (acs_residential_access.street_storey), whatever the plan numbers it."""
+    """[(index, level, rooms)] of the occupied storeys above grade, in order: ``index`` counts from the
+    one entered from the street (acs_residential_access.street_storey), so that a plan numbered from its
+    basement up has no storey more than it has. A note names the storey by its ``level``."""
     from acs_residential_access import street_storey
     floors = building.get("floors") or {}
     out = []
@@ -353,8 +364,12 @@ def _storeys(building):
         if level.get("kind") == "basement" or index < 0:
             continue
         rooms = (floors.get(level.get("template")) or {}).get("rooms") or []
-        out.append((index, level.get("id") or level.get("template"), [r for r in rooms if _rect(r)]))
+        out.append((index, level, [r for r in rooms if _rect(r)]))
     return sorted(out, key=lambda s: s[0])
+
+
+def _level_id(level):
+    return level.get("id") or level.get("template")
 
 
 STAIR_GAP = 0.1          # the well between the two flights of a U stair
@@ -433,8 +448,7 @@ def check(building, sprinklered=True):
     findings, told = [], {}
     storeys = _storeys(building)
     from acs_residential_access import exit_doors, street_storey
-    base = street_storey(building) or 0           # a storey's own number is its place above the street and this
-    street = floor_name(base, building)
+    street = floor_name(street_storey(building) or 0, building)
 
     def add(code, level, room, blocking, ar):
         findings.append({"code": code, "level": level, "room": room, "blocking": blocking, "ar": ar})
@@ -446,17 +460,18 @@ def check(building, sprinklered=True):
         if (code, room, ar) not in told:
             add(code, level_id, room, blocking, ar)
             told[code, room, ar] = (findings[-1], [])
-        told[code, room, ar][1].append(base + index)
+        told[code, room, ar][1].append(level["index"])
 
-    for index, level_id, rooms in storeys:
+    for index, level, rooms in storeys:
+        level_id = _level_id(level)
         stairs = [r for r in rooms if stair_room(r)]
         occupied = [r for r in rooms if _occupied(r)]
-        area = sum(_rect(r)[2] * _rect(r)[3] for r in occupied)
         if index in short:
             _, need = short[index]
+            count, how = _people_on(building, occupied)
             why = ("الدور السكني الذي تحته ثلاثة أدوار أو أكثر يحتاج درجين منفصلين" if residential else
-                   "دور بمساحة %.0f م² يُحسب فيه %s (شخص لكل 9.3 م²)، وما زاد على 49 شخصًا يحتاج درجين منفصلين"
-                   % (area, people(math.ceil(area / PERSON_M2 - 1e-6))))   # part of a person is a person
+                   "دور بمساحة %.0f م² يُحسب فيه %s (%s)، وما زاد على 49 شخصًا يحتاج درجين منفصلين"
+                   % (sum(_rect(r)[2] * _rect(r)[3] for r in occupied), people(math.ceil(count - 1e-6)), how))   # part of a person is a person
             # B7: a storey that needs one stair is not «above the third».
             tell("EXIT_COUNT", None, blocks("EXIT_COUNT"),
                  "[floors] %s. %s. أضف %s إلى %s ويصل إلى الخارج."
@@ -520,10 +535,10 @@ def check(building, sprinklered=True):
         # Told where the stairs that do go down are fewer than two (of a home's storey, than it needs).
         if any(sum(stair_room(r) for r in storeys[s][2]) - sum(s in other for _, _, other in stops)
                < (exits_needed(storeys[s][0], 0, True) if residential else 2) for s in serves):
-            add("EXIT_STAIR_STOPS", storeys[at][1], room.get("id"), False,
+            add("EXIT_STAIR_STOPS", _level_id(storeys[at][1]), room.get("id"), False,
                 "الدرج «%s» يبدأ من %s ولا ينزل إلى %s، فلا يخرج به أحد من المبنى ولا يُعد مخرج هروب. مدّه إلى %s وافتحه "
                 "على الخارج أو على ممر يصل إلى باب خارجي، أو أضف درجًا آخر يصل إليه."
-                % (said_name(room), floor_name(base + storeys[at][0], building), street, street))
+                % (said_name(room), floor_name(storeys[at][1]["index"], building), street, street))
     return findings + dead_ends(building, residential)
 
 
@@ -620,18 +635,17 @@ def _passages(rooms):
 
 
 def _dead_end_storeys(building, residential=None):
-    """(residential, [(index, level_id, rooms)]) of the storeys the dead-end measure looks at."""
+    """(residential, [(index, level, rooms)]) of the storeys the dead-end measure looks at."""
     residential = _residential(building) if residential is None else residential
     single = residential and _single_dwelling(building)
     storeys = _storeys(building)
     if residential and not any(r.get("unit_id") for _, _, rooms in storeys for r in rooms):
         return residential, []
     out = []
-    for index, level_id, rooms in storeys:
+    for index, level, rooms in storeys:
         occupied = [r for r in rooms if _occupied(r)]
-        if index >= 1 and exits_needed(index, sum(_rect(r)[2] * _rect(r)[3] for r in occupied),
-                                       residential, single) >= 2:
-            out.append((index, level_id, rooms))
+        if index >= 1 and exits_needed(index, _people_on(building, occupied)[0], residential, single) >= 2:
+            out.append((index, level, rooms))
     return residential, out
 
 
@@ -654,7 +668,7 @@ def dead_ends(building, residential=None):
         return []
     building = _as_drawn(building)
     out, seen = [], set()
-    for index, level_id, rooms in _dead_end_storeys(building, residential)[1]:
+    for _, level, rooms in _dead_end_storeys(building, residential)[1]:
         links = _passages(rooms)
 
         def leads_on(j, i):
@@ -694,8 +708,8 @@ def dead_ends(building, residential=None):
                 continue
             seen.add(key)
             name = said_name(room)
-            storey = floor_name(index, building)
-            out.append({"code": "EGRESS_DEAD_END", "level": level_id, "room": room.get("id"),
+            storey = floor_name(level["index"], building)
+            out.append({"code": "EGRESS_DEAD_END", "level": _level_id(level), "room": room.get("id"),
                         "blocking": blocks("EGRESS_DEAD_END"),
                         "ar": "«%s» في %s ممر مسدود الطرف: يمتد نحو %.1f م بعد آخر مخرج منه (درج أو ممر يؤدي إلى "
                               "غيره) وتفتح عليه أبواب، والحد %.1f م في دور يلزمه مخرجان. اجعله يصل بين "
@@ -706,10 +720,6 @@ def dead_ends(building, residential=None):
 def apartment_parking(units):
     """Stalls MOMAH requires for apartments (اشتراطات المباني السكنية 2024): 1.5 per flat."""
     return math.ceil(1.5 * max(0, int(units)))
-
-
-def summary_ar(findings):
-    return ["تنبيه سلامة: " + f["ar"] for f in findings if f.get("blocking")]
 
 
 def stair_advisories(building, skip=()):
@@ -888,23 +898,39 @@ def _short_parts(item, rmax, tmin, wmin):
     return short
 
 
-def stair_room_text(heights=(3.2, 3.6, 4.0), kind="dwelling"):
+def _up(value):
+    """A least size to the centimetre, never under what the check holds: 4.304 -> 4.31, 0.914 -> 0.92."""
+    return math.ceil(value * 100 - 1e-6) / 100
+
+
+def stair_size(height, served=None):
+    """(clear length, clear width, flight, floor landing, tread, riser) of the two-flight stair room
+    the review passes at a storey ``height``. ``served`` None: the code minimum of a home. "villa" or
+    "shared": the main stair of one home, or of several, with the width the review notes on top
+    (MAIN_STAIR_WIDTH_MIN_M: each landing at least the flight). "general": a building of another use."""
+    import acs_drafting_standards as STD
+    code = STD.STAIR["general" if served == "general" else "dwelling"]
+    rmax, tmin = code["riser_max_m"]["value"], code["tread_min_m"]["value"]
+    flight, landing = code["width_min_m"]["value"], FLOOR_LANDING_MIN_M
+    if served in STD.MAIN_STAIR_WIDTH_MIN_M:
+        flight = landing = _up(max(flight, STD.MAIN_STAIR_WIDTH_MIN_M[served]["value"]))
+    length, _ = _needed({}, set(), None, height, 0.0, rmax, tmin, flight, flight)
+    return length + landing - FLOOR_LANDING_MIN_M, 2 * flight + STAIR_GAP, flight, landing, tmin, rmax
+
+
+def stair_room_text(heights=(3.2, 3.6, 4.0), served=None, width_min=0.0):
     """One prompt line: the clear size a two-flight stair room needs (N9, live 2026-12-09:
     a villa's 3.80 m stair room left a 0.16 m floor landing at a 3.6 m storey height and
-    the review refused the paid draft). The sizes stair_review asks of a dwelling, or
-    ("general") of any other building."""
-    import acs_drafting_standards as STD
-    code = STD.STAIR[kind]
-    rmax, tmin = code["riser_max_m"]["value"], code["tread_min_m"]["value"]
-    wmin = code.get("width_min_small_m", code["width_min_m"])["value"]
-    wdraw = code["width_min_m"]["value"]
-    lengths = [(h, _needed({}, set(), None, h, 0.0, rmax, tmin, wmin, wdraw)) for h in heights]
-    width = lengths[0][1][1]
-    return ("Stair room (role stairs, two flights and a half landing): clear width at least %.2f m and "
-            "clear length at least %s (a 0.85 m floor landing at the door, %.3f m treads, risers up to %.3f m); "
+    the review refused the paid draft). The sizes stair_review asks, for the stair ``served``
+    names (stair_size), each rounded up: 4.30 m was told for the 4.304 m a 4.0 m storey needs.
+    ``width_min``: the width another check of the same building holds, when it is the larger."""
+    rows = [(h, stair_size(h, served)) for h in heights]
+    _, width, flight, landing, tread, riser = rows[0][1]
+    return ("Stair room (role stairs, two flights of %.2f m and a half landing): clear width at least %.2f m and "
+            "clear length at least %s (a %.2f m floor landing at the door, %.3f m treads, risers up to %.3f m); "
             "add the wall thickness to the rectangle." % (
-                width, ", ".join("%.2f m for a %.1f m storey height" % (need[0], h) for h, need in lengths),
-                tmin, rmax))
+                _up(flight), _up(max(width, width_min)),
+                ", ".join("%.2f m for a %.1f m storey height" % (_up(row[0]), h) for h, row in rows), landing, tread, riser))
 
 
 def _door_onto(side, u0, u1, role, frame):

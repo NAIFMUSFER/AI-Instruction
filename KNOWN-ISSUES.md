@@ -2111,6 +2111,23 @@ behind and below it, so an undrawn aisle on the ground storey does not set it of
   door straight onto the open air is still read as the street storey.
 - A hotel for cats is read as a hotel.
 
+*What the designer is told, and what it is not* (26 December 2026):
+
+- No paid design has been made with the new instructions yet. They cost about 0.7 cent
+  more a design.
+- The review takes the main street to be 15 m wide when nobody gives its width, so the
+  designer may be told a stricter front line than the land needs.
+- «بدورين» and «بطابقين» are not read as a number of storeys. The size of the stair room is
+  told all the same.
+- The note at the head of a design no longer names a stair room that is too short; the
+  review does.
+- «سكن طلاب», «سكن عمال» and «مغسلة سيارات» have no room program of their own.
+- A factory, an office or a logistics building approved before is completed once with
+  «إكمال قيم المجسّم» before its 3D opens again. Racks, lanes and work stations are not yet
+  on the sheets or in IFC (docks are), and a stated rack taller than the ceiling is kept as
+  written.
+- A 4.5 m garage door is drawn on a home's sheet as an open passage.
+
 *What the quick generator does not do yet* (26 December 2026):
 
 - A long walled store with one door (94 m) is refused for the walk to an exit; the truck

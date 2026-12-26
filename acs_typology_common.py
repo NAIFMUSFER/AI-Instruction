@@ -121,24 +121,30 @@ def area(room):
 _CLEAR = contextvars.ContextVar('acs_typology_clear', default=None)
 
 
+def noted_sizes(building):
+    """acs_room_dimensions.noted_sizes, the size a note gives a room: ``of(template, room)`` -> (w, d, clear?).
+    The designer's sandbox has no such module (it needs the drawing one): there the room is measured as
+    acs_residential_access.clear_size measures it, so the packs' own checks run and say what the review says."""
+    try:
+        import acs_room_dimensions as RD
+    except ImportError:
+        from acs_residential_access import clear_size
+        return lambda template, room: clear_size(building, room)
+    return RD.noted_sizes(building if isinstance(building, dict) else {})
+
+
 @contextlib.contextmanager
 def measured_clear(building):
     """Inside this block every minimum size and width (min_side, net_area, the
     table's sizes) is the room's between the finished inside faces of its walls
     (acs_room_dimensions.clear_sizes), as the owner and the plan state a room. A
     room whose walls cannot be measured keeps its centreline sides."""
-    import acs_room_dimensions as RD
-    try:
-        sizes = RD.clear_sizes(building)
-    except Exception:
-        sizes = {}
-    held = {}
+    of, held = noted_sizes(building), {}
     for template, floor in ((building.get('floors') or {}) if isinstance(building, dict) else {}).items():
         for room in (floor.get('rooms') if isinstance(floor, dict) else None) or []:
-            got = sizes.get((template, room.get('id'))) if isinstance(room, dict) and valid_rect(room) else None
-            if got and all(math.isfinite(v) and v > 0 for v in got) \
-                    and got[0] <= room['rect'][2] + 1e-6 and got[1] <= room['rect'][3] + 1e-6:
-                held[id(room)] = (float(got[0]), float(got[1]))
+            w, d, clear = of(template, room) if isinstance(room, dict) and valid_rect(room) else (0, 0, False)
+            if clear:
+                held[id(room)] = (float(w), float(d))
     token = _CLEAR.set(held)
     try:
         yield
@@ -873,8 +879,7 @@ def table_errors(table, sources):
 def table_findings(building, table, known_neighbours=frozenset()):
     """Size, width, access and daylight of every room whose role the table lists."""
     out = []
-    import acs_room_dimensions as RD
-    noted = RD.noted_sizes(building)
+    noted = noted_sizes(building)
     for template, index, _ in storeys(building):
         rooms = rooms_of(building, template)
         links = graph(rooms)

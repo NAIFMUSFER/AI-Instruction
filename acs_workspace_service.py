@@ -1546,7 +1546,7 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
             # The stair room's clear size the review asks (N9, live 2026-12-09: a villa's
             # 3.80 m stair room at a 3.6 m storey height could not be approved).
             from acs_life_safety import stair_room_text
-            prompt += "\n" + stair_room_text()
+            prompt += "\n" + stair_room_text(served="villa" if villa else None)
         # Four or more storeys and no lift written: ACS's disclosed lift
         # assumption (acs_apartment_quality), in the prompt and the zones.
         import acs_apartment_quality as Q

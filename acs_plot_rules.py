@@ -117,6 +117,8 @@ def coverage_limit(rules, index):
         return ground, None
     return upper, d['coverage_upper_ref']
 
+STREET_PART = 5                 # the clauses' «خمس عرض الشارع»: a street's setback is this part of its width
+VILLA_ONE_CAR_M2 = 400.0        # clause 1-4 (14): one space for a villa up to this plot, two above it
 ASSUMED_STREET_WIDTH_M = 15.0   # unverified: used only when the street width is unknown
 WIDE_STREET_M = 30.0
 STALL_W, STALL_D = 2.5, 5.5     # unverified common stall size, perpendicular to the street
@@ -312,6 +314,23 @@ def dwelling(brief, requirements):
     if said is None and units == 1:
         return VILLA
     return APARTMENTS
+
+
+def as_drawn_type(kind, brief, rows):
+    """``rows`` as the review of a plan whose meta.type is ``kind`` reads them: a type that names
+    one villa or house counts one unit, unless the owner confirmed a count or his words tell a
+    villa with units. One rule for the review (default_check) and for what a designer is told
+    before he draws (acs_design_rules)."""
+    words = set(re.findall(r'[^\W\d_]+', str(kind or '').lower()))
+    if words & {'villa', 'villas', 'house', 'houses', 'townhouse', 'فيلا', 'منزل', 'بيت'} \
+            and _confirmed(rows, 'unit_count') is None and villa_units(brief, rows) is None:
+        return rows + [{'metric': 'unit_count', 'expected': 1}]
+    return rows
+
+
+def villa_cars(area):
+    """The spaces a villa keeps on a plot of ``area`` m² (clause 1-4 (14))."""
+    return 1 if area <= VILLA_ONE_CAR_M2 + 1e-9 else 2
 
 
 def _flats_words(n, after=False):
@@ -639,11 +658,11 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
             continue
         if side == primary:
             value = (d['front_wide_m'] if kind in (VILLA, VILLA_UNITS) and street_width >= WIDE_STREET_M
-                     else max(d['front_min_m'], street_width / 5))
+                     else max(d['front_min_m'], street_width / STREET_PART))
             assume('ارتداد أمامي (' + SIDE_AR[side] + ') ' + _fmt(value) + ' م — ' + d['front_ref']
                    + '؛ عدّله حسب اشتراطات أمانة منطقتك.')
         elif side in streets:
-            value = max(d['street_min_m'], widths[side] / 5)
+            value = max(d['street_min_m'], widths[side] / STREET_PART)
             assume('ارتداد على الشارع ' + ORDINAL_AR[streets.index(side)] + ' (' + SIDE_AR[side] + ') ' + _fmt(value)
                    + (' م لعرضه ' + _fmt(widths[side]) + ' م' if width_sources[side] == 'user'
                       else ' م بافتراض عرضه ' + _fmt(ASSUMED_STREET_WIDTH_M) + ' م')
@@ -665,7 +684,7 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
         assume('الدور الأرضي مواقف تحت المبنى ومدخل ودرج فقط كما في برنامج الأدوار المؤكد، والشقق في الأدوار فوقه.')
     stall_w, stall_d, stall_source = _program_stall(program)
     if kind in (VILLA, VILLA_UNITS):
-        regulatory = 1 if W * D <= 400 + 1e-9 else 2
+        regulatory = villa_cars(W * D)
         if with_units is not None:
             # Clause 1-4 (11): a space for every unit; (3): one more for an annex flat.
             regulatory += with_units['units'] - 1
@@ -683,7 +702,7 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
     elif required is None:
         raise _plan_error('PLOT_PARKING_COUNT_REQUIRED', 'حدّد عدد الشقق أو عدد المواقف المطلوبة حتى تُحجز المواقف.')
     elif required_source == 'default' and with_units is not None:
-        assume(str(required) + ' مواقف: ' + ('موقف' if W * D <= 400 + 1e-9 else 'موقفان') + ' للفيلا على أرض '
+        assume(str(required) + ' مواقف: ' + ('موقف' if villa_cars(W * D) == 1 else 'موقفان') + ' للفيلا على أرض '
                + _fmt(W * D) + ' م² وموقف لكل وحدة غيرها (' + villa_units_text(with_units)
                + ('، من وصفك؛ عدّل «عدد الشقق» في الخطوة 1 إن كان غير ذلك' if with_units['source'] == 'brief' else '')
                + ') — ' + d['parking_ref'] + '؛ ' + VILLA_UNITS_REF
@@ -1604,7 +1623,7 @@ def drop_fall_doors(building, others, locked=(), split=True):
             return removed
         template, void = rows[0][0], rows[0][3]
         levels = [l for l in building['levels'] if l.get('template') == template]
-        fall = [l for l in levels if l.get('index') in void]
+        fall = [l for l in levels if _index(l) in void]
         shared = len(fall) < len(levels)
         rows = [r for r in rows if r[0] == template and set(r[3]) == set(void)]
         left = [r for r in rows if (template, r[1].get('id')) in locked or shared and not split]
@@ -2092,7 +2111,7 @@ def _villa_parking_note(building, rules):
     land = rules.get('land') or {}
     if not found.get('units') or not land.get('w') or not land.get('d'):
         return []
-    base = 1 if land['w'] * land['d'] <= 400 + 1e-9 else 2
+    base = villa_cars(land['w'] * land['d'])
     required, drawn = base + found['units'] - 1, _drawn_stalls(building)
     if drawn >= required:
         return []
@@ -2265,10 +2284,7 @@ def default_check(building, brief, requirements, transcription=False, ran=None):
     for metric, value in (('site_width_m', site.get('w')), ('site_depth_m', site.get('d'))):
         if _confirmed(rows, metric) is None and _num(value) and value > 0:
             rows.append({'metric': metric, 'expected': value})
-    words = set(re.findall(r'[^\W\d_]+', str(meta.get('type') or '').lower()))
-    if words & {'villa', 'villas', 'house', 'houses', 'townhouse', 'فيلا', 'منزل', 'بيت'} \
-            and _confirmed(rows, 'unit_count') is None and villa_units(brief, rows) is None:
-        rows.append({'metric': 'unit_count', 'expected': 1})   # a villa's defaults, not an apartment building's
+    rows = as_drawn_type(meta.get('type'), brief, rows)     # a villa's defaults, not an apartment building's
     program = meta.get('acs_brief_program')
     if program is not None:
         from acs_brief_reader import usable as usable_program

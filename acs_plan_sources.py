@@ -412,6 +412,7 @@ READ_SYSTEM = (
 NO_INVENTION = "لا تختلق أبوابًا غير مرسومة، ولا أثاثًا أو تجهيزات. "
 SHAPE = ('الهيكل: {"site":{"w":20,"d":25},"floor_height":3.2,"wall_h":3,"wall_t":0.2,'
          '"levels":[{"index":0,"template":"ground"}],"floors":{"ground":{"rooms":[]}},"meta":{"added":[]}}. '
+         'index 0 الدور الأرضي المفتوح على الشارع، والقبو تحته -1 ثم -2 مع "kind":"basement". '
          "الأرقام في المثال شكل للبيانات وليست أبعادًا افتراضية للمستخدم.")
 POLICY = {
     "preserve": "انقل التوزيع الظاهر كما هو، ولا تغيّر مواقع الفراغات لتجميل النتيجة.",
@@ -1488,6 +1489,8 @@ def candidate(brief, requirements, option, max_provider_calls, plan_source):
             reads.append((floor["level"], _read_floor(floor, text, floor_system, brief, budget, reserve, cad)))
         north_read = (reads[0][1].get("meta") or {}).get("north_read") if isinstance(reads[0][1].get("meta"), dict) else None
         building = reads[0][1] if len(reads) == 1 else merge_floors(reads)
+        from acs_storey_names import number_from_street
+        number_from_street(building)        # one drawing of the whole building may count from its basement up
         building.setdefault("meta", {}).pop("north_read", None)
         if plan_source.get("north") == "arrow" and north_read in ("up", "down", "left", "right", "unknown"):
             building["meta"]["north_read"] = north_read   # the model's reading of the arrow, disclosed

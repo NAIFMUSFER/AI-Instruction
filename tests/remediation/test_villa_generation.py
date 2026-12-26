@@ -286,12 +286,15 @@ class StairRoomLength(unittest.TestCase):
         import acs_life_safety as LS
         text = LS.stair_room_text()
         for words in ('clear width at least 1.93 m', '3.80 m for a 3.2 m storey height',
-                      '4.05 m for a 3.6 m storey height', '4.30 m for a 4.0 m storey height', '0.85 m floor landing'):
+                      '4.05 m for a 3.6 m storey height', '4.31 m for a 4.0 m storey height', '0.85 m floor landing'):
             self.assertIn(words, text)
         provider = Provider(self.livable['model'])
         with patch.object(U, 'call_llm', side_effect=provider), self.assertRaises(Stop):
             S.generate_plan_candidate(self.brief, self.rows, 'B', 8, plot=PLOT)
-        self.assertIn(text, provider.calls[0][1])
+        # A villa's is the stair the review measures as its main one: a landing as deep as the flight.
+        villa = LS.stair_room_text(served="villa")
+        self.assertIn('clear length at least 3.88 m for a 3.2 m storey height', villa)
+        self.assertIn(villa, provider.calls[0][1])
         # One storey: no stair room to size.
         rows = [dict(r, expected=1) if r.get('metric') == 'level_count' else r for r in self.rows]
         provider = Provider(self.livable['model'])

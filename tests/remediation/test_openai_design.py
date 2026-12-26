@@ -111,10 +111,10 @@ class Transport(unittest.TestCase):
         for rule in ("5.5 m perpendicular", "unit_id", "clear landings", "shoe storage", "counted equipment",
                      "toilet_staff", "docks list"):
             self.assertIn(rule, instructions)
-        # 57, not 53: the villa sizes and layout habits, then heights and setbacks, made the
-        # instructions about 1.5 cents longer.
-        limited = OD.request(brief, max_cents=57)
-        self.assertLessEqual((len(OA.encode(limited)) + 2048)*8 + limited["max_output_tokens"]*40, 570000)
+        # 58, not 53: the villa sizes and layout habits, then heights and setbacks, then the land,
+        # cars and stair room the review measures, made the instructions about 2 cents longer.
+        limited = OD.request(brief, max_cents=58)
+        self.assertLessEqual((len(OA.encode(limited)) + 2048)*8 + limited["max_output_tokens"]*40, 580000)
         self.assertLess(limited["max_output_tokens"], OD.request(brief)["max_output_tokens"])
         with self.assertRaises(OD.PlanError):
             OD.request(brief, max_cents=2)
@@ -304,6 +304,35 @@ class Drawings(unittest.TestCase):
                          "the leaf is told; the wide passage is open air already")
         self.assertIn("اكتمال الرسم", FACTS.checks_markdown(summary))
         print("PASS: the plans, the DXF and the model are kept, and the door left out is named")
+
+    def test_the_checks_file_says_of_the_exits_what_the_review_says(self):
+        # Audit of 25 Dec 2026: goods stored above a store stood in the file as a crowd without a
+        # second stair, a blocking line the review of the same plan did not have.
+        import tempfile
+        import acs_type_review as TR
+        import facts_buildings
+        model = facts_buildings.warehouse()
+        ground = model["levels"][0]
+        rooms = model["floors"][ground["template"]]["rooms"]
+        hall = max(rooms, key=lambda r: r["rect"][2] * r["rect"][3])
+        x, z, w, d = hall["rect"]
+        z, d = z - 2, d + 2
+        core = {"id": "core", "name": "الدرج", "role": "stairs", "core_id": "c1", "rect": [x + w, z, 3, 6.5], "walls": list("NSEW"),
+                "doors": [], "windows": []}
+        model["floors"]["upper"] = {"rooms": [
+            {"id": "goods", "name": "مخزن علوي", "role": "storage", "rect": [x, z, w, d], "walls": list("NSEW"), "windows": [],
+             "doors": [{"id": "g1", "edge": "E", "offset": 1.0, "width": .9, "height": 2.1}]}, core]}
+        model["levels"].append({"id": "L1", "index": 1, "name": "الدور الأول", "template": "upper", "elevation": 6.0})
+        self.assertGreater(w * d, 49 * 9.3)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "building.json").write_bytes(OA.encode(model))
+            (path / "brief.txt").write_text("مستودع من دورين", encoding="utf-8")
+            (path / "report.md").write_text("x", encoding="utf-8")
+            OD._draw(path)
+            [exits] = [c for c in json.loads((path / "checks.json").read_bytes())["checks"] if c["module"] == "acs_life_safety"]
+        self.assertEqual((exits["blocking"], exits["advisory"]), tuple(TR.ways_out(model, "مستودع من دورين")))
+        self.assertNotIn("EXIT_COUNT", str(exits))
 
     def test_outside_pictures_that_cannot_be_drawn_are_said_and_cost_nothing_else(self):
         # 25 Dec 2026: every design drawn here had lost them without a word.

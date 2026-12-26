@@ -23,6 +23,7 @@ import re
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -37,6 +38,7 @@ import acs_dwelling_zoning as DZ  # noqa: E402
 import acs_geometry_contract as GC  # noqa: E402
 import acs_life_safety as LS  # noqa: E402
 import acs_openai_design as OD  # noqa: E402
+import acs_plot_rules as PR  # noqa: E402
 import acs_programs as P  # noqa: E402
 import acs_residential_access as RA  # noqa: E402
 import acs_type_review as TR  # noqa: E402
@@ -316,11 +318,101 @@ class TheDesignerIsTold(unittest.TestCase):
     def test_a_home_s_distances_and_stairs_are_the_review_s(self):
         for kind in ("villa", "apartment", "mixed_use"):
             told = [float(v) for v in re.search(
-                r"The guest WC is within ([\d.]+) m of the majlis door; a flat's corridor over ([\d.]+) m is noted\. "
-                r"The main stair is clear at least ([\d.]+) m, ([\d.]+) m when flats share it", R.text(BRIEFS[kind])).groups()]
+                r"The guest WC is within ([\d.]+) m of the majlis door; a flat's corridor over ([\d.]+) m is noted\.",
+                R.text(BRIEFS[kind])).groups()]
             with self.subTest(kind=kind):
-                self.assertEqual(told, [DZ.GUEST_WC_MAX_M, DZ.CORRIDOR_MAX_M, DS.MAIN_STAIR_WIDTH_MIN_M["villa"]["value"],
-                                        DS.MAIN_STAIR_WIDTH_MIN_M["shared"]["value"]])
+                self.assertEqual(told, [DZ.GUEST_WC_MAX_M, DZ.CORRIDOR_MAX_M])
+
+    # The kinds of home in the owner's words, with and without the line the signed-in form adds.
+    HOMES_SAID = ("فيلا من دورين", "بيت دورين كل دور شقة", "فيلا ثلاث شقق", "مجمع فلل ثلاث فلل", "عمارة سكنية من 4 أدوار",
+                  "بناية سكنية", "وحدات سكنية ستة", "عمارة: فيلا للمالك وشقتين للإيجار", "سكن طلاب من 3 أدوار", "سكن عمال",
+                  "أرض 20 في 25 أبغى تصميم")
+
+    def reviewed(self, brief, width, levels=3, plan=None):
+        """The plot rules the review itself measures a plan of this brief by, on streets ``width`` wide."""
+        plan = plan or {"meta": {"type": R.kind_of(brief) or "residential"}, "levels": [], "floors": {},
+                        "site": {"w": 20, "d": 25, "streets": ["N", "E"]}}
+        rows, resolve = [{"metric": "level_count", "expected": levels}], PR.resolve
+        wide = lambda plot, *more, **options: resolve(dict(plot, street_width_m=width, street_widths_m={"E": width}
+                                                           if "E" in plot["streets"] else {}), *more, **options)
+        with patch.object(PR, "check", return_value=([], [])) as check, patch.object(PR, "resolve", wide):
+            PR.default_check(plan, brief, rows)
+        return check.call_args.args[1]
+
+    def test_a_home_is_told_the_row_of_the_land_it_is_reviewed_by(self):
+        """Audit of 25 Dec 2026: no setback, cover, car or front line was told, and a first repair told
+        «بناية سكنية» and «سكن طلاب» a villa's 1.5 m where the review holds 2 m."""
+        for said in self.HOMES_SAID:
+            for brief in (said, said + "\nنوع المشروع: سكني / عمارة / فيلا"):
+                with self.subTest(brief=brief):
+                    cover, part, front, wide, other, side, tall, line, cars = re.search(
+                        r"Every storey keeps to ([\d.]+)% of the plot, the rest free at the rear\. Where the brief gives no "
+                        r"setback, the outer walls keep 1/(\d+) of the street's width: at least ([\d.]+) m from the main "
+                        r"street(?: \(([\d.]+) m from one of 30 m or more\))?, ([\d.]+) m from another; ([\d.]+) m"
+                        r"(?: \(([\d.]+) m above five storeys\))? from a neighbour; and ([\d.]+) m at the front until the cars "
+                        r"are drawn inside the plot: ([^\n]*)\.\n", R.text(brief)).groups()
+                    for width in (10, 15, 20, 30, 40):
+                        for levels in (2, 6):
+                            rules = self.reviewed(brief, width, levels)
+                            north = float(wide) if wide and width >= 30 else max(float(front), width / int(part))
+                            self.assertEqual(rules["setbacks_m"], {
+                                "N": north, "E": max(float(other), width / int(part)),
+                                **dict.fromkeys("SW", float(tall if tall and levels > 5 else side))})
+                    self.assertEqual((rules["max_coverage"], float(line)), (float(cover) / 100, PR.STALL_D))
+                    self.assertEqual(cars, {
+                        PR.VILLA: "1 on a plot up to 400 m2, 2 above", PR.APARTMENTS: "1.5 a flat",
+                        PR.VILLA_UNITS: "1 on a plot up to 400 m2, 2 above, one more for each other unit"}[rules["dwelling"]])
+
+    def test_the_front_line_told_moves_with_the_cars_the_review_counts(self):
+        """A villa whose front wall stands 3 m back: measured there with its two cars drawn, and at 5.5 m without one."""
+        brief = "فيلا من دورين على أرض 20 × 25"
+        car = lambda i: {"id": "c%d" % i, "kind": "parking", "bays": 1, "name": "موقف", "rect": [2 + 3 * i, 0, 2.5, 5.5]}
+        lines = []
+        for cars in (0, 1, 2):
+            plan = {"meta": {"type": "villa"}, "levels": [], "floors": {},
+                    "site": {"w": 20, "d": 25, "streets": ["N"], "features": [car(i) for i in range(cars)]}}
+            lines.append(self.reviewed(brief, 15, 2, plan)["envelope_faces"][1])
+        self.assertEqual(lines, [5.5, 5.5, 3.0])
+
+    def test_a_stair_room_drawn_at_the_told_size_passes(self):
+        """The told 0.9 m flight was under the 0.914 m the review stops, and a public building of
+        several storeys was told no length at all."""
+        for brief in self.HOMES_SAID + (BRIEFS["office"], BRIEFS["hotel"], BRIEFS["mixed_use"], "مستودع من دورين", "مطعم من دورين"):
+            text = R.text(brief)
+            for told in re.findall(r"Stair room \(.*", text):
+                flight, width, heights, landing = re.search(
+                    r"two flights of ([\d.]+) m and a half landing\): clear width at least ([\d.]+) m and clear length at least "
+                    r"(.*?) \(a ([\d.]+) m floor landing", told).groups()
+                kind = R.kind_of(brief) or "residential"
+                if kind == "residential" and "housing" in text and told != re.findall(r"Stair room \(.*", text)[-1]:
+                    kind = "commercial"                     # the line a brief with no use named is told first
+                for length, height in re.findall(r"([\d.]+) m for a ([\d.]+) m storey height", heights):
+                    for less in (0, 0.06):
+                        room = {"id": "stair", "name": "الدرج", "role": "stairs", "core_id": "s",
+                                "rect": [0, 0, float(width) + 0.2, float(length) + 0.2 - less], "walls": list("NSEW"), "windows": [],
+                                "doors": [{"id": "d", "edge": "N", "offset": 1.0, "width": 0.9, "height": 2.1}],
+                                "stair": {"floor_landing_end": "N"}}
+                        plan = {"meta": {"type": kind}, "floor_height": float(height), "wall_t": 0.2,
+                                "levels": [{"id": "L%d" % i, "index": i, "template": "t%d" % i, "elevation": i * float(height)} for i in (0, 1)],
+                                "floors": {"t%d" % i: {"rooms": [copy.deepcopy(room)]} for i in (0, 1)}}
+                        with self.subTest(brief=brief, height=height, less=less), RA.dwelling_context(brief, []):
+                            blocking, advisory = LS.stair_review(plan)
+                            found = [f["code"] for f in blocking + advisory]
+                            self.assertEqual(bool(found), bool(less), found)
+
+    def test_a_building_of_one_storey_is_told_no_stair(self):
+        for brief in ("فيلا دور واحد", "مكتب دور واحد", "فيلا دور واحد بدون قبو", "مستودع دور واحد", "مسجد دور واحد",
+                      "مستودع دور واحد بدون ميزانين", "فيلا دور واحد بدون دور ثاني", "مدرسة دور واحد فيها مكتب القبول والتسجيل"):
+            self.assertNotIn("Stair room", R.text(brief), brief)
+        self.assertIn("Stair room", R.text("فيلا دور واحد وقبو"))
+
+    def test_a_store_that_may_have_a_storey_above_is_told_its_stair(self):
+        """The checker, 26 Dec 2026: the designer of «مستودع بدورين» was told no stair size, and the review
+        stopped the 3 x 4.6 m stair room he drew. Told as every other building is, and with something over one storey."""
+        for brief in ("مستودع بدورين", "مستودع مع مكاتب في الدور الأول", "مستودع 1000 م² وفوقه مكاتب في الدور الأول ودرج",
+                      "مستودع", "مصنع من ثلاثة أدوار", "مستودع دور واحد مع ميزانين", "مستودع دور واحد وفوقه مكاتب",
+                      "مكتب دور واحد مع ميزانين", "فيلا دور واحد ودرج للسطح"):
+            self.assertIn("Stair room", R.text(brief), brief)
 
     def test_a_class_has_one_least_size(self):
         """«كل فصل 20 طالب»: the size line said 55.74 m2 beside a counted program of 38 m2."""
@@ -504,8 +596,14 @@ class TheDesignerIsTold(unittest.TestCase):
                 sent = sent.replace("\\n", "\n")
                 self.assertIn(block.split("\n")[1], sent)
                 self.assertLess(sent.index(block.split("\n")[1]), sent.index("<brief>"))
+        # A hotel's storey needs its second stair from fewer people than the general sentence says:
+        # the building's own number wins, in both services' instructions (audit of 25 Dec 2026).
+        self.assertLess(pack("hotel").EGRESS["single_exit"][1], LS.SINGLE_EXIT_MAX)
+        for rules in (D.system_prompt(True), D.system_prompt(), OD.request(BRIEFS["hotel"])["instructions"]):
+            self.assertIn('more than %d people (or this building\'s own number in "What ACS measures") needs two exits'
+                          % LS.SINGLE_EXIT_MAX, " ".join(rules.split()))
         # The smallest allowance a villa is asked with still holds it (test_openai_design).
-        self.assertGreaterEqual(OD.request("أريد فيلا من دورين على أرض ٢٠ × ٢٥", max_cents=57)["max_output_tokens"], 8192)
+        self.assertGreaterEqual(OD.request("أريد فيلا من دورين على أرض ٢٠ × ٢٥", max_cents=58)["max_output_tokens"], 8192)
 
 
 if __name__ == "__main__":

@@ -543,7 +543,7 @@ class DesignersPictures(unittest.TestCase):
         self.assertTrue(walls and min(b[3] for b in walls) >= design.ground - 1e-6 and max(b[6] for b in walls) > 1.0, walls)
 
     def test_the_view_from_above_is_named_by_the_storey_it_shows(self):
-        for storeys, shown in (((0, 1), "الدور الأول"), ((-1, 0, 1), "الدور الثاني")):     # a basement counted 1 is still under it
+        for storeys, shown in (((0, 1), "الدور الأول"), ((-1, 0, 1), "الدور الأرضي")):     # a basement counted 1 is under it, as in the plan ACS keeps
             model = FB.home()
             model["levels"] = [l for l in model["levels"] if l["index"] in storeys]
             lowest = min(storeys)

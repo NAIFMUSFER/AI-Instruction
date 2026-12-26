@@ -583,7 +583,8 @@ script that builds building.json, report.md, program.json, checks.json alike).
    about 2.0 x 2.2 m on wall centrelines unless the brief gives its size (ACS's
    planning size, not a code value), its door on the floor's lobby or common
    corridor, never into a stair room. Any other storey or room with
-   more than 49 people needs two exits (two separate stairs, or two doors out
+   more than 49 people (or this building's own number in "What ACS
+   measures") needs two exits (two separate stairs, or two doors out
    of the room). Two exits' doors are at least a third of the floor's diagonal
    apart; each stair room must hold its stair for the floor height. A
    warehouse's halls have personnel doors to the outside on their own walls
@@ -679,7 +680,7 @@ script that builds building.json, report.md, program.json, checks.json alike).
 {"site": {"w": plot width m (x, west->east), "d": plot depth m (z, north->south)},
  "floor_height": 3.2, "wall_h": 3.0, "wall_t": 0.2,
  "levels": [{"id": "L0", "index": 0, "name": "الدور الأرضي", "template": "level_0"}, ...]
-   (index 0 is the storey entered from the street; a basement under it is B1, index -1),
+   (index 0 is the storey entered from the street; a basement under it is B1, index -1, the next one down -2),
  "floors": {"level_0": {"rooms": [
    {"id": "level_0_majlis_1", "name": "مجلس", "role": "majlis",
     "rect": [x, z, w, d],

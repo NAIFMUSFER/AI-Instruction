@@ -233,23 +233,71 @@ def _sizes(rows):
     return "; ".join(", ".join(words) + " " + size for size, words in groups.items()), {w.strip("*") for w in rows}
 
 
+def _storeys(brief):
+    """The storeys the brief asks for, a basement counted; 0 where it gives no number."""
+    import acs_brief_check as BC
+    import acs_plot_rules as PR
+    import acs_storey_names as SN
+    told = [r.get("expected") for r in BC.extract(brief) if r.get("metric") == "level_count"] if isinstance(brief, str) else []
+    below = bool(told and SN.BASEMENT_WORDS.search(brief) and not PR.basement_ruled_out(brief))
+    return int(told[0]) + below if told else 0
+
+
+# «مستودع دور واحد وفوقه مكاتب»، «فيلا دور واحد ودرج للسطح»: a stair leads up from the one storey he counts.
+_ABOVE = re.compile(r"علوي|(?<![ء-ي])و?فوق(?:ه|ها)(?![ء-ي])|(?<![ء-ي])[وب]?(?:ال)?درج(?![ء-ي])")
+
+
+def _stair(brief, served, width=0.0):
+    """The stair room the review passes, by the stair it is measured as (acs_life_safety.stair_size). Left
+    out of a building of one storey alone: a brief that gives no number, or puts a mezzanine or rooms over
+    its one storey or a stair in it, is told, for the review measures every stair room drawn."""
+    import acs_dwelling_zoning as Z
+    import acs_life_safety as LS
+    if _storeys(brief) == 1 and not any(Z.asks_for(brief, words) for words in (Z._MEZZANINE, Z._ANNEX, Z._ORDINAL, _ABOVE)):
+        return ""
+    heights = (3.6, 4.0, 4.5) if served == "general" else (3.2, 3.6, 4.0)
+    more = (" A stair inside one home may have flights and landings of %s m." % _m(LS.stair_size(3.2, "villa")[2])
+            if served == "shared" else "")
+    return LS.stair_room_text(heights, served, width) + more + "\n"
+
+
+def _plot(brief, kind):
+    """The row of setbacks, cover and cars the review measures a home by, and the stair it serves.
+    The row is acs_plot_rules.dwelling's with the review's own reading of the type (as_drawn_type), so
+    «فيلا ثلاث شقق» or the form's line «سكني / عمارة / فيلا» is told the row it is reviewed by."""
+    import acs_plot_rules as PR
+    import acs_residential_access as RA
+    home = PR.dwelling(brief, PR.as_drawn_type(kind, brief, []))
+    villa = home != PR.APARTMENTS
+    d = PR.DEFAULTS[PR.VILLA if villa else home]
+    tall = "" if d["neighbor_tall_m"] == d["neighbor_m"] else " (%s m above five storeys)" % _m(d["neighbor_tall_m"])
+    cars = ("%d on a plot up to %s m2, %d above" % (PR.villa_cars(0), _m(PR.VILLA_ONE_CAR_M2), PR.villa_cars(1e9))
+            + (", one more for each other unit" if home == PR.VILLA_UNITS else "")
+            if villa else "%s a flat" % _m(d["parking_per_unit"]))
+    said = RA.dwelling_kind({"meta": {"type": kind or "residential"}, "levels": [], "floors": {}}, brief)
+    return ("Every storey keeps to %s%% of the plot, the rest free at the rear. Where the brief gives no setback, the outer "
+            "walls keep 1/%d of the street's width: at least %s m from the main street%s, %s m from another; %s m%s from a "
+            "neighbour; and %s m at the front until the cars are drawn inside the plot: %s.\n"
+            % (_m(d["coverage"] * 100), PR.STREET_PART, _m(d["front_min_m"]),
+               " (%s m from one of %s m or more)" % (_m(d["front_wide_m"]), _m(PR.WIDE_STREET_M)) if villa else "",
+               _m(d["street_min_m"]), _m(d["neighbor_m"]), tall, _m(PR.STALL_D), cars)
+            + _stair(brief, "villa" if villa and said == RA.SINGLE_DWELLING else "shared"))
+
+
 def _dwelling():
     """The rules one home keeps, whatever stands under it."""
-    import acs_drafting_standards as DS
     import acs_dwelling_zoning as Z
-    stairs = DS.MAIN_STAIR_WIDTH_MIN_M
     return ("Told apart by name: " + ", ".join("%s «%s»" % pair for pair in HOME_NAMES)
-            + ".\nThe guest WC is within %s m of the majlis door; a flat's corridor over %s m is noted. The main stair "
-              "is clear at least %s m, %s m when flats share it.\n"
-            % (_most(Z.GUEST_WC_MAX_M), _most(Z.CORRIDOR_MAX_M), _m(stairs["villa"]["value"]), _m(stairs["shared"]["value"])))
+            + ".\nThe guest WC is within %s m of the majlis door; a flat's corridor over %s m is noted.\n"
+            % (_most(Z.GUEST_WC_MAX_M), _most(Z.CORRIDOR_MAX_M)))
 
 
-def _home(kind):
+def _home(kind, brief):
     import acs_residential_access as RA
     held = _home_sizes()
     names = [next(w for w in ("guest_wc", *row["roles"]) if w in row["roles"]) for row in RA._MINIMUM_TABLE["rooms"]]
     line, said = _sizes({name: held[name] for name in names})
-    return "Least size, m2/width: " + line + ".\nOther roles: " + _words(said, roles(kind)) + ".\n" + _dwelling()
+    return "Least size, m2/width: " + line + ".\nOther roles: " + _words(said, roles(kind)) + ".\n" + _dwelling() + _plot(brief, kind)
 
 
 def _people(loads):
@@ -352,16 +400,18 @@ def _table(name, kind, brief):
             "four. Two far doors of one hall are two exits. Walk to an exit at most %s m, %s without sprinklers. "
             "Corridors are clear %s.\n"
             % (_most(limits["travel_m"][1]), _most(limits["travel_m"][0]), _steps(limits["corridor_m"]))
-            + _below(limits["single_exit"][0]) + _gather(kind) + (counted + "\n" if counted else ""))
+            + _below(limits["single_exit"][0]) + _gather(kind)
+            + _stair(brief, "general", (pack.ROOM_TABLE.get("stairs") or {}).get("min_width_m") or 0)
+            + (counted + "\n" if counted else ""))
 
 
-def _healthcare(kind):
+def _healthcare(kind, brief):
     import acs_healthcare_program as HC
     return (HC.role_minimums_text(kind).strip() + "\nOther roles: "
-            + _words(set(HC.TYPOLOGY_ROLES[kind]), roles(kind)) + ".\n" + _gather(kind))
+            + _words(set(HC.TYPOLOGY_ROLES[kind]), roles(kind)) + ".\n" + _gather(kind) + _stair(brief, "general"))
 
 
-def _warehouse(kind):
+def _warehouse(kind, brief):
     import warehouse_planning as WP
     return (
         "Roles: " + ", ".join(roles(kind)) + ".\n"
@@ -377,14 +427,18 @@ def _warehouse(kind):
             WP.TRUCK_COURT_MIN, WP.ARTICULATED_TRUCK_M, WP.COURT_MARGIN_M, WP.RIGID_TRUCK_M,
             2 * WP.RIGID_TRUCK_M + WP.COURT_MARGIN_M, WP.CLEAR_HEIGHT_MIN, WP.PALLET_AISLE_MIN,
             WP.COUNTERBALANCE_AISLE_MIN, WP.VNA_AISLE_MIN, WP.SPRINKLER_CLEARANCE, WP.ESFR_CLEARANCE,
-            WP.PRODUCTION_M2_PER_PERSON, WP.STORAGE_M2_PER_PERSON))) + _gather(kind)
+            WP.PRODUCTION_M2_PER_PERSON, WP.STORAGE_M2_PER_PERSON))) + _gather(kind) + _stair(brief, "general")
 
 
-def _public(kind):
+def _public(kind, brief):
     import acs_life_safety as LS
+    # A brief that names no use, or homes the type list has no word for («سكن طلاب», «سكن عمال»):
+    # what is then drawn as housing is reviewed as housing.
+    housing = "If it is housing: " + _plot(brief, None) if kind is None else ""
     return ("Roles: " + ", ".join(roles(kind)) + ".\n"
             "A storey counts one person per %s m2: over %d people it needs two separate exits.\n"
-            % (_each(LS.PERSON_M2), LS.SINGLE_EXIT_MAX) + _below(LS.SINGLE_EXIT_MAX) + _gather(kind))
+            % (_each(LS.PERSON_M2), LS.SINGLE_EXIT_MAX) + _below(LS.SINGLE_EXIT_MAX) + _gather(kind)
+            + _stair(brief, "general") + housing)
 
 
 def text(brief, chosen=None):
@@ -397,6 +451,6 @@ def text(brief, chosen=None):
         head += 'meta.type is %s"%s"%s. ' % (("exactly ", kind, "") if sure
                                              else ("", kind, " unless the brief means another use"))
     head += "Use these role words.\n"
-    body = (_home(kind) if group == "home" else _warehouse(kind) if group == "store" else _public(kind)
-            if group == "public" else _healthcare(kind) if group == "healthcare" else _table(group, kind, brief))
+    body = (_home(kind, brief) if group == "home" else _warehouse(kind, brief) if group == "store" else _public(kind, brief)
+            if group == "public" else _healthcare(kind, brief) if group == "healthcare" else _table(group, kind, brief))
     return head + body
