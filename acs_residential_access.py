@@ -296,8 +296,8 @@ def dwelling_kind(building, brief=None, requirements=None):
             return APARTMENTS
         house_ids |= ids
         repeated |= bool(ids) and occupied[template] > 1
-        business |= any(isinstance(r, dict) and str(r.get('role') or '').lower() in BUSINESS_ROLES-{'office', 'store'}
-                        for r in floor['rooms'])
+        roles = {str(r.get('role') or '').lower() for r in floor['rooms'] if isinstance(r, dict)}
+        business |= any(role in BUSINESS_ROLES and role not in ('office', 'store') for role in roles)
     named = _type_says(building)
     house = named == SINGLE_DWELLING or said == SINGLE_DWELLING
     if repeated and not (house and len(house_ids) == 1):
