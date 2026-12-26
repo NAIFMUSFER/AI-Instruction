@@ -1665,7 +1665,7 @@ def take_street_answer(before, candidate, text, brief=None):
     the note's own words, and the storeys under the one he comes in by are named as under the street. The names are where
     every later review reads it, and the version's notes say so. A text that asks for anything more is no answer: the edit
     is judged by what it asks, and the question stays in the review."""
-    from acs_residential_access import entered_index, on_a_street, street_question
+    from acs_residential_access import entered_index, issues_as_drawn, on_a_street, street_question
     from acs_storey_names import _plain, floor_name, says_under_street, storey_name
     words = lambda part: ' '.join(re.sub(r'[^\w\s]', ' ', _plain(part)).split())
     text = str(text or '').strip()
@@ -1691,10 +1691,12 @@ def take_street_answer(before, candidate, text, brief=None):
         level['name'] = name + place
     meta = candidate['meta'] = candidate['meta'] if isinstance(candidate.get('meta'), dict) else {}
     notes = meta['assumptions'] = meta['assumptions'] if isinstance(meta.get('assumptions'), list) else []
-    # The reply to a written edit may have taken the door away: it is counted only where it still is.
+    # The reply to a written edit may have taken the door away, and a flat's own door is no entrance of the
+    # building: the door is told as one only where the review of this version counts it.
     if asked:
         up = asked[0][0]
-        kept = '، وعددنا باب ' + floor_name(up, candidate) + ' الخارجي مدخلًا من الشارع' if entered_index(candidate, levels) == up else ''
+        counted = entered_index(candidate, levels) == up and not any(i.get('no_way_in') for i in issues_as_drawn(candidate))
+        kept = '، وعددنا باب ' + floor_name(up, candidate) + ' الخارجي مدخلًا من الشارع' if counted else ''
     else:
         kept = '، وعددنا بابه الخارجي مدخلًا من الشارع' if any(
             street == at for _, _, street, _ in _upper_voids(candidate, brief)) else ''

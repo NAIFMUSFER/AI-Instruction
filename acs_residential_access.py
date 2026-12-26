@@ -1574,26 +1574,39 @@ def _people_come_in(rooms):
     walked=[dict(r,doors=[d for d in r.get('doors') or [] if not (isinstance(d,dict) and vehicle_door(d))]) for r in rooms]
     return bool({r['id'] for r in walked if not _open_ground(r) and str(r.get('role') or '').lower() not in CAR_ROLES}&ways_in(walked))
 
-def entered_index(building,levels):
+def _comes_in_over(rooms):
+    """Whether people come into a storey over others once that is the storey at the street: from the ground
+    (_from_ground), through a door of the house, or through the gate of its garden, terrace or balcony. Nobody comes in
+    over an edge with no wall there, nor across a space with no floor. The one rule for the storey the review asks about
+    (street_door_above) and for the one it counts from after the answer (entered_index)."""
+    from acs_geometry_contract import role_words
+    def drawn(room):
+        if no_floor(room):return dict(room,walls='full',doors=[])
+        return dict(room,walls='full') if _open_ground(room) and not role_words(room)[1]&GROUND_WORDS else room
+    return _from_ground(rooms) or _people_come_in([drawn(r) for r in rooms])
+
+def entered_index(building,levels,under=()):
     """The number, among the occupied ``levels``, of the storey people come into from the street. It is
     street_index while they have a way into that storey, whatever the names say. Where they have none, it is the
     lowest storey above it that has one from the ground, when that one is called the ground floor and none under it
     is, or all under it are said to be under the street: a house whose «التسوية» is stored as 0 under its «الدور
     الأرضي» was told that it has no entrance, and one over its cars to delete it (26 Dec 2026). A storey that is said
     to be under the street itself comes after the one that is not: the stray door of its bedroom is no entrance. Told
-    by the review and the sheets; no storey is numbered by it."""
+    by the review and the sheets; no storey is numbered by it. ``under``: the numbers of storeys read as if they were
+    said to be under the street: where his answer would lead, before he gives it (street_door_above)."""
     street=street_index(levels)
     rows=sorted((l for l in levels if isinstance(l,dict) and type(l.get('index',0)) is int and l.get('index',0)>=street),
                 key=lambda l:l.get('index',0))
     if len(rows)<2:return street
+    low=lambda level:level.get('index',0) in under or says_under_street(level)
     rooms=lambda level:next((found for template,found in of.items() if template==level.get('template')),[])
     try:
         of={template:[r for r in rooms if isinstance(r.get('id'),str)] for template,rooms in _rooms_of(building)}
         if _people_come_in(rooms(rows[0])):return street
-        found=[n for n,level in enumerate(rows) if n and _from_ground(rooms(level))]
+        found=[n for n,level in enumerate(rows) if n and (_comes_in_over if all(map(low,rows[:n])) else _from_ground)(rooms(level))]
     except TypeError:return street                          # doors no one can read: the plan's own check says so
-    for at in [n for n in found if not says_under_street(rows[n])][:1]+found[:1]:
-        if says_ground(rows[at]) and not any(map(says_ground,rows[:at])) or all(map(says_under_street,rows[:at])):
+    for at in [n for n in found if not low(rows[n])][:1]+found[:1]:
+        if says_ground(rows[at]) and not any(map(says_ground,rows[:at])) or all(map(low,rows[:at])):
             return rows[at].get('index',0)
     return street
 
@@ -1636,20 +1649,27 @@ def _narrow_way(rooms):
 
 def street_door_above(building):
     """(index, room, side) of the door that may be the entrance of a house on a slope: the storey
-    at the street has its doors and none to the outside, and the lowest storey above it with a
-    door to the outside has one in a room a visitor is let into. Which of the two meets the
+    people come into (entered_index) has its doors and none to the outside, and the lowest storey above it
+    with a door to the outside has one in a room a visitor is let into. Which of the two meets the
     street is the customer's to say (no_entrance asks), so until then no door of that storey is
-    called a fall (acs_plot_rules.falls). None otherwise."""
-    street=street_level([l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof'])
-    rooms=next((rooms for template,rooms in _rooms_of(building) if street and template==street.get('template')),[])
-    rooms=[r for r in rooms if isinstance(r.get('id'),str)]
+    called a fall (acs_plot_rules.falls). None otherwise: also where people would not come in by that very
+    door once the storeys under it are said to be under the street (the gate of a garden no door opens onto).
+    He is asked only what his answer settles, and never again once he has said it."""
+    levels=[l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']
+    street,storeys=street_level(levels,building),dict(_rooms_of(building))
+    rooms=[r for r in storeys.get(street.get('template') if street else None,[]) if isinstance(r.get('id'),str)]
     indoor={r['id'] for r in rooms if not _open_ground(r)}
     if not any(r.get('doors') for r in rooms) or not indoor or indoor&ways_in(rooms) or measured(building):return None
     from acs_plot_rules import upper_doors
-    found=[(min(void),room,side,door) for _,_,door,void,_,(room,side,well) in upper_doors(building) if void and well is None]
-    found=[f for f in found if (not _welcome(f[1])[0] or stair_room(f[1]))
-           and any(hi-lo>=PASSAGE_MIN_M-EPS for lo,hi in portals({'rect':f[1]['rect'],'doors':[f[3]]},f[3]['edge']))]
-    return min(found,key=lambda f:(f[0],_welcome(f[1])))[:3] if found else None
+    found=[(min(void),room,side,door,template) for template,_,door,void,_,(room,side,well) in upper_doors(building) if void and well is None]
+    airy={id(f[3]) for f in found}
+    def counts(at,room,side,door,template):         # with that door alone onto the air
+        alone=[dict(r,doors=[d for d in r.get('doors') or [] if d is door or id(d) not in airy]) for r in storeys[template] if isinstance(r.get('id'),str)]
+        return _comes_in_over(alone) and entered_index(building,levels,range(street.get('index',0),at))==at
+    found=sorted((f for f in found if (not _welcome(f[1])[0] or stair_room(f[1]))
+           and any(hi-lo>=PASSAGE_MIN_M-EPS for lo,hi in portals({'rect':f[1]['rect'],'doors':[f[3]]},f[3]['edge']))),
+                 key=lambda f:(f[0],_welcome(f[1])))
+    return next((f[:3] for f in found if counts(*f)),None)
 
 def street_question(building):
     """(street_door_above's row, the numbers of the storeys that are then under the street, the customer's answer in his
@@ -2075,6 +2095,10 @@ def issues(building,doors=True,dwelling=None,every=False):
         # A women's entrance is one more way into a home that has its own: it never stands for that one.
         declared={r['id'] for r in rooms if r['id'] in common and (
             r.get('role') in ENTRANCE_ROLES-{'women_entrance'} if at_ground else stair_room(r))}
+        if at_ground and not declared and not single and ground!=street_index(occupied_levels):
+            # A storey over others that the street meets: its common hall is its entrance, whatever it is
+            # called, or every room of the storey would be told that no way leads to it.
+            declared={rid for rid in common if str(by_id[rid].get('role') or '').lower() in CIRCULATION_ROLES}
         roots,way=declared,set()
         below=all(l['index']<ground for l in occupied_levels if l['template']==template)
         if doors and not declared and below:
@@ -2098,6 +2122,12 @@ def issues(building,doors=True,dwelling=None,every=False):
                     out.append(no_entrance(template,ground,rooms,building))
                 elif hotel:
                     issue(rid,'تعذّر التحقق من مدخل الفندق. حدّد المدخل الفعلي في المخطط وتأكد من أن بابه يفتح بكامل عرضه على الخارج.')
+                elif ground!=street_index(occupied_levels):
+                    # The storey he said meets the street: what it still lacks is told, and nothing is asked again.
+                    from acs_storey_names import floor_name
+                    issue(rid,'لا يُدخل إلى «'+said_name(by_id[rid])[:60]+'» في '+floor_name(ground,building)+' من الشارع، وهو مدخل المبنى. '
+                          +('أضف له بابًا في جداره '+EDGE_AR[best[0]]+'، فهو خارجي بطول '+_metres(best[2]-best[1])+' م.' if fits(rid)
+                            else 'لا جدار خارجي له يتسع لباب ('+_metres(ENTRANCE_RUN_M)+' م)، فانقله إلى واجهة المبنى وافتح بابه عليها.'))
                 else:
                     issue(rid,'لا باب لهذا المدخل على الخارج: باب الدخول الرئيسي يجب أن يقع كله على جدار خارجي لا يلامسه فراغ آخر.'
                           +('' if not enclosed(by_id[rid])

@@ -27,8 +27,8 @@ import acs_workspace_service as S                                               
 from acs_plan_review import PlanError                                               # noqa: E402
 from acs_plan_store import SQLitePlanStore                                          # noqa: E402
 from acs_plan_store_port import SQLitePlanStoreAdapter                              # noqa: E402
-from review_plans import door, flats, house, review, rooms                          # noqa: E402
-from acs_residential_access import entered_index                                  # noqa: E402
+from review_plans import door, flats, house, review, room, rooms                    # noqa: E402
+from acs_residential_access import entered_index, exterior_runs                     # noqa: E402
 from test_way_in_and_falls import FALL, on_a_slope, shut, two_entrances             # noqa: E402
 
 PROJECT, ACTOR, JOB = (str(uuid.UUID(int=n)) for n in (1, 2, 3))
@@ -49,6 +49,46 @@ def three_storeys(first=(), second=()):
             r['windows'] = [w for w in r['windows'] if rid != 'land']
     model['levels'].append(dict(model['levels'][1], id='L2', index=2, template='second', elevation=6.4, name='الدور الثاني'))
     return model
+
+
+def flats_with_doors(*own, landing=None):
+    """Two flats a storey and no street door below. ``own``: the rooms upstairs with a door to the outside, as (room,
+    side, the role it is given or None). ``landing``: the role of the common hall upstairs."""
+    model = shut(flats())
+    upper = rooms(model, 'upper')
+    for rid, side, role in own:
+        r = upper[rid]
+        lo, hi = next(run for run in exterior_runs(r, model['floors']['upper']['rooms'], side) if run[1] - run[0] >= 1.4)
+        r['doors'].append(dict(door(side, (lo + hi) / 2 - r['rect'][side in 'EW'], 1.2), id='own_' + rid))
+        r['windows'] = [w for w in r['windows'] if w['edge'] != side]
+        if role:
+            r.update(role=role, name={'living': 'الصالة العلوية', 'majlis': 'المجلس'}[role])
+    if landing:
+        upper['u_lobby']['role'] = landing
+    return model
+
+
+def over_a_garden(role, name, walls='full', joined=True, gate=True):
+    """The house with no street door below; upstairs a walled space with a gate stands before the hall."""
+    model = shut(house())
+    for floor in model['floors'].values():
+        for r in floor['rooms']:
+            r['rect'][1] += 4
+    model['site']['d'] = 20
+    hall = rooms(model, 'upper')['land']
+    hall['windows'] = []
+    hall['doors'] += [dict(door('N', 1.5, 1.2), id='way')] if joined else []
+    model['floors']['upper']['rooms'].append(room(
+        'front', role, [5, 0, 3, 4], *([dict(door('N', 1.5, 1.2), id='gate')] if gate else []), name=name, walls=walls))
+    return model
+
+
+def after(plan, words=None):
+    """The review of ``plan`` with the answer of its one question kept."""
+    asked, = questions(review(plan, brief=BRIEF)['issues'])
+    kept = copy.deepcopy(plan)
+    assert P.take_street_answer(plan, kept, words or asked['words'], BRIEF)
+    return kept, review(kept, brief=BRIEF)
 
 
 ASKED = {UPPER: dict(plan=two_entrances, level=1, label='نعم، الدور الأول على شارع', words='الدور الأول على الشارع العلوي',
@@ -194,6 +234,77 @@ class TheButton(unittest.TestCase):
                 # A door onto the air on a storey that is not the street's is still told.
                 self.assertEqual([f['code'] for f in after if f.get('severity') != 'advisory' and f['code'] == FALL],
                                  [FALL] if 'bed1' in first + second else [])
+
+
+class TheAnswerLeadsSomewhere(unittest.TestCase):
+    """The checker of this repair, 26 December 2026: the free answer was saved and the same question came back with the
+    same button, whose second press was refused: where the flats upstairs have doors of their own, and where the way in
+    from the upper street goes through a garden, a terrace or a balcony with a gate."""
+
+    COUNTED = 'الخارجي مدخلًا من الشارع'
+
+    def test_flats_with_doors_of_their_own_are_asked_once(self):
+        """Whatever room of an upper flat has the door, he is then told what the storey he named lacks: a door of the
+        common hall. He is not asked again, and is not told that a door the review does not count is the entrance."""
+        halls = [('u_a_hall', 'S', None), ('u_b_hall', 'S', None)]
+        living = [('u_%s_%s' % (u, part), side, None if part == 'living' else 'living')
+                  for u, side in (('a', 'W'), ('b', 'E')) for part in ('living', 'bed', 'kitchen')]
+        for own in [[one] for one in (*halls, *living, ('u_stair', 'N', None), ('u_a_kitchen', 'S', 'majlis'))] + [halls, living]:
+            with self.subTest(own=own):
+                plan = flats_with_doors(*own)
+                kept, report = after(plan)
+                self.assertEqual(questions(report['issues']), [])
+                missing, = [i for i in report['issues'] if 'وهو مدخل المبنى' in i['message']]
+                self.assertEqual(missing['room_ref'], ['upper', 'u_lobby'])
+                self.assertNotRegex(missing['message'], '[؟?]')
+                self.assertIn('الدور الأول', missing['message'])
+                self.assertIn('الجنوبي', missing['message'], 'the wall that takes the door')
+                self.assertNotIn(self.COUNTED, kept['meta']['assumptions'][-1])
+        with saved(flats_with_doors(*halls)) as (store, first):
+            done = press(store, first, STOREY, 1)
+            view = S.view(store, PROJECT, ACTOR)
+            self.assertEqual(questions(view['review_findings']), [])
+            self.assertFalse(view['authority']['can_approve_concept'])
+            self.assertEqual(len(done['edit_warnings']), 1, 'what is still missing is told with the version')
+
+    def test_the_landing_upstairs_is_the_entrance_whatever_its_use_is_called(self):
+        """The common hall of an upper storey is drawn as a corridor: with its door on the street it lets people in."""
+        for landing in ('lobby', 'corridor', 'landing', 'hall'):
+            with self.subTest(landing=landing):
+                kept, report = after(flats_with_doors(('u_lobby', 'S', None), landing=landing))
+                self.assertEqual([i['message'] for i in report['issues']], [])
+                self.assertTrue(report['can_approve'])
+                self.assertIn(self.COUNTED, kept['meta']['assumptions'][-1])
+
+    def test_a_gate_of_the_space_before_the_hall_is_the_way_in(self):
+        for role, name in (('garden', 'الحديقة الأمامية'), ('terrace', 'التراس الأمامي'), ('patio', 'جلسة خارجية'), ('balcony', 'الشرفة'),
+                           ('yard', 'الفناء الأمامي')):
+            for walls in ('full', ['N', 'S', 'W']):
+                with self.subTest(role=role, walls=walls), saved(over_a_garden(role, name, walls)) as (store, first):
+                    asked, = questions(S.view(store, PROJECT, ACTOR)['review_findings'])
+                    self.assertEqual((asked['question'], asked['level_index']), (STOREY, 1))
+                    done = press(store, first, STOREY, 1)
+                    view = S.view(store, PROJECT, ACTOR)
+                    self.assertEqual(questions(view['review_findings']), [])
+                    self.assertTrue(view['authority']['can_approve_concept'], [f['message'] for f in view['review_findings']])
+                    self.assertIn(self.COUNTED, done['edit_notes'][0])
+
+    def test_he_is_asked_only_what_his_answer_settles(self):
+        """A gate of a garden no door of the house opens onto, and a door onto a space with no floor, let nobody in
+        whichever storey meets the street: the note asks for the door, and has no button."""
+        for plan in (over_a_garden('garden', 'الحديقة الأمامية', joined=False), over_a_garden('courtyard', 'الحوش')):
+            report = review(plan, brief=BRIEF)
+            self.assertEqual(questions(report['issues']), [])
+            way, = [i for i in report['issues'] if i['code'] == 'NO_EXTERIOR_DOOR']
+            self.assertNotIn('؟', way['message'])
+            self.assertIn('أضف باب المدخل', way['message'])
+
+    def test_nobody_comes_in_over_the_edge_of_a_balcony(self):
+        """A storey over others, said to be under the street, with a balcony and no gate, is still told it has no way in."""
+        plan = over_a_garden('balcony', 'الشرفة', walls='none', gate=False)
+        plan['levels'][0]['name'] = 'بيسمنت'
+        self.assertEqual(entered_index(plan, plan['levels']), 0)
+        self.assertIn('NO_EXTERIOR_DOOR', [i['code'] for i in review(plan, brief=BRIEF)['issues']])
 
 
 class TheWrittenAnswer(unittest.TestCase):
