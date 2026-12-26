@@ -98,6 +98,9 @@ check('a PDF, DXF or floor picture refused for the model\'s values names that fi
     assert.ok(modelRefusal('DOWNSTREAM_GEOMETRY_NOT_SPECIFIED',format).endsWith('ثم اعتمدها واعرض المجسّم.'));
   }
   assert.ok(!modelRefusal('DOWNSTREAM_GEOMETRY_INVALID').includes('3D'),'the 3D view in Arabic too');
+  // Third release's check, 26 Dec 2026: a rack or a station that does not fit had no way on, and was not named.
+  for(const code of ['DOWNSTREAM_GEOMETRY_NOT_SPECIFIED','DOWNSTREAM_GEOMETRY_INVALID'])
+    for(const words of ['«إكمال قيم المجسّم»','الرفوف','محطة'])assert.ok(modelRefusal(code).includes(words),code+': '+words);
   assert.equal(modelRefusal('STALE_REVISION','pdf'),null,'other refusals keep their own words');
 });
 

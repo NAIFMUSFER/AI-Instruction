@@ -150,7 +150,10 @@ class ARackIsBuiltAtTheSizeItWasGiven(unittest.TestCase):
     def test_rows_that_cannot_stand_in_the_size_are_not_invented(self):
         room = {"rect": [0.0, 0.0, 30.0, 30.0]}
         crowded = {"id": "r", "kind": "pallet", "x": 1.0, "z": 1.0, "w": 20.0, "d": 2.0, "depth": 1.0, "rows": 3, "aisle": 3.0}
-        self.assertIsNone(D._complete_rack(crowded, room, {}), "three rows of 1 m and their aisles do not stand in 2 m")
+        kinds = {}
+        self.assertTrue(D._complete_rack(crowded, room, kinds))
+        self.assertEqual((crowded["rows"], crowded["depth"], crowded["aisle"]), (1, 2.0, 3.0), "one of three rows, back to back")
+        self.assertEqual(kinds["rack_rows"], ["فراغ"], "and said")
         for bad in ({"depth": 0}, {"aisle": -1}, {"bay": "x"}):
             self.assertIsNone(D._complete_rack({"id": "r", "x": 1.0, "z": 1.0, "w": 20.0, "d": 2.0, **bad}, room, {}))
 
@@ -234,6 +237,30 @@ class ARackNobodyMeasured(unittest.TestCase):
             self.assertEqual((rack["rows"], rack["depth"]), drawn, (rows, wide))
         stated = {"rect": [3.0, 3.0, 20.0, 4.0], "kind": "pallet", "rows": 2, "depth": 1.1, "aisle": 1.7}
         self.assertEqual({k: one_rack(stated)[0][k] for k in ("rows", "depth", "aisle")}, {k: stated[k] for k in ("rows", "depth", "aisle")})
+
+
+    def test_a_rack_larger_than_its_place_is_cut_to_it_and_said_never_removed(self):
+        """Third release's check, 26 Dec 2026: a factory's rack of three stated rows where two stand was
+        taken off its plan by the free completion, and by the save of a new design."""
+        whole = {"x": 1.0, "z": 5.0, "w": 11.0, "d": 8.0, "dir": "x", "kind": "pallet", "rows": 2, "depth": 1.1,
+                 "aisle": 3.0, "bay": 2.7, "levels": 3, "h": 4.5}
+        rows = "عدد صفوف الرفوف المذكور في «المواد الخام» لا يسعه عرضها المرسوم"
+        cut = "رفوف ذُكرت بمقاس لا يسعه مكانها أو المجسّم، فرُسم منها ما يسعه: «المواد الخام»: "
+        for change, drawn, words in (
+                ({}, {}, None),
+                ({"rows": 3}, {"rows": 2, "depth": 1.1, "aisle": 3.0}, rows),
+                ({"rows": 4}, {"rows": 2, "depth": 2.4, "aisle": 3.0}, rows),
+                ({"levels": 11}, {"levels": 10}, cut + "10 مستويات بدل 11."),
+                ({"w": 45.0}, {"x": 1.0, "w": 39.0}, cut + "الطول 39 م بدل 45 م."),
+                ({"d": 34.0}, {"z": 5.0, "d": 25.0}, cut + "العرض 25 م بدل 34 م."),
+                ({"w": 2.0}, {"bay": 2.0}, cut + "فتحة الرف 2 م بدل 2.7 م.")):
+            for kind in ("factory", "logistics", "warehouse", "retail"):
+                with self.subTest(change=change, kind=kind):
+                    rack, said = one_rack({**whole, **change}, kind=kind, name="المواد الخام")
+                    self.assertIsNotNone(rack, "the rack stays on the plan")
+                    self.assertEqual({k: rack[k] for k in {**whole, **change, **drawn}}, {**whole, **change, **drawn})
+                    self.assertNotIn("أُزيلت", said)
+                    self.assertTrue(words in said if words else said == "", said)
 
 
 class APieceIsNamedInArabicOrNotAtAll(unittest.TestCase):
@@ -345,6 +372,23 @@ class TheApprovedFilesPutThemWhereDrawn(unittest.TestCase):
         with self.assertRaises(PlanError) as refused:
             gltf(plans, rid)
         self.assertEqual(refused.exception.code, "DOWNSTREAM_GEOMETRY_NOT_SPECIFIED")
+
+    def test_a_rack_that_does_not_fit_is_corrected_by_the_free_completion(self):
+        """A warehouse's rack of nine stated rows was refused as invalid, and the completion took the rack away."""
+        model = D.normalise_building(plant("warehouse", basement=False))
+        hall = next(r for f in model["floors"].values() for r in f["rooms"] if r["id"] == "hall")
+        rack = hall["racks"][0]
+        rack.update(rows=9, depth=1.1, aisle=3.0)
+        plans, rid = self.old_form(model)
+        with self.assertRaises(PlanError) as refused:
+            gltf(plans, rid)
+        self.assertEqual(refused.exception.code, "DOWNSTREAM_GEOMETRY_INVALID")
+        result = S.complete_openings(plans, PROJECT, ACTOR, {"action": "complete_openings", "expected_head": rid})
+        self.assertFalse(any(result["completed_3d"]["removed"].values()))
+        done = S.workspace(plans, PROJECT, ACTOR).get(result["head"]).model
+        self.assertIn("عدد صفوف الرفوف المذكور في", " ".join(done["meta"]["assumptions"]))
+        approve(plans, result["head"])
+        self.check(gltf(plans, result["head"]), "warehouse")
 
     def test_a_version_saved_in_the_old_form_is_completed_in_place(self):
         """«إكمال قيم المجسّم», free, once: the values are then the version's own, and said."""

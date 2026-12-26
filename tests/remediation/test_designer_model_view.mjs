@@ -84,8 +84,12 @@ async function press({error,origin,studio=false,canPreview=true,approved=true}){
   // Live QA 2026-11-29: a warehouse steps object and clinic furniture were refused too;
   // the owner is told plainly what is completed and what is removed.
   assert.ok(['الأبواب','النوافذ','الأثاث','العناصر','قيم افتراضية معلنة','تُزال العناصر الناقصة التي لا أبعاد لها'].every(w=>edited.said.at(-1).includes(w)),edited.said.at(-1));
+  // Third release's check, 26 Dec 2026: a rack that does not fit is refused with the other code; the same press corrects it.
+  const invalid=await press({error:{code:'DOWNSTREAM_GEOMETRY_INVALID'},origin:{job:'job-1',direct:false,version:3}});
+  assert.deepEqual([invalid.shown,invalid.complete],[[['job-1',false]],true],'a value that does not fit offers it too');
+  assert.ok(['الرفوف','محطات العمل'].every(w=>invalid.said.at(-1).includes(w)),invalid.said.at(-1));
   const provenance=await press({error:{code:'DOWNSTREAM_PROVENANCE_NOT_SPECIFIED'},origin:{job:'job-1',direct:false,version:3}});
-  assert.deepEqual([provenance.shown,provenance.complete],[[['job-1',false]],false],'only missing door/window values offer it');
+  assert.deepEqual([provenance.shown,provenance.complete],[[['job-1',false]],false],'a missing identifier does not: the completion cannot give one');
   const builds=await press({error:null,origin:{job:'job-1',direct:false,version:3}});
   assert.deepEqual([builds.shown,builds.exported],[[],1],'an edited version shows its own approved 3D when it builds');
   const plain=await press({error:{code:'DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'},origin:null});

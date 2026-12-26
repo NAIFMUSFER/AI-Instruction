@@ -328,7 +328,8 @@ class Normalise(unittest.TestCase):
         or its footprint, or with a value the 3D cannot draw as stated; a word the
         3D does not know is never a reason (a "machine" with its footprint is a
         neutral block, a "walkway" a pedestrian lane, a "pack" station without its
-        height takes the 3D's)."""
+        height takes the 3D's). A rack longer than its room is cut to it and said, not
+        removed (third release's check, 26 Dec 2026)."""
         objects = [
             {"kind": "steps", "name": "درج"},                                             # no position or size
             {"kind": "tv", "x": 1, "z": 1, "w": 1.3, "d": 0.08, "h": 0.75},               # a wall panel
@@ -347,7 +348,8 @@ class Normalise(unittest.TestCase):
                            {"type": "light", "x": 1, "z": 1}, {"type": "column", "x": 2, "z": 2}, {"type": "exit", "x": 3}],
                 "racks": [{"x": 1, "z": 1, "w": 30, "d": 10, "h": 8},
                           {"x": 1, "z": 1, "w": 9, "d": 7.6, "h": 8.5, "dir": "z", "rows": 6, "aisle": 3.4},
-                          {"x": 1, "z": 1, "w": 50, "d": 10, "h": 8}],
+                          {"x": 1, "z": 1, "w": 50, "d": 10, "h": 8},                         # longer than its room
+                          {"x": 1, "z": 1, "w": 30, "h": 8}],                                 # no footprint
                 "lanes": [{"kind": "conveyor", "x": 0, "z": 12, "w": 1, "d": 20},
                           {"kind": "forklift", "x": 0, "z": 14, "w": 30, "d": 3}, {"kind": "walkway", "x": 0, "z": 0, "w": 2, "d": 2},
                           {"kind": "forklift", "x": 0, "z": 14, "w": 30}],                   # no footprint
@@ -363,7 +365,7 @@ class Normalise(unittest.TestCase):
         D.normalise_building(building)                  # ids, as at import; nothing more to complete
         admitted_by_the_handoff(building)
         self.assertEqual({k: v for k, v in counts["filled"].items() if v},
-                         {"objects": 3, "furniture": 4, "points": 1, "racks": 2, "lanes": 3, "stations": 2, "docks": 2})
+                         {"objects": 3, "furniture": 4, "points": 1, "racks": 3, "lanes": 3, "stations": 2, "docks": 2})
         self.assertEqual({k: v for k, v in counts["removed"].items() if v},
                          {"objects": 3, "points": 2, "racks": 1, "lanes": 1, "stations": 1, "docks": 1})
         tv, rug, sofa = hall["objects"]
@@ -383,7 +385,8 @@ class Normalise(unittest.TestCase):
                          "a known kind takes the 3D library's size for what is missing; a stated size is kept")
         self.assertEqual([(p["type"], p.get("height")) for p in hall["points"]],
                          [("outlet", 0.4), ("switch", 1.0), ("light", None)], "a stated height is kept")
-        rack, crowded = hall["racks"]
+        rack, crowded, long = hall["racks"]
+        self.assertEqual({k: long[k] for k in ("x", "w", "d")}, {"x": 1, "w": 39, "d": 10}, "from where it starts to the wall")
         self.assertEqual({k: crowded[k] for k in ("rows", "depth", "aisle")}, {"rows": 2, "depth": 2.4, "aisle": 3.4},
                          "six rows do not stand in 9 m: four do, back to back, and it is said")
         self.assertEqual({k: rack[k] for k in ("dir", "depth", "bay", "aisle", "levels", "rows")},
@@ -396,7 +399,9 @@ class Normalise(unittest.TestCase):
         self.assertEqual([(d["width"], d["height"], d["count"], d["pitch"]) for d in hall["docks"]],
                          [(3.0, 3.0, 1, 4.0), (4.5, 3.0, 3, 4.5)])
         notes = building["meta"]["assumptions"]
-        self.assertEqual(len(notes), 11, notes)
+        self.assertEqual(len(notes), 12, notes)
+        self.assertIn("رفوف ذُكرت بمقاس لا يسعه مكانها أو المجسّم، فرُسم منها ما يسعه: «hall»: الطول 39 م بدل 50 م. "
+                      "وسّع المساحة أو راجع الرفوف.", notes)
         self.assertIn("عدد صفوف الرفوف المذكور في «hall» لا يسعه عرضها المرسوم", " ".join(notes))
         self.assertIn("لم يحدّد المصمم ارتفاع عنصر واحد من العناصر التي لا يعرف المجسّم نوعها، فرُسمت كتلًا محايدة بمساحتها المرسومة "
                       "وبارتفاع افتراضي لفئتها: المعدات والمضخات 1.2 م (1).", notes)

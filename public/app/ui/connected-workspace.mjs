@@ -544,7 +544,7 @@ const withReference=(text,e)=>typeof e?.requestId==='string'&&/^[A-Za-z0-9_-]{4,
 function safeError(e,submitter) {
   const friendly={APPROVAL_REQUIRED:'اعتمد النسخة المختارة قبل التحويل والتصدير.',STALE_REVISION:'وصل تعديل أحدث لهذا المشروع. افتح آخر نسخة ثم أعد العملية.',LOCK_VIOLATION:'هذا التعديل يمس عنصرًا مقفلًا. عدّل الطلب أو ألغِ قفله أولًا.'};
   // Owner 2026-11-29: the way out of that refusal is one press, not a chat request.
-  if(e?.code==='DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'&&$('cwCompleteOpenings'))$('cwCompleteOpenings').hidden=false;
+  if(/^DOWNSTREAM_GEOMETRY_/.test(e?.code||'')&&$('cwCompleteOpenings'))$('cwCompleteOpenings').hidden=false;
   status(withReference(friendly[e?.code]||modelRefusal(e?.code,e?.format)||ownerMessage(e?.code,e?.message,'تعذّر إكمال العملية. حاول مجددًا.'),e),true,{submitter});
   if(e?.asks)showAsked(e.asks);
 }
@@ -2674,9 +2674,9 @@ function mount(){
       if(origin?.job&&/^DOWNSTREAM_/.test(String(error?.code||''))){
         if(!studio||!await designerInStudio(origin.job,origin))await showDesignerModel3D(origin.job,origin);
         // Owner 2026-11-29: say why the edits (his pool) are not in it, and the one-press way out.
-        if(error.code==='DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'&&$('cwCompleteOpenings')){
+        if(/^DOWNSTREAM_GEOMETRY_/.test(error.code)&&$('cwCompleteOpenings')){
           $('cwCompleteOpenings').hidden=false;
-          status((origin.direct?'هذا مجسّم المصمم. ':'هذا مجسّم المصمم من قبل تعديلاتك، فلا تظهر فيه. ')+'مجسّم نسختك نفسها تنقصه قيم: اضغط «إكمال قيم المجسّم» لنحفظ نسخة جديدة تُكمَل فيها قيم الأبواب والنوافذ والأثاث والعناصر الناقصة بقيم افتراضية معلنة، وتُزال العناصر الناقصة التي لا أبعاد لها، ثم اعتمدها واعرض المجسّم.');
+          status((origin.direct?'هذا مجسّم المصمم. ':'هذا مجسّم المصمم من قبل تعديلاتك، فلا تظهر فيه. ')+'مجسّم نسختك نفسها تنقصه قيم أو فيه ما لا يسعه مكانه: اضغط «إكمال قيم المجسّم» لنحفظ نسخة جديدة تُكمَل فيها قيم الأبواب والنوافذ والأثاث والرفوف ومحطات العمل وبقية العناصر بقيم افتراضية معلنة، وتُرسم الرفوف بما يسعه مكانها، وتُزال العناصر الناقصة التي لا أبعاد لها، ثم اعتمدها واعرض المجسّم.');
         }
         return;
       }

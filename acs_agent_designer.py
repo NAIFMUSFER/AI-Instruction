@@ -1889,7 +1889,7 @@ def _state(building, notes):
 # model, without the owner's edits. A missing value takes a stated default only
 # where one is honest (the 3D compiler's own tables, a sourced dock standard);
 # an element without its position or its footprint, or with a value the 3D
-# cannot draw as stated (a count out of range, a rack wider than its room), is
+# cannot draw as stated (a count out of range, a lane wider than its room), is
 # removed. Both are stated once in meta.assumptions. The numbers are
 # acs_compiler's RACK_DEF, STA_DEF, POINT_KINDS, OBJ_LIB and its panel/conveyor
 # heights; test_designer_workspace keeps them equal to the compiler's.
@@ -2201,7 +2201,8 @@ def _rack_rows(rack, across, kind, depth, aisle, deep):
         if rows == 1 and own is None and gap is None and across > pair and not deep:
             rows = min(2, fits(least))        # a second row before a rack too deep to reach
     elif rows > 1 and (gap is None and (across - rows * one) / (rows - 1) < least - 1e-9
-                       or own is None and gap and (across - (rows - 1) * gap) / rows < 0.8 * depth):
+                       or own is None and gap and (across - (rows - 1) * gap) / rows < 0.8 * depth
+                       or own and gap and (rows - 1) * (own + gap) > across - 0.05):
         space = gap or least
         pairs = min(rows // 2, 1 + int((across - pair) / (pair + space) + 1e-9) if across >= pair
                     else int(across >= 2 * one - 1e-9))
@@ -2216,6 +2217,25 @@ def _rack_rows(rack, across, kind, depth, aisle, deep):
     return rows, own, gap
 
 
+def _trim_rack(rack, room):
+    """What is stated larger than the room or the 3D holds, drawn as far as it goes: a rack longer or
+    wider than its room, more than ten levels, a bay longer than the rack. The words that say so."""
+    said, along = [], "w" if rack["dir"] == "x" else "d"
+    rect = room.get("rect")
+    for size, start, most in zip(("w", "d"), ("x", "z"), rect[2:] if isinstance(rect, list) and len(rect) == 4 else ()):
+        at = max(0.0, rack[start])
+        if _positive(most) and rack[size] > most > at:
+            said.append("%s %g م بدل %g م" % ("الطول" if size == along else "العرض", round(most - at, 2), rack[size]))
+            rack[start], rack[size] = at, round(most - at, 6)
+    if type(rack.get("levels")) is int and rack["levels"] > 10:
+        said.append("10 مستويات بدل %d" % rack["levels"])
+        rack["levels"] = 10
+    if _positive(rack.get("bay")) and rack["bay"] > rack[along]:
+        said.append("فتحة الرف %g م بدل %g م" % (rack[along], rack["bay"]))
+        rack["bay"] = rack[along]
+    return said
+
+
 def _complete_rack(rack, room, kinds):
     if not _placed(rack, ("x", "z"), ("w", "d")):
         return None
@@ -2223,6 +2243,8 @@ def _complete_rack(rack, room, kinds):
     if (rack["dir"] not in ("x", "z") or rack.get("rows") is not None and not _whole(rack["rows"], 1, 40)
             or not all(rack.get(k) is None or _positive(rack[k]) for k in ("depth", "bay", "aisle", "h"))):
         return None
+    trimmed = _trim_rack(rack, room)
+    used = used or bool(trimmed)
     run, across = (rack["w"], rack["d"]) if rack["dir"] == "x" else (rack["d"], rack["w"])
     top = _rack_top(room, kinds)
     kind = _rack_kind(rack, across, top, kinds.get("industrial", True))
@@ -2258,6 +2280,8 @@ def _complete_rack(rack, room, kinds):
         kinds.setdefault("rack_kinds", {})[kind] = True
     if fewer:
         kinds.setdefault("rack_rows", []).append(_room_label(room))
+    if trimmed:
+        kinds.setdefault("rack_trims", []).append("«%s»: %s" % (_room_label(room), "، ".join(trimmed)))
     return used
 
 
@@ -2659,10 +2683,11 @@ def fill_3d_defaults(building, lead="لم يحدّد المصمم"):
     wall to wall); an
     object of a kind the 3D's object library knows takes its standard size, one
     of no known kind with its footprint is a neutral block at its category's
-    height, a station of no 3D kind such a block among the furniture. An
-    element whose position or footprint is missing, or whose stated value the
-    3D cannot draw as stated (a count out of range, a rack wider than its room),
-    is removed. Every default and every removal is stated once in
+    height, a station of no 3D kind such a block among the furniture. A rack
+    with more rows, levels or length than its place holds is drawn as far as it
+    fits, and what was cut is named. An element whose position or footprint is
+    missing, or whose stated value cannot be read or drawn (a count out of range,
+    a lane wider than its room), is removed. Every default and every removal is stated once in
     meta.assumptions, so the owner approves it knowingly. Doors and windows are
     never removed. No provider call. Returns {"filled": {collection: n},
     "removed": {collection: n}, "placed": n}; "placed" counts the kept elements
@@ -2722,6 +2747,9 @@ def fill_3d_defaults(building, lead="لم يحدّد المصمم"):
         notes.append("عدد صفوف الرفوف المذكور في %s لا يسعه عرضها المرسوم مع ممر بينها، فرُسم منه ما يسعه: صفوفًا "
                      "مزدوجة ظهرًا لظهر أو أقل عددًا. وسّع المساحة أو راجع عدد الصفوف."
                      % "، ".join("«%s»" % n for n in list(dict.fromkeys(kinds["rack_rows"]))[:6]))
+    if kinds.get("rack_trims"):
+        notes.append("رفوف ذُكرت بمقاس لا يسعه مكانها أو المجسّم، فرُسم منها ما يسعه: %s. وسّع المساحة أو راجع الرفوف."
+                     % "؛ ".join(list(dict.fromkeys(kinds["rack_trims"]))[:6]))
     gone = ["%s %d" % (REMOVED_LABELS[c], removed[c]) for c in _COMPLETERS if removed[c] and c != "docks"]
     if gone:
         notes.append("%s موضع بعض العناصر أو أبعادها، أو لم تكن قيمها صالحة للمجسّم، فأُزيلت من هذه النسخة: %s."
