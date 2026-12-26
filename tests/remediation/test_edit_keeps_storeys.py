@@ -293,16 +293,59 @@ def said(plan):
     return [a for a in plan['meta'].get('assumptions') or [] if a.startswith(ST.EDIT_LEAD)]
 
 
+def widths(plan):
+    """[(from storey, clear width of its flights)] of ACS's own stairs."""
+    return sorted((o['stair']['source_level_index'], o['stair']['flight_width_m']) for f in plan['floors'].values() for r in f['rooms']
+                  for o in r.get('objects') or [] if ST._own_stair(o))
+
+
+def on_the_sheets(plan):
+    """{storey: (what its stair is drawn from, its clear width)} of the stairs that go up on the sheets."""
+    from acs_plan_drafting import drawn_room_stairs
+    return {level['index']: (item['basis'], item['flight_width_m']) for level, _, item, _ in drawn_room_stairs(plan)
+            if item and item['connects']['above'] is not None}
+
+
+def drawn_by_the_reply(reply, h=3.2, flight=1.2):
+    """``reply`` with a stair of its own in the stair room it adds, unmarked: the quick generator's prompt gives the form."""
+    level, = reply['edit']['levels']
+    stair = next(r for r in reply['edit']['floors'][level['template']]['rooms'] if r['role'] == 'stairs')
+    stair['objects'] = [{'id': 'st_new', 'kind': 'stairs', 'form': 'u_return', 'x': 1.5, 'z': 2.65, 'y': 0, 'w': 2 * flight + .1, 'd': 5.1,
+                         'h': h, 'rot': 0, 'count': 1, 'pitch': 1, 'dir': 'x', 'stair': {
+                             'schema': 'acs.stair/1', 'source_level_index': level['index'], 'target_level_index': level['index'] + 1,
+                             'source_elevation_m': level['elevation'], 'target_elevation_m': round(level['elevation'] + h, 2),
+                             'flight_width_m': flight, 'gap_m': .1, 'tread_m': .3, 'risers_per_flight': 10, 'entry_landing_m': 1.2,
+                             'mid_landing_m': 1.2, 'landing_thickness_m': .15}}]
+    return reply
+
+
+def resized(plan, *more, floor='ground', rid='stair_g', **sizes):
+    """The reply that gives ACS's stair of one room other measures (None: takes it out), with what ``more`` changes."""
+    old = next(o for r in plan['floors'][floor]['rooms'] if r['id'] == rid for o in r['objects'] if ST._own_stair(o))
+    new = copy.deepcopy(old)
+    s = new['stair']
+    s.update({k: v for k, v in sizes.items() if v is not None})
+    new.update(w=round(2 * s['flight_width_m'] + s['gap_m'], 6),
+               d=round(s['entry_landing_m'] + (s['risers_per_flight'] - 1) * s['tread_m'] + s['mid_landing_m'], 6))
+    reply = {'edit': {'floors': {floor: {'rooms': [{'id': rid, 'objects': [] if None in sizes.values() else [new]}]}}}}
+    for other in more:
+        reply['edit']['levels'] = [*reply['edit'].get('levels', []), *other['edit'].get('levels', [])]
+        for t, f in other['edit']['floors'].items():
+            reply['edit']['floors'].setdefault(t, {'rooms': []})['rooms'].extend(f['rooms'])
+    return reply
+
+
 class StairsAcsDrew(unittest.TestCase):
     """The stairs ACS drew itself are drawn again for the storeys an edit leaves (acs_stairs.redraw_stairs)."""
+    WIDER = 'الدرج الصاعد من الدور الأرضي ومن الدور الأول كان بعرض 0.90 م، ورُسم بعرض 1.20 م لأنه كان أضيق مما نرسمه من أنفسنا.'
 
-    def joined(self, plan):
+    def joined(self, plan, notes=()):
         """Every storey has ACS's stair to the next one, at the numbers and heights the storeys have now."""
         rows = [(lv['index'], z) for lv, z in ST._levels(plan)]
         self.assertEqual(stairs(plan), [a + b for a, b in zip(rows, rows[1:])])
         ST.validate_stair_report(plan)
         self.assertEqual(plan['meta']['acs_stairs']['generated_connections'], len(rows) - 1)
-        self.assertEqual(said(plan), [])
+        self.assertEqual(said(plan), [ST.EDIT_LEAD + note for note in notes])
         return [n for n, _ in rows]
 
     def test_each_edit_of_the_storeys_leaves_a_stair_between_every_two(self):
@@ -361,7 +404,7 @@ class StairsAcsDrew(unittest.TestCase):
                 lv['index'] += lv['index'] > 1
             b['levels'].append({'id': 'LM', 'index': 2, 'template': 'more', 'name': 'الدور الجديد'})
         out = edited(plan, between)
-        self.assertEqual(self.joined(out), [0, 1, 2, 3])
+        self.assertEqual(self.joined(out, [self.WIDER]), [0, 1, 2, 3])
         self.assertEqual([lv['template'] for lv in out['levels']], ['residential_2', first, 'more', second, 'roof'])
 
     def test_one_storey_of_a_shared_floor_changed_alone(self):
@@ -423,10 +466,7 @@ class StairsAcsDrew(unittest.TestCase):
         """An added storey ACS's stair does not reach leaves the whole core to be drawn from its rooms: the sound 1.0 m
         stair of the two storeys below was replaced, and no note said so (26 Dec 2026)."""
         from acs_plan_drafting import drawn_room_stairs
-        aside = another(2, elevation=6.4)
-        aside['edit']['floors']['new']['rooms'][-1]['rect'] = [9, 4, 3, 5.5]
         for name, plan, reply, pairs in (
-                ('beside the one below', villa(2, basement=False), aside, 'بين الدور الأرضي والدور الأول'),
                 ('a storey too high', villa(2, basement=False), another(2, elevation=7.2), 'بين الدور الأرضي والدور الأول'),
                 ('a basement with its door in another wall', villa(3, basement=False), another(-1, 'below', elevation=-3.2, name='القبو'),
                  'بين الدور الأرضي والدور الأول، وبين الدور الأول والدور الثاني')):
@@ -434,6 +474,11 @@ class StairsAcsDrew(unittest.TestCase):
                 out = edited(own_stairs(plan), reply)
                 self.assertIn('أُعيد أيضًا رسم الدرج %s بقدر ما تتسع غرفته' % pairs, said(out)[0])
                 self.assertEqual({item['basis'] for level, room, item, _ in drawn_room_stairs(out) if item}, {'STAIR_ROOM'})
+        aside = another(2, elevation=6.4)                           # a stair room elsewhere: the stair under it stays as it was
+        aside['edit']['floors']['new']['rooms'][-1]['rect'] = [9, 4, 3, 5.5]
+        out = edited(own_stairs(villa(2, basement=False)), aside)
+        self.assertEqual((widths(out), on_the_sheets(out)), ([(0, 1.0)], {0: ('STAIR_CONTRACT', 1.0)}))
+        self.assertEqual(said(out), [ST.EDIT_LEAD + ST._STOPPED['STAIR_CORE_ALIGNMENT_CHANGED'].format(a='الدور الأول', b='الدور الجديد')])
         plan = villa(2, basement=False)                             # none of ACS's own below: nothing was replaced
         next(r for r in plan['floors']['up1']['rooms'] if r['id'] == 'u1_stair')['rect'] = [9, 4, 3, 5.5]
         plan = ST.with_default_stairs(U.validate(plan))[0]
@@ -462,7 +507,7 @@ class StairsAcsDrew(unittest.TestCase):
                                                  'floors': {'more': {'rooms': [dict({k: v for k, v in r.items() if k != 'objects'}, id='t_' + r['id'], **{
                                                      k: [dict(o, id='t_%s_%s%d' % (r['id'], k, i)) for i, o in enumerate(r.get(k) or [])] for k in ('doors', 'windows')})
                                                      for r in shared_floor()['floors']['residential_2']['rooms']]}}}})
-        self.assertEqual((self.joined(added), {o['stair']['flight_width_m'] for _, rows in shape(added) for o in rows}), ([0, 1, 2, 3], {1.2}),
+        self.assertEqual((self.joined(added, [self.WIDER]), {o['stair']['flight_width_m'] for _, rows in shape(added) for o in rows}), ([0, 1, 2, 3], {1.2}),
                          'a core with a stair more is drawn whole: its flights meet on landings of one depth')
         plan = own_stairs(villa(2, basement=False))
         out = edited(plan, parking(room('lobby', 'corridor', [5, 0, 3, 4], ('W', 2), name='موزع القبو')))
@@ -477,10 +522,9 @@ class StairsAcsDrew(unittest.TestCase):
         aside['edit']['floors']['new']['rooms'][-1]['rect'] = [9, 4, 3, 5.5]
         rooms = lambda floor, *rows: {'edit': {'floors': {floor: {'rooms': list(rows)}}}}
         out = edited(own_stairs(villa(2, basement=False)), aside)
-        other = rooms('ground', {'id': 'living', 'name': 'صالة العائلة'})
-        for reply in (other, rooms('new', {'id': 'new_u1_stair', 'rect': [9, 4, 3, 5.4]})):
+        for reply in (rooms('ground', {'id': 'living', 'name': 'صالة العائلة'}), rooms('new', {'id': 'new_u1_stair', 'rect': [9, 4, 3, 5.4]})):
             left = edited(out, reply)                               # another room, and a stair room no better: nothing moves
-            self.assertEqual((stairs(left), left['meta']['acs_stairs'], said(left)), ([], out['meta']['acs_stairs'], [said(out)[0].split(' أُعيد')[0]] if reply != other else said(out)))
+            self.assertEqual((stairs(left), left['meta']['acs_stairs'], said(left)), ([(0, 0.0, 1, 3.2)], out['meta']['acs_stairs'], said(out)))
             self.assertIs(ST.redraw_stairs(out, left), left)
             out = left
         self.assertEqual(self.joined(edited(out, rooms('new', {'id': 'new_u1_stair', 'rect': [5, 4, 3, 5.5]}))), [0, 1, 2])
@@ -490,15 +534,18 @@ class StairsAcsDrew(unittest.TestCase):
         بين الدور الأرضي والدور الأول», of the same two storeys, in one note."""
         higher = lambda n: {'edit': {'levels': [{'id': 'L1', 'elevation': 4.0}, {'id': 'L2', 'elevation': 7.2}][:n - 1]}}
         longer = lambda n: {'edit': {'floors': {'ground': {'rooms': [{'id': 'stair_g', 'rect': [5, 4, 3, 6]}]}}}}
-        for name, reply, words in (('a higher ground floor', higher, 'الارتفاع بين الدور الأرضي والدور الأول'),
-                                   ('one stair room made longer', longer, 'لا يصل درج بين الدور الأرضي والدور الأول')):
+        for name, reply, words, again in (('a higher ground floor', higher, 'الارتفاع بين الدور الأرضي والدور الأول', 1),
+                                          ('one stair room made longer', longer, 'لم نرسم من أنفسنا درجًا بين الدور الأرضي والدور الأول', 0)):
             for storeys in (2, 3):
                 with self.subTest(name, storeys=storeys):
-                    note, = said(edited(own_stairs(villa(storeys, basement=False)), reply(storeys)))
+                    out = edited(own_stairs(villa(storeys, basement=False)), reply(storeys))
+                    note, = said(out)
                     self.assertIn(words, note)
                     self.assertEqual(note.count('بين الدور الأرضي والدور الأول'), 1, note)
-                    self.assertEqual(note.count('أُعيد أيضًا رسم الدرج بين الدور الأول والدور الثاني بقدر'), storeys - 2, note)
-                    self.assertEqual(note.count('أُعيد'), storeys - 2, note)
+                    self.assertEqual(note.count('أُعيد أيضًا رسم الدرج بين الدور الأول والدور الثاني بقدر'), again * (storeys - 2), note)
+                    self.assertEqual(note.count('أُعيد'), again * (storeys - 2), note)
+                    self.assertIn(0, on_the_sheets(out), 'the sheets draw one there: the note does not say that none is')
+                    self.assertEqual(widths(out), [] if again else [(1, 1.0)][:storeys - 2], 'the stair over it stays as it was')
 
     def test_a_kept_note_calls_the_storeys_by_their_present_names(self):
         """The same checker: the storey was renamed «دور الضيوف», and the note went on speaking of «الدور الجديد»."""
@@ -598,6 +645,110 @@ class StairsAcsDrew(unittest.TestCase):
                 self.assertEqual(said(out), [ST.EDIT_LEAD + 'رُسم بين الدور الأول والدور الجديد درج مثل الدرج المرسوم تحته، فراجع مقاسه قبل الاعتماد.'])
 
 
+    def test_a_stair_the_reply_draws_for_its_own_storey_leaves_the_house_its_stair(self):
+        """Round three, 26 Dec 2026: «أضف قبو», the reply drew the basement's stair itself, and the villa was left with no
+        stair between its two storeys, on the sheets and in the files; the note said it had been drawn again."""
+        for name, plan, reply, own in (
+                ('a basement', 2, basement(), [(0, 1.0)]),
+                ('a storey between', 3, another(1, elevation=3.2), [(0, 1.0), (2, 1.0)]),
+                ('a storey between two', 2, another(1, elevation=3.2), [(0, 1.0)]),
+                ('a storey on top', 2, another(2, elevation=6.4), [(0, 1.0)])):
+            with self.subTest(name):
+                reply = drawn_by_the_reply(reply)
+                if name == 'a storey on top':                       # the reply draws the stair under it: there is none over it
+                    new = reply['edit']['floors']['new']['rooms'][-1].pop('objects')[0]
+                    new['stair'].update(source_level_index=1, target_level_index=2, source_elevation_m=3.2, target_elevation_m=6.4)
+                    reply['edit']['floors']['up1'] = {'rooms': [{'id': 'u1_stair', 'objects': [new]}]}
+                out = edited(own_stairs(villa(plan, basement=False)), reply)
+                self.assertEqual(widths(out), own)
+                rows = [(lv['index'], z) for lv, z in ST._levels(out)]
+                self.assertEqual(sorted(stairs(out) + stairs(out, own=False)), [a + b for a, b in zip(rows, rows[1:])])
+                self.assertEqual({n: basis for n, (basis, _) in on_the_sheets(out).items()}, {n: 'STAIR_CONTRACT' for n, _ in rows[:-1]})
+                self.assertEqual(said(out), [], 'nothing was lost and nothing drawn again')
+                ST.validate_stair_report(out)
+
+    def test_a_stair_the_reply_draws_in_the_room_of_acs_s_takes_its_place(self):
+        """«وسّع الدرج», answered with a stair under another id: both stood in one room, and the sheets drew the old one."""
+        plan = own_stairs(villa(3, basement=False))
+        wide = dict(resized(plan, flight_width_m=1.2, entry_landing_m=1.2, mid_landing_m=1.2)['edit']['floors']['ground']['rooms'][0]['objects'][0],
+                    id='st_wide', z=2.65)
+        wide.pop('stair_provenance')
+        out = edited(plan, {'edit': {'floors': {'ground': {'rooms': [{'id': 'stair_g', 'objects': [wide]}]}}}})
+        self.assertEqual((widths(out), stairs(out, own=False), said(out)), ([(1, 1.0)], [(0, 0.0, 1, 3.2)], []))
+        self.assertEqual(on_the_sheets(out), {0: ('STAIR_CONTRACT', 1.2), 1: ('STAIR_CONTRACT', 1.0)})
+        ST.validate_stair_report(out)
+        self.assertEqual(edited(out, {'edit': {'floors': {'ground': {'rooms': [{'id': 'living', 'name': 'صالة العائلة'}]}}}})['floors']['up1'],
+                         out['floors']['up1'], 'nothing more to draw')
+
+    def test_the_width_he_asked_for_stays_when_a_storey_is_added(self):
+        """Round three, 26 Dec 2026: flights of 1.20 m, asked for and drawn, were 1.00 m again after «أضف دور», or where
+        both were asked for at once; nothing said so."""
+        for storeys in (2, 3):
+            plan = own_stairs(villa(storeys, basement=False))
+            wide = edited(plan, resized(plan, flight_width_m=1.2))
+            self.assertEqual((widths(wide)[0], said(wide)), ((0, 1.2), []))
+            for name, from_, reply in (('then a storey on top', wide, another(storeys, elevation=round(3.2 * storeys, 2))),
+                                       ('then a basement', wide, basement()),
+                                       ('with a storey on top', plan, resized(plan, another(storeys, elevation=round(3.2 * storeys, 2)), flight_width_m=1.2))):
+                with self.subTest(name, storeys=storeys):
+                    out = edited(from_, reply)
+                    self.assertEqual(self.joined(out), sorted(lv['index'] for lv in out['levels']))
+                    self.assertEqual(dict(widths(out))[0], 1.2)
+                    # The added storey takes the measures of the stair next to it.
+                    beside = {'then a basement': (-1, 1.2)}.get(name, (storeys - 1, 1.2 if storeys == 2 else 1.0))
+                    self.assertIn(beside, widths(out))
+                    self.assertEqual({n: w for n, (_, w) in on_the_sheets(out).items()}, dict(widths(out)))
+        plan = own_stairs(villa(2, basement=False))
+        higher = edited(edited(plan, resized(plan, flight_width_m=1.2)), {'edit': {'levels': [{'id': 'L1', 'elevation': 3.6}]}})
+        self.assertEqual((widths(higher), said(higher)), ([(0, 1.2)], []), 'more steps, the same width')
+
+    def test_a_measure_that_does_not_fit_is_named(self):
+        """The width he had is said with the one it has now, and one the edit asked for and ACS could not draw is said too."""
+        plan = own_stairs(villa(2, basement=False))
+        wide = edited(plan, resized(plan, flight_width_m=1.2))
+        small = lambda rid: {'rooms': [{'id': rid, 'rect': [5.3, 4, 2.4, 5.5], 'doors': [{'id': rid + '_d0', 'offset': 1.2}]}]}
+        out = edited(wide, {'edit': {'floors': {'ground': small('stair_g'), 'up1': small('u1_stair')}}})
+        self.assertEqual((widths(out), said(out)), ([(0, 1.0)], [
+            ST.EDIT_LEAD + 'الدرج الصاعد من الدور الأرضي كان بعرض 1.20 م، ورُسم بعرض 1.00 م لأن غرفته لا تتسع له كما كان.']))
+        refused = 'بقي الدرج بين الدور الأرضي والدور الأول بعرض 1.00 م: المقاس المطلوب لا تتسع له غرفته، أو لا يلتقي ببابيها في الدورين.'
+        for more in ((), (another(2, elevation=6.4),)):
+            out = edited(plan, resized(plan, *more, flight_width_m=1.6))
+            self.assertEqual((widths(out), said(out)), ([(n, 1.0) for n in range(1 + len(more))], [ST.EDIT_LEAD + refused]))
+        out = edited(plan, resized(plan, another(2, elevation=6.4), flight_width_m=.8))
+        self.assertEqual((widths(out), said(out)), ([(0, 1.0), (1, 1.0)], [
+            ST.EDIT_LEAD + 'بقي الدرج بين الدور الأرضي والدور الأول بعرض 1.00 م: المقاس المطلوب أضيق مما نرسمه من أنفسنا.']))
+
+    def test_a_storey_another_stair_reaches_is_not_called_unreached(self):
+        """Round three, 26 Dec 2026: two stairs, the main one drawn up to the new storey, and the note said that no stair
+        reaches it, and asked for an edit. The stair that stops is named, and nothing is asked."""
+        def served(rooms, tag):
+            rooms.append(room(tag + '_service', 'stairs', [14, 4, 3, 5.5], ('N', 1.5), name='درج الخدمة', core_id='s2'))
+        plan = villa(2, basement=False)
+        for t, f in plan['floors'].items():
+            served(f['rooms'], t)
+        plan = ST.with_default_stairs(U.validate(plan))[0]
+        self.assertEqual(stairs(plan), [(0, 0.0, 1, 3.2)] * 2)
+        out = edited(plan, another(2, elevation=6.4))
+        self.assertEqual(stairs(out), [(0, 0.0, 1, 3.2)] * 2 + [(1, 3.2, 2, 6.4)])
+        self.assertEqual(said(out), [ST.EDIT_LEAD + 'درج الخدمة في الدور الأول لا يصل إلى الدور الجديد، ويصل إليه درج آخر.'])
+        both = another(2, elevation=6.4)
+        served(both['edit']['floors']['new']['rooms'], 'new')
+        out = edited(plan, both)
+        self.assertEqual((stairs(out), said(out)), ([(0, 0.0, 1, 3.2)] * 2 + [(1, 3.2, 2, 6.4)] * 2, []))
+
+    def test_what_the_reply_did_to_a_stair_of_acs_s_is_kept_or_told(self):
+        """Round three, 26 Dec 2026: a tread of 28 cm, or the stair taken out, was undone without a word."""
+        plan = own_stairs(villa(2, basement=False))
+        out = edited(plan, resized(plan, tread_m=.28))
+        tread = lambda plan: [o['stair']['tread_m'] for f in plan['floors'].values() for r in f['rooms'] for o in r.get('objects') or []]
+        self.assertEqual((tread(out), said(out)), ([.28], []))
+        self.assertEqual(tread(edited(out, another(2, elevation=6.4))), [.28, .28])
+        renamed = {'edit': {'floors': {'ground': {'rooms': [{'id': 'living', 'name': 'صالة العائلة'}]}}}}
+        out = edited(plan, resized(plan, renamed, stair=None))
+        self.assertEqual((widths(out), said(out)), ([(0, 1.0)], [
+            ST.EDIT_LEAD + 'أبقينا الدرج بين الدور الأرضي والدور الأول، إذ لا يصل بينهما درج غيره.']))
+
+
 class OnePlace(unittest.TestCase):
     def test_every_written_change_passes_the_one_count(self):
         """An edit and the correction of a new design apply a reply in one function, which counts the storeys."""
@@ -612,7 +763,7 @@ class OnePlace(unittest.TestCase):
 class Saved(unittest.TestCase):
     """The whole path: the plan is saved, edited in writing, saved again and reviewed."""
 
-    def journey(self, plan, reply):
+    def journey(self, plan, reply, files=None):
         import acs_generation_job as JOBS
         from test_connected_workspace import Runner, command
         with tempfile.TemporaryDirectory() as directory:
@@ -628,7 +779,10 @@ class Saved(unittest.TestCase):
                     'action': 'chat_edit', 'job_id': JOB, 'expected_head': head, 'confirmed': True,
                     'max_provider_calls': 3, 'notes': NOTE})
             ws = S.workspace(store, PROJECT, ACTOR)
-            return ws.get(saved).model, ws.review(saved)
+            answer = ws.get(saved).model, ws.review(saved)
+            if files:
+                files(ws, saved, Path(directory))
+            return answer
 
     def test_three_edits_of_the_storeys_end_in_a_plan_that_can_be_approved(self):
         for name, plan, reply, storeys in (
@@ -657,6 +811,38 @@ class Saved(unittest.TestCase):
                 up = [level['index'] for level, _, item, _ in drawn_room_stairs(model) if item and item['connects']['above'] is not None]
                 self.assertEqual(up, [lv['index'] for lv in sorted(model['levels'], key=lambda lv: lv['index']) if lv.get('kind') != 'roof'][:-1])
                 self.assertEqual(len(stairs(model)), storeys - 1)
+
+    def test_the_ifc_file_holds_every_stair_beside_one_the_reply_drew(self):
+        """«أضف قبو» with a stair of the reply's own: the file held one stair for three storeys."""
+        sys.path.insert(0, str(HERE.parents[1] / 'tools'))
+        from acs_plan_ifc_export import export_approved_ifc
+        from plan_determinism import _force_approve
+        held = []
+
+        def files(ws, saved, folder):
+            _force_approve(ws, saved)
+            export_approved_ifc(ws, saved, folder / 'plan.ifc')
+            held.append((folder / 'plan.ifc').read_text(encoding='utf-8').count('=IFCSTAIR('))
+        _, review = self.journey(villa(2, basement=False), drawn_by_the_reply(basement()), files)
+        self.assertTrue(review['can_approve'], [i.get('message') for i in review['issues']])
+        self.assertEqual(held, [2])
+
+    def test_a_stair_left_as_it_was_is_told_in_acs_s_own_words(self):
+        """Round three, 26 Dec 2026: «احذف الدرج», and the card said that the AI had returned the same plan; it had not:
+        ACS drew the stair again."""
+        from acs_plan_bridge import ChatEditUnchanged
+        plan = own_stairs(villa(2, basement=False))
+        for name, reply, words in (
+                ('taken out', resized(plan, stair=None), 'أبقينا الدرج بين الدور الأرضي والدور الأول، إذ لا يصل بينهما درج غيره.'),
+                ('too wide', resized(plan, flight_width_m=1.6),
+                 'بقي الدرج بين الدور الأرضي والدور الأول بعرض 1.00 م: المقاس المطلوب لا تتسع له غرفته، أو لا يلتقي ببابيها في الدورين.')):
+            with self.subTest(name):
+                with self.assertRaises(ChatEditUnchanged) as caught:
+                    self.journey(villa(2, basement=False), reply)
+                told = 'لم يتغيّر المخطط، فلم نحسب طلبك منفّذًا. ' + words
+                self.assertEqual(str(caught.exception), told)
+                row = {'error_code': caught.exception.code, 'checkpoint': caught.exception.checkpoint()}
+                self.assertEqual(S.unchanged_chat_message(row), told, 'the page reads it from the saved job')
 
 
 if __name__ == '__main__':
