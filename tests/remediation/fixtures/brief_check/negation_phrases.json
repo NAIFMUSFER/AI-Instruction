@@ -4585,8 +4585,7 @@
    "absent": [],
    "present": [],
    "asks_basement": true,
-   "extra_level": true,
-   "level_count": 2
+   "extra_level": true
   },
   {
    "id": "BS-05",
@@ -4595,8 +4594,7 @@
    "absent": [],
    "present": [],
    "asks_basement": true,
-   "extra_level": true,
-   "level_count": 2
+   "extra_level": true
   }
  ]
 }
