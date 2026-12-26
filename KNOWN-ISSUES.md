@@ -2202,6 +2202,8 @@ behind and below it, so an undrawn aisle on the ground storey does not set it of
   make it larger.
 - A truck door asked for on a side wall takes a truck's length of land there, so the halls
   can end below the stated area although another wall was free.
+- A walled yard that stands before the docks and has only a person's door is not told as a yard no
+  truck can enter.
 - A car park that was moved or cut is not checked against the exit doors that open onto it.
 - The page's own draft 3D does not merge a doorway stated twice. A door written in one room only,
   beside a wall up to 10 cm off, is not cut through that wall.
