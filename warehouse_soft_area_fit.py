@@ -38,6 +38,20 @@ def _role(room):
     return str(room.get('role') or '').strip().lower()
 
 
+def _least_rows(requirements):
+    return [q for q in requirements or [] if isinstance(q, dict) and q.get('metric') == 'min_space_area_by_role_m2'
+            and isinstance(q.get('role'), str) and _num(q.get('expected'))]
+
+
+def _least_areas(requirements):
+    """{role: m2}: the least area the customer confirmed for the rooms of a role."""
+    least = {}
+    for q in _least_rows(requirements):
+        role = q['role'].strip().lower()
+        least[role] = max(least.get(role, 0.0), float(q['expected']))
+    return least
+
+
 def _area(items):
     return math.fsum(r['rect'][2] * r['rect'][3] * count for _, r, count in items)
 
@@ -291,13 +305,7 @@ def fit_soft_area(building, requirements, target, rows=(), keep=(), widen=True):
     target = float(target) if _num(target) and target > 0 else None
     every = _weighted_rooms(building)
     if not every: return building
-    minima={}; source_ids={}
-    for q in requirements or []:
-        if not isinstance(q,dict) or q.get('metric')!='min_space_area_by_role_m2': continue
-        role=q.get('role'); value=q.get('expected')
-        if not isinstance(role,str) or not _num(value): continue
-        key=role.strip().lower(); minima[key]=max(minima.get(key,0.0),float(value))
-        source_ids.setdefault(key,[]).append(q.get('id'))
+    minima = _least_areas(requirements)
     hard=math.fsum(minima.values())
     if target is not None and hard > target + EPS:
         raise PlanError('INFEASIBLE_HARD_PROGRAM','Confirmed warehouse role-area minima exceed the building target')
@@ -379,7 +387,7 @@ def fit_soft_area(building, requirements, target, rows=(), keep=(), widen=True):
     diag=out.setdefault('meta',{}).setdefault('acs_stage_diagnostics',[])
     diag.append({'code':'WAREHOUSE_SOFT_AREA_FIT','before_m2':round(before,4),'after_m2':round(_area(_weighted_rooms(out)),4),
                  'target_m2':target,'hard_minima_m2':round(hard,4),
-                 'requirement_ids':sorted({i for ids in source_ids.values() for i in ids if isinstance(i,str)})})
+                 'requirement_ids':sorted({q['id'] for q in _least_rows(requirements) if isinstance(q.get('id'),str)})})
     return out
 
 
@@ -422,13 +430,10 @@ def _made_smaller(building, requirements, target, whole=False):
     of what is over, no role under its confirmed minimum; ``whole``: the drawing made smaller as one,
     so rooms that meet still meet. ``building`` itself when it is no larger, or when the minima leave
     no room for it."""
-    every, minima, drawn = _weighted_rooms(building), {}, Counter()
+    every, minima, drawn = _weighted_rooms(building), _least_areas(requirements), Counter()
     before = _area(every)
     if not (_num(target) and target > 0) or before <= target + EPS:
         return building
-    for q in requirements or []:
-        if isinstance(q, dict) and q.get('metric') == 'min_space_area_by_role_m2' and isinstance(q.get('role'), str) and _num(q.get('expected')):
-            minima[q['role'].strip().lower()] = max(minima.get(q['role'].strip().lower(), 0.0), float(q['expected']))
     for item in every:
         drawn[_role(item[1])] += _area([item])
     free = {role: max(0.0, area - minima.get(role, 0.0)) for role, area in drawn.items()}
@@ -595,7 +600,10 @@ def fit_to_land(building, requirements, target, intents=(), setbacks=None, court
     every = _weighted_rooms(building)
     if not every or any(not WP._rect(r) for _, r, _ in every):
         return building, []
+    stated, least_rooms = target, math.fsum(_least_areas(requirements).values())
     target = float(target) - outside if _num(target) and target > outside else None
+    if target is not None and target < least_rooms <= stated:       # the least areas come before a canopy
+        target = least_rooms
     before, own_site = _area(every), WP.site_is_building(requirements)
     setbacks = {} if own_site else dict(setbacks or {})
     asked, main = WP.dock_target(requirements)[0], {id(r) for r in WP._main(building)}
@@ -605,6 +613,8 @@ def fit_to_land(building, requirements, target, intents=(), setbacks=None, court
     stairs = _stairs(building, building)
 
     def fits(total, rows, widen=True):
+        if total is not None and total < least_rooms - EPS:
+            return None                 # a smaller building leaves no place for the least areas he confirmed
         some, out = list(stairs), None
         for _ in range(3):
             out = fit_soft_area(building, requirements, total, rows + some, keep, widen)
@@ -619,13 +629,14 @@ def fit_to_land(building, requirements, target, intents=(), setbacks=None, court
         if plan is building:
             return []
         now, out = _area(_weighted_rooms(plan)), []
-        if target is not None and abs(now - target) <= 0.005 * target < abs(before - target):
+        missed = target is not None and abs(now - target) > EPS         # as the review measures it (acs_plan_review)
+        if target is not None and not missed and abs(before - target) > 0.005 * target:
             out.append('تبلغ مساحة المبنى %s م² المطلوبة' % WP._fmt(target + outside))
         if short and WP.dock_doors(WP.layout_docks(plan, requirements, intents, brief)[0]) >= asked:
             out.append('تتسع واجهات الأرصفة لأبوابها المطلوبة (%d)' % asked)
         if stairs and not _stairs(plan, plan):
             out.append('يتسع بيت الدرج لدرجات الدور كاملة')
-        if target is not None and abs(now - target) > 0.005 * target:
+        if missed:
             WP.disclose(plan, ['تنبيه: مساحة المبنى المطلوبة %s م²، والمرسوم %s م²؛ لا تتسع الأرض لها مع بقية المطلوب. '
                                'وسّع الأرض أو عدّل المساحة أو أضف دورًا.' % (WP._fmt(target + outside), WP._fmt(now + outside))])
         return out or ['يبقى المبنى كله داخل حدود الأرض']

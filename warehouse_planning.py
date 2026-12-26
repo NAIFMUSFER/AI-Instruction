@@ -752,6 +752,25 @@ GROUND_LEAST_M = 1.0        # a strip of ground narrower than this is not drawn
 ROOF_STEP_M = 0.5           # what is cut of a canopy or a portico is cut to whole steps of this
 
 
+def _land_reaches(rect, box, halls):
+    """Whether the open land round ``box`` (the building's outline) reaches ``rect`` without crossing one of
+    ``halls``: it stands in a notch of the building, not in a court the building stands round."""
+    lines = [sorted({box[a] - 1, box[a + 2] + 1, rect[a], rect[a] + rect[a + 2], *(v for r in halls for v in (r[a], r[a] + r[a + 2]))})
+             for a in (0, 1)]
+    middle = lambda cell: [(lines[a][cell[a]] + lines[a][cell[a] + 1]) / 2 for a in (0, 1)]
+    holds = lambda r, cell: all(r[a] < v < r[a] + r[a + 2] for a, v in enumerate(middle(cell)))
+    free = {(i, j) for i in range(len(lines[0]) - 1) for j in range(len(lines[1]) - 1)
+            if min(lines[0][i + 1] - lines[0][i], lines[1][j + 1] - lines[1][j]) > 1e-6 and not any(holds(r, (i, j)) for r in halls)}
+    todo = [cell for cell in free if not all(box[a] < v < box[a + 2] for a, v in enumerate(middle(cell)))]
+    seen = set(todo)
+    while todo:
+        i, j = todo.pop()
+        more = {(i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)} & free - seen
+        seen |= more
+        todo += more
+    return any(holds(rect, cell) for cell in seen)
+
+
 def ground_apart(building, requirements):
     """(building, aside): ``building`` without the spaces outside it (_outside_space) the planner drew
     as rooms: a truck court, a car park, a ramp, a canopy, a portico. Left among the rooms, one was
@@ -760,7 +779,8 @@ def ground_apart(building, requirements):
     back once the building stands (ground_back). ``aside``: [{'room', 'box' (the building's outline
     then), 'size' ([w, d], None where no land is left for it), 'built' (it comes back as a room: a
     roof stands over it, or a confirmed requirement counts its role)}]. A court the building stands
-    round is part of its plan."""
+    round is part of its plan, and so is the yard between two halls that stand apart; the notch an
+    office leaves beside the docks is open land."""
     template, site = ground_template(building), _site(building)
     if template is None or site is None or site_is_building(requirements) or 1 != sum(
             1 for lv in building.get('levels') or [] if isinstance(lv, dict) and lv.get('template') == template):
@@ -778,12 +798,14 @@ def ground_apart(building, requirements):
     box = footprint_of(out, _main(out)) if outside else None
     if box is None:
         return building, []
-    halls = [_rect(r) for r in _rooms(out, template)]
+    halls, blocks = [_rect(r) for r in _rooms(out, template)], _buildings(out)
 
     def within(g):
         x, z, w, d = _rect(g)
         return (min(x - box[0], z - box[1], box[2] - x - w, box[3] - z - d) >= -PIECE_M
-                and all(_apart(_rect(g), r) >= -PIECE_M for r in halls))
+                and all(_apart(_rect(g), r) >= -PIECE_M for r in halls)
+                and (1 < sum(any(_apart(_rect(g), _rect(r)) < SLOT_M - 1e-6 for r in block) for block in blocks)
+                     or not _land_reaches(_rect(g), box, halls)))
     stays = []                      # of two drawn on each other there, one has the place
     for g in sorted(outside, key=lambda g: _role(g) not in counted):
         if within(g) and all(_apart(_rect(g), _rect(o)) >= -PIECE_M for o in stays):
@@ -924,12 +946,13 @@ def ground_back(building, aside, setbacks=None, court=TRUCK_COURT_MIN):
     now, truck = footprint_of(out, _main(out)), (court - COURT_MARGIN_M) / 2.0
     rooms = _rooms(out, template)
     busy, lanes = [_rect(r) for r in rooms], _before_trucks(rooms, truck, truck, False)
-    cut, gone, kept, moved, opened, off_lanes = [], [], [], [], [], False
+    cut, gone, held, kept, moved, opened, off_lanes = [], [], [], [], [], [], False
 
-    def told(room, rect, part, least=PIECE_M):
-        """Whether ``room`` is drawn; what was cut of ``rect``, or that it is not there, is told."""
+    def told(room, rect, part, least=PIECE_M, taken=False):
+        """Whether ``room`` is drawn; what was cut of ``rect``, or that it is not there, is told. ``taken``: the
+        land holds it, and something else has its place."""
         if part is None:
-            gone.append('«%s»' % said_name(room))
+            (held if taken else gone).append('«%s»' % said_name(room))
         elif max(abs(a - b) for a, b in zip(part[2:], rect[2:])) >= least:
             cut.append('«%s» إلى %s × %s م' % (said_name(room), _fmt(part[2]), _fmt(part[3])))
         return part is not None
@@ -950,8 +973,10 @@ def ground_back(building, aside, setbacks=None, court=TRUCK_COURT_MIN):
         if part is not None and _open_air_room(room) and _walls(room) and (over or shut(dict(room, rect=part), floor['rooms'])):
             room['walls'] = 'none'                      # its walls would keep the trucks, or everybody, out
             opened.append(room)
+        if part is None and item['size']:               # its place is the trucks' way, or another roof's
+            item['taken'] = _roof_place(item, now or item['box'], land, busy[:len(rooms)])[1] is not None
         item['size'] = part and part[2:]
-        if told(room, rect, part, ROOF_STEP_M):
+        if told(room, rect, part, ROOF_STEP_M, item.get('taken')):
             room['rect'] = part
             floor['rooms'].append(room)
             busy.append(part)
@@ -999,6 +1024,9 @@ def ground_back(building, aside, setbacks=None, court=TRUCK_COURT_MIN):
     if cut:
         notes.append('قُصّت %s، لتبقى في الأرض الخالية حول المبنى%s.' % (
             ' و'.join(cut), ' ولا تقف في طريق الشاحنات إلى أبوابها' if off_lanes else ''))
+    if held:
+        notes.append('تنبيه: لم تُرسم %s، لأن مكانها أمام أبواب الشاحنات أو تشغله مظلة أخرى. اطلبها عند جدار آخر إن كنت '
+                     'تحتاجها.' % ' و'.join(dict.fromkeys(held)))
     if gone:
         notes.append('تنبيه: لم يبق في الأرض مكان لـ%s بعد وضع المبنى، فلم تُرسم. وسّع الأرض أو صغّر المبنى إن كنت '
                      'تحتاجها.' % ' ولـ'.join(dict.fromkeys(gone)))
@@ -1847,11 +1875,11 @@ def _walk_ok(rooms):
     x0, z0 = min(_rect(r)[0] for r in floor), min(_rect(r)[1] for r in floor)
     x1 = max(_rect(r)[0] + _rect(r)[2] for r in floor)
     z1 = max(_rect(r)[1] + _rect(r)[3] for r in floor)
-    if math.hypot(x1 - x0, z1 - z0) <= EGRESS_TRAVEL_M:
-        return True
+    if math.hypot(x1 - x0, z1 - z0) <= EGRESS_TRAVEL_M and not any(_open_air_room(r) for r in rooms if _rect(r)):
+        return True                             # round a court the walk is longer than the straight line
     if _far_from(floor, [_exit_point(room, door) for room, door in exits]) > EGRESS_TRAVEL_M / 1.05:
         return False
-    travel = exit_travel(floor)
+    travel = exit_travel(rooms)
     return travel is None or travel[0] <= EGRESS_TRAVEL_M
 
 
@@ -1893,26 +1921,34 @@ def _place_exits(rooms):
         x, z, w, d = _rect(zone)
         def point(side, u):
             return {'N': (x + u, z), 'S': (x + u, z + d), 'W': (x, z + u), 'E': (x + w, z + u)}[side]
+        def leads_out(side, u):
+            """Whether people leave by a door there: a court or a canopy with a wall all round is no way out."""
+            if not any(_open_air_room(r) for r in rooms if _rect(r)):
+                return True
+            doors, had = zone['doors'], len(personnel_exits_of(rooms))
+            zone['doors'] = doors + [{'id': 'try', 'kind': 'exit', 'edge': side, 'offset': u, 'width': EXIT_DOOR_W, 'height': ROOM_DOOR_H,
+                                      'to': 'outside'}]
+            counted = len(personnel_exits_of(rooms)) > had
+            zone['doors'] = doors
+            return counted
         # The walls the trucks stand at (any dock on the storey): exits face away from them.
         docked = {dk.get('edge') for r in rooms for dk in r.get('docks') or [] if isinstance(dk, dict)}
         picks = []
         if not hall_has:
             # The first exit away from the dock walls (their opposite wall first), mid-run.
-            first = min(spots, key=lambda s: (s[0] in docked, _OPPOSITE[s[0]] not in docked, -(s[2] - s[1]),
-                                              EDGES.index(s[0])))
-            picks = [(first[0], (first[1] + first[2]) / 2)]
+            by = sorted(spots, key=lambda s: (s[0] in docked, _OPPOSITE[s[0]] not in docked, -(s[2] - s[1]), EDGES.index(s[0])))
+            picks = next(([spot] for spot in ((side, (a + b) / 2) for side, a, b in by) if leads_out(*spot)), [])
+        if picks:
             # The second as far from the first as the walls allow (a run's end or middle),
             # on a wall without docks where one serves.
-            p0 = point(*picks[0])
-            best = None
+            p0, more = point(*picks[0]), []
             for side, a, b in spots:
                 for u in (a, (a + b) / 2, b):
                     q = point(side, u)
                     key = (side not in docked, round(math.hypot(q[0] - p0[0], q[1] - p0[1]), 6))
-                    if key[1] >= EXIT_SPACING_MIN and (best is None or key > best[0]):
-                        best = (key, side, u)
-            if best is not None:
-                picks.append((best[1], best[2]))
+                    if key[1] >= EXIT_SPACING_MIN:
+                        more.append((key, side, u))
+            picks += next(([spot[1:]] for spot in sorted(more, key=lambda m: m[0], reverse=True) if leads_out(*spot[1:])), [])
         placed = []
         number = sum(1 for dr in zone['doors'] if isinstance(dr, dict) and dr.get('kind') == 'exit')
 
