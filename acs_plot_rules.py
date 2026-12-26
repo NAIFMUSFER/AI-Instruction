@@ -1643,8 +1643,9 @@ def fall_findings(building, brief=None):
 
 def take_street_answer(before, candidate, text, brief=None):
     """Whether a written edit answers what the review of the saved plan (``before``) asks about its upper entrance
-    (fall_findings), in the note's own words or with «نعم». The storey is then named as standing on the upper street in
-    ``candidate``, where every later review reads it, and the version's notes say so. Any other sentence changes nothing."""
+    (fall_findings): the whole text is the note's own words, or «نعم». The storey is then named as standing on the upper
+    street in ``candidate``, where every later review reads it, and the version's notes say so. A text that asks for
+    anything more is no answer: the edit is judged by what it asks, and the question stays in the review."""
     from acs_residential_access import on_a_street
     from acs_storey_names import _plain, floor_name, storey_name
     at = next((held for _, _, _, held in _upper_voids(before, brief) if held is not None), None)
@@ -1653,16 +1654,17 @@ def take_street_answer(before, candidate, text, brief=None):
     if level is None or on_a_street(level):
         return False
     words = lambda part: ' '.join(re.sub(r'[^\w\s]', ' ', _plain(part)).split())
-    said = [part for part in map(words, re.split(r'[.\n؛;!؟?]', str(text or ''))) if part]
     storey = '(?:%s)' % '|'.join({words(floor_name(at, before)), words(floor_name(at))})
     on = '(?:هو )?(?:عليه? |ب)(?:(?:ال)?(?:مستوي|منسوب) )?(?:ال)?شارع(?: (?:ال)?(?:علوي|اعلي|خلفي|امامي|جانبي|ثاني))?'
-    if said != ['نعم'] and not any(re.fullmatch(f'(?:نعم )?{storey} {on}|نعم {on}', part) for part in said):
+    if re.search('[?؟]', str(text or '')) or not re.fullmatch(f'نعم|(?:نعم )?{storey} {on}|نعم {on}', words(text)):
         return False
     was = storey_name(level, candidate['levels'])
     level['name'] = was + ' (على الشارع العلوي)'
     meta = candidate['meta'] = candidate['meta'] if isinstance(candidate.get('meta'), dict) else {}
     notes = meta['assumptions'] = meta['assumptions'] if isinstance(meta.get('assumptions'), list) else []
-    notes.append('سجّلنا جوابك في اسم الدور: أصبح «' + was + '» يُسمّى «' + level['name'] + '»، وعددنا بابه الخارجي مدخلًا من الشارع.')
+    kept = any(street == at for _, _, street, _ in _upper_voids(candidate, brief))      # the reply may have taken the door away
+    notes.append('سجّلنا جوابك في اسم الدور: أصبح «' + was + '» يُسمّى «' + level['name'] + '»'
+                 + ('، وعددنا بابه الخارجي مدخلًا من الشارع.' if kept else '.'))
     return True
 
 

@@ -579,6 +579,47 @@ class AnEntranceOnEachStreet(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIsNone(self.edited(two_entrances(), text))
 
+    def test_an_answer_with_another_request_is_that_request_alone(self):
+        """The last checker, 26 December 2026: «الدور الأول على الشارع العلوي. أضف حمامًا…» was saved as done where the reply had
+        changed nothing, and what the reply said of the bathroom was lost."""
+        import acs_plan_bridge as B
+        from acs_plan_lock_binding import PlanLockWorkspace
+
+        def refused(text, reason=None):
+            ws = PlanLockWorkspace(verifier=B.existing_geometry_verifier)
+            head = ws.propose(two_entrances(), brief='فيلا دورين', requirements=[], expected_head=None, note='V1')
+            reply = copy.deepcopy(head.model)
+            if reason:
+                reply.setdefault('meta', {})['chat_outcome'] = {'kind': 'no_space', 'reason': reason}
+            with self.assertRaises(Exception) as caught:
+                B.admit_bound_chat_edit_candidate(ws, [{'text': text}], expected_head=head.id, candidate=reply)
+            return type(caught.exception), str(caught.exception)
+        for request, reason, words in (('أضف حمامًا داخل غرفة نوم 1', 'لا مساحة لحمام دون تصغير الغرفة المجاورة', 'لا مساحة لحمام'),
+                                       ('كبّر المطبخ إلى 9 × 9 م', None, 'أكبر ما يتسع')):
+            alone = refused(request, reason)
+            self.assertIn(words, alone[1])
+            for answer in ('الدور الأول على الشارع العلوي. ', 'نعم. ', 'نعم الدور الأول على شارع، '):
+                with self.subTest(answer=answer, request=request):
+                    self.assertEqual(refused(answer + request, reason), alone)
+        # Done as asked: the version is saved, the storey keeps its name and the question stays.
+        def wider(model):
+            rooms(model, 'upper')['bed1']['windows'][0]['width'] = 2.6
+        saved = self.edited(two_entrances(), 'الدور الأول على الشارع العلوي. وسّع نافذة غرفة نوم 1', wider)
+        self.assertEqual(saved['levels'][1]['name'], 'الدور الأول')
+        self.assertIn('على شارع؟', ' '.join(messages(review(saved, brief='فيلا دورين'))))
+        self.assertIsNone(self.edited(two_entrances(), 'الدور الأول على الشارع العلوي؟'), 'asked, not answered')
+
+    def test_the_answer_counts_the_door_only_while_it_is_there(self):
+        def without(model):
+            hall = rooms(model, 'upper')['land']
+            hall['doors'] = [d for d in hall['doors'] if d.get('id') != 'up']
+        for change, counted in ((None, True), (without, False)):
+            with self.subTest(counted=counted):
+                saved = self.edited(two_entrances(), 'الدور الأول على الشارع العلوي', change)
+                note, = [n for n in saved['meta']['assumptions'] if 'سجّلنا جوابك' in n]
+                self.assertIn('«الدور الأول (على الشارع العلوي)»', note)
+                self.assertIs('وعددنا بابه الخارجي مدخلًا من الشارع' in note, counted)
+
     def test_a_bedroom_or_a_living_room_upstairs_has_no_street_door(self):
         for rid, side, at in (('bed1', 'W', 7), ('bed2', 'E', 3.3), ('land', 'N', 1.5)):
             model = house()

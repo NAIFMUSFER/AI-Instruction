@@ -1391,8 +1391,8 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     detached_candidate, _ = apply_shapes(
         detached_candidate, [r for r in acs_brief_check.extract(said) if r.get('metric') == acs_brief_check.SHAPE_METRIC],
         said, brief=before.brief, requirements=json.loads(before.requirements_json), locked=before.locked_rooms)
-    # «هل الدور الأول على شارع؟»: the customer's answer to the review of the saved plan is kept whatever the
-    # reply did with it. No other sentence is read for it, so an unchanged reply is refused below as it was.
+    # «هل الدور الأول على شارع؟»: a text that is the customer's answer and nothing more is kept, whatever the reply
+    # did with it. An edit that asks for anything is not read for one, so an unchanged reply is refused as it was.
     acs_plot_rules.take_street_answer(before.model, detached_candidate, said, before.brief)
     reject_unchanged_chat_candidate(before.model, detached_candidate, outcome, said)
     _state_new_seating_defaults(before.model, detached_candidate)
