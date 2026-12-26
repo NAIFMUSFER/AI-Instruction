@@ -18,7 +18,7 @@ import acs_core_align as CA
 import acs_self_heal as SH
 from acs_plan_bridge import existing_geometry_verifier
 from acs_stairs import with_default_stairs
-from review_plans import codes, door, flats, house, messages, review, room, rooms, window, with_basement
+from review_plans import codes, door, flats, house, messages, review, room, rooms, window, with_basement, with_store
 
 ROOT = Path(__file__).resolve().parents[2]
 LIFT = {'ground': 'lift_g', 'upper': 'lift_u'}
@@ -360,6 +360,33 @@ class OnePlace(unittest.TestCase):
         for name in ('بهو الدرج', 'مخزن الدرج', 'بسطة الدرج', 'غرفة سلمان'):
             rooms(beside, 'ground')['living'].update(name=name, role='other')
             self.assertEqual(CA.name_cores(copy.deepcopy(beside)), beside, name)
+
+    def test_a_room_is_no_stair_for_the_words_of_its_hidden_id(self):
+        """«مخزن تحت الدرج» under the id «under_stairs» was made a stair on both storeys, and a plan that could be
+        approved was blocked by its short room and its doors (26 Dec 2026). The name is what the customer reads."""
+        import acs_plan_drafting as DR
+        from acs_agent_designer import normalise_building
+        for rid, name in (('under_stairs', 'مخزن تحت الدرج'), ('stair_electrical', 'غرفة كهرباء'), ('stairs_garden', 'حديقة داخلية'),
+                          ('near_lift', 'غرفة قياس'), ('elevator_pit', 'غرفة مكائن المصعد'), ('r9', 'خزانة الدرج')):
+            for use in ('other', ''):
+                with self.subTest(id=rid, name=name, use=use):
+                    model = with_store(rid, name, use)
+                    read = normalise_building(copy.deepcopy(model))
+                    for template in ('ground', 'upper'):
+                        store = rooms(read, template)[rid + '_' + template]
+                        self.assertEqual((store.get('role') or '', 'core_id' in store), (use, False))
+                    self.assertFalse([n for n in read['meta'].get('assumptions') or [] if 'قرأنا' in n])
+                    if use:
+                        self.assertTrue(review(read)['can_approve'], messages(review(read)))
+                    self.assertEqual([len(DR.level_drafting(read, i, [], [])['stairs']) for i in (0, 1)], [1, 1])
+        # Under a name that says nothing the id still says it to the checks, and no use is written from it.
+        for name in (None, '', 'غرفة 3'):
+            self.assertEqual(CA.core_kind({'id': 'stair_1', 'name': name}), 'stairs', name)
+            self.assertEqual(CA.core_kind({'id': 'stair_1', 'name': 'المصعد'}), 'lift')
+            unnamed = with_store('stair_b', 'x', 'other')
+            for template in ('ground', 'upper'):
+                rooms(unnamed, template)['stair_b_' + template]['name'] = name
+            self.assertEqual(CA.name_cores(copy.deepcopy(unnamed)), unnamed)
 
     def test_a_stair_mostly_over_the_one_below_is_told_as_off_its_place(self):
         """Not «there is no stair»: with two hidden ids the customer was told to draw one, over the one he drew."""

@@ -2520,7 +2520,9 @@ def admit_prior_reading(store, project_id, actor_id, command, prior, *, note, re
         requirements = requirements(building)
     requirements = command["requirements"] if requirements is None else requirements
     from acs_self_heal import reset
+    from acs_core_align import name_cores
     reset(building)      # FB-35: this version's record says what was repaired when it was made
+    name_cores(building)      # a reading saved before a stair was read by its name, as a new reading is (acs_plan_sources)
     revision = ws.propose(building, brief=command["brief"], requirements=requirements,
                           expected_head=expected, note=note)
     _view_result(ws, "generate", revision.id)
