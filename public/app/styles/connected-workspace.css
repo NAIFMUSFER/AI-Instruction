@@ -558,6 +558,7 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace .cw-chat-ask button{min-height:44px;overflow-wrap:anywhere}
 #designWorkspace .cw-advanced-tools #cwMoreBody > *{margin-top:12px}
 #designWorkspace #cwCompareControls{width:100%}
+#designWorkspace #cwSemanticLockStatus.cw-lock-refused{color:var(--cw-bad);font-weight:600}
 #designWorkspace .cw-semantic-locks{padding-top:6px;border-top:1px solid var(--cw-line)}
 @media(min-width:1000px){
  #designWorkspace #cwReviewContent{grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);grid-auto-flow:row dense;align-items:start}
