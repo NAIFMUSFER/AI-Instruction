@@ -1522,8 +1522,7 @@ def _walk_ok(rooms):
     """Every point of the storey within EGRESS_TRAVEL_M of a personnel exit: a floor
     whose diagonal is shorter needs no walk measured; else a straight line first,
     then the walk (exit_travel)."""
-    floor = [r for r in rooms if _rect(r) and not _open_air_room(r) and _role(r) not in _NOT_A_ROOM]
-    exits = personnel_exits_of(floor)
+    floor, exits = _floor_and_exits(rooms)
     if not floor or not exits:
         return not floor
     x0, z0 = min(_rect(r)[0] for r in floor), min(_rect(r)[1] for r in floor)
@@ -1635,8 +1634,32 @@ def outside_vehicle_doors(rooms):
 
 def personnel_exits_of(rooms):
     """[(room, door)]: the doors of one storey's rooms a person leaves the building by
-    (acs_residential_access.exit_doors, the one rule for every building)."""
+    (acs_residential_access.exit_doors, the one rule for every building). ``rooms`` is the whole
+    storey, its yards too: with a yard walled all round left out of the list, the door onto it
+    was read as a door onto the street, and the warehouse was approved (26 Dec 2026)."""
     return exit_doors([r for r in rooms if _rect(r) is not None], industrial=True)
+
+
+def _floor_and_exits(rooms):
+    """(floor, exits) of one storey: the rooms a person walks through to leave it, its yards left
+    out, and the doors they leave by (personnel_exits_of)."""
+    exits = [(room, door) for room, door in personnel_exits_of(rooms) if _role(room) not in _NOT_A_ROOM]
+    return [r for r in rooms if _rect(r) and _role(r) not in _NOT_A_ROOM
+            and (not _open_air_room(r) or any(r is room for room, _ in exits))], exits
+
+
+def _shut_yards_told(rooms, exits):
+    """(their names, the gate to open, the yard) of the spaces with a wall all round and no gate
+    (acs_residential_access.shut_yards) that hold back a door people would leave by, or None."""
+    from acs_residential_access import EDGE_AR, shut_yards
+    found = [(yard, side) for yard, side in shut_yards([r for r in rooms if _rect(r) is not None])
+             if len(personnel_exits_of([r for r in rooms if r is not yard])) > len(exits)]
+    if not found:
+        return None
+    yard, side = next((f for f in found if f[1]), found[0])
+    return (('مساحة مغلقة' if len(found) == 1 else 'مساحات مغلقة') + ' بلا بوابة: '
+            + ' و'.join('«%s»' % said_name(y) for y, _ in found[:4]),
+            'افتح بوابة في جدار «%s» %s الخارجي، أو ' % (said_name(yard), EDGE_AR[side]) if side else '', yard)
 
 
 def disclose(building, notes):
@@ -1732,8 +1755,7 @@ def exit_travel(rooms):
     """(metres, exits) of the longest walk from a ground-floor point to the nearest
     personnel exit (personnel_exits_of), or None when the floor has no such exit or
     is too large or too broken to measure."""
-    rooms = [r for r in rooms if _rect(r) and not _open_air_room(r) and _role(r) not in _NOT_A_ROOM]
-    exits = personnel_exits_of(rooms)
+    rooms, exits = _floor_and_exits(rooms)
     if not rooms or not exits or len(rooms) > _EGRESS_MAX_ROOMS:
         return None
     x0 = min(_rect(r)[0] for r in rooms)
@@ -2791,8 +2813,14 @@ def _egress_findings(model):
         return []
     out = []
     own = _said_type(model)
-    exits = personnel_exits_of(rooms)
-    if not exits:
+    exits = personnel_exits_of(every)
+    shut = _shut_yards_told(every, exits)
+    if not exits and shut:
+        out.append(finding('WAREHOUSE_NO_PERSONNEL_EXIT',
+                           'لا يوجد في %s باب للأفراد يُخرج منه إلى الخارج: أبواب الأفراد في الدور الأرضي تفتح على %s. '
+                           '%sأضف بابًا للأفراد على جدار خارجي للصالة.' % (_the(own), shut[0], shut[1]),
+                           room_ref=[template, shut[2].get('id')]))
+    elif not exits:
         out.append(finding('WAREHOUSE_NO_PERSONNEL_EXIT',
                            'لا يوجد في %s باب للأفراد يُخرج منه إلى الخارج؛ أبواب الأرصفة والشاحنات لا تُعدّ '
                            'مخرجًا للأفراد. أضف بابًا للأفراد على جدار خارجي للصالة (ويُفضّل مخرجان متباعدان)، '
@@ -2805,8 +2833,9 @@ def _egress_findings(model):
         out.append(finding('WAREHOUSE_EXITS_SHORT',
                            'في الدور الأرضي ل%s %s للأفراد، ويتسع لنحو %s (46.5 م² للشخص في التخزين '
                            'و9.3 م² في المكاتب%s)، فيلزمه %s على الأقل. أضف مخارج للأفراد على الجدران الخارجية '
-                           'للصالة متباعدة بعضها عن بعض.%s'
+                           'للصالة متباعدة بعضها عن بعض.%s%s'
                            % (_the(own)[1:], exits_words(len(exits)), people(load), ' وصالات الإنتاج' if production else '', exits_words(need),
+                              ' ولا يُعدّ مخرجًا باب يفتح على %s؛ %sأضف مخرجًا آخر.' % shut[:2] if shut else '',
                               ' هذا العدد تقدير يراجعه المهندس، فلا يمنع الاعتماد.' if told else ''),
                            severity='advisory' if told else None))
     limit, where = _travel_limit(model)

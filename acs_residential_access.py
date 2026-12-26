@@ -1527,9 +1527,8 @@ def no_entrance(template,index,rooms,building=None):
     meets the street (street_door_above); for upper floors handed in alone it names the storey the
     file lacks. Told once, for a building of any type."""
     from acs_storey_names import floor_name,said_name
-    from acs_geometry_contract import role_words
     name=lambda room:'«'+said_name(room)[:60]+'»'
-    outside,storey=_walked_into(rooms),floor_name(index,building)
+    storey=floor_name(index,building)
     fits=lambda room:(best:=entrance_wall(room,rooms)) is not None and best[2]-best[1]>=ENTRANCE_RUN_M-EPS
     indoor=[r for r in rooms if not _open_ground(r)] or rooms
     def rank(room):
@@ -1540,9 +1539,7 @@ def no_entrance(template,index,rooms,building=None):
         ' في جدار '+name(room)+' '+EDGE_AR[best[0]]+'، فهو خارجي بطول '+_metres(best[2]-best[1])+' م،' if fits(room)
         else ': لا جدار خارجي فيه يتسع لباب ('+_metres(ENTRANCE_RUN_M)+' م)، فانقل '+name(room)+' إلى واجهة المبنى وافتح بابه عليها')
     why,fix='لا يوجد في '+storey+' أي باب يفتح إلى الخارج، فلا مدخل للمبنى.',add
-    slit,yard=_narrow_way(rooms),lambda r:_open_ground(r) or enclosed(r) and bool(role_words(r)[1]&{'garage','parking','carport'})
-    shut=min((r for r in rooms if yard(r) and id(r) not in outside and any(o is not r and _drawn_link(r,o) for o in indoor)
-              and fits(r)),key=lambda r:not _open_ground(r),default=None)
+    slit,shut=_narrow_way(rooms),next((r for r,side in shut_yards(rooms) if side),None)
     if slit:
         room,what=slit[0],'بوابة ' if _open_ground(slit[0]) else 'باب '
         why='لا يُدخل إلى المبنى من الخارج: '+what+name(room)+' الخارجي'+('ة' if _open_ground(room) else '')+' في '+storey \
@@ -1574,6 +1571,20 @@ def no_entrance(template,index,rooms,building=None):
         fix='ف'+fix
     return {'code':'NO_EXTERIOR_DOOR','room_ref':[template,room['id']],'severity':'error','no_way_in':True,
             'message':why+' '+fix+' قبل الاعتماد.'}
+
+def shut_yards(rooms):
+    """[(space, side)] of one storey: the yards and car parks the doors of its rooms open onto and nobody
+    walks out of, with a wall all round and no gate. ``side`` is the outside wall that takes a gate, None
+    where there is none. A yard under the sky first."""
+    from acs_geometry_contract import role_words
+    outside,out=_walked_into(rooms),[]
+    indoor=[r for r in rooms if not _open_ground(r)] or rooms
+    for room in rooms:
+        if (not (_open_ground(room) or enclosed(room) and role_words(room)[1]&{'garage','parking','carport'})
+                or _entered(room,rooms,outside) or not any(o is not room and _drawn_link(room,o) for o in indoor)):continue
+        best=entrance_wall(room,rooms)
+        out.append((room,best[0] if best and best[2]-best[1]>=ENTRANCE_RUN_M-EPS else None))
+    return sorted(out,key=lambda found:not _open_ground(found[0]))
 
 def shut_out(building):
     """Advice, never a stop: a garden, a terrace or a pool of the street storey with a wall all round
@@ -1628,6 +1639,8 @@ def _unreached(building):
                 held=[o for o in rooms if not _open_ground(o)]
                 roots|={r['id'] for r in held if not enclosed(r)
                         and any(b-a>=PASSAGE_MIN_M-EPS for side in OPPOSITE for a,b in exterior_runs(r,held,side,True))}
+            # No way in and nowhere to walk from: the warehouse check has told it, once (measured).
+            if indoor and not roots:continue
         else:
             roots={r['id'] for r in rooms if core_room(r)}|(ways_in(rooms) if below else set())
         # As in the apartment walk, a court or light well is open to
