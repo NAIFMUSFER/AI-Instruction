@@ -333,7 +333,7 @@ async function runTakesTheWordsOfItsStart(K){
  assert.ok(!/غيّرت الوصف/.test(await K.status(there)),await K.status(there));
  // the version's words hold the line his box added: it is not lost there, and asking again adds nothing
  assert.equal(await there.locator('#cwBrief').inputValue(),BRIEF+' مع مسبح.\nغرفة خادمة.','the words of the version');
- const again=await K.askDesign(there);assert.ok(!/أضفنا إلى وصفك|تعارض/.test(again),'nothing to add to words that say it: '+again);
+ await there.locator('[data-step="1"]').click();const again=await K.askDesign(there);assert.ok(!/أضفنا إلى وصفك|تعارض/.test(again),'nothing to add to words that say it: '+again);
  assert.deepEqual(context.errors,[]);
 }
 
@@ -439,7 +439,7 @@ async function theStudioHoldsTheWholeDesign(K){
 async function everyButtonReadsUnderTheMouse(K){
  for(const scheme of ['light','dark']){
   const context=await K.device({studio:false,scheme}),page=await context.newPage(),weak=[];let looked=0;
-  if(scheme==='light')await reviewed(K,page,'أزرار');else{await K.signIn(page,'فتحنا مشروعك');await K.idle(page);}
+  if(scheme==='light')await reviewed(K,page,'أزرار');else{await K.signIn(page);await K.idle(page);}
   for(const step of [1,2,3,4]){
    await page.locator('[data-step="'+step+'"]').click();
    if(step===1)await page.evaluate(()=>{const b=document.querySelector('#cwTypeChips button');if(b&&!document.querySelector('#cwTypeChips button[aria-pressed=true]'))b.click();});
@@ -523,8 +523,9 @@ async function theNextPersonFindsNothingOfHis(K){
  assert.match(await page.locator('#cwLeftRunning').innerText(),new RegExp(NAME));
  const kept=()=>page.evaluate(name=>[sessionStorage,localStorage].flatMap((store,i)=>Object.keys(store).filter(k=>(k+' '+store.getItem(k)).includes(name)).map(k=>(i?'local ':'tab ')+k)),NAME);
  assert.ok((await kept()).some(k=>k.startsWith('tab ')),'the tab holds it while he works');
- await page.evaluate(()=>document.querySelector('#cwLogout').click());
- await page.waitForURL(/signin=1/);await page.locator('#acsAuthEmailToggle').waitFor({state:'visible'});
+ // the address says signin=1 before and after: the page of before is told by its mark
+ await page.evaluate(()=>{window.__his=true;document.querySelector('#cwLogout').click();});
+ await page.waitForFunction(()=>!window.__his&&document.querySelector('#acsAuthEmailToggle')?.getClientRects().length>0,null,{timeout:60000});
  assert.deepEqual(await kept(),[],'nothing of his is left in the tab or the browser');
  assert.ok(!(await page.locator('body').innerText()).includes(NAME));
  await K.op('finish');
