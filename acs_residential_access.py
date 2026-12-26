@@ -31,9 +31,13 @@ WALL_GAP_M = 0.10
 # between two walls (acs_plan_integrity.VOID_MIN_WIDTH_M). A door from here up to the narrowest
 # leaf of the drafting standard is a way in told as narrow (acs_apartment_quality.narrow_ways).
 PASSAGE_MIN_M = 0.5
-# Where a person comes in, and what he walks through (acs_dwelling_zoning reads them here).
+# Where a person comes in, what he walks through and where he sits (acs_dwelling_zoning reads them here).
 ENTRY_ROLES = frozenset({'entrance','entry','lobby','foyer','hall','guest_lobby','vestibule'})
 CIRCULATION_ROLES = ENTRY_ROLES|{'hallway','corridor','passage','landing','distributor','circulation','reception'}
+LIVING_ROLES = frozenset({'living', 'living_room', 'family', 'family_room', 'family_living', 'lounge', 'sitting',
+                          'sitting_room'})
+MAJLIS_ROLES = frozenset({'majlis', 'majlis_men', 'majlis_women', 'men_majlis', 'women_majlis', 'guest_majlis',
+                          'diwaniya'})
 SINGLE_DWELLING = 'single_dwelling'
 APARTMENTS = 'apartments'
 # A building for another use (a clinic, a warehouse, an office…): no dwelling, so
@@ -718,6 +722,9 @@ MINIMUM_CITATION=_MINIMUM_TABLE['citation_ar']
 MINIMUM_SOURCE='momah_2024'
 MINIMUMS={role:row for row in _MINIMUM_TABLE['rooms'] for role in row['roles']}
 BEFORE_WIDTH_M=dict(_MINIMUM_TABLE['before_width_m'])
+# A villa's bedroom: a bed, a wardrobe and the way round them. An assumption, told to the designer
+# and noted by the villa's review (acs_villa_program), never a block.
+VILLA_BEDROOM_MIN_M2=9.0
 _WC_NAME=re.compile(_MINIMUM_TABLE['wc_name'])
 _BATH_NAME=re.compile(_MINIMUM_TABLE['bath_name'])
 _CORNER_NAME=re.compile(_MINIMUM_TABLE['corner_name'])
@@ -1610,12 +1617,17 @@ def entered_index(building,levels,under=()):
             return rows[at].get('index',0)
     return street
 
+def under_entrance(building,levels):
+    """The storeys under the one people come into (entered_index) that are no basement (street_index): those a
+    house on a slope leaves under its street."""
+    at,street=entered_index(building,levels),street_index(levels)
+    return [l for l in levels if isinstance(l,dict) and type(l.get('index',0)) is int and street<=l.get('index',0)<at]
+
 def street_by_word(building,levels):
     """The number of the storey people come into (entered_index) where only words put it at the street: every storey
     under it is said to be under the street, and it is not the one called the ground floor. Nothing drawn shows the
     ground there, so the review says it is an assumption (acs_plot_rules.street_door_notes). None otherwise."""
-    at,street=entered_index(building,levels),street_index(levels)
-    under=[l for l in levels if isinstance(l,dict) and type(l.get('index',0)) is int and street<=l.get('index',0)<at]
+    at,under=entered_index(building,levels),under_entrance(building,levels)
     here=next((l for l in levels if isinstance(l,dict) and l.get('index',0)==at),None)
     return at if under and here and (not says_ground(here) or any(map(says_ground,under))) else None
 
@@ -1694,8 +1706,8 @@ def street_question(building):
     return above,under,low+' تحت مستوى الشارع، والمدخل من '+up
 
 # A house on a slope has a street at two of its storeys, and only the plan or the customer can say so.
-# A customer's words never open an upper door: they turn the review's question into a stated assumption, or
-# a door that would go for free into a question (acs_plot_rules._upper_voids).
+# A customer's words never open an upper door, and none is read for one: they turn the review's question about an
+# entrance of the storey's own into a stated assumption (acs_plot_rules._upper_voids).
 _ENTRANCE_ROOM={'entrance','entry','women_entrance'}
 UPPER_HALLS=CIRCULATION_ROLES|ENTRANCE_ROLES
 # The letters are acs_storey_names._plain's: «على» is «علي», «منحدرة» is «منحدره».
@@ -1773,23 +1785,28 @@ def upper_hall(room):
 # A door upstairs stands in the place of the one below it no further than this along the wall.
 SAME_DOOR_M=1.0
 
-def own_upper_entrance(building,template,room,door,brief=None):
-    """Whether ``door``, of a room of the first storey above the street's, is that storey's own way in. It is where the
-    room is an entrance by its role or its name, but for two. The street storey's entrance drawn again: the same name as
-    it is written, and its outside door on the same side, in the same place. And the inner hall of a flat, among two
-    lived-in homes or more, which is entered from the common landing; a house of a pair has a stair of its own."""
+def street_entrance_again(building,room,door):
+    """Whether an upper room and its outside door are the street storey's drawn again: the same name as it is written,
+    and the door on the same side, in the same place."""
     from acs_storey_names import _plain,said_name
-    if str(room.get('role') or '').lower() not in _ENTRANCE_ROOM and not _named_entrance(room):return False
     def place(r,d):
         lo,hi=portals({'rect':r['rect'],'doors':[d]},d['edge'])[0]
         return d['edge'],(lo+hi)/2
     name=lambda r:' '.join(_plain(said_name(r)).split())
-    storeys=list(_rooms_of(building))
-    street=(street_level([l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']) or {}).get('template')
-    below=next((rows for t,rows in storeys if t==street),[])
+    street=(street_level([l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof'],building) or {}).get('template')
+    below=next((rows for t,rows in _rooms_of(building) if t==street),[])
     side,at=place(room,door)
-    if any(name(r)==name(room) and any(s==side and abs(a-at)<=SAME_DOOR_M+EPS for s,a in (place(r,d) for d in outside_doors(r,below)))
-           for r in below):return False
+    return any(name(r)==name(room) and any(s==side and abs(a-at)<=SAME_DOOR_M+EPS for s,a in (place(r,d) for d in outside_doors(r,below)))
+               for r in below)
+
+def own_upper_entrance(building,template,room,door,brief=None):
+    """Whether ``door``, of a room of the first storey above the street's, is that storey's own way in. It is where the
+    room is an entrance by its role or its name, but for two. The street storey's entrance drawn again
+    (street_entrance_again). And the inner hall of a flat, among two lived-in homes or more, which is entered from the
+    common landing; a house of a pair has a stair of its own."""
+    if str(room.get('role') or '').lower() not in _ENTRANCE_ROOM and not _named_entrance(room):return False
+    if street_entrance_again(building,room,door):return False
+    storeys=list(_rooms_of(building))
     unit=room.get('unit_id')
     return (not unit or len(lived_in(r for _,rows in storeys for r in rows))<2 or dwelling_kind(building,brief)==SINGLE_DWELLING
             or any(r.get('unit_id')==unit and stair_room(r) and _climbs(building,template,r) for t,rows in storeys if t==template for r in rows))
@@ -1843,11 +1860,12 @@ def no_entrance(template,index,rooms,building=None):
     elif asked:
         above,_,words=asked
         up=floor_name(above[0],building)
-        answer={'asks':True,'answer':{'question':'street_storey','level_index':above[0],'words':words,
+        answer={'asks':True,'answer':{'question':'street_storey','level_index':above[0],'words':words,'short':[],
                                       'label':up+' هو الذي على مستوى الشارع','change':'في '+storey+': '+fix.rstrip('،')+'.'}}
-        why='لا يُدخل إلى '+storey+' من الخارج، وفي '+up+' باب يفتح إلى الخارج في جدار '+name(above[1])+' '+EDGE_AR[above[2]] \
-            +'. أي الدورين على مستوى الشارع؟ إن كان '+up+' فاضغط زر جوابك تحت هذه الملاحظة في المراجعة، بلا تكلفة، ' \
-            'أو اكتب في تعديل مكتوب: «'+words+'». وإن كان '+storey
+        # A storey may have any name of its own («التسوية»، «مواقف السيارات»): «من» fits them all.
+        why='لا يُدخل إلى '+storey+' من الخارج، وفي '+up+' باب خارجي في جدار '+name(above[1])+' '+EDGE_AR[above[2]] \
+            +'. أي الدورين على مستوى الشارع؟ إن كان المدخل من '+up+' فاضغط زر جوابك تحت هذه الملاحظة في المراجعة، بلا تكلفة، ' \
+            'أو اكتب في تعديل مكتوب: «'+words+'». وإن كان من '+storey
         fix='ف'+fix
     return {'code':'NO_EXTERIOR_DOOR','room_ref':[template,room['id']],'severity':'error','no_way_in':True,**answer,
             'message':why+' '+fix+' قبل الاعتماد.'}

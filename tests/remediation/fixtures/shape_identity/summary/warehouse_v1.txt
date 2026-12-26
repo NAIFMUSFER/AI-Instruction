@@ -16,9 +16,9 @@ L0-A-FLOR-STRS CIRCLE × 1 | x 70.63..70.63 y -40.07..-40.07 | mean 70.63 -40.07
 L0-A-FLOR-STRS LINE × 34 | x 67.30..70.63 y -40.75..-38.54 | mean 69.41 -39.72
 L0-A-FLOR-STRS TEXT × 1 | x 69.74..69.74 y -39.71..-39.71 | mean 69.74 -39.71
 L0-A-GLAZ LINE × 208 | x 5.90..78.50 y -78.10..-5.90 | mean 61.07 -35.79
-L0-A-SITE-IDEN TEXT × 7 | x 8.50..77.50 y -84.15..-51.25 | mean 46.89 -64.90
+L0-A-SITE-GATE LINE × 18 | x 44.00..80.50 y -84.00..-83.64 | mean 65.03 -83.88
+L0-A-SITE-IDEN TEXT × 9 | x 8.50..77.50 y -83.50..-51.25 | mean 52.59 -68.96
 L0-A-SITE-PAVE LINE × 64 | x 6.00..80.50 y -84.00..-46.20 | mean 47.76 -61.19
-L0-A-SITE-PLNT LINE × 24 | x 44.00..80.50 y -84.00..-83.80 | mean 65.03 -83.90
 L0-A-WALL LINE × 664 | x 5.90..78.50 y -78.10..-5.90 | mean 62.33 -37.97
 L0-C-PROP LINE × 8 | x 0.00..90.00 y -84.00..0.00 | mean 45.00 -42.00
 L1-A-ANNO-NOTE TEXT × 10 | x 306.50..306.50 y -97.87..-91.21 | mean 306.50 -94.43
@@ -47,13 +47,13 @@ FLOOR F1 × 13 | x 66.25..76.90 y 3.93..3.93 z 38.00..46.25 | mean 71.62 3.93 41
 OBJ F0 × 22 | x 66.93..70.49 y 0.09..3.74 z 38.72..40.08 | mean 68.93 1.91 39.43
 SAFETY F0 × 8 | x 28.48..43.72 y 0.55..0.55 z 46.32..46.32 | mean 36.10 0.55 46.32
 SITE GROUND × 1 | x 45.00..45.00 y -0.12..-0.12 z 42.00..42.00 | mean 45.00 -0.12 42.00
-SITE green × 3 | x 50.00..77.50 y -0.08..-0.08 z 83.90..83.90 | mean 65.03 -0.08 83.90
+SITE gate × 3 | x 50.00..77.50 y -0.07..-0.07 z 83.90..83.90 | mean 65.03 -0.07 83.90
 SITE paving × 8 | x 8.50..77.50 y -0.09..-0.07 z 51.25..67.00 | mean 47.76 -0.09 61.19
 WALL F0 × 260 | x 6.00..78.40 y 0.45..10.50 z 6.00..78.00 | mean 64.36 2.92 38.23
 WALL F1 × 76 | x 66.20..78.40 y 4.45..7.05 z 38.00..46.20 | mean 73.64 6.04 41.96
 WINDOW F0 × 26 | x 6.00..78.40 y 1.60..8.60 z 6.00..78.00 | mean 61.07 3.72 35.79
 WINDOW F1 × 8 | x 68.70..78.40 y 5.60..5.90 z 38.00..46.20 | mean 75.42 5.64 42.49
-corners: DOOR F0 744 · DOOR F1 144 · FLOOR F0 1008 · FLOOR F1 312 · OBJ F0 528 · SAFETY F0 192 · SITE GROUND 24 · SITE green 72 · SITE paving 192 · WALL F0 6240 · WALL F1 1824 · WINDOW F0 624 · WINDOW F1 192
+corners: DOOR F0 744 · DOOR F1 144 · FLOOR F0 1008 · FLOOR F1 312 · OBJ F0 528 · SAFETY F0 192 · SITE GROUND 24 · SITE gate 72 · SITE paving 192 · WALL F0 6240 · WALL F1 1824 · WINDOW F0 624 · WINDOW F1 192
 == ifc
 IFCBUILDING × 1 | x 0.00..0.00 y 0.00..0.00 z 0.00..0.00 | mean 0.00 0.00 0.00
 IFCBUILDINGSTOREY × 2 | x 0.00..0.00 y 0.00..0.00 z 0.00..4.00 | mean 0.00 0.00 2.00
@@ -132,7 +132,7 @@ issues PROGRAM_NOT_CONFIRMED × 1
 advisories LIGHTING_NOT_DECLARED × 1
 advisories SITE_ITEM_NOT_DRAWN × 1
 == svg
-sheet 1: circle 2 · path 21 · polygon 9 · rect 23 · text 218
+sheet 1: circle 2 · path 19 · polygon 9 · rect 23 · text 220
 sheet 1 says: S1 · ‏2400.00 م²
 sheet 1 says: S2 · ‏25.00 م²
 sheet 1 says: S3 · ‏25.00 م²

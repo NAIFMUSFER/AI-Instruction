@@ -38,6 +38,12 @@ console.log('PASS: the scope reads «قواعد نوع المبنى»');
     for (const code of Object.keys(names)) { assert.equal(seen.get(code), undefined, code + ' in ' + table + ' and ' + seen.get(code)); seen.set(code, table); }
   // One storey over the number he wrote can be what he meant: the title says no more than that.
   assert.equal(TYPE_ISSUE_NAMES.UNASKED_STOREY, 'دور زائد على ما كتبته');
+  // «لا باب خارجي في الدور الأرضي» stood over a note about «التسوية»: the storey is the note's to name, by the
+  // name it has in the plan. The healthcare layout's own rule is about the ground floor itself.
+  const storey = /الدور (?:ال)?(?:أرضي|أول|ثاني|ثالث)/;
+  const named = [APARTMENT_ISSUE_NAMES, VILLA_ISSUE_NAMES, PLOT_ISSUE_NAMES, TYPE_ISSUE_NAMES, WAREHOUSE_ISSUE_NAMES]
+    .flatMap(names => Object.entries(names)).filter(([code, title]) => code !== 'HC_ENTRANCE_NOT_GROUND' && storey.test(title));
+  assert.deepEqual(named, [], 'a title names no storey');
   console.log('PASS: ' + seen.size + ' codes, each in one table');
 }
 

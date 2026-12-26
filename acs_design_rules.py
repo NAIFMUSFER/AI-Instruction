@@ -308,8 +308,11 @@ def _dwelling():
 
 
 def _home(kind, brief):
+    import acs_plot_rules as PR
     import acs_residential_access as RA
     held = _home_sizes()
+    if PR.dwelling(brief, PR.as_drawn_type(kind, brief, [])) != PR.APARTMENTS:
+        held["bedroom"] = (RA.VILLA_BEDROOM_MIN_M2, held["bedroom"][1])      # under it the villa's review notes a bedroom as small
     names = [next(w for w in ("guest_wc", *row["roles"]) if w in row["roles"]) for row in RA._MINIMUM_TABLE["rooms"]]
     line, said = _sizes({name: held[name] for name in names})
     return "Least size, m2/width: " + line + ".\nOther roles: " + _words(said, roles(kind)) + ".\n" + _dwelling() + _plot(brief, kind)

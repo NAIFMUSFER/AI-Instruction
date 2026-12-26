@@ -656,7 +656,34 @@ def _drawn_again(model, levels, joined, had, report, stops):
     return plans,spoken
 
 
-def with_default_stairs(model, stops=None, had=()):
+def _shown(model):
+    """{(id of a storey, id of its stair room): the stair the sheets draw up from it in a room that holds none}."""
+    from acs_plan_drafting import drawn_room_stairs
+    try:
+        return {(level.get('id'),room.get('id')):item for level,room,item,_ in drawn_room_stairs(model) if item and room
+                and item.get('basis')=='STAIR_ROOM' and (item.get('connects') or {}).get('above') is not None and not _any_stair(room)}
+    except Exception:
+        return {}                                           # as _drawn_up
+
+
+def _shown_profiles(item, was, code, under):
+    """The measures of ``item``, a stair the sheets draw in its room (_shown), as _default_profiles gives them, where none
+    is under the code's (``code``, the last of those). A room as large as it was keeps the width they drew there before
+    the edit (``was``), unless the edit names one. A stair starts on the landing the one ``under`` it ends on: over a
+    shallower one it is no deeper there, and no wider than that stair, whose landing is as deep as its flights."""
+    frame=item['frame']; n,tread,mid=item['risers_per_flight'],item['tread_m'],frame['mid']
+    flight=min(item['flight_width_m'],_q((frame['span']-.1)/2))
+    if was and 'flight_width_m' not in item['stated'] and all(was['frame'][k]==frame[k] for k in ('length','span')):
+        flight=min(flight,was['flight_width_m'])
+    entry=_q(frame['length']-(n-1)*tread-mid)
+    if under and under['stair']['entry_landing_m']<entry-EPS:
+        entry=under['stair']['entry_landing_m']; flight=min(flight,under['stair']['flight_width_m'])
+    if any(a<b-EPS for a,b in zip((n,tread,flight,entry,mid),code)):
+        return []
+    return [(n,tread,flight,entry,mid,gap) for gap in dict.fromkeys((frame['gap'],.1)) if gap>EPS]
+
+
+def with_default_stairs(model, stops=None, had=(), shown=({},{})):
     """Author defaults only at a fresh-generation boundary, or for the storeys a written edit
     leaves (redraw_stairs); return (model, report, reason).
 
@@ -665,6 +692,9 @@ def with_default_stairs(model, stops=None, had=()):
     ``stops``, a list, receives (row of the report, level below, level above, their rooms) for each
     chain that ended between two storeys: the report itself says no storey (its twin stairs.mjs).
     ``had``: the stairs ACS had drawn before a written edit (_drew); their cores are _drawn_again.
+    ``shown``: the stairs the sheets of the plan before the edit drew in their rooms, and those they draw now (_shown). A
+    core he had seen a stair in keeps the one its room gives: drawn at ACS's usual measures, a stair of 1.35 m on every
+    sheet came back at 1.00 m from the first edit of a storey (26 Dec 2026).
     """
     if not _shape_valid(model):
         return model,None,'STAIR_MODEL_INVALID'
@@ -707,14 +737,18 @@ def with_default_stairs(model, stops=None, had=()):
             if any(isinstance(o,dict) and (o.get('form')=='u_return' or _stair_object(o))
                 for o in (room.get('objects') or [])):
                 code=code or 'STAIR_AUTHORED_GEOMETRY_PRESERVED'
-        proposed=[]
+        proposed=[]; seen=any((level.get('id'),room.get('id')) in shown[0] for level,_,room in chain)
         if not code:
             for (level,elev,room),(target,target_elev,target_room) in zip(chain,chain[1:]):
                 obj=None
                 # A stair several dwellings share at its planning width, then a comfortable
                 # stair, when it fits its core, else the code-minimum one; never below the
                 # code (review 2026-12-01 #6).
-                for profile in _default_profiles(target_elev-elev,model,room):
+                usual=_default_profiles(target_elev-elev,model,room)
+                was,item=(drew.get((level.get('id'),room.get('id'))) for drew in shown)
+                if seen and item and usual:
+                    usual=_shown_profiles(item,was,usual[-1],proposed[-1][2] if proposed else None)+usual
+                for profile in usual:
                     obj,code=_default_stair(model,core,level,elev,room,target,target_elev,target_room,profile)
                     if obj is not None:
                         break
@@ -820,18 +854,22 @@ _STOPPED['STAIR_CORE_NOT_DECLARED'] = _STOPPED['STAIR_CORE_ALIGNMENT_CHANGED']
 _NOT_ALIGNED = 'لم نرسم من أنفسنا درجًا بين {a} و{b}، إذ ليست غرفة الدرج في الموضع نفسه وبالمقاس نفسه فيهما. اطلب بتعديل مكتوب أن تتطابق في الدورين.'
 _STOPPED_ELSE = 'لم نرسم من أنفسنا درجًا بين {a} و{b}، فرُسم بقدر ما تتسع غرفته. راجعه قبل الاعتماد.'
 # A core whose stair cannot be drawn somewhere is left to its rooms (_drawn_again): its other stairs are said too.
-_REDRAWN = 'أُعيد{also} رسم الدرج {pairs} بقدر ما تتسع غرفته، فراجع مقاسه قبل الاعتماد.'
+_REDRAWN = 'أُعيد{also} رسم %s {pairs} بقدر ما تتسع %s، فراجع %s قبل الاعتماد.'
+_HOW_MANY = (('الدرج', 'غرفته', 'مقاسه'), ('الدرجين', 'غرفتاهما', 'مقاسيهما'), ('الأدراج', 'غرفها', 'مقاساتها'))
 _LEADS_NOWHERE = 'أزلنا الدرج المرسوم في {a} إلى دور فوقه، إذ لم يعد فوقه دور.'
 _GOES_ON = 'رُسم {pair} درج مثل الدرج المرسوم تحته، فراجع مقاسه قبل الاعتماد.'
 _NOT_REACHED = 'لا يصل درج {pair}.'
 _ANOTHER_DOES = '{room} في {a} لا يصل إلى {b}، ويصل إليه درج آخر.'
 # The stairs ACS drew again at other measures than they had, or than the edit asked, and those the edit took out.
 _ONLY_ONE = 'أبقينا الدرج {pair}، إذ لا يصل بينهما درج غيره.'
-_PUT_BACK = 'أبقينا الدرج {pair} لأن غرفته باقية في المخطط. لحذفه اطلب حذف غرفته من الدورين.'
-_NOT_AS_ASKED = '%s الدرج {pair} %s: المقاس المطلوب %s.'
-_NOW_NARROWER = 'الدرج الصاعد {up} كان %s، ورُسم %s لأن غرفته لا تتسع له كما كان.'
-_NOW_WIDER = 'الدرج الصاعد {up} كان %s، ورُسم %s لأنه كان أضيق مما نرسمه من أنفسنا.'
-_LESS_THAN_BESIDE = 'رُسم الدرج {pair} بعرض %.2f م، أضيق من باقي الدرج (%.2f م)، لأن غرفته لا تتسع لأكثر.'
+# «{stair}»: the stair between those two storeys, or each of them where they have two (_measures_told).
+_PUT_BACK = 'أبقينا {stair} {pair} لأن غرفته باقية في المخطط. لحذفه اطلب حذف غرفته من الدورين.'
+_NOT_AS_ASKED = '%s {stair} {pair} %s: المقاس المطلوب %s.'
+_WHY_NOT = ('لا تتسع له غرفته، أو لا يلتقي ببابيها في الدورين', 'أضيق مما نرسمه من أنفسنا')
+_NOW_NARROWER = '{rising} {up} كان %s، ورُسم %s لأن غرفته لا تتسع له كما كان.'
+_NOW_WIDER = '{rising} {up} كان %s، ورُسم %s لأنه كان أضيق مما نرسمه من أنفسنا.'
+_NOT_AS_SHOWN = 'أصبح {stair} {pair} بعرض %.2f م بعد أن كان %.2f م، واطلب بتعديل مكتوب العرض الذي تريده.'
+_LESS_THAN_BESIDE = 'رُسم {stair} {pair} بعرض %.2f م، أضيق من باقي الدرج (%.2f م)، لأن غرفته لا تتسع لأكثر.'
 
 
 def _own_stair(obj):
@@ -945,14 +983,18 @@ def _stops_told(model, stops, was, up, notes, more):
                 redrawn.append(pair)
             else:
                 ends(low,over,room,_NOT_REACHED.format(pair=pair)+_AGAIN)
-    if redrawn:
-        notes[-1:]=[' '.join(notes[-1:]+[_REDRAWN.format(also=' أيضًا' if notes else '',pairs='، و'.join(redrawn))])]
+    notes=list(dict.fromkeys(notes))                        # each two storeys once, whatever stairs join them
+    for n,words in enumerate(_HOW_MANY,1):
+        pairs='، و'.join(pair for pair in dict.fromkeys(redrawn) if min(redrawn.count(pair),len(_HOW_MANY))==n)
+        if pairs:
+            notes[-1:]=[' '.join(notes[-1:]+[(_REDRAWN%words).format(also=' أيضًا' if notes else '',pairs=pairs)])]
     return notes
 
 
-def _measures_told(before, model, had, up):
+def _measures_told(before, model, had, up, shown):
     """What an edit says of the stairs ACS drew again (``had``, as _drawn_again's): one the reply took out, and a measure
-    that is not the one the reply gave it, or not the one it had. ``up``: _drawn_up of ``model``."""
+    that is not the one the reply gave it, or not the one it had, or the width the sheets drew it at in its room
+    (``shown``, as with_default_stairs'). ``up``: _drawn_up of ``model``."""
     from acs_storey_names import storey_name
     now,was=had; said={}; ids=[level.get('id') for level,_ in _levels(before)] if _joins(before) is not None else []
     rows=[(low,over,room.get('id'),next(o for o in room['objects'] if _own_stair(o))) for low,over,room in _own_joins(model)]
@@ -966,17 +1008,26 @@ def _measures_told(before, model, had, up):
         if key in was and key not in now and (low.get('id'),over.get('id')) in zip(ids,ids[1:]):
             said.setdefault(_PUT_BACK if any(n==low['index'] and r!=room for n,r in up) else _ONLY_ONE,[]).append((pair,low))
         if asked!=old:
-            words=None if got==asked else _NOT_AS_ASKED%('بقي' if got==old else 'رُسم',size(got,asked or got),
-                'أضيق مما نرسمه من أنفسنا' if asked and less(asked,got) else 'لا تتسع له غرفته، أو لا يلتقي ببابيها في الدورين')
+            words=None if got==asked else _NOT_AS_ASKED%('بقي' if got==old else 'رُسم',size(got,asked or got),_WHY_NOT[bool(asked and less(asked,got))])
         elif old:
             words=None if all(abs(a-b)<EPS for a,b in zip(got[:2],old)) else (
                 _NOW_NARROWER if less(got,old) else _NOW_WIDER)%(size(old,got),size(got,old))
+        elif key in shown[0]:
+            wide,wish=(item['flight_width_m'] if item and (n or 'flight_width_m' in item['stated']) else None
+                       for item,n in ((shown[0][key],1),(shown[1].get(key),0)))
+            if wish is None or abs(wish-wide)<EPS:
+                words=None if abs(got[1]-wide)<.01 else _NOT_AS_SHOWN%(got[1],wide)
+            else:                                           # a width the edit gives the room itself («stair») goes first
+                words=None if abs(got[1]-wish)<EPS else _NOT_AS_ASKED%('رُسم','بعرض %.2f م'%got[1],_WHY_NOT[wish<got[1]])
         else:
             words=next((_LESS_THAN_BESIDE%(got[1],v[1]) for v in beside if got[1]<v[1]-EPS),None)
         if words:
             said.setdefault(words,[]).append((pair,low))
-    return [words.format(pair='، و'.join(pair for pair,_ in rows),up=' و'.join('من '+storey_name(low,model['levels']) for _,low in rows))
-            for words,rows in said.items()]
+    names=lambda rows,joint,name:joint.join(dict.fromkeys(name(*row) for row in rows))
+    two=lambda rows:len({pair for pair,_ in rows})<len(rows)                # two stair rooms between the same storeys
+    return [words.format(stair='كل درج' if two(rows) else 'الدرج',rising='كل درج صاعد' if two(rows) else 'الدرج الصاعد',
+                         pair=names(rows,'، و',lambda pair,_:pair),
+                         up=names(rows,' و',lambda _,low:'من '+storey_name(low,model['levels']))) for words,rows in said.items()]
 
 
 def _cars_alone(level, model):
@@ -1109,9 +1160,9 @@ def redraw_stairs(before, model):
                 room['objects']=[o for o in room['objects'] if not _own_stair(o)]
     _instances_as_they_stand(model)
     (model.get('meta') or {}).pop('acs_stairs',None)
-    stops=[]
+    stops=[]; shown=_shown(before),_shown(model)
     try:
-        model=with_default_stairs(model,stops,had)[0]
+        model=with_default_stairs(model,stops,had,shown)[0]
     except ValueError:
         return _noted(model,notes+_goes_on_up(before,model,told))           # a stair that is not ACS's: its own check says why
     if kept is not None and len(_own_joins(model))<=len(_own_joins(kept)):
@@ -1124,5 +1175,5 @@ def redraw_stairs(before, model):
            and not (row['code']=='STAIR_CORE_NOT_DECLARED' and _cars_alone(low,model))]
     notes=_stops_told(model,stops,was,up,notes,more)
     if model is not kept:
-        notes+=_measures_told(before,model,had,up)
+        notes+=_measures_told(before,model,had,up,shown)
     return _noted(model,notes+more)

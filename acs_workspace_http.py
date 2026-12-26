@@ -428,7 +428,8 @@ def _kind_of(row):
 # checkpoint holds its building and a state read must stay light.
 LAST_JOB_FIELDS = ("id,state,error_code,created_at,finished_at,expected_head,revision_id,provider_calls,progress,"
                    "checkpoint_kind:checkpoint->>kind,session_id:checkpoint->>session_id,files_kept:checkpoint->>files,"
-                   "unchanged_reason:checkpoint->>reason,unchanged_outcome:checkpoint->>outcome,proposal:checkpoint->>proposal,"
+                   "unchanged_reason:checkpoint->>reason,unchanged_outcome:checkpoint->>outcome,"
+                   "unchanged_question:checkpoint->>question,proposal:checkpoint->>proposal,"
                    "action:resume_command->>action,brief:resume_command->>brief,source_id:resume_command->>source_id,"
                    "requirements:resume_command->>requirements,plot:resume_command->>plot")
 
@@ -503,10 +504,12 @@ def _last_failed_job(store, project_id, actor_id, head):
     checkpoint = {"kind": checkpoint_kind, "session_id": _flat(row, "session_id", "checkpoint", "session_id"),
                   "files": _count(_flat(row, "files_kept", "checkpoint", "files"))} if checkpoint_kind else None
     if checkpoint is not None and checkpoint_kind in ("chat_unchanged", "geometry_refused"):
-        # The model's reason and what it found, as the job route says them (they
-        # were left out: a reopened page said the bare «لم يتغيّر المخطط»).
+        # The model's reason, what it found and whether a question of the review is still open,
+        # as the job route says them (they were left out: a reopened page said the bare «لم
+        # يتغيّر المخطط»). ->> gives true as text.
         checkpoint.update(reason=_flat(row, "unchanged_reason", "checkpoint", "reason"),
-                          outcome=_flat(row, "unchanged_outcome", "checkpoint", "outcome"))
+                          outcome=_flat(row, "unchanged_outcome", "checkpoint", "outcome"),
+                          question=str(_flat(row, "unchanged_question", "checkpoint", "question")).lower() == "true")
     if checkpoint is not None and checkpoint_kind == "proposed_size":
         # Selected as text (->>, as every path here): the proposal's JSON.
         proposal = _flat(row, "proposal", "checkpoint", "proposal")
@@ -631,7 +634,7 @@ def _recovered_outcome(ws, row):
             return row
         every = SERVICE.blocking_list(revision, report, every=True)
         if SERVICE.only_decisions(every):
-            return row                   # saved for his yes, as the worker's own end says it
+            return row                   # saved for his word, as the worker's own end says it
     except Exception:
         return row
     progress = dict(row.get("progress") or {}) if isinstance(row.get("progress"), dict) else {}

@@ -406,12 +406,19 @@ class FailingReviewFixture(unittest.TestCase):
 
     def test_b4_upper_floor_street_door_opens_onto_the_void(self):
         blocking, advisory = P.check(REVIEW_MODEL, self.rules())
-        doors = [f for f in blocking if f['code'] == 'PLOT_UPPER_EXTERIOR_DOOR']
-        self.assertEqual(len(doors), 1)                     # floors 1 and 2 share one layout
-        # The storey list's words (launch test round 4, L4-2), never «الأدوار 1، 2».
-        self.assertIn('(الدور الأول والدور الثاني)', doors[0]['message'])
-        self.assertEqual(doors[0]['room_ref'][1], 'residential_2_lobby')
-        self.assertIn('PLOT_UPPER_ENTRANCE_LOBBY', codes(advisory))
+        # Floors 1 and 2 share one layout. The first may stand on an upper street, so its door is asked
+        # about, with two free answers; the second's opens onto the air (26 Dec 2026).
+        asked, fall = [f for f in blocking if f['code'] == 'PLOT_UPPER_EXTERIOR_DOOR']
+        self.assertEqual((asked['answer']['question'], asked['answer']['level_index']), ('upper_street', 1))
+        self.assertIn('no', asked['answer'])
+        self.assertNotIn('answer', fall)
+        # The storey's own words (launch test round 4, L4-2), never «الأدوار 1، 2».
+        self.assertIn('(الدور الأول)', asked['message'])
+        self.assertIn('(الدور الثاني)', fall['message'])
+        self.assertEqual({f['room_ref'][1] for f in (asked, fall)}, {'residential_2_lobby'})
+        again = [f['message'] for f in advisory if f['code'] == 'PLOT_UPPER_ENTRANCE_LOBBY']
+        self.assertEqual(len(again), 1)
+        self.assertIn('(الدور الثاني)', again[0])           # the first storey's waits for the answer
 
     def test_minor_findings_landing_dead_end_and_flat_area(self):
         blocking, advisory = P.check(REVIEW_MODEL, self.rules())
@@ -663,8 +670,11 @@ class Compatibility(unittest.TestCase):
         ws = PlanLockWorkspace(verifier=existing_geometry_verifier)
         rev = ws.propose(REVIEW_MODEL, brief=REVIEW_BRIEF, requirements=REVIEW_REQUIREMENTS, expected_head=None, note='قديم')
         # Its street door, copied to both upper storeys, opens onto the air there: that is no
-        # plot rule, and stops every plan (audit 25 Dec 2026). The free repair takes it away.
-        self.assertEqual([i['code'] for i in ws.review(rev.id)['issues']], ['PLOT_UPPER_EXTERIOR_DOOR'])
+        # plot rule, and stops every plan (audit 25 Dec 2026). The first storey's is a question
+        # with two free answers; from a new plan the free repair takes both away.
+        issues = ws.review(rev.id)['issues']
+        self.assertEqual([(i['code'], 'answer' in i) for i in issues],
+                         [('PLOT_UPPER_EXTERIOR_DOOR', True), ('PLOT_UPPER_EXTERIOR_DOOR', False)])
         model = copy.deepcopy(REVIEW_MODEL)
         self.assertEqual(len(P.drop_fall_doors(model, lambda: set())), 2)
         rev = ws.propose(model, brief=REVIEW_BRIEF, requirements=REVIEW_REQUIREMENTS, expected_head=rev.id, note='قديم')

@@ -91,7 +91,9 @@ class _Grid:
                 along = min(a[1 - axis] + a[3 - axis], b[1 - axis] + b[3 - axis]) - max(a[1 - axis], b[1 - axis])
                 if t == u and m != n and along > SNAP_M:
                     gap = spans[m][0] - spans[n][1]
-                    if -OVERLAP_M <= gap < WP.SLOT_M - 1e-6:
+                    # The step a court between two halls is drawn away from one is no slot in the drawing.
+                    slot = 1e-9 if WP._outside_space(room) or WP._outside_space(other) else WP.SLOT_M - 1e-6
+                    if -OVERLAP_M <= gap < slot:
                         out.append((abs(gap), place[spans[n][1]], place[spans[m][0]]))
                 elif t < u and core_kind(room) in ('stairs', 'lift') and core_kind(room) == core_kind(other) and along > 0:
                     for i in (0, 1):
@@ -381,6 +383,78 @@ def fit_soft_area(building, requirements, target, rows=(), keep=(), widen=True):
     return out
 
 
+def clear_free(building, requirements, target, fitted, outside=0.0):
+    """(drawn, plan, clear, why): the rooms of ``building`` cleared of each other with no paid request,
+    as far as they go: placed beside each other as drawn (acs_plan_overlap_repair); or left to
+    ``fitted`` (plan -> plan, the fit that follows), where that parts them; or, for a reply larger
+    than the stated area, made smaller to it, as one drawing or else each room to its share, then
+    placed. ``clear`` is False when none of them does: the plan is then the smaller one, for the paid correction. ``drawn``: the rooms
+    before any was moved; ``why``, and ``outside``, as in fit_to_land, for the smaller one."""
+    from acs_plan_overlap_repair import repair_overlap
+    from acs_plan_review import _geometry, _structure
+    crossed = lambda plan: any(i['code'] == 'ROOM_OVERLAP' for i in _geometry(plan)[0])
+
+    def placed(plan):
+        try:
+            return repair_overlap(plan, '', {'used': 0, 'limit': 0})      # its free step alone
+        except PlanError:                       # the rooms as drawn are more than the land
+            return plan
+    _structure(building)
+    if not crossed(building):
+        return building, building, True, []
+    out = placed(building)
+    if not crossed(out):
+        return building, out, True, []
+    if not crossed(fitted(building)):
+        return building, building, True, []
+    for whole in (True, False):                 # the second only where the first does not part them
+        small = _made_smaller(building, requirements, target and target - outside, whole)
+        if small is building:
+            continue
+        out, why = placed(small), ['تبلغ مساحة المبنى %s م² المطلوبة' % WP._fmt(target)]
+        if not crossed(out):
+            return small, out, True, why
+    return (building, building, False, []) if small is building else (small, small, False, why)
+
+
+def _made_smaller(building, requirements, target, whole=False):
+    """``building`` at ``target`` m2, every room made smaller round its own corner by its role's share
+    of what is over, no role under its confirmed minimum; ``whole``: the drawing made smaller as one,
+    so rooms that meet still meet. ``building`` itself when it is no larger, or when the minima leave
+    no room for it."""
+    every, minima, drawn = _weighted_rooms(building), {}, Counter()
+    before = _area(every)
+    if not (_num(target) and target > 0) or before <= target + EPS:
+        return building
+    for q in requirements or []:
+        if isinstance(q, dict) and q.get('metric') == 'min_space_area_by_role_m2' and isinstance(q.get('role'), str) and _num(q.get('expected')):
+            minima[q['role'].strip().lower()] = max(minima.get(q['role'].strip().lower(), 0.0), float(q['expected']))
+    for item in every:
+        drawn[_role(item[1])] += _area([item])
+    free = {role: max(0.0, area - minima.get(role, 0.0)) for role, area in drawn.items()}
+    left = float(target) - math.fsum(minima.values())
+    if left < 0 or not math.fsum(free.values()):
+        return building
+    part = left / math.fsum(free.values())
+    out = json.loads(canonical(building))
+    if whole:
+        by, rooms = math.sqrt(float(target) / before), [r for _, r, _ in _weighted_rooms(out)]
+        if any(drawn[role] * by * by < least - EPS for role, least in minima.items()):
+            return building
+        corner = [min(r['rect'][axis] for r in rooms) for axis in (0, 1)]
+        for room in rooms:
+            x, z, w, d = room['rect']
+            room['rect'] = [corner[0] + (x - corner[0]) * by, corner[1] + (z - corner[1]) * by, w * by, d * by]
+        return out
+    for _, room, _ in _weighted_rooms(out):
+        role = _role(room)
+        if drawn[role] > 0:
+            by = math.sqrt((minima.get(role, 0.0) + part * free[role]) / drawn[role])
+            room['rect'][2] *= by
+            room['rect'][3] *= by
+    return out
+
+
 def _passages(rooms):
     """[(axis, lo, hi)] of the open strips wide enough to walk through between two rooms of one
     storey that face each other with nothing between."""
@@ -468,12 +542,33 @@ def _spans(docked, setbacks, court, more, share, still=True):
     return out
 
 
+def _still_apart(plan, building, main):
+    """``plan``, the fitted ``building``, with what stood apart from the warehouse (``main``, the id() of
+    its rooms) set off again, as far from the side it stands at as it was drawn, where it now meets it."""
+    if plan is None or plan is building:
+        return plan
+    now = {(t, r.get('id')): r for t, r, _ in _weighted_rooms(plan)}
+    pairs = [(r, now[(t, r.get('id'))]) for t, r, _ in _weighted_rooms(building)]
+    was, box = (WP.footprint_of(building, [p[k] for p in pairs if id(p[0]) in main]) for k in (0, 1))
+    for group in WP._buildings(building) if was and box else ():
+        if any(id(r) in main for r in group):
+            continue
+        moved = [new for old, new in pairs if any(old is r for r in group)]
+        if any(WP._apart(new['rect'], other['rect']) < WP.SLOT_M - SNAP_M for new in moved for old, other in pairs if id(old) in main):
+            x, z = min(r['rect'][0] for r in group), min(r['rect'][1] for r in group)
+            own = [x, z, max(r['rect'][0] + r['rect'][2] for r in group) - x, max(r['rect'][1] + r['rect'][3] for r in group) - z]
+            by = [b - a for a, b in zip(own[:2], WP._beside(own, was, box))]
+            for new in moved:
+                new['rect'][:2] = [new['rect'][0] + by[0], new['rect'][1] + by[1]]
+    return plan
+
+
 def _stairs(plan, building):
     """[(axis, lo, hi, least, None, 'stair')] for the stair rooms of ``plan`` too small for the
     stair the review draws in them (acs_life_safety.stair_review), by ``building``'s lines."""
     import acs_life_safety as LS
     out, wall = [], LS._wall_t(plan)
-    for found in LS.stair_review(plan)[0]:
+    for found in LS.stair_review(plan, notes_too=False)[0]:
         if found.get('code') != 'STAIR_ROOM_SHORT':
             continue
         template, rid = found['room_ref']
@@ -489,17 +584,18 @@ def _stairs(plan, building):
     return out
 
 
-def fit_to_land(building, requirements, target, intents=(), setbacks=None, court=0.0, truck=0.0, brief=None, margins=None):
+def fit_to_land(building, requirements, target, intents=(), setbacks=None, court=0.0, truck=0.0, brief=None, margins=None, outside=0.0):
     """(plan, why): ``building`` as one building at its stated area (``target``, or None), on
     its land between the stated ``setbacks``, with a truck court ``court`` deep before its dock
     walls (at least ``truck``, one truck's length, where the full court does not fit), the stated
     docks on its walls and stairs long enough for its storeys; ``why``: what the new sizes are for,
     [] when the rooms stay as they are. Where the land cannot hold all of it, what is stated comes
-    first: the area, then the docks; the planning notes and the review say the rest."""
+    first: the area, then the docks; the planning notes and the review say the rest. ``outside``: m2
+    of the canopies that come back as rooms (WP.ground_back), part of the stated area."""
     every = _weighted_rooms(building)
     if not every or any(not WP._rect(r) for _, r, _ in every):
         return building, []
-    target = float(target) if _num(target) and target > 0 else None
+    target = float(target) - outside if _num(target) and target > outside else None
     before, own_site = _area(every), WP.site_is_building(requirements)
     setbacks = {} if own_site else dict(setbacks or {})
     asked, main = WP.dock_target(requirements)[0], {id(r) for r in WP._main(building)}
@@ -516,7 +612,7 @@ def fit_to_land(building, requirements, target, intents=(), setbacks=None, court
             if not more:
                 break
             some = [s for s in some if all(s[:3] != m[:3] for m in more)] + more
-        return out
+        return _still_apart(out, building, main)
 
     def why(plan):
         """What the customer is told the new sizes are for."""
@@ -524,15 +620,15 @@ def fit_to_land(building, requirements, target, intents=(), setbacks=None, court
             return []
         now, out = _area(_weighted_rooms(plan)), []
         if target is not None and abs(now - target) <= 0.005 * target < abs(before - target):
-            out.append('تبلغ مساحة المبنى %s م² المطلوبة' % WP._fmt(target))
+            out.append('تبلغ مساحة المبنى %s م² المطلوبة' % WP._fmt(target + outside))
         if short and WP.dock_doors(WP.layout_docks(plan, requirements, intents, brief)[0]) >= asked:
             out.append('تتسع واجهات الأرصفة لأبوابها المطلوبة (%d)' % asked)
         if stairs and not _stairs(plan, plan):
             out.append('يتسع بيت الدرج لدرجات الدور كاملة')
         if target is not None and abs(now - target) > 0.005 * target:
             WP.disclose(plan, ['تنبيه: مساحة المبنى المطلوبة %s م²، والمرسوم %s م²؛ لا تتسع الأرض لها مع بقية المطلوب. '
-                               'وسّع الأرض أو عدّل المساحة أو أضف دورًا.' % (WP._fmt(target), WP._fmt(now))])
-        return out or ['يبقى المبنى متصلًا داخل حدود الأرض']
+                               'وسّع الأرض أو عدّل المساحة أو أضف دورًا.' % (WP._fmt(target + outside), WP._fmt(now + outside))])
+        return out or ['يبقى المبنى كله داخل حدود الأرض']
 
     box = WP.footprint_of(building, WP._main(building))
     if WP._site(building) is None or box is None or own_site:

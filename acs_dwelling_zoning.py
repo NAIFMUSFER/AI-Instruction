@@ -108,7 +108,8 @@ import acs_typology_common as T
 from acs_geometry_contract import core_room
 from acs_api_errors import ar_count, unit_ar as _unit_ar, unit_names
 from acs_core_align import PASSAGE_WORDS as _PASSAGE_WORDS
-from acs_residential_access import CIRCULATION_ROLES, ENTRY_ROLES, entered_index     # where a person comes in and walks
+# where a person comes in and walks, and the rooms he sits in
+from acs_residential_access import CIRCULATION_ROLES, ENTRY_ROLES, LIVING_ROLES, MAJLIS_ROLES, entered_index
 from acs_storey_names import BASEMENT_ASKED as _BASEMENT, below_grade, own_name, said_storeys
 
 GUEST_WC_MAX_M = 6.0        # a guest WC "next to the majlis": a few steps from its door, never a walk down the flat
@@ -122,11 +123,7 @@ BATH_ROLES = frozenset({'bathroom', 'bath', 'toilet', 'wc', 'guest_wc', 'guest_t
 GUEST_BATH_ROLES = frozenset({'guest_wc', 'guest_toilet', 'powder', 'powder_room'})
 BED_ROLES = frozenset({'bedroom', 'master_bedroom', 'master'})
 MASTER_ROLES = frozenset({'master_bedroom', 'master'})
-LIVING_ROLES = frozenset({'living', 'living_room', 'family', 'family_room', 'family_living', 'lounge', 'sitting',
-                          'sitting_room'})
 NOT_FAMILY_BED_ROLES = frozenset({'maid_room', 'maid', 'driver_room', 'driver', 'guest_bedroom', 'guest_room'})
-MAJLIS_ROLES = frozenset({'majlis', 'majlis_men', 'majlis_women', 'men_majlis', 'women_majlis', 'guest_majlis',
-                          'diwaniya'})
 CORRIDOR_ROLES = frozenset({'corridor', 'hallway', 'passage'})
 DRESSING_ROLES = frozenset({'dressing', 'closet', 'walk_in_closet', 'wardrobe'})
 SHAFT_ROLES = frozenset({'shaft', 'duct'})
