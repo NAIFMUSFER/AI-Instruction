@@ -2084,27 +2084,30 @@ behind and below it, so an undrawn aisle on the ground storey does not set it of
   missing window sill is an advisory that states the drawings' 0.9 m as an assumption.
 - In a plan with no doors at all, each room is told twice.
 - A house on a slope, whose street storey has no door outside while the storey above has
-  one in a room visitors enter, is asked which storey meets the street. Where both have one,
-  the door of an entrance room of the first storey above the street is kept: the review
-  states its assumption where the storey's name puts it on a street or the brief tells of a
-  slope, an upper street or an upper entrance, and asks otherwise. It is removed free, with a
-  note, only when it is the street storey's entrance drawn again: the same name, and a door on
-  the same side within 1 m, and nothing in the brief or in a written edit may ask for an upper
-  entrance. A door of an upper hall or corridor is asked about where the brief may ask for an
-  entrance there, or where a written edit asked for it or drew it. Any other upper door onto the
-  air is a fall and is removed free.
-- The words for an upper entrance are read generously, so some briefs that ask for none are
-  asked too. The question appears only where an upper hall has a door onto the air.
-- Where the customer asks for an upper entrance and the only door onto the air is in a living
-  room or a bedroom, that door is still removed free. The note says so and gives the words to
-  ask for an entrance hall there.
+  one in a room visitors enter, is asked which storey meets the street. Where both have one, a
+  door of 0.5 m or more from a hall, a corridor or an entrance of the first storey above the
+  street is always asked about, whatever the brief says, and the approval waits for one free
+  press: «نعم» counts it as an entrance, «لا» takes it away. It is not asked where the storey's
+  name puts it on a street, nor, for an entrance room, where the brief tells of a slope, an upper
+  street or an upper entrance: it is then a stated assumption. The street's entrance drawn again
+  upstairs (the same name, and a door on the same side within 1 m, or one layout for both storeys)
+  is removed free, with a note that says how to ask for an entrance there.
+- So a corridor's stray door that was taken away free is now asked about, in flats and hotels too.
+- «لا» takes every door the question is about. It is not offered where one of them is needed (a
+  hall's only door): the note then asks for a balcony with a rail, or for the door to go, in a
+  written edit.
+- Any other upper door onto the air is a fall and is removed free where the room has another, also
+  where the customer meant it as an entrance. In a living room, a majlis or another room people sit
+  in, the note gives the words that ask for an entrance hall there. In a bedroom, a kitchen, a
+  bathroom or a store it does not.
 - Few words for a slope are read («الأرض طالعة من ورا» and «على تلة» are not). An upper
   entrance is then asked about.
 - The one flat over shops whose entrance is on the first storey is asked which street it
   stands on; the door is not removed.
 - The answer to the street question names the storey «(على الشارع العلوي)», whichever street
   the customer writes. An answer written together with another request is not taken, and the
-  question stays.
+  question stays. «لا، ليس على شارع» is read as an edit too: only «لا» and the button's own words
+  are the free answer.
 - An upper storey's open side is advice only. The rails of balconies and terraces are not
   judged, and a piece named only `handrail` or `rail` is not recognised as one.
 - A building's type says it is one house only when it is one plain word (villa, house,
