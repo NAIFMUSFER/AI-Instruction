@@ -2555,6 +2555,8 @@ class WorkspaceMiddleware:
                 result = await asyncio.to_thread(SERVICE.ensuite_version, store, project_id, actor_id, command)
             elif action == "stair_door_version":
                 result = await asyncio.to_thread(SERVICE.stair_door_version, store, project_id, actor_id, command)
+            elif action == "street_answer":
+                result = await asyncio.to_thread(SERVICE.street_answer, store, project_id, actor_id, command)
             elif action == "artifact":
                 _actor_hour(actor_id, "export")
                 from acs_generation_job import JobRejected

@@ -1579,8 +1579,9 @@ def entered_index(building,levels):
     street_index while they have a way into that storey, whatever the names say. Where they have none, it is the
     lowest storey above it that has one from the ground, when that one is called the ground floor and none under it
     is, or all under it are said to be under the street: a house whose «التسوية» is stored as 0 under its «الدور
-    الأرضي» was told that it has no entrance, and one over its cars to delete it (26 Dec 2026). Told by the review
-    and the sheets; no storey is numbered by it."""
+    الأرضي» was told that it has no entrance, and one over its cars to delete it (26 Dec 2026). A storey that is said
+    to be under the street itself comes after the one that is not: the stray door of its bedroom is no entrance. Told
+    by the review and the sheets; no storey is numbered by it."""
     street=street_index(levels)
     rows=sorted((l for l in levels if isinstance(l,dict) and type(l.get('index',0)) is int and l.get('index',0)>=street),
                 key=lambda l:l.get('index',0))
@@ -1589,10 +1590,12 @@ def entered_index(building,levels):
     try:
         of={template:[r for r in rooms if isinstance(r.get('id'),str)] for template,rooms in _rooms_of(building)}
         if _people_come_in(rooms(rows[0])):return street
-        at=next((n for n,level in enumerate(rows) if n and _from_ground(rooms(level))),0)
+        found=[n for n,level in enumerate(rows) if n and _from_ground(rooms(level))]
     except TypeError:return street                          # doors no one can read: the plan's own check says so
-    named=at and says_ground(rows[at]) and not any(map(says_ground,rows[:at]))
-    return rows[at].get('index',0) if named or at and all(map(says_under_street,rows[:at])) else street
+    for at in [n for n in found if not says_under_street(rows[n])][:1]+found[:1]:
+        if says_ground(rows[at]) and not any(map(says_ground,rows[:at])) or all(map(says_under_street,rows[:at])):
+            return rows[at].get('index',0)
+    return street
 
 def street_level(levels,building=None):
     """The storey street_index (entered_index, of a whole ``building``) names among the occupied ``levels``, or None."""
@@ -1647,6 +1650,19 @@ def street_door_above(building):
     found=[f for f in found if (not _welcome(f[1])[0] or stair_room(f[1]))
            and any(hi-lo>=PASSAGE_MIN_M-EPS for lo,hi in portals({'rect':f[1]['rect'],'doors':[f[3]]},f[3]['edge']))]
     return min(found,key=lambda f:(f[0],_welcome(f[1])))[:3] if found else None
+
+def street_question(building):
+    """(street_door_above's row, the numbers of the storeys that are then under the street, the customer's answer in his
+    own words) of the question no_entrance asks, or None where nothing is asked. The words are what he may write, and
+    what the button under the note writes for him (acs_plot_rules.take_street_answer)."""
+    above=street_door_above(building) if building is not None and street_storey(building) is not None else None
+    if not above:return None
+    from acs_storey_names import floor_name
+    levels=[l for l in building['levels'] if isinstance(l,dict) and l.get('kind')!='roof' and type(l.get('index',0)) is int]
+    street=street_index(levels)
+    under=sorted({l.get('index',0) for l in levels if street<=l.get('index',0)<above[0]})
+    up=floor_name(above[0],building);low=floor_name(under[0],building) if len(under)==1 else 'ما تحت '+up
+    return above,under,low+' تحت مستوى الشارع، والمدخل من '+up
 
 # A house on a slope has a street at two of its storeys, and only the plan or the customer can say so.
 # A customer's words never open an upper door: they turn the review's question into a stated assumption, or
@@ -1754,7 +1770,8 @@ def no_entrance(template,index,rooms,building=None):
     and the outside wall that takes it or, where there is a street door too narrow for a person,
     that door, or, where the doors open onto a garage or a space walled all round, the wall of
     that space that takes a gate. A house on a slope whose door is upstairs is asked which storey
-    meets the street (street_door_above); for upper floors handed in alone it names the storey the
+    meets the street (street_question): the note is marked ``asks`` and carries the ``answer`` the button under
+    it sends (acs_plot_rules.fall_findings); for upper floors handed in alone it names the storey the
     file lacks. Told once, for a building of any type."""
     from acs_storey_names import floor_name,said_name
     name=lambda room:'«'+said_name(room)[:60]+'»'
@@ -1787,19 +1804,23 @@ def no_entrance(template,index,rooms,building=None):
     # Upper floors handed in alone: nobody is asked to open a door to the street upstairs.
     alone=building is not None and street_storey(building) is None
     ground='ضف مخطط الدور الأرضي بباب مدخله ودرجه'
-    above=street_door_above(building) if building is not None and not alone else None
+    asked=street_question(building) if not alone else None
+    answer={}
     if alone and over_another(street_level([l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']) or {}):
         why='أدنى دور في المخطط هو '+storey+'، والدور الأرضي غير موجود فيه، فلا يُعرف من أين يُدخل إلى المبنى ويُخرج منه.'
         fix='أ'+ground
     elif alone:
         fix+=' قبل الاعتماد. وإن كان '+storey+' دورًا علويًا، فأ'+ground
-    elif above:
-        up=floor_name(above[0],building);low=storey if above[0]==index+1 else 'ما تحت '+up
+    elif asked:
+        above,_,words=asked
+        up=floor_name(above[0],building)
+        answer={'asks':True,'answer':{'question':'street_storey','level_index':above[0],'words':words,
+                                      'label':up+' هو الذي على مستوى الشارع','change':'في '+storey+': '+fix.rstrip('،')+'.'}}
         why='لا يُدخل إلى '+storey+' من الخارج، وفي '+up+' باب يفتح إلى الخارج في جدار '+name(above[1])+' '+EDGE_AR[above[2]] \
-            +'. أي الدورين على مستوى الشارع؟ إن كان '+up+' فاكتب في تعديل مكتوب: «'+low+' تحت مستوى الشارع، والمدخل من '+up \
-            +'». وإن كان '+storey
+            +'. أي الدورين على مستوى الشارع؟ إن كان '+up+' فاضغط زر جوابك تحت هذه الملاحظة في المراجعة، بلا تكلفة، ' \
+            'أو اكتب في تعديل مكتوب: «'+words+'». وإن كان '+storey
         fix='ف'+fix
-    return {'code':'NO_EXTERIOR_DOOR','room_ref':[template,room['id']],'severity':'error','no_way_in':True,
+    return {'code':'NO_EXTERIOR_DOOR','room_ref':[template,room['id']],'severity':'error','no_way_in':True,**answer,
             'message':why+' '+fix+' قبل الاعتماد.'}
 
 def _yard(room):
