@@ -362,9 +362,9 @@ HOUSE_TYPE_WORDS = frozenset({
 # refused a «luxury villa with elevator» and a «فيلا نجدية» of four storeys for their one stair).
 _NO_FAMILY = re.compile(
     r"\b(?:guests?|nursing|care|elderly|senior|retirement|orphans?|staff|workers?|labou?r|employees?|students?|youth|clubs?|"
-    r"community (?:house|home)|(?:villa|house) compound|cultural|coffee|tea|museum|hostel|events?|weddings?|conference|restaurant)\b|"
+    r"community (?:house|home)|(?:villa|house) compound|cultural|coffee|tea|museum|hostels?|hotels?|events?|weddings?|conference|restaurant)\b|"
     r"\b(?:ال|لل|ل)?(?:ضيافه|ضيوف|شباب|طلاب|طالبات|مسنين|كبار السن|عجزه|ايتام|رعايه|تمريض|نقاهه|عمال|عماله|موظفين|موظفات|"
-    r"افراح|زفاف|مناسبات|احتفالات|مؤتمرات|ثقافه|ثقافي|متحف|نادي|نزل|قهوه|مقهي|شاي|مطعم)\b")
+    r"افراح|زفاف|مناسبات|احتفالات|مؤتمرات|ثقافه|ثقافي|متحف|نادي|نزل|فندق|فندقي|فندقيه|قهوه|مقهي|شاي|مطعم)\b")
 # Read before what the type says the house has beside it: «villa with staff quarters», «فيلا وملحق ضيافة» are houses.
 _BESIDE = re.compile(r"\b(?:with|and|plus|in)\b|\b(?:مع|في)\b|\s(?:و|ب(?!يت\b))(?=\w)|[+&،,(]")
 _FLATS = re.compile(r"\b(?:apartments?|flats?)\b|\bو?(?:ال)?(?:شقه|شقق|شقت[اي]ن|عماره|عمائر)\b")

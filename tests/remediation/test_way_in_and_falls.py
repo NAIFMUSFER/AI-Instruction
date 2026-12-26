@@ -933,7 +933,7 @@ class WhoLivesInIt(unittest.TestCase):
 
     SHARED = ('nursing_home', 'nursing home', 'elderly_care_home', 'care home', 'guest_house', 'staff_house', 'youth_house',
               'club_house', 'community_house', 'coffee_house', 'house_museum', 'villa_compound', 'بيت ضيافة', 'بيت شباب',
-              'بيت الشباب', 'منزل للمسنين', 'بيت لكبار السن', 'قصر أفراح', 'قصر الأفراح', 'قصر مؤتمرات', 'قصر احتفالات', 'فيلا وشقة', 'مطعم بيت المندي', 'dormitory', 'labor_housing')
+              'بيت الشباب', 'منزل للمسنين', 'بيت لكبار السن', 'قصر أفراح', 'قصر الأفراح', 'قصر مؤتمرات', 'قصر احتفالات', 'فيلا وشقة', 'villa hotel', 'فيلا فندقية', 'مطعم بيت المندي', 'dormitory', 'labor_housing')
     HOUSES = ('villa', 'Villa', 'house', 'townhouse', 'private_villa', 'residential_villa', 'two-storey house', 'فيلا', 'فيلة', 'فله',
               'فيلا سكنية', 'فيلا خاصة من دورين', 'بيت', 'منزل عائلي', 'قصر', 'دوبلكس', 'دبلكس', 'تاون هاوس',
               'luxury villa with elevator', 'villa_with_lift', 'Najdi villa', 'courtyard house', 'beach house', 'smart home',
