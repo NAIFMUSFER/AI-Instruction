@@ -395,8 +395,8 @@ def clear_free(building, requirements, target, fitted):
     """(drawn, plan, clear, why): the rooms of ``building`` cleared of each other with no paid request,
     as far as they go: placed beside each other as drawn (acs_plan_overlap_repair); or left to
     ``fitted`` (plan -> plan, the fit that follows), where that parts them; or, for a reply larger
-    than the stated area, each made smaller to its share of it, then placed. ``clear`` is False when
-    none of them does: the plan is then the smaller one, for the paid correction. ``drawn``: the rooms
+    than the stated area, made smaller to it, as one drawing or else each room to its share, then
+    placed. ``clear`` is False when none of them does: the plan is then the smaller one, for the paid correction. ``drawn``: the rooms
     before any was moved; ``why`` as in fit_to_land, for the smaller one."""
     from acs_plan_overlap_repair import repair_overlap
     from acs_plan_review import _geometry, _structure
@@ -413,19 +413,23 @@ def clear_free(building, requirements, target, fitted):
     out = placed(building)
     if not crossed(out):
         return building, out, True, []
-    small = _made_smaller(building, requirements, target)
     if not crossed(fitted(building)):
         return building, building, True, []
-    if small is building:
-        return building, building, False, []
-    out = placed(small)
-    return small, (small if crossed(out) else out), not crossed(out), ['تبلغ مساحة المبنى %s م² المطلوبة' % WP._fmt(target)]
+    for whole in (True, False):                 # the second only where the first does not part them
+        small = _made_smaller(building, requirements, target, whole)
+        if small is building:
+            continue
+        out, why = placed(small), ['تبلغ مساحة المبنى %s م² المطلوبة' % WP._fmt(target)]
+        if not crossed(out):
+            return small, out, True, why
+    return (building, building, False, []) if small is building else (small, small, False, why)
 
 
-def _made_smaller(building, requirements, target):
+def _made_smaller(building, requirements, target, whole=False):
     """``building`` at ``target`` m2, every room made smaller round its own corner by its role's share
-    of what is over, no role under its confirmed minimum; ``building`` itself when it is no larger, or
-    when the minima leave no room for it."""
+    of what is over, no role under its confirmed minimum; ``whole``: the drawing made smaller as one,
+    so rooms that meet still meet. ``building`` itself when it is no larger, or when the minima leave
+    no room for it."""
     every, minima, drawn = _weighted_rooms(building), {}, Counter()
     before = _area(every)
     if not (_num(target) and target > 0) or before <= target + EPS:
@@ -441,6 +445,15 @@ def _made_smaller(building, requirements, target):
         return building
     part = left / math.fsum(free.values())
     out = json.loads(canonical(building))
+    if whole:
+        by, rooms = math.sqrt(float(target) / before), [r for _, r, _ in _weighted_rooms(out)]
+        if any(drawn[role] * by * by < least - EPS for role, least in minima.items()):
+            return building
+        corner = [min(r['rect'][axis] for r in rooms) for axis in (0, 1)]
+        for room in rooms:
+            x, z, w, d = room['rect']
+            room['rect'] = [corner[0] + (x - corner[0]) * by, corner[1] + (z - corner[1]) * by, w * by, d * by]
+        return out
     for _, room, _ in _weighted_rooms(out):
         role = _role(room)
         if drawn[role] > 0:
@@ -605,7 +618,7 @@ def fit_to_land(building, requirements, target, intents=(), setbacks=None, court
         if target is not None and abs(now - target) > 0.005 * target:
             WP.disclose(plan, ['تنبيه: مساحة المبنى المطلوبة %s م²، والمرسوم %s م²؛ لا تتسع الأرض لها مع بقية المطلوب. '
                                'وسّع الأرض أو عدّل المساحة أو أضف دورًا.' % (WP._fmt(target), WP._fmt(now))])
-        return out or ['يبقى المبنى متصلًا داخل حدود الأرض']
+        return out or ['يبقى المبنى كله داخل حدود الأرض']
 
     box = WP.footprint_of(building, WP._main(building))
     if WP._site(building) is None or box is None or own_site:

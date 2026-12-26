@@ -705,6 +705,35 @@ class RoomsThatStandOnEachOther(unittest.TestCase):
                 self.assertTrue([a for a in plan['meta']['assumptions'] if a.startswith('ضُبطت مقاسات')], 'the new sizes are told')
 
 
+    def test_a_reply_too_large_is_made_smaller_as_one_drawing(self):
+        """26 Dec 2026: each room was made smaller about its own corner, so the building came out in pieces with open
+        strips between them while its note said it stayed one connected building; or it lost the stated area. The second
+        way stays where the first cannot part the rooms, and then the note names the rooms that stand apart."""
+        for case, side, along, deep, area, rec, sto, off, wc, pieces in (
+                ('one building', 'N', 50, 60, 1188, (3, 20, 48.4, 9), (3, 29, 38, 27), (38, 29, 9, 7), (38, 35, 9, 4), 1),
+                ('one building', 'W', 70, 60, 1053, (8, 30, 70.2, 13), (8, 42, 47, 14), (53, 42, 9, 6.4), (53, 48, 9, 4), 1),
+                ('and its area', 'W', 50, 90, 741, (6, 30, 49.4, 12), (6, 42, 29.4, 14), (35, 42, 9, 6), (35, 48, 9, 4), 1),
+                ('in pieces', 'S', 70, 80, 1440, (3, 18, 83.2, 13), (3, 30, 55, 18), (58, 30, 9, 6), (58, 36, 9, 4), 2)):
+            with self.subTest(case=case, side=side):
+                rows = turned(side, along, deep, [
+                    ('rec', 'receiving', 'الاستلام', list(rec), 'full' if along < 70 else 'none', {'docks': [{'edge': 'N', 'count': 2}]}),
+                    ('sto', 'storage', 'التخزين', list(sto), 'none', None),
+                    ('off', 'office', 'مكتب الإدارة', list(off), 'full', None), ('wc', 'staff', 'دورة مياه', list(wc), 'full', None)])
+                site = (along, deep) if side in 'NS' else (deep, along)
+                plan, view, _ = generated('مستودع على أرض %d × %d م، 1 دور، الشارع %s، فيه 2 أرصفة تحميل. مساحة المبنى %d م².' % (
+                    *site, STREET[side], area), site, rows, (), [req('dock_count', 2), req('building_target_area_m2', area)])
+                self.assertTrue(approvable(view), why(view))
+                rooms, parts = [r['rect'] for r in plan['floors']['ground']['rooms']], []
+                for a, b, c, e in rooms:
+                    near = [p for p in parts if any(max(a, x) - min(a + c, x + w) <= .05 and max(b, z) - min(b + e, z + d) <= .05
+                                                    for x, z, w, d in p)]
+                    parts = [p for p in parts if p not in near] + [sum(near, []) + [(a, b, c, e)]]
+                self.assertEqual(min(len(parts), 2), pieces)
+                note = next(a for a in plan['meta']['assumptions'] if a.startswith('ضُبطت مقاسات'))
+                self.assertEqual('مبنى واحدًا متصلًا، لكي' in note, pieces == 1, note)
+                self.assertEqual('وبقية المبنى فراغ مكشوف' in note, pieces > 1, note)
+
+
 class SpacesOutside(unittest.TestCase):
     """26 Dec 2026: a yard the reply drew before the docks as a room was resized with the halls, took
     the docks' wall from them and was pushed off the land: the whole order failed."""

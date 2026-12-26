@@ -1044,7 +1044,7 @@ def place_for_truck_court(building, requirements, setbacks=None, court=TRUCK_COU
     out = copy.deepcopy(building)
     template, site = ground_template(out), _site(out)
     if template is None or site is None or site_is_building(requirements):
-        return out, _resized_note(resized or [], [])
+        return out, _resized_note(out, resized or [], [])
     court = float(court) if _num(court) and court > 0 else TRUCK_COURT_MIN
     setbacks = {s: float(v) for s, v in (setbacks or {}).items() if s in EDGES and _num(v) and v > 0}
     rooms, every = _rooms(out, template), [r for _, r in _every(out)]
@@ -1074,7 +1074,7 @@ def place_for_truck_court(building, requirements, setbacks=None, court=TRUCK_COU
     elif docks:
         why.append('تكون ساحة الشاحنات أمام الأرصفة أعمق ما تسمح به الأرض، وهي أقل من %s م المطلوبة' % _fmt(court))
     if resized:
-        notes = _resized_note(resized, why)
+        notes = _resized_note(out, resized, why)
     elif moves:
         notes = ['نُقل المبنى بكل أدواره %s دون تغيير أبعاد الفراغات، لكي %s.' % (
             ' و'.join(moves), ' ولكي '.join(why or ['يبقى داخل حدود الأرض']))]
@@ -1089,10 +1089,29 @@ def place_for_truck_court(building, requirements, setbacks=None, court=TRUCK_COU
     return out, notes
 
 
-def _resized_note(resized, why):
-    """[] or the note of a building whose rooms were all given new sizes together."""
-    return ['ضُبطت مقاسات فراغات المبنى معًا وبقي مبنى واحدًا متصلًا، لكي %s. مقاسات الدرج والمصعد ودورات المياه وغرفة '
-            'الحارس لا تتغير إلا ما يلزم؛ راجع المقاسات.' % ' ولكي '.join(list(resized) + why)] if resized else []
+def _loose_rooms(building):
+    """The roofed rooms of the street storey that no wall joins to the largest part of it; a guard's
+    room, and what stands with it, is a building of its own at the street."""
+    parts = []
+    for room in [r for r in _rooms(building, ground_template(building)) if not _open_air_room(r)]:
+        rect = _rect(room)
+        near = [g for g in parts if any(max(a, b) <= PIECE_M and min(a, b) < -PIECE_M for a, b in (
+            (max(rect[0], o[0]) - min(rect[0] + rect[2], o[0] + o[2]), max(rect[1], o[1]) - min(rect[1] + rect[3], o[1] + o[3]))
+            for o in map(_rect, g)))]
+        parts = [g for g in parts if not any(g is n for n in near)] + [sum(near, []) + [room]]
+    parts.sort(key=lambda g: -sum(_rect(r)[2] * _rect(r)[3] for r in g))
+    return [r for g in parts[1:] if not any(_OUTSIDE_FIRST.search(_words(r)) for r in g) for r in g]
+
+
+def _resized_note(building, resized, why):
+    """[] or the note of a building whose rooms were all given new sizes together. It is said to be
+    one connected building only where its rooms meet."""
+    if not resized:
+        return []
+    loose = ' و'.join(dict.fromkeys('«%s»' % said_name(r) for r in _loose_rooms(building)))
+    return ['ضُبطت مقاسات فراغات المبنى معًا%s، لكي %s.%s مقاسات الدرج والمصعد ودورات المياه وغرفة الحارس لا تتغير إلا ما '
+            'يلزم؛ راجع المقاسات.' % ('' if loose else ' وبقي مبنى واحدًا متصلًا', ' ولكي '.join(list(resized) + why),
+                                      ' وبين %s وبقية المبنى فراغ مكشوف؛ قرّبها إن أردت مبنى واحدًا متصلًا.' % loose if loose else '')]
 
 
 # ------------------------------------------------------------ openings ----
