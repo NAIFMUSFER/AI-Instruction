@@ -403,6 +403,8 @@ def _sheet_layers(site):
         layers["A-SITE-WALL"] = STD.MEASURED_SITE_LAYERS["A-SITE-WALL"]
     if access.get("stalls"):
         layers["A-SITE-PARK"] = STD.MEASURED_SITE_LAYERS["A-SITE-PARK"]
+    if any(f["kind"] == "area" for f in site.get("features") or []):
+        layers["A-SITE-AREA"] = STD.MEASURED_SITE_LAYERS["A-SITE-AREA"]
     return layers
 
 
@@ -685,6 +687,8 @@ def _dxf_entities(space, ops, to_cad, scale, prefix=''):
                 for a, b in zip(pts, pts[1:] + pts[:1]):
                     space.add_line(a, b, dxfattribs=attribs)
         elif kind == 'fill':
+            if op.get('tone') is False:
+                continue                       # an outline has no tone
             hatch = space.add_hatch(dxfattribs=attribs)
             hatch.set_solid_fill(color=256)
             for loop in op['loops']:

@@ -1377,14 +1377,14 @@ const lengthText=v=>typeof v==='number'&&Number.isFinite(v)?String(Math.round(v*
 // drew only rooms, so the edit looked lost. The ground floor now shows what the
 // site holds outside the building: pools, gardens, decks, paving and gates.
 // Designers write them as site.garden/paths/gates or as site.features.
-const SITE_STYLE={pool:['#cfe6f5','#2b7bb9'],green:['#e2eed6','#8db27a'],deck:['#efe6d6','#b8a27e'],paving:['#ecebe6','#b5b2a8'],parking:['#d9d7cf','#8f8b80'],ramp:['#efe2c8','#8a6a3c'],steps:['#e9dfcf','#6e5a3e']};
+const SITE_STYLE={pool:['#cfe6f5','#2b7bb9'],green:['#e2eed6','#8db27a'],deck:['#efe6d6','#b8a27e'],paving:['#ecebe6','#b5b2a8'],parking:['#d9d7cf','#8f8b80'],ramp:['#efe2c8','#8a6a3c'],steps:['#e9dfcf','#6e5a3e'],area:['none','#6f6a60']};
 // What each colour of the ground-floor plan is, for the kinds drawn on it.
 function siteLegend(kinds){
   const words={pool:'المسبح بالأزرق الفاتح.',green:'الحديقة بالأخضر.',deck:'سطح المسبح والتراس بالبيج.',
     parking:'المواقف بالرمادي الداكن، وكل موقف سيارة بإطار متقطع.',paving:'الممرات والأرضيات المرصوفة بالرمادي الفاتح.',
-    access:'المنحدرات والدرجات بالبيج، والسهم إلى أعلاها.'};
+    access:'المنحدرات والدرجات بالبيج، والسهم إلى أعلاها.',area:'ما لا يعرف ACS شكله بخط متقطع حول حدوده مع اسمه.'};
   const drawn=kinds.includes('ramp')||kinds.includes('steps')?[...kinds,'access']:kinds;
-  return ['pool','green','deck','parking','paving','access'].filter(k=>drawn.includes(k)).map(k=>words[k]).join(' ');
+  return ['pool','green','deck','parking','paving','access','area'].filter(k=>drawn.includes(k)).map(k=>words[k]).join(' ');
 }
 // The way up a ramp or steps climbs, from the site item it was read from (its rect is
 // the same array siteFeatures passes on): an arrow to the high end, and for steps a
@@ -1405,7 +1405,7 @@ function accessMarks(f,site,g){
   return arrow;
 }
 function drawSiteFeatures(site,extent,rooms=[],layout=null,industrial){
-  const plan=$('cwPlan'),kinds=[],order={paving:0,deck:1,green:2,pool:3,ramp:4,steps:4};
+  const plan=$('cwPlan'),kinds=[],order={paving:0,deck:1,green:2,pool:3,ramp:4,steps:4,area:5};
   const onPlot=r=>r[0]>=-.01&&r[1]>=-.01&&r[0]+r[2]<=site.w+.01&&r[1]+r[3]<=site.d+.01;
   const items=siteFeatures(site,industrial).filter(f=>f.kind==='gate'||onPlot(f.rect));
   // Parking is named on the plan, its stalls outlined, and its grey said in the legend (V-1).
@@ -1432,7 +1432,7 @@ function drawSiteFeatures(site,extent,rooms=[],layout=null,industrial){
     const name=f.kind==='pool'?(f.name||'مسبح')+' '+w+' × '+d+' م':car?(f.name||'مواقف السيارات'):f.name;
     // A paved yard is named too, its name kept within it (launch QA round 2, W-101: a warehouse's
     // «مواقف الشاحنات» and «ساحة الشاحنات والمناورة» were grey boxes with no name); a path is not.
-    const yard=f.kind==='paving'&&!car&&Math.min(w,d)>=4&&w*d>=40;
+    const yard=f.named||f.kind==='paving'&&!car&&Math.min(w,d)>=4&&w*d>=40;
     if(name&&w*d>=1.5&&(f.kind!=='paving'||car||yard))label(g,name,x,z,w,d,f.kind==='pool'?'#14507a':car||yard?'#3d3b35':access?'#4a3a22':'#35512a',access||yard||car,
       [...drawn.slice(index+1).map(later=>later.rect),...rooms]);
     const kind=car?'parking':f.kind;if(!kinds.includes(kind))kinds.push(kind);

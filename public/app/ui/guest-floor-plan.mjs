@@ -252,6 +252,13 @@ function siteFor(model, level) {
   return layout.plot && (layout.invalidAccess || layout.wall.length || layout.gates.length || layout.pools.length || layout.undrawn.length || layout.surfaces.some(s => s.kind !== 'plot')) ? layout : null;
 }
 const siteName = (name, fallback) => typeof name === 'string' && arabic.test(name) && name.trim().length <= 24 ? name.trim() : fallback;
+// A name in the customer's own words, whatever their script: a long one is cut between two words, never dropped.
+function shortName(name, limit = 24) {
+  const words = String(name || '').trim().replace(/\s+/g, ' ');
+  if (words.length <= limit) return words;
+  const cut = words.slice(0, limit), space = cut.lastIndexOf(' ');
+  return `${(space > limit / 2 ? cut.slice(0, space) : cut).trim()}…`;
+}
 function haloLabel(x, y, content, size, color = '#4f4636', weight = 400) {
   return `<text x="${q(x)}" y="${q(y)}" font-size="${size}" direction="rtl" text-anchor="middle" fill="${color}" font-weight="${weight}" paint-order="stroke" stroke="#fffdf8" stroke-width="3" stroke-linejoin="round">${esc(content)}</text>`;
 }
@@ -264,11 +271,11 @@ function siteDrawing(layout, x, y, scale, spaces) {
   const occupied=spaces.map(r=>[x(r.x),y(r.z),x(r.x+r.w),y(r.z+r.d)]);
   function caption(kind,cx,cy,maxWidth,name,size,color,weight=400){
     const half=name.length*size*.34+3;
-    if(half*2>maxWidth)return;
+    if(half*2>maxWidth)return false;
     const left=cx-half,right=cx+half,top=cy-size-2,bottom=cy+size*.4+2;
-    if(occupied.some(([a,b,c,d])=>right>a&&left<c&&bottom>b&&top<d))return;
+    if(occupied.some(([a,b,c,d])=>right>a&&left<c&&bottom>b&&top<d))return false;
     occupied.push([left,top,right,bottom]);
-    marks.push(`<g data-site-caption="${kind}">${haloLabel(cx,cy,name,size,color,weight)}</g>`);
+    return marks.push(`<g data-site-caption="${kind}">${haloLabel(cx,cy,name,size,color,weight)}</g>`)>0;
   }
   const inside = ([px, pz], [rx, rz, rw, rd]) => px >= rx && px <= rx + rw && pz >= rz && pz <= rz + rd;
   const box = ([rx, rz, rw, rd], fill, edge = '', width = 1) =>
@@ -276,7 +283,8 @@ function siteDrawing(layout, x, y, scale, spaces) {
   const tag = (kind, item, body) => `<g data-site-kind="${kind}"${item.id ? ` data-site-id="${esc(item.id)}"` : ''}>${item.name ? `<title>${esc(item.name)}</title>` : ''}${body}</g>`;
   // the plot's edge, where no wall stands on it
   if (!layout.wall.length) under.push(`<rect x="${q(x(0))}" y="${q(y(0))}" width="${q(layout.plot[2] * scale)}" height="${q(layout.plot[3] * scale)}" fill="none" stroke="#a89a80" stroke-width="1.2" stroke-dasharray="8 4" data-site-kind="plot_edge"/>`);
-  for (const s of layout.surfaces) (s.floor ? over : under).push(tag(s.kind, s, box(s.rect, SITE_FILL[s.kind] || SITE_FILL.yard, SITE_EDGE[s.kind] || '')));
+  for (const s of layout.surfaces) (s.floor ? over : under).push(tag(s.kind, s, s.kind === 'area'
+    ? box(s.rect, 'none', '#6f6a60', 1.2).replace('/>', ' stroke-dasharray="5 3"/>') : box(s.rect, SITE_FILL[s.kind] || SITE_FILL.yard, SITE_EDGE[s.kind] || '')));
   const parkings = layout.surfaces.filter(s => s.kind === 'parking');
   for (const [lx, lz, lw, ld] of layout.lines) {
     const host = parkings.find(s => inside([lx + lw / 2, lz + ld / 2], s.rect));
@@ -331,6 +339,11 @@ function siteDrawing(layout, x, y, scale, spaces) {
     const [px, pz, pw, pd] = s.rect;
     if(pd*scale>=24)caption('lawn',x(px+pw/2),y(pz+pd/2)+4,pw*scale,siteName(s.name,'حديقة'),12,'#3f5f2c',700);
   }
+  for (const s of layout.surfaces.filter(s => s.named && s.name && s.kind !== 'lawn')) {
+    const [px, pz, pw, pd] = s.rect;
+    // One too small for its name is named under the plan (placesLine).
+    if(pd*scale>=16)[12,11,10].some(size=>caption(s.kind,x(px+pw/2),y(pz+pd/2)+4,pw*scale,shortName(s.name),size,'#4f4636',700));
+  }
   return {under: under.join('') + plants.join(''), over: over.join(''), walls: walls.join(''), marks: marks.join('')};
 }
 function siteSummary(layout) {
@@ -349,10 +362,17 @@ function siteSummary(layout) {
 // electrical room or a sign was left out without a word.
 export function undrawnLine(site) {
   const names = site?.undrawn || [];
-  if (!names.length) return '';
-  const said = names.slice(0, 3).map(name => `«${siteName(name, 'عنصر بلا اسم')}»`), rest = names.length - said.length;
+  return names.length ? `لم يُرسم من الموقع: ${sayNames(names, 3)}.` : '';
+}
+/** The places the land is known by (a pitch, an entrance, a pond), said under the plan: a small one has no room for its name on it. */
+export function placesLine(site) {
+  const names = (site?.surfaces || []).filter(s => s.named && s.name).map(s => s.name);
+  return names.length ? `على الأرض أيضًا: ${sayNames(names, 5)}.` : '';
+}
+function sayNames(names, limit) {
+  const said = names.slice(0, limit).map(name => name ? `«${shortName(name)}»` : 'عنصر بلا اسم'), rest = names.length - said.length;
   if (rest) said.push(rest === 1 ? 'عنصر آخر' : rest === 2 ? 'عنصران آخران' : rest <= 10 ? `${fmt(rest)} عناصر أخرى` : `${fmt(rest)} عنصرًا آخر`);
-  return `لم يُرسم من الموقع: ${said.join(' و')}.`;
+  return said.join(' و');
 }
 // A small room and the containing hall can even have the same centre.
 // Keep the tighter room's pin in place and call out the other. Moving a
@@ -541,7 +561,7 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
     if (site) {
       end+=22;index+=label(360,end,siteSummary(site),14,{weight:700});
       end+=20;index+=label(360,end,'السيارات والأشجار في المخطط للتوضيح فقط.',13,{color:'#4d6161'});
-      if(undrawnLine(site)){end+=20;index+=label(360,end,undrawnLine(site),13,{color:'#4d6161'});}
+      for(const said of [placesLine(site),undrawnLine(site)].filter(Boolean)){end+=20;index+=label(360,end,said,13,{color:'#4d6161'});}
     }
     end+=22;index+=label(360,end,clearRooms?'أبعاد الغرف ومساحاتها صافية بين أوجه الجدران، بعد خصم سماكاتها.':onWallAxes?'أبعاد الغرف ومساحاتها محسوبة على محاور الجدران، قبل خصم سماكاتها.':'أبعاد الفراغات ومساحاتها محسوبة من حدودها في النموذج.',14);
     // The clear sizes depend on a wall thickness the sheet now states (final audit 2026-12-11, AE-9).
@@ -683,7 +703,7 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
     const gridLabel=Number.isFinite(r?.clearW)?' صافية بين أوجه الجدران':' بحسب حدودها المرسومة';
     // A sample's stair and lift serve a storey it does not draw: picked, they say so.
     const role=(model.floors?.[info.level?.template]?.rooms||[]).find(room=>String(room.id)===String(r?.name))?.role;
-    const left=undrawnLine(siteFor(model,info.level));
+    const land=siteFor(model,info.level),left=[placesLine(land),undrawnLine(land)].filter(Boolean).join(' ');
     const coreNote=(role==='stairs'||role==='elevator')&&typeof model.meta?.acs_sample?.core_note==='string'?' · '+model.meta.acs_sample.core_note:'';
     details.textContent=r?`${r.planCode} · ${info.hasUnits?unitName(model,r.unit)+' · ':''}${r.displayName} · ${roomMeasure(r)} · ${fmt(roomArea(r))} م²${gridLabel}${coreNote}`
       :'اختر فراغًا لعرض أبعاده ومساحته. الخط الأزرق نافذة والمتقطع باب'+(viewport.querySelector('[data-opening-type="DOCK"]')?'، والخطان المتقطعان على وجهي الجدار باب رصيف تحميل':'')+

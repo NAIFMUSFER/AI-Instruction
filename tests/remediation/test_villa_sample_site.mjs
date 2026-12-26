@@ -170,9 +170,11 @@ check('the plan at grade takes in the plot, its wall, gates, pool, parking and g
 check('what the design puts on the land and the drawing leaves out is named under the plan', () => {
   assert.ok(!renderGuestFloorSVG(packet, villa).includes('لم يُرسم من الموقع'), 'the sample is drawn whole');
   const more = names => renderGuestFloorSVG(packet, {...villa, site: {...villa.site,
-    features: [...villa.site.features, ...names.map(name => ({kind: 'kiosk', name, rect: [1, 1, 2, 2]}))]}});
+    features: [...villa.site.features, ...names.map(name => ({kind: 'fountain', name, rect: [1, 1, 2, 2]}))]}});
   assert.ok(more(['غرفة كهرباء', 'بيت شعر']).includes('لم يُرسم من الموقع: «غرفة كهرباء» و«بيت شعر».'));
-  assert.ok(more(['غرفة كهرباء', 'بيت شعر', '<b>', 'كشك', 'كشك ثان']).includes('لم يُرسم من الموقع: «غرفة كهرباء» و«بيت شعر» و«عنصر بلا اسم» وعنصران آخران.'));
+  assert.ok(more(['غرفة كهرباء', 'بيت شعر', '', 'كشك', 'كشك ثان']).includes('لم يُرسم من الموقع: «غرفة كهرباء» و«بيت شعر» وعنصر بلا اسم وعنصران آخران.'));
+  // A long name is cut between two words and a name in English is said as it was written: neither is «بلا اسم».
+  assert.ok(more(['نافورة المدخل الرئيسي للموظفين والزوار', 'Main <fountain>']).includes('لم يُرسم من الموقع: «نافورة المدخل الرئيسي…» و«Main &lt;fountain&gt;».'));
 });
 
 check('a roof, an upper storey, or a plot with nothing on it draws no site', () => {

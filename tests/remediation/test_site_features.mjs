@@ -123,6 +123,20 @@ console.log('PASS: site.features are read too, and «سطح المسبح» is th
   console.log('PASS: the 3D and the plan read the plot from one table, count every stall and name what they leave out');
 }
 
+// Second check of 25 Dec 2026: a school's pitch, its entrance and its play area were on neither plan and not in
+// the 3D. Each is drawn and named; a place ACS knows no form for is a line round it with its name.
+{
+  const {siteBandLayout} = await import('../../public/app/core/site-plan.mjs');
+  const {placesLine,undrawnLine} = await import('../../public/app/ui/guest-floor-plan.mjs');
+  const site={w:50,d:45,features:[{id:'pitch',kind:'ملعب كرة قدم',name:'ملعب كرة قدم',rect:[3,20,30,20]},{id:'way',kind:'مدخل',name:'مدخل الطلاب',rect:[20,.5,6,4]},
+    {id:'court',kind:'sport',name:'ملعب كرة سلة',rect:[34,20,12,20]},{id:'pond',kind:'بركة ماء',rect:[2,2,6,5]},{id:'road',kind:'road',name:'طريق الخدمة',rect:[40,1,5,15]}]};
+  const layout=siteBandLayout(site);
+  assert.deepEqual(layout.surfaces.map(s=>[s.kind,s.name]),[['paving','مدخل الطلاب'],['paving','ملعب كرة سلة'],['paving','طريق الخدمة'],['lawn','ملعب كرة قدم'],['area','بركة ماء']]);
+  assert.deepEqual([layout.undrawn,layout.trees,layout.shrubs],[[],[],[]],'no palm stands on a pitch');
+  assert.equal(undrawnLine(layout),'');
+  assert.equal(placesLine(layout),'على الأرض أيضًا: «مدخل الطلاب» و«ملعب كرة سلة» و«طريق الخدمة» و«ملعب كرة قدم» و«بركة ماء».');
+}
+
 // Architect's audit 2026-12-23: a factory's loading apron and rear yard were drawn as
 // planting. An apron is paved anywhere; a yard is paved in an industrial building only.
 {

@@ -1595,8 +1595,11 @@ SITE_OMISSION_AR = {
     "NO_PLOT_SIZE": "عناصر الموقع %s لم تُرسم في المجسّم لعدم توفّر أبعاد صالحة للأرض.",
 }
 SITE_KIND_AR = {"pool": "مسبح", "green": "مساحة خضراء", "deck": "سطح خارجي", "paving": "ممر أو رصف",
-                "gate": "بوابة", "ramp": "منحدر", "steps": "درج"}
+                "gate": "بوابة", "ramp": "منحدر", "steps": "درج", "area": "منطقة في الموقع"}
 SITE_ACCESS_MAT = "concrete_m"   # a ramp's and steps' solid (the gate markers' concrete)
+
+
+AREA_LINE_T_M, AREA_LINE_H_M = 0.12, 0.05   # the line round a named place drawn as its outline only
 
 
 def site_report_extras(report):
@@ -1685,6 +1688,13 @@ def build_site_features(bld, defaults):
             water = ground - POOL_WATER_DROP_M
             _site_box(bld, x + w / 2.0, (bottom + water) / 2.0, z + d / 2.0, w - 2 * t, water - bottom, d - 2 * t,
                       "water", name + "|water", source)
+            continue
+        if f["kind"] == SITE.OUTLINE:
+            # A place whose form ACS does not know: a line on the ground round it, over whatever lies there.
+            t, h = min(AREA_LINE_T_M, w / 2.0, d / 2.0), AREA_LINE_H_M
+            for k, (u, v, a, b) in enumerate(((x, z, w, t), (x, z + d - t, w, t), (x, z + t, t, d - 2 * t), (x + w - t, z + t, t, d - 2 * t))):
+                if b > 1e-6:
+                    _site_box(bld, u + a / 2.0, ground + h / 2.0, v + b / 2.0, a, h, b, SITE_ACCESS_MAT, "%s|%d" % (name, k), source)
             continue
         mat, height = SITE_SURFACES[f["kind"]]
         # A landing or path stated at a level above the ground (the clinic's landings

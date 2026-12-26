@@ -21,7 +21,7 @@ export const SITE_SURFACES = {
   plot_edge: '#36766e',
   plot: '#e4d9c4', yard: '#cdbfa5', paving: '#d3c9b5', porch: '#e6ddcc', parking: '#b8b1a5',
   lawn: '#7da35a', soil: '#6b4f35', kerb: '#cfc3ad', coping: '#ece5d6', wood: '#9c6d47',
-  water: '#3fa2c2', wall: '#e8dcc6', plinth: '#8f8577', cap: '#d4c3a6', gate: '#3b3530', line: '#f4f3ee',
+  water: '#3fa2c2', wall: '#e8dcc6', plinth: '#8f8577', cap: '#d4c3a6', gate: '#3b3530', line: '#f4f3ee', area: '#6f675a',
   trunk: '#7d6248', leaf: '#4d7a3a', shrub: '#5f8f45', car_white: '#eeeeec', car_dark: '#40474f', glass: '#26323b', tyre: '#1f1f1f',
 };
 // Shared meshes, not separate draw calls for wheels, glass or fronds. Cars fit
@@ -192,6 +192,12 @@ export function createSiteBand(layout, {ground = -.1, floor = 0, finish = false}
       box('soil', x + w / 2, y0 + s.top - .06, z + d / 2, w - 2 * t, .08, d - 2 * t);
       continue;
     }
+    if (s.kind === 'area') {   // a place whose form ACS does not know: a line round it, no surface
+      const t = Math.min(.12, w / 2, d / 2), y = y0 + s.top - .01;
+      for (const [a, b, u, v] of [[x, z, w, t], [x, z + d - t, w, t], [x, z + t, t, d - 2 * t], [x + w - t, z + t, t, d - 2 * t]])
+        if (v > 1e-6) box('area', a + u / 2, y, b + v / 2, u, .02, v);
+      continue;
+    }
     // a deck's top is a level of its own (the floor's datum, as staging-plan sets its pieces on it)
     const t = s.kind === 'wood' ? Math.max(.02, s.top - y0) : s.top;
     box(key, x + w / 2, y0 + t / 2, z + d / 2, w, t, d);
@@ -274,7 +280,7 @@ export function createSiteBand(layout, {ground = -.1, floor = 0, finish = false}
     list.forEach(([cx, cy, cz, sx, sy, sz, rot], i) => mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(cx, cy, cz),
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rot), new THREE.Vector3(Math.max(1e-3, sx), Math.max(1e-3, sy), Math.max(1e-3, sz)))));
     mesh.instanceMatrix.needsUpdate = true;
-    mesh.name = 'PQ_SITE_' + key.toUpperCase(); mesh.castShadow = !['line', 'plot_edge', 'plot', 'yard', 'paving', 'parking', 'lawn'].includes(key); mesh.receiveShadow = true; mesh.frustumCulled = false;
+    mesh.name = 'PQ_SITE_' + key.toUpperCase(); mesh.castShadow = !['line', 'area', 'plot_edge', 'plot', 'yard', 'paving', 'parking', 'lawn'].includes(key); mesh.receiveShadow = true; mesh.frustumCulled = false;
     tag(mesh); mesh.userData.sitePart = key;
     owned.push(geometry); root.add(mesh); triangles += 12 * list.length;
   }

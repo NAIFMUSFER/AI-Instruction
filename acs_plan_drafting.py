@@ -2100,7 +2100,7 @@ def schedule_tags(draft: dict) -> list:
 # acs_site_features reads the site once for the page's plan, the 3D model and
 # these sheets: pools, gardens, decks and paving as toned areas, gates as
 # markers on the plot line.
-SITE_PAINT_ORDER = {"paving": 0, "deck": 1, "green": 2, "pool": 3, "ramp": 4, "steps": 4}   # as the page paints them
+SITE_PAINT_ORDER = {"paving": 0, "deck": 1, "green": 2, "pool": 3, "ramp": 4, "steps": 4, "area": 5}   # as the page paints them
 SITE_WITHIN_SHARE = 0.9          # nine tenths of a surface inside a larger one: it lies within it
 
 
@@ -2125,7 +2125,7 @@ def _site_paint_order(plan: list) -> list:
                                     key=lambda i: (depth[i], SITE_PAINT_ORDER[plan[i]["kind"]], i))]
 SITE_LABEL_MIN_AREA_M2 = 1.5                                          # as the page labels them
 SITE_WORDS = {"pool": "مسبح", "green": "حديقة", "deck": "سطح خارجي", "paving": "أرضية مرصوفة",
-              "ramp": "منحدر", "steps": "درج"}
+              "ramp": "منحدر", "steps": "درج", "area": "منطقة في الموقع"}
 
 
 def _access_label(f) -> str:
@@ -2240,7 +2240,8 @@ def _site(model: dict, level: dict, surface_roles=()):
         elif f["kind"] in SITE.ACCESS_KINDS:
             label = _access_label(f)
         else:
-            label = f["name"] if f["kind"] != "paving" else ""
+            # A path goes without its name; an entrance, a loading area or an outline is known by it.
+            label = f["name"] if f["kind"] != "paving" or f.get("named") else ""
         # The name goes beside a pool, and beside any surface painted over this one.
         over = [box(g) for g in plan[index + 1:] if g["kind"] != "pool"]
         band = _site_label_band(f["rect"], over if f["kind"] == "pool" else pools + over)
@@ -2514,7 +2515,8 @@ def _site_ops(site, paper: Paper, ops: dict, room_texts: tuple = ()) -> None:
     for f in site["features"]:
         layer = STD.site_kind_layer(f["kind"])
         meta = {"site_kind": f["kind"], "site_id": f["id"], "site_name": f["name"]}
-        ops["site"].append(dict({"op": "fill", "layer": layer, "loops": f["loops"], "space": "model"}, **meta))
+        ops["site"].append(dict({"op": "fill", "layer": layer, "loops": f["loops"], "space": "model"}, **meta,
+                                **({"tone": False} if f["kind"] == "area" else {})))
         ops["site"].append(dict({"op": "loops", "layer": layer, "loops": f["loops"], "space": "model"}, **meta))
         for a, b in f.get("treads") or []:
             ops["site"].append(dict(_line(layer, a, b), **meta))
@@ -2800,8 +2802,6 @@ def _clear_site_dimensions(site, ops: dict, paper: Paper, taken: list) -> None:
         avoid = occupied + boxes[:j] + boxes[j + 1:]
         if j < len(indexed):
             i, feature = indexed[j]
-            if feature["kind"] not in ("green", "deck", "pool", "ramp", "steps"):
-                continue
             x, z, w, d = feature["rect"]
             x0, y0 = paper.to_paper((x, z))
             x1, y1 = paper.to_paper((x + w, z + d))
@@ -3495,6 +3495,8 @@ def summary(draft: dict, sheet: dict) -> dict:
         out["counts"].update({"site_pools": kinds.count("pool"), "site_gardens": kinds.count("green"),
                               "site_decks": kinds.count("deck"), "site_paving": kinds.count("paving"),
                               "site_gates": len(site["gates"])})
+        if "area" in kinds:
+            out["counts"]["site_areas"] = kinds.count("area")
         if "ramp" in kinds or "steps" in kinds:   # only a sheet that draws them reports them
             out["counts"].update({"site_ramps": kinds.count("ramp"), "site_steps": kinds.count("steps")})
         labelled = site["gates"] or any(f["label"] for f in site["features"])

@@ -5,16 +5,16 @@
 // Nothing is invented: a feature is drawn where the site places it, the wall only when the site
 // states one (site.boundary_wall). Plan coordinates: x grows east, z grows south.
 
-import { gateCut, isSign, rectOf, siteFeatureKind, siteItemKind, siteSurface, stallList, statedBays } from './site-reading.mjs';
+import { gateCut, isSign, namedPlace, rectOf, saidName, siteFeatureKind, siteItemKind, siteSurface, stallList, statedBays } from './site-reading.mjs';
 
 export const PIER_EVERY_M = 4;
 const STALL_W_M = 2.5, STALL_D_M = 5.5;   // acs_plot_rules.STALL_W and STALL_D
 const num = v => typeof v === 'number' && Number.isFinite(v);
-/** The kind the band and the visitor's plan draw a site item as (siteSurface), or null when they draw
- *  nothing for it: a canopy, a fountain, a ramp or steps, or an item none of the words name. */
+/** The surface a site item, or a room of the storey at grade, is by the site's own words (siteSurface), or
+ *  null: a canopy, a fountain, a ramp or steps, and an item or a room none of those words names. */
 export function siteKind(feature) {
-  const kind=siteFeatureKind(feature);
-  return ['undrawn','ramp','steps'].includes(kind)?null:siteSurface(feature,kind);
+  const kind=siteItemKind(feature);
+  return ['','undrawn','ramp','steps'].includes(kind)?null:siteSurface(feature,kind);
 }
 const inside = ([x, z], [rx, rz, rw, rd]) => x > rx && x < rx + rw && z > rz && z < rz + rd;
 
@@ -84,11 +84,11 @@ export function siteBandLayout(site, rooms = [], doors = []) {
   const count = kind => { out.drawn[kind] = (out.drawn[kind] || 0) + 1; };
   // The plot's own ground inside the wall, under every other surface.
   if (site.boundary_wall === true || out.wallHeight) out.surfaces.push({kind: 'plot', rect: plot.slice(), top: .015, floor: false});
-  const order = ['yard', 'paving', 'parking', 'garden', 'porch', 'planter', 'deck', 'pool', 'gate'];
+  const order = ['yard', 'paving', 'parking', 'pitch', 'garden', 'porch', 'planter', 'deck', 'area', 'pool', 'gate'];
   // Contradictory measurements must not yield a cut on the wrong edge or close a stated entrance.
   const measured=site.boundary_wall===true&&height!=null;
   // What the plot holds and the drawing leaves out, by name and the signs as one: the plan tells it.
-  const untold=f=>{const name=isSign(f)?'لوحات الموقع':String(f.name||'');if(name!=='لوحات الموقع'||!out.undrawn.includes(name))out.undrawn.push(name);};
+  const untold=f=>{const name=isSign(f)?'لوحات الموقع':saidName(f);if(name!=='لوحات الموقع'||!out.undrawn.includes(name))out.undrawn.push(name);};
   const items = features.map(([f,read,key='']) => {
     if(read==='gate'){
       const cut=gateCut(f,[w,d],measured);
@@ -134,7 +134,11 @@ export function siteBandLayout(site, rooms = [], doors = []) {
     if (kind === 'deck') { out.surfaces.push({kind: 'wood', id: f.id || null, name: f.name || null, rect: rect.slice(), top: num(f.h) && f.h > 0 && f.h <= 1.2 ? f.h : .06, floor}); continue; }
     if (kind === 'porch') { out.surfaces.push({kind: 'porch', rect: rect.slice(), top: .12, floor}); continue; }
     if (kind === 'yard') { out.surfaces.push({kind: 'yard', rect: rect.slice(), top: .025, floor}); continue; }
-    if (kind === 'paving') { out.surfaces.push({kind: 'paving', rect: rect.slice(), top: .035, floor}); continue; }
+    // An entrance, a pitch or an outline is known by its name: the plan writes it on the surface.
+    const own = {id: f.id || null, name: saidName(f) || null, rect: rect.slice(), floor};
+    if (kind === 'paving') { out.surfaces.push(namedPlace(f) ? {kind: 'paving', ...own, top: .035, named: true} : {kind: 'paving', rect: rect.slice(), top: .035, floor}); continue; }
+    if (kind === 'pitch') { out.surfaces.push({kind: 'lawn', ...own, top: .05, named: true}); continue; }
+    if (kind === 'area') { out.surfaces.push({kind: 'area', ...own, top: .055, named: true}); continue; }
     if (kind === 'parking') {
       // Saved site surveys may supply the stall rectangles rather than a count.
       const listed=stallList(f),boxes=listed.length<=200?listed.map(s=>s?.rect??s):[];

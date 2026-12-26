@@ -28,6 +28,13 @@ const STRUCTURE=/canopy|pergola|awning|screen|barrier|seating|مظلة|حاجز|
 const UNDRAWN=/fountain|tank|cistern|نافور|نوافير|خزان/;
 // A sign is named after what it stands beside («لوحة رصيف 1»): it is a sign, not a dock.
 const SIGN=/(?:^|[^a-z])sign(?:s|age|boards?|posts?)?(?![a-z])|لافت|(?:^|\s)(?:ال)?لوح(?:ة|ات)(?!\s+(?:ال)?(?:كهرب|توزيع|تحكم))/;
+// What a design names a place on its land by when no word above names it: acs_site_features._PITCH,
+// _HARD_COURT and _PAVED_PLACE, letter for letter.
+export const PITCH=/(?:ال)?ملعب|(?:ال)?ملاعب|(?:^|[^a-z])pitch(?:es)?(?![a-z])|football|soccer|sports?[ _-]*(?:field|ground)/;
+export const HARD_COURT=/سلة|سله|تنس|طائرة|طائره|بادل|[اأإ]سكواش|[أا]طفال|basket|tennis|volley|padel|squash/;
+export const PAVED_PLACE=new RegExp('مدخل|مداخل|entrances?|entry|[أإا]?سفلت|خرسان|[أإا]?نترلوك|(?:^|\\s)(?:ال)?(?:طريق|طرق|شارع)(?!\\S)|[أا]لعاب|تحميل|تنزيل|'+
+  'asphalt|concrete|interlock|pav(?:er|ement)|(?:^|[^a-z])(?:roads?|roadway|street)(?![a-z])|(?:^|[^a-z])play(?![a-z])|loading|unloading|forecourt');
+const KNOWN_BY_NAME=new RegExp(PITCH.source+'|[أا]لعاب|playground|play[ _-]*area');   // paved by a word above, named all the same
 // «منحدر الرصيف» and «درج الممر» are a ramp and steps, whatever they lead to.
 const LEAD=/^\s*(?:ال)?(منحدر|درج)/;
 const ownWords=f=>[f?.kind,f?.role,f?.type,f?.use].filter(v=>typeof v==='string').map(v=>v.toLowerCase());
@@ -71,17 +78,38 @@ export function siteItemKind(f,industrial=false){
 }
 /** A signboard of the site, by any of its words. */
 export const isSign=f=>[...ownWords(f),f?.id,f?.name].some(v=>typeof v==='string'&&SIGN.test(v.toLowerCase()));
-/** The same for an item of site.features. One none of these words names is not drawn, and is told,
- *  never planted as a lawn; one with no word at all is the ground beside the building, or the mark of
- *  a gate when it has an edge and no rectangle. */
-export function siteFeatureKind(f,industrial=false){
-  const said=[f?.kind,f?.role,f?.type,f?.use,f?.name].some(v=>typeof v==='string'&&v.trim());
-  return siteItemKind(f,industrial)||(!f?.rect&&f?.edge?'gate':said?'undrawn':'green');
+const ARABIC=/[\u0600-\u06ff]/;
+/** What an item is when none of the words of siteItemKind names it: the twin of acs_site_features._place.
+ *  A pitch is grass, a court, an entrance, a road or a play area is paved; anything else that says what
+ *  it is is an `area`, drawn as its outline and its own name and told in the review, never a lawn and
+ *  never left out; one with no word at all is the ground beside the building. */
+function place(f){
+  const said=[f?.kind,f?.role,f?.type,f?.use,f?.name,f?.id].filter(v=>typeof v==='string'&&v.trim()).map(v=>v.toLowerCase());
+  for(const all of said){
+    const words=all.split(/[ _-](?:of|to|for|near|beside|at)[ _-]/)[0];   // «entrance of the pitch» is the entrance
+    const found=[['green',PITCH],['paving',PAVED_PLACE]].flatMap(([kind,re])=>[...words.matchAll(new RegExp(re.source,'g'))].map(m=>[m.index,kind]));
+    if(found.length){
+      const [,kind]=found.reduce((a,b)=>(ARABIC.test(words)?b[0]<a[0]||b[0]===a[0]&&b[1]<a[1]:b[0]>a[0]||b[0]===a[0]&&b[1]>a[1])?b:a);
+      return said.some(other=>HARD_COURT.test(other))?'paving':kind;
+    }
+  }
+  return [f?.kind,f?.role,f?.type,f?.use,f?.name].some(v=>typeof v==='string'&&v.trim())?'area':'green';
 }
+/** What the design calls a site item: its name, else its own kind when that is an Arabic word, else ''. */
+export const saidName=f=>text(f?.name).trim()||[f?.kind,f?.role,f?.type,f?.use].filter(v=>typeof v==='string'&&ARABIC.test(v)).map(v=>text(v).trim())[0]||'';
+/** The same for an item of site.features, all of them read: an edge with no rectangle marks a gate. */
+export function siteFeatureKind(f,industrial=false){
+  return siteItemKind(f,industrial)||(!f?.rect&&f?.edge?'gate':place(f));
+}
+/** True for a surface known by its name, an entrance, a court or an outline, whose name is written on it. */
+export const namedPlace=(f,industrial=false)=>{
+  const kind=siteItemKind(f,industrial);
+  return kind?kind==='paving'&&KNOWN_BY_NAME.test(text(f?.name).toLowerCase()):['paving','area'].includes(place(f));
+};
 
 /** The finer kind the 3D and the visitor's plan draw a surface as: its parking, porch, planter or yard. */
 export function siteSurface(f,kind,key=''){
-  const fine={paving:[['porch',PORCH],['paving',PAVING]],green:[['planter',PLANTER],['garden',GARDEN],['yard',YARD]]}[kind];
+  const fine={paving:[['porch',PORCH],['paving',PAVING]],green:[['planter',PLANTER],['garden',GARDEN],['yard',YARD],['pitch',PITCH]]}[kind];
   if(!fine)return kind;
   if(kind==='paving'&&carSurface(f,key))return 'parking';
   for(const word of [...ownWords(f),tagWords(f)])for(const [name,re] of fine)if(re.test(word))return name;
@@ -140,7 +168,9 @@ export function siteFeatures(site,industrial){
   for(const f of list('paths'))surface({rect:f.rect},'paving');
   for(const f of list('features')){
     const kind=siteFeatureKind(f,industrial);
-    if(kind==='gate')out.push(gateRecord(f,site));else surface(f,kind);
+    if(kind==='gate')out.push(gateRecord(f,site));
+    else if(rectOf(f.rect)&&namedPlace(f,industrial))out.push({kind,name:saidName(f),rect:f.rect,named:true});
+    else surface(f,kind);
   }
   for(const g of list('gates'))out.push(gateRecord(g,site));
   return out;

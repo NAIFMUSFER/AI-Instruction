@@ -60,7 +60,18 @@ GARDEN_WORDS = (r"(?:^|[^r])garden(?!er)|lawn|grass|planting|landscap|softscape|
                 r"(?:^|[^a-z])(?:bush(?:es)?|palms?|trees?)(?![a-z])|(?:^|[^a-z])plants?(?![a-z]|[ _-]*room)|"
                 r"حديق|حدائق|عشب|نجيل|زرع|زراع|نبات|شجر|[أا]شجار|شجير|نخي?ل|(?:مسطح|مساح|منا?طق|[أا]رض)\S*\s+(?:ال)?[أا]?خضر")
 _GARDEN_OWN = re.compile(GARDEN_WORDS + r"|green(?!house)|planter|(?:^|[^s])tree|حوض(?!\s*سباح)|تشجير")
+# What a design names a place on its land by when no word above names it (25 Dec 2026): the pitch was drawn
+# as grass until then, the entrance, the asphalt and the play area as lawn, and for some hours nothing was.
+# The place itself decides, not what stands beside it («مدخل الملعب» is the way in): _place reads the first
+# of these words of an Arabic name and the last of an English one.
+_PITCH = re.compile(r"(?:ال)?ملعب|(?:ال)?ملاعب|(?:^|[^a-z])pitch(?:es)?(?![a-z])|football|soccer|sports?[ _-]*(?:field|ground)")
+_HARD_COURT = re.compile(r"سلة|سله|تنس|طائرة|طائره|بادل|[اأإ]سكواش|[أا]طفال|basket|tennis|volley|padel|squash")   # played on a hard floor
+_PAVED_PLACE = re.compile(r"مدخل|مداخل|entrances?|entry|[أإا]?سفلت|خرسان|[أإا]?نترلوك|(?:^|\s)(?:ال)?(?:طريق|طرق|شارع)(?!\S)|[أا]لعاب|تحميل|تنزيل|"
+                          r"asphalt|concrete|interlock|pav(?:er|ement)|(?:^|[^a-z])(?:roads?|roadway|street)(?![a-z])|"
+                          r"(?:^|[^a-z])play(?![a-z])|loading|unloading|forecourt")
+_KNOWN_BY_NAME = re.compile(_PITCH.pattern + r"|[أا]لعاب|playground|play[ _-]*area")   # paved by a word above, named all the same
 UNDRAWN = "undrawn"
+OUTLINE = "area"       # an item ACS has no form for: drawn as its boundary and its own name, and told
 OWN_KEYS = ("kind", "role", "type", "use")     # where an item says what it is, before its id and name
 
 SURFACE_KINDS = ("pool", "green", "deck", "paving")
@@ -166,12 +177,27 @@ def _kind(item: dict, fallback: str, measured=False, industrial=False) -> str:
     return fallback
 
 
-def _unnamed(item) -> str:
-    """A site item none of these words names: told as not drawn (undrawn_notes), never planted
-    as a lawn (until 25 Dec 2026 an electrical room was green on the plan and in the approved
-    files). One with no word at all is still the ground beside the building."""
-    return UNDRAWN if any(isinstance(item.get(key), str) and item[key].strip()
-                          for key in OWN_KEYS + ("name",)) else "green"
+def _place(item) -> str:
+    """What a site item is when none of the words of _kind names it: a pitch is grass (a court or a
+    children's playground is paved), an entrance, a road, asphalt, a play or a loading area is paved.
+    Anything else that says what it is becomes OUTLINE: its boundary and its own name, told in the review
+    (undrawn_notes), never a lawn (until 25 Dec 2026 an electrical room was green on the plan and in the
+    approved files) and never left out. One with no word at all is the ground beside the building."""
+    said = [item[key].lower() for key in OWN_KEYS + ("name", "id") if isinstance(item.get(key), str) and item[key].strip()]
+    for words in said:
+        words = re.split(r"[ _-](?:of|to|for|near|beside|at)[ _-]", words)[0]   # «entrance of the pitch» is the entrance
+        found = [(m.start(), kind) for kind, pattern in (("green", _PITCH), ("paving", _PAVED_PLACE)) for m in pattern.finditer(words)]
+        if found:
+            kind = (min if re.search(r"[\u0600-\u06ff]", words) else max)(found)[1]
+            return "paving" if any(_HARD_COURT.search(other) for other in said) else kind
+    return OUTLINE if any(isinstance(item.get(key), str) and item[key].strip() for key in OWN_KEYS + ("name",)) else "green"
+
+
+def said_name(item) -> str:
+    """What the design calls a site item: its name, else its own kind when that is an Arabic word, else ""."""
+    name = _js_text(item.get("name")).strip() if isinstance(item, dict) else ""
+    return name or next((_js_text(item[key]).strip() for key in OWN_KEYS if isinstance(item, dict)
+                         and isinstance(item.get(key), str) and re.search(r"[\u0600-\u06ff]", item[key])), "")
 
 
 def is_sign(item) -> bool:
@@ -260,7 +286,12 @@ def _items(site, *, industrial=False) -> list:
         if kind == "gate" or (not kind and not _js_truthy(f.get("rect")) and _js_truthy(f.get("edge"))):
             out.append((_gate(f, size), f))
         elif _rect(f.get("rect")):
-            out.append(({"kind": kind or _unnamed(f), "name": _js_text(f.get("name")), "rect": list(f["rect"])}, f))
+            read = kind or _place(f)
+            record = {"kind": read, "name": _js_text(f.get("name")), "rect": list(f["rect"])}
+            if not kind and read in ("paving", OUTLINE) or read == "paving" and _KNOWN_BY_NAME.search(record["name"].lower()):
+                record["name"] = said_name(f)
+                record["named"] = True       # its name is what tells it from a path, so it is written on it
+            out.append((record, f))
     for g in listed("gates"):
         if isinstance(g, (dict, list)):
             out.append((_gate(g, size), g))
@@ -270,12 +301,12 @@ def _items(site, *, industrial=False) -> list:
 def site_features(site, industrial=False) -> list:
     """Python twin of siteFeatures(site, industrial) in public/app/core/site-reading.mjs.
 
-    Kinds are pool / green / deck / paving / ramp / steps / gate. The deck test comes
+    Kinds are pool / green / deck / paving / ramp / steps / gate / area (OUTLINE). The deck test comes
     before the pool test, so «سطح المسبح» (the pool deck) is a deck, not a second pool.
     A recognised kind, role or type has priority over descriptive words in an id or name.
     Malformed items (a bad rect, a non-object) are skipped; nothing is invented. A
-    fountain, a tank or an item nobody knows is not drawn (undrawn_notes tells the owner). ``industrial``: the
-    building is one (is_industrial), so its yard is paved.
+    fountain or a tank is not drawn (undrawn_notes tells the owner); an item nobody knows is OUTLINE.
+    ``industrial``: the building is one (is_industrial), so its yard is paved.
     """
     return [record for record, _ in _items(site, industrial=industrial) if record["kind"] != UNDRAWN]
 
@@ -393,8 +424,8 @@ def slope_notes(site) -> list:
 
 def undrawn_notes(site) -> list:
     """Review notes, one per site item ACS does not draw yet (a fountain, a water tank,
-    G-65) and one for all its signs, which are named «R01», «S02» …: told in plain Arabic,
-    never blocking, never drawn as a garden instead."""
+    G-65) or draws as its outline and name only, and one for all its signs, which are named
+    «R01», «S02» …: told in plain Arabic, never blocking, never drawn as a garden instead."""
     if not isinstance(site, dict):
         return []
     out, signs = [], []
@@ -405,7 +436,11 @@ def undrawn_notes(site) -> list:
             out.append({"code": "SITE_ITEM_NOT_DRAWN", "severity": "advisory",
                         "message": "«%s» في الموقع لم يُرسم بعد: يرسم ACS حاليًا في الموقع المسابح والمساحات الخضراء "
                                    "والأسطح والممرات والمنحدرات والدرج والبوابات فقط. لا يمنع ذلك الاعتماد."
-                                   % (record["name"] or "عنصر")})
+                                   % (said_name(item) or "عنصر")})
+        elif record["kind"] == OUTLINE:
+            out.append({"code": "SITE_ITEM_OUTLINE_ONLY", "severity": "advisory",
+                        "message": "«%s» في الموقع مرسوم بحدوده واسمه فقط، لأن ACS لا يرسم هذا النوع من العناصر بشكله بعد. "
+                                   "لا يمنع ذلك الاعتماد." % (record["name"] or "عنصر")})
     if not signs:
         return out[:16]
     names = ["«%s»" % name for name in signs if name.strip()]
@@ -503,7 +538,7 @@ def survey(site, ids=False, industrial=False):
         if kind == UNDRAWN:
             not_drawn.append({"kind": kind, "id": _js_text(raw), "name": record["name"], "reason": "NOT_DRAWN_YET"})
             continue
-        if kind not in SURFACE_KINDS and kind not in ACCESS_KINDS:
+        if kind not in SURFACE_KINDS and kind not in ACCESS_KINDS and kind != OUTLINE:
             continue
         x, z, rw, rd = (float(v) for v in record["rect"])
         if not (x >= -0.01 and z >= -0.01 and x + rw <= w + 0.01 and z + rd <= d + 0.01):
@@ -517,6 +552,8 @@ def survey(site, ids=False, industrial=False):
         used.add(node_id)
         entry = {"kind": kind, "id": node_id, "source_id": _js_text(raw), "name": record["name"],
                  "rect": [x, z, rw, rd]}
+        if record.get("named"):
+            entry["named"] = True
         if kind == "paving" and isinstance(source, dict) and not _parking_reference(source) and PARKING_WORDS.search(" ".join(
                 v for v in (*(source.get(k) for k in OWN_KEYS), source.get("id"), source.get("name")) if isinstance(v, str)).lower()):
             entry["parking"] = True
