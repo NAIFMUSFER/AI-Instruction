@@ -458,6 +458,8 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
                 or level["template"] not in model["floors"]):
             issue("INVALID_LEVEL", "/levels", _level_fault(level, seen, model))
             levels_valid = False
+            if isinstance(level, dict) and _id(level.get("template")):
+                used.add(level["template"])     # its rooms belong to it, whatever its number
             continue
         if "elevation" in level and not _number(level["elevation"]):
             issue("INVALID_LEVEL_ELEVATION", "/levels")

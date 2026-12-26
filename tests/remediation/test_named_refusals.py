@@ -645,6 +645,50 @@ class ThePlansOwnGeometry(unittest.TestCase):
                     self.assertIn(word, note['message'])
                 self.assertNotRegex(note['message'], '[A-Za-z]')
 
+    def test_a_storey_with_a_wrong_number_is_one_note(self):
+        """Its rooms were told a second time, as a floor plan of no storey, with the offer to delete them (26 Dec 2026)."""
+        def number(value):
+            def change(model):
+                model['levels'][1]['index'] = value
+            return change
+        for name, change in (('none', number(None)), ('another storey has it', number(0)), ('written as words', number('1'))):
+            with self.subTest(number=name):
+                model = house()
+                change(model)
+                self.assertEqual([i['code'] for i in _geometry(model)[0]], ['INVALID_LEVEL'])
+        model = house()
+        model['levels'].pop(1)                                 # no entry of the list names it
+        self.assertEqual([i['code'] for i in _geometry(model)[0]], ['UNREFERENCED_TEMPLATE'])
+
+    def test_what_the_note_on_a_floor_of_no_storey_asks_for_can_be_done(self):
+        """Each thing the note tells him to ask for, asked in a written edit: the note is gone after it. The deletion
+        it advised could not be written in a reply, and he paid for an edit that was refused (26 Dec 2026)."""
+        import json
+        from unittest.mock import patch
+        import acs_understand as U
+        def spare(filled):
+            model = U.validate(house())
+            model['floors']['old'] = {'rooms': [room('old_a', 'family_living', [0, 0, 4, 4], name='المجلس الشتوي')] if filled else []}
+            return model
+        told = lambda model: [i['message'] for i in _geometry(model)[0] if i['code'] in ('UNREFERENCED_TEMPLATE', 'EMPTY_TEMPLATE')]
+        def edit(model, asked, reply):
+            seen = []
+            with patch.object(U, 'call_llm', side_effect=lambda prompt, **k: seen.append(prompt) or json.dumps(reply, ensure_ascii=False)):
+                out = U.apply_notes(copy.deepcopy(model), [{'text': asked}])
+            self.assertIn('{"floor": "<template>"}', seen[0], 'the reply is told how')
+            return out
+        gone = {'removed': [{'floor': 'old'}]}
+        for filled, asked, word, reply in (
+                (True, 'احذف مخطط الدور الذي فيه المجلس الشتوي', 'يُحذف', gone), (False, 'احذف مخطط الدور الفارغ', 'حذفه', gone),
+                (True, 'اجعله للدور الثاني', 'يُجعل لدور تسمّيه', {'edit': {'levels': [
+                    {'id': 'L2', 'index': 2, 'name': 'الدور الثاني', 'template': 'old'}]}})):
+            with self.subTest(asked=asked):
+                model = spare(filled)
+                self.assertIn(word, told(model)[0])
+                out = edit(model, asked, reply)
+                self.assertEqual(told(out), [])
+                self.assertEqual([l['template'] for l in out['levels']], [l['template'] for l in model['levels']] + (['old'] if reply is not gone else []))
+
 
 class ARefusedEditSaysWhatStoppedIt(unittest.TestCase):
     """A written edit refused for a stair was told «غرف متداخلة» and «جرّب أبعادًا أخرى», after it was paid for."""
