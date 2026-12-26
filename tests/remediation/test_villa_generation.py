@@ -214,7 +214,10 @@ class StairRoomLength(unittest.TestCase):
         provider = Provider(self.livable['model'])
         with patch.object(U, 'call_llm', side_effect=provider), self.assertRaises(Stop):
             S.generate_plan_candidate(self.brief, self.rows, 'B', 8, plot=PLOT)
-        self.assertIn(text, provider.calls[0][1])
+        # A villa's is the stair the review measures as its main one: a landing as deep as the flight.
+        villa = LS.stair_room_text(served="villa")
+        self.assertIn('clear length at least 3.88 m for a 3.2 m storey height', villa)
+        self.assertIn(villa, provider.calls[0][1])
         # One storey: no stair room to size.
         rows = [dict(r, expected=1) if r.get('metric') == 'level_count' else r for r in self.rows]
         provider = Provider(self.livable['model'])
