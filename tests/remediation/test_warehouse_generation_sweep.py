@@ -1189,6 +1189,54 @@ class SpacesOutside(unittest.TestCase):
                 self.assertTrue(all(x < at < x + w for at in doors), (doors, x, w))
                 self.told(plan, 'صُغّرت «مظلة التحميل» إلى', 'أقل المساحات التي أكدتها', '1870')
 
+    def shortened(self, side, count, site, area, least, rows):
+        """(the plan, the notes on what was made smaller, {roof: (its distance from the dock wall, the doors under it whole)})."""
+        role = {'receiving': 'الاستلام', 'shipping': 'الشحن', 'storage': 'التخزين', 'office': 'المكاتب'}
+        plan, view, _ = generated('مستودع توزيع على أرض %d × %d م، دور واحد، الشارع %s، فيه %d رصيف تحميل. مساحة المبنى %d م².%s' % (
+            *site, {'N': 'شمالي', 'E': 'شرقي'}[side], count, area, ''.join(' مساحة %s لا تقل عن %d م².' % (role[r], v) for r, v in least.items())),
+            site, rows, (), [req('dock_count', count, evidence='رصيف'), req('building_target_area_m2', area),
+                             *(req('min_space_area_by_role_m2', v, id='least_' + r, role=r) for r, v in least.items())])
+        self.assertTrue(approvable(view), why(view))
+        rooms, out = plan['floors']['ground']['rooms'], {}
+        for x, z, w, d, rid in ((*r['rect'], r['id']) for r in rooms if r['role'] == 'canopy'):
+            for hall in (r for r in rooms if r.get('docks')):
+                u, v, s, t = hall['rect']
+                low, long, first, gap = (x, w, u, v - z - d) if side == 'N' else (z, d, v, x - u - s)
+                doors = [first + k['offset'] + n * k['pitch'] for k in hall['docks'] for n in range(k['count'])]
+                if low < first + (s if side == 'N' else t) and first < low + long:
+                    out[rid] = (round(gap, 3), sum(low <= at - 1.2 and at + 1.2 <= low + long for at in doors))
+        return plan, [a for a in plan['meta']['assumptions'] if 'صُغّرت' in a or 'قُصّت' in a], out
+
+    def test_each_of_two_canopies_stays_over_its_own_docks(self):
+        """26 Dec 2026: receiving and shipping apart on one wall, a canopy before each: both were pushed towards the middle of the
+        building and stood over no door."""
+        rows = [('rec', 'receiving', 'الاستلام', [6, 24, 16, 12], 'none', {'docks': [{'edge': 'N', 'count': 2}]}),
+                ('off', 'office', 'مكاتب الإدارة', [22, 24, 26, 12], 'full', None),
+                ('shp', 'shipping', 'الشحن', [48, 24, 16, 12], 'none', {'docks': [{'edge': 'N', 'count': 2}]}),
+                ('sto', 'storage', 'التخزين', [6, 36, 58, 26], 'none', None),
+                ('xa', 'canopy', 'مظلة الاستلام', [6, 18, 16, 6], 'none', None), ('xb', 'canopy', 'مظلة الشحن', [48, 18, 16, 6], 'none', None)]
+        for area, doors in ((2250, 1), (2310, 2)):
+            with self.subTest(area=area):
+                _, notes, over = self.shortened('N', 4, (70, 68), area, {'receiving': 190, 'shipping': 190, 'storage': 1505}, rows)
+                self.assertEqual(over, {'xa': (0, doors), 'xb': (0, doors)})
+                self.assertEqual(len(notes), 1, notes)
+                # 1885 + 192 = 2077: his least areas alone leave them their place; the office, which he gave none, takes it.
+                self.assertIn('لأن أقل المساحات التي أكدتها ومقاسات بقية الغرف تأخذ مساحة المبنى المطلوبة (%d م²)' % area, notes[0])
+
+    def test_a_canopy_between_two_offices_keeps_to_the_dock_wall_and_is_told_once(self):
+        """26 Dec 2026: it was said to be 4 × 3.5 m and then 3.5 × 3.5 m; a square one stood 1.5 m off the doors."""
+        for long, area in ((8, 715), (4, 732)):
+            with self.subTest(long=long):
+                rows = [('rec', 'receiving', 'الاستلام والشحن', [20, 6, 10, 24], 'none', {'docks': [{'edge': 'E', 'count': 1}]}),
+                        ('of1', 'office', 'مكاتب الإدارة', [30, 6, 5, 6 if long == 8 else 10], 'full', None),
+                        ('of2', 'office', 'مكتب الشحن', [30, 20, 5, 10], 'full', None), ('sto', 'storage', 'التخزين', [4, 6, 16, 24], 'none', None),
+                        ('xc', 'canopy', 'مظلة التحميل', [30, 20 - long, 4, long], 'none', None)]
+                plan, notes, over = self.shortened('E', 1, (66, 36), area, {'receiving': 240, 'storage': 380}, rows)
+                self.assertEqual(over, {'xc': (0, 1)})
+                self.assertEqual(len(notes), 1, notes)
+                w, d = next(r['rect'][2:] for r in plan['floors']['ground']['rooms'] if r['id'] == 'xc')
+                self.assertIn('«مظلة التحميل» إلى %s × %s م،' % tuple(('%.2f' % v).rstrip('0').rstrip('.') for v in (w, d)), notes[0])
+
     def test_a_canopy_with_no_area_left_for_it_is_left_out_and_told(self):
         plan, view, rooms = self.beside(1802, self.LEAST, [18, 33, 50, 6])
         self.assertTrue(approvable(view), why(view))

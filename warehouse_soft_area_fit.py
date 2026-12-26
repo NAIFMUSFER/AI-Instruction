@@ -393,42 +393,42 @@ def fit_soft_area(building, requirements, target, rows=(), keep=(), widen=True):
 
 
 def roofs_within(building, aside, needs, requirements, target, intents=()):
-    """[] or the notes on the canopies and porches of ``aside`` (WP.ground_apart) made shorter along their
-    wall, or left out: the least areas he confirmed (``needs``) come first, and the stated area (``target``)
-    has no place for these roofs whole beside them and beside the other rooms, a hall at the least the fit
-    makes of it. A canopy keeps to the dock doors, and a roof to the least area he confirmed for it."""
+    """[] or the note on the canopies and porches of ``aside`` (WP.ground_apart) left out, and the others made
+    shorter along their wall: the least areas he confirmed (``needs``) come first, and the stated area
+    (``target``) has no place for these roofs whole beside them and beside the other rooms, a hall at the
+    least the fit makes of it. A roof keeps the least area he confirmed for it. Only its length is settled
+    here ('size', and 'why' it is less): WP.ground_back places it, over the dock doors, and tells it."""
     least, own, area = _least_areas(needs), _least_areas(requirements), Counter()
     roofs = [i for i in aside if i['built'] and i['size']]
     for item in roofs:
         area[_role(item['room'])] += WP.built_area([item])
-    left = (target or 0) - math.fsum(least.values()) - math.fsum(
-        _area([item]) / (HALL_CHANGE if WP._forklift_room(item[1]) else 1.0) for item in _weighted_rooms(building) if _role(item[1]) not in least)
+    rooms = math.fsum(_area([item]) / (HALL_CHANGE if WP._forklift_room(item[1]) else 1.0)
+                      for item in _weighted_rooms(building) if _role(item[1]) not in least)
+    beside = (target or 0) - math.fsum(least.values())
     whole, held = math.fsum(area.values()), {role: min(1.0, own.get(role, 0.0) / m2) for role, m2 in area.items()}
     fixed = math.fsum(area[role] * part for role, part in held.items())
-    if not (least and target) or whole <= max(left, fixed) + EPS:
+    if not (least and target) or whole <= max(beside - rooms, fixed) + EPS:
         return []
-    share = max(0.0, left - fixed) / (whole - fixed)
+    share = max(0.0, beside - rooms - fixed) / (whole - fixed)
+    why = ('لأن أقل المساحات التي أكدتها ومقاسات بقية الغرف تأخذ مساحة المبنى المطلوبة (%s م²)' if whole <= beside + EPS else
+           'لأن أقل المساحات التي أكدتها تأخذ بقية مساحة المبنى المطلوبة (%s م²)') % WP._fmt(target)
     halls = {r.get('id'): r['rect'] for r in WP._rooms(building, WP.ground_template(building))}
-    cut, gone = [], []
+    gone = []
     for item in roofs:
-        rect, was = item['room']['rect'], item['box']
-        side = ['WN'[a] if rect[a] + rect[a + 2] <= was[a] + WP.SLOT_M else 'ES'[a] if rect[a] >= was[a + 2] - WP.SLOT_M else '' for a in (0, 1)]
-        axis = side.index('') if side.count('') == 1 else 0 if rect[2] >= rect[3] else 1
-        part, name = held[_role(item['room'])], WP.said_name(item['room'])
+        rect, was, part = item['room']['rect'], item['box'], held[_role(item['room'])]
+        along = [0 if i['edge'] in 'NS' else 1 for i in intents if i.get('edge') in WP.EDGES and i.get('room') in halls
+                 and WP.stands_before(rect, halls[i['room']], i['edge'])]
+        sides = [a for a in (0, 1) if rect[a] + rect[a + 2] <= was[a] + WP.SLOT_M or rect[a] >= was[a + 2] - WP.SLOT_M]
+        axis = along[0] if along else 1 - sides[0] if len(sides) == 1 else 0 if rect[2] >= rect[3] else 1
         long = rect[axis + 2] * (part + (1.0 - part) * share)
         long = long if part else math.floor(long / WP.ROOF_STEP_M + 1e-6) * WP.ROOF_STEP_M
         if not part and long < min(ROOF_LEAST_M, rect[axis + 2]) - 1e-6:
             aside[:] = [i for i in aside if i is not item]
-            gone.append('«%s»' % name)
+            gone.append('«%s»' % WP.said_name(item['room']))
             continue
-        docks = [halls[i['room']] for i in intents if i.get('edge') == side[1 - axis] and i.get('room') in halls]
-        middle = (min(h[axis] for h in docks) + max(h[axis] + h[axis + 2] for h in docks)) / 2 if docks else rect[axis] + rect[axis + 2] / 2
-        rect[axis] = min(max(middle - long / 2, rect[axis]), rect[axis] + rect[axis + 2] - long)
-        rect[axis + 2] = item['size'][axis] = long
-        cut.append('«%s» إلى %s × %s م' % (name, WP._fmt(rect[2]), WP._fmt(rect[3])))
-    why = 'لأن أقل المساحات التي أكدتها تأخذ بقية مساحة المبنى المطلوبة (%s م²). زد مساحة المبنى إن أردت غير ذلك.' % WP._fmt(target)
-    return (['تنبيه: صُغّرت %s، %s' % (' و'.join(cut), why)] if cut else []) + (
-        ['تنبيه: لم تُرسم %s، %s' % (' و'.join(dict.fromkeys(gone)), why)] if gone else [])
+        item['size'][axis] = long
+        item['why'] = (why, list(item['size']))
+    return ['تنبيه: لم تُرسم %s، %s. زد مساحة المبنى إن أردت غير ذلك.' % (' و'.join(dict.fromkeys(gone)), why)] if gone else []
 
 
 def clear_free(building, requirements, target, fitted, outside=0.0):

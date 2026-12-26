@@ -898,11 +898,37 @@ def _before_trucks(rooms, court, truck, whole=True):
     return out
 
 
-def _roof_place(item, now, land, taken):
+def stands_before(roof, hall, edge):
+    """Whether ``roof`` is drawn before the wall ``edge`` of ``hall``, at it or within a slot of it."""
+    axis = 0 if edge in 'NS' else 1                                 # along the wall
+    gap = {'N': hall[1] - roof[1] - roof[3], 'S': roof[1] - hall[1] - hall[3],
+           'W': hall[0] - roof[0] - roof[2], 'E': roof[0] - hall[0] - hall[2]}[edge]
+    return abs(gap) <= SLOT_M and min(roof[axis] + roof[axis + 2], hall[axis] + hall[axis + 2]) - max(roof[axis], hall[axis]) >= GROUND_LEAST_M
+
+
+def _over_doors(rooms, rect, axis, low, long, size):
+    """Where a roof ``size`` long, drawn at ``rect``, begins in the ``long`` that is free from ``low``: over the
+    most whole dock doors of the wall it stands before, then over the most of them, then nearest their middle; the
+    middle of where it was drawn, where it stands before none."""
+    doors = [(_rect(r)[axis] + d['offset'] + n * (d.get('pitch') or 0.0), (d.get('width') or DOCK_PITCH_MIN) / 2.0)
+             for r in rooms for d in r.get('docks') or [] if isinstance(d, dict) and d.get('edge') in ('NS', 'WE')[axis]
+             and stands_before(rect, _rect(r), d['edge']) for n in range(d['count'])]
+    doors = sorted((at, half) for at, half in doors if low <= at <= low + long)
+    middle = (doors[0][0] + doors[-1][0]) / 2.0 if doors else rect[axis] + rect[axis + 2] / 2.0
+
+    def worth(begin):
+        over = [max(0.0, min(at + half, begin + size) - max(at - half, begin)) / (2 * half) for at, half in doors]
+        return sum(part > 1 - 1e-6 for part in over), round(sum(over), 6), -abs(begin + size / 2.0 - middle)
+    centres = [middle] + [(a[0] + b[0]) / 2.0 for i, a in enumerate(doors) for b in doors[i:]]
+    return max((min(max(c - size / 2.0, low), low + long - size) for c in centres), key=worth)
+
+
+def _roof_place(item, now, land, taken, rooms=()):
     """(where a canopy or a portico of ``ground_apart`` was drawn, by the building's outline ``now``: at the
     same wall, as far from it and no further past its ends; the part of it that stands there, no larger
     than its 'size', on ``land`` and on none of ``taken``, or None). What has to be cut is cut to whole
-    steps, so that the halls fitted to the rest of the stated area do not chase it."""
+    steps, so that the halls fitted to the rest of the stated area do not chase it; made shorter for the stated
+    area ('why', roofs_within), it stands over the dock doors of ``rooms``."""
     drawn, was = _rect(item['room']), item['box']
     rect, side = _beside(drawn, was, now), [0, 0]
     for axis in (0, 1):
@@ -917,12 +943,19 @@ def _roof_place(item, now, land, taken):
             most = min(rect[axis] + rect[axis + 2], now[axis + 2] + max(0.0, drawn[axis] + drawn[axis + 2] - was[axis + 2]))
             rect[axis], rect[axis + 2] = least, most - least
     part = _clear_part(rect, land, taken) if min(rect[2:]) > 0 else None
+    wall = next((d['edge'] for r in rooms for d in r.get('docks') or [] if isinstance(d, dict) and d.get('edge') in EDGES
+                 and stands_before(rect, _rect(r), d['edge'])), '')
     for axis in (0, 1) if part else ():
         size = part[axis + 2]
         if size < drawn[axis + 2] - 1e-6:
             size = math.floor(size / ROOF_STEP_M + 1e-6) * ROOF_STEP_M
         size, long = min(size, item['size'][axis]), part[axis + 2]
-        if part[axis] + long <= now[axis] + 1e-6:                       # what is cut goes on the side away from the wall
+        if item.get('why') and size < long - 1e-6 and item['why'][1][axis] < drawn[axis + 2] - 1e-6:
+            part[axis], part[axis + 2] = _over_doors(rooms, rect, axis, part[axis], long, size), size
+            continue
+        if wall and wall in ('WE', 'NS')[axis]:                         # what is cut goes on the side away from the wall
+            low = wall in 'ES'
+        elif part[axis] + long <= now[axis] + 1e-6:
             low = False
         else:
             low = part[axis] >= now[axis + 2] - 1e-6 or part[axis] - rect[axis] <= rect[axis] + rect[axis + 2] - part[axis] - long
@@ -954,15 +987,19 @@ def ground_back(building, aside, setbacks=None, court=TRUCK_COURT_MIN):
     now, truck = footprint_of(out, _main(out)), (court - COURT_MARGIN_M) / 2.0
     rooms = _rooms(out, template)
     busy, lanes = [_rect(r) for r in rooms], _before_trucks(rooms, truck, truck, False)
-    cut, gone, held, kept, moved, opened, off_lanes = [], [], [], [], [], [], False
+    cut, gone, held, kept, moved, opened, off_lanes, less = [], [], [], [], [], [], False, {}
 
-    def told(room, rect, part, least=PIECE_M, taken=False):
+    def told(room, rect, part, least=PIECE_M, taken=False, why=None):
         """Whether ``room`` is drawn; what was cut of ``rect``, or that it is not there, is told. ``taken``: the
-        land holds it, and something else has its place."""
+        land holds it, and something else has its place. ``why``: (the reason it was made shorter before it was
+        placed, the size it had then); the land may have cut it more, and the size told is the one drawn."""
         if part is None:
             (held if taken else gone).append('«%s»' % said_name(room))
         elif max(abs(a - b) for a, b in zip(part[2:], rect[2:])) >= least:
-            cut.append('«%s» إلى %s × %s م' % (said_name(room), _fmt(part[2]), _fmt(part[3])))
+            by_area = [why and w < d - 1e-6 and p > w - 1e-6 for p, d, w in zip(part[2:], _rect(room)[2:], why[1] if why else (0, 0))]
+            by_land = any(not area and d - p >= least - 1e-6 for area, p, d in zip(by_area, part[2:], rect[2:]))
+            (less.setdefault((why[0], by_land), []) if any(by_area) else cut).append(
+                '«%s» إلى %s × %s م' % (said_name(room), _fmt(part[2]), _fmt(part[3])))
         return part is not None
 
     def shut(room, others):
@@ -973,18 +1010,18 @@ def ground_back(building, aside, setbacks=None, court=TRUCK_COURT_MIN):
         if not item['built']:
             continue
         land = inside if footprint(dict(out, levels=ground, floors={template: {'rooms': [room]}})) else plot
-        rect, part = _roof_place(item, now or item['box'], land, busy) if item['size'] else (None, None)
+        rect, part = _roof_place(item, now or item['box'], land, busy, rooms) if item['size'] else (None, None)
         crossed = part is not None and any(_apart(rect, lane) < -1e-6 for lane in lanes)
         over = crossed and 'canopy' in role_words(room)[1]              # the trucks stand under it
         if crossed and not over and not _trucks_under(room):
-            part, off_lanes = _roof_place(item, now or item['box'], land, busy + lanes)[1], True
+            part, off_lanes = _roof_place(item, now or item['box'], land, busy + lanes, rooms)[1], True
         if part is not None and _open_air_room(room) and _walls(room) and (over or shut(dict(room, rect=part), floor['rooms'])):
             room['walls'] = 'none'                      # its walls would keep the trucks, or everybody, out
             opened.append(room)
         if part is None and item['size']:               # its place is the trucks' way, or another roof's
             item['taken'] = _roof_place(item, now or item['box'], land, busy[:len(rooms)])[1] is not None
         item['size'] = part and part[2:]
-        if told(room, rect, part, ROOF_STEP_M, item.get('taken')):
+        if told(room, rect, part, ROOF_STEP_M, item.get('taken'), item.get('why')):
             room['rect'] = part
             floor['rooms'].append(room)
             busy.append(part)
@@ -1033,6 +1070,9 @@ def ground_back(building, aside, setbacks=None, court=TRUCK_COURT_MIN):
         notes.append('افتراض: رُسمت %s مفتوحة من كل الجهات بلا جدران، ليمر تحتها الناس والشاحنات؛ اطلب جدرانها إن أردتها.' % names(opened))
     if moved:
         notes.append('نُقلت %s بمقاسها نفسه إلى أقرب أرض خالية تتسع لها، لأن مكانها الأول لم يعد خاليًا كله بعد وضع المبنى.' % names(moved))
+    for (why, by_land), some in less.items():
+        notes.append('تنبيه: صُغّرت %s، %s%s. زد مساحة المبنى إن أردت غير ذلك.' % (
+            ' و'.join(some), why, '، ولتبقى في الأرض الخالية حول المبنى' if by_land else ''))
     if cut:
         notes.append('قُصّت %s، لتبقى في الأرض الخالية حول المبنى%s.' % (
             ' و'.join(cut), ' ولا تقف في طريق الشاحنات إلى أبوابها' if off_lanes else ''))
