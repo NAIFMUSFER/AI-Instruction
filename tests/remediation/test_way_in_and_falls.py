@@ -951,5 +951,69 @@ class DoorsOntoAFall(unittest.TestCase):
         self.assertEqual(A.PASSAGE_MIN_M, PI.VOID_MIN_WIDTH_M, 'a strip a person cannot pass is no way out')
 
 
+
+OPEN = 'PLOT_UPPER_OPEN_EDGE'
+
+
+def opened(rid, side, template='upper', **more):
+    """The house with no wall on one side of a room."""
+    model = house()
+    r = rooms(model, template)[rid]
+    r.update(walls=[s for s in 'NSEW' if s != side], **more)
+    r['windows'] = [w for w in r['windows'] if w['edge'] != side]
+    return model
+
+
+class SidesOntoAFall(unittest.TestCase):
+    """The last look, 26 December 2026: a landing with its whole north side open onto the air passed without a
+    word, while a door in the same place was refused. Told, never stopped for: saved plans may hold one."""
+
+    def told(self, model, brief='مخطط'):
+        return [i for i in review(model, brief=brief)['advisories'] if i['code'] == OPEN]
+
+    def test_a_side_onto_the_air_is_told_with_its_storey_room_and_side(self):
+        for rid, side, name, metres in (('land', 'N', 'الشمالي', '3 م'), ('bed1', 'W', 'الغربي', '9 م'), ('bath_u', 'E', 'الشرقي', '5 م')):
+            with self.subTest(room=rid):
+                note, = self.told(opened(rid, side))
+                self.assertEqual(note['room_ref'], ['upper', rid])
+                for words in (name, metres, 'الدور الأول', 'على الفراغ', 'جدار أو نافذة', 'حاجزًا'):
+                    self.assertIn(words, note['message'])
+        self.assertTrue(review(opened('land', 'N'))['can_approve'])
+        for sound in (house(), flats(), opened('hall', 'N', 'ground')):
+            self.assertEqual(self.told(sound), [])
+
+    def test_a_floor_a_terrace_or_a_rail_behind_it_is_no_fall(self):
+        self.assertEqual(self.told(opened('bed1', 'E')), [], 'the landing')
+        self.assertEqual(self.told(opened('land', 'S')), [], 'the stair well')
+        railed = opened('land', 'N')
+        rooms(railed, 'upper')['land']['objects'] = [{'id': 'rail', 'kind': 'railing', 'x': 1.5, 'z': .2, 'w': 2.8, 'd': .06, 'h': 1.1}]
+        self.assertEqual(P.open_edge_notes(railed), [])
+        for template, own in (('upper', room('bal', 'balcony', [5, -1.5, 3, 1.5], name='شرفة', walls=[])),
+                              ('ground', room('store', 'storage', [5, -2, 3, 2], name='مخزن'))):
+            model = opened('land', 'N')
+            model['floors'][template]['rooms'].append(own)
+            self.assertEqual(P.open_edge_notes(model), [], own['id'])
+        half = opened('land', 'N')                      # a room stands behind one half of the side
+        half['floors']['upper']['rooms'].append(room('bed3', 'bedroom', [5, -3, 1.5, 3], name='غرفة نوم 3'))
+        self.assertIn('بطول 1.5 م', P.open_edge_notes(half)[0]['message'])
+        self.assertEqual(P.open_edge_notes(opened('land', 'N', role='entrance'), 'فيلا على أرض منحدرة'), [], 'at the upper street')
+
+    def test_a_mezzanine_over_its_own_hall_is_asked_for_a_rail(self):
+        def shop(walls, void=True, own=None):
+            """A tall shop, 10 x 10 m; the mezzanine covers its south part."""
+            tall = room('shop', 'shop', [0, 0, 10, 10], door('N', 5, 1.6), name='المعرض', windows=[window('N', 8, 1.4)], wall_h=6.2)
+            mezz = room('mz', 'office', [0, 6, 10, 4], name='الميزانين', walls=walls, objects=own or [])
+            hall = [room('mv', 'void', [0, 0, 10, 6], name='فراغ المعرض', walls='none')] if void else []
+            return building([(0, 'ground', [tall]), (1, 'mezz', [mezz] + hall)], kind='retail')
+        for walls, void, name in ((['S', 'E', 'W'], True, '«فراغ المعرض»'), ('none', True, '«فراغ المعرض»'), (['S', 'E', 'W'], False, '«المعرض»')):
+            with self.subTest(walls=walls, void=void):
+                note, = P.open_edge_notes(shop(walls, void))
+                for words in ('الجانب الشمالي مفتوح بطول 10 م على ' + name + ' بلا حاجز', 'ضع على حافته حاجزًا'):
+                    self.assertIn(words, note['message'])
+        self.assertEqual(P.open_edge_notes(shop('full')), [])
+        rail = [{'id': 'rail', 'kind': 'درابزين', 'x': 5, 'z': .2, 'w': 9.8, 'd': .06, 'h': 1.1}]
+        self.assertEqual(P.open_edge_notes(shop(['S', 'E', 'W'], own=rail)), [])
+
+
 if __name__ == '__main__':
     unittest.main()

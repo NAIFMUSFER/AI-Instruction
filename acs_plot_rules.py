@@ -1656,6 +1656,94 @@ def street_door_notes(building, brief=None):
     return out[:16]
 
 
+_RAIL = re.compile('railing|barrier|balustrade|درابزين|حاجز', re.I)
+
+
+def _railed(room, side, line):
+    """[(lo, hi)] of a room's side that a rail drawn in the room stands along."""
+    from acs_geometry_contract import LEDGE_M
+    out = []
+    for o in room.get('objects') or []:
+        if not isinstance(o, dict) or not _RAIL.search('%s %s' % (o.get('kind'), o.get('name'))) or not all(_num(o.get(k)) for k in 'xzw'):
+            continue
+        x, z = room['rect'][0] + o['x'], room['rect'][1] + o['z']
+        along, across = (x, z) if side in ('N', 'S') else (z, x)
+        turned = _num(o.get('rot')) and round(o['rot'] / 90) % 2 == 1
+        if turned == (side in ('E', 'W')) and abs(across - line) <= LEDGE_M + EPS:
+            out.append((along - o['w'] / 2, along + o['w'] / 2))
+    return out
+
+
+def _open_runs(room, side, rooms, roofs, below):
+    """[(the hall it looks down on, or None for the air, metres)] of a side a person walks off: no wall and no rail
+    on it, behind it no floor of the storey (its stair counts as one) and no roof of the storey below (``roofs``)."""
+    from acs_geometry_contract import LEDGE_M, open_air
+    from acs_plan_integrity import _minus
+    from acs_residential_access import OPPOSITE, PASSAGE_MIN_M, WALL_GAP_M, edge, no_floor, open_side, outdoor_role, walled_from
+    line, lo, hi = edge(room, side)
+    flat, half = side in ('N', 'S'), WALL_GAP_M / 2
+    near = line if side in ('S', 'E') else line - LEDGE_M
+    strip = lambda a, b: (a, near, b - a, LEDGE_M) if flat else (near, a, LEDGE_M, b - a)
+    metres = lambda left: sum(r[2 if flat else 3] for r in left if min(r[2:]) >= PASSAGE_MIN_M - EPS)
+    left, out = [strip(lo, hi)], []
+
+    def take(rect):
+        """The metres of the side over ``rect``, which is taken off it: a room behind the wall touches it."""
+        nonlocal left
+        x, z, w, d = (rect[0], rect[1] - half, rect[2], rect[3] + 2 * half) if flat else (rect[0] - half, rect[1], rect[2] + 2 * half, rect[3])
+        over = [(max(a, x), max(b, z), min(a + c, x + w) - max(a, x), min(b + e, z + d) - max(b, z)) for a, b, c, e in left]
+        left = [piece for r in left for piece in _minus(r, (x, z, w, d))]
+        return metres(over)
+    # A space with no floor beside the room, and no wall between the two.
+    wells = [r for r in rooms if r is not room and no_floor(r) and not walled_from(room, side, r) and not walled_from(r, OPPOSITE[side], room)]
+    for rect in [strip(a, b) for a, b in _railed(room, side, line)] + [r['rect'] for r in rooms if r is not room and not any(r is w for w in wells)]:
+        take(rect)
+    out += [(well, take(well['rect'])) for well in wells]
+    if open_side(room, side):       # the outline of an open-plan hall is a wall to the air, not to a well beside it
+        for rect in roofs:
+            take(rect)
+        out += [(hall, take(hall['rect'])) for hall in below if not open_air(hall) and not outdoor_role(hall)]
+        out.append((None, metres(left)))
+    return [(hall, round(run, 2)) for hall, run in out if run >= PASSAGE_MIN_M - EPS]
+
+
+def open_edge_notes(building, brief=None):
+    """Advice: a room of a storey above the street's with a side a person walks off, as through a door onto a fall
+    (fall_findings). It is told, never stopped for: plans kept from before may hold one. Left out: a space outside,
+    whose rail no plan here states (a balcony, a terrace), an outside stair, and the halls of a storey on a street of
+    its own (acs_residential_access.street_above)."""
+    from acs_geometry_contract import core_room
+    from acs_residential_access import OPPOSITE, enclosed, no_floor, open_side, outdoor_role, shaft, street_above, street_hall
+    from acs_room_shape import EDGE_AR
+    from acs_storey_names import said_name
+    levels, found, roofs = _from_street(building), {}, {}
+    for template, indices in _groups(building, 'upper'):
+        rooms = _rooms(building, template)
+        void, met = any(no_floor(r) for r in rooms), None
+        for room in rooms:
+            sides = [side for side in OPPOSITE if void or open_side(room, side)]
+            if not sides or outdoor_role(room) or no_floor(room) or shaft(room) or core_room(room) and not enclosed(room):
+                continue
+            if street_hall(room) and met is None:
+                met = street_above(building, set(indices), brief)
+            for index in indices:
+                if street_hall(room) and index in met:
+                    continue
+                if index not in roofs:
+                    under = [l for l in levels if _index(l) < index][-1]
+                    roofs[index] = _roofs_under(building, index), _rooms(building, under['template'])
+                for side in sides:
+                    for hall, run in _open_runs(room, side, rooms, *roofs[index]):
+                        key = template, room.get('id'), side, run, hall and said_name(hall)
+                        found.setdefault(key, (room, []))[1].append(index)
+    return [{'code': 'PLOT_UPPER_OPEN_EDGE', 'room_ref': [template, rid], 'severity': 'advisory',
+             'message': _label(template, room) + 'الجانب ' + EDGE_AR[side] + ' مفتوح بطول ' + _fmt(run) + ' م على '
+             + ('الفراغ: لا جدار عليه، ولا أرضية خلفه في هذا الدور ولا سطح تحته. أغلقه بجدار أو نافذة، أو ضع عليه حاجزًا يمنع السقوط.'
+                if hall is None else '«' + hall + '» بلا حاجز، ولا أرضية خلفه في هذا الدور. ضع على حافته حاجزًا يمنع السقوط.')
+             + _where(indices, building)}
+            for (template, rid, side, run, hall), (room, indices) in found.items()][:16]
+
+
 def _upper_notes(building, advisory, brief=None):
     """What an upper storey is told, never stopped for: a lobby repeated upstairs, and a door
     onto the roof below, which needs a paved terrace with a rail before anyone uses it."""

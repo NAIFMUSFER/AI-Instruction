@@ -497,6 +497,7 @@ export const PLOT_ISSUE_NAMES = {
   PLOT_UPPER_EXTERIOR_DOOR:'باب خارجي في دور علوي',
   PLOT_UPPER_TERRACE_DOOR:'باب علوي على سطح الدور الأسفل',
   PLOT_UPPER_STREET_DOOR:'مدخل من شارع عند دور علوي',
+  PLOT_UPPER_OPEN_EDGE:'جانب مفتوح بلا حاجز في دور علوي',
   PLOT_UPPER_ENTRANCE_LOBBY:'بهو المدخل يتكرر في دور علوي',
   PLOT_ENTRANCE_NOT_ON_STREET:'المدخل لا يطل على الشارع',
   PLOT_VILLA_UNITS_FRONTAGE:'عرض الأرض على الشارع أقل مما يشترطه فصل الفيلا إلى وحدات',   // B10, clause 1-4 (11)

@@ -1406,10 +1406,10 @@ class PlanWorkspace:
         # An upper storey's door onto a fall blocks a plan of any type, whatever path it came
         # by (audit 2026-12-25): the plot rules above ask it of the plans that carry them.
         if not geometry_issues:
-            from acs_plot_rules import fall_findings, street_door_notes
+            from acs_plot_rules import fall_findings, open_edge_notes, street_door_notes
             if "plot_rules" not in ran:
                 issues.extend(fall_findings(model, rev.brief))
-            advisories = advisories + street_door_notes(model, rev.brief)
+            advisories = advisories + street_door_notes(model, rev.brief) + open_edge_notes(model, rev.brief)
         # Review 2026-12-01 #9: a ground floor with no exterior door, and a room of
         # a plan read from the owner's file that no drawn door reaches, block.
         # #6: a stair room too small for its stair, or a flight drawn narrower, is told.
