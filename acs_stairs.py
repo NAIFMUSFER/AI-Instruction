@@ -199,21 +199,27 @@ def _connections(model, at):
                 upper=_stair_above(joined,level['template'],room,target[0]['template'])
                 if upper is None:
                     raise ValueError('STAIR_CORE_ALIGNMENT_CHANGED')
-                rc=room.get('rect'); wall=model.get('wall_t')
-                if not isinstance(rc,list) or len(rc)!=4 or any(not _number(v) for v in rc) or not _number(wall) or wall<=0:
-                    raise ValueError('STAIR_CORE_DIMENSION_NOT_SPECIFIED')
-                box=_world_rect([-obj['w']/2,-obj['d']/2,obj['w'],obj['d']],obj,room)
-                if box[0]<rc[0]+wall/2-EPS or box[1]<rc[1]+wall/2-EPS or box[0]+box[2]>rc[0]+rc[2]-wall/2+EPS or box[1]+box[3]>rc[1]+rc[3]-wall/2+EPS:
-                    raise ValueError('STAIR_CORE_TOO_SMALL')
-                arrival=_world_rect(geometry['arrival'],obj,room)
-                if not all(_entry_matches(r,arrival,obj['rot'],wall,_apart(room,r)) for r in (room,upper)):
-                    raise ValueError('STAIR_ENTRY_CHANGED')
+                arrival=_arrives(obj,geometry,room,upper,model.get('wall_t'))
                 out.append({'source_level_index':level['index'],'target_level_index':target[0]['index'],
                     'room_id':room.get('id'),'target_room_id':upper.get('id'),
                     'core_id':room.get('core_id'),'source_object_id':obj.get('id'), 'object':obj,
                     'opening':_world_rect(geometry['opening'],obj,room),
                     'arrival':arrival})
     return out
+
+
+def _arrives(obj, geometry, room, upper, wall):
+    """The strip a stair arrives on, when it stands inside its room and the doors of its two rooms open on the strip."""
+    rc=room.get('rect')
+    if not isinstance(rc,list) or len(rc)!=4 or any(not _number(v) for v in rc) or not _number(wall) or wall<=0:
+        raise ValueError('STAIR_CORE_DIMENSION_NOT_SPECIFIED')
+    box=_world_rect([-obj['w']/2,-obj['d']/2,obj['w'],obj['d']],obj,room)
+    if box[0]<rc[0]+wall/2-EPS or box[1]<rc[1]+wall/2-EPS or box[0]+box[2]>rc[0]+rc[2]-wall/2+EPS or box[1]+box[3]>rc[1]+rc[3]-wall/2+EPS:
+        raise ValueError('STAIR_CORE_TOO_SMALL')
+    arrival=_world_rect(geometry['arrival'],obj,room)
+    if not all(_entry_matches(r,arrival,obj['rot'],wall,_apart(room,r)) for r in (room,upper)):
+        raise ValueError('STAIR_ENTRY_CHANGED')
+    return arrival
 
 
 def _joined(model):
@@ -501,8 +507,7 @@ def _default_stair(model, core, level, elev, room, target, target_elev, target_r
     h=target_elev-elev
     if not 2.4-EPS<=h<=3.6+EPS:
         return None,'STAIR_DEFAULT_RISE_UNSUPPORTED'
-    n,tread,flight,entry,mid=profile
-    gap=.1
+    n,tread,flight,entry,mid,gap=(*profile,.1)[:6]          # a stair drawn again keeps its own gap (_own_profiles)
     w,d=_q(2*flight+gap),_q(entry+(n-1)*tread+mid); fw,fd=(w,d) if rot%180==0 else (d,w)
     if rc[2]<fw+wall-EPS or rc[3]<fd+wall-EPS:
         return None,'STAIR_CORE_TOO_SMALL'
@@ -536,7 +541,122 @@ def _default_stair(model, core, level, elev, room, target, target_elev, target_r
     return obj,None
 
 
-def with_default_stairs(model, stops=None):
+def _any_stair(room):
+    return any(isinstance(o,dict) and (o.get('form')=='u_return' or _stair_object(o)) for o in room.get('objects') or [])
+
+
+def _runs(model, levels, joined):
+    """The stair rooms that stand one over the other in storeys that follow each other: [[(level, height, room), ...]]."""
+    runs=[]
+    for at,(level,elev) in enumerate(levels):
+        for room in _cores(model,level):
+            run=next((r for r in runs if r[-1][0] is levels[at-1][0]
+                      and _stair_above(joined,r[-1][0]['template'],r[-1][2],level['template']) is room),None)
+            if run is None:
+                runs.append([(level,elev,room)])
+            else:
+                run.append((level,elev,room))
+    return runs
+
+
+def _sizes(obj):
+    """(tread, flight width, entry landing, mid landing, gap) of a stair ACS drew, or None where one is no size."""
+    s=obj.get('stair') if isinstance(obj.get('stair'),dict) else {}
+    out=tuple(s.get(k) for k in ('tread_m','flight_width_m','entry_landing_m','mid_landing_m','gap_m'))
+    return out if all(_number(v) and v>0 for v in out) else None
+
+
+def _own_profiles(obj, h, code):
+    """The measures of ``obj``, a stair ACS drew, for a storey ``h`` high, as _default_profiles gives them: with steps no
+    higher than its own, then no higher than the code's (``code``, the last of _default_profiles)."""
+    sizes=_sizes(obj); n,was=obj['stair'].get('risers_per_flight') if sizes else None,obj.get('h')
+    if type(n) is not int or n<2 or not _number(was) or was<=0:
+        return []
+    return [(m,*sizes) for m in dict.fromkeys((max(2,math.ceil(h*n/was-1e-9)),code[0])) if m<=32]
+
+
+def _moved(obj, core, low, over, wall):
+    """``obj``, a stair ACS drew, between its storey and the one over it now ((level, height, room) each), where it stands
+    in its room as it did and they are as far apart; else None."""
+    out=copy.deepcopy(obj)
+    joins={'source_level_index':low[0]['index'],'target_level_index':over[0]['index'],'source_elevation_m':low[1],'target_elevation_m':over[1]}
+    try:
+        resolve_stair_geometry(out)
+        if any(out['stair'][k]!=v for k,v in joins.items()):
+            out['stair'].update(joins); out['id']=_id('stairs_%s_%d_%d'%(core,low[0]['index'],over[0]['index']))
+        _arrives(out,resolve_stair_geometry(out),low[2],over[2],wall)
+        return out
+    except ValueError:
+        return None
+
+
+def _drawn_again(model, levels, joined, had, report, stops):
+    """The cores that hold a stair ACS had drawn, for the storeys a written edit leaves: (their stairs, as ``plans`` of
+    with_default_stairs; their rooms). ``had``: (what the reply gives of those stairs, what the plan had), each _drew.
+
+    A stair joins its storey to the one over it now, by the measures the reply gives it, else by the ones it had; a
+    storey put in its core takes those of the stair next to it. It was drawn at ACS's usual measures, and the 1.20 m the
+    customer had asked for was lost with the next storey (26 Dec 2026). A stair ACS did not draw stays where it is, and
+    ACS's own stay beside it. A core of ACS's alone that takes no stair somewhere is left whole to its rooms: the sheets
+    draw no stair in a room one arrives in from below (acs_plan_drafting._more_stairs)."""
+    plans=[]; spoken=[]
+    for run in _runs(model,levels,joined):
+        drew=[[d[key] for d in had if key in d] for level,_,room in run for key in [(level.get('id'),room.get('id'))]]
+        if not any(drew):
+            continue
+        spoken+=[room for _,_,room in run]; first=run[0][2]
+        core=next(c for c,r in joined[run[0][0]['template']].items() if r is first)
+        free=[n for n in range(len(run)-1) if not _any_stair(run[n][2])]
+        usual=[_default_profiles(over[1]-low[1],model,low[2]) for low,over in zip(run,run[1:])]
+
+        def choices(n, whole):
+            low,over=run[n],run[n+1]; at=(model,core,*low,*over)
+            near=min((m for m in range(len(run)) if drew[m]),key=lambda m:(abs(m-n),m>n))
+            for obj in () if whole else drew[near]:
+                if near==n:
+                    yield _moved(obj,core,low,over,model.get('wall_t')),None,True
+                for profile in _own_profiles(obj,over[1]-low[1],usual[n][-1]):
+                    yield *_default_stair(*at,profile),near==n
+            for profile in usual[n]:
+                yield *_default_stair(*at,profile),False
+
+        def drawn(whole):
+            """{place in the run: (stair, by its own measures) or the code of what stops it}, and whether a landing did."""
+            out={}; short=False
+            for n in free:
+                out[n]=None
+                for obj,code,own in choices(n,whole):
+                    if obj is None:
+                        out[n]=code or out[n]; continue
+                    under=out.get(n-1)
+                    # A flight starts on the landing the one under it ends on: over a shallower one it would start past its edge.
+                    if not whole and isinstance(under,tuple) and not (own and under[1]) and (
+                            obj['stair']['entry_landing_m']>under[0]['stair']['entry_landing_m']+EPS):
+                        short=True; continue
+                    out[n]=(obj,own); break
+            return out,short
+
+        # A storey more is not given flights under the code, which an older plan's may be: its core is then drawn whole.
+        whole=any(not drew[n] for n in free) and any(
+            v and (v[0]<usual[n][-1][1]-EPS or v[1]<usual[n][-1][2]-EPS) for n in free for v in map(_sizes,drew[n][:1]))
+        found,short=drawn(whole)
+        if short and not all(isinstance(v,tuple) for v in found.values()):
+            found,_=drawn(True)
+        stopped=[n for n in free if not isinstance(found[n],tuple)]
+        if len(free)==len(run)-1 and stopped:
+            found={n:found[n] for n in stopped}
+        plans+=[(run[n][0]['index'],run[n][2].get('id'),{**drew[n][0],**v[0]} if drew[n] else v[0]) for n,v in found.items() if isinstance(v,tuple)]
+        ends=[(found[n],run[n],run[n+1][0],(run[n][2],run[n+1][2])) for n in stopped]
+        if run[-1][0] is not levels[-1][0]:
+            over=next(b[0] for a,b in zip(levels,levels[1:]) if a[0] is run[-1][0])
+            ends.append(('STAIR_CORE_ALIGNMENT_CHANGED',run[-1],over,(run[-1][2],)))
+        for code,low,over,rooms in ends:
+            report['unsupported'].append({'core_id':first.get('core_id'),'room_id':first.get('id'),'code':code})
+            stops.append((report['unsupported'][-1],low[0],over,rooms))
+    return plans,spoken
+
+
+def with_default_stairs(model, stops=None, had=()):
     """Author defaults only at a fresh-generation boundary, or for the storeys a written edit
     leaves (redraw_stairs); return (model, report, reason).
 
@@ -544,6 +664,7 @@ def with_default_stairs(model, stops=None):
     cannot leave a falsely continuous connection. Authored objects are retained.
     ``stops``, a list, receives (row of the report, level below, level above, their rooms) for each
     chain that ended between two storeys: the report itself says no storey (its twin stairs.mjs).
+    ``had``: the stairs ACS had drawn before a written edit (_drew); their cores are _drawn_again.
     """
     if not _shape_valid(model):
         return model,None,'STAIR_MODEL_INVALID'
@@ -571,14 +692,17 @@ def with_default_stairs(model, stops=None):
         # No allocation of a new model and no claimed provenance is attached.
         # Fresh-generation callers must reject this result before publication.
         return model,report,'STAIR_RESOURCE_LIMIT'
-    first_cores=_cores(model,levels[0][0]); plans=[]; joined=_joined(model)
+    first_cores=_cores(model,levels[0][0]); joined=_joined(model)
+    plans,again=_drawn_again(model,levels,joined,had,report,stops) if had else ([],[])
     for first in first_cores:
+        if any(first is room for room in again):
+            continue
         core=next((c for c,r in joined.get(levels[0][0]['template'],{}).items() if r is first),None)
         code='STAIR_CORE_ID_NOT_SPECIFIED' if core is not None and len(core)>160 else None; chain=[]; between=None
         for level,elev in levels:
             room=_stair_above(joined,chain[-1][0]['template'],chain[-1][2],level['template']) if chain else first
             if core is None or room is None:
-                code=code or 'STAIR_CORE_ALIGNMENT_CHANGED'; between=(chain[-1][0],level,()) if chain else None;break
+                code=code or 'STAIR_CORE_ALIGNMENT_CHANGED'; between=(chain[-1][0],level,(chain[-1][2],)) if chain else None;break
             chain.append((level,elev,room))
             if any(isinstance(o,dict) and (o.get('form')=='u_return' or _stair_object(o))
                 for o in (room.get('objects') or [])):
@@ -606,7 +730,8 @@ def with_default_stairs(model, stops=None):
     if not first_cores:
         report['unsupported'].append({'code':'STAIR_CORE_NOT_DECLARED'})
         if stops is not None:
-            stops.append((report['unsupported'][-1],levels[0][0],levels[1][0],()))
+            low=next((n for n,(level,_) in enumerate(levels) if _cores(model,level)),1)
+            stops+=[(report['unsupported'][-1],a[0],b[0],()) for a,b in zip(levels[:low],levels[1:])]
     # Materializing repeated templates must stay inside canonical room limits.
     affected={l['template'] for l,_ in levels if any(p[0]==l['index'] for p in plans)}
     preserve={l['template'] for l in model['levels'] if l.get('kind')=='roof'}
@@ -680,9 +805,9 @@ def fault_words(exc, model):
     return words.format(a=storey_name(level,model['levels'])) if level else _FAULT_NOWHERE
 
 
-# What an edit that changed the storeys says of their stairs, in the version's notes. It stays there until the
-# storeys, their stair rooms or their stairs change again (_as_told): then it is said anew if it still holds.
-EDIT_LEAD = 'الدرج بعد تعديل الأدوار: '
+# What an edit that changed the storeys, or the stairs ACS drew, says of the stairs, in the version's notes. It stays
+# there until the storeys, their stair rooms or their stairs change again (_as_told): then it is said anew if it still holds.
+EDIT_LEAD = 'الدرج بعد التعديل: '
 _OWN_RISE = 'خارج ما نرسم له درجًا من أنفسنا (من 2.4 إلى 3.6 م)'
 _STOPPED = {
     'STAIR_CORE_ALIGNMENT_CHANGED': 'لا يصل درج بين {a} و{b}. اطلب بتعديل مكتوب غرفة درج في الموضع نفسه وبالمقاس نفسه في الدورين.',
@@ -691,14 +816,22 @@ _STOPPED = {
     'STAIR_DEFAULT_RISE_UNSUPPORTED': 'الارتفاع بين {a} و{b} ' + _OWN_RISE + '، فرُسم الدرج بقدر ما تتسع غرفته. راجع ملاحظات الدرج قبل الاعتماد.',
 }
 _STOPPED['STAIR_CORE_NOT_DECLARED'] = _STOPPED['STAIR_CORE_ALIGNMENT_CHANGED']
+# The sheets join two stair rooms of one core wherever they stand (acs_plan_drafting.drawn_room_stairs).
+_NOT_ALIGNED = 'لم نرسم من أنفسنا درجًا بين {a} و{b}، إذ ليست غرفة الدرج في الموضع نفسه وبالمقاس نفسه فيهما. اطلب بتعديل مكتوب أن تتطابق في الدورين.'
 _STOPPED_ELSE = 'لم نرسم من أنفسنا درجًا بين {a} و{b}، فرُسم بقدر ما تتسع غرفته. راجعه قبل الاعتماد.'
-# One stop leaves the whole core without ACS's stairs (with_default_stairs): the sheets then draw each of its storeys'
-# stair from its room, and a room a stair arrives in from below is given no second one (acs_plan_drafting._more_stairs),
-# so the lower stairs are not kept beside it: they are said.
+# A core whose stair cannot be drawn somewhere is left to its rooms (_drawn_again): its other stairs are said too.
 _REDRAWN = 'أُعيد{also} رسم الدرج {pairs} بقدر ما تتسع غرفته، فراجع مقاسه قبل الاعتماد.'
 _LEADS_NOWHERE = 'أزلنا الدرج المرسوم في {a} إلى دور فوقه، إذ لم يعد فوقه دور.'
 _GOES_ON = 'رُسم {pair} درج مثل الدرج المرسوم تحته، فراجع مقاسه قبل الاعتماد.'
 _NOT_REACHED = 'لا يصل درج {pair}.'
+_ANOTHER_DOES = '{room} في {a} لا يصل إلى {b}، ويصل إليه درج آخر.'
+# The stairs ACS drew again at other measures than they had, or than the edit asked, and those the edit took out.
+_ONLY_ONE = 'أبقينا الدرج {pair}، إذ لا يصل بينهما درج غيره.'
+_PUT_BACK = 'أبقينا الدرج {pair} لأن غرفته باقية في المخطط. لحذفه اطلب حذف غرفته من الدورين.'
+_NOT_AS_ASKED = '%s الدرج {pair} %s: المقاس المطلوب %s.'
+_NOW_NARROWER = 'الدرج الصاعد {up} كان %s، ورُسم %s لأن غرفته لا تتسع له كما كان.'
+_NOW_WIDER = 'الدرج الصاعد {up} كان %s، ورُسم %s لأنه كان أضيق مما نرسمه من أنفسنا.'
+_LESS_THAN_BESIDE = 'رُسم الدرج {pair} بعرض %.2f م، أضيق من باقي الدرج (%.2f م)، لأن غرفته لا تتسع لأكثر.'
 
 
 def _own_stair(obj):
@@ -740,12 +873,23 @@ def _pair(low, over, model):
     return 'بين %s و%s'%(storey_name(low,model['levels']),storey_name(over,model['levels']))
 
 
-def _drawn_from_rooms(before, model):
-    """The storeys, two by two, that ACS's own stair joined in ``before`` and whose stair room has none now."""
-    ids=lambda rows:[(low.get('id'),over.get('id'),room.get('id')) for low,over,room in rows]
-    had,has=ids(_own_joins(before)),ids(_own_joins(model)); levels=[level for level,_ in _levels(model)]
-    return list(dict.fromkeys(_pair(low,over,model) for low,over in zip(levels,levels[1:]) for room in _cores(model,low)
-                              for key in ids([(low,over,room)]) if key in had and key not in has))
+def _drew(plan):
+    """{(id of a storey, id of its stair room): the stair ACS drew up from it}."""
+    if _joins(plan) is None:
+        return {}
+    return {(low.get('id'),room.get('id')):next(o for o in room['objects'] if _own_stair(o)) for low,_,room in _own_joins(plan)}
+
+
+def _drawn_up(model):
+    """{(number of a storey, id of its stair room)} a stair goes up from, whoever drew it: one held as an object, or one
+    the sheets draw in its room. The review too goes on where the sheets of a plan cannot be read (stair_review)."""
+    from acs_plan_drafting import drawn_room_stairs
+    up={(level['index'],room.get('id')) for level,_ in _levels(model)[:-1] for room in _cores(model,level) if _any_stair(room)}
+    try:
+        return up | {(level.get('index'),room.get('id')) for level,room,item,_ in drawn_room_stairs(model)
+                     if item and room and (item.get('connects') or {}).get('above') is not None}
+    except Exception:
+        return up
 
 
 def _renamed(before, model, told):
@@ -764,36 +908,74 @@ def _holds(model):
         return False
 
 
-def _drawn_again(before, model, stops):
-    """``model`` with ACS's own stairs (with_default_stairs). Where ``before`` had some, a basement with no stair room,
-    for cars above all, is left out of their core: it took the stairs of every storey over it away (26 Dec 2026)."""
-    rows=[level for level,_ in _levels(model)]
-    low=next((n for n,level in enumerate(rows) if _cores(model,level)),0)
-    if not low or len(rows)-low<2 or _joins(before) is None or not _own_joins(before):
-        return with_default_stairs(model,stops)[0]
-    under=lambda level:any(level is row for row in rows[:low])
-    out=with_default_stairs(dict(model,levels=[l for l in model['levels'] if not under(l)]),stops)[0]
-    none={'code':'STAIR_CORE_NOT_DECLARED'}; over=iter(out['levels'])
-    stops[:0]=[(none,a,b,()) for a,b in zip(rows[:low],rows[1:])]
-    if 'acs_stairs' in (out.get('meta') or {}):
-        out['meta']['acs_stairs']['unsupported'].insert(0,none)     # a stair room given to it later is drawn for
-    return dict(out,levels=[l if under(l) else next(over) for l in model['levels']])
+def _stops_told(model, stops, was, up, notes, more):
+    """``notes`` with what is said of the storeys ACS's stair stops between (``stops``), and of the stairs it had drawn
+    (``was``, _drew) that are drawn from their rooms now: only what the sheets show (``up``, _drawn_up). Where another
+    stair joins the two storeys, the one that stops is named, and nothing is asked (26 Dec 2026)."""
+    from acs_storey_names import storey_name
+    name=lambda level:storey_name(level,model['levels']); spoken=[]; redrawn=[]; notes=list(notes)
+
+    def ends(low, over, room, words):
+        """``words``, unless another stair goes up between the two storeys: then where this one ends, if one was there."""
+        if not any(n==low['index'] and r!=(room or {}).get('id') for n,r in up):
+            notes.append(words)
+        elif room:
+            notes.append(_ANOTHER_DOES.format(room=room.get('name') or 'الدرج',a=name(low),b=name(over)))
+    for row,low,over,rooms in stops:
+        pair=_pair(low,over,model)
+        if any(pair in note for note in more):
+            continue
+        spoken.append(pair); two=len(rooms)==2; not_reached=_NOT_REACHED.format(pair=pair)+_AGAIN
+        walls={d.get('edge') for r in rooms for d in r.get('doors') or [] if isinstance(d,dict)}
+        code='STAIR_ENTRY_UNSUPPORTED' if two and len(walls)>1 else row['code']     # two doors, before a wider room
+        drawn=any((low['index'],room.get('id')) in up for room in rooms[:1])
+        words=(_NOT_ALIGNED if drawn and not two else _STOPPED.get(code,_STOPPED_ELSE)).format(a=name(low),b=name(over))
+        if drawn:
+            notes.append(words)
+        else:
+            ends(low,over,rooms[0] if rooms else None,not_reached if two else words)
+    levels=[level for level,_ in _levels(model)]
+    for low,over in zip(levels,levels[1:]):
+        for room in _cores(model,low):
+            pair=_pair(low,over,model)
+            if (low.get('id'),room.get('id')) not in was or _any_stair(room) or pair in spoken:
+                continue
+            if (low['index'],room.get('id')) in up:
+                redrawn.append(pair)
+            else:
+                ends(low,over,room,_NOT_REACHED.format(pair=pair)+_AGAIN)
+    if redrawn:
+        notes[-1:]=[' '.join(notes[-1:]+[_REDRAWN.format(also=' أيضًا' if notes else '',pairs='، و'.join(redrawn))])]
+    return notes
 
 
-def _as_they_were(before, model):
-    """``model`` with ACS's own stairs of a core as ``before`` had them, where every one of them joins the same two
-    storeys at the same heights: an older plan's have other widths than ACS draws now. A core with a stair more is
-    drawn whole, or the new flight would start off the landing the old one ends on."""
-    own=lambda plan:[(room,o) for _,_,room in _own_joins(plan) for o in room['objects'] if _own_stair(o) and isinstance(o.get('stair'),dict)]
-    joins=lambda o:[o['stair'].get(k) for k in ('source_level_index','source_elevation_m','target_level_index','target_elevation_m')]+[
-        o['stair_provenance'].get('source_room_id')]
-    core=lambda o:o['stair_provenance'].get('core_id')
-    had=[(joins(o),o) for _,o in own(before)]; out=copy.deepcopy(model); rows=own(out)
-    more={core(o) for _,o in rows if joins(o) not in [at for at,_ in had]}
-    for room,o in rows:
-        if core(o) not in more:
-            room['objects'][room['objects'].index(o)]=copy.deepcopy(next(old for at,old in had if at==joins(o)))
-    return out if _holds(out) else model
+def _measures_told(before, model, had, up):
+    """What an edit says of the stairs ACS drew again (``had``, as _drawn_again's): one the reply took out, and a measure
+    that is not the one the reply gave it, or not the one it had. ``up``: _drawn_up of ``model``."""
+    from acs_storey_names import storey_name
+    now,was=had; said={}; ids=[level.get('id') for level,_ in _levels(before)] if _joins(before) is not None else []
+    rows=[(low,over,room.get('id'),next(o for o in room['objects'] if _own_stair(o))) for low,over,room in _own_joins(model)]
+    less=lambda a,b:(a[1],a[0])<(b[1],b[0])
+    size=lambda v,other:'بعرض %.2f م'%v[1]+(' وعمق درجة %.2f م'%v[0] if abs(v[1]-other[1])<EPS else '')
+    for low,over,room,obj in rows:
+        key=(low.get('id'),room); got=_sizes(obj); pair=_pair(low,over,model)
+        old=_sizes(was.get(key) or {}); asked=_sizes(now[key]) if key in now else old
+        beside=[_sizes(o) for a,b,_,o in rows if (a is over or b is low)
+                and o['stair_provenance'].get('core_id')==obj['stair_provenance'].get('core_id')]
+        if key in was and key not in now and (low.get('id'),over.get('id')) in zip(ids,ids[1:]):
+            said.setdefault(_PUT_BACK if any(n==low['index'] and r!=room for n,r in up) else _ONLY_ONE,[]).append((pair,low))
+        if asked!=old:
+            words=None if got==asked else _NOT_AS_ASKED%('بقي' if got==old else 'رُسم',size(got,asked or got),
+                'أضيق مما نرسمه من أنفسنا' if asked and less(asked,got) else 'لا تتسع له غرفته، أو لا يلتقي ببابيها في الدورين')
+        elif old:
+            words=None if all(abs(a-b)<EPS for a,b in zip(got[:2],old)) else (
+                _NOW_NARROWER if less(got,old) else _NOW_WIDER)%(size(old,got),size(got,old))
+        else:
+            words=next((_LESS_THAN_BESIDE%(got[1],v[1]) for v in beside if got[1]<v[1]-EPS),None)
+        if words:
+            said.setdefault(words,[]).append((pair,low))
+    return [words.format(pair='، و'.join(pair for pair,_ in rows),up=' و'.join('من '+storey_name(low,model['levels']) for _,low in rows))
+            for words,rows in said.items()]
 
 
 def _cars_alone(level, model):
@@ -872,7 +1054,7 @@ def _goes_on_up(before, model, told):
                 here['objects']=kept; stuck=True
         if drew:
             notes.append(_GOES_ON.format(pair=pair))
-        elif stuck and all(c['source_level_index']!=level['index'] for c in stair_connections(model)):
+        elif stuck and all(n!=level['index'] for n,_ in _drawn_up(model)):
             notes.append(_NOT_REACHED.format(pair=pair)+_AGAIN)
     return notes
 
@@ -892,10 +1074,11 @@ def redraw_stairs(before, model):
     A stair ACS drew itself says the number and the height of its storey and of the next one, and its report counts
     them; the storeys were counted again and it was not, so every written edit that took a storey away, or put one
     between two, was refused after it was paid for, and one that added a storey on top left it with no stair (26 Dec
-    2026). ACS's own stairs are taken out and drawn again by with_default_stairs, as for a new plan; one the customer
-    or the designer drew stays, follows its storey, and goes on up to one put over it (_goes_on_up). An edit that changes the stair rooms where ACS could draw no
-    stair of its own is drawn for again, and kept when it takes more. ``model`` itself where the storeys are the ones
-    the plan had and ACS's own stairs still hold: not a letter of it changes."""
+    2026). ACS's own stairs are taken out and drawn again, each by the measures it had or the edit gave it (_drawn_again);
+    one the customer or the designer drew stays, follows its storey, and goes on up to one put over it (_goes_on_up). An
+    edit that changes the stair rooms where ACS could draw no stair of its own is drawn for again, and kept when it takes
+    more. ``model`` itself where the storeys are the ones the plan had and ACS's own stairs still hold: not a letter of
+    it changes."""
     if not _shape_valid(model) or not _shape_valid(before):
         return model
     own='acs_stairs' in (before.get('meta') or {}); joins=_joins(model)
@@ -916,34 +1099,29 @@ def redraw_stairs(before, model):
         if not known or _stair_rooms(before)==_stair_rooms(model):
             return model
         model=copy.deepcopy(model)
-    from acs_storey_names import storey_name
-    notes=_follow_their_storey(model)
-    if own:
-        for floor in model['floors'].values():
-            for room in floor['rooms']:
-                if any(_own_stair(o) for o in room.get('objects') or []):
-                    room['objects']=[o for o in room['objects'] if not _own_stair(o)]
-        _instances_as_they_stand(model)
-        (model.get('meta') or {}).pop('acs_stairs',None)
-        stops=[]; redrawn=[]
-        try:
-            model=_drawn_again(before,model,stops)
-            if _joins(before) is not None:
-                model=_as_they_were(before,model); redrawn=_drawn_from_rooms(before,model)
-        except ValueError:
-            stops=[]                                        # a stair that is not ACS's: its own check says why
-        if kept is not None and len(_own_joins(model))<=len(_own_joins(kept)):
-            if not told:
-                return kept
-            model=kept; redrawn=[]; notes=[]
-        for row,below,above,rooms in stops:
-            if row in (known or []) and not told or row['code']=='STAIR_CORE_NOT_DECLARED' and _cars_alone(below,model):
-                continue                                    # one ACS could not draw before the edit either, or none is needed
-            walls={d.get('edge') for r in rooms for d in r.get('doors') or [] if isinstance(d,dict)}
-            code='STAIR_ENTRY_UNSUPPORTED' if len(walls)>1 else row['code']     # two doors, before a wider room
-            notes.append(_STOPPED.get(code,_STOPPED_ELSE).format(
-                a=storey_name(below,model['levels']),b=storey_name(above,model['levels'])))
-            redrawn=[pair for pair in redrawn if pair!=_pair(below,above,model)]        # the note says it of these two
-        if redrawn:
-            notes[-1:]=[' '.join(notes[-1:]+[_REDRAWN.format(also=' أيضًا' if notes else '',pairs='، و'.join(redrawn))])]
-    return _noted(model,notes+_goes_on_up(before,model,told))
+    was=_drew(before); had=(_drew(model),was); notes=_follow_their_storey(model)
+    if not own:
+        return _noted(model,notes+_goes_on_up(before,model,told))
+    for floor in model['floors'].values():
+        for room in floor['rooms']:
+            if any(_own_stair(o) for o in room.get('objects') or []):
+                room['objects']=[o for o in room['objects'] if not _own_stair(o)]
+    _instances_as_they_stand(model)
+    (model.get('meta') or {}).pop('acs_stairs',None)
+    stops=[]
+    try:
+        model=with_default_stairs(model,stops,had)[0]
+    except ValueError:
+        return _noted(model,notes+_goes_on_up(before,model,told))           # a stair that is not ACS's: its own check says why
+    if kept is not None and len(_own_joins(model))<=len(_own_joins(kept)):
+        if not told:
+            return kept
+        model=kept; notes=[]; was={}
+    more=_goes_on_up(before,model,told); up=_drawn_up(model)
+    # Not one ACS could not draw before the edit either, nor one a basement for cars does not need.
+    stops=[(row,low,*rest) for row,low,*rest in stops if (told or row not in (known or []))
+           and not (row['code']=='STAIR_CORE_NOT_DECLARED' and _cars_alone(low,model))]
+    notes=_stops_told(model,stops,was,up,notes,more)
+    if model is not kept:
+        notes+=_measures_told(before,model,had,up)
+    return _noted(model,notes+more)
