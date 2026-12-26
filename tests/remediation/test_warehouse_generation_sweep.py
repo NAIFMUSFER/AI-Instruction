@@ -423,6 +423,27 @@ class TruckDoors(unittest.TestCase):
         self.assertFalse([a for a in notes if a.startswith('تنبيه')], notes)
         self.assertTrue(approvable(view), why(view))
 
+    def test_a_closed_room_with_a_truck_door_keeps_its_door_into_the_building(self):
+        """26 Dec 2026: the truck door drawn in a closed receiving hall, or behind a cold room, was read as
+        that room's way in, so it got no other: what was unloaded there could not reach the store."""
+        hall = [('rec', 'receiving', 'الاستلام', [5, 38, 40, 11], 'full', None),
+                ('sto', 'storage', 'التخزين', [5, 49, 40, 25], 'none', None)]
+        cold = [('rec', 'receiving', 'صالة الاستلام', [5, 34, 40, 12], 'none', None),
+                ('cor', 'corridor', 'الممر', [5, 46, 40, 4], 'none', None),
+                ('c1', 'cold_storage', 'غرفة تبريد 1', [5, 50, 20, 14], 'full', None),
+                ('c2', 'cold_storage', 'غرفة تبريد 2', [25, 50, 20, 14], 'full', None)]
+        for words, docks, rows, shut in (('فيه 2 أرصفة تحميل وباب شاحنات بعرض 5 م.', 2, hall, ['rec']),
+                                         ('بدون أرصفة تحميل.', 0, hall, ['rec']),
+                                         ('مبرد، فيه 2 أرصفة تحميل وباب شاحنات من الجنوب بعرض 4 م.', 2, cold, ['c1', 'c2'])):
+            with self.subTest(words=words, room=shut[0]):
+                got, _, view, plan = self.hall(words, docks, rows=copy.deepcopy(rows))
+                self.assertEqual(len(got), 1, 'the truck door is drawn')
+                self.assertTrue(any(d.get('kind') == 'roller' for rid in shut for d in doors(plan, rid)), 'and stands in a closed room')
+                for rid in shut:
+                    inside = [d for d in doors(plan, rid) if d.get('kind') != 'roller' and d.get('to') != 'outside']
+                    self.assertEqual([d['width'] for d in inside], [WP.ROOM_DOOR_W], rid)
+                self.assertTrue(approvable(view), why(view))
+
     def test_a_warehouse_with_no_docks_gets_one_way_in_for_a_truck(self):
         """No dock and no truck door in the brief: one is drawn and told as our assumption."""
         got, _, view, plan = self.hall('للتخزين الجاف.')

@@ -1222,7 +1222,8 @@ def _template_openings(rooms, ground, notes, landings=None, outside_of=None):
     # Walled rooms (an office, a WC, a guard room); those walled on every side need a door.
     walled = [r for r in rooms if walls[id(r)] and _role(r) not in _NOT_A_ROOM and not _open_air_room(r)]
     enclosed = [r for r in walled if len(walls[id(r)]) == 4]
-    todo = [r for r in enclosed if not r.get('doors')]
+    # A truck door leads from the yard: the hall it is in still needs a door for people.
+    todo = [r for r in enclosed if all(vehicle_door(d, industrial=True) for d in r.get('doors') or [])]
     if not todo and all(isinstance(r.get('doors'), list) and isinstance(r.get('windows'), list) for r in rooms):
         return []
     for r in rooms:
