@@ -246,9 +246,11 @@ class TheButton(unittest.TestCase):
                 after = S.view(store, PROJECT, ACTOR)['review_findings']
                 self.assertEqual(questions(after), [])
                 self.assertNotIn('NO_EXTERIOR_DOOR', [f['code'] for f in after])
-                # A door onto the air on a storey that is not the street's is still told.
-                self.assertEqual([f['code'] for f in after if f.get('severity') != 'advisory' and f['code'] == FALL],
-                                 [FALL] if 'bed1' in first + second else [])
+                # A door onto the air on a storey that is not the street's is closed free, and said.
+                self.assertNotIn(FALL, [f['code'] for f in after if f.get('severity') != 'advisory'])
+                stray = ['أُزيل باب على الجدار الغربي لـ«غرفة نوم 1» في ' + plain[1 if 'bed1' in first else 2] +
+                         (under if 'bed1' in first and level > 1 else '') + '.'] if 'bed1' in first + second else []
+                self.assertEqual(([r['text'] for r in S.view(store, PROJECT, ACTOR)['repairs']], done['edit_notes'][1:]), (stray, stray))
 
 
 class TheAnswerLeadsSomewhere(unittest.TestCase):
@@ -586,7 +588,7 @@ class TheOtherAnswer(unittest.TestCase):
                                  'سجّلنا جوابك: تم حذف باب «المدخل العلوي» في الجدار الشمالي من الدور الأول، وكان يفتح على الفراغ.')
                 self.assertEqual((view['history'][-1]['note'].split('\n')[0], view['repairs']), ('جواب المالك: ' + self.LABEL, []))
 
-    def test_every_door_the_question_is_about_goes_and_no_other(self):
+    def test_his_no_takes_every_door_it_is_about_and_a_repair_the_bedrooms(self):
         plan = two_entrances('corridor', 'الموزع')
         rooms(plan, 'upper')['bed1'].update(role='lobby', name='بهو العائلة')
         rooms(plan, 'upper')['bed1']['doors'].append(dict(door('W', 7), id='second'))
@@ -595,11 +597,13 @@ class TheOtherAnswer(unittest.TestCase):
             no, again = [a['no'] for a in questions(S.view(store, PROJECT, ACTOR)['review_findings'])]
             self.assertEqual((no, no['label']), (again, 'لا، احذف هذين البابين'))
             self.assertEqual(no['removes'], 'حذف باب «الموزع» في الجدار الشمالي، وباب «بهو العائلة» في الجدار الغربي من الدور الأول')
-            press(store, first, no['question'], 1)
+            said = press(store, first, no['question'], 1)['edit_notes']
             view = S.view(store, PROJECT, ACTOR)
-            left = [d['id'] for r in S.workspace(store, PROJECT, ACTOR).get(view['head']).model['floors']['upper']['rooms'] for d in r['doors']]
-            self.assertEqual([i for i in ('up', 'second', 'bedroom') if i in left], ['bedroom'])
-            self.assertEqual([f['room_ref'] for f in view['review_findings'] if f['code'] == FALL], [['upper', 'bed2']])
+            repair = 'أُزيل باب على الجدار الشرقي لـ«غرفة نوم 2» في الدور الأول.'
+            self.assertEqual(said, ['سجّلنا جوابك: تم ' + no['removes'] + '، وكانا يفتحان على الفراغ.', repair])
+            self.assertEqual([(r['status'], r['text']) for r in view['repairs']], [('applied', repair)])
+            self.assertEqual(doors_of(store, 'up', 'second', 'bedroom'), [])
+            self.assertTrue(view['authority']['can_approve_concept'])
 
     def test_it_is_not_offered_where_the_plan_needs_the_door(self):
         """The hall's one door: without it the hall has none at all. «لا» is then an edit, and the note says what to do."""
@@ -901,9 +905,10 @@ class EveryQuestionHasItsButton(unittest.TestCase):
 
 
 
-def one_layout_twice(bedroom_door=False, dark=False, stair=False):
+def one_layout_twice(bedroom_door=False, dark=False, stair=False, lift=False):
     """Three storeys, the two upper ones of one layout, whose corridor has a door onto the air. ``bedroom_door``: so has
-    a bedroom; ``dark``: a bedroom has no window; ``stair``: the stairs stand off the place they have below."""
+    a bedroom; ``dark``: a bedroom has no window; ``stair``: the stairs stand off the place they have below; ``lift``: a
+    lift beside the stairs is drawn 0.3 m wider upstairs."""
     plan = two_entrances('corridor', 'الموزع')
     plan['levels'].append(dict(plan['levels'][1], id='L2', index=2, elevation=6.4, name='الدور الثاني'))
     upper = rooms(plan, 'upper')
@@ -913,6 +918,17 @@ def one_layout_twice(bedroom_door=False, dark=False, stair=False):
         upper['bed2']['windows'] = []
     if stair:
         upper['stair_u']['rect'], upper['bath_u']['rect'] = [5, 4, 3.5, 5], [8.5, 4, 3.5, 5]
+    if lift:
+        for template, hall, more in (('ground', 'hall', 0), ('upper', 'land', .3)):
+            for r in plan['floors'][template]['rooms']:
+                if r['rect'][0] >= 8:
+                    r['rect'][0] += 2
+            own = rooms(plan, template)
+            own[hall]['rect'][2] = 5
+            own[hall]['doors'].append(door('S', 4))
+            plan['floors'][template]['rooms'].append(room('lift_' + template, 'elevator', [8, 4, 2 + more, 5], door('N', 1), name='المصعد', core_id='e1'))
+            bath = own['bath' if template == 'ground' else 'bath_u']
+            bath['rect'], bath['doors'][0]['offset'] = [10 + more, 4, 4 - more, 5], 2 - more
     return plan
 
 
@@ -990,6 +1006,52 @@ class StoreysThatShareOneLayout(unittest.TestCase):
                         view = S.view(store, PROJECT, ACTOR)
                         self.assertEqual([f['code'] for f in view['review_findings'] if f['code'] == FALL], [])
                         self.assertEqual(view['authority']['can_approve_concept'], 'stair' not in more)
+
+    def test_a_repair_he_takes_first_leaves_the_other_whole(self):
+        """The door's repair draws the third storey apart. The lift's, worked out before it, still named both storeys and
+        changed one: the lift stood off its place on the third, with nothing left to press (26 Dec 2026)."""
+        for answer in (UPPER, 'no_upper_street'):
+            for order in (('باب', 'المصعد'), ('المصعد', 'باب')):
+                with self.subTest(answer=answer, order=order), \
+                        arrived(one_layout_twice(lift=True), 'file', 'فيلا ثلاثة أدوار') as (store, _):
+                    press(store, S.view(store, PROJECT, ACTOR)['head'], answer, 1)
+                    for word in order:
+                        view = S.view(store, PROJECT, ACTOR)
+                        for row in [r for r in view['repairs'] if r['status'] == 'proposed' and word in r['text']]:
+                            said = S.accept_repair(store, PROJECT, ACTOR, {'action': 'accept_repair', 'expected_head': view['head'],
+                                                                           'repair_id': row['id'], 'confirmed': True})['edit_notes']
+                            if word == 'المصعد':
+                                self.assertRegex(said[0], '«المصعد» في الدور الأول.* والدور الثاني')
+                    ws = S.workspace(store, PROJECT, ACTOR)
+                    model = ws.get(ws.head).model
+                    self.assertEqual({tuple(r['rect']) for l in model['levels'][:3] for r in model['floors'][l['template']]['rooms']
+                                      if r['role'] == 'elevator'}, {(8, 4, 2, 5)})
+                    self.assertTrue(S.view(store, PROJECT, ACTOR)['authority']['can_approve_concept'])
+
+    def test_a_plan_saved_before_the_question_is_finished_by_his_answer(self):
+        """Three flats of ours that customers may hold: either answer left the same door on the storey above, with nothing
+        free to close it, though any edit would have (the last checker, 26 Dec 2026)."""
+        gone = 'أُزيل باب على الجدار الشمالي لـ«الموزع» في الدور الثاني.'
+        def plan(apart):
+            made = one_layout_twice()
+            if apart:                               # each storey on a layout of its own, as in our flats
+                made['floors']['third'] = copy.deepcopy(made['floors']['upper'])
+                made['levels'][2]['template'] = 'third'
+            return made
+        for answer, words in ((UPPER, 'نعم'), ('no_upper_street', 'لا')):
+            for apart in (False, True):
+                for way in ('button', 'words'):
+                    with self.subTest(answer=answer, apart=apart, way=way), saved(plan(apart)) as (store, head):
+                        press(store, head, answer, 1) if way == 'button' else write(store, head, words)
+                        view = S.view(store, PROJECT, ACTOR)
+                        self.assertEqual(doors_by_storey(store), {0: [], 1: ['up'] if answer == UPPER else [], 2: []})
+                        # One layout for both storeys: his «لا» takes the door from both, and says so.
+                        self.assertEqual([(r['status'], r['text']) for r in view['repairs']],
+                                         [('applied', gone)] if apart or answer == UPPER else [])
+                        self.assertTrue(view['authority']['can_approve_concept'])
+        with saved(one_layout_twice(), lock=('upper', 'land')) as (store, head):        # a room he locked stays as it is
+            press(store, head, UPPER, 1)
+            self.assertEqual(doors_by_storey(store), {0: [], 1: ['up'], 2: ['up']})
 
     def test_a_bedroom_with_no_window_on_both_storeys_is_one_decision_of_his(self):
         for how in ('design', 'quick'):
