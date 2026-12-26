@@ -1766,7 +1766,7 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 for roofs in longer:
                     again = parted(roofs[0]) if clear else (overlapping, result["building"], True, smaller)
                     plan = way(*roofs, *again[:2], again[3]) if again[2] else None
-                    if isinstance(plan, dict) and (as_good(plan, kept, outside_ids, requirements, target, blocks) if isinstance(kept, dict)
+                    if isinstance(plan, dict) and (as_good(plan, kept, outside_ids, requirements, target, blocks, brief) if isinstance(kept, dict)
                                                    else blocks(plan) == {}):
                         kept = plan
                         break

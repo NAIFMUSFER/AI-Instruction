@@ -8,6 +8,7 @@ beside a taller room stood half a micron over it. The planner's replies are fake
 import contextlib
 import copy
 import io
+import math
 import random
 import shutil
 import sys
@@ -61,7 +62,8 @@ def generated(brief, site, rows, upper=(), more=(), top=()):
     kept, T.BRIEF, folder = T.BRIEF, brief, tempfile.mkdtemp()
     try:
         with contextlib.redirect_stdout(io.StringIO()):
-            made = T.run_worker(replies(site, storeys), needs)[0]['building']
+            # The worker gets what the brief states as well, as from the service.
+            made = T.run_worker(replies(site, storeys), S.stated_rows({'brief': brief, 'requirements': needs}))[0]['building']
 
             class Runner:
                 def run(self, *a, **k):
@@ -1306,6 +1308,22 @@ class SpacesOutside(unittest.TestCase):
                 hall('shp', 'shipping', 'صالة الشحن', [63, 4, 14, 20], 3, 'E'), hall('xa', 'canopy', 'مظلة الاستلام', [23, 4, 8, 20]),
                 hall('xb', 'canopy', 'مظلة الشحن', [77, 4, 8, 20])])
             self.told(plan, 'صُغّرت «مظلة الاستلام» إلى', 'لأن بقية الغرف تأخذ مساحة المبنى المطلوبة (690 م²)')
+        room = lambda plan, i: next(r['rect'] for r in plan['floors']['ground']['rooms'] if r['id'] == i)
+        with self.subTest('a size he stated'):          # 5.7 × 9.7 asked: 7.1 m long beside the longer canopy, 8.14 m beside this one
+            plan, _, _ = generated('مستودع أدوية على أرض 34 × 69 م، دور واحد، الشارع شمالي، فيه 4 أرصفة تحميل. ومظلة عند المدخل. مع مظلة تحمي الشاحنات '
+                                   'أمام الأرصفة. مكتب 5.7 × 9.7 م. مساحة المبنى 810 م². مساحة التخزين لا تقل عن 545 م².', (34, 69), [
+                hall('rec', 'receiving', 'الاستلام والشحن', [10, 35, 20, 10], 4, 'N'), ('off', 'office', 'مكتب الإدارة', [4, 35, 6, 10], 'full', None),
+                hall('sto', 'storage', 'التخزين', [4, 45, 26, 21]), hall('xa', 'canopy', 'مظلة الأرصفة', [10, 31, 20, 4]),
+                hall('xp', 'porch', 'مظلة المدخل', [4.5, 33, 4, 2])], (),
+                [req('dock_count', 4, evidence='4'), req('building_target_area_m2', 810), req('min_space_area_by_role_m2', 545, role='storage')])
+            self.assertGreater(room(plan, 'off')[3], 8.2)
+        with self.subTest('a hall'):                    # shipping 45 m2 for a longer canopy over the same doors
+            plan, _, _ = self.shortened('W', 4, (49, 49), 815, {'storage': 530, 'receiving': 90}, [
+                hall('rec', 'receiving', 'صالة الاستلام', [21, 6, 8, 12], 2), office([21, 18, 8, 8]), hall('shp', 'shipping', 'صالة الشحن', [21, 26, 8, 11], 2),
+                hall('sto', 'storage', 'صالة التخزين', [29, 6, 18, 31]), hall('xa', 'canopy', 'مظلة الاستلام', [17, 6, 4, 12]),
+                hall('xb', 'canopy', 'مظلة الشحن', [17, 26, 4, 11]), hall('xp', 'porch', 'مظلة المدخل', [18.5, 19, 2.5, 5]),
+                hall('gc', 'truck_court', 'ساحة الشاحنات', [1, 6, 16, 31]), hall('gp', 'parking', 'مواقف السيارات', [21, 38, 12, 5])])
+            self.assertGreater(math.prod(room(plan, 'shp')[2:]), 65)
 
     def test_a_canopy_drawn_a_step_off_the_wall_still_covers_its_docks(self):
         """26 Dec 2026: one drawn 1 m off the wall over two halls was shortened to stand before the office between them, over no door."""
