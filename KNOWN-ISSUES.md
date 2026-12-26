@@ -2099,6 +2099,18 @@ behind and below it, so an undrawn aisle on the ground storey does not set it of
 - The floor area for one person in a production hall (9.3 m²) and the depth behind a
   dock (16 m) are working figures, to be confirmed by a licensed engineer.
 
+*What the exit checks do not say* (26 December 2026):
+
+- One stair is taken to be enough for a basement of at most 49 people in an office, a shop
+  or a school (10 in a hotel). It is told as an assumption until a licensed engineer
+  confirms it. A building type without a rule pack of its own has no such note.
+- A stair that starts above the street storey is told, and still counts for the storeys it
+  serves: refusing it would refuse plans customers already hold.
+- An upper floor handed in alone, with a balcony, is not told that the ground floor is
+  missing. One called «الدور الأول» with no height is judged by its doors, so one with a
+  door straight onto the open air is still read as the street storey.
+- A hotel for cats is read as a hotel.
+
 *What the quick generator does not do yet* (26 December 2026):
 
 - A long walled store with one door (94 m) is refused for the walk to an exit; the truck

@@ -102,9 +102,21 @@ _OVER = re.compile(r'(?:^|[\s_(-])(?:فوق|اعلي|مع|over|above|with)\b')  
 _LETTERS = {ord(a): b for a, b in (('أ', 'ا'), ('إ', 'ا'), ('آ', 'ا'), ('ٱ', 'ا'), ('ة', 'ه'), ('ى', 'ي'))}
 
 
+# A storey over another one, by the words a drawing gives it or by its height. A plinth is lower.
+STOREY_UP_M = 2.0
+_UPPER_WORDS = re.compile(r'(?:^|(?:دور|طابق)\s+)(?:ال)?(?:%s|حادي عشر)(?=\s|$)|علوي|متكرر|ميزانين|'
+                          r'(?:^|[\s_(-])(?:upper|typical|mezzanine|first|second|third|fourth|fifth)(?=[\s_)-]|$)'
+                          % '|'.join(w[2:].translate({ord('أ'): 'ا'}) for w in _UNITS[1:] + _TENS[1:2]))
+
+
 def _elevation(level):
     value = level.get('elevation')
     return value if type(value) in (int, float) and value == value else None
+
+
+def _plain(value):
+    """A storey's words with their marks off and the letters people write in two ways made one."""
+    return re.sub('[\u064b-\u0652\u0670\u0640]', '', str(value or '')).lower().translate(_LETTERS)
 
 
 def _basement(level):
@@ -114,7 +126,7 @@ def _basement(level):
     if kind == 'basement' or (type(index) is int and index < 0):
         return True
     for key in ('name', 'id', 'kind', 'template'):
-        text = re.sub('[\u064b-\u0652\u0670\u0640]', '', str(level.get(key) or '')).lower().translate(_LETTERS)
+        text = _plain(level.get(key))
         below, ground = BASEMENT_WORDS.search(text), _GROUND_WORDS.search(text)
         if below or ground:
             return bool(below) and not (ground and ground.start() < below.start()) and not _OVER.search(text[:below.start()])
@@ -150,6 +162,28 @@ def street_index(levels):
     found = [l for l in levels if isinstance(l, dict) and type(l.get('index', 0)) is int]
     under = under_street(found)
     return min((l.get('index', 0) for at, l in enumerate(found) if at not in under), default=0)
+
+
+def over_another(level):
+    """Whether the lowest storey of a file, not numbered as the ground, stands over one the file leaves
+    out: True where its name, its height or its number says so, False where it calls itself the ground
+    floor or stands at the ground's height, None where its doors must tell (acs_residential_access.
+    street_storey): one called «الدور الأول» at height 0, or at none, is an only storey as often as an
+    upper one."""
+    height = _elevation(level)
+    low = height is not None and abs(height) < -BELOW_GRADE_M
+    for key in ('name', 'id', 'kind', 'template'):
+        text = _plain(level.get(key))
+        ground, upper = _GROUND_WORDS.search(text), _UPPER_WORDS.search(text)
+        if ground and not (upper and upper.start() < ground.start()):
+            return False
+        if upper and height is None and re.search('اول|first', upper.group()):
+            break
+        if upper:
+            return None if low else True
+    if height is not None and height >= STOREY_UP_M or type(level.get('index')) is int and level['index'] > 1 and not low:
+        return True
+    return False if low else None
 
 
 # What a part of a plan calls the storey it stands on or leads to (a stair drawn as an object, acs_stairs).

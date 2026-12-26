@@ -18,9 +18,9 @@ from pathlib import Path
 import re
 
 import acs_programs as P
-from acs_geometry_contract import core_room,court,lift_room,stair_room
-from acs_room_shape import EDGE_AR
-from acs_storey_names import below_grade, street_index
+from acs_geometry_contract import VEHICLE_DOOR_WORDS,core_room,court,lift_room,open_passage,stair_room
+from acs_room_shape import EDGE_AR,opening_record
+from acs_storey_names import below_grade, over_another, said_name, street_index
 
 EPS = 0.0001
 OPPOSITE = {'N':'S','S':'N','E':'W','W':'E'}
@@ -303,6 +303,12 @@ def scoped(building):
     return any(r.get('unit_id') and r.get('role') in FLAT_BEHIND_ROLES
                for f in building.get('floors',{}).values() for r in f.get('rooms',[]))
 
+def lived_in(rooms):
+    """The unit_ids that are someone's home or a hotel guest's: the flats over a shop, an imam's flat.
+    No building is asked for one, so its designer needs no word of it."""
+    return {r['unit_id'] for r in rooms if isinstance(r.get('unit_id'),str) and r['unit_id']
+            and str(r.get('role') or '').lower() in SLEEPING|{'living','majlis','guest_room','suite'}}
+
 def edge(room, side):
     x,z,w,d=room['rect']
     return (z if side=='N' else z+d,x,x+w) if side in {'N','S'} else (x if side=='W' else x+w,z,z+d)
@@ -369,10 +375,16 @@ YARD_SERVICE_MAX_M2=6.0
 def outdoor_role(room):
     """An open-air space by its role (acs_geometry_contract), whatever low walls stand round
     it: a garden, a yard, a court, a terrace. A walled car park or a walled porch is a room."""
-    from acs_geometry_contract import exterior_space,role_words
+    from acs_geometry_contract import OUTSIDE_FACE_ROLES,exterior_space,role_words
+    role=role_words(room)[0]
+    if role not in OPEN_AIR_ROLES|PORCH_ROLES|OUTSIDE_FACE_ROLES and not exterior_space(room):return False
+    return wall_less(room) or not _roofed(room)
+
+def _roofed(room):
+    """A porch, an arcade or parking under a roof: outside only where it has no wall."""
+    from acs_geometry_contract import role_words
     role,words=role_words(room)
-    if role not in OPEN_AIR_ROLES|PORCH_ROLES and not exterior_space(room):return False
-    return wall_less(room) or not (role in PORCH_ROLES or words&{'porch','canopy','parking'})
+    return role in PORCH_ROLES or bool(words&{'porch','canopy','parking'})
 
 def _open_ground(room):
     """A space outside: an outdoor one, or a room listed with no wall at all."""
@@ -431,9 +443,11 @@ def _entered(room,rooms,outside):
 
 def _walked_into(rooms):
     """id() of the open spaces of a storey a person walks into: over a side with no wall, or
-    through a gate, from the open air or from another such space. A court, a garden or a
-    terrace walled on every side with no gate is not one of them."""
-    airy,out=[r for r in rooms if _open_ground(r)],set()
+    through a gate, from the open air or from another such space. A porch or open parking with a
+    wall on some of its sides is one; a court, a garden or a terrace walled on every side with no
+    gate is not."""
+    airy=[r for r in rooms if _open_ground(r) or _roofed(r) and any(open_side(r,side) for side in OPPOSITE)]
+    out=set()
     while True:
         more={id(r) for r in airy if id(r) not in out and _entered(r,rooms,out)}
         if not more:return out
@@ -451,6 +465,70 @@ def opens_outside(room,rooms):
     outside=_walked_into(rooms)
     return bool(outside_doors(room,rooms,outside)) or any(
         f['width']>=PASSAGE_MIN_M-EPS for f in feature_outside(room,[o for o in rooms if id(o) not in outside],'doors'))
+
+# The doors people leave a building by. One rule for the review's exit checks, the building-type
+# packs and the warehouse planner (26 Dec 2026): a roller door and a 0.4 m hatch were ways out of a
+# shop and none of a warehouse, and a door onto an open porch was a way in and no way out.
+# A door forklifts drive through: the low end of the dock opening the planner is given (2.7-3.0 m,
+# acs_understand KNOWLEDGE_WAREHOUSE). Narrower is a pedestrian door. acs_plan_integrity blocks an
+# edit that narrows a vehicle door below it.
+VEHICLE_DOOR_MIN_W=2.7
+# Two leaves of 1 m, the widest door made for people (acs_drafting_standards.DOOR_NOMINAL_LEAF_M): no wider,
+# and a name that speaks of cars says what the door stands beside («باب يؤدي إلى الكراج»).
+PERSON_DOOR_MAX_W=2.0
+_PERSON_DOOR=re.compile(r'personnel|pedestrian|exit|emergency|escape|أفراد|افراد|مشاة|طوار')
+
+def vehicle_door(door,industrial=False):
+    """A door for cars or goods (VEHICLE_DOOR_WORDS): one whose kind or type says so, one whose name or
+    label says so and that is wider than a person's door and not called one, and, in a store or a factory,
+    any door VEHICLE_DOOR_MIN_W wide (elsewhere a wide opening is the open front of a hall, open_passage)."""
+    width=door.get('width',door.get('w'))
+    wide=width if type(width) in (int,float) else 0
+    kind,name=(' '.join(str(door.get(k) or '') for k in keys).lower() for keys in (('kind','type'),('name','label')))
+    return bool(VEHICLE_DOOR_WORDS.search(kind)
+                or wide>PERSON_DOOR_MAX_W+1e-6 and VEHICLE_DOOR_WORDS.search(name) and not _PERSON_DOOR.search(kind)
+                or industrial and wide>=VEHICLE_DOOR_MIN_W-1e-6)
+
+def exit_doors(rooms,industrial=False,street=True):
+    """[(room, door)] of one storey: the doors a person leaves the building by. Each opens whole, and
+    wide enough for him, onto the open air or an open space he walks out of (outside_doors), and is
+    not for cars or goods. The gate of a court or a yard is no door of the building. On a storey not
+    at the ``street`` nobody walks off a terrace, so only a door straight onto the open air counts.
+    The door of a bay or a cut corner is one too: its record with its ``point`` on the plan, and the
+    ``edge`` and ``offset`` of the wall it stands before."""
+    outside=_walked_into(rooms) if street else set()
+    held=[o for o in rooms if id(o) not in outside];out=[]
+    for room in rooms:
+        if outdoor_role(room):continue
+        out+=[(room,door) for door in outside_doors(room,rooms,outside) if type(door.get('offset')) in (int,float)]
+        for f in feature_outside(room,held,'doors'):
+            if f['width']<PASSAGE_MIN_M-EPS:continue
+            side=f['edge'] or f['corner'][0]
+            out.append((room,dict(opening_record(room,f),width=f['width'],point=tuple(f['point']),edge=side,
+                                  offset=f['point'][0 if side in ('N','S') else 1]-edge(room,side)[1])))
+    return [(room,door) for room,door in out if not vehicle_door(door,industrial)]
+
+# What a person walks up to from the street. A balcony, a terrace, a deck or a garden may hang on any storey.
+GROUND_WORDS={'porch','portico','canopy','arcade','colonnade','riwaq','forecourt','yard','sidewalk','street','plaza','driveway','parking','carport'}
+
+def street_storey(building):
+    """The number of the storey people leave the building by, from which the exit checks count the
+    others (street_index); None for upper floors handed in without it. A lowest storey not numbered as
+    the ground says which it is by its name or height (acs_storey_names.over_another), else by its doors:
+    one straight onto the open air or onto a space on the ground, never one onto a balcony. A shop of one
+    storey numbered 1 was asked for an escape stair, and an upper floor alone was told that its stairs
+    are none, then (26 Dec 2026) that its balcony is the street."""
+    from acs_geometry_contract import role_words
+    levels=[l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']
+    street=street_index(levels)
+    if not street or any(type(l.get('index')) is int and l['index']<street for l in levels):return street
+    level=street_level(levels)
+    over=over_another(level) if level else None
+    if over is not None:return None if over else street
+    rooms=next((rooms for template,rooms in _rooms_of(building) if level and template==level.get('template')),[])
+    walked=_walked_into(rooms)
+    ground={id(r) for r in rooms if id(r) in walked and role_words(r)[1]&GROUND_WORDS}
+    return street if any(_entered(r,rooms,ground) for r in rooms if not outdoor_role(r)) else None
 
 # A bay's or a chamfer's door or window (acs_room_shape, beside this file in the
 # designer's sandbox) faces outside when, just beyond its facet, no enclosed indoor
@@ -514,22 +592,63 @@ def yard_service(room,rooms):
 STAFF_ROLES={'guard','guard_room','security','driver_room'}
 STAFF_NAMED_ROLES={'bedroom','office','staff','staff_room','other','room',''}
 _STAFF_NAME=re.compile(r'(?<!\w)(?:ال|لل)?(?:حارس|بواب|سا[ئي]ق|سواق)(?!\w)|\b(?:guard|driver|caretaker)\b',re.I)
-STREET_ROLES={'shop','retail','showroom','store','kiosk','pharmacy','cafe','restaurant','commercial',
-              'storage','equipment','utility','service','electrical','mechanical','plant','pump_room','fire_pump',
-              'generator','transformer','water_tank','waste','waste_hold','garbage'}
+# A business under flats has its customers come from the street, never through the homes' lobby.
+BUSINESS_ROLES={'shop','retail','showroom','store','kiosk','pharmacy','cafe','restaurant','commercial','office','clinic'}
+STREET_ROLES=BUSINESS_ROLES|{'storage','equipment','utility','service','electrical','mechanical','plant','pump_room',
+              'fire_pump','generator','transformer','water_tank','waste','waste_hold','garbage'}
 # What may be reached only through such a room: its own bathroom, store or pantry.
-STREET_BEHIND={'dressing','pantry','kitchenette','storage','store'}
+STREET_BEHIND={'dressing','pantry','kitchenette','storage','store','shop_storage'}
+# The rooms a building is entered by, whatever stands beside them: the flats' own over the shops too.
+ENTRANCE_ROLES=frozenset({'entrance','lobby','women_entrance','residential_lobby'})
 
 def street_room(room,single=False):
     role=str(room.get('role') or '').lower()
     if role in STAFF_ROLES or role in STAFF_NAMED_ROLES and _STAFF_NAME.search(str(room.get('name') or '')):return True
     return not single and role in STREET_ROLES
 
-def street_entered(by_id,area,graph,rooms,single=False):
-    """The rooms of ``area`` entered by a street_room's own outside door, and what is behind it."""
+def _behind_business(room,single=False):
+    """Its own bathroom, store or pantry, and a restaurant's kitchen under flats: reached through it."""
+    return str(room.get('role') or '').lower() in WET_PASS_ROLES|STREET_BEHIND|(set() if single else {'kitchen'})
+
+def street_entered(by_id,area,graph,rooms,single=False,by=None):
+    """The rooms of ``area`` entered by a street_room's own outside door, and what is behind it;
+    ``by`` asks what these street rooms would let in once each has its door."""
     own={rid for rid in area if street_room(by_id[rid],single)}
-    behind={rid for rid in area if str(by_id[rid].get('role') or '').lower() in WET_PASS_ROLES|STREET_BEHIND}
-    return reachable({rid for rid in own if opens_outside(by_id[rid],rooms)},own|behind,graph)
+    behind={rid for rid in area if _behind_business(by_id[rid],single)}
+    return reachable({rid for rid in own if opens_outside(by_id[rid],rooms)} if by is None else set(by),own|behind,graph)
+
+def _missing_ways(cut,by_id,common,graph,rooms,access,street,at_ground):
+    """{room id: what to do} for the rooms ``cut`` off in a finished plan of flats. A business with an
+    outside wall opens to the street; what is behind it is reached with it; any other room is told
+    the neighbour its door is missing to: its own shop, a corridor, the entrance; never a bathroom
+    or a lift, never a business as a way through and never the flats' entrance as a way into one."""
+    role=lambda rid:str(by_id[rid].get('role') or '').lower()
+    out={};told=[]
+    for rid in cut:
+        if not at_ground or role(rid) not in BUSINESS_ROLES or rid in street_entered(by_id,common,graph,rooms,by=told):continue
+        run=entrance_wall(by_id[rid],rooms)
+        if run is None or run[2]-run[1]<ENTRANCE_RUN_M-EPS:continue
+        told.append(rid)
+        out[rid]='لا يُدخل إلى «%s» من الخارج. افتح له بابًا في جداره %s، فهو خارجي بطول %s م.'%(
+            said_name(by_id[rid]),EDGE_AR[run[0]],_metres(run[2]-run[1]))
+    for rid in cut:
+        if rid in out:continue
+        shop=next((s for s in told if rid in street_entered(by_id,common,graph,rooms,by=[s])),None)
+        if shop:
+            out[rid]='يُدخل إليه من «%s»، ولا يُدخل إلى «%s» من الخارج: يكفيه الباب المطلوب هناك.'%((said_name(by_id[shop]),)*2)
+            continue
+        own=at_ground and role(rid) in BUSINESS_ROLES|{'shop_storage'}
+        near=[]
+        for o in access|street|set(told):
+            r=by_id[o];business=role(o) in BUSINESS_ROLES
+            if role(o) in WET_PASS_ROLES or lift_room(r) or business and not _behind_business(by_id[rid]) \
+                    or not business and o not in access or own and role(o) in ENTRANCE_ROLES:continue
+            wall=max((high-low for _,low,high in door_run(by_id[rid],r)),default=0)
+            if wall:near.append((0 if business else 1 if role(o) in CIRCULATION_ROLES-ENTRY_ROLES else 2 if role(o) in ENTRY_ROLES|ENTRANCE_ROLES
+                                 else 3,-round(wall,2),o))
+        out[rid]='اربط المدخل والممر المشترك والدرج والمصعد بمسار متصل وأبواب متقابلة متطابقة.'+(
+            ' لا باب يُمر منه بين «%s» و«%s».'%(said_name(by_id[rid]),said_name(by_id[min(near)[2]])) if near else '')
+    return out
 
 def wall_less(room):
     """Declares no wall at all (walls "none", "line" or []): a porch or canopy, never a room."""
@@ -539,7 +658,7 @@ def wall_less(room):
     return (isinstance(walls,str) and walls.strip().lower() in ('none','line')) or (
         isinstance(walls,list) and not any(side in walls for side in OPPOSITE))
 
-PORCH_ROLES={'porch','portico','canopy'}
+PORCH_ROLES={'porch','portico','canopy','arcade','colonnade','loggia','riwaq','forecourt'}
 
 def open_air(room,rooms):
     """A wall-less porch (a covered porch under an upper room) with a side on
@@ -1004,26 +1123,6 @@ def _one_centre(origin,offset,origin2):
         if own is not None and other is not None:return own,other
     return None
 
-# acs_geometry_contract.open_passage, the compiler's and the sheets' reading of a
-# door record with no leaf, kept here so this check stays self-contained in the
-# designer's sandbox (twin pinned by tests/remediation/test_launch_review_blockers.py).
-OPEN_PASSAGE_MIN_WIDTH_M=2.4
-OPEN_PASSAGE_WORDS=re.compile(r'opening|passage|archway|\barch\b|فتحة|فتحه|قوس')
-DOOR_KIND_WORDS=re.compile(r'garage|overhead|roller|rolling|shutter|slid|folding|bifold|pocket|gate|'
-                           r'كراج|جراج|قراج|منزلق|سحاب|جرار|شتر|بوابة')
-
-def _leafless(door,industrial_building=False):
-    """An opening with no door leaf, as the compiler reads it."""
-    if not isinstance(door,dict):return False
-    if door.get('leaf') is False:return True
-    words=' '.join(door[k] for k in ('kind','type','name','label') if isinstance(door.get(k),str)).lower()
-    if DOOR_KIND_WORDS.search(words):return False
-    if OPEN_PASSAGE_WORDS.search(words):return True
-    if door.get('material')=='glass' or 'glass' in words:return False
-    width=door.get('width')
-    return (not industrial_building and type(width) in (int,float) and math.isfinite(width)
-            and width>OPEN_PASSAGE_MIN_WIDTH_M+1e-9)
-
 def mirror_shared_doors(building,exact=True):
     """Write each door that opens into a walled neighbour on that neighbour too
     (the same opening: centre, width and every other field; opposite edge), when
@@ -1066,7 +1165,7 @@ def mirror_shared_doors(building,exact=True):
                 line,lo,hi=edge(room,side)
                 if span[0]<lo-EPS or span[1]>hi+EPS:continue
                 centre=(span[0]+span[1])/2
-                leafless=_leafless(door,factory)
+                leafless=open_passage(door,factory)
                 if side not in faces:
                     faces[side]=sorted((*edge(r,OPPOSITE[side]),i) for i,r in enumerate(rooms) if walled(r,OPPOSITE[side]))
                 near=faces[side][bisect_left(faces[side],(line-WALL_GAP_M,)):bisect_right(faces[side],(line+WALL_GAP_M,math.inf))]
@@ -1308,7 +1407,8 @@ def no_entrance(template,index,rooms,building=None):
     and the outside wall that takes it or, where there is a street door too narrow for a person,
     that door, or, where the doors open onto a garage or a space walled all round, the wall of
     that space that takes a gate. A house on a slope whose door is upstairs is asked which storey
-    meets the street (street_door_above). Told once, for a building of any type."""
+    meets the street (street_door_above); for upper floors handed in alone it names the storey the
+    file lacks. Told once, for a building of any type."""
     from acs_storey_names import floor_name,said_name
     from acs_geometry_contract import role_words
     name=lambda room:'«'+said_name(room)[:60]+'»'
@@ -1340,8 +1440,16 @@ def no_entrance(template,index,rooms,building=None):
         else:
             why+='هو مغلق من الخارج بلا بوابة.'
             fix='افتح بوابة في جداره '+gate+add
-    above=street_door_above(building) if building is not None else None
-    if above:
+    # Upper floors handed in alone: nobody is asked to open a door to the street upstairs.
+    alone=building is not None and street_storey(building) is None
+    ground='ضف مخطط الدور الأرضي بباب مدخله ودرجه'
+    above=street_door_above(building) if building is not None and not alone else None
+    if alone and over_another(street_level([l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']) or {}):
+        why='أدنى دور في المخطط هو '+storey+'، والدور الأرضي غير موجود فيه، فلا يُعرف من أين يُدخل إلى المبنى ويُخرج منه.'
+        fix='أ'+ground
+    elif alone:
+        fix+=' قبل الاعتماد. وإن كان '+storey+' دورًا علويًا، فأ'+ground
+    elif above:
         up=floor_name(above[0],building);low=storey if above[0]==index+1 else 'ما تحت '+up
         why='لا يُدخل إلى '+storey+' من الخارج، وفي '+up+' باب يفتح إلى الخارج في جدار '+name(above[1])+' '+EDGE_AR[above[2]] \
             +'. أي الدورين على مستوى الشارع؟ إن كان '+up+' فاكتب في تعديل مكتوب: «'+low+' تحت مستوى الشارع، والمدخل من '+up \
@@ -1536,7 +1644,9 @@ def issues(building,doors=True,dwelling=None,every=False):
         at_ground=any(l['index']==ground and l['template']==template for l in occupied_levels)
         common=({r['id'] for r in rooms} if single else {r['id'] for r in rooms if not r.get('unit_id')}) \
             -{r['id'] for r in rooms if court(r) or shaft(r) or (not at_ground and no_floor(r))}
-        declared={r['id'] for r in rooms if r['id'] in common and (r.get('role') in {'entrance','lobby'} if at_ground else stair_room(r))}
+        # A women's entrance is one more way into a home that has its own: it never stands for that one.
+        declared={r['id'] for r in rooms if r['id'] in common and (
+            r.get('role') in ENTRANCE_ROLES-{'women_entrance'} if at_ground else stair_room(r))}
         roots=declared
         if doors and not declared and all(l['index']<ground for l in occupied_levels if l['template']==template):
             roots=ways_in(rooms)        # a car basement without a stair is entered by its ramp
@@ -1568,11 +1678,12 @@ def issues(building,doors=True,dwelling=None,every=False):
                 roots=declared
         access=reachable(roots,common,graph)
         street=street_entered(by_id,common,graph,rooms,single) if doors and at_ground else set()
+        walked=_walked_into(rooms) if doors and at_ground else ()
         def outside(rid):
-            # Reached from the yard: a porch open to it, a small service room (pool
-            # bathroom, pump room) whose door opens to it, or a street_room. An outdoor
-            # space nobody can enter is advice (shut_out).
-            return at_ground and (rid in street or open_air(by_id[rid],rooms) or doors and (
+            # Reached from the yard: a porch open to it, parking under the building with a side
+            # open to it, a small service room (pool bathroom, pump room) whose door opens to it,
+            # or a street_room. An outdoor space nobody can enter is advice (shut_out).
+            return at_ground and (rid in street or id(by_id[rid]) in walked or open_air(by_id[rid],rooms) or doors and (
                 outdoor_role(by_id[rid]) or yard_service(by_id[rid],rooms)))
         if single:
             for rid in sorted(common-access):
@@ -1582,9 +1693,10 @@ def issues(building,doors=True,dwelling=None,every=False):
             # A bathroom is entered, never walked through (N3, _not_a_passage).
             _not_a_passage(by_id,graph,roots,common,doors,outside,issue,'المدخل' if at_ground else 'الدرج')
             continue
-        for rid in sorted(common-access):
-            if outside(rid):continue
-            issue(rid,'اربط المدخل والممر المشترك والدرج والمصعد بمسار متصل'+(' وأبواب متقابلة متطابقة.' if doors else ' وحواف متلامسة.'))
+        cut=[rid for rid in sorted(common-access) if not outside(rid)]
+        ways=_missing_ways(cut,by_id,common,graph,rooms,access,street,at_ground) if cut and doors else {}
+        for rid in cut:
+            issue(rid,ways.get(rid,'اربط المدخل والممر المشترك والدرج والمصعد بمسار متصل وحواف متلامسة.'))
         # A lift shaft is entered, never walked through: what the common walk reaches
         # only through one is not reached on foot (launch QA round 2, A-104: lobby,
         # then the lift, then the stair behind it). Said once, at the first room

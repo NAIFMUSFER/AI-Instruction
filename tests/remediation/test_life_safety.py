@@ -36,7 +36,7 @@ class Exits(unittest.TestCase):
         """apt4 (pilot): four storeys of flats served by one stair."""
         found = L.check(building("residential", 4, FLATS + [STAIR]))
         self.assertEqual([(f["code"], f["level"]) for f in found], [("EXIT_COUNT", "L3")])
-        self.assertIn("مخرجين", found[0]["ar"])
+        self.assertIn("درجين منفصلين", found[0]["ar"])
         self.assertEqual(L.check(building("residential", 3, FLATS + [STAIR])), [], "three storeys may have one stair")
 
     def test_two_stairs_must_be_a_third_of_the_diagonal_apart(self):

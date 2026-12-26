@@ -43,10 +43,13 @@ os.environ.setdefault("ACS_ENV", "test")
 import acs_agent_designer as AD  # noqa: E402
 import acs_designer_workspace as DW  # noqa: E402
 import acs_floor_program as F  # noqa: E402
+import acs_geometry_contract as GC  # noqa: E402
 import acs_life_safety as LS  # noqa: E402
 import acs_plan_sources as SRC  # noqa: E402
 import acs_plot_rules as P  # noqa: E402
+import acs_residential_access as A  # noqa: E402
 import acs_type_review as TR  # noqa: E402
+import acs_typology_common as T  # noqa: E402
 import acs_understand as U  # noqa: E402
 import acs_workspace_service as S  # noqa: E402
 import warehouse_planning as WP  # noqa: E402
@@ -58,6 +61,7 @@ from acs_plan_store import SQLitePlanStore  # noqa: E402
 from acs_plan_store_port import SQLitePlanStoreAdapter  # noqa: E402
 from acs_residential_manifest import manifest  # noqa: E402
 from test_chat_edit_launch import provider  # noqa: E402
+import review_plans as RP  # noqa: E402
 from test_trial_type_gate import ACTOR, JOB, PROJECT, SOURCE, Runner, generate, picture, source_row  # noqa: E402
 
 CORPUS = HERE / "fixtures" / "study_182" / "models.json"
@@ -371,6 +375,282 @@ class OnlyTheExitRulesHoldThesePlans(Gate):
         villa["floors"]["typ"]["rooms"][-1]["unit_id"] = "apartment_2"
         self.assertIn("EXIT_COUNT", [f["code"] for f in LS.check(villa)], "two flats on a storey: a building of flats")
         print("PASS: one villa keeps one stair; a building of flats needs two from the fourth storey")
+
+
+def shop_hall(*doors, size=(14, 12), front=None, walls="none", gate=None, kind="retail", role="shop"):
+    """One hall and a WC behind it; ``front``: an open space of that role before its north doors."""
+    hall = RP.room("hall", role, [4, 5, *size], *doors, RP.door("S", 1.5), name="المعرض", windows=[RP.window("N", 7, 2)])
+    rooms = [hall, RP.room("wc", "toilet", [4, 5 + size[1], 3, 2], RP.door("N", 1.5), name="دورة مياه")]
+    if front:
+        rooms.append(RP.room("front", front, [4, 2, size[0], 3], *([gate] if gate else []), name="أمام المعرض", walls=walls))
+    return RP.building([(0, "ground", rooms)], kind=kind, site=(30, 30))
+
+
+def exits_told(model, code, key="issues"):
+    return [n["message"] for n in RP.review(model)[key] if n["code"] == code]
+
+
+class WhereTheExitRulesMeet(unittest.TestCase):
+    """26 Dec 2026: the exits were counted by three readers of a door and two of a storey."""
+    NORTH = RP.door("N", 3), RP.door("N", 11)
+
+    def test_a_door_onto_an_open_space_people_leave_by_is_a_door_outside(self):
+        for front in ("porch", "terrace", "arcade", "canopy", "sidewalk", "plaza", "yard", "garden", "parking", "forecourt"):
+            with self.subTest(front=front):
+                self.assertTrue(RP.review(shop_hall(*self.NORTH, front=front))["can_approve"])
+        gate = RP.door("N", 7, 1.4)
+        for front in ("courtyard", "sahn"):
+            for way_out, told in ((gate, False), (None, True)):       # a court with no gate leads nobody out
+                with self.subTest(front=front, gate=bool(way_out)):
+                    model = shop_hall(*self.NORTH, front=front, walls="full", gate=way_out)
+                    self.assertEqual(bool(exits_told(model, "ROOM_EXITS")), told)
+
+    def test_doors_for_cars_and_hatches_are_no_exits(self):
+        roller = lambda offset: RP.door("N", offset, 4, kind="roller")
+        for doors, blocked in ((self.NORTH, False), ((roller(3), roller(11)), True),
+                               ((RP.door("N", 3), RP.door("N", 11, .4)), True),
+                               ((RP.door("N", 3, 3), RP.door("N", 11, 3)), False)):    # an open shop front is walked through
+            with self.subTest(doors=doors):
+                told = exits_told(shop_hall(*doors), "ROOM_EXITS")
+                self.assertEqual(bool(told), blocked)
+                self.assertTrue(all("لا يُحسب باب السيارات ولا فتحة أضيق من نصف متر" in m for m in told), told)
+        # In Arabic as in English and in any of the four places a door is named; a door as wide as a person's is
+        # his whatever stands beside it, and a hall may be called after the cars it shows.
+        both = lambda width, **said: shop_hall(RP.door("N", 3, width, **said), RP.door("N", 11, width, **said))
+        for width, said, blocked in (
+                (4, {"label": "roller shutter"}, True), (4, {"type": "Garage door"}, True), (4, {"name": "باب كراج"}, True),
+                (4, {"name": "الشتر الكهربائي"}, True), (4, {"name": "بوابة سيارات"}, True), (4, {"name": "مدخل السيارات"}, True),
+                (4, {"name": "باب دخول الشاحنات"}, True), (4, {"name": "باب التحميل"}, True), (2.6, {"name": "Garage door"}, True),
+                (1, {"name": "Personnel door beside loading dock"}, False), (1, {"name": "Staff door next to garage"}, False),
+                (1, {"kind": "personnel", "name": "loading bay personnel door"}, False), (1.2, {"name": "باب يؤدي إلى الكراج"}, False),
+                (2.4, {"kind": "exit", "name": "مخرج الأفراد بجانب باب التحميل"}, False),
+                (3, {"name": "باب معرض السيارات"}, False), (3, {"name": "المدخل المشترك"}, False), (3, {"name": "باب سحاب زجاجي"}, False)):
+            with self.subTest(width=width, said=said):
+                self.assertEqual(bool(exits_told(both(width, **said), "ROOM_EXITS")), blocked)
+                self.assertEqual(any(A.vehicle_door(dict(said, width=width), k) for k in (False, True)), blocked or width >= A.VEHICLE_DOOR_MIN_W)
+        self.assertIs(A.VEHICLE_DOOR_WORDS, GC.VEHICLE_DOOR_WORDS, "one list, beside the words of a door's leaf")
+        rooms = shop_hall(roller(3), RP.door("N", 11))["floors"]["ground"]["rooms"]
+        self.assertEqual([d["offset"] for _, d in WP.personnel_exits_of(rooms)], [11], "the warehouse counts by the same rule")
+
+    def test_a_door_in_a_cut_corner_or_a_bay_is_a_way_out(self):
+        """The independent check of 26 Dec 2026: a corner shop entered by the door of its cut corner was
+        told it has no door outside, though the same review lets its customers in by it."""
+        def shop(*doors, size=(7, 6), bay=False, **said):
+            leaf = dict({"id": "d", "offset": 1.1, "width": 1.0, "height": 2.1}, **said)
+            model = shop_hall(*doors, size=size, role="shop")
+            hall = model["floors"]["ground"]["rooms"][0]
+            hall["windows"] = [RP.window("W", 3, 2)]
+            if bay:
+                hall["bays"] = [{"id": "b", "edge": "N", "kind": "polygon3", "offset": size[0] / 2, "width": 3, "depth": 1,
+                                  "doors": [dict(leaf, facet=1, offset=.8)]}]
+            else:
+                hall["chamfers"] = [{"id": "c", "corner": "NE", "size": 1.6, "doors": [leaf]}]
+            return model
+        rooms = lambda model: model["floors"]["ground"]["rooms"]
+        for case in ({}, {"bay": True}):
+            with self.subTest(case=case):
+                (room, door), = A.exit_doors(rooms(shop(**case)))
+                self.assertEqual((room["id"], door["width"]), ("hall", 1.0))
+                self.assertEqual(exits_told(shop(**case), "EGRESS_EXITS_SHORT"), [])
+                self.assertEqual(len(WP.personnel_exits_of(rooms(shop(**case)))), 1)
+                self.assertIsNotNone(WP.exit_travel(rooms(shop(**case))))
+        x, z = T.exits(rooms(shop()), True)[0][1]           # where it stands, in the middle of the cut
+        self.assertTrue(abs(x - 10.2) < .1 and abs(z - 5.8) < .1, (x, z))
+        for said, bay in (({"width": .4}, False), ({"width": 2.2, "name": "باب كراج"}, False), ({"kind": "roller"}, True)):
+            with self.subTest(said=said):
+                self.assertEqual(A.exit_doors(rooms(shop(bay=bay, **said))), [], "the same rules as a door of a wall")
+        big = lambda *doors: shop(*doors, size=(20, 15))
+        for doors, codes in (((RP.door("W", 12),), []), ((RP.door("N", 17),), ["EGRESS_EXITS_SHORT"]), ((), ["EGRESS_EXITS_SHORT", "ROOM_EXITS"])):
+            with self.subTest(doors=doors):
+                self.assertEqual(sorted(set(RP.codes(RP.review(big(*doors)))) & {"EGRESS_EXITS_SHORT", "ROOM_EXITS"}), codes)
+        cut = shop()
+        rooms(cut)[0]["chamfers"][0]["residual"] = "solid"
+        self.assertEqual(A.exit_doors(rooms(cut)), [], "a cut whose corner is built up opens on nothing")
+
+    def test_a_hall_with_two_far_doors_has_two_exits(self):
+        for offsets, blocked in (((3, 15), False), ((3, 6), True)):
+            with self.subTest(offsets=offsets):
+                hall = shop_hall(*(RP.door("N", at) for at in offsets), size=(20, 15), role="showroom")
+                self.assertEqual("EGRESS_EXITS_SHORT" in RP.codes(RP.review(hall)), blocked)
+
+    def test_the_storeys_are_counted_from_the_street(self):
+        for kind, role in (("school", "classroom"), ("clinic", "waiting"), ("office", "open_office"), ("retail", "shop")):
+            one = shop_hall(RP.door("N", 2), size=(8, 8), kind=kind, role=role)
+            one["levels"][0].update(index=1, id="L1", elevation=0)
+            with self.subTest(kind=kind, storey="the only one, numbered 1"):
+                self.assertTrue(RP.review(one)["can_approve"])
+                one["floors"]["ground"]["rooms"].pop()               # its toilet: a street storey may share the next one's
+                self.assertNotIn("OFFICE_STOREY_WITHOUT_TOILETS", RP.codes(RP.review(one), "advisories") if kind == "office" else [])
+            floor = RP.building([(1, "first", [
+                RP.room("hall", role, [0, 0, 8, 8], RP.door("S", 2), name="القاعة", windows=[RP.window("N", 4, 2)]),
+                RP.room("way", "corridor", [0, 8, 8, 2], RP.door("S", 1.5), name="الممر", windows=[RP.window("W", 1)]),
+                RP.room("stair", "stairs", [0, 10, 3, 6], name="الدرج", core_id="s1")])], kind=kind)
+            with self.subTest(kind=kind, storey="an upper floor handed in alone"):
+                told = exits_told(floor, "EGRESS_EXITS_SHORT")
+                self.assertFalse(any("المرصودة 0" in m for m in told), told)     # its stair is drawn
+                self.assertEqual([s[0] for s in LS._storeys(floor)], [1])
+        plan = json.loads((HERE / "fixtures/plan_reads/d_upper_floor.json").read_text(encoding="utf-8"))["read"]
+        self.assertEqual([s[0] for s in LS._storeys(plan)], [1])
+
+    def one_floor(self, kind, role, *more, out=(), stairs=2, **level):
+        """One storey numbered 1: a hall, its corridor, a toilet and one or two stairs; ``more`` rooms
+        stand outside it and ``out`` are the hall's own doors to them."""
+        hall = RP.room("hall", role, [0, 0, 12, 10], RP.door("S", 2), RP.door("S", 10), *out, name="القاعة", windows=[RP.window("W", 4, 2)])
+        way = RP.room("way", "corridor", [0, 10, 12, 2], *(RP.door("N", at) for at in (2, 10)), RP.door("S", 1.5), RP.door("S", 4.5),
+                      *([RP.door("S", 10.5)] if stairs > 1 else []), name="الممر", windows=[RP.window("W", 1)])
+        core = [RP.room("st%d" % n, "stairs", [9 * n, 12, 3, 6], RP.door("N", 1.5), name="الدرج %d" % (n + 1), core_id="s%d" % n)
+                for n in range(stairs)]
+        model = RP.building([(1, "plan", [hall, way, *core, RP.room("wc", "toilet", [3, 12, 3, 3], RP.door("N", 1.5), name="دورة مياه"), *more])],
+                            kind=kind, site=(30, 30))
+        for key, value in dict({"name": "الدور الأول", "elevation": 3.2}, **level).items():
+            if value is None:
+                model["levels"][0].pop(key)
+            else:
+                model["levels"][0][key] = value
+        return model
+
+    def test_a_balcony_upstairs_is_no_way_in_from_the_street(self):
+        """The independent check of 26 Dec 2026: a balcony's door made an upper floor handed in alone the
+        storey people leave by: a shop floor of 31 people with one stair was approvable, and a school floor
+        with two stairs was told to open a door to the street."""
+        balcony = lambda role="balcony", walls=None: RP.room(
+            "out", role, [12, 2, 3, 6], RP.door("W", 3), name="شرفة", walls=walls or ["N", "E", "S"])
+        counted = lambda model: [s[0] for s in LS._storeys(model)]
+        said = ({}, {"elevation": None}, {"name": None}, {"name": None, "elevation": None, "id": None})
+        for space in (balcony(), balcony("terrace", "none"), balcony("balcony", "full"), balcony("deck", "none"), balcony("roof_garden", "none")):
+            for level in said:
+                with self.subTest(space=space["role"], walls=space["walls"], level=level):
+                    self.assertEqual(counted(self.one_floor("office", "open_office", copy.deepcopy(space), out=[RP.door("E", 5)], **level)), [1])
+        for kind, role, one_stair in (("retail", "shop", True), ("school", "classroom", True), ("hotel", "restaurant", True), ("office", "open_office", False)):
+            for stairs in (1, 2):
+                with self.subTest(kind=kind, stairs=stairs):
+                    told = exits_told(self.one_floor(kind, role, balcony(), out=[RP.door("E", 5)], stairs=stairs), "EGRESS_EXITS_SHORT")
+                    self.assertEqual(bool(told), one_stair and stairs == 1, told)
+                    self.assertFalse(any("بابًا خارجيًا" in m for m in told), "nobody opens a door to the street upstairs")
+        plan = json.loads((HERE / "fixtures/plan_reads/d_upper_floor.json").read_text(encoding="utf-8"))["read"]
+        rooms = plan["floors"]["first"]["rooms"]
+        rooms[2]["doors"] = [RP.door("E", 3)]
+        rooms.append(RP.room("out", "balcony", [16.5, 12, 1.5, 7], RP.door("W", 3), name="شرفة", walls=["N", "E", "S"]))
+        self.assertEqual(counted(plan), [1])
+
+    def test_a_storey_s_own_name_and_height_say_where_it_stands(self):
+        straight = RP.door("E", 5)              # a door onto the open air: the street's or, upstairs, a fall
+        counted = lambda model: LS._storeys(model)[0][0]
+        for level, at in (({"name": None, "elevation": None, "id": None}, 0), ({"name": "الدور الأرضي", "elevation": None}, 0),
+                          ({"name": "Ground floor", "elevation": 3.2}, 0), ({"name": "الدور الأول", "elevation": 0}, 0),
+                          ({"name": None, "elevation": .6}, 0), ({}, 1), ({"name": None}, 1), ({"elevation": None}, 0),
+                          ({"name": "الطابق العلوي", "elevation": None}, 1), ({"name": "First floor", "elevation": None}, 0),
+                          ({"name": "الدور الثاني", "elevation": None}, 1),
+                          ({"name": None, "elevation": None, "id": None, "index": 2}, 2)):
+            with self.subTest(level=level):
+                self.assertEqual(counted(self.one_floor("office", "open_office", out=[straight], **level)), at)
+        for front, at in (("porch", 0), ("yard", 0), ("balcony", 1)):
+            for name in (None, "الدور الأول"):
+                with self.subTest(front=front, name=name):
+                    out = RP.room("out", front, [12, 0, 3, 10], RP.door("W", 5), name="أمام القاعة", walls="none")
+                    self.assertEqual(counted(self.one_floor("retail", "shop", out, out=[straight], name=name, elevation=None, id=None)), at)
+        only = shop_hall(RP.door("N", 3), size=(7, 6))        # a shop of one storey a file calls «الدور الأول», with no height
+        only["levels"][0].update(index=1, name="الدور الأول")
+        only["levels"][0].pop("elevation", None)
+        self.assertEqual((A.street_storey(only), exits_told(only, "EGRESS_EXITS_SHORT")), (1, []))
+
+    def test_a_building_numbered_from_one_is_counted_from_its_ground_floor(self):
+        model = corridor_building("office", 2)
+        for n, level in enumerate(model["levels"]):
+            level.update(index=n + 1, id="L%d" % (n + 1), name=("الدور الأرضي", "الدور الأول")[n])
+        self.assertEqual([s[0] for s in LS._storeys(model)], [0, 1], "it has no door to the street yet")
+        for room in model["floors"]["typ"]["rooms"]:
+            if room["role"] == "stairs":
+                room["role"] = "storage"
+        note, = [f["ar"] for f in LS.check(model) if f["code"] == "EXIT_COUNT"]
+        self.assertTrue(note.startswith("الدور الأول "), note)
+
+    def test_an_upper_floor_alone_is_told_the_ground_floor_is_missing(self):
+        for level in ({}, {"name": None}):
+            model = self.one_floor("office", "open_office", **level)
+            report = RP.review(model)
+            note, = [n for n in report["issues"] if n["code"] == "NO_EXTERIOR_DOOR"]
+            with self.subTest(level=level):
+                self.assertFalse(report["can_approve"])
+                for words in ("الدور الأول", "الدور الأرضي غير موجود", "أضف مخطط الدور الأرضي"):
+                    self.assertIn(words, note["message"])
+                self.assertNotIn("أضف باب المدخل", note["message"])
+                self.assertEqual(note["room_ref"][0], "plan")
+        # A storey that says nothing of where it stands is asked both ways.
+        note, = exits_told(self.one_floor("office", "open_office", name=None, elevation=None, id=None), "NO_EXTERIOR_DOOR")
+        for words in ("أضف باب المدخل في جدار", "وإن كان الدور الأول دورًا علويًا، فأضف مخطط الدور الأرضي"):
+            self.assertIn(words, note)
+
+    def basement(self, kind, role, size=(10, 5), stairs=True, index=-1):
+        ground = [RP.room("lobby", "lobby", [5, 0, 4, 5], RP.door("N", 2, 1.4), RP.door("W", 2.5), RP.door("S", 1.5), name="البهو"),
+                  RP.room("main", role, [0, 0, 5, 10], RP.door("E", 2.5), name="القاعة", windows=[RP.window("W", 4)]),
+                  RP.room("stair_g", "stairs", [5, 5, 3, 6], RP.door("N", 1.5), name="الدرج", core_id="s1")]
+        below = [RP.room("store", "storage" if size == (10, 5) else role, [0, 0, *size], RP.door("S", 6.5), name="غرفة القبو")]
+        if stairs:
+            below.append(RP.room("stair_b", "stairs", [5, size[1], 3, 6], RP.door("N", 1.5), name="الدرج", core_id="s1"))
+        model = RP.with_basement(RP.building([(0, "ground", ground)], kind=kind, site=(40, 40)), *below)
+        if index == -2:
+            model["floors"]["deep"] = copy.deepcopy(model["floors"]["basement"])
+            model["levels"].insert(0, {"id": "B2", "index": -2, "template": "deep", "elevation": -6.4, "height": 3.2, "name": "القبو الثاني"})
+        return model
+
+    def test_a_basement_of_few_people_may_keep_one_stair_and_is_told_so(self):
+        for kind, role in (("office", "open_office"), ("retail", "shop"), ("school", "classroom")):
+            with self.subTest(kind=kind):
+                self.assertEqual(exits_told(self.basement(kind, role), "EGRESS_EXITS_SHORT"), [])
+                note, = exits_told(self.basement(kind, role), "EGRESS_EXITS_SHORT", "advisories")
+                for words in ("القبو، الإشغال التقديري 3 أشخاص", "نفترض", "49 شخصًا", "حتى يؤكد مهندس مرخّص"):
+                    self.assertIn(words, note)
+                self.assertTrue(exits_told(self.basement(kind, role, stairs=False), "EGRESS_EXITS_SHORT"), "a way up is needed")
+                self.assertTrue(exits_told(self.basement(kind, role, size=(24, 24)), "EGRESS_EXITS_SHORT"), "many people")
+                deep, = exits_told(self.basement(kind, role, index=-2), "EGRESS_EXITS_SHORT")
+                self.assertTrue(deep.startswith("القبو الثاني"), deep)
+
+    def test_a_stair_that_stops_above_the_street_is_named(self):
+        model = corridor_building("office", 3)
+        model["floors"]["ground"] = {"rooms": corridor_floor()}
+        model["levels"][0]["template"] = "ground"
+        told = lambda: [f["ar"] for f in LS.check(model) if f["code"] == "EXIT_STAIR_STOPS"]
+        self.assertEqual(told(), [])
+        stair = next(r for r in model["floors"]["ground"]["rooms"] if r["id"] == "stair_2")
+        stair.update(role="storage")
+        note, = told()
+        self.assertIn("الدرج «stair_2» يبدأ من الدور الأول ولا ينزل إلى الدور الأرضي", note)
+        self.assertNotIn("EXIT_STAIR_STOPS", [f["code"] for f in TR.review(model)["blocking"]])
+        self.assertIn("EXIT_STAIR_STOPS", [f["code"] for f in TR.review(model)["advisory"]])
+        stair.update(role="stairs", rect=[20.1, 10, 3, 6], core_id="other")        # drawn a little off: the same stair
+        self.assertEqual(told(), [])
+
+    def test_a_note_names_its_storeys_and_what_to_do(self):
+        tall = five_storey_flats()
+        for code, model, words in (
+                ("EXIT_COUNT", tall, ("الدور الثالث والدور الرابع", "درج واحد", "أضف درجًا ثانيًا")),
+                ("EXIT_COUNT", self.no_way_up(), ("الدور الأول بلا درج", "أضف درجًا ينزل إلى الدور الأرضي")),
+                ("ROOM_EXITS", shop_hall(RP.door("N", 3)), ("«المعرض» في الدور الأرضي", "أضف بابًا ثانيًا"))):
+            with self.subTest(code=code):
+                note, = [m for m in (n["message"] for n in TR.review(model)["blocking"] if n["code"] == code)]
+                for word in words:
+                    self.assertIn(word, note)
+
+    def no_way_up(self):
+        model = RP.house()
+        model["floors"]["upper"]["rooms"] = [r for r in model["floors"]["upper"]["rooms"] if r["role"] != "stairs"]
+        return model
+
+    def test_a_hall_is_not_given_a_second_head_count(self):
+        report = RP.review(shop_hall(RP.door("N", 3), size=(20, 15), role="showroom"))
+        counted = {n["code"]: re.findall(r"\d+(?= شخص)", n["message"]) for n in report["issues"]}
+        self.assertEqual(counted, {"EGRESS_EXITS_SHORT": ["55"], "ROOM_EXITS": ["49"]})
+
+
+    def test_a_storey_just_over_the_limit_is_not_told_the_limit(self):
+        """The independent check of 26 Dec 2026: 457 to 463 m² were told «49 people, and more than 49 need two stairs»."""
+        for depth, count in ((22.7, []), (22.85, ["50"]), (23.1, ["50"]), (23.3, ["51"]), (28, ["61"])):
+            with self.subTest(area=20 * depth):
+                rooms = [RP.room("hall", "office", [0, 0, 20, depth], name="مكتب"), RP.room("st", "stairs", [20, 0, 3, 6], name="الدرج", core_id="s")]
+                model = RP.building([(0, "g", copy.deepcopy(rooms)), (1, "f", rooms)], kind="office", site=(40, 40))
+                notes = [f["ar"] for f in LS.check(model) if f["code"] == "EXIT_COUNT"]
+                self.assertEqual([re.search(r"(\d+) شخصًا \(", n).group(1) for n in notes], count)
 
 
 class Warehouses(unittest.TestCase):

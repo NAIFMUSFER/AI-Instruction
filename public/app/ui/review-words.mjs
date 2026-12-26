@@ -35,7 +35,7 @@ export const TYPE_ISSUE_NAMES={
   GUEST_PATH_THROUGH_BEDROOM:'طريق الضيوف يمر بغرفة نوم',
   MAJLIS_DINING_ACCESS:'لا يوجد مسار ضيوف مستقل بين المجلس وصالة الطعام',BEDROOM_IN_GUEST_ZONE:'غرفة نوم في جناح الضيوف',BEDROOM_WALL_MAJLIS:'غرفة نوم تلاصق المجلس',EGRESS_CORRIDOR_NARROW:'ممر أضيق من حاجة شاغلي الدور',
   EGRESS_EXITS_TOO_CLOSE:'مخرجان متقاربان',EGRESS_STAIR_NARROW:'بيت درج أضيق من حاجة الهروب',EGRESS_TRAVEL_TOO_LONG:'مسافة الهروب إلى المخرج طويلة',
-  EGRESS_DEAD_END:'ممر مسدود الطرف',EXIT_SEPARATION:'درجا الهروب متقاربان',GUEST_PATH_THROUGH_FAMILY:'طريق الضيوف يمر بفراغات العائلة',GUEST_WC_FAR:'دورة مياه الضيوف بعيدة عن المجلس',
+  EGRESS_DEAD_END:'ممر مسدود الطرف',EXIT_SEPARATION:'درجا الهروب متقاربان',EXIT_STAIR_STOPS:'درج لا ينزل إلى باب الخروج',GUEST_PATH_THROUGH_FAMILY:'طريق الضيوف يمر بفراغات العائلة',GUEST_WC_FAR:'دورة مياه الضيوف بعيدة عن المجلس',
   HC_ADJACENCY_MISSING:'غرفة طبية لا تجاور الغرفة التي تخدمها',HC_BED_CORRIDOR_NARROW:'ممر نقل الأسرّة ضيق',HC_BED_LIFT_MISSING:'لا مصعد للأسرّة',
   HC_BED_LIFT_SMALL:'مصعد الأسرّة صغير',HC_COMPARTMENT_COUNT:'دور رعاية بمنطقة حريق واحدة',HC_COMPARTMENT_NO_EXIT:'منطقة حريق بلا مخرج',
   HC_COMPARTMENT_TOO_LARGE:'منطقة حريق أكبر من الحد',HC_COMPARTMENT_TRAVEL:'غرفة رعاية بعيدة عن حد منطقة الحريق',HC_COMPARTMENT_UNASSIGNED:'غرفة لم تُنسب إلى منطقة حريق',

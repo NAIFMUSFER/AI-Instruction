@@ -200,16 +200,14 @@ class P1OneSidedDoors(unittest.TestCase):
             {("level_0_corridor_1", "N"), ("level_0_bedroom_2", "W")})
         self.assertEqual(A.mirror_shared_doors(building), 0, "never twice")
 
-    def test_the_sandbox_copy_reads_a_leafless_opening_as_the_compiler_does(self):
+    def test_the_review_reads_a_leafless_opening_as_the_compiler_does(self):
+        """One reading in one place: the review's module kept a copy of it until 26 Dec 2026."""
         import acs_geometry_contract as G
-        self.assertEqual((A.OPEN_PASSAGE_MIN_WIDTH_M, A.OPEN_PASSAGE_WORDS.pattern, A.DOOR_KIND_WORDS.pattern),
-                         (G.OPEN_PASSAGE_MIN_WIDTH_M, G.OPEN_PASSAGE_WORDS.pattern, G.DOOR_KIND_WORDS.pattern))
+        self.assertIs(A.open_passage, G.open_passage)
         cases = [{"kind": "opening", "width": 1.0}, {"width": 2.55}, {"width": 2.55, "kind": "sliding"},
                  {"width": 3.0, "material": "glass"}, {"leaf": False, "width": 0.9}, {"name": "فتحة"},
                  {"width": 0.9}, None, {"width": True}, {"width": 2.5, "type": "Garage door"}]
-        for industrial in (False, True):
-            self.assertEqual([A._leafless(c, industrial) for c in cases],
-                             [G.open_passage(c, industrial) for c in cases])
+        self.assertEqual([G.open_passage(c) for c in cases], [True, True, False, False, True, True, False, False, False, False])
 
     def test_the_3d_of_the_imported_plan_keeps_one_leaf_per_door(self):
         import acs_compiler as C

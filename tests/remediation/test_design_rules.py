@@ -350,12 +350,21 @@ class TheDesignerIsTold(unittest.TestCase):
             with self.subTest(pack=name):
                 self.assertIn("%d on the ground floor" % limits["single_exit"][0], text)
                 self.assertEqual("on the first floor" in text, bool(limits["single_exit"][1]))
+                self.assertIn("one stair for up to %d people, an assumption" % limits["single_exit"][0], text)
                 sprinkled, dry = (float(v) for v in re.search(r"at most ([\d.]+) m, ([\d.]+) without", text).groups())
                 self.assertTrue(0 <= limits["travel_m"][1] - sprinkled < 0.11 and 0 <= limits["travel_m"][0] - dry < 0.11)
                 for load in (1, 49, 50, 99, 100, 700):
                     told = [float(w) for w, least in re.findall(r"([\d.]+) m(?: from (\d+) people)?",
                             text.split("Corridors are clear ", 1)[1].split("\n")[0]) if load >= int(least or 1)][-1]
                     self.assertTrue(0 <= told - limits["corridor_m"](load) < 0.011, (load, told))
+
+    def test_a_public_building_is_told_the_basement_and_the_stair_that_is_no_exit(self):
+        """26 Dec 2026: the review holds a small basement with one stair as an assumption; the designer said two."""
+        for brief in ("مطعم 20 × 15 م من دورين مع قبو", "قاعة مناسبات من دورين"):
+            text = R.text(brief)
+            for said in ("The first basement may keep one stair for up to 49 people, an assumption",
+                         "one that stops above it is no exit", "A door for cars or an opening under 0.5 m is no exit"):
+                self.assertIn(said, text)
 
     def test_every_room_people_are_counted_in_is_told_with_its_count(self):
         for name in PACKS:

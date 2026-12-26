@@ -115,20 +115,29 @@ class ARefusalIsNamed(unittest.TestCase):
             self.assertFalse(report['can_approve'])
             self.assertIn('[ground/kitchen] %s: نافذة الجدار الشرقي.' % word, self.named(report))
 
-    def test_the_example_writes_what_this_room_lacks(self):
-        """The independent checker, 26 December 2026: windows with no height were told «مثل «ارتفاع الباب 2.1 م»»."""
-        for kind, key, example in (('doors', 'height', 'ارتفاع باب الجدار الغربي 2.1 م'), ('windows', 'height', 'ارتفاع نافذة الجدار الشرقي 1.4 م'),
-                                   ('doors', 'width', 'عرض باب الجدار الغربي 1 م'), ('windows', 'width', 'عرض نافذة الجدار الشرقي 1.5 م'),
-                                   ('windows', 'offset', 'ضع نافذة الجدار الشرقي في منتصفه'), ('doors', 'offset', 'ضع باب الجدار الغربي في منتصفه')):
-            model = house()
-            opening = rooms(model, 'ground')['kitchen'][kind][0]
-            del opening[key]
-            told = [i['message'] for i in review(model)['issues'] if i['code'] == 'OPENING_INCOMPLETE']
-            self.assertEqual(len(told), 1, told)
-            self.assertIn('اكتب الناقص في تعديل مكتوب، مثل «%s».' % example, told[0])
-        model = house()
-        rooms(model, 'ground')['kitchen']['windows'][0]['sill'] = 'منخفض'
-        self.assertIn('مثل «اجعل حافة نافذة الجدار الشرقي السفلية على ارتفاع 0.9 م»', messages(review(model))[0])
+    def test_the_example_names_what_is_missing(self):
+        """26 Dec 2026: every note ended «مثل «ارتفاع الباب 2.1 م»», whatever the opening lacked."""
+        for kind, key, words in (
+                ('windows', 'width', '«عرض نافذة الجدار الشرقي في المطبخ 1.2 م»'),
+                ('windows', 'height', '«ارتفاع نافذة الجدار الشرقي في المطبخ 1.4 م»'),
+                ('windows', 'offset', '«منتصف نافذة الجدار الشرقي في المطبخ على بعد 2 م من طرفه الشمالي»'),
+                ('doors', 'height', '«ارتفاع باب الجدار الغربي في المطبخ 2.1 م» كما كُتب لهذا الباب في «المدخل»'),
+                ('doors', 'width', '«عرض باب الجدار الغربي في المطبخ 1.1 م» كما كُتب لهذا الباب في «المدخل»'),
+                ('doors', 'offset', '«منتصف باب الجدار الغربي في المطبخ على بعد 2 م من طرفه الشمالي» كما كُتب')):
+            with self.subTest(kind=kind, key=key):
+                model = house()
+                rooms(model, 'ground')['hall']['doors'][2]['width'] = 1.1
+                rooms(model, 'ground')['kitchen'][kind][0].pop(key)
+                note, = [m for m in messages(review(model)) if 'اكتب الناقص' in m]
+                self.assertIn('مثل ' + words, note)
+        model = house()                                  # a window sill that is no size; a door whose neighbour is silent
+        own = rooms(model, 'ground')
+        own['kitchen']['windows'][0]['sill'] = None
+        own['kitchen']['doors'][0].pop('width')
+        own['hall']['doors'][2].pop('width')
+        text = ' '.join(messages(review(model)))
+        self.assertIn('«أسفل نافذة الجدار الشرقي في المطبخ على ارتفاع 0.9 م عن الأرض»', text)
+        self.assertIn('«عرض باب الجدار الغربي في المطبخ 0.9 م»', text)
 
     def test_a_size_that_is_no_number_is_a_missing_size(self):
         """«0.9» as text or a yes passed the review and was then refused by the drawings."""

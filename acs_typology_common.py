@@ -24,6 +24,9 @@ from collections import defaultdict
 
 import acs_geometry_contract as GC
 from acs_geometry_contract import OUTSIDE_FACE_ROLES, core_room, lift_room, people_lift, stair_room
+from acs_api_errors import people
+from acs_residential_access import ENTRANCE_ROLES, lived_in
+from acs_room_shape import has_feature_door
 from acs_storey_names import floor_name, street_index
 
 EPS = 1e-4
@@ -39,7 +42,6 @@ MAX_FINDINGS = 128
 # Roles every pack shares. Outdoor spaces are exterior for daylight and doors.
 CIRCULATION_ROLES = frozenset({'corridor', 'lobby', 'entrance', 'reception', 'women_entrance', 'shoe_area',
                                'residential_lobby'})     # beside the stairs and lifts (core_room)
-ENTRANCE_ROLES = frozenset({'entrance', 'lobby', 'women_entrance', 'residential_lobby'})
 TOILET_ROLES = frozenset({'toilet', 'toilet_male', 'toilet_female', 'toilet_accessible',
                           'toilet_students', 'toilet_staff', 'bathroom'})
 
@@ -226,7 +228,7 @@ def door_spans(room, side):
 
 
 def has_doors(rooms):
-    return any(isinstance(r.get('doors'), list) and r['doors'] for r in rooms)
+    return any(isinstance(r.get('doors'), list) and r['doors'] or has_feature_door(r) for r in rooms)
 
 
 def portal(a, b, doors):
@@ -299,13 +301,9 @@ def daylight_depth(room, rooms, min_run=1.0):
 
 
 def exterior_door(room, rooms):
-    """A door on an exterior run of the room (opens to the outside)."""
-    for side in EDGES:
-        runs = exterior_runs(room, rooms, side)
-        for p, q in door_spans(room, side):
-            if any(min(q, b) - max(p, a) > EPS for a, b in runs):
-                return True
-    return False
+    """Whether one of the room's doors leads outside (acs_residential_access.outside_doors)."""
+    from acs_residential_access import outside_doors
+    return bool(outside_doors(room, rooms))
 
 
 # ── storeys ─────────────────────────────────────────────────────────────────
@@ -505,25 +503,39 @@ def required_exits(load, storey_index, single_exit_max):
 
 
 def exits(rooms, at_ground, ground_roles=ENTRANCE_ROLES):
-    """Indices of rooms that count as an exit on this storey.
+    """[(index of the room, plan point)] of what can count as an exit on this storey.
 
-    Above ground: each stairs room (an exit stair). On the ground storey: a
-    room with a door to the outside, or before doors exist a room of
-    ``ground_roles`` (entrances, lobbies; shops for retail) or a stair that
-    can discharge outside, with an exterior wall run of at least one metre."""
-    doors = has_doors(rooms)
-    out = []
-    for i, room in enumerate(rooms):
-        if not at_ground:
-            if stair_room(room):
-                out.append(i)
-        elif doors:
-            if enclosed(room) and exterior_door(room, rooms):
-                out.append(i)
-        elif (role(room) in ground_roles or stair_room(room)) \
-                and longest_exterior_run(room, rooms) >= 1.0 - EPS:
-            out.append(i)
-    return out
+    Off the ground storey: each stairs room (an exit stair). On the ground storey:
+    each door a person leaves the building by (acs_residential_access.exit_doors),
+    or before doors exist a room of ``ground_roles`` (entrances, lobbies; shops for
+    retail) or a stair that can discharge outside, with an exterior wall run of at
+    least one metre."""
+    if at_ground and has_doors(rooms):
+        from acs_residential_access import exit_doors
+        at = {id(room): i for i, room in enumerate(rooms)}
+        return [(at[id(room)], door.get('point') or point_on(room, door['edge'], edge(room, door['edge'])[1] + door['offset']))
+                for room, door in exit_doors(rooms)]
+    return [(i, centre(room)) for i, room in enumerate(rooms)
+            if stair_room(room) and not at_ground
+            or at_ground and (role(room) in ground_roles or stair_room(room))
+            and longest_exterior_run(room, rooms) >= 1.0 - EPS]
+
+
+def separate_exits(found, gap):
+    """How many of the ``exits`` are separate: one for each room that has any, and one more for each
+    further door of the same room at least ``gap`` metres from those counted (26 Dec 2026: a 20 x 15 m
+    showroom with two street doors 12 m apart could not be approved, its doors counted as one)."""
+    total, by_room = 0, defaultdict(list)
+    for i, point in found:
+        by_room[i].append(point)
+    for points in by_room.values():
+        first = max(points, key=lambda p: max(math.dist(p, q) for q in points))
+        kept = [first]
+        for p in sorted(points, key=lambda p: -math.dist(p, first)):
+            if all(math.dist(p, q) >= gap - EPS for q in kept):
+                kept.append(p)
+        total += len(kept)
+    return total
 
 
 def travel_distances(rooms, exit_ids):
@@ -578,21 +590,27 @@ def storey_diagonal(rooms):
     return math.hypot(max(xs) - min(xs), max(zs) - min(zs)) if rooms else 0.0
 
 
-def _exit_short_words(storey, index, load, need, provided, rooms):
-    """Say what exits() counted. Several outside doors in one hall still count once."""
-    lead = (storey + '، الإشغال التقديري ' + str(load)
-            + ' شخصًا. الحد الأدنى للمخارج في هذا الفحص ' + str(need) + '. ')
-    if index != 0:
+def _exit_short_words(storey, at_ground, load, need, provided, rooms, apart):
+    """Say what separate_exits() counted, and what to do."""
+    lead = (storey + '، الإشغال التقديري ' + people(load)
+            + '. الحد الأدنى للمخارج في هذا الفحص ' + str(need) + '. ')
+    if not at_ground:
         return lead + 'عدد أدراج الهروب المرصودة ' + str(provided) + '. راجع مسارات الخروج ووفّر أدراج هروب مستقلة ومتباعدة.'
     if not has_doors(rooms):
         return (lead + 'عدد الفراغات المرشّحة للخروج ' + str(provided)
                 + '. حدّد مخارج المشاة على الواجهات واربطها بمسارات مستقلة.')
+    uncounted = ' لا يُحسب باب السيارات ولا فتحة أضيق من نصف متر'
     if not provided:
-        return lead + 'لم يرصد الفحص فراغًا له باب خارجي. راجع مسارات الخروج وحدّد أبواب المشاة على الواجهات.'
-    counted = ('رصد الفحص فراغًا واحدًا له باب خارجي.' if provided == 1
-               else 'عدد الفراغات ذات الأبواب الخارجية ' + str(provided) + '.')
-    return (lead + counted + ' تُحسب أبواب الفراغ الواحد معًا. راجع استقلال مسارات الخروج '
-            + 'ووزّع مخارج المشاة على فراغات متباعدة.')
+        return lead + 'لم يرصد الفحص بابًا خارجيًا يخرج منه الناس.' + uncounted + '. افتح أبوابًا للأشخاص على الواجهات.'
+    counted = 'رصد الفحص مخرجًا واحدًا إلى الخارج.' if provided == 1 else 'عدد المخارج المنفصلة إلى الخارج ' + str(provided) + '.'
+    return (lead + counted + uncounted + '، والأبواب التي بينها أقل من ' + fmt(apart) + ' م في فراغ واحد تُحسب مخرجًا '
+            + 'واحدًا. أضف بابًا خارجيًا للأشخاص بعيدًا عن غيره.')
+
+
+def _basement_words(storey, load, provided, limit):
+    """The basement under the street storey with one stair and few people: told, not blocked."""
+    return (storey + '، الإشغال التقديري ' + people(load) + ' وفيه درج واحد يصعد منه الناس. نفترض أن درجًا واحدًا يكفي '
+            'قبوًا لا يزيد من فيه على ' + people(limit) + '، حتى يؤكد مهندس مرخّص هذا الحد. والدرج الثاني المستقل أسلم.')
 
 
 # The stair flight: 0.3 in a person (IBC 2015 1005.3.1), at least 44 in, or 36 in up to 49 people (1011.2).
@@ -617,9 +635,12 @@ def egress_findings(building, loads, limits, options=None):
     sev = 'advisory' if sprinklered is None else 'error'
     use_spr = sprinklered is not False
     out = []
-    tops = {t: max(ix) for t, ix in template_indices(building).items()}
+    from acs_residential_access import street_storey
+    street_at = street_storey(building)
+    # Storeys are counted from the street's, whatever the plan numbers it.
+    tops = {t: max(ix) - (street_at or 0) for t, ix in template_indices(building).items()}
     ground_roles = limits.get('ground_exit_roles', ENTRANCE_ROLES)
-    street = ground_template(building)
+    street = ground_template(building) if street_at is not None else None
     for template, index, _ in storeys(building):
         rooms = rooms_of(building, template)
         if not rooms:
@@ -630,17 +651,22 @@ def egress_findings(building, loads, limits, options=None):
         need = (limits['exits'](rooms, load, tops[template]) if 'exits' in limits
                 else required_exits(load, tops[template], limits['single_exit']))
         found = exits(rooms, at_ground, ground_roles)
-        if need and len(found) < need:
-            out.append(finding('EGRESS_EXITS_SHORT', 'error',
-                _exit_short_words(floor_name(index, building), index, load, need, len(found), rooms),
+        # What two exits must be apart: a share of the storey's diagonal.
+        apart = storey_diagonal(rooms) / (3.0 if use_spr else 2.0)
+        provided = separate_exits(found, apart)
+        if need and provided < need:
+            # The basement under the street storey may keep the one stair its few people walk up
+            # (26 Dec 2026: an office store for 4 people could not be approved): told as an assumption.
+            limit = limits['single_exit'].get(0, 0)
+            told = tops[template] == -1 and provided and load <= limit
+            out.append(finding('EGRESS_EXITS_SHORT', 'advisory' if told else 'error',
+                _basement_words(floor_name(index, building), load, provided, limit) if told else
+                _exit_short_words(floor_name(index, building), at_ground, load, need, provided, rooms, apart),
                 'code', 'IBC2015_T1006.3.1', fix='add independent exits: ' + str(need) + ' needed for load '
                 + str(load), template=template, storey=index, occupant_load=load, required=need,
-                provided=len(found)))
-        if need >= 2 and len(found) >= 2:
-            pts = [centre(rooms[i]) for i in found]
-            gap = max(math.hypot(a[0] - b[0], a[1] - b[1]) for a in pts for b in pts)
-            ratio = 3.0 if use_spr else 2.0
-            minimum = storey_diagonal(rooms) / ratio
+                provided=provided))
+        if need >= 2 and provided >= 2:
+            gap, minimum = max(math.dist(a, b) for _, a in found for _, b in found), apart
             if gap < minimum - EPS:
                 out.append(finding('EGRESS_EXITS_TOO_CLOSE', sev,
                     floor_name(index, building) + ': المسافة بين المخرجين ' + fmt(gap) + ' م أقل من '
@@ -649,7 +675,7 @@ def egress_findings(building, loads, limits, options=None):
                     template=template, storey=index, separation_m=round(gap, 2), minimum_m=round(minimum, 2)))
         if found:
             limit = limits['travel_m'][1 if use_spr else 0]
-            far = travel_distances(rooms, set(found))
+            far = travel_distances(rooms, {i for i, _ in found})
             worst = max(((d, i) for i, d in far.items() if not circulation(rooms[i])),
                         default=(0.0, None))
             if worst[1] is not None and worst[0] == math.inf:
@@ -757,7 +783,10 @@ def fixture_findings(building, groups, male_share, source, roles=TOILET_ROLES, s
     prayer hall states its own share). ``served``: the roles whose storey needs
     toilets within one storey (default: every occupied room)."""
     out = []
-    rooms = [(t, i, r) for t, i, _ in storeys(building) for r in rooms_of(building, t) if role(r) in roles]
+    # A flat's own toilet, or a guest room's, serves nobody else.
+    homes = lived_in(r for t, _, _ in storeys(building) for r in rooms_of(building, t))
+    rooms = [(t, i, r) for t, i, _ in storeys(building) for r in rooms_of(building, t)
+             if role(r) in roles and r.get('unit_id') not in homes]
     instances = {t: n for t, _, n in storeys(building)}
     cap = defaultdict(int)
     for t, _, r in rooms:
@@ -774,13 +803,13 @@ def fixture_findings(building, groups, male_share, source, roles=TOILET_ROLES, s
     if short > have_any:
         out.append(finding('FIXTURES_WC_SHORT', 'error', 'دورات المياه تسع نحو ' + str(have_m + have_f + have_any)
             + ' مرحاضًا والمطلوب ' + str(need_m) + ' للرجال و' + str(need_f) + ' للنساء لحمل إشغال '
-            + str(total_load) + ' شخصًا. وسّع دورات المياه أو أضف غيرها.', 'code', source,
+            + people(total_load) + '. وسّع دورات المياه أو أضف غيرها.', 'code', source,
             fix='WCs needed male ' + str(need_m) + ' female ' + str(need_f) + '; rooms hold about '
             + str(have_m + have_f + have_any), required_male=need_m, required_female=need_f,
             provided_male=have_m, provided_female=have_f, provided_any=have_any, occupant_load=total_load))
     if total_load > separate_above and need_m and need_f and (not have_m or not have_f):
         out.append(finding('FIXTURES_NOT_SEPARATED', 'error', 'يلزم فصل دورات المياه للرجال والنساء عند حمل إشغال '
-            + str(total_load) + ' شخصًا. خصّص دورة مياه للرجال وأخرى للنساء.', 'code', 'IPC2015_T403.1',
+            + people(total_load) + '. خصّص دورة مياه للرجال وأخرى للنساء.', 'code', 'IPC2015_T403.1',
             fix='separate male and female toilet rooms (role toilet_male / toilet_female)'))
     indices = template_indices(building)
     toilet_storeys = {i for t in {t for t, _, _ in rooms} for i in indices[t]}
@@ -792,8 +821,8 @@ def fixture_findings(building, groups, male_share, source, roles=TOILET_ROLES, s
                 + ' أضف دورة مياه في هذا الدور.', 'code', 'IPC2015_T403.1', fix='add toilets on this storey',
                 template=t, storey=i))
     if not rooms and total_load > 0:
-        out.append(finding('FIXTURES_NONE', 'error', 'لا توجد أي دورة مياه في المبنى وحمل الإشغال ' + str(total_load)
-            + ' شخصًا.', 'code', source, fix='add male and female toilets', occupant_load=total_load))
+        out.append(finding('FIXTURES_NONE', 'error', 'لا توجد أي دورة مياه في المبنى وحمل الإشغال ' + people(total_load)
+            + '.', 'code', source, fix='add male and female toilets', occupant_load=total_load))
     return out
 
 
