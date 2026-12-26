@@ -83,20 +83,22 @@ def own_name(level, levels=()):
 def _counted_anew(name, was, now):
     if name == floor_name(was):
         return floor_name(now)
-    folded = name.translate(_LETTERS)          # letter for letter, so the places are those of ``name``
+    folded = name.translate(_LETTERS | _DIGITS)          # letter for letter, so the places are those of ``name``
     said = re.match(r'(?:(?:ال)?(?:دور|طابق|قبو)\s+)?', folded).end()
     for n in range(99, 0, -1):                 # «الثاني عشر» before «الثاني»
         for form in (ordinal, lambda n: ordinal(n)[2:], str if said else ordinal):
             word, count = form(n), n + abs(now) - abs(was)
             if re.match(re.escape(word.translate(_LETTERS)) + r'(?!\w|\s+و)', folded[said:]):
-                return name[:said] + form(count) + name[said + len(word):] if 1 <= count <= 99 else name
+                zero = ord(name[said]) - int(folded[said]) if folded[said].isdigit() else ord('0')     # «الدور ٢» is written «الدور ١»
+                again = ''.join(chr(zero + int(c)) if c.isdigit() else c for c in form(count))
+                return name[:said] + again + name[said + len(word):] if 1 <= count <= 99 else name
     return name
 
 
 def recount(storeys):
     """The storeys' written names after some were added or removed. ``storeys``: [(name, its number before or
     None when it is new, its number now or None when it is gone)]. A name that counts the storey counts it
-    anew («الدور الثاني»، «الثاني»، «دور ثاني»، «الطابق الثاني (إداري)»، «دور 2»), and any other is the design's own
+    anew («الدور الثاني»، «الثاني»، «دور ثاني»، «الطابق الثاني (إداري)»، «دور 2»، «دور ٢»), and any other is the design's own
     and stays. A mezzanine is not counted: «الدور الأول» over a new one is still «الدور الأول»."""
     def floor(number, side):
         return number - sum(1 for s in storeys if s[side] is not None and 0 < s[side] < number and _MEZZANINE.search(s[0].translate(_LETTERS)))
@@ -126,6 +128,7 @@ _GROUND_WORDS = re.compile(r'(?:^|[\s_(-])(?:ال)?ارضي|ground')
 _OVER = re.compile(r'(?:^|[\s_(-])(?:فوق|اعلي|مع|over|above|with)\b')          # «الدور الأول فوق القبو» is no basement
 _MEZZANINE = re.compile(r'ميزان|mezzanine', re.I)
 _LETTERS = {ord(a): b for a, b in (('أ', 'ا'), ('إ', 'ا'), ('آ', 'ا'), ('ٱ', 'ا'), ('ة', 'ه'), ('ى', 'ي'))}
+_DIGITS = {first + n: str(n) for first in (0x660, 0x6f0) for n in range(10)}          # «٠» to «٩», and «۰» to «۹»
 
 
 def _elevation(level):
