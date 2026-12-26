@@ -817,6 +817,37 @@ class Warehouses(unittest.TestCase):
             self.assertEqual(found, [("WAREHOUSE_NO_LOADING_DOORS", "error")], case)
         self.assertEqual(told(gate, truck=True), [], "a truck door of the hall is one")
 
+    def test_a_truck_door_onto_a_yard_with_its_own_gate_is_one(self):
+        """26 Dec 2026: a hall whose roller door opens onto a walled truck park, a canopy or a porch that a truck
+        enters by its gate was refused, «لا يوجد في المستودع أي باب تحميل»; the gate alone is still none."""
+        gate, truck = RP.door("N", 9, 6, kind="roller", height=4), RP.door("N", 9, 4, kind="roller", height=4)
+        def told(*own, role="parking", hall=(), site=False, hall_walls="full", walls="full", kind="warehouse"):
+            model = self.store_beside_a_yard(*own, role=role, kind=kind, docks=False, walls=walls, street=(RP.door("S", 9),))
+            store, yard = model["floors"]["ground"]["rooms"]
+            store.update(role="receiving", walls=hall_walls)
+            store["doors"] = [d for d in store["doors"] if d["edge"] != "N"] + [dict(d) for d in hall]
+            yard["rect"] = [6, .2, 18, 11.8]
+            if site:
+                model["site"].update(boundary_wall=True, features=[
+                    {"kind": "gate", "id": "g", "name": "البوابة", "edge": "N", "span": [12, 18], "rect": [12, 0, 6, .2]}])
+            return [f["severity"] for f in WP.blocking_findings(model) if f["code"] == "WAREHOUSE_NO_LOADING_DOORS"]
+        written = dict(truck, edge="S")                       # the same door, in the yard's own list
+        for role in ("parking", "truck_parking", "canopy", "porch", "courtyard", "truck_court"):
+            for kind in ("warehouse", "factory"):
+                with self.subTest(role=role, kind=kind):
+                    at = dict(role=role, kind=kind)
+                    self.assertEqual(told(gate, hall=[truck], **at), [], "the yard's own gate")
+                    if role not in ("canopy", "porch"):       # the plot's wall is a yard's, not that of a roofed space
+                        self.assertEqual(told(hall=[truck], site=True, **at), [], "a gate in the plot's wall")
+                    self.assertEqual(told(gate, written, **at), [], "the door written in the yard")
+                    self.assertEqual(told(gate, written, hall_walls=None, **at), [], "into a zone with no walls stated")
+                    self.assertEqual(told(hall=[truck], walls=["E", "W", "S"], **at), [], "a yard open to the street")
+                    self.assertEqual(told(hall_walls=["E", "W", "S"], walls="none", **at), [], "a hall open to the yard")
+                    self.assertEqual(told(gate, **at), ["error"], "the gate alone")
+                    self.assertEqual(told(site=True, **at), ["error"], "the plot's gate alone")
+                    self.assertEqual(told(hall=[truck], **at), ["error"], "a yard with no gate")
+                    self.assertEqual(told(gate, hall=[RP.door("N", 9)], **at), ["error"], "a door for people")
+
     def test_a_gate_in_the_plot_s_wall_is_the_gate_of_the_yard_behind_it(self):
         """26 Dec 2026: the designer is told to draw each gate in site.features, on the plot's edge. A warehouse,
         a shop and a home with their yard behind that gate were told «بلا بوابة» and refused."""

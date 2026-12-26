@@ -1629,12 +1629,13 @@ def _place_exits(rooms):
     return []
 
 
-def outside_vehicle_doors(rooms):
+def outside_vehicle_doors(rooms, outside=None):
     """[(room, door)]: the doors of one storey a truck enters the building by: open whole onto the
-    outside (acs_residential_access.outside_doors) and made for cars or goods (vehicle_door)."""
+    outside (acs_residential_access.outside_doors) and made for cars or goods (vehicle_door).
+    ``outside``: id() of the spaces that are the outside too, _walked_into when not given."""
     import acs_residential_access as RA
     rooms = [r for r in rooms if _rect(r) is not None]
-    outside = RA._walked_into(rooms)
+    outside = RA._walked_into(rooms) if outside is None else outside
     return [(room, door) for room in rooms for door in RA.outside_doors(room, rooms, outside)
             if _num(door.get('offset')) and vehicle_door(door, industrial=True)]
 
@@ -2669,12 +2670,21 @@ def dock_doors(model):
 
 
 def vehicle_doors(model):
-    """Ground-floor doors a truck drives into the building by (outside_vehicle_doors). The gate of an
-    open yard lets it onto the land, not into the building (26 Dec 2026: a warehouse with no loading
-    door was approved for the gate in its plot's wall)."""
+    """Ground-floor ways a truck drives into the building by: the truck doors of its rooms onto the
+    outside (outside_vehicle_doors), or onto a yard, a truck park, a canopy or a porch with walls that
+    it enters by a gate; or, with none, those written in such a space on the wall of a room, and a room's
+    side left open to it. The gate alone lets it onto the land, not into the building (26 Dec 2026)."""
+    import acs_residential_access as RA
     template = ground_template(model)
-    doors = outside_vehicle_doors(_drawn(model, template)) if template else []
-    return sum(not _open_air_room(room) for room, _ in doors)
+    rooms = _drawn(model, template) if template else []
+    outside = RA._walked_into(rooms)
+    while gated := {id(r) for r, _ in outside_vehicle_doors(rooms, outside) if _open_air_room(r)} - outside:
+        outside |= gated
+    trucks = [dict(r, doors=[d for d in r.get('doors') or [] if isinstance(d, dict) and vehicle_door(d, industrial=True)])
+              for r in rooms]
+    yards = [t for r, t in zip(rooms, trucks) if id(r) in outside and _open_air_room(r)]
+    return (sum(not _open_air_room(room) for room, _ in outside_vehicle_doors(rooms, outside))
+            or sum(RA._drawn_link(yard, room) for yard in yards for room in trucks if not _open_air_room(room)))
 
 
 def docks_not_fitting(model):
