@@ -12,7 +12,7 @@ import math
 import re
 
 from acs_plan_review import _geometry, _program
-from acs_residential_access import EPS, OPPOSITE, detail_issues, edge, row_ends
+from acs_residential_access import EPS, OPPOSITE, detail_issues, edge, outer_column, row_ends
 from acs_residential_manifest import WALL_T, manifest
 
 NAMES = {'bedroom': 'غرفة نوم', 'living': 'صالة', 'majlis': 'مجلس', 'kitchen': 'مطبخ', 'bathroom': 'دورة مياه',
@@ -53,7 +53,7 @@ def _floor(template, zones, rules, kind, front=None, building=None):
     # neighbours must still touch without overlapping.
     unit_width = math.floor(width / 2 * 100) / 100
     unit_depth = round(depth - core_depth, 2)
-    outer_width = round((unit_width - PRIVATE_W) * .58, 2)
+    outer_width = round(outer_column(unit_width - PRIVATE_W), 2)
     inner_width = round(unit_width - PRIVATE_W - outer_width, 2)
     if outer_width < 2.7 or inner_width < 2 or unit_depth < 8:
         return None

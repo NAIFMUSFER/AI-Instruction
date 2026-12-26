@@ -670,6 +670,14 @@ def row_ends(rows,weights,width,start,stop,floors,wall_t=0.2,digits=None):
     return ends_of([fixed[i] if i in fixed else rest*weights[i]/share for i in range(len(rows))])
 
 
+def outer_column(free,inner=2.0,wall_t=0.2):
+    """The width of the column a flat's living room, majlis and bedrooms share in the two-flat
+    fallbacks, of ``free`` m beside its corridor: 58 %, and more where one of them needs it for
+    its minimum clear width (min_width) as long as the kitchen's column keeps ``inner`` m."""
+    need=max(min_width({'role':role,'name':''}) for role in ('living','majlis','bedroom'))+wall_t
+    return max(free*.58,min(need,free-inner))
+
+
 def clear_size(building,room,*,_walls_by_template=None):
     """(w, d, True): a room's sides clear between the finished inside faces of its
     walls (acs_room_dimensions), the size acs_room_minimums.json is a floor for;
