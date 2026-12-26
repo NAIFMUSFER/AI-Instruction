@@ -179,6 +179,21 @@ class Apply(unittest.TestCase):
         self.assertEqual([lv['template'] for lv in out['levels']], ['level_0'] * 3)
         self.assertEqual(list(out['floors']), ['level_0'])
 
+    def test_a_floor_of_no_level_is_removed_whole(self):
+        """The review asked the customer to have such a floor deleted, and a reply had no way to say it: he paid for
+        an edit that was refused, or that left the floor there with no room (26 Dec 2026)."""
+        spare = plan()
+        spare['floors']['old'] = {'rooms': [{'id': 'old_a', 'role': 'majlis', 'rect': [0, 0, 4, 4]}, {'id': 'old_b', 'role': 'wc', 'rect': [4, 0, 2, 2]}]}
+        kept = text(plan()['floors'])
+        for reply in ({'removed': [{'floor': 'old'}]}, {'edit': {'floors': {'old': None}}},
+                      {'removed': [{'floor': 'old', 'room': 'old_a'}, {'floor': 'old', 'room': 'old_b'}]}):
+            with self.subTest(reply=reply):
+                self.assertEqual(text(C.apply(spare, reply)['floors']), kept)
+        one = C.apply(spare, {'removed': [{'floor': 'old', 'room': 'old_a'}]})
+        self.assertEqual([r['id'] for r in one['floors']['old']['rooms']], ['old_b'])
+        both = C.apply(spare, {'removed': [{'floor': 'level_0'}, {'level': 'L0'}, {'level': 'L1'}]})
+        self.assertEqual(sorted(both['floors']), ['old', 'roof'], 'the order of the removals does not matter')
+
     def test_a_shape_is_written_whole(self):
         living = self.plan['floors']['level_0']['rooms'][2]
         living['bays'] = [{'edge': 'N', 'offset': 1, 'width': 2, 'depth': 1}, {'edge': 'E', 'offset': 1, 'width': 2, 'depth': 1}]
@@ -230,6 +245,11 @@ class Apply(unittest.TestCase):
                 ({'removed': [{'floor': 'level_0', 'room': 'level_0_kitchen_9'}]}, 'level_0_kitchen_9'),
                 ({'removed': [{'site': 'garden', 'id': 'x'}]}, 'x'),
                 ({'removed': [{'floor': ['level_0'], 'room': living}]}, living),
+                ({'removed': [{'floor': ['level_0']}]}, 'level_0'),
+                ({'removed': [{'floor': 'level_9'}]}, 'level_9'),
+                ({'removed': [{'floor': 'level_0'}]}, 'the floor of a level'),
+                ({'edit': {'floors': {'level_0': None}}}, 'the floor of a level'),
+                ({'removed': [{'floor': 'level_0', 'room': None}]}, 'None'),
                 ({'removed': [{'id': 'd1'}]}, 'nothing')):
             with self.subTest(reply=reply):
                 self.refused(reply, why)
@@ -300,10 +320,14 @@ class Edit(unittest.TestCase):
         self.assertFalse(first & ground)
 
     def test_a_reply_that_does_not_fit_is_refused_in_plain_arabic(self):
-        with self.assertRaises(E.AcsApiError) as caught:
-            self.edit(rooms_reply({'id': 'level_0_kitchen_9', 'name': 'مطبخ'}))
-        self.assertEqual(caught.exception.code, E.ACS_UPSTREAM_INVALID_JSON)
-        self.assertNotIn('level_0_kitchen_9', str(caught.exception))
+        for reply in (rooms_reply({'id': 'level_0_kitchen_9', 'name': 'مطبخ'}),
+                      {'removed': [{'level': 0}]}, {'removed': [{'level': 0}, {'floor': 'level_0'}]}):      # no storey is left
+            with self.subTest(reply=reply):
+                with self.assertRaises(E.AcsApiError) as caught:
+                    self.edit(reply)
+                self.assertEqual(caught.exception.code, E.ACS_UPSTREAM_INVALID_JSON)
+                self.assertIn('لم يُطبّق التعديل', str(caught.exception))
+                self.assertNotIn('level', str(caught.exception))
 
     def save(self, call):
         import acs_generation_job as JOBS
@@ -359,7 +383,8 @@ class Edit(unittest.TestCase):
         with patch.object(U, 'call_llm', side_effect=capture):
             U.apply_notes(plan(), self.ASK)
         prompt = asked[0]
-        for part in ('أعِد ما يتغيّر فقط', '"removed"', '"copies"', 'عدم الذكر ليس حذفًا', 'edit.meta.assumptions'):
+        for part in ('أعِد ما يتغيّر فقط', '"removed"', '"copies"', 'عدم الذكر ليس حذفًا', 'edit.meta.assumptions',
+                     'مخطط كامل لا يستعمله أي دور في levels {"floor": "<template>"}'):
             self.assertIn(part, prompt)
         self.assertNotIn('وأعِد **النموذج الكامل**', prompt)
         shown = prompt[prompt.index(MARK) + len(MARK):]

@@ -239,7 +239,7 @@ def _storeys(brief):
     import acs_plot_rules as PR
     import acs_storey_names as SN
     told = [r.get("expected") for r in BC.extract(brief) if r.get("metric") == "level_count"] if isinstance(brief, str) else []
-    below = bool(told and SN.BASEMENT_WORDS.search(brief) and not PR.basement_ruled_out(brief))
+    below = bool(told and SN.BASEMENT_ASKED.search(brief) and not PR.basement_ruled_out(brief))
     return int(told[0]) + below if told else 0
 
 

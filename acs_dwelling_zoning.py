@@ -50,7 +50,7 @@ Blocking:
   or a storey above the count the brief states, a mezzanine or a roof annex,
   that the brief does not ask for. A basement is a level below grade (a
   negative index, an elevation of acs_storey_names.BELOW_GRADE_M or lower, kind "basement", an
-  id B1, B2 ... or a name with «قبو»); the brief asks for one with «قبو», «سرداب», «بدروم», basement or
+  id B1, B2 ... or a name with «قبو»); the brief asks for one with «قبو», «سرداب», «بدروم», «بيسمنت», basement or
   cellar, not negated («بدون قبو», «ما طلبت قبو», "no basement"). A roof (kind
   "roof", or a level named for it: «السطح», roof, id R) counts only when rooms
   to live in stand on it, as a roof annex. The storey count is the one the
@@ -108,8 +108,8 @@ import acs_typology_common as T
 from acs_geometry_contract import core_room
 from acs_api_errors import ar_count, unit_ar as _unit_ar, unit_names
 from acs_core_align import PASSAGE_WORDS as _PASSAGE_WORDS
-from acs_residential_access import CIRCULATION_ROLES, ENTRY_ROLES     # where a person comes in and walks
-from acs_storey_names import BASEMENT_WORDS as _BASEMENT, below_grade
+from acs_residential_access import CIRCULATION_ROLES, ENTRY_ROLES, entered_index     # where a person comes in and walks
+from acs_storey_names import BASEMENT_ASKED as _BASEMENT, below_grade, own_name, said_storeys
 
 GUEST_WC_MAX_M = 6.0        # a guest WC "next to the majlis": a few steps from its door, never a walk down the flat
 SHARED_WALL_MIN_M = T.SHARED_EDGE_MIN_M   # 0.6 m: a wall, not a corner touch (as acs_validate)
@@ -386,6 +386,21 @@ def asks_for(brief, pattern):
     return False
 
 
+# A storey's name that no room carries; «المواقف» and «المستودع» are rooms' names too.
+_STOREY_NAME = re.compile(r'دور|طابق|تسويه|ارضي')
+
+
+def _named_in(brief, level):
+    """Whether the brief asks for a storey by the design's own name for it («تسوية» of «التسوية»). «مواقف لسيارتين»
+    asks for no storey called «المواقف»: a name a room carries too is asked for as «دور المواقف» (26 Dec 2026).
+    «تسوية الأرض» levels the land."""
+    words = [w[2:] if w.startswith('ال') else w for w in _norm(own_name(level) or '').split()]
+    said = r'\s+(?:ال)?'.join(map(re.escape, words))
+    if not _STOREY_NAME.search(' '.join(words)):
+        said = r'(?:دور|طابق)\s+(?:ال|لل)?' + said
+    return bool(words) and asks_for(brief, re.compile(r'(?<![\w])[وفبل]?(?:ال|لل)?' + said + r'(?!\w)(?!\s+(?:ال)?(?:ارض|موقع))'))
+
+
 def _level_text(level):
     return _norm(' '.join(str(level.get(k) or '') for k in ('id', 'name', 'kind', 'template')))
 
@@ -427,13 +442,13 @@ def storey_findings(building, brief):
     decision = (' احذفه من التصميم، أو اعرضه على المالك قرارًا يختاره في افتراضات التصميم والتقرير («قرار للمالك:») '
                 'مع ما يغيّره وعدد المواقف أو المساحة التي يعطيها.')
 
-    def finding(code, chosen, ar, designer=None, **data):
+    def finding(code, chosen, ar, designer=None, what='', **data):
         ids = [str(l.get('id') or l.get('template')) for l in chosen]
         templates = list(dict.fromkeys(str(l.get('template')) for l in chosen if l.get('template')))
         rooms = list(dict.fromkeys(r.get('id') for t in templates for r in T.rooms_of(building, t) if r.get('id')))
         extra = {'designer': designer % '، '.join(ids)} if designer else {}
         out.append(dict({'code': code, 'blocking': True, 'levels': ids, 'templates': templates,
-                         'rooms': rooms[:MAX_FINDINGS], 'ar': ar % '، '.join(ids)}, **extra, **data))
+                         'rooms': rooms[:MAX_FINDINGS], 'ar': ar % said_storeys(chosen, levels, what)}, **extra, **data))
 
     # FB-04: a storey the brief rules out («بدون قبو»، «مابي قبو»، «ما نبي ملحق») is a
     # requirement, not a silence: the finding names his words, carries ``ruled_out`` (the
@@ -448,22 +463,25 @@ def storey_findings(building, brief):
 
     def unasked(code, chosen, key, what, **data):
         said = BC.ruled_out(brief, key) if isinstance(brief, str) else None
+        drawn, away, asked = ('أكثر من ' + what, 'احذفها كلها', 'لم تطلبها') if len(chosen) > 1 else (what, 'احذفه', 'لم تطلبه')
         if said:
-            finding(code, chosen, 'كتبتَ في وصفك «%s»، وفي التصميم %s (%%s). احذفه من التصميم.'
-                    % (' '.join(said.split()).replace('%', '%%')[:80], what), ruled_out=key, **data)
+            finding(code, chosen, 'كتبتَ في وصفك «%s»، وفي التصميم %s%%s. %s من التصميم.'
+                    % (' '.join(said.split()).replace('%', '%%')[:80], drawn, away), ruled_out=key, what=what, **data)
         elif key in unclear:
             quote, word, bare, feminine, how = unclear[key]
             ending = 'ة' if feminine else ''
             also, about = ('', ' بما كتبته عنه') if how == 'said' else (' أيضًا', '')
-            finding(code, chosen, ('كتبتَ في وصفك «%s»، ولم يتضح هل «%s» مستبعد%s%s أم مطلوب%s%s، وفي التصميم %s (%%s). '
-                                   'لا يُضاف قبل أن تجيب: احذفه من التصميم، أو اكتب «بدون %s» أو «مع %s» في الوصف.')
-                    % tuple(str(v).replace('%', '%%')[:80] for v in (quote, word, ending, also, ending, about, what, bare, bare)),
-                    unclear=key, **data)
+            finding(code, chosen, ('كتبتَ في وصفك «%s»، ولم يتضح هل «%s» مستبعد%s%s أم مطلوب%s%s، وفي التصميم %s%%s. '
+                                   'لا يُضاف قبل أن تجيب: %s من التصميم، أو اكتب «بدون %s» أو «مع %s» في الوصف.')
+                    % tuple(str(v).replace('%', '%%')[:80] for v in (quote, word, ending, also, ending, about, drawn, away, bare, bare)),
+                    unclear=key, what=what, **data)
         else:
-            finding(code, chosen, 'أُضيف إلى التصميم %s (%%s) لم تطلبه في وصفك. احذفه من التصميم، أو اكتب «مع %s» في الوصف '
-                    'إن أردته.' % (what, what), 'أُضيف %s (%%s) لم يطلبه الوصف.' % what + decision, **data)
-    if by_kind['basement'] and not asks_for(brief, _BASEMENT):
-        unasked('UNASKED_BASEMENT', by_kind['basement'], 'basement', 'قبو')
+            finding(code, chosen, 'أُضيف إلى التصميم %s%%s %s في وصفك. %s من التصميم، أو اكتب «مع %s» في الوصف '
+                    'إن أردته.' % (drawn, asked, away, what), 'أُضيف %s (%%s) لم يطلبه الوصف.' % what + decision, what=what, **data)
+    # «التسوية»، «دور الخدمات»: he asks for it by the name the storey has.
+    low = [l for l in by_kind['basement'] if not _named_in(brief, l)]
+    if low and not asks_for(brief, _BASEMENT):
+        unasked('UNASKED_BASEMENT', low, 'basement', 'قبو')
     if by_kind['mezzanine'] and not asks_for(brief, _MEZZANINE):
         unasked('UNASKED_STOREY', by_kind['mezzanine'], 'mezzanine', 'دور ميزانين', kind='mezzanine')
     if by_kind['roof_annex'] and not asks_for(brief, _ANNEX):
@@ -472,7 +490,7 @@ def storey_findings(building, brief):
     above = sorted(by_kind['storey'], key=lambda l: l['index'] if type(l.get('index')) is int else 0)
     if stated and len(above) > stated:
         finding('UNASKED_STOREY', above[stated:],
-                'رُسم في التصميم %s فوق الأرض، وكتبتَ في وصفك %s؛ الدور الزائد (%%s) لم تطلبه. احذفه من التصميم، '
+                'رُسم في التصميم %s فوق الأرض، وكتبتَ في وصفك %s؛ الدور الزائد%%s لم تطلبه. احذفه من التصميم، '
                 'أو اكتب في الوصف عدد الأدوار الذي تريده.' % (_floors_ar(len(above)), _floors_ar(stated, True)),
                 'رُسم %s فوق الأرض والوصف يذكر %s؛ الدور الزائد (%%s) لم يطلبه المالك.%s'
                 % (_floors_ar(len(above)), _floors_ar(stated, True), decision), kind='extra', stated=stated, drawn=len(above))
@@ -629,11 +647,11 @@ def _fmt(value):
 class _Place:
     """Where a finding is: the floor template, its levels and the flat."""
 
-    def __init__(self, template, levels, unit, single, names=None, building=None):
+    def __init__(self, template, levels, unit, single, names=None, building=None, street=0):
         self.template, self.unit, self.single = template, unit, single
         self.levels = [str(l.get('id') or template) for l in levels]
-        # A floor at grade: its doors to the outside are entrances (an upper floor's open onto balconies).
-        self.ground = any(l.get('index') in (0, None) for l in levels)
+        # The storey people come into (``street``): its doors to the outside are entrances (an upper floor's open onto balconies).
+        self.ground = any(l.get('index') in (street, None) for l in levels)
         floors = ' و'.join(T.floor_name(l['index'] if type(l.get('index')) is int else 0, building) for l in levels)
         self.ar = (floors + ': ' if floors else '') if single or not unit else \
             ('%s، %s: ' % (floors, _unit_ar(unit, names)) if floors else '%s: ' % _unit_ar(unit, names))
@@ -1005,11 +1023,12 @@ def zoning_findings(building, brief=None):
         by_template[level['template']].append(level)
     found, dwellings = [], defaultdict(list)
     request, names = _dining_request(brief), unit_names(building)
+    street = entered_index(building, T.occupied_levels(building))
     for template, levels in by_template.items():
         rooms = T.rooms_of(building, template)
         for unit, own in _groups(rooms, single).items():
             here = []
-            counts = _floor(rooms, own, _Place(template, levels, unit or None, single, names, building), wall_t, here, request)
+            counts = _floor(rooms, own, _Place(template, levels, unit or None, single, names, building, street), wall_t, here, request)
             # A floor read as one dwelling for want of unit_ids is zoned only where
             # someone lives: not a basement car park, nor a lobby floor.
             if single or unit or counts['zoned']:

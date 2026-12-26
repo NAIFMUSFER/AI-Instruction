@@ -1559,6 +1559,10 @@ def _upper_voids(building, brief=None, apart=False):
     """[(an upper_doors row, the storeys it is a fall on, the storey whose street it leads to or None, the storey the
     customer is asked about or None)] of the upper doors over nothing.
 
+    The doors to the outside of the storey people come into (acs_residential_access.entered_index) are its entrances,
+    whatever its number: a house over its cars. Left out too are those of a storey that may be the one at the street,
+    until the customer says which it is (street_door_above, no_entrance asks).
+
     A house on a slope has a street at two of its storeys, and no drawing here shows the land. Only a door of the
     first storey above the street, wide enough for a person, can lead to the upper one. The door of an entrance of
     that storey's own (acs_residential_access.own_upper_entrance) is never taken away: it is told as an assumption
@@ -1566,15 +1570,15 @@ def _upper_voids(building, brief=None, apart=False):
     brief asks for an upper entrance and none is drawn, a door of the storey's halls may be the one it means: the
     review asks, and only the customer's answer, kept in the storey's name, lets it pass. Every other door onto the
     air is one nobody meant, whatever the brief says of the land: it goes for free."""
-    from acs_residential_access import (PASSAGE_MIN_M, on_a_street, own_upper_entrance, portals, street_door_above,
-                                        upper_entrance_told, upper_hall, upper_street_told)
+    from acs_residential_access import (PASSAGE_MIN_M, entered_index, on_a_street, own_upper_entrance, portals,
+                                        street_door_above, upper_entrance_told, upper_hall, upper_street_told)
     rows = [row for row in upper_doors(building, apart) if row[3]]
     if not rows:
         return []
-    asked = (street_door_above(building) or [None])[0]
+    street = {entered_index(building, _occupied(building)), *(street_door_above(building) or [])[:1]}
     level = _from_street(building)[1]
     first, named = _index(level), on_a_street(level)
-    at_first = [row for row in rows if first in row[3] and first != asked and row[5][2] is None and any(
+    at_first = [row for row in rows if first in row[3] and first not in street and row[5][2] is None and any(
         hi - lo >= PASSAGE_MIN_M - EPS for lo, hi in portals({'rect': row[5][0]['rect'], 'doors': [row[2]]}, row[2]['edge']))]
     own = {id(row[2]) for row in at_first if own_upper_entrance(building, row[0], row[5][0], row[2], brief)}
     if own:
@@ -1584,7 +1588,7 @@ def _upper_voids(building, brief=None, apart=False):
         met = named
     out = []
     for row in rows:
-        void = [i for i in row[3] if row[5][2] is not None or i != asked]
+        void = [i for i in row[3] if row[5][2] is not None or i not in street]
         mine = first in row[3] and id(row[2]) in own
         out.append((row, [i for i in void if not (mine and met and i == first)], first if mine and met else None,
                     first if mine and not met else None))
@@ -1593,8 +1597,7 @@ def _upper_voids(building, brief=None, apart=False):
 
 def falls(building, brief=None):
     """The upper_doors that open onto a fall, each with the storeys it is a fall on. Left out: the doors to the
-    street of an upper storey (_upper_voids), and those of a storey that may be the one at the
-    street until the customer says which it is (acs_residential_access.street_door_above, no_entrance asks)."""
+    street of an upper storey, and of one that may stand on it (_upper_voids)."""
     for (template, room, door, _, over, inner), void, _, _ in _upper_voids(building, brief):
         if void:
             yield template, room, door, void, over, inner

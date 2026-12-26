@@ -49,7 +49,7 @@ export function namedStoreys(text) {
   for (let i = 0; i < ws.length; i++) {
     const k = ws[i].key;
     if (k === 'ارضي') { found.add(0); continue; }
-    if (k === 'قبو' || k === 'بدروم') { found.add(-1); continue; }
+    if (k === 'قبو' || k === 'بدروم' || k === 'بيسمنت') { found.add(-1); continue; }
     if (k === 'سطح') { found.add('roof'); continue; }
     if (!FLOOR_WORDS.has(k) || i + 1 >= ws.length) continue;
     const next = ws[i + 1].key;

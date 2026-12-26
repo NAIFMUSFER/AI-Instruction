@@ -11,6 +11,8 @@ The reply now has the plan's own nesting and holds only what changes:
      "copies": [{"from": "level_1", "to": "level_2", "levels": ["L2"]}],
      "removed": [{"floor": "level_0", "room": "kitchen", "in": "doors", "id": "d2"}]}
 
+A floor no level uses is removed whole: {"floor": "level_9"}.
+
 What it does not mention stays as it is, to the byte. Nothing is removed for not being
 mentioned: a removal is written in ``removed``, or as a null key. A reply that names
 something the plan does not hold, or two things at once, is refused whole, never guessed.
@@ -415,8 +417,13 @@ def _drop(holder, item, what):
 
 
 def _remove(plan, removed):
+    spare = []                                 # floors to drop: the plan of no level, whole or room by room
     for item in removed:
-        if item.get("floor") is not None:
+        if item.get("floor") is not None and not any(k in item for k in ("room", "id", "in")):
+            if not isinstance(item["floor"], str) or item["floor"] not in plan["floors"]:
+                raise ChangesError("floor %s to remove is not in the plan" % item["floor"])
+            spare.append(item["floor"])
+        elif item.get("floor") is not None:
             template = _template(plan, item["floor"])
             rooms = list(plan["floors"].get(template, {}).get("rooms") or []) if template else []
             at = _find(rooms, item.get("room"), "room") if item.get("room") else None
@@ -430,6 +437,8 @@ def _remove(plan, removed):
                 rooms[at] = copy.deepcopy(rooms[at])
                 _drop(rooms[at], item, "element")
             plan["floors"][template] = dict(plan["floors"][template], rooms=rooms)
+            if not rooms and template not in _used(plan):
+                spare.append(template)
         elif item.get("site") is not None:
             site = copy.deepcopy(plan.get("site") or {})
             _drop(site, {"id": item.get("id"), "in": item["site"] if isinstance(item["site"], str) else None}, "site element")
@@ -442,6 +451,12 @@ def _remove(plan, removed):
             plan["levels"].pop(at[0])
         else:
             raise ChangesError("a removal names nothing")
+    if removed and not plan["levels"]:
+        raise ChangesError("no storey is left")
+    for template in spare:
+        if template in _used(plan):            # a storey is removed by its level, never through its floor
+            raise ChangesError("floor %s to remove is the floor of a level" % template)
+        plan["floors"].pop(template, None)
 
 
 def _meta(plan, meta):
@@ -490,7 +505,9 @@ def apply(building: dict, reply: dict) -> dict:
         else:
             raise ChangesError("%s is not a part of a plan" % key)
     if edit.get("floors") is not None:
-        _rooms(plan, edit["floors"])
+        gone = [k for k, v in edit["floors"].items() if v is None] if isinstance(edit["floors"], dict) else []
+        _rooms(plan, {k: v for k, v in edit["floors"].items() if k not in gone} if gone else edit["floors"])
+        removed = removed + [{"floor": k} for k in gone]        # a null key is a removal here too
     _remove(plan, removed)
     for template in used - _used(plan):
         plan["floors"].pop(template, None)  # the last level on it is on another floor now

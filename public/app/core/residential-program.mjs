@@ -67,7 +67,7 @@ function parkingNegated(s,said){
   if(PARKING_ONLY.test(head))return false;
   return PARKING_NOT.test(head)||PARKING_NOT_AFTER.test(tail);
 }
-const BASEMENT_PARKING=/(?:مواقف|موقف)(?:\s+(?:ال)?سيارات)?\s+(?:في\s+|ب)(?:ال)?(?:قبو|بدروم)|(?:ال)?(?:قبو|بدروم)\s+(?:لل|ل)?(?:مواقف|سيارات)|basement\s+(?:car\s+)?parking|parking\s+(?:in|at)\s+(?:the\s+)?basement/i;
+const BASEMENT_PARKING=/(?:مواقف|موقف)(?:\s+(?:ال)?سيارات)?\s+(?:في\s+|ب)(?:ال)?(?:قبو|بدروم|بيسمي?نت)|(?:ال)?(?:قبو|بدروم|بيسمي?نت)\s+(?:لل|ل)?(?:مواقف|سيارات)|basement\s+(?:car\s+)?parking|parking\s+(?:in|at)\s+(?:the\s+)?basement/i;
 // The city a description names («في الرياض», «بمدينة جدة»), for «المدينة»; '' when it names none.
 const CITY=/(?:^|[\s،.])(?:في|بمدينة|مدينة)\s+(الرياض|جدة|الدمام|مكة المكرمة|مكة|المدينة المنورة|الخبر|الطائف|تبوك|أبها|بريدة|حائل|جازان|نجران|الأحساء|الجبيل|ينبع)(?![\p{L}])/u;
 export function readCity(text){return CITY.exec(String(text??''))?.[1]||'';}

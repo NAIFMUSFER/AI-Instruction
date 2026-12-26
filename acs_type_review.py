@@ -302,7 +302,8 @@ def _safety_items(model, found, skip=(), pack="life_safety"):
         ref = [template, f["room"]] if isinstance(template, str) and isinstance(f.get("room"), str) else None
         message = " ".join(part for part in (str(f.get("ar") or "").strip(), LS.note_ar(f.get("code"))) if part)
         out.append(_item(f.get("code"), "dead_ends" if f.get("code") == "EGRESS_DEAD_END" else pack,
-                         "error" if f.get("blocking") else "advisory", message, ref))
+                         "error" if f.get("blocking") else "advisory", message, ref)
+                   | ({"stairless": f["stairless"]} if f.get("stairless") else {}))
     return out
 
 
@@ -459,5 +460,5 @@ def ways_out(model, brief="", requirements=None):
     out = {"error": [], "advisory": []}
     for f, severity in found:
         if f["code"] in _WAYS_OUT or f.get("topic") == "egress":
-            out[severity].append(f)
+            out[severity].append({k: v for k, v in f.items() if k != "stairless"})
     return out["error"], out["advisory"]

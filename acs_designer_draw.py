@@ -688,8 +688,9 @@ class Design:
         return out
 
     def main_entrance(self):
-        """(level, opening, outward (dx, dz)) of the main entrance door, or None."""
-        level = self.street_level()
+        """(level, opening, outward (dx, dz)) of the main entrance door, on the storey the review says people
+        come into (acs_residential_access.entered_index), or None."""
+        level = ACCESS.street_level(self.levels, self.b)
         floor, best = self.floor(level), None
         for o in floor.openings:
             if o["kind"] == "window" or o["item"].get("dock"):

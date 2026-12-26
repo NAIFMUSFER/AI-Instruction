@@ -29,7 +29,7 @@ from acs_geometry_contract import core_room
 from acs_site_features import STALL_FIX, car_stalls, stalls_against, street_sides
 from acs_storey_names import floor_name
 from acs_api_errors import ar_count
-from acs_storey_names import below_grade
+from acs_storey_names import below_grade, said_storeys
 
 # Everyday Saudi words for rooms, counts and capacity (G-33, G-04): «مشب»، «مغاسل»، «مطبخ
 # خارجي»، «نادي»، «سينما»، «ركن قهوة»، «منور»، «مظلة سيارات»، «مقلطين»، «15 فصلاً»، «يتسع 500
@@ -5121,15 +5121,19 @@ def storey_kind(model, level):
     return None
 
 
+def ruled_storeys(model, keys):
+    """The storeys of ``model`` that are what the brief rules out under ``keys`` (STOREY_KEYS)."""
+    kinds = {_STOREY_KIND[key] for key in keys if key in _STOREY_KIND}
+    return [lv for lv in model.get("levels") or [] if isinstance(lv, dict) and storey_kind(model, lv) in kinds]
+
+
 def absent_found(model, key):
     """What ``model`` draws of a thing the brief rules out (ABSENT_SPECS ``key``), in plain
-    Arabic («قبو (B1)»، «مسبح»، «غرفة الخادمة («غرفة خادمة»)»), or None when it draws none."""
+    Arabic («قبو»، «ملحق (السطح)»، «مسبح»، «غرفة الخادمة («غرفة خادمة»)»), or None when it draws none."""
     kind, label = _ABSENT_KIND.get(key), _ABSENT_LABEL.get(key)
     if kind == "storey":
-        levels = [str(lv.get("id") or lv.get("name") or lv.get("template") or "")
-                  for lv in model.get("levels") or [] if isinstance(lv, dict)
-                  and storey_kind(model, lv) == _STOREY_KIND[key]]
-        return "%s (%s)" % (label, "، ".join(levels[:4])) if levels else None
+        levels = ruled_storeys(model, [key])
+        return ("أكثر من " * (len(levels) > 1) + label + said_storeys(levels[:4], model["levels"], label)) if levels else None
     if kind == "majlis":
         named = [r for _, r in _rooms(model) if in_family(r, "majlis")
                  and (key == "majlis" or re.search(_MAJLIS_NAMED[key]["design"], plain(_name(r))))]
