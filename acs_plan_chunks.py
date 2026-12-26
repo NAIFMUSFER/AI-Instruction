@@ -808,6 +808,27 @@ def plan_report(strategy_plan, outline_zones, chunking, chunk_results,
 GRADE_M = 0.5                # ما كان أدنى من الأرض بأكثر من هذا فهو تحتها
 
 
+def below_ground(levels, floors=None):
+    """مواضع الأدوار التي تحت الأرض في ``levels`` (acs_brief_check.storey_kind: نوعها أو ارتفاعها
+    أو رقمها السالب أو اسمها «القبو»). ما ذُكر القبو في اسمه ولم يُسمَّ به لا يُعدّ قبوًا إن كان
+    تحته دورٌ آخر («الدور الأول فوق القبو»)، ولا يكون المبنى كله تحت الأرض."""
+    from acs_brief_check import _LEVEL_BASEMENT, plain, storey_kind
+    named = re.compile(r"\s*(?:(?:ال)?(?:دور|طابق)\s+)?(?:ال)?(?:%s)" % _LEVEL_BASEMENT.pattern)
+    model = {"floors": floors if isinstance(floors, dict) else {}}
+    rows = [(i, l) for i, l in enumerate(levels or []) if isinstance(l, dict) and l.get("kind") != "roof"]
+    under = {i for i, l in rows if storey_kind(model, l) == "basement"}
+    sure = {i for i in under if str(levels[i].get("kind") or "").lower() == "basement"
+            or type(levels[i].get("index")) is int and levels[i]["index"] < 0
+            or (_num(levels[i].get("elevation")) or 0) < -GRADE_M or named.match(plain(str(levels[i].get("name") or "")))}
+    for key in ("elevation", "index"):
+        told = [(_num(l.get(key)), i) for i, l in rows]
+        if all(n is not None for n, _ in told) and len({n for n, _ in told}) == len(told):
+            low = min((n for n, i in told if i not in under), default=None)
+            under = {i for n, i in told if i in sure or i in under and low is not None and n < low}
+            break
+    return under if len(under) < len(rows) else set()
+
+
 def normalise_levels(levels, floors=None):
     """يُعيد المستويات إلى العقد القانونيّ: لكل مستوى `index` صحيح وفريد.
 
@@ -830,6 +851,8 @@ def normalise_levels(levels, floors=None):
         كلّها بأرقام (فالأدنى هو الأرضي)، وإلّا من ترتيب المصفوفة.
       · مكرّر ⇒ الأوّل يحتفظ به والتالي ينزل إلى أوّل رقم حرّ — لا يُحذف
         مستوىً طلبه العميل ولا يُدمج دوران.
+      · قبوٌ عُدّ من الصفر (القبو 0 والأرضيّ 1) ⇒ يُعاد العدّ: الأرضيّ 0 والقبو −1،
+        فالدور صفر هو دور الشارع في كل ما يُراجَع ويُرسَم (below_ground).
 
     يعيد (المستويات، المسائل). لا يرفع أبداً: مستوىً معطوب لا يُسقط توليداً.
     """
@@ -858,6 +881,10 @@ def normalise_levels(levels, floors=None):
         below = sum(1 for e in elevs if e < -GRADE_M)
     else:
         order = list(range(len(raw)))
+    under = below_ground(raw, floors)
+    if under:
+        order.sort(key=lambda i: i not in under)
+        below = len(under)
     rank = {}
     for r, i in enumerate(order):
         rank[i] = r - below
@@ -865,6 +892,16 @@ def normalise_levels(levels, floors=None):
     declared = {}
     for i, l in enumerate(raw):
         declared[i] = _int(l.get("index"))
+    if any(declared[i] is not None and declared[i] >= 0 for i in under):
+        # القبو عُدّ دورًا فوق الأرض: يُعاد عدّ الأدوار كلّها من دور الشارع، وارتفاعها إن قيس من أرضية القبو.
+        first = min((n for i, n in declared.items() if i not in under and n is not None), default=0)
+        deep = sorted(under, key=lambda i: declared[i] if declared[i] is not None else rank[i])
+        declared = {i: (deep.index(i) - below if i in under else None if n is None else n - max(first, 0))
+                    for i, n in declared.items()}
+        issues.append({"code": "PLAN_LEVELS_RECOUNTED", "below": below})
+        street = min((e for i, e in enumerate(elevs) if i not in under and e is not None), default=0)
+        if None not in elevs and street > GRADE_M:
+            raw = [dict(l, elevation=round(e - street, 3)) for l, e in zip(raw, elevs)]
 
     out = [None] * len(raw)
     taken = set()

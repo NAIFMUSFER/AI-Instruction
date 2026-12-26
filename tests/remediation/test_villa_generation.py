@@ -154,7 +154,7 @@ class VillaWithBasement(unittest.TestCase):
     a chosen street the villa was refused, or its street doors were removed, with a note asking
     for an entrance lobby it already had."""
 
-    def made(self, basement, first=True):
+    def made(self, basement, first=True, told=None):
         livable = fixture('villa_livable')
         model = json.loads(json.dumps(livable['model']))
         building = building_of(model)
@@ -172,6 +172,15 @@ class VillaWithBasement(unittest.TestCase):
                                                         for r in rooms]}
             level = {'id': 'B1', 'index': -1, 'template': 'basement', 'name': 'القبو', 'kind': 'basement'}
             building['levels'].insert(0 if first else 2, level)
+            if told:            # the planner counted from the basement's floor, and named it so
+                for lv in building['levels']:
+                    lv['index'] += 1
+                    if told == 'elevation':
+                        lv['elevation'] = round((lv['index'] - 1) * building['floor_height'], 2)
+                if told != 'kind':
+                    level.pop('kind')
+                if told == 'elevation':
+                    level.pop('name')
         brief = livable['brief'] + (' وقبو فيه مستودع' if basement else '')
         provider = Provider(model)
         with patch.object(U, 'call_llm', side_effect=provider), patch.object(S, 'plot_rules', side_effect=as_planned):
@@ -193,6 +202,28 @@ class VillaWithBasement(unittest.TestCase):
                 self.assertEqual(street(out), street(plain))
                 self.assertFalse([a for a in out['meta']['assumptions'] if 'بهو مدخل' in a])
                 self.assertTrue(seen['can_approve'], [(i['code'], i['message']) for i in seen['issues']][:4])
+
+    def test_a_basement_the_reply_numbers_zero_does_not_take_the_streets_storey(self):
+        """2026-12-26: numbered 0 with the ground 1, the basement was reviewed as the storey on the
+        street: the villa lost a street door, paid for repairs and could not be approved."""
+        plain, _, _ = self.made(True)
+        for told in ('kind', 'name', 'elevation'):
+            for first in (True, False):
+                with self.subTest(told=told, basement_listed_first=first):
+                    out, seen, calls = self.made(True, first, told)
+                    self.assertEqual([(lv['index'], lv['template']) for lv in sorted(out['levels'], key=lambda lv: lv['index'])],
+                                     [(-1, 'basement'), (0, 'ground'), (1, 'upper')])
+                    self.assertEqual(calls, ['detail'] * 3)
+                    self.assertEqual({r['id']: r['doors'] for r in out['floors']['ground']['rooms']},
+                                     {r['id']: r['doors'] for r in plain['floors']['ground']['rooms']})
+                    self.assertTrue(seen['can_approve'], [(i['code'], i['message']) for i in seen['issues']][:4])
+
+    def test_the_planner_is_told_which_storey_is_zero(self):
+        """The instructions said «index 0 is the lowest», so a basement took it."""
+        source = Path(U.__file__).read_text(encoding='utf-8')
+        self.assertNotIn('index 0 = الأسفل', source)
+        self.assertNotIn('يبدأ من صفر للأسفل', source)
+        self.assertEqual(source.count('والقبو -1'), 2)
 
 
 class StairRoomLength(unittest.TestCase):

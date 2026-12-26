@@ -69,7 +69,7 @@ Building JSON (كل الأبعاد بالمتر):
            "paths":  [ {"id":str,"rect":[x,z,w,d]} ]?,
            "gates":  [ {"id":str,"name":str,"edge":"N|S|E|W","x":float,"width":float} ]?},
   "floor_height": float, "wall_h": float, "wall_t": float,
-  "levels": [ {"index": int, "name": str, "template": str} ],  // index 0 = الأسفل
+  "levels": [ {"index": int, "name": str, "template": str} ],  // index 0 = الدور الأرضي، والقبو -1
   "floors": { "<template>": { "rooms": [ Room ] } }
 }
 Room = {
@@ -1973,7 +1973,7 @@ OUTLINE_MSG = (
     # KI-24، وصار كل مبنى كبير يُبنى ولا يُعرَض. مُعاد هنا، ومحروسٌ في
     # validate() فلا يعود يعتمد على طاعة النموذج للتوجيه.
     '  "levels":[{"index":0,"id":"L0","name":"","template":""}],  '
-    '// index عدد صحيح يبدأ من صفر للأسفل، ويزيد واحداً لكل دور فوقه\n'
+    '// index عدد صحيح: الدور الأرضي 0، ويزيد واحداً لكل دور فوقه، والقبو -1 تحته\n'
     '  "zones":[ {"id":"معرّف قصير بالإنجليزية","role":"وظيفة الحيّز",'
     '"template":"قالب الطابق من levels"} ] }\n\n'
     # G-quickgen (live job 44a7bc7f): «اسم قالب الدور» بعد «دور الحيّز» قُرئ

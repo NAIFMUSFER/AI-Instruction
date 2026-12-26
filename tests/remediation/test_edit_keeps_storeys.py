@@ -126,6 +126,14 @@ class Restack(unittest.TestCase):
         out = edited(villa(2), {'removed': [{'level': 'L-1'}]})
         self.assertEqual(stack(out), [('L0', 0, 0), ('L1', 1, 3.2)])
 
+    def test_a_basement_the_reply_numbers_zero_goes_under_the_ground(self):
+        """2026-12-26: by its name alone, or by its height, it took the ground's number and lifted the
+        villa 3.2 m; the edit then ended in an English error."""
+        for n in (0, 1, 2, 3):
+            for told in ({'name': 'القبو'}, {'kind': 'basement'}, {'name': 'بدروم', 'elevation': -3.2}):
+                out = edited(villa(2, basement=False), another(n, 'below', **told))
+                self.assertEqual(stack(out), [('LN', -1, -3.2), ('L0', 0, 0), ('L1', 1, 3.2)], (n, told))
+
     def test_a_second_basement_goes_under_the_first(self):
         for n in (-1, -2):
             out = edited(villa(2), another(n, 'below', elevation=-6.4))
@@ -199,7 +207,8 @@ class Saved(unittest.TestCase):
         for name, plan, reply, storeys in (
                 ('one more on top', villa(2), another(2, elevation=6.4), ['below', 'ground', 'up1', 'new']),
                 ('the first one removed', villa(3), {'removed': [{'level': 'L1'}]}, ['below', 'ground', 'up2']),
-                ('a basement added', villa(2, basement=False), another(-1, 'below', elevation=-3.2), ['new', 'ground', 'up1'])):
+                ('a basement added', villa(2, basement=False), another(-1, 'below', elevation=-3.2), ['new', 'ground', 'up1']),
+                ('a basement numbered 0', villa(2, basement=False), another(0, 'below', name='القبو'), ['new', 'ground', 'up1'])):
             with self.subTest(name):
                 model, review = self.journey(plan, reply)
                 occupied = [lv for lv in sorted(model['levels'], key=lambda lv: lv['index']) if lv.get('kind') != 'roof']

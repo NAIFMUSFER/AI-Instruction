@@ -1519,6 +1519,12 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
         result = ({"building":resume["building"]} if saved_layout
                   else generate_candidate(prompt, btype=detected) if building_type else generate_candidate(prompt))
         _reject_provider_authority_changes({}, result["building"])
+        if saved_layout:
+            # A layout kept by an earlier run has a basement it numbered 0 counted as a new one's is.
+            from acs_plan_chunks import normalise_levels
+            levels, found = normalise_levels(result["building"].get("levels"), result["building"].get("floors"))
+            if any(i["code"] == "PLAN_LEVELS_RECOUNTED" for i in found):
+                result["building"] = dict(result["building"], levels=levels)
         if isinstance(result["building"].get("meta"), dict):
             # FB-41: only this worker records what a kept layout did not clear (unmet_stamp).
             result["building"]["meta"].pop("acs_layout_unmet", None)

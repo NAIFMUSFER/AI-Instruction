@@ -341,9 +341,9 @@ def restack(before: dict, plan: dict) -> dict:
         over = [z for z in (_number(other.get("elevation")) for other in saved) if z is not None and here is not None and z > here]
         return min(over) - here if own is not lv and over else _number(lv.get("height")) or storey
 
-    def under(lv):
-        z = _number(lv.get("elevation"))
-        return z < -0.5 if z is not None else type(lv.get("index")) is int and lv["index"] < 0 or lv.get("kind") == "basement"
+    from acs_plan_chunks import below_ground
+    low = {id(rows[i]) for rows in (levels, saved) for i in below_ground(rows, plan.get("floors"))}
+    under = lambda lv: id(lv) in low
 
     order = [lv for _, lv in sorted(kept, key=lambda pair: saved[pair[0]]["index"])]
     if len({lv.get("index") for lv in order}) == len(order) and all(type(lv.get("index")) is int for lv in order):
@@ -355,6 +355,7 @@ def restack(before: dict, plan: dict) -> dict:
             other["elevation"] > z - 0.01 if z is not None else
             type(n) is int and type(other.get("index")) is int and other["index"] >= n)), len(order))
         order.insert(at, lv)
+    order.sort(key=lambda lv: not under(lv))
     base = next((i for i, lv in enumerate(order) if not under(lv)), len(order))
     first = min((lv["index"] for lv in saved if lv.get("kind") != "roof" and not under(lv)), default=0)
     if _standing(order + roofs, first, base, rise if told else None):
