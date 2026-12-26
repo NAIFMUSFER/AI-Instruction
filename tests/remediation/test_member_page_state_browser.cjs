@@ -366,6 +366,7 @@ async function notesStayWithTheirVersion(K){
   await page.waitForFunction(v=>window.ACS.memberStudioState().revision!==v,version,{timeout:120000});await K.idle(page);};
  await send();
  assert.deepEqual(await notes(),[],'the version that carries it out starts without it');
+ assert.equal(await page.locator('#cwChat').inputValue(),'','and what he sent is not left in the box, to be sent again before his next request');
  await note('أضف نافذة هنا');await page.locator('#cwChat').evaluate(n=>{n.value='';});await carry();
  box=await page.locator('#cwChat').inputValue();assert.ok(box.includes('أضف نافذة هنا')&&!box.includes('وسّع هذه الغرفة'),box);
  // Third release's check: moved to the box, then written over there. It was never sent, and it left

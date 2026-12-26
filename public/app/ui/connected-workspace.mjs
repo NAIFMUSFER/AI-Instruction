@@ -2329,9 +2329,15 @@ function tabNotice(text){
 let chatAskSkip=false;
 // The text of each written edit sent from this page, by its job: a note written on the model is in
 // the version an edit made only when its words were really in that text (ui/shown-design.mjs).
-// chatNamed: his text with a room's name completed below, and the text as he had it.
+// chatNamed: his text with a room's name completed below, and the text as he had it (asked).
+// The box is emptied of a text that is now in a version: what he asks next is written after what
+// is there (26 Dec 2026), and it would be sent, and paid for, again. What he typed meanwhile stays.
 const sentEdits=new Map();let chatNamed=null;
-function editMade(jobId){const text=sentEdits.get(jobId);if(!text)return;sentEdits.delete(jobId);window.ACS?.engineerNotesCarried?.(text);}
+function editMade(jobId){
+  const sent=sentEdits.get(jobId);if(!sent)return;
+  sentEdits.delete(jobId);if($('cwChat').value.trim()===sent.text)$('cwChat').value='';
+  window.ACS?.engineerNotesCarried?.(sent.asked);
+}
 function chatRooms(){
   return (packet?.projections||[]).filter(p=>!isRoofProjection(p)).flatMap(p=>(p.primitives||[]).map(item=>({level:p.level_index,name:roomLabel(item.label),rect:item.rect_xz_m})));
 }
@@ -2856,7 +2862,7 @@ function mount(){
     // after the owner confirms it with its cost (it sent confirmed:true at once).
     if(!await confirmPaid(chatConfirmText(),'أرسل التعديل','إرسال التعديل إلى الذكاء الاصطناعي؟')){status('لم يُرسل التعديل، ولم يُستخدم أي طلب للذكاء الاصطناعي. طلبك باقٍ في الخانة.');return;}
     const body={action:'chat_edit',job_id:crypto.randomUUID(),expected_head:state.head,notes:[{text}],confirmed:true,max_provider_calls:CHAT_CALLS};
-    beginJob(body.job_id,null,false,false,'chat_edit');sentEdits.set(body.job_id,chatNamed?.text===text?chatNamed.asked:text);
+    beginJob(body.job_id,null,false,false,'chat_edit');sentEdits.set(body.job_id,{text,asked:chatNamed?.text===text?chatNamed.asked:text});
     $('cwRecoverJob').hidden=false;setBusy(true);status('جارٍ إرسال طلب التعديل…');
     try{let result;try{result=await api(body);}catch(err){if(refusedByServer(err)){await refusedGeneration(err,'التعديل');return;}throw err;}await handleJob(result.job);}
     catch(err){progressPhase('UNKNOWN');status('لم يصل تأكيد طلب التعديل. تابع المهمة قبل إرسال طلب آخر. '+ownerMessage(err?.code,err?.message,''),true);}

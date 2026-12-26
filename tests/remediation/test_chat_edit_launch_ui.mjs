@@ -47,8 +47,8 @@ function jobSetup({state={head:'R1',revision_id:'R1'},refreshTo=null,card=false}
     designNotices:()=>[],api:async()=>{throw new Error('no request expected');},window:{ACS:{engineerNotesCarried:text=>made.push(text)}},
     memberStudio:{land(){landed.push(context.state?.revision_id);},inspect:()=>({open:false})}});
   context.refresh=async rid=>{refreshes.push(rid??null);context.state=rid?{head:refreshTo||rid,revision_id:rid,history:[{},{},{},{}]}:{head:refreshTo,revision_id:refreshTo,history:[{},{},{},{}]};};
-  vm.runInContext(handler+";sentEdits.set('J1','المطبخ: وسّعه');",context);
-  return {context,statuses,failures,refreshes,toasts,landed,made};
+  vm.runInContext(handler+";sentEdits.set('J1',{text:'المطبخ: وسّعه',asked:'المطبخ: وسّعه'});",context);
+  return {context,statuses,failures,refreshes,toasts,landed,made,$};
 }
 await check('A-3: a failed edit is said as an edit',async()=>{
   // A-3: an edit followed from another device (no progress state here) ended as
@@ -292,7 +292,10 @@ await check('phone QA 2026-12-08 (FV-2, FA-2): a size past the building line, an
   for(const [notes,start] of [[[line,'افتراض آخر'],'تم حفظ المخطط سحابيًا، لكن '+line],[['افتراض آخر'],'تم حفظ المخطط سحابيًا. راجعه']]){
     const done=jobSetup();
     done.context.refresh=async rid=>{done.context.state={head:rid,revision_id:rid,history:[{},{}],planning_assumptions:notes};};
+    // What was sent leaves the box with its version (the next request is written after what is there); what he typed meanwhile stays.
+    const typed=notes[0]===line?'المطبخ: وسّعه':'المطبخ: وسّعه، والمجلس';done.$('cwChat').value=typed;
     await done.context.handleJob({id:'J1',kind:'chat_edit',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:1,choice:null});
+    ok(done.$('cwChat').value===(notes[0]===line?'':typed),'the box: '+done.$('cwChat').value);
     ok(done.statuses.at(-1)[1].startsWith(start),done.statuses.at(-1)[1]);
     assert.deepEqual(done.made,['المطبخ: وسّعه'],'the notes this edit carried are done once its version is saved');
   }
@@ -490,6 +493,7 @@ await check('the words of an answer the review carries are kept as its button ke
   await send(answer.words+'، ووسّع الصالة');
   ok(kept.length===2&&confirms.length===1&&confirms[0]==='cost','anything more is an edit, with its cost');
   const answers=slice('async function streetAnswerVersion(','// FE-1 (2026-12-08): a stair door');
+  ok(!/cwChat|engineerNotes|editMade|sentEdits/.test(answers),'the button leaves what is in the box, and the notes that wait on the model, as they are');
   ok(/return false;\}/.test(answers)&&/return true;\s*\}\s*$/.test(answers),'it says whether the answer was kept');
 
   // «نعم» alone still goes through the written edit: its end says what was kept, and that it was free. The version's own
@@ -498,7 +502,11 @@ await check('the words of an answer the review carries are kept as its button ke
   const ended=async(kind,calls,notes,more={})=>{
     const t=jobSetup();Object.assign(t.context,more);
     t.context.refresh=async rid=>{t.context.state={head:rid,revision_id:rid,history:[{},{}],planning_assumptions:notes};};
+    // «نعم», with a note still waiting on the model: only what he sent is told to the notes, so it waits on; and
+    // his next request is not sent with «نعم» before it.
+    vm.runInContext("sentEdits.set('J1',{text:'نعم',asked:'نعم'})",t.context);t.$('cwChat').value='نعم';
     await t.context.handleJob({id:'J1',kind,state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:calls,choice:null});
+    ok(JSON.stringify(t.made)===JSON.stringify(['نعم'])&&t.$('cwChat').value==='','what he sent, and it is in the version: '+t.made);
     return t.statuses.at(-1)[1];
   };
   const free=await ended('chat_edit',0,['افتراض آخر',older,line]);
