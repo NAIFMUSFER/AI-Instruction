@@ -105,6 +105,19 @@ class AWayIn(unittest.TestCase):
                 rooms(model, 'ground')['kitchen']['doors'].append(dict(door('E', 2), id='k'))
                 self.assertEqual(told(model), [])
 
+    def test_a_garden_nobody_can_enter_beside_a_sound_house_is_told_not_stopped(self):
+        for role in ('garden', 'terrace', 'patio', 'pool'):
+            with self.subTest(role=role):
+                model = house()
+                model['floors']['ground']['rooms'].append(room('out', role, [12, 0, 5, 9], name='الحديقة الشرقية'))
+                report = review(model)
+                self.assertEqual(codes(report), [])
+                told = [i['message'] for i in report['advisories'] if i.get('room_ref') == ['ground', 'out']]
+                self.assertEqual(len(told), 1)
+                self.assertIn('بوابة', told[0])
+                rooms(model, 'ground')['out']['doors'] = [dict(door('E', 4, 1.2), id='gate')]
+                self.assertNotIn(['ground', 'out'], [i.get('room_ref') for i in review(model)['advisories']])
+
     def test_a_gate_between_two_walled_open_spaces_lets_in(self):
         """From the street through the garden's gate, on to the court, and into the house."""
         model = shut(house())
