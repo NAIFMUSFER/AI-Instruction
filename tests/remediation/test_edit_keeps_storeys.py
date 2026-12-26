@@ -163,6 +163,27 @@ class Restack(unittest.TestCase):
         self.assertEqual([lv.get('kind') for lv in sorted(out['levels'], key=lambda lv: lv['index'])], [None] * 4 + ['roof'])
         self.assertEqual([lv['index'] for lv in out['levels']], sorted(lv['index'] for lv in out['levels']))
 
+    def test_a_name_that_counts_its_storey_counts_it_anew(self):
+        """«احذف الدور الأول» left a house of «الدور الأرضي» and «الدور الثاني» (26 Dec 2026)."""
+        for names, left in ((("الدور الأول", "الدور الثاني"), "الدور الأول"), (("الأول", "الثاني"), "الأول"),
+                            (("الطابق الأول", "الطابق الثاني (إداري)"), "الطابق الأول (إداري)"), (("دور أول", "دور ثاني"), "دور أول"),
+                            (("دور 1", "دور 2"), "دور 1"), (("الدور الأول", "الملحق العلوي"), "الملحق العلوي"),
+                            (("الميزانين", "الدور الأول"), "الدور الأول")):
+            for written in (False, True):
+                with self.subTest(names=names, the_reply_counted_them_itself=written):
+                    plan = villa(3)
+                    for level in plan['levels']:
+                        level['name'] = {1: names[0], 2: names[1]}.get(level['index'], level['name'])
+                    reply = {'removed': [{'level': 'L1'}]}
+                    if written:
+                        reply['edit'] = {'levels': [{'id': 'L2', 'index': 1, 'elevation': 3.2}]}
+                    self.assertEqual([(l['index'], l['name']) for l in edited(plan, reply)['levels']],
+                                     [(-1, 'القبو'), (0, 'الدور الأرضي'), (1, left)])
+        for names in (('الدور الجديد', 'الدور الثاني'), ('الميزانين', 'الدور الأول')):
+            with self.subTest(added=names[0]):
+                self.assertEqual([l['name'] for l in edited(villa(2), another(1, name=names[0]))['levels']], ['القبو', 'الدور الأرضي', *names])
+        self.assertEqual(edited(villa(3), {'removed': [{'level': 'L1'}], 'edit': {'levels': [{'id': 'L2', 'name': 'جناح الضيوف'}]}})['levels'][-1]['name'], 'جناح الضيوف')
+
     def test_an_edit_that_leaves_the_storeys_changes_no_number(self):
         plan = villa(2)
         plan['levels'] = [lv for lv in plan['levels'] if lv['index'] != 0]     # numbers the owner's file came with

@@ -315,9 +315,10 @@ def _standing(levels, first, base, rise):
 def restack(before: dict, plan: dict) -> dict:
     """``plan`` with its storeys counted again when an edit added or removed one, or gave two the
     same number: the ground storey keeps its number and its level, what is under the ground stays
-    under it (-1, -2, …), each storey stands on the one below it, and a roof stays on top. One
-    place for every written edit, whichever way the reply was written. ``plan`` itself when the
-    storeys are the ones the saved plan had, or already stand one on another."""
+    under it (-1, -2, …), each storey stands on the one below it, and a roof stays on top. A name
+    that only counts its storey counts it anew, unless the reply gave it a name. One place for every
+    written edit, whichever way the reply was written. ``plan`` itself when the storeys are the
+    ones the saved plan had, or already stand one on another under their own numbers."""
     saved = [lv for lv in before.get("levels") or [] if isinstance(lv, dict)]
     levels = plan.get("levels")
     if (not isinstance(levels, list) or levels == before.get("levels") or not all(isinstance(lv, dict) for lv in levels)
@@ -341,7 +342,15 @@ def restack(before: dict, plan: dict) -> dict:
         over = [z for z in (_measured(other.get("elevation")) for other in saved) if z is not None and here is not None and z > here]
         return min(over) - here if own is not lv and over else _measured(lv.get("height")) or storey
 
-    from acs_storey_names import under_street
+    from acs_storey_names import recount, under_street
+
+    def counted(numbered):                     # «الدور الثاني» is «الدور الأول» once the first floor is gone
+        text = lambda lv: lv["name"] if isinstance(lv.get("name"), str) else ""
+        here = {at for at, _ in kept}
+        rows = [(text(lv), was[id(lv)]["index"] if text(lv) and lv["name"] == was.get(id(lv), {}).get("name") else None, n)
+                for lv, n in numbered] + [(text(lv), lv["index"], None) for at, lv in enumerate(saved) if at not in here and lv.get("kind") != "roof"]
+        return [dict(lv, name=name) if name != text(lv) else lv for (lv, _), name in zip(numbered, recount(rows))]
+
     low = {id(rows[at]) for rows in (levels, saved) for at in under_street(rows)}
     under = lambda lv: id(lv) in low
 
@@ -359,7 +368,8 @@ def restack(before: dict, plan: dict) -> dict:
     base = next((i for i, lv in enumerate(order) if not under(lv)), len(order))
     first = min((lv["index"] for lv in saved if lv.get("kind") != "roof" and not under(lv)), default=0)
     if _standing(order + roofs, first, base, rise if told else None):
-        return plan
+        named = counted([(lv, lv["index"]) for lv in levels])
+        return plan if named == levels else dict(plan, levels=named)
     ground = [_measured(lv.get("elevation")) for lv in saved if lv["index"] == first]
     z = ground[0] if ground and ground[0] is not None else first * storey
     height = {}
@@ -370,7 +380,7 @@ def restack(before: dict, plan: dict) -> dict:
         z -= rise(order[i])
         height[i] = z
     out = []
-    for i, lv in enumerate(order + roofs):
+    for i, lv in enumerate(counted([(lv, first + i - base) for i, lv in enumerate(order)]) + roofs):
         lv = dict(lv, index=first + min(i, len(order)) - base)
         if told:
             lv["elevation"] = round(height.get(i, top), 3)
