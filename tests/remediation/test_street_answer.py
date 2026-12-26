@@ -29,7 +29,7 @@ from acs_plan_store import SQLitePlanStore                                      
 from acs_plan_store_port import SQLitePlanStoreAdapter                              # noqa: E402
 from review_plans import door, flats, house, review, room, rooms                    # noqa: E402
 from acs_residential_access import entered_index, exterior_runs                     # noqa: E402
-from test_way_in_and_falls import FALL, on_a_slope, shut, two_entrances             # noqa: E402
+from test_way_in_and_falls import FALL, STREET, on_a_slope, shut, two_entrances             # noqa: E402
 
 PROJECT, ACTOR, JOB = (str(uuid.UUID(int=n)) for n in (1, 2, 3))
 UPPER, STOREY = 'upper_street', 'street_storey'
@@ -298,6 +298,28 @@ class TheAnswerLeadsSomewhere(unittest.TestCase):
             way, = [i for i in report['issues'] if i['code'] == 'NO_EXTERIOR_DOOR']
             self.assertNotIn('؟', way['message'])
             self.assertIn('أضف باب المدخل', way['message'])
+
+    def test_the_other_doors_of_the_storey_he_names_are_told(self):
+        """He said which storey meets the street, not that all of its sides do: the door of the bathroom over the
+        storey below passed without a word. The entrance is told as an assumption about the ground, and every door on
+        another side beside it; neither stops the approval."""
+        def told(plan, brief=BRIEF):
+            notes = review(plan, brief=brief)['advisories']
+            return [(i['code'], i['room_ref']) for i in notes if i['code'] in (STREET, FALL)
+                    and 'تأكد من مناسيب الأرض' in i['message']]
+        plan = on_a_slope()
+        for rid, side, at in (('bath_u', 'E', 1), ('bed1', 'W', 7), ('bed2', 'N', 3)):
+            rooms(plan, 'upper')[rid]['doors'].append(dict(door(side, at), id='own_' + rid))
+        self.assertEqual(told(plan), [], 'nothing is told while it is asked')
+        kept, report = after(plan)
+        self.assertTrue(report['can_approve'], [i['message'] for i in report['issues']])
+        others = [(FALL, ['upper', 'bath_u']), (FALL, ['upper', 'bed1'])]
+        self.assertEqual(sorted(told(kept)), sorted([(STREET, ['upper', 'land']), *others]))
+        self.assertEqual(sorted(told(kept, 'فيلا دورين على أرض منحدرة')), sorted([(STREET, ['upper', 'land']), *others]), 'each door once')
+        ground = on_a_slope()
+        for level, name in zip(ground['levels'], ('التسوية', 'الدور الأرضي')):
+            level['name'] = name
+        self.assertEqual(told(ground), [], 'the storey called the ground floor is at the ground')
 
     def test_nobody_comes_in_over_the_edge_of_a_balcony(self):
         """A storey over others, said to be under the street, with a balcony and no gate, is still told it has no way in."""

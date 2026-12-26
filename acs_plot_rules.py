@@ -1555,6 +1555,13 @@ def upper_doors(building, apart=False):
     return out
 
 
+def _lets_a_person(row):
+    """Whether the door of an upper_doors row is wide enough for a person to walk through."""
+    from acs_residential_access import PASSAGE_MIN_M, portals
+    return any(hi - lo >= PASSAGE_MIN_M - EPS
+               for lo, hi in portals({'rect': row[5][0]['rect'], 'doors': [row[2]]}, row[2]['edge']))
+
+
 def _upper_voids(building, brief=None, apart=False):
     """[(an upper_doors row, the storeys it is a fall on, the storey whose street it leads to or None, the storey the
     customer is asked about or None)] of the upper doors over nothing.
@@ -1570,16 +1577,15 @@ def _upper_voids(building, brief=None, apart=False):
     brief asks for an upper entrance and none is drawn, a door of the storey's halls may be the one it means: the
     review asks, and only the customer's answer, kept in the storey's name, lets it pass. Every other door onto the
     air is one nobody meant, whatever the brief says of the land: it goes for free."""
-    from acs_residential_access import (PASSAGE_MIN_M, entered_index, on_a_street, own_upper_entrance, portals,
-                                        street_door_above, upper_entrance_told, upper_hall, upper_street_told)
+    from acs_residential_access import (entered_index, on_a_street, own_upper_entrance, street_door_above,
+                                        upper_entrance_told, upper_hall, upper_street_told)
     rows = [row for row in upper_doors(building, apart) if row[3]]
     if not rows:
         return []
     street = {entered_index(building, _occupied(building)), *(street_door_above(building) or [])[:1]}
     level = _from_street(building)[1]
     first, named = _index(level), on_a_street(level)
-    at_first = [row for row in rows if first in row[3] and first not in street and row[5][2] is None and any(
-        hi - lo >= PASSAGE_MIN_M - EPS for lo, hi in portals({'rect': row[5][0]['rect'], 'doors': [row[2]]}, row[2]['edge']))]
+    at_first = [row for row in rows if first in row[3] and first not in street and row[5][2] is None and _lets_a_person(row)]
     own = {id(row[2]) for row in at_first if own_upper_entrance(building, row[0], row[5][0], row[2], brief)}
     if own:
         met = named or upper_street_told(brief)
@@ -1707,13 +1713,27 @@ def take_street_answer(before, candidate, text, brief=None):
 
 def street_door_notes(building, brief=None):
     """Advice: the entrance of the storey above the street's that the plan or the customer puts on a street of its own.
-    It is an assumption about the ground, which no drawing here shows, so it is said."""
-    from acs_residential_access import on_a_street
+    It is an assumption about the ground, which no drawing here shows, so it is said. Where only the names of the
+    storeys under it put a storey at the street (acs_residential_access.street_by_word), its doors are no falls: the
+    entrance is told as the same assumption, and so is each door on another side, which the street does not show to
+    stand on the ground: a bathroom's door over the storey below passed without a word (26 Dec 2026)."""
+    from acs_residential_access import _welcome, on_a_street, street_by_word
     from acs_room_shape import EDGE_AR
     from acs_storey_names import floor_name
-    out = []
-    for (template, _, _, _, _, (inside, side, _)), _, street, _ in _each_door(_upper_voids(building, brief)):
-        if street is None:
+    rows, out = list(_each_door(_upper_voids(building, brief))), []
+    at = street_by_word(building, _occupied(building)) if rows else None
+    doors = sorted((row for row, _, _, _ in rows if row[5][2] is None and at in row[3]),
+                   key=lambda row: (not _lets_a_person(row), _welcome(row[5][0])))
+    for template, _, _, _, _, (inside, side, _) in doors[:1] + [row for row in doors if row[5][1] != doors[0][5][1]]:
+        storey = floor_name(at, building)
+        out.append({'code': 'PLOT_UPPER_EXTERIOR_DOOR' if out else 'PLOT_UPPER_STREET_DOOR', 'room_ref': [template, inside.get('id')],
+                    'severity': 'advisory', 'message': _label(template, inside) + (
+                        'باب في الجدار ' + EDGE_AR[side] + ' يفتح إلى الخارج في ' + storey + '، وقد عددنا هذا الدور على مستوى الشارع من جهة أخرى. '
+                        'تأكد من مناسيب الأرض أمام هذا الباب، فإن كانت أخفض من الدور فارسم خلفه شرفة بحاجز أو احذفه.' if out else
+                        'افترضنا أن ' + storey + ' على مستوى شارع، لأن اسم ما تحته يضعه تحت الشارع. لذلك عددنا باب الجدار '
+                        + EDGE_AR[side] + ' بابًا على الشارع. تأكد من مناسيب الأرض أمامه.')})
+    for (template, _, _, _, _, (inside, side, _)), _, street, _ in rows:
+        if street is None or street == at:
             continue
         storey, level = floor_name(street, building), next(l for l in _occupied(building) if _index(l) == street)
         why = 'اسم الدور يقول ذلك' if on_a_street(level) else 'وصفك يذكر أرضًا منحدرة أو شارعًا أعلى أو مدخلًا علويًا'
