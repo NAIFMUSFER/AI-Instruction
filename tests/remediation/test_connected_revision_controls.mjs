@@ -11,6 +11,7 @@ const between=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end
 const controlSource=between('function setBusy(', 'async function api(')
   +between('async function run(', 'function clearViewer(')
   +between('function briefProgram(', 'async function renderState(')
+  +between("function confirmDraft(){", "function showAsked(")
   +between("{const roof=el('button'", "  $('cwRestore').addEventListener");
 const defer=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {promise,resolve};};
 function setup(){

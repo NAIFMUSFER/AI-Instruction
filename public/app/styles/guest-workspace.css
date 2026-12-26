@@ -564,8 +564,20 @@ body.acs-guest-touring #tip { display:none; }
 #acsPanelMember .cw-job-progress progress { width: 100%; accent-color: var(--ui-primary); }
 #acsPanelMember .cw-last-failure { padding: 10px 12px; border: 1px solid var(--ui-warn-border); border-radius: 10px; background: var(--ui-warn-bg); }
 #acsPanelMember .cw-downloads > button, #acsPanelMember .cw-more .cw-actions > button { flex: 1 1 40%; }
-#acsPanelMember .mp-locked :is(#cwDownloadsRef,.cw-downloads,.cw-more,.mp-model-file,#cwExportLevelPick), #acsPanelMember .mp-locked #cwSectionsNote { display: none!important; }
+#acsPanelMember .mp-locked :is(.cw-downloads-title,#cwDownloadsRef,.cw-downloads,.cw-more:not(.cw-design-data),.mp-model-file,#cwExportLevelPick), #acsPanelMember .mp-locked #cwSectionsNote { display: none!important; }
 #acsPanelMember .mp-locked p:has(> #cwSectionsNote) { display: none; }
+/* What the designer delivered, and what it warns of before approval (page_ui4#0). */
+#acsPanelMember .cw-warning { margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--ui-warn-border); border-radius: 10px; background: var(--ui-warn-bg); color: var(--ui-warn-text); }
+#acsPanelMember .cw-warning p { margin: 0 0 6px; font-weight: 700; }
+#acsPanelMember #cwDesignFiles { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--ui-border); }
+#acsPanelMember #cwDesignFileList > :is(.cw-muted,.cw-design-data) { flex: 1 0 100%; margin: 0; }
+#acsPanelMember .cw-report { margin-top: 10px; padding: 12px; border: 1px solid var(--ui-border); border-radius: 10px; background: var(--ui-surface-2); }
+#acsPanelMember .cw-report-body { line-height: 1.8; }
+#acsPanelMember .cw-report-body pre { direction: ltr; text-align: left; overflow-x: auto; }
+#acsPanelMember #cwCompleteOpenings:not([hidden]) { display: block; width: 100%; margin: 0 0 10px; }
+/* A step's number means nothing here: the parts named stand in the panel's own sections. */
+#acsPanelMember .cw-in-steps { display: none; }
+#acsPanelMember .cw-renders { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--ui-border); }
 #acsPanelMember .mp-versions { list-style: none; margin: 0; padding: 0; }
 #acsPanelMember .mp-version { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 0; border-bottom: 1px solid var(--ui-border); }
 #acsPanelMember .mp-version[aria-current=true] { border-inline-start: 4px solid var(--ui-primary); padding-inline-start: 8px; }

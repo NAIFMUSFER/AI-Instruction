@@ -359,7 +359,7 @@ export function draftSummary(state,packet){
 
 // The two sources of a draft's model share a studio. Read the live selection again after
 // every async load so an older file cannot replace the selected revision.
-export function studioDrafts({read,el,run,runFree,status,step,api,designerBuilding,beforeEdits,showDesignerModel3D}){
+export function studioDrafts({fileReason,read,el,run,runFree,status,step,api,designerBuilding,beforeEdits,showDesignerModel3D}){
   // A draft drawn from its own saved plan: its model is one press away on its review.
   function editCard(){
     const {state,packet}=read();
@@ -380,12 +380,14 @@ export function studioDrafts({read,el,run,runFree,status,step,api,designerBuildi
     const {state,packet,revisionEpoch:epoch,projectId:project}=read();
     if(id!==state?.revision_id||!ownDraft(state))return;
     const current=()=>{const v=read();return v.projectId===project&&v.revisionEpoch===epoch&&v.state?.revision_id===id&&(!automatic||memberStudio.inspect().open);};
+    let refused=null;   // why the back end gave no model: said first, in its own words
     const review=()=>{
       if(!current())return;
       memberStudio.closeHere();step(3);
       const box=$('cwEditPreview');
       if(box&&!box.hidden)box.scrollIntoView({block:'start'});
-      status('المسودة محفوظة، وتعذّر عرض مجسّمها، ففتحنا مخططها للمراجعة.');
+      const shown='المسودة محفوظة، وفتحنا مخططها للمراجعة.';
+      status(refused?fileReason(refused,'تعذّر عرض مجسّم المسودة.')+' '+shown:'المسودة محفوظة، وتعذّر عرض مجسّمها، ففتحنا مخططها للمراجعة.');
     };
     const key=JSON.stringify(['draft',id]),studio=await memberStudio.ready();
     if(!current())return;
@@ -393,7 +395,7 @@ export function studioDrafts({read,el,run,runFree,status,step,api,designerBuildi
     if(memberStudio.reopen(key))return;
     let data=null;
     try{data=await api({action:'draft_model',revision_id:id});}
-    catch(error){failed(error,'DRAFT_MODEL_FAILED');}
+    catch(error){refused=error;failed(error,'DRAFT_MODEL_FAILED');}
     if(!current())return;
     if(data?.revision_id!==id||!memberStudio.designer({building:data.building,key,preview:'',draft:true,own:true,ready:readyDraft(state),
       revisionId:id,version:packet?.revision?.version,revisionBrief:state.brief,retry:review})){review();return;}

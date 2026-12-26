@@ -405,6 +405,8 @@ function notify(text,bad,force,submitter){
   if(!text||!(bad||force===true||!inView($('cwStatus')))){hideToast(false);return;}
   if(box.hidden)toastReturn=document.activeElement;
   $('cwToastText').textContent=text;box.classList.toggle('bad',bad);
+  const go=$('cwToastGo'),named=['cwCompleteOpenings','cwRecoverJob'].map($).find(b=>b&&!b.hidden&&text.includes('«'+b.textContent.trim()+'»'));
+  if(go){go.hidden=!named;go.textContent=named?.textContent.trim()||'';go.onclick=named?()=>{if(named.disabled)return;hideToast(false);if(!named.hidden)named.click();}:null;}
   // One announcement: the banner speaks for an error, the status line for the rest.
   box.setAttribute('role',bad?'alert':'status');box.setAttribute('aria-live',bad?'assertive':'off');
   $('cwStatus').setAttribute('aria-live',bad?'off':'polite');
@@ -424,7 +426,7 @@ function notify(text,bad,force,submitter){
   // A validation alert persists. Clear the tapped button before the first
   // paint, even if focus or a layout update interrupts a smooth scroll.
   if(over>0)root.scrollBy?.({top:Math.ceil(over),behavior:bad?'instant':scrollMotion()});
-  if(!bad)toastTimer=setTimeout(()=>hideToast(false),7000);
+  if(!bad&&!named)toastTimer=setTimeout(()=>hideToast(false),7000);
 }
 function hideToast(returnFocus){
   const box=$('cwToast');if(!box||box.hidden)return;
@@ -536,9 +538,22 @@ function syncRunning(){
 const withReference=(text,e)=>typeof e?.requestId==='string'&&/^[A-Za-z0-9_-]{4,64}$/.test(e.requestId)?text+' (رقم المرجع: '+e.requestId+')':text;
 function safeError(e,submitter) {
   const friendly={APPROVAL_REQUIRED:'اعتمد النسخة المختارة قبل التحويل والتصدير.',STALE_REVISION:'وصل تعديل أحدث لهذا المشروع. افتح آخر نسخة ثم أعد العملية.',LOCK_VIOLATION:'هذا التعديل يمس عنصرًا مقفلًا. عدّل الطلب أو ألغِ قفله أولًا.'};
-  status(withReference(friendly[e?.code]||modelRefusal(e?.code,e?.format)||ownerMessage(e?.code,e?.message,'تعذّر إكمال العملية. حاول مجددًا.'),e),true,{submitter});
   // Owner 2026-11-29: the way out of that refusal is one press, not a chat request.
   if(e?.code==='DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'&&$('cwCompleteOpenings'))$('cwCompleteOpenings').hidden=false;
+  status(withReference(friendly[e?.code]||modelRefusal(e?.code,e?.format)||ownerMessage(e?.code,e?.message,'تعذّر إكمال العملية. حاول مجددًا.'),e),true,{submitter});
+  if(e?.asks)showAsked(e.asks);
+}
+// An edit of an approved version asks for the new-draft box first. It stands at the top of the
+// review, off the screen of the button that was refused (member_journey#5): the refusal takes him
+// to it, with a ring the browser would not draw after a mouse press, until he ticks it.
+function confirmDraft(){
+  const box=$('cwEditApprovalConfirm');if($('cwEditApprovalNotice').hidden||box.checked)return;
+  throw Object.assign(new Error('أكد إنشاء مسودة جديدة قبل تعديل النسخة المعتمدة: ضع علامة في المربع المحدد أمامك ثم أعد المحاولة.'),{asks:box});
+}
+function showAsked(box){
+  const row=box.closest('label')||box;row.classList.add('cw-asked');
+  box.addEventListener('change',()=>row.classList.remove('cw-asked'),{once:true});
+  row.scrollIntoView?.({block:'center',behavior:scrollMotion()});box.focus?.({preventScroll:true});
 }
 // Server messages without Arabic text (engine diagnostics) never reach the owner raw.
 const hasArabic=text=>/[\u0600-\u06FF]/.test(text);
@@ -553,6 +568,8 @@ function ownerMessage(code,message,fallback){
   if(typeof message==='string'&&message.trim()&&hasArabic(message))return message;
   return englishServerMessages[code]||fallback;
 }
+// Why a design's files did not open, as the back end says it (audit 25 Dec 2026, integration#3).
+function fileReason(e,fallback){const why=ownerMessage(e?.code,e?.message,fallback).trim();return /[.!؟]$/.test(why)?why:why+'.';}
 function setBusy(on) { busy=on;root.setAttribute('aria-busy',String(on));$('cwRevision').disabled=on;(root.ownerDocument||root).querySelectorAll('[data-mutate]').forEach(b=>{b.disabled=on||!!pendingJob||b.dataset.unavailable==='true';});syncNewProjectWhy();syncApproval();examples.sync(); }
 // Round 5 (2026-12-07): «إنشاء المشروع» stood greyed out while a design ran, and nothing said
 // why. The reason stands beside it while this project's job runs.
@@ -927,9 +944,11 @@ async function renderState(data, {keepStep=false}={}) {
   // Launch test 2026-12-06 (L3-15): a designer version had two sets of files, step ٣'s
   // «plans.pdf» (A3, with site plan and sections) and these, and nothing said which
   // one counts. These are drawn from the approved version itself: they are the reference.
-  $('cwDownloadsRef').textContent=REFERENCE_SET+(designJobOf(data)?' '+DESIGNER_SET:'');
+  // (.cw-in-steps: a step's number, not said in the studio, where the parts stand in its panel.)
+  $('cwDownloadsRef').textContent=REFERENCE_SET+(designJobOf(data)?' '+DESIGNER_SET[0]:'');
+  if(designJobOf(data)){el('span',DESIGNER_SET[1],$('cwDownloadsRef'),'cw-in-steps');$('cwDownloadsRef').append(DESIGNER_SET[2]);}
   $('cwApproveConfirm').checked=false;$('cwGraderAck').checked=false;$('cwShareRef').checked=false;
-  $('cwEditApprovalConfirm').checked=false;
+  $('cwEditApprovalConfirm').checked=false;$('cwEditApprovalNotice').classList.remove('cw-asked');
   $('cwEditApprovalNotice').hidden=!data.history?.some(v=>v.revision_id===data.revision_id&&v.state==='APPROVED');
   $('cwAssumptionsCard').hidden=!fillAssumptions($('cwAssumptions'),data,ownerText);
   fillNotDone($('cwNotDone'),$('cwNotDoneLead'),$('cwNotDoneList'),data.not_done,NOT_DONE_LEAD);
@@ -1673,7 +1692,7 @@ const REVISE_NEEDS_BRIEF='اكتب في الوصف التعديلات التي �
 function planBrief(){if(!planUpload?.isRead())return '';if($('cwSourceMode').value==='revise'){planUpload.command();throw new Error(REVISE_NEEDS_BRIEF);}return PLAN_BRIEF;}
 // Which set of files counts (L3-15): said in step ٤ beside the downloads.
 const REFERENCE_SET='هذه ملفات المرجع: تُرسم من النسخة المعتمدة نفسها، بالمقاسات التي راجعتها.';
-const DESIGNER_SET='أما «ملفات التصميم» في الخطوة 3 فهي ما سلّمه المصمم كما هو، للاطلاع.';
+const DESIGNER_SET=['أما «ملفات التصميم»',' في الخطوة 3',' فهي ما سلّمه المصمم كما هو، للاطلاع.'];
 const DESIGN_FILES={'plans.pdf':'المخططات PDF','plans.dxf':'ملف AutoCAD ‏DXF','model.glb':'المجسم GLB','report.md':'تقرير التصميم'};
 // Round 5 (2026-12-07): the report names «برنامج الطلب» and «ملف الفحوص» (program.json and
 // checks.json), and the card offered neither. The designer's data files sit under
@@ -1908,7 +1927,7 @@ async function designerBuilding(job,files){
   try{const d=await designerFile(job,file.file_id);const value=JSON.parse(new TextDecoder('utf-8').decode(bytes64(d.data_base64)));return value&&typeof value==='object'?value:null;}
   catch(error){return null;}
 }
-const {editCard,showDraft,designerInStudio}=studioDrafts({
+const {editCard,showDraft,designerInStudio}=studioDrafts({fileReason,
   read:()=>({state,packet,revisionEpoch,activeStep,projectId}),
   el,run,runFree,status,step,api,designerBuilding,beforeEdits,showDesignerModel3D
 });
@@ -1927,7 +1946,7 @@ async function renderDesignFiles(data){
   host.dataset.revision=data.revision_id||'';
   const current=()=>host.dataset.job===job&&host.dataset.revision===(data.revision_id||'');
   host.hidden=!job;host.dataset.job=job||'';
-  const list=$('cwDesignFileList');list.replaceChildren();
+  const list=$('cwDesignFileList'),heed=$('cwDesignHeed');list.replaceChildren();heed?.replaceChildren();
   sectionsNote(false);
   if(!job)return;
   // Review 2026-12-09: on an edited version (V2 with its pool changed) the card said «ما سلّمه
@@ -1938,14 +1957,15 @@ async function renderDesignFiles(data){
   $('cwDesignFilesWhat').textContent=earlier?'ما سلّمه المصمم '+(from?'للنسخة '+origin.version:'لنسخته الأصلية')+' كما هو، قبل تعديلاتك':'ما سلّمه المصمم لهذه النسخة كما هو';
   if(earlier)el('p','هذه ملفات المصمم '+beforeEdits(origin),list,'cw-muted cw-design-files-origin');
   const again=$('cwDesignReimport');again.replaceChildren();again.hidden=true;
-  let files=[],notes=[],reimport=false;try{const d=await api({action:'designer_files',job_id:job});files=d.files||[];notes=designNotices(d.notices);reimport=d.reimport===true;}catch(e){if(!current())return;el('p','تعذّر جلب ملفات التصميم الآن. ملفاتك محفوظة؛ اضغط «إعادة المحاولة».',list,'cw-muted');const again=el('button','إعادة المحاولة',list,'cw-secondary');again.type='button';again.dataset.retry='design-files';again.onclick=()=>{again.disabled=true;renderDesignFiles(data).catch(()=>{});};return;}
+  let files=[],notes=[],reimport=false;try{const d=await api({action:'designer_files',job_id:job});files=d.files||[];notes=designNotices(d.notices);reimport=d.reimport===true;}catch(e){if(!current())return;const gone=e?.code==='REVISION_NOT_FOUND';el('p',fileReason(e,'تعذّر جلب ملفات التصميم الآن.')+(gone?'':' ملفاتك محفوظة؛ اضغط «إعادة المحاولة».'),list,'cw-muted');if(gone)return;const again=el('button','إعادة المحاولة',list,'cw-secondary');again.type='button';again.dataset.retry='design-files';again.onclick=()=>{again.disabled=true;renderDesignFiles(data).catch(()=>{});};return;}
   if(!current())return;
   if(reimport){again.replaceChildren();reimportButton(again,job);}
   // Live QA 2026-11-29 (E-6/E-7/E-12): what ACS found in these files, above them, never only in the assumptions.
-  if(notes.length){const box=el('div',null,list,'cw-warning cw-design-notices');box.id='cwDesignNotices';box.setAttribute('role','note');el('p','قبل الاعتماد، انتبه:',box);const ul=el('ul',null,box);for(const n of notes)el('li',n,ul);}
+  if(notes.length){const box=el('div',null,heed||list,'cw-warning cw-design-notices');box.id='cwDesignNotices';box.setAttribute('role','note');el('p','قبل الاعتماد، انتبه:',box);const ul=el('ul',null,box);for(const n of notes)el('li',n,ul);}
   fileButtons(list,job,files,origin);
   sectionsNote(files.some(f=>/^مقطع|^الواجهة/.test(designImageName(f.filename)||'')));
   if(!list.querySelector('button'))el('p','لا توجد ملفات لهذا التصميم.',list,'cw-muted');
+  memberStudio.sync();   // the studio's «الاعتماد» counts these warnings
 }
 // Owner 2026-12-01: «بيتي» was approved while the importer of the time dropped its
 // loading docks. A saved design whose building.json we keep is imported again
@@ -2000,10 +2020,10 @@ async function saveBooklet(button,more,job,origin){
     const name=designerFileName({name:d.name,version:origin.version,project:fileProject()});
     download(bytes,name,'application/pdf');
     status(origin.direct?'نُزّل كتيّب البناء.':'نُزّل كتيّب البناء '+beforeEdits(origin));
-  }catch{
+  }catch(e){
     if(!current())return;
     more.open=true;
-    status('تعذّر إعداد الكتيّب الآن. أعد المحاولة أو نزّل المخططات من «ملفات للمهندس».',true);
+    status(fileReason(e,'تعذّر إعداد الكتيّب الآن.')+' أعد المحاولة أو نزّل المخططات من «ملفات للمهندس».',true);
   }finally{
     button.textContent=label;button.disabled=false;button.removeAttribute('aria-busy');
   }
@@ -2711,7 +2731,7 @@ function mount(){
   <div id="cwLeftRunning" class="cw-left-running" role="note" hidden></div>
   <div class="cw-statusbar"><div id="cwStatus" class="cw-status" role="status" aria-live="polite"></div><div class="cw-status-actions"><button id="cwRetryOpen" type="button" hidden>أعد فتح المشروع</button><button id="cwRecoverJob" type="button" hidden>متابعة المهمة</button><button id="cwDismissJob" type="button" hidden>إنهاء المتابعة والسماح بطلب جديد</button><button id="cwReload" type="button" class="cw-quiet" title="تحديث المشروع" aria-label="تحديث المشروع"><span aria-hidden="true">↻</span> تحديث</button></div></div>
   <section id="cwLastFailure" class="cw-card cw-last-failure" role="group" aria-labelledby="cwLastFailureTitle" hidden><h2 id="cwLastFailureTitle"></h2><p id="cwLastFailureReason"></p><p id="cwLastFailureKept"></p><p id="cwLastFailureNext" class="cw-last-failure-next"></p><div id="cwLastFailureFiles" hidden></div><div class="cw-actions"><button id="cwLastFailureAdopt" type="button" class="cw-primary" hidden>اعتمد المقاس المقترح</button><button id="cwLastFailureRetry" type="button" class="cw-primary">العودة إلى الوصف</button><button id="cwLastFailureBrief" type="button" hidden>ضع وصف المحاولة في خانة الوصف</button></div></section>
-  <div id="cwToast" class="cw-toast" hidden><p id="cwToastText"></p><button id="cwToastClose" type="button" aria-label="إغلاق التنبيه" title="إغلاق"><span aria-hidden="true">×</span></button></div>
+  <div id="cwToast" class="cw-toast" hidden><p id="cwToastText"></p><button id="cwToastClose" type="button" aria-label="إغلاق التنبيه" title="إغلاق"><span aria-hidden="true">×</span></button><button id="cwToastGo" type="button" hidden></button></div>
   <section id="cwChoice" class="cw-card" role="group" aria-labelledby="cwChoiceTitle" hidden><h2 id="cwChoiceTitle">أي نسخة تريد اعتمادها؟</h2><p class="cw-muted">تعديلك هو النسخة الحالية. النسخة المولّدة محفوظة منفصلة ولن يُحسب توليدها مرة ثانية. ما لا تختاره يبقى محفوظًا.</p><div class="cw-actions"><button id="cwKeepEdit" type="button">الإبقاء على تعديلي</button><button id="cwUseGenerated" type="button" class="cw-primary">استخدام النسخة المولّدة</button></div></section>
   <div id="cwGeneratedVersions" class="cw-card" hidden></div>
   <section id="cwJobProgress" class="cw-card cw-job-progress" aria-label="متابعة إعداد المخطط" hidden><strong id="cwJobPhase" role="status" aria-live="polite"></strong><p id="cwJobStep" class="cw-job-step" aria-live="polite" hidden></p><progress id="cwJobActivity" aria-label="جارٍ تنفيذ المهمة"></progress><output id="cwJobElapsed" aria-live="off"></output><p id="cwJobHeartbeat" class="cw-muted" aria-live="off"></p><p class="cw-muted">يمكنك إغلاق الصفحة والعودة؛ نتابع المهمة نفسها ويظهر المخطط عند اكتماله.</p></section>
@@ -2878,7 +2898,7 @@ function mount(){
   });
   designer.after(quick);
   const designFiles=el('section',null,null,'cw-card');designFiles.id='cwDesignFiles';designFiles.hidden=true;designFiles.setAttribute('aria-labelledby','cwDesignFilesTitle');
-  designFiles.innerHTML='<h2 id="cwDesignFilesTitle">ملفات التصميم</h2><p class="cw-muted"><span id="cwDesignFilesWhat">ما سلّمه المصمم لهذه النسخة كما هو</span>. <strong id="cwDesignFilesRef">المرجع بعد الاعتماد هو «مخططات نسختك» في الخطوة 4، لأنها تُرسم من النسخة التي راجعتها واعتمدتها نفسها.</strong> هذه الملفات هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p><div id="cwDesignFileList" class="cw-actions" role="group" aria-label="ملفات التصميم"></div><div id="cwDesignReimport" class="cw-design-reimport" hidden></div><section id="cwReportViewer" class="cw-report" hidden aria-labelledby="cwReportTitle"></section>';
+  designFiles.innerHTML='<h2 id="cwDesignFilesTitle">ملفات التصميم</h2><p class="cw-muted"><span id="cwDesignFilesWhat">ما سلّمه المصمم لهذه النسخة كما هو</span>. <strong id="cwDesignFilesRef">المرجع بعد الاعتماد هو «مخططات نسختك»<span class="cw-in-steps"> في الخطوة 4</span>، لأنها تُرسم من النسخة التي راجعتها واعتمدتها نفسها.</strong> هذه الملفات هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p><div id="cwDesignHeed"></div><div id="cwDesignFileList" class="cw-actions" role="group" aria-label="ملفات التصميم"></div><div id="cwDesignReimport" class="cw-design-reimport" hidden></div><section id="cwReportViewer" class="cw-report" hidden aria-labelledby="cwReportTitle"></section>';
   const previewCard=el('section',null,null,'cw-card');previewCard.id='cwEditPreview';previewCard.hidden=true;
   $('cwReviewContent').prepend(previewCard,designFiles);
   $('cwReload').addEventListener('click',()=>run(async()=>{dropSharedState();await refresh();   // «تحديث» asks for the newest copy, never the shared one
@@ -2931,7 +2951,7 @@ function mount(){
   $('cwChatForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
     if(pendingJob)throw new Error('تابع المهمة الحالية أولًا.');
     if(!state?.head||state.revision_id!==state.head)throw new Error('اختر آخر نسخة قبل التعديل.');
-    if(!$('cwEditApprovalNotice').hidden&&!$('cwEditApprovalConfirm').checked)throw new Error('أكد إنشاء مسودة جديدة قبل تعديل النسخة المعتمدة.');
+    confirmDraft();
     const text=$('cwChat').value.trim();if(!text)throw new Error('اكتب طلب التعديل.');
     // Launch test round 4 (L4-2): a room the plan shows several of on that storey is
     // asked about here, before any request is spent.
@@ -2947,7 +2967,7 @@ function mount(){
     try{let result;try{result=await api(body);}catch(err){if(refusedByServer(err)){await refusedGeneration(err,'التعديل');return;}throw err;}await handleJob(result.job);}
     catch(err){progressPhase('UNKNOWN');status('لم يصل تأكيد طلب التعديل. تابع المهمة قبل إرسال طلب آخر. '+ownerMessage(err?.code,err?.message,''),true);}
   });});
-  $('cwSelection').addEventListener('submit',e=>{e.preventDefault();run(async()=>{if(!$('cwEditApprovalNotice').hidden&&!$('cwEditApprovalConfirm').checked)throw new Error('أكد إنشاء مسودة جديدة قبل تعديل النسخة المعتمدة.');const data=await api({action:'edit_geometry',expected_head:state.head,room_ref:[selected.source.template,selected.source.room_id],rect:editedRect()});await renderState(data);
+  $('cwSelection').addEventListener('submit',e=>{e.preventDefault();run(async()=>{confirmDraft();const data=await api({action:'edit_geometry',expected_head:state.head,room_ref:[selected.source.template,selected.source.room_id],rect:editedRect()});await renderState(data);
     // Nothing broken is saved silently (live QA E-9): a moved window and any new blocking note are said here.
     const notes=Array.isArray(data.edit_notes)?data.edit_notes:[],warnings=Array.isArray(data.edit_warnings)?data.edit_warnings:[];
     status('حُفظ التعديل كنسخة جديدة.'+(notes.length?' '+notes.join('؛ ')+'.':'')+(warnings.length?' لكنه أضاف ملاحظات تمنع الاعتماد: '+warnings.map(findingMessage).join(' · '):''),warnings.length>0);});});
@@ -2958,7 +2978,7 @@ function mount(){
     await renderState(data);step(3,{record:true});
     status(completedStatus(data?.completed_3d));
   }));
-  roof.addEventListener('click',()=>run(async()=>{if(!headRevisionSelected())throw new Error('اختر آخر نسخة قبل تعديل السطح.');if(!$('cwEditApprovalNotice').hidden&&!$('cwEditApprovalConfirm').checked)throw new Error('أكد إنشاء مسودة جديدة قبل تعديل النسخة المعتمدة.');const enabled=roof.dataset.enabled!=='true';const data=await api({action:'set_roof',expected_head:state.head,enabled});await renderState(data);status(enabled?'أُضيف السطح الافتراضي كنسخة جديدة.':'أُزيل السطح الافتراضي كنسخة جديدة. لن يُضاف تلقائيًا في التوليد القادم.');}));}
+  roof.addEventListener('click',()=>run(async()=>{if(!headRevisionSelected())throw new Error('اختر آخر نسخة قبل تعديل السطح.');confirmDraft();const enabled=roof.dataset.enabled!=='true';const data=await api({action:'set_roof',expected_head:state.head,enabled});await renderState(data);status(enabled?'أُضيف السطح الافتراضي كنسخة جديدة.':'أُزيل السطح الافتراضي كنسخة جديدة. لن يُضاف تلقائيًا في التوليد القادم.');}));}
   $('cwRestore').addEventListener('click',()=>run(async()=>{await renderState(await api({action:'restore',expected_head:state.head,source_revision_id:state.revision_id,note:'استعادة النسخة '+packet.revision.version},true));status('تمت الاستعادة كمسودة جديدة؛ النسخ المعتمدة السابقة محفوظة.');}));
   $('cwDesignDoneReview').addEventListener('click',()=>step(packet?3:2,{record:true}));
   $('cwDesignStartBrief').addEventListener('click',()=>{step(1,{record:true});$('cwBrief').focus();});

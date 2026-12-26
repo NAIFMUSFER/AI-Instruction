@@ -673,8 +673,7 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null,edited=false){
             rec.attempted.join(' > '), rec.recovered?('recovered at '+rec.applied_step)
               :'NOT RECOVERED');
           if(!rec.recovered&&statusEl) statusEl.textContent=
-            '⚠ المشهد لا يعرض النموذج رغم بنائه — افتح الكونسول وشغّل '
-            +'ACS.renderRecoveryReport() لمعرفة الطبقة المسؤولة.';
+            'بُني المجسّم ولم يظهر على هذا الجهاز. أعد تحميل الصفحة، أو جرّب متصفحًا آخر.';
         }
       }catch(e){ console.error('[ACS-RENDER] recovery failed', e); }
     }));

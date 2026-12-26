@@ -309,7 +309,7 @@ await check('round 4 (L4-2): which flat\'s kitchen is asked on the page, before 
   const confirms=[],sent=[];let busy=Promise.resolve();
   const packet={projections:v1.levels.map(level=>({level_index:level.index,level_kind:null,primitives:v1.floors[level.template].rooms.map(r=>({label:r.name,rect_xz_m:r.rect}))}))};
   const ctx=vm.createContext({$,packet,state:{head:'R1',revision_id:'R1'},pendingJob:null,ambiguousTarget,isRoofProjection:p=>p?.level_kind==='roof',roomLabel:l=>l,
-    el:(tag,text,parent)=>{const n=new Node(tag);n.textContent=text;parent?.append(n);return n;},run:f=>{busy=f();},status(){},
+    el:(tag,text,parent)=>{const n=new Node(tag);n.textContent=text;parent?.append(n);return n;},run:f=>{busy=f();},confirmDraft(){},status(){},
     confirmPaid:async text=>{confirms.push(text);return false;},chatConfirmText:()=>'cost',api:async b=>{sent.push(b);},crypto:{randomUUID:()=>'U'},CHAT_CALLS:3});
   vm.runInContext(slice('let chatAskSkip=','const EDIT_RETRY_HINT=')+slice("$('cwChat').addEventListener('input'","$('cwSelection').addEventListener"),ctx);
   $('cwChat').value=asked;$('cwChatForm').requestSubmit();await busy;
