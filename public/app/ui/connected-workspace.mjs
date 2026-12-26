@@ -2162,7 +2162,7 @@ async function adoptProposedSize(){
     data=await api({action:'adopt_proposed_size',job_id:job.id,expected_head:ref,confirmed:true,
       ...(job.decision?.id?{question_id:job.decision.id}:{})});
   }catch(e){if(e?.code==='STALE_REVISION')await refresh();throw e;}
-  renderLastFailure(null);editMade(job.id);await refresh(data.revision_id);
+  renderLastFailure(null);await refresh(data.revision_id);editMade(job.id,job.error_message);
   status('حُفظ المقاس المقترح نسخة جديدة دون طلب جديد للذكاء الاصطناعي. راجعه ثم اعتمده.');
 }
 function retryAfterFailure(){
@@ -2195,7 +2195,7 @@ async function handleJob(job) {
     $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;
     if(job.kind==='generate'||job.kind==='design')journey('plan_drawn',{surface:'workspace',kind:job.kind==='design'?'designer':'quick',project:projectId});
     else if(job.kind==='chat_edit')journey('saved',{surface:'workspace',kind:'save',project:projectId});
-    editMade(job.id);await refresh(job.revision_id);
+    await refresh(job.revision_id);editMade(job.id);
     // Live QA 2026-12-02 (P-7): this browser kept the id of a job that ended long
     // ago; on reopening it followed that job and opened its version (V2), not the
     // project's latest, and the written edit stayed locked («اختر آخر نسخة»). A
@@ -2230,7 +2230,7 @@ async function handleJob(job) {
     if(draft){status('حُفظت قراءة مخططك كمسودة تحتاج تصحيحك: بعض الغرف قُصّت حيث تداخلت قراءتها، وأسماؤها في «افتراضات التصميم». صحّحها من محرر الغرف مقابل الأصل قبل الاعتماد.'+used);setBusy(false);return;}
     // Phone QA 2026-12-08 (FA-2): an edit that did only part of what was asked says
     // which rooms it left, and why (the version's first note, written by the server).
-    const partial=job.kind==='chat_edit'?(state?.planning_assumptions||[]).find(t=>typeof t==='string'&&t.startsWith('لم يُنفَّذ كل طلبك: ')):null;
+    const partial=job.kind==='chat_edit'?undonePart():null;
     if(partial){status('تم حفظ المخطط سحابيًا، لكن '+partial+' راجعه قبل الاعتماد.'+used);setBusy(false);return;}
     // An answer to a question of the review, written («نعم»): no request was made, and the version's last note says what was kept.
     const kept=job.kind==='chat_edit'&&job.provider_calls===0?(state?.planning_assumptions||[]).filter(t=>typeof t==='string'&&t.startsWith('سجّلنا جوابك')).pop():null;
@@ -2246,7 +2246,7 @@ async function handleJob(job) {
     // never discarded, never written over the newer revision. The owner chooses.
     runWords?.end(true);stopProgress();clearTimeout(pollTimer);pendingJob=null;try{localStorage.removeItem(jobKey());}catch(e){}
     $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;$('cwResumeJob').hidden=true;
-    if(job.choice.adopted_revision_id){hideChoice();editMade(job.id);await refresh(job.choice.adopted_revision_id);status(job.error_message);return;}
+    if(job.choice.adopted_revision_id){hideChoice();await refresh(job.choice.adopted_revision_id);editMade(job.id);status(job.error_message);return;}
     await refresh();showChoice(job.id);
     status(job.error_message,true);return;
   }
@@ -2332,10 +2332,15 @@ let chatAskSkip=false;
 // chatNamed: his text with a room's name completed below, and the text as he had it (asked).
 // The box is emptied of a text that is now in a version: what he asks next is written after what
 // is there (26 Dec 2026), and it would be sent, and paid for, again. What he typed meanwhile stays.
-const sentEdits=new Map();let chatNamed=null;
-function editMade(jobId){
+// An edit that did only part of it leaves the box and the notes as they are: he asks again for the part
+// left. It is said in the first note of the version on screen, so this is called once that version is
+// open, or, for a size he accepted, in what the card that offered it said.
+const sentEdits=new Map(),UNDONE='لم يُنفَّذ كل طلبك: ';let chatNamed=null;
+const undonePart=()=>(state?.planning_assumptions||[]).find(t=>typeof t==='string'&&t.startsWith(UNDONE));
+function editMade(jobId,offer=''){
   const sent=sentEdits.get(jobId);if(!sent)return;
-  sentEdits.delete(jobId);if($('cwChat').value.trim()===sent.text)$('cwChat').value='';
+  sentEdits.delete(jobId);if(undonePart()||String(offer).includes(UNDONE))return;
+  if($('cwChat').value.trim()===sent.text)$('cwChat').value='';
   window.ACS?.engineerNotesCarried?.(sent.asked);
 }
 function chatRooms(){
@@ -2360,7 +2365,7 @@ async function useGenerated(jobId){
   if(!jobId)throw new Error('اختر النتيجة المحفوظة من جديد.');
   if(!state)throw new Error('افتح المشروع أولًا.');
   const data=await api({action:'adopt_generated',job_id:jobId,expected_head:state.head??null,confirmed:true});   // null: his first version
-  hideChoice();editMade(jobId);await refresh(data.revision_id);status(data.job.error_message);await listGenerated();
+  hideChoice();await refresh(data.revision_id);editMade(jobId);status(data.job.error_message);await listGenerated();
 }
 async function listGenerated(){
   const host=$('cwGeneratedVersions');if(!host)return;

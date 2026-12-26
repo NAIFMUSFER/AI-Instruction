@@ -124,7 +124,7 @@ function card({head='R1'}={}){
     classList:{toggle:(name,on)=>{on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name)},
     replaceChildren(){this.children=[];},append(child){this.children.push(child);},focus(){},scrollIntoView(){},dispatchEvent(){}});}return nodes.get(id);};
   const requests=[],statuses=[],made=[];
-  const context=vm.createContext({...failureWords,editMade:id=>made.push(id),$:node,pendingJob:null,state:{head,revision_id:head},Event:class{},
+  const context=vm.createContext({...failureWords,editMade:(...told)=>made.push(told),$:node,pendingJob:null,state:{head,revision_id:head},Event:class{},
     el:()=>({append(){},setAttribute(){}}),fileButtons(){},step(){},status:(text)=>statuses.push(text),
     api:async body=>{requests.push(body);return {revision_id:'R2'};},refresh:async()=>{}});
   vm.runInContext(cardSource+';globalThis.__card={renderLastFailure,adoptProposedSize};',context);
@@ -138,7 +138,7 @@ await check('the size confirmation identifies the persisted question and its rev
   c.renderLastFailure(receipt);
   await c.adoptProposedSize();
   ok(c.requests.length===1 && c.requests[0].question_id==='Q9' && c.requests[0].expected_head==='R1','question and head travel together');
-  assert.deepEqual(c.made,['J9'],'the notes this edit carried are done with its version');
+  assert.deepEqual(c.made,[['J9','مقاس مقترح.']],'the notes this edit carried are done with its version, unless the card said a part was left');
   const stale=card({head:'R3'});
   stale.renderLastFailure(receipt);
   await assert.rejects(stale.adoptProposedSize(),/تغيّرت النسخة/);
@@ -293,11 +293,27 @@ await check('phone QA 2026-12-08 (FV-2, FA-2): a size past the building line, an
     const done=jobSetup();
     done.context.refresh=async rid=>{done.context.state={head:rid,revision_id:rid,history:[{},{}],planning_assumptions:notes};};
     // What was sent leaves the box with its version (the next request is written after what is there); what he typed meanwhile stays.
-    const typed=notes[0]===line?'المطبخ: وسّعه':'المطبخ: وسّعه، والمجلس';done.$('cwChat').value=typed;
+    // An edit that did only part of it leaves the box and the notes that wait on the model as they are: they are what he
+    // asks again with (checker, 26 December).
+    const part=notes[0]===line,typed=part?'المطبخ: وسّعه':'المطبخ: وسّعه، والمجلس';done.$('cwChat').value=typed;
     await done.context.handleJob({id:'J1',kind:'chat_edit',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:1,choice:null});
-    ok(done.$('cwChat').value===(notes[0]===line?'':typed),'the box: '+done.$('cwChat').value);
+    ok(done.$('cwChat').value===typed,'the box: '+done.$('cwChat').value);
     ok(done.statuses.at(-1)[1].startsWith(start),done.statuses.at(-1)[1]);
-    assert.deepEqual(done.made,['المطبخ: وسّعه'],'the notes this edit carried are done once its version is saved');
+    assert.deepEqual(done.made,part?[]:['المطبخ: وسّعه'],part?'a note whose request was not carried out still waits':'the notes this edit carried are done once its version is saved');
+  }
+  // The same on every way a finished edit becomes a version: the one kept apart and used, here or on another device.
+  for(const [notes,left] of [[[line],true],[['افتراض آخر'],false]]) for(const way of ['adopted','used']){
+    const t=jobSetup();t.$('cwChat').value='المطبخ: وسّعه';t.$('cwGeneratedVersions').replaceChildren=()=>{};t.context.memberStudio.sync=()=>{};
+    t.context.refresh=async rid=>{t.context.state={head:rid,revision_id:rid,history:[{},{}],planning_assumptions:notes};};
+    t.context.api=async()=>({revision_id:'R2',job:{error_message:'حُفظت.'}});
+    if(way==='used')await t.context.useGenerated('J1');
+    else await t.context.handleJob({id:'J1',kind:'chat_edit',state:'FAILED',provider_calls:1,error_message:'حُفظت.',choice:{kind:'generated_version',adopted_revision_id:'R2'}});
+    assert.deepEqual([t.$('cwChat').value,t.made],left?['المطبخ: وسّعه',[]]:['',['المطبخ: وسّعه']],way+' · '+notes[0]);
+  }
+  // A size he accepted: the card that offered it said which other rooms were left, and his words for them stay.
+  for(const [said,left] of [['مقاس مقترح لـ«المجلس»: 6 × 5 م صافية بين الجدران. '+line+' لم نحفظه بعد.',true],['مقاس مقترح لـ«المجلس»: 6 × 5 م صافية بين الجدران. لم نحفظه بعد.',false]]){
+    const t=jobSetup();t.$('cwChat').value='المطبخ: وسّعه';t.context.editMade('J1',said);
+    assert.deepEqual([t.$('cwChat').value,t.made],left?['المطبخ: وسّعه',[]]:['',['المطبخ: وسّعه']],said);
   }
 });
 await check('round 4 (L4-2): which flat\'s kitchen is asked on the page, before any request is spent',async()=>{

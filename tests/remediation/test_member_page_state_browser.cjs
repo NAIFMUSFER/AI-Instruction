@@ -375,6 +375,14 @@ async function notesStayWithTheirVersion(K){
  assert.deepEqual(await notes(),['أضف نافذة هنا'],'a note that was not in what he sent still waits');
  await carry();await send();
  assert.deepEqual(await notes(),[],'sent at last, it is in that version');
+ // A version that did only part of what he asked says so, and the note it left still waits, with his words in the
+ // box: both were gone while the page said it was not done (checker, 26 December).
+ await note('وسّع المطبخ إلى 9 × 8 م');await page.locator('#cwChat').evaluate(n=>{n.value='غيّر اسم المجلس إلى مجلس الأهل.';});await carry();
+ box=await page.locator('#cwChat').inputValue();await send();
+ assert.match(await K.status(page),/لم يُنفَّذ كل طلبك: مقاس «[^»]*مطبخ[^»]*»/);
+ assert.deepEqual(await notes(),['وسّع المطبخ إلى 9 × 8 م'],'the part that was not done still waits');
+ assert.equal(await page.locator('#cwChat').inputValue(),box,'and what he sent is there to ask again');
+ await K.shot(page,'notes-partial');
  assert.deepEqual(context.errors,[]);
 }
 
