@@ -149,9 +149,9 @@ async function run(browser,size,body){
       // 6 · what he drew himself stays whole: the dots of his measure and his notes, past the cut too
       const drawn=await page.evaluate(async()=>{
         const W=await import('/app/ui/workspace-ui-wiring.js'),T=await import('three'),box=new T.Box3().setFromObject(W.model),far=box.max.clone();
-        W.setTool('measure');W.addMeasurePoint(box.min.clone());W.addMeasurePoint(far.clone());W.addMarker(far.clone(),1);W.updateVis();
-        const seen=[];for(const group of [W.measure.marks,W.noteMarkers])group.traverse(o=>{if(o.material)seen.push(!(o.material.clippingPlanes||[]).length);});
-        W.setTool('none');W.rebuildMarkers();return seen;});
+        W.setTool('measure');W.addMeasurePoint(box.min.clone());W.addMeasurePoint(far.clone());W.shownDesign.setNotes([{text:'ملاحظة',p:far.toArray()}]);W.updateVis();
+        const seen=[];for(const group of [W.measure.marks,W.shownDesign.markers])group.traverse(o=>{if(o.material)seen.push(!(o.material.clippingPlanes||[]).length);});
+        W.setTool('none');W.shownDesign.setNotes([]);return seen;});
       check('his measure and his notes are not cut',drawn.length>=5&&drawn.every(Boolean),JSON.stringify(drawn));
       // 4 · another building opens whole, with its roof
       const opened=()=>page.evaluate(async()=>{
@@ -166,7 +166,7 @@ async function run(browser,size,body){
       check('the next building opens whole',next.cut===0&&next.slider==='100'&&next.label==='—',JSON.stringify(next));
       // 7 · his notes stand on the building they were written on, and come back with it
       const notes=()=>page.evaluate(async()=>{const W=await import('/app/ui/workspace-ui-wiring.js');
-        return {said:window.ACS.engineerNotes().map(n=>n.text),dots:W.noteMarkers.children.filter(o=>/^NOTE\|/.test(o.name)).length,
+        return {said:window.ACS.engineerNotes().map(n=>n.text),dots:W.shownDesign.markers.children.filter(o=>/^NOTE\|/.test(o.name)).length,
           count:document.getElementById('noteCount').textContent,mode:document.getElementById('bNoteMode').classList.contains('active')};});
       await page.evaluate(async()=>{const W=await import('/app/ui/workspace-ui-wiring.js'),T=await import('three');let floor;
         W.model.traverse(o=>{if(!floor&&(o.userData.tag||'').startsWith('FLOOR|F0|'))floor=o;});
