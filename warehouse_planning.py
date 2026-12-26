@@ -1848,9 +1848,12 @@ def _floor_and_exits(rooms):
 
 def _shut_yards_told(rooms, exits):
     """(their names, the gate to open, the yard) of the spaces with a wall all round and no gate
-    (acs_residential_access.shut_yards) that hold back a door people would leave by, or None."""
+    (acs_residential_access.shut_yards, and a canopy or a portico drawn closed) that hold back a
+    door people would leave by, or None."""
     from acs_residential_access import EDGE_AR, shut_yards
-    found = [(yard, side) for yard, side in shut_yards([r for r in rooms if _rect(r) is not None])
+    yards = shut_yards([r for r in rooms if _rect(r) is not None])
+    found = [(yard, side) for yard, side in
+             yards + [(r, None) for r in rooms if _rect(r) and _outside_space(r) and all(r is not y for y, _ in yards)]
              if len(personnel_exits_of([r for r in rooms if r is not yard])) > len(exits)]
     if not found:
         return None

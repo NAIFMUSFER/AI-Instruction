@@ -292,39 +292,41 @@ EXIT_TO = ("corridor", "lobby", "stair", "hall", "entrance", "foyer", "circulati
 
 
 def _behind(room, door, rooms):
-    """The role of the room on the other side of ``door`` (a door the plan gives
-    no "to" or "pair", as ACS's own plans draw them), or "" when no room of the
-    storey is there. B7 (2026-12-10): a mosque hall with doors on its north and
+    """The room on the other side of ``door`` (a door the plan gives no "to" or
+    "pair", as ACS's own plans draw them), or None when no room of the storey is
+    there. B7 (2026-12-10): a mosque hall with doors on its north and
     west facades was told «فيها باب واحد»; those doors were read as leading nowhere."""
     rect = _rect(room)
     c = door.get("offset")
     c = float(c) if isinstance(c, (int, float)) and math.isfinite(c) else 0.0
     if rect is None:
-        return ""
+        return None
     x, z, w, d = rect
     step = 0.05
     p = {"N": (x + c, z - step), "S": (x + c, z + d + step), "W": (x - step, z + c),
          "E": (x + w + step, z + c)}.get(door.get("edge"))
     if p is None:
-        return ""
+        return None
     for other in rooms:
         r = _rect(other)
         if other is not room and r and r[0] - 1e-6 <= p[0] <= r[0] + r[2] + 1e-6 \
                 and r[1] - 1e-6 <= p[1] <= r[1] + r[3] + 1e-6:
-            return str(other.get("role") or "")
-    return ""
+            return other
+    return None
 
 
 def _exit_doors(room, roles, rooms, ways_out):
     """(doors that lead out (outside, a corridor, lobby or stair), doors nobody
-    leaves by). A door into a store room or a WC is neither: a showroom's three
-    doors were one exit (audit ENG-02).
+    leaves by, the canopies, porches and yards doors open into that have no way
+    out). A door into a store room or a WC is none: a showroom's three doors were
+    one exit (audit ENG-02).
     ``ways_out``: the storey's doors to the outside (acs_residential_access.
     exit_doors), those of a bay or a cut corner among them; a door for cars or one
     too narrow for a person leads nobody out, whatever is behind it."""
-    from acs_residential_access import PASSAGE_MIN_M, vehicle_door
+    from acs_geometry_contract import open_air
+    from acs_residential_access import PASSAGE_MIN_M, PORCH_ROLES, vehicle_door
     outside = {id(door) for _, door in ways_out}
-    count, shut = sum(owner is room for owner, _ in ways_out), 0
+    count, shut, closed = sum(owner is room for owner, _ in ways_out), 0, []
     for door in room.get("doors") or []:
         if not isinstance(door, dict) or door.get("kind") == "window" or id(door) in outside:
             continue
@@ -336,12 +338,16 @@ def _exit_doors(room, roles, rooms, ways_out):
         if not target and isinstance(door.get("pair"), str):
             target = roles.get(door["pair"].split("/", 1)[0], "")
         elif not target and "to" not in door and rooms:
-            target = _behind(room, door, rooms)
+            target = str((_behind(room, door, rooms) or {}).get("role") or "")
         else:
             target = roles.get(target, target)
         if any(k in target for k in EXIT_TO):
             count += 1
-    return count, shut
+            continue
+        beyond = _behind(room, door, rooms)
+        if beyond and (open_air(beyond) or str(beyond.get("role") or "").strip().lower() in PORCH_ROLES):
+            closed.append(beyond)
+    return count, shut, closed
 
 
 def _residential(building):
@@ -520,15 +526,21 @@ def check(building, sprinklered=True):
                     continue
                 if ways_out is None:
                     ways_out = exit_doors(rooms, industrial, index == 0)
-                out, shut = _exit_doors(room, roles, rooms, ways_out)
+                out, shut, closed = _exit_doors(room, roles, rooms, ways_out)
                 if out < 2:
                     # The storey's note says how many people are counted on it; a second count of the
                     # same hall, by another table, read as an error (26 Dec 2026).
+                    # A door drawn under a canopy the sheets close on every side: the customer sees two
+                    # doors on the plan, so the message names the space and says why one is not counted.
+                    names = " و".join(dict.fromkeys("«%s»" % said_name(r) for r in closed))
                     tell("ROOM_EXITS", room.get("id"), True,
-                         "«%s» في [floors] قاعة تتسع لأكثر من %d شخصًا وتحتاج بابين إلى الخارج أو إلى ممر، %s%s. %s."
+                         "«%s» في [floors] قاعة تتسع لأكثر من %d شخصًا وتحتاج بابين إلى الخارج أو إلى ممر، %s%s%s. %s%s."
                          % (said_name(room), SINGLE_EXIT_MAX,
                             "وفيها باب واحد منهما" if out == 1 else "ولا يؤدي أي من أبوابها إلى الخارج أو إلى ممر",
+                            "، ولا يُحسب باب يفتح على %s لأن المساحة هناك مرسومة مغلقة من كل الجهات بلا فتحة يخرج منها أحد"
+                            % names if closed else "",
                             "، ولا يُحسب باب السيارات ولا فتحة أضيق من نصف متر" if shut else "",
+                            "افتح جانبًا من %s على الخارج، أو " % names if out + len(closed) >= 2 else "",
                             "أضف بابًا ثانيًا بعيدًا عن الأول" if out == 1 else "أضف بابين متباعدين"))
     for note, on in told.values():
         note["ar"] = note["ar"].replace("[floors]", floors_text(on, building))

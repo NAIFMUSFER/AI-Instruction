@@ -406,6 +406,24 @@ class WhereTheExitRulesMeet(unittest.TestCase):
                     model = shop_hall(*self.NORTH, front=front, walls="full", gate=way_out)
                     self.assertEqual(bool(exits_told(model, "ROOM_EXITS")), told)
 
+    def test_a_space_outside_drawn_closed_before_a_door_is_named(self):
+        """26 Dec 2026: a showroom with two doors was told it has one, and not that the canopy before the other
+        one lists no walls and is therefore drawn closed."""
+        for front, name in (("canopy", "المظلة"), ("portico", "الرواق"), ("forecourt", "الساحة الأمامية"), ("driveway", "ممر السيارات")):
+            for doors, words in (((RP.door("N", 3), RP.door("E", 3)), ("وفيها باب واحد منهما", "افتح جانبًا من «%s» على الخارج، أو أضف بابًا ثانيًا" % name)),
+                                 (self.NORTH, ("افتح جانبًا من «%s» على الخارج، أو أضف بابين" % name,)),
+                                 (self.NORTH[:1], ("إلى ممر، ولا يُحسب", ". أضف بابين متباعدين"))):
+                with self.subTest(front=front, doors=len(doors)):
+                    model = shop_hall(*doors, front=front)
+                    space = model["floors"]["ground"]["rooms"][-1]
+                    del space["walls"]
+                    space["name"] = name
+                    told, = exits_told(model, "ROOM_EXITS")
+                    for word in (*words, "«المعرض» في الدور الأرضي", "لا يُحسب باب يفتح على «%s» لأن المساحة هناك مرسومة مغلقة" % name):
+                        self.assertIn(word, told)
+        told, = exits_told(shop_hall(RP.door("N", 3)), "ROOM_EXITS")
+        self.assertNotIn("مرسومة مغلقة", told)
+
     def test_doors_for_cars_and_hatches_are_no_exits(self):
         roller = lambda offset: RP.door("N", offset, 4, kind="roller")
         for doors, blocked in ((self.NORTH, False), ((roller(3), roller(11)), True),
@@ -908,6 +926,9 @@ class Warehouses(unittest.TestCase):
                     told = [f["code"] for f in WP.blocking_findings(model) if f["code"] == "WAREHOUSE_NO_PERSONNEL_EXIT"]
                     self.assertEqual(told, ["WAREHOUSE_NO_PERSONNEL_EXIT"] if shut else [])
                     self.assertEqual(model, before, "the review changes no plan")
+                    for note in WP.blocking_findings(model) if shut else ():
+                        if note["code"] == "WAREHOUSE_NO_PERSONNEL_EXIT":
+                            self.assertIn("مساحة مغلقة بلا بوابة: «", note["message"])
 
     def test_a_door_under_a_canopy_that_states_no_walls_is_a_way_out(self):
         """26 Dec 2026: a warehouse whose only door for people, or for trucks, opens under a canopy or a porch was
