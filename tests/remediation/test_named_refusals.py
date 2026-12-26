@@ -799,13 +799,12 @@ class ARefusedEditSaysWhatStoppedIt(unittest.TestCase):
 
     def test_no_table_tells_him_to_try_other_sizes_for_every_refusal(self):
         from acs_plan_http import PLAN_ERROR_ARABIC
-        page = (ROOT / 'public/app/ui/connected-workspace.mjs').read_text(encoding='utf-8')
-        self.assertNotIn('أبعادًا أخرى', PLAN_ERROR_ARABIC['INVALID_GEOMETRY'])
-        self.assertIn("INVALID_GEOMETRY:'%s'" % PLAN_ERROR_ARABIC['INVALID_GEOMETRY'], page)
+        self.assertNotIn('أبعادًا أخرى', PLAN_ERROR_ARABIC['INVALID_GEOMETRY'])     # the page's: test_chat_edit_launch_ui.mjs
 
 
 class EveryCodeHasATitle(unittest.TestCase):
-    """The page shows a note under its code's title: with none it read «ملاحظة تحتاج المراجعة»."""
+    """The page shows a note under its code's title: with none it read «ملاحظة تحتاج المراجعة».
+    The tables themselves are held by test_type_review_words.mjs, which imports them."""
 
     def test_each_code_that_can_stop_an_approval_has_one_title(self):
         pages = {path: path.read_text(encoding='utf-8') for path in sorted((ROOT / 'public' / 'app').rglob('*.mjs'))}
@@ -820,25 +819,6 @@ class EveryCodeHasATitle(unittest.TestCase):
             for code in (c for c in codes if '_EDIT_' not in c):     # an edit's refusal has its own words
                 with self.subTest(module=module, code=code):
                     self.assertTrue([p for p, text in pages.items() if re.search(r"\b%s ?: ?'[^']*[\u0600-\u06ff]" % code, text)])
-
-    def test_a_warehouse_s_notes_reach_the_page_under_their_titles(self):
-        """26 Dec 2026: «لا يوجد في المستودع باب للأفراد» was shown as «ملاحظة تحتاج المراجعة»."""
-        source = (ROOT / 'warehouse_planning.py').read_text(encoding='utf-8')
-        words = (ROOT / 'public/app/ui/review-words.mjs').read_text(encoding='utf-8')
-        table = words[words.index('WAREHOUSE_ISSUE_NAMES={'):]
-        titles = re.findall(r"(WAREHOUSE_[A-Z_]+):'([^']+)'", table[:table.index('};')])
-        self.assertEqual(len({title for _, title in titles}), len(titles), 'no two notes share a title')
-        self.assertLessEqual({code for code, _ in titles}, set(re.findall('WAREHOUSE_[A-Z_]+', source)))
-        self.assertIn('Object.assign(issueNames, PLOT_ISSUE_NAMES, TYPE_ISSUE_NAMES, WAREHOUSE_ISSUE_NAMES)',
-                      (ROOT / 'public/app/ui/plot-rules.mjs').read_text(encoding='utf-8'))
-
-    def test_the_tables_the_review_merges_do_not_overwrite_each_other(self):
-        app = ROOT / 'public' / 'app'
-        seen = {}
-        for name in ('core/residential-program.mjs', 'core/plot-rules.mjs', 'ui/review-words.mjs'):
-            for code in set(re.findall(r"^ +([A-Z][A-Z0-9_]+): ?'[^']*[\u0600-\u06ff]", (app / name).read_text(encoding='utf-8'), re.M)):
-                self.assertNotIn(code, seen, name)
-                seen[code] = name
 
 
 if __name__ == '__main__':

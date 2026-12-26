@@ -464,11 +464,10 @@ class StoreysTheOwnerDidNotAskFor(unittest.TestCase):
             [note] = extra(brief, n + 2)
             self.assertIn("وكتبتَ في وصفك %s؛ الدور الزائد" % wrote, note["ar"], brief)
             self.assertEqual(note["levels"], ["L%d" % n, "L%d" % (n + 1)], brief)
-        # Advice in the review, under a title true of both; his number written as the note asks clears it.
+        # Advice in the review (its title is held by test_type_review_words.mjs); his number written as the note asks clears it.
         found = TR.review(built[4], "عمارة سكنية: محلات في الدور الأرضي وفوقها 3 أدوار شقق")
         self.assertNotIn("UNASKED_STOREY", codes(found["blocking"]))
         self.assertIn("UNASKED_STOREY", codes(found["advisory"]))
-        self.assertIn("UNASKED_STOREY:'دور زائد على ما كتبته'", (ROOT / "public/app/ui/review-words.mjs").read_text(encoding="utf-8"))
         self.assertEqual(extra("عمارة سكنية من 4 أدوار: محلات في الدور الأرضي وشقق فوقها", 4), [])
 
 
