@@ -145,6 +145,40 @@ class Restack(unittest.TestCase):
             out = edited(villa(2), another(n, 'below', elevation=-6.4))
             self.assertEqual(stack(out), [('LN', -2, -6.4), ('L-1', -1, -3.2), ('L0', 0, 0), ('L1', 1, 3.2)], n)
 
+    def test_a_house_entered_from_the_storey_under_its_ground_floor_stays_on_its_street(self):
+        """The last look, 26 December 2026: the storeys were counted from the name «الدور الأرضي», so a house entered
+        from «التسوية» stood 3.2 m over its yard once that storey was removed, and sank 6.4 m when one was added."""
+        import acs_residential_access as A
+        door = {'id': 'u1_land_d9', 'edge': 'N', 'offset': 1.5, 'width': 1.2, 'height': 2.1, 'material': 'wood'}
+        opened = lambda t, tag: {'floors': {t: {'rooms': [{'id': tag + '_land', 'doors': upstairs(tag)[0]['doors'] + [dict(door)]}]}}}
+        for low in ('التسوية', 'المواقف', 'الدور النصف أرضي', 'الديوانية'):
+            for own in (False, True):
+                plan = villa(3, basement=False)
+                for level, name in zip(plan['levels'], (low, 'الدور الأرضي', 'الدور الأول')):
+                    level['name'] = name
+                plan = own_stairs(plan) if own else plan
+                for name, reply, left in (
+                        ('the lowest removed, a door given to the next', {'removed': [{'level': 'L0'}], 'edit': opened('up1', 'u1')}, ['L1', 'L2']),
+                        ('its ground floor removed', {'removed': [{'level': 'L1'}]}, ['L0', 'L2']),
+                        ('the top removed', {'removed': [{'level': 'L2'}]}, ['L0', 'L1']),
+                        ('one between', another(1, name='دور الضيوف', elevation=3.2), ['L0', 'LN', 'L1', 'L2']),
+                        ('one on top', another(3, name='الدور الثاني', elevation=9.6), ['L0', 'L1', 'L2', 'LN'])):
+                    with self.subTest(low=low, own_stairs=own, edit=name):
+                        out = edited(plan, reply)
+                        self.assertEqual([(i, n, round(z, 2)) for i, n, z in stack(out)], [(i, n, round(3.2 * n, 2)) for n, i in enumerate(left)])
+                        self.assertEqual((A.entry_findings(out), A.street_storey(out)), ([], 0))
+
+    def test_a_ground_floor_renamed_under_the_street_stays_where_it_is(self):
+        """«الدور الأرضي (تحت مستوى الشارع الخلفي)»: the new name alone put the house 3.2 m lower, and the paid edit
+        was refused for a house with no way in."""
+        import acs_residential_access as A
+        for name in ('الدور الأرضي (تحت مستوى الشارع الخلفي)', 'الدور الأرضي تحت الشارع بنصف متر', 'الدور الأرضي (تحت مستوى الشارع بمتر)'):
+            for plan in (villa(2, basement=False), own_stairs(villa(2, basement=False)), villa(2)):
+                with self.subTest(name=name, storeys=len(plan['levels'])):
+                    out = edited(plan, {'edit': {'levels': [{'id': 'L0', 'name': name}]}})
+                    self.assertEqual(stack(out), stack(plan))
+                    self.assertEqual((A.entry_findings(out), A.street_storey(out)), ([], 0))
+
     def test_storeys_of_other_heights_keep_them(self):
         plan = villa(3)
         for lv, z in zip(plan['levels'], (-4, 0, 4.5, 7.7)):

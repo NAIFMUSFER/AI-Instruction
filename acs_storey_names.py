@@ -145,15 +145,10 @@ def said_storeys(chosen, levels=(), label=''):
 BELOW_GRADE_M = -1.0        # a storey whose floor is this far below the ground is a basement
 # «قبو» as a word of its own: «دور القبول والتسجيل» and «المراقبون» hold its letters and no basement
 # (25 Dec 2026: a ground floor so named was numbered -1 and sunk 3.2 m, and a sound house refused).
-BASEMENT_WORDS = re.compile(r'(?<![ء-ي])[وف]?[بلك]?(?:ال|لل)?قبو(?:ا|ان|ين|ات|ها)?(?![ء-ي])|سرداب|بدروم|بدرون|بيسمي?نت'
+BASEMENT_WORDS = re.compile(r'(?<![ء-ي])[وف]?[بلك]?(?:ال|لل)?قبو(?:ا|ان|ين|ات|ها)?(?![ء-ي])|سرداب|بدروم|بدرون'
                             r'|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض')
-# In a storey's own name «تحت مستوى الشارع» settles it even after «الدور الأرضي»: they are the words the question
-# about the street asks him to write (acs_residential_access.no_entrance). In a brief they may speak of the land.
-_BELOW_STREET = re.compile(r'تحت\s+(?:مستوي\s+)?(?:ال)?شارع')
-# A floor half under the ground says the ground's word and is not the ground floor.
-_HALF_GROUND = re.compile(r'(?:نصف|نص|شبه|half|semi|sub|lower)[\s_-]*(?:ال)?(?:ارضي|ground)|ارضي\s+(?:ال)?(?:سفلي|منخفض)')
-# A storey that says it is the street's own is not put under the ground floor.
-_STREET_WORDS = re.compile(r'شارع|street|مدخل(?!\s+(?:ال)?سيار)|entrance')
+# A customer who writes «مع بيسمنت» asks for one. A storey so named is numbered by none of it.
+BASEMENT_ASKED = re.compile(BASEMENT_WORDS.pattern + r'|بيسمي?نت')
 _GROUND_WORDS = re.compile(r'(?:^|[\s_(-])(?:ال)?ارضي|ground')
 _OVER = re.compile(r'(?:^|[\s_(-])(?:فوق|اعلي|مع|over|above|with)\b')          # «الدور الأول فوق القبو» is no basement
 _MEZZANINE = re.compile(r'ميزان|mezzanine', re.I)
@@ -178,21 +173,14 @@ def _plain(value):
 
 
 def _basement(level):
-    """A basement by its number, its kind or its own words, whatever height it states."""
-    return type(level.get('index')) is int and level['index'] < 0 or says_basement(level)
-
-
-def says_basement(level):
-    """Whether its kind or its own words call a storey a basement, whatever its number: «الدور
+    """A basement by its number, its kind or its own words, whatever height it states: «الدور
     الأرضي فوق القبو» is a ground floor, «القبو تحت الدور الأرضي» is not."""
-    if str(level.get('kind') or '').strip().lower() == 'basement':
+    index, kind = level.get('index'), str(level.get('kind') or '').strip().lower()
+    if kind == 'basement' or (type(index) is int and index < 0):
         return True
     for key in ('name', 'id', 'kind', 'template'):
         text = _plain(level.get(key))
-        street = _BELOW_STREET.search(text)
-        if street and not _OVER.search(text[:street.start()]):
-            return True
-        below, ground = BASEMENT_WORDS.search(text), None if _HALF_GROUND.search(text) else _GROUND_WORDS.search(text)
+        below, ground = BASEMENT_WORDS.search(text), _GROUND_WORDS.search(text)
         if below or ground:
             return bool(below) and not (ground and ground.start() < below.start()) and not _OVER.search(text[:below.start()])
         if key == 'id' and re.match(r'\s*b\d', text):          # B1, B2
@@ -200,42 +188,20 @@ def says_basement(level):
     return False
 
 
-def _under_ground_floor(levels):
-    """The places in ``levels`` of the storeys under one whose own name says it is the ground floor, whatever
-    their numbers: «دور نصف أرضي»، «التسوية» and «دور الخدمات» stored as 0 under «الدور الأرضي» (26 Dec 2026:
-    such a house was asked which storey is at the street, though its own names answer). Not one whose name
-    says that it meets the street or is an upper storey: which of the two it is, is then asked."""
-    rows = [(at, l, _plain(l.get('name')).strip() or _plain(l.get('id'))) for at, l in enumerate(levels or [])
-            if isinstance(l, dict) and l.get('kind') != 'roof']
-
-    def lower(a, b):
-        known = [(x, y) for x, y in ((a[1].get('index'), b[1].get('index')), (_elevation(a[1]), _elevation(b[1])))
-                 if type(x) in (int, float) and type(y) in (int, float)]
-        return all(x < y for x, y in known) if known else a[0] < b[0]
-
-    def ground(text):
-        word, upper = _GROUND_WORDS.search(text), _UPPER_WORDS.search(text)
-        return bool(word) and not (upper and upper.start() < word.start() or _OVER.search(text[:word.start()]) or _HALF_GROUND.search(text))
-    floors = [row for row in rows if ground(row[2]) and not _basement(row[1])]
-    return {row[0] for row in rows if not (ground(row[2]) or _STREET_WORDS.search(row[2]) or _UPPER_WORDS.search(row[2]))
-            and any(lower(row, floor) for floor in floors)}
-
-
-def below_grade(level, levels=()):
-    """A storey under the ground: a basement by its number, kind or words (_basement), one whose
-    floor is stated BELOW_GRADE_M or lower, or, of a plan's ``levels``, one under its ground floor."""
+def below_grade(level):
+    """A storey under the ground: a basement by its number, kind or words (_basement), or one whose
+    floor is stated BELOW_GRADE_M or lower."""
     height = _elevation(level)
-    return (_basement(level) or (height is not None and height <= BELOW_GRADE_M)
-            or any(levels[at] is level for at in _under_ground_floor(levels)))
+    return _basement(level) or (height is not None and height <= BELOW_GRADE_M)
 
 
 def under_street(levels):
-    """The places in ``levels`` of the storeys under the one entered from the street: the basements, those
-    under the storey named the ground floor (_under_ground_floor), and one that is low by its stated height
-    alone only where another stands at the street (a house on a slope): a floor a metre under the yard with
-    nothing beside it is entered by steps. None where every storey is below: the lowest is then entered."""
+    """The places in ``levels`` of the storeys under the one entered from the street: the basements,
+    and one that is low by its stated height alone only where another stands at the street (a house
+    on a slope): a floor a metre under the yard with nothing beside it is entered by steps. None
+    where every storey is below: the lowest is then the one entered."""
     rows = [(at, l) for at, l in enumerate(levels or []) if isinstance(l, dict) and l.get('kind') != 'roof']
-    under = {at for at, l in rows if _basement(l)} | _under_ground_floor(levels)
+    under = {at for at, l in rows if _basement(l)}
     if any(_elevation(l) is not None and abs(_elevation(l)) < -BELOW_GRADE_M for at, l in rows if at not in under):
         under |= {at for at, l in rows if below_grade(l)}
     return under if len(under) < len(rows) else set()
@@ -273,6 +239,28 @@ def over_another(level):
     return False if low else None
 
 
+# What two storeys' own names say of the street, read only where their doors leave it open
+# (acs_residential_access.entered_index): no number, no height and no basement comes of them.
+_NOT_GROUND = re.compile(r'(?:نصف|نص|شبه|تحت|half|semi|sub|lower|under|below)[\s_-]*(?:(?:ال)?دور\s+)?(?:ال)?(?:ارضي|ground)'
+                         r'|ارضي\s+(?:ال)?(?:سفلي|منخفض)')
+_UNDER_STREET = re.compile(r'تحت\s+(?:مستوي\s+)?(?:ال)?شارع|بيسمي?نت')
+
+
+def says_ground(level):
+    """Whether a storey calls itself the ground floor, by its name, else by its id: not «دور نصف أرضي»,
+    «المواقف تحت الدور الأرضي» nor «الدور الأول فوق الأرضي»."""
+    text = _plain(level.get('name')).strip() or _plain(level.get('id'))
+    ground, upper = _GROUND_WORDS.search(text), _UPPER_WORDS.search(text)
+    return bool(ground) and not (upper and upper.start() < ground.start() or _OVER.search(text[:ground.start()])
+                                 or _NOT_GROUND.search(text))
+
+
+def says_under_street(level):
+    """Whether a storey's name puts it under the street: «تحت مستوى الشارع», the words the question about the
+    street asks him to write (acs_residential_access.no_entrance), or «بيسمنت»."""
+    return bool(_UNDER_STREET.search(_plain(level.get('name'))))
+
+
 def _follow(part, keys, had, by):
     """What ``part`` says of its storey (``keys[0]``) and of the one it leads to moves ``by`` with the
     storey, where it says one of the numbers in ``had``: the ones the storey had. A stair an edit kept
@@ -308,20 +296,13 @@ def number_from_street(building, saved=None):
     it -1, the next one down -2, and the street's floor is height 0. Said to the designers too;
     done here for one that counts from its basement up. ``saved``: the levels of the plan an edit
     started from, whose street storey keeps the number it has. True when it changed them. A plan
-    with nothing under its street storey keeps its numbers. A new plan's street storey is the one
-    the review says people come into (acs_residential_access.entered_index): a house entered from
-    «التسوية» alone was put 3.2 m under its yard and its sheets had no entrance (26 Dec 2026). An
-    edit is read by the storeys alone: a door it adds or moves changes no storey's number."""
+    with nothing under its street storey keeps its numbers."""
     levels = building.get('levels') if isinstance(building, dict) else None
     levels = [l for l in levels if isinstance(l, dict)] if isinstance(levels, list) else []
     if not levels or any(type(l.get('index')) is not int for l in levels):
         return False
     storeys = [l for l in levels if l.get('kind') != 'roof']
-    if saved:
-        street = street_index(storeys)
-    else:
-        from acs_residential_access import entered_index
-        street = entered_index(building, storeys)
+    street = street_index(storeys)
     under = [l for l in storeys if l['index'] < street]
     by = max(0, street - (street_index(saved) if saved else 0))
     if not under or saved and not by:

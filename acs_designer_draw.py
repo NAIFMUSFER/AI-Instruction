@@ -50,7 +50,7 @@ import acs_storey_geometry as SG  # noqa: E402
 from acs_core_align import core_kind, joined  # noqa: E402
 from acs_geometry_contract import parapet_spans  # noqa: E402
 from acs_site_features import access_layout, car_stalls, drawn_stalls, ground_level, site_features, stalls_said, street_sides, street_width, surface_kind  # noqa: E402
-from acs_storey_names import number_from_street, storey_name  # noqa: E402
+from acs_storey_names import number_from_street, storey_name, street_index  # noqa: E402
 
 VERSION = 2
 OUTPUTS = "/mnt/session/outputs"
@@ -536,9 +536,8 @@ class Design:
             self.features = [dict(f, kind=f.get("kind") or f.get("role") or f.get("type"))
                              for f in self.features if f.get("kind") != "boundary_wall"]
         self.name = _text(self.meta.get("name") or self.meta.get("title") or self.meta.get("project") or "مشروع " + BRAND, 70)
-        self.ground = min([0.0] + [l["elev"] for l in self.levels if l["index"] >= 0]) - 0.15
-        if any(l["index"] >= 0 for l in self.levels):        # the yard reaches the door people come in by
-            self.ground = min(self.ground, self.street_level()["elev"] - 0.15)
+        self.ground = min(0.0, min(l["elev"] for l in self.levels if l["index"] >= 0) if any(
+            l["index"] >= 0 for l in self.levels) else 0.0) - 0.15
         # The yard the site states lower (a raised loading dock, a floor reached by steps).
         if self.site.get("ground_level_m") is not None:
             self.ground = min(self.ground, ground_level(self.site) or 0.0)
@@ -652,9 +651,9 @@ class Design:
         return PLAN_NORTH_DEG.get(north, 0) if isinstance(north, str) else 0
 
     def street_level(self):
-        """The storey people come into from the street, the one the review names (acs_residential_access.
-        entered_index): the ground floor or, where nobody comes in there, the lower one that is entered."""
-        return ACCESS.street_level(self.levels, self.b)
+        """The storey at the street (acs_storey_names.street_index)."""
+        at = street_index(self.levels)
+        return next(level for level in self.levels if level["index"] == at)
 
     def streets(self):
         """The plot sides a street runs along, as stated: ["N", ...]."""
@@ -686,8 +685,9 @@ class Design:
         return out
 
     def main_entrance(self):
-        """(level, opening, outward (dx, dz)) of the main entrance door, or None."""
-        level = self.street_level()
+        """(level, opening, outward (dx, dz)) of the main entrance door, on the storey the review says people
+        come into (acs_residential_access.entered_index), or None."""
+        level = ACCESS.street_level(self.levels, self.b)
         floor, best = self.floor(level), None
         for o in floor.openings:
             if o["kind"] == "window" or o["item"].get("dock"):
@@ -1781,12 +1781,12 @@ def site_sheet(design, number):
     outline = Region(floor.footprint())
     sheet.loops([[P(*p) for p in loop] for loop in outline.loops()], fill="#cfc8ba", edge=INK, lw=0.5, z=4)
     for level in d.levels:
-        if level["index"] >= 0 and level["index"] > ground["index"]:
+        if level is not ground and level["index"] > 0:
             for loop in Region(d.floor(level).footprint()).loops():
                 sheet.poly([P(*p) for p in loop], edge=INK, lw=0.18, ls=DASH, z=5)
     own = floor.bounds()
     centre = P((own[0] + own[2]) / 2, (own[1] + own[3]) / 2)
-    floors = len([l for l in d.levels if l["index"] >= min(0, ground["index"])])
+    floors = len([l for l in d.levels if l["index"] >= 0])
     sheet.text(centre[0], centre[1] + 2.2, "المبنى", cap=2.8, bold=True, back=True)
     sheet.text(centre[0], centre[1] - 2.6, "%d %s · %s × %s م" % (floors, "دور" if floors == 1 else "أدوار",
                                                                  _m(own[2] - own[0] + t), _m(own[3] - own[1] + t)),
@@ -2322,7 +2322,7 @@ def _level_approach(d, shaped):
     if not entry:
         return None
     level, door, outward = entry
-    if level["index"] > 0 or level["elev"] != 0 or door["sill"] != 0 or d.ground < -0.15 - TOL:
+    if level["index"] != 0 or level["elev"] != 0 or door["sill"] != 0 or d.ground < -0.15 - TOL:
         return None                 # over a lower yard the way in climbs
     edge = door["edge"]
     if OUTWARD[edge] != outward:

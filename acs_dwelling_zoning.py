@@ -107,8 +107,8 @@ import acs_typology_common as T
 from acs_geometry_contract import core_room
 from acs_api_errors import ar_count, unit_ar as _unit_ar, unit_names
 from acs_core_align import PASSAGE_WORDS as _PASSAGE_WORDS
-from acs_residential_access import CIRCULATION_ROLES, ENTRY_ROLES     # where a person comes in and walks
-from acs_storey_names import BASEMENT_WORDS as _BASEMENT, below_grade, own_name, said_storeys
+from acs_residential_access import CIRCULATION_ROLES, ENTRY_ROLES, entered_index     # where a person comes in and walks
+from acs_storey_names import BASEMENT_ASKED as _BASEMENT, below_grade, own_name, said_storeys
 
 GUEST_WC_MAX_M = 6.0        # a guest WC "next to the majlis": a few steps from its door, never a walk down the flat
 SHARED_WALL_MIN_M = T.SHARED_EDGE_MIN_M   # 0.6 m: a wall, not a corner touch (as acs_validate)
@@ -414,7 +414,7 @@ def level_kind(building, level):
     """'basement', 'mezzanine', 'roof_annex', 'storey', or None for a roof that holds no rooms to live in."""
     kind = str(level.get('kind') or '').lower()
     words = _level_text(level)
-    if below_grade(level, building.get('levels') or ()):
+    if below_grade(level):
         return 'basement'
     if _MEZZANINE.search(words) or kind == 'mezzanine':
         return 'mezzanine'
@@ -633,11 +633,11 @@ def _fmt(value):
 class _Place:
     """Where a finding is: the floor template, its levels and the flat."""
 
-    def __init__(self, template, levels, unit, single, names=None, building=None):
+    def __init__(self, template, levels, unit, single, names=None, building=None, street=0):
         self.template, self.unit, self.single = template, unit, single
         self.levels = [str(l.get('id') or template) for l in levels]
-        # A floor at grade: its doors to the outside are entrances (an upper floor's open onto balconies).
-        self.ground = any(l.get('index') in (0, None) for l in levels)
+        # The storey people come into (``street``): its doors to the outside are entrances (an upper floor's open onto balconies).
+        self.ground = any(l.get('index') in (street, None) for l in levels)
         floors = ' و'.join(T.floor_name(l['index'] if type(l.get('index')) is int else 0, building) for l in levels)
         self.ar = (floors + ': ' if floors else '') if single or not unit else \
             ('%s، %s: ' % (floors, _unit_ar(unit, names)) if floors else '%s: ' % _unit_ar(unit, names))
@@ -1009,11 +1009,12 @@ def zoning_findings(building, brief=None):
         by_template[level['template']].append(level)
     found, dwellings = [], defaultdict(list)
     request, names = _dining_request(brief), unit_names(building)
+    street = entered_index(building, T.occupied_levels(building))
     for template, levels in by_template.items():
         rooms = T.rooms_of(building, template)
         for unit, own in _groups(rooms, single).items():
             here = []
-            counts = _floor(rooms, own, _Place(template, levels, unit or None, single, names, building), wall_t, here, request)
+            counts = _floor(rooms, own, _Place(template, levels, unit or None, single, names, building, street), wall_t, here, request)
             # A floor read as one dwelling for want of unit_ids is zoned only where
             # someone lives: not a basement car park, nor a lobby floor.
             if single or unit or counts['zoned']:

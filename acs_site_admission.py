@@ -273,7 +273,7 @@ def ground_template(building):
         return None
     storeys = [(i, level) for i, level in enumerate(levels) if isinstance(level, dict)
                and level.get("kind") != "roof" and isinstance(level.get("template"), str)
-               and not below_grade(level, levels)]
+               and not below_grade(level)]
     if not storeys:
         return None
 

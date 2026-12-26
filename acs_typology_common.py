@@ -338,7 +338,7 @@ def storeys(building):
 def ground_template(building):
     """The layout of the storey entered from the street, or None: never a basement's."""
     from acs_residential_access import street_level
-    return (street_level(occupied_levels(building)) or {}).get('template')
+    return (street_level(occupied_levels(building), building) or {}).get('template')
 
 
 def template_indices(building):
