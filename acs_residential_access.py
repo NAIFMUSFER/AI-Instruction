@@ -1759,6 +1759,51 @@ def upper_street_told(brief=None):
     """Whether the brief tells of a slope, of an upper street or of an upper entrance."""
     return upper_entrance_told(brief) or _in_brief(_uphill(),brief)
 
+# A way in asked for on the first storey above the street, as people write it. «باب غرفة النوم» is no way in.
+_TO=r'(?<!\w)(?:و|ف)?(?:ب|ل)?(?:ال|لل)?'
+_WAY_IN=re.compile(_TO+r'(?:(?<!ما له )مدخل(?:ين|ان|ا|ه|ها)?|مداخل|دخول(?:ه|ها)?|[يتنا]دخل(?:ون|ه)?|باب(?:ين|ان|ا|ه)?(?!\s+(?:(?:علي|الي|بين)\s+)?'
+                       r'(?:ل|لل|ال)?(?:غرف|حمام|مطبخ|صال|بلكون|شرف|تراس|مصعد|موزع|ممر|سطح)))(?!\w)')
+_ITS=re.compile(r'(?<!\w)(?:و|ف)?(?:له|فيه|عليه)(?!\w)')
+_OF_STREET=re.compile(r'(?<!\w)(?:(?:و|ف)?(?:من|علي)\s+|ب)(?:ال)?(?:(?:مستوي|منسوب|جهه)\s+(?:ال)?)?(?:شارع|خلف|خلفي|امامي|جانبي|ورا|وراء)(?!\w)')
+_ITS_ROOMS=re.compile(r'غرف|نوم|صال|حمام|مجلس|مطبخ|جناح|اجنحه|مكتب|مكاتب|شق[هقت]|سكن|بلكون|تراس')
+_BY_STAIR=re.compile(r'(?<!\w)(?:و|ب)?(?:درج|سلم|سلالم)(?!\w)(?!\s+داخل)|(?<!\w)(?:بال|(?:عبر|من|مع|طريق)\s+ال)(?:درج|سلم)(?!\w)|(?:درج|سلم)\s+(?:ال)?خارجي')
+
+def _storey_said(words):
+    """A storey as a sentence names it: «للدور الأول»، «في الأول»، and «والأول …» where a part of it begins."""
+    return (r'(?:'+_TO+r'(?:دور|طابق)\s+(?:ال)?|(?<!\w)(?:و|ف)?(?:(?:في|من|علي)\s+ال|لل|بال)|^\s*(?:و|ف)?ال)(?:'+words+r')(?!\w)')
+_OTHER_STOREY=re.compile(_storey_said('ارضي|سفلي|ثاني|ثالث|رابع|خامس|سادس|سابع|اخير')+'|'+_TO+r'(?:ارضي|سطح|ملحق)(?!\w)')
+_PART=re.compile(r'[،,]|\s(?=و(?:(?:في|من)\s+)?(?:ال|لل|بال|ل|ب)?(?:دور|طابق|ارضي|سفلي|اول|علوي|ثاني|ثالث|اخير|قبو|سطح)(?!\w))')
+
+@lru_cache(maxsize=4)
+def _first_above(second,uphill):
+    return re.compile(_storey_said('اول|علوي|فوقي|فوقاني'+('|ثاني' if second else ''))+r'|(?:(?<=مدخل )|(?<=مدخلا ))(?:ال)?علويا?(?!\w)|'
+        r'(?:(?<=مدخل )|(?<=دخول ))من\s+فوق(?!\w)|(?<!\w)و?لكل\s+(?:دور|طابق)(?!\w)|(?<!\w)و?كل\s+(?:دور|طابق)(?=\s+(?:له\s+|فيه\s+|ب)مدخل)'
+        +(r'|(?<!\w)(?:من\s+|علي\s+|ل|ب)كل\s+شارع(?!\w)' if uphill else ''))
+
+def upper_way_in_asked(brief=None,second=False):
+    """Whether the customer's words may ask for a way in on the first storey above the street: a word for one and a word
+    for that storey in one sentence, whatever stands between them. It is generous, for it opens no door: the review ASKS
+    about a door of that storey's halls instead of taking it away (acs_plot_rules._upper_voids). Left out are a way in
+    ruled out, one reached by a stair outside, one said of another storey («الأرضي مدخل ومجلس، والأول غرف»), and the
+    house's own in a sentence that only tells that storey's rooms («المدخل من الشمال، والدور الأول ثلاث غرف نوم»).
+    ``second``: that storey is the one «الدور الثاني» says."""
+    from acs_storey_names import BASEMENT_ASKED,_plain
+    if upper_entrance_told(brief):return True
+    if brief is None:brief=(_dwelling_brief.get() or ('',))[0]
+    if not isinstance(brief,str):return False
+    first=_first_above(bool(second),_in_brief(_uphill(),brief))
+    for sentence in re.split(r'[.\n؛;!؟?](?!\d)',_plain(brief)):
+        ways=[];said=[];last=None                           # the storey named last: this one, another, or none yet
+        for part in _PART.split(sentence):
+            if _BY_STAIR.search(part):continue
+            mine,way=_said(first,part),_said(_WAY_IN,part)
+            if mine and way:return True
+            last=True if mine else False if _OTHER_STOREY.search(part) or BASEMENT_ASKED.search(part) else last
+            if way:ways.append((last,bool(last and _ITS.search(part))))
+            if mine:said.append((bool(_OF_STREET.search(part)),not _ITS_ROOMS.search(part)))
+        if any(street or bare and storey is not False or its for street,bare in said for storey,its in ways):return True
+    return False
+
 _ON_STREET=re.compile(r'(?<![^\s(«-])(?<!مطل )(?<!يطل )(?<!اطلاله )(?:'+_STREET+r'|(?<=دور )(?:ال)?شارع(?!\w))')
 
 def on_a_street(level):
@@ -1778,23 +1823,28 @@ def upper_hall(room):
 # A door upstairs stands in the place of the one below it no further than this along the wall.
 SAME_DOOR_M=1.0
 
-def own_upper_entrance(building,template,room,door,brief=None):
-    """Whether ``door``, of a room of the first storey above the street's, is that storey's own way in. It is where the
-    room is an entrance by its role or its name, but for two. The street storey's entrance drawn again: the same name as
-    it is written, and its outside door on the same side, in the same place. And the inner hall of a flat, among two
-    lived-in homes or more, which is entered from the common landing; a house of a pair has a stair of its own."""
+def street_entrance_again(building,room,door):
+    """Whether an upper room and its outside door are the street storey's drawn again: the same name as it is written,
+    and the door on the same side, in the same place."""
     from acs_storey_names import _plain,said_name
-    if str(room.get('role') or '').lower() not in _ENTRANCE_ROOM and not _named_entrance(room):return False
     def place(r,d):
         lo,hi=portals({'rect':r['rect'],'doors':[d]},d['edge'])[0]
         return d['edge'],(lo+hi)/2
     name=lambda r:' '.join(_plain(said_name(r)).split())
-    storeys=list(_rooms_of(building))
     street=(street_level([l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']) or {}).get('template')
-    below=next((rows for t,rows in storeys if t==street),[])
+    below=next((rows for t,rows in _rooms_of(building) if t==street),[])
     side,at=place(room,door)
-    if any(name(r)==name(room) and any(s==side and abs(a-at)<=SAME_DOOR_M+EPS for s,a in (place(r,d) for d in outside_doors(r,below)))
-           for r in below):return False
+    return any(name(r)==name(room) and any(s==side and abs(a-at)<=SAME_DOOR_M+EPS for s,a in (place(r,d) for d in outside_doors(r,below)))
+               for r in below)
+
+def own_upper_entrance(building,template,room,door,brief=None):
+    """Whether ``door``, of a room of the first storey above the street's, is that storey's own way in. It is where the
+    room is an entrance by its role or its name, but for two. The street storey's entrance drawn again
+    (street_entrance_again). And the inner hall of a flat, among two lived-in homes or more, which is entered from the
+    common landing; a house of a pair has a stair of its own."""
+    if str(room.get('role') or '').lower() not in _ENTRANCE_ROOM and not _named_entrance(room):return False
+    if street_entrance_again(building,room,door):return False
+    storeys=list(_rooms_of(building))
     unit=room.get('unit_id')
     return (not unit or len(lived_in(r for _,rows in storeys for r in rows))<2 or dwelling_kind(building,brief)==SINGLE_DWELLING
             or any(r.get('unit_id')==unit and stair_room(r) and _climbs(building,template,r) for t,rows in storeys if t==template for r in rows))

@@ -1408,6 +1408,7 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     # «هل الدور الأول على شارع؟»: a text that is the customer's answer and nothing more is kept, whatever the reply
     # did with it. An edit that asks for anything is not read for one, so an unchanged reply is refused as it was.
     acs_plot_rules.take_street_answer(before.model, detached_candidate, _JOB_LINE.sub('', said), before.brief)
+    acs_plot_rules.keep_way_in(before.model, detached_candidate, _JOB_LINE.sub('', said))
     reject_unchanged_chat_candidate(before.model, detached_candidate, outcome, said)
     _state_new_seating_defaults(before.model, detached_candidate)
     manifest = getattr(before, 'semantic_lock_manifest', None) or {}
