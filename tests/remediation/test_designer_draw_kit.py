@@ -976,7 +976,7 @@ class TheCommandLine(unittest.TestCase):
         # The sandbox mounts the checks folder read-only and runs the file by its path.
         import acs_agent_designer as AG
         checks, out, elsewhere = self.folder(), self.folder(), self.folder()
-        for name in {AG.DRAW_KIT_FILE, *AG.CHECK_FILES}:
+        for name in {AG.DRAW_KIT_FILE, *AG.CHECK_FILES, *AG.CHECK_DATA}:
             shutil.copy(ROOT / name, checks)
         rooms = pair(doors=[{"id": "d", "edge": "E", "offset": 2.0, "width": 0.9},
                             {"id": "far", "edge": "N", "offset": 12.0, "width": 0.9}],

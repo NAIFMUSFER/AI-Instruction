@@ -44,6 +44,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import acs_geometry_contract as GC  # noqa: E402  (beside this file: the sandbox mounts them)
 import acs_report_facts as RF  # noqa: E402
+import acs_residential_access as ACCESS  # noqa: E402
 import acs_roof as ROOF  # noqa: E402
 import acs_storey_geometry as SG  # noqa: E402
 from acs_core_align import joined  # noqa: E402
@@ -555,9 +556,9 @@ class Design:
             if rooms and level.get("template") not in floors:
                 floors[level["template"]] = {"rooms": rooms}
                 stated.append(dict(level, elevation=_f(level.get("elevation"), (_f(level.get("index")) or 0.0) * self.fh)))
-        self.built = ROOF.with_default_roof(dict(
+        self.built = ROOF.with_default_roof(ACCESS.one_doorway(dict(
             b, floors=floors, levels=self.levels + stated, floor_height=self.fh, wall_h=self.wh, wall_t=self.t,
-            site=b.get("site") if isinstance(b.get("site"), dict) else {}))[0]
+            site=b.get("site") if isinstance(b.get("site"), dict) else {})))[0]
         self.levels = [l for l in self.built["levels"] if l.get("kind") != "roof"]
         self.roofs = sorted((l for l in self.built["levels"] if l.get("kind") == "roof"), key=lambda l: l["elevation"])
         self._floors = {l["node"]: Floor(self, self.built["floors"][l["template"]]["rooms"], index=l["index"],

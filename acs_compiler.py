@@ -2158,7 +2158,9 @@ OBJECT_REPORT = {}
 
 def compile_building(data, out_path, gltf_layout=None):
     global _OBJ_ACC, OBJECT_REPORT
+    from acs_residential_access import one_doorway
     from acs_stairs import has_stair_forms, stair_connections
+    data = one_doorway(data)            # a door stated by both its rooms is one door, one leaf
     if has_stair_forms(data):
         stair_connections(data)  # Fail closed before rendering declared stair forms.
     _OBJ_ACC = {"requested": 0, "generated": 0, "generic_box": [], "unsupported": [], "by_kind": {}}

@@ -1271,7 +1271,8 @@ def drawn_room_stairs(model: dict) -> list:
     room whose flights left no floor landing, and whose door opened onto the
     treads, reviewed as PASS). Roof levels are left out: a roof deck's stair head
     is the storey below's stair."""
-    out = []
+    from acs_residential_access import one_doorway
+    model, out = one_doorway(model), []              # the doors level_drafting draws
     t = float(model["wall_t"]) if _num(model.get("wall_t")) and model["wall_t"] > 0 else 0.15
     half = t / 2
     from acs_geometry_contract import level_elevation, room_floor_offset
@@ -1576,6 +1577,8 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
     level = next((v for v in model["levels"] if v.get("index") == level_index), None)
     if level is None:
         raise PlanError("LEVEL_NOT_FOUND", "Requested level is absent")
+    from acs_residential_access import one_doorway
+    model = one_doorway(model, level["template"])       # a door stated by both its rooms is one door
     rooms = [r for r in model["floors"][level["template"]]["rooms"] if isinstance(r, dict)]
     t = float(model["wall_t"]) if _num(model.get("wall_t")) and model["wall_t"] > 0 else 0.15
     half = t / 2

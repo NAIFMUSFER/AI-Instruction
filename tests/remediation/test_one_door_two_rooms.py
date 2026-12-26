@@ -141,6 +141,56 @@ class TwoRecordsOfOneDoor(unittest.TestCase):
                 self.assertEqual(messages(self.moved(plan, -1.1)[1]), [])
 
 
+class OneDoorInTwoWidths(unittest.TestCase):
+    """The files draw one door (test_same_facts_everywhere), and the customer is told both widths."""
+    def pair(self, width, by=0):
+        model = house()
+        bath = rooms(model, 'upper')['bath_u']
+        bath['doors'][0].update(width=width, offset=bath['doors'][0]['offset'] + by)
+        return model
+
+    def told(self, model):
+        report = review(model)
+        self.assertTrue(report['can_approve'], messages(report))
+        return [i['message'] for i in report['advisories'] if i['code'] == 'DOOR_TWO_WIDTHS']
+
+    def test_both_widths_the_storey_and_the_two_rooms_are_told(self):
+        whole = house()
+        self.assertEqual(self.told(whole), [])
+        bath = rooms(whole, 'upper')['bath_u']
+        width = bath['doors'][0]['width']
+        said, = self.told(self.pair(width - .2))
+        for word in ('«حمام علوي»', '«غرفة نوم 2»', 'الدور الأول', A._metres(width) + ' م', A._metres(width - .2) + ' م'):
+            self.assertIn(word, said)
+        self.assertIn('بعرض %s م' % A._metres(width), said)
+        self.assertEqual(self.told(self.pair(width, .05)), [], 'one width a few centimetres apart is drawn once, nothing to ask')
+
+    def test_the_wider_is_drawn_only_where_the_wall_holds_it(self):
+        def drawn(change):
+            model = self.pair(.8)
+            change(model)
+            saved = copy.deepcopy(model)
+            built = A.one_doorway(model)
+            self.assertEqual(model, saved)
+            return [round(d['width'], 3) for d in rooms(built, 'upper')['bath_u']['doors']]
+        self.assertEqual(drawn(lambda m: None), [rooms(house(), 'upper')['bath_u']['doors'][0]['width']])
+        def crowded(m):          # a window of the bathroom stands where the wider one would reach
+            bath = rooms(m, 'upper')['bath_u']
+            d = bath['doors'][0]
+            bath['windows'].append(dict(id='slit', edge='N', offset=d['offset'] + .4 + .15, width=.3, height=.5, sill=1.6))
+        self.assertEqual(drawn(crowded), [.8])
+
+    def test_the_parts_of_a_wide_opening_stay_its_parts(self):
+        model = house()
+        wide = copy.deepcopy(model)
+        self.assertIs(A.one_doorway(model), model)
+        for r in wide['floors']['ground']['rooms']:
+            for d in r['doors']:
+                d['leaf'] = False
+        rooms(wide, 'ground')['kitchen']['doors'][0]['width'] = 1.6
+        self.assertIs(A.one_doorway(wide), wide)
+
+
 class ANarrowDoor(unittest.TestCase):
     def narrowed(self, plan, width, by=0):
         """The review of ``plan`` with one bedroom's door ``width`` wide in both of its records, ``by`` apart."""

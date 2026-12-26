@@ -1512,8 +1512,8 @@ def existing_geometry_verifier(building: dict) -> dict:
     from acs_residential_access import accepted_rooms, room_quality
     room_blocking, room_notes = room_quality(building, accepted_rooms(), transcription)
     # A garden or a terrace walled all round, with no gate, beside a sound house.
-    from acs_residential_access import as_drawn, shut_out
-    notes = notes + room_notes + shut_out(as_drawn(building))
+    from acs_residential_access import as_drawn, shut_out, two_widths
+    notes = notes + room_notes + shut_out(as_drawn(building)) + two_widths(building)
     floors, levels = building['floors'], building['levels']
     from acs_residential_access import issues_as_drawn, opening_collisions
     # Owner's phone 2026-12-08: a room no door reaches was titled «ملاحظة في الأبعاد أو

@@ -1107,6 +1107,90 @@ def mirror_shared_doors(building,exact=True):
                         other['doors'].append(twin);added+=1
     return added
 
+def _doorways(building,template):
+    """[(room, index, room, index)]: the two records of each door that both rooms beside one wall
+    state, a door each could have meant: the review passes them as one way (drawn_passage: up to
+    TWIN_SLACK_M less than the narrower one). An opening without a leaf is not one of these: its
+    records on two neighbours are its parts (mirror_shared_doors)."""
+    factory,rows=industrial(building),{side:[] for side in OPPOSITE}
+    for t,rooms in _rooms_of(building,every=True):
+        if t!=template:continue
+        for r,room in enumerate(rooms):
+            for i,door in enumerate(room['doors'] if isinstance(room.get('doors'),list) else []):
+                side=door.get('edge') if isinstance(door,dict) else None
+                span=_door_span(room,side,door) if side in OPPOSITE and not _leafless(door,factory) else None
+                if span:rows[side].append((edge(room,side)[0],r,i,span,room))
+    found=[]
+    for side in ('N','W'):
+        behind=sorted(rows[OPPOSITE[side]],key=lambda row:row[:3])
+        for line,r,i,(lo,hi),room in rows[side]:
+            for line2,r2,i2,(lo2,hi2),other in behind[bisect_left(behind,(line-WALL_GAP_M,)):bisect_right(behind,(line+WALL_GAP_M,math.inf))]:
+                over=min(hi,hi2)-max(lo,lo2)
+                if other is not room and one_wall(line,line2) and over>max(EPS,min(hi-lo,hi2-lo2)-TWIN_SLACK_M-EPS):
+                    found.append((abs(lo+hi-lo2-hi2),r,i,r2,i2,room,other))
+    out,used=[],set()
+    for _,r,i,r2,i2,room,other in sorted(found,key=lambda row:row[:5]):
+        if not {(r,i),(r2,i2)}&used:
+            used|={(r,i),(r2,i2)};out.append((room,i,other,i2) if r<r2 else (other,i2,room,i))
+    return out
+
+def _one_span(a,i,b,j):
+    """(lo, hi) the door two rooms state is drawn at: the wider of the two where both walls hold it
+    clear of their other doors and windows, else the narrower, else None (each stays as written)."""
+    def free(span):
+        for room,index in ((a,i),(b,j)):
+            side=room['doors'][index]['edge'];_,lo,hi=edge(room,side)
+            if span[0]<lo-EPS or span[1]>hi+EPS:return False
+            for key in ('doors','windows'):
+                for k,o in enumerate(room[key] if isinstance(room.get(key),list) else []):
+                    s=_door_span(room,side,o) if isinstance(o,dict) and o.get('edge')==side and (key,k)!=('doors',index) else None
+                    if s and min(s[1],span[1])-max(s[0],span[0])>EPS:return False
+        return True
+    # Of two alike the one of the first room by id, so the order rooms are listed in moves no door.
+    spans=[(_door_span(room,room['doors'][k]['edge'],room['doors'][k]),str(room.get('id'))) for room,k in ((a,i),(b,j))]
+    return next((s for s,_ in sorted(spans,key=lambda s:(-round(s[0][1]-s[0][0],6),s[1])) if free(s)),None)
+
+def one_doorway(building,template=None):
+    """The plan with every door that its two rooms state apart, or in two widths, written at one
+    place in one width: what the sheets, the exchange files and the 3D draw. Both records keep
+    their ids and every other field. The building given comes back when it states each door once,
+    and is never changed. The review tells the two widths (two_widths).
+
+    25 December 2026: a door of 1 m in the kitchen and 0.8 m in the bath, or two records 1 cm
+    apart, passed the review as one door and stood in the IFC and the sheets as two."""
+    drawn,floors=building,building.get('floors')
+    for name in ([template] if template is not None else list(floors) if isinstance(floors,dict) else []):
+        moved={}
+        for a,i,b,j in _doorways(building,name):
+            span=_one_span(a,i,b,j)
+            for room,k in ((a,i),(b,j)) if span else ():
+                door=room['doors'][k];own=_door_span(room,door['edge'],door)
+                if abs(own[0]-span[0])>1e-6 or abs(own[1]-span[1])>1e-6:
+                    moved.setdefault(id(room),{})[k]=dict({f:v for f,v in door.items() if f!='w'},width=round(span[1]-span[0],6),
+                                                         offset=round((span[0]+span[1])/2-edge(room,door['edge'])[1],6))
+        if moved:
+            if drawn is building:drawn=dict(building,floors=dict(floors))
+            drawn['floors'][name]=dict(floors[name],rooms=[
+                dict(r,doors=[moved[id(r)].get(k,d) for k,d in enumerate(r['doors'])]) if id(r) in moved else r
+                for r in floors[name]['rooms']])
+    return drawn
+
+def two_widths(building):
+    """Advice, never a stop: a door its two rooms state in two widths, and the one that is drawn."""
+    from acs_storey_names import floors_text,said_name
+    out=[]
+    for template in dict.fromkeys(l.get('template') for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof'):
+        at=floors_text([l.get('index',0) for l in building['levels'] if isinstance(l,dict) and l.get('template')==template],building)
+        for a,i,b,j in _doorways(building,template):
+            wide=[hi-lo for lo,hi in (_door_span(r,r['doors'][k]['edge'],r['doors'][k]) for r,k in ((a,i),(b,j)))]
+            span=_one_span(a,i,b,j)
+            if span is None or abs(wide[0]-wide[1])<0.01-EPS:continue
+            out.append({'code':'DOOR_TWO_WIDTHS','room_ref':[template,a.get('id')],'severity':'advisory',
+                        'message':'الباب بين «%s» و«%s» في %s مكتوب بعرضين: %s م و%s م. نرسمه في المخططات والملفات بعرض %s م. '
+                                  'إن كان الصحيح غيره فاكتب عرضه في تعديل مكتوب.'%(
+                                      said_name(a)[:60],said_name(b)[:60],at,*map(_metres,wide),_metres(span[1]-span[0]))})
+    return out[:16]
+
 def as_drawn(building):
     """A copy of the plan with every door written in both of the rooms it joins, as the sheets
     and the 3D draw it: a door on one side of a shared wall opens both, and a wide opening

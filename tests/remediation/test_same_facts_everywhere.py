@@ -190,6 +190,30 @@ class SameFactsEverywhere(unittest.TestCase):
                 for source in STATES["stairs"].split():
                     self.assertEqual([facts[source][("stairs", i)] for i in range(3)], [1, 1, 0], source)
 
+    def test_a_door_its_two_rooms_state_apart_is_one_door_in_every_file(self):
+        """25 December 2026: 1 m in one room and 0.8 m in the other, or two records 1 cm apart, passed the
+        review as one door and stood in the IFC, the 3D and the sheets as two, one over the other."""
+        sources = {"svg": "ways", "dxf": "ways", "ifc": "doors", "gltf": "doors", "obj": "doors", "kit_dxf": "doors"}
+        sound = {s: self.facts["flats"][s][(fact, 1)] for s, fact in sources.items()}
+        for name, by, width in (("1 cm", .01, .9), ("5 cm", .05, .9), ("two widths", 0, .7), ("one jamb", .1, .7)):
+            model = FB.flats()
+            rooms = {r["id"]: r for r in model["floors"]["typical"]["rooms"]}
+            door = rooms["w_bed"]["doors"][0]
+            door.update(offset=door["offset"] + by, width=width)
+            saved = copy.deepcopy(model)
+            FB.KINDS["one door"] = lambda: model
+            try:
+                with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                    facts = make("one door", Path(folder))
+                    for source, fact in sources.items():
+                        got = facts[source][(fact, 1)]
+                        self.assertEqual(len(got), len(sound[source]), source)
+                        self.assertEqual(sorted(round(d[3], 2) for d in got), sorted(round(d[3], 2) for d in sound[source]), source)
+                    self.assertEqual([row for row in disagreements(facts) if "plan" not in (row[2], row[4])], [])
+                    self.assertEqual(model, saved, "the plan the customer saved is not changed")
+            finally:
+                del FB.KINDS["one door"]
+
     def altered(self, kind, name, change):
         """The facts found to disagree once one file is changed by hand."""
         folder = Path(self.folder.name) / kind
