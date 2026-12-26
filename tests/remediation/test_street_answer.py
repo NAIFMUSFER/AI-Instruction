@@ -91,7 +91,7 @@ def after(plan, words=None, brief=BRIEF):
     return kept, review(kept, brief=brief)
 
 
-ASKED = {UPPER: dict(plan=two_entrances, level=1, label='نعم، الدور الأول على شارع', words='الدور الأول على الشارع العلوي',
+ASKED = {UPPER: dict(plan=two_entrances, level=1, label='نعم، الدور الأول على شارع', words='نعم، الدور الأول على شارع',
                      names=['الدور الأرضي', 'الدور الأول (على الشارع العلوي)'], change='ارسم خلف باب «المدخل العلوي»'),
          STOREY: dict(plan=on_a_slope, level=1, label='الدور الأول هو الذي على مستوى الشارع',
                       words='الدور الأرضي تحت مستوى الشارع، والمدخل من الدور الأول',
@@ -488,7 +488,7 @@ class TheWrittenAnswer(unittest.TestCase):
 
     def test_a_text_that_asks_for_more_is_still_an_edit(self):
         """The second question is answered by the note's own words alone: «نعم» does not say which storey."""
-        for question, text in ((UPPER, 'لا'), (UPPER, ASKED[UPPER]['words'] + '. أضف بلكونة'), (UPPER, ASKED[UPPER]['words'] + '؟'),
+        for question, text in ((UPPER, ASKED[UPPER]['words'] + '. أضف بلكونة'), (UPPER, ASKED[UPPER]['words'] + '؟'),
                                (STOREY, 'نعم'), (STOREY, 'لا'), (STOREY, ASKED[STOREY]['words'] + ' وأضف بلكونة'),
                                (STOREY, ASKED[STOREY]['words'] + '؟')):
             with self.subTest(text=text), saved(ASKED[question]['plan']()) as (store, first):
@@ -551,6 +551,85 @@ class TheAction(unittest.IsolatedAsyncioTestCase):
                 self.assertRegex(json.dumps(refused, ensure_ascii=False), 'افتح آخر نسخة')
 
 
+class TheOtherAnswer(unittest.TestCase):
+    """«لا، احذف هذا الباب» beside «نعم»: a version without the door, as free as the yes."""
+
+    LABEL = 'لا، احذف هذا الباب'
+
+    def test_the_door_goes_free_and_the_plan_can_be_approved(self):
+        for how in ('press', 'لا', 'لا.', self.LABEL):
+            with self.subTest(how=how), saved(two_entrances(), lock=('upper', 'bed1')) as (store, first):
+                yes, = questions(S.view(store, PROJECT, ACTOR)['review_findings'])
+                self.assertEqual([(a['question'], a['level_index'], a['label']) for a in (yes, yes['no'])],
+                                 [(UPPER, 1, ASKED[UPPER]['label']), ('no_upper_street', 1, self.LABEL)])
+                if how == 'press':
+                    press(store, first, 'no_upper_street', 1)
+                else:
+                    write(store, first, how)
+                view, ws = S.view(store, PROJECT, ACTOR), S.workspace(store, PROJECT, ACTOR)
+                old, new = ws.get(first).model, ws.get(view['head']).model
+                self.assertEqual(questions(view['review_findings']), [])
+                self.assertTrue(view['authority']['can_approve_concept'])
+                rooms(old, 'upper')['land']['doors'] = [d for d in rooms(old, 'upper')['land']['doors'] if d['id'] != 'up']
+                self.assertEqual((new['floors'], new['levels']), (old['floors'], old['levels']), 'nothing but the door')
+                self.assertEqual({tuple(r) for r in ws.get(view['head']).locked_rooms}, {('upper', 'bed1')})
+                self.assertEqual(new['meta']['assumptions'][-1],
+                                 'سجّلنا جوابك: تم حذف باب «المدخل العلوي» في الجدار الشمالي من الدور الأول، وكان يفتح على الفراغ.')
+                self.assertEqual((view['history'][-1]['note'].split('\n')[0], view['repairs']), ('جواب المالك: ' + self.LABEL, []))
+
+    def test_every_door_the_question_is_about_goes_and_no_other(self):
+        plan = two_entrances('corridor', 'الموزع')
+        rooms(plan, 'upper')['bed1'].update(role='lobby', name='بهو العائلة')
+        rooms(plan, 'upper')['bed1']['doors'].append(dict(door('W', 7), id='second'))
+        rooms(plan, 'upper')['bed2']['doors'].append(dict(door('E', 3.3), id='bedroom'))
+        with saved(plan) as (store, first):
+            no, again = [a['no'] for a in questions(S.view(store, PROJECT, ACTOR)['review_findings'])]
+            self.assertEqual((no, no['label']), (again, 'لا، احذف هذين البابين'))
+            self.assertEqual(no['removes'], 'حذف باب «الموزع» في الجدار الشمالي، وباب «بهو العائلة» في الجدار الغربي من الدور الأول')
+            press(store, first, no['question'], 1)
+            view = S.view(store, PROJECT, ACTOR)
+            left = [d['id'] for r in S.workspace(store, PROJECT, ACTOR).get(view['head']).model['floors']['upper']['rooms'] for d in r['doors']]
+            self.assertEqual([i for i in ('up', 'second', 'bedroom') if i in left], ['bedroom'])
+            self.assertEqual([f['room_ref'] for f in view['review_findings'] if f['code'] == FALL], [['upper', 'bed2']])
+
+    def test_it_is_not_offered_where_the_plan_needs_the_door(self):
+        """The hall's one door: without it the hall has none at all. «لا» is then an edit, and the note says what to do."""
+        plan = two_entrances('corridor', 'الموزع')
+        rooms(plan, 'upper')['bed1'].update(role='lobby', name='بهو العائلة', doors=[dict(door('W', 7), id='only')])
+        for r in plan['floors']['upper']['rooms']:
+            r['doors'] = [d for d in r['doors'] if d.get('id') != 'up' and (r['id'], d['edge']) != ('land', 'W')]
+        with saved(plan) as (store, first):
+            note, = [f for f in S.view(store, PROJECT, ACTOR)['review_findings'] if f['code'] == FALL]
+            self.assertNotIn('no', note['answer'])
+            self.assertIn('«نعم، الدور الأول على شارع»', note['message'])
+            self.assertTrue(note['message'].endswith('وإن لم يكن على شارع، فارسم خلف الباب شرفة بحاجز، أو احذفه.'), note['message'])
+            with self.assertRaisesRegex(AssertionError, 'a paid request was made'):
+                write(store, first, 'لا')
+
+    def test_a_locked_room_keeps_its_door(self):
+        for answer in (lambda store, head: press(store, head, 'no_upper_street', 1), lambda store, head: write(store, head, 'لا')):
+            with saved(two_entrances(), lock=('upper', 'land')) as (store, first):
+                with self.assertRaises(PlanError) as refused:
+                    answer(store, first)
+                self.assertRegex(str(refused.exception), '[ء-ي]')
+                self.assertEqual((refused.exception.code, S.view(store, PROJECT, ACTOR)['head']), ('LOCK_CONTEXT_CHANGED', first))
+
+    def test_an_edit_refused_as_no_change_says_the_question_is_free_to_answer(self):
+        from acs_plan_bridge import ChatEditUnchanged, admit_bound_chat_edit_candidate as admit
+        told = ' وفي المراجعة سؤال عن الشارع ينتظر جوابك: أجب عنه من الأزرار تحت ملاحظته، بلا تكلفة.'
+        for plan, asks in ((two_entrances(), True), (on_a_slope(), True), (house(), False)):
+            with saved(plan) as (store, first), self.assertRaises(ChatEditUnchanged) as refused:
+                ws = S.workspace(store, PROJECT, ACTOR)
+                admit(ws, [{'text': 'حسّن الموزع'}], expected_head=first, candidate=ws.get(first).model)
+            self.assertIs(str(refused.exception).endswith(told), asks)
+        for asks in (True, False):
+            for reason, outcome in ((None, None), (None, 'unclear'), ('المساحة لا تكفي', 'cannot')):
+                same = ChatEditUnchanged(reason, outcome, asks=asks)
+                self.assertIs(str(same).endswith(told), asks)
+                # The job keeps it, so the card says the same after the page is opened again.
+                self.assertEqual(S.unchanged_chat_message({'error_code': same.code, 'checkpoint': same.checkpoint()}), str(same))
+
+
 class EveryQuestionHasItsButton(unittest.TestCase):
 
     def test_every_note_that_asks_carries_its_answer(self):
@@ -564,14 +643,18 @@ class EveryQuestionHasItsButton(unittest.TestCase):
                     continue
                 answer = issue['answer']
                 seen.add(answer['question'])
-                self.assertEqual(set(answer), {'question', 'level_index', 'label', 'words', 'short', 'change'})
-                for part in ('label', 'words', 'change'):
-                    self.assertNotRegex(answer[part], r'[A-Za-z؟?]', part)
+                no = answer.get('no')
+                self.assertEqual(set(answer) - {'no'}, {'question', 'level_index', 'label', 'words', 'short', 'change'})
+                self.assertEqual(bool(no), answer['question'] == UPPER, 'the other answer is there to press too')
                 self.assertIn('زر جوابك', issue['message'])
                 self.assertLessEqual(len(issue['message']), 400, 'the job card shows the whole of it')
-                kept = copy.deepcopy(plan)
-                self.assertTrue(P.take_street_answer(plan, kept, answer['words'], BRIEF))
-                self.assertNotIn(answer, [i.get('answer') for i in review(kept, brief=BRIEF)['issues']], 'pressed, and settled')
+                for one, parts in ((answer, ('label', 'words', 'change')), (no, ('label', 'words', 'removes'))):
+                    for part in parts if one else ():
+                        self.assertNotRegex(one[part], r'[A-Za-z؟?]', part)
+                    if one:
+                        kept = copy.deepcopy(plan)
+                        self.assertEqual(P.take_street_answer(plan, kept, one['words'], BRIEF), one['question'])
+                        self.assertNotIn(answer, [i.get('answer') for i in review(kept, brief=BRIEF)['issues']], 'pressed, and settled')
         self.assertEqual(seen, set(ASKED), 'both questions were asked here')
 
     def test_the_question_reads_well_whatever_the_storeys_are_called(self):

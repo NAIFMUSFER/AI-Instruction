@@ -277,8 +277,8 @@ def chat_unchanged_message(reason: str | None = None, asks: bool = False) -> str
     """Owner text for a chat edit whose reply left the plan as it was. ``asks``: the plan's review holds a question
     about the street that he can answer for free."""
     if asks:
-        return chat_unchanged_message(reason) + (' وفي المراجعة سؤال عن الشارع ينتظر جوابك: أجب عنه بالزر الذي تحت '
-                                                 'ملاحظته، بلا تكلفة.')
+        return chat_unchanged_message(reason) + (' وفي المراجعة سؤال عن الشارع ينتظر جوابك: أجب عنه من الأزرار '
+                                                 'تحت ملاحظته، بلا تكلفة.')
     if isinstance(reason, str) and reason.startswith('طلبتَ «') and reason.endswith((_SHAPE_TAIL, _FEATURE_TAIL, _SPACE_TAIL)):
         return reason                        # shape_unchanged_reason: ACS's own words
     from acs_stairs import EDIT_LEAD
@@ -1415,8 +1415,9 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     try:
         reject_unchanged_chat_candidate(before.model, detached_candidate, outcome, said)
     except ChatEditUnchanged as same:
-        if type(same) is ChatEditUnchanged and any(
-                note.get('asks') for note in acs_plot_rules.fall_findings(before.model, before.brief)):
+        from acs_residential_access import street_question
+        if type(same) is ChatEditUnchanged and (street_question(before.model) or any(
+                note.get('asks') for note in acs_plot_rules.fall_findings(before.model, before.brief))):
             raise ChatEditUnchanged(same.reason, same.outcome, asks=True) from None
         raise
     _state_new_seating_defaults(before.model, detached_candidate)

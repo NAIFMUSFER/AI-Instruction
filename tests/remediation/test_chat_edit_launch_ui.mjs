@@ -405,9 +405,10 @@ await check('FE-1: a stair door onto the flights gets «انقل باب الدر
 
 // 26 Dec 2026: «هل الدور الأول على شارع؟» and «أي الدورين على مستوى الشارع؟» stop the approval, and only he
 // knows. The note's own `answer` draws the button: the page adds no word to it.
-await check('a question of the review gets one button from the note itself, free, and the written edit asks for the change only',async()=>{
+await check('a question of the review gets a button for each answer of the note itself, free, and the written edit asks for the change only',async()=>{
   const answer={question:'upper_street',level_index:1,label:'نعم، الدور الأول على شارع',change:'في الدور الأول: ارسم خلف باب «المدخل العلوي» في الجدار الشمالي شرفة بحاجز، أو احذف هذا الباب.'};
-  const findings=[{code:'PLOT_UPPER_EXTERIOR_DOOR',room_ref:['upper','land'],message:'باب على الفراغ. هل الدور الأول على شارع؟',answer},
+  const no={question:'no_upper_street',level_index:1,label:'لا، احذف هذا الباب',removes:'حذف باب «المدخل العلوي» في الجدار الشمالي من الدور الأول'};
+  const findings=[{code:'PLOT_UPPER_EXTERIOR_DOOR',room_ref:['upper','land'],message:'باب على الفراغ. هل الدور الأول على شارع؟',answer:{...answer,no}},
     {code:'ANY_OTHER_QUESTION',message:'أي الدورين على مستوى الشارع؟',answer:{...answer,question:'street_storey',label:'الدور الأول هو الذي على مستوى الشارع'}},
     {code:'STAIR_WIDTH',message:'الدرج أضيق من حده.'}];
   const node=(tag,text)=>({tag,textContent:text||'',dataset:{},children:[],value:'',on:{},addEventListener(e,f){this.on[e]=f;},focus(){},scrollIntoView(){},replaceChildren(){this.children=[];}});
@@ -419,11 +420,12 @@ await check('a question of the review gets one button from the note itself, free
   vm.runInContext(slice('const findings=data.review_findings||packet.review.issues;',"if(!findings.length)el('li'"),ctx);
   const buttons=$('cwIssues').children.map(li=>li.children.find(n=>n.tag==='details').children.filter(n=>n.tag==='button'));
   const general='اطلب إصلاحها بالكتابة';
-  ok(JSON.stringify(buttons.map(row=>row.map(b=>b.textContent)))===JSON.stringify([[answer.label,general],['الدور الأول هو الذي على مستوى الشارع',general],[general]]),
-    'one button under each question, whatever its code: '+JSON.stringify(buttons.map(row=>row.map(b=>b.textContent))));
+  ok(JSON.stringify(buttons.map(row=>row.map(b=>b.textContent)))===JSON.stringify([[answer.label,no.label,general],['الدور الأول هو الذي على مستوى الشارع',general],[general]]),
+    'the answers of each question under it, whatever its code: '+JSON.stringify(buttons.map(row=>row.map(b=>b.textContent))));
   ok(buttons[0][0].dataset.streetAnswer==='upper_street'&&buttons[0][0].type==='button','marked with its question');
-  buttons[0][0].on.click();ok(answered.length===1&&answered[0].question==='upper_street'&&answered[0].level_index===1,'it answers that question');
-  buttons[0][1].on.click();
+  buttons[0][0].on.click();buttons[0][1].on.click();
+  ok(answered.length===2&&answered[0].question==='upper_street'&&answered[0].level_index===1&&answered[1]===no,'each answers that question');
+  buttons[0][2].on.click();
   ok($('cwChat').value==='عالج الملاحظة التالية مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف: '+answer.change,$('cwChat').value);
   ok(!$('cwChat').value.includes('؟'),'the question itself is never sent as the request');
   buttons[2][0].on.click();ok($('cwChat').value.endsWith('الدرج أضيق من حده.'),'another note is sent as before');
@@ -447,6 +449,11 @@ await check('a question of the review gets one button from the note itself, free
   ok(JSON.stringify(sent)===JSON.stringify([{action:'street_answer',expected_head:'R7',question:'upper_street',level_index:1}]),JSON.stringify(sent));
   ok(JSON.stringify(refreshed)===JSON.stringify([['R8',true]]),'the new version is opened and reviewed again');
   ok(statuses.at(-1)[0].includes(note)&&statuses.at(-1)[0].includes('لم يُستدعَ مزود ذكاء اصطناعي')&&!statuses.at(-1)[1],statuses.at(-1)[0]);
+  // The other answer: what goes is named before he presses, and the names of the storeys are not spoken of.
+  await page.go(no);
+  const asked=confirms.at(-1)[0];
+  ok(asked.includes('«'+no.label+'»')&&asked.includes('بعد '+no.removes+'، فلا يتغير فراغ ولا مقاس.')&&!asked.includes('أسماء الأدوار')&&asked.includes('فهو بلا تكلفة'),asked);
+  ok(sent.at(-1).question==='no_upper_street'&&sent.at(-1).level_index===1,JSON.stringify(sent.at(-1)));
 });
 
 // 26 Dec 2026, the checker: he wrote the very words the note gives him, and the page still asked him to send them to
@@ -454,15 +461,18 @@ await check('a question of the review gets one button from the note itself, free
 await check('the words of an answer the review carries are kept as its button keeps them, not sent to the AI',async()=>{
   const {answerIn}=await import('../../public/app/core/chat-target.mjs');
   const answer={question:'street_storey',level_index:1,label:'الدور الأول هو الذي على مستوى الشارع',words:'الدور الأرضي تحت مستوى الشارع، والمدخل من الدور الأول',short:[],change:'في الدور الأرضي: أضف باب المدخل.'};
-  const other={question:'upper_street',level_index:2,label:'نعم، الدور الثاني على شارع',words:'الدور الثاني على الشارع العلوي',
-    short:['نعم','نعم على شارع','نعم على الشارع','الدور الثاني على شارع','الدور الثاني على الشارع'],change:'احذف الباب.'};
+  const other={question:'upper_street',level_index:2,label:'نعم، الدور الثاني على شارع',words:'نعم، الدور الثاني على شارع',
+    short:['نعم','نعم على شارع','نعم على الشارع','الدور الثاني على شارع','الدور الثاني على الشارع'],change:'احذف الباب.',
+    no:{question:'no_upper_street',level_index:2,label:'لا، احذف هذا الباب',words:'لا، احذف هذا الباب',short:['لا']}};
   const findings=[{code:'STAIR_WIDTH',message:'الدرج أضيق من حده.'},{code:'A',answer:other},{code:'B',answer}];
   for(const said of [answer.words,'  «'+answer.words+'».\n',answer.words.replace('،',''),answer.label])ok(answerIn(said,findings)===answer,said);
   ok(answerIn('نعم الدور الثاني على شارع',findings)===other,'the words of the other button');
   // The short words that the note carries as an answer too: «نعم» was shown the paid confirmation, and then kept free.
   for(const said of [...other.short,' نعم. ','نعم!','نَعَم','الدور الثانى على شارع'])ok(answerIn(said,findings)===other,said);
   ok(answerIn('الدور الارضي تحت مستوي الشارع والمدخل من الدور الاول',findings)===answer,'one spelling, as the server reads it');
-  for(const said of ['نعم؟','لا','نعم، ووسّع الصالة','نعم الدور الأول على شارع'])ok(answerIn(said,findings)===null,'no answer: '+said);
+  for(const said of ['لا',' لا. ','لا، احذف هذا الباب','لا احذف هذا الباب'])ok(answerIn(said,findings)===other.no,said);
+  for(const said of ['نعم؟','لا؟','لا، ليس على شارع','احذف هذا الباب','نعم، ووسّع الصالة','نعم الدور الأول على شارع'])ok(answerIn(said,findings)===null,'no answer: '+said);
+  ok(answerIn('لا',[{code:'A',answer:{...other,no:undefined}}])===null,'where the plan needs the door, «لا» is an edit');
   ok(answerIn('نعم',[{code:'B',answer}])===null&&answerIn('نعم',[{code:'B',answer:{...answer,short:undefined}}])===null,'«نعم» does not say which storey');
   for(const said of [answer.words+'، ووسّع الصالة',answer.words+'؟','وسّع الصالة','','؟',null])ok(answerIn(said,findings)===null,'an edit, or a question: '+said);
   for(const none of [undefined,null,[],[{code:'A'}],[{code:'A',answer:{question:'q',label:'',words:undefined}}]])ok(answerIn('',none)===null&&answerIn(answer.words,none)===null,'nothing is asked');

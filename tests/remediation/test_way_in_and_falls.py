@@ -426,7 +426,7 @@ class AnEntranceOnEachStreet(unittest.TestCase):
                 report = review(model)
                 self.assertEqual(codes(report), [FALL])
                 text, = messages(report)
-                for words in ('الدور الأول', 'الشمالي', 'هل الدور الأول على شارع؟', '«الدور الأول على الشارع العلوي»', 'شرفة بحاجز', '«لا، احذف هذا الباب»', '«لا»'):
+                for words in ('الدور الأول', 'الشمالي', 'هل الدور الأول على شارع؟', '«نعم، الدور الأول على شارع»', '«لا، احذف هذا الباب»', 'بلا تكلفة', 'شرفة بحاجز'):
                     self.assertIn(words, text)
                 self.assertTrue(self.kept(model))
         # No other room upstairs is a way in: its door goes, as before, and so does a hall's too narrow for a person.
@@ -561,12 +561,12 @@ class AnEntranceOnEachStreet(unittest.TestCase):
         for levels in ((), ('الدور الأرضي', 'الملحق العلوي'), ('الأرضي', 'الدور')):
             with self.subTest(levels=levels):
                 model = two_entrances(levels=levels)
-                words = re.search('«([^»]* على الشارع العلوي)»', messages(review(model))[0]).group(1)
+                words = re.search('«(نعم، [^»]* على شارع)»', messages(review(model))[0]).group(1)
                 ws = PlanLockWorkspace(verifier=B.existing_geometry_verifier)
                 head = ws.propose(model, brief='مخطط', requirements=[], expected_head=None, note='V1')
                 self.assertIn(FALL, codes(ws.review(head.id)))
                 saved = B.admit_bound_chat_edit_candidate(ws, [{'text': words}], expected_head=head.id, candidate=copy.deepcopy(model))
-                self.assertEqual(saved.model['levels'][1]['name'], words.replace(' على الشارع العلوي', '') + ' (على الشارع العلوي)')
+                self.assertEqual(saved.model['levels'][1]['name'], words[5:-len(' على شارع')] + ' (على الشارع العلوي)')
                 report = ws.review(saved.id)
                 self.assertNotIn(FALL, codes(report))
                 self.assertIn(STREET, codes(report, 'advisories'))
@@ -711,7 +711,7 @@ class AnEntranceOnEachStreet(unittest.TestCase):
         never the whole text there: each «نعم» was one more paid edit, refused as no change. A text that is only the answer
         is not sent to the AI at all; a reply paid for before that, whose save came late, is still taken with it."""
         note, = [m for m in messages(review(two_entrances(), brief='فيلا دورين')) if 'على شارع؟' in m]
-        own, = re.findall('«([^«»؟]*على الشارع[^«»]*)»', note)
+        own, = re.findall('«(نعم، [^«»؟]*)»', note)
         for text, way in (('نعم', {}), (own, {}), ('نعم', {'kept': True}), (own, {'kept': True}),
                           ('نعم', {'lock': ('ground', 'kitchen')}), (own, {'lock': ('upper', 'bed1')})):
             with self.subTest(text=text, **way):
@@ -736,7 +736,7 @@ class AnEntranceOnEachStreet(unittest.TestCase):
                 with self.subTest(text=text, kept=kept):
                     refusal, asked = self.sent(text, kept=kept)
                     self.assertEqual((getattr(refusal, 'code', None), asked), ('CHAT_EDIT_NO_CHANGE', 0 if kept else 1))
-                    self.assertIn('أجب عنه بالزر الذي تحت ملاحظته، بلا تكلفة', str(refusal))
+                    self.assertIn('أجب عنه من الأزرار تحت ملاحظته، بلا تكلفة', str(refusal))
 
     def test_a_bedroom_or_a_living_room_upstairs_has_no_street_door(self):
         for rid, side, at in (('bed1', 'W', 7), ('bed2', 'E', 3.3), ('land', 'N', 1.5)):

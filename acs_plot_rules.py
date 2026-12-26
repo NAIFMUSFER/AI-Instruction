@@ -1667,17 +1667,16 @@ def fall_findings(building, brief=None):
         answer = {}
         if held:
             storey = floor_name(void[0], building)
-            words, yes = storey + ' على الشارع العلوي', 'نعم، ' + storey + ' على شارع'
+            yes = 'نعم، ' + storey + ' على شارع'
             answer = {'asks': True, 'answer': {
-                'question': 'upper_street', 'level_index': void[0], 'label': yes, 'words': words,
-                'short': ['نعم', 'نعم على شارع', 'نعم على الشارع', storey + ' على شارع', storey + ' على الشارع'],
+                'question': 'upper_street', 'level_index': void[0], 'label': yes, 'words': yes,
+                'short': ['نعم', 'نعم على شارع', 'نعم على الشارع', *(storey + on for on in (' على شارع', ' على الشارع', ' على الشارع العلوي'))],
                 'change': 'في ' + storey + ': ارسم خلف باب «' + said_name(inside) + '» في الجدار ' + EDGE_AR[side]
                           + ' شرفة بحاجز، أو احذف هذا الباب.', **({'no': no} if no else {})}}
-            todo = '. هل ' + storey + ' على شارع؟ ' + (
-                'اضغط زر جوابك تحت هذه الملاحظة في المراجعة، أو اكتبه وحده في تعديل مكتوب، بلا تكلفة: «' + yes
-                + '» فيُعدّ هذا الباب مدخلًا، أو «' + no['label'] + '». وإن أردت خلفه شرفة بحاجز فاطلبها في تعديل مكتوب.' if no else
-                'إن كان كذلك فاضغط زر جوابك تحت هذه الملاحظة في المراجعة، بلا تكلفة، أو اكتب في تعديل مكتوب: «' + words
-                + '»، فيُعدّ هذا الباب مدخلًا. وإن لم يكن، فارسم خلف الباب شرفة بحاجز، أو احذفه.')
+            todo = ('. هل ' + storey + ' على شارع؟ اضغط زر جوابك تحت هذه الملاحظة في المراجعة، أو اكتبه وحده في تعديل مكتوب، بلا تكلفة: «'
+                    + yes + '» فيُعدّ هذا الباب مدخلًا' + (
+                        '، أو «' + no['label'] + '». وإن أردت خلفه شرفة بحاجز فاطلبها في تعديل مكتوب.' if no else
+                        '. وإن لم يكن على شارع، فارسم خلف الباب شرفة بحاجز، أو احذفه.'))
         else:
             todo = ('. احذف هذا الباب، أو انقله إلى جدار يلاصق غرفة' + ('' if well is not None else
                     '، أو ارسم خلفه شرفة بحاجز') + '.' + _way_in_words(building, row, void))
@@ -1736,7 +1735,7 @@ def take_street_answer(before, candidate, text, brief=None):
     if at is not None:
         storey = '(?:%s)' % '|'.join({words(floor_name(at, before)), words(floor_name(at))})
         on = '(?:هو )?(?:عليه? |ب)(?:(?:ال)?(?:مستوي|منسوب) )?(?:ال)?شارع(?: (?:ال)?(?:علوي|اعلي|خلفي|امامي|جانبي|ثاني))?'
-        if text == floor_name(at, before) + ' على الشارع العلوي' or not re.search('[?؟]', text) and re.fullmatch(
+        if text == 'نعم، ' + floor_name(at, before) + ' على شارع' or not re.search('[?؟]', text) and re.fullmatch(
                 f'نعم|(?:نعم )?{storey} {on}|نعم {on}', words(text)):
             named, place = [l for l in levels if l.get('index') == at and not on_a_street(l)], ' (على الشارع العلوي)'
     if not named:

@@ -572,14 +572,17 @@ async function cafeCase(page,press,ctx){
 }
 
 // 26 Dec 2026: the review asks him which storey is on the street, and he answers without paying: on the
-// steps for one question, in the studio's panel for the other. The note goes and the version is approved.
+// steps for one question, in the studio's panel for the other, whose «لا» is pressed on the steps too. The note goes
+// and the version is approved.
 async function streetCase(page,press,ctx){
  const paid=await stats(ctx.backend);
- for(const [question,label,panel] of [['street_storey','الدور الأول هو الذي على مستوى الشارع',false],['upper_street','نعم، الدور الأول على شارع',true]]){
+ const yes='نعم، الدور الأول على شارع',no='لا، احذف هذا الباب';
+ for(const [question,label,panel] of [['street_storey','الدور الأول هو الذي على مستوى الشارع',false],['upper_street',yes,true],['no_upper_street',no,false]]){
+  const step=(panel?'panel-':label===no?'no-':'steps-')+ctx.width;
   await toSteps(page,press);
-  await newProject(page,press,'سؤال الشارع '+(panel?'في الاستوديو ':'')+ctx.width);
+  await newProject(page,press,'سؤال الشارع '+step);
   const project=await page.evaluate(()=>window.ACS.projectId);
-  const seeded=await fetch(ctx.backend+'/test-seed-street',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project,question})});
+  const seeded=await fetch(ctx.backend+'/test-seed-street',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project,question:question.replace('no_','')})});
   assert.ok(seeded.ok,'the plan is in the project');
   const first=(await seeded.json()).revision_id;
   await page.reload();await statusHas(page,'مشروعك جاهز');
@@ -591,24 +594,26 @@ async function streetCase(page,press,ctx){
   assert.equal(await inPanel(page,'#cwIssues'),panel);
   const summary='#cwIssues > li:has(button[data-street-answer]) details > summary';
   await press(summary);
-  assert.deepEqual(await page.locator('#cwIssues button[data-street-answer]').allTextContents(),[label]);
+  assert.deepEqual(await page.locator('#cwIssues button[data-street-answer]').allTextContents(),question==='street_storey'?[label]:[yes,no]);
   await page.locator(button).scrollIntoViewIfNeeded();await delay(200);
-  ctx.shots.push(await shot(page,'street-question-'+(panel?'panel-':'steps-')+ctx.width));
-  // the free answer does not touch the paid way beside or under it
-  const gap=await page.locator('#cwIssues > li:has(button[data-street-answer]) details button').evaluateAll(all=>{
-   const [a,b]=all.map(n=>n.getBoundingClientRect());return Math.max(a.left-b.right,b.left-a.right,b.top-a.bottom);});
-  assert.ok(gap>=6,'a finger\'s way between the two buttons: '+gap);
+  ctx.shots.push(await shot(page,'street-question-'+step));
+  // each a finger high, and none touches the next: the free answers, and the paid way beside or under them
+  const [gap,high,wide]=await page.locator('#cwIssues > li:has(button[data-street-answer]) details button').evaluateAll(all=>{
+   const at=all.map(n=>n.getBoundingClientRect());
+   return [Math.min(...at.flatMap((a,i)=>at.slice(i+1).map(b=>Math.max(a.left-b.right,b.left-a.right,b.top-a.bottom)))),
+    Math.min(...at.map(r=>r.height)),at.every(r=>r.left>=0&&r.right<=innerWidth)];});
+  assert.ok(gap>=6&&high>=44&&wide,'a finger\'s way between the buttons, each 44 high and whole: '+[gap,high,wide]);
   // the written edit is given the change to draw, never our question
   await press('#cwIssues > li:has(button[data-street-answer]) details button:not([data-street-answer])');
   const asked=await page.locator('#cwChat').inputValue();
   assert.ok(!asked.includes('؟')&&!asked.includes('على شارع')&&/الباب|باب المدخل/.test(asked),asked);
   // the same answer, typed: «نعم», or the words of the note in his own spelling. He is shown the free confirmation, and may hold back
-  const typed=panel?'نعم':'الدور الارضي تحت مستوى الشارع والمدخل من الدور الاول';
+  const typed=panel?'نعم':label===no?'لا':'الدور الارضي تحت مستوى الشارع والمدخل من الدور الاول';
   await page.locator('#cwChat').fill(typed);await press('#cwChatForm button[type="submit"]');
   await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
   const told=await page.locator('#cwPaidConfirm').textContent();
   assert.ok(told.includes('«'+label+'»')&&/لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة/.test(told),told);
-  await delay(300);ctx.shots.push(await shot(page,'street-typed-'+(panel?'panel-':'steps-')+ctx.width));
+  await delay(300);ctx.shots.push(await shot(page,'street-typed-'+step));
   await press('#cwCancelGenerate');await page.locator('#cwPaidConfirm').waitFor({state:'hidden'});
   assert.equal(await page.locator('#cwChat').inputValue(),typed,'he held back: his words stay');
   assert.deepEqual(ctx.workspaceActions.filter(a=>!READS.has(a)),[],'nothing was sent');
@@ -616,10 +621,10 @@ async function streetCase(page,press,ctx){
   if(panel)await section(page,press,ctx,'review');
   await press(button);
   await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
-  assert.match(await page.locator('#cwPaidConfirm').textContent(),/لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة/);
-  await delay(300);ctx.shots.push(await shot(page,'street-confirm-'+(panel?'panel-':'steps-')+ctx.width));
+  assert.match(await page.locator('#cwPaidConfirm').textContent(),label===no?/بعد حذف باب «المدخل العلوي» في الجدار الشمالي من الدور الأول.*فهو بلا تكلفة/:/لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة/);
+  await delay(300);ctx.shots.push(await shot(page,'street-confirm-'+step));
   await press('#cwConfirmGenerate');
-  await statusHas(page,'سجّلنا جوابك في اسم الدور',60000);await idle(page);
+  await statusHas(page,label===no?'سجّلنا جوابك: تم حذف باب «المدخل العلوي»':'سجّلنا جوابك في اسم الدور',60000);await idle(page);
   const after=await workspace(page,{action:'state'});
   assert.notEqual(after.head,first);assert.equal(after.history.length,2,'one new version, and the first is kept');
   assert.equal(after.authority.can_approve_concept,true,JSON.stringify(after.review_findings));
