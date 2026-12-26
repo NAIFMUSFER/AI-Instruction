@@ -1610,12 +1610,12 @@ def _above_street(building, rows):
 def _way_in_words(building, row, void):
     """How to have a way in where a door onto the air is told or taken away that he may have meant as one: a door of the
     first storey above the street, wide enough for a person, of a hall or of a room people sit in. Empty for others."""
-    from acs_dwelling_zoning import is_living, is_majlis
-    from acs_residential_access import _FIRST_ROOMS, _welcome, upper_hall
+    from acs_residential_access import _FIRST_ROOMS, LIVING_ROLES, MAJLIS_ROLES, _welcome, upper_hall
     from acs_storey_names import floor_name
     room, first = row[5][0], _index(_from_street(building)[1])
     if first not in void or row[5][2] is not None or not _lets_a_person(row) or not (
-            upper_hall(room) or is_living(room) or is_majlis(room) or _welcome(room)[1] < len(_FIRST_ROOMS)):
+            upper_hall(room) or _welcome(room)[1] < len(_FIRST_ROOMS)
+            or str(room.get('role') or '').lower() in LIVING_ROLES | MAJLIS_ROLES):
         return ''
     return (' وإن أردته مدخلًا من شارع فاطلب في تعديل مكتوب: «أضف بهو مدخل في ' + floor_name(first, building)
             + ' بابه على الشارع».')
@@ -1690,7 +1690,7 @@ def _no_street(building, brief=None):
     """The other answer to «هل الدور الأول على شارع؟», as fall_findings carries it: every door the question is about is
     taken away. ``removes`` names them, for the page and for the version's note. None where one of them is needed."""
     from acs_room_shape import EDGE_AR
-    from acs_storey_names import floor_name, floors_text, said_name
+    from acs_storey_names import floors_text, said_name
     held = [(row, void, at) for row, void, _, at in _each_door(_upper_voids(building, brief)) if at is not None]
     without = copy.deepcopy(building)
     drop_fall_doors(without, brief=brief, asked=True)

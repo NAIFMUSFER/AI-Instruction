@@ -31,9 +31,13 @@ WALL_GAP_M = 0.10
 # between two walls (acs_plan_integrity.VOID_MIN_WIDTH_M). A door from here up to the narrowest
 # leaf of the drafting standard is a way in told as narrow (acs_apartment_quality.narrow_ways).
 PASSAGE_MIN_M = 0.5
-# Where a person comes in, and what he walks through (acs_dwelling_zoning reads them here).
+# Where a person comes in, what he walks through and where he sits (acs_dwelling_zoning reads them here).
 ENTRY_ROLES = frozenset({'entrance','entry','lobby','foyer','hall','guest_lobby','vestibule'})
 CIRCULATION_ROLES = ENTRY_ROLES|{'hallway','corridor','passage','landing','distributor','circulation','reception'}
+LIVING_ROLES = frozenset({'living', 'living_room', 'family', 'family_room', 'family_living', 'lounge', 'sitting',
+                          'sitting_room'})
+MAJLIS_ROLES = frozenset({'majlis', 'majlis_men', 'majlis_women', 'men_majlis', 'women_majlis', 'guest_majlis',
+                          'diwaniya'})
 SINGLE_DWELLING = 'single_dwelling'
 APARTMENTS = 'apartments'
 # A building for another use (a clinic, a warehouse, an office…): no dwelling, so
