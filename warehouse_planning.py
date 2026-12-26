@@ -1920,20 +1920,24 @@ def _floor_and_exits(rooms):
 
 
 def _shut_yards_told(rooms, exits):
-    """(their names, the gate to open, the yard) of the spaces with a wall all round and no gate
-    (acs_residential_access.shut_yards, and a canopy or a portico drawn closed) that hold back a
-    door people would leave by, or None."""
+    """(their names, the gate to open, the space) of the spaces outside with a wall all round that hold
+    back a door people would leave by (acs_residential_access.shut_yards, and a canopy, a portico or a
+    car park under a roof), as the sheets draw them (acs_life_safety.shut_space): one with no gate, and
+    one whose gate is no exit of the hall. None where neither is sure."""
+    from acs_life_safety import shut_space
     from acs_residential_access import EDGE_AR, shut_yards
-    yards = shut_yards([r for r in rooms if _rect(r) is not None])
-    found = [(yard, side) for yard, side in
-             yards + [(r, None) for r in rooms if _rect(r) and _outside_space(r) and all(r is not y for y, _ in yards)]
+    yards, every = shut_yards([r for r in rooms if _rect(r) is not None]), [r for r in rooms if _rect(r) is not None]
+    found = [(yard, side, how) for yard, side, how in [(y, side, 'closed') for y, side in yards]
+             + [(r, None, shut_space(r, every)) for r in every if _outside_space(r) and all(r is not y for y, _ in yards)]
              if len(personnel_exits_of([r for r in rooms if r is not yard])) > len(exits)]
-    if not found:
+    names = lambda some: ' و'.join('«%s»' % said_name(y) for y, _, _ in some[:4])
+    closed, gated = ([f for f in found if f[2] == how] for how in ('closed', 'gate'))
+    if not closed and not gated:
         return None
-    yard, side = next((f for f in found if f[1]), found[0])
-    return (('مساحة مغلقة' if len(found) == 1 else 'مساحات مغلقة') + ' بلا بوابة: '
-            + ' و'.join('«%s»' % said_name(y) for y, _ in found[:4]),
-            'افتح بوابة في جدار «%s» %s الخارجي، أو ' % (said_name(yard), EDGE_AR[side]) if side else '', yard)
+    yard, side = next((f for f in closed if f[1]), (closed or gated)[0])[:2]
+    said = ([('مساحة مغلقة' if len(closed) == 1 else 'مساحات مغلقة') + ' بلا بوابة: ' + names(closed)] if closed else []) + (
+        ['مساحة تُعدّ مسقوفة وحولها جدران، فلا تُحسب بوابتها مخرجًا للصالة: ' + names(gated)] if gated else [])
+    return ('، أو على '.join(said), 'افتح بوابة في جدار «%s» %s الخارجي، أو ' % (said_name(yard), EDGE_AR[side]) if side else '', yard)
 
 
 def disclose(building, notes):

@@ -424,6 +424,41 @@ class WhereTheExitRulesMeet(unittest.TestCase):
         told, = exits_told(shop_hall(RP.door("N", 3)), "ROOM_EXITS")
         self.assertNotIn("مرسومة مغلقة", told)
 
+    def test_a_space_outside_is_told_as_the_sheets_draw_it(self):
+        """26 Dec 2026: a canopy with a gate drawn in its wall was told «بلا فتحة», and so was a terrace upstairs with
+        no wall at all, and a portico whose door goes on into the lobby. The verdict stays."""
+        closed, gate = "مرسومة مغلقة", "لأن المساحة هناك تُعدّ مسقوفة وحولها جدران، فلا تُحسب بوابتها مخرجًا للقاعة"
+        for front, name in (("canopy", "المظلة"), ("portico", "الرواق"), ("parking", "المواقف")):
+            for case, way, words, never in (
+                    ("no gate", None, (closed, "افتح جانبًا من «%s» على الخارج" % name), (gate,)),
+                    ("a gate", RP.door("N", 7, 1.2), (gate, "يفتح على «%s» لأن" % name, "أضف بابين متباعدين على جدار خارجي للقاعة"), (closed, "افتح جانبًا")),
+                    ("a gate for cars", RP.door("N", 7, 4, kind="roller"), (gate,), (closed,)),
+                    ("a slit", RP.door("N", 7, .4), ("أضف بابين متباعدين",), (closed, gate, "لا يُحسب باب يفتح"))):
+                with self.subTest(front=front, case=case):
+                    model = shop_hall(*self.NORTH, front=front, walls="full", gate=way)
+                    model["floors"]["ground"]["rooms"][-1]["name"] = name
+                    told, = exits_told(model, "ROOM_EXITS")
+                    for word in words:
+                        self.assertIn(word, told)
+                    for word in never:
+                        self.assertNotIn(word, told)
+        model = shop_hall(*self.NORTH, front="portico", walls="full", gate=RP.door("E", 1.5))
+        model["floors"]["ground"]["rooms"].append(RP.room("lob", "lobby", [18, 2, 5, 8], RP.door("E", 4), name="البهو"))
+        told, = exits_told(model, "ROOM_EXITS")
+        self.assertNotIn(closed, told)
+        stair = lambda x, side: RP.room("s%d" % x, "stairs", [x, 20, 3.2, 7], RP.door(side, 1.2), name="الدرج", core_id="c%d" % x)
+        cores = [stair(8, "N"), stair(20, "S")]
+        for walls in ([], ["E", "W"], "none", "full"):
+            with self.subTest(upstairs=walls):
+                shop = shop_hall(*self.NORTH, size=(24, 15))["floors"]["ground"]["rooms"]
+                hall = RP.room("up", "shop", [4, 5, 24, 15], *self.NORTH, name="المعرض العلوي", windows=[RP.window("W", 4)])
+                deck = RP.room("deck", "terrace", [4, 2, 24, 3], name="التراس", walls=walls)
+                model = RP.building([(0, "ground", shop + cores), (1, "upper", [hall, deck] + copy.deepcopy(cores))],
+                                    kind="retail", site=(36, 36))
+                told = [m for m in exits_told(model, "ROOM_EXITS") if "المعرض العلوي" in m]
+                self.assertTrue(told)
+                self.assertFalse([m for m in told if closed in m or gate in m or "التراس" in m], told)
+
     def test_doors_for_cars_and_hatches_are_no_exits(self):
         roller = lambda offset: RP.door("N", offset, 4, kind="roller")
         for doors, blocked in ((self.NORTH, False), ((roller(3), roller(11)), True),
@@ -929,6 +964,23 @@ class Warehouses(unittest.TestCase):
                     for note in WP.blocking_findings(model) if shut else ():
                         if note["code"] == "WAREHOUSE_NO_PERSONNEL_EXIT":
                             self.assertIn("مساحة مغلقة بلا بوابة: «", note["message"])
+
+    def test_a_roofed_space_with_a_gate_is_not_told_it_has_none(self):
+        """26 Dec 2026: the sheets drew a gate of 6 m in the portico, and the note said «بلا بوابة». Its gate is no
+        exit of the hall, for the space is roofed and has a wall on every side: that is what the note says now."""
+        for role in ("portico", "forecourt"):
+            for walls in ("full", None):
+                for case, gate, said in (("6 m", RP.door("N", 9, 6, kind="gate"), True), ("2.7 m", RP.door("N", 9, 2.7, kind="gate"), True),
+                                         ("a roller", RP.door("N", 9, 2.5, kind="roller"), True), ("none", None, False)):
+                    for street, code in (((), "WAREHOUSE_NO_PERSONNEL_EXIT"), ((RP.door("W", 9),), "WAREHOUSE_EXITS_SHORT")):
+                        with self.subTest(role=role, walls=walls, gate=case, code=code):
+                            model = self.store_beside_a_yard(*([gate] if gate else []), role=role, walls=walls, street=list(street),
+                                                             size=(60, 45) if street else (18, 14))
+                            model["site"] = {"w": 80, "d": 80}
+                            note, = [f["message"] for f in WP.blocking_findings(model) if f["code"] == code]
+                            self.assertEqual("مساحة تُعدّ مسقوفة وحولها جدران، فلا تُحسب بوابتها مخرجًا للصالة: «الحوش الأمامي»" in note, said, note)
+                            self.assertEqual("بلا بوابة" in note, not said, note)
+                            self.assertRegex(note, "أضف (بابًا|مخارج) للأفراد على (جدار خارجي|الجدران الخارجية) ?للصالة")
 
     def test_a_door_under_a_canopy_that_states_no_walls_is_a_way_out(self):
         """26 Dec 2026: a warehouse whose only door for people, or for trucks, opens under a canopy or a porch was
