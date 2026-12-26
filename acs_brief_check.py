@@ -693,6 +693,55 @@ def extra_level_conflict(brief, rows):
 _SPANS = re.compile(r"(?:شقه|يمتد|تمتد)\s+(?:من|علي)\s+(?:ال)?(?:دورين|دوران|طابقين|طابقان)$")
 
 
+# The words around a count said over a storey named apart (acs_room_words.json "storeys_over";
+# brief-program.mjs storeysOver reads them the same way).
+_OVER = {k: re.compile(v) for k, v in ROOM_WORDS["storeys_over"].items() if not k.startswith("_")}
+_SENTENCE_END = re.compile(r"[؛;!?؟\n]|\.(?!\d)")
+_ONLY_FEW = re.compile(r"(?:\s+[^\s،,.:؛\d]+){0,4}\s*$")
+_FEW_ABOVE = re.compile(r"(?:\s+[^\s،,.:؛\d]+){0,2}\s+فوق\s+")
+_GROUND_AND = re.compile(r"(?<!\w)و?(?:ال)?ارضي\s*(?:\+|زائد|و)\s*$")
+_BESIDE_GROUND = re.compile(r"\s+(?:غير|عدا|ماعدا|بخلاف|فوق)\s+(?:(?:ال)?(?:دور|طابق)\s+)?(?:ال)?ارضي(?![\w])")
+
+
+def storeys_over(text, start, end):
+    """The storey a count of storeys (``text[start:end]``, plain text) is said over: (from, to) of the
+    words that name both, whose sum is one more than the count; None where the count is the building's
+    own; False where the words leave it unclear, so nobody is told he asked for fewer (26 Dec 2026:
+    «محلات في الدور الأرضي وفوقها 3 أدوار شقق» was three, and the fourth was «احذفه»)."""
+    lo = max((m.end() for m in _SENTENCE_END.finditer(text, 0, start)), default=0)
+    # «أرضي و7 أدوار»، «3 أدوار غير الأرضي»: the ground floor and the floors above it.
+    plus = _GROUND_AND.search(text[lo:start] + ("و" if text[start] == "و" else ""))
+    beside = _BESIDE_GROUND.match(text, end)
+    if plus or beside:
+        return lo + plus.start() if plus else start, beside.end() if beside else end
+    typical = _OVER["typical"].match(text, end)
+    end = typical.end() if typical else end
+    above = _FEW_ABOVE.match(text, end)                     # «3 أدوار شقق فوق المحلات»
+    use = above and _OVER["use"].match(text, above.end())
+    if use:
+        return start, use.end()
+    link = next((m for m in _OVER["over"].finditer(text, lo, start) if _ONLY_FEW.match(text[m.end():start])), None)
+    # «وفوق المحلات 3 أدوار» names the shops after «فوق»; «محلات وفوقها» before it.
+    under = text[lo:link.start() if link and not link.group().endswith("فوق") else start]
+    last = {k: max((m.start() for m in _OVER[k].finditer(under)), default=-1) for k in ("ground", "use", "land", "basement")}
+    if last["ground"] >= 0:
+        rest = under[last["ground"]:]
+        joined = re.search(r"(?:^|\s)و\s*$", text[lo:start] + text[start]) and not re.search(r"[،,:]", rest)
+        if (link or typical or joined) and not _OVER["many"].search(rest):
+            return lo + last["ground"], end                 # «الأرضي محلات و3 أدوار شقق» too
+        own = _OVER["own"].search(under) or re.search(r"[،,:]\s*$", under) and re.match(r"\s*(?:[،,.؛]|$)", text[end:])
+        return None if not link and (own or _LEVELS_TOTAL.search(text)) else False
+    if not (link or typical):
+        return None
+    if last["use"] < 0:
+        return None if link and max(last["land"], last["basement"]) >= 0 else False
+    if last["use"] < max(last["land"], last["basement"]) or _OVER["many"].search(under):
+        return False
+    if last["basement"] >= 0 and not re.search(r"[،,:]", under[last["basement"]:last["use"]]):
+        return None                                         # «بدروم مواقف وفوقه 4 أدوار»: four
+    return lo + last["use"], end
+
+
 _LIST_GUARD = re.compile(r"(?:^|\s)و?(?:لا|ليس|بدون|اذا|او)(?:\s|$)|تقريب|حوالي|(?:في|علي|عن|الي)\s*$")
 _LIST_SPANS = re.compile(r"(?:شقه|يمتد|تمتد)\s+(?:من|علي)\s+(?:ال)?(?:(?:دورين|طابقين)\s+)?$")
 _ORDINAL_STEMS = ("اول", "ثان", "ثالث", "رابع", "خامس", "سادس", "سابع", "ثامن", "تاسع", "عاشر")
@@ -845,12 +894,10 @@ def _found_levels(low, sentence):
                 continue
             n = value if value is not None else _count(m.group("n"))
             more = _ONE_MORE.match(sentence, m.end())
-            # «أرضي و7 أدوار»، «3 أدوار غير الأرضي»: the ground floor and the floors above it.
-            ground = re.search(r"(?<!\w)و?(?:ال)?ارضي\s*" + ("" if m.group(0).startswith("و") else r"(?:\+|زائد|و)\s*") + "$",
-                               sentence[:m.start()])
-            above = re.match(r"\s+(?:غير|عدا|ماعدا|بخلاف|فوق)\s+" + _STOREY + r"ارضي(?![\w])", sentence[m.end():])
-            if n and (ground or above):
-                found.append((ground.start() if ground else m.start(), m.end() + (above.end() if above else 0), n + 1))
+            # «أرضي و7 أدوار»، «محلات وفوقها 3 أدوار»: one storey more than the count.
+            over = n and storeys_over(sentence, m.start(), m.end())
+            if over:
+                found.append((over[0], more.end() if more else over[1], n + 1 + bool(more)))
             elif n and more:
                 found.append((m.start(), more.end(), n + 1))
             elif n:

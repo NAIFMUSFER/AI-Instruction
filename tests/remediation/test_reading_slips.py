@@ -177,6 +177,18 @@ def sizes(brief):
     return [(r["family"], r["sides"], r["count"]) for r in rows(brief, "stated_room_size_m")]
 
 
+class StoreysOverOne(unittest.TestCase):
+    def test_a_count_over_a_storey_named_apart_is_one_more(self):
+        """26 Dec 2026: «محلات في الدور الأرضي وفوقها 3 أدوار شقق» was read as three storeys in all."""
+        cases = json.loads((Path(__file__).parent / "fixtures/brief_check/storeys_over.json").read_text(encoding="utf-8"))
+        for brief, n in cases["over"] + cases["own"]:
+            with self.subTest(brief=brief):
+                [row] = rows(brief, "level_count")
+                self.assertEqual(row["expected"], n)
+                # Its words alone say the same number, so a stored row keeps it (held_to_its_words).
+                self.assertEqual(B._levels_said(B.plain(row["evidence"])), {n}, row["evidence"])
+
+
 class RoomSizes(unittest.TestCase):
     def test_a_bathroom_said_hammam(self):
         self.assertEqual(sizes("استراحة: وحمام عائلي 3.5 × 2.5 م، وغرفة نوم 5 × 3 م"),

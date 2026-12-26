@@ -432,6 +432,17 @@ class StoreysTheOwnerDidNotAskFor(unittest.TestCase):
             self.assertEqual(Z.stated_storeys(brief), n, brief)
 
 
+    def test_a_storey_he_asked_for_is_never_called_extra(self):
+        """«محلات في الدور الأرضي وفوقها 3 أدوار شقق»: the fourth storey was «لم تطلبه … احذفه»."""
+        cases = json.loads((Path(__file__).parent / "fixtures/brief_check/storeys_over.json").read_text(encoding="utf-8"))
+        for brief, n in cases["over"] + cases["own"]:
+            self.assertEqual(Z.stated_storeys(brief), n, brief)
+        four, three = good_building(storeys=4), "عمارة 3 أدوار"
+        self.assertEqual(codes(Z.check(four, three)[0]), ["UNASKED_STOREY"], "a real extra storey is still named")
+        for brief in [b for b, n in cases["over"] if n == 4] + cases["unclear"]:
+            self.assertEqual(Z.check(four, brief)[0], [], brief)
+
+
 class TheCommandLine(unittest.TestCase):
     def test_the_command_writes_the_checks_json_entry(self):
         with tempfile.TemporaryDirectory() as tmp:

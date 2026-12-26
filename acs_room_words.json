@@ -68,6 +68,17 @@
     {"key": "annex", "label": "ملحق", "brief": "(?<!\\w)[وفبل]?(?:ال|لل)?(?:ملحق|ملاحق|روف|بنتهاوس)(?:ين|ان)?(?!\\w)|(?<!\\w)(?:[وفبل]?(?:ال)?(?:غرفه|غرف|غرفتين|دور|طابق)\\s+(?:ال)?سطح|(?<!خزان )(?<!خزانات )(?<!شمسيه )(?<!مكيفات )و?(?:بال|لل)سطح|(?<!خزان )(?<!خزانات )(?<!شمسيه )(?<!مكيفات )(?:في|علي|فوق)\\s+(?:ال)?سطح)(?!\\w)(?!\\s+(?:ال)?(?:مسبح|بركه|ماء|مياه))|\\b(?:annex(?:es)?|penthouses?|roof\\s*(?:top\\s+)?(?:room|annex|floor|unit)s?)\\b"},
     {"key": "mezzanine", "label": "ميزانين", "brief": "(?<!\\w)[وفبل]?(?:ال|لل)?(?:ميزانين|ميزانيين)(?:ات)?(?!\\w)|\\bmezzanines?\\b"}
   ],
+  "storeys_over": {
+    "_note": "26 Dec 2026: «محلات في الدور الأرضي وفوقها 3 أدوار شقق» is a ground storey and three above it, read as three in all. A count of storeys said over one storey named apart is that storey and the count (acs_brief_check.storeys_over; brief-program.mjs storeysOver). ground: the ground storey («عندي أرضي 20 × 30» is his land); use: what fills a storey under homes; land, basement: what stands below and is no storey above the ground; over: «فوقه», «فوقها», «وفوق المحلات»; typical: «أدوار متكررة»; many: more than one storey below; own: the count is the building's («والعمارة 3 أدوار»).",
+    "ground": "(?<!\\w)(?<!ملحق )(?<!ملاحق )(?<!علي )(?<!عندي )[وبف]?(?:ال|لل)?(?:(?:دور|طابق)\\s+(?:ال)?)?ارضي(?!\\w)(?!\\s*[0-9.]+\\s*(?:م|متر)?\\s*(?:[x×*]|في\\s))",
+    "use": "(?<!\\w)[وبف]?(?:ال|لل)?(?:محل(?:ات|ين|ان)?|معارض|معرض(?:ين|ان)?|دكاكين|دكان(?:ين)?|متاجر|متجر|مواقف|كراج|مكاتب|مكتب|مطاعم|مطعم|مقهي|كافيه|صيدليه|عيادات|ورشه|ورش|مستودع|مستودعات|سوبرماركت|بقاله)(?!\\w)",
+    "land": "(?<!\\w)[وبف]?(?:ال|لل)?(?:ارض|ارضين|قطعه|موقع)(?!\\w)",
+    "basement": "(?<!\\w)[وبف]?(?:ال|لل)?(?:قبو|بدروم|بدرون|سرداب)(?!\\w)",
+    "over": "(?<!\\w)(?:و?(?:من\\s+)?فوق(?:ه|ها|هم|هما)|وفوق)(?!\\w)",
+    "typical": "\\s+(?:ال)?متكرر(?:ه|ات)?(?!\\w)",
+    "many": "(?<!\\w)[وبف]?(?:ادوار|طوابق|دورين|دوران|طابقين|طابقان|(?:ال)?(?:اول|ثاني?|ثالث|رابع|خامس))(?!\\w)",
+    "own": "(?<!\\w)[وب]?(?:ال|لل)?(?:عماره|فيلا|فيلتي|فله|مبني|بنايه|بيت|بيتي|منزل|برج|مشروع)(?:\\s+(?!فوق)[^\\s،,.:؛0-9]+)?\\s+$"
+  },
   "_ask_when_unclear": "FB-04 round 2 (GM 2026-12-15): an item said after «و» right after one the brief rules out, with no size («بدون قبو ومسبح»), is neither ruled out nor asked for (D1-80), and is never passed over in silence when it is one of these optional elements or storeys: the page asks the owner before any paid call and the review notes it on every path. Ordinary rooms (a kitchen, a living room, the majlis) are not asked about.",
   "ask_when_unclear": ["elevator", "maid_room", "driver_room", "pool", "fire_pit", "outdoor_kitchen", "gym", "cinema", "carport", "basement", "annex", "mezzanine"],
   "level_cap": {

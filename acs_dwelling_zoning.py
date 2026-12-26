@@ -315,7 +315,7 @@ _GROUND_PLUS = re.compile(_B + r'(?:(?:ال)?(?:دور|طابق)\s+)?(?:ال)?ا
                           + _COUNT_AR + '|(' + _TWO_AR + ')|(' + _ONE_AR + '))' + _E)
 _STOREY_SAID = (
     (re.compile(_B + r'عدد\s+(?:ال)?(?:ادوار|طوابق)\s*[:：]?\s*(\d{1,2})' + _E), None),
-    (re.compile(_B + r'(?:من\s+)?' + _COUNT_AR + _E), None),
+    (re.compile(_B + r'و?(?:من\s+)?' + _COUNT_AR + _E), None),
     (re.compile(_B + r'[وبل]?' + _TWO_AR + _E), 2),
     (re.compile(_B + _ONE_AR + _E), 1),
     (re.compile(_B + _NUM + r'[\s-]*(?:floors?|stor(?:e)?ys?|stories)' + _E), None),
@@ -333,7 +333,9 @@ def _count(word):
 def stated_storeys(brief):
     """The storey count above ground the brief states («٣ أدوار» is three: the
     ground, the first and the second; «أرضي + دورين» is three), or None when it
-    states none, two different ones, or names a storey above its count."""
+    states none, two different ones, or names a storey above its count; a count said over a storey
+    named apart («محلات وفوقها 3 أدوار») is one more, or None where that is unclear."""
+    import acs_brief_check as BC
     text = _norm(brief)
     found = set()
     for m in _GROUND_PLUS.finditer(text):
@@ -343,20 +345,17 @@ def stated_storeys(brief):
         text = text[:m.start()] + ' ' * (m.end() - m.start()) + text[m.end():]
     for pattern, value in _STOREY_SAID:
         for m in pattern.finditer(text):
-            if value == 'g+':
-                found.add(int(m.group(1)) + 1)
-            elif value is not None:
-                found.add(value)
-            else:
-                n = _count(m.group(1))
-                if n:
-                    found.add(n)
+            n = int(m.group(1)) + 1 if value == 'g+' else value if value is not None else _count(m.group(1))
+            over = BC.storeys_over(text, m.start(), m.end()) if n and value != 'g+' else None
+            if over is False:
+                return None
+            if n:
+                found.add(n + bool(over) + bool(BC._ONE_MORE.match(text, m.end())))     # «دورين عيادات ودور مكاتب»
     if len(found) != 1:
         return None
     stated = found.pop()
     # «فيلا دورين، بدون دور ثالث»: a storey the brief rules out by its order names none of the
     # building's (FB-04 round 2; round 5: acs_brief_check.said_state reads its words).
-    import acs_brief_check as BC
     named = [_ORDINALS[m.group(1)] for m in _ORDINAL.finditer(text) if not BC.said_state(text, m.start(), m.end())]
     return None if named and max(named) + 1 > stated else stated
 

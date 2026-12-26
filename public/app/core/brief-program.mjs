@@ -1932,6 +1932,28 @@ function saidState(low, start, end) {
   }
   return null;
 }
+// «محلات في الدور الأرضي وفوقها 3 أدوار شقق»: a storey named apart and the count over it
+// (acs_brief_check.storeys_over). [from, to] of the words that name both, or null.
+const overWords=Object.fromEntries(Object.entries(roomWords.storeys_over).filter(([k])=>!k.startsWith('_')).map(([k,p])=>[k,wordsRe(p)]));
+const fewWords='(?:\\s+[^\\s،,.:؛0-9]+){0,4}\\s*',onlyFew=new RegExp('^'+fewWords+'$','u'),fewAbove=/^(?:\s+[^\s،,.:؛0-9]+){0,2}\s+فوق\s+/u;
+function storeysOver(said,start,stop){
+  const text=said.replace(/ة/g,'ه').replace(/ى/g,'ي'),all=(re,part)=>[...part.matchAll(re)],at=(re,part)=>all(re,part).find(m=>m.index===0);
+  const lo=Math.max(0,...Array.from(text.slice(0,start).matchAll(/[؛;!?؟\n]|\.(?![0-9])/gu),m=>m.index+1));
+  const typical=at(overWords.typical,text.slice(stop)),end=stop+(typical?typical[0].length:0);
+  const above=text.slice(end).match(fewAbove),shop=above&&at(overWords.use,text.slice(end+above[0].length));
+  if(shop)return [start,end+above[0].length+shop[0].length];
+  const link=all(overWords.over,text.slice(lo,start)).find(m=>onlyFew.test(text.slice(lo+m.index+m[0].length,start)));
+  const under=text.slice(lo,link&&!link[0].endsWith('فوق')?lo+link.index:start),many=part=>all(overWords.many,part).length>0;
+  const last=re=>Math.max(-1,...all(re,under).map(m=>m.index));
+  const ground=last(overWords.ground),use=last(overWords.use),basement=last(overWords.basement);
+  if(ground>=0){
+    const joined=/(?:^|\s)و\s*$/u.test(text.slice(lo,start)+text[start])&&!/[،,:]/u.test(under.slice(ground));
+    return (link||typical||joined)&&!many(under.slice(ground))?[lo+ground,end]:null;
+  }
+  if(!(link||typical)||use<0||use<Math.max(last(overWords.land),basement)||many(under))return null;
+  return basement>=0&&!/[،,:]/u.test(under.slice(basement,use))?null:[lo+use,end];
+}
+const countOfLevels=new RegExp(patterns.find(p=>p[1].includes('floors?'))[1]+'|'+wordLevels+'|'+oneLevel.source+'|(?<![\\p{L}])و?(?:دورين|دوران|طابقين|طابقان)(?![\\p{L}])','gu');
 // ── the storeys a storey ruled out by its order caps (acs_brief_check.level_cap) ──────────
 // «فيلا، بدون دور ثالث»: with no storey count stated, at most the order (GM 2026-12-15, round 3:
 // the ground floor is «الأرضي» and the orders count above it), said as ACS's reading of his words.
@@ -2404,6 +2426,14 @@ function analyzeOwnText(brief) {
     // not promote it to a hard requirement unless a supported area phrase
     // matched above; confirmed form values remain the source of truth.
     const groupedMeasuredArea=/[0-9]+(?:[,٬][0-9]{3})+\s*(?:م(?:تر)?\s*(?:مربع|²)|m²|sqm)(?![\p{L}\p{N}])/iu;
+    // «محلات في الدور الأرضي وفوقها 3 أدوار شقق»: «في الدور» names the storey under the count, not its scope.
+    if(ambiguous.test(text)&&!bounded.test(text))for(const m of text.matchAll(countOfLevels)){
+      const over=notTheFloors.test(text.slice(Math.max(0,m.index-12),m.index))?null:storeysOver(text,m.index,m.index+m[0].length);
+      const hide=t=>t.slice(0,over[0])+' '.repeat(over[1]-over[0])+t.slice(over[1]);
+      if(!over||ambiguous.test(hide(text)))continue;
+      add('level_count',(Number(m.groups.n)||bedroomWords[m.groups.word]||(/واحد/u.test(m[0])?1:2))+1,null,{index:over[0],0:text.slice(...over)},chunk.index);
+      scan({0:hide(chunk[0]),index:chunk.index},{level,ctx,plotOnly,cite,lists:false});return;
+    }
     if(!approxPlot&&!plotOnly&&plotWord.test(text)&&approxAll.test(text)&&!ambiguous.test(blank(text,approxAll))&&!wordRange.test(text)){
       approxPlot=true;
       try{scan({0:blank(chunk[0],approxAll),index:chunk.index},{level,ctx,plotOnly:true,cite});}finally{approxPlot=false;}
@@ -2442,6 +2472,8 @@ function analyzeOwnText(brief) {
       // «أرضي و7 أدوار»: the «و» may be read with the count.
       const before=text.slice(0,match.index).match(match[0].startsWith('و')?/(?:^|[\s،.,])و?(?:ال)?ارضي\s*$/u:groundBefore);
       const more=!after&&!before&&text.slice(match.index+match[0].length).match(oneMore);
+      const over=after||before?null:storeysOver(text,match.index,match.index+match[0].length);
+      if(over)return add('level_count',Number(n)+1+(more?1:0),null,{index:over[0],0:text.slice(over[0],more?match.index+match[0].length+more[0].length:over[1])},chunk.index);
       if(more)return add('level_count',Number(n)+1,null,{index:match.index,0:text.slice(match.index,match.index+match[0].length+more[0].length)},chunk.index);
       if(!after&&!before)return add('level_count',n,null,match,chunk.index);
       const start=before?match.index-before[0].trimStart().length:match.index;
