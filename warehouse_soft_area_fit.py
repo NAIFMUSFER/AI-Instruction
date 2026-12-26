@@ -416,14 +416,17 @@ def _short_of(building, requirements, target):
 
 
 ROOM_KEEPS = .8                                 # of the narrow side a room has beside shorter canopies
+AREA_KEEPS = .9                                 # and of its area, for a roof that covers no more dock doors
 
 
-def as_good(plan, other, outside, requirements, target, blocks):
+def as_good(plan, other, outside, requirements, target, blocks, brief=''):
     """Whether ``plan``, whose canopies or porches are longer than ``other``'s, is no worse in anything the review
     or his own words measure: nothing more to stop it (``blocks``: plan -> Counter), no fewer docks, no more
     missing of the stated area (``target``) or of a least area, every roof of ``other`` there and no smaller,
     no fewer dock doors under them, and no room, stair or covered way between two buildings much narrower
-    (ROOM_KEEPS): the longer roof takes its area from them. ``outside``: the ids of the roofs."""
+    or, with no more doors under them, smaller (ROOM_KEEPS, AREA_KEEPS): the longer roof takes its area from
+    them. No room is further from a size he stated. ``outside``: the ids of the roofs."""
+    from acs_room_dimensions import TOLERANCE_M, size_misses
     ground = lambda p: WP._rooms(p, WP.ground_template(p))
     roofs = lambda p: {r['id']: r for r in ground(p) if r['id'] in outside}
     mine, its = roofs(plan), roofs(other)
@@ -431,14 +434,19 @@ def as_good(plan, other, outside, requirements, target, blocks):
     if area(mine) <= area(its) + EPS or any(i not in mine or any(a < b - EPS for a, b in zip(mine[i]['rect'][2:], r['rect'][2:]))
                                             for i, r in its.items()):
         return False
-    if WP.doors_under(ground(plan), mine.values()) < WP.doors_under(ground(other), its.values()):
+    more = WP.doors_under(ground(plan), mine.values()) - WP.doors_under(ground(other), its.values())
+    if more < 0:
         return False
-    width = lambda p: {(t, r['id']): min(r['rect'][2:]) for t, f in p['floors'].items() for r in f['rooms'] if r['id'] not in outside}
-    wide = width(plan)
-    if any(wide.get(key, w) < w * ROOM_KEEPS - EPS for key, w in width(other).items()):
+    sides = lambda p: {(t, r['id']): r['rect'][2:] for t, f in p['floors'].items() for r in f['rooms'] if r['id'] not in outside}
+    left = sides(plan)
+    if any(key in left and (min(left[key]) < min(had) * ROOM_KEEPS - EPS or not more and math.prod(left[key]) < math.prod(had) * AREA_KEEPS - EPS)
+           for key, had in sides(other).items()):
         return False
     here, there = (_short_of(p, requirements, target) for p in (plan, other))
     if any(here[what] > there[what] + EPS for what in here):
+        return False
+    here, there = (size_misses(p, requirements, brief) for p in (plan, other))
+    if any(here[row] > there.get(row, 0.0) + TOLERANCE_M for row in here):
         return False
     stops, before = blocks(plan), blocks(other)
     return stops is not None and (before is None or all(n <= before[code] for code, n in stops.items()))
