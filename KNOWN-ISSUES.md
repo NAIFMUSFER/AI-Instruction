@@ -2012,10 +2012,14 @@ still passes untouched. What was added:
    loading dock, an open operational zone), rooms are linked by shared walls of
    at least 0.60 m, and a breadth-first search reports rooms that have doors yet
    sit in a component no entrance reaches. **If no entrance can be identified at
-   all, the check is skipped rather than reported** — absence of evidence is not
-   evidence of isolation.
-7. *(Removed since.)* A door on an interior edge with no neighbouring room across it.
-   A door onto open air is an ordinary outside door, so it is no longer reported.
+   all, the building has no way in and is told so once** (`NO_EXTERIOR_DOOR`),
+   naming a room and an outside wall that can take the entrance, or the walled
+   open space that needs a gate.
+7. A door on an upper storey that opens onto a fall: no balcony behind it, no roof at
+   least 0.6 m deep below it, or a court, light well, atrium or void of its own storey.
+   It blocks approval in every building (`PLOT_UPPER_EXTERIOR_DOOR`). A ground-storey
+   door facing an undrawn gap is still not reported as a fault, and is not counted as
+   an entrance.
 8. A window on an interior wall, named with the room on the other side of it.
 9. Two openings overlapping on the same edge.
 
@@ -2058,7 +2062,27 @@ remaining 14 % is aisle and envelope that is deliberately not modelled as
 rooms — so the door opens onto a real corridor. The signal it was thought to
 carry ("this space is isolated") is carried by the reachability check without
 that assumption: **one report in 165 models**. The check was deleted, and
-`test_validate_topology.py` now asserts it has not come back.
+`test_validate_topology.py` now asserts it has not come back. Since the 25 December
+2026 audit a door on an **upper** storey is judged again, but only by what lies
+behind and below it, so an undrawn aisle on the ground storey does not set it off.
+
+*What the way-in and door checks do not say* (25 December 2026):
+
+- A door of 0.5 m or more is a way in, and is told as narrow below 0.7 m (in flats,
+  below the room's own usual leaf); below 0.5 m it is a hatch. 0.5 m is ACS's own
+  working minimum, not a figure from a code. A door across a wall's end is told to
+  be moved.
+- Overlapping rooms are a strict error, with no tolerance beyond the present one.
+- A pipe shaft's hatch, and a service door from a corridor or a service room onto a
+  shaft upstairs, are not told. From a room people live in, a door of 0.7 m or more
+  onto a shaft is a fall.
+- An open hall, terrace or court with no stated walls is judged with the outline wall
+  the sheets draw round it, so it needs a door, a gate or an open side.
+- A door or window size that is not a number is asked for (`OPENING_INCOMPLETE`). A
+  missing window sill is an advisory that states the drawings' 0.9 m as an assumption.
+- In a plan with no doors at all, each room is told twice.
+- The floor area for one person in a production hall (9.3 m²) and the depth behind a
+  dock (16 m) are working figures, to be confirmed by a licensed engineer.
 
 *Unsupported room* assumed each template is a complete floor plate. Many models
 represent a partial lower storey — the hotel fixture has a 60 m² ground under a
