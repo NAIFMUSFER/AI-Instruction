@@ -312,7 +312,7 @@ async function runTakesTheWordsOfItsStart(K){
  assert.equal(await line().isVisible(),false,'nothing runs yet');
  await type(page,{cwVillaMaid:'yes'});await K.design(page,BRIEF);await K.running(page);await step1();
  assert.match(await line().innerText(),/بوصفك كما كان عند البدء.*لا يدخل فيه.*محفوظًا/,'said beside the description');
- await K.shot(page,'run-words');
+ await line().scrollIntoViewIfNeeded();await K.shot(page,'run-words');
  // a word typed and taken back is no change, and a page opened again still knows it
  await page.locator('#cwBrief').fill(BRIEF+' مع مسبح.');await page.reload();await K.running(page);await step1();
  await page.locator('#cwBrief').fill(BRIEF);
@@ -323,22 +323,25 @@ async function runTakesTheWordsOfItsStart(K){
  await K.design(page);await K.running(page);await step1();await page.locator('#cwBrief').fill(BRIEF+' مع مسبح.');
  await K.op('finish');await K.says(page,'غيّرت الوصف أو الخانات أثناء العمل');
  await step1();assert.match(await line().innerText(),/ليس في النسخة الجديدة/);assert.equal(await page.locator('#cwBrief').inputValue(),BRIEF+' مع مسبح.','his later words wait for the next design');
- await K.shot(page,'run-words-changed');
+ await line().scrollIntoViewIfNeeded();await K.shot(page,'run-words-changed');
  // on another device an older draft gives way to the words of the version the run made, and that is said
  const there=await (await K.device({studio:false})).newPage();await K.signIn(there);await K.idle(there);
  await there.locator('[data-step="1"]').click();await there.locator('#cwBrief').fill('استراحة صغيرة قديمة.');
  await K.design(page);await K.running(page);
  await there.reload();await K.running(there);await K.op('finish');await K.says(there,'بدأ هذا التصميم من جهاز آخر');
  assert.ok(!/غيّرت الوصف/.test(await K.status(there)),await K.status(there));
- assert.equal(await there.locator('#cwBrief').inputValue(),BRIEF+' مع مسبح.','the words of the version');
- assert.equal((await boxes(there)).cwVillaMaid,'yes','with its boxes');
+ // the version's words hold the line his box added: it is not lost there, and asking again adds nothing
+ assert.equal(await there.locator('#cwBrief').inputValue(),BRIEF+' مع مسبح.\nغرفة خادمة.','the words of the version');
+ const again=await K.askDesign(there);assert.ok(!/أضفنا إلى وصفك|تعارض/.test(again),'nothing to add to words that say it: '+again);
  assert.deepEqual(context.errors,[]);
 }
 
+// The villa the designer's stand-in builds, in words: a design of these has nothing that stops its approval.
+const BUILT='فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م، مجلس رجال قرب المدخل، أربع غرف نوم ومصعد.';
 const refusal=(code,message)=>({status:409,body:{ok:false,error:{code,message}}});
 // A finished design of his own, on its step 3 (the studio's files left out).
-const reviewed=async(K,page,name)=>{
- await K.signIn(page);await K.project(page,name);await K.design(page,BRIEF);await K.running(page);
+const reviewed=async(K,page,name,brief=BRIEF)=>{
+ await K.signIn(page);await K.project(page,name);await K.design(page,brief);await K.running(page);
  await K.op('finish');await K.says(page,'اكتمل التصميم الكامل');await K.idle(page);await page.locator('[data-step="3"]').click();
 };
 
@@ -367,7 +370,7 @@ async function aRefusedLockKeepsItsReason(K){
 async function whatARefusalNamesIsOnTheScreen(K){
  const said='هذه النسخة تحتاج قيمًا ناقصة قبل بناء مجسّمها. اضغط «إكمال قيم المجسّم».';
  const context=await K.device({studio:false,width:390,height:780,phone:true,before:async(action,sent)=>action==='artifact'?refusal('DOWNSTREAM_GEOMETRY_NOT_SPECIFIED',said):null}),page=await context.newPage();
- await reviewed(K,page,'طلب مرفوض');
+ await reviewed(K,page,'طلب مرفوض',BUILT);
  await page.locator('#cwApproveConfirm').check();await page.locator('#cwApprove').click();await K.idle(page);
  await page.locator('[data-step="3"]').click();await page.locator('#cwEditApprovalNotice').waitFor({state:'attached'});
  // an edit of an approved version asks for its box, which stands at the top of a long review
@@ -424,9 +427,9 @@ async function theStudioHoldsTheWholeDesign(K){
  }
  // back on the steps everything stands where it was
  await page.evaluate(()=>window.ACS.memberStudio?.close?.()||document.getElementById('memberBack').click());
- await page.locator('#designWorkspace').waitFor({state:'visible'});await page.locator('[data-step="4"]').click();
- assert.equal(await page.locator('[data-step-panel="4"] #cwDesignFiles #cwDesignNotices').isVisible(),true,'above the files again');
- assert.match(await page.locator('[data-step-panel="4"]').innerText(),/الخطوة/,'and the steps are named by their numbers there');
+ await page.locator('#designWorkspace').waitFor({state:'visible'});await page.locator('[data-step="3"]').click();
+ assert.equal(await page.locator('[data-step-panel="3"] #cwDesignFiles #cwDesignNotices').isVisible(),true,'above the files again');
+ assert.match(await page.locator('#cwDesignFiles').innerText(),/في الخطوة 4/,'and the steps are named by their numbers there');
  assert.deepEqual(context.errors,[]);
 }
 
@@ -471,7 +474,7 @@ async function everyButtonReadsUnderTheMouse(K){
 async function filesOfTheSamePlanAreHisOwn(K){
  const context=await K.device({studio:false}),page=await context.newPage();
  await reviewed(K,page,'نفس المخطط');
- const before=/قبل تعديلاتك/,files=async()=>{await page.locator('[data-step="4"]').click();await page.locator('#cwDesignFileList button').first().waitFor();return page.locator('[data-step-panel="4"]').innerText();};
+ const before=/قبل تعديلاتك/,files=async()=>{await page.locator('[data-step="3"]').click();await page.locator('#cwDesignFileList button').first().waitFor();return page.locator('#cwDesignFiles').innerText();};
  assert.ok(!before.test(await files()));
  // an edit of his: the files are the design as it was before it
  const saved=n=>page.waitForFunction(n=>document.querySelectorAll('#cwRevision option').length===n,n,{timeout:120000});
@@ -481,7 +484,7 @@ async function filesOfTheSamePlanAreHisOwn(K){
  // the design's own plan brought back as a third version: the files are this version's own again
  await page.locator('[data-step="3"]').click();
  const first=await page.locator('#cwRevision option').evaluateAll(list=>list.find(o=>/1/.test(o.textContent)&&!/2/.test(o.textContent.split('·')[0]))?.value);
- await page.evaluate(id=>{const pick=document.querySelector('#cwRevision');for(let n=pick;n;n=n.parentElement)if(n.tagName==='DETAILS')n.open=true;pick.value=id;pick.dispatchEvent(new Event('change',{bubbles:true}));},first);
+ await page.evaluate(id=>{const pick=document.querySelector('#cwRevision');for(const at of [pick,document.querySelector('#cwRestore')])for(let n=at;n;n=n.parentElement)if(n.tagName==='DETAILS')n.open=true;pick.value=id;pick.dispatchEvent(new Event('change',{bubbles:true}));},first);
  await page.waitForFunction(()=>!document.querySelector('#cwRestore').disabled,null,{timeout:60000});await page.locator('#cwRestore').click();
  await saved(3);await K.idle(page);
  const text=await files();assert.ok(!before.test(text),'the same plan, whatever its number:\n'+text.slice(0,900));
