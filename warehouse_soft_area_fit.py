@@ -8,7 +8,7 @@ rooms that shared a wall share it still. Stairs, lifts, washrooms and a guard's 
 size; confirmed role minima remain hard. No regulatory dimension is invented.
 """
 from __future__ import annotations
-import json, math
+import copy, json, math
 from collections import Counter
 
 import warehouse_planning as WP
@@ -393,30 +393,54 @@ def fit_soft_area(building, requirements, target, rows=(), keep=(), widen=True):
 
 
 def _least_hall(hall, intents, more):
-    """m2 of the least the fit makes of ``hall``: a part of what was drawn (HALL_CHANGE), and no less than
-    the wall its dock doors stand on at their least spacing, as deep as it was drawn; ``more``: how many doors
-    he asked for to each one the planner drew (``intents``)."""
+    """m2 ``hall`` counts for beside a canopy: a part of what was drawn (HALL_CHANGE), and no less than the
+    wall its dock doors stand on at their least spacing, as deep as it was drawn; ``more``: how many doors he
+    asked for to each one the planner drew (``intents``), 0 to leave them out."""
     drawn, sides = hall['rect'][2:], []
     for axis, edges in ((0, 'NS'), (1, 'WE')):
         doors = max(sum(i['count'] for i in intents if i.get('room') == hall.get('id') and i.get('edge') == edge
                         and type(i.get('count')) is int) for edge in edges)
-        sides.append(min(drawn[axis], doors * more * WP.DOCK_PITCH_MIN) if doors else None)
+        sides.append(min(drawn[axis], doors * more * WP.DOCK_PITCH_MIN) if doors * more else None)
     docks = math.prod(side or whole for side, whole in zip(sides, drawn)) if any(sides) else 0.0
     return max(math.prod(drawn) / HALL_CHANGE, docks)
 
 
-def roofs_within(building, aside, needs, requirements, target, intents=()):
+def short_of(building, requirements, target):
+    """What ``building`` misses of the docks, the stated area (``target``) and the least areas he confirmed."""
+    every, asked, area = _weighted_rooms(building), WP.dock_target(requirements)[0], Counter()
+    for item in every:
+        area[_role(item[1])] += _area([item])
+    return ((['docks'] if asked and WP.dock_doors(building) < asked else [])
+            + (['area'] if target and abs(_area(every) - target) > EPS else [])
+            + [role for role, least in _least_areas(requirements).items() if area[role] < least - EPS])
+
+
+def roof_ways(building, aside, needs, requirements, target, intents=()):
+    """[(aside, notes)]: the ways the canopies and porches of ``aside`` (WP.ground_apart) may stand beside the
+    rooms of ``building``, the first with every one whole, each other with them shorter (roofs_within), for the
+    plan that misses something with the one before (short_of). Each has an ``aside`` of its own."""
+    ways = [(copy.deepcopy(aside), [])]
+    for docks in (False, True):
+        roofs = copy.deepcopy(aside)
+        notes = roofs_within(building, roofs, needs, requirements, target, intents, docks)
+        if [i['size'] for i in roofs] != [i['size'] for i in ways[-1][0]]:
+            ways.append((roofs, notes))
+    return ways
+
+
+def roofs_within(building, aside, needs, requirements, target, intents=(), docks=False):
     """[] or the note on the canopies and porches of ``aside`` (WP.ground_apart) left out, and the others made
     shorter along their wall: the least areas he confirmed (``needs``) come first, and the stated area
-    (``target``) has no place for these roofs whole beside them and beside the other rooms, a hall at the
-    least the fit makes of it. A roof keeps the least area he confirmed for it. Only its length is settled
-    here ('size', and 'why' it is less): WP.ground_back places it, over the dock doors, and tells it."""
+    (``target``) has no place for these roofs whole beside them and beside the other rooms, a hall at a third
+    of its size, or with ``docks`` at no less than its doors need (_least_hall). A roof keeps the least area he
+    confirmed for it. Only its length is settled here ('size', and 'why' it is less): WP.ground_back places
+    it, over the dock doors, and tells it."""
     least, own, area = _least_areas(needs), _least_areas(requirements), Counter()
     roofs = [i for i in aside if i['built'] and i['size']]
     for item in roofs:
         area[_role(item['room'])] += WP.built_area([item])
     drawn = sum(i['count'] for i in intents if type(i.get('count')) is int)
-    more = max(1.0, (WP.dock_target(requirements)[0] or 0) / drawn) if drawn else 1.0
+    more = (WP.dock_target(requirements)[0] or drawn) / drawn if drawn and docks else 0.0
     rooms = math.fsum((_least_hall(r, intents, more) if WP._forklift_room(r) else math.prod(r['rect'][2:])) * count
                       for _, r, count in _weighted_rooms(building) if _role(r) not in least)
     beside = (target or 0) - math.fsum(least.values())
