@@ -313,9 +313,11 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace .cw-sr{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 /* Buttons: one size, one shape; the primary is the only filled one. */
 #designWorkspace button{min-height:var(--cw-hit);padding:10px 16px;border:1px solid var(--cw-line-strong);border-radius:12px;background:var(--cw-surface);color:var(--cw-text);font-weight:600;line-height:1.35}
-@media(hover:hover){#designWorkspace button:not(:disabled):hover{border-color:var(--cw-accent);background:var(--cw-surface-2)}}
+/* The mouse tints a button with its own ink and leaves its fill alone: one rule that set the fill
+   took the ground from under a filled button's light words (audit 25 Dec 2026, page_ui4#1). */
+@media(hover:hover){#designWorkspace button:not(:disabled):hover{border-color:var(--cw-accent);box-shadow:inset 0 0 0 99em color-mix(in srgb,currentColor 7%,transparent)}}
 #designWorkspace .cw-primary{background:var(--cw-accent);border-color:var(--cw-accent);color:var(--cw-accent-ink);font-weight:800}
-@media(hover:hover){#designWorkspace .cw-primary:not(:disabled):hover{background:var(--cw-accent-hover);border-color:var(--cw-accent-hover)}}
+@media(hover:hover){#designWorkspace .cw-primary:not(:disabled):hover{background:var(--cw-accent-hover);border-color:var(--cw-accent-hover);box-shadow:none}}
 #designWorkspace .cw-quiet,#designWorkspace .cw-link{background:transparent;border-color:transparent;color:var(--cw-link)}
 #designWorkspace .cw-link{min-height:44px;padding:8px 0;text-decoration:underline;text-underline-offset:.2em}
 #designWorkspace .cw-card{background:var(--cw-surface);border:1px solid var(--cw-line);border-radius:var(--cw-radius);padding:18px}
