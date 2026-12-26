@@ -1921,11 +1921,6 @@ def _upper_notes(building, advisory, brief=None):
                                         'يحتاج سطحًا مستخدمًا وحاجزًا وتصريف مياه قبل اعتماده.' + _where(over, building)})
 
 
-def street_templates(building):
-    """The layout of the storey entered from the street, as a set (none in an empty plan)."""
-    return {l.get('template') for l in _from_street(building)[:1]}
-
-
 def drop_fall_doors(building, others, locked=(), split=True, brief=None):
     """Take away every upper door that opens onto a fall, when nothing else becomes a finding
     without it: a room whose only door it is keeps it. An upper entrance the customer is asked
