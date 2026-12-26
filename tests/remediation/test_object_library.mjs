@@ -31,7 +31,7 @@ const r4 = v => +v.toFixed(4) + 0;
 same(JSON.parse(JSON.stringify({...LIB})), python(`
 import json, acs_object_library as L
 print(json.dumps({"OBJ_LIB": L.OBJ_LIB, "OBJ_AR": L.OBJ_AR, "LIBRARY_WORDS": L.LIBRARY_WORDS, "ALONE": L.ALONE,
-  "NOT_A_KIND": L.NOT_A_KIND, "AFTER_THE_NOUN": L.AFTER_THE_NOUN, "PLAN_KINDS": L.PLAN_KINDS, "OBJ_MAT": L.OBJ_MAT, "NEUTRAL": L.NEUTRAL,
+  "NOT_A_KIND": L.NOT_A_KIND, "AFTER_THE_NOUN": L.AFTER_THE_NOUN, "ABOUT_THE_NOUN": L.ABOUT_THE_NOUN, "PLAN_KINDS": L.PLAN_KINDS, "OBJ_MAT": L.OBJ_MAT, "NEUTRAL": L.NEUTRAL,
   "UNSTATED_MAT": L.UNSTATED_MAT, "STALL_PAINT": L.STALL_PAINT, "STALL_LINE_M": L.STALL_LINE_M, "BAY_WIDTH_M": L.BAY_WIDTH_M,
   "RAMP_MARK_M": L.RAMP_MARK_M}))`), 'the page\'s list is the server\'s: run tools/build_object_library.py');
 for (const table of [LIB.OBJ_AR, LIB.LIBRARY_WORDS, LIB.ALONE])
@@ -47,6 +47,12 @@ const nouns={visitor_chair:'chair',engineer_desk:'desk',child_bed:'bed',worker_l
   // a design's own pieces, in both languages, and names whose noun is another piece's
   ramp:'ramp',car_ramp:'ramp','منحدر السيارات':'ramp','مواقف الموظفين':'parking',stall_3:'parking',toilet_stall:null,'سجادة صلاة':'rug',prayer_mat:'rug',
   ablution_seats:'ablution','مقاعد وضوء':'ablution',shower:'shower','رافعة':'forklift',pallet_truck:null,water_treatment_plant:null,'لوحة كهرباء':null,
+  // the words of a home and an office, in the plural too (second check, 25 Dec 2026)
+  'كنب':'sofa','كنب زاوية':'sofa','طقم كنب':'sofa','الكنبات':'sofa','كراسي':'chair','كراسي انتظار':'chair','كراسي طلاب':'chair','طاولات':'table','طاولات طلاب':'table',
+  'مقعد':'chair','مقاعد انتظار':'chair','مقعد طويل':'chair','مقعد حمام':'toilet','كرسي حمام':'toilet','جزيرة المطبخ':'counter','جزيرة مطبخ':'counter','جزيرة':'counter','جزيرة نخيل':null,
+  'مكاتب':'desk','مكاتب الموظفين':'desk','أسرة':'bed','خزائن الموظفين':'wardrobe','دواليب المطبخ':'cabinet','خزائن المطبخ':'cabinet','ثلاجات':'fridge','مغاسل':'sink','ستائر':'curtain',
+  'أرفف':'shelf','بالتات':'pallet','صناديق':'box','خزانات مياه':null,'لوحات كهرباء':null,kitchen_island:'counter',island:'counter',traffic_island:null,lab_bench:null,nightstand:'table',
+  'dining table for 8':'dining',dining_table_8:'dining',desk_with_chair:'desk',table_with_chairs:'table','sofa 3 seater':'sofa','chair near door':'chair',
   stair:null,stair_flight:null,bed_single:'bed_single',bed2:'bed',chairs:'chair',shelves:'shelf','طاولة طعام':'dining','12':null,'—':null};
 const answers=python('import json,sys,acs_object_library as L\nprint(json.dumps([L.obj_kind({"kind":w}) for w in json.load(sys.stdin)]))',Object.keys(nouns));
 Object.entries(nouns).forEach(([name,kind],i)=>same([K.objKind({kind:name}),K.objKind({name}),answers[i]],[kind,kind,kind],name));

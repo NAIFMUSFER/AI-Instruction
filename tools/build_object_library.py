@@ -50,6 +50,8 @@ def render():
             + 'export const NOT_A_KIND=Object.freeze(' + dump(list(L.NOT_A_KIND)) + ');\n'
             + '// words after an English noun that only tell which one it is\n'
             + 'export const AFTER_THE_NOUN=Object.freeze(' + dump(list(L.AFTER_THE_NOUN)) + ');\n'
+            + '// what follows these words is about the piece, not the piece\n'
+            + 'export const ABOUT_THE_NOUN=Object.freeze(' + dump(list(L.ABOUT_THE_NOUN)) + ');\n'
             + '// a plan\'s own pieces, which the studio\'s list of objects to add leaves out\n'
             + 'export const PLAN_KINDS=Object.freeze(' + dump(list(L.PLAN_KINDS)) + ');\n'
             + '// material by kind, else by shape\n'

@@ -81,17 +81,30 @@ LIBRARY_WORDS = {
     "موقف": "parking", "مواقف": "parking", "منحدر": "ramp", "سجاد": "rug", "سجاجيد": "rug", "صف صلاة": "rug",
     "صفوف الصلاة": "rug", "صف المصلين": "rug", "صفوف المصلين": "rug", "حوض غسيل": "sink", "حوض استحمام": "bath",
     "حوض زهور": "planter", "حوض زراعة": "planter", "دش": "shower", "كرسي وضوء": "ablution", "مقعد وضوء": "ablution",
-    "مقاعد وضوء": "ablution", "ميضأة": "ablution",
+    "مقاعد وضوء": "ablution", "ميضأة": "ablution", "مواضئ": "ablution",
+    # The words of a home and an office (second check, 25 Dec 2026): sofas, chairs and tables said in the
+    # plural, a seat, a kitchen island stood as grey blocks. An Arabic plural is a word of its own.
+    "kitchen island": "counter", "freezer": "fridge", "nightstand": "table", "shower cabin": "shower", "shower enclosure": "shower",
+    "كنب": "sofa", "كنبات": "sofa", "طقم كنب": "sofa", "أرائك": "sofa", "اريكة": "sofa", "كراسي": "chair", "مقعد": "chair",
+    "مقاعد": "chair", "كرسي حمام": "toilet", "كرسي مرحاض": "toilet", "مقعد حمام": "toilet", "مقعد مرحاض": "toilet",
+    "طاولات": "table", "كومدينة": "table", "كومدينو": "table", "تسريحة": "table", "طاولات طعام": "dining", "مكاتب": "desk",
+    "أسرة": "bed", "اسرة": "bed", "خزائن": "wardrobe", "دواليب": "wardrobe", "خزانة مطبخ": "cabinet", "خزائن مطبخ": "cabinet",
+    "دولاب مطبخ": "cabinet", "دواليب مطبخ": "cabinet", "جزيرة مطبخ": "counter", "حوض مطبخ": "sink", "مغاسل": "sink",
+    "مراحيض": "toilet", "كابينة دش": "shower", "ثلاجات": "fridge", "فريزر": "fridge", "أفران": "oven", "موقد": "oven",
+    "غسالات": "washer", "شاشات": "tv", "ستائر": "curtain", "أرفف": "shelf", "ارفف": "shelf", "بالتات": "pallet",
+    "صناديق": "box", "كراتين": "crate", "نخيل": "palm", "حواجز": "barrier", "شاحنات": "truck", "رافعات شوكية": "forklift",
 }
 # Words that name a piece only when they are its whole name: «رافعة سيارات» is a car lift, no forklift.
-ALONE = {"stall": "parking", "رافعة": "forklift"}
+ALONE = {"stall": "parking", "رافعة": "forklift", "island": "counter", "جزيرة": "counter"}
 # Names whose noun is known and whose piece is another: each is a neutral block of its own size.
 NOT_A_KIND = ("hand truck", "pallet truck", "platform truck", "pump truck", "sack truck", "hand dryer", "hair dryer",
               "heat sink", "power plant", "treatment plant", "chiller plant", "cooling plant", "لوحة كهرباء", "لوحة كهربائية",
               "لوحة توزيع", "لوحة تحكم", "لوحة مفاتيح", "عمود إنارة")
 # Words after the noun that only tell which one it is: bed_double, sofa_l_shape, stairs_main.
 AFTER_THE_NOUN = ("single", "double", "twin", "king", "queen", "main", "left", "right", "small", "large", "big", "round",
-                  "corner", "shape", "shaped", "north", "south", "east", "west", "male", "female", "set")
+                  "corner", "shape", "shaped", "north", "south", "east", "west", "male", "female", "set", "seater")
+# What follows these is about the piece, not the piece: «dining table for 8», «desk with chair».
+ABOUT_THE_NOUN = ("for", "with", "near", "beside")
 
 # Materials by kind, else by the shape a kind is built as.
 OBJ_MAT = {"person": "skin", "robot": "robot", "car": "paint_car", "truck": "paint_car",
@@ -148,6 +161,7 @@ def _kind_of(name):
         words = [w for w in words if not _COUNTED.match(w)]
         text = " ".join(words)
         return next((kind for pattern, kind in _ARABIC_NOUNS if pattern.match(text)), None) or ALONE.get(text)
+    words = words[:next((i for i, w in enumerate(words) if i and w in ABOUT_THE_NOUN), len(words))]
     while words:
         for n in range(min(3, len(words)), 0, -1):
             head = words[-n:]

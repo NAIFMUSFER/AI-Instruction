@@ -35,16 +35,25 @@ export const LIBRARY_WORDS=Object.freeze({
 "ablution stool":"ablution","ablution unit":"ablution","ablution station":"ablution","ablution basin":"ablution","ablution tap":"ablution",
 "رافعة متوازنة":"forklift","رافعة ريتش":"reachtruck","ريتش تراك":"reachtruck","موقف":"parking","مواقف":"parking","منحدر":"ramp","سجاد":"rug",
 "سجاجيد":"rug","صف صلاة":"rug","صفوف الصلاة":"rug","صف المصلين":"rug","صفوف المصلين":"rug","حوض غسيل":"sink","حوض استحمام":"bath","حوض زهور":"planter",
-"حوض زراعة":"planter","دش":"shower","كرسي وضوء":"ablution","مقعد وضوء":"ablution","مقاعد وضوء":"ablution","ميضأة":"ablution"
+"حوض زراعة":"planter","دش":"shower","كرسي وضوء":"ablution","مقعد وضوء":"ablution","مقاعد وضوء":"ablution","ميضأة":"ablution","مواضئ":"ablution",
+"kitchen island":"counter","freezer":"fridge","nightstand":"table","shower cabin":"shower","shower enclosure":"shower","كنب":"sofa","كنبات":"sofa",
+"طقم كنب":"sofa","أرائك":"sofa","اريكة":"sofa","كراسي":"chair","مقعد":"chair","مقاعد":"chair","كرسي حمام":"toilet","كرسي مرحاض":"toilet",
+"مقعد حمام":"toilet","مقعد مرحاض":"toilet","طاولات":"table","كومدينة":"table","كومدينو":"table","تسريحة":"table","طاولات طعام":"dining","مكاتب":"desk",
+"أسرة":"bed","اسرة":"bed","خزائن":"wardrobe","دواليب":"wardrobe","خزانة مطبخ":"cabinet","خزائن مطبخ":"cabinet","دولاب مطبخ":"cabinet",
+"دواليب مطبخ":"cabinet","جزيرة مطبخ":"counter","حوض مطبخ":"sink","مغاسل":"sink","مراحيض":"toilet","كابينة دش":"shower","ثلاجات":"fridge",
+"فريزر":"fridge","أفران":"oven","موقد":"oven","غسالات":"washer","شاشات":"tv","ستائر":"curtain","أرفف":"shelf","ارفف":"shelf","بالتات":"pallet",
+"صناديق":"box","كراتين":"crate","نخيل":"palm","حواجز":"barrier","شاحنات":"truck","رافعات شوكية":"forklift"
 });
 // words that name a piece only when they are its whole name
 export const ALONE=Object.freeze({
-"stall":"parking","رافعة":"forklift"
+"stall":"parking","رافعة":"forklift","island":"counter","جزيرة":"counter"
 });
 // names whose noun is known and whose piece is another
 export const NOT_A_KIND=Object.freeze(["hand truck","pallet truck","platform truck","pump truck","sack truck","hand dryer","hair dryer","heat sink","power plant","treatment plant","chiller plant","cooling plant","لوحة كهرباء","لوحة كهربائية","لوحة توزيع","لوحة تحكم","لوحة مفاتيح","عمود إنارة"]);
 // words after an English noun that only tell which one it is
-export const AFTER_THE_NOUN=Object.freeze(["single","double","twin","king","queen","main","left","right","small","large","big","round","corner","shape","shaped","north","south","east","west","male","female","set"]);
+export const AFTER_THE_NOUN=Object.freeze(["single","double","twin","king","queen","main","left","right","small","large","big","round","corner","shape","shaped","north","south","east","west","male","female","set","seater"]);
+// what follows these words is about the piece, not the piece
+export const ABOUT_THE_NOUN=Object.freeze(["for","with","near","beside"]);
 // a plan's own pieces, which the studio's list of objects to add leaves out
 export const PLAN_KINDS=Object.freeze(["parking","ramp","shower","ablution"]);
 // material by kind, else by shape

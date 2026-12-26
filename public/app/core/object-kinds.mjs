@@ -1,7 +1,7 @@
 // How a plan's piece is read: which piece its name says, its material, a parking bay's lines
 // and a ramp's climb. The list itself is generated/object-library.mjs, written from
 // acs_object_library.py; each rule here is the twin of the one of the same name there.
-import { AFTER_THE_NOUN, ALONE, BAY_WIDTH_M, LIBRARY_WORDS, NEUTRAL, NOT_A_KIND, OBJ_AR, OBJ_LIB, OBJ_MAT, RAMP_MARK_M, STALL_LINE_M, UNSTATED_MAT } from '../generated/object-library.mjs';
+import { ABOUT_THE_NOUN, AFTER_THE_NOUN, ALONE, BAY_WIDTH_M, LIBRARY_WORDS, NEUTRAL, NOT_A_KIND, OBJ_AR, OBJ_LIB, OBJ_MAT, RAMP_MARK_M, STALL_LINE_M, UNSTATED_MAT } from '../generated/object-library.mjs';
 
 const PREFIX='(?:وال|بال|لل|ال|و|ب|ل)?',SUFFIX='(?:ة|ه|ات|ين|ان|ي)?',ARABIC=/[ء-ي]/;
 const SPLIT=/[\s_\-/.,،()[\]:+#]+/,COUNTED=/^(?:[0-9٠-٩]+[a-z]?|[a-z])$/,NUMBERED=/^(.*[a-zء-ي])[0-9٠-٩]+$/;
@@ -32,6 +32,7 @@ export function objKind(o){
     const text=said.filter(w=>!COUNTED.test(w)).join(' ');
     return NOUNS.find(([pattern])=>pattern.test(text))?.[1]??(has(ALONE,text)?ALONE[text]:null);
   }
+  const about=said.findIndex((w,i)=>i&&ABOUT_THE_NOUN.includes(w));if(about>0)said=said.slice(0,about);
   while(said.length){
     for(let n=Math.min(3,said.length);n>0;n--){
       const before=said.slice(-n,-1),last=said.at(-1);
