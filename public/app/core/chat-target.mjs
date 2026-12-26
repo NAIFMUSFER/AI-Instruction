@@ -70,6 +70,18 @@ function sideOf(rect, others) {
 }
 
 /**
+ * The answer, among those the review's questions carry (finding.answer), that a written text is
+ * and nothing more: the words its note gives him, or its button's own. Such a text is kept as the
+ * button keeps it, at no cost; it is not sent to the AI. null for an edit, or for a question of his.
+ */
+export function answerIn(text, findings) {
+  const said = String(text ?? '').trim();
+  const bare = t => t.replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+  const same = own => typeof own === 'string' && bare(own) !== '' && (said === own || !/[?؟]/.test(said) && bare(said) === bare(own));
+  return (Array.isArray(findings) ? findings : []).map(f => f?.answer).find(a => a && (same(a.words) || same(a.label))) || null;
+}
+
+/**
  * The question to ask before a written edit is sent, or null.
  *
  * rooms: [{level, name, rect:[x, z, w, d]}] for the occupied storeys of the version

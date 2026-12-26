@@ -15,7 +15,7 @@ import {requirementLabel} from '../core/brief-program.mjs';
 import {designHeld,fillDoubts,sentBrief} from './design-start.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 import {svgPath} from '../core/room-shape.mjs';
-import {ambiguousTarget} from '../core/chat-target.mjs';
+import {ambiguousTarget,answerIn} from '../core/chat-target.mjs';
 import {journey} from '../core/journey.mjs';
 import {attachVoiceInput} from './voice-input.mjs';
 import {findingsLine,metricNames,unavailableReasons} from './review-words.mjs';
@@ -1092,10 +1092,11 @@ async function acceptRoomFinding(issue){
 // plan in which only the answer is kept, checked again. No AI call, no credit.
 async function streetAnswerVersion(answer){
   if(pendingJob||!headRevisionSelected())throw new Error('أجب عن السؤال على آخر نسخة، بعد انتهاء المهمة الحالية.');
-  if(!await confirmPaid('جوابك: «'+answer.label+'». تُحفظ نسخة جديدة بالتصميم نفسه يُسجَّل فيها جوابك وحده في أسماء الأدوار، فلا يتغير فراغ ولا باب ولا مقاس. النسخة الحالية تبقى كما هي، وتُفحص النسخة الجديدة من جديد. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.','احفظ جوابي','حفظ جوابك؟')){status('لم يُحفظ جوابك، ولم يتغيّر شيء.');return;}
+  if(!await confirmPaid('جوابك: «'+answer.label+'». تُحفظ نسخة جديدة بالتصميم نفسه يُسجَّل فيها جوابك وحده في أسماء الأدوار، فلا يتغير فراغ ولا باب ولا مقاس. النسخة الحالية تبقى كما هي، وتُفحص النسخة الجديدة من جديد. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.','احفظ جوابي','حفظ جوابك؟')){status('لم يُحفظ جوابك، ولم يتغيّر شيء.');return false;}
   const data=await api({action:'street_answer',expected_head:state.head,question:answer.question,level_index:answer.level_index});
   await refresh(data.head,true);
   status('حُفظت نسخة جديدة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+(data.edit_warnings?.length?' لكنها أضافت ملاحظات تمنع الاعتماد: '+data.edit_warnings.map(findingMessage).join(' · '):'')+' لم يُستدعَ مزود ذكاء اصطناعي.',data.edit_warnings?.length>0);
+  return true;
 }
 // FE-1 (2026-12-08): a stair door that opens onto the flights slides along its own wall onto
 // the floor landing, with the door of the room across, in a new version that is checked
@@ -2336,6 +2337,9 @@ async function handleJob(job) {
     // which rooms it left, and why (the version's first note, written by the server).
     const partial=job.kind==='chat_edit'?(state?.planning_assumptions||[]).find(t=>typeof t==='string'&&t.startsWith('لم يُنفَّذ كل طلبك: ')):null;
     if(partial){status('تم حفظ المخطط سحابيًا، لكن '+partial+' راجعه قبل الاعتماد.'+used);setBusy(false);return;}
+    // An answer to a question of the review, written («نعم»): no request was made, and the version's last note says what was kept.
+    const kept=job.kind==='chat_edit'&&job.provider_calls===0?(state?.planning_assumptions||[]).filter(t=>typeof t==='string'&&t.startsWith('سجّلنا جوابك')).pop():null;
+    if(kept){status('حُفظت نسخة جديدة: '+kept+' لم يُستخدم أي طلب للذكاء الاصطناعي. راجعها قبل الاعتماد.');setBusy(false);return;}
     if(job.kind==='chat_edit'&&state?.edit_preview&&state.revision_id===job.revision_id){
       status('تم حفظ المخطط كمسودة للنسخة '+packet.revision.version+'. '+fitoutText(state.edit_preview)+' راجعها قبل الاعتماد.'+used);
       setBusy(false);return;
@@ -2931,6 +2935,9 @@ function mount(){
     // Launch test round 4 (L4-2): a room the plan shows several of on that storey is
     // asked about here, before any request is spent.
     const skip=chatAskSkip;chatAskSkip=false;hideChatAsk();
+    // 26 Dec 2026: the very words the review gave him as his answer are kept as its button keeps them, free.
+    const answer=answerIn(text,state.review_findings);
+    if(answer){if(await streetAnswerVersion(answer))$('cwChat').value='';return;}
     const ask=skip?null:ambiguousTarget(text,chatRooms());
     if(ask){showChatAsk(ask);return;}
     // Rule 5 (live QA 2026-12-02): an edit is a paid AI request; it starts only

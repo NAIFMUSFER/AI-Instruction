@@ -579,7 +579,7 @@ def view(store, project_id, actor_id, revision_id=None):
         if isinstance(issue.get("accept"), str):
             item["accept_room"] = issue["accept"]  # «أقبل غرفة بلا نافذة/ضيقة», this room only (#7)
         if isinstance(issue.get("answer"), dict):  # a question only he can answer, and its button (street_answer)
-            item["answer"] = {k: issue["answer"].get(k) for k in ("question", "level_index", "label", "change")}
+            item["answer"] = {k: issue["answer"].get(k) for k in ("question", "level_index", "label", "words", "change")}
     # Owner 2026-12-01: a room size he stated that the design does not keep is his
     # to approve («مقاس مقترح»), or a new version grown to it (clear_sizes_version).
     sized = {r.get("id"): r for r in brief_size_rows(revision)}
@@ -1895,7 +1895,7 @@ def blocking_list(revision, report, every=False):
     out = []
     for item, issue in zip(_finding_rows(model, issues, stated), issues):
         code = str(item.get("code") or "")[:80]
-        message = _plain_finding(item["message"], model)[:400]
+        message = whole_words(_plain_finding(item["message"], model))
         if any(o["code"] == code and o["message"] == message for o in out):
             continue
         row = stated.get(item.get("requirement_id"))
@@ -2966,10 +2966,8 @@ def _street_answered(ws, action, text, note):
     was = (before.model.get("meta") or {}).get("assumptions") or []
     notes = [a for a in candidate["meta"]["assumptions"] if a not in was]
     candidate = carry_roof_for_admission(before.model, candidate)
-    import acs_self_heal as SH      # FB-35: one record row, what was kept of his answer
-    candidate = SH.stamp(SH.reset(candidate), [{
-        "step": "answer", "rule": SH.RULES["answer"], "finding": None, "storey": "", "room": "", "room_ref": None,
-        "kind": "named", "before": None, "after": None, "text": line, "status": "applied", "round": 0} for line in notes])
+    import acs_self_heal as SH      # his answer is no repair of ACS: the version's notes and its name say it
+    candidate = SH.reset(candidate)
     try:
         revision = ws.propose(candidate, brief=before.brief, requirements=json.loads(before.requirements_json),
                               expected_head=before.id, note=note)
@@ -3068,6 +3066,17 @@ def _finding_key(item):
     return (code, item.get("requirement_id"), text, json.dumps(item.get("path"), ensure_ascii=False))
 
 
+def whole_words(message, most=400):
+    """``message`` within ``most`` characters: ended at a sentence, or at a word with «…», never inside a word."""
+    if len(message) <= most:
+        return message
+    cut = message[:most]
+    at = max(cut.rfind(end) for end in (". ", "؟ ", "\n"))
+    if at >= most // 2:
+        return cut[:at + 1].rstrip()
+    return cut[:most - 1].rsplit(" ", 1)[0].rstrip(" ،؛:") + "…"
+
+
 def added_findings(before, after):
     """Owner messages of blocking findings ``after`` has and ``before`` had not."""
     known = {_finding_key(i) for i in before.get("issues") or []}
@@ -3076,7 +3085,7 @@ def added_findings(before, after):
         if _finding_key(item) in known:
             continue
         message = str(item.get("message") or "").strip()
-        out.append(message[:400] if message else GEOMETRY_MESSAGES.get(str(item.get("code")), "ملاحظة جديدة تحتاج المراجعة"))
+        out.append(whole_words(message) if message else GEOMETRY_MESSAGES.get(str(item.get("code")), "ملاحظة جديدة تحتاج المراجعة"))
         if len(out) >= 6:
             break
     return out
