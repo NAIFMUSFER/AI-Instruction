@@ -395,8 +395,16 @@ class StoreyNames(unittest.TestCase):
         import acs_life_safety as L
         import acs_residential_access as A
         import acs_typology_common as T
-        for reader in (A, L, T):
+        for reader in (A, T):
             self.assertIs(reader.street_index, NAMES.street_index)
+        # The exit checks count from it through acs_residential_access.street_storey, not by a reading of their own.
+        for row in ([-2, -1, 0, 1], [0, 1, 2], [1, 2]):
+            model = {"meta": {"type": "office"}, "levels": [{"index": i, "template": "t%d" % i} for i in row], "floors": {
+                "t%d" % i: {"rooms": [{"id": "r", "role": "office", "rect": [0, 0, 6, 6], "doors": [{"edge": "N", "offset": 3, "width": 1}]}]}
+                for i in row}}
+            street = NAMES.street_index(model["levels"])
+            self.assertEqual(A.street_storey(model), street, row)
+            self.assertEqual([at + street for at, _, _ in L._storeys(model)], [i for i in row if i >= street], row)
         self.assertEqual([NAMES.street_index([{"index": i} for i in row]) for row in ([-2, -1, 0, 1], [1, 2], [-3, -2], [])], [0, 1, -3, 0])
 
     def test_the_page_names_a_designs_storeys_as_the_sheets_do(self):
