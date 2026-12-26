@@ -1705,21 +1705,19 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 # shift that keeps a truck court and the setbacks. Rooms that stand on each other are
                 # parted by these free steps wherever they can be, before the paid correction.
                 from warehouse_soft_area_fit import clear_free, fit_to_land
-                def halls_target():              # a canopy that comes back counts in the stated area
-                    return target and max(0.0, target - WP.built_area(aside))
                 def fitted(plan):
                     left = WP.drawn_margins(plan, brief, setbacks)
-                    return *fit_to_land(plan, needs, halls_target(), dock_intents, setbacks, truck['court'],
-                                        truck['length'], brief, left), left
-                overlapping, result["building"], clear, smaller = clear_free(result["building"], needs, halls_target(),
-                                                                             lambda plan: fitted(plan)[0])
+                    return *fit_to_land(plan, needs, target, dock_intents, setbacks, truck['court'],
+                                        truck['length'], brief, left, WP.built_area(aside)), left
+                overlapping, result["building"], clear, smaller = clear_free(result["building"], needs, target,
+                                                                             lambda plan: fitted(plan)[0], WP.built_area(aside))
             overlapping = copy.deepcopy(overlapping)
             if not clear:
                 result["building"] = repair_overlap(result["building"], prompt, budget)
             result["building"] = SH.record("overlap", overlapping, result["building"])
             if warehouse:
-                halls, fitted_to = result['building'], -1.0
-                while fitted_to != (fitted_to := halls_target()):     # a canopy cut to the free land leaves them more
+                halls, roofs = result['building'], -1.0
+                while roofs != (roofs := target and WP.built_area(aside)):     # a canopy cut to the free land leaves the halls more
                     result['building'], resized, margins = fitted(halls)
                     result['building'], notes = WP.layout_docks(result['building'], requirements, dock_intents, brief)
                     unshifted = copy.deepcopy(result['building'])

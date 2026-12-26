@@ -991,6 +991,7 @@ class SpacesOutside(unittest.TestCase):
                         self.assertLessEqual(z + d, 95 - 3 - .15 + 1e-6)
                         self.assertAlmostEqual(z - max(r['rect'][1] + r['rect'][3] for i, r in rooms.items() if i != 'x'), step, 6)
                         self.told(plan, 'قُصّت «المساحة الخلفية» إلى %s × %s م' % (WP._fmt(w), WP._fmt(d)))
+                        self.told(plan, 'تبلغ مساحة المبنى 1296 م² المطلوبة')     # the stated one, not the halls' share
 
     def test_spaces_drawn_on_each_other_outside_ask_no_paid_correction(self):
         """26 Dec 2026: a canopy drawn on a courtyard before the docks, on a tight land, asked one paid request more

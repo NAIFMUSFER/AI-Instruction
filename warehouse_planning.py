@@ -793,7 +793,7 @@ def ground_apart(building, requirements):
 
 def built_area(aside):
     """m2 of the spaces of ``aside`` (ground_apart) that come back as rooms: the review counts them in
-    the building's area, so the halls are fitted to the rest of the stated one."""
+    the building's area, so the halls are fitted to the rest of the stated one (fit_to_land)."""
     return math.fsum(item['size'][0] * item['size'][1] for item in aside if item['built'] and item['size'])
 
 
@@ -933,7 +933,7 @@ def ground_back(building, aside, setbacks=None, court=TRUCK_COURT_MIN):
             continue
         land = inside if footprint(dict(out, levels=ground, floors={template: {'rooms': [room]}})) else plot
         rect, part = _roof_place(item, now or item['box'], land, busy) if item['size'] else (None, None)
-        crossed = part is not None and any(_apart(part, lane) < -1e-6 for lane in lanes)
+        crossed = part is not None and any(_apart(rect, lane) < -1e-6 for lane in lanes)
         if _open_air_room(room) and _walls(room) and (crossed and 'canopy' in role_words(room)[1]
                                                       or len(_walls(room)) == 4 and not room.get('doors')):
             room['walls'] = 'none'                      # its walls would shut the docks, or everybody, out

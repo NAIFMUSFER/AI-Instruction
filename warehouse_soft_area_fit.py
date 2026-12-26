@@ -383,13 +383,13 @@ def fit_soft_area(building, requirements, target, rows=(), keep=(), widen=True):
     return out
 
 
-def clear_free(building, requirements, target, fitted):
+def clear_free(building, requirements, target, fitted, outside=0.0):
     """(drawn, plan, clear, why): the rooms of ``building`` cleared of each other with no paid request,
     as far as they go: placed beside each other as drawn (acs_plan_overlap_repair); or left to
     ``fitted`` (plan -> plan, the fit that follows), where that parts them; or, for a reply larger
     than the stated area, made smaller to it, as one drawing or else each room to its share, then
     placed. ``clear`` is False when none of them does: the plan is then the smaller one, for the paid correction. ``drawn``: the rooms
-    before any was moved; ``why`` as in fit_to_land, for the smaller one."""
+    before any was moved; ``why``, and ``outside``, as in fit_to_land, for the smaller one."""
     from acs_plan_overlap_repair import repair_overlap
     from acs_plan_review import _geometry, _structure
     crossed = lambda plan: any(i['code'] == 'ROOM_OVERLAP' for i in _geometry(plan)[0])
@@ -408,7 +408,7 @@ def clear_free(building, requirements, target, fitted):
     if not crossed(fitted(building)):
         return building, building, True, []
     for whole in (True, False):                 # the second only where the first does not part them
-        small = _made_smaller(building, requirements, target, whole)
+        small = _made_smaller(building, requirements, target and target - outside, whole)
         if small is building:
             continue
         out, why = placed(small), ['تبلغ مساحة المبنى %s م² المطلوبة' % WP._fmt(target)]
@@ -584,17 +584,18 @@ def _stairs(plan, building):
     return out
 
 
-def fit_to_land(building, requirements, target, intents=(), setbacks=None, court=0.0, truck=0.0, brief=None, margins=None):
+def fit_to_land(building, requirements, target, intents=(), setbacks=None, court=0.0, truck=0.0, brief=None, margins=None, outside=0.0):
     """(plan, why): ``building`` as one building at its stated area (``target``, or None), on
     its land between the stated ``setbacks``, with a truck court ``court`` deep before its dock
     walls (at least ``truck``, one truck's length, where the full court does not fit), the stated
     docks on its walls and stairs long enough for its storeys; ``why``: what the new sizes are for,
     [] when the rooms stay as they are. Where the land cannot hold all of it, what is stated comes
-    first: the area, then the docks; the planning notes and the review say the rest."""
+    first: the area, then the docks; the planning notes and the review say the rest. ``outside``: m2
+    of the canopies that come back as rooms (WP.ground_back), part of the stated area."""
     every = _weighted_rooms(building)
     if not every or any(not WP._rect(r) for _, r, _ in every):
         return building, []
-    target = float(target) if _num(target) and target > 0 else None
+    target = float(target) - outside if _num(target) and target > outside else None
     before, own_site = _area(every), WP.site_is_building(requirements)
     setbacks = {} if own_site else dict(setbacks or {})
     asked, main = WP.dock_target(requirements)[0], {id(r) for r in WP._main(building)}
@@ -619,14 +620,14 @@ def fit_to_land(building, requirements, target, intents=(), setbacks=None, court
             return []
         now, out = _area(_weighted_rooms(plan)), []
         if target is not None and abs(now - target) <= 0.005 * target < abs(before - target):
-            out.append('تبلغ مساحة المبنى %s م² المطلوبة' % WP._fmt(target))
+            out.append('تبلغ مساحة المبنى %s م² المطلوبة' % WP._fmt(target + outside))
         if short and WP.dock_doors(WP.layout_docks(plan, requirements, intents, brief)[0]) >= asked:
             out.append('تتسع واجهات الأرصفة لأبوابها المطلوبة (%d)' % asked)
         if stairs and not _stairs(plan, plan):
             out.append('يتسع بيت الدرج لدرجات الدور كاملة')
         if target is not None and abs(now - target) > 0.005 * target:
             WP.disclose(plan, ['تنبيه: مساحة المبنى المطلوبة %s م²، والمرسوم %s م²؛ لا تتسع الأرض لها مع بقية المطلوب. '
-                               'وسّع الأرض أو عدّل المساحة أو أضف دورًا.' % (WP._fmt(target), WP._fmt(now))])
+                               'وسّع الأرض أو عدّل المساحة أو أضف دورًا.' % (WP._fmt(target + outside), WP._fmt(now + outside))])
         return out or ['يبقى المبنى كله داخل حدود الأرض']
 
     box = WP.footprint_of(building, WP._main(building))
