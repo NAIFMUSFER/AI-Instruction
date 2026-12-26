@@ -152,6 +152,36 @@ def _review(model, requirements, brief):
     return _blocking(model, brief, requirements)
 
 
+def split_layouts(before, after):
+    """{layout: the one it was copied from}: the layouts a step gave storeys of ``before`` that shared one
+    (acs_plot_rules.drop_fall_doors)."""
+    used = {lv.get('index'): lv.get('template') for lv in _levels(before)}
+    had = before.get('floors') if isinstance(before.get('floors'), dict) else {}
+    out = {}
+    for template in after.get('floors') or {}:
+        of = {used.get(lv.get('index')) for lv in _levels(after) if lv.get('template') == template}
+        if template not in had and len(of) == 1 and of <= set(had):
+            out[template] = of.pop()
+    return out
+
+
+def drawn_apart(before, after):
+    """``before`` with the storeys ``after`` gives layouts of their own drawn apart too, and nothing else changed;
+    None where it gives none. The review tells a layout's finding once however many storeys share it, so a door taken
+    from one storey is judged against this: a bedroom without a window, told for both storeys, had the free removal
+    refused as one finding more, and a paid correction asked for the door (26 Dec 2026)."""
+    own = split_layouts(before, after)
+    if not own:
+        return None
+    plan, use = copy.deepcopy(before), {lv.get('index'): lv.get('template') for lv in _levels(after)}
+    for template, of in own.items():
+        plan['floors'][template] = copy.deepcopy(before['floors'][of])
+    for level in _levels(plan):
+        if use.get(level.get('index')) in own:
+            level['template'] = use[level.get('index')]
+    return plan
+
+
 def _fewer(after, before):
     return (after is not None and sum(after.values()) < sum(before.values())
             and all(n <= before.get(code, 0) for code, n in after.items()))
@@ -460,15 +490,11 @@ def _held_reasons(before, after, requirements, brief, keep):
 def patch_of(before, after):
     """The rooms a held change replaces: [{template, room_id, before, after}]. On a storey it gives a layout of its own
     (acs_plot_rules.drop_fall_doors), each says that storey (``levels``) and the layout it had (``of``) too."""
-    out = []
-    used = {lv.get('index'): lv.get('template') for lv in _levels(before)}
+    out, own = [], split_layouts(before, after)
     templates = set((before.get('floors') or {}).keys()) | set((after.get('floors') or {}).keys())
     for template in sorted(templates):
-        split = {}
-        if template not in (before.get('floors') or {}):
-            levels = [lv.get('index') for lv in _levels(after) if lv.get('template') == template]
-            if len({used.get(i) for i in levels}) == 1 and used.get(levels[0]) in (before.get('floors') or {}):
-                split = {'of': used[levels[0]], 'levels': levels}
+        split = {'of': own[template], 'levels': [lv.get('index') for lv in _levels(after) if lv.get('template') == template]
+                 } if template in own else {}
         old, new = _rooms(before, split.get('of', template)), _rooms(after, template)
         for rid in list(dict.fromkeys(list(old) + list(new))):
             if old.get(rid) != new.get(rid):
@@ -486,7 +512,7 @@ def apply_patch(model, patch):
             storeys = [lv for lv in _levels(candidate) if lv.get('index') in (item.get('levels') or [])]
             if not storeys or any(lv.get('template') != item['of'] for lv in storeys):
                 return None
-            floors[item['template']] = copy.deepcopy(floors[item['of']])
+            floors[item['template']] = copy.deepcopy(model['floors'][item['of']])   # as it was before the patch
             for level in storeys:
                 level['template'] = item['template']
         floor = floors.get(item.get('template'))
@@ -530,6 +556,14 @@ def heal(model, requirements, brief, *, locked=(), rounds=REPAIR_ROUNDS, hold=Fa
     base = _review(model, requirements, brief)
     if base is None or not sum(base.values()):
         return model, [], [], 0
+
+    def helps(after, base, candidate):
+        if _fewer(after, base):
+            return True
+        plain = drawn_apart(current, candidate) if after is not None else None
+        apart = plain and _review(plain, requirements, brief)
+        return apart is not None and _fewer(after, apart)
+
     locked = tuple(tuple(r) for r in locked or () if isinstance(r, (list, tuple)) and len(r) == 2)
     keep = _stated_rooms(model, requirements, brief)
     current, notes, rows, held, used = model, [], [], set(), 0
@@ -560,7 +594,7 @@ def heal(model, requirements, brief, *, locked=(), rounds=REPAIR_ROUNDS, hold=Fa
                     after = after.copy()
                     after['REQUIREMENT_MISMATCH'] = max(0, after.get('REQUIREMENT_MISMATCH', 0) - settled)
                     after += Counter()
-                if not _fewer(after, base):
+                if not helps(after, base, candidate):
                     continue
                 patch = patch_of(current, candidate)
                 key = repr(patch)
@@ -572,7 +606,7 @@ def heal(model, requirements, brief, *, locked=(), rounds=REPAIR_ROUNDS, hold=Fa
                         row['patch'] = patch
                         rows.append(row)
                 continue
-            if not _fewer(after, base):
+            if not helps(after, base, candidate):
                 if name == 'core':
                     for row in rows_for(name, current, candidate, status='not_possible', round_=round_):
                         row['text'] = 'لم يُنقل «' + row['room'] + '» في ' + row['storey'] + \

@@ -1870,10 +1870,11 @@ def correctable(revision, report, judgement=None):
     """What stops approval of ``revision`` and moving walls or doors can settle, as the
     review words it, each with its room (acs_design_correct). Left out: what the owner
     settles himself (his program, a size he may take as designed), what the review asks him
-    (``asks``: is this storey on a street?), a stated count the design misses, which would need
-    a room added, and what stands on the land. A missing entrance is sent although the review
-    asks which storey meets the street: a design may simply have forgotten its door. With the
-    AI's ``judgement`` of the description, what he asked for and the design misses is sent too."""
+    (``asks``: is this storey on a street?) with the same room's door on the other storeys of
+    that layout, a stated count the design misses, which would need a room added, and what
+    stands on the land. A missing entrance is sent although the review asks which storey meets
+    the street: a design may simply have forgotten its door. With the AI's ``judgement`` of the
+    description, what he asked for and the design misses is sent too."""
     import acs_brief_judge as JUDGE
     blocking = blocking_issues(revision.model, report)
     out = JUDGE.findings(judgement)
@@ -1881,12 +1882,13 @@ def correctable(revision, report, judgement=None):
         said = " ".join(f["message"] for f in out)
         out += [{"code": "REQUIREMENT_MISMATCH", "room_ref": None, "message": f["message"]}
                 for f in word_findings(revision, blocking) if f["message"] not in said]
+    asked = [(i.get("code"), i.get("room_ref")) for i in blocking if i.get("asks") and i.get("code") != "NO_EXTERIOR_DOOR"]
     for issue in blocking:
         code = str(issue.get("code") or "")[:80]
         # The review's question about the street, as what to draw where the answer is no; and a note
         # that also tells him how to have an entrance there, without that offer.
         words = (issue.get("answer") or {}).get("change") or issue.get("change") or finding_words(issue)
-        if not words or issue.get("requirement_id") or issue.get("asks") and code != "NO_EXTERIOR_DOOR" \
+        if not words or issue.get("requirement_id") or (issue.get("code"), issue.get("room_ref")) in asked \
                 or isinstance(issue.get("accept"), str) or code.startswith(("SITE_", "GATE_", "PLOT_PARKING")):
             continue
         out.append({"code": code, "room_ref": issue.get("room_ref"), "message": words})
@@ -1981,6 +1983,24 @@ def _no_worse(after, before):
     a = Counter(str(i.get("code")) for i in after)
     b = Counter(str(i.get("code")) for i in before)
     return all(n <= b.get(code, 0) for code, n in a.items())
+
+
+def _drawn_apart(ws, first, trial, blocking, requirements, brief, note):
+    """What ``trial``, the head, is judged against: ``blocking``, what stops ``first``; or, where the repairs gave a
+    storey a layout of its own, what stops ``first`` with that storey drawn apart (acs_self_heal.drawn_apart)."""
+    from acs_self_heal import drawn_apart
+    plan = drawn_apart(first.model, trial.model)
+    if plan is None:
+        return blocking
+    ws.withdraw(trial.id)
+    plain = None
+    try:
+        plain = ws.propose(plan, brief=brief, requirements=requirements, expected_head=first.parent_id, note=note)
+        return blocking_issues(plan, ws.review(plain.id))
+    finally:
+        if plain is not None:
+            ws.withdraw(plain.id)
+        ws.restore(trial)
 
 
 def _geometry_stops(model):
@@ -2116,7 +2136,8 @@ def review_gate(ws, revision, requirements, brief, note, *, locked=(), repair=Fa
             after = ws.review(trial.id)
             left = blocking_issues(trial.model, after)
             # FB-35: a record of proposals only (nothing applied) is kept when the review is the same.
-            if _fewer(left, blocking) or (not notes and _no_worse(left, blocking)):
+            was = _drawn_apart(ws, first, trial, blocking, requirements, brief, note)
+            if _fewer(left, was) or (not notes and _no_worse(left, was)):
                 return trial, after, left
     except PlanError:
         pass
@@ -2162,7 +2183,8 @@ def correction_gate(ws, revision, report, blocking, requirements, brief, note, c
         if _admissible(ws, trial):
             trial, after, left = review_gate(ws, trial, requirements, brief, note, locked=locked, repair=True)
             now = None
-            if was is not None and _no_worse(_unread(trial, left, was), blocking):
+            base = _drawn_apart(ws, first, trial, blocking, requirements, brief, note)
+            if was is not None and _no_worse(_unread(trial, left, was), base):
                 trial, after, left, now = judge_gate(ws, trial, after, left, requirements, brief, note, judge, again=was)
                 if now is None:         # not read again: what it was asked to add is not claimed
                     if CORRECT.rooms_gone(before, trial.model):
@@ -2172,8 +2194,8 @@ def correction_gate(ws, revision, report, blocking, requirements, brief, note, c
             stated_by = lambda issues: {i["requirement_id"] for i in issues if i.get("requirement_id")}
             if not stated_by(left) <= stated_by(blocking):
                 raise PlanError("CORRECTION_CHANGES_REQUEST", "خالف التصحيح ما لم يخالفه التصميم من طلب المالك")
-            if now is None and _fewer(left, blocking) or now is not None and _no_worse(left, blocking) \
-                    and not JUDGE.lost(was, now) and (_fewer(left, blocking) or JUDGE.fewer(was, now)):
+            if now is None and _fewer(left, base) or now is not None and _no_worse(left, base) \
+                    and not JUDGE.lost(was, now) and (_fewer(left, base) or JUDGE.fewer(was, now)):
                 return trial, after, left
     except Exception as exc:        # whatever a correction breaks, the paid design itself is saved
         from acs_logging import LOG
@@ -3002,8 +3024,9 @@ def _street_answered(ws, action, text, note_end=""):
     import acs_self_heal as SH      # his answer is no repair of ACS: the version's notes and its name say it
     requirements = json.loads(before.requirements_json)
     candidate, waiting = SH.reset(candidate), SH.waiting(before.model, candidate)
-    if len(waiting) < sum(row.get("status") == "proposed" for row in SH.rows(before.model)) and candidate["meta"].get("acs_plan_source"):
-        # «لا» took a door of a room one of them changes too: they are worked out again on his drawing as it is now.
+    if candidate["meta"].get("acs_plan_source"):
+        # On his own drawing they are worked out again: «لا» took a door of a room one of them changes too, and «نعم»
+        # left the doors of the storeys above, with nothing he could press to have them closed.
         waiting = [row for row in SH.heal(candidate, requirements, before.brief, locked=before.locked_rooms, hold=True)[2]
                    if row.get("status") == "proposed"]
     candidate = SH.stamp(candidate, waiting)        # the repairs that waited for his yes wait for it still

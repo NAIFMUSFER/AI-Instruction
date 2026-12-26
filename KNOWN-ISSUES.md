@@ -2109,6 +2109,11 @@ behind and below it, so an undrawn aisle on the ground storey does not set it of
   bathroom or a store it does not.
 - Few words for a slope are read («الأرض طالعة من ورا» and «على تلة» are not). An upper
   entrance is then asked about.
+- When a door is taken from the upper of two storeys that share one layout, that storey gets a copy
+  of its own. A room the customer locked in the shared layout is not locked in the copy.
+- The review of a hotel with about 1,100 rooms and many halls whose only door opens onto the air
+  takes minutes: whether that door can go is worked out for each hall. An ordinary building does
+  not.
 - The one flat over shops whose entrance is on the first storey is asked which street it
   stands on; the door is not removed.
 - The answer to the street question names the storey «(على الشارع العلوي)», whichever street
@@ -2172,6 +2177,11 @@ behind and below it, so an undrawn aisle on the ground storey does not set it of
   plan, it is still refused as unreachable.
 - A wedding hall or a mosque whose only doors open into a portico, arcade, forecourt, colonnade or
   loggia stated without walls is refused, because the sheets draw that space closed.
+- The count of a storey's exits still takes a door that leads into such a space, though the hall
+  itself is refused for it. A hall whose door says it leads to `outside` while it stands on such a
+  space is refused too.
+- A workshop whose only door leads into such a space passes when a separate office block on the
+  same storey has its own street door.
 - An open zone whose only door is a truck door is still counted as having a way in for people.
 - In a quick warehouse a yard, courtyard, terrace, ramp or forecourt outside the building becomes
   site ground without walls and does not count in the area. Canopies, porches and porticos stay

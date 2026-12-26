@@ -1005,6 +1005,19 @@ def accepted_rooms(requirements=None):
             out.add((r['code'],room[0],room[1]))
     return out
 
+# What the storeys whose door goes are given: a copy of the layout they shared (acs_plot_rules.drop_fall_doors).
+APART='__upper'
+# The names of ACS's own copies of a layout: that one, and a storey's with stairs drawn for it alone (acs_stairs).
+_COPY=re.compile('('+APART+r'_*|__stairs_\d+(_\d+)?)+$')
+
+def _accepted(accepted,building,code,template,room):
+    """True when the owner accepted this finding of ``room``, on its layout or on the one it was drawn apart from: the
+    same room, with the same walls and windows, is one decision of his and not two (26 Dec 2026)."""
+    first=lambda t:_COPY.sub('',t)
+    same=lambda r:isinstance(r,dict) and all(r.get(k)==room.get(k) for k in ('id','role','rect','walls','windows'))
+    return any(c==code and rid==str(room.get('id')) and (t==template or first(t)==first(template) and any(
+        same(r) for r in ((building.get('floors') or {}).get(t) or {}).get('rooms') or [])) for c,t,rid in accepted)
+
 def accept(brief,requirements,building,code,ref):
     """(brief, requirements, evidence) with the owner's acceptance of one room
     finding added: «قرار المالك في المراجعة: أقبل غرفة بلا نافذة: «…»» appended to
@@ -1080,7 +1093,7 @@ def room_quality(building,accepted=frozenset(),transcription=False):
             def put(code,text,advice,block):
                 item={'code':code,'room_ref':[template,rid],'severity':'error' if block else 'advisory',
                       'message':label+' '+text+advice}
-                if block and (code,template,rid) in accepted:
+                if block and _accepted(accepted,building,code,template,room):
                     item.update(severity='advisory',accepted=True,
                                 message=label+' '+text+'، وقبلتَ ذلك في المراجعة («'+ACCEPT_AR[code]+'»).')
                 elif block and not transcription:
@@ -1107,7 +1120,7 @@ def room_quality(building,accepted=frozenset(),transcription=False):
             row=minimum_of(room) if role in HABITABLE_WIDTH else None
             short=below_minimum(building,room,row,_walls_by_template=walls_by_template) if row else None
             if short:
-                later=(_approved_review.get() and ('ROOM_TOO_NARROW',template,rid) not in accepted
+                later=(_approved_review.get() and not _accepted(accepted,building,'ROOM_TOO_NARROW',template,room)
                        and not held_before(building,room))
                 put('ROOM_TOO_NARROW',minimum_text(building,room,row,short),
                     APPROVED_BEFORE if later else '؛ وسّعه.',not later)

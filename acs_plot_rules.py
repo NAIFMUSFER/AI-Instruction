@@ -1961,10 +1961,10 @@ def drop_fall_doors(building, others=None, locked=(), split=True, brief=None, as
 
     The doors of one storey are tried together, and by halves where one of them is needed: read
     again after every single door, a hotel of 1,080 rooms took minutes to save (26 Dec 2026)."""
-    from acs_residential_access import detail_issues, issues_as_drawn, street_entrance_again, upper_street_told
+    from acs_residential_access import APART, detail_issues, issues_as_drawn, street_entrance_again, upper_street_told
     others = others or (lambda: {i.get('message') or i.get('code') for i in issues_as_drawn(building) + detail_issues(building)})
     slips = not (asked or edit or upper_street_told(brief))
-    removed, kept, before, size = [], set(), None, None
+    removed, kept, before, size = [], set(), {}, None
     while True:     # each layout is read on its own (``apart``), whichever of the storeys drawn alike keeps its door
         rows = [(*row[:3], [i for i in void if (held is not None if asked else i != held)
                             or slips and street_entrance_again(building, row[5][0], row[2])], *row[4:])
@@ -1982,12 +1982,10 @@ def drop_fall_doors(building, others=None, locked=(), split=True, brief=None, as
             kept.update(id(r[2]) for r in left)
             continue
         rows = rows[:size]
-        if before is None:
-            before = others()
         if shared:
             # One layout serves the ground storey too, where the same door is its entrance:
             # the storeys above get a copy of it, and lose the door there alone.
-            own = template + '__upper'
+            own = template + APART
             while own in building['floors']:
                 own += '_'
             building['floors'][own] = copy.deepcopy(building['floors'][template])
@@ -1995,6 +1993,11 @@ def drop_fall_doors(building, others=None, locked=(), split=True, brief=None, as
                 level['template'] = own
         else:
             own = template
+        # The other findings before the doors go, with the storeys drawn as they are now: one that names the storeys or
+        # the layout of its room is told in other words once they are drawn apart, and is no new finding (26 Dec 2026).
+        drawn = (own, *map(_index, fall)) if shared else None
+        if drawn not in before:
+            before[drawn] = others()
         # The room each door stands on and the one it leads out of, in the layout that loses it.
         twin = {id(r): c for r, c in zip(building['floors'][template]['rooms'], building['floors'][own]['rooms'])}
         drop, was = {}, []
@@ -2005,10 +2008,10 @@ def drop_fall_doors(building, others=None, locked=(), split=True, brief=None, as
             was.append((spot, spot['doors']))
             spot['doors'] = [d for i, d in enumerate(spot['doors']) if i not in places]
         found = others()
-        if {str(text).replace('[' + own + '/', '[' + template + '/') for text in found} <= before:
+        if found <= before[drawn]:
             removed += [(own, twin[id(r[5][0])], _way_in_words(building, r, void), r[5][1], [_index(l) for l in fall])
                         for (r,) in _each_door((r,) for r in rows)]
-            before, size = found, size and size * 2
+            before, size = {None: found}, size and size * 2
             continue
         for spot, doors in was:
             spot['doors'] = doors
