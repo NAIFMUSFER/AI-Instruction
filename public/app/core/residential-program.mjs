@@ -20,7 +20,7 @@ export function readResidential(text) {
   // FV-1: «كل شقة: غرفة نوم رئيسية … وثلاث غرف نوم» is 4, as the flat's counts are read (flatRooms).
   const flatBeds=flatRooms(text).find(c=>c.role==='bedroom');
   if(flatBeds)out.bedrooms=flatBeds.expected;else if(bedrooms)out.bedrooms=quantity(bedrooms[1]);
-  if(/مجلس\s*(?:منفصل|مستقل)/.test(s))out.guests='separate';
+  if(readGuests(text)==='separate')out.guests='separate';
   // FB-43 (live job 0d5f77ae): «كل شقة: … ومجلس 4.0 × 5.0 م صافي قريب من مدخل الشقة» asks for a
   // majlis in every flat; the cards offered «0 مجلس» and the confirmed rows dropped it.
   else if(flatMajlis(s))out.guests='separate';
@@ -38,6 +38,29 @@ export function readResidential(text) {
   const said=BASEMENT_PARKING.exec(s);
   if(said&&!ruledOutWords(text,'basement')&&!parkingNegated(s,said))out.parking='none';
   return out;
+}
+// The guests' majlis his words ask for on its own («مجلس مستقل»، «مجلس ضيوف مستقل») or rule out
+// («بدون مجلس»، «بدون مجلس ضيوف مستقل»): 'separate', 'none' or ''. A plain «مجلس» says neither.
+const MAJLIS_WORD=/(?<![ء-ي])(?:[وب]?ال|[وب])?مجلس(?![ء-ي])(?:\s+(?:(?:ال|لل)?(?:ضيوف|رجال|رجالي?))){0,1}(?<own>\s*(?:منفصل|مستقل)(?![ء-ي]))?/g;
+// «بدون مجلس نساء»، «بدون مجلس في الدور الأول» rule out another majlis, or one place for it.
+const OTHER_MAJLIS=/^\s+(?:(?:ال|لل)?(?:نساء|نسائي|حريم|سيدات|عائل|عوائل|اهل|خارجي|ثاني|ثان|اضافي|اخر|عربي|شعبي|شتوي|صيفي)\S*|(?:في\s+|ب)(?:ال)?(?:دور|طابق|ملحق|سطح|حوش|قبو))(?![ء-ي])/;
+export function readGuests(text){
+  const s=normalize(String(text??'')).replace(/ى/g,'ي');let said='';
+  for(const m of s.matchAll(MAJLIS_WORD)){
+    const clause=s.slice(0,m.index).split(/[،,.؛;\n]/).pop();
+    if(new RegExp('(?:^|\\s)(?:'+NEGATION+')\\s+$','u').test(clause)){if(!OTHER_MAJLIS.test(s.slice(m.index+m[0].length)))said=said||'none';}
+    else if(m.groups.own)return 'separate';
+  }
+  return said;
+}
+// Where his words put the cars: 'none' in a basement (as «مكان المواقف» names it), 'pilotis' under
+// the building, or ''.
+const UNDER_PARKING=/(?:مواقف|موقف)(?:\s+(?:ال)?سيارات)?\s+تحت\s+(?:ال)?(?:مبني|عماره|بيت|فيلا|فله|دور)|(?:ال)?بيلوتي/;
+export function readParkingPlace(text){
+  const s=normalize(String(text??'')).replace(/ى/g,'ي'),basement=readResidential(String(text??'')).parking;
+  if(basement)return basement;
+  const under=UNDER_PARKING.exec(s);
+  return under&&!parkingNegated(s,under)?'pilotis':'';
 }
 // A majlis named in the flat's own words («كل شقة: …، ومجلس …»), not ruled out in its clause.
 const FLAT_PART=/(?:^|[\s،,:(])(?:في\s+|ل)?كل\s+شقه[\s\S]*?(?=(?<![0-9])\.|\.(?![0-9])|[\n؛]|$)/g;
@@ -67,7 +90,7 @@ function parkingNegated(s,said){
   if(PARKING_ONLY.test(head))return false;
   return PARKING_NOT.test(head)||PARKING_NOT_AFTER.test(tail);
 }
-const BASEMENT_PARKING=/(?:مواقف|موقف)(?:\s+(?:ال)?سيارات)?\s+(?:في\s+|ب)(?:ال)?(?:قبو|بدروم)|(?:ال)?(?:قبو|بدروم)\s+(?:لل|ل)?(?:مواقف|سيارات)|basement\s+(?:car\s+)?parking|parking\s+(?:in|at)\s+(?:the\s+)?basement/i;
+const BASEMENT_PARKING=/(?:مواقف|موقف)(?:\s+(?:ال)?سيارات)?\s+(?:في\s+|ب)(?:ال)?(?:قبو|بدروم|بيسمي?نت)|(?:ال)?(?:قبو|بدروم|بيسمي?نت)\s+(?:لل|ل)?(?:مواقف|سيارات)|basement\s+(?:car\s+)?parking|parking\s+(?:in|at)\s+(?:the\s+)?basement/i;
 // The city a description names («في الرياض», «بمدينة جدة»), for «المدينة»; '' when it names none.
 const CITY=/(?:^|[\s،.])(?:في|بمدينة|مدينة)\s+(الرياض|جدة|الدمام|مكة المكرمة|مكة|المدينة المنورة|الخبر|الطائف|تبوك|أبها|بريدة|حائل|جازان|نجران|الأحساء|الجبيل|ينبع)(?![\p{L}])/u;
 export function readCity(text){return CITY.exec(String(text??''))?.[1]||'';}
@@ -106,12 +129,14 @@ export const APARTMENT_ISSUE_NAMES = Object.freeze({
   APT_LIFT_MISSING: 'مبنى من أربعة أدوار فأكثر بلا مصعد',
   APT_OPTION_LIVING_SMALL: 'الصالة أصغر مما يعد به خيار «صالة أوسع»',
   APT_DOOR_NARROW: 'باب أضيق من العرض المعتاد لغرفته',
+  APT_FLATS_CONNECTED: 'باب بين شقتين مختلفتين',
   // Owner journey 2026-11-30: the maid room's narrowness note read «ملاحظة تحتاج المراجعة»
   // (acs_residential_access codes had no title). B13: the same code now also covers a
   // room below its minimum area (اشتراطات المباني السكنية، البند 4-1-5).
   ROOM_TOO_NARROW: 'غرفة أصغر أو أضيق من الحد الأدنى لاستخدامها',
   RESIDENTIAL_ACCESS_DISCONNECTED: 'فراغ لا يُوصل إليه من المدخل أو الدرج',
   RESIDENTIAL_OPENING_COLLISION: 'فتحتان متداخلتان في جدار واحد',
+  DOOR_TWO_WIDTHS: 'باب واحد مكتوب بعرضين',
   // Review 2026-12-01 #6 (acs_life_safety.stair_advisories): stair notes of any dwelling.
   STAIR_FIT: 'غرفة درج لا تتسع لدرج بالحدود الدنيا',
   STAIR_FLIGHT_FITTED: 'قلبة درج رُسمت أضيق لتتسع في غرفتها',
@@ -122,7 +147,43 @@ export const APARTMENT_ISSUE_NAMES = Object.freeze({
   // the main stair's width and landings against a planning value awaiting confirmation (a note).
   STAIR_FLIGHT_DISCONTINUOUS: 'الدرج لا يتصل بين دورين',
   STAIR_MAIN_WIDTH: 'عرض الدرج أو بسطته أقل من القيمة التخطيطية',
+  STAIR_SHUT: 'درج لا باب له على أحد الأدوار',
   LIFT_OPENS_INTO_STAIR: 'المصعد يفتح داخل غرفة الدرج',
+  // Audit 25 Dec 2026: every code that can stop an approval has its title here once
+  // (test_named_refusals.py); without one the note read «ملاحظة تحتاج المراجعة».
+  NO_EXTERIOR_DOOR: 'لا باب خارجي في الدور الأرضي',
+  VERTICAL_CORE_MISMATCH: 'درج أو مصعد لا يتصل بين الأدوار',
+  BASEMENT_WITHOUT_STAIR: 'قبو بلا درج يصل إليه',
+  OPENING_INCOMPLETE: 'باب أو نافذة بلا مقاس كامل',
+  BEDROOM_DOOR_JUNCTION: 'جدار يضيّق فتحة باب غرفة النوم',
+  // The same, for the plan's own geometry and the requirement rows (acs_plan_review).
+  ROOM_OVERLAP: 'فراغان متداخلان',
+  FEATURE_OVERLAP: 'بروز يتداخل مع فراغ آخر',
+  OUTSIDE_SITE: 'فراغ خارج حدود الأرض',
+  FEATURE_OUTSIDE_SITE: 'بروز خارج حدود الأرض',
+  INVALID_RECT: 'فراغ بلا مقاس صالح',
+  INVALID_ROOM_FEATURE: 'بروز أو شطف غير صالح',
+  UNRESOLVED_SPACE: 'فراغ لم يكتمل تخطيطه',
+  SITE_NOT_SPECIFIED: 'أبعاد الأرض غير محددة',
+  DIMENSION_NOT_SPECIFIED: 'ارتفاع أو سماكة جدار غير محددة',
+  LEVELS_NOT_SPECIFIED: 'الأدوار غير محددة',
+  INVALID_LEVEL: 'دور غير مربوط بمخطط',
+  INVALID_LEVEL_ELEVATION: 'منسوب دور غير صالح',
+  NO_OCCUPIED_LEVEL: 'سطح بلا أدوار تحته',
+  UNREFERENCED_TEMPLATE: 'مخطط دور غير مستخدم',
+  EMPTY_TEMPLATE: 'دور بلا فراغات',
+  EMPTY_MODEL: 'المخطط بلا أدوار',
+  NON_FINITE_MEASUREMENT: 'قياس غير صالح',
+  ADDITIONAL_ISSUES_OMITTED: 'ملاحظات أخرى غير معروضة',
+  INVALID_REQUIREMENT: 'متطلب لا يمكن فحصه كما كُتب',
+  INVALID_REQUIREMENT_SELECTOR: 'متطلب لا يمكن فحصه كما كُتب',
+  INVALID_EXPECTATION: 'متطلب لا يمكن فحصه كما كُتب',
+  REQUIREMENT_METRIC_NOT_SUPPORTED: 'متطلب لا يمكن فحصه كما كُتب',
+  REQUIREMENT_METRIC_NOT_APPLICABLE: 'متطلب لا ينطبق على هذا المبنى',
+  INVALID_PROVENANCE: 'متطلب لا يظهر مصدره في وصفك',
+  MISSING_SOURCE_EVIDENCE: 'متطلب لا يظهر مصدره في وصفك',
+  INVALID_SOURCE_SPAN: 'متطلب لا يظهر مصدره في وصفك',
+  SOURCE_SPAN_MISMATCH: 'متطلب لا يظهر مصدره في وصفك',
 });
 
 // ── One villa or house: the step-01 villa program ───────────────────────────
@@ -214,6 +275,13 @@ const EACH_ENSUITE = /(?:^|[\s،,.])(?:[وب]?ل?كل|[وب]?جميع)\s+(?:(?:�
 const EACH_ENSUITE_AFTER = /(?<![ء-ي])حمام(?:ات)?\s+(?:خاص[هة]?\s+)?ل?كل\s+(?:(?:ال)?غرف[هة]?|واحد[هة]?)(?![ء-ي])/u;
 const SUITE_WORDS = {اثنتين: 2, اثنين: 2, ثلاث: 3, ثلاثه: 3, اربع: 4, اربعه: 4, خمس: 5, خمسه: 5, ست: 6, سته: 6, سبع: 7, سبعه: 7, ثمان: 8, ثماني: 8, تسع: 9, عشر: 10};
 const SUITE_COUNT = new RegExp('(?:^|\\s)(' + Object.keys(SUITE_WORDS).join('|') + '|[0-9٠-٩]+)\\s+غرف(?![ء-ي])(?![\\s\\S]*غرف)', 'u');
+// «3 من غرف النوم بحمام خاص»، «بدون حمام خاص لغرفة النوم الرئيسية»: as «جناح رئيسي بحمام خاص» is sent
+// with a full design (typed-lines.mjs), so the box is read back from it.
+const SOME_ENSUITE = /(?<![0-9])([0-9]{1,2})\s+من\s+غرف\s+(?:ال)?نوم\s+بحمام\s+خاص/u;
+const NO_MASTER_ENSUITE = /بدون\s+حمام\s+خاص\s+لغرفه\s+(?:ال)?نوم\s+(?:ال)?رئيسيه/u;
+// The master bedroom's own bathroom, in his words («غرفة نوم رئيسية بحمامها»، «ماستر بحمام خاص»).
+const MASTER_BATH = /(?:غرف[ةه]\s+(?:ال)?نوم\s+(?:ال)?رئيسي[ةه]|(?:ال)?جناح\s+(?:ال)?رئيسي|(?:ال)?ماستر)(?:\s+(?:مع|لها|له|فيها|فيه))?\s+(?:و?ب|و)?(?:ال)?حمام(?:ها|ه)?(?:\s+(?:ال)?(?:خاص|داخلي|مستقل))?(?![ء-ي])/u;
+export const masterBathWords = text => MASTER_BATH.exec(String(text ?? ''))?.[0] || null;
 const EACH_ENSUITE_NOT = /(?:بدون|بلا|ما\s+(?:ابي|ابغى|ابغي|نبي))\s+(?:حمام\s+)?(?:خاص\s+)?ل?كل\s+غرف/u;
 export function readVilla(text) {
   const s = normalize(String(text || '')), out = {};
@@ -221,7 +289,8 @@ export function readVilla(text) {
     if (t.level !== null || (t.bound && !(t.bound === 'min' && t.said))) continue;
     out[t.family === 'bedroom' ? 'bedrooms' : 'bathrooms'] = t.expected;
   }
-  if (/غرف[هة]?\s*(?:ال)?(?:خادم|عامل|شغال)/.test(s)) out.maid = 'yes';
+  // «بدون غرفة خادمة» names the room and rules it out.
+  if (/غرف[هة]?\s*(?:ال)?(?:خادم|عامل|شغال)/.test(s) && !ruledOutWords(text, 'maid_room')) out.maid = 'yes';
   const each = EACH_ENSUITE.exec(s) || EACH_ENSUITE_AFTER.exec(s);
   if (each && !EACH_ENSUITE_NOT.test(s)) {
     // «وفوق اربع غرف كل وحده بحمامها» with a ground-floor bedroom besides: only the rooms counted
@@ -229,9 +298,24 @@ export function readVilla(text) {
     const said = s.slice(0, each.index).split(/[.؛\n]/).pop(), n = SUITE_COUNT.exec(said);
     const count = n ? Number(SUITE_WORDS[n[1]] ?? asciiNumberText(n[1])) : null;
     out.master = count && out.bedrooms !== count ? 'n:' + count : 'all';
-  }
-  if (/غرف[هة]?\s*(?:ال)?سائق/.test(s)) out.driver = 'yes';
+  } else if (SOME_ENSUITE.test(s)) out.master = 'n:' + SOME_ENSUITE.exec(s)[1];
+  else if (NO_MASTER_ENSUITE.test(s)) out.master = 'no';
+  if (/غرف[هة]?\s*(?:ال)?سائق/.test(s) && !ruledOutWords(text, 'driver_room')) out.driver = 'yes';
   return out;
+}
+/** The villa's boxes as the quick generator stated them in a saved version: {bedrooms, master,
+ *  bathrooms, maid, driver}, or null when it did not. Only its own line («برنامج الفيلا: » with
+ *  villaSummary of the program its rows give) is read; a full design's sentences are his words
+ *  like any other (readVilla), so no second device adds a choice he never made. */
+export function villaFields(brief, requirements) {
+  const rows = Array.isArray(requirements) ? requirements : [];
+  const n = (metric, role) => { const r = rows.find(r => r?.metric === metric && (r.role || '') === role && Number.isInteger(r.expected)); return r ? r.expected : null; };
+  const bedrooms = n('room_count', 'bedroom'), bathrooms = n('room_count', 'bathroom'), own = n('ensuite_bedroom_count', '') ?? 0;
+  if (!bedrooms || !bathrooms) return null;
+  const p = {bedrooms, master: own > 0, ensuite: own, bathrooms, autoBathrooms: false, maid: !!n('room_count', 'maid_room'), driver: !!n('room_count', 'driver_room')};
+  const lines = String(brief ?? '').split('\n');
+  if (!lines.some(l => [false, true].some(autoBathrooms => l === 'برنامج الفيلا: ' + villaSummary({...p, autoBathrooms})))) return null;
+  return {bedrooms, master: !own ? 'no' : own === 1 && bedrooms > 1 ? 'yes' : own === bedrooms ? 'all' : 'n:' + own, bathrooms, maid: p.maid ? 'yes' : 'no', driver: p.driver ? 'yes' : 'no'};
 }
 
 /** Where to change a villa's bathroom count that is below its least (N10), or null.

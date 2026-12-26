@@ -55,9 +55,12 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
   if(guest){
     const scope=window.ACS_AUTH?.storageScope?.();
     if(!field.value && scope && historyState()?.acsScope===scope && typeof historyState()?.acsDescription==='string')field.value=historyState().acsDescription;
-    field.addEventListener('input',()=>{
+    const remember=()=>{
       try{window.history.replaceState({...historyState(),acsScope:scope,acsDescription:field.value},'');}catch(e){}
-    });
+    };
+    field.addEventListener('input',remember);
+    // Back inside the page (ui/back-step.mjs) lands on an entry that holds an older text.
+    window.addEventListener('popstate',()=>{if(field.value||historyState()?.acsDescription)remember();});
   }
   function historyState(){return window.history.state;}
   panel.setAttribute('aria-label','مراجعة الوصف قبل التصميم');
@@ -96,7 +99,15 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
   // Keep native Escape (including focus restoration) local to this dialog.
   // The mobile project drawer also listens for Escape on document.
   dialog.addEventListener('keydown',event=>{if(event.key==='Escape')event.stopPropagation();});
-  dialog.addEventListener('close',()=>{if(!dialog.open)dialog.replaceChildren();});
+  // Closed by the page when its step went off screen (ui/dialogs.mjs): the question stays as he
+  // left it, the answer he was typing included, and opens again while the description is the same.
+  let heldFor=null;
+  dialog.addEventListener('close',()=>{
+    if(dialog.open)return;
+    const held=dialog.dataset.held;delete dialog.dataset.held;
+    if(held)heldFor=field.value;
+    else dialog.replaceChildren();
+  });
   dialog.setAttribute('aria-labelledby',panel.id+'Prompt');
   const number=n=>String(n).replace(/[0-9]/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);
   function close(){
@@ -190,6 +201,8 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
   function start(id){
     const model=render();
     if(!model)return;
+    const held=heldFor;heldFor=null;
+    if(!id&&held!==null&&held===field.value&&dialog.children.length){dialog.showModal();return;}
     if(!id){resume(model);return;}
     const first=model.questions.findIndex(q=>q.id===id);
     show(model,first<0?model.questions.length:first);

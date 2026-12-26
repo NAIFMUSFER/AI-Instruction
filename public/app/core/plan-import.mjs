@@ -9,10 +9,25 @@
      given as x, y, w, d in «Cannot read properties of undefined».
    This module reads the rooms a DXF outlines with closed polylines, the doors it draws as
    door swings (arcs), and says in plain Arabic what it left out. The signed-in path reads
-   walls, parts and units on the server (acs_plan_dxf.py); a file that needs it is told so. */
+   walls, parts and units on the server (acs_plan_dxf.py); a file that needs it is told so.
+   Audit 2026-12-25: the size, the storey and the shape of an opened drawing are the file's
+   own, or the page says what it could not read:
+   - the unit in the header was believed whatever size it gave: a plan 10 km wide, or no room
+     found at all. It is read as the server reads it (acs_plan_dxf.units), and the doors the
+     drawing swings are a second witness;
+   - a basement was laid as the second storey above ground;
+   - every outline was drawn as the rectangle around it (core/plan-outline.mjs). */
+import { insidePolygon, openPieces, outlinePoints, polygonArea, roomShape, turnOf } from './plan-outline.mjs';
 
-// $INSUNITS → metres. Only these declared drawing units keep true size.
-export const DXF_UNIT_M = { 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1, 14: 0.1 };
+// $INSUNITS → the drawing unit, and its length in metres: acs_plan_dxf.INSUNITS and TO_M.
+export const DXF_UNITS = { 1: 'in', 2: 'ft', 4: 'mm', 5: 'cm', 6: 'm', 14: 'dm' };
+export const UNIT_M = { mm: 0.001, cm: 0.01, dm: 0.1, m: 1, in: 0.0254, ft: 0.3048 };
+const UNIT_AR = { mm: 'المليمتر', cm: 'السنتيمتر', dm: 'الديسيمتر', m: 'المتر', in: 'البوصة', ft: 'القدم' };
+const PLAUSIBLE_M = [2, 1000];   // m: the longest side of a drawing, for a unit the file states
+const TYPICAL_M = [8, 150];      // m: ... and for one that is assumed
+const DOOR_M = [0.55, 1.6];      // m: the leaf of a door swing
+const GATE_M = 6;                // m: ... and the longest leaf of a gate that opens in two
+const METRIC = new Set(['mm', 'cm', 'dm', 'm']);
 
 const MAX_ENTITIES = 200000;
 const MIN_ROOM = 0.8;          // m: a closed outline narrower than this is a wall, a column or a fixture
@@ -45,7 +60,7 @@ export function isRoomName(text) {
 }
 
 /* ---------------------------- reading ---------------------------- */
-const KINDS = new Set(['LWPOLYLINE', 'POLYLINE', 'TEXT', 'MTEXT', 'ATTRIB', 'ARC', 'INSERT']);
+const KINDS = new Set(['LWPOLYLINE', 'POLYLINE', 'TEXT', 'MTEXT', 'ATTRIB', 'ARC', 'INSERT', 'DIMENSION']);
 function num(v) { const n = parseFloat(v); return Number.isFinite(n) ? n : NaN; }
 
 /* The file's header unit, its block definitions and its model-space entities. Paper space
@@ -58,7 +73,7 @@ export function readDxf(text) {
   const sink = () => (block ? block.ents : section === 'ENTITIES' ? doc.entities : null);
   const keep = (e) => { const s = sink(); if (s && !e.paper) s.push(e); };
   const close = () => {
-    if (vertex) { if (Number.isFinite(vertex.x) && Number.isFinite(vertex.y)) poly.pts.push([vertex.x, vertex.y]); vertex = null; return; }
+    if (vertex) { if (Number.isFinite(vertex.x) && Number.isFinite(vertex.y)) poly.pts.push([vertex.x, vertex.y, vertex.bulge]); vertex = null; return; }
     if (!ent) return;
     if (ent.kind === 'POLYLINE') { poly = ent; poly.pts = []; ent = null; return; }
     keep(ent); ent = null;
@@ -89,7 +104,7 @@ export function readDxf(text) {
       if (code === '2') block.name = val; else if (code === '10') block.base[0] = num(val) || 0; else if (code === '20') block.base[1] = num(val) || 0;
       continue;
     }
-    if (vertex) { if (code === '10') vertex.x = num(val); else if (code === '20') vertex.y = num(val); continue; }
+    if (vertex) { if (code === '10') vertex.x = num(val); else if (code === '20') vertex.y = num(val); else if (code === '42') vertex.bulge = num(val); continue; }
     if (!ent) continue;
     if (code === '8') { ent.layer = val; continue; }
     if (code === '67') { ent.paper = val === '1'; continue; }
@@ -99,6 +114,7 @@ export function readDxf(text) {
         if (code === '70') ent.flags = parseInt(val, 10) || 0;
         else if (code === '10') ent.pts.push([num(val), NaN]);
         else if (code === '20' && ent.pts.length) ent.pts[ent.pts.length - 1][1] = num(val);
+        else if (code === '42' && ent.pts.length) ent.pts[ent.pts.length - 1][2] = num(val);
         break;
       case 'POLYLINE':
         if (code === '70') ent.flags = parseInt(val, 10) || 0;
@@ -113,6 +129,13 @@ export function readDxf(text) {
       case 'ARC':
         if (code === '10') ent.x = num(val); else if (code === '20') ent.y = num(val);
         else if (code === '40') ent.r = num(val); else if (code === '50') ent.a0 = num(val); else if (code === '51') ent.a1 = num(val);
+        break;
+      // A written dimension: its text, the measured length where the file keeps it, and its two ends.
+      case 'DIMENSION':
+        if (code === '1') ent.text = raw; else if (code === '42') ent.measured = num(val);
+        else if (code === '13') ent.x = num(val); else if (code === '23') ent.y = num(val);
+        else if (code === '14') ent.ax = num(val); else if (code === '24') ent.ay = num(val);
+        else if (code === '50') ent.rot = num(val); else if (code === '70') ent.flags = parseInt(val, 10) || 0;
         break;
       case 'INSERT':
         if (code === '2') ent.name = val; else if (code === '10') ent.x = num(val); else if (code === '20') ent.y = num(val);
@@ -133,6 +156,12 @@ function compose(A, B) {
 }
 function apply(T, [x, y]) { return [T[0] * x + T[1] * y + T[4], T[2] * x + T[3] * y + T[5]]; }
 const rad = (deg) => (deg || 0) * Math.PI / 180;
+/* The middle of the arc a polyline draws from a to b: the bulge is the tangent of a quarter
+   of its angle, to the right of the way when it is positive. */
+function bulgeMid(a, b, bulge) {
+  if (!Number.isFinite(bulge) || Math.abs(bulge) < 1e-6) return null;
+  return [(a[0] + b[0]) / 2 + bulge * (b[1] - a[1]) / 2, (a[1] + b[1]) / 2 - bulge * (b[0] - a[0]) / 2];
+}
 
 /* Every model-space entity where the drawing puts it: each block reference opened with
    its offset, scale, rotation and mirror; an entity on layer 0 inside a block takes the
@@ -155,18 +184,24 @@ export function placedEntities(doc) {
         continue;
       }
       if (e.kind === 'LWPOLYLINE' || e.kind === 'POLYLINE') {
-        let pts = e.pts.filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y)).map((p) => apply(own, p));
-        if (pts.length < 3) continue;
-        const [fx, fy] = pts[0], [lx, ly] = pts[pts.length - 1];
-        const loops = Math.hypot(fx - lx, fy - ly) < 1e-6;
-        if (loops) pts = pts.slice(0, -1);
-        if (pts.length >= 3) out.push({ kind: 'poly', layer, pts, closed: !!(e.flags & 1) || loops });
+        const raw = e.pts.filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
+        if (raw.length < 2) continue;
+        const closed = !!(e.flags & 1);
+        let corners = raw.map((p, i) => {
+          const mid = i + 1 < raw.length || closed ? bulgeMid(p, raw[(i + 1) % raw.length], p[2]) : null;
+          return { p: apply(own, p), mid: mid && apply(own, mid) };
+        });
+        const [fx, fy] = corners[0].p, [lx, ly] = corners[corners.length - 1].p;
+        const loops = corners.length > 2 && Math.hypot(fx - lx, fy - ly) < 1e-6;
+        if (loops) corners = corners.slice(0, -1);
+        const pts = closed || loops ? outlinePoints(corners) : corners.map((c) => c.p);
+        if (pts.length >= 3) out.push({ kind: 'poly', layer, pts, corners, closed: closed || loops });
       } else if (e.kind === 'ARC') {
         if (![e.x, e.y, e.r, e.a0, e.a1].every(Number.isFinite) || e.r <= 0) continue;
         const sweep = (((e.a1 - e.a0) % 360) + 360) % 360;
         const at = (deg) => apply(own, [e.x + e.r * Math.cos(rad(deg)), e.y + e.r * Math.sin(rad(deg))]);
         out.push({ kind: 'arc', layer, hinge: apply(own, [e.x, e.y]), ends: [at(e.a0), at(e.a1)], mid: at(e.a0 + sweep / 2), sweep });
-      } else {
+      } else if (e.kind !== 'DIMENSION') {
         const text = cleanText(e.chunks + e.text);
         const useAlign = e.kind === 'TEXT' && e.just && Number.isFinite(e.ax) && Number.isFinite(e.ay);
         const x = useAlign ? e.ax : e.x, y = useAlign ? e.ay : e.y;
@@ -176,6 +211,63 @@ export function placedEntities(doc) {
   };
   walk(doc.entities, ID, null, 0, []);
   return out;
+}
+
+/* ---------------------------- the unit ---------------------------- */
+const plausible = (metres, [lo, hi]) => metres >= lo && metres <= hi;
+/* The unit the written dimension texts imply: «5.20» on a 5200-unit dimension means
+   millimetres shown in metres. The twin of acs_plan_dxf._units_from_dimensions. */
+function unitFromDimensions(doc) {
+  const votes = new Map();
+  for (const e of doc.entities.filter((d) => d.kind === 'DIMENSION').slice(0, 500)) {
+    const found = /\d+(?:[.,]\d+)?/.exec(String(e.text || '').replace('<>', '').trim());
+    let measured = e.measured;
+    if ([e.x, e.y, e.ax, e.ay].every(Number.isFinite)) {
+      const dx = e.ax - e.x, dy = e.ay - e.y;
+      measured = (e.flags & 7) === 1 ? Math.hypot(dx, dy) : Math.abs(dx * Math.cos(rad(e.rot)) + dy * Math.sin(rad(e.rot)));
+    }
+    const shown = found ? parseFloat(found[0].replace(',', '.')) : 0;
+    if (!(shown > 0) || !(measured > 0) || !Number.isFinite(measured)) continue;
+    const ratio = Math.log10(shown / measured), whole = Math.round(ratio);
+    const unit = Math.abs(ratio - whole) < 0.05 ? { '-3': 'mm', '-2': 'cm', 2: 'm', 3: 'm' }[whole] : null;
+    if (unit) votes.set(unit, (votes.get(unit) || 0) + 1);
+  }
+  const [best] = [...votes].sort((a, b) => b[1] - a[1]), all = [...votes.values()].reduce((a, b) => a + b, 0);
+  return best && best[1] >= 2 && best[1] >= 2 * all / 3 ? best[0] : null;
+}
+/* The drawing's unit as the server reads it (acs_plan_dxf.units): {code, source, stated}.
+   source 'file' is the unit the header states when a building can be that size, 'dimensions'
+   the one the written dimensions imply, 'assumed' the one that gives a building's size, null
+   when none does. `longest` is the longest side of the largest part, in drawing units.
+   The page has a witness the header does not: the openings of the drawing's walls (doorLeaves),
+   each a leaf's length, or [length] twice for a gate of two leaves that meet. When the stated
+   unit makes a door or a gate of less than half the openings another unit makes doors of, that
+   other unit is read ('doors'). A stated metric unit never gives way to feet or inches: gates of
+   2 m leaves are doors in feet, and a warehouse of 60 m opened 18 m long (26 December). */
+export function readUnit(doc, longest, openings = []) {
+  const stated = DXF_UNITS[doc.insunits] || null, fits = (unit, band) => plausible(longest * UNIT_M[unit], band);
+  const doors = (unit) => openings.filter((o) => plausible([o].flat()[0] * UNIT_M[unit], DOOR_M)).length;
+  const agree = (unit) => openings.filter((o) => plausible([o].flat()[0] * UNIT_M[unit], [DOOR_M[0], [o].flat().length > 1 ? GATE_M : DOOR_M[1]])).length;
+  if (stated && fits(stated, PLAUSIBLE_M)) {
+    const others = ['m', 'cm', 'mm', ...(METRIC.has(stated) ? [] : ['in', 'ft'])].filter((u) => u !== stated && fits(u, TYPICAL_M));
+    const best = others.sort((a, b) => doors(b) - doors(a))[0], implied = best && unitFromDimensions(doc);
+    // The written dimensions decide between the header and the doors.
+    if (best && implied !== stated && doors(best) >= 2 && 2 * agree(stated) < doors(best))
+      return implied && fits(implied, PLAUSIBLE_M) && implied !== best ? { code: implied, source: 'dimensions', stated } : { code: best, source: 'doors', stated };
+    return { code: stated, source: 'file', stated };
+  }
+  const implied = unitFromDimensions(doc);
+  if (implied && fits(implied, PLAUSIBLE_M)) return { code: implied, source: 'dimensions', stated };
+  for (const [band, order] of [[TYPICAL_M, ['mm', 'cm', 'm']], [PLAUSIBLE_M, ['m', 'mm', 'cm']]])
+    for (const unit of order) if (fits(unit, band)) return { code: unit, source: 'assumed', stated };
+  return { code: null, source: null, stated };
+}
+/* A size no building has: the numbers are in another unit. The message, or null. */
+export function tooLarge(w, d) {
+  const long = Math.max(+w || 0, +d || 0);
+  if (long <= PLAUSIBLE_M[1]) return null;
+  const guess = plausible(long * UNIT_M.mm, TYPICAL_M) || long * UNIT_M.cm > TYPICAL_M[1] ? 'بالمليمتر' : 'بالسنتيمتر';
+  return 'يصبح طول المخطط بأرقام هذا الملف ' + Math.round(long).toLocaleString('en') + ' م، ولا مبنى بهذا المقاس. الأرجح أن أرقامه ' + guess + '، ونحن نقرؤها بالمتر: حوّلها إلى المتر ثم افتح الملف مرة أخرى.';
 }
 
 /* ---------------------------- geometry ---------------------------- */
@@ -266,6 +358,44 @@ export function doorFromArc(arc, rooms) {
   return best && best.door ? { room: best.i, door: best.door } : null;
 }
 
+/* The openings of a drawing's walls, for its unit: the length of each door leaf in drawing units,
+   given twice for a gate of two leaves that meet. A leaf counts when its hinge and its closed end
+   lie on one wall of an outline: a kerb, a rounded corner, a counter or a basin does not sit so (a
+   shop with four rounded kerbs was read in feet). */
+export function doorLeaves(arcs, outlines) {
+  const leaves = [], walls = outlines.slice(0, 20000);
+  for (const arc of arcs.filter((e) => e.sweep >= 60 && e.sweep <= 120).slice(0, 2000)) {
+    const h = arc.hinge, r = Math.hypot(arc.ends[0][0] - h[0], arc.ends[0][1] - h[1]), t = r / 2;
+    let tip = null;
+    for (const { b, pts } of walls) {
+      if (tip) break;
+      if (!inBox(b, h, t)) continue;
+      for (let i = 0; i < pts.length && !tip; i++) {
+        const a = pts[i], c = pts[(i + 1) % pts.length], len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+        if (len < r) continue;
+        const u = [(c[0] - a[0]) / len, (c[1] - a[1]) / len];
+        const on = (p) => [(p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1], Math.abs((p[1] - a[1]) * u[0] - (p[0] - a[0]) * u[1])];
+        const [s0, off] = on(h);
+        if (off > t) continue;
+        tip = arc.ends.find((e) => {
+          const [s1, away] = on(e), lo = Math.max(0, Math.min(s0, s1)), hi = Math.min(len, Math.max(s0, s1));
+          return away <= t && hi - lo >= r / 2;
+        }) || null;
+      }
+    }
+    if (tip) leaves.push({ r, h, tip });
+  }
+  const out = [], paired = new Set();
+  leaves.forEach((a, i) => {
+    if (paired.has(i)) return;
+    const j = leaves.findIndex((b, k) => k > i && !paired.has(k) && Math.abs(b.r - a.r) <= 0.05 * a.r
+      && Math.hypot(b.tip[0] - a.tip[0], b.tip[1] - a.tip[1]) <= 0.25 * a.r && Math.hypot(b.h[0] - a.h[0], b.h[1] - a.h[1]) >= 1.6 * a.r);
+    if (j >= 0) paired.add(j);
+    out.push(j >= 0 ? [a.r, a.r] : a.r);
+  });
+  return out;
+}
+
 /* Two leaves of one double door, or one swing found twice, are one opening. */
 function addDoor(room, door) {
   const span = (d) => [d.offset - d.width / 2, d.offset + d.width / 2];
@@ -325,19 +455,22 @@ function doorIsOutside(rooms, i, d) {
    door to the outside gets one entrance, in its entrance hall, hall or largest room, on
    the side drawn at the bottom of the sheet when that side is outside. Each is an
    assumption the page names. Rooms are plan rectangles [x, z, w, d], z to the south. */
-export function assumeDoors(rooms, { entrance = true } = {}) {
+export function assumeDoors(rooms, { entrance = true, whole = rooms.map((_, i) => i) } = {}) {
   const said = { between: [], alone: [], entrance: null };
   rooms.forEach((r) => { r.doors = Array.isArray(r.doors) ? r.doors : []; });
+  // whole[i] is the room that piece i belongs to: one door lets into all of its pieces.
+  const kin = (i, j) => whole[i] === whole[j];
+  const pieces = (i) => rooms.map((_, k) => k).filter((k) => kin(i, k));
   const name = (i) => String(rooms[i].name || '');
   // A light well or a shaft (منور، شفت) is entered by nobody: it gets no door and gives none.
   const open = (i) => !VOID.test(name(i));
-  const reached = (i) => !open(i) || rooms[i].doors.length > 0 || rooms.some((_, j) => j !== i && open(j) && joined(rooms, i, j));
+  const reached = (i) => !open(i) || pieces(i).some((k) => rooms[k].doors.length > 0 || rooms.some((_, j) => !kin(j, k) && open(j) && joined(rooms, k, j)));
   const order = rooms.map((_, i) => i).sort((a, b) => (CIRCULATION.test(name(a)) - CIRCULATION.test(name(b))) || area(rectBox(rooms[a].rect)) - area(rectBox(rooms[b].rect)));
   for (const i of order) {
     if (reached(i)) continue;
     let pick = null;
     rooms.forEach((b, j) => {
-      if (j === i || !open(j)) return;
+      if (kin(j, i) || !open(j)) return;
       for (const s of shared(rooms[i], b)) {
         const score = (CIRCULATION.test(name(j)) ? 4 : 0) + (reached(j) ? 1 : 0) + Math.min(s.to - s.from, 5) / 10;
         if (!pick || score > pick.score) pick = { score, j, s };
@@ -347,8 +480,11 @@ export function assumeDoors(rooms, { entrance = true } = {}) {
       const door = doorAt(rooms[i].rect, pick.s.edge, pick.s.from, pick.s.to, 0.9);
       if (door) { rooms[i].doors.push(door); said.between.push([i, pick.j]); continue; }
     }
-    const e = edgeLine(rooms[i].rect, 'S');
-    const door = doorAt(rooms[i].rect, 'S', e.from, e.to, 0.9);
+    if (pieces(i).some((k) => k !== i && order.indexOf(k) > order.indexOf(i))) continue;   // another piece may meet a neighbour
+    // Never on the side its own next piece stands on.
+    const side = pieces(i).length > 1 ? ['S', 'E', 'W', 'N'].find((edge) => outsideStretch(rooms, i, edge)) || 'S' : 'S', e = edgeLine(rooms[i].rect, side);
+    const [from, to] = (side !== 'S' || pieces(i).length > 1) && outsideStretch(rooms, i, side) || [e.from, e.to];
+    const door = doorAt(rooms[i].rect, side, from, to, 0.9);
     if (door) { rooms[i].doors.push(door); said.alone.push(i); }
   }
   const hasWayIn = rooms.some((r, i) => r.doors.some((d) => doorIsOutside(rooms, i, d)));
@@ -398,7 +534,7 @@ export function doorsSaid(rooms, said, read) {
   const parts = [];
   const assumed = said.between.length + said.alone.length;
   if (assumed) parts.push('افترضنا ' + doorsAr(assumed) + ' لغرف لا يرسم الملف بابها، على جدار تشاركه مع غرفة مجاورة' + (said.alone.length ? ' أو على جدارها الخارجي إن لم تجاور غرفة' : ''));
-  if (said.entrance) parts.push('ومدخلًا في ' + quoted([roomName(said.entrance.room)]) + (said.entrance.edge === 'S' ? ' من جهة أسفل الرسم' : ''));
+  if (said.entrance) parts.push((assumed ? 'ومدخلًا في ' : 'افترضنا مدخلًا في ') + quoted([roomName(said.entrance.room)]) + (said.entrance.edge === 'S' ? ' من جهة أسفل الرسم' : ''));
   const lead = read ? 'قرأنا ' + doorsAr(read) + ' من أقواس الأبواب في الملف' : '';
   if (!lead && !parts.length) return '';
   return (lead ? lead + (parts.length ? '، و' + parts.join(' ') : '') : parts.join(' ')) + '.';
@@ -425,26 +561,85 @@ const PLOT_NAME = /حدود\s*(?:ال)?(?:أرض|ارض|قطع|موقع)|^plot|b
 const KIND_AR = { pool: 'مسبح', parking: 'موقف سيارات', garden: 'حديقة', paving: 'ممشى', gate: 'بوابة', deck: 'جلسة خارجية', yard: 'حوش' };
 const STAIR = /درج|سلم|stair/i, LIFT = /مصعد|lift|elevator/i;
 const VOID = /منور|فراغ|شفت|void|shaft|duct/i;
-const TITLE = /الدور|الطابق|طابق|ملحق|floor|level/i;
-const STOREY_RANK = [[/أرضي|ارضي|ground/i, 0], [/أول|اول|first/i, 1], [/ثان|second/i, 2], [/ثالث|third/i, 3], [/رابع|fourth/i, 4], [/ملحق|سطح|roof|annex/i, 9]];
-const STOREY_AR = ['الأرضي', 'الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس'];
-const rank = (title) => { for (const [re, n] of STOREY_RANK) if (re.test(title || '')) return n; return 5; };
+// The words that put a storey under the ground, wherever a plan writes them.
+const BELOW = /(^|[^\p{L}])(?:ال)?(?:قبو|بدروم|بدرون|سرداب|تسوي[ةه])(?!\p{L})|تحت\s*(?:ال)?[أا]رض|basement|cellar|lower\s*ground|(^|\W)b\s?[12](\W|$)/iu;
+const STOREY_WORD = /الدور|(^|\s)دور(\s|$)|الطابق|طابق|ملحق|ميزاني?ن|floor|level|mezzanine/i;
+// A title is a few words: «درج القبو» inside a room is that room's name, and is looked for there.
+const isTitle = (text) => STOREY_WORD.test(text) || (BELOW.test(text) && text.split(/\s+/).length <= 4);
+const ORDINALS = [['الأول', /[أا]ول|first|1st/i], ['الثاني', /ثان|second|2nd/i], ['الثالث', /ثالث|third|3rd/i], ['الرابع', /رابع|fourth|4th/i], ['الخامس', /خامس|fifth|5th/i],
+  ['السادس', /سادس|sixth|6th/i], ['السابع', /سابع|seventh|7th/i], ['الثامن', /ثامن|eighth|8th/i], ['التاسع', /تاسع|ninth|9th/i], ['العاشر', /عاشر|tenth|10th/i]];
+const UNKNOWN = 50;            // a storey whose title does not say which it is stands above those that do
+// «العلوي» and «السفلي» say their place only beside the drawing's other storeys (placeStoreys).
+const UPPER = /علوي|\bupper\b/i, LOWER = /سفلي|\blower\b/i;
+const digits = (text) => Number((/[0-9٠-٩]+/.exec(text) || [''])[0].replace(/[٠-٩]/g, (c) => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)) || NaN);
+/* Where a title puts its storey: -1 under the ground (-2 under that), 0 the ground, 1 the
+   first above it; a mezzanine between the ground and the first, an annex or a roof on top. */
+export function storeyRank(title) {
+  const t = String(title || ''), said = ORDINALS.findIndex(([, re]) => re.test(t)) + 1, n = said || digits(t) || 0;
+  if (BELOW.test(t)) return -Math.max(1, Math.min(n, 9));
+  if (/ميزاني?ن|mezzanine/i.test(t)) return 0.5;
+  if (/[أا]رضي|ground/i.test(t)) return 0;
+  if (/ملحق|سطح|roof|annex|penthouse/i.test(t)) return 90;
+  return n >= 1 && n <= 40 ? n : UNKNOWN;
+}
+/* The place of storeys called only «العلوي» and «السفلي»: the lower one is the ground storey, and
+   beside a storey titled the ground it is under it; the upper one is above every numbered storey. */
+function placeStoreys(parts) {
+  const loose = (x, re) => x.rank === UNKNOWN && re.test(x.title || ''), all = parts.filter((x) => x.rooms.length);
+  for (const x of all.filter((k) => loose(k, LOWER))) x.rank = all.some((k) => k.rank === 0 && k !== x) ? -1 : 0;
+  const top = Math.max(0, ...all.map((k) => k.rank).filter((n) => n < UNKNOWN));
+  for (const x of all.filter((k) => loose(k, UPPER))) x.rank = Math.floor(top) + 1;
+}
+const storeyAr = (rank) => (rank === 0 ? 'الأرضي' : rank === -1 ? 'القبو' : rank < 0 ? 'القبو ' + (ORDINALS[-rank - 1] || [String(-rank)])[0]
+  : (ORDINALS[rank - 1] || [String(rank)])[0]);
+/* The storey's name on the page: the file's own Arabic words, without «مسقط» and «الدور». */
+function storeyName(title, rank, index) {
+  const own = cleanText(title || '').replace(/^(?:مسقط|مخطط)\s+(?:أفقي\s+)?(?:لل|ال)?/, '').replace(/^(?:ال)?(?:دور|طابق)\s+/, '').trim();
+  if (/[\u0600-\u06FF]/.test(own)) return own;
+  if (rank === 0.5) return 'الميزانين';
+  return rank === 90 ? 'الملحق' : storeyAr(rank === UNKNOWN || rank === null ? index : rank);
+}
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
 /* ---------------------------- the plan ---------------------------- */
-/* The storeys a DXF outlines with closed polylines, as plan rectangles, with the doors it
-   draws, its site (plot, surfaces, pools, gates, boundary wall) and what was left out.
-   W and D are the lot the visitor typed (or null): only a drawing without a declared unit is
-   fitted to it (or to 30 × 25 m). Drawings laid side by side are storeys when a stair (or a
-   lift) of the same size stands in each: they are laid on the ground storey by it.
+const WALL_H = 3.0;            // m: the storey the page builds from an opened plan (wrapBuilding)
+const median = (list) => list.slice().sort((a, b) => a - b)[list.length >> 1];
+const covered = (c) => Math.abs(polygonArea(c.pts));
+/* A point in the outline itself, not only in the rectangle around it. */
+const onOutline = (c, at, t) => inBox(c.b, at, t) && (covered(c) > 0.98 * area(c.b) || insidePolygon(c.pts, at));
+/* An outline that lies inside another: its middle and its corners do. */
+function within(outer, inner, t) {
+  if (!holds(outer.b, inner.b, t)) return false;
+  if (covered(outer) > 0.98 * area(outer.b)) return true;
+  const [x0, y0, x1, y1] = inner.b, dx = (x1 - x0) * 0.1, dy = (y1 - y0) * 0.1;
+  return [[(x0 + x1) / 2, (y0 + y1) / 2], [x0 + dx, y0 + dy], [x1 - dx, y0 + dy], [x0 + dx, y1 - dy], [x1 - dx, y1 - dy]].every((p) => insidePolygon(outer.pts, p));
+}
+/* A plan drawn turned on its sheet, turned back so its walls run along the page: a room is a
+   rectangle along the axes here. Returns the angle in degrees, 0 when it was straight. */
+function straightened(placed) {
+  const deg = turnOf(placed.filter((e) => e.kind === 'poly' && e.closed && !SITE_LAYER.test(e.layer) && !NOT_ROOM_LAYER.test(e.layer)).map((e) => e.corners.map((c) => c.p)));
+  if (!deg) return 0;
+  const cs = Math.cos(rad(-deg)), sn = Math.sin(rad(-deg)), turn = ([x, y]) => [x * cs - y * sn, x * sn + y * cs];
+  for (const e of placed) {
+    if (e.kind === 'poly') { e.pts = e.pts.map(turn); e.corners = e.corners.map((c) => ({ p: turn(c.p), mid: c.mid && turn(c.mid) })); }
+    else if (e.kind === 'arc') { e.hinge = turn(e.hinge); e.ends = e.ends.map(turn); e.mid = turn(e.mid); } else e.at = turn(e.at);
+  }
+  return Math.round(deg * 10) / 10;
+}
+/* The storeys a DXF outlines with closed polylines, as rooms (core/plan-outline.mjs), with the
+   doors it draws, its site (plot, surfaces, pools, gates, boundary wall) and what was left out.
+   W and D are the lot the visitor typed (or null): only a drawing no unit gives a building's
+   size is fitted to it (or to 30 × 25 m). Drawings laid side by side are storeys when a stair
+   (or a lift) of the same size stands in each: they are laid on the ground storey by it, above
+   or below it as their titles say. A plan drawn turned on its sheet is drawn straight.
    Throws an Error with an Arabic message when nothing can be drawn. */
 export function readDxfPlan(text, { W = null, D = null } = {}) {
   const doc = readDxf(text);
   const placed = placedEntities(doc);
-  const unit = DXF_UNIT_M[doc.insunits] || null;
+  const turned = straightened(placed);
   const polys = placed.filter((e) => e.kind === 'poly'), texts = placed.filter((e) => e.kind === 'text');
   const names = texts.filter((t) => isRoomName(t.text));
-  const roomNames = names.filter((t) => !SITE_LAYER.test(t.layer) && !kindByName(t.text) && !PLOT_NAME.test(t.text) && !TITLE.test(t.text));
+  const roomNames = names.filter((t) => !SITE_LAYER.test(t.layer) && !kindByName(t.text) && !PLOT_NAME.test(t.text) && !isTitle(t.text));
   const noRooms = (why) => {
     const found = [...new Set(roomNames.map((t) => t.text))].slice(0, 4);
     const lead = found.length >= 2
@@ -453,9 +648,14 @@ export function readDxfPlan(text, { W = null, D = null } = {}) {
     return new Error(lead + ' ' + SIGNED_IN_PATH);
   };
   if (!polys.length && !roomNames.length) throw noRooms('لم نجد في الملف خطوطًا مغلقة ولا أسماء غرف نرسمها.');
-  const closed = polys.filter((p) => p.closed && !NOT_ROOM_LAYER.test(p.layer)).map((p) => ({ layer: p.layer, b: box(p.pts) }));
-  // Units: declared, else the drawing is fitted to the lot like before.
+  const closed = polys.filter((p) => p.closed && !NOT_ROOM_LAYER.test(p.layer)).map((p) => ({ layer: p.layer, b: box(p.pts), pts: p.pts, corners: p.corners }));
   const all = box(placed.flatMap((e) => (e.kind === 'poly' ? e.pts : e.kind === 'text' ? [e.at] : [e.hinge, ...e.ends])));
+  const boxes = placed.map((e) => (e.kind === 'poly' ? box(e.pts) : e.kind === 'text' ? [e.at[0], e.at[1], e.at[0], e.at[1]] : box([e.hinge, ...e.ends])));
+  // The unit is read from the largest drawing on the sheet, with the openings of its walls.
+  const largestPart = partsOf(boxes, 0.04 * Math.max(all[2] - all[0], all[3] - all[1])).sort((a, b) => area(b) - area(a))[0];
+  const swings = doorLeaves(placed.filter((e) => e.kind === 'arc'), closed.filter((c) => !SITE_LAYER.test(c.layer)));
+  const measure = readUnit(doc, Math.max(largestPart[2] - largestPart[0], largestPart[3] - largestPart[1]), swings);
+  const unit = measure.code ? UNIT_M[measure.code] : null;
   const fitW = W || 30, fitD = D || 25;
   const fit = (b) => Math.min((fitW - 2) / Math.max(b[2] - b[0], 1e-3), (fitD - 2) / Math.max(b[3] - b[1], 1e-3));
   const roomish = closed.filter((c) => !SITE_LAYER.test(c.layer));
@@ -473,12 +673,12 @@ export function readDxfPlan(text, { W = null, D = null } = {}) {
   const mid = (b) => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
   const far = (b, p) => Math.hypot(p[0] - mid(b)[0], p[1] - mid(b)[1]);
   const labels = new Map(outs.map((c) => [c, []]));
-  for (const t of names) { const c = outs.find((k) => inBox(k.b, t.at, tol)); if (c) labels.get(c).push(t); }
+  for (const t of names) { const c = outs.find((k) => onOutline(k, t.at, tol)); if (c) labels.get(c).push(t); }
   for (const c of outs) {
     const own = labels.get(c).sort((a, b) => far(c.b, a.at) - far(c.b, b.at));
     for (const t of own.slice(1)) {
       if (!kindByName(t.text) && !PLOT_NAME.test(t.text)) continue;
-      const next = outs.find((k) => k !== c && area(k.b) > area(c.b) && inBox(k.b, t.at, tol) && !labels.get(k).length);
+      const next = outs.find((k) => k !== c && area(k.b) > area(c.b) && onOutline(k, t.at, tol) && !labels.get(k).length);
       if (next) { labels.get(next).push(t); own.splice(own.indexOf(t), 1); }
     }
   }
@@ -498,40 +698,50 @@ export function readDxfPlan(text, { W = null, D = null } = {}) {
   const drop = new Set();
   for (let i = 0; i < cands.length; i++) for (let j = i + 1; j < cands.length; j++) {
     if (drop.has(i) || drop.has(j)) continue;
-    if (same(cands[i].b, cands[j].b, tol)) { drop.add(cands[i].names.length >= cands[j].names.length ? j : i); continue; }
+    if (same(cands[i].b, cands[j].b, tol) && Math.abs(covered(cands[i]) - covered(cands[j])) <= 0.02 * covered(cands[i])) { drop.add(cands[i].names.length >= cands[j].names.length ? j : i); continue; }
   }
   const containers = [];
   for (let j = cands.length - 1; j >= 0; j--) {
     if (drop.has(j)) continue;
-    const inner = cands.map((c, i) => i).filter((i) => i !== j && !drop.has(i) && holds(cands[j].b, cands[i].b, tol));
+    const inner = cands.map((c, i) => i).filter((i) => i !== j && !drop.has(i) && within(cands[j], cands[i], tol));
     if (!inner.length) continue;
     const namedInner = inner.filter((i) => cands[i].names.length);
     if (namedInner.length >= 2 || (namedInner.length === 1 && !cands[j].names.length)) { drop.add(j); containers.push(cands[j].b); }
     for (const i of inner) if (!cands[i].names.length && !drop.has(j)) drop.add(i);
   }
-  const outlines = [...drop].filter((i) => cands.some((c, k) => k !== i && !drop.has(k) && holds(cands[i].b, c.b, tol))).length;
+  const outlines = [...drop].filter((i) => cands.some((c, k) => k !== i && !drop.has(k) && within(cands[i], c, tol))).length;
   const rooms = cands.filter((_, i) => !drop.has(i));
   // Parts: drawings laid side by side (a site plan, one storey after another).
   const gap = unit ? PART_GAP / unit : 0.03 * Math.max(all[2] - all[0], all[3] - all[1]);
-  const parts = partsOf(placed.map((e) => (e.kind === 'poly' ? box(e.pts) : e.kind === 'text' ? [e.at[0], e.at[1], e.at[0], e.at[1]] : box([e.hinge, ...e.ends]))), gap);
+  const parts = partsOf(boxes, gap);
   const site = outs.filter((c) => !['room', 'plot', 'site', 'fence'].includes(c.kind));
   const counted = parts.map((p) => ({
     p, rooms: rooms.filter((c) => holds(p, c.b, tol)), site: site.filter((c) => holds(p, c.b, tol)),
     plots: outs.filter((c) => c.kind === 'plot' && holds(p, c.b, tol)), names: roomNames.filter((t) => inBox(p, t.at)).length,
   })).filter((x) => x.rooms.length || x.names >= 2);
   // A storey's title: in its part, else the nearest within 4 m of its rooms.
-  const titles = texts.filter((t) => TITLE.test(t.text) && !rooms.some((c) => inBox(c.b, t.at, tol)));
+  const titles = texts.filter((t) => isTitle(t.text) && !rooms.some((c) => onOutline(c, t.at, tol)));
   const roomsBox = (x) => box(x.rooms.flatMap((c) => [[c.b[0], c.b[1]], [c.b[2], c.b[3]]]));
   const dist = (b, [x, y]) => Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - y, 0, y - b[3]));
   for (const x of counted) {
     if (!x.rooms.length) continue;
     const own = titles.find((t) => inBox(x.p, t.at));
     const near = titles.map((t) => [t, dist(roomsBox(x), t.at)]).filter(([, d]) => d * roughScale <= 4).sort((a, b) => a[1] - b[1])[0];
-    x.title = own ? own.text : near ? near[0].text : null;
+    // A basement drawn as one hall carries its name inside it.
+    const hall = x.rooms.flatMap((c) => c.names).find((n) => /^(?:ال)?(?:قبو|بدروم|سرداب|تسوي[ةه]|basement)$/i.test(n));
+    x.title = own ? own.text : near ? near[0].text : hall || null;
+    x.rank = storeyRank(x.title);
   }
+  placeStoreys(counted);
   const withRooms = counted.filter((x) => x.rooms.length);
-  const ground = withRooms.find((x) => x.title && rank(x.title) === 0)
-    || withRooms.slice().sort((a, b) => (b.site.length + 10 * b.plots.length) - (a.site.length + 10 * a.plots.length) || b.rooms.length - a.rooms.length)[0];
+  // The ground storey: the one titled so, else the one with the site, else one without a title,
+  // else the lowest its title says, and never a basement while another storey is drawn. Among
+  // equals the one with the most rooms: «الدور الثاني» with more rooms stood under «الدور الأول».
+  const above = withRooms.filter((x) => x.rank >= 0 && x.rank !== 90), low = Math.min(...above.map((x) => x.rank));
+  const pool = [above.filter((x) => (x.plots.length || x.site.length) && (x.rank <= 1 || x.rank === UNKNOWN)), above.filter((x) => !x.title),
+    above.filter((x) => x.rank === low), withRooms].find((list) => list.length);
+  const ground = withRooms.find((x) => x.title && x.rank === 0)
+    || pool.slice().sort((a, b) => (b.site.length + 10 * b.plots.length) - (a.site.length + 10 * a.plots.length) || b.rooms.length - a.rooms.length)[0];
   // Another part is a storey when a stair (else a lift) of the same size stands in both.
   const sized = (x, re) => x.rooms.filter((c) => c.names.some((n) => re.test(n)));
   const align = (g, u) => {
@@ -542,9 +752,13 @@ export function readDxfPlan(text, { W = null, D = null } = {}) {
     }
     return null;
   };
-  const uppers = withRooms.filter((x) => x !== ground && x.rooms.length >= 2 && rank(x.title) !== 0)
+  const uppers = withRooms.filter((x) => x !== ground && x.rooms.length >= 2 && x.rank !== 0)
     .map((x) => ({ x, d: align(ground, x) })).filter((u) => u.d)
-    .sort((a, b) => rank(a.x.title) - rank(b.x.title) || a.x.p[0] - b.x.p[0] || b.x.p[3] - a.x.p[3]);
+    .sort((a, b) => a.x.rank - b.x.rank || a.x.p[0] - b.x.p[0] || b.x.p[3] - a.x.p[3]);
+  // Its own place under or over the ground: the basements down from it, the rest up from it.
+  const below = uppers.filter((u) => u.x.rank < 0);
+  below.forEach((u, i) => { u.index = i - below.length; });
+  uppers.filter((u) => u.x.rank >= 0).forEach((u, i) => { u.index = i + 1; });
   const unread = withRooms.length - 1 - uppers.length;
   // The plot: drawn as one (its layer or its name), else an unnamed outline around the rooms
   // and the site. Plan coordinates start at the plot's north-west corner, else a metre
@@ -558,15 +772,25 @@ export function readDxfPlan(text, { W = null, D = null } = {}) {
   const rectOf = (b, d = { dx: 0, dy: 0 }) => [r3((b[0] + d.dx - ext[0]) * scale + margin), r3((ext[3] - (b[3] + d.dy)) * scale + margin), r3((b[2] - b[0]) * scale), r3((b[3] - b[1]) * scale)];
   const arcs = placed.filter((e) => e.kind === 'arc');
   let n = 0, doorsRead = 0;
-  const storeys = [{ x: ground, d: { dx: 0, dy: 0 } }, ...uppers].map((s, k) => {
-    const plan = s.x.rooms.map((c) => {
-      const room = { id: '', rect: rectOf(c.b, s.d), doors: [] };
-      if (c.names.length) room.name = c.names[0];
-      return room;
+  const shapes = { split: [], rough: [], round: [], jogs: [] };
+  const storeys = [{ x: ground, d: { dx: 0, dy: 0 }, index: 0 }, ...uppers].map((s) => {
+    const groups = s.x.rooms.map((c) => {
+      const shape = roomShape(c.corners.map((k) => ({ p: toPlan(k.p, s.d), mid: k.mid && toPlan(k.mid, s.d) }))) || { pieces: [{ rect: rectOf(c.b, s.d) }], rough: 'slant' };
+      const name = c.names[0], called = name || 'غرفة بلا اسم';
+      if (shape.pieces.length > 1) shapes.split.push(called);
+      if (shape.rough) shapes.rough.push({ name: called, why: shape.rough, w: shape.pieces[0].rect[2], d: shape.pieces[0].rect[3] });
+      if (shape.round) shapes.round.push(called);
+      if (shape.jogs) shapes.jogs.push(called);
+      const made = shape.pieces.map((piece, i) => ({ id: '', rect: piece.rect, doors: [], ...(name ? { name: i ? name + ' (امتداد' + (i > 1 ? ' ' + i : '') + ')' : name } : {}),
+        ...(piece.bays ? { bays: piece.bays } : {}), ...(piece.chamfers ? { chamfers: piece.chamfers } : {}) }));
+      return made;
     });
     // CAD order was smallest first; the plan keeps the drawing's order, north to south, west to east.
-    plan.sort((a, b) => a.rect[1] - b.rect[1] || a.rect[0] - b.rect[0]);
+    groups.sort((a, b) => a[0].rect[1] - b[0].rect[1] || a[0].rect[0] - b[0].rect[0]);
+    const plan = groups.flat(), whole = groups.flatMap((g, i) => g.map(() => i));
     plan.forEach((r) => { r.id = 'poly' + ++n; });
+    // One room drawn in several rectangles is counted once (localModelCounts).
+    groups.forEach(([first, ...rest]) => rest.forEach((r) => { r.piece_of = first.id; }));
     let read = 0;
     const limit = counted.length > 1 ? s.x.p : null;
     for (const arc of arcs.filter((e) => !limit || inBox(limit, e.hinge, tol))) {
@@ -575,9 +799,9 @@ export function readDxfPlan(text, { W = null, D = null } = {}) {
       if (found && addDoor(plan[found.room], found.door)) read++;
     }
     doorsRead += read;
-    const said = assumeDoors(plan, { entrance: k === 0 });
-    const title = s.x.title ? cleanText(s.x.title).replace(/^(?:ال)?(?:دور|طابق)\s+/, '').trim() : '';
-    return { name: title || STOREY_AR[k] || 'الدور ' + (k + 1), rooms: plan, said, doorsRead: read, alignedBy: s.d.by || null };
+    const said = assumeDoors(plan, { entrance: s.index === 0, whole });
+    groups.filter((g) => g.length > 1).forEach((g) => openPieces(g, WALL_H));
+    return { index: s.index, name: storeyName(s.x.title, s.x.rank, s.index), rank: s.x.rank, titled: !!s.x.title, rooms: plan, count: groups.length, said, doorsRead: read, alignedBy: s.d.by || null };
   });
   // The site on the plot: its surfaces and pools by name or layer, its gates, and its wall
   // only where the file draws one (a fence layer, the word «سور», or thin outlines along
@@ -585,6 +809,7 @@ export function readDxfPlan(text, { W = null, D = null } = {}) {
   const features = ground.site.map((c, i) => ({
     id: 'dxf_site_' + (i + 1), name: c.names[0] || KIND_AR[c.kind] || 'عنصر خارجي', kind: c.kind, rect: rectOf(c.b),
   }));
+  const siteRough = ground.site.filter((c) => covered(c) < 0.95 * area(c.b)).map((c) => c.names[0] || KIND_AR[c.kind]).filter(Boolean);
   let boundary = false;
   if (plot) {
     const t = 0.6 / roughScale;
@@ -623,10 +848,16 @@ export function readDxfPlan(text, { W = null, D = null } = {}) {
   // Names inside the drawn building that no closed outline holds: rooms the file does not outline.
   const gx = box(ground.rooms.flatMap((c) => [[c.b[0], c.b[1]], [c.b[2], c.b[3]]]));
   const span = [gx[0] - tol, gx[1] - tol, gx[2] + tol, gx[3] + tol];
-  const unplaced = [...new Set(roomNames.filter((t) => inBox(span, t.at) && ![...rooms, ...site].some((c) => inBox(c.b, t.at, tol))).map((t) => t.text))];
+  const unplaced = [...new Set(roomNames.filter((t) => inBox(span, t.at) && ![...rooms, ...site].some((c) => onOutline(c, t.at, tol))).map((t) => t.text))];
   const said = { between: storeys.flatMap((s) => s.said.between), alone: storeys.flatMap((s) => s.said.alone), entrance: storeys[0].said.entrance };
+  const drawnBox = box(storeys.flatMap((s) => s.rooms).flatMap(({ rect: [x, z, w, d] }) => [[x, z], [x + w, z + d]]));
   return {
-    rooms: storeys[0].rooms, storeys, site: siteOut, insunits: doc.insunits, unit, trueScale: !!unit,
+    rooms: storeys[0].rooms, storeys: storeys.slice().sort((a, b) => a.index - b.index), site: siteOut, insunits: doc.insunits, unit,
+    trueScale: ['file', 'doors', 'dimensions'].includes(measure.source),
+    measure: { ...measure, w: r3(drawnBox[2] - drawnBox[0]), d: r3(drawnBox[3] - drawnBox[1]), door: swings.length && measure.stated ? r3(median(swings.map((o) => [o].flat()[0])) * UNIT_M[measure.stated]) : null },
+    turned, shapes, siteRough, onlyBelow: ground.rank < 0,
+    // Storeys whose titles do not say which stands on which: laid in the order they are drawn.
+    orderAssumed: uppers.filter((u) => u.x.rank === UNKNOWN).length > (ground.rank !== UNKNOWN || ground.site.length || ground.plots.length ? 1 : 0),
     doorsRead, said, unplaced, outlines,
     siteDrawn: features.filter((f) => f.kind !== 'other').map((f) => f.name),
     siteSkipped: features.filter((f) => f.kind === 'other').map((f) => f.name),
@@ -642,14 +873,50 @@ export function storeysAr(n, object = false) {
   return n <= 10 ? n + ' أدوار' : object ? n + ' دورًا' : n + ' دورًا';
 }
 
+/* The drawing's unit in the page's words: a few words for the line under the file, and the
+   sentence beside the drawing when the unit is not simply the one the file states. */
+export function unitSaid(read) {
+  const m = read.measure, size = (v) => String(Math.round(v * 10) / 10), exact = read.shapes.rough.length + read.shapes.round.length === 0;
+  if (!m.code) return { line: 'الملف بلا وحدة معلنة، فوُسِّع ليلائم حدود الموقع', note: 'لم نجد في الملف وحدة رسم تناسب مبنى، فوسّعنا الرسم ليلائم الأرض، والمقاسات على الشاشة تقريبية.' };
+  if (m.source === 'file') return { line: 'بالأبعاد الفعلية للملف' + (exact ? '' : ' عدا ما نذكره هنا') + '، ' + size(m.w) + ' × ' + size(m.d) + ' م', note: '' };
+  // Set right in the drawing program, the unit is believed next time. Where the doors spoke against
+  // a unit the file states, the account's upload is the way on: there the owner picks the unit himself.
+  const as = 'فمقاس المخطط ' + size(m.w) + ' × ' + size(m.d) + ' م';
+  const check = ' إن كان مقاسه غير ذلك ' + (m.source === 'doors' ? 'فافتح حسابًا مجانيًا وارفع الملف نفسه في «عندي مخطط جاهز أرفعه»، فهناك تختار وحدة الرسم بنفسك.'
+    : 'فاضبط وحدة الرسم في برنامج الرسم ثم افتح الملف مرة أخرى.');
+  const stated = m.stated ? 'الملف يذكر أن وحدته ' + UNIT_AR[m.stated] + '، ' : '';
+  const why = m.source === 'doors' ? stated + 'لكن عرض الأبواب المرسومة فيه يصبح بها ' + size(m.door) + ' م؛ قرأناه ب' + UNIT_AR[m.code]
+    : (stated ? stated + 'لكن المقاس بها لا يناسب مبنى؛ ' : 'الملف لا يذكر وحدة الرسم؛ ')
+      + (m.source === 'dimensions' ? 'استنتجنا من الأبعاد المكتوبة عليه أنها ' : 'افترضنا أنها ') + UNIT_AR[m.code];
+  return { line: 'وحدة الرسم ' + UNIT_AR[m.code] + (m.source === 'assumed' ? ' افتراضًا' : ''), note: why + '، ' + as + '.' + check };
+}
+/* The rooms the page could not draw as the file does, each named with what was drawn instead. */
+function shapeNotes({ shapes, turned, siteRough }) {
+  const notes = [], few = (names) => quoted([...new Set(names)].slice(0, 6)) + (new Set(names).size > 6 ? ' وغيرها' : '');
+  const size = (r) => '«' + r.name + '» (' + r.w.toFixed(2) + ' × ' + r.d.toFixed(2) + ' م)';
+  if (turned) notes.push('المخطط مرسوم في الملف مائلًا ' + Math.abs(turned) + ' درجة، فعدّلناه ليصبح مستقيمًا. أعلى الرسم ليس الشمال بالضرورة.');
+  if (shapes.split.length) notes.push(few(shapes.split) + ': الغرفة ليست مستطيلة في الملف، فرسمناها بشكلها ومساحتها من أجزاء مفتوحة بعضها على بعض.');
+  if (shapes.round.length) notes.push(few(shapes.round) + ': الجزء المستدير مرسوم بأقرب شكل له.');
+  if (shapes.rough.length) notes.push('جدران ' + shapes.rough.slice(0, 6).map(size).join('، ') + (shapes.rough.length > 6 ? ' وغرف أخرى' : '')
+    + ' مائلة أو مقوّسة في الملف. رسمنا أكبر مستطيل داخلها، فهي على الشاشة أصغر من رسمها.');
+  if (siteRough.length) notes.push(few(siteRough) + ' خارج المبنى: الشكل في الملف ليس مستطيلًا، ورسمناه بالمستطيل الذي يحيط به.');
+  return notes;
+}
+
 /* The page's words for what the file gave and what it did not. */
 // drawn: false leaves out the sentence that lists what was drawn, so the line beside the
 // drawing keeps what was laid out by assumption and what was not drawn.
 export function dxfNotes(read, { drawn = true } = {}) {
   const notes = [];
   const storeys = read.storeys ? read.storeys.length : 1;
-  if (storeys > 1) notes.push('قرأنا من الملف ' + storeysAr(storeys, true) + ' (' + read.storeys.map((s) => s.name).join('، ') + ')، ووضعنا كل دور فوق الأرضي بمطابقة ' + (read.alignedBy === 'lift' ? 'المصعد' : 'الدرج') + '.');
-  if (read.unread > 0) notes.push('في الملف ' + (read.unread === 1 ? 'جزء آخر' : read.unread === 2 ? 'جزآن آخران' : read.unread + ' أجزاء أخرى') + ' فيه غرف لم نعرف أنه دور فوق الأرضي (لا درج ولا مصعد بالمقاس نفسه)، فلم نرسمه. لقراءة كل الأجزاء: ' + SIGNED_IN_PATH);
+  if (storeys > 1) notes.push('قرأنا من الملف ' + storeysAr(storeys, true) + ' (' + read.storeys.map((s) => s.name).join('، ') + ')، ' + (read.orderAssumed ? 'وطابقناها ب' : 'ووضعنا كل دور في مكانه ' + (read.storeys.every((s) => s.index >= 0) ? 'فوق الأرضي' : read.storeys.every((s) => s.index <= 0) ? 'تحت الأرضي' : 'فوق الأرضي أو تحته') + ' بمطابقة ')
+    + (read.alignedBy === 'lift' ? 'المصعد' : 'الدرج') + '.' + (read.orderAssumed ? ' لا يقول الملف أي دور فوق الآخر، فافترضنا ترتيبها. إن كان غير ذلك فاكتب فوق رسم كل دور اسمه، مثل «الدور الأرضي» و«الدور الأول»، ثم افتح الملف مرة أخرى.' : ''));
+  if (read.onlyBelow) notes.push('الملف يرسم ' + quoted([read.storeys.find((s) => s.index === 0).name]) + ' وحده، فعرضناه على مستوى الأرض ليظهر.');
+  // «الثاني» with no «الأول» in the file stands on the storey below it.
+  const up = read.storeys.filter((s) => s.index > 0), skipped = up.every((s) => Number.isInteger(s.rank) && s.rank < UNKNOWN) && up.find((s) => s.rank > s.index);
+  if (skipped) notes.push('لا يرسم الملف كل الأدوار، فوضعنا ' + quoted([skipped.name]) + ' فوق الدور المرسوم قبله مباشرة.');
+  if (read.unread > 0) notes.push('في الملف ' + (read.unread === 1 ? 'جزء آخر' : read.unread === 2 ? 'جزآن آخران' : read.unread + ' أجزاء أخرى') + ' فيه غرف لم نعرف مكانه من المبنى (لا درج ولا مصعد بالمقاس نفسه)، فلم نرسمه. لقراءة كل الأجزاء: ' + SIGNED_IN_PATH);
+  notes.push(...shapeNotes(read));
   if (drawn && read.site && (read.siteDrawn.length || read.site.boundary_wall)) notes.push('رسمنا من الموقع ما يسمّيه الملف: ' + quoted([...new Set(read.siteDrawn)]) + (read.site.boundary_wall ? (read.siteDrawn.length ? ' والسور' : 'السور') : '') + '.');
   if (read.siteSkipped.length) notes.push('لم نرسم ' + quoted([...new Set(read.siteSkipped)]) + ': المسودة على هذا الجهاز لا ترسم هذا النوع بعد.');
   if (read.unplaced.length) notes.push('أسماء في الملف بلا حدود مغلقة فلم نرسمها: ' + quoted(read.unplaced.slice(0, 6)) + (read.unplaced.length > 6 ? ' وغيرها' : '') + '.');

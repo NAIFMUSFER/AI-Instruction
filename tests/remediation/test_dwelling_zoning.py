@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 import acs_dwelling_zoning as Z  # noqa: E402
+import acs_storey_names as S  # noqa: E402
 import acs_agent_designer as D  # noqa: E402
 
 OWNER_BRIEF = "عمارة سكنية من ٣ أدوار على أرض ٢٠×٢٥ متر، في كل دور شقتان، مع درج مركزي وحوش خلفي."
@@ -197,6 +198,19 @@ class TheOwnersFlat(unittest.TestCase):
         found = codes(self.advisory)
         for code in ("MASTER_NO_ENSUITE", "SINGLE_BATHROOM", "LONG_CORRIDOR", "BEDROOM_WALL_MAJLIS"):
             self.assertIn(code, found)
+        one = next(f for f in self.advisory if f["code"] == "SINGLE_BATHROOM")
+        self.assertIn("ولها حمام واحد فقط عدا دورة مياه الضيوف", one["ar"])
+        bare = owner_building()
+        for floor in bare["floors"].values():
+            floor["rooms"] = [r for r in floor["rooms"] if r["role"] != "bathroom" or Z.is_guest_named(r)]
+        none = next(f for f in Z.check(bare, OWNER_BRIEF)[1] if f["code"] == "SINGLE_BATHROOM")
+        self.assertIn("ولا حمام لها عدا دورة مياه الضيوف", none["ar"])
+        # 26 Dec 2026: a guest WC is named only where one is drawn.
+        for floor in bare["floors"].values():
+            floor["rooms"] = [r for r in floor["rooms"] if not Z.is_bath(r)]
+        none = next(f for f in Z.check(bare, OWNER_BRIEF)[1] if f["code"] == "SINGLE_BATHROOM")
+        self.assertIn("ولا حمام لها. اجعل لغرفة النوم الرئيسية حمامًا خاصًا", none["ar"])
+        self.assertNotIn("الضيوف", none["ar"])
         master = [f for f in self.advisory if f["code"] == "MASTER_NO_ENSUITE"]
         self.assertEqual(sorted(f["rooms"][0] for f in master), ["f_e_master", "f_e_master", "f_w_master", "f_w_master"])
         corridor = next(f for f in self.advisory if f["code"] == "LONG_CORRIDOR")
@@ -402,7 +416,7 @@ class StoreysTheOwnerDidNotAskFor(unittest.TestCase):
         [extra] = Z.check(b, OWNER_BRIEF)[0]
         self.assertEqual((extra["code"], extra["kind"], extra["levels"]), ("UNASKED_STOREY", "extra", ["L3"]))
         # FB-04 round 5 (F8): to the owner in the second person; the designer's words in «designer».
-        self.assertIn("رُسم في التصميم 4 أدوار فوق الأرض، وكتبتَ في وصفك 3 أدوار؛ الدور الزائد (L3) لم تطلبه.", extra["ar"])
+        self.assertIn("رُسم في التصميم 4 أدوار فوق الأرض، وكتبتَ في وصفك 3 أدوار. إن قصدتَ 3 أدوار فوق الدور الأرضي", extra["ar"])
         self.assertIn("رُسم 4 أدوار فوق الأرض والوصف يذكر 3", extra["designer"])
         self.assertEqual(Z.check(b, "عمارة سكنية من ٤ أدوار")[0], [])
         for level in b["levels"]:
@@ -423,6 +437,38 @@ class StoreysTheOwnerDidNotAskFor(unittest.TestCase):
                  "٣ أدوار أو ٤ أدوار": None, "": None}
         for brief, n in cases.items():
             self.assertEqual(Z.stated_storeys(brief), n, brief)
+
+
+    def test_one_storey_more_than_he_wrote_is_told_with_both_meanings(self):
+        """«محلات في الدور الأرضي وفوقها 3 أدوار شقق»: the fourth storey was «لم تطلبه … احذفه». Words that spared it
+        left a third storey of «فيلا دورين، الكراج تحت، وغرف النوم فوق» untold (26 Dec 2026)."""
+        import acs_type_review as TR
+        cases = json.loads((Path(__file__).parent / "fixtures/brief_check/storeys_over.json").read_text(encoding="utf-8"))["briefs"]
+        built = {n: good_building(storeys=n) for n in range(1, 8)}
+        def extra(brief, storeys):
+            return [f for f in Z.check(built[storeys], brief)[0] if f["code"] == "UNASKED_STOREY"]
+        for brief, _, _, n in cases:
+            self.assertEqual(Z.stated_storeys(brief), n, brief)
+            if n is None:
+                self.assertEqual(extra(brief, 5), [], brief)      # no count of his to compare with
+                continue
+            self.assertEqual(extra(brief, n), [], brief)
+            [note] = extra(brief, n + 1)
+            wrote, last = Z._floors_ar(n, True), Z._floors_ar(n + 1)
+            self.assertEqual(note["ar"], "رُسم في التصميم %s فوق الأرض، وكتبتَ في وصفك %s. إن قصدتَ %s فوق الدور الأرضي فالتصميم "
+                             "كما طلبت. وإن كان العدد للمبنى كله فالدور الزائد (%s) لم تطلبه: احذفه من التصميم، أو اكتب في "
+                             "الوصف عدد الأدوار الذي تريده." % (last, wrote, wrote, S.floor_name(n)), brief)
+            self.assertIn("إن كان يعدّ الأدوار فوق الدور الأرضي فالتصميم كما طُلب", note["designer"], brief)
+            self.assertIn("(L%d) لم يطلبه المالك" % n, note["designer"], brief)
+            # Two or more storeys over his number are in neither meaning.
+            [note] = extra(brief, n + 2)
+            self.assertIn("وكتبتَ في وصفك %s؛ الدور الزائد" % wrote, note["ar"], brief)
+            self.assertEqual(note["levels"], ["L%d" % n, "L%d" % (n + 1)], brief)
+        # Advice in the review (its title is held by test_type_review_words.mjs); his number written as the note asks clears it.
+        found = TR.review(built[4], "عمارة سكنية: محلات في الدور الأرضي وفوقها 3 أدوار شقق")
+        self.assertNotIn("UNASKED_STOREY", codes(found["blocking"]))
+        self.assertIn("UNASKED_STOREY", codes(found["advisory"]))
+        self.assertEqual(extra("عمارة سكنية من 4 أدوار: محلات في الدور الأرضي وشقق فوقها", 4), [])
 
 
 class TheCommandLine(unittest.TestCase):

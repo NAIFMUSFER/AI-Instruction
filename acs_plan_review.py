@@ -14,6 +14,8 @@ import threading
 import re
 import uuid
 from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import cached_property
 from datetime import datetime, timezone
@@ -53,6 +55,21 @@ class PlanError(ValueError):
     def __init__(self, code: str, message: str):
         self.code = code
         super().__init__(message)
+
+
+class GeometryRefused(PlanError):
+    """A plan its drawing cannot be made of, with what stops it: every refusal said «غرف متداخلة، أو خارج
+    حدود الأرض» and «جرّب أبعادًا أخرى», of a stair left behind by its storey too (26 Dec 2026).
+    ``issues``: the findings that stop it (_geometry); ``reason``: the first one, for the customer."""
+
+    def __init__(self, issues: list[dict], model: dict):
+        self.reason = stop_words(issues[0], model)
+        self.detail = " ".join("%s %s" % (i.get("code"), i.get("path") or "") for i in issues[:4])
+        PlanError.__init__(self, "INVALID_GEOMETRY", "تعذّر رسم المخطط: " + self.reason)
+
+    def checkpoint(self) -> dict:
+        """What a written edit's job keeps of it (acs_workspace_service.chat_failure_message)."""
+        return {"kind": "geometry_refused", "reason": self.reason}
 
 
 def canonical(value: Any) -> str:
@@ -155,7 +172,7 @@ def vertical_geometry_coverage(model: dict, core_alignment: str) -> dict:
             represented = any(complete(obj) and _core_kind(obj) == kind for obj in objects_of(room))
             if kind=='STAIR' and connections:
                 represented=represented or any(c['target_level_index']==level.get('index') and
-                    c['target_room_id']==room.get('id') and c['core_id']==room.get('core_id') for c in connections)
+                    c['target_room_id']==room.get('id') for c in connections)
             if not represented:
                 # عنصر في غرفة أخرى لا يثبت ارتباطه بهذه النواة ولا يثبت غيابه.
                 if any(complete(obj) and _core_kind(obj) == kind for obj in floor_objects):
@@ -322,13 +339,103 @@ def non_rectangular_message(room: dict) -> str:
             "ارسم هذه الغرفة مستطيلًا أو قسّمها إلى مستطيلات، ثم ارفع المخطط من جديد أو أعد الطلب.")
 
 
+# What each finding of this check says. A job keeps the code alone (acs_workspace_service), never a
+# room's name or its geometry, so it reads these; the review names the room and reads ROOM_MESSAGES.
+GEOMETRY_MESSAGES = {
+    "AREA_EXCEEDS_SITE": "مجموع مساحات الفراغات التي ولّدها النظام أكبر من مساحة الموقع. لا يكفي تغيير مواقعها؛ يلزم مراجعة أحجام الفراغات والتوزيع.",
+    "SITE_NOT_SPECIFIED": "أبعاد الموقع في المخطط الناتج غير محددة أو غير صالحة.",
+    "DIMENSION_NOT_SPECIFIED": "بعض ارتفاعات المبنى أو سماكات الجدران في المخطط الناتج غير محددة أو غير صالحة.",
+    "LEVELS_NOT_SPECIFIED": "المخطط الناتج لا يحدد الأدوار.",
+    "INVALID_LEVEL": "تعريف الأدوار أو ربطها بالمخططات غير صالح.",
+    "INVALID_LEVEL_ELEVATION": "منسوب أحد الأدوار ليس رقمًا صالحًا.",
+    "NO_OCCUPIED_LEVEL": "المخطط الناتج سطح فقط، ولا دور تحته.",
+    "UNREFERENCED_TEMPLATE": "يوجد مخطط دور غير مرتبط بأدوار المبنى.",
+    "EMPTY_TEMPLATE": "أحد مخططات الأدوار لا يحتوي فراغات.",
+    "INVALID_RECT": "أبعاد أحد الفراغات في المخطط الناتج غير صالحة.",
+    "OUTSIDE_SITE": "يوجد فراغ خارج حدود الأرض في المخطط الناتج.",
+    "UNRESOLVED_SPACE": "لم يكتمل تخطيط بعض الفراغات؛ لم تُعتمد الأبعاد البديلة.",
+    # The job keeps this code only, never the room's name (the review's own finding names it).
+    "UNSUPPORTED_NON_RECTANGULAR_SPACE": "في المخطط غرفة مرسومة بشكل غير مستطيل، ويرسم ACS الغرف حاليًا مستطيلات فقط، "
+                                         "فلم تُحفظ النسخة. ارسم تلك الغرفة مستطيلًا أو قسّمها إلى مستطيلات، "
+                                         "ثم ارفع المخطط من جديد أو أعد الطلب.",
+    "ROOM_OVERLAP": "توجد غرف أو فراغات متداخلة في المخطط الناتج.",
+    "INVALID_ROOM_FEATURE": "في إحدى الغرف بروز أو شطف أبعاده أو موضعه غير صالح.",
+    "FEATURE_OUTSIDE_SITE": "بروز إحدى الغرف يخرج عن حدود الأرض في المخطط الناتج.",
+    "FEATURE_OVERLAP": "بروز إحدى الغرف يتداخل مع غرفة أخرى في المخطط الناتج.",
+    "NON_FINITE_MEASUREMENT": "تعذّر حساب قياسات صالحة للمخطط الناتج.",
+    "EMPTY_MODEL": "المخطط الناتج لا يحتوي مخططات أدوار.",
+    "ADDITIONAL_ISSUES_OMITTED": "بقيت ملاحظات أخرى لم تُعرض هنا. صحّح المعروض منها ثم راجع النسخة من جديد.",
+}
+# The same findings about one room or one storey, with what to do: %s is the room beside it.
+ROOM_MESSAGES = {
+    "INVALID_RECT": "مقاسه أو موضعه ناقص أو غير صالح. اكتب طوله وعرضه في تعديل مكتوب، أو احذفه.",
+    "OUTSIDE_SITE": "يخرج عن حدود الأرض. أزِحه إلى داخلها أو صغّره.",
+    "UNRESOLVED_SPACE": "لم يكتمل تخطيطه، ومقاسه المرسوم مؤقت. اكتب مقاسه في تعديل مكتوب، أو احذفه.",
+    "FEATURE_OUTSIDE_SITE": "بروزه يخرج عن حدود الأرض. قلّل عمق البروز أو أزِح الغرفة.",
+    "ROOM_OVERLAP": "يتداخل مع «%s» في الدور نفسه. أزِح أحدهما أو صغّره حتى يتلامس جداراهما.",
+    "FEATURE_OVERLAP": "يتداخل مع «%s» عند البروز. قلّل عمق البروز أو أزِح إحدى الغرفتين.",
+}
+
+
+def stop_words(issue: dict, model: dict) -> str:
+    """A finding of _geometry in one sentence for a customer who has no review to open: the room and its
+    storey by their names, never «[template/room]»."""
+    from acs_storey_names import floors_text, said_name
+    words = str(issue.get("message") or "في المخطط خلل يمنع رسمه. أعد طلبك بتغيير واحد في كل مرة.")
+    lead = re.match(r"\[([^/\]]+)/([^\]]+)\]\s*", words)
+    if not lead:
+        return words
+    template, room_id = lead.groups()
+    room = next((r for r in model["floors"][template]["rooms"] if r["id"] == room_id), {})
+    at = [l["index"] for l in model["levels"] if l.get("template") == template]
+    return "«%s»%s: %s" % (said_name(room)[:60], " في " + floors_text(at, model) if at else "", words[lead.end():])
+
+
+def _level_fault(level: Any, seen: set, model: dict) -> str:
+    """What is wrong with one storey of the list, by its name, and what to do."""
+    from acs_storey_names import floor_name, own_name, storey_name
+    if not isinstance(level, dict):
+        return "أحد أدوار المبنى بلا اسم ولا رقم ولا غرف. اطلب بتعديل مكتوب حذفه، أو اكتب اسمه وغرفه."
+    index = level.get("index")
+    name = storey_name(level, model["levels"]) if type(index) is int or own_name(level, model["levels"]) else "أحد أدوار المبنى"
+    if type(index) is not int:
+        return name + " بلا رقم يبيّن مكانه بين الأدوار. اطلب بتعديل مكتوب أن يوضع فوق دور تسمّيه أو تحته."
+    if index in seen:
+        same = floor_name(index)
+        return ("في التصميم دوران كلاهما %s" % same if name == same else "%s يحمل رقم دور آخر، وهو رقم %s" % (name, same)) \
+            + ". اطلب بتعديل مكتوب ترتيب الأدوار واحدًا فوق الآخر، أو حذف المكرر."
+    return name + " بلا مخطط: لا غرف مرسومة له. اطلب بتعديل مكتوب إضافة غرفه، أو حذف الدور."
+
+
+def _spare_words(rooms: list) -> str:
+    """A floor plan no storey uses, told by its rooms: its key is ACS's own."""
+    from acs_storey_names import said_name
+    if not rooms:
+        return "في التصميم مخطط دور فارغ لا يتبع أي دور من أدوار المبنى. اطلب بتعديل مكتوب حذفه."
+    named = list(dict.fromkeys("«%s»" % said_name(dict(r, id=None))[:40] for r in rooms))
+    return ("في التصميم مخطط دور لا يتبع أي دور من أدوار المبنى، وفيه %s%s. اطلب بتعديل مكتوب أن يُجعل لدور تسمّيه، أو أن يُحذف."
+            % ("، ".join(named[:3]), " وغيرها" if len(named) > 3 else ""))
+
+
+DIMENSION_AR = {"floor_height": "ارتفاعات الأدوار", "wall_h": "ارتفاعات الجدران", "wall_t": "سماكات الجدران"}
+
+
 def _geometry(model: dict) -> tuple[list[dict], dict]:
+    """(issues, metrics). Every issue says in plain Arabic which room or storey and what to do:
+    an overlap told by its code alone read «ملاحظة تحتاج المراجعة» (audit, 25 Dec 2026)."""
+    from acs_storey_names import floors_text, said_name
     issues: list[dict] = []
-    def issue(code, path, message=None):
+    def issue(code, path, message=None, room=None, other=None):
+        """``room`` is (template, room); ``other`` the room it runs into."""
         if len(issues) < 256:
+            if room is not None and code in ROOM_MESSAGES:
+                words = ROOM_MESSAGES[code]
+                message = "[%s/%s] %s" % (room[0], room[1]["id"], words % said_name(other)[:60] if other is not None else words)
+            message = message or GEOMETRY_MESSAGES.get(code)
             issues.append({"code": code, "path": path, "severity": "error", **({"message": message} if message else {})})
         elif len(issues) == 256:
-            issues.append({"code": "ADDITIONAL_ISSUES_OMITTED", "severity": "error"})
+            issues.append({"code": "ADDITIONAL_ISSUES_OMITTED", "severity": "error",
+                           "message": GEOMETRY_MESSAGES["ADDITIONAL_ISSUES_OMITTED"]})
     site = model.get("site")
     w, d = (site.get("w"), site.get("d")) if isinstance(site, dict) else (None, None)
     good_site = all(_number(v) and v > 0 for v in (w, d))
@@ -337,7 +444,8 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
     for key in ("floor_height", "wall_h", "wall_t"):
         v = model.get(key)
         if not _number(v) or v <= 0:
-            issue("DIMENSION_NOT_SPECIFIED", "/" + key)
+            issue("DIMENSION_NOT_SPECIFIED", "/" + key,
+                  DIMENSION_AR[key] + " في هذا المخطط غير محددة أو غير صالحة. اكتبها في تعديل مكتوب.")
     levels = model.get("levels")
     levels_valid = isinstance(levels, list) and bool(levels)
     if not levels_valid:
@@ -348,8 +456,10 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
         if (not isinstance(level, dict) or type(level.get("index")) is not int
                 or level["index"] in seen or not _id(level.get("template"))
                 or level["template"] not in model["floors"]):
-            issue("INVALID_LEVEL", "/levels")
+            issue("INVALID_LEVEL", "/levels", _level_fault(level, seen, model))
             levels_valid = False
+            if isinstance(level, dict) and _id(level.get("template")):
+                used.add(level["template"])     # its rooms belong to it, whatever its number
             continue
         if "elevation" in level and not _number(level["elevation"]):
             issue("INVALID_LEVEL_ELEVATION", "/levels")
@@ -359,25 +469,26 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
     areas, room_counts = {}, {}
     for template, floor in model["floors"].items():
         path = "/floors/" + template
-        if template not in used:
-            issue("UNREFERENCED_TEMPLATE", path)
         rooms = floor["rooms"]
+        if template not in used:
+            issue("UNREFERENCED_TEMPLATE", path, _spare_words(rooms))
         if not rooms:
-            issue("EMPTY_TEMPLATE", path)
+            at = [l["index"] for l in levels if isinstance(l, dict) and l.get("template") == template and type(l.get("index")) is int]
+            issue("EMPTY_TEMPLATE", path, floors_text(at, model) + " بلا غرف مرسومة. أضف غرفه في تعديل مكتوب، أو احذف الدور." if at else None)
         valid = []
         for room in rooms:
             ref = path + "/rooms/" + room["id"]
             rect = room.get("rect")
             if (not isinstance(rect, list) or len(rect) != 4
                     or not all(_number(x) for x in rect) or rect[2] <= 0 or rect[3] <= 0):
-                issue("INVALID_RECT", ref)
+                issue("INVALID_RECT", ref, room=(template, room))
                 continue
             x, z, rw, rd = rect
             outside = good_site and (x < -EPS or z < -EPS or x + rw > w + EPS or z + rd > d + EPS)
             if outside:
-                issue("OUTSIDE_SITE", ref)
+                issue("OUTSIDE_SITE", ref, room=(template, room))
             if room.get("acs_unresolved"):
-                issue("UNRESOLVED_SPACE", ref)
+                issue("UNRESOLVED_SPACE", ref, room=(template, room))
             if room.get("polygon") is not None:
                 issue("UNSUPPORTED_NON_RECTANGULAR_SPACE", ref, non_rectangular_message(room))
             # Record the shape flag with each room before checking its neighbours.
@@ -385,12 +496,13 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
             if shaped:
                 # Bays and chamfers: the validator's own findings (acs_validate).
                 from acs_validate import room_feature_issues
-                if room_feature_issues(template, room["id"], room, model):
-                    issue("INVALID_ROOM_FEATURE", ref)
+                wrong = room_feature_issues(template, room["id"], room, model)
+                if wrong:
+                    issue("INVALID_ROOM_FEATURE", ref, " ".join([wrong[0]] + [w.split("] ", 1)[-1] for w in wrong[1:]]))
                 box = RS.bounds(room)
                 if good_site and not outside and box is not None and (
                         box[0] < -EPS or box[1] < -EPS or box[2] > w + EPS or box[3] > d + EPS):
-                    issue("FEATURE_OUTSIDE_SITE", ref)
+                    issue("FEATURE_OUTSIDE_SITE", ref, room=(template, room))
             valid.append((room, shaped))
         # Validate shell bounds above. Its walls enclose the zones, but the
         # shell itself contributes no occupied area. Use the scorecard's test.
@@ -403,23 +515,23 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
                 ox, oz, ow, od = other["rect"]
                 if (min(x + rw, ox + ow) - max(x, ox) > EPS
                         and min(z + rd, oz + od) - max(z, oz) > EPS):
-                    issue("ROOM_OVERLAP", [template, room["id"], other["id"]])
+                    issue("ROOM_OVERLAP", [template, room["id"], other["id"]], room=(template, room), other=other)
                 elif (shaped or other_shaped) and RS.bay_overlap(room, other, EPS) > 0:
-                    issue("FEATURE_OVERLAP", [template, room["id"], other["id"]])
+                    issue("FEATURE_OVERLAP", [template, room["id"], other["id"]], room=(template, room), other=other)
         areas[template] = sum(r["rect"][2] * r["rect"][3] for r, _ in valid)
         if not _number(areas[template]):
             issue("NON_FINITE_MEASUREMENT", path)
         room_counts[template] = len(rooms) - int(shell is not None)
     if not model["floors"]:
         issue("EMPTY_MODEL", "/floors")
-    from acs_stairs import _uses_stair_contract, stair_connections, template_scope_aliases, validate_stair_report
+    from acs_stairs import _uses_stair_contract, fault_words, stair_connections, template_scope_aliases, validate_stair_report
     if not issues and _uses_stair_contract(model):
         try:
             template_scope_aliases(model)
             stair_connections(model)
             validate_stair_report(model)
         except ValueError as exc:
-            issue(str(exc), '/floors')
+            issue(str(exc), '/floors', fault_words(exc, model))
     # A level explicitly declared ``kind: "roof"`` is a roof deck, never an occupied
     # storey (acs_arch reports it the same way). It stays in the model, the plans
     # and the 3D artifact, and is measured separately instead of inflating storey
@@ -454,6 +566,14 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
                     delta += parts["bay_area"] - parts["chamfer_area"]
         metrics["space_shape_delta_m2"] = delta
     return issues, metrics
+
+
+def _unfinished(what: str, approved: bool = False) -> dict:
+    """The note of a check that could not finish: never read as a check that passed. It
+    blocks, and is only told on a version approved before."""
+    return {"code": "VERIFICATION_UNAVAILABLE", "severity": "advisory" if approved else "error",
+            "message": "لم يكتمل فحص " + what + " لهذا المخطط" + ("" if approved else "، فلا يُعتمد قبل اكتماله")
+            + ". حدّث الصفحة لإعادة المراجعة، وإن بقي ذلك فاطلب التعديل الأخير بصياغة أخرى."}
 
 
 def _pilotis_parking(model: dict) -> bool:
@@ -1064,18 +1184,42 @@ def _around_a_room(model: dict) -> dict:
     know. Not in it: what the server writes beside a plan (``_opening_identity``, the notes and
     counts of ``meta``) and the automatic roof it redraws after every edit; that there is one
     stays in it. A written edit writes those itself, so with them in it every first edit of a
-    plan with one locked room was refused after it was paid for (audit 25-12)."""
+    plan with one locked room was refused after it was paid for (audit 25-12). Nor a storey's
+    name: the answer to «هل الدور الأول على شارع؟» is kept in it (acs_plot_rules.take_street_answer)."""
     import acs_roof
     out = {k: v for k, v in model.items() if k not in ("floors", "meta") and not k.startswith("_")}
     if isinstance(out.get("site"), dict):
         out["site"] = {k: v for k, v in out["site"].items() if k not in ON_THE_LAND}
     roofs = acs_roof._auto_roof_levels(model)
+    if isinstance(out.get("levels"), list):
+        out["levels"] = [{k: v for k, v in level.items() if k != "name"} if isinstance(level, dict) else level
+                         for level in out["levels"] if level not in roofs]
     if roofs:
-        out["levels"] = [level for level in out["levels"] if level not in roofs]
         out["automatic_roof"] = True
     meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
     out["meta"] = {k: meta[k] for k in ("exterior_wall_t", "interior_wall_t") if k in meta}
     return out
+
+
+# The storeys a review's own brief check already stops the plan for («بدون قبو»): keys of
+# acs_brief_check.STOREY_KEYS. The verifier is given the plan alone, so it reads them here.
+_ruled_out = ContextVar("acs_plan_review_ruled_out", default=frozenset())
+
+
+@contextmanager
+def _ruling_out(keys):
+    token = _ruled_out.set(frozenset(keys))
+    try:
+        yield
+    finally:
+        _ruled_out.reset(token)
+
+
+def ruled_out_here(model):
+    """The storeys of ``model`` the brief under review rules out, and whose drawing it already blocks:
+    told to be taken out, no note asks for a stair to them (26 Dec 2026)."""
+    from acs_brief_check import ruled_storeys
+    return ruled_storeys(model, _ruled_out.get()) if _ruled_out.get() else []
 
 
 class PlanWorkspace:
@@ -1267,7 +1411,8 @@ class PlanWorkspace:
         # are advisory there, and unproven paths stay NOT_VERIFIED, not FAIL.
         from acs_validate import transcribed
         transcription = transcribed(model)
-        notes = []
+        approved = rev.id in self._approvals
+        notes, stairless = [], []
         if self._verifier is not None and not geometry_issues:
             try:
                 # The revision's own brief tells a villa from an apartment building. A
@@ -1275,7 +1420,7 @@ class PlanWorkspace:
                 # under: what only the newer table finds is a note there (B13).
                 from acs_residential_access import approved_context, dwelling_context
                 with dwelling_context(rev.brief, json.loads(rev.requirements_json)), \
-                        approved_context(self.approved(revision_id)):
+                        approved_context(self.approved(revision_id)), _ruling_out(ruled_blocked):
                     evidence = self._verifier(model)
                 if digest(model) != rev.model_hash:
                     raise PlanError("MUTATING_VERIFIER", "Verifier must not rewrite the plan")
@@ -1290,6 +1435,7 @@ class PlanWorkspace:
                     if not isinstance(item, dict) or not _id(item.get("code")):
                         raise PlanError("INVALID_VERIFICATION", "Malformed issue")
                 issues.extend(evidence["issues"])
+                stairless = evidence.get("stairless") or []
                 notes = evidence.get("advisories") or []
                 if not isinstance(notes, list) or any(
                         not isinstance(item, dict) or not _id(item.get("code")) for item in notes):
@@ -1298,15 +1444,23 @@ class PlanWorkspace:
             except Exception:
                 notes = []
                 scopes["topology"] = scopes["vertical_circulation"] = "NOT_VERIFIED"
-                issues.append({"code": "VERIFICATION_UNAVAILABLE", "severity": "error"})
+                issues.append(_unfinished("الأبواب والممرات والأدراج"))
         # Floor no room covers, and what an edit broke against its parent revision
         # (an emptied gap, a warehouse vehicle door narrowed below the minimum):
         # live QA E-5/E-9 had both pass as topology PASS (acs_plan_integrity).
         if not geometry_issues:
             from acs_plan_integrity import review_findings
             parent = self._revisions.get(rev.parent_id) if rev.parent_id else None
-            integrity = review_findings(rev.model_json, parent.model_json if parent is not None else None)
-            ran.append("integrity")
+            try:
+                integrity = review_findings(rev.model_json, parent.model_json if parent is not None else None)
+                ran.append("integrity")
+            except Exception:
+                integrity, told = [], approved or bool(transcription)
+                missed = _unfinished("الفراغات المتروكة بين الغرف", told)
+                if told:
+                    notes = list(notes) + [missed]
+                else:
+                    issues.append(missed)
             if integrity and transcription:
                 # The owner's own drawing is read as drawn: shown, never blocking.
                 notes = list(notes) + [dict(item, severity="advisory") for item in integrity]
@@ -1323,7 +1477,7 @@ class PlanWorkspace:
                 scopes["plot_rules"] = "NOT_VERIFIED"
             else:
                 from acs_plot_rules import check as plot_check
-                blocking, advisories = plot_check(model, plot)
+                blocking, advisories = plot_check(model, plot, rev.brief)
                 issues.extend(blocking)
                 if not any(item.get("code") == "PLOT_RULES_INVALID" for item in blocking):
                     ran.append("plot_rules")
@@ -1335,6 +1489,13 @@ class PlanWorkspace:
             blocking, advisories = default_check(model, rev.brief, json.loads(rev.requirements_json), transcription,
                                                  ran=ran)
             issues.extend(blocking)
+        # An upper storey's door onto a fall blocks a plan of any type, whatever path it came
+        # by (audit 2026-12-25): the plot rules above ask it of the plans that carry them.
+        if not geometry_issues:
+            from acs_plot_rules import fall_findings, open_edge_notes, street_door_notes
+            if "plot_rules" not in ran:
+                issues.extend(fall_findings(model, rev.brief))
+            advisories = advisories + street_door_notes(model, rev.brief) + open_edge_notes(model)
         # Review 2026-12-01 #9: a ground floor with no exterior door, and a room of
         # a plan read from the owner's file that no drawn door reaches, block.
         # #6: a stair room too small for its stair, or a flight drawn narrower, is told.
@@ -1377,6 +1538,8 @@ class PlanWorkspace:
             from acs_residential_access import SINGLE_DWELLING, VILLA_WITH_UNITS, dwelling_kind
             kind = dwelling_kind(model, rev.brief, requirements)
             single, with_units = kind == SINGLE_DWELLING, kind == VILLA_WITH_UNITS
+            # What only the plan's type says makes the villa program advice (26 December 2026).
+            typed = single and dwelling_kind(model, rev.brief, requirements, by_type=False) != SINGLE_DWELLING
         if single or with_units:
             from acs_villa_program import check as villa_check, owner_unit, units_check
             if single:
@@ -1387,7 +1550,7 @@ class PlanWorkspace:
                                     if owner is not None else ([], []))
                 flat_blocking, flat_advice = units_check(model, rev.brief, requirements, owner)
                 blocking, advice = blocking + flat_blocking, advice + flat_advice
-            if transcription:
+            if transcription or typed:
                 # The owner's own drawing is read, not designed here: livability
                 # notes are shown, and the owner decides what to change.
                 advice = [dict(item, severity="advisory") for item in blocking] + advice
@@ -1407,6 +1570,9 @@ class PlanWorkspace:
             advisories = advisories + apartment_notes
             if apartment_applies(model, rev.brief, requirements):
                 ran.append("apartment_quality")
+        if not geometry_issues and not transcription:
+            from acs_apartment_quality import narrow_ways
+            advisories = advisories + narrow_ways(model, apartment_notes)
         # A confirmed step-01 program (acs_brief_reader) is checked floor by
         # floor: rooms, floors drawn alike, target sizes and wet stacks
         # (acs_floor_program). Revisions without one review as before.
@@ -1441,7 +1607,6 @@ class PlanWorkspace:
         # walk to a personnel exit, their number for the floor's people, and a
         # plan with none block where acs_life_safety.RULES says so.
         warehouse_notes, warehouse_topics = [], set()
-        approved = rev.id in self._approvals
         if not geometry_issues:
             from warehouse_planning import check as warehouse_check
             warehouse_notes = warehouse_check(model, json.loads(rev.requirements_json), rev.brief,
@@ -1477,10 +1642,22 @@ class PlanWorkspace:
             except Exception:
                 typed = None
                 scopes["type_rules"] = "NOT_VERIFIED"
+                missed = _unfinished("قواعد نوع المبنى", approved)
+                if approved:
+                    advisories = advisories + [missed]
+                else:
+                    issues.append(missed)
             if typed is not None:
                 typed["blocking"] = [{k: v for k, v in i.items() if k != "ruled_out"} for i in typed["blocking"]
                                      if not i.get("ruled_out") or i["ruled_out"] not in ruled_blocked]
-                typed["advisory"] = [{k: v for k, v in i.items() if k != "ruled_out"} for i in typed["advisory"]]
+                # A living room smaller than its flat's largest bedroom is told once, not again as smaller than the master.
+                told = [n.get("room_ref") for n in apartment_notes if n.get("code") == "APT_LIVING_SMALLER_THAN_BEDROOM"]
+                # A storey with no stair is told by the storeys the stair should join, not again as an exit.
+                for kind in ("blocking", "advisory"):
+                    typed[kind] = [{k: v for k, v in i.items() if k != "stairless"} for i in typed[kind]
+                                   if not i.get("stairless") or not set(i["stairless"]) <= set(stairless)]
+                typed["advisory"] = [{k: v for k, v in i.items() if k != "ruled_out"} for i in typed["advisory"]
+                                     if i.get("code") != "LIVING_SMALLER_THAN_MASTER" or i.get("room_ref") not in told]
             if typed is not None and typed["packs"]:
                 issues.extend(typed["blocking"])
                 type_notes, type_shadow = typed["advisory"], typed["shadow"]
@@ -1565,8 +1742,19 @@ class PlanWorkspace:
     def history(self) -> list[dict]:
         # An approved row says when (owner journey J3-2: the review shows the shown
         # version as approved, with its date, instead of offering approval again).
+        # plan_version: the first version that holds this same plan. A version that only accepted
+        # a value, saved a lock or kept his answer about the street (acs_plot_rules) is not «after his
+        # edits»: the designer's files are still its own.
+        from acs_plot_rules import answered_street, without_street_answer
         with self._mutex:
+            answered = any(answered_street(r.model_json) for r in self._revisions.values())
+            plan = {r.id: canonical(without_street_answer(r.model)) if answered else r.model_json
+                    for r in self._revisions.values()}
+            first: dict[str, int] = {}
+            for r in self._revisions.values():
+                first.setdefault(plan[r.id], r.number)
             return [dict({"revision_id": r.id, "version": r.number, "parent_id": r.parent_id,
+                          "plan_version": first[plan[r.id]],
                           "state": "APPROVED" if r.id in self._approvals else "DRAFT",
                           "baseline": r.id == self._baseline, "note": r.note,
                           # Audit UXAD-12: the version list says when each version was saved.

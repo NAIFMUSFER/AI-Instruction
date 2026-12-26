@@ -43,10 +43,10 @@ from tools import acs_plan_handoff as HANDOFF  # noqa: E402
 HANDOFF_GUARDS = (
     HANDOFF._require_traceable_approved_nested_elements,
     HANDOFF._require_explicit_object_geometry,
-    HANDOFF._require_explicit_warehouse_rack_geometry,
-    HANDOFF._require_explicit_warehouse_lane_geometry,
-    HANDOFF._require_explicit_warehouse_station_geometry,
-    HANDOFF._require_explicit_warehouse_dock_geometry,
+    HANDOFF._require_explicit_rack_geometry,
+    HANDOFF._require_explicit_lane_geometry,
+    HANDOFF._require_explicit_station_geometry,
+    HANDOFF._require_explicit_dock_geometry,
     HANDOFF._require_explicit_approved_room_presentation_geometry,
 )
 
@@ -225,7 +225,8 @@ class Normalise(unittest.TestCase):
             {"id": "hall", "walls": "none", "points": [{"type": "light", "x": 1, "z": 1},
                                                         {"id": "hall_points_1", "type": "light", "x": 2, "z": 1},
                                                         {"type": "light", "x": 3, "z": 1}],
-             "racks": [{"id": "A01", "x": 0}], "stations": [{"rect": [0, 0, 1, 1]}]},
+             "rect": [0, 0, 20, 20], "racks": [{"id": "A01", "rect": [1, 1, 10, 1.1]}],
+             "stations": [{"kind": "desk", "rect": [5, 5, 1, 1]}]},
             {"id": "office", "points": [{"type": "light", "x": 1, "z": 1}], "doors": [], "windows": []}]}}}
         with self.assertRaises(PlanError):
             _require_traceable_approved_nested_elements(copy.deepcopy(building))
@@ -327,7 +328,8 @@ class Normalise(unittest.TestCase):
         or its footprint, or with a value the 3D cannot draw as stated; a word the
         3D does not know is never a reason (a "machine" with its footprint is a
         neutral block, a "walkway" a pedestrian lane, a "pack" station without its
-        height takes the 3D's)."""
+        height takes the 3D's). A rack longer than its room is cut to it and said, not
+        removed (third release's check, 26 Dec 2026)."""
         objects = [
             {"kind": "steps", "name": "درج"},                                             # no position or size
             {"kind": "tv", "x": 1, "z": 1, "w": 1.3, "d": 0.08, "h": 0.75},               # a wall panel
@@ -346,7 +348,8 @@ class Normalise(unittest.TestCase):
                            {"type": "light", "x": 1, "z": 1}, {"type": "column", "x": 2, "z": 2}, {"type": "exit", "x": 3}],
                 "racks": [{"x": 1, "z": 1, "w": 30, "d": 10, "h": 8},
                           {"x": 1, "z": 1, "w": 9, "d": 7.6, "h": 8.5, "dir": "z", "rows": 6, "aisle": 3.4},
-                          {"x": 1, "z": 1, "w": 50, "d": 10, "h": 8}],
+                          {"x": 1, "z": 1, "w": 50, "d": 10, "h": 8},                         # longer than its room
+                          {"x": 1, "z": 1, "w": 30, "h": 8}],                                 # no footprint
                 "lanes": [{"kind": "conveyor", "x": 0, "z": 12, "w": 1, "d": 20},
                           {"kind": "forklift", "x": 0, "z": 14, "w": 30, "d": 3}, {"kind": "walkway", "x": 0, "z": 0, "w": 2, "d": 2},
                           {"kind": "forklift", "x": 0, "z": 14, "w": 30}],                   # no footprint
@@ -362,9 +365,9 @@ class Normalise(unittest.TestCase):
         D.normalise_building(building)                  # ids, as at import; nothing more to complete
         admitted_by_the_handoff(building)
         self.assertEqual({k: v for k, v in counts["filled"].items() if v},
-                         {"objects": 3, "furniture": 4, "points": 1, "racks": 1, "lanes": 3, "stations": 2, "docks": 2})
+                         {"objects": 3, "furniture": 4, "points": 1, "racks": 3, "lanes": 3, "stations": 2, "docks": 2})
         self.assertEqual({k: v for k, v in counts["removed"].items() if v},
-                         {"objects": 3, "points": 2, "racks": 2, "lanes": 1, "stations": 1, "docks": 1})
+                         {"objects": 3, "points": 2, "racks": 1, "lanes": 1, "stations": 1, "docks": 1})
         tv, rug, sofa = hall["objects"]
         self.assertEqual({k: tv[k] for k in ("y", "count", "dir", "pitch", "height")},
                          {"y": 0, "count": 1, "dir": "x", "pitch": 1.3, "height": 1.35})
@@ -382,35 +385,42 @@ class Normalise(unittest.TestCase):
                          "a known kind takes the 3D library's size for what is missing; a stated size is kept")
         self.assertEqual([(p["type"], p.get("height")) for p in hall["points"]],
                          [("outlet", 0.4), ("switch", 1.0), ("light", None)], "a stated height is kept")
-        [rack] = hall["racks"]
+        rack, crowded, long = hall["racks"]
+        self.assertEqual({k: long[k] for k in ("x", "w", "d")}, {"x": 1, "w": 39, "d": 10}, "from where it starts to the wall")
+        self.assertEqual({k: crowded[k] for k in ("rows", "depth", "aisle")}, {"rows": 2, "depth": 2.4, "aisle": 3.4},
+                         "six rows do not stand in 9 m: four do, back to back, and it is said")
         self.assertEqual({k: rack[k] for k in ("dir", "depth", "bay", "aisle", "levels", "rows")},
-                         {"dir": "x", "depth": 1.1, "bay": 2.7, "aisle": 3.4, "levels": 4, "rows": 2})
+                         {"dir": "x", "depth": 1.1, "bay": 2.7, "aisle": 7.8, "levels": 4, "rows": 2}, "two rows, one at each side of its 10 m")
         conveyor, forklift, walkway = hall["lanes"]
         self.assertEqual((conveyor["dir"], conveyor["h"], forklift["dir"]), ("z", 0.85, "x"), "a lane runs along its length")
-        self.assertEqual((walkway["kind"], walkway["name"]), ("pedestrian", "walkway"), "its kind from its word")
+        self.assertEqual((walkway["kind"], walkway["name"]), ("pedestrian", "ممر مشاة"), "its kind from its word")
         self.assertEqual({k: hall["stations"][0][k] for k in ("count", "dir", "pitch")}, {"count": 1, "dir": "x", "pitch": 2.6})
         self.assertEqual(hall["stations"][1]["h"], 0.9, "the 3D's own height for a pack station")
         self.assertEqual([(d["width"], d["height"], d["count"], d["pitch"]) for d in hall["docks"]],
                          [(3.0, 3.0, 1, 4.0), (4.5, 3.0, 3, 4.5)])
         notes = building["meta"]["assumptions"]
-        self.assertEqual(len(notes), 10, notes)
+        self.assertEqual(len(notes), 12, notes)
+        self.assertIn("رفوف ذُكرت بمقاس لا يسعه مكانها أو المجسّم، فرُسم منها ما يسعه: «hall»: الطول 39 م بدل 50 م. "
+                      "وسّع المساحة أو راجع الرفوف.", notes)
+        self.assertIn("عدد صفوف الرفوف المذكور في «hall» لا يسعه عرضها المرسوم", " ".join(notes))
         self.assertIn("لم يحدّد المصمم ارتفاع عنصر واحد من العناصر التي لا يعرف المجسّم نوعها، فرُسمت كتلًا محايدة بمساحتها المرسومة "
                       "وبارتفاع افتراضي لفئتها: المعدات والمضخات 1.2 م (1).", notes)
         self.assertEqual(notes[-1], "لم يحدّد المصمم موضع بعض العناصر أو أبعادها، أو لم تكن قيمها صالحة للمجسّم، "
                                     "فأُزيلت من هذه النسخة: عناصر الفراغات 3، نقاط الكهرباء والإنارة 2، "
-                                    "الرفوف 2، الممرات 1، محطات العمل 1.")
+                                    "الرفوف 1، الممرات 1، محطات العمل 1.")
         # Review 2026-12-01 #3: a loading door is never one count in that list. It is named
         # first, and the plan records it so the review blocks until the door is drawn.
         self.assertEqual(notes[0], "تنبيه: أبواب التحميل رصيف في التصميم المسلَّم بلا جدار يمكن تحديده (لا ضلع ولا "
-                                   "بُعد على الجدار)، فلم تُرسم في هذه النسخة. لا يُعتمد المستودع قبل إضافة أبواب التحميل 1.")
+                                   "بُعد على الجدار)، فلم تُرسم في هذه النسخة. أضف أبواب التحميل الناقصة (1) قبل الاعتماد.")
         self.assertEqual(building["meta"][D.DOCKS_IMPORT_KEY],
                          {"delivered_doors": 5, "unplaced": [{"room_ref": ["level_0", "hall"], "doors": 1, "label": "رصيف"}]})
         self.assertEqual(D.fill_3d_defaults(copy.deepcopy(building))["removed"], dict.fromkeys(D.COMPLETED_COLLECTIONS, 0))
-        # Outside a warehouse the handoff does not check racks, lanes, stations or docks: they are left as drawn.
+        # One rule for every building type (audit 2026-12-25): a rack with no place or size is
+        # removed and said, in a home as in a warehouse, never drawn wall to wall.
         home = {"meta": {"type": "residential"}, "floors": {"g": {"rooms": [{"id": "r", "racks": [{"x": 0}]}]}}}
         D.fill_3d_defaults(home)
-        self.assertEqual(home["floors"]["g"]["rooms"][0]["racks"], [{"x": 0}])
-        self.assertNotIn("assumptions", home["meta"])
+        self.assertEqual(home["floors"]["g"]["rooms"][0]["racks"], [])
+        self.assertIn("الرفوف 1", home["meta"]["assumptions"][0])
 
     def test_docks_written_by_position_keep_their_doors_and_the_review_blocks_a_lost_one(self):
         """Review 2026-12-01 #3 («بيتي», 6e7b8b48): the brief stated R01/R02 and S01/S02 with 3 m
@@ -520,6 +530,20 @@ class Normalise(unittest.TestCase):
         self.assertIn(D.FURNITURE_MAT, C.MAT)
         self.assertEqual((W.DOCK_DOOR_W, W.DOCK_DOOR_H, W.DOCK_PITCH), (3.0, 3.0, 4.0), "the dock note's numbers")
         self.assertTrue(D.RUG_KINDS <= HANDOFF.PANEL_OBJECT_KINDS)
+
+    def test_a_missing_size_is_taken_from_the_noun_of_the_name_only(self):
+        # A truck's dock without a height was 4 m high and a visitor's chair a man's size: any known
+        # word inside the name gave its size (review 25 Dec 2026).
+        def filled(kind, **size):
+            room = {"id": "r", "role": "office", "rect": [0, 0, 20, 20], "objects": [{"id": "o", "kind": kind, "x": 9, "z": 9, **size}]}
+            D.fill_3d_defaults({"meta": {"type": "office"}, "levels": [{"index": 0, "template": "g"}], "floors": {"g": {"rooms": [room]}}})
+            return [tuple(o[k] for k in "wdh") for o in room["objects"]]
+        self.assertEqual(filled("visitor_chair"), [(0.48, 0.50, 0.90)])
+        self.assertEqual(filled("child_bed"), [(1.90, 2.10, 0.55)])
+        self.assertEqual(filled("كرسي زائر"), [(0.48, 0.50, 0.90)])
+        self.assertEqual(filled("truck_dock", w=3, d=2), [(3, 2, D.NEUTRAL_OTHER)])
+        self.assertEqual(filled("worker_locker", w=0.9, d=0.5), [(0.9, 0.5, 1.8)], "its category's height")
+        self.assertEqual(filled("hand_truck"), [], "no size, no kind: removed and told, never a road truck")
 
     def test_every_designer_like_fixture_passes_the_handoff_and_builds_after_import(self):
         """Every building in tests/ in the designer's schema (levels with index and
@@ -687,6 +711,8 @@ class TheClientsStatedPlotAndFloors(unittest.TestCase):
                           rows["stated-level_count"]["source_id"]), (3, "requested", "review:owner"))
         self.assertIn("قرار المالك في المراجعة (بدل 5): عدد الأدوار: 3", ws.get(head).brief)
         self.assertEqual(ws.get(head).model_hash, ws.get(ws.history()[0]["revision_id"]).model_hash, "the design is unchanged")
+        # and every reader is told so: the designer's files are this version's own, not from «before his edits»
+        self.assertEqual({r["plan_version"] for r in S.view(store, PROJECT, ACTOR)["history"]}, {1})
         self.assertTrue(ws.review(head)["can_approve"], ws.review(head)["issues"])
         self.assertIn("غيّر المالك عدد الأدوار المطلوب من 5 إلى 3", ws.history()[1]["note"])
         with self.assertRaises(PlanError) as met:
@@ -948,6 +974,18 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((status, body["rows"]), (200, []), "nothing read: no row, not «لا يوجد ما يُقارن بالتصميم»")
         status, body = await call(self.middleware, {"action": "design_rows", "brief": "", "source_id": "src_1"})
         self.assertEqual((status, body["rows"]), (200, []), "a drawing without a description")
+        # The boxes of the land that say otherwise than the words (acs_plot_rules.field_conflicts):
+        # both ways in ask here, before anything is started.
+        said = "فيلا دورين على أرض 20 × 30 م على شارع شمالي، والمدخل من الشمال. نسبة البناء 50%."
+        typed = {"streets": ["W", "N"], "setbacks_m": {}, "max_coverage": 0.7, "parking": {"placement": "front_setback"}}
+        status, body = await call(self.middleware, {"action": "design_rows", "brief": said, "as_written": True, "plot": typed, "front": "W"})
+        self.assertEqual((status, body["clashes"]), (200, [
+            {"box": "front", "label": "جهة المدخل", "said": "الشمال", "typed": "الغرب"},
+            {"box": "coverage", "label": "نسبة البناء", "said": "50%", "typed": "70%"}]))
+        status, body = await call(self.middleware, {"action": "design_rows", "brief": said, "as_written": True, "plot": dict(typed, max_coverage=0.5), "front": "N"})
+        self.assertNotIn("clashes", body)
+        status, body = await call(self.middleware, {"action": "design_rows", "brief": said, "as_written": True, "plot": {"streets": ["X"]}})
+        self.assertNotEqual(status, 200, "a land block no request may carry")
         for bad, code in (({"brief": ""}, "DESCRIPTION_REQUIRED"),
                           ({"brief": brief, "job_id": JOB}, "INVALID_PLAN_COMMAND"),
                           ({"brief": STATED_BRIEF, "requirements": [dict(stated_rows()[2], evidence="عدد الأدوار: 7")]},

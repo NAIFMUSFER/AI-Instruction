@@ -158,7 +158,9 @@ const firstParty = edges.filter(e => e[0] !== ENTRY);
 // 2026-12-23 (deliberate): the staging's woven and wooden surfaces and its fixed finishing
 // (render/surface-patterns.mjs, render/interior-fitout.mjs) load before it on both routes, and
 // the soft light of a resting view (render/realism.mjs) is the approved viewer's own.
-const SHARED_STAGING=['render/surface-patterns.mjs','render/interior-fitout.mjs','render/staging-plan.mjs','render/furniture-models.mjs','render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs','ui/finish-palette.mjs','render/realism.mjs'];
+// 2026-12-25 (deliberate): the list of a plan's pieces and how a word reads as one of them, which
+// the staging reads (generated/object-library.mjs, core/object-kinds.mjs; plain data).
+const SHARED_STAGING=['generated/object-library.mjs','core/object-kinds.mjs','render/surface-patterns.mjs','render/interior-fitout.mjs','render/staging-plan.mjs','render/furniture-models.mjs','render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs','ui/finish-palette.mjs','render/realism.mjs'];
 const viewerDeclared=new Set(APP.viewerOrder());
 chk('the local and 3D viewer routes share the staging, the street band, the tap and walk rules, the finish palette and the soft light, and nothing else',
     JSON.stringify(local.filter(f=>viewerDeclared.has(f)))===JSON.stringify(SHARED_STAGING),
@@ -184,7 +186,7 @@ const viewerImports=[...mods['ui/connected-workspace.mjs'].matchAll(/import\('(\
 // thirteen since 2026-12-17: the approved file's reading (core/approved-gltf.mjs), shared with the
 // visitor studio, before the viewer that imports it.
 chk('3D viewer route declaration matches the workspace import() calls in order',
-    viewer.length===16&&viewer.indexOf('ui/finish-palette.mjs')<viewer.indexOf('ui/model-tools.mjs')&&viewer.indexOf('core/approved-gltf.mjs')>=0&&viewer.indexOf('core/approved-gltf.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&viewer.indexOf('ui/model-tools.mjs')>=0&&viewer.indexOf('ui/model-tools.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&viewer.indexOf('render/furniture-models.mjs')>=0&&viewer.indexOf('render/furniture-models.mjs')<viewer.indexOf('render/staging.mjs')&&viewer.indexOf('render/north-marker.mjs')>=0&&viewer.indexOf('render/north-marker.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&['render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs','ui/finish-palette.mjs'].every(f=>viewer.indexOf(f)>=0&&viewer.indexOf(f)<viewer.indexOf('ui/approved-viewer.mjs'))&&JSON.stringify(viewerImports)===JSON.stringify(viewer),JSON.stringify(viewerImports));
+    viewer.length===18&&viewer.indexOf('generated/object-library.mjs')>=0&&viewer.indexOf('generated/object-library.mjs')<viewer.indexOf('core/object-kinds.mjs')&&viewer.indexOf('core/object-kinds.mjs')<viewer.indexOf('render/staging-plan.mjs')&&viewer.indexOf('ui/finish-palette.mjs')<viewer.indexOf('ui/model-tools.mjs')&&viewer.indexOf('core/approved-gltf.mjs')>=0&&viewer.indexOf('core/approved-gltf.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&viewer.indexOf('ui/model-tools.mjs')>=0&&viewer.indexOf('ui/model-tools.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&viewer.indexOf('render/furniture-models.mjs')>=0&&viewer.indexOf('render/furniture-models.mjs')<viewer.indexOf('render/staging.mjs')&&viewer.indexOf('render/north-marker.mjs')>=0&&viewer.indexOf('render/north-marker.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&['render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs','ui/finish-palette.mjs'].every(f=>viewer.indexOf(f)>=0&&viewer.indexOf(f)<viewer.indexOf('ui/approved-viewer.mjs'))&&JSON.stringify(viewerImports)===JSON.stringify(viewer),JSON.stringify(viewerImports));
 const viewerLeaks=edges.filter(([a,b])=>VIEWER.has(b)&&(EAGER.has(a)||a===ENTRY));
 chk('no account module, main.js included, statically imports the 3D viewer route',viewerLeaks.length===0,JSON.stringify(viewerLeaks));
 const threeImporters=Object.keys(astOf).filter(f=>astOf[f].program.body.some(st=>
@@ -265,6 +267,34 @@ chk('the graph is not empty — this suite would otherwise be vacuous',
 chk('every import target resolves to a real module under public/app',
     edges.every(e => !!mods[e[1]]),
     JSON.stringify(edges.filter(e => !mods[e[1]])));
+// A name taken from a module that no longer gives it stops the whole route in the browser, with
+// nothing said on the page (25 December: the 3D studio stayed shut on a moved name).
+{
+  const given={};
+  const bound=n=>!n?[]:n.type==='Identifier'?[n.name]:n.type==='ObjectPattern'?n.properties.flatMap(p=>bound(p.value||p.argument))
+    :n.type==='ArrayPattern'?n.elements.flatMap(bound):n.type==='AssignmentPattern'?bound(n.left):[];
+  for(const [f,ast] of Object.entries(astOf)){
+    const names=given[f]=new Set();
+    for(const st of ast.program.body){
+      if(st.type==='ExportDefaultDeclaration')names.add('default');
+      if(st.type==='ExportAllDeclaration')names.add('*');
+      if(st.type!=='ExportNamedDeclaration')continue;
+      st.specifiers.forEach(x=>names.add(x.exported.name||x.exported.value));
+      const d=st.declaration;if(d)(d.declarations?d.declarations.flatMap(x=>bound(x.id)):[d.id.name]).forEach(x=>names.add(x));
+    }
+  }
+  const missing=[];let taken=0;
+  for(const [f,ast] of Object.entries(astOf))for(const st of ast.program.body){
+    if(!st.source||st.source.value[0]!=='.'||!/^(Import|ExportNamed)Declaration$/.test(st.type))continue;
+    const from=path.posix.normalize(path.posix.join(path.posix.dirname(f),st.source.value));
+    for(const x of st.specifiers){
+      const name=x.type==='ImportDefaultSpecifier'?'default':x.type==='ImportSpecifier'?(x.imported.name||x.imported.value):x.type==='ExportSpecifier'?x.local.name:null;
+      if(!name)continue;taken++;
+      if(!given[from]?.has(name)&&!given[from]?.has('*'))missing.push(f+' takes '+name+' from '+from);
+    }
+  }
+  chk('every name a module takes is given by the module it takes it from',taken>300&&!missing.length,JSON.stringify(missing));
+}
 chk('the only bare specifiers are the three renderer entries declared in the '
     + 'import map',
     Array.from(external).every(s => s === EXTERNAL_PREFIX
@@ -579,6 +609,16 @@ console.log('\n== §6 — EVERY DECLARED LAZY MODULE IS FETCHED BY EXACTLY ONE '
         .every(([, t]) => t && LAZY.has(t)),
       JSON.stringify(dynamic.filter(([f, t]) => f === LAZY_ENTRY
         && !(t && LAZY.has(t))).map(e => String(e[1]))));
+}
+
+/* One owner of the visitor's confirmation card (audit 2026-12-25): the 3D page and the simplified
+   studio each held a copy, and a note added to one was missing from the other. */
+{
+  const holders = Object.keys(mods).filter(f => /id="guestConfirm"|guestConfirmRows/.test(String(mods[f].code || mods[f].source || mods[f])));
+  chk('the confirmation card is written in one module, used by both visitor pages',
+      holders.join() === 'ui/guest-confirm-card.mjs'
+      && ['ui/guest-workspace.js', 'ui/guest-software-studio.mjs'].every(f => /installConfirmCard\(/.test(String(mods[f].code || mods[f].source || mods[f]))),
+      holders.join());
 }
 
 console.log('\n──────────────────────────────────────────────');

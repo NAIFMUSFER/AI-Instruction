@@ -603,6 +603,16 @@ def closed_types_refused(brief, chosen=None):
         raise PlanError("TYPE_CHOICE_NEEDED", question + " اختر نوع المبنى فوق الوصف ثم أعد الطلب.")
 
 
+def land_clashes(command):
+    """The land's boxes of step 1 (``plot``, ``front``: a quick generation's own block and the
+    entrance street he chose) that say otherwise than the description: acs_plot_rules.field_conflicts,
+    read before a start by both ways in. No job and no provider request."""
+    if command.get("plot") is None:
+        return []
+    import acs_plot_rules as PR
+    return PR.field_conflicts(command.get("brief"), PR.validate_input(command["plot"]), command.get("front"))
+
+
 def held_rows(command, doubts=None):
     """What the review will hold a design of this brief to, for the owner's
     confirmation before he starts it: [{"label", "shown"}], the rows admit()
@@ -616,7 +626,7 @@ def held_rows(command, doubts=None):
     the owner chooses (written_doubts)."""
     import acs_brief_check as BC
     from acs_workspace_service import checked_command, DESIGNED_METRICS
-    out = checked_command(command, {"brief", "requirements", "source_id", "quick", "as_written"})
+    out = checked_command(command, {"brief", "requirements", "source_id", "quick", "as_written", "plot", "front"})
     if written_doubts(out, listing=True) is None:
         doubts = None
     elif doubts is None:
@@ -1000,7 +1010,7 @@ def _ended_unconfirmed(session):
 
 
 def begin(project_id, job_id, brief, client=None, actor_id=None, plan=None, draw_kit=False,
-          references=None, doubts=None):
+          references=None, doubts=None, chosen=None):
     """Open the session for one design; returns the job checkpoint.
 
     Every design draws with the drawing kit (acs_agent_designer.DRAW_KIT_DEFAULT,
@@ -1013,7 +1023,8 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, plan=None, draw
 
     ``references`` is the library's block of reference designs (acs_design_library,
     ACS_DESIGN_REFERENCES); it is passed on only when there is one. ``doubts``: the owner
-    starts on his description as written, with these doubts of ACS's reader (written_doubts)."""
+    starts on his description as written, with these doubts of ACS's reader (written_doubts).
+    ``chosen``: the building type he picked on the page (building_type), told to the designer."""
     began = datetime.now(timezone.utc)
     since = (began - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%S")     # the day's cap
     try:
@@ -1034,7 +1045,8 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, plan=None, draw
                           capped=False, exclude_actors=listed, plan=plan,
                           draw_kit=True if draw_kit is True and unlimited(actor_id) else None,
                           **({"references": references} if references else {}),
-                          **({"doubts": doubts} if doubts is not None else {}))
+                          **({"doubts": doubts} if doubts is not None else {}),
+                          **({"chosen": chosen} if chosen else {}))
     except D.StartUnconfirmed as exc:
         return _unconfirmed_start(job_id, client, began, exc)
     except D.DesignerError as exc:
@@ -1629,13 +1641,16 @@ def _stair_doors(building, admitted, ws):
     return record("stair_door", building, fixed)     # FB-35: each move is a row of the record
 
 
-def _life_safety_notes(building):
+def _life_safety_notes(building, brief=""):
     """ACS checks every imported design itself (audit ENG-01): a design the agent
-    graded can still lack an exit. Each defect becomes a plain note at the head
-    of the design's assumptions, which the owner reads in the review and report."""
+    graded can still lack an exit. Each exit the review stops it for (acs_type_review.
+    ways_out) becomes a plain note at the head of the design's assumptions, which the
+    owner reads in the review and report. A stair room too small is not written here: the
+    free repairs that follow widen it and say so, and the review holds one they cannot."""
     try:
-        import acs_life_safety as SAFETY
-        notes = SAFETY.summary_ar(SAFETY.check(building))
+        import acs_type_review as TR
+        notes = ["تنبيه سلامة: " + f["message"] for f in TR.ways_out(building, brief)[0]
+                 if f["code"] != "STAIR_ROOM_SHORT"]
     except Exception:
         return
     meta = building.get("meta") if isinstance(building.get("meta"), dict) else None
@@ -2031,7 +2046,7 @@ def advance(store, project_id, actor_id, row, client=None, now=None, reread=None
                 notes = meta.get("assumptions") if isinstance(meta.get("assumptions"), list) else []
                 meta["assumptions"] = [UNCONFIRMED[why]] + notes
                 meta[GRADER_KEY] = grader_verdict(why, status.get("outcomes"))   # read at approval (#2)
-        _life_safety_notes(building)
+        _life_safety_notes(building, (row.get("resume_command") or {}).get("brief") or "")
         try:
             revision_id = admit(store, project_id, actor_id, row, building)
         except PlanError as exc:
@@ -3101,14 +3116,14 @@ def _imported(store, project_id, actor_id, ws, row, *, expected=None, confirmed=
         notes = meta.get("assumptions") if isinstance(meta.get("assumptions"), list) else []
         meta["assumptions"] = [UNCONFIRMED[why]] + notes
         meta[GRADER_KEY] = stamped(saved) or grader_verdict(why)
-    _life_safety_notes(building)
+    original = row.get("resume_command") if isinstance(row.get("resume_command"), dict) else {}
+    brief = original.get("brief") or ""
+    _life_safety_notes(building, brief)
     if later and meta is not None:
         meta["assumptions"] = [LATER_EDITS_LEAD + "، ".join(e["label"] for e in later)
                                + ". أعد ما تريده منها بالتعديل بالكتابة؛ النسخ السابقة باقية في سجل النسخ."] \
             + (meta.get("assumptions") or [])
-    original = row.get("resume_command") if isinstance(row.get("resume_command"), dict) else {}
     stated = original.get("requirements") if isinstance(original.get("requirements"), list) else []
-    brief = original.get("brief") or ""
     admitted = {"brief": brief, "requirements": D.requirements_for(building, stated, brief), "expected_head": expected}
     # A design of a type closed during the trial (FB-01) is not imported again.
     import acs_type_scopes as TS

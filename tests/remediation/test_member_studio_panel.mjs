@@ -11,13 +11,18 @@ assert.deepEqual(SECTIONS,[['review','المراجعة'],['versions','النسخ
 
 // The workspace's own parts move in: its review notes, its approval box (confirmation and button),
 // its written edit (with its cost confirmation), its downloads; the versions and the photo are the panel's.
-assert.deepEqual(Object.keys(ADOPT),['status','review','approve','edit','files']);
+assert.deepEqual(Object.keys(ADOPT),['status','review','approve','edit','files','photo']);
 const ids=Object.values(ADOPT).flat().map(([key])=>key);
 for(const id of ['cwStatus','cwIssues','cwApproveTitle','cwChatForm','cwJobProgress','cwLastFailure','cwChoice','cwGeneratedVersions','cwExportLevelPick','.cw-downloads','cwReceiptDownload'])
   assert.ok(ids.includes(id),id+' moves into the panel');
 assert.equal(new Set(ids).size,ids.length,'each part moves once');
-// The approval moves as its whole card: the note that says what blocks it, the box and the button.
-assert.deepEqual(ADOPT.approve,[['cwApproveTitle','section']]);
+// The approval moves as its whole card: the note that says what blocks it, the box and the button,
+// under what the design warns of before its approval (audit 25 Dec 2026, page_ui4#0).
+assert.deepEqual(ADOPT.approve,[['cwDesignHeed'],['cwApproveTitle','section']]);
+// The designer's files card, and the button a refused model names, come in with them.
+assert.ok(ADOPT.files.some(([key])=>key==='cwDesignFiles'),'the files card');
+assert.ok(ADOPT.status.some(([key])=>key==='cwCompleteOpenings'),'«إكمال قيم المجسّم», beside the line that names it');
+assert.ok(ADOPT.photo.some(([key])=>key==='cwRenders'),'«صور تخيلية», which the photo names');
 // The written edit moves as its card, with the new-draft box an approved version asks for.
 assert.deepEqual(ADOPT.edit.slice(0,2),[['cwEditApprovalNotice'],['cwChatForm','section']]);
 
@@ -136,19 +141,22 @@ console.log('PASS member studio panel words and versions');
     const view={state,packet,revisionEpoch:1,projectId:'p'};
     window.ACS.guestView=(...a)=>seen.views.push(a);
     Object.assign(memberStudio,{ready:async()=>ready,reopen:()=>false,inspect:()=>({open}),closeHere:()=>{},designer:o=>{seen.shown.push(o);return !!o.building;}});
-    const {showDraft}=studioDrafts({read:()=>view,step:n=>seen.steps.push(n),status:t=>seen.said.push(t),
+    const {showDraft}=studioDrafts({fileReason:(e,text)=>/[\u0600-\u06FF]/.test(e.message)?e.message:text,read:()=>view,step:n=>seen.steps.push(n),status:t=>seen.said.push(t),
       api:async body=>{seen.asked.push(body);change(view);if(answer instanceof Error)throw answer;return answer;}});
     await showDraft(id,automatic);return seen;
   };
   const building={levels:[],floors:{}},good={revision_id:'v2',building,changed_level:1};
   let seen=await run({answer:good});
   assert.deepEqual(seen.asked,[{action:'draft_model',revision_id:'v2'}]);
+  assert.equal(seen.shown[0].file,good,"with the server's own drawing of it, when it came");
   assert.equal(seen.shown[0].building,building);assert.equal(seen.shown[0].own,true);assert.equal(seen.shown[0].draft,true);assert.equal(seen.shown[0].ready,false);
   assert.deepEqual([seen.steps,seen.views],[[],[['cutaway','F1']]],'an edit inside one storey opens on it');
   assert.deepEqual((await run({answer:{...good,changed_level:null}})).views,[]);
   for(const bad of [{answer:{...good,revision_id:'v1'}},{answer:{revision_id:'v2'}},{answer:new Error('no')},{ready:false}]){
     seen=await run(bad);assert.deepEqual([seen.steps,seen.said.length],[[3],1],'its review, and why: '+JSON.stringify(bad));
   }
+  assert.deepEqual((await run({answer:new Error('no')})).said,['تعذّر عرض مجسّم المسودة. المسودة محفوظة، وفتحنا مخططها للمراجعة.']);
+  assert.deepEqual((await run({answer:new Error('أكمل قيم الأبواب أولًا.')})).said,['أكمل قيم الأبواب أولًا. المسودة محفوظة، وفتحنا مخططها للمراجعة.'],'the reason of the back end comes first');
   // moved on meanwhile, the studio closed under an edit sent from it, another version, an approved one
   for(const none of [{answer:good,change:v=>v.revisionEpoch++},{answer:good,automatic:true,open:false},{answer:good,id:'v1'},
     {answer:good,state:{...data,history:[{...data.history[0],state:'APPROVED'}]}}]){

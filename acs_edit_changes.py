@@ -11,6 +11,8 @@ The reply now has the plan's own nesting and holds only what changes:
      "copies": [{"from": "level_1", "to": "level_2", "levels": ["L2"]}],
      "removed": [{"floor": "level_0", "room": "kitchen", "in": "doors", "id": "d2"}]}
 
+A floor no level uses is removed whole: {"floor": "level_9"}.
+
 What it does not mention stays as it is, to the byte. Nothing is removed for not being
 mentioned: a removal is written in ``removed``, or as a null key. A reply that names
 something the plan does not hold, or two things at once, is refused whole, never guessed.
@@ -21,6 +23,7 @@ edit (identities, validation, locks, admission).
 from __future__ import annotations
 
 import copy
+import math
 
 NEW_OPENING_NEEDS = ("edge", "width")
 OPENINGS = ("doors", "windows")
@@ -298,6 +301,97 @@ def _levels(plan, levels):
     plan["levels"] = out
 
 
+def _measured(value):
+    return value if type(value) in (int, float) and math.isfinite(value) else None
+
+
+def _standing(levels, first, base, rise):
+    """The storeys as the reply gives them already follow one another, by number and by height."""
+    if [lv.get("index") for lv in levels] != [first + i - base for i in range(len(levels))]:
+        return False
+    heights = [_measured(lv.get("elevation")) for lv in levels]
+    return rise is None or None not in heights and all(
+        0 < over - z < rise(lv) + 2 for lv, z, over in zip(levels, heights, heights[1:]))
+
+
+def restack(before: dict, plan: dict) -> dict:
+    """``plan`` with its storeys counted again when an edit added or removed one, or gave two the
+    same number: the ground storey keeps its number and its level, what is under the ground stays
+    under it (-1, -2, …), each storey stands on the one below it, and a roof stays on top. A name
+    that only counts its storey counts it anew, unless the reply gave it a name. One place for every
+    written edit, whichever way the reply was written. ``plan`` itself when the storeys are the
+    ones the saved plan had, or already stand one on another under their own numbers."""
+    saved = [lv for lv in before.get("levels") or [] if isinstance(lv, dict)]
+    levels = plan.get("levels")
+    if (not isinstance(levels, list) or levels == before.get("levels") or not all(isinstance(lv, dict) for lv in levels)
+            or not saved or any(type(lv.get("index")) is not int for lv in saved)):
+        return plan
+    storey = _measured(plan.get("floor_height")) or 3.2
+    roofs = [lv for lv in levels if lv.get("kind") == "roof"]
+    kept = [(at, lv) for lv in levels if lv.get("kind") != "roof" for at in [_level_at(saved, lv)] if at is not None]
+    if len({at for at, _ in kept}) != len(kept):
+        return plan                            # two storeys of the reply are one of the plan: not a list to count
+    added = [lv for lv in levels if lv.get("kind") != "roof" and not any(lv is k for _, k in kept)]
+    if not added and len(kept) == sum(lv.get("kind") != "roof" for lv in saved) \
+            and [lv.get("index") for _, lv in kept] == [saved[at]["index"] for at, _ in kept]:
+        return plan
+    told = any(_measured(lv.get("elevation")) is not None for lv in saved)
+    was = {id(lv): saved[at] for at, lv in kept}
+
+    def rise(lv):                              # floor to floor, as the saved plan had it
+        own = was.get(id(lv), lv)
+        here = _measured(own.get("elevation"))
+        over = [z for z in (_measured(other.get("elevation")) for other in saved) if z is not None and here is not None and z > here]
+        return min(over) - here if own is not lv and over else _measured(lv.get("height")) or storey
+
+    from acs_storey_names import recount, under_street
+
+    def counted(numbered):                     # «الدور الثاني» is «الدور الأول» once the first floor is gone
+        text = lambda lv: lv["name"] if isinstance(lv.get("name"), str) else ""
+        here = {at for at, _ in kept}
+        rows = [(text(lv), was[id(lv)]["index"] if text(lv) and lv["name"] == was.get(id(lv), {}).get("name") else None, n)
+                for lv, n in numbered] + [(text(lv), lv["index"], None) for at, lv in enumerate(saved) if at not in here and lv.get("kind") != "roof"]
+        return [dict(lv, name=name) if name != text(lv) else lv for (lv, _), name in zip(numbered, recount(rows))]
+
+    low = {id(rows[at]) for rows in (levels, saved) for at in under_street(rows)}
+    under = lambda lv: id(lv) in low
+
+    order = [lv for _, lv in sorted(kept, key=lambda pair: saved[pair[0]]["index"])]
+    if len({lv.get("index") for lv in order}) == len(order) and all(type(lv.get("index")) is int for lv in order):
+        order.sort(key=lambda lv: lv["index"])  # the reply may have counted them itself
+    for lv in added:                           # by its height while every storey says one, else by its number
+        high = all(_measured(other.get("elevation")) is not None for other in order)
+        z, n = _measured(lv.get("elevation")) if high else None, lv.get("index")
+        at = next((i for i, other in enumerate(order) if (
+            other["elevation"] > z - 0.01 if z is not None else
+            type(n) is int and type(other.get("index")) is int and other["index"] >= n)), len(order))
+        order.insert(at, lv)
+    order.sort(key=lambda lv: not under(lv))
+    base = next((i for i, lv in enumerate(order) if not under(lv)), len(order))
+    first = min((lv["index"] for lv in saved if lv.get("kind") != "roof" and not under(lv)), default=0)
+    if _standing(order + roofs, first, base, rise if told else None):
+        named = counted([(lv, lv["index"]) for lv in levels])
+        return plan if named == levels else dict(plan, levels=named)
+    ground = [_measured(lv.get("elevation")) for lv in saved if lv["index"] == first]
+    z = ground[0] if ground and ground[0] is not None else first * storey
+    height = {}
+    for i in range(base, len(order)):
+        height[i], z = z, z + rise(order[i])
+    top, z = z, height.get(base, 0.0)
+    for i in range(base - 1, -1, -1):
+        z -= rise(order[i])
+        height[i] = z
+    out = []
+    for i, lv in enumerate(counted([(lv, first + i - base) for i, lv in enumerate(order)]) + roofs):
+        lv = dict(lv, index=first + min(i, len(order)) - base)
+        if told:
+            lv["elevation"] = round(height.get(i, top), 3)
+        elif _measured(lv.get("elevation")) is not None and abs(lv["elevation"] - lv["index"] * storey) > storey / 2:
+            del lv["elevation"]                # the storeys are counted by their number here
+        out.append(lv)
+    return dict(plan, levels=out)
+
+
 def _lists(holder, ident, within):
     """Every list under ``holder`` with the element ``ident``: (list, position)."""
     found = []
@@ -323,8 +417,13 @@ def _drop(holder, item, what):
 
 
 def _remove(plan, removed):
+    spare = []                                 # floors to drop: the plan of no level, whole or room by room
     for item in removed:
-        if item.get("floor") is not None:
+        if item.get("floor") is not None and not any(k in item for k in ("room", "id", "in")):
+            if not isinstance(item["floor"], str) or item["floor"] not in plan["floors"]:
+                raise ChangesError("floor %s to remove is not in the plan" % item["floor"])
+            spare.append(item["floor"])
+        elif item.get("floor") is not None:
             template = _template(plan, item["floor"])
             rooms = list(plan["floors"].get(template, {}).get("rooms") or []) if template else []
             at = _find(rooms, item.get("room"), "room") if item.get("room") else None
@@ -338,6 +437,8 @@ def _remove(plan, removed):
                 rooms[at] = copy.deepcopy(rooms[at])
                 _drop(rooms[at], item, "element")
             plan["floors"][template] = dict(plan["floors"][template], rooms=rooms)
+            if not rooms and template not in _used(plan):
+                spare.append(template)
         elif item.get("site") is not None:
             site = copy.deepcopy(plan.get("site") or {})
             _drop(site, {"id": item.get("id"), "in": item["site"] if isinstance(item["site"], str) else None}, "site element")
@@ -350,6 +451,12 @@ def _remove(plan, removed):
             plan["levels"].pop(at[0])
         else:
             raise ChangesError("a removal names nothing")
+    if removed and not plan["levels"]:
+        raise ChangesError("no storey is left")
+    for template in spare:
+        if template in _used(plan):            # a storey is removed by its level, never through its floor
+            raise ChangesError("floor %s to remove is the floor of a level" % template)
+        plan["floors"].pop(template, None)
 
 
 def _meta(plan, meta):
@@ -398,7 +505,9 @@ def apply(building: dict, reply: dict) -> dict:
         else:
             raise ChangesError("%s is not a part of a plan" % key)
     if edit.get("floors") is not None:
-        _rooms(plan, edit["floors"])
+        gone = [k for k, v in edit["floors"].items() if v is None] if isinstance(edit["floors"], dict) else []
+        _rooms(plan, {k: v for k, v in edit["floors"].items() if k not in gone} if gone else edit["floors"])
+        removed = removed + [{"floor": k} for k in gone]        # a null key is a removal here too
     _remove(plan, removed)
     for template in used - _used(plan):
         plan["floors"].pop(template, None)  # the last level on it is on another floor now

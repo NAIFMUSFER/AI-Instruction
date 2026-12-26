@@ -68,13 +68,19 @@ class Transport(unittest.TestCase):
                          "first dock centre from the room edge's start"):
                 self.assertIn(rule, words)
 
-    def test_both_designers_distinguish_exit_rooms_from_door_counts(self):
+    def test_both_designers_are_told_two_far_doors_of_one_hall_are_two_exits(self):
+        """26 Dec 2026: the instructions said each space counts once, the review and its block two."""
+        import acs_typology_common as C
+        far, near = ([(0, (0.0, 0.0)), (0, (x, 0.0))] for x in (9.0, 3.0))
+        self.assertEqual((C.separate_exits(far, 8), C.separate_exits(near, 8)), (2, 1))
         prompts = [OD.request("فندق بوتيك على أرض ٢٦ × ٣٤")["instructions"]]
         prompts.extend(OD.D.system_prompt(kit) for kit in (True, False))
         for prompt in prompts:
             words = " ".join(prompt.split())
-            self.assertIn("counts each ground-floor space once, even with several exterior doors", words)
-            self.assertIn("independent exits through distinct connected spaces in new designs", words)
+            self.assertNotIn("counts each ground-floor space once", words)
+            self.assertIn("Two exterior doors of one hall are two exits when they stand at least a third of the storey's "
+                          "diagonal apart", words)
+            self.assertIn("a building of flats, alone or above shops, of four storeys or more (the street storey counted)", words)
             self.assertIn("Preserve uploaded plans and flag unresolved routes", words)
 
     def test_production_default_and_rollback(self):
@@ -111,10 +117,10 @@ class Transport(unittest.TestCase):
         for rule in ("5.5 m perpendicular", "unit_id", "clear landings", "shoe storage", "counted equipment",
                      "toilet_staff", "docks list"):
             self.assertIn(rule, instructions)
-        # 57, not 53: the villa sizes and layout habits, then heights and setbacks, made the
-        # instructions about 1.5 cents longer.
-        limited = OD.request(brief, max_cents=57)
-        self.assertLessEqual((len(OA.encode(limited)) + 2048)*8 + limited["max_output_tokens"]*40, 570000)
+        # 58, not 53: the villa sizes and layout habits, then heights and setbacks, then the land,
+        # cars and stair room the review measures, made the instructions about 2 cents longer.
+        limited = OD.request(brief, max_cents=58)
+        self.assertLessEqual((len(OA.encode(limited)) + 2048)*8 + limited["max_output_tokens"]*40, 580000)
         self.assertLess(limited["max_output_tokens"], OD.request(brief)["max_output_tokens"])
         with self.assertRaises(OD.PlanError):
             OD.request(brief, max_cents=2)
@@ -305,6 +311,35 @@ class Drawings(unittest.TestCase):
         self.assertIn("اكتمال الرسم", FACTS.checks_markdown(summary))
         print("PASS: the plans, the DXF and the model are kept, and the door left out is named")
 
+    def test_the_checks_file_says_of_the_exits_what_the_review_says(self):
+        # Audit of 25 Dec 2026: goods stored above a store stood in the file as a crowd without a
+        # second stair, a blocking line the review of the same plan did not have.
+        import tempfile
+        import acs_type_review as TR
+        import facts_buildings
+        model = facts_buildings.warehouse()
+        ground = model["levels"][0]
+        rooms = model["floors"][ground["template"]]["rooms"]
+        hall = max(rooms, key=lambda r: r["rect"][2] * r["rect"][3])
+        x, z, w, d = hall["rect"]
+        z, d = z - 2, d + 2
+        core = {"id": "core", "name": "الدرج", "role": "stairs", "core_id": "c1", "rect": [x + w, z, 3, 6.5], "walls": list("NSEW"),
+                "doors": [], "windows": []}
+        model["floors"]["upper"] = {"rooms": [
+            {"id": "goods", "name": "مخزن علوي", "role": "storage", "rect": [x, z, w, d], "walls": list("NSEW"), "windows": [],
+             "doors": [{"id": "g1", "edge": "E", "offset": 1.0, "width": .9, "height": 2.1}]}, core]}
+        model["levels"].append({"id": "L1", "index": 1, "name": "الدور الأول", "template": "upper", "elevation": 6.0})
+        self.assertGreater(w * d, 49 * 9.3)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "building.json").write_bytes(OA.encode(model))
+            (path / "brief.txt").write_text("مستودع من دورين", encoding="utf-8")
+            (path / "report.md").write_text("x", encoding="utf-8")
+            OD._draw(path)
+            [exits] = [c for c in json.loads((path / "checks.json").read_bytes())["checks"] if c["module"] == "acs_life_safety"]
+        self.assertEqual((exits["blocking"], exits["advisory"]), tuple(TR.ways_out(model, "مستودع من دورين")))
+        self.assertNotIn("EXIT_COUNT", str(exits))
+
     def test_outside_pictures_that_cannot_be_drawn_are_said_and_cost_nothing_else(self):
         # 25 Dec 2026: every design drawn here had lost them without a word.
         import subprocess
@@ -355,6 +390,11 @@ class Design(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(body["job"]["provider"], "openai")
             await asyncio.wait_for(done.wait(), timeout=5)
             self.assertEqual(responder.call_count, 1)
+        # The thread itself ends a moment later. Every test uses the same job, and a job still
+        # listed as running is left alone by the next one.
+        async with asyncio.timeout(5):
+            while OD.running(fixture.JOB):
+                await asyncio.sleep(.005)
         return self.table.rows[fixture.JOB]
 
     def route(self, provider):
@@ -507,6 +547,31 @@ class Design(unittest.IsolatedAsyncioTestCase):
                     break
         self.assertEqual(len(self.api.posted("/v1/sessions")), 1)
         self.assertEqual(len(self.table.rows), 1)
+
+    async def test_the_type_he_picked_is_told_to_every_service_that_designs_for_him(self):
+        """25 Dec 2026, second check: he picks «مصنع» for words that read as a store, and every service was
+        told the store («exactly "warehouse"»)."""
+        words, told = "مستودع ومبنى إنتاج 40 × 60 م على أرض 60 × 80 م", 'meta.type is exactly "factory"'
+        with patch.object(AT, "enabled", return_value=True), patch.object(OA, "enabled", return_value=True), \
+                patch.object(AT, "respond", side_effect=[OA.Unavailable("http_529")]) as second, \
+                patch.object(OA, "respond", side_effect=[OA.Unavailable("http_429")]) as first:
+            status, body = await self.design(brief=words, building_type="factory")
+            self.assertEqual(status, 202, body)
+            for _ in range(200):
+                await asyncio.sleep(.02)
+                if self.api.posted("/v1/sessions"):
+                    break
+        for asked in (second, first):
+            self.assertIn(told, json.dumps(asked.call_args_list[0].args[0]).replace('\\\\\\"', '"').replace('\\"', '"'))
+        handed, = self.api.posted("/v1/sessions")
+        self.assertIn(told, handed["initial_events"][0]["description"])
+
+    async def test_the_type_he_picked_is_told_to_the_session_started_first(self):
+        with self.route("anthropic"), patch.object(OA, "enabled", return_value=True):
+            status, body = await self.design(brief="مستودع ومبنى إنتاج 40 × 60 م على أرض 60 × 80 م", building_type="factory")
+        self.assertEqual(status, 202, body)
+        session, = self.api.posted("/v1/sessions")
+        self.assertIn('meta.type is exactly "factory"', session["initial_events"][0]["description"])
 
     async def test_a_connection_lost_on_the_second_service_is_never_asked_elsewhere(self):
         with patch.object(OD, "SECOND_TYPES", frozenset({"warehouse"})), patch.object(AT, "enabled", return_value=True), \

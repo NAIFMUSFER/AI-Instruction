@@ -222,6 +222,20 @@ async function examples(page,width){
  assert.equal(await route.textContent(),'«عمارة سكنية»: يصمّمه «صمّم بالذكاء الاصطناعي» أدناه، أو التوليد السريع في «متقدم».');
  await typeChip('apartment').click();
  assert.equal(await typeChip('apartment').getAttribute('aria-pressed'),'false','pressed again, the choice is undone');
+ // Audit 2026-12-25: a type pressed earlier overrode the building he then described: his later
+ // words win and the page says so; a type pressed after the words are written stays his answer.
+ await page.locator('#cwBrief').fill('');
+ await typeChip('warehouse').click();
+ assert.equal(await typeChip('warehouse').getAttribute('aria-pressed'),'true');
+ await page.locator('#cwBrief').fill('أبغى فيلا من دورين على أرض 20 × 30 م فيها مجلس وأربع غرف نوم');
+ assert.equal(await typeChip('warehouse').getAttribute('aria-pressed'),'false','the building he describes wins over the earlier press');
+ assert.match(await route.textContent(),/^وصفك يذكر «فيلا»، فاعتمدناه بدل «مستودع» الذي اخترته قبل كتابته/);
+ assert.equal(await route.isVisible(),true);
+ assert.equal(await page.locator('#cwType').inputValue(),'residential','and the quick generator follows the words');
+ await typeChip('apartment').click();
+ await page.locator('#cwBrief').fill('أبغى فيلا من دورين على أرض 20 × 30 م فيها مجلس وخمس غرف نوم');
+ assert.equal(await typeChip('apartment').getAttribute('aria-pressed'),'true','pressed after the words, it is his answer');
+ await typeChip('apartment').click();
  // A type the quick generator does not draw: its chip fills an empty description and says
  // first that the designer draws it; «التالي» takes it there and nothing is sent.
  await page.locator('#cwBrief').fill('');
@@ -1073,17 +1087,27 @@ im.save(sys.argv[1])`,plan]);
  assert.equal((await sessions()).length,count,'no type: no design starts');
  await page.locator('#cwTypeChips [data-type="villa"]').click();
  assert.equal(await page.locator('#cwBrief').inputValue(),'','the villa chip writes no example over the uploaded plan');
+ const levels=v=>page.evaluate(v=>{const f=document.querySelector('#cwLevels');f.value=v;f.dispatchEvent(new Event('input',{bubbles:true}));},v);
+ await levels('');
  await page.locator('#cwDesignFull').click();
  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
  assert.equal(await page.locator('#cwPaidConfirmTitle').textContent(),'تصميم كامل من مخططك المرفوع؟');
  assert.ok((await page.locator('#cwPaidConfirmText').textContent()).includes('يفتح المصمم مخططك المرفوع نفسه'));
- assert.equal(await page.locator('#cwPaidConfirmHeld').isVisible(),false,'a drawing without a description: no list');
+ assert.equal(await page.locator('#cwPaidConfirmHeld').isVisible(),false,'a drawing without a description or a box he filled: no list');
+ await page.locator('#cwCancelGenerate').click();
+ await statusHas(page,'لم يبدأ التصميم. مخططك المرفوع محفوظ في مشروعك.');
+ // The floors he typed beside the drawing travel with it, and are said before he starts (audit 25 Dec 2026).
+ await levels('2');
+ await page.locator('#cwDesignFull').click();
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ assert.match(await page.locator('#cwPaidConfirmHeld').innerText(),/عدد الأدوار: 2/,'the floors he typed are listed');
  const answer=page.waitForResponse(response=>isWorkspace(response.request(),'design'));
  await page.locator('#cwConfirmGenerate').click();
  const started=await answer;
  assert.equal(started.status(),202,'the design from the saved plan starts');
  const sent=started.request().postDataJSON();
- assert.equal(sent.brief,'','an empty description is allowed with a saved plan');
+ assert.equal(sent.brief,'صمّم المبنى كما في مخططي المرفوع.\nعدد الأدوار: 2','no description: the drawing is the request, with the floors he typed');
+ assert.deepEqual(sent.requirements.map(r=>[r.metric,r.expected,r.source_id]),[['level_count',2,'brief:form']]);
  assert.ok(sent.source_id,'the saved plan is sent with the start');
  assert.equal(sent.building_type,'villa','the chosen type is sent with the start');
  assert.deepEqual([sent.source_mode,sent.source_read],['complete',{scale:{kind:'written'},north:'right'}],'one picture for two floors goes whole, no page per floor');

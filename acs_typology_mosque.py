@@ -15,6 +15,8 @@ final qibla is set on site by survey; these numbers are planning references.
 import math
 
 import acs_typology_common as C
+from acs_core_align import core_ids
+from acs_room_shape import EDGE_AR
 
 TYPOLOGY = 'mosque'
 NAME_AR = 'مسجد'
@@ -132,6 +134,8 @@ ROOM_TABLE = {
                'source': ('IBC2015_1011.2', 'ACS_STAIRS'), 'severity': 'error', 'basis': 'code'},
 }
 ROLES = tuple(ROOM_TABLE)
+# The words this pack knows a room by; a plan that says another of a room's words is read under them (C.read_roles).
+KNOWN_ROLES = frozenset(ROOM_TABLE) | frozenset(LOADS)
 EGRESS = {'travel_m': (200 * C.FT, 250 * C.FT), 'single_exit': {0: 49, 1: 0, 2: 0},
           'corridor_m': lambda load: 1.118 if load >= 50 else 0.914,
           'ground_exit_roles': C.ENTRANCE_ROLES | {'prayer_hall', 'women_prayer_hall', 'shoe_area'}}
@@ -267,7 +271,8 @@ INSTRUCTION_SIZES = {'ROOM_PROGRAM': 772, 'PLANNING_SYSTEM': 1708, 'OPENINGS_SYS
                      'REPAIR_SYSTEM': 1027}
 INSTRUCTION_LIMITS = {'ROOM_PROGRAM': 900, 'PLANNING_SYSTEM': 2400, 'OPENINGS_SYSTEM': 2400,
                       'REPAIR_SYSTEM': 1600, 'program_text': 900}
-_EDGE_AR = {'N': 'الشمالي (N)', 'S': 'الجنوبي (S)', 'E': 'الشرقي (E)', 'W': 'الغربي (W)'}
+# The designer writes the wall's letter in the plan; a customer's note reads EDGE_AR.
+_EDGE_LETTER = {side: '%s (%s)' % (word, side) for side, word in EDGE_AR.items()}
 
 
 def requirements_for(men, women=0, district='residential'):
@@ -292,7 +297,7 @@ def program_text(options=None, building=None):
         lines.append('- اتجاه القبلة غير محدد: حدّد المدينة أو إحداثيات الموقع قبل التخطيط.')
     else:
         lines.append('- اتجاه القبلة ' + C.fmt(q['bearing_deg']) + '° من الشمال الحقيقي (' + q['basis'] + ')، وشمال '
-                     'الأرض ' + C.fmt(q['plot_north_deg']) + '°: جدار القبلة هو الضلع ' + _EDGE_AR[q['edge']]
+                     'الأرض ' + C.fmt(q['plot_north_deg']) + '°: جدار القبلة هو الضلع ' + _EDGE_LETTER[q['edge']]
                      + ' من المصلى، وتُرسم الصفوف بزاوية ' + C.fmt(abs(q['residual_deg'])) + '° عن موازاته.')
     men = options.get('worshippers')
     if type(men) is int and men > 0:
@@ -351,6 +356,7 @@ def check(building, options=None):
     'residential'|'commercial', 'minaret': bool, qibla inputs as in
     program_text, 'sprinklered': bool|None}."""
     options = options or {}
+    building = C.read_roles(building, KNOWN_ROLES)
     storeys = C.storeys(building)
     every = [(t, i, r) for t, i, _ in storeys for r in C.rooms_of(building, t)]
     required = {'prayer_hall': 1, 'mihrab': 1, 'imam_room': 1, 'wudu_male': 1, 'toilet_male': 1, 'entrance': 1}
@@ -383,7 +389,7 @@ def check(building, options=None):
                 continue
             if side is not None and side != q['edge']:
                 out.append(C.finding('MOSQUE_QIBLA_WALL_WRONG', 'error', C.label(t, hall) + 'جدار القبلة في المخطط هو '
-                    'الضلع ' + _EDGE_AR[side] + ' والقبلة إلى الضلع ' + _EDGE_AR[q['edge']] + ' (' + C.fmt(q['bearing_deg'])
+                    'الضلع ' + EDGE_AR[side] + ' والقبلة إلى الضلع ' + EDGE_AR[q['edge']] + ' (' + C.fmt(q['bearing_deg'])
                     + '°). انقل المحراب إلى منتصف ذلك الجدار.', 'saudi_guide', 'QIBLA_GC', template=t, room=hall,
                     fix='qibla wall is edge ' + q['edge'] + ': move the mihrab there', expected_edge=q['edge']))
             wall = q['edge']
@@ -423,13 +429,13 @@ def check(building, options=None):
                 continue
             reach = C.reachable([k], allowed, links)
             ok = any(_outside(rooms[j], rooms) for j in reach)
-            if not ok and i > 0:
-                cores = {rooms[j].get('core_id') or rooms[j].get('id') for j in reach
-                         if C.stair_room(rooms[j])}
-                ground = C.rooms_of(building, storeys[0][0])
+            if not ok and t != C.ground_template(building):
+                ids, street = core_ids(building), C.ground_template(building)
+                cores = {ids.get((t, rooms[j].get('id'))) for j in reach if C.stair_room(rooms[j])}
+                ground = C.rooms_of(building, street)
                 glinks = C.graph(ground)
                 starts = [j for j, g in enumerate(ground) if C.stair_room(g)
-                          and (g.get('core_id') or g.get('id')) in cores]
+                          and ids.get((street, g.get('id'))) in cores - {None}]
                 gallowed = {j for j, g in enumerate(ground) if C.role(g) not in MEN_ROLES}
                 ok = any(C.exterior_door(ground[j], ground) if C.has_doors(ground)
                          else C.role(ground[j]) in WOMEN_ACCESS and C.longest_exterior_run(ground[j], ground) >= 1 - C.EPS

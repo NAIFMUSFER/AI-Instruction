@@ -6,7 +6,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {PLACEMENT_CHOICES,parseNumber,plotCommand,plotPreflight,preview,overlay,summaryText,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,villaBrief,villaWithUnits,villaUnitsText} from '../../public/app/core/plot-rules.mjs';
-import {residentialOptions} from '../../public/app/core/residential-program.mjs';
+import {residentialOptions,APARTMENT_ISSUE_NAMES} from '../../public/app/core/residential-program.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let passed = 0;
@@ -270,6 +270,7 @@ check('step-01 module wiring: placement, defaults shown, Arabic digits, re-confi
   const issueNames = {OTHER: 'x'}, scopeNames = {};
   const plot = createPlotRules(root, {storageKey: () => 'draft:plot', issueNames, scopeNames});
   assert.equal(issueNames.PLOT_UPPER_EXTERIOR_DOOR, 'باب خارجي في دور علوي');
+  assert.equal(issueNames.WAREHOUSE_NO_PERSONNEL_EXIT, 'لا باب للأفراد يخرجون منه إلى الخارج', 'the warehouse table is merged too');
   const siteCodes = python(`
 from acs_site_features import access_findings, _ACCESS_NOTES
 site = dict(w=26,d=34,boundary_wall=True,boundary_wall_h=2.4,
@@ -281,7 +282,9 @@ print(json.dumps(sorted(seen)))`, null);
   for (const code of siteCodes) assert.match(issueNames[code], /[ء-ي]/u, code);
   assert.match(issueNames.SITE_GATE_OVERLAP, /تلامس أو تداخل بين بوابتين/);
   assert.match(issueNames.SITE_BOUNDARY_ASSUMPTION, /المفترضة/);
-  assert.match(issueNames.RESIDENTIAL_ACCESS_DISCONNECTED, /مسار الدخول/);
+  // One title for one code: the second one here hid the first, which says what is wrong.
+  assert.equal(PLOT_ISSUE_NAMES.RESIDENTIAL_ACCESS_DISCONNECTED, undefined);
+  assert.match(APARTMENT_ISSUE_NAMES.RESIDENTIAL_ACCESS_DISCONNECTED, /لا يُوصل إليه من المدخل/);
   assert.equal(issueNames.OTHER, 'x');
   assert.ok(scopeNames.plot_rules);
   assert.equal($('cwResidential').next.id, 'cwPlot');
@@ -387,11 +390,14 @@ print(json.dumps(sorted(seen)))`, null);
   assert.match($('cwPlotSummary').textContent, /المدخل على شارع الشرق \(الأعرض\)\./);
   // A v 2 draft (one street select, «شارع ثانٍ», one width) comes back as toggles and widths.
   $('cwStreet').value = 'N';
-  store.set('draft:plot', JSON.stringify({cwPlotStreet2: 'W', cwPlotStreetWidth: '٢٠', cwPlotParking: 'none', v: 2}));
+  store.set('draft:plot', JSON.stringify({cwPlotStreet2: 'W', cwPlotStreetWidth: '٢٠', cwPlotSetbackW: '٠', cwPlotParking: 'none', v: 2}));
+  $('cwPlotCoverage').value = '55';
   for (const side of ['N', 'E', 'S', 'W']) { $('cwPlotStreet' + side).checked = false; $('cwPlotStreetWidth' + side).value = ''; }
   plot.fill();
   assert.deepEqual(plot.command().plot, {streets: ['N', 'W'], street_width_m: 20, setbacks_m: {W: 0}, parking: {placement: 'none'},
     landing_entries: false});
+  assert.equal($('cwPlotCoverage').value, '', 'a box the draft says nothing of keeps nothing typed for another project (field_links#4)');
+  assert.ok(plot.typed().includes('cwPlotSetbackW') && !plot.typed().includes('cwPlotCoverage'), 'the filled boxes, by id');
   assert.equal($('cwPlotFront').value, 'N');
   // Live job f5637e48: the setbacks the brief states are what the empty boxes show, measured
   // from the entrance street, and the generation is measured with them (test_brief_plot.*).
@@ -404,6 +410,16 @@ print(json.dumps(sorted(seen)))`, null);
   $('cwType').value = 'warehouse'; $('cwType').fire('change');
   assert.equal(registry.get('cwPlotSummary').parent.hidden, true);
   assert.deepEqual(plot.command(), {});
+  // The land is the same land for every building: what its boxes hold is still told (second check,
+  // 26 Dec 2026: typed, then «مستودع» pressed, and dropped without a word). A value no box takes is
+  // named, for there is no box on the page to lead him to; on the page it is an error at the box.
+  $('cwPlotStreetWidthW').value = '400'; $('cwPlotCoverage').value = '٥٠'; $('cwPlotParkingCount').value = '3.5';
+  assert.deepEqual(plot.boxes(), {plot: {streets: ['N', 'W'], street_width_m: 20, setbacks_m: {W: 0}, max_coverage: 0.5, parking: {placement: 'none'}, landing_entries: false},
+    front: 'N', place: 'none', unread: ['عرض شارع الغرب «400»', 'عدد المواقف «3.5»']});
+  $('cwType').value = 'residential'; $('cwType').fire('change');
+  assert.throws(() => plot.boxes(), /راجع عرض شارع الغرب/);
+  $('cwPlotStreetWidthW').value = ''; $('cwPlotCoverage').value = ''; $('cwPlotParkingCount').value = '';
+  assert.deepEqual(plot.boxes().unread, []);
   const drawn = [];
   plot.draw({level_index: 0}, {envelope: [2, 3, 16, 20], parking: {stalls: [[0, 0, 2.5, 5.5]]}}, (tag, attrs) => drawn.push([tag, attrs['data-plot']]));
   assert.deepEqual(drawn, [['rect', 'envelope'], ['rect', 'stall']]);

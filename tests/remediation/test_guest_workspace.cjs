@@ -28,7 +28,9 @@ function assertDefaultRoof(model,stage){
  const top=[...occupied].sort((a,b)=>elevation(b)-elevation(a)||b.index-a.index)[0];
  // What is open to the sky has no roof over it: the deck follows every other rectangle.
  const sourceRooms=model.floors[top.template].rooms.filter(room=>room.open_to_sky!==true&&!SKY.has(room.role));
- assert.equal(rooms.length,sourceRooms.length,stage+': deck follows every top-floor rectangle under a roof');
+ // A room inside a larger one (a warehouse's zones in their hall) is under that one's deck (acs_roof._one_deck).
+ const under=(a,b)=>[0,1].every(i=>a[i]>=b[i]-.151&&a[i]+a[i+2]<=b[i]+b[i+2]+.151);
+ for(const source of sourceRooms)assert.equal(rooms.filter(room=>under(source.rect,room.rect)).length,1,stage+': one deck over '+source.id);
  for(const room of rooms){
   assert.equal(room.auto,true);assert.equal(room.role,'roof_deck');assert.equal(room.wall_h,.9);
   assert.equal(room.roof_provenance?.source,'system_default');
@@ -86,7 +88,7 @@ function instrumentGuestSource(file,body){
  const relative=path.relative(PUB,file).split(path.sep).join('/');
  const probes={
   'app/ui/workspace-ui-wiring.js':[
-   ['function setModel(data){',"function setModel(data){window.__ACS_GUEST_DIAG__?.mark('model:start');"],
+   ['function setModel(data,design){',"function setModel(data,design){window.__ACS_GUEST_DIAG__?.mark('model:start');"],
    ['_next=compile(incoming);',"window.__ACS_GUEST_DIAG__?.mark('compile:start');_next=compile(incoming);window.__ACS_GUEST_DIAG__?.mark('compile:end');"],
    ['model=_next; scene.add(model);',"model=_next; scene.add(model);window.__ACS_GUEST_DIAG__?.mark('model:committed');"],
    ["  if(window.__ACS_PQ__&&window.__ACS_PQ__.composer&&!renderer.xr.isPresenting){window.__ACS_PQ__.composer.render();}else{renderer.render(scene,camera);}","  window.__ACS_GUEST_DIAG__?.mark('render:start');\n  if(window.__ACS_PQ__&&window.__ACS_PQ__.composer&&!renderer.xr.isPresenting){window.__ACS_PQ__.composer.render();}else{renderer.render(scene,camera);}\n  window.__ACS_GUEST_DIAG__?.mark('render:end');"]
@@ -540,12 +542,12 @@ async function runGuestWorkspaceTests(){
     assert.notEqual(await second.evaluate(()=>window.ACS.tabs().self),await page.evaluate(()=>window.ACS.tabs().self));
     assert.equal(await second.evaluate(()=>window.ACS_AUTH.storageScope()),'acs_guest_project_v2');
     await chooseGuestOption(second, 'guestWarehouse');
-    // Review 12: the example would replace this tab's own recovered draft, so it is asked first.
-    await second.locator('#guestReplaceDialog').waitFor({state:'visible'});
-    assert.equal(await second.evaluate(()=>window.ACS.exportModel().site.w),24,'nothing is drawn before the answer');
-    await second.locator('#guestReplaceGo').click();
     await second.waitForFunction(()=>window.ACS.exportModel()?.site.w===120);
     assertDefaultRoof(await second.evaluate(()=>window.ACS.exportModel()),'second tab warehouse sample');
+    // An example is looked at: the saved draft stays the draft, and the save line says so (trust/saved-design.mjs).
+    await second.waitForFunction(()=>window.ACS.persistence.status().key==='EXAMPLE');
+    assert.match(await second.locator('#guestSaveStatus').textContent(),/مثال للعرض.*تصميمك محفوظ كما هو/);
+    assert.deepEqual(await second.evaluate(async()=>(await window.ACS.persistence.recover()).project.model),recoveryModel,'the example is not saved over the draft');
     assert.equal(await page.evaluate(()=>window.ACS.exportModel().site.w),24,'a sample selected in another guest tab must not replace this visible project');
     assert.equal(await second.evaluate(()=>window.ACS.authSession),undefined);
     assert.equal(await second.evaluate(()=>window.ACS.projectId),undefined);

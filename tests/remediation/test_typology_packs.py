@@ -20,6 +20,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from acs_core_align import core_kind  # noqa: E402
 import acs_typology_common as C  # noqa: E402
 import acs_typology_hotel as HOTEL  # noqa: E402
 import acs_typology_mosque as MOSQUE  # noqa: E402
@@ -109,9 +110,9 @@ class DataIntegrity(unittest.TestCase):
         for name, pack in PACKS.items():
             for role in pack.ROLES:
                 with self.subTest(pack=name, role=role):
-                    self.assertEqual(V._is_core('room_x', {'role': role}), C.core_room({'role': role}))
+                    self.assertEqual(bool(core_kind({'id': 'room_x', 'role': role})), C.core_room({'role': role}))
                     self.assertFalse(any(g in role for g in V.GENERIC_IDS))
-                    self.assertFalse(V._is_outdoor(role))
+                    self.assertFalse(V._is_outdoor('room_x', {'role': role}))
 
     def test_table_errors_catch_a_broken_rule(self):
         table = copy.deepcopy(OFFICE.ROOM_TABLE)
@@ -156,8 +157,10 @@ class Numbers(unittest.TestCase):
         self.assertAlmostEqual(SCHOOL.EGRESS['travel_m'][0], 60.96)
 
     def test_apartment_storeys_allow_one_stair_for_four_units_up_to_the_third_storey(self):
+        """The third storey is two above the street's (26 Dec 2026: a fourth passed too)."""
         flats = [{'role': 'bedroom', 'unit_id': u, 'rect': [0, 0, 3, 3]} for u in 'ABCD']
-        self.assertEqual(RETAIL._exits(flats, 30, 3), 1)
+        self.assertEqual(RETAIL._exits(flats, 30, 2), 1)
+        self.assertEqual(RETAIL._exits(flats, 30, 3), 2)
         self.assertEqual(RETAIL._exits(flats + [{'role': 'living', 'unit_id': 'E', 'rect': [0, 0, 3, 3]}], 30, 1), 2)
         self.assertEqual(RETAIL._exits(flats, 30, 4), 2)
 
@@ -290,6 +293,10 @@ class OfficeViolations(unittest.TestCase):
         for t in ('ground', 'typical'):
             rooms(b, t)['wc_men']['role'] = 'storage'
         self.assertIn('FIXTURES_NONE', codes(OFFICE, b, self.OPT)[0])
+        for r in rooms(b, 'ground').values():         # the guard's own flat: its toilet is no toilet of the offices
+            if r['id'] in ('wc_men', 'office_ne'):
+                r.update(unit_id='guard', role={'wc_men': 'bathroom', 'office_ne': 'bedroom'}[r['id']])
+        self.assertIn('FIXTURES_NONE', codes(OFFICE, b, self.OPT)[0])
 
     def test_one_stair_for_an_upper_storey_of_79_people(self):
         b = F.office()
@@ -418,6 +425,29 @@ class RetailViolations(unittest.TestCase):
             rooms(b, 'ground')[wc]['role'] = 'shop_storage'
         self.assertIn('FIXTURES_NONE', codes(RETAIL, b, self.OPT)[0])
 
+    def test_a_flat_s_rooms_stay_the_family_s(self):
+        """25 Dec 2026, second check: nothing held the pack to leave a flat's own words alone. Read as public
+        rooms, a family's prayer corner is too small for a crowd and its WC serves the customers of the shops."""
+        def checked(role, unit, wide):
+            b = F.mixed_use()
+            for r in rooms(b, 'ground').values():
+                if r['role'] == 'toilet':
+                    r['role'] = 'storage'
+            rs = rooms(b, 'flats')
+            rs['a_bath']['rect'][2] -= wide
+            x, z, w, d = rs['a_bath']['rect']
+            b['floors']['flats']['rooms'].append(dict({'id': 'own', 'name': 'غرفة الأسرة', 'role': role, 'rect': [x + w, z, wide, d],
+                                                       'doors': [], 'windows': []}, **({'unit_id': unit} if unit else {})))
+            found = RETAIL.check(no_doors(b), self.OPT)
+            return {f['code'] for group in found for f in group if f.get('room_ref') == ['flats', 'own']}, codes(RETAIL, b, self.OPT)[0]
+        for word in ('musalla', 'prayer', 'meeting', 'wc', 'washroom', 'lavatory', 'restroom', 'toilet'):
+            with self.subTest(word=word):
+                own, blocking = checked(word, 'A', 1.0)
+                self.assertEqual(own, set(), 'a room of the family is not measured as a public one')
+                self.assertIn('FIXTURES_NONE', blocking, 'the shops still have no toilet')
+        self.assertTrue(checked('musalla', None, 1.0)[0], 'the same room outside the flats is')
+        self.assertNotIn('FIXTURES_NONE', checked('wc', None, 1.0)[1])
+
     def test_parking_and_program(self):
         self.assertEqual(RETAIL.parking_required(204, 3), 5)
         self.assertEqual(RETAIL.parking_required(60, 3), 3)
@@ -494,6 +524,9 @@ class MosqueViolations(unittest.TestCase):
         b = F.mosque()
         rooms(b, 'ground')['prayer_hall']['qibla_edge'] = 'E'
         self.assertIn('MOSQUE_QIBLA_WALL_WRONG', codes(MOSQUE, b, self.OPT)[0])
+        told = next(f['message'] for f in MOSQUE.check(b, self.OPT)[0] if f['code'] == 'MOSQUE_QIBLA_WALL_WRONG')
+        self.assertIn('الضلع الشرقي والقبلة إلى الضلع', told)
+        self.assertNotRegex(told, r'\([NSEW]\)')        # the wall's name, not its letter
 
     def test_toilet_behind_the_qibla_wall(self):
         b = no_doors(F.mosque())
@@ -659,7 +692,9 @@ class RemainingChecks(unittest.TestCase):
             rooms(b, 'typical')[rid]['role'] = 'storage'
         self.assertIn('CORE_STAIRS_MISSING', codes(OFFICE, b, F.OPTIONS['office'])[0])
         b = no_doors(F.office())
-        rooms(b, 'typical')['stairs_b']['core_id'] = 'core_x'
+        rooms(b, 'typical')['stairs_b']['core_id'] = 'core_x'       # over its place: the hidden id takes no stair away
+        self.assertNotIn('CORE_MISSING_ON_STOREY', codes(OFFICE, b, F.OPTIONS['office'])[0])
+        rooms(b, 'typical')['stairs_b']['role'] = 'storage'
         self.assertIn('CORE_MISSING_ON_STOREY', codes(OFFICE, b, F.OPTIONS['office'])[0])
         # Review 85: two storeys that reuse one template are two storeys.
         b = no_doors(F.office())
@@ -724,6 +759,28 @@ class RemainingChecks(unittest.TestCase):
         blocking, advisory = codes(SCHOOL, b, F.OPTIONS['school'])
         self.assertEqual(blocking, set())
         self.assertTrue({'SCHOOL_CORRIDOR_PRACTICE', 'SCHOOL_YARD_SMALL'} <= advisory)
+
+
+class OneReadingOfARoom(unittest.TestCase):
+    """A pack is run a second time only where a room goes by another word than the pack's own:
+    run twice for every building, a large hotel's review took half the time again."""
+    def looks(self, change=None):
+        import acs_type_review as TR
+        model, runs, check = F.office(), [], OFFICE.check
+        rooms = [r for f in model['floors'].values() for r in f['rooms']]
+        rooms[0]['rect'] = [rooms[0]['rect'][0], rooms[0]['rect'][1], -1, 1]      # one fault that blocks
+        if change:
+            next(r for r in rooms if r['role'] == 'meeting_room')['role'] = change
+        OFFICE.check = lambda *a, **k: runs.append(1) or check(*a, **k)
+        try:
+            found = TR._pack_findings('office', model, 'مبنى مكاتب', None)
+        finally:
+            OFFICE.check = check
+        self.assertTrue(any(f['severity'] == 'error' for f in found), found)
+        return len(runs)
+
+    def test_a_second_run_only_for_another_word(self):
+        self.assertEqual((self.looks(), self.looks('meeting')), (1, 2))
 
 
 class Instructions(unittest.TestCase):
@@ -801,12 +858,12 @@ class Instructions(unittest.TestCase):
         # reuses the packs' shared geometry (acs_typology_common) and is uploaded the
         # same way. The healthcare pack is one too and shares that geometry.
         # Plan B7: ACS's own review runs the same packs on every path, and
-        # acs_type_review is the one server module that imports them; generation
-        # imports none.
+        # acs_type_review is the one server module that runs them; generation
+        # imports none. acs_design_rules says their numbers to the designer.
         sandbox_only = {'acs_dwelling_zoning.py', 'acs_healthcare_program.py'}
-        wiring = 'acs_type_review.py'
+        wiring = ('acs_type_review.py', 'acs_design_rules.py')
         for path in ROOT.glob('*.py'):
-            if path.name.startswith('acs_typology_') or path.name == wiring:
+            if path.name.startswith('acs_typology_') or path.name in wiring:
                 continue
             with self.subTest(module=path.name):
                 text = path.read_text(encoding='utf-8')

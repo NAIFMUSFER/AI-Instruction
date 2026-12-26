@@ -88,6 +88,9 @@ ROOM_TABLE = {
                          'source': ('HOTEL_PRACTICE',), 'severity': 'advisory', 'basis': 'practice'},
 }
 ROLES = tuple(ROOM_TABLE)
+# The words this pack knows a room by; a plan that says another of a room's words is read under them (C.read_roles).
+KNOWN_ROLES = frozenset(ROOM_TABLE) | frozenset(LOADS)
+GUEST_CORRIDOR_M = 1.8    # between rooms on both sides (HOTEL_PRACTICE); narrower is noted
 EGRESS = {'travel_m': (200 * C.FT, 250 * C.FT), 'single_exit': {0: 10, 1: 0, 2: 0},
           'corridor_m': lambda load: 1.118 if load >= 50 else 0.914}
 
@@ -209,13 +212,13 @@ def _review_roles(building):
                                                            'دورة مياه البهو', 'حمام البهو')
                     and all(C.role(rooms[j]) in ('lobby', 'corridor', 'reception')
                             and not rooms[j].get('unit_id') for j in links[k])):
-                normalized[k] = dict(r, role='toilet')
+                normalized[k] = C.renamed(r, 'toilet')
             elif (C.role(r) == 'storage'
                   and r.get('name') in ('غرفة البياضات', 'مخزن البياضات', 'غرفة بياضات')
                   and isinstance(r.get('furniture'), list)
                   and any(isinstance(v, dict) and v.get('kind') in ('shelf', 'linen_shelves')
                           for v in r['furniture'])):
-                normalized[k] = dict(r, role='linen_room')
+                normalized[k] = C.renamed(r, 'linen_room')
         floors[t] = dict(floors[t], rooms=normalized)
     return dict(building, floors=floors)
 
@@ -224,7 +227,7 @@ def check(building, options=None):
     """(blocking, advisory) findings. ``options``: {'stars': 1..5,
     'room_min_m2': m2, 'rooms': n, 'sprinklered': bool|None}."""
     options = options or {}
-    building = _review_roles(building)
+    building = _review_roles(C.read_roles(building, KNOWN_ROLES))
     out = C.required_role_findings(building, {'lobby': 1, 'reception': 1}, ROOM_TABLE)
     public_wc = dict(ROOM_TABLE['toilet_male'], ar='دورة مياه عامة', adjacent_to=_CIRC + ('reception',))
     out += C.table_findings(building, dict(ROOM_TABLE, toilet=public_wc))
@@ -278,10 +281,10 @@ def check(building, options=None):
             out.append(C.finding('HOTEL_NO_LINEN_ROOM', 'advisory', C.floor_name(i, building) + ' دور نزلاء بلا غرفة بياضات.',
                 'practice', 'HOTEL_PRACTICE', template=t, storey=i, fix='add a linen_room on each guest floor'))
         for r in rooms:
-            if guests and C.role(r) == 'corridor' and C.min_side(r) < 1.8 - C.EPS:
+            if guests and C.role(r) == 'corridor' and C.min_side(r) < GUEST_CORRIDOR_M - C.EPS:
                 out.append(C.finding('HOTEL_CORRIDOR_NARROW', 'advisory', C.label(t, r) + 'ممر النزلاء ' + C.fmt(C.min_side(r))
-                    + ' م أضيق من 1.8 م المعتادة.', 'practice', 'HOTEL_PRACTICE', template=t, room=r,
-                    fix='guest corridor 1.8 m'))
+                    + ' م أضيق من ' + C.fmt(GUEST_CORRIDOR_M) + ' م المعتادة.', 'practice', 'HOTEL_PRACTICE', template=t, room=r,
+                    fix='guest corridor ' + C.fmt(GUEST_CORRIDOR_M) + ' m'))
     wanted = options.get('rooms')
     if type(wanted) is int and wanted > 0 and count < wanted:
         out.append(C.finding('HOTEL_ROOM_COUNT', 'error', 'عدد غرف النزلاء ' + str(count) + ' والمطلوب ' + str(wanted) + '.',

@@ -78,7 +78,8 @@ class IndependentGeometryReaders(unittest.TestCase):
         rev=ws.propose(model,brief='Original synthetic apartment admission',requirements=[{'id':'area','metric':'building_target_area_m2','expected':area,'source':'requested','evidence':str(area)}],expected_head=None,note='Original unchanged negative fixture')
         review=ws.review(rev.id)
         self.assertFalse(review['can_approve'])
-        self.assertIn({'code':'DIMENSION_NOT_SPECIFIED','path':'/wall_t','severity':'error'},review['issues'])
+        [found]=[i for i in review['issues'] if i['code']=='DIMENSION_NOT_SPECIFIED']
+        self.assertEqual((found['path'],found['severity']),('/wall_t','error'));self.assertIn('سماكات الجدران',found['message'])
     def test_ifc_schema_world_bounds_and_instances(self):
         for name,model in self.models.items():
             f=ifcopenshell.open(str(self.root/(name+'.ifc')))
@@ -246,7 +247,7 @@ class IndependentGeometryReaders(unittest.TestCase):
         from tools.acs_plan_handoff import compile_approved_baseline
         from tools.acs_plan_ifc_export import export_approved_ifc
         from tools.acs_plan_cad_export import export_approved_cad
-        model=copy.deepcopy(fixtures()['villa']);model['levels']=model['levels'][:1]
+        model=copy.deepcopy(fixtures()['villa']);model['levels']=model['levels'][:1];del model['floors']['upper']
         rooms=model['floors']['home']['rooms'];door=lambda i,e,o:{'id':i,'edge':e,'offset':o,'width':1.0,'height':2.2,'material':'wood'}
         rooms[0]['doors'].append(door('to_south_bed','S',2))
         rooms.append({'id':'south_bed','name':'غرفة نوم جنوبية','role':'bedroom','rect':[0,8,6,4],'walls':['N','S','W','E'],

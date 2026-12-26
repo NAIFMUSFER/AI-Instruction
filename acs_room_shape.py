@@ -787,6 +787,17 @@ def feature_openings(room):
     return out
 
 
+def opening_record(room, row):
+    """The plan's own record (its kind, name, material …) of a row of feature_openings, or {}."""
+    key, at = ("bays", "edge") if row["feature_kind"] == "bay" else ("chamfers", "corner")
+    for shape in _items(room, key):
+        if shape.get("id") == row["feature"] and shape.get(at) == row[at]:
+            records = _items(shape, row["kind"])
+            if row["index"] < len(records) and records[row["index"]].get("offset") == row["offset"]:
+                return records[row["index"]]
+    return {}
+
+
 def has_feature_door(room):
     """True when a bay or chamfer of the room has a door."""
     return has_shape(room) and any(_items(f, "doors") for key in FEATURE_KEYS for f in _items(room, key))

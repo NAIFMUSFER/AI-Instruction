@@ -20,7 +20,7 @@ import {createTapTracker} from './tap-gesture.mjs';
 // notes, text, the model file), not on a second page with a second copy of the model.
 import {attachModelTools,designerLayer} from './model-tools.mjs';
 import {WALK_SPEED,walkEscape,walkHeading,walkEndHeading,walkTrail,eventTime,WALK_END_VIEW,viewLight,interiorTop} from './walk-rules.mjs';
-import {clearRoomSize,roomCardLines} from '../core/room-dimensions.mjs';
+import {roomCardLines,roomFacts as roomFactsOf} from '../core/room-dimensions.mjs';
 // Round 5: the sheets' north («ش» and its arrow) in the corner of every view from above.
 import {createNorthMarker,planNorthDeg} from '../render/north-marker.mjs';
 // Round 5: its picture is named as every saved file is (ui/file-names.mjs), not «acs-لقطة.png».
@@ -1750,10 +1750,11 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     .filter(p=>p?.source?.kind==='space'&&typeof p.source.room_id==='string'&&Array.isArray(p.rect_xz_m)&&p.rect_xz_m.length===4&&p.rect_xz_m.every(Number.isFinite)&&p.rect_xz_m[2]>0&&p.rect_xz_m[3]>0)
     .map(p=>({x:p.rect_xz_m[0],z:p.rect_xz_m[1],w:p.rect_xz_m[2],d:p.rect_xz_m[3],room:p.source.room_id,template:p.source.template,label:p.label}));
   // The card's facts: the size clear between the wall faces the server gives (options.roomSizes,
-  // "template/room_id" → [clear w, clear d, area]), else measured on the room's rectangle.
+  // "template/room_id" → [clear w, clear d, area]; options.roomShapes, the area of a room with bays
+  // or cut corners on its own outline), else measured on the room's rectangle.
   const roomFacts=(level,row)=>{
     const clear=options.roomSizes?.[row.template+'/'+row.room],known=Array.isArray(clear)&&[clear[0],clear[1]].every(v=>Number.isFinite(v)&&v>0);
-    return {name:row.label||roomTitle(level,row.room),floor:levelTitle(level),level,room:row.room,...roomCardLines(row.w,row.d,known?[clear[0],clear[1]]:null)};
+    return {name:row.label||roomTitle(level,row.room),floor:levelTitle(level),level,room:row.room,...roomCardLines(row.w,row.d,known?[clear[0],clear[1]]:null,options.roomShapes?.[row.template+'/'+row.room]?.total)};
   };
   function chooseRoom(object,level,row){
     select(object,false);inspector.hidden=true;roomChoice=level+'|'+row.room;
@@ -2290,9 +2291,7 @@ function designerStoreys(building){
     .map(({level,n})=>{
       const rooms=building.floors[level.template].rooms.filter(room=>Array.isArray(room?.rect)&&room.rect.length===4&&room.rect.every(Number.isFinite)&&room.rect[2]>0&&room.rect[3]>0);
       return {title:designerTitle(building,n),rooms:rooms.map(room=>{
-        let clear=null;try{clear=clearRoomSize(room,rooms,building);}catch{clear=null;}
-        const known=Array.isArray(clear)&&clear.length>=2&&[clear[0],clear[1]].every(v=>Number.isFinite(v)&&v>0);
-        return {name:String(room.name||'').trim()||roomNameFromId(String(room.id||'')),...roomCardLines(room.rect[2],room.rect[3],known?[clear[0],clear[1]]:null)};
+        return {name:String(room.name||'').trim()||roomNameFromId(String(room.id||'')),...roomFactsOf(room,rooms,building).lines};
       })};
     });
 }
@@ -2610,7 +2609,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   // Launch round 4 (room tap): a tap on a room opened nothing here. Where the designer's
   // building.json lies over the model (plan), the first tap on a room opens its card, as on
   // the visitor's tour (createRoomCard): its name, storey, area and clear size (the visitor's
-  // clearRoomSize and roomCardLines), the room outlined. A tap away from the rooms, ✕, Esc,
+  // roomFacts), the room outlined. A tap away from the rooms, ✕, Esc,
   // another view or a walk closes it.
   let roomMark=null;
   const unmarkRoom=()=>{if(roomMark){presentation.remove(roomMark);roomMark.geometry.dispose();roomMark.material.dispose();roomMark=null;}};
@@ -2635,12 +2634,11 @@ export async function showDesignerModel(container, bytes, options={}) {
     const dir=probe.ray.direction,flat=Math.hypot(dir.x,dir.z);
     const row=hit?roomAtTap(planRooms(n),hit.point,flat>1e-6?[-dir.x/flat,-dir.z/flat]:[0,0]):null;
     if(!row){roomCard.hide();return;}
-    let clear=null;try{clear=clearRoomSize(row.room,row.rooms,options.building);}catch{clear=null;}
     const base=storey?storey.floor:walkFloor,top=storey?Math.min(storey.box.max.y,base+4):base+3;
     unmarkRoom();roomMark=new THREE.Box3Helper(new THREE.Box3(new THREE.Vector3(row.x,base,row.z),new THREE.Vector3(row.x+row.w,top,row.z+row.d)),0x078bba);
     roomMark.material.depthTest=false;roomMark.material.transparent=true;roomMark.renderOrder=10;roomMark.userData.presentationOnly=true;presentation.add(roomMark);
     roomCard.show({name:String(row.room.name||'').trim()||roomNameFromId(String(row.room.id||'')),floor:designerTitle(options.building,n),level:n,room:String(row.room.id||''),
-      ...roomCardLines(row.w,row.d,Array.isArray(clear)&&clear.length>=2&&clear.every(v=>Number.isFinite(v)&&v>0)?[clear[0],clear[1]]:null)});
+      ...roomFactsOf(row.room,row.rooms,options.building).lines});
     render();
   }
   const taps=createTapTracker(canvas,{onTap:tapRoom});

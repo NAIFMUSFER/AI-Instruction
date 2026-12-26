@@ -20,6 +20,8 @@
 //  - realistic photo: ui/photoreal.mjs on the studio's view with its cost confirmation; the
 //    service is faked on (the server has no key, so the start is refused and nothing renders);
 //  - the way back returns every part to the workspace.
+//  - a question of the review about the street: answered free with the button under its note, on
+//    the steps and in the panel, and the version then approved;
 // Every case: no page error, no console error, no request leaves the page's origin or the
 // fixture backend, and the only writes are the edit and the approval asked for.
 // ACS_MEMBER_PANEL_OUTPUT: the folder for the screenshots (default: under the system's temp).
@@ -165,6 +167,13 @@ async function download(page,press,selector){
  return file.suggestedFilename();
 }
 // «صورة واقعية»: the bar on the studio's view, its cost confirmation, then the start, refused here.
+// The engineer's notes on the studio's model: one written on the ground floor, and what is listed.
+const writeNote=(page,words)=>page.evaluate(async words=>{
+ const W=await import('/app/ui/workspace-ui-wiring.js'),T=await import('three');let floor;
+ W.model.traverse(o=>{if(!floor&&(o.userData.tag||'').startsWith('FLOOR|F0|'))floor=o;});
+ W.shownDesign.openNote(floor,new T.Vector3(1,0,1));document.getElementById('nmText').value=words;document.getElementById('nmSave').click();
+},words);
+const engineerNotes=page=>page.evaluate(()=>window.ACS.engineerNotes().map(n=>n.text));
 async function photoCase(page,press,ctx,{source,revision,width}){
  await section(page,press,ctx,'photo');
  await page.locator('#mpPhoto .pr-bar').waitFor({state:'visible'});
@@ -313,11 +322,19 @@ async function quickCase(page,press,ctx){
  assert.deepEqual(ctx.workspaceActions.filter(a=>!READS.has(a)),[],'reads only so far');
  assert.deepEqual(await stats(ctx.backend),paid,'nothing paid started');
 
+ // Two notes on the model: the first is moved to the written edit, the second is still to move.
+ await writeNote(page,'وسّع المدخل');
+ await page.evaluate(()=>document.getElementById('bNotesApply').click());
+ assert.ok((await page.locator('#cwChat').inputValue()).includes(': وسّع المدخل'),'carried to the written edit');
+ await writeNote(page,'أضف نافذة هنا');
+ assert.deepEqual(await engineerNotes(page),['وسّع المدخل','أضف نافذة هنا']);
+
  // Written edit: the same cost confirmation; cancelled sends nothing; sent, a new version.
  await section(page,press,ctx,'edit');
  assert.equal(await shown(page,'#cwEditApprovalNotice'),true,'an approved version: the new-draft box');
  await page.locator('#cwEditApprovalConfirm').check();
- await page.locator('#cwChat').fill('غيّر عرض الفراغ B مع تثبيت الفراغ المقفل.');
+ // his own request before the note, which stays in the box
+ await page.locator('#cwChat').fill('غيّر عرض الفراغ B مع تثبيت الفراغ المقفل.\n'+await page.locator('#cwChat').inputValue());
  await press('#cwChatSubmit');
  const confirm=page.locator('#cwPaidConfirm[open]');await confirm.waitFor({state:'visible'});
  assert.ok((await confirm.textContent()).includes(COST),'the cost, as in the workspace');
@@ -339,6 +356,8 @@ async function quickCase(page,press,ctx){
  assert.notEqual(v2,v1,'a new version');
  let state=await studio(page);
  assert.deepEqual([state.open,state.revision,state.draft,state.own,state.designer],[true,v2,true,true,false],'the studio stays open, on what the edit made');
+ // a note not sent yet is still there on the new version of the same project; the sent one is not
+ assert.deepEqual(await engineerNotes(page),['أضف نافذة هنا'],'the unsent note follows the project');
  await section(page,press,ctx,'versions');
  view=await panelView(page);
  assert.equal(view.versions.length,2,'the new version is listed');
@@ -364,6 +383,7 @@ async function quickCase(page,press,ctx){
  await page.waitForFunction(v=>{const s=window.ACS.memberStudioState();return s.open&&s.revision===v&&!s.draft;},v2,{timeout:120000});
  await idle(page);
  state=await studio(page);assert.equal(state.version,version2);
+ assert.deepEqual(await engineerNotes(page),['أضف نافذة هنا'],'and stays when the version is approved');
  view=await panelView(page);
  assert.equal(view.shown,'في الاستوديو: النسخة '+version2+' المعتمدة. الأقسام أدناه لهذه النسخة.');
  assert.equal(view.badges.approve,'معتمدة تخطيطيًا');
@@ -375,6 +395,7 @@ async function quickCase(page,press,ctx){
  await page.waitForFunction(v=>{const s=window.ACS.memberStudioState();return s.open&&s.revision===v;},v1,{timeout:120000});
  await idle(page);
  assert.equal((await panelView(page)).shown,'في الاستوديو: النسخة '+version1+' المعتمدة. الأقسام أدناه لهذه النسخة.');
+ assert.deepEqual(await engineerNotes(page),['أضف نافذة هنا'],'and when an earlier version opens');
  ctx.shots.push(await shot(page,'panel-version-opened-'+width));
 
  await photoCase(page,press,ctx,{source:'approved',revision:v1,width});
@@ -404,12 +425,13 @@ async function designerCase(page,press,ctx){
  let view=await panelView(page);
  assert.equal(view.tab.selected,'true');
  assert.equal(view.shown,'في الاستوديو: مجسّم المصمم لمسودة النسخة '+version+'، قبل الاعتماد. الأقسام أدناه لهذه النسخة.');
- // Files: a draft offers none, and says so.
+ // Files: a draft has no approved ones, and says so; what the designer delivered stands under that (25 Dec audit, page_ui4#0).
  await section(page,press,ctx,'files');
- assert.equal(await text(page,'#mpDraftFiles'),'النسخة '+version+' مسودة: لا ملفات معتمدة لها قبل اعتمادها.');
+ assert.equal(await text(page,'#mpDraftFiles'),'النسخة '+version+' مسودة: لا ملفات معتمدة لها قبل اعتمادها. ما سلّمه المصمم متاح أدناه.');
+ assert.equal(await shown(page,'#mpSec-files #cwDesignFiles'),true,'the designer\'s own files are here');
  assert.equal(await shown(page,'#acsPanelMember .cw-downloads'),false);
  assert.equal(await shown(page,'#mpModelFile'),false);
- assert.equal((await panelView(page)).badges.files,'بعد الاعتماد');
+ assert.equal((await panelView(page)).badges.files,'ملفات التصميم','the folded section says there is something in it');
  await assertLayout(page,'designer files');
  ctx.shots.push(await shot(page,'designer-files-'+width));
  // Approval blocked: the review holds it (faked here: a note that blocks it), and the panel says why.
@@ -569,6 +591,58 @@ async function cafeCase(page,press,ctx){
  console.log('PASS: explicit approval opened the edited version without fallback');
 }
 
+// 26 Dec 2026: the review asks him which storey is on the street, and he answers without paying: on the
+// steps for one question, in the studio's panel for the other. The note goes and the version is approved.
+async function streetCase(page,press,ctx){
+ const paid=await stats(ctx.backend);
+ for(const [question,label,panel] of [['street_storey','الدور الأول هو الذي على مستوى الشارع',false],['upper_street','نعم، الدور الأول على شارع',true]]){
+  await toSteps(page,press);
+  await newProject(page,press,'سؤال الشارع '+(panel?'في الاستوديو ':'')+ctx.width);
+  const project=await page.evaluate(()=>window.ACS.projectId);
+  const seeded=await fetch(ctx.backend+'/test-seed-street',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project,question})});
+  assert.ok(seeded.ok,'the plan is in the project');
+  const first=(await seeded.json()).revision_id;
+  await page.reload();await statusHas(page,'مشروعك جاهز');
+  if(panel){if(!(await landed(page)).open){await press('#cwShow3D');await waitOpen(page);}await section(page,press,ctx,'review');}
+  else await toSteps(page,press);
+  assert.equal((await workspace(page,{action:'state'})).authority.can_approve_concept,false,'the question stops the approval');
+  ctx.workspaceActions.length=0;
+  const button='#cwIssues button[data-street-answer="'+question+'"]';
+  assert.equal(await inPanel(page,'#cwIssues'),panel);
+  const summary='#cwIssues > li:has(button[data-street-answer]) details > summary';
+  await press(summary);
+  assert.deepEqual(await page.locator('#cwIssues button[data-street-answer]').allTextContents(),[label]);
+  await page.locator(button).scrollIntoViewIfNeeded();await delay(200);
+  ctx.shots.push(await shot(page,'street-question-'+(panel?'panel-':'steps-')+ctx.width));
+  // the free answer does not touch the paid way beside or under it
+  const gap=await page.locator('#cwIssues > li:has(button[data-street-answer]) details button').evaluateAll(all=>{
+   const [a,b]=all.map(n=>n.getBoundingClientRect());return Math.max(a.left-b.right,b.left-a.right,b.top-a.bottom);});
+  assert.ok(gap>=6,'a finger\'s way between the two buttons: '+gap);
+  // the written edit is given the change to draw, never our question
+  await press('#cwIssues > li:has(button[data-street-answer]) details button:not([data-street-answer])');
+  const asked=await page.locator('#cwChat').inputValue();
+  assert.ok(!asked.includes('؟')&&!asked.includes('على شارع')&&/الباب|باب المدخل/.test(asked),asked);
+  await page.locator('#cwChat').fill('');
+  if(panel)await section(page,press,ctx,'review');
+  await press(button);
+  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+  assert.match(await page.locator('#cwPaidConfirm').textContent(),/لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة/);
+  await delay(300);ctx.shots.push(await shot(page,'street-confirm-'+(panel?'panel-':'steps-')+ctx.width));
+  await press('#cwConfirmGenerate');
+  await statusHas(page,'سجّلنا جوابك في اسم الدور',60000);await idle(page);
+  const after=await workspace(page,{action:'state'});
+  assert.notEqual(after.head,first);assert.equal(after.history.length,2,'one new version, and the first is kept');
+  assert.equal(after.authority.can_approve_concept,true,JSON.stringify(after.review_findings));
+  assert.equal(await page.locator('#cwIssues button[data-street-answer]').count(),0,'the question is gone');
+  assert.deepEqual(ctx.workspaceActions.filter(a=>!READS.has(a)),['street_answer']);
+  assert.deepEqual(await stats(ctx.backend),paid,'nothing paid started');
+  if(panel){await landed(page);if(!(await studio(page)).open){await press('#cwShow3D');await waitOpen(page);}await section(page,press,ctx,'approve');}
+  await page.locator('#cwApproveConfirm').check();await press('#cwApprove');await idle(page);
+  await page.waitForFunction(async head=>{const s=await window.ACS_AUTH.freshSession();const v=await window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/workspace',{action:'state'},s.access_token);return v.baseline===head;},after.head,{timeout:60000});
+  console.log('PASS: «'+label+'» free '+(panel?'in the studio\'s panel':'on the steps')+', then approved');
+ }
+}
+
 (async()=>{
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'acs-member-panel-'));
  const servers=[],logs=[];
@@ -598,6 +672,8 @@ async function cafeCase(page,press,ctx){
    ...cafes,
    {key:'quick-393',width:393,viewport:PHONE,phone:true,run:quickCase,backend:quickBackend},
    {key:'quick-1440',width:1440,viewport:DESKTOP,phone:false,run:quickCase,backend:quickBackend},
+   {key:'street-393',width:393,viewport:PHONE,phone:true,run:streetCase,backend:quickBackend},
+   {key:'street-1440',width:1440,viewport:DESKTOP,phone:false,run:streetCase,backend:quickBackend},
    {key:'designer-393',width:393,viewport:PHONE,phone:true,run:designerCase,backend:designerBackend},
    {key:'designer-1440',width:1440,viewport:DESKTOP,phone:false,run:designerCase,backend:designerBackend},
   ].filter(item=>!only||only.has(item.key));

@@ -25,7 +25,7 @@ import re
 import acs_plot_rules as P
 from acs_geometry_contract import core_room
 from acs_residential_access import OPPOSITE, drawn_passage, edge, enclosed, reachable, shared, wall
-from acs_storey_names import floor_name, street_index
+from acs_storey_names import floor_name
 
 VILLA_PROGRAM_SOURCE = 'brief:villa-program'
 BEDROOM_MAX_M2 = 30.0          # assumption: one bedroom; its bath and closet are separate rooms
@@ -248,12 +248,11 @@ def _storeys(building):
     return list(first), first
 
 
-def _ground(templates, first):
+def _ground(building, templates):
     """The storey entered from the street among ``templates`` (never the basement under it), or None."""
-    if not templates:
-        return None
-    level = street_index([{'index': first[t]} for t in templates])
-    return next(t for t in templates if first[t] == level)
+    from acs_residential_access import street_level
+    levels = [l for l in P._occupied(building) if l['template'] in templates]
+    return (street_level(levels, building) or (levels[0] if levels else {})).get('template')
 
 
 def _area(room):
@@ -748,12 +747,12 @@ def check(building, brief, requirements, plot=None, unit=None):
         return blocking, advisory
     every = {t: P._rooms(building, t) for t in templates}
     rooms = {t: [r for r in every[t] if _owned(r, unit)] for t in templates}
-    building_ground = _ground(templates, first)
+    building_ground = _ground(building, templates)
     if unit is not None:
         templates = [t for t in templates if any(_owner_room(r, unit) for r in rooms[t])]
         if not templates:
             return blocking, advisory
-    ground = _ground(templates, first)
+    ground = _ground(building, templates)
     merged = set()
     for t in templates:
         for room in rooms[t]:
@@ -853,13 +852,13 @@ def layout_findings(building, requirements, brief=None):
     bedroom the brief sized itself (``brief``) is not called oversized."""
     program = confirmed_program(requirements)
     templates, first = _storeys(building)
-    ground = _ground(templates, first)
+    ground = _ground(building, templates)
     rooms = {t: P._rooms(building, t) for t in templates}
     sizes, wall_t = stated_sizes(brief), _wall_t(building)
     out = []
     for t in templates:
         for room in rooms[t]:
-            area = round(_area(room), 2)
+            area = round(_clear_area(building, room), 2)     # the size the review reads
             if aggregate(room):
                 out.append({'code': 'VILLA_AGGREGATE_ROOM', 'room_ref': [t, room.get('id')], 'area_m2': area,
                             'fix': 'split into separate rooms: one bedroom or one bathroom each, singular names'})

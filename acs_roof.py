@@ -22,20 +22,22 @@ import hashlib
 import math
 
 import acs_storey_geometry as SG
-from acs_geometry_contract import court, open_air
+from acs_geometry_contract import LEDGE_M, LEVEL_JOIN_M as ROOF_JOIN_M, court, open_air
 
 EDGES = ("N", "S", "W", "E")
 ROOF_ROOM_PREFIX = "roof_"
 _EPS = 1e-6
 # Launch round 4 (L3-16): «إطلاق2-مستودع» listed three roof storeys, two of them 5 cm apart
 # (+7.15 m over its cold room's walls, +7.20 m over the office). Roof heights less than
-# ROOF_JOIN_M apart are one roof surface with a small step, so one roof storey.
-ROOF_JOIN_M = 0.3
+# ROOF_JOIN_M (acs_geometry_contract) apart are one roof surface with a small step, so one
+# roof storey.
+# A room of the top storey has a roof of its own where its walls end this far below the highest.
+ROOF_STEP_M = 1.5
+LOW_ROOM_M = 2.1
 # An uncovered strip narrower than this is the wall's own thickness, not a roof.
 ROOF_PIECE_M = 0.15
-# One narrower than this on its own is a ledge along the wall of the storey above: a slab
+# One narrower than LEDGE_M on its own is a ledge along the wall of the storey above: a slab
 # with no parapet, which would stand in front of that storey's windows.
-LEDGE_M = 0.6
 
 
 def is_roof_level(level):
@@ -71,42 +73,49 @@ def _edge_span(edge, rect):
     return ("z", x + w, z, z + d)
 
 
-def _shared_length(edge, rect, others):
-    """Length of this edge that lies against another rectangle's opposite edge."""
-    axis, fixed, a0, a1 = _edge_span(edge, rect)
-    opposite = {"N": "S", "S": "N", "W": "E", "E": "W"}[edge]
-    total = 0.0
-    for other in others:
-        o_axis, o_fixed, b0, b1 = _edge_span(opposite, other)
-        if o_axis != axis or abs(o_fixed - fixed) > _EPS:
-            continue
-        total += max(0.0, min(a1, b1) - max(a0, b0))
-    return total
-
-
 def _open_spans(edge, rect, others):
-    """Open stretches of a partly shared edge as (start, end) offsets from its start.
+    """Open stretches of an edge as (start, end) offsets from its start: where no other deck
+    lies beyond it. Decks less than ROOF_JOIN_M apart are one roof (an engineer's audit,
+    25 Dec 2026: a warehouse's zones stand 1 to 11 cm apart, and low walls ran down the middle
+    of its roof), and an edge inside a larger deck has roof on both sides.
 
-    A courtyard opening or a re-entrant corner leaves such a stretch with a drop;
-    it gets the facade parapet as a span, so the deck is never cut into slivers.
+    A courtyard opening or a re-entrant corner leaves an open stretch with a drop; it gets
+    the facade parapet as a span, so the deck is never cut into slivers.
     Twin of ``openSpans`` in public/app/core/roof.mjs.
     """
-    axis, fixed, a0, a1 = _edge_span(edge, rect)
-    opposite = {"N": "S", "S": "N", "W": "E", "E": "W"}[edge]
+    _, fixed, a0, a1 = _edge_span(edge, rect)
+    along, across, out = (0, 1, 1) if edge == "S" else (0, 1, -1) if edge == "N" else (1, 0, 1) if edge == "E" else (1, 0, -1)
     cover = []
     for other in others:
-        o_axis, o_fixed, b0, b1 = _edge_span(opposite, other)
-        if o_axis == axis and abs(o_fixed - fixed) <= _EPS and min(a1, b1) - max(a0, b0) > _EPS:
+        near, far = sorted((out * (other[across] - fixed), out * (other[across] + other[across + 2] - fixed)))
+        b0, b1 = other[along], other[along] + other[along + 2]
+        if near < ROOF_JOIN_M - _EPS and far > _EPS and min(a1, b1) - max(a0, b0) > _EPS:
             cover.append((max(a0, b0), min(a1, b1)))
     cover.sort()
     spans, at = [], a0
     for c0, c1 in cover:
-        if c0 - at > _EPS:
+        if c0 - at > (_EPS if at == a0 else ROOF_JOIN_M - _EPS):   # the end of a joint between two decks is no opening
             spans.append((round(at - a0, 6), round(c0 - a0, 6)))
         at = max(at, c1)
     if a1 - at > _EPS:
         spans.append((round(at - a0, 6), round(a1 - a0, 6)))
     return spans
+
+
+def _shared_length(edge, rect, others):
+    """Length of this edge that has another deck beyond it."""
+    _, _, a0, a1 = _edge_span(edge, rect)
+    return a1 - a0 - sum(end - start for start, end in _open_spans(edge, rect, others))
+
+
+def _one_deck(rooms):
+    """The rooms whose deck adds roof: one that lies in a larger one's, out to a wall's own
+    thickness (ROOF_PIECE_M), is roofed by it (a warehouse's zones inside its shell)."""
+    def within(a, b):
+        t = ROOF_PIECE_M + _EPS
+        return a[0] >= b[0] - t and a[1] >= b[1] - t and a[0] + a[2] <= b[0] + b[2] + t and a[1] + a[3] <= b[1] + b[3] + t
+    return [row for i, row in enumerate(rooms)
+            if not any(j != i and within(row[1], rc) and (j < i or not within(rc, row[1])) for j, (_, rc) in enumerate(rooms))]
 
 
 def _positive_height(value):
@@ -222,7 +231,7 @@ def add_flat_roof_level(model, parapet_h=None):
     groups = _roof_groups(roof_elevation, lower)
     main_at = next(i for i, group in enumerate(groups) if group[2])
     roof_elevation = groups[main_at][0]
-    deck_rooms = top_rooms + groups[main_at][1]
+    deck_rooms = _one_deck(top_rooms + groups[main_at][1])
     rects = [rc for _, rc in deck_rooms]
     used = set()
     standing = lambda at: _standing(occupied, floors, at, wall_h, floor_height)
@@ -240,7 +249,7 @@ def add_flat_roof_level(model, parapet_h=None):
         while "roof_%d" % n in floors:
             n += 1
         name = "roof_%d" % n
-        index = roof_index - main_at + position
+        index, rows = roof_index - main_at + position, _one_deck(rows)
         decks, more_gaps, more_m = _decks(rows, parapet_h, used, standing(elevation))
         floors[name] = {"rooms": decks}
         roof_levels.append({"index": index, "template": name, "kind": "roof", "auto": True,
@@ -326,6 +335,14 @@ def _uncovered(occupied, floors, top, wall_h, floor_height, slab):
     return out
 
 
+def _line(value):
+    """A cut's place without its float noise, never moved: a wall that stands between two
+    micrometres (a plan fitted to its area) stays where it is, or the piece would reach over
+    the room beside it and the review refuse the plan for ACS's own roof."""
+    near = round(value, 6)
+    return near if abs(near - value) < 1e-9 else value
+
+
 def _open_pieces(rc, above):
     """The rectangles of ``rc`` that no room above covers: the room itself when none does.
     Until 2026-12-23 a room under the corner of an upper one stood open to the sky whole. Cut
@@ -336,8 +353,8 @@ def _open_pieces(rc, above):
              for o in above if _overlaps(rc, o)]
     if not cover:
         return [rc]
-    xs = sorted({round(v, 6) for v in [x0, x1] + [v for c in cover for v in (c[0], c[2])]})
-    zs = sorted({round(v, 6) for v in [z0, z1] + [v for c in cover for v in (c[1], c[3])]})
+    xs = sorted({_line(v) for v in [x0, x1] + [v for c in cover for v in (c[0], c[2])]})
+    zs = sorted({_line(v) for v in [z0, z1] + [v for c in cover for v in (c[1], c[3])]})
 
     def covered(x, z):
         return any(c[0] < x < c[2] and c[1] < z < c[3] for c in cover)
@@ -363,7 +380,7 @@ def _open_pieces(rc, above):
                     strips.append([start, i, j, j + 1])
         kept, lost = [], 0.0
         for a, b, c, d in strips:
-            u, v, w, h = us[a], vs[c], round(us[b] - us[a], 6), round(vs[d] - vs[c], 6)
+            u, v, w, h = us[a], vs[c], _line(us[b] - us[a]), _line(vs[d] - vs[c])
             if min(w, h) < ROOF_PIECE_M - _EPS:
                 lost += w * h
             else:
@@ -420,8 +437,7 @@ def _decks(rooms, parapet_h, used, standing=()):
         for edge in () if ledge else EDGES:
             _, _, a0, a1 = _edge_span(edge, rc)
             length = a1 - a0
-            shared = length - sum(end - start for start, end in _open_spans(edge, rc, others)) if standing \
-                else _shared_length(edge, rc, others)
+            shared = _shared_length(edge, rc, others)
             if shared <= _EPS:
                 walls.append(edge)
                 parapet_m += length

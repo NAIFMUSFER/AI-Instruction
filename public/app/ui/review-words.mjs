@@ -1,6 +1,8 @@
 // The review's word tables, shared with the signed-in workspace (connected-workspace.mjs).
 // Moved out of that module so it stays under the 300 KB module cap (tools/bundle_report.py):
 // each scorecard metric's Arabic name, and the reason shown when a metric is not available.
+// A count of notes, as the review and the report's lead say it.
+export const notesCount=n=>n===2?'ملاحظتان':n<=10?n+' ملاحظات':n+' ملاحظة';
 export const metricNames = {site_area_m2:'مساحة الموقع (م²)',level_count:'الأدوار',space_instance_count:'الفراغات',space_rect_area_m2:'مساحة حدود الفراغات (م²)',space_count_by_role:'عدد الفراغات حسب الاستخدام',space_area_by_role_m2:'المساحة حسب الاستخدام (م²)',zone_area_by_role_m2:'مساحات التشغيل (م²)',zone_area_ratio_by_role:'نسب توزيع مناطق التشغيل',unclassified_zone_area_m2:'مساحة مناطق التشغيل غير المصنفة (م²)',dock_count:'الأرصفة',dock_count_by_edge:'الأرصفة حسب الواجهة',dock_count_by_zone_role:'الأرصفة حسب منطقة التشغيل',dock_site_x_by_slot_m:'مواضع الأرصفة من الحد الغربي للأرض (م)',dock_site_z_by_slot_m:'مواضع الأرصفة من الحد الشمالي للأرض (م)',rack_group_count:'مجموعات الرفوف',rack_declared_level_sum:'مجموع مستويات الرفوف المعلنة',rack_declared_height_max_m:'أقصى ارتفاع رف معلن (م)',rack_geometric_bay_count:'عدد خلايا الرفوف الهندسية',rack_geometric_bay_level_positions:'المواضع الهندسية للرفوف عبر المستويات',rack_declared_footprint_area_m2:'مساحة بصمة الرفوف المعلنة (م²)',rack_overlap_area_m2:'مساحة تداخل الرفوف (م²)',rack_lane_overlap_area_by_lane_kind_m2:'تداخل الرفوف مع الممرات حسب النوع (م²)',station_count:'محطات العمل',lane_area_by_kind_m2:'مساحات الممرات حسب النوع (م²)',lane_centerline_length_by_kind_m:'أطوال محاور الممرات حسب النوع (م)',lane_overlap_area_by_kind_pair_m2:'تداخل أنواع الممرات (م²)',configured_route_length_by_id_m:'أطوال المسارات المعلنة حسب المعرّف (م)',configured_route_length_by_flow_m:'أطوال المسارات المعلنة حسب التدفق (م)',expansion_reserve_area_m2:'مساحة التوسع المحجوزة (م²)',expansion_reserve_zone_overlap_area_m2:'تداخل مناطق التشغيل مع مساحة التوسع (م²)',expansion_reserve_rack_overlap_area_m2:'تداخل الرفوف مع مساحة التوسع (م²)',expansion_reserve_lane_overlap_area_by_kind_m2:'تداخل الممرات مع مساحة التوسع حسب النوع (م²)',storage_capacity_positions:'السعة التخزينية التشغيلية المتحققة (مواضع)',travel_distance_m:'مسافة الحركة المجمعة (م)',throughput_per_hour:'معدل التشغيل في الساعة',pedestrian_vehicle_separation_compliance:'التحقق من فصل المشاة والمركبات',fire_life_safety_compliance:'التحقق من الحريق وسلامة الأرواح',building_target_area_m2:'مساحة المبنى المستهدفة (م²)',efficiency:'كفاءة المساحة',gross_floor_area_m2:'إجمالي مساحة الأرضيات (م²)',net_floor_area_m2:'صافي مساحة الأرضيات (م²)',unclassified_space_area_m2:'مساحة الفراغات غير المصنفة (م²)',unclassified_space_count:'عدد الفراغات غير المصنفة'};
 export const unavailableReasons={
   gross_floor_area_m2:'لا توجد طريقة معتمدة لحساب إجمالي مساحة الأرضيات من غلاف المبنى.',
@@ -35,7 +37,7 @@ export const TYPE_ISSUE_NAMES={
   GUEST_PATH_THROUGH_BEDROOM:'طريق الضيوف يمر بغرفة نوم',
   MAJLIS_DINING_ACCESS:'لا يوجد مسار ضيوف مستقل بين المجلس وصالة الطعام',BEDROOM_IN_GUEST_ZONE:'غرفة نوم في جناح الضيوف',BEDROOM_WALL_MAJLIS:'غرفة نوم تلاصق المجلس',EGRESS_CORRIDOR_NARROW:'ممر أضيق من حاجة شاغلي الدور',
   EGRESS_EXITS_TOO_CLOSE:'مخرجان متقاربان',EGRESS_STAIR_NARROW:'بيت درج أضيق من حاجة الهروب',EGRESS_TRAVEL_TOO_LONG:'مسافة الهروب إلى المخرج طويلة',
-  EGRESS_DEAD_END:'ممر مسدود الطرف',EXIT_SEPARATION:'درجا الهروب متقاربان',GUEST_PATH_THROUGH_FAMILY:'طريق الضيوف يمر بفراغات العائلة',GUEST_WC_FAR:'دورة مياه الضيوف بعيدة عن المجلس',
+  EGRESS_DEAD_END:'ممر مسدود الطرف',EXIT_SEPARATION:'درجا الهروب متقاربان',EXIT_STAIR_STOPS:'درج لا ينزل إلى باب الخروج',GUEST_PATH_THROUGH_FAMILY:'طريق الضيوف يمر بفراغات العائلة',GUEST_WC_FAR:'دورة مياه الضيوف بعيدة عن المجلس',
   HC_ADJACENCY_MISSING:'غرفة طبية لا تجاور الغرفة التي تخدمها',HC_BED_CORRIDOR_NARROW:'ممر نقل الأسرّة ضيق',HC_BED_LIFT_MISSING:'لا مصعد للأسرّة',
   HC_BED_LIFT_SMALL:'مصعد الأسرّة صغير',HC_COMPARTMENT_COUNT:'دور رعاية بمنطقة حريق واحدة',HC_COMPARTMENT_NO_EXIT:'منطقة حريق بلا مخرج',
   HC_COMPARTMENT_TOO_LARGE:'منطقة حريق أكبر من الحد',HC_COMPARTMENT_TRAVEL:'غرفة رعاية بعيدة عن حد منطقة الحريق',HC_COMPARTMENT_UNASSIGNED:'غرفة لم تُنسب إلى منطقة حريق',
@@ -62,7 +64,22 @@ export const TYPE_ISSUE_NAMES={
   SCHOOL_MIXED_GENDER:'مدرسة لم يُحدد أنها للبنين أو للبنات',SCHOOL_NO_STAFF_TOILET:'لا دورة مياه للمعلمين',SCHOOL_NO_WAITING_ROOM:'لا غرفة انتظار لأولياء الأمور',
   SCHOOL_PRIVACY_WINDOW:'نافذة فصل منخفضة على الشارع',SCHOOL_YARD_SMALL:'فناء المدرسة صغير',SERVING_PATH_THROUGH_MAJLIS:'طريق التقديم إلى المقلط يمر بالمجلس',
   SINGLE_BATHROOM:'حمامات أقل من غرف النوم',
-  UNASKED_BASEMENT:'قبو لم يُطلب',UNASKED_STOREY:'دور لم يُطلب',WOMEN_MAJLIS_NO_WC:'مجلس النساء بلا دورة مياه خاصة',
+  UNASKED_BASEMENT:'قبو لم يُطلب',UNASKED_STOREY:'دور زائد على ما كتبته',WOMEN_MAJLIS_NO_WC:'مجلس النساء بلا دورة مياه خاصة',
+};
+// A warehouse's, factory's or cold store's notes (warehouse_planning.py): those that can stop an
+// approval first. 26 Dec 2026: each read «ملاحظة تحتاج المراجعة». Held by test_type_review_words.mjs.
+export const WAREHOUSE_ISSUE_NAMES={
+  WAREHOUSE_NO_PERSONNEL_EXIT:'لا باب للأفراد يخرجون منه إلى الخارج',WAREHOUSE_EXITS_SHORT:'مخارج الأفراد أقل من حاجة المبنى',
+  WAREHOUSE_EGRESS_DISTANCE:'المسافة إلى أقرب مخرج طويلة',WAREHOUSE_ROOM_NO_DOOR:'غرفة مغلقة بلا باب',
+  WAREHOUSE_NO_LOADING_DOORS:'لا أبواب تحميل للشاحنات',WAREHOUSE_DOCKS_FEWER_THAN_STATED:'أبواب التحميل أقل من المطلوب',
+  WAREHOUSE_DOCKS_DO_NOT_FIT:'أبواب أرصفة لا يتسع لها الجدار',WAREHOUSE_TRUCKS_OUTSIDE_PLOT:'الشاحنة عند الرصيف تقف خارج الأرض',
+  WAREHOUSE_HALL_NO_EXIT:'الصالة بلا مخرج مباشر إلى الخارج',
+  WAREHOUSE_HANDLING_ROUTE_BROKEN:'مسار الرافعات لا يصل بين كل المناطق',WAREHOUSE_HANDLING_ROUTE_NARROW:'مسار الرافعات أضيق من المطلوب',
+  WAREHOUSE_DOCK_ZONE_INTERIOR:'منطقة أرصفة بلا واجهة خارجية',WAREHOUSE_DOCK_ON_INTERIOR_WALL:'أرصفة على جدار داخلي',
+  WAREHOUSE_DOCK_FRONTAGE_SHORT:'الواجهات لا تتسع لعدد الأرصفة المطلوب',WAREHOUSE_DOCK_SPACING_TIGHT:'أبواب الأرصفة متقاربة',
+  WAREHOUSE_STAGING_SHALLOW:'عمق منطقة التفريغ خلف الرصيف قليل',WAREHOUSE_TRUCK_COURT_SHALLOW:'ساحة الشاحنات أقصر من حاجة المناورة',
+  WAREHOUSE_SETBACKS_NOT_STATED:'المبنى على حد الأرض ولم تُذكر ارتدادات',WAREHOUSE_CLEAR_HEIGHT_LOW:'ارتفاع الجدار منخفض للتخزين',
+  WAREHOUSE_RACK_AISLE_NARROW:'ممر الرفوف ضيق على الرافعة',WAREHOUSE_RACK_SPRINKLER_CLEARANCE:'قمة الرفوف قريبة من السقف',
 };
 const count=n=>n===1?'ملاحظة واحدة':n===2?'ملاحظتان':n<=10?n+' ملاحظات':n+' ملاحظة';
 // The workspace's approval line for the findings that block approval (connected-workspace

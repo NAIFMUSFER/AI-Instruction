@@ -549,13 +549,59 @@ class EndToEnd(unittest.TestCase):
                 model = villa(basement=True)
                 blocking, _ = blocks(model, brief)
                 self.assertEqual(len(blocking), 1)
-                self.assertIn("قبو (B1)", blocking[0]["message"])
+                self.assertIn("وفي التصميم قبو. ", blocking[0]["message"], "its name, never the plan's own id")
                 self.assertIn("كتبتَ في وصفك «", blocking[0]["message"])
                 # The type review's UNASKED_BASEMENT names his words and blocks too.
                 found = [f for f in DZ.storey_findings(model, brief) if f["code"] == "UNASKED_BASEMENT"]
                 self.assertEqual([(f["ruled_out"], f["blocking"]) for f in found], [("basement", True)])
                 typed = TR.review(model, brief)
                 self.assertIn("UNASKED_BASEMENT", {i["code"] for i in typed["blocking"]})
+
+    def test_two_basements_are_two_in_the_note(self):
+        """«وفي التصميم قبو (القبو)» for a villa with two: he had «القبو» deleted and was refused still (26 Dec 2026).
+        Each is called what every other note calls it."""
+        def deep(*names, index=(-2, -1)):
+            model = villa(basement=True)
+            model["floors"]["deep"] = {"rooms": [room(22, "خزان", "storage", 0, 0, 5, 5)]}
+            model["levels"].insert(0, dict(model["levels"][0], id="B2", template="deep", elevation=-6.4))
+            for level, name, at in zip(model["levels"], names, index):
+                level.update(name=name, index=at)
+            return model
+        for names, said in ((("القبو الثاني", "القبو"), "القبو الثاني، القبو"), (("B2", "B1"), "القبو الثاني، القبو"),
+                            (("", ""), "القبو الثاني، القبو"), (("القبو", "القبو"), "القبو الثاني، القبو"),
+                            (("قبو الخزانات", "تسوية"), "قبو الخزانات، تسوية")):
+            with self.subTest(names=names):
+                model = deep(*names)
+                [refused] = blocks(model, "فيلا دورين، بدون قبو")[0]
+                self.assertIn("وفي التصميم أكثر من قبو (%s). " % said, refused["message"])
+                [ruled] = [f for f in DZ.storey_findings(model, "فيلا دورين، بدون قبو") if f["code"] == "UNASKED_BASEMENT"]
+                self.assertEqual(ruled["ar"], "كتبتَ في وصفك «بدون قبو»، وفي التصميم أكثر من قبو (%s). احذفها كلها من التصميم." % said)
+                [added] = [f for f in DZ.storey_findings(model, "فيلا دورين") if f["code"] == "UNASKED_BASEMENT"]
+                self.assertTrue(added["ar"].startswith("أُضيف إلى التصميم أكثر من قبو (%s) لم تطلبها في وصفك. احذفها كلها" % said), added["ar"])
+        same = deep("", "", index=(-1, -1))                     # one number given twice
+        self.assertIn("(دوران باسم القبو)", blocks(same, "فيلا دورين، بدون قبو")[0][0]["message"])
+
+    def test_a_storey_asked_for_by_its_own_name_was_asked_for(self):
+        """«مع بيسمنت» was answered «أُضيف إلى التصميم قبو لم تطلبه». A name that a room carries too asks for no
+        storey: «مواقف لسيارتين» is not a floor of cars under the house (26 Dec 2026)."""
+        def told(name, brief, ident="B1"):
+            model = villa(basement=True)
+            model["levels"][0].update(name=name, id=ident)
+            if ident != "B1":
+                model["levels"][0].pop("kind")
+                model["levels"][0]["template"] = "low"
+                model["floors"]["low"] = model["floors"].pop("basement")
+            return [f["code"] for f in DZ.storey_findings(model, brief)]
+        for ident in ("B1", "L-1"):
+            for name, brief in (("بيسمنت", "فيلا دورين مع بيسمنت"), ("القبو", "فيلا دورين وبيسمنت للمواقف"),
+                                ("التسوية", "فيلا دورين مع تسوية"), ("دور الخدمات", "فيلا دورين مع دور خدمات"),
+                                ("المواقف", "فيلا دورين مع دور مواقف")):
+                self.assertEqual(told(name, brief, ident), [], (name, brief, ident))
+            for name, brief in (("المواقف", "فيلا دورين مع مواقف لسيارتين"), ("المستودع", "فيلا دورين مع مستودع"),
+                                ("التسوية", "فيلا دورين بدون تسوية"), ("التسوية", "فيلا دورين مع تسوية الأرض"),
+                                ("التسوية", "فيلا دورين"),
+                                ("بيسمنت", "فيلا دورين بدون بيسمنت")):
+                self.assertEqual(told(name, brief, ident), ["UNASKED_BASEMENT"], (name, brief, ident))
 
     def test_a_villa_drawn_with_a_basement_and_mabi_qabu_is_refused_by_the_review(self):
         brief = "فيلا دورين، مابي قبو"
@@ -594,7 +640,7 @@ class EndToEnd(unittest.TestCase):
         [found] = [f for f in DZ.storey_findings(annex, brief) if f.get("kind") == "roof_annex"]
         self.assertEqual((found["code"], found["unclear"]), ("UNASKED_STOREY", "annex"))
         self.assertEqual(found["ar"], "كتبتَ في وصفك «بدون قبو وملحق»، ولم يتضح هل «ملحق» مستبعد أيضًا أم مطلوب، وفي "
-                                      "التصميم ملحق علوي (R). لا يُضاف قبل أن تجيب: احذفه من التصميم، أو اكتب «بدون ملحق» "
+                                      "التصميم ملحق علوي. لا يُضاف قبل أن تجيب: احذفه من التصميم، أو اكتب «بدون ملحق» "
                                       "أو «مع ملحق» في الوصف.")
         [said] = [i["message"] for i in TR._dwelling(annex, brief) if i["code"] == "UNASKED_STOREY"]
         self.assertTrue(said.startswith("كتبتَ في وصفك «بدون قبو وملحق»، ولم يتضح هل «ملحق» مستبعد"), said)
@@ -617,9 +663,9 @@ class EndToEnd(unittest.TestCase):
                 with self.subTest(level=level["id"]):
                     theirs = DZ.level_kind(model, level)
                     self.assertEqual(B.storey_kind(model, level), theirs if theirs != "storey" else None)
-        self.assertEqual(B.absent_found(annex, "annex"), "ملحق (R)")
+        self.assertEqual(B.absent_found(annex, "annex"), "ملحق (الملحق العلوي)")
         self.assertIsNone(B.absent_found(bare_roof, "annex"))
-        self.assertEqual(B.absent_found(mezzanine, "mezzanine"), "ميزانين (M)")
+        self.assertEqual(B.absent_found(mezzanine, "mezzanine"), "ميزانين")
 
 
 # ── every path ────────────────────────────────────────────────────────────────
@@ -687,14 +733,14 @@ class EveryPath(unittest.TestCase):
 
     def test_the_quick_generator(self):
         from test_connected_workspace import Runner
-        # FB-15: the quick generation is reviewed before it ends: the drawn pool ends it
-        # «needs repair», the draft saved, and its list says the negation in his words.
-        with self.assertRaises(S.PlanNeedsRepair) as needs:
-            S.generate_and_save(self.store, PROJECT, ACTOR, generate_command(QUICK_BRIEF),
-                                runner=Runner(workspace_model(pool=True)))
-        rid = needs.exception.revision_id
-        self.assertTrue(any("«بدون مسبح»" in b["message"] for b in needs.exception.blocking),
-                        needs.exception.blocking)
+        # FB-15: the quick generation is reviewed before it ends. The drawn pool moves to the
+        # site, where the review leaves one note: the customer's own
+        # words against it. Nothing in the plan needs repair, so the design is saved, and no one
+        # can approve it before he decides (the pool, or his «بدون مسبح»).
+        rid = S.generate_and_save(self.store, PROJECT, ACTOR, generate_command(QUICK_BRIEF),
+                                  runner=Runner(workspace_model(pool=True)))
+        saved = S.workspace(self.store, PROJECT, ACTOR).get(rid).model
+        self.assertEqual([g["kind"] for g in saved["site"]["garden"]], ["pool"])
         rows = json.loads(S.workspace(self.store, PROJECT, ACTOR).get(rid).requirements_json)
         self.assertIn((B.ABSENT_METRIC, "pool"), {(r["metric"], r.get("key")) for r in rows})
         self.refused(rid)

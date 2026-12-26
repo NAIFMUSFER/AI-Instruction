@@ -64,10 +64,13 @@ def villa(site):
               "windows": [{"id": "west_window", "edge": "W", "offset": 4, "width": 2, "height": 1.5, "sill": 0.9}]},
              {"id": "stairs", "name": "نواة درج", "role": "stairs", "core_id": "stair_core", "rect": [12, 6, 4, 8],
               "walls": ["N", "S", "W", "E"], "doors": [door("living_access", "W", 1.5)], "windows": []}]
+    # The street door is the ground storey's alone: upstairs it opened onto a fall (audit 25 Dec 2026).
+    upper = copy.deepcopy(rooms)
+    upper[0]["doors"] = upper[0]["doors"][1:]
     return {"meta": {"type": "residential", "name": "Owner site villa"}, "site": copy.deepcopy(site),
             "wall_h": 4.05, "wall_t": 0.2, "floor_height": 3.2,
-            "levels": [{"index": 0, "template": "home", "elevation": 0}, {"index": 1, "template": "home", "elevation": 4.2}],
-            "floors": {"home": {"rooms": rooms}}}
+            "levels": [{"index": 0, "template": "home", "elevation": 0}, {"index": 1, "template": "upper", "elevation": 4.2}],
+            "floors": {"home": {"rooms": rooms}, "upper": {"rooms": upper}}}
 
 
 def approved(model):
@@ -241,6 +244,48 @@ class SheetsWithoutSite(unittest.TestCase):
         p1 = project(rev, upper)
         self.assertNotIn("site", D.level_drafting(rev.model, upper, p1["primitives"], p1["source_map"]))
         print("PASS: the pilot's deck rings its pool, and only the ground-floor sheet shows the site")
+
+
+class PlacesKnownByTheirName(unittest.TestCase):
+    """25 Dec 2026: a school's pitch, its pupils' entrance and its play area were named in the design and on no
+    sheet. A place ACS knows no form for (a pond, an assembly point) is its outline and its name, with no tone."""
+    PLACES = {"pitch": ("green", "ملعب كرة قدم", [22, 10, 16, 12]), "way": ("paving", "مدخل الطلاب", [12, 0.5, 6, 4]),
+              "play": ("paving", "منطقة ألعاب", [22, 24, 8, 6]), "load": ("paving", "منطقة تحميل", [30, 0.5, 6, 6]),
+              "pond": ("area", "بركة أسماك", [32, 24, 5, 4]), "meet": ("area", "نقطة التجمع", [2, 24, 5, 4])}
+
+    def test_every_sheet_draws_and_names_them(self):
+        import ezdxf
+        site = {"w": 40, "d": 32, "features": [{"id": sid, "kind": "zone", "name": name, "rect": rect}
+                                               for sid, (_kind, name, rect) in self.PLACES.items()]}
+        ws, rev = approved(villa(site))
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            export_approved_cad(ws, rev.id, 0, out / "g.svg")
+            export_approved_cad(ws, rev.id, 0, out / "g.dxf")
+            export_approved_pdf(ws, rev.id, out / "g.pdf")
+            svg, pdf = (out / "g.svg").read_text(encoding="utf-8"), (out / "g.pdf").read_bytes()
+            msp = ezdxf.readfile(out / "g.dxf").modelspace()
+            root = ET.fromstring(svg)
+        drawn = {g.get("data-site-id"): (g.get("data-site-feature"), g.find("%stitle" % SVG).text)
+                 for g in root.iter("%sg" % SVG) if g.get("data-site-feature")}
+        self.assertEqual(drawn, {sid: (kind, name) for sid, (kind, name, _rect) in self.PLACES.items()})
+        written = {t.text for t in root.iter("%stext" % SVG) if t.get("data-layer") == "A-SITE-IDEN"}
+        names = {name for _kind, name, _rect in self.PLACES.values()}
+        self.assertTrue(names <= written, names - written)
+        self.assertNotIn(".A-SITE-AREA.site-area", root.find("%sstyle" % SVG).text, "no tone")
+        self.assertTrue(names <= {t.dxf.text for t in msp.query('TEXT[layer=="A-SITE-IDEN"]')})
+        self.assertEqual((len(msp.query('HATCH[layer=="A-SITE-AREA"]')), len(msp.query('LINE[layer=="A-SITE-AREA"]'))), (0, 8))
+        from pypdf import PdfReader
+        import io
+        page = PdfReader(io.BytesIO(pdf)).pages[0].get_contents().get_data()
+        for name in names:
+            self.assertIn(("﻿" + name).encode("utf-16-be").hex().upper().encode(), page, name)
+
+    def test_a_sheet_without_such_a_place_has_no_layer_for_it(self):
+        ws, rev = approved(villa(OWNER_SITE))
+        with tempfile.TemporaryDirectory() as temp:
+            export_approved_cad(ws, rev.id, 0, Path(temp) / "g.svg")
+            self.assertNotIn("A-SITE-AREA", (Path(temp) / "g.svg").read_text(encoding="utf-8"))
 
 
 class SurfacesWithinOthers(unittest.TestCase):

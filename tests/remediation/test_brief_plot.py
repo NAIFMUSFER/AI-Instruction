@@ -74,6 +74,71 @@ class BriefPlot(unittest.TestCase):
             with self.subTest(brief=case["brief"], plot=case["plot"]):
                 self.assertEqual(filled(case["brief"], case["plot"]), case["expect"])
 
+    def test_a_box_that_says_otherwise_than_the_words_is_refused_before_paying(self):
+        # field_links#2 (audit 25 Dec 2026): 3 m typed over «6 م من الشارع» was built without a word;
+        # so were a street, its width, the entrance side, the building ratio and the parking places.
+        self.assertGreaterEqual(len(CASES["conflicts"]), 59)
+        for case in CASES["conflicts"]:
+            plot = P.validate_input(case["plot"])
+            found = P.field_conflicts(case["brief"], plot, case.get("front"))
+            self.assertEqual([[c["box"], c["label"], c["said"], c["typed"]] for c in found], case["says"], case)
+            said = P.fields_conflict(case["brief"], plot) or ""      # the block alone does not say which street he chose
+            asked = [c for c in case["says"] if c[0] != "front"]
+            self.assertEqual(said.count("تعارض"), len(asked), case)
+            for _, label, words, typed in asked:
+                self.assertIn("%s: الوصف يذكر %s والحقل %s. صحّح أحدهما قبل البدء." % (label, words, typed), said)
+        self.assertEqual(P.field_conflicts("", {"streets": ["N"]}), [])
+        self.assertIn("عدد المواقف: الوصف يذكر 6 والحقل 2", P.fields_conflict("عمارة فيها 6 مواقف سيارات", {"parking": {"count": 2}}))
+        self.assertIsNone(P.fields_conflict("عمارة فيها 6 مواقف سيارات", {"parking": {"count": 8}}))
+        command = {"action": "generate", "job_id": "11111111-1111-4111-8111-111111111111", "brief": LIVE, "requirements": villa(),
+                   "expected_head": None, "option": "A", "confirmed": True, "max_provider_calls": 12, "plot": {"setbacks_m": {"N": 3}}}
+        with self.assertRaises(S.PlanError) as caught:
+            S.generation_command(command)
+        self.assertEqual(caught.exception.code, "BRIEF_FIELDS_CONFLICT")
+        # Read in the page's confirmation before he started, it is his yes; another one is not.
+        said = str(caught.exception)
+        start = S.generation_command(dict(command, as_written=[said]))
+        self.assertEqual(start["plot"], {"setbacks_m": {"N": 3}})
+        self.assertEqual(S.generation_command(start), start, "the job reads the command it was given again")
+        with self.assertRaises(S.PlanError) as other:
+            S.generation_command(dict(command, as_written=[said], plot={"setbacks_m": {"N": 3}, "max_coverage": 0.9},
+                                      brief=LIVE + " نسبة البناء 60%."))
+        self.assertIn("نسبة البناء", str(other.exception))
+        self.assertNotIn("ارتداد", str(other.exception))
+        for bad in (True, [], "نعم", [""], [3]):
+            with self.assertRaises(S.PlanError, msg=bad):
+                S.generation_command(dict(command, as_written=bad))
+
+    def test_a_number_said_of_a_part_or_as_a_limit_does_not_stop_a_sound_request(self):
+        # Checker, 26 Dec 2026: the annex's ratio, the first floor's setback, a minimum and a range
+        # were read as the land's own, and «ابدأ توليد هذا الخيار» was refused with a contradiction
+        # that was not there. Release 1 accepted each of these.
+        land = "فيلا دورين%s على أرض 20 × 30 م، أربع غرف نوم. "
+        ways = [(" وملحق علوي", 3, "نسبة بناء الملحق العلوي 50% من السطح.", {"max_coverage": 0.6}),
+                (" وملحق علوي", 3, "نسبة بناء الملحق 50% ونسبة البناء 60%.", {"max_coverage": 0.6}),
+                ("", 2, "نسبة البناء لا تقل عن 50%.", {"max_coverage": 0.6}),
+                ("", 2, "نسبة البناء من 50% إلى 60%.", {"max_coverage": 0.6}),
+                ("", 2, "ارتداد الدور الأول 3 م من الأمام.", {"setbacks_m": {"N": 2, "E": 2, "S": 2, "W": 2}}),
+                ("", 2, "نسبة البناء 60%.", {"max_coverage": 0.6})]
+        for annex, levels, said, plot in ways:
+            with self.subTest(said=said):
+                command = {"action": "generate", "job_id": "11111111-1111-4111-8111-111111111111", "brief": land % annex + said,
+                           "requirements": villa(levels=levels), "expected_head": None, "option": "A", "confirmed": True,
+                           "max_provider_calls": 12, "plot": plot, "building_type": "villa"}
+                self.assertEqual(S.generation_command(command)["brief"], command["brief"])
+
+    def test_the_page_keeps_no_comparison_of_the_land_of_its_own(self):
+        # A copy in core/plot-rules.mjs compared the setbacks alone; the page asks the server for all of them.
+        for path in sorted((HERE.parents[1] / "public/app").rglob("*.mjs")):
+            self.assertNotRegex(path.read_text(encoding="utf-8"), "setbackConflicts|BRIEF_FIELDS_CONFLICT", str(path))
+
+    def test_one_typed_setback_keeps_the_others_the_words_state(self):
+        row = lambda side: {"metric": "stated_setback_m", "side": side, "expected": 2}
+        command = {"brief": LIVE, "plot": {"setbacks_m": {"N": 7}}}
+        self.assertTrue(S._held_otherwise(row("front"), [], command))
+        for side in ("sides", "back", "S"):
+            self.assertFalse(S._held_otherwise(row(side), [], command), side)
+
     def test_the_live_job_is_generated_with_its_own_street_and_setbacks(self):
         rules = S.plot_rules({"plot": {}, "brief": LIVE, "requirements": villa(), "option": None, "program": None})
         self.assertEqual((rules["streets"], rules["street_source"]), (["N"], "user"))

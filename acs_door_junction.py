@@ -42,7 +42,7 @@ def _conflicts(model):
                 continue
             for door in room.get('doors') or []:
                 side = door.get('edge') if isinstance(door, dict) else None
-                if side not in access.OPPOSITE or access._leafless(door) or not access.wall(room, side):
+                if side not in access.OPPOSITE or access.open_passage(door) or not access.wall(room, side):
                     continue
                 span = access._door_span(room, side, door)
                 line, start, end = access.edge(room, side)

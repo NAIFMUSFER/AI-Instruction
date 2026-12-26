@@ -124,6 +124,18 @@ class SetbackLine(unittest.TestCase):
         self.assertEqual(after["floors"]["t"]["rooms"][0]["rect"][0], 3.0, "never one storey without the other")
         self.assertEqual(len(notes), 3)
 
+    def test_a_desk_against_the_outer_wall_goes_in_with_it(self):
+        """It stayed on its place on the plan, and the wall that moved in stood on it."""
+        model = offices()
+        for template in ("g", "t"):
+            model["floors"][template]["rooms"][0]["furniture"] = [
+                {"kind": "desk", "x": 0.4, "z": 7.0, "w": 0.6, "d": 1.4}, {"kind": "chair", "x": 1.2, "z": 7.0, "w": 0.5, "d": 0.5}]
+        after, _ = L.pull_in(model, self.rows, BRIEF)
+        for template in ("g", "t"):
+            desk, chair = after["floors"][template]["rooms"][0]["furniture"]
+            self.assertAlmostEqual(desk["x"] - 0.3, 0.1, places=6, msg="against the wall's face, as it was")
+            self.assertAlmostEqual(chair["x"], 1.1, places=6, msg="its place on the plan")
+
     def test_the_design_is_told_where_a_setback_ends(self):
         words = " ".join(AD.system_prompt(True).split())
         self.assertIn("a setback ends at the wall's outer face", words)

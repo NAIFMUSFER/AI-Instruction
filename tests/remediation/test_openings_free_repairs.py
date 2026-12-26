@@ -125,9 +125,11 @@ class RoomGroups(unittest.TestCase):
 
 
 class TheLivePlan(unittest.TestCase):
-    def test_as_saved_it_left_37_findings(self):
+    def test_as_saved_it_left_35_findings(self):
+        # 37 before 25 December 2026, when flats asked the two halves of a door to meet to the
+        # last bit; one door drawn a few centimetres apart is read as one in every building.
         found = hard(A.detail_issues(live()))
-        self.assertEqual(len(found), 37)
+        self.assertEqual(len(found), 35)
         self.assertEqual(len([i for i in found if i.get("room_ref", [None])[0] == UPPER]), 24)
         self.assertIn((GROUND, GROUND + "_elevator"), cut(live()))
         self.assertIn((UPPER, UPPER + "_elevator"), cut(live()))
@@ -424,11 +426,50 @@ class ADoorOntoTheAir(unittest.TestCase):
         self.assertEqual(model, before)
         self.assertEqual(self.void(model), [living["id"]])
 
-    def test_without_plot_rules_no_door_is_judged(self):
+    def test_without_plot_rules_the_door_goes_too(self):
+        # The review stops every plan on such a door since 25 Dec 2026, plot rules or none.
         model = self.ready()
-        before = copy.deepcopy(model)
-        self.assertEqual(G._void_doors(model, None, None), 0)
-        self.assertEqual(model, before)
+        self.assertEqual(G._void_doors(model, None, None), 1)
+        self.assertEqual(self.void(model), [])
+
+
+class ARoomOffItsPlaceBuysNoOpenings(unittest.TestCase):
+    """25 Dec 2026: a stair off the storey below, or an upper room over nothing, asked for every
+    room's openings a second time, and no door or window can move a room."""
+    def asked(self, change):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import review_plans as RP
+        model = RP.flats()
+        change(model, RP.rooms(model, "ground"), RP.rooms(model, "upper"))
+        rooms = [r for f in model["floors"].values() for r in f["rooms"]]
+
+        def reply(text, **_):
+            wanted = json.loads(text)["requested_ids"]
+            return json.dumps({"rooms": [{"id": r["id"], **{k: r.get(k) or [] for k in ("doors", "windows", "points")}}
+                                         for r in copy.deepcopy(rooms) if r["id"] in wanted]})
+
+        with patch.object(U, "call_llm", side_effect=reply) as paid:
+            G.detail(model, "عمارة", {"used": 0, "limit": 12}, requirements=[], keep_unresolved=True)
+        return paid.call_count, model
+
+    def test_only_what_openings_can_cure_is_asked_again(self):
+        from acs_validate import position_findings, validate_building
+        first, _ = self.asked(lambda *_: None)
+        for change, word in ((lambda m, ground, upper: upper["u_stair"].update(rect=[6.5, .5, 3, 5.5]), "ليس فوق موضعه"),
+                             (lambda m, ground, upper: m["floors"]["ground"]["rooms"].remove(ground["g_b_kitchen"]), "معلّق")):
+            calls, model = self.asked(change)
+            told = position_findings(model)
+            self.assertTrue(told and all(word in line for line in told), told)
+            self.assertLessEqual(set(told), set(validate_building(model)[0]))
+            self.assertEqual(calls, first)
+
+    def test_what_openings_can_cure_is_still_asked_beside_it(self):
+        first, _ = self.asked(lambda *_: None)
+        def both(model, ground, upper):
+            upper["u_stair"]["rect"] = [6.5, .5, 3, 5.5]
+            door = upper["u_a_bed"]["doors"][0]
+            upper["u_a_bed"]["windows"] = [{"edge": door["edge"], "offset": door["offset"], "width": 1.0, "height": 1.2, "sill": .9}]
+        self.assertGreater(self.asked(both)[0], first)
 
 
 class APlanIsNotDiscarded(unittest.TestCase):
@@ -439,6 +480,7 @@ class APlanIsNotDiscarded(unittest.TestCase):
         G._single_doors(model)
         G._twin_doors(model, None)
         G._reach_doors(model, None, None)
+        G._void_doors(model, None, None)
         bedroom = room(model, UPPER, "apartment_2_bedroom_3")
         door = bedroom["doors"][0]
         bedroom["windows"] = [{"edge": door["edge"], "offset": door["offset"], "width": 1.0, "height": 1.2, "sill": 0.9}]

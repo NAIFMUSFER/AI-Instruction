@@ -69,7 +69,7 @@ Building JSON (كل الأبعاد بالمتر):
            "paths":  [ {"id":str,"rect":[x,z,w,d]} ]?,
            "gates":  [ {"id":str,"name":str,"edge":"N|S|E|W","x":float,"width":float} ]?},
   "floor_height": float, "wall_h": float, "wall_t": float,
-  "levels": [ {"index": int, "name": str, "template": str} ],  // index 0 = الأسفل
+  "levels": [ {"index": int, "name": str, "template": str} ],  // index 0 = الدور الأرضي المفتوح على الشارع، والقبو تحته -1
   "floors": { "<template>": { "rooms": [ Room ] } }
 }
 Room = {
@@ -1735,7 +1735,8 @@ def validate(building, inherited_opening_ids=None):
     for tmpl, fdef in building["floors"].items():
         for r in fdef.get("rooms", []):
             assert "rect" in r and len(r["rect"]) == 4, "غرفة بلا rect صحيح: %s" % r.get("id")
-    lv, lv_issues = PC.normalise_levels(building.get("levels"), building.get("floors"))
+    # A new plan is numbered from the street; an edit keeps its saved plan's numbers (edited).
+    lv, lv_issues = PC.normalise_levels(building.get("levels"), building.get("floors"), recount=inherited_opening_ids is None)
     if lv:
         building["levels"] = lv
     if lv_issues:
@@ -1810,7 +1811,8 @@ def edit_request(building, notes):
         "- الغرفة الجديدة تُكتب كاملة بـid جديد وrect، وكذلك الباب والنافذة والقطعة الجديدة.\n"
         "- عدم الذكر ليس حذفًا. اكتب الحذف في removed: غرفة {\"floor\": \"<template>\", \"room\": \"<id>\"}، "
         "أو عنصر فيها بإضافة \"in\": \"doors\" و\"id\": \"<id العنصر>\"، "
-        "أو عنصر موقع {\"site\": \"garden\", \"id\": \"<id>\"}، أو دور {\"level\": \"<id الدور>\"}. ولإزالة مفتاح اجعله null.\n"
+        "أو عنصر موقع {\"site\": \"garden\", \"id\": \"<id>\"}، أو دور {\"level\": \"<id الدور>\"}، "
+        "أو مخطط كامل لا يستعمله أي دور في levels {\"floor\": \"<template>\"}. ولإزالة مفتاح اجعله null.\n"
         "- إذا تغيّر جدار بين غرفتين، أو باب مكتوب في الغرفتين على جانبيه، فاكتب الغرفتين معًا.\n"
         "- إن كان قالب الدور مشتركًا بين عدّة levels والمطلوب دور منها وحده فانسخ القالب في copies: "
         "{\"from\": \"<template>\", \"to\": \"<اسم جديد>\", \"levels\": [\"<id الدور>\"]}، ثم عدّل القالب الجديد في edit.\n"
@@ -1895,6 +1897,9 @@ def edited(building, inherited, shown, raw):
         rekey_new_openings(building, raw, inherited)
     except (AttributeError, TypeError, KeyError):
         pass                    # a malformed reply fails in validate() below, as before
+    # A storey added or removed: the storeys are counted again here, once, so a basement stays
+    # under the ground and no storey floats above a gap.
+    raw = CHANGES.restack(building, raw)
     reply_levels = json.loads(json.dumps(raw.get("levels")))
     # validate() rejects missing identities and any repeat the source lacked.
     try:
@@ -1908,6 +1913,12 @@ def edited(building, inherited, shown, raw):
     # placement context, so it alone failed the edit with LOCK_CONTEXT_CHANGED.
     if reply_levels == building.get("levels"):
         out["levels"] = reply_levels
+    else:                       # «أضف قبوًا»: a basement added as 0 leaves the ground floor its number
+        from acs_storey_names import number_from_street
+        number_from_street(out, saved=building.get("levels"))
+    # The storeys have their final numbers here: the stairs that name them are drawn for them, once.
+    from acs_stairs import redraw_stairs
+    out = redraw_stairs(building, out)
     out.setdefault("meta", {}).setdefault("type", bt)
     from acs_brief_check import JUDGED_KEY
     out["meta"].pop(JUDGED_KEY, None)
@@ -1976,7 +1987,7 @@ OUTLINE_MSG = (
     # KI-24، وصار كل مبنى كبير يُبنى ولا يُعرَض. مُعاد هنا، ومحروسٌ في
     # validate() فلا يعود يعتمد على طاعة النموذج للتوجيه.
     '  "levels":[{"index":0,"id":"L0","name":"","template":""}],  '
-    '// index عدد صحيح يبدأ من صفر للأسفل، ويزيد واحداً لكل دور فوقه\n'
+    '// index عدد صحيح: صفر للدور الأرضي، ويزيد واحداً لكل دور فوقه، والقبو تحته -1\n'
     '  "zones":[ {"id":"معرّف قصير بالإنجليزية","role":"وظيفة الحيّز",'
     '"template":"قالب الطابق من levels"} ] }\n\n'
     # G-quickgen (live job 44a7bc7f): «اسم قالب الدور» بعد «دور الحيّز» قُرئ

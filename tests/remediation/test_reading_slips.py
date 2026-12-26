@@ -177,6 +177,15 @@ def sizes(brief):
     return [(r["family"], r["sides"], r["count"]) for r in rows(brief, "stated_room_size_m")]
 
 
+class StoreysNamedApart(unittest.TestCase):
+    def test_a_count_is_read_as_he_said_it_beside_a_storey_named_apart(self):
+        """«عمارة 3 أدوار فوق شقق وتحت محلات» is three storeys. No rule of words tells it from three
+        storeys over the shops, so none is added to a count (tried and taken back on 26 Dec 2026)."""
+        cases = json.loads((Path(__file__).parent / "fixtures/brief_check/storeys_over.json").read_text(encoding="utf-8"))
+        for brief, n, *_ in cases["briefs"]:
+            self.assertEqual([r["expected"] for r in rows(brief, "level_count")], [n] if n else [], brief)
+
+
 class RoomSizes(unittest.TestCase):
     def test_a_bathroom_said_hammam(self):
         self.assertEqual(sizes("استراحة: وحمام عائلي 3.5 × 2.5 م، وغرفة نوم 5 × 3 م"),
@@ -288,6 +297,14 @@ class OtherFacts(unittest.TestCase):
             self.assertEqual(facts(brief, "stated_parking_count"), [row], brief)
         for brief in ("مستودع فيه 4 موقف للشاحنات", "مواقف الشاحنات لـ 6 سيارات", "بدون 20 موقفا",
                       "مستودع 20 موقف انتظار", "عرض الموقف 2.5 م"):
+            self.assertEqual(facts(brief, "stated_parking_count"), [], brief)
+
+    def test_one_parking_place_in_words(self):
+        # The line a parking box of one is sent as (core/typed-lines.mjs), and one place for each flat, which is not a total.
+        for brief in ("فيلا دورين. موقف واحد للسيارات.", "فيلا: وموقف لسيارة واحدة", "فيلا: حديقة وموقف سيارة واحد"):
+            self.assertEqual([n for n, _ in facts(brief, "stated_parking_count")], [1], brief)
+        for brief in ("فيلا بدون موقف واحد للسيارات", "عمارة: لكل شقة موقف واحد للسيارات", "عمارة: موقف واحد للسيارات لكل شقة",
+                      "كل فيلا لها موقف واحد للسيارات", "مستودع: موقف واحد للشاحنات"):
             self.assertEqual(facts(brief, "stated_parking_count"), [], brief)
 
     def test_prayer_rooms_and_lifts_said_in_the_plural(self):

@@ -16,7 +16,7 @@ const OFFICIAL = 'https://acs.example.test', PREVIEW = 'main--acs.example.test';
 function harness(handler, initial=null, hostname='acs.example.test', hash='', options={}) {
   const map=new Map(initial?[[KEY,JSON.stringify(initial)]]:[]), calls=[], entered=[], nodes=new Map(), listeners={};
   if(options.recovery)map.set("acs_password_recovery_v1",options.recovery);
-  const tab=options.tab||new Map(), navigations=[];
+  const tab=options.tab||new Map(), navigations=[], told=[];
   function element(id){
     if(nodes.has(id))return nodes.get(id);
     const events={}, classes=new Set();
@@ -27,9 +27,9 @@ function harness(handler, initial=null, hostname='acs.example.test', hash='', op
     nodes.set(id,e);return e;
   }
   const document={readyState:'loading',getElementById:element,querySelector:()=>null,
-    addEventListener(){},createElement:()=>element('new'),body:{classList:{remove(){}}}};
+    addEventListener(){},dispatchEvent(e){told.push(e.type);},createElement:()=>element('new'),body:{classList:{remove(){}}}};
   const location={hostname,origin:'https://'+hostname,hash,pathname:options.pathname||'/',search:options.search===undefined?'?signin=1':options.search,reload(){h.reloads++;},assign(url){navigations.push(url);}};
-  const ctx={document,location,history:{replaceState(a,b,url){const u=new URL(url,location.origin);location.hash=u.hash;location.search=u.search;}},console,setTimeout,clearTimeout,AbortController,URL,URLSearchParams,CustomEvent:class{},
+  const ctx={document,location,history:{replaceState(a,b,url){const u=new URL(url,location.origin);location.hash=u.hash;location.search=u.search;}},console,setTimeout,clearTimeout,AbortController,URL,URLSearchParams,CustomEvent:class{constructor(type){this.type=type;}},
     crypto:webcrypto,TextEncoder,btoa:s=>Buffer.from(s,'binary').toString('base64'),
     sessionStorage:{getItem:k=>tab.get(k)||null,setItem:(k,v)=>tab.set(k,v),removeItem:k=>tab.delete(k)},
     localStorage:{get length(){return map.size;},key:i=>Array.from(map.keys())[i]??null,getItem:k=>map.get(k)||null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)},
@@ -38,7 +38,7 @@ function harness(handler, initial=null, hostname='acs.example.test', hash='', op
     window:{ACS_API:options.api||{configured:'https://api.example.test',officialOrigin:options.officialOrigin===undefined?OFFICIAL:options.officialOrigin,
       ...(options.officialOrigins?{officialOrigins:options.officialOrigins}:{}),url:p=>'https://override.example.test'+p},
       addEventListener:(k,fn)=>{listeners[k]=fn;}}};
-  const h={ctx,calls,map,tab,navigations,nodes,entered,reloads:0,el:element,listeners};
+  const h={ctx,calls,map,tab,navigations,told,nodes,entered,reloads:0,el:element,listeners};
   vm.runInNewContext(source,ctx);
   h.auth=ctx.window.ACS_AUTH;
   h.init=()=>h.auth.init(identity=>{entered.push(identity);});
@@ -174,6 +174,12 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     signin.init();await signin.el('acsAuthGoogle').emit('click');
     assert.match(signin.el('acsAuthStatus').textContent,/^تعذّر الوصول إلى خدمة الدخول: ربما حُجب الطلب/);
   });
+  await test('a refusal that came without words is marked, so the page names what did not happen',async()=>{
+    const ask=body=>harness(()=>response(body,400)).auth.acsFetchJSON('/v1/projects/p1/workspace',{}).catch(e=>e);
+    const wordless=await ask({ok:false,error:{code:'UNKNOWN_ACTION'}});
+    assert.equal(wordless.code,'UNKNOWN_ACTION');assert.equal(wordless.unsaid,true);
+    assert.equal((await ask({error:{code:'X',message:'السبب كما قاله الخادم.'}})).unsaid,undefined);
+  });
   await test('a stored session on the default public URL retains authenticated entry',async()=>{
     const h=harness(()=>response({project:{id:'project-a'},user:{id:'user-a'}}),session(),'acs.example.test','',{search:''});
     h.init();await settle();assert.equal(h.entered[0].mode,'supabase');assert.equal(h.calls.length,1);
@@ -244,6 +250,23 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     assert.equal(h.entered.length,1);assert.equal(h.entered[0].project.id,'existing-project');
     assert.equal(h.entered[0].name,'Fixture Name');assert.ok(!h.map.get(KEY).includes('do-not-store'));
     assert.equal(h.calls.length,2);
+  });
+  await test('a sign-out, an ended session and another person signing in leave no project name in the tab',async()=>{
+    // Checker 25 Dec 2026: the next person on the tab read «تركت تصميمًا جاريًا في مشروع «…»» with the
+    // name of the one before (test_member_page_state_browser.cjs next-person looks at the whole tab).
+    const kept=['acs_left_running','acs_open_example','acs_project_deleted'];
+    const after=async change=>{   // user-a comes back from Google to a tab that keeps all three
+      const h=harness((path)=>path.endsWith('google/exchange')?response(session())
+        :response({project:{id:'project-a',name:'فيلا سارة'},user:{id:'user-a'}}),session(),'acs.example.test','',{search:'?code='+CODE,tab:pending({user_id:'user-a'})});
+      for(const key of kept)h.tab.set(key,JSON.stringify({id:'project-a',name:'فيلا سارة'}));
+      h.init();await settle();assert.equal(h.entered.length,1);h.ctx.window.ACS={...h.ctx.window.ACS,authSession:session()};
+      change(h);return kept.filter(key=>h.tab.has(key));
+    };
+    const elsewhere=next=>h=>{next?h.map.set(KEY,JSON.stringify(next)):h.map.delete(KEY);h.listeners.storage({key:KEY});};
+    assert.deepEqual(await after(()=>{}),kept,'the same person keeps what his tab was doing');
+    assert.deepEqual(await after(elsewhere(session({user:{id:'user-b',email:'b@example.test'}}))),[],'another person signed in on another tab');
+    assert.deepEqual(await after(elsewhere(null)),[],'he signed out on another tab');
+    assert.deepEqual(await after(h=>h.auth.clearSession()),[],'he signed out here, or his session ended');
   });
   await test('a refreshed tab reopens its own project, not the one another tab opened last',async()=>{
     // Live QA 2026-12-10: tab A refreshed onto the project tab B had opened. This tab's
@@ -532,6 +555,8 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     assert.equal(h.ctx.window.ACS.authSession,undefined);
     assert.equal(h.el('acsAuthTitle').textContent,'تسجيل الدخول');
     assert.match(h.el('acsAuthStatus').textContent,/انتهت جلسة الدخول.*كما هي/);
+    // The workspace is told, so it closes its windows: one left modal took every press of this form.
+    assert.ok(h.told.includes('acs:session-over'));
     assert.equal(h.el('acsAuthStatus').attrs.role,'status','an expiry is told, not alarmed');
   });
   await test('a revoked refresh before any project opened adds no expiry message',async()=>{

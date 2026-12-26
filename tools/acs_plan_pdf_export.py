@@ -307,7 +307,9 @@ def _page_stream(projection: dict, page_number: int, total_pages: int,
     pdf.poly("C-PROP", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], False)
     # The site outside the building, under everything else (ground floor only).
     for op in ops["site"]:
-        if op["op"] == "fill":
+        if op.get("tone") is False:
+            continue                           # an outline has no tone
+        elif op["op"] == "fill":
             pdf.fill_loops(pdf.std.layer_spec(op["layer"])["fill"], [[to_paper(pt) for pt in loop] for loop in op["loops"]])
         elif op["op"] == "loops":
             for loop in op["loops"]:

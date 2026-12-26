@@ -114,12 +114,17 @@ ROOM_TABLE = {
                  'source': ('SA_SCHOOL_PRACTICE',), 'severity': 'error', 'basis': 'practice'},
 }
 ROLES = tuple(ROOM_TABLE)
+# The words this pack knows a room by; a plan that says another of a room's words is read under them (C.read_roles).
+KNOWN_ROLES = frozenset(ROOM_TABLE) | frozenset(LOADS)
 TEACHING_ROLES = ('classroom', 'science_lab', 'computer_lab')
 
 
+CORRIDOR_CROWD = 100      # IBC 2015 Table 1020.2: 1829 mm in Group E for a corridor serving 100 or more
+CORRIDOR_USUAL_M = 2.4    # Saudi practice from the same number (SA_SCHOOL_PRACTICE); narrower is noted
+
+
 def _corridor(load):
-    """IBC 2015 Table 1020.2: 1829 mm in Group E for a corridor serving 100 or more."""
-    return 1.829 if load >= 100 else 1.118 if load >= 50 else 0.914
+    return 1.829 if load >= CORRIDOR_CROWD else 1.118 if load >= 50 else 0.914
 
 
 EGRESS = {'travel_m': (200 * C.FT, 250 * C.FT), 'single_exit': {0: 49, 1: 0, 2: 0}, 'corridor_m': _corridor}
@@ -207,6 +212,12 @@ def _students(options):
     return size, (k if type(k) is int and k > 0 else None)
 
 
+def class_floor(options=None):
+    """The least floor of a class of the brief's size, in the whole metres the designer is told: the
+    one figure of the counted program and of the sizes sent with it (acs_design_rules)."""
+    return math.ceil(_students(options or {})[0] * CLASSROOM_M2)
+
+
 def program_text(options=None):
     """{'gender': 'boys'|'girls'|'early_childhood', 'classrooms': n, 'class_size': n}."""
     options = options or {}
@@ -217,7 +228,7 @@ def program_text(options=None):
     gender = options.get('gender')
     lines = ['برنامج المدرسة المحسوب (أرقام يُفحص المخطط عليها):',
              '- ' + str(rooms) + ' فصلًا × ' + str(size) + ' طالبًا = ' + str(students) + ' طالبًا.',
-             '- مساحة الفصل ' + C.fmt(math.ceil(size * CLASSROOM_M2)) + ' م² على الأقل وعرضه 6 م.',
+             '- مساحة الفصل ' + C.fmt(class_floor(options)) + ' م² على الأقل وعرضه 6 م.',
              '- مراحيض الطلاب ' + str(C.tiered(students, WC_E)) + ' ومغاسلهم ' + str(C.tiered(students, WC_E))
              + '، ودورة مياه مستقلة للمعلمين.',
              '- فناء ' + str(int(students * YARD_M2)) + ' م² تقريبًا (2.5 م² للطالب).']
@@ -241,6 +252,7 @@ def check(building, options=None):
     options = options or {}
     gender = options.get('gender')
     size, wanted = _students(options)
+    building = C.read_roles(building, KNOWN_ROLES)
     table = dict(ROOM_TABLE)
     table['classroom'] = dict(ROOM_TABLE['classroom'], min_area_m2=round(size * CLASSROOM_M2, 2))
     out = []
@@ -281,11 +293,11 @@ def check(building, options=None):
         rooms = C.rooms_of(building, t)
         load = C.occupant_load(rooms, LOADS)
         for r in rooms:
-            if C.role(r) == 'corridor' and load >= 100:
-                if C.min_side(r) < 2.4 - C.EPS and C.min_side(r) >= 1.829 - C.EPS:
+            if C.role(r) == 'corridor' and load >= CORRIDOR_CROWD:
+                if _corridor(load) - C.EPS <= C.min_side(r) < CORRIDOR_USUAL_M - C.EPS:
                     out.append(C.finding('SCHOOL_CORRIDOR_PRACTICE', 'advisory', C.label(t, r) + 'عرض الممر '
-                        + C.fmt(C.min_side(r)) + ' م يكفي الحد الأدنى ويقل عن 2.4 م المعتادة في المدارس.', 'practice',
-                        'SA_SCHOOL_PRACTICE', template=t, room=r, fix='school corridors 2.4 m preferred'))
+                        + C.fmt(C.min_side(r)) + ' م يكفي الحد الأدنى ويقل عن ' + C.fmt(CORRIDOR_USUAL_M) + ' م المعتادة في المدارس.', 'practice',
+                        'SA_SCHOOL_PRACTICE', template=t, room=r, fix='school corridors ' + C.fmt(CORRIDOR_USUAL_M) + ' m preferred'))
     yards = sum(C.area(r) for _, _, _, r in _all(building, ('courtyard', 'playground')))
     if students and yards and yards < students * YARD_M2 - C.EPS:
         out.append(C.finding('SCHOOL_YARD_SMALL', 'advisory', 'الفناء ' + C.fmt(yards) + ' م² أقل من 2.5 م² لكل طالب ('

@@ -372,6 +372,7 @@ class MeasuredSiteIfcReader(unittest.TestCase):
             shape = ifcopenshell.geom.create_shape(settings, product)
             if product.is_a('IfcWall'):
                 self.assertEqual(product.ObjectType, 'BOUNDARY_WALL')
+                self.assertNotRegex(product.Name, '[A-Za-z]')       # «الشمالي», not «N»
                 self.assertTrue(ifcopenshell.util.element.get_psets(product)['Pset_WallCommon']['IsExternal'])
                 walls.add(bounds(shape.geometry))
             else:

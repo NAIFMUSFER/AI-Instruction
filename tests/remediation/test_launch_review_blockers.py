@@ -76,6 +76,7 @@ def run_page(script, payload):
 PAGE = r"""
 import fs from 'node:fs';import vm from 'node:vm';
 import {clearLabelSpot,paintOrder} from './public/app/core/plan-labels.mjs';
+import {siteFeatures,siteParking} from './public/app/core/site-reading.mjs';
 const source=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
 const start=source.indexOf('function svg(tag'),end=source.indexOf('// The rectangle on the wall centrelines');
 if(!(start>0&&end>start))throw new Error('the plan drawing is not found');
@@ -83,9 +84,9 @@ const made=[];
 const node=tag=>({tag,attrs:{},kids:[],textContent:'',setAttribute(k,v){this.attrs[k]=v;},append(c){this.kids.push(c);}});
 const plan=node('svg');
 const context=vm.createContext({document:{createElementNS:(ns,tag)=>{const n=node(tag);made.push(n);return n;}},$:id=>plan,
-  clearLabelSpot,paintOrder});
-vm.runInContext(source.slice(start,end).replace('export function siteFeatures','function siteFeatures')
-  +';globalThis.siteParking=siteParking;globalThis.siteLegend=siteLegend;globalThis.drawSiteFeatures=drawSiteFeatures;',context);
+  clearLabelSpot,paintOrder,siteFeatures,siteParking});
+vm.runInContext(source.slice(start,end)
+  +';globalThis.siteLegend=siteLegend;globalThis.drawSiteFeatures=drawSiteFeatures;',context);
 const input=JSON.parse(fs.readFileSync(0,'utf8'));
 const out={parking:input.sites.map(site=>context.siteParking(site))};
 if(input.draw){
@@ -200,16 +201,14 @@ class P1OneSidedDoors(unittest.TestCase):
             {("level_0_corridor_1", "N"), ("level_0_bedroom_2", "W")})
         self.assertEqual(A.mirror_shared_doors(building), 0, "never twice")
 
-    def test_the_sandbox_copy_reads_a_leafless_opening_as_the_compiler_does(self):
+    def test_the_review_reads_a_leafless_opening_as_the_compiler_does(self):
+        """One reading in one place: the review's module kept a copy of it until 26 Dec 2026."""
         import acs_geometry_contract as G
-        self.assertEqual((A.OPEN_PASSAGE_MIN_WIDTH_M, A.OPEN_PASSAGE_WORDS.pattern, A.DOOR_KIND_WORDS.pattern),
-                         (G.OPEN_PASSAGE_MIN_WIDTH_M, G.OPEN_PASSAGE_WORDS.pattern, G.DOOR_KIND_WORDS.pattern))
+        self.assertIs(A.open_passage, G.open_passage)
         cases = [{"kind": "opening", "width": 1.0}, {"width": 2.55}, {"width": 2.55, "kind": "sliding"},
                  {"width": 3.0, "material": "glass"}, {"leaf": False, "width": 0.9}, {"name": "فتحة"},
                  {"width": 0.9}, None, {"width": True}, {"width": 2.5, "type": "Garage door"}]
-        for industrial in (False, True):
-            self.assertEqual([A._leafless(c, industrial) for c in cases],
-                             [G.open_passage(c, industrial) for c in cases])
+        self.assertEqual([G.open_passage(c) for c in cases], [True, True, False, False, True, True, False, False, False, False])
 
     def test_the_3d_of_the_imported_plan_keeps_one_leaf_per_door(self):
         import acs_compiler as C
@@ -266,9 +265,13 @@ class FlatsReadThroughTheirDoorsAsDrawn(unittest.TestCase):
     def test_two_records_of_one_door_that_do_not_meet_are_still_told(self):
         apart = self.flats()
         rooms = {r["id"]: r for r in apart["floors"]["level_0"]["rooms"]}
-        rooms["A_hall"]["doors"].append({"id": "d2", "edge": "S", "offset": 3.4, "width": 0.9, "height": 2.1})
+        rooms["A_hall"]["doors"].append({"id": "d2", "edge": "S", "offset": 2.4, "width": 0.9, "height": 2.1})
         self.assertEqual(rooms["A_hall"]["rect"][1] + rooms["A_hall"]["rect"][3], rooms["A_bed"]["rect"][1])
-        self.assertIn("A_bed", self.unreached(apart), "the bedroom's door is 1.4 m from the hall's")
+        self.assertIn("A_bed", self.unreached(apart), "the bedroom's door is 0.4 m from the hall's")
+        # Clear of each other they are two doors, each cut through the wall on every sheet and in the
+        # 3D, as the designer import and every building without flats already read them (25 Dec 2026).
+        rooms["A_hall"]["doors"][-1]["offset"] = 3.4
+        self.assertNotIn("A_bed", self.unreached(apart))
 
     def test_a_room_with_no_door_and_a_flat_entered_through_another_are_still_told(self):
         shut = D.normalise_building(self.flats())
@@ -404,18 +407,19 @@ class W3V3ChatChangesTheRequest(unittest.TestCase):
 
 class P8TheReviewDecides(unittest.TestCase):
     def test_the_report_viewer_says_the_review_is_acs_own(self):
-        start = SOURCE.index("const reportLead=")
-        line = SOURCE[start:SOURCE.index("\n", start)]
-        script = ("const notesCount=n=>n===2?'ملاحظتان':n<=10?n+' ملاحظات':n+' ملاحظة';" + line
-                  + "process.stdout.write(JSON.stringify([reportLead([{code:'X'},{code:'Y',severity:'advisory'}]),"
-                    "reportLead([]),reportLead(undefined)]));")
-        lead, empty, missing = json.loads(subprocess.run([node(), "-e", script], check=True, stdout=subprocess.PIPE).stdout)
+        script = ("import {reportLead} from './public/app/ui/design-report.mjs';"
+                  "process.stdout.write(JSON.stringify([reportLead([{code:'X'},{code:'Y',severity:'advisory'}]),"
+                  "reportLead([]),reportLead(undefined)]));")
+        lead, empty, missing = json.loads(subprocess.run([node(), "--input-type=module", "-e", script], cwd=ROOT, check=True,
+                                                         stdout=subprocess.PIPE).stdout)
         self.assertIn("مراجعة ACS («ملاحظات المراجعة») فحص مستقل", lead)
         self.assertIn("فالمرجع المراجعة", lead)
         self.assertTrue(lead.endswith("ملاحظة واحدة تحتاج إصلاحًا."), lead)
         self.assertEqual(empty, missing)
         self.assertNotIn("تحتاج إصلاحًا.", empty)
-        self.assertIn("el('p',reportLead(state?.review_findings),box,'cw-report-lead')", SOURCE)
+        self.assertIn("findings:state?.review_findings", SOURCE)
+        self.assertIn("el('p',reportLead(findings),box,'cw-report-lead')",
+                      (ROOT / "public" / "app" / "ui" / "design-report.mjs").read_text(encoding="utf-8"))
 
     def test_the_designer_runs_the_reach_check_the_review_runs(self):
         self.assertIn("issues_as_drawn(b)", D.CHECKS_README)

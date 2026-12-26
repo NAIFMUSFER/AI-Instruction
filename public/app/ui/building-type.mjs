@@ -3,9 +3,10 @@
    the designer's free trial, said before the owner writes, and «هل تقصد … أم …؟» when
    the brief's words do not settle the type. The reading is the server's
    (core/building-type.mjs). An owner's choice (a chip, an answer, the form's «نوع
-   المبنى», or the type of the saved version) always wins and is sent with the quick
-   generation as building_type. No network, model or approval access. */
-import { readBuildingType, quickRoute, typeName, programOf, trialClosedType, closedQuestion, unplaced } from '../core/building-type.mjs';
+   المبنى», or the type of the saved version) wins over the words he had written, and is
+   sent with the quick generation as building_type; a building he describes after it wins
+   over the choice, and the page says so. No network, model or approval access. */
+import { readBuildingType, namedType, quickRoute, typeName, programOf, trialClosedType, closedQuestion, unplaced } from '../core/building-type.mjs';
 import { trialClosed } from '../generated/building-words.mjs';
 import { briefStarters, ownerText } from './brief-review.mjs';
 
@@ -185,12 +186,15 @@ export function createBuildingType(root,{storageKey,onAsk=()=>{}}){
     });
     root.querySelector('#cwBriefForm > h2').before(browse);
   }
-  let chosen=null,designer=false,expanded=false,state=null,example='';
+  // wordsThen: the type his words named when he chose. replaced: the choice his later words set aside.
+  let chosen=null,wordsThen=null,replaced=null,designer=false,expanded=false,state=null,example='';
   const key=()=>storageKey()+':type';
   function keep(){try{chosen?localStorage.setItem(key(),chosen):localStorage.removeItem(key());}catch(e){}}
   function sync(){
     for(const button of buttons.querySelectorAll('[data-type]'))button.setAttribute('aria-pressed',String(button.dataset.type===chosen));
-    note.hidden=!chosen;note.textContent=chosen?routeText(chosen,designer):'';
+    const instead=!chosen&&replaced?namedType(ownerText(brief.value)):null;
+    note.hidden=!chosen&&!instead;
+    note.textContent=chosen?routeText(chosen,designer):instead?'وصفك يذكر «'+typeName(instead)+'»، فاعتمدناه بدل «'+typeName(replaced)+'» الذي اخترته قبل كتابته. إن قصدت غيره فاضغط نوعه.':'';
     limits.hidden=!designer;
     line.textContent=trialSummary(state);
     trial.textContent=designer?trialNote(state):'';
@@ -203,13 +207,13 @@ export function createBuildingType(root,{storageKey,onAsk=()=>{}}){
     for(const kind of ['input','change'])select.dispatchEvent(new Event(kind,{bubbles:true}));
   }
   function choose(id,{fill=false}={}){
-    chosen=programOf(id)&&!trialClosedType(id)?id:null;ask.hidden=true;
+    chosen=programOf(id)&&!trialClosedType(id)?id:null;replaced=null;wordsThen=namedType(ownerText(brief.value));ask.hidden=true;
     if(chosen){follow(chosen);
       const chip=typeChips.find(c=>c.id===chosen);
       // Not over an uploaded plan: the drawing is the request, and the example's plot would be held against it.
       // Switching presets may replace only our own untouched example.
       if(fill&&chip&&(!brief.value.trim()||brief.value===example)&&$('cwStartMode')?.value!=='upload'){
-        example=brief.value=chip.text;
+        example=brief.value=chip.text;wordsThen=namedType(ownerText(brief.value));
         brief.dispatchEvent(new Event('input',{bubbles:true}));
       }
     }
@@ -239,6 +243,11 @@ export function createBuildingType(root,{storageKey,onAsk=()=>{}}){
   // A question already shown goes away once the words settle the type.
   brief.addEventListener('input',event=>{
     if(event.isTrusted||brief.value!==example)example='';
+    // A type pressed earlier overrode the building he then described (audit 2026-12-25). With an
+    // uploaded plan the drawing is the request, and its type stays the one he chose.
+    const named=namedType(ownerText(brief.value));
+    if(chosen&&named&&named!==chosen&&named!==wordsThen&&$('cwStartMode')?.value!=='upload'){replaced=chosen;chosen=null;follow(named);keep();}
+    if(replaced||chosen)sync();
     if(!ask.hidden&&!typeToAsk(brief.value,chosen))ask.hidden=true;
   });
   // Both submit paths call ask() before any request. Do not insert this
@@ -262,11 +271,17 @@ export function createBuildingType(root,{storageKey,onAsk=()=>{}}){
   return {
     // The owner's chosen type, or null.
     chosen:()=>chosen,
+    // The building the design is started for, said first on the confirmation: a wrong reading is
+    // seen before anything is spent. '' when neither he nor his words settle it.
+    line(){
+      const id=chosen||namedType(ownerText(brief.value));
+      return id?'نوع المبنى: '+typeName(id)+(chosen?'، كما اخترته. ':'، كما في وصفك. '):'';
+    },
     // Before «صمّم المشروع بالكامل», or «التالي» (quick): true when the type is asked first.
     ask(quick=false){if(!open(quick))return false;onAsk(askText.textContent);answers.querySelector('button').focus();return true;},
     // The type the description is for when the quick generator does not draw it ({id,label}), or null.
     designerType(){
-      const id=chosen||(()=>{const r=readBuildingType(ownerText(brief.value));return r.confident&&r.score?r.type:null;})();
+      const id=chosen||namedType(ownerText(brief.value));
       return id&&!quickRoute(id)?{id,label:typeName(id)}:null;
     },
     // An uploaded plan's type, chosen before it is read or designed (FB-01 re-review): '' when
@@ -283,7 +298,7 @@ export function createBuildingType(root,{storageKey,onAsk=()=>{}}){
     },
     // A project opened: the choice kept with its draft, else the type of its saved version.
     fill(typology){
-      example='';
+      example='';replaced=null;wordsThen=namedType(ownerText(brief.value));
       let kept=null;try{kept=localStorage.getItem(storageKey())?localStorage.getItem(key()):null;}catch(e){}
       chosen=programOf(kept)?kept:programOf(typology)&&typology!=='residential'?String(typology):null;
       ask.hidden=true;sync();

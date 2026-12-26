@@ -174,7 +174,7 @@ class AReadNeedsAWayIn(unittest.TestCase):
         import acs_residential_access as A
         review, found = self.blocking(self.villa())
         self.assertFalse(review['can_approve'])
-        self.assertEqual([(i['code'], i['room_ref']) for i in found], [('NO_EXTERIOR_DOOR', ['ground', 'kitchen'])])
+        self.assertEqual([(i['code'], i['room_ref']) for i in found], [('NO_EXTERIOR_DOOR', ['ground', 'majlis'])])
         self.assertIn('أضف باب المدخل', found[0]['message'])
         # An entrance on the hall's outer wall, the stair reached from it, the rest not.
         doors = [('hall', 'S', 3), ('hall', 'N', 3)]     # the hall's north door is the stair's south wall
@@ -292,7 +292,10 @@ class TranscribedReadsAreApprovedAndExported(Store):
         assumptions = revision.model['meta']['assumptions']
         self.assertEqual(assumptions.count(SRC.WINDOW_DEFAULTS_NOTE), 1, 'the defaults are disclosed once')
         self.assertIn(SRC.DOOR_DEFAULTS_NOTE, assumptions)
-        self.assertTrue(any('تُركت 4 من النوافذ المقروءة' in a for a in assumptions), assumptions)
+        # Each reason is said on its own line (2026-12-25): three do not stand free on an outer
+        # wall, one is 0.2 m wide.
+        self.assertTrue(any('تُركت 3 من النوافذ المقروءة لأنها لم تقع' in a for a in assumptions), assumptions)
+        self.assertTrue(any('تُركت 1 من النوافذ المقروءة لأن عرضها' in a and '0.2 م' in a for a in assumptions), assumptions)
         view = S.view(self.store, PROJECT, ACTOR)
         self.assertEqual([f for f in view['review_findings'] if f.get('severity') != 'advisory'], [])
         # The windows left out raise no finding. A room of the owner's drawing with no window

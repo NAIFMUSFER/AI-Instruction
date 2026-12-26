@@ -314,16 +314,16 @@ class TheDesignersRectIsReadAsTheDrawingPutsIt(unittest.TestCase):
             "wc1": ("wc", 0.8, "furn"), "b1": ("basin", 0.9, "furn"),            # the library's toilet and sink
             "p_main": ("fire_pump_electric", 1.2, "furn"), "p_panel": ("controller", 1.2, "furn"),   # equipment
             "lk0": ("locker", 1.8, "furn"), "lk1": ("locker", 1.8, "furn"),      # lockers and cabinets
-            "bench1": ("bench", 0.9, "furn"), "sh0": ("shower", 0.9, "furn"),    # sanitary and low fixtures
+            "bench1": ("bench", 0.9, "furn"), "sh0": ("shower", 0.1, "furn"),    # a low fixture; the library's shower, a tray
             "rows": ("prayer_rows", 0.02, "furn"),                               # the library's rug: on the floor
         })
         [charger] = rooms["l0_battery"]["stations"]
         self.assertEqual({k: charger[k] for k in ("id", "kind", "name", "h", "count")},
-                         {"id": "chg0", "kind": "charger", "name": "forklift_charger", "h": 0.5, "count": 1},
+                         {"id": "chg0", "kind": "charger", "name": "شاحن رافعات", "h": 0.5, "count": 1},
                          "a charger station at the 3D's own height")
         [eyewash] = rooms["l0_battery"]["furniture"]
         self.assertEqual({k: eyewash[k] for k in ("id", "kind", "name", "h", "mat")},
-                         {"id": "eyewash", "kind": "eyewash", "name": "eyewash", "h": 0.9, "mat": "furn"},
+                         {"id": "eyewash", "kind": "eyewash", "name": "محطة غسل عيون", "h": 0.9, "mat": "furn"},
                          "no 3D station: a neutral block with the furniture")
         for (rid, collection, iid), rect in drawn.items():
             if (rid, collection, iid) == ("l0_battery", "stations", "eyewash"):
@@ -331,9 +331,9 @@ class TheDesignersRectIsReadAsTheDrawingPutsIt(unittest.TestCase):
             item = next(i for i in rooms[rid][collection] if i["id"] == iid)
             got = plan_rect(rooms[rid], collection, item)
             self.assertTrue(all(abs(a - b) <= 1e-6 for a, b in zip(got, rect)), (rid, iid, got, rect))
-        self.assertIn("لم يحدّد المصمم ارتفاع 7 عناصر من العناصر التي لا يعرف المجسّم نوعها، فرُسمت كتلًا محايدة بمساحتها المرسومة "
+        self.assertIn("لم يحدّد المصمم ارتفاع 6 عناصر من العناصر التي لا يعرف المجسّم نوعها، فرُسمت كتلًا محايدة بمساحتها المرسومة "
                       "وبارتفاع افتراضي لفئتها: المعدات والمضخات 1.2 م (2)، الخزائن والدواليب 1.8 م (2)، "
-                      "التجهيزات الصحية والمنخفضة 0.9 م (3).", notes)
+                      "التجهيزات الصحية والمنخفضة 0.9 م (2).", notes)
         self.assertIn("ليس في المجسّم نوع يناسب محطة عمل واحدة، فرُسمت مع الأثاث كتلًا محايدة بمساحتها المرسومة.", notes)
         self.assertEqual(D.normalise_building(copy.deepcopy(building)), building, "stable on a second pass")
 
@@ -464,16 +464,17 @@ class CompletingA3dSavedInTheDesignersForm(unittest.TestCase):
         self.assertEqual(done["walled"], 9)
         # A4-3: the version is named by what was done; nothing was removed, so no removal is said.
         self.assertEqual(ws.get(head).revision.note,
-                         "إكمال قيم المجسّم بالقيم الافتراضية المعلنة وإحاطة الفراغات المغلقة بجدرانها")
+                         "إكمال قيم المجسّم بالقيم الافتراضية المعلنة ووضع العناصر في مواضعها المرسومة "
+                         "وإحاطة الفراغات المغلقة بجدرانها")
         notes = model["meta"]["assumptions"]
         walls = [n for n in notes if "فراغًا مغلقًا" in n]
         self.assertEqual(len(walls), 1)
         self.assertTrue(walls[0].startswith("لم تكن محدّدة في النسخة السابقة جدران 9 فراغًا مغلقًا في هذا المبنى الصناعي"),
                         walls[0])
         self.assertFalse([n for n in notes if "فأُزيلت" in n], notes)
-        self.assertIn("لم تكن محدّدة في النسخة السابقة ارتفاع 7 عناصر من العناصر التي لا يعرف المجسّم نوعها، فرُسمت كتلًا محايدة "
+        self.assertIn("لم تكن محدّدة في النسخة السابقة ارتفاع 6 عناصر من العناصر التي لا يعرف المجسّم نوعها، فرُسمت كتلًا محايدة "
                       "بمساحتها المرسومة وبارتفاع افتراضي لفئتها: المعدات والمضخات 1.2 م (2)، الخزائن والدواليب "
-                      "1.8 م (2)، التجهيزات الصحية والمنخفضة 0.9 م (3).", notes)
+                      "1.8 م (2)، التجهيزات الصحية والمنخفضة 0.9 م (2).", notes)
         self.assertNotIn("walls", rooms_of(ws.get(self.rid).model)["l0_wc_m"], "the approved version is unchanged")
         approve(self.plans, head)
         built = gltf(self.plans, head)
@@ -485,7 +486,7 @@ class CompletingA3dSavedInTheDesignersForm(unittest.TestCase):
         self.assertEqual([round(v, 3) for v in (lo[0], lo[2], hi[0], hi[2], hi[1])], [10.2, 21.8, 10.65, 22.3, 1.95],
                          "a locker: its drawn footprint, 1.8 m above the room's floor")
         self.assertTrue(boxes(built, "FURN|F0|l0_battery|st0_"), "the charger station is built")
-        self.assertTrue(boxes(built, "FURN|F0|l0_battery|eyewash"), "the eyewash is built, as a block")
+        self.assertTrue(boxes(built, "FURN|F0|l0_battery|محطة غسل عيون"), "the eyewash is built, as a block")
         # The IFC hosts the wc's door in its wall now (live: 31 doors and windows without a host wall).
         def wc_doors(rid):
             level = IFC.collect(ws.get(rid).model, {0: project(ws.get(rid).revision, 0)})["levels"][0]

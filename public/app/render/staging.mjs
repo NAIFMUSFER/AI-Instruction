@@ -662,10 +662,10 @@ const BUILD={
   curtain(P,i,C){
     // a slim white track over the window, its panels gathered under it on each side; a thin
     // black rod against a white ceiling read as a line drawn across the picture
-    const w=i.w,top=i.top,sg=i.edge==='S'||i.edge==='W'?-1:1,pw=.36;
-    P.box('paint',C.white,0,top-.01,.045,w+.9,.05,.1);
-    for(const[side,drop]of[[-1,i.left],[1,i.right]]){
-      if(drop==null)continue;const cx=sg*side*(w/2+.16),h=top+.02-drop;
+    const top=i.top,sg=i.edge==='S'||i.edge==='W'?-1:1,pw=.36,[a,b]=i.rail;
+    P.box('paint',C.white,sg*(a+b)/2,top-.01,.045,b-a,.05,.1);
+    for(const[at,drop]of[[i.hung[0],i.left],[i.hung[1],i.right]]){
+      if(drop==null)continue;const cx=sg*at,h=top+.02-drop;
       P.drape('cloth',C.curtain,cx,drop,.045,pw,h,.06,5);
     }
   },

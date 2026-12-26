@@ -5,10 +5,13 @@ import { installDecisions } from './brief-decisions.mjs';
    (core/journey.mjs, review finding 22), and none under Do Not Track / GPC. */
 import { openGuestFloorPlan } from './guest-floor-plan.mjs';
 import { journey } from '../core/journey.mjs';
-import { apartmentConfirmation } from '../core/local-apartment.mjs';
+import { CHANGE_SCOPE } from '../core/written-change.mjs';
 import { installGuestRoomCard } from './guest-room-card.mjs';
 import { installGuestTour } from './guest-tour.mjs';
 import { openGuestProjectsDialog, listGuestProjects } from './guest-projects.mjs';
+import { installBackStep } from './back-step.mjs';
+import { installConfirmCard } from './guest-confirm-card.mjs';
+import { CHANGES_HERE } from '../trust/saved-design.mjs';
 // A house, or a building of another use the device does not draw: the server's own word
 // list (acs_programs.json building_words), whole words, written by tools/build_building_words.py.
 import { OTHER_BUILDING } from '../generated/building-words.mjs';
@@ -17,29 +20,6 @@ import { closedRequest, closedMessage } from '../core/building-type.mjs';
 
 const A = window.ACS;
 const $ = id => document.getElementById(id);
-// «فهمنا»: each room size the visitor asked for beside the size the free draft will draw
-// (UI review 2026-12-10: one run-on sentence hid them).
-function roomSizesTable(sizes) {
-  const table = document.createElement('table');
-  table.className = 'guest-confirm-sizes';
-  const head = table.createTHead().insertRow();
-  for (const text of ['الغرفة', 'طلبت', 'سيُرسم']) {
-    const cell = document.createElement('th');
-    cell.scope = 'col';
-    cell.textContent = text;
-    head.append(cell);
-  }
-  const body = table.createTBody();
-  for (const size of sizes) {
-    const row = body.insertRow();
-    row.insertCell().textContent = size.label;
-    row.insertCell().textContent = size.asked;
-    // A room drawn in two sizes (a living room in each flat's half) shows one size per line.
-    const drawn = row.insertCell();
-    for (const text of [].concat(size.drawn)) drawn.append(Object.assign(document.createElement('span'), { textContent: text }));
-  }
-  return table;
-}
 
 async function openGuestWorkspace() {
   if (!A?.guest || $('acsGuestBanner')) return;
@@ -90,6 +70,10 @@ async function openGuestWorkspace() {
     <div class="guest-warning" id="guestWarning" hidden>
       <span id="guestFeedback" role="status"></span>
     </div>
+    <div class="guest-changed" id="guestDraftChanged" hidden>
+      <a id="guestOpenNewer" href="">افتح التصميم الأحدث</a>
+      <button id="guestKeepHere" type="button">احتفظ بما هنا مشروعًا مستقلًا</button>
+    </div>
     <button id="guestDownload" type="button" hidden>تنزيل ملف المشروع</button>
     <dialog id="guestStartDialog" class="guest-sheet" dir="rtl" aria-labelledby="guestStartTitle">
       <div class="guest-sheet-head"><h2 id="guestStartTitle">مشروع جديد</h2><button id="guestStartClose" class="guest-sheet-close" type="button" aria-label="إغلاق">✕</button></div>
@@ -114,19 +98,13 @@ async function openGuestWorkspace() {
       <form id="guestRevisionForm" novalidate>
         <h2 id="guestRevisionTitle">تعديل التصميم</h2>
         <p id="guestRevisionFacts"></p>
+        <p id="guestRevisionScope">${CHANGE_SCOPE}</p>
         <label for="guestRevisionText">ماذا تريد أن تغيّر في العمارة؟</label>
-        <textarea id="guestRevisionText" rows="3" required placeholder="مثلاً: خلّ المدخل من الجنوب"></textarea>
+        <textarea id="guestRevisionText" rows="3" required aria-describedby="guestRevisionScope" placeholder="مثلاً: خلّ المدخل من الجنوب"></textarea>
         <p id="guestRevisionError" role="alert" hidden></p>
         <div><button id="guestApplyRevision" type="submit">تطبيق التعديل</button>
         <button id="guestCancelRevision" type="button">الاحتفاظ بالتصميم الحالي</button></div>
       </form>
-    </dialog>
-    <dialog id="guestReplaceDialog" dir="rtl" aria-labelledby="guestReplaceTitle" aria-describedby="guestReplaceText">
-      <h2 id="guestReplaceTitle">فتح المثال مكان تصميمك؟</h2>
-      <p id="guestReplaceText">يُحفظ المثال في مسودتك نفسها على هذا الجهاز، فيحلّ محلّ تصميمك ولا يبقى تصميمك محفوظًا هنا. نزّل ملف تصميمك أولًا إن أردت الاحتفاظ به.</p>
-      <div><button id="guestReplaceKeep" type="button">الاحتفاظ بتصميمي</button>
-      <button id="guestReplaceDownload" type="button">تنزيل ملف تصميمي</button>
-      <button id="guestReplaceGo" type="button">فتح المثال وحذف تصميمي</button></div>
     </dialog>`;
   // Final a11y audit FX-06: appended last, the bar seen first was reached after 36 to 41
   // Tab presses. It is fixed in place, so where it sits in the page sets only the order:
@@ -136,6 +114,8 @@ async function openGuestWorkspace() {
   const before = $('guestIntro')?.parentElement === document.body ? $('guestIntro') : skipLinks[skipLinks.length - 1];
   if (before) before.after(banner);
   else document.body.prepend(banner);
+  // The view tools stand under the bar, however many lines it says (a refusal takes three or four).
+  if (window.ResizeObserver) new ResizeObserver(() => document.body.style.setProperty('--guest-under', Math.ceil(banner.getBoundingClientRect().bottom + 8) + 'px')).observe(banner);
   // The member is signed in: the visitor's landing is not for him.
   if (member) { $('guestIntro')?.remove(); document.documentElement.classList.remove('acs-landing'); }
   else showIntro();
@@ -174,7 +154,11 @@ async function openGuestWorkspace() {
     if (inviteLink) { inviteLink.remove(); inviteLink = null; }
     feedback.textContent = text;
     warning.hidden = !text;
+    saidInSheet(false);
   };
+  // A reason said in the phone's open sheet is not said again, cut, in the bar behind it: the
+  // bar shows it once the sheet is closed.
+  const saidInSheet = said => { warning.dataset.inSheet = $('status').dataset.refused = String(said); };
   const closeOptions = (returnFocus = false) => {
     options.open = false;
     if (returnFocus) tools.focus();
@@ -256,11 +240,10 @@ async function openGuestWorkspace() {
     try { apartmentReference ||= JSON.stringify(A.sampleCopy?.('apartment') ?? null); } catch { return false; }
     return json === apartmentReference;
   }
-  // Review 12: an example and the visitor's own design share this page's one draft, so an
-  // example drawn over the design replaced it there for good, unasked. The examples drawn
+  // Review 12: an example is not the visitor's design; saving it never takes the place of his
+  // (trust/saved-design.mjs, which asks savedSubject and untouched below). The examples drawn
   // in this tab are known by their exact copy; anything else shown is the visitor's design.
   const exampleCopies = new Set();
-  let replacing = false;
   const rememberExample = () => {
     const model = A.exportModel?.();
     if (model?.meta?.acs_apartment?.source === 'synthetic_sample' || model?.meta?.acs_sample?.source === 'synthetic_sample' || model?.meta?.acs_warehouse?.sample === true) exampleCopies.add(JSON.stringify(model));
@@ -282,18 +265,6 @@ async function openGuestWorkspace() {
     const json = JSON.stringify(model);
     return json !== referenceSample && !exampleCopies.has(json);
   }
-  const replaceDialog = $('guestReplaceDialog');
-  function askReplace() {
-    return new Promise(resolve => {
-      replaceDialog.returnValue = '';
-      replaceDialog.addEventListener('close', () => resolve(replaceDialog.returnValue === 'go'), { once: true });
-      replaceDialog.showModal();
-      $('guestReplaceKeep').focus();
-    });
-  }
-  $('guestReplaceGo').addEventListener('click', () => replaceDialog.close('go'));
-  $('guestReplaceKeep').addEventListener('click', () => replaceDialog.close('keep'));
-  $('guestReplaceDownload').addEventListener('click', () => $('bJson').click());
   nativeSample.addEventListener('click', event => {
     if (!matchesNativeSample()) {
       event.preventDefault();
@@ -372,6 +343,25 @@ async function openGuestWorkspace() {
   try { installGuestRoomCard(A); } catch { A.guestRoomCard = null; }
   // The tour of the rooms is presentation too: if it fails, the views stay in «•••».
   try { installGuestTour(A, { message: text => { if (text || A.guestRecoveryReadable) feedbackMessage(text); } }); } catch { A.guestTour = null; }
+  // The phone's Back closes what is open before it leaves the page (ui/back-step.mjs). The
+  // account's own page keeps its history itself (ui/member-studio.mjs).
+  if (!member) {
+    const on = (id, close) => ({ element: $(id), open: () => $(id)?.classList.contains('on'), close });
+    const generated = ns => () => A[ns]?.panel?.close?.();
+    installBackStep([
+      { element: $('left'), open: () => innerWidth <= 820 && $('left')?.classList.contains('open'), close: () => { A.setProjectPanelOpen?.(false); $('panelToggle')?.focus(); } },
+      { element: $('camBar'), open: () => innerWidth <= 820 && $('camBar')?.classList.contains('mobile-open'), close: () => $('mobileToolsToggle')?.click() },
+      { element: options, open: () => options.open, close: () => closeOptions(true) },
+      { open: () => A.guestViewState?.()?.mode === 'interior' && !A.walking?.(), close: () => chooseView('exterior') },
+      { open: () => A.walking?.(), close: () => $('wExit')?.click() },
+      { element: $('guestRoomCard'), open: () => $('guestRoomCard') && !$('guestRoomCard').hidden, close: () => A.guestRoomCard?.close() },
+      on('acsWorkspace', () => A.workspace?.close?.()),
+      on('rvPanel', generated('render')), on('bxPanel', generated('bim')), on('dcPanel', generated('docs')),
+      on('pqPanel', generated('pbr')), on('adPanel', generated('archdetail')),
+      on('noteModal', () => $('nmCancel')?.click()),
+      on('acsA11yAlt', () => A.closeAccessibleAlternative?.()),
+    ]);
+  }
   const showProjects = () => openGuestProjectsDialog(A, A_AUTH_SCOPE()).catch(() => feedbackMessage('تعذّر عرض المشاريع المحفوظة على هذا الجهاز.'));
   $('guestProjects').addEventListener('click', () => {
     closeOptions(true); // the menu item itself will be hidden when the dialog closes
@@ -387,14 +377,14 @@ async function openGuestWorkspace() {
       const mine = rows.filter(row => !row.sample && !row.empty && !row.unreadable).slice(0, 4);
       list.replaceChildren(...mine.map(row => {
         const item = document.createElement('li');
-        const holder = row.current || !row.href ? document.createElement('div') : document.createElement('a');
+        const open = row.current && !row.behind, holder = open || !row.href ? document.createElement('div') : document.createElement('a');
         if (holder.tagName === 'A') holder.href = row.href;
         const name = document.createElement('b');
         name.textContent = row.name;
         const detail = document.createElement('span');
-        detail.textContent = row.current ? ['مفتوح الآن', row.facts].filter(Boolean).join(' · ') : row.facts || '';
+        detail.textContent = open ? ['مفتوح الآن', row.facts].filter(Boolean).join(' · ') : row.facts || '';
         holder.append(name, detail);
-        if (row.current) item.setAttribute('aria-current', 'true');
+        if (open) item.setAttribute('aria-current', 'true');
         item.append(holder);
         return item;
       }));
@@ -535,230 +525,17 @@ async function openGuestWorkspace() {
       decisions.errorMessage(error.message);
     }
   }, true);
-  // «فهمنا: …» before anything is drawn (owner decision 2). One tap on «ارسم» draws
-  // exactly the model summarised here; «عدّل» returns to the description.
-  const confirmCard = document.createElement('section');
-  confirmCard.id = 'guestConfirm';
-  confirmCard.className = 'guest-confirm';
-  confirmCard.dir = 'rtl';
-  confirmCard.hidden = true;
-  confirmCard.setAttribute('role', 'region');
-  confirmCard.setAttribute('aria-labelledby', 'guestConfirmTitle');
-  confirmCard.setAttribute('aria-live', 'polite');
-  confirmCard.innerHTML = '<h3 id="guestConfirmTitle">فهمنا:</h3><p id="guestConfirmQuestion" hidden></p><ul id="guestConfirmRows"></ul>'
-    + '<ul id="guestConfirmChoices" class="guest-confirm-choices" hidden></ul>'
-    + '<div id="guestConfirmUnsupported" class="guest-confirm-unsupported" hidden><p>لن ترسمه المسودة المجانية:</p><ul></ul></div>'
-    + '<div class="guest-confirm-actions"><button id="guestConfirmDraw" type="button">ارسم</button><button id="guestConfirmEdit" type="button">عدّل</button></div>';
-  local.after(confirmCard);
-  let pendingDraw = null, askedFields = [];
+  // «فهمنا: …» before anything is drawn (ui/guest-confirm-card.mjs, one card for both studios).
   const briefGuide = 'اكتب وصف المبنى ثم راجع الموجز قبل الرسم.';
-  function hideConfirm() {
-    confirmCard.hidden = true;
-    pendingDraw = null;
-  }
-  function editConfirm() {
-    hideConfirm();
-    $('status').textContent = briefGuide;
-  }
-  function showConfirm(summary, draw) {
-    pendingDraw = draw;
-    askedFields = [];
-    $('guestConfirmTitle').textContent = summary.title;
-    $('guestConfirmQuestion').hidden = true;
-    const rows = $('guestConfirmRows');
-    rows.replaceChildren(...summary.rows.map(row => {
-      const item = document.createElement('li');
-      item.dataset.key = row.key;
-      if (row.assumed) item.dataset.assumed = 'true';
-      const label = document.createElement('strong');
-      label.textContent = row.label + ': ';
-      const value = document.createElement('span');
-      value.textContent = row.value;
-      item.append(label, value);
-      if (row.assumed) {
-        const tag = document.createElement('em');
-        tag.className = 'guest-confirm-assumed';
-        tag.textContent = 'افتراض';
-        item.append(' ', tag);
-      }
-      // A building that does not leave the land's default setbacks is flagged before drawing (L3-3).
-      if (row.warn) {
-        item.dataset.warn = 'true';
-        const tag = document.createElement('em');
-        tag.className = 'guest-confirm-warn';
-        tag.textContent = 'تنبيه';
-        item.append(' ', tag);
-      }
-      if (row.note) {
-        const note = document.createElement('small');
-        note.textContent = row.note;
-        item.append(note);
-      }
-      return item;
-    }));
-    rows.hidden = false;
-    $('guestConfirmChoices').replaceChildren();
-    $('guestConfirmChoices').hidden = true;
-    // What the visitor asked for that this generator cannot draw yet, before drawing.
-    const unsupported = $('guestConfirmUnsupported');
-    unsupported.querySelector('ul').replaceChildren(...(summary.notDrawn || []).map(text => {
-      const item = document.createElement('li');
-      item.textContent = text;
-      return item;
-    }));
-    unsupported.querySelector('.guest-confirm-sizes')?.remove();
-    if ((summary.sizes || []).length) unsupported.append(roomSizesTable(summary.sizes));
-    unsupported.hidden = !(summary.notDrawn || []).length;
-    // Final audit 2026-12-11 (UX-5, P3-1): sizes the draft replaces are the visitor's to
-    // accept; the button says so, and the way to the asked sizes is a button, not a sentence.
-    const resized = (summary.sizes || []).length > 0;
-    $('guestConfirmDraw').textContent = resized ? 'ارسم بالمقاسات المقترحة' : 'ارسم';
-    // Live check 2026-12-11: the line under the form named «ارسم» beside the renamed button.
-    if (resized) $('status').textContent = 'راجع ما فهمناه، ثم اضغط «ارسم بالمقاسات المقترحة» أو «صمّم بمقاساتي».';
-    $('guestConfirmSizesDesigner')?.remove();
-    if (resized) {
-      const link = document.createElement('a');
-      link.id = 'guestConfirmSizesDesigner'; link.href = '/?signin=1'; link.className = 'guest-invite';
-      link.textContent = 'صمّم بمقاساتي (حساب مجاني)';
-      // The page's sign-in handler (audit UXF-08) carries the brief for this link too.
-      confirmCard.querySelector('.guest-confirm-actions').append(link);
-    }
-    $('guestConfirmDraw').hidden = false;
-    confirmCard.dataset.mode = 'confirm';
-    confirmCard.hidden = false;
-    // A screen reader hears what it is asked to confirm with the button (A-4).
-    $('guestConfirmDraw').setAttribute('aria-describedby', 'guestConfirmTitle guestConfirmRows' + (unsupported.hidden ? '' : ' guestConfirmUnsupported'));
-    // Final audit 524 (UX-1): the whole row of choices, «صمّم بمقاساتي» included, comes into
-    // view; scrolling to «ارسم» alone left the third choice cut under the fold on a phone.
-    confirmCard.querySelector('.guest-confirm-actions').scrollIntoView({ block: 'nearest' });
-    $('guestConfirmDraw').focus({ preventScroll: true });
-  }
-  // The question is asked once, in the card; the status line under the form only points
-  // to it (launch round 3, L3-20: the same question was shown twice).
-  const pointToCard = () => { $('status').textContent = 'لم يُرسم شيء بعد: أجب في البطاقة أعلاه.'; };
-  // proposal: a building size the visitor approves in one tap (it fills the size fields);
-  // designer: this free layout cannot draw it, and the way on is the AI designer (L3-3).
-  function askQuestion(message, missing = [], { proposal = null, answers = null, designer = false } = {}) {
-    pendingDraw = null;
-    askedFields = missing;
-    $('guestConfirmTitle').textContent = 'نحتاج معلومة قبل الرسم';
-    const question = $('guestConfirmQuestion');
-    question.textContent = proposal || designer || answers ? message : message + ' اكتبها في الوصف أو في الحقول.';
-    question.hidden = false;
-    $('guestConfirmRows').replaceChildren();
-    $('guestConfirmRows').hidden = true;
-    const choices = $('guestConfirmChoices');
-    choices.replaceChildren();
-    if (proposal) {
-      const item = document.createElement('li');
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.id = 'guestConfirmProposal';
-      button.textContent = 'اعتمد مبنى ' + proposal.width + ' × ' + proposal.depth + ' م' + (proposal.smaller_setbacks ? ' بارتدادات أصغر' : '');
-      button.addEventListener('click', () => {
-        $('bldW').value = proposal.width;
-        $('bldD').value = proposal.depth;
-        // Review 2026-12-09: the size approved here wins over one written in the description
-        // (a courtyard that needs a larger building), instead of asking which one is meant.
-        A.guestFieldPreference = { ...A.guestFieldPreference, width: 'form', depth: 'form' };
-        hideConfirm();
-        $('genText').click();
-      });
-      item.append(button);
-      choices.append(item);
-    }
-    // A question with known answers: one press adds the answer to the brief and draws.
-    for (const answer of answers || []) {
-      const item = document.createElement('li');
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'guest-confirm-answer';
-      button.textContent = answer + ' م';
-      button.addEventListener('click', () => {
-        const text = $('descText');
-        text.value = text.value.trim().replace(/[.،,؛]?$/, '. ') + answer + ' م.';
-        text.dispatchEvent(new Event('input', { bubbles: true }));
-        hideConfirm();
-        $('genText').click();
-      });
-      item.append(button);
-      choices.append(item);
-    }
-    if (designer) {
-      const item = document.createElement('li');
-      const link = document.createElement('a');
-      link.id = 'guestConfirmDesigner'; link.href = '/?signin=1'; link.className = 'guest-invite';
-      link.textContent = 'سجّل مجانًا وصمّم بوصفك';
-      item.append(link);
-      choices.append(item);
-    }
-    choices.hidden = !choices.children.length;
-    $('guestConfirmUnsupported').hidden = true;
-    $('guestConfirmDraw').hidden = true;
-    $('guestConfirmSizesDesigner')?.remove();
-    confirmCard.dataset.mode = 'question';
-    confirmCard.hidden = false;
-    pointToCard();
-    const first = choices.querySelector('button, a') || $('guestConfirmEdit');
-    choices.scrollIntoView({ block: 'nearest' });  // both answers, then the first of them
-    first.scrollIntoView({ block: 'nearest' });
-    first.focus({ preventScroll: true });
-  }
-  // The description and a field disagree: the visitor picks one value for each; nothing is preferred silently.
+  const card = installConfirmCard({ place: node => local.after(node), description: $('descText'),
+    again: () => $('genText').click(), said: text => { $('status').textContent = text || briefGuide; } });
+  const { hide: hideConfirm, edit: editConfirm, ask: askQuestion, askConflict } = card;
+  // A value the visitor chose where the description and a field disagree.
   A.guestFieldPreference = {};
-  function askConflict(conflicts) {
-    pendingDraw = null;
-    askedFields = [];
-    $('guestConfirmTitle').textContent = 'الوصف والحقول مختلفان';
-    const question = $('guestConfirmQuestion');
-    question.textContent = 'اختر القيمة المقصودة لكل بند، ثم نعرض عليك ما فهمناه قبل الرسم.';
-    question.hidden = false;
-    $('guestConfirmRows').hidden = true;
-    $('guestConfirmUnsupported').hidden = true;
-    $('guestConfirmDraw').hidden = true;
-    $('guestConfirmSizesDesigner')?.remove();
-    const choices = $('guestConfirmChoices');
-    choices.replaceChildren(...conflicts.map(conflict => {
-      const item = document.createElement('li');
-      item.dataset.key = conflict.key;
-      const label = document.createElement('strong');
-      label.textContent = conflict.label + ': ';
-      item.append(label);
-      for (const [choice, value, source] of [['text', conflict.text, 'من الوصف'], ['form', conflict.form, 'من الحقل']]) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.dataset.choice = choice;
-        button.textContent = value + (conflict.unit || '') + ' ' + source;
-        button.addEventListener('click', () => {
-          A.guestFieldPreference = { ...A.guestFieldPreference, [conflict.key]: choice };
-          hideConfirm();
-          $('genText').click();
-        });
-        item.append(button);
-      }
-      return item;
-    }));
-    choices.hidden = false;
-    confirmCard.dataset.mode = 'conflict';
-    confirmCard.hidden = false;
-    pointToCard();
-    choices.querySelector('button')?.scrollIntoView({ block: 'nearest' });
-    choices.querySelector('button')?.focus({ preventScroll: true });
-  }
-  A.confirmGuestApartment = (model, draw) => showConfirm(apartmentConfirmation(model), draw);
-  $('guestConfirmDraw').addEventListener('click', () => {
-    const draw = pendingDraw;
-    hideConfirm();
-    draw?.();
-  });
-  $('guestConfirmEdit').addEventListener('click', () => {
-    const target = askedFields.includes('width') ? 'bldW' : askedFields.includes('depth') ? 'bldD' : askedFields.includes('levels') ? 'nFloors' : 'descText';
-    editConfirm();
-    $(target).focus();
-  });
+  A.confirmGuestApartment = card.confirm;
   // A summary of an earlier description is never drawn after the visitor changes it.
   for (const id of ['descText','bldW','bldD','siteW','siteD','nFloors','bType'])
-    $(id)?.addEventListener('input', () => { A.guestFieldPreference = {}; if (!confirmCard.hidden) editConfirm(); });
+    $(id)?.addEventListener('input', () => { A.guestFieldPreference = {}; if (card.open) editConfirm(); });
   // Review finding 22: the first character the visitor types in the brief, or a file he opens.
   $('descText')?.addEventListener('input', event => { if (event.isTrusted && event.target.value.trim()) journey('brief_started', { surface: 'visitor' }); });
   // Audit UXF-08: the visitor may choose any sign-in link.
@@ -780,10 +557,8 @@ async function openGuestWorkspace() {
   function sample(kind, initial = false) {
     hideConfirm();
     if (!initial) modelChanged();
-    if (kind === 'warehouse') {
-      replacing = true;
-      try { $('loadWarehouse').click(); } finally { replacing = false; }
-    } else if (kind === 'villa') A.showVillaExample();
+    if (kind === 'warehouse') $('loadWarehouse').click();
+    else if (kind === 'villa') A.showVillaExample();
     else A.showExample();
     rememberExample();
     if (A.setProjectPanelOpen && innerWidth <= 820) A.setProjectPanelOpen(false);
@@ -793,11 +568,7 @@ async function openGuestWorkspace() {
     if (A.residentialQuality) A.residentialQuality.apply(A.exportModel()).catch(() => {});
   }
   for (const [id, kind] of [['guestVilla','villa'],['guestExample','residential'],['guestWarehouse','warehouse']]) {
-    $(id).addEventListener('click', async () => {
-      closeStart();
-      if (ownDesignShown() && !await askReplace()) { $('guestStart').focus(); return; }
-      sample(kind);
-    });
+    $(id).addEventListener('click', () => { closeStart(); sample(kind); });
   }
   writeBrief = () => {
     closeStart();
@@ -838,19 +609,6 @@ async function openGuestWorkspace() {
   for (const [id, label] of [['loadExample','عمارة تجريبية'],['loadWarehouse','مستودع تجريبي']]) {
     $(id).addEventListener('click', () => { rememberExample(); notice(label); $('status').textContent = label; facts(); });
   }
-  // The panel's example cards draw over the same draft: asked the same way. A named
-  // project and the member's studio are left as they were.
-  document.addEventListener('click', event => {
-    const card = event.target?.closest?.('#loadExample,#loadWarehouse');
-    if (!card || replacing || namedDraft || member || !ownDesignShown()) return;
-    event.preventDefault();
-    event.stopPropagation();
-    askReplace().then(go => {
-      if (!go) { card.focus(); return; }
-      replacing = true;
-      try { card.click(); } finally { replacing = false; }
-    });
-  }, true);
   const designerInvite = brief => {
     feedbackMessage('يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته ويرسم المخططات والمجسّم.');
     // Only carry the text when the visitor actually follows the sign-in link.
@@ -876,9 +634,10 @@ async function openGuestWorkspace() {
     const reason = feedback.textContent.trim();
     $('status').textContent = innerWidth <= 820 && reason && !inviteLink
       ? 'لم يُرسم شيء: ' + reason : 'لم يُرسم شيء: السبب في الشريط أعلى الصفحة.';
+    saidInSheet(innerWidth <= 820 && !!reason && !inviteLink);
   };
   document.addEventListener('click', event => {
-    if (refusalShown && event.target?.closest?.('#genText')) { refusalShown = false; feedbackMessage(''); }
+    if (refusalShown && event.target?.closest?.('#genText')) { refusalShown = false; feedbackMessage(''); $('status').textContent = briefGuide; }
   }, true);
   window.addEventListener('acs:local-generation', event => {
     const result = event.detail;
@@ -898,6 +657,9 @@ async function openGuestWorkspace() {
       // same way: it is never drawn as a row of boxes, and never ends in an engine message.
       // A clinic or a hospital is closed during the trial on every path (FB-01): the visitor
       // is told so in his own words, and not invited to sign up for a design he cannot get.
+      // A change to the drawing on screen, and words that name no building, are answered as what
+      // they are: never with an invitation to sign up (audit 2026-12-25).
+      if (result?.change || result?.code === 'LOCAL_BUILDING_NOT_NAMED') { refusal(() => feedbackMessage(result.message)); return; }
       const closed = closedRequest(brief);
       if (closed) { refusal(() => feedbackMessage(closedMessage(brief, closed))); return; }
       if (result?.unsupported || OTHER_BUILDING.test(brief)) { refusal(() => designerInvite(brief)); return; }
@@ -910,7 +672,7 @@ async function openGuestWorkspace() {
     }
     hideConfirm();
     journey('plan_drawn', { surface: 'visitor', kind: 'quick' });
-    if (A.guestRecoveryReadable) feedbackMessage('');
+    if (A.guestRecoveryReadable) feedbackMessage(result.note || '');
     // Final audit UX-6: a short title leaves room on a phone for the save line beside it,
     // which already says where the draft is kept («محفوظ محلياً على هذا الجهاز»).
     notice('مسودتك المجانية');
@@ -923,11 +685,35 @@ async function openGuestWorkspace() {
   // An opened plan closes the sheet on a phone, and the line that says what the device
   // assumed stays inside it. It is said again here, beside the drawing.
   window.addEventListener('acs:local-import', event => {
-    if (event.detail?.assumed && A.guestRecoveryReadable) feedbackMessage(event.detail.assumed);
+    const { assumed, failed } = event.detail || {};
+    if (!(assumed || failed) || !A.guestRecoveryReadable) return;
+    // The bar went on saying the earlier file was drawn while the new one had not opened (checker,
+    // 26 December). A phone's open sheet says it under the file field, so the bar waits behind it.
+    feedbackMessage(assumed || 'لم نفتح الملف. ' + failed + ' بقي الرسم المعروض كما كان.');
+    if (failed) warning.dataset.inSheet = String(innerWidth <= 820);
   });
   // What the local save holds, named in the bar's save line (trust/wiring.js).
-  const savedSubject = () => (ownDesignShown() ? 'draft' : 'example');
-  A.guestWorkspace = { contract: 'acs-local-guest/1', localOnly: true, storageScope: A_AUTH_SCOPE(), sample, modelChanged, savedSubject };
+  const savedSubject = () => (ownDesignShown() || A.engineerNotes?.().length ? 'draft' : 'example');
+  A.guestWorkspace = { contract: 'acs-local-guest/1', localOnly: true, storageScope: A_AUTH_SCOPE(), sample, modelChanged, savedSubject, untouched: untouchedSample };
+  // What a save did with the designs on this device (trust/saved-design.mjs).
+  const changed = $('guestDraftChanged');
+  document.addEventListener('acs:design-kept', () => {
+    const said = 'حفظنا تصميمك السابق مشروعًا مستقلًا، وتجده في «مشاريعي على هذا الجهاز».';
+    if (!feedback.textContent.includes(said)) feedback.textContent = [feedback.textContent, said].filter(Boolean).join(' ');
+    warning.hidden = false;
+  });
+  document.addEventListener('acs:design-behind', () => feedbackMessage('هذا مثال للعرض. تصميمك محفوظ كما هو، وتعود إليه من «مشروع جديد».'));
+  document.addEventListener('acs:draft-changed', event => {
+    const said = ['حُفظ في نافذة أخرى على هذا الجهاز تصميم أحدث لهذا المشروع، فلم نحفظ فوقه.', event.detail?.here ? CHANGES_HERE : ''].filter(Boolean).join(' ');
+    if (!changed.hidden && feedback.textContent === said) return;
+    feedbackMessage(said); changed.hidden = false;
+  });
+  $('guestOpenNewer').addEventListener('click', event => { event.preventDefault(); location.reload(); });
+  $('guestKeepHere').addEventListener('click', async event => {
+    event.target.disabled = true;
+    try { location.assign((await A.persistence.keepApart()).href); }
+    catch { event.target.disabled = false; feedbackMessage('تعذّر حفظه على هذا الجهاز. نزّل ملف المشروع للاحتفاظ به.'); download.hidden = false; }
+  });
   if (member) {
     // No draft is read and none is ever written: recovery stays pending for good, which
     // refuses every local save (trust/wiring.js), and this page has no storage scope.
@@ -976,18 +762,18 @@ async function openGuestWorkspace() {
       markUnsaved();
       return;
     }
-    if (recoveredModel && !namedDraft && untouchedSample(recoveredModel)) {
+    if (recoveredModel && !namedDraft && !recovered.project.notes?.length && untouchedSample(recoveredModel)) {
       // An example saved untouched is not the visitor's project: today's first sample stays.
       markUnsaved();
       notice(SAMPLE_NAMES[bootSample]);
       hasProject(false);
     } else if (recoveredModel) {
       restoring = true;
-      try { A.setModel(recoveredModel); } finally { restoring = false; }
+      try { A.restoreProject(recovered.project, { saved: true }); } finally { restoring = false; }
       saveStatus.textContent = 'استُعيد من هذا الجهاز';
       // The untouched example is saved like any draft; it is not the visitor's project,
       // and the bar names it as the example it is.
-      const example = matchesNativeSample();
+      const example = matchesNativeSample() && savedSubject() === 'example';
       notice(example ? SAMPLE_NAMES[bootSample] : window.ACS_AUTH.savedBeforeLaunch ? 'مسودة من نسخة سابقة للموقع' : 'استُعيد المشروع المحلي'); facts(); syncViewButton();
       hasProject(!example);
       if (!example) previewShown();

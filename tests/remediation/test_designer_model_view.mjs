@@ -22,6 +22,10 @@ console.log('PASS: the designer cameras get Arabic names, and an unknown one a n
 
 // The «عرض المجسّم» handler of the shipped page.
 const source=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
+// The page's own words for a refusal: the back end's reason where it is written in Arabic.
+const wordsAt=source.indexOf('const hasArabic='),wordsEnd=source.indexOf('\nfunction setBusy(',wordsAt);
+assert.ok(wordsAt>0&&wordsEnd>wordsAt,'the page\'s refusal words are found');
+const fileReason=vm.runInNewContext(source.slice(wordsAt,wordsEnd)+'\nfileReason');
 const start=source.indexOf("$('cwShow3D').addEventListener('click',()=>run(async()=>{");
 const end=source.indexOf('}));',start);
 assert.ok(start>0&&end>start,'the 3D button handler is found');
@@ -80,8 +84,12 @@ async function press({error,origin,studio=false,canPreview=true,approved=true}){
   // Live QA 2026-11-29: a warehouse steps object and clinic furniture were refused too;
   // the owner is told plainly what is completed and what is removed.
   assert.ok(['الأبواب','النوافذ','الأثاث','العناصر','قيم افتراضية معلنة','تُزال العناصر الناقصة التي لا أبعاد لها'].every(w=>edited.said.at(-1).includes(w)),edited.said.at(-1));
+  // Third release's check, 26 Dec 2026: a rack that does not fit is refused with the other code; the same press corrects it.
+  const invalid=await press({error:{code:'DOWNSTREAM_GEOMETRY_INVALID'},origin:{job:'job-1',direct:false,version:3}});
+  assert.deepEqual([invalid.shown,invalid.complete],[[['job-1',false]],true],'a value that does not fit offers it too');
+  assert.ok(['الرفوف','محطات العمل'].every(w=>invalid.said.at(-1).includes(w)),invalid.said.at(-1));
   const provenance=await press({error:{code:'DOWNSTREAM_PROVENANCE_NOT_SPECIFIED'},origin:{job:'job-1',direct:false,version:3}});
-  assert.deepEqual([provenance.shown,provenance.complete],[[['job-1',false]],false],'only missing door/window values offer it');
+  assert.deepEqual([provenance.shown,provenance.complete],[[['job-1',false]],false],'a missing identifier does not: the completion cannot give one');
   const builds=await press({error:null,origin:{job:'job-1',direct:false,version:3}});
   assert.deepEqual([builds.shown,builds.exported],[[],1],'an edited version shows its own approved 3D when it builds');
   const plain=await press({error:{code:'DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'},origin:null});
@@ -178,7 +186,7 @@ async function press({error,origin,studio=false,canPreview=true,approved=true}){
     const node=()=>({hidden:false,dataset:{},textContent:'',kids:[],replaceChildren(){this.kids.length=0;},append(n){this.kids.push(n);},querySelector:()=>null});
     const nodes={cwDesignFiles:node(),cwDesignFileList:node(),cwDesignFilesTitle:node(),cwDesignFilesWhat:node(),cwDesignReimport:node()};
     const ctx=vm.createContext({$:id=>nodes[id]||null,designOrigin:()=>origin,closeReport:()=>{},
-      api:async()=>({files:[]}),designNotices:()=>[],fileButtons:()=>{},reimportButton:()=>{},sectionsNote:()=>{},designImageName:()=>null,
+      memberStudio:{sync(){}},fileReason,api:async()=>({files:[]}),designNotices:()=>[],fileButtons:()=>{},reimportButton:()=>{},sectionsNote:()=>{},designImageName:()=>null,
       beforeEdits:o=>'من النسخة '+o.version+'، قبل تعديلاتك.',
       el:(tag,text,parent,cls)=>{const n={tag,textContent:text,className:cls||''};parent?.append(n);return n;}});
     await vm.runInContext('('+source.slice(fStart,fEnd)+')',ctx)({});
@@ -203,13 +211,13 @@ async function press({error,origin,studio=false,canPreview=true,approved=true}){
 {
   const start=source.indexOf('async function saveBooklet('),end=source.indexOf('\nfunction fileButtons(',start);
   assert.ok(start>0&&end>start);
-  async function attempt(change,reply={}){
+  async function attempt(change,reply={},refusal=null){
     const origin={job:'job-1',direct:false,version:1},more={open:false};
     const button={isConnected:true,disabled:false,textContent:'PDF',setAttribute(){},removeAttribute(){}};
     const notices=[],downloads=[];
     let selected='P',session='user|P';
     const ctx=vm.createContext({
-      state:{},projectId:'P',designerScope:session,revisionEpoch:5,loadedRevisionSelected:()=>true,
+      fileReason,state:{},projectId:'P',designerScope:session,revisionEpoch:5,loadedRevisionSelected:()=>true,
       currentDesignerScope:()=>session,designOrigin:()=>origin,$:()=>({value:selected}),conceptFiles:async()=>true,
       api:async body=>{
         assert.equal(body.job_id,'job-1');assert.equal(body.action,'designer_booklet');
@@ -218,6 +226,7 @@ async function press({error,origin,studio=false,canPreview=true,approved=true}){
         if(change==='account')session='another|P';
         if(change==='project')selected='Q';
         if(change==='job')origin.job='job-2';
+        if(refusal)throw refusal;
         return {ok:true,name:'booklet.pdf',data_base64:'%PDF-1.7\n%%EOF',...reply};
       },
       bytes64:value=>new TextEncoder().encode(value),TextDecoder,fileProject:()=>selected,
@@ -237,8 +246,14 @@ async function press({error,origin,studio=false,canPreview=true,approved=true}){
   }
   for(const bad of [{name:'plans.pdf'},{job_id:'other'},{data_base64:'%PDF-1.7'},{ok:false}]){
     const result=await attempt(null,bad);
-    assert.deepEqual(result.downloads,[]);assert.equal(result.open,true);assert.match(result.notices[0],/ملفات للمهندس/);
+    assert.deepEqual(result.downloads,[]);assert.equal(result.open,true);assert.match(result.notices[0],/^تعذّر إعداد الكتيّب الآن\. .*ملفات للمهندس/);
   }
+  // integration#3: the back end's own reason, then what he can do
+  const busy=await attempt(null,{},Object.assign(new Error('يجري تجهيز كتيّب آخر. أعد المحاولة بعد قليل.'),{code:'STORE_UNAVAILABLE',status:503}));
+  assert.match(busy.notices[0],/^يجري تجهيز كتيّب آخر\. أعد المحاولة بعد قليل\. .*«ملفات للمهندس»/);
+  // a refusal without words (an older back end) is ours to name, not «تعذّر إكمال العملية»
+  const wordless=await attempt(null,{},Object.assign(new Error('تعذّر إكمال العملية. حاول مجددًا.'),{code:'UNKNOWN_ACTION',status:400,unsaid:true}));
+  assert.match(wordless.notices[0],/^تعذّر إعداد الكتيّب الآن\. .*«ملفات للمهندس»/);
   console.log('PASS: delayed, incomplete or wrong-job booklets never download');
 }
 
@@ -247,14 +262,14 @@ async function press({error,origin,studio=false,canPreview=true,approved=true}){
 {
   const fStart=source.indexOf('async function renderDesignFiles('),fEnd=source.indexOf('\n// Owner 2026-12-01',fStart);
   const node=()=>({hidden:false,dataset:{},textContent:'',kids:[],replaceChildren(){this.kids.length=0;},append(n){this.kids.push(n);},querySelector:()=>null});
-  const nodes={cwDesignFiles:node(),cwDesignFileList:node(),cwDesignFilesTitle:node(),cwDesignFilesWhat:node(),cwDesignReimport:node()};
-  let asks=0;const shown=[],sections=[];
+  const nodes={cwDesignFiles:node(),cwDesignFileList:node(),cwDesignFilesTitle:node(),cwDesignFilesWhat:node(),cwDesignReimport:node(),cwDesignHeed:node()};
+  let asks=0,refusal=new Error('503'),notices=[],counted=0;const shown=[],sections=[];
   const ctx=vm.createContext({$:id=>nodes[id]||null,designOrigin:()=>({job:'job-1',direct:true,version:1}),closeReport:()=>{},
-    api:async()=>{asks++;if(asks===1)throw new Error('503');return {files:[{filename:'plans.pdf'}]};},designNotices:()=>[],
+    api:async()=>{asks++;if(refusal)throw refusal;return {files:[{filename:'plans.pdf'}]};},designNotices:()=>notices,fileReason,memberStudio:{sync(){counted++;}},
     fileButtons:(list,job,files)=>shown.push(...files.map(f=>f.filename)),reimportButton:()=>{},beforeEdits:()=>'',
     // Final audit P2-4: step 4's sections line is reset first and set again from the files shown.
     sectionsNote:designed=>sections.push(designed),designImageName:name=>/^section_/.test(name)?'مقطع A':null,
-    el:(tag,text,parent,cls)=>{const n={tag,textContent:text,className:cls||'',dataset:{}};parent?.append(n);return n;}});
+    el:(tag,text,parent,cls)=>{const n={tag,textContent:text,className:cls||'',dataset:{},setAttribute(){},append(){}};parent?.append(n);return n;}});
   const render=vm.runInContext('('+source.slice(fStart,fEnd)+')',ctx);
   await render({});
   const list=nodes.cwDesignFileList.kids;
@@ -262,14 +277,27 @@ async function press({error,origin,studio=false,canPreview=true,approved=true}){
   assert.ok(retry,'a retry button is offered: '+JSON.stringify(list.map(n=>n.textContent)));
   assert.equal(retry.textContent,'إعادة المحاولة');
   assert.equal(retry.type,'button');
-  assert.ok(list.some(n=>n.tag==='p'&&n.textContent.includes('ملفاتك محفوظة')),'the line says the files are kept');
-  retry.onclick();
+  assert.equal(list.find(n=>n.tag==='p').textContent,'تعذّر جلب ملفات التصميم الآن. ملفاتك محفوظة؛ اضغط «إعادة المحاولة».','the line says the files are kept');
+  refusal=null;retry.onclick();
   assert.equal(retry.disabled,true,'one press asks once');
   await new Promise(r=>setTimeout(r,0));await new Promise(r=>setTimeout(r,0));
   assert.equal(asks,2,'the press asks again');
   assert.deepEqual(shown,['plans.pdf'],'the files show after the retry');
   assert.equal(sections.at(-1),false,'plans.pdf is no section: step 4 does not point to the designer files for one');
   assert.ok(!nodes.cwDesignFileList.kids.some(n=>n.tag==='button'&&n.textContent==='إعادة المحاولة'),'the retry button goes with the error');
+  // integration#3: the back end said why; the card says it too
+  refusal=Object.assign(new Error('نعيد رسم ملفات النسخة المحفوظة دون تكلفة. افتح الملفات بعد قليل'),{code:'STORE_UNAVAILABLE'});await render({});
+  assert.equal(nodes.cwDesignFileList.kids.find(n=>n.tag==='p').textContent,'نعيد رسم ملفات النسخة المحفوظة دون تكلفة. افتح الملفات بعد قليل. ملفاتك محفوظة؛ اضغط «إعادة المحاولة».');
+  // files that are not there: the reason alone, with no promise and no button that cannot help
+  refusal=Object.assign(new Error('لا توجد ملفات تصميم لهذه المهمة.'),{code:'REVISION_NOT_FOUND'});await render({});
+  assert.deepEqual(nodes.cwDesignFileList.kids.map(n=>[n.tag,n.textContent]),[['p','لا توجد ملفات تصميم لهذه المهمة.']]);
+  // page_ui4#0: the warnings before approval stand in their own place, which the studio moves to «الاعتماد»,
+  // and leave it with the design
+  refusal=null;notices=['غرفة بلا نافذة'];const before=counted;await render({});
+  const warned=nodes.cwDesignHeed.kids;
+  assert.deepEqual(warned.map(n=>[n.id,n.className]),[['cwDesignNotices','cw-warning cw-design-notices']]);
+  assert.equal(counted,before+1,'the studio is told to count them');
+  notices=[];await render({});assert.equal(nodes.cwDesignHeed.kids.length,0,'none for a design without warnings');
   console.log('PASS: the designer files card offers a retry when the files could not be fetched (V-02)');
 }
 

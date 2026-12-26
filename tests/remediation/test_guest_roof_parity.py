@@ -226,6 +226,16 @@ class GuestRoofParity(unittest.TestCase):
         report=self.compare([{'id':'hall-beside-offices','op':'add','args':[b]}])[0]['value'][1]
         self.assertEqual([report['elevation_m']]+[r['elevation_m'] for r in report['lower_roofs']],[8.65,11.2])
 
+    def test_zones_apart_by_centimetres_and_zones_inside_a_shell_are_one_roof(self):
+        def store(*rects):
+            b=building();b['floors']['g']['rooms']=[dict(b['floors']['g']['rooms'][0],id='z%d'%i,rect=list(r)) for i,r in enumerate(rects)];return b
+        cases=[{'id':name,'op':'add','args':[store(*rects)]} for name,rects in {
+            'apart':[(0,0,30,40),(30.11,0,10,40),(0,40.01,40.11,9.99)],'well':[(0,0,30,40),(30.5,0,9.61,40),(0,40.01,40.11,9.99)],
+            'shell-first':[(0,0,60,40),(0,0,20.02,40),(20.02,10,39.98,30.03)],'shell-last':[(0,0,20.02,40),(20.02,10,39.98,30.03),(0,0,60,40)],
+            'same-twice':[(0,0,6,5),(0.01,0,6,5),(6.3,0,4,5)],'past-the-shell':[(0,0,60,40),(55,10,10,8)]}.items()]
+        rows={r['id']:r['value'][1] for r in self.compare(cases)}
+        self.assertEqual([rows[n]['parapet_length_m'] for n in ('shell-first','shell-last')],[200,200])
+
     def test_defined_python_number_coercions_remain_distinct_from_unknowns(self):
         cases=[{'id':'parapet-coercion-'+str(i),'op':'add','args':[building(),value]}
                for i,value in enumerate((True,False,'0.9',' 0.9 '))]
@@ -333,6 +343,8 @@ class GuestRoofParity(unittest.TestCase):
             # the example's upper storey leaves parts of its lobby and its parking uncovered
             roofs=2 if name=='residential' else 1
             self.assertEqual(sum(l.get('kind')=='roof' for l in after['levels']),roofs)
+            if name=='warehouse':   # its zones stand inside its shell, and the roof is laid once
+                self.assertEqual([(r['id'],len(r['walls'])) for l in after['levels'] if l.get('kind')=='roof' for r in after['floors'][l['template']]['rooms']],[('roof_envelope',4)])
             pre=measure_plan(before)['metrics'];post=measure_plan(after)['metrics']
             for metric in ('level_count','space_rect_area_m2'):self.assertEqual(pre[metric],post[metric],(name,metric))
             self.assertEqual(_geometry(before)[1]['space_instance_count'],_geometry(after)[1]['space_instance_count'],name)

@@ -50,15 +50,16 @@ Rule 2, outdoor rooms. A ground-storey room becomes site features when
   (a) its walls are exactly "none" and its role, id or name means a back yard,
       garden, lawn, play area or pool yard: backyard, back/rear yard, pool yard,
       garden, lawn, playground, play area, «فناء خلفي», «حوش خلفي», «حديقة»,
-      «مسطح أخضر», «عشب», «ساحة/منطقة لعب|ألعاب»; or
+      «مسطح أخضر», «عشب», «ساحة/منطقة لعب|ألعاب»; or it is the pool itself, below; or
   (b) its objects are only pools, pool decks, paths and plants, with at least
       one pool, and it has walls "none" or no opening to another room of its
       storey (no door of its own or of a neighbour on a shared wall, no open
-      side on a shared wall); its role is none, an outdoor one (yard, outdoor,
-      exterior, external, landscape, open, open_space, other) or names a yard
-      or a pool, never living, bedroom or any other indoor role; and it is not
-      named as a hall or a room (hall, room, «صالة», «قاعة», «غرفة»);
+      side on a shared wall); and it is not named as a hall or a room (hall,
+      room, «صالة», «قاعة», «غرفة»);
 and in both cases
+  * its role names no room of the house (living, dining, playroom, corridor ...:
+    _names_a_room): an open sitting area whose name mentions the garden stays in
+    the house, and any other role leaves the name to say what the space is;
   * nothing in its role, id or name says it is something else: an internal
     courtyard (courtyard, court, atrium, patio, inner, internal, sahn, «داخلي»,
     «صحن», «منور»), a roof, terrace, balcony or covered porch («سطح», «تراس»,
@@ -99,6 +100,8 @@ import copy
 import math
 import re
 
+from acs_storey_names import below_grade
+
 EPS = 0.01            # metres: the page's on-plot tolerance (drawSiteFeatures)
 ANGLE_EPS = 1e-6
 SURROUND_MAX_M = 2.0  # a room this close around its one pool is the walk around it, not a garden
@@ -136,13 +139,7 @@ _NOT_YARD = re.compile(r"court|atrium|patio|inner|internal|sahn|roof|terrace|bal
                        r"park|garage|carport|store|storage|shed|bath|toilet|wc|"
                        r"داخلي|صحن|منور|سطح|تراس|شرف|بلكون|مظله|مغطي|موقف|مواقف|كراج|جراج|مخزن|مستودع|حمام")
 _HALL = re.compile(r"hall|room|صاله|قاعه|غرفه")
-# Rule 2(b) never takes a living room, bedroom or other indoor role: only these, or one naming a yard or pool.
-_OUTDOOR_ROLE = re.compile(r"^(?:|yard|outdoor|exterior|external|landscape|open|open_space|other)$")
 _SIDES = ("N", "S", "E", "W")
-# A level below grade: the zoning check's basement test (acs_dwelling_zoning.level_kind),
-# restated here because server modules do not import that sandbox check.
-BELOW_GRADE_M = -1.0
-_BASEMENT = re.compile(r"قبو|سرداب|بدروم|بدرون|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض")
 
 
 def _num(value) -> bool:
@@ -265,18 +262,6 @@ def _residential(building) -> bool:
     return isinstance(kind, str) and (not kind.strip() or bool(_RESIDENTIAL.search(_norm(kind))))
 
 
-def _basement(level) -> bool:
-    """A level below grade: kind "basement", a negative index, an elevation of BELOW_GRADE_M
-    or lower, an id such as "b1", or a basement word in its id, name, kind or template."""
-    index, elevation = level.get("index"), level.get("elevation")
-    words = _norm(" ".join(str(level.get(k) or "") for k in ("id", "name", "kind", "template")))
-    return bool(str(level.get("kind") or "").lower() == "basement"
-                or (type(index) is int and index < 0)
-                or (_num(elevation) and elevation <= BELOW_GRADE_M)
-                or re.match(r"b\d", str(level.get("id") or "").lower())
-                or _BASEMENT.search(words))
-
-
 def ground_template(building):
     """The lowest non-roof level's template above grade, when no other level shares it.
 
@@ -288,7 +273,7 @@ def ground_template(building):
         return None
     storeys = [(i, level) for i, level in enumerate(levels) if isinstance(level, dict)
                and level.get("kind") != "roof" and isinstance(level.get("template"), str)
-               and not _basement(level)]
+               and not below_grade(level)]
     if not storeys:
         return None
 
@@ -373,6 +358,18 @@ def opens_to_storey(room, rect, siblings) -> bool:
     return False
 
 
+def _names_a_room(room) -> bool:
+    """The role is a room of the house, whatever garden its name looks at: an open living or
+    dining area, a playroom, a corridor. Any other role leaves the name to say what it is."""
+    from acs_floor_program import COUNTED_ROLES
+    from acs_geometry_contract import open_air, role_words
+    from acs_reach_door import HALLS
+    from acs_residential_access import OWN_ENTRY_ROLES, WET_PASS_ROLES
+    role, words = role_words(room)
+    rooms = OWN_ENTRY_ROLES | WET_PASS_ROLES | set(COUNTED_ROLES) | set(HALLS) | {'multipurpose'}
+    return not open_air(room) and bool(role in rooms or words & rooms or _HALL.search(role))
+
+
 def outdoor_room(room, rect, siblings) -> bool:
     """Rule 2's room test (whether its objects can be placed is checked by the caller)."""
     if not isinstance(room, dict):
@@ -380,11 +377,12 @@ def outdoor_room(room, rect, siblings) -> bool:
     tag = _tag(room, ("role", "id", "name"))
     if _NOT_YARD.search(tag) or _INDOOR.search(tag) or _surrounded(rect, [r for _, r in siblings]):
         return False
+    if _names_a_room(room):
+        return False
     open_air = room.get("walls") == "none"
-    if open_air and _YARD.search(tag):
+    if open_air and (_YARD.search(tag) or pool_itself(room)):
         return True
-    role = _norm(room.get("role"))
-    if not (_OUTDOOR_ROLE.match(role) or _YARD.search(role) or _POOL_WORD.search(role)) or _HALL.search(tag):
+    if _HALL.search(tag):
         return False
     objects = room.get("objects") if isinstance(room.get("objects"), list) else []
     classes = [_object_class(obj) for obj in objects]

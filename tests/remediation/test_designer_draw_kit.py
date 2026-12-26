@@ -162,6 +162,16 @@ class RoomLocalItems(unittest.TestCase):
 
 
 class Packages(unittest.TestCase):
+    def test_a_stair_a_lift_and_a_shaft_are_the_ones_the_review_reads(self):
+        """«production» holds «duct» and was tinted as a shaft; «الدرج» with no use was not (26 Dec 2026)."""
+        tint = {}
+        for name, role in (("صالة الإنتاج", "production"), ("المنور", "duct_shaft"), ("الدرج", "other"), ("المصعد", "elevator"),
+                           ("بهو المصعد", "lift_lobby")):
+            design = K.Design(tiny([dict(pair()[0], name=name, role=role)]))
+            floor = design.floor(design.levels[0])
+            tint[role] = K.room_fill(floor, floor.rooms[0])
+        self.assertEqual({r for r, fill in tint.items() if fill == K.FILLS["core"]}, {"duct_shaft", "other", "elevator"}, tint)
+
     def test_where_drawings_are_checked_every_package_is_installed(self):
         if REQUIRED:
             self.assertEqual(ABSENT, [], "ACS_REQUIRE_MATPLOTLIB=1 and the drawing kit cannot draw")
@@ -976,7 +986,7 @@ class TheCommandLine(unittest.TestCase):
         # The sandbox mounts the checks folder read-only and runs the file by its path.
         import acs_agent_designer as AG
         checks, out, elsewhere = self.folder(), self.folder(), self.folder()
-        for name in {AG.DRAW_KIT_FILE, *AG.CHECK_FILES}:
+        for name in {AG.DRAW_KIT_FILE, *AG.CHECK_FILES, *AG.CHECK_DATA}:
             shutil.copy(ROOT / name, checks)
         rooms = pair(doors=[{"id": "d", "edge": "E", "offset": 2.0, "width": 0.9},
                             {"id": "far", "edge": "N", "offset": 12.0, "width": 0.9}],

@@ -98,6 +98,15 @@ jobs:
                    tests/remediation/test_validate_against_real_models.py \
                    tests/remediation/test_healthcare_program.py \
                    tests/remediation/test_typology_packs.py \
+                   tests/remediation/test_edit_keeps_storeys.py \
+                   tests/remediation/test_layout_review_codes.py \
+                   tests/remediation/test_warehouse_generation_sweep.py \
+                   tests/remediation/test_design_rules.py \
+                   tests/remediation/test_designer_item_places.py \
+                   tests/remediation/test_designer_type_word.py \
+                   tests/remediation/test_read_opening_sizes.py \
+                   tests/remediation/test_way_in_and_falls.py \
+                   tests/remediation/test_street_answer.py \
                    tests/remediation/test_type_review.py \
                    tests/remediation/test_school_counts.py \
                    tests/remediation/test_trial_type_gate.py \
@@ -347,7 +356,7 @@ jobs:
                    tests/phase7/test_targets.js \
                    tests/remediation/test_stair_ifc_panel.js || rc=1
           # test_model_regression reads tests/phase3/fixtures/mesh_baseline.json (regenerated
-          # 2026-12-10, see KNOWN-ISSUES: the slab now comes in one piece per rectangle).
+          # 2026-12-26: a wall opens where the room beside it lists the door).
           bash tools/ci_run.sh --log logs/js-parity.log \
                --label "landing boot, plot-mode upload, model regression (TC-03)" --runner "node" \
                    tests/remediation/test_landing_boot.mjs \
@@ -661,6 +670,14 @@ jobs:
                    tests/remediation/test_guest_ui_polish.cjs \
                    tests/remediation/test_landing_first_paint.cjs \
                    tests/remediation/test_performance.js || rc=1
+          # The visitor's own work, on a phone and a computer: the phone's back button, the box for a
+          # change in words, a design kept when another takes its place, a phone held sideways.
+          bash tools/ci_run.sh --log logs/chromium-browser.log \
+               --label "the visitor's work kept, asked for and seen" --runner "node" \
+                   tests/remediation/test_guest_back_step.cjs \
+                   tests/remediation/test_guest_change_box.cjs \
+                   tests/remediation/test_guest_saved_design.cjs \
+                   tests/remediation/test_guest_sideways.cjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
@@ -1312,6 +1329,7 @@ jobs:
             tests/remediation/test_guest_apartment_approval.py \
             tests/remediation/test_requirement_vocabulary.py \
             tests/remediation/test_roof_level.py \
+            tests/remediation/test_guest_dxf_unit_parity.py \
             tests/remediation/test_guest_roof_parity.py \
             tests/remediation/test_roof_join.py \
             tests/remediation/test_apartment_floor_line_and_courtyard.py \
@@ -1330,6 +1348,7 @@ jobs:
           python tools/build_requirement_metrics.py --check
           python tools/build_surface_textures.py --check
           python tools/build_furniture_models.py --check
+          python tools/build_object_library.py --check
           python tools/build_unsupported_words.py --check
           python tools/build_building_words.py --check
           # The example apartment's drawings and its phone model; they read the page's 3D library.
@@ -1407,6 +1426,7 @@ jobs:
             tests/remediation/test_furniture_models.mjs \
             tests/remediation/test_room_furniture.mjs \
             tests/remediation/test_guest_views.mjs \
+            tests/remediation/test_designer_item_places.mjs \
             tests/remediation/test_cinema.mjs \
             tests/remediation/test_room_framing.mjs \
             tests/remediation/test_moving_light.mjs \
@@ -1455,6 +1475,13 @@ jobs:
             tests/remediation/test_design_start.mjs \
             tests/remediation/test_audit_ar_vr.mjs \
             tests/remediation/test_audit_designer_file_cache.mjs \
+            tests/remediation/test_back_step.mjs \
+            tests/remediation/test_building_text.mjs \
+            tests/remediation/test_draft_file_view.mjs \
+            tests/remediation/test_neighbour_openings_page.mjs \
+            tests/remediation/test_object_library.mjs \
+            tests/remediation/test_section_cut.mjs \
+            tests/remediation/test_typed_lines.mjs \
             tests/remediation/test_show_tab_tooltips.mjs
           node tests/lib/run.js tests/remediation/test_geometry_delivery_browser.js
           node tests/lib/run.js tests/remediation/test_delivery_pdf_browser.js
@@ -1565,7 +1592,25 @@ jobs:
             tests/remediation/test_photoreal_album_video_browser.cjs \
             tests/remediation/test_stairs_approved_browser.cjs \
             tests/remediation/test_context_objects_browser.cjs \
-            tests/remediation/test_surface_textures_browser.cjs
+            tests/remediation/test_surface_textures_browser.cjs \
+            tests/remediation/test_viewer_layers_browser.cjs
+      # The signed-in page's states, in four parts (ACS_MEMBER_CASES names the cases of each; the
+      # suite refuses a name it does not know): two beside each of these two sets.
+      - name: Real Chromium signed-in page, its second device, notes, locks and refusals
+        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' && matrix.suite == 'scene' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          rc=0
+          bash tools/ci_run.sh --log logs/member-page.log --label "engineer notes" --runner node \
+            tests/remediation/test_engineer_notes_browser.cjs || rc=1
+          ACS_MEMBER_CASES=second-device,plan-file,notes,locks,second-look \
+          bash tools/ci_run.sh --log logs/member-page.log --label "signed-in page: second device, notes, locks" --runner node \
+            tests/remediation/test_member_page_state_browser.cjs || rc=1
+          ACS_MEMBER_CASES=refusals,same-plan,studio-names,next-person,hover \
+          bash tools/ci_run.sh --log logs/member-page.log --label "signed-in page: refusals and the next person" --runner node \
+            tests/remediation/test_member_page_state_browser.cjs || rc=1
+          exit $rc
       - name: Real Chromium guest and member studio navigation
         if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' && matrix.suite == 'studio' }}
         shell: bash
@@ -1593,6 +1638,19 @@ jobs:
             tests/remediation/test_guest_tour_browser.cjs \
             tests/remediation/test_cinema_browser.cjs \
             tests/remediation/test_moving_light_browser.cjs
+      - name: Real Chromium signed-in page, its questions, boxes and ready designs
+        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' && matrix.suite == 'visitor' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          rc=0
+          ACS_MEMBER_CASES=question-studio,question-steps,question-session,ready-words,run-words \
+          bash tools/ci_run.sh --log logs/member-page.log --label "signed-in page: its questions" --runner node \
+            tests/remediation/test_member_page_state_browser.cjs || rc=1
+          ACS_MEMBER_CASES=ready-empty,replace,ready-running,typed-boxes,upload-boxes,other-type,land-clash \
+          bash tools/ci_run.sh --log logs/member-page.log --label "signed-in page: ready designs and boxes" --runner node \
+            tests/remediation/test_member_page_state_browser.cjs || rc=1
+          exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -1678,6 +1736,11 @@ jobs:
             tests/remediation/test_apartment_quality.py \
             tests/remediation/test_async_generation_jobs.py \
             tests/remediation/test_basement_gate.py \
+            tests/remediation/test_flat_entries.py \
+            tests/remediation/test_ground_storey.py \
+            tests/remediation/test_named_refusals.py \
+            tests/remediation/test_one_door_two_rooms.py \
+            tests/remediation/test_room_is_its_role.py \
             tests/remediation/test_failure_words.py \
             tests/remediation/test_floor_program.py \
             tests/remediation/test_generated_files_gate.py \

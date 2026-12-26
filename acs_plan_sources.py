@@ -14,6 +14,8 @@ from acs_geometry_contract import stair_room
 from acs_plan_review import PlanError
 from acs_storey_names import floor_name
 from acs_api_errors import ar_count
+from acs_geometry_contract import OPEN_PASSAGE_MIN_WIDTH_M
+from warehouse_planning import DOCK_DOOR_H
 
 BUCKET = "acs-plan-sources"
 MAX_FILE = 5 * 1024 * 1024
@@ -410,6 +412,7 @@ READ_SYSTEM = (
 NO_INVENTION = "لا تختلق أبوابًا غير مرسومة، ولا أثاثًا أو تجهيزات. "
 SHAPE = ('الهيكل: {"site":{"w":20,"d":25},"floor_height":3.2,"wall_h":3,"wall_t":0.2,'
          '"levels":[{"index":0,"template":"ground"}],"floors":{"ground":{"rooms":[]}},"meta":{"added":[]}}. '
+         'index 0 الدور الأرضي المفتوح على الشارع، والقبو تحته -1 ثم -2 مع "kind":"basement". '
          "الأرقام في المثال شكل للبيانات وليست أبعادًا افتراضية للمستخدم.")
 POLICY = {
     "preserve": "انقل التوزيع الظاهر كما هو، ولا تغيّر مواقع الفراغات لتجميل النتيجة.",
@@ -420,11 +423,14 @@ POLICY = {
 # acs_read_shape: a room drawn non-rectangular, or cut back to its largest
 # rectangle, waits for the owner (acs_plan_read_repair, review 2026-11-30 #2).
 ROOM_KEYS = ("id", "name", "role", "rect", "doors", "acs_read_shape")
-DOOR_MATERIAL = "wood"
+DOOR_MATERIAL, DOOR_HEIGHT = "wood", 2.1
 DOOR_DEFAULTS_NOTE = "الأبواب المقروءة من ملفك بارتفاع 2.1 م ومادة خشبية افتراضيًا؛ الرسم لا يبيّن ارتفاعها ولا مادتها."
+GATE_DEFAULTS_NOTE = ("البوابات المقروءة من ملفك الأعرض من %g م بارتفاع %g م ومادة خشبية افتراضيًا؛ الرسم لا يبيّن "
+                      "ارتفاعها ولا مادتها." % (OPEN_PASSAGE_MIN_WIDTH_M, DOCK_DOOR_H))
 WINDOW_SILL, WINDOW_HEIGHT = 0.9, 1.4
 WINDOW_DEFAULTS_NOTE = "النوافذ المقروءة من ملفك بجلسة 0.9 م وارتفاع 1.4 م افتراضيًا؛ الرسم لا يبيّن جلستها ولا ارتفاعها."
-MAX_OPENINGS = 8          # of each kind per room
+MAX_OPENINGS = 40         # of each kind per room
+DOOR_WIDTHS, WINDOW_WIDTHS = (0.5, 8.0), (0.4, 8.0)     # metres, least and greatest read
 OPENING_TOL = 0.05        # a reading may run this far past the wall's end (as the review allows)
 
 
@@ -437,36 +443,68 @@ def _rect(room):
     return rect if isinstance(rect, list) and len(rect) == 4 and all(_finite(v) for v in rect) else None
 
 
-def _on_wall(item, rect, low, high, default=None):
-    """(edge, offset, width) of an opening read on its room's own wall, else None."""
+def _on_wall(item, rect, widths, default=None):
+    """((edge, offset, width), None) of an opening read on its room's own wall, else
+    (None, why): "wall", or the width itself when it is outside ``widths``."""
     if not isinstance(item, dict):
-        return None
+        return None, "wall"
     edge, offset, width = item.get("edge"), item.get("offset"), item.get("width", default)
-    if edge not in SIDES or not _finite(offset) or not _finite(width) or not low <= width <= high:
-        return None
+    if edge not in SIDES or not _finite(offset) or not _finite(width):
+        return None, "wall"
+    if not widths[0] <= width <= widths[1]:
+        return None, float(width)
     span = rect[2] if edge in ("N", "S") else rect[3]
     if offset - width / 2 < -OPENING_TOL or offset + width / 2 > span + OPENING_TOL:
-        return None
-    return edge, round(float(offset), 3), round(float(width), 3)
+        return None, "wall"
+    return (edge, round(float(offset), 3), round(float(width), 3)), None
+
+
+def _left_out(kind, dropped, wall_h):
+    """One line for each reason openings were left out, with their number (audit of 25 Dec
+    2026: a 4 m gate «did not fall on its room's wall»)."""
+    name, widths, place = (("فتحة باب", DOOR_WIDTHS, "لم تقع قراءتها على جدار غرفتها") if kind == "doors" else
+                           ("من النوافذ المقروءة", WINDOW_WIDTHS,
+                            "لأنها لم تقع على جدار خارجي لغرفتها أو تداخلت مع فتحة أخرى"))
+    said = {"wall": place,
+            "many": "لأننا نقرأ %d لكل فراغ على الأكثر" % MAX_OPENINGS,
+            "high": "لأن أعلاها الافتراضي %g م فوق الجدار المقروء بارتفاع %g م" % (WINDOW_SILL + WINDOW_HEIGHT, wall_h or 0)}
+    wide = sorted(why for why in dropped if why not in said)
+    rows = [(dropped.count(why), text) for why, text in said.items()]
+    rows.insert(1, (len(wide), "لأن عرضها أقل من %g م أو أكثر من %g م (%s)" % (
+        *widths, "، ".join("%g م" % w for w in sorted({round(w, 2) for w in wide})[:6]))))
+    return ["تُركت %d %s %s؛ أضفها بالتعديل إن كانت في ملفك." % (n, name, text) for n, text in rows if n]
 
 
 def visible_doors(room):
-    """Keep only door openings that lie on the room's own wall; nothing is invented."""
+    """(kept, why each other one was left out): only the doors and gates that lie on
+    the room's own wall; nothing is invented."""
     rect = _rect(room)
     if rect is None:
-        return [], 0
-    kept, dropped = [], 0
+        return [], []
+    kept, dropped = [], []
     for door in room.get("doors") or []:
-        opening = _on_wall(door, rect, 0.5, 3.0, 0.9)
-        if opening is None:
-            dropped += 1
+        opening, why = _on_wall(door, rect, DOOR_WIDTHS, 0.9)
+        if opening is None or len(kept) >= MAX_OPENINGS:
+            dropped.append(why or "many")
             continue
         # A drawing shows where a door is, not what it is made of: the height
         # and material are the stated defaults (disclosed once in read_rooms),
         # so the approved model carries every field the 3D compiler requires.
         edge, offset, width = opening
-        kept.append({"edge": edge, "offset": offset, "width": width, "height": 2.1, "material": DOOR_MATERIAL})
-    return kept[:MAX_OPENINGS], dropped + max(0, len(kept) - MAX_OPENINGS)
+        kept.append({"edge": edge, "offset": offset, "width": width, "height": DOOR_HEIGHT, "material": DOOR_MATERIAL})
+    return kept, dropped
+
+
+def _gate_heights(doors, wall_h, industrial, interior):
+    """A wide opening to the outside, or anywhere in a factory or a store, is a gate: the
+    height of a dock door under a wall that holds it. One inside a home is an open
+    passage and keeps a door's height."""
+    for door in doors:
+        if door["width"] > OPEN_PASSAGE_MIN_WIDTH_M and _finite(wall_h) and wall_h > DOCK_DOOR_H:
+            half = door["width"] / 2
+            if industrial or (interior is not None
+                              and not interior(door["edge"], door["offset"] - half, door["offset"] + half)):
+                door["height"] = DOCK_DOOR_H
 
 
 def visible_windows(room, doors=(), interior=None):
@@ -476,22 +514,25 @@ def visible_windows(room, doors=(), interior=None):
     those are the stated defaults (disclosed once in read_rooms). A window over
     one of the room's ``doors`` or over another window, or on a stretch of wall
     that ``interior(edge, lo, hi)`` says is shared with an enclosed room, is left
-    out and counted, so a read never brings a window the review would refuse."""
+    out with its reason, so a read never brings a window the review would refuse."""
     rect = _rect(room)
     if rect is None:
-        return [], 0
-    kept, dropped = [], 0
+        return [], []
+    kept, dropped = [], []
     taken = [(d["edge"], d["offset"] - d["width"] / 2, d["offset"] + d["width"] / 2) for d in doors]
     for window in room.get("windows") if isinstance(room.get("windows"), list) else []:
-        opening = _on_wall(window, rect, 0.4, 4.0)
+        opening, why = _on_wall(window, rect, WINDOW_WIDTHS)
         if opening is None:
-            dropped += 1
+            dropped.append(why)
             continue
         edge, offset, width = opening
         lo, hi = offset - width / 2, offset + width / 2
-        if (len(kept) >= MAX_OPENINGS or any(e == edge and min(hi, h) - max(lo, l) > 1e-4 for e, l, h in taken)
+        if (any(e == edge and min(hi, h) - max(lo, l) > 1e-4 for e, l, h in taken)
                 or (interior is not None and interior(edge, lo, hi))):
-            dropped += 1
+            dropped.append("wall")
+            continue
+        if len(kept) >= MAX_OPENINGS:
+            dropped.append("many")
             continue
         taken.append((edge, lo, hi))
         kept.append({"edge": edge, "offset": offset, "width": width, "sill": WINDOW_SILL, "height": WINDOW_HEIGHT})
@@ -504,19 +545,21 @@ def _interior_walls(room, rooms, site):
     (acs_validate: an open terrace or balcony is open air, the plot edge is a
     facade, an envelope or outdoor space has no interior wall)."""
     import acs_validate as V
-    if _rect(room) is None or V._is_envelope(room.get("id")) or V._is_outdoor(room.get("id")):
+    if _rect(room) is None or V._is_envelope(room.get("id"), room) or V._is_outdoor(room.get("id"), room):
         return None
     rect = [float(v) for v in room["rect"]]
     others = [(i, [float(v) for v in r["rect"]]) for i, r in enumerate(rooms)
-              if r is not room and _rect(r) is not None and V._enclosed(r) and not V._open_air(r)]
+              if r is not room and _rect(r) is not None and V._enclosed(r) and not V._is_outdoor(r.get("id"), r)]
     w, d = (site.get("w"), site.get("d")) if isinstance(site, dict) else (None, None)
     facade = V._on_site_boundary(rect, float(w), float(d)) if _finite(w) and _finite(d) else set()
     return lambda edge, lo, hi: edge not in facade and bool(V._edge_neighbours(rect, edge, others, (lo, hi)))
 
 
-def read_rooms(building, ids=True):
+def read_rooms(building, ids=True, btype=None):
     """Transcribed rooms keep identity, use, rectangle and the doors and windows
-    drawn; no provider furniture, fixtures or points enter the model."""
+    drawn; no provider furniture, fixtures or points enter the model. ``btype``: the
+    building's type as the request names it, when the read states none."""
+    import acs_programs as P
     if not isinstance(building.get("meta"), dict):
         building["meta"] = {}
     # The stated window top must fit under the wall the read gives (the review
@@ -524,8 +567,9 @@ def read_rooms(building, ids=True):
     wall_h = building.get("wall_h")
     low_wall = _finite(wall_h) and WINDOW_SILL + WINDOW_HEIGHT > wall_h + OPENING_TOL
     import acs_plan_read_repair as REPAIR
-    kept = {"doors": 0, "windows": 0}
-    dropped = dict(kept)
+    dropped = {"doors": [], "windows": []}
+    heights, windowed = set(), False
+    industrial = P.is_industrial(P.checked_type(building["meta"].get("type") or btype))
     shaped = []
     for floor in (building.get("floors") or {}).values():
         rooms = floor.get("rooms") if isinstance(floor, dict) else None
@@ -537,7 +581,6 @@ def read_rooms(building, ids=True):
                 continue
             doors, lost = visible_doors(room)
             dropped["doors"] += lost
-            kept["doors"] += len(doors)
             read[index] = room
             rooms[index] = dict({k: room[k] for k in ROOM_KEYS if k in room}, doors=doors, windows=[])
             # The drawn outline is compared with the rectangle, never dropped silently.
@@ -551,12 +594,14 @@ def read_rooms(building, ids=True):
         # Whether a wall is interior depends on the neighbours, so windows are
         # kept once every room of the floor is known, as the review sees them.
         for index, room in read.items():
-            windows, lost = visible_windows(room, rooms[index]["doors"],
-                                            _interior_walls(rooms[index], rooms, building.get("site")))
+            interior = _interior_walls(rooms[index], rooms, building.get("site"))
+            _gate_heights(rooms[index]["doors"], wall_h, industrial, interior)
+            heights |= {d["height"] for d in rooms[index]["doors"]}
+            windows, lost = visible_windows(room, rooms[index]["doors"], interior)
             if low_wall:
-                windows, lost = [], lost + len(windows)
+                windows, lost = [], lost + ["high"] * len(windows)
             dropped["windows"] += lost
-            kept["windows"] += len(windows)
+            windowed = windowed or bool(windows)
             rooms[index]["windows"] = windows
 
     def disclose(text):
@@ -564,15 +609,16 @@ def read_rooms(building, ids=True):
     for text in shaped:
         if text:
             disclose(text)
-    if kept["doors"]:
+    if DOOR_HEIGHT in heights:
         disclose(DOOR_DEFAULTS_NOTE)
-    if dropped["doors"]:
-        disclose("تُركت %d فتحة باب لم تقع قراءتها على جدار غرفتها؛ أضفها بالتعديل إن كانت في ملفك." % dropped["doors"])
-    if kept["windows"]:
+    if DOCK_DOOR_H in heights:
+        disclose(GATE_DEFAULTS_NOTE)
+    for text in _left_out("doors", dropped["doors"], wall_h):
+        disclose(text)
+    if windowed:
         disclose(WINDOW_DEFAULTS_NOTE)
-    if dropped["windows"]:
-        disclose("تُركت %d من النوافذ المقروءة لأنها لم تقع على جدار خارجي لغرفتها أو تداخلت مع فتحة أخرى؛ "
-                 "أضفها بالتعديل إن كانت في ملفك." % dropped["windows"])
+    for text in _left_out("windows", dropped["windows"], wall_h):
+        disclose(text)
     building.pop("_opening_identity", None)
     if ids:
         from acs_opening_identity import stabilise_opening_ids
@@ -1237,7 +1283,8 @@ def _stairs(rooms):
     found = [r for r in rooms if stair_room(r)]
     if found:
         return found
-    named = lambda r: isinstance(r.get("name"), str) and ("درج" in r["name"] or "سلم" in r["name"]) and "بسطة" not in r["name"]
+    from acs_core_align import named_core
+    named = lambda r: named_core(r.get("name")) == "stairs"
     return [r for r in rooms if named(r)]
 
 
@@ -1346,7 +1393,7 @@ def merge_floors(reads):
         for key in ("added", "assumptions"):
             # The stated opening defaults are said once for the whole plan.
             out["meta"][key] += [v for v in meta.get(key, []) if isinstance(v, str) and not (
-                v in (DOOR_DEFAULTS_NOTE, WINDOW_DEFAULTS_NOTE) and v in out["meta"][key])]
+                v in (DOOR_DEFAULTS_NOTE, GATE_DEFAULTS_NOTE, WINDOW_DEFAULTS_NOTE) and v in out["meta"][key])]
     _check_site_kept(out, before, "جمع قراءات الأدوار")
     if not out["meta"]["assumptions"]:
         out["meta"].pop("assumptions")
@@ -1442,7 +1489,11 @@ def candidate(brief, requirements, option, max_provider_calls, plan_source):
             reads.append((floor["level"], _read_floor(floor, text, floor_system, brief, budget, reserve, cad)))
         north_read = (reads[0][1].get("meta") or {}).get("north_read") if isinstance(reads[0][1].get("meta"), dict) else None
         building = reads[0][1] if len(reads) == 1 else merge_floors(reads)
+        from acs_storey_names import number_from_street
+        number_from_street(building)        # one drawing of the whole building may count from its basement up
         building.setdefault("meta", {}).pop("north_read", None)
+        from acs_core_align import name_cores
+        name_cores(building)       # a stair or lift known only by its name is one for every check
         if plan_source.get("north") == "arrow" and north_read in ("up", "down", "left", "right", "unknown"):
             building["meta"]["north_read"] = north_read   # the model's reading of the arrow, disclosed
         from acs_opening_identity import stabilise_opening_ids
@@ -1507,7 +1558,7 @@ def _read_floor(floor, prompt, system, brief, budget, reserve, cad=None):
         if cad is not None:
             snap_to_file(building, cad)
         REPAIR.consistent(building, level, cad=cad is not None)
-        read_rooms(building, ids=False)
+        read_rooms(building, ids=False, btype=U.detect_type(brief))
         findings, _ = _geometry(building)
         emit('REVIEW', provider_calls=budget['used'])
         if not findings:

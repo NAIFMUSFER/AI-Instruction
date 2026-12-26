@@ -2,8 +2,9 @@
 // «ابغى التصميم كامل سهل زي كذا», one engine). «عرض المجسّم» opens an approved version there
 // from its own approved 3D file, checked as every delivered file is (core/approved-files.mjs
 // verifyArtifactDelivery in ui/connected-workspace.mjs, then render/approved-in-studio.mjs
-// reads it with core/approved-gltf.mjs against the version and its receipt). A designer's draft
-// opens from the designer's own model and is said to be a draft, never approved.
+// reads it with core/approved-gltf.mjs against the version and its receipt). A draft opens from
+// the server's drawing of its saved plan, by the same builder, and is said to be a draft, never
+// approved.
 // The account's 3D viewer (ui/approved-viewer.mjs) stays the fallback: a studio that cannot
 // load, cannot read the file or loses its WebGL leaves the model to it, with its own messages.
 //
@@ -26,6 +27,7 @@
 // while it loaded, and a project he left the studio from in this visit stay on the steps, as
 // before. «الخطوات التفصيلية» in the bar is the way to them.
 import {createMemberPanel} from './member-studio-panel.mjs';
+import {closeDialogsIn} from './dialogs.mjs';
 import {confirmedChildBeds} from '../core/household.mjs';
 import {designOrigin,ownDraft,readyDraft} from './design-status.mjs';
 const $=id=>document.getElementById(id);
@@ -35,6 +37,7 @@ const A=()=>window.ACS||(window.ACS={});
 // confirmed bed counts to the exact model held by the studio. No family
 // answer is written to the geometry or carried to a different revision.
 const member={project_name:'',version:null,draft:false,attach:ui=>attach(ui),
+  project:()=>projectId(),   // his notes stay with the project, whichever version is on screen
   childBedsFor:building=>held?.building===building?held?.childBeds:null};
 let route=null,broken='',chrome=null,open=null,held=null,failure=null,lastFocus=null,opened=0;
 const panel=createMemberPanel(()=>memberStudio);
@@ -146,12 +149,19 @@ async function approved({bytes,receipt,revisionId,building,version,revisionBrief
   }
   finally{done();}
 }
-// Keep the source of the geometry separate from approval of the selected plan.
-function designer({building,key,preview,draft,revisionId,version,revisionBrief,retry=null,own=false,ready=false}){
+// Keep the source of the geometry separate from approval of the selected plan. A saved plan comes
+// with the server's own drawing of it (file: draft_model's answer), the drawing its approval will
+// give; the studio draws the plan itself only where there is none, or none it can read.
+async function designer({building,file=null,key,preview,draft,revisionId,version,revisionBrief,retry=null,own=false,ready=false,current=()=>true}){
   if(broken||!building||typeof building!=='object')return false;
   const a=A(),before={version:member.version,draft:member.draft,preview:member.preview};
   Object.assign(member,{version,draft,preview});
-  try{a.setModel(structuredClone(building));}
+  let drawn=false;
+  if(file?.gltf)try{
+    drawn=(await a.setDraftGLTF({gltf:file.gltf,building,revisionId,modelHash:file.model_hash}))?.shown;
+    if(!drawn||!current())return true;
+  }catch(error){failed(error,'DRAFT_FILE_UNREADABLE');if(!current())return true;}
+  if(!drawn)try{a.setModel(structuredClone(building));}
   catch(error){Object.assign(member,before);return failed(error,'DRAFT_STUDIO_FAILED');}
   const view={key,revisionId,version,draft,designer:!own,own,ready,preview,retry};
   held={key:view.key,building:a.exportModel?.(),view,childBeds:confirmedChildBeds(revisionBrief)};
@@ -168,7 +178,9 @@ function show(view){
     opened++;lastFocus=document.activeElement;
     if(!landingNow)prefer(false);
     body.classList.add('acs-member-open');body.classList.remove('acs-connected');
-    const ws=$('designWorkspace');if(ws)ws.hidden=true;
+    const ws=$('designWorkspace');
+    // its own dialogs (the cost, the photo) stay on screen for the studio; one inside a step would not
+    if(ws){for(const part of ws.children)closeDialogsIn(part);ws.hidden=true;}
     // the phone's Back returns to the workspace too
     try{history.pushState({...(history.state||{}),acsStudio:true},'');}catch(e){}
   }
@@ -264,7 +276,7 @@ function attach(ui){
       const pending=(A().engineerNotes?.()||[]).filter(note=>!note.done);
       if(!pending.length){$('status').textContent='لا توجد ملاحظات بانتظار التنفيذ. فعّل «وضع التحديد والتعليق» واكتب ملاحظتك على العنصر أولًا.';return;}
       const lines=pending.map((note,i)=>(i+1)+'. '+note.kind+' · '+note.layer+' · الدور '+note.floor+' · '+note.room+': '+note.text);
-      const text=('نفّذ ملاحظات المهندس التالية على التصميم، مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف:\n'+lines.join('\n')).slice(0,4000);
+      const text='نفّذ ملاحظات المهندس التالية على التصميم، مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف:\n'+lines.join('\n');
       panel.edit(text);
     };
   }
@@ -355,7 +367,7 @@ export function draftSummary(state,packet){
 
 // The two sources of a draft's model share a studio. Read the live selection again after
 // every async load so an older file cannot replace the selected revision.
-export function studioDrafts({read,el,run,runFree,status,step,api,designerBuilding,beforeEdits,showDesignerModel3D}){
+export function studioDrafts({fileReason,read,el,run,runFree,status,step,api,designerBuilding,beforeEdits,showDesignerModel3D}){
   // A draft drawn from its own saved plan: its model is one press away on its review.
   function editCard(){
     const {state,packet}=read();
@@ -376,12 +388,14 @@ export function studioDrafts({read,el,run,runFree,status,step,api,designerBuildi
     const {state,packet,revisionEpoch:epoch,projectId:project}=read();
     if(id!==state?.revision_id||!ownDraft(state))return;
     const current=()=>{const v=read();return v.projectId===project&&v.revisionEpoch===epoch&&v.state?.revision_id===id&&(!automatic||memberStudio.inspect().open);};
+    let refused=null;   // why the back end gave no model: said first, in its own words
     const review=()=>{
       if(!current())return;
       memberStudio.closeHere();step(3);
       const box=$('cwEditPreview');
       if(box&&!box.hidden)box.scrollIntoView({block:'start'});
-      status('المسودة محفوظة، وتعذّر عرض مجسّمها، ففتحنا مخططها للمراجعة.');
+      const shown='المسودة محفوظة، وفتحنا مخططها للمراجعة.';
+      status(refused?fileReason(refused,'تعذّر عرض مجسّم المسودة.')+' '+shown:'المسودة محفوظة، وتعذّر عرض مجسّمها، ففتحنا مخططها للمراجعة.');
     };
     const key=JSON.stringify(['draft',id]),studio=await memberStudio.ready();
     if(!current())return;
@@ -389,9 +403,9 @@ export function studioDrafts({read,el,run,runFree,status,step,api,designerBuildi
     if(memberStudio.reopen(key))return;
     let data=null;
     try{data=await api({action:'draft_model',revision_id:id});}
-    catch(error){failed(error,'DRAFT_MODEL_FAILED');}
+    catch(error){refused=error;failed(error,'DRAFT_MODEL_FAILED');}
     if(!current())return;
-    if(data?.revision_id!==id||!memberStudio.designer({building:data.building,key,preview:'',draft:true,own:true,ready:readyDraft(state),
+    if(data?.revision_id!==id||!await memberStudio.designer({building:data.building,file:data,current,key,preview:'',draft:true,own:true,ready:readyDraft(state),
       revisionId:id,version:packet?.revision?.version,revisionBrief:state.brief,retry:review})){review();return;}
     // an edit inside one storey opens on that storey
     if(Number.isInteger(data.changed_level))A().guestView?.('cutaway','F'+data.changed_level);
@@ -420,10 +434,10 @@ export function studioDrafts({read,el,run,runFree,status,step,api,designerBuildi
     if(memberStudio.reopen(key))return true;
     // The version as it is saved, like every other draft. The designer's delivered file may leave the
     // roof to the saved plan: a villa of 24 Dec 2026 stood without one, its stair open to the sky.
-    let building=null;
+    let building=null,file=null;
     if(origin.direct)try{
       const saved=await api({action:'draft_model',revision_id:revisionId});
-      if(saved?.revision_id===revisionId&&saved.building)building=saved.building;
+      if(saved?.revision_id===revisionId&&saved.building){building=saved.building;file=saved;}
     }catch(error){failed(error,'DRAFT_MODEL_FAILED');}
     if(!current())return true;
     if(!building){
@@ -433,7 +447,7 @@ export function studioDrafts({read,el,run,runFree,status,step,api,designerBuildi
       if(!current())return true;
     }
     const preview=!origin.direct?'مجسّم المصمم '+beforeEdits(origin):draft?'':'مجسّم المصمم · للعرض فقط، والمرجع هو المخطط المعتمد.';
-    const shown=memberStudio.designer({building,key,preview,draft,revisionId,version:packet?.revision?.version,
+    const shown=await memberStudio.designer({building,file,current,key,preview,draft,revisionId,version:packet?.revision?.version,
       revisionBrief:origin.direct?state?.brief:null,
       retry:()=>runFree(async()=>{if(!current())return;step(4);await showDesignerModel3D(job,origin);})});
     if(!shown)memberStudio.close();

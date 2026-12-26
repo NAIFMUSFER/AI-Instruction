@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from acs_plan_review import PlanError, canonical, digest
+from acs_plan_review import PlanError, _around_a_room, canonical, digest
 
 SCHEMA = "acs.plan-semantic-locks/1.0"
 MAX_LOCKS = 256
@@ -82,6 +82,17 @@ def _global_context(model: dict) -> dict:
     """Fields that can move/scale locked local geometry without editing it."""
     return {key: model.get(key) for key in (
         "site", "floor_height", "wall_h", "wall_t", "levels")}
+
+
+def _held(context: dict, model: dict) -> dict:
+    """``context`` as an edit is held to it: its storeys and land as a locked room is
+    (acs_plan_review._around_a_room), without the automatic roof ACS redraws after every edit and
+    what stands on the land. One locked door refused every written edit after it was paid for
+    (26 Dec 2026). The stored hash stays the whole context's, so a saved lock still opens."""
+    if "global" not in context:
+        return context
+    around = _around_a_room(model)
+    return dict(context, **{"global": {key: around.get(key) for key in (*context["global"], "automatic_roof")}})
 
 
 def _template_context(model: dict, template: str) -> dict:
@@ -240,6 +251,6 @@ def verify_lock_manifest(source_model: dict, candidate_model: dict, manifest: di
             raise PlanError("LOCK_MANIFEST_TAMPERED", "Semantic lock snapshot does not match its source")
         if digest(candidate_value) != record["value_hash"]:
             raise PlanError("LOCK_VIOLATION", "A locked plan element/property changed")
-        if digest(candidate_context) != record["context_hash"]:
+        if digest(_held(candidate_context, candidate)) != digest(_held(source_context, source)):
             raise PlanError("LOCK_CONTEXT_CHANGED", "Placement context of a locked plan element changed")
     return {"ok": True, "manifest_hash": manifest["manifest_hash"], "lock_count": len(locks)}

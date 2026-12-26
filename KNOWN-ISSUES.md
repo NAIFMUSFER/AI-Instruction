@@ -52,7 +52,7 @@
 > with chunk size derived from the budget and **re-derived from measured
 > output**; a chunk that reaches its ceiling is halved rather than re-sent or
 > given a bigger ceiling, and no stage ceiling was raised. See **KI-24**, pinned
-> by tests/remediation/test_plan_chunking.py (76 assertions against a provider
+> by tests/remediation/test_plan_chunking.py (83 assertions against a provider
 > double that enforces `max_tokens`). `LIVE LARGE GENERATION: NOT VERIFIED —
 > EXTERNAL ENVIRONMENT REQUIRED`. **KI-14 remains OPEN and untouched.**
 
@@ -530,7 +530,7 @@ rediscover it.
 
 **Proof, in three independent places.**
 
-* `tests/remediation/test_module_graph.js` — 56 assertions, up from 38 (50 before the 3D viewer became its own lazily loaded route, review 2026-11-30 #22; 53 before the guest route's modulepreload list was held to its import chain, review 2026-11-30 #30; 54 before the 3D viewer route carried the visitor's staging too, the one part the two routes share, launch round 3 L3-8). §1 now
+* `tests/remediation/test_module_graph.js` — 58 assertions, up from 38 (50 before the 3D viewer became its own lazily loaded route, review 2026-11-30 #22; 53 before the guest route's modulepreload list was held to its import chain, review 2026-11-30 #30; 54 before the 3D viewer route carried the visitor's staging too, the one part the two routes share, launch round 3 L3-8). §1 now
   requires every module to be *either* imported once by `main.js` *or* declared
   lazy, and the two sets to be disjoint. §3 adds the property that makes the
   deferral real: **no eager module may statically import a declared lazy
@@ -2012,10 +2012,16 @@ still passes untouched. What was added:
    loading dock, an open operational zone), rooms are linked by shared walls of
    at least 0.60 m, and a breadth-first search reports rooms that have doors yet
    sit in a component no entrance reaches. **If no entrance can be identified at
-   all, the check is skipped rather than reported** — absence of evidence is not
-   evidence of isolation.
-7. *(Removed since.)* A door on an interior edge with no neighbouring room across it.
-   A door onto open air is an ordinary outside door, so it is no longer reported.
+   all, the building has no way in and is told so once** (`NO_EXTERIOR_DOOR`),
+   naming a room and an outside wall that can take the entrance, or the walled
+   open space or garage that needs a gate, or the street door that is too narrow,
+   or asking which storey meets the street.
+7. A door on an upper storey that opens onto a fall: no balcony behind it, no roof at
+   least 0.6 m deep below it, or an atrium, void or double height of its own storey. A
+   court or light well upstairs is judged by what lies under it: over a roof it is a floor.
+   It blocks approval in every building (`PLOT_UPPER_EXTERIOR_DOOR`). A ground-storey
+   door facing an undrawn gap is still not reported as a fault, and is not counted as
+   an entrance.
 8. A window on an interior wall, named with the room on the other side of it.
 9. Two openings overlapping on the same edge.
 
@@ -2058,7 +2064,82 @@ remaining 14 % is aisle and envelope that is deliberately not modelled as
 rooms — so the door opens onto a real corridor. The signal it was thought to
 carry ("this space is isolated") is carried by the reachability check without
 that assumption: **one report in 165 models**. The check was deleted, and
-`test_validate_topology.py` now asserts it has not come back.
+`test_validate_topology.py` now asserts it has not come back. Since the 25 December
+2026 audit a door on an **upper** storey is judged again, but only by what lies
+behind and below it, so an undrawn aisle on the ground storey does not set it off.
+
+*What the way-in and door checks do not say* (25 December 2026):
+
+- A door of 0.5 m or more is a way in, and is told as narrow below 0.7 m (in flats,
+  below the room's own usual leaf); below 0.5 m it is a hatch. 0.5 m is ACS's own
+  working minimum, not a figure from a code. A door across a wall's end is told to
+  be moved.
+- Overlapping rooms are a strict error, with no tolerance beyond the present one.
+- A pipe shaft's hatch, and a service door from a corridor or a service room onto a
+  shaft upstairs, are not told. From a room people live in, a door of 0.7 m or more
+  onto a shaft is a fall.
+- An open hall, terrace or court with no stated walls is judged with the outline wall
+  the sheets draw round it, so it needs a door, a gate or an open side.
+- A door or window size that is not a number is asked for (`OPENING_INCOMPLETE`). A
+  missing window sill is an advisory that states the drawings' 0.9 m as an assumption.
+- In a plan with no doors at all, each room is told twice.
+- A house on a slope, whose street storey has no door outside while the storey above has
+  one in a room visitors enter, is asked which storey meets the street. No door of that
+  upper storey is called a fall until it is answered.
+- A building's one wall height counts a room of the storey below as rising past the
+  floor above only from half a storey up, and never a room at least half under that floor.
+- Stairs or lifts of one kind within 0.10 m of each other on two storeys are one, whatever
+  hidden ids are written. Mostly over each other but further off, they are told as off
+  their place.
+- A new plan counted from its basement is numbered again from the street, and heights
+  counted from the basement's floor are measured again from the street's. A saved plan
+  keeps its numbers. A plan whose storeys carry no number is refused, not numbered.
+- A version approved before these rules stays approved. A new edit of a plan with an upper
+  door onto a fall, or with no way in, is refused until it is corrected or repaired free.
+- The floor area for one person in a production hall (9.3 m²) and the depth behind a
+  dock (16 m) are working figures, to be confirmed by a licensed engineer.
+
+*What the exit checks do not say* (26 December 2026):
+
+- One stair is taken to be enough for a basement of at most 49 people in an office, a shop
+  or a school (10 in a hotel). It is told as an assumption until a licensed engineer
+  confirms it. A building type without a rule pack of its own has no such note.
+- A stair that starts above the street storey is told, and still counts for the storeys it
+  serves: refusing it would refuse plans customers already hold.
+- An upper floor handed in alone, with a balcony, is not told that the ground floor is
+  missing. One called «الدور الأول» with no height is judged by its doors, so one with a
+  door straight onto the open air is still read as the street storey.
+- A hotel for cats is read as a hotel.
+
+*What the designer is told, and what it is not* (26 December 2026):
+
+- No paid design has been made with the new instructions yet. They cost about 0.7 cent
+  more a design.
+- The review takes the main street to be 15 m wide when nobody gives its width, so the
+  designer may be told a stricter front line than the land needs.
+- «بدورين» and «بطابقين» are not read as a number of storeys. The size of the stair room is
+  told all the same.
+- The note at the head of a design no longer names a stair room that is too short; the
+  review does.
+- «سكن طلاب», «سكن عمال» and «مغسلة سيارات» have no room program of their own.
+- A factory, an office or a logistics building approved before is completed once with
+  «إكمال قيم المجسّم» before its 3D opens again. Racks, lanes and work stations are not yet
+  on the sheets or in IFC (docks are), and a stated rack taller than the ceiling is kept as
+  written.
+- A 4.5 m garage door is drawn on a home's sheet as an open passage.
+
+*What the quick generator does not do yet* (26 December 2026):
+
+- A long walled store with one door (94 m) is refused for the walk to an exit; the truck
+  door asked for on a side with little land gets no note about the depth in front of it.
+- A small building order on a 50 × 30 m plot of two storeys can still end with rooms the
+  planner could not place, and says so. The layout made storey by storey refuses many
+  programs that also ask for parking under the building.
+- The free layout of flats is blocked by the review on some narrow plots (11 of 240 orders
+  when last measured) and is then not offered; it takes 0.13 s as a rule and about 5 s at worst.
+- On a 15 m plot some of its rooms come out at 2.76 m, and the living-room advice is told twice.
+- A written edit that must move a locked door or window fails, and a storey is renamed after
+  an edit only when it was called exactly «الدور الثاني».
 
 *Unsupported room* assumed each template is a complete floor plate. Many models
 represent a partial lower storey — the hotel fixture has a 60 m² ground under a
@@ -2280,6 +2361,10 @@ browser ones under a lock:
   Regenerated again on 2026-12-25: a slab now reaches the outer faces of the walls it
   carries and is as thick as the storey height leaves above the clear height (0.2 m in
   these plans, 0.15 m before). Again only `FLOOR|*|slab|*` meshes and their counts moved.
+  Regenerated again on 2026-12-26: a wall opens where the room beside it lists the door, so a
+  wall closed before now has its opening (clash_mep 166→180, clinic 37→39, hotel 168→182,
+  hotel_mep 182→196, office 100→108, villa 133→147, villa_mep 143→157, warehouse 28→30).
+  Only `WALL|*` pieces beside those doors moved, and nothing went away.
 * `tests/remediation/test_performance.js` ran the frame-rate harness, which
   wrote over the committed `tests/performance/outputs/perf.json`, and then
   expected «NOT VERIFIED» although a vendored Three.js measures. The harness now
@@ -2732,8 +2817,8 @@ What stays open, by subject:
   0.10 m square at outer corners in the 3D.
 - A door from a basement stair opens into the car park unless the design says otherwise. This is a
   drawing assumption, marked as one.
-- An unknown word for a piece of the land, and a «حوش» outside industry, is painted as planting in the
-  approved files and plain in the designer's.
+- An unknown word for a piece of the land is drawn as its outline with its name. A «حوش» is painted as
+  planting outside industry; the designer's own sheets paint it so for a warehouse too.
 
 *Paid designs*
 
@@ -2758,6 +2843,51 @@ What stays open, by subject:
 - After a refusal is repaired, `text_services.ok` in the admin health stays false for up to a day, or
   until the server restarts.
 
+## KI-43 · The repairs of the signed-in page, the visitor's page and the 3D viewer (OPEN in part, 26 December 2026)
+
+This release gives four more rules one owner on the page: the notes written on a design and which
+design they belong to (`ui/shown-design.mjs`), the reading of what stands on the land
+(`core/site-reading.mjs`, the twin of `acs_site_features`), a written change to the building on
+screen (`core/written-change.mjs`), and the list of pieces a plan may place
+(`acs_object_library`, copied to the page by `tools/build_object_library.py`).
+
+What stays open, by subject:
+
+*The signed-in page*
+
+- The setback of an annex, an upper storey or a basement is still read as the land's when the land's
+  box is empty, and the review holds the building to it. The question about boxes that contradict the
+  description leaves it out.
+- Quick generation stops when the description gives a number of bedrooms and the requirements table
+  has no such row, and asks for the row.
+- The use box is sent with the order and is not compared with the description.
+- For a building that is no home the land's boxes can be filled only before its type is chosen. What
+  they hold is sent and said.
+- On a second device a parking place saved as the front setback comes back as «تلقائي», and the box
+  values of a full design come back as lines of the description.
+- When a design started on another device ends while this page is open, an older unsent draft here is
+  replaced by that version's description. The page says so, and does not offer the draft again.
+- The notes a signed-in person writes on a model last while the page is open. They are not saved with
+  his project; a visitor's notes are saved with his.
+
+*The visitor's page*
+
+- Visitor DXF: walls at a free angle or curve are shown as the largest rectangle inside the room and
+  named on the page; 45-degree cuts, bays and L-shapes are drawn.
+- A written change is read by word rules. «المدخل من الجهة الثانية», which names no side, and an
+  English request to move the door are answered with what can be changed, and not applied.
+- The page checks a DXF's stated unit against its doors. The server still trusts the stated unit.
+
+*The 3D viewer*
+
+- Lockers, benches, TV units, electrical panels and car lifts are plain grey blocks, and a pond is an
+  outline with its name, not water.
+- A draft shows no display cars in a basement car park whose bays are written as objects.
+- Some small rooms show fewer display pieces than before, because the ways to the doors are kept clear.
+- Two large test buildings (`live_large_generated*.json`) are not accepted by the server's 3D compiler,
+  so the page draws their draft itself. The compiler does not limit the size of a rack as the page does.
+- The phone views were checked in a browser's phone sizes, not on a real phone.
+
 ---
 
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->
@@ -2773,27 +2903,31 @@ and is not expected to track the present.
 
 | | |
 |---|---|
-| index shell (`public/index.html`) | **65,840 B** |
-| first-party JavaScript, all modules | **5,180,498 B in 125 modules** |
-| account/sign-in entry (static modules + boot) | **1,523,200 B** |
-|   of which core modules | **1,412,602 B in 50 modules** |
-| additional when the local guest studio is entered | **2,842,951 B in 56 modules** |
-| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **666,474 B in 16 modules** |
+| index shell (`public/index.html`) | **65,775 B** |
+| first-party JavaScript, all modules | **5,392,668 B in 143 modules** |
+| account/sign-in entry (static modules + boot) | **1,618,318 B** |
+|   of which core modules | **1,507,037 B in 58 modules** |
+| additional when the local guest studio is entered | **2,958,898 B in 66 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **687,853 B in 18 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
-| share of first-party JS deferred from account entry | **70.6 %** |
-| largest single module | **307,007 B of a 307,200 B cap** |
+| share of first-party JS deferred from account entry | **70.0 %** |
+| largest single module | **303,419 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 
 * `public/app/core/stairs.mjs`
 * `public/app/core/apartment-door-pairs.mjs`
 * `public/app/core/context-details.mjs`
+* `public/app/generated/object-library.mjs`
+* `public/app/core/object-kinds.mjs`
 * `public/app/core/viewer.js`
 * `public/app/core/standards.js`
 * `public/app/core/roof.mjs`
+* `public/app/core/written-change.mjs`
 * `public/app/core/local-apartment.mjs`
 * `public/app/core/villa-sample.mjs`
 * `public/app/core/site-plan.mjs`
+* `public/app/core/plan-outline.mjs`
 * `public/app/core/plan-import.mjs`
 * `public/app/core/disciplines.js`
 * `public/app/core/glb-order.mjs`
@@ -2818,13 +2952,17 @@ Local guest studio modules, in load order:
 * `public/app/render/site-band.mjs`
 * `public/app/generated/pbr-bridge.js`
 * `public/app/ui/tap-gesture.mjs`
+* `public/app/ui/section-cut.mjs`
 * `public/app/ui/walk-rules.mjs`
 * `public/app/ui/finish-palette.mjs`
+* `public/app/ui/shown-design.mjs`
 * `public/app/ui/guest-floor-plan.mjs`
+* `public/app/ui/building-text.mjs`
 * `public/app/ui/presentation-board.mjs`
 * `public/app/ui/workspace-ui-wiring.js`
 * `public/app/render/approved-in-studio.mjs`
 * `public/app/trust/core.js`
+* `public/app/trust/saved-design.mjs`
 * `public/app/trust/wiring.js`
 * `public/app/ui/panels-entry.js`
 * `public/app/ui/workspace-viewport-selection.js`
@@ -2833,6 +2971,8 @@ Local guest studio modules, in load order:
 * `public/app/ui/generation-jobs.js`
 * `public/app/ui/guest-room-card.mjs`
 * `public/app/ui/guest-tour.mjs`
+* `public/app/ui/back-step.mjs`
+* `public/app/ui/guest-confirm-card.mjs`
 * `public/app/ui/guest-projects.mjs`
 * `public/app/ui/guest-workspace.js`
 * `public/app/trust/guest-draft-store.mjs`
@@ -2847,6 +2987,8 @@ Local guest studio modules, in load order:
 * `public/app/render/frame-bounds.mjs`
 * `public/app/render/north-marker.mjs`
 * `public/app/render/realism.mjs`
+* `public/app/generated/object-library.mjs`
+* `public/app/core/object-kinds.mjs`
 * `public/app/render/surface-patterns.mjs`
 * `public/app/render/interior-fitout.mjs`
 * `public/app/render/staging-plan.mjs`

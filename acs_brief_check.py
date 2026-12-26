@@ -29,6 +29,7 @@ from acs_geometry_contract import core_room
 from acs_site_features import STALL_FIX, car_stalls, stalls_against, street_sides
 from acs_storey_names import floor_name
 from acs_api_errors import ar_count
+from acs_storey_names import below_grade, said_storeys
 
 # Everyday Saudi words for rooms, counts and capacity (G-33, G-04): «مشب»، «مغاسل»، «مطبخ
 # خارجي»، «نادي»، «سينما»، «ركن قهوة»، «منور»، «مظلة سيارات»، «مقلطين»، «15 فصلاً»، «يتسع 500
@@ -1668,6 +1669,10 @@ _BED_PLURAL = re.compile(r"(?<![\w])[وب]?غرف\s+نوم(?![\w])")
 _NOT_A_BEDROOM_BEFORE = re.compile(r"(?:حمام|مياه|ملابس|دولاب|خزانه|تواليت|مغسله|ممر|مدخل|باب)\s+$")
 _BATH_GROUP = re.compile(_B + r"(?P<p>[وفب])?" + COUNT + r"(?:[ \t]+|(?<=\d))(?:حمامات|دورات\s+(?:ال)?مياه)" + _E)
 _BATH_PAIR = re.compile(_B + r"(?P<p>[وفب])?(?:حمامين|حمامان|(?:دورتا|دورتي|دورتين|دورتان)\s+(?:ال)?مياه)" + _E)
+# «المجموع غرفة نوم واحدة»، «المجموع 12 حمامًا ودورة مياه»: a whole of one, or of eleven and more,
+# said as Arabic says it (the lines step 1's boxes are sent as). Anywhere else one room named is _BED_ONE's.
+_WHOLE_ALONE = {"bedroom": re.compile(_B + r"غرفه\s+نوم\s+واحده" + _E),
+                "bathroom": re.compile(_B + r"(?:حمام\s+واحد|دوره\s+مياه\s+واحده|" + COUNT + r"\s+حماما(?:\s+ودوره\s+مياه)?)" + _E)}
 _BATH_ONE = re.compile(r"(?<![\w])(?P<p>[وب]|لل)?(?P<w>(?:ال)?حمام(?:ها|ه|هم|هما)?|(?:ال)?دوره\s+(?:ال)?مياه"
                        r"|(?:ال)?تواليت|wc|toilet)(?![\w])")
 _BATH_PLURAL = re.compile(r"(?<![\w])[وب]?(?:حمامات|دورات\s+(?:ال)?مياه)(?![\w])")
@@ -1830,6 +1835,10 @@ def _groups(reader, family):
                 use = _wc_use(low, m.end()) if family == "bathroom" else None
                 if not use or not _wc_excluded(reader, m.start(), use[1]):
                     out.append(_Group(m.start(), m.end(), n, m.group("p") == "و", _qual(low, m.end()), use))
+    for m in _WHOLE_ALONE[family].finditer(low):
+        group = _Group(m.start(), m.end(), _count(m.groupdict().get("n") or "1"), False, "")
+        if _total_said(low, group) and not _not_the_buildings(reader, m.start(), m.end()):
+            out.append(group)
     if family == "bedroom":
         named = [m for m in _BED_ONE.finditer(low) if _bedroom_named(reader, m)]
         for m in _BED_BARE.finditer(low):
@@ -1960,6 +1969,10 @@ def _bedrooms(reader, level, groups):
     ones = [_One(m, _definite(m.group("w"))) for m in _named(
         reader, level, _BED_ONE, lambda m: _bedroom_named(reader, m)
         and not any(a < m.end() and m.start() < b for a, b in spans))]
+    whole = [g for g in counts if _total_said(low, g)]
+    if len({g.n for g in whole}) == 1 and all(
+            g in whole or (_bound(low, g.start, g.end) and g.n <= whole[0].n) for g in counts):
+        counts = whole[:1]               # «4 غرف نوم على الأقل … المجموع 5 غرف نوم»: five meet both
     floors = [_inline_floor(low, g.start) for g in counts]
     apart = len(counts) > 1 and None not in floors and len(set(floors)) == len(counts)
     if counts:
@@ -2311,13 +2324,16 @@ _PARKING = (
     (re.compile(_B + r"[وب]?موقف(?:ان|ين)\s+(?:لل|ل)?سيار" + _TAIL), 2),
     (re.compile(_B + r"[وب]?(?:موقف\S*|مواقف|" + _GARAGE + r")(?:\s+[^\d\s،.]+){0,2}\s+(?:[تي]كفي\s+|يسع\s+)?لسيارتين" + _E), 2),
     (re.compile(_B + r"[وب]?موقف(?:ان|ين)" + _E + _NOT_CARS), 2),
+    # The line a parking box of one is sent as.
+    (re.compile(_B + r"[وب]?موقف\s+(?:واحد\s+لل?سيار|ل?سياره\s+واحد)" + _TAIL + _E + r"(?!\s+(?:ل|في\s+)?كل)"), 1),
 )
+_EACH_BEFORE = re.compile(r"كل\s+\S+\s+(?:(?:لها|له|فيها|فيه|معها|معه)\s+)?$")     # «لكل شقة موقف واحد للسيارات»
 
 
 def _parking(reader):
     for pattern, value in _PARKING:
         m = pattern.search(reader.low)
-        if m and not reader.negated(m.start()):
+        if m and not reader.negated(m.start()) and not (value == 1 and _EACH_BEFORE.search(reader.low[:m.start()])):
             n = value or _count(m.group("n").replace(",", ""))
             if n:
                 reader.add("stated_parking_count", m.start(), m.end(), "عدد المواقف", str(n), n)
@@ -5080,12 +5096,9 @@ def _present(model, key):
 _SHAFT_ROLES = frozenset({"lift_shaft", "shaft", "elevator_shaft"})
 _SHAFT_NAME = re.compile(r"بئر|تاسيس|محجوز|مستقبل|لاحق|shaft|reserved|future")
 _STOREY_KIND = {"basement": "basement", "mezzanine": "mezzanine", "annex": "roof_annex"}
-# A storey the brief rules out, found as the type review finds it (acs_dwelling_zoning.level_kind,
-# acs_site_admission._basement). This module is a check of its own in the designer's sandbox,
-# where the server's review modules are not imported, so the rule is written here;
+# A storey the brief rules out, found as the type review finds it (acs_dwelling_zoning.level_kind):
+# a basement by acs_storey_names.below_grade, the others by the words here;
 # tests/remediation/test_negation_requirements.py holds the two to the same answers.
-_BELOW_GRADE_M = -1.0
-_LEVEL_BASEMENT = re.compile(r"قبو|سرداب|بدروم|بدرون|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض")
 _LEVEL_MEZZANINE = re.compile(r"ميزانين|ميزانيين|mezzanine")
 _LEVEL_ANNEX = re.compile(r"ملحق|روف|بنتهاوس|annex|penthouse|roof\s*(?:top\s+)?(?:room|annex|floor|unit)")
 _LEVEL_ROOF = re.compile(r"roof|سطح")
@@ -5106,11 +5119,8 @@ def storey_kind(model, level):
     if not isinstance(level, dict):
         return None
     kind = str(level.get("kind") or "").strip().lower()
-    index, elevation = level.get("index"), level.get("elevation")
     words = plain(" ".join(str(level.get(k) or "") for k in ("id", "name", "kind", "template")))
-    if (kind == "basement" or (type(index) is int and index < 0)
-            or (_num(elevation) and elevation <= _BELOW_GRADE_M)
-            or re.match(r"b\d", str(level.get("id") or "").lower()) or _LEVEL_BASEMENT.search(words)):
+    if below_grade(level):
         return "basement"
     if _LEVEL_MEZZANINE.search(words) or kind == "mezzanine":
         return "mezzanine"
@@ -5126,15 +5136,19 @@ def storey_kind(model, level):
     return None
 
 
+def ruled_storeys(model, keys):
+    """The storeys of ``model`` that are what the brief rules out under ``keys`` (STOREY_KEYS)."""
+    kinds = {_STOREY_KIND[key] for key in keys if key in _STOREY_KIND}
+    return [lv for lv in model.get("levels") or [] if isinstance(lv, dict) and storey_kind(model, lv) in kinds]
+
+
 def absent_found(model, key):
     """What ``model`` draws of a thing the brief rules out (ABSENT_SPECS ``key``), in plain
-    Arabic («قبو (B1)»، «مسبح»، «غرفة الخادمة («غرفة خادمة»)»), or None when it draws none."""
+    Arabic («قبو»، «ملحق (السطح)»، «مسبح»، «غرفة الخادمة («غرفة خادمة»)»), or None when it draws none."""
     kind, label = _ABSENT_KIND.get(key), _ABSENT_LABEL.get(key)
     if kind == "storey":
-        levels = [str(lv.get("id") or lv.get("name") or lv.get("template") or "")
-                  for lv in model.get("levels") or [] if isinstance(lv, dict)
-                  and storey_kind(model, lv) == _STOREY_KIND[key]]
-        return "%s (%s)" % (label, "، ".join(levels[:4])) if levels else None
+        levels = ruled_storeys(model, [key])
+        return ("أكثر من " * (len(levels) > 1) + label + said_storeys(levels[:4], model["levels"], label)) if levels else None
     if kind == "majlis":
         named = [r for _, r in _rooms(model) if in_family(r, "majlis")
                  and (key == "majlis" or re.search(_MAJLIS_NAMED[key]["design"], plain(_name(r))))]

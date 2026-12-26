@@ -623,7 +623,8 @@ class PassingLayouts(unittest.TestCase):
             if second_same_as_first:
                 b['floors']['f1'] = {'rooms': [room('f2', 8, [door])]}
             blocking, advisory = [], []
-            P._upper_doors(b, blocking, advisory)
+            blocking.extend(P.fall_findings(b))
+            P._upper_notes(b, advisory)
             return blocking, advisory
 
         blocking, advisory = run(12, 8)
@@ -661,9 +662,15 @@ class Compatibility(unittest.TestCase):
         revision is still approvable as before, but the default setbacks and coverage are told."""
         ws = PlanLockWorkspace(verifier=existing_geometry_verifier)
         rev = ws.propose(REVIEW_MODEL, brief=REVIEW_BRIEF, requirements=REVIEW_REQUIREMENTS, expected_head=None, note='قديم')
+        # Its street door, copied to both upper storeys, opens onto the air there: that is no
+        # plot rule, and stops every plan (audit 25 Dec 2026). The free repair takes it away.
+        self.assertEqual([i['code'] for i in ws.review(rev.id)['issues']], ['PLOT_UPPER_EXTERIOR_DOOR'])
+        model = copy.deepcopy(REVIEW_MODEL)
+        self.assertEqual(len(P.drop_fall_doors(model, lambda: set())), 2)
+        rev = ws.propose(model, brief=REVIEW_BRIEF, requirements=REVIEW_REQUIREMENTS, expected_head=rev.id, note='قديم')
         review = ws.review(rev.id)
         self.assertNotIn('plot_rules', review['scopes'])
-        self.assertTrue(review['can_approve'])
+        self.assertTrue(review['can_approve'], review['issues'])
         self.assertFalse(any(i['code'].startswith('PLOT_') for i in review['issues']))
         # B7: the building type's own notes (scope type_rules) are told apart from these.
         # Its shared stair, ACS's first default (0.90 m flights), is measured since 2026-12-23.
@@ -1107,7 +1114,7 @@ class GenerationPipeline(unittest.TestCase):
         result = self.run_pipeline(offset=(2.0, 3.0))
         self.assertFalse(any(c['stage'] == 'repair' for c in self.calls))
         self.assertEqual(P.envelope_findings(result['building'], self.rules), [])
-        self.assertTrue(any('إزاحةً واحدة' in a for a in result['building']['meta']['assumptions']))
+        self.assertTrue(any('نُقل المبنى كله 3.61 م ليقع داخل المساحة القابلة للبناء' in a for a in result['building']['meta']['assumptions']))
 
     def test_layout_outside_the_envelope_is_repaired_with_the_numbers(self):
         from acs_workspace_progress import planning_system

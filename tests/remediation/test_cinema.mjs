@@ -89,6 +89,25 @@ assert.deepEqual(cinemaShots({building:store,box:box(0,0,0,120,13,80),side:'S',w
     const[elev,azi]=suns.at(-1),v=new THREE.Vector3().setFromSphericalCoords(1,(90-elev)*Math.PI/180,azi*Math.PI/180);
     assert.ok(v.distanceTo(sunPosition.value)<1e-6,"the page's own sun is back");
     assert.equal(camera.userData.guestBaseFov,52,'the free lens is remembered for the next view');
+
+    // Audit 2026-12-25: a phone turned during the aisle shot left the 3D blank. That shot starts from
+    // the page's own view, so the shots measured for the turned screen do not know its places.
+    const lens=new THREE.PerspectiveCamera(52,.5,.1,5000),target=new THREE.Vector3(),drawn=[];let port={width:393,height:852,right:0,top:70,bottom:90};
+    const walk=createCinema({camera:lens,orbit:{target,addEventListener(){}},su:{sunPosition},setSun(){},frame(){},done(){},
+      view:(name,floor,room)=>{drawn.push(room);if(name==='interior'&&!room){lens.position.set(12,1.7,40);target.set(60,1.7,40);}},
+      stage:()=>({building:store,box:box(0,0,0,120,13,80),viewport:port,side:'S',pieces:[],warehouse:true})});
+    assert.ok(walk.start());
+    for(let shot=0;shot<walk.inspect().shots.length;shot++){
+      port={width:393,height:852,right:0,top:70,bottom:90};assert.ok(walk.show(shot,.4));
+      const {name,room}=walk.inspect().shots[walk.inspect().at],shown=drawn.at(-1);
+      for(const turned of [{width:852,height:393,right:0,top:60,bottom:0},{width:852,height:330,right:0,top:60,bottom:0}]){
+        port=turned;walk.refit();const now=walk.inspect();
+        assert.deepEqual([now.shots[now.at].name,now.shots[now.at].room],[name,room],'the tour goes on with the same shot: '+name);assert.equal(drawn.at(-1),shown);
+        assert.ok([...lens.position.toArray(),...target.toArray(),lens.fov].every(Number.isFinite),name+' is still a picture');
+        if(name==='aisle')assert.ok(lens.position.z===40&&lens.position.x>12,'the walk down the aisle keeps its line');
+      }
+    }
+    walk.stop();
   }finally{[globalThis.setTimeout,globalThis.clearTimeout]=real;delete globalThis.document;}
 }
 // ---- a large roof under the low sun (night review 2026-12-24) ----

@@ -19,6 +19,8 @@ import './core/room-shape.mjs';
 import './core/room-dimensions.mjs';
 /* How high walls, slabs and roofs stand, one rule with the server's files (audit 2026-12-25). */
 import './core/storey-geometry.mjs';
+import './core/site-reading.mjs';
+import './core/stair-words.mjs';
 /* Which room a written edit means, asked on the page before the paid request (launch round 4). */
 import './core/chat-target.mjs';
 /* The 3D viewer route (ui/approved-viewer.mjs, its realism layer, album views
@@ -38,7 +40,11 @@ import './ui/brief-decisions.mjs';
 import './ui/guest-brief-transfer.mjs';
 import './core/residential-program.mjs';
 import './core/plot-rules.mjs';
+import './core/said-counts.mjs';
+import './core/typed-lines.mjs';
 import './core/floor-program.mjs';
+/* What step 1 keeps for a project: its draft's parts and its boxes' blank values. */
+import './ui/step-one.mjs';
 import './ui/residential-options.mjs';
 /* The review's words before the plot rules, which name the building type's findings with them (B7). */
 import './ui/review-words.mjs';
@@ -63,6 +69,8 @@ import './ui/design-start.mjs';
 /* The member's model in the visitor's studio on this page (owner 2026-12-17, one engine);
    it loads no studio module itself: ui/local-studio-entry.mjs owns that route. Its panel's
    «مشروعي» (the project's review, versions, approval, edit, files and photo) comes first. */
+/* What is open in a part of the page that goes off screen is closed first. */
+import './ui/dialogs.mjs';
 import './ui/member-studio-panel.mjs';
 import './ui/member-studio.mjs';
 /* The failure card's words and FB-15's «needs repair» card, split out under the cap. */
@@ -71,6 +79,10 @@ import './ui/failure-words.mjs';
 import './ui/repair-record.mjs';
 /* The design's assumptions card and its notes in another language (D3-02). */
 import './ui/assumption-notes.mjs';
+/* The designer's report on the page, in the owner's words. */
+import './ui/design-report.mjs';
+/* The ready designs of «ابدأ بمثال», and the way back to a design left running. */
+import './ui/ready-examples.mjs';
 import './ui/connected-workspace.mjs';
 /* Expose server-held stable nested locks (racks/docks/lanes/cores/etc.) through
    the same single entry; lock authority remains in the canonical command path. */

@@ -5,37 +5,17 @@
 // Nothing is invented: a feature is drawn where the site places it, the wall only when the site
 // states one (site.boundary_wall). Plan coordinates: x grows east, z grows south.
 
+import { gateCut, isSign, namedPlace, rectOf, saidName, siteFeatureKind, siteItemKind, siteSurface, stallList, statedBays } from './site-reading.mjs';
+
 export const PIER_EVERY_M = 4;
+const STALL_W_M = 2.5, STALL_D_M = 5.5;   // acs_plot_rules.STALL_W and STALL_D
 const num = v => typeof v === 'number' && Number.isFinite(v);
-const rectOf = f => Array.isArray(f?.rect) && f.rect.length === 4 && f.rect.every(num) && f.rect[2] > 0 && f.rect[3] > 0 ? f.rect : null;
-// The kinds the band draws, by the words a design uses for them.
-const NON_SURFACE=/canopy|pergola|awning|screen|barrier|seating|مظلة|حاجز|حاجب|جلسة|fountain|tank|cistern|نافور|نوافير|خزان/i;
-const KIND = [
-  ['deck', /deck|terrace|patio|(?:^|[^م])سطح|تراس/i], ['parking', /parking|car_?park|موقف|مواقف/i],
-  ['gate', /gate|بوابة/i], ['paving', /paving|path|walk|pedestrian|driveway|drop[ _-]?off|playground|ممر|ممشى|بلاط/i],
-  ['garden', /garden|lawn|green|landscape|grass|planting|حديق|عشب|زرع/i], ['pool', /pool|مسبح/i],
-  ['planter', /planter|tree|حوض|تشجير/i], ['porch', /porch|مصطبة/i], ['yard', /courtyard|yard|truck_court|فناء|حوش/i],
-];
-function bandKind(feature,fallback) {
-  // The model can put a canopy or a seating zone over a separate deck. It
-  // cannot be another lawn, deck or basin just because of its caption.
-  const tag=[feature?.kind,feature?.type,feature?.role,feature?.name,feature?.id,feature?.use]
-    .filter(v=>typeof v==='string').join(' ').replace(/[أإآٱ]/g,'ا').replaceAll('ـ','');
-  const vehicle=/park|carport|garage|stall|موقف|مواقف|كراج|جراج/i.test(tag);
-  const excluded=/شاحن|truck|lorry|رافع|forklift|charg|شحن|انتظار|aisle|drive|lane/i.test(tag);
-  const measured=vehicle&&!excluded&&(Array.isArray(feature?.stalls)&&feature.stalls.length||feature?.bays===1);
-  for (const value of [feature?.kind, feature?.role, feature?.type, feature?.name, feature?.id]) {
-    if(typeof value!=='string')continue;
-    if(/^(?:(?:truck|vehicle|traffic|drive|car|service|fire|loading)[ _-]?lanes?|(?:loading[ _-]?)?docks?|رصيف (?:ال)?تحميل)$/i.test(value.trim()))return 'paving';
-    if(NON_SURFACE.test(value)||/ramp|step|stair|منحدر|درج/i.test(value))return null;
-    for (const [kind, re] of KIND) if (re.test(value)) {
-      if(kind==='parking'&&excluded)return 'paving';
-      return kind==='paving'&&measured?'parking':kind;
-    }
-  }
-  return measured?'parking':fallback;
+/** The surface a site item, or a room of the storey at grade, is by the site's own words (siteSurface), or
+ *  null: a canopy, a fountain, a ramp or steps, and an item or a room none of those words names. */
+export function siteKind(feature) {
+  const kind=siteItemKind(feature);
+  return ['','undrawn','ramp','steps'].includes(kind)?null:siteSurface(feature,kind);
 }
-export function siteKind(feature) { return bandKind(feature,null); }
 const inside = ([x, z], [rx, rz, rw, rd]) => x > rx && x < rx + rw && z > rz && z < rz + rd;
 
 /** The floor template of the storey at grade: the level whose elevation is nearest 0. */
@@ -62,7 +42,7 @@ const AT_THE_WALL_M = .5;
 export function streetDoors(building) {
   const w = Number(building?.site?.w), d = Number(building?.site?.d), rooms = building?.floors?.[gradeTemplate(building)]?.rooms, out = [];
   for (const r of Array.isArray(rooms) ? rooms : []) {
-    const rect = rectOf(r);
+    const rect = rectOf(r?.rect);
     if (!rect) continue;
     const [x, z, u, v] = rect, gap = {N: z, S: d - z - v, W: x, E: w - x - u};
     for (const door of Array.isArray(r.doors) ? r.doors : []) {
@@ -86,15 +66,16 @@ export function siteBandLayout(site, rooms = [], doors = []) {
   const w = Number(site?.w), d = Number(site?.d);
   const plot = num(w) && num(d) && w > 0 && d > 0 ? [0, 0, w, d] : null;
   const list=key=>Array.isArray(site?.[key])?site[key].filter(f=>f&&typeof f==='object'):[];
-  // The same saved layouts as acs_site_features._items. Editing an older
-  // drawing can add a gate in site.gates beside existing site.features.
+  // The same saved layouts as acs_site_features._items, and the page's own list of parkings. Editing
+  // an older drawing can add a gate in site.gates beside existing site.features.
   const features=[
-    ...list('garden').filter(f=>rectOf(f)).map(f=>({...f,kind:bandKind(f,'garden')})).filter(f=>f.kind),
-    ...list('paths').map(f=>({...f,kind:'paving'})),...list('features'),
-    ...list('parking').map(f=>({...f,kind:'parking'})),
-    ...list('gates').map(f=>({...f,kind:'gate'}))
+    ...list('garden').filter(f=>rectOf(f.rect)).map(f=>[f,siteItemKind(f)||'green']),
+    ...list('paths').map(f=>[{id:f.id,rect:f.rect},'paving']),
+    ...list('features').filter(f=>f.kind!=='boundary_wall').map(f=>[f,siteFeatureKind(f)]),
+    ...list('parking').map(f=>[f,'paving','parking']),
+    ...list('gates').map(f=>[f,'gate']),
   ];
-  const out = {plot, wall: [], piers: [], gates: [], surfaces: [], pools: [], trees: [], shrubs: [], cars: [], lines: [], drawn: {}, skipped: []};
+  const out = {plot, wall: [], piers: [], gates: [], surfaces: [], pools: [], trees: [], shrubs: [], cars: [], lines: [], drawn: {}, skipped: [], undrawn: []};
   if (!plot) return out;
   const height=site.boundary_wall_h;
   if(num(height)&&height>0&&height<=6&&site.boundary_wall!==false)out.wallHeight=height;
@@ -103,49 +84,19 @@ export function siteBandLayout(site, rooms = [], doors = []) {
   const count = kind => { out.drawn[kind] = (out.drawn[kind] || 0) + 1; };
   // The plot's own ground inside the wall, under every other surface.
   if (site.boundary_wall === true || out.wallHeight) out.surfaces.push({kind: 'plot', rect: plot.slice(), top: .015, floor: false});
-  const order = ['yard', 'paving', 'parking', 'garden', 'porch', 'planter', 'deck', 'pool', 'gate'];
-  // Match acs_site_features._gate_measure. Contradictory measurements
-  // must not yield a cut on the wrong edge or close a stated entrance.
+  const order = ['yard', 'paving', 'parking', 'pitch', 'garden', 'porch', 'planter', 'deck', 'area', 'pool', 'gate'];
+  // Contradictory measurements must not yield a cut on the wrong edge or close a stated entrance.
   const measured=site.boundary_wall===true&&height!=null;
-  const gate = f => {
-    let side=String(f.edge||'').toUpperCase();
-    side=({NORTH:'N',SOUTH:'S',EAST:'E',WEST:'W'})[side]||side;
-    const r=rectOf(f);
-    if(r){
-      const [x,z,u,v]=r;
-      const touch=[['N',z],['S',z+v-d],['W',x],['E',x+u-w]].filter(([,gap])=>Math.abs(gap)<=.35).map(([s])=>s);
-      if(!side&&(touch.length===1||!measured))side=touch[0];
-      if(!measured&&!side)return {rect:r};
-      if(!touch.includes(side))return null;
-    }
-    if(!/^[NSEW]$/.test(side))return null;
-    const horizontal=side==='N'||side==='S',limit=horizontal?w:d;
-    const centers=[f.x,f.z,f.offset,f.center,f.centre].filter(num),center=centers[0],width=f.width??f.width_m;
-    if(Math.max(...centers)-Math.min(...centers)>.001||width!=null&&(!num(width)||width<=0)||
-        num(f.width_m)&&Math.abs(width-f.width_m)>.001)return null;
-    const span=r&&(horizontal?[r[0],r[0]+r[2]]:[r[1],r[1]+r[3]]);
-    let a,b;
-    if(f.span!=null){
-      if(!Array.isArray(f.span)||f.span.length!==2||!f.span.every(num))return null;
-      a=Math.min(...f.span);b=Math.max(...f.span);
-    }else if(span)[a,b]=span;
-    else if(num(center)&&num(width)){a=center-width/2;b=center+width/2;}
-    else return null;
-    if(span&&Math.max(Math.abs(a-span[0]),Math.abs(b-span[1]))>.001||
-        num(width)&&Math.abs(b-a-width)>.001||num(center)&&Math.abs((a+b)/2-center)>.001||
-        a<-.000001||b>limit+.000001||b-a<.001)return null;
-    const fixed=side==='S'?d:side==='E'?w:0;
-    const rect=horizontal?[a,side==='N'?0:d-.2,b-a,.2]:[side==='W'?0:w-.2,a,.2,b-a];
-    return {rect,side,axis:horizontal?'x':'z',fixed,a,b};
-  };
-  const items = features.filter(f=>f?.kind!=='boundary_wall').map(f => {
-    const kind=bandKind(f,!f.rect&&f.edge?'gate':null);
-    if(kind==='gate'){
-      const cut=gate(f);
+  // What the plot holds and the drawing leaves out, by name and the signs as one: the plan tells it.
+  const untold=f=>{const name=isSign(f)?'لوحات الموقع':saidName(f);if(name!=='لوحات الموقع'||!out.undrawn.includes(name))out.undrawn.push(name);};
+  const items = features.map(([f,read,key='']) => {
+    if(read==='gate'){
+      const cut=gateCut(f,[w,d],measured);
       if(!cut&&measured)out.invalidAccess=true;
-      return {f,kind,rect:cut?.rect,cut};
+      return {f,kind:'gate',rect:cut?.rect,cut};
     }
-    return {f,kind,rect:rectOf(f)};
+    if(['undrawn','ramp','steps'].includes(read)){untold(f);return {f};}
+    return {f,kind:siteSurface(f,read,key),rect:rectOf(f.rect)};
   })
     .filter(it => { if (!it.kind || !it.rect) { out.skipped.push(String(it.f?.id || it.f?.name || '?')); return false; } return true; })
     .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
@@ -183,20 +134,25 @@ export function siteBandLayout(site, rooms = [], doors = []) {
     if (kind === 'deck') { out.surfaces.push({kind: 'wood', id: f.id || null, name: f.name || null, rect: rect.slice(), top: num(f.h) && f.h > 0 && f.h <= 1.2 ? f.h : .06, floor}); continue; }
     if (kind === 'porch') { out.surfaces.push({kind: 'porch', rect: rect.slice(), top: .12, floor}); continue; }
     if (kind === 'yard') { out.surfaces.push({kind: 'yard', rect: rect.slice(), top: .025, floor}); continue; }
-    if (kind === 'paving') { out.surfaces.push({kind: 'paving', rect: rect.slice(), top: .035, floor}); continue; }
+    // An entrance, a pitch or an outline is known by its name: the plan writes it on the surface.
+    const own = {id: f.id || null, name: saidName(f) || null, rect: rect.slice(), floor};
+    if (kind === 'paving') { out.surfaces.push(namedPlace(f) ? {kind: 'paving', ...own, top: .035, named: true} : {kind: 'paving', rect: rect.slice(), top: .035, floor}); continue; }
+    if (kind === 'pitch') { out.surfaces.push({kind: 'lawn', ...own, top: .05, named: true}); continue; }
+    if (kind === 'area') { out.surfaces.push({kind: 'area', ...own, top: .055, named: true}); continue; }
     if (kind === 'parking') {
       // Saved site surveys may supply the stall rectangles rather than a count.
-      const boxes=Array.isArray(f.stalls)&&f.stalls.length<=200?f.stalls.map(s=>s?.rect??s):[];
-      const bays = boxes.length && boxes.every(r => rectOf({rect: r}) &&
+      const listed=stallList(f),boxes=listed.length<=200?listed.map(s=>s?.rect??s):[];
+      const bays = boxes.length && boxes.every(r => rectOf(r) &&
         r[0] >= x-1e-6 && r[1] >= z-1e-6 && r[0]+r[2] <= x+rw+1e-6 && r[1]+r[3] <= z+rd+1e-6) ? boxes : null;
-      if(Array.isArray(f.stalls)&&f.stalls.length&&!bays){
+      if(listed.length&&!bays){
         out.skipped.push(String(f.id||f.name||'parking'));
         continue;
       }
       // A designer may supply a single measured stall as bays:1. Dividing
       // its 5.5 m depth by 2.5 produced two half spaces and no visible car.
-      const count = Number.isInteger(f.bays) && f.bays > 0 ? f.bays : 0;
-      const stalls = bays?.length || Math.max(1, Math.min(12, Math.round(count || Number(f.stalls) || Math.floor(Math.max(rw, rd) / 2.5) || 1)));
+      // Every stall the design states counts (they stopped at 12 until 25 Dec 2026). With none stated,
+      // one row of them is as long as the surface; a deeper car park is not divided by a guess.
+      const stalls = bays?.length || statedBays(f) || (Math.min(rw, rd) < 2 * STALL_D_M ? Math.max(1, Math.floor(Math.max(rw, rd) / STALL_W_M)) : 0);
       out.surfaces.push({kind: 'parking', id: f.id || null, name: f.name || null, rect: rect.slice(), top: .04, floor, stalls});
       // Cars face the nearest gate: one in a wall running east-west (wider than deep) means cars
       // parked north-south, side by side along x; with no gate, along the longer side.
@@ -206,8 +162,8 @@ export function siteBandLayout(site, rooms = [], doors = []) {
       const fits = across => (across ? rd : rw) >= 3.4 && (across ? rw : rd) / stalls >= 1.6;
       const across = bays ? bays[0][3] >= bays[0][2] : fits(preferred) || !fits(!preferred) ? preferred : !preferred;
       const span = (across ? rw : rd) / stalls;
-      const painted=new Set();
-      for (let i = 0; i < stalls; i++) {
+      const painted=new Set(), drawn = bays || span >= 1.6 && stalls <= 200 ? stalls : 0;   // more than one row holds: told, not squeezed
+      for (let i = 0; i < drawn; i++) {
         const [bx, bz, bw, bd] = bays?.[i] || (across ? [x+i*span, z, span, rd] : [x, z+i*span, rw, span]);
         const alongZ = bays ? bd >= bw : across;
         // A wheelchair-accessible bay need not have the same width as its

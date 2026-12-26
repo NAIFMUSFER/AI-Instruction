@@ -170,7 +170,9 @@ export function briefPlot(brief, {streets=[], streetWidth=null, streetWidths={},
   const out = {streets:[...streets], streetWidth, streetWidths:{...streetWidths}, setbacks:{...setbacks}};
   if (!String(brief ?? '').trim()) return out;
   const {sides, widths, loose} = briefStreets(brief);
-  if (!out.streets.length && sides.length) out.streets = sides.slice(0, MAX_STREETS);
+  // None typed, or one of those described: the words name the others.
+  if (out.streets.length < sides.length && out.streets.every(s => sides.includes(s)))
+    out.streets = [...out.streets, ...sides.filter(s => !out.streets.includes(s))].slice(0, MAX_STREETS);
   const front = out.streets[0] ?? null;
   if (out.streetWidth == null) {
     if (front != null && widths[front] != null) out.streetWidth = widths[front];
@@ -496,12 +498,15 @@ export const PLOT_ISSUE_NAMES = {
   PLOT_NOT_GIVEN:'لم تُذكر أبعاد الأرض، فلم تُفحص الارتدادات',   // acs_plot_rules.plot_not_given
   PLOT_UPPER_EXTERIOR_DOOR:'باب خارجي في دور علوي',
   PLOT_UPPER_TERRACE_DOOR:'باب علوي على سطح الدور الأسفل',
+  PLOT_UPPER_STREET_DOOR:'مدخل من شارع عند دور علوي',
+  PLOT_UPPER_OPEN_EDGE:'جانب مفتوح بلا حاجز في دور علوي',
   PLOT_UPPER_ENTRANCE_LOBBY:'بهو المدخل يتكرر في دور علوي',
   PLOT_ENTRANCE_NOT_ON_STREET:'المدخل لا يطل على الشارع',
   PLOT_VILLA_UNITS_FRONTAGE:'عرض الأرض على الشارع أقل مما يشترطه فصل الفيلا إلى وحدات',   // B10, clause 1-4 (11)
   PLOT_BACK_YARD_NO_DOOR:'حوش خلفي بلا باب من المبنى',   // acs_plot_rules.back_yard_note (round 6)
   SITE_RAMP_SLOPE_MISMATCH:'ميل المنحدر المكتوب لا يطابق أبعاده',   // acs_site_features.slope_notes (review 52)
   SITE_ITEM_NOT_DRAWN:'عنصر في الموقع لم يُرسم بعد',   // acs_site_features.undrawn_notes (G-65)
+  SITE_ITEM_OUTLINE_ONLY:'عنصر في الموقع مرسوم بحدوده واسمه فقط',   // the same
   // The collapsed review and the approval line show only this title.
   SITE_PLOT_SIZE_MISSING:'أبعاد الأرض مطلوبة لفحص السور',
   SITE_BOUNDARY_MISSING:'السور المطلوب غائب عن المخطط',
@@ -527,7 +532,6 @@ export const PLOT_ISSUE_NAMES = {
   SITE_STALL_OVERLAP:'موقف يتداخل مع السور أو موقف آخر',
   SITE_STALL_ROOM:'موقف يتداخل مع المبنى',
   SITE_STALL_LIMIT:'عدد المواقف يتجاوز حد الرسم',
-  RESIDENTIAL_ACCESS_DISCONNECTED:'مسار الدخول يحتاج مراجعة',
   PLOT_ENTRY_NOT_ON_LANDING:'مدخل الشقة ليس على بسطة الدرج',
   PLOT_UNIT_AREA_OFF_TARGET:'مساحة الشقة بعيدة عن التقدير',
   PLOT_ZONING_MAJLIS_FAR:'المجلس بعيد عن المدخل',

@@ -339,7 +339,10 @@ async function walkCase(page,press,ctx){
  noWallCrossed(samples,boxes,width+' '+ctx.source);
  assert.ok(plan(start,w)>2,'the pad walks in through the entrance '+JSON.stringify({from:[start.x,start.z],to:[w.x,w.z]}));
  const wall=await ahead(page);
- assert.ok(wall&&wall.distance>=.55&&wall.distance<.9,'a wall stops the walker, the eye a step (0.6 m) back from it '+JSON.stringify({wall,at:[w.x,w.feet,w.z]}));
+ // (or a stair's half landing, its edge at the height of the eye: the body stops under it, the eye
+ // nearer to it than to a wall. The approved file draws one in a stair room, and so does a draft.)
+ const under=/^OBJ\|[^|]+\|stair_/.test(wall?.name||'');
+ assert.ok(wall&&wall.distance>=(under?.1:.55)&&wall.distance<.9,'a wall stops the walker, the eye a step (0.6 m) back from it '+JSON.stringify({wall,at:[w.x,w.feet,w.z]}));
  assert.ok(reach(w.near,w.fov,w.aspect)<wall.distance,'the near plane never reaches that wall '+JSON.stringify({near:w.near,reach:reach(w.near,w.fov,w.aspect)}));
  const inside=w;
  ctx.shots.push(await shot(page,'walk-'+ctx.source+'-'+width+'-at-wall'));
@@ -371,18 +374,26 @@ async function walkCase(page,press,ctx){
  };
  w=await toFloor(w.feet<inside.feet?'wUp':'wDown',inside.feet,'let go, the walker stands on its floor');
  // Up a storey and back. The designer's villa: storeys joined by a stair room, the walker put
- // in it on the entrance storey (as test_walk_stairs_browser.cjs puts it at a stair's foot), ▲ to
- // the first floor's stair room and ▼ back. The draft is drawn here from its building.json, whose
- // stair rooms carry no stair object, so no treads are drawn to walk up (the approved compile
- // draws a stair room's stair): ▲ and ▼ are its way between storeys. The quick plan: one
- // storey, ▲ to its roof and ▼ back.
+ // in it on the entrance storey, clear of its stair and under the landing the first floor has
+ // there, ▲ to that landing and ▼ back (the stair itself is walked in test_walk_stairs_browser.cjs).
+ // The draft is the server's own drawing of its building.json, with the stair of its stair room.
+ // The quick plan: one storey, ▲ to its roof and ▼ back.
  const plan0=await page.evaluate(()=>{const m=window.ACS.exportModel(),own=(m.levels||[]).filter(l=>l.kind!=='roof'),first=own.slice().sort((a,b)=>a.index-b.index)[0];
   const stairs=(m.floors?.[first?.template]?.rooms||[]).filter(r=>/stair|درج|سلم/i.test(String(r.role||''))&&Array.isArray(r.rect));
-  return {levels:own.length,stair:stairs[0]?{id:stairs[0].id,x:stairs[0].rect[0]+stairs[0].rect[2]/2,z:stairs[0].rect[1]+stairs[0].rect[3]/2}:null};});
+  return {levels:own.length,stair:stairs[0]?{id:stairs[0].id,rect:stairs[0].rect}:null};});
+ const put=place=>page.evaluate(async({x,z,feet,yaw})=>{const W=await import('/app/ui/workspace-ui-wiring.js');W.camera.position.set(x,feet+W.walkState.eye,z);
+  W.walkState.feet=feet;W.walkState.landed=false;if(yaw!==undefined)W.walkState.yaw=yaw;window.ACS.requestGuestRender();},place);
  let at=inside;
  if(ctx.source==='designer'){
   assert.ok(plan0.levels>1&&plan0.stair,'the villa\'s storeys and its stair room '+JSON.stringify(plan0));
-  await page.evaluate(async({x,z,feet})=>{const W=await import('/app/ui/workspace-ui-wiring.js');W.camera.position.set(x,feet+W.walkState.eye,z);W.walkState.feet=feet;W.walkState.landed=false;window.ACS.requestGuestRender();},{x:plan0.stair.x,z:plan0.stair.z,feet:inside.feet});
+  // the first floor's nearest part over the room, and nothing but the floor under it
+  const spot=await page.evaluate(async({rect:[rx,rz,rw,rd],feet})=>{const W=await import('/app/ui/workspace-ui-wiring.js'),T=await import('three'),ray=new T.Raycaster(),down=new T.Vector3(0,-1,0);
+   const first=(x,z,from,far)=>{ray.set(new T.Vector3(x,from,z),down);ray.far=far;return ray.intersectObject(W.model,true).find(h=>h.object.visible);};
+   const isFloor=h=>h?.object.userData?.layer==='FLOOR',clear=(x,z)=>[[0,0],[.3,.3],[-.3,.3],[.3,-.3],[-.3,-.3]].every(([a,b])=>{
+    const low=first(x+a,z+b,feet+2,2.3),high=first(x+a,z+b,feet+5,2.8);return isFloor(low)&&Math.abs(low.point.y-feet)<.05&&isFloor(high)&&high.point.y>feet+2;});
+   for(let x=rx+.5;x<=rx+rw-.5;x+=.1)for(let z=rz+.5;z<=rz+rd-.5;z+=.1)if(clear(x,z))return {x,z};return null;},{rect:plan0.stair.rect,feet:inside.feet});
+  assert.ok(spot,'the stair room has a landing on both storeys '+JSON.stringify(plan0));
+  await put({...spot,feet:inside.feet});
   at=await still(page);
   assert.ok(at.landed&&Math.abs(at.feet-inside.feet)<.05,'in the stair room, on the entrance storey '+JSON.stringify(at));
  }else assert.equal(plan0.levels,1,'the quick plan is of one storey');
@@ -394,6 +405,8 @@ async function walkCase(page,press,ctx){
  w=await toFloor('wDown',at.feet,'▼ takes the walker back down to the entrance storey');
  noWallCrossed([w],boxes,'back down');
  await setSpeed(page,1.6);
+ // From the stair room, back where the way in ended, facing out of the entrance: a free way to walk and run.
+ if(ctx.source==='designer')await put({x:inside.x,z:inside.z,feet:inside.feet,yaw:inside.yaw+Math.PI});
 
  // The pace: a full push walks at a walking pace; with 🏃 the same push at the run's.
  const walking=await padPace(page,ctx,60,1000);

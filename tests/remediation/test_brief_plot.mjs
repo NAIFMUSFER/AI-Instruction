@@ -37,7 +37,7 @@ check('the shared street cases', () => {
 });
 
 check('the shared plot cases', () => {
-  assert.ok(plots.length >= 7);
+  assert.ok(plots.length >= 9);
   for (const c of plots) {
     const out = briefPlot(c.brief, {streets: c.plot.streets || [], streetWidth: c.plot.street_width_m ?? null,
       streetWidths: c.plot.street_widths_m || {}, setbacks: c.plot.setbacks_m || {}});

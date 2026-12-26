@@ -25,7 +25,7 @@ import json
 import math
 import xml.etree.ElementTree as ET
 import acs_room_shape as RS
-from acs_plan_review import Revision, PlanError, _geometry, canonical, digest
+from acs_plan_review import GeometryRefused, Revision, PlanError, _geometry, canonical, digest
 
 SCOPE = 'SPACE_BOUNDARIES_ONLY'
 PROVENANCE_SCHEMA = 'acs.plan-provenance/1.0'
@@ -199,7 +199,7 @@ def _admitted_model(revision):
     from warehouse_vertical_stage_gate import draft_geometry_admission
     admission = draft_geometry_admission(model, issues)
     if admission['blocking']:
-        raise PlanError('INVALID_GEOMETRY', 'Resolve blocking geometry issues before 2D projection')
+        raise GeometryRefused(admission['blocking'], model)
     return model
 
 
@@ -407,6 +407,8 @@ def _sheet_layers(site):
         layers["A-SITE-WALL"] = STD.MEASURED_SITE_LAYERS["A-SITE-WALL"]
     if access.get("stalls"):
         layers["A-SITE-PARK"] = STD.MEASURED_SITE_LAYERS["A-SITE-PARK"]
+    if any(f["kind"] == "area" for f in site.get("features") or []):
+        layers["A-SITE-AREA"] = STD.MEASURED_SITE_LAYERS["A-SITE-AREA"]
     return layers
 
 
@@ -689,6 +691,8 @@ def _dxf_entities(space, ops, to_cad, scale, prefix=''):
                 for a, b in zip(pts, pts[1:] + pts[:1]):
                     space.add_line(a, b, dxfattribs=attribs)
         elif kind == 'fill':
+            if op.get('tone') is False:
+                continue                       # an outline has no tone
             hatch = space.add_hatch(dxfattribs=attribs)
             hatch.set_solid_fill(color=256)
             for loop in op['loops']:

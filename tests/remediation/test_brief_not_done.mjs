@@ -48,9 +48,9 @@ const said=brief=>statedFeatures(brief).map(r=>[r.label,r.expected]);
 
 // C · an uploaded plan is told up front when the brief names a basement; «بدون قبو» does not.
 {
-  for(const brief of ['فيلا دورين مع قبو','الدور الأرضي والأول والبدروم','سرداب للتخزين','a villa with a basement'])
+  for(const brief of ['فيلا دورين مع قبو','الدور الأرضي والأول والبدروم','سرداب للتخزين','فيلا دورين مع بيسمنت','a villa with a basement'])
     assert.equal(namesBasement(brief),true,brief);
-  for(const brief of ['فيلا دورين بدون قبو','لا نريد قبو ولا ملحق','فيلا دورين وملحق','قبة في المجلس',''])
+  for(const brief of ['فيلا دورين بدون قبو','فيلا دورين بدون بيسمنت','لا نريد قبو ولا ملحق','فيلا دورين وملحق','قبة في المجلس',''])
     assert.equal(namesBasement(brief),false,brief);
   console.log('PASS C: «مع قبو» is said before the plan is read; «بدون قبو» is not');
 }

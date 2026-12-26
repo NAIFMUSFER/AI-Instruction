@@ -15,6 +15,8 @@ const own=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
 const clone=value=>structuredClone(value);
 const error=code=>{const failure=new Error(code);failure.code=code;throw failure;};
 const round=value=>_pyRound(value,6);
+// A cut's place without its float noise, never moved (acs_roof._line).
+const line=value=>{const near=round(value);return Math.abs(near-value)<1e-9?near:value;};
 const str=value=>value===null||value===undefined?'None':value===true?'True':value===false?'False':String(value);
 function number(value){
   if(typeof value==='number')return value;
@@ -55,25 +57,31 @@ function edgeSpan(edge,[x,z,w,d]){
   if(edge==='N')return ['x',z,x,x+w];if(edge==='S')return ['x',z+d,x,x+w];
   if(edge==='W')return ['z',x,z,z+d];return ['z',x+w,z,z+d];
 }
-function sharedLength(edge,r,others){
-  const [axis,fixed,a0,a1]=edgeSpan(edge,r),opposite={N:'S',S:'N',W:'E',E:'W'}[edge];let total=0;
-  for(const other of others){const [otherAxis,otherFixed,b0,b1]=edgeSpan(opposite,other);if(otherAxis===axis&&Math.abs(otherFixed-fixed)<=EPS)total+=Math.max(0,Math.min(a1,b1)-Math.max(a0,b0));}
-  return total;
-}
-// Open stretches of a partly shared edge, as [start,end] offsets from the edge start.
-// A courtyard opening or a re-entrant corner leaves such a stretch with a drop; it
-// gets the facade parapet as a span, so the deck itself is never cut into slivers.
+// Open stretches of an edge, as [start,end] offsets from its start: where no other deck lies beyond
+// it. Decks less than ROOF_JOIN_M apart are one roof (a warehouse's zones stand centimetres apart),
+// and an edge inside a larger deck has roof on both sides. A courtyard opening or a re-entrant
+// corner leaves a stretch with a drop; it gets the facade parapet as a span, so the deck itself is
+// never cut into slivers (twin of acs_roof._open_spans).
 function openSpans(edge,r,others){
-  const [axis,fixed,a0,a1]=edgeSpan(edge,r),opposite={N:'S',S:'N',W:'E',E:'W'}[edge],cover=[];
+  const [axis,fixed,a0,a1]=edgeSpan(edge,r),along=axis==='x'?0:1,across=1-along,out=edge==='S'||edge==='E'?1:-1,cover=[];
   for(const other of others){
-    const [otherAxis,otherFixed,b0,b1]=edgeSpan(opposite,other);
-    if(otherAxis===axis&&Math.abs(otherFixed-fixed)<=EPS&&Math.min(a1,b1)-Math.max(a0,b0)>EPS)cover.push([Math.max(a0,b0),Math.min(a1,b1)]);
+    const [near,far]=[out*(other[across]-fixed),out*(other[across]+other[across+2]-fixed)].sort((p,q)=>p-q),b0=other[along],b1=b0+other[along+2];
+    if(near<ROOF_JOIN_M-EPS&&far>EPS&&Math.min(a1,b1)-Math.max(a0,b0)>EPS)cover.push([Math.max(a0,b0),Math.min(a1,b1)]);
   }
   cover.sort((p,q)=>p[0]-q[0]||p[1]-q[1]);
-  const spans=[];let at=a0;
-  for(const [c0,c1]of cover){if(c0-at>EPS)spans.push([round(at-a0),round(c0-a0)]);at=Math.max(at,c1);}
+  const spans=[];let at=a0;   // the end of a joint between two decks is no opening
+  for(const [c0,c1]of cover){if(c0-at>(at===a0?EPS:ROOF_JOIN_M-EPS))spans.push([round(at-a0),round(c0-a0)]);at=Math.max(at,c1);}
   if(a1-at>EPS)spans.push([round(at-a0),round(a1-a0)]);
   return spans;
+}
+function sharedLength(edge,r,others){
+  const [,,a0,a1]=edgeSpan(edge,r);return a1-a0-openSpans(edge,r,others).reduce((sum,[start,end])=>sum+(end-start),0);
+}
+// The rooms whose deck adds roof: one that lies in a larger one's, out to a wall's own thickness,
+// is roofed by it (acs_roof._one_deck).
+function oneDeck(rooms){
+  const t=ROOF_PIECE_M+EPS,within=(a,b)=>a[0]>=b[0]-t&&a[1]>=b[1]-t&&a[0]+a[2]<=b[0]+b[2]+t&&a[1]+a[3]<=b[1]+b[3]+t;
+  return rooms.filter(([,r],i)=>!rooms.some(([,o],j)=>j!==i&&within(r,o)&&(j<i||!within(o,r))));
 }
 function compareText(a,b){const aa=Array.from(a),bb=Array.from(b);for(let i=0;i<Math.min(aa.length,bb.length);i++){const delta=aa[i].codePointAt(0)-bb[i].codePointAt(0);if(delta)return delta;}return aa.length-bb.length;}
 const caveats=()=>['structure','drainage','waterproofing','roof access','code compliance'];
@@ -121,14 +129,14 @@ export function addFlatRoofLevel(model,parapetH){
   }
   const groups=roofGroups(roofElevation,lower),mainAt=groups.findIndex(group=>group[2]);
   const roofElevationJoined=groups[mainAt][0];
-  const deckRooms=topRooms.concat(groups[mainAt][1]);
+  const deckRooms=oneDeck(topRooms.concat(groups[mainAt][1]));
   const rects=deckRooms.map(([,r])=>r),used=new Set();
   let [roofRooms,gaps,parapetM]=decks(deckRooms,parapetH,used,standing(occupied,floors,roofElevationJoined,wallH,floorHeight));
   const first=roofIndex,mainIndex=first+mainAt;
   floors[template]={rooms:roofRooms};
   const roofLevels=[{index:mainIndex,template,kind:'roof',auto:true,name:'السطح',elevation:roofElevationJoined}],extra=[];
-  groups.forEach(([height,rows,main],position)=>{
-    if(main)return;
+  groups.forEach(([height,under,main],position)=>{
+    if(main)return;const rows=oneDeck(under);
     let k=2;while(own(floors,'roof_'+k))k++;const name='roof_'+k,index=first+position;
     const [rooms,moreGaps,moreM]=decks(rows,parapetH,used,standing(occupied,floors,height,wallH,floorHeight));
     floors[name]={rooms};roofLevels.push({index,template:name,kind:'roof',auto:true,name:'السطح',elevation:height});gaps=gaps.concat(moreGaps);
@@ -177,7 +185,7 @@ function openPieces(r,above){
   const x0=r[0],z0=r[1],x1=r[0]+r[2],z1=r[1]+r[3];
   const cover=above.filter(o=>overlaps(r,o)).map(o=>[Math.max(x0,o[0]),Math.max(z0,o[1]),Math.min(x1,o[0]+o[2]),Math.min(z1,o[1]+o[3])]);
   if(!cover.length)return [r];
-  const cuts=values=>[...new Set(values.map(round))].sort((a,b)=>a-b);
+  const cuts=values=>[...new Set(values.map(line))].sort((a,b)=>a-b);
   const xs=cuts([x0,x1].concat(cover.flatMap(c=>[c[0],c[2]]))),zs=cuts([z0,z1].concat(cover.flatMap(c=>[c[1],c[3]])));
   const covered=(x,z)=>cover.some(c=>c[0]<x&&x<c[2]&&c[1]<z&&z<c[3]);let best=null;
   for(const swap of [false,true]){
@@ -194,7 +202,7 @@ function openPieces(r,above){
     }
     const kept=[];let lost=0;
     for(const [a,b,c,d]of strips){
-      const u=us[a],v=vs[c],w=round(us[b]-us[a]),h=round(vs[d]-vs[c]);
+      const u=us[a],v=vs[c],w=line(us[b]-us[a]),h=line(vs[d]-vs[c]);
       if(Math.min(w,h)<ROOF_PIECE_M-EPS)lost+=w*h;else kept.push(swap?[v,u,h,w]:[u,v,w,h]);
     }
     lost=round(lost);
@@ -233,7 +241,7 @@ function decks(rooms,parapetH,used,beside=[]){
     // A narrow strip on its own is a ledge along the wall above: no parapet (acs_roof.LEDGE_M).
     const ledge=Math.min(r[2],r[3])<LEDGE_M-EPS&&!EDGES.some(edge=>sharedLength(edge,r,wide)>EPS);
     for(const edge of ledge?[]:EDGES){const [,,a0,a1]=edgeSpan(edge,r),length=a1-a0;
-      const shared=beside.length?length-openSpans(edge,r,others).reduce((sum,[start,end])=>sum+(end-start),0):sharedLength(edge,r,others);
+      const shared=sharedLength(edge,r,others);
       if(shared<=EPS){walls.push(edge);parapetM+=length;}
       else if(shared<length-EPS){
         // Only the open stretches carry the parapet, as spans; an open deck still discloses the gap.
