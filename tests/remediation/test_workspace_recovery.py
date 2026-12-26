@@ -78,7 +78,7 @@ def street_door_below(building):
     lobby['doors']=[d for d in lobby['doors'] if d['edge']!='N']
     b['floors']['residential_2__upper']={'rooms':rooms};b['levels'][1]['template']='residential_2__upper'
     b['meta']['assumptions']=(b['meta'].get('assumptions') or [])+[
-        'حُذف باب في دور علوي كان يفتح على الفراغ من «'+lobby['name']+'»؛ للغرفة مدخلها الآخر.']
+        'حُذف باب في دور علوي كان يفتح على الفراغ من «'+lobby['name']+'»؛ للغرفة مدخلها الآخر. وإن أردته مدخلًا من شارع فاطلب في تعديل مكتوب: «أضف بهو مدخل في الدور الأول بابه على الشارع».']
     return b
 
 class Store:

@@ -413,7 +413,8 @@ class ADoorOntoTheAir(unittest.TestCase):
         self.assertEqual(self.void(model), [])
         self.assertEqual(hard(A.detail_issues(model)), [])
         self.assertEqual(model["meta"]["assumptions"][-1],
-                         "حُذف باب في دور علوي كان يفتح على الفراغ من «" + living["name"][:40] + "»؛ للغرفة مدخلها الآخر.")
+                         "حُذف باب في دور علوي كان يفتح على الفراغ من «" + living["name"][:40] + "»؛ للغرفة مدخلها الآخر."
+                         " وإن أردته مدخلًا من شارع فاطلب في تعديل مكتوب: «أضف بهو مدخل في الدور الأول بابه على الشارع».")
         self.assertEqual(G._void_doors(model, plot(), None), 0)
 
     def test_a_room_whose_only_door_it_is_keeps_it(self):
