@@ -2285,7 +2285,7 @@ async function handleJob(job) {
   if(job.state==='SUCCEEDED'){
     tabNotice('✓ اكتملت المهمة');
     let used=Number.isInteger(job.provider_calls)&&job.provider_calls>0?(progressState?.read?' القراءات المستخدمة: ':' طلبات الذكاء الاصطناعي المستخدمة: ')+job.provider_calls+'.':'';
-    const words=runWords?.end(true);if(words==='changed')used+=CHANGED_AFTER;
+    const words=runWords?.end(true);let later=words==='changed'?CHANGED_AFTER:'';used+=later;
     stopProgress();
     const referenceRevision=typeof job.reference_revision_id==='string'&&job.reference_revision_id?job.reference_revision_id:null;
     // The measured comparison needs one recorded building type on both versions;
@@ -2303,7 +2303,7 @@ async function handleJob(job) {
     // Started on another device: step 1 shows the words of the version it made, not an older draft of this one.
     if(words==='other'&&job.kind!=='chat_edit'&&state?.head===job.revision_id){
       const box=$('cwBrief').value.trim(),kept=hasDraft(draftKey());dropDraft(draftKey());fillBrief(state);
-      if(kept&&box&&box!==$('cwBrief').value.trim())used+=OTHER_WORDS;
+      if(kept&&box&&box!==$('cwBrief').value.trim()){later=OTHER_WORDS;used+=later;}
     }
     // The studio opens on the version left on screen.
     const stale=state?.head&&state.head!==job.revision_id;if(stale)await refresh();
@@ -2336,7 +2336,7 @@ async function handleJob(job) {
       status('تم حفظ المخطط كمسودة للنسخة '+packet.revision.version+'. '+fitoutText(state.edit_preview)+' راجعها قبل الاعتماد.'+used);
       setBusy(false);return;
     }
-    status(job.kind==='design'?(notes.length?'اكتمل التصميم الكامل وحُفظ كنسخة جديدة، وقبل اعتماده انتبه: '+notes.join(' ')+' التفاصيل وملفاته في «ملفات التصميم».':'اكتمل التصميم الكامل وحُفظ كنسخة جديدة. راجعه واعتمده، وملفاته (PDF وAutoCAD والمجسم والتقرير) في «ملفات التصميم».'):(comparisonShown?'تم حفظ المخطط سحابيًا وعرض أثره المقاس من نسخة المصدر الدقيقة. راجعه قبل الاعتماد.':'تم حفظ المخطط سحابيًا. راجعه قبل الاعتماد.')+used);setBusy(false);return;
+    status(job.kind==='design'?(notes.length?'اكتمل التصميم الكامل وحُفظ كنسخة جديدة، وقبل اعتماده انتبه: '+notes.join(' ')+' التفاصيل وملفاته في «ملفات التصميم».':'اكتمل التصميم الكامل وحُفظ كنسخة جديدة. راجعه واعتمده، وملفاته (PDF وAutoCAD والمجسم والتقرير) في «ملفات التصميم».')+later:(comparisonShown?'تم حفظ المخطط سحابيًا وعرض أثره المقاس من نسخة المصدر الدقيقة. راجعه قبل الاعتماد.':'تم حفظ المخطط سحابيًا. راجعه قبل الاعتماد.')+used);setBusy(false);return;
   }
   if(job.choice&&job.choice.kind==='generated_version'){
     // A newer revision landed while this paid job ran. Its result is kept apart:

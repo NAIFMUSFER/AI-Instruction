@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {CHANGED_AFTER,OTHER_WORDS} from '../../public/app/ui/step-one.mjs';
 import vm from 'node:vm';
 import * as THREE from 'three';
 // FB-24's restart wording lives in design-status.mjs.
@@ -100,6 +101,13 @@ await check("P-7: the latest version is reopened, not a stale job's",async()=>{
   const design=jobSetup();
   await design.context.handleJob({id:'J1',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:1,choice:null,kind:'design'});
   ok(JSON.stringify(design.landed)===JSON.stringify(['R2']),'a design that just finished opens in the studio');
+  ok(!design.statuses.at(-1)[1].includes('غيّرت'),'nothing was changed meanwhile: nothing is said of it');
+  // What he typed during the run is said at its end, for a full design as for the other jobs (member_journey#2).
+  for(const kind of ['design','generate']){
+    const typed=jobSetup();Object.assign(typed.context,{CHANGED_AFTER,OTHER_WORDS,runWords:{end:()=>'changed'}});
+    await typed.context.handleJob({id:'J1',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:0,choice:null,kind});
+    ok(typed.statuses.at(-1)[1].endsWith(CHANGED_AFTER),kind+': '+typed.statuses.at(-1)[1]);
+  }
 });
 
 // ── The failure card ──────────────────────────────────────────────────────

@@ -363,6 +363,173 @@ async function aRefusedLockKeepsItsReason(K){
  assert.deepEqual(context.errors,[]);
 }
 
+// member_journey#5: a refusal names what he has to press, and that thing is on his screen.
+async function whatARefusalNamesIsOnTheScreen(K){
+ const said='هذه النسخة تحتاج قيمًا ناقصة قبل بناء مجسّمها. اضغط «إكمال قيم المجسّم».';
+ const context=await K.device({studio:false,width:390,height:780,phone:true,before:async(action,sent)=>action==='artifact'?refusal('DOWNSTREAM_GEOMETRY_NOT_SPECIFIED',said):null}),page=await context.newPage();
+ await reviewed(K,page,'طلب مرفوض');
+ await page.locator('#cwApproveConfirm').check();await page.locator('#cwApprove').click();await K.idle(page);
+ await page.locator('[data-step="3"]').click();await page.locator('#cwEditApprovalNotice').waitFor({state:'attached'});
+ // an edit of an approved version asks for its box, which stands at the top of a long review
+ const asked=()=>page.evaluate(()=>{const n=document.querySelector('#cwEditApprovalNotice'),r=n.getBoundingClientRect(),b=document.querySelector('#cwEditApprovalConfirm');
+  return {marked:n.classList.contains('cw-asked'),seen:r.height>0&&r.top>=0&&r.bottom<=innerHeight,focused:document.activeElement===b,ring:getComputedStyle(n).outlineStyle};});
+ await page.locator('#cwChat').fill('كبّر المطبخ مترًا واحدًا.');await page.locator('#cwChatSubmit').click();
+ await K.says(page,'ضع علامة في المربع المحدد أمامك');await delay(700);
+ assert.deepEqual(await asked(),{marked:true,seen:true,focused:true,ring:'solid'},'the box is brought to him, with a ring');
+ await K.shot(page,'confirm-draft');
+ await page.locator('#cwEditApprovalConfirm').check();assert.equal((await asked()).marked,false,'and the ring goes once he ticks it');
+ await page.locator('#cwChatSubmit').click();await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ await page.locator('#cwCancelGenerate').click();await K.idle(page);
+ assert.equal(await page.locator('#cwChat').inputValue(),'كبّر المطبخ مترًا واحدًا.','his request waits as he wrote it');
+ // a file the model refuses names a button of another place: the banner carries it
+ await page.locator('[data-step="4"]').click();
+ await page.locator('[data-step-panel="4"] [data-format="gltf"]').first().evaluate(b=>b.click());
+ await page.locator('#cwToastGo').waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwToastGo').innerText(),'إكمال قيم المجسّم');
+ assert.ok((await page.locator('#cwToastText').innerText()).includes('«إكمال قيم المجسّم»'));
+ await delay(500);await K.shot(page,'banner-button');
+ await delay(12000);assert.equal(await page.locator('#cwToastGo').isVisible(),true,'a banner that carries the way on waits for him');
+ await page.locator('#cwToastGo').click();
+ await page.waitForFunction(()=>document.querySelector('#cwToast').hidden||!/إكمال قيم المجسّم/.test(document.querySelector('#cwToastText').textContent),null,{timeout:60000});await K.idle(page);
+ assert.ok(context.sent.some(b=>b.action==='complete_openings'),'its press is the press of the button it names');
+ assert.deepEqual(context.errors,[]);
+}
+
+// page_ui4#0 and member_journey#5: in the studio, which is the first page he sees, a finished design
+// comes with its warnings, its files and the pictures; and no line there counts steps he does not see.
+async function theStudioHoldsTheWholeDesign(K){
+ const context=await K.device(),page=await context.newPage();
+ await K.signIn(page);await K.project(page,'تصميم بتنبيهات');await K.design(page,BRIEF);await K.running(page);
+ await K.op('finish',{stale:true});await K.studio(page);await K.idle(page);
+ await page.waitForFunction(()=>/تنبيهات: [0-9]+/.test(document.querySelector('#mpBadge-approve')?.textContent||''),null,{timeout:60000});
+ const open=key=>page.evaluate(key=>{document.querySelector('#mpSec-'+key).open=true;},key);
+ const inside=(key,selector)=>page.evaluate(([key,selector])=>{const n=document.querySelector('#mpSec-'+key+' '+selector);return !!n&&n.getClientRects().length>0;},[key,selector]);
+ await open('approve');
+ assert.equal(await inside('approve','#cwDesignNotices'),true,'the warnings stand above the approval');
+ const warned=await page.locator('#cwDesignNotices li').allInnerTexts();
+ assert.equal(await page.locator('#mpBadge-approve').innerText(),'مسودة · تنبيهات: '+warned.length);
+ assert.equal(await inside('approve','#cwApprove'),true);
+ await page.locator('#cwDesignNotices').scrollIntoViewIfNeeded();await K.shot(page,'studio-warnings');
+ await open('files');
+ assert.equal(await page.locator('#mpBadge-files').innerText(),'ملفات التصميم');
+ assert.equal(await inside('files','#cwDesignFileList button'),true,'the designer\'s files open from the studio');
+ assert.match(await page.locator('#mpDraftFiles').innerText(),/لا ملفات معتمدة لها قبل اعتمادها\. ما سلّمه المصمم متاح أدناه\./);
+ await page.locator('#cwDesignFiles').scrollIntoViewIfNeeded();await K.shot(page,'studio-files');
+ await open('photo');assert.equal(await inside('photo','#cwRenders')||await page.locator('#cwRenders').evaluate(n=>!!n.closest('#mpSec-photo')),true,'the gallery the photo names');
+ // what he reads there, section by section
+ for(const key of ['versions','review','approve','edit','files','photo']){
+  if(!await page.locator('#mpSec-'+key).count())continue;
+  await open(key);const text=await page.locator('#mpSec-'+key).innerText();
+  assert.ok(!/الخطوة\s*[0-9٠-٩]/.test(text),key+' names a step the studio does not have: '+(text.match(/.{0,60}الخطوة\s*[0-9٠-٩].{0,40}/)||[])[0]);
+ }
+ // back on the steps everything stands where it was
+ await page.evaluate(()=>window.ACS.memberStudio?.close?.()||document.getElementById('memberBack').click());
+ await page.locator('#designWorkspace').waitFor({state:'visible'});await page.locator('[data-step="4"]').click();
+ assert.equal(await page.locator('[data-step-panel="4"] #cwDesignFiles #cwDesignNotices').isVisible(),true,'above the files again');
+ assert.match(await page.locator('[data-step-panel="4"]').innerText(),/الخطوة/,'and the steps are named by their numbers there');
+ assert.deepEqual(context.errors,[]);
+}
+
+// page_ui4#1: one rule for every button under the mouse set the ground of filled ones to the page's
+// own light colour, and their light words went with it.
+async function everyButtonReadsUnderTheMouse(K){
+ for(const scheme of ['light','dark']){
+  const context=await K.device({studio:false,scheme}),page=await context.newPage(),weak=[];let looked=0;
+  if(scheme==='light')await reviewed(K,page,'أزرار');else{await K.signIn(page,'فتحنا مشروعك');await K.idle(page);}
+  for(const step of [1,2,3,4]){
+   await page.locator('[data-step="'+step+'"]').click();
+   if(step===1)await page.evaluate(()=>{const b=document.querySelector('#cwTypeChips button');if(b&&!document.querySelector('#cwTypeChips button[aria-pressed=true]'))b.click();});
+   const buttons=page.locator('#designWorkspace button:visible:not([disabled])');
+   for(let i=0,n=await buttons.count();i<n;i++){
+    const button=buttons.nth(i);
+    try{await button.scrollIntoViewIfNeeded({timeout:2000});await button.hover({timeout:2000});}catch(e){continue;}
+    await delay(260);   // the hover's own transition
+    const seen=await button.evaluate(b=>{
+     const paint=document.createElement('canvas').getContext('2d',{willReadFrequently:true});paint.canvas.width=paint.canvas.height=1;
+     const parse=color=>{paint.clearRect(0,0,1,1);paint.fillStyle='#000';paint.fillStyle=color;paint.fillRect(0,0,1,1);const [r,g,bl,a]=paint.getImageData(0,0,1,1).data;return [r,g,bl,a/255];};
+     const over=(top,under)=>[0,1,2].map(i=>top[i]*top[3]+under[i]*(1-top[3]));
+     const lum=c=>{const [r,g,bl]=c.map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4;});return .2126*r+.7152*g+.0722*bl;};
+     const layers=[];for(let n=b;n;n=n.parentElement){const s=getComputedStyle(n);layers.unshift(parse(s.backgroundColor));
+      // the tint is an inner shadow that covers the whole button
+      if(n===b&&/inset/.test(s.boxShadow)){const tint=s.boxShadow.match(/^(?:rgba?|color|oklab|oklch|lab|lch|color-mix)\([^)]*\)/);if(tint)layers.push(parse(tint[0]));}}
+     let back=[255,255,255];for(const layer of layers)back=over(layer,back);
+     const ink=over(parse(getComputedStyle(b).color),back),[hi,lo]=[lum(ink),lum(back)].sort((x,y)=>y-x);
+     return {name:(b.id||b.className)+' «'+b.textContent.trim().slice(0,30)+'»',ratio:Math.round((hi+.05)/(lo+.05)*10)/10,hovered:b.matches(':hover')};});
+    if(seen.hovered)looked++;
+    if(seen.hovered&&seen.ratio<4.5)weak.push(scheme+' step '+step+' '+seen.name+' '+seen.ratio);
+   }
+   if(step===1){const chip=page.locator('#cwTypeChips button[aria-pressed=true]').first();if(await chip.count()){await chip.hover();await delay(260);await K.shot(page,'hover-'+scheme);}}
+  }
+  assert.ok(looked>12,'buttons were looked at: '+looked);
+  assert.deepEqual(weak,[],'every button reads under the mouse');
+  assert.deepEqual(context.errors,[]);
+ }
+}
+
+// member_journey#4: the designer's files belonged to «before your edits» once a second version was
+// saved, even where the plan in it was the designer's own.
+async function filesOfTheSamePlanAreHisOwn(K){
+ const context=await K.device({studio:false}),page=await context.newPage();
+ await reviewed(K,page,'نفس المخطط');
+ const before=/قبل تعديلاتك/,files=async()=>{await page.locator('[data-step="4"]').click();await page.locator('#cwDesignFileList button').first().waitFor();return page.locator('[data-step-panel="4"]').innerText();};
+ assert.ok(!before.test(await files()));
+ // an edit of his: the files are the design as it was before it
+ const saved=n=>page.waitForFunction(n=>document.querySelectorAll('#cwRevision option').length===n,n,{timeout:120000});
+ await page.locator('[data-step="3"]').click();await page.locator('#cwChat').fill('غيّر اسم المجلس إلى مجلس الرجال.');
+ await page.locator('#cwChatSubmit').click();await page.locator('#cwPaidConfirm').waitFor({state:'visible'});await page.locator('#cwConfirmGenerate').click();
+ await saved(2);await K.idle(page);assert.match(await files(),before,'an edited plan says so');
+ // the design's own plan brought back as a third version: the files are this version's own again
+ await page.locator('[data-step="3"]').click();
+ const first=await page.locator('#cwRevision option').evaluateAll(list=>list.find(o=>/1/.test(o.textContent)&&!/2/.test(o.textContent.split('·')[0]))?.value);
+ await page.evaluate(id=>{const pick=document.querySelector('#cwRevision');for(let n=pick;n;n=n.parentElement)if(n.tagName==='DETAILS')n.open=true;pick.value=id;pick.dispatchEvent(new Event('change',{bubbles:true}));},first);
+ await page.waitForFunction(()=>!document.querySelector('#cwRestore').disabled,null,{timeout:60000});await page.locator('#cwRestore').click();
+ await saved(3);await K.idle(page);
+ const text=await files();assert.ok(!before.test(text),'the same plan, whatever its number:\n'+text.slice(0,900));
+ await K.shot(page,'same-plan');
+ assert.deepEqual(context.errors,[]);
+}
+
+// The page opened again before he sends: what he typed is there, in the folded part too, and asking
+// twice adds the same lines once.
+async function aSecondLookFindsWhatHeTyped(K){
+ const context=await K.device({studio:false}),page=await context.newPage();
+ await K.signIn(page);await K.project(page,'نظرة ثانية');await page.locator('#cwBrief').fill(BRIEF);
+ await type(page,{cwPlotSetbackS:'6',cwPlotCoverage:'55',cwVillaDriver:'yes'});const typed=await boxes(page);
+ const first=await K.askDesign(page);await page.locator('#cwCancelGenerate').click();await K.idle(page);
+ await page.reload();await K.says(page,'مشروعك جاهز');await K.idle(page);
+ const back=await boxes(page);
+ for(const id of ['cwBrief','cwPlotSetbackS','cwPlotCoverage','cwVillaDriver'])assert.equal(back[id],typed[id],id+' waits for him');
+ const second=await K.askDesign(page);
+ for(const part of ['6 م من الجنوب','55%','غرفة سائق'])assert.deepEqual([first.split(part).length,second.split(part).length],[2,2],part+' is said once, each time:\n'+second);
+ await page.locator('#cwConfirmGenerate').click();await K.running(page);
+ const sent=context.sent.findLast(b=>b.action==='design').brief;
+ assert.equal(sent.split('غرفة سائق').length,2,'and sent once: '+sent);
+ await K.op('finish');await K.says(page,'اكتمل التصميم الكامل');
+ assert.equal(await page.locator('#cwBrief').inputValue(),BRIEF,'his own words are left as he wrote them');
+ assert.deepEqual(context.errors,[]);
+}
+
+// Checker 25 Dec 2026: he signed out in the middle of a design, and the next person on the tab read
+// the name of his project.
+async function theNextPersonFindsNothingOfHis(K){
+ const NAME='فيلا سارة الخاصة',context=await K.device({studio:false}),page=await context.newPage();
+ await K.signIn(page);await K.project(page,NAME);await K.design(page,BRIEF);await K.running(page);
+ await page.locator('[data-step="1"]').click();await page.locator('[data-first-ready="villa"]').click();await page.locator('#cwConfirmGenerate').click();
+ await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('فُتح التصميم الجاهز'),null,{timeout:60000});
+ assert.match(await page.locator('#cwLeftRunning').innerText(),new RegExp(NAME));
+ const kept=()=>page.evaluate(name=>[sessionStorage,localStorage].flatMap((store,i)=>Object.keys(store).filter(k=>(k+' '+store.getItem(k)).includes(name)).map(k=>(i?'local ':'tab ')+k)),NAME);
+ assert.ok((await kept()).some(k=>k.startsWith('tab ')),'the tab holds it while he works');
+ await page.evaluate(()=>document.querySelector('#cwLogout').click());
+ await page.waitForURL(/signin=1/);await page.locator('#acsAuthEmailToggle').waitFor({state:'visible'});
+ assert.deepEqual(await kept(),[],'nothing of his is left in the tab or the browser');
+ assert.ok(!(await page.locator('body').innerText()).includes(NAME));
+ await K.op('finish');
+ // another account on the same tab: its own list, none of his names
+ await K.signIn(page,'مشروع');await K.idle(page);
+ assert.equal(await page.locator('#cwLeftRunning').isVisible(),false,'no line leads to a project of the person before');
+ assert.deepEqual(context.errors,[]);
+}
+
 cases('MEMBER PAGE STATE BROWSER',9160,[
  ['question-studio','a design that ends while a question is open leaves the page usable, and the answer unsent is kept',K=>questionOpenWhenTheDesignEnds(K,true)],
  ['question-steps','the same where the 3D studio cannot run and the page stays on its steps',K=>questionOpenWhenTheDesignEnds(K,false)],
@@ -376,6 +543,12 @@ cases('MEMBER PAGE STATE BROWSER',9160,[
  ['plan-file','a corrected plan file is the one read, and the page names the file and its floor before he pays',theCorrectedPlanIsTheOneRead],
  ['run-words','step 1 says a run takes the words of its start, and a change is said only when there is one',runTakesTheWordsOfItsStart],
  ['locks','a refused lock keeps its reason until he chooses something else',aRefusedLockKeepsItsReason],
+ ['refusals','what a refusal names is on his screen: the box to tick, and the button the banner speaks of',whatARefusalNamesIsOnTheScreen],
+ ['studio-names','the studio holds a design\'s warnings, files and pictures, and names no step it does not show',theStudioHoldsTheWholeDesign],
+ ['hover','every button of the workspace reads under the mouse, light and dark',everyButtonReadsUnderTheMouse],
+ ['same-plan','a second version of the same plan does not make the files «before your edits»',filesOfTheSamePlanAreHisOwn],
+ ['second-look','the page opened again holds what he typed, and asking twice adds it once',aSecondLookFindsWhatHeTyped],
+ ['next-person','signing out leaves nothing of his project for the next person on the tab',theNextPersonFindsNothingOfHis],
  ['notes','a note stays with the version it was written on: the version that carries it out starts without it',notesStayWithTheirVersion],
  ['ready-running','a ready design pressed during a run asks first, and the running design is linked back to',readyDesignDuringARun],
  ['question-session','a session that ends while a question is open leaves the sign-in usable',questionOpenWhenTheSessionEnds],
