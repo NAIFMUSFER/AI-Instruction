@@ -359,8 +359,8 @@ def restack(before: dict, plan: dict) -> dict:
     order = [lv for _, lv in sorted(kept, key=lambda pair: saved[pair[0]]["index"])]
     if len({lv.get("index") for lv in order}) == len(order) and all(type(lv.get("index")) is int for lv in order):
         order.sort(key=lambda lv: lv["index"])  # the reply may have counted them itself
-    high = all(_measured(lv.get("elevation")) is not None for lv in order)
-    for lv in added:
+    for lv in added:                           # by its height while every storey says one, else by its number
+        high = all(_measured(other.get("elevation")) is not None for other in order)
         z, n = _measured(lv.get("elevation")) if high else None, lv.get("index")
         at = next((i for i, other in enumerate(order) if (
             other["elevation"] > z - 0.01 if z is not None else

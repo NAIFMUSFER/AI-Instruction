@@ -190,6 +190,20 @@ class Restack(unittest.TestCase):
         out = edited(villa(3, heights=False), {'removed': [{'level': 'L1'}]})
         self.assertEqual(stack(out), [('L-1', -1, None), ('L0', 0, None), ('L2', 1, None)])
 
+    def test_two_storeys_added_one_with_its_height_and_one_without(self):
+        """26 December 2026: the reply was paid for and lost to an error inside (KeyError 'elevation')."""
+        before = villa()
+        for order in ((None, 9.6), (9.6, None)):
+            plan = copy.deepcopy(before)
+            for n, z in zip((2, 3), order):
+                plan["floors"]["up%d" % n] = {"rooms": upstairs("u%d" % n)}
+                plan["levels"].append(dict({"id": "L%d" % n, "index": n, "template": "up%d" % n, "name": "الدور الجديد"},
+                                           **({} if z is None else {"elevation": z})))
+            with self.subTest(order=order):
+                levels = C.restack(before, plan)["levels"]
+                self.assertEqual(sorted((lv["index"], lv["elevation"]) for lv in levels),
+                                 [(-1, -3.2), (0, 0.0), (1, 3.2), (2, 6.4), (3, 9.6)])
+
     def test_a_reply_that_writes_the_whole_plan_is_counted_the_same(self):
         def without_the_first(building):
             building['levels'] = [lv for lv in building['levels'] if lv['id'] != 'L1']
