@@ -99,6 +99,8 @@ import copy
 import math
 import re
 
+from acs_storey_names import below_grade
+
 EPS = 0.01            # metres: the page's on-plot tolerance (drawSiteFeatures)
 ANGLE_EPS = 1e-6
 SURROUND_MAX_M = 2.0  # a room this close around its one pool is the walk around it, not a garden
@@ -139,10 +141,6 @@ _HALL = re.compile(r"hall|room|صاله|قاعه|غرفه")
 # Rule 2(b) never takes a living room, bedroom or other indoor role: only these, or one naming a yard or pool.
 _OUTDOOR_ROLE = re.compile(r"^(?:|yard|outdoor|exterior|external|landscape|open|open_space|other)$")
 _SIDES = ("N", "S", "E", "W")
-# A level below grade: the zoning check's basement test (acs_dwelling_zoning.level_kind),
-# restated here because server modules do not import that sandbox check.
-BELOW_GRADE_M = -1.0
-_BASEMENT = re.compile(r"قبو|سرداب|بدروم|بدرون|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض")
 
 
 def _num(value) -> bool:
@@ -265,18 +263,6 @@ def _residential(building) -> bool:
     return isinstance(kind, str) and (not kind.strip() or bool(_RESIDENTIAL.search(_norm(kind))))
 
 
-def _basement(level) -> bool:
-    """A level below grade: kind "basement", a negative index, an elevation of BELOW_GRADE_M
-    or lower, an id such as "b1", or a basement word in its id, name, kind or template."""
-    index, elevation = level.get("index"), level.get("elevation")
-    words = _norm(" ".join(str(level.get(k) or "") for k in ("id", "name", "kind", "template")))
-    return bool(str(level.get("kind") or "").lower() == "basement"
-                or (type(index) is int and index < 0)
-                or (_num(elevation) and elevation <= BELOW_GRADE_M)
-                or re.match(r"b\d", str(level.get("id") or "").lower())
-                or _BASEMENT.search(words))
-
-
 def ground_template(building):
     """The lowest non-roof level's template above grade, when no other level shares it.
 
@@ -288,7 +274,7 @@ def ground_template(building):
         return None
     storeys = [(i, level) for i, level in enumerate(levels) if isinstance(level, dict)
                and level.get("kind") != "roof" and isinstance(level.get("template"), str)
-               and not _basement(level)]
+               and not below_grade(level)]
     if not storeys:
         return None
 

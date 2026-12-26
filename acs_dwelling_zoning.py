@@ -49,7 +49,7 @@ Blocking:
 - UNASKED_BASEMENT, UNASKED_STOREY (only when ``brief`` is given): a basement,
   or a storey above the count the brief states, a mezzanine or a roof annex,
   that the brief does not ask for. A basement is a level below grade (a
-  negative index, an elevation of BELOW_GRADE_M or lower, kind "basement", an
+  negative index, an elevation of acs_storey_names.BELOW_GRADE_M or lower, kind "basement", an
   id B1, B2 ... or a name with «قبو»); the brief asks for one with «قبو», «سرداب», «بدروم», basement or
   cellar, not negated («بدون قبو», «ما طلبت قبو», "no basement"). A roof (kind
   "roof", or a level named for it: «السطح», roof, id R) counts only when rooms
@@ -108,12 +108,12 @@ from acs_geometry_contract import core_room
 from acs_api_errors import ar_count, unit_ar as _unit_ar, unit_names
 from acs_core_align import PASSAGE_WORDS as _PASSAGE_WORDS
 from acs_residential_access import CIRCULATION_ROLES, ENTRY_ROLES     # where a person comes in and walks
+from acs_storey_names import BASEMENT_WORDS as _BASEMENT, below_grade
 
 GUEST_WC_MAX_M = 6.0        # a guest WC "next to the majlis": a few steps from its door, never a walk down the flat
 SHARED_WALL_MIN_M = T.SHARED_EDGE_MIN_M   # 0.6 m: a wall, not a corner touch (as acs_validate)
 CORRIDOR_MAX_M = 8.0        # a flat's own corridor longer than this only lines rooms up
 MASTER_FROM_BEDROOMS = 2    # with no room named master, the largest of this many bedrooms or more is the master
-BELOW_GRADE_M = -1.0        # a level whose floor is this far below the ground is a basement
 MAX_FINDINGS = 64           # enough to name every defect of a large building; more only repeat them
 
 BATH_ROLES = frozenset({'bathroom', 'bath', 'toilet', 'wc', 'guest_wc', 'guest_toilet', 'powder', 'powder_room',
@@ -295,7 +295,6 @@ def is_muqallat(room):
 
 
 # ── storeys the brief did not ask for ───────────────────────────────────────
-_BASEMENT = re.compile(r'قبو|سرداب|بدروم|بدرون|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض')
 _MEZZANINE = re.compile(r'ميزانين|ميزانيين|mezzanine')
 _ANNEX = re.compile(r'ملحق|روف|بنتهاوس|annex|penthouse|roof\s*(?:top\s+)?(?:room|annex|floor|unit)')
 _ROOF = re.compile(r'roof|سطح')
@@ -399,11 +398,8 @@ def _habitable_rooms(building, template):
 def level_kind(building, level):
     """'basement', 'mezzanine', 'roof_annex', 'storey', or None for a roof that holds no rooms to live in."""
     kind = str(level.get('kind') or '').lower()
-    index, elevation = level.get('index'), level.get('elevation')
     words = _level_text(level)
-    if (kind == 'basement' or (type(index) is int and index < 0)
-            or (T.num(elevation) and elevation <= BELOW_GRADE_M)
-            or re.match(r'b\d', str(level.get('id') or '').lower()) or _BASEMENT.search(words)):
+    if below_grade(level):
         return 'basement'
     if _MEZZANINE.search(words) or kind == 'mezzanine':
         return 'mezzanine'

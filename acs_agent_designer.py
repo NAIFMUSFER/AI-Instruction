@@ -678,7 +678,8 @@ script that builds building.json, report.md, program.json, checks.json alike).
 ## ACS building schema (building.json)
 {"site": {"w": plot width m (x, west->east), "d": plot depth m (z, north->south)},
  "floor_height": 3.2, "wall_h": 3.0, "wall_t": 0.2,
- "levels": [{"id": "L0", "index": 0, "name": "الدور الأرضي", "template": "level_0"}, ...],
+ "levels": [{"id": "L0", "index": 0, "name": "الدور الأرضي", "template": "level_0"}, ...]
+   (index 0 is the storey entered from the street; a basement under it is B1, index -1),
  "floors": {"level_0": {"rooms": [
    {"id": "level_0_majlis_1", "name": "مجلس", "role": "majlis",
     "rect": [x, z, w, d],
@@ -2948,7 +2949,8 @@ def normalise_building(building):
     The designer's furniture and objects, written from their north-west
     corners, are moved to the 3D's centres once (read_item_corners). A door
     written on one room of a shared wall is registered on the room behind it,
-    the same opening (mirror_shared_doors, review 2026-12-01 #10).
+    the same opening (mirror_shared_doors, review 2026-12-01 #10). Storeys numbered
+    from the basement up are numbered from the street (number_from_street).
     Each default used and each removal is stated once in meta.assumptions, so
     the owner approves it knowingly. The type's word becomes the program every
     check and drawing reads (read_type_word). Nothing else changes."""
@@ -2993,6 +2995,8 @@ def normalise_building(building):
                     item["id"] = candidate
                     taken.add(candidate)
                     kept.add(candidate)
+    from acs_storey_names import number_from_street
+    number_from_street(building)
     import acs_core_align
     acs_core_align.tie_cores(building)
     name_staff_bedrooms(building)

@@ -392,10 +392,11 @@ class StoreyNames(unittest.TestCase):
         self.assertTrue(said and all("في القبو" in m and "-1" not in m for m in said), said)
 
     def test_the_street_storey_has_one_owner(self):
+        import acs_life_safety as L
         import acs_residential_access as A
-        import acs_villa_program as V
-        self.assertIs(A.street_index, NAMES.street_index)
-        self.assertIs(V.street_index, NAMES.street_index)
+        import acs_typology_common as T
+        for reader in (A, L, T):
+            self.assertIs(reader.street_index, NAMES.street_index)
         self.assertEqual([NAMES.street_index([{"index": i} for i in row]) for row in ([-2, -1, 0, 1], [1, 2], [-3, -2], [])], [0, 1, -3, 0])
 
     def test_the_page_names_a_designs_storeys_as_the_sheets_do(self):
@@ -534,10 +535,14 @@ class DesignersPictures(unittest.TestCase):
         self.assertTrue(walls and min(b[3] for b in walls) >= design.ground - 1e-6 and max(b[6] for b in walls) > 1.0, walls)
 
     def test_the_view_from_above_is_named_by_the_storey_it_shows(self):
-        model = FB.home()
-        for level in model["levels"]:
-            level.update(index=level["index"] + 2, name=None)
-        self.assertIn("الدور الأول", self.seen(model)[1][2][0])
+        for storeys, shown in (((0, 1), "الدور الأول"), ((-1, 0, 1), "الدور الثاني")):     # a basement counted 1 is still under it
+            model = FB.home()
+            model["levels"] = [l for l in model["levels"] if l["index"] in storeys]
+            lowest = min(storeys)
+            for level in model["levels"]:
+                level.update(index=level["index"] - lowest + 1, name=None)
+            with self.subTest(storeys=storeys):
+                self.assertIn(shown, self.seen(model)[1][2][0])
 
     def test_the_land_has_one_surface_in_the_designers_model_and_the_approved_one(self):
         surface = {"water": "pool", "grass": "green", "deck": "deck", "paving": "paving", "asphalt": "paving"}

@@ -20,7 +20,7 @@ import re
 import acs_programs as P
 from acs_geometry_contract import core_room,court,lift_room,stair_room
 from acs_room_shape import EDGE_AR
-from acs_storey_names import street_index
+from acs_storey_names import below_grade, street_index
 
 EPS = 0.0001
 OPPOSITE = {'N':'S','S':'N','E':'W','W':'E'}
@@ -885,12 +885,12 @@ def _rooms_of(building,every=False):
         yield template,rooms
 
 def _underground(building):
-    """The templates used only below grade, by storeys numbered under zero."""
+    """The templates used only below grade (acs_storey_names.below_grade)."""
     used=defaultdict(list)
     for level in building.get('levels') or []:
         if isinstance(level,dict) and level.get('kind')!='roof' and type(level.get('index',0)) is int:
-            used[level.get('template')].append(level.get('index',0))
-    return {template for template,found in used.items() if max(found)<0}
+            used[level.get('template')].append(below_grade(level))
+    return {template for template,found in used.items() if all(found)}
 
 def room_quality(building,accepted=frozenset(),transcription=False):
     """(blocking, advisory) for habitable rooms of a lived-in building: no exterior
@@ -1249,6 +1249,15 @@ def street_level(levels):
     """The storey street_index names among ``levels`` (the occupied ones), or None."""
     at=street_index(levels)
     return next((l for l in levels if isinstance(l,dict) and l.get('index',0)==at),None)
+
+def entered(building):
+    """Whether a person walks from outside into the storey at the street (ways_in). A storey with
+    nothing indoors on it, a deck of cars on columns, is walked into from every side."""
+    level=street_level([l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof'])
+    rooms=next((rooms for template,rooms in _rooms_of(building) if level and template==level.get('template')),[])
+    rooms=[r for r in rooms if isinstance(r.get('id'),str)]
+    indoor={r['id'] for r in rooms if not _open_ground(r)}
+    return not indoor or bool(indoor&ways_in(rooms))
 
 CAR_ROLES={'parking','garage','carport','driveway','ramp','car_ramp'}
 

@@ -29,6 +29,7 @@ from acs_geometry_contract import core_room
 from acs_site_features import STALL_FIX, car_stalls, stalls_against, street_sides
 from acs_storey_names import floor_name
 from acs_api_errors import ar_count
+from acs_storey_names import below_grade
 
 # Everyday Saudi words for rooms, counts and capacity (G-33, G-04): «مشب»، «مغاسل»، «مطبخ
 # خارجي»، «نادي»، «سينما»، «ركن قهوة»، «منور»، «مظلة سيارات»، «مقلطين»، «15 فصلاً»، «يتسع 500
@@ -5080,12 +5081,9 @@ def _present(model, key):
 _SHAFT_ROLES = frozenset({"lift_shaft", "shaft", "elevator_shaft"})
 _SHAFT_NAME = re.compile(r"بئر|تاسيس|محجوز|مستقبل|لاحق|shaft|reserved|future")
 _STOREY_KIND = {"basement": "basement", "mezzanine": "mezzanine", "annex": "roof_annex"}
-# A storey the brief rules out, found as the type review finds it (acs_dwelling_zoning.level_kind,
-# acs_site_admission._basement). This module is a check of its own in the designer's sandbox,
-# where the server's review modules are not imported, so the rule is written here;
+# A storey the brief rules out, found as the type review finds it (acs_dwelling_zoning.level_kind):
+# a basement by acs_storey_names.below_grade, the others by the words here;
 # tests/remediation/test_negation_requirements.py holds the two to the same answers.
-_BELOW_GRADE_M = -1.0
-_LEVEL_BASEMENT = re.compile(r"قبو|سرداب|بدروم|بدرون|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض")
 _LEVEL_MEZZANINE = re.compile(r"ميزانين|ميزانيين|mezzanine")
 _LEVEL_ANNEX = re.compile(r"ملحق|روف|بنتهاوس|annex|penthouse|roof\s*(?:top\s+)?(?:room|annex|floor|unit)")
 _LEVEL_ROOF = re.compile(r"roof|سطح")
@@ -5106,11 +5104,8 @@ def storey_kind(model, level):
     if not isinstance(level, dict):
         return None
     kind = str(level.get("kind") or "").strip().lower()
-    index, elevation = level.get("index"), level.get("elevation")
     words = plain(" ".join(str(level.get(k) or "") for k in ("id", "name", "kind", "template")))
-    if (kind == "basement" or (type(index) is int and index < 0)
-            or (_num(elevation) and elevation <= _BELOW_GRADE_M)
-            or re.match(r"b\d", str(level.get("id") or "").lower()) or _LEVEL_BASEMENT.search(words)):
+    if below_grade(level):
         return "basement"
     if _LEVEL_MEZZANINE.search(words) or kind == "mezzanine":
         return "mezzanine"

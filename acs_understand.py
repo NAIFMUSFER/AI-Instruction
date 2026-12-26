@@ -69,7 +69,7 @@ Building JSON (كل الأبعاد بالمتر):
            "paths":  [ {"id":str,"rect":[x,z,w,d]} ]?,
            "gates":  [ {"id":str,"name":str,"edge":"N|S|E|W","x":float,"width":float} ]?},
   "floor_height": float, "wall_h": float, "wall_t": float,
-  "levels": [ {"index": int, "name": str, "template": str} ],  // index 0 = الأسفل
+  "levels": [ {"index": int, "name": str, "template": str} ],  // index 0 = الدور الأرضي المفتوح على الشارع، والقبو تحته -1
   "floors": { "<template>": { "rooms": [ Room ] } }
 }
 Room = {
@@ -1738,6 +1738,9 @@ def validate(building, inherited_opening_ids=None):
     lv, lv_issues = PC.normalise_levels(building.get("levels"), building.get("floors"))
     if lv:
         building["levels"] = lv
+    if inherited_opening_ids is None:       # a new plan, not an edit of a saved one
+        from acs_storey_names import number_from_street
+        number_from_street(building)
     if lv_issues:
         diag = building.setdefault("meta", {}).setdefault("acs_stage_diagnostics", [])
         for i in lv_issues:
@@ -1976,7 +1979,7 @@ OUTLINE_MSG = (
     # KI-24، وصار كل مبنى كبير يُبنى ولا يُعرَض. مُعاد هنا، ومحروسٌ في
     # validate() فلا يعود يعتمد على طاعة النموذج للتوجيه.
     '  "levels":[{"index":0,"id":"L0","name":"","template":""}],  '
-    '// index عدد صحيح يبدأ من صفر للأسفل، ويزيد واحداً لكل دور فوقه\n'
+    '// index عدد صحيح: صفر للدور الأرضي، ويزيد واحداً لكل دور فوقه، والقبو تحته -1\n'
     '  "zones":[ {"id":"معرّف قصير بالإنجليزية","role":"وظيفة الحيّز",'
     '"template":"قالب الطابق من levels"} ] }\n\n'
     # G-quickgen (live job 44a7bc7f): «اسم قالب الدور» بعد «دور الحيّز» قُرئ

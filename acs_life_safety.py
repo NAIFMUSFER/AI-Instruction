@@ -53,7 +53,7 @@ import math
 import re
 
 from acs_geometry_contract import OUTSIDE_FACE_ROLES, core_room, lift_room, stair_room
-from acs_storey_names import floor_name, said_name
+from acs_storey_names import floor_name, said_name, street_index
 
 NOT_OCCUPIED = ("shaft", "roof_deck", "void", "duct")          # beside the stairs and the lifts
 CROWD_ROLES = ("showroom", "shop", "retail", "hall", "assembly", "majlis_hall", "waiting", "prayer",
@@ -316,14 +316,17 @@ def _residential(building):
 
 
 def _storeys(building):
-    """Occupied storeys above grade, in order, with their rooms."""
+    """Occupied storeys above grade, in order, with their rooms: counted from the one entered from
+    the street, so that a plan numbered from its basement up has no storey more than it has."""
     floors = building.get("floors") or {}
     out = []
-    for level in building.get("levels") or []:
-        if not isinstance(level, dict) or level.get("kind") in ("roof", "basement"):
-            continue
-        index = level.get("index")
-        if not isinstance(index, int) or index < 0:
+    levels = [level for level in building.get("levels") or []
+              if isinstance(level, dict) and level.get("kind") != "roof" and isinstance(level.get("index"), int)]
+    street = max(0, street_index(levels))
+    under = street if any(0 <= level["index"] < street for level in levels) else 0
+    for level in levels:
+        index = level["index"] - under
+        if level.get("kind") == "basement" or index < 0:
             continue
         rooms = (floors.get(level.get("template")) or {}).get("rooms") or []
         out.append((index, level.get("id") or level.get("template"), [r for r in rooms if _rect(r)]))
