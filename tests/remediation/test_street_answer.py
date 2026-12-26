@@ -1103,6 +1103,7 @@ class StoreysThatShareOneLayout(unittest.TestCase):
                 view = S.view(store, PROJECT, ACTOR)
                 row, = waits(view)
                 self.assertRegex(row['text'], '«الدرج» في الدور الأول.* والدور الثاني')
+                self.assertIn('الدور الأول (على الشارع العلوي)', row['text'], 'the storey by the name his answer gave it')
                 S.accept_repair(store, PROJECT, ACTOR, {'action': 'accept_repair', 'expected_head': view['head'],
                                                         'repair_id': row['id'], 'confirmed': True})
                 view, ws = S.view(store, PROJECT, ACTOR), S.workspace(store, PROJECT, ACTOR)

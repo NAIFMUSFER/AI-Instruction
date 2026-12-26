@@ -703,10 +703,19 @@ def view_rows(model):
 
 def waiting(before, after, but=None):
     """The proposals of the version ``before`` that still wait for his yes in the version ``after`` made from it: those
-    whose rooms are as they found them. ``but``: the id of the one he took."""
-    return [{k: v for k, v in row.items() if k != 'id'} for row in rows(before)
-            if row.get('status') == 'proposed' and row.get('id') != but
-            and isinstance(row.get('patch'), list) and apply_patch(after, row['patch']) is not None]
+    whose rooms are as they found them, each said on ``after``: his answer about the street gives a storey its new
+    name. ``but``: the id of the one he took."""
+    out = []
+    for row in rows(before):
+        if row.get('status') != 'proposed' or row.get('id') == but or not isinstance(row.get('patch'), list):
+            continue
+        then, now = (one_row(row.get('step'), model, apply_patch(model, row['patch']) or model, status='proposed')
+                     for model in (before, after))
+        if apply_patch(after, row['patch']) is None:
+            continue
+        same = then and now and then['text'] == row.get('text')         # a sentence said otherwise is left as it is
+        out.append({**{k: v for k, v in row.items() if k != 'id'}, **({k: now[k] for k in ('text', 'storey')} if same else {})})
+    return out
 
 
 def held(model, repair_id):
