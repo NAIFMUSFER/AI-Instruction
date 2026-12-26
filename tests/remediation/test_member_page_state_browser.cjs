@@ -311,6 +311,7 @@ async function runTakesTheWordsOfItsStart(K){
  await K.signIn(page);await K.project(page,'تصميم وأنا أكتب');
  assert.equal(await line().isVisible(),false,'nothing runs yet');
  await type(page,{cwVillaMaid:'yes'});await K.design(page,BRIEF);await K.running(page);await step1();
+ assert.equal(await line().isVisible(),true,'the line is on the screen, not only in the page');
  assert.match(await line().innerText(),/بوصفك كما كان عند البدء.*لا يدخل فيه.*محفوظًا/,'said beside the description');
  await line().scrollIntoViewIfNeeded();await K.shot(page,'run-words');
  // a word typed and taken back is no change, and a page opened again still knows it
@@ -322,7 +323,7 @@ async function runTakesTheWordsOfItsStart(K){
  // typed after the start: said at the end and kept
  await K.design(page);await K.running(page);await step1();await page.locator('#cwBrief').fill(BRIEF+' مع مسبح.');
  await K.op('finish');await K.says(page,'غيّرت الوصف أو الخانات أثناء العمل');
- await step1();assert.match(await line().innerText(),/ليس في النسخة الجديدة/);assert.equal(await page.locator('#cwBrief').inputValue(),BRIEF+' مع مسبح.','his later words wait for the next design');
+ await step1();assert.equal(await line().isVisible(),true);assert.match(await line().innerText(),/ليس في النسخة الجديدة/);assert.equal(await page.locator('#cwBrief').inputValue(),BRIEF+' مع مسبح.','his later words wait for the next design');
  await line().scrollIntoViewIfNeeded();await K.shot(page,'run-words-changed');
  // on another device an older draft gives way to the words of the version the run made, and that is said
  const there=await (await K.device({studio:false})).newPage();await K.signIn(there);await K.idle(there);
