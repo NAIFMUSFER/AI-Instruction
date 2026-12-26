@@ -800,6 +800,67 @@ class Warehouses(unittest.TestCase):
                         self.assertIsNotNone(travel, "the walk to that exit is measured")
         self.assertIn("NO_EXTERIOR_DOOR", RP.codes(RP.review(self.store_beside_a_yard(kind="office"))), "as an office")
 
+    def test_a_gate_in_the_plot_s_wall_is_the_gate_of_the_yard_behind_it(self):
+        """26 Dec 2026: the designer is told to draw each gate in site.features, on the plot's edge. A warehouse,
+        a shop and a home with their yard behind that gate were told «بلا بوابة» and refused."""
+        def gate(start=8.0, end=12.0, edge="N", depth=24, **more):
+            rect = {"N": [start, 0, end - start, .2], "S": [start, depth - .2, end - start, .2]}[edge]
+            return dict({"kind": "gate", "id": "g", "name": "البوابة", "edge": edge, "span": [start, end], "rect": rect}, **more)
+
+        def plan(kind, *gates, z=.2, wall=True, key="features", **yard):
+            if kind == "villa":
+                model = RP.house()
+                for floor in model["floors"].values():
+                    for room in floor["rooms"]:
+                        room["rect"][0] += 4
+                        room["rect"][1] += 6
+                yard = dict({"name": "الحوش الأمامي"}, **yard)
+                model["floors"]["ground"]["rooms"].append(RP.room("yard", "courtyard", [4, z, 12, 6 - z], **yard))
+                model["site"] = {"w": 24, "d": 24}
+            else:
+                hall = RP.room("hall", {"retail": "shop"}.get(kind, "storage"), [4, 6, 18, 14], RP.door("N", 3), RP.door("N", 14),
+                               name="الصالة", windows=[RP.window("W", 4)])
+                own = RP.room("yard", "courtyard", [4, z, 18, 6 - z], name="الحوش الأمامي", **yard)
+                model = RP.building([(0, "ground", [hall, own])], kind=kind, site=(30, 24))
+            if wall is not None:
+                model["site"]["boundary_wall"] = wall
+            if wall:
+                model["site"]["boundary_wall_h"] = 2.4
+            if gates:
+                model["site"][key] = [dict(g) for g in gates]
+            return model
+
+        def shut(model):
+            before = copy.deepcopy(model)
+            told = [i for i in RP.review(model)["issues"] if i["code"] in ("WAREHOUSE_NO_PERSONNEL_EXIT", "NO_EXTERIOR_DOOR", "EXIT_COUNT")]
+            self.assertEqual(model, before, "the review changes no plan")
+            return [i["code"] for i in told]
+        for kind in ("warehouse", "factory", "retail", "villa"):
+            for case, model in (
+                    ("in the wall", plan(kind, gate())), ("no wall all round", plan(kind, gate(), wall=False)),
+                    ("a wall not stated", plan(kind, gate(), wall=None)), ("in site.gates", plan(kind, gate(), key="gates")),
+                    ("a yard at the edge", plan(kind, gate(), z=0, wall=False)),
+                    ("a hand's breadth behind the wall", plan(kind, gate(), z=.5)),
+                    ("for people", plan(kind, gate(8, 9.2))), ("half before the yard", plan(kind, gate(2, 5.2)))):
+                with self.subTest(kind=kind, case=case):
+                    self.assertEqual(shut(model), [])
+            for case, model in (
+                    ("no gate", plan(kind)), ("on another side", plan(kind, gate(edge="S"))),
+                    ("beside the yard", plan(kind, gate(23, 23.9))), ("a slit", plan(kind, gate(8, 8.4))),
+                    ("a wall of its own behind an alley", plan(kind, gate(), z=1.5)),
+                    ("two places", plan(kind, gate(span=[14, 16])))):
+                with self.subTest(kind=kind, case=case):
+                    self.assertEqual(len(shut(model)), 1)
+        # A warehouse draws no wall round a yard that states none, so nobody is shut in it.
+        for kind, told in (("warehouse", 0), ("villa", 1)):
+            model = plan(kind, wall=False)
+            next(r for r in model["floors"]["ground"]["rooms"] if r["id"] == "yard").pop("walls", None)
+            self.assertEqual(len(shut(model)), told, kind)
+        # The gate is the ground's: a terrace over it has none.
+        model = plan("villa", gate())
+        upper = model["floors"]["upper"]["rooms"]
+        self.assertIs(A.yards_drawn(model, "upper", upper), upper)
+
     def test_a_closed_yard_with_no_outside_wall_asks_for_a_door_not_a_gate(self):
         def side(rid, rect, *doors):
             return RP.room(rid, "storage", rect, *doors, name="مخزن " + rid)

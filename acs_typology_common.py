@@ -696,14 +696,14 @@ def egress_findings(building, loads, limits, options=None):
     sev = 'advisory' if sprinklered is None else 'error'
     use_spr = sprinklered is not False
     out = []
-    from acs_residential_access import street_storey
+    from acs_residential_access import street_storey, yards_drawn
     street_at = street_storey(building)
     # Storeys are counted from the street's, whatever the plan numbers it.
     street = street_at or 0
     ground = ground_template(building) if street_at is not None else None
     ground_roles = limits.get('ground_exit_roles', ENTRANCE_ROLES)
     for template, indices in template_indices(building).items():
-        rooms = rooms_of(building, template)
+        rooms = yards_drawn(building, template, rooms_of(building, template))
         if not rooms:
             continue
         load = occupant_load(rooms, loads)

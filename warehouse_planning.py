@@ -171,6 +171,13 @@ def _rooms(model, template):
     return [r for r in rooms if _rect(r)] if isinstance(rooms, list) else []
 
 
+def _drawn(model, template):
+    """The storey's rooms, its yards with the walls and the gates the sheets draw
+    (acs_residential_access.yards_drawn), for every reading of who comes in and goes out."""
+    from acs_residential_access import yards_drawn
+    return yards_drawn(model, template, _rooms(model, template))
+
+
 def exterior_runs(room, others, edge):
     """Stretches of one edge with room for a person outside it (acs_residential_access.exterior_runs:
     a slit between two rooms is no frontage).
@@ -2259,7 +2266,7 @@ def check(model, requirements=None, brief=None, topics=None):
                            'ارتفاع الجدار %s م أقل من %s م؛ يتسع لنحو ثلاثة مستويات بالتات على الأكثر. أكّد الارتفاع الصافي المطلوب.'
                            % (_fmt(wall_h), _fmt(CLEAR_HEIGHT_MIN)), 'height'))
     # Readiness FB-10: the walk to an exit is blocking_findings' (_egress_findings) now.
-    travel, far = egress_measure(rooms)
+    travel, far = egress_measure(_drawn(model, template))
     if topics is not None:
         topics.add('warehouse_docks')
         if travel is not None or far is not None:
@@ -2664,7 +2671,7 @@ def dock_doors(model):
 def vehicle_doors(model):
     """Ground-floor doors a truck drives into the building by (outside_vehicle_doors)."""
     template = ground_template(model)
-    return len(outside_vehicle_doors(_rooms(model, template))) if template else 0
+    return len(outside_vehicle_doors(_drawn(model, template))) if template else 0
 
 
 def docks_not_fitting(model):
@@ -2810,7 +2817,7 @@ def _egress_findings(model):
         return item
 
     template = ground_template(model)
-    every = _rooms(model, template)
+    every = _drawn(model, template)
     rooms = [r for r in every if not _open_air_room(r)]
     if not rooms:
         return []

@@ -568,6 +568,21 @@ def site_gates(site) -> list:
     return survey(site)[1]
 
 
+def gate_spans(site) -> list:
+    """[(edge, from, to, name)] of the gates whose place on the plot line is stated, in metres along
+    the edge, measured as access_layout measures them for the review: from a rect or a span, or from a
+    centre (GATE_WIDTH_DEFAULT_M wide where no width is given, on a site with no stated wall)."""
+    size, out = plot_size(site), []
+    for record, source in _items(site, review=True) if size else []:
+        edge, at, width = _gate_measure(source, size) if record["kind"] == "gate" else (None, None, None)
+        if edge is None or at is None or width is None and _measured_site(site):
+            continue
+        half, limit = (GATE_WIDTH_DEFAULT_M if width is None else width) / 2, size[0] if edge in ("N", "S") else size[1]
+        if at - half >= -1e-6 and at + half <= limit + 1e-6:
+            out.append((edge, max(at - half, 0.0), min(at + half, limit), record["name"]))
+    return out
+
+
 # ── car parking (launch QA 2026-12-02, V-1) ───────────────────────────────────
 # The villa «إطلاق-فيلا» drew «موقف مظلل لسيارتين» as a site feature (kind paving,
 # a canopy and two stalls [x, z, w, d] of 3.0 x 5.4): the review said no parking
