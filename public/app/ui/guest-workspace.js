@@ -658,8 +658,10 @@ async function openGuestWorkspace() {
       // A clinic or a hospital is closed during the trial on every path (FB-01): the visitor
       // is told so in his own words, and not invited to sign up for a design he cannot get.
       // A change to the drawing on screen, and words that name no building, are answered as what
-      // they are: never with an invitation to sign up (audit 2026-12-25).
-      if (result?.change || result?.code === 'LOCAL_BUILDING_NOT_NAMED') { refusal(() => feedbackMessage(result.message)); return; }
+      // they are: never with an invitation to sign up (audit 2026-12-25), unless the answer itself sends
+      // him to the designer (a change to the example villa, or to a file he opened).
+      if (result?.change || result?.code === 'LOCAL_BUILDING_NOT_NAMED') {
+        refusal(() => { if (result.designer) { designerInvite(brief); feedback.textContent = result.message; } else feedbackMessage(result.message); }); return; }
       const closed = closedRequest(brief);
       if (closed) { refusal(() => feedbackMessage(closedMessage(brief, closed))); return; }
       if (result?.unsupported || OTHER_BUILDING.test(brief)) { refusal(() => designerInvite(brief)); return; }

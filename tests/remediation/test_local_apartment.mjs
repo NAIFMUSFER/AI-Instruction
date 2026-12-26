@@ -8,6 +8,7 @@ import { decide, reviewBrief } from '../../public/app/core/brief-decisions.mjs';
 import { stairConnections, validateStairReport } from '../../public/app/core/stairs.mjs';
 import { withDefaultRoof, carryAutoRoof } from '../../public/app/core/roof.mjs';
 import { withContextDetails } from '../../public/app/core/context-details.mjs';
+import { villaSample } from '../../public/app/core/villa-sample.mjs';
 import { auOpeningIdentityIssues } from '../../public/app/generated/authoring.js';
 import { pqPlateRect } from '../../public/app/generated/pbr.js';
 import { compileArchitecture } from '../../public/app/core/disciplines.js';
@@ -1036,6 +1037,23 @@ assert.equal(JSON.stringify(sample),original,'other local creations leave existi
   for(const text of ['مرحبا','السلام عليكم','كم تكلفة البناء؟','ممكن مساعدة؟']) { assert.equal(isApartmentChange(text,drawn),true,text); assert.throws(()=>apartmentFromRevision(text,drawn),/يمكنك تعديل الفناء أو تحديد جهة المدخل/,text); }
   const store={meta:{acs_warehouse:{}}};
   assert.equal(isApartmentChange('عدّل الأرصفة',store),true); assert.throws(()=>apartmentFromRevision('عدّل الأرصفة',store),/على الشاشة مستودع.*اكتب وصفه كاملًا من جديد/);
+  // The example villa, or a file he opened, is not an apartment building: «كبّر المسبح» was answered «هذا تعديل على
+  // عمارة سكنية … ارسم عمارتك أولاً», and doing so led to a second refusal (checker, 26 December).
+  const refused=(text,shown)=>{ try{ apartmentFromRevision(text,shown); }catch(error){ return error; } assert.fail(text); };
+  const file={levels:[{index:0,name:'الأرضي'}],floors:{ground:{rooms:[]}},site:{w:12,d:12},meta:{project:'بيت الملف'}};
+  for(const [shown,named] of [[villaSample(),/^على الشاشة الفيلا التجريبية\. /],[file,/^على الشاشة مخطط فتحته من ملف\. /],[null,/^لا يوجد مبنى على الشاشة\. /]]) {
+    for(const text of ['كبّر المسبح','أضف غرفة نوم','خلّ المدخل من الجنوب','كبّر المجلس','خلها 6 أبواب تحميل']) {
+      assert.equal(isApartmentChange(text,shown),true,text); const error=refused(text,shown);
+      assert.match(error.message,named,text); assert.doesNotMatch(error.message,/هذا تعديل على عمارة سكنية|ارسم عمارتك أولاً/,text);
+      assert.match(error.message,/يعمل فقط على عمارة رسمها هذا الجهاز\. اكتب وصف عمارة أو مستودع كاملًا .*أو سجّل مجانًا ليقرأ المصمم بالذكاء الاصطناعي كلامك كما كتبته/,text);
+      assert.deepEqual([error.code,error.designer],['LOCAL_APARTMENT_UNSUPPORTED',true],'and the page gives the way in with it');
+    }
+    // Words that are about an apartment building are still answered as such.
+    for(const text of ['غيّر المدخل للجنوب في العمارة','كبّر الشقق']) { const error=refused(text,shown);
+      assert.match(error.message,/^هذا تعديل على عمارة سكنية، ولا توجد على الشاشة عمارة رسمها هذا الجهاز\./,text); assert.equal(error.designer,undefined,text); }
+    // A type closed during the trial is said to be closed, with no way in to a design he cannot get (FB-01).
+    { const error=refused('وسّع غرف المستشفى',shown); assert.doesNotMatch(error.message,/سجّل مجانًا/); assert.match(error.message,/مستشفى/); assert.equal(error.designer,undefined); }
+  }
   // A new description is still one, with a drawing on the screen or without.
   const shops=['سوبر ماركت 15 × 20','سوبرماركت 20 × 30 مع مستودع خلفي','السلام عليكم، ابي سوبر ماركت 15 في 20','كوفي 8 × 12','كوفي شوب','صالون حلاقة 6 × 10','بقالة 6 × 8 م','تموينات','مشغل نسائي','جيم','بوفية','مطبعة','محمصة','بنشر','مدينة ملاهي','جراج','معارض تجارية على شارع','حديقة حيوان','حوش غنم',
     'مبنى إداري','محطة وقود مدخلها من الغرب','مستودع 20 في 30','فيلا دورين','عمارة سكنية 22 × 26 م من ثلاثة أدوار','تاون هاوس'];

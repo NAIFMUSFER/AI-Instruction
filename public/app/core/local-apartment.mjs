@@ -12,6 +12,8 @@ import { NEGATION, NOT_NEEDED, flatRooms, flatsEachFloor, roomSizes, statedShape
 import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 import { roomMinimums } from '../generated/requirement-metrics.mjs';
 import { asksBeyond, changeParts, changeWords, normalize, otherEntrance } from './written-change.mjs';
+import { closedMessage, closedRequest, namedType } from './building-type.mjs';
+import { sampleKind } from './villa-sample.mjs';
 export { apartmentDoorPairs };
 // The setbacks a brief states: read in plot-rules.mjs, which the member page's plot rules share.
 export { statedSetbacks };
@@ -1802,9 +1804,16 @@ const ONLY_SIDE=new RegExp('^(?:(?:خلي?|اجعلي?|حطي?|ابي|ابغ[ي�
 const courtOnly=t=>/^(?:\S+\s+){0,3}?(?:كبر|صغر|وسع|عدل|غير|بدل|زد|قلل|زود|تعديل|تغيير|تكبير|تصغير|توسيع|توسعه)(?:ي|وا)?\s+(?:(?:مساحه|مقاس|حجم|ابعاد)\s+)?(?:ال)?(?:فناء|حوش|باحه)(?:\s+(?:ال)?داخلي)?[\s.!؟?،]*$/.test(t.trim());
 export function apartmentFromRevision(text,currentModel) {
   const prior=currentModel?.meta?.acs_apartment;
-  if(prior?.schema!=='acs.local-apartment/1') unsupported(currentModel?.meta?.acs_warehouse?
-    'على الشاشة مستودع، والتعديل المكتوب على جهازك يغيّر الفناء الداخلي أو جهة المدخل في العمارة السكنية فقط. لتغيير المستودع اكتب وصفه كاملًا من جديد، مثل «مستودع 40 × 60 م».':
-    'هذا تعديل على عمارة سكنية، ولا توجد على الشاشة عمارة رسمها هذا الجهاز. ارسم عمارتك أولاً، ثم اكتب التعديل.');
+  if(prior?.schema!=='acs.local-apartment/1') {
+    if(currentModel?.meta?.acs_warehouse) unsupported('على الشاشة مستودع، والتعديل المكتوب على جهازك يغيّر الفناء الداخلي أو جهة المدخل في العمارة السكنية فقط. لتغيير المستودع اكتب وصفه كاملًا من جديد، مثل «مستودع 40 × 60 م».');
+    if(namedType(text)==='apartment') unsupported('هذا تعديل على عمارة سكنية، ولا توجد على الشاشة عمارة رسمها هذا الجهاز. ارسم عمارتك أولاً، ثم اكتب التعديل.');
+    // A clinic or a hospital is closed during the trial on every path (FB-01): said, never sold.
+    const closed=closedRequest(text);
+    if(closed) unsupported(closedMessage(text,closed));
+    // «كبّر المسبح» with the example villa on screen, or with a file he opened, is not about an apartment building.
+    unsupported((!currentModel?'لا يوجد مبنى على الشاشة':sampleKind(currentModel)==='villa'?'على الشاشة الفيلا التجريبية':'على الشاشة مخطط فتحته من ملف')+
+      '. التعديل المكتوب هنا يعمل فقط على عمارة رسمها هذا الجهاز. اكتب وصف عمارة أو مستودع كاملًا لنرسمه، أو سجّل مجانًا ليقرأ المصمم بالذكاء الاصطناعي كلامك كما كتبته.',true);
+  }
   const shapes=statedShapes(text);
   if(shapes.length) unsupported(shapeRefusal(shapes)+' يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
   const features=statedFeatures(text);

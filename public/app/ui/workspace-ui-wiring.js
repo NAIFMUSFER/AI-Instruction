@@ -2393,7 +2393,7 @@ if(window.ACS.guest)window.ACS.reviseGuestApartment=text=>{
     result={ok:true,building,note:changeNote(text,before,building)};
   }catch(error){
     statusEl.textContent=localGenerationError(error);
-    result={ok:false,change:true,message:statusEl.textContent,code:localFailureCode(error)};
+    result={ok:false,change:true,message:statusEl.textContent,code:localFailureCode(error),designer:error.designer===true};
   }
   window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:result}));
   return result;

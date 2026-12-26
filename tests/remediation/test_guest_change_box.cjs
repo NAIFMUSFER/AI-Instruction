@@ -27,6 +27,20 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    assert.equal(await invited(page),0,at('a greeting is not a building to sign up for'));
    assert.doesNotMatch(await said(page),/وصفك كما كتبته/);
 
+   // A change to the villa example, and to a file he opened: what is on the screen is said, with the way on. It was
+   // answered as a change to an apartment building, «ارسم عمارتك أولاً» (checker, 26 December).
+   const FILE={levels:[{index:0,name:'الأرضي',elevation:0,floor:'ground',kind:'floor'}],floors:{ground:{rooms:[{name:'مجلس',rect:[0,0,6,5],doors:[],windows:[]},{name:'صالة',rect:[6,0,6,5],doors:[],windows:[]}]}},site:{w:12,d:5},floor_height:3.2,meta:{project:'بيت الملف'}};
+   for(const [shown,text,named] of [['villa','كبّر المسبح',/على الشاشة الفيلا التجريبية/],['file','كبّر المجلس',/على الشاشة مخطط فتحته من ملف/]]){
+    if(shown==='file'){await page.locator('#impFile').setInputFiles({name:'plan.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(FILE))});
+     await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.project==='بيت الملف');}
+    const kept=await model(page);
+    await write(page,text);
+    await page.locator('#guestDesignerInvite').waitFor({state:'visible'});
+    assert.match(await said(page),named,at(text)); assert.doesNotMatch(await said(page),/ارسم عمارتك أولاً/,at(text));
+    assert.equal(await model(page),kept,at('the drawing stays'));
+    if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/'+shown+'-'+size.name+'.png'});
+   }
+
    await L.showResidential(page);
    const before=await page.evaluate(()=>window.ACS.exportModel().meta.acs_apartment.street_edge);
    await write(page,'خلّ المدخل من الجنوب');

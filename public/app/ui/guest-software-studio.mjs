@@ -230,7 +230,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     } catch(error){
       card.hide();
       field.textContent=error.message;field.hidden=false;field.scrollIntoView({block:'nearest'});
-      const designer=!editing&&!closed&&(error.designer===true||/المصمم بالذكاء الاصطناعي/.test(error.message));
+      const designer=!dialog&&!closed&&(error.designer===true||!editing&&/المصمم بالذكاء الاصطناعي/.test(error.message));
       if(designer) designerWay.hidden=false;
       // An empty field is a prompt, not a failure.
       if(text.trim()&&error.question!==true)journey('failed',{surface:'visitor',code:designer?'LOCAL_PROGRAM_UNSUPPORTED':'LOCAL_GENERATION_FAILED'});
