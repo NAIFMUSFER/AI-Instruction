@@ -86,7 +86,7 @@ function instrumentGuestSource(file,body){
  const relative=path.relative(PUB,file).split(path.sep).join('/');
  const probes={
   'app/ui/workspace-ui-wiring.js':[
-   ['function setModel(data){',"function setModel(data){window.__ACS_GUEST_DIAG__?.mark('model:start');"],
+   ['function setModel(data,{edited=false}={}){',"function setModel(data,{edited=false}={}){window.__ACS_GUEST_DIAG__?.mark('model:start');"],
    ['_next=compile(incoming);',"window.__ACS_GUEST_DIAG__?.mark('compile:start');_next=compile(incoming);window.__ACS_GUEST_DIAG__?.mark('compile:end');"],
    ['model=_next; scene.add(model);',"model=_next; scene.add(model);window.__ACS_GUEST_DIAG__?.mark('model:committed');"],
    ["  if(window.__ACS_PQ__&&window.__ACS_PQ__.composer&&!renderer.xr.isPresenting){window.__ACS_PQ__.composer.render();}else{renderer.render(scene,camera);}","  window.__ACS_GUEST_DIAG__?.mark('render:start');\n  if(window.__ACS_PQ__&&window.__ACS_PQ__.composer&&!renderer.xr.isPresenting){window.__ACS_PQ__.composer.render();}else{renderer.render(scene,camera);}\n  window.__ACS_GUEST_DIAG__?.mark('render:end');"]

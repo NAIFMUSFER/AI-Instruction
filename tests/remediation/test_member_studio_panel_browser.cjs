@@ -404,12 +404,13 @@ async function designerCase(page,press,ctx){
  let view=await panelView(page);
  assert.equal(view.tab.selected,'true');
  assert.equal(view.shown,'في الاستوديو: مجسّم المصمم لمسودة النسخة '+version+'، قبل الاعتماد. الأقسام أدناه لهذه النسخة.');
- // Files: a draft offers none, and says so.
+ // Files: a draft has no approved ones, and says so; what the designer delivered stands under that (25 Dec audit, page_ui4#0).
  await section(page,press,ctx,'files');
- assert.equal(await text(page,'#mpDraftFiles'),'النسخة '+version+' مسودة: لا ملفات معتمدة لها قبل اعتمادها.');
+ assert.equal(await text(page,'#mpDraftFiles'),'النسخة '+version+' مسودة: لا ملفات معتمدة لها قبل اعتمادها. ما سلّمه المصمم متاح أدناه.');
+ assert.equal(await shown(page,'#mpSec-files #cwDesignFiles'),true,'the designer\'s own files are here');
  assert.equal(await shown(page,'#acsPanelMember .cw-downloads'),false);
  assert.equal(await shown(page,'#mpModelFile'),false);
- assert.equal((await panelView(page)).badges.files,'بعد الاعتماد');
+ assert.equal((await panelView(page)).badges.files,'ملفات التصميم','the folded section says there is something in it');
  await assertLayout(page,'designer files');
  ctx.shots.push(await shot(page,'designer-files-'+width));
  // Approval blocked: the review holds it (faked here: a note that blocks it), and the panel says why.

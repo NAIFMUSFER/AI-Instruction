@@ -2302,7 +2302,7 @@ class WorkspaceMiddleware:
                 if not DESIGNER.enabled(actor_id):
                     raise PlanError("DESIGNER_NOT_ENABLED", DESIGNER.message("DESIGNER_NOT_ENABLED"))
                 _, read = await _read_words(store, project_id, actor_id, command)
-                result = {"ok": True, "rows": read["rows"], **({"doubts": read["doubts"]} if read["doubts"] else {})}
+                result = {"ok": True, "rows": read["rows"], **{k: read[k] for k in ("clashes", "doubts") if read[k]}}
             elif action in {"designer_files", "designer_file", "designer_booklet"}:
                 SERVICE.checked_command(command, {"job_id", "file_id"} if action == "designer_file" else {"job_id"})
                 await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)

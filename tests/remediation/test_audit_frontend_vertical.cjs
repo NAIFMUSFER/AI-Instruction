@@ -12,7 +12,7 @@ let labels={};
 const alignment='محاذاة النوى بين الأدوار';
 const traversal='المشي/الانتقال الفعلي بين الأدوار';
 class Element {
-  constructor(){this.children=[];this.value='';this.dataset={};this.hidden=false;this._text='';this.classList={contains:()=>false,toggle(){},add(){}};}
+  constructor(){this.children=[];this.value='';this.dataset={};this.hidden=false;this._text='';this.classList={contains:()=>false,toggle(){},add(){},remove(){}};}
   set textContent(value){this._text=String(value);this.children=[];}
   get textContent(){return this._text+this.children.map(c=>c.textContent).join('');}
   append(...items){this.children.push(...items);}
@@ -38,7 +38,9 @@ const surfaces=[
 function renderer(surface,source=fs.readFileSync(path.join(ROOT,surface.file),'utf8')){
   const elements=new Map();
   const document={body:new Element(),getElementById:id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);},createElement:()=>new Element(),addEventListener(){},querySelectorAll:()=>[]};
-  const context={document,window:{addEventListener(){}},console,parseReviewFile:async raw=>JSON.parse(raw),...labels};
+  const context={document,window:{addEventListener(){}},console,parseReviewFile:async raw=>JSON.parse(raw),
+    // The ready examples and the open report (ready-examples.mjs, design-report.mjs) are not part of the checks card.
+    createReadyExamples:()=>({sync(){}}),closeReport(){},...labels};
   vm.createContext(context);
   vm.runInContext(source.replace(/^import .*;\s*$/gm,'').replace(/^export /gm,'')+'\n'+surface.suffix,context,{filename:surface.file});
   return async review=>{

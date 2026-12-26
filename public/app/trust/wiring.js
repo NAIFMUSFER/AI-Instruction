@@ -8,7 +8,7 @@ import { __ACS_SHARED } from '../shared-state.js';
 import { ACS_AUTHORING_SPEC } from '../generated/authoring.js';
 import { statusEl } from '../render/scene.js';
 import { ACS_TRUST } from './core.js';
-import { acsGenerateFromServer, lastBuilding, notes, setModel } from '../ui/workspace-ui-wiring.js';
+import { acsGenerateFromServer, engineerNotes, lastBuilding, setModel } from '../ui/workspace-ui-wiring.js';
 import { journey } from '../core/journey.mjs';
 
 /* ===== ACS PRODUCTION TRUST WIRING (hand-written · DOM · IndexedDB · network) =====
@@ -274,7 +274,7 @@ function pProject(){
     current_revision:(window.ACS_CURRENT_REVISION||null),
     model:(typeof lastBuilding!=='undefined')?lastBuilding:null,
     request_text:(typeof __ACS_SHARED.LAST_REQUEST_TEXT!=='undefined')?__ACS_SHARED.LAST_REQUEST_TEXT:'',
-    notes:(typeof notes!=='undefined')?notes:[],
+    notes:engineerNotes.list(),
     generation_in_flight:!!ACS_GEN_IN_FLIGHT};
 }
 
@@ -814,7 +814,7 @@ function wireAll(){
         showErrorState({class:'STALE_REVISION', operation:'COMMIT'});
         return; }
       lockedRun('EDIT','bNotesApply',
-        {notes:(typeof notes!=='undefined')?notes:[], base:cur},
+        {notes:engineerNotes.list(), base:cur},
         ()=>base.call(na), {requires_ownership:true, base_revision:cur});
     };
   }

@@ -30,6 +30,12 @@ export const EDIT_DOUBT='أعدّل وصفي';
 // Said with a doubt that the land does not hold what he asked: starting is his yes to smaller sizes.
 export const DOUBT_SIZES='إن بدأت الآن ولم تتسع الأرض لمقاس ذكرته، ننفّذ أقرب مقاس ممكن ونكتب لك كل مقاس تغيّر وسببه.';
 const SIZES=/لن نصغّر غرفة|لن نقلّص المبنى|لا تترك مساحة بناء/;
+// The quick generator reads the boxes themselves (its land block and its rows), so a box that says
+// otherwise than the description is asked about, never a stop (second check, 26 Dec 2026).
+const QUICK_NEXT='صحّح الوصف أو الخانة إن أردت، أو ابدأ الآن: يأخذ التوليد السريع بما في الخانات.';
+const QUICK_START='ابدأ بما في الخانات';
+// more: what else his boxes did (typedNote).
+export const quickDoubts=(said,more='')=>said.length||more?{said,doubts:[...new Set(said.map(doubtText))],next:QUICK_NEXT,start:QUICK_START,more}:null;
 // Written for a refusal, a doubt also says that nothing started, what to correct first and that
 // ACS will not shrink a room. Here the choice stands under it (DOUBT_NEXT, DOUBT_SIZES), so those
 // sentences are left out; one that is nothing else stays whole.
@@ -43,8 +49,9 @@ const doubtText=text=>{
 // (``as_written``), so his yes covers what he read and no more. Advisory rows (a shape drawn straight, an element not drawn
 // yet) never hold the design back: they are listed apart, in notDone (B6). ``doubts``: the page's own
 // (brief-decisions doubts, buildStatedProgram); the server's are added. Without the list (the quick
-// run) a doubt of the server's is thrown, as before.
-export async function designHeld(api,brief,requirements,source,doubts=null){
+// run) a doubt of the server's is thrown, as before. ``note``: what is said with the list whether
+// the server answers or not (typedNote).
+export async function designHeld(api,brief,requirements,source,doubts=null,note=''){
   let items=null,notDone=null;
   const said=[],say=text=>{if(typeof text==='string'&&text.trim()&&!said.includes(text))said.push(text);};
   (doubts||[]).forEach(say);
@@ -66,12 +73,38 @@ export async function designHeld(api,brief,requirements,source,doubts=null){
   }
   if(!items)items=statedText(requirements).split('، ').filter(Boolean);
   const plan=source.source_id||source.quick;
-  return {...(items.length?{lead:HELD_LEAD,items,more:HELD_REST+(plan?NOT_READ:READ_AGAIN)}:{lead:'',items:[],more:said.length?'':HELD_NONE+(plan?'.':READ_AGAIN)}),notDone,said,doubts:[...new Set(said.map(doubtText))]};
+  return {...(items.length?{lead:HELD_LEAD,items,more:[HELD_REST+(plan?NOT_READ:READ_AGAIN),note].filter(Boolean).join(' ')}:{lead:'',items:[],more:[said.length?'':HELD_NONE+(plan?'.':READ_AGAIN),note].filter(Boolean).join(' ')}),notDone,said,doubts:[...new Set(said.map(doubtText))]};
+}
+
+// The land's boxes of step 1 that say otherwise than his description, [{box, label, said, typed}]:
+// compared by the server alone (acs_plot_rules.field_conflicts), free and with no job. Nothing to
+// ask without a description; without the server's answer the start itself still refuses.
+export async function landClashes(api,brief,{plot=null,front=''}={}){
+  if(!plot||!String(brief??'').trim())return [];
+  let read=null;
+  try{read=await api({action:'design_rows',brief,as_written:true,plot,...(front?{front}:{})});}catch(e){return [];}
+  return (Array.isArray(read?.clashes)?read.clashes:[]).filter(c=>[c?.box,c?.label,c?.said,c?.typed].every(v=>typeof v==='string'&&v));
+}
+
+// What step 1's boxes added to the description, and which gave way to it (core/typed-lines.mjs):
+// said before the start, so no box is sent or left out in silence. '' for neither. unused: what boxes of
+// another kind of building held; unread: a value off the page that no box takes. reading: the quick
+// reading of his own plan, which none of these boxes goes with.
+export function typedNote({lines=[],left=[],unused=[],unread=[]}={},reading=false){
+  if(reading){const off=[...lines,...unused];return off.length?'لا تدخل خانات الأرض والغرف مع مخططك المرفوع، فلم نأخذ منها: '+off.join(' '):'';}
+  const parts=[];
+  if(lines.length)parts.push('أضفنا إلى وصفك ما كتبته في خانات الخطوة 1: '+lines.join(' '));
+  if(left.length)parts.push((lines.length?'وأخذنا':'أخذنا')+' بوصفك لا بالخانة في '+left.join('، ')+'.');
+  if(unused.length)parts.push('ولم نُدخل خانات لا تخص نوع مبناك: '+unused.join(' ')+' اكتبها في وصفك إن أردتها.');
+  if(unread.length)parts.push('ولم نأخذ قيمة لا تصح في خانتها: '+unread.join('، ')+'.');
+  return parts.join(' ').replace(/^و(?=لم )/,'');
 }
 
 // The brief a design is sent with. A typed value that contradicts the description leaves no row
-// (buildStatedProgram), but its line still goes with the brief: the designer reads both.
-export const sentBrief=(stated,words,brief)=>stated.requirements.length||stated.brief!==words.trim()?stated.brief:brief;
+// (buildStatedProgram), but its line still goes with the brief: the designer reads both. The other
+// boxes' sentences (typedLines) come last: the rows' evidence is measured in the brief before them.
+// Beside an uploaded plan with no description, PLAN_BRIEF (``words``) heads them.
+export const sentBrief=(stated,words,brief,lines=[])=>[stated.requirements.length||stated.brief!==words.trim()?stated.brief:brief||(lines.length?words:''),...lines].filter(Boolean).join('\n');
 
 // The doubts at the top of the confirmation (box: a lead, a list, what each button does), or
 // nothing. The start and the way back to the description are named for what they do.
@@ -85,7 +118,7 @@ export function fillDoubts(box,held,go,edit){
   line('p',DOUBT_LEAD,box);
   const list=line('ul','',box);
   for(const doubt of doubts)line('li',doubt,list);
-  line('p',DOUBT_NEXT,box);
+  line('p',held.next||DOUBT_NEXT,box);
   if(held.said.some(text=>SIZES.test(text)))line('p',DOUBT_SIZES,box);
-  go.textContent=START_AS_WRITTEN;
+  go.textContent=held.start||START_AS_WRITTEN;
 }

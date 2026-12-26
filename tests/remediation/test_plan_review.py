@@ -114,6 +114,11 @@ class PlanReviewTests(unittest.TestCase):
         self.assertEqual(next_rev.number, 2)
         self.assertEqual(next_rev.parent_id, self.rev.id)
         self.assertEqual([r['version'] for r in self.ws.history()], [1, 2])
+        # a version that kept the plan names the version it is the plan of
+        moved = model()
+        moved['floors']['g']['rooms'][0]['rect'][2] = 4.5
+        self.propose(moved)
+        self.assertEqual([r['plan_version'] for r in self.ws.history()], [1, 1, 3])
 
     def test_duplicate_approval_is_idempotent(self):
         self.assertEqual(self.approve(), self.approve())

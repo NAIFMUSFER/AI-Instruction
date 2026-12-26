@@ -603,6 +603,16 @@ def closed_types_refused(brief, chosen=None):
         raise PlanError("TYPE_CHOICE_NEEDED", question + " اختر نوع المبنى فوق الوصف ثم أعد الطلب.")
 
 
+def land_clashes(command):
+    """The land's boxes of step 1 (``plot``, ``front``: a quick generation's own block and the
+    entrance street he chose) that say otherwise than the description: acs_plot_rules.field_conflicts,
+    read before a start by both ways in. No job and no provider request."""
+    if command.get("plot") is None:
+        return []
+    import acs_plot_rules as PR
+    return PR.field_conflicts(command.get("brief"), PR.validate_input(command["plot"]), command.get("front"))
+
+
 def held_rows(command, doubts=None):
     """What the review will hold a design of this brief to, for the owner's
     confirmation before he starts it: [{"label", "shown"}], the rows admit()
@@ -616,7 +626,7 @@ def held_rows(command, doubts=None):
     the owner chooses (written_doubts)."""
     import acs_brief_check as BC
     from acs_workspace_service import checked_command, DESIGNED_METRICS
-    out = checked_command(command, {"brief", "requirements", "source_id", "quick", "as_written"})
+    out = checked_command(command, {"brief", "requirements", "source_id", "quick", "as_written", "plot", "front"})
     if written_doubts(out, listing=True) is None:
         doubts = None
     elif doubts is None:

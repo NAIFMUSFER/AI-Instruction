@@ -265,6 +265,34 @@ chk('the graph is not empty — this suite would otherwise be vacuous',
 chk('every import target resolves to a real module under public/app',
     edges.every(e => !!mods[e[1]]),
     JSON.stringify(edges.filter(e => !mods[e[1]])));
+// A name taken from a module that no longer gives it stops the whole route in the browser, with
+// nothing said on the page (25 December: the 3D studio stayed shut on a moved name).
+{
+  const given={};
+  const bound=n=>!n?[]:n.type==='Identifier'?[n.name]:n.type==='ObjectPattern'?n.properties.flatMap(p=>bound(p.value||p.argument))
+    :n.type==='ArrayPattern'?n.elements.flatMap(bound):n.type==='AssignmentPattern'?bound(n.left):[];
+  for(const [f,ast] of Object.entries(astOf)){
+    const names=given[f]=new Set();
+    for(const st of ast.program.body){
+      if(st.type==='ExportDefaultDeclaration')names.add('default');
+      if(st.type==='ExportAllDeclaration')names.add('*');
+      if(st.type!=='ExportNamedDeclaration')continue;
+      st.specifiers.forEach(x=>names.add(x.exported.name||x.exported.value));
+      const d=st.declaration;if(d)(d.declarations?d.declarations.flatMap(x=>bound(x.id)):[d.id.name]).forEach(x=>names.add(x));
+    }
+  }
+  const missing=[];let taken=0;
+  for(const [f,ast] of Object.entries(astOf))for(const st of ast.program.body){
+    if(!st.source||st.source.value[0]!=='.'||!/^(Import|ExportNamed)Declaration$/.test(st.type))continue;
+    const from=path.posix.normalize(path.posix.join(path.posix.dirname(f),st.source.value));
+    for(const x of st.specifiers){
+      const name=x.type==='ImportDefaultSpecifier'?'default':x.type==='ImportSpecifier'?(x.imported.name||x.imported.value):x.type==='ExportSpecifier'?x.local.name:null;
+      if(!name)continue;taken++;
+      if(!given[from]?.has(name)&&!given[from]?.has('*'))missing.push(f+' takes '+name+' from '+from);
+    }
+  }
+  chk('every name a module takes is given by the module it takes it from',taken>300&&!missing.length,JSON.stringify(missing));
+}
 chk('the only bare specifiers are the three renderer entries declared in the '
     + 'import map',
     Array.from(external).every(s => s === EXTERNAL_PREFIX

@@ -233,6 +233,7 @@
       if(!res.ok){
         var detail=data&&data.error;
         var failed=error(detail&&detail.message||"تعذّر إكمال العملية. حاول مجددًا.",detail&&detail.code||"AUTH_FAILED",res.status);
+        if(!(detail&&detail.message))failed.unsaid=true;   // our own words: whoever asked can say what did not happen
         // The reference the server logged this refusal under (audit BE-03): the page
         // shows it, so a member can quote it and the operator can find the line.
         var rid=detail&&detail.request_id;
@@ -280,6 +281,9 @@
     if(window.ACS){delete window.ACS.authSession;delete window.ACS.project;window.ACS.projectId=null;}
     var workspace=byId("designWorkspace");
     if(workspace)workspace.hidden=true;
+    // The workspace stops following and closes its windows (ui/connected-workspace.mjs): one left
+    // open and modal behind the sign-in took every press of it.
+    document.dispatchEvent(new CustomEvent("acs:session-over"));
     document.body.classList.remove("acs-connected","acs-entered");
     var login=byId("login");
     if(login){login.setAttribute("role","main");login.classList.remove("acs-hidden");}
@@ -330,7 +334,10 @@
   // tab's project (sessionStorage) comes first; the last one opened anywhere opens a new tab.
   function tabProject(){try{return sessionStorage.getItem(PROJECT_KEY);}catch(e){return null;}}
   function keepProject(project){var text=JSON.stringify(project);try{localStorage.setItem(PROJECT_KEY,text);}catch(e){}try{sessionStorage.setItem(PROJECT_KEY,text);}catch(e){}}
-  function forgetProject(){try{localStorage.removeItem(PROJECT_KEY);}catch(e){}try{sessionStorage.removeItem(PROJECT_KEY);}catch(e){}}
+  // What this tab keeps of a project goes with it: a design left running and an example to open
+  // (ui/ready-examples.mjs), a project just deleted. They name the project of whoever signed in.
+  function forgetTab(){[PROJECT_KEY,"acs_left_running","acs_open_example","acs_project_deleted"].forEach(function(key){try{sessionStorage.removeItem(key);}catch(e){}});}
+  function forgetProject(){try{localStorage.removeItem(PROJECT_KEY);}catch(e){}forgetTab();}
   async function bootstrapProject(session,name){
     var body={name:String(name||"").trim()};
     if(!name){try{var remembered=JSON.parse(tabProject()||localStorage.getItem(PROJECT_KEY)||"null");if(remembered&&remembered.id)body.project_id=remembered.id;}catch(e){}}
@@ -693,7 +700,7 @@
         emailSignin("تغيّرت جلسة الحساب في تبويب آخر. سجّل الدخول مجددًا أو اطلب رابط استعادة جديدًا.",true);
       }
       if(active&&(!next||next.user.id!==active.user.id)){
-        closePrivateProject();
+        closePrivateProject();forgetTab();
         location.reload();
       }
     });

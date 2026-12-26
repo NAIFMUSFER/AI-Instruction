@@ -61,6 +61,8 @@ function workspace(){
   const elements=new Map();
   const document={body:new Element(),getElementById:id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);},createElement:()=>new Element(),addEventListener(){},querySelectorAll:()=>[]};
   const context={document,window:{addEventListener(){}},console,parseReviewFile:async raw=>JSON.parse(raw),...labels,...program,...dimensions,...words,...designStatus,...typeScopeUI,...notDoneUI,...assumptionNotes,...failureWords,...repairRecord,
+    // The ready examples and the open report have their own suites; neither is part of the review.
+    createReadyExamples:()=>({sync(){}}),closeReport(){},
     // The repair card has its own suites (test_fb35_self_healing.py, the page's repair checks); here it shows nothing.
     fillRecord:()=>[],
     // The fixture is a review packet without an active studio edit. Fail if that changes.

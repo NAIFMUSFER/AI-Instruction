@@ -1007,8 +1007,10 @@ def _held_otherwise(row, requirements, command):
     if metric == "stated_plot_area_m2":      # both sides held are its width × depth (acs_brief_check.plot_conflict)
         return bool(same) or {"site_width_m", "site_depth_m"} <= {r.get("metric") for r in rows}
     if metric == "stated_setback_m":
-        sides = (plot or {}).get("setbacks_m")
-        return bool(sides) or any(r.get("side") == row.get("side") for r in same)
+        import acs_plot_rules
+        typed, brief = (plot or {}).get("setbacks_m") or {}, command.get("brief") or ""
+        edges = acs_plot_rules.setback_edges(row.get("side"), acs_plot_rules.entrance_street(brief, plot) if typed else None)
+        return bool(edges) and all(typed.get(e) is not None for e in edges) or any(r.get("side") == row.get("side") for r in same)
     if metric == "stated_parking_count":
         parking = (plot or {}).get("parking")
         return bool(same) or (isinstance(parking, dict) and parking.get("count") is not None)
@@ -1163,7 +1165,7 @@ def _quick_draws(out):
 
 
 def generation_command(command, *, kept=False):
-    out = checked_command(command, {"job_id", "brief", "requirements", "expected_head", "option", "confirmed", "max_provider_calls", "source_id", "source_mode", "source_read", "resume_job_id", "plot", "program", "reread", "building_type"})
+    out = checked_command(command, {"job_id", "brief", "requirements", "expected_head", "option", "confirmed", "max_provider_calls", "source_id", "source_mode", "source_read", "resume_job_id", "plot", "program", "reread", "building_type", "as_written"})
     if "reread" in out and (out["reread"] is not True or "source_id" not in out):
         raise PlanError("INVALID_PLAN_SOURCE", "«اقرأ الملف من جديد» يكون مع مخطط محفوظ.")
     if "source_id" in out:
@@ -1177,6 +1179,8 @@ def generation_command(command, *, kept=False):
         raise PlanError("INVALID_PLAN_SOURCE", "اختر ملف مخطط محفوظًا أولًا.")
     if out.get("confirmed") is not True:
         raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "راجع المتطلبات وأكدها قبل التوليد.")
+    from acs_designer_workspace import written_doubts
+    written_doubts(out)   # the doubts he read before the start, word for word
     brief, requirements = out.get("brief"), out.get("requirements")
     if not isinstance(brief, str) or not brief.strip():
         raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع أولًا.")
@@ -1219,6 +1223,11 @@ def generation_command(command, *, kept=False):
         # a job already started is resumed as it was checked then.
         import acs_brief_check as BC
         clash = BC.plot_conflict(brief, requirements)
+        if not clash and out.get("plot") is not None:
+            # A box of the land that says otherwise is asked about in the page's confirmation, as a
+            # full design's is; what he was not shown (``as_written``) is refused here.
+            import acs_plot_rules
+            clash = acs_plot_rules.fields_conflict(brief, acs_plot_rules.validate_input(out["plot"]), out.get("as_written") or ())
         if clash:
             raise PlanError("BRIEF_FIELDS_CONFLICT", clash)
         # FB-41: a confirmed storey count that leaves out the annex or roof room the brief
@@ -1313,15 +1322,15 @@ def read_words(command):
     """CPU worker (acs_cpu_pool «read_words»): one command that carries the customer's own words,
     read and checked. Its readers take a second or more of a long description, and the server has one
     event loop: audit 25-12, one description of 20,000 characters kept every other customer waiting
-    14 seconds. {"command"} is the checked command, or {"rows", "doubts"} for the free listing;
+    14 seconds. {"command"} is the checked command, or {"rows", "clashes", "doubts"} for the free listing;
     a refusal comes back as data, {"error"}, since an exception does not cross the process."""
     try:
         action = command.get("action")
         if action == "design_rows":
             import acs_designer_workspace as DESIGNER
             doubts = []
-            rows = DESIGNER.held_rows(command, doubts)
-            return {"rows": rows, "doubts": [text for _, text in doubts]}
+            rows, clashes = DESIGNER.held_rows(command, doubts), DESIGNER.land_clashes(command)
+            return {"rows": rows, "clashes": clashes, "doubts": [text for _, text in doubts]}
         if action == "design":
             import acs_designer_workspace as DESIGNER
             return {"command": DESIGNER.design_command(command)}

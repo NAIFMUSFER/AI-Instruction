@@ -1,6 +1,7 @@
 import {readResidential,readCity,residentialOptions,readVilla,villaProgram,villaSummary,bathroomsHint,villaRows,villaOptions,VILLA_DEFAULTS,VILLA_SOURCE,VILLA_ISSUE_NAMES,VILLA_SCOPE_NAMES,APARTMENT_ISSUE_NAMES} from '../core/residential-program.mjs';
 import {PROGRAM_LIMITS,normalizeNumberText} from '../core/brief-program.mjs';
 import {villaBrief} from '../core/plot-rules.mjs';
+import {restoreFields,typedFields} from './step-one.mjs';
 import {floorProgram,programOptions,programRows,programConflicts,flatHomes,MAX_REQUIREMENTS,PROGRAM_ISSUE_NAMES,PROGRAM_SCOPE_NAMES} from '../core/floor-program.mjs';
 // buildable(): the plot preview's buildable footprint (m²) or null; it sizes the villa cards.
 // issueNames/scopeNames: the review's label tables; the villa and per-floor codes are added to them.
@@ -35,6 +36,8 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   return villaBrief($('cwBrief').value,units&&$('cwUnitsScope').value==='per_level'?units*levels:units);
  }
  function villaInputs(){return {bedrooms:$('cwVillaBedrooms').value,master:$('cwVillaMaster').value,bathrooms:$('cwVillaBathrooms').value,maid:$('cwVillaMaid').value,driver:$('cwVillaDriver').value,levels:$('cwLevels').value};}
+ // «n:3» (three bedrooms with a bathroom each), read from the words or kept in the draft, is listed when it is used.
+ function masterChoice(value){const m=$('cwVillaMaster');if(/^n:\d+$/.test(value||'')&&!m.querySelector('option[value="'+value+'"]')){const o=el('option',value.slice(2)+' غرف بحمام خاص',m);o.value=value;}}
  function save(){try{localStorage.setItem(storageKey(),JSON.stringify(snapshot()));}catch(e){}$('cwConfirmed').checked=false;summary();}
  function summary(){
   // An uploaded plan is read as drawn: the flats and family fields do not apply to it (QA 2026-11-29).
@@ -69,7 +72,7 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   // Launch test round 3 (L3-5): «مواقف في القبو» sets «مكان المواقف» «في قبو»; a placement he chose stays.
   const parking=readResidential(text).parking,parkingField=$('cwPlotParking');
   if(parking&&parkingField&&(!parkingField.value||parkingField.value==='auto')){parkingField.value=parking;parkingField.dispatchEvent(new Event('change',{bubbles:true}));}
-  if(villa()){const found=readVilla(text);if(found.bedrooms)$('cwVillaBedrooms').value=found.bedrooms;if(found.bathrooms)$('cwVillaBathrooms').value=found.bathrooms;if(found.maid)$('cwVillaMaid').value=found.maid;if(found.driver)$('cwVillaDriver').value=found.driver;if(found.master){const m=$('cwVillaMaster');if(/^n:/.test(found.master)&&!m.querySelector('option[value="'+found.master+'"]')){const o=document.createElement('option');o.value=found.master;o.textContent=found.master.slice(2)+' غرف بحمام خاص';m.append(o);}m.value=found.master;}save();return;}
+  if(villa()){const found=readVilla(text);if(found.bedrooms)$('cwVillaBedrooms').value=found.bedrooms;if(found.bathrooms)$('cwVillaBathrooms').value=found.bathrooms;if(found.maid)$('cwVillaMaid').value=found.maid;if(found.driver)$('cwVillaDriver').value=found.driver;if(found.master){masterChoice(found.master);$('cwVillaMaster').value=found.master;}save();return;}
   const found=readResidential(text);if(found.units){$('cwUnits').value=found.units;$('cwUnitsScope').value=found.scope;}if(found.bedrooms)$('cwBedrooms').value=found.bedrooms;if(found.guests)$('cwGuests').value=found.guests;save();});
  async function sources(){
   const epoch=++researchEpoch;note.textContent='جارٍ جلب المراجع الرسمية…';links.replaceChildren();
@@ -166,7 +169,19 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
    if(units!=null&&$('cwUnitsScope').value==='per_level'&&units>limits.units_per_level)throw new Error('عدد الشقق في كل دور ('+units+') أكبر من الحد المدعوم ('+limits.units_per_level+' شقة في الدور). راجع العدد، أو اختر «إجمالي المبنى» إن كان هذا عدد المبنى كله.');
    whole('cwBedrooms','غرف النوم في الشقة',limits.rooms_per_unit);whole('cwBathrooms','دورات المياه في الشقة',limits.rooms_per_unit);
   },
-  fill(){try{const data=JSON.parse(localStorage.getItem(storageKey())||'null');if(data)for(const id of fields)if(typeof data[id]==='string')$(id).value=data[id];}catch(e){}summary();},
+  // The flats' or villa's boxes he filled (ids), for whatever would replace them.
+  typed:()=>typedFields($,fields),
+  // What they hold, for a full design (core/typed-lines.mjs). A box that only follows an example's
+  // words (linked) holds nothing of his. homes: the boxes this kind of building has no use for, off the
+  // page now (the flats' beside «فيلا», all of them beside «مستودع»): said, never dropped in silence.
+  boxes(linked=()=>false){
+   const value=id=>linked(id)?'':$(id).value,city=value('cwCity'),guests=value('cwGuests');
+   const house={villa:true,bedrooms:value('cwVillaBedrooms'),bathrooms:value('cwVillaBathrooms'),master:value('cwVillaMaster'),maid:value('cwVillaMaid'),driver:value('cwVillaDriver')};
+   const flat={villa:false,units:value('cwUnits'),unitsScope:$('cwUnitsScope').value,bedrooms:value('cwBedrooms'),bathrooms:value('cwBathrooms'),purpose:value('cwPurpose')};
+   if($('cwType').value!=='residential')return {home:{city},homes:[{...flat,guests},house]};
+   return villa()?{home:{...house,guests,city},homes:[flat]}:{home:{...flat,guests,city},homes:[house]};
+  },
+  fill(){let data=null;try{data=JSON.parse(localStorage.getItem(storageKey())||'null');}catch(e){}masterChoice(data?.cwVillaMaster);restoreFields($,fields,data);summary();},
   // The summary again once the plot inputs it depends on are restored (parking under the building).
   refresh(){summary();},
   // Whether step ٢'s cards are the ones prepare() made for this program and these fields.

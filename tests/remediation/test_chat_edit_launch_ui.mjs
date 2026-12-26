@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {CHANGED_AFTER,OTHER_WORDS} from '../../public/app/ui/step-one.mjs';
 import vm from 'node:vm';
 import * as THREE from 'three';
 // The card's words live in failure-words.mjs; the page imports them, so its slices run with them.
 import * as failureWords from '../../public/app/ui/failure-words.mjs';
+import {ownerReport} from '../../public/app/ui/design-report.mjs';
 
 // Launch test round 1 (2026-12-02): the page side of written edits and paid actions.
 // The shipped code is run here against stand-ins; no network, no provider.
@@ -38,7 +40,7 @@ function jobSetup({state={head:'R1',revision_id:'R1'},refreshTo=null,card=false}
   const node=new Map(),$=id=>{if(!node.has(id))node.set(id,{id,hidden:false,dataset:{},options:[],value:'',textContent:'',closest:()=>null,scrollIntoView(){toasts.push('scroll:'+id);}});return node.get(id);};
   $('cwLastFailure').hidden=!card;
   const context=vm.createContext({...failureWords,trialUsedUp:()=>'',freshTrialBalance:async()=>{},lastFailure:null,$,pendingJob:'J1',pollTimer:null,state,packet:null,progressState:null,
-    stopProgress(){},clearTimeout(){},setTimeout(){},progressPhase(){},setBusy(){},schedulePoll(){},clearOfBanner(){},journey(){return false;},projectId:null,
+    runWords:null,stopProgress(){},clearTimeout(){},setTimeout(){},progressPhase(){},setBusy(){},schedulePoll(){},clearOfBanner(){},journey(){return false;},projectId:null,
     hideToast:()=>toasts.push('hidden'),matchMedia:()=>({matches:true}),scrollMotion:()=>'auto',
     renderLastFailure:job=>failures.push(job),jobKey:()=>'job',localStorage:{removeItem(){},setItem(){}},
     status:(text,error,opts)=>statuses.push([error?'error':'info',text,opts]),showComparison(){},hideChoice(){},showChoice(){},listGenerated:async()=>{},
@@ -104,6 +106,13 @@ await check("P-7: the latest version is reopened, not a stale job's",async()=>{
   const design=jobSetup();
   await design.context.handleJob({id:'J1',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:1,choice:null,kind:'design'});
   ok(JSON.stringify(design.landed)===JSON.stringify(['R2']),'a design that just finished opens in the studio');
+  ok(!design.statuses.at(-1)[1].includes('غيّرت'),'nothing was changed meanwhile: nothing is said of it');
+  // What he typed during the run is said at its end, for a full design as for the other jobs (member_journey#2).
+  for(const kind of ['design','generate']){
+    const typed=jobSetup();Object.assign(typed.context,{CHANGED_AFTER,OTHER_WORDS,runWords:{end:()=>'changed'}});
+    await typed.context.handleJob({id:'J1',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:0,choice:null,kind});
+    ok(typed.statuses.at(-1)[1].endsWith(CHANGED_AFTER),kind+': '+typed.statuses.at(-1)[1]);
+  }
 });
 
 // ── The failure card ──────────────────────────────────────────────────────
@@ -164,13 +173,12 @@ await check('A-3: a running edit followed elsewhere stays an edit',async()=>{
 
 // ── Rule 4: codes and English the owner saw ──────────────────────────────
 const lockSlice=slice('const LOCK_TARGETS=','\nfunction renderVersions(');
-const reportSlice=()=>slice('const REPORT_FILES=','function showReport(');
 function words({engineer=false,packet=null}={}){
   const names={'level_0/level_0_warehouse_1':'المستودع – الدور الأرضي','/level_0_warehouse_1':'المستودع – الدور الأرضي'};
   const ctx=vm.createContext({roleName,hasArabic:t=>/[؀-ۿ]/.test(t),engineerIds:()=>engineer,packet,WALL_NAMES:{N:'الشمالي',S:'الجنوبي',E:'الشرقي',W:'الغربي'},
     roomName:(template,id)=>names[(template||'')+'/'+id]||'فراغ'});
-  vm.runInContext(lockSlice+reportSlice()+';globalThis.w={ownerText,ownerReport,slotLabel};',ctx);
-  return ctx.w;
+  vm.runInContext(lockSlice+';globalThis.w={ownerText,slotLabel,moduleWord,moduleCall:MODULE_CALL};',ctx);
+  return {...ctx.w,ownerReport:text=>ownerReport(text,{engineer,...ctx.w})};
 }
 await check('Rule 4: module names, wall letters, slots and the designer report in Arabic',async()=>{
   const packet={projections:[{primitives:[{source:{kind:'space',template:'level_0',room_id:'level_0_warehouse_1'}}],source_map:[]}]};
@@ -311,7 +319,7 @@ await check('round 4 (L4-2): which flat\'s kitchen is asked on the page, before 
   const confirms=[],sent=[];let busy=Promise.resolve();
   const packet={projections:v1.levels.map(level=>({level_index:level.index,level_kind:null,primitives:v1.floors[level.template].rooms.map(r=>({label:r.name,rect_xz_m:r.rect}))}))};
   const ctx=vm.createContext({$,packet,state:{head:'R1',revision_id:'R1'},pendingJob:null,ambiguousTarget,isRoofProjection:p=>p?.level_kind==='roof',roomLabel:l=>l,
-    el:(tag,text,parent)=>{const n=new Node(tag);n.textContent=text;parent?.append(n);return n;},run:f=>{busy=f();},status(){},
+    el:(tag,text,parent)=>{const n=new Node(tag);n.textContent=text;parent?.append(n);return n;},run:f=>{busy=f();},confirmDraft(){},status(){},
     confirmPaid:async text=>{confirms.push(text);return false;},chatConfirmText:()=>'cost',api:async b=>{sent.push(b);},crypto:{randomUUID:()=>'U'},CHAT_CALLS:3});
   vm.runInContext(slice('let chatAskSkip=','function showChoice(')+slice("$('cwChat').addEventListener('input'","$('cwSelection').addEventListener"),ctx);
   $('cwChat').value=asked;$('cwChatForm').requestSubmit();await busy;

@@ -389,11 +389,14 @@ print(json.dumps(sorted(seen)))`, null);
   assert.match($('cwPlotSummary').textContent, /المدخل على شارع الشرق \(الأعرض\)\./);
   // A v 2 draft (one street select, «شارع ثانٍ», one width) comes back as toggles and widths.
   $('cwStreet').value = 'N';
-  store.set('draft:plot', JSON.stringify({cwPlotStreet2: 'W', cwPlotStreetWidth: '٢٠', cwPlotParking: 'none', v: 2}));
+  store.set('draft:plot', JSON.stringify({cwPlotStreet2: 'W', cwPlotStreetWidth: '٢٠', cwPlotSetbackW: '٠', cwPlotParking: 'none', v: 2}));
+  $('cwPlotCoverage').value = '55';
   for (const side of ['N', 'E', 'S', 'W']) { $('cwPlotStreet' + side).checked = false; $('cwPlotStreetWidth' + side).value = ''; }
   plot.fill();
   assert.deepEqual(plot.command().plot, {streets: ['N', 'W'], street_width_m: 20, setbacks_m: {W: 0}, parking: {placement: 'none'},
     landing_entries: false});
+  assert.equal($('cwPlotCoverage').value, '', 'a box the draft says nothing of keeps nothing typed for another project (field_links#4)');
+  assert.ok(plot.typed().includes('cwPlotSetbackW') && !plot.typed().includes('cwPlotCoverage'), 'the filled boxes, by id');
   assert.equal($('cwPlotFront').value, 'N');
   // Live job f5637e48: the setbacks the brief states are what the empty boxes show, measured
   // from the entrance street, and the generation is measured with them (test_brief_plot.*).
@@ -406,6 +409,16 @@ print(json.dumps(sorted(seen)))`, null);
   $('cwType').value = 'warehouse'; $('cwType').fire('change');
   assert.equal(registry.get('cwPlotSummary').parent.hidden, true);
   assert.deepEqual(plot.command(), {});
+  // The land is the same land for every building: what its boxes hold is still told (second check,
+  // 26 Dec 2026: typed, then «مستودع» pressed, and dropped without a word). A value no box takes is
+  // named, for there is no box on the page to lead him to; on the page it is an error at the box.
+  $('cwPlotStreetWidthW').value = '400'; $('cwPlotCoverage').value = '٥٠'; $('cwPlotParkingCount').value = '3.5';
+  assert.deepEqual(plot.boxes(), {plot: {streets: ['N', 'W'], street_width_m: 20, setbacks_m: {W: 0}, max_coverage: 0.5, parking: {placement: 'none'}, landing_entries: false},
+    front: 'N', place: 'none', unread: ['عرض شارع الغرب «400»', 'عدد المواقف «3.5»']});
+  $('cwType').value = 'residential'; $('cwType').fire('change');
+  assert.throws(() => plot.boxes(), /راجع عرض شارع الغرب/);
+  $('cwPlotStreetWidthW').value = ''; $('cwPlotCoverage').value = ''; $('cwPlotParkingCount').value = '';
+  assert.deepEqual(plot.boxes().unread, []);
   const drawn = [];
   plot.draw({level_index: 0}, {envelope: [2, 3, 16, 20], parking: {stalls: [[0, 0, 2.5, 5.5]]}}, (tag, attrs) => drawn.push([tag, attrs['data-plot']]));
   assert.deepEqual(drawn, [['rect', 'envelope'], ['rect', 'stall']]);

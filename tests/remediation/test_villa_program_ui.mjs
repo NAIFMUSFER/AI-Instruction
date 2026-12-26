@@ -364,4 +364,21 @@ await check('an apartment brief keeps the apartment fields and cards', () => {
   assert.deepEqual(cards.map(c => c.card.querySelector('h2').textContent), ['عنوان A', 'عنوان B', 'عنوان C'], 'generic text restored');
 });
 
+// Second check (26 Dec 2026): boxes typed for one kind of building, then another kind chosen, were
+// dropped without a word. Those off the page are told apart from those on it, never forgotten.
+await check('the boxes of another kind of building are told, and an example\'s are not his', () => {
+  $('cwBrief').value = 'أبغى عمارة سكنية في الرياض.'; $('cwUnits').value = '8'; $('cwVillaDriver').value = 'yes'; $('cwCity').value = 'الدمام'; $('cwUnits').fire('input');
+  const flat = options.boxes();
+  assert.deepEqual([flat.home.villa, flat.home.units, flat.homes.length, flat.homes[0].driver], [false, '8', 1, 'yes']);
+  $('cwUnits').value = '1'; $('cwBrief').value = 'أبغى فيلا في الرياض.'; $('cwBrief').fire('input');
+  const house = options.boxes();
+  assert.deepEqual([house.home.villa, house.home.driver, house.homes.length, house.homes[0].units], [true, 'yes', 1, '1']);
+  $('cwType').value = 'warehouse'; $('cwType').fire('change');
+  const store = options.boxes();
+  assert.deepEqual(store.home, {city: 'الدمام'});
+  assert.deepEqual([store.homes.length, store.homes[0].units, store.homes[1].driver], [2, '1', 'yes']);
+  assert.equal(options.boxes(id => id === 'cwUnits').homes[0].units, '', 'a box that only follows an example');
+  $('cwType').value = 'residential'; $('cwType').fire('change');
+});
+
 console.log('VILLA PROGRAM UI: ' + passed + ' passed, 0 failed');

@@ -1648,8 +1648,14 @@ class PlanWorkspace:
     def history(self) -> list[dict]:
         # An approved row says when (owner journey J3-2: the review shows the shown
         # version as approved, with its date, instead of offering approval again).
+        # plan_version: the first version that holds this same plan. A version that only accepted
+        # a value or saved a lock is not «after his edits»: the designer's files are still its own.
         with self._mutex:
+            first: dict[str, int] = {}
+            for r in self._revisions.values():
+                first.setdefault(r.model_json, r.number)
             return [dict({"revision_id": r.id, "version": r.number, "parent_id": r.parent_id,
+                          "plan_version": first[r.model_json],
                           "state": "APPROVED" if r.id in self._approvals else "DRAFT",
                           "baseline": r.id == self._baseline, "note": r.note,
                           # Audit UXAD-12: the version list says when each version was saved.
