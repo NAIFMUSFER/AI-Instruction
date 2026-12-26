@@ -1064,8 +1064,81 @@ class SpacesOutside(unittest.TestCase):
         plan, view, _ = generated('مستودع مواد غذائية على أرض 36 × 55 م، 1 دور، الشارع شمالي، فيه 3 أرصفة تحميل، وبابان للشاحنات. '
                                   'مساحة المبنى 685 م².', (36, 55), rows, (), [req('dock_count', 3), req('building_target_area_m2', 685)])
         self.assertTrue(approvable(view), why(view))
-        self.assertEqual(sorted(r['id'] for r in plan['floors']['ground']['rooms']), ['rec', 'shp', 'sto', 'wy'])
+        self.assertEqual(sorted(r['id'] for r in plan['floors']['ground']['rooms']), ['rec', 'shp', 'sto'])
+        self.assertAlmostEqual(sum(r['rect'][2] * r['rect'][3] for r in plan['floors']['ground']['rooms']), 685, 3)
+        self.assertEqual([f['id'] for f in plan['site']['features']], ['wy'], 'the open ground between them is no part of the building')
         self.told(plan, 'لم يبق في الأرض مكان لـ«ساحة الشاحنات»')
+
+    def test_a_space_in_the_notch_beside_the_docks_is_outside(self):
+        """26 Dec 2026: beside an office that stands before the dock wall, a ramp drawn 0.3 m from the docks was read as
+        inside the building: the docks moved to the east wall and the building lost 18% of its area, with no word of it."""
+        for role, name in (('ramp', 'منحدر الشاحنات'), ('porch', 'مظلة المدخل'), ('parking', 'مواقف الموظفين'), ('truck_court', 'ساحة الشاحنات')):
+            for side in 'NSEW':
+                with self.subTest(role=role, side=side):
+                    rows = turned(side, 46, 81, [
+                        ('rec', 'receiving', 'الاستلام والشحن', [5, 38, 36, 18], 'none', {'docks': [{'edge': 'N', 'count': 3}]}),
+                        ('sto', 'storage', 'التخزين', [5, 56, 36, 20], 'none', None), ('off', 'office', 'مكاتب الإدارة', [5, 30, 10, 8], 'full', None),
+                        ('x', role, name, [15, 33.7, 26, 4], 'none', None)])
+                    land = (46, 81) if side in 'NS' else (81, 46)
+                    street = {'N': 'شمالي', 'S': 'جنوبي', 'E': 'شرقي', 'W': 'غربي'}[side]
+                    plan, view, _ = generated('مستودع على أرض %d × %d م، 1 دور، الشارع %s، فيه 3 أرصفة تحميل.' % (*land, street), land, rows, (),
+                                              [req('dock_count', 3)])
+                    self.assertTrue(approvable(view), why(view))
+                    rooms = {r['id']: r for r in plan['floors']['ground']['rooms']}
+                    self.assertEqual([(d['edge'], d['count']) for d in rooms['rec']['docks']], [(side, 3)])
+                    self.assertAlmostEqual(sum(rooms[k]['rect'][2] * rooms[k]['rect'][3] for k in ('rec', 'sto', 'off')), 1448, 1)
+
+    def test_no_exit_is_placed_into_a_court_the_building_stands_round(self):
+        """26 Dec 2026: one of the two exits ACS placed opened into the closed yard, and the plan was refused for the walk
+        to the other one."""
+        rows = [('yd', 'yard', 'ساحة خدمة', [16, 32, 48, 16], None, None),
+                ('rec', 'receiving', 'الاستلام والشحن', [8, 24, 64, 8], 'none', {'docks': [{'edge': 'N', 'count': 6}]}),
+                ('st1', 'storage', 'التخزين الشرقي', [64, 32, 8, 16], 'none', None), ('st2', 'storage', 'التخزين الغربي', [8, 32, 8, 16], 'none', None),
+                ('st3', 'storage', 'التخزين الخلفي', [8, 48, 64, 8], 'none', None)]
+        plan, view, _ = generated('مستودع توزيع على أرض 80 × 75 م، 1 دور، الشارع شمالي، فيه 6 أرصفة تحميل.', (80, 75), rows, (), [req('dock_count', 6)])
+        self.assertTrue(approvable(view), why(view))
+        rooms = plan['floors']['ground']['rooms']
+        exits = [d['id'] for r in rooms for d in r.get('doors') or [] if d.get('kind') == 'exit']
+        self.assertEqual(sorted(exits), sorted(d['id'] for _, d in WP.personnel_exits_of(rooms) if d.get('kind') == 'exit'))
+        self.assertGreaterEqual(len(exits), 2)
+
+    def test_a_porch_drawn_before_the_dock_doors_is_told_as_that(self):
+        """The customer was told to widen a land of 200 x 200 m, or to make the building smaller."""
+        for land in ((70, 80), (120, 160)):
+            with self.subTest(land=land):
+                plan, view, rooms, _ = self.made([('pr', 'porch', 'مظلة المدخل', [32, 33.5, 5, 2.5], 'none')], site=land, hall=(10, 36, 50, 32), docks=5)
+                self.assertTrue(approvable(view), why(view))
+                self.assertNotIn('pr', rooms)
+                self.told(plan, 'لم تُرسم «مظلة المدخل»', 'أمام أبواب الشاحنات')
+                self.assertFalse([a for a in plan['meta']['assumptions'] if 'وسّع الأرض' in a])
+
+    def test_an_area_missed_by_a_little_is_told_as_missed(self):
+        """The note said the building reached the 895 m2 asked for, and the review refused the same plan for 893.6."""
+        rows = [('off', 'office', 'مكتب الإدارة', [1, 8, 15.6, 6], 'full', None), ('wc', 'staff', 'دورات المياه', [16.6, 8, 7.8, 6], 'full', None),
+                ('sho', 'staff', 'استقبال العملاء', [24.4, 8, 15.6, 6], 'full', None), ('sto', 'storage', 'التخزين', [1, 14, 39, 7], 'none', None),
+                ('rec', 'receiving', 'الاستلام والشحن', [1, 21, 39, 7], 'none', {'docks': [{'edge': 'S', 'count': 1}]})]
+        plan, view, _ = generated('مستودع على أرض 45 × 45 م، 1 دور، الشارع شمالي، فيه رصيف تحميل واحد. مساحة المبنى 895 م². الارتداد 4 م من كل الجهات.',
+                                  (45, 45), rows, (), [req('dock_count', 1), req('building_target_area_m2', 895)])
+        area = sum(r['rect'][2] * r['rect'][3] for r in plan['floors']['ground']['rooms'])
+        self.assertTrue(.01 < 895 - area < 4, area)
+        self.told(plan, 'مساحة المبنى المطلوبة 895 م²')
+        self.assertFalse([a for a in plan['meta']['assumptions'] if 'تبلغ مساحة المبنى' in a])
+        self.assertIn('REQUIREMENT_MISMATCH', [code for code, _ in why(view)])
+
+    def test_a_confirmed_least_area_never_ends_a_paid_order_in_an_error(self):
+        """26 Dec 2026: on tight land the building is made smaller step by step; a step under the least storage area ended
+        the order in an error that said 800 m2 do not fit in 1400, after both paid requests."""
+        rows = [('rec', 'receiving', 'الاستلام والشحن', [16, 14, 14, 28], 'none', {'docks': [{'edge': 'W', 'count': 2}], 'truck_doors': [{'edge': 'S', 'width': 5}]}),
+                ('off', 'office', 'مكاتب الإدارة', [16, 2, 14, 12], 'full', None), ('sto', 'storage', 'التخزين', [30, 2, 20, 40], 'none', None),
+                ('cn', 'canopy', 'مظلة التحميل', [11, 14, 5, 28], 'none', None), ('gd', 'garden', 'حديقة', [11, 2, 5, 12], 'none', None)]
+        for least in (700, 800):
+            with self.subTest(least=least):
+                plan, view, _ = generated('مستودع مبرد على أرض 52 × 44 م، دور واحد، الشارع غربي، فيه رصيفا تحميل من الغرب. وباب شاحنات من الجنوب. مساحة المبنى 1400 م². '
+                                          'مساحة التخزين لا تقل عن %d م².' % least, (52, 44), rows, (), [
+                                              req('dock_count', 2), req('building_target_area_m2', 1400), req('min_space_area_by_role_m2', least, role='storage')])
+                area = {r['id']: r['rect'][2] * r['rect'][3] for r in plan['floors']['ground']['rooms']}
+                self.assertGreaterEqual(area['sto'], least - 1e-6)
+                self.assertTrue(approvable(view), why(view))
 
     def test_no_exit_is_placed_twice_before_a_closed_canopy(self):
         """Its wall shuts the way: the hall was given eight doors in one place and was still refused."""
