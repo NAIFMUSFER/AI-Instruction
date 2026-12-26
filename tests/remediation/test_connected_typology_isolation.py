@@ -8,8 +8,12 @@ UI=ROOT/'public/app/ui/connected-workspace.mjs'
 class ConnectedTypologyIsolation(unittest.TestCase):
     def test_generation_routes_residential_options_only_for_residential(self):
         src=UI.read_text(encoding='utf-8')
-        expected="const program=source.source_id?briefProgram():($('cwType').value==='residential'?residentialOptions.program(briefProgram(),option):briefProgram());"
-        self.assertIn(expected,src)
+        start=src.index('async function generation(option)')
+        body=src[start:src.index('\n}\n',start)]
+        # home: the type chosen on the page; an uploaded plan never takes the options either.
+        self.assertIn("const home=$('cwType').value==='residential'",body)
+        self.assertIn("const program=!source.source_id&&home?residentialOptions.program(briefProgram(),option):briefProgram();",body)
+        self.assertEqual(body.count('residentialOptions.program('),1)
         self.assertNotIn("const program=source.source_id?briefProgram():residentialOptions.program(briefProgram(),option);",src)
 
     def test_warehouse_help_remains_typology_specific(self):
