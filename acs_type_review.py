@@ -49,6 +49,7 @@ finding of a code the JSON lists in "replaced_pack_codes" is kept in shadow.
 
   review(model, brief, transcription=False, approved=False)
       -> {"blocking", "advisory", "shadow", "checks", "packs", "city"}
+  ways_out(model, brief)   (blocking, advisory): the review's own findings on exits and stairs
   pack_of(model, brief)    the pack's name or None
   city_of(model, brief)    the city the plan or its brief names, or None
 """
@@ -204,6 +205,26 @@ def _item(code, pack, severity, message, room_ref=None):
     return out
 
 
+def _same_finding(f):
+    """What a pack's finding is about, whatever its figures: its code, storey and room."""
+    ref = f.get("room_ref")
+    return (f.get("code"), f.get("template"), f.get("storey"), tuple(ref) if isinstance(ref, (list, tuple)) else None)
+
+
+def pack_options(pack, brief, city=None):
+    """What the pack is asked with, as far as the brief states it: a mosque's city, a school's
+    pupils. The designer is told the program counted from the same (acs_design_rules)."""
+    options = {}
+    if pack == "mosque" and city:
+        options["city"] = city
+    if pack == "school":
+        gender = _school_gender(brief)
+        if gender:
+            options["gender"] = gender
+        options.update(_school_counts(brief))
+    return options
+
+
 def _pack_findings(pack, model, brief, city):
     import acs_typology_common as C
     if pack == "healthcare":
@@ -214,16 +235,21 @@ def _pack_findings(pack, model, brief, city):
             blocking, advisory = HC.check(model, typology if typology in HC.TYPOLOGIES else "clinic")
     else:
         module = __import__(SPEC["pack_modules"][pack])
-        options = {}
-        if pack == "mosque" and city:
-            options["city"] = city
-        if pack == "school":
-            gender = _school_gender(brief)
-            if gender:
-                options["gender"] = gender
-            options.update(_school_counts(brief))
+        options = pack_options(pack, brief, city)
         with C.measured_clear(model):
             blocking, advisory = module.check(model, options)
+        blocking = [dict(f) for f in blocking]
+        if (any(f.get("severity") == "error" for f in blocking)
+                and C.other_words(model, *(getattr(module, name, None) for name in ("KNOWN_ROLES", "LOADS")))):
+            # Audit of 25 Dec 2026: the packs read every word a room goes by. What stops a plan
+            # only since its «meeting» is counted as a meeting room is told, not blocked: plans
+            # already held keep their approval. Measured apart: a pack's renamed rooms keep
+            # their clear sizes by identity.
+            with C.measured_clear(model), C.own_words():
+                before = {_same_finding(f) for f in module.check(model, options)[0]}
+            for f in blocking:
+                if f.get("severity") == "error" and _same_finding(f) not in before:
+                    f["severity"] = "advisory"
     out = [_item(f.get("code"), pack, f.get("severity") or "advisory", f.get("message"), f.get("room_ref"))
            for f in list(blocking) + list(advisory) if isinstance(f, dict)]
     for item in out:
@@ -246,12 +272,16 @@ def _lived_in(model, brief, type_id):
 
 def _safety_model(model, type_id, brief=""):
     """The plan as acs_life_safety reads it: one the review knows as homes is read
-    as residential (one villa as a villa, which keeps one stair), for this check only."""
+    as residential (one villa as a villa, which keeps one stair), and one it knows as
+    a store or a factory by the brief alone as that, for this check only."""
     import acs_life_safety as LS
+    import warehouse_planning as WP
+    read = None
     if not LS._residential(model) and _lived_in(model, brief, type_id):
-        meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
-        return dict(model, meta=dict(meta, type="villa" if type_id == "villa" else "residential"))
-    return model
+        read = "villa" if type_id == "villa" else "residential"
+    elif not WP.is_warehouse(model) and WP.is_warehouse({"meta": {"type": type_id}}):
+        read = type_id
+    return dict(model, meta=dict(_meta(model), type=read)) if read else model
 
 
 def _life_safety(model, skip, type_id, brief=""):
@@ -272,7 +302,8 @@ def _safety_items(model, found, skip=(), pack="life_safety"):
         ref = [template, f["room"]] if isinstance(template, str) and isinstance(f.get("room"), str) else None
         message = " ".join(part for part in (str(f.get("ar") or "").strip(), LS.note_ar(f.get("code"))) if part)
         out.append(_item(f.get("code"), "dead_ends" if f.get("code") == "EGRESS_DEAD_END" else pack,
-                         "error" if f.get("blocking") else "advisory", message, ref))
+                         "error" if f.get("blocking") else "advisory", message, ref)
+                   | ({"stairless": f["stairless"]} if f.get("stairless") else {}))
     return out
 
 
@@ -321,6 +352,12 @@ def findings(model, brief=""):
         # Readiness FB-10 (D1-64): the dead-end corridors on every type; a warehouse's
         # exits are warehouse_planning's, its office block's corridors are measured here.
         found += _safety_items(model, LS.dead_ends(model), (), "dead_ends")
+        if industrial or type_id in SPEC["life_safety_skip_types"]:
+            # The stairs of its storeys above the ground, which warehouse_planning does not count: told.
+            above = [dict(f, blocking=False) for f in LS.check(_safety_model(model, type_id, brief))
+                     if f["code"] == "EXIT_COUNT"]
+            found += _safety_items(model, above)
+            ran += ["stairs_above"] * bool(above)      # named, so the review shows it
     # Its row reads checked only where a storey's common corridor was measured.
     if LS.dead_ends_measured(_safety_model(model, type_id, brief)):
         ran.append("dead_ends")
@@ -401,3 +438,27 @@ def review(model, brief="", transcription=False, approved=False):
             advisory.append(dict(item, severity="advisory"))
     return {"blocking": blocking[:_MAX], "advisory": advisory[:_MAX], "shadow": shadow[:_MAX],
             "checks": checks(model, ran), "packs": ran, "city": city}
+
+
+# The findings of a revision's review that are about its ways out and the size of its stairs.
+_WAYS_OUT = frozenset({"EGRESS_EXITS_SHORT", "EXIT_COUNT", "EXIT_SEPARATION", "ROOM_EXITS", "EGRESS_DEAD_END",
+                       "STAIR_ROOM_SHORT", "STAIR_FIT", "STAIR_FLIGHT_FITTED"})
+
+
+def ways_out(model, brief="", requirements=None):
+    """(blocking, advisory): what the review says of this plan's exits and stairs, for the notes a
+    design is saved with and for its checks file. One reading: the audit of 25 Dec 2026 found a
+    hall of 600 m2 warned of 215 people in a design whose review counted 67 and approved it,
+    because the notes came from acs_life_safety.check alone, which knows no building's own count."""
+    import acs_life_safety as LS
+    import warehouse_planning as WP
+    typed = review(model, brief)
+    stairs, stair_notes = LS.stair_review(model)
+    egress = [f for f in WP.blocking_findings(model, brief, requirements) if f.get("topic") == "egress"]
+    found = [(f, "error") for f in typed["blocking"]] + [(f, "advisory") for f in typed["advisory"]] \
+        + [(f, f["severity"]) for f in egress] + [(f, "error") for f in stairs] + [(f, "advisory") for f in stair_notes]
+    out = {"error": [], "advisory": []}
+    for f, severity in found:
+        if f["code"] in _WAYS_OUT or f.get("topic") == "egress":
+            out[severity].append({k: v for k, v in f.items() if k != "stairless"})
+    return out["error"], out["advisory"]

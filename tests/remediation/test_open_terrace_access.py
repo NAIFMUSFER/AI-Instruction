@@ -10,7 +10,7 @@ back by three findings that are not faults:
 - the 3.2 m2 pump and filter room opens only to the east yard, as the brief
   asks, yet every room of the flat had to be reached from inside.
 The strict cases stay strict: a door in a parapet, a window onto a real room,
-a bedroom or a large room that opens only to a yard.
+a flat's bedroom or large room that opens only to a yard.
 """
 from __future__ import annotations
 
@@ -95,9 +95,14 @@ class StillStrict(unittest.TestCase):
         self.assertTrue(any('جدار داخلي' in str(f) for f in codes_for(self.model, 'level_2_office_1')))
 
     def test_a_bedroom_that_opens_only_to_the_yard_is_still_disconnected(self):
+        """In a flat it is refused. In one house it is reached by its own door, and told (26 December 2026)."""
         room(self.model, 'level_0', 'level_0_other_1')['role'] = 'bedroom'
-        self.assertTrue(any(i['code'] == 'RESIDENTIAL_ACCESS_DISCONNECTED' for i in codes_for(self.model, 'level_0_other_1')
-                            if isinstance(i, dict)))
+        with A.dwelling_context(LIVE['brief'], None):         # «عمارة سكنية»
+            self.assertTrue(any(i['code'] == 'RESIDENTIAL_ACCESS_DISCONNECTED' for i in codes_for(self.model, 'level_0_other_1')
+                                if isinstance(i, dict)))
+        self.assertFalse([i for i in A.issues(self.model, dwelling=A.SINGLE_DWELLING) if i['room_ref'][1] == 'level_0_other_1'])
+        with A.dwelling_context('فيلا', None):
+            self.assertIn('إلا من خارج البيت', A.outside_only(self.model)[0]['message'])
 
     def test_a_large_yard_room_is_still_disconnected(self):
         rooms = self.model['floors']['level_0']['rooms']

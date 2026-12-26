@@ -611,7 +611,7 @@ def named_solids(solids, indexes):
     for i, index in enumerate(indexes):
         for fact, word in (("doors", "DOOR"), ("windows", "WINDOW")):
             out[(fact, i)] = sorted(span(*box) for box in find(r"%s\|F%d\|.*" % (word, index)))
-        out[("stairs", i)] = len({name.split("|")[2] for name in solids if re.match(r"OBJ\|F%d\|.*flight_a" % index, name)})
+        out[("stairs", i)] = len({name.split("|")[2] for name in solids if re.match(r"OBJ\|F%d\|.*(flight_a|f1_t01)" % index, name)})
         for kind, pattern in (("column", r"OBJ\|F%d\|.*\|column\d+"), ("stall", r"OBJ\|F%d\|.*\|Parking\d+"), ("rack", r"FURN\|F%d\|.*\|rack\d+r\d+L0"), ("lane", r"SAFETY\|F%d\|.*\|lane\d+"),
                               ("station", r"FURN\|F%d\|.*\|st\d+_\d+"), ("furniture", r"FURN\|F%d\|office\|.*")):
             out[(kind, i)] = find(pattern % index)

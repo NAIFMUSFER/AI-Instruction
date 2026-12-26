@@ -50,8 +50,10 @@ import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import acs_geometry_contract as GC  # noqa: E402  (beside this file: the sandbox mounts them)
+from acs_core_align import core_ids, joined  # noqa: E402
+from acs_residential_access import stair_as_drawn  # noqa: E402
 from acs_site_features import car_stalls, stalls_said  # noqa: E402
-from acs_storey_names import storey_name, street_index  # noqa: E402
+from acs_storey_names import number_from_street, storey_name, street_index  # noqa: E402
 
 CORRIDOR_ROLES = frozenset({"corridor", "hallway", "passage"})
 SIZE_TOLERANCE_M = 0.06
@@ -231,15 +233,13 @@ def levels(building):
 
 
 def _core_count(building, kind):
-    seen = set()
+    """How many stairs, or lifts, the building has: one core is one on every storey (acs_core_align)."""
+    cores, seen = core_ids(building), set()
     floors = building.get("floors") if isinstance(building.get("floors"), dict) else {}
-    for floor in floors.values():
+    for template, floor in floors.items():
         for room in _rooms(floor):
             if kind(room):
-                size = room.get("rect")
-                key = room.get("core_id") if isinstance(room.get("core_id"), str) and room["core_id"] else \
-                    tuple(round(float(v), 2) for v in size) if _size(room) else id(room)
-                seen.add(key)
+                seen.add(cores.get((template, room.get("id"))) or id(room))
     return len(seen)
 
 
@@ -351,20 +351,9 @@ def _floor_offset(room, elevation, fh):
     return 0.0 if offset != 0.0 and abs(offset) >= fh - 1e-9 else offset
 
 
-def _same_core(room, other):
-    if not isinstance(other, dict) or not GC.stair_room(other):
-        return False
-    if room.get("core_id") and other.get("core_id"):
-        return other.get("core_id") == room.get("core_id")
-    a, b = room.get("rect"), other.get("rect")
-    return (isinstance(b, list) and len(b) == 4 and all(_number(v) is not None for v in b)
-            and all(abs(float(p) - float(q)) <= 0.01 for p, q in zip(a, b)))
-
-
 def _stair_rise(building, level, room, rows, fh):
-    floors = building.get("floors") if isinstance(building.get("floors"), dict) else {}
-    rows = [(e, lv) for e, lv in rows if lv is level or lv.get("kind") != "roof"
-            or any(_same_core(room, r) for r in _rooms(floors.get(lv.get("template"))))]
+    mates = joined(building, level.get("template"), room)
+    rows = [(e, lv) for e, lv in rows if lv is level or lv.get("kind") != "roof" or lv.get("template") in mates]
     position = next((i for i, (_, lv) in enumerate(rows) if lv is level), None)
     if position is None:
         return fh
@@ -373,7 +362,7 @@ def _stair_rise(building, level, room, rows, fh):
         k = position + step
         if 0 <= k < len(rows):
             elevation, other = rows[k]
-            mate = next((r for r in _rooms(floors.get(other.get("template"))) if _same_core(room, r)), None)
+            mate = mates.get(other.get("template"))
             if mate is not None:
                 return round(abs(elevation + _floor_offset(mate, elevation, fh) - here), 6) or fh
     return fh
@@ -499,7 +488,7 @@ def drawn_risers(building, room, rise, size=None):
     if size is None and isinstance(building, dict):
         size = clear_sizes(building, [room]).get(id(room))
     shared = isinstance(building, dict) and _shared_stair(building, room)
-    drawn = _drawn_stair(room, size, rise, kind, shared) if size else None
+    drawn = _drawn_stair(stair_as_drawn(building, room), size, rise, kind, shared) if size else None
     if drawn:
         return drawn[0]
     stair = room.get("stair") if isinstance(room.get("stair"), dict) else {}
@@ -527,7 +516,7 @@ def stair_figures(building):
                    for o in room.get("objects") or []):
                 continue          # a stair object of its own is drawn instead
             rise = _stair_rise(building, level, room, rows, fh)
-            drawn = _drawn_stair(room, clear[id(room)], rise, kind, _shared_stair(building, room))
+            drawn = _drawn_stair(stair_as_drawn(building, room), clear[id(room)], rise, kind, _shared_stair(building, room))
             if drawn is None:
                 continue
             risers, tread = drawn
@@ -1090,14 +1079,21 @@ MINISTRY_AR = "وزارة البلديات والإسكان"
 MINISTRY_ABBREVIATION = re.compile(r"(?<![A-Za-z])MoMAH(?![A-Za-z])", re.IGNORECASE)
 
 
+def read_building(path):
+    """building.json, its storeys numbered and named as the sheets and the plan ACS keeps name them."""
+    with open(path, encoding="utf-8") as handle:
+        building = json.load(handle)
+    number_from_street(building)
+    return building
+
+
 def check(outputs="/mnt/session/outputs"):
     """{"module", "function", "blocking", "advisory"}: report.md against the
     final building.json, and every deliverable drawn after its last change."""
     blocking = []
     building_path = os.path.join(outputs, "building.json")
     try:
-        with open(building_path, encoding="utf-8") as handle:
-            building = json.load(handle)
+        building = read_building(building_path)
     except (OSError, ValueError) as exc:
         return {"module": "acs_report_facts", "function": "check", "advisory": [],
                 "blocking": ["building.json cannot be read (%s)" % type(exc).__name__]}
@@ -1318,8 +1314,7 @@ def type_scope_markdown(scope):
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args[:1] == ["--markdown"]:
-        with open(args[1] if len(args) > 1 else "/mnt/session/outputs/building.json", encoding="utf-8") as f:
-            sys.stdout.write(facts_markdown(json.load(f)))
+        sys.stdout.write(facts_markdown(read_building(args[1] if len(args) > 1 else "/mnt/session/outputs/building.json")))
         sys.exit(0)
     result = check(args[0] if args else "/mnt/session/outputs")
     print(json.dumps(result, ensure_ascii=False, indent=1))

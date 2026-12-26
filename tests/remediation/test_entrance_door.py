@@ -71,7 +71,7 @@ class TheEntranceDoor(unittest.TestCase):
         self.assertEqual((note["code"], note["severity"]), ("RESIDENTIAL_ACCESS_DISCONNECTED", "error"))
         self.assertIs(note.get("no_way_in"), True)
         self.assertIn(NO_WAY_IN + ": باب الدخول الرئيسي يجب أن يقع كله على جدار خارجي لا يلامسه فراغ آخر.", note["message"])
-        self.assertIn("الحافة N من هذا الفراغ خارجية بطول 3.2 م وتتسع له.", note["message"])
+        self.assertIn("جداره الشمالي خارجي بطول 3.2 م ويتسع له.", note["message"])
         self.assertEqual(entry(A.issues_as_drawn(live())), found, "the review reads the same note")
         print("PASS: a street door on the wall to the stair is one note at the lobby, naming the free front wall")
 
@@ -117,11 +117,12 @@ class TheEntranceDoor(unittest.TestCase):
         for holder, name in ((room(model, LOBBY), "d_lobby_stairs"), (stair, "d_stairs_lobby")):
             next(d for d in holder["doors"] if d["id"] == name)["offset"] = 0.7
         street_door(model)["offset"] = 1.9                         # half of it still over the stair
-        self.assertEqual([i["room_ref"][1] for i in entry(A.detail_issues(model))], [LOBBY])
+        # Access only: the stair moved here on this storey alone, which the geometry check tells too.
+        self.assertEqual([i["room_ref"][1] for i in entry(A.issues(model))], [LOBBY])
         self.assertTrue(R._entrance_door(model, None, A.dwelling_kind(model)))
         door = street_door(model)
         self.assertEqual((door["edge"], door["offset"]), ("S", 2.35), "slid along its own wall, clear of the stair")
-        self.assertEqual(entry(A.detail_issues(model)), [])
+        self.assertEqual(entry(A.issues(model)), [])
         print("PASS: a door half over the stair slides along its own wall where that wall has room")
 
     def test_a_lobby_without_any_street_door_gets_one(self):

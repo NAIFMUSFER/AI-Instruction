@@ -12,6 +12,8 @@ remains the residential pipeline's job.
 import math
 
 import acs_typology_common as C
+from acs_api_errors import ar_count, people
+from acs_life_safety import exits_needed
 import acs_typology_office as OFFICE
 
 TYPOLOGY = 'retail'
@@ -82,20 +84,36 @@ ROOM_TABLE['stairs'] = dict(OFFICE.ROOM_TABLE['stairs'], adjacent_to=('corridor'
 ROOM_TABLE['elevator'] = dict(OFFICE.ROOM_TABLE['elevator'], adjacent_to=('corridor', 'lobby', 'residential_lobby'))
 
 ROLES = tuple(ROOM_TABLE)
+# The words this pack knows a room by; a plan that says another of a room's words is read under them (C.read_roles).
+KNOWN_ROLES = frozenset(ROOM_TABLE) | frozenset(LOADS) | C.TOILET_ROLES
 
 
-def _exits(rooms, load, top):
-    """Apartment storeys (R-2): one exit for up to 4 units on the 1st-3rd storey
-    above grade (IBC 2015 Table 1006.3.2(1), sprinklered); others by load."""
-    units = {r.get('unit_id') for r in rooms if C.role(r) in RESIDENTIAL_ROLES and isinstance(r.get('unit_id'), str)}
-    if units:
-        return 1 if len(units) <= 4 and top <= 3 else 2
-    return C.required_exits(load, top, {0: 49, 1: 29, 2: 0})
+FLATS_ONE_STAIR = 4      # flats a storey one stair may serve (IBC 2015 Table 1006.3.2(1), R-2, sprinklered)
+
+
+def _flats(rooms):
+    return {r['unit_id'] for r in rooms if C.role(r) in RESIDENTIAL_ROLES and isinstance(r.get('unit_id'), str)}
+
+
+def _exits(rooms, load, at):
+    """A storey of flats keeps the rule of flats alone (acs_life_safety.exits_needed: two stairs from
+    the fourth storey, the street's counted; 26 Dec 2026: shops under three storeys of flats passed on
+    one), and one stair serves at most FLATS_ONE_STAIR of them; any other storey by its people."""
+    flats = _flats(rooms)
+    if flats:
+        return max(exits_needed(at, load, True), 1 if len(flats) <= FLATS_ONE_STAIR else 2)
+    return C.required_exits(load, at, EGRESS['single_exit'])
+
+
+def _why(rooms):
+    flats = len(_flats(rooms))
+    return ('فيه ' + ar_count(flats, 'شقة', 'شقتان', 'شقق', 'شقة') + '، ودرج واحد يكفي ' + str(FLATS_ONE_STAIR)
+            + ' شقق في الدور على الأكثر. ' if flats > FLATS_ONE_STAIR else '')
 
 
 EGRESS = {'travel_m': (200 * C.FT, 250 * C.FT), 'single_exit': {0: 49, 1: 29, 2: 0},
           'corridor_m': lambda load: 1.118 if load >= 50 else 0.914,
-          'ground_exit_roles': C.ENTRANCE_ROLES | {'shop', 'showroom'}, 'exits': _exits}
+          'ground_exit_roles': C.ENTRANCE_ROLES | {'shop', 'showroom'}, 'exits': _exits, 'why': _why}
 
 ROOM_PROGRAM = '''
 للمبنى التجاري أو متعدد الاستخدامات: المحلات والمعارض في الدور الأرضي، كل محل فراغ مستقل
@@ -122,8 +140,9 @@ its store behind it opening only into it. Upper storeys have their own street
 entrance (residential_lobby) leading straight to their stairs and any
 elevator; no shop opens onto that lobby or the stairs, and nobody reaches an
 upper floor through a shop. Stack the stairs and elevator with the same rect
-and core_id on every storey; give a storey of more than 49 people, or more than
-4 apartments, two separated stairs. Count one person per 5.6 m2 of shop floor.
+and core_id on every storey; give two separated stairs to a storey of more than
+49 people or 4 apartments, and to apartments on the fourth storey (the ground
+counted) or higher. Count one person per 5.6 m2 of shop floor.
 Every apartment has a kitchen and a bathroom; bedrooms lie on exterior walls.
 A service corridor at the back serves deliveries and refuse where the plot
 allows. Keep rectangles inside the site, non-overlapping, shared edges snapped.
@@ -164,7 +183,7 @@ their shop, add each apartment's kitchen and bathroom, copy the ground core
 rect and core_id to every storey, widen narrow corridors and stairs. No
 overlapping rectangles; shared walls touch exactly. No openings yet.'''
 
-INSTRUCTION_SIZES = {'ROOM_PROGRAM': 638, 'PLANNING_SYSTEM': 1767, 'OPENINGS_SYSTEM': 1644,
+INSTRUCTION_SIZES = {'ROOM_PROGRAM': 638, 'PLANNING_SYSTEM': 1829, 'OPENINGS_SYSTEM': 1644,
                      'REPAIR_SYSTEM': 1123}
 INSTRUCTION_LIMITS = {'ROOM_PROGRAM': 900, 'PLANNING_SYSTEM': 2400, 'OPENINGS_SYSTEM': 2400,
                       'REPAIR_SYSTEM': 1600, 'program_text': 900}
@@ -189,7 +208,7 @@ def program_text(options=None):
     load = int(math.ceil(shops * each / MERCANTILE_M2))
     lines = ['برنامج المحلات المحسوب (أرقام يُفحص المخطط عليها):',
              '- ' + str(shops) + ' محلات، كل محل ' + C.fmt(each) + ' م² على الأقل وبواجهة 4 م على الشارع.',
-             '- حمل إشغال المحلات نحو ' + str(load) + ' شخصًا (5.6 م² للشخص)، و' + ('مخرجان' if load > 49 else 'مخرج')
+             '- حمل إشغال المحلات نحو ' + people(load) + ' (5.6 م² للشخص)، و' + ('مخرجان' if load > 49 else 'مخرج')
              + ' في الدور الأرضي على الأقل.',
              '- المواقف المطلوبة عادةً ' + str(parking_required(shops * each, shops)) + ' (موقف لكل 45 م²، وواحد لكل محل على الأقل).']
     upper = options.get('upper')
@@ -212,6 +231,7 @@ def check(building, options=None):
     bool|None}."""
     options = options or {}
     streets = tuple(s for s in options.get('streets') or () if s in C.EDGES) or C.EDGES
+    building = C.read_roles(building, KNOWN_ROLES, flats=False)
     out = []
     storeys = C.storeys(building)
     sales = _sales_rooms(building)
@@ -222,7 +242,7 @@ def check(building, options=None):
     out += C.core_findings(building)
     res_floors = [i for t, i, _ in storeys
                   if any(C.role(r) in RESIDENTIAL_ROLES and r.get('unit_id') for r in C.rooms_of(building, t))]
-    upper_use = [i for t, i, _ in storeys if i > 0 and any(
+    upper_use = [i for t, i, _ in storeys if i > 0 and t != C.ground_template(building) and any(
         not C.circulation(r) for r in C.rooms_of(building, t))]
     for t, i, room in sales:
         rooms = C.rooms_of(building, t)
@@ -238,7 +258,7 @@ def check(building, options=None):
                 'المحلات في الأدوار السفلية فقط والسكن فوقها.', 'saudi_guide', 'MOMAH_RES_COMM', template=t,
                 room=room, fix='move shops to the ground storey, below every apartment'))
     if upper_use and storeys:
-        ground = storeys[0][0]
+        ground = C.ground_template(building)
         rooms = C.rooms_of(building, ground)
         links = C.graph(rooms)
         lobbies = [k for k, r in enumerate(rooms) if C.role(r) in ('residential_lobby', 'lobby')

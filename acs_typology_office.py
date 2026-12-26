@@ -9,6 +9,7 @@ REPAIR_SYSTEM is appended to PLANNING_SYSTEM for the layout repair call.
 import math
 
 import acs_typology_common as C
+from acs_residential_access import street_storey
 
 TYPOLOGY = 'office'
 NAME_AR = 'مبنى مكاتب'
@@ -83,6 +84,8 @@ ROOM_TABLE = {
 }
 
 ROLES = tuple(ROOM_TABLE)
+# The words this pack knows a room by; a plan that says another of a room's words is read under them (C.read_roles).
+KNOWN_ROLES = frozenset(ROOM_TABLE) | frozenset(LOADS) | C.TOILET_ROLES
 WORK_ROLES = ('open_office', 'office')
 EGRESS = {'travel_m': (200 * C.FT, 300 * C.FT), 'single_exit': {0: 49, 1: 29, 2: 0},
           'corridor_m': lambda load: 1.118 if load >= 50 else 0.914}
@@ -177,7 +180,7 @@ def program_text(options=None):
              '- مساحة العمل الصافية ' + str(int(per * WORKSPACE_M2)) + ' م² في الدور على الأقل (10 م² لكل مكتب).',
              '- مراحيض الرجال ' + str(C.tiered(males, WC_MALE)) + ' والنساء ' + str(C.tiered(females, WC_FEMALE))
              + ' في كل دور، والمغاسل ' + str(C.tiered(males, LAV)) + ' و' + str(C.tiered(females, LAV)) + '.',
-             '- المخارج: ' + ('درج واحد يكفي' if floors == 1 and per <= 49 else 'درجان متباعدان على الأقل') + '.',
+             '- المخارج: ' + ('درج واحد يكفي' if C.required_exits(per, floors - 1, EGRESS['single_exit']) <= 1 else 'درجان متباعدان على الأقل') + '.',
              '- مقاعد الاجتماعات نحو ' + str(max(4, int(math.ceil(per * 0.2)))) + ' مقعدًا (2 م² للمقعد).']
     if floors >= 3:
         lines.append('- مصعد واحد على الأقل يخدم كل الأدوار.')
@@ -188,6 +191,7 @@ def check(building, options=None):
     """(blocking, advisory) findings of an office layout. ``options``:
     {'employees': int, 'sprinklered': bool|None, 'male_share': float}."""
     options = options or {}
+    building = C.read_roles(building, KNOWN_ROLES)
     out = []
     out += C.required_role_findings(building, {'lobby': 1, 'stairs': 1}, ROOM_TABLE)
     if not any(r for t, _, _ in C.storeys(building) for r in C.rooms_of(building, t)
@@ -199,6 +203,7 @@ def check(building, options=None):
     # QA17 G: a roof stair and its service passage are not an office storey.
     occupied = [lv for lv in C.occupied_levels(building) if not C.is_service_roof(building, lv)]
     storeys = C.storeys(dict(building, levels=occupied))
+    street = street_storey(building)            # None: upper floors handed in alone
     total = 0
     nia = 0.0
     for template, index, n in storeys:
@@ -213,7 +218,7 @@ def check(building, options=None):
                         + 'أبعد نقطة عمل على بعد ' + C.fmt(depth) + ' م من النافذة، أكثر من ' + C.fmt(DAYLIGHT_DEPTH_M)
                         + ' م. قلّل العمق أو أضف واجهة.', 'practice', 'BCO2019', template=template, room=room,
                         fix='keep workrooms within 10.5 m of an exterior wall', depth_m=round(depth, 2)))
-        if index > 0 and not any(C.role(r) in C.TOILET_ROLES for r in rooms):
+        if (street is None or index > street) and not any(C.role(r) in C.TOILET_ROLES for r in rooms):
             out.append(C.finding('OFFICE_STOREY_WITHOUT_TOILETS', 'advisory', C.floor_name(index, building)
                 + ' بلا دورات مياه. في مباني المكاتب تكون دورات المياه في كل دور.', 'practice', 'SA_PRACTICE',
                 template=template, storey=index, fix='add male and female toilets on this storey'))

@@ -23,9 +23,10 @@ import math
 import re
 
 import acs_plot_rules as P
+from acs_dwelling_zoning import VILLA_BEDROOM_MIN_M2 as BEDROOM_MIN_M2
 from acs_geometry_contract import core_room
-from acs_residential_access import OPPOSITE, drawn_passage, edge, enclosed, reachable, shared, wall
-from acs_storey_names import floor_name, street_index
+from acs_residential_access import OPPOSITE, drawn_passage, edge, enclosed, reachable, shared, under_entrance, wall
+from acs_storey_names import floor_name
 
 VILLA_PROGRAM_SOURCE = 'brief:villa-program'
 BEDROOM_MAX_M2 = 30.0          # assumption: one bedroom; its bath and closet are separate rooms
@@ -37,9 +38,8 @@ MASTER_BEDROOM_MAX_M2 = 40.0
 # Live re-verify 2026-12-09 (N11): a quick generation drew the master bedroom 3.30 x 2.80 m
 # (9.2 m² clear) beside bedrooms of 14 m² and a fourth bedroom of 2.80 x 2.80 m (7.8 m²),
 # and the review said «لا توجد ملاحظات». Both are advisory notes, never a block: the
-# smallest bedroom a bed, a wardrobe and the way round them fit in, and a master bedroom
+# smallest bedroom (BEDROOM_MIN_M2, acs_dwelling_zoning), and a master bedroom
 # smaller than another bedroom by more than MASTER_SMALLER_TOL_M2.
-BEDROOM_MIN_M2 = 9.0           # assumption, not a regulation
 MASTER_SMALLER_TOL_M2 = 0.5
 _MASTER = re.compile(r'ماستر|رئيسي|master|principal')
 WINDOW_RUN_M = 0.9             # assumption: exterior wall run long enough for a window
@@ -248,12 +248,11 @@ def _storeys(building):
     return list(first), first
 
 
-def _ground(templates, first):
+def _ground(building, templates):
     """The storey entered from the street among ``templates`` (never the basement under it), or None."""
-    if not templates:
-        return None
-    level = street_index([{'index': first[t]} for t in templates])
-    return next(t for t in templates if first[t] == level)
+    from acs_residential_access import street_level
+    levels = [l for l in P._occupied(building) if l['template'] in templates]
+    return (street_level(levels, building) or (levels[0] if levels else {})).get('template')
 
 
 def _area(room):
@@ -658,13 +657,13 @@ def _overnight_route(t, floor, links, guests, halls):
         _fmt(NEAR_DOOR_M) + ' م أو أقل يحفظ خصوصية الأسرة.', t, room)
 
 
-def _household_advice(building, brief, templates, rooms):
-    """Optional interview answers add review notes only, scoped to this dwelling."""
+def _household_advice(building, brief, templates, rooms, ground):
+    """Optional interview answers add review notes only, scoped to this dwelling. ``ground``: the storey
+    entered from the street (_ground), where the grandparents climb no stair and the guests come in."""
     wanted = household_preferences(brief)
     if not wanted:
         return
-    from acs_site_admission import ground_template
-    ground = ground_template(building)
+    storey = floor_name(_storeys(building)[1].get(ground, 0), building)
     for t in templates:
         if t != ground and not wanted.intersection(('private_corridor', 'screened_baths')):
             continue
@@ -680,10 +679,10 @@ def _household_advice(building, brief, templates, rooms):
                           if role(r) in BED_ROLES and _ELDER.search(_bed_label(r))), None)
             if other:
                 yield _finding('VILLA_ELDER_ROOM', '', _label(*other) +
-                               'تقع خارج الدور الأرضي. انقلها إلى الأرضي لتقليل الحاجة إلى الدرج.', *other)
+                               'تقع خارج ' + storey + '. انقلها إلى ' + storey + ' لتقليل الحاجة إلى الدرج.', *other)
             else:
-                yield _finding('VILLA_ELDER_ROOM', '', 'لم نتعرّف على غرفة نوم للأجداد في الدور الأرضي. '
-                               'حدّد الغرفة باسم «غرفة نوم الأجداد» أو خصّص لهم غرفة في الأرضي.')
+                yield _finding('VILLA_ELDER_ROOM', '', 'لم نتعرّف على غرفة نوم للأجداد في ' + storey + '. '
+                               'حدّد الغرفة باسم «غرفة نوم الأجداد» أو خصّص لهم غرفة في هذا الدور.')
         if t == ground and 'overnight' in wanted and not overnight:
             yield _finding('VILLA_OVERNIGHT_ROOM', '', 'لم نتعرّف على غرفة مستقلة لمبيت الضيوف قرب المدخل. '
                            'حدّدها باسم «غرفة نوم الضيوف» أو خصّص لهم غرفة مستقلة عن المجلس وغرف الأسرة.')
@@ -748,12 +747,12 @@ def check(building, brief, requirements, plot=None, unit=None):
         return blocking, advisory
     every = {t: P._rooms(building, t) for t in templates}
     rooms = {t: [r for r in every[t] if _owned(r, unit)] for t in templates}
-    building_ground = _ground(templates, first)
+    building_ground = _ground(building, templates)
     if unit is not None:
         templates = [t for t in templates if any(_owner_room(r, unit) for r in rooms[t])]
         if not templates:
             return blocking, advisory
-    ground = _ground(templates, first)
+    ground = _ground(building, templates)
     merged = set()
     for t in templates:
         for room in rooms[t]:
@@ -788,7 +787,7 @@ def check(building, brief, requirements, plot=None, unit=None):
                 + separate + '. (' + floor_name(first[t], building) + ')', t, room))
     for item in _small_bedrooms(building, templates, first, rooms, merged, sizes, wall_t):
         add(False, item)
-    for item in _household_advice(building, brief, templates, rooms):
+    for item in _household_advice(building, brief, templates, rooms, building_ground):
         add(False, item)
     baths = {t: [r for r in rooms[t] if role(r) in BATH_ROLES] for t in templates}
     beds = {t: [r for r in rooms[t] if role(r) in BED_ROLES] for t in templates}
@@ -796,7 +795,7 @@ def check(building, brief, requirements, plot=None, unit=None):
         floors = [floor_name(first[t], building) for t in templates if beds[t]]
         add(True, _finding('VILLA_NO_BATHROOM', 'error', 'لا يوجد في المسكن أي حمام أو دورة مياه'
             + (' (غرف النوم في ' + ' و'.join(floors) + ')' if floors else '') + '. أضف حمامًا في كل دور فيه '
-            'غرف نوم، وحمامًا خاصًا لغرفة النوم الرئيسية، ودورة مياه للضيوف في الدور الأرضي قرب المجلس.'))
+            'غرف نوم، وحمامًا خاصًا لغرفة النوم الرئيسية، ودورة مياه للضيوف قرب المجلس.'))
     else:
         for t in templates:
             if beds[t] and not baths[t]:
@@ -817,11 +816,18 @@ def check(building, brief, requirements, plot=None, unit=None):
         guest = shared_baths(baths[ground], rooms[ground])
         # The owner's dwelling drawn only upstairs has no ground floor of its own to ask of.
         if not guest and ground == building_ground:
+            # A house on a slope: the bathroom its guests use may stand under the storey the street meets. The
+            # design has it, so that is told and never stops the approval (26 Dec 2026: the free answer to «أي الدورين
+            # على مستوى الشارع؟» stopped a sound villa with «لا توجد دورة مياه للضيوف في الدور الأرضي», where it was).
+            low = {l['template'] for l in under_entrance(building, P._occupied(building))}
+            below = next(((t, bath) for t in templates if t in low for bath in shared_baths(baths[t], rooms[t])), None)
             # The confirmed bathroom count includes the guest WC (villa form).
-            asked = program is not None or guest_wc_requested(brief)
-            add(asked, _finding('VILLA_GUEST_WC_MISSING', '', 'لا توجد دورة مياه للضيوف في الدور الأرضي '
-                '(حمام يمكن دخوله دون المرور بغرفة نوم أو غرفة السائق أو العاملة). أضفها قرب المجلس أو بهو المدخل حتى لا يعبر الضيوف منطقة الأسرة.'
-                + ('' if asked else ' لم يذكرها الوصف صراحة، فهي ملاحظة لا تمنع الاعتماد.')))
+            asked = not below and (program is not None or guest_wc_requested(brief))
+            add(asked, _finding('VILLA_GUEST_WC_MISSING', '', 'لا توجد دورة مياه للضيوف في ' + floor_name(first[ground], building)
+                + ' (حمام يمكن دخوله دون المرور بغرفة نوم أو غرفة السائق أو العاملة). أضفها قرب المجلس أو بهو المدخل حتى لا يعبر الضيوف منطقة الأسرة.'
+                + (' الحمام الذي يصلون إليه الآن هو «' + _name(below[1]) + '» في ' + floor_name(first[below[0]], building)
+                   + '، فهي ملاحظة لا تمنع الاعتماد.' if below else
+                   '' if asked else ' لم يذكرها الوصف صراحة، فهي ملاحظة لا تمنع الاعتماد.')))
     if plot is None:
         hard = P.zoning_requested(brief)
         found_hard, found_soft = [], []
@@ -853,13 +859,13 @@ def layout_findings(building, requirements, brief=None):
     bedroom the brief sized itself (``brief``) is not called oversized."""
     program = confirmed_program(requirements)
     templates, first = _storeys(building)
-    ground = _ground(templates, first)
+    ground = _ground(building, templates)
     rooms = {t: P._rooms(building, t) for t in templates}
     sizes, wall_t = stated_sizes(brief), _wall_t(building)
     out = []
     for t in templates:
         for room in rooms[t]:
-            area = round(_area(room), 2)
+            area = round(_clear_area(building, room), 2)     # the size the review reads
             if aggregate(room):
                 out.append({'code': 'VILLA_AGGREGATE_ROOM', 'room_ref': [t, room.get('id')], 'area_m2': area,
                             'fix': 'split into separate rooms: one bedroom or one bathroom each, singular names'})

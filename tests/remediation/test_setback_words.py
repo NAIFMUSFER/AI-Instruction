@@ -9,7 +9,7 @@ whatever the brief said.
 acs_brief_check.setback_words gives the stated_setback_m rows; the visitor's
 generator (public/app/core/plot-rules.mjs statedSetbacks, which local-apartment.mjs uses) reads the same cases
 (fixtures/brief_check/setback_words.json; test_setback_words.mjs), and
-warehouse_planning.side_setbacks maps them to the plot's edges from the street.
+acs_brief_check.stated_setbacks maps them to the plot's edges from the street.
 
 Offline: no network, no paid calls.
 Run: ACS_ENV=test PYTHONPATH=.:tests/remediation python3 tests/remediation/test_setback_words.py
@@ -23,7 +23,6 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 
 import acs_brief_check as B  # noqa: E402
-import warehouse_planning as W  # noqa: E402
 
 WORDS = HERE / "fixtures" / "brief_check" / "setback_words.json"
 
@@ -52,8 +51,8 @@ class SetbackWords(unittest.TestCase):
 
     def test_one_side_is_not_every_side(self):
         # «الارتداد الأمامي 6 م» is the front alone: the others stay unstated, not 6 m.
-        self.assertEqual(W.side_setbacks(rows("الارتداد الأمامي 6 م"), "S"), {"S": 6.0})
-        self.assertEqual(W.side_setbacks(rows("الارتداد الأمامي 4 م والخلفي 2 م والجانبي 1.5 م"), "E"),
+        self.assertEqual(B.stated_setbacks({}, "الشارع جنوبي. الارتداد الأمامي 6 م"), {"S": 6.0})
+        self.assertEqual(B.stated_setbacks({}, "الشارع شرقي. الارتداد الأمامي 4 م والخلفي 2 م والجانبي 1.5 م"),
                          {"E": 4.0, "W": 2.0, "N": 1.5, "S": 1.5})
 
     def test_a_setback_from_the_street_is_the_front_alone(self):

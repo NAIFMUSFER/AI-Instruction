@@ -27,6 +27,9 @@ from collections import Counter
 import math
 import re
 
+from acs_room_shape import EDGE_AR
+from acs_storey_names import street_index
+
 TYPOLOGIES = ('clinic', 'polyclinic', 'hospital')
 EPS = 1e-6
 GEOM_TOL = 0.05            # half a wall thickness, as acs_validate.GEOM_TOL
@@ -689,6 +692,15 @@ def _storeys(building):
     return templates, Counter(l['template'] for l in occupied), rooms
 
 
+def _above_the_street(building, templates):
+    """The layouts of the storeys above the one entered from the street, never a basement's."""
+    levels = [l for l in building['levels'] if isinstance(l, dict) and l.get('template') in templates and l.get('kind') != 'roof']
+    street = street_index(levels)
+    at = lambda level: level['index'] if type(level.get('index')) is int else 0
+    entered = {l['template'] for l in levels if at(l) <= street}
+    return [t for t in templates if t not in entered]
+
+
 def _finding(code, severity, message, template=None, room=None, **data):
     out = {'code': code, 'severity': severity, 'message': message}
     if template is not None and room is not None:
@@ -728,9 +740,8 @@ def _program(typology, templates, instances, rooms, out):
 
 
 def _sizes(templates, rooms, out, building=None):
-    import acs_room_dimensions as RD
     import acs_typology_common as C
-    noted = RD.noted_sizes(building if isinstance(building, dict) else {})
+    noted = C.noted_sizes(building)
     for t in templates:
         for room in rooms[t]:
             name = role_of(room.get('role'))
@@ -819,7 +830,7 @@ def _walls(templates, rooms, out):
                                             + ')؛ افصل بينهما بممر أو فراغ غير متسخ.', t, room, other=other.get('id')))
 
 
-def _storey_rules(templates, rooms, out):
+def _storey_rules(templates, rooms, out, upper):
     present = {t: {role_of(r.get('role')) for r in rooms[t]} for t in templates}
     everywhere = set().union(*present.values()) if present else set()
     for t in templates:
@@ -831,7 +842,7 @@ def _storey_rules(templates, rooms, out):
                 out.append(_finding('HC_STOREY_SUPPORT_MISSING', severity, 'في القالب ' + t + ' «' + ROOMS[name]['ar']
                                     + '» بلا ' + '، '.join('«' + ROOMS[n]['ar'] + '»' for n in missing)
                                     + ' في الدور نفسه.', t, role=name, needs=missing))
-    for t in templates[1:]:
+    for t in upper:
         for room in rooms[t]:
             if role_of(room.get('role')) in GROUND_ONLY:
                 out.append(_finding('HC_ENTRANCE_NOT_GROUND', 'error', _label(t, room)
@@ -949,7 +960,7 @@ def layout_findings(building, typology, requirements=None):
     _sizes(templates, rooms, out, building)
     _adjacency(typology, templates, rooms, out)
     _walls(templates, rooms, out)
-    _storey_rules(templates, rooms, out)
+    _storey_rules(templates, rooms, out, _above_the_street(building, templates))
     _daylight(templates, rooms, out)
     _capacity(templates, rooms, out)
     _lifts(typology, templates, instances, rooms, out)
@@ -993,7 +1004,7 @@ def opening_findings(building, typology):
         a = role_of(room.get('role'))
         b = role_of(other.get('role')) if other is not None else ''
         width, height = float(door['width']), door.get('height')
-        where = _label(t, room) + 'باب على الحافة ' + door['edge'] + (' إلى ' + str(other.get('id')) if other else ' خارجي')
+        where = _label(t, room) + 'باب في الجدار ' + EDGE_AR[door['edge']] + (' إلى ' + str(other.get('id')) if other else ' خارجي')
         if _bed_door(a, b, other):
             if width < BED_DOOR_MIN_M - EPS or (_num(height) and height < BED_DOOR_HEIGHT_M - EPS):
                 out.append(_finding('HC_DOOR_NOT_BED_CAPABLE', 'error', where + ' يعبره سرير وعرضه ' + _fmt(width)

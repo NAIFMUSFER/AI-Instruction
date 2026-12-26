@@ -6,7 +6,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {PLACEMENT_CHOICES,parseNumber,plotCommand,plotPreflight,preview,overlay,summaryText,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,villaBrief,villaWithUnits,villaUnitsText} from '../../public/app/core/plot-rules.mjs';
-import {residentialOptions} from '../../public/app/core/residential-program.mjs';
+import {residentialOptions,APARTMENT_ISSUE_NAMES} from '../../public/app/core/residential-program.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let passed = 0;
@@ -270,6 +270,7 @@ check('step-01 module wiring: placement, defaults shown, Arabic digits, re-confi
   const issueNames = {OTHER: 'x'}, scopeNames = {};
   const plot = createPlotRules(root, {storageKey: () => 'draft:plot', issueNames, scopeNames});
   assert.equal(issueNames.PLOT_UPPER_EXTERIOR_DOOR, 'باب خارجي في دور علوي');
+  assert.equal(issueNames.WAREHOUSE_NO_PERSONNEL_EXIT, 'لا باب للأفراد يخرجون منه إلى الخارج', 'the warehouse table is merged too');
   const siteCodes = python(`
 from acs_site_features import access_findings, _ACCESS_NOTES
 site = dict(w=26,d=34,boundary_wall=True,boundary_wall_h=2.4,
@@ -281,7 +282,9 @@ print(json.dumps(sorted(seen)))`, null);
   for (const code of siteCodes) assert.match(issueNames[code], /[ء-ي]/u, code);
   assert.match(issueNames.SITE_GATE_OVERLAP, /تلامس أو تداخل بين بوابتين/);
   assert.match(issueNames.SITE_BOUNDARY_ASSUMPTION, /المفترضة/);
-  assert.match(issueNames.RESIDENTIAL_ACCESS_DISCONNECTED, /مسار الدخول/);
+  // One title for one code: the second one here hid the first, which says what is wrong.
+  assert.equal(PLOT_ISSUE_NAMES.RESIDENTIAL_ACCESS_DISCONNECTED, undefined);
+  assert.match(APARTMENT_ISSUE_NAMES.RESIDENTIAL_ACCESS_DISCONNECTED, /لا يُوصل إليه من المدخل/);
   assert.equal(issueNames.OTHER, 'x');
   assert.ok(scopeNames.plot_rules);
   assert.equal($('cwResidential').next.id, 'cwPlot');

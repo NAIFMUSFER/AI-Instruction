@@ -30,7 +30,8 @@ export const levelName = (index, projections) =>
 export function storeyTitle(level, levels = []) {
   const said = l => typeof l?.name === 'string' ? l.name.trim().split(/\s+/).join(' ').replace(/^مخطط /, '') : '';
   const name = said(level), words = name.split(' '), byNumber = floorLabel(level?.index);
-  const counted = words.length === 2 && ['دور', 'الدور', 'قبو', 'القبو'].includes(words[0]) && /^-*\d+$/.test(words[1]);
+  const counted = words.length === 2 && ['دور', 'الدور', 'قبو', 'القبو'].includes(words[0]) && /^-*\d+$/.test(words[1])
+    || /^(ال)?(دور|طابق)$/.test(name);
   const shared = levels.filter(l => l && l.kind !== 'roof' && said(l) === name).length > 1;
   return /[\u0621-\u064a]/.test(name) && !counted && !shared && ![name, 'الدور ' + name].includes(byNumber) ? name : byNumber;
 }

@@ -245,7 +245,7 @@ def site_expansion_proposal(building, base_revision=None, building_id="bld_0",
     for tmpl, fdef in sorted((building.get("floors") or {}).items()):
         rooms = [r for r in (fdef.get("rooms") or [])
                  if r.get("rect") and len(r["rect"]) == 4
-                 and not _is_envelope(r.get("id", ""))]
+                 and not _is_envelope(r.get("id", ""), r)]
         if not rooms:
             continue
         fits, total, cap = L.area_fits(rooms, W, D)

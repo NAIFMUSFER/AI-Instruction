@@ -205,6 +205,7 @@ page 0 0 1683.78 1190.55
 == review
 can approve: False
 issues PROGRAM_NOT_CONFIRMED × 1
+advisories EGRESS_EXITS_SHORT × 1
 advisories LIGHTING_NOT_DECLARED × 1
 advisories OFFICE_NO_PRAYER_ROOM × 1
 == svg

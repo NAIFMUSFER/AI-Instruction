@@ -49,7 +49,7 @@ export function namedStoreys(text) {
   for (let i = 0; i < ws.length; i++) {
     const k = ws[i].key;
     if (k === 'ارضي') { found.add(0); continue; }
-    if (k === 'قبو' || k === 'بدروم') { found.add(-1); continue; }
+    if (k === 'قبو' || k === 'بدروم' || k === 'بيسمنت') { found.add(-1); continue; }
     if (k === 'سطح') { found.add('roof'); continue; }
     if (!FLOOR_WORDS.has(k) || i + 1 >= ws.length) continue;
     const next = ws[i + 1].key;
@@ -67,6 +67,19 @@ function sideOf(rect, others) {
   if (Math.max(Math.abs(dx), Math.abs(dz)) < 0.5) return null;
   // Plan x grows east from the plot's west edge; z grows south from its north edge.
   return Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? 'في الجهة الشرقية' : 'في الجهة الغربية') : (dz > 0 ? 'في الجهة الجنوبية' : 'في الجهة الشمالية');
+}
+
+/**
+ * The answer, among those the review's questions carry (finding.answer), that a written text is
+ * and nothing more: the words its note gives him, its button's own, or a short way of writing them
+ * («نعم»), in one spelling (wordKey). Such a text is kept as the button keeps it, at no cost; it is
+ * not sent to the AI. null for an edit, or for a question of his.
+ */
+export function answerIn(text, findings) {
+  const said = String(text ?? '').trim();
+  const bare = t => (t.match(/[\p{L}\p{M}\p{N}]+/gu) || []).map(wordKey).join(' ');
+  const same = own => typeof own === 'string' && bare(own) !== '' && (said === own || !/[?؟]/.test(said) && bare(said) === bare(own));
+  return (Array.isArray(findings) ? findings : []).map(f => f?.answer).find(a => a && [a.words, a.label, ...(a.short || [])].some(same)) || null;
 }
 
 /**

@@ -530,7 +530,7 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace .cw-issue-more{flex:1 0 100%;margin:0}
 #designWorkspace .cw-issue-more > summary{min-height:44px;font-size:14px}
 #designWorkspace .cw-issue-more p{margin:0 0 8px;color:var(--cw-text)}
-#designWorkspace #cwIssues li .cw-issue-more button{display:inline-block;margin:0}
+#designWorkspace #cwIssues li .cw-issue-more button{display:inline-block;margin:4px 0;margin-inline-end:8px}
 #designWorkspace #cwAssumptions{margin:0;padding-inline-start:20px}
 #designWorkspace #cwAssumptions li{margin:4px 0}
 #designWorkspace #cwAssumptionsCard:not(.cw-open) #cwAssumptions > li:nth-child(n+4){display:none}

@@ -53,11 +53,27 @@ import math
 import re
 
 from acs_geometry_contract import OUTSIDE_FACE_ROLES, core_room, lift_room, stair_room
-from acs_storey_names import floor_name, said_name
+from acs_api_errors import people
+from acs_storey_names import floor_name, floors_text, said_name, street_index
 
 NOT_OCCUPIED = ("shaft", "roof_deck", "void", "duct")          # beside the stairs and the lifts
 CROWD_ROLES = ("showroom", "shop", "retail", "hall", "assembly", "majlis_hall", "waiting", "prayer",
                "mosque", "classroom", "restaurant", "cafe", "auditorium", "multipurpose")
+
+
+# A store's or a factory's own: its «assembly» and «production_hall» are where its people work.
+CROWD_AT_WORK = tuple(w for w in CROWD_ROLES if w not in ("hall", "assembly"))
+
+
+def gathers(role, industrial=False):
+    """A room people gather in (CROWD_ROLES, within the role's words). «workshop» holds
+    «shop» and is a place of work, not a shop (audit of 25 Dec 2026); a shop's store
+    («shop_storage») holds goods, and its few people are the shop's. ``industrial``: the
+    room stands in a store or a factory, whose assembly line is no assembly hall."""
+    role = str(role or "").lower().replace("workshop", "")
+    return "storage" not in role and any(word in role for word in (CROWD_AT_WORK if industrial else CROWD_ROLES))
+
+
 # Whole words of the building type (review 2026-12-01 #4): «warehouse» contains
 # «house», so a warehouse was checked against the dwelling stair limits.
 RESIDENTIAL = frozenset({"residential", "residence", "residences", "villa", "villas", "apartment", "apartments",
@@ -67,6 +83,7 @@ SPRINKLER_FRACTION = 1.0 / 3.0
 RESIDENTIAL_TWO_STAIRS_FROM = 3     # storey index: the fourth storey above grade and higher
 PERSON_M2 = 9.3                     # business, gross (IBC 2015 Table 1004.1.2)
 SINGLE_EXIT_MAX = 49                # people a storey may have with one exit (Table 1006.3.2)
+CROWD_PERSON_M2 = 2.79              # a room people gather in (gathers): the count ROOM_EXITS holds
 
 
 # ── where each exit rule's value comes from (readiness FB-10, D1-21) ─────────
@@ -113,8 +130,9 @@ RULES = {
         "source": "IBC 2015 Table 1017.2 (S-1, sprinklered: 250 ft) and 1017.2.2 (400 ft)",
         "cited": True, "verified": False},
     "WAREHOUSE_EXITS_SHORT": {
-        "value": "people at 46.5 m2 gross in storage and 9.3 m2 in offices; one exit up to 49 people, two up "
-                 "to 500, three up to 1000, four above",
+        "value": "people at 46.5 m2 gross in storage and 9.3 m2 in offices and production halls; one exit up to "
+                 "49 people, two up to 500, three up to 1000, four above. A shortage found only by counting "
+                 "production halls (their figure is still to be confirmed) or rooms read under another word is told",
         "source": "IBC 2015 Table 1004.1.2 and Table 1006.3.1 (Table 1006.3.2(2) may allow fewer people on "
                   "one exit for storage: for the engineer, D1-21)",
         "cited": True, "verified": False},
@@ -173,7 +191,17 @@ def _ended(message, code):
     return message + " " + note if note else message
 
 
-def exits_needed(index, area, residential, single=False):
+def _people_on(building, rooms):
+    """(people on one storey, how they are counted): its rooms at PERSON_M2 each. A store's or a factory's
+    are warehouse_planning's count, the goods and the work apart."""
+    import warehouse_planning as WP
+    if WP.is_warehouse(building):
+        return WP.occupant_load(rooms), "شخص لكل %g م² في التخزين، ولكل %g م² في المكاتب والإنتاج" % (
+            WP.STORAGE_M2_PER_PERSON, WP.OFFICE_M2_PER_PERSON)
+    return sum(_rect(r)[2] * _rect(r)[3] for r in rooms) / PERSON_M2, "شخص لكل %g م²" % PERSON_M2
+
+
+def exits_needed(index, people, residential, single=False):
     """Exits (stairs) one storey needs: two on a storey of flats from the fourth
     above grade, and on any other storey of more than 49 people; else one. One
     dwelling (``single``: a villa or house) may have one exit on every storey
@@ -182,7 +210,7 @@ def exits_needed(index, area, residential, single=False):
         return 1
     if residential:
         return 2 if index >= RESIDENTIAL_TWO_STAIRS_FROM else 1
-    return 2 if area / PERSON_M2 > SINGLE_EXIT_MAX else 1
+    return 2 if people > SINGLE_EXIT_MAX else 1
 
 
 def second_stair_needed(level_count):
@@ -190,6 +218,19 @@ def second_stair_needed(level_count):
     needs a second stair on its upper storeys (EXIT_COUNT): the quick generator
     plans one and the designer is asked for one."""
     return type(level_count) is int and level_count > RESIDENTIAL_TWO_STAIRS_FROM
+
+
+def short_of_stairs(building, residential, single=False, storeys=None):
+    """{storey above the street: (stairs drawn, stairs needed)} of the storeys above grade with
+    fewer stairs than exits_needed asks: what check blocks as EXIT_COUNT, and what the quick
+    generator asks its layout repair for. ``storeys``: _storeys, when at hand."""
+    out = {}
+    for index, _, rooms in _storeys(building) if storeys is None else storeys:
+        count, _ = _people_on(building, [r for r in rooms if _occupied(r)])
+        drawn, need = sum(1 for r in rooms if stair_room(r)), exits_needed(index, count, residential, single)
+        if index >= 1 and drawn < need:
+            out[index] = (drawn, need)
+    return out
 
 
 # The quick generator's planner prompt and the plan's stated assumption for that second stair.
@@ -247,13 +288,13 @@ def _door_points(room):
     return out
 
 
-EXIT_TO = ("corridor", "lobby", "stair", "hall", "entrance", "foyer", "circulation", "outside")
+EXIT_TO = ("corridor", "lobby", "stair", "hall", "entrance", "foyer", "circulation")
 
 
 def _behind(room, door, rooms):
     """The role of the room on the other side of ``door`` (a door the plan gives
-    no "to" or "pair", as ACS's own plans draw them), or "outside" when no room of
-    the storey is there. B7 (2026-12-10): a mosque hall with doors on its north and
+    no "to" or "pair", as ACS's own plans draw them), or "" when no room of the
+    storey is there. B7 (2026-12-10): a mosque hall with doors on its north and
     west facades was told «فيها باب واحد»; those doors were read as leading nowhere."""
     rect = _rect(room)
     c = door.get("offset")
@@ -271,15 +312,25 @@ def _behind(room, door, rooms):
         if other is not room and r and r[0] - 1e-6 <= p[0] <= r[0] + r[2] + 1e-6 \
                 and r[1] - 1e-6 <= p[1] <= r[1] + r[3] + 1e-6:
             return str(other.get("role") or "")
-    return "outside"
+    return ""
 
 
-def _exit_doors(room, roles, rooms=()):
-    """Doors that lead out (outside, a corridor, lobby or stair), not into a
-    store room or a WC: a showroom's three doors were one exit (audit ENG-02)."""
-    count = 0
+def _exit_doors(room, roles, rooms, ways_out):
+    """(doors that lead out (outside, a corridor, lobby or stair), doors nobody
+    leaves by). A door into a store room or a WC is neither: a showroom's three
+    doors were one exit (audit ENG-02).
+    ``ways_out``: the storey's doors to the outside (acs_residential_access.
+    exit_doors), those of a bay or a cut corner among them; a door for cars or one
+    too narrow for a person leads nobody out, whatever is behind it."""
+    from acs_residential_access import PASSAGE_MIN_M, vehicle_door
+    outside = {id(door) for _, door in ways_out}
+    count, shut = sum(owner is room for owner, _ in ways_out), 0
     for door in room.get("doors") or []:
-        if not isinstance(door, dict) or door.get("kind") == "window":
+        if not isinstance(door, dict) or door.get("kind") == "window" or id(door) in outside:
+            continue
+        width = door.get("width", door.get("w"))
+        if vehicle_door(door) or isinstance(width, (int, float)) and width < PASSAGE_MIN_M - 1e-6:
+            shut += 1
             continue
         target = str(door.get("to") or "")
         if not target and isinstance(door.get("pair"), str):
@@ -290,7 +341,7 @@ def _exit_doors(room, roles, rooms=()):
             target = roles.get(target, target)
         if any(k in target for k in EXIT_TO):
             count += 1
-    return count
+    return count, shut
 
 
 def _residential(building):
@@ -298,19 +349,28 @@ def _residential(building):
     return any(word in RESIDENTIAL for word in re.findall(r"[^\W\d_]+", kind))
 
 
-def _storeys(building):
-    """Occupied storeys above grade, in order, with their rooms."""
+def _storeys(building, under=False):
+    """[(index, level, rooms)] of the occupied storeys above grade, in order: ``index`` counts from the
+    one entered from the street (acs_residential_access.street_storey), so that a plan numbered from its
+    basement up has no storey more than it has. A note names the storey by its ``level``. ``under``: with
+    the storeys under the street, whose ``index`` is negative."""
+    from acs_residential_access import street_storey
     floors = building.get("floors") or {}
     out = []
-    for level in building.get("levels") or []:
-        if not isinstance(level, dict) or level.get("kind") in ("roof", "basement"):
-            continue
-        index = level.get("index")
-        if not isinstance(index, int) or index < 0:
+    levels = [level for level in building.get("levels") or []
+              if isinstance(level, dict) and level.get("kind") != "roof" and isinstance(level.get("index"), int)]
+    street = street_storey(building) or 0
+    for level in levels:
+        index = level["index"] - street
+        if not under and (level.get("kind") == "basement" or index < 0):
             continue
         rooms = (floors.get(level.get("template")) or {}).get("rooms") or []
-        out.append((index, level.get("id") or level.get("template"), [r for r in rooms if _rect(r)]))
+        out.append((index, level, [r for r in rooms if _rect(r)]))
     return sorted(out, key=lambda s: s[0])
+
+
+def _level_id(level):
+    return level.get("id") or level.get("template")
 
 
 STAIR_GAP = 0.1          # the well between the two flights of a U stair
@@ -344,32 +404,88 @@ def _stated_flight(room):
     return None
 
 
+def _as_drawn(building):
+    """The plan with every door in both of the rooms it joins (acs_residential_access.as_drawn):
+    an exit or a passage is the same whichever of its two rooms the door is written in."""
+    try:
+        from acs_residential_access import as_drawn
+        return as_drawn(building)
+    except Exception:             # a plan the geometry check refuses is read as it is written
+        return building
+
+
+def _stopping_stairs(building, storeys):
+    """[(stair room, the storey it starts from, the storeys it serves)]: the stairs above the street
+    storey that do not go down to it, on ``storeys`` (_storeys, in order). One that stands over another
+    stair, or starts on a storey with its own door outside, does."""
+    from acs_core_align import cores
+    from acs_residential_access import exit_doors
+    runs = {}
+    for row in cores(building):
+        if row["kind"] == "stairs":
+            runs.setdefault(row["core"], []).extend((at, r) for at, (_, _, rooms) in enumerate(storeys)
+                                                    for r in rooms if r is row["room"])
+    out = []
+    for run in filter(None, runs.values()):
+        at, room = min(run, key=lambda r: r[0])
+        if storeys[at][0] <= 0 or not at or exit_doors(storeys[at][2], street=False):
+            continue
+        x, z, w, d = _rect(room)
+        if not any(stair_room(o) and _rect(o)[0] < x + w and x < _rect(o)[0] + _rect(o)[2]
+                   and _rect(o)[1] < z + d and z < _rect(o)[1] + _rect(o)[3] for o in storeys[at - 1][2]):
+            out.append((room, at, sorted({a for a, _ in run})))
+    return out
+
+
 def check(building, sprinklered=True):
     if not isinstance(building, dict):
         return []
+    building = _as_drawn(building)
     residential = _residential(building)
     single = residential and _single_dwelling(building)
     floor_height = float(building.get("floor_height") or 3.2)
     wall_t = _wall_t(building)
     fraction = SPRINKLER_FRACTION if sprinklered else 0.5
-    findings = []
+    findings, told = [], {}
+    storeys = _storeys(building)
+    from acs_residential_access import exit_doors, street_storey
+    street = floor_name(street_storey(building) or 0, building)
 
     def add(code, level, room, blocking, ar):
         findings.append({"code": code, "level": level, "room": room, "blocking": blocking, "ar": ar})
 
-    for index, level_id, rooms in _storeys(building):
-        stairs = [r for r in rooms if stair_room(r)]
+    short = short_of_stairs(building, residential, single, storeys)
+
+    def tell(code, room, blocking, ar, **more):
+        """One note for a fault several storeys share, naming them all where it says [floors]."""
+        if (code, room, ar) not in told:
+            add(code, level_id, room, blocking, ar)
+            findings[-1].update(more)
+            told[code, room, ar] = (findings[-1], [])
+        told[code, room, ar][1].append(level["index"])
+
+    # The count from the street decides how many stairs a storey needs, and nothing else: a hall of more than
+    # 49 people with one door passed once its storey was said to be under the street (26 Dec 2026). A crowded
+    # room is measured on every storey, and the stairs on every one but a basement (street_index).
+    lowest = street_index([l for l in building.get("levels") or [] if isinstance(l, dict) and l.get("kind") != "roof"])
+    for index, level, rooms in _storeys(building, under=True):
+        level_id = _level_id(level)
+        stairs = [r for r in rooms if stair_room(r)] if level["index"] >= lowest else []
         occupied = [r for r in rooms if _occupied(r)]
-        area = sum(_rect(r)[2] * _rect(r)[3] for r in occupied)
-        above_grade = index >= 1
-        if above_grade:
-            need = exits_needed(index, area, residential, single)    # the 4th storey above grade and higher
-            why = "دور سكني فوق الثالث" if residential else "دور يتجاوز 49 شخصًا (%.0f م² ÷ 9.3)" % area
-            if len(stairs) < need:
-                # B7: a storey that needs one stair is not «above the third».
-                add("EXIT_COUNT", level_id, None, blocks("EXIT_COUNT"),
-                    "%s يحتاج مخرجين (درجين منفصلين) وفيه %d فقط." % (why, len(stairs)) if need == 2 else
-                    "دور فوق الأرضي بلا درج يصل إليه، ويحتاج درجًا واحدًا على الأقل.")
+        if index in short:
+            _, need = short[index]
+            count, how = _people_on(building, occupied)
+            why = ("الدور السكني الذي تحته ثلاثة أدوار أو أكثر يحتاج درجين منفصلين" if residential else
+                   "دور بمساحة %.0f م² يُحسب فيه %s (%s)، وما زاد على 49 شخصًا يحتاج درجين منفصلين"
+                   % (sum(_rect(r)[2] * _rect(r)[3] for r in occupied), people(math.ceil(count - 1e-6)), how))   # part of a person is a person
+            # B7: a storey that needs one stair is not «above the third».
+            tell("EXIT_COUNT", None, blocks("EXIT_COUNT"),
+                 "[floors] %s. %s. أضف %s إلى %s ويصل إلى الخارج."
+                 % ("بدرج واحد فقط" if stairs else "بلا درج", why,
+                    "درجًا ثانيًا بعيدًا عن الأول، ينزل" if stairs else "درجين متباعدين، ينزل كل منهما", street)
+                 if need == 2 else
+                 "[floors] بلا درج، وكل دور فوق %s يحتاج درجًا واحدًا على الأقل. أضف درجًا ينزل إلى %s." % (street, street),
+                 **({} if need == 2 else {"stairless": []}))      # the storeys with no stair at all, which the review tells once
         if len(stairs) >= 2:
             xs = [p for r in occupied for p in (_rect(r)[0], _rect(r)[0] + _rect(r)[2])]
             zs = [p for r in occupied for p in (_rect(r)[1], _rect(r)[1] + _rect(r)[3])]
@@ -378,9 +494,9 @@ def check(building, sprinklered=True):
                 best = max(min(math.dist(a, b) for a in _door_points(s1) for b in _door_points(s2))
                            for i, s1 in enumerate(stairs) for s2 in stairs[i + 1:])
                 if best < fraction * diagonal - 1e-6:
-                    add("EXIT_SEPARATION", level_id, None, blocks("EXIT_SEPARATION"),
-                        "الدرجان متقاربان: %.1f م بين بابيهما، والمطلوب %.1f م على الأقل (ثلث قطر الدور %.1f م، بافتراض مرشات)."
-                        % (best, fraction * diagonal, diagonal))
+                    tell("EXIT_SEPARATION", None, blocks("EXIT_SEPARATION"),
+                         "[floors]: الدرجان متقاربان، %.1f م بين بابيهما، والمطلوب %.1f م على الأقل (ثلث قطر الدور %.1f م، "
+                         "بافتراض مرشات). أبعد أحد الدرجين، أو انقل بابه إلى الطرف الأبعد." % (best, fraction * diagonal, diagonal))
         for stair in stairs:
             if not _stair_fits(_rect(stair), floor_height, residential, wall_t):
                 add("STAIR_FIT", level_id, stair.get("id"), True,
@@ -397,18 +513,41 @@ def check(building, sprinklered=True):
                     "بعرض %.2f م. وسّع غرفة الدرج أو صحّح عرض القلبة."
                     % (stair.get("id"), flight, clear, max(0.0, clear / 2)))
         if not residential:
+            from acs_geometry_contract import INDUSTRIAL_TYPES
+            industrial = str((building.get("meta") or {}).get("type") or "").strip().lower() in INDUSTRIAL_TYPES
             roles = {r.get("id"): str(r.get("role") or "") for r in rooms}
+            ways_out = None
             for room in occupied:
                 role = str(room.get("role") or "")
-                if not any(k in role for k in CROWD_ROLES):
+                if not gathers(role, industrial):
                     continue
-                people = _rect(room)[2] * _rect(room)[3] / 2.79
-                out = _exit_doors(room, roles, rooms)
-                if people > 49 and out < 2:
-                    add("ROOM_EXITS", level_id, room.get("id"), True,
-                        "«%s» تتسع لنحو %d شخصًا وتحتاج بابين إلى الخارج أو إلى ممر، %s."
-                        % (said_name(room), int(people),
-                           "وفيها باب واحد منهما" if out == 1 else "ولا يؤدي أي من أبوابها إلى الخارج أو إلى ممر"))
+                if _rect(room)[2] * _rect(room)[3] / CROWD_PERSON_M2 <= SINGLE_EXIT_MAX:
+                    continue
+                if ways_out is None:
+                    ways_out = exit_doors(rooms, industrial, index <= 0)
+                out, shut = _exit_doors(room, roles, rooms, ways_out)
+                if out < 2:
+                    # The storey's note says how many people are counted on it; a second count of the
+                    # same hall, by another table, read as an error (26 Dec 2026).
+                    tell("ROOM_EXITS", room.get("id"), True,
+                         "«%s» في [floors] قاعة تتسع لأكثر من %d شخصًا وتحتاج بابين إلى الخارج أو إلى ممر، %s%s. %s."
+                         % (said_name(room), SINGLE_EXIT_MAX,
+                            "وفيها باب واحد منهما" if out == 1 else "ولا يؤدي أي من أبوابها إلى الخارج أو إلى ممر",
+                            "، ولا يُحسب باب السيارات ولا فتحة أضيق من نصف متر" if shut else "",
+                            "أضف بابًا ثانيًا بعيدًا عن الأول" if out == 1 else "أضف بابين متباعدين"))
+    for note, on in told.values():
+        note["ar"] = note["ar"].replace("[floors]", floors_text(on, building))
+        if "stairless" in note:
+            note["stairless"] = on
+    stops = _stopping_stairs(building, storeys) if not single else ()
+    for room, at, serves in stops:
+        # Told where the stairs that do go down are fewer than two (of a home's storey, than it needs).
+        if any(sum(stair_room(r) for r in storeys[s][2]) - sum(s in other for _, _, other in stops)
+               < (exits_needed(storeys[s][0], 0, True) if residential else 2) for s in serves):
+            add("EXIT_STAIR_STOPS", _level_id(storeys[at][1]), room.get("id"), False,
+                "الدرج «%s» يبدأ من %s ولا ينزل إلى %s، فلا يخرج به أحد من المبنى ولا يُعد مخرج هروب. مدّه إلى %s وافتحه "
+                "على الخارج أو على ممر يصل إلى باب خارجي، أو أضف درجًا آخر يصل إليه."
+                % (said_name(room), floor_name(storeys[at][1]["index"], building), street, street))
     return findings + dead_ends(building, residential)
 
 
@@ -505,18 +644,17 @@ def _passages(rooms):
 
 
 def _dead_end_storeys(building, residential=None):
-    """(residential, [(index, level_id, rooms)]) of the storeys the dead-end measure looks at."""
+    """(residential, [(index, level, rooms)]) of the storeys the dead-end measure looks at."""
     residential = _residential(building) if residential is None else residential
     single = residential and _single_dwelling(building)
     storeys = _storeys(building)
     if residential and not any(r.get("unit_id") for _, _, rooms in storeys for r in rooms):
         return residential, []
     out = []
-    for index, level_id, rooms in storeys:
+    for index, level, rooms in storeys:
         occupied = [r for r in rooms if _occupied(r)]
-        if index >= 1 and exits_needed(index, sum(_rect(r)[2] * _rect(r)[3] for r in occupied),
-                                       residential, single) >= 2:
-            out.append((index, level_id, rooms))
+        if index >= 1 and exits_needed(index, _people_on(building, occupied)[0], residential, single) >= 2:
+            out.append((index, level, rooms))
     return residential, out
 
 
@@ -537,8 +675,9 @@ def dead_ends(building, residential=None):
     exits. Once per corridor, named with the first storey it is on."""
     if not isinstance(building, dict):
         return []
+    building = _as_drawn(building)
     out, seen = [], set()
-    for index, level_id, rooms in _dead_end_storeys(building, residential)[1]:
+    for _, level, rooms in _dead_end_storeys(building, residential)[1]:
         links = _passages(rooms)
 
         def leads_on(j, i):
@@ -578,8 +717,8 @@ def dead_ends(building, residential=None):
                 continue
             seen.add(key)
             name = said_name(room)
-            storey = floor_name(index, building)
-            out.append({"code": "EGRESS_DEAD_END", "level": level_id, "room": room.get("id"),
+            storey = floor_name(level["index"], building)
+            out.append({"code": "EGRESS_DEAD_END", "level": _level_id(level), "room": room.get("id"),
                         "blocking": blocks("EGRESS_DEAD_END"),
                         "ar": "«%s» في %s ممر مسدود الطرف: يمتد نحو %.1f م بعد آخر مخرج منه (درج أو ممر يؤدي إلى "
                               "غيره) وتفتح عليه أبواب، والحد %.1f م في دور يلزمه مخرجان. اجعله يصل بين "
@@ -590,10 +729,6 @@ def dead_ends(building, residential=None):
 def apartment_parking(units):
     """Stalls MOMAH requires for apartments (اشتراطات المباني السكنية 2024): 1.5 per flat."""
     return math.ceil(1.5 * max(0, int(units)))
-
-
-def summary_ar(findings):
-    return ["تنبيه سلامة: " + f["ar"] for f in findings if f.get("blocking")]
 
 
 def stair_advisories(building, skip=()):
@@ -621,6 +756,35 @@ def stair_advisories(building, skip=()):
             item["room_ref"] = [template, f["room"]]
         out.append(item)
     return out[:16]
+
+
+def shut_stairs(building):
+    """The stair rooms that nobody on their storey can walk into while another stair serves it
+    (26 December 2026): the storey counts them as its second way out, and the review said nothing.
+    Told, never blocking. A storey no stair opens onto, and a stair shut at the street, are
+    findings of the access check already (acs_residential_access.issues)."""
+    try:
+        from acs_residential_access import shared
+        building = _as_drawn(building)
+        storeys = [l for l in building["levels"] if l.get("kind") != "roof"]
+        street, out, seen = street_index(storeys), [], set()
+        for level in storeys:
+            template = level.get("template")
+            rooms = _storey_rooms(building, level)
+            stairs = [r for r in rooms if stair_room(r)]
+            if level.get("index") == street or template in seen or len(stairs) < 2:
+                continue
+            seen.add(template)
+            shut = [s for s in stairs if not any(shared(s, r, True) for r in rooms if r is not s)]
+            if len(shut) == len(stairs):
+                continue
+            out += [{"code": "STAIR_SHUT", "severity": "advisory", "room_ref": [template, s.get("id")],
+                     "message": "تنبيه درج: %s لا باب له على هذا الدور، فلا يصل إليه أحد من فراغاته ولا يصلح "
+                                "مخرجًا ثانيًا له. أضف بابًا بينه وبين الممر أو الفراغ المجاور."
+                                % _room_words(s, level, building)} for s in shut]
+        return out[:16]
+    except Exception:
+        return []
 
 
 # ── the stair the sheets draw, against the code (FE-1, 2026-12-08) ──────────
@@ -772,22 +936,39 @@ def _short_parts(item, rmax, tmin, wmin):
     return short
 
 
-def stair_room_text(heights=(3.2, 3.6, 4.0)):
+def _up(value):
+    """A least size to the centimetre, never under what the check holds: 4.304 -> 4.31, 0.914 -> 0.92."""
+    return math.ceil(value * 100 - 1e-6) / 100
+
+
+def stair_size(height, served=None):
+    """(clear length, clear width, flight, floor landing, tread, riser) of the two-flight stair room
+    the review passes at a storey ``height``. ``served`` None: the code minimum of a home. "villa" or
+    "shared": the main stair of one home, or of several, with the width the review notes on top
+    (MAIN_STAIR_WIDTH_MIN_M: each landing at least the flight). "general": a building of another use."""
+    import acs_drafting_standards as STD
+    code = STD.STAIR["general" if served == "general" else "dwelling"]
+    rmax, tmin = code["riser_max_m"]["value"], code["tread_min_m"]["value"]
+    flight, landing = code["width_min_m"]["value"], FLOOR_LANDING_MIN_M
+    if served in STD.MAIN_STAIR_WIDTH_MIN_M:
+        flight = landing = _up(max(flight, STD.MAIN_STAIR_WIDTH_MIN_M[served]["value"]))
+    length, _ = _needed({}, set(), None, height, 0.0, rmax, tmin, flight, flight)
+    return length + landing - FLOOR_LANDING_MIN_M, 2 * flight + STAIR_GAP, flight, landing, tmin, rmax
+
+
+def stair_room_text(heights=(3.2, 3.6, 4.0), served=None, width_min=0.0):
     """One prompt line: the clear size a two-flight stair room needs (N9, live 2026-12-09:
     a villa's 3.80 m stair room left a 0.16 m floor landing at a 3.6 m storey height and
-    the review refused the paid draft). The sizes stair_review asks, for a dwelling."""
-    import acs_drafting_standards as STD
-    code = STD.STAIR["dwelling"]
-    rmax, tmin = code["riser_max_m"]["value"], code["tread_min_m"]["value"]
-    wmin = code.get("width_min_small_m", code["width_min_m"])["value"]
-    wdraw = code["width_min_m"]["value"]
-    lengths = [(h, _needed({}, set(), None, h, 0.0, rmax, tmin, wmin, wdraw)) for h in heights]
-    width = lengths[0][1][1]
-    return ("Stair room (role stairs, two flights and a half landing): clear width at least %.2f m and "
-            "clear length at least %s (a 0.85 m floor landing at the door, %.3f m treads, risers up to %.3f m); "
+    the review refused the paid draft). The sizes stair_review asks, for the stair ``served``
+    names (stair_size), each rounded up: 4.30 m was told for the 4.304 m a 4.0 m storey needs.
+    ``width_min``: the width another check of the same building holds, when it is the larger."""
+    rows = [(h, stair_size(h, served)) for h in heights]
+    _, width, flight, landing, tread, riser = rows[0][1]
+    return ("Stair room (role stairs, two flights of %.2f m and a half landing): clear width at least %.2f m and "
+            "clear length at least %s (a %.2f m floor landing at the door, %.3f m treads, risers up to %.3f m); "
             "add the wall thickness to the rectangle." % (
-                width, ", ".join("%.2f m for a %.1f m storey height" % (need[0], h) for h, need in lengths),
-                tmin, rmax))
+                _up(flight), _up(max(width, width_min)),
+                ", ".join("%.2f m for a %.1f m storey height" % (_up(row[0]), h) for h, row in rows), landing, tread, riser))
 
 
 def _door_onto(side, u0, u1, role, frame):
@@ -795,8 +976,9 @@ def _door_onto(side, u0, u1, role, frame):
     flight rising from this floor (flight A, on its own side past its first
     riser), the flight descending from it (flight B, past its last riser), or
     the half landing at the far end (a storey height away from this floor: under
-    it, headroom about 1.5 m; over it, the stair well). None for a door onto the
-    floor landing, or onto floor under a flight high overhead."""
+    it, headroom about 1.5 m; over it, the stair well), or the open well over the
+    lower storey's flight A where no flight rises from this one (the top storey).
+    None for a door onto the floor landing, or onto floor under a flight high overhead."""
     up, down = role in ("up", "both"), role in ("down", "both")
     a0, b0, landing, length = frame["a0"], frame["b0"], frame["landing"], frame["length"]
 
@@ -807,6 +989,8 @@ def _door_onto(side, u0, u1, role, frame):
         return "بسطة منتصف الدرج"
     if side == "v0" and up and past(a0) or side == "v1" and down and past(b0):
         return "درجات القلبة" if u0 < landing - DOOR_OVERLAP_M else "بسطة منتصف الدرج"
+    if side == "v0" and down and a0 - 1e-6 <= u0 < landing - DOOR_OVERLAP_M:
+        return "فراغ الدرج فوق الدور الذي تحته"      # nothing of the doorway is on the floor landing
     if side in ("v0", "v1") and past(landing):
         return "بسطة منتصف الدرج"
     return None
@@ -886,20 +1070,21 @@ def _main_width(level, room, item, served, words):
             "message": _ended(message, "STAIR_MAIN_WIDTH")}
 
 
-def _discontinuous(drawn, building):
+def _discontinuous(drawn, cores, building):
     """STAIR_FLIGHT_DISCONTINUOUS findings (FB-12, D1-30): two storeys one stair joins
     (acs_plan_drafting.stair_room_links) whose floor landings ACS draws at different
     ends of the stair room, or with the flights turned, so the flight that leaves one
     storey does not arrive on the other's floor landing. The finding names the
     storey whose end the core's other storeys do not share (the upper one on a tie),
-    the one a door move mends (acs_residential_generation._stair_landing_moves)."""
+    the one a door move mends (acs_residential_generation._stair_landing_moves). ``cores``:
+    acs_core_align.core_ids of the building."""
     from collections import Counter
     runs = {}
     for level, room, item, _ in drawn:
         if item is None or not isinstance(room, dict) or item.get("role") == "none":
             continue
-        core = room.get("core_id") or tuple(_rect(room) or ())
-        runs.setdefault(core, []).append((level, room, item))
+        ref = (level.get("template"), room.get("id"))
+        runs.setdefault(cores.get(ref) or ref, []).append((level, room, item))
     out, seen = [], set()
     for entries in runs.values():
         way = lambda it: (bool(it["frame"]["along_x"]), it["frame"]["end"])
@@ -1003,17 +1188,20 @@ def _lift_finding(level, room, lifts, served, words):
             "message": _ended(message, "LIFT_OPENS_INTO_STAIR")}
 
 
-def stair_review(building, transcription=False):
+def stair_review(building, transcription=False, notes_too=True):
     """(blocking issues, advisory notes) for the review: the stair drawn in each
     stair room against the code minimum (risers, treads, flight width, half
     landing), its floor landing, and the doors onto it; then the room notes of
-    stair_advisories for what is not already a blocking finding."""
+    stair_advisories for what is not already a blocking finding. No note changes what
+    blocks: a search that reads only the blocking issues leaves them out (``notes_too``)."""
     import acs_drafting_standards as STD
     try:
         from acs_plan_drafting import drawn_room_stairs
         drawn = drawn_room_stairs(building)
     except Exception:
-        return [], stair_advisories(building)
+        return [], stair_advisories(building) + shut_stairs(building) if notes_too else []
+    from acs_core_align import core_ids
+    cores = core_ids(building)
     kind = "dwelling" if STD.residential_type((building.get("meta") or {}).get("type", "residential")) else "general"
     code = STD.STAIR[kind]
     rmax, tmin = code["riser_max_m"]["value"], code["tread_min_m"]["value"]
@@ -1026,7 +1214,7 @@ def stair_review(building, transcription=False):
         if not isinstance(room, dict):
             continue
         ref = [level.get("template"), room.get("id")]
-        core = room.get("core_id") or tuple(_rect(room) or ref)   # one core on several storeys: once
+        core = cores.get(tuple(ref)) or tuple(ref)   # one core on several storeys: once
         words = _room_words(room, level, building)
         if item is None:
             if core not in sized:
@@ -1095,11 +1283,11 @@ def stair_review(building, transcription=False):
                                         % (str(lift.get("name") or lift.get("id")).strip()[:40], words, onto))
                 blocking.append(found)
                 break
-    blocking += _discontinuous(drawn, building)
+    blocking += _discontinuous(drawn, cores, building)
     # The room notes of a core already found short are that finding's words.
     skip = [[lv.get("template"), r.get("id")] for lv, r, _, _ in drawn
-            if isinstance(r, dict) and (r.get("core_id") or tuple(_rect(r) or ())) in sized]
-    notes = unjoined + stair_advisories(building, skip=skip)
+            if isinstance(r, dict) and (cores.get((lv.get("template"), r.get("id"))) or (lv.get("template"), r.get("id"))) in sized]
+    notes = unjoined + (stair_advisories(building, skip=skip) + shut_stairs(building) if notes_too else [])
     later = _later_rule()
     if told_only:
         # The explicit stairs are measured since 2026-12-23. A stair ACS wrote itself is

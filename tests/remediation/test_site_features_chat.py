@@ -205,16 +205,18 @@ class Lifecycle(unittest.TestCase):
         candidate = copy.deepcopy(before)
         candidate['floors']['level_0']['rooms'].append(pool_yard())
 
-        # The bug as the auditor saw it: V2 blocked until the «room» reaches the entrance.
+        # What the auditor saw: the pool's yard kept as a room, and V2 blocked until it reached the
+        # entrance. A garden is no room to be reached (audit 25 Dec 2026): walled in, it is told.
         raw = PlanLockWorkspace(verifier=existing_geometry_verifier)
         revision = S.workspace(self.store, PROJECT, ACTOR).get(v1)
-        blocked = raw.review(raw.propose(candidate, brief=revision.brief,
-                                         requirements=json.loads(revision.requirements_json),
-                                         expected_head=None, note='raw').id)
-        self.assertFalse(blocked['can_approve'])
-        self.assertTrue(any('level_0_pool_yard_1' in (i.get('message') or '')
-                            and 'اربط هذا الفراغ بمدخل المسكن' in i['message'] for i in blocked['issues']),
-                        blocked['issues'])
+        kept = raw.review(raw.propose(candidate, brief=revision.brief,
+                                      requirements=json.loads(revision.requirements_json),
+                                      expected_head=None, note='raw').id)
+        yard = ['level_0', 'level_0_pool_yard_1']
+        self.assertNotIn(yard, [i.get('room_ref') for i in kept['issues']])
+        self.assertEqual([i['message'].split(' في ')[0] for i in kept['advisories'] if i.get('room_ref') == yard
+                          and i['code'] == 'RESIDENTIAL_ACCESS_DISCONNECTED'],
+                         ['لا باب ولا بوابة إلى «حديقة خلفية - مسبح وممشى»'])
 
         v2 = self.chat(v1, candidate, DESIGNER_REQUEST)
         saved = S.workspace(self.store, PROJECT, ACTOR).get(v2).model
@@ -338,6 +340,57 @@ class Rules(unittest.TestCase):
         self.assertEqual(A._room_pool_depth({'pool': {'depth': 1.6}}), 1.6)
         self.assertIsNone(A._room_pool_depth({'pool': {}}))
 
+    def test_an_open_air_pool_room_is_the_pool_whatever_its_id(self):
+        # Before 2026-12-25 only the «garden» in the example's id moved it: the same open-air room
+        # with the id «pool» stayed a room of the house, with no door to it.
+        for room_id, role, name in (('pool', 'pool', 'المسبح'), ('level_0_7', 'swimming_pool', 'مسبح خارجي'),
+                                    ('level_0_7', '', 'حوض سباحة')):
+            with self.subTest(id=room_id, role=role):
+                building = model()
+                building['site'] = {'w': 25, 'd': 30}
+                building['floors']['ground']['rooms'].append(
+                    {'id': room_id, 'name': name, 'role': role, 'rect': [8, 21, 8, 4], 'walls': 'none'})
+                out = A.lift_outdoor(building)
+                self.assertNotIn(room_id, [r['id'] for r in out['floors']['ground']['rooms']])
+                self.assertEqual([(g['kind'], g['rect']) for g in out['site']['garden']],
+                                 [('pool', [8.0, 21.0, 8.0, 4.0])])
+        # With walls it is a pool hall of the house, and an indoor one stays whatever its walls.
+        for room in ({'id': 'pool', 'name': 'المسبح', 'role': 'pool'},
+                     {'id': 'pool', 'name': 'مسبح داخلي', 'role': 'pool', 'walls': 'none'}):
+            building = model()
+            building['site'] = {'w': 25, 'd': 30}
+            building['floors']['ground']['rooms'].append(dict(room, rect=[8, 21, 8, 4]))
+            self.assertIs(A.lift_outdoor(building), building)
+
+    def test_an_open_indoor_space_never_becomes_a_garden(self):
+        # An open living or dining area that looks at the garden is named for it and stays a room.
+        for room in ({'id': 'garden_living', 'name': 'صالة تطل على الحديقة', 'role': 'living'},
+                     {'id': 'garden_dining', 'name': 'طعام الحديقة', 'role': 'dining'},
+                     {'id': 'garden_play', 'name': 'منطقة ألعاب الأطفال', 'role': 'playroom'},
+                     {'id': 'garden_hall', 'name': 'ممر الحديقة', 'role': 'corridor'},
+                     {'id': 'garden_gym', 'name': 'نادي', 'role': 'gym'},
+                     {'id': 'kitchen', 'name': 'مطبخ الحديقة', 'role': 'kitchen'}):
+            with self.subTest(room=room['id']):
+                building = model()
+                building['site'] = {'w': 25, 'd': 30}
+                building['floors']['ground']['rooms'].append(dict(room, rect=[8, 21, 8, 4], walls='none'))
+                self.assertIs(A.lift_outdoor(building), building)
+
+    def test_a_garden_or_a_pool_moves_to_the_site_whatever_its_outdoor_role_is_called(self):
+        # 2026-12-25: with a role off a short list («outdoor_area», «open_area», «recreation»), the back
+        # garden stayed a room of the house and the villa could no longer be approved.
+        for role in ('yard', 'outdoor', 'outdoor_area', 'outdoor_space', 'outdoor_seating', 'outdoor_living',
+                     'open_area', 'green', 'planting', 'amenity', 'recreation', 'leisure', 'play', 'sports', 'site', ''):
+            for name, kind in (('الحديقة الخلفية', 'garden'), ('المسبح', 'pool')):
+                with self.subTest(role=role, name=name):
+                    building = model()
+                    building['site'] = {'w': 25, 'd': 30}
+                    building['floors']['ground']['rooms'].append(
+                        {'id': 'level_0_back', 'name': name, 'role': role, 'rect': [8, 21, 8, 4], 'walls': 'none'})
+                    out = A.lift_outdoor(building)
+                    self.assertNotIn('level_0_back', [r['id'] for r in out['floors']['ground']['rooms']])
+                    self.assertEqual([g['kind'] for g in out['site']['garden']], [kind])
+
     def test_pool_object_in_a_real_room_moves_at_its_plot_coordinates(self):
         building = model()
         family = {'id': 'family', 'name': 'الصالة', 'role': 'living', 'walls': ['N', 'S', 'E', 'W'],
@@ -404,18 +457,15 @@ class Rules(unittest.TestCase):
                 self.assertIs(A.lift_outdoor(building), building)
         # Only basements: no floor holds the garden.
         self.assertIsNone(A.ground_template(villa([{'index': -1, 'template': 'basement', 'kind': 'basement'}])))
-        # The basement test is the zoning check's, restated (server modules do not import it).
-        from acs_dwelling_zoning import level_kind
-        building = villa([ground])
-        for level in (ground, dict(ground, index=1), {'index': -1, 'template': 'ground'},
-                      {'index': 0, 'template': 'ground', 'elevation': -1.0},
-                      {'index': 0, 'template': 'ground', 'elevation': -0.9}, {'index': 0, 'template': 'ground', 'id': 'B1'},
-                      {'index': 0, 'template': 'ground', 'id': 'lb1'}, {'index': 0, 'template': 'ground', 'name': 'القبو'},
-                      {'index': 0, 'template': 'ground', 'name': 'تحت مستوى الأرض'},
-                      {'index': 0, 'template': 'ground', 'name': 'Cellar'}, {'index': 0, 'template': 'ground', 'kind': 'Basement'},
-                      {'index': 0, 'template': 'ground', 'name': 'الدور الأرضي'}):
+        # The garden goes to the storey at the street, whatever one says of the storey under it.
+        for level in ({'index': -1}, {'index': 0, 'elevation': -1.0}, {'index': 0, 'id': 'B1'}, {'index': 0, 'name': 'القبو'},
+                      {'index': 0, 'name': 'تحت مستوى الأرض'}, {'index': 0, 'name': 'Cellar'}, {'index': 0, 'kind': 'Basement'}):
             with self.subTest(level=level):
-                self.assertEqual(A._basement(level), level_kind(building, level) == 'basement')
+                self.assertEqual(A.ground_template(villa([dict(level, template='under'), dict(ground, index=1)])), 'ground')
+        for level in ({'index': 0, 'elevation': -0.9}, {'index': 0, 'name': 'الدور الأرضي'}, {'index': 0}):
+            with self.subTest(level=level):
+                self.assertEqual(A.ground_template(villa([dict(level, template='ground'), {'index': 1, 'template': 'up'}])),
+                                 'ground')
 
     def test_a_walk_asked_around_a_pool_in_a_large_garden_is_a_disclosed_ring(self):
         building = model()

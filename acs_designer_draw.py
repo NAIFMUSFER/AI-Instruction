@@ -44,11 +44,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import acs_geometry_contract as GC  # noqa: E402  (beside this file: the sandbox mounts them)
 import acs_report_facts as RF  # noqa: E402
+import acs_residential_access as ACCESS  # noqa: E402
 import acs_roof as ROOF  # noqa: E402
 import acs_storey_geometry as SG  # noqa: E402
+from acs_core_align import core_kind, joined  # noqa: E402
 from acs_geometry_contract import parapet_spans  # noqa: E402
 from acs_site_features import access_layout, car_stalls, drawn_stalls, ground_level, site_features, stalls_said, street_sides, street_width, surface_kind  # noqa: E402
-from acs_storey_names import storey_name, street_index  # noqa: E402
+from acs_storey_names import number_from_street, storey_name, street_index  # noqa: E402
 
 VERSION = 2
 OUTPUTS = "/mnt/session/outputs"
@@ -74,7 +76,7 @@ GUARD_H = 1.1                                # a wall that only open-air rooms s
 SECTION_LETTERS = ("أ", "ب")
 PLAN_NORTH_DEG = {"up": 0, "right": 90, "down": 180, "left": 270}
 MAIN_ROLES = ("majlis", "living", "family", "hall", "salon", "reception", "lobby", "dining", "open_office",
-              "prayer_hall", "classroom", "waiting", "showroom", "sales", "storage", "warehouse", "kitchen",
+              "prayer", "meeting", "classroom", "waiting", "showroom", "sales", "storage", "warehouse", "kitchen",
               "office", "bedroom", "entrance", "corridor")
 WET_ROLES = ("bath", "wc", "toilet", "wash", "laundry", "ablution", "shower", "kitchen", "pantry")
 WALK_ROLES = ("corridor", "hall", "lobby", "entrance", "passage", "stair", "elevator", "lift", "circulation")
@@ -412,10 +414,13 @@ class Floor:
                     head = sill + (height if height and height > 0 else (1.4 if window else 2.1))
                     # Listed on both rooms: one opening. One above another on the same wall
                     # (a high window over a low one, their heights apart) is two (review 93).
-                    if any(p["axis"] == axis and abs(p["fixed"] - fixed) < 0.01 and abs(p["c"] - centre) < 0.11
-                           and (p["kind"] == "window") == window
-                           and min(p["head"], head) - max(p["sill"], sill) > TOL for p in out):
-                        continue
+                    listed = next((p for p in out if p["axis"] == axis and abs(p["fixed"] - fixed) < 0.01
+                                   and abs(p["c"] - centre) < 0.11 and (p["kind"] == "window") == window
+                                   and min(p["head"], head) - max(p["sill"], sill) > TOL), None)
+                    if listed is not None:
+                        if not SG.cut_behind(listed["item"]) or SG.cut_behind(o):
+                            continue
+                        out.remove(listed)            # the door itself, not its cut in the wall behind
                     a, b = centre - width / 2, centre + width / 2
                     if not self.on_wall(axis, fixed, a, b):
                         self.skipped.append((_text(r.get("id")), _text(o.get("id")), "no wall under its whole width"))
@@ -478,6 +483,7 @@ class Design:
     def __init__(self, building):
         if not isinstance(building, dict) or not isinstance(building.get("floors"), dict):
             raise DrawingError("building.json has no floors")
+        number_from_street(building)                    # named as the plan ACS keeps of it
         self.b = b = building
         self.meta = b.get("meta") if isinstance(b.get("meta"), dict) else {}
         self.industrial = str(self.meta.get("type", "residential")).lower() in RF.INDUSTRIAL
@@ -554,9 +560,9 @@ class Design:
             if rooms and level.get("template") not in floors:
                 floors[level["template"]] = {"rooms": rooms}
                 stated.append(dict(level, elevation=_f(level.get("elevation"), (_f(level.get("index")) or 0.0) * self.fh)))
-        self.built = ROOF.with_default_roof(dict(
+        self.built = ROOF.with_default_roof(ACCESS.one_doorway(dict(
             b, floors=floors, levels=self.levels + stated, floor_height=self.fh, wall_h=self.wh, wall_t=self.t,
-            site=b.get("site") if isinstance(b.get("site"), dict) else {}))[0]
+            site=b.get("site") if isinstance(b.get("site"), dict) else {})))[0]
         self.levels = [l for l in self.built["levels"] if l.get("kind") != "roof"]
         self.roofs = sorted((l for l in self.built["levels"] if l.get("kind") == "roof"), key=lambda l: l["elevation"])
         self._floors = {l["node"]: Floor(self, self.built["floors"][l["template"]]["rooms"], index=l["index"],
@@ -666,24 +672,25 @@ class Design:
 
     # ── stairs ──
     def stairs(self, level):
-        """The stair rooms of a level that climb to the next, with their layout."""
+        """The stair rooms of a level that climb to the next (acs_core_align.joined), with their layout."""
         upper = self.above(level)
         if upper is None:
             return []
-        out, above = [], [r for r in self.floor(upper).rooms if GC.stair_room(r)]
+        out = []
         for r in self.floor(level).rooms:
             if not GC.stair_room(r):
                 continue
-            core = r.get("core_id")
-            if any((core and o.get("core_id") == core) or _overlap(r["rect"], o["rect"]) > 0.5 for o in above):
+            if upper["template"] in joined(self.b, level["template"], r):
                 rise = self.rise(level)
-                risers = RF.drawn_risers(self.b, r, rise, self.floor(level).clear.get(id(r)))
-                out.append((r, stair_layout(self, r, rise, risers)))
+                own = ACCESS.stair_as_drawn(self.built, r)        # its door may be written in the hall
+                risers = RF.drawn_risers(self.b, own, rise, self.floor(level).clear.get(id(r)))
+                out.append((r, stair_layout(self, own, rise, risers)))
         return out
 
     def main_entrance(self):
-        """(level, opening, outward (dx, dz)) of the main entrance door, or None."""
-        level = self.street_level()
+        """(level, opening, outward (dx, dz)) of the main entrance door, on the storey the review says people
+        come into (acs_residential_access.entered_index), or None."""
+        level = ACCESS.street_level(self.levels, self.b)
         floor, best = self.floor(level), None
         for o in floor.openings:
             if o["kind"] == "window" or o["item"].get("dock"):
@@ -1111,7 +1118,7 @@ def room_fill(floor, room, at_grade=True):
         return SITE_STYLE[surface][0]
     if id(room) in floor.open_air:
         return FILLS["air"]
-    if GC.core_room(room) or "shaft" in role or "duct" in role:
+    if core_kind(room):              # by whole words: «production» holds «duct» and is no shaft
         return FILLS["core"]
     if any(word in role for word in WET_ROLES):
         return FILLS["wet"]
@@ -1261,7 +1268,7 @@ def opening_symbol(sheet, o):
         sheet.line([at(a, 0), at(b, 0)], lw=0.3, color=BLUE, z=5)
         return
     if o["kind"] == "opening":
-        for off in (-t / 2, t / 2):
+        for off in () if SG.cut_behind(o["item"]) else (-t / 2, t / 2):
             sheet.line([at(a, off), at(b, off)], lw=0.13, color=GREY, ls=(0, (2, 2)), z=5)
         return
     into = door_into(o)
@@ -1417,8 +1424,9 @@ def stair_words(design, level, floor):
     if lower:
         under = max(lower, key=lambda l: l["index"])
         for room, layout in design.stairs(under):
+            mate = joined(design.b, under["template"], room).get(level["template"])
             for r in floor.rooms:
-                if id(r) not in out and GC.stair_room(r) and _overlap(r["rect"], room["rect"]) > 0.5:
+                if mate and r.get("id") == mate.get("id") and id(r) not in out:
                     out[id(r)] = (layout, "نزول")
     return out
 
@@ -1636,7 +1644,7 @@ def plan_sheet(design, level, cuts, number):
             sheet.line([c, e], lw=0.13, color=GREY, z=3)
     swings = swing_boxes(floor) + feature_labels(sheet, floor)
     for r in sorted(floor.rooms, key=lambda r: -r["rect"][2] * r["rect"][3]):
-        label_room(sheet, floor, r, short=GC.core_room(r), swings=swings)
+        label_room(sheet, floor, r, short=core_kind(r) in ("stairs", "lift"), swings=swings)
     own = floor.bounds()
     left, bottom = P(own[0] - t / 2, own[3] + t / 2), P(own[2] + t / 2, own[3] + t / 2)
     top = P(own[0] - t / 2, own[1] - t / 2)
