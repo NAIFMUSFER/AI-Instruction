@@ -401,9 +401,18 @@ class TheDesignerIsTold(unittest.TestCase):
                             self.assertEqual(bool(found), bool(less), found)
 
     def test_a_building_of_one_storey_is_told_no_stair(self):
-        for brief in ("فيلا دور واحد", "مكتب دور واحد", "فيلا دور واحد بدون قبو", "مستودع", "مسجد دور واحد"):
+        for brief in ("فيلا دور واحد", "مكتب دور واحد", "فيلا دور واحد بدون قبو", "مستودع دور واحد", "مسجد دور واحد",
+                      "مستودع دور واحد بدون ميزانين", "فيلا دور واحد بدون دور ثاني", "مدرسة دور واحد فيها مكتب القبول والتسجيل"):
             self.assertNotIn("Stair room", R.text(brief), brief)
         self.assertIn("Stair room", R.text("فيلا دور واحد وقبو"))
+
+    def test_a_store_that_may_have_a_storey_above_is_told_its_stair(self):
+        """The checker, 26 Dec 2026: the designer of «مستودع بدورين» was told no stair size, and the review
+        stopped the 3 x 4.6 m stair room he drew. Told as every other building is, and with something over one storey."""
+        for brief in ("مستودع بدورين", "مستودع مع مكاتب في الدور الأول", "مستودع 1000 م² وفوقه مكاتب في الدور الأول ودرج",
+                      "مستودع", "مصنع من ثلاثة أدوار", "مستودع دور واحد مع ميزانين", "مستودع دور واحد وفوقه مكاتب",
+                      "مكتب دور واحد مع ميزانين", "فيلا دور واحد ودرج للسطح"):
+            self.assertIn("Stair room", R.text(brief), brief)
 
     def test_a_class_has_one_least_size(self):
         """«كل فصل 20 طالب»: the size line said 55.74 m2 beside a counted program of 38 m2."""

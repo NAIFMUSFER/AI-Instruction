@@ -243,10 +243,17 @@ def _storeys(brief):
     return int(told[0]) + below if told else 0
 
 
+# «مستودع دور واحد وفوقه مكاتب»، «فيلا دور واحد ودرج للسطح»: a stair leads up from the one storey he counts.
+_ABOVE = re.compile(r"علوي|(?<![ء-ي])و?فوق(?:ه|ها)(?![ء-ي])|(?<![ء-ي])[وب]?(?:ال)?درج(?![ء-ي])")
+
+
 def _stair(brief, served, width=0.0):
-    """The stair room the review passes, by the stair it is measured as (acs_life_safety.stair_size)."""
+    """The stair room the review passes, by the stair it is measured as (acs_life_safety.stair_size). Left
+    out of a building of one storey alone: a brief that gives no number, or puts a mezzanine or rooms over
+    its one storey or a stair in it, is told, for the review measures every stair room drawn."""
+    import acs_dwelling_zoning as Z
     import acs_life_safety as LS
-    if _storeys(brief) == 1:
+    if _storeys(brief) == 1 and not any(Z.asks_for(brief, words) for words in (Z._MEZZANINE, Z._ANNEX, Z._ORDINAL, _ABOVE)):
         return ""
     heights = (3.6, 4.0, 4.5) if served == "general" else (3.2, 3.6, 4.0)
     more = (" A stair inside one home may have flights and landings of %s m." % _m(LS.stair_size(3.2, "villa")[2])
@@ -409,8 +416,7 @@ def _warehouse(kind, brief):
             WP.TRUCK_COURT_MIN, WP.ARTICULATED_TRUCK_M, WP.COURT_MARGIN_M, WP.RIGID_TRUCK_M,
             2 * WP.RIGID_TRUCK_M + WP.COURT_MARGIN_M, WP.CLEAR_HEIGHT_MIN, WP.PALLET_AISLE_MIN,
             WP.COUNTERBALANCE_AISLE_MIN, WP.VNA_AISLE_MIN, WP.SPRINKLER_CLEARANCE, WP.ESFR_CLEARANCE,
-            WP.PRODUCTION_M2_PER_PERSON, WP.STORAGE_M2_PER_PERSON))) + _gather(kind) + (
-        _stair(brief, "general") if _storeys(brief) > 1 else "")
+            WP.PRODUCTION_M2_PER_PERSON, WP.STORAGE_M2_PER_PERSON))) + _gather(kind) + _stair(brief, "general")
 
 
 def _public(kind, brief):
