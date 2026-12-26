@@ -95,6 +95,9 @@ check('a count over a storey named apart is one more, on the page and on the ser
     // «في الدور الأرضي» names the storey under the count: nothing left to ask about.
     assert.deepEqual(page.questions.filter(q => q.includes('لا للمبنى كله')), [], brief);
   }
+  // Unclear words: the page offers the count as he said it, or asks.
+  for (const [brief, n] of cases.unclear) if (n)
+    assert.deepEqual(analyzeBrief(brief).candidates.filter(c => c.metric === 'level_count').map(c => c.expected), [n], brief);
 });
 
 check('D1-39: «4 أدوار وقبو» holds four storeys on the page, in the program and on the server', () => {

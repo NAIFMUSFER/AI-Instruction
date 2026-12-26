@@ -321,6 +321,7 @@ _STOREY_SAID = (
     (re.compile(_B + _NUM + r'[\s-]*(?:floors?|stor(?:e)?ys?|stories)' + _E), None),
     (re.compile(_B + r'g\s*\+\s*(\d{1,2})' + _E), 'g+'),
 )
+_HEIGHT = re.compile(r'ب?ارتفاع\s*$')
 # «الدور الثالث»: a storey the brief names by its order (the ground is the 0th).
 _ORDINALS = {'اول': 1, 'ثاني': 2, 'ثالث': 3, 'رابع': 4, 'خامس': 5, 'سادس': 6, 'سابع': 7, 'ثامن': 8}
 _ORDINAL = re.compile(_B + r'[وبفل]?(?:ال|ل)?(?:دور|طابق)\s+(?:ال)?(' + '|'.join(_ORDINALS) + ')' + _E)
@@ -334,10 +335,11 @@ def stated_storeys(brief):
     """The storey count above ground the brief states («٣ أدوار» is three: the
     ground, the first and the second; «أرضي + دورين» is three), or None when it
     states none, two different ones, or names a storey above its count; a count said over a storey
-    named apart («محلات وفوقها 3 أدوار») is one more, or None where that is unclear."""
+    named apart («محلات وفوقها 3 أدوار») is one more, or None where that is unclear and no plain
+    count agrees with it («فيلا دورين، الصالة في الدور الأرضي مفتوحة على دورين» is two)."""
     import acs_brief_check as BC
     text = _norm(brief)
-    found = set()
+    found, unclear = set(), set()
     for m in _GROUND_PLUS.finditer(text):
         n = _count(m.group(1)) if m.group(1) else 2 if m.group(2) else 1
         if n:
@@ -346,14 +348,17 @@ def stated_storeys(brief):
     for pattern, value in _STOREY_SAID:
         for m in pattern.finditer(text):
             n = int(m.group(1)) + 1 if value == 'g+' else value if value is not None else _count(m.group(1))
-            over = BC.storeys_over(text, m.start(), m.end()) if n and value != 'g+' else None
-            if over is False:
-                return None
-            if n:
-                found.add(n + bool(over) + bool(BC._ONE_MORE.match(text, m.end())))     # «دورين عيادات ودور مكاتب»
+            # «صالة بارتفاع دورين» counts no storeys; «مبنى بارتفاع دورين» does.
+            if not n or BC.no_storey_count(text, m.start(), m.end()) and not BC.building_said(_HEIGHT.sub('', text[:m.start()])):
+                continue
+            over = BC.storeys_over(text, m.start(), m.end()) if value != 'g+' else None
+            n += bool(over) + bool(BC._ONE_MORE.match(text, m.end()))    # «دورين عيادات ودور مكاتب»
+            (unclear if over is False else found).add(n)
     if len(found) != 1:
         return None
     stated = found.pop()
+    if any(n not in (stated, stated - 1) for n in unclear):              # «عمارة 4 أدوار …، والشقق 3 أدوار»
+        return None
     # «فيلا دورين، بدون دور ثالث»: a storey the brief rules out by its order names none of the
     # building's (FB-04 round 2; round 5: acs_brief_check.said_state reads its words).
     named = [_ORDINALS[m.group(1)] for m in _ORDINAL.finditer(text) if not BC.said_state(text, m.start(), m.end())]

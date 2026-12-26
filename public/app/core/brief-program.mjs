@@ -1933,25 +1933,48 @@ function saidState(low, start, end) {
   return null;
 }
 // «محلات في الدور الأرضي وفوقها 3 أدوار شقق»: a storey named apart and the count over it
-// (acs_brief_check.storeys_over). [from, to] of the words that name both, or null.
+// (acs_brief_check.storeys_over). [from, to] of the words that name both, or null: the count stays as said.
 const overWords=Object.fromEntries(Object.entries(roomWords.storeys_over).filter(([k])=>!k.startsWith('_')).map(([k,p])=>[k,wordsRe(p)]));
-const fewWords='(?:\\s+[^\\s،,.:؛0-9]+){0,4}\\s*',onlyFew=new RegExp('^'+fewWords+'$','u'),fewAbove=/^(?:\s+[^\s،,.:؛0-9]+){0,2}\s+فوق\s+/u;
+const heldWord='(?:لل|ل|ال)?(?:'+roomWords.storeys_over.held+')(?!\\w)',freeWord='(?!(?:'+roomWords.storeys_over.part+')(?!\\w))[^\\s،,.:؛0-9]+';
+const holdsWords=wordsRe('^(?:\\s+'+heldWord+'(?:\\s+و?'+heldWord+')*)?','u'),fewAbove=wordsRe('^(?:\\s+'+freeWord+'){0,3}?\\s+فوق\\s+(?!و)','u'),
+  onlyFew=wordsRe('^(?:\\s+(?:و?'+heldWord+'|'+freeWord+')){0,4}\\s*$','u'),joinedCount=/(?:(?:^|\s)و|\+|(?:^|\s)زائد)\s*$/u;
 function storeysOver(said,start,stop){
-  const text=said.replace(/ة/g,'ه').replace(/ى/g,'ي'),all=(re,part)=>[...part.matchAll(re)],at=(re,part)=>all(re,part).find(m=>m.index===0);
-  const lo=Math.max(0,...Array.from(text.slice(0,start).matchAll(/[؛;!?؟\n]|\.(?![0-9])/gu),m=>m.index+1));
-  const typical=at(overWords.typical,text.slice(stop)),end=stop+(typical?typical[0].length:0);
-  const above=text.slice(end).match(fewAbove),shop=above&&at(overWords.use,text.slice(end+above[0].length));
-  if(shop)return [start,end+above[0].length+shop[0].length];
-  const link=all(overWords.over,text.slice(lo,start)).find(m=>onlyFew.test(text.slice(lo+m.index+m[0].length,start)));
-  const under=text.slice(lo,link&&!link[0].endsWith('فوق')?lo+link.index:start),many=part=>all(overWords.many,part).length>0;
-  const last=re=>Math.max(-1,...all(re,under).map(m=>m.index));
-  const ground=last(overWords.ground),use=last(overWords.use),basement=last(overWords.basement);
-  if(ground>=0){
-    const joined=/(?:^|\s)و\s*$/u.test(text.slice(lo,start)+text[start])&&!/[،,:]/u.test(under.slice(ground));
-    return (link||typical||joined)&&!many(under.slice(ground))?[lo+ground,end]:null;
+  if(said.startsWith('عدد',start))return null;                      // «الأرضي محلات وعدد الأدوار 3»
+  const text=said.replace(/ة/g,'ه').replace(/ى/g,'ي'),all=(k,from,to)=>[...text.slice(0,to).matchAll(overWords[k])].filter(m=>m.index>=from);
+  const at=(k,i,to)=>[...text.slice(i,to).matchAll(overWords[k])].find(m=>m.index===0),within=(k,from,to)=>[...text.slice(from,to).matchAll(overWords[k])][0];
+  const lo=Math.max(0,...Array.from(text.slice(0,start).matchAll(/[؛;!?؟\n]|\.(?![0-9])/gu),m=>m.index+1)),comma=/[،,:]/u;
+  // The last use that can be a storey under others: not ruled out, beside the building or underground.
+  const under=(from,to)=>all('use',from,to).reverse().find(m=>!saidState(text,m.index,m.index+m[0].length)
+    &&!within('near',from,m.index)&&!at('sunk',m.index+m[0].length));
+  const below=(from,to)=>{
+    const use=under(from,to),before=use&&within('down_before',from,use.index),after=use&&at('down',use.index+use[0].length,to);
+    return before||after?[before?from+before.index:use.index,use.index+use[0].length+(after?after[0].length:0)]:null;
+  };
+  const held=stop+text.slice(stop).match(holdsWords)[0].length,typical=text.slice(stop,held).includes('متكرر');
+  const total=[...text.slice(lo).matchAll(new RegExp(LEVELS_TOTAL.source,'gu'))].some(m=>lo+m.index<stop&&lo+m.index+m[0].length>start
+    &&!/^\s+(?:عدد\s+)?(?:ال)?(?:ادوار|طوابق)/u.test(text.slice(lo+m.index+m[0].length)));
+  const above=text.slice(stop).match(fewAbove),top=above?stop+above[0].length:0,shop=above&&at('use',top);
+  if(shop&&!at('sunk',top+shop[0].length)){
+    const plain=!text.slice(held,top).replace('فوق','').trim(),alone=within('want',lo+text.slice(lo,start).search(/[^،,:]*$/u),start);
+    return plain&&alone&&!total?[start,top+shop[0].length]:null;
   }
-  if(!(link||typical)||use<0||use<Math.max(last(overWords.land),basement)||many(under))return null;
-  return basement>=0&&!/[،,:]/u.test(under.slice(basement,use))?null:[lo+use,end];
+  const joined=joinedCount.test(text.slice(lo,start)+(text[start]==='و'?'و':''));
+  const up=at('up',held),raised=within('up_before',lo,start),end=held+text.slice(held).search(/[،,:.؛;!?؟\n]|$/u);
+  const low=below(lo,start)||(up?below(held+up[0].length,end):null);
+  if(low&&(up||raised||(joined&&held>stop))&&!total&&!all('many',low[0],start).length)
+    return [Math.min(low[0],start),Math.max(low[1],up?held+up[0].length:held)];
+  const link=all('over',lo,start).find(m=>{const between=text.slice(m.index+m[0].length,start);return onlyFew.test(between)&&!(joined&&between.replace(/^[ و]+|[ و]+$/gu,''));});
+  const then=within('then',lo,start),cut=link&&!link[0].endsWith('فوق')?link.index:then?lo+then.index:start;
+  const last=k=>Math.max(-1,...all(k,lo,cut).map(m=>m.index)),many=from=>all('many',from,cut).length>0,ground=last('ground');
+  if(ground>=0){
+    const near=joined&&!comma.test(text.slice(ground,cut))&&!/ارتفاع\s+$/u.test(text.slice(lo,ground));
+    return (link||then||near||(typical&&!within('own',lo,cut)))&&!many(ground)&&!total?[ground,held]:null;
+  }
+  const use=under(lo,cut),basement=last('basement');
+  if(!use||total)return null;
+  if(link||then)return use.index<Math.max(last('land'),basement)||many(lo)
+    ||(basement>=0&&!use[0].startsWith('و')&&!comma.test(text.slice(basement,use.index)))?null:[use.index,held];
+  return joined&&held>stop&&at('shop',use.index)&&!comma.test(text.slice(use.index,start))&&!many(use.index)?[use.index,held]:null;
 }
 const countOfLevels=new RegExp(patterns.find(p=>p[1].includes('floors?'))[1]+'|'+wordLevels+'|'+oneLevel.source+'|(?<![\\p{L}])و?(?:دورين|دوران|طابقين|طابقان)(?![\\p{L}])','gu');
 // ── the storeys a storey ruled out by its order caps (acs_brief_check.level_cap) ──────────

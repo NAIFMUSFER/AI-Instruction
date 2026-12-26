@@ -693,53 +693,116 @@ def extra_level_conflict(brief, rows):
 _SPANS = re.compile(r"(?:شقه|يمتد|تمتد)\s+(?:من|علي)\s+(?:ال)?(?:دورين|دوران|طابقين|طابقان)$")
 
 
+def no_storey_count(text, start, end):
+    """True when the storeys ``text[start:end]`` counts are not the building's («صالة بارتفاع دورين»)."""
+    return bool(_SPANS.search(text[max(0, start - 30):end]) or _NOT_THE_FLOORS.search(text[max(0, start - 12):start]))
+
+
 # The words around a count said over a storey named apart (acs_room_words.json "storeys_over";
 # brief-program.mjs storeysOver reads them the same way).
 _OVER = {k: re.compile(v) for k, v in ROOM_WORDS["storeys_over"].items() if not k.startswith("_")}
 _SENTENCE_END = re.compile(r"[؛;!?؟\n]|\.(?!\d)")
-_ONLY_FEW = re.compile(r"(?:\s+[^\s،,.:؛\d]+){0,4}\s*$")
-_FEW_ABOVE = re.compile(r"(?:\s+[^\s،,.:؛\d]+){0,2}\s+فوق\s+")
+_HELD = r"(?:لل|ل|ال)?(?:" + _OVER["held"].pattern + r")(?!\w)"
+_FREE = r"(?!(?:" + _OVER["part"].pattern + r")(?!\w))[^\s،,.:؛0-9]+"
+_HELD_WORDS = re.compile(r"(?:\s+" + _HELD + r"(?:\s+و?" + _HELD + r")*)?")
+_FEW_ABOVE = re.compile(r"(?:\s+" + _FREE + r"){0,3}?\s+فوق\s+(?!و)")
+_ONLY_FEW = re.compile(r"(?:\s+(?:و?" + _HELD + "|" + _FREE + r")){0,4}\s*$")
 _GROUND_AND = re.compile(r"(?<!\w)و?(?:ال)?ارضي\s*(?:\+|زائد|و)\s*$")
 _BESIDE_GROUND = re.compile(r"\s+(?:غير|عدا|ماعدا|بخلاف|فوق)\s+(?:(?:ال)?(?:دور|طابق)\s+)?(?:ال)?ارضي(?![\w])")
+_AND_COUNT = re.compile(r"(?:(?:^|\s)و|\+|(?:^|\s)زائد)\s*$")
+
+
+def building_said(text):
+    """True when ``text`` ends with the building's own name («مبنى سكني »), so a count after it is the building's."""
+    return bool(_OVER["own"].search(text))
+
+
+def _under(text, a, b):
+    """The last use named in ``text[a:b]`` that can be a storey under others: not one he rules out
+    («بدون محلات»), one beside the building («قريبة من مطعم»), or one underground."""
+    for m in reversed(list(_OVER["use"].finditer(text, a, b))):
+        if not (said_state(text, m.start(), m.end()) or _OVER["near"].search(text[a:m.start()])
+                or _OVER["sunk"].match(text, m.end())):
+            return m
+    return None
+
+
+def _below(text, a, b):
+    """(from, to) of «محلات تحت» or «تحتها محلات» in ``text[a:b]``, or None."""
+    use = _under(text, a, b)
+    before = use and _OVER["down_before"].search(text[a:use.start()])
+    after = use and _OVER["down"].match(text, use.end(), b)
+    return (a + before.start() if before else use.start(), after.end() if after else use.end()) if before or after else None
 
 
 def storeys_over(text, start, end):
     """The storey a count of storeys (``text[start:end]``, plain text) is said over: (from, to) of the
     words that name both, whose sum is one more than the count; None where the count is the building's
-    own; False where the words leave it unclear, so nobody is told he asked for fewer (26 Dec 2026:
-    «محلات في الدور الأرضي وفوقها 3 أدوار شقق» was three, and the fourth was «احذفه»)."""
+    own; False where the words leave it unclear, so the count stays as he said it and nobody is told he
+    asked for fewer (26 Dec 2026: «محلات في الدور الأرضي وفوقها 3 أدوار شقق» was three, and the fourth
+    was «احذفه»)."""
+    if text.startswith("عدد", start):
+        return None                                             # «الأرضي محلات وعدد الأدوار 3»
     lo = max((m.end() for m in _SENTENCE_END.finditer(text, 0, start)), default=0)
     # «أرضي و7 أدوار»، «3 أدوار غير الأرضي»: the ground floor and the floors above it.
     plus = _GROUND_AND.search(text[lo:start] + ("و" if text[start] == "و" else ""))
     beside = _BESIDE_GROUND.match(text, end)
     if plus or beside:
         return lo + plus.start() if plus else start, beside.end() if beside else end
-    typical = _OVER["typical"].match(text, end)
-    end = typical.end() if typical else end
-    above = _FEW_ABOVE.match(text, end)                     # «3 أدوار شقق فوق المحلات»
+    held = _HELD_WORDS.match(text, end).end()
+    typical = "متكرر" in text[end:held]
+    total = any(m.start() < end and m.end() > start and not re.match(r"\s+(?:عدد\s+)?(?:ال)?(?:ادوار|طوابق)", text[m.end():])
+                for m in _LEVELS_TOTAL.finditer(text, lo))      # «4 أدوار إجمالًا»
+    # «3 أدوار شقق فوق المحلات», and not «فيلا دورين مع مكتب فوق الكراج» or «عمارة دورين فوق محلات».
+    above = _FEW_ABOVE.match(text, end)
     use = above and _OVER["use"].match(text, above.end())
-    if use:
-        return start, use.end()
-    link = next((m for m in _OVER["over"].finditer(text, lo, start) if _ONLY_FEW.match(text[m.end():start])), None)
+    if use and not _OVER["sunk"].match(text, use.end()):
+        plain = not text[held:above.end()].replace("فوق", "", 1).strip()
+        alone = _OVER["want"].search(re.split("[،,:]", text[lo:start])[-1])
+        return ((start, use.end()) if not total else False) if plain and alone else False if plain or alone else None
+    joined = _AND_COUNT.search(text[lo:start] + ("و" if text[start] == "و" else ""))
+    # «محلات تحت و3 أدوار فوق»، «تحتها محلات و3 أدوار شقق»، «دورين فوق وكراج تحت».
+    up, raised = _OVER["up"].match(text, held), _OVER["up_before"].search(text[lo:start])
+    stop = re.search(r"[،,:.؛;!?؟\n]|$", text[held:]).start() + held
+    low = _below(text, lo, start) or up and _below(text, up.end(), stop)
+    if low and (up or raised or joined and held > end) and not total and not _OVER["many"].search(text, low[0], start):
+        return min(low[0], start), max(low[1], up.end() if up else held)
+    link = next((m for m in _OVER["over"].finditer(text, lo, start) if _ONLY_FEW.match(text[m.end():start])
+                 and not (joined and text[m.end():start].strip(" و"))), None)
+    then = _OVER["then"].search(text[lo:start])                 # «محلات، ثم 3 أدوار شقق»
+    if total and not (link or then):
+        return None                                             # «أرضي مواقف وأربعة أدوار إجمالا»
     # «وفوق المحلات 3 أدوار» names the shops after «فوق»; «محلات وفوقها» before it.
-    under = text[lo:link.start() if link and not link.group().endswith("فوق") else start]
-    last = {k: max((m.start() for m in _OVER[k].finditer(under)), default=-1) for k in ("ground", "use", "land", "basement")}
-    if last["ground"] >= 0:
-        rest = under[last["ground"]:]
-        joined = re.search(r"(?:^|\s)و\s*$", text[lo:start] + text[start]) and not re.search(r"[،,:]", rest)
-        if (link or typical or joined) and not _OVER["many"].search(rest):
-            return lo + last["ground"], end                 # «الأرضي محلات و3 أدوار شقق» too
-        own = _OVER["own"].search(under) or re.search(r"[،,:]\s*$", under) and re.match(r"\s*(?:[،,.؛]|$)", text[end:])
-        return None if not link and (own or _LEVELS_TOTAL.search(text)) else False
-    if not (link or typical):
-        return None
-    if last["use"] < 0:
-        return None if link and max(last["land"], last["basement"]) >= 0 else False
-    if last["use"] < max(last["land"], last["basement"]) or _OVER["many"].search(under):
-        return False
-    if last["basement"] >= 0 and not re.search(r"[،,:]", under[last["basement"]:last["use"]]):
-        return None                                         # «بدروم مواقف وفوقه 4 أدوار»: four
-    return lo + last["use"], end
+    cut = link.start() if link and not link.group().endswith("فوق") else lo + then.start() if then else start
+    ground = max((m.start() for m in _OVER["ground"].finditer(text, lo, cut)), default=-1)
+    if ground >= 0:
+        rest = text[ground:cut]
+        many = _OVER["many"].search(rest)
+        own = building_said(text[lo:cut])
+        near = joined and not re.search("[،,:]", rest) and not re.search(r"ارتفاع\s+$", text[lo:ground])
+        if link or then or near or typical and not own:
+            return False if many or total else (ground, held)   # «الأرضي محلات و3 أدوار شقق» too
+        # «في الأرضي مجلس وفي الأول غرف النوم، يعني دورين»: the storeys he named, counted.
+        alone = re.search(r"[،,:]\s*$", rest) and re.match(r"\s*(?:[،,.؛]|$)", text[end:])
+        return None if own or many or alone or _LEVELS_TOTAL.search(text) else False
+    use = _under(text, lo, cut)
+    last = {k: max((m.start() for m in _OVER[k].finditer(text, lo, cut)), default=-1) for k in ("land", "basement")}
+    if not use:
+        if link:
+            return None if max(last.values()) >= 0 else False
+    elif link or then:
+        if use.start() < max(last.values()) or _OVER["many"].search(text, lo, cut):
+            return False
+        if last["basement"] >= 0 and not (use.group().startswith("و") or re.search("[،,:]", text[last["basement"]:use.start()])):
+            return None                                         # «بدروم مواقف وفوقه 4 أدوار»: four
+        return False if total else (use.start(), held)
+    elif joined and held > end and _OVER["shop"].match(text, use.start()) \
+            and not re.search("[،,:]", text[use.end():start]) and not _OVER["many"].search(text, use.start(), start):
+        return use.start(), held                                # «عمارة محلات و3 أدوار سكنية»
+    if joined and _OVER["home"].search(text[lo:start]) and not low:
+        return None                                             # «فيلا فيها كراج ودورين»
+    dual = not re.search(r"ادوار|طوابق", text[start:end])
+    return False if typical or low or joined and (use or not dual) else None
 
 
 _LIST_GUARD = re.compile(r"(?:^|\s)و?(?:لا|ليس|بدون|اذا|او)(?:\s|$)|تقريب|حوالي|(?:في|علي|عن|الي)\s*$")
@@ -888,7 +951,7 @@ def _found_levels(low, sentence):
             found.append((m.start(), m.end(), 2))
     for pattern, value in _LEVELS_SAID:
         for m in pattern.finditer(sentence):
-            if _SPANS.search(sentence[max(0, m.start() - 30):m.end()]) or _NOT_THE_FLOORS.search(sentence[max(0, m.start() - 12):m.start()]):
+            if no_storey_count(sentence, m.start(), m.end()):
                 continue
             if any(s <= m.start() < e for s, e, _ in found):
                 continue

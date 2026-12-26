@@ -187,6 +187,8 @@ class StoreysOverOne(unittest.TestCase):
                 self.assertEqual(row["expected"], n)
                 # Its words alone say the same number, so a stored row keeps it (held_to_its_words).
                 self.assertEqual(B._levels_said(B.plain(row["evidence"])), {n}, row["evidence"])
+        for brief, n in cases["unclear"]:
+            self.assertEqual([r["expected"] for r in rows(brief, "level_count")], [n] if n else [], brief)
 
 
 class RoomSizes(unittest.TestCase):

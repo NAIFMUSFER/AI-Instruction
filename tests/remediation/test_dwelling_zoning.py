@@ -445,8 +445,12 @@ class StoreysTheOwnerDidNotAskFor(unittest.TestCase):
             self.assertEqual(Z.stated_storeys(brief), n, brief)
         four, three = good_building(storeys=4), "عمارة 3 أدوار"
         self.assertEqual(codes(Z.check(four, three)[0]), ["UNASKED_STOREY"], "a real extra storey is still named")
-        for brief in [b for b, n in cases["over"] if n == 4] + cases["unclear"]:
+        for brief in [b for b, n in cases["over"] if n == 4] + [b for b, _ in cases["unclear"]]:
             self.assertEqual(Z.check(four, brief)[0], [], brief)
+        # «فيلا دورين، صالة في الدور الأرضي بارتفاع دورين»: a storey he did not ask for is still told.
+        for brief in [b for b, n in cases["own"] if n in (2, 3)] + ["مبنى بارتفاع دورين"]:
+            self.assertEqual(codes(Z.check(four, brief)[0]), ["UNASKED_STOREY"], brief)
+        self.assertIsNone(Z.stated_storeys("صالة بارتفاع دورين"))
 
 
 class TheCommandLine(unittest.TestCase):
