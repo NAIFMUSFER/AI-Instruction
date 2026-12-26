@@ -247,6 +247,9 @@ async function press({error,origin,studio=false,canPreview=true,approved=true}){
   // integration#3: the back end's own reason, then what he can do
   const busy=await attempt(null,{},Object.assign(new Error('يجري تجهيز كتيّب آخر. أعد المحاولة بعد قليل.'),{code:'STORE_UNAVAILABLE',status:503}));
   assert.match(busy.notices[0],/^يجري تجهيز كتيّب آخر\. أعد المحاولة بعد قليل\. .*«ملفات للمهندس»/);
+  // a refusal without words (an older back end) is ours to name, not «تعذّر إكمال العملية»
+  const wordless=await attempt(null,{},Object.assign(new Error('تعذّر إكمال العملية. حاول مجددًا.'),{code:'UNKNOWN_ACTION',status:400,unsaid:true}));
+  assert.match(wordless.notices[0],/^تعذّر إعداد الكتيّب الآن\. .*«ملفات للمهندس»/);
   console.log('PASS: delayed, incomplete or wrong-job booklets never download');
 }
 

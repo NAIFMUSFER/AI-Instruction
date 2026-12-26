@@ -569,7 +569,7 @@ function ownerMessage(code,message,fallback){
   return englishServerMessages[code]||fallback;
 }
 // Why a design's files did not open, as the back end says it (audit 25 Dec 2026, integration#3).
-function fileReason(e,fallback){const why=ownerMessage(e?.code,e?.message,fallback).trim();return /[.!؟]$/.test(why)?why:why+'.';}
+function fileReason(e,fallback){const why=(e?.unsaid?fallback:ownerMessage(e?.code,e?.message,fallback)).trim();return /[.!؟]$/.test(why)?why:why+'.';}
 function setBusy(on) { busy=on;root.setAttribute('aria-busy',String(on));$('cwRevision').disabled=on;(root.ownerDocument||root).querySelectorAll('[data-mutate]').forEach(b=>{b.disabled=on||!!pendingJob||b.dataset.unavailable==='true';});syncNewProjectWhy();syncApproval();examples.sync(); }
 // Round 5 (2026-12-07): «إنشاء المشروع» stood greyed out while a design ran, and nothing said
 // why. The reason stands beside it while this project's job runs.

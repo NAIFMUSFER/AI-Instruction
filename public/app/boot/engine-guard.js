@@ -230,6 +230,7 @@
       if(!res.ok){
         var detail=data&&data.error;
         var failed=error(detail&&detail.message||"تعذّر إكمال العملية. حاول مجددًا.",detail&&detail.code||"AUTH_FAILED",res.status);
+        if(!(detail&&detail.message))failed.unsaid=true;   // our own words: whoever asked can say what did not happen
         // The reference the server logged this refusal under (audit BE-03): the page
         // shows it, so a member can quote it and the operator can find the line.
         var rid=detail&&detail.request_id;

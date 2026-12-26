@@ -686,7 +686,7 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace .cw-toast p{flex:1 1 0;min-width:0;margin:0;padding:9px 0;font-size:15px;font-weight:600;line-height:1.55;overflow-wrap:anywhere}
 #designWorkspace .cw-toast button{flex:none;min-width:44px;min-height:44px;padding:0;border:0;background:transparent;color:inherit;font-size:24px;line-height:1}
 /* The banner's own way on: the button its words name, under them. */
-#designWorkspace .cw-toast #cwToastGo:not([hidden]){flex:1 0 100%;margin:0 0 6px;padding:8px 14px;border:1px solid currentColor;border-radius:10px;font:700 15px/1.4 inherit;font-family:inherit}
+#designWorkspace .cw-toast #cwToastGo:not([hidden]){flex:1 0 100%;margin:0 0 6px;padding:8px 14px;border:1px solid currentColor;border-radius:10px;font-size:15px;font-weight:700;line-height:1.4}
 /* The box a refusal asks for (confirmDraft). */
 #designWorkspace .cw-asked,#acsPanelMember .cw-asked{outline:3px solid var(--cw-accent,var(--ui-focus));outline-offset:3px}
 #designWorkspace.cw-toast-open{padding-bottom:calc(var(--cw-toast-space,72px) + 28px + env(safe-area-inset-bottom,0px))}

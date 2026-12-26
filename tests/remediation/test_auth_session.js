@@ -174,6 +174,12 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     signin.init();await signin.el('acsAuthGoogle').emit('click');
     assert.match(signin.el('acsAuthStatus').textContent,/^تعذّر الوصول إلى خدمة الدخول: ربما حُجب الطلب/);
   });
+  await test('a refusal that came without words is marked, so the page names what did not happen',async()=>{
+    const ask=body=>harness(()=>response(body,400)).auth.acsFetchJSON('/v1/projects/p1/workspace',{}).catch(e=>e);
+    const wordless=await ask({ok:false,error:{code:'UNKNOWN_ACTION'}});
+    assert.equal(wordless.code,'UNKNOWN_ACTION');assert.equal(wordless.unsaid,true);
+    assert.equal((await ask({error:{code:'X',message:'السبب كما قاله الخادم.'}})).unsaid,undefined);
+  });
   await test('a stored session on the default public URL retains authenticated entry',async()=>{
     const h=harness(()=>response({project:{id:'project-a'},user:{id:'user-a'}}),session(),'acs.example.test','',{search:''});
     h.init();await settle();assert.equal(h.entered[0].mode,'supabase');assert.equal(h.calls.length,1);
