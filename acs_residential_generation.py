@@ -2940,7 +2940,7 @@ def _single_doors(building):
     return removed
 
 
-def _void_doors(building, plot, dwelling, split=True):
+def _void_doors(building, plot, dwelling, split=True, brief=None):
     """Take away an upper storey's door that opens onto the air, for free.
 
     Live (job 1a4ee46b): an upper living room came back with its door to the kitchen
@@ -2957,9 +2957,10 @@ def _void_doors(building, plot, dwelling, split=True):
 
     def others():
         return ({i.get('message') or i.get('code') for i in detail_issues(building, dwelling)}
-                | {i.get('message') for i in (P.opening_findings(building, plot) if plot is not None else [])})
+                | {i.get('message') for i in (P.opening_findings(building, plot, brief) if plot is not None else [])
+                   if i.get('code') != 'PLOT_UPPER_EXTERIOR_DOOR'})
 
-    removed = P.drop_fall_doors(building, others, split=split)
+    removed = P.drop_fall_doors(building, others, split=split, brief=brief)
     if removed:
         meta = building.setdefault('meta', {})
         if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
@@ -4107,7 +4108,7 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     # door that opens onto the air goes when its room has another way in. Storeys that share
     # one layout keep sharing it until the corrective call is over: one request corrects both.
     if (_single_doors(building) | _twin_doors(building, dwelling) | _reach_doors(building, plot, dwelling)
-            | _void_doors(building, plot, dwelling, split=False)):
+            | _void_doors(building, plot, dwelling, split=False, brief=brief)):
         checkpoint()
     # Free: a bedroom door a little too close to the flat's door slides along
     # its own wall when the wall has room for it.
@@ -4149,10 +4150,10 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
         extra=[i for i in every if review_only(i) and tuple(i['room_ref']) not in by_edges]
         if plot is not None:
             # An upper door the free split below takes away is nobody's to correct for money.
-            split=copy.deepcopy(building); _void_doors(split,plot,dwelling)
-            left={i['message'] for i in P.fall_findings(split)}
-            falls={i['message'] for i in P.fall_findings(building)}-left
-            extra+=[i for i in P.opening_findings(building,plot) if i['message'] not in falls]
+            split=copy.deepcopy(building); _void_doors(split,plot,dwelling,brief=brief)
+            left={i['message'] for i in P.fall_findings(split,brief)}
+            falls={i['message'] for i in P.fall_findings(building,brief)}-left
+            extra+=[i for i in P.opening_findings(building,plot,brief) if i['message'] not in falls]
         affected={i['room_ref'][0] for i in findings+extra if i.get('room_ref')}
         if any(not i.get('room_ref') for i in findings):
             affected=set()  # Legacy findings may span any template.
@@ -4177,7 +4178,7 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
                                     | bool(_entrance_door(building, plot, dwelling, want))
                                     | bool(_single_doors(building)) | bool(_twin_doors(building, dwelling))
                                     | _reach_doors(building, plot, dwelling)
-                                    | bool(_void_doors(building, plot, dwelling))
+                                    | bool(_void_doors(building, plot, dwelling, brief=brief))
                                     | bool(_ease_bedroom_doors(building, plot, dwelling))
                                     | bool(_stair_landing_doors(building, plot, dwelling))):
             checkpoint()
@@ -4195,7 +4196,7 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
             checkpoint()
     # Free, once no request is left to correct a shared layout: the storeys above lose the
     # street door that opens there onto a fall.
-    if _void_doors(building, plot, dwelling):
+    if _void_doors(building, plot, dwelling, brief=brief):
         checkpoint()
     if scoped(building):
         # keep_unresolved: every room already has its openings, so the paid plan

@@ -1656,7 +1656,7 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 else:
                     result["building"] = fallback
                     from acs_residential_generation import _void_doors, detail_groups
-                    _void_doors(fallback, rules, None)      # its storeys share one layout, street door and all
+                    _void_doors(fallback, rules, None, brief=brief)      # its storeys share one layout, street door and all
                     done = [t+':'+str(i) for t,f in fallback['floors'].items() for i,_ in detail_groups(f['rooms'])]
                     emit('ROOM_DETAILS',{'kind':'details','building':fallback,'done':done},
                          completed=len(done),total=len(done),provider_calls=budget['used'])
