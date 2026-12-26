@@ -718,6 +718,9 @@ MINIMUM_CITATION=_MINIMUM_TABLE['citation_ar']
 MINIMUM_SOURCE='momah_2024'
 MINIMUMS={role:row for row in _MINIMUM_TABLE['rooms'] for role in row['roles']}
 BEFORE_WIDTH_M=dict(_MINIMUM_TABLE['before_width_m'])
+# A villa's bedroom: a bed, a wardrobe and the way round them. An assumption, told to the designer
+# and noted by the villa's review (acs_villa_program), never a block.
+VILLA_BEDROOM_MIN_M2=9.0
 _WC_NAME=re.compile(_MINIMUM_TABLE['wc_name'])
 _BATH_NAME=re.compile(_MINIMUM_TABLE['bath_name'])
 _CORNER_NAME=re.compile(_MINIMUM_TABLE['corner_name'])

@@ -427,7 +427,7 @@ class TheDesignerIsTold(unittest.TestCase):
 
     def test_a_home_is_told_the_least_sizes_of_its_rooms(self):
         """A villa's bedroom by the size its review notes: told 6.5 m2, one drawn so was then called small (26 Dec 2026)."""
-        self.assertEqual(self.told_sizes(R.text(BRIEFS["villa"]))["bedroom"][0], DZ.VILLA_BEDROOM_MIN_M2)
+        self.assertEqual(self.told_sizes(R.text(BRIEFS["villa"]))["bedroom"][0], RA.VILLA_BEDROOM_MIN_M2)
         text = R.text(BRIEFS["apartment"])
         for row in RA._MINIMUM_TABLE["rooms"]:
             size = "%s/%g" % ("%g" % row["min_area_m2"] if row["min_area_m2"] else "-", row["min_width_m"])
