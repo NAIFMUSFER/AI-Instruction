@@ -392,6 +392,19 @@ def fit_soft_area(building, requirements, target, rows=(), keep=(), widen=True):
     return out
 
 
+def _least_hall(hall, intents, more):
+    """m2 of the least the fit makes of ``hall``: a part of what was drawn (HALL_CHANGE), and no less than
+    the wall its dock doors stand on at their least spacing, as deep as it was drawn; ``more``: how many doors
+    he asked for to each one the planner drew (``intents``)."""
+    drawn, sides = hall['rect'][2:], []
+    for axis, edges in ((0, 'NS'), (1, 'WE')):
+        doors = max(sum(i['count'] for i in intents if i.get('room') == hall.get('id') and i.get('edge') == edge
+                        and type(i.get('count')) is int) for edge in edges)
+        sides.append(min(drawn[axis], doors * more * WP.DOCK_PITCH_MIN) if doors else None)
+    docks = math.prod(side or whole for side, whole in zip(sides, drawn)) if any(sides) else 0.0
+    return max(math.prod(drawn) / HALL_CHANGE, docks)
+
+
 def roofs_within(building, aside, needs, requirements, target, intents=()):
     """[] or the note on the canopies and porches of ``aside`` (WP.ground_apart) left out, and the others made
     shorter along their wall: the least areas he confirmed (``needs``) come first, and the stated area
@@ -402,8 +415,10 @@ def roofs_within(building, aside, needs, requirements, target, intents=()):
     roofs = [i for i in aside if i['built'] and i['size']]
     for item in roofs:
         area[_role(item['room'])] += WP.built_area([item])
-    rooms = math.fsum(_area([item]) / (HALL_CHANGE if WP._forklift_room(item[1]) else 1.0)
-                      for item in _weighted_rooms(building) if _role(item[1]) not in least)
+    drawn = sum(i['count'] for i in intents if type(i.get('count')) is int)
+    more = max(1.0, (WP.dock_target(requirements)[0] or 0) / drawn) if drawn else 1.0
+    rooms = math.fsum((_least_hall(r, intents, more) if WP._forklift_room(r) else math.prod(r['rect'][2:])) * count
+                      for _, r, count in _weighted_rooms(building) if _role(r) not in least)
     beside = (target or 0) - math.fsum(least.values())
     whole, held = math.fsum(area.values()), {role: min(1.0, own.get(role, 0.0) / m2) for role, m2 in area.items()}
     fixed = math.fsum(area[role] * part for role, part in held.items())
@@ -412,23 +427,25 @@ def roofs_within(building, aside, needs, requirements, target, intents=()):
     share = max(0.0, beside - rooms - fixed) / (whole - fixed)
     why = ('لأن أقل المساحات التي أكدتها ومقاسات بقية الغرف تأخذ مساحة المبنى المطلوبة (%s م²)' if whole <= beside + EPS else
            'لأن أقل المساحات التي أكدتها تأخذ بقية مساحة المبنى المطلوبة (%s م²)') % WP._fmt(target)
-    halls = {r.get('id'): r['rect'] for r in WP._rooms(building, WP.ground_template(building))}
+    halls = {r.get('id'): r for r in WP._rooms(building, WP.ground_template(building))}
     gone = []
     for item in roofs:
         rect, was, part = item['room']['rect'], item['box'], held[_role(item['room'])]
-        along = [0 if i['edge'] in 'NS' else 1 for i in intents if i.get('edge') in WP.EDGES and i.get('room') in halls
-                 and WP.stands_before(rect, halls[i['room']], i['edge'])]
+        before = [i for i in intents if i.get('edge') in WP.EDGES and i.get('room') in halls
+                  and WP.stands_before(rect, halls[i['room']]['rect'], i['edge'], WP.ROOF_REACH_M)]
         sides = [a for a in (0, 1) if rect[a] + rect[a + 2] <= was[a] + WP.SLOT_M or rect[a] >= was[a + 2] - WP.SLOT_M]
-        axis = along[0] if along else 1 - sides[0] if len(sides) == 1 else 0 if rect[2] >= rect[3] else 1
+        axis = int(before[0]['edge'] in 'WE') if before else 1 - sides[0] if len(sides) == 1 else 0 if rect[2] >= rect[3] else 1
         long = rect[axis + 2] * (part + (1.0 - part) * share)
         long = long if part else math.floor(long / WP.ROOF_STEP_M + 1e-6) * WP.ROOF_STEP_M
         if not part and long < min(ROOF_LEAST_M, rect[axis + 2]) - 1e-6:
             aside[:] = [i for i in aside if i is not item]
-            gone.append('«%s»' % WP.said_name(item['room']))
+            gone.append((WP.said_name(item['room']), WP.said_name(halls[before[0]['room']]) if before else ''))
             continue
         item['size'][axis] = long
         item['why'] = (why, list(item['size']))
-    return ['تنبيه: لم تُرسم %s، %s. زد مساحة المبنى إن أردت غير ذلك.' % (' و'.join(dict.fromkeys(gone)), why)] if gone else []
+    kept = {WP.said_name(i['room']) for i in aside}             # another of its name is drawn: he is told which is not
+    said = dict.fromkeys('«%s»%s' % (name, ' أمام «%s»' % hall if name in kept and hall else '') for name, hall in gone)
+    return ['تنبيه: لم تُرسم %s، %s. زد مساحة المبنى إن أردت غير ذلك.' % (' و'.join(said), why)] if gone else []
 
 
 def clear_free(building, requirements, target, fitted, outside=0.0):
