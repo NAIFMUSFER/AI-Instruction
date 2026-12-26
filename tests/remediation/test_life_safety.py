@@ -175,6 +175,20 @@ class OnImport(unittest.TestCase):
         self.assertEqual(len(told), 1)
         for words in ("الدور الأول", "65 شخصًا", "درجين منفصلين", "وفيه 1 فقط"):
             self.assertIn(words, told[0]["message"])
+        # Named by its own floor where the plan counts from its basement («الدور الأرضي» was told of the
+        # first floor's people), and counted as a store where only the brief says it is one.
+        low = two("warehouse", dict(goods, role="office"))
+        for level, name in zip(low["levels"], ("الدور الأرضي", "الدور الأول")):
+            level.update(index=level["index"] + 1, name=name)
+        low["levels"].insert(0, {"id": "B1", "index": 0, "name": "القبو", "template": "b"})
+        low["floors"]["b"] = {"rooms": [dict(goods, id="low", doors=[])]}
+        told = [f["message"] for f in TR.review(low)["advisory"] if f["code"] == "EXIT_COUNT"]
+        self.assertEqual([m.split(" بنحو")[0] for m in told], ["الدور الأول"])
+        for role, notes in (("storage", []), ("office", ["الدور الأول بنحو 65 شخصًا"])):
+            plan = two("warehouse", dict(goods, role=role))
+            del plan["meta"]["type"]
+            found = [f["message"] for f in TR.review(plan, "مستودع بدورين")["advisory"] if f["code"] == "EXIT_COUNT"]
+            self.assertEqual([m.split(" (")[0] for m in found], notes, role)
         # A stair room 3 cm short is widened for free on the way in: a warning written before that
         # stood beside the wider room. The review holds the ones no free step can widen.
         from test_design_correction import LIVABLE

@@ -272,12 +272,16 @@ def _lived_in(model, brief, type_id):
 
 def _safety_model(model, type_id, brief=""):
     """The plan as acs_life_safety reads it: one the review knows as homes is read
-    as residential (one villa as a villa, which keeps one stair), for this check only."""
+    as residential (one villa as a villa, which keeps one stair), and one it knows as
+    a store or a factory by the brief alone as that, for this check only."""
     import acs_life_safety as LS
+    import warehouse_planning as WP
+    read = None
     if not LS._residential(model) and _lived_in(model, brief, type_id):
-        meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
-        return dict(model, meta=dict(meta, type="villa" if type_id == "villa" else "residential"))
-    return model
+        read = "villa" if type_id == "villa" else "residential"
+    elif not WP.is_warehouse(model) and WP.is_warehouse({"meta": {"type": type_id}}):
+        read = type_id
+    return dict(model, meta=dict(_meta(model), type=read)) if read else model
 
 
 def _life_safety(model, skip, type_id, brief=""):
@@ -349,7 +353,8 @@ def findings(model, brief=""):
         found += _safety_items(model, LS.dead_ends(model), (), "dead_ends")
         if industrial or type_id in SPEC["life_safety_skip_types"]:
             # The stairs of its storeys above the ground, which warehouse_planning does not count: told.
-            above = [dict(f, blocking=False) for f in LS.check(model) if f["code"] == "EXIT_COUNT"]
+            above = [dict(f, blocking=False) for f in LS.check(_safety_model(model, type_id, brief))
+                     if f["code"] == "EXIT_COUNT"]
             found += _safety_items(model, above)
             ran += ["stairs_above"] * bool(above)      # named, so the review shows it
     # Its row reads checked only where a storey's common corridor was measured.

@@ -316,8 +316,9 @@ def _residential(building):
 
 
 def _storeys(building):
-    """Occupied storeys above grade, in order, with their rooms: counted from the one entered from
-    the street, so that a plan numbered from its basement up has no storey more than it has."""
+    """[(index, level, rooms)] of the occupied storeys above grade, in order: ``index`` counts from the
+    one entered from the street, so that a plan numbered from its basement up has no storey more than
+    it has. A note names the storey by its ``level`` (floor_name of the number the plan gives it)."""
     floors = building.get("floors") or {}
     out = []
     levels = [level for level in building.get("levels") or []
@@ -329,8 +330,12 @@ def _storeys(building):
         if level.get("kind") == "basement" or index < 0:
             continue
         rooms = (floors.get(level.get("template")) or {}).get("rooms") or []
-        out.append((index, level.get("id") or level.get("template"), [r for r in rooms if _rect(r)]))
+        out.append((index, level, [r for r in rooms if _rect(r)]))
     return sorted(out, key=lambda s: s[0])
+
+
+def _level_id(level):
+    return level.get("id") or level.get("template")
 
 
 STAIR_GAP = 0.1          # the well between the two flights of a U stair
@@ -389,7 +394,8 @@ def check(building, sprinklered=True):
     def add(code, level, room, blocking, ar):
         findings.append({"code": code, "level": level, "room": room, "blocking": blocking, "ar": ar})
 
-    for index, level_id, rooms in _storeys(building):
+    for index, level, rooms in _storeys(building):
+        level_id = _level_id(level)
         stairs = [r for r in rooms if stair_room(r)]
         occupied = [r for r in rooms if _occupied(r)]
         area = sum(_rect(r)[2] * _rect(r)[3] for r in occupied)
@@ -401,7 +407,7 @@ def check(building, sprinklered=True):
                 people = WP.occupant_load(occupied)
                 area = people * PERSON_M2
                 why = "%s بنحو %d شخصًا (%g م² للشخص في التخزين و%g م² في المكاتب والإنتاج)" % (
-                    floor_name(index, building), people, WP.STORAGE_M2_PER_PERSON, WP.OFFICE_M2_PER_PERSON)
+                    floor_name(level["index"], building), people, WP.STORAGE_M2_PER_PERSON, WP.OFFICE_M2_PER_PERSON)
             need = exits_needed(index, area, residential, single)    # the 4th storey above grade and higher
             if len(stairs) < need:
                 # B7: a storey that needs one stair is not «above the third».
@@ -545,18 +551,18 @@ def _passages(rooms):
 
 
 def _dead_end_storeys(building, residential=None):
-    """(residential, [(index, level_id, rooms)]) of the storeys the dead-end measure looks at."""
+    """(residential, [(index, level, rooms)]) of the storeys the dead-end measure looks at."""
     residential = _residential(building) if residential is None else residential
     single = residential and _single_dwelling(building)
     storeys = _storeys(building)
     if residential and not any(r.get("unit_id") for _, _, rooms in storeys for r in rooms):
         return residential, []
     out = []
-    for index, level_id, rooms in storeys:
+    for index, level, rooms in storeys:
         occupied = [r for r in rooms if _occupied(r)]
         if index >= 1 and exits_needed(index, sum(_rect(r)[2] * _rect(r)[3] for r in occupied),
                                        residential, single) >= 2:
-            out.append((index, level_id, rooms))
+            out.append((index, level, rooms))
     return residential, out
 
 
@@ -579,7 +585,7 @@ def dead_ends(building, residential=None):
         return []
     building = _as_drawn(building)
     out, seen = [], set()
-    for index, level_id, rooms in _dead_end_storeys(building, residential)[1]:
+    for _, level, rooms in _dead_end_storeys(building, residential)[1]:
         links = _passages(rooms)
 
         def leads_on(j, i):
@@ -619,8 +625,8 @@ def dead_ends(building, residential=None):
                 continue
             seen.add(key)
             name = said_name(room)
-            storey = floor_name(index, building)
-            out.append({"code": "EGRESS_DEAD_END", "level": level_id, "room": room.get("id"),
+            storey = floor_name(level["index"], building)
+            out.append({"code": "EGRESS_DEAD_END", "level": _level_id(level), "room": room.get("id"),
                         "blocking": blocks("EGRESS_DEAD_END"),
                         "ar": "«%s» في %s ممر مسدود الطرف: يمتد نحو %.1f م بعد آخر مخرج منه (درج أو ممر يؤدي إلى "
                               "غيره) وتفتح عليه أبواب، والحد %.1f م في دور يلزمه مخرجان. اجعله يصل بين "
