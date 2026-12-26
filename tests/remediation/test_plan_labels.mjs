@@ -160,6 +160,8 @@ console.log('PASS the forklift parking zone is named in Arabic');
   assert.deepEqual(findings.map(issue => findingPlace(issue, name)), [
     'غرفة نوم ١ - الشقة ١ – الدور الأرضي', 'غرفة نوم ١ - الشقة ١ – الدور الأول', 'دورة مياه ١ – الشقة ٢',
     'الدور الأول · غرف النوم', 'الدور الأول · الحمامات ودورات المياه', '']);
+  // One layout drawn for two storeys and a finding about the second alone (26 December 2026): the server names it.
+  assert.equal(findingPlace({...findings[0], place: 'الموزع – الدور الثاني'}, name), 'الموزع – الدور الثاني');
   const titles = {ROOM_NO_EXTERIOR_WINDOW: 'غرفة بلا نافذة خارجية', STAIR_FIT: 'غرفة درج لا تتسع لدرج بالحدود الدنيا',
     PROGRAM_LEVEL_ROOMS: 'عدد غرف دور يخالف برنامجه المؤكد', BRIEF_NOT_COMPARED: 'رقم من وصفك لم يُقارن بالتصميم'};
   const shown = placedTitles(findings.map(issue => ({title: titles[issue.code], place: findingPlace(issue, name)})));

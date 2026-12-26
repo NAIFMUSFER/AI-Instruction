@@ -158,6 +158,9 @@ export function planRoomName(projections, template, roomId) {
 // The lead the server puts before an advisory's own words (acs_workspace_service).
 const ADVISORY_LEAD = /^ملاحظة استشارية لا تمنع الاعتماد:\s*/;
 export function findingPlace(issue, roomName = (template, roomId) => roomNameFromId(roomId)) {
+  // One layout drawn for several storeys, and the finding is about some of them: the server names those
+  // (acs_plot_rules.fall_findings); the layout's own name is its first storey's.
+  if (typeof issue?.place === 'string' && issue.place.trim()) return issue.place.trim();
   // Re-verify 2026-12-09 (N5): three advisory «عدد غرف دور يخالف برنامجه المؤكد» read alike,
   // their storey hidden behind the advisory lead.
   const message = typeof issue?.message === 'string' ? issue.message.replace(ADVISORY_LEAD, '') : '';

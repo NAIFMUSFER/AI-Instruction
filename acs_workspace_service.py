@@ -582,6 +582,8 @@ def view(store, project_id, actor_id, revision_id=None):
             item["answer"] = issue["answer"]
         if isinstance(issue.get("change"), str):   # what «اطلب إصلاحها بالكتابة» asks for, where the note says more
             item["change"] = issue["change"]
+        if isinstance(issue.get("place"), str):    # the storeys it is about, where its layout is drawn for others too
+            item["place"] = issue["place"]
     # Owner 2026-12-01: a room size he stated that the design does not keep is his
     # to approve («مقاس مقترح»), or a new version grown to it (clear_sizes_version).
     sized = {r.get("id"): r for r in brief_size_rows(revision)}

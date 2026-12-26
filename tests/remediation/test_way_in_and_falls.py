@@ -362,8 +362,11 @@ class AHouseOnASlope(unittest.TestCase):
         model['levels'].append({'id': 'L2', 'index': 2, 'template': 'upper', 'elevation': 6.4, 'height': 3.2, 'name': 'الدور الثاني'})
         falls = told(model, FALL)
         self.assertEqual(len(falls), 1)
-        self.assertIn('الدور الثاني', falls[0]['message'])
-        self.assertNotIn('الدور الأول', falls[0]['message'])
+        self.assertNotIn('answer', falls[0])
+        # One layout is drawn for both: the note is headed by the storey it is about, and says the door is the first one's too.
+        self.assertEqual(falls[0]['place'], 'الموزع – الدور الثاني')
+        self.assertTrue(falls[0]['message'].startswith('الموزع – الدور الثاني: باب في الجدار الشمالي يفتح على الفراغ'), falls[0]['message'])
+        self.assertIn('والباب نفسه مرسوم في الدور الأول لأن المخطط واحد، فاطلب التعديل في الدور الثاني فقط.', falls[0]['message'])
         healed = SH.heal(copy.deepcopy(model), [], 'فيلا')[0]
         at = {l['index']: [d['edge'] for d in rooms(healed, l['template'])['land']['doors']] for l in healed['levels'][1:]}
         self.assertEqual(at, {1: ['W', 'E', 'S', 'N'], 2: ['W', 'E', 'S']})

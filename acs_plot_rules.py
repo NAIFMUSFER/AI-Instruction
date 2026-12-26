@@ -1670,9 +1670,10 @@ def fall_findings(building, brief=None):
     storey, the button's words, the words the answer is (kept by the server), the ``short`` ways of writing it, so that
     the page never offers to send one to the AI, and the change to ask for in writing. ``no`` in it is the other answer
     in the same shape (_no_street), where the door may go. ``change`` beside a note that tells him how to have an
-    entrance there instead (_way_in_words): the note without that offer, which is his to take, not to be sent for him."""
+    entrance there instead (_way_in_words): the note without that offer, which is his to take, not to be sent for him.
+    ``place`` names the room and the storeys of a note about some of the storeys one layout is drawn for."""
     from acs_room_shape import EDGE_AR
-    from acs_storey_names import floor_name, said_name
+    from acs_storey_names import floor_name, floors_text, said_name
     out = []
     # The storeys above the one that is asked about are told on their own: there the door goes for free.
     rows = [(row, part, part == [held]) for row, void, _, held in _each_door(_upper_voids(building, brief))
@@ -1699,11 +1700,21 @@ def fall_findings(building, brief=None):
             todo = ('. احذف هذا الباب، أو انقله إلى جدار يلاصق غرفة' + ('' if well is not None else
                     '، أو ارسم خلفه شرفة بحاجز') + '.')
             offer = _way_in_words(building, row, void)
+        label = _label(template, inside)
+        rest = [_index(l) for l in _occupied(building) if l['template'] == template and _index(l) not in void]
+        if rest:
+            # One layout for several storeys, and the door is a fall on some of them: the note is headed by those (the page
+            # names a layout by its first storey), and says that the same door stands on the others (26 Dec 2026).
+            answer = {**answer, 'place': said_name(inside) + ' – ' + floors_text(void, building)}
+            label = answer['place'] + ': '
+            if not held:
+                todo += (' والباب نفسه مرسوم في ' + floors_text(rest, building) + ' لأن المخطط واحد، فاطلب التعديل في '
+                         + floors_text(void, building) + ' فقط.')
         told = ' في الجدار ' + EDGE_AR[side] + ' يفتح ' + where + _where(void, building) + todo
         if offer:
-            answer = {'change': 'باب «' + said_name(inside) + '»' + told}
+            answer = {**answer, 'change': 'باب «' + said_name(inside) + '»' + told}
         out.append({'code': 'PLOT_UPPER_EXTERIOR_DOOR', 'room_ref': [template, inside.get('id')], 'severity': 'error',
-                    **answer, 'message': _label(template, inside) + 'باب' + told + offer})
+                    **answer, 'message': label + 'باب' + told + offer})
     return out[:128]
 
 

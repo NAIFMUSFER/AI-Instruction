@@ -394,7 +394,17 @@ function status(text, bad=false, {toast=null,submitter}={}) {
   const line=$('cwStatus');line.textContent=text;line.classList.toggle('bad',bad);line.setAttribute('role',bad?'alert':'status');
   notify(text,bad,toast,submitter);
 }
-function inView(node){const r=node?.getBoundingClientRect?.();return !!r&&r.height>0&&r.bottom>0&&r.top<innerHeight;}
+// Whether any of it shows on the screen. In the 3D studio the page's panels scroll on their own: a line
+// scrolled out of one still lies within the screen, and «سجّلنا جوابك» was said where nobody saw it (26 Dec 2026).
+function inView(node){
+  const r=node?.getBoundingClientRect?.();if(!r?.height)return false;
+  let top=Math.max(r.top,0),bottom=Math.min(r.bottom,innerHeight);
+  for(let box=node.parentElement;box;box=box.parentElement){
+    if(/^(?:visible)?$/.test(getComputedStyle(box).overflowY))continue;
+    const b=box.getBoundingClientRect();top=Math.max(top,b.top);bottom=Math.min(bottom,b.bottom);
+  }
+  return bottom>top;
+}
 function notify(text,bad,force,submitter){
   const box=$('cwToast');if(!box)return;
   if(force===false){if(!bad)hideToast(false);return;}   // a repeated error leaves its banner as it is

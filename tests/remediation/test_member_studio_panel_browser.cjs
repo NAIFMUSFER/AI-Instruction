@@ -44,6 +44,12 @@ const MISMATCH='تعذّر مطابقة ملف التسليم مع النسخة 
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
 const statusHas=(page,text,timeout=30000)=>page.waitForFunction(t=>document.querySelector('#cwStatus')?.textContent.includes(t),text,{timeout});
+// The words are on the screen: in the status line, inside every panel that scrolls over it, or in the banner.
+const saidOnScreen=(page,text,timeout=30000)=>page.waitForFunction(t=>['cwStatus','cwToastText'].some(id=>{
+ const node=document.getElementById(id),r=node?.getBoundingClientRect();if(!r?.height||!node.textContent.includes(t))return false;
+ const at=document.elementFromPoint((r.left+r.right)/2,Math.min(Math.max(r.top+4,4),innerHeight-4));
+ return !!at&&(node.contains(at)||at.id==='cwToast');
+}),text,{timeout});
 async function workspace(page,body){return page.evaluate(async body=>{const session=await window.ACS_AUTH.freshSession();return window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/workspace',body,session.access_token);},body);}
 const stats=async backend=>(await fetch(backend+'/test-stats')).json();
 async function shot(page,name){fs.mkdirSync(OUTPUT,{recursive:true});const file=path.join(OUTPUT,name+'.png');await page.screenshot({path:file});return file;}
@@ -332,6 +338,7 @@ async function quickCase(page,press,ctx){
  }else await press('#cwCancelGenerate');
  await page.waitForFunction(()=>document.querySelector('#cwStatus').textContent.startsWith('لم يُرسل التعديل'));
  assert.equal(await inPanel(page,'#cwStatus'),true,'said in the panel');
+ await saidOnScreen(page,'لم يُرسل التعديل');
  assert.deepEqual(ctx.workspaceActions.filter(a=>!READS.has(a)),[],'cancelled: nothing sent');
  await press('#cwChatSubmit');await confirm.waitFor({state:'visible'});await press('#cwConfirmGenerate');
  await page.waitForFunction(()=>document.querySelector('#cwStatus').textContent.includes('تم حفظ المخطط'),null,{timeout:60000});
@@ -362,6 +369,7 @@ async function quickCase(page,press,ctx){
  await page.locator('#cwApproveConfirm').check();
  assert.equal(await page.locator('#cwApprove').isDisabled(),false);
  ctx.shots.push(await shot(page,'panel-approve-'+width));
+ const said=saidOnScreen(page,'اعتُمد المخطط',120000);said.catch(()=>{});
  await press('#cwApprove');
  await page.waitForFunction(v=>{const s=window.ACS.memberStudioState();return s.open&&s.revision===v&&!s.draft;},v2,{timeout:120000});
  await idle(page);
@@ -369,6 +377,7 @@ async function quickCase(page,press,ctx){
  view=await panelView(page);
  assert.equal(view.shown,'في الاستوديو: النسخة '+version2+' المعتمدة. الأقسام أدناه لهذه النسخة.');
  assert.equal(view.badges.approve,'معتمدة تخطيطيًا');
+ await said;   // 26 December 2026: the status line was scrolled out of the panel, and nothing was said
  ctx.shots.push(await shot(page,'panel-approved-'+width));
 
  // Versions: the first one opens in the studio from the list.
