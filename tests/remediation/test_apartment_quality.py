@@ -352,6 +352,10 @@ class Review(unittest.TestCase):
                                                             'APT_OPTION_LIVING_SMALL', 'APT_ROOM_PROPORTION'])
         self.assertTrue(all(f['severity'] == 'advisory' and f['message'].startswith('ملاحظة استشارية لا تمنع الاعتماد: ')
                             for f in apt))
+        # One note a room: the same living room was also told as smaller than the master bedroom (26 Dec 2026).
+        said = [tuple(f['room_ref']) for f in view['review_findings']
+                if f['code'] in ('APT_LIVING_SMALLER_THAN_BEDROOM', 'LIVING_SMALLER_THAN_MASTER')]
+        self.assertEqual(sorted(set(said)), sorted(said))
 
     def test_a_transcribed_plan_is_not_judged(self):
         import inspect
