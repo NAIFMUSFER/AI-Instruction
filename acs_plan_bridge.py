@@ -1558,7 +1558,7 @@ def existing_geometry_verifier(building: dict) -> dict:
             findings = [x for x in findings if x not in told]
     issues = [{'code': 'ACS_GEOMETRY_FINDING', 'message': str(x), 'severity': 'error'}
               for x in findings] + [
-        {key: item[key] for key in ('code', 'message', 'room_ref') if key in item} | {'severity': 'error'}
+        {key: item[key] for key in ('code', 'message', 'room_ref', 'asks', 'answer') if key in item} | {'severity': 'error'}
         for item in coded if not (item['code'] == 'RESIDENTIAL_ACCESS_DISCONNECTED'
                                   and item['room_ref'][1] in unserved.get(item['room_ref'][0], ()))] + room_blocking
     findings = findings + [item['message'] for item in coded]

@@ -624,9 +624,9 @@ class AnEntranceOnEachStreet(unittest.TestCase):
                 self.assertIn('«الدور الأول (على الشارع العلوي)»', note)
                 self.assertIs('وعددنا بابه الخارجي مدخلًا من الشارع' in note, counted)
 
-    def sent(self, text, reply=None, lock=None, kept=False):
+    def sent(self, text, lock=None, kept=False):
         """What the page's own command does with ``text``: through S.chat_and_save, the worker's own code included, with the
-        AI's text faked (``reply``: what it changed), and with ``kept`` through S.adopt_generated_version, where that save came
+        AI's text faked (it changed nothing), and with ``kept`` through S.adopt_generated_version, where that save came
         late. (the saved version, its review) or the refusal, and how many requests were made."""
         import acs_generation_job as JOBS
         import acs_understand as U
@@ -660,7 +660,7 @@ class AnEntranceOnEachStreet(unittest.TestCase):
                         'resume_command': command, 'checkpoint': late}, first.id)
                 else:
                     with patch('acs_generation_job.default_runner', return_value=JOBS.JobRunner(executor='thread')), patch.object(
-                            U, 'call_llm', side_effect=lambda *a, **k: asked.append(a) or json.dumps({'edit': reply or {}})):
+                            U, 'call_llm', side_effect=lambda *a, **k: asked.append(a) or json.dumps({'edit': {}})):
                         saved = S.chat_and_save(store, project, actor, command)
             except PlanError as refusal:
                 return refusal, len(asked)
@@ -669,17 +669,17 @@ class AnEntranceOnEachStreet(unittest.TestCase):
 
     def test_the_answer_sent_from_the_page_is_taken(self):
         """The last checker, 26 December 2026: the service writes its own line under the customer's words, so the answer was
-        never the whole text there: each «نعم» was one more paid edit, refused as no change."""
+        never the whole text there: each «نعم» was one more paid edit, refused as no change. A text that is only the answer
+        is not sent to the AI at all; a reply paid for before that, whose save came late, is still taken with it."""
         note, = [m for m in messages(review(two_entrances(), brief='فيلا دورين')) if 'على شارع؟' in m]
         own, = re.findall('«([^«»؟]*على الشارع[^«»]*)»', note)
-        unclear = {'meta': {'chat_outcome': {'kind': 'unclear', 'reason': 'لم أفهم المطلوب.'}}}
-        for text, way in (('نعم', {}), (own, {}), ('نعم', {'reply': unclear}), ('نعم', {'kept': True}), (own, {'kept': True}),
+        for text, way in (('نعم', {}), (own, {}), ('نعم', {'kept': True}), (own, {'kept': True}),
                           ('نعم', {'lock': ('ground', 'kitchen')}), (own, {'lock': ('upper', 'bed1')})):
             with self.subTest(text=text, **way):
                 done, asked = self.sent(text, **way)
                 self.assertIsInstance(done, tuple, done)
                 saved, report = done
-                self.assertEqual(asked, 0 if way.get('kept') else 1)
+                self.assertEqual(asked, 0)
                 self.assertEqual(saved.model['levels'][1]['name'], 'الدور الأول (على الشارع العلوي)')
                 self.assertNotIn(FALL, codes(report))
                 self.assertIn(STREET, codes(report, 'advisories'))
@@ -689,7 +689,8 @@ class AnEntranceOnEachStreet(unittest.TestCase):
         for text in ('لا', 'نعم احذف الباب', own + '. أضف بلكونة'):
             for kept in (False, True):
                 with self.subTest(text=text, kept=kept):
-                    self.assertEqual(getattr(self.sent(text, kept=kept)[0], 'code', None), 'CHAT_EDIT_NO_CHANGE')
+                    refusal, asked = self.sent(text, kept=kept)
+                    self.assertEqual((getattr(refusal, 'code', None), asked), ('CHAT_EDIT_NO_CHANGE', 0 if kept else 1))
 
     def test_a_bedroom_or_a_living_room_upstairs_has_no_street_door(self):
         for rid, side, at in (('bed1', 'W', 7), ('bed2', 'E', 3.3), ('land', 'N', 1.5)):

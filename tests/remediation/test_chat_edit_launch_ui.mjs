@@ -403,6 +403,52 @@ await check('FE-1: a stair door onto the flights gets «انقل باب الدر
   ok(statuses.at(-1)[0].includes(note)&&statuses.at(-1)[0].includes('لم يُستدعَ مزود ذكاء اصطناعي')&&!statuses.at(-1)[1],statuses.at(-1)[0]);
 });
 
+// 26 Dec 2026: «هل الدور الأول على شارع؟» and «أي الدورين على مستوى الشارع؟» stop the approval, and only he
+// knows. The note's own `answer` draws the button: the page adds no word to it.
+await check('a question of the review gets one button from the note itself, free, and the written edit asks for the change only',async()=>{
+  const answer={question:'upper_street',level_index:1,label:'نعم، الدور الأول على شارع',change:'في الدور الأول: ارسم خلف باب «المدخل العلوي» في الجدار الشمالي شرفة بحاجز، أو احذف هذا الباب.'};
+  const findings=[{code:'PLOT_UPPER_EXTERIOR_DOOR',room_ref:['upper','land'],message:'باب على الفراغ. هل الدور الأول على شارع؟',answer},
+    {code:'ANY_OTHER_QUESTION',message:'أي الدورين على مستوى الشارع؟',answer:{...answer,question:'street_storey',label:'الدور الأول هو الذي على مستوى الشارع'}},
+    {code:'STAIR_WIDTH',message:'الدرج أضيق من حده.'}];
+  const node=(tag,text)=>({tag,textContent:text||'',dataset:{},children:[],value:'',on:{},addEventListener(e,f){this.on[e]=f;},focus(){},scrollIntoView(){},replaceChildren(){this.children=[];}});
+  const nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,node(id));return nodes.get(id);};
+  const el=(tag,text,parent)=>{const n=node(tag,text);parent?.children.push(n);return n;};
+  const answered=[];
+  const ctx=vm.createContext({data:{review_findings:findings},packet:{projections:[]},$,el,issueNames:{},engineerIds:()=>false,roomName:()=>'',placedTitles:rows=>rows.map(r=>r.title),
+    findingPlace:()=>'',requirementPlace:()=>'',findingMessage:t=>t,autoRoofFinding:()=>false,scrollMotion:()=>'auto',run:f=>f(),streetAnswerVersion:a=>answered.push(a)});
+  vm.runInContext(slice('const findings=data.review_findings||packet.review.issues;',"if(!findings.length)el('li'"),ctx);
+  const buttons=$('cwIssues').children.map(li=>li.children.find(n=>n.tag==='details').children.filter(n=>n.tag==='button'));
+  const general='اطلب إصلاحها بالكتابة';
+  ok(JSON.stringify(buttons.map(row=>row.map(b=>b.textContent)))===JSON.stringify([[answer.label,general],['الدور الأول هو الذي على مستوى الشارع',general],[general]]),
+    'one button under each question, whatever its code: '+JSON.stringify(buttons.map(row=>row.map(b=>b.textContent))));
+  ok(buttons[0][0].dataset.streetAnswer==='upper_street'&&buttons[0][0].type==='button','marked with its question');
+  buttons[0][0].on.click();ok(answered.length===1&&answered[0].question==='upper_street'&&answered[0].level_index===1,'it answers that question');
+  buttons[0][1].on.click();
+  ok($('cwChat').value==='عالج الملاحظة التالية مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف: '+answer.change,$('cwChat').value);
+  ok(!$('cwChat').value.includes('؟'),'the question itself is never sent as the request');
+  buttons[2][0].on.click();ok($('cwChat').value.endsWith('الدرج أضيق من حده.'),'another note is sent as before');
+  ok(/const SAVE_ACTIONS=new Set\([^)]*'street_answer'/.test(source),'a saving action: the page waits for the new version');
+
+  const confirms=[],sent=[],refreshed=[],statuses=[];let job=null,head=true;
+  const note='سجّلنا جوابك في اسم الدور: أصبح «الدور الأول» يُسمّى «الدور الأول (على الشارع العلوي)»، وعددنا بابه الخارجي مدخلًا من الشارع.';
+  const page=vm.createContext({get pendingJob(){return job;},headRevisionSelected:()=>head,state:{head:'R7'},
+    confirmPaid:async(text,go,title)=>{confirms.push([text,go,title]);return confirms.length>1;},
+    api:async body=>{sent.push(body);return {head:'R8',edit_notes:[note]};},
+    refresh:async(id,keep)=>refreshed.push([id,keep]),status:(text,bad)=>statuses.push([text,!!bad]),findingMessage:t=>t});
+  vm.runInContext(slice('async function streetAnswerVersion(','// FE-1 (2026-12-08): a stair door')+';globalThis.go=streetAnswerVersion;',page);
+  for(const [busy,latest] of [['J1',true],[null,false]]){
+    job=busy;head=latest;await assert.rejects(()=>page.go(answer),/على آخر نسخة، بعد انتهاء المهمة الحالية/);
+  }
+  job=null;head=true;ok(confirms.length===0&&sent.length===0,'refused on an old version or while a job runs, before anything is asked');
+  await page.go(answer);
+  ok(sent.length===0&&statuses.at(-1)[0]==='لم يُحفظ جوابك، ولم يتغيّر شيء.','asked first; nothing saved when he holds back');
+  ok(confirms[0][0].includes('«'+answer.label+'»')&&confirms[0][0].includes('لا يتغير فراغ ولا باب ولا مقاس')&&confirms[0][0].includes('لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة')&&!/[A-Za-z]/.test(confirms[0].join(' ')),confirms[0][0]);
+  await page.go(answer);
+  ok(JSON.stringify(sent)===JSON.stringify([{action:'street_answer',expected_head:'R7',question:'upper_street',level_index:1}]),JSON.stringify(sent));
+  ok(JSON.stringify(refreshed)===JSON.stringify([['R8',true]]),'the new version is opened and reviewed again');
+  ok(statuses.at(-1)[0].includes(note)&&statuses.at(-1)[0].includes('لم يُستدعَ مزود ذكاء اصطناعي')&&!statuses.at(-1)[1],statuses.at(-1)[0]);
+});
+
 await check('round 5: the facts heading names the building file once, and the stall count is not «فحص السلامة» again',async()=>{
   const w=words();
   // The ثبات-1 report (2026-12-06), as the designer wrote it and as main showed it.

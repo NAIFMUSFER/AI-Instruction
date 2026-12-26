@@ -599,7 +599,7 @@ async function api(body, commands=false) {
 // and a save or a job start the server refused, by its error code; nothing of the body.
 const SAVE_ACTIONS=new Set(['accept_design_value','accept_room_finding','adopt_generated','adopt_proposed_size','clear_sizes_version',
   'close_voids','complete_openings','edit_geometry','add_boundary','ensuite_version','remove_object','restore','set_roof','set_room_lock','reimport_design',
-  'stair_door_version','accept_repair']);
+  'stair_door_version','accept_repair','street_answer']);
 function journeyOf(body,error){
   const action=body?.action;
   const saves=SAVE_ACTIONS.has(action)&&(action!=='reimport_design'||body.confirmed===true);
@@ -1017,9 +1017,15 @@ async function renderState(data, {keepStep=false}={}) {
         const keep=el('button',issue.accept_room,more);keep.type='button';keep.dataset.acceptRoom=issue.room_ref.join('/');
         keep.addEventListener('click',()=>run(()=>acceptRoomFinding(issue)));
       }
+      // 26 Dec 2026: a question only he can answer (is this storey on a street?) carries its answer:
+      // one press keeps it, free. The other answer has a door to draw or remove: that is the written edit.
+      if(issue.answer?.label){
+        const say=el('button',issue.answer.label,more);say.type='button';say.dataset.streetAnswer=issue.answer.question;
+        say.addEventListener('click',()=>run(()=>streetAnswerVersion(issue.answer)));
+      }
       const fix=el('button','اطلب إصلاحها بالكتابة',more);fix.type='button';
       fix.addEventListener('click',()=>{const match=issue.message?.match(/\[([^/\]]+)\/([^\]]+)\]/);const ref=Array.isArray(issue.room_ref)?issue.room_ref:match?.slice(1);if(ref){const index=packet.projections.findIndex(p=>p.primitives.some(r=>r.source.template===ref[0]&&r.source.room_id===ref[1]));if(index>=0){$('cwLevel').value=String(index);draw();selectRoom(packet.projections[index].primitives.find(r=>r.source.template===ref[0]&&r.source.room_id===ref[1]));}}
-        $('cwChat').value='عالج الملاحظة التالية مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف: '+text; $('cwChat').focus();$('cwChatForm').scrollIntoView({block:'center',behavior:scrollMotion()});});
+        $('cwChat').value='عالج الملاحظة التالية مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف: '+(issue.answer?.change||text); $('cwChat').focus();$('cwChatForm').scrollIntoView({block:'center',behavior:scrollMotion()});});
     }
     if(!findings.length)el('li','لا توجد ملاحظات في الفحوصات المنفذة.', $('cwIssues')).dataset.severity='ok';
     $('cwIssuesSummary').textContent=!findings.length?'✓ لا ملاحظات في فحوص ACS التخطيطية.':[fixCount?(fixCount===1?'ملاحظة واحدة تحتاج إصلاحًا':fixCount===2?'ملاحظتان تحتاجان إصلاحًا':notesCount(fixCount)+' تحتاج إصلاحًا'):'',infoCount?(infoCount===1?'ملاحظة واحدة للعلم':notesCount(infoCount)+' للعلم'):''].filter(Boolean).join(' · ')
@@ -1081,6 +1087,15 @@ async function acceptRoomFinding(issue){
   const data=await api({action:'accept_room_finding',expected_head:state.head,room_ref:issue.room_ref,code:issue.code,confirmed:true});
   await refresh(data.head,true);
   status('حُفظ قرارك «'+issue.accept_room+'» في نسخة جديدة. لم يُستدعَ مزود ذكاء اصطناعي.');
+}
+// His answer to a question of the review («نعم، الدور الأول على شارع»): a new version of the same
+// plan in which only the answer is kept, checked again. No AI call, no credit.
+async function streetAnswerVersion(answer){
+  if(pendingJob||!headRevisionSelected())throw new Error('أجب عن السؤال على آخر نسخة، بعد انتهاء المهمة الحالية.');
+  if(!await confirmPaid('جوابك: «'+answer.label+'». تُحفظ نسخة جديدة بالتصميم نفسه يُسجَّل فيها جوابك وحده في أسماء الأدوار، فلا يتغير فراغ ولا باب ولا مقاس. النسخة الحالية تبقى كما هي، وتُفحص النسخة الجديدة من جديد. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.','احفظ جوابي','حفظ جوابك؟')){status('لم يُحفظ جوابك، ولم يتغيّر شيء.');return;}
+  const data=await api({action:'street_answer',expected_head:state.head,question:answer.question,level_index:answer.level_index});
+  await refresh(data.head,true);
+  status('حُفظت نسخة جديدة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+(data.edit_warnings?.length?' لكنها أضافت ملاحظات تمنع الاعتماد: '+data.edit_warnings.map(findingMessage).join(' · '):'')+' لم يُستدعَ مزود ذكاء اصطناعي.',data.edit_warnings?.length>0);
 }
 // FE-1 (2026-12-08): a stair door that opens onto the flights slides along its own wall onto
 // the floor landing, with the door of the room across, in a new version that is checked

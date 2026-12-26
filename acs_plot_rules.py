@@ -1621,7 +1621,11 @@ def fall_findings(building, brief=None):
     asked, so a design's bedroom door three metres up passed without a word. An upper entrance may be
     the way in from a street above the first one (_upper_voids): the note asks, and gives the words
     that settle it (take_street_answer). ``asks`` marks that note: only the customer can answer it, so no
-    paid correction is asked to (acs_workspace_service.correctable, the quick generator)."""
+    paid correction is asked to (acs_workspace_service.correctable, the quick generator).
+
+    ``answer`` is what the page needs to let him answer it with one press, at no cost: which question, about which
+    storey, the button's words, the words the answer is (kept by the server), and the change to ask for where his
+    answer is the other one."""
     from acs_room_shape import EDGE_AR
     from acs_storey_names import floor_name, said_name
     out = []
@@ -1631,43 +1635,71 @@ def fall_findings(building, brief=None):
     for (template, _, _, _, _, (inside, side, well)), void, held in rows:
         where = ('على «' + said_name(well) + '»، ولا أرضية فيه في هذا الدور' if well is not None
                  else 'على الفراغ: لا أرضية خلفه في هذا الدور ولا سطح تحته')
+        answer = {}
         if held:
             storey = floor_name(void[0], building)
-            todo = ('. هل ' + storey + ' على شارع؟ إن كان كذلك فاكتب في تعديل مكتوب: «' + storey + ' على الشارع العلوي»، '
-                    'فيُعدّ هذا الباب مدخلًا. وإن لم يكن، فارسم خلف الباب شرفة بحاجز، أو احذفه.')
+            words = storey + ' على الشارع العلوي'
+            answer = {'asks': True, 'answer': {
+                'question': 'upper_street', 'level_index': void[0], 'label': 'نعم، ' + storey + ' على شارع', 'words': words,
+                'change': 'في ' + storey + ': ارسم خلف باب «' + said_name(inside) + '» في الجدار ' + EDGE_AR[side]
+                          + ' شرفة بحاجز، أو احذف هذا الباب.'}}
+            todo = ('. هل ' + storey + ' على شارع؟ إن كان كذلك فاضغط زر جوابك تحت هذه الملاحظة في المراجعة، بلا تكلفة، '
+                    'أو اكتب في تعديل مكتوب: «' + words + '»، فيُعدّ هذا الباب مدخلًا. '
+                    'وإن لم يكن، فارسم خلف الباب شرفة بحاجز، أو احذفه.')
         else:
             todo = ('. احذف هذا الباب، أو انقله إلى جدار يلاصق غرفة' + ('' if well is not None else
                     '، أو ارسم خلفه شرفة بحاجز') + '.')
         out.append({'code': 'PLOT_UPPER_EXTERIOR_DOOR', 'room_ref': [template, inside.get('id')], 'severity': 'error',
-                    **({'asks': True} if held else {}), 'message': _label(template, inside) + 'باب في الجدار ' + EDGE_AR[side] + ' يفتح ' + where
+                    **answer, 'message': _label(template, inside) + 'باب في الجدار ' + EDGE_AR[side] + ' يفتح ' + where
                                + _where(void, building) + todo})
     return out[:128]
 
 
 def take_street_answer(before, candidate, text, brief=None):
-    """Whether a written edit answers what the review of the saved plan (``before``) asks about its upper entrance
-    (fall_findings): the whole text is the note's own words, or «نعم». The storey is then named as standing on the upper
-    street in ``candidate``, where every later review reads it, and the version's notes say so. A text that asks for
-    anything more is no answer: the edit is judged by what it asks, and the question stays in the review."""
-    from acs_residential_access import on_a_street
-    from acs_storey_names import _plain, floor_name, storey_name
-    at = next((held for _, _, _, held in _upper_voids(before, brief) if held is not None), None)
-    level = next((l for l in candidate.get('levels') or [] if isinstance(l, dict) and l.get('kind') != 'roof'
-                  and l.get('index') == at), None) if at is not None else None
-    if level is None or on_a_street(level):
-        return False
+    """What the customer's answer to a question of the review about the street does to the plan, whether he wrote it or
+    pressed the button under the note: the one place that does it. ``before`` is the saved plan the review asks about,
+    ``candidate`` the version that keeps the answer. False, and nothing is changed, where ``text`` is no such answer.
+
+    «هل الدور الأول على شارع؟» (fall_findings): the whole text is the note's own words, or «نعم», and the storey is named
+    as standing on the upper street. «أي الدورين على مستوى الشارع؟» (acs_residential_access.no_entrance): the whole text is
+    the note's own words, and the storeys under the one he comes in by are named as under the street. The names are where
+    every later review reads it, and the version's notes say so. A text that asks for anything more is no answer: the edit
+    is judged by what it asks, and the question stays in the review."""
+    from acs_residential_access import entered_index, on_a_street, street_question
+    from acs_storey_names import _plain, floor_name, says_under_street, storey_name
     words = lambda part: ' '.join(re.sub(r'[^\w\s]', ' ', _plain(part)).split())
-    storey = '(?:%s)' % '|'.join({words(floor_name(at, before)), words(floor_name(at))})
-    on = '(?:هو )?(?:عليه? |ب)(?:(?:ال)?(?:مستوي|منسوب) )?(?:ال)?شارع(?: (?:ال)?(?:علوي|اعلي|خلفي|امامي|جانبي|ثاني))?'
-    if re.search('[?؟]', str(text or '')) or not re.fullmatch(f'نعم|(?:نعم )?{storey} {on}|نعم {on}', words(text)):
+    text = str(text or '').strip()
+    levels = [l for l in candidate.get('levels') or [] if isinstance(l, dict) and l.get('kind') != 'roof']
+    at = next((held for _, _, _, held in _upper_voids(before, brief) if held is not None), None)
+    named, place, asked = [], '', None
+    if at is not None:
+        storey = '(?:%s)' % '|'.join({words(floor_name(at, before)), words(floor_name(at))})
+        on = '(?:هو )?(?:عليه? |ب)(?:(?:ال)?(?:مستوي|منسوب) )?(?:ال)?شارع(?: (?:ال)?(?:علوي|اعلي|خلفي|امامي|جانبي|ثاني))?'
+        if text == floor_name(at, before) + ' على الشارع العلوي' or not re.search('[?؟]', text) and re.fullmatch(
+                f'نعم|(?:نعم )?{storey} {on}|نعم {on}', words(text)):
+            named, place = [l for l in levels if l.get('index') == at and not on_a_street(l)], ' (على الشارع العلوي)'
+    if not named:
+        asked = street_question(before)
+        # Where the reply to a written edit has settled it (its own names, its own numbers), nothing is left to name.
+        if asked and (text == asked[2] or not re.search('[?؟]', text) and words(text) == words(asked[2])) \
+                and (street_question(candidate) or [None, None])[1] == asked[1]:
+            named, place = [l for l in levels if l.get('index') in asked[1] and not says_under_street(l)], ' (تحت مستوى الشارع)'
+    if not named:
         return False
-    was = storey_name(level, candidate['levels'])
-    level['name'] = was + ' (على الشارع العلوي)'
+    was = [storey_name(level, levels) for level in named]
+    for level, name in zip(named, was):
+        level['name'] = name + place
     meta = candidate['meta'] = candidate['meta'] if isinstance(candidate.get('meta'), dict) else {}
     notes = meta['assumptions'] = meta['assumptions'] if isinstance(meta.get('assumptions'), list) else []
-    kept = any(street == at for _, _, street, _ in _upper_voids(candidate, brief))      # the reply may have taken the door away
-    notes.append('سجّلنا جوابك في اسم الدور: أصبح «' + was + '» يُسمّى «' + level['name'] + '»'
-                 + ('، وعددنا بابه الخارجي مدخلًا من الشارع.' if kept else '.'))
+    # The reply to a written edit may have taken the door away: it is counted only where it still is.
+    if asked:
+        up = asked[0][0]
+        kept = '، وعددنا باب ' + floor_name(up, candidate) + ' الخارجي مدخلًا من الشارع' if entered_index(candidate, levels) == up else ''
+    else:
+        kept = '، وعددنا بابه الخارجي مدخلًا من الشارع' if any(
+            street == at for _, _, street, _ in _upper_voids(candidate, brief)) else ''
+    notes.append('سجّلنا جوابك في ' + ('اسم الدور' if len(named) == 1 else 'أسماء الأدوار') + ': أصبح '
+                 + '، و'.join('«' + name + '» يُسمّى «' + level['name'] + '»' for level, name in zip(named, was)) + kept + '.')
     return True
 
 
