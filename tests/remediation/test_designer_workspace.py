@@ -687,6 +687,8 @@ class TheClientsStatedPlotAndFloors(unittest.TestCase):
                           rows["stated-level_count"]["source_id"]), (3, "requested", "review:owner"))
         self.assertIn("قرار المالك في المراجعة (بدل 5): عدد الأدوار: 3", ws.get(head).brief)
         self.assertEqual(ws.get(head).model_hash, ws.get(ws.history()[0]["revision_id"]).model_hash, "the design is unchanged")
+        # and every reader is told so: the designer's files are this version's own, not from «before his edits»
+        self.assertEqual({r["plan_version"] for r in S.view(store, PROJECT, ACTOR)["history"]}, {1})
         self.assertTrue(ws.review(head)["can_approve"], ws.review(head)["issues"])
         self.assertIn("غيّر المالك عدد الأدوار المطلوب من 5 إلى 3", ws.history()[1]["note"])
         with self.assertRaises(PlanError) as met:

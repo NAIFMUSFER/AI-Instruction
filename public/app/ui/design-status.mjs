@@ -9,17 +9,25 @@ export const DESIGN_NOTE=/^تصميم ACS Designer · (?:task|إعادة است�
 
 // The designer run behind a version: its own, or that of the nearest designer
 // version it was edited or restored from (audit UXAD-01: any edit or restore
-// silently dropped the paid files and the designer's 3D model).
+// silently dropped the paid files and the designer's 3D model). direct: this version
+// holds the designer's own plan. Only the server knows (plan_version, by the plan itself):
+// a version that accepted a value or saved a lock is a later one with the same plan
+// (audit 25 December: its files were called «قبل تعديلاتك» though nothing had changed).
 export function designOrigin(data){
   const history=Array.isArray(data?.history)?data.history:[];
   const byId=new Map(history.filter(h=>h&&typeof h.revision_id==='string').map(h=>[h.revision_id,h]));
-  let row=byId.get(data?.revision_id);
+  const shown=byId.get(data?.revision_id);let row=shown,nearest=null;
   for(let steps=0;row&&steps<500;steps++){
     const job=DESIGN_NOTE.exec(typeof row.note==='string'?row.note:'')?.[1];
-    if(job)return {job,direct:steps===0,version:Number.isInteger(row.version)?row.version:null};
+    if(job){
+      const direct=steps===0||Number.isInteger(row.plan_version)&&row.plan_version===shown.plan_version;
+      const found={job,direct,version:Number.isInteger(row.version)?row.version:null};
+      if(direct)return found;
+      nearest||=found;   // an earlier design may be the one this version was restored from
+    }
     row=byId.get(row.parent_id);
   }
-  return null;
+  return nearest;
 }
 
 // A ready design as it was saved: its project's own first draft (acs_ready_examples.py NOTE).
@@ -41,7 +49,7 @@ export function ownDraft(data){
 // version's full design is said first, with its review one press away; the quick
 // alternatives (a separate, new version) wait behind their own button.
 export function designDoneText(data){
-  // The latest version is the designer's own (an edit or another generation after it is a new step).
+  // The latest version holds the designer's own plan (an edit or another generation after it is a new step).
   const origin=data?.head?designOrigin({history:data.history,revision_id:data.head}):null;
   if(!origin?.direct)return null;
   const head=(data.history||[]).find(r=>r.revision_id===data.head);
