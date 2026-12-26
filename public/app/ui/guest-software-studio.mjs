@@ -2,7 +2,8 @@ import {carryGuestBrief} from './guest-brief-transfer.mjs';
 import { installDecisions } from './brief-decisions.mjs';
 import { closedRequest, closedMessage } from '../core/building-type.mjs';
 // Loaded only after the full guest renderer fails to initialize.
-import { CHANGE_SCOPE, NO_BUILDING_NAMED, apartmentFromBrief, apartmentFromRevision, isApartmentChange, namesNoBuilding } from '../core/local-apartment.mjs';
+import { apartmentFromBrief, apartmentFromRevision } from '../core/local-apartment.mjs';
+import { CHANGE_SCOPE, NO_BUILDING_NAMED, changeNote, isApartmentChange, namesNoBuilding } from '../core/written-change.mjs';
 import { carryAutoRoof, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { withContextDetails } from '../core/context-details.mjs';
 import { openGuestDraft } from '../trust/guest-draft-store.mjs';
@@ -199,7 +200,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   function submit(text, dialog) {
     const field=$(dialog?'guestRevisionError':'guestSoftwareError'), input=dialog?$('guestRevisionText'):description;
     // A change written in the description box is a change to the drawing, never a new building.
-    const editing=dialog||isApartmentChange(text);
+    const editing=dialog||isApartmentChange(text,model);
     let result,closed;
     designerWay.hidden=true;input.removeAttribute('aria-invalid');
     try {
@@ -221,7 +222,8 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
         card.confirm(raw,()=>draw(raw,false,field));
         return;
       }
-      draw(raw,true,field);
+      const note=changeNote(text,model,raw);
+      if(draw(raw,true,field)&&note){const said=$('guestSoftwareError');said.textContent=note;said.hidden=false;}
       return;
     } catch(error){
       card.hide();
@@ -249,6 +251,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       result={ok:false,message:error.message};
     }
     window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:result}));
+    return result.ok;
   }
   $('guestSoftwareForm').onsubmit=e=>{e.preventDefault();submit(description.value,false);};
   $('guestRevise').onclick=()=>{

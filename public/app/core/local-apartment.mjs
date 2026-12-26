@@ -11,7 +11,7 @@ import { NEGATION, NOT_NEEDED, flatRooms, flatsEachFloor, roomSizes, statedShape
   levelCapQuestion, unclearItems, unclearQuestion } from './brief-program.mjs';
 import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 import { roomMinimums } from '../generated/requirement-metrics.mjs';
-import { closedHits, namedType, readBuildingType } from './building-type.mjs';
+import { asksBeyond, changeParts, changeWords, normalize, otherEntrance } from './written-change.mjs';
 export { apartmentDoorPairs };
 // The setbacks a brief states: read in plot-rules.mjs, which the member page's plot rules share.
 export { statedSetbacks };
@@ -730,12 +730,6 @@ export function apartmentSample({withSite=false}={}) {
   return withSite?placeApartmentSample(model):model;
 }
 
-function normalize(text) {
-  // «واجهتها/واجهته» keep the suffixed ت of واجهة; read them as واجهه + pronoun.
-  return String(text||'').toLowerCase().replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16))
-    .replace(/[\u064b-\u065f\u0670\u0640\u200b-\u200f\u061c\u2066-\u2069\ufeff]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/٫/g,'.')
-    .replace(/واجهت(?=ها|ه(?![ء-ي]))/g,'واجهه');
-}
 const numberWord={'واحد':1,'واحده':1,'اثنان':2,'اثنين':2,'ثلاث':3,'ثلاثه':3,'اربع':4,'اربعه':4,'خمس':5,'خمسه':5,'ست':6,'سته':6,'سبع':7,'سبعه':7,'ثمانيه':8,'ثماني':8,'ثمان':8,'تسعه':9,'تسع':9,'عشره':10,'عشر':10};
 // Number words that can only be read reliably as digits in a dimension.
 const dimensionWord='(?:(?:احد|احدى|اثنا|اثني|اثنتا|ثلاث|اربع|خمس|ست|سبع|ثمان|تسع)\\s*عشر|عشر(?:ه|ين|ون)?|(?:ثلاث|اربع|خمس|ست)(?:ين|ون)|ثلاثه|اربعه|خمسه|سته|سبعه|ثمانيه|تسعه)(?![ء-ي])';
@@ -875,11 +869,14 @@ function occupiedFloorCount(text) {
 const directions={شمال:'N',شرق:'E',جنوب:'S',غرب:'W'};
 const directionWord='(شمال|شرق|جنوب|غرب)(?:ي(?:ه)?|ا)?';
 // «غيّر المدخل وخله من الشرق»: an imperative with the entrance as its pronoun may sit before the side.
-const orientationPrefix='(?:(?:ال|لل|ب)?(?:مبنى|عماره|بنايه|شارع|رئيسي|واحد|مدخل|واجهه|جهه|ناحيه|طرف|منتصف|وسط)|يكون|تكون|من|في|على|الي|الى|نحو|باتجاه|بالاتجاه|علي|و?(?:خلي|خل|اجعل|حط)(?:ه|ها))\\s*';
+// So may what is said of the wish itself: «المدخل المفروض يكون من الجنوب», «المدخل: الغرب», «أغير مكان المدخل ويصير من الشرق».
+const orientationPrefix='(?:(?:ال|لل|ب)?(?:مبنى|عماره|بنايه|شارع|رئيسي|واحد|مدخل|واجهه|جهه|ناحيه|طرف|منتصف|وسط|اتجاه)|و?[يت](?:كون|صير|فتح|طل|نقل|تحول)|من|في|على|الي|الى|نحو|باتجاه|بالاتجاه|علي|و?(?:خلي|خل|اجعل|حط|ابي|ابغي|ابغى|ابغا|اريد|نبي)(?:ه|ها)'
+  +'|و?(?:المفروض|لازم|لابد|يفضل|الافضل|الاحسن|عندي|عندنا|بس|فقط|مكان|موقع|الجديد|غلط|خطا)|[:،,=–—-])\\s*';
 // «لا تجعل المدخل من الشمال» rules a side out (a negation is a requirement); it was read as asking for it.
 const SIDE_REFUSED=/(?:^|[\s،.,])و?(?:لا\s+(?:تجعل|تخلي?|تحط|تضع|تكون?|يكون|اريد|ابي|نبي|ابغ[يى])|ما\s+(?:ابي|ابغ[يى]|اريد|نبي|ودي)|ليست?|مو|مب|مش|بدون|بلا|من\s+(?:دون|غير))(?:\s+(?:ان\s+)?(?:يكون|تكون))?\s+(?:ال)?$/;
-const SIDE_RULED_OUT=new RegExp('(?:مدخل|دخول)(?:ها|ه)?\\s+(?:الرئيسي\\s+)?(?:(?:لا|ما)\\s+(?:يكون|تكون|يفتح|نبيه|ابيه|اريده)|ليس|مو|مب|مش)\\s+(?:'+orientationPrefix+'){0,4}(?:ال|لل)?'+directionWord,'g');
-const SIDE_INSTEAD=new RegExp('^\\s*[،,]?\\s*(?:بل|و?انما|و?لكن|و?(?:خله|خليه|اجعله|حطه|ابيه|ابغاه|اريده))\\s+(?:'+orientationPrefix+'){0,4}(?:ال|لل)?'+directionWord);
+const SIDE_RULED_OUT=new RegExp('(?:مدخل|دخول)(?:ها|ه)?\\s+(?:الرئيسي\\s+)?(?:(?:لا|ما)\\s+(?:يكون|تكون|يفتح|نبيه|ابيه|اريده)|ليس|مو|مب|مش)\\s+(?:'+orientationPrefix+'){0,4}(?:ب?ال|لل)?'+directionWord,'g');
+const SIDE_INSTEAD=new RegExp('^\\s*[،,.]?\\s*(?:(?:بل|و?انما|و?لكن|و?(?:خله|خليه|اجعله|حطه|ابيه|ابغاه|ابغيه|اريده))\\s+(?:'+orientationPrefix+'){0,4}|(?:من|في|الى)\\s+(?:'+orientationPrefix+'){0,3})(?:ب?ال|لل)?'+directionWord);
+const SIDE_NEITHER=new RegExp('^\\s*[،,]?\\s*ولا\\s+(?:من\\s+)?(?:ال)?'+directionWord);
 function entranceDirection(text) {
   // A side offset is a different plan, not a cardinal rotation. Do not silently
   // return a centred entrance for a request to move it along the same facade.
@@ -887,25 +884,27 @@ function entranceDirection(text) {
     unsupported('يدعم هذا التوزيع مدخلاً في منتصف الواجهة المختارة. نقل المدخل إلى يمين الواجهة أو يسارها يحتاج إلى توزيع آخر.');
   const edges=new Set(), refused=new Set();
   const target=withoutStreetWidth(text).replace(new RegExp('من\\s+(?:جهه\\s+)?(?:ال)?'+directionWord+'\\s+(?:الي|الى|ل(?=ل?(?:شمال|شرق|جنوب|غرب)))\\s*','g'),'الى ');
-  const pattern=new RegExp('(?:مدخل|دخول|واجهه|شارع)(?:ها|ه)?\\s*(?:'+orientationPrefix+'){0,10}(?:ال|لل|ب)?'+directionWord,'g');
+  const pattern=new RegExp('(?:مدخل|دخول|واجهه|شارع|(?:لف|لفي|وجه|وجهي|دور)\\s+(?:ال)?(?:مبنى|عماره|بنايه))(?:ها|ه)?\\s*(?:'+orientationPrefix+'){0,10}(?:ب?ال|لل|ب|ل)?'+directionWord,'g');
+  // «لا أريد المدخل من الشمال ولا من الشرق، من الجنوب»: two sides ruled out, and the one asked for.
+  const ruleOut=match=>{
+    refused.add(directions[match[1]]);
+    let rest=target.slice(match.index+match[0].length), neither;
+    while((neither=rest.match(SIDE_NEITHER))) { refused.add(directions[neither[1]]); rest=rest.slice(neither[0].length); }
+    const instead=rest.match(SIDE_INSTEAD);
+    if(instead) edges.add(directions[instead[1]]);
+  };
   for(const match of target.matchAll(pattern)) {
     if(SIDE_REFUSED.test(target.slice(Math.max(0,match.index-40),match.index))) {
-      refused.add(directions[match[1]]);
-      const instead=target.slice(match.index+match[0].length).match(SIDE_INSTEAD);
-      if(instead) edges.add(directions[instead[1]]);
+      ruleOut(match);
       continue;
     }
     edges.add(directions[match[1]]);
     const alternative=target.slice(match.index+match[0].length).match(new RegExp('^\\s*(?:او|و|/)\\s*(?:ال)?'+directionWord));
     if(alternative) edges.add(directions[alternative[1]]);
   }
-  for(const match of target.matchAll(SIDE_RULED_OUT)) {
-    refused.add(directions[match[1]]);
-    const instead=target.slice(match.index+match[0].length).match(SIDE_INSTEAD);
-    if(instead) edges.add(directions[instead[1]]);
-  }
-  for(const match of target.matchAll(/\b(north|east|south|west)[- ]facing\s+(?:street|facade|entrance)\b/g))
-    edges.add({north:'N',east:'E',south:'S',west:'W'}[match[1]]);
+  for(const match of target.matchAll(SIDE_RULED_OUT)) ruleOut(match);
+  for(const match of target.matchAll(/\b(north|east|south|west)(?:[- ]facing|ern)?\s+(?:street|facade|entrance)\b|\b(?:entrance|main door|facade|street)\s+(?:(?:to|on|from|facing|at|is|be|should|in|the|side)\s+){0,5}(north|east|south|west)\b/g))
+    edges.add({north:'N',east:'E',south:'S',west:'W'}[match[1]??match[2]]);
   if(refused.size&&(!edges.size||[...edges].some(edge=>refused.has(edge))))
     unsupported('لا تريد المدخل من '+[...refused].map(edge=>sideAr[edge]).join(' ولا من ')+'. اكتب الجهة التي تريده منها: '+
       cardinalEdges.filter(edge=>!refused.has(edge)).map(edge=>sideAr[edge]).join(' أو ')+'.');
@@ -1360,7 +1359,7 @@ export function apartmentFromBrief(text,form={},{fields=true}={}) {
   if(!/(?:عماره|عمار[هة]|مبنى\s+سكني|بنايه\s+سكنيه|apartment\s+building|residential\s+building)/.test(t.slice(0,260))) return null;
   if(/^(?:صمم\s+|انشئ\s+|ابن\s+)?(?:مستودع|مصنع|فيلا|مدرسه)/.test(t.trim())) return null;
   const understanding={}, entrance=entranceDirection(t), courtyard=courtyardChoice(t), yards=yardChoice(t);
-  const model=buildRequestedApartment(t,formValues(form),{entrance,courtyard,yards,understanding,fields,shapes:statedShapes(text),features:statedFeatures(text),said:String(text)});
+  const model=buildRequestedApartment(t,formValues(form),{entrance,courtyard,yards,understanding,fields,shapes:statedShapes(text),features:statedFeatures(text),other:otherEntrance(text),said:String(text)});
   const meta=model.meta.acs_apartment;
   understanding.entrance={value:meta.street_edge,source:entrance===undefined?'assumed':'text'};
   understanding.courtyard=courtyardRead(courtyard);
@@ -1384,7 +1383,7 @@ function briefAfterEdit(prior,existing,choice) {
   const form={...existing,...(landKnown(land)?{plotWidth:land.w,plotDepth:land.d}:{}),prefer:{width:'form',depth:'form',levels:'form',plot:'form'}};
   try {
     const drawn=buildRequestedApartment(t,form,{...choice,yards:yardChoice(t),understanding,fields:true,
-      shapes:statedShapes(prior.brief),features:statedFeatures(prior.brief),said:prior.brief}).meta.acs_apartment;
+      shapes:statedShapes(prior.brief),features:statedFeatures(prior.brief),other:otherEntrance(prior.brief),said:prior.brief}).meta.acs_apartment;
     return {understanding,assumptions:drawn.assumptions,yards:drawn.yards};
   } catch { return null; }
 }
@@ -1610,6 +1609,9 @@ function buildRequestedApartment(t,form,options) {
   if(/مدخل\s+(?:منفصل|مستقل|خاص|خارجي)\s+(?:لكل|ل)\s*(?:شقه|الشقق|شقه)|(?:لكل|كل)\s+شقه\s+(?:لها\s+)?مدخل\s+(?:منفصل|مستقل|خارجي)|مداخل\s+(?:منفصله|مستقله)\s+للشقق/.test(positive))
     cannotDraw('separate_entrances','مدخل منفصل لكل شقة: تجعل المسودة المجانية باب كل شقة على بهو ودرج مشتركين، لا على مدخل خارجي مستقل',
       'تجعل المسودة المجانية باب كل شقة على بهو ودرج مشتركين؛ المدخل الخارجي المستقل لكل شقة يحتاج إلى توزيع آخر.');
+  // «ومدخل السيارات من الشرق» was neither drawn nor said (checker, 26 December).
+  if(options.other)
+    cannotDraw('other_entrance','«'+options.other+'»: ترسم المسودة المجانية مدخلًا واحدًا للمبنى','ترسم المسودة المجانية مدخلًا واحدًا للمبنى؛ «'+options.other+'» يحتاج إلى توزيع آخر.');
   // The editable sample has its own plot. Never regenerate it unchanged and
   // claim that an entrance edit also added or removed a wall or gate.
   const access=localAccessRequest(options.said??t);
@@ -1791,39 +1793,40 @@ export function apartmentAsDrawn(a,height) {
 }
 const onExampleLot=a=>a.example_plot===samplePlotVersion&&a.width_m===20&&a.depth_m===25;
 
-// The parts of a written edit that speak of neither the entrance nor the courtyard: named and refused, never
-// dropped («خل المدخل من الشرق والارتفاع 4 متر» turned the entrance and said nothing of the height).
-const EDIT_READ=/مدخل|دخول|واجه|شارع|شمال|جنوب|شرق|غرب|فناء|افني|حوش|باحه|courtyard|atrium|north|south|east|west|entrance/;
-const EDIT_MANNER=/^(?:و?(?:لو\s+سمحت|من\s+فضلك|رجاء|شكرا|مشكور|يعطيك|تكفي?|الله)|(?:لان|عشان|علشان|بسبب|حيث|حتى|لكي|كي)|(?:يكون|تكون|خله|خلها|اجعله|اجعلها)(?:\s|$)|(?:حافظ|احتفظ|ابق|المحافظه|مع\s+(?:بقاء|المحافظه)|بقاء|دون\s+تغيير|بدون\s+تغيير|لا\s+(?:تغير|تحرك|تبدل|تمس|تعدل|تغلق|تغط))|(?:مفتوح|مركزي|وسط|في\s+(?:ال)?(?:وسط|منتصف|مركز)|واسع|صغير|كبير|فقط|كما)|(?:ب?(?:عرض|عمق|طول|مقاس|ابعاد|مساح)))/;
-const BARE_VERB=/^(?:غيره?|بدله?|عدله?|خله?|ابي|ابغ[يى]|اريد)$/;
-const unreadParts=text=>String(text).split(/[،,؛;!؟?\n]+|\.(?!\d)|\s+و(?=[ء-ي])(?!احد|اجه|اسع|سط|راء?(?![ء-ي])|ضع|قت|صل|حد)|\s+(?:ثم|وكذلك|كذلك|ايضا|أيضا|أيضًا)\s+/u).map(part=>part.trim()).filter(part=>{
-  const t=normalize(part).trim();
-  return t&&!EDIT_READ.test(t)&&!BARE_VERB.test(t)&&!EDIT_MANNER.test(t)&&!/^[\d\s×x*.متر]+$/.test(t);
-});
+const courtOnly=t=>/^(?:\S+\s+){0,3}?(?:كبر|صغر|وسع|عدل|غير|بدل|زد|قلل|زود|تعديل|تغيير|تكبير|تصغير|توسيع|توسعه)(?:ي|وا)?\s+(?:(?:مساحه|مقاس|حجم|ابعاد)\s+)?(?:ال)?(?:فناء|حوش|باحه)(?:\s+(?:ال)?داخلي)?[\s.!؟?،]*$/.test(t.trim());
 export function apartmentFromRevision(text,currentModel) {
   const prior=currentModel?.meta?.acs_apartment;
-  if(prior?.schema!=='acs.local-apartment/1') unsupported('هذا تعديل على عمارة سكنية، ولا توجد على الشاشة عمارة رسمها هذا الجهاز. ارسم عمارتك أولاً، ثم اكتب التعديل.');
+  if(prior?.schema!=='acs.local-apartment/1') unsupported(currentModel?.meta?.acs_warehouse?
+    'على الشاشة مستودع، والتعديل المكتوب على جهازك يغيّر الفناء الداخلي أو جهة المدخل في العمارة السكنية فقط. لتغيير المستودع اكتب وصفه كاملًا من جديد، مثل «مستودع 40 × 60 م».':
+    'هذا تعديل على عمارة سكنية، ولا توجد على الشاشة عمارة رسمها هذا الجهاز. ارسم عمارتك أولاً، ثم اكتب التعديل.');
   const shapes=statedShapes(text);
   if(shapes.length) unsupported(shapeRefusal(shapes)+' يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
   const features=statedFeatures(text);
   if(features.length) unsupported(featureRefusal(features)+' يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
-  const t=normalize(text), courtyard=courtyardChoice(t,prior.courtyard), entrance=entranceDirection(t);
+  // Greetings, reasons and what is to stay are not requests: read without them, unless the side is only there.
+  const whole=normalize(text), t=changeWords(text), asks=asksBeyond(text);
+  const courtyard=courtyardChoice(whole,prior.courtyard), entrance=entranceDirection(t)??entranceDirection(whole);
   // A yard is the land beside the building, which a written edit does not move: said by name.
   const yard=yardChoice(t)[0];
   if(yard) unsupported(yardLabel[yard]+(prior.on_plot?': لا يغيّر هذا التعديل موضع المبنى على أرضك':': ترسم المسودة المبنى وحده، ويبقى الحوش في أرضك '+yardWhere[yard])+'. يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
   if(courtyard===undefined && entrance===undefined)
-    unsupported('يمكنك تعديل الفناء أو تحديد جهة المدخل الرئيسي. اختر التعديل المطلوب أو اكتب وصفاً جديداً للمبنى.');
-  if(/(?:احذف|ازل|الغ|شيل|اضف|ضيف|زد|زيد|زود|نقص|انقل|حرك|غير|بدل|وسع|كبر|صغر|قلل|ارفع|خفض)\s+(?:لي\s+)?(?:ال)?(?:غرف|غرفه|مجلس|مطبخ|درج|سلم|مصعد|دورا?|طابقا?|ادوار|طوابق|شقه|شقق|حمام|نافذه|نوافذ)/.test(t))
+    unsupported((asks?'لا يشمل هذا التعديل: '+asks+'. ':'')+'يمكنك تعديل الفناء أو تحديد جهة المدخل الرئيسي. اختر التعديل المطلوب أو اكتب وصفاً جديداً للمبنى.');
+  // «كبّر الفناء» and «عدّل الفناء» name no size and no change: asked for, never answered with the court as it was.
+  if(courtyard&&!courtyard.sized&&changeParts(text).some(part=>courtOnly(part.t)))
+    unsupported('اكتب ما تريده للفناء الداخلي بمقاسه الصافي، مثل «فناء 5 × 6 م»، أو اكتب «احذف الفناء». أكبر فناء ترسمه المسودة المجانية 5 × 6 م، وأصغره 3.6 × 4 م.');
+  if(/(?:احذف|ازل|الغ|شيل|اضف|ضيف|زد|زيد|زود|نقص|انقل|حرك|غير|بدل|وسع|كبر|صغر|قلل|ارفع|خفض)\s+(?:لي\s+)?(?:ال)?(?:غرف|غرفه|مجلس|مطبخ|درج|سلم|مصعد|دورا?|طابقا?|ادوار|طوابق|شقه|شقق|حمام|نافذه|نوافذ)/.test(whole))
     unsupported('تعديل الفناء وجهة المدخل لا يشمل تغيير الغرف أو الأدوار أو الدرج. افصل هذا الطلب في وصف جديد حتى لا نفقد جزءاً منه.');
-  if(/(?:حافظ|احتفظ|ابق|بقاء|المحافظه|ثبت|دون تغيير|بدون تغيير|لا\s+(?:تغير|تحرك|تبدل|تمس|تعدل))[^،.!\n]{0,80}(?:مواقع|موقع|مواضع|جهه|جهات|اتجاه|جدران|حوائط|ابعاد\s+(?:(?:جميع|كل)\s+)?الغرف)/.test(t))
+  if(/(?:حافظ|احتفظ|ابق|بقاء|المحافظه|ثبت|دون تغيير|بدون تغيير|لا\s+(?:تغير|تحرك|تبدل|تمس|تعدل))[^،.!\n]{0,80}(?:مواقع|موقع|مواضع|جهه|جهات|اتجاه|جدران|حوائط|ابعاد\s+(?:(?:جميع|كل)\s+)?الغرف)/.test(whole))
     unsupported('تغيير الفناء أو جهة المدخل يعيد توزيع الغرف والجدران. لا يمكن في هذا التعديل تثبيت مواقعها أو اتجاهاتها أو أبعادها الحالية.');
   const existing={width:prior.width_m,depth:prior.depth_m,levels:prior.occupied_levels,height:currentModel.floor_height};
   const oldCourt=prior.courtyard?{width:prior.courtyard.rect_m?.[2]??4,depth:prior.courtyard.rect_m?.[3]??5,size_source:prior.courtyard.size_source}:null;
-  const options={courtyard:courtyard===undefined?oldCourt:courtyard,entrance:entrance??prior.street_edge};
-  let model=buildRequestedApartment(t,existing,options);
-  const unread=unreadParts(text);
-  if(unread.length) unsupported('لم نطبّق التعديل، لأن فيه ما لا يشمله: '+unread.map(part=>'«'+part+'»').join(' و')+
+  const options={courtyard:courtyard===undefined?oldCourt:courtyard,entrance:entrance??prior.street_edge,other:otherEntrance(text)};
+  const beyond=()=>asks&&unsupported('لم نطبّق التعديل، لأن فيه ما لا يشمله: '+asks+
     '. تعديل العمارة على جهازك يغيّر الفناء الداخلي أو جهة المدخل الرئيسي. اكتب '+(entrance===undefined?'تعديل الفناء':'جهة المدخل')+' وحده'+(entrance===undefined?'':'ا')+' ليُطبَّق.');
+  let model;
+  // «المدخل بعرض 3 متر» is the entrance's width: never answered as a building 3 m wide.
+  try{ model=buildRequestedApartment(t,existing,options); }catch(error){ if(error.designer) beyond(); throw error; }
+  beyond();
   if(model.site.w!==existing.width || model.site.d!==existing.depth || model.levels.length!==existing.levels || model.floor_height!==existing.height)
     unsupported('تعديل المدخل والفناء يحافظ على أبعاد المبنى والأدوار والشقق. أنشئ وصفاً جديداً للمقاسات أو العدد المختلف.');
   // Regeneration must not erase manual rooms, objects, stairs, engineering
@@ -1889,37 +1892,6 @@ export function apartmentFromRevision(text,currentModel) {
   model.meta.acs_apartment.last_revision=String(text);
   return model;
 }
-
-// ── What the one box asks for ────────────────────────────────────────────────────────────────
-// A change written where a building is described is a change to the building on screen (audit 2026-12-25):
-// «خلّ المدخل من الجنوب» was read as a new building and refused as one this device does not draw.
-const please='(?:(?:لو\\s+سمحت|من\\s+فضلك|رجاء|ممكن)\\s*[،,]?\\s*)?(?:و|ف)?';
-const editVerb='(?:خلي?|خله|خلها|اجعلي?|حطي?|ضعي?|غيري?|بدلي?|حولي?|انقلي?|حركي?|اضفي?|ضيفي?|زدي?|زيدي?|زودي?|نقصي?|قللي?|احذفي?|ازلي?|ازيلي?|الغي?|شيلي?|كبري?|صغري?|وسعي?|ارفعي?|خفضي?|لفي?|اقلبي?|افتحي?|سكري?)';
-const editPart='(?:ال)?(?:مدخل|فناء|حوش|باحه|واجهه)';
-const EDIT_OPENS=new RegExp('^'+please+'(?:'+editVerb+'\\s|(?:لا|ما)\\s+(?:تجعلي?|تخلي?|تحطي?|تضعي?)\\s)');
-const PART_OPENS=new RegExp('^'+please+'(?:(?:بدون|بلا|من\\s+غير|من\\s+دون)\\s+(?:ال)?[ء-ي]|'+
-  '(?:(?:لا|ما)\\s+)?(?:ابي|ابغ[يى]|اريد|نبي|نبغ[يى]|نريد|ودي)\\s+(?:ان\\s+)?(?:يكون\\s+)?'+editPart+'|ال(?:مدخل|فناء|حوش|واجهه)(?![ء-ي]))');
-// «اجعلها عمارة من أربعة أدوار», «ضع فيلا»: the words ask for a whole building, not for a part of this one.
-const WHOLE_BUILDING=new RegExp('^'+please+'(?:خلي?|خله|خلها|اجعلي?|اجعله|اجعلها|حطي?|ضعي?|حولي?|حوله|حولها|بدلي?|غيري?)\\s+(?:(?:لي|لنا|المبنى|العماره|التصميم)\\s+)?(?:الى\\s+)?(?:عماره|عمارات|بنايه|مبنى|فيلا|فله|بيت|قصر|مستودع|مصنع|مسجد|مدرسه|محطه|استراحه|فندق)(?![ء-ي])');
-export function isApartmentChange(text) {
-  const t=normalize(text).trim();
-  if(EDIT_OPENS.test(t)) return !WHOLE_BUILDING.test(t);
-  // «بدون قبو، فيلا دورين» and «المدخل من الجنوب، ثلاثة أدوار» open like a change and describe a building.
-  return PART_OPENS.test(t)&&['apartment',null].includes(namedType(text))&&!OWN_PROGRAM.test(t);
-}
-const OWN_PROGRAM=/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:ادوار|دورين|طوابق|طابقين|شقق|شقتين|شقه)(?![ء-ي])|(?<![ء-ي])ارض(?![ء-ي])|عماره(?![ء-ي])[^،.]*?\d+\s*(?:x|×|في|\*)\s*\d/;
-// Words that name no building at all («مرحبا», «مبنى من أربعة أدوار على أرض 20 × 30») are asked for one, never
-// answered with an invitation to sign up: no plan can be made of them there either.
-// What a written change on this device can do, said before it is written.
-export const CHANGE_SCOPE='يغيّر هذا التعديل الفناء الداخلي أو جهة المدخل الرئيسي. للأدوار أو الغرف أو المقاسات اكتب وصفًا جديدًا.';
-export const NO_BUILDING_NAMED='لم تذكر نوع المبنى. اكتبه مع مقاسه وعدد أدواره، مثل «عمارة سكنية 20 × 25 م من ثلاثة أدوار» أو «مستودع 40 × 60 م».';
-const DWELLING_WORDS=/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:شقه|شقق|شقتين|شقتان|غرف|غرفه|غرفتين|مجلس|صاله|مطبخ|ديوانيه|ملحق|سكن|سكني|سكنيه)(?![ء-ي])/;
-export function namesNoBuilding(text) {
-  const t=normalize(text);
-  return readBuildingType(text).score===0&&!closedHits(String(text||'').toLowerCase()).length&&!DWELLING_WORDS.test(t)&&!OTHER_PLACE.test(t);
-}
-// A place the type reader has no word for yet («محطة وقود», «محل») is still a building: the designer's.
-const OTHER_PLACE=/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:محطه|محل|محلات|دكان|صاله|قاعه|ملعب|ملاعب|نادي|مجمع|مركز|سوق|مزرعه|مخبز|مغسله|حضانه|روضه|جامعه|معهد|كراج|مواقف|كشك|برج|شاليه|مخيم|عزبه|حظيره|كنيسه|متحف|مسرح|سينما|مكتبه|مختبر|ثلاجه|هنقر|هنجر)(?![ء-ي])/;
 
 // ── What is typed in the fields is used, asked about or said ─────────────────────────────────
 // One side typed without its pair was left out in silence (audit 2026-12-25): a warehouse 60 m wide was drawn

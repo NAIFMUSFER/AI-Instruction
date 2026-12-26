@@ -5,7 +5,7 @@ import { installDecisions } from './brief-decisions.mjs';
    (core/journey.mjs, review finding 22), and none under Do Not Track / GPC. */
 import { openGuestFloorPlan } from './guest-floor-plan.mjs';
 import { journey } from '../core/journey.mjs';
-import { CHANGE_SCOPE } from '../core/local-apartment.mjs';
+import { CHANGE_SCOPE } from '../core/written-change.mjs';
 import { installGuestRoomCard } from './guest-room-card.mjs';
 import { installGuestTour } from './guest-tour.mjs';
 import { openGuestProjectsDialog, listGuestProjects } from './guest-projects.mjs';

@@ -36,6 +36,20 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    assert.equal(await page.locator('#guestConfirm').isVisible(),false,at('and asks nothing more'));
    if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/change-'+size.name+'.png'});
 
+   // His building is on screen: a greeting, a colon or «والباقي كما هو» does not turn the change into a new
+   // building, and what the bar says is what happened to the drawing (checker, 26 December).
+   for(const [text,edge,note] of [['عدّل المدخل: الغرب','W',/^$/],['السلام عليكم، ابي المدخل من الشرق','E',/^$/],['المدخل من الغرب والباقي كما هو','W',/بقيت مقاسات المبنى وأدواره وشققه كما هي، وتغيّر توزيع الغرف مع جهة المدخل/],
+    ['خليها على الشارع الشرقي','E',/^$/],['أبي المدخل جنوبي والدرج يبقى مكانه','S',/تغيّر موضع الدرج مع جهة المدخل/]]){
+    await write(page,text);
+    await page.waitForFunction(edge=>window.ACS.exportModel()?.meta?.acs_apartment?.street_edge===edge,edge,{timeout:20000}).catch(()=>assert.fail(at('«'+text+'» changes the drawing')));
+    assert.match((await said(page)).trim(),note,at(text)); assert.equal(await invited(page),0,at(text));
+    if(process.env.SHOT&&note.source.length>4)await page.screenshot({path:process.env.SHOT+'/note-'+edge+'-'+size.name+'.png'});
+   }
+   // Words that name nothing at all are answered with what can be changed.
+   await write(page,'السلام عليكم');
+   await page.waitForFunction(()=>/تعديل الفناء أو تحديد جهة المدخل/.test(document.getElementById('guestFeedback').textContent));
+   assert.doesNotMatch(await said(page),/نوع المبنى/);
+
    // A change this layout cannot make says what it can, and the drawing stays.
    const drawn=await model(page);
    await write(page,'أضف دور رابع');
@@ -60,6 +74,17 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    assert.match(await page.locator('#guestClarifications').innerText(),/تصميم هذا المبنى يحتاج حسابًا مجانيًا/);
    assert.equal(await page.locator('#guestConfirm').isVisible(),false);
    assert.equal(await model(page),drawn);
+   // A shop he names is a building this device does not draw: he is told so and given the way in, never
+   // «لم تذكر نوع المبنى», which was the answer to every name missing from a word list.
+   for(const text of ['سوبر ماركت 15 × 20 م','صالون حلاقة 6 × 10','كوفي 8 × 12']){
+    await write(page,text);
+    await page.locator('#guestDesignerInvite').waitFor({state:'visible'});
+    assert.match(await said(page),/يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط/,at(text)); assert.doesNotMatch(await said(page),/لم تذكر/,at(text));
+    assert.equal(await model(page),drawn,at(text));
+    if(process.env.SHOT&&/سوبر/.test(text))await page.screenshot({path:process.env.SHOT+'/shop-'+size.name+'.png'});
+    await write(page,'أضف دور رابع');
+    await page.waitForFunction(()=>/تعديل الفناء أو تحديد جهة المدخل/.test(document.getElementById('guestFeedback').textContent));
+   }
    assert.deepEqual(backend,[],at('no request left the device'));assert.deepEqual(errors,[]);
    await context.close();
    console.log('PASS guest change box '+size.name);

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentAsDrawn, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, apartmentSample, isApartmentChange, namesNoBuilding } from '../../public/app/core/local-apartment.mjs';
+import { SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentAsDrawn, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../../public/app/core/local-apartment.mjs';
+import { changeNote, changeParts, isApartmentChange, namesNoBuilding } from '../../public/app/core/written-change.mjs';
 import { unclearItems, unclearQuestion } from '../../public/app/core/brief-program.mjs';
 import { decide, reviewBrief } from '../../public/app/core/brief-decisions.mjs';
 import { stairConnections, validateStairReport } from '../../public/app/core/stairs.mjs';
@@ -982,5 +983,66 @@ assert.equal(JSON.stringify(sample),original,'other local creations leave existi
     assert.throws(()=>apartmentFromRevision(edit,drawn),named,edit);
   assert.throws(()=>apartmentFromRevision('لا تجعل المدخل من الشمال',drawn),/جهة/);
   assert.equal(apartmentFromRevision('لا أريد المدخل من الشمال بل من الجنوب',drawn).meta.acs_apartment.street_edge,'S');
+}
+{
+  // The checker's sentences (26 December): a greeting, a reason, «والباقي كما هو» or what every such plan has
+  // refused the change, or had it answered «لم تذكر نوع المبنى» with his building on the screen.
+  const drawn=apartmentFromBrief('عمارة سكنية 28 × 28 م، ثلاثة أدوار، شقتين في كل دور، المدخل من الشمال');
+  const side={شرق:'E',جنوب:'S',غرب:'W'};
+  for(const [text,edge,note] of [['المدخل من الشرق والباقي كما هو','شرق',/^بقيت مقاسات المبنى وأدواره وشققه كما هي، وتغيّر توزيع الغرف مع جهة المدخل\.$/],['خلي المدخل شرق والباقي زي ما هو','شرق',/^بقيت/],
+    ['المدخل من الغرب والباقي كما هو','غرب',/^بقيت/],['المدخل من الشرق وخل كل شي على حاله','شرق',/^بقيت/],['المدخل من الشرق مع إبقاء كل شيء كما هو','شرق',/^بقيت/],['المدخل من الشرق ولا تغير شي ثاني','شرق',/^بقيت/],
+    ['السلام عليكم، ابي المدخل من الشرق','شرق'],['السلام عليكم ورحمة الله وبركاته ابي المدخل من الشرق','شرق'],['مرحبا، المدخل من الغرب','غرب'],['المدخل من الشرق والله يعطيك العافية','شرق'],['المدخل من الشرق وشكرا لكم','شرق'],
+    ['السلام عليكم خل المدخل من الشرق','شرق'],['خلي المدخل شرق، تمام؟','شرق'],['بعد إذنك خل المدخل من الشرق','شرق'],['انقل المدخل الى الشرق يا مهندس','شرق'],
+    ['المدخل من الشرق لأن الشارع الغربي مزدحم والجيران يشتكون','شرق'],['المدخل من الشرق عشان الشارع الرئيسي شرقي','شرق'],
+    ['خل المدخل من الجنوب واللوبي يفتح عليه','جنوب'],['مدخل العمارة من الشرق وكل شقة لها بابها','شرق'],
+    // The stair turns with the entrance: said, not promised.
+    ['أبي المدخل شرقي والدرج يبقى مكانه','شرق',/^تغيّر موضع الدرج مع جهة المدخل، فلا يبقى في مكانه/],['المدخل من الشرق والدرج في نفس مكانه','شرق',/^تغيّر موضع الدرج/],
+    ['عدّل المدخل: الغرب','غرب'],['عدّل المدخل إلى الغرب','غرب'],['عدل المدخل وخله من الغرب','غرب'],['عدل جهة المدخل للشرق','شرق'],['أريد تعديل المدخل إلى الشرق','شرق'],['تعديل: المدخل من الشرق','شرق'],['عدّل المدخل من الشمال إلى الجنوب','جنوب'],
+    ['ممكن تخلي المدخل من الشرق؟','شرق'],['ياليت المدخل يكون شرق','شرق'],['ابي اغير المدخل للشرق','شرق'],['خليها على الشارع الشرقي','شرق'],['الشارع عندي من الجنوب مو من الشمال','جنوب'],['لف المبنى على الجنوب','جنوب'],
+    ['حط المدخل بالجنوب','جنوب'],['المدخل المفروض يكون من الجنوب','جنوب'],['المدخل غلط، المفروض من الجنوب','جنوب'],['أبغى أغير مكان المدخل ويصير من الشرق','شرق'],['المدخل مو من الشمال، من الجنوب','جنوب'],
+    ['لا أريد المدخل من الشمال ولا من الشرق، من الجنوب','جنوب'],
+    // Words that are not understood do not stop the change, and are named beside it.
+    ['خل المدخل من الشرق وابغى الموضوع يخلص بسرعة','شرق',/^لم نفهم من كلامك: «ابغى الموضوع يخلص بسرعة»، فلم نغيّر بسببه شيئًا\.$/]]) {
+    assert.equal(isApartmentChange(text,drawn),true,text);
+    const changed=apartmentFromRevision(text,drawn);
+    assert.equal(changed.meta.acs_apartment.street_edge,side[edge],text);
+    if(note) assert.match(changeNote(text,drawn,changed),note,text); else assert.equal(changeNote(text,drawn,changed),'',text);
+  }
+  for(const [text,note] of [['أضف فناء داخلي للتهوية والإضاءة',''],['أضف فناء داخلي يدخل الشمس والهواء',''],['أضف فناء داخلي عشان الهواء',''],['أضف فناء 4 في 5 وابغى الموضوع يخلص بسرعة','لم نفهم من كلامك: «ابغى الموضوع يخلص بسرعة»، فلم نغيّر بسببه شيئًا.']]) {
+    const changed=apartmentFromRevision(text,drawn);
+    assert.deepEqual(changed.meta.acs_apartment.courtyard.rect_m.slice(2),[4,5],text); assert.equal(changeNote(text,drawn,changed),note,text);
+    assert.equal(isApartmentChange(text,drawn),true,text);
+  }
+  // What the change cannot do is still named in his words, and nothing is changed.
+  for(const [text,named] of [['المدخل من الشرق وارتفاع الدور 3.5','«ارتفاع الدور 3.5»'],['السلام عليكم، المدخل من الشرق واللون أبيض','«اللون أبيض»'],['المدخل من الشرق والدرج قدامه','«الدرج قدامه»'],['المدخل من الشرق بعرض 3 متر','«المدخل من الشرق بعرض 3 متر»'],
+    ['المدخل من الشرق ومدخل السيارات من الغرب','«مدخل السيارات من الغرب»'],['المدخل من الشرق والباقي كما هو وضيف بلكونة','«ضيف بلكونة»'],['عدل السور','«عدل السور»'],['المطبخ أكبر','«المطبخ أكبر»'],['أبغى المطبخ يكون أكبر','«أبغى المطبخ يكون أكبر»'],['المجلس أكبر','«المجلس أكبر»'],['الدرج قدام','«الدرج قدام»'],['الشقق صغيرة','«الشقق صغيرة»']]) {
+    assert.equal(isApartmentChange(text,drawn),true,text);
+    assert.throws(()=>apartmentFromRevision(text,drawn),error=>error.message.includes(named)&&!/نوع المبنى/.test(error.message),text);
+  }
+  assert.throws(()=>apartmentFromRevision('كبّر الفناء',apartmentFromRevision('أضف فناء 4 في 5',drawn)),/بمقاسه الصافي/,'a court made «bigger» is not the same court again');
+  // Words that name no building, with his own on the screen: what can be changed.
+  for(const text of ['مرحبا','السلام عليكم','كم تكلفة البناء؟','ممكن مساعدة؟']) { assert.equal(isApartmentChange(text,drawn),true,text); assert.throws(()=>apartmentFromRevision(text,drawn),/يمكنك تعديل الفناء أو تحديد جهة المدخل/,text); }
+  const store={meta:{acs_warehouse:{}}};
+  assert.equal(isApartmentChange('عدّل الأرصفة',store),true); assert.throws(()=>apartmentFromRevision('عدّل الأرصفة',store),/على الشاشة مستودع.*اكتب وصفه كاملًا من جديد/);
+  // A new description is still one, with a drawing on the screen or without.
+  const shops=['سوبر ماركت 15 × 20','سوبرماركت 20 × 30 مع مستودع خلفي','السلام عليكم، ابي سوبر ماركت 15 في 20','كوفي 8 × 12','كوفي شوب','صالون حلاقة 6 × 10','بقالة 6 × 8 م','تموينات','مشغل نسائي','جيم','بوفية','مطبعة','محمصة','بنشر','مدينة ملاهي','جراج','معارض تجارية على شارع','حديقة حيوان','حوش غنم',
+    'مبنى إداري','محطة وقود مدخلها من الغرب','مستودع 20 في 30','فيلا دورين','عمارة سكنية 22 × 26 م من ثلاثة أدوار','تاون هاوس'];
+  for(const text of shops) { assert.equal(isApartmentChange(text,drawn),false,text); assert.equal(isApartmentChange(text),false,text); assert.equal(namesNoBuilding(text),false,text+' names a building'); }
+  // No word list holds every name: any word that is not general is taken for one.
+  for(const text of ['خمبقة 10 × 12','abcd 10x12']) assert.equal(namesNoBuilding(text),false,text);
+  for(const text of ['مرحبا','السلام عليكم ورحمة الله وبركاته','20 × 30','أبي تصميم حلو','عندي أرض 20 في 30 وأبي أبني','مبنى من ٣ أدوار ٢٠ × ٢٥','صمم لي مبنى حديث','كم تكلفة المتر؟','hello']) assert.equal(namesNoBuilding(text),true,text);
+  assert.deepEqual(changeParts('السلام عليكم، المدخل من الشرق وكبّر المجلس والباقي كما هو').map(p=>[p.part,p.said]),[['read','المدخل من الشرق'],['ask','كبر المجلس'],['keep','الباقي كما هو']]);
+
+  // The same words in a description: the side is read, and another entrance is said, not dropped.
+  const read=tail=>apartmentFromBrief('عمارة سكنية 24 × 28 م، ثلاثة أدوار، شقتين في كل دور، '+tail).meta.acs_apartment;
+  for(const tail of ['حط المدخل بالجنوب','المدخل المفروض يكون من الجنوب','المدخل: الجنوب','المدخل مو من الشمال، من الجنوب']) assert.deepEqual([read(tail).street_edge,read(tail).understanding.entrance.source,read(tail).understanding.not_drawn],['S','text',[]],tail);
+  for(const [tail,asked] of [['المدخل من الجنوب ومدخل السيارات من الشرق','مدخل السيارات من الشرق'],['مدخل خدمة من الشمال والمدخل الرئيسي من الجنوب','مدخل خدمة من الشمال'],['مدخلين، والمدخل الرئيسي من الجنوب','مدخلين']])
+    assert.deepEqual([read(tail).street_edge,read(tail).understanding.not_drawn.map(item=>item.text)],['S',['«'+asked+'»: ترسم المسودة المجانية مدخلًا واحدًا للمبنى']],tail);
+  assert.deepEqual(read('بدون مدخل سيارات').understanding.not_drawn,[]);
+  // One reader of a written change: a copy in another module would answer the same words another way.
+  for(const file of ['core/local-apartment.mjs','ui/workspace-ui-wiring.js','ui/guest-software-studio.mjs','ui/guest-workspace.js']) {
+    const source=readFileSync(new URL('../../public/app/'+file,import.meta.url),'utf8');
+    assert.doesNotMatch(source,/(?:function|const|let)\s+(?:isApartmentChange|namesNoBuilding|changeParts|unreadParts|EDIT_MANNER|OTHER_PLACE)\b/,file); assert.match(source,/from '\.\.?\/(?:core\/)?written-change\.mjs'/,file);
+  }
 }
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');

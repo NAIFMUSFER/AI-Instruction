@@ -8,7 +8,7 @@ const routeSeen=new Set();
    so script-src 'self' already allows it. The list mirrors tools/frontend_local.txt
    (WebGL route only; the software fallback stays on demand). */
 const LOCAL_ROUTE=['../core/stairs.mjs','../core/apartment-door-pairs.mjs','../core/context-details.mjs',
-  '../core/viewer.js','../core/standards.js','../core/roof.mjs','../core/local-apartment.mjs','../core/villa-sample.mjs','../core/site-plan.mjs','../core/plan-outline.mjs','../core/plan-import.mjs','../core/disciplines.js','../core/glb-order.mjs',
+  '../core/viewer.js','../core/standards.js','../core/roof.mjs','../core/written-change.mjs','../core/local-apartment.mjs','../core/villa-sample.mjs','../core/site-plan.mjs','../core/plan-outline.mjs','../core/plan-import.mjs','../core/disciplines.js','../core/glb-order.mjs',
   '../generated/runtime.js','../generated/authoring.js','../generated/pbr.js','../render/scene.js',
   '../render/warehouse-canonical-identity.js','../render/guest-presentation.mjs','../render/room-framing.mjs','../render/cinema.mjs','../render/surface-textures.mjs','../render/surface-patterns.mjs','../render/interior-fitout.mjs','../render/staging-plan.mjs','../render/furniture-models.mjs','../render/staging.mjs','../render/warehouse-kit.mjs','../render/roof-kit.mjs','../render/outdoors.mjs','../render/street-band.mjs','../render/site-band.mjs','../generated/pbr-bridge.js',
   '../ui/tap-gesture.mjs','../ui/walk-rules.mjs','../ui/finish-palette.mjs','../ui/shown-design.mjs','../ui/guest-floor-plan.mjs','../ui/building-text.mjs','../ui/presentation-board.mjs','../ui/workspace-ui-wiring.js','../render/approved-in-studio.mjs','../trust/core.js','../trust/saved-design.mjs','../trust/wiring.js','../ui/panels-entry.js',
@@ -43,6 +43,7 @@ function webglRoute(){
     await import('../core/viewer.js');
     await import('../core/standards.js');
     await import('../core/roof.mjs');
+    await import('../core/written-change.mjs');
     await import('../core/local-apartment.mjs');
     await import('../core/villa-sample.mjs');
     await import('../core/site-plan.mjs');

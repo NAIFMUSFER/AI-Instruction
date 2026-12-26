@@ -22,7 +22,8 @@ import { createStreetBand, sidewalkEye, statedStreets, streetBandLayout } from '
 import { approvedBand, createSiteBand, siteKind, siteLayout } from '../render/site-band.mjs';
 import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
-import { NO_BUILDING_NAMED, apartmentFromBrief, apartmentFromRevision, apartmentSample, askHalfSize, isApartmentChange, namesNoBuilding, storeysNotDrawn } from '../core/local-apartment.mjs';
+import { apartmentFromBrief, apartmentFromRevision, apartmentSample, askHalfSize, storeysNotDrawn } from '../core/local-apartment.mjs';
+import { NO_BUILDING_NAMED, changeNote, isApartmentChange, namesNoBuilding } from '../core/written-change.mjs';
 import { namedType } from '../core/building-type.mjs';
 import { villaSample } from '../core/villa-sample.mjs';
 import { assumeDoors, doorsSaid, dxfNotes, readDxfPlan, roomsFromList, SIGNED_IN_PATH, storeysAr, tooLarge, unitSaid } from '../core/plan-import.mjs';
@@ -2375,7 +2376,7 @@ document.getElementById('genText').onclick=()=>{
   if(!txt){statusEl.textContent='اكتب وصف مبناك أولاً.';document.getElementById('descText').focus();
     window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:{ok:false,empty:true,message:statusEl.textContent}}));return;}
   // A change written here is a change to the building on screen, never a new building (audit 25-12).
-  if(window.ACS.guest&&isApartmentChange(txt)){window.ACS.reviseGuestApartment(txt);return;}
+  if(window.ACS.guest&&isApartmentChange(txt,lastBuilding)){window.ACS.reviseGuestApartment(txt);return;}
   const W=+document.getElementById('siteW').value||30,D=+document.getElementById('siteD').value||25,
     nF=+document.getElementById('nFloors').value||3;
   statusEl.textContent='جارٍ التحليل والتوليد…';
@@ -2411,10 +2412,10 @@ document.getElementById('genText').onclick=()=>{
 if(window.ACS.guest)window.ACS.reviseGuestApartment=text=>{
   let result;
   try{
-    const candidate=apartmentFromRevision(text,lastBuilding);
+    const before=lastBuilding, candidate=apartmentFromRevision(text,before);
     const building=applyLocalEdit(candidate,{generated:true,edit:true});
     showCoverage([],[],building.meta.acs_apartment.assumptions.join(' '));
-    result={ok:true,building};
+    result={ok:true,building,note:changeNote(text,before,building)};
   }catch(error){
     statusEl.textContent=localGenerationError(error);
     result={ok:false,change:true,message:statusEl.textContent,code:localFailureCode(error)};

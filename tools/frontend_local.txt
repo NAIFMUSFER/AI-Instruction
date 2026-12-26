@@ -6,6 +6,7 @@ core/context-details.mjs
 core/viewer.js
 core/standards.js
 core/roof.mjs
+core/written-change.mjs
 core/local-apartment.mjs
 core/villa-sample.mjs
 core/site-plan.mjs
