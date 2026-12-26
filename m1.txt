@@ -1,3 +1,0 @@
-
-Co-Authored-By: Claude <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_017R5RdNzUzWscT19cr2rAdH
