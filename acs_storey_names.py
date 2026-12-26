@@ -96,7 +96,10 @@ def storey_name(level, levels=()):
 # basement stored as storey 0 is common (repair round 1, 25 Dec 2026: such a house was told that
 # its ground floor's street door opens onto the air, and the free repair took the door away).
 BELOW_GRADE_M = -1.0        # a storey whose floor is this far below the ground is a basement
-BASEMENT_WORDS = re.compile(r'قبو|سرداب|بدروم|بدرون|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض')
+# «قبو» as a word of its own: «دور القبول والتسجيل» and «المراقبون» hold its letters and no basement
+# (25 Dec 2026: a ground floor so named was numbered -1 and sunk 3.2 m, and a sound house refused).
+BASEMENT_WORDS = re.compile(r'(?<![ء-ي])[وف]?[بلك]?(?:ال|لل)?قبو(?:ا|ان|ين|ات|ها)?(?![ء-ي])|سرداب|بدروم|بدرون'
+                            r'|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض')
 _GROUND_WORDS = re.compile(r'(?:^|[\s_(-])(?:ال)?ارضي|ground')
 _LETTERS = {ord(a): b for a, b in (('أ', 'ا'), ('إ', 'ا'), ('آ', 'ا'), ('ٱ', 'ا'), ('ة', 'ه'), ('ى', 'ي'))}
 
@@ -143,19 +146,34 @@ def street_index(levels):
     return min((l.get('index', 0) for l in stands or found), default=0)
 
 
-# What a part of a plan calls the storey it stands on or leads to (a stair drawn as an object, acs_stairs).
-_STOREY_KEYS = ('level_index', 'source_level_index', 'target_level_index')
-
-
-def _move_references(part, by):
-    """Every number of a storey written inside ``part`` moves with the storeys."""
+def _follow(part, keys, had, by):
+    """What ``part`` says of its storey (``keys[0]``) and of the one it leads to moves ``by`` with the
+    storey, where it says one of the numbers in ``had``: the ones the storey had. A stair an edit kept
+    from the saved plan says the number the storey keeps, and stays."""
     if isinstance(part, dict):
-        for key in _STOREY_KEYS:
-            if type(part.get(key)) is int:
-                part[key] -= by
+        own = part.get(keys[0])
+        if type(own) in (int, float) and any(abs(own - was) < 1e-6 for was in had):
+            for key in keys:
+                if type(part.get(key)) in (int, float):
+                    part[key] = round(part[key] - by, 4)
     if isinstance(part, (dict, list)):
         for item in part.values() if isinstance(part, dict) else part:
-            _move_references(item, by)
+            _follow(item, keys, had, by)
+
+
+def _shift(building, levels, key, by, *keys):
+    """Every storey's ``key`` (its number, its height) goes down ``by``, and with it what is drawn on that
+    storey and says it: a stair object (``keys``, acs_stairs) and the record of a floor copied for it."""
+    had = {}
+    for level in levels:
+        if type(level.get(key)) in (int, float):
+            had.setdefault(str(level.get('template')), []).append(level[key])
+            if key == 'index':
+                _follow(level.get('stair_template_instance'), ('level_index',), [level[key]], by)
+            level[key] = round(level[key] - by, 4)
+    floors = building.get('floors')
+    for template, floor in floors.items() if isinstance(floors, dict) else ():
+        _follow(floor, keys, had.get(template, ()), by)
 
 
 def number_from_street(building, saved=None):
@@ -175,16 +193,12 @@ def number_from_street(building, saved=None):
     if not under or saved and not by:
         return False
     if by:
-        for level in levels:
-            level['index'] -= by
-        _move_references(building.get('floors'), by)
+        _shift(building, levels, 'index', by, 'source_level_index', 'target_level_index')
     # A basement whose floor stands at the street or over it is measured from its own floor.
     base = next((_elevation(l) for l in storeys if l['index'] == street - by), None)
     lifted = (base or 0) > 0 and any((_elevation(l) if _elevation(l) is not None else -1) >= 0 for l in under)
     if lifted:
-        for level in levels:
-            if _elevation(level) is not None:
-                level['elevation'] = round(level['elevation'] - base, 4)
+        _shift(building, levels, 'elevation', base, 'source_elevation_m', 'target_elevation_m')
     return bool(by) or lifted
 
 

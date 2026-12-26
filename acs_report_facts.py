@@ -51,7 +51,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import acs_geometry_contract as GC  # noqa: E402  (beside this file: the sandbox mounts them)
 from acs_site_features import car_stalls, stalls_said  # noqa: E402
-from acs_storey_names import storey_name, street_index  # noqa: E402
+from acs_storey_names import number_from_street, storey_name, street_index  # noqa: E402
 
 CORRIDOR_ROLES = frozenset({"corridor", "hallway", "passage"})
 SIZE_TOLERANCE_M = 0.06
@@ -1090,14 +1090,21 @@ MINISTRY_AR = "وزارة البلديات والإسكان"
 MINISTRY_ABBREVIATION = re.compile(r"(?<![A-Za-z])MoMAH(?![A-Za-z])", re.IGNORECASE)
 
 
+def read_building(path):
+    """building.json, its storeys numbered and named as the sheets and the plan ACS keeps name them."""
+    with open(path, encoding="utf-8") as handle:
+        building = json.load(handle)
+    number_from_street(building)
+    return building
+
+
 def check(outputs="/mnt/session/outputs"):
     """{"module", "function", "blocking", "advisory"}: report.md against the
     final building.json, and every deliverable drawn after its last change."""
     blocking = []
     building_path = os.path.join(outputs, "building.json")
     try:
-        with open(building_path, encoding="utf-8") as handle:
-            building = json.load(handle)
+        building = read_building(building_path)
     except (OSError, ValueError) as exc:
         return {"module": "acs_report_facts", "function": "check", "advisory": [],
                 "blocking": ["building.json cannot be read (%s)" % type(exc).__name__]}
@@ -1318,8 +1325,7 @@ def type_scope_markdown(scope):
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args[:1] == ["--markdown"]:
-        with open(args[1] if len(args) > 1 else "/mnt/session/outputs/building.json", encoding="utf-8") as f:
-            sys.stdout.write(facts_markdown(json.load(f)))
+        sys.stdout.write(facts_markdown(read_building(args[1] if len(args) > 1 else "/mnt/session/outputs/building.json")))
         sys.exit(0)
     result = check(args[0] if args else "/mnt/session/outputs")
     print(json.dumps(result, ensure_ascii=False, indent=1))

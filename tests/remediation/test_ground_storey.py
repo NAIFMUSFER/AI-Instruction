@@ -26,6 +26,7 @@ import acs_plot_rules as P
 import acs_residential_access as A
 import acs_residential_generation as G
 import acs_self_heal as H
+import acs_stairs as S
 import acs_storey_names as N
 import acs_typology_common as C
 import acs_typology_mosque as MOSQUE
@@ -143,6 +144,9 @@ class CountedFromTheBasement(unittest.TestCase):
                              ({'index': 0, 'name': 'القبو'}, True), ({'index': 0, 'name': 'سرداب الخدمات'}, True),
                              ({'index': 0, 'name': 'الدور تحت الأرضي'}, True), ({'index': 0, 'name': 'Basement'}, True),
                              ({'index': 0, 'name': 'القبو تحت الدور الأرضي'}, True), ({'index': 0, 'elevation': -3.2}, True),
+                             ({'index': 0, 'name': 'قبو المواقف'}, True), ({'index': 0, 'name': 'مواقف وقبوًا للخدمات'}, True),
+                             ({'index': 0, 'name': 'القبوين'}, True), ({'index': 0, 'name': 'دور القبول والتسجيل'}, False),
+                             ({'index': 0, 'name': 'الاستقبال والقبول'}, False), ({'index': 0, 'name': 'قاعة المراقبون'}, False),
                              ({'index': 0, 'name': 'الدور الأرضي فوق القبو', 'id': 'L0'}, False), ({'index': 1}, False),
                              ({'index': 0, 'name': 'الدَّور الأرضي', 'template': 'over_basement'}, False),
                              ({'index': 0, 'elevation': -.6}, False), ({'index': 2, 'name': 'الدور الأول'}, False)):
@@ -276,6 +280,83 @@ class CountedFromTheBasement(unittest.TestCase):
             {'id': house_ids['upper'], 'index': 2}]}), {'basement': -1, 'ground': 0, 'upper': 1})
         self.assertEqual(numbers(counted_up(cellar(house())), {'levels': [{'id': 'L0', 'name': 'قبو الخدمات'}]}),
                          {'basement': 0, 'ground': 1, 'upper': 2})
+
+    def test_the_drawn_stairs_stay_on_their_storey_when_an_edit_adds_a_basement(self):
+        """The checker, 26 Dec 2026: ACS's own drawn stairs, which the reply never touched, were moved one storey
+        down with the numbers it wrote, and the edited plan could not be approved (STAIR_CONNECTION_STALE)."""
+        def tall():
+            model = house()
+            model['levels'].append(dict(model['levels'][1], index=2, id='L2', name='الدور الثاني', elevation=6.4))
+            return model
+        store = [dict(r) for r in rooms(cellar(house()), 'basement').values()]
+        for plan, stairs in ((house, 1), (tall, 2)):
+            saved, report, _ = S.with_default_stairs(U.validate(plan()))
+            self.assertEqual(report['generated_connections'], stairs)
+            up = [{'id': level['id'], 'index': level['index'] + 1} for level in saved['levels']]
+            higher = [dict(level, elevation=round(3.2 * level['index'], 2)) for level in up]
+            for case, levels in (('as told', [{'index': -1, 'elevation': -3.2}]), ('from 0', [{'index': 0, 'elevation': -3.2}, *up]),
+                                 ('from 0, heights too', [{'index': 0, 'elevation': 0}, *higher])):
+                levels[0] = dict(levels[0], id='B1', name='القبو', template='basement')
+                staged, inherited, shown, _ = U.edit_request(saved, [{'text': 'أضف قبوًا'}])
+                out = U.edited(staged, inherited, shown, {'edit': {'floors': {'basement': {'rooms': copy.deepcopy(store)}},
+                                                                   'levels': levels}, 'copies': [], 'removed': []})
+                with self.subTest(storeys=len(up), reply=case):
+                    self.assertEqual([l['index'] for l in out['levels']], [-1, *(l['index'] for l in saved['levels'])])
+                    self.assertEqual([(c['source_level_index'], c['target_level_index']) for c in S.stair_connections(out)],
+                                     [(n, n + 1) for n in range(stairs)])
+                    self.assertTrue(review(out)['can_approve'], messages(review(out)))
+
+    def test_a_new_plan_that_counts_from_its_basement_keeps_its_drawn_stairs(self):
+        """Its stairs say the numbers and the heights its storeys had, and so does the record of a floor
+        copied for one storey: all of it moves with them."""
+        model = cellar(house())
+        model['levels'].append(dict(model['levels'][2], index=2, id='L2', name='الدور الثاني', elevation=6.4))
+        model = S.with_default_stairs(U.validate(model))[0]
+        for level in model['levels']:
+            level['index'] += 1
+            level['elevation'] = round(level['elevation'] + 3.2, 2)
+            if 'stair_template_instance' in level:
+                level['stair_template_instance']['level_index'] += 1
+        for floor in model['floors'].values():
+            for stair in (item['stair'] for r in floor['rooms'] for item in r['objects']):
+                for key, by in (('source_level_index', 1), ('target_level_index', 1), ('source_elevation_m', 3.2), ('target_elevation_m', 3.2)):
+                    stair[key] = round(stair[key] + by, 2)
+        self.assertEqual([c['source_level_index'] for c in S.stair_connections(model)], [0, 1, 2])
+        model = D.normalise_building(model)
+        self.assertEqual([c['source_level_index'] for c in S.stair_connections(model)], [-1, 0, 1])
+        self.assertTrue(review(model)['can_approve'], messages(review(model)))
+
+    def test_a_ground_floor_named_for_admissions_is_not_sunk(self):
+        """«القبول» holds the letters of «قبو»: an edit that gave a sound house's ground floor that name numbered it
+        -1, put it 3.2 m down, and its upper floor was refused for having no door to the street."""
+        saved = U.validate(house())
+        staged, inherited, shown, _ = U.edit_request(saved, [{'text': 'سمّ الدور الأرضي دور القبول والتسجيل'}])
+        out = U.edited(staged, inherited, shown, {'edit': {'levels': [{'id': 'L0', 'name': 'دور القبول والتسجيل'}]},
+                                                  'copies': [], 'removed': []})
+        self.assertEqual([(l['index'], l['elevation']) for l in out['levels']], [(0, 0.0), (1, 3.2)])
+        self.assertTrue(review(out)['can_approve'], messages(review(out)))
+
+    def test_the_report_names_the_storeys_as_the_sheets_do(self):
+        """The designer writes both from one building.json: counted from its basement, with names in other letters,
+        the table called the cellar «الدور الأرضي» beside sheets that call it «القبو»."""
+        import json, os, subprocess, sys, tempfile
+        import acs_designer_draw as KIT
+        import acs_report_facts as R
+        plan = counted_up(cellar(house()))
+        for level, name in zip(plan['levels'], ('Basement', 'Ground', 'First')):
+            level['name'] = name
+        with tempfile.TemporaryDirectory() as out:
+            path = os.path.join(out, 'building.json')
+            Path(path).write_text(json.dumps(plan, ensure_ascii=False), encoding='utf-8')
+            table = subprocess.run([sys.executable, str(ROOT / 'acs_report_facts.py'), '--markdown', path],
+                                   capture_output=True, text=True, encoding='utf-8', check=True).stdout
+            named = [name for name in re.findall(r'^### (.+)$', table, re.M) if name != 'ملخص المساحات']
+            sheets = KIT.Design(copy.deepcopy(plan))
+            self.assertEqual(sorted(named), sorted(N.storey_name(l, sheets.b['levels']) for l in sheets.b['levels']))
+            self.assertIn('القبو', named)
+            Path(out, 'report.md').write_text('## حقائق التصميم\n' + table, encoding='utf-8')
+            self.assertEqual(R.check(out)['blocking'], [])
+        self.assertEqual(R.mismatches(table, D.normalise_building(plan)), [])
 
     def test_one_picture_of_a_house_with_its_basement_is_numbered_from_the_street(self):
         import acs_plan_sources as S
