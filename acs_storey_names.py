@@ -143,21 +143,49 @@ def street_index(levels):
     return min((l.get('index', 0) for l in stands or found), default=0)
 
 
-def number_from_street(building):
-    """Number a new plan's storeys from the one entered from the street: that is 0, a basement
-    under it -1. Said to the designers too; done here for one that counts from its basement up.
-    True when it changed them. A plan with nothing under its street storey keeps its numbers."""
+# What a part of a plan calls the storey it stands on or leads to (a stair drawn as an object, acs_stairs).
+_STOREY_KEYS = ('level_index', 'source_level_index', 'target_level_index')
+
+
+def _move_references(part, by):
+    """Every number of a storey written inside ``part`` moves with the storeys."""
+    if isinstance(part, dict):
+        for key in _STOREY_KEYS:
+            if type(part.get(key)) is int:
+                part[key] -= by
+    if isinstance(part, (dict, list)):
+        for item in part.values() if isinstance(part, dict) else part:
+            _move_references(item, by)
+
+
+def number_from_street(building, saved=None):
+    """Number a plan's storeys from the one entered from the street: that is 0, a basement under
+    it -1, the next one down -2, and the street's floor is height 0. Said to the designers too;
+    done here for one that counts from its basement up. ``saved``: the levels of the plan an edit
+    started from, whose street storey keeps the number it has. True when it changed them. A plan
+    with nothing under its street storey keeps its numbers."""
     levels = building.get('levels') if isinstance(building, dict) else None
     levels = [l for l in levels if isinstance(l, dict)] if isinstance(levels, list) else []
     if not levels or any(type(l.get('index')) is not int for l in levels):
         return False
     storeys = [l for l in levels if l.get('kind') != 'roof']
     street = street_index(storeys)
-    if street <= 0 or all(l['index'] >= street for l in storeys):
+    under = [l for l in storeys if l['index'] < street]
+    by = max(0, street - (street_index(saved) if saved else 0))
+    if not under or saved and not by:
         return False
-    for level in levels:
-        level['index'] -= street
-    return True
+    if by:
+        for level in levels:
+            level['index'] -= by
+        _move_references(building.get('floors'), by)
+    # A basement whose floor stands at the street or over it is measured from its own floor.
+    base = next((_elevation(l) for l in storeys if l['index'] == street - by), None)
+    lifted = (base or 0) > 0 and any((_elevation(l) if _elevation(l) is not None else -1) >= 0 for l in under)
+    if lifted:
+        for level in levels:
+            if _elevation(level) is not None:
+                level['elevation'] = round(level['elevation'] - base, 4)
+    return bool(by) or lifted
 
 
 def floors_text(indices, model=None):

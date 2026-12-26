@@ -679,7 +679,7 @@ script that builds building.json, report.md, program.json, checks.json alike).
 {"site": {"w": plot width m (x, west->east), "d": plot depth m (z, north->south)},
  "floor_height": 3.2, "wall_h": 3.0, "wall_t": 0.2,
  "levels": [{"id": "L0", "index": 0, "name": "الدور الأرضي", "template": "level_0"}, ...]
-   (index 0 is the storey entered from the street; a basement under it is B1, index -1),
+   (index 0 is the storey entered from the street; a basement under it is B1, index -1, the next one down -2),
  "floors": {"level_0": {"rooms": [
    {"id": "level_0_majlis_1", "name": "مجلس", "role": "majlis",
     "rect": [x, z, w, d],

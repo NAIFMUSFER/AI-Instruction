@@ -48,7 +48,7 @@ import acs_roof as ROOF  # noqa: E402
 import acs_storey_geometry as SG  # noqa: E402
 from acs_geometry_contract import parapet_spans  # noqa: E402
 from acs_site_features import access_layout, car_stalls, drawn_stalls, ground_level, site_features, stalls_said, street_sides, street_width, surface_kind  # noqa: E402
-from acs_storey_names import storey_name, street_index  # noqa: E402
+from acs_storey_names import number_from_street, storey_name, street_index  # noqa: E402
 
 VERSION = 2
 OUTPUTS = "/mnt/session/outputs"
@@ -478,6 +478,7 @@ class Design:
     def __init__(self, building):
         if not isinstance(building, dict) or not isinstance(building.get("floors"), dict):
             raise DrawingError("building.json has no floors")
+        number_from_street(building)                    # named as the plan ACS keeps of it
         self.b = b = building
         self.meta = b.get("meta") if isinstance(b.get("meta"), dict) else {}
         self.industrial = str(self.meta.get("type", "residential")).lower() in RF.INDUSTRIAL

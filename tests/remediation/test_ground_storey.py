@@ -16,6 +16,7 @@ import copy
 import re
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import acs_agent_designer as D
 import acs_brief_check as B
@@ -217,12 +218,91 @@ class CountedFromTheBasement(unittest.TestCase):
             level['index'] += 1                                 # a plan that counts its ground floor as one
         self.assertEqual(as_drawn(D.normalise_building(copy.deepcopy(above))), as_drawn(above))
 
+    def test_two_basements_and_heights_measured_from_the_lowest_floor(self):
+        """The next one down is -2; the street's floor is height 0 when the plan counted it from below, the
+        roof moves with it, and what a drawn stair says it joins moves too."""
+        def deep(heights):
+            model = cellar(house())
+            model['floors']['low'] = {'rooms': [dict(r, id='low_' + r['id']) for r in copy.deepcopy(
+                model['floors']['basement']['rooms'])]}
+            model['levels'].insert(0, {'id': 'B2', 'index': -2, 'template': 'low', 'name': 'القبو الثاني'})
+            model['levels'].append({'id': 'R', 'index': 2, 'kind': 'roof', 'template': 'upper', 'name': 'السطح'})
+            for level in model['levels']:
+                level['index'] += 2
+                level.pop('elevation', None)
+                if heights:
+                    level['elevation'] = round(3.2 * level['index'], 2)
+            rooms(model, 'ground')['hall']['objects'] = [{'id': 's', 'kind': 'stairs', 'stair': {
+                'source_level_index': 2, 'target_level_index': 3}}]
+            return model
+        for heights in (True, False):
+            with self.subTest(heights=heights):
+                model = deep(heights)
+                self.assertTrue(N.number_from_street(model))
+                self.assertEqual([l['index'] for l in model['levels']], [-2, -1, 0, 1, 2])
+                self.assertEqual([l.get('elevation') for l in model['levels']],
+                                 [-6.4, -3.2, 0, 3.2, 6.4] if heights else [None] * 5)
+                self.assertEqual(rooms(model, 'ground')['hall']['objects'][0]['stair'],
+                                 {'source_level_index': 0, 'target_level_index': 1})
+                self.assertFalse(N.number_from_street(model))
+        half = cellar(house())                                 # a half basement under a raised ground floor stays
+        for level, height in zip(half['levels'], (-1.4, 1.6, 4.8)):
+            level['elevation'] = height
+        self.assertFalse(N.number_from_street(half))
+
+    def test_an_upper_floor_alone_keeps_its_number(self):
+        for level in ({'index': 1, 'name': 'الدور الأول'}, {'index': 0, 'name': 'الدور الأول'}, {'index': 0, 'name': 'القبو'},
+                      {'index': 1, 'elevation': 3.2}):
+            model = {'levels': [dict(level, template='u')], 'floors': {'u': {'rooms': []}}}
+            before = copy.deepcopy(model)
+            self.assertFalse(N.number_from_street(model))
+            self.assertEqual(model, before)
+
     def test_an_edit_keeps_the_numbers_of_the_saved_plan(self):
         model = counted_up(cellar(house()))
         self.assertEqual([l['index'] for l in U.validate(model, inherited_opening_ids={})['levels']], [0, 1, 2])
 
+    def test_a_basement_an_edit_adds_goes_under_the_ground_floor(self):
+        """«أضف قبوًا» answered with the basement as 0 and the house moved up one: the ground floor keeps 0. A saved
+        plan that counts from its basement up keeps its own numbers."""
+        def numbers(saved, change):
+            staged, inherited, shown, _ = U.edit_request(U.validate(saved, inherited_opening_ids={}), [{'text': 'أضف قبوًا'}])
+            out = U.edited(staged, inherited, shown, {'edit': change, 'copies': [], 'removed': []})
+            return {l['template']: l['index'] for l in out['levels']}
+        house_ids = {l['template']: l['id'] for l in U.validate(house())['levels']}
+        store = dict(rooms(cellar(house()), 'basement')['store'], doors=[])
+        self.assertEqual(numbers(house(), {'floors': {'basement': {'rooms': [store]}}, 'levels': [
+            {'id': 'B1', 'index': 0, 'name': 'القبو', 'template': 'basement'}, {'id': house_ids['ground'], 'index': 1},
+            {'id': house_ids['upper'], 'index': 2}]}), {'basement': -1, 'ground': 0, 'upper': 1})
+        self.assertEqual(numbers(counted_up(cellar(house())), {'levels': [{'id': 'L0', 'name': 'قبو الخدمات'}]}),
+                         {'basement': 0, 'ground': 1, 'upper': 2})
+
+    def test_one_picture_of_a_house_with_its_basement_is_numbered_from_the_street(self):
+        import acs_plan_sources as S
+        import acs_provider_budget as BUDGET
+        from test_plan_source_upload import picture
+        import base64, json
+        seen = []
+
+        def read(*_, **request):
+            BUDGET.consume()
+            seen.append(request['system_override'])
+            return json.dumps(counted_up(cellar(house())), ensure_ascii=False)
+        with mock.patch.object(U, 'call_llm', side_effect=read):
+            plan = S.candidate('فيلا بقبو', [], 'A', 1, {'image': base64.b64encode(picture()).decode(),
+                                                         'media_type': 'image/png', 'mode': 'preserve'})['building']
+        self.assertEqual({l['template']: l['index'] for l in plan['levels']}, {'basement': -1, 'ground': 0, 'upper': 1})
+        self.assertIn('والقبو تحته -1 ثم -2', seen[0])
+
+    def test_the_designers_own_model_names_the_storeys_as_acs_keeps_them(self):
+        """The viewer shows one storey by its node: L0 is the ground floor, never the basement."""
+        import acs_designer_draw as KIT
+        design = KIT.Design(counted_up(cellar(house())))
+        self.assertEqual([(l['node'], l['template']) for l in design.levels],
+                         [('B1', 'basement'), ('L0', 'ground'), ('L1', 'upper')])
+
     def test_who_draws_is_told_how_storeys_are_numbered(self):
-        self.assertIn('a basement under it is B1, index -1', D.SYSTEM)
+        self.assertIn('a basement under it is B1, index -1, the next one down -2', D.SYSTEM)
         self.assertIn('والقبو تحته -1', U.SCHEMA_BRIEF)
         self.assertIn('والقبو تحته -1', U.OUTLINE_MSG)
 

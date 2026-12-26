@@ -1738,7 +1738,7 @@ def validate(building, inherited_opening_ids=None):
     lv, lv_issues = PC.normalise_levels(building.get("levels"), building.get("floors"))
     if lv:
         building["levels"] = lv
-    if inherited_opening_ids is None:       # a new plan, not an edit of a saved one
+    if inherited_opening_ids is None:       # a new plan; an edit keeps its saved plan's numbers (edited)
         from acs_storey_names import number_from_street
         number_from_street(building)
     if lv_issues:
@@ -1911,6 +1911,9 @@ def edited(building, inherited, shown, raw):
     # placement context, so it alone failed the edit with LOCK_CONTEXT_CHANGED.
     if reply_levels == building.get("levels"):
         out["levels"] = reply_levels
+    else:                       # «أضف قبوًا»: a basement added as 0 leaves the ground floor its number
+        from acs_storey_names import number_from_street
+        number_from_street(out, saved=building.get("levels"))
     out.setdefault("meta", {}).setdefault("type", bt)
     from acs_brief_check import JUDGED_KEY
     out["meta"].pop(JUDGED_KEY, None)
