@@ -58,13 +58,14 @@ class Cores(unittest.TestCase):
     def test_arabic_names_are_read_whole(self):
         for name in ('غرفة سلمان', 'غرفة سلمى', 'مصلى المسلمين', 'بهو الدرج', 'ممر الدرج', 'بهو المصاعد', 'مخزن تحت الدرج',
                      'بسطة الدرج', 'ردهة المصعد', 'مدخل الدرج', 'صالة الدرج', 'حمام تحت الدرج', 'فراغ تحت الدرج', 'تحت الدرج',
-                     'مكتب بجوار المصعد', 'غرفة نوم مطلة على المنور', '2- بهو الدرج'):
+                     'مكتب بجوار المصعد', 'غرفة نوم مطلة على المنور', '2- بهو الدرج', 'خزانة الدرج', 'لوبي المصعد',
+                     'مكائن المصعد', 'Lift lobby', 'Stair store'):
             with self.subTest(name=name):
                 self.assertIsNone(CA.named_core(name))
         for name, kind in (('الدرج', 'stairs'), ('بيت الدرج', 'stairs'), ('سلم', 'stairs'), ('درج الخدمة', 'stairs'),
                            ('المصعد', 'lift'), ('مصعد 2', 'lift'), ('بئر المصعد', 'lift'), ('نواة الدرج', 'stairs'),
                            ('منطقة الدرج', 'stairs'), ('فراغ الدرج', 'stairs'), ('حجرة الدرج', 'stairs'), ('غرفة الدرج', 'stairs'),
-                           ('درج السطح', 'stairs'), ('درج المدخل', 'stairs'), ('كابينة المصعد', 'lift')):
+                           ('درج السطح', 'stairs'), ('درج المدخل', 'stairs'), ('كابينة المصعد', 'lift'), ('Stair 2', 'stairs')):
             with self.subTest(name=name):
                 self.assertEqual(CA.named_core(name), kind)
 

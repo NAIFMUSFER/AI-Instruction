@@ -167,7 +167,7 @@ class Restack(unittest.TestCase):
         """«احذف الدور الأول» left a house of «الدور الأرضي» and «الدور الثاني» (26 Dec 2026)."""
         for names, left in ((("الدور الأول", "الدور الثاني"), "الدور الأول"), (("الأول", "الثاني"), "الأول"),
                             (("الطابق الأول", "الطابق الثاني (إداري)"), "الطابق الأول (إداري)"), (("دور أول", "دور ثاني"), "دور أول"),
-                            (("دور 1", "دور 2"), "دور 1"), (("الدور الأول", "الملحق العلوي"), "الملحق العلوي"),
+                            (("دور 1", "دور 2"), "دور 1"), (("الدور ١", "الدور ٢ (إداري)"), "الدور ١ (إداري)"), (("الدور الأول", "الملحق العلوي"), "الملحق العلوي"),
                             (("الميزانين", "الدور الأول"), "الدور الأول")):
             for written in (False, True):
                 with self.subTest(names=names, the_reply_counted_them_itself=written):
@@ -179,6 +179,9 @@ class Restack(unittest.TestCase):
                         reply['edit'] = {'levels': [{'id': 'L2', 'index': 1, 'elevation': 3.2}]}
                     self.assertEqual([(l['index'], l['name']) for l in edited(plan, reply)['levels']],
                                      [(-1, 'القبو'), (0, 'الدور الأرضي'), (1, left)])
+        from acs_storey_names import recount
+        self.assertEqual(recount([('الدور ١١', 11, 10), ('الدور ١٠', 10, 9), ('طابق ۲', 2, 3), ('الدور ٢١', 2, 1)]),
+                         ['الدور ١٠', 'الدور ٩', 'طابق ۳', 'الدور ٢٠'])
         for names in (('الدور الجديد', 'الدور الثاني'), ('الميزانين', 'الدور الأول')):
             with self.subTest(added=names[0]):
                 self.assertEqual([l['name'] for l in edited(villa(2), another(1, name=names[0]))['levels']], ['القبو', 'الدور الأرضي', *names])

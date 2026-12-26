@@ -180,6 +180,34 @@ class OneDoorInTwoWidths(unittest.TestCase):
             bath['windows'].append(dict(id='slit', edge='N', offset=d['offset'] + .4 + .15, width=.3, height=.5, sill=1.6))
         self.assertEqual(drawn(crowded), [.8])
 
+    def test_the_leaf_opens_as_in_one_wall_whichever_room_states_it(self):
+        """The rooms' walls 5 cm apart: one leaf, that opens as it does where they share their wall."""
+        import acs_plan_drafting as DR
+
+        def leaf(change, gap):
+            model = house()
+            bath, bed = (rooms(model, 'upper')[r] for r in ('bath_u', 'bed2'))
+            bath['rect'] = [8, 4 + gap, 4, 5 - gap]
+            change(bath['doors'][0], next(d for d in bed['doors'] if d['edge'] == 'S'))
+            drawn = [d for d in DR.level_drafting(model, 1, [], [])['doors'] if d['rooms'] == ['bath_u', 'bed2']]
+            self.assertEqual(len(drawn), 1 + bool(gap), 'the door, and its cut in the wall behind')
+            self.assertEqual(len([d for d in drawn if d.get('same_door')]), int(bool(gap)))
+            one = next(d for d in drawn if not d.get('same_door'))
+            return [one['kind'], one['glass'], one['swing_room'], one.get('exit_label'),
+                    [(l['hinge'][0], l['closed'][0], l['open'][1] > l['hinge'][1]) for l in one['leaves']]]
+        for name, change in (('as written', lambda bath, bed: None),
+                             ('into the bathroom', lambda bath, bed: bath.update(swing_into='in')),
+                             ('into the bedroom, said there', lambda bath, bed: bed.update(swing_into='in')),
+                             ('out of the bedroom', lambda bath, bed: bed.update(swing_into='out')),
+                             ('a sliding door', lambda bath, bed: bed.update(kind='sliding')),
+                             ('a glass door', lambda bath, bed: bed.update(material='glass')),
+                             ('named an exit, between two rooms', lambda bath, bed: bed.update(name='مخرج طوارئ'))):
+            with self.subTest(name):
+                self.assertEqual(leaf(change, .05), leaf(change, 0))
+        opens = lambda change: leaf(change, .05)[4][0][2]
+        self.assertFalse(opens(lambda bath, bed: None), 'into the smaller of two private rooms, to the north')
+        self.assertTrue(opens(lambda bath, bed: bath.update(swing_into='in')))
+
     def test_the_parts_of_a_wide_opening_stay_its_parts(self):
         model = house()
         wide = copy.deepcopy(model)

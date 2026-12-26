@@ -83,6 +83,10 @@ ROLLER_KIND = re.compile(CAR_DOOR + r"|sectional|dock|high_speed|شتر|رول")
 ROLLER_NAME = re.compile(r"roller|rolling|shutter|sectional|overhead|(?<!\w)(?:ال)?(?:رول|شتر)")
 SLIDING_WORDS = re.compile(r"slid|pocket|(?<!\w)(?:ال)?(?:منزلق|سحاب|جرار)")
 STATED_INWARD = ("in", "inside", "inward")
+# On both records of a door whose two rooms have their walls a few centimetres apart, in the
+# drawing copy alone (acs_residential_access.one_doorway): the other record. One of the two keeps
+# the leaf, and the one that says ``leaf`` False is the cut in the wall behind it.
+SAME_DOOR = "acs_same_door"
 SWEEP_TOL_M = 0.02            # two door sweeps that meet by less only touch
 
 
@@ -134,12 +138,28 @@ def rooms_beside(rooms: list, axis: str, fixed: float, a: float, b: float) -> di
     return sides
 
 
+def _sides(rooms: list, axis: str, fixed: float, a: float, b: float, doors: list) -> dict:
+    """rooms_beside, with the room behind a wall a few centimetres off (``SAME_DOOR``)."""
+    sides = rooms_beside(rooms, axis, fixed, a, b)
+    for door in doors:
+        if isinstance(door, dict) and door.get(SAME_DOOR) and -INTO[door["edge"]] not in sides:
+            behind = next((r for r in rooms if isinstance(r, dict) and r.get("id") == door[SAME_DOOR]["room_id"]), None)
+            if behind is not None:
+                sides[-INTO[door["edge"]]] = behind
+    return sides
+
+
+def cut_behind(door) -> bool:
+    """The record of a door that is only its cut in the wall behind the one its leaf stands in."""
+    return isinstance(door, dict) and bool(door.get(SAME_DOOR)) and door.get("leaf") is False
+
+
 def exit_outward(rooms: list, axis: str, fixed: float, a: float, b: float, door, level_index=None) -> int | None:
     """The side (+1 or -1 across the wall) an emergency exit to the outside opens to,
     outward; None for any other door. An outside door has an indoor room on one side only."""
     if not is_emergency_exit(door):
         return None
-    indoor = [side for side, room in rooms_beside(rooms, axis, fixed, a, b).items() if not _yard(level_index, room)]
+    indoor = [side for side, room in _sides(rooms, axis, fixed, a, b, [door]).items() if not _yard(level_index, room)]
     return -indoor[0] if len(indoor) == 1 else None
 
 
@@ -272,6 +292,45 @@ def twin_side(door: dict, room: dict, other: dict) -> None:
         door["swing_into"] = (other if said.strip().lower() in STATED_INWARD else room).get("id")
 
 
+# What a door's record says of its own place or of the room behind it, never of its leaf.
+_PLACE = ("id", "edge", "offset", "width", "w", "to", "pair", "acs_door_pair")
+
+
+def one_leaf(ends: list, walled: list, industrial: bool = False, level_index=None) -> list:
+    """[(room, index, record)] of a door whose two rooms have their walls a few centimetres apart:
+    its leaf stands in one of the two, the wall of the room it opens into, and the other record is
+    its cut in the wall behind (``cut_behind``). ``ends``: its two (room, index, record), the first
+    room by id first, and what the two say of the leaf is read in that order; ``walled``: whether
+    each room has a wall on that side."""
+    (one, _, _), (two, _, _) = ends
+    if not all(isinstance(r.get("id"), str) for r in (one, two)) or one["id"] == two["id"]:
+        return ends
+    said = {}
+    for (room, _, door), (other, _, _) in (ends, ends[::-1]):
+        door = dict(door)
+        twin_side(door, other, room)                 # «in» and «out» name their room
+        said = {**{k: v for k, v in door.items() if k not in _PLACE and v is not None}, **said}
+    heights = [door["height"] for _, _, door in ends if _num(door.get("height"))]
+    if heights:
+        said["height"] = max(heights)
+    whole = []
+    for (room, k, door), (other, n, twin) in (ends, ends[::-1]):
+        across = {"room_id": other["id"], "opening_index": n, "edge": twin["edge"]}
+        if "id" in twin:
+            across["opening_id"] = twin["id"]
+        both = {k: said[k] for k in ("height", "swing_into") if k in said}
+        whole.append((room, k, {**said, **door, **both, SAME_DOOR: across}))
+    if walled[0] != walled[1]:                       # an open side has no wall for it to stand in
+        leaf = walled.index(True)
+    else:
+        swings = door_swings([dict(one, doors=[whole[0][2]]), dict(two, doors=[])], industrial, level_index=level_index)
+        leaf = int(any(swing["into"] == two["id"] for swing in swings))
+    room, k, door = whole[1 - leaf]
+    own = {f: v for f, v in door.items() if f in ends[1 - leaf][2] or f in ("height", SAME_DOOR)}
+    whole[1 - leaf] = (room, k, dict(own, leaf=False))
+    return whole
+
+
 def door_swings(rooms: list, industrial: bool = False, wall_t: float = 0.15, level_index=None) -> list:
     """Every door of one storey (``level_index``: below ground its parking hall is a room) and how
     it opens, decided once: a list of
@@ -313,7 +372,7 @@ def door_swings(rooms: list, industrial: bool = False, wall_t: float = 0.15, lev
     for group in groups:
         axis, fixed, width, records = group["axis"], group["fixed"], group["width"], group["records"]
         a, b = _q(group["centre"] - width / 2), _q(group["centre"] + width / 2)
-        sides = rooms_beside(rooms, axis, fixed, a, b) or {INTO[records[0][2]["edge"]]: records[0][0]}
+        sides = _sides(rooms, axis, fixed, a, b, [row[2] for row in records]) or {INTO[records[0][2]["edge"]]: records[0][0]}
         ranked = sorted(sides.items(), key=lambda kv: (-_rank(kv[1], industrial, level_index), kv[1]["rect"][2] * kv[1]["rect"][3],
                                                        str(kv[1].get("id"))))
         doors = [door for _, _, door in records]

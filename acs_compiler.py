@@ -1447,6 +1447,10 @@ def build_room(bld, room, fkey, base_y, defaults):
             before = len(bld.parts)
             bld.add_door_box(*leaf, mat, leaf_name, fkey, name, e, dr, i)
             part_index = before if len(bld.parts) > before else None
+            across = dr.get(SG.SAME_DOOR)      # one leaf for two walls a few centimetres apart (one_doorway)
+            if part_index is not None and across:
+                bld._opening_sources[part_index].append(
+                    dict(across, node_name="DOOR|%s|%s|%d" % (fkey, across['room_id'], across['opening_index'])))
         elif claim[0]:
             part_index = bld.add_box(*leaf, mat, leaf_name)
             bld._opening_sources[part_index] = claim[2]

@@ -545,6 +545,8 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                                  "host": None if host is None else walls[host]["id"],
                                  "thickness": t if host is not None else 0.0, "tag": extra["id"],
                                  "glass": bool(extra.get("glass")), "rooms": o.get("rooms") or [extra["room"]]})
+                if extra.get("same_door"):
+                    openings[-1]["same_door"] = True
                 if group != "window":
                     openings[-1].update(style=o["kind"] if group == "door" else "roller", leaves=o.get("leaves") or [])
         split = set()
@@ -683,7 +685,8 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
         "walls": sum(len(lv["walls"]) for lv in out["levels"]) + len(plot["walls"]),
         "doors": sum(1 for lv in out["levels"] for o in lv["openings"] if o["kind"] in ("door", "dock")),
         "windows": sum(1 for lv in out["levels"] for o in lv["openings"] if o["kind"] == "window"),
-        "passages": sum(1 for lv in out["levels"] for o in lv["openings"] if o["kind"] == "passage"),
+        "passages": sum(1 for lv in out["levels"] for o in lv["openings"]
+                        if o["kind"] == "passage" and not o.get("same_door")),
         "openings": sum(1 for lv in out["levels"] for o in lv["openings"] if o["host"]),
         "slabs": sum(len(lv["slabs"]) for lv in out["levels"]),
         "stairs": sum(len(lv["stairs"]) for lv in out["levels"])
@@ -1046,16 +1049,20 @@ class Writer:
                     x, y, rot = start(o["axis"], o["fixed"], o["a"])
                     width = o["b"] - o["a"]
                 if o["kind"] == "passage":
-                    # An open passage: the void in its wall and nothing filling it.
+                    # An open passage: the void in its wall and nothing filling it. The wall behind a
+                    # door's own, a few centimetres off, is cut the same way.
                     if o["host"]:
                         void = f.add("IFCOPENINGELEMENT", "'%s',%s,%s,%s,$,%s,%s,%s,.OPENING." % (
-                            guid(o["id"]), owner, s(o["id"]), s("open passage, no door leaf"),
+                            guid(o["id"]), owner, s(o["id"]), s(
+                                "opening of a door whose leaf stands in the wall beside it" if o.get("same_door")
+                                else "open passage, no door leaf"),
                             f.placement(parent, x, y, o["base"], rot),
                             body(box(width, o["thickness"] + OPENING_EXTRA_M, o["height"])), s(o["tag"])))
                         f.add("IFCRELVOIDSELEMENT", "'%s',%s,$,$,%s,%s" % (
                             guid(o["id"] + ":voids"), owner, wall_refs[o["host"]], void))
                         counts["IFCOPENINGELEMENT"] += 1
-                        pset(o["id"], "ACS_ElementSource", [void], [("Basis", label("OPEN_PASSAGE_WITHOUT_LEAF"))])
+                        pset(o["id"], "ACS_ElementSource", [void], [("Basis", label(
+                            "DOOR_OPENING_IN_THE_WALL_BEHIND" if o.get("same_door") else "OPEN_PASSAGE_WITHOUT_LEAF"))])
                     continue
                 if o["host"]:
                     void = f.add("IFCOPENINGELEMENT", "'%s',%s,%s,$,$,%s,%s,$,.OPENING." % (

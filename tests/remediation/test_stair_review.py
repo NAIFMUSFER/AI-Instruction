@@ -350,6 +350,33 @@ class TheFreeDoorStep(unittest.TestCase):
         print("PASS: the action reaches the server; a new generation moves the door before any paid call")
 
 
+class ShutStair(unittest.TestCase):
+    """26 December 2026: a storey whose second stair had no door was approved without a word."""
+
+    def told(self, template, *shut):
+        plan = json.loads((ROOT / "tests/remediation/fixtures/brief_check/cold_store.json").read_text(encoding="utf-8"))["model"]
+        for room in plan["floors"][template]["rooms"]:
+            if room["id"] in shut:
+                room["doors"] = []
+        storeys = [l for l in plan["levels"] if l.get("kind") != "roof"]
+        ws = PlanWorkspace(existing_geometry_verifier)
+        said = ws.review(ws.propose(plan, brief="مستودع مبرد", expected_head=None, note="x", requirements=[
+            {"id": "storeys", "metric": "level_count", "source": "inferred", "confirmed": True, "expected": len(storeys)}]).id)
+        return said["can_approve"], [n for n in said["advisories"] if n["code"] == "STAIR_SHUT"]
+
+    def test_a_second_stair_without_a_door_is_told_and_never_blocks(self):
+        self.assertEqual(self.told("level_1"), (True, []))
+        can, notes = self.told("level_1", "stair_a")
+        self.assertTrue(can)
+        self.assertEqual([n["room_ref"] for n in notes], [["level_1", "stair_a"]])
+        for words in ("«الدرج (أ)»", "الدور الأول", "أضف بابًا"):
+            self.assertIn(words, notes[0]["message"])
+
+    def test_what_the_access_check_blocks_is_not_told_twice(self):
+        for template, shut in (("level_1", ("stair_a", "stair_b")), ("level_0", ("stair_a",))):
+            self.assertEqual(self.told(template, *shut), (False, []), (template, shut))
+
+
 class OneMinimum(unittest.TestCase):
     def test_the_floor_landing_is_acs_own_code_minimum_everywhere(self):
         self.assertEqual(L.FLOOR_LANDING_MIN_M, acs_stairs.CODE_MIN_ENTRY_M)
@@ -362,7 +389,7 @@ class OneMinimum(unittest.TestCase):
         source = (ROOT / "public/app/core/residential-program.mjs").read_text(encoding="utf-8")
         names = dict(re.findall(r"^\s*([A-Z_]+): '([^']+)'", source, re.M))
         for code in ("STAIR_ROOM_SHORT", "STAIR_DOOR_ON_FLIGHT", "STAIR_FIT", "STAIR_FLIGHT_FITTED",
-                     "STAIR_FLIGHT_DISCONTINUOUS", "STAIR_MAIN_WIDTH"):
+                     "STAIR_FLIGHT_DISCONTINUOUS", "STAIR_MAIN_WIDTH", "STAIR_SHUT"):
             self.assertTrue(re.search(r"[؀-ۿ]", names.get(code, "")), code)
 
 

@@ -27,6 +27,7 @@ import acs_designer_draw as DD  # noqa: E402
 import acs_report_facts as RF  # noqa: E402
 import facts_buildings as FB  # noqa: E402
 import output_readers as R  # noqa: E402
+from acs_core_align import core_kind  # noqa: E402
 from acs_plan_cad_export import export_approved_cad  # noqa: E402
 from acs_plan_handoff import compile_approved_baseline  # noqa: E402
 from acs_plan_ifc_export import export_approved_ifc  # noqa: E402
@@ -209,6 +210,40 @@ class SameFactsEverywhere(unittest.TestCase):
                         got = facts[source][(fact, 1)]
                         self.assertEqual(len(got), len(sound[source]), source)
                         self.assertEqual(sorted(round(d[3], 2) for d in got), sorted(round(d[3], 2) for d in sound[source]), source)
+                    self.assertEqual([row for row in disagreements(facts) if "plan" not in (row[2], row[4])], [])
+                    self.assertEqual(model, saved, "the plan the customer saved is not changed")
+            finally:
+                del FB.KINDS["one door"]
+
+    def test_a_door_whose_two_rooms_stand_a_few_centimetres_apart_is_one_door_in_every_file(self):
+        """26 December 2026: two walls up to 10 cm apart are one wall in the review, and the door through
+        them stood in the files as two, one behind the other, while its note said it is drawn once."""
+        def bath(by):
+            model = FB.home()
+            room = next(r for r in model["floors"]["first"]["rooms"] if r["id"] == "bath1")
+            room["rect"][2] = round(room["rect"][2] - by, 4)
+            room["doors"][0]["width"] = .8
+            return model
+
+        def stair():
+            model = FB.office()
+            for template in list(model["floors"])[1:]:
+                for room in model["floors"][template]["rooms"]:
+                    if core_kind(room) == "stairs":
+                        x, z, w, d = room["rect"]
+                        room["rect"] = [x, round(z + .05, 3), w, round(d - .05, 3)]
+            return model
+        sources = {"svg": "ways", "dxf": "ways", "ifc": "doors", "gltf": "doors", "obj": "doors", "kit_dxf": "doors"}
+        for name, kind, storey, build in [("%s cm" % (by * 100), "home", 2, lambda by=by: bath(by)) for by in (.001, .005, .01, .05)] + [
+                ("a stair 5 cm in", "office", 1, stair)]:
+            model = build()
+            saved = copy.deepcopy(model)
+            FB.KINDS["one door"] = lambda: model
+            try:
+                with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                    facts = make("one door", Path(folder))
+                    for source, fact in sources.items():
+                        self.assertEqual(len(facts[source][(fact, storey)]), len(self.facts[kind][source][(fact, storey)]), source)
                     self.assertEqual([row for row in disagreements(facts) if "plan" not in (row[2], row[4])], [])
                     self.assertEqual(model, saved, "the plan the customer saved is not changed")
             finally:

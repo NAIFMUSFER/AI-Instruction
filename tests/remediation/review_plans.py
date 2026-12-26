@@ -81,6 +81,18 @@ def flats():
     return building([(0, 'ground', storey('g', True)), (1, 'upper', storey('u', False))], kind='apartments')
 
 
+def with_store(rid, name, use):
+    """house() with a room of 4 x 2 m behind the bathroom of both storeys: its hidden id, its name, its use."""
+    model = house()
+    for template, bath in (('ground', 'bath'), ('upper', 'bath_u')):
+        bath = rooms(model, template)[bath]
+        bath['rect'] = [8, 4, 4, 3]
+        bath['windows'][0]['offset'] = 1.5
+        bath['doors'].append(door('S', 2))
+        model['floors'][template]['rooms'].append(room(rid + '_' + template, use, [8, 7, 4, 2], door('N', 2), name=name))
+    return model
+
+
 def with_basement(model, *own):
     """``model`` with a storey under the street's, holding ``own`` rooms (a store of 4 x 4 m when none)."""
     own = list(own) or [room('store', 'storage', [0, 0, 4, 4], door('E', 2), name='مخزن القبو')]

@@ -677,15 +677,23 @@ def stall_count(surface) -> dict:
             "short": [tuple(sorted(rect[2:]))] if room < drawn else []}
 
 
+def _side_by_side(a, b):
+    """Whether two rectangles meet along a side, not at a corner only."""
+    apart = [max(a[i], b[i]) - min(a[i] + a[i + 2], b[i] + b[i + 2]) for i in (0, 1)]
+    return max(apart) <= STALL_TOL_M and min(apart) < -STALL_TOL_M
+
+
 def car_stalls(model, indoors=None) -> dict:
     """{drawn, usable, short, undivided_m2, holds, places} of a building's car stalls, on its land and
     in its rooms (``indoors`` True or False: only those inside it, or only the others). A car park
     not divided into stalls adds none to ``drawn``: its area is ``undivided_m2`` (stall_count).
+    A part of an open car park with no stall drawn or stated in it is counted with the larger part it
+    lies against, no wall between them: beside a car park not divided it is no row of its own.
     ``places``: [(storey, "" on the land; the surface's name; its stalls; its undivided area)]."""
     import acs_geometry_contract as GC
     from acs_storey_names import storey_name
     model = model if isinstance(model, dict) else {}
-    found = [(False, "", surface) for surface in parking(model.get("site"))]
+    found = [(False, "", surface, None) for surface in parking(model.get("site"))]
     floors = model["floors"] if isinstance(model.get("floors"), dict) else {}
     levels = [l for l in model["levels"] if isinstance(l, dict)] if isinstance(model.get("levels"), list) else []
     for level in levels:
@@ -695,12 +703,17 @@ def car_stalls(model, indoors=None) -> dict:
         for room in (floor.get("rooms") if isinstance(floor, dict) else None) or []:
             surface = _car_room(room) if isinstance(room, dict) and _rect(room.get("rect")) else None
             if surface:
-                found.append((not GC.exterior_space(room, level.get("index"), above), storey_name(level, levels), surface))
+                found.append((not GC.exterior_space(room, level.get("index"), above), storey_name(level, levels), surface,
+                              template if room.get("walls") in ("none", []) else None))
+    halls = [(floor, surface["rect"]) for _, _, surface, floor in found if floor and stall_count(surface)["undivided"]]
     out = {"drawn": 0, "usable": 0, "short": [], "undivided_m2": 0.0, "holds": 0, "places": []}
-    for inside, storey, surface in found:
+    for inside, storey, surface, floor in found:
         if indoors is not None and inside is not indoors:
             continue
-        count = stall_count(surface)
+        count, rect = stall_count(surface), surface["rect"]
+        if not (surface["stalls"] or surface["bays"]) and any(
+                on == floor and hall[2] * hall[3] > rect[2] * rect[3] and _side_by_side(hall, rect) for on, hall in halls):
+            count = dict(count, drawn=0, usable=0, short=[], undivided=True, holds=count["usable"] + count["holds"])
         area = surface["rect"][2] * surface["rect"][3] if count["undivided"] else 0.0
         for key in ("drawn", "usable", "short", "holds"):
             out[key] += count[key]

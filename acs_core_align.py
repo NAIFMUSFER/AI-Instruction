@@ -47,8 +47,10 @@ CORE_USE = {'stairs': 'stairs', 'lift': 'elevator'}    # the use every check rea
 SILENT_ROLES = ('', 'room', 'space', 'zone', 'area', 'other', 'unknown', 'none')     # roles that say nothing
 # An id's word for a room about a stair or a lift, not the stair itself («lift_lobby», «stair_hall»).
 ABOUT = ('lobby', 'hall', 'landing', 'corridor', 'passage', 'vestibule', 'store', 'storage', 'closet', 'wc', 'toilet', 'machine')
-BESIDE = ('بسطه', 'تحت', 'اسفل')    # a stair's landing and what stands under it are not the stair
-PASSAGE_WORDS = ('مدخل', 'ردهه', 'ممر', 'موزع', 'بهو', 'دهليز')    # spaces to walk through, as acs_dwelling_zoning reads them
+# A stair's landing, what stands under it, its cupboard and a lift's machines are not the stair or the lift.
+BESIDE = ('بسطه', 'تحت', 'اسفل', 'خزانه', 'خزائن', 'دولاب', 'كهرباء', 'مكائن', 'ماكينه', 'ماكينات', 'محرك', 'محركات')
+PASSAGE_WORDS = ('مدخل', 'ردهه', 'ممر', 'موزع', 'بهو', 'دهليز', 'لوبي')    # spaces to walk through, as acs_dwelling_zoning reads them
+NAMELESS = ('غرفه', 'حجره', 'فراغ', 'حيز', 'مساحه', 'منطقه', 'نواه', 'room', 'space', 'zone', 'area')    # a name of these words alone says nothing
 # What an id ends with to tell one storey's room from another's: «stair_l0» and «stair_l1» are one stair.
 STOREY_SUFFIX = ('_l0', '_l1', '_l2', '_l3', '_l4', '_l5', '_g', '_ground', '_typical', '_roof')
 # Contents sized or laid out from the room's own box or edges: such a room is not moved.
@@ -97,7 +99,9 @@ def _word_kinds(text):
 def named_core(name):
     """What a room's Arabic name says it is: «الدرج»، «مصعد 2», or one word of it, whatever the
     word («بيت الدرج»، «نواة الدرج»); None where that word is a space of its own («بهو الدرج»،
-    «مخزن الدرج») and for «غرفة سلمان»."""
+    «مخزن الدرج»، «Lift lobby») and for «غرفة سلمان»."""
+    if any(w in ABOUT for w in _words(name)):
+        return None
     kinds = _word_kinds(name)[:2]
     if len(kinds) < 2 or kinds[0] or not kinds[1]:
         return kinds[0] if kinds else None
@@ -110,8 +114,9 @@ def named_core(name):
 def core_kind(room):
     """'stairs', 'lift' or 'shaft' for a room that runs through the slabs, else None. Its role says it,
     by the word that names the thing («service_elevator», «fire_stair»; a «lift_lobby» is a lobby); its
-    id and then its name only when it states no role. An id is hidden from the customer, and
-    «production» was once a duct by its letters (audit 2026-12-25)."""
+    name and then its id only when it states no role. An id is hidden from the customer: «production»
+    was once a duct by its letters (audit 2026-12-25), and «مخزن تحت الدرج» a stair by its id
+    «under_stairs», so an id makes no stair or lift of a room whose name calls it something else."""
     if not isinstance(room, dict):
         return None
     role = str(room.get('role') or '').strip().lower()
@@ -126,10 +131,11 @@ def core_kind(room):
         while len(words) > 1 and (words[-1] == 'room' or kinds[-1] == 'shaft'):
             words.pop(), kinds.pop()
         return (kinds[-1] if kinds else None) or ('shaft' if shaft else None)
-    words, kinds = _words(room.get('id')), [k for k in _word_kinds(room.get('id')) if k]
-    if kinds and not any(w in ABOUT for w in words):
-        return next((k for k in kinds if k != 'shaft'), 'shaft')      # «lift_shaft» is the lift's
-    return named_core(room.get('name'))
+    named, kinds = named_core(room.get('name')), [k for k in _word_kinds(room.get('id')) if k]
+    if named or not kinds or any(w in ABOUT for w in _words(room.get('id'))):
+        return named
+    kind = next((k for k in kinds if k != 'shaft'), 'shaft')      # «lift_shaft» is the lift's
+    return kind if kind == 'shaft' or all(w in NAMELESS for w in _words(room.get('name'))) else None
 
 
 def same_place(a, b):
@@ -220,7 +226,8 @@ def core_ids(model):
 def name_cores(model, skip=()):
     """Write the use on a stair or lift known only by its Arabic word or its name («درج», or no use
     and «الدرج»), and say it once in the assumptions. The core check read that room as the stair, and
-    the exits and the ways in, which read the use, said the storey had none (26 Dec 2026)."""
+    the exits and the ways in, which read the use, said the storey had none (26 Dec 2026). Never from
+    the id: the customer cannot see it, and is told that the name or the use says it."""
     floors = model.get('floors') if isinstance(model, dict) and isinstance(model.get('floors'), dict) else {}
     index = {level.get('template'): level.get('index') for level in model.get('levels') or []
              if isinstance(level, dict)} if floors else {}
@@ -228,6 +235,8 @@ def name_cores(model, skip=()):
     for template in floors:
         for room in _rooms(model, template):
             kind = core_kind(room)
+            if str(room.get('role') or '').strip().lower() in SILENT_ROLES:
+                kind = named_core(room.get('name'))
             if kind in CORE_USE and not (stair_room(room) or lift_room(room)) and (template, room.get('id')) not in skip:
                 room['role'] = CORE_USE[kind]
                 at = index.get(template)

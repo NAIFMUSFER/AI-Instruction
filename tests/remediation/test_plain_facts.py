@@ -246,6 +246,25 @@ class CarStalls(unittest.TestCase):
         # cars_e is 10 x 12 m with no stall drawn or stated: no count is made up for it.
         self.assertEqual(dict(RF.summary_rows(FB.flats()))["المواقف داخل المبنى"], "4، ومساحة وقوف 120 م² غير مقسمة إلى مواقف")
 
+    def test_the_strip_beside_the_stair_is_no_stall_of_its_own(self):
+        """The two parts of the car park under a building of flats are one floor: «والمرسوم منها 1» was told of a
+        strip of 9.8 x 4.6 m where nobody drew a stall (26 Dec 2026)."""
+        def told(part, **more):
+            model = FB.flats()
+            model["site"]["features"] = []
+            keep = [r for r in model["floors"]["ground"]["rooms"] if r["role"] != "parking"]
+            parts = [dict(id="p1", rect=[2.1, 6.7, 14.8, 16.2]), dict(id="p2", rect=part, **more)]
+            model["floors"]["ground"]["rooms"] = keep + [dict({"role": "parking", "name": "مواقف تحت المبنى", "walls": "none",
+                                                               "doors": [], "windows": []}, **p) for p in parts]
+            found = SITE.car_stalls(model)
+            return found["drawn"], found["holds"], round(found["undivided_m2"], 2), P.drawn_stalls_words(model)
+        strip, hall = [2.1, 2.1, 9.8, 4.6], 14.8 * 16.2
+        area = "مساحة وقوف %s م² غير مقسمة إلى مواقف"
+        self.assertEqual(told(strip), (0, 13, round(hall + 9.8 * 4.6, 2), area % "284.84"))
+        for case in (([2.1, 1.1, 9.8, 4.6], {}), (strip, {"walls": ["N", "S", "E", "W"]}), (strip, {"bays": 1}),
+                     (strip, {"stalls": [[2.2, 2.1, 2.5, 5.5]]})):      # apart, behind walls, stated, drawn
+            self.assertEqual(told(case[0], **case[1])[::2], (1, 239.76), case)
+
     def test_stalls_drawn_too_short_are_not_said_to_be_missing(self):
         self.assertEqual(P.drawn_stalls_words(FB.warehouse()), "8 مواقف، يصلح منها 7 مواقف (مقاس الموقف 2.5 × 5.5 م)")
         self.assertEqual(P.drawn_stalls_words(FB.mezzanine()), "لا شيء")

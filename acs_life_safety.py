@@ -54,7 +54,7 @@ import re
 
 from acs_geometry_contract import OUTSIDE_FACE_ROLES, core_room, lift_room, stair_room
 from acs_api_errors import people
-from acs_storey_names import floor_name, floors_text, said_name
+from acs_storey_names import floor_name, floors_text, said_name, street_index
 
 NOT_OCCUPIED = ("shaft", "roof_deck", "void", "duct")          # beside the stairs and the lifts
 CROWD_ROLES = ("showroom", "shop", "retail", "hall", "assembly", "majlis_hall", "waiting", "prayer",
@@ -749,6 +749,35 @@ def stair_advisories(building, skip=()):
     return out[:16]
 
 
+def shut_stairs(building):
+    """The stair rooms that nobody on their storey can walk into while another stair serves it
+    (26 December 2026): the storey counts them as its second way out, and the review said nothing.
+    Told, never blocking. A storey no stair opens onto, and a stair shut at the street, are
+    findings of the access check already (acs_residential_access.issues)."""
+    try:
+        from acs_residential_access import shared
+        building = _as_drawn(building)
+        storeys = [l for l in building["levels"] if l.get("kind") != "roof"]
+        street, out, seen = street_index(storeys), [], set()
+        for level in storeys:
+            template = level.get("template")
+            rooms = _storey_rooms(building, level)
+            stairs = [r for r in rooms if stair_room(r)]
+            if level.get("index") == street or template in seen or len(stairs) < 2:
+                continue
+            seen.add(template)
+            shut = [s for s in stairs if not any(shared(s, r, True) for r in rooms if r is not s)]
+            if len(shut) == len(stairs):
+                continue
+            out += [{"code": "STAIR_SHUT", "severity": "advisory", "room_ref": [template, s.get("id")],
+                     "message": "تنبيه درج: %s لا باب له على هذا الدور، فلا يصل إليه أحد من فراغاته ولا يصلح "
+                                "مخرجًا ثانيًا له. أضف بابًا بينه وبين الممر أو الفراغ المجاور."
+                                % _room_words(s, level, building)} for s in shut]
+        return out[:16]
+    except Exception:
+        return []
+
+
 # ── the stair the sheets draw, against the code (FE-1, 2026-12-08) ──────────
 # A stair room holds the U stair ACS draws in it (acs_plan_drafting._room_stair):
 # the room's stated flight, risers and tread, or the drafting standards, fitted
@@ -1160,7 +1189,7 @@ def stair_review(building, transcription=False):
         from acs_plan_drafting import drawn_room_stairs
         drawn = drawn_room_stairs(building)
     except Exception:
-        return [], stair_advisories(building)
+        return [], stair_advisories(building) + shut_stairs(building)
     from acs_core_align import core_ids
     cores = core_ids(building)
     kind = "dwelling" if STD.residential_type((building.get("meta") or {}).get("type", "residential")) else "general"
@@ -1248,7 +1277,7 @@ def stair_review(building, transcription=False):
     # The room notes of a core already found short are that finding's words.
     skip = [[lv.get("template"), r.get("id")] for lv, r, _, _ in drawn
             if isinstance(r, dict) and (cores.get((lv.get("template"), r.get("id"))) or (lv.get("template"), r.get("id"))) in sized]
-    notes = unjoined + stair_advisories(building, skip=skip)
+    notes = unjoined + stair_advisories(building, skip=skip) + shut_stairs(building)
     later = _later_rule()
     if told_only:
         # The explicit stairs are measured since 2026-12-23. A stair ACS wrote itself is
