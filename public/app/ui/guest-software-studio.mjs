@@ -72,6 +72,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     </section>
     <section id="guestSoftwareResult" hidden>
       <div class="gs-heading"><div><h1 id="guestSoftwareTitle">العمارة السكنية</h1><p id="guestSoftwareFacts"></p></div><button id="guestRevise" type="button">تعديل التصميم</button></div>
+      <p id="guestChangeNote" role="status" hidden></p>
       <p id="guestSoftwareViewError" role="alert" hidden></p>
       <div id="guestSoftwareViewport"><canvas id="guestSoftwareCanvas" role="img" aria-label="مجسّم المبنى بحسب وصف المشروع"></canvas></div>
       <div class="gs-tools">
@@ -223,7 +224,8 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
         return;
       }
       const note=changeNote(text,model,raw);
-      if(draw(raw,true,field)&&note){const said=$('guestSoftwareError');said.textContent=note;said.hidden=false;}
+      // Said beside the drawing: the box the change was written in closes with it.
+      if(draw(raw,true,field)&&note){const said=$('guestChangeNote');said.textContent=note;said.hidden=false;}
       return;
     } catch(error){
       card.hide();
@@ -240,7 +242,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     let result;
     try {
       const next=generated(raw,model);
-      present(next); field.hidden=true;
+      present(next); field.hidden=true;$('guestChangeNote').hidden=true;
       journey('plan_drawn',{surface:'visitor',kind:'quick'});journey('preview_shown',{surface:'visitor'});
       if(editing) revision.close();
       saveQueue=saveQueue.then(()=>save(next));

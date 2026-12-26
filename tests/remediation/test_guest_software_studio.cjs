@@ -127,16 +127,36 @@ async function run(){
     await page.locator(loaded).waitFor();
     assert.equal(page.url(),initialUrl);
     assert.deepEqual(await page.evaluate(()=>window.ACS.exportModel()),model);
-    // The simple view reads the same words the same way (core/written-change.mjs): a change written in the
-    // description box is made, and what moved with it is said beside the box.
-    report.phase='change_in_the_description_box';
-    await page.locator('#descText').fill('السلام عليكم، ابي المدخل من الشرق والباقي كما هو');
-    await page.locator('#guestSoftwareSubmit').click();
+    // The simple view reads the same words the same way (core/written-change.mjs), and says what moved with the
+    // change where he can see it: its box closes once the change is made.
+    report.phase='change_with_a_greeting';
+    const ask=async text=>{await page.locator('#guestRevise').click();await page.locator('#guestRevisionText').fill(text);await page.locator('#guestApplyRevision').click();};
+    await ask('السلام عليكم، ابي المدخل من الشرق والباقي كما هو');
     await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.street_edge==='E');
-    assert.match(await page.locator('#guestSoftwareError').innerText(),/^بقيت مقاسات المبنى وأدواره وشققه كما هي، وتغيّر توزيع الغرف مع جهة المدخل\.$/);
+    const note=page.locator('#guestChangeNote');
+    await note.waitFor({state:'visible'});
+    assert.equal(await note.innerText(),'بقيت مقاسات المبنى وأدواره وشققه كما هي، وتغيّر توزيع الغرف مع جهة المدخل.');
     assert.ok((await page.evaluate(()=>window.ACS.exportModel())).meta.acs_apartment.courtyard,'the courtyard he asked for before stays');
-    await page.locator('#descText').fill('كيف الحال');await page.locator('#guestSoftwareSubmit').click();
-    await page.waitForFunction(()=>/تعديل الفناء أو تحديد جهة المدخل/.test(document.getElementById('guestSoftwareError').textContent));
+    await page.screenshot({path:path.join(out,'change-note.png')});
+    await ask('كيف الحال');
+    await page.locator('#guestRevisionError').waitFor({state:'visible'});
+    assert.match(await page.locator('#guestRevisionError').innerText(),/تعديل الفناء أو تحديد جهة المدخل/);
+    await page.locator('#guestCancelRevision').click();
+    // Deleted from another window, the design is still on this one: what he does next is saved, not refused for good.
+    report.phase='deleted_in_another_window';
+    await page.waitForFunction(()=>document.getElementById('guestSaveStatus').textContent==='محفوظ على هذا الجهاز');
+    const scope='acs_guest_draft_'+new URL(initialUrl).searchParams.get('project');
+    const other=await context.newPage();
+    await other.goto(origin+'/privacy.html');
+    assert.equal(await other.evaluate(name=>new Promise(done=>{const r=indexedDB.deleteDatabase(name);r.onsuccess=()=>done('deleted');r.onerror=()=>done('error');}),scope),'deleted');
+    await other.close();
+    await ask('المدخل من الغرب');
+    await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.street_edge==='W');
+    await page.waitForFunction(()=>!/جارٍ/.test(document.getElementById('guestSaveStatus').textContent));
+    assert.equal(await page.locator('#guestSaveStatus').textContent(),'محفوظ على هذا الجهاز');
+    assert.equal(await note.isVisible(),false,'what was said of the change before is gone');
+    await page.reload();await page.locator(loaded).waitFor();
+    assert.equal(await page.evaluate(()=>window.ACS.exportModel().meta.acs_apartment.street_edge),'W');
     assert.deepEqual(denied,[]);assert.deepEqual(errors,[]);
     fs.writeFileSync(path.join(out,'models.json'),JSON.stringify({sourceSHA,brief,change,before:beforeModel,after:model}));
     report.result='PASS';

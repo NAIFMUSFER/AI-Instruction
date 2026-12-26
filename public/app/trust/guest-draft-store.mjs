@@ -40,8 +40,10 @@ export async function guestDraftSaved(scope) {
 
 export async function openGuestDraft(scope) {
   if (!isGuestScope(scope)) throw new Error('INVALID_GUEST_SCOPE');
-  const db = await openStore(scope);
-  db.onversionchange = () => db.close();
+  let db = null;
+  // Another window that deletes this project closes this connection: the next save opens it again.
+  const connect = async () => { const opened = db = await openStore(scope); opened.onversionchange = () => { opened.close(); if (db === opened) db = null; }; };
+  await connect();
   const recovered = records.chooseRecovery(await request(db.transaction('records').objectStore('records').getAll()));
   if (!recovered.chosen && recovered.code !== 'NO_RECORDS') {
     db.close();
@@ -52,6 +54,7 @@ export async function openGuestDraft(scope) {
   let project = initial?.project || {contract:'acs-local-project-payload/1', project_id:'default', current_revision:null, notes:[], generation_in_flight:false};
   let previous = recovered.chosen_id;
   async function save(model) {
+    if (!db) await connect();
     const tx = db.transaction(['records','meta'],'readwrite');
     const done = new Promise((resolve,reject) => {
       tx.oncomplete = resolve;
@@ -62,6 +65,8 @@ export async function openGuestDraft(scope) {
     try {
       const rows = await request(store.getAll());
       const current = records.chooseRecovery(rows);
+      // Deleted in another window: what is on this screen is all there is of it, and saving replaces nothing.
+      if (current.code === 'NO_RECORDS') previous = null;
       if (current.chosen_id !== previous) throw new Error('DRAFT_CHANGED');
       const nextProject = {...project, model, request_text:model.meta?.acs_apartment?.brief || project.request_text || ''};
       const plan = records.planWrite({pointer:previous, records:current.accepted.map(row=>row.record_id)}, nextProject,
