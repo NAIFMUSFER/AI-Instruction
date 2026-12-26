@@ -1635,17 +1635,20 @@ def outside_vehicle_doors(rooms):
 def personnel_exits_of(rooms):
     """[(room, door)]: the doors of one storey's rooms a person leaves the building by
     (acs_residential_access.exit_doors, the one rule for every building). ``rooms`` is the whole
-    storey, its yards too: with a yard walled all round left out of the list, the door onto it
-    was read as a door onto the street, and the warehouse was approved (26 Dec 2026)."""
-    return exit_doors([r for r in rooms if _rect(r) is not None], industrial=True)
+    storey, its yards too: a yard or a car park entered from outside is the open ground itself,
+    and one with a wall all round and no gate stands before the door. Left out of the list, it
+    was read as the street, and the warehouse was approved (26 Dec 2026)."""
+    import acs_residential_access as RA
+    rooms = [r for r in rooms if _rect(r) is not None]
+    outside = RA._walked_into(rooms)
+    return exit_doors([r for r in rooms if not _open_air_room(r) or not RA._entered(r, rooms, outside)], industrial=True)
 
 
 def _floor_and_exits(rooms):
     """(floor, exits) of one storey: the rooms a person walks through to leave it, its yards left
-    out, and the doors they leave by (personnel_exits_of)."""
-    exits = [(room, door) for room, door in personnel_exits_of(rooms) if _role(room) not in _NOT_A_ROOM]
-    return [r for r in rooms if _rect(r) and _role(r) not in _NOT_A_ROOM
-            and (not _open_air_room(r) or any(r is room for room, _ in exits))], exits
+    out, and the doors of those rooms that they leave by (personnel_exits_of)."""
+    floor = [r for r in rooms if _rect(r) and not _open_air_room(r) and _role(r) not in _NOT_A_ROOM]
+    return floor, [(room, door) for room, door in personnel_exits_of(rooms) if any(room is r for r in floor)]
 
 
 def _shut_yards_told(rooms, exits):

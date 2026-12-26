@@ -758,6 +758,73 @@ class Warehouses(unittest.TestCase):
                     self.assertEqual(note["severity"], severity)
                     self.assertEqual("فلا يمنع الاعتماد" in note["message"], severity == "advisory")
 
+    def store_beside_a_yard(self, *gate, kind="warehouse", role="courtyard", docks=True, size=(18, 14), street=(), **yard):
+        """A hall whose doors for people open onto the yard north of it, and those of ``street`` onto the street."""
+        hall = RP.room("hall", {"office": "office", "factory": "production"}.get(kind, "storage"), [6, 12, *size],
+                       RP.door("N", 3), RP.door("N", 14), *street, name="الصالة", windows=[RP.window("W", 4)])
+        if docks and kind != "office":
+            hall["docks"] = [{"id": "d", "edge": "S", "offset": 3.0, "width": 3.0, "height": 3.0, "count": 1}]
+        own = RP.room("yard", role, [6, 4, 18, 8], *gate, name="الحوش الأمامي", **yard)
+        return RP.building([(0, "ground", [hall, own])], kind=kind, site=(36, 50))
+
+    def test_a_door_onto_a_yard_walled_all_round_is_no_way_out(self):
+        """26 Dec 2026: with loading docks, a store whose every door opened onto a yard with no gate was approved,
+        while an office in that yard was refused. The yard was dropped before the doors were read."""
+        def exits(model):
+            return [f for f in WP.blocking_findings(model) if f["code"] == "WAREHOUSE_NO_PERSONNEL_EXIT"]
+        shut = {"no gate": {}, "a terrace": {"role": "terrace"}, "a truck court": {"role": "truck_court"},
+                "a car park": {"role": "parking"}}
+        for kind in ("warehouse", "factory", "cold_store"):
+            for docks in (True, False):
+                for case, more in shut.items():
+                    with self.subTest(kind=kind, docks=docks, case=case):
+                        model = self.store_beside_a_yard(kind=kind, docks=docks, **more)
+                        report = RP.review(model)
+                        self.assertFalse(report["can_approve"])
+                        note, = [i for i in report["issues"] if i["code"] in ("WAREHOUSE_NO_PERSONNEL_EXIT", "NO_EXTERIOR_DOOR",
+                                                                              "RESIDENTIAL_ACCESS_DISCONNECTED")]
+                        self.assertEqual((note["code"], note["room_ref"]), ("WAREHOUSE_NO_PERSONNEL_EXIT", ["ground", "yard"]))
+                        for words in ("في الدور الأرضي", "مساحة مغلقة بلا بوابة: «الحوش الأمامي»",
+                                      "افتح بوابة في جدار «الحوش الأمامي» الشمالي الخارجي"):
+                            self.assertIn(words, note["message"])
+                for case, model in (
+                        ("a gate for people", self.store_beside_a_yard(RP.door("N", 9, 1.2), kind=kind, docks=docks)),
+                        ("a gate for trucks", self.store_beside_a_yard(RP.door("N", 9, 4.0), kind=kind, docks=docks)),
+                        ("a car park with a gate", self.store_beside_a_yard(RP.door("N", 9, 4.0), kind=kind, docks=docks, role="parking")),
+                        ("an open side", self.store_beside_a_yard(kind=kind, docks=docks, walls=["E", "W", "S"])),
+                        ("no wall", self.store_beside_a_yard(kind=kind, docks=docks, walls=[])),
+                        ("a door on the street", self.store_beside_a_yard(kind=kind, docks=docks, street=[RP.door("W", 9)]))):
+                    with self.subTest(kind=kind, docks=docks, case=case):
+                        self.assertEqual(exits(model), [])
+                        travel, _ = WP.egress_measure(model["floors"]["ground"]["rooms"])
+                        self.assertIsNotNone(travel, "the walk to that exit is measured")
+        self.assertIn("NO_EXTERIOR_DOOR", RP.codes(RP.review(self.store_beside_a_yard(kind="office"))), "as an office")
+
+    def test_a_closed_yard_with_no_outside_wall_asks_for_a_door_not_a_gate(self):
+        def side(rid, rect, *doors):
+            return RP.room(rid, "storage", rect, *doors, name="مخزن " + rid)
+        rooms = [side("a", [0, 0, 20, 6], RP.door("S", 10), RP.door("W", 5)), side("b", [0, 14, 20, 6], RP.door("N", 10), RP.door("W", 5)),
+                 side("c", [0, 6, 6, 8], RP.door("N", 3), RP.door("E", 4)), side("d", [14, 6, 6, 8], RP.door("N", 3), RP.door("W", 4)),
+                 RP.room("well", "courtyard", [6, 6, 8, 8], name="المنور")]
+        rooms[0]["docks"] = [{"id": "d", "edge": "N", "offset": 3.0, "width": 3.0, "height": 3.0, "count": 1}]
+        for room in rooms[:2]:
+            room["doors"] = [d for d in room["doors"] if d["edge"] != "W"]
+        model = RP.building([(0, "ground", rooms)], kind="warehouse", site=(30, 30))
+        note, = [f for f in WP.blocking_findings(model) if f["code"] == "WAREHOUSE_NO_PERSONNEL_EXIT"]
+        self.assertIn("مساحة مغلقة بلا بوابة: «المنور». أضف بابًا للأفراد على جدار خارجي", note["message"])
+        self.assertNotIn("افتح بوابة", note["message"])
+
+    def test_a_hall_with_one_way_out_and_one_into_a_closed_yard_is_told_why_it_is_short(self):
+        def short(*gate):
+            model = self.store_beside_a_yard(*gate, size=(60, 45), street=[RP.door("W", 9)])
+            model["site"] = {"w": 80, "d": 80}
+            return next((f for f in WP.blocking_findings(model) if f["code"] == "WAREHOUSE_EXITS_SHORT"), None)
+        note = short()
+        self.assertEqual(note["severity"], "error")
+        for words in ("فيلزمه مخرجان على الأقل", "ولا يُعدّ مخرجًا باب يفتح على مساحة مغلقة بلا بوابة: «الحوش الأمامي»؛ افتح بوابة"):
+            self.assertIn(words, note["message"])
+        self.assertIsNone(short(RP.door("N", 9, 1.2)))
+
     def test_quick_generation_places_enough_exits_and_the_review_passes_them(self):
         for staff in (True, False):
             with self.subTest(staff_door=staff):
