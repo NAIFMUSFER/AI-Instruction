@@ -293,7 +293,7 @@ def _least_change(rows, n):
 def _held(rooms):
     """The rooms of ``rooms`` that keep the size the planner gave them: a stair, a lift, a shaft,
     a washroom, a guard's room."""
-    return [r for _, r, _ in rooms if core_kind(r) or WP._is_wc(r) or WP._OUTSIDE_FIRST.search(WP._words(r))]
+    return [r for _, r, _ in rooms if core_kind(r) or WP._is_wc(r) or WP._is_guard(r)]
 
 
 def fit_soft_area(building, requirements, target, rows=(), keep=(), widen=True):

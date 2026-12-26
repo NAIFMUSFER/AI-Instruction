@@ -362,6 +362,58 @@ class TruckDoors(unittest.TestCase):
                 self.assertEqual(len(told), int(drawn[0][1] != edge), told)
                 self.assertTrue(approvable(view), why(view))
 
+    def beside(self, words, room, said=None, area=None):
+        """[(room, side)] of the truck doors, their warnings and his page: a receiving hall on the north street,
+        a store behind it, and ``room`` and the offices along the east side."""
+        rows = [('rec', 'receiving', 'الاستلام والشحن', [10, 36, 38, 14], 'none', {'docks': [{'edge': 'N', 'count': 3}]}),
+                ('sto', 'storage', 'التخزين', [10, 50, 38, 18], 'none', None), room,
+                ('off', 'office', 'مكتب الإدارة', [48, 36, 14, 14], 'full', {'truck_doors': said} if said else None)]
+        plan, view, _ = generated('مستودع على أرض 82 × 80 م، 1 دور، الشارع شمالي، فيه 3 أرصفة تحميل%s.%s' % (
+            words, ' مساحة المبنى %d م².' % area if area else ''), (82, 80), rows, (),
+            [req('dock_count', 3)] + ([req('building_target_area_m2', area)] if area else []))
+        return ([(r['id'], d['edge']) for r in plan['floors']['ground']['rooms'] for d in r.get('doors') or []
+                 if d.get('name') == 'باب شاحنات'],
+                [n for n in plan['meta']['assumptions'] if n.startswith('تنبيه: طلبت «باب')], view)
+
+    def test_a_hall_keeps_its_truck_door_whatever_words_its_name_holds(self):
+        """26 Dec 2026: «تخزين الأبواب» holds «بواب», so the store was taken for a doorman's room: its truck door went
+        to another side and its area was held. So did a workshop, whose role is that of a service room, a loading way,
+        whose role is a corridor's, and a store 4.8 m wide."""
+        for role, name, width in (('storage', 'تخزين الأبواب والنوافذ', 14), ('storage', 'تخزين المغاسل والأدوات الصحية', 14),
+                                  ('storage', 'تخزين معدات الأمن والسلامة', 14), ('maintenance', 'ورشة صيانة الشاحنات', 14),
+                                  ('hall', 'صالة', 14), ('corridor', 'ممر التحميل', 14), ('storage', 'مخزن جانبي', 4.8)):
+            with self.subTest(role=role, name=name):
+                got, told, view = self.beside('، وباب شاحنات من الشرق', ('x', role, name, [48, 50, width, 18], 'full', None))
+                self.assertEqual((got, told), ([('x', 'E')], []))
+                self.assertTrue(approvable(view), why(view))
+
+    def test_no_truck_door_opens_into_a_room_of_people_or_of_plant(self):
+        """Beside the offices it went into the electrical room, with no word; and into the office itself where the
+        planner's reply put it there. «وسّع الواجهة» helps nobody where no hall stands on that side."""
+        for role, name in (('electrical', 'غرفة الكهرباء'), ('prayer', 'مصلى'), ('maintenance', 'غرفة الخدمات'), ('staff', 'دورات المياه')):
+            with self.subTest(role=role):
+                got, told, view = self.beside('، وباب شاحنات من الشرق', ('x', role, name, [48, 50, 14, 18], 'full', None))
+                self.assertEqual((got, told), ([('rec', 'N')], [
+                    'تنبيه: طلبت «باب شاحنات من الشرق»، والمرسوم باب بعرض 3.7 م على الواجهة الشمالية، لأن الواجهة الشرقية لا تقع '
+                    'عليها صالة تدخلها شاحنة. اطلب صالة على الواجهة الشرقية أو عدّل الطلب.']))
+                self.assertTrue(approvable(view), why(view))
+        for words in ('', '، وباب شاحنات'):
+            with self.subTest(planner='office', words=words):
+                got, told, _ = self.beside(words, ('x', 'staff', 'استراحة', [48, 50, 14, 18], 'full', None), [{'edge': 'E'}])
+                self.assertEqual(([room for room, _ in got], told), (['rec'], []))
+
+    def test_a_store_of_doors_or_basins_is_fitted_to_the_stated_area(self):
+        """The same names kept the store at the size the planner drew: 1,300 m² asked, 1,800 drawn, refused."""
+        for name in ('تخزين الأبواب والنوافذ', 'تخزين المغاسل والأدوات الصحية'):
+            with self.subTest(name=name):
+                rows = [('rec', 'receiving', 'الاستلام والشحن', [10, 36, 44, 14], 'none', {'docks': [{'edge': 'N', 'count': 3}]}),
+                        ('sto', 'storage', name, [10, 50, 44, 22], 'none', None),
+                        ('off', 'office', 'مكتب الإدارة', [54, 36, 6, 20], 'full', None),
+                        ('wc', 'staff', 'دورات المياه', [54, 56, 6, 16], 'full', None)]
+                _, view, _ = generated('مستودع على أرض 70 × 90 م، 1 دور، الشارع شمالي، فيه 3 أرصفة تحميل. مساحة المبنى 1300 م².',
+                                       (70, 90), rows, (), [req('dock_count', 3), req('building_target_area_m2', 1300)])
+                self.assertTrue(approvable(view), why(view))
+
     def test_a_refused_truck_door_is_not_drawn_and_its_absence_blocks_nothing(self):
         for words in ('بدون باب شاحنات وبدون أرصفة، دخول للأفراد فقط.', 'لا نحتاج أبوابًا للشاحنات ولا أرصفة.'):
             with self.subTest(words=words):
