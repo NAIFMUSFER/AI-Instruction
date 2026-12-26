@@ -1527,7 +1527,9 @@ async function refresh(rid, keepStep=false) {
 // hold the design to, one line each; notDone (B6): what ACS will not do, with «تعديل الطلب».
 function confirmPaid(text,go,title='بدء توليد بالذكاء الاصطناعي؟',held=null,notDone=held?.notDone||[],kind=''){
   text=kind+text;
-  const dialog=$('cwPaidConfirm');$('cwPaidConfirmTitle').textContent=title;$('cwPaidConfirmText').textContent=text;$('cwConfirmGenerate').textContent=go;
+  const dialog=$('cwPaidConfirm');$('cwPaidConfirmTitle').textContent=title;
+  // With no description it is the drawing and the boxes that are sent, not «وصفك».
+  $('cwPaidConfirmText').textContent=$('cwBrief').value.trim()?text:text.replace('نرسل وصفك','نرسل طلبك');$('cwConfirmGenerate').textContent=go;
   if(text.includes(BRIEF_TO_PROVIDER)){
     const link=el('a','سياسة الخصوصية', $('cwPaidConfirmText'));
     link.href='/privacy.html';link.target='_blank';link.rel='noopener';
@@ -1694,8 +1696,9 @@ async function designFull(){
   doubts.push(...typed.clashes);typed.left.unshift(...stated.left);
   const sent=sentBrief(stated,words,brief,typed.lines);
   if(briefLength(sent)>designerBriefMax())throw new Error('مع ما كتبته في الخانات يصير '+overLimitText(briefLength(sent),designerBriefMax()));
-  // A drawing sent without a description: the drawing is the request, nothing to list.
-  const holds=brief||stated.requirements.length||typed.lines.length?await designHeld(api,sent,stated.requirements,source,doubts,typedNote(typed)):null;
+  // A drawing sent without a description: the drawing is the request, and only his boxes are told.
+  const note=typedNote(typed,false,!!brief);
+  const holds=brief||stated.requirements.length||note?await designHeld(api,sent,stated.requirements,source,doubts,note,!!brief):null;
   const kind=typePick.line(),go=uploaded?confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds,undefined,kind)
     :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds,undefined,kind);
   if(!await go){
@@ -2709,7 +2712,7 @@ function mount(){
     briefLimit:()=>root.classList.contains('cw-designer-first')&&!root.classList.contains('cw-quick-open')?designerBriefMax():QUICK_BRIEF_MAX});
   typePick=createBuildingType(root,{storageKey:draftKey,onAsk:text=>status(text)});
   residentialOptions=createResidentialOptions(root,{storageKey:()=>draftKey()+':residential',api,onError:safeError,buildable:()=>plotRules?.buildable()??null,assumed:()=>plotRules?.assumed()??'',dropAssumed:()=>plotRules?.dropAssumed()??false,issueNames,scopeNames,
-    confirmedProgram:()=>briefReader?.current()??null,parking:()=>plotRules?.placement()??null});
+    confirmedProgram:()=>briefReader?.current()??null,parking:()=>plotRules?.placement()??null,villaChosen:()=>typePick.chosen()==='villa'});
   const resumeButton=el('button','استئناف المراحل المحفوظة',$('cwRecoverJob').parentElement);resumeButton.id='cwResumeJob';resumeButton.type='button';resumeButton.hidden=true;
   const toDesigner=el('button','صمّم المشروع بالكامل بالذكاء',$('cwRecoverJob').parentElement,'cw-primary');toDesigner.id='cwToDesigner';toDesigner.type='button';toDesigner.hidden=true;
   toDesigner.addEventListener('click',()=>{toDesigner.hidden=true;step(1);$('cwDesigner').scrollIntoView({block:'center'});$('cwDesignFull').focus();status('وصفك محفوظ في خانة الوصف، وما كتبته في الخانات يذهب معه. راجعه ثم اضغط «صمّم المشروع بالكامل».');});

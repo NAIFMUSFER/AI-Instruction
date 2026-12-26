@@ -163,7 +163,8 @@ const $ = id => registry.get(id);
 const plot = {buildable: 275, assumed: '', dropped: 0, drop() { this.dropped++; this.buildable = 200; this.assumed = ''; return true; }};
 const {createResidentialOptions} = await import('../../public/app/ui/residential-options.mjs');
 const issueNames = {OTHER: 'x'}, scopeNames = {};
-const options = createResidentialOptions(root, {storageKey: () => 'draft:residential', api: async () => ({message: '', sources: []}),
+let chosen = null;
+const options = createResidentialOptions(root, {villaChosen: () => chosen === 'villa', storageKey: () => 'draft:residential', api: async () => ({message: '', sources: []}),
   onError: e => { throw e; }, buildable: () => plot.buildable, assumed: () => plot.assumed, dropAssumed: () => plot.drop(), issueNames, scopeNames});
 const siteRows = () => [['site_width_m', 18, 'عرض الأرض ١٨ متر'], ['site_depth_m', 28, 'عمق الأرض ٢٨ متر'], ['level_count', 2, 'عدد الأدوار ٢']]
   .map(([metric, expected, evidence], i) => {
@@ -379,6 +380,21 @@ await check('the boxes of another kind of building are told, and an example\'s a
   assert.deepEqual([store.homes.length, store.homes[0].units, store.homes[1].driver], [2, '1', 'yes']);
   assert.equal(options.boxes(id => id === 'cwUnits').homes[0].units, '', 'a box that only follows an example');
   $('cwType').value = 'residential'; $('cwType').fire('change');
+});
+
+// Third release's check (26 Dec 2026): his own plan with no description and «فيلا» chosen: the villa's
+// boxes were named as «لا تخص نوع مبناك» beside «نوع المبنى: فيلا، كما اخترته», and never sent.
+await check('with no words that name the building, the type he chose decides whose boxes they are', () => {
+  const at = (brief, type) => { $('cwBrief').value = brief; chosen = type; const {home, homes} = options.boxes(); return [home.villa, home.driver, homes.length]; };
+  $('cwUnits').value = ''; $('cwVillaDriver').value = 'yes';
+  assert.deepEqual(at('', 'villa'), [true, 'yes', 1]);
+  assert.deepEqual(at('كما في مخططي المرفق.', 'villa'), [true, 'yes', 1], 'words that name no building');
+  $('cwUnits').value = '8';
+  assert.deepEqual(at('', 'villa'), [true, 'yes', 1], 'the flats typed before belong to another kind');
+  $('cwUnits').value = '';
+  assert.equal(at('', null)[0], false); assert.equal(at('', 'apartment')[0], false);
+  assert.equal(at('عمارة من ثلاث شقق.', 'villa')[0], false, 'his words win');
+  chosen = null; $('cwVillaDriver').value = 'no';
 });
 
 console.log('VILLA PROGRAM UI: ' + passed + ' passed, 0 failed');

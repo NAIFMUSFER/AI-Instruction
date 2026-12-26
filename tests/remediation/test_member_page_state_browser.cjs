@@ -186,6 +186,24 @@ async function boxesTravelWithAnUploadedPlan(K){
  assert.ok(sent.source_id,'the drawing goes with it');
  for(const part of ['غرفة سائق.','نسبة البناء لا تزيد على 55% من مساحة الأرض.'])assert.ok(sent.brief.includes(part),part+' is sent:\n'+sent.brief);
  assert.ok(!/6 غرف نوم/.test(sent.brief),sent.brief);
+ await K.op('finish');await K.says(page,'اكتمل');await K.idle(page);
+ // The drawing alone, «فيلا» chosen (third release's check, 26 Dec 2026): the villa's boxes were named
+ // «لا تخص نوع مبناك» beside «نوع المبنى: فيلا، كما اخترته», and never sent.
+ await K.project(page,'مخطط بلا وصف');
+ if(!await page.locator('#cwVillaBedrooms').isVisible())await page.locator('#cwTypeChips [data-type="villa"]').click();
+ if(!await page.locator('#cwVillaBedrooms').isVisible())await page.locator('#cwQuickToggle').click();
+ await type(page,{cwVillaDriver:'yes',cwVillaBedrooms:'6'});
+ await page.locator('#cwStartMode').selectOption('upload');await page.locator('#cwSourceScale').selectOption('written');await page.locator('#cwSourceNorth').selectOption('up');
+ await page.locator('#cwPlanFile').setInputFiles(await drawing(page,'plan.png',5));await sourceSays(page,'المعاينة جاهزة');
+ await page.locator('#cwSaveSource').click();await sourceSays(page,'حُفظ الأصل');
+ await page.locator('#cwBrief').fill('');
+ const told=await K.askDesign(page);
+ for(const part of ['نوع المبنى: فيلا','أضفنا إلى طلبك ما كتبته في خانات الخطوة 1','6 غرف نوم','غرفة سائق'])assert.ok(told.includes(part),part+' is said before he pays:\n'+told);
+ assert.doesNotMatch(told,/لا تخص نوع مبناك|وصفك/);
+ await K.shot(page,'upload-no-words');
+ await page.locator('#cwConfirmGenerate').click();await K.running(page);
+ const alone=context.sent.findLast(b=>b.action==='design');assert.notEqual(alone,sent);
+ for(const part of ['6 غرف نوم','غرفة سائق.'])assert.ok(alone.brief.includes(part),part+' is sent:\n'+alone.brief);
  await K.op('finish');
  assert.deepEqual(context.errors,[]);
 }

@@ -1,6 +1,6 @@
 import {readResidential,readCity,residentialOptions,readVilla,villaProgram,villaSummary,bathroomsHint,villaRows,villaOptions,VILLA_DEFAULTS,VILLA_SOURCE,VILLA_ISSUE_NAMES,VILLA_SCOPE_NAMES,APARTMENT_ISSUE_NAMES} from '../core/residential-program.mjs';
 import {PROGRAM_LIMITS,normalizeNumberText} from '../core/brief-program.mjs';
-import {villaBrief} from '../core/plot-rules.mjs';
+import {briefSays,villaBrief} from '../core/plot-rules.mjs';
 import {restoreFields,typedFields} from './step-one.mjs';
 import {floorProgram,programOptions,programRows,programConflicts,flatHomes,MAX_REQUIREMENTS,PROGRAM_ISSUE_NAMES,PROGRAM_SCOPE_NAMES} from '../core/floor-program.mjs';
 // buildable(): the plot preview's buildable footprint (m²) or null; it sizes the villa cards.
@@ -11,7 +11,8 @@ import {floorProgram,programOptions,programRows,programConflicts,flatHomes,MAX_R
 // dropAssumed(): clears them (true when a field changed). FB-42: a card never refuses on an unstated rule.
 // parking(): the placement step ١ would send ('front_setback', 'pilotis', 'none') or null;
 // pilotis parking leaves the ground floor without flats.
-export function createResidentialOptions(root,{storageKey,api,onError,buildable=()=>null,assumed=()=>'',dropAssumed=()=>false,issueNames,scopeNames,confirmedProgram=()=>null,parking=()=>null}) {
+// villaChosen(): he pressed «فيلا». His words win; it answers where they name no dwelling.
+export function createResidentialOptions(root,{storageKey,api,onError,buildable=()=>null,assumed=()=>'',dropAssumed=()=>false,issueNames,scopeNames,confirmedProgram=()=>null,parking=()=>null,villaChosen=()=>false}) {
  if(issueNames)Object.assign(issueNames,VILLA_ISSUE_NAMES,PROGRAM_ISSUE_NAMES,APARTMENT_ISSUE_NAMES);if(scopeNames)Object.assign(scopeNames,VILLA_SCOPE_NAMES,PROGRAM_SCOPE_NAMES);
  const $=id=>root.querySelector('#'+id),el=(tag,text,parent)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(parent)parent.append(n);return n;};
  const section=el('section');section.className='cw-brief-review';section.id='cwResidential';
@@ -29,9 +30,11 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
  // The confirmed card's program when it is planned floor by floor (an apartment building).
  function perFloor(){const card=confirmedProgram();return $('cwType').value==='residential'&&card?.confirmed&&floorProgram(card.program)&&!villa()?card.program:null;}
  function snapshot(){return Object.fromEntries(fields.map(id=>[id,$(id).value]));}
- // One villa or house, read as the server reads it (acs_residential_access._brief_says).
+ // One villa or house, read as the server reads it (acs_residential_access._brief_says); with no
+ // description, as beside his own plan, by the type he chose.
  function villa(){
   if($('cwType').value!=='residential')return false;
+  if(!$('cwBrief').value.trim()&&villaChosen())return true;
   const units=Number(normalizeNumberText($('cwUnits').value))||null,levels=Number(normalizeNumberText($('cwLevels').value))||1;
   return villaBrief($('cwBrief').value,units&&$('cwUnitsScope').value==='per_level'?units*levels:units);
  }
@@ -179,7 +182,8 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
    const house={villa:true,bedrooms:value('cwVillaBedrooms'),bathrooms:value('cwVillaBathrooms'),master:value('cwVillaMaster'),maid:value('cwVillaMaid'),driver:value('cwVillaDriver')};
    const flat={villa:false,units:value('cwUnits'),unitsScope:$('cwUnitsScope').value,bedrooms:value('cwBedrooms'),bathrooms:value('cwBathrooms'),purpose:value('cwPurpose')};
    if($('cwType').value!=='residential')return {home:{city},homes:[{...flat,guests},house]};
-   return villa()?{home:{...house,guests,city},homes:[flat]}:{home:{...flat,guests,city},homes:[house]};
+   // «كما في مخططي» names no building: the full design is started for the type he chose (building-type.mjs forDesigner).
+   return villa()||villaChosen()&&!briefSays($('cwBrief').value)?{home:{...house,guests,city},homes:[flat]}:{home:{...flat,guests,city},homes:[house]};
   },
   fill(){let data=null;try{data=JSON.parse(localStorage.getItem(storageKey())||'null');}catch(e){}masterChoice(data?.cwVillaMaster);restoreFields($,fields,data);summary();},
   // The summary again once the plot inputs it depends on are restored (parking under the building).

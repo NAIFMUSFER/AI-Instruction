@@ -13,6 +13,9 @@ import {statedText} from '../core/brief-program.mjs';
 const HELD_LEAD='سنراجع التصميم على ما قرأناه في وصفك، فإن خالفه لن يُعتمد حتى يُصحَّح أو تغيّر طلبك:';
 const HELD_REST='وبقية ما في وصفك يصل إلى المصمم كما كتبته';
 const HELD_NONE='لم نقرأ في وصفك رقمًا أو عنصرًا نراجع التصميم عليه آليًا؛ يصل وصفك كله إلى المصمم كما كتبته';
+// Beside an uploaded plan with no description there are only his boxes, and nothing says «وصفك».
+const HELD_BOXES='سنراجع التصميم على ما كتبته في الخانات، فإن خالفه لن يُعتمد حتى يُصحَّح أو تغيّر طلبك:';
+const BOXES_ONLY='يصل ما كتبته في الخانات إلى المصمم، ولا يُراجَع التصميم عليه آليًا.';
 // The whole description is read again against a new design (acs_brief_judge.py), not against one
 // from an uploaded plan or a quick run; a reading that fails leaves the design as it is.
 const READ_AGAIN='، ثم يقارن الذكاء الاصطناعي التصميم بوصفك كله إن تيسّر، ويعرض لك النتيجة بندًا بندًا.';
@@ -50,8 +53,10 @@ const doubtText=text=>{
 // yet) never hold the design back: they are listed apart, in notDone (B6). ``doubts``: the page's own
 // (brief-decisions doubts, buildStatedProgram); the server's are added. Without the list (the quick
 // run) a doubt of the server's is thrown, as before. ``note``: what is said with the list whether
-// the server answers or not (typedNote).
-export async function designHeld(api,brief,requirements,source,doubts=null,note=''){
+// the server answers or not (typedNote). words: false when he wrote no description; what is said
+// then is of his boxes alone, and with none of them to send the server is not asked.
+export async function designHeld(api,brief,requirements,source,doubts=null,note='',words=true){
+  if(!words&&!brief)return {lead:'',items:[],more:note,notDone:[],said:[],doubts:[]};
   let items=null,notDone=null;
   const said=[],say=text=>{if(typeof text==='string'&&text.trim()&&!said.includes(text))said.push(text);};
   (doubts||[]).forEach(say);
@@ -72,6 +77,7 @@ export async function designHeld(api,brief,requirements,source,doubts=null,note=
     items=null;notDone=null;
   }
   if(!items)items=statedText(requirements).split('، ').filter(Boolean);
+  if(!words)return {lead:items.length?HELD_BOXES:'',items,more:[items.length||said.length?'':BOXES_ONLY,note].filter(Boolean).join(' '),notDone,said,doubts:[...new Set(said.map(doubtText))]};
   const plan=source.source_id||source.quick;
   return {...(items.length?{lead:HELD_LEAD,items,more:[HELD_REST+(plan?NOT_READ:READ_AGAIN),note].filter(Boolean).join(' ')}:{lead:'',items:[],more:[said.length?'':HELD_NONE+(plan?'.':READ_AGAIN),note].filter(Boolean).join(' ')}),notDone,said,doubts:[...new Set(said.map(doubtText))]};
 }
@@ -89,13 +95,13 @@ export async function landClashes(api,brief,{plot=null,front=''}={}){
 // What step 1's boxes added to the description, and which gave way to it (core/typed-lines.mjs):
 // said before the start, so no box is sent or left out in silence. '' for neither. unused: what boxes of
 // another kind of building held; unread: a value off the page that no box takes. reading: the quick
-// reading of his own plan, which none of these boxes goes with.
-export function typedNote({lines=[],left=[],unused=[],unread=[]}={},reading=false){
+// reading of his own plan, which none of these boxes goes with. words: false with no description.
+export function typedNote({lines=[],left=[],unused=[],unread=[]}={},reading=false,words=true){
   if(reading){const off=[...lines,...unused];return off.length?'لا تدخل خانات الأرض والغرف مع مخططك المرفوع، فلم نأخذ منها: '+off.join(' '):'';}
   const parts=[];
-  if(lines.length)parts.push('أضفنا إلى وصفك ما كتبته في خانات الخطوة 1: '+lines.join(' '));
+  if(lines.length)parts.push('أضفنا إلى '+(words?'وصفك':'طلبك')+' ما كتبته في خانات الخطوة 1: '+lines.join(' '));
   if(left.length)parts.push((lines.length?'وأخذنا':'أخذنا')+' بوصفك لا بالخانة في '+left.join('، ')+'.');
-  if(unused.length)parts.push('ولم نُدخل خانات لا تخص نوع مبناك: '+unused.join(' ')+' اكتبها في وصفك إن أردتها.');
+  if(unused.length)parts.push('ولم نُدخل خانات لا تخص نوع مبناك: '+unused.join(' ')+' اكتبها في '+(words?'وصفك':'خانة الوصف')+' إن أردتها.');
   if(unread.length)parts.push('ولم نأخذ قيمة لا تصح في خانتها: '+unread.join('، ')+'.');
   return parts.join(' ').replace(/^و(?=لم )/,'');
 }
