@@ -501,7 +501,7 @@ class DoorsOntoAFall(unittest.TestCase):
         self.assertNotIn(FALL, codes(review(tall(5, wall_h=3.0)[0])))
         self.assertIn(FALL, codes(review(tall(5)[0])))
         # A room mostly under the storey itself has that storey's floor over it: the rest of its roof is a terrace.
-        for deep, told in ((12, False), (16, True)):
+        for deep, told in ((12, False), (20, True)):
             model = dict(house(), wall_h=8.2)
             rooms(model, 'ground')['living']['rect'] = [0, 0, 5, deep]
             rooms(model, 'upper')['bed1']['doors'].append(door('S', 2.5))
