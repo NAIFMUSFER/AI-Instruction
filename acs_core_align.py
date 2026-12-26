@@ -315,6 +315,30 @@ def mismatches(model, *, locked=(), keep=()):
     return out
 
 
+def seat_cores(model):
+    """(model, notes): ``model`` with every upper stair, lift and shaft that stands within PLACE_TOL_M
+    of its place on the lowest storey put on that very place, a note for each a person could measure.
+    A layout before its openings only: nothing here moves a door. The model given is never changed."""
+    base, off = {}, []
+    for row in cores(model):
+        first = base.setdefault((row['kind'], row['core']), row)
+        rect, low = _rect(row['room']), _rect(first['room'])
+        if rect != low and same_place(rect, low):
+            off.append((row, first, max(abs(a - b) for a, b in zip(rect, low))))
+    if not off:
+        return model, []
+    seated, notes = copy.deepcopy(model), []
+    storey = {template: 'السطح' if roof else floors_text(indices, model) for template, indices, roof in _storeys(model)}
+    for row, first, gap in off:
+        at = next(i for i, r in enumerate(model['floors'][row['template']]['rooms']) if r is row['room'])
+        seated['floors'][row['template']]['rooms'][at]['rect'] = list(first['room']['rect'])
+        if gap >= 0.005:
+            notes.append('ضُبط «%s» في %s على موضعه في %s تمامًا؛ كان الفرق %s سم.' % (
+                _name(row['room']) or _name(first['room']) or CORE_AR[row['kind']], storey[row['template']],
+                storey[first['template']], _fmt(gap * 100)))
+    return seated, notes
+
+
 def finding(row):
     """The validator's line for one core drawn off its place, its room written as in its other lines."""
     return '[%s/%s] «%s» في %s ليس فوق موضعه في %s.' % (row['template'], row['room_id'], row['name'], row['storey'], row['base_storey'])
