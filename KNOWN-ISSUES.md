@@ -530,7 +530,7 @@ rediscover it.
 
 **Proof, in three independent places.**
 
-* `tests/remediation/test_module_graph.js` — 56 assertions, up from 38 (50 before the 3D viewer became its own lazily loaded route, review 2026-11-30 #22; 53 before the guest route's modulepreload list was held to its import chain, review 2026-11-30 #30; 54 before the 3D viewer route carried the visitor's staging too, the one part the two routes share, launch round 3 L3-8). §1 now
+* `tests/remediation/test_module_graph.js` — 58 assertions, up from 38 (50 before the 3D viewer became its own lazily loaded route, review 2026-11-30 #22; 53 before the guest route's modulepreload list was held to its import chain, review 2026-11-30 #30; 54 before the 3D viewer route carried the visitor's staging too, the one part the two routes share, launch round 3 L3-8). §1 now
   requires every module to be *either* imported once by `main.js` *or* declared
   lazy, and the two sets to be disjoint. §3 adds the property that makes the
   deferral real: **no eager module may statically import a declared lazy
@@ -2361,6 +2361,10 @@ browser ones under a lock:
   Regenerated again on 2026-12-25: a slab now reaches the outer faces of the walls it
   carries and is as thick as the storey height leaves above the clear height (0.2 m in
   these plans, 0.15 m before). Again only `FLOOR|*|slab|*` meshes and their counts moved.
+  Regenerated again on 2026-12-26: a wall opens where the room beside it lists the door, so a
+  wall closed before now has its opening (clash_mep 166→180, clinic 37→39, hotel 168→182,
+  hotel_mep 182→196, office 100→108, villa 133→147, villa_mep 143→157, warehouse 28→30).
+  Only `WALL|*` pieces beside those doors moved, and nothing went away.
 * `tests/remediation/test_performance.js` ran the frame-rate harness, which
   wrote over the committed `tests/performance/outputs/perf.json`, and then
   expected «NOT VERIFIED» although a vendored Three.js measures. The harness now
@@ -2813,8 +2817,8 @@ What stays open, by subject:
   0.10 m square at outer corners in the 3D.
 - A door from a basement stair opens into the car park unless the design says otherwise. This is a
   drawing assumption, marked as one.
-- An unknown word for a piece of the land, and a «حوش» outside industry, is painted as planting in the
-  approved files and plain in the designer's.
+- An unknown word for a piece of the land is drawn as its outline with its name. A «حوش» is painted as
+  planting outside industry; the designer's own sheets paint it so for a warehouse too.
 
 *Paid designs*
 
@@ -2839,6 +2843,51 @@ What stays open, by subject:
 - After a refusal is repaired, `text_services.ok` in the admin health stays false for up to a day, or
   until the server restarts.
 
+## KI-43 · The repairs of the signed-in page, the visitor's page and the 3D viewer (OPEN in part, 26 December 2026)
+
+This release gives four more rules one owner on the page: the notes written on a design and which
+design they belong to (`ui/shown-design.mjs`), the reading of what stands on the land
+(`core/site-reading.mjs`, the twin of `acs_site_features`), a written change to the building on
+screen (`core/written-change.mjs`), and the list of pieces a plan may place
+(`acs_object_library`, copied to the page by `tools/build_object_library.py`).
+
+What stays open, by subject:
+
+*The signed-in page*
+
+- The setback of an annex, an upper storey or a basement is still read as the land's when the land's
+  box is empty, and the review holds the building to it. The question about boxes that contradict the
+  description leaves it out.
+- Quick generation stops when the description gives a number of bedrooms and the requirements table
+  has no such row, and asks for the row.
+- The use box is sent with the order and is not compared with the description.
+- For a building that is no home the land's boxes can be filled only before its type is chosen. What
+  they hold is sent and said.
+- On a second device a parking place saved as the front setback comes back as «تلقائي», and the box
+  values of a full design come back as lines of the description.
+- When a design started on another device ends while this page is open, an older unsent draft here is
+  replaced by that version's description. The page says so, and does not offer the draft again.
+- The notes a signed-in person writes on a model last while the page is open. They are not saved with
+  his project; a visitor's notes are saved with his.
+
+*The visitor's page*
+
+- Visitor DXF: walls at a free angle or curve are shown as the largest rectangle inside the room and
+  named on the page; 45-degree cuts, bays and L-shapes are drawn.
+- A written change is read by word rules. «المدخل من الجهة الثانية», which names no side, and an
+  English request to move the door are answered with what can be changed, and not applied.
+- The page checks a DXF's stated unit against its doors. The server still trusts the stated unit.
+
+*The 3D viewer*
+
+- Lockers, benches, TV units, electrical panels and car lifts are plain grey blocks, and a pond is an
+  outline with its name, not water.
+- A draft shows no display cars in a basement car park whose bays are written as objects.
+- Some small rooms show fewer display pieces than before, because the ways to the doors are kept clear.
+- Two large test buildings (`live_large_generated*.json`) are not accepted by the server's 3D compiler,
+  so the page draws their draft itself. The compiler does not limit the size of a rack as the page does.
+- The phone views were checked in a browser's phone sizes, not on a real phone.
+
 ---
 
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->
@@ -2855,26 +2904,30 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **65,840 B** |
-| first-party JavaScript, all modules | **5,184,875 B in 125 modules** |
-| account/sign-in entry (static modules + boot) | **1,525,956 B** |
-|   of which core modules | **1,415,358 B in 50 modules** |
-| additional when the local guest studio is entered | **2,844,572 B in 56 modules** |
-| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **666,474 B in 16 modules** |
+| first-party JavaScript, all modules | **5,382,600 B in 143 modules** |
+| account/sign-in entry (static modules + boot) | **1,609,040 B** |
+|   of which core modules | **1,497,759 B in 58 modules** |
+| additional when the local guest studio is entered | **2,958,108 B in 66 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **687,829 B in 18 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
-| share of first-party JS deferred from account entry | **70.6 %** |
-| largest single module | **307,007 B of a 307,200 B cap** |
+| share of first-party JS deferred from account entry | **70.1 %** |
+| largest single module | **303,419 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 
 * `public/app/core/stairs.mjs`
 * `public/app/core/apartment-door-pairs.mjs`
 * `public/app/core/context-details.mjs`
+* `public/app/generated/object-library.mjs`
+* `public/app/core/object-kinds.mjs`
 * `public/app/core/viewer.js`
 * `public/app/core/standards.js`
 * `public/app/core/roof.mjs`
+* `public/app/core/written-change.mjs`
 * `public/app/core/local-apartment.mjs`
 * `public/app/core/villa-sample.mjs`
 * `public/app/core/site-plan.mjs`
+* `public/app/core/plan-outline.mjs`
 * `public/app/core/plan-import.mjs`
 * `public/app/core/disciplines.js`
 * `public/app/core/glb-order.mjs`
@@ -2899,13 +2952,17 @@ Local guest studio modules, in load order:
 * `public/app/render/site-band.mjs`
 * `public/app/generated/pbr-bridge.js`
 * `public/app/ui/tap-gesture.mjs`
+* `public/app/ui/section-cut.mjs`
 * `public/app/ui/walk-rules.mjs`
 * `public/app/ui/finish-palette.mjs`
+* `public/app/ui/shown-design.mjs`
 * `public/app/ui/guest-floor-plan.mjs`
+* `public/app/ui/building-text.mjs`
 * `public/app/ui/presentation-board.mjs`
 * `public/app/ui/workspace-ui-wiring.js`
 * `public/app/render/approved-in-studio.mjs`
 * `public/app/trust/core.js`
+* `public/app/trust/saved-design.mjs`
 * `public/app/trust/wiring.js`
 * `public/app/ui/panels-entry.js`
 * `public/app/ui/workspace-viewport-selection.js`
@@ -2914,6 +2971,8 @@ Local guest studio modules, in load order:
 * `public/app/ui/generation-jobs.js`
 * `public/app/ui/guest-room-card.mjs`
 * `public/app/ui/guest-tour.mjs`
+* `public/app/ui/back-step.mjs`
+* `public/app/ui/guest-confirm-card.mjs`
 * `public/app/ui/guest-projects.mjs`
 * `public/app/ui/guest-workspace.js`
 * `public/app/trust/guest-draft-store.mjs`
@@ -2928,6 +2987,8 @@ Local guest studio modules, in load order:
 * `public/app/render/frame-bounds.mjs`
 * `public/app/render/north-marker.mjs`
 * `public/app/render/realism.mjs`
+* `public/app/generated/object-library.mjs`
+* `public/app/core/object-kinds.mjs`
 * `public/app/render/surface-patterns.mjs`
 * `public/app/render/interior-fitout.mjs`
 * `public/app/render/staging-plan.mjs`
