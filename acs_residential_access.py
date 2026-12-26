@@ -284,8 +284,8 @@ def dwelling_kind(building, brief=None, requirements=None):
     dwellings on one floor, a dwelling on a template repeated over several storeys of a
     building nobody calls a house, a type or a brief that names flats, or a confirmed unit
     count other than one. A single dwelling then needs positive evidence: a type («villa»)
-    or a brief that names a house, exactly one confirmed unit, or one unit_id in the whole
-    building, when no one else has a part of it (_shares).
+    over a plan that does not draw two homes, a brief that names a house, exactly one confirmed
+    unit, or one unit_id in the whole building, when no one else has a part of it (_shares).
     """
     if brief is None and requirements is None and _dwelling_brief.get() is not None:
         brief, requirements = _dwelling_brief.get()
@@ -307,8 +307,10 @@ def dwelling_kind(building, brief=None, requirements=None):
             return APARTMENTS
         house_ids |= ids
         repeated |= bool(ids) and occupied[template] > 1
-        rooms += floor['rooms']
-    named = _type_says(building)
+        rooms += [r for r in floor['rooms'] if isinstance(r, dict)]
+    # The type tells who lives in it only where the plan itself does not draw two homes: «villa» over two families,
+    # one above the other, was approved with the upper one reached through the lower (26 December 2026).
+    named = _type_says(building) if len(lived_in(rooms)) < 2 else None
     house = named == SINGLE_DWELLING or said == SINGLE_DWELLING
     if repeated and not (house and len(house_ids) == 1):
         return APARTMENTS

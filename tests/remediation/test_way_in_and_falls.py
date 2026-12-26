@@ -783,9 +783,13 @@ class WhoLivesInIt(unittest.TestCase):
 
     SHARED = ('nursing_home', 'nursing home', 'elderly_care_home', 'care home', 'guest_house', 'staff_house', 'youth_house',
               'club_house', 'community_house', 'coffee_house', 'house_museum', 'villa_compound', 'بيت ضيافة', 'بيت شباب',
-              'منزل للمسنين', 'قصر أفراح', 'قصر مؤتمرات', 'قصر احتفالات', 'مطعم بيت المندي', 'dormitory', 'labor_housing')
+              'بيت الشباب', 'منزل للمسنين', 'بيت لكبار السن', 'قصر أفراح', 'قصر الأفراح', 'قصر مؤتمرات', 'قصر احتفالات', 'فيلا وشقة', 'مطعم بيت المندي', 'dormitory', 'labor_housing')
     HOUSES = ('villa', 'Villa', 'house', 'townhouse', 'private_villa', 'residential_villa', 'two-storey house', 'فيلا', 'فيلة', 'فله',
-              'فيلا سكنية', 'فيلا خاصة من دورين', 'بيت', 'منزل عائلي', 'قصر', 'دوبلكس', 'دبلكس', 'تاون هاوس')
+              'فيلا سكنية', 'فيلا خاصة من دورين', 'بيت', 'منزل عائلي', 'قصر', 'دوبلكس', 'دبلكس', 'تاون هاوس',
+              'luxury villa with elevator', 'villa_with_lift', 'Najdi villa', 'courtyard house', 'beach house', 'smart home',
+              'villa with staff quarters', 'villa with roof terrace', 'G+3 villa', 'villa in a compound', 'فيلا بمصعد', 'فيلا أربع أدوار',
+              'فيلا نجدية', 'فيلا وملحق علوي', 'فيلا وملحق ضيافة', 'فيلا مع سطح', 'فيلا على أرض منحدرة', 'فيلا شبه منفصلة',
+              'بيت أربع طوابق', 'بيت شعبي', 'بيت العائلة', 'منزل عائلي بمصعد')
 
     def test_the_whole_type_names_a_house_or_none_of_it_does(self):
         import acs_drafting_standards as DS
@@ -796,6 +800,35 @@ class WhoLivesInIt(unittest.TestCase):
                     self.assertIs(DS.one_house_type(kind), one)
                     self.assertIs(LS._single_dwelling(shared_home(kind)), one, 'the exits ask the same owner')
                     self.assertEqual(A.dwelling_kind(shared_home(kind), 'مخطط') == A.SINGLE_DWELLING, one)
+
+    def test_a_house_of_four_storeys_keeps_its_one_stair_whatever_its_type_says_beside_the_word(self):
+        """The independent checker, 26 December 2026: «فيلا بمصعد», «بيت العائلة» and "courtyard house" were refused for a second stair."""
+        def tall(kind):
+            model = AnEntranceOnEachStreet().tall()
+            model['meta']['type'] = kind
+            return model
+        for kind in self.HOUSES:
+            with self.subTest(kind=kind):
+                self.assertNotIn('EXIT_COUNT', codes(review(tall(kind), brief='فيلا أربعة أدوار')))
+
+    def test_two_homes_one_over_the_other_are_two_whatever_the_type_says(self):
+        """The independent checker, 26 December 2026: two families' homes, the upper one reached only through the lower, were
+        approved as one house for the word «villa» in the type."""
+        def stacked():
+            model = house()
+            for template, unit in (('ground', 'home_1'), ('upper', 'home_2')):
+                for r in rooms(model, template).values():
+                    r['unit_id'] = unit
+            return model
+        for brief in ('فيلتين فوق بعض', 'فيلتين مستقلتين، واحدة في الدور الأرضي وواحدة في الدور الأول', 'مبنى من دورين، دورين مستقلين كل دور لعائلة',
+                      'دور أرضي للوالد ودور أول للولد، كل واحد بمدخل مستقل', 'مبنى سكني لأخوين، كل أخ له دور كامل مستقل', 'مخطط'):
+            with self.subTest(brief=brief):
+                report = review(stacked(), brief=brief)
+                self.assertEqual(A.dwelling_kind(stacked(), brief), A.APARTMENTS)
+                self.assertFalse(report['can_approve'])
+                self.assertIn('RESIDENTIAL_ACCESS_DISCONNECTED', codes(report))
+        self.assertEqual(A.dwelling_kind(stacked(), 'بيت من دورين'), A.SINGLE_DWELLING)
+        self.assertEqual(codes(review(stacked(), brief='بيت من دورين')), [])
 
     def test_a_place_people_share_is_not_refused_as_a_villa(self):
         for kind, brief in (('nursing_home', 'دار مسنين 8 نزلاء دور واحد'), ('guest_house', 'نزل 4 غرف مع دورات مياه مشتركة'),
