@@ -1394,7 +1394,7 @@ def chat_and_save(store, project_id, actor_id, command, *, on_progress=None):
         # «نعم», or the words the review's question gives him, and nothing more: kept as the button
         # under the question keeps it. Nobody is asked to read it, so no AI request is made.
         answered = _street_answered(ws, "chat_edit", "\n".join(note["text"] for note in command["notes"]),
-                                    "\n" + FOLLOW_LINE + adoption_marker(command["job_id"]))
+                                    note_end="\n" + FOLLOW_LINE + adoption_marker(command["job_id"]))
         if answered is not None:
             store.save_revision(project_id, actor_id=actor_id, revision=answered[0], expected_head=command["expected_head"])
             return answered[0].id
@@ -2958,12 +2958,12 @@ def _street_questions(ws, revision_id):
     return [i["answer"] for i in ws.review(revision_id).get("issues") or [] if isinstance(i.get("answer"), dict)]
 
 
-def _street_answered(ws, action, text, mark=""):
+def _street_answered(ws, action, text, note_end=""):
     """(the version of ``ws``'s head that keeps the customer's answer to a question of the review about the
     street, its result), not saved yet, or None where ``text`` is no such answer. What the answer does to the
     plan is acs_plot_rules.take_street_answer's; here it is put on the head as every free version is. The version
     is listed by the answer's own words, however he gave it: «نعم» alone says nothing among the versions.
-    ``mark``: what follows them, the job's mark of a written edit."""
+    ``note_end``: what follows them, the job's mark of a written edit."""
     from acs_plot_rules import take_street_answer
     before = ws.get(ws.head)
     candidate = before.model
@@ -2978,7 +2978,7 @@ def _street_answered(ws, action, text, mark=""):
     candidate = SH.reset(candidate)
     try:
         revision = ws.propose(candidate, brief=before.brief, requirements=json.loads(before.requirements_json),
-                              expected_head=before.id, note="جواب المالك: " + label + mark)
+                              expected_head=before.id, note="جواب المالك: " + label + note_end)
     except PlanError as exc:
         if exc.code in ("LOCK_CONTEXT_CHANGED", "LOCK_VIOLATION"):
             raise PlanError("LOCK_CONTEXT_CHANGED", "فكّ أقفال الفراغات أولًا: هذا التعديل يغيّر دورًا فيه فراغ مقفل.")
