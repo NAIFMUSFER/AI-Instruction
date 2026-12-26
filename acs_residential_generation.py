@@ -3505,12 +3505,14 @@ def _move_wall(near, far, side, delta):
 def _core_seeds(model, stair):
     """{template: room id}: ``stair`` on every storey of its core, and its place on a roof
     drawn over the top storey (acs_roof mirrors the rooms below as roof decks)."""
-    from acs_plan_drafting import _same_core
+    from acs_core_align import joined
     roofs = {lv.get('template') for lv in model.get('levels') or [] if isinstance(lv, dict) and lv.get('kind') == 'roof'}
-    seeds = {}
-    for template, floor in (model.get('floors') or {}).items():
+    floors = model.get('floors') or {}
+    own = next((t for t, floor in floors.items() if any(r is stair for r in (floor or {}).get('rooms') or [])), None)
+    mates, seeds = joined(model, own, stair), {}
+    for template, floor in floors.items():
         rooms = [r for r in (floor or {}).get('rooms') or [] if isinstance(r, dict) and _numeric_rect(r.get('rect'))]
-        found = next((r for r in rooms if r is stair or _same_core(stair, r)), None)
+        found = mates.get(template)
         if found is None and template in roofs:
             found = next((r for r in rooms if all(abs(float(p) - float(q)) <= _WALL_EPS
                                                   for p, q in zip(r['rect'], stair['rect']))), None)

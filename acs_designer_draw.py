@@ -42,7 +42,8 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import acs_report_facts as RF  # noqa: E402  (beside this file: the sandbox mounts both)
+import acs_report_facts as RF  # noqa: E402  (beside this file: the sandbox mounts them)
+from acs_core_align import joined  # noqa: E402
 
 VERSION = 2
 OUTPUTS = "/mnt/session/outputs"
@@ -652,16 +653,15 @@ class Design:
 
     # ── stairs ──
     def stairs(self, level):
-        """The stair rooms of a level that climb to the next, with their layout."""
+        """The stair rooms of a level that climb to the next (acs_core_align.joined), with their layout."""
         upper = self.above(level)
         if upper is None:
             return []
-        out, above = [], [r for r in self.floor(upper).rooms if RF._role(r) in RF.STAIR_ROLES]
+        out = []
         for r in self.floor(level).rooms:
             if RF._role(r) not in RF.STAIR_ROLES:
                 continue
-            core = r.get("core_id")
-            if any((core and o.get("core_id") == core) or _overlap(r["rect"], o["rect"]) > 0.5 for o in above):
+            if upper["template"] in joined(self.b, level["template"], r):
                 rise = self.rise(level)
                 risers = RF.drawn_risers(self.b, r, rise, self.floor(level).clear.get(id(r)))
                 out.append((r, stair_layout(self, r, rise, risers)))
@@ -1433,8 +1433,9 @@ def stair_words(design, level, floor):
     if lower:
         under = max(lower, key=lambda l: l["index"])
         for room, layout in design.stairs(under):
+            mate = joined(design.b, under["template"], room).get(level["template"])
             for r in floor.rooms:
-                if id(r) not in out and RF._role(r) in RF.STAIR_ROLES and _overlap(r["rect"], room["rect"]) > 0.5:
+                if mate and r.get("id") == mate.get("id") and id(r) not in out:
                     out[id(r)] = (layout, "نزول")
     return out
 

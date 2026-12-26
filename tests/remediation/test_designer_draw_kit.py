@@ -969,10 +969,11 @@ class TheCommandLine(unittest.TestCase):
             self.assertNotIn("Drawn.", said)
 
     @drawn
-    def test_run_as_the_sandbox_runs_it_beside_its_two_modules_alone(self):
+    def test_run_as_the_sandbox_runs_it_beside_the_modules_it_mounts(self):
         # The sandbox mounts the checks folder read-only and runs the file by its path.
+        import acs_agent_designer as AG
         checks, out, elsewhere = self.folder(), self.folder(), self.folder()
-        for name in ("acs_designer_draw.py", "acs_report_facts.py", "acs_drawing_text.py"):
+        for name in {AG.DRAW_KIT_FILE, *AG.CHECK_FILES}:
             shutil.copy(ROOT / name, checks)
         rooms = pair(doors=[{"id": "d", "edge": "E", "offset": 2.0, "width": 0.9},
                             {"id": "far", "edge": "N", "offset": 12.0, "width": 0.9}],

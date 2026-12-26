@@ -15,6 +15,7 @@ final qibla is set on site by survey; these numbers are planning references.
 import math
 
 import acs_typology_common as C
+from acs_core_align import core_ids
 
 TYPOLOGY = 'mosque'
 NAME_AR = 'مسجد'
@@ -424,12 +425,12 @@ def check(building, options=None):
             reach = C.reachable([k], allowed, links)
             ok = any(_outside(rooms[j], rooms) for j in reach)
             if not ok and t != C.ground_template(building):
-                cores = {rooms[j].get('core_id') or rooms[j].get('id') for j in reach
-                         if C.role(rooms[j]) in C.STAIR_ROLES}
+                ids = core_ids(building)
+                cores = {ids.get((t, rooms[j].get('id'))) for j in reach if C.role(rooms[j]) in C.STAIR_ROLES}
                 ground = C.rooms_of(building, C.ground_template(building))
                 glinks = C.graph(ground)
                 starts = [j for j, g in enumerate(ground) if C.role(g) in C.STAIR_ROLES
-                          and (g.get('core_id') or g.get('id')) in cores]
+                          and ids.get((C.ground_template(building), g.get('id'))) in cores - {None}]
                 gallowed = {j for j, g in enumerate(ground) if C.role(g) not in MEN_ROLES}
                 ok = any(C.exterior_door(ground[j], ground) if C.has_doors(ground)
                          else C.role(ground[j]) in WOMEN_ACCESS and C.longest_exterior_run(ground[j], ground) >= 1 - C.EPS

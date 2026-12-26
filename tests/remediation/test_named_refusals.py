@@ -261,6 +261,101 @@ class OnePlace(unittest.TestCase):
         self.assertIn('«الدرج» في الدور الأول ليس فوق موضعه في الدور الأرضي', told[0]['message'])
         self.assertNotRegex(told[0]['message'], r'rect|stair_|\[\d')
 
+    def test_what_the_review_joins_the_sheets_the_facts_and_the_kit_join(self):
+        """The independent checker, 26 December 2026: two stairs a few centimetres apart with no core id were
+        approved and drawn as two stairs that lead nowhere, and two exactly over each other with two hidden
+        ids were «not joined», told to draw what was drawn."""
+        import acs_designer_draw as KIT
+        import acs_plan_drafting as DR
+        import acs_report_facts as RF
+
+        def ids(*written, by=0.0):
+            model = house()
+            for (template, rid), core in zip((('ground', 'stair_g'), ('upper', 'stair_u')), written):
+                stair = rooms(model, template)[rid]
+                stair.pop('core_id') if core is None else stair.update(core_id=core)
+            rooms(model, 'upper')['stair_u']['rect'] = [5, 4 + by, 3, 5 - by]
+            rooms(model, 'upper')['land']['rect'][3] = 4 + by
+            return model
+        two = house()                                   # two stairs whose hidden ids are swapped upstairs
+        for template, a, b in (('ground', 'a', 'b'), ('upper', 'b', 'a')):
+            stair = next(r for r in two['floors'][template]['rooms'] if r['role'] == 'stairs')
+            stair['core_id'] = a
+            two['floors'][template]['rooms'].append(dict(copy.deepcopy(stair), id='second_' + template, rect=[5, 9, 3, 5],
+                                                         doors=[], core_id=b, name='درج 2'))
+        for name, model in (('one id', ids('s1', 's1')), ('none', ids(None, None)), ('half', ids(None, 's1')), ('two ids', ids('a', 'b')),
+                            ('none, 5 cm', ids(None, None, by=.05)), ('two ids, 5 cm', ids('a', 'b', by=.05)),
+                            ('two ids, 10 cm', ids('a', 'b', by=.1)), ('swapped', two)):
+            with self.subTest(name):
+                found = review(model)
+                self.assertNotIn('VERTICAL_CORE_MISMATCH', codes(found))
+                if model is not two:
+                    self.assertTrue(found['can_approve'], messages(found))
+                before = copy.deepcopy(model)
+                stairs = {t: [r for r in f['rooms'] if r['role'] == 'stairs'] for t, f in model['floors'].items()}
+                for low, high in zip(stairs['ground'], stairs['upper']):
+                    self.assertEqual(DR.stair_room_links(model, model['levels'][0], low)['above']['room_id'], high['id'])
+                    self.assertEqual(DR.stair_room_links(model, model['levels'][1], high)['below']['room_id'], low['id'])
+                self.assertEqual([s['role'] for i in (0, 1) for s in DR.level_drafting(model, i, [], [])['stairs']],
+                                 ['up'] * len(stairs['ground']) + ['down'] * len(stairs['upper']))
+                self.assertEqual(RF.facts(model)['stairs'], len(stairs['ground']))
+                self.assertEqual({f['rise_m'] for f in RF.stair_figures(model) if 'rise_m' in f} - {3.2}, set())
+                design = KIT.Design(model)
+                self.assertEqual(len(design.stairs(design.levels[0])), len(stairs['ground']))
+                self.assertEqual(model, before, 'a reader never writes in the plan')
+                CA.tie_cores(model)                     # an edit and an import write one id, for the page's readers
+                for low, high in zip(stairs['ground'], stairs['upper']):
+                    self.assertEqual(low['core_id'], high['core_id'])
+                self.assertEqual(len({r['core_id'] for r in stairs['ground']}), len(stairs['ground']))
+
+    def test_a_stair_mostly_over_the_one_below_is_told_as_off_its_place(self):
+        """Not «there is no stair»: with two hidden ids the customer was told to draw one, over the one he drew."""
+        for core in ('s1', 'other', None):
+            with self.subTest(core=core):
+                model = self.moved(lambda y: y + .5, side=1)
+                rooms(model, 'upper')['stair_u'].update(core_id=core)
+                told = messages(review(model))
+                self.assertEqual(len([m for m in told if '«الدرج» في الدور الأول ليس فوق موضعه في الدور الأرضي' in m]), 1, told)
+                self.assertFalse([m for m in told if 'لا يصل درج' in m or 'وحده' in m], told)
+        # A lift half a metre off is put back over its place, whatever is written on it.
+        model = with_lift(core_id='other')
+        lift = rooms(model, 'upper')[LIFT['upper']]
+        lift['rect'][1] += .5
+        self.assertEqual([(r['room_id'], r['movable']) for r in CA.mismatches(model)], [(LIFT['upper'], True)])
+        # No storey holds one core twice, though the hidden id went with the stair that moved.
+        model = house()
+        old = rooms(model, 'upper')['stair_u']
+        model['floors']['upper']['rooms'].append(dict(copy.deepcopy(old), id='new', core_id='s2'))
+        old['rect'] = [12, 0, 3, 5]
+        self.assertEqual(old['core_id'], rooms(model, 'ground')['stair_g']['core_id'])
+        found = {r['room']['id']: r['core'] for r in CA.cores(model)}
+        self.assertEqual(found['new'], found['stair_g'])
+        self.assertNotEqual(found['stair_u'], found['stair_g'])
+        # Two stairs beside each other are two.
+        model = self.moved(lambda x: x + 2, side=0)
+        rooms(model, 'upper')['stair_u'].pop('core_id')
+        self.assertEqual(len({r['core'] for r in CA.cores(model)}), 2)
+
+    def test_a_lift_passed_as_one_shaft_is_opened_as_one(self):
+        """The floor plates are cut by the review's «same place», in the model and in its twin on the page."""
+        import acs_arch
+        for by, opened in ((0, 1), (.05, 1), (.08, 1), (.3, 0)):
+            model = with_lift()
+            rooms(model, 'upper')[LIFT['upper']]['rect'][1] += by
+            arch = acs_arch.compile_architecture(model, 'bld_0')
+            voids = [v for v in arch['voids'] if v['footprint_source'] == 'lift_room']
+            self.assertEqual((len(voids), len(CA.mismatches(model))), (opened, 1 - opened), by)
+        page = (ROOT / 'public/app/core/disciplines.js').read_text(encoding='utf-8')
+        found = re.search(r'Math\.abs\(v-low\[j\]\)<=([0-9.]+)\+1e-9', page)
+        self.assertEqual(float(found.group(1)), CA.PLACE_TOL_M)
+
+    def test_no_module_keeps_a_rule_of_its_own_for_one_core_on_two_storeys(self):
+        # acs_stairs checks the U stairs ACS writes itself, whose rooms must be equal to the last digit.
+        self.assertEqual({p.name for p in ROOT.glob('acs_*.py') if re.search(
+            r'def _?same_core|core_id[\'"]\)\s*==\s*\w+\.get\([\'"]core_id|core_id[\'"]\) or tuple\(', p.read_text(encoding='utf-8'))}, {'acs_stairs.py'})
+        for name in ('acs_plan_drafting', 'acs_report_facts', 'acs_residential_generation', 'acs_designer_draw'):
+            self.assertRegex((ROOT / (name + '.py')).read_text(encoding='utf-8'), r'from acs_core_align import [^\n]*\bjoined\b', name)
+
     def test_every_reader_uses_the_one_measure(self):
         import acs_agent_designer
         import acs_typology_common

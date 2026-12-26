@@ -48,6 +48,9 @@ import re
 import sys
 import unicodedata
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from acs_core_align import core_ids, joined  # noqa: E402  (beside this file: the sandbox mounts them)
+
 STAIR_ROLES = frozenset({"stairs", "stair", "staircase", "stairwell", "fire_stair", "escape_stair"})
 LIFT_ROLES = frozenset({"elevator", "lift", "service_elevator", "freight_elevator", "service_lift"})
 CORRIDOR_ROLES = frozenset({"corridor", "hallway", "passage"})
@@ -208,15 +211,13 @@ def levels(building):
 
 
 def _core_count(building, roles):
-    seen = set()
+    """How many stairs, or lifts, the building has: one core is one on every storey (acs_core_align)."""
+    cores, seen = core_ids(building), set()
     floors = building.get("floors") if isinstance(building.get("floors"), dict) else {}
-    for floor in floors.values():
+    for template, floor in floors.items():
         for room in _rooms(floor):
             if _role(room) in roles:
-                size = room.get("rect")
-                key = room.get("core_id") if isinstance(room.get("core_id"), str) and room["core_id"] else \
-                    tuple(round(float(v), 2) for v in size) if _size(room) else id(room)
-                seen.add(key)
+                seen.add(cores.get((template, room.get("id"))) or id(room))
     return len(seen)
 
 
@@ -330,20 +331,9 @@ def _floor_offset(room, elevation, fh):
     return 0.0 if offset != 0.0 and abs(offset) >= fh - 1e-9 else offset
 
 
-def _same_core(room, other):
-    if not isinstance(other, dict) or str(other.get("role") or "").lower() not in DRAWN_STAIR_ROLES:
-        return False
-    if room.get("core_id") and other.get("core_id"):
-        return other.get("core_id") == room.get("core_id")
-    a, b = room.get("rect"), other.get("rect")
-    return (isinstance(b, list) and len(b) == 4 and all(_number(v) is not None for v in b)
-            and all(abs(float(p) - float(q)) <= 0.01 for p, q in zip(a, b)))
-
-
 def _stair_rise(building, level, room, rows, fh):
-    floors = building.get("floors") if isinstance(building.get("floors"), dict) else {}
-    rows = [(e, lv) for e, lv in rows if lv is level or lv.get("kind") != "roof"
-            or any(_same_core(room, r) for r in _rooms(floors.get(lv.get("template"))))]
+    mates = joined(building, level.get("template"), room)
+    rows = [(e, lv) for e, lv in rows if lv is level or lv.get("kind") != "roof" or lv.get("template") in mates]
     position = next((i for i, (_, lv) in enumerate(rows) if lv is level), None)
     if position is None:
         return fh
@@ -352,7 +342,7 @@ def _stair_rise(building, level, room, rows, fh):
         k = position + step
         if 0 <= k < len(rows):
             elevation, other = rows[k]
-            mate = next((r for r in _rooms(floors.get(other.get("template"))) if _same_core(room, r)), None)
+            mate = mates.get(other.get("template"))
             if mate is not None:
                 return round(abs(elevation + _floor_offset(mate, elevation, fh) - here), 6) or fh
     return fh

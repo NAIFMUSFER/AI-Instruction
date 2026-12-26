@@ -352,7 +352,9 @@ def _lift_room_voids(building, bid, levels):
     the storey directly below gets an opening the shaft's clear size, so no floor plate caps
     the shaft; the roof still covers its top. The plate runs on under the shaft's walls: cut
     to their centre lines, it left a slot in the outside wall between two storeys of a real
-    hotel (2026-12-23). A lift object keeps its own core above."""
+    hotel (2026-12-23). A lift object keeps its own core above. The same place is the review's
+    (acs_core_align.same_place): a lift it passed as one shaft is opened as one."""
+    from acs_core_align import same_place
     half = float(building.get("wall_t") or DEFAULTS["wall_thickness_m"]) / 2.0
     order = sorted(levels, key=lambda l: l["index"])
     rooms = {}
@@ -368,8 +370,7 @@ def _lift_room_voids(building, bid, levels):
     voids = []
     for lower, lvl in zip(order, order[1:]):
         for sid, rc in rooms.get(lvl["index"], []):
-            if not any(all(abs(a - b) <= 0.05 for a, b in zip(rc, low))
-                       for _, low in rooms.get(lower["index"], [])):
+            if not any(same_place(rc, low) for _, low in rooms.get(lower["index"], [])):
                 continue
             voids.append({"id": "%s.lift_void_%d" % (lvl["id"], len(voids)), "type": "FLOOR_OPENING",
                           "building_id": bid, "level_id": lvl["id"], "level_index": lvl["index"],

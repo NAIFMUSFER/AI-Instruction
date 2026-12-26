@@ -11,7 +11,8 @@ import { _pyRound, buildRelationships, extractExits, findEgress } from './viewer
 
 /* Final audit 524 (A-1): twin of acs_arch._lift_room_voids. A lift drawn as a room
    (role «elevator», no lift object) above a lift room of the same footprint on the
-   storey below gets a floor opening of its clear size, so no plate caps the shaft and the
+   storey below (within 0.1 m, acs_core_align.PLACE_TOL_M: the review's «same place») gets a
+   floor opening of its clear size, so no plate caps the shaft and the
    plate still runs under its walls; the roof covers the top. */
 const _A_LIFT_ROLES=['elevator','lift'];
 const _aInside=(rc,half)=>rc[2]<=2*half||rc[3]<=2*half?rc.slice():
@@ -32,7 +33,7 @@ function _aLiftRoomVoids(building,bid,levels){
   order.slice(1).forEach((lvl,k)=>{
     const lower=rooms.get(order[k].index)||[];
     (rooms.get(lvl.index)||[]).forEach(([sid,rc])=>{
-      if(!lower.some(([,low])=>rc.every((v,j)=>Math.abs(v-low[j])<=0.05))) return;
+      if(!lower.some(([,low])=>rc.every((v,j)=>Math.abs(v-low[j])<=0.1+1e-9))) return;
       voids.push({id:lvl.id+'.lift_void_'+voids.length,type:'FLOOR_OPENING',
         building_id:bid,level_id:lvl.id,level_index:lvl.index,
         core_id:sid+'.lift_shaft',core_type:'ELEVATOR_SHAFT',rect:_aInside(rc,half),
