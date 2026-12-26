@@ -396,9 +396,10 @@ class WhereTheExitRulesMeet(unittest.TestCase):
     NORTH = RP.door("N", 3), RP.door("N", 11)
 
     def test_a_door_onto_an_open_space_people_leave_by_is_a_door_outside(self):
-        for front in ("porch", "terrace", "arcade", "canopy", "sidewalk", "plaza", "yard", "garden", "parking", "forecourt"):
+        for front, walls in [(f, "none") for f in ("porch", "terrace", "canopy", "sidewalk", "plaza", "yard", "garden", "parking")] + [
+                (f, []) for f in ("arcade", "forecourt", "portico")]:
             with self.subTest(front=front):
-                self.assertTrue(RP.review(shop_hall(*self.NORTH, front=front))["can_approve"])
+                self.assertTrue(RP.review(shop_hall(*self.NORTH, front=front, walls=walls))["can_approve"])
         gate = RP.door("N", 7, 1.4)
         for front in ("courtyard", "sahn"):
             for way_out, told in ((gate, False), (None, True)):       # a court with no gate leads nobody out
@@ -423,6 +424,25 @@ class WhereTheExitRulesMeet(unittest.TestCase):
                         self.assertIn(word, told)
         told, = exits_told(shop_hall(RP.door("N", 3)), "ROOM_EXITS")
         self.assertNotIn("مرسومة مغلقة", told)
+
+    def test_nobody_leaves_a_hall_by_a_portico_the_sheets_draw_closed(self):
+        """26 Dec 2026: a showroom, a classroom or a wedding hall whose only two doors open into a portico or an
+        arcade with walls «none» was approved: the sheets draw the building's outline round these roles, so nobody
+        walks out of one. A list of walls is drawn as it is written, and one door elsewhere is still one."""
+        for front, name in (("portico", "الرواق"), ("arcade", "الرواق الجانبي"), ("forecourt", "الساحة الأمامية"),
+                            ("colonnade", "رواق الأعمدة"), ("loggia", "اللوجيا")):
+            for kind, role in (("retail", "showroom"), ("school", "classroom"), ("hall", "hall"), ("mosque", "prayer_hall")):
+                for walls, shut in (("none", True), (None, True), ([], False), (["E", "W"], False)):
+                    for to in (None, "outside"):
+                        with self.subTest(front=front, kind=kind, walls=walls, to=to):
+                            doors = [dict(d, **({"to": to} if to else {})) for d in self.NORTH]
+                            model = shop_hall(*doors, front=front, walls=walls, kind=kind, role=role)
+                            model["floors"]["ground"]["rooms"][-1]["name"] = name
+                            told = exits_told(model, "ROOM_EXITS")
+                            self.assertEqual(len(told), int(shut))
+                            for word in ("«المعرض» في الدور الأرضي", "لا يُحسب باب يفتح على «%s» لأن المساحة هناك مرسومة مغلقة" % name,
+                                         "افتح جانبًا من «%s» على الخارج، أو أضف بابين متباعدين" % name) if shut else ():
+                                self.assertIn(word, told[0])
 
     def test_a_space_outside_is_told_as_the_sheets_draw_it(self):
         """26 Dec 2026: a canopy with a gate drawn in its wall was told «بلا فتحة», and so was a terrace upstairs with

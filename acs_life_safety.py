@@ -544,7 +544,7 @@ def check(building, sprinklered=True):
             from acs_geometry_contract import INDUSTRIAL_TYPES
             industrial = str((building.get("meta") or {}).get("type") or "").strip().lower() in INDUSTRIAL_TYPES
             roles = {r.get("id"): str(r.get("role") or "") for r in rooms}
-            ways_out = None
+            ways_out = drawn = None
             for room in occupied:
                 role = str(room.get("role") or "")
                 if not gathers(role, industrial):
@@ -552,15 +552,19 @@ def check(building, sprinklered=True):
                 if _rect(room)[2] * _rect(room)[3] / CROWD_PERSON_M2 <= SINGLE_EXIT_MAX:
                     continue
                 if ways_out is None:
-                    ways_out = exit_doors(rooms, industrial, index <= 0)
-                out, shut, closed = _exit_doors(room, roles, rooms, ways_out)
+                    # A portico or an arcade whose walls are «none» has the building's outline round it on
+                    # the sheets: a hall whose only two doors open into one was approved (26 Dec 2026).
+                    from warehouse_planning import _outlined
+                    drawn = [_outlined(r) for r in rooms]
+                    ways_out = exit_doors(drawn, industrial, index <= 0)
+                out, shut, closed = _exit_doors(room, roles, drawn, ways_out)
                 if out < 2:
                     # The storey's note says how many people are counted on it; a second count of the
                     # same hall, by another table, read as an error (26 Dec 2026).
                     # A door drawn under a canopy with a wall on every side: the customer sees two doors
                     # on the plan, so the message names the space and says why one is not counted. On the
                     # street storey alone: no door of an upper storey leads outside.
-                    why = [(r, shut_space(r, rooms, room)) for r in closed] if index == 0 else []
+                    why = [(r, shut_space(r, drawn, room)) for r in closed] if index == 0 else []
                     names, gated = (" و".join(dict.fromkeys("«%s»" % said_name(r) for r, how in why if how == kind))
                                     for kind in ("closed", "gate"))
                     tell("ROOM_EXITS", room.get("id"), True,

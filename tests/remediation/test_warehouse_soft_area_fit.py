@@ -185,6 +185,18 @@ class OneBuilding(unittest.TestCase):
                 r['rect'][0] += 0.3          # a gap of 30 cm between the halls and the office block
         self.one(fit_soft_area(plan, [], 1500))
 
+    def test_the_step_a_court_is_drawn_away_by_is_no_slot(self):
+        """26 Dec 2026: a court drawn 0.5 m from the hall was pulled against its wall, and the docks lost it."""
+        for role in ('courtyard', 'canopy', 'portico', 'ramp'):
+            for target in (1500, 2300):
+                with self.subTest(role=role, target=target):
+                    plan = neighbours()
+                    room = next(r for r in plan['floors']['ground']['rooms'] if r['id'] == 'sp')
+                    room.update(role=role, rect=[45.5, 54.5, 7.5, 15.5])
+                    now = rects(fit_soft_area(plan, [], target))
+                    self.assertGreater(now['sp'][0] - now['sto'][0] - now['sto'][2], .2)
+                    self.assertGreater(now['sp'][1] - now['wc'][1] - now['wc'][3], .2)
+
     def test_a_passage_left_open_stays_wide_enough_to_walk_through(self):
         plan = neighbours()
         for r in plan['floors']['ground']['rooms']:
@@ -231,6 +243,18 @@ class OnItsLand(unittest.TestCase):
         said = [n for n in notes if 'مساحة المبنى المطلوبة' in n]
         self.assertEqual(len(said), 1, notes)
         self.assertIn('3900 م²', said[0])
+
+    def test_the_canopies_outside_are_part_of_the_stated_area(self):
+        """The halls are fitted to what the canopies outside leave of the stated area, and the note names the stated one."""
+        for target, said in ((2000, 'تبلغ مساحة المبنى 2000 م² المطلوبة'), (4200, 'مساحة المبنى المطلوبة 4200 م²')):
+            with self.subTest(target=target):
+                plan, why = fit_to_land(neighbours(), [], target, intents=intents(rec=3, shp=2), court=35.0, truck=16.5, outside=300.0)
+                area = generated_indoor_area(plan)
+                self.assertTrue(abs(area - 1700) < .1 if target == 2000 else area < 3900, area)
+                notes = plan['meta'].get('assumptions', []) + why
+                self.assertTrue([n for n in notes if said in n], notes)
+                if target == 4200:
+                    self.assertIn('والمرسوم %s م²' % WP._fmt(area + 300), ' '.join(notes))
 
     def test_docks_no_wall_of_the_land_holds_are_said(self):
         rows = [{'id': 'd', 'metric': 'dock_count', 'expected': 30, 'confirmed': True, 'source': 'requested', 'evidence': '30'}]

@@ -2167,10 +2167,22 @@ behind and below it, so an undrawn aisle on the ground storey does not set it of
 - A warehouse or factory whose only vehicle door leads into a portico or a driveway with a closed
   wall behind it is refused as having no loading door, and so is an imported distribution centre
   whose hall opens on a yard entered only by a person's gate or a gap of about 1 m.
-- A canopy or porch that a reply walls all round with no door is still refused as unreachable.
+- A quick warehouse draws a canopy or porch nobody can come into without walls, and says so. In
+  other designs, where the building's own size is stated, and where two storeys share one floor
+  plan, it is still refused as unreachable.
+- A wedding hall or a mosque whose only doors open into a portico, arcade, forecourt, colonnade or
+  loggia stated without walls is refused, because the sheets draw that space closed.
 - An open zone whose only door is a truck door is still counted as having a way in for people.
-- Open ground that a reply draws with walls becomes site ground without walls. The note says so and
-  how to ask for walls. Outside spaces counted by a confirmed requirement stay rooms.
+- In a quick warehouse a yard, courtyard, terrace, ramp or forecourt outside the building becomes
+  site ground without walls and does not count in the area. Canopies, porches and porticos stay
+  rooms and count. The note says so and how to ask for walls. Outside spaces counted by a confirmed
+  requirement stay rooms.
+- When a reply draws two yards on the same spot between the halls, the second goes to free land if
+  it is a car park; otherwise it is left out, and the note says so.
+- A quick warehouse order that states both the building's own width and depth and a smaller area is
+  refused for the area.
+- Two walled dock halls about 100 m long, one on each side of the storage, can be refused for the
+  walk to an exit, and so can a warehouse with a walled arcade about 88 m long.
 - On badly overcrowded land some quick warehouse orders still end in an error for rooms that stand
   on each other (6 of 120 such orders when last measured).
 - On badly overcrowded land a quick warehouse can come out in separate pieces; its note
