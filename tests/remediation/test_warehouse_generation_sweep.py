@@ -383,7 +383,8 @@ class TruckDoors(unittest.TestCase):
                                   ('storage', 'تخزين معدات الأمن والسلامة', 14), ('maintenance', 'ورشة صيانة الشاحنات', 14),
                                   ('hall', 'صالة', 14), ('corridor', 'ممر التحميل', 14), ('storage', 'مخزن جانبي', 4.8),
                                   ('maintenance', 'ورشة الأبواب', 14), ('maintenance', 'صالة إنتاج المغاسل', 14),
-                                  ('circulation', 'ممر بوابة الشاحنات', 14), ('maintenance', 'مخزن قطع الغيار', 14)):
+                                  ('circulation', 'ممر بوابة الشاحنات', 14), ('maintenance', 'مخزن قطع الغيار', 14),
+                                  ('maintenance', 'غرفة ورشة الصيانة', 14), ('circulation', 'ممر الشحن', 14)):
             with self.subTest(role=role, name=name):
                 got, told, view = self.beside('، وباب شاحنات من الشرق', ('x', role, name, [48, 50, width, 18], 'full', None))
                 self.assertEqual((got, told), ([('x', 'E')], []))
@@ -417,14 +418,35 @@ class TruckDoors(unittest.TestCase):
 
     def test_a_guards_room_and_a_washroom_are_known_by_role_or_by_name(self):
         for role, name, wc, guard in (
-                ('staff', 'دورات المياه', 1, 0), ('office', 'حمامات العمال', 1, 0), ('warehouse_restroom', 'خدمات', 1, 0),
+                ('staff', 'دورات مياه', 1, 0), ('office', 'حمامات العمال', 1, 0), ('warehouse_restroom', 'خدمات', 1, 0),
                 ('storage_wc', 'دورة مياه', 1, 0), ('staff', 'غرفة البواب', 0, 1), ('', 'بوابة الدخول', 0, 1),
                 ('office', 'غرفة الحارس', 0, 1), ('warehouse_guard', 'غرفة', 0, 1), ('staff', 'مكتب الأمن', 0, 1),
-                ('maintenance', 'ورشة الأبواب', 0, 0), ('storage', 'مخزن معدات الأمن', 0, 0), ('circulation', 'بوابة الشاحنات', 0, 0),
-                ('', 'مخزن المغاسل', 0, 0), ('hall', 'صالة الأبواب', 0, 0), ('maintenance', 'صيانة البوابات', 0, 0)):
+                ('staff', 'غرفة أمن بوابة الشاحنات', 0, 1), ('other', 'غرفة بوابة الشاحنات', 0, 1), ('office', 'غرفة أمن البوابات', 0, 1),
+                ('maintenance', 'ورشة الأبواب', 0, 0), ('maintenance', 'غرفة ورشة البوابات', 0, 0), ('storage', 'مخزن معدات الأمن', 0, 0),
+                ('circulation', 'بوابة الشاحنات', 0, 0), ('circulation', 'ممر بوابة الشاحنات', 0, 0), ('', 'مخزن المغاسل', 0, 0),
+                ('hall', 'صالة الأبواب', 0, 0), ('maintenance', 'صيانة البوابات', 0, 0), ('security_store', 'المعدات', 0, 0),
+                ('circulation', 'ممر دورات المياه', 0, 0), ('office', 'المكاتب ودورات المياه', 0, 0)):
             with self.subTest(role=role, name=name):
                 room = {'id': 'x', 'role': role, 'name': name, 'rect': [0, 0, 6, 6]}
                 self.assertEqual((WP._is_wc(room), WP._is_guard(room)), (bool(wc), bool(guard)))
+
+    def test_rooms_behind_a_corridor_named_for_the_washrooms_open_into_it(self):
+        """26 Dec 2026: read as a washroom itself, «ممر دورات المياه» upstairs left both washrooms with no door, and a plan
+        approved before was refused."""
+        for name in ('ممر دورات المياه', 'ممر الخدمات'):
+            with self.subTest(name=name):
+                stair = lambda i: ('st%d' % i, 'stairs', 'الدرج', [48, 50, 7, 3.6], ['N', 'S', 'E'], None)
+                plan, view, _ = generated('مستودع على أرض 80 × 80 م، 2 دور، الشارع شمالي، فيه 4 أرصفة تحميل. ومكتب ودورات مياه في الدور الأول.', (80, 80), [
+                    ('rec', 'receiving', 'الاستلام والشحن', [8, 36, 40, 14], 'none', {'docks': [{'edge': 'N', 'count': 4}]}),
+                    ('sto', 'storage', 'التخزين', [8, 50, 40, 18], 'none', None), ('off', 'office', 'مكاتب الاستقبال', [48, 36, 10, 14], 'full', None),
+                    stair(0), ('ele', 'electrical', 'غرفة الكهرباء', [55, 50, 3, 3.6], 'full', None),
+                    ('x', 'storage', 'مخزن المواد', [48, 53.6, 10, 14.4], 'full', None)], [
+                    ('sto2', 'storage', 'تخزين علوي', [8, 50, 40, 18], 'none', None), stair(1), ('of1', 'office', 'مكتب الإدارة', [48, 53.6, 10, 6.4], 'full', None),
+                    ('co1', 'circulation', name, [48, 60, 10, 2], 'full', None), ('w1', 'staff', 'دورة مياه الرجال', [48, 62, 5, 6], 'full', None),
+                    ('w2', 'staff', 'دورة مياه النساء', [53, 62, 5, 6], 'full', None)], [req('dock_count', 4)])
+                self.assertTrue(approvable(view), why(view))
+                wash = {r['id']: [d['edge'] for d in r['doors']] for r in plan['floors'][plan['levels'][1]['template']]['rooms'] if r['id'] in ('w1', 'w2')}
+                self.assertEqual((len(wash['w1']), wash['w2']), (1, ['N']))
 
     def test_a_store_of_doors_or_basins_is_fitted_to_the_stated_area(self):
         """The same names kept the store at the size the planner drew: 1,300 m² asked, 1,800 drawn, refused."""
