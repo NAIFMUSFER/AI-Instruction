@@ -303,6 +303,12 @@ def scoped(building):
     return any(r.get('unit_id') and r.get('role') in FLAT_BEHIND_ROLES
                for f in building.get('floors',{}).values() for r in f.get('rooms',[]))
 
+def lived_in(rooms):
+    """The unit_ids that are someone's home or a hotel guest's: the flats over a shop, an imam's flat.
+    No building is asked for one, so its designer needs no word of it."""
+    return {r['unit_id'] for r in rooms if isinstance(r.get('unit_id'),str) and r['unit_id']
+            and str(r.get('role') or '').lower() in SLEEPING|{'living','majlis','guest_room','suite'}}
+
 def edge(room, side):
     x,z,w,d=room['rect']
     return (z if side=='N' else z+d,x,x+w) if side in {'N','S'} else (x if side=='W' else x+w,z,z+d)

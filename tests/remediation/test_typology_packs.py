@@ -291,6 +291,10 @@ class OfficeViolations(unittest.TestCase):
         for t in ('ground', 'typical'):
             rooms(b, t)['wc_men']['role'] = 'storage'
         self.assertIn('FIXTURES_NONE', codes(OFFICE, b, self.OPT)[0])
+        for r in rooms(b, 'ground').values():         # the guard's own flat: its toilet is no toilet of the offices
+            if r['id'] in ('wc_men', 'office_ne'):
+                r.update(unit_id='guard', role={'wc_men': 'bathroom', 'office_ne': 'bedroom'}[r['id']])
+        self.assertIn('FIXTURES_NONE', codes(OFFICE, b, self.OPT)[0])
 
     def test_one_stair_for_an_upper_storey_of_79_people(self):
         b = F.office()

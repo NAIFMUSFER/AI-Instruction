@@ -25,7 +25,7 @@ from collections import defaultdict
 import acs_geometry_contract as GC
 from acs_geometry_contract import OUTSIDE_FACE_ROLES, core_room, lift_room, people_lift, stair_room
 from acs_api_errors import people
-from acs_residential_access import ENTRANCE_ROLES
+from acs_residential_access import ENTRANCE_ROLES, lived_in
 from acs_storey_names import floor_name, street_index
 
 EPS = 1e-4
@@ -43,8 +43,6 @@ CIRCULATION_ROLES = frozenset({'corridor', 'lobby', 'entrance', 'reception', 'wo
                                'residential_lobby'})     # beside the stairs and lifts (core_room)
 TOILET_ROLES = frozenset({'toilet', 'toilet_male', 'toilet_female', 'toilet_accessible',
                           'toilet_students', 'toilet_staff', 'bathroom'})
-# The rooms that make a unit someone's home, or a guest's.
-LIVED_IN = frozenset({'bedroom', 'living', 'majlis', 'guest_room', 'suite'})
 
 # Sources cited by the tables. Each pack adds its own; keys are stable.
 SOURCES = {
@@ -785,7 +783,7 @@ def fixture_findings(building, groups, male_share, source, roles=TOILET_ROLES, s
     toilets within one storey (default: every occupied room)."""
     out = []
     # A flat's own toilet, or a guest room's, serves nobody else.
-    homes = {r.get('unit_id') for t, _, _ in storeys(building) for r in rooms_of(building, t) if role(r) in LIVED_IN} - {None}
+    homes = lived_in(r for t, _, _ in storeys(building) for r in rooms_of(building, t))
     rooms = [(t, i, r) for t, i, _ in storeys(building) for r in rooms_of(building, t)
              if role(r) in roles and r.get('unit_id') not in homes]
     instances = {t: n for t, _, n in storeys(building)}
