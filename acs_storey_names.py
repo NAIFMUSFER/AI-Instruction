@@ -159,7 +159,8 @@ def over_another(level):
     """Whether the lowest storey of a file, not numbered as the ground, stands over one the file leaves
     out: True where its name, its height or its number says so, False where it calls itself the ground
     floor or stands at the ground's height, None where its doors must tell (acs_residential_access.
-    street_storey): one called «الدور الأول» at height 0 is an only storey as often as an upper one."""
+    street_storey): one called «الدور الأول» at height 0, or at none, is an only storey as often as an
+    upper one."""
     height = _elevation(level)
     low = height is not None and abs(height) < -BELOW_GRADE_M
     for key in ('name', 'id', 'kind', 'template'):
@@ -167,6 +168,8 @@ def over_another(level):
         ground, upper = _GROUND_WORDS.search(text), _UPPER_WORDS.search(text)
         if ground and not (upper and upper.start() < ground.start()):
             return False
+        if upper and height is None and re.search('اول|first', upper.group()):
+            break
         if upper:
             return None if low else True
     if height is not None and height >= STOREY_UP_M or type(level.get('index')) is int and level['index'] > 1 and not low:

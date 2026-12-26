@@ -538,15 +538,21 @@ class WhereTheExitRulesMeet(unittest.TestCase):
         counted = lambda model: LS._storeys(model)[0][0]
         for level, at in (({"name": None, "elevation": None, "id": None}, 0), ({"name": "الدور الأرضي", "elevation": None}, 0),
                           ({"name": "Ground floor", "elevation": 3.2}, 0), ({"name": "الدور الأول", "elevation": 0}, 0),
-                          ({"name": None, "elevation": .6}, 0), ({}, 1), ({"name": None}, 1), ({"elevation": None}, 1),
-                          ({"name": "الطابق العلوي", "elevation": None}, 1), ({"name": "First floor", "elevation": None}, 1),
+                          ({"name": None, "elevation": .6}, 0), ({}, 1), ({"name": None}, 1), ({"elevation": None}, 0),
+                          ({"name": "الطابق العلوي", "elevation": None}, 1), ({"name": "First floor", "elevation": None}, 0),
+                          ({"name": "الدور الثاني", "elevation": None}, 1),
                           ({"name": None, "elevation": None, "id": None, "index": 2}, 2)):
             with self.subTest(level=level):
                 self.assertEqual(counted(self.one_floor("office", "open_office", out=[straight], **level)), at)
         for front, at in (("porch", 0), ("yard", 0), ("balcony", 1)):
-            with self.subTest(front=front):
-                out = RP.room("out", front, [12, 0, 3, 10], RP.door("W", 5), name="أمام القاعة", walls="none")
-                self.assertEqual(counted(self.one_floor("retail", "shop", out, out=[straight], name=None, elevation=None, id=None)), at)
+            for name in (None, "الدور الأول"):
+                with self.subTest(front=front, name=name):
+                    out = RP.room("out", front, [12, 0, 3, 10], RP.door("W", 5), name="أمام القاعة", walls="none")
+                    self.assertEqual(counted(self.one_floor("retail", "shop", out, out=[straight], name=name, elevation=None, id=None)), at)
+        only = shop_hall(RP.door("N", 3), size=(7, 6))        # a shop of one storey a file calls «الدور الأول», with no height
+        only["levels"][0].update(index=1, name="الدور الأول")
+        only["levels"][0].pop("elevation", None)
+        self.assertEqual((A.street_storey(only), exits_told(only, "EGRESS_EXITS_SHORT")), (1, []))
 
     def test_a_building_numbered_from_one_is_counted_from_its_ground_floor(self):
         model = corridor_building("office", 2)
