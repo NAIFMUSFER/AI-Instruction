@@ -353,8 +353,38 @@ RESIDENTIAL_TYPE_WORDS = frozenset({
 # A building type that names flats: its common stair serves several dwellings.
 APARTMENT_TYPE_WORDS = frozenset({"apartment", "apartments", "flat", "flats", "شقة", "شقق", "عمارة", "عمائر"})
 
-# One that names one house: its stair serves one home, and its rooms are one dwelling.
-HOUSE_TYPE_WORDS = frozenset({"villa", "house", "townhouse", "duplex", "home", "فيلا", "فيلة", "فلة", "بيت", "منزل", "قصر", "دوبلكس"})
+# One that names one house: its stair serves one home, and its rooms are one dwelling. The whole
+# phrase must name it (one_house_type): «بيت شباب», «بيت ضيافة», "guest_house", "nursing_home" and
+# "club_house" hold a house word and are no family's home. Letters as _type_words writes them.
+HOUSE_TYPE_WORDS = frozenset({
+    "villa", "house", "townhouse", "duplex", "home", "فيلا", "فيله", "فله", "بيت", "منزل", "قصر", "دوبلكس", "دبلكس",
+    "تاونهاوس", "هاوس"})
+# What a house's own type may say of it beside the word: its family, its size, its look, its storeys.
+_HOUSE_DETAIL_WORDS = frozenset({
+    "private", "residential", "residence", "single", "family", "detached", "semi", "attached", "terraced", "row", "town",
+    "small", "medium", "large", "luxury", "modern", "contemporary", "classic", "traditional", "one", "two", "three", "storey",
+    "storeys", "story", "stories", "floor", "floors", "level", "levels", "building", "with", "and", "basement", "pool",
+    "garden", "annex", "خاص", "خاصه", "سكني", "سكنيه", "عائلي", "عائليه", "مستقل", "مستقله", "صغير", "صغيره", "كبير", "كبيره",
+    "فاخر", "فاخره", "حديث", "حديثه", "مودرن", "تاون", "دور", "دورين", "دوران", "ادوار", "طابق", "طابقين", "طوابق", "مبني", "من",
+    "مع", "و", "قبو", "ملحق", "مسبح", "حديقه"})
+
+
+def _type_words(kind) -> set:
+    """The words of a building's type, lower case, with the letters people write in two ways made one."""
+    text = str(kind or "").lower().translate(str.maketrans("أإآةى", "اااهي"))
+    return set(re.findall(r"[^\W\d_]+", text))
+
+
+def one_house_type(kind) -> bool:
+    """True when the whole of a building's type names one house: «فيلا سكنية من دورين» does, «بيت ضيافة»
+    and "staff_house" do not. A phrase it does not know names no house, and the brief is read instead."""
+    words = _type_words(kind)
+    return bool(words & HOUSE_TYPE_WORDS) and words <= HOUSE_TYPE_WORDS | _HOUSE_DETAIL_WORDS
+
+
+def plain_home_type(kind) -> bool:
+    """True for no type at all and for one that says a dwelling and nothing else: «سكني», «فيلا»."""
+    return _type_words(kind) <= HOUSE_TYPE_WORDS | _HOUSE_DETAIL_WORDS
 
 
 def residential_type(kind) -> bool:

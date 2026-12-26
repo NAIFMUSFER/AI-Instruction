@@ -659,6 +659,62 @@ class EachHomeByItsOwnWay(unittest.TestCase):
         self.assertEqual([i for i in review(apart, brief='فيلا دورين')['advisories'] if 'خارج البيت' in i['message']], [])
 
 
+def shared_home(kind, *own):
+    """One storey where people who are no family live: a corridor, four bedrooms and their shared washroom."""
+    beds = [room('w%d' % i, 'bedroom', [6 + 5 * i, 0, 5, 6], door('S', 2.5, 1.1), name='غرفة نزلاء %d' % (i + 1),
+                 windows=[window('N', 2.5)]) for i in range(4)]
+    return building([(0, 'g', [
+        room('lob', 'lobby', [0, 6, 6, 2], door('W', 1, 1.6), door('E', 1, 1.6), name='الاستقبال'),
+        room('cor', 'corridor', [6, 6, 20, 2], door('W', 1, 1.6), door('E', 1, 1.2), *[door('N', 2.5 + 5 * i, 1.1) for i in range(4)],
+             *[door('S', 2.5 + 5 * i, 1.1) for i in range(3)], name='الممر'),
+        *beds,
+        room('wash', 'bathroom', [6, 8, 5, 6], door('N', 2.5, 1.1), name='دورات مياه', windows=[window('S', 2.5, .6)]),
+        room('din', 'dining', [11, 8, 5, 6], door('N', 2.5, 1.1), name='صالة الطعام', windows=[window('S', 2.5)]),
+        room('kit', 'kitchen', [16, 8, 5, 6], door('N', 2.5, 1.1), name='المطبخ', windows=[window('S', 2.5)]),
+        *own])], kind=kind, site=(42, 20))
+
+
+class WhoLivesInIt(unittest.TestCase):
+    """The independent checker, 26 December 2026: a guest house, a care home and a club were read as one villa for
+    the word «house» or «home» in their type, and refused for a washroom «يجمع عدة غرف»."""
+
+    SHARED = ('nursing_home', 'nursing home', 'elderly_care_home', 'care home', 'guest_house', 'staff_house', 'youth_house',
+              'club_house', 'community_house', 'coffee_house', 'house_museum', 'villa_compound', 'بيت ضيافة', 'بيت شباب',
+              'منزل للمسنين', 'قصر أفراح', 'قصر مؤتمرات', 'قصر احتفالات', 'مطعم بيت المندي', 'dormitory', 'labor_housing')
+    HOUSES = ('villa', 'Villa', 'house', 'townhouse', 'private_villa', 'residential_villa', 'two-storey house', 'فيلا', 'فيلة', 'فله',
+              'فيلا سكنية', 'فيلا خاصة من دورين', 'بيت', 'منزل عائلي', 'قصر', 'دوبلكس', 'دبلكس', 'تاون هاوس')
+
+    def test_the_whole_type_names_a_house_or_none_of_it_does(self):
+        import acs_drafting_standards as DS
+        import acs_life_safety as LS
+        for names, one in ((self.SHARED, False), (self.HOUSES, True), (('', None, 'سكني', 'residential', 'office'), False)):
+            for kind in names:
+                with self.subTest(kind=kind):
+                    self.assertIs(DS.one_house_type(kind), one)
+                    self.assertIs(LS._single_dwelling(shared_home(kind)), one, 'the exits ask the same owner')
+                    self.assertEqual(A.dwelling_kind(shared_home(kind), 'مخطط') == A.SINGLE_DWELLING, one)
+
+    def test_a_place_people_share_is_not_refused_as_a_villa(self):
+        for kind, brief in (('nursing_home', 'دار مسنين 8 نزلاء دور واحد'), ('guest_house', 'نزل 4 غرف مع دورات مياه مشتركة'),
+                            ('staff_house', 'سكن موظفين 4 غرف'), ('club_house', 'نادي سكني')):
+            with self.subTest(kind=kind):
+                report = review(shared_home(kind), brief=brief)
+                self.assertEqual((codes(report), report['can_approve']), ([], True))
+        self.assertIn('VILLA_AGGREGATE_ROOM', codes(review(shared_home('villa'), brief='فيلا دور واحد')))
+
+    def test_the_keepers_flat_makes_no_house_of_the_building_around_it(self):
+        flat = [room('k_liv', 'living', [31, 0, 5, 6], door('E', 2), door('S', 2.5, .9), name='صالة المشرف', windows=[window('N', 2.5)]),
+                room('k_bed', 'bedroom', [31, 6, 5, 4], door('N', 2.5, .9), door('S', 2.5, .9), name='غرفة نوم المشرف', windows=[window('E', 2)]),
+                room('k_wc', 'bathroom', [31, 10, 5, 2.5], door('N', 2.5, .9), name='حمام المشرف', windows=[window('E', 1, .6)])]
+        for r in flat:
+            r['unit_id'] = 'keeper'
+        for kind, brief in (('labor_housing', 'سكن عمال 4 غرف'), ('guest_house', 'نزل 4 غرف'), ('club_house', 'نادي'), ('', 'سكن عمال')):
+            with self.subTest(kind=kind):
+                model = shared_home(kind, *copy.deepcopy(flat))
+                self.assertEqual(A.dwelling_kind(model, brief), A.APARTMENTS)
+                self.assertEqual(codes(review(model, brief=brief)), [])
+
+
 class DoorsOntoAFall(unittest.TestCase):
     """An upper storey's door that opens onto no floor stops the plan, whatever carries it."""
 

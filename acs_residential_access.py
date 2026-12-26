@@ -255,11 +255,23 @@ def _unit_ids(rooms):
 
 
 def _type_says(building):
-    """What the building's own type names: APARTMENTS, SINGLE_DWELLING, or None («سكني» names neither)."""
-    from acs_drafting_standards import APARTMENT_TYPE_WORDS, HOUSE_TYPE_WORDS
+    """What the building's own type names: APARTMENTS, SINGLE_DWELLING, or None («سكني», «بيت ضيافة»
+    and a type of another kind name neither)."""
+    from acs_drafting_standards import APARTMENT_TYPE_WORDS, one_house_type
     meta = building.get('meta') if isinstance(building.get('meta'), dict) else {}
     words = set(re.findall(r'[^\W\d_]+', str(meta.get('type') or '').lower()))
-    return APARTMENTS if words & APARTMENT_TYPE_WORDS else SINGLE_DWELLING if words & HOUSE_TYPE_WORDS else None
+    return APARTMENTS if words & APARTMENT_TYPE_WORDS else SINGLE_DWELLING if one_house_type(meta.get('type')) else None
+
+
+def _shares(building, rooms):
+    """True when the one home of a building shares it: its type names something else than a dwelling
+    (a guest house or a club with the keeper's flat), or a shop, a clinic or a bedroom stands
+    outside the home. The balcony, the garage and the stair left without its unit_id do not."""
+    from acs_drafting_standards import plain_home_type
+    meta = building.get('meta') if isinstance(building.get('meta'), dict) else {}
+    apart = [str(r.get('role') or '').lower() for r in rooms if isinstance(r, dict) and not r.get('unit_id')]
+    return bool(apart) and (not plain_home_type(meta.get('type')) or any(
+        role in SLEEPING or role in BUSINESS_ROLES and role not in ('office', 'store') for role in apart))
 
 
 def dwelling_kind(building, brief=None, requirements=None):
@@ -273,8 +285,7 @@ def dwelling_kind(building, brief=None, requirements=None):
     building nobody calls a house, a type or a brief that names flats, or a confirmed unit
     count other than one. A single dwelling then needs positive evidence: a type («villa»)
     or a brief that names a house, exactly one confirmed unit, or one unit_id in the whole
-    building: the balcony, the garage or the stair left without it belong to that home. A
-    shop or a clinic does not: one flat over it makes no house.
+    building, when no one else has a part of it (_shares).
     """
     if brief is None and requirements is None and _dwelling_brief.get() is not None:
         brief, requirements = _dwelling_brief.get()
@@ -287,7 +298,7 @@ def dwelling_kind(building, brief=None, requirements=None):
         return VILLA_WITH_UNITS
     occupied = Counter(l.get('template') for l in levels
                        if isinstance(l, dict) and l.get('kind') != 'roof')
-    house_ids, repeated, business = set(), False, False
+    house_ids, repeated, rooms = set(), False, []
     for template, floor in floors.items():
         if template not in occupied or not isinstance(floor, dict) or not isinstance(floor.get('rooms'), list):
             continue
@@ -296,8 +307,7 @@ def dwelling_kind(building, brief=None, requirements=None):
             return APARTMENTS
         house_ids |= ids
         repeated |= bool(ids) and occupied[template] > 1
-        roles = {str(r.get('role') or '').lower() for r in floor['rooms'] if isinstance(r, dict)}
-        business |= any(role in BUSINESS_ROLES and role not in ('office', 'store') for role in roles)
+        rooms += floor['rooms']
     named = _type_says(building)
     house = named == SINGLE_DWELLING or said == SINGLE_DWELLING
     if repeated and not (house and len(house_ids) == 1):
@@ -311,7 +321,7 @@ def dwelling_kind(building, brief=None, requirements=None):
     if (any(type(n) is not int or n != 1 for n in units)
             or (per_level and (not units or any(type(n) is not int or n != 1 for n in per_level)))):
         return APARTMENTS
-    return SINGLE_DWELLING if house or units or len(house_ids) == 1 and not business else APARTMENTS
+    return SINGLE_DWELLING if house or units or len(house_ids) == 1 and not _shares(building, rooms) else APARTMENTS
 
 def scoped(building):
     return any(r.get('unit_id') and r.get('role') in FLAT_BEHIND_ROLES
