@@ -929,14 +929,17 @@ def _put(room, kind, side, centre, size, extra):
     return record
 
 
-def _door_on(room, side, lo, hi, width, extra, gap=0.3):
-    """A door of ``width`` centred in the longest free part of [lo, hi] (offsets) of one
-    edge, clear of the openings already there; None when none fits."""
-    parts = [(a, b) for a, b in _free(lo, hi, _taken(room, side), gap) if b - a >= width + 0.2 - 1e-9]
+def _door_on(room, side, lo, hi, width, extra, gap=0.3, margin=0.2, toward=0):
+    """A door of ``width`` in the longest free part of [lo, hi] (offsets) of one edge, clear of
+    the openings already there and with ``margin`` of wall to spare; None when none fits. It
+    stands in the middle, or up to 0.05 m from the end ``toward`` (-1 the low one, 1 the high)."""
+    parts = [(a, b) for a, b in _free(lo, hi, _taken(room, side), gap) if b - a >= width + margin - 1e-9]
     if not parts:
         return None
     a, b = max(parts, key=lambda p: (round(p[1] - p[0], 3), -p[0]))
-    return _put(room, 'doors', side, (a + b) / 2, (width, ROOM_DOOR_H if width < 1.5 else 2.4), extra)
+    at = width / 2 + min(0.05, max(0.0, b - a - width))
+    centre = a + at if toward < 0 else b - at if toward > 0 else (a + b) / 2
+    return _put(room, 'doors', side, centre, (width, ROOM_DOOR_H if width < 1.5 else 2.4), extra)
 
 
 def _outside_runs(room, rooms, side):
@@ -966,9 +969,219 @@ def _forklift_room(room):
             and role not in _ADMIN_ROLES and role not in _OFFICE_ROLES and not _is_wc(room)
             and not _OUTSIDE_FIRST.search(_words(room)))
 
+# ------------------------------------------ a stair's landing end ----
+# A stair of two flights has its floor landing at one short end of its room, the same end on
+# every storey. The doors were chosen a storey at a time: a corridor met the stair at its front
+# upstairs while the ground door opened at its back, into the store behind it, and a corridor
+# that met the stair in the middle of its long side opened onto the steps. Every such building
+# was refused (2026-12-26). One end is chosen for all the storeys now, every door of the stair
+# stands on its floor landing, and a corridor that stops short of it is carried to it.
+LOBBY_W = 1.5             # the strip carried to a landing: 1.2 m clear between 0.3 m walls
+LOBBY_LEAVES_M = 2.7      # the least side a room keeps after giving that strip, wall to wall
+LOBBY_NAME = 'ردهة الدرج'
 
-def _template_openings(rooms, ground, notes):
-    """Doors and windows for one storey's rooms (in place); returns the rooms given doors."""
+
+def _storey_order(building):
+    """The template of each occupied storey, lowest first (one drawn on several is there for each)."""
+    rows = [lv for lv in building.get('levels') or [] if isinstance(lv, dict) and lv.get('kind') != 'roof'
+            and lv.get('template') in (building.get('floors') or {})]
+    return [lv['template'] for lv in sorted(rows, key=lambda lv: lv['index'] if _num(lv.get('index')) else 0)]
+
+
+def _landing_runs(building, stair, end, place):
+    """{side: (lo, hi, toward)}: the parts of a stair room's walls (offsets) where a whole door
+    opens onto the floor landing at its short end ``end``, and the end of each a door stands at
+    (_door_on). ``place``: 'bottom', 'middle' or 'top' of the storeys the stair joins: no flight
+    goes down from the lowest and none goes up from the highest, so one long side of each is
+    free further along (acs_life_safety._door_onto measures the same)."""
+    import acs_drafting_standards as STD
+    import acs_life_safety as LS
+    from acs_plot_rules import wall_half
+    code, half = STD.STAIR['general'], wall_half(building, stair)
+    rect, rise = _rect(stair), building.get('floor_height')
+    along = 0 if end in ('W', 'E') else 1
+    length, span = rect[2 + along] - 2 * half, rect[3 - along] - 2 * half
+    need = LS._needed(stair, set(), None, float(rise) if _num(rise) and rise > 0 else 3.2, span,
+                      code['riser_max_m']['value'], code['tread_min_m']['value'],
+                      code.get('width_min_small_m', code['width_min_m'])['value'], code['width_min_m']['value'])[0]
+    deep = LS.FLOOR_LANDING_MIN_M + max(0.0, length - need) + LS.DOOR_OVERLAP_M      # the landing with legal flights
+    low = end in ('W', 'N')
+    first, second = {'W': 'NS', 'E': 'SN', 'N': 'WE', 'S': 'EW'}[end]     # the flight up is on the first
+    out = {end: (half, half + span, 0)}
+    for side in (first, second):
+        reach = deep
+        if place == 'bottom' and side == second:
+            reach = max(deep, 0.6 * length)
+        elif place == 'top' and side == first:
+            reach = max(deep, min(0.6 * length, LS.FLOOR_LANDING_MIN_M - 0.1 + ROOM_DOOR_W))
+        reach = min(reach, length)
+        out[side] = (half, half + reach, -1) if low else (half + length - reach, half + length, 1)
+    return out
+
+
+def _landing_ways(rooms, stair, runs):
+    """[(room, side, lo, hi, toward)]: what lies across each part of ``runs`` a door fits in
+    (offsets on the stair's walls), a passage first, then the open floor, then a walled room."""
+    out = []
+    for other in rooms:
+        if other is stair or _open_air_room(other) or _role(other) in _NOT_A_ROOM or core_kind(other) or _is_wc(other):
+            continue
+        for side, lo, hi in _shared(stair, other):
+            if side not in runs:
+                continue
+            start = _edge_line(_rect(stair), side)[1]
+            a, b, toward = runs[side]
+            line, lo2, hi2 = _edge_line(_rect(other), _OPPOSITE[side])
+            edge = 0.1 if _walls(other) else 0.0         # the jamb stands clear of the room's own corner
+            a, b = max(a, lo - start, lo2 + edge - start), min(b, hi - start, hi2 - edge - start)
+            if b - a >= ROOM_DOOR_W - 1e-9:
+                good = 4 if _role(other) in _PASS_ROLES else 3 if len(_walls(other)) < 4 else 1
+                out.append((good, other, side, a, b, toward))
+    return sorted(out, key=lambda w: (-w[0], round(w[3] - w[4], 3), EDGES.index(w[2]), str(w[1].get('id'))))
+
+
+def _landing_outside(building, rooms, stair, runs):
+    """[(side, lo, hi, toward)] parts of ``runs`` with land of the plot before them to step out on."""
+    site, out = _site(building), []
+    for side, (a, b, toward) in runs.items():
+        x, z, w, d = _rect(stair)
+        before = None if site is None else {'N': z, 'W': x, 'S': site['d'] - z - d, 'E': site['w'] - x - w}[side]
+        if before is not None and before < SLOT_M:
+            continue
+        for lo, hi in _way_out_runs(stair, rooms, side):
+            if min(b, hi) - max(a, lo) >= ROOM_DOOR_W - 1e-9:
+                out.append((side, max(a, lo), min(b, hi), toward))
+    return out
+
+
+def _lobby(rooms, stair, runs, least):
+    """(room, its new rect, the strip's rect): the strip LOBBY_W wide along the stair's long side
+    that a room between the landing and a passage gives, so the passage reaches the landing; None
+    when no room can. ``least``: {role: m2} the customer asked for: such a room keeps them."""
+    best = None
+    for good, room, side, a, b, _ in _landing_ways(rooms, stair, runs):
+        rect = _rect(room)
+        across = 0 if side in ('W', 'E') else 1
+        if good != 1 or rect[2 + across] - LOBBY_W < LOBBY_LEAVES_M or side not in runs or runs[side][2] == 0:
+            continue
+        rest, strip = list(rect), list(rect)
+        strip[2 + across], rest[2 + across] = LOBBY_W, rect[2 + across] - LOBBY_W
+        if side in ('E', 'S'):
+            rest[across] = rect[across] + LOBBY_W
+        else:
+            strip[across] = rect[across] + rect[2 + across] - LOBBY_W
+        area = sum(_rect(r)[2] * _rect(r)[3] for r in rooms if _role(r) == _role(room)) - strip[2] * strip[3]
+        if _role(room) in least and area < least[_role(room)] - 1e-6:
+            continue
+        beside = {'rect': strip}
+        meets = [r for r in rooms if r is not room and r is not stair and (_role(r) in _PASS_ROLES or len(_walls(r)) < 4)
+                 and not _open_air_room(r) and any(hi - lo >= DOOR_RUN_MIN - 1e-9 for _, lo, hi in _shared(beside, r))]
+        if meets:
+            key = (strip[2] * strip[3], str(room.get('id')))
+            if best is None or key < best[0]:
+                best = (key, room, rest, strip)
+    return best and best[1:]
+
+
+def _stair_landings(building, requirements, notes):
+    """{id(stair room): its landing runs}, one end for every storey of each stair. The end where the
+    worst storey is entered best is taken: from a passage, the open floor, a strip carried to it
+    or the land outside, and last another room. The strip is drawn here (_lobby), and told. A
+    stair with a door or a landing end already written keeps its end; one no end of which has
+    a way in on every storey keeps the doors its storeys give it, and the review says it."""
+    from acs_core_align import cores
+    from acs_plan_drafting import _entry_end
+    order, out = _storey_order(building), {}
+    if len(order) < 2:
+        return out
+    least = {}
+    for row in requirements or []:
+        if isinstance(row, dict) and row.get('metric') == 'min_space_area_by_role_m2' and _num(row.get('expected')):
+            least[_folded(str(row.get('role') or ''))[0]] = row['expected']
+    shafts = {}
+    for row in cores(building):
+        if row['kind'] == 'stairs' and row['template'] in order and isinstance(row['room'].get('id'), str):
+            shafts.setdefault(row['core'], {}).setdefault(row['template'], row['room'])
+    ground = ground_template(building)
+    for storeys in shafts.values():
+        run = [t for t in order if t in storeys]
+        if len(run) < 2:
+            continue
+        w, d = _rect(storeys[run[0]])[2:]
+        ends = 'WENS' if abs(w - d) <= 0.0025 else 'WE' if w > d else 'NS'
+        fixed = {_entry_end(r, max(w, d) == w, r.get('stair') or {}) for r in storeys.values()
+                 if r.get('doors') or (r.get('stair') or {}).get('floor_landing_end') in EDGES}
+        best = None
+        for end in ends:
+            if fixed and end not in fixed:
+                continue
+            plan, score = {}, []
+            for template in dict.fromkeys(run):
+                place = 'middle' if run.count(template) > 1 else 'bottom' if template == run[0] else \
+                    'top' if template == run[-1] else 'middle'
+                stair, rooms = storeys[template], [r for r in _rooms(building, template) if isinstance(r.get('id'), str)]
+                runs = _landing_runs(building, stair, end, place)
+                ways = _landing_ways(rooms, stair, runs)
+                good, strip = ways[0][0] if ways else 0, None
+                if good < 2 and template == ground and _landing_outside(building, rooms, stair, runs):
+                    good = 2
+                elif good < 2:
+                    strip = _lobby(rooms, stair, runs, least)
+                    good = 2 if strip else good
+                score.append(good)
+                plan[template] = (stair, runs, strip)
+            key = (min(score), sum(score))
+            if best is None or key > best[0]:
+                best = (key, plan)
+        if best is None or not best[0][0]:
+            continue
+        for template, (stair, runs, strip) in best[1].items():
+            out[id(stair)] = runs
+            if strip:
+                room, rest, rect = strip
+                ids = {r.get('id') for r in _rooms(building, template)}
+                name = next(n for n in ['stair_lobby'] + ['stair_lobby_%d' % n for n in range(2, 99)] if n not in ids)
+                room['rect'] = rest
+                building['floors'][template]['rooms'].append(
+                    {'id': name, 'role': 'corridor', 'name': LOBBY_NAME, 'walls': 'full', 'rect': rect})
+                _one_line(_rooms(building, template))
+                notes.append('أُضيفت «%s» بعرض %s م من «%s» في %s، ليصل الممر إلى بسطة الدرج لا إلى درجاته؛ راجع مقاس '
+                             'الغرفة.' % (LOBBY_NAME, _fmt(LOBBY_W), said_name(room), _storey_said(building, template)))
+    return out
+
+
+def _storey_said(building, template):
+    """The storeys a template draws, as the notes call them."""
+    from acs_storey_names import floors_text
+    return floors_text(sorted(lv['index'] for lv in building.get('levels') or [] if isinstance(lv, dict)
+                              and lv.get('template') == template and type(lv.get('index')) is int)) or 'هذا الدور'
+
+
+def _pockets(rooms, walls, met):
+    """[[room]]: the groups of open zones that are not the open floor of their storey, zones with no
+    wall between them being one group. The open floor is the group with the largest zone among
+    those ``met`` holds for (the stair arrives in them; None: any), and any with a door or a dock."""
+    left = [r for r in rooms if len(walls[id(r)]) < 4 and not _open_air_room(r) and _role(r) not in _NOT_A_ROOM]
+    groups = []
+    while left:
+        group = [left.pop(0)]
+        for one in group:
+            for other in [r for r in left if any(
+                    hi - lo >= SLOT_M and side not in walls[id(one)] and _OPPOSITE[side] not in walls[id(r)]
+                    for side, lo, hi in _shared(one, r))]:
+                left.remove(other)
+                group.append(other)
+        groups.append(group)
+    size = lambda group: max(_rect(r)[2] * _rect(r)[3] for r in group)
+    floor = max([g for g in groups if met is None or any(met(r) for r in g)], key=size, default=None)
+    return [g for g in groups if g is not floor and not any(r.get('doors') or r.get('docks') for r in g)]
+
+
+def _template_openings(rooms, ground, notes, landings=None, outside_of=None):
+    """Doors and windows for one storey's rooms (in place); returns the rooms given doors.
+    ``landings``: {id(stair room): where its doors may stand} (_stair_landings); ``outside_of``:
+    (stair room, runs) -> where its landing has land outside (_landing_outside)."""
+    landings = landings or {}
     walls = {id(r): _walls(r) for r in rooms}
     # Walled rooms (an office, a WC, a guard room); those walled on every side need a door.
     walled = [r for r in rooms if walls[id(r)] and _role(r) not in _NOT_A_ROOM and not _open_air_room(r)]
@@ -989,6 +1202,27 @@ def _template_openings(rooms, ground, notes):
     reached |= {id(r) for r in arrivals}
     opened = []
 
+    def between(room, other):
+        """[(side of room, lo, hi, margin, toward)] where a door between the two may stand: a stair's
+        floor landing alone where one of them is a stair with its end chosen."""
+        for stair, across in ((room, other), (other, room)):
+            if id(stair) in landings:
+                rows = []
+                for _, _, side, a, b, toward in _landing_ways([across], stair, landings[id(stair)]):
+                    start = _edge_line(_rect(stair), side)[1]
+                    rows.append((side if stair is room else _OPPOSITE[side], start + a, start + b, 0.0, toward))
+                return rows
+        return [(side, lo, hi, 0.2, 0) for side, lo, hi in _shared(room, other)]
+
+    # An open zone shut in by walled rooms (a corridor open on its sides between two offices and
+    # the stair) is not the open floor: it needs a way in of its own, as a walled room does.
+    pockets = [] if not ground and not arrivals else _pockets(
+        rooms, walls, None if ground else lambda r: any(between(a, r) for a in arrivals))
+    for part in pockets:
+        for r in part:
+            reached.discard(id(r))
+            walls[id(r)] = set(EDGES)
+
     def into(other):
         """How good a way in ``other`` is: the open floor, a passage, a stair, another room."""
         if id(other) not in reached or id(other) in shut and (_is_wc(other) or (
@@ -1005,22 +1239,26 @@ def _template_openings(rooms, ground, notes):
             way = into(other) if other is not room else None
             if way is None or way < least:
                 continue
-            for side, lo, hi in _shared(room, other):
-                if side not in walls[id(room)] or hi - lo < DOOR_RUN_MIN - 1e-9:
+            for side, lo, hi, margin, toward in between(room, other):
+                if side not in walls[id(room)] or hi - lo < ROOM_DOOR_W + margin - 1e-9:
                     continue
                 key = (way, round(hi - lo, 3), -EDGES.index(side), [-v for v in _rect(other)], other['id'])
                 if best is None or key > best[0]:
-                    best = (key, other, side, lo, hi)
+                    best = (key, other, side, lo, hi, margin, toward)
         if best is None:
             return False
-        _, other, side, lo, hi = best
+        _, other, side, lo, hi, margin, toward = best
         origin = _edge_line(_rect(room), side)[1]
-        if _door_on(room, side, lo - origin, hi - origin, ROOM_DOOR_W, {'to': other.get('id')}) is None:
+        if _door_on(room, side, lo - origin, hi - origin, ROOM_DOOR_W, {'to': other.get('id')}, margin=margin,
+                    toward=toward) is None:
             return False
         entered.append(other)
         return True
 
     def outside(room, width=ROOM_DOOR_W, extra=None):
+        if id(room) in landings:
+            return any(_door_on(room, side, lo, hi, width, dict({'to': 'outside'}, **(extra or {})), margin=0.0, toward=toward)
+                       for side, lo, hi, toward in (outside_of(room, landings[id(room)]) if outside_of else ()))
         for side in sorted(walls[id(room)], key=EDGES.index):
             for lo, hi in sorted(_way_out_runs(room, rooms, side), key=lambda r: r[0] - r[1]):
                 if _door_on(room, side, lo, hi, width, dict({'to': 'outside'}, **(extra or {}))):
@@ -1030,7 +1268,7 @@ def _template_openings(rooms, ground, notes):
     # The doors follow the plan, not the order its rooms are listed in: every room opens into the
     # open floor or a passage beside it; then a passage into the stair; then a room with no
     # passage beside it into the stair, the largest first; and last a room into another room.
-    pending, entered = sorted(todo, key=lambda r: (*_rect(r)[:2], r['id'])), []
+    pending, entered = sorted(todo + [r for part in pockets for r in part], key=lambda r: (*_rect(r)[:2], r['id'])), []
     size = lambda r: -_rect(r)[2] * _rect(r)[3]
 
     def step():
@@ -1051,15 +1289,22 @@ def _template_openings(rooms, ground, notes):
         room = step()
         if room is None:
             break
-        reached.add(id(room))
+        mates = next((part for part in pockets if any(room is r for r in part)), [room])
+        reached |= {id(r) for r in mates}
         opened.append(room)
         # A stair a room upstairs opened into has its door.
-        pending = [r for r in pending if r is not room and not (
+        pending = [r for r in pending if all(r is not m for m in mates) and not (
             any(r is a for a in arrivals) and any(r is e for e in entered))]
     pending = [r for r in pending if not any(r is e for e in entered)]
     if ground:
+        # People from upstairs do not leave through a store or an office alone: a stair whose
+        # landing opens into neither a passage nor the open floor gets its own door out.
+        for stair in [r for r in opened if id(r) in landings]:
+            if not any(way[0] > 1 for way in _landing_ways(rooms, stair, landings[id(stair)])) \
+                    and not any(d.get('to') == 'outside' for d in stair['doors']):
+                outside(stair)
         # One personnel entrance into the office block, where it has an outside wall.
-        block = [r for r in walled if _role(r) in _ENTRY_ROLES and id(r) in reached
+        block = [r for r in walled + [r for part in pockets for r in part] if _role(r) in _ENTRY_ROLES and id(r) in reached
                  and not _OUTSIDE_FIRST.search(_words(r)) and not _is_wc(r)]
         has_door = any(any(r is b for b in block) for r, _ in personnel_exits_of(rooms))
         for role in _ENTRY_ROLES:
@@ -1109,7 +1354,7 @@ def _one_line(rooms):
                 rect[axis + 2] = length
 
 
-def place_openings(building):
+def place_openings(building, requirements=None):
     """Doors, exits and windows for a generated warehouse (deterministic, free).
 
     Rooms that already list their doors keep them. On every occupied storey each
@@ -1122,7 +1367,9 @@ def place_openings(building):
     hold one gets it on another open zone. Walled rooms with an outside wall get a window
     (a high 0.6 m one for a WC), and every room lists its doors and windows, so the
     review measures every room's access (acs_residential_access.issues_as_drawn).
-    A door into a walled neighbour is written on both rooms (mirror_shared_doors).
+    A door into a walled neighbour is written on both rooms (mirror_shared_doors). A stair of
+    several storeys is entered at one end on all of them (_stair_landings); ``requirements`` are
+    the customer's, whose stated areas a strip carried to its landing never takes from.
     Returns (building, notes)."""
     out = copy.deepcopy(building)
     if not is_warehouse(out):
@@ -1131,12 +1378,14 @@ def place_openings(building):
     if ground is None:
         return out, []
     notes, opened = [], []
-    occupied = [lv.get('template') for lv in out.get('levels') or []
-                if isinstance(lv, dict) and lv.get('kind') != 'roof' and lv.get('template') in (out.get('floors') or {})]
+    occupied = _storey_order(out)
+    for template in dict.fromkeys(occupied):
+        _one_line([r for r in _rooms(out, template) if isinstance(r.get('id'), str)])
+    landings = _stair_landings(out, requirements, notes)
     for template in dict.fromkeys(occupied):
         rooms = [r for r in _rooms(out, template) if isinstance(r.get('id'), str)]
-        _one_line(rooms)
-        opened += _template_openings(rooms, template == ground, notes)
+        opened += _template_openings(rooms, template == ground, notes, landings,
+                                     lambda stair, runs: _landing_outside(out, rooms, stair, runs))
     rooms = [r for r in _rooms(out, ground) if isinstance(r.get('id'), str)]
     exits = _place_exits(rooms)
     if not opened and not exits:

@@ -54,9 +54,9 @@ def replies(site, storeys):
              'meta': {'assumptions': []}, 'zones': zones}] + chunks
 
 
-def generated(brief, site, rows, upper=(), more=()):
+def generated(brief, site, rows, upper=(), more=(), top=()):
     """(the plan the customer gets, his page of it with ACS's review, what the planner's worker made)."""
-    storeys = [('ground', rows)] + ([('upper', upper)] if upper else [])
+    storeys = [('ground', rows)] + ([('upper', upper)] if upper else []) + ([('top', top)] if top else [])
     needs = [req('site_width_m', site[0]), req('site_depth_m', site[1]), req('level_count', len(storeys)), *more]
     kept, T.BRIEF, folder = T.BRIEF, brief, tempfile.mkdtemp()
     try:
@@ -437,6 +437,135 @@ class DoorsUpstairs(unittest.TestCase):
             placed = WP.place_openings(b)[0]
             self.assertEqual([d['to'] for d in doors(placed, 'o2', 'upper') if d.get('to')], ['st1'])
             self.assertEqual([d.get('to') for d in doors(placed, 'wc1', 'upper')], ['o2'])
+
+
+def cut_off(plan, template):
+    """The rooms of a storey nobody reaches: from its doors to the outside on the ground, from its
+    stair above it, through every door and between open zones side by side."""
+    rooms, ground = plan['floors'][template]['rooms'], template == 'ground'
+    ids, near = {r['id'] for r in rooms}, {r['id']: set() for r in rooms}
+    todo = [r['id'] for r in rooms if (any(d.get('to') == 'outside' for d in r.get('doors') or []) if ground
+                                       else r['role'] == 'stairs')]
+    for r in rooms:
+        for d in r.get('doors') or []:
+            if d.get('to') in ids:
+                near[r['id']].add(d['to'])
+                near[d['to']].add(r['id'])
+        for o in rooms:
+            if o is not r and r['walls'] == o['walls'] == 'none' and any(hi - lo > 0.8 for _, lo, hi in WP._shared(r, o)):
+                near[r['id']].add(o['id'])
+    seen = set(todo)
+    while todo:
+        more = near[todo.pop()] - seen
+        seen |= more
+        todo += more
+    return sorted(ids - seen)
+
+
+class OneLandingEnd(unittest.TestCase):
+    """A stair has its floor landing at one end of its room, the same end on every storey. The doors
+    were chosen a storey at a time: the ground door opened into the store behind the stair while the
+    corridor above met it at the front, and a corridor that met it in the middle of its long side opened
+    onto the steps. Every such building was refused (2026-12-26)."""
+    X, Z, W, D = 6.15, 40.0, 40.0, 26.0
+
+    def block(self, kind, n, long, walls='full'):
+        """One storey of an office block 12 m wide at the building's west end, its stair ``long`` m long."""
+        x, z = self.X, self.Z
+        st = lambda a, b, c, d: ('st%d' % n, 'stairs', 'الدرج', [a, b, c, d], 'full', None)
+        room = lambda i, role, name, rect: ('%s%d' % (i, n), role, name, rect, 'full', None)
+        way = lambda rect: ('co%d' % n, 'corridor', 'الممر', rect, walls, None)
+        if kind == 'between':          # a corridor between two offices, the stair closing its end
+            return [st(x + 4.5, z + 7, 3, long), way([x + 4.5, z, 3, 7]), room('oa', 'office', 'مكتب الشحن', [x, z, 4.5, 7 + long]),
+                    room('ob', 'office', 'مكتب الإدارة', [x + 7.5, z + 3, 4.5, 4 + long]),
+                    room('wc', 'bathroom', 'دورة مياه', [x + 7.5, z, 4.5, 3])]
+        if kind == 'corner':           # the stair on the outer wall, wider than the corridor before it
+            return [st(x, z + 7, 3, long), way([x, z, 2, 7]), room('oa', 'office', 'مكتب الشحن', [x + 2, z, 10, 7]),
+                    room('ob', 'office', 'مكتب الإدارة', [x + 3, z + 7, 5.4, long]),
+                    room('wc', 'bathroom', 'دورة مياه', [x + 8.4, z + 7, 3.6, long])]
+        y = self.Z + self.D - long     # 'side': the corridor meets the stair past the lift, in the middle of its side
+        lift = room('lf', 'elevator', 'المصعد', [x + 3.2, y, 2.4, 2.4])
+        if not n:
+            return [st(x, y, 3.2, long), lift, ('stg', 'storage', 'مخزن صغير', [x + 3.2, y + 2.4, 2.4, long - 2.4], 'full', None),
+                    ('pk', 'packing', 'التغليف', [x + 5.6, y, self.W - 5.6, long], 'none', None)]
+        return [st(x, y, 3.2, long), lift, way([x + 3.2, y + 2.4, 14, 1.8]), room('oa', 'office', 'مكتب الشحن', [x + 5.6, y, 5, 2.4]),
+                room('ob', 'office', 'مكتب الإدارة', [x + 3.2, y + 4.2, 6, long - 4.2])]
+
+    def order(self, kind, side='N', long=6.4, storeys=2, walls='full'):
+        x, z, w, d = self.X, self.Z, self.W, self.D
+        rows = self.block(kind, 0, long, walls)
+        dock = {'docks': [{'edge': 'N', 'count': 4}]}
+        if kind == 'side':
+            rows += [('rec', 'receiving', 'الاستلام والشحن', [x, z, w, 10], 'none', dock),
+                     ('sto', 'storage', 'التخزين', [x, z + 10, w, d - 10 - long], 'none', None)]
+        else:
+            rows += [('rec', 'receiving', 'الاستلام والشحن', [x + 12, z, w - 12, 10], 'none', dock),
+                     ('sto', 'storage', 'التخزين', [x + 12, z + 10, w - 12, d - 10], 'none', None),
+                     ('sb', 'storage', 'مخزن خلفي', [x, z + 7 + long, 12, d - 7 - long], 'none', None)]
+        land = (52, 72)
+        upper = [turned(side, *land, self.block(kind, n, long)) for n in range(1, storeys)]
+        site = land if side in 'NS' else land[::-1]
+        brief = 'مستودع على أرض %d × %d م، %d دور، الشارع %s، فيه 4 أرصفة تحميل، ومكاتب في الأدوار العلوية.' % (
+            *site, storeys, STREET[side])
+        return (*generated(brief, site, turned(side, *land, rows), upper[0], [req('dock_count', 4)], *upper[1:]), upper)
+
+    def checked(self, plan, view, storeys):
+        from acs_plan_drafting import drawn_room_stairs
+        self.assertTrue(approvable(view), why(view))
+        ends = [(item['frame']['along_x'], item['frame']['end']) for _, _, item, _ in drawn_room_stairs(plan)]
+        self.assertEqual((len(ends), len(set(ends))), (storeys, 1), ends)
+        for template in ('ground', 'upper', 'top')[:storeys]:
+            self.assertEqual(cut_off(plan, template), [], template)
+
+    def test_the_ground_door_is_at_the_end_the_corridor_upstairs_meets(self):
+        for kind in ('between', 'corner'):
+            for side, long, storeys, walls in (('N', 6.4, 2, 'full'), ('S', 5.4, 3, 'full'), ('W', 7.0, 2, 'full'),
+                                               ('E', 6.0, 3, 'none'), ('S', 6.4, 2, 'none')):
+                with self.subTest(kind=kind, side=side, long=long, storeys=storeys, walls=walls):
+                    plan, view, _, _ = self.order(kind, side, long, storeys, walls)
+                    self.checked(plan, view, storeys)
+                    for k, template in enumerate(('ground', 'upper', 'top')[:storeys]):
+                        to = {d.get('to') for d in doors(plan, 'st%d' % k, template) + doors(plan, 'co%d' % k, template)}
+                        self.assertTrue(to & {'st%d' % k, 'co%d' % k}, 'the stair opens into the corridor')
+                        self.assertNotIn('sb', to)
+
+    def test_a_corridor_in_the_middle_of_the_stairs_side_is_carried_to_its_landing(self):
+        for side, long in (('N', 6.0), ('S', 7.2), ('W', 6.6), ('E', 6.6)):
+            with self.subTest(side=side, long=long):
+                plan, view, _, (rows,) = self.order('side', side, long)
+                self.checked(plan, view, 2)
+                upper = {r['id']: r for r in plan['floors']['upper']['rooms']}
+                lobby = upper['stair_lobby']
+                self.assertEqual((lobby['role'], lobby['name'], min(lobby['rect'][2:])), ('corridor', 'ردهة الدرج', 1.5))
+                self.assertIn('st1', {d.get('to') for d in lobby['doors']})
+                self.assertEqual(len(doors(plan, 'st1', 'upper')), 1, 'the stair opens into the strip alone')
+                told = [a for a in plan['meta']['assumptions'] if 'ردهة الدرج' in a]
+                self.assertIn('أُضيفت «ردهة الدرج» بعرض 1.5 م من «مكتب الإدارة» في الدور الأول، ليصل الممر إلى بسطة الدرج لا إلى '
+                              'درجاته؛ راجع مقاس الغرفة.', told)
+                self.assertEqual(len(slack(plan, 'upper')), 1)
+                # The way out from upstairs is not through the small store alone.
+                self.assertIn('outside', {d.get('to') for d in doors(plan, 'st0')})
+
+    def test_the_offices_the_customer_measured_give_no_strip(self):
+        """A room's stated least area is kept: the stair then opens into that office at its landing."""
+        rows = self.block('side', 1, 6.8)
+        rooms = lambda some: [dict(id=i, role=role, name=name, rect=[round(v, 3) for v in rect], walls=walls)
+                              for i, role, name, rect, walls, _ in some]
+        plan = {'site': {'w': 52.0, 'd': 72.0}, 'floor_height': 6.0, 'wall_h': 5.0, 'wall_t': 0.3, 'meta': {'type': 'warehouse'},
+                'levels': [{'id': 'L0', 'index': 0, 'template': 'ground'}, {'id': 'L1', 'index': 1, 'template': 'upper'}],
+                'floors': {'ground': {'rooms': rooms(self.block('side', 0, 6.8))}, 'upper': {'rooms': rooms(rows)}}}
+        offices = sum(r[3][2] * r[3][3] for r in rows if r[1] == 'office')
+        for least, strips in ((offices, 0), (offices - 6, 1), (None, 1)):
+            asked = [req('min_space_area_by_role_m2', least, role='office')] if least else []
+            placed, notes = WP.place_openings(plan, asked)
+            with self.subTest(least=least):
+                self.assertEqual(sum(r['id'] == 'stair_lobby' for r in placed['floors']['upper']['rooms']), strips)
+                self.assertEqual(sum('ردهة الدرج' in n and n.startswith('أُضيفت') for n in notes), strips)
+                self.assertEqual(LS.stair_review(placed)[0], [])
+                self.assertEqual(cut_off(placed, 'upper'), [])
+                size = lambda b: sum(r['rect'][2] * r['rect'][3] for r in b['floors']['upper']['rooms'])
+                self.assertAlmostEqual(size(placed), size(plan), places=6)
+        self.assertEqual(sum(r['id'] == 'stair_lobby' for r in plan['floors']['upper']['rooms']), 0, 'the plan given is as it was')
 
 
 class RoomsKeepTheirSize(unittest.TestCase):

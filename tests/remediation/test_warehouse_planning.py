@@ -26,7 +26,7 @@ from acs_brief_check import setbacks as measured_setbacks, stated_setbacks
 from acs_plan_overlap_repair import POSITION_REPAIR_SYSTEM, repair_overlap
 from acs_plan_review import PlanWorkspace, _geometry
 from acs_plan_scorecard import measure_plan
-from acs_warehouse_generation import PLANNING_SYSTEM
+from acs_warehouse_generation import PLANNING_SYSTEM, STAIR_ENTRY_TEXT
 from test_audit_backend_provider import provider
 
 BRIEF = ('مستودع توزيع في الرياض على أرض 80×120 م، الارتفاع الصافي 11 م. الاستلام من الجهة الشمالية '
@@ -830,7 +830,8 @@ class Pipeline(unittest.TestCase):
         self.assertIn('8.11 m for a 8.0 m storey height', size)
         for storeys in (1, 2):
             _, requests = run_worker(outline_and_chunk(), [req('dock_count', 8), req('level_count', storeys)])
-            self.assertEqual(size in json.dumps(requests, ensure_ascii=False), storeys == 2)
+            sent = json.dumps(requests, ensure_ascii=False)
+            self.assertEqual((size in sent, STAIR_ENTRY_TEXT in sent), (storeys == 2,) * 2)
 
     def test_missing_intents_are_completed_free_from_the_confirmed_total(self):
         result, _ = run_worker(outline_and_chunk(dock_intents=False), [req('dock_count', 6)])

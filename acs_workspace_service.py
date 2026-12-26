@@ -1460,7 +1460,8 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
         if confirmed.get('level_count') != 1:
             # A warehouse's stair room gets its size too: the paid drafts drew it for a house.
             from acs_life_safety import stair_room_text
-            prompt += "\n" + stair_room_text((4.0, 6.0, 8.0), "general")
+            from acs_warehouse_generation import STAIR_ENTRY_TEXT
+            prompt += "\n" + stair_room_text((4.0, 6.0, 8.0), "general") + " " + STAIR_ENTRY_TEXT
     # One villa or house: the livable-villa rules and the confirmed villa program
     # (step 01 villa fields) join the prompt and the planning policy. Apartment
     # buildings keep exactly their prompt and policy.
@@ -1610,7 +1611,7 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 result['building'] = SH.record("truck_court", unshifted, result['building'])
                 moved += WP.margins_note(result['building'], brief, setbacks)
                 # QA 2026-12-08 (FE-4): personnel exits, room doors and windows.
-                result['building'], opened = WP.place_openings(result['building'])
+                result['building'], opened = WP.place_openings(result['building'], requirements)
                 WP.disclose(result['building'], notes + moved + opened)
                 # A stair or lift of several storeys carries one core id, whether the planner wrote it or not.
                 from acs_core_align import tie_cores
