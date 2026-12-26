@@ -608,6 +608,22 @@ def _require_explicit_approved_room_presentation_geometry(building: dict) -> Non
                             raise PlanError("DOWNSTREAM_GEOMETRY_INVALID",
                                             f"Approved furniture {key} is invalid at {where}")
 
+def _is_warehouse(building) -> bool:
+    meta = building.get("meta")
+    return isinstance(meta, dict) and str(meta.get("type", "")).strip().lower() == "warehouse"
+
+
+def _as_compiled(building):
+    """The plan as the 3D compiler is given it, a draft's and an approved one's alike: ``building``
+    itself, or a copy where a factory's or an office's racks and lines, saved before they were read
+    on saving, stand where the plan draws them. A warehouse's are completed before its approval."""
+    if _is_warehouse(building):
+        return building
+    from acs_agent_designer import placed_for_3d
+    drawn = placed_for_3d(building)
+    return building if drawn == building else drawn
+
+
 def compile_approved_baseline(
     workspace: PlanWorkspace,
     revision_id: str,
@@ -639,9 +655,7 @@ def compile_approved_baseline(
     building = json.loads(canonical(handoff.get("building")))
     _require_traceable_approved_nested_elements(building)
     _require_explicit_object_geometry(building)
-    meta = building.get("meta")
-    warehouse = isinstance(meta, dict) and str(meta.get("type", "")).strip().lower() == "warehouse"
-    if warehouse:
+    if _is_warehouse(building):
         _require_explicit_rack_geometry(building)
         _require_explicit_lane_geometry(building)
         _require_explicit_station_geometry(building)
@@ -693,13 +707,7 @@ def compile_approved_baseline(
         os.unlink(temp_name)  # compiler owns creation; existence is verified below
         temp_artifact = Path(temp_name)
 
-        drawn = building
-        if not warehouse:
-            # A factory or an office approved before its racks and lines were read on saving
-            # opens as it always did, now with each where the plan draws it.
-            from acs_agent_designer import placed_for_3d
-            drawn = placed_for_3d(building)
-            drawn = building if drawn == building else drawn
+        drawn = _as_compiled(building)
         drawn_json = canonical(drawn)
         result = compiler(drawn, str(temp_artifact))
         if (not isinstance(result, tuple) or len(result) != 2
@@ -783,7 +791,7 @@ def compile_draft_view(revision, limit: int) -> dict | None:
     import acs_compiler as _compiler
     with tempfile.TemporaryDirectory(prefix="acs-draft-") as directory:
         path = Path(directory) / "draft.gltf"
-        _compiler.compile_building(json.loads(canonical(revision.model)), str(path))
+        _compiler.compile_building(_as_compiled(json.loads(canonical(revision.model))), str(path))
         if path.stat().st_size > limit:
             return None
         file = json.loads(path.read_text(encoding="utf-8"))

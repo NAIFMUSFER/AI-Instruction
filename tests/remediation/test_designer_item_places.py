@@ -25,6 +25,7 @@ import acs_plan_drafting as DR  # noqa: E402
 import acs_plan_ifc_elements as IE  # noqa: E402
 import tools.acs_plan_handoff as H  # noqa: E402
 import warehouse_planning as WP  # noqa: E402
+from acs_edit_preview import draft_file  # noqa: E402
 from acs_plan_review import PlanError  # noqa: E402
 from test_approved_3d_matches_drawings import compiled  # noqa: E402
 from test_designer_item_forms import ACTOR, JOB, PROJECT, approve, boxes, gltf, rooms_of, store  # noqa: E402
@@ -355,6 +356,17 @@ class TheApprovedFilesPutThemWhereDrawn(unittest.TestCase):
                 before = S.workspace(plans, PROJECT, ACTOR).get(rid).model_hash
                 self.check(gltf(plans, rid), kind)
                 self.assertEqual(S.workspace(plans, PROJECT, ACTOR).get(rid).model_hash, before, "the plan is not touched")
+
+    def test_its_draft_is_drawn_as_its_approval(self):
+        """One picture before and after the approval (acs_edit_preview.draft_file), of an old form too."""
+        for kind in ("factory", "office"):
+            with self.subTest(kind=kind):
+                plans, rid = self.old_form(plant(kind, basement=False))
+                draft = draft_file(S.workspace(plans, PROJECT, ACTOR).get(rid))
+                approved = gltf(plans, rid)
+                self.assertIn("acs_plan_draft", draft.pop("extras"))
+                approved.pop("extras")
+                self.assertEqual(draft, approved)
 
     def test_values_the_free_completion_refuses_still_open(self):
         for bad in ({"rows": 40, "depth": 1.1, "aisle": 3.0}, {"levels": 11}, {"levels": 0}, {"dir": "y"}, {"aisle": 0},
