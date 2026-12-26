@@ -1394,7 +1394,8 @@ def chat_and_save(store, project_id, actor_id, command, *, on_progress=None):
         # «نعم», or the words the review's question gives him, and nothing more: kept as the button
         # under the question keeps it. Nobody is asked to read it, so no AI request is made.
         said = "\n".join(note["text"] for note in command["notes"])
-        answered = _street_answered(ws, "chat_edit", said, said + "\n" + FOLLOW_LINE + adoption_marker(command["job_id"]))
+        note = said + "\n" + FOLLOW_LINE + adoption_marker(command["job_id"])
+        answered = _street_answered(ws, "chat_edit", said, note)
         if answered is not None:
             store.save_revision(project_id, actor_id=actor_id, revision=answered[0], expected_head=command["expected_head"])
             return answered[0].id
