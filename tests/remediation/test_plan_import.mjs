@@ -3,7 +3,7 @@
 // side by side. Live upload test, 2026-12-11: pools and parking were drawn as rooms with
 // doors, the upper storey was dropped, and the fence was lost. No browser.
 import assert from 'node:assert/strict';
-import { readDxfPlan, dxfNotes, storeysAr, storeyRank, tooLarge, unitSaid, SIGNED_IN_PATH } from '../../public/app/core/plan-import.mjs';
+import { doorsSaid, readDxfPlan, dxfNotes, storeysAr, storeyRank, tooLarge, unitSaid, SIGNED_IN_PATH } from '../../public/app/core/plan-import.mjs';
 
 // A tiny DXF writer: closed LWPOLYLINE rectangles and outlines (a corner's third number is its
 // bulge), TEXT, ARC, DIMENSION. Written in metres, `k` drawing units a metre, turned by `turn`.
@@ -131,9 +131,37 @@ for (const [why, options, code, source, said] of [
   const r = readDxfPlan(dxf(house(), options)), words = unitSaid(r);
   assert.deepEqual([r.measure.code, r.measure.source], [code, source], why);
   assert.deepEqual(sizes(r), sizes(right), why + ': the rooms at their own size');
-  assert.match(words.note, said, why); assert.match(words.note, /فاضبط وحدة الرسم في برنامج الرسم/);
+  // The way on when the page is wrong: the unit set right in the file, or picked in the account where the file states one already.
+  assert.match(words.note, said, why); assert.match(words.note, source === 'doors' ? /حسابًا مجانيًا.*تختار وحدة الرسم بنفسك/ : /فاضبط وحدة الرسم في برنامج الرسم/);
   assert.equal(r.trueScale, source === 'doors', why);
 }
+/* A header that is right stays right, whatever the drawing's arcs are (checker, 26 December): a warehouse
+   of 60 m with truck gates opened 18 m long in feet, and a shop with four rounded kerbs 9 m long. */
+const gate = (x, y, r) => [{ arc: [x, y, r, 0, 90] }, { arc: [x + 2 * r, y, r, 90, 180] }];
+const kerbs = (x0, y0, x1, y1, r) => [{ arc: [x0, y0, r, 180, 270] }, { arc: [x1, y0, r, 270, 360] }, { arc: [x1, y1, r, 0, 90] }, { arc: [x0, y1, r, 90, 180] }];
+const store = [...room('تخزين', 0, 0, 50, 40), ...room('مكاتب', 50, 0, 60, 20), ...room('استقبال', 50, 20, 60, 40)];
+const shop = [...room('معرض', 0, 0, 20, 14), ...room('مخزن', 20, 0, 30, 14)];
+const sofa = (x, y) => kerbs(x + 0.1, y + 0.1, x + 1.9, y + 0.7, 0.1);
+for (const [why, items, options, w, d] of [
+  ['a warehouse with two gates of 2 m leaves and a staff door', [...store, ...gate(10, 0, 2), ...gate(25, 0, 2), { arc: [50, 5, 1, 0, 90] }], {}, 60, 40],
+  ['the same in millimetres', [...store, ...gate(10, 0, 2), ...gate(25, 0, 2), { arc: [50, 5, 1, 0, 90] }], { units: 4, k: 1000 }, 60, 40],
+  ['the same in inches, its gates alone', [...store, ...gate(10, 0, 2), ...gate(25, 0, 2)], { units: 1, k: 1 / 0.0254 }, 60, 40],
+  ['a shop without a door drawn, its kerbs rounded', [...shop, ...kerbs(-2, -2, 32, 16, 3)], {}, 30, 14],
+  ['the same with one door', [...shop, { arc: [5, 0, 1, 0, 90] }, ...kerbs(-2, -2, 32, 16, 3)], {}, 30, 14],
+  ['a farm house with one gate of 2.5 m leaves', [...room('مجلس', 0, 0, 20, 30), ...room('صالة', 20, 0, 40, 30), ...gate(10, 0, 2.5)], {}, 40, 30],
+  ['a hall of vehicles with three gates and two doors', [...room('صالة السيارات', 0, 0, 20, 20), ...room('سكن', 20, 0, 30, 20), ...gate(1, 0, 2), ...gate(6, 0, 2), ...gate(11, 0, 2), { arc: [20, 5, 0.9, 0, 90] }, { arc: [20, 12, 0.9, 0, 90] }], {}, 30, 20],
+  ['a yard of centimetres whose kerbs turn a truck', [...store, ...kerbs(-9, -9, 69, 49, 9)], { units: 5, k: 100 }, 60, 40],
+  ['a house of millimetres full of rounded furniture', [...house(), ...[[1, 2], [3, 2], [9, 1], [1, 6], [3, 6], [8, 7]].flatMap(([x, y]) => sofa(x, y))], { units: 4, k: 1000 }, 12, 9],
+]) {
+  const r = readDxfPlan(dxf(items, options));
+  assert.deepEqual([r.measure.source, +r.measure.w.toFixed(2), +r.measure.d.toFixed(2), unitSaid(r).note], ['file', w, d, ''], why);
+}
+// A double door of a wrong header is one opening, not two gates that vouch for it; and the written dimensions decide.
+const wide = [...house(), ...gate(9, 0, 0.9)];
+assert.deepEqual([readDxfPlan(dxf(wide, { units: 1, k: 100 })).measure.code, readDxfPlan(dxf(wide, { units: 1, k: 100 })).measure.source], ['cm', 'doors']);
+const written = [{ dim: [[0, 0], [5, 0], '50.00'] }, { dim: [[5, 0], [8, 0], '30.00'] }];
+assert.deepEqual([readDxfPlan(dxf([...house(), ...written], { units: 5, k: 1000 })).measure.code, readDxfPlan(dxf([...house(), ...written], { units: 5, k: 1000 })).measure.source], ['cm', 'file'],
+  'dimensions that agree with the header win over the doors');
 // The written dimensions say the unit where the header does not.
 const dims = [{ dim: [[0, 0], [5, 0], '5.00'] }, { dim: [[5, 0], [8, 0], '3.00'] }];
 const measured = readDxfPlan(dxf([...house(), ...dims], { units: null, k: 1000 }));
@@ -171,6 +199,29 @@ const hall = readDxfPlan(dxf([...plate(0, 'الدور الأرضي', 'مجلس')
 assert.deepEqual(levels(hall).map((l) => l[0]), [-1, 0]);
 const alone = readDxfPlan(dxf(plate(0, 'القبو', 'مستودع')));
 assert.deepEqual(levels(alone), [[0, 'القبو', 'مستودع']]); assert.ok(dxfNotes(alone).some((n) => /«القبو» وحده/.test(n)));
+
+// «العلوي» and «السفلي» say their place beside the other storeys: a villa opened upside down (checker, 26 December).
+const stack = (...drawn) => { const r = readDxfPlan(dxf(drawn.flatMap(([title, big], i) => plate(i * 20, title, big)))); return [levels(r), dxfNotes(r)[0], r.orderAssumed]; };
+for (const drawn of [[['الدور العلوي', 'غرفة نوم'], ['الدور السفلي', 'مجلس']], [['الدور السفلي', 'مجلس'], ['الدور العلوي', 'غرفة نوم']]]) {
+  const [at, note] = stack(...drawn);
+  assert.deepEqual(at, [[0, 'السفلي', 'مجلس'], [1, 'العلوي', 'غرفة نوم']]); assert.match(note, /ووضعنا كل دور في مكانه فوق الأرضي/);
+}
+assert.deepEqual(stack(['الدور الأرضي', 'مجلس'], ['الدور الأول', 'غرفة نوم'], ['الطابق السفلي', 'مستودع'])[0], [[-1, 'السفلي', 'مستودع'], [0, 'الأرضي', 'مجلس'], [1, 'الأول', 'غرفة نوم']]);
+assert.deepEqual(stack(['الدور العلوي', 'جلسة'], ['الدور الأول', 'غرفة نوم'], ['الدور الأرضي', 'مجلس'])[0], [[0, 'الأرضي', 'مجلس'], [1, 'الأول', 'غرفة نوم'], [2, 'العلوي', 'جلسة']]);
+// The lowest title is the ground storey when none is titled so, however many rooms the others have.
+const more = readDxfPlan(dxf([...plate(0, 'الدور الثاني', 'غرفة نوم'), ...room('مكتب', 0, 5, 5, 9), ...plate(20, 'الدور الأول', 'مجلس')]));
+assert.deepEqual(levels(more).map((l) => l.slice(0, 2)), [[0, 'الأول'], [1, 'الثاني']]);
+// Titles that do not say which storey stands on which: laid in the order drawn, and said to be assumed.
+const [guessed, guess, assumed] = stack([null, 'مجلس'], [null, 'غرفة نوم']);
+assert.equal(assumed, true); assert.equal(guessed.length, 2); assert.match(guess, /وطابقناها بالدرج\. لا يقول الملف أي دور فوق الآخر، فافترضنا ترتيبها/); assert.doesNotMatch(guess, /في مكانه/);
+assert.equal(stack(['الدور الأرضي', 'مجلس'], ['دور متكرر', 'غرفة نوم'])[2], false);
+
+/* ---- What was assumed is one sentence, whether doors, the entrance or both were ---- */
+const rooms_said = [{ name: 'مدخل' }, { name: 'مجلس' }], way = { room: 0, edge: 'S' };
+assert.equal(doorsSaid(rooms_said, { between: [], alone: [], entrance: way }, 3), 'قرأنا 3 أبواب من أقواس الأبواب في الملف، وافترضنا مدخلًا في «مدخل» من جهة أسفل الرسم.');
+assert.equal(doorsSaid(rooms_said, { between: [], alone: [], entrance: way }, 0), 'افترضنا مدخلًا في «مدخل» من جهة أسفل الرسم.');
+assert.equal(doorsSaid(rooms_said, { between: [[1, 0]], alone: [], entrance: way }, 1),
+  'قرأنا بابًا واحدًا من أقواس الأبواب في الملف، وافترضنا بابًا واحدًا لغرف لا يرسم الملف بابها، على جدار تشاركه مع غرفة مجاورة ومدخلًا في «مدخل» من جهة أسفل الرسم.');
 
 /* ---- The shape: a room is the outline the file draws, not the rectangle around it ---- */
 const named = (name, poly, at) => [{ poly }, { text: name, at }];
