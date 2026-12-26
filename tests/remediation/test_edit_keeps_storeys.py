@@ -647,6 +647,19 @@ class StairsAcsDrew(unittest.TestCase):
                 self.assertEqual(said(out), [], 'nothing was lost and nothing drawn again')
                 ST.validate_stair_report(out)
 
+    def test_a_stair_the_reply_draws_in_the_room_of_acs_s_takes_its_place(self):
+        """«وسّع الدرج», answered with a stair under another id: both stood in one room, and the sheets drew the old one."""
+        plan = own_stairs(villa(3, basement=False))
+        wide = dict(resized(plan, flight_width_m=1.2, entry_landing_m=1.2, mid_landing_m=1.2)['edit']['floors']['ground']['rooms'][0]['objects'][0],
+                    id='st_wide', z=2.65)
+        wide.pop('stair_provenance')
+        out = edited(plan, {'edit': {'floors': {'ground': {'rooms': [{'id': 'stair_g', 'objects': [wide]}]}}}})
+        self.assertEqual((widths(out), stairs(out, own=False), said(out)), ([(1, 1.0)], [(0, 0.0, 1, 3.2)], []))
+        self.assertEqual(on_the_sheets(out), {0: ('STAIR_CONTRACT', 1.2), 1: ('STAIR_CONTRACT', 1.0)})
+        ST.validate_stair_report(out)
+        self.assertEqual(edited(out, {'edit': {'floors': {'ground': {'rooms': [{'id': 'living', 'name': 'صالة العائلة'}]}}}})['floors']['up1'],
+                         out['floors']['up1'], 'nothing more to draw')
+
     def test_the_width_he_asked_for_stays_when_a_storey_is_added(self):
         """Round three, 26 Dec 2026: flights of 1.20 m, asked for and drawn, were 1.00 m again after «أضف دور», or where
         both were asked for at once; nothing said so."""

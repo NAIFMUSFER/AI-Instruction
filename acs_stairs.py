@@ -901,11 +901,12 @@ def _renamed(before, model, told):
 
 
 def _holds(model):
+    """ACS's own stairs fit the storeys and their report, and none of them shares its room with one the reply drew."""
     try:
         template_scope_aliases(model); validate_stair_report(model)
-        return True
     except ValueError:
         return False
+    return not any(o.get('form')=='u_return' and not _own_stair(o) for _,_,room in _own_joins(model) for o in room['objects'])
 
 
 def _stops_told(model, stops, was, up, notes, more):
