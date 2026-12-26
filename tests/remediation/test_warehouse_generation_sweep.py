@@ -1251,6 +1251,18 @@ class SpacesOutside(unittest.TestCase):
         self.assertEqual(over, {'xa': (0, 2), 'xb': (0, 2)})
         self.assertEqual(len(notes), 1, notes)
 
+    def test_a_canopy_the_stated_area_holds_whole_is_not_shortened(self):
+        """26 Dec 2026: the halls beside it can be shallower than drawn, so 1820 m2 held the canopy whole with its four docks; it was
+        shortened to 27.5 m, over two of them, and he was told to ask for a larger building."""
+        rows = [('rec', 'receiving', 'الاستلام', [4, 33, 10, 14], 'none', {'docks': [{'edge': 'S', 'count': 2}]}),
+                ('mid', 'office', 'مكاتب الإدارة', [14, 33, 18, 14], 'full', None),
+                ('shp', 'shipping', 'الشحن', [32, 33, 10, 14], 'none', {'docks': [{'edge': 'S', 'count': 1}]}),
+                ('sto', 'storage', 'التخزين', [4, 3, 38, 30], 'none', None), ('xc', 'canopy', 'مظلة التحميل', [4, 47, 38, 8], 'none', None)]
+        plan, notes, over = self.shortened('S', 4, (46, 81), 1820, {'storage': 1140}, rows)
+        rooms = {r['id']: r for r in plan['floors']['ground']['rooms']}
+        self.assertEqual((WP.dock_doors(plan), notes, over), (4, [], {'xc': (0, 2)}))      # the two doors of the last hall
+        self.assertGreaterEqual(rooms['xc']['rect'][2], rooms['sto']['rect'][2] - WP.ROOF_STEP_M)
+
     def test_a_canopy_drawn_a_step_off_the_wall_still_covers_its_docks(self):
         """26 Dec 2026: one drawn 1 m off the wall over two halls was shortened to stand before the office between them, over no door."""
         rows = [('rec', 'receiving', 'الاستلام', [6, 19, 14, 14], 'none', {'docks': [{'edge': 'S', 'count': 1}]}),

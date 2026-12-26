@@ -1711,32 +1711,44 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 # infeasible); then exact dock doors on the dock zones' exterior walls, and one
                 # shift that keeps a truck court and the setbacks. Rooms that stand on each other are
                 # parted by these free steps wherever they can be, before the paid correction.
-                from warehouse_soft_area_fit import clear_free, fit_to_land, roofs_within
-                spared = roofs_within(result['building'], aside, needs, requirements, target, dock_intents)
+                from warehouse_soft_area_fit import clear_free, fit_to_land, roof_ways, short_of
+
                 def fitted(plan):
                     left = WP.drawn_margins(plan, brief, setbacks)
                     return *fit_to_land(plan, needs, target, dock_intents, setbacks, truck['court'],
                                         truck['length'], brief, left, WP.built_area(aside)), left
-                overlapping, result["building"], clear, smaller = clear_free(result["building"], needs, target,
-                                                                             lambda plan: fitted(plan)[0], WP.built_area(aside))
+                laid = result["building"]
+                ways = roof_ways(laid, aside, needs, requirements, target, dock_intents)
+                for aside, _ in ways:
+                    overlapping, result["building"], clear, smaller = clear_free(laid, needs, target, lambda plan: fitted(plan)[0],
+                                                                                 WP.built_area(aside))
+                    if clear:
+                        break
             overlapping = copy.deepcopy(overlapping)
             if not clear:
                 result["building"] = repair_overlap(result["building"], prompt, budget)
             result["building"] = SH.record("overlap", overlapping, result["building"])
             if warehouse:
-                halls, roofs = result['building'], -1.0
-                while roofs != (roofs := target and WP.built_area(aside)):     # a canopy cut to the free land leaves the halls more
-                    result['building'], resized, margins = fitted(halls)
-                    result['building'], notes = WP.layout_docks(result['building'], requirements, dock_intents, brief)
-                    unshifted = copy.deepcopy(result['building'])
-                    result['building'], moved = WP.place_for_truck_court(result['building'], requirements, setbacks,
-                                                                         truck['court'], margins, resized or smaller)
-                    result['building'] = SH.record("truck_court", unshifted, result['building'])
-                    result['building'], outside = WP.ground_back(result['building'], aside, setbacks, truck['court'])
-                moved += spared + outside + WP.margins_note(result['building'], brief, setbacks)
+                halls, best = result['building'], None
+                for aside, spared in ways:                      # a canopy is made shorter only where the plan needs it
+                    roofs = -1.0
+                    while roofs != (roofs := target and WP.built_area(aside)):     # a canopy cut to the free land leaves the halls more
+                        plan, resized, margins = fitted(halls)
+                        plan, notes = WP.layout_docks(plan, requirements, dock_intents, brief)
+                        unshifted = copy.deepcopy(plan)
+                        plan, moved = WP.place_for_truck_court(plan, requirements, setbacks, truck['court'], margins, resized or smaller)
+                        plan = SH.record("truck_court", unshifted, plan)
+                        plan, outside = WP.ground_back(plan, aside, setbacks, truck['court'])
+                    missed = len(short_of(plan, requirements, target))
+                    if best is None or missed < best[0]:
+                        best = missed, plan, notes + moved + spared + outside
+                    if not missed:
+                        break
+                _, result['building'], told = best
+                told += WP.margins_note(result['building'], brief, setbacks)
                 # QA 2026-12-08 (FE-4): personnel exits, room doors and windows.
                 result['building'], opened = WP.place_openings(result['building'], requirements)
-                WP.disclose(result['building'], notes + moved + opened)
+                WP.disclose(result['building'], told + opened)
                 # A stair or lift of several storeys carries one core id, whether the planner wrote it or not.
                 from acs_core_align import tie_cores
                 tie_cores(result['building'])
