@@ -347,6 +347,21 @@ class TruckDoors(unittest.TestCase):
         self.assertEqual(WP.vehicle_doors(out), 0)
         self.assertIn('تنبيه: طلبت «باب شاحنات بعرض 5 م»، ولم يُرسم', notes[0])
 
+    def test_a_truck_door_is_never_drawn_in_an_office(self):
+        """26 Dec 2026: only the offices had a wall on the side he asked for, and 17 approvable plans of 3,395 had the door in them."""
+        rows = [('rec', 'receiving', 'الاستلام', [29, 10, 9, 40], 'none', {'docks': [{'edge': 'W', 'count': 4}]}),
+                ('sto', 'storage', 'التخزين', [38, 10, 30, 40], 'none', None), ('off', 'office', 'مكتب الإدارة', [68, 10, 6, 40], 'full', None)]
+        for side, edge in (('الشرق', 'E'), ('الشمال', 'N')):
+            with self.subTest(side):
+                plan, view, _ = generated('مستودع على أرض 80 × 60 م، 1 دور، الشارع غربي، فيه 4 أرصفة تحميل، وباب شاحنات من %s. مساحة المبنى 1800 م².' % side,
+                                          (80, 60), rows, (), [req('dock_count', 4, evidence='4'), req('building_target_area_m2', 1800)])
+                drawn = [(r['id'], d['edge']) for r in plan['floors']['ground']['rooms'] for d in r.get('doors') or [] if d.get('name') == 'باب شاحنات']
+                self.assertEqual(len(drawn), 1, drawn)
+                self.assertIn(drawn[0][0], ('rec', 'sto'))
+                told = [n for n in plan['meta']['assumptions'] if n.startswith('تنبيه: طلبت «باب شاحنات من %s»' % side)]
+                self.assertEqual(len(told), int(drawn[0][1] != edge), told)
+                self.assertTrue(approvable(view), why(view))
+
     def test_a_refused_truck_door_is_not_drawn_and_its_absence_blocks_nothing(self):
         for words in ('بدون باب شاحنات وبدون أرصفة، دخول للأفراد فقط.', 'لا نحتاج أبوابًا للشاحنات ولا أرصفة.'):
             with self.subTest(words=words):

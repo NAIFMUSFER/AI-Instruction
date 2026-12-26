@@ -2205,6 +2205,9 @@ behind and below it, so an undrawn aisle on the ground storey does not set it of
   make it larger.
 - A truck door asked for on a side wall takes a truck's length of land there, so the halls
   can end below the stated area although another wall was free.
+- A truck door asked for on a side where only offices stand, or where the docks fill the halls'
+  wall, is drawn in a hall on another side and the customer is told. The docks are not moved
+  along the wall to make room for it, so on narrow land the plan can be refused for its area.
 - A walled yard that stands before the docks and has only a person's door is not told as a yard no
   truck can enter.
 - A car park that was moved or cut is not checked against the exit doors that open onto it.
