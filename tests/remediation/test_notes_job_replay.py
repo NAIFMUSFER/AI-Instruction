@@ -162,13 +162,23 @@ class NotesJobReplay(unittest.TestCase):
                 self.assertIn(case["command"]["notes"][0]["text"], calls[0])
                 docs = self.revisions()
                 self.assertEqual((docs[-1]["revision_id"], docs[-1]["parent_id"]), (saved, head))
-                # The edit keeps every saved opening ID, repeats included; only the street door that the
-                # copied storeys repeated upstairs, over nothing, goes for free. It stays at the street.
+                # The edit keeps every saved opening ID, repeats included; of the street door that the
+                # copied storeys repeated upstairs, over nothing, the top storeys' go for free. The first
+                # storey's may be its way in from an upper street: a saved plan is asked (26 Dec 2026).
                 kept = opening_ids(case["model"])
-                self.assertGreater(kept[STREET_DOORS[name]], 1)
-                kept[STREET_DOORS[name]] = 1
+                self.assertGreater(kept[STREET_DOORS[name]], 2)
+                kept[STREET_DOORS[name]] = 2
                 self.assertEqual(opening_ids(docs[-1]["model"]), kept)
                 self.assertEqual(docs[-1]["semantic_lock_count"], len(case["semantic_locks"]))
+                review = load_workspace(self.store, PROJECT, actor_id=ACTOR, verifier=S.existing_geometry_verifier).review(saved)
+                asked = [i["answer"] for i in review["issues"] if i.get("answer")]
+                self.assertEqual([(a["question"], a["no"]["question"]) for a in asked], [("upper_street", "no_upper_street")])
+                # His free «لا» takes that one too, and the street keeps its own.
+                S.street_answer(self.store, PROJECT, ACTOR, {"action": "street_answer", "expected_head": saved,
+                                                             "question": "no_upper_street", "level_index": 1})
+                kept[STREET_DOORS[name]] = 1
+                self.assertEqual(opening_ids(self.revisions()[-1]["model"]), kept)
+                self.assertEqual(len(calls), 1, "the answer asks the AI nothing")
 
     def test_the_reply_may_not_add_a_repeated_opening_id(self):
         case = fixture("job_1b21c5d2")

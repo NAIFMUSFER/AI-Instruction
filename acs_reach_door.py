@@ -204,12 +204,12 @@ def open_door(model, requirements=None, brief='', *, locked=(), disclose=False):
     return (current, notes) if notes else (model, [])
 
 
-def close_fall_door(model, requirements=None, brief='', *, locked=(), disclose=False):
-    """(model, notes): without its upper doors onto a fall, where no room is cut off by it."""
+def close_fall_door(model, requirements=None, brief='', *, locked=(), disclose=False, edit=False):
+    """(model, notes): without its upper doors onto a fall, where no room is cut off by it. ``edit``: as in drop_fall_doors."""
     from acs_plot_rules import drop_fall_doors
     candidate = copy.deepcopy(model)
-    gone = {_name(r, 'الغرفة'): words for _, r, words in
-            sorted(drop_fall_doors(candidate, locked=locked, brief=brief), key=lambda door: door[2])}
+    gone = {_name(r, 'الغرفة'): words for _, r, words, _, _ in
+            sorted(drop_fall_doors(candidate, locked=locked, brief=brief, edit=edit), key=lambda door: door[2])}
     return candidate if gone else model, ['أُزيل من «' + n + '» باب في دور علوي كان يفتح على الفراغ، ولها بابها الآخر.' + words
                                           for n, words in gone.items()]
 

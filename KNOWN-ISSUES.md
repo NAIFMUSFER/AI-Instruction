@@ -2089,13 +2089,20 @@ behind and below it, so an undrawn aisle on the ground storey does not set it of
   street is always asked about, whatever the brief says, and the approval waits for one free
   press: «نعم» counts it as an entrance, «لا» takes it away. It is not asked where the storey's
   name puts it on a street, nor, for an entrance room, where the brief tells of a slope, an upper
-  street or an upper entrance: it is then a stated assumption. The street's entrance drawn again
-  upstairs (the same name, and a door on the same side within 1 m, or one layout for both storeys)
-  is removed free, with a note that says how to ask for an entrance there.
+  street or an upper entrance: it is then a stated assumption.
+- The street's entrance drawn again upstairs (the same name, and a door on the same side within
+  1 m, or one layout for both storeys) is asked about too. In a new design or a quick plan whose
+  brief tells of none of these, it is removed free instead, and the record of the correction says
+  how to ask for an entrance there. After a written edit, a move by hand, or in the customer's own
+  file it is never removed unasked: a slip there costs him one free press.
+- A quick plan that waits only for this question is saved and its job ends as done, not as a
+  failure. Where «لا» is not offered, the job still says that the plan needs repair.
 - So a corridor's stray door that was taken away free is now asked about, in flats and hotels too.
-- «لا» takes every door the question is about. It is not offered where one of them is needed (a
-  hall's only door): the note then asks for a balcony with a rail, or for the door to go, in a
-  written edit.
+- «لا» takes every door the question is about, and names each by its room, its wall and the storeys
+  that lose it. Where two storeys share a layout the door goes from both; a door in the same place
+  on another storey with a layout of its own is told apart. It is not offered where one of them is
+  needed (a hall's only door): the note then asks for a balcony with a rail, or for the door to
+  go, in a written edit.
 - Any other upper door onto the air is a fall and is removed free where the room has another, also
   where the customer meant it as an entrance. In a living room, a majlis or another room people sit
   in, the note gives the words that ask for an entrance hall there. In a bedroom, a kitchen, a

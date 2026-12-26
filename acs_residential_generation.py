@@ -2964,10 +2964,12 @@ def _void_doors(building, plot, dwelling, split=True, brief=None):
     if removed:
         meta = building.setdefault('meta', {})
         if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
+            doors = [id(r) for _, r, *_ in removed]
+            many = lambda n: {1: '', 2: ' (بابان)'}.get(n, ' (%d أبواب)' % n)
             meta['assumptions'].append('حُذف باب في دور علوي كان يفتح على الفراغ من '
                                        + '، و'.join(dict.fromkeys('«' + str(r.get('name') or r.get('id')).strip()[:40] + '»'
-                                                                  for _, r, _ in removed))
-                                       + '؛ للغرفة مدخلها الآخر.' + max(words for _, _, words in removed))
+                                                                  + many(doors.count(id(r))) for _, r, *_ in removed))
+                                       + '؛ للغرفة مدخلها الآخر.' + max(words for _, _, words, _, _ in removed))
     return len(removed)
 
 
