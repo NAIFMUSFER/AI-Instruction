@@ -31,17 +31,17 @@ const server=box=>({
   out.authority={...answer.authority,...(latest&&!approved?{can_approve_concept:!box.held?.length}:{}),...(box.uploaded?{source_transcription:true}:{})};
   return box.old?{...answer}:out;
  },
- // The key check itself is the server's (its own suites): the page's keys are read here and taken off.
+ // These lines are laid over the answer, so their keys are unknown to the server, which passes over them
+ // (theServersOwnLines has the real ones).
  before:async(action,sent)=>{
   if(action==='approve'&&box.refuse)return box.refuse(sent);
-  if(sent&&Object.hasOwn(sent,'acknowledge_unmet')){const {acknowledge_unmet,...post}=sent;return {post};}
   return box.before?box.before(action,sent):null;
  }});
 const open=async(K,box,size=DESK,studio=false)=>{
- const context=await K.device({...size,studio,...server(box)}),page=await context.newPage();
+ const context=await K.device({...size,studio,...(box.brief?{}:server(box))}),page=await context.newPage();
  await K.signIn(page);await K.project(page,'فروق');
  const project=await page.evaluate(()=>window.ACS.projectId);
- const seeded=await fetch(K.backend+'/test-seed-plain',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project})});assert.ok(seeded.ok);
+ const seeded=await fetch(K.backend+'/test-seed-plain',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project,...(box.brief?{brief:box.brief}:{})})});assert.ok(seeded.ok);
  await page.reload();await K.says(page,'مشروعك جاهز');await K.idle(page);
  if(!studio)await page.locator('[data-step="3"]').click();
  return {context,page};
@@ -203,10 +203,26 @@ async function besideAStop(K){
  await page.locator('#cwApproveTitle').scrollIntoViewIfNeeded();await K.shot(page,'beside-a-stop');
  assert.deepEqual(context.errors,[]);
 }
+// Nothing laid over the answers: the server reads the words, measures the plan, gives the line and its
+// key, takes the approval with it, and keeps what he accepted.
+async function theServersOwnLines(K){
+ const {context,page}=await open(K,{brief:'عمارة سكنية فيها 9 غرف نوم'},PHONE);
+ let now=await read(page);assert.ok(now.shown,JSON.stringify(now));
+ assert.equal(now.lines.length,1,now.lines.join(' | '));assert.ok(now.lines[0].includes('9 غرف نوم'),now.lines[0]);
+ assert.equal(now.approve,false);assert.equal(now.note,ASK);assert.ok(now.wide<=0);await K.shot(page,'server-1-asked');
+ const line=now.lines[0];
+ await page.locator('.cw-diff-tick').first().click();await page.locator('#cwApproveConfirm').check();
+ now=await read(page);assert.equal(now.approve,true,now.note);
+ await page.locator('#cwApprove').click();await K.says(page,'اعتُمد المخطط');await K.idle(page);
+ await page.locator('[data-step="3"]').click();
+ now=await read(page);assert.equal(now.title,'اعتمدتَ هذه النسخة وفيها فرق واحد عن وصفك');assert.deepEqual(now.lines,[line]);
+ await page.locator('#cwDifferences').scrollIntoViewIfNeeded();await K.shot(page,'server-2-approved');
+ assert.deepEqual(context.errors,[]);
+}
 // A full design that ends with differences says where they are, never that they stop him; and the lines he
 // typed in the boxes go apart from the text, with the free list and with the design.
 async function aDesignEndsWithDifferences(K){
- const box={rows:()=>[BEDS,FENCE,HALL],before:(action,sent)=>{if(!sent||!Object.hasOwn(sent,'typed_lines'))return null;const {typed_lines,...post}=sent;return {post};}};
+ const box={rows:()=>[BEDS,FENCE,HALL]};
  const context=await K.device({...DESK,studio:false,...server(box)}),page=await context.newPage();
  await K.signIn(page);await K.project(page,'فيلا بفروق');
  await page.locator('#cwBrief').fill('فيلا على أرض 25 × 30 م، من دورين، فيها مجلس وصالة ومطبخ و4 غرف نوم.');
@@ -234,5 +250,6 @@ cases('APPROVAL DIFFERENCES',Number(process.env.ACS_MEMBER_PORT||8871),[
  ['old-server','a server that sends no differences finds the card as it was',anOlderServer],
  ['presses','the presses beside a line send today\'s commands',pressesBesideALine],
  ['stop','beside a real stop the lines are said and no tick is asked for',besideAStop],
+ ['server','the server\'s own reading of his words: asked, ticked, approved and kept',theServersOwnLines],
  ['design','a design that ends with differences says where to read them, and his typed lines travel apart',aDesignEndsWithDifferences],
 ]);

@@ -677,10 +677,13 @@ def application(database,designer=False,cafe=False):
     @app.post('/test-seed-plain')
     def seed_plain(command:dict):
         # The synthetic building with one confirmed requirement it meets, as the project's first version:
-        # nothing in it stops the approval. No provider, no job.
-        store=Store(db);project=str(command['project'])
-        revision=S.workspace(store,project,ACTOR).propose(approvable('residential'),brief='موقع بعرض 20 متر',
-            requirements=[{'id':'width','metric':'site_width_m','expected':20,'source':'requested','evidence':'20','confirmed':True}],
+        # nothing in it stops the approval. No provider, no job. With a ``brief``: the requirements are what
+        # the server itself reads in those words, so the differences are its own.
+        import acs_agent_designer as DESIGNER
+        store=Store(db);project=str(command['project']);model=approvable('residential');brief=command.get('brief')
+        revision=S.workspace(store,project,ACTOR).propose(model,brief=brief or 'موقع بعرض 20 متر',
+            requirements=DESIGNER.requirements_for(model,[],brief) if brief else
+                [{'id':'width','metric':'site_width_m','expected':20,'source':'requested','evidence':'20','confirmed':True}],
             expected_head=None,note='V1')
         store.save_revision(project,actor_id=ACTOR,revision=revision,expected_head=None)
         return {'revision_id':revision.id}

@@ -239,7 +239,8 @@ class Reading(unittest.TestCase):
         self.assertEqual(JUDGE.missing(JUDGE.result(reply([dict(missing, why="")], []), TEXT, []))[0]["words"], missing["words"])
 
     def test_a_reading_never_settles_a_size_his_land_or_what_he_ruled_out(self):
-        """«مقاس مقترح» waits for his own yes (owner 2026-12-01); a negation is a requirement."""
+        """«مقاس مقترح» waits for his own yes (owner 2026-12-01); a negation is a requirement. The AI
+        says what it reads there, and he is still asked; a correction is paid for only when it says right."""
         for text, words in {"فيلا دورين، مجلس 7 × 8 م": "مجلس 7 × 8 م", "فيلا دورين بدون مجلس": "بدون مجلس",
                             "فيلا دورين على أرض 20 × 30 م": "أرض 20 × 30 م"}.items():
             with self.subTest(text):
@@ -249,6 +250,7 @@ class Reading(unittest.TestCase):
                 blocking = S.blocking_issues(first.model, report)
                 stated = [f for f in S.word_findings(first, blocking) if words.split()[-2] in f["message"] or "مجلس" in f["message"]]
                 self.assertTrue(blocking, "the design does not keep it")
+                self.assertTrue(stated, "it is one of his words")
                 asked = []
 
                 def judge(model, findings, again=()):
@@ -257,10 +259,12 @@ class Reading(unittest.TestCase):
                     return JUDGE.result(reply([{"words": words, "state": "met"}], everything), text, findings)
                 left = S.judge_gate(ws, first, report, blocking, rows, text, "تصميم", judge)[2]
                 self.assertEqual([i["message"] for i in left], [i["message"] for i in blocking])
-                self.assertEqual([f for f in asked if f in stated], [])
-                if stated:              # still sent to the correction
-                    self.assertIn(stated[0]["message"], [f["message"] for f in S.correctable(
-                        first, report, {"demands": []})])
+                self.assertEqual([f for f in stated if f not in asked], [], "the reader is shown it")
+                sent = lambda right: stated[0]["message"] in [f["message"] for f in S.correctable(first, report, {
+                    "v": 2, "demands": [], "misread": [], "right": right})]
+                self.assertFalse(sent([]), "nobody pays for a sentence that may be misread")
+                right = [{"key": f["key"], "said": f["said"]} for f in stated]
+                self.assertEqual(sent(right), "أرض" not in text, "his land is never changed for it")
 
     def test_a_reading_holds_for_the_number_it_was_made_on(self):
         model = self.read(reply())[0].model
@@ -403,7 +407,7 @@ class Asked(unittest.TestCase):
         self.assertIn("غرف النوم", S.correctable(first, report, found)[0]["message"], "it holds, so it is corrected as before")
 
     def test_a_twin_of_a_misread_line_never_throws_the_judgement_away(self):
-        """The site rules say the same car spaces again once the settled line is gone."""
+        """The site rules measure the same car spaces: one line with the brief's, and settled with it."""
         from test_designer_workspace import VILLA
         text, villa = "فيلا سكنية لعائلة. وللضيوف 6 مواقف خارج السور على الشارع.", json.loads(VILLA)
         for feature in villa["site"]["features"]:
@@ -413,7 +417,10 @@ class Asked(unittest.TestCase):
         self.assertEqual([i["code"] for i in blocking if i.get("ask")], ["REQUIREMENT_MISMATCH"])
         revision, report, left, found = self.judged("misread", first, report, blocking)
         self.assertTrue(JUDGE.of(revision.model), "the judgement is kept")
-        self.assertEqual([i["code"] for i in left if i.get("ask")], ["SITE_STALL_COUNT"])
+        self.assertEqual([i["code"] for i in left if i.get("ask")], [])
+        self.assertIn(blocking[[bool(i.get("ask")) for i in blocking].index(True)]["requirement_id"],
+                      [i.get("requirement_id") for i in report["issues"] + report["advisories"] if i.get("severity") == "advisory"],
+                      "it is still told, as a note")
         self.assertEqual([i["code"] for i in left if not i.get("ask")], [i["code"] for i in blocking if not i.get("ask")])
         # One that holds and was not there before still refuses it.
         with patch.object(S, "blocking_issues", return_value=[{"code": "ROOM_CUT_OFF", "message": "x"}]):
