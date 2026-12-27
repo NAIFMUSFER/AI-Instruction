@@ -64,10 +64,12 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
 
    // A change this layout cannot make says what it can, and the drawing stays.
    const drawn=await model(page);
-   await write(page,'أضف دور رابع');
-   await page.waitForFunction(()=>/تعديل الفناء أو تحديد جهة المدخل/.test(document.getElementById('guestFeedback').textContent));
-   assert.equal(await invited(page),0);
-   assert.equal(await model(page),drawn,at('a refused change leaves the drawing'));
+   // A change of the storeys keeps the way to the designer beside the answer; a change of one room does not sell it.
+   for(const [text,way] of [['كبّر المجلس',0],['أضف دور رابع',1]]){
+    await write(page,text);
+    await page.waitForFunction(way=>/تعديل الفناء أو تحديد جهة المدخل/.test(document.getElementById('guestFeedback').textContent)&&document.querySelectorAll('#guestDesignerInvite').length===way,way).catch(()=>assert.fail(at('«'+text+'» is answered')));
+    assert.equal(await model(page),drawn,at('a refused change leaves the drawing'));
+   }
    if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/refused-'+size.name+'.png'});
    // The bar grows with what it says; the view tools stand under it, never behind it.
    if(!size.hasTouch){const [bar,tools]=await page.evaluate(()=>['acsGuestBanner','camBar'].map(id=>{const r=document.getElementById(id).getBoundingClientRect();return [r.top,r.bottom];}));
@@ -135,9 +137,24 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    await write(first.page,'حط لي مخزن ٤٠×٦٠ فيه تخزين بالتات واستلام وشحن ومكاتب');
    await first.page.waitForFunction(()=>/هل 40×60 م أبعاد الأرض أم أبعاد المبنى نفسه/.test(document.getElementById('guestConfirm').innerText)).catch(()=>assert.fail(at('a store with what is in it is asked about')));
    await toldWhy('كبّر العمارة إلى 40×50',/فلا يرسم مبنى 40 × 50 م/);
+   // The neighbour's side is not the entrance's, and a bigger court with no size is asked for: the first turned the
+   // drawing to the neighbour, the second was shown as done with the court as it was (two checkers, 27 December).
+   await write(first.page,'عمارة سكنية 22×26 ثلاثة أدوار، كل دور شقتين مع فناء داخلي، على شارع عرضه 15 م، الجنوب جار، شرق جار');
+   await first.page.locator('#guestConfirmDraw').click();
+   await first.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.courtyard).catch(()=>assert.fail(at('a brief with its neighbours is drawn')));
+   assert.equal(await first.page.evaluate(()=>window.ACS.exportModel().meta.acs_apartment.street_edge),'N',at('not on the neighbour'));
+   const court=await model(first.page);
+   for(const text of ['كبّر الفناء شوي','ابغى الفناء أكبر شوي']){await write(first.page,text);
+    await first.page.waitForFunction(()=>/الفناء الآن 4 × 5 م\. اكتب ما تريده/.test(document.getElementById('guestFeedback').textContent)).catch(()=>assert.fail(at('«'+text+'» is answered')));
+    assert.equal(await model(first.page),court,at('the court stays'));}
+   if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/court-'+size.name+'.png'});
+   await write(first.page,'كبّر الفناء إلى 5×6');
+   await first.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.courtyard?.rect_m?.[2]===5).catch(()=>assert.fail(at('the court is made 5 × 6')));
+   await drawnAs('مستودع على أرض 50×70، المبنى 30×40، فيه مكتب ومنطقة استلام وتخزين وشحن',50,70,false);
+   const store=await model(first.page);
    await write(first.page,'ابي احول ارضي الى مطعم');await first.page.locator('#guestClarifications a').first().waitFor({state:'visible'});
    assert.match(await first.page.locator('#guestClarifications').innerText(),/تصميم هذا المبنى يحتاج حسابًا مجانيًا/);
-   assert.doesNotMatch(await said(first.page),/والتعديل المكتوب/);assert.equal(await model(first.page),stood);
+   assert.doesNotMatch(await said(first.page),/والتعديل المكتوب/);assert.equal(await model(first.page),store);
    if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/restaurant-'+size.name+'.png'});
    assert.deepEqual([visit.backend,first.errors],[[],[]]);await visit.context.close();
    console.log('PASS guest change box '+size.name);

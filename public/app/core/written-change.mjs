@@ -261,8 +261,10 @@ export const statesProgram=text=>A_PROGRAM.test(plain(text))||sides(plain(text))
    («حط لي مطعم فيه مطبخ وصالة»), storeys or flats, a building's size, «حط لي …», or, when it is not surely a change, a
    word no list holds («أضف سوبر ماركت»). A kind that is closed during the trial is never sold. */
 const FOR_HIM=new RegExp(PUT+'(?:لي|لنا)(?![ء-ي])');
+// «زوّد الأدوار إلى خمسة», «أضف دور رابع», «زيد شقة في كل دور».
+const STOREYS_OR_FLATS=new RegExp('(?<![ء-ي])(?:و|ب|ل)?ال(?:ادوار|طوابق|شقق)(?![ء-ي])|(?<![ء-ي])(?:'+VERB+'|'+ACTION+')\\s+(?:(?:لي|لنا)\\s+)?(?:ال)?(?:دورا?|طابقا?|شقه)(?![ء-ي])');
 export const keepsDesigner=(text,sure=false)=>{
   const t=plain(text);
-  return !isClosed(text)&&(namesKind(t)||A_PROGRAM.test(t)||FOR_HIM.test(t)||sides(t).some(s=>s.least>=15)||(sure?putsStrange(t):namesStrange(text)));
+  return !isClosed(text)&&(namesKind(t)||A_PROGRAM.test(t)||STOREYS_OR_FLATS.test(t)||FOR_HIM.test(t)||sides(t).some(s=>s.least>=15)||(sure?putsStrange(t):namesStrange(text)));
 };
 export const namesNoBuilding=text=>!namesBuilding(text)&&unnamedWords(text).length===0;

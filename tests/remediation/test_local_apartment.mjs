@@ -1033,7 +1033,15 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
     assert.equal(isChange(text,drawn),true,text);
     assert.throws(()=>apartmentFromRevision(text,drawn),error=>error.message.includes(named)&&!/نوع المبنى/.test(error.message),text);
   }
-  assert.throws(()=>apartmentFromRevision('كبّر الفناء',apartmentFromRevision('أضف فناء 4 في 5',drawn)),/بمقاسه الصافي/,'a court made «bigger» is not the same court again');
+  // A bigger or smaller court with no size in it, however it is said, is asked for: it was shown as done with the court as it was.
+  const court45=apartmentFromRevision('أضف فناء 4 في 5',drawn), same=(a,b)=>JSON.stringify([a.floors,a.site])===JSON.stringify([b.floors,b.site]);
+  for(const text of ['كبّر الفناء','كبّر الفناء شوي','وسّع الفناء شوي','ابغى الفناء أكبر شوي','الفناء صغير','ابغى فناء أكبر','كبّر الفناء قليلًا','ابي الفناء أوسع','خل الفناء أكبر','خلّي الفناء أصغر','صغّر الفناء شوي','الفناء كبير مرة','اجعل الفناء أوسع من كذا',
+    'كبّر الفناء الداخلي أكثر','وسّع الحوش','زد مساحة الفناء','الفناء يكون أكبر لو سمحت','ممكن تكبر الفناء','ابغى الحوش الداخلي أكبر','المدخل من الشرق وكبّر الفناء شوي','المدخل من الجنوب والفناء أكبر'])
+    assert.throws(()=>apartmentFromRevision(text,court45),/^Error: الفناء الآن 4 × 5 م\. اكتب ما تريده للفناء الداخلي بمقاسه الصافي/,text);
+  // Words about the court there is that change nothing are said to have changed nothing.
+  for(const text of ['أضف فناء داخلي','خلي الفناء مفتوح للسماء']) assert.throws(()=>apartmentFromRevision(text,court45),/^Error: لم يتغيّر شيء\. الفناء الآن 4 × 5 م/,text);
+  assert.deepEqual(apartmentFromRevision('كبّر الفناء إلى 5×6',court45).meta.acs_apartment.courtyard.rect_m.slice(2),[5,6]);
+  assert.equal(same(apartmentFromRevision('احذف الفناء',court45),drawn),true); assert.throws(()=>apartmentFromRevision('كبّر المجلس جنب الفناء',court45),/لا يشمل تغيير الغرف/);
   // Words that name no building, with his own on the screen: what can be changed.
   for(const text of ['مرحبا','السلام عليكم','كم تكلفة البناء؟','ممكن مساعدة؟']) { assert.equal(isChange(text,drawn),true,text); assert.throws(()=>apartmentFromRevision(text,drawn),/يمكنك تعديل الفناء أو تحديد جهة المدخل/,text); }
   const store={meta:{acs_warehouse:{}}};
@@ -1073,6 +1081,18 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   for(const [tail,asked] of [['المدخل من الجنوب ومدخل السيارات من الشرق','مدخل السيارات من الشرق'],['مدخل خدمة من الشمال والمدخل الرئيسي من الجنوب','مدخل خدمة من الشمال'],['مدخلين، والمدخل الرئيسي من الجنوب','مدخلين']])
     assert.deepEqual([read(tail).street_edge,read(tail).understanding.not_drawn.map(item=>item.text)],['S',['«'+asked+'»: ترسم المسودة المجانية مدخلًا واحدًا للمبنى']],tail);
   assert.deepEqual(read('بدون مدخل سيارات').understanding.not_drawn,[]);
+  // The street's width is not the court's: «فناء داخلي، على شارع عرضه 15 م» was refused as a court 15 m wide.
+  assert.deepEqual(read('مع فناء داخلي، على شارع عرضه 15 م').courtyard.rect_m.slice(2),[4,5]);
+  // The neighbour's side and a city's are not the entrance's (narrow look, 27 December): a comma after «شارع» carried it on.
+  const edge=tail=>{ const a=read(tail); return a.understanding.entrance.source==='text'?a.street_edge:a.understanding.entrance.source; };
+  for(const borders of ['شمال شارع 15، جنوب جار، شرق جار، غرب جار','الحدود: شمالًا شارع 15 م، جنوبًا جار، شرقًا جار','على شارع 25، غرب الرياض','على شارع 25 غرب الرياض','على شارع 20 - شمال الرياض','على شارع 30، جنوبها مسجد','على شارع تجاري، الجنوب جار','على شارع 15 الجنوب جار الشرق جار',
+    'مدخل واحد، الشرق حديقة','المدخل من الشارع، الجهة الغربية جار','على شارع، جنوب، شرق، غرب جار','الحدود:\nشمال: شارع 15\nجنوب: جار\nشرق: جار','الحدود\nشمالا شارع 15\nجنوبا قطعة 13\nشرقا قطعة 14\nغربا ممر']) {
+    assert.equal(edge(borders),'assumed',borders);
+    for(const said of [borders+'، والمدخل من الشمال','المدخل من الشمال، '+borders]) assert.equal(edge(said),'N',said);
+  }
+  for(const [tail,side] of [['الشارع: جنوبي','S'],['الشارع - شرق','E'],['المدخل، الغرب','W'],['المدخل غلط، المفروض من الجنوب','S'],['المدخل من الجنوب جار المسجد','S'],['الشارع الجنوبي أرض فاضية قدامه','S'],['المدخل من جهة الغرب، جار من الشرق','W'],['المدخل من الغرب والجنوب جار','W'],['الشارع جنوب الأرض','S'],['المدخل\nمن الجنوب','S'],['الواجهة جنوب\nالجار شمال','S'],['على الشارع الشرقي','E']])
+    assert.equal(edge(tail),side,tail);
+  assert.throws(()=>apartmentFromRevision('المدخل على الشارع، الجنوب جار',drawn),/جهة المدخل/,'the neighbour is not where the entrance goes');
   // One reader of a written change: a copy in another module would answer the same words another way.
   for(const file of ['core/local-apartment.mjs','ui/workspace-ui-wiring.js','ui/guest-software-studio.mjs','ui/guest-workspace.js']) {
     const source=readFileSync(new URL('../../public/app/'+file,import.meta.url),'utf8');
@@ -1123,8 +1143,10 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   // A refused change keeps the way to the designer where the words may be a building after all; a colour or a room has none,
   // and a kind that is closed during the trial is never sold.
   for(const text of ['حط لي مطعم دورين فيه مطبخ وصالة طعام','افتح لي نادي رياضي دورين مع مسبح','حط لي شقق ثلاث أدوار ٢٠×٢٥','خل العمارة ٣ أدوار كل دور ٣ شقق ٢٤×٢٨','حط لي ورشة حدادة 10×20 مع مكتب','غير الفيلا الى شقق','ابي احط سوبر ماركت مع قبو','اجعل قاعة أفراح مع قبو']) assert.equal(keepsDesigner(text,true),true,text);
-  for(const text of ['كبّر المجلس','أضف دور رابع','غيّر لون الواجهة للأبيض','المدخل من الجنوب','أضف غرفة سائق 3×4','حول المبنى إلى مستشفى','أضف عيادة أسنان دورين']) assert.equal(keepsDesigner(text,true),false,text);
-  assert.equal(keepsDesigner('أضف سوبر ماركت'),true); assert.equal(keepsDesigner('أضف دور رابع'),false);
+  for(const text of ['كبّر المجلس','غيّر لون الواجهة للأبيض','المدخل من الجنوب','أضف غرفة سائق 3×4','حول المبنى إلى مستشفى','أضف عيادة أسنان دورين']) assert.equal(keepsDesigner(text,true),false,text);
+  assert.equal(keepsDesigner('أضف سوبر ماركت'),true);
+  // Storeys and flats in the singular and with «ال» too (narrow look, 27 December): the live page kept its button there.
+  for(const text of ['أضف دور رابع','زد دور','زوّد الأدوار إلى خمسة','خل الأدوار أربعة','خل الشقق ثمانية','زيد شقة في كل دور','شيل الدور الثالث']) assert.equal(keepsDesigner(text,true),true,text);
   // On a first visit storeys, flats or a size of his own are a description, whatever verb opens it.
   for(const text of ['حط لي شقق ثلاث أدوار ٢٠×٢٥','السلام عليكم حط لي شقق دورين','حول الارض لشقق ثلاث ادوار ٢٥×٣٠','خل المبنى 20×25']) assert.equal(statesProgram(text),true,text);
   for(const text of ['كبّر المسبح','خلّ المدخل من الجنوب','كبّر الشقق','أضف دور رابع','أضف غرفة 4×5']) assert.equal(statesProgram(text),false,text);

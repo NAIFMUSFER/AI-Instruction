@@ -3033,6 +3033,9 @@ What stays open, by subject:
   «توسعة العمارة أربعة أدوار»), even where he meant a new building. A store of 15 m and more on both sides
   («أضف مخزن 20×30»), or the building with a new size («خل دورين في العمارة 20×30»), is drawn anew, and the
   earlier drawing is kept as a project of its own.
+- The entrance's side is read from «المدخل», «الواجهة» or «الشارع» in one clause. The side of a neighbour or of a
+  city («الجنوب جار», «غرب الرياض») is not taken for it. A side written before its street («شرق شارع 15») is not
+  read either: the entrance is then assumed, and marked so.
 - The page checks a DXF's stated unit against its doors. The server still trusts the stated unit.
 
 *The 3D viewer*
@@ -3061,10 +3064,10 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **65,775 B** |
-| first-party JavaScript, all modules | **5,414,483 B in 143 modules** |
+| first-party JavaScript, all modules | **5,418,485 B in 143 modules** |
 | account/sign-in entry (static modules + boot) | **1,619,826 B** |
 |   of which core modules | **1,508,545 B in 58 modules** |
-| additional when the local guest studio is entered | **2,979,205 B in 66 modules** |
+| additional when the local guest studio is entered | **2,983,207 B in 66 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **687,853 B in 18 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
 | share of first-party JS deferred from account entry | **70.1 %** |
