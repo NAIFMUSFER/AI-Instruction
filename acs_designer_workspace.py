@@ -1551,6 +1551,21 @@ def compact_bytes(building):
         raise _refuse("DESIGNER_OUTPUT_INVALID") from None
 
 
+def _chosen_type(command, building):
+    """The building type the owner chose with this design, for its admission: {} when he chose none.
+    A plan that names no type of its own takes his choice as its type. The admission used to read
+    the type from his words again: offices he asked for and chose, for a company that runs dental
+    clinics, were designed, paid for, and refused as a clinic (27 December 2026)."""
+    import acs_type_scopes as TS
+    chosen = command.get("building_type")
+    if chosen is None:
+        return {}
+    meta = building.setdefault("meta", {}) if isinstance(building, dict) else None
+    if isinstance(meta, dict) and TS.plan_type(building) is None:
+        meta["type"] = chosen
+    return {"building_type": chosen}
+
+
 def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
     """Save the design as a revision on the head the owner started from. ``judge``: the AI's
     own reading of the description against it, and ``correct``: one paid correction of what
@@ -1568,7 +1583,7 @@ def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
     stated = command.get("requirements") if isinstance(command.get("requirements"), list) else []
     brief = command.get("brief") or ""
     admitted = {"brief": brief, "requirements": D.requirements_for(building, stated, brief),
-                "expected_head": row.get("expected_head")}
+                "expected_head": row.get("expected_head"), **_chosen_type(command, building)}
     # The design's own type is the last check, whatever the brief or the upload said
     # (FB-01, B1): one of a type closed during the trial is not saved; the job fails
     # with TRIAL_TYPE_CLOSED and its files are not served (files_withheld).
@@ -3124,7 +3139,8 @@ def _imported(store, project_id, actor_id, ws, row, *, expected=None, confirmed=
                                + ". أعد ما تريده منها بالتعديل بالكتابة؛ النسخ السابقة باقية في سجل النسخ."] \
             + (meta.get("assumptions") or [])
     stated = original.get("requirements") if isinstance(original.get("requirements"), list) else []
-    admitted = {"brief": brief, "requirements": D.requirements_for(building, stated, brief), "expected_head": expected}
+    admitted = {"brief": brief, "requirements": D.requirements_for(building, stated, brief), "expected_head": expected,
+                **_chosen_type(original, building)}
     # A design of a type closed during the trial (FB-01) is not imported again.
     import acs_type_scopes as TS
     TS.refuse_closed(brief, original.get("building_type"))

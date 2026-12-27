@@ -668,6 +668,34 @@ class AnUploadNamesItsTypeFirst(ProviderCount):
                     self.assertEqual(S.workspace(st, PROJECT, ACTOR).head, revision, "saved")
         print("PASS: a villa with one doctor's room is saved")
 
+    def test_a_paid_design_keeps_the_type_he_chose_at_its_saving(self):
+        """27 December 2026: offices, chosen as offices, for a company that runs dental clinics. The start
+        took his choice; the saving read the words again and refused the finished, paid design as a clinic."""
+        import acs_agent_designer as AD
+        words = "مجمع مكاتب من 3 أدوار لشركة تدير عيادات أسنان."
+        self.assertEqual(DW.design_command(design(words, building_type="office"))["building_type"], "office")
+        for chosen, saved in (("office", True), (None, False)):
+            with self.subTest(chosen):
+                temp, st = sqlite_store()
+                with temp:
+                    resume = {"brief": words, "action": "design", **({"building_type": chosen} if chosen else {})}
+                    row = {"id": JOB, "expected_head": None, "resume_command": resume}
+                    admit = lambda: DW.admit(st, PROJECT, ACTOR, row, AD.normalise_building(residence_model()))
+                    if not saved:       # no choice and no type on the plan: his words decide, as before
+                        self.refused(admit)
+                        continue
+                    revision = admit()
+                    ws = S.workspace(st, PROJECT, ACTOR)
+                    self.assertEqual(ws.head, revision, "saved")
+                    self.assertEqual(TS.plan_type(ws.get(revision).model), "office", "the plan says his choice")
+                    self.assertIsNone(S.refuse_closed_head(ws), "and his next written edit is not refused either")
+        temp, st = sqlite_store()
+        with temp:                      # a clinic drawn under «مكاتب» is still a clinic
+            row = {"id": JOB, "expected_head": None,
+                   "resume_command": {"brief": words, "action": "design", "building_type": "office"}}
+            self.refused(lambda: DW.admit(st, PROJECT, ACTOR, row, AD.normalise_building(clinic_model())))
+        print("PASS: a paid design is saved under the type its owner chose")
+
     def test_program_json_names_the_type_when_building_json_does_not(self):
         raw = json.dumps(residence_model(), ensure_ascii=False).encode("utf-8")
         for program, closed in (({"building_type": "عيادة أسنان"}, True),
