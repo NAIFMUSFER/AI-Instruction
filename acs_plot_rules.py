@@ -474,8 +474,31 @@ def _street_token(match, last=False):
     return match.start() + (text.rindex('شارع') if last else text.index('شارع'))
 
 
-def brief_streets(brief):
-    """(sides, widths, loose) the brief states for the land's streets.
+# A number beside «الشارع» can be another thing's: «يبعد عن الشارع 6 أمتار»، «بين البيت والشارع 4 متر»،
+# «واجهتها على الشارع 20 متر»، «البوابة على الشارع بعرض 6 م».
+_APART = re.compile(r'(?<![ء-ي])[وف]?(?:(?:بين|عن|عدا|الا|باستثناء)(?![ء-ي])|[تي]?ا?بعد|بعيد|مساف|خل[وي]|ا?تر[كاو]|(?:ال)?ارتداد)')
+_STREET_OPENS = re.compile(r'(?:^|[\n،,؛:(]|\.(?!\d)|\sو|(?<![ء-ي])[وب]?عرض)\s*$')
+_ON_THE_STREET = re.compile(r'(?<![ء-ي])[وفبل]*(?:ال|لل)?(?:بواب|باب|ابواب|مدخل|مداخل|محل|معرض|معارض|واجه|سور|حوش|كراج|قراج|جراج|موقف|مواقف'
+                            r'|ارض|قطع|ضلع|طول|عرض|مظل|غرف|مجلس|ملحق|حديق|رصيف|ممر)')
+
+
+def _surely_a_width(low, token, said):
+    """Whether the metres after the word «شارع» at ``token`` can only be the street's width. ``said``: the
+    words name a width («بعرض 15 م»). «شارع شمالي 15 م» is one unless a distance opens its clause;
+    «الشارع 15 م» only as a statement of its own, in a sentence that tells no distance before it; and
+    «على الشارع الشمالي بعرض 15 م» where nothing else named in the clause may have that width."""
+    before = low[max(0, token - 160):token]
+    clause = re.split(r'\.(?!\d)|[\n؛،,]', before)[-1]
+    if before[-2:] not in ('ال', 'لل'):
+        return said or not _APART.search(clause)
+    if before[-2:] == 'ال' and _STREET_OPENS.search(before[:-2]):
+        return said or not _APART.search(re.split(r'\.(?!\d)|[\n؛]', before)[-1])
+    return said and not _ON_THE_STREET.search(clause) and not _APART.search(clause)
+
+
+def brief_streets(brief, sure=False):
+    """(sides, widths, loose) the brief states for the land's streets. ``sure``: only the widths that
+    can be nothing else (_surely_a_width), for a comparison with a box (field_conflicts).
 
     ``sides``: N/E/S/W in the order the brief first names them (the first is the
     entrance street); ``widths``: {side: metres} of a width said with its side;
@@ -502,6 +525,8 @@ def brief_streets(brief):
                 continue
             if pattern is _STREET_BARE_WIDTH and 'ارتداد' in re.split(r'[.\n،؛]', low[max(0, token - 25):token])[-1]:
                 continue   # «ارتداد الشارع 6 م» is a setback, not a width
+            if sure and not _surely_a_width(low, token, pattern is _STREET_WIDTH):
+                continue
             value = float(m.group('n'))
             if 4 <= value <= 120:
                 side = None
@@ -563,6 +588,21 @@ def _opens_with_a_thing(low, start):
     return bool(_OPENS_WITH.match(_CLAUSE_ENDS.split(low[max(0, start - 60):start])[-1]))
 
 
+_STANDS_APART = r'(?:' + _OWN_SETBACK + r'|مسبح|محل|معرض|معارض)'
+_STREETS_LIST = re.compile(r'(?<![ء-ي])[وبل]?(?:ال)?(?:شوارع|شارعين|شارعان)(?![ء-ي])(?:(?!ارتداد)[^.\n؛]|(?<=\d)\.(?=\d))*')
+
+
+def _street_numbers(low):
+    """Where the plain words give a street's width: [(start, end)]. «شارع شمالي 15 م والارتداد 3 م» and
+    «٣ شوارع: شمال ٣٠ م، شرق ٢٠ م» read beside «ارتداد» as setbacks of 15, 30 and 20 m."""
+    out = [m.span() for m in _STREETS_LIST.finditer(low)]
+    for pattern in (_STREET_WIDTH, _STREET_BARE_WIDTH):
+        for m in pattern.finditer(low):
+            if _surely_a_width(low, _street_token(m), pattern is _STREET_WIDTH):
+                out.append(m.span('n'))
+    return out
+
+
 def _of_a_thing(low, start):
     """Whether the setback read at ``start`` of the plain words is said of a thing, not of the land."""
     import acs_brief_check as BC
@@ -570,11 +610,11 @@ def _of_a_thing(low, start):
     word = low.rfind('ارتداد', 0, number)
     heads = re.split(r'\d+(?:\.\d+)?', low[max(word, 0):number])      # «ارتداد الملحق 3 م من الأمام و2 م من الخلف»
     after = re.split(r'\.(?!\d)|[\n،,؛]|ارتداد|\sو(?=\s*(?:\d|لل|في\s))', low[number:number + 60])[0]
-    return bool(any(re.search(r'\s(?:ال|لل|ل)?' + _OWN_SETBACK, ' ' + head.lstrip('و '))
-                    or re.search(_OF_IT + _OWN_SETBACK, head.replace(' ولل', ' لل'))
+    return bool(any(re.search(r'\s(?:ال|لل|ل)?' + _STANDS_APART, ' ' + head.lstrip('و '))
+                    or re.search(_OF_IT + _STANDS_APART, head.replace(' ولل', ' لل'))
                     or any(row.get('metric') == 'stated_space_present' for row in BC.extract(head))
                     for head in (heads[0], heads[-1]))
-                or re.search(r'(?:\sلل?|\sفي\s+(?:ال)?)' + _OWN_SETBACK, after)
+                or re.search(r'(?:\sلل?|\sفي\s+(?:ال)?)' + _STANDS_APART, after)
                 or word >= 0 and _opens_with_a_thing(low, word))
 
 
@@ -598,15 +638,18 @@ def stated_setbacks(brief, street, land_only=False):
     """{compass side: metres} the brief's words keep open (acs_brief_check.setback_words); a side
     said twice keeps the larger. ``land_only``: without one said of a thing on the land («ارتداد
     الملحق 3 م من كل الجهات»، «ارتداد المسبح 2 م») and without the land's own size («أرض 20 × 30 م
-    على شارع شمالي، ارتداد 3 م»), and a range or a limit by the least it allows (_least): those are
-    no reason to refuse the land's box."""
+    على شارع شمالي، ارتداد 3 م»), without a street's width (_street_numbers), and a range or a limit by
+    the least it allows (_least): those are no reason to refuse the land's box."""
     import acs_brief_check as BC
     stated, low = {}, BC.plain(brief)
+    streets = _street_numbers(low) if land_only else ()
     for start, _, side, value in BC.setback_words(low):
         if land_only and (re.search(r'\d\s*(?:م\s*)?(?:[×x*]|في)\s*$', low[max(0, start - 12):start]) or _of_a_thing(low, start)):
             continue
         if land_only:
             number = re.search(r'\d+(?:\.\d+)?\s*(?:م(?:تر)?(?!\w))?', low[start:])
+            if any(a <= start + number.start() < b for a, b in streets):
+                continue
             value = _least(low, start + number.start(), start + number.end(), value)
             if value is None:
                 continue
@@ -672,7 +715,8 @@ def field_conflicts(brief, plot, front=None):
     (fields_conflict). Less than
     the words: a setback, the parking places; more than them: the building ratio; other than them:
     the sides with a street, a street's width, the entrance street (``front``, the one he chose
-    among several). A box that states more, or names one of the streets described, meets them."""
+    among several). A box that states more, or names one of the streets described, meets them, and
+    words that may mean something else ask nothing."""
     if not isinstance(brief, str) or not brief.strip() or not isinstance(plot, dict):
         return []
     import acs_brief_check as BC
@@ -683,7 +727,7 @@ def field_conflicts(brief, plot, front=None):
         out.append({'box': box, 'label': label, 'said': said, 'typed': typed})
 
     streets = [s for s in plot.get('streets') or [] if s in SIDES]
-    sides, widths, loose = brief_streets(words)
+    sides, widths, loose = brief_streets(words, sure=True)
     if streets and sides and not (set(streets) <= set(sides) or set(sides) <= set(streets)):
         clash('streets', 'جهة الشارع', _sides_text(sides), _sides_text(streets))
     for side in streets:
