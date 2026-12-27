@@ -26,7 +26,7 @@ import { STAIR_CAVEAT, STAIR_IN_FILE, STAIR_REASONS } from '../core/stair-words.
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample, askHalfSize, sampleDrawn, storeysNotDrawn } from '../core/local-apartment.mjs';
 import { NO_BUILDING_NAMED, changeNote, isApartmentChange, namesNoBuilding } from '../core/written-change.mjs';
 import { namedType } from '../core/building-type.mjs';
-import { villaSample } from '../core/villa-sample.mjs';
+import { sampleKind, villaSample } from '../core/villa-sample.mjs';
 import { assumeDoors, doorsSaid, dxfNotes, readDxfPlan, roomsFromList, SIGNED_IN_PATH, storeysAr, tooLarge, unitSaid } from '../core/plan-import.mjs';
 import { statedShapes, statedFeatures } from '../core/brief-program.mjs';
 import { listContextDetails, withContextDetails } from '../core/context-details.mjs';
@@ -2351,7 +2351,10 @@ document.getElementById('genText').onclick=()=>{
   if(!txt){statusEl.textContent='اكتب وصف مبناك أولاً.';document.getElementById('descText').focus();
     window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:{ok:false,empty:true,message:statusEl.textContent}}));return;}
   // A change written here is a change to the building on screen, never a new building (audit 25-12).
-  if(window.ACS.guest&&isApartmentChange(txt,lastBuilding)){window.ACS.reviseGuestApartment(txt);return;}
+  // Over the example villa, or nothing, there is no building of his to change: what this page can draw from his words
+  // is drawn, or asked about where they describe a building, and only the rest is answered as a change.
+  const change=window.ACS.guest&&isApartmentChange(txt,lastBuilding), over=change&&(!lastBuilding||sampleKind(lastBuilding)==='villa');
+  if(change&&!over){window.ACS.reviseGuestApartment(txt);return;}
   const W=+document.getElementById('siteW').value||30,D=+document.getElementById('siteD').value||25,
     nF=+document.getElementById('nFloors').value||3;
   statusEl.textContent='جارٍ التحليل والتوليد…';
@@ -2361,8 +2364,13 @@ document.getElementById('genText').onclick=()=>{
       question:error.question===true,missing:error.missing||[],conflicts:error.conflicts||[],
       unsupported:error.code==='LOCAL_PROGRAM_UNSUPPORTED',proposal:error.proposal||null,answers:error.answers,designer:error.designer===true}}));
   };
+  let candidate;
+  try { candidate=buildLocal(txt,W,D,nF); }
+  catch(error) {
+    if(over&&!(error.question===true&&(isIndustrialProgram(pickedType(txt))||/[\d٠-٩]|[أا]دوار|طوابق|دورين|طابقين/.test(txt)))){window.ACS.reviseGuestApartment(txt);return;}
+    failed(error);return;
+  }
   try {
-    const candidate=buildLocal(txt,W,D,nF);
     // What he typed in the fields is used, asked about or said.
     const form=localFormValues();
     askHalfSize(form,candidate);

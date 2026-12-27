@@ -106,6 +106,19 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    await file.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.project==='بيت الملف');
    await answered(file.page,'file','كبّر المجلس',/على الشاشة مخطط فتحته من ملف/);
    assert.deepEqual([fresh.backend,file.errors],[[],[]]);await fresh.context.close();
+   const visit=await L.guestContext(browser,size,ORIGIN),first=await L.openGuest(visit.context,ORIGIN,'?guest=1');
+   // On a first visit, with only the example villa on screen, a whole description that opens like a change is drawn,
+   // and a new size draws the warehouse anew; words that ask for a part of it are answered (checker, 27 December).
+   const drawnAs=async(text,w,d,kind)=>{await write(first.page,text);
+    await first.page.waitForFunction(([w,d,kind])=>{const m=window.ACS.exportModel();return m?.site?.w===w&&m.site.d===d&&Boolean(m.meta?.acs_warehouse)&&Boolean(m.meta.acs_warehouse.sample)===kind;},[w,d,kind],{timeout:30000}).catch(()=>assert.fail(at('«'+text+'» is drawn')));
+    assert.equal(await invited(first.page),0,at(text));assert.doesNotMatch(await said(first.page),/التعديل المكتوب/,at(text));
+    if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/whole-'+w+'-'+size.name+'.png'});};
+   await drawnAs('حط لي هنجر على أرض 50×70، المبنى 30×40، وفيه مكتب ومنطقة استلام وتخزين وشحن',50,70,false);
+   await drawnAs('كبّر المستودع إلى 60×80',60,80,true);
+   const stood=await model(first.page);await write(first.page,'عدّل الأرصفة');
+   await first.page.waitForFunction(()=>/على الشاشة مستودع، والتعديل المكتوب/.test(document.getElementById('guestFeedback').textContent));
+   assert.equal(await model(first.page),stood,at('his warehouse stays'));
+   assert.deepEqual([visit.backend,first.errors],[[],[]]);await visit.context.close();
    console.log('PASS guest change box '+size.name);
   }
  }finally{await browser.close();}

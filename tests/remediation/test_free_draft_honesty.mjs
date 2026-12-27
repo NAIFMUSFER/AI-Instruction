@@ -78,6 +78,10 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
   assert.match(local.storeysNotDrawn(2,one),/^طلبت دورين، وترسم المسودة المجانية المستودع بدور واحد\./);
   assert.equal(local.storeysNotDrawn('1',one),'');assert.equal(local.storeysNotDrawn('',one),'');
   assert.equal(local.storeysNotDrawn(3,local.apartmentFromBrief(BASE)),'','an apartment building is drawn with its storeys');
+  // The depth of a size is no count of storeys: «40×60 دور واحد» was told «طلبت 60 دورًا».
+  for(const size of ['40×60','٤٠×٦٠','40 × 60','40x60','40 في 60','40×60م','40×60 م','40.5×60.5'])
+    for(const [words,n] of [['دور واحد',1],['دورين',2],['طابقين',2],['3 أدوار',3],['أربعة أدوار',4],['دور أرضي',null]]) assert.equal(viewer.requestedFloorsFromText('مستودع '+size+' '+words),n,size+' '+words);
+  for(const [text,n] of [['مستودع تخزين بالتات 5 أدوار',null],['مستودع مساحته 900 دور أرضي',null],['عمارة 5 أدوار 20×25',5],['برج 12 طابق على أرض 30×40',12],['شقتين في 3 أدوار',3]]) assert.equal(viewer.requestedFloorsFromText(text),n,text);
   // The ready sample is not passed off as his warehouse (checker, 27 December): it has 8 docks where he wrote 5. It
   // stands on his land or at his building's size where he gave one, and the line names what was drawn.
   const sample=(text,form={})=>{const model=viewer.warehouseSample(text,{width:'',depth:'',plotWidth:'',plotDepth:'',...form},30,25);
@@ -93,6 +97,7 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
     ['مستودع 40 × 60 م'+five,{},[40,36],{w:40,d:60},/عددنا 40 × 60 م مقاس الأرض\. إن كان مقاس المبنى فاكتب «المبنى 40 × 60 م»\./],
     ['مستودع بعرض 40 م وعمق 60 م',{},[40,36],{w:40,d:60},/عددنا 40 × 60 م مقاس الأرض/],
     ['مستودع صغير 20 × 15 م',{},[30,25],none,/مبناه 30 × 25 م.*المقاس الذي ذكرته \(20 × 15 م\) لم يُستعمل، فأصغر أرض للنموذج 30 × 25 م\./],
+    ['مستودع 2500 × 3000 م',{},[2000,1976],none,/المقاس الذي ذكرته \(2500 × 3000 م\) لم يُستعمل، فأكبر أرض للنموذج 2000 × 2000 م\./],
     ['مستودع، المبنى 20 × 15 م',{},[30,25],none,/مقاس المبنى الذي ذكرته \(20 × 15 م\) لم يُستعمل/],
     // His land and his warehouse in one sentence, in either order: neither is told as the other.
     ['عندي أرض 60×100 وأبغى عليها مستودع 40×60',{},[60,76],{w:60,d:100},/على أرض 60 × 100 م، مبناه 60 × 76 م.*المقاس 40 × 60 م الذي ذكرته لم يُستعمل\./],
@@ -114,7 +119,7 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
   ]){
     const seen=sample(text,form);
     assert.deepEqual([seen.built,seen.land],[built,land],text);assert.match(seen.line,said,text);
-    assert.match(seen.line,/^لم نجد في وصفك أقسام المستودع، فعرضنا .*لا من وصفك\..*اكتب ما تريده فيه، مثل: استلام من 5 أرصفة/,text);
+    assert.match(seen.line,/^لم نجد في وصفك أقسامًا تكفي لرسم مستودعك، فعرضنا .*لا من وصفك\..*اكتب ما تريده فيه، مثل: استلام من 5 أرصفة/,text);
   }
   // Once he names its parts the size of one of them is never the land's or the whole warehouse's.
   const drawn=text=>{const {meta,site}=viewer.warehouseFromText(text,30,25,{form:{}}).building;return [meta.acs_warehouse.building_rect.slice(2),[site.w,site.d]];};

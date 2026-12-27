@@ -134,8 +134,49 @@ const WANT='(?:(?:و|ف)?(?:ممكن|يمكن|يا\\s*ليت(?:ك)?|ليت(?:ك)
 const PART='(?:ال)?(?:مدخل|فناء|حوش|باحه|واجهه)';
 const EDIT_OPENS=new RegExp('^'+WANT+'(?:(?:'+VERB+'|'+ACTION+')[\\s:،,]|(?:لا|ما)\\s+(?:تجعلي?|تخلي?|تحطي?|تضعي?)\\s)');
 const PART_OPENS=new RegExp('^'+WANT+'(?:(?:بدون|بلا|من\\s+غير|من\\s+دون)\\s+(?:ال)?[ء-ي]|(?:(?:لا|ما)\\s+)?(?:(?:ابي|ابغ[يى]|اريد|نبي|نريد|ودي)\\s+(?:يكون\\s+)?'+PART+'|(?:يكون\\s+)?(?:ال(?:فناء|حوش|باحه)|(?:ال)?(?:مدخل|واجهه)))(?![ء-ي]))');
-// «اجعلها عمارة من أربعة أدوار», «ضع فيلا»: the words ask for a whole building, not for a part of this one.
-const WHOLE_BUILDING=new RegExp('^'+WANT+'(?:'+VERB+'|'+ACTION+')[\\s:،,]+(?:(?:لي|لنا|(?:ال)?(?:مبنى|عماره|تصميم|بيت))(?:ي|نا)?\\s+)?(?:(?:الى|الي)\\s+|ل)?(?:عماره|عمارات|بنايه|مبنى|فيلا|فله|بيت|قصر|مستودع|مصنع|مسجد|مدرسه|محطه|استراحه|فندق)(?![ء-ي])');
+// A description of a whole building may open like a change («حط لي هنجر على أرض 50×70», «ابي احول ارضي الى عمارة»,
+// «كبر المستودع إلى 60×80»): it was refused as one, and he was told to write what he had just written.
+const STORE='مستودع(?:ا|ات|ين)?|هنجر(?:ا|ين)?|هناجر|هنقر(?:ا|ين)?|هناقر|مصنع(?:ا|ين)?|مصانع|warehouse';
+const BUILDING=STORE+'|عمار(?:ه|ات|تين)|عمائر|عماير|بناي(?:ه|ات)|مبنى|مبني|مباني|برج|ابراج|شقق\\s+(?:سكنيه|مفروشه|تمليك)|فيلا|فلل|فله|فيلتين|فلتين|بيت(?:ين)?(?!\\s+(?:ال)?(?:درج|سلم|شعر|نار|خلاء?))|بيوت|منزل|قصر|دوبلكس|شاليه(?:ات)?|مسجد|جامع|مدرسه|روضه|محطه|استراحه|فندق|مستشفى|مستوصف|عياده|مجمع|مول';
+const HIS_OWN='(?:عمارت|بنايت|فيلت|فلت|بيت|منزل|مبنا|مبن)(?:ي|نا)', HIS_STORE='(?:مستودع|هنجر|هنقر|مصنع)(?:ي|نا)', HIS_LAND='(?:ارض|قطعت)(?:ي|نا)';
+// The parts of a building and of its land: a size or a verb is said of one of these where it stands nearer.
+const PIECE=THING.split('|').filter(w=>w!=='مستودع').join('|')
+  +'|مخازن|مدخل|مداخل|مخرج|فناء|حوش|باحه|واجهه|شارع|مكتب|مكاتب|معرض|ورشه|ساحه|ساحات|رصيف|ارصفه|منطقه|مناطق|ممر|ممرات|ميزانين|سكن|مصلى|استقبال|استلام|تخزين|شحن|فرز|تحضير|تجهيز|تغليف|تبريد|تجميد|ثلاجه|ثلاجات|رفوف|ارفف|راكات|بركه|ملعب|جلسه|كافتيريا|فتحه';
+const anyOf=source=>'(?<![ء-ي])(?:و|ف)?(?:ب|ل|ك)?(?:ال|لل)?(?:'+source+')(?:ه|ها|هم)?(?![ء-ي])';
+const HAS_PIECE=new RegExp(anyOf(PIECE)), STOREYS=/^(?:دور|ادوار|دورين|طابق|طابقين|طوابق)$/;
+const PIECE_WITH_SIZE=new RegExp(anyOf(PIECE.split('|').filter(w=>!STOREYS.test(w)).join('|')));
+const the=source=>'(?<![ء-ي])(?:و|ف)?(?:ب|ل)?(?:ال|لل)(?:'+source+')(?![ء-ي])';
+const A_BUILDING=new RegExp('(?<![ء-ي])(?:و|ف)?(?:ب|ل|ك)?(?:'+BUILDING+')(?![ء-ي])');
+const THE_BUILDING=new RegExp(the(BUILDING)+'|(?<![ء-ي])(?:و|ف)?(?:ب|ل)?(?:'+HIS_OWN+'|'+HIS_STORE+')(?![ء-ي])');
+const THE_STORE=new RegExp(the(STORE)+'|(?<![ء-ي])(?:و|ف)?(?:ب|ل)?'+HIS_STORE+'(?![ء-ي])');
+// The verb is said of a building that is not there yet: «ضع فيلا», «حط لي بالأرض هنجر», «ابي احول عمارتي الى فيلا».
+const OF_BUILDING=new RegExp('^'+WANT+'(?:'+VERB+'|'+ACTION+')[\\s:،,]+([^.؛\\n]*?)((?:الى|الي)\\s+|(?<![ء-ي])ل\\s*)?(?<![ء-ي])(?:'+BUILDING+')(?![ء-ي])');
+// A size of a building or of its land: both sides 8 m or more, and said of the last of them named before it.
+// «كبر المجلس في العمارة إلى 10×12» is the room's: a part stands before «العمارة», or between it and the size.
+const SIDES_SAID=/(\d+(?:\.\d+)?)\s*(?:متر|مترا|م|m)?\s*(?:[x×*]|في)\s*(\d+(?:\.\d+)?)|(?<![ء-ي])ب?(?:عرض|طول)(?:ه|ها)?(?:\s+(?:ال)?[ء-ي]+)?\s*(\d+(?:\.\d+)?)\s*(?:متر|مترا|م)?\s*[،,]?\s*و\s*ب?(?:عمق|عرض)(?:ه|ها)?\s*(\d+(?:\.\d+)?)/g;
+const OWNER=new RegExp('(?<the>'+the(BUILDING+'|ارض|قطعه')+'|(?<![ء-ي])(?:و|ف)?(?:ب|ل)?(?:'+HIS_OWN+'|'+HIS_STORE+'|'+HIS_LAND+')(?![ء-ي]))|(?<![ء-ي])(?:و|ف)?(?:ب|ل|ك)?(?:'+BUILDING+'|ارض|قطعه)(?![ء-ي])','g');
+const sizeOfWhole=t=>[...t.matchAll(SIDES_SAID)].some(m=>{
+  const before=t.slice(0,m.index), owner=[...before.matchAll(OWNER)].pop();
+  if(!owner||Math.min(+(m[1]??m[3]),+(m[2]??m[4]))<8||PIECE_WITH_SIZE.test(before.slice(owner.index+owner[0].length))) return false;
+  return !owner.groups.the||!HAS_PIECE.test(before.slice(0,owner.index).split(/[،,؛;\n]|\.(?!\d)/).pop());});
+// «العمارة ثلاثة أدوار على أرض 25×30», «مخزن على أرض 50×70»: its storeys, or its kind and its land, with a size are a whole description.
+// «حط لي ورشة 40×60»: a store or a workshop put there with 15 m and more on both sides is no room of the building there is.
+const PROGRAM_SAID=/(?<![ء-ي])(?:و|ب)?(?:ادوار|دورين|طوابق|طابقين)(?![ء-ي])|(?<![ء-ي])(?:مخزن|مخازن|ورشه|معرض|محلات|مطعم)(?![ء-ي])[^]*(?<![ء-ي])(?:(?:ال)?ارض|المبنى)(?![ء-ي])/;
+const PUT='(?:(?:خل|[اتن]?جعل)(?:ه|ها)|[اتن]?جعلي?\\s+ل(?:ي|نا)|[اتن]?حطي?|حطوا|[اتن]?ضعي?|ضعوا|[اتن]?ضيفي?|ضيفوا|اضفي?|(?:ال)?(?:اضافه|تحويل)|[اتن]?حول(?:ي|وا)?|(?:ا|ن|ت)?(?:سوي|سو))(?:ه|ها|لي|له|لنا)?';
+// «ابي احول ارض 50×70 الى ورشة»: what the whole becomes. «حول المجلس إلى مخزن» is a part of it.
+const BECOMES=new RegExp('^'+WANT+'(?:'+VERB+'|'+ACTION+')[\\s:،,]+([^.؛\\n]*?)(?:(?:الى|الي)\\s+|(?<![ء-ي])ل\\s*)(?:مخزن|مخازن|ورشه)(?![ء-ي])');
+const BIG_STORE=new RegExp('^'+WANT+PUT+'[\\s:،,]+([^.؛\\n]*?)(?<![ء-ي])(?:مخزن|مخازن|ورشه)(?:\\s+(?:ب?(?:مقاس|ابعاد)))?\\s+(\\d+(?:\\.\\d+)?)\\s*(?:متر|م)?\\s*(?:[x×*]|في)\\s*(\\d+(?:\\.\\d+)?)');
+/* Does the text (normalized) ask for a building of its own? A size said of «العمارة» or «المبنى» is of the one there is;
+   one said of «المستودع» asks for a warehouse drawn anew, for this device changes nothing in a warehouse. */
+function wholeBuilding(t) {
+  const said=t.match(OF_BUILDING);
+  if(said&&!HAS_PIECE.test(said[1])&&(said[2]||!THE_BUILDING.test(said[1]))) return true;
+  const becomes=t.match(BECOMES);
+  if(becomes&&(/(?<![ء-ي])(?:ارض|ارضي)(?![ء-ي])/.test(becomes[1])||THE_BUILDING.test(becomes[1]))&&!HAS_PIECE.test(becomes[1])) return true;
+  const big=t.match(BIG_STORE);
+  if(big&&Math.min(+big[2],+big[3])>=15&&!HAS_PIECE.test(big[1])&&!THE_BUILDING.test(t)) return true;
+  return (A_BUILDING.test(t)||THE_STORE.test(t)||PROGRAM_SAID.test(t))&&sizeOfWhole(t);
+}
 const OWN_PROGRAM=/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:ادوار|دورين|طوابق|طابقين|شقق|شقتين|شقه)(?![ء-ي])|(?<![ء-ي])ارض(?![ء-ي])|عماره(?![ء-ي])[^،.]*?\d+\s*(?:x|×|في|\*)\s*\d/;
 const COUNTED=new RegExp('\\d|'+word('واحده?|غرفتين|ثلاث|ثلاثه|اربع|اربعه|خمس|خمسه|ست|سته|سبع|سبعه'));
 const OF_THIS=new RegExp('^(?:(?:و|ف)?(?:'+VERB+'|'+ACTION+')|(?:و|ب|ل|لل|ف)?(?:ال(?:'+THING+')|(?!(?:'+PLACE+')$)(?:'+THING+')|(?:ال)?(?:مدخل|فناء|حوش|باحه|واجهه|نوم|'+COLOUR+'))(?:ه|ها)?|'+STAYS+'|(?:خلي?|اجعلي?|حطي?|ابي|ابغ[يى]|اريد|نبي)(?:ه|ها)|courtyard|atrium|entrance|change|make|move|add|remove|north|south|east|west)$');
@@ -143,7 +184,9 @@ const OF_THIS=new RegExp('^(?:(?:و|ف)?(?:'+VERB+'|'+ACTION+')|(?:و|ب|ل|لل
    answered with what can be changed, never with «لم تذكر نوع المبنى». */
 export function isApartmentChange(text,building=null) {
   const t=plain(text).trim().replace(/^[\s،,.:؛!؟?-]+/,'');
-  if(EDIT_OPENS.test(t+' ')) return !WHOLE_BUILDING.test(t);
+  if(EDIT_OPENS.test(t+' ')) return !wholeBuilding(t);
+  // «بدون قبو، حط لي عمارة على أرض 20 × 30»: what follows is the building he asks for.
+  if(changeParts(text).some(p=>EDIT_OPENS.test(p.t+' ')&&wholeBuilding(p.t))) return false;
   // «بدون قبو، فيلا دورين» and «المدخل من الجنوب، ثلاثة أدوار» open like a change and describe a building.
   // What is to stay is not one («مع الحفاظ على عدد الشقق»), nor is a verb said of this building's («وخلي الأدوار ثلاثة»).
   const own=changeParts(text).filter(p=>!['keep','manner'].includes(p.part)&&!EDIT_OPENS.test(p.t+' ')).map(p=>p.t).join(' ، ');

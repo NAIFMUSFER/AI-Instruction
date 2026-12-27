@@ -1078,4 +1078,29 @@ assert.equal(JSON.stringify(sample),original,'other local creations leave existi
     assert.doesNotMatch(source,/(?:function|const|let)\s+(?:isApartmentChange|namesNoBuilding|changeParts|unreadParts|EDIT_MANNER|OTHER_PLACE)\b/,file); assert.match(source,/from '\.\.?\/(?:core\/)?written-change\.mjs'/,file);
   }
 }
+{
+  // A description of a whole building may open like a change (checker, 27 December): «حط لي هنجر على أرض 50×70…» was
+  // refused as one, and he was told to write what he had just written. And no change to a part became a new building.
+  const flats=apartmentFromBrief('عمارة سكنية 28 × 28 م، ثلاثة أدوار، شقتين في كل دور، المدخل من الشمال'), store={meta:{acs_warehouse:{}}}, screens=[null,villaSample(),flats,store];
+  const opens=['حط لي','ضع لي','ابي احط','نبي نحط','ابي اضيف','إضافة','ابي احول ارضي الى','تحويل الأرض إلى','ابي ارفع','ابي اسوي','توسعة','نقل المصنع إلى','أريد أن أضع','ممكن تحط لي','نريد إضافة','ابغى اكبر','حط على أرضي','السلام عليكم، حط لي','بدون قبو، حط لي','غيّر المبنى إلى','ابي احول ارض 50×70 الى'];
+  let whole=0, changes=0;
+  for(const [nouns,tails] of [
+    [['مستودع','مستودعاً','المستودع','هنجر','هنقرًا','مستودعات','مصنع','مبنى مستودع','مستودع تبريد'],[' على أرض 50×70، المبنى 30×40، وفيه استلام وتخزين وشحن ومكتب',' 40×60',' على أرض 60×80','، المبنى 40×50، استلام وتخزين وشحن']],
+    [['عمارة','عمارة سكنية','العمارة','بناية','مبنى سكني'],[' ثلاثة أدوار على أرض 25×30، المبنى 20×22',' دورين 20×25، شقتين في كل دور']],
+    [['فيلا','بيت','مدرسة','فندق'],[' دورين على أرض 20×25']]])
+    for(const open of opens) for(const noun of nouns) for(const tail of tails) for(const on of screens) { const text=open+' '+noun+tail; assert.equal(isApartmentChange(text,on),false,text); whole++; }
+  for(const text of ['كبّر المستودع إلى 60×80','خل المستودع على أرض 50×80','حط لي ورشة 40×60','حط لي مخزن على أرض 50×70','كبّر العمارة إلى 25×30 وخلها أربعة أدوار']) for(const on of screens) assert.equal(isApartmentChange(text,on),false,text);
+  for(const verb of ['خل','غيّر','أضف','زد','احذف','كبّر','ابي اضيف','إضافة','توسيع','ممكن تغير','حط لي'])
+    for(const part of ['المدخل','فناء','الحوش','المجلس','غرفة نوم','الدرج','مصعد','المواقف','دورين','المكتب','مكاتب','5 أرصفة','الساحة','غرفة تبريد','ميزانين','مخزن','بيت الدرج','مظلة'])
+      for(const [on,places] of [[flats,['',' في العمارة',' للعمارة',' العمارة',' في عمارتي',' للمبنى',' على أرض العمارة']],[store,['',' في المستودع',' للمستودع',' المستودع',' للمبنى',' بجانب المستودع']]])
+        for(const place of places) for(const size of ['',' 4×5',' 10×12',' إلى 5×6']) for(const text of [`${verb} ${part}${size}${place}`,`${verb} ${part}${place}${size}`]) { assert.equal(isApartmentChange(text,on),true,text); changes++; }
+  for(const text of ['كبّر العمارة','وسّع المستودع','عدّل المستودع وخله أكبر','أضف دور رابع للعمارة','خل عمارتي مدخلها شرق','زد أرصفة المستودع إلى 10','غير الأرض إلى 60×80','وسّع المبنى إلى 30×30','كبّر العمارة إلى 25×30'])
+    for(const on of screens) assert.equal(isApartmentChange(text,on),true,text);
+  // A store or a workshop is a building where the land or the whole becomes one, or where it is too large for a room.
+  for(const on of screens) {
+    for(const text of ['ابي احول ارض 50×70 الى ورشة','غيّر المبنى إلى مخزن 40×60','خلها مخزن 40×60','اجعل لي مخزن 40×60','حط لي بالأرض مخزن 40×60']) assert.equal(isApartmentChange(text,on),false,text);
+    for(const text of ['حول المجلس إلى مخزن','حول الدور الأرضي إلى مخزن','حول الشقة إلى مخزن 20×30','خل المخزن 20×30','صغّر مخزن 20×30','اجعل لي مخزن 4×5','أضف مخزن 10×12']) assert.equal(isApartmentChange(text,on),true,text);
+  }
+  assert.ok(whole>3000&&changes>20000,`${whole} descriptions, ${changes} changes`);
+}
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');

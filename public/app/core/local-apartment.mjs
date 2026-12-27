@@ -1943,12 +1943,12 @@ export function sampleDrawn(building) {
   const size=([w,d])=>[w,d].map(v=>+(+v).toFixed(2)).join(' × ')+' م', same=(a,b)=>Boolean(a)&&size(a)===size(b);
   const {building:own,plot,assumed,others=[],notes=[]}=store.said||{}, drawn=store.building_rect.slice(2), ground=[building.site.w,building.site.d];
   const mine=same(own,drawn), land=same(plot,ground);
-  return ['لم نجد في وصفك أقسام المستودع، فعرضنا مستودعًا نموذجيًا '
+  return ['لم نجد في وصفك أقسامًا تكفي لرسم مستودعك، فعرضنا مستودعًا نموذجيًا '
       +(land?'على أرض '+size(ground)+'، '+(mine?'بمقاس مبناك '+size(drawn):'مبناه '+size(drawn)):mine?'بمقاس مبناك '+size(drawn):'مبناه '+size(drawn))+'.',
     (mine?'أقسامه':'مقاس مبناه وأقسامه')+' وأعداد أرصفته من النموذج، لا من وصفك.',
     land&&assumed?'عددنا '+size(plot)+' مقاس الأرض. إن كان مقاس المبنى فاكتب «المبنى '+size(plot)+'».':'',
     own&&!mine?'مقاس المبنى الذي ذكرته ('+size(own)+') لم يُستعمل في النموذج.':'',
-    plot&&!land?(assumed?'المقاس':'مقاس الأرض')+' الذي ذكرته ('+size(plot)+') لم يُستعمل، فأصغر أرض للنموذج 30 × 25 م.':'',
+    plot&&!land?(assumed?'المقاس':'مقاس الأرض')+' الذي ذكرته ('+size(plot)+') لم يُستعمل، '+(Math.max(...plot)>2000?'فأكبر أرض للنموذج 2000 × 2000 م.':'فأصغر أرض للنموذج 30 × 25 م.'):'',
     others.length===1?'المقاس '+size(others[0])+' الذي ذكرته لم يُستعمل.':others.length?'المقاسات '+others.map(size).join(' و')+' التي ذكرتها لم تُستعمل.':'',
     ...notes,'اكتب ما تريده فيه، مثل: استلام من 5 أرصفة، تخزين بالتات، شحن، مكاتب.'].filter(Boolean).join(' ');
 }
