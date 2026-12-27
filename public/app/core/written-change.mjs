@@ -10,7 +10,7 @@
    Until 27 December an 'ask' refused the whole change. Each list of what asks for nothing then missed someone's words, and
    the page left undone what it could do; now the lists only choose the words of the note. */
 import { closedHits, namedType, readBuildingType } from './building-type.mjs';
-import { NEGATION } from './brief-program.mjs';
+import { NEGATION,NOT_NEEDED } from './brief-program.mjs';
 
 const MARKS=/[\u064b-\u065f\u0670\u0640\u200b-\u200f\u061c\u2066-\u2069\ufeff]/g;
 export function normalize(text) {
@@ -107,6 +107,12 @@ const THERE=new RegExp(word('(?:و|ب|ل|ف)?ال(?:'+THING+')|(?:و|ب|ل|ف)?�
 const COURT_SIZE=/\d\s*(?:متر|م)?\s*(?:[×x*]|في)\s*\d/, ANY_THING=new RegExp(word('(?:و|ب|ل|لل|ف)?(?:ال)?(?:'+THING+'|مدخل|واجهه|مبنى|عماره|ارض)(?:ه|ها|نا)?'));
 // Said of the court just named, by pronoun and with no size: «الفناء صغير، كبّره شوي», «أبغاه أوسع», and why it goes: «شيل الفناء، ما نحتاجه».
 const RESIZED=new RegExp(word('(?:و|ف)?[اتن]?(?:كبر|صغر|وسع|ضيق|زيد|زود|زد|نقص|قلل|طول|قصر|عرض|عمق)(?:ي|و)?(?:ه|وه|يه|لي\\s*(?:ا?ياه)?)|(?:ال)?(?:اكبر|اصغر|اوسع|اضيق|اطول|اقصر|اعرض|اعمق)')), WHY_IT_GOES=/^(?:(?:لا|ما|مو|مب|ماله|مهو|ليس|مالنا)\s|[يت]اخذ\s)/;
+// «ما نبي الفناء، احذفوه من المخطط»: the removal just made, said again. And the lone «ما» left of «ما فيه مشكلة».
+const REMOVED_AGAIN=/^(?:(?:و|ف)?(?:خلاص|يعني|لو\s+سمحت)\s+)?(?:و|ف)?(?:احذف|حذف|شيل|شل|الغ|ازل|ازيل|امسح|انزع)(?:ي|و)?(?:ه|وه|يه|ها|وها)(?:\s+(?:(?:من|في|ب|عن)\s*(?:ال)?[ء-ي]+|خلاص|نهائيا|تماما|كله|بالكامل|لو\s+سمحت(?:وا|ون)?))*$/, NO_WORD=/^(?:ما|لا|من|في|على|ان|يا|او)$/;
+// «فناء 4×5 بدون سقف زجاجي»: open to the sky, as this court always is.
+const NO_ROOF=/(?:بدون|بلا|دون|من\s+(?:غير|دون)|غير|مو|مب|مش|ليس)\s+(?:(?:ال)?سقف(?:\s+(?:ال)?زجاج(?:ي)?)?|مسقوف|مغط[ىي])(?![ء-ي])/g;
+// «سقف الفناء ما نبيه», «باب على الفناء غير مطلوب»: something of the court he does not want, and no request.
+const UNWANTED_THERE=new RegExp('^(?:[ء-ي]+\\s+){0,3}(?:ال)?(?:فناء|حوش|باحه)(?:\\s+(?:ال)?داخلي)?\\s+'+NOT_NEEDED+'$','u');
 // A thing named with no other word («والقبو») is asked for.
 const onlySpokenOf=t=>THERE.test(t)&&!NEW_THING.test(t)&&!ORDERS.test(t)&&/[ء-ي]/.test(t.replace(new RegExp(ANY_THING.source,'g'),' '));
 /* [{part, said, start, end}] of a written change, in order; `said` is the visitor's own words. */
@@ -125,7 +131,7 @@ export function changeParts(text) {
     p.reads=reads; p.elsewhere=OTHER_ENTRANCE.test(p.t)||BESIDE_THEM.test(p.t);
     p.part=OTHER_ENTRANCE.test(p.t)?'ask':ALREADY.test(p.t)||IN_EVERY.test(p.t)||IN_NONE.test(p.t)||!reads&&(OPENING.test(p.t)||PRAISE.test(p.full)&&!ORDERS.test(p.full))?'manner':KEEP.test(p.t)||KEPT_THING.test(p.t)||!reads&&!/\d/.test(p.t)&&SAID_TO_STAY.test(p.t)?'keep':!reads&&LEFT_ALONE.test(p.t)?(/حذف|شيل|لغي|زيل|الغاء|ازاله/.test(p.t)?'manner':'keep'):
       new RegExp('^(?:'+REASON_WORDS+')(?![ء-ي])').test(p.t)?'manner':
-      reads?(new RegExp(word('(?:ال)?(?:'+COLOUR+')')).test(p.t)||(STATES_NUMBER.test(p.t)&&!COURT.test(p.t)&&!/شارع/.test(p.t))||PLACES_ROOMS.test(p.t)?'ask':'read'):
+      reads?(new RegExp(word('(?:ال)?(?:'+COLOUR+')')).test(p.t)||(STATES_NUMBER.test(p.t)&&!COURT.test(p.t)&&!/شارع/.test(p.t))||PLACES_ROOMS.test(p.t.replace(NO_ROOF,' '))&&!UNWANTED_THERE.test(p.t)?'ask':'read'):
       BARE_VERB.test(p.t)||EDIT_MANNER.test(p.t)?'manner':/^[\d\s×x*.متر]+$/.test(p.t)?'read':
       PURPOSE.test(p.t)&&!ASKS.test(p.t.replace(PURPOSE_WORDS,' '))?'manner':ASKS.test(p.t)?'ask':purpose?'manner':'unknown';
     if(p.part==='ask'&&!reads&&onlySpokenOf(p.t)) p.part='left';
@@ -173,7 +179,7 @@ export function withoutElsewhere(words,text) {
   return t;
 }
 export function changeNote(text,before,after) {
-  const parts=changeParts(text), asked=parts.filter(p=>p.part==='ask'), partly=asked.filter(p=>p.reads&&!p.elsewhere), beyond=parts.filter(p=>p.part==='left'||p.part==='ask'&&!partly.includes(p)), unknown=parts.filter(p=>p.part==='unknown'), kept=parts.filter(p=>p.part==='keep');
+  const parts=changeParts(text), asked=parts.filter(p=>p.part==='ask'), partly=asked.filter(p=>p.reads&&!p.elsewhere), beyond=parts.filter(p=>p.part==='left'||p.part==='ask'&&!partly.includes(p)), unknown=parts.filter(p=>p.part==='unknown'&&!NO_WORD.test(p.t)&&!(before?.meta?.acs_apartment?.courtyard&&!after?.meta?.acs_apartment?.courtyard&&REMOVED_AGAIN.test(p.t))), kept=parts.filter(p=>p.part==='keep');
   const turned=before?.meta?.acs_apartment?.street_edge!==after?.meta?.acs_apartment?.street_edge, why=turned?'جهة المدخل':'الفناء';
   const moved=kept.filter(p=>p.thing&&!samePlace(before,after,p.thing.replace(/^ال/,'').replace(/سلم/,'درج').replace(/لوبي/,'بهو')));
   // «المدخل من الشرق وكبّر الفناء شوي»: what was said of the court with no size in it is not dropped, whether the side moves or he

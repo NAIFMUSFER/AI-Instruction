@@ -178,15 +178,19 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    await inDialog('انقل المدخل للجنوب، والفناء صغير، كبّره شوي');await faces('S');assert.match(await said(first.page),/بقي الفناء 4 × 5 م/,at('the court that stayed is named'));
    await inDialog('المدخل من الشمال ونبي الدرج أوسع مع الحفاظ على الغرف');await faces('N');assert.match(await said(first.page),/لا يشمل هذا التعديل: «نبي الدرج أوسع»، فلم نغيّر بسببه شيئًا/,at('the request is named'));
    if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/named-'+size.name+'.png'});
+   // A cover he does not want is no court taken away, and the parking behind the building is no side of the entrance.
+   await inDialog('المدخل من الجنوب، وتغطية الفناء غير مطلوبة');await faces('S');assert.match(await said(first.page),/بقي الفناء 4 × 5 م/,at('the court stays without a cover'));
+   await write(first.page,'المدخل من الشمال وما نبي الفناء يتغير');await faces('N');assert.equal(await first.page.evaluate(()=>String(window.ACS.exportModel().meta.acs_apartment.courtyard.rect_m.slice(2))),'4,5',at('the court he keeps'));
    // The edit dialog reads the size said of the court by pronoun.
    await L.press(first.page,size,'#guestTools');await L.press(first.page,size,'#guestReviseExisting');
    await first.page.fill('#guestRevisionText','الفناء صغير، كبّره إلى 5 × 5 م');await L.press(first.page,size,'#guestApplyRevision');
    await first.page.waitForFunction(()=>String(window.ACS.exportModel()?.meta?.acs_apartment?.courtyard?.rect_m?.slice(2))==='5,5').catch(()=>assert.fail(at('the court is made 5 × 5 in the dialog')));
    await write(first.page,'كبّر الفناء إلى 5×6');
    await first.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.courtyard?.rect_m?.[3]===6).catch(()=>assert.fail(at('the court is made 5 × 6')));
-   await inDialog('شيل الفناء، ما نحتاجه');
+   await inDialog('ما نبي الفناء، احذفوه من المخطط');
    await first.page.waitForFunction(()=>{const a=window.ACS.exportModel()?.meta?.acs_apartment;return a&&!a.courtyard;}).catch(()=>assert.fail(at('the court is taken away')));
-   assert.doesNotMatch(await said(first.page),/لم نفهم|لا يشمل/,at('his reason is no request'));
+   assert.doesNotMatch(await said(first.page),/لم نفهم|لا يشمل/,at('the removal said twice is no word left over'));
+   if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/removed-'+size.name+'.png'});
    await drawnAs('مستودع على أرض 50×70، المبنى 30×40، فيه مكتب ومنطقة استلام وتخزين وشحن',50,70,false);
    const store=await model(first.page);
    await write(first.page,'ابي احول ارضي الى مطعم');await first.page.locator('#guestClarifications a').first().waitFor({state:'visible'});

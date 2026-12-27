@@ -1124,6 +1124,24 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
     const both='انقل المدخل للشرق، و'+text, after=apartmentFromRevision(both,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after),changeNote(both,court45,after)],['E',[4,5],'بقي الفناء 4 × 5 م. لتغييره اكتب مقاسه الصافي وحده.'],both); }
   for(const why of ['ما نحتاجه','ماله داعي','ما ينفعنا','ياخذ مساحة','لأنه ياخذ مساحة']) { const text='شيل الفناء، '+why, after=apartmentFromRevision(text,court45); assert.deepEqual([rectOf(after),changeNote(text,court45,after)],[undefined,''],text); }
   { const text='المدخل من الشرق، أبغاه أوسع'; assert.match(changeNote(text,court45,apartmentFromRevision(text,court45)),/^لا يشمل هذا التعديل: «أبغاه أوسع»/); }
+  // A refusal takes the court away only where it is said of the court and of nothing else (words checker, 27 December): «تغطية الفناء غير مطلوبة»,
+  // «ما نبي الفناء يتغير» and «ما أستغني عن الفناء» drew the building without it, and a description with one of them was refused.
+  const whole=tail=>apartmentFromBrief('عمارة سكنية 28×28 م، ثلاثة أدوار، شقتين في كل دور، المدخل من الجنوب، مع فناء داخلي، '+tail);
+  for(const stays of ['حذف الفناء ممنوع','حذف الفناء غير مطلوب','حذف الفناء ما نبيه','حذف الفناء ماله داعي','إلغاء الفناء ممنوع','شيل الفناء ممنوع','تغيير الفناء غير مطلوب','تغطية الفناء غير مطلوبة','سقف الفناء ما نبيه','نافورة الفناء غير مطلوبة','البناء في الفناء ممنوع','باب على الفناء ما نبيه',
+    'ما نبي الفناء يتغير','ما نبي الفناء ينحذف','ممنوع الفناء ينلمس','لا أريد الفناء يتأثر','مو لازم الفناء كبير','ما نبي الفناء ضيق','ما نبي الفناء كذا','لا أريد الفناء بهذا الحجم','ما أستغني عن الفناء','لا نستغني عن الفناء الداخلي','ما نقدر نستغني عن الفناء']) {
+    const text='المدخل من الجنوب، و'+stays, after=apartmentFromRevision(text,court45);
+    assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after),changeNote(text,court45,after)],['S',[4,5],'بقي الفناء 4 × 5 م. لتغييره اكتب مقاسه الصافي وحده.'],text);
+    assert.throws(()=>apartmentFromRevision(stays,court45),/^Error: (?:لا يشمل هذا التعديل: .*\. )?لم يتغيّر شيء\. الفناء الآن 4 × 5 م/,stays);
+    assert.deepEqual([whole(stays).meta.acs_apartment.street_edge,rectOf(whole(stays))],['S',[4,5]],stays); }
+  for(const goes of ['الفناء غير مطلوب','الفناء ما نبيه','الفناء الداخلي ماله داعي','ما نبي الفناء','ما نبي فناء أبدا','ما نبي الفناء خلاص','ما نبي الفناء لأنه ياخذ مساحة','ما نبي الفناء وسط المبنى','ما نبي الفناء احذفه','ما نحتاج الفناء احذف الفناء','لا نحتاج إلى الفناء','نستغني عن الفناء','بدون الفناء الداخلي','شيل الفناء لا هنت','شيل الفناء ما نبيه','مو لازم الفناء، احذفوه','خلاص ما نبي فناء، امسحوه','ما نبي الفناء، احذفوه من المخطط','ما فيه مشكلة احذفوا الفناء']) {
+    const after=apartmentFromRevision(goes,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after),changeNote(goes,court45,after)],['N',undefined,''],goes); }
+  { const text='أضف فناء 4×5 بدون سقف زجاجي', after=apartmentFromRevision(text,drawn); assert.deepEqual([rectOf(after),changeNote(text,drawn,after)],[[4,5],''],text); }
+  // «خلف العمارة من الشمال» is where the parking or the neighbour is: «لف العمارة» was read inside it, as the side of the entrance.
+  for(const behind of ['والمواقف خلف العمارة من الشمال','خلف المبنى من الشمال جار','والمسجد خلف العمارة شمال','مواقف خلف المبنى من الجهة الشمالية'])
+    for(const [front,side,source] of [['المدخل من الجنوب، ','S','text'],['الشارع جنوبي، ','S','text'],['','N','assumed']]) {
+      const a=apartmentFromBrief('عمارة سكنية 22×25 م، ثلاثة أدوار، شقتين في كل دور، '+front+behind).meta.acs_apartment; assert.deepEqual([a.street_edge,a.understanding.entrance.source],[side,source],front+behind); }
+  for(const text of ['احذف الفناء، وفيه جار خلف العمارة من الجنوب']) { const after=apartmentFromRevision(text,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after)],['N',undefined],text); }
+  for(const [text,side] of [['لف المبنى للشرق','E'],['وجه العمارة للجنوب','S'],['لو سمحت لف العمارة على الغرب','W'],['خلاص دور المبنى للشرق','E']]) assert.equal(apartmentFromRevision(text,drawn).meta.acs_apartment.street_edge,side,text);
   // What asks for nothing new does not stop the change: what he keeps, how he opens, what he likes.
   for(const keep of ['ولا تلمس الشقق','ولا يتغير شي غيره','ولا تنقص عدد الشقق','ولا تزيد عدد الأدوار','ولا تنسى المصعد','وبدون قبو','وبدون مسبح','وبدون ما تتأثر الشقق','بس لا تلمس المطبخ','والشقق خلها','والغرف خلها زي ما هي','والدرج خله مكانه','والدرج لا تلمسه','والغرف ما تتأثر'])
     for(const [change,edge,court] of [['المدخل من الجنوب','S',[4,5]],['احذف الفناء','N',undefined],['خل الفناء 5×6','N',[5,6]]]) {
