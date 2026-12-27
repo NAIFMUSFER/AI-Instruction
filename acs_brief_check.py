@@ -5832,6 +5832,35 @@ def judged_key(row, message=None):
     return json.dumps(kept or {"id": row.get("id"), "said": message}, ensure_ascii=False, sort_keys=True)
 
 
+def from_words(row):
+    """Does this requirement rest on what a machine read in his sentences? A plan that differs from
+    such a row is asked about before approval (``ask`` on its finding); it does not make approval
+    impossible. What he put in a box, pressed or decided holds, and so does a source not known here."""
+    if not isinstance(row, dict):
+        return False
+    source = row.get("source_id")
+    return source in (SOURCE_ID, CHAT_SOURCE) or source is None and row.get("metric") in METRICS
+
+
+def finding_key(row, issue):
+    """What an AI reading of one asked finding is known by, for every kind of finding: the reading of
+    its row (judged_key), else the finding's own words. ``row`` is None for a check with no row."""
+    key = judged_key(row, issue.get("message")) if isinstance(row, dict) else None
+    return key or json.dumps({"code": issue.get("code"), "id": issue.get("requirement_id"),
+                              "said": issue.get("message")}, ensure_ascii=False, sort_keys=True)
+
+
+def readings(model):
+    """{(finding_key, the finding's words): ("right" | "misread", what the owner meant)} of the
+    judgement kept on ``model``. One not in it was not judged, or the reader was not sure (a
+    judgement of version 1 names only the misread)."""
+    meta = model.get("meta") if isinstance(model, dict) and isinstance(model.get("meta"), dict) else {}
+    kept = meta.get(JUDGED_KEY) if isinstance(meta.get(JUDGED_KEY), dict) else {}
+    return {(m["key"], m.get("said")): (state, str(m.get("why") or ""))
+            for state in ("right", "misread") for m in (kept.get(state) if isinstance(kept.get(state), list) else [])
+            if isinstance(m, dict) and isinstance(m.get("key"), str)}
+
+
 def misread(model):
     """{(judged_key, the finding's words): what the owner meant} of the findings the AI's
     reading found mistaken. The words hold what the design had: when an edit changes that,
