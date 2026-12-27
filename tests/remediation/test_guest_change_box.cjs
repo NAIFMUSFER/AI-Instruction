@@ -148,6 +148,13 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
     await first.page.waitForFunction(()=>/الفناء الآن 4 × 5 م\. اكتب ما تريده/.test(document.getElementById('guestFeedback').textContent)).catch(()=>assert.fail(at('«'+text+'» is answered')));
     assert.equal(await model(first.page),court,at('the court stays'));}
    if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/court-'+size.name+'.png'});
+   // The side is moved whatever is said of the court beside it, the court that stayed is named, and the same side again is said.
+   await write(first.page,'المدخل من الجنوب وكبّر الفناء شوي');
+   await first.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.street_edge==='S').catch(()=>assert.fail(at('the entrance is moved')));
+   assert.match(await said(first.page),/بقي الفناء 4 × 5 م\. لتغييره اكتب مقاسه الصافي وحده\./,at('the court is named'));
+   const south=await model(first.page); await write(first.page,'المدخل من الجنوب');
+   await first.page.waitForFunction(()=>/لم يتغيّر شيء: المدخل من الجنوب الآن/.test(document.getElementById('guestFeedback').textContent)).catch(()=>assert.fail(at('the same side is said')));
+   assert.equal(await model(first.page),south);
    await write(first.page,'كبّر الفناء إلى 5×6');
    await first.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.courtyard?.rect_m?.[2]===5).catch(()=>assert.fail(at('the court is made 5 × 6')));
    await drawnAs('مستودع على أرض 50×70، المبنى 30×40، فيه مكتب ومنطقة استلام وتخزين وشحن',50,70,false);
