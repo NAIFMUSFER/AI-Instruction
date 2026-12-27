@@ -1016,7 +1016,7 @@ def stated_size_rows(command):
     have = [r for r in requirements if isinstance(r, dict) and r.get("metric") == SIZE_METRIC]
     ids = {r.get("id") for r in requirements if isinstance(r, dict)}
     units = _confirmed(requirements, "unit_count")
-    flats = (U._is_residential(brief_type(command)) and dwelling(brief, requirements) != VILLA
+    flats = (U._is_residential(brief_type(command)) and dwelling(brief, requirements, command.get("building_type")) != VILLA
              and type(units) is int and units > 1)
     added = []
     for row in BC.extract(brief, requirements):
@@ -1302,30 +1302,20 @@ def generation_command(command, *, kept=False):
     from types import SimpleNamespace
     _requirements(SimpleNamespace(requirements_json=canonical(requirements), brief=brief))
     if not kept and "resume_job_id" not in out:
-        # The plot typed in the fields is the one the brief says (acs_brief_check.plot_conflict);
-        # a job already started is resumed as it was checked then.
-        import acs_brief_check as BC
-        clash = BC.plot_conflict(brief, requirements)
-        if not clash and out.get("plot") is not None:
-            # A box of the land that says otherwise is asked about in the page's confirmation, as a
-            # full design's is; what he was not shown (``as_written``) is refused here.
+        # A job already started is resumed as it was checked then. What the words seem to say
+        # against the boxes is asked once, in the page's confirmation, as a full design's is; his
+        # yes covers the sentences he was shown (``as_written``), and only another one ends the start.
+        shown = out.get("as_written") or ()
+        for code, text in quick_doubts(out):
+            if text not in shown:
+                raise PlanError(code, text)
+        if out.get("plot") is not None:
             import acs_plot_rules
-            clash = acs_plot_rules.fields_conflict(brief, acs_plot_rules.validate_input(out["plot"]), out.get("as_written") or ())
-        if clash:
-            raise PlanError("BRIEF_FIELDS_CONFLICT", clash)
-        # FB-41: a confirmed storey count that leaves out the annex or roof room the brief
-        # names would be failed by the plan drawn with it, after the paid calls; asked first.
-        asked = BC.extra_level_conflict(brief, requirements) if "source_id" not in out else None
-        if asked:
-            raise PlanError("BRIEF_EXTRA_LEVEL_UNCLEAR", asked)
-        # FB-08: the stated setbacks and clear room sizes the designer is held to before its
-        # paid start (acs_designer_workspace.fit_refusal), over the confirmed rows.
-        from acs_designer_workspace import fit_refusal
-        refused = fit_refusal(brief, requirements, "التوليد") if "source_id" not in out else None
-        if refused:
-            raise PlanError(*refused)
+            clash = acs_plot_rules.fields_conflict(brief, acs_plot_rules.validate_input(out["plot"]), shown)
+            if clash:
+                raise PlanError("BRIEF_FIELDS_CONFLICT", clash)
     if "source_id" not in out:  # an uploaded plan is read as drawn
-        _villa_bathrooms_preflight(brief, requirements)
+        _villa_bathrooms_preflight(brief, requirements, out.get("building_type"))
     if "plot" in out:
         plot_rules(out)  # preflight: an impossible plot fails before any paid call
     if "program" in out:
@@ -1336,11 +1326,33 @@ def generation_command(command, *, kept=False):
     return out
 
 
-def _villa_bathrooms_preflight(brief, requirements):
+def quick_doubts(command):
+    """[(code, text)]: what the words of a quick generation seem to say against its confirmed
+    rows, none of which ends the start by itself (generation_command; the free listing reads the
+    same, acs_designer_workspace.held_rows). The boxes win."""
+    import acs_brief_check as BC
+    from acs_designer_workspace import fit_refusal
+    brief, rows, out = command["brief"], command["requirements"], []
+    clash = BC.plot_conflict(brief, rows)      # the plot typed in the fields and the one the brief says
+    if clash:
+        out.append(("BRIEF_FIELDS_CONFLICT", clash))
+    if command.get("source_id") is None:       # an uploaded plan is read as drawn
+        # FB-41: a confirmed storey count that leaves out the annex or roof room the brief names.
+        asked = BC.extra_level_conflict(brief, rows)
+        if asked:
+            out.append(("BRIEF_EXTRA_LEVEL_UNCLEAR", asked))
+        # FB-08: the stated setbacks and clear room sizes, over the confirmed rows.
+        refused = fit_refusal(brief, rows, "التوليد")
+        if refused:
+            out.append(refused)
+    return out
+
+
+def _villa_bathrooms_preflight(brief, requirements, chosen=None):
     """A villa whose confirmed bathroom count cannot serve its bedrooms is refused before
     any paid call (N8: the review refused such a draft after 8 paid requests)."""
     from acs_plot_rules import VILLA, dwelling
-    if dwelling(brief, requirements) != VILLA:
+    if dwelling(brief, requirements, chosen) != VILLA:
         return
     from acs_villa_program import bathroom_shortfall
     levels = next((r.get("expected") for r in requirements if isinstance(r, dict) and r.get("confirmed") is True
@@ -1373,7 +1385,7 @@ def plot_rules(command):
     # The street and setbacks the description states fill what the plot block and the
     # program leave empty (live job f5637e48: «من الشمال على شارع بعرض 15 م» was assumed).
     return P.resolve(plot, command["brief"], command["requirements"], command.get("option"), program=program,
-                     brief_words=True)
+                     brief_words=True, chosen=command.get("building_type"))
 
 
 # The most AI requests one written edit may send (the general manager,

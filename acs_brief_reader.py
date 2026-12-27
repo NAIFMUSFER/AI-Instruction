@@ -1039,20 +1039,26 @@ def plot_input(rules):
     sources = rules.get("setback_sources") if isinstance(rules.get("setback_sources"), dict) else {}
     setbacks = rules.get("setbacks_m") if isinstance(rules.get("setbacks_m"), dict) else {}
     parking = rules.get("parking") if isinstance(rules.get("parking"), dict) else {}
-    out = {"streets": [s for s in rules.get("streets") or [] if s in SIDES][:MAX_STREETS] if rules.get("street_source") == "user" else [],
-           "setbacks_m": {s: setbacks[s] for s in SIDES if sources.get(s) == "user" and type(setbacks.get(s)) in (int, float)},
+    # What a rule read in his words is no box of his (acs_plot_rules._from_brief): put in the box it
+    # would hold as his own answer in the next generation. It stays in his words, read again there.
+    read = {k: rules.get("read_" + k) or [] for k in ("streets", "setbacks", "widths")}
+    out = {"streets": [s for s in rules.get("streets") or [] if s in SIDES and s not in read["streets"]][:MAX_STREETS]
+                      if rules.get("street_source") == "user" else [],
+           "setbacks_m": {s: setbacks[s] for s in SIDES if sources.get(s) == "user" and s not in read["setbacks"]
+                          and type(setbacks.get(s)) in (int, float)},
            "parking": {"placement": parking.get("placement") if parking.get("placement") in ("front_setback", "pilotis", "none")
                        else "front_setback"},
            # Read in his words, it stays in his words: ticked for him it would hold as his own answer.
            "landing_entries": rules.get("landing_entries") is True and rules.get("landing_source") != "words"}
     if parking.get("required_source") == "user" and type(parking.get("required")) is int:
         out["parking"]["count"] = parking["required"]
-    if rules.get("street_width_source") == "user" and type(rules.get("street_width_m")) in (int, float):
+    if rules.get("street_width_source") == "user" and (rules.get("streets") or [None])[0] not in read["widths"] \
+            and type(rules.get("street_width_m")) in (int, float):
         out["street_width_m"] = rules["street_width_m"]
     widths = rules.get("street_widths_m") if isinstance(rules.get("street_widths_m"), dict) else {}
     width_sources = rules.get("street_width_sources") if isinstance(rules.get("street_width_sources"), dict) else {}
     side_widths = {s: widths[s] for s in out["streets"][1:]
-                   if width_sources.get(s) == "user" and type(widths.get(s)) in (int, float)}
+                   if width_sources.get(s) == "user" and s not in read["widths"] and type(widths.get(s)) in (int, float)}
     if side_widths:
         out["street_widths_m"] = side_widths
     if rules.get("coverage_source") == "user" and type(rules.get("max_coverage")) in (int, float):

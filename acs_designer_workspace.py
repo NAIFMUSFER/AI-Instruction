@@ -562,28 +562,31 @@ _PLOT_AND_STOREYS = ("site_width_m", "site_depth_m", "level_count", "stated_plot
 
 def accepted_doubts(shown, found, read):
     """What the designer is told of a start on the description as written: {"said": the doubts
-    the owner read, the page's own and the server's, "held": the land and storeys the review
-    will hold the design to, as his confirmation listed them, and what he typed in the other
-    boxes}: the designer takes his prose over a line of the form, except these. His yes covers what he was
+    the owner read, the page's own and the server's, "held": what he typed in a box, which the
+    review holds the design to, "read": the land and storeys a rule of ACS's read in his sentences,
+    which the designer settles from the whole description (a neighbour's «دور واحد» was an order
+    before)}: the designer takes his prose over a line of the form, except what is held. His yes covers what he was
     shown: a doubt found here that he was not (the free listing did not answer) refuses the
     start in its own words, before any job or paid call."""
     for code, text in found:
         if text not in shown:
             raise PlanError(code, text)
     from acs_workspace_service import DESIGNED_METRICS
-    held, typed = [], []
+    from acs_brief_check import from_words
+    held, typed, told = [], [], []
     for row in read:
+        lands = told if from_words(row) else held
         if row.get("metric") in STATED_METRICS and not row.get("shown"):
-            held.append("%s: %g%s" % (DESIGNED_METRICS[row["metric"]], row["expected"],
-                                      "" if row["metric"] == "level_count" else " م"))
+            lands.append("%s: %g%s" % (DESIGNED_METRICS[row["metric"]], row["expected"],
+                                       "" if row["metric"] == "level_count" else " م"))
         elif row.get("metric") in _PLOT_AND_STOREYS and row.get("label") and row.get("shown"):
-            held.append("%s: %s" % (row["label"], row["shown"]))
+            lands.append("%s: %s" % (row["label"], row["shown"]))
         elif row.get("source_id") == "brief:form" and row.get("label") and row.get("shown"):
             typed.append("%s: %s" % (row["label"], row["shown"]))
     # A dozen to a line: few lines are told (acs_brief_frame.as_written).
     held += ["؛ ".join(typed[n:n + 12]) for n in range(0, len(typed), 12)]
     return {"said": [_NOT_STARTED.sub("", t).strip() for t in dict.fromkeys(shown)],
-            "held": list(dict.fromkeys(held))}
+            "held": list(dict.fromkeys(held)), **({"read": list(dict.fromkeys(told))} if told else {})}
 
 
 def _doubted(doubts, code, text):
@@ -667,7 +670,8 @@ def held_rows(command, doubts=None):
     stated = stated_requirements(out["requirements"], brief, doubts) if "requirements" in out else []
     rows, read = [], D.requirements_for(None, stated, brief, typed)
     if out.get("source_id") is None:     # FB-08: an uploaded plan is the request itself
-        before_design(brief, read, stated, ask=out.get("quick") is not True, doubts=doubts)
+        quick = out.get("quick") is True
+        before_design(brief, read, stated, ask=not quick, doubts=doubts, what="التوليد" if quick else "التصميم")
     for row in read:
         metric = row.get("metric")
         if metric == "stated_none":        # «لا يوجد ما يُقارن بالتصميم»: no row to hold
@@ -745,13 +749,36 @@ def _storeys(n):
     return "دور واحد" if n == 1 else "دورين" if n == 2 else "%d أدوار" % n
 
 
+# Words that say something to design to, whether or not a rule of ACS's read them (brief text
+# folded: ى→ي, ة→ه, أ/إ/آ→ا): a storey, a room, a home or a flat, a number in words, a measure,
+# the land. A word that only names the building («مستودع»، «مكتب إداري») says none of these. 26 of 330 sample descriptions were asked «لا يذكر ما نصمم عليه: لا عدد أدوار ولا
+# غرف» while they said «دورين»، «غرفه وحده وحمام»، «أربع غرف» (27 December 2026).
+_SAID_WORDS = re.compile(
+    r"(?<!\w)(?:و|ف)?(?:ال|لل|بال|ب|ل|ك)?(?:"
+    r"دور\w*|ادوار|طابق\w*|طوابق|ارضي\w*|قبو\w*|بدروم\w*|سرداب|ملحق\w*|ملاحق|سطح|روف|ميزانين"
+    r"|غرف\w*|غرفتين|حجرات|حجرتين|مجلس\w*|مجالس|صال\w*|مقلط\w*|مطبخ\w*|مطابخ|حمام\w*|دورات|مغاسل|مغسل\w*|جناح\w*|اجنح\w*"
+    r"|مخزن|مخازن|مصل\w*|فصل|فصول|قاع\w*|مسبح\w*|حوش\w*|فناء|موقف\w*|مواقف|جراج|مصعد\w*"
+    r"|شق\w{1,4}|وحد(?:ه|تين|ات)|استديو\w*"
+    r"|متر\w*|امتار|مساح\w*|عرض\w*|طول\w*|عمق\w*|ارتفاع\w*|ارتداد\w*|شارع\w*|شارعين"
+    r"|واحد|اثنين|اثنان|ثلاث\w*|ثلث|اربع\w*|خمس\w*|ست|سته|ستين|سبع\w*|ثمان\w*|تسع\w*|عشر\w*|ميه|مايه|مئه|ميتين"
+    r")(?!\w)")
+
+
+def says_something(brief):
+    """Whether his words name anything to design to: a digit, or a word of _SAID_WORDS."""
+    from acs_programs import fold
+    folded = fold(brief if isinstance(brief, str) else "")
+    return bool(re.search(r"[0-9\u0660-\u0669\u06F0-\u06F9]", folded) or _SAID_WORDS.search(folded))
+
+
 def details_question(brief, read, stated=(), what="التصميم"):
-    """The plain questions for a brief in which ACS reads nothing to design to (``read``, the
-    rows D.requirements_for read: only «stated_none»; no number, no unread size or area, no row
-    past the reading limit, no stated field), by the type it names; None when it states anything."""
+    """The plain questions for a brief that says nothing to design to (says_something; ``read``,
+    the rows D.requirements_for read, hold only «stated_none»; no unread size or area, no row
+    past the reading limit, no stated field), by the type it names; None when it states anything.
+    What ACS did not read is not «not said»: the designer reads the whole description."""
     import acs_brief_check as BC
     # A number is something he stated, read or not («مستودع 40 × 60 م»): the designer reads it.
-    if stated or re.search(r"[0-9\u0660-\u0669\u06F0-\u06F9]", brief) \
+    if stated or says_something(brief) \
             or any(r.get("metric") != "stated_none" for r in read) or BC.unread_items(brief, read) \
             or BC.left_unread(brief, stated):
         return None
@@ -876,14 +903,14 @@ def fit_refusal(brief, rows, what="التصميم"):
                              if extra else "", _storeys(need), _m(floor * (levels + extra)), example, end))
 
 
-def before_design(brief, read, stated=(), ask=True, doubts=None):
+def before_design(brief, read, stated=(), ask=True, doubts=None, what="التصميم"):
     """FB-08: refuse, for free, a design the owner's own words cannot start (details_question
     when ``ask``, then fit_refusal over ``read``, the rows D.requirements_for read), or keep
     each in ``doubts`` when he starts on his description as written (written_doubts)."""
     question = details_question(brief, read, stated) if ask else None
     if question:
         _doubted(doubts, NEEDS_DETAILS, question)
-    refused = fit_refusal(brief, read)
+    refused = fit_refusal(brief, read, what)
     if refused:
         _doubted(doubts, *refused)
 

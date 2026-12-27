@@ -1348,11 +1348,12 @@ def plot_conflict(brief, rows):
     """The plain Arabic refusal of a plot in ``rows`` (site_width_m, site_depth_m: the
     step ١ fields, or the brief's own words) unlike the plot ``brief`` states, or None. A
     brief that gives the land by its area alone is met by both sides together: their area is
-    the area said, up to its limit when one is said (land_conflict)."""
+    the area said, up to its limit when one is said (land_conflict). A row that rests on his words
+    alone (READ_IDS) is no box of his: two readings of one description say nothing against him."""
     typed = {}
     for row in rows or ():
         if isinstance(row, dict) and row.get("metric") in _SITE_WORDS and type(row.get("expected")) in (int, float) \
-                and row["expected"] > 0:
+                and row["expected"] > 0 and row.get("source_id") not in READ_IDS:
             typed.setdefault(row["metric"], float(row["expected"]))
     plot = brief_plot(brief) if typed else None
     sides = plot.get("sides") if plot else None

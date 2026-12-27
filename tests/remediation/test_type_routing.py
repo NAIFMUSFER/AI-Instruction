@@ -85,7 +85,9 @@ class Words(unittest.TestCase):
         clinic_rooms = "فيلا فيها غرفة كشف وغرفة أشعة ومختبر وانتظار وصيدلية"
         self.assertEqual(read(clinic_rooms)[0], "villa")
         self.assertEqual(P.read_type(clinic_rooms, by_name=False)["type"], "clinic")
-        self.assertEqual(TS.closed_request(clinic_rooms)["type"], "clinic")
+        # A villa is named beside it: he is asked, never refused (27 December 2026).
+        self.assertIsNone(TS.closed_request(clinic_rooms))
+        self.assertIn("نوع «عيادة» غير متاح", TS.closed_tie(clinic_rooms))
 
     def test_a_dispensary_goes_to_the_closed_health_gate(self):
         found = TS.closed_request("أبغى مستوصف من دورين فيه استقبال وصيدلية")
