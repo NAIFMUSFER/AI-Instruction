@@ -958,9 +958,9 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
                 else:
                     # «فيلا دورين وملحق»: two storeys and the annex his words name, whether the number was
                     # typed or read. One they do not name is a storey more.
-                    from acs_dwelling_zoning import _ANNEX, asks_for
+                    from acs_brief_check import names_storey_above
                     annexes = [lv for lv in counted_levels if storey_kind(model, lv) == "roof_annex"]
-                    if annexes and expected in (actual - len(annexes), len(above) - len(annexes)) and asks_for(text, _ANNEX):
+                    if annexes and expected in (actual - len(annexes), len(above) - len(annexes)) and names_storey_above(text):
                         actual = expected
         elif kind in {"unit_count", "unit_count_per_level"}:
             per_level = [len(ids - {owner}) for ids in _level_unit_ids(model, levels)]
@@ -1641,6 +1641,8 @@ class PlanWorkspace:
                 if not isinstance(notes, list) or any(
                         not isinstance(item, dict) or not _id(item.get("code")) for item in notes):
                     raise PlanError("INVALID_VERIFICATION", "Malformed advisory")
+                if "basement" in ruled_blocked:     # no advice to add a stair to the basement he wrote against
+                    notes = [item for item in notes if item["code"] != "BASEMENT_WITHOUT_STAIR"]
                 ran.append("topology")
             except Exception:
                 notes = []

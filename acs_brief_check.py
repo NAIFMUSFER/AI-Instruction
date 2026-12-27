@@ -612,6 +612,11 @@ def extra_level(low, above=False):
     return any(_counted_extra(m, above) for m in ruled_mentions(low))
 
 
+def names_storey_above(brief):
+    """Do his words name an annex or a roof room beside the count, as a count read in them allows?"""
+    return isinstance(brief, str) and extra_level(_Reader(brief).low, above=True)
+
+
 def _counted_extra(mention, above=False):
     """``above``: only an annex or a roof room (ABOVE_KEYS), never a basement or a mezzanine."""
     return (_ABSENT_KIND[mention[0]] == "storey" and mention[3] not in ("ruled", "unclear")
