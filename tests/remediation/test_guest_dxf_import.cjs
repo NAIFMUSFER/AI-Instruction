@@ -162,8 +162,7 @@ const near=(a,b)=>Math.abs(a-b)<1e-6;
     if(process.env.SHOT){await page.waitForTimeout(900);await page.screenshot({path:process.env.SHOT+'/import-failed-desk.png'});}
     // 5. A file of rooms only is one storey too. Doors it gives are kept and nothing is said;
     // a room without one gets an assumed door, and the page says so.
-    // The design it replaced is kept as a project of its own, and the bar says so when that save ends: sometimes beside the next file's words.
-    const KEPT='حفظنا تصميمك السابق مشروعًا مستقلًا، وتجده في «مشاريعي على هذا الجهاز».';
+    // The line on the earlier design (KEPT) can stand beside the next file's words: it is said when that save ends.
     async function importRooms(name,data){
       await page.evaluate(()=>{document.getElementById('impInfo').textContent='';});
       await page.locator('#impFile').setInputFiles({name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data),'utf8')});
