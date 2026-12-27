@@ -181,6 +181,15 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    // A cover he does not want is no court taken away, and the parking behind the building is no side of the entrance.
    await inDialog('المدخل من الجنوب، وتغطية الفناء غير مطلوبة');await faces('S');assert.match(await said(first.page),/بقي الفناء 4 × 5 م/,at('the court stays without a cover'));
    await write(first.page,'المدخل من الشمال وما نبي الفناء يتغير');await faces('N');assert.equal(await first.page.evaluate(()=>String(window.ACS.exportModel().meta.acs_apartment.courtyard.rect_m.slice(2))),'4,5',at('the court he keeps'));
+   // A second thing after «ولا» is kept with the first, and a roof said beside the street's width is answered (words checker, 27 December).
+   await write(first.page,'المدخل من الجنوب ولا تحذف الدرج ولا الفناء');await faces('S');assert.equal(await first.page.evaluate(()=>String(window.ACS.exportModel().meta.acs_apartment.courtyard?.rect_m.slice(2))),'4,5',at('the court after «ولا» is kept'));
+   const kept=await model(first.page);await write(first.page,'الشارع عرضه 20 م، أبي الفناء مسقوف');
+   await first.page.waitForFunction(()=>/طلبت فناءً مسقوفاً/.test(document.getElementById('guestFeedback').textContent)).catch(()=>assert.fail(at('the roof is answered')));assert.equal(await model(first.page),kept,at('no open court for a roofed one'));
+   // The phone's own line does not say twice that nothing was done.
+   await write(first.page,'المدخل من الجنوب');await first.page.waitForFunction(()=>/لم يتغيّر شيء: المدخل من الجنوب الآن/.test(document.getElementById('guestFeedback').textContent)).catch(()=>assert.fail(at('the same side is said again')));
+   assert.doesNotMatch(await first.page.evaluate(()=>document.getElementById('status').textContent),/لم يُرسم شيء: لم يتغيّر/,at('said once'));
+   if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/once-'+size.name+'.png'});
+   await write(first.page,'المدخل من الشمال');await faces('N');
    // The edit dialog reads the size said of the court by pronoun.
    await L.press(first.page,size,'#guestTools');await L.press(first.page,size,'#guestReviseExisting');
    await first.page.fill('#guestRevisionText','الفناء صغير، كبّره إلى 5 × 5 م');await L.press(first.page,size,'#guestApplyRevision');

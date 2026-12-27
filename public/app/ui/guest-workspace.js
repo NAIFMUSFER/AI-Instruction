@@ -631,9 +631,10 @@ async function openGuestWorkspace() {
     // Re-verify 2026-12-09 (N6): on a phone the open sheet covers the bar, so its second
     // line was cut and «the reason is in the bar» pointed at nothing; the sheet says it.
     // An invite closes the sheet (designerInvite), so the bar is in view there.
+    // «لم يتغيّر شيء: …» already says that nothing was drawn.
     const reason = feedback.textContent.trim();
     $('status').textContent = innerWidth <= 820 && reason && !inviteLink
-      ? 'لم يُرسم شيء: ' + reason : 'لم يُرسم شيء: السبب في الشريط أعلى الصفحة.';
+      ? (/(?:^|\. )لم يتغيّر شيء/.test(reason) ? '' : 'لم يُرسم شيء: ') + reason : 'لم يُرسم شيء: السبب في الشريط أعلى الصفحة.';
     saidInSheet(innerWidth <= 820 && !!reason && !inviteLink);
   };
   document.addEventListener('click', event => {

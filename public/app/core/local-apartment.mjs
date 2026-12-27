@@ -908,7 +908,7 @@ function moveRuledOut(target,index) {
 }
 const SIDE_RULED_OUT=new RegExp('(?:مدخل|دخول)(?:ها|ه)?\\s+(?:الرئيسي\\s+)?(?:(?:لا|ما)\\s+(?:يكون|تكون|يفتح|يصير|ينتقل|ينقل|تنقله|تغيره|تحوله|نبيه|ابيه|اريده)|ليس|مو|مب|مش)\\s+(?:'+orientationPrefix+'){0,4}(?:ب?ال|لل)?'+directionWord,'g');
 // «المدخل من الجنوب ما ابيه», «... مرفوض»: said after the side, where the clause ends or another wish follows. «ما ابيه ضيق» is of its width.
-const SIDE_UNWANTED=new RegExp('(?:مدخل|دخول)(?:ها|ه)?\\s+(?:'+orientationPrefix+'){0,4}(?:ب?ال|لل)?'+directionWord+'(?=\\s+(?:ما\\s+(?:ا?ن?بيه|ا?ن?بغ[ياى]ه|ا?ن?ريده)|مرفوض|ممنوع|(?:غير|مو|مب|مش)\\s+مطلوب)(?:\\s+(?:ابدا?|نهائيا|اصلا|هناك))?\\s*(?:[،,.؛;:!؟?\\n]|$|و[ء-ي]|(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|خلي?|حطي?|اجعل|انقل|غير|حول)(?:ه)?\\s))','g');
+const SIDE_UNWANTED=new RegExp('(?:مدخل|دخول)(?:ها|ه)?\\s+(?:'+orientationPrefix+'){0,4}(?:ب?ال|لل)?'+directionWord+'(?=[^\\S\\n]+(?:ما\\s+(?:ا?ن?بيه|ا?ن?بغ[ياى]ه|ا?ن?ريده)|مرفوض|ممنوع|(?:غير|مو|مب|مش)\\s+مطلوب)(?:\\s+(?:ابدا?|نهائيا|اصلا|هناك))?\\s*(?:[،,.؛;!؟?\\n]|$|و[ء-ي]|(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|خلي?|حطي?|اجعل|انقل|غير|حول)(?:ه)?\\s))','g');
 const SIDE_INSTEAD=new RegExp('^\\s*[،,.]?\\s*(?:(?:بل|و?انما|و?لكن|و?(?:خله|خليه|اجعله|حطه|ابيه|ابغاه|ابغيه|اريده))\\s+(?:'+orientationPrefix+'){0,4}|(?:من|في|الى)\\s+(?:'+orientationPrefix+'){0,3})(?:ب?ال|لل)?'+directionWord);
 const SIDE_NEITHER=new RegExp('^\\s*[،,]?\\s*ولا\\s+(?:من\\s+)?(?:ال)?'+directionWord);
 const HEAD_OF_CLAUSE=/(?:^|[.،,؛;:!؟?\n()«»"–—-]|(?<![ء-ي])(?:(?:و|ف)?(?:ممكن|ياليت|ليت|لو\s+سمحت|من\s+فضلك|بس|لكن|ثم|خلاص|الان|الحين|ا?ن?بي(?:ك|كم)?|ا?ن?بغ[يىا](?:ك|كم)?|ا?ن?ريد(?:ك|كم)?|ودي|ودنا|لازم|المفروض)))\s*(?:(?<![ء-ي])(?:و|ف))?$/;
@@ -919,7 +919,7 @@ function entranceDirection(text,now) {
     unsupported('يدعم هذا التوزيع مدخلاً في منتصف الواجهة المختارة. نقل المدخل إلى يمين الواجهة أو يسارها يحتاج إلى توزيع آخر.');
   const edges=new Set(), refused=new Set();
   const target=withoutStreetWidth(text.replace(BORDER_LINE,' ؛ ')).replace(new RegExp('من\\s+(?:جهه\\s+)?(?:ال)?'+directionWord+'\\s+(?:الي|الى|ل(?=ل?(?:شمال|شرق|جنوب|غرب)))\\s*','g'),'الى ');
-  const stated=between=>new RegExp('(?:مدخل|دخول|واجهه|شارع|(?:لف|لفي|وجه|وجهي|دور)\\s+(?:ال)?(?:مبنى|عماره|بنايه))(?:ها|ه)?\\s*(?:'+between+'){0,10}(?:ب?ال|لل|ب|ل)?'+directionWord,'g');
+  const stated=(between,what='مدخل|دخول|واجهه|شارع')=>new RegExp('(?:'+what+')(?:ها|ه)?\\s*(?:'+between+'){0,10}(?:ب?ال|لل|ب|ل)?'+directionWord,'g');
   // «لا أريد المدخل من الشمال ولا من الشرق، من الجنوب»: two sides ruled out, and the one asked for.
   const ruleOut=match=>{
     refused.add(directions[match[1]]);
@@ -929,9 +929,9 @@ function entranceDirection(text,now) {
     if(instead) edges.add(directions[instead[1]]);
   };
   // «لف العمارة للشرق», «وجه المبنى شرقي» at the head of its clause or after a wish; never inside «خلف العمارة من الشمال».
-  const turns=match=>/^(?:لف|وجه|دور)/.test(match[0]), heads=match=>!turns(match)||HEAD_OF_CLAUSE.test(target.slice(0,match.index));
-  const plainly=[...target.matchAll(stated(orientationPrefix))].filter(heads);
-  for(const match of plainly.length?plainly:[...target.matchAll(stated(pastMark))].filter(heads)) {
+  const sides=between=>[...target.matchAll(stated(between)),...[...target.matchAll(stated(between,'(?:لف|لفي|وجه|وجهي|دور)[^\\S\\n]+(?:ال)?(?:مبنى|عماره|بنايه)'))].filter(match=>HEAD_OF_CLAUSE.test(target.slice(0,match.index)))];
+  const plainly=sides(orientationPrefix);
+  for(const match of plainly.length?plainly:sides(pastMark)) {
     const before=target.slice(Math.max(0,match.index-40),match.index);
     if(SIDE_REFUSED.test(before)||BECOMES_REFUSED.test(before)||UNWELCOME.test(before)||((MOVE_REFUSED.test(before)||moveRuledOut(target,match.index))&&/\s(?:الي|الى|ل)\s*(?:(?:ال|لل)?(?:جهه|ناحيه)\s+)?(?:ال|لل|ل)?[ء-ي]+$|\sلل?[ء-ي]+$/.test(match[0]))) {
       ruleOut(match);
@@ -1014,9 +1014,11 @@ const A_WISH=/^[وف]?(?:[يت](?:بي|بغ[ىي]|ريد|بون|بغون|ريد�
 const HIS_ACT=/^(?:ان|اني|انا|ا?ن?ريد|ا?ن?بي|ا?ن?بغ[يىا]|اقدر|ودي|ناوي|راح|ممكن|رايك|رايكم|لو|قصدي|هدفي|نيتي|كنت|اعرف|اتوقع|اظن|افكر|احاول|احب|افضل|احتاج|قلت|قلنا|طلبت|طلبنا|لك|لكم|منك|منكم)$/;
 const ASKED_ABOUT=/(?:^|\s)(?:و|ف)?(?:هل|كيف|كم|متى|وش|ايش|شو|ليش|ليه|لماذا|اذا|ما\s+(?:راي(?:ك|كم)|(?:ال)?(?:فائده|فايده|جدوى|تكلفه|سعر)))(?=\s)/, A_QUESTION=/^(?:و|ف)?(?:هل|كيف|كم|متى|وش|ايش|شو|ليش|ليه|لماذا|اذا)$/;
 const WISHED=/(?:^|\s)(?:و|ف)?(?:ا?ن?ريد|ا?ن?بي|ا?ن?بغ[يىا]|ودي|ودنا|ودك|بغيت|ممكن|يمكن|[اتن]قدر|تقدرون|تستطيع|ياليت|يا\s+ليت|ليت|لازم|لابد|المفروض|مطلوب|المطلوب|ا?ن?رجو|الرجاء|رجاء|يرجى|ا?ن?حتاج|محتاج|محتاجين|حاب|حابين|ا?ن?حب|ا?ن?فضل|الافضل|الاحسن|ا?ن?طلب|ا?ن?رغب|طلبي|ا?ن?تمنى|ا?ن?قترح|قررت|قررنا|خلنا|خلينا|خلونا|[يت](?:بي|بغ[ىي]|ريد|بون|بغون|ريدون)|لو\s+سمحت(?:م|ي|وا)?|لا\s+هنتو?ا?|عليك(?:م)?\s+امر|تكفى|تكفون|فضلا|بالله|الله\s+ي[ء-ي]+(?:ك|كم)|(?<!(?:لا|ما)\s)يا\s*(?:اخ(?:ي|وي|وان|واني)?|مهندس|بشمهندس|استاذ|شباب|جماعه|غالي|طيب)|طيب|خلاص|مع|ثم|بعدين|بعدها|تعديل|التعديل|ضروري|please)(?:ك|كم)?(?:\s+(?:ان|انك|انكم|اني|اننا|من|منك|منكم|على|الى|في|بس|الان|الحين|لو|سمحت|سمحتم|فضلك|كذلك|ايضا|تعديل))*\s*$/;
-const NOT_AFTER=/^(?:ال)?[a-zء-ي]+(?:\s+(?:ال)?داخلي)?\s+(?:غير|ما|ماله|مالها|مو|مب|مش|لا|ليس|مرفوض|ممنوع|مستحيل|افضل|احسن|يحتاج|يكلف|صعب|خطا|غلط)(?![ء-ي])/;
+const NOT_AFTER=/^(?:ال)?[a-zء-ي]+(?:[^\S\n]+(?:ال)?داخلي)?[^\S\n]+(?:غير|ما|ماله|مالها|مو|مب|مش|لا|ليس|مرفوض|ممنوع|مستحيل|افضل|احسن|يحتاج|يكلف|صعب|خطا|غلط)(?![ء-ي])/;
 // «شيل» is mostly the order: «شيل الفناء ما نبيه», «شيل الفناء لا هنت». Only what rules the removal itself out makes it the noun.
-const REMOVAL_UNWANTED=/^(?:ال)?[a-zء-ي]+(?:\s+(?:ال)?داخلي)?\s+(?:(?:غير|مو|مب|مش|ليس)\s+(?:مطلوب|مقبول)|مرفوض|ممنوع)(?![ء-ي])/;
+const REMOVAL_UNWANTED=/^(?:ال)?[a-zء-ي]+(?:[^\S\n]+(?:ال)?داخلي)?[^\S\n]+(?:(?:غير|مو|مب|مش|ليس)\s+(?:مطلوب|مقبول)|مرفوض|ممنوع)(?![ء-ي])/;
+// «ممكن نحذف الفناء بعدين», «تبي تحذف الفناء؟»: no order.
+const NOT_NOW=/^(?:ال)?[a-zء-ي]+(?:[^\S\n]+(?:ال)?داخلي)?[^\S\n]+(?:بعدين|لاحقا|مستقبلا|(?:لو|اذا)\s+احتج[ء-ي]+)(?![ء-ي])/, YOU_WISH=/(?:^|\s)[وف]?ت(?:بي|بغ[ىي]|ريد|بون|بغون|ريدون)$/;
 // Words that begin with «و» and are no «and».
 const NO_AND=/^و(?:دي|دنا|دك|ش|احد|احده|قت|ضع|سط|ين|صل|اضح|الله)$/;
 // The words before a verb in its own clause: after the last mark, or from the last «و».
@@ -1043,7 +1045,7 @@ function ruledOut(words,told=false) {
   if(idiom(i)) return {allowed:true};
   // «من غير نقل المدخل», and not «ما عندي تعديل غير نقل المدخل».
   const against=k=>AGAINST.test(at(k))||at(k)==='غير'&&/^[وف]?(?:من|ب)$/.test(at(k-1));
-  if(!against(i)) return {asked:A_QUESTION.test(at(i))};
+  if(!against(i)) return {asked:A_QUESTION.test(at(i))&&!(/^[وف]?اذا$/.test(at(i))&&/^(?:ممكن|يمكن|سمحت|سمحتم|تكرمت|تكرمتم|امكن)$/.test(at(i+1)))};
   while(i>0&&(against(i-1)||/^(?:[وف]?من|ثم)$/.test(at(i-1)))) i--;
   return {from:words[i].at};
 }
@@ -1057,7 +1059,7 @@ function withoutRefusedRemovals(text,whole) {
     // «شيل» is an order and a noun: «شيل الفناء», «كم سعر شيل الفناء», «ارفض شيل الفناء».
     const told=TOLD.test(verb)&&!(verb==='شيل'&&(ASKED_ABOUT.test(lead+' ')||ruledOut(words).from!==undefined||REMOVAL_UNWANTED.test(text.slice(match.index+match[0].length))));
     const {allowed,from,asked:question}=ruledOut(words,told), next=text.slice(match.index+match[0].length);
-    const asked=from===undefined&&(told?!question:!NOT_AFTER.test(next)&&(allowed||!ASKED_ABOUT.test(lead+' ')&&(WISHED.test(lead)||SAID_ALONE.test(verb)&&!words.length)));
+    const asked=from===undefined&&(told?!question:(/^[اتني][نت]?(?:حذف|شيل|لغي|زيل)/.test(verb)||!NOT_AFTER.test(next))&&!NOT_NOW.test(next)&&!(YOU_WISH.test(lead)&&/^[^.!\n]{0,40}[؟?]/.test(next))&&(allowed||!ASKED_ABOUT.test(lead+' ')&&(WISHED.test(lead)||SAID_ALONE.test(verb)&&!words.length)));
     if(asked) continue;
     const end=match.index+match[0].length+(whole?next.match(/^[^\s،,.؛;:!؟?]+(?:\s+(?:ال)?داخلي(?:ه)?)?/)[0].length:0), start=from??words.find(item=>AGAINST.test(item.word))?.at??at;
     out=out.slice(0,start)+(whole?' '.repeat(end-start):'x'.repeat(Math.max(0,end-start-1))+' ')+out.slice(end);
@@ -1074,37 +1076,59 @@ const NOT_WANTED_AT_ALL='(?:لا\\s+(?:يوجد|توجد|يتضمن|يشمل)(?:
 // screen, or of one asked for elsewhere, only what it is not to be, «ما أبي الفناء يتغير» or «لا أريد الفناء ضيقًا», asks for nothing.
 const NOT_LIKED='(?<![ء-ي])(?:و|ف)?(?:لا\\s+اريد|ما\\s+ابي)\\s+';
 const HOW_IT_IS_NOT_TO_BE='(?<![ء-ي])(?:و|ف)?(?:لا|ما|مو|مب|مش)\\s*(?:[ان]?(?:ريد|بي|بغ[يىا])|ودي|ودنا)\\s+ال'+COURT_NOUN+'(?:[^\\S\\n]+(?:ال)?داخلي(?:ه)?)?[^\\S\\n]+(?:كذا|ب(?:هذا|هذه|هال)[ء-ي]*(?:[^\\S\\n]+(?:ال)?(?:حجم|مقاس|شكل|موقع|مكان|مساحه))?|[يت]ت?(?:غير|عدل|بدل|اثر|حذف|نحذف|نشال|صغر|كبر|نقص|ضيق|تحرك|حرك|نقل|سكر|لمس|نلمس|لغى|نلغي)|كبير|صغير|ضيق|واسع|طويل|عريض|مسقوف|مغط[ىي]|مقفول|مغلق|اكبر|اصغر|اوسع|اضيق)ا?(?:[^\\S\\n]+(?:جدا|مره|كثير|ابدا|نهائيا))?(?=\\s*(?:[.،,؛;:!؟?\\n]|$)|\\s+و(?!ما\\s+(?:ل|في))[ء-ي])';
-const CLAUSE_ENDS='(?=\\s*(?:[.،,؛;:!؟?\\n()«»"]|$)|\\s+و(?!اسع|سط|احد|راء?(?![ء-ي])|اضح)[ء-ي]|\\s+(?:الان|الحين|حاليا|خلاص|ابدا|نهائيا|تماما|اصلا|بالمره|هنا|هذا|بصراحه|صراحه|اطلاقا|كليا|من\\s+(?:ال)?اساس(?:ه)?|(?:ب|في\\s+)?(?:ال)?وسط(?:\\s+(?:ال)?(?:مبنى|عماره|بنايه|دور|شقق))?|فيه|فيها|لو|اذا|عشان|علشان|لان(?:ه|ها)?|بسبب|لكن|ثم|من\\s+فضلك|لو\\s+سمحت|لا\\s+هنتو?ا?'
+const CLAUSE_ENDS='(?=\\s*(?:[.،,؛;:!؟?\\n()«»"]|$)|\\s+و(?!اسع|سط|احد|راء?(?![ء-ي])|اضح)[ء-ي\\d]|\\s+(?:الان|الحين|حاليا|خلاص|ابدا|نهائيا|تماما|اصلا|بالمره|هنا|هذا|بصراحه|صراحه|اطلاقا|كليا|من\\s+(?:ال)?اساس(?:ه)?|(?:ب|في\\s+)?(?:ال)?وسط(?:\\s+(?:ال)?(?:مبنى|عماره|بنايه|دور|شقق))?|فيه|فيها|لو|اذا|عشان|علشان|لان(?:ه|ها)?|بسبب|لكن|ثم|من\\s+فضلك|لو\\s+سمحت|لا\\s+هنتو?ا?'
   +'|(?:(?:احذف|شيل|الغ|ازل|امسح)(?:ي|وا|و)?|خلاص|يا|الله|شكرا|مشكور(?:ين)?|تكفى|تكفون|بليز)(?:ه)?|(?:في|داخل|ب)\\s*(?:ال)?(?:مبنى|عماره|بنايه|تصميم|مخطط|مشروع)|(?:ال)?(?:مدخل|واجهه|شارع)|المبنى|العماره|الارض|على\\s+ارض|شقت(?:ين|ان)|شقه|شقق|دورين|(?:ثلاث|اربع|خمس|ست|سبع)(?:ه)?|كل|انقل|حول|خلي?|حطي?|اجعل|كبر|صغر|(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد))(?![ء-ي]))';
 // What may stand before the court in a clause that is of the court itself: «المدخل من الجنوب الفناء غير مطلوب», «لكن الفناء ما نبيه».
 const BEFORE_IT=/(?:^|[.،,؛;:!؟?\n()«»"])\s*$|(?<![ء-ي])(?:و|ف)?(?:ال)?(?:(?:شمال|جنوب|شرق|غرب)(?:ي(?:ه)?|ا)?|بس|لكن|هذا|حاليا|الان|الحين|خلاص|كمان|ايضا|كذلك|اصلا|بصراحه|صراحه|طيب|ترى|تراه)\s+$/;
-const A_COURT_SIZE='(?<![\\d.])\\d(?:\\.\\d+)?\\s*(?:مترا?|م)?\\s*(?:[×x*]|في)\\s*\\d(?:\\.\\d+)?(?![\\d.])';
+const DO_NOT=/(?<![ء-ي])[وف]?لا\s+ت(?!(?:سو|حط|ضيف|عمل|بن|ضع|رسم|جعل))[ء-ي]+/;
+const ASKED_THERE=/^(?:[^\n]{0,30}?(?<![ء-ي])(?:و|ف)?(?:انا\s+)?(?:ا?ضيف|اضف|حط|سو|زود|ادخل|طلبت)(?:ي|وا|و)?ه|[^.\n]{0,30}?(?<![ء-ي])(?:و|ف)?(?:ليش|ليه|لماذا|ناقص|(?:انا\s+)?(?:طالب|[ان]?بي|[ان]?بغ[يىا]|[ان]?ريد|ودي\s+ب|محتاج)ه))(?![ء-ي])/;
+const COURT_ADDED=new RegExp('(?<!(?:لا|ما|بدون)\\s+)(?<![ء-ي])(?:و|ف)?(?:اضف|ا?ضيف|حط|سو|زود|ادخل|add)(?:ي|وا|و)?\\s+(?:(?:لي|لنا|له|لها|فيه|فيها|a)\\s+)?(?:ال)?'+COURT_NOUN);
+const A_COURT_SIZE='(?<![\\d.])\\d(?:\\.\\d+)?\\s*(?:مترا?|م)?\\s*(?:[×x*]|في)\\s*\\d(?:\\.\\d+)?(?!\\.?\\d)';
 const SIZE_ASKED=new RegExp('^[^\\n]{0,40}?(?<![ء-ي])(?:و|ف|بس\\s+)?(?:خل|اجعل|سو|[انت]?ا?بي|[انت]?ا?بغ|[انت]?ريد|وسع|كبر|صغر|[يت]كون|[يت]صير|غير)[ء-ي]*\\s+(?:(?:مقاسه|الى|ب|يكون|يصير)\\s*){0,2}'+A_COURT_SIZE);
-// `there`: a court on screen, or false where the building has none.
+// «لا» before the court refuses it in «لا فناء ولا حوش» and at the end of a list of refused things: «ما نبي قبو ولا فناء». In «لا تحذف الدرج ولا
+// الفناء», «لا تنسى المصعد ولا الفناء» and «انقل المدخل لا الفناء» it leaves the court alone (checker, 27 December).
+const A_THING='(?:ال)?(?:قبو|بدروم|سرداب|(?:ملحق|ملاحق|مصعد|مصاعد|اسانسير|درج|سلم|مسبح|مسابح|حوش|حديقه|حدا[ئي]ق|جلسه|جلسات|سور|اسوار|موقف|مواقف|كراج|قراج|محل|محلات|معرض|معارض|مكتب|مكاتب|روف|سطح|بلكون(?:ه|ات)?|شرف(?:ه|ات)|برنده|نافوره|مستودع|مخزن|بهو|لوبي|مجلس|مجالس|صاله|صالات|مطبخ|مطابخ|غرفه|غرف|مشب|ديوانيه|مصلى|مسجد|نادي|دور|ادوار|ميزانين|منور|مناور|باحه)(?:\\s+(?:لل|ال)?(?:تجاري|خارجي|داخلي|ارضي|علوي|سفلي|خلفي|امامي|جانبي|خاص|سيارات|سائق|سواق|حارس|خادم|شغاله|غسيل|طعام|نوم|ضيوف|اضافي)(?:ه)?)?)';
+const REFUSED_LIST=new RegExp('(?<![\\p{L}\\p{N}_])[وف]?(?<refusal>'+NEGATION+'|دون|لا\\s+(?:ا?ن?ريد|ا?ن?بي|ا?ن?بغ[يىا]|تضع|تجعل|ترسم))\\s+(?:اي\\s+)?'+A_THING+'(?:\\s*[،,]?\\s+(?:ولا|و|او)\\s*'+A_THING+')*\\s*[،,]?\\s*$','u');
+// `there`: a court on screen, or false where the building has none. Each removal says whether the page has always read it (`own`).
 function courtRemovals(text,there=null) {
-  const court='(?:ال)?'+COURT_NOUN, inner='(?:\\s+(?:ال)?داخلي(?:ه)?)?', out=[];
-  const take=(pattern,when=()=>true)=>{ for(const match of text.matchAll(new RegExp(pattern,'gu'))) if(when(match)) out.push([match.index,match.index+match[0].length]); };
-  take('(?:'+NOT_WANTED_AT_ALL+')(?:اي\\s*|'+BETWEEN+')'+court);
+  const court='(?:ال)?'+COURT_NOUN, inner='(?:\\s+(?:ال)?داخلي(?:ه)?)?', out=[], nouns=[...text.matchAll(new RegExp(COURT_NOUN,'gu'))];
+  const take=(pattern,when=()=>true,own=false)=>{ for(const match of text.matchAll(new RegExp(pattern,'gu'))) if(when(match)) out.push([match.index,match.index+match[0].length,own]); };
+  const covered=list=>nouns.every(noun=>list.some(([from,to])=>noun.index>=from&&noun.index<to));
+  take('(?:'+NOT_WANTED_AT_ALL+')(?:اي\\s*|'+BETWEEN+')'+court,undefined,true);
   // In a change, a size asked for after it is the one he wants: «ما أبي الفناء صغير خله 5×6».
-  take(NOT_LIKED+'(?:اي\\s*|'+BETWEEN+')'+court,match=>!(there!==null&&SIZE_ASKED.test(text.slice(match.index+match[0].length))));
+  take(NOT_LIKED+'(?:اي\\s*|'+BETWEEN+')'+court,match=>!(there!==null&&SIZE_ASKED.test(text.slice(match.index+match[0].length))),true);
   // «ليش ما فيه فناء؟» asks for one, and «ما نستغني عن الفناء» keeps it.
-  const refused=ends=>take('(?<![\\p{L}\\p{N}_])[وف]?(?:'+NEGATION+'|(?:لا|ما)\\s+[اني]?حتاج(?:ين)?(?:\\s+(?:الى|الي|ل))?|دون|لا\\s+(?:ا?ن?ريد|ا?ن?بي|ا?ن?بغ[يىا]|تضع|تجعل|ترسم))\\s+(?:اي\\s*|'+BETWEEN+')'+court+inner+ends,match=>{
-    const before=text.slice(0,match.index);
-    return !ASKED_ABOUT.test(clauseBefore(text,match.index).map(item=>item.word).join(' ')+' ')&&!(/ستغن/.test(match[0])&&/(?<![ء-ي])(?:و|ف)?(?:لا|ما)\s+(?:(?:ا?ن?قدر|يمكن|ممكن)\s+)?$/.test(before));
+  const refused=(ends,loose=false)=>take('(?<![\\p{L}\\p{N}_])[وف]?(?:'+NEGATION+'|(?:لا|ما)\\s+[اني]?حتاج(?:ين)?(?:\\s+(?:الى|الي|ل))?|دون|لا\\s+(?:ا?ن?ريد|ا?ن?بي|ا?ن?بغ[يىا]|تضع|تجعل|ترسم))\\s+(?:اي\\s*|'+BETWEEN+')'+court+inner+ends,match=>{
+    const before=text.slice(0,match.index), said=match[0].replace(/^[وف]/,''), named=new RegExp('ال'+COURT_NOUN).test(said);
+    if(/\n/.test(match[0])||ASKED_ABOUT.test(clauseBefore(text,match.index).map(item=>item.word).join(' ')+' ')||/ستغن/.test(said)&&/(?<![ء-ي])(?:و|ف)?(?:لا|ما)\s+(?:(?:ا?ن?قدر|يمكن|ممكن)\s+)?$/.test(before)) return false;
+    // «ما فيه فناء، ليش؟», «ما فيه فناء أضفه»: what is there now, and a court he asks for.
+    if(/^ما\s*في/.test(said)&&ASKED_THERE.test(text.slice(match.index+match[0].length))) return false;
+    if(loose) return true;
+    if(named&&there!==null&&/^ما\s*طلب/.test(said)) return false;
+    if(!new RegExp('^(?:لا|مش|دون)\\s+(?:اي\\s*|'+BETWEEN+')'+court).test(said)) return true;
+    const list=/^و/.test(match[0])?before.match(REFUSED_LIST)?.groups.refusal:undefined;
+    if(!list) return !named&&!(/^و/.test(match[0])&&DO_NOT.test(before));
+    return !/^(?:الغ|شيل|احذف|حذف|ازل|ازاله|استغن|نستغن)/.test(list)&&!(named&&(/^(?:لا|مش|دون)$/.test(list)||there!==null&&/^(?:بدون|بلا|من)/.test(list)));
   });
   refused(CLAUSE_ENDS);
-  take('(?<![ء-ي])(?:و|ف)?'+court+inner+'\\s+'+NOT_NEEDED+'(?=\\s*(?:[.،,؛;:!؟?\\n]|$)|\\s+و)',match=>/^[وف]/.test(match[0])||BEFORE_IT.test(text.slice(0,match.index)));
-  // Where there is no court, words that only refuse one never add it: «ما نبي الفناء يتغير».
-  if(there===false&&!new RegExp(A_COURT_SIZE).test(text)) { const strict=out.length; refused('(?![ء-ي])'); if([...text.matchAll(new RegExp(COURT_NOUN,'gu'))].some(noun=>!out.some(([from,to])=>noun.index>=from&&noun.index<to))) out.length=strict; }
-  return out;
+  take('(?<![ء-ي])(?:و|ف)?'+court+inner+'[^\\S\\n]+'+NOT_NEEDED+'(?=\\s*(?:[.،,؛;!؟?\\n]|$)|\\s+و)',match=>/^[وف]/.test(match[0])||BEFORE_IT.test(text.slice(0,match.index)));
+  // Where there is no court, words that only refuse one never add it: «ما نبي الفناء يتغير»; and «المبنى بدون فناء، أضف فناء» asks for one.
+  if(there===false) {
+    if(COURT_ADDED.test(text)) return [];
+    if(!new RegExp(A_COURT_SIZE).test(text)&&!covered(out)) { const strict=out.length; refused('(?![ء-ي])',true); if(!covered(out)) out.length=strict; }
+  }
+  // The newer readings say it of every court in the text or not at all: «مخططي القديم ما فيه فناء وأبي فناء» asks for one.
+  return covered(out)?out:out.filter(([,,own])=>own);
 }
+const BESIDE_A_STREET=new RegExp('((?:شوارع|شارعين|شارع)(?:(?:[^\\S\\n]+(?!(?:ال)?(?:مبنى|عماره|بناء|بنايه)(?![ء-ي])|(?:ب|و)?عرض|[وفبل]?(?:ال)?'+COURT_NOUN+')[ء-ي]+){0,4}[^\\S\\n]+(?:عرضه|عرضها|بعرض|عرض)[^\\S\\n]*[:=]?)?)[^\\S\\n]*(?<![\\d.])\\d+(?:\\.\\d+)?(?:[^\\S\\n]*(?:مترا?|امتار|م(?![ء-ي])))?','g');
 // `previous`: the court of the building that is changed, false where it has none (a court he keeps is then none to draw).
 function courtyardChoice(text,previous=null) {
   const noun=COURT_NOUN;
   text=withoutRefusedRemovals(withoutYards(text),previous===false);
   if(!new RegExp(noun).test(text)) return undefined;
   const said=text.replace(new RegExp(HOW_IT_IS_NOT_TO_BE,'gu'),match=>'¤'+' '.repeat(match.length-1));
-  if(previous||new RegExp(noun).test(said)) text=said;
+  const only=text!==said&&!previous&&!new RegExp(noun).test(said);
+  if(!only) text=said;
   const removals=courtRemovals(text,previous);
   if(removals.length) {
     let rest=text; for(const [from,to] of removals) rest=rest.slice(0,from)+' '.repeat(to-from)+rest.slice(to);
@@ -1112,11 +1136,11 @@ function courtyardChoice(text,previous=null) {
       unsupported('ورد طلب بإزالة الفناء والإبقاء عليه في الوصف نفسه. اختر إضافة الفناء أو حذفه.');
     return false;
   }
-  // «فناء داخلي، على شارع عرضه 15 م»: the street's width is not the court's.
-  text=withoutStreetWidth(text);
+  // «فناء داخلي، على شارع عرضه 15 م»: the street's width is not the court's. «الشارع من الجنوب وأبي فناء عرض 5» gives the court's own.
+  text=text.replace(BESIDE_A_STREET,'$1');
   const named=text.search(new RegExp(noun)), start=named<0?text.indexOf('¤'):named;
   const scope=text.slice(start,start+240).split(/\n/)[0];
-  const positive=(text===said?scope:scope.replace(new RegExp('(?:مسقوف|مغط[ىي])ا?','g'),'')).replace(/(?:غير\s+(?:مسقوف|مغط[ىي])|(?:بلا|بدون|دون)\s+سقف|لا\s+(?:تغلقه|تغطه|تضع)[^،.!\n]{0,50}|(?:مو|مب|مش|(?:ما|لا)\s+[ان]?(?:بي|بغ[يىا]|ريد)ه?)\s+(?:مسقوف|مغط[ىي]))/g,'');
+  const positive=(only?scope.replace(new RegExp('(?:مسقوف|مغط[ىي])ا?','g'),''):scope).replace(/(?:غير\s+(?:مسقوف|مغط[ىي])|(?:بلا|بدون|دون)\s+سقف|لا\s+(?:تغلقه|تغطه|تضع)[^،.!\n]{0,50}|(?:مو|مب|مش|(?:ما|لا)\s+[ان]?(?:بي|بغ[يىا]|ريد)ه?)\s+(?:مسقوف|مغط[ىي]))/g,'');
   // A refusal names what was asked, never a different request (outside test team, round 4).
   const kind=positive.match(/مسقوف|مغط[ىي]|سقف\s+زجاجي|covered\s+(?:court|atrium)|جانبي|امامي|خلفي/)?.[0];
   if(kind) {
@@ -2015,7 +2039,10 @@ export function apartmentFromRevision(text,currentModel,{draws='عمارة أو 
     '. تعديل العمارة على جهازك يغيّر الفناء الداخلي أو جهة المدخل الرئيسي. اكتب '+(entrance===undefined?'تعديل الفناء':'جهة المدخل')+' وحده'+(entrance===undefined?'':'ا')+' ليُطبَّق.');
   let model;
   // «المدخل بعرض 3 متر» is the entrance's width: never answered as a building 3 m wide.
-  try{ model=buildRequestedApartment(t,existing,options); }catch(error){ if(error.designer) beyond(); throw error; }
+  // Where his words without the greetings and the reasons are refused, they are read once more as he wrote them.
+  try{ model=buildRequestedApartment(t,existing,options); }catch(error){
+    try{ model=buildRequestedApartment(whole,existing,options); }catch{ if(error.designer) beyond(); throw error; }
+  }
   if(model.site.w!==existing.width || model.site.d!==existing.depth || model.levels.length!==existing.levels || model.floor_height!==existing.height)
     beyond()||unsupported('تعديل المدخل والفناء يحافظ على أبعاد المبنى والأدوار والشقق. أنشئ وصفاً جديداً للمقاسات أو العدد المختلف.');
   // Regeneration must not erase manual rooms, objects, stairs, engineering
