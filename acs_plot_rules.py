@@ -1108,6 +1108,8 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
                     'regulatory_default': regulatory, 'depth_m': parking_depth,
                     'stall_m': [stall_w, stall_d], 'capacity_estimate': capacity},
         'landing_entries': landing, 'zoning_requested': zoning,
+        # Not the box he ticks: read in his words, so a plan without it is asked about, not stopped.
+        **({'landing_source': 'words'} if landing and not p['landing_entries'] else {}),
         'unit_area_target_m2': target, 'unit_area_tolerance': UNIT_AREA_TOLERANCE,
         'villa_units': with_units, 'source': dict(SOURCE), 'assumptions': assumptions,
     }
@@ -2438,8 +2440,14 @@ def _distance(a, b):
     return math.hypot(a[0] - b[0], a[1] - b[1])
 
 
+def _asked(understood, drawn, tick):
+    """The ``ask`` of a finding that stops the plan only because of words read in his description."""
+    from acs_brief_check import ask
+    return {'ask': ask(understood, drawn, tick=tick)}
+
+
 def _zoning(building, rules, blocking, advisory):
-    hard = bool(rules.get('zoning_requested'))
+    hard = bool(rules.get('zoning_requested'))       # read in his words, and in nothing else (zoning_requested)
     target = blocking if hard else advisory
     severity = 'error' if hard else 'advisory'
     single = rules.get('dwelling') == VILLA
@@ -2460,14 +2468,18 @@ def _zoning(building, rules, blocking, advisory):
                     target.append({'code': 'PLOT_ZONING_MAJLIS_FAR', 'room_ref': [template, majlis[0].get('id')],
                                    'severity': severity, 'message': _label(template, majlis[0]) + 'المجلس يبعد نحو '
                                    + _fmt(near) + ' م عن باب ' + ('المسكن' if single else 'الشقة') + '؛ اجعله بجوار المدخل (حتى '
-                                   + _fmt(ENTRY_MAJLIS_MAX_M) + ' م) حتى لا يعبر الضيوف منطقة الأسرة.' + where})
+                                   + _fmt(ENTRY_MAJLIS_MAX_M) + ' م) حتى لا يعبر الضيوف منطقة الأسرة.' + where,
+                                   **(_asked('المجلس قريب من المدخل', 'يبعد نحو ' + _fmt(near) + ' م عن باب ' + ('المسكن' if single else 'الشقة'),
+                                             'أقبل المجلس في مكانه') if hard else {})})
             for bed in (r for r in own if r.get('role') == 'bedroom'):
                 close = min((_distance(c, b) for _, c in doors for b in _door_centres(bed)), default=None)
                 if close is not None and close < ENTRY_BEDROOM_MIN_M - EPS:
                     target.append({'code': 'PLOT_ZONING_BEDROOM_AT_ENTRY', 'room_ref': [template, bed.get('id')],
                                    'severity': severity, 'message': _label(template, bed) + 'باب غرفة النوم على بعد '
                                    + _fmt(close) + ' م من باب ' + ('المسكن' if single else 'الشقة') + '؛ أبعده '
-                                   + _fmt(ENTRY_BEDROOM_MIN_M) + ' م على الأقل أو اجعل منطقة الضيوف بينهما.' + where})
+                                   + _fmt(ENTRY_BEDROOM_MIN_M) + ' م على الأقل أو اجعل منطقة الضيوف بينهما.' + where,
+                                   **(_asked('غرف النوم بعيدة عن المدخل', 'باب غرفة نوم على بعد ' + _fmt(close) + ' م من باب '
+                                             + ('المسكن' if single else 'الشقة'), 'أقبل غرفة النوم في مكانها') if hard else {})})
 
 
 def _stair_mouths(room, rooms, stairs):
@@ -2518,6 +2530,7 @@ def _landing(building, rules, blocking, advisory):
     longer than LANDING_MAX_M still fails (the reviewed 3 x 15 m corridor)."""
     if not rules.get('landing_entries') or rules.get('dwelling') == VILLA:
         return
+    said = rules.get('landing_source') == 'words'    # else he ticked the box, and it holds
     for template, indices in _groups(building, 'upper'):
         rooms = _rooms(building, template)
         stairs = [r for r in rooms if stair_room(r)]
@@ -2542,7 +2555,10 @@ def _landing(building, rules, blocking, advisory):
             blocking.append({'code': 'PLOT_ENTRY_NOT_ON_LANDING', 'room_ref': [template, room.get('id')],
                              'severity': 'error', 'message': _label(template, room) + 'مدخل ' + _unit_name(unit, unit_names(building))
                              + ' يفتح على ' + ('ممر مشترك' if other and other.get('role') == 'corridor' else 'فراغ مشترك')
-                             + ' وليس على بسطة الدرج كما طلبت. افتح الشقة مباشرة على ردهة الدرج.' + _where(indices, building)})
+                             + ' وليس على بسطة الدرج كما طلبت. افتح الشقة مباشرة على ردهة الدرج.' + _where(indices, building),
+                             **(_asked('باب كل شقة على بسطة الدرج', 'باب ' + _unit_name(unit, unit_names(building)) + ' على '
+                                       + ('ممر مشترك' if other and other.get('role') == 'corridor' else 'فراغ مشترك'),
+                                       'أقبل باب الشقة في مكانه') if said else {})})
 
 
 def _unit_areas(building, rules, advisory):

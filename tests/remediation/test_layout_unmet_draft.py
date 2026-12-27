@@ -61,6 +61,13 @@ def rules_of(brief, requirements, plot, option):
                          "building_type": "residential"})
 
 
+def unnamed_storey():
+    """Job b1a6 (2 storeys typed, a roof room drawn above them) whose words name no storey above the two."""
+    building, brief, requirements, plot, option = F.job("b1a6")
+    assert "وغرفة الشغالة بالسطح" in brief
+    return building, brief.replace("وغرفة الشغالة بالسطح", "وغرفة الشغالة بقربها"), requirements, plot, option
+
+
 def review(building, brief, requirements):
     ws = PlanWorkspace(existing_geometry_verifier)
     rev = ws.propose(building, brief=brief, requirements=requirements, expected_head=None, note="FB-41")
@@ -75,23 +82,30 @@ class Layout(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def run_job(self, name):
-        building, brief, requirements, plot, option = F.job(name)
+        building, brief, requirements, plot, option = F.job(name) if isinstance(name, str) else name
         with self.assertRaises(PlanError) as ctx:
             G.prepare_layout(building, brief, requirements, {"used": 2, "limit": 12},
                              plot=rules_of(brief, requirements, plot, option))
         return ctx.exception
 
     def test_a_storey_count_no_repair_can_change_buys_no_repair(self):
-        for name in ("b1a6", "d800"):
+        failed = self.run_job(unnamed_storey())
+        self.assertEqual(failed.code, "PLAN_LAYOUT_INCOMPLETE")
+        self.assertEqual(self.provider.stages, [], "no paid repair for a count it cannot change")
+        self.assertEqual([(i["code"], i["metric"], i["deterministic"]) for i in failed.unmet],
+                         [("REQUIREMENT_MISMATCH", "level_count", True)])
+        self.assertIn("عدد الأدوار", failed.unmet[0]["message"])
+        self.assertIsInstance(failed.layout, dict)
+
+    def test_two_storeys_and_the_annex_his_words_name_meet_the_count_he_typed(self):
+        """Jobs d800 «فيلا من دورين مع ملحق علوي» and b1a6 «ابي فيلا دورين … وغرفة الشغالة بالسطح»: 2 storeys
+        confirmed on the page, drawn as the two and the one above them he wrote about."""
+        for name in ("d800", "b1a6"):
             with self.subTest(job=name):
-                self.provider.stages.clear()
-                failed = self.run_job(name)
-                self.assertEqual(failed.code, "PLAN_LAYOUT_INCOMPLETE")
-                self.assertEqual(self.provider.stages, [], "no paid repair for a count it cannot change")
-                self.assertEqual([(i["code"], i["metric"], i["deterministic"]) for i in failed.unmet],
-                                 [("REQUIREMENT_MISMATCH", "level_count", True)])
-                self.assertIn("عدد الأدوار", failed.unmet[0]["message"])
-                self.assertIsInstance(failed.layout, dict)
+                building, brief, requirements, plot, option = F.job(name)
+                self.assertEqual(([r["expected"] for r in requirements if r["metric"] == "level_count"], len(building["levels"])), ([2], 3))
+                self.assertNotIn("brief-2", {i.get("requirement_id") for i in review(building, brief, requirements)["issues"]})
+                G.prepare_layout(building, brief, requirements, {"used": 2, "limit": 12}, plot=rules_of(brief, requirements, plot, option))
 
     def test_the_layout_with_the_fewest_findings_is_kept_with_them(self):
         failed = self.run_job("ca3d")
@@ -109,7 +123,7 @@ class Draft(unittest.TestCase):
         self.addCleanup(p.stop)
 
     def draft(self, name):
-        building, brief, requirements, plot, option = F.job(name)
+        building, brief, requirements, plot, option = F.job(name) if isinstance(name, str) else name
         out = S.generate_plan_candidate(brief, requirements, option or "A", 12, plot=plot, building_type="residential",
                                         resume={"kind": "layout", "building": building})
         return out["building"], brief, requirements
@@ -141,7 +155,7 @@ class Draft(unittest.TestCase):
         self.assertIn("«المجلس» في الدور الأرضي: يتداخل مع «الصالة»", said[0]["message"])
 
     def test_a_requirement_is_named_in_his_own_words(self):
-        building, brief, requirements = self.draft("b1a6")
+        building, brief, requirements = self.draft(unnamed_storey())
         self.assertNotIn("repair", self.provider.stages)
         unmet = [i for i in review(building, brief, requirements)["issues"] if i["code"] == "LAYOUT_UNMET"]
         self.assertEqual(len(unmet), 1)

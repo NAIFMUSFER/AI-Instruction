@@ -16,6 +16,8 @@ from __future__ import annotations
 import math
 import re
 
+from acs_api_errors import ar_count
+
 _GATE = re.compile(r"gate|بوابة")
 _DECK = re.compile(r"deck|terrace|patio|(?:^|[^م])سطح|تراس")   # «سطح المسبح» is the deck, not the pool
 _POOL = re.compile(r"pool|مسبح|سباح")
@@ -1108,6 +1110,16 @@ def partial_boundary(brief):
     return bool(_PARTIAL.search(_boundary_text(_brief_text(brief))))
 
 
+# The lines the page writes for its own questions about the land («بوابات السيارات: بدون بوابة سيارات.»):
+# he pressed or typed the answer, so it holds; the same words in his sentences are asked about.
+_ANSWERED = re.compile(r"^(?:حدود الارض|ارتفاع السور|(?:عدد )?بوابات (?:ال)?(?:مشا[ةه]|سيارات))[ \t]*[:=]")
+
+
+def _answered(text, match):
+    """Does ``match`` stand in a line the page wrote for its own question?"""
+    return bool(match) and bool(_ANSWERED.match(text[text.rfind("\n", 0, match.end()-1)+1:]))
+
+
 def access_findings(site, brief, advisory_only=False, model=None):
     """Check explicit brief clauses against measurable geometry, never municipal rules."""
     layout = access_layout(site, review=True)
@@ -1120,29 +1132,48 @@ def access_findings(site, brief, advisory_only=False, model=None):
         r"|\b(?:no|without(?: a)?)\s+(?:fence|boundary wall)\b", boundary_text)
     heights = _boundary_heights(boundary_text)
     # A relative distance («متر جهة السور») does not request a new wall.
-    positive = not (partial or negative) and (heights or re.search(
+    wanted = re.search(
         rf"(?:^|[^ء-ي])و?(?:(?:(?:مع|اريد|ابي|ابغى|اضف|ضع|انشاء|بناء)\s+(?:ال)?|ب){_BOUNDARY}"
         rf"|{_BOUNDARY}(?=\s*(?:على حدود|حول|محيط|خارجي|كامل|بارتفاع|الارض|ارض|مع بوابات|وبواب|[،,.]|$)))",
-        boundary_text))
+        boundary_text)
+    positive = not (partial or negative) and (heights or wanted)
     findings = []
 
-    def add(code, message, block=True):
-        findings.append({"code": "SITE_"+code, "message": message,
-                         "severity": "error" if block and not advisory_only else "advisory"})
+    def add(code, message, block=True, **told):
+        """``told``: what was read in his sentences and what the site has, for the findings that rest
+        on such a reading: he is asked about them (acs_brief_check.ask). The others hold."""
+        found = {"code": "SITE_"+code, "message": message,
+                 "severity": "error" if block and not advisory_only else "advisory"}
+        if told and found["severity"] == "error":
+            from acs_brief_check import ask
+            found["ask"] = ask(**told)
+        findings.append(found)
 
     declared = isinstance(site, dict) and site.get("boundary_wall") is True
     if partial:
         if declared:
-            add("BOUNDARY_PARTIAL_FULL", "طلبت سورًا جزئيًا. السور المرسوم يحيط بالأرض من الجهات الأربع. راجع الحدود قبل الاعتماد.")
+            add("BOUNDARY_PARTIAL_FULL", "طلبت سورًا جزئيًا. السور المرسوم يحيط بالأرض من الجهات الأربع. راجع الحدود قبل الاعتماد.",
+                **({} if _answered(boundary_text, partial) else {
+                    "understood": "سور جزئي", "drawn": "سور حول الأرض كلها", "tick": "أقبل السور حول الأرض كلها"}))
         else:
             add("BOUNDARY_PARTIAL_PENDING", "لم يُرسم السور الجزئي. راجع الأضلاع المطلوبة وفتحاتها مع المصمّم.", False)
     elif negative and declared:
-        add("BOUNDARY_UNWANTED", "طلبت أرضًا بدون سور، والنسخة تتضمن سورًا. احذف السور أو صحّح الوصف.")
+        add("BOUNDARY_UNWANTED", "طلبت أرضًا بدون سور، والنسخة تتضمن سورًا. احذف السور أو صحّح الوصف.",
+            **({} if _answered(boundary_text, negative) else {
+                "understood": "أرض بلا سور", "drawn": "سور حول الأرض", "tick": "وجود السور يناسبني", "own": True, "held_out": True}))
     elif positive:
+        typed = [h for line in boundary_text.splitlines() if _ANSWERED.match(line) for h in _boundary_heights(line)]
         if not declared:
-            add("BOUNDARY_MISSING", "طلبت سورًا للأرض. حدّد ارتفاع السور ومواضع البوابات وعروضها في المخطط.")
+            add("BOUNDARY_MISSING", "طلبت سورًا للأرض. حدّد ارتفاع السور ومواضع البوابات وعروضها في المخطط.",
+                **({} if typed or _answered(boundary_text, wanted) else {
+                    "understood": "سور حول الأرض", "drawn": "لا سور", "tick": "أقبل التصميم بلا سور"}))
         elif layout.get("height_m") and any(abs(layout["height_m"]-h) > ACCESS_TOLERANCE_M for h in heights):
-            add("BOUNDARY_MISMATCH", "ارتفاع السور المرسوم يختلف عن الارتفاع المطلوب في الوصف.")
+            off = [h for h in dict.fromkeys(heights) if abs(layout["height_m"]-h) > ACCESS_TOLERANCE_M]
+            metres = lambda h: ("%.2f" % h).rstrip("0").rstrip(".") + " م"
+            told = {} if set(off) & set(typed) else {
+                "understood": "سور ارتفاعه " + " و".join(metres(h) for h in off), "drawn": metres(layout["height_m"]),
+                "tick": "أقبل ارتفاع السور %s بدل %s" % (metres(layout["height_m"]), metres(off[0]))}
+            add("BOUNDARY_MISMATCH", "ارتفاع السور المرسوم يختلف عن الارتفاع المطلوب في الوصف.", **told)
     if declared and not layout:
         add("PLOT_SIZE_MISSING", "حدّد أبعاد الأرض بالمتر للتحقق من السور والبوابات.")
     for problem in layout.get("problems", []):
@@ -1158,17 +1189,23 @@ def access_findings(site, brief, advisory_only=False, model=None):
             add("STALL_ROOM", "يتداخل موقف خارجي مع مساحة مبنية في الدور الأرضي. راجع مواضع المواقف.")
     if layout.get("walls"):
         add("BOUNDARY_ASSUMPTION", "سُمك السور المفترض ٢٠ سم داخل حدود الأرض. تظهر فتحات البوابات بعروضها دون ضلف.", False)
-    def check_gates(label, count, explicit=True):
+    def check_gates(label, count, explicit=True, typed=False):
         use = "pedestrian" if label in ("مشاة", "مشاه") else "car"
         n = sum(g["use"] == use for g in layout.get("gates", []))
         if n != count and (explicit or not n):
-            add("GATES_"+use.upper(), "عدد فتحات بوابات %s المحددة بالقياس %d، والمطلوب %d." % (label, n, count))
+            whose = " للمشاة" if use == "pedestrian" else " للسيارات"
+            gates = ar_count(count, "بوابة واحدة", "بوابتان", "بوابات", "بوابة") if count and explicit else "بوابات"
+            told = {} if typed else {
+                "understood": ("" if count else "بلا ") + gates + whose, "drawn": str(n) if n else "لا يوجد",
+                "tick": ("أقبل %d بدل %d" % (n, count) if n and count else "أقبل التصميم بلا بوابات" + whose if count
+                         else "وجود بوابات%s يناسبني" % whose), "own": not count, "held_out": not count}
+            add("GATES_"+use.upper(), "عدد فتحات بوابات %s المحددة بالقياس %d، والمطلوب %d." % (label, n, count), **told)
 
     # Read a numeric answer before removing its heading. A heading is not
     # itself a request for a gate (e.g. «بوابات السيارات: بدون بوابة سيارات.»).
     for label, number in _GATE_ANSWER.findall(text):
-        check_gates(label, int(number))
-    clauses = re.sub(r"(?m)^(?:عدد )?بوابات (?:ال)?(?:مشاة|سيارات)[ \t]*[:=][ \t]*", "", text)
+        check_gates(label, int(number), typed=True)
+    clauses = re.sub(r"(?m)^(?:عدد )?بوابات (?:ال)?(?:مشاة|سيارات)[ \t]*[:=][ \t]*", "\0", text)
     for match in re.finditer(r"(?:^|\W)و?ب?(?:(\d{1,4})\s*)?(بوابتين|بوابتان|بوابات|بواب[ةه])\s+(?:لل|ال|ل)?(مشا[ةه]|سيارات|سيار[ةه]|مركبات)\b", clauses):
         count = int(match[1]) if match[1] else (2 if match[2] in ("بوابتين", "بوابتان") else 1)
         before = clauses[max(0, match.start()-35):match.start()].rstrip()
@@ -1178,7 +1215,8 @@ def access_findings(site, brief, advisory_only=False, model=None):
               re.search(r"(?:قريب[ةه]? من|بالقرب من|بجوار|بجانب|مقابل)$", before)):
             add("GATE_PROXIMITY", "ذُكر موضع بالنسبة إلى بوابة. لم يُتحقق من المسافة إلى المدخل.", False)
             continue
-        check_gates(match[3], count, match[2] != "بوابات" or bool(match[1]) or not count)
+        check_gates(match[3], count, match[2] != "بوابات" or bool(match[1]) or not count,
+                    typed=clauses[clauses.rfind("\n", 0, match.end()-1)+1:].startswith("\0"))
     parking_count = re.search(r"(?:^|\W)[وب]?(?:(\d{1,3})\s*مواقف|موقفين|موقفان)\b(?!\s+ل?(?:ال)?شاحن)", text)
     if parking_count:
         count = int(parking_count[1] or "2")
@@ -1202,7 +1240,9 @@ def access_findings(site, brief, advisory_only=False, model=None):
             p for p in found["places"] if p[0]]
         state, words = stalls_against(count, dict(found, drawn=n, usable=n, short=[], places=places))
         if state != "ok":
-            add("STALL_COUNT", words + (STALL_FIX if state == "short" else ""), state == "short")
+            from acs_brief_check import stalls_told
+            add("STALL_COUNT", words + (STALL_FIX if state == "short" else ""), state == "short",
+                **stalls_told(count, dict(found, drawn=n, usable=n)))
         elif n > count:            # more than he asked for is his to keep or to remove, never a fault
             add("STALL_COUNT", "المواقف: طلبتَ %d، وفي التصميم %d. احذف الزائد إن لم تكن تريده." % (count, n), False)
     return findings

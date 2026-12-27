@@ -612,6 +612,11 @@ def extra_level(low, above=False):
     return any(_counted_extra(m, above) for m in ruled_mentions(low))
 
 
+def names_storey_above(brief):
+    """Do his words name an annex or a roof room beside the count, as a count read in them allows?"""
+    return isinstance(brief, str) and extra_level(_Reader(brief).low, above=True)
+
+
 def _counted_extra(mention, above=False):
     """``above``: only an annex or a roof room (ABOVE_KEYS), never a basement or a mezzanine."""
     return (_ABSENT_KIND[mention[0]] == "storey" and mention[3] not in ("ruled", "unclear")
@@ -5167,6 +5172,243 @@ def absent_found(model, key):
     return None
 
 
+# ── what a finding asked about says ───────────────────────────────────────────
+# A finding that rests on words a machine read (from_words) does not stop the approval: he is asked
+# about it once, in three short pieces: his own words, what was understood, what the plan has. They
+# are built where the thing is measured, never cut out of the finding's message.
+ASK_WORDS = 60
+# a counted kind: (one, two, few, many), as ar_count takes them
+_ASK_COUNTS = {
+    "bedroom": ("غرفة نوم واحدة", "غرفتا نوم", "غرف نوم", "غرفة نوم"),
+    "bathroom": ("حمام واحد", "حمامان", "حمامات", "حمامًا"),
+    "visitor_wc": ("دورة مياه واحدة للزوار", "دورتا مياه للزوار", "دورات مياه للزوار", "دورة مياه للزوار"),
+    "staff_wc": ("دورة مياه واحدة للموظفين", "دورتا مياه للموظفين", "دورات مياه للموظفين", "دورة مياه للموظفين"),
+    "majlis": ("مجلس واحد", "مجلسان", "مجالس", "مجلسًا"),
+    "living": ("صالة واحدة", "صالتان", "صالات", "صالة"),
+    "kitchen": ("مطبخ واحد", "مطبخان", "مطابخ", "مطبخًا"),
+    "dining": ("غرفة طعام واحدة", "غرفتا طعام", "غرف طعام", "غرفة طعام"),
+    "laundry": ("غرفة غسيل واحدة", "غرفتا غسيل", "غرف غسيل", "غرفة غسيل"),
+    "maid_room": ("غرفة خادمة واحدة", "غرفتا خادمات", "غرف خادمات", "غرفة خادمة"),
+    "driver_room": ("غرفة سائق واحدة", "غرفتا سائقين", "غرف سائقين", "غرفة سائق"),
+    "elevator": ("مصعد واحد", "مصعدان", "مصاعد", "مصعدًا"),
+    "store": ("مستودع واحد", "مستودعان", "مستودعات", "مستودعًا"),
+    "classroom": ("فصل واحد", "فصلان", "فصول", "فصلًا"),
+    "hotel_room": ("غرفة فندقية واحدة", "غرفتان فندقيتان", "غرف فندقية", "غرفة فندقية"),
+    "bed": ("سرير واحد", "سريران", "أسرّة", "سريرًا"),
+    "office": ("مكتب واحد", "مكتبان", "مكاتب", "مكتبًا"),
+    "meeting_room": ("غرفة اجتماعات واحدة", "غرفتا اجتماعات", "غرف اجتماعات", "غرفة اجتماعات"),
+    "shop": ("محل واحد", "محلان", "محلات", "محلًا"),
+    "operating_room": ("غرفة عمليات واحدة", "غرفتا عمليات", "غرف عمليات", "غرفة عمليات"),
+    "exam_room": ("غرفة كشف واحدة", "غرفتا كشف", "غرف كشف", "غرفة كشف"),
+    "chalet": ("شاليه واحد", "شاليهان", "شاليهات", "شاليهًا"),
+    "unit": ("شقة واحدة", "شقتان", "شقق", "شقة"),
+    "dock": ("رصيف تحميل واحد", "رصيفا تحميل", "أرصفة تحميل", "رصيف تحميل"),
+    "stall": ("موقف سيارة واحد", "موقفان للسيارات", "مواقف سيارات", "موقف سيارة"),
+    "forklift": ("رافعة واحدة", "رافعتان", "رافعات", "رافعة"),
+}
+_ADJECTIVES = ("خارجي", "رياضية", "منزلية")
+_SAID_AS = {"نادي رياضي": "صالة رياضية"}      # «بلا نادي رياضي» is no sentence, and in a home it is a room
+NONE_THERE = "لا يوجد"
+
+
+def ask(understood, drawn, said=None, tick=None, own=False, size=False, edit=False, held_out=False):
+    """The ``ask`` of a finding he is asked about before approval, the one place it is built.
+    ``said``: his own words, or None. ``understood`` and ``drawn``: what the machine understood and
+    what the plan has. ``tick``: the words of his tick when the line has one of its own (``own``: a
+    thing he ruled out, a number of 0, the storeys, his written edit). ``size``: a clear size drawn
+    smaller than he wrote. ``held_out``: a thing he ruled out, which no reading may excuse."""
+    return {"said": said or None, "understood": str(understood or "")[:200] or None, "drawn": str(drawn or "")[:200] or NONE_THERE,
+            "own": bool(own), "size": bool(size), "edit": bool(edit), "held_out": bool(held_out),
+            "tick": str(tick or "أقبل ما في التصميم")[:200]}
+
+
+def ask_row(row, told, brief):
+    """The ``ask`` of a finding on the requirement ``row``, ``told`` being what _told says of it."""
+    edit = row.get("source_id") == CHAT_SOURCE
+    none = type(row.get("expected")) in (int, float) and row["expected"] == 0
+    return ask(told["understood"], told["drawn"], his_words(brief, row), told.get("tick"), size=told.get("size"), edit=edit,
+               own=edit or none or told.get("own"), held_out=none or told.get("held_out"))
+
+
+def his_words(brief, row, limit=ASK_WORDS):
+    """The words of ``brief`` that ``row`` was read from, with the clause around them, at most
+    ``limit`` characters and cut only between words. None when they are not his own words there:
+    a written edit's evidence is a sentence ACS wrote."""
+    evidence = row.get("evidence") if isinstance(row, dict) else None
+    if not isinstance(brief, str) or not isinstance(evidence, str) or not evidence.strip() \
+            or not from_words(row) or row.get("source_id") == CHAT_SOURCE:
+        return None
+    span = row.get("source_span") if isinstance(row.get("source_span"), dict) else {}
+    a, b = span.get("start"), span.get("end")
+    if not (type(a) is int and type(b) is int and 0 <= a < b and brief[a:b] == evidence):
+        a = brief.find(evidence)
+        if a < 0:
+            return None
+        b = a + len(evidence)
+    first = lambda text: " ".join(text.split())
+    ends = [m.end() for m in _ASK_ENDS.finditer(brief, 0, a)]
+    left, stop = ends[-1] if ends else 0, _ASK_ENDS.search(brief, b)
+    right = stop.start() if stop else len(brief)
+    if brief.count("(", left, right) > brief.count(")", left, right):     # «مسبح للأطفال (لا، ألغوه)» to its end
+        closed, line = brief.find(")", right), brief.find("\n", right)
+        right = closed + 1 if closed >= 0 and (line < 0 or closed < line) else right
+    before, words, after = first(brief[left:a]).split(), first(brief[a:b]), first(brief[b:right]).split()
+    # a span that begins or ends inside a word takes the whole word
+    if before and a and not brief[a - 1].isspace() and not brief[a].isspace():
+        words = before.pop() + words
+    if after and not brief[b - 1].isspace() and b < len(brief) and not brief[b].isspace():
+        words += after.pop(0)
+    if len(words) > limit - 2:
+        return _cut_words(words, limit - 1)
+    turn = 0
+    while before or after:
+        near = turn % 2 == 0 and before or not after       # a word before, a word after
+        grown = " ".join([before[-1], words] if near else [words, after[0]])
+        rest = len(before) + len(after) - 1
+        if len(grown) + (2 if rest else 0) > limit:
+            break
+        words = grown
+        before.pop() if near else after.pop(0)
+        turn += 1
+    return ("…" if before else "") + words + ("…" if after else "")
+
+
+_ASK_ENDS = re.compile(r"[\n؛;!؟?]|(?<![0-9٠-٩])[.،,]|[.،,](?![0-9٠-٩])")
+
+
+def counted(n, family):
+    """«5 غرف نوم»، «حمامان»، «بلا مواقف سيارات»: ``n`` things of a kind he counts."""
+    one, two, few, many = _ASK_COUNTS[family]
+    return ar_count(n, one, two, few, many) if n else "بلا " + few
+
+
+def indefinite(label):
+    """«غرفة السائق» → «غرفة سائق», «المجلس» → «مجلس»: after «بلا» and «لا»."""
+    return " ".join(w[2:] if w.startswith("ال") and len(w) > 3 else w for w in _SAID_AS.get(label, str(label)).split())
+
+
+def definite(label):
+    """«مسبح» → «المسبح», «مظلة سيارات» → «مظلة السيارات», «مطبخ خارجي» → «المطبخ الخارجي»."""
+    words = _SAID_AS.get(label, str(label)).split()
+    if any(w.startswith("ال") and len(w) > 3 for w in words) or not words:
+        return " ".join(words)
+    if len(words) == 1 or words[1] in _ADJECTIVES:
+        return " ".join("ال" + w for w in words)
+    return " ".join([words[0], "ال" + words[1]] + words[2:])
+
+
+def storeys_tick(have, want):
+    """«أقبل 3 أدوار بدل دورين»، «أقبل دورًا واحدًا بدل 3 أدوار»."""
+    return "أقبل %s بدل %s" % ("دورًا واحدًا" if have == 1 else "دورين" if have == 2 else storeys_said(have),
+                               "دورين" if want == 2 else storeys_said(want))
+
+
+def _one_of(row):
+    """What one room of a size row is called, in the row's own words: «مجلس»، «غرفة نوم رئيسية»."""
+    return indefinite(re.sub(r"^مقاس\s+", "", str(row.get("label") or "").strip())) or "غرفة بهذا الاسم"
+
+
+def _like(size, wanted):
+    """The two sides of ``size`` in the order he wrote his own: «3.6 × 3.5» beside «4 × 3.5»."""
+    a, b = size
+    off = lambda p: sum(abs(x - y) for x, y in zip(p, wanted))
+    return (a, b) if off((a, b)) <= off((b, a)) else (b, a)
+
+
+def understood(row):
+    """What ACS understood of one brief row, short and without «طلبتَ»: «5 غرف نوم»، «المجلس
+    8 × 6 م صافيًا»، «بلا قبو». Never empty."""
+    metric, n = row.get("metric"), row.get("expected")
+    level = row.get("level") if type(row.get("level")) is int else None
+    where = " في " + floor_name(level) if level is not None else ""
+    label, said = str(row.get("label") or "").strip(), str(row.get("shown") or "").strip()
+    family = row.get("family")
+    if metric == "stated_plot_m" and row.get("sides"):
+        return "أرض " + _pair(*row["sides"])
+    if metric == LAND_AREA:
+        return "أرض مساحتها " + said
+    if metric == "stated_room_size_m" and row.get("sides"):
+        count = row.get("count") if type(row.get("count")) is int else 1
+        size = "%s%s %s" % (_pair(*row["sides"]), " على الأقل" if row.get("bound") == "min" else "",
+                            "على محاور الجدران" if row.get("basis") == "centreline" else "صافيًا")
+        if count > 1 and family in _ASK_COUNTS and row.get("master") is not True:
+            return "%s%s، مقاس كل منها %s" % (counted(count, family), where, size)
+        return "%s %s%s%s" % (re.sub(r"^مقاس\s+", "", label) or "غرفة", size, where, "، لكل غرفة من %d" % count if count > 1 else "")
+    if metric == "stated_room_count" and type(n) is int:
+        some = counted(n, family) if family in _ASK_COUNTS else "%s: %d" % (re.sub(r"^عدد\s+", "", label) or "العدد", n)
+        return some + {"min": " على الأقل", "about": " تقريبًا"}.get(row.get("bound"), "") * bool(n) \
+            + "، إحداها مهيأة لذوي الإعاقة" * (row.get("accessible_one") is True) + where
+    if metric == "stated_dock_count" and type(n) is int:
+        uses = dock_uses(row)
+        return counted(n, "dock") + (" (%s)" % _dock_split(uses) if uses and n else "")
+    if metric == "stated_parking_count" and type(n) is int:
+        return counted(n, "stall")
+    if metric == "stated_units_per_level" and type(n) is int:
+        return counted(n, "unit") + " في كل دور"
+    if metric == "stated_pool_size_m":
+        return "مسبح " + said
+    if metric == "stated_clear_height_m":
+        return "ارتفاع صافٍ " + said
+    if metric == "stated_space_present":
+        return indefinite(label) or said
+    if metric == ABSENT_METRIC:
+        return "بلا " + indefinite(_ABSENT_LABEL.get(row.get("key")) or label)
+    if metric == LEVEL_MAX_METRIC and type(n) is int:
+        return level_max_kept(n)
+    if metric == "stated_entrance_side":
+        return "%s من %s" % (label or ENTRANCE_LABEL["main"], SIDE_NAME.get(n, said))
+    return " ".join(x for x in (label, said) if x) or "ما ذكرته في وصفك"
+
+
+def _told(row, drawn, tick=None, meant=None, **flags):
+    """What _measure adds to a mismatch of ``row``: the pieces of its ``ask``."""
+    return dict({"understood": meant or understood(row), "drawn": drawn, "tick": tick}, **flags)
+
+
+def _instead(have, want):
+    return "أقبل %s بدل %s" % (have, want) if have else "أقبل التصميم بلا " + want
+
+
+def _smaller(size, wanted):
+    return any(h < w - LENGTH_TOL - 1e-9 for h, w in zip(sorted(size), sorted(wanted)))
+
+
+def flats_drawn(per, wanted):
+    """(what the plan has, his tick) of the flats of each storey, ``wanted`` in each: one number when
+    the storeys have the same, never «3، 3، 3»."""
+    if len(set(per)) == 1:
+        return "%d في كل دور" % per[0], _instead(per[0], wanted)
+    return "من %d إلى %d في الدور" % (min(per), max(per)), "أقبل عدد الشقق كما في التصميم"
+
+
+def stalls_told(wanted, found):
+    """The pieces of the ``ask`` of a stall count that ``found`` (car_stalls) falls short of, the same
+    for his row and for the site's own check."""
+    if found["drawn"]:
+        drawn = str(found["drawn"]) + ("، يصلح منها %d" % found["usable"] if found["usable"] < found["drawn"] else "")
+    else:
+        drawn = "مساحة وقوف لا تتسع لها" if found["undivided_m2"] else NONE_THERE
+    return {"understood": counted(wanted, "stall"), "drawn": drawn,
+            "tick": "أقبل المواقف كما في التصميم" if found["undivided_m2"] else _instead(found["usable"], wanted if found["usable"] else "مواقف سيارات")}
+
+
+def _told_size(row, model, candidates, fits, count, basis):
+    """A room size he wrote that its room does not keep: the nearest room alone, in the clear size he
+    wrote in; the several rooms he gave one size to, from the smallest of those that stand for them."""
+    if not candidates:
+        return _told(row, "لا توجد غرفة" if named_room(row) else "لا " + _one_of(row), "أقبل التصميم بلا " + _one_of(row))
+    want = row["sides"]
+    far = lambda r: sum(abs(a - b) for a, b in zip(sorted(_size(r, model, basis)), sorted(want)))
+    off = sorted((r for r in candidates if r not in fits), key=far)[:max(1, count - len(fits))]
+    if not off:
+        have = counted(len(fits), row["family"]) if row.get("family") in _ASK_COUNTS else _rooms_count(len(fits))
+        return _told(row, have + " فقط بهذا المقاس", "أقبل العدد كما في التصميم")
+    sizes = sorted({_like([round(v, 2) for v in _size(r, model, basis)], want) for r in off}, key=lambda p: p[0] * p[1])
+    drawn = _pair(*sizes[0]) if len(sizes) == 1 else "من %s إلى %s" % (_pair(*sizes[0]), _pair(*sizes[-1]))
+    return _told(row, drawn, _instead(drawn, _pair(*want)) if len(sizes) == 1 else "أقبل المقاسات كما في التصميم",
+                 size=any(_smaller(p, want) for p in sizes))
+
+
 # ── the check ────────────────────────────────────────────────────────────────
 def _mismatch(row, message):
     return {"code": "REQUIREMENT_MISMATCH", "requirement_id": row.get("id"), "severity": "error",
@@ -5288,12 +5530,15 @@ def _measure_wc(model, row, level):
         if bound != "about":
             if designated and not any(matching):
                 text += " لم تُحدَّد بينها دورة مياه مهيأة."
-            return "mismatch", text + " راجع العدد وتسمية كل دورة مياه حسب مستخدميها.", None if designated else actual
+            told = _told(row, (str(actual) if actual else NONE_THERE) + "، وليس بينها واحدة مهيأة" * bool(designated and actual and not any(matching)),
+                         _instead(actual, counted(expected, family) if not actual else expected))
+            return "mismatch", text + " راجع العدد وتسمية كل دورة مياه حسب مستخدميها.", None if designated else actual, told
     else:
         text += " في التصميم %d." % actual
     if designated:
         if not any(matching):
-            return "mismatch", text + " لم تُحدَّد بينها دورة مياه مهيأة. حدّدها في التصميم وراجع سهولة الوصول.", None
+            told = _told(row, "%d، وليس بينها واحدة مهيأة" % actual if actual else NONE_THERE, "أقبل التصميم بلا دورة مياه مهيأة")
+            return "mismatch", text + " لم تُحدَّد بينها دورة مياه مهيأة. حدّدها في التصميم وراجع سهولة الوصول.", None, told
         return "note", text + " وُصفت إحداها بأنها مهيأة. التسمية لا تثبت المطابقة. راجع مسار الوصول وعرض الباب ومساحة الدوران مع مختص.", actual
     if bound == "about" and actual != expected:
         return "note", text + " راجع العدد مع المصمم.", actual
@@ -5302,6 +5547,12 @@ def _measure_wc(model, row, level):
 
 def _measure(model, row, used, brief):
     """(state, message, design value): state is "ok", "mismatch" or "note"."""
+    return _measured(model, row, used, brief)[:3]
+
+
+def _measured(model, row, used, brief):
+    """``_measure``'s three, and for a mismatch or a height that can not be measured a fourth: the pieces
+    of its ``ask`` (_told)."""
     metric, expected = row.get("metric"), row.get("expected")
     level = row.get("level") if type(row.get("level")) is int else None
     if metric == NONE_STATED:
@@ -5321,7 +5572,10 @@ def _measure(model, row, used, brief):
             return "note", "أبعاد الأرض غير محددة في التصميم لتُقارن بما طلبته (%s)." % row.get("shown"), None
         if _pair_match((site["w"], site["d"]), row["sides"]):
             return "ok", "", None
-        return "mismatch", "أبعاد الأرض: طلبتَ %s، وفي التصميم %s." % (_pair(*row["sides"]), _pair(site["w"], site["d"])), None
+        have, want = _pair(site["w"], site["d"]), _pair(*row["sides"])
+        near = _pair(*_like((site["w"], site["d"]), row["sides"]))
+        return "mismatch", "أبعاد الأرض: طلبتَ %s، وفي التصميم %s." % (want, have), None, _told(
+            row, near, "أقبل أرضًا %s بدل %s" % (near, want))
     if metric == LAND_AREA:
         site = model.get("site") if isinstance(model.get("site"), dict) else {}
         if not (_num(site.get("w")) and _num(site.get("d"))):
@@ -5334,7 +5588,7 @@ def _measure(model, row, used, brief):
         said = "مساحة الأرض: طلبتَ %s، وفي التصميم %s م² (%s)." % (asked, _f(area), _pair(site["w"], site["d"]))
         if row.get("bound") == "about" and (state == "under" or row.get("max") is None):
             return "note", said + " القيمة في وصفك تقريبية؛ راجعها قبل الاعتماد.", area
-        return "mismatch", said, area
+        return "mismatch", said, area, _told(row, _f(round(area, 1)) + " م²", "أقبل أرضًا مساحتها %s م²" % _f(round(area, 1)))
     if metric == "stated_room_size_m":
         family, master = row.get("family"), row.get("master") is True
         named = named_room(row)
@@ -5357,10 +5611,11 @@ def _measure(model, row, used, brief):
         if not candidates:
             text = "%s: طلبتَ %s، ولا توجد في التصميم%s غرفة من هذا النوع." % (row.get("label"), want, where)
             # In a building nobody lives in («صالة التخزين») the word is not this room.
-            return ("mismatch" if _lived_in(model) else "note"), text, None
+            return ("mismatch" if _lived_in(model) else "note"), text, None, _told_size(row, model, [], fits, count, basis)
         return "mismatch", "%s: طلبتَ %s%s، وفي التصميم %s." % (
             row.get("label"), want, where,
-            _listing([r for r in candidates if r not in fits] or candidates, model, basis)), None
+            _listing([r for r in candidates if r not in fits] or candidates, model, basis)), None, _told_size(
+                row, model, candidates, fits, count, basis)
     if metric == "stated_room_count":
         if row.get("family") in _WC_FAMILIES:
             return _measure_wc(model, row, level)
@@ -5380,18 +5635,21 @@ def _measure(model, row, used, brief):
         want = row.get("shown") if bound and row.get("shown") else expected
         if len(rooms) == expected or (bound == "min" and len(rooms) > expected):
             return "ok", "", len(rooms)
+        some = _ASK_COUNTS[row["family"]][2] if row.get("family") in _ASK_COUNTS else re.sub(r"^عدد\s+(?:ال)?", "", str(row.get("label") or "هذه الغرف"))
+        told = _told(row, str(len(rooms)) if rooms else NONE_THERE,
+                     "وجود %s يناسبني" % some if not expected else _instead(len(rooms), expected if rooms else some))
         if row.get("family") in _EVERY_PATH_FAMILIES and type(expected) is int and bound != "about" \
                 and len(rooms) < expected:
             # G-04 (2026-12-10): a count a school, hotel, hospital or mall states is said as
             # drawn out of asked, and what is missing is named: «المرسوم 12 من 14؛ ينقص 2».
             return "mismatch", COUNT_SHORT % (row.get("label"), want, where, len(rooms), expected, expected - len(rooms)) \
-                + (BEDS_COUNTED if row["family"] in _BED_FAMILIES else ""), len(rooms)
+                + (BEDS_COUNTED if row["family"] in _BED_FAMILIES else ""), len(rooms), told
         if not rooms and (not strong or not _lived_in(model)):
             return "note", "%s: طلبتَ %s%s، ولم يجد ACS في التصميم فراغات بهذا الاسم ليعدّها؛ راجعها بنفسك." % (
                 row.get("label"), want, where), None
         if bound == "about":
             return "note", "%s: طلبتَ %s%s، وفي التصميم %d؛ راجعها بنفسك." % (row.get("label"), want, where, len(rooms)), len(rooms)
-        return "mismatch", "%s: طلبتَ %s%s، وفي التصميم %d." % (row.get("label"), want, where, len(rooms)), len(rooms)
+        return "mismatch", "%s: طلبتَ %s%s، وفي التصميم %d." % (row.get("label"), want, where, len(rooms)), len(rooms), told
     if metric == "stated_room_area_m2":
         words = row.get("words") if isinstance(row.get("words"), list) else []
         rooms = [r for _, r in _rooms(model, level) if words and _token_match(words, _tokens(_name(r)))]
@@ -5409,7 +5667,9 @@ def _measure(model, row, used, brief):
         return "mismatch", "%s: طلبتَ %s، وفي التصميم «%s» %s م²%s (%s بـ%s٪، والسماح %s٪)." % (
             row.get("label"), row.get("shown"), _name(best).strip()[:60], _f(value),
             " صافية" if basis == "clear" else " على المحاور",
-            "أكبر" if diff > 0 else "أقل", _f(abs(diff)), _f(AREA_TOL * 100)), round(value, 2)
+            "أكبر" if diff > 0 else "أقل", _f(abs(diff)), _f(AREA_TOL * 100)), round(value, 2), _told(
+                row, _f(round(value, 1)) + " م²", _instead(_f(round(value, 1)) + " م²", _f(expected) + " م²"),
+                "مساحة «%s» %s" % (_name(best).strip()[:40], row.get("shown")), size=diff < 0)
     if metric == "stated_setback_m":
         open_ = setbacks(model)
         if open_ is None:
@@ -5423,18 +5683,26 @@ def _measure(model, row, used, brief):
             return "ok", "", round(least, 2)
         names = {"N": "الشمال", "S": "الجنوب", "E": "الشرق", "W": "الغرب"}
         return "mismatch", "%s: طلبتَ %s، وفي التصميم %s." % (
-            row.get("label"), row.get("shown"), "، ".join("%s م من %s" % (_f(v), names[s]) for s, v in short)), round(least, 2)
+            row.get("label"), row.get("shown"), "، ".join("%s م من %s" % (_f(v), names[s]) for s, v in short)), round(least, 2), _told(
+                row, "، ".join("%s م من %s" % (v, " و".join(names[s] for s, w in short if _f(w) == v))
+                               for v in dict.fromkeys(_f(v) for _, v in short)),
+                "أقبل ارتدادًا %s م بدل %s م" % (_f(min(v for _, v in short)), _f(expected)))
     if metric == "stated_parking_count":
-        state, words = stalls_against(expected, car_stalls(model))
-        return {"ok": "ok", "short": "mismatch", "undrawn": "note"}[state], words, None
+        found = car_stalls(model)
+        state, words = stalls_against(expected, found)
+        return {"ok": "ok", "short": "mismatch", "undrawn": "note"}[state], words, None, stalls_told(expected, found)
     if metric == "stated_pool_size_m":
         pools = _pools(model)
         if not pools:
-            return "mismatch", "المسبح: طلبتَ %s، ولا يوجد مسبح في التصميم." % row.get("shown"), None
+            return "mismatch", "المسبح: طلبتَ %s، ولا يوجد مسبح في التصميم." % row.get("shown"), None, _told(
+                row, "لا مسبح", "أقبل التصميم بلا مسبح")
         if any(_pair_match(p[2:], row["sides"]) for p in pools):
             return "ok", "", None
+        near = min((p[2:] for p in pools), key=lambda p: sum(abs(a - b) for a, b in zip(sorted(p), sorted(row["sides"]))))
         return "mismatch", "المسبح: طلبتَ %s، وفي التصميم %s." % (
-            row.get("shown"), "، ".join(_pair(*p[2:]) for p in pools[:3])), None
+            row.get("shown"), "، ".join(_pair(*p[2:]) for p in pools[:3])), None, _told(
+                row, _pair(*_like(near, row["sides"])), "أقبل مسبحًا %s بدل %s" % (_pair(*_like(near, row["sides"])), _pair(*row["sides"])),
+                size=_smaller(near, row["sides"]))
     if metric == "stated_dock_count":
         found, uses = _docks_of(model), dock_uses(row)
         if uses and sum(uses.values()) != expected:
@@ -5449,14 +5717,18 @@ def _measure(model, row, used, brief):
                     for item in site.get("features") or []):
                 return "mismatch", ("أرصفة التحميل: طلبتَ %s. يظهر رصيف في مخطط الموقع، لكن لا يوجد "
                                     "باب تحميل مسجّل له في المبنى. اربط الرصيف بباب التحميل." %
-                                    (dock_shown(expected, uses) if uses else expected)), found
+                                    (dock_shown(expected, uses) if uses else expected)), found, _told(
+                                        row, "رصيف على الأرض بلا باب تحميل في المبنى", "أقبل التصميم بلا باب تحميل")
             return "mismatch", "أرصفة التحميل: طلبتَ %s، وفي التصميم %d." % (
-                dock_shown(expected, uses) if uses else expected, found), found
+                dock_shown(expected, uses) if uses else expected, found), found, _told(
+                    row, str(found) if found else NONE_THERE,
+                    "وجود أرصفة التحميل يناسبني" if not expected else _instead(found, expected if found else "أرصفة تحميل"))
         built = docks_by_use(model) if uses else None
         wrong = [(use, n, built[use]) for use, n in uses.items() if built is not None and built[use] != n]
         if wrong:
             return "mismatch", " ".join("%s: طلبتَ %d، وفي التصميم %d." % (_DOCK_USE_NAME[use], n, have)
-                                        for use, n, have in wrong), found
+                                        for use, n, have in wrong), found, _told(
+                                            row, _dock_split({use: built[use] for use in uses}), "أقبل توزيع الأرصفة كما في التصميم")
         return "ok", "", found
     if metric == "stated_clear_height_m":
         # An unrelated tall office cannot raise the hall's upper bound.
@@ -5464,16 +5736,19 @@ def _measure(model, row, used, brief):
         walls = [r.get("wall_h") for _, r in _rooms(model) if _num(r.get("wall_h"))] + \
                 ([model["wall_h"]] if _num(model.get("wall_h")) else [])
         if not walls:
-            return "note", "الارتفاع الصافي المطلوب %s غير محدد في التصميم؛ تحقّق منه." % row.get("shown"), None
+            return "note", "الارتفاع الصافي المطلوب %s غير محدد في التصميم؛ تحقّق منه." % row.get("shown"), None, _told(
+                row, "الارتفاع غير محدد", "أقبل التصميم قبل التأكد من الارتفاع الصافي")
         top = min(shell) if shell else max(walls)
         if top + LENGTH_TOL < expected:
             label = "ارتفاع جدار المستودع" if shell else "ارتفاع أعلى جدار في التصميم"
-            return "mismatch", "طلبت ارتفاعًا صافيًا %s. %s %s م فقط." % (row.get("shown"), label, _f(top)), None
+            return "mismatch", "طلبت ارتفاعًا صافيًا %s. %s %s م فقط." % (row.get("shown"), label, _f(top)), None, _told(
+                row, "ارتفاع الجدار %s م" % _f(top), "أقبل ارتفاع %s م بدل %s م" % (_f(top), _f(expected)))
         if not _mandatory_clearance(model, brief):
             return "note", ("الارتفاع الصافي المطلوب %s: ارتفاع الجدار في التصميم %s م، وعمق الإنشاء تحت السقف غير محدد، "
                             "فلم يُتحقق من الصافي؛ أكّده مع المصمم الإنشائي." % (row.get("shown"), _f(top))), None
         return "note", ("تعذّر التحقق من الارتفاع الصافي المطلوب %s. ارتفاع الجدار %s م. يلزم قياس الخلوص من "
-                        "الأرضية إلى أدنى عائق إنشائي أو خدمي قبل الاعتماد." % (row.get("shown"), _f(top))), None
+                        "الأرضية إلى أدنى عائق إنشائي أو خدمي قبل الاعتماد." % (row.get("shown"), _f(top))), None, _told(
+                            row, "ارتفاع الجدار %s م، والصافي تحت السقف غير معروف" % _f(top), "أقبل التصميم قبل التأكد من الارتفاع الصافي")
     if metric == "stated_units_per_level":
         per = []
         for i, template in _levels_of(model):
@@ -5485,7 +5760,7 @@ def _measure(model, row, used, brief):
         if all(n == expected for n in per):
             return "ok", "", per[0]
         return "mismatch", "الشقق في كل دور: طلبتَ %s، وفي التصميم %s." % (
-            expected, "، ".join(str(n) for n in per)), (per[0] if len(set(per)) == 1 else None)
+            expected, "، ".join(str(n) for n in per)), (per[0] if len(set(per)) == 1 else None), _told(row, *flats_drawn(per, expected))
     if metric == "stated_space_present":
         key = row.get("key")
         if key == "majlis" or key in _MAJLIS_NAMED:          # «مجلس رجال»، «مجلس نساء»: a majlis named for them
@@ -5497,18 +5772,22 @@ def _measure(model, row, used, brief):
                 said = "مجلس واحد" if n == 1 else "مجلسان" if n == 2 else ("%d مجالس" if n <= 10 else "%d مجلسًا") % n
                 return "note", "%s: في التصميم %s، ولم يُسمَّ أيٌّ منها «%s»؛ راجعه بنفسك." % (
                     row.get("label"), said, row.get("label")), None
-            return "mismatch", "ذكرتَ في وصفك «%s»، ولا يوجد في التصميم مجلس." % row.get("label"), 0
+            return "mismatch", "ذكرتَ في وصفك «%s»، ولا يوجد في التصميم مجلس." % row.get("label"), 0, _told(
+                row, "لا مجلس", "أقبل التصميم بلا مجلس")
         if key not in _PRESENT:
             return "note", "تعذّر على ACS قراءة %s." % _quote(row), None
         here = _present(model, key)
         if expected == 0 or here:
             return "ok", "", 1 if here else 0
         if key == LIFT_SHAFT_KEY:
-            return "mismatch", "ذكرتَ في وصفك «%s»، ولا يوجد في التصميم بئر مصعد محجوز له." % str(row.get("evidence") or "").strip()[:80], 0
+            return "mismatch", "ذكرتَ في وصفك «%s»، ولا يوجد في التصميم بئر مصعد محجوز له." % str(row.get("evidence") or "").strip()[:80], 0, _told(
+                row, "لا بئر مصعد", "أقبل التصميم بلا بئر مصعد", "بئر مصعد محجوز")
         if row.get("when") in WHEN_SHOWN:     # said for later or as optional: kept, told, not blocking
             return "note", "«%s» %s كما في وصفك، ولم يُرسم في هذا التصميم؛ هذه ملاحظة لا تمنع الاعتماد." % (
                 row.get("label"), WHEN_SHOWN[row["when"]]), 0
-        return "mismatch", "ذكرتَ في وصفك «%s»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم." % row.get("label"), 0
+        thing = indefinite(row.get("label") or "هذا العنصر")
+        return "mismatch", "ذكرتَ في وصفك «%s»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم." % row.get("label"), 0, _told(
+            row, "لا " + thing, "أقبل التصميم بلا " + thing)
     if metric == ABSENT_METRIC:
         key = row.get("key")
         if key not in _ABSENT_KIND:
@@ -5518,11 +5797,15 @@ def _measure(model, row, used, brief):
             return "ok", "", 1 if found else 0
         if found is None:
             return "ok", "", 0
+        label = _ABSENT_LABEL[key]
+        # «غرفة الخادمة («غرفة خادمة»)» is one name said twice: the room's own is enough.
+        named = re.fullmatch(re.escape(label) + r" \(«(.+)»\)", found)
+        told = _told(row, named[1] if named else indefinite(found) if found == label else found, "وجود %s يناسبني" % definite(label), own=True, held_out=True)
         if row.get("source_id") == CHAT_SOURCE:
             return "mismatch", "طلبتَ في تعديلك ألّا يكون في التصميم %s، وفيه %s." % (
-                _ABSENT_LABEL[key], found), 1
+                _ABSENT_LABEL[key], found), 1, told
         return "mismatch", "كتبتَ في وصفك «%s»، وفي التصميم %s." % (
-            " ".join(str(row.get("evidence") or row.get("label") or "").split())[:80], found), 1
+            " ".join(str(row.get("evidence") or row.get("label") or "").split())[:80], found), 1, told
     if metric == LEVEL_MAX_METRIC:
         if row.get("lifted") or row.get("conflict"):
             return "note", cap_note(row), None
@@ -5535,7 +5818,8 @@ def _measure(model, row, used, brief):
         first = ("طلبتَ في تعديلك «%s»" % _cut_words(row.get("said") or _his_edit_words(row))
                  if row.get("source_id") == CHAT_SOURCE else "كتبتَ في وصفك «%s»" % _cut_words(row.get("evidence")))
         return "mismatch", "%s، وفهمنا منه %s، وفي التصميم %s: %s." % (
-            first, level_max_kept(expected), storeys_said(len(drawn)), "، ".join(drawn[:6])), len(drawn)
+            first, level_max_kept(expected), storeys_said(len(drawn)), "، ".join(drawn[:6])), len(drawn), _told(
+                row, storeys_said(len(drawn)), storeys_tick(len(drawn), expected), own=True, held_out=True)
     if metric == "stated_capacity":
         return "note", ("%s: %s. طلبتَ «%s»، ولا يحسب ACS السعة من مساحات التصميم بعد؛ راجعها مع المصمم. "
                         "هذه ملاحظة لا تمنع الاعتماد." % (CAPACITY_LABEL, NOT_CHECKED,
@@ -5555,8 +5839,10 @@ def _measure(model, row, used, brief):
         value = next(iter(found)) if len(found) == 1 else None
         if expected in found:
             return "ok", "", value
+        sides = " و".join(SIDE_NAME[s] for s in "NESW" if s in found)
         return "mismatch", "%s: طلبتَ %s، وفي التصميم %s." % (
-            label, SIDE_NAME[expected], " و".join(SIDE_NAME[s] for s in "NESW" if s in found)), value
+            label, SIDE_NAME[expected], " و".join(SIDE_NAME[s] for s in "NESW" if s in found)), value, _told(
+                row, "من " + sides, "أقبل %s من %s" % (label, sides))
     return "note", "تعذّر على ACS مقارنة %s بالتصميم." % _quote(row), None
 
 
@@ -5769,13 +6055,17 @@ def _fleet_check(model, brief):
     # gives a bare «رافعتين» the meaning of material-handling equipment.
     if not re.search(r"مستودع|\bwarehouse\b|\bforklifts?\b|رافع(?:ه|ات|تين|تان)\s+شوكي|^\s*(?:ال)?مخزن\b", low):
         return None
-    counts = set()
+    counts, headed = set(), set()
     breakdown_end = 0
     for m in _FLEET_COUNT.finditer(low):
         if m.start() < breakdown_end or re.search(r"(?:مواقف|موقف|شحن|charging|parking for)\s*$",
                                                   low[max(0, m.start()-24):m.start()]):
             continue
-        counts.add(0 if m.group("none") else 2 if m.group("dual") else _count(m.group("n") or m.group("answer")))
+        n = 0 if m.group("none") else 2 if m.group("dual") else _count(m.group("n") or m.group("answer"))
+        counts.add(n)
+        # «عدد الرافعات: 3» on a line of its own is the number he put in the page's box: it holds.
+        if m.group("answer") and ":" in m.group() and not low[low.rfind("\n", 0, m.start()) + 1:m.start()].strip():
+            headed.add(n)
         # A breakdown between a colon and the end of the same sentence
         # describes the stated total. A new sentence can still contradict it.
         tail = re.match(r"\s*(?:فقط|اجمالا|in total)?\s*:\s*([^\n.؛;]{1,160})", low[m.end():])
@@ -5784,8 +6074,8 @@ def _fleet_check(model, brief):
     if not counts:
         return None
     row = {"id": FLEET_ID}
-    if len(counts) != 1:
-        return dict(_note(row, "ورد أكثر من عدد للرافعات. حدّد العدد الإجمالي المطلوب قبل الاعتماد."), severity="error")
+    several = None if len(counts) == 1 else dict(
+        _note(row, "ورد أكثر من عدد للرافعات. حدّد العدد الإجمالي المطلوب قبل الاعتماد."), severity="error")
     total = 0
     for _, room in _rooms(model):
         # Both canonical room collections hold located equipment. The
@@ -5796,12 +6086,19 @@ def _fleet_check(model, brief):
                 continue
             n = obj.get("count", 1)
             if not _num(n) or int(n) != n or n < 1:
-                return dict(_note(row, "تعذّر التحقق من عدد الرافعات بسبب عدد غير صالح في النموذج."), severity="error")
+                return several or dict(_note(row, "تعذّر التحقق من عدد الرافعات بسبب عدد غير صالح في النموذج."), severity="error")
             total += int(n)
+    drawn = str(total) if total else NONE_THERE
+    if several:
+        return several if headed - {total} else dict(several, ask=ask(
+            "أكثر من عدد للرافعات: " + " و".join(str(n) for n in sorted(counts)), drawn, tick="أقبل عدد الرافعات كما في التصميم"))
     expected = counts.pop()
     if total != expected:
-        return _mismatch(row, "عدد الرافعات المطلوب %s. وجدنا %d في بيانات النموذج. راجع العدد قبل الاعتماد."
-                         % (expected, total))
+        missed = _mismatch(row, "عدد الرافعات المطلوب %s. وجدنا %d في بيانات النموذج. راجع العدد قبل الاعتماد."
+                           % (expected, total))
+        return missed if headed else dict(missed, ask=ask(
+            counted(expected, "forklift"), drawn, own=not expected, held_out=not expected,
+            tick=_instead(total, expected if total else "رافعات") if expected else "وجود الرافعات يناسبني"))
     return None
 
 
@@ -5871,6 +6168,12 @@ def misread(model):
             if isinstance(m, dict) and isinstance(m.get("key"), str)}
 
 
+def _excused(finding):
+    """May an AI reading turn this finding into a note? Only one that rests on his words, and never a
+    thing he ruled out."""
+    return isinstance(finding.get("ask"), dict) and not finding["ask"]["held_out"]
+
+
 def _misread_note(row, message, why):
     return _note(row, "قال الفحص الآلي: «%s». وقرأ الذكاء الاصطناعي وصفك كاملًا فوجد أن المقصود غير ذلك: %s. "
                       "تأكد من القراءة." % (message.rstrip(". "), why.rstrip(". ")))
@@ -5894,7 +6197,7 @@ def check(model, requirements, brief, absent=True):
     if absent:  # a full review, never a decision about a different individual row
         fleet = _fleet_check(model, brief)
         if fleet:
-            why = settled.get((judged_key({"id": fleet.get("requirement_id")}, fleet["message"]), fleet["message"]))
+            why = settled.get((judged_key({"id": fleet.get("requirement_id")}, fleet["message"]), fleet["message"])) if _excused(fleet) else None
             if why is None:
                 blocking.append(fleet)
             else:
@@ -5903,11 +6206,13 @@ def check(model, requirements, brief, absent=True):
     ordered = sorted(rows, key=lambda r: (0 if r.get("master") else 1, rows.index(r)))
     for row in ordered:
         try:
-            state, message, _ = _measure(model, row, used, brief)
+            state, message, _, *told = _measured(model, row, used, brief)
         except (KeyError, TypeError, ValueError, IndexError):
-            state, message = "note", "تعذّر على ACS مقارنة %s بالتصميم." % _quote(row)
-        missed = _mismatch(row, message + STALL_FIX) if state == "mismatch" else None
-        why = settled.get((judged_key(row), missed["message"])) if settled and missed else None
+            state, message, told = "note", "تعذّر على ACS مقارنة %s بالتصميم." % _quote(row), []
+        # What rests on words a machine read is asked about once; his box, press or decision holds.
+        asked = {"ask": ask_row(row, told[0] if told else _told(row, "غير ذلك"), brief)} if from_words(row) else {}
+        missed = dict(_mismatch(row, message + STALL_FIX), **asked) if state == "mismatch" else None
+        why = settled.get((judged_key(row), missed["message"])) if settled and missed and _excused(missed) else None
         if why is not None:
             advisory.append(_misread_note(row, message, why))
         elif state == "mismatch" and row.get("metric") == "stated_room_size_m" and isinstance(row.get("proposed"), list):
@@ -5915,8 +6220,8 @@ def check(model, requirements, brief, absent=True):
             why = (" السبب: %s." % row["proposed_reason"]) if row.get("proposed_reason") else ""
             also = size_pairs(row.get("proposed_also"))     # its rooms have several sizes: each is said
             offer = shown(row, [row["proposed"]] + also if also else row["proposed"])
-            blocking.append(_mismatch(row, "مقاس مقترح — %s المقترح %s.%s وافق على المقاس المقترح أو عدّل الغرفة قبل "
-                                           "الاعتماد." % (message, offer, why)))
+            blocking.append(dict(_mismatch(row, "مقاس مقترح — %s المقترح %s.%s وافق على المقاس المقترح أو عدّل الغرفة قبل "
+                                                "الاعتماد." % (message, offer, why)), **asked))
         elif state == "mismatch":
             blocking.append(missed)
         elif state == "note":
@@ -5925,7 +6230,7 @@ def check(model, requirements, brief, absent=True):
             # review note. A local provisional hall or a mandatory minimum
             # must not pass as measured while the soffit is unknown.
             if row.get("metric") == "stated_clear_height_m" and _mandatory_clearance(model, brief):
-                blocking.append(dict(finding, severity="error"))
+                blocking.append(dict(finding, severity="error", **asked))
                 continue
             advisory.append(finding)
     if absent:

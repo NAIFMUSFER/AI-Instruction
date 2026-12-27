@@ -322,6 +322,8 @@ def _dwelling(model, brief):
             # FB-04: a storey the brief rules out («بدون قبو»، «مابي قبو») drawn anyway: the
             # owner's requirement, not a planning assumption; it blocks (review below).
             item["ruled_out"] = f["ruled_out"]
+            if isinstance(f.get("ask"), dict):      # his words, read by a machine: he is asked about it
+                item["ask"] = f["ask"]
         out.append(item)
     return out
 
@@ -435,6 +437,7 @@ def review(model, brief="", transcription=False, approved=False):
                 and not approved:
             blocking.append(dict(item, severity="error"))
         else:
+            item.pop("ask", None)
             advisory.append(dict(item, severity="advisory"))
     return {"blocking": blocking[:_MAX], "advisory": advisory[:_MAX], "shadow": shadow[:_MAX],
             "checks": checks(model, ran), "packs": ran, "city": city}

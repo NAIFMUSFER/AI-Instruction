@@ -463,7 +463,8 @@ def storey_findings(building, brief):
         drawn, away, asked = ('أكثر من ' + what, 'احذفها كلها', 'لم تطلبها') if len(chosen) > 1 else (what, 'احذفه', 'لم تطلبه')
         if said:
             finding(code, chosen, 'كتبتَ في وصفك «%s»، وفي التصميم %s%%s. %s من التصميم.'
-                    % (' '.join(said.split()).replace('%', '%%')[:80], drawn, away), ruled_out=key, what=what, **data)
+                    % (' '.join(said.split()).replace('%', '%%')[:80], drawn, away), ruled_out=key, what=what,
+                    ask=BC.ask('بلا ' + what, drawn, tick='وجود %s يناسبني' % BC.definite(what), own=True, held_out=True), **data)
         elif key in unclear:
             quote, word, bare, feminine, how = unclear[key]
             ending = 'ة' if feminine else ''

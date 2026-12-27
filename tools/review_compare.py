@@ -61,8 +61,13 @@ def buildings(root=ROOT):
     return found
 
 
+# What a note does to the approval: it stops it, it is asked about first (a difference from his
+# words, marked ``ask``), or it is only told.
+KINDS = {"issues": "blocks", "asked": "asks", "advisories": "advises"}
+
+
 def answers(plans):
-    """{name: {"can", "issues", "advisories"} or {"error"}}, by the code that is on sys.path."""
+    """{name: {"can", "issues", "asked", "advisories"} or {"error"}}, by the code that is on sys.path."""
     from acs_plan_bridge import existing_geometry_verifier
     from acs_plan_review import PlanWorkspace
     out = {}
@@ -75,9 +80,11 @@ def answers(plans):
             revision = workspace.propose(plan, brief="مخطط", requirements=[asked] if storeys else [], expected_head=None,
                                          note="review_compare")
             said = workspace.review(revision.id)
+            stops = said.get("issues") or []
+            kinds = {"issues": [n for n in stops if not n.get("ask")], "asked": [n for n in stops if n.get("ask")],
+                     "advisories": said.get("advisories") or []}
             out[name] = {"can": bool(said.get("can_approve")),
-                         **{kind: sorted([n.get("code") or "", n.get("message") or ""] for n in said.get(kind) or [])
-                            for kind in ("issues", "advisories")}}
+                         **{kind: sorted([n.get("code") or "", n.get("message") or ""] for n in notes) for kind, notes in kinds.items()}}
         except Exception as exc:                # a plan the code cannot read is an answer too
             out[name] = {"error": "%s: %s" % (type(exc).__name__, str(exc)[:200])}
     return out
@@ -106,7 +113,11 @@ def review(root, plans, folder):
 
 
 def state(answer):
-    return "cannot be reviewed" if "error" in answer else "can be approved" if answer["can"] else "blocked"
+    if "error" in answer:
+        return "cannot be reviewed"
+    if not answer["can"]:
+        return "blocked"
+    return "can be approved once asked" if answer.get("asked") else "can be approved"
 
 
 def changes(old, new):
@@ -118,7 +129,7 @@ def changes(old, new):
         if a == b:
             continue
         came, went, reworded = [], [], []
-        for kind in ("issues", "advisories"):
+        for kind in KINDS:
             before, after = list(a.get(kind) or []), list(b.get(kind) or [])
             for note in [n for n in after if n in before]:
                 before.remove(note)
@@ -133,7 +144,7 @@ def changes(old, new):
             went += [(kind, *n) for n in before]
         was, now = state(a), state(b)
         out.append({"name": name, "was": was, "now": now, "came": came, "went": went, "reworded": reworded,
-                    "worse": was != now and (was == "can be approved" or now == "cannot be reviewed"),
+                    "worse": was != now and (now == "blocked" and was.startswith("can be approved") or now == "cannot be reviewed"),
                     "error": b.get("error") or a.get("error")})
     return out
 
@@ -151,7 +162,7 @@ def told(rows, total, words=False):
             if row["error"]:
                 lines.append("        %s" % row["error"])
             for sign, listed in (("+", row["came"]), ("-", row["went"])):
-                lines += ["      %s %s %s: %s" % (sign, "blocks " if kind == "issues" else "advises", code, message)
+                lines += ["      %s %-7s %s: %s" % (sign, KINDS[kind], code, message)
                           for kind, code, message in listed]
             if words:
                 for _, code, before, after in row["reworded"]:

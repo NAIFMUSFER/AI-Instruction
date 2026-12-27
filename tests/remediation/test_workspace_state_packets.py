@@ -7,6 +7,7 @@ from unittest.mock import patch
 import acs_room_dimensions as RD
 import acs_workspace_service as S
 import test_audit_review_cache as fixture
+from acs_plan_persisted_commands import execute_persisted_plan_command
 from tools import acs_plan_review_packet as packet
 
 ACTOR = fixture.ACTOR
@@ -28,11 +29,23 @@ class StatePackets(unittest.TestCase):
         packet_value = dict(first["review_packet"])
         first["review_packet"]["payload_json"] = "damaged"
         first["history"].clear()
-        first["authority"]["can_approve_concept"] = True
+        # What this plan misses was read in the description: asked about, not refused. The approval
+        # itself takes a key for each line, and what a caller writes into his copy is nobody's.
+        self.assertTrue(first["authority"]["can_approve_concept"])
+        self.assertTrue(first["differences"])
+        with self.assertRaises(S.PlanError) as unmet:
+            execute_persisted_plan_command(self.store, PROJECT, {
+                "action": "approve", "expected_head": S.workspace(self.store, PROJECT, ACTOR).head, "confirmed": True,
+                "acknowledge_concept_only": True}, actor_id=ACTOR, verifier=S.existing_geometry_verifier)
+        self.assertEqual(unmet.exception.code, "UNMET_ACKNOWLEDGEMENT_REQUIRED")
+        lines = copy.deepcopy(first["differences"])
+        first["differences"].clear()
+        first["authority"]["can_approve_concept"] = False
         again = self.open()
         self.assertEqual(again["review_packet"], packet_value)
         self.assertTrue(again["history"])
-        self.assertFalse(again["authority"]["can_approve_concept"])
+        self.assertTrue(again["authority"]["can_approve_concept"])
+        self.assertEqual(again["differences"], lines)
         self.assertEqual(self.build.call_count, 1)
         with self.assertRaises(S.PlanError) as refused:
             self.open(MEMBER)

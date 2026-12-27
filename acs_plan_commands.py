@@ -15,7 +15,7 @@ from collections import Counter
 from typing import Any
 
 from acs_plan_lock_binding import PlanLockWorkspace
-from acs_plan_review import PlanError, canonical
+from acs_plan_review import MAX_ACCEPTED, PlanError, canonical
 from acs_plan_semantic_diff import diff_models
 from tools.acs_plan_review_packet import build_review_packet
 
@@ -186,6 +186,16 @@ def _workspace(value: Any) -> PlanLockWorkspace:
 def _head(value: Any) -> str:
     if not isinstance(value, str) or not value.strip():
         raise PlanError("STALE_REVISION", "A current expected revision is required")
+    return value
+
+
+def _unmet_keys(value: Any) -> list:
+    """The keys of the differences he put a mark by; which of them count is the review's to say."""
+    if value is None:
+        return []
+    if (not isinstance(value, list) or len(value) > MAX_ACCEPTED
+            or not all(isinstance(key, str) and len(key) <= 64 for key in value)):
+        raise PlanError("INVALID_PLAN_COMMAND", "acknowledge_unmet must be a list of at most %d keys" % MAX_ACCEPTED)
     return value
 
 
@@ -397,6 +407,7 @@ def execute_plan_command(workspace: PlanLockWorkspace, command: dict, *,
             expected, expected_head=expected, actor_label=actor,
             confirmed=command.get("confirmed"),
             acknowledge_concept_only=command.get("acknowledge_concept_only"),
+            acknowledge_unmet=_unmet_keys(command.get("acknowledge_unmet")),
         )
         result = _view_result(workspace, action, expected)
         # Do not echo actor identity. The server-side receipt keeps it for audit.
@@ -408,6 +419,8 @@ def execute_plan_command(workspace: PlanLockWorkspace, command: dict, *,
             "semantic_lock_manifest_hash": receipt.semantic_lock_manifest_hash,
             "semantic_lock_count": receipt.semantic_lock_count,
         }
+        if receipt.accepted:
+            result["approval"]["accepted"] = [dict(line) for line in receipt.accepted]
         if transcription:
             result["approval"]["source"] = "transcription"
         if grader:
