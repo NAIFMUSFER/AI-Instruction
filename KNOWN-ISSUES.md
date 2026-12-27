@@ -3049,8 +3049,14 @@ What stays open, by subject:
   only where the clause refuses the court and says nothing else of it: after «ما نبي الفناء» and words the page does not know, the
   court stays and the line beside the drawing says so. «ما أبي الفناء يتغير» and «ما أبي الفناء مسقوف» leave it as it is.
   A second thing after «ولا» is refused only where the first is: «ما نبي قبو ولا فناء» takes the court away, «لا تحذف الدرج ولا
-  الفناء» keeps it. «ما فيه فناء، أضف فناء» asks for one. A removal kept for later («يمكن نحذف الفناء بعدين») is not done, and
-  the page says that nothing changed.
+  الفناء» keeps it, and so does a contrast («انقل المدخل وليس الفناء»). A removal kept for later («يمكن نحذف الفناء بعدين») is
+  not done, and the page says that nothing changed.
+- «ما فيه فناء» over a building without a court is taken as something missed, and one is drawn, unless he says that it suits him
+  («وما نبيه», «تمام كذا») or only names it beside the side he asks for. The page then says how to ask for one.
+- In a list each line answers for itself: «ملحق: بدون», then «المدخل من الجنوب». With no colon or dash («ملحق بدون», then «فناء
+  داخلي» on the next line) the refusal is still read into the next line.
+- A side given without the word «مدخل» right before it is not always read («المدخل/ جنوب», «واجهة الأرض: جنوبية», «يحدها جنوبًا
+  شارع 20»): the entrance is then assumed, and marked so.
 - A change is made whatever is said beside it. What it does not cover («ونبي الدرج أوسع», «والارتفاع 4 متر») is named beside
   the drawing in his words, and not done. Only what was refused before is refused still: verbs that resize, add or move a room,
   the stair or a storey («كبّر المجلس», «وأضف مصعد»), a size, a storey's height or a count of storeys or flats in figures, a pool
@@ -3085,13 +3091,13 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **65,775 B** |
-| first-party JavaScript, all modules | **5,460,946 B in 143 modules** |
+| first-party JavaScript, all modules | **5,466,088 B in 143 modules** |
 | account/sign-in entry (static modules + boot) | **1,619,826 B** |
 |   of which core modules | **1,508,545 B in 58 modules** |
-| additional when the local guest studio is entered | **3,025,668 B in 66 modules** |
+| additional when the local guest studio is entered | **3,030,810 B in 66 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **687,853 B in 18 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
-| share of first-party JS deferred from account entry | **70.3 %** |
+| share of first-party JS deferred from account entry | **70.4 %** |
 | largest single module | **306,708 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:

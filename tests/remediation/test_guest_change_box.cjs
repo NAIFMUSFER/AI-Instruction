@@ -190,6 +190,10 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    assert.doesNotMatch(await first.page.evaluate(()=>document.getElementById('status').textContent),/لم يُرسم شيء: لم يتغيّر/,at('said once'));
    if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/once-'+size.name+'.png'});
    await write(first.page,'المدخل من الشمال');await faces('N');
+   // A second entrance after a dash does not take the main one with it, and «وليس الفناء» leaves the court alone (words checker, 27 December).
+   await write(first.page,'انقل المدخل للجنوب - مدخل السيارات من الشرق');await faces('S');assert.match(await said(first.page),/لا يشمل هذا التعديل: «مدخل السيارات من الشرق»، فلم نغيّر بسببه شيئًا/,at('the second entrance is named'));
+   if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/second-'+size.name+'.png'});
+   await write(first.page,'انقل المدخل للشمال وليس الفناء');await faces('N');assert.equal(await first.page.evaluate(()=>String(window.ACS.exportModel().meta.acs_apartment.courtyard?.rect_m.slice(2))),'4,5',at('«وليس الفناء» keeps the court'));
    // The edit dialog reads the size said of the court by pronoun.
    await L.press(first.page,size,'#guestTools');await L.press(first.page,size,'#guestReviseExisting');
    await first.page.fill('#guestRevisionText','الفناء صغير، كبّره إلى 5 × 5 م');await L.press(first.page,size,'#guestApplyRevision');
@@ -204,6 +208,16 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    await inDialog('المدخل من الجنوب وبدون فناء يعطيك العافية');await faces('S');assert.equal(await first.page.evaluate(()=>window.ACS.exportModel().meta.acs_apartment.courtyard??null),null,at('no court is added by words that refuse one'));
    await write(first.page,'فناء 4×5');await first.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.courtyard).catch(()=>assert.fail(at('the court is drawn')));
    await inDialog('احذف الفناء يعطيك العافية');await first.page.waitForFunction(()=>{const a=window.ACS.exportModel()?.meta?.acs_apartment;return a&&!a.courtyard;}).catch(()=>assert.fail(at('the court is taken away with a courtesy after the order')));
+   // «ما فيه فناء» over a building without one: told how to ask where it suits him, and drawn where he misses it.
+   const bare=await model(first.page);await write(first.page,'ما فيه فناء وما نبيه');
+   await first.page.waitForFunction(()=>/لا يوجد فناء في هذا المبنى\. لإضافته اكتب «أضف فناء داخلي»/.test(document.getElementById('guestFeedback').textContent)).catch(async()=>assert.fail(at('told how to ask for a court: '+await said(first.page))));assert.equal(await model(first.page),bare,at('nothing changed'));
+   if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/none-'+size.name+'.png'});
+   await first.page.evaluate(()=>window.ACS.setProjectPanelOpen(false));await inDialog('ما فيه فناء، ممكن تضيفونه؟');await first.page.waitForFunction(()=>String(window.ACS.exportModel()?.meta?.acs_apartment?.courtyard?.rect_m?.slice(2))==='4,5').catch(()=>assert.fail(at('the court he misses is added')));
+   // A line of the list answers for itself: «ملحق: بدون», then the entrance on the next line.
+   await write(first.page,'عمارة سكنية\nمقاس المبنى: 28×30 م\nعدد الأدوار: 3\nعدد الشقق في كل دور: 2\nملحق: بدون\nالمدخل من الجنوب');
+   const listed=first.page.locator('#guestConfirm');await listed.waitFor({state:'visible',timeout:30000}).catch(async()=>assert.fail(at('the list is understood: '+await said(first.page))));
+   assert.match(await listed.innerText(),/المدخل: من الجنوب/,at('the side in the list'));assert.doesNotMatch(await listed.innerText(),/ملحق/,at('the annex he ruled out is not listed'));
+   if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/listed-'+size.name+'.png'});
    await drawnAs('مستودع على أرض 50×70، المبنى 30×40، فيه مكتب ومنطقة استلام وتخزين وشحن',50,70,false);
    const store=await model(first.page);
    await write(first.page,'ابي احول ارضي الى مطعم');await first.page.locator('#guestClarifications a').first().waitFor({state:'visible'});

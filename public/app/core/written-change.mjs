@@ -37,7 +37,9 @@ const SIDES='شمال|جنوب|شرق|غرب';
 const REASON_WORDS='لان(?:ه|ها|هم|ي)?|عشان|علشان|بسبب|حيث|حتى|لكي|كي|لاجل|من\\s+اجل|بحكم|نظرا';
 const SEPARATOR=new RegExp('[،,؛;!؟?\\n]+|\\.(?!\\d)|\\s+و(?=[ء-ي])(?!احد|اجه|اسع|سط|راء?(?![ء-ي])|ضع|قت|صل|حد|رش(?:ه|ات)?(?![ء-ي])|رد(?![ء-ي])|سع(?:ي|وا|ه|ها|يه|لي)?(?![ء-ي])|زع(?:ي|وا|ه|ها)?(?![ء-ي])|دي(?![ء-ي])|دنا(?![ء-ي])|د(?:ه|ها)(?![ء-ي]))|\\s+(?:ثم|وكذلك|كذلك|ايضا)\\s+|(?<!(?<![ء-ي])[وف]?(?:ما|لا|ليس|ليست))\\s+(?=(?:مع|في(?:ه|ها)|'+REASON_WORDS+')\\s)'
   // «... من دون ما يتأثر الدرج», «... بدون تغيير الغرف», «الغرف ممتازة بس المدخل من الجنوب».
-  +'|\\s+(?=(?:(?:بس|لكن|بشرط)\\s+)?(?:بدون|بلا|من\\s+(?:غير|دون))\\s+(?:(?:ما|لا)\\s|(?:اي\\s+)?(?:تغيير|تعديل|نقل|تحريك|(?:ال)?مساس|تاثير|لمس)(?![ء-ي]))|(?:بس|لكن|بشرط)\\s+(?:لا|ما|ال(?!شمال|جنوب|شرق|غرب|جهه|ناحيه)[ء-ي]+|(?:ال)?(?:مدخل|فناء|حوش|باحه|واجهه)|'+'[اتن]?(?:غير|نقل|حول|حذف|شيل))(?![ء-ي]))','g');
+  +'|\\s+(?=(?:(?:بس|لكن|بشرط)\\s+)?(?:بدون|بلا|من\\s+(?:غير|دون))\\s+(?:(?:ما|لا)\\s|(?:اي\\s+)?(?:تغيير|تعديل|نقل|تحريك|(?:ال)?مساس|تاثير|لمس)(?![ء-ي]))|(?:بس|لكن|بشرط)\\s+(?:لا|ما|ال(?!شمال|جنوب|شرق|غرب|جهه|ناحيه)[ء-ي]+|(?:ال)?(?:مدخل|فناء|حوش|باحه|واجهه)|'+'[اتن]?(?:غير|نقل|حول|حذف|شيل))(?![ء-ي]))'
+  // «المدخل من الجنوب - مدخل السيارات من الشرق», «… (مدخل الخدمة من الغرب)», or with no mark: a side, then another entrance.
+  +'|(?<=(?<![ء-ي])(?:ال|لل|ل|بال)?(?:'+SIDES+')(?:يه|ي)?)[^ء-يa-z\\n]+(?=(?:ال)?(?:مدخل|دخول)(?![ء-ي]))','g');
 const EDIT_READ=/مدخل|دخول|واجه|شارع|شمال|جنوب|شرق|غرب|فناء|افني|حوش|باحه|courtyard|atrium|north|south|east|west|entrance/;
 const COURT=/فناء|افني|حوش|باحه|courtyard|atrium/;
 // Another entrance than the building's one: «مدخل السيارات من الشرق» is not the side of the main entrance.
@@ -160,7 +162,7 @@ export function changeWords(text) {
   for(const p of changeParts(text)) if(!['read','ask'].includes(p.part)&&!EDIT_MANNER.test(p.t)) t=t.slice(0,p.start)+' '.repeat(p.end-p.start)+t.slice(p.end);
   return t;
 }
-const quote=parts=>parts.map(p=>'«'+p.said+'»').join(' و');
+const quote=parts=>parts.map(p=>'«'+(/[([]/.test(p.said)?p.said:p.said.replace(/[)\]]\s*$/,''))+'»').join(' و');
 // `spoken`: what was only spoken of too, for the answer where nothing at all can be changed.
 export const asksBeyond=(text,spoken=false)=>quote(changeParts(text).filter(p=>p.part==='ask'||(spoken&&p.part==='left')));
 
@@ -178,6 +180,8 @@ export function withoutElsewhere(words,text) {
   for(const p of changeParts(text)) if(p.part==='ask'&&p.elsewhere) t=t.slice(0,p.start)+' '.repeat(p.end-p.start)+t.slice(p.end);
   return t;
 }
+// «المدخل من الجنوب، ما فيه فناء»: the side is made, and he is told how a court is asked for.
+const NONE_HERE=/(?<![ء-ي])[وف]?(?:ما\s*في(?:ه|ها|ش)?|ليست?\s+في(?:ه|ها))\s+(?:اي\s+)?(?:ال)?(?:فناء|حوش|باحه)/;
 export function changeNote(text,before,after) {
   const parts=changeParts(text), asked=parts.filter(p=>p.part==='ask'), partly=asked.filter(p=>p.reads&&!p.elsewhere), beyond=parts.filter(p=>p.part==='left'||p.part==='ask'&&!partly.includes(p)), unknown=parts.filter(p=>p.part==='unknown'&&!NO_WORD.test(p.t)&&!(before?.meta?.acs_apartment?.courtyard&&!after?.meta?.acs_apartment?.courtyard&&REMOVED_AGAIN.test(p.t))), kept=parts.filter(p=>p.part==='keep');
   const turned=before?.meta?.acs_apartment?.street_edge!==after?.meta?.acs_apartment?.street_edge, why=turned?'جهة المدخل':'الفناء';
@@ -190,6 +194,7 @@ export function changeNote(text,before,after) {
   return [moved.length?'تغيّر موضع '+moved.map(p=>p.thing).join(' و')+' مع '+why+'، فلا يبقى في مكانه في هذا التوزيع.':'',
     kept.some(p=>!p.thing)&&rooms(before,after)!==rooms(after,before)?'بقيت مقاسات المبنى وأدواره وشققه كما هي، وتغيّر توزيع الغرف مع '+why+'.':'',
     courtLeft?'بقي الفناء '+court.join(' × ')+' م. لتغييره اكتب مقاسه الصافي وحده.':'',
+    !court&&!courtOf(before)&&parts.some(p=>NONE_HERE.test(p.t))?'لا يوجد فناء في هذا المبنى. لإضافته اكتب «أضف فناء داخلي».':'',
     beyond.length?'لا يشمل هذا التعديل: '+quote(beyond)+'، فلم نغيّر بسببه شيئًا.':'',
     partly.length?'نفّذنا من '+quote(partly)+' ما يخص جهة المدخل أو الفناء فقط.':'',
     asked.length?'هذا التعديل للفناء الداخلي وجهة المدخل فقط، ولغيرهما اكتب وصفًا جديدًا.':'',
