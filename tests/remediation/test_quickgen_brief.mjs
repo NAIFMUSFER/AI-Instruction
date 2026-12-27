@@ -105,8 +105,8 @@ await check('a size typed in the table is a stated_room_size_m row with its side
     {metric: 'stated_room_size_m', role: 'master_bedroom', expected: '٤٫٥ x ٤'}, {metric: 'stated_room_size_m', role: 'bedroom', expected: '3.5*3.6'}]));
   const sizes = p.requirements.filter(r => r.metric === 'stated_room_size_m');
   assert.deepEqual(sizes.map(r => [r.role, r.family, r.master ?? false, r.sides, r.basis, r.count, r.expected, r.source_id]), [
-    ['living', 'living', false, [5, 4], 'clear', 1, 20, 'brief:text'],
-    ['master_bedroom', 'bedroom', true, [4.5, 4], 'clear', 1, 18, 'brief:text'],
+    ['living', 'living', false, [5, 4], 'clear', 1, 20, 'brief:confirmed'],
+    ['master_bedroom', 'bedroom', true, [4.5, 4], 'clear', 1, 18, 'brief:confirmed'],
     ['bedroom', 'bedroom', false, [3.5, 3.6], 'clear', 1, 12.6, 'brief:form']]);
   assert.equal(sizes[0].evidence, 'صالة 5 × 4', 'the brief\'s own words when the size is the brief\'s');
   assert.equal(sizes[2].evidence, 'مقاس غرفة النوم: 3.5 × 3.6 م صافٍ بين الوجوه الداخلية للجدران');

@@ -73,6 +73,8 @@ check('the needs-repair card lists the differences apart from what stops the app
   assert.deepEqual(list,[REPAIR_LIST,['لا باب للمطبخ.'],REPAIR_ASKED,['عدد غرف النوم: كتبت 5، وفي التصميم 4.']],'and its total counts the first list only');
   const alone=next;assert.equal(card({blocking:[stop,held],blocking_total:2})[1].length>alone.length,true,'only a held line waits for his decision');
   [list]=card({blocking:[stop,asked],blocking_total:5});assert.equal(list[1].length,2);assert.match(list[1][1],/3 /,'what is not listed is still counted');
+  // Twelve of each kind: what he only reads, sent first, never takes the place of what stops him.
+  [list]=card({blocking:[...Array.from({length:12},()=>asked),stop],blocking_total:13});assert.deepEqual([list[0],list[1],list[3].length],[REPAIR_LIST,['لا باب للمطبخ.'],12]);
   [list]=card({blocking:[stop,held],blocking_total:2});assert.deepEqual(list,[REPAIR_LIST,['لا باب للمطبخ.','عدد الأدوار: 2، وفي التصميم 1.']],'an older server marks none: as it was');
 });
 console.log('APPROVAL DIFFERENCES: '+passed+' passed');

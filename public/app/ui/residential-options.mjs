@@ -29,6 +29,9 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
  function fingerprint(base){const card=confirmedProgram();return JSON.stringify([base,snapshot(),$('cwLevels').value,$('cwWidth').value,$('cwDepth').value,$('cwBldWidth').value,$('cwBldDepth').value,$('cwType').value,card?.confirmed?card.program.levels:null,parking()]);}
  // The confirmed card's program when it is planned floor by floor (an apartment building).
  function perFloor(){const card=confirmedProgram();return $('cwType').value==='residential'&&card?.confirmed&&floorProgram(card.program)&&!villa()?card.program:null;}
+ // The boxes «اقرأ الأرقام من وصفي» filled by itself: a reading of his words, not his entry, until he touches one.
+ let filled=new Set();
+ const fillRead=(id,v)=>{const node=$(id);if(String(node.value)===String(v))return;node.value=v;filled.add(id);};
  function snapshot(){return Object.fromEntries(fields.map(id=>[id,$(id).value]));}
  // One villa or house, read as the server reads it (acs_residential_access._brief_says); with no
  // description, as beside his own plan, by the type he chose.
@@ -41,7 +44,7 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
  function villaInputs(){return {bedrooms:$('cwVillaBedrooms').value,master:$('cwVillaMaster').value,bathrooms:$('cwVillaBathrooms').value,maid:$('cwVillaMaid').value,driver:$('cwVillaDriver').value,levels:$('cwLevels').value};}
  // «n:3» (three bedrooms with a bathroom each), read from the words or kept in the draft, is listed when it is used.
  function masterChoice(value){const m=$('cwVillaMaster');if(/^n:\d+$/.test(value||'')&&!m.querySelector('option[value="'+value+'"]')){const o=el('option',value.slice(2)+' غرف بحمام خاص',m);o.value=value;}}
- function save(){try{localStorage.setItem(storageKey(),JSON.stringify(snapshot()));}catch(e){}$('cwConfirmed').checked=false;summary();}
+ function save(){try{localStorage.setItem(storageKey(),JSON.stringify({...snapshot(),filled:[...filled]}));}catch(e){}$('cwConfirmed').checked=false;summary();}
  function summary(){
   // An uploaded plan is read as drawn: the flats and family fields do not apply to it (QA 2026-11-29).
   const isVilla=villa(),count=Number($('cwUnits').value),levels=Number($('cwLevels').value);section.hidden=$('cwType').value!=='residential'||$('cwStartMode')?.value==='upload';
@@ -58,7 +61,7 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   const pilotis=parking()==='pilotis',homes=pilotis?levels-1:levels;
   $('cwResidentialSummary').textContent=count>0?( $('cwUnitsScope').value==='per_level'?flats(count)+' في كل دور؛ الإجمالي '+(homes>0?flats(count*homes)+(pilotis?' في الأدوار فوق دور المواقف':''):'يحتاج عدد الأدوار')+'.':flats(count)+' في إجمالي المبنى. غيّر الاختيار إن كنت تقصد العدد في كل دور.'):'للعمارة، حدّد عدد الشقق لعرض برامج غرف قابلة للمقارنة. للفيلا، اذكر «فيلا» في الوصف لتظهر حقول غرف النوم والحمامات.';
  }
- section.addEventListener('input',save);section.addEventListener('change',save);$('cwLevels').addEventListener('input',summary);
+ for(const kind of ['input','change'])section.addEventListener(kind,event=>{filled.delete(event?.target?.id);save();});$('cwLevels').addEventListener('input',summary);
  // The parking placement follows the plot, the floors and the parking fields (plot-rules.mjs).
  for(const kind of ['input','change'])root.addEventListener?.(kind,event=>{if(/^cw(Plot|Width|Depth|Bld|Levels)/.test(event.target?.id||''))summary();});
  // «كيف تبدأ؟» is created after this section (plan-upload.mjs); its change, dispatched or not, is caught on the way down.
@@ -71,12 +74,12 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   // The street side helps a villa and a building alike (plot rules, entrance).
   const street=readResidential(text).street;if(street&&$('cwStreet').value==='unknown'){$('cwStreet').value=street;$('cwStreet').dispatchEvent(new Event('change',{bubbles:true}));}
   // Launch test round 2 (A-101): «في الرياض» in the description fills an empty «المدينة»; a typed city stays.
-  const city=readCity(text),cityField=$('cwCity');if(city&&cityField&&!String(cityField.value||'').trim())cityField.value=city;
+  const city=readCity(text),cityField=$('cwCity');if(city&&cityField&&!String(cityField.value||'').trim())fillRead('cwCity',city);
   // Launch test round 3 (L3-5): «مواقف في القبو» sets «مكان المواقف» «في قبو»; a placement he chose stays.
   const parking=readResidential(text).parking,parkingField=$('cwPlotParking');
   if(parking&&parkingField&&(!parkingField.value||parkingField.value==='auto')){parkingField.value=parking;parkingField.dispatchEvent(new Event('change',{bubbles:true}));}
-  if(villa()){const found=readVilla(text);if(found.bedrooms)$('cwVillaBedrooms').value=found.bedrooms;if(found.bathrooms)$('cwVillaBathrooms').value=found.bathrooms;if(found.maid)$('cwVillaMaid').value=found.maid;if(found.driver)$('cwVillaDriver').value=found.driver;if(found.master){masterChoice(found.master);$('cwVillaMaster').value=found.master;}save();return;}
-  const found=readResidential(text);if(found.units){$('cwUnits').value=found.units;$('cwUnitsScope').value=found.scope;}if(found.bedrooms)$('cwBedrooms').value=found.bedrooms;if(found.guests)$('cwGuests').value=found.guests;save();});
+  if(villa()){const found=readVilla(text);if(found.bedrooms)fillRead('cwVillaBedrooms',found.bedrooms);if(found.bathrooms)fillRead('cwVillaBathrooms',found.bathrooms);if(found.maid)fillRead('cwVillaMaid',found.maid);if(found.driver)fillRead('cwVillaDriver',found.driver);if(found.master){masterChoice(found.master);fillRead('cwVillaMaster',found.master);}save();return;}
+  const found=readResidential(text);if(found.units){fillRead('cwUnits',found.units);fillRead('cwUnitsScope',found.scope);}if(found.bedrooms)fillRead('cwBedrooms',found.bedrooms);if(found.guests)fillRead('cwGuests',found.guests);save();});
  async function sources(){
   const epoch=++researchEpoch;note.textContent='جارٍ جلب المراجع الرسمية…';links.replaceChildren();
   try{const data=await api({action:'research',city:$('cwCity').value,building_type:$('cwType').value});if(epoch!==researchEpoch)return;note.textContent=data.message;
@@ -178,14 +181,16 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   // words (linked) holds nothing of his. homes: the boxes this kind of building has no use for, off the
   // page now (the flats' beside «فيلا», all of them beside «مستودع»): said, never dropped in silence.
   boxes(linked=()=>false){
+   // read: the names of the boxes the page filled from his words by itself.
+   const reads=map=>Object.keys(map).filter(key=>filled.has(map[key])),both={guests:'cwGuests',city:'cwCity'};
    const value=id=>linked(id)?'':$(id).value,city=value('cwCity'),guests=value('cwGuests');
-   const house={villa:true,bedrooms:value('cwVillaBedrooms'),bathrooms:value('cwVillaBathrooms'),master:value('cwVillaMaster'),maid:value('cwVillaMaid'),driver:value('cwVillaDriver')};
-   const flat={villa:false,units:value('cwUnits'),unitsScope:$('cwUnitsScope').value,bedrooms:value('cwBedrooms'),bathrooms:value('cwBathrooms'),purpose:value('cwPurpose')};
+   const house={villa:true,bedrooms:value('cwVillaBedrooms'),bathrooms:value('cwVillaBathrooms'),master:value('cwVillaMaster'),maid:value('cwVillaMaid'),driver:value('cwVillaDriver'),read:reads({...both,bedrooms:'cwVillaBedrooms',bathrooms:'cwVillaBathrooms',master:'cwVillaMaster',maid:'cwVillaMaid',driver:'cwVillaDriver'})};
+   const flat={villa:false,units:value('cwUnits'),unitsScope:$('cwUnitsScope').value,bedrooms:value('cwBedrooms'),bathrooms:value('cwBathrooms'),purpose:value('cwPurpose'),read:reads({...both,units:'cwUnits',bedrooms:'cwBedrooms',bathrooms:'cwBathrooms'})};
    if($('cwType').value!=='residential')return {home:{city},homes:[{...flat,guests},house]};
    // «كما في مخططي» names no building: the full design is started for the type he chose (building-type.mjs forDesigner).
    return villa()||villaChosen()&&!briefSays($('cwBrief').value)?{home:{...house,guests,city},homes:[flat]}:{home:{...flat,guests,city},homes:[house]};
   },
-  fill(){let data=null;try{data=JSON.parse(localStorage.getItem(storageKey())||'null');}catch(e){}masterChoice(data?.cwVillaMaster);restoreFields($,fields,data);summary();},
+  fill(){let data=null;try{data=JSON.parse(localStorage.getItem(storageKey())||'null');}catch(e){}masterChoice(data?.cwVillaMaster);restoreFields($,fields,data);filled=new Set(fields.filter(id=>Array.isArray(data?.filled)&&data.filled.includes(id)));summary();},
   // The summary again once the plot inputs it depends on are restored (parking under the building).
   refresh(){summary();},
   // Whether step ٢'s cards are the ones prepare() made for this program and these fields.

@@ -719,5 +719,22 @@ class BedroomDoorJunction(Store):
         self.assertFalse(self.junction.findings(self.model))
 
 
+class DrawnApart(unittest.TestCase):
+    """27 Dec 2026: a paid correction that gave a storey its own layout was judged against a plan that still held the
+    layout no storey used any more; that fault took the place of the stop it repaired, and the correction was lost."""
+
+    def test_the_layout_no_storey_uses_any_more_is_left_out(self):
+        rooms = lambda n: {'rooms': [{'id': 'r%d' % n}]}
+        level = lambda i, t: {'index': i, 'template': t}
+        before = {'levels': [level(0, 'g'), level(1, 't'), level(2, 't')], 'floors': {'g': rooms(0), 't': rooms(1), 'spare': rooms(2)}}
+        both = {'levels': [level(0, 'g'), level(1, 'a'), level(2, 'b')], 'floors': {'g': rooms(0), 'a': rooms(3), 'b': rooms(4)}}
+        apart = SH.drawn_apart(before, both)
+        self.assertEqual(apart['floors'], {'g': rooms(0), 'spare': rooms(2), 'a': rooms(1), 'b': rooms(1)},
+                         'its own storeys as they were, and a spare one that was there before is still told')
+        one = {'levels': [level(0, 'g'), level(1, 't'), level(2, 'b')], 'floors': {'g': rooms(0), 't': rooms(1), 'b': rooms(4)}}
+        self.assertEqual(set(SH.drawn_apart(before, one)['floors']), {'g', 't', 'b', 'spare'})
+        self.assertIn('t', before['floors'], 'the plan given is not touched')
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

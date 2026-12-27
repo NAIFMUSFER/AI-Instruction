@@ -3151,6 +3151,16 @@ def _typed_wins(rows, brief, typed_lines, stated=()):
     return rows
 
 
+def brief_rows(brief, rows, typed_lines=()):
+    """acs_brief_check.extract of ``brief`` beside the ``rows`` already held, with what his boxes wrote
+    (``typed_lines``) marked as his own entry, for the full design and the quick generator alike."""
+    import acs_brief_check as BRIEF
+    read = _typed_wins(BRIEF.extract(brief, rows), brief, typed_lines or (), rows)
+    for row in _typed(read, brief, typed_lines or ()):
+        row["source_id"] = "brief:form"
+    return read
+
+
 def requirements_for(building, stated=(), brief="", typed_lines=()):
     """Requirement rows the review holds the design to: the client's own rows
     (source "requested", evidence in the brief, acs_designer_workspace.
@@ -3165,10 +3175,7 @@ def requirements_for(building, stated=(), brief="", typed_lines=()):
     import acs_brief_check as BRIEF
     rows = [dict(r) for r in stated if isinstance(r, dict)]
     ids = {r.get("id") for r in rows}
-    read = _typed_wins(BRIEF.extract(brief, rows), brief, typed_lines or (), rows)
-    for row in _typed(read, brief, typed_lines or ()):
-        row["source_id"] = "brief:form"
-    for row in read:
+    for row in brief_rows(brief, rows, typed_lines):
         while row["id"] in ids:
             row["id"] = "read-" + row["id"]
         ids.add(row["id"])

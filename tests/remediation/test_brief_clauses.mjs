@@ -87,7 +87,7 @@ await check('clauses split on «،» and «,» but never inside a number or a «
 await check('the flats on each floor are confirmed in «الشقق واحتياجات الأسرة», not as a required row', () => {
   const p = buildBriefProgram(form(LIVE));
   assert.deepEqual(p.requirements.map(r => [r.metric, r.expected, r.source_id]),
-    [['site_width_m', 20, 'brief:text'], ['site_depth_m', 25, 'brief:text'], ['level_count', 3, 'brief:text']]);
+    [['site_width_m', 20, 'brief:confirmed'], ['site_depth_m', 25, 'brief:confirmed'], ['level_count', 3, 'brief:confirmed']]);
   assert.doesNotThrow(() => buildBriefProgram(form(LIVE, {units: '٢', unitsScope: 'per_level'})));
   assert.doesNotThrow(() => buildBriefProgram(form(LIVE, {units: '6', unitsScope: 'total'})));
   assert.throws(() => buildBriefProgram(form(LIVE, {units: '3', unitsScope: 'per_level'})), /تعارض بين الوصف وعدد الشقق: الوصف يذكر 2 في كل دور/);

@@ -172,6 +172,36 @@ class Mark(unittest.TestCase):
         brief = "فيلا فيها:\n- 5 غرف نوم\n- مجلس"
         row = {"id": "x", "source_id": "brief:text", "evidence": "5 غرف نوم"}
         self.assertEqual(B.his_words(brief, row), "5 غرف نوم")
+        # The bracket of «2)» is not one he opened: his own bracket is quoted to its end.
+        for mark in ("2) ", "(2) ", "٢- ", "2. ", "• "):
+            brief = "فيلا فيها:\n%sغرفة سائق (خارجية) مع حمام\n3) مجلس" % mark
+            row = {"id": "x", "source_id": "brief:text", "evidence": "غرفة سائق"}
+            self.assertEqual(B.his_words(brief, row), "غرفة سائق (خارجية) مع حمام", mark)
+
+    def test_a_count_taken_for_the_whole_building_says_so(self):
+        # «في كل دور غرفتا نوم» read as two in all, four drawn: the line hid just the words that explain it.
+        row = {"id": "r", "metric": "stated_room_count", "family": "bedroom", "expected": 2, "label": "عدد غرف النوم",
+               "source": "requested", "source_id": "brief:text", "evidence": "غرفتا نوم", "confirmed": True}
+        ask, = [i["ask"] for i in asked(reviewed(house(), "فيلا، في كل دور غرفتا نوم", [row]))]
+        self.assertEqual((ask["understood"], ask["drawn"]), ("غرفتا نوم في المبنى كله", "4"))
+        for more in ({"level": 1, "expected": 1}, {"expected": 5}):      # of one storey, or more than is drawn
+            got = [i["ask"]["understood"] for i in asked(reviewed(house(), "فيلا، في كل دور غرفتا نوم", [dict(row, **more)]))]
+            self.assertFalse([u for u in got if "المبنى كله" in u], got)
+
+    def test_two_lifts_are_not_understood_as_one(self):
+        for brief, understood in (("فيلا دورين مع مصعدين", "مصعد، ولم نقرأ العدد"), ("فيلا دورين مع 3 مصاعد", "مصعد، ولم نقرأ العدد"),
+                                  ("فيلا دورين مع مصعد", "مصعد"), ("فيلا دورين مع المصعد", "مصعد")):
+            with self.subTest(brief=brief):
+                ask, = [i["ask"] for i in asked(reviewed(house(), brief)) if "صعد" in str(i["ask"]["understood"])]
+                self.assertEqual(ask["understood"], understood)
+
+    def test_rooms_missing_altogether_are_said_before_their_sizes(self):
+        report = reviewed(house(), "فيلا دورين فيها 5 غرف نوم مقاس كل غرفة 6 × 5 م")
+        ask, = [i["ask"] for i in asked(report)]
+        self.assertRegex(ask["drawn"], r"^4 غرف نوم فقط، من [0-9.]+ × [0-9.]+ م إلى ")
+        self.assertEqual((ask["size"], ask["tick"]), (False, "أقبل 4 بدل 5، والمقاسات كما في التصميم"))
+        ask, = [i["ask"] for i in asked(reviewed(house(), "فيلا دورين فيها 4 غرف نوم مقاس كل غرفة 6 × 5 م"))]
+        self.assertTrue(ask["size"], "all are drawn: a matter of sizes")
 
     def test_the_storeys_he_typed_are_met_by_the_count_or_with_the_storeys_his_words_name(self):
         annexed = with_storey(house(), "roof_annex", "الملحق العلوي", "upper")
@@ -189,6 +219,41 @@ class Mark(unittest.TestCase):
 
 class RulesHold(unittest.TestCase):
     """What a careless mark would have let through (the critics' traps)."""
+
+    def test_a_building_larger_than_its_land_is_never_a_line_to_tick(self):
+        for side, plot, row in (("العرض", {"w": 15, "d": 30}, ("site_width_m", 15)), ("العمق", {"w": 20, "d": 20}, ("site_depth_m", 20))):
+            model = house()
+            model["meta"]["acs_plot"] = plot
+            brief = "فيلا على أرض %s م" % row[1]
+            rows = [{"id": i, "metric": metric, "expected": n, "source": "requested", "source_id": "brief:text",
+                     "evidence": "أرض %s م" % row[1], "confirmed": True} for i, metric, n in (
+                         ("land", *row), ("house", row[0].replace("site", "building"), {"w": 18, "d": 28}["w" if "width" in row[0] else "d"]))]
+            with self.subTest(side=side):
+                report = reviewed(model, brief, rows)
+                self.assertEqual((asked(report), report["can_approve"]), ([], False), report["issues"])
+
+    def test_a_basement_that_may_stay_is_told_to_have_no_stair(self):
+        model = with_storey(house(), "basement", "القبو", "ground", stairs=False)
+        model["floors"]["basement"]["rooms"] = [{
+            "id": "cars", "name": "مواقف سيارات", "role": "parking", "rect": [0, 0, 6.2, 11.0], "walls": ["N", "S", "E", "W"],
+            "doors": [{"id": "ramp", "edge": "S", "offset": 1, "width": 3.5, "height": 2.4, "material": "metal"}], "windows": [], "points": []}]
+        told = {}
+        for brief in ("فيلا دورين", "فيلا دورين بدون قبو"):
+            report = reviewed(model, brief)
+            told[brief] = "BASEMENT_WITHOUT_STAIR" in {a.get("code") for a in report["advisories"]}
+        self.assertEqual(told, {"فيلا دورين": True, "فيلا دورين بدون قبو": True})
+        held = [dict(r, source_id="review:owner") for r in rows_of("فيلا دورين بدون قبو")]
+        self.assertNotIn("BASEMENT_WITHOUT_STAIR", {a.get("code") for a in reviewed(model, "فيلا دورين بدون قبو", held)["advisories"]},
+                         "one that has to go gets no advice to add a stair")
+
+    def test_flats_read_in_his_words_never_leave_a_villa_unchecked(self):
+        # Read as a building of flats, the villa's own way in is not checked: the line that says so holds.
+        row = {"id": "flats", "metric": "stated_units_per_level", "expected": 4, "label": "الشقق في كل دور", "source": "requested",
+               "source_id": "brief:text", "evidence": "4 شقق", "confirmed": True}
+        model = house()
+        model["meta"]["type"] = "villa"
+        report = reviewed(model, "في كل دور 4 شقق", [row])
+        self.assertEqual(([i["requirement_id"] for i in holding(report["issues"]) if i.get("requirement_id")], asked(report)), (["flats"], []))
 
     def test_a_storey_ruled_out_with_no_stair_keeps_its_stair_stop(self):
         for kind, name, source, brief in (("roof_annex", "الملحق العلوي", "upper", "فيلا دورين بدون ملحق"),
@@ -449,6 +514,33 @@ class View(Stored):
         self.assertEqual(S.view(self.store, PROJECT, ACTOR)["differences"], [])
         self.assertTrue(self.command(head)["approval"])
 
+    def test_taking_the_design_where_a_room_is_missing_leaves_nothing_to_repair(self):
+        _, rid = self.save("فيلا دورين فيها 5 غرف نوم مقاس كل غرفة 6 × 5 م")
+        line, = S.view(self.store, PROJECT, ACTOR)["differences"]
+        head = S.accept_design_value(self.store, PROJECT, ACTOR, {"action": "accept_design_value", "expected_head": rid,
+                                                                  "requirement_id": line["requirement_id"], "confirmed": True})["head"]
+        shown = S.view(self.store, PROJECT, ACTOR)
+        self.assertTrue(shown["authority"]["can_approve_concept"], shown["review_findings"])
+        self.assertTrue(self.command(head, acknowledge_unmet=[l["key"] for l in shown["differences"]])["approval"])
+
+    def test_a_room_that_is_not_drawn_is_offered_no_larger_size(self):
+        self.save("فيلا دورين، غرفة سائق 3 × 4 م")
+        line, = S.view(self.store, PROJECT, ACTOR)["differences"]
+        self.assertEqual((line["drawn"], line["room_size"]), ("لا غرفة سائق", None))
+
+    def test_a_repair_in_writing_asks_for_what_he_wants_and_nothing_else(self):
+        _, rid = self.save("فيلا دورين فيها 5 غرف نوم مقاس كل غرفة 6 × 5 م، وبدون مجلس، ومصعدين")
+        shown = S.view(self.store, PROJECT, ACTOR)
+        self.assertEqual({l["understood"]: l["change"] for l in shown["differences"]}, {
+            "5 غرف نوم، مقاس كل منها 6 × 5 م صافيًا": "المطلوب: 5 غرف نوم، مقاس كل منها 6 × 5 م صافيًا.",
+            "بلا مجلس": "المطلوب: بلا مجلس.", "مصعد، ولم نقرأ العدد": "المطلوب: مصعد، والعدد كما كتبته في وصفي."})
+        ws = S.workspace(self.store, PROJECT, ACTOR)
+        card = S.blocking_list(ws.get(rid), ws.review(rid))
+        self.assertEqual({c["asked"] for c in card}, {True})
+        for item in card:           # listed under «لا تمنع الاعتماد»: no order to repair before the approval
+            self.assertNotIn("قبل الاعتماد", item["message"])
+            self.assertRegex(item["message"], "^كتبتَ: «.+ في التصميم: ")
+
     def judged(self, brief, **states):
         """The house reviewed with a judgement kept on it: {state: requirement id}."""
         model, rows = house(), rows_of(brief)
@@ -482,6 +574,13 @@ class View(Stored):
 
 class NothingElseMoved(unittest.TestCase):
     """The readers of the review's issues see an asked difference as they saw it before."""
+
+    def test_the_report_of_the_design_does_not_say_it_stops_the_approval(self):
+        import acs_report_facts as RF
+        report = reviewed(house(), MISSED)
+        got = RF.checks_summary(json.dumps([{"module": "acs_brief_check", "blocking": report["issues"], "advisory": []}]))["checks"][0]
+        self.assertEqual((got["blocking"], got["advisory"], len(asked(report))), (0, 2, 2))
+        self.assertIn(["advisory", "كتبتَ: «%s». فهمنا: 5 غرف نوم. في التصميم: 4." % MISSED], got["open"])
 
     def test_the_free_repairs_still_see_it(self):
         import acs_plan_voids as VOIDS

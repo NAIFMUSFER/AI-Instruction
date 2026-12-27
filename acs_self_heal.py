@@ -176,9 +176,14 @@ def drawn_apart(before, after):
     plan, use = copy.deepcopy(before), {lv.get('index'): lv.get('template') for lv in _levels(after)}
     for template, of in own.items():
         plan['floors'][template] = copy.deepcopy(before['floors'][of])
+    left = {lv.get('template') for lv in _levels(plan)}
     for level in _levels(plan):
         if use.get(level.get('index')) in own:
             level['template'] = use[level.get('index')]
+    # A layout no storey uses any more is not a fault of ``before``: told as one, it took the place of the stop
+    # the correction repaired, and a paid correction was thrown away for it (27 Dec 2026).
+    left -= {lv.get('template') for lv in _levels(plan)}
+    plan['floors'] = {k: v for k, v in plan['floors'].items() if k not in left}
     return plan
 
 

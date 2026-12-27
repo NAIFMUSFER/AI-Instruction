@@ -1202,6 +1202,11 @@ def checks_summary(raw):
             continue
         lists = [entry.get(k) if isinstance(entry.get(k), list) else ([entry[k]] if entry.get(k) else [])
                  for k in ("blocking", "advisory")]
+        # What was read in his words is asked about once before the approval; it does not stop it.
+        asked = [f for f in lists[0] if isinstance(f, dict) and isinstance(f.get("ask"), dict)]
+        if asked:
+            from acs_brief_check import ask_line
+            lists = [[f for f in lists[0] if f not in asked], [ask_line(f["ask"]) or f for f in asked] + lists[1]]
         words = [("blocking" if i == 0 else "advisory", _finding(f)) for i, group in enumerate(lists) for f in group]
         arabic = [(kind, w) for kind, w in words if re.search("[%s]" % _AR, w)][:room]
         room -= len(arabic)

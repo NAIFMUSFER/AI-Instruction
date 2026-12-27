@@ -3019,6 +3019,9 @@ export function buildBriefProgram(input) {
       const start=cp(brief)+1;brief+='\n'+evidence;
       source={source:'requested',source_id:'brief:form',evidence,source_span:{start,end:cp(brief)}};
     }
+    // A number of step 1 that his words say too: he reviewed and confirmed it («راجعت الوصف والأرقام»),
+    // so the plan is held to it (acs_brief_check.CONFIRMED_ID); what is only read in his words is asked.
+    if(source.source_id==='brief:text')source={...source,source_id:'brief:confirmed'};
     let id=prior?.id;
     if(!id||usedIds.has(id))id=freshId();else usedIds.add(id);
     requirements.push({id,metric:r.metric,expected:r.expected,...(r.role?{role:r.role}:{}),

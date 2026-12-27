@@ -42,6 +42,8 @@ LIFT_SHAFT_KEY = ROOM_WORDS["lift_shaft"]["key"]
 LENGTH_TOL = 0.05      # m, a stated length (owner 2026-12-01)
 AREA_TOL = 0.03        # 3 % of a stated area
 SOURCE_ID = "brief:text"
+CONFIRMED_ID = "brief:confirmed"     # read in his words, then confirmed by him in step 1 («راجعت الوصف والأرقام»)
+READ_IDS = (SOURCE_ID, CONFIRMED_ID)
 DESIGNER_SOURCE = "designer:building"   # rows the import copied from the design itself (before #1)
 MAX_ROWS = 80
 NONE_STATED = "stated_none"
@@ -3306,7 +3308,7 @@ def _cap_asked(rows, whole):
             if over:
                 source = over[0].get("source_id")
                 row = dict(row, conflict=over[0]["expected"], asked=_cut_words(over[0].get("evidence")),
-                           asked_in="form" if source == "brief:form" else "brief" if source == SOURCE_ID else "chat")
+                           asked_in="form" if source == "brief:form" else "brief" if source in READ_IDS else "chat")
         out.append(row)
     return out
 
@@ -5209,6 +5211,7 @@ _ASK_COUNTS = {
 _ADJECTIVES = ("خارجي", "رياضية", "منزلية")
 _SAID_AS = {"نادي رياضي": "صالة رياضية"}      # «بلا نادي رياضي» is no sentence, and in a home it is a room
 NONE_THERE = "لا يوجد"
+HOLDS = {"holds": True}      # in place of _told: a difference no tick answers, whoever read it
 
 
 def ask(understood, drawn, said=None, tick=None, own=False, size=False, edit=False, held_out=False):
@@ -5226,7 +5229,8 @@ def ask_row(row, told, brief):
     """The ``ask`` of a finding on the requirement ``row``, ``told`` being what _told says of it."""
     edit = row.get("source_id") == CHAT_SOURCE
     none = type(row.get("expected")) in (int, float) and row["expected"] == 0
-    return ask(told["understood"], told["drawn"], his_words(brief, row), told.get("tick"), size=told.get("size"), edit=edit,
+    meant = (told["understood"] or "") + _UNCOUNTED if _several_said(brief, row) else told["understood"]
+    return ask(meant, told["drawn"], his_words(brief, row), told.get("tick"), size=told.get("size"), edit=edit,
                own=edit or none or told.get("own"), held_out=none or told.get("held_out"))
 
 
@@ -5248,13 +5252,13 @@ def his_words(brief, row, limit=ASK_WORDS):
     first = lambda text: " ".join(text.split())
     ends = [m.end() for m in _ASK_ENDS.finditer(brief, 0, a)]
     left, stop = ends[-1] if ends else 0, _ASK_ENDS.search(brief, b)
+    if not left or brief[left - 1] == "\n":        # «- 5 غرف نوم»، «2) غرفة سائق»: the mark of his list is not his word
+        left = _LIST_MARK.match(brief, left, a).end()
     right = stop.start() if stop else len(brief)
     if brief.count("(", left, right) > brief.count(")", left, right):     # «مسبح للأطفال (لا، ألغوه)» to its end
         closed, line = brief.find(")", right), brief.find("\n", right)
         right = closed + 1 if closed >= 0 and (line < 0 or closed < line) else right
     before, words, after = first(brief[left:a]).split(), first(brief[a:b]), first(brief[b:right]).split()
-    if before and before[0] in ("-", "–", "—", "•", "*", "·"):      # the mark of a line of his list is not a word
-        before.pop(0)
     # a span that begins or ends inside a word takes the whole word
     if before and a and not brief[a - 1].isspace() and not brief[a].isspace():
         words = before.pop() + words
@@ -5275,7 +5279,30 @@ def his_words(brief, row, limit=ASK_WORDS):
     return ("…" if before else "") + words + ("…" if after else "")
 
 
+_LIST_MARK = re.compile(r"[ \t]*(?:(?:[-–—•*·]|\(?[0-9٠-٩]{1,2}[)\-–.])[ \t]+)?")
 _ASK_ENDS = re.compile(r"[\n؛;!؟?]|(?<![0-9٠-٩])[.،,]|[.،,](?![0-9٠-٩])")
+
+
+def ask_line(told):
+    """An ``ask`` in one line, as the approval card says it (public/app/ui/approval-differences.mjs differenceParts)."""
+    said, meant, drawn = told.get("said"), str(told.get("understood") or "").rstrip(" .،"), str(told.get("drawn") or "").rstrip(" .،")
+    out = []
+    if told.get("edit"):
+        out += ["طلبتَ في تعديلك: %s." % (meant or said)] if meant or said else []
+    elif said:
+        out += ["كتبتَ: «%s»." % said] + (["فهمنا: %s." % meant] if meant else [])
+    elif meant:
+        out.append("فهمنا من وصفك أنك تريد: %s." % meant)
+    return " ".join(out + (["في التصميم: %s." % drawn] if drawn else []))
+
+
+def ask_request(told):
+    """The same difference as a demand of a written edit: only what he wants. With what is drawn beside
+    it, an edit's own reader took the drawn size for the one asked (27 Dec 2026)."""
+    meant = str(told.get("understood") or "")
+    if meant.endswith(_UNCOUNTED):
+        meant = meant[:-len(_UNCOUNTED)] + "، والعدد كما كتبته في وصفي"
+    return "المطلوب: %s." % meant.strip("…").rstrip(" .،") if meant else None
 
 
 def counted(n, family):
@@ -5315,6 +5342,20 @@ def _like(size, wanted):
     a, b = size
     off = lambda p: sum(abs(x - y) for x, y in zip(p, wanted))
     return (a, b) if off((a, b)) <= off((b, a)) else (b, a)
+
+
+_UNCOUNTED = "، ولم نقرأ العدد"
+
+
+def _several_said(brief, row):
+    """Do his words say more than one of a thing whose number is not read («مصعدين»، «3 مصاعد»)?"""
+    span, said = row.get("source_span"), row.get("evidence")
+    if row.get("metric") != "stated_space_present" or not isinstance(brief, str) or not isinstance(span, dict) or not said \
+            or type(span.get("start")) is not int or brief[span["start"]:span["start"] + len(said)] != said:
+        return False
+    a = span["start"]
+    ending = re.match(r"\w*", brief[a + len(said):]).group(0)
+    return plain(ending) in ("ين", "ان") or (_count((plain(brief[:a]).split() or [""])[-1]) or 0) > 1
 
 
 def understood(row):
@@ -5407,6 +5448,9 @@ def _told_size(row, model, candidates, fits, count, basis):
         return _told(row, have + " فقط بهذا المقاس", "أقبل العدد كما في التصميم")
     sizes = sorted({_like([round(v, 2) for v in _size(r, model, basis)], want) for r in off}, key=lambda p: p[0] * p[1])
     drawn = _pair(*sizes[0]) if len(sizes) == 1 else "من %s إلى %s" % (_pair(*sizes[0]), _pair(*sizes[-1]))
+    if count > len(candidates):     # a room fewer is no matter of sizes: its number comes first
+        have = counted(len(candidates), row["family"]) if row.get("family") in _ASK_COUNTS else _rooms_count(len(candidates))
+        return _told(row, "%s فقط، %s" % (have, drawn), "أقبل %d بدل %d، والمقاسات كما في التصميم" % (len(candidates), count))
     return _told(row, drawn, _instead(drawn, _pair(*want)) if len(sizes) == 1 else "أقبل المقاسات كما في التصميم",
                  size=any(_smaller(p, want) for p in sizes))
 
@@ -5638,8 +5682,10 @@ def _measured(model, row, used, brief):
         if len(rooms) == expected or (bound == "min" and len(rooms) > expected):
             return "ok", "", len(rooms)
         some = _ASK_COUNTS[row["family"]][2] if row.get("family") in _ASK_COUNTS else re.sub(r"^عدد\s+(?:ال)?", "", str(row.get("label") or "هذه الغرف"))
+        # «في كل دور 5 مكاتب» read as 5 in all, 15 drawn: he sees what was misread only when it is said.
+        whole = understood(row) + " في المبنى كله" if level is None and type(expected) is int and 0 < expected < len(rooms) else None
         told = _told(row, str(len(rooms)) if rooms else NONE_THERE,
-                     "وجود %s يناسبني" % some if not expected else _instead(len(rooms), expected if rooms else some))
+                     "وجود %s يناسبني" % some if not expected else _instead(len(rooms), expected if rooms else some), meant=whole)
         if row.get("family") in _EVERY_PATH_FAMILIES and type(expected) is int and bound != "about" \
                 and len(rooms) < expected:
             # G-04 (2026-12-10): a count a school, hotel, hospital or mall states is said as
@@ -5761,8 +5807,11 @@ def _measured(model, row, used, brief):
             return "note", "الشقق في كل دور: طلبتَ %s، والتصميم لا يميّز الشقق في غرفه ليعدّها؛ راجعها بنفسك." % expected, None
         if all(n == expected for n in per):
             return "ok", "", per[0]
+        from acs_residential_access import _typed_house
         return "mismatch", "الشقق في كل دور: طلبتَ %s، وفي التصميم %s." % (
-            expected, "، ".join(str(n) for n in per)), (per[0] if len(set(per)) == 1 else None), _told(row, *flats_drawn(per, expected))
+            expected, "، ".join(str(n) for n in per)), (per[0] if len(set(per)) == 1 else None), (
+                # A house drawn where he wrote of flats: read as flats, its own way in is not checked, so it holds.
+                HOLDS if _typed_house(model) else _told(row, *flats_drawn(per, expected)))
     if metric == "stated_space_present":
         key = row.get("key")
         if key == "majlis" or key in _MAJLIS_NAMED:          # «مجلس رجال»، «مجلس نساء»: a majlis named for them
@@ -5881,7 +5930,7 @@ _DECISION_LINE = re.compile(r"\n(?:طلبك في التعديل بالكتابة
 # The metrics whose number ACS can read from the words alone; a dock row of the
 # brief (stated_dock_count) is read again from the whole brief (REREAD).
 EVIDENCE_METRICS = ("level_count", "site_width_m", "site_depth_m", "dock_count")
-BRIEF_SOURCES = (SOURCE_ID, "brief:form")
+BRIEF_SOURCES = READ_IDS + ("brief:form",)
 _ORDINALS = r"(?:اول|ثان|ثالث|رابع|خامس|سادس|سابع|ثامن|تاسع|عاشر)\S*"
 _STOREY = r"(?:(?:ال)?(?:دور|طابق)\s+)?(?:ال)?"
 _FLOOR_LIST = re.compile(r"(?<!\w)" + _STOREY + r"ارضي((?:\s*(?:[،,+]\s*)?و?\s*" + _STOREY + _ORDINALS + r")+)")
@@ -6212,7 +6261,8 @@ def check(model, requirements, brief, absent=True):
         except (KeyError, TypeError, ValueError, IndexError):
             state, message, told = "note", "تعذّر على ACS مقارنة %s بالتصميم." % _quote(row), []
         # What rests on words a machine read is asked about once; his box, press or decision holds.
-        asked = {"ask": ask_row(row, told[0] if told else _told(row, "غير ذلك"), brief)} if from_words(row) else {}
+        asked = {"ask": ask_row(row, told[0] if told else _told(row, "غير ذلك"), brief)} \
+            if from_words(row) and told[:1] != [HOLDS] else {}
         missed = dict(_mismatch(row, message + STALL_FIX), **asked) if state == "mismatch" else None
         why = settled.get((judged_key(row), missed["message"])) if settled and missed and _excused(missed) else None
         if why is not None:

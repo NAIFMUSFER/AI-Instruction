@@ -627,6 +627,8 @@ def view(store, project_id, actor_id, revision_id=None):
     for item, issue in zip(findings, report.get("issues", [])[:512]):
         if isinstance(issue.get("ask"), dict):     # read in his words: he accepts it, it does not hold the plan
             item["asked"] = True
+            if BRIEF.ask_request(issue["ask"]):       # what «اطلب إصلاحها بالكتابة» asks for
+                item["change"] = BRIEF.ask_request(issue["ask"])
         if isinstance(issue.get("accept"), str):
             item["accept_room"] = issue["accept"]  # «أقبل غرفة بلا نافذة/ضيقة», this room only (#7)
         if isinstance(issue.get("answer"), dict):  # a question only he can answer, and its button (street_answer)
@@ -637,10 +639,12 @@ def view(store, project_id, actor_id, revision_id=None):
             item["place"] = issue["place"]
     # Owner 2026-12-01: a room size he stated that the design does not keep is his
     # to approve («مقاس مقترح»), or a new version grown to it (clear_sizes_version).
+    from acs_room_dimensions import size_targets
     sized = {r.get("id"): r for r in brief_size_rows(revision)}
     for item in findings:
         row = sized.get(item["requirement_id"])
-        if item["code"] == "REQUIREMENT_MISMATCH" and row is not None:
+        if item["code"] == "REQUIREMENT_MISMATCH" and row is not None \
+                and any(rooms for _, rooms in size_targets(review_model, [row])):     # a room that is not drawn does not grow
             item["room_size"] = "proposed" if isinstance(row.get("proposed"), list) else "short"
     approved = ws.approved(rid)
     result["differences"] = differences(review_model, report.get("issues", [])[:512], findings, stated) \
@@ -772,6 +776,10 @@ def _owner_decision(model, brief, requirements, index, value, stated_row):
         requirements[index].update(sides=first, expected=round(first[0] * first[1], 2))
         for key in ("proposed", "proposed_reason", "proposed_also", "accepted"):
             requirements[index].pop(key, None)
+        from acs_room_dimensions import size_targets
+        drawn = max((len(rooms) for _, rooms in size_targets(model, [row])), default=0)
+        if type(row.get("count")) is int and 0 < drawn < row["count"]:
+            requirements[index]["count"] = drawn        # «5 غرف نوم مقاس …» and 4 drawn: he takes the four
         if others:
             requirements[index]["accepted"] = others
     was = row.get("shown") if stated_row else _shown(row["metric"], row.get("expected"))
@@ -970,8 +978,9 @@ def _size_row_valid(row):
 
 def _same_size(a, b):
     """Two stated-size rows for one statement: the same words of the brief, or the same room and sides."""
+    import acs_brief_check as BC
     sa, sb = a.get("source_span"), b.get("source_span")
-    if isinstance(sa, dict) and isinstance(sb, dict) and a.get("source_id") == b.get("source_id") == "brief:text" \
+    if isinstance(sa, dict) and isinstance(sb, dict) and a.get("source_id") in BC.READ_IDS and b.get("source_id") in BC.READ_IDS \
             and min(sa.get("end", 0), sb.get("end", 0)) > max(sa.get("start", 0), sb.get("start", 0)):
         return True
     return (a.get("family"), a.get("master") is True, sorted(a.get("sides") or [])) == \
@@ -1146,7 +1155,8 @@ def stated_rows(command):
     held = {r.get("key") for r in requirements if isinstance(r, dict)
             and r.get("metric") in ("stated_space_present", BC.ABSENT_METRIC)}
     added, counts = [], []
-    for row in BC.extract(brief, requirements):
+    from acs_agent_designer import brief_rows
+    for row in brief_rows(brief, requirements, command.get("typed_lines")):
         if row.get("metric") in (BC.LEVEL_MAX_METRIC, "level_count"):
             counts.append(row)          # the cap is read below, against his count
             continue
@@ -1236,7 +1246,7 @@ def _quick_draws(out):
 
 
 def generation_command(command, *, kept=False):
-    out = checked_command(command, {"job_id", "brief", "requirements", "expected_head", "option", "confirmed", "max_provider_calls", "source_id", "source_mode", "source_read", "resume_job_id", "plot", "program", "reread", "building_type", "as_written"})
+    out = checked_command(command, {"job_id", "brief", "requirements", "expected_head", "option", "confirmed", "max_provider_calls", "source_id", "source_mode", "source_read", "resume_job_id", "plot", "program", "reread", "building_type", "as_written", "typed_lines"})
     if "reread" in out and (out["reread"] is not True or "source_id" not in out):
         raise PlanError("INVALID_PLAN_SOURCE", "«اقرأ الملف من جديد» يكون مع مخطط محفوظ.")
     if "source_id" in out:
@@ -1269,6 +1279,8 @@ def generation_command(command, *, kept=False):
         # its brief may name none, and a clinic read from it would be saved.
         _building_type(out, ask=False)
         TS.refuse_untyped_upload(out.get("building_type"))
+    from acs_designer_workspace import typed_lines_of
+    typed_lines_of(out, brief)     # the sentences his boxes wrote, kept in the command for stated_rows()
     if not isinstance(requirements, list) or not requirements or len(requirements) > 100:
         raise PlanError("INVALID_PROGRAM", "أضف متطلبات مؤكدة للمشروع.")
     _building_type(out, ask=not kept)
@@ -2044,7 +2056,7 @@ def blocking_list(revision, report, every=False):
     out = []
     for item, issue in zip(_finding_rows(model, issues, stated), issues):
         code = str(item.get("code") or "")[:80]
-        message = whole_words(_plain_finding(item["message"], model))
+        message = whole_words(_plain_finding(BRIEF.ask_line(issue["ask"]) if _asked(issue) else item["message"], model))
         if any(o["code"] == code and o["message"] == message for o in out):
             continue
         row = stated.get(item.get("requirement_id"))

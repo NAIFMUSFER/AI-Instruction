@@ -524,9 +524,10 @@ class AMissingStairIsToldOnce(unittest.TestCase):
             (True, 'كتبتَ في وصفك «بدون قبو»، وفي التصميم قبو. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'),
             (False, 'لا يصل درج بين القبو والدور الأرضي. «الدرج» مرسوم في الدور الأرضي ولا يظهر في القبو: ارسمه في موضعه نفسه في القبو.')])
         self.assertFalse(report['can_approve'])
-        # Nor is one offered him to a basement cars enter by a ramp of its own.
+        # One cars enter by a ramp of its own needs none: he may keep it, so he is told, and nothing stops him.
         report = review(with_basement(house(), garage(door('S', 6, 5, kind='garage'))), brief='فيلا دورين بدون قبو')
-        self.assertNotIn('BASEMENT_WITHOUT_STAIR', codes(report) + codes(report, 'advisories'))
+        self.assertIn('BASEMENT_WITHOUT_STAIR', codes(report, 'advisories'))
+        self.assertNotIn('BASEMENT_WITHOUT_STAIR', codes(report))
 
     def test_a_storey_he_ruled_out_between_two_others_hides_no_missing_stair(self):
         def between(model):

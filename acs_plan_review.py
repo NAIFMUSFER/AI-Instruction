@@ -912,13 +912,12 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
                     land = recorded_land(model).get(axis)
                     if _number(actual) and _number(land) and land > 0:
                         if actual - EPS > land:
-                            # The building is wider (deeper) than the land it records.
+                            # The building is wider (deeper) than the land it records: a fault of
+                            # the drawing itself, so no tick answers it, wherever the row was read.
                             issue("REQUIREMENT_MISMATCH" if valid_expected else "INVALID_EXPECTATION", rid,
                                   "%s: المبنى في المخطط %s وهو أكبر من الأرض المسجلة %s." % (
                                       "عرض الموقع" if axis == "w" else "عمق الموقع",
-                                      _shown_value(actual, "m"), _shown_value(land, "m")) if valid_expected else None,
-                                  ("المبنى %s على أرض %s" % (_shown_value(actual, "m"), _shown_value(land, "m")),
-                                   "أقبل التصميم كما هو") if valid_expected else None)
+                                      _shown_value(actual, "m"), _shown_value(land, "m")) if valid_expected else None)
                             continue
                         actual = land
                     else:
@@ -1299,6 +1298,7 @@ def _said_once(issues, rows) -> list:
     by_id = {r.get("id"): r for r in rows if isinstance(r, dict)}
     rank = lambda i: (0 if not i.get("ask") else 1 if i["ask"]["held_out"] else 2 if i["ask"]["said"] else 3)
     subjects = [_subject(i, by_id.get(i.get("requirement_id")) or {}) for i in issues]
+    bare = lambda said: re.sub(r"(?<!\w)ال(?=\w{2})", "", str(said))      # «غرفة السائق 3 × 4 م» and «غرفة سائق»
     gone = set()
     for a, issue in enumerate(issues):
         ask = issue.get("ask")
@@ -1320,7 +1320,7 @@ def _said_once(issues, rows) -> list:
             # «مسبح 4 × 8 م» and «مسبح», none drawn: one missing thing, said with the size he gave it.
             if ask["drawn"].startswith("لا ") and isinstance(other.get("ask"), dict) \
                     and other["ask"]["drawn"] == ask["drawn"] and other["ask"]["tick"] == ask["tick"] \
-                    and str(other["ask"]["understood"]).startswith(str(ask["understood"]) + " ") and rank(other) <= rank(issue):
+                    and bare(other["ask"]["understood"]).startswith(bare(ask["understood"]) + " ") and rank(other) <= rank(issue):
                 gone.add(a)
                 break
     # A land said by its two sides is not asked about again side by side.
@@ -1642,7 +1642,7 @@ class PlanWorkspace:
                 if not isinstance(notes, list) or any(
                         not isinstance(item, dict) or not _id(item.get("code")) for item in notes):
                     raise PlanError("INVALID_VERIFICATION", "Malformed advisory")
-                if "basement" in ruled_blocked:     # no advice to add a stair to the basement he wrote against
+                if "basement" in ruled_held:        # no advice to add a stair to a basement that may not stay
                     notes = [item for item in notes if item["code"] != "BASEMENT_WITHOUT_STAIR"]
                 ran.append("topology")
             except Exception:

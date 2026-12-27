@@ -822,10 +822,10 @@ class WhatHeTypedInTheOtherBoxes(unittest.TestCase):
     def told(self, rows, metric):
         return [(r["expected"], r["source_id"]) for r in rows if r["metric"] == metric]
 
-    def test_the_command_keeps_them_and_takes_only_whole_lines_of_the_brief(self):
+    def test_the_command_keeps_them(self):
         self.assertEqual(DW.design_command(self.command())["typed_lines"], self.LINES)
         self.assertNotIn("typed_lines", DW.design_command({k: v for k, v in self.command().items() if k != "typed_lines"}))
-        for bad in ("غرفة سائق.", ["غرفة سائق"], ["6 غرف نوم."], ["غرفة خادمة."], [""], [5], ["المجموع 6 غرف نوم.\nصالة 6 × 7 م."],
+        for bad in ("غرفة سائق.", [""], [5], ["المجموع 6 غرف نوم.\nصالة 6 × 7 م."],
                     ["س" * 301], ["غرفة سائق."] * 61):
             with self.subTest(bad=str(bad)[:40]):
                 sent = self.command()
@@ -840,6 +840,30 @@ class WhatHeTypedInTheOtherBoxes(unittest.TestCase):
                     self.assertRegex(str(refused.exception), "[\u0600-\u06ff]")
         listed = {"action": "design_rows", "brief": self.command()["brief"]}
         self.assertEqual(DW.held_rows(dict(listed, typed_lines=self.LINES)), DW.held_rows(listed), "the list is the same")
+
+    def test_a_value_his_words_say_too_is_his_entry_and_is_not_said_twice(self):
+        # The page names such a sentence without adding it to the brief (core/typed-lines.mjs ``same``).
+        for words, line, metric, held in (
+                ("فيلا فيها ست غرف نوم.", "المجموع 6 غرف نوم.", "stated_room_count", 6),
+                ("فيلا، المجلس 6 × 5 م.", "المجلس 6 × 5 م.", "stated_room_size_m", 30.0),
+                ("فيلا مع غرفة سائق.", "غرفة سائق.", "stated_space_present", 1),
+                ("مستودع فيه 3 أرصفة تحميل.", "3 أرصفة تحميل.", "stated_dock_count", 3)):
+            with self.subTest(line=line):
+                sent = DW.design_command(self.command((), words, typed_lines=[line]))
+                rows = D.requirements_for(None, [], sent["brief"], sent["typed_lines"])
+                self.assertEqual(self.told(rows, metric), [(held, "brief:form")])
+                self.assertEqual(self.told(D.requirements_for(None, [], words), metric), [(held, "brief:text")])
+        # Named, and not what the words say: nothing is marked and nothing is added.
+        self.assertEqual(self.told(D.requirements_for(None, [], "فيلا فيها 6 غرف نوم.", ["المجموع 5 غرف نوم."]), "stated_room_count"),
+                         [(6, "brief:text")])
+
+    def test_the_quick_generator_marks_them_too(self):
+        words = "مستودع على أرض 40 × 50 م. 9 مواقف سيارات. 3 أرصفة تحميل."
+        base = [{"id": "l", "metric": "level_count", "expected": 1, "source": "requested", "source_id": "brief:confirmed",
+                 "evidence": "مستودع", "confirmed": True}]
+        rows = S.stated_rows({"brief": words, "requirements": base, "typed_lines": ["9 مواقف سيارات."], "building_type": "warehouse"})
+        self.assertEqual((self.told(rows, "stated_parking_count"), self.told(rows, "stated_dock_count")),
+                         ([(9, "brief:form")], [(3, "brief:text")]))
 
     def test_a_number_he_typed_stands_in_place_of_another_number_in_his_words(self):
         # Read together, 5 bedrooms in the words and 4 in the box left no row, and 3 bays and 2 left the words' alone.

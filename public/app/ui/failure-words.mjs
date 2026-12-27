@@ -129,9 +129,9 @@ export function retryStatus(job,state,{button='صمّم المشروع بالك�
 }
 export const needsRepair=job=>job?.outcome==='needs_repair'&&typeof job.revision_id==='string';
 // One plain line per blocking finding, at most twelve, as the server lists them; ``asked``: the
-// lines he only reads before he approves, listed apart.
+// lines he only reads before he approves, listed apart, as many.
 export function repairLines(job,names={},asked=false){
-  return (Array.isArray(job?.blocking)?job.blocking:[]).slice(0,12).filter(b=>(b?.asked===true)===asked)
+  return (Array.isArray(job?.blocking)?job.blocking:[]).filter(b=>(b?.asked===true)===asked).slice(0,12)
     .map(b=>(arabic(b?.message)&&b.message.length<=400?b.message:'')||names[b?.code]||(asked?REPAIR_ASKED_OTHER:REPAIR_OTHER));
 }
 // The findings past the list, counted (the server lists at most twelve, each kind first).

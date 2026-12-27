@@ -238,6 +238,8 @@ async function boxesTravelWithAnotherType(K){
  await K.shot(page,'other-type-quick');await page.locator('#cwConfirmGenerate').click();
  for(let i=0;i<200&&!context.calls.some(c=>/^generate /.test(c));i++)await K.delay(100);
  const quick=context.sent.findLast(b=>b.action==='generate');assert.ok(quick.brief.includes(LAND[2]),quick.brief);assert.equal(quick.plot,undefined);
+ // named to the server as his own entry, so the plan is held to them as after a full design
+ for(const part of [LAND[0],LAND[2]])assert.ok((quick.typed_lines||[]).some(l=>l.includes(part)),part+' in '+JSON.stringify(quick.typed_lines));
  assert.match(context.calls.find(c=>/^generate /.test(c))||'',/^generate 20\d$/,context.calls.slice(-4).join(', '));
  assert.deepEqual(context.errors,[]);
 }

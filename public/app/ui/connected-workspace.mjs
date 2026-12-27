@@ -1078,7 +1078,7 @@ async function renderState(data, {keepStep=false}={}) {
         if(!own.includes(ask))box.value=own?own+'\n'+ask:ask;box.focus();$('cwChatForm').scrollIntoView({block:'center',behavior:scrollMotion()});});
     }
     if(!findings.length)el('li','لا توجد ملاحظات في الفحوصات المنفذة.', $('cwIssues')).dataset.severity='ok';
-    $('cwIssuesSummary').textContent=!findings.length?'✓ لا ملاحظات في فحوص ACS التخطيطية.':waiting&&!fixCount&&!infoCount?NOTHING_TO_FIX+' و'+waitingInApproval(waiting):[fixCount?(fixCount===1?'ملاحظة واحدة تحتاج إصلاحًا':fixCount===2?'ملاحظتان تحتاجان إصلاحًا':notesCount(fixCount)+' تحتاج إصلاحًا'):'',infoCount?(infoCount===1?'ملاحظة واحدة للعلم':notesCount(infoCount)+' للعلم'):''].filter(Boolean).join(' · ')
+    $('cwIssuesSummary').textContent=!findings.length?'✓ لا ملاحظات في فحوص ACS التخطيطية.':!fixCount&&!infoCount?NOTHING_TO_FIX+(waiting?' و'+waitingInApproval(waiting):''):[fixCount?(fixCount===1?'ملاحظة واحدة تحتاج إصلاحًا':fixCount===2?'ملاحظتان تحتاجان إصلاحًا':notesCount(fixCount)+' تحتاج إصلاحًا'):'',infoCount?(infoCount===1?'ملاحظة واحدة للعلم':notesCount(infoCount)+' للعلم'):''].filter(Boolean).join(' · ')
       // Final UI/UX audit FU-07: «معتمدة» beside notes to fix read as a contradiction.
       +(fixCount&&data.history?.some(row=>row.revision_id===data.revision_id&&row.state==='APPROVED')?'. اعتمدتَ هذه النسخة تخطيطيًا مع هذه الملاحظات؛ عالجها مع مهندسك قبل التنفيذ، أو اطلب إصلاحها هنا فتُحفظ نسخة جديدة.':'')+(waiting&&fixCount+infoCount?'. و'+waitingInApproval(waiting):'');
     differences?.fill({revisionId:data.revision_id,differences:data.differences,accepted:data.accepted_differences,uploaded,show:data.revision_id===data.head,ready:data.authority?.can_approve_concept===true,
@@ -1664,7 +1664,9 @@ async function generation(option) {
   const name=source.source_id?'قراءة المخطط المرفوع':'«'+(root.querySelector('[data-option="'+option+'"]')?.closest('article')?.querySelector('h2')?.textContent.replace(/\s*·\s*مقترح لك$/,'')||'البديل '+option)+'»';
   const read=source.source_id?planUpload.confirm(source):null;
   // B6: he reads first what ACS will not do.
-  const missing=source.source_id?[]:await quickNotDone(program);
+  // What the boxes hold is named as his own entry (a home's go as rows of their own).
+  const {missing,named}=source.source_id?{missing:[],named:[]}:await quickNotDone(program,home?[]:[...typed.lines,...typed.same]);
+  if(named.length)body.typed_lines=named;
   if(!await confirmPaid(read?read.text:'سيبدأ إعداد '+name+'. يستغرق عادةً من ثلاث إلى عشر دقائق، ونحو ربع ساعة لمبنى من ثلاثة أدوار. التكلفة: حتى '+requestsText(body.max_provider_calls)+' للذكاء الاصطناعي، '+FREE_TRIAL+'؛ هذا حد أعلى ولا يُستخدم منه إلا ما يلزم. يمكنك مغادرة الصفحة والعودة لمتابعته.',read?read.go:'ابدأ التوليد',read?.title,asked,missing)){status(read?'لم تبدأ القراءة، ولم يُستخدم أي طلب للذكاء الاصطناعي.':'لم يبدأ التوليد، ولم يُستخدم أي طلب للذكاء الاصطناعي.');return;}
   beginJob(body.job_id,null,!!read);
   Object.assign(body,plot);
@@ -1696,8 +1698,9 @@ const DESIGN_FILES={'plans.pdf':'المخططات PDF','plans.dxf':'ملف AutoC
 // «ملفات للمهندس» in every view, named as the report names them (REPORT_FILES).
 const ENGINEER_FILES={'program.json':'برنامج الطلب','building.json':'ملف المبنى','checks.json':'ملف الفحوص'};
 // FB-06 (D1-12): the quick run lists what the server reads (design_rows), else the page's rows.
-async function quickNotDone(p){let s=null;try{s=briefEditor.stated(p.brief,true);}catch(e){}
-  return (s&&(await designHeld(api,s.requirements.length?s.brief:p.brief,s.requirements,{quick:1})).notDone)||notDoneRows(p.requirements,{drawing:true});}
+async function quickNotDone(p,named){let s=null;try{s=briefEditor.stated(p.brief,true);}catch(e){}
+  const read=s&&await designHeld(api,s.requirements.length?s.brief:p.brief,s.requirements,{quick:1},null,'',true,named);
+  return {missing:read?.notDone||notDoneRows(p.requirements,{drawing:true}),named:read?.typed||[]};}
 // ACS's own notes on a saved design (acs_designer_workspace.notices): plain Arabic, bounded.
 const designNotices=v=>Array.isArray(v)?v.filter(n=>typeof n==='string'&&n.length<=600&&/[\u0600-\u06FF]/.test(n)).slice(0,8):[];
 // Final audit FV-4: «ليس الآن» told the owner the description was saved as it was, and a new
@@ -1747,7 +1750,7 @@ async function designFull(){
   if(briefLength(sent)>designerBriefMax())throw new Error('مع ما كتبته في الخانات يصير '+overLimitText(briefLength(sent),designerBriefMax()));
   // A drawing sent without a description: the drawing is the request, and only his boxes are told.
   const note=typedNote(typed,false,!!brief);
-  const holds=brief||stated.requirements.length||note?await designHeld(api,sent,stated.requirements,source,doubts,note,!!brief,typed.lines):null;
+  const holds=brief||stated.requirements.length||note?await designHeld(api,sent,stated.requirements,source,doubts,note,!!brief,[...typed.lines,...typed.same]):null;
   const kind=typePick.line(),go=uploaded?confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds,undefined,kind)
     :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds,undefined,kind);
   if(!await go){

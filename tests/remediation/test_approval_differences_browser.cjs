@@ -107,6 +107,7 @@ async function readsAndApproves(K,size,name,studio=false){
  if(!studio)await page.locator('[data-step="3"]').click();else await approvalSection(K,page,size);
  await page.locator('#cwDifferences').scrollIntoViewIfNeeded();
  now=await read(page);assert.equal(now.title,'اعتمدتَ هذه النسخة وفيها 6 فروق عن وصفك');assert.deepEqual(now.ticks,[]);assert.equal(now.lines.length,6);
+ assert.ok(now.summary.startsWith('لا ملاحظات تحتاج إصلاحًا.'),'what he accepted is no note to repair: '+now.summary);
  assert.equal(await page.locator('#cwDifferences details').evaluate(d=>d.open),false);
  await K.shot(page,name+'-4-approved');await page.locator('#cwDifferences summary').click();
  assert.equal(await page.locator('#cwDifferences .cw-diff-line').first().isVisible(),true);await K.shot(page,name+'-5-approved-open');

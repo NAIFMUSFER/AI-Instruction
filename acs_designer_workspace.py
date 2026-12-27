@@ -476,14 +476,14 @@ TYPED_LINES, TYPED_LINE_CHARS = 60, 300
 
 
 def typed_lines_of(command, brief):
-    """The sentences his boxes added to the description (public/app/core/typed-lines.mjs), as the page
-    names them beside it (``typed_lines``): each a whole line of ``brief``, so a row read from one is
-    known to be his entry and not a reading of his words (D.requirements_for)."""
+    """What his boxes hold, as sentences the page names beside the description (``typed_lines``,
+    public/app/core/typed-lines.mjs): those it added to ``brief`` as whole lines, and those of values
+    his own words say too, which are not said twice. A row that says what one of them says is his
+    entry and not a reading of his words (D.brief_rows)."""
     lines = command.get("typed_lines", [])
     if not isinstance(lines, list) or len(lines) > TYPED_LINES or not all(
-            isinstance(line, str) and line.strip() and len(line) <= TYPED_LINE_CHARS for line in lines) \
-            or not {line.strip() for line in lines} <= {line.strip() for line in brief.split("\n")}:
-        raise PlanError("INVALID_PLAN_COMMAND", "ما كُتب في الخانات لا يطابق الوصف المرسل. حدّث الصفحة ثم أعد المحاولة.")
+            isinstance(line, str) and line.strip() and "\n" not in line and len(line) <= TYPED_LINE_CHARS for line in lines):
+        raise PlanError("INVALID_PLAN_COMMAND", "ما كُتب في الخانات غير صالح. حدّث الصفحة ثم أعد المحاولة.")
     return lines
 
 
@@ -662,10 +662,10 @@ def held_rows(command, doubts=None):
         raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع أولًا.")
     if len(brief.strip()) > D.BRIEF_MAX_CHARS:
         raise PlanError("DESCRIPTION_TOO_LONG", brief_length_message(len(brief.strip())))
-    typed_lines_of(out, brief)           # refused here as the start would refuse them
+    typed = typed_lines_of(out, brief)   # refused here as the start would refuse them
     closed_types_refused(brief)          # said before the owner confirms the design
     stated = stated_requirements(out["requirements"], brief, doubts) if "requirements" in out else []
-    rows, read = [], D.requirements_for(None, stated, brief)
+    rows, read = [], D.requirements_for(None, stated, brief, typed)
     if out.get("source_id") is None:     # FB-08: an uploaded plan is the request itself
         before_design(brief, read, stated, ask=out.get("quick") is not True, doubts=doubts)
     for row in read:
