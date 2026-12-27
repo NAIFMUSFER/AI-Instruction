@@ -596,14 +596,14 @@ def _opens_with_a_thing(low, start):
 _STANDS_APART = r'(?:' + _OWN_SETBACK + r'|مسبح|محل|معرض|معارض)'
 _STREETS_LIST = re.compile(r'(?<![ء-ي])[وبل]?(?:ال)?(?:شوارع|شارعين|شارعان)(?![ء-ي])(?:(?!ارتداد)[^.\n؛]|(?<=\d)\.(?=\d))*')
 
-
-_SETBACK_OF_IT = re.compile(r'ارتداد[^\d.\n؛،,]*$')           # «ارتداد الشارع 6 م»، «الارتداد الأمامي من الشارع 6 م»
+# «ارتداد الشارع 6 م»، «الارتداد الأمامي من الشارع 6 م»، «الارتداد من الشارع الشمالي 4 م ومن الشارع الغربي 3 م».
+_SETBACK_OF_IT = re.compile(r'ارتداد(?:[^\d.\n؛،,]*|[^.\n؛]*\sو(?:من|عن)\s+(?:ال)?)$')
 # «شارع واحد شمالي 12 م»، «طريق الملك فهد عرض 80 م من الجنوب».
 _STREET_NUMBER = re.compile(r'(?<![ء-ي])[وفبل]{0,2}(?:ال)?(?:شارع|طريق)(?![ء-ي])(?:\s+(?!ارتداد|و(?:ال|من|عن|علي))[ء-ي]+){0,5}\s+(?P<n>\d+(?:\.\d+)?)')
 # «أطوال الأرض: شمال 20 م، شرق 30 م»، «واجهتها الشمالية 20 م»: the land's own sides.
 _LAND_SIDES = re.compile(r'(?<![ء-ي])[وب]?(?:ال)?(?:اطوال|ابعاد|اضلاع|حدود|مقاسات|ضلع|واجه(?:ه|ات|تها|ته|تي)|(?:طول|عرض)(?:ها|ه)?)(?![ء-ي])(?:(?!ارتداد|يرتد|ترتد)[^.\n؛]|(?<=\d)\.(?=\d))*')
-
-
+# «حديقة جنوبية 4 م»، «حوش جانبي 4 م»: the thing's own size.
+_THING_ON_A_SIDE = re.compile(r'(?<![ء-ي])[وب]?(?:ال)?(?:حديق[هة]|حوش|فناء|رصيف|مجلس|ممر|مواقف|موقف|مظل[هة])\s+(?:ال)?(?:امام|خلف|جانب|شمال|جنوب|شرق|غرب)\S*\s+(?:بعرض\s+|بعمق\s+)?\d+(?:\.\d+)?')
 # A number too large for an unnamed setback is one only where «ارتداد» opens its clause or its list
 # («الارتدادات: أمامي 15 م، جانبي 12 م»), not in «الارتداد 4 م و3 م، الشمالي 20 م والشرقي 15 م».
 _LIST_OF_SETBACKS = re.compile(r'ارتداد(?:[^.\n؛،,]|(?<=\d)\.(?=\d))*$|ارتداد[^\d.\n؛،,]*[:：](?:[^.\n؛]|(?<=\d)\.(?=\d))*$')
@@ -615,6 +615,7 @@ def _no_setbacks(low):
     setbacks of 15, 30 and 20 m. A number after «شارع» is a setback only where «ارتداد» is said of it."""
     out = [m.span() for m in _STREETS_LIST.finditer(low)]
     out += [m.span() for m in _LAND_SIDES.finditer(low) if not _SETBACK_OF_IT.search(low[max(0, m.start() - 60):m.start()])]
+    out += [m.span() for m in _THING_ON_A_SIDE.finditer(low)]
     out += [m.span('n') for m in _STREET_NUMBER.finditer(low) if not _SETBACK_OF_IT.search(low[max(0, m.start() - 60):m.start()])]
     return out
 

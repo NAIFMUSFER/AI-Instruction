@@ -2237,21 +2237,35 @@ const WH_PLOT_TERM=/(?:ال)?(?:أرض|ارض)|قطع[ةه]|(?:ال)?صك|(?:ا�
    العرض ثم العمق بالكلمات يُقرأ كـ«١٦٠×١٠٠» في موضعه، ولمن هو بما قبله (المراجعة ٠٨). */
 const WH_WIDTH_DEPTH=new RegExp('(?<![\\u0621-\\u064A\\u0671-\\u06D3])(ب?عرض(?:ه|ها)?(?:\\s+(?:ال)?(?:مبنى|مبناه|مستودع|أرض|ارض|قطعة|قطعه|موقع))?)'
   +'\\s*(\\d{1,4}(?:\\.\\d+)?)\\s*(?:م|متر|مترا|m)?\\s*[،,]?\\s*و\\s*ب?عمق(?:ه|ها)?\\s*(\\d{1,4}(?:\\.\\d+)?)(?![\\d.])','g');
+/* كل مقاس بصاحبه: آخر «مبنى» أو «أرض» قبله في جملته، و`store` لما تلا «مستودع» نفسه («وأبغى عليها مستودع 40×60»). */
+const WH_STORE_SIZE=/(?<!(?:أرض|ارض|موقع|قطع[ةه])\s+(?:ال)?)(?:مستودع|هنجر|هنقر|مخزن)[ء-ي]*(?:\s+(?!و)[ء-ي]+){0,3}\s*$/;
 function warehousePairs(t){
   return [...t.matchAll(/(\d{1,4}(?:\.\d+)?)\s*(?:م|متر|مترا|m)?\s*(?:[×xX*]|في)\s*(\d{1,4}(?:\.\d+)?)/g)].map(m=>({w:+m[1],d:+m[2],at:m.index,lead:''}))
-    .concat([...t.matchAll(WH_WIDTH_DEPTH)].map(m=>({w:+m[2],d:+m[3],at:m.index,lead:m[1]})));
+    .concat([...t.matchAll(WH_WIDTH_DEPTH)].map(m=>({w:+m[2],d:+m[3],at:m.index,lead:m[1]})))
+    .map(({w,d,at,lead})=>{
+      const before=(t.slice(Math.max(0,at-40),at)+lead).split(/[.\n؟?!؛;،,]/).pop();
+      let owner=null,last=-1;
+      for(const [re,role] of [[WH_BLDG_TERM,'building'],[WH_PLOT_TERM,'plot']]) for(const x of before.matchAll(re)) if(x.index>last){last=x.index;owner=role;}
+      return {w,d,at,owner,store:owner!=='building'&&WH_STORE_SIZE.exec(before)?.index>last};
+    });
 }
+/* مقاس الوصف يغلب مقاس الحقل، ما لم يختر الزائر الحقل، ويُقال أيّهما اعتُمد. */
+const whPick=(form,notes)=>(text,field,key,label)=>{
+  if(text&&field&&(text.w!==field.w||text.d!==field.d)){
+    if(form?.prefer?.[key]==='form') return field;
+    notes.push('وصفك يذكر '+label+' '+text.w+'×'+text.d+' م والحقل '+field.w+'×'+field.d+' م؛ اعتمدنا الوصف.');
+  }
+  return text||field;};
 function warehouseDimensions(txt,form,W,D){
   const t=whText(txt), found={building:[],plot:[]}, unclear=[], out={building:null,plot:null,notes:[]};
-  for(const {w,d,at,lead} of warehousePairs(t)){
-    const before=(t.slice(Math.max(0,at-40),at)+lead).split(/[.\n؟?!؛;،,]/).pop();
-    let owner=null,last=-1;
-    for(const [re,role] of [[WH_BLDG_TERM,'building'],[WH_PLOT_TERM,'plot']]) for(const x of before.matchAll(re)) if(x.index>last){last=x.index;owner=role;}
-    if(owner) found[owner].push({w,d}); else if(Math.min(w,d)>=15) unclear.push({w,d});
-  }
-  const one=(list,label)=>{const u=[...new Set(list.map(v=>v.w+'×'+v.d))];
+  for(const {w,d,owner,store} of warehousePairs(t))
+    if(owner) found[owner].push({w,d,store}); else if(Math.min(w,d)>=15) unclear.push({w,d});
+  // «أرض 60×100 وأبغى عليها مستودع 40×60»: مقاسان لاثنين، لا مقاسان للأرض. و«باب 5×6» ليس مقاس أرض ولا مبنى.
+  const kinds=list=>[...new Set(list.map(v=>v.w+'×'+v.d))], ground=found.plot.filter(v=>!v.store);
+  if(ground.length&&!found.building.length&&kinds(found.plot).length>1){found.building=found.plot.filter(v=>v.store);found.plot=ground;}
+  const one=(all,label)=>{const large=all.filter(v=>Math.min(v.w,v.d)>=8), list=large.length?large:all, u=kinds(list);
     if(u.length>1) warehouseUnsupported('ذكرت أكثر من مقاس لـ'+label+' ('+u.join(' و')+' م). اذكر مقاساً واحداً.');
-    return list.length?{...list[0],source:'text'}:null;};
+    return list.length?{w:list[0].w,d:list[0].d,source:'text'}:null;};
   const num=v=>{const n=+v;return Number.isFinite(n)&&n>0?n:undefined;};
   const fb=form&&num(form.width)&&num(form.depth)?{w:num(form.width),d:num(form.depth),source:'form'}:null;
   const fp=form&&num(form.plotWidth)&&num(form.plotDepth)?{w:num(form.plotWidth),d:num(form.plotDepth),source:'form'}:null;
@@ -2263,12 +2277,7 @@ function warehouseDimensions(txt,form,W,D){
     warehouseAsk('هل '+u.w+'×'+u.d+' م أبعاد الأرض أم أبعاد المبنى نفسه؟ إن كانت الأرض نترك منها ساحة للشاحنات أمام الأرصفة، وإن كانت المبنى نبنيه بهذا المقاس.',['dimension_owner'],
       ['الأرض '+u.w+'×'+u.d,'المبنى '+u.w+'×'+u.d]);
   }
-  const pick=(text,field,key,label)=>{
-    if(text&&field&&!same(text,field)){
-      if(form?.prefer?.[key]==='form') return field;
-      out.notes.push('وصفك يذكر '+label+' '+text.w+'×'+text.d+' م والحقل '+field.w+'×'+field.d+' م؛ اعتمدنا الوصف.');
-    }
-    return text||field;};
+  const pick=whPick(form,out.notes);
   out.building=pick(b,fb,'width','المبنى'); out.plot=pick(p,fp,'plot','الأرض');
   if(!out.building&&!out.plot){
     if(form) warehouseAsk('اذكر أبعاد المبنى أو الأرض بالمتر، مثل «الأرض 80×50» أو «المبنى 60×40».',['building_or_plot_size']);
@@ -2278,17 +2287,22 @@ function warehouseDimensions(txt,form,W,D){
     warehouseUnsupported('المبنى '+out.building.w+'×'+out.building.d+' م أكبر من الأرض '+out.plot.w+'×'+out.plot.d+' م. صحّح أحد المقاسين.');
   return out;
 }
-/* وصفٌ لا يسمّي قسماً يُعرض له النموذج الجاهز: على أرضه أو بمقاس مبناه إن ذكرهما، ومقاسٌ بلا «الأرض» أو
-   «المبنى» يُعدّ أرضاً. ويُحفظ ما ذكره ليُقال ما استُعمل منه (core/local-apartment.mjs sampleDrawn). */
+/* وصفٌ لا يسمّي قسماً يُعرض له النموذج الجاهز: على أرضه، أو بمقاس مبناه إن لم يذكر أرضاً. ومقاسٌ وحيد بلا «الأرض»
+   أو «المبنى» يُعدّ أرضاً. ولا يوقفه مقاس ثانٍ: يُحفظ ما ذكره ليُقال ما لم يُستعمل منه (core/local-apartment.mjs sampleDrawn). */
 function warehouseSample(txt,form,W,D,opt){
-  let size=null;
-  try{ size=warehouseDimensions(txt,form,W,D); }catch(error){ if(!error.question) throw error; }
-  const own=size?.building, free=size?null:warehousePairs(whText(txt)).find(p=>Math.min(p.w,p.d)>=15);
-  const land=free||(size?.plot?.source!=='argument'?size?.plot:null);
+  const box=(w,d)=>+w>0&&+d>0?{w:+w,d:+d,source:'form'}:null, same=(a,b)=>Boolean(a&&b)&&a.w===b.w&&a.d===b.d;
+  const fits=(a,b)=>a.w<=b.w&&a.d<=b.d||a.w<=b.d&&a.d<=b.w, notes=[], pick=whPick(form,notes);
+  const said=warehousePairs(whText(txt)).filter(p=>Math.min(p.w,p.d)>=(p.owner||p.store?8:15)).sort((a,b)=>a.at-b.at);
+  let land=pick(said.find(p=>p.owner==='plot'&&!p.store)||null,box(form?.plotWidth,form?.plotDepth),'plot','الأرض');
+  let own=pick(said.find(p=>p.owner==='building')||null,box(form?.width,form?.depth),'width','المبنى');
+  if(own&&land&&!fits(own,land)) warehouseUnsupported('المبنى '+own.w+'×'+own.d+' م أكبر من الأرض '+land.w+'×'+land.d+' م. صحّح أحد المقاسين.');
+  const assumed=!land&&!own&&said.find(p=>p.store||!p.owner)||null;
+  if(assumed) land=assumed; else if(land&&!own) own=said.find(p=>p.store&&!same(p,land)&&fits(p,land))||null;
   const ground=land||(own?{w:own.w,d:own.d<25?own.d:own.d+2*WH_DEF.apron_m}:{w:W,d:D});
   const model=warehouseModel(ground.w,ground.d,opt), used=land&&model.site.w===land.w&&model.site.d===land.d;
+  const others=said.filter((p,i)=>!same(p,land)&&!same(p,own)&&said.findIndex(q=>same(p,q))===i).map(p=>[p.w,p.d]);
   Object.assign(model.meta.acs_warehouse,{plot_source:used?land.source||'text':'sample',
-    said:{building:own?[own.w,own.d]:null,plot:land?[land.w,land.d]:null,assumed:Boolean(free),notes:size?.notes||[]}});
+    said:{building:own?[own.w,own.d]:null,plot:land?[land.w,land.d]:null,assumed:Boolean(assumed),others,notes}});
   return model;
 }
 /* تحويل غرفة من الإطار القانوني (الاستلام شمالاً) إلى الإطار الفعلي بعدد أرباع دورة

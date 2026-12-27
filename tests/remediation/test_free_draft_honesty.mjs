@@ -94,11 +94,28 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
     ['مستودع بعرض 40 م وعمق 60 م',{},[40,36],{w:40,d:60},/عددنا 40 × 60 م مقاس الأرض/],
     ['مستودع صغير 20 × 15 م',{},[30,25],none,/مبناه 30 × 25 م.*المقاس الذي ذكرته \(20 × 15 م\) لم يُستعمل، فأصغر أرض للنموذج 30 × 25 م\./],
     ['مستودع، المبنى 20 × 15 م',{},[30,25],none,/مقاس المبنى الذي ذكرته \(20 × 15 م\) لم يُستعمل/],
+    // His land and his warehouse in one sentence, in either order: neither is told as the other (second checker).
+    ['عندي أرض 60×100 وأبغى عليها مستودع 40×60',{},[60,76],{w:60,d:100},/على أرض 60 × 100 م، مبناه 60 × 76 م.*مقاس المبنى الذي ذكرته \(40 × 60 م\) لم يُستعمل/],
+    ['مستودع 40×60 على أرض 50×80',{},[50,56],{w:50,d:80},/على أرض 50 × 80 م.*مقاس المبنى الذي ذكرته \(40 × 60 م\) لم يُستعمل/],
+    ['هنقر حديد ٢٠×٤٠ بالأرض ٤٠×٧٠',{},[40,46],{w:40,d:70},/على أرض 40 × 70 م.*مقاس المبنى الذي ذكرته \(20 × 40 م\)/],
+    ['مستودع مقاس 35 في 50 متر، مساحة الأرض 60 في 90 متر',{},[60,66],{w:60,d:90},/على أرض 60 × 90 م.*مقاس المبنى الذي ذكرته \(35 × 50 م\)/],
+    ['أبغى مستودع 30×50 م',{plotWidth:'60',plotDepth:'80'},[60,56],{w:60,d:80},/على أرض 60 × 80 م.*مقاس المبنى الذي ذكرته \(30 × 50 م\)/],
+    // A door is no land, and a second land is named, not refused.
+    ['مستودع على أرض 60×80 باب الدخول 5×6',{},[60,56],{w:60,d:80},/على أرض 60 × 80 م، مبناه 60 × 56 م\. مقاس مبناه وأقسامه وأعداد أرصفته من النموذج، لا من وصفك\. اكتب/],
+    ['مستودع المبنى 40×50 م وبابين مقاس 4×5',{},[40,50],none,/بمقاس مبناك 40 × 50 م\. أقسامه وأعداد أرصفته من النموذج، لا من وصفك\. اكتب/],
+    ['مستودع على أرض 70×90 م بجانب أرض ثانية 20×30',{},[70,66],{w:70,d:90},/على أرض 70 × 90 م.*المقاس 20 × 30 م الذي ذكرته لم يُستعمل\./],
+    ['مستودع كبير وساحة 90 × 20 على أرض 50×80',{},[50,56],{w:50,d:80},/المقاس 90 × 20 م الذي ذكرته لم يُستعمل/],
   ]){
     const seen=sample(text,form);
     assert.deepEqual([seen.built,seen.land],[built,land],text);assert.match(seen.line,said,text);
     assert.match(seen.line,/^لم نجد في وصفك أقسام المستودع، فعرضنا .*لا من وصفك\..*اكتب ما تريده فيه، مثل: استلام من 5 أرصفة/,text);
   }
+  // The same sizes with its parts named are read alike, and what named one size keeps its reading.
+  const parts='. استلام وتخزين بالتات وشحن', sizes=text=>{const {meta,site}=viewer.warehouseFromText(text+parts,30,25,{form:{}}).building;
+    return [meta.acs_warehouse.building_rect.slice(2),[site.w,site.d]];};
+  assert.deepEqual(sizes('عندي أرض 60×100 وأبغى عليها مستودع 40×60'),[[40,60],[60,100]]);
+  assert.deepEqual(sizes('مستودع على أرض 60×80 باب الدخول 5×6'),sizes('مستودع على أرض 60×80'));
+  assert.match(caught(()=>sizes('مستودع، الأرض 60×100 والأرض 50×90')).message,/^ذكرت أكثر من مقاس لـالأرض/);
   assert.match(caught(()=>sample('مستودع، الأرض 40 × 60 م والمبنى 50 × 70 م')).message,/المبنى 50×70 م أكبر من الأرض 40×60 م/);
   assert.deepEqual(buildingText(viewer.warehouseModel(120,80,{exampleSite:true})).land,{w:120,d:80},'the example has its own land');
   assert.equal(local.sampleDrawn(one),'');assert.equal(local.sampleDrawn(local.apartmentFromBrief(BASE)),'');
