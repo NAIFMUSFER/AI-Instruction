@@ -1934,3 +1934,8 @@ export function storeysNotDrawn(n,building) {
   if(!building?.meta?.acs_warehouse||!Number.isInteger(asked)||asked<2) return '';
   return 'طلبت '+floorsWords(asked,true)+'، وترسم المسودة المجانية المستودع بدور واحد. ما فوق الدور الأرضي لم يُرسم.';
 }
+// Words that name no part of a warehouse draw the ready sample at his size: its docks and parts are not the ones
+// he wrote («مستودع 40 × 60 م مع 5 أرصفة تحميل» drew 8), and that was said only in the panel.
+export function sampleDrawn(building) {
+  return building?.meta?.acs_warehouse?.sample===true?'لم نجد في وصفك أقسام المستودع، فعرضنا مستودعًا نموذجيًا بمقاسك. أقسامه وأعداد أرصفته من النموذج، لا من وصفك. اكتب ما تريده فيه، مثل: استلام من 5 أرصفة، تخزين بالتات، شحن، مكاتب.':'';
+}

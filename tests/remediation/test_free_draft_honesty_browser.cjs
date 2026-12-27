@@ -138,6 +138,12 @@ async function page3d(browser){
  await page.evaluate(()=>window.ACS.setProjectPanelOpen(true));await page.locator('#acsTabMake').click();
  assert.equal(await page.locator('#srvPill').isVisible(),false,'no box of three dots that never change');
  await page.locator('#nFloors').fill('');
+ // Words that name no part of a warehouse draw the ready sample, 8 docks where he wrote 5: said beside the drawing.
+ await page.locator('#descText').fill('مستودع 40 × 60 م مع 5 أرصفة تحميل');await page.locator('#genText').click();
+ await page.waitForFunction(()=>/^لم نجد في وصفك أقسام المستودع، فعرضنا مستودعًا نموذجيًا بمقاسك/.test(document.getElementById('guestFeedback').textContent));
+ assert.equal(await page.locator('#guestWarning').isVisible(),true);
+ if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/warehouse-sample.png'});
+ await page.evaluate(()=>window.ACS.setProjectPanelOpen(true));await page.locator('#acsTabMake').click();
  // F: an empty revision of the example: the residential sample's (the villa shown first has none).
  await G.showResidential(page);
  if(!await page.locator('#guestReviseExisting').isVisible())await page.locator('#guestTools').click();

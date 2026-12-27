@@ -77,6 +77,9 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
   assert.match(local.storeysNotDrawn(2,one),/^طلبت دورين، وترسم المسودة المجانية المستودع بدور واحد\./);
   assert.equal(local.storeysNotDrawn('1',one),'');assert.equal(local.storeysNotDrawn('',one),'');
   assert.equal(local.storeysNotDrawn(3,local.apartmentFromBrief(BASE)),'','an apartment building is drawn with its storeys');
+  // The ready sample is not passed off as his warehouse (checker, 27 December): it has 8 docks where he wrote 5.
+  assert.match(local.sampleDrawn(viewer.warehouseModel(60,40)),/عرضنا مستودعًا نموذجيًا.*لا من وصفك/);
+  assert.equal(local.sampleDrawn(one),'');assert.equal(local.sampleDrawn(local.apartmentFromBrief(BASE)),'');
   console.log('PASS A: a size typed without its pair is asked, and storeys a warehouse is not given are said');
 }
 

@@ -23,7 +23,7 @@ import { approvedBand, createSiteBand, siteKind, siteLayout } from '../render/si
 import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { STAIR_CAVEAT, STAIR_IN_FILE, STAIR_REASONS } from '../core/stair-words.mjs';
-import { apartmentFromBrief, apartmentFromRevision, apartmentSample, askHalfSize, storeysNotDrawn } from '../core/local-apartment.mjs';
+import { apartmentFromBrief, apartmentFromRevision, apartmentSample, askHalfSize, sampleDrawn, storeysNotDrawn } from '../core/local-apartment.mjs';
 import { NO_BUILDING_NAMED, changeNote, isApartmentChange, namesNoBuilding } from '../core/written-change.mjs';
 import { namedType } from '../core/building-type.mjs';
 import { villaSample } from '../core/villa-sample.mjs';
@@ -2367,7 +2367,7 @@ document.getElementById('genText').onclick=()=>{
     const form=localFormValues();
     askHalfSize(form,candidate);
     const picked=document.getElementById('bType'),kept=(picked?.value||'auto')===selectedType(txt);
-    const note=[kept?'':'رسمنا المبنى الذي يذكره وصفك، لا النوع المختار في القائمة.',
+    const note=[kept?'':'رسمنا المبنى الذي يذكره وصفك، لا النوع المختار في القائمة.',sampleDrawn(candidate),
       storeysNotDrawn(Math.max(+form.levels||0,requestedFloorsFromText(txt)||0),candidate)].filter(Boolean).join(' ');
     const draw=()=>{
       try {
