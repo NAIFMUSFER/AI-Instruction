@@ -1318,7 +1318,8 @@ def _said_once(issues, rows) -> list:
                 gone.add(a)
                 break
             # «مسبح 4 × 8 م» and «مسبح», none drawn: one missing thing, said with the size he gave it.
-            if isinstance(other.get("ask"), dict) and other["ask"]["drawn"] == ask["drawn"] and other["ask"]["tick"] == ask["tick"] \
+            if ask["drawn"].startswith("لا ") and isinstance(other.get("ask"), dict) \
+                    and other["ask"]["drawn"] == ask["drawn"] and other["ask"]["tick"] == ask["tick"] \
                     and str(other["ask"]["understood"]).startswith(str(ask["understood"]) + " ") and rank(other) <= rank(issue):
                 gone.add(a)
                 break
