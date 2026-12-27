@@ -638,7 +638,7 @@ def _recovered_outcome(ws, row):
     except Exception:
         return row
     progress = dict(row.get("progress") or {}) if isinstance(row.get("progress"), dict) else {}
-    progress["blocking"], progress["blocking_total"] = SERVICE.shown_blocking(every), len(every)
+    progress["blocking"], progress["blocking_total"] = SERVICE.blocking_card(every)
     return dict(row, state="FAILED", error_code=SERVICE.NEEDS_REPAIR_CODE, progress=progress)
 
 
@@ -650,17 +650,19 @@ def blocking_total_of(progress, blocking):
 
 def blocking_of(progress):
     """What stops the approval of a «needs repair» job's draft (FB-15, progress["blocking"]),
-    checked: each finding's code and its plain Arabic words, or []."""
+    checked: each finding's code and its plain Arabic words, or []. ``asked`` marks a line he is
+    only asked about: it rests on what was read in his sentences, and the page lists it apart."""
     items = progress.get("blocking") if isinstance(progress, dict) else None
-    out = []
+    out, room = [], {False: SERVICE.BLOCKING_SHOWN, True: SERVICE.BLOCKING_SHOWN}
     for item in items if isinstance(items, list) else []:
         if not isinstance(item, dict) or not isinstance(item.get("code"), str):
             continue
-        message = item.get("message") if isinstance(item.get("message"), str) else ""
-        out.append({"code": item["code"][:80], "message": message[:400],
-                    **({"decision": True} if item.get("decision") is True else {})})
-        if len(out) >= SERVICE.BLOCKING_SHOWN:
-            break
+        message, asked = item.get("message") if isinstance(item.get("message"), str) else "", item.get("asked") is True
+        room[asked] -= 1
+        if room[asked] >= 0:
+            out.append({"code": item["code"][:80], "message": message[:400],
+                        **({"decision": True} if item.get("decision") is True else {}),
+                        **({"asked": True} if asked else {})})
     return out
 
 
@@ -1536,7 +1538,8 @@ def _job_view(row):
                            error_message=SERVICE.NEEDS_REPAIR_MESSAGE
                            + (" " + UNMET_DETERMINISTIC_MESSAGE if unmet_deterministic(row) else ""),
                            next=NEEDS_REPAIR_NEXT + (" " + NEEDS_REPAIR_DECIDE
-                                                     if any(b.get("decision") for b in blocking) else ""))
+                                                     if any(b.get("decision") and not b.get("asked")
+                                                            for b in blocking) else ""))
     elif not reading and state == "FAILED" and unmet_deterministic(row):
         # FB-41: a storey or plot count the layout misses and no repair can change
         # (acs_residential_generation.DETERMINISTIC_METRICS): a resume would pay for

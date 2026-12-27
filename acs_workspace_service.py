@@ -1862,46 +1862,71 @@ def _plain_finding(text, model):
     return owner_words(text, model).strip()
 
 
-def word_findings(revision, blocking):
-    """The findings of ``blocking`` that rest on what the word patterns read in the
-    description (acs_brief_check.check): [{"key", "id", "message", "said"}]. ``key`` is None for
-    one the AI's own reading may not settle (acs_brief_check.judged_key): a size, his land, a
-    «بدون …». The storeys and land he confirmed himself are not among them."""
+def _asked(issue):
+    """Does this finding wait for his one answer before approval (``ask``: it rests on what a machine
+    read in his sentences), and not for a change of the plan?"""
+    return isinstance(issue.get("ask"), dict)
+
+
+def _from_words(revision, blocking):
+    """[(issue, its requirement or None, its word_findings row)] for the findings of ``blocking``
+    that rest on his words."""
     import acs_brief_check as BRIEF
     rows = {r.get("id"): r for r in BRIEF.rows_for(json.loads(revision.requirements_json), revision.brief)}
+    rows.setdefault(BRIEF.FLEET_ID, {"id": BRIEF.FLEET_ID})
     out = []
     for issue in blocking:
-        rid = issue.get("requirement_id")
-        if issue.get("code") != "REQUIREMENT_MISMATCH" or rid not in rows and rid != BRIEF.FLEET_ID:
+        rid, said = issue.get("requirement_id"), issue.get("message")
+        row = rows.get(rid)
+        if _asked(issue):
+            key = BRIEF.finding_key(row, issue)
+        elif issue.get("code") == "REQUIREMENT_MISMATCH" and row is not None:
+            key = BRIEF.judged_key(row, said)
+        else:
             continue
-        out.append({"key": BRIEF.judged_key(rows.get(rid, {"id": rid}), issue.get("message")), "id": rid,
-                    "said": issue.get("message"), "message": _plain_finding(issue.get("message"), revision.model)})
+        out.append((issue, row, {"key": key, "id": rid, "said": said, "message": _plain_finding(said, revision.model)}))
     return out
+
+
+def word_findings(revision, blocking):
+    """The findings of ``blocking`` that rest on what a machine read in the description:
+    [{"key", "id", "message", "said"}]. ``key`` is what the AI's own reading of one is known by
+    (acs_brief_check.finding_key): every finding he is asked about (``ask``) has one, whatever it
+    measures. None for one that no reading may settle and nobody asks him about. What he put in a
+    box, pressed or decided is never handed to a reader: its finding carries no ``ask``."""
+    return [found for _, _, found in _from_words(revision, blocking)]
+
+
+# What no correction may change (acs_design_correct.same_building): the land and the storeys.
+_NEVER_CORRECTED = ("stated_plot_m", "stated_plot_area_m2", "stated_level_max")
 
 
 def judge_gate(ws, revision, report, blocking, requirements, brief, note, judge, *, again=None):
     """The AI's own reading of the description against the measured design, kept on the
-    version (acs_brief_judge): a finding that misunderstood the owner stops blocking, and what
-    he asked for and the design misses is named. ``judge(model, findings, again)`` gives the
-    judgement, or None: then nothing changes. ``again``: the judgement this design was
-    corrected on, whose demands are read again. Returns (revision, report, blocking, judgement)."""
+    version (acs_brief_judge): what it says of each finding that rests on his words (right,
+    misread, or nothing when unsure), and what he asked for and the design misses.
+    ``judge(model, findings, again)`` gives the judgement, or None: then nothing changes.
+    ``again``: the judgement this design was corrected on, whose demands are read again.
+    Returns (revision, report, blocking, judgement)."""
     import acs_brief_judge as JUDGE
     asked = [f for f in word_findings(revision, blocking) if f["key"]]
     found = judge(revision.model, asked, again["demands"] if again else ())
     if found is None:
         return revision, report, blocking, None
     if again:
-        found = JUDGE.continued(again, dict(found, misread=(again.get("misread") or []) + found["misread"]))
+        found = JUDGE.continued(again, found)
     return (*_judged(ws, revision, blocking, JUDGE.stamped(revision.model, found), requirements, brief, note), found)
 
 
 def _judged(ws, revision, blocking, model, requirements, brief, note):
-    """``revision`` with the judgement on ``model``, reviewed again: only its notes may differ."""
+    """``revision`` with the judgement on ``model``, reviewed again: only its notes may differ, and what
+    he is asked. A line judged misread may give way to another check's word on the same thing (the car
+    spaces of the site rules): that is asked in its place, and is no reason to drop the judgement."""
     first = ws.withdraw(revision.id)
     trial = ws.propose(model, brief=brief, requirements=requirements, expected_head=first.parent_id, note=note)
     report = ws.review(trial.id)
     left = blocking_issues(trial.model, report)
-    if not _no_worse(left, blocking):
+    if not _no_worse(*([i for i in issues if not _asked(i)] for issues in (left, blocking))):
         raise PlanError("JUDGEMENT_CHANGES_REVIEW", "لم تُحفظ مراجعة الوصف مع التصميم")
     return trial, report, left
 
@@ -1914,21 +1939,29 @@ def correctable(revision, report, judgement=None):
     that layout, a stated count the design misses, which would need a room added, and what
     stands on the land. A missing entrance is sent although the review asks which storey meets
     the street: a design may simply have forgotten its door. With the AI's ``judgement`` of the
-    description, what he asked for and the design misses is sent too."""
+    description, what he asked for and the design misses is sent too. A finding he is asked about
+    (``ask``) is sent only when that judgement calls it right: nobody pays to change a design for a
+    sentence that may have been misread, nor for the land and the storeys, which stay as they are."""
     import acs_brief_judge as JUDGE
     blocking = blocking_issues(revision.model, report)
     out = JUDGE.findings(judgement)
+    right = JUDGE.right(judgement)
+    from_words = _from_words(revision, blocking) if judgement is not None or any(map(_asked, blocking)) else []
+    # A requirement with no row here is the storeys or the land's own width and depth (acs_brief_check.METRICS).
+    unsent = {id(issue) for issue, row, f in from_words if _asked(issue) and (
+        (f["key"], f["said"]) not in right or f["id"] and (row is None or row.get("metric") in _NEVER_CORRECTED))}
     if judgement is not None:
         said = " ".join(f["message"] for f in out)
         out += [{"code": "REQUIREMENT_MISMATCH", "room_ref": None, "message": f["message"]}
-                for f in word_findings(revision, blocking) if f["message"] not in said]
+                for issue, _, f in from_words if issue.get("code") == "REQUIREMENT_MISMATCH"
+                and id(issue) not in unsent and f["message"] not in said]
     asked = [(i.get("code"), i.get("room_ref")) for i in blocking if i.get("asks") and i.get("code") != "NO_EXTERIOR_DOOR"]
     for issue in blocking:
         code = str(issue.get("code") or "")[:80]
         # The review's question about the street, as what to draw where the answer is no; and a note
         # that also tells him how to have an entrance there, without that offer.
         words = (issue.get("answer") or {}).get("change") or issue.get("change") or finding_words(issue)
-        if not words or issue.get("requirement_id") or (issue.get("code"), issue.get("room_ref")) in asked \
+        if not words or id(issue) in unsent or issue.get("requirement_id") or (issue.get("code"), issue.get("room_ref")) in asked \
                 or isinstance(issue.get("accept"), str) or code.startswith(("SITE_", "GATE_", "PLOT_PARKING")):
             continue
         out.append({"code": code, "room_ref": issue.get("room_ref"), "message": words})
@@ -1942,11 +1975,11 @@ def blocking_list(revision, report, every=False):
     in the review with no new request: a stated value he may take as designed (a
     proposed room size, a plot or floor count), a room he may accept as it is, or a
     question he answers there. ``asks`` marks a question that has no free answer for
-    one of its two cases yet: a door is then to be drawn or moved.
+    one of its two cases yet: a door is then to be drawn or moved. ``asked`` marks a line
+    that rests on what a machine read in his sentences: it is his decision too, and the
+    page lists it apart, for he reads it before he approves and it stops nothing.
 
-    At most BLOCKING_SHOWN, each kind of finding first (in the review's order) so none
-    is hidden behind many of another; ``every`` gives the whole list (its length is
-    the total the card states)."""
+    What shown_blocking keeps of it, or with ``every`` the whole list."""
     import acs_brief_check as BRIEF
     rows = BRIEF.current_rows(json.loads(revision.requirements_json), revision.brief)
     stated = {r.get("id"): r for r in rows if isinstance(r, dict)}
@@ -1960,12 +1993,13 @@ def blocking_list(revision, report, every=False):
             continue
         row = stated.get(item.get("requirement_id"))
         answer = issue.get("answer") if isinstance(issue.get("answer"), dict) else None
-        asks = answer is not None and not answer.get("no")
-        decision = answer is not None or isinstance(issue.get("accept"), str) or (
+        asked = _asked(issue)
+        asks = answer is not None and not answer.get("no") and not asked
+        decision = asked or answer is not None or isinstance(issue.get("accept"), str) or (
             code == "REQUIREMENT_MISMATCH" and isinstance(row, dict)
             and designed_value(model, row.get("metric"), row, revision.brief) is not None)
         out.append({"code": code, "message": message, **({"decision": True} if decision else {}),
-                    **({"asks": True} if asks else {})})
+                    **({"asks": True} if asks else {}), **({"asked": True} if asked else {})})
     return out if every else shown_blocking(out)
 
 
@@ -1977,12 +2011,25 @@ def only_decisions(every):
 
 
 def shown_blocking(items):
-    """The card's list: at most BLOCKING_SHOWN, each kind of finding first."""
-    kinds, first, rest = set(), [], []
-    for item in items:
-        (rest if item["code"] in kinds else first).append(item)
-        kinds.add(item["code"])
-    return (first + rest)[:BLOCKING_SHOWN]
+    """The card's list: at most BLOCKING_SHOWN lines that hold, then as many that are only asked,
+    each kind of finding first (in the review's order) so none is hidden behind many of another."""
+    out = []
+    for asked in (False, True):
+        kinds, first, rest = set(), [], []
+        for item in items:
+            if (item.get("asked") is True) is asked:
+                (rest if item["code"] in kinds else first).append(item)
+                kinds.add(item["code"])
+        out += (first + rest)[:BLOCKING_SHOWN]
+    return out
+
+
+def blocking_card(every):
+    """(the lines the card shows, how many findings there are in all) of the whole list
+    ``every``. An asked line past the card's room is not in that number, so what is left of
+    it without the asked lines shown is how many findings hold the approval."""
+    shown = shown_blocking(every)
+    return shown, len(every) - sum(i.get("asked") is True for i in every) + sum(i.get("asked") is True for i in shown)
 
 
 def _land_beside(plan, confirmed, rules):
@@ -2272,8 +2319,9 @@ def _unread(revision, blocking, judgement):
     """``blocking`` without the findings ``judgement`` had settled: a correction may change
     the number such a finding tells, so it is put to the next reading, not counted against it."""
     known = {m.get("key") for m in judgement.get("misread") or []}
-    settled = {f["id"] for f in word_findings(revision, blocking) if f["key"] and f["key"] in known}
-    return [i for i in blocking if i.get("requirement_id") not in settled]
+    settled = [issue for issue, _, f in _from_words(revision, blocking) if f["key"] and f["key"] in known]
+    ids = {i["requirement_id"] for i in settled if i.get("requirement_id")}
+    return [i for i in blocking if i.get("requirement_id") not in ids and not any(i is s for s in settled)]
 
 
 def _missed_rooms(model, requirements, brief, blocking):
@@ -2598,10 +2646,11 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
                 ws, revision, report, blocking, requirements, command["brief"], note, correct,
                 locked=_head.locked_rooms if _head is not None else (), judge=judge)
         every = blocking_list(revision, report, every=True) if blocking else []
-        gate["blocking"], gate["total"] = shown_blocking(every), len(every)
+        gate["blocking"], gate["total"] = blocking_card(every)
         # Only the owner's decisions left (a proposed size he accepts in the review, a room
-        # he may accept as it is, a question with two free answers): the version is saved for
-        # his word, as the clear-size rule asks; it is not a plan that needs repair.
+        # he may accept as it is, a question with two free answers, a difference from what was
+        # read in his sentences): the version is saved for his word, as the clear-size rule
+        # asks; it is not a plan that needs repair.
         gate["decisions_only"] = only_decisions(every)
         gate["codes"] = sorted({str(i.get("code")) for i in blocking})
         if unchanged is not None and unchanged(revision):
