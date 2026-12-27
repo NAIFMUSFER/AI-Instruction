@@ -34,6 +34,7 @@ import {fillAssumptions,syncMore} from './assumption-notes.mjs';
 import {DESIGN_NOTE,DESIGN_WAIT,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,ownDraft,forgetJob,inLine,modelRefusal,pollDelay,refusedByServer,scrollMotion,transientPoll} from './design-status.mjs';
 import {designsAgain,failureNext,failureReason,failureTitle,isNotice,proposedEdit,repairCard,repairRecord,retryLabel,retryStatus} from './failure-words.mjs';
 import {REPAIR_ASK,REPAIR_DONE,REPAIR_KEPT,REPAIR_STALE,fillRecord} from './repair-record.mjs';
+import {NOTHING_TO_FIX,READ_FIRST,REFUSED_SHOWN,askedNotes,attachDifferences,differenceLine,editSaved,noteOf,savedWithDifferences,waitingInApproval} from './approval-differences.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
 // opened (review 2026-11-30, #22): imported with the page, one failed load of three
 // stopped the whole signed-in workspace. 2D review, approval and every download
@@ -791,9 +792,9 @@ function approvalBlocker(){
   if(pendingJob)return {text:'انتظر انتهاء المهمة الحالية قبل الاعتماد.'};
   if(!headRevisionSelected())return {text:'هذه نسخة سابقة للقراءة فقط. الاعتماد يكون لآخر نسخة؛ استعد هذه النسخة كمسودة جديدة إن أردت اعتمادها.'};
   const grader=state.authority?.grader;
-  if(state.authority?.can_approve_concept===true&&grader)return {text:'الفحوصات التخطيطية جاهزة، لكن المراجع الآلي المستقل '+(grader.verdict==='rejected'?'رفض هذا التصميم':'لم يكمل التحقق من هذا التصميم')+'. اقرأ السبب أدناه، ولا يُعتمد إلا بإقرارك.'};
-  if(state.authority?.can_approve_concept===true)return {text:state.authority.source_transcription===true?TRANSCRIPTION.ready:'الفحوصات التخطيطية جاهزة للمراجعة والاعتماد المبدئي.'};
-  const findings=(Array.isArray(state.review_findings)?state.review_findings:packet.review?.issues||[]).filter(issue=>issue.severity!=='advisory');
+  if(state.authority?.can_approve_concept===true&&grader)return {text:'الفحوصات التخطيطية جاهزة، لكن المراجع الآلي المستقل '+(grader.verdict==='rejected'?'رفض هذا التصميم':'لم يكمل التحقق من هذا التصميم')+'. اقرأ السبب أدناه، ولا يُعتمد إلا بإقرارك.'+(differences?.missing()?' '+READ_FIRST:'')};
+  if(state.authority?.can_approve_concept===true)return {text:differences?.missing()?READ_FIRST:state.authority.source_transcription===true?TRANSCRIPTION.ready:'الفحوصات التخطيطية جاهزة للمراجعة والاعتماد المبدئي.'};
+  const findings=(Array.isArray(state.review_findings)?state.review_findings:packet.review?.issues||[]).filter(issue=>issue.severity!=='advisory'&&issue.asked!==true);
   const line=findingsLine(findings,autoRoofFinding,issueNames);if(line)return line;
   const scope=['rectangular_geometry','program','topology','vertical_circulation'].find(key=>packet.review?.scopes?.[key]!=='PASS');
   return {text:scope?'يمنع الاعتماد: لم يكتمل فحص '+scopeNames[scope]+'. حدّث المشروع، وإن بقي اطلب المعالجة في المحادثة.':'يمنع الاعتماد: لم تكتمل الفحوصات بعد. حدّث المشروع ثم حاول مجددًا.'};
@@ -847,6 +848,8 @@ function graderVerdict(){
 // The owner's consent to an approved version helping design for others (owner 2026-12-10, «أ»).
 // Made when the page mounts, like the plan upload and the plot rules.
 let consent=null;
+// What was read in his words and is not in the plan, asked once in the approval card (ui/approval-differences.mjs).
+let differences=null;
 function syncApproval() {
   if(!root)return;
   const loaded=loadedRevisionSelected(),head=headRevisionSelected();
@@ -868,7 +871,8 @@ function syncApproval() {
     $('cwGraderReasons').replaceChildren();for(const reason of grader.reasons)el('li',reason,$('cwGraderReasons'));
     $('cwGraderAckText').textContent=rejected?'أعتمد رغم رفض المراجع الآلي':'لم يكتمل التحقق الآلي';
   }
-  $('cwApprove').disabled=busy||!!pendingJob||!head||!!approvedRow||state?.authority?.can_approve_concept!==true||!$('cwApproveConfirm').checked||(!!grader&&!$('cwGraderAck').checked);
+  const unread=head&&!approvedRow?differences?.missing()||0:0;differences?.sync(unread);
+  $('cwApprove').disabled=busy||!!pendingJob||!head||!!approvedRow||state?.authority?.can_approve_concept!==true||!$('cwApproveConfirm').checked||(!!grader&&!$('cwGraderAck').checked)||unread>0;
   const approved=!!approvedRow;
   // document: the studio's panel holds the downloads while it is open (ui/member-studio-panel.mjs)
   (root.ownerDocument||root).querySelectorAll('[data-format]:not([data-format=review]),#cwShow3D').forEach(b=>{b.disabled=busy||!approved&&!(b.id==='cwShow3D'&&loaded&&ownDraft(state));});
@@ -897,7 +901,7 @@ function syncApproval() {
 // the findings and assumptions. The plan was redrawn on axis sizes and without its
 // dock doors until a reload. The state of that same version fills what the answer
 // leaves out; what the answer carries (its comparison, its edit notes) stays.
-const VIEW_KEYS=['edit_preview','brief','openings','planning_assumptions','requirements','review_findings','plot_rules','plan_source','room_sizes','plot_input','brief_program','not_done','type_scope','repairs','assumptions_other_language'];
+const VIEW_KEYS=['edit_preview','brief','openings','planning_assumptions','requirements','review_findings','plot_rules','plan_source','room_sizes','plot_input','brief_program','not_done','type_scope','repairs','assumptions_other_language','differences','accepted_differences'];
 let designerScope=null;
 function currentDesignerScope(){
   const user=window.ACS?.authSession?.user?.id;
@@ -996,22 +1000,27 @@ async function renderState(data, {keepStep=false}={}) {
     checks.push(['المشي/الانتقال الفعلي بين الأدوار',traversal]);
     table($('cwChecks'),checks);typeScope($('cwTypeScope'),data.type_scope);
     const findings=data.review_findings||packet.review.issues;
+    // What the approval card asks is not said here again: its note's presses are made here and stand beside its line there.
+    const uploaded=data.authority?.source_transcription===true,waiting=data.revision_id===data.head?(data.differences||[]).length:0;
+    const asked=waiting?askedNotes(data.differences,findings,uploaded):data.accepted_differences?.length?findings.filter(f=>f.asked===true):[];
+    const notes=[...findings.filter(f=>!asked.includes(f)),...asked],presses=new Map();
     // A short list: severity, a plain title, and the details folded under it.
     let fixCount=0,infoCount=0,offered=false,storesOffered=false,ensuiteOffered=false;
     // FM-7: a title several findings share names each one's room or storey (display only).
-    const titleOf=issue=>issueNames[issue.code]||(engineerIds()?issue.code:'ملاحظة تحتاج المراجعة');
+    const titleOf=issue=>(issue.asked===true&&issue.code==='REQUIREMENT_MISMATCH'?'لا يطابق ما قرأناه في وصفك':issueNames[issue.code])||(engineerIds()?issue.code:'ملاحظة تحتاج المراجعة');
     // A size written on an uploaded drawing names its room through its requirement (room_id).
     const requirementOf=issue=>issue.requirement_id?data.requirements?.find(r=>r.id===issue.requirement_id):undefined;
     const placed=placedTitles(findings.map(issue=>({title:titleOf(issue),place:findingPlace(issue,roomName)||requirementPlace(requirementOf(issue),roomName)})));
-    $('cwIssues').replaceChildren();for(const [at,issue] of findings.entries()){
+    $('cwIssues').replaceChildren();for(const issue of notes){const at=findings.indexOf(issue);
       const requirement=requirementOf(issue);
       const title=titleOf(issue);
       const evidence=issue.requirement_id?(requirement?.evidence||(engineerIds()?issue.requirement_id:'')):'';
       const detail=[evidence,issue.message?findingMessage(issue.message):''].filter(Boolean).join(' — ');
       const text=title+(evidence?' · '+evidence:'')+(issue.message?' — '+findingMessage(issue.message):'');
-      const info=issue.severity==='advisory';if(info)infoCount++;else fixCount++;
-      const li=el('li',null,$('cwIssues'));li.dataset.severity=info?'info':'fix';
-      el('span',info?'للعلم':'يحتاج إصلاحًا',li,'cw-sev');el('strong',placed[at],li,'cw-issue-title');
+      // A version whose card asks nothing (an older one) says here what differs from his words.
+      const card=asked.includes(issue),info=issue.severity==='advisory'||issue.asked===true;if(!card){if(info)infoCount++;else fixCount++;}
+      const li=el('li',null,card?null:$('cwIssues'));li.dataset.severity=info?'info':'fix';
+      el('span',issue.asked===true?'فرق عن وصفك':info?'للعلم':'يحتاج إصلاحًا',li,'cw-sev');el('strong',placed[at],li,'cw-issue-title');
       // The automatic roof is rebuilt from the top storey after every edit, so
       // an AI request cannot act on it. Its deterministic fix is offered once,
       // in the approval line below.
@@ -1020,6 +1029,7 @@ async function renderState(data, {keepStep=false}={}) {
       if(!detail&&roof)continue;
       const more=el('details',null,li,'cw-issue-more');el('summary','التفاصيل',more);if(detail)el('p',detail,more);
       if(roof)continue;
+      if(card)presses.set(issue,more);
       // Review #1: a stated plot size or floor count the design misses; the owner may take the design's value.
       if(issue.code==='REQUIREMENT_MISMATCH'&&issue.accept_design_value===true&&requirement){
         // Owner 2026-12-01: a room size not kept is his to approve («مقاس مقترح»), never reduced silently.
@@ -1068,9 +1078,14 @@ async function renderState(data, {keepStep=false}={}) {
         if(!own.includes(ask))box.value=own?own+'\n'+ask:ask;box.focus();$('cwChatForm').scrollIntoView({block:'center',behavior:scrollMotion()});});
     }
     if(!findings.length)el('li','لا توجد ملاحظات في الفحوصات المنفذة.', $('cwIssues')).dataset.severity='ok';
-    $('cwIssuesSummary').textContent=!findings.length?'✓ لا ملاحظات في فحوص ACS التخطيطية.':[fixCount?(fixCount===1?'ملاحظة واحدة تحتاج إصلاحًا':fixCount===2?'ملاحظتان تحتاجان إصلاحًا':notesCount(fixCount)+' تحتاج إصلاحًا'):'',infoCount?(infoCount===1?'ملاحظة واحدة للعلم':notesCount(infoCount)+' للعلم'):''].filter(Boolean).join(' · ')
+    $('cwIssuesSummary').textContent=!findings.length?'✓ لا ملاحظات في فحوص ACS التخطيطية.':waiting&&!fixCount&&!infoCount?NOTHING_TO_FIX+' و'+waitingInApproval(waiting):[fixCount?(fixCount===1?'ملاحظة واحدة تحتاج إصلاحًا':fixCount===2?'ملاحظتان تحتاجان إصلاحًا':notesCount(fixCount)+' تحتاج إصلاحًا'):'',infoCount?(infoCount===1?'ملاحظة واحدة للعلم':notesCount(infoCount)+' للعلم'):''].filter(Boolean).join(' · ')
       // Final UI/UX audit FU-07: «معتمدة» beside notes to fix read as a contradiction.
-      +(fixCount&&data.history?.some(row=>row.revision_id===data.revision_id&&row.state==='APPROVED')?'. اعتمدتَ هذه النسخة تخطيطيًا مع هذه الملاحظات؛ عالجها مع مهندسك قبل التنفيذ، أو اطلب إصلاحها هنا فتُحفظ نسخة جديدة.':'');
+      +(fixCount&&data.history?.some(row=>row.revision_id===data.revision_id&&row.state==='APPROVED')?'. اعتمدتَ هذه النسخة تخطيطيًا مع هذه الملاحظات؛ عالجها مع مهندسك قبل التنفيذ، أو اطلب إصلاحها هنا فتُحفظ نسخة جديدة.':'')+(waiting&&fixCount+infoCount?'. و'+waitingInApproval(waiting):'');
+    differences?.fill({revisionId:data.revision_id,differences:data.differences,accepted:data.accepted_differences,uploaded,show:data.revision_id===data.head,ready:data.authority?.can_approve_concept===true,
+      // Beside a line: what is free, then in writing, then his request changed to what is drawn.
+      buttons:row=>[...(row.room_size?[{label:'أنشئ نسخة بالمقاسات الصافية المطلوبة',key:'clearSizes',value:'true',all:true,go:()=>run(()=>clearSizesVersion())}]:[]),
+        ...[...presses.get(noteOf(row,asked))?.querySelectorAll('button')||[]].filter(b=>!b.dataset.acceptDesign&&!b.dataset.clearSizes),
+        ...(row.accept_design_value===true&&row.requirement_id?[{label:'غيّر طلبي إلى ما في '+(uploaded?'مخططي':'التصميم'),key:'acceptDesign',value:row.requirement_id,go:()=>run(()=>acceptDesignValue({id:row.requirement_id},{message:differenceLine(row,uploaded)}))}]:[])]});
     evidenceText('cwRequirementEvidence',requirementsText(data.requirements||packet.requirements,data.brief));
     evidenceText('cwDiff',data.semantic_diff?diffText(data.semantic_diff):'اختر نسخة مرجعية للمقارنة.');
   }
@@ -1113,12 +1128,17 @@ async function clearSizesVersion(){
 // Live 2026-12-07: a void a window or door opens onto is named «منور», open to the sky,
 // never a store (acs_plan_voids), so those windows and doors stay open.
 export const CLOSE_VOIDS_LABEL='حوّل الفراغات إلى مخازن';
+// What a free edit saved: its notes, and what it adds to the review (a stop, or a difference to read).
+function sayEdit(data,before,saved='حُفظت نسخة جديدة',tail=' لم يُستدعَ مزود ذكاء اصطناعي.'){
+  const said=editSaved(saved,data,before,state,findingMessage);status(said.text+tail,said.stops);
+}
 async function closeVoidsVersion(){
   if(pendingJob||!headRevisionSelected())throw new Error('حوّل الفراغات على آخر نسخة، بعد انتهاء المهمة الحالية.');
   if(!await confirmPaid('تُحفظ نسخة جديدة يُضم فيها كل فراغ داخلي لا تغطيه غرفة إلى غرفة مجاورة لم تذكر مقاسها، أو يصبح مخزنًا صغيرًا بباب («مخزن المطبخ» بجوار المطبخ). الفراغ الذي تطل عليه نافذة أو يفتح عليه باب يُسمّى «منورًا» مفتوحًا للسماء ولا يُسد. لا يتغير مقاس أي غرفة ذكرته، والنسخة الحالية تبقى كما هي، وتُفحص النسخة الجديدة من جديد. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.',CLOSE_VOIDS_LABEL,CLOSE_VOIDS_LABEL+'؟')){status('لم تُنشأ نسخة.');return;}
   const data=await api({action:'close_voids',expected_head:state.head});
-  await refresh(data.head,true);
-  status('حُفظت نسخة جديدة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+(data.edit_warnings?.length?' لكنها أضافت ملاحظات تمنع الاعتماد: '+data.edit_warnings.map(findingMessage).join(' · '):'')+' لم يُستدعَ مزود ذكاء اصطناعي.',data.edit_warnings?.length>0);
+  const before=state;await refresh(data.head,true);
+  if(data.edit_warnings?.length||state.differences?.length)sayEdit(data,before);
+  else status('حُفظت نسخة جديدة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+' لم يُستدعَ مزود ذكاء اصطناعي.');
 }
 async function acceptRoomFinding(issue){
   if(pendingJob||!headRevisionSelected())throw new Error('اقبل الغرفة على آخر نسخة، بعد انتهاء المهمة الحالية.');
@@ -1134,8 +1154,9 @@ async function streetAnswerVersion(answer){
   if(pendingJob||!headRevisionSelected())throw new Error('أجب عن السؤال على آخر نسخة، بعد انتهاء المهمة الحالية.');
   if(!await confirmPaid('جوابك: «'+answer.label+'». تُحفظ نسخة جديدة بالتصميم نفسه '+(answer.removes?'بعد '+answer.removes+'، فلا يتغير فراغ ولا مقاس':'يُسجَّل فيها جوابك وحده في أسماء الأدوار، فلا يتغير فراغ ولا باب ولا مقاس')+'. النسخة الحالية تبقى كما هي، وتُفحص النسخة الجديدة من جديد. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.','احفظ جوابي','حفظ جوابك؟')){status('لم يُحفظ جوابك، ولم يتغيّر شيء.');return false;}
   const data=await api({action:'street_answer',expected_head:state.head,question:answer.question,level_index:answer.level_index});
-  await refresh(data.head,true);
-  status('حُفظت نسخة جديدة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+(data.edit_warnings?.length?' لكنها أضافت ملاحظات تمنع الاعتماد: '+data.edit_warnings.map(findingMessage).join(' · '):'')+' لم يُستدعَ مزود ذكاء اصطناعي.',data.edit_warnings?.length>0);
+  const before=state;await refresh(data.head,true);
+  if(data.edit_warnings?.length||state.differences?.length)sayEdit(data,before);
+  else status('حُفظت نسخة جديدة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+' لم يُستدعَ مزود ذكاء اصطناعي.');
   return true;
 }
 // FE-1 (2026-12-08): a stair door that opens onto the flights slides along its own wall onto
@@ -1146,8 +1167,9 @@ async function stairDoorVersion(){
   if(pendingJob||!headRevisionSelected())throw new Error('عدّل آخر نسخة، بعد انتهاء المهمة الحالية.');
   if(!await confirmPaid('تُحفظ نسخة جديدة ينتقل فيها باب الدرج الذي يفتح على درجات القلبة على جداره نفسه إلى بسطة الدور، ومعه باب الغرفة المقابلة له. لا يتغير مقاس أي غرفة ولا غرفة مقفلة، والنسخة الحالية تبقى كما هي، وتُفحص النسخة الجديدة من جديد. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.',STAIR_DOOR_LABEL,STAIR_DOOR_LABEL+'؟')){status('لم تُنشأ نسخة.');return;}
   const data=await api({action:'stair_door_version',expected_head:state.head});
-  await refresh(data.head,true);
-  status('حُفظت نسخة جديدة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+(data.edit_warnings?.length?' لكنها أضافت ملاحظات تمنع الاعتماد: '+data.edit_warnings.map(findingMessage).join(' · '):'')+' لم يُستدعَ مزود ذكاء اصطناعي.',data.edit_warnings?.length>0);
+  const before=state;await refresh(data.head,true);
+  if(data.edit_warnings?.length||state.differences?.length)sayEdit(data,before);
+  else status('حُفظت نسخة جديدة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+' لم يُستدعَ مزود ذكاء اصطناعي.');
 }
 // Owner 2026-12-08: a bedroom facing a bathroom across the end of a corridor gets it as
 // its own in a new version that is checked again: the bathroom grows over the corridor's
@@ -1157,8 +1179,9 @@ async function ensuiteVersion(){
   if(pendingJob||!headRevisionSelected())throw new Error('عدّل آخر نسخة، بعد انتهاء المهمة الحالية.');
   if(!await confirmPaid('تُحفظ نسخة جديدة يصبح فيها الحمام المقابل لغرفة النوم عبر نهاية الممر خاصًّا بها: يمتد الحمام فوق نهاية الممر حتى جدار الغرفة ويُفتح بابه من الغرفة، وينتقل باب الغرفة إلى ما بقي من الممر. لا يتغير مقاس غرفة ذكرته ولا غرفة مقفلة، والنسخة الحالية تبقى كما هي، وتُفحص النسخة الجديدة من جديد. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.',OWN_BATH_LABEL,OWN_BATH_LABEL+'؟')){status('لم تُنشأ نسخة.');return;}
   const data=await api({action:'ensuite_version',expected_head:state.head});
-  await refresh(data.head,true);
-  status('حُفظت نسخة جديدة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+(data.edit_warnings?.length?' لكنها أضافت ملاحظات تمنع الاعتماد: '+data.edit_warnings.map(findingMessage).join(' · '):'')+' لم يُستدعَ مزود ذكاء اصطناعي.',data.edit_warnings?.length>0);
+  const before=state;await refresh(data.head,true);
+  if(data.edit_warnings?.length||state.differences?.length)sayEdit(data,before);
+  else status('حُفظت نسخة جديدة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+' لم يُستدعَ مزود ذكاء اصطناعي.');
 }
 function syncAssumptions(){syncMore($('cwAssumptionsCard'),$('cwAssumptionsMore'),$('cwAssumptions'));}
 // Live QA 2026-11-30 (N-8): the requirement rows and the version diff reached a homeowner
@@ -1724,7 +1747,7 @@ async function designFull(){
   if(briefLength(sent)>designerBriefMax())throw new Error('مع ما كتبته في الخانات يصير '+overLimitText(briefLength(sent),designerBriefMax()));
   // A drawing sent without a description: the drawing is the request, and only his boxes are told.
   const note=typedNote(typed,false,!!brief);
-  const holds=brief||stated.requirements.length||note?await designHeld(api,sent,stated.requirements,source,doubts,note,!!brief):null;
+  const holds=brief||stated.requirements.length||note?await designHeld(api,sent,stated.requirements,source,doubts,note,!!brief,typed.lines):null;
   const kind=typePick.line(),go=uploaded?confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds,undefined,kind)
     :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds,undefined,kind);
   if(!await go){
@@ -1737,7 +1760,7 @@ async function designFull(){
   if(current()!==atStart||pendingJob)throw new Error('تغيّر المشروع أو الوصف. لم يبدأ التصميم. راجع آخر نسخة ثم أكّد من جديد.');
   const body={action:'design',job_id:crypto.randomUUID(),brief:sent,expected_head:state?.head||null,confirmed:true,...source,
     ...(typePick.chosen()?{building_type:typePick.chosen()}:{}),...(holds?.said.length?{as_written:holds.said}:{}),
-    ...(stated.requirements.length?{requirements:stated.requirements}:{})};
+    ...(stated.requirements.length?{requirements:stated.requirements}:{}),...(holds?.typed?.length?{typed_lines:holds.typed}:{})};
   beginJob(body.job_id,null,false,true);
   setBusy(true);$('cwRecoverJob').hidden=false;status('جارٍ بدء التصميم الكامل وحفظ رقم المهمة…');revealProgress();
   try{
@@ -2249,6 +2272,12 @@ async function handleJob(job) {
       status('تم حفظ المخطط كمسودة للنسخة '+packet.revision.version+'. '+fitoutText(state.edit_preview)+' راجعها قبل الاعتماد.'+used);
       setBusy(false);return;
     }
+    // What the version does not show of his words, as they were read: said where he reads it, never as a stop.
+    const unread=(state?.differences||[]).length;
+    if(unread&&job.kind!=='chat_edit'){
+      status(savedWithDifferences(unread,state.authority?.can_approve_concept!==true)+(notes.length?' وانتبه: '+notes.join(' '):'')+(job.kind==='design'?' وملفات التصميم (PDF وAutoCAD والمجسم والتقرير) في «ملفات التصميم».'+later:used));setBusy(false);return;
+    }
+    if(unread)used=' و'+waitingInApproval(unread)+used;
     status(job.kind==='design'?(notes.length?'اكتمل التصميم الكامل وحُفظ كنسخة جديدة، وقبل اعتماده انتبه: '+notes.join(' ')+' التفاصيل وملفاته في «ملفات التصميم».':'اكتمل التصميم الكامل وحُفظ كنسخة جديدة. راجعه واعتمده، وملفاته (PDF وAutoCAD والمجسم والتقرير) في «ملفات التصميم».')+later:(comparisonShown?'تم حفظ المخطط سحابيًا وعرض أثره المقاس من نسخة المصدر الدقيقة. راجعه قبل الاعتماد.':'تم حفظ المخطط سحابيًا. راجعه قبل الاعتماد.')+used);setBusy(false);return;
   }
   if(job.choice&&job.choice.kind==='generated_version'){
@@ -2842,13 +2871,20 @@ function mount(){
   $('cwType').addEventListener('change',projectCopy);
   $('cwBudget')?.addEventListener('change',callsHint);
   $('cwApproveConfirm').addEventListener('change',syncApproval);
+  differences=attachDifferences($('cwApproveConfirmRow'),$('cwApprove'),syncApproval);
   $('cwGraderAck').addEventListener('change',syncApproval);
   $('cwApprovalFix').addEventListener('click',()=>{$('cwRoof')?.click();});
   $('cwApprove').addEventListener('click',()=>run(async()=>{const transcribed=state.authority?.source_transcription===true;const grader=graderVerdict(),acked=!!grader&&$('cwGraderAck').checked;
     // The owner's consent is read before the answer redraws the card (the box is off again after).
     const share=consent.asked(),approvedId=state.head;
-    const data=await api({action:'approve',expected_head:state.head,confirmed:true,acknowledge_concept_only:true,...(transcribed?{acknowledge_transcription:true}:{}),
-      ...(acked?{[grader.verdict==='rejected'?'acknowledge_grader_rejected':'acknowledge_grader_unfinished']:true}:{})},true);await renderState(data);step(4,{record:true});
+    // The differences he ticked, by their keys. A line this page did not show is refused: it is brought and shown.
+    const read=differences.keys();let data;
+    try{data=await api({action:'approve',expected_head:state.head,confirmed:true,acknowledge_concept_only:true,...(transcribed?{acknowledge_transcription:true}:{}),
+      ...(acked?{[grader.verdict==='rejected'?'acknowledge_grader_rejected':'acknowledge_grader_unfinished']:true}:{}),...(read.length?{acknowledge_unmet:read}:{})},true);}
+    catch(e){if(e?.code!=='UNMET_ACKNOWLEDGEMENT_REQUIRED')throw e;await refresh(approvedId,true);
+      // The banner of an error keeps the pressed button in view, so the lines are gone to after it.
+      status(state.differences?.length?REFUSED_SHOWN:ownerMessage(e.code,e.message,''),true);differences.show(scrollMotion());return;}
+    await renderState(data);step(4,{record:true});
     const done=transcribed?TRANSCRIPTION.approved:'اعتُمد المخطط. اعرض المجسّم أو نزّل ملفاته.';
     if(!share){status(done);return;}
     const {text,failed}=await consent.share(approvedId);
@@ -2882,10 +2918,9 @@ function mount(){
     try{let result;try{result=await api(body);}catch(err){if(refusedByServer(err)){await refusedGeneration(err,'التعديل');return;}throw err;}await handleJob(result.job);}
     catch(err){progressPhase('UNKNOWN');status('لم يصل تأكيد طلب التعديل. تابع المهمة قبل إرسال طلب آخر. '+ownerMessage(err?.code,err?.message,''),true);}
   });});
-  $('cwSelection').addEventListener('submit',e=>{e.preventDefault();run(async()=>{confirmDraft();const data=await api({action:'edit_geometry',expected_head:state.head,room_ref:[selected.source.template,selected.source.room_id],rect:editedRect()});await renderState(data);
+  $('cwSelection').addEventListener('submit',e=>{e.preventDefault();run(async()=>{confirmDraft();const before=state,data=await api({action:'edit_geometry',expected_head:state.head,room_ref:[selected.source.template,selected.source.room_id],rect:editedRect()});await renderState(data);
     // Nothing broken is saved silently (live QA E-9): a moved window and any new blocking note are said here.
-    const notes=Array.isArray(data.edit_notes)?data.edit_notes:[],warnings=Array.isArray(data.edit_warnings)?data.edit_warnings:[];
-    status('حُفظ التعديل كنسخة جديدة.'+(notes.length?' '+notes.join('؛ ')+'.':'')+(warnings.length?' لكنه أضاف ملاحظات تمنع الاعتماد: '+warnings.map(findingMessage).join(' · '):''),warnings.length>0);});});
+    sayEdit(data,before,'حُفظ التعديل كنسخة جديدة','');});});
   {const roof=el('button','إضافة سطح افتراضي',$('cwRestore').parentNode);roof.type='button';roof.id='cwRoof';roof.setAttribute('data-mutate','');roof.title='سطح مسطح بحاجز 0.9 م يتبع الدور الأخير. افتراض معلن وليس دورًا مشغولًا.';
   $('cwCompleteOpenings').addEventListener('click',()=>run(async()=>{
     if(!headRevisionSelected())throw new Error('اختر آخر نسخة قبل إكمال قيم المجسّم.');

@@ -10,11 +10,13 @@
 // the rows the page read itself are named.
 import {statedText} from '../core/brief-program.mjs';
 
-const HELD_LEAD='سنراجع التصميم على ما قرأناه في وصفك، فإن خالفه لن يُعتمد حتى يُصحَّح أو تغيّر طلبك:';
+// What was read in his words never stops an approval: each difference is shown to him before it
+// (ui/approval-differences.mjs). What he typed in a box is held.
+const HELD_LEAD='سنقارن التصميم بما قرأناه في وصفك، ونعرض عليك كل فرق قبل الاعتماد:';
 const HELD_REST='وبقية ما في وصفك يصل إلى المصمم كما كتبته';
 const HELD_NONE='لم نقرأ في وصفك رقمًا أو عنصرًا نراجع التصميم عليه آليًا؛ يصل وصفك كله إلى المصمم كما كتبته';
 // Beside an uploaded plan with no description there are only his boxes, and nothing says «وصفك».
-const HELD_BOXES='سنراجع التصميم على ما كتبته في الخانات، فإن خالفه لن يُعتمد حتى يُصحَّح أو تغيّر طلبك:';
+const HELD_BOXES='سنراجع التصميم على ما كتبته في الخانات، ونعرض عليك كل فرق قبل الاعتماد:';
 const BOXES_ONLY='يصل ما كتبته في الخانات إلى المصمم، ولا يُراجَع التصميم عليه آليًا.';
 // The whole description is read again against a new design (acs_brief_judge.py), not against one
 // from an uploaded plan or a quick run; a reading that fails leaves the design as it is.
@@ -32,6 +34,8 @@ export const START_AS_WRITTEN='ابدأ ودع الذكاء يفهم وصفي';
 export const EDIT_DOUBT='أعدّل وصفي';
 // Said with a doubt that the land does not hold what he asked: starting is his yes to smaller sizes.
 export const DOUBT_SIZES='إن بدأت الآن ولم تتسع الأرض لمقاس ذكرته، ننفّذ أقرب مقاس ممكن ونكتب لك كل مقاس تغيّر وسببه.';
+// A doubt about a box of step 1: the row is what he typed (buildStatedProgram), not what the AI settles.
+const BOXED=/الحقل|الحقول|حقل عدد|الأدوار المؤكد/,BOX_HOLDS='أما ما كتبته في الخانات فنأخذ به ونراجع التصميم عليه: ';
 const SIZES=/لن نصغّر غرفة|لن نقلّص المبنى|لا تترك مساحة بناء/;
 // The quick generator reads the boxes themselves (its land block and its rows), so a box that says
 // otherwise than the description is asked about, never a stop (second check, 26 Dec 2026).
@@ -54,15 +58,25 @@ const doubtText=text=>{
 // (brief-decisions doubts, buildStatedProgram); the server's are added. Without the list (the quick
 // run) a doubt of the server's is thrown, as before. ``note``: what is said with the list whether
 // the server answers or not (typedNote). words: false when he wrote no description; what is said
-// then is of his boxes alone, and with none of them to send the server is not asked.
-export async function designHeld(api,brief,requirements,source,doubts=null,note='',words=true){
-  if(!words&&!brief)return {lead:'',items:[],more:note,notDone:[],said:[],doubts:[]};
+// then is of his boxes alone, and with none of them to send the server is not asked. typed: the lines
+// of the brief that come from his boxes (``typed_lines``: what rests on one is held, not asked about);
+// the answer names those the server takes, for the start itself.
+export async function designHeld(api,brief,requirements,source,doubts=null,note='',words=true,typed=[]){
+  typed=typedLinesSent(typed);
+  if(!words&&!brief)return {lead:'',items:[],more:note,notDone:[],said:[],doubts:[],typed};
   let items=null,notDone=null;
   const said=[],say=text=>{if(typeof text==='string'&&text.trim()&&!said.includes(text))said.push(text);};
   (doubts||[]).forEach(say);
   try{
-    const read=await api({action:'design_rows',brief,...(source.source_id?{source_id:source.source_id}:{}),...(source.quick?{quick:true}:{}),
-      ...(requirements.length?{requirements}:{}),...(doubts?{as_written:true}:{})});
+    const body={action:'design_rows',brief,...(source.source_id?{source_id:source.source_id}:{}),...(source.quick?{quick:true}:{}),
+      ...(requirements.length?{requirements}:{}),...(doubts?{as_written:true}:{})};
+    let read;
+    try{read=await api(typed.length?{...body,typed_lines:typed}:body);}
+    catch(e){
+      // The pages go live some minutes before the server: one that knows no such field is asked without it.
+      if(e?.code!=='INVALID_PLAN_COMMAND'||!typed.length)throw e;
+      typed=[];read=await api(body);
+    }
     if(Array.isArray(read?.rows)){
       const rows=read.rows.filter(r=>typeof r?.label==='string'&&typeof r?.shown==='string'&&r.label&&r.shown).slice(0,40);
       items=rows.filter(r=>r.advisory!==true).map(r=>r.label+': '+r.shown);
@@ -77,9 +91,10 @@ export async function designHeld(api,brief,requirements,source,doubts=null,note=
     items=null;notDone=null;
   }
   if(!items)items=statedText(requirements).split('، ').filter(Boolean);
-  if(!words)return {lead:items.length?HELD_BOXES:'',items,more:[items.length||said.length?'':BOXES_ONLY,note].filter(Boolean).join(' '),notDone,said,doubts:[...new Set(said.map(doubtText))]};
+  const boxes=statedText(requirements.filter(r=>r.source_id==='brief:form'));
+  if(!words)return {lead:items.length?HELD_BOXES:'',items,more:[items.length||said.length?'':BOXES_ONLY,note].filter(Boolean).join(' '),notDone,said,boxes,typed,doubts:[...new Set(said.map(doubtText))]};
   const plan=source.source_id||source.quick;
-  return {...(items.length?{lead:HELD_LEAD,items,more:[HELD_REST+(plan?NOT_READ:READ_AGAIN),note].filter(Boolean).join(' ')}:{lead:'',items:[],more:[said.length?'':HELD_NONE+(plan?'.':READ_AGAIN),note].filter(Boolean).join(' ')}),notDone,said,doubts:[...new Set(said.map(doubtText))]};
+  return {...(items.length?{lead:HELD_LEAD,items,more:[HELD_REST+(plan?NOT_READ:READ_AGAIN),note].filter(Boolean).join(' ')}:{lead:'',items:[],more:[said.length?'':HELD_NONE+(plan?'.':READ_AGAIN),note].filter(Boolean).join(' ')}),notDone,said,boxes,typed,doubts:[...new Set(said.map(doubtText))]};
 }
 
 // The land's boxes of step 1 that say otherwise than his description, [{box, label, said, typed}]:
@@ -106,8 +121,9 @@ export function typedNote({lines=[],left=[],unused=[],unread=[]}={},reading=fals
   return parts.join(' ').replace(/^و(?=لم )/,'');
 }
 
-// The brief a design is sent with. A typed value that contradicts the description leaves no row
-// (buildStatedProgram), but its line still goes with the brief: the designer reads both. The other
+// The boxes' sentences as the server takes them: at most 60, each at most 300 characters.
+export const typedLinesSent=lines=>lines.filter(l=>[...l].length<=300).slice(0,60);
+// The brief a design is sent with, the typed values' own lines in it (buildStatedProgram). The other
 // boxes' sentences (typedLines) come last: the rows' evidence is measured in the brief before them.
 // Beside an uploaded plan with no description, PLAN_BRIEF (``words``) heads them.
 export const sentBrief=(stated,words,brief,lines=[])=>[stated.requirements.length||stated.brief!==words.trim()?stated.brief:brief||(lines.length?words:''),...lines].filter(Boolean).join('\n');
@@ -125,6 +141,7 @@ export function fillDoubts(box,held,go,edit){
   const list=line('ul','',box);
   for(const doubt of doubts)line('li',doubt,list);
   line('p',held.next||DOUBT_NEXT,box);
+  if(held.boxes&&held.said.some(text=>BOXED.test(text)))line('p',BOX_HOLDS+held.boxes+'.',box);
   if(held.said.some(text=>SIZES.test(text)))line('p',DOUBT_SIZES,box);
   go.textContent=held.start||START_AS_WRITTEN;
 }

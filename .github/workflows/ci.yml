@@ -1474,6 +1474,7 @@ jobs:
             tests/remediation/test_review_plain_words.mjs \
             tests/remediation/test_request_card.mjs \
             tests/remediation/test_design_start.mjs \
+            tests/remediation/test_approval_differences.mjs \
             tests/remediation/test_audit_ar_vr.mjs \
             tests/remediation/test_audit_designer_file_cache.mjs \
             tests/remediation/test_back_step.mjs \
@@ -1504,6 +1505,7 @@ jobs:
             tests/remediation/test_guest_warehouse_plan.cjs \
             tests/remediation/test_guest_landing_wait.cjs \
             tests/remediation/test_connected_workspace_browser.cjs \
+            tests/remediation/test_approval_differences_browser.cjs \
             tests/remediation/test_design_reference_consent_browser.cjs \
             tests/remediation/test_arabic_download_names_browser.cjs \
             tests/remediation/test_plan_upload_browser.cjs \

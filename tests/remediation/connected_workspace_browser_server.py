@@ -674,6 +674,16 @@ def application(database,designer=False,cafe=False):
         from test_street_answer import ASKED,seed
         plan=ASKED[command['question']]['plan']();fill_3d_defaults(plan)     # what its approved 3D needs
         return {'revision_id':seed(Store(db),str(command['project']),ACTOR,plan)}
+    @app.post('/test-seed-plain')
+    def seed_plain(command:dict):
+        # The synthetic building with one confirmed requirement it meets, as the project's first version:
+        # nothing in it stops the approval. No provider, no job.
+        store=Store(db);project=str(command['project'])
+        revision=S.workspace(store,project,ACTOR).propose(approvable('residential'),brief='موقع بعرض 20 متر',
+            requirements=[{'id':'width','metric':'site_width_m','expected':20,'source':'requested','evidence':'20','confirmed':True}],
+            expected_head=None,note='V1')
+        store.save_revision(project,actor_id=ACTOR,revision=revision,expected_head=None)
+        return {'revision_id':revision.id}
     @app.get('/test-plan-reads')
     def plan_reads():return PLAN_READS
     @app.get('/test-references')

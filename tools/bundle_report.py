@@ -292,6 +292,8 @@ def build():
         ('public/app/ui/failure-words.mjs', 'initial-module'),
         # FB-35: what ACS repaired by itself in a version, split out under the cap.
         ('public/app/ui/repair-record.mjs', 'initial-module'),
+        # What was read in his words and is not in the plan, asked once before approval.
+        ('public/app/ui/approval-differences.mjs', 'initial-module'),
         # The ready designs of «ابدأ بمثال», and the way back to a design left running.
         ('public/app/ui/ready-examples.mjs', 'initial-module'),
         # The designer's report on the page, in the owner's words.
