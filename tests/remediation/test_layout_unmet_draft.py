@@ -82,16 +82,20 @@ class Layout(unittest.TestCase):
         return ctx.exception
 
     def test_a_storey_count_no_repair_can_change_buys_no_repair(self):
-        for name in ("b1a6", "d800"):
-            with self.subTest(job=name):
-                self.provider.stages.clear()
-                failed = self.run_job(name)
-                self.assertEqual(failed.code, "PLAN_LAYOUT_INCOMPLETE")
-                self.assertEqual(self.provider.stages, [], "no paid repair for a count it cannot change")
-                self.assertEqual([(i["code"], i["metric"], i["deterministic"]) for i in failed.unmet],
-                                 [("REQUIREMENT_MISMATCH", "level_count", True)])
-                self.assertIn("عدد الأدوار", failed.unmet[0]["message"])
-                self.assertIsInstance(failed.layout, dict)
+        failed = self.run_job("b1a6")
+        self.assertEqual(failed.code, "PLAN_LAYOUT_INCOMPLETE")
+        self.assertEqual(self.provider.stages, [], "no paid repair for a count it cannot change")
+        self.assertEqual([(i["code"], i["metric"], i["deterministic"]) for i in failed.unmet],
+                         [("REQUIREMENT_MISMATCH", "level_count", True)])
+        self.assertIn("عدد الأدوار", failed.unmet[0]["message"])
+        self.assertIsInstance(failed.layout, dict)
+
+    def test_two_storeys_and_the_annex_his_words_name_meet_the_count_he_typed(self):
+        """Job d800: «فيلا من دورين مع ملحق علوي», 2 storeys confirmed on the page, drawn as two and the annex."""
+        building, brief, requirements, plot, option = F.job("d800")
+        self.assertEqual(([r["expected"] for r in requirements if r["metric"] == "level_count"], len(building["levels"])), ([2], 3))
+        self.assertNotIn("brief-2", {i.get("requirement_id") for i in review(building, brief, requirements)["issues"]})
+        G.prepare_layout(building, brief, requirements, {"used": 2, "limit": 12}, plot=rules_of(brief, requirements, plot, option))
 
     def test_the_layout_with_the_fewest_findings_is_kept_with_them(self):
         failed = self.run_job("ca3d")

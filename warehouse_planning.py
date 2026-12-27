@@ -3558,7 +3558,12 @@ def _dock_findings(model, brief, requirements, transcription):
                                'تمنع الاعتماد.' if advisory else
                                'لا يُعتمد %s بلا أبواب تحميل: أضفها على الواجهة الخارجية لمنطقة الاستلام أو الشحن.' % own)}]
     if expected and doors < expected and target is None:
-        return [{'code': 'WAREHOUSE_DOCKS_FEWER_THAN_STATED', 'severity': 'error', 'topic': 'dock',
+        # A number read in his sentences is asked about; the doors the delivered design counts hold.
+        asked = {}
+        if not (delivered and doors < delivered):
+            from acs_brief_check import ask, counted
+            asked = {'ask': ask(counted(expected, 'dock'), str(doors), tick='أقبل %d بدل %d' % (doors, expected))}
+        return [{'code': 'WAREHOUSE_DOCKS_FEWER_THAN_STATED', 'severity': 'error', 'topic': 'dock', **asked,
                  'message': 'في المخطط %d من أبواب التحميل، والمطلوب %d%s.%s أضف الأبواب الناقصة قبل الاعتماد.'
                             % (doors, expected, ' كما في الوصف' if stated == expected else ' كما في التصميم المسلَّم', lost)}] + fit
     return fit

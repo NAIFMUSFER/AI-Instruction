@@ -422,7 +422,9 @@ def passes_checks(model) -> bool:
             ws = PlanWorkspace(existing_geometry_verifier)
             rev = ws.propose(json.loads(json.dumps(model)), brief=brief, requirements=[row],
                              expected_head=None, note="فحص مرجع")
-            ok = ws.review(rev.id).get("can_approve") is True
+            # Nothing at all wrong with it: a difference its reader would be asked about is no reference.
+            report = ws.review(rev.id)
+            ok = report.get("can_approve") is True and not report.get("issues")
     except Exception:
         ok = False
     if len(_CHECKED) > 512:

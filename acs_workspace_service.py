@@ -531,6 +531,55 @@ def _state_projection(ws, revision_id, report, project_id, actor_id, model):
         return packet, sizes
 
 
+# Where a line stands in what he reads before he approves: his written edit first, then what the AI's
+# reading confirms, the storeys, what he ruled out, the flats and rooms, what is missing, the sizes,
+# the land, and the rest. A line the AI read another way comes last.
+_ORDER = ({"level_count", "stated_level_max"},
+          {"stated_units_per_level", "unit_count_per_level", "stated_room_count", "room_count", "room_count_by_level"},
+          {"stated_space_present"},
+          {"stated_room_size_m", "stated_room_area_m2", "stated_other_area_m2", "stated_pool_size_m", "stated_clear_height_m",
+           "room_area_m2"},
+          {"site_width_m", "site_depth_m", "stated_plot_m", "stated_plot_area_m2", "stated_setback_m", "stated_parking_count"})
+
+
+def _place(line, metric, ask):
+    if line["judged"] == "misread":
+        return 9
+    if line["edit"]:
+        return 0
+    if line["judged"] == "right":
+        return 1
+    storeys, homes, there, sizes, land = (metric in kinds for kinds in _ORDER)
+    code = str(line["code"] or "")
+    return (2 if storeys else 3 if ask["held_out"] else 4 if homes else 5 if there or code.endswith("_MISSING")
+            else 6 if sizes or ask["size"] else 7 if land or code.startswith(("SITE_", "PLOT_")) else 8)
+
+
+def differences(model, issues, items, rows):
+    """What the plan does not do of what was read in his sentences, one line each and complete: he
+    approves the plan by accepting these keys (acs_plan_review.approve). ``items`` are the review
+    findings the page gets, in the order of ``issues``; ``rows`` the requirements by id."""
+    import acs_brief_check as BRIEF
+    judged, out = BRIEF.readings(model), []
+    for issue, item in zip(issues, items):
+        ask = issue.get("ask")
+        if not isinstance(ask, dict):
+            continue
+        row = rows.get(issue.get("requirement_id"))
+        state, meant = judged.get((BRIEF.finding_key(row, issue), issue.get("message"))) or (None, "")
+        own = not ask["size"] and (ask["own"] or state == "right")
+        why = {"right": "قرأها الذكاء الاصطناعي كما قرأناها، فالأرجح أنها طلبك.",
+               "misread": "قرأ الذكاء الاصطناعي وصفك كاملًا، ويرى أن المقصود غير ذلك%s."
+                          % (": " * bool(meant) + owner_words(meant, model).strip().rstrip(". "))}.get(state)
+        line = {"key": ask["key"], "code": issue.get("code"), "requirement_id": issue.get("requirement_id"),
+                "room_ref": item["room_ref"], "said": ask["said"], "understood": ask["understood"], "drawn": ask["drawn"],
+                "group": "sizes" if ask["size"] else "own" if own else "common", "tick": ask["tick"] if own else None,
+                "why": why, "judged": state, "edit": ask["edit"], "accept_design_value": item.get("accept_design_value") is True,
+                "room_size": item.get("room_size"), "change": item.get("change")}
+        out.append((_place(line, row.get("metric") if isinstance(row, dict) else None, ask), len(out), line))
+    return [line for _, _, line in sorted(out, key=lambda entry: entry[:2])]
+
+
 def view(store, project_id, actor_id, revision_id=None):
     ws = cached_reviews(workspace(store, project_id, actor_id))
     rid = revision_id or ws.head
@@ -576,6 +625,8 @@ def view(store, project_id, actor_id, revision_id=None):
                 and designed_value(review_model, row.get("metric"), row, revision.brief) is not None:
             item["accept_design_value"] = True     # the owner may take the design's value instead (#1)
     for item, issue in zip(findings, report.get("issues", [])[:512]):
+        if isinstance(issue.get("ask"), dict):     # read in his words: he accepts it, it does not hold the plan
+            item["asked"] = True
         if isinstance(issue.get("accept"), str):
             item["accept_room"] = issue["accept"]  # «أقبل غرفة بلا نافذة/ضيقة», this room only (#7)
         if isinstance(issue.get("answer"), dict):  # a question only he can answer, and its button (street_answer)
@@ -591,6 +642,11 @@ def view(store, project_id, actor_id, revision_id=None):
         row = sized.get(item["requirement_id"])
         if item["code"] == "REQUIREMENT_MISMATCH" and row is not None:
             item["room_size"] = "proposed" if isinstance(row.get("proposed"), list) else "short"
+    approved = ws.approved(rid)
+    result["differences"] = differences(review_model, report.get("issues", [])[:512], findings, stated) \
+        if rid == ws.head and not approved else []
+    if approved and ws.accepted(rid):
+        result["accepted_differences"] = ws.accepted(rid)
     # Advisory plot findings are shown with the others but never block approval.
     findings += [{"code": item.get("code"), "severity": "advisory",
                   "message": ("ملاحظة استشارية لا تمنع الاعتماد: " + str(item.get("message") or ""))[:1000],

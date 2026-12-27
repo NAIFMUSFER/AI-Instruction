@@ -738,8 +738,13 @@ def check(building, brief, requirements, plot=None, unit=None):
     shared stair and entrance) are read, on the storeys it is drawn on."""
     program = confirmed_program(requirements)
     blocking, advisory = [], []
-    def add(hard, item):
+    def add(hard, item, **told):
+        """``told``: what was read in his sentences and what the plan has, when only his words make this
+        a stop: he is asked about it (acs_brief_check.ask). A rule and the villa form hold."""
         item['severity'] = 'error' if hard else 'advisory'
+        if hard and told:
+            from acs_brief_check import ask
+            item['ask'] = ask(**told)
         (blocking if hard else advisory).append(item)
     templates, first = _storeys(building)
     if not templates:
@@ -826,7 +831,9 @@ def check(building, brief, requirements, plot=None, unit=None):
                 + ' (حمام يمكن دخوله دون المرور بغرفة نوم أو غرفة السائق أو العاملة). أضفها قرب المجلس أو بهو المدخل حتى لا يعبر الضيوف منطقة الأسرة.'
                 + (' الحمام الذي يصلون إليه الآن هو «' + _name(below[1]) + '» في ' + floor_name(first[below[0]], building)
                    + '، فهي ملاحظة لا تمنع الاعتماد.' if below else
-                   '' if asked else ' لم يذكرها الوصف صراحة، فهي ملاحظة لا تمنع الاعتماد.')))
+                   '' if asked else ' لم يذكرها الوصف صراحة، فهي ملاحظة لا تمنع الاعتماد.')),
+                **({} if program is not None else {'understood': 'دورة مياه للضيوف قرب المجلس أو المدخل', 'drawn': 'لا يوجد',
+                                                   'tick': 'أقبل التصميم بلا دورة مياه للضيوف'}))
     if plot is None:
         hard = P.zoning_requested(brief)
         found_hard, found_soft = [], []
@@ -843,7 +850,8 @@ def check(building, brief, requirements, plot=None, unit=None):
             if role(room) == 'kitchen' and _exterior_run(room, every[t]) < WINDOW_RUN_M - EPS:
                 add(asked, _finding('VILLA_KITCHEN_INTERIOR', '', _label(t, room) + 'المطبخ لا يقع على جدار خارجي، '
                     'فلا نافذة ولا تهوية طبيعية له. انقله إلى واجهة خارجية بجوار غرفة الطعام. ('
-                    + floor_name(first[t], building) + ')', t, room))
+                    + floor_name(first[t], building) + ')', t, room), understood='المطبخ على جدار خارجي',
+                    drawn='«' + _name(room) + '» بلا جدار خارجي', tick='أقبل المطبخ في مكانه')
     return blocking[:128], advisory[:128]
 
 

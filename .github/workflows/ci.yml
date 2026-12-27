@@ -134,6 +134,7 @@ jobs:
                    tests/remediation/test_ready_examples.py \
                    tests/remediation/test_design_library.py \
                    tests/remediation/test_brief_requirements.py \
+                   tests/remediation/test_asked_differences.py \
                    tests/remediation/test_brief_counts.py \
                    tests/remediation/test_brief_frame.py \
                    tests/remediation/test_brief_reader.py \
