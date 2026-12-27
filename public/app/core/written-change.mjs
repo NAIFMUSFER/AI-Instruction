@@ -197,7 +197,7 @@ export function changeOf(text,building=null) {
   if(least>=15&&!THE_BUILDING.test(t)) {
     if(A_STORE.test(t)) return PLACED.test(t)?'sure':'maybe';
     // «سوبر ماركت 20×30 مع مواقف»: a kind of its own, on a list or on none, at a building's size, whatever it says is in it.
-    if(other||namesStrange(t.match(PUTS)?.groups.what||'')) return '';
+    if(other||putsStrange(t)) return '';
   }
   if(sizeOfWhole(t)) return other&&!THE_BUILDING.test(t)?'':'maybe';
   // «حط لي مخزن فيه استلام وشحن»: what follows «فيه» is in it, not beside it.
@@ -251,6 +251,8 @@ const GENERAL=new Set(('مبنى مبني مباني بناء بنا البنا 
 const isGeneral=w=>/^[\d×x*.]+م?$/.test(w)||[w,w.replace(/^[وف]/,''),w.replace(/^[وف]?[بلك]/,''),w.replace(/^[وف]?[بك]?ال/,''),w.replace(/^[وف]?لل/,'')].some(x=>GENERAL.has(x));
 const unnamedWords=text=>plain(text).split(/[^\p{L}\d.×*]+/u).filter(w=>w&&w!=='.'&&!isGeneral(w));
 const namesStrange=text=>unnamedWords(text).some(w=>!OF_THIS.test(w));
+// The thing he puts in is on no list and is no part of a building: «حط سوبر ماركت», not «كبّر المكاتب» or «حط ساحة».
+const putsStrange=t=>{const what=t.match(PUTS)?.groups.what||'';return !HAS_PIECE.test(what)&&namesStrange(what);};
 const namesBuilding=text=>readBuildingType(text).score>0||closedHits(String(text||'').toLowerCase()).length>0;
 // Storeys, flats or a size of his own: with no drawing of his on screen this is a description, whatever verb opens it.
 const A_PROGRAM=/(?<![ء-ي])(?:و|ب|ل)?(?:ادوار|دورين|طوابق|طابقين|شقق|شقتين)(?![ء-ي])/;
@@ -261,6 +263,6 @@ export const statesProgram=text=>A_PROGRAM.test(plain(text))||sides(plain(text))
 const FOR_HIM=new RegExp(PUT+'(?:لي|لنا)(?![ء-ي])');
 export const keepsDesigner=(text,sure=false)=>{
   const t=plain(text);
-  return !isClosed(text)&&(namesKind(t)||A_PROGRAM.test(t)||FOR_HIM.test(t)||sides(t).some(s=>s.least>=15)||namesStrange(sure?t.match(PUTS)?.groups.what||'':text));
+  return !isClosed(text)&&(namesKind(t)||A_PROGRAM.test(t)||FOR_HIM.test(t)||sides(t).some(s=>s.least>=15)||(sure?putsStrange(t):namesStrange(text)));
 };
 export const namesNoBuilding=text=>!namesBuilding(text)&&unnamedWords(text).length===0;
