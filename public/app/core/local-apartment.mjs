@@ -1934,8 +1934,20 @@ export function storeysNotDrawn(n,building) {
   if(!building?.meta?.acs_warehouse||!Number.isInteger(asked)||asked<2) return '';
   return 'طلبت '+floorsWords(asked,true)+'، وترسم المسودة المجانية المستودع بدور واحد. ما فوق الدور الأرضي لم يُرسم.';
 }
-// Words that name no part of a warehouse draw the ready sample at his size: its docks and parts are not the ones
-// he wrote («مستودع 40 × 60 م مع 5 أرصفة تحميل» drew 8), and that was said only in the panel.
+// Words that name no part of a warehouse draw the ready sample: its docks and parts are not the ones he wrote
+// («مستودع 40 × 60 م مع 5 أرصفة تحميل» drew 8), and that was said only in the panel. What it takes of his is his
+// land or his building's size (core/viewer.js warehouseSample); a size it could not take is named.
 export function sampleDrawn(building) {
-  return building?.meta?.acs_warehouse?.sample===true?'لم نجد في وصفك أقسام المستودع، فعرضنا مستودعًا نموذجيًا بمقاسك. أقسامه وأعداد أرصفته من النموذج، لا من وصفك. اكتب ما تريده فيه، مثل: استلام من 5 أرصفة، تخزين بالتات، شحن، مكاتب.':'';
+  const store=building?.meta?.acs_warehouse;
+  if(store?.sample!==true) return '';
+  const size=([w,d])=>[w,d].map(v=>+(+v).toFixed(2)).join(' × ')+' م', same=(a,b)=>Boolean(a)&&size(a)===size(b);
+  const {building:own,plot,assumed,notes=[]}=store.said||{}, drawn=store.building_rect.slice(2), ground=[building.site.w,building.site.d];
+  const mine=same(own,drawn), land=same(plot,ground);
+  return ['لم نجد في وصفك أقسام المستودع، فعرضنا مستودعًا نموذجيًا '
+      +(land?'على أرض '+size(ground)+'، '+(mine?'بمقاس مبناك '+size(drawn):'مبناه '+size(drawn)):mine?'بمقاس مبناك '+size(drawn):'مبناه '+size(drawn))+'.',
+    (mine?'أقسامه':'مقاس مبناه وأقسامه')+' وأعداد أرصفته من النموذج، لا من وصفك.',
+    land&&assumed?'عددنا '+size(plot)+' مقاس الأرض. إن كان مقاس المبنى فاكتب «المبنى '+size(plot)+'».':'',
+    own&&!mine?'مقاس المبنى الذي ذكرته ('+size(own)+') لم يُستعمل في النموذج.':'',
+    plot&&!land?(assumed?'المقاس':'مقاس الأرض')+' الذي ذكرته ('+size(plot)+') لم يُستعمل، فأصغر أرض للنموذج 30 × 25 م.':'',
+    ...notes,'اكتب ما تريده فيه، مثل: استلام من 5 أرصفة، تخزين بالتات، شحن، مكاتب.'].filter(Boolean).join(' ');
 }

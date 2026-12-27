@@ -140,7 +140,7 @@ async function page3d(browser){
  await page.locator('#nFloors').fill('');
  // Words that name no part of a warehouse draw the ready sample, 8 docks where he wrote 5: said beside the drawing.
  await page.locator('#descText').fill('مستودع 40 × 60 م مع 5 أرصفة تحميل');await page.locator('#genText').click();
- await page.waitForFunction(()=>/^لم نجد في وصفك أقسام المستودع، فعرضنا مستودعًا نموذجيًا بمقاسك/.test(document.getElementById('guestFeedback').textContent));
+ await page.waitForFunction(()=>/^لم نجد في وصفك أقسام المستودع، فعرضنا مستودعًا نموذجيًا على أرض 40 × 60 م، مبناه 40 × 36 م\. .*عددنا 40 × 60 م مقاس الأرض/.test(document.getElementById('guestFeedback').textContent));
  assert.equal(await page.locator('#guestWarning').isVisible(),true);
  if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/warehouse-sample.png'});
  await page.evaluate(()=>window.ACS.setProjectPanelOpen(true));await page.locator('#acsTabMake').click();

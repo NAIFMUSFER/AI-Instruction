@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as local from '../../public/app/core/local-apartment.mjs';
+import { buildingText } from '../../public/app/ui/building-text.mjs';
 
 // Round 4 (testers, 2026-12-06): the visitor's FREE local draft said less than it did.
 // A stair asked for on the east was drawn in the middle without a word; «حوش خلفي», a
@@ -77,8 +78,29 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
   assert.match(local.storeysNotDrawn(2,one),/^طلبت دورين، وترسم المسودة المجانية المستودع بدور واحد\./);
   assert.equal(local.storeysNotDrawn('1',one),'');assert.equal(local.storeysNotDrawn('',one),'');
   assert.equal(local.storeysNotDrawn(3,local.apartmentFromBrief(BASE)),'','an apartment building is drawn with its storeys');
-  // The ready sample is not passed off as his warehouse (checker, 27 December): it has 8 docks where he wrote 5.
-  assert.match(local.sampleDrawn(viewer.warehouseModel(60,40)),/عرضنا مستودعًا نموذجيًا.*لا من وصفك/);
+  // The ready sample is not passed off as his warehouse (checker, 27 December): it has 8 docks where he wrote 5. It
+  // stands on his land or at his building's size where he gave one, and the line names what was drawn.
+  const sample=(text,form={})=>{const model=viewer.warehouseSample(text,{width:'',depth:'',plotWidth:'',plotDepth:'',...form},30,25);
+    return {line:local.sampleDrawn(model),land:buildingText(model).land,built:model.meta.acs_warehouse.building_rect.slice(2)};};
+  const none={w:null,d:null}, five=' مع 5 أرصفة تحميل';
+  for(const [text,form,built,land,said] of [
+    ['أبغى مستودع',{},[30,25],none,/نموذجيًا مبناه 30 × 25 م\. مقاس مبناه وأقسامه وأعداد أرصفته من النموذج، لا من وصفك\. اكتب/],
+    ['مستودع 1200 متر مربع',{},[30,25],none,/نموذجيًا مبناه 30 × 25 م\./],
+    ['مستودع، المبنى 40 × 60 م'+five,{},[40,60],none,/نموذجيًا بمقاس مبناك 40 × 60 م\. أقسامه وأعداد أرصفته من النموذج/],
+    ['مستودع كبير'+five,{width:'50',depth:'70'},[50,70],none,/بمقاس مبناك 50 × 70 م/],
+    ['مستودع'+five+'، الأرض 40 في 60',{},[40,36],{w:40,d:60},/على أرض 40 × 60 م، مبناه 40 × 36 م\. مقاس مبناه وأقسامه/],
+    ['مستودع كبير'+five,{plotWidth:'50',plotDepth:'70'},[50,46],{w:50,d:70},/على أرض 50 × 70 م، مبناه 50 × 46 م/],
+    ['مستودع 40 × 60 م'+five,{},[40,36],{w:40,d:60},/عددنا 40 × 60 م مقاس الأرض\. إن كان مقاس المبنى فاكتب «المبنى 40 × 60 م»\./],
+    ['مستودع بعرض 40 م وعمق 60 م',{},[40,36],{w:40,d:60},/عددنا 40 × 60 م مقاس الأرض/],
+    ['مستودع صغير 20 × 15 م',{},[30,25],none,/مبناه 30 × 25 م.*المقاس الذي ذكرته \(20 × 15 م\) لم يُستعمل، فأصغر أرض للنموذج 30 × 25 م\./],
+    ['مستودع، المبنى 20 × 15 م',{},[30,25],none,/مقاس المبنى الذي ذكرته \(20 × 15 م\) لم يُستعمل/],
+  ]){
+    const seen=sample(text,form);
+    assert.deepEqual([seen.built,seen.land],[built,land],text);assert.match(seen.line,said,text);
+    assert.match(seen.line,/^لم نجد في وصفك أقسام المستودع، فعرضنا .*لا من وصفك\..*اكتب ما تريده فيه، مثل: استلام من 5 أرصفة/,text);
+  }
+  assert.match(caught(()=>sample('مستودع، الأرض 40 × 60 م والمبنى 50 × 70 م')).message,/المبنى 50×70 م أكبر من الأرض 40×60 م/);
+  assert.deepEqual(buildingText(viewer.warehouseModel(120,80,{exampleSite:true})).land,{w:120,d:80},'the example has its own land');
   assert.equal(local.sampleDrawn(one),'');assert.equal(local.sampleDrawn(local.apartmentFromBrief(BASE)),'');
   console.log('PASS A: a size typed without its pair is asked, and storeys a warehouse is not given are said');
 }

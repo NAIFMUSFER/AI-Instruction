@@ -2237,11 +2237,13 @@ const WH_PLOT_TERM=/(?:ال)?(?:أرض|ارض)|قطع[ةه]|(?:ال)?صك|(?:ا�
    العرض ثم العمق بالكلمات يُقرأ كـ«١٦٠×١٠٠» في موضعه، ولمن هو بما قبله (المراجعة ٠٨). */
 const WH_WIDTH_DEPTH=new RegExp('(?<![\\u0621-\\u064A\\u0671-\\u06D3])(ب?عرض(?:ه|ها)?(?:\\s+(?:ال)?(?:مبنى|مبناه|مستودع|أرض|ارض|قطعة|قطعه|موقع))?)'
   +'\\s*(\\d{1,4}(?:\\.\\d+)?)\\s*(?:م|متر|مترا|m)?\\s*[،,]?\\s*و\\s*ب?عمق(?:ه|ها)?\\s*(\\d{1,4}(?:\\.\\d+)?)(?![\\d.])','g');
+function warehousePairs(t){
+  return [...t.matchAll(/(\d{1,4}(?:\.\d+)?)\s*(?:م|متر|مترا|m)?\s*(?:[×xX*]|في)\s*(\d{1,4}(?:\.\d+)?)/g)].map(m=>({w:+m[1],d:+m[2],at:m.index,lead:''}))
+    .concat([...t.matchAll(WH_WIDTH_DEPTH)].map(m=>({w:+m[2],d:+m[3],at:m.index,lead:m[1]})));
+}
 function warehouseDimensions(txt,form,W,D){
   const t=whText(txt), found={building:[],plot:[]}, unclear=[], out={building:null,plot:null,notes:[]};
-  const pairs=[...t.matchAll(/(\d{1,4}(?:\.\d+)?)\s*(?:م|متر|مترا|m)?\s*(?:[×xX*]|في)\s*(\d{1,4}(?:\.\d+)?)/g)].map(m=>({w:+m[1],d:+m[2],at:m.index,lead:''}))
-    .concat([...t.matchAll(WH_WIDTH_DEPTH)].map(m=>({w:+m[2],d:+m[3],at:m.index,lead:m[1]})));
-  for(const {w,d,at,lead} of pairs){
+  for(const {w,d,at,lead} of warehousePairs(t)){
     const before=(t.slice(Math.max(0,at-40),at)+lead).split(/[.\n؟?!؛;،,]/).pop();
     let owner=null,last=-1;
     for(const [re,role] of [[WH_BLDG_TERM,'building'],[WH_PLOT_TERM,'plot']]) for(const x of before.matchAll(re)) if(x.index>last){last=x.index;owner=role;}
@@ -2275,6 +2277,19 @@ function warehouseDimensions(txt,form,W,D){
   if(out.building&&out.plot&&(out.building.w>out.plot.w||out.building.d>out.plot.d))
     warehouseUnsupported('المبنى '+out.building.w+'×'+out.building.d+' م أكبر من الأرض '+out.plot.w+'×'+out.plot.d+' م. صحّح أحد المقاسين.');
   return out;
+}
+/* وصفٌ لا يسمّي قسماً يُعرض له النموذج الجاهز: على أرضه أو بمقاس مبناه إن ذكرهما، ومقاسٌ بلا «الأرض» أو
+   «المبنى» يُعدّ أرضاً. ويُحفظ ما ذكره ليُقال ما استُعمل منه (core/local-apartment.mjs sampleDrawn). */
+function warehouseSample(txt,form,W,D,opt){
+  let size=null;
+  try{ size=warehouseDimensions(txt,form,W,D); }catch(error){ if(!error.question) throw error; }
+  const own=size?.building, free=size?null:warehousePairs(whText(txt)).find(p=>Math.min(p.w,p.d)>=15);
+  const land=free||(size?.plot?.source!=='argument'?size?.plot:null);
+  const ground=land||(own?{w:own.w,d:own.d<25?own.d:own.d+2*WH_DEF.apron_m}:{w:W,d:D});
+  const model=warehouseModel(ground.w,ground.d,opt), used=land&&model.site.w===land.w&&model.site.d===land.d;
+  Object.assign(model.meta.acs_warehouse,{plot_source:used?land.source||'text':'sample',
+    said:{building:own?[own.w,own.d]:null,plot:land?[land.w,land.d]:null,assumed:Boolean(free),notes:size?.notes||[]}});
+  return model;
 }
 /* تحويل غرفة من الإطار القانوني (الاستلام شمالاً) إلى الإطار الفعلي بعدد أرباع دورة
    مع عقارب الساعة. نفس اصطلاح orientedPoint في المخطط السكني المحلي. */
@@ -4229,4 +4244,4 @@ function distanceSummary(m){
    ================================================================== */
 
 
-export { acsRenderLevel, ACS_PROJECT_CODE_CONTEXT, ACS_PROJECT_SCHEMA, ADMIN_ROLES, SCENE_LIMITS, DEGRADING_KINDS, acsCount, acsFit, acsCapList, acsSpan, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, ARButton, AR_NUM, CLAIM_RE, CLAUSE_SEP, CONNECT_RE, CORRIDOR_ASPECT, DIST_BASES, DIST_STATUSES, DQ, EG_DESTINATIONS, EG_MARGIN, EG_PEOPLE, EG_PROBE, EG_SOURCES, EG_STATUSES, EG_USABLE, FLOOR_NAMES, FLS_LAYER_COLOR, GLTFExporter, LANE_MAT, LAYER_NAMES, LAYER_ORDER, MAT, MEP_DISC_COLOR, NAV_TRAVERSABLE, NEG_RE, OBJ_KIND_AR, OBJ_PARENT, OBJ_SYN_EXTRA, OBJ_UNKNOWN, OrbitControls, POINT_KINDS, PROV, RACK_DEF, REL_ADJ_TOL, REL_CORE_TOL, REL_DOOR_PROBE, REL_SOURCES, REL_STATUSES, REL_TOUCH_EPS, REL_TYPES, ROLE_COLOR, ROOM_KW, RoomEnvironment, STA_DEF, STRUCT_KIND_COLOR, Sky, TEXMAP, TEX_GEN, THREE, VRButton, ZONE_LIB, _OBJ_ALL_KEYS, _dsCentroid, _dsDist, _dsFindObject, _dsIsRect, _dsRect, _dsRooms, _dualCount, _egChars, _egFootprint, _egPeople, _egProbe, _egRect, _egSid, _fx2, _inSpaceLength, _levelElevation, _navCentroids, _navLevelsForTemplate, _navResolve, _objPoint, _pyRound, _r3, _relContains, _relGapOverlap, _relKind, _relLevelId, _relLevelsFor, _relRect, _relSpaceId, _stairGeometry, _viaDoor, activeBuilding, addBox, architectureOf, attachObjects, auditEgress, buildConveyor, buildDocks, buildLanes, buildNavGraph, buildObject, buildObjects, buildProjectRelationships, buildRacks, buildRelationships, buildRoom, buildStations, classifyReport, clauseMap, cleanName, compile, countNear, detectMeta, distanceSummary, dockOpenings, doorAnchor, edgeGeom, egressSummary, ensureElementIds, extractExits, findEgress, findPath, getMat, getTex, grain, hasRoomKW, hasRuleEvidence, isBuildingModel, isProjectModel, knownSpaces, acsBuildDefect, acsBuildDefects, acsBuildDefectsReset, acsList, acsRoomRect, matCache, measurePath, navIssues, navNodeId, negatedAt, noiseCanvas, normDigits, normEdge, normHex, numNear, objCoverage, objectsFromText, openU, parseDescription, pathSummary, projectEnvelope, relationshipSummary, requestedFloorsFromText, rnd, scaleBoxUV, slabStrips, stampMeta, statedNumbers, stripBidi, texCache, toProject, truthify, usableExits, validateExits, validateMeasurement, validatePath, validateRelationships, wallOpenings, warehouseClearHeight, warehouseFromText, warehouseModel, warehouseBriefFacts, whHandlingRoute };
+export { acsRenderLevel, ACS_PROJECT_CODE_CONTEXT, ACS_PROJECT_SCHEMA, ADMIN_ROLES, SCENE_LIMITS, DEGRADING_KINDS, acsCount, acsFit, acsCapList, acsSpan, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, ARButton, AR_NUM, CLAIM_RE, CLAUSE_SEP, CONNECT_RE, CORRIDOR_ASPECT, DIST_BASES, DIST_STATUSES, DQ, EG_DESTINATIONS, EG_MARGIN, EG_PEOPLE, EG_PROBE, EG_SOURCES, EG_STATUSES, EG_USABLE, FLOOR_NAMES, FLS_LAYER_COLOR, GLTFExporter, LANE_MAT, LAYER_NAMES, LAYER_ORDER, MAT, MEP_DISC_COLOR, NAV_TRAVERSABLE, NEG_RE, OBJ_KIND_AR, OBJ_PARENT, OBJ_SYN_EXTRA, OBJ_UNKNOWN, OrbitControls, POINT_KINDS, PROV, RACK_DEF, REL_ADJ_TOL, REL_CORE_TOL, REL_DOOR_PROBE, REL_SOURCES, REL_STATUSES, REL_TOUCH_EPS, REL_TYPES, ROLE_COLOR, ROOM_KW, RoomEnvironment, STA_DEF, STRUCT_KIND_COLOR, Sky, TEXMAP, TEX_GEN, THREE, VRButton, ZONE_LIB, _OBJ_ALL_KEYS, _dsCentroid, _dsDist, _dsFindObject, _dsIsRect, _dsRect, _dsRooms, _dualCount, _egChars, _egFootprint, _egPeople, _egProbe, _egRect, _egSid, _fx2, _inSpaceLength, _levelElevation, _navCentroids, _navLevelsForTemplate, _navResolve, _objPoint, _pyRound, _r3, _relContains, _relGapOverlap, _relKind, _relLevelId, _relLevelsFor, _relRect, _relSpaceId, _stairGeometry, _viaDoor, activeBuilding, addBox, architectureOf, attachObjects, auditEgress, buildConveyor, buildDocks, buildLanes, buildNavGraph, buildObject, buildObjects, buildProjectRelationships, buildRacks, buildRelationships, buildRoom, buildStations, classifyReport, clauseMap, cleanName, compile, countNear, detectMeta, distanceSummary, dockOpenings, doorAnchor, edgeGeom, egressSummary, ensureElementIds, extractExits, findEgress, findPath, getMat, getTex, grain, hasRoomKW, hasRuleEvidence, isBuildingModel, isProjectModel, knownSpaces, acsBuildDefect, acsBuildDefects, acsBuildDefectsReset, acsList, acsRoomRect, matCache, measurePath, navIssues, navNodeId, negatedAt, noiseCanvas, normDigits, normEdge, normHex, numNear, objCoverage, objectsFromText, openU, parseDescription, pathSummary, projectEnvelope, relationshipSummary, requestedFloorsFromText, rnd, scaleBoxUV, slabStrips, stampMeta, statedNumbers, stripBidi, texCache, toProject, truthify, usableExits, validateExits, validateMeasurement, validatePath, validateRelationships, wallOpenings, warehouseClearHeight, warehouseFromText, warehouseModel, warehouseSample, warehouseBriefFacts, whHandlingRoute };
