@@ -549,6 +549,23 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace .cw-grader-ack p{margin:0 0 6px;font-weight:600}
 #designWorkspace .cw-grader-ack ul{margin:0 0 4px;padding-inline-start:20px}
 #designWorkspace .cw-grader-ack .cw-check{margin:10px 0 0;color:var(--cw-text)}
+/* What was read in his words and is not in the plan, line by line, each with what he can do (ui/approval-differences.mjs). */
+#designWorkspace .cw-diff{margin:14px 0;padding:14px;border:1px solid var(--cw-warn-border);border-radius:12px;background:var(--cw-surface)}
+#designWorkspace .cw-diff h3{margin:0 0 6px;font-size:18px;scroll-margin-top:80px}
+#designWorkspace .cw-diff h3:focus{outline:none}
+#designWorkspace .cw-diff-list{list-style:none;margin:0;padding:0}
+#designWorkspace .cw-diff-line{padding:12px 0;border-top:1px solid var(--cw-line)}
+#designWorkspace .cw-diff-line p{margin:0}
+#designWorkspace .cw-diff-line .cw-diff-why{margin-top:4px}
+#designWorkspace .cw-diff-drawn{font-weight:700}
+#designWorkspace .cw-diff-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+#designWorkspace .cw-diff-group>.cw-diff-actions{margin:0 0 12px}
+#designWorkspace .cw-diff-actions button{min-height:44px;padding:6px 12px;font-size:14px;font-weight:600}
+#designWorkspace .cw-diff .cw-diff-tick{margin:0 0 14px;min-height:48px;font-weight:700}
+#designWorkspace .cw-diff-group:last-child .cw-diff-tick{margin-bottom:0}
+#designWorkspace .cw-diff-taken{border-color:var(--cw-line);padding:0 14px}
+#designWorkspace .cw-diff-taken>details>summary{min-height:48px;display:flex;align-items:center;cursor:pointer;color:var(--cw-muted)}
+#designWorkspace .cw-diff-left{margin:0 0 8px;font-weight:600;color:var(--cw-warn)}
 #designWorkspace #cwApprove{width:100%;min-height:52px;font-size:17px}
 #designWorkspace #cwApprovalFix{margin-bottom:6px}
 #designWorkspace .cw-chat-card textarea{min-height:96px}

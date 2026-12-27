@@ -77,6 +77,8 @@ import './ui/member-studio.mjs';
 import './ui/failure-words.mjs';
 /* FB-35: what ACS repaired by itself in a version, beside its review, split out under the cap. */
 import './ui/repair-record.mjs';
+/* What was read in his words and is not in the plan, asked once in the approval card. */
+import './ui/approval-differences.mjs';
 /* The design's assumptions card and its notes in another language (D3-02). */
 import './ui/assumption-notes.mjs';
 /* The designer's report on the page, in the owner's words. */

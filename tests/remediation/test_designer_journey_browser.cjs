@@ -438,10 +438,10 @@ async function journey(page,width,actions){
  assert.doesNotMatch(dialogText,/[٠-٩]/,'one digit style in the confirmation: '+dialogText);
  assert.ok(!dialogText.includes('تصميمان كاملان'),'nor in the confirmation: '+dialogText);
  assert.equal(await page.locator('#cwConfirmGenerate').textContent(),'ابدأ التصميم الكامل');
- // Round 5 (2026-12-07): the confirmation names every row the review will hold the
- // design to, as the server reads the brief (here the page itself read none and said
+ // Round 5 (2026-12-07): the confirmation names every row the review will compare the
+ // design with, as the server reads the brief (here the page itself read none and said
  // nothing), and says the rest of the brief goes to the designer as written.
- assert.equal(await page.locator('#cwPaidConfirmHeldLead').textContent(),'سنراجع التصميم على ما قرأناه في وصفك، فإن خالفه لن يُعتمد حتى يُصحَّح أو تغيّر طلبك:');
+ assert.equal(await page.locator('#cwPaidConfirmHeldLead').textContent(),'سنقارن التصميم بما قرأناه في وصفك، ونعرض عليك كل فرق قبل الاعتماد:');
  // A2 (2026-12-10): «مجلس رجال» is read as the space it names, and held too.
  assert.deepEqual(await page.locator('#cwPaidConfirmList li').allTextContents(),['أبعاد الأرض: 20 × 30 م','عدد غرف النوم: 4','مصعد: موجود','مجلس الرجال: موجود']);
  assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ثم يقارن الذكاء الاصطناعي التصميم بوصفك كله إن تيسّر، ويعرض لك النتيجة بندًا بندًا.');

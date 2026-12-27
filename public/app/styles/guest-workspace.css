@@ -560,6 +560,24 @@ body.acs-guest-touring #tip { display:none; }
 #acsPanelMember .cw-link { min-height: 44px; border: 0; background: none; color: var(--ui-link); padding-inline: 0; }
 #acsPanelMember .cw-approve-card #cwApprovalNote:empty { display: none; }
 #acsPanelMember .cw-grader-ack { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--ui-warn-border); border-radius: 10px; background: var(--ui-warn-bg); color: var(--ui-warn-text); }
+#acsPanelMember .cw-diff { margin: 10px 0; padding: 12px; border: 1px solid var(--ui-warn-border); border-radius: 10px; }
+#acsPanelMember .cw-diff h3 { margin: 0 0 4px; }
+#acsPanelMember .cw-diff h3:focus { outline: none; }
+#acsPanelMember .mp-body .cw-diff-list { list-style: none; margin: 0; padding: 0; }
+#acsPanelMember .cw-diff-line { padding: 10px 0; border-top: 1px solid var(--ui-border); }
+#acsPanelMember .mp-body .cw-diff-line p { margin: 0; }
+#acsPanelMember .mp-body .cw-diff-line .cw-diff-why { margin-top: 4px; }
+#acsPanelMember .cw-diff-drawn { font-weight: 700; }
+#acsPanelMember .cw-diff-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+#acsPanelMember .cw-diff-group > .cw-diff-actions { margin: 0 0 10px; }
+#acsPanelMember .cw-diff-actions button { padding: 6px 12px; }
+#acsPanelMember .cw-diff .cw-diff-tick { margin: 0 0 12px; min-height: 44px; font-weight: 700; }
+#acsPanelMember .cw-diff-group:last-child .cw-diff-tick { margin-bottom: 0; }
+#acsPanelMember .cw-diff-taken { border-color: var(--ui-border); padding: 0 12px; }
+#acsPanelMember .cw-diff-taken > details > summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--ui-text-2); }
+#acsPanelMember .cw-diff-taken > details > summary::before { content: "‹"; transition: transform .15s; }
+#acsPanelMember .cw-diff-taken > details[open] > summary::before { transform: rotate(-90deg); }
+#acsPanelMember .cw-diff-left { font-weight: 700; color: var(--ui-warn-text); }
 #acsPanelMember #cwApprove { width: 100%; }
 #acsPanelMember .cw-job-progress { display: grid; gap: 6px; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--ui-primary); border-radius: 10px; background: var(--ui-primary-soft); }
 #acsPanelMember .cw-job-progress progress { width: 100%; accent-color: var(--ui-primary); }
