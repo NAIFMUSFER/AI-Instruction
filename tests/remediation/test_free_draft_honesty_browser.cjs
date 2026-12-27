@@ -57,6 +57,12 @@ async function studio(){
   await error.waitFor({state:'visible'});
   assert.equal(await error.textContent(),'اكتب وصف مبناك أولاً.','F: the studio says it in Arabic');
   assert.deepEqual(await page.evaluate(()=>[document.activeElement.id,document.activeElement.getAttribute('aria-invalid')]),['descText','true']);
+  // This studio draws apartment buildings alone: it asked for «مستودع 40 × 60 م», and then refused those words (checker, 27 December).
+  for(const [words,answer] of [['مساء الخير',/^لم تذكر نوع المبنى\. اكتبه مع مقاسه وعدد أدواره، مثل «عمارة سكنية/],['كبّر المسبح',/اكتب وصف عمارة سكنية كاملًا لنرسمه، أو سجّل مجانًا/]]) {
+   await page.locator('#descText').fill(words);await page.locator('#guestSoftwareSubmit').click();
+   await page.waitForFunction(source=>new RegExp(source).test(document.getElementById('guestSoftwareError').textContent),answer.source).catch(()=>assert.fail(words+': '+answer));
+   assert.doesNotMatch(await error.textContent(),/مستودع/,words);
+  }
   // C: a plot too small, in a studio with no fields; the designer link carries the brief.
   const brief='عمارة سكنية 3 أدوار على أرض 20 × 25 م، شقتين في كل دور';
   await page.locator('#descText').fill(brief);

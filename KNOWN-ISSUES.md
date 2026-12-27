@@ -3025,7 +3025,10 @@ What stays open, by subject:
   named on the page; 45-degree cuts, bays and L-shapes are drawn.
 - A written change is read by word rules. «المدخل من الجهة الثانية», which names no side, and an
   English request to move the door are answered with what can be changed, and not applied.
-- What the page can draw from his words, or asks about, is never refused as a change on a first visit.
+- What the page can draw from his words, or asks about, is never refused as a change on a first visit, and
+  the page's own reason (a size, a count of storeys or flats) is told as it is. A refused change keeps the
+  way to the designer where his words may be a building after all: storeys, flats, a kind of building, a
+  size of 15 m and more on both sides, or «حط لي …».
   Over a building he drew, words that name a room or the building itself are a change («كبّر المجلس»,
   «توسعة العمارة أربعة أدوار»), even where he meant a new building. A store of 15 m and more on both sides
   («أضف مخزن 20×30»), or the building with a new size («خل دورين في العمارة 20×30»), is drawn anew, and the
@@ -3058,14 +3061,14 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **65,775 B** |
-| first-party JavaScript, all modules | **5,410,640 B in 143 modules** |
+| first-party JavaScript, all modules | **5,414,259 B in 143 modules** |
 | account/sign-in entry (static modules + boot) | **1,619,826 B** |
 |   of which core modules | **1,508,545 B in 58 modules** |
-| additional when the local guest studio is entered | **2,975,362 B in 66 modules** |
+| additional when the local guest studio is entered | **2,978,981 B in 66 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **687,853 B in 18 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
 | share of first-party JS deferred from account entry | **70.1 %** |
-| largest single module | **306,683 B of a 307,200 B cap** |
+| largest single module | **306,708 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 

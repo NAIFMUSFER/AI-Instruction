@@ -3,7 +3,7 @@ import { installDecisions } from './brief-decisions.mjs';
 import { closedRequest, closedMessage } from '../core/building-type.mjs';
 // Loaded only after the full guest renderer fails to initialize.
 import { apartmentFromBrief, apartmentFromRevision } from '../core/local-apartment.mjs';
-import { CHANGE_SCOPE, NO_BUILDING_NAMED, changeNote, changeOf, namesNoBuilding } from '../core/written-change.mjs';
+import { CHANGE_SCOPE, NO_FLATS_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, statesProgram } from '../core/written-change.mjs';
 import { carryAutoRoof, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { withContextDetails } from '../core/context-details.mjs';
 import { openGuestDraft } from '../trust/guest-draft-store.mjs';
@@ -203,6 +203,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     // A change written in the description box is a change to the drawing, never a new building.
     const change=dialog?'sure':changeOf(text,model);
     let editing=dialog||(change==='sure'&&!!model), result,closed;
+    const way=!dialog&&!!change&&keepsDesigner(text,change==='sure');
     designerWay.hidden=true;input.removeAttribute('aria-invalid');
     try {
       // Said in the page's own words: the browser's English «Please fill out this field» never shows (round 4, F).
@@ -216,9 +217,9 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
         decisions.check({quick:true});
       }
       let raw=editing?null:apartmentFromBrief(text,{},{fields:false});
-      if(!raw&&change){editing=true;raw=apartmentFromRevision(text,model);}
+      if(!raw&&change&&(model||!statesProgram(text))){editing=true;raw=apartmentFromRevision(text,model,{draws:'عمارة سكنية'});}
       if(!editing){
-        if(!raw&&namesNoBuilding(text))throw new Error(NO_BUILDING_NAMED);
+        if(!raw&&namesNoBuilding(text))throw new Error(NO_FLATS_NAMED);
         if(!raw){const error=new Error('يرسم العرض المبسّط على جهازك العمائر السكنية ذات الشقتين في كل دور. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته.');error.designer=true;throw error;}
         field.hidden=true;
         card.confirm(raw,()=>draw(raw,false,field));
@@ -231,7 +232,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     } catch(error){
       card.hide();
       field.textContent=error.message;field.hidden=false;field.scrollIntoView({block:'nearest'});
-      const designer=!dialog&&!closed&&(error.designer===true||!editing&&/المصمم بالذكاء الاصطناعي/.test(error.message));
+      const designer=!dialog&&!closed&&(error.designer===true||editing&&way||!editing&&/المصمم بالذكاء الاصطناعي/.test(error.message));
       if(designer) designerWay.hidden=false;
       // An empty field is a prompt, not a failure.
       if(text.trim()&&error.question!==true)journey('failed',{surface:'visitor',code:designer?'LOCAL_PROGRAM_UNSUPPORTED':'LOCAL_GENERATION_FAILED'});

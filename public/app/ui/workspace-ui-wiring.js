@@ -24,7 +24,7 @@ import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { STAIR_CAVEAT, STAIR_IN_FILE, STAIR_REASONS } from '../core/stair-words.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample, askHalfSize, sampleDrawn, storeysNotDrawn } from '../core/local-apartment.mjs';
-import { NO_BUILDING_NAMED, changeNote, changeOf, namesNoBuilding, namesUnknown } from '../core/written-change.mjs';
+import { NO_BUILDING_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, statesProgram } from '../core/written-change.mjs';
 import { namedType } from '../core/building-type.mjs';
 import { sampleKind, villaSample } from '../core/villa-sample.mjs';
 import { assumeDoors, doorsSaid, dxfNotes, readDxfPlan, roomsFromList, SIGNED_IN_PATH, storeysAr, tooLarge, unitSaid } from '../core/plan-import.mjs';
@@ -2353,8 +2353,8 @@ document.getElementById('genText').onclick=()=>{
   // A change written here is a change to the building on screen, never a new building (audit 25-12).
   // Words that may be either, and any words over the example villa or nothing, are drawn or asked about where this page
   // can, and answered as a change only where it cannot.
-  const change=window.ACS.guest?changeOf(txt,lastBuilding):'';
-  if(change==='sure'&&lastBuilding&&sampleKind(lastBuilding)!=='villa'){window.ACS.reviseGuestApartment(txt);return;}
+  const change=window.ACS.guest?changeOf(txt,lastBuilding):'', his=!!lastBuilding&&sampleKind(lastBuilding)!=='villa';
+  if(change==='sure'&&his){window.ACS.reviseGuestApartment(txt,keepsDesigner(txt,true));return;}
   const W=+document.getElementById('siteW').value||30,D=+document.getElementById('siteD').value||25,
     nF=+document.getElementById('nFloors').value||3;
   statusEl.textContent='جارٍ التحليل والتوليد…';
@@ -2367,7 +2367,9 @@ document.getElementById('genText').onclick=()=>{
   let candidate;
   try { candidate=buildLocal(txt,W,D,nF); }
   catch(error) {
-    if(change&&error.question!==true){window.ACS.reviseGuestApartment(txt,error.code==='LOCAL_PROGRAM_UNSUPPORTED'&&namesUnknown(txt));return;}
+    // Only words this page found no building in, and no storeys, flats or size of a new one, are answered as a change. Its own reason (a size, a count of storeys or
+    // flats, a shape) is told as it is, with the way to the designer where it has one (checker, 27 December).
+    if(change&&(his||!statesProgram(txt))&&['LOCAL_PROGRAM_UNSUPPORTED','LOCAL_BUILDING_NOT_NAMED'].includes(error.code)){window.ACS.reviseGuestApartment(txt,keepsDesigner(txt));return;}
     failed(error);return;
   }
   try {

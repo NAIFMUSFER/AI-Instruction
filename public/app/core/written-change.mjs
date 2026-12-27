@@ -177,12 +177,28 @@ const sizeOfWhole=t=>sides(t).some(({m,least})=>{
    ''      a description: his words name a building, a land or a kind of their own
    `building` is the one on screen: when this device drew it, words that name no other building are about it, and are
    answered with what can be changed, never with «لم تذكر نوع المبنى». */
+const isClosed=text=>closedHits(String(text||'').toLowerCase()).length>0;
+// A kind of building of his own words: «حط لي مطعم دورين»; «أضف مكتبًا» is a room of the building there is.
+const namesKind=t=>!['apartment',null].includes(namedType(t.replace(LONE,' ').replace(new RegExp(THE_BUILDING,'g'),' ')));
+// «حط لي مخزن 40×60 فيه استلام وشحن»: a store of 15 m and more on both sides, with what is in it. Beside or inside a
+// room there is («جنب المطبخ», «في الدور الأرضي») it is a part of this building.
+const PUT_IN='^[\\s،,.:؛!؟?-]*'+WANT+'(?:'+VERB+'|'+ACTION+'|[اتن]?حط(?:ي|وا)?|ضع|سو(?:ي|وا)?|اعمل|ارسم|اجعل|خل(?:ي|وا)?)\\s+(?:(?:لي|لنا)\\s+)?', A_STORE=new RegExp(PUT_IN+'(?:'+ALONE.join('|')+')(?![ء-ي])'), PUTS=new RegExp(PUT_IN+'(?<what>[ء-ي]+)');
+const PLACED=new RegExp('(?<![ء-ي])(?:جنب|بجنب|بجانب|بجوار|جوار|عند|قدام|امام|خلف|ورا|وراء|تحت|فوق|قرب|بين|داخل|في|يمين|يسار)\\s+(?:ال|لل)?(?:'+PIECE+')(?![ء-ي])');
+// «غيّر المبنى إلى مخزن 40×60 فيه استلام», «حوّل الأرض إلى نادي رياضي»: another building in the place of this one, not a
+// part, a colour or a side of it.
+const TURNS=new RegExp('^[\\s،,.:؛!؟?-]*'+WANT+'(?:[اتن]?(?:غير|حول|بدل|قلب)(?:ي|وا)?|تغيير|تحويل|تبديل)\\s+(?:(?:نشاط|استخدام)\\s+)?(?:ال(?:'+BUILDING+'|ارض|قطعه|تصميم|مشروع|مخطط)|'+HIS_OWN+'|'+HIS_STORE+'|'+HIS_LAND
+  +')\\s+(?:الى\\s+|ل(?=[ء-ي]))(?!(?:ال|ل)?(?:'+without(...ALONE)+'|'+COLOUR+'|لون|شكل|طراز|نمط|ستايل|مقاس|مساحه|حجم|جهه|ناحيه|شمال|جنوب|شرق|غرب)(?:ي|يه|ه|ها)?(?![ء-ي]))[ء-ي]');
 export function changeOf(text,building=null) {
   if(!opensAsChange(text,building)) return '';
   const t=plain(text), least=Math.max(0,...sides(t).map(s=>s.least)), put=t.match(PUTS_ONE);
-  // «حط لي مطعم دورين» names a kind of its own; «أضف مكتبًا» is a room of the building there is.
-  const other=!['apartment',null].includes(namedType(t.replace(LONE,' ').replace(new RegExp(THE_BUILDING,'g'),' ')))||closedHits(String(text||'').toLowerCase()).length>0;
+  const other=namesKind(t)||isClosed(text);
   if(put?.groups.the||A_BUILDING.test(t)||(A_LAND.test(t)&&(other||least>=8||!WAY_IN.test(t)))) return '';
+  if(TURNS.test(t)) return 'maybe';
+  if(least>=15&&!THE_BUILDING.test(t)) {
+    if(A_STORE.test(t)) return PLACED.test(t)?'sure':'maybe';
+    // «سوبر ماركت 20×30 مع مواقف»: a kind of its own, on a list or on none, at a building's size, whatever it says is in it.
+    if(other||namesStrange(t.match(PUTS)?.groups.what||'')) return '';
+  }
   if(sizeOfWhole(t)) return other&&!THE_BUILDING.test(t)?'':'maybe';
   // «حط لي مخزن فيه استلام وشحن»: what follows «فيه» is in it, not beside it.
   if(put&&!/\d/.test(t)&&!ROOM_OF_IT.test(t.split(/(?<![ء-ي])فيه(?:ا)?(?![ء-ي])/)[0])&&!THE_BUILDING.test(t)) return other?'':'maybe';
@@ -215,7 +231,9 @@ function opensAsChange(text,building) {
 // ── Words that name no building ──────────────────────────────────────────────────────────────
 // What a written change on this device can do, said before it is written.
 export const CHANGE_SCOPE='يغيّر هذا التعديل الفناء الداخلي أو جهة المدخل الرئيسي. للأدوار أو الغرف أو المقاسات اكتب وصفًا جديدًا.';
-export const NO_BUILDING_NAMED='لم تذكر نوع المبنى. اكتبه مع مقاسه وعدد أدواره، مثل «عمارة سكنية 20 × 25 م من ثلاثة أدوار» أو «مستودع 40 × 60 م».';
+// The simplified studio draws apartment buildings alone: it never asks for a warehouse it would then refuse.
+export const NO_FLATS_NAMED='لم تذكر نوع المبنى. اكتبه مع مقاسه وعدد أدواره، مثل «عمارة سكنية 20 × 25 م من ثلاثة أدوار».';
+export const NO_BUILDING_NAMED=NO_FLATS_NAMED.replace(/\.$/,' أو «مستودع 40 × 60 م».');
 /* Words said of any building, its land, its cost or the wish for one. A word that is not here may be the name of
    his building («سوبر ماركت», «صالون حلاقة», «بنشر»): no list holds every name, so it is never told he named none. */
 const GENERAL=new Set(('مبنى مبني مباني بناء بنا البنا ابني نبني تبني يبني ارض ارضي ارضيه قطعه دور ادوار دورين طابق طوابق طابقين اول ثاني ثالث رابع خامس متر مترا امتار م سم مربع مربعه عرض عرضه عرضها طول طوله طولها عمق عمقه عمقها '
@@ -232,7 +250,17 @@ const GENERAL=new Set(('مبنى مبني مباني بناء بنا البنا 
   +'a an the my i we want need to of with on in for and or is it m x by building buildings floor floors storey storeys story land plot design plan meter meters metre metres how much cost').split(' '));
 const isGeneral=w=>/^[\d×x*.]+م?$/.test(w)||[w,w.replace(/^[وف]/,''),w.replace(/^[وف]?[بلك]/,''),w.replace(/^[وف]?[بك]?ال/,''),w.replace(/^[وف]?لل/,'')].some(x=>GENERAL.has(x));
 const unnamedWords=text=>plain(text).split(/[^\p{L}\d.×*]+/u).filter(w=>w&&w!=='.'&&!isGeneral(w));
+const namesStrange=text=>unnamedWords(text).some(w=>!OF_THIS.test(w));
 const namesBuilding=text=>readBuildingType(text).score>0||closedHits(String(text||'').toLowerCase()).length>0;
-// A word that is neither general nor of the building on screen: «حط لي سوبر ماركت». His refusal keeps the way to the designer.
-export const namesUnknown=text=>unnamedWords(text).some(w=>!OF_THIS.test(w));
+// Storeys, flats or a size of his own: with no drawing of his on screen this is a description, whatever verb opens it.
+const A_PROGRAM=/(?<![ء-ي])(?:و|ب|ل)?(?:ادوار|دورين|طوابق|طابقين|شقق|شقتين)(?![ء-ي])/;
+export const statesProgram=text=>A_PROGRAM.test(plain(text))||sides(plain(text)).some(s=>s.least>=8);
+/* The refusal of a change keeps the way to the designer where the words may be a building after all: a kind of its own
+   («حط لي مطعم فيه مطبخ وصالة»), storeys or flats, a building's size, «حط لي …», or, when it is not surely a change, a
+   word no list holds («أضف سوبر ماركت»). A kind that is closed during the trial is never sold. */
+const FOR_HIM=new RegExp(PUT+'(?:لي|لنا)(?![ء-ي])');
+export const keepsDesigner=(text,sure=false)=>{
+  const t=plain(text);
+  return !isClosed(text)&&(namesKind(t)||A_PROGRAM.test(t)||FOR_HIM.test(t)||sides(t).some(s=>s.least>=15)||namesStrange(sure?t.match(PUTS)?.groups.what||'':text));
+};
 export const namesNoBuilding=text=>!namesBuilding(text)&&unnamedWords(text).length===0;

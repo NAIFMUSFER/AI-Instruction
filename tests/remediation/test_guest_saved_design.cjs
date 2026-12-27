@@ -60,7 +60,7 @@ async function replaced(browser,size){
  await L.noteOnWall(page,'والباب من الشرق');
  await example(page);
  assert.deepEqual(await notesShown(page),[],at('a note written on one building does not follow the next'));
- await page.waitForFunction(()=>window.ACS.persistence.status().key==='EXAMPLE',null,{timeout:15000});
+ await page.waitForFunction(()=>window.ACS.persistence.status().key==='EXAMPLE');
  assert.match(await page.locator('#guestSaveStatus').textContent(),/مثال للعرض.*تصميمك محفوظ كما هو/);
  all=await projects(page);
  assert.equal(all[MAIN].model.meta.name,'بيت الأول',at('the example is not saved over his design'));
@@ -78,7 +78,7 @@ async function replaced(browser,size){
  // A building he describes takes the screen: the earlier design is kept as a project of its own.
  await describe(page,'عمارة سكنية 20 × 25 م، 3 أدوار، شقتين في كل دور');
  assert.deepEqual(await notesShown(page),[],at('a note written on one building does not follow the next'));
- await page.waitForFunction(()=>/حفظنا تصميمك السابق.*مشاريعي على هذا الجهاز/.test(document.getElementById('guestFeedback').textContent),null,{timeout:15000});   // the page says it was kept, and where
+ await page.waitForFunction(()=>/حفظنا تصميمك السابق.*مشاريعي على هذا الجهاز/.test(document.getElementById('guestFeedback').textContent));   // the page says it was kept, and where
  all=await projects(page);
  assert.ok(all[MAIN].model.meta.acs_apartment,at('the new building is the saved one'));
  assert.match(all[MAIN].request_text,/3 أدوار/,at('with what was asked for it'));

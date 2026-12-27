@@ -85,6 +85,8 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
     // Only a count tied to the shelves is theirs: a two-storey warehouse was drawn with one and nothing said (checker, 27 December).
     ['رفوف بارتفاع 4 ادوار',null],['مستودع بالتات 5 مستويات',null],['مستودع بالتات من دورين، المبنى 40×60 م',2],['تخزين بالتات دورين',2],['لتخزين البالتات 40×60 من طابقين',2],['رفوف 40×60 من دورين',2],['رفوف عالية المبنى 3 طوابق',3],['تخزين بالتات في مبنى من 3 أدوار',3],
     ['عمارة 3 دور ارضي واول وثاني 20×25',3],['عمارة 2 دور ارضي واول',2],['مبنى مستودع 2 دور ارضي واول 40×60',2],['عدد الشقق 40 في 10 ادوار',10],
+    // «دورين» is two, whatever number stands before it: «طلبت 60 دورًا» was told of a warehouse of two storeys (checker, 27 December).
+    ['مستودع عرضه ٤٠ وعمقه ٦٠ دورين',2],['هنجر عرض ٢٠ طول ٤٠ دورين',2],['مستودع مساحته ٦٠٠ دورين',2],['مستودع مساحة 2400 دورين',2],['مستودع على شارع ١٥ دورين',2],['مستودع على شارع ٢٠ طابقين',2],['مستودع 40×60 ستاندات 4 أدوار',null],
     ['مستودع مساحته 900 دور أرضي',null],['عمارة 5 أدوار 20×25',5],['برج 12 طابق على أرض 30×40',12],['شقتين في 3 أدوار',3]]) assert.equal(viewer.requestedFloorsFromText(text),n,text);
   // The ready sample is not passed off as his warehouse (checker, 27 December): it has 8 docks where he wrote 5. It
   // stands on his land or at his building's size where he gave one, and the line names what was drawn.

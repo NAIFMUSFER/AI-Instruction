@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentAsDrawn, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../../public/app/core/local-apartment.mjs';
-import { changeNote, changeOf, changeParts, namesNoBuilding } from '../../public/app/core/written-change.mjs';
+import { NO_BUILDING_NAMED, NO_FLATS_NAMED, changeNote, changeOf, changeParts, keepsDesigner, namesNoBuilding, statesProgram } from '../../public/app/core/written-change.mjs';
 import { unclearItems, unclearQuestion } from '../../public/app/core/brief-program.mjs';
 import { decide, reviewBrief } from '../../public/app/core/brief-decisions.mjs';
 import { stairConnections, validateStairReport } from '../../public/app/core/stairs.mjs';
@@ -1051,7 +1051,7 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
     }
     // Words that are about an apartment building are still answered as such.
     for(const text of ['غيّر المدخل للجنوب في العمارة','كبّر الشقق']) { const error=refused(text,shown);
-      assert.match(error.message,/^هذا تعديل على عمارة سكنية، ولا توجد على الشاشة عمارة رسمها هذا الجهاز\./,text); assert.equal(error.designer,undefined,text); }
+      assert.match(error.message,/^هذا تعديل على عمارة سكنية، ولا توجد على الشاشة عمارة رسمها هذا الجهاز\./,text); assert.equal(error.designer,true,'the way on stays: '+text); }
     // A type closed during the trial is said to be closed, with no way in to a design he cannot get (FB-01).
     { const error=refused('وسّع غرف المستشفى',shown); assert.doesNotMatch(error.message,/سجّل مجانًا/); assert.match(error.message,/مستشفى/); assert.equal(error.designer,undefined); }
   }
@@ -1102,7 +1102,10 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
       'ابي احول ارضي\nالى عمارة سكنية\nثلاث ادوار\nشقتين كل دور','ابي احول ارضي الى مطعم','حول الارض الى مركز تجاري 40×60','حط لي سوبر ماركت 20×30','حط لي مطعم دورين','توسيع مطعم دورين','خل عرض العمارة 20 وعمقها 25 ثلاث ادوار','خل العمارة عرضها 20 وعمقها 25 ثلاث ادوار','كبر المستودع عرضه 60 وطوله 80',
       'حط لي مخزن كبير 20×40','حط لي مخزن مواد غذائية 30×40','حط لي ورشة نجارة 20×30','حط لي ورشة','اجعل لي ورشة','ابي احط ورشة','حط لي المستودع','حط لي المستودع فيه استلام وتخزين وشحن','حط لي مخزن فيه استلام وتخزين وشحن',
       'كبّر المستودع إلى 60×80','خل المستودع على أرض 50×80','حط لي ورشة 40×60','حط لي مخزن على أرض 50×70','كبّر العمارة إلى 25×30','كبّر العمارة إلى 25×30 وخلها أربعة أدوار','وسّع المبنى إلى 30×30','غير الأرض إلى 60×80',
-      'ابي احول ارض 50×70 الى ورشة','غيّر المبنى إلى مخزن 40×60','خلها مخزن 40×60','اجعل لي مخزن 40×60','حط لي بالأرض مخزن 40×60']) described(text,on);
+      'ابي احول ارض 50×70 الى ورشة','غيّر المبنى إلى مخزن 40×60','خلها مخزن 40×60','اجعل لي مخزن 40×60','حط لي بالأرض مخزن 40×60',
+      // What a store of a building's size, or a kind of its own, is said to hold is in it (checker, 27 December).
+      'حط لي مخزن ٤٠×٦٠ فيه تخزين بالتات واستلام وشحن ومكاتب','حط لي مخزن 30×40 مع مكتب وحمام','أضف مخزن 20×30 مع رصيف تحميل','ممكن تضيف مخزن 20×40 فيه مكاتب للموظفين','خل لي مخزن 25×40 للمواد الغذائية مع ثلاجات','حط لي ورشة سيارات 20×30 مع مكتب وحمام','ضع مخزن مبرد 30×40 مع غرفة تبريد',
+      'غيّر المبنى إلى مخزن 40×60 فيه استلام وشحن','غيّر المبنى إلى نادي رياضي','حوّل الأرض إلى مطعم فيه مطبخ وصالة','ابي احول المبنى لورشة سيارات','حط سوبر ماركت ٢٠×٣٠ مع مواقف','خل لي قاعة افراح ٣٠×٥٠ مع مواقف وغرفة عروس','حط مركز توزيع ٦٠×٨٠ فيه استلام وفرز وشحن']) described(text,on);
   }
   const change=(text,on)=>{ assert.equal(changeOf(text,on),'sure',text); changes++; };
   for(const verb of ['خل','غيّر','أضف','زد','احذف','كبّر','ابي اضيف','إضافة','توسيع','ممكن تغير','حط لي'])
@@ -1113,7 +1116,18 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
           if((part==='دورين'&&(!place||size===' 10×12'))||/^(?:حط لي|خل) (?:مخزن|مكاتب)\s*(?:على أرض العمارة)?\s*$/.test(text)) assert.ok(changeOf(text,on)!=='sure'||place,text); else change(text,on); }
   for(const on of screens)
     for(const text of ['كبّر العمارة','وسّع المستودع','عدّل المستودع وخله أكبر','أضف دور رابع للعمارة','خل عمارتي مدخلها شرق','زد أرصفة المستودع إلى 10','ابي المدخل على الشارع الشرقي في ارضي','كبّر المجلس في العمارة إلى 10×12','أضف مكتب','أضف ورشة','حذف محل','حط ورشة في العمارة','حط مخزن تحت الدرج','حط مخزن بعرض 3 م',
-      'حول المجلس إلى مخزن','حول الدور الأرضي إلى مخزن','حول الشقة إلى مخزن 20×30','خل المخزن 20×30','اجعل لي مخزن 4×5','أضف مخزن 10×12','حط مخزن 20×30 في العمارة']) change(text,on);
+      'حول المجلس إلى مخزن','حول الدور الأرضي إلى مخزن','حول الشقة إلى مخزن 20×30','خل المخزن 20×30','اجعل لي مخزن 4×5','أضف مخزن 10×12','حط مخزن 20×30 في العمارة','أضف مخزن 20×30 جنب المطبخ','أضف مخزن 20×30 في الدور الأرضي','غيّر المبنى إلى اللون الأبيض','غيّر المبنى إلى الشمال','حوّل المجلس إلى مكتب']) change(text,on);
   assert.ok(whole>15000&&changes>20000,`${whole} descriptions, ${changes} changes`);
+  // A refused change keeps the way to the designer where the words may be a building after all; a colour or a room has none,
+  // and a kind that is closed during the trial is never sold.
+  for(const text of ['حط لي مطعم دورين فيه مطبخ وصالة طعام','افتح لي نادي رياضي دورين مع مسبح','حط لي شقق ثلاث أدوار ٢٠×٢٥','خل العمارة ٣ أدوار كل دور ٣ شقق ٢٤×٢٨','حط لي ورشة حدادة 10×20 مع مكتب','غير الفيلا الى شقق','ابي احط سوبر ماركت مع قبو','اجعل قاعة أفراح مع قبو']) assert.equal(keepsDesigner(text,true),true,text);
+  for(const text of ['كبّر المجلس','أضف دور رابع','غيّر لون الواجهة للأبيض','المدخل من الجنوب','أضف غرفة سائق 3×4','حول المبنى إلى مستشفى','أضف عيادة أسنان دورين']) assert.equal(keepsDesigner(text,true),false,text);
+  assert.equal(keepsDesigner('أضف سوبر ماركت'),true); assert.equal(keepsDesigner('أضف دور رابع'),false);
+  // On a first visit storeys, flats or a size of his own are a description, whatever verb opens it.
+  for(const text of ['حط لي شقق ثلاث أدوار ٢٠×٢٥','السلام عليكم حط لي شقق دورين','حول الارض لشقق ثلاث ادوار ٢٥×٣٠','خل المبنى 20×25']) assert.equal(statesProgram(text),true,text);
+  for(const text of ['كبّر المسبح','خلّ المدخل من الجنوب','كبّر الشقق','أضف دور رابع','أضف غرفة 4×5']) assert.equal(statesProgram(text),false,text);
+  // The simplified studio draws no warehouse, and asks for none.
+  assert.match(NO_BUILDING_NAMED,/مستودع 40 × 60 م».$/); assert.equal(NO_FLATS_NAMED,NO_BUILDING_NAMED.replace(' أو «مستودع 40 × 60 م»',''));
+  assert.throws(()=>apartmentFromRevision('كبّر المسبح',null,{draws:'عمارة سكنية'}),error=>error.designer===true&&/اكتب وصف عمارة سكنية كاملًا/.test(error.message)&&!/مستودع/.test(error.message));
 }
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');

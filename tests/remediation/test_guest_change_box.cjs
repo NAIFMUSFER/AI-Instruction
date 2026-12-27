@@ -119,6 +119,12 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
     assert.match(await card.innerText(),/نحتاج معلومة قبل الرسم[\s\S]*كم عرض المبنى/,at(text));
     if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/asked-'+text.length+'-'+size.name+'.png'});};
    for(const text of ['ابي احول ارضي لعمارة سكنية','بدون قبو، ابي عمارة سكنية'])await asks(text);
+   // A building this page cannot draw is told why, or sent to the designer, whatever verb opens it: he was told to draw his
+   // building first, and the way on was gone (two checkers, 27 December).
+   const toldWhy=async(text,why)=>{await write(first.page,text);await first.page.locator('#guestDesignerInvite').waitFor({state:'visible'}).catch(()=>assert.fail(at('«'+text+'» keeps the way to the designer')));
+    assert.match(await said(first.page),why,at(text));assert.doesNotMatch(await said(first.page),/ارسم عمارتك أولاً|لا يشمل هذا التعديل/,at(text));
+    if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/why-'+text.length+'-'+size.name+'.png'});};
+   for(const [text,why] of [['حط لي شقق ثلاث أدوار ٢٠×٢٥',/./],['خل العمارة 20×25 وكل دور أربع شقق',/ذكرت 4 شقق في الدور، ويرسم المولّد على جهازك شقتين/],['كبّر العمارة إلى 40×50',/فلا يرسم مبنى 40 × 50 م/]]) await toldWhy(text,why);
    await drawnAs('حط لي هنجر على أرض 50×70، المبنى 30×40، وفيه مكتب ومنطقة استلام وتخزين وشحن',50,70,false);
    await drawnAs('كبّر المستودع إلى 60×80',60,80,true);
    const stood=await model(first.page);await write(first.page,'عدّل الأرصفة');
@@ -126,6 +132,9 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    assert.equal(await model(first.page),stood,at('his warehouse stays'));
    // Over his drawing too, a description is asked about, and a kind this device does not draw keeps its way in.
    await asks('ابي احول ارضي لعمارة ثلاث ادوار');
+   await write(first.page,'حط لي مخزن ٤٠×٦٠ فيه تخزين بالتات واستلام وشحن ومكاتب');
+   await first.page.waitForFunction(()=>/هل 40×60 م أبعاد الأرض أم أبعاد المبنى نفسه/.test(document.getElementById('guestConfirm').innerText)).catch(()=>assert.fail(at('a store with what is in it is asked about')));
+   await toldWhy('كبّر العمارة إلى 40×50',/فلا يرسم مبنى 40 × 50 م/);
    await write(first.page,'ابي احول ارضي الى مطعم');await first.page.locator('#guestClarifications a').first().waitFor({state:'visible'});
    assert.match(await first.page.locator('#guestClarifications').innerText(),/تصميم هذا المبنى يحتاج حسابًا مجانيًا/);
    assert.doesNotMatch(await said(first.page),/والتعديل المكتوب/);assert.equal(await model(first.page),stood);
