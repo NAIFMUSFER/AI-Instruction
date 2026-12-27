@@ -26,7 +26,7 @@ async function member({port,args=['--designer'],env={}},body){
   browser=await PW.launch({headless:true,args:['--no-sandbox','--enable-unsafe-swiftshader']});
   const K={backend,ORIGIN,delay},contexts=[];log='';
   K.op=async(op,more={})=>{const r=await fetch(backend+'/test-designer',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op,...more})});if(!r.ok)throw new Error(op+' '+r.status);return r.json();};
-  // change(action,answer,sent): an answer changed before the page reads it; before(action,sent): waited for before the request goes; {status,body} answers in the back end's place.
+  // change(action,answer,sent): an answer changed before the page reads it; before(action,sent): waited for before the request goes; {status,body} answers in the back end's place, {post} sends that body on instead.
   K.device=async({width=1280,height=900,phone=false,change=null,before=null,studio=true,scheme='light'}={})=>{
    const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,colorScheme:scheme,...(phone?{isMobile:true,hasTouch:true}:{})});
    contexts.push(context);context.setDefaultTimeout(30000);Object.assign(context,{errors:[],calls:[],sent:[],outside:[]});
@@ -36,8 +36,8 @@ async function member({port,args=['--designer'],env={}},body){
       let sent=null;try{sent=q.postDataJSON();}catch(e){}
       const action=sent?.action||u.pathname;if(sent)context.sent.push(sent);
       const stopped=before?await before(action,sent):null;
-      if(stopped)return route.fulfill({status:stopped.status||400,contentType:'application/json',headers:{'access-control-allow-origin':ORIGIN,'access-control-allow-credentials':'true'},body:JSON.stringify(stopped.body)});
-      const r=await route.fetch({url:backend+u.pathname+u.search,timeout:90000});
+      if(stopped&&!stopped.post)return route.fulfill({status:stopped.status||400,contentType:'application/json',headers:{'access-control-allow-origin':ORIGIN,'access-control-allow-credentials':'true'},body:JSON.stringify(stopped.body)});
+      const r=await route.fetch({url:backend+u.pathname+u.search,timeout:90000,...(stopped?.post?{postData:JSON.stringify(stopped.post)}:{})});
       let answer=null;try{answer=await r.json();}catch(e){}
       context.calls.push(action+' '+r.status()+(answer?.error?.code?' '+answer.error.code:''));
       const changed=change&&answer?change(action,answer,sent):null;
