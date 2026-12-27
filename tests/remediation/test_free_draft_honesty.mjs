@@ -81,7 +81,11 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
   // The depth of a size is no count of storeys: «40×60 دور واحد» was told «طلبت 60 دورًا».
   for(const size of ['40×60','٤٠×٦٠','40 × 60','40x60','40 في 60','40×60م','40×60 م','40.5×60.5'])
     for(const [words,n] of [['دور واحد',1],['دورين',2],['طابقين',2],['3 أدوار',3],['أربعة أدوار',4],['دور أرضي',null]]) assert.equal(viewer.requestedFloorsFromText('مستودع '+size+' '+words),n,size+' '+words);
-  for(const [text,n] of [['مستودع تخزين بالتات 5 أدوار',null],['مستودع مساحته 900 دور أرضي',null],['عمارة 5 أدوار 20×25',5],['برج 12 طابق على أرض 30×40',12],['شقتين في 3 أدوار',3]]) assert.equal(viewer.requestedFloorsFromText(text),n,text);
+  for(const [text,n] of [['مستودع تخزين بالتات 5 أدوار',null],
+    // Only a count tied to the shelves is theirs: a two-storey warehouse was drawn with one and nothing said (checker, 27 December).
+    ['رفوف بارتفاع 4 ادوار',null],['مستودع بالتات 5 مستويات',null],['مستودع بالتات من دورين، المبنى 40×60 م',2],['تخزين بالتات دورين',2],['لتخزين البالتات 40×60 من طابقين',2],['رفوف 40×60 من دورين',2],['رفوف عالية المبنى 3 طوابق',3],['تخزين بالتات في مبنى من 3 أدوار',3],
+    ['عمارة 3 دور ارضي واول وثاني 20×25',3],['عمارة 2 دور ارضي واول',2],['مبنى مستودع 2 دور ارضي واول 40×60',2],['عدد الشقق 40 في 10 ادوار',10],
+    ['مستودع مساحته 900 دور أرضي',null],['عمارة 5 أدوار 20×25',5],['برج 12 طابق على أرض 30×40',12],['شقتين في 3 أدوار',3]]) assert.equal(viewer.requestedFloorsFromText(text),n,text);
   // The ready sample is not passed off as his warehouse (checker, 27 December): it has 8 docks where he wrote 5. It
   // stands on his land or at his building's size where he gave one, and the line names what was drawn.
   const sample=(text,form={})=>{const model=viewer.warehouseSample(text,{width:'',depth:'',plotWidth:'',plotDepth:'',...form},30,25);
@@ -94,7 +98,7 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
     ['مستودع كبير'+five,{width:'50',depth:'70'},[50,70],none,/بمقاس مبناك 50 × 70 م/],
     ['مستودع'+five+'، الأرض 40 في 60',{},[40,36],{w:40,d:60},/على أرض 40 × 60 م، مبناه 40 × 36 م\. مقاس مبناه وأقسامه/],
     ['مستودع كبير'+five,{plotWidth:'50',plotDepth:'70'},[50,46],{w:50,d:70},/على أرض 50 × 70 م، مبناه 50 × 46 م/],
-    ['مستودع 40 × 60 م'+five,{},[40,36],{w:40,d:60},/عددنا 40 × 60 م مقاس الأرض\. إن كان مقاس المبنى فاكتب «المبنى 40 × 60 م»\./],
+    ['مستودع 40 × 60 م'+five,{},[40,36],{w:40,d:60},/عددنا 40 × 60 م مقاس الأرض\. إن كان مقاس المبنى فأضف إلى وصفك «المبنى 40 × 60 م»\./],
     ['مستودع بعرض 40 م وعمق 60 م',{},[40,36],{w:40,d:60},/عددنا 40 × 60 م مقاس الأرض/],
     ['مستودع صغير 20 × 15 م',{},[30,25],none,/مبناه 30 × 25 م.*المقاس الذي ذكرته \(20 × 15 م\) لم يُستعمل، فأصغر أرض للنموذج 30 × 25 م\./],
     ['مستودع 2500 × 3000 م',{},[2000,1976],none,/المقاس الذي ذكرته \(2500 × 3000 م\) لم يُستعمل، فأكبر أرض للنموذج 2000 × 2000 م\./],

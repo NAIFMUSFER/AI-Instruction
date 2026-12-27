@@ -162,11 +162,13 @@ const near=(a,b)=>Math.abs(a-b)<1e-6;
     if(process.env.SHOT){await page.waitForTimeout(900);await page.screenshot({path:process.env.SHOT+'/import-failed-desk.png'});}
     // 5. A file of rooms only is one storey too. Doors it gives are kept and nothing is said;
     // a room without one gets an assumed door, and the page says so.
+    // The design it replaced is kept as a project of its own, and the bar says so when that save ends: sometimes beside the next file's words.
+    const KEPT='حفظنا تصميمك السابق مشروعًا مستقلًا، وتجده في «مشاريعي على هذا الجهاز».';
     async function importRooms(name,data){
       await page.evaluate(()=>{document.getElementById('impInfo').textContent='';});
       await page.locator('#impFile').setInputFiles({name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data),'utf8')});
       await page.waitForFunction(()=>/JSON ✓|خطأ/.test(document.getElementById('impInfo')?.textContent||''),null,{timeout:30000});
-      return page.evaluate(()=>({model:window.ACS.exportModel(),info:document.getElementById('impInfo').textContent,said:document.getElementById('guestFeedback').innerText}));
+      return page.evaluate(kept=>({model:window.ACS.exportModel(),info:document.getElementById('impInfo').textContent,said:document.getElementById('guestFeedback').innerText.replace(kept,'').trim()}),KEPT);
     }
     const door={edge:'S',offset:1,width:.9,height:2.1};
     const given=await importRooms('rooms-doors.json',{rooms:[{id:'a',name:'مكتب',rect:[2,2,5,4],doors:[door]},{id:'b',name:'مخزن',rect:[7,2,3,4],doors:[door]}]});

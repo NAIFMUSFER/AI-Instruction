@@ -3,7 +3,7 @@ import { installDecisions } from './brief-decisions.mjs';
 import { closedRequest, closedMessage } from '../core/building-type.mjs';
 // Loaded only after the full guest renderer fails to initialize.
 import { apartmentFromBrief, apartmentFromRevision } from '../core/local-apartment.mjs';
-import { CHANGE_SCOPE, NO_BUILDING_NAMED, changeNote, isApartmentChange, namesNoBuilding } from '../core/written-change.mjs';
+import { CHANGE_SCOPE, NO_BUILDING_NAMED, changeNote, changeOf, namesNoBuilding } from '../core/written-change.mjs';
 import { carryAutoRoof, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { withContextDetails } from '../core/context-details.mjs';
 import { openGuestDraft } from '../trust/guest-draft-store.mjs';
@@ -201,8 +201,8 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   function submit(text, dialog) {
     const field=$(dialog?'guestRevisionError':'guestSoftwareError'), input=dialog?$('guestRevisionText'):description;
     // A change written in the description box is a change to the drawing, never a new building.
-    const editing=dialog||isApartmentChange(text,model);
-    let result,closed;
+    const change=dialog?'sure':changeOf(text,model);
+    let editing=dialog||(change==='sure'&&!!model), result,closed;
     designerWay.hidden=true;input.removeAttribute('aria-invalid');
     try {
       // Said in the page's own words: the browser's English «Please fill out this field» never shows (round 4, F).
@@ -215,7 +215,8 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
         if(closed)throw new Error(closedMessage(text,closed));
         decisions.check({quick:true});
       }
-      const raw=editing?apartmentFromRevision(text,model):apartmentFromBrief(text,{},{fields:false});
+      let raw=editing?null:apartmentFromBrief(text,{},{fields:false});
+      if(!raw&&change){editing=true;raw=apartmentFromRevision(text,model);}
       if(!editing){
         if(!raw&&namesNoBuilding(text))throw new Error(NO_BUILDING_NAMED);
         if(!raw){const error=new Error('يرسم العرض المبسّط على جهازك العمائر السكنية ذات الشقتين في كل دور. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته.');error.designer=true;throw error;}

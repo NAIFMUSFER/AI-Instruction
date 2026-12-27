@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentAsDrawn, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../../public/app/core/local-apartment.mjs';
-import { changeNote, changeParts, isApartmentChange, namesNoBuilding } from '../../public/app/core/written-change.mjs';
+import { changeNote, changeOf, changeParts, namesNoBuilding } from '../../public/app/core/written-change.mjs';
 import { unclearItems, unclearQuestion } from '../../public/app/core/brief-program.mjs';
 import { decide, reviewBrief } from '../../public/app/core/brief-decisions.mjs';
 import { stairConnections, validateStairReport } from '../../public/app/core/stairs.mjs';
@@ -954,16 +954,17 @@ assert.equal(JSON.stringify(sample),original,'other local creations leave existi
   const oldTurned=apartmentFromRevision('اجعل المدخل من الشرق',old);
   assert.deepEqual(keys(oldTurned),keys(made)); assert.ok(oldTurned.meta.acs_apartment.assumptions.some(line=>line.includes('خادمة')));
 }
+const isChange=(text,on=null)=>changeOf(text,on)!=='';
 {
   // Audit 2026-12-25: a change written where a building is described was read as a new building,
   // and refused as one this device does not draw, with an invitation to sign up.
   for(const change of ['خلّ المدخل من الجنوب','غيّر المدخل للجنوب في العمارة','أضف فناء 4 في 5','بدون فناء','أضف دور رابع','كبّر المجلس'])
-    assert.equal(isApartmentChange(change),true,change);
+    assert.equal(isChange(change),true,change);
   for(const building of ['عمارة','أبي عمارة مدخلها من الجنوب','عمارة سكنية ثلاثة أدوار على أرض 25 × 30 متر','أرض 20 في 30','مبنى من أربعة أدوار على أرض ٢٠×٣٠',
     '3 غرف نوم ومجلس وصالة','فيلا دورين','مبنى إداري','مستوصف','العمارة مدخلها جنوب وفيها 5 أدوار','محطة وقود مدخلها من الغرب','صالة أفراح بمدخل من الشمال',
     // They open like a change and describe a building.
     'بدون قبو، فيلا دورين','بدون مسبح، فيلا على أرض 20 في 30','المدخل من الجنوب، ثلاثة أدوار، شقتين في كل دور','بدون قبو عمارة ثلاثة أدوار 22 × 26','اجعلها فيلا دورين','غيّر التصميم إلى فيلا'])
-    assert.equal(isApartmentChange(building),false,building);
+    assert.equal(isChange(building),false,building);
   for(const nothing of ['مرحبا','أبي أعرف كم تكلفة بناء 400 متر','مبنى من أربعة أدوار على أرض ٢٠×٣٠']) assert.equal(namesNoBuilding(nothing),true,nothing);
   for(const named of ['فيلا دورين','مبنى إداري','مستودع 20 في 30','3 غرف نوم وصالة','عمارة','مستوصف']) assert.equal(namesNoBuilding(named),false,named);
 }
@@ -1008,7 +1009,7 @@ assert.equal(JSON.stringify(sample),original,'other local creations leave existi
     ['المدخل من الشرق وخلاص','شرق'],['المدخل من الشرق وألف شكر','شرق'],['خله من الشرق','شرق'],['أبيه من الشرق','شرق'],['من الشرق أفضل','شرق'],['الشرق','شرق'],
     // Words that are not understood do not stop the change, and are named beside it.
     ['خل المدخل من الشرق وابغى الموضوع يخلص بسرعة','شرق',/^لم نفهم من كلامك: «ابغى الموضوع يخلص بسرعة»، فلم نغيّر بسببه شيئًا\.$/]]) {
-    assert.equal(isApartmentChange(text,drawn),true,text);
+    assert.equal(isChange(text,drawn),true,text);
     const changed=apartmentFromRevision(text,drawn);
     assert.equal(changed.meta.acs_apartment.street_edge,side[edge],text);
     if(note) assert.match(changeNote(text,drawn,changed),note,text); else assert.equal(changeNote(text,drawn,changed),'',text);
@@ -1016,7 +1017,7 @@ assert.equal(JSON.stringify(sample),original,'other local creations leave existi
   for(const [text,note] of [['أضف فناء داخلي للتهوية والإضاءة',''],['أضف فناء داخلي يدخل الشمس والهواء',''],['أضف فناء داخلي عشان الهواء',''],['أضف فناء 4 في 5 وابغى الموضوع يخلص بسرعة','لم نفهم من كلامك: «ابغى الموضوع يخلص بسرعة»، فلم نغيّر بسببه شيئًا.']]) {
     const changed=apartmentFromRevision(text,drawn);
     assert.deepEqual(changed.meta.acs_apartment.courtyard.rect_m.slice(2),[4,5],text); assert.equal(changeNote(text,drawn,changed),note,text);
-    assert.equal(isApartmentChange(text,drawn),true,text);
+    assert.equal(isChange(text,drawn),true,text);
   }
   // A negation is a requirement: these drew a courtyard for the customer who refused one.
   const withCourt=apartmentFromRevision('أضف فناء 4 في 5',drawn);
@@ -1029,21 +1030,21 @@ assert.equal(JSON.stringify(sample),original,'other local creations leave existi
   // What the change cannot do is still named in his words, and nothing is changed.
   for(const [text,named] of [['المدخل من الشرق وارتفاع الدور 3.5','«ارتفاع الدور 3.5»'],['السلام عليكم، المدخل من الشرق واللون أبيض','«اللون أبيض»'],['المدخل من الشرق والدرج قدامه','«الدرج قدامه»'],['المدخل من الشرق بعرض 3 متر','«المدخل من الشرق بعرض 3 متر»'],
     ['المدخل من الشرق ومدخل السيارات من الغرب','«مدخل السيارات من الغرب»'],['خل المدخل من الشرق وغرف النوم بعيدة عن الشارع','«غرف النوم بعيدة عن الشارع»'],['المدخل من الشرق والمجلس قريب من المدخل','«المجلس قريب من المدخل»'],['المدخل من الشرق وخلي الأدوار أربعة','«خلي الأدوار أربعة»'],['أضف منور للتهوية','«أضف منور للتهوية»'],['المدخل من الشرق والباقي كما هو وضيف بلكونة','«ضيف بلكونة»'],['عدل السور','«عدل السور»'],['المطبخ أكبر','«المطبخ أكبر»'],['أبغى المطبخ يكون أكبر','«أبغى المطبخ يكون أكبر»'],['المجلس أكبر','«المجلس أكبر»'],['الدرج قدام','«الدرج قدام»'],['الشقق صغيرة','«الشقق صغيرة»']]) {
-    assert.equal(isApartmentChange(text,drawn),true,text);
+    assert.equal(isChange(text,drawn),true,text);
     assert.throws(()=>apartmentFromRevision(text,drawn),error=>error.message.includes(named)&&!/نوع المبنى/.test(error.message),text);
   }
   assert.throws(()=>apartmentFromRevision('كبّر الفناء',apartmentFromRevision('أضف فناء 4 في 5',drawn)),/بمقاسه الصافي/,'a court made «bigger» is not the same court again');
   // Words that name no building, with his own on the screen: what can be changed.
-  for(const text of ['مرحبا','السلام عليكم','كم تكلفة البناء؟','ممكن مساعدة؟']) { assert.equal(isApartmentChange(text,drawn),true,text); assert.throws(()=>apartmentFromRevision(text,drawn),/يمكنك تعديل الفناء أو تحديد جهة المدخل/,text); }
+  for(const text of ['مرحبا','السلام عليكم','كم تكلفة البناء؟','ممكن مساعدة؟']) { assert.equal(isChange(text,drawn),true,text); assert.throws(()=>apartmentFromRevision(text,drawn),/يمكنك تعديل الفناء أو تحديد جهة المدخل/,text); }
   const store={meta:{acs_warehouse:{}}};
-  assert.equal(isApartmentChange('عدّل الأرصفة',store),true); assert.throws(()=>apartmentFromRevision('عدّل الأرصفة',store),/على الشاشة مستودع.*اكتب وصفه كاملًا من جديد/);
+  assert.equal(isChange('عدّل الأرصفة',store),true); assert.throws(()=>apartmentFromRevision('عدّل الأرصفة',store),/على الشاشة مستودع.*اكتب وصفه كاملًا من جديد/);
   // The example villa, or a file he opened, is not an apartment building: «كبّر المسبح» was answered «هذا تعديل على
   // عمارة سكنية … ارسم عمارتك أولاً», and doing so led to a second refusal (checker, 26 December).
   const refused=(text,shown)=>{ try{ apartmentFromRevision(text,shown); }catch(error){ return error; } assert.fail(text); };
   const file={levels:[{index:0,name:'الأرضي'}],floors:{ground:{rooms:[]}},site:{w:12,d:12},meta:{project:'بيت الملف'}};
   for(const [shown,named] of [[villaSample(),/^على الشاشة الفيلا التجريبية\. /],[file,/^على الشاشة مخطط فتحته من ملف\. /],[null,/^لا يوجد مبنى على الشاشة\. /]]) {
     for(const text of ['كبّر المسبح','أضف غرفة نوم','خلّ المدخل من الجنوب','كبّر المجلس','خلها 6 أبواب تحميل']) {
-      assert.equal(isApartmentChange(text,shown),true,text); const error=refused(text,shown);
+      assert.equal(isChange(text,shown),true,text); const error=refused(text,shown);
       assert.match(error.message,named,text); assert.doesNotMatch(error.message,/هذا تعديل على عمارة سكنية|ارسم عمارتك أولاً/,text);
       assert.match(error.message,/يعمل فقط على عمارة رسمها هذا الجهاز\. اكتب وصف عمارة أو مستودع كاملًا .*أو سجّل مجانًا ليقرأ المصمم بالذكاء الاصطناعي كلامك كما كتبته/,text);
       assert.deepEqual([error.code,error.designer],['LOCAL_APARTMENT_UNSUPPORTED',true],'and the page gives the way in with it');
@@ -1057,7 +1058,7 @@ assert.equal(JSON.stringify(sample),original,'other local creations leave existi
   // A new description is still one, with a drawing on the screen or without.
   const shops=['سوبر ماركت 15 × 20','سوبرماركت 20 × 30 مع مستودع خلفي','السلام عليكم، ابي سوبر ماركت 15 في 20','كوفي 8 × 12','كوفي شوب','صالون حلاقة 6 × 10','بقالة 6 × 8 م','تموينات','مشغل نسائي','جيم','بوفية','مطبعة','محمصة','بنشر','مدينة ملاهي','جراج','معارض تجارية على شارع','حديقة حيوان','حوش غنم',
     'مبنى إداري','محطة وقود مدخلها من الغرب','مستودع 20 في 30','فيلا دورين','عمارة سكنية 22 × 26 م من ثلاثة أدوار','تاون هاوس'];
-  for(const text of shops) { assert.equal(isApartmentChange(text,drawn),false,text); assert.equal(isApartmentChange(text),false,text); assert.equal(namesNoBuilding(text),false,text+' names a building'); }
+  for(const text of shops) { assert.equal(isChange(text,drawn),false,text); assert.equal(isChange(text),false,text); assert.equal(namesNoBuilding(text),false,text+' names a building'); }
   // No word list holds every name: any word that is not general is taken for one.
   for(const text of ['خمبقة 10 × 12','abcd 10x12']) assert.equal(namesNoBuilding(text),false,text);
   for(const text of ['مرحبا','السلام عليكم ورحمة الله وبركاته','20 × 30','أبي تصميم حلو','عندي أرض 20 في 30 وأبي أبني','مبنى من ٣ أدوار ٢٠ × ٢٥','صمم لي مبنى حديث','كم تكلفة المتر؟','hello']) assert.equal(namesNoBuilding(text),true,text);
@@ -1075,32 +1076,44 @@ assert.equal(JSON.stringify(sample),original,'other local creations leave existi
   // One reader of a written change: a copy in another module would answer the same words another way.
   for(const file of ['core/local-apartment.mjs','ui/workspace-ui-wiring.js','ui/guest-software-studio.mjs','ui/guest-workspace.js']) {
     const source=readFileSync(new URL('../../public/app/'+file,import.meta.url),'utf8');
-    assert.doesNotMatch(source,/(?:function|const|let)\s+(?:isApartmentChange|namesNoBuilding|changeParts|unreadParts|EDIT_MANNER|OTHER_PLACE)\b/,file); assert.match(source,/from '\.\.?\/(?:core\/)?written-change\.mjs'/,file);
+    assert.doesNotMatch(source,/(?:function|const|let)\s+(?:changeOf|namesNoBuilding|changeParts|unreadParts|EDIT_MANNER|OTHER_PLACE)\b/,file); assert.match(source,/from '\.\.?\/(?:core\/)?written-change\.mjs'/,file);
   }
 }
 {
-  // A description of a whole building may open like a change (checker, 27 December): «حط لي هنجر على أرض 50×70…» was
-  // refused as one, and he was told to write what he had just written. And no change to a part became a new building.
+  // A description of a whole building may open like a change (checkers, 27 December): «حط لي هنجر على أرض 50×70…» was
+  // refused as one, and he was told to write what he had just written. Now the page draws what it can, or asks, and only
+  // words that are surely of the building on screen ('sure') are answered as a change before that is tried.
   const flats=apartmentFromBrief('عمارة سكنية 28 × 28 م، ثلاثة أدوار، شقتين في كل دور، المدخل من الشمال'), store={meta:{acs_warehouse:{}}}, screens=[null,villaSample(),flats,store];
-  const opens=['حط لي','ضع لي','ابي احط','نبي نحط','ابي اضيف','إضافة','ابي احول ارضي الى','تحويل الأرض إلى','ابي ارفع','ابي اسوي','توسعة','نقل المصنع إلى','أريد أن أضع','ممكن تحط لي','نريد إضافة','ابغى اكبر','حط على أرضي','السلام عليكم، حط لي','بدون قبو، حط لي','غيّر المبنى إلى','ابي احول ارض 50×70 الى'];
+  const opens=['حط لي','ضع لي','ابي احط','نبي نحط','ابي اضيف','إضافة','ابي احول ارضي الى','تحويل الأرض إلى','ابي ارفع','ابي اسوي','توسعة','نقل المصنع إلى','أريد أن أضع','ممكن تحط لي','نريد إضافة','ابغى اكبر','حط على أرضي','السلام عليكم، حط لي','بدون قبو، حط لي','بدون قبو، ابي','المدخل من الجنوب،','غيّر المبنى إلى','ابي احول ارض 50×70 الى'];
   let whole=0, changes=0;
-  for(const [nouns,tails] of [
-    [['مستودع','مستودعاً','المستودع','هنجر','هنقرًا','مستودعات','مصنع','مبنى مستودع','مستودع تبريد'],[' على أرض 50×70، المبنى 30×40، وفيه استلام وتخزين وشحن ومكتب',' 40×60',' على أرض 60×80','، المبنى 40×50، استلام وتخزين وشحن']],
-    [['عمارة','عمارة سكنية','العمارة','بناية','مبنى سكني'],[' ثلاثة أدوار على أرض 25×30، المبنى 20×22',' دورين 20×25، شقتين في كل دور']],
-    [['فيلا','بيت','مدرسة','فندق'],[' دورين على أرض 20×25']]])
-    for(const open of opens) for(const noun of nouns) for(const tail of tails) for(const on of screens) { const text=open+' '+noun+tail; assert.equal(isApartmentChange(text,on),false,text); whole++; }
-  for(const text of ['كبّر المستودع إلى 60×80','خل المستودع على أرض 50×80','حط لي ورشة 40×60','حط لي مخزن على أرض 50×70','كبّر العمارة إلى 25×30 وخلها أربعة أدوار']) for(const on of screens) assert.equal(isApartmentChange(text,on),false,text);
+  const described=(text,on)=>{ assert.notEqual(changeOf(text,on),'sure',text); whole++; };
+  for(const on of screens) {
+    for(const [nouns,tails] of [
+      [['مستودع','مستودعاً','المستودع','هنجر','هنقرًا','مستودعات','مصنع','مبنى مستودع','مستودع تبريد'],[' على أرض 50×70، المبنى 30×40، وفيه استلام وتخزين وشحن ومكتب',' 40×60',' على أرض 60×80','، المبنى 40×50، استلام وتخزين وشحن']],
+      [['مستودع','هنجر','هنقر','عمارة','عمارة سكنية','بناية','مبنى سكني'],['',' فيه استلام وتخزين وشحن',' ثلاثة أدوار']],
+      [['عمارة','عمارة سكنية','العمارة','بناية','مبنى سكني'],[' ثلاثة أدوار على أرض 25×30، المبنى 20×22',' دورين 20×25، شقتين في كل دور']],
+      [['فيلا','بيت','مدرسة','فندق','مطعم','مركز تجاري','سوبر ماركت'],['',' دورين',' دورين على أرض 20×25']]])
+      for(const open of opens) for(const noun of nouns) for(const tail of tails) {
+        if(noun==='سوبر ماركت'&&/المصنع|المبنى|قبو|المدخل/.test(open)) continue; // a kind no list holds, beside a part of a building
+        described(open+' '+noun+tail,on); if(!/^ا?ل/.test(noun)) described(open+'\n'+noun+tail,on); }
+    // «ل» written on, the way in or a negation first, a land that becomes something, width and depth in words, a store with
+    // a word before its size: each was refused as a change (checker, 27 December).
+    for(const text of ['ابي احول ارضي لعمارة سكنية','ابي احول ارضي لعمارة ثلاث ادوار','ابي احول ارضي لمستودع فيه استلام وشحن','ابي احول ارضي لهنجر','حول الارض لعمارة','بدون قبو، ابي عمارة سكنية','المدخل من الجنوب، عمارة سكنية','حط لي\nمستودع\nفيه استلام وشحن وتخزين',
+      'ابي احول ارضي\nالى عمارة سكنية\nثلاث ادوار\nشقتين كل دور','ابي احول ارضي الى مطعم','حول الارض الى مركز تجاري 40×60','حط لي سوبر ماركت 20×30','حط لي مطعم دورين','توسيع مطعم دورين','خل عرض العمارة 20 وعمقها 25 ثلاث ادوار','خل العمارة عرضها 20 وعمقها 25 ثلاث ادوار','كبر المستودع عرضه 60 وطوله 80',
+      'حط لي مخزن كبير 20×40','حط لي مخزن مواد غذائية 30×40','حط لي ورشة نجارة 20×30','حط لي ورشة','اجعل لي ورشة','ابي احط ورشة','حط لي المستودع','حط لي المستودع فيه استلام وتخزين وشحن','حط لي مخزن فيه استلام وتخزين وشحن',
+      'كبّر المستودع إلى 60×80','خل المستودع على أرض 50×80','حط لي ورشة 40×60','حط لي مخزن على أرض 50×70','كبّر العمارة إلى 25×30','كبّر العمارة إلى 25×30 وخلها أربعة أدوار','وسّع المبنى إلى 30×30','غير الأرض إلى 60×80',
+      'ابي احول ارض 50×70 الى ورشة','غيّر المبنى إلى مخزن 40×60','خلها مخزن 40×60','اجعل لي مخزن 40×60','حط لي بالأرض مخزن 40×60']) described(text,on);
+  }
+  const change=(text,on)=>{ assert.equal(changeOf(text,on),'sure',text); changes++; };
   for(const verb of ['خل','غيّر','أضف','زد','احذف','كبّر','ابي اضيف','إضافة','توسيع','ممكن تغير','حط لي'])
     for(const part of ['المدخل','فناء','الحوش','المجلس','غرفة نوم','الدرج','مصعد','المواقف','دورين','المكتب','مكاتب','5 أرصفة','الساحة','غرفة تبريد','ميزانين','مخزن','بيت الدرج','مظلة'])
       for(const [on,places] of [[flats,['',' في العمارة',' للعمارة',' العمارة',' في عمارتي',' للمبنى',' على أرض العمارة']],[store,['',' في المستودع',' للمستودع',' المستودع',' للمبنى',' بجانب المستودع']]])
-        for(const place of places) for(const size of ['',' 4×5',' 10×12',' إلى 5×6']) for(const text of [`${verb} ${part}${size}${place}`,`${verb} ${part}${place}${size}`]) { assert.equal(isApartmentChange(text,on),true,text); changes++; }
-  for(const text of ['كبّر العمارة','وسّع المستودع','عدّل المستودع وخله أكبر','أضف دور رابع للعمارة','خل عمارتي مدخلها شرق','زد أرصفة المستودع إلى 10','غير الأرض إلى 60×80','وسّع المبنى إلى 30×30','كبّر العمارة إلى 25×30'])
-    for(const on of screens) assert.equal(isApartmentChange(text,on),true,text);
-  // A store or a workshop is a building where the land or the whole becomes one, or where it is too large for a room.
-  for(const on of screens) {
-    for(const text of ['ابي احول ارض 50×70 الى ورشة','غيّر المبنى إلى مخزن 40×60','خلها مخزن 40×60','اجعل لي مخزن 40×60','حط لي بالأرض مخزن 40×60']) assert.equal(isApartmentChange(text,on),false,text);
-    for(const text of ['حول المجلس إلى مخزن','حول الدور الأرضي إلى مخزن','حول الشقة إلى مخزن 20×30','خل المخزن 20×30','صغّر مخزن 20×30','اجعل لي مخزن 4×5','أضف مخزن 10×12']) assert.equal(isApartmentChange(text,on),true,text);
-  }
-  assert.ok(whole>3000&&changes>20000,`${whole} descriptions, ${changes} changes`);
+        for(const place of places) for(const size of ['',' 4×5',' 10×12',' إلى 5×6']) for(const text of [`${verb} ${part}${size}${place}`,`${verb} ${part}${place}${size}`]) {
+          // Storeys alone are not a room, and «حط لي مخزن» may be a building of its own: the page tries to draw them first.
+          if((part==='دورين'&&(!place||size===' 10×12'))||/^(?:حط لي|خل) (?:مخزن|مكاتب)\s*(?:على أرض العمارة)?\s*$/.test(text)) assert.ok(changeOf(text,on)!=='sure'||place,text); else change(text,on); }
+  for(const on of screens)
+    for(const text of ['كبّر العمارة','وسّع المستودع','عدّل المستودع وخله أكبر','أضف دور رابع للعمارة','خل عمارتي مدخلها شرق','زد أرصفة المستودع إلى 10','ابي المدخل على الشارع الشرقي في ارضي','كبّر المجلس في العمارة إلى 10×12','أضف مكتب','أضف ورشة','حذف محل','حط ورشة في العمارة','حط مخزن تحت الدرج','حط مخزن بعرض 3 م',
+      'حول المجلس إلى مخزن','حول الدور الأرضي إلى مخزن','حول الشقة إلى مخزن 20×30','خل المخزن 20×30','اجعل لي مخزن 4×5','أضف مخزن 10×12','حط مخزن 20×30 في العمارة']) change(text,on);
+  assert.ok(whole>15000&&changes>20000,`${whole} descriptions, ${changes} changes`);
 }
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');

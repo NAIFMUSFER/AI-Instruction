@@ -113,11 +113,23 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
     await first.page.waitForFunction(([w,d,kind])=>{const m=window.ACS.exportModel();return m?.site?.w===w&&m.site.d===d&&Boolean(m.meta?.acs_warehouse)&&Boolean(m.meta.acs_warehouse.sample)===kind;},[w,d,kind],{timeout:30000}).catch(()=>assert.fail(at('«'+text+'» is drawn')));
     assert.equal(await invited(first.page),0,at(text));assert.doesNotMatch(await said(first.page),/التعديل المكتوب/,at(text));
     if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/whole-'+w+'-'+size.name+'.png'});};
+   // Words with no size are asked for one, as before this release: they were refused as «a change» with no way on.
+   const asks=async text=>{await write(first.page,text);const card=first.page.locator('#guestConfirm');
+    await card.waitFor({state:'visible',timeout:30000}).catch(()=>assert.fail(at('«'+text+'» is asked')));
+    assert.match(await card.innerText(),/نحتاج معلومة قبل الرسم[\s\S]*كم عرض المبنى/,at(text));
+    if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/asked-'+text.length+'-'+size.name+'.png'});};
+   for(const text of ['ابي احول ارضي لعمارة سكنية','بدون قبو، ابي عمارة سكنية'])await asks(text);
    await drawnAs('حط لي هنجر على أرض 50×70، المبنى 30×40، وفيه مكتب ومنطقة استلام وتخزين وشحن',50,70,false);
    await drawnAs('كبّر المستودع إلى 60×80',60,80,true);
    const stood=await model(first.page);await write(first.page,'عدّل الأرصفة');
    await first.page.waitForFunction(()=>/على الشاشة مستودع، والتعديل المكتوب/.test(document.getElementById('guestFeedback').textContent));
    assert.equal(await model(first.page),stood,at('his warehouse stays'));
+   // Over his drawing too, a description is asked about, and a kind this device does not draw keeps its way in.
+   await asks('ابي احول ارضي لعمارة ثلاث ادوار');
+   await write(first.page,'ابي احول ارضي الى مطعم');await first.page.locator('#guestClarifications a').first().waitFor({state:'visible'});
+   assert.match(await first.page.locator('#guestClarifications').innerText(),/تصميم هذا المبنى يحتاج حسابًا مجانيًا/);
+   assert.doesNotMatch(await said(first.page),/والتعديل المكتوب/);assert.equal(await model(first.page),stood);
+   if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/restaurant-'+size.name+'.png'});
    assert.deepEqual([visit.backend,first.errors],[[],[]]);await visit.context.close();
    console.log('PASS guest change box '+size.name);
   }

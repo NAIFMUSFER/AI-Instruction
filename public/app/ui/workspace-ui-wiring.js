@@ -24,7 +24,7 @@ import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { STAIR_CAVEAT, STAIR_IN_FILE, STAIR_REASONS } from '../core/stair-words.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample, askHalfSize, sampleDrawn, storeysNotDrawn } from '../core/local-apartment.mjs';
-import { NO_BUILDING_NAMED, changeNote, isApartmentChange, namesNoBuilding } from '../core/written-change.mjs';
+import { NO_BUILDING_NAMED, changeNote, changeOf, namesNoBuilding, namesUnknown } from '../core/written-change.mjs';
 import { namedType } from '../core/building-type.mjs';
 import { sampleKind, villaSample } from '../core/villa-sample.mjs';
 import { assumeDoors, doorsSaid, dxfNotes, readDxfPlan, roomsFromList, SIGNED_IN_PATH, storeysAr, tooLarge, unitSaid } from '../core/plan-import.mjs';
@@ -2351,10 +2351,10 @@ document.getElementById('genText').onclick=()=>{
   if(!txt){statusEl.textContent='اكتب وصف مبناك أولاً.';document.getElementById('descText').focus();
     window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:{ok:false,empty:true,message:statusEl.textContent}}));return;}
   // A change written here is a change to the building on screen, never a new building (audit 25-12).
-  // Over the example villa, or nothing, there is no building of his to change: what this page can draw from his words
-  // is drawn, or asked about where they describe a building, and only the rest is answered as a change.
-  const change=window.ACS.guest&&isApartmentChange(txt,lastBuilding), over=change&&(!lastBuilding||sampleKind(lastBuilding)==='villa');
-  if(change&&!over){window.ACS.reviseGuestApartment(txt);return;}
+  // Words that may be either, and any words over the example villa or nothing, are drawn or asked about where this page
+  // can, and answered as a change only where it cannot.
+  const change=window.ACS.guest?changeOf(txt,lastBuilding):'';
+  if(change==='sure'&&lastBuilding&&sampleKind(lastBuilding)!=='villa'){window.ACS.reviseGuestApartment(txt);return;}
   const W=+document.getElementById('siteW').value||30,D=+document.getElementById('siteD').value||25,
     nF=+document.getElementById('nFloors').value||3;
   statusEl.textContent='جارٍ التحليل والتوليد…';
@@ -2367,7 +2367,7 @@ document.getElementById('genText').onclick=()=>{
   let candidate;
   try { candidate=buildLocal(txt,W,D,nF); }
   catch(error) {
-    if(over&&!(error.question===true&&(isIndustrialProgram(pickedType(txt))||/[\d٠-٩]|[أا]دوار|طوابق|دورين|طابقين/.test(txt)))){window.ACS.reviseGuestApartment(txt);return;}
+    if(change&&error.question!==true){window.ACS.reviseGuestApartment(txt,error.code==='LOCAL_PROGRAM_UNSUPPORTED'&&namesUnknown(txt));return;}
     failed(error);return;
   }
   try {
@@ -2392,7 +2392,7 @@ document.getElementById('genText').onclick=()=>{
     } else draw();
   } catch(error) { failed(error); }
 };
-if(window.ACS.guest)window.ACS.reviseGuestApartment=text=>{
+if(window.ACS.guest)window.ACS.reviseGuestApartment=(text,designer=false)=>{
   let result;
   try{
     const before=lastBuilding, candidate=apartmentFromRevision(text,before);
@@ -2401,7 +2401,7 @@ if(window.ACS.guest)window.ACS.reviseGuestApartment=text=>{
     result={ok:true,building,note:changeNote(text,before,building)};
   }catch(error){
     statusEl.textContent=localGenerationError(error);
-    result={ok:false,change:true,message:statusEl.textContent,code:localFailureCode(error),designer:error.designer===true};
+    result={ok:false,change:true,message:statusEl.textContent,code:localFailureCode(error),designer:designer||error.designer===true};
   }
   window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:result}));
   return result;
