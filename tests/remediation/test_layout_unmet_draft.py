@@ -199,7 +199,10 @@ class Saved(unittest.TestCase):
         self.assertEqual(len(unmet), 7)
         # FB-15: the card's list names each kind of finding first, and the total is kept.
         self.assertIn("LAYOUT_UNMET", {b["code"] for b in blocking})
-        self.assertEqual(len(blocking), S.BLOCKING_SHOWN)
+        held = [b for b in blocking if not b.get("asked")]
+        self.assertEqual(len(held), S.BLOCKING_SHOWN)
+        # A difference from his words has its own place after them: it does not stop the approval.
+        self.assertEqual(blocking[:len(held)], held)
         self.assertGreater(needs.exception.total, len(blocking))
         self.assertFalse(view.get("can_approve", (view.get("review") or {}).get("can_approve")))
         [sent] = [e["unmet"] for e in events if "unmet" in e]
