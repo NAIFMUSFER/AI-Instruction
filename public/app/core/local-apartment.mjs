@@ -11,7 +11,7 @@ import { NEGATION, NOT_NEEDED, flatRooms, flatsEachFloor, roomSizes, statedShape
   levelCapQuestion, unclearItems, unclearQuestion } from './brief-program.mjs';
 import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 import { roomMinimums } from '../generated/requirement-metrics.mjs';
-import { asksBeyond, changeParts, changeWords, normalize, otherEntrance } from './written-change.mjs';
+import { asksBeyond, changeParts, changeWords, normalize, otherEntrance, withoutElsewhere } from './written-change.mjs';
 import { closedMessage, closedRequest, namedType } from './building-type.mjs';
 import { sampleKind } from './villa-sample.mjs';
 export { apartmentDoorPairs };
@@ -900,15 +900,15 @@ const MOVES='[تني]?(?:نقل|غير|حول|بدل|حرك|لف|دور|وجه)(
 const MOVE_REFUSED=new RegExp('(?<![ء-ي])(?:و|ف)?'+NOT_THIS+'(?:'+WISH+')?(?:(?:ما|احد|حد|يتم)\\s+)?(?:'+MOVES+')\\s+(?:(?:مكان|موقع|جهه|اتجاه)\\s+)?(?:ال)?$');
 const BECOMES_REFUSED=new RegExp('(?<![ء-ي])(?<!'+WHY+'\\s+)(?:و|ف)?(?:لا|ما)\\s+(?:'+WISH+')?(?:[تي](?:صير|كون)|[تن](?:خلي|خلو|خلون|حط|حطو|حطون|جعل|جعلو|جعلون|ضع|ضعون|سوي|سوون|فتح|فتحون|رسم))\\s+(?:(?:مكان|موقع|جهه|اتجاه)\\s+)?(?:ال)?$');
 const UNWELCOME=new RegExp('(?<![ء-ي])(?:و|ف)?(?:'+NO_WISH.slice(1)+')\\s+(?:(?:ان|ب|في)\\s+)?(?:(?:يكون|يصير)\\s+)?(?:ال)?$');
-// «اياك تنقل المدخل للجنوب», «ما يحتاج ننقل …», «لا داعي لنقل …»: any word against it in the verb's own clause.
+// «اياك تنقل المدخل للجنوب», «ما يحتاج ننقل …», «لا داعي لنقل …»: ruled out as the court's removal is (ruledOut).
 const MOVE_VERB=new RegExp('(?<![ء-ي])(?:ل|ب)?(?:[تني](?:نقل|غير|حول|بدل|حرك|لف|دور|وجه)(?:ي|وا|و|ون)?|نقل|تغيير|تحويل|تحريك)\\s+(?:(?:مكان|موقع|جهه|اتجاه)\\s+)?(?:ال)?$');
 function moveRuledOut(target,index) {
   const verb=target.slice(0,index).match(MOVE_VERB);
   return !!verb&&ruledOut(clauseBefore(target,verb.index)).from!==undefined;
 }
 const SIDE_RULED_OUT=new RegExp('(?:مدخل|دخول)(?:ها|ه)?\\s+(?:الرئيسي\\s+)?(?:(?:لا|ما)\\s+(?:يكون|تكون|يفتح|يصير|ينتقل|ينقل|تنقله|تغيره|تحوله|نبيه|ابيه|اريده)|ليس|مو|مب|مش)\\s+(?:'+orientationPrefix+'){0,4}(?:ب?ال|لل)?'+directionWord,'g');
-// «المدخل من الجنوب ما ابيه», «... مرفوض»: said after the side.
-const SIDE_UNWANTED=new RegExp('(?:مدخل|دخول)(?:ها|ه)?\\s+(?:'+orientationPrefix+'){0,4}(?:ب?ال|لل)?'+directionWord+'(?=\\s+(?:ما\\s+(?:ا?ن?بيه|ا?ن?بغ[ياى]ه|ا?ن?ريده)|(?:مرفوض|ممنوع|(?:غير|مو|مب|مش)\\s+مطلوب)(?=\\s*(?:[،,.؛;:!؟?\\n]|$|و[ء-ي])))(?!\\s+(?:من|الا|غير))(?![ء-ي]))','g');
+// «المدخل من الجنوب ما ابيه», «... مرفوض»: said after the side, where the clause ends or another wish follows. «ما ابيه ضيق» is of its width.
+const SIDE_UNWANTED=new RegExp('(?:مدخل|دخول)(?:ها|ه)?\\s+(?:'+orientationPrefix+'){0,4}(?:ب?ال|لل)?'+directionWord+'(?=\\s+(?:ما\\s+(?:ا?ن?بيه|ا?ن?بغ[ياى]ه|ا?ن?ريده)|مرفوض|ممنوع|(?:غير|مو|مب|مش)\\s+مطلوب)(?:\\s+(?:ابدا?|نهائيا|اصلا|هناك))?\\s*(?:[،,.؛;:!؟?\\n]|$|و[ء-ي]|(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|خلي?|حطي?|اجعل|انقل|غير|حول)(?:ه)?\\s))','g');
 const SIDE_INSTEAD=new RegExp('^\\s*[،,.]?\\s*(?:(?:بل|و?انما|و?لكن|و?(?:خله|خليه|اجعله|حطه|ابيه|ابغاه|ابغيه|اريده))\\s+(?:'+orientationPrefix+'){0,4}|(?:من|في|الى)\\s+(?:'+orientationPrefix+'){0,3})(?:ب?ال|لل)?'+directionWord);
 const SIDE_NEITHER=new RegExp('^\\s*[،,]?\\s*ولا\\s+(?:من\\s+)?(?:ال)?'+directionWord);
 function entranceDirection(text,now) {
@@ -999,9 +999,17 @@ const yardWhere={rear:'خلفه',front:'أمامه',side:'بجانبه',outside:
 const COURT_NOUN='(?:فناء|افنيه|حوش|باحه|courtyard|atrium)', BETWEEN='(?:(?:لي|لنا|منه|منها|من|هذا|كل|كامل|اي|ابدا|نهائيا|the|a|any|my)\\s+){0,2}';
 const TAKES_AWAY=new RegExp('(?<![\\p{L}\\p{N}_])(?:و|ف|ب|ل|ال)?(?<verb>[اتني]?(?:ن|ت)?(?:حذف|شيل|لغي|زيل)(?:ي|وا|و|ون)?|الغ(?:ي|وا|و)?|ازل|الغاء|ازاله|تخلص|remov(?:e|ing)|delet(?:e|ing))\\s+'+BETWEEN+'(?=(?:ال)?'+COURT_NOUN+')','gu');
 const TOLD=/^(?:احذف|شيل|الغ|ازل|ازيل|remove|delete)(?:ي|وا|و)?$/, SAID_ALONE=/^(?:حذف|شيل|الغاء|ازاله)$/;
-const AGAINST=/^[وف]*(?:لا|ما|لم|لن|ضد|ماله|مالها|مافي|مافيه|مو|مب|مش|مهو|ماهو|ليس|ليست|لست|عدم|بدون|بلا|بلاش|دون|غير|ممنوع|يمنع|مستحيل|تجنبي?|احذر(?:ي|وا)?|اياك(?:م|ن)?|حذاري?|اوع[ىي]|انتبه(?:ي|وا)?|ا?ن?رفض|مرفوض|خايف|never|not|don['’]?t|without)$/;
-const NOT_AGAINST=/(?:لا|ما|مو|مب|مش|ماهو|مهو)\s+(?:مانع|بد|مشكله|باس|يخالف|يضر|غلط|(?:عندي|عندنا|في|فيه)\s+(?:مانع|مشكله)|يمنع|تنس(?:ى|ي|وا|ون|ين)?)(?![ء-ي])|(?:ليش|ليه|لماذا)\s+(?:ما|لا)(?![ء-ي])/g;
-const ASKED_ABOUT=/(?:^|\s)(?:و|ف)?(?:هل|كيف|كم|متى|وش|ايش|شو|ليش|ليه|لماذا|اذا)(?=\s)/;
+const AGAINST=/^[وف]*(?:لا|ما|لم|لن|ضد|ماله|مالها|مافي|مافيه|مو|مب|مش|مهو|ماهو|ليس|ليست|لست|عدم|بدون|بلا|بلاش|دون|ممنوع|يمنع|مستحيل|تجنبي?|احذر(?:ي|وا)?|اياك(?:م|ن)?|حذاري?|اوع[ىي]|انتبه(?:ي|وا)?|ا?ن?رفض|مرفوض|خايف|no|never|not|don['’]?t|without)$/;
+const NOT_AGAINST=/(?:^|\s)(?:[وف]?(?:لا|ما|مو|مب|مش|ماهو|مهو)\s+(?:مانع|المانع|بد|مشكله|باس|يخالف|يضر|غلط|(?:عندي|عندنا|عندك|في|فيه|يوجد)\s+(?:مانع|مشكله)|يمنع|تنس(?:ى|ي|وا|ون|ين)?)|(?:مافي|مافيه)\s+(?:مانع|مشكله)|[وف]?(?:ليش|ليه|لماذا)\s+(?:ما|لا))$/;
+/* A negation rules a verb out only where it stands on that verb: directly before it, or with one wish or one need between them
+   («لا تحذف», «ما ابيك تحذف», «لا داعي لنقل»). «ما عليك امر تنقل المدخل», «المساحة ما تكفي احذف الفناء» and «ما عندي تعديل غير نقل المدخل»
+   say it of something else (checker, 27 December: a search through the clause refused what he had asked for). */
+const FILLER=/^(?:ان|انك|انكم|اني|اننا|انه|من|منك|منكم|لك|لكم|على|الى|في|بس|الان|الحين|احد|حد|يتم|تتم|ابدا|عاد|اصلا|ابد|مره|لو|سمحت|سمحتم|فضلك|كذلك|ايضا|عندي|عندنا|لدي|فكره|موضوع|مساله|قرار|to|ever|the|you)$/;
+const A_NEED=/^(?:داعي|حاجه|ضروره|سبب|معنى|يحتاج|تحتاج|نحتاج|يستاهل|يستحق|شرط|معناه|موافق|موافقين|يصير|يجوز|[تن]?(?:قوم|فكر|حاول)(?:ي|وا|و|ون)?|ا?ن?نصح(?:ك|كم)?|need|want|wish|plan)$/, OF_THE_NEED=/^(?:له|لها|فيه|فيها|به|في|اي|عندي|عندنا|انا|احنا|ارى|اشوف|يوجد|هناك|عاد|ابدا|اصلا|any|is|there)$/;
+const A_WISH=/^[وف]?(?:ا?ن?ريد|ا?ن?بي|ا?ن?بغ[يىا]|ودي|ودنا|بغيت|ممكن|يمكن|[اتن]قدر|لازم|ضروري|مطلوب|المطلوب|محتاج|محتاجين|حاب|حابين|ا?ن?حب|ا?ن?فضل|ا?ن?رغب|ا?ن?طلب|ا?ن?حتاج|ا?ن?رجو|ا?ن?تمنى|ا?ن?قترح|قررت|قررنا|قصدي|قصدنا|هدفي|نيتي|قلت|قلنا|طلبت|طلبنا|ا?ن?توقع|ا?ن?ظن|ا?وافق|نوافق|احبذ|نحبذ|ا?ن?[ؤو]يد|ناوي|ناوين|راح)(?:ك|كم)?$/;
+// «ما ابي احذف الفناء», «هل اقدر احذف الفناء؟»: his own act, and no order.
+const HIS_ACT=/^(?:ان|اني|انا|ا?ن?ريد|ا?ن?بي|ا?ن?بغ[يىا]|اقدر|ودي|ناوي|راح|ممكن|رايك|رايكم|لو|قصدي|هدفي|نيتي|كنت|اعرف|اتوقع|اظن|افكر|احاول|احب|افضل|احتاج|قلت|قلنا|طلبت|طلبنا|لك|لكم|منك|منكم)$/;
+const ASKED_ABOUT=/(?:^|\s)(?:و|ف)?(?:هل|كيف|كم|متى|وش|ايش|شو|ليش|ليه|لماذا|اذا|ما\s+(?:راي(?:ك|كم)|(?:ال)?(?:فائده|فايده|جدوى|تكلفه|سعر)))(?=\s)/, A_QUESTION=/^(?:و|ف)?(?:هل|كيف|كم|متى|وش|ايش|شو|ليش|ليه|لماذا|اذا)$/;
 const WISHED=/(?:^|\s)(?:و|ف)?(?:ا?ن?ريد|ا?ن?بي|ا?ن?بغ[يىا]|ودي|ودنا|ودك|بغيت|ممكن|يمكن|[اتن]قدر|تقدرون|تستطيع|ياليت|يا\s+ليت|ليت|لازم|لابد|المفروض|مطلوب|المطلوب|ا?ن?رجو|الرجاء|رجاء|يرجى|ا?ن?حتاج|محتاج|محتاجين|حاب|حابين|ا?ن?حب|ا?ن?فضل|الافضل|الاحسن|ا?ن?طلب|ا?ن?رغب|طلبي|ا?ن?تمنى|ا?ن?قترح|قررت|قررنا|خلنا|خلينا|مع|ثم|بعدين|بعدها|تعديل|التعديل|ضروري|please)(?:ك|كم)?(?:\s+(?:ان|انك|انكم|اني|اننا|من|منك|منكم|على|الى|في|بس|الان|الحين|لو|سمحت|سمحتم|فضلك|كذلك|ايضا|تعديل))*\s*$/;
 const NOT_AFTER=/^(?:ال)?[a-zء-ي]+(?:\s+(?:ال)?داخلي)?\s+(?:غير|ما|مو|مب|مش|لا|ليس|مرفوض|ممنوع|مستحيل|افضل|احسن|يحتاج|يكلف|صعب|خطا|غلط)(?![ء-ي])/;
 // Words that begin with «و» and are no «and».
@@ -1011,19 +1019,28 @@ function clauseBefore(text,index) {
   const from=text.slice(0,index).search(/[^،,.؛;:!؟?\n]*$/), out=[];
   for(const match of text.slice(from,index).matchAll(/[^\s"«»()\[\]*–—-]+/g)) {
     if(/^و[ء-ي]/.test(match[0])&&!NO_AND.test(match[0])||/^(?:بس|لكن)$/.test(match[0])) out.length=0;
-    // «ما نبيه احذف الفناء»: the refusal ends with its own pronoun.
-    if(/^(?:ا?ن?بي|ا?ن?بغ[ايى]|ا?ن?ريد|ا?ن?حتاج|ا?ن?حب)(?:ه|ها)$/.test(match[0])) { out.length=0; continue; }
     out.push({word:match[0],at:from+match.index});
   }
   return out.slice(-6);
 }
-// Whether what stands before a verb rules it out, and from which word on.
-function ruledOut(words) {
-  let said=words.map(item=>item.word).join(' ');
-  const allowed=NOT_AGAINST.test(said); NOT_AGAINST.lastIndex=0;
-  said=said.replace(NOT_AGAINST,match=>match.replace(/[^\s]+/g,'_'));
-  const at=said.split(' ').findIndex(word=>AGAINST.test(word));
-  return {allowed,from:at<0?undefined:words[at].at};
+// What stands on a verb: ruled out (and from which word on), allowed («لا مانع»), or asked about. `told`: the verb is an imperative.
+function ruledOut(words,told=false) {
+  const at=i=>words[i]?.word??'', idiom=i=>NOT_AGAINST.test(words.slice(0,i+1).map(item=>item.word).join(' '));
+  let i=words.length-1;
+  const skip=kind=>{ while(i>=0&&kind.test(at(i))&&!idiom(i)) i--; };
+  if(told) skip(HIS_ACT);
+  else {
+    skip(FILLER);
+    if(A_WISH.test(at(i))) { i--; skip(FILLER); }
+    else if(A_NEED.test(at(i))&&!idiom(i)) { i--; skip(OF_THE_NEED); }
+  }
+  if(i<0) return {};
+  if(idiom(i)) return {allowed:true};
+  // «من غير نقل المدخل», and not «ما عندي تعديل غير نقل المدخل».
+  const against=k=>AGAINST.test(at(k))||at(k)==='غير'&&/^[وف]?(?:من|ب)$/.test(at(k-1));
+  if(!against(i)) return {asked:A_QUESTION.test(at(i))};
+  while(i>0&&(against(i-1)||/^(?:[وف]?من|ثم)$/.test(at(i-1)))) i--;
+  return {from:words[i].at};
 }
 function withoutRefusedRemovals(text,whole) {
   let out=text;
@@ -1031,10 +1048,13 @@ function withoutRefusedRemovals(text,whole) {
     const verb=match.groups.verb, at=match.index+match[0].indexOf(verb), words=clauseBefore(text,match.index);
     // The conjunction is a part of the verb's own word: «وحذف الفناء», «والغ الفناء». «اياك وحذف الفناء» is a warning.
     if(/^[وف]/.test(match[0])&&!/^[وف]/.test(verb)&&!/^(?:و|ف)?(?:اياك(?:م|ن)?|احذر(?:ي|وا)?|حذاري?)$/.test(words.at(-1)?.word??'')) words.length=0;
-    const {allowed,from}=ruledOut(words), lead=words.map(item=>item.word).join(' '), next=text.slice(match.index+match[0].length);
-    const asked=from===undefined&&(TOLD.test(verb)||!NOT_AFTER.test(next))&&(allowed||!ASKED_ABOUT.test(lead+' ')&&(TOLD.test(verb)||WISHED.test(lead)||SAID_ALONE.test(verb)&&!words.length));
+    const lead=words.map(item=>item.word).join(' ');
+    // «شيل» is an order and a noun: «شيل الفناء», «كم سعر شيل الفناء», «ارفض شيل الفناء».
+    const told=TOLD.test(verb)&&!(verb==='شيل'&&(ASKED_ABOUT.test(lead+' ')||ruledOut(words).from!==undefined));
+    const {allowed,from,asked:question}=ruledOut(words,told), next=text.slice(match.index+match[0].length);
+    const asked=from===undefined&&(told?!question:!NOT_AFTER.test(next)&&(allowed||!ASKED_ABOUT.test(lead+' ')&&(WISHED.test(lead)||SAID_ALONE.test(verb)&&!words.length)));
     if(asked) continue;
-    const end=match.index+match[0].length+(whole?next.match(/^[^\s،,.؛;:!؟?]+(?:\s+(?:ال)?داخلي(?:ه)?)?/)[0].length:0), start=from??at;
+    const end=match.index+match[0].length+(whole?next.match(/^[^\s،,.؛;:!؟?]+(?:\s+(?:ال)?داخلي(?:ه)?)?/)[0].length:0), start=from??words.find(item=>AGAINST.test(item.word))?.at??at;
     out=out.slice(0,start)+' '.repeat(end-start)+out.slice(end);
   }
   return out;
@@ -1928,8 +1948,8 @@ export function apartmentFromRevision(text,currentModel,{draws='عمارة أو 
   const features=statedFeatures(text);
   if(features.length) unsupported(featureRefusal(features)+' يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
   // Greetings, reasons and what is to stay are not requests: read without them, unless the side is only there.
-  const whole=normalize(text), t=changeWords(text), asks=asksBeyond(text);
-  const courtyard=courtyardChoice(whole,prior.courtyard||false), stay=courtyard===false||courtyard?.sized?prior.street_edge:undefined, entrance=entranceDirection(t,stay)??entranceDirection(whole,stay)??directions[t.trim().match(ONLY_SIDE)?.[1]];
+  const whole=normalize(text), t=changeWords(text), asks=asksBeyond(text), of=words=>withoutElsewhere(words,text);
+  const courtyard=courtyardChoice(of(whole),prior.courtyard||false), stay=courtyard===false||courtyard?.sized?prior.street_edge:undefined, entrance=entranceDirection(of(t),stay)??entranceDirection(of(whole),stay)??directions[t.trim().match(ONLY_SIDE)?.[1]];
   // A yard is the land beside the building, which a written edit does not move: said by name.
   const yard=yardChoice(t)[0];
   if(yard) unsupported(yardLabel[yard]+(prior.on_plot?': لا يغيّر هذا التعديل موضع المبنى على أرضك':': ترسم المسودة المبنى وحده، ويبقى الحوش في أرضك '+yardWhere[yard])+'. يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
@@ -1938,28 +1958,29 @@ export function apartmentFromRevision(text,currentModel,{draws='عمارة أو 
   // Nothing moves: the side is the one there is, and the court is as it was. Said, never shown as done. «كبّر الفناء شوي» names no
   // size, so it is asked for one, with the sizes this building takes.
   const courtNow=prior.courtyard?.rect_m?.slice(2), sideNow=prior.street_edge, stays=entrance===undefined||(entrance===sideNow&&prior.understanding?.entrance?.source!=='assumed');
+  // What this change does not cover is named beside what is said, or beside the drawing (changeNote): never a reason to leave undone what it can do.
+  const also=asks?'لا يشمل هذا التعديل: '+asks+'. ':'';
   const askSize=()=>{
     const [least,most]=courtsThatFit(prior,currentModel.floor_height,sideNow);
     if(!least) return courtNow?'الفناء الآن '+inMetres(courtNow)+'، ولا يتسع هذا المبنى لمقاس غيره.':'لا يتسع هذا المبنى لفناء داخلي.';
     return (courtNow?'الفناء الآن '+inMetres(courtNow)+'. ':'')+'اكتب ما تريده للفناء الداخلي بمقاسه الصافي، مثل «فناء '+inMetres(courtNow&&String(most)===String(courtNow)?least:most)+'»'+
       (courtNow?'، أو اكتب «احذف الفناء»':'')+'. أكبر فناء ترسمه المسودة المجانية في هذا المبنى '+inMetres(most)+'، وأصغره '+inMetres(least)+'.';
   };
-  if(courtyard&&!courtyard.sized&&stays&&!courtNow&&!asks&&changeParts(text).some(part=>courtOnly(part.t))) unsupported(askSize());
+  if(courtyard&&!courtyard.sized&&stays&&!courtNow&&changeParts(text).some(part=>courtOnly(part.t))) unsupported(also+askSize());
   if(/(?:احذف|ازل|الغ|شيل|اضف|ضيف|زد|زيد|زود|نقص|انقل|حرك|غير|بدل|وسع|كبر|صغر|قلل|ارفع|خفض)\s+(?:لي\s+)?(?:ال)?(?:غرف|غرفه|مجلس|مطبخ|درج|سلم|مصعد|دورا?|طابقا?|ادوار|طوابق|شقه|شقق|حمام|نافذه|نوافذ)/.test(whole))
     unsupported('تعديل الفناء وجهة المدخل لا يشمل تغيير الغرف أو الأدوار أو الدرج. افصل هذا الطلب في وصف جديد حتى لا نفقد جزءاً منه.');
   if(/(?:حافظ|احتفظ|ابق|بقاء|المحافظه|ثبت|دون تغيير|بدون تغيير|لا\s+(?:تغير|تحرك|تبدل|تمس|تعدل))[^،.!\n]{0,80}(?:مواقع|موقع|مواضع|جهه|جهات|اتجاه|جدران|حوائط|ابعاد\s+(?:(?:جميع|كل)\s+)?الغرف)/.test(whole))
     unsupported('تغيير الفناء أو جهة المدخل يعيد توزيع الغرف والجدران. لا يمكن في هذا التعديل تثبيت مواقعها أو اتجاهاتها أو أبعادها الحالية.');
   const existing={width:prior.width_m,depth:prior.depth_m,levels:prior.occupied_levels,height:currentModel.floor_height};
   const oldCourt=prior.courtyard?{width:prior.courtyard.rect_m?.[2]??4,depth:prior.courtyard.rect_m?.[3]??5,size_source:prior.courtyard.size_source}:null;
-  const options={courtyard:courtyard===undefined?oldCourt:courtyard,entrance:entrance??prior.street_edge,other:otherEntrance(text)};
+  const options={courtyard:courtyard===undefined?oldCourt:courtyard,entrance:entrance??prior.street_edge};
   const beyond=()=>asks&&unsupported('لم نطبّق التعديل، لأن فيه ما لا يشمله: '+asks+
     '. تعديل العمارة على جهازك يغيّر الفناء الداخلي أو جهة المدخل الرئيسي. اكتب '+(entrance===undefined?'تعديل الفناء':'جهة المدخل')+' وحده'+(entrance===undefined?'':'ا')+' ليُطبَّق.');
   let model;
   // «المدخل بعرض 3 متر» is the entrance's width: never answered as a building 3 m wide.
   try{ model=buildRequestedApartment(t,existing,options); }catch(error){ if(error.designer) beyond(); throw error; }
-  beyond();
   if(model.site.w!==existing.width || model.site.d!==existing.depth || model.levels.length!==existing.levels || model.floor_height!==existing.height)
-    unsupported('تعديل المدخل والفناء يحافظ على أبعاد المبنى والأدوار والشقق. أنشئ وصفاً جديداً للمقاسات أو العدد المختلف.');
+    beyond()||unsupported('تعديل المدخل والفناء يحافظ على أبعاد المبنى والأدوار والشقق. أنشئ وصفاً جديداً للمقاسات أو العدد المختلف.');
   // Regeneration must not erase manual rooms, objects, stairs, engineering
   // layers, or edits on an automatically created roof. Compare all authored
   // root fields and actual roof contents; level.auto alone cannot prove that
@@ -1994,10 +2015,10 @@ export function apartmentFromRevision(text,currentModel,{draws='عمارة أو 
     (Object.hasOwn(current,key)!==Object.hasOwn(baseline,key) || !matches(current[key],baseline[key]))))
     unsupported('يتضمن مشروعك تعديلات يدوية على الهندسة أو السطح أو بيانات هندسية إضافية. احتفظ بها في المشروع الحالي، أو نزّل نسخته ثم ابدأ وصفاً جديداً للتوزيع المطلوب.');
   // A building changed by hand was answered above: none of these words can change it.
-  if(stays&&courtyard===undefined) unsupported('لم يتغيّر شيء: المدخل من '+sideAr[sideNow]+' الآن. لنقله اكتب الجهة الجديدة وحدها، مثل «المدخل من '+sideAr[{N:'S',S:'N',E:'W',W:'E'}[sideNow]]+'».');
-  if(stays&&courtyard===false&&!courtNow) unsupported('لم يتغيّر شيء: لا يوجد فناء في هذا المبنى.');
-  if(stays&&courtNow&&courtyard&&!courtyard.sized) unsupported('لم يتغيّر شيء. '+askSize());
-  if(stays&&courtNow&&courtyard&&prior.courtyard.size_source==='client_stated'&&String([courtyard.width,courtyard.depth])===String(courtNow)) unsupported('لم يتغيّر شيء: الفناء '+inMetres(courtNow)+' الآن.');
+  if(stays&&courtyard===undefined) unsupported(also+'لم يتغيّر شيء: المدخل من '+sideAr[sideNow]+' الآن. لنقله اكتب الجهة الجديدة وحدها، مثل «المدخل من '+sideAr[{N:'S',S:'N',E:'W',W:'E'}[sideNow]]+'».');
+  if(stays&&courtyard===false&&!courtNow) unsupported(also+'لم يتغيّر شيء: لا يوجد فناء في هذا المبنى.');
+  if(stays&&courtNow&&courtyard&&!courtyard.sized) unsupported(also+'لم يتغيّر شيء. '+askSize());
+  if(stays&&courtNow&&courtyard&&prior.courtyard.size_source==='client_stated'&&String([courtyard.width,courtyard.depth])===String(courtNow)) unsupported(also+'لم يتغيّر شيء: الفناء '+inMetres(courtNow)+' الآن.');
   model.meta={...currentModel.meta,...model.meta};
   // The UI reapplies the actual roof preference to this newly built shell.
   delete model.meta.acs_roof;

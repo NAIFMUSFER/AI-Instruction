@@ -3042,9 +3042,13 @@ What stays open, by subject:
 - A change that names the old side first («المدخل من الشمال يصير من الغرب»), or rules one out and asks for another without
   naming the entrance again («لا تنقل المدخل للجنوب، انقله للشرق»), is not followed. The page changes nothing and says how to
   write it.
-- The court is taken away only where that is asked for («احذف الفناء», «ابيك تحذف», «حذف الفناء»). Ruled out, asked about or in
-  doubt, it stays. A part of a change that only speaks of a room, a flat or the stair («وتأكد من الدرج») does not stop the change
-  and is named beside it; one that asks for something this change cannot do still stops it.
+- The court is taken away only where that is asked for («احذف الفناء», «ابيك تحذف», «حذف الفناء»). Where the verb itself is
+  ruled out or asked about («لا تحذف», «ما أبي أحذف», «هل أقدر أحذف؟»), it stays. A negation said of something else in the
+  same sentence («المساحة ما تكفي احذف الفناء») does not count.
+- A change is made whatever is said beside it. What it does not cover («ونبي الدرج أوسع», «والارتفاع 4 متر») is named beside
+  the drawing in his words, and not done. Only what was refused before is refused still: verbs that resize, add or move a room,
+  the stair or a storey («كبّر المجلس», «وأضف مصعد»), a size, a storey's height or a count of storeys or flats in figures, a pool
+  and a basement.
 - In the main box a change that opens with other words («إياك تحذف الفناء», «الغرف ممتازة بس المدخل من الشمال») is answered as a
   description, as before. The edit dialog reads it.
 - The page checks a DXF's stated unit against its doors. The server still trusts the stated unit.
@@ -3075,13 +3079,13 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **65,775 B** |
-| first-party JavaScript, all modules | **5,439,062 B in 143 modules** |
+| first-party JavaScript, all modules | **5,447,012 B in 143 modules** |
 | account/sign-in entry (static modules + boot) | **1,619,826 B** |
 |   of which core modules | **1,508,545 B in 58 modules** |
-| additional when the local guest studio is entered | **3,003,784 B in 66 modules** |
+| additional when the local guest studio is entered | **3,011,734 B in 66 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **687,853 B in 18 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
-| share of first-party JS deferred from account entry | **70.2 %** |
+| share of first-party JS deferred from account entry | **70.3 %** |
 | largest single module | **306,708 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
