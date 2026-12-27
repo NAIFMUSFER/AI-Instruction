@@ -3126,6 +3126,31 @@ def _typed(rows, brief, typed_lines):
             or any(a <= row["source_span"]["start"] and row["source_span"]["end"] <= b for a, b in spans)]
 
 
+# What a row says of its subject; the rest says which rooms, side or storey it is about.
+_VALUE = ("expected", "shown")
+
+
+def _typed_wins(rows, brief, typed_lines, stated=()):
+    """``rows``, in which a number he typed stands in place of another number his words give for the
+    same thing. Read together, «5 غرف نوم» and a box that holds 4 leave no row, and «3 مواقف» and a box
+    that holds 2 leave the words' alone. He was asked about it before the start (ui/design-start.mjs)."""
+    import acs_brief_check as BRIEF
+    subject = lambda row: {k: v for k, v in _reading(row).items() if k not in _VALUE}
+    starts, at = {}, 0
+    for line in brief.split("\n"):
+        starts.setdefault(line.strip(), at + len(line) - len(line.lstrip()))
+        at += len(line) + 1
+    for text in dict.fromkeys(line.strip() for line in typed_lines):
+        for row in BRIEF.extract(text, stated) if text in starts else ():
+            if type(row.get("expected")) is not int or row.get("sides") or _reading(row) in map(_reading, rows):
+                continue
+            a = starts[text] + row["source_span"]["start"]
+            b = a + len(row["evidence"])
+            if brief[a:b] == row["evidence"]:
+                rows = [r for r in rows if subject(r) != subject(row)] + [dict(row, source_span={"start": a, "end": b})]
+    return rows
+
+
 def requirements_for(building, stated=(), brief="", typed_lines=()):
     """Requirement rows the review holds the design to: the client's own rows
     (source "requested", evidence in the brief, acs_designer_workspace.
@@ -3140,7 +3165,7 @@ def requirements_for(building, stated=(), brief="", typed_lines=()):
     import acs_brief_check as BRIEF
     rows = [dict(r) for r in stated if isinstance(r, dict)]
     ids = {r.get("id") for r in rows}
-    read = BRIEF.extract(brief, rows)
+    read = _typed_wins(BRIEF.extract(brief, rows), brief, typed_lines or (), rows)
     for row in _typed(read, brief, typed_lines or ()):
         row["source_id"] = "brief:form"
     for row in read:

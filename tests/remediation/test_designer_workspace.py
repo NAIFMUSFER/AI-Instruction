@@ -841,6 +841,27 @@ class WhatHeTypedInTheOtherBoxes(unittest.TestCase):
         listed = {"action": "design_rows", "brief": self.command()["brief"]}
         self.assertEqual(DW.held_rows(dict(listed, typed_lines=self.LINES)), DW.held_rows(listed), "the list is the same")
 
+    def test_a_number_he_typed_stands_in_place_of_another_number_in_his_words(self):
+        # Read together, 5 bedrooms in the words and 4 in the box left no row, and 3 bays and 2 left the words' alone.
+        for words, line, metric, count in (
+                ("فيلا فيها 5 غرف نوم وغرفة سائق.", "المجموع 4 غرف نوم.", "stated_room_count", 4),
+                ("فيلا فيها 3 مواقف سيارات.", "موقفان للسيارات.", "stated_parking_count", 2),
+                ("فيلا فيها 3 مواقف سيارات.", "2 مواقف سيارات.", "stated_parking_count", 2),
+                ("فيلا فيها 4 غرف نوم.", "المجموع 4 غرف نوم.", "stated_room_count", 4)):
+            with self.subTest(words=words, line=line):
+                rows = self.rows(words, line)
+                self.assertEqual(self.told(rows, metric), [(count, "brief:form")])
+                row, = [r for r in rows if r["metric"] == metric]
+                span = row["source_span"]
+                self.assertEqual("\n".join([words, line])[span["start"]:span["end"]], row["evidence"])
+        # A size is no count: both stay, each with its own source. A row the page's table states is not said twice.
+        sizes = self.rows("فيلا، المجلس 6 × 5 م.", "المجلس 5 × 4 م.")
+        self.assertEqual(self.told(sizes, "stated_room_size_m"), [(30.0, "brief:text"), (20.0, "brief:form")])
+        table = [{"id": "level-count", "metric": "level_count", "expected": 2, "source": "requested", "source_id": "brief:form",
+                  "evidence": "عدد الأدوار: 2", "confirmed": True}]
+        again = D.requirements_for(None, table, "فيلا من 3 أدوار.\nعدد الأدوار: 2", ["عدد الأدوار: 2"])
+        self.assertEqual(self.told(again, "level_count"), [(2, "brief:form")])
+
     def test_a_row_that_says_what_he_typed_is_his_entry(self):
         rows = self.rows(self.WORDS, *self.LINES)
         self.assertEqual({r["label"]: r["source_id"] for r in rows},
