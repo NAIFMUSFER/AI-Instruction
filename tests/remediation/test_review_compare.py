@@ -72,6 +72,18 @@ def blocking_findings(model, *rest):
         self.assertEqual((b["was"], b["now"], b["came"], b["worse"]), ("cannot be reviewed", "blocked", [("issues", "Z", "now")], False))
         self.assertEqual((c["now"], c["worse"], c["error"]), ("cannot be reviewed", True, "KeyError: 'x'"))
 
+    def test_a_stop_that_becomes_a_question_is_shown_as_one_and_is_not_worse(self):
+        old = {"a": {"can": False, "issues": [["M", "four of five"]], "advisories": []}, "b": {"can": True, "issues": [], "advisories": []}}
+        new = {"a": {"can": True, "issues": [], "asked": [["M", "four of five"]], "advisories": []},
+               "b": {"can": False, "issues": [["Z", "now"]], "asked": [], "advisories": []}}
+        a, b = RC.changes(old, new)
+        self.assertEqual((a["was"], a["now"], a["worse"]), ("blocked", "can be approved once asked", False))
+        self.assertEqual((a["came"], a["went"]), ([("asked", "M", "four of five")], [("issues", "M", "four of five")]))
+        self.assertTrue(b["worse"])
+        self.assertIn("      + asks    M: four of five", RC.told([a, b], 2).splitlines())
+        # A plan approved with its questions answered that is stopped later is worse too.
+        self.assertTrue(RC.changes({"a": new["a"]}, {"a": old["a"]})[0]["worse"])
+
     def test_a_name_that_is_no_version_is_refused(self):
         with tempfile.TemporaryDirectory() as folder, self.assertRaises(SystemExit) as refused:
             RC.version("no-such-version", folder)

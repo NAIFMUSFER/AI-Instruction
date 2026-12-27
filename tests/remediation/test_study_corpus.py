@@ -21,8 +21,8 @@ with the code. Plans with too few facts are kept as ``skipped`` lines with a rea
 
 fixtures/study_182/models.json holds 20 small rectangular models from the same plans
 (two or three a group), each a valid ACS model, with what the plan review gives today:
-can_approve, its error and advisory codes, and the scopes it does not pass. A change
-there must be deliberate: rerun with --update-baseline and commit the file.
+can_approve, its error and advisory codes (and which errors are only asked about), and
+the scopes it does not pass. A change there must be deliberate: rerun with --update-baseline and commit the file.
 
 No network and no paid calls: the reader, the type detection and the review are
 local. Run: ACS_ENV=test PYTHONPATH=.:tests/remediation python3 tests/remediation/test_study_corpus.py
@@ -273,8 +273,11 @@ def review_codes(entry):
     review = ws.review(rev.id)
     issues = review.get("issues") or []
     notes = [i for i in issues if i.get("severity") != "error"] + list(review.get("advisories") or [])
+    # Of the errors, those the owner is asked about before he approves; the others stop the plan.
+    asked = sorted({i.get("code") for i in issues if i.get("ask")})
     return {"can_approve": bool(review.get("can_approve")),
             "errors": sorted({i.get("code") for i in issues if i.get("severity") == "error"}),
+            **({"asked": asked} if asked else {}),
             "advisories": sorted({i.get("code") for i in notes}),
             "scopes_not_passed": sorted("%s=%s" % kv for kv in (review.get("scopes") or {}).items() if kv[1] != "PASS")}
 
