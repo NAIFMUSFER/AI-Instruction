@@ -67,6 +67,9 @@ const near=(a,b)=>Math.abs(a-b)<1e-6;
     assert.ok(!drawn.some(room=>(room.points||[]).length),'no light, socket, air conditioner or smoke detector the file does not draw');
     assert.deepEqual(metric.model.floors.ground.rooms.map(room=>room.doors.length),[1,1],'one assumed door a room, so it can be entered');
     assert.deepEqual(metric.model.site,{w:6,d:12},'a lot nobody typed is the plan and a metre around it');
+    assert.equal(metric.model.meta.acs_land,'assumed');
+    const landLine=()=>page.evaluate(()=>{window.ACS.renderAccessibleAlternative();return document.getElementById('acsA11yLand').textContent;});
+    assert.equal(await landLine(),'مقاس الأرض غير محدد في هذا التصميم.','and is not said to be the land');
     assert.match(metric.info,/دور واحد كما في الملف/);assert.match(metric.info,/الأبواب مفترضة لأن الملف يرسم حدود الغرف فقط/);
     assert.equal(await page.locator('#guestFeedback').innerText(),'رُسم المخطط دورًا واحدًا كما في الملف. الأبواب مفترضة لأن الملف يرسم حدود الغرف فقط.','what was assumed is said beside the drawing');
     // Review 2026-12-08 (FM-17): what was built, in words that agree with their numbers.
@@ -104,11 +107,11 @@ const near=(a,b)=>Math.abs(a-b)<1e-6;
     assert.ok(au.rect[2]>4,'a drawing no unit fits is fitted to the site');
     assert.ok(au.rect[1]<bu.rect[1],'a unit-less drawing is not mirrored either');
     assert.match(unitless.info,/بلا وحدة معلنة/);assert.match(await said(),/المقاسات على الشاشة تقريبية/);
-    assert.deepEqual(unitless.model.site,{w:30,d:25},'only such a drawing is fitted to the form\'s lot');
+    assert.deepEqual(unitless.model.site,{w:30,d:25},'only such a drawing is fitted to the form\'s lot');assert.equal(unitless.model.meta.acs_land,'assumed');
     // 4. A lot the visitor typed is kept when the plan fits inside it.
     await page.evaluate(()=>{document.getElementById('siteW').value='20';document.getElementById('siteD').value='18';});
     const typed=await importDxf('north-south-typed.dxf',dxf({insunits:6,rooms}));
-    assert.deepEqual(typed.model.site,{w:20,d:18});
+    assert.deepEqual(typed.model.site,{w:20,d:18});assert.equal(await landLine(),'الأرض: العرض 20 م، والعمق 18 م.');
     assert.deepEqual(typed.model.floors.ground.rooms.map(room=>room.rect),[[1,1,4,4],[1,5,4,6]],'the plan keeps its size on the typed lot');
     await page.evaluate(()=>{document.getElementById('siteW').value='';document.getElementById('siteD').value='';});
     // 4b. A basement goes under the ground storey, and an L-shaped room keeps its shape: it was

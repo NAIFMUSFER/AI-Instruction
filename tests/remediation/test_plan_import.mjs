@@ -131,8 +131,11 @@ for (const [why, options, code, source, said] of [
   const r = readDxfPlan(dxf(house(), options)), words = unitSaid(r);
   assert.deepEqual([r.measure.code, r.measure.source], [code, source], why);
   assert.deepEqual(sizes(r), sizes(right), why + ': the rooms at their own size');
-  // The way on when the page is wrong: the unit set right in the file, or picked in the account where the file states one already.
-  assert.match(words.note, said, why); assert.match(words.note, source === 'doors' ? /حسابًا مجانيًا.*تختار وحدة الرسم بنفسك/ : /فاضبط وحدة الرسم في برنامج الرسم/);
+  // The way on when the page is wrong: the unit set right in the file, or the account where the file is right and the
+  // doors are not. The account has no unit to pick for a file that states one (checker, 27 December).
+  assert.match(words.note, said, why); assert.match(words.note, /فاضبط وحدة الرسم في برنامج الرسم/);
+  assert.equal(/إن كانت الوحدة المذكورة في الملف هي الصحيحة فافتح حسابًا مجانيًا/.test(words.note), source === 'doors', why);
+  assert.doesNotMatch(words.note, /تختار وحدة الرسم بنفسك/, why);
   assert.equal(r.trueScale, source === 'doors', why);
 }
 /* A header that is right stays right, whatever the drawing's arcs are (checker, 26 December): a warehouse

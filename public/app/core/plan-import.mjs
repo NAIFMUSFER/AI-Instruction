@@ -879,11 +879,11 @@ export function unitSaid(read) {
   const m = read.measure, size = (v) => String(Math.round(v * 10) / 10), exact = read.shapes.rough.length + read.shapes.round.length === 0;
   if (!m.code) return { line: 'الملف بلا وحدة معلنة، فوُسِّع ليلائم حدود الموقع', note: 'لم نجد في الملف وحدة رسم تناسب مبنى، فوسّعنا الرسم ليلائم الأرض، والمقاسات على الشاشة تقريبية.' };
   if (m.source === 'file') return { line: 'بالأبعاد الفعلية للملف' + (exact ? '' : ' عدا ما نذكره هنا') + '، ' + size(m.w) + ' × ' + size(m.d) + ' م', note: '' };
-  // Set right in the drawing program, the unit is believed next time. Where the doors spoke against
-  // a unit the file states, the account's upload is the way on: there the owner picks the unit himself.
+  // Set right in the drawing program, the unit is believed next time. Where the doors spoke against a
+  // unit the file states, the account's upload takes the file at its word (acs_plan_dxf.units).
   const as = 'فمقاس المخطط ' + size(m.w) + ' × ' + size(m.d) + ' م';
-  const check = ' إن كان مقاسه غير ذلك ' + (m.source === 'doors' ? 'فافتح حسابًا مجانيًا وارفع الملف نفسه في «عندي مخطط جاهز أرفعه»، فهناك تختار وحدة الرسم بنفسك.'
-    : 'فاضبط وحدة الرسم في برنامج الرسم ثم افتح الملف مرة أخرى.');
+  const check = (m.source === 'doors' ? ' إن كانت الوحدة المذكورة في الملف هي الصحيحة فافتح حسابًا مجانيًا وارفعه في «عندي مخطط جاهز أرفعه»، فهناك يُقرأ بها.' : '')
+    + ' إن كان مقاسه غير ذلك فاضبط وحدة الرسم في برنامج الرسم ثم افتح الملف مرة أخرى.';
   const stated = m.stated ? 'الملف يذكر أن وحدته ' + UNIT_AR[m.stated] + '، ' : '';
   const why = m.source === 'doors' ? stated + 'لكن عرض الأبواب المرسومة فيه يصبح بها ' + size(m.door) + ' م؛ قرأناه ب' + UNIT_AR[m.code]
     : (stated ? stated + 'لكن المقاس بها لا يناسب مبنى؛ ' : 'الملف لا يذكر وحدة الرسم؛ ')

@@ -3654,7 +3654,9 @@ function wrapBuilding(rooms, W, D, given={}){
   const template=i=>i>0?'level_'+i:i?'basement'+(i<-1?'_'+-i:''):'ground';
   const levels=storeys.map(s=>({index:s.index,name:s.name,template:template(s.index)}));
   const floors={};for(const s of storeys)floors[template(s.index)]={rooms:s.rooms};
-  const plan={site,floor_height:3.2,wall_h:3.0,wall_t:0.15,levels,floors};
+  // The land is the one typed or drawn; one this page took from the plan's extent is said to be unknown (ui/building-text.mjs).
+  const typed=given.typed||[W,D], known=[[typed[0],own.w,site.w],[typed[1],own.d,site.d]].every(([by,drawn,used])=>used===by||used===drawn);
+  const plan={meta:{acs_land:known?'given':'assumed'},site,floor_height:3.2,wall_h:3.0,wall_t:0.15,levels,floors};
   const [roofed,,reason]=withDefaultRoof(plan);
   return reason?plan:roofed;
 }
@@ -3663,7 +3665,7 @@ function dxfToBuilding(text,W,D){
   const read=readDxfPlan(text,{W,D});
   const fitW=W||30, fitD=D||25;
   for(const s of read.storeys)for(const r of s.rooms)if(!r.points)r.points=[];
-  const b=wrapBuilding(read.rooms,read.unit?W:fitW,read.unit?D:fitD,{storeys:read.storeys,site:read.site});
+  const b=wrapBuilding(read.rooms,read.unit?W:fitW,read.unit?D:fitD,{storeys:read.storeys,site:read.site,typed:[W,D]});
   b.meta={...(b.meta||{}),north:'-Z',acs_dxf_import:{insunits:read.insunits,metres_per_unit:read.unit,true_scale:read.trueScale,unit:read.measure.code,unit_source:read.measure.source,
     turned_deg:read.turned,reshaped:read.shapes.rough.length,
     doors_read:read.doorsRead,doors_assumed:read.said.between.length+read.said.alone.length,entrance_assumed:!!read.said.entrance,parts:read.parts,
@@ -3889,7 +3891,7 @@ document.getElementById('trGen').onclick=()=>{
   const rooms=trRooms.map((r,i)=>decorateRoom({id:'room'+(i+1),
     rect:[+(r.x*mpp).toFixed(2),+(r.y*mpp).toFixed(2),+(r.w*mpp).toFixed(2),+(r.h*mpp).toFixed(2)]}));
   document.getElementById('tracer').style.display='none';
-  setModel(wrapBuilding(rooms, Wm, +Dm.toFixed(1)));
+  setModel(wrapBuilding(rooms, Wm, +Dm.toFixed(1), {typed:[]}));   // the picture's width, not the land's
 };
 
 /* ========================= مثال عمارة الرياض (مضمّن) ========================= */

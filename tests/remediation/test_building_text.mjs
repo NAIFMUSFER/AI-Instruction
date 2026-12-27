@@ -10,7 +10,7 @@ import {apartmentFromBrief} from '../../public/app/core/local-apartment.mjs';
 import {villaSample} from '../../public/app/core/villa-sample.mjs';
 import {roomCardLines, roomFacts} from '../../public/app/core/room-dimensions.mjs';
 import {withDefaultRoof} from '../../public/app/core/roof.mjs';
-import {warehouseModel} from '../../public/app/core/viewer.js';
+import {warehouseFromText, warehouseModel} from '../../public/app/core/viewer.js';
 import {compileArchitecture, projectArchitecturalLevel} from '../../public/app/core/disciplines.js';
 import {ACS_TRUST} from '../../public/app/trust/core.js';
 
@@ -110,6 +110,26 @@ check('a size the design does not give is said to be missing, with the room and 
   assert.equal(JSON.stringify(bare), before, 'the model is not touched');
   assert.equal(buildingText(null).empty, true);
   assert.deepEqual(buildingText({}).issues.map(issue => issue.severity), ['ERROR']);
+});
+check('the land is said only where it was given (checker, 27 December): not the ground a building was drawn on', () => {
+  const words = drawn => { const host = {innerHTML: '', querySelectorAll: () => []}; showBuildingText(host, drawn, plansOf(drawn)); return host.innerHTML.match(/id="acsA11yLand">([^<]+)</)[1]; };
+  const unknown = 'مقاس الأرض غير محدد في هذا التصميم.';
+  const flats = text => apartmentFromBrief(text), store = (text, form) => warehouseFromText(text, 30, 25, {form}).building;
+  const alone = flats('عمارة سكنية 3 أدوار، شقتان في كل دور، المبنى 24 × 28 م');
+  assert.ok(alone.site.w > 0 && alone.meta.acs_apartment.plot_given !== true);
+  assert.equal(words(alone), unknown);
+  assert.equal(words(flats('عمارة سكنية 20 × 25 م على أرض 30 × 34 م، 3 أدوار، شقتان في كل دور')), 'الأرض: العرض 30 م، والعمق 34 م.');
+  assert.equal(words(store('مستودع، المبنى 30×50 م، فيه استلام وتخزين بالتات وشحن', {})), unknown);
+  assert.equal(words(store('مستودع على أرض 80×50 فيه استلام وتخزين بالتات وشحن', {})), 'الأرض: العرض 80 م، والعمق 50 م.');
+  assert.equal(words(store('مستودع فيه استلام وتخزين بالتات وشحن', {plotWidth: '80', plotDepth: '50'})), 'الأرض: العرض 80 م، والعمق 50 م.');
+  // An opened file: its own land or the one typed; else the page put the plan on a lot of its own.
+  const opened = meta => words({...model, meta});
+  assert.equal(opened({acs_land: 'given', acs_dxf_import: {}}), 'الأرض: العرض 18 م، والعمق 24 م.');
+  assert.equal(opened({acs_land: 'assumed', acs_dxf_import: {}}), unknown);
+  assert.equal(opened({acs_dxf_import: {}}), unknown, 'one opened before this was recorded');
+  assert.equal(words(model), 'الأرض: العرض 18 م، والعمق 24 م.');
+  assert.match(words(villaSample()), /العرض 25 م، والعمق 36 م/);
+  assert.match(words(warehouseModel(60, 40)), /العرض 60 م، والعمق 40 م/);
 });
 check('the page draws every storey with the visitor’s own plan, each under its name', () => {
   const host = {innerHTML: '', querySelectorAll: () => []}, asked = [];

@@ -33,13 +33,21 @@ function roofRow(name, rooms) {
     roof: true, doors: 0, windows: 0, points: 0};
 }
 
+/* Whether the design was given its land. Flats, a warehouse and an opened file keep what was stated of
+   it; without that their `site` is only the ground the building was drawn on. */
+function landGiven({acs_apartment: flats, acs_warehouse: store, acs_land: opened, acs_dxf_import: drawing} = {}) {
+  if (flats) return flats.plot_given === true || [flats.on_plot, flats.understanding?.plot].some(plot => plot?.w > 0 && plot?.d > 0);
+  if (store?.plot_source) return ['text', 'form'].includes(store.plot_source);
+  return opened ? opened === 'given' : !drawing;
+}
+
 /* What the page says, from the model alone: {empty, land, levels: [{index, name, rooms}], issues}.
    A size the model does not give is null, never a guess. The automatic roof (core/roof.mjs: its
    level is `auto`) is one row: its pieces are how it is drawn, not rooms. */
 export function buildingText(model) {
   if (!model || typeof model !== 'object') return {empty: true, land: {w: null, d: null}, levels: [], issues: []};
   const side = value => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null);
-  const land = {w: side(model.site?.w), d: side(model.site?.d)};
+  const site = landGiven(model.meta || {}) ? model.site : null, land = {w: side(site?.w), d: side(site?.d)};
   const levels = (Array.isArray(model.levels) ? model.levels : []).filter(level => level && typeof level === 'object')
     .map(level => {
       const rooms = (model.floors?.[level.template]?.rooms || []).filter(room => room && typeof room === 'object');
