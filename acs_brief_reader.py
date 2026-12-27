@@ -1043,7 +1043,8 @@ def plot_input(rules):
            "setbacks_m": {s: setbacks[s] for s in SIDES if sources.get(s) == "user" and type(setbacks.get(s)) in (int, float)},
            "parking": {"placement": parking.get("placement") if parking.get("placement") in ("front_setback", "pilotis", "none")
                        else "front_setback"},
-           "landing_entries": rules.get("landing_entries") is True}
+           # Read in his words, it stays in his words: ticked for him it would hold as his own answer.
+           "landing_entries": rules.get("landing_entries") is True and rules.get("landing_source") != "words"}
     if parking.get("required_source") == "user" and type(parking.get("required")) is int:
         out["parking"]["count"] = parking["required"]
     if rules.get("street_width_source") == "user" and type(rules.get("street_width_m")) in (int, float):

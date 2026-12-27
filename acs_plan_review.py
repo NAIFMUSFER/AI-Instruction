@@ -1317,6 +1317,11 @@ def _said_once(issues, rows) -> list:
             if (same or twice) and (rank(other), b) < (rank(issue), a):
                 gone.add(a)
                 break
+            # «مسبح 4 × 8 م» and «مسبح», none drawn: one missing thing, said with the size he gave it.
+            if isinstance(other.get("ask"), dict) and other["ask"]["drawn"] == ask["drawn"] and other["ask"]["tick"] == ask["tick"] \
+                    and str(other["ask"]["understood"]).startswith(str(ask["understood"]) + " ") and rank(other) <= rank(issue):
+                gone.add(a)
+                break
     # A land said by its two sides is not asked about again side by side.
     sides = [(r.get("sides") or []) for i in issues if (r := by_id.get(i.get("requirement_id")) or {}).get("metric") == "stated_plot_m"]
     for a, issue in enumerate(issues):

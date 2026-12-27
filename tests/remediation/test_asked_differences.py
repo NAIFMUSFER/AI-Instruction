@@ -21,6 +21,7 @@ sys.path.insert(0, str(HERE))
 
 import acs_agent_designer as AD  # noqa: E402
 import acs_brief_check as B  # noqa: E402
+import acs_brief_reader as BR  # noqa: E402
 import acs_dwelling_zoning as DZ  # noqa: E402
 import acs_plot_rules as P  # noqa: E402
 import acs_site_features as SF  # noqa: E402
@@ -188,6 +189,10 @@ class RulesHold(unittest.TestCase):
                               | {k for k, v in report["scopes"].items() if v == "FAIL"})
                 self.assertTrue(any(i.get("code") != "REQUIREMENT_MISMATCH" for i in holding(report["issues"])))
 
+    def test_a_missing_thing_given_with_its_size_is_one_line(self):
+        found = reviewed(house(), "فيلا دورين مع مسبح 4 × 8 م")["issues"]
+        self.assertEqual([(i["ask"]["understood"], i["ask"]["drawn"]) for i in found], [("مسبح 4 × 8 م", "لا مسبح")])
+
     def test_a_storey_ruled_out_is_said_once(self):
         report = reviewed(with_storey(house(), "roof_annex", "الملحق العلوي", "upper"), "فيلا دورين بدون ملحق")
         self.assertNotIn("UNASKED_ANNEX", {i["code"] for i in report["issues"]})
@@ -230,6 +235,8 @@ class RulesHold(unittest.TestCase):
         both = P.resolve(dict(T.NO_PARKING, landing_entries=True), words, program, "C")
         self.assertEqual([r.get("landing_source") for r in (box, read, both)], [None, "words", None])
         self.assertTrue(box["landing_entries"] and read["landing_entries"])
+        # Sent back by the page with the next request, his words do not become a box he ticked.
+        self.assertEqual([BR.plot_input(r)["landing_entries"] for r in (box, read, both)], [True, False, True])
         corridor = {"floors": {"g": {"rooms": []}, "up": {"rooms": [
             {"id": "st", "name": "درج", "role": "stairs", "rect": [0, 0, 3, 6], "doors": [{"edge": "E", "offset": 1, "width": 1}]},
             {"id": "co", "name": "ممر", "role": "corridor", "rect": [3, 0, 2, 16], "doors": []},
@@ -418,6 +425,17 @@ class View(Stored):
         self.assertEqual(S.view(self.store, PROJECT, ACTOR, rid)["differences"], [])
         self.assertEqual(len(S.view(self.store, PROJECT, ACTOR, after.id)["differences"]), 2)
 
+    def test_he_may_still_change_the_request_or_the_size_instead_of_accepting(self):
+        _, rid = self.save("فيلا دورين، غرفة النوم الرئيسية 6 × 7 م")
+        confirmed = {"expected_head": rid, "confirmed": True}
+        rid = S.clear_sizes_version(self.store, PROJECT, ACTOR, dict(confirmed, action="clear_sizes"))["head"]
+        line, = S.view(self.store, PROJECT, ACTOR)["differences"]
+        self.assertEqual((line["group"], line["room_size"], line["accept_design_value"]), ("sizes", "proposed", True))
+        head = S.accept_design_value(self.store, PROJECT, ACTOR, {"action": "accept_design_value", "expected_head": rid,
+                                                                  "requirement_id": line["requirement_id"], "confirmed": True})["head"]
+        self.assertEqual(S.view(self.store, PROJECT, ACTOR)["differences"], [])
+        self.assertTrue(self.command(head)["approval"])
+
     def judged(self, brief, **states):
         """The house reviewed with a judgement kept on it: {state: requirement id}."""
         model, rows = house(), rows_of(brief)
@@ -469,6 +487,8 @@ class NothingElseMoved(unittest.TestCase):
     def test_the_job_card_and_the_added_findings_still_count_it(self):
         report = reviewed(house(), MISSED)
         self.assertEqual(len(S.blocking_issues(house(), report)), 2)
+        self.assertEqual(len(S.added_findings(reviewed(house(), "فيلا دورين"), report)), 2)
+        self.assertEqual(S.added_findings(report, report), [])
 
     def test_a_design_with_a_difference_is_no_reference(self):
         import acs_design_library as LIB
