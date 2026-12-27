@@ -18,8 +18,8 @@
     "additional_css_bytes": 83680,
     "assets": [
       {
-        "bytes": 297372,
-        "gzip_bytes": 97211,
+        "bytes": 297393,
+        "gzip_bytes": 97215,
         "loaded": "initial-module",
         "path": "public/app/ui/connected-workspace.mjs"
       },
@@ -198,7 +198,7 @@
         "path": "public/app/styles/connected-workspace.css"
       }
     ],
-    "initial_javascript_bytes": 561051,
+    "initial_javascript_bytes": 561072,
     "lazy_javascript_bytes": 358465,
     "note": "Additional to the historical javascript/css sections; dependencies already counted in vendor are not counted again."
   },
@@ -254,7 +254,7 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 1527864,
+    "core_initial_bytes": 1528213,
     "core_initial_module_count": 59,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
     "dynamic_import_count": 105,
@@ -787,7 +787,7 @@
     ],
     "first_party_dynamic_import_count": 90,
     "first_party_module_count": 144,
-    "first_party_total_bytes": 5496488,
+    "first_party_total_bytes": 5496837,
     "guest_route_additional_bytes": 3041891,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -857,7 +857,7 @@
       "public/app/render/room-volume.mjs",
       "public/app/render/studio-light.mjs"
     ],
-    "initial_javascript_bytes": 1639145,
+    "initial_javascript_bytes": 1639494,
     "largest_module": {
       "bytes": 306708,
       "group": "core",
@@ -1049,9 +1049,9 @@
         "pct_of_first_party_js": 5.51
       },
       {
-        "bytes": 297372,
+        "bytes": 297393,
         "group": "ui",
-        "gzip_bytes": 97211,
+        "gzip_bytes": 97215,
         "loaded": "eager",
         "path": "public/app/ui/connected-workspace.mjs",
         "pct_of_first_party_js": 5.41
@@ -1062,12 +1062,12 @@
         "gzip_bytes": 89141,
         "loaded": "viewer-route",
         "path": "public/app/ui/approved-viewer.mjs",
-        "pct_of_first_party_js": 4.78
+        "pct_of_first_party_js": 4.77
       },
       {
-        "bytes": 256494,
+        "bytes": 256748,
         "group": "core",
-        "gzip_bytes": 80520,
+        "gzip_bytes": 80613,
         "loaded": "eager",
         "path": "public/app/core/brief-program.mjs",
         "pct_of_first_party_js": 4.67
@@ -1094,7 +1094,7 @@
         "gzip_bytes": 67182,
         "loaded": "local-route",
         "path": "public/app/core/local-apartment.mjs",
-        "pct_of_first_party_js": 3.79
+        "pct_of_first_party_js": 3.78
       },
       {
         "bytes": 177400,
@@ -1249,12 +1249,12 @@
         "pct_of_first_party_js": 0.94
       },
       {
-        "bytes": 50252,
+        "bytes": 50326,
         "group": "ui",
-        "gzip_bytes": 16253,
+        "gzip_bytes": 16269,
         "loaded": "eager",
         "path": "public/app/ui/brief-review.mjs",
-        "pct_of_first_party_js": 0.91
+        "pct_of_first_party_js": 0.92
       },
       {
         "bytes": 50096,
@@ -2308,7 +2308,7 @@
     "sha256": "4de8fc6623a7cb0ddf86c8d9aa822ec863fceac25918b0d2fa63f4dcf91f0d0a",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 65775 byte shell and the application JavaScript (5496488 bytes) lives in 144 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 65775 byte shell and the application JavaScript (5496837 bytes) lives in 144 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "empty": false,
     "file_count": 559,

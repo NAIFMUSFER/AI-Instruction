@@ -283,6 +283,12 @@ const cases = [
     assert.deepEqual(p.requirements.map(r=>[r.metric,r.expected,r.source_id]),
       [['site_width_m',18,'brief:form'],['site_depth_m',28,'brief:text'],['level_count',2,'brief:form']]);
     assert.ok(p.brief.endsWith('\nعرض الموقع (م): 18\nعدد الأدوار: 2'),p.brief);
+    // A box the page filled from his words is their reading, so they give the row (it is asked about, not held);
+    // beside a storey that may be one more, no row; and what only the box says is its own row as before.
+    p=buildStatedProgram({brief,width:'18',levels:'2',read:['site_width_m','level_count']});evidence(p);
+    assert.deepEqual([p.requirements.map(r=>r.source_id),p.brief],[['brief:text','brief:text','brief:text'],brief]);
+    assert.deepEqual(buildStatedProgram({brief:'فيلا دورين وغرفة سائق في السطح',levels:'2',read:['level_count']},[]).requirements,[]);
+    assert.deepEqual(buildStatedProgram({brief:'فيلا على أرض 30 × 40 م',width:'30',read:['site_width_m']}).requirements.map(r=>r.source_id),['brief:form']);
     // An ambiguous «30 × 40» alone is not a stated width and depth (its order is the owner's to confirm).
     assert.deepEqual(buildStatedProgram({brief:'فيلا على أرض 30 × 40 م'}).requirements,[]);
     // «دورين وملحق علوي»: the annex may be a level of the design, so the brief's count is not held.

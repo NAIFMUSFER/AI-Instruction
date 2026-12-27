@@ -530,7 +530,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
           typed[key]='';
         }
       }
-      return {...buildStatedProgram({brief,...typed},doubts),left};
+      return {...buildStatedProgram({brief,...typed,read:Object.keys(fields).filter(metric=>linkedFields.has(fields[metric]))},doubts),left};
     },
     // What the building's own boxes and the table hold beyond the land and the floors, for a full
     // design (core/typed-lines.mjs). linked(id): a box that only follows an example's words.

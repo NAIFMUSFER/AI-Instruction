@@ -3129,7 +3129,8 @@ export function extraLevelQuestion(analysis,typed){
 // ``doubts`` (a list): a contradiction is kept there and the design may start on the description
 // as written (design-start.mjs). Without the list it is thrown. What he typed in a box holds whatever
 // was read in his words (release A): it always gives its own row, resting on its own line of the brief.
-// Only a value nobody typed is left out by a contradiction.
+// Only a value nobody typed is left out by a contradiction. ``input.read``: metrics whose box only
+// follows his words, a reading and not his typing; where the words state the value they give the row.
 export function buildStatedProgram(input,doubts=null){
   const doubt=(message,code)=>{if(!doubts)throw Object.assign(new Error(message),code?{code}:{});if(!doubts.includes(message))doubts.push(message);return true;};
   const text=String(input?.brief??'').trim();
@@ -3164,7 +3165,8 @@ export function buildStatedProgram(input,doubts=null){
     const capped=metric==='level_count'&&typed!==null?briefLevelCap(text):null;
     if(capped&&typed>capped.n)open=doubt(levelCapQuestion(capped,typed,'التصميم'));
     let row;
-    if(typed!==null){
+    const follows=input?.read?.includes(metric)&&(found||open||(metric==='level_count'&&extraLevel));
+    if(typed!==null&&!follows){
       const evidence=label+': '+typed;
       row={expected:typed,source_id:'brief:form',evidence,source_span:write(evidence)};
     }else if(found&&!open)row={expected:found.expected,source_id:'brief:text',evidence:found.evidence,source_span:{...found.source_span}};

@@ -1010,8 +1010,8 @@ async function renderState(data, {keepStep=false}={}) {
     const titleOf=issue=>(issue.asked===true&&issue.code==='REQUIREMENT_MISMATCH'?'لا يطابق ما قرأناه في وصفك':issueNames[issue.code])||(engineerIds()?issue.code:'ملاحظة تحتاج المراجعة');
     // A size written on an uploaded drawing names its room through its requirement (room_id).
     const requirementOf=issue=>issue.requirement_id?data.requirements?.find(r=>r.id===issue.requirement_id):undefined;
-    const placed=placedTitles(notes.map(issue=>({title:titleOf(issue),place:findingPlace(issue,roomName)||requirementPlace(requirementOf(issue),roomName)})));
-    $('cwIssues').replaceChildren();for(const [at,issue] of notes.entries()){
+    const placed=placedTitles(findings.map(issue=>({title:titleOf(issue),place:findingPlace(issue,roomName)||requirementPlace(requirementOf(issue),roomName)})));
+    $('cwIssues').replaceChildren();for(const issue of notes){const at=findings.indexOf(issue);
       const requirement=requirementOf(issue);
       const title=titleOf(issue);
       const evidence=issue.requirement_id?(requirement?.evidence||(engineerIds()?issue.requirement_id:'')):'';
