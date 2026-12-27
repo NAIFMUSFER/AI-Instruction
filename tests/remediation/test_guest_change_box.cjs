@@ -191,6 +191,10 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    await first.page.waitForFunction(()=>{const a=window.ACS.exportModel()?.meta?.acs_apartment;return a&&!a.courtyard;}).catch(()=>assert.fail(at('the court is taken away')));
    assert.doesNotMatch(await said(first.page),/لم نفهم|لا يشمل/,at('the removal said twice is no word left over'));
    if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/removed-'+size.name+'.png'});
+   // Words after a refusal do not bring the court back: over the building without one, and with a courtesy after the order.
+   await inDialog('المدخل من الجنوب وبدون فناء يعطيك العافية');await faces('S');assert.equal(await first.page.evaluate(()=>window.ACS.exportModel().meta.acs_apartment.courtyard??null),null,at('no court is added by words that refuse one'));
+   await write(first.page,'فناء 4×5');await first.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.courtyard).catch(()=>assert.fail(at('the court is drawn')));
+   await inDialog('احذف الفناء يعطيك العافية');await first.page.waitForFunction(()=>{const a=window.ACS.exportModel()?.meta?.acs_apartment;return a&&!a.courtyard;}).catch(()=>assert.fail(at('the court is taken away with a courtesy after the order')));
    await drawnAs('مستودع على أرض 50×70، المبنى 30×40، فيه مكتب ومنطقة استلام وتخزين وشحن',50,70,false);
    const store=await model(first.page);
    await write(first.page,'ابي احول ارضي الى مطعم');await first.page.locator('#guestClarifications a').first().waitFor({state:'visible'});

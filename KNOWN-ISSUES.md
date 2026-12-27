@@ -3045,8 +3045,9 @@ What stays open, by subject:
 - The court is taken away only where that is asked for («احذف الفناء», «ابيك تحذف», «حذف الفناء»). Where the verb itself is
   ruled out or asked about («لا تحذف», «ما أبي أحذف», «هل أقدر أحذف؟»), it stays. A negation said of something else in the
   same sentence («المساحة ما تكفي احذف الفناء») does not count.
-  A refusal takes it away only where the clause refuses the court and says nothing else of it: after «ما نبي الفناء» and
-  words the page does not know, the court stays and the line beside the drawing says so.
+  «بدون», «لا يوجد», «احذف» and «ما أبي» before the court take it away whatever word follows, as they always did. Newer words do so
+  only where the clause refuses the court and says nothing else of it: after «ما نبي الفناء» and words the page does not know, the
+  court stays and the line beside the drawing says so. «ما أبي الفناء يتغير» and «ما أبي الفناء مسقوف» leave it as it is.
 - A change is made whatever is said beside it. What it does not cover («ونبي الدرج أوسع», «والارتفاع 4 متر») is named beside
   the drawing in his words, and not done. Only what was refused before is refused still: verbs that resize, add or move a room,
   the stair or a storey («كبّر المجلس», «وأضف مصعد»), a size, a storey's height or a count of storeys or flats in figures, a pool
@@ -3081,10 +3082,10 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **65,775 B** |
-| first-party JavaScript, all modules | **5,453,050 B in 143 modules** |
+| first-party JavaScript, all modules | **5,455,857 B in 143 modules** |
 | account/sign-in entry (static modules + boot) | **1,619,826 B** |
 |   of which core modules | **1,508,545 B in 58 modules** |
-| additional when the local guest studio is entered | **3,017,772 B in 66 modules** |
+| additional when the local guest studio is entered | **3,020,579 B in 66 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **687,853 B in 18 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
 | share of first-party JS deferred from account entry | **70.3 %** |

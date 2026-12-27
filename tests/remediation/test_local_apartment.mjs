@@ -1135,6 +1135,28 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
     assert.deepEqual([whole(stays).meta.acs_apartment.street_edge,rectOf(whole(stays))],['S',[4,5]],stays); }
   for(const goes of ['الفناء غير مطلوب','الفناء ما نبيه','الفناء الداخلي ماله داعي','ما نبي الفناء','ما نبي فناء أبدا','ما نبي الفناء خلاص','ما نبي الفناء لأنه ياخذ مساحة','ما نبي الفناء وسط المبنى','ما نبي الفناء احذفه','ما نحتاج الفناء احذف الفناء','لا نحتاج إلى الفناء','نستغني عن الفناء','بدون الفناء الداخلي','شيل الفناء لا هنت','شيل الفناء ما نبيه','مو لازم الفناء، احذفوه','خلاص ما نبي فناء، امسحوه','ما نبي الفناء، احذفوه من المخطط','ما فيه مشكلة احذفوا الفناء']) {
     const after=apartmentFromRevision(goes,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after),changeNote(goes,court45,after)],['N',undefined,''],goes); }
+  // What the page always took for a refusal is one whatever word follows (both checkers, 27 December): «بدون فناء تتكون من ثلاثة أدوار» drew a
+  // court, or took the building's 20×25 for its size, and «احذف الفناء يعطيك العافية» left it. Never a court added by words that refuse one.
+  for(const none of ['بدون فناء تتكون من ثلاثة أدوار','بدون فناء تصميم حديث','بدون فناء تشطيب فاخر','بدون فناء يكون الدرج في الوسط','بدون فناء تكون الشقق واسعة','بدون فناء داخلي تتوزع الشقق حول الدرج','بدون فناء يعني استغلال كامل المساحة','بدون فناء مسقوف','بلا فناء تضم مصعدًا','لا يوجد بها فناء يوجد بها مصعد','من غير فناء يكون المدخل واسع','لا أريد فناء تكون الشقق واسعة','ما أبي فناء كبير'])
+    { const a=apartmentFromBrief('عمارة سكنية 28×28 م، ثلاثة أدوار، شقتين في كل دور، المدخل من الجنوب، '+none).meta.acs_apartment; assert.deepEqual([a.street_edge,a.courtyard],['S',undefined],none); }
+  { const a=apartmentFromBrief('أبي عمارة سكنية بدون فناء تكون 20×25 وثلاثة أدوار').meta.acs_apartment; assert.deepEqual([a.width_m,a.depth_m,a.courtyard],[20,25,undefined]); }
+  for(const goes of ['احذف الفناء يعطيك العافية','احذف الفناء تسلم','احذف الفناء الكبير','شيل الفناء ياخذ مساحة كبيرة','شيل الفناء مو ضروري','نبي نشيل الفناء\nتسلم','خلونا نشيل الفناء','بدون فناء يعطيك العافية','بدون فناء تكون الشقق أوسع','بدون فناء كبير','ما أبي فناء كبير','ما أبي الفناء كبير وما له فايدة']) {
+    assert.equal(rectOf(apartmentFromRevision(goes,court45)),undefined,goes);
+    for(const plan of [court45,drawn]) { const a=apartmentFromRevision('المدخل من الجنوب و'+goes,plan).meta.acs_apartment; assert.deepEqual([a.street_edge,a.courtyard],['S',undefined],goes); } }
+  // A courtesy or another's wish before the verb is no doubt about it; a negation on it still is.
+  for(const lead of ['لو سمحت تشيل','ما عليك أمر تشيل','لا هنت نشيل','يا مهندس نحذف','تكفى تحذف','المالك يبي نشيل','خلاص نحذف']) assert.equal(rectOf(apartmentFromRevision(lead+' الفناء',court45)),undefined,lead);
+  for(const lead of ['لو سمحت لا تشيل','المالك ما يبي نشيل','ليش تبي تشيل','يا مهندس لا تحذف','خلاص ما نبي نشيل','ما عليك أمر لا تشيل','لا يا أخي تشيل','يا خوفي تشيل']) assert.throws(()=>apartmentFromRevision(lead+' الفناء',court45),/^Error: لم يتغيّر شيء\. الفناء الآن 4 × 5 م/,lead);
+  // «ما أبي الفناء مسقوف» says only what it is not to be: the court stays at its own size, and is never answered as one asked for with a roof.
+  { const court46=apartmentFromBrief('عمارة سكنية 28×28 م، ثلاثة أدوار، شقتين في كل دور، المدخل من الشمال، مع فناء داخلي 4 × 6 م');
+    for(const kept of ['ما أبي الفناء مسقوف','ما نبي الفناء مسقوف','ما أبي الفناء يتغير','لا أريد الفناء ضيقًا','ما أبي الفناء بهذا الشكل']) {
+      assert.deepEqual(rectOf(apartmentFromRevision('المدخل من الجنوب و'+kept,court46)),[4,6],kept);
+      assert.throws(()=>apartmentFromRevision(kept,court46),/^Error: لم يتغيّر شيء\. الفناء الآن 4 × 6 م/,kept);
+      assert.deepEqual(rectOf(whole(kept)),[4,5],kept); } }
+  // The size said after it is the one he wants, and a whole description in the dialog asks for its court.
+  for(const text of ['ما أبي الفناء صغير، خله 5×6','ما أبي الفناء صغير خله 5×6','ما نبي الفناء بهالصغر خله 5×6']) assert.deepEqual(rectOf(apartmentFromRevision(text,court45)),[5,6],text);
+  assert.deepEqual(rectOf(apartmentFromRevision('عمارة سكنية 28×28 م، ثلاثة أدوار، شقتين في كل دور، المدخل من الجنوب، مع فناء داخلي، ما يحتاج الفناء سقف',drawn)),[4,5]);
+  assert.equal(rectOf(apartmentFromRevision('ما أبي الفناء 4×4',court45)),undefined);
+  for(const text of ['ما نبي الفناء يتغير','لا نريد الفناء يصغر','ما نبي فناء ياخذ مساحة']) assert.equal(rectOf(apartmentFromRevision('المدخل من الجنوب و'+text,drawn)),undefined,text);
   { const text='أضف فناء 4×5 بدون سقف زجاجي', after=apartmentFromRevision(text,drawn); assert.deepEqual([rectOf(after),changeNote(text,drawn,after)],[[4,5],''],text); }
   // «خلف العمارة من الشمال» is where the parking or the neighbour is: «لف العمارة» was read inside it, as the side of the entrance.
   for(const behind of ['والمواقف خلف العمارة من الشمال','خلف المبنى من الشمال جار','والمسجد خلف العمارة شمال','مواقف خلف المبنى من الجهة الشمالية'])
