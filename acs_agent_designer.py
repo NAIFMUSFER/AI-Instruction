@@ -364,6 +364,9 @@ Add this folder to sys.path, then import the module that fits the building:
 
 Read a module's docstrings before using it: signatures and options vary. A
 blocking finding is a defect to fix in building.json, not to explain away.
+One with "ask" rests on a sentence of the brief, and the check may have
+misread it: read that sentence again, and change the design only if it is what
+the owner asks for. If not, say so in checks.json; it does not count as blocking.
 
 The environment installs these pinned packages before you start: %(pins)s.
 Do not reinstall or upgrade them; if one is missing (`python3 -c "import matplotlib, arabic_reshaper, bidi, shapely, trimesh, pygltflib, ezdxf, pypdf"`
@@ -568,7 +571,8 @@ script that builds building.json, report.md, program.json, checks.json alike).
    acs_plan_integrity.interior_voids and every pack that applies on
    building.json, and on every dwelling acs_dwelling_zoning.check(building,
    brief), brief being the owner's brief as your task gives it. Fix every
-   blocking finding by changing the design, then run the checks again; give
+   blocking finding by changing the design (for one with "ask", do as the
+   checks README says), then run the checks again; give
    this fix-and-check loop at most %(rounds)s rounds. A finding still blocking
    after the last round stays: stop changing the design, list it in checks.json
    and say it in meta.assumptions in plain Arabic, then deliver. ACS gives
@@ -804,7 +808,8 @@ RUBRIC = """# ACS design rubric (each criterion passes or fails on its own)
    acs_drawing_text, acs_report_facts, acs_dwelling_zoning for a dwelling (each flat, villa or
    house) and every ACS pack that applies to the building type were run on the
    final deliverables, with zero blocking findings. Re-running them gives the
-   same result.
+   same result. A finding with "ask" does not count as blocking, here or in 12,
+   when checks.json says why its sentence of the brief asks for something else.
    In particular acs_life_safety.check(building) returns no blocking finding:
    enough exits per storey, stairs far enough apart, every stair fits its room,
    and every crowded room has two exits.
@@ -3099,18 +3104,46 @@ def drop_unbuilt_dock_site(building, lead="لم يحدّد المصمم"):
 
 
 
-def requirements_for(building, stated=(), brief=""):
+def _reading(row):
+    """What a row read from a brief asks for, without the words it was read from."""
+    return {k: v for k, v in row.items() if k not in ("id", "source_id", "evidence", "source_span", "label", "shown")}
+
+
+def _typed(rows, brief, typed_lines):
+    """Those of ``rows`` (acs_brief_check.extract of ``brief``) that say what he typed: read inside one of
+    ``typed_lines``, each a whole line of the brief; or read by those lines alone as well, for a count said
+    twice is one row that quotes the first words."""
+    import acs_brief_check as BRIEF
+    lines, at, spans = {line.strip() for line in typed_lines}, 0, []
+    if not lines:
+        return []
+    for line in brief.split("\n"):
+        if line.strip() in lines:
+            spans.append((at, at + len(line)))
+        at += len(line) + 1
+    alone = [_reading(row) for row in BRIEF.extract("\n".join(typed_lines))]
+    return [row for row in rows if _reading(row) in alone
+            or any(a <= row["source_span"]["start"] and row["source_span"]["end"] <= b for a, b in spans)]
+
+
+def requirements_for(building, stated=(), brief="", typed_lines=()):
     """Requirement rows the review holds the design to: the client's own rows
     (source "requested", evidence in the brief, acs_designer_workspace.
     stated_requirements) as they are, then every number of the brief ACS reads
     (acs_brief_check.extract). Review 2026-12-01 (#1): no row comes from the
     design itself (the import used to copy its plot and floors as «inferred»,
     so the design was compared with itself); a brief that states no number ACS
-    measures says so in one row. ``building`` is not read."""
+    measures says so in one row. ``typed_lines``: the lines of the brief his boxes
+    wrote (acs_designer_workspace.typed_lines_of); a row that says what they say is
+    his own entry («brief:form»): it holds, and no reader is asked what he meant.
+    ``building`` is not read."""
     import acs_brief_check as BRIEF
     rows = [dict(r) for r in stated if isinstance(r, dict)]
     ids = {r.get("id") for r in rows}
-    for row in BRIEF.extract(brief, rows):
+    read = BRIEF.extract(brief, rows)
+    for row in _typed(read, brief, typed_lines or ()):
+        row["source_id"] = "brief:form"
+    for row in read:
         while row["id"] in ids:
             row["id"] = "read-" + row["id"]
         ids.add(row["id"])

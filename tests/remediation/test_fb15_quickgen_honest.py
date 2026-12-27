@@ -46,12 +46,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import acs_api_errors as E  # noqa: E402
+import acs_brief_check as BC  # noqa: E402
 import acs_logging as LOGGING  # noqa: E402
 import acs_plan_chunks as PC  # noqa: E402
 import acs_rate_limit as RL  # noqa: E402
 import acs_understand as U  # noqa: E402
 import acs_workspace_http as H  # noqa: E402
 import acs_workspace_service as S  # noqa: E402
+from acs_plan_review import PlanWorkspace  # noqa: E402
 from acs_plan_store import SQLitePlanStore  # noqa: E402
 from acs_plan_store_port import SQLitePlanStoreAdapter  # noqa: E402
 from test_connected_workspace import ACTOR, PROJECT, Runner, approvable, command, model  # noqa: E402
@@ -447,6 +449,87 @@ class NeedsRepair(unittest.TestCase):
         view = S.view(self.store, PROJECT, ACTOR)
         self.assertEqual(view["head"], needs.exception.revision_id)
         self.assertEqual(len(view["history"]), 1, "the first proposal stands; the trial is not saved")
+
+
+def asking():
+    """The review with ``ask`` on what rests on his sentences, as the review itself marks it."""
+    real = PlanWorkspace.review
+
+    def review(ws, revision_id):
+        report, revision = copy.deepcopy(real(ws, revision_id)), ws.get(revision_id)
+        rows = {r.get("id"): r for r in BC.current_rows(json.loads(revision.requirements_json), revision.brief)}
+        for issue in report["issues"]:
+            if BC.from_words(rows.get(issue.get("requirement_id"))):
+                issue.setdefault("ask", {"said": None, "understood": None, "drawn": None})
+        return report
+    return patch.object(PlanWorkspace, "review", review)
+
+
+class OnlyAsked(unittest.TestCase):
+    """27 Dec 2026: what a machine read in his sentences is asked once before approval. It never ends a quick
+    run as failed, and a card that also has real faults lists such lines apart."""
+    ROWS = [{"id": "cars", "metric": "stated_parking_count", "expected": 9, "label": "المواقف", "source": "requested",
+             "evidence": "9 مواقف سيارات", "source_id": "brief:text"},
+            {"id": "said-width", "metric": "site_width_m", "expected": 33, "source": "requested", "evidence": "33",
+             "source_id": "brief:text"}]
+
+    setUp, tearDown = NeedsRepair.setUp, NeedsRepair.tearDown
+
+    def generate(self, building, rows=ROWS):
+        asked = dict(command(), brief="مستودع بعرض 33 متر، 9 مواقف سيارات", requirements=copy.deepcopy(rows))
+        with asking():
+            return S.generate_and_save(self.store, PROJECT, ACTOR, asked, runner=Runner(building))
+
+    def review(self, rid):
+        with asking():
+            return S.workspace(self.store, PROJECT, ACTOR).review(rid)
+
+    def test_a_run_with_only_lines_to_ask_ends_done(self):
+        rid = self.generate(approvable("warehouse"))
+        left = self.review(rid)["issues"]
+        self.assertEqual({i["requirement_id"] for i in left}, {"cars", "said-width"}, "both are still said")
+        self.assertTrue(all(i.get("ask") for i in left))
+        # The same receipt, when it was lost: done as well.
+        row = {"id": "j", "state": "SUCCEEDED", "revision_id": rid, "resume_command": {"action": "generate"}}
+        with asking():
+            self.assertEqual(H._recovered_outcome(S.workspace(self.store, PROJECT, ACTOR), row)["state"], "SUCCEEDED")
+
+    def test_the_same_numbers_from_a_box_still_need_a_repair(self):
+        with self.assertRaises(S.PlanNeedsRepair) as needs:
+            self.generate(approvable("warehouse"), [dict(r, source_id="brief:form") for r in self.ROWS])
+        self.assertTrue(needs.exception.blocking)
+        self.assertFalse([i for i in needs.exception.blocking if i.get("asked")])
+
+    def test_a_mixed_card_keeps_the_asked_lines_apart(self):
+        with self.assertRaises(S.PlanNeedsRepair) as needs:
+            self.generate(model("warehouse"))
+        exc = needs.exception
+        asked = [i for i in exc.blocking if i.get("asked")]
+        self.assertEqual((len(asked), {i["decision"] for i in asked}), (2, {True}))
+        self.assertIn("WAREHOUSE_NO_PERSONNEL_EXIT", {i["code"] for i in exc.blocking if not i.get("asked")})
+        self.assertEqual(exc.blocking[-2:], asked, "what holds the approval comes first")
+        self.assertEqual(H.blocking_of({"blocking": exc.blocking}), exc.blocking, "the mark reaches the page")
+
+    def test_neither_kind_hides_the_other_and_the_total_is_what_holds(self):
+        held = [{"code": "H%d" % (n % 3), "message": "h%d" % n} for n in range(15)]
+        asked = [{"code": "REQUIREMENT_MISMATCH", "message": "a%d" % n, "decision": True, "asked": True} for n in range(14)]
+        shown, total = S.blocking_card(asked + held)
+        self.assertEqual([len([i for i in shown if bool(i.get("asked")) is kind]) for kind in (False, True)], [12, 12])
+        self.assertEqual(total - 12, 15, "without the asked lines shown: every finding that holds")
+        self.assertEqual({i["code"] for i in shown[:3]}, {"H0", "H1", "H2"}, "each kind of finding first")
+        self.assertEqual(H.blocking_of({"blocking": shown}), shown)
+        self.assertEqual(len(H.blocking_of({"blocking": asked + held})), 24)
+        self.assertEqual(S.blocking_card(held), (S.shown_blocking(held), 15), "as before when nothing is asked")
+        self.assertTrue(S.only_decisions(asked))
+        self.assertFalse(S.only_decisions(asked + held[:1]))
+
+    def test_the_way_on_names_a_decision_only_when_one_holds_the_approval(self):
+        asked = {"code": "REQUIREMENT_MISMATCH", "message": "عدد الأرصفة", "decision": True, "asked": True}
+        for blocking, decide in (([asked, Receipt.BLOCKING[1]], False), ([asked, *Receipt.BLOCKING], True)):
+            receipt, _ = Receipt.finish(Receipt(), blocking, len(blocking))
+            job = H._job_view(Receipt.row(Receipt(), receipt))["job"]
+            self.assertEqual(job["blocking"], blocking)
+            self.assertEqual(H.NEEDS_REPAIR_DECIDE in job["next"], decide)
 
 
 class Receipt(unittest.TestCase):

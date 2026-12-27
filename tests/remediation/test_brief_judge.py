@@ -27,6 +27,7 @@ import acs_understand as U
 import acs_workspace_service as S
 from acs_plan_bridge import existing_geometry_verifier
 from acs_plan_review import PlanWorkspace
+import test_paid_answer_kept as KEPT
 from test_design_correction import LIVABLE, cut_off, room
 
 # Four bedrooms, which the pattern reads as two; and a maid's room the design lacks.
@@ -52,6 +53,25 @@ ADD = {"edit": {"floors": {"upper": {"rooms": [
 
 def reply(demands=DEMANDS, notes=NOTES):
     return json.dumps({"demands": demands, "notes": notes}, ensure_ascii=False)
+
+
+ASK = {"said": None, "understood": None, "drawn": None, "own": False, "size": False, "edit": False, "held_out": False}
+
+
+def asking(*codes):
+    """The review with ``ask`` on each finding that rests on what a machine read in his sentences, as
+    the review itself marks it; ``codes``: other checks whose finding rests on them too."""
+    real = PlanWorkspace.review
+
+    def review(ws, revision_id):
+        report, revision = copy.deepcopy(real(ws, revision_id)), ws.get(revision_id)
+        rows = {r.get("id"): r for r in BRIEF.current_rows(json.loads(revision.requirements_json), revision.brief)}
+        for issue in report["issues"]:
+            if issue["code"] in codes or issue["code"] == "REQUIREMENT_MISMATCH" and (
+                    issue.get("requirement_id") == BRIEF.FLEET_ID or BRIEF.from_words(rows.get(issue.get("requirement_id")))):
+                issue.setdefault("ask", dict(ASK))
+        return report
+    return patch.object(PlanWorkspace, "review", review)
 
 
 class Reading(unittest.TestCase):
@@ -266,6 +286,200 @@ class Reading(unittest.TestCase):
         self.assertFalse(CORRECT.same_building(building, garden))
         self.assertTrue(CORRECT.same_building(building, garden, 1))
         self.assertFalse(CORRECT.same_building(building, dict(building, site=dict(building["site"], w=40)), 1))
+
+
+class Asked(unittest.TestCase):
+    """What a machine read in his sentences is asked once, never a stop (27 Dec 2026): the reader sees
+    every such line, and only what it calls right is worth a paid correction."""
+
+    def setUp(self):
+        mark = asking("UNASKED_POOL", "SITE_STALL_COUNT", "SITE_PARKING_BELOW_STATED")
+        mark.start()
+        self.addCleanup(mark.stop)
+
+    def design(self, text, building=LIVABLE, rows=None):
+        self.ws, self.text = PlanWorkspace(existing_geometry_verifier), text
+        self.rows = rows or [dict(r) for r in D.requirements_for(building, [], text)]
+        first = self.ws.propose(building, brief=text, requirements=self.rows, expected_head=None, note="تصميم")
+        report = self.ws.review(first.id)
+        return first, report, S.blocking_issues(first.model, report)
+
+    def judged(self, reading, *design, **note):
+        """The design judged: every line is called ``reading``."""
+        first, report, blocking = design
+
+        def judge(model, findings, again=()):
+            self.shown = findings
+            words = self.text.split("،")[0].split(".")[0]
+            notes = [dict({"n": n, "reading": reading, "words": words, "why": "يقصد غير ذلك"}, **note)
+                     for n in range(1, len(findings) + 1)] if reading else []
+            return JUDGE.result(reply([{"words": words, "state": "met"}], notes), self.text, findings)
+        return S.judge_gate(self.ws, first, report, blocking, self.rows, self.text, "تصميم", judge)
+
+    LINES = {"a size": "فيلا دورين، مجلس 7 × 8 م", "a land": "فيلا دورين على أرض 20 × 30 م", "ruled out": "فيلا دورين بدون مجلس",
+             "storeys": "فيلا 3 أدوار", "an area": "فيلا دورين، المجلس 90 م²"}
+
+    def test_every_line_he_is_asked_about_is_put_to_the_reader(self):
+        for name, text in self.LINES.items():
+            with self.subTest(name):
+                first, report, blocking = self.design(text)
+                lines = [i for i in blocking if i.get("ask")]
+                self.assertTrue(lines, "the design differs from his words")
+                revision, report, left, found = self.judged("misread", first, report, blocking)
+                self.assertEqual([f["said"] for f in self.shown], [i["message"] for i in lines])
+                # A misread size, land, storey count or «بدون …» stays asked, with the reader's reason kept beside it.
+                self.assertEqual([i["message"] for i in left], [i["message"] for i in blocking])
+                kept = BRIEF.readings(revision.model)
+                rows = {r["id"]: r for r in BRIEF.rows_for(self.rows, text)}
+                for line in [i for i in left if i.get("ask")]:
+                    self.assertEqual(kept[BRIEF.finding_key(rows.get(line["requirement_id"]), line), line["message"]],
+                                     ("misread", "يقصد غير ذلك"))
+                self.assertEqual((found["v"], S.correctable(revision, report, found)), (2, []), "nobody pays for a line misread")
+
+    def test_only_a_line_judged_right_is_sent_to_the_correction(self):
+        design = self.design("فيلا دورين، مجلس 7 × 8 م")
+        for reading, sent in (("right", 1), ("unsure", 0), ("maybe", 0), (None, 0), ("misread", 0)):
+            with self.subTest(reading=reading):
+                revision, report, _, found = self.judged(reading, *self.design("فيلا دورين، مجلس 7 × 8 م"))
+                self.assertEqual(len(S.correctable(revision, report, found)), sent)
+                self.assertEqual(len(found["right"]), sent)
+        first, report, blocking = design
+        said = [(BRIEF.finding_key(self.rows_of(first)[i["requirement_id"]], i), i["message"]) for i in blocking if i.get("ask")]
+        # No judgement, and one kept before "unsure" could be said: nothing in either is taken for right.
+        for name, kept in {"none": None, "version 1": {"v": 1, "demands": [], "misread": []},
+                           "damaged": {"v": 2, "demands": [], "right": "x"}}.items():
+            with self.subTest(name):
+                self.assertEqual(S.correctable(first, report, kept), [])
+        self.assertEqual(len(S.correctable(first, report, {"v": 2, "demands": [], "misread": [],
+                                                          "right": [{"key": k, "said": s} for k, s in said]})), 1)
+
+    def rows_of(self, revision):
+        return {r["id"]: r for r in BRIEF.rows_for(json.loads(revision.requirements_json), revision.brief)}
+
+    def test_a_correction_is_never_paid_for_his_land_or_storeys(self):
+        """It may change neither (acs_design_correct.same_building), however right the line is."""
+        for name in ("a land", "storeys"):
+            with self.subTest(name):
+                revision, report, left, found = self.judged("right", *self.design(self.LINES[name]))
+                self.assertTrue(found["right"] and [i for i in left if i.get("ask")])
+                self.assertEqual(S.correctable(revision, report, found), [])
+
+    def test_two_answers_on_one_line_are_no_answer(self):
+        findings = [{"key": "k", "said": "s", "message": "m"}]
+        both = [dict(NOTES[0]), dict(NOTES[0], reading="right")]
+        for notes in (both, both[::-1]):
+            found = JUDGE.result(reply(notes=notes), TEXT, findings)
+            self.assertEqual((found["right"], found["misread"]), ([], []))
+        self.assertIn('إن شككت فاكتب "unsure"', JUDGE.RULES)
+        self.assertNotIn('إن شككت فاكتب "right"', JUDGE.RULES)
+
+    def test_a_check_with_no_requirement_is_read_too(self):
+        """A pool nobody asked for rests on his sentences as well: it is one of the lines he is asked about."""
+        building = copy.deepcopy(LIVABLE)
+        building["site"]["features"] = [{"id": "p", "kind": "pool", "name": "مسبح", "rect": [0, 0, 3, 3]}]
+        issue = {"code": "UNASKED_POOL", "severity": "error", "message": "في التصميم مسبح لم يذكره وصفك.", "ask": dict(ASK)}
+        first, _, _ = self.design("فيلا دورين", building)
+        [line] = S.word_findings(first, [issue])
+        self.assertEqual((line["id"], line["said"]), (None, issue["message"]))
+        self.assertEqual(json.loads(line["key"]), {"code": "UNASKED_POOL", "id": None, "said": issue["message"]})
+        with patch.object(S, "blocking_issues", return_value=[issue, dict(issue, code="VILLA_KITCHEN_INTERIOR", message="المطبخ داخلي.")]):
+            verdict = {"v": 2, "demands": [], "misread": [], "right": [{"key": line["key"], "said": line["said"]}]}
+            self.assertEqual([f["code"] for f in S.correctable(first, {}, verdict)], ["UNASKED_POOL"])
+            self.assertEqual(S.correctable(first, {}, None), [])
+        held = {k: v for k, v in issue.items() if k != "ask"}
+        self.assertEqual(S.word_findings(first, [held]), [], "what holds is not a matter of words")
+        with patch.object(S, "blocking_issues", return_value=[held]):
+            self.assertEqual([f["code"] for f in S.correctable(first, {}, None)], ["UNASKED_POOL"], "sent as before")
+
+    def test_what_he_put_in_a_box_is_never_handed_to_a_reader(self):
+        text = "فيلا دورين، 7 غرف نوم"
+        rows = [dict(r, source_id="brief:form") if r["metric"] == "stated_room_count" else r
+                for r in D.requirements_for(LIVABLE, [], text)]
+        first, report, blocking = self.design(text, rows=rows)
+        self.assertTrue([i for i in blocking if i["code"] == "REQUIREMENT_MISMATCH"])
+        _, _, left, found = self.judged("misread", first, report, blocking)
+        self.assertEqual((self.shown, found["misread"]), ([], []))
+        self.assertEqual([i["message"] for i in left], [i["message"] for i in blocking])
+        self.assertIn("غرف النوم", S.correctable(first, report, found)[0]["message"], "it holds, so it is corrected as before")
+
+    def test_a_twin_of_a_misread_line_never_throws_the_judgement_away(self):
+        """The site rules say the same car spaces again once the settled line is gone."""
+        from test_designer_workspace import VILLA
+        text, villa = "فيلا سكنية لعائلة. وللضيوف 6 مواقف خارج السور على الشارع.", json.loads(VILLA)
+        for feature in villa["site"]["features"]:
+            if feature.get("role") == "parking":
+                feature["rect"][3] = 5.5            # two whole spaces: the count is all that differs
+        first, report, blocking = self.design(text, D.normalise_building(villa))
+        self.assertEqual([i["code"] for i in blocking if i.get("ask")], ["REQUIREMENT_MISMATCH"])
+        revision, report, left, found = self.judged("misread", first, report, blocking)
+        self.assertTrue(JUDGE.of(revision.model), "the judgement is kept")
+        self.assertEqual([i["code"] for i in left if i.get("ask")], ["SITE_STALL_COUNT"])
+        self.assertEqual([i["code"] for i in left if not i.get("ask")], [i["code"] for i in blocking if not i.get("ask")])
+        # One that holds and was not there before still refuses it.
+        with patch.object(S, "blocking_issues", return_value=[{"code": "ROOM_CUT_OFF", "message": "x"}]):
+            self.assertRaises(S.PlanError, S._judged, self.ws, revision, [], revision.model, self.rows, text, "تصميم")
+
+    def test_a_second_reading_keeps_what_the_first_said_and_the_later_word_wins(self):
+        line = lambda n, **more: dict({"key": "k%d" % n, "said": "s%d" % n}, **more)
+        before = {"v": 2, "demands": [], "right": [line(1), line(2)], "misread": [line(3, why="w"), line(4, why="w")]}
+        now = JUDGE.continued(before, {"v": 2, "demands": [], "right": [line(3)], "misread": [line(2, why="z")]})
+        self.assertEqual(sorted(r["key"] for r in now["right"]), ["k1", "k3"])
+        self.assertEqual(sorted((r["key"], r["why"]) for r in now["misread"]), [("k2", "z"), ("k4", "w")])
+        old = {"v": 1, "demands": [], "misread": [line(3, why="w")]}
+        self.assertEqual(JUDGE.continued(old, {"v": 2, "demands": [], "right": [], "misread": []})["right"], [])
+
+
+class WholeDesign(KEPT.Paid):
+    """The whole paid design with a fake service: how many requests it makes."""
+    ALL_MET = [dict(d, state="met", why="") if d["state"] == "unmet" else d for d in DEMANDS]
+
+    def design(self, *followups, brief=TEXT, building=LIVABLE, rows=None):
+        self.row["resume_command"] = {"action": "design", "brief": brief, **({"requirements": rows} if rows else {})}
+        self.followups[:] = followups
+        with asking():
+            job = self.run_design(building)
+        self.assertEqual((job["state"], job.get("error_code")), ("SUCCEEDED", None))
+        ws = self.ws()
+        with asking():
+            report = ws.review(ws.head)
+        return ws.get(ws.head).model, [i["requirement_id"] for i in report["issues"] if i.get("ask")]
+
+    def test_a_line_nobody_judged_right_is_never_paid_for(self):
+        for name, notes in {"in doubt": [NOTES[0], dict(NOTES[1], reading="unsure")], "not said": NOTES[:1]}.items():
+            with self.subTest(name):
+                self.setUp()
+                model, asked = self.design(reply(self.ALL_MET, notes))
+                self.assertEqual(len(self.asked), 2, "the design and its one reading")
+                self.assertEqual(asked, ["brief-space-present"], "he is asked about it instead")
+                self.assertEqual(JUDGE.of(model)["right"], [])
+
+    def test_a_reader_that_fails_pays_for_nothing_more(self):
+        for name, followups in {"refused": (), "unreadable": ("not json",)}.items():
+            with self.subTest(name):
+                self.setUp()
+                model, asked = self.design(*followups)
+                self.assertEqual((len(self.asked), asked), (2, ["brief-room-count", "brief-space-present"]))
+                self.assertIsNone(JUDGE.of(model))
+
+    def test_a_line_judged_right_is_corrected_and_read_again(self):
+        model, asked = self.design(reply(self.ALL_MET), json.dumps(ADD, ensure_ascii=False), reply(self.ALL_MET, []))
+        self.assertEqual((len(self.asked), asked), (4, []))
+        self.assertEqual(room(model, "maid_room")["name"], "غرفة الخادمة")
+
+    def test_a_correction_that_loses_what_he_asked_for_is_still_refused(self):
+        """The room it adds takes the place of one he asked for: both lines are only asked, and it is refused."""
+        lost = copy.deepcopy(ADD)
+        lost["removed"] += [{"floor": "upper", "room": "bedroom_4"}, {"floor": "upper", "room": "linen_store"}]
+        model, asked = self.design(reply(self.ALL_MET, [dict(NOTES[1], n=1)]), json.dumps(lost, ensure_ascii=False),
+                                   brief=TEXT.replace("في كل جناح غرفتا نوم", "4 غرف نوم"))
+        self.assertEqual((len(self.asked), asked), (3, ["brief-space-present"]))
+        self.assertEqual(room(model, "bedroom_4")["role"], "bedroom")
+
+    def test_what_he_put_in_a_box_is_corrected_without_a_verdict(self):
+        rows = [dict(r, source_id="brief:form") for r in D.requirements_for(LIVABLE, [], TEXT) if r["metric"] == "stated_space_present"]
+        model, asked = self.design(reply(self.ALL_MET, NOTES[:1]), json.dumps(ADD, ensure_ascii=False), reply(self.ALL_MET, []), rows=rows)
+        self.assertEqual((len(self.asked), asked), (4, []))
+        self.assertTrue(room(model, "maid_room"))
 
 
 class Record(unittest.TestCase):
