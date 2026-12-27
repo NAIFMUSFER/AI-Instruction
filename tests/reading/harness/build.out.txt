@@ -1,0 +1,11 @@
+built and meeting every labelled fact: 321
+not built: 9
+  home-083: «كل فيلا ١٨٠ متر بناء»: the size of each home, not of a building that holds them all; the label does not say which
+  flats-026: «عمارتين متطابقتين»: several buildings on one land; ACS's model holds one building
+  flats-075: homes and another building on one land: ACS's model holds one building
+  flats-079: «شاليه ٦×٩»: the size of each home, not of a building that holds them all; the label does not say which
+  flats-081: units of more than one kind on one land: ACS's model holds one building
+  flats-106: homes and another building on one land: ACS's model holds one building
+  flats-107: «ومسطح البناء ٢٨٠»: the size of each home, not of a building that holds them all; the label does not say which
+  flats-108: «3 بلوكات»: several buildings on one land; ACS's model holds one building
+  flats-110: homes and another building on one land: ACS's model holds one building

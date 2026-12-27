@@ -1,0 +1,142 @@
+##### tests/remediation/test_brief_requirements.py (1)
+FAIL: test_a_design_imported_before_the_rows_is_read_from_its_brief (__main__.DesignerImport.test_a_design_imported_before_the_rows_is_read_from_its_brief)
+  File "tests/remediation/test_brief_requirements.py", line 486, in test_a_design_imported_before_the_rows_is_read_from_its_brief
+AssertionError: 'أرصفة التحميل: طلبتَ 4، وفي التصميم 0.' not found in 'لا يوجد في المستودع أي باب تحميل (رصيف أو باب شاحنات)، والمذكور في الوصف 4. لا يُعتمد مستودع بلا أبواب تحميل: أضفها على الواجهة الخارجية لمنطقة الاستلام أو الشحن.'
+FAIL: test_the_cold_store_is_saved_with_its_brief_rows_and_cannot_be_approved (__main__.DesignerImport.test_the_cold_store_is_saved_with_its_brief_rows_and_cannot_be_approved)
+  File "tests/remediation/test_brief_requirements.py", line 448, in test_the_cold_store_is_saved_with_its_brief_rows_and_cannot_be_approved
+AssertionError: True is not false
+FAILED (failures=2)
+##### tests/remediation/test_dock_count_by_use.py (1)
+ERROR: test_he_takes_the_designs_split (__main__.AcceptDesignValue.test_he_takes_the_designs_split)
+  File "tests/remediation/test_dock_count_by_use.py", line 473, in test_he_takes_the_designs_split
+FAIL: test_a_row_its_words_agree_with_is_held_as_it_is (__main__.ItsOwnWords.test_a_row_its_words_agree_with_is_held_as_it_is)
+  File "tests/remediation/test_dock_count_by_use.py", line 405, in test_a_row_its_words_agree_with_is_held_as_it_is
+AssertionError: 'docks-said' not found in set()
+FAILED (failures=1, errors=1)
+##### tests/remediation/test_entrance_side.py (1)
+FAIL: test_the_owner_may_take_the_designs_side_in_the_review (__main__.TheReviewMeasuresIt.test_the_owner_may_take_the_designs_side_in_the_review)
+  File "tests/remediation/test_entrance_side.py", line 277, in test_the_owner_may_take_the_designs_side_in_the_review
+AssertionError: Lists differ: [] != [('REQUIREMENT_MISMATCH', 'المدخل الرئيسي:[78 chars]rue)]
+FAILED (failures=1)
+##### tests/remediation/test_named_refusals.py (1)
+.......FF..............{"ai_requests": 0, "error_code": "INVALID_GEOMETRY", "estimated_cost_usd": 0.0, "event": "workspace_job_finished", "input_tokens": 0, "level": "info", "output_tokens": 0, "path": "edit", "request_id": "j", "service": "ACS Understanding Engine", "state": "FAILED", "ts": "2026-12-27T18:47:02Z", "unpriced_requests": 0}
+FAIL: test_a_storey_he_ruled_out_between_two_others_hides_no_missing_stair (__main__.AMissingStairIsToldOnce.test_a_storey_he_ruled_out_between_two_others_hides_no_missing_stair)
+  File "tests/remediation/test_named_refusals.py", line 535, in test_a_storey_he_ruled_out_between_two_others_hides_no_missing_stair
+AssertionError: 'كتبتَ في وصفك «بدون ميزانين»، وفي التصميم ميزانين. ' not found in '[mezz/desk] بلا باب — أضِف باباً على حافة مناسبة.'
+FAIL: test_a_storey_he_ruled_out_gets_no_stair (__main__.AMissingStairIsToldOnce.test_a_storey_he_ruled_out_gets_no_stair)
+  File "tests/remediation/test_named_refusals.py", line 522, in test_a_storey_he_ruled_out_gets_no_stair
+AssertionError: Lists differ: [] != ['كتبتَ في وصفك «بدون قبو»، وفي التصميم قب[39 chars]اد.']
+FAILED (failures=2)
+##### tests/remediation/test_negation_requirements.py (1)
+FAIL: test_a_villa_drawn_with_a_basement_and_mabi_qabu_is_refused_by_the_review (__main__.EndToEnd.test_a_villa_drawn_with_a_basement_and_mabi_qabu_is_refused_by_the_review)
+  File "tests/remediation/test_negation_requirements.py", line 614, in test_a_villa_drawn_with_a_basement_and_mabi_qabu_is_refused_by_the_review
+AssertionError: 0 != 1 : said once: the type rule is not said a second time
+FAIL: test_a_plan_read_from_a_file (__main__.EveryPath.test_a_plan_read_from_a_file)
+  File "tests/remediation/test_negation_requirements.py", line 791, in test_a_plan_read_from_a_file
+  File "tests/remediation/test_negation_requirements.py", line 715, in refused
+AssertionError: 0 != 1 : [{'code': 'NO_EXTERIOR_DOOR', 'room_ref': ['ground', 'r1'], 'severity': 'error', 'no_way_in': True, 'message': 'لا يوجد في الدور الأرضي أي باب يفتح إلى الخارج، فلا مدخل للمبنى. أضف باب المدخل في جدار «مجلس الضيوف» الشمالي، فهو خارجي بطول 6 م، قبل الاعتماد.'}]
+FAIL: test_a_written_edit_that_draws_it (__main__.EveryPath.test_a_written_edit_that_draws_it)
+  File "tests/remediation/test_negation_requirements.py", line 771, in test_a_written_edit_that_draws_it
+  File "tests/remediation/test_negation_requirements.py", line 713, in refused
+AssertionError: True is not false
+FAIL: test_the_designer_path (__main__.EveryPath.test_the_designer_path)
+  File "tests/remediation/test_negation_requirements.py", line 727, in test_the_designer_path
+  File "tests/remediation/test_negation_requirements.py", line 715, in refused
+AssertionError: 0 != 1 : [{'code': 'ACS_GEOMETRY_FINDING', 'message': '[first/r5] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[first/r6] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[first/r7] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[ground/r1] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[ground/r2] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[ground/r3] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[ground/r4] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'NO_EXTERIOR_DOOR', 'message': 'لا يوجد في الدور الأرضي أي باب يفتح إلى الخارج، فلا مدخل للمبنى. أضف باب المدخل في جدار «مجلس» الشمالي، فهو خارجي بطول 6 م، قبل الاعتماد.', 'room_ref': ['ground', 'r1'], 'severity': 'error'}, {'code': 'ROOM_NO_EXTERIOR_WINDOW', 'room_ref': ['ground', 'r1'], 'severity': 'error', 'message': '[ground/r1] «مجلس» بلا نافذة على جدار خارجي أو فناء مكشوف؛ أضف نافذة.', 'accept': 'أقبل غرفة بلا نافذة'}, {'code': 'ROOM_NO_EXTERIOR_WINDOW', 'room_ref': ['ground', 'r3'], 'severity': 'error', 'message': '[ground/r3] «صالة» بلا نافذة على جدار خارجي أو فناء مكشوف؛ أضف نافذة.', 'accept': 'أقبل غرفة بلا نافذة'}, {'code': 'ROOM_NO_EXTERIOR_WINDOW', 'room_ref': ['first', 'r5'], 'severity': 'error', 'message': '[first/r5] «غرفة نوم 1» بلا نافذة على جدار خارجي أو فناء مكشوف؛ أضف نافذة.', 'accept': 'أقبل غرفة بلا نافذة'}, {'code': 'ROOM_NO_EXTERIOR_WINDOW', 'room_ref': ['first', 'r6'], 'severity': 'error', 'message': '[first/r6] «غرفة نوم 2» بلا نافذة على جدار خارجي أو فناء مكشوف؛ أضف نافذة.', 'accept': 'أقبل غرفة بلا نافذة'}, {'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error', 'message': 'لا يصل درج بين الدور الأرضي والدور الأول. ارسم درجًا في الموضع نفسه في الدورين.'}]
+FAIL: test_the_owner_may_keep_what_was_drawn (__main__.EveryPath.test_the_owner_may_keep_what_was_drawn)
+  File "tests/remediation/test_negation_requirements.py", line 796, in test_the_owner_may_keep_what_was_drawn
+  File "tests/remediation/test_negation_requirements.py", line 715, in refused
+AssertionError: 0 != 1 : [{'code': 'ACS_GEOMETRY_FINDING', 'message': '[first/r5] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[first/r6] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[first/r7] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[ground/r1] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[ground/r2] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[ground/r3] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[ground/r4] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'NO_EXTERIOR_DOOR', 'message': 'لا يوجد في الدور الأرضي أي باب يفتح إلى الخارج، فلا مدخل للمبنى. أضف باب المدخل في جدار «مجلس» الشمالي، فهو خارجي بطول 6 م، قبل الاعتماد.', 'room_ref': ['ground', 'r1'], 'severity': 'error'}, {'code': 'ROOM_NO_EXTERIOR_WINDOW', 'room_ref': ['ground', 'r1'], 'severity': 'error', 'message': '[ground/r1] «مجلس» بلا نافذة على جدار خارجي أو فناء مكشوف؛ أضف نافذة.', 'accept': 'أقبل غرفة بلا نافذة'}, {'code': 'ROOM_NO_EXTERIOR_WINDOW', 'room_ref': ['ground', 'r3'], 'severity': 'error', 'message': '[ground/r3] «صالة» بلا نافذة على جدار خارجي أو فناء مكشوف؛ أضف نافذة.', 'accept': 'أقبل غرفة بلا نافذة'}, {'code': 'ROOM_NO_EXTERIOR_WINDOW', 'room_ref': ['first', 'r5'], 'severity': 'error', 'message': '[first/r5] «غرفة نوم 1» بلا نافذة على جدار خارجي أو فناء مكشوف؛ أضف نافذة.', 'accept': 'أقبل غرفة بلا نافذة'}, {'code': 'ROOM_NO_EXTERIOR_WINDOW', 'room_ref': ['first', 'r6'], 'severity': 'error', 'message': '[first/r6] «غرفة نوم 2» بلا نافذة على جدار خارجي أو فناء مكشوف؛ أضف نافذة.', 'accept': 'أقبل غرفة بلا نافذة'}, {'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error', 'message': 'لا يصل درج بين الدور الأرضي والدور الأول. ارسم درجًا في الموضع نفسه في الدورين.'}]
+FAIL: test_the_quick_generator (__main__.EveryPath.test_the_quick_generator)
+  File "tests/remediation/test_negation_requirements.py", line 746, in test_the_quick_generator
+  File "tests/remediation/test_negation_requirements.py", line 713, in refused
+AssertionError: True is not false
+FAIL: test_a_plan_read_from_a_file (__main__.EveryPathStoreys.test_a_plan_read_from_a_file)
+  File "tests/remediation/test_negation_requirements.py", line 1258, in test_a_plan_read_from_a_file
+  File "tests/remediation/test_negation_requirements.py", line 1165, in refused_storeys
+AssertionError: 0 != 1 : [{'code': 'NO_EXTERIOR_DOOR', 'room_ref': ['ground', 'r6'], 'severity': 'error', 'no_way_in': True, 'message': 'لا يوجد في الدور الأرضي أي باب يفتح إلى الخارج، فلا مدخل للمبنى. أضف باب المدخل في جدار «صالة الأسرة» الجنوبي، فهو خارجي بطول 11 م، قبل الاعتماد.'}]
+FAIL: test_a_written_edit_that_draws_it (__main__.EveryPathStoreys.test_a_written_edit_that_draws_it)
+  File "tests/remediation/test_negation_requirements.py", line 1220, in test_a_written_edit_that_draws_it
+  File "tests/remediation/test_negation_requirements.py", line 1165, in refused_storeys
+AssertionError: 0 != 1 : [{'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error', 'message': 'لا يصل درج بين الدور الأرضي والدور الأول. ارسم درجًا في الموضع نفسه في الدورين.'}, {'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error', 'message': 'لا يصل درج بين الدور الأول والدور الثاني. ارسم درجًا في الموضع نفسه في الدورين.'}, {'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error', 'message': 'لا يصل درج بين الدور الثاني والدور الثالث. ارسم درجًا في الموضع نفسه في الدورين.'}, {'code': 'EXIT_COUNT', 'severity': 'error', 'message': 'الدور الثالث بلا درج. الدور السكني الذي تحته ثلاثة أدوار أو أكثر يحتاج درجين منفصلين. أضف درجين متباعدين، ينزل كل منهما إلى الدور الأرضي ويصل إلى الخارج. القاعدة وقيمتها من كود البناء الدولي الذي بُني عليه كود البناء السعودي، ولم يراجعها مكتب هندسي مرخّص بعد على النص السعودي.', 'scope': 'type_rules', 'pack': 'life_safety'}]
+FAIL: test_the_designer_path (__main__.EveryPathStoreys.test_the_designer_path)
+  File "tests/remediation/test_negation_requirements.py", line 1180, in test_the_designer_path
+  File "tests/remediation/test_negation_requirements.py", line 1165, in refused_storeys
+AssertionError: 0 != 1 : [{'code': 'ACS_GEOMETRY_FINDING', 'message': '[first/r5] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[first/r6] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[first/r7] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[ground/r1] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[ground/r2] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[ground/r3] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[ground/r4] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'NO_EXTERIOR_DOOR', 'message': 'لا يوجد في الدور الأرضي أي باب يفتح إلى الخارج، فلا مدخل للمبنى. أضف باب المدخل في جدار «مجلس» الشمالي، فهو خارجي بطول 6 م، قبل الاعتماد.', 'room_ref': ['ground', 'r1'], 'severity': 'error'}, {'code': 'ROOM_NO_EXTERIOR_WINDOW', 'room_ref': ['ground', 'r1'], 'severity': 'error', 'message': '[ground/r1] «مجلس» بلا نافذة على جدار خارجي أو فناء مكشوف؛ أضف نافذة.', 'accept': 'أقبل غرفة بلا نافذة'}, {'code': 'ROOM_NO_EXTERIOR_WINDOW', 'room_ref': ['ground', 'r3'], 'severity': 'error', 'message': '[ground/r3] «صالة» بلا نافذة على جدار خارجي أو فناء مكشوف؛ أضف نافذة.', 'accept': 'أقبل غرفة بلا نافذة'}, {'code': 'ROOM_NO_EXTERIOR_WINDOW', 'room_ref': ['first', 'r5'], 'severity': 'error', 'message': '[first/r5] «غرفة نوم 1» بلا نافذة على جدار خارجي أو فناء مكشوف؛ أضف نافذة.', 'accept': 'أقبل غرفة بلا نافذة'}, {'code': 'ROOM_NO_EXTERIOR_WINDOW', 'room_ref': ['first', 'r6'], 'severity': 'error', 'message': '[first/r6] «غرفة نوم 2» بلا نافذة على جدار خارجي أو فناء مكشوف؛ أضف نافذة.', 'accept': 'أقبل غرفة بلا نافذة'}, {'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error', 'message': 'لا يصل درج بين الدور الأرضي والدور الأول. ارسم درجًا في الموضع نفسه في الدورين.'}, {'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error', 'message': 'لا يصل درج بين الدور الأول والدور الثاني. ارسم درجًا في الموضع نفسه في الدورين.'}, {'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error', 'message': 'لا يصل درج بين الدور الثاني والدور الثالث. ارسم درجًا في الموضع نفسه في الدورين.'}, {'code': 'EXIT_COUNT', 'severity': 'error', 'message': 'الدور الثالث بلا درج. الدور السكني الذي تحته ثلاثة أدوار أو أكثر يحتاج درجين منفصلين. أضف درجين متباعدين، ينزل كل منهما إلى الدور الأرضي ويصل إلى الخارج. القاعدة وقيمتها من كود البناء الدولي الذي بُني عليه كود البناء السعودي، ولم يراجعها مكتب هندسي مرخّص بعد على النص السعودي.', 'scope': 'type_rules', 'pack': 'life_safety'}]
+FAIL: test_the_owner_may_keep_what_was_drawn (__main__.EveryPathStoreys.test_the_owner_may_keep_what_was_drawn)
+  File "tests/remediation/test_negation_requirements.py", line 1263, in test_the_owner_may_keep_what_was_drawn
+  File "tests/remediation/test_negation_requirements.py", line 1165, in refused_storeys
+AssertionError: 0 != 1 : [{'code': 'ACS_GEOMETRY_FINDING', 'message': '[first/r5] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[first/r6] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[first/r7] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[ground/r1] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[ground/r2] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[ground/r3] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'ACS_GEOMETRY_FINDING', 'message': '[ground/r4] بلا باب — أضِف باباً على حافة مناسبة.', 'severity': 'error'}, {'code': 'NO_EXTERIOR_DOOR', 'message': 'لا يوجد في الدور الأرضي أي باب يفتح إلى الخارج، فلا مدخل للمبنى. أضف باب المدخل في جدار «مجلس» الشمالي، فهو خارجي بطول 6 م، قبل الاعتماد.', 'room_ref': ['ground', 'r1'], 'severity': 'error'}, {'code': 'ROOM_NO_EXTERIOR_WINDOW', 'room_ref': ['ground', 'r1'], 'severity': 'error', 'message': '[ground/r1] «مجلس» بلا نافذة على جدار خارجي أو فناء مكشوف؛ أضف نافذة.', 'accept': 'أقبل غرفة بلا نافذة'}, {'code': 'ROOM_NO_EXTERIOR_WINDOW', 'room_ref': ['ground', 'r3'], 'severity': 'error', 'message': '[ground/r3] «صالة» بلا نافذة على جدار خارجي أو فناء مكشوف؛ أضف نافذة.', 'accept': 'أقبل غرفة بلا نافذة'}, {'code': 'ROOM_NO_EXTERIOR_WINDOW', 'room_ref': ['first', 'r5'], 'severity': 'error', 'message': '[first/r5] «غرفة نوم 1» بلا نافذة على جدار خارجي أو فناء مكشوف؛ أضف نافذة.', 'accept': 'أقبل غرفة بلا نافذة'}, {'code': 'ROOM_NO_EXTERIOR_WINDOW', 'room_ref': ['first', 'r6'], 'severity': 'error', 'message': '[first/r6] «غرفة نوم 2» بلا نافذة على جدار خارجي أو فناء مكشوف؛ أضف نافذة.', 'accept': 'أقبل غرفة بلا نافذة'}, {'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error', 'message': 'لا يصل درج بين الدور الأرضي والدور الأول. ارسم درجًا في الموضع نفسه في الدورين.'}, {'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error', 'message': 'لا يصل درج بين الدور الأول والدور الثاني. ارسم درجًا في الموضع نفسه في الدورين.'}, {'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error', 'message': 'لا يصل درج بين الدور الثاني والدور الثالث. ارسم درجًا في الموضع نفسه في الدورين.'}, {'code': 'EXIT_COUNT', 'severity': 'error', 'message': 'الدور الثالث بلا درج. الدور السكني الذي تحته ثلاثة أدوار أو أكثر يحتاج درجين منفصلين. أضف درجين متباعدين، ينزل كل منهما إلى الدور الأرضي ويصل إلى الخارج. القاعدة وقيمتها من كود البناء الدولي الذي بُني عليه كود البناء السعودي، ولم يراجعها مكتب هندسي مرخّص بعد على النص السعودي.', 'scope': 'type_rules', 'pack': 'life_safety'}]
+FAIL: test_the_quick_generator (__main__.EveryPathStoreys.test_the_quick_generator)
+##### tests/remediation/test_plain_facts.py (1)
+FAIL: test_a_number_asked_for_is_held_to_the_stalls_drawn (__main__.CarStalls.test_a_number_asked_for_is_held_to_the_stalls_drawn)
+  File "tests/remediation/test_plain_facts.py", line 217, in test_a_number_asked_for_is_held_to_the_stalls_drawn
+AssertionError: Lists differ: [] != ['المواقف: طلبتَ 12، وفي التصميم 10 في الق[40 chars]اد.']
+FAILED (failures=1)
+##### tests/remediation/test_quickgen_launch.py (1)
+FAIL: test_saved_with_the_proposals_and_approvable_once_the_owner_accepts_them (__main__.Admission.test_saved_with_the_proposals_and_approvable_once_the_owner_accepts_them)
+  File "tests/remediation/test_quickgen_launch.py", line 294, in test_saved_with_the_proposals_and_approvable_once_the_owner_accepts_them
+AssertionError: Lists differ: [] != [('REQUIREMENT_MISMATCH', 'proposed', True[85 chars]rue)]
+FAILED (failures=1)
+##### tests/remediation/test_room_dimensions.py (1)
+V1 of the villa was imported before the brief rows existed: its requirement ... FAIL
+test_approval_waits_until_he_accepts_the_size (__main__.Workspace.test_approval_waits_until_he_accepts_the_size) ... FAIL
+test_the_page_gets_clear_sizes_and_the_short_rows (__main__.Workspace.test_the_page_gets_clear_sizes_and_the_short_rows) ... FAIL
+ERROR: test_a_version_grown_to_his_sizes_proposes_what_is_left_and_he_accepts_it (__main__.SeveralSizesInTheReview.test_a_version_grown_to_his_sizes_proposes_what_is_left_and_he_accepts_it)
+  File "tests/remediation/test_room_dimensions.py", line 431, in test_a_version_grown_to_his_sizes_proposes_what_is_left_and_he_accepts_it
+acs_plan_review.PlanError: كل مقاس غرفة ذكرته محقق صافيًا في هذه النسخة.
+ERROR: test_he_accepts_the_sizes_his_rooms_have (__main__.SeveralSizesInTheReview.test_he_accepts_the_sizes_his_rooms_have)
+  File "tests/remediation/test_room_dimensions.py", line 410, in test_he_accepts_the_sizes_his_rooms_have
+KeyError: 'brief-room-size-m-5'
+ERROR: test_a_new_version_at_the_stated_clear_sizes (__main__.Workspace.test_a_new_version_at_the_stated_clear_sizes)
+  File "tests/remediation/test_room_dimensions.py", line 476, in test_a_new_version_at_the_stated_clear_sizes
+acs_plan_review.PlanError: كل مقاس غرفة ذكرته محقق صافيًا في هذه النسخة.
+FAIL: test_an_older_design_import_gets_its_rows_read_from_its_brief (__main__.Workspace.test_an_older_design_import_gets_its_rows_read_from_its_brief)
+  File "tests/remediation/test_room_dimensions.py", line 505, in test_an_older_design_import_gets_its_rows_read_from_its_brief
+AssertionError: 0 != 6
+FAIL: test_approval_waits_until_he_accepts_the_size (__main__.Workspace.test_approval_waits_until_he_accepts_the_size)
+  File "tests/remediation/test_room_dimensions.py", line 463, in test_approval_waits_until_he_accepts_the_size
+AssertionError: 'brief-room-size-m-4' not found in []
+FAIL: test_the_page_gets_clear_sizes_and_the_short_rows (__main__.Workspace.test_the_page_gets_clear_sizes_and_the_short_rows)
+  File "tests/remediation/test_room_dimensions.py", line 457, in test_the_page_gets_clear_sizes_and_the_short_rows
+AssertionError: 0 != 6
+FAILED (failures=3, errors=3)
+##### tests/remediation/test_score_plan.py (1)
+FAIL: test_blocking_codes_are_the_canonical_reviews (__main__.Notes.test_blocking_codes_are_the_canonical_reviews)
+  File "tests/remediation/test_score_plan.py", line 52, in wrapped
+  File "tests/remediation/test_score_plan.py", line 141, in test_blocking_codes_are_the_canonical_reviews
+AssertionError: Lists differ: ['EGRESS_EXITS_SHORT'] != ['EGRESS_EXITS_SHORT', 'REQUIREMENT_MISMATCH']
+FAILED (failures=1)
+##### tests/remediation/test_setback_line.py (1)
+ERROR: test_a_room_he_sized_is_asked_about_first (__main__.SetbackLine.test_a_room_he_sized_is_asked_about_first)
+  File "tests/remediation/test_setback_line.py", line 101, in test_a_room_he_sized_is_asked_about_first
+ERROR: test_the_owners_own_drawing_waits_for_his_yes (__main__.SetbackLine.test_the_owners_own_drawing_waits_for_his_yes)
+  File "tests/remediation/test_setback_line.py", line 90, in test_the_owners_own_drawing_waits_for_his_yes
+FAIL: test_the_same_repair_on_every_path_with_one_row (__main__.SetbackLine.test_the_same_repair_on_every_path_with_one_row)
+  File "tests/remediation/test_setback_line.py", line 80, in test_the_same_repair_on_every_path_with_one_row
+AssertionError: Lists differ: [{'code': 'REQUIREMENT_MISMATCH', 'require[613 chars]د.'}] != []
+FAILED (failures=1, errors=2)
+##### tests/remediation/test_shape_byte_identity.py (1)
+test_every_output_is_byte_identical (__main__.ByteIdentity.test_every_output_is_byte_identical) ... FAIL
+Read the lines below: is each one the change you meant? Then record again. ... FAIL
+FAIL: test_every_output_is_byte_identical (__main__.ByteIdentity.test_every_output_is_byte_identical)
+  File "tests/remediation/test_shape_byte_identity.py", line 420, in test_every_output_is_byte_identical
+AssertionError: Lists differ: ['warehouse_docks/review: d0ce36f41cea5bcb[298 chars]16c'] != []
+FAIL: test_what_each_output_holds_is_as_recorded (__main__.ByteIdentity.test_what_each_output_holds_is_as_recorded)
+  File "tests/remediation/test_shape_byte_identity.py", line 426, in test_what_each_output_holds_is_as_recorded
+AssertionError: '--- warehouse_docks (- recorded, + now)\n[39 chars] × 2' != ''
+FAILED (failures=2, skipped=1)
+##### tests/remediation/test_study_corpus.py (1)
+FAIL: test_review_codes_match_the_baseline (__main__.CanonicalModels.test_review_codes_match_the_baseline)
+  File "tests/remediation/test_study_corpus.py", line 320, in test_review_codes_match_the_baseline
+AssertionError: Lists differ: ["education-02: {'can_approve': False, 'er[1615 chars]']}"] != []
+"education-02: {'can_approve': False, 'errors': ['EGRESS_EXITS_SHORT', 'REQUIREMENT_MISMATCH'], 'advisories': ['BRIEF_NOT_COMPARED', 'LIGHTING_NOT_DECLARED', 'SCHOOL_CORRIDOR_PRACTICE', 'SCHOOL_LAND_SMALL', 'SCHOOL_NO_STAFF_TOILET', 'STATED_SHAPE_DRAWN_STRAIGHT'], 'scopes_not_passed': ['program=FAIL', 'regulatory_compliance=NOT_VERIFIED', 'structural_safety=NOT_VERIFIED', 'type_rules=FAIL']} -> {'can_approve': False, 'errors': ['EGRESS_EXITS_SHORT'], 'advisories': ['BRIEF_NOT_COMPARED', 'LIGHTING_NOT_DECLARED', 'SCHOOL_CORRIDOR_PRACTICE', 'SCHOOL_LAND_SMALL', 'SCHOOL_NO_STAFF_TOILET', 'STATED_SHAPE_DRAWN_STRAIGHT'], 'scopes_not_passed': ['regulatory_compliance=NOT_VERIFIED', 'structural_safety=NOT_VERIFIED', 'type_rules=FAIL']}"
+education-02: {'can_approve': False, 'errors': ['EGRESS_EXITS_SHORT', 'REQUIREMENT_MISMATCH'], 'advisories': ['BRIEF_NOT_COMPARED', 'LIGHTING_NOT_DECLARED', 'SCHOOL_CORRIDOR_PRACTICE', 'SCHOOL_LAND_SMALL', 'SCHOOL_NO_STAFF_TOILET', 'STATED_SHAPE_DRAWN_STRAIGHT'], 'scopes_not_passed': ['program=FAIL', 'regulatory_compliance=NOT_VERIFIED', 'structural_safety=NOT_VERIFIED', 'type_rules=FAIL']} -> {'can_approve': False, 'errors': ['EGRESS_EXITS_SHORT'], 'advisories': ['BRIEF_NOT_COMPARED', 'LIGHTING_NOT_DECLARED', 'SCHOOL_CORRIDOR_PRACTICE', 'SCHOOL_LAND_SMALL', 'SCHOOL_NO_STAFF_TOILET', 'STATED_SHAPE_DRAWN_STRAIGHT'], 'scopes_not_passed': ['regulatory_compliance=NOT_VERIFIED', 'structural_safety=NOT_VERIFIED', 'type_rules=FAIL']}
+hospitality-11: {'can_approve': False, 'errors': ['REQUIREMENT_MISMATCH'], 'advisories': ['LIGHTING_NOT_DECLARED', 'STATED_FEATURE_NOT_DRAWN'], 'scopes_not_passed': ['program=FAIL', 'regulatory_compliance=NOT_VERIFIED', 'structural_safety=NOT_VERIFIED']} -> {'can_approve': True, 'errors': [], 'advisories': ['LIGHTING_NOT_DECLARED', 'STATED_FEATURE_NOT_DRAWN'], 'scopes_not_passed': ['regulatory_compliance=NOT_VERIFIED', 'structural_safety=NOT_VERIFIED']}
+hospitality-12: {'can_approve': False, 'errors': ['REQUIREMENT_MISMATCH'], 'advisories': ['LIGHTING_NOT_DECLARED', 'STATED_FEATURE_NOT_DRAWN'], 'scopes_not_passed': ['program=FAIL', 'regulatory_compliance=NOT_VERIFIED', 'structural_safety=NOT_VERIFIED']} -> {'can_approve': True, 'errors': [], 'advisories': ['LIGHTING_NOT_DECLARED', 'STATED_FEATURE_NOT_DRAWN'], 'scopes_not_passed': ['regulatory_compliance=NOT_VERIFIED', 'structural_safety=NOT_VERIFIED']}
+FAILED (failures=1)
+##### tests/remediation/test_workspace_state_packets.py (1)
+FAIL: test_snapshot_access_remains_mandatory_and_packets_are_scoped_to_actor (__main__.StatePackets.test_snapshot_access_remains_mandatory_and_packets_are_scoped_to_actor)
+  File "tests/remediation/test_workspace_state_packets.py", line 35, in test_snapshot_access_remains_mandatory_and_packets_are_scoped_to_actor
+AssertionError: True is not false
+FAILED (failures=1)

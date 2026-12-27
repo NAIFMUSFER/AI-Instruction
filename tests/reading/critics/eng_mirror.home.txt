@@ -1,0 +1,49 @@
+texts 109 seconds 48
+{'nothing said': 421, 'one tick': 245, 'held': 20}
+
+95 REQUIREMENT_MISMATCH stated_room_count
+62 REQUIREMENT_MISMATCH stated_space_present
+56 REQUIREMENT_MISMATCH level_count
+21 REQUIREMENT_MISMATCH stated_room_size_m
+17 REQUIREMENT_MISMATCH stated_space_absent
+13 REQUIREMENT_MISMATCH stated_plot_m
+6 HELD ROOM_NO_EXTERIOR_WINDOW None
+5 REQUIREMENT_MISMATCH stated_parking_count
+4 HELD VILLA_UNIT_INCOMPLETE None
+3 REQUIREMENT_MISMATCH stated_plot_area_m2
+3 HELD STAIR_ROOM_SHORT None
+3 HELD VILLA_NO_BATHROOM None
+2 HELD MAJLIS_DINING_ACCESS None
+2 HELD ACS_GEOMETRY_FINDING None
+1 REQUIREMENT_MISMATCH stated_pool_size_m
+1 REQUIREMENT_MISMATCH stated_setback_m
+1 REQUIREMENT_MISMATCH stated_entrance_side
+1 HELD ROOM_TOO_NARROW None
+
+asked lines that are not a requirement row:
+
+keys 229 | the same key on two or more different buildings of one text: 22
+   ('home-002', '6d6969fea9a66fda') [('a storey more', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مسبح»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('a storey fewer', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مسبح»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('the land is a fifth smaller', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مسبح»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')]
+   ('home-008', '19b16d2e22cfe315') [('a flat fewer', 'REQUIREMENT_MISMATCH', 'عدد غرف النوم: طلبتَ 3، وفي التصميم 6. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('a room fewer', 'REQUIREMENT_MISMATCH', 'عدد غرف النوم: طلبتَ 3، وفي التصميم 6. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')]
+   ('home-008', '14bcc47d80c2e02a') [('the land is 3 m wider', 'REQUIREMENT_MISMATCH', 'عدد غرف النوم: طلبتَ 3، وفي التصميم 9. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('a storey more', 'REQUIREMENT_MISMATCH', 'عدد غرف النوم: طلبتَ 3، وفي التصميم 9. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('the only room of its kind is missing', 'REQUIREMENT_MISMATCH', 'عدد غرف النوم: طلبتَ 3، وفي التصميم 9. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')]
+   ('home-012', 'd69f4ad05ffc2461') [('a storey more', 'REQUIREMENT_MISMATCH', 'عدد الأدوار: طلبتَ 2، وفي التصميم 3.'), ('a roof annex he ruled out is drawn', 'REQUIREMENT_MISMATCH', 'عدد الأدوار: طلبتَ 2، وفي التصميم 3.')]
+   ('home-031', '37f102e61a042fa3') [('the land is 3 m wider', 'REQUIREMENT_MISMATCH', 'عدد غرف النوم: طلبتَ 3، وفي التصميم 4. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('a storey more', 'REQUIREMENT_MISMATCH', 'عدد غرف النوم: طلبتَ 3، وفي التصميم 4. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('a thing he asked for is missing', 'REQUIREMENT_MISMATCH', 'عدد غرف النوم: طلبتَ 3، وفي التصميم 4. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')]
+   ('home-031', '40d8a262856d30f9') [('a room more than the number he gave', 'REQUIREMENT_MISMATCH', 'عدد غرف النوم: طلبتَ 3، وفي التصميم 5. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('a second room of a kind he named once', 'REQUIREMENT_MISMATCH', 'عدد غرف النوم: طلبتَ 3، وفي التصميم 5. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')]
+   ('home-037', '79628adc33fd8861') [('the only room of its kind is missing', 'REQUIREMENT_MISMATCH', 'عدد المجالس: طلبتَ 2، وفي التصميم 1. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('the only room of its kind is missing', 'REQUIREMENT_MISMATCH', 'عدد المجالس: طلبتَ 2، وفي التصميم 1. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')]
+   ('home-037', '7dcb744c376a4e6d') [('a second room of a kind he named once', 'REQUIREMENT_MISMATCH', 'عدد المجالس: طلبتَ 2، وفي التصميم 3. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('a second room of a kind he named once', 'REQUIREMENT_MISMATCH', 'عدد المجالس: طلبتَ 2، وفي التصميم 3. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')]
+
+asked lines with no number in the message: 80 different 69
+   ('home-001', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «غرفة طعام»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('home-001', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مجلس الرجال»، ولا يوجد في التصميم مجلس. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('home-002', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «غرفة الخادمة»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('home-002', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مجلس الرجال»، ولا يوجد في التصميم مجلس. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('home-002', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مسبح»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('home-003', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «غرفة السائق»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('home-003', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مصعد»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('home-004', 'REQUIREMENT_MISMATCH', 'كتبتَ في وصفك «القبو: لا يوجد»، وفي التصميم قبو. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('home-005', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مسبح»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('home-005', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مطبخ خارجي»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('home-006', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «غرفة الغسيل»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('home-006', 'REQUIREMENT_MISMATCH', 'كتبتَ في وصفك «مابي ملحق»، وفي التصميم ملحق (الملحق العلوي). صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('home-007', 'REQUIREMENT_MISMATCH', 'كتبتَ في وصفك «ما يحتاج مجلس حريم»، وفي التصميم مجلس النساء («مجلس النساء»). صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('home-011', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «سينما منزلية»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')

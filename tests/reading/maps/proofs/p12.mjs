@@ -1,0 +1,5 @@
+const A='/home/user/wt/r1/public/app/';const D=await import(A+'core/brief-decisions.mjs');const P=await import(A+'core/brief-program.mjs');
+for(const b of ['فيلا دورين على أرض 20 × 25 م فيها مجلس، والمبنى المجاور 30 × 40 م','فيلا دورين على أرض 20 × 25 م فيها مجلس، ومبنى أخوي 18 × 30 م','مستودع على أرض 40 × 50 م، ومبنى الجيران 60 × 70 م']){
+  const v=D.reviewBrief(b,{units:'',unitsScope:'total',levels:'2'});console.log(b,'\n   conflict:',v.conflict||'-','| warnings:',v.warnings.length,'| required open:',v.questions.filter(q=>q.required&&!q.answer).length,'| facts:',v.facts.join(' ؛ '));}
+const add=(b,o={})=>{try{return P.buildBriefProgram({brief:b,type:'residential',width:'20',depth:'25',levels:'2',buildingWidth:'',buildingDepth:'',units:'',unitsScope:'total',rows:[],savedRequirements:[],...o}).requirements.length+' rows, starts';}catch(e){return 'THROWS '+(e.code||'')+' '+e.message;}};
+for(const b of ['فيلا فيها مجلس وصالة، وملحق قائم من قبل ما نبي نلمسه','فيلا فيها مجلس، ونظام الحي ما يسمح بأكثر من دور واحد للملاحق'])console.log(b,'→',add(b));

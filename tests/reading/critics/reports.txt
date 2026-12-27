@@ -1,0 +1,361 @@
+=== critic 0
+build_with_changes 16
+
+#0 [must] Moving a line out of review()['issues'] breaks the free size button, and it then tells him something false
+PROOF: A3 only covers blocking_issues(), but three readers use ws.review(..)['issues'] directly: clear_sizes_version (acs_workspace_service.py:881-882), view() (572) and added_findings (3210). I moved the words' rows to `asked` in PlanLockWorkspace.review and called the real command (critics/ux_press.py, «مجلس رجال 7 × 5.4 م صافي»). Today it makes a new version. After A2: REFUSED ROOM_SIZES_ALREADY_MET «كل مقاس غرفة ذكرته محقق صافيًا في هذه النسخة», which is false. critics/ux_warn.py: his own free edit removes the pool he asked for. Today added_findings warns him; after A2 it returns []. view() builds review_findings from issues only, so «أنشئ نسخة بالمقاسات الصافية المطلوبة» (connected-workspace.mjs:1029), OWN_BATH (1040) and «اطلب إصلاحها بالكتابة» (1063) disappear with the line.
+CHANGE: A3, add: one helper `needs_him(report)` = issues + asked, used by clear_sizes_version, added_findings and blocking_issues. view() returns each asked line with the same fields a finding has today (accept_design_value, room_size, change, place, room_ref) plus `asked`. In the box, «اطلب إصلاحها بالكتابة» stands visible beside each line, and on a size line «أنشئ نسخة بالمقاسات الصافية المطلوبة» stands first (free). After a free edit the status says «حُفظت نسخة جديدة، وفيها فرق جديد عن وصفك: …», not «ملاحظات تمنع الاعتماد» (1121, 1138, 1150, 1161, 2888). Test: ux_press.py and ux_warn.py as cases.
+
+#1 [must] The box's sentence is untrue in the commonest cases: more drawn than read, a ruled-out thing, a misreading
+PROOF: «أشياء في وصفك لا نجدها في التصميم» is false when the design holds MORE than was read, or holds the pool he ruled out. In harness/harm.out.txt right buildings carry 47 lines, and in 27 of them the drawn number is larger than the read one (3 bedrooms read, 9 drawn). My runs: «بدون مسبح» with a pool; «3 غرف نوم» drawn 4; an investor's one flat read as the whole building («غرفتين نوم»: 2 against 24). The stored messages cannot be reused either. They say «طلبتَ …» of a misreading and end «صحّح التصميم أو غيّر طلبك قبل الاعتماد» (acs_brief_check.py:5324, 5361, 5394; mismatch_message, acs_workspace_service.py:642-690), which is no longer true. The quote alone does not explain either. critics/ux_wh.py: the quote is «3 أرصفة تحميل ومكتبين ودورة مياه. فرعنا القديم فيه 6 أرصفة تحميل» and the message says «طلبتَ 6». Without «فهمنا: 6» he cannot see the mistake.
+CHANGE: A5, replace the text. The server sends `said`, `understood`, `drawn` for each line and the page never prints `message` in the box.
+Title: «فرق واحد بين وصفك والتصميم» / «فرقان بين وصفك والتصميم» / «3 فروق بين وصفك والتصميم».
+Lead: «قرأنا وصفك آليًا وقارنّاه بالتصميم. قد نكون فهمنا بعض كلامك خطأ، وقد يفوتنا فرق ليس هنا، فراجع المخطط بنفسك.»
+Line: «كتبتَ: «خمس غرف نوم». فهمنا: 5 غرف نوم. في التصميم: 4.»
+Ruled out: «كتبتَ: «بدون مسبح». في التصميم: مسبح.»
+Size: «كتبتَ: «مجلس رجال 8 × 6». فهمنا: 8 × 6 م صافيًا. في التصميم: 6.5 × 5.4 م.» (nearest room only, no axis sizes).
+Quote: at most 60 characters around the number. On an uploaded plan «في مخططك» replaces «في التصميم».
+Common tick: ☐ «قرأت ما سبق، والتصميم كما هو يناسبني.» It stays true whether the machine read him rightly or not, and does not look like the present tick «راجعت هذه النسخة وأعتمدها…» beside it.
+
+#2 [must] Release A alone lets values he TYPED be approved over with the common tick
+PROOF: The typed row is made to hold only in release B (B2). Until then, critics/ux_typed.mjs: levels box 3 plus the words «ثلاث أدوار» gives level_count 3 with source brief:text. A table row of 6 bedrooms travels as the sentence «المجموع 6 غرف نوم.», and critics/ux_box.py reviews it as stated_room_count 6 brief:text. Both stop approval today. After A alone both become «what a machine read in his sentences», which is untrue and against the plan's own rule. The table's boxes would stay so even after B2 («asked lines for now»).
+CHANGE: Move the first sentence of B2 (a typed width, depth or number of storeys always gives a brief:form row, and the server keeps it) into release A. For the other boxes the page sends the glued sentences as a list beside the brief, and the server marks rows read from them as typed. If they cannot hold yet, their line reads «كتبتَ في الخانات: 6 غرف نوم. في التصميم: 4.» with its own tick «أقبل 4 بدل 6».
+
+#3 [must] One common tick hides the big real misses, while a room 6 cm short gets a tick of its own
+PROOF: A5 gives own ticks to negations and smaller sizes only. A missing storey (critics/ux_cases2.py A5: 5 asked, 4 drawn), a missing flat on every floor (A2: 4 asked, 3 drawn, an investor's income) and a missing bedroom fall under the common tick, even when the judge read them as right and even when they come from his own written edit. Per-room size ticks go the other way: ten smaller rooms are ten ticks, and he stops reading. Volume is low enough for own ticks: of 321 right buildings 42 carry a line, 37 one and 5 two (counted from harm.out.txt).
+CHANGE: A5, ticks by how sure we are, not by kind alone. Own tick on:
+(a) a thing he ruled out: ☐ «وجود المسبح يناسبني»;
+(b) a line the judge read as he wrote it, a typed value, or a line from his own written edit: ☐ «أقبل 4 بدل 5» / «أقبل التصميم بلا غرفة سائق»; when it is the judge, the line ends «قرأها الذكاء الاصطناعي كما قرأناها، فالأرجح أنها طلبك.»;
+(c) ALL smaller sizes together, one tick: ☐ «هذه المقاسات تناسبني».
+The rest share the common tick. With one line in all there is one tick. Order: his written edit, judge right, storeys, flats, rooms, missing things, land, the rest. The button carries the count: «اعتماد المخطط مع 3 فروق».
+
+#4 [must] Dead button with a text that says all is ready, and «لا ملاحظات» above it
+PROOF: approvalBlocker() returns «الفحوصات التخطيطية جاهزة للمراجعة والاعتماد المبدئي.» whenever can_approve_concept is true (connected-workspace.mjs:795). A2 keeps can_approve true with asked lines, so the button is grey (871) and nothing says why. The notes card prints «✓ لا ملاحظات في فحوص ACS التخطيطية.» when findings are empty. If asked lines are left among the findings instead, the loop labels every non-advisory «يحتاج إصلاحًا». After a lock, a free edit or a restore, withView() copies only VIEW_KEYS (900-922), so a new `asked` field not listed there vanishes from the page while the server still refuses: he is stuck until a reload.
+CHANGE: A5, add:
+Note while a tick is missing: «بقي قبل الاعتماد أن تقرأ الفروق أدناه وتضع علامة أمامها. وما لا يناسبك منها اطلب إصلاحه بالكتابة.»
+Notes summary with only asked lines: «لا ملاحظات تحتاج إصلاحًا. وفي «اعتماد المخطط» 3 فروق عن وصفك تنتظر نظرتك.»
+Asked lines appear in the box only, not in the notes list. Add `asked` to VIEW_KEYS. Show the box only for the head draft, as the grader block is (859), and rebuild it in renderState only, because syncApproval runs on every change and would clear his ticks.
+
+#5 [must] After a written edit the box would quote words he never wrote
+PROOF: critics/ux_edit.py: he writes «زد غرف النوم إلى 5» and the plan keeps 4. The row's evidence is 'عدد غرف النوم: 5'. He writes «احذف المسبح، ما عاد نبيه» and the pool stays. The evidence is 'مسبح: لا يُرسم — كما في طلبك'. follow_chat_request writes this label itself (acs_brief_check.py:6456), so A5's «نص كلامه» would print ACS's sentence between quotation marks as his.
+CHANGE: A5: a line with source chat:edit carries no quotation marks and reads «طلبتَ في تعديلك: 5 غرف نوم. في التصميم: 4.» / «طلبتَ في تعديلك حذف المسبح. في التصميم: مسبح.», first in the list, with its own tick.
+
+#6 [must] A6 says «واعتمدته كذلك» of lines nobody recorded he saw, and «لم يُنفَّذ من طلبك» of misreadings
+PROOF: approval_document writes ten fixed keys (acs_plan_store.py:105-123); BoundApproval has no field for accepted lines; the grader's acknowledgement is only echoed in the answer (acs_plan_commands.py:414). A line recomputed when the file is drawn would name, on versions approved before release A or after a later change of the reader, things he was never shown. For the uncle's house or the old branch's docks, a file given to an engineer would say the owner's request was not carried out. Storing is safe: critics/ux_receipt.py approved a version, added one more key to the stored receipt, and the project reloaded and reviewed as before. The stored function keeps the JSON as given (20260913_acs_plan_store_rpc_v2.sql).
+CHANGE: A2/A6: approve stores the text of the accepted lines (said, understood, drawn, key) in the receipt. It must pass three places: result['approval'] (acs_plan_commands.py:403), the rebuilt BoundApproval (acs_plan_persisted_commands.py:64) and approval_document. Files print only the stored lines. If that is too much for this release, leave A6 out rather than recompute.
+Words: «فروق عن وصف المالك كما قرأه النظام، عُرضت عليه قبل الاعتماد واعتمد التصميم كما هو:» then «كتب «خمس غرف نوم»، وفي التصميم 4 غرف نوم.»
+
+#7 [must] The start of the design still promises that a difference will not be approved
+PROOF: design-start.mjs HELD_LEAD: «سنراجع التصميم على ما قرأناه في وصفك، فإن خالفه لن يُعتمد حتى يُصحَّح أو تغيّر طلبك:»; HELD_BOXES says the same of the boxes. From the day release A is live this is false for every line read from words. The plan names neither text (B3 speaks only of what the designer is told).
+CHANGE: Release A, same commit as A5: HELD_LEAD = «سنقارن التصميم بما قرأناه في وصفك، ونعرض عليك كل فرق قبل الاعتماد:»; HELD_BOXES = «سنراجع التصميم على ما كتبته في الخانات، ونعرض عليك كل فرق قبل الاعتماد:».
+
+#8 [must] Many lines of A1 have no words of his to quote
+PROOF: critics/ux_cases.py case 10 («وأبي سور حول الأرض وبوابتين للسيارات»): SITE_BOUNDARY_MISSING and SITE_GATES_CAR come with requirement_id None and an empty quote, and the first message is «طلبت سورًا للأرض. حدّد ارتفاع السور ومواضع البوابات وعروضها في المخطط», an order a phone user cannot follow. The server map (§0.3, §4) says the same of the fleet check, SITE_STALL_COUNT, VILLA_*, PLOT_ZONING_* and the truck length.
+CHANGE: A1: a producer without a row gives `understood` and `drawn` and no `said`. The line reads «فهمنا من وصفك أنك تريد سورًا حول الأرض. في التصميم: لا سور.» No quotation marks when there are no words.
+
+#9 [must] The refusal, and tabs or installed apps opened before the release
+PROOF: An old page sees can_approve true, has no box, and sends approve without acknowledge_unmet (connected-workspace.mjs:2850). ownerMessage (582) shows the server's Arabic when there is any, otherwise a general fallback, so an English message leaves him pressing in vain. On a new page the keys can also change between view and press after a deploy.
+CHANGE: A2, exact message of UNMET_ACKNOWLEDGEMENT_REQUIRED: «لم يُعتمد المخطط بعد: فيه فروق عن وصفك لم تضع علامة أمامها. حدّث الصفحة، ثم اقرأها في «اعتماد المخطط» وضع علامة أمامها.» On this code the new page fetches the state itself and scrolls to the box.
+
+#10 [must] The job card: no card when only asked lines exist, a false list when they are mixed with a real stop
+PROOF: A run whose blocks are all decisions is saved as success (acs_workspace_service.py:2436) and the page prints only a status line «تم حفظ المخطط سحابيًا. راجعه قبل الاعتماد.» (connected-workspace.mjs ~2250-2262). There is no card on which «the job card says so». In the mixed case the card lists everything under «ما يمنع اعتماد المسودة:» and «…ولا تُعتمد قبل إصلاح ما في القائمة أدناه.» (failure-words.mjs REPAIR_KEPT, REPAIR_LIST), which is false for asked lines.
+CHANGE: A3. Success status: «حُفظ المخطط نسخةً جديدة. فيه 3 فروق عن وصفك كما قرأناه: اقرأها في «اعتماد المخطط»، ثم اعتمده كما هو أو اطلب إصلاحها.» Needs-repair card: asked lines leave the first list and its total, and stand under «وهذه فروق عن وصفك كما قرأناه. لا تمنع الاعتماد، وتقرؤها قبله:».
+
+#11 [should] «Asked once» is not once: the same line returns after any edit, and even when another room is renamed
+PROOF: critics/ux_key.py: renaming the upstairs living room changed the key of «صالة 9 × 8 م», and renaming the women's majlis changed the key of the men's majlis, because the message lists every room of the kind. Beyond the key, each new version asks every line again even when its key is unchanged. A man who edits five times presses the same ticks five times and stops reading.
+CHANGE: A1: key = first 16 hex of sha256(code + requirement_id + room_ref + understood + drawn), where drawn is the nearest value only, never the message. A2: keys stored with the approval of the baseline count as accepted; the line is folded as «قبلتَه في النسخة 3» with no tick. This is computed in view/approve, not in the cached review. Drop this second half if the receipt is not stored in this release.
+
+#12 [should] The box looks like a full check and is not
+PROOF: harness/mirror.out.txt: 1,533 of 2,151 single real misses (71 %) are silent today. critics/ux_silent.py: «ومكتب وغرفة ألعاب ونادي رياضي وسينما» on a villa with none of the four gives lines for the gym and the cinema only; the office and the games room are nowhere in issues or notes. critics/ux_edit.py: a written «خل مجلس الرجال 8 × 6 م» and «أضف غرفة سائق عند المدخل» that the plan did not follow give no line at all.
+CHANGE: Only the words, no new check in this step: the lead's «وقد يفوتنا فرق ليس هنا، فراجع المخطط بنفسك.» In the Proof section, report the silent number beside the asked one, so nobody reads «every break stopped today is asked» as «every miss is asked».
+
+#13 [should] One thing said twice
+PROOF: The filter that keeps a ruled-out storey from being said twice is built from the brief check's blocking ids (acs_plan_review.py:1391-1394, used on typed['blocking'] through ruled_blocked). If brief lines leave `blocking`, the UNASKED_* twin returns. In critics/ux_cases.py case 10 parking comes as a row while fence and gates come from the site check, with its own SITE_STALL_COUNT.
+CHANGE: A1: build ruled_blocked from issues + asked, and drop twins on the server before keys are made (same subject and same drawn value, the line with his words wins).
+
+#14 [should] B1: a box that wins over his words must be said in one plain line
+PROOF: Today a typed 20 × 30 beside «بيتنا الحالي على أرض 15 × 20 م» is refused before the start (server map, srv_start.py). B1 turns the refusal into «told in the confirmation» without words. The present doubt text says «يقرأ الذكاء الاصطناعي وصفك كله ويحسم هذا بنفسه» (design-start.mjs DOUBT_NEXT), the opposite of «the box wins».
+CHANGE: B1, confirmation line: «في الخانة 20 × 30 م، وفي وصفك «أرض 15 × 20 م». سنصمّم على ما في الخانة.» Buttons stay «ابدأ» and «أعدّل وصفي». DOUBT_NEXT is not shown for these lines.
+
+#15 [minor] Place of the box and file size
+PROOF: A5 says step 4, but the approval controls are in data-step-panel="3", inside the approval card that member-studio-panel.mjs:22 moves into the studio. Step 4 holds the 3D and the files, after approval. connected-workspace.mjs is 293,875 bytes and tools/bundle_report.py:267 names a 300 KB cap.
+CHANGE: A5: «step 3, inside the approval card, above cwApproveConfirmRow». Write the box as its own module (ui/approval-differences.mjs) with only the calls in connected-workspace.mjs.
+
+KEEP: KEEP: words never make approval impossible; the server checks the keys; no new version for each accepted line; an approved version is never judged again; a separate tick only when there is a line; own tick for a negation; A0 as the first commit; «غيّر طلبي إلى ما في التصميم» only for rows that hold.
+
+IS ONE TICK ENOUGH? No for a ruled-out thing, a line the AI judge also read that way, a typed value and his own written edit (own tick naming the change), and one group tick for sizes. Yes for the rest.
+
+IS THE SENTENCE HONEST WHEN HE WAS MISREAD? Not as written in A5. It is with «فهمنا: …» and ticks that say «يناسبني» instead of «أقبل ما لم يُنفّذ».
+
+WALK (invented cases; presses counted from the page code, base = 2: tick + «اعتماد المخطط»; the lines are from my runs unless marked «read»):
+1. Villa, old house on 12 × 18 m: today stopped; after: 1 line, 3 presses. He understands only with «فهمنا».
+2. «أختي عندها 7 غرف نوم»: no line, 2 presses.
+3. «بيت عمي بدون مصعد» beside his own lift: no line, 2 presses.
+4. Real, 5 bedrooms, 4 drawn: 1 line, 3 presses. Under the common tick he can approve it unread; own tick when the judge says right.
+5. Real, majlis 8 × 6 drawn 6.5 × 5.4: 1 line, 3 presses. The free size button must survive (first fault).
+6. Real, «بدون مسبح» with a pool: 1 line, own tick, 3 presses.
+7. Real, a storey missing (apartments, 5 asked, 4 drawn): 1 line, 3 presses; needs its own tick when the judge agrees. A villa «ثلاث أدوار» drawn as two storeys and an annex gives no line.
+8. Investor, 4 flats a floor, 3 drawn: 1 line, «في التصميم 3، 3، 3، 3» must become «3 في كل دور».
+9. Investor, one flat described: 2 false lines (2 against 24), one common tick, 3 presses.
+10. Warehouse, old branch's 6 docks: 1 false line whose quote joins two sentences. Real 5 docks and 10 m clear height: 2 lines.
+11. Many at once: 7 lines. As planned 3 size ticks + pool + common + base = 7 presses; with my grouping 5.
+12. Uploaded plan with «بيت عمي ما كان فيه مسبح»: no line, but his transcription tick stays.
+13. Quick design with asked lines only: saved; today only «راجعه قبل الاعتماد» (read).
+14. Written edits not followed: bedrooms and pool give a line, but the quote is not his words; majlis size, added driver room and bigger window give none.
+15. Old version: read only, no box (read).
+16. «حوالي 8 × 6» for the majlis read as five bedrooms of 8 × 6: 1 false size line; «هذه المقاسات تناسبني» stays true, «أقبل المقاس الأصغر» would not.
+17. Typed 6 bedrooms, 4 drawn: today stopped; after A alone approvable with the common tick.
+
+Scripts: /home/user/wt/fx-out/r1/critics/ux_*.py, run with bash /home/user/wt/fx-out/r1/maps/proofs/run.sh <file>.
+Slip of mine: ux_typed.py first wrote ux_typed.mjs into /home/user/wt/r1 (run.sh changes directory there). I moved it to critics/, and git status in r1 is clean. 
+NOT CHECKED: ['The page was not run in a browser or at phone size: press counts, dead button and vanished buttons come from reading the code, and the Arabic was not seen on a screen.', "The harm and mirror numbers are the lead's stored outputs. I counted lines in harm.out.txt but did not run harm.py or mirror.py again.", 'No reply of the AI judge was seen, so how often «right», «unsure» and «misread» fall is unknown; the own tick for «right» rests on that.', 'The emulation of A2 in ux_press.py and ux_warn.py moves REQUIREMENT_MISMATCH rows by a small patch; it is not the real build.', 'ensuite_version, close_voids and the stair and street buttons were not run with lines moved to asked; only the size button was.', 'The extra key in the approval receipt was tried on the SQLite store only. For Supabase I read the SQL and the write check (acs_supabase_plan_store.py:612-626) but ran nothing.', 'Which files carry notes today, and the cheapest place for A6, were not traced.', 'The mixed job card (one real stop with asked lines) and the restore of an old version were read, not run.', 'A quick warehouse draft has no vertical values, and in ux_silent.py its description lines did not appear while the floor heights and wall thicknesses were missing. I did not follow when they first appear to him after that stage.', "Release B was judged from the maps and the page's texts; I ran no start of a design.", 'Closed building types (the clinic question in B1) were not walked.']
+=== critic 1
+build_with_changes 15
+
+#0 [must] A1/A2: an asked line about a storey he ruled out still switches off the stair check, so one tick covers a storey with no stair, or the page gives no reason for a dead end
+PROOF: Run: `bash /home/user/wt/fx-out/r1/maps/proofs/run.sh /home/user/wt/fx-out/r1/critics/eng_annex3.py` (also eng_annex.py). Villa with ground, first and annex; stair and lift removed from the annex. Text «فيلا سكنية لعائلة.»: HELD VERTICAL_CORE_MISMATCH «لا يصل درج بين الدور الأول والملحق العلوي…». Same building with «بدون ملحق.» added: that line is gone, the only line left is the asked one «كتبتَ في وصفك «بدون ملحق»، وفي التصميم ملحق», and scopes topology and vertical_circulation stay FAIL. A basement without a stair plus «بدون قبو.» gives the same.
+Cause: acs_plan_review.py ~1386-1394 collects `ruled_blocked` from brief_blocking and passes it to `_ruling_out(ruled_blocked)` at 1423; acs_plan_bridge.py 1700-1790 (`ruled = ruled_out_here(building)`, 1735) then skips the stair of that storey because "the brief's own finding stops the plan". Under A that finding no longer stops it.
+Result: with `can_approve` as A2 writes it, he ticks, `issues` is empty and approval still fails on the scopes with no line saying why. If the builder loosens the scopes, a storey with no stair is approved.
+CHANGE: Add to A1: "An ASKED line never feeds `_ruling_out` / `ruled_out_here`: the verifier runs with only HELD ruled-out storeys. An asked line drops only its own twin (UNASKED_*, 1651-1652)." Test: annex and basement without a stair, with and without «بدون ملحق / بدون قبو»: the stair line is in `issues` in all four.
+
+#1 [must] A1: the wildcard `SITE_BOUNDARY_*` turns geometry stops into a tick
+PROOF: mirror.py's own break shows it: eng_mirror.flats.txt, flats-074, break 'a thing he asked for is missing' gives asked line SITE_BOUNDARY_ROOM «يمر السور داخل مساحة مبنية في الدور الأرضي» (a wall through built rooms). My run eng_site.py: house pushed onto the land line with the wall through it and a text naming no wall gives SITE_BOUNDARY_ROOM as the only finding, so one tick approves it. SITE_BOUNDARY_HEIGHT goes the same way.
+Code: acs_site_features.py `access_findings` 1115-1235. Resting on words: BOUNDARY_PARTIAL_FULL, BOUNDARY_UNWANTED, BOUNDARY_MISSING, BOUNDARY_MISMATCH, GATES_CAR, GATES_PEDESTRIAN, STALL_COUNT. Resting on geometry: BOUNDARY_ROOM, BOUNDARY_HEIGHT, BOUNDARY_NO_GATE, BOUNDARY_TOO_SMALL, GATE_*, STALL_ROOM / OUTSIDE / OVERLAP, PLOT_SIZE_MISSING.
+CHANGE: In A1 replace `SITE_BOUNDARY_*`, `SITE_GATES_*` by the exact codes SITE_BOUNDARY_PARTIAL_FULL, SITE_BOUNDARY_UNWANTED, SITE_BOUNDARY_MISSING, SITE_BOUNDARY_MISMATCH, SITE_GATES_CAR, SITE_GATES_PEDESTRIAN, SITE_STALL_COUNT. Set the mark at the `add(...)` call, not by code prefix. Add a test that no other SITE_ code ever carries `asked`.
+
+#2 [must] B1: comparing typed values only with typed values silences `fit_refusal`, so an impossible order spends his free design without a word
+PROOF: Run eng_orders.py, 9 orders. Examples: «فيلا دور واحد على أرض 8 × 10 م، فيها مجلس 6 × 7 م وصالة 6 × 8 م وغرفة نوم رئيسية 5 × 6 م ومطبخ 4 × 5 م» (140 m2 on 80 m2), a hall 30 x 40 on 20 x 25, 315 m2 over two storeys on 9 x 12, setbacks of 5 m each side on 10 x 15. Today the designer path shows BRIEF_ROOMS_EXCEED_PLOT / BRIEF_SETBACKS_LEAVE_NO_ROOM as a doubt he can press past, and `accepted_doubts` (acs_designer_workspace.py 547) refuses a start whose doubt he was not shown.
+Typed against typed, `fit_refusal` (795-880) returns None for every room order, even with land and storeys typed: STATED_METRICS lets only site_width_m, site_depth_m and level_count travel typed (`stated_requirements` 895-940), so room sizes are always a reading.
+Nothing is gained: the 37 right buildings refused before the start are 26 'nothing said', 4 fair, 5 closed type, 2 type. None comes from fit_refusal, plot_conflict or extra_level_conflict.
+CHANGE: Take `fit_refusal` out of B1's typed-with-typed list. Write instead: "`fit_refusal` stays on every path as a doubt shown before the start, passed by one press (`as_written`), server-enforced by `accepted_doubts`. The quick generator (acs_workspace_service.py 1237-1258) gets the same press instead of its hard refusal." Add the 9 orders of eng_orders.py as a test: each shows the doubt before any design is spent.
+
+#3 [must] B1+B2: a typed storey count with an annex or basement in his words stops a right building after the free design is spent
+PROOF: eng_twin_annex.py: «فيلا دورين وملحق علوي.» with the right building (2 storeys + annex). Words only: approvable. Typed 2 kept as `brief:form` (B2): HELD «عدد الأدوار: طلبتَ 2، وفي التصميم 3». Basement + annex gives the same.
+eng_typed.mjs: today the page keeps no level row for this order and asks «ذكرتَ في الوصف «دورين» و«فيلا دورين وملحق علوي»، وعدد الأدوار المؤكد 2…» (BRIEF_EXTRA_LEVEL_UNCLEAR, brief-program.mjs ~3162). B1 removes that question as 'only a reading differs' and B2 makes the typed 2 hold. So either a right building is stopped, or the annex he asked for is dropped.
+CHANGE: B1: `extra_level_conflict` stays a doubt with one press before the start on both paths. B2: a typed count is met by the count itself or by the count plus the extra storeys his words name (basement, mezzanine, annex), as the words row accepts today. Test the two orders with the count typed and not typed.
+
+#4 [must] A before B: values he typed or pressed become a mere tick in release A
+PROOF: The rule says boxes hold 'exactly as today'. eng_typed.mjs calls `buildStatedProgram`: typed 20 / 30 / 2 with «فيلا دورين على أرض عرضها 20 م وعمقها 30 م.» gives three rows, all `brief:text`; «فيلا دورين على أرض 20 × 30 م.» gives level_count 2 `brief:text`. A typed value is marked `brief:form` only when the words say nothing (brief-program.mjs ~3166-3171). So after A a wrong storey count or land he typed is approvable by one common tick, until B2 ships.
+The page's own pressed answers also travel as sentences: «بوابات السيارات: 2», «بوابات المشاة», «ارتفاع السور», «عدد الرافعات» (public/app/core/brief-decisions.mjs; read by `_GATE_ANSWER`, acs_site_features.py 1082). So do the table, villa and flat boxes on the designer path (B2 says so itself).
+CHANGE: Move the first half of B2 (typed land and storeys always give a `brief:form` row, the server keeps it) into release A, before A1. In A1 treat a line in the exact heading form the page writes for its own questions as HOLDS; if that is not small, the asked line must say «كتبتَه في الخانة» and carry its own tick. Proof line: typed twins of land, storeys, gates, wall height and forklifts still stop after A.
+
+#5 [must] A1: the landing rule and the guest WC are excused even when he ticked the box
+PROOF: acs_plot_rules.py 1092: `landing = p['landing_entries'] or landing_requested(brief)`. eng_plot.py resolves the ticked box and the words separately: landing_entries is True in both and nothing in the stamped block tells them apart. The box is real («أبواب الشقق من بسطة مشتركة», public/app/ui/brief-reader.mjs:189, core/plot-rules.mjs:475). `_landing` (2508-2556) always blocks. A1 lists 'landing' without the condition 'from words', so a ticked box becomes a question.
+acs_villa_program.py 824: VILLA_GUEST_WC_MISSING applies when `program is not None or guest_wc_requested(brief)`; the first half is his own villa table. VILLA_MAJLIS_FAR (838) and VILLA_KITCHEN_INTERIOR (844) are words only.
+CHANGE: A1: stamp `landing_source` (box / words) in `resolve` and ask only for words; an older version without the stamp holds. VILLA_GUEST_WC_MISSING is asked only when `program is None`.
+
+#6 [must] A4: 'misread' would let the AI judge excuse a clear size, his land and a storey limit with no question
+PROOF: A4 puts every words row to the judge and sends 'misread' to TOLD, except for a ruled-out thing. Today the code forbids this on purpose (acs_brief_check.py 5813-5818): «A size, an area, a distance, his land, a «بدون …» and a storey limit stay his own … no reading takes it for him».
+eng_judge.py: kitchen asked 6 x 5 m, drawn 4.7 x 3.2 m. Today the key is None and it stays blocking. With the limit lifted the finding leaves the blocking list and becomes a note only. That breaks the product rule to show the proposed size and ask before reducing, and it empties A5's own tick for a clear size.
+Second, the message mismatch: a «مقاس مقترح» row is saved with the longer message, while `check` compares `settled` with the plain one (5881-5890), so a verdict on that row never matches.
+CHANGE: A4: "'misread' makes a line TOLD only for the metrics of today's `_READ_METRICS`. For a clear size, an area, a distance, his land, a storey count or limit and a ruled-out thing it leaves the line ASKED with the judge's reason beside it." Compare the judge's verdict with one plain message for proposed rows too.
+
+#7 [should] A1: the truck line is a loading rule; the words add nothing to it
+PROOF: eng_wh.py, court of 14 m: «مستودع مواد تنظيف.» gives WAREHOUSE_TRUCKS_OUTSIDE_PLOT; adding «توصّل له تريلات» gives the identical message; «توزّع بدينات» gives none. warehouse_planning.py `trucks` ~599 takes 35 m for an articulated truck by default and 26 m for a rigid one. Under A1 a customer who names the truck may tick the rule away, while one who says nothing is held.
+CHANGE: A1: drop 'the truck length' from the list. The line stays HELD, as today when no truck is named. WAREHOUSE_DOCKS_FEWER_THAN_STATED stays asked when the number is from words.
+
+#8 [should] Readings that still hold or refuse after A and B
+PROOF: The proof section promises 'planted misreadings of every metric on every path stop nothing'. eng_plot.py: «والارتداد 5 م من الشمال» is stamped `setback_sources N: 'user'`; «الارتدادات 5 م من كل جهة» on 12 x 24 is refused PLOT_ENVELOPE_EMPTY before the start with no press; a street side read from words is stamped 'user'. B4 marks the value as read, but no line says the checks that use it follow the mark.
+Not named in A1 or B1: PLOT_OUTSIDE_ENVELOPE, PLOT_ENVELOPE_EMPTY, PLOT_ENVELOPE_TOO_SMALL and PLOT_PARKING_COUNT_REQUIRED from read setbacks or counts, VILLA_BATHROOMS_TOO_FEW, INVALID_PLOT_RULES, QUICK_TYPE_NOT_DRAWN, and LAYOUT_UNMET whose finding carries the `requirement_id` of a words row (acs_plan_review.py `layout_unmet_issues` 211-248). Boxes the page fills from the reading without his touch are sent as `brief:form` (maps/page.md section 4, B3-B7).
+CHANGE: B4 adds: "a finding whose limit was marked read is asked at the review and a doubt with one press before the start (PLOT_OUTSIDE_ENVELOPE, PLOT_ENVELOPE_EMPTY, PLOT_ENVELOPE_TOO_SMALL, PLOT_PARKING_COUNT_REQUIRED)." A1 adds: "LAYOUT_UNMET is asked only when its `requirement_id` is a words row." B2 adds: "a box the page filled from the text and he did not touch is sent as read." Keep building overlap and building outside the land held always.
+
+#9 [should] A1/A2: the key is the same on a different plan
+PROOF: The plan says the message holds the number asked and the number drawn. It does not always. eng_breaks.py: «بدون مسبح» with a small pool, and with a 75 m2 pool elsewhere in a different plan, both give key 756bd40f3344f407. SITE_BOUNDARY_MISMATCH has no number.
+eng_mirror on 321 texts: 615 keys, 74 of them the same on two or more different buildings of one text (home 22 of 229, flats 42 of 217, work 10 of 169). work-075 and home-012: «عدد الأدوار: طلبتَ 2، وفي التصميم 3» is the same key for one storey more and for a roof annex he ruled out. `expected_head == head` limits this to a client that sends keys kept from an older version.
+CHANGE: A1: put the version's `content_hash` in the key: sha256(content_hash + code + requirement_id + room_ref + message). The page clears its ticks when the head changes.
+
+#10 [should] A5: the list with its own tick is too short
+PROOF: A5 gives an own tick to 'a thing he ruled out («بدون مسبح»)' and a smaller clear size. These are also negations and reach the review by other routes, so the common tick would cover them: the storey cap («بدون دور ثاني», metric stated_level_max), UNASKED_* with `ruled_out` (acs_type_review.py), SITE_BOUNDARY_UNWANTED («بدون سور»), a gate count of 0, and a fleet count of 0.
+CHANGE: A5: "own tick = metric stated_space_absent or stated_level_max, UNASKED_* ruled_out, SITE_BOUNDARY_UNWANTED, any asked line whose wanted number is 0, and a clear size drawn smaller." Send this as a boolean from the server, so the page does not decide by code.
+
+#11 [should] A thing he ruled out in words the patterns miss stays approvable, and the judge's note only tells it
+PROOF: eng_judge.py, pool drawn, 10 ways of ruling it out: 5 are asked («لا مسبح.», «المسبح: لا.», «المسبح غير مطلوب.» and two more). 5 are approvable today: «والمسبح لا داعي له.» (read as stated_space_present 1, the opposite), «نبي حوش كبير بدل المسبح.», «أكره المسابح في البيوت.», with nothing said; «المسبح ما له لزوم عندنا.» and «من غير مسبح ولا نافورة.», with a note only. The judge is asked to list what he ruled out (acs_brief_judge.py RULES 1), but the plan says its 'unmet' demands stay told. So the owner's decision ('never approvable before he decides') is kept only for the forms the patterns know. This gap exists today; the plan does not make it worse.
+CHANGE: A4: add one field to a demand in the judge's reply, `"excluded": true` when he ruled the thing out; state unmet or part with `excluded` is ASKED with its own tick. All other unmet demands stay told. If this waits, write the limit in the release note and in the harness report.
+
+#12 [should] A2/A3 name one place each, but approval and the readers of `issues` are elsewhere
+PROOF: The path a customer uses is PlanLockWorkspace.review and .approve (acs_plan_lock_binding.py 350-412), which checks `can_approve` itself and calls `_workspace.approve` with fixed arguments, and acs_plan_commands.py 383-418. `acknowledge_unmet` never reaches PlanWorkspace.approve unless both pass it.
+Direct readers that `blocking_issues()` (acs_workspace_service.py 1849) does not cover: 417, 556-592 (the review shown to him, with accept buttons), `added_findings` ~3210 (a correction may not lose what he asked for), acs_plan_commands.py ~220 (`can_approve_concept`), acs_plan_voids.py 158-161, acs_design_library.py 425 (`can_approve is True` now true with asked lines), tools/acs_plan_review_packet.py 193, tools/generate_delivery_fixtures.py 53.
+CHANGE: A2: name acs_plan_lock_binding.approve and acs_plan_commands as carrying `acknowledge_unmet`; `asked` passes through the lock binding's review. A3: "every reader of report['issues'] is listed and decided"; `added_findings` and acs_design_library.py:425 must use issues + asked. Test: approve through the command route without keys returns UNMET_ACKNOWLEDGEMENT_REQUIRED.
+
+#13 [should] A6: what he accepted must be stored, not read again later
+PROOF: `approval_document` (acs_plan_store.py ~105) and `_validate_approval_shape` (~183) have fixed fields and hold no accepted lines; `Approval` (acs_plan_review.py 1716) neither. If the files recompute the list, a later change of the reader makes a file say «واعتمدته كذلك» about a line he never saw, or drop one he did accept.
+CHANGE: A6: store the accepted lines (key and text as shown) with the approval, as an optional field an old approval may lack; the files print the stored texts only.
+
+#14 [minor] Small points that can wait
+PROOF: (a) WAREHOUSE_NO_LOADING_DOORS holds «بدون أرصفة تحميل» although he ruled docks out (eng_wh.py cases). (b) eng_breaks.py, 25 own breaks: 15 asked, 10 silent today and after, among them «دورين فقط ولا شيء فوقهما.» with an annex drawn, «مجلس الرجال 60 متر مربع.» and «المطبخ مغلق ومفصول عن الصالة». (c) mirror.py: 1533 of 2151 breaks are silent today and stay so. (d) 184 asked lines have no number (home 80, flats 47 by the same count rule not separately verified, work 57), for example «ذكرتَ في وصفك «مختبر»، ولا يوجد…». (e) A hall 30 x 40 on 20 x 25 with no storeys said starts silently today.
+CHANGE: No change of step 1 except one sentence under A5's list: «قد تكون هناك أشياء أخرى في وصفك لم يقرأها الفحص؛ راجع التصميم على وصفك.» The box must not look like a complete list. The rest goes to step 2.
+
+KEEP: KEEP: the one-sentence rule (HOLDS / ASKED / TOLD); one approval gate on the server; A0; A3's idea that everything before approval keeps comparing issues + asked; `details_question` asked only when nothing is said (it fixes 26 of the 37 start refusals); 'misread' never excusing a ruled-out thing; «غيّر طلبي» only for rows that hold; B3 (a reading is told to the designer as a reading); B5.
+
+SIMULATION of A1's literal list on mirror.py's own breaks (eng_mirror.py on home, flats, work: 321 texts, 2151 breaks): 683 end with a tick, 38 held, 1430 with nothing said. These count any line on the broken building, so they are not the same measure as the harness's 493 / 40 / 71 / 14 / 1533. Of all asked lines, exactly one was not a requirement row: SITE_BOUNDARY_ROOM on flats-074. Geometry, room, exit and majlis stops stayed held.
+
+PRODUCERS, words or building rule:
+- acs_brief_check.check rows, `_program` storeys and land from a words row, UNASKED_* with ruled_out: words. Ask.
+- Fleet count: words, but an invalid count in the model is a model fault. Hold that one.
+- Mandatory clear height not measurable: words set the need. Ask.
+- acs_site_features: 7 codes are words, all others geometry (see fault 2).
+- warehouse_planning: docks fewer than stated is words; truck reach, court and loading doors are rules.
+- acs_villa_program: majlis far and interior kitchen are words; guest WC is words only without a villa table; VILLA_UNIT_INCOMPLETE and VILLA_NO_BATHROOM are rules.
+- acs_plot_rules: landing is mixed (box or words). The envelope checks are rules whose limit may be a reading.
+- acs_type_review: EGRESS_EXITS_SHORT, EXIT_COUNT, EXIT_SEPARATION, GUEST_PATH_THROUGH_BEDROOM, MAJLIS_DINING_ACCESS, ROOM_EXITS are rules. Hold. Words enter only as pack options (school counts, mosque city); an exits shortage computed from a class size read in words must stay held.
+- LAYOUT_UNMET: mixed; words only when its requirement_id is a words row.
+
+PRODUCT RULES:
+1. A negation is a requirement: kept for what the patterns read (own tick, 'misread' does not excuse it). Broken by fault 1 (it hides a missing stair) and incomplete by the A5 own-tick list and the unread wordings.
+2. Never drop a stated requirement silently: kept for everything stopped today, and A6 improves it if the accepted lines are stored. What is silent today stays silent.
+3. Clear dimensions and ask before reducing: broken by A4 (a size becomes a note) and by B1 (impossible sizes start without a word). Kept once those two are changed.
+4. Same checks for every path: the approval gate is common. The quick path still refuses hard and still stamps readings as 'user' unless B1 and B4 are changed as said.
+5. No invented rules: kept; B4 helps.
+OWNER'S DECISION on the ruled-out pool: kept where the ruling-out is read (saved, waits, own tick, not approvable before it). Not kept for 5 of 10 invented wordings, as today. 
+NOT CHECKED: ["No page or browser was opened: A5's box, the wording on a phone and the job card were judged from the code and the text only.", 'No live judge reply: how often it says misread or unsure is unknown; A4 was tried only with a hand-made judgement.', "The plan is not built: all results come from my own simulation of A1's list over today's review (critics/eng_split.py), not from the new code.", "texts/unseen.jsonl was left out of the mirror simulation: one text type there ('house') is unknown to harness/build.py's META.", "harm.py and mirror.py themselves were not run again; 78, 493 and 1533 are the lead's harness numbers.", 'Landing and guest WC: shown by the code and by `resolve`, not by a full review of a building with each fault.', 'B5 (`follow_chat_request`) and the uploaded-plan, managed and import routes were not run.', 'acs_brief_reader and acs_floor_program were not read in full: only that LAYOUT_UNMET can carry the requirement_id of a words row.', "acs_workspace_http.py ~633 and the cheapest place for A6's list in the files were not looked at.", "In the 'small points' fault, the count of asked lines without a number was read for home (80) and work (57); the flats figure there is not verified, so do not use the total."]
+=== critic 2
+build_with_changes 18
+
+#0 [must] A3 protects the wrong function: the free repairs count `issues` themselves, so they stop working for anything he wrote in words
+PROOF: A3 says blocking_issues() returns issues + asked 'so free repairs ... compare the same set as now'. The free repairs do not call it. acs_plan_voids.py:149-161 `_blocking` counts review['issues'] only. It feeds acs_self_heal.py:152 (heal), acs_ensuite_repair.py:354/394, acs_plan_voids.py:550/598/681 and acs_residential_generation.py:3567/3574/3814/3871. acs_shape_apply.py:149 has its own copy, and its `_notes` reads only the keys issues and advisories.
+
+Runs on the in-memory store, with A1-A3 emulated as written:
+- critics/nb1_heal.py, a stated setback missed by 10 cm on each of the 4 sides. Today: heal base {REQUIREMENT_MISMATCH:1}, row ('setback','applied'), no issue after admission. As written: base {}, nothing repaired, and he is asked to accept 5.9 m instead of 6.
+- critics/nb4_rest.py part 4: pull_ensuite base goes from {REQUIREMENT_MISMATCH:1} to {}.
+- nb4 part 3: the shape step's notes go from [REQUIREMENT_MISMATCH] to [], so a bay that breaks a words row is no longer noticed.
+- tests/remediation/test_setback_line.py: 3 of 8 tests fail as written and pass without the emulation.
+CHANGE: Add to A3: one helper `measured(review) = review['issues'] + review.get('asked', [])`, used by acs_plan_voids._blocking, acs_shape_apply._blocking and _notes (add the key 'asked'), and the service's blocking_issues().
+
+#1 [must] The asked lines and their buttons disappear from the member's page
+PROOF: The service `view` (acs_workspace_service.py:536-640) builds review_findings, accept_design_value, room_size, answer and change from report['issues'] only. The page's VIEW_KEYS (connected-workspace.mjs ~905) has no `asked`.
+
+critics/nb2_service.py, with «المطبخ 6 × 7 م», «أريد 7 غرف نوم» and «الارتداد الأمامي 9 م»: today there is 1 blocking row with accept_design_value (and room_size for the kitchen). As written there are no non-advisory findings and can_approve_concept is True.
+
+The free press «غيّر طلبي إلى ما في التصميم» and the grow-the-room press go with them. A5 keeps the first only for rows that HOLD, yet today most of these rows come from words. Failing as written, passing without the emulation: test_room_dimensions.py (3 failures, 3 errors), test_quickgen_launch.py, test_entrance_side.py, test_dock_count_by_use.py.
+CHANGE: Add to A2/A5: the server sends the asked lines through the same _finding_rows, inside review_findings, each with `asked: <key>` and its present flags (accept_design_value, room_size, answer, change). The page draws the tick box from those rows. Keep the free presses for asked lines. Send every asked line the approval needs. Do not show the box on an approved version (syncApproval's approvedRow).
+
+#2 [must] Old page with the new server: it says 'ready' with nothing listed, then approval is refused
+PROOF: The server and the page deploy separately (Render, Netlify), and open tabs stay old. On the old page approvalBlocker (connected-workspace.mjs ~793) prints «الفحوصات التخطيطية جاهزة…» as soon as can_approve_concept is true. Its approve request (line 2850) sends no acknowledge_unmet, so he is refused with no line to look at.
+
+The reverse is safe: critics/nb6_misc.py sends acknowledge_unmet to today's command and gets the scope CONCEPTUAL_DESIGN_ONLY, because the unknown field is ignored. Today's server sends no `asked`, so the new page blocks as now. acs_plan_http.py:180-240 passes a PlanError's own Arabic text through to the old page.
+CHANGE: Three additions to A2/A5:
+(1) Asked rows in review_findings carry a severity other than 'advisory', so the old page lists them.
+(2) UNMET_ACKNOWLEDGEMENT_REQUIRED carries Arabic text that names the lines and says to refresh the page («حدّث الصفحة»).
+(3) approvalBlocker on the new page says there are lines to look at, before the 'ready' text.
+
+#3 [must] The judge never sees asked findings that are not words rows, yet they are sent to the paid correction as defects
+PROOF: A4 puts 'every words row' to the judge. word_findings (acs_workspace_service.py:1865-1879) accepts only REQUIREMENT_MISMATCH with a known row, or the fleet. A1 also marks UNASKED_*, VILLA_*, PLOT_ZONING_*, docks and SITE_* as asked, and none of these carries a requirement_id. The second loop of `correctable` (1926-1935) sends every finding without a requirement_id, except SITE_/GATE_/PLOT_PARKING, to the paid correction.
+
+critics/nb3_judge.py:
+- «بيت أخي بدون ملحق»: the judge is shown [], and the finding is still sent to the correction.
+- «بيت أهلي له 3 بوابات سيارات»: SITE_GATES_CAR is never shown to the judge.
+
+So a misreading can still spend a paid correction on removing something he never ruled out.
+CHANGE: A4: word 'every words row' as 'every finding that carries `asked`', shown to the judge with its key. In `correctable`, skip a finding that carries `asked` unless the judgement says 'right' for that key.
+
+#4 [must] An edit that removes something he asked for in words gives no warning any more
+PROOF: added_findings (acs_workspace_service.py:3207; callers at 819, 2974, 3014, 3057, 3108, 3180) compares the `issues` of the two reports.
+
+critics/nb2_service.py removes the pool he asked for. Today edit_warnings = ['ذكرتَ في وصفك «مسبح»، ولا يوجد في التصميم…']. As written edit_warnings = []. This breaks the owner's rule 'Never drop a stated requirement silently'.
+CHANGE: Add to A3: added_findings compares measured(before) with measured(after).
+
+#5 [must] «clear sizes» version is refused with a false sentence
+PROOF: clear_sizes_version (acs_workspace_service.py:865-905, line 881) looks for the short rooms in report['issues'].
+
+critics/nb2_service.py: today it makes the version. As written it refuses with ROOM_SIZES_ALREADY_MET, «كل مقاس غرفة ذكرته محقق صافيًا في هذه النسخة», while the rooms are short. test_room_dimensions.py fails with the same sentence in two tests.
+CHANGE: Add to A3: clear_sizes_version reads measured(report).
+
+#6 [must] A6 states that he approved lines he may never have seen
+PROOF: The keys he ticked are kept nowhere. acs_plan_store.approval_document writes a fixed field list. _validate_approval_shape (183) is closed, _approval_from_result rebuilds the receipt from the bound revision, and the approvals table is written by an RPC with explicit columns.
+
+critics/nb4_rest.py part 5: after approval the version still carries 1 asked line, and the receipt holds only actor_label, approved_at, bound_content_hash, model_hash, revision_content_hash, revision_id, schema, scope and the 2 semantic lock fields. The files would therefore list the lines as they read on export day.
+
+For a version approved before this release, or after any later change of the reader, «واعتمدته كذلك» would be untrue.
+CHANGE: A6: use words that claim no act of his, for example «ما قرأناه في وصفك ولا نجده في التصميم», computed at export. Keep «واعتمدته كذلك» for the day the keys are stored, which needs a migration and is not this step.
+
+#7 [must] B4: a new mark 'read' silently drops the street he described from the 3D and from what the quick generator is told
+PROOF: Consumers compare with == 'user': acs_plot_rules.py:923 and 1204, and public/app/render/street-band.mjs:66 and 71.
+
+critics/nb8_streets.py, brief «على شارع شمالي عرضه 20 م وشارع غربي عرضه 12 م»:
+- Today statedStreets gives N 20 and W 12. With the mark it gives [].
+- prompt_text loses the line «المدخل على شارع الشمال. عرض شارع الغرب 12 م.»
+
+critics/nb7_marks.py: with the mark, plot_input empties the street and setback boxes as intended, but still returns street_width_m 20, so half of the reading goes back into a box.
+
+The tests at acs_plot_rules.py:2973 and 2985 are not reached by this path, because stated_site resolves without brief_words.
+CHANGE: B4: keep 'user' in street_source, street_width_sources and setback_sources. Record beside them which values were read (for example rules['read'] = ['streets','street_width:N','setback:N']). Only acs_brief_reader.plot_input (1039-1057) uses that list, to leave those boxes empty, the width included.
+
+#8 [should] `check()` must keep asked findings in its first list, or acceptance and repair holds break
+PROOF: Four callers use acs_brief_check.check(...)[0] directly as 'what he asked and the plan misses': acs_workspace_service.py:750 and 789-790 (accept_design_value) and acs_self_heal.py:467-468 (_held_reasons, which stops a repair from breaking his words). A1 names `check` as a producer but does not say in which of the two lists the asked findings go. My emulation kept them in the first list, and there these callers work.
+CHANGE: One sentence in A1: 'check() returns asked findings in its first list, only marked; PlanWorkspace.review alone moves them to `asked`.'
+
+#9 [should] The review's own double-telling guards look at `issues` only
+PROOF: In acs_plan_review.review (1368-1695), ruled_blocked and the `said` dedupe are built from the issues found so far.
+
+As written, test_negation_requirements.py fails with '0 != 1 : said once: the type rule is not said a second time'. In test_named_refusals.py (2 failures) a storey he ruled out is reported as missing a door instead of «كتبتَ في وصفك «بدون ميزانين»».
+CHANGE: A2: split into issues/asked as the last step of review, after ruled_blocked, the dedupe and the 'said once' logic have run on the whole list. Compute the key on the raw message before any rewording.
+
+#10 [should] Retrying an approval: A2 would ask for the keys again on a version already approved
+PROOF: critics/nb3_judge.py: approving twice today gives APPROVED / APPROVED (acs_plan_review.py:1697 on; _approvals.get). nb4 part 5: the approved version still carries asked = 1, so a repeated request without keys (lost answer, old tab) would be refused although the version is approved. `approve` also has two fixed signatures (acs_plan_review.py:1698, acs_plan_lock_binding.py:386) and one production caller (acs_plan_commands.py:399).
+CHANGE: A2: check the keys only when the version is not already approved. Pass acknowledge_unmet=() with a default through both signatures and the command.
+
+#11 [should] Judgements already stored are matched on the exact sentence, so rewording a finding brings settled misreadings back
+PROOF: acs_brief_check.misread (5835) matches (key, exact `said` message).
+
+critics/nb3_judge.py, a stored v1 judgement with a misread «بيت أختي فيه 7 غرف نوم»: can_approve is True. With only the ending of the finding's text changed, can_approve is False and the misread is lost. A5 invites exactly such rewording ('the words must be honest').
+CHANGE: State in A4/A5: the `message` of existing words findings and the judged_key format do not change in this release. The honest words live in the box's heading and note on the page. A v1 judgement holds no 'right', so read 'no verdict' as unsure, never as right.
+
+#12 [should] In the sandbox the designer's own checks still order him to satisfy a misreading
+PROOF: The sandbox README (acs_agent_designer.py:341-372) tells him to run acs_dwelling_zoning.check(b, brief) and warehouse_planning.blocking_findings(b, brief, requirements). It adds 'A blocking finding is a defect to fix in building.json, not to explain away', then a fix loop (571) and zero blocking findings at the end (806, 826, 843, 855).
+
+critics/nb4_rest.py part 1: «بيت أخي بدون ملحق», «بيتنا الحالي بدون ملحق علوي وندمنا», «فيلا من دورين مثل بيت جارنا» and «جارنا بنى دورًا واحدًا فقط» each return UNASKED_STOREY with blocking True. This contradicts B3 and shapes the design before any review.
+CHANGE: Add to B3 (or to A1, since it is one line): the producers put the same mark `asked` on these findings, and the README says 'a finding marked asked rests on a sentence of the brief: read the sentence; fix the design only if it is his request, otherwise say so in checks.json; it does not count as blocking'.
+
+#13 [should] The suites that assert a words row blocks: name them in the plan, or the build meets them one by one
+PROOF: Method: I ran 128 Python suites that ci.yml names and that touch the review, under the emulation of A1-A3 (critics/nb_run.py, suites.out, suites.fail). All failing suites pass with the emulation off.
+
+13 fail:
+- test_brief_requirements
+- test_dock_count_by_use
+- test_entrance_side
+- test_named_refusals
+- test_negation_requirements
+- test_plain_facts
+- test_quickgen_launch
+- test_room_dimensions
+- test_score_plan
+- test_setback_line
+- test_shape_byte_identity (recorded bytes)
+- test_study_corpus (baseline: education-02, hospitality-11, hospitality-12)
+- test_workspace_state_packets
+
+3 more fail when SITE_*, docks and VILLA_* are also marked asked (critics/nb_run2.py, 18 suites run): test_site_access_contract (11 subtests), test_designer_workspace (1), test_street_answer (1).
+
+Total by run: 16. By grep, 30 suites in ci.yml name REQUIREMENT_MISMATCH, 4 of them .mjs, which I did not run.
+CHANGE: Add to 'Proof': these 16 suites are the expected list. After the changes above, a test may change only from 'is in issues / can_approve False' to 'is in asked / approval without its key refused'. Any other failure is a regression. The two recorded baselines (test_shape_byte_identity, test_study_corpus) are recorded again after reading their diff.
+
+#14 [should] test_street_answer: a villa with no guest washroom on either storey became approvable
+PROOF: With VILLA_GUEST_WC_MISSING marked asked by its code alone, test_a_villa_with_no_bathroom_for_guests_on_either_storey_is_still_blocked errors; it passes with the emulation off. acs_villa_program.py:793-852 raises this stop when `program is not None or guest_wc_requested(brief)`. The same code is therefore sometimes his confirmed program, which HOLDS, and sometimes words, which are ASKED. My emulation is cruder than A1's sentence 'that words turn from advice into a stop', so this shows the risk and not a mistake in the plan's intent.
+CHANGE: A1: say that the producer sets `asked` at the place where the words made it a stop, never by code name in review(). For the guest washroom: asked only when program is None.
+
+#15 [minor] Asked-only quick designs start to count against his daily limit
+PROOF: acs_workspace_http.py:625-642 with only_decisions (acs_workspace_service.py:1972): once an asked line is a `decision`, the job ends SUCCEEDED instead of NEEDS_REPAIR. The give-back at 685-720 (at most 2 a UTC day) no longer applies to it. By reading, not run.
+CHANGE: Say in A3 whether this is wanted. If not, give back an asked-only result as today.
+
+#16 [minor] The proof tools read can_approve only, so 'no new stop' can hide what moved to asked
+PROOF: tools/review_compare.py:77-78, tools/score_plan.py:129-160 and 332, and tools/acs_plan_review_packet.py:189-196 read can_approve or issues only. test_score_plan.py shows it: the codes drop from [EGRESS_EXITS_SHORT, REQUIREMENT_MISMATCH] to [EGRESS_EXITS_SHORT].
+CHANGE: Under 'Proof': review_compare and score_plan print the asked codes beside the blocking ones, and every REQUIREMENT_MISMATCH lost from issues must be found in asked.
+
+#17 [minor] One design can carry 13 asked lines, and the plan gives no order for a long list
+PROOF: critics/nb5_counts.py: one villa with a wordy description gives 13 asked lines and 0 issues. Three of them (pool size, car spaces, fence) have no `decision` mark today, so A3 must add it. acs_brief_check.check also cuts its list at 128. A line cut there would be neither asked nor told; I did not see that happen.
+CHANGE: A5: 'right' lines first, then ruled-out things and short sizes, then the rest, all shown and never cut with an unexplained 'and more'.
+
+KEEP: The idea is right: HOLDS / ASKED / TOLD, one tick, and the keys built from the measured line. These parts held when checked:
+
+- Review cache (acs_workspace_service.py:393-459): the key covers revision, content hash, parent, approved state and verifier. It is per process, and a stored judgement changes the model hash, so `asked` cannot come back stale as long as it lives only in the report.
+- Version hashes do not change, because `asked` is never written on the version.
+- Versions already approved reload without being judged again. The receipt is closed and must not get new fields in this step.
+- New page with old server is safe: the unknown field is ignored. Rolling the server back is safe too.
+- Ready examples open unchanged (acs_ready_examples.py:80-118 checks geometry only and never approves).
+- approve has one production caller (acs_plan_commands.py:399). The other caller is tools/generate_delivery_fixtures.py:53.
+- accept_design_value, accept_repair and _held_reasons keep working if check() keeps asked findings in its first list.
+- blocking_issues() returning both while can_approve does not is sound for the correction, the judge gate and _no_worse, once the free repairs, added_findings, clear_sizes_version and the view use the same sum.
+- 115 of the 128 Python CI suites that touch the review passed unchanged under A1-A3 as written.
+- acs_edit_preview reads no review findings, and admin uses only the code name PLAN_NEEDS_REPAIR.
+
+Keep A0 as the first commit. Keep the rule that a ruled-out thing stays asked even when the judge says 'misread'. 
+NOT CHECKED: ['No browser suite (.cjs) and no .mjs suite was run. By grep, 4 .mjs suites in CI name REQUIREMENT_MISMATCH: test_audit_clearance_constraints.mjs, test_audit_dimension_scope.mjs, test_chat_edit_launch_ui.mjs, test_plan_labels.mjs. test_plot_rules_ui.mjs and test_type_review_words.mjs name other words codes.', 'The runs emulate A1-A3 as I read them (critics/nb_emul.py, nb_run.py, nb_run2.py). The real build may mark more or fewer findings. SITE_*, docks, VILLA_* and PLOT_ZONING_* were marked by code name only, on 18 suites.', 'Release B was not emulated over the suites. Suites that name its functions, by grep: test_brief_plot, test_reading_slips, test_ask_before_designer, test_extra_level_question, test_trial_type_gate, test_design_trial_admission, test_type_review, test_designer_workspace, and 11 Python suites for follow_chat_request. For B1, B2 and B5 I proved no fault and no soundness.', 'A0 (building_type at admission, acs_designer_workspace.py ~1570 and ~3127) was not run.', 'Not read closely: acs_design_correct.py, acs_openai_design.py ~560-660, acs_plan_bridge.py, acs_report_facts.py, acs_package*, acs_docs, member-studio-panel.mjs, not-done.mjs. I cannot say how A6 lands in each file.', 'The approve request was tried at the command level (acs_plan_commands), not through the HTTP route.', 'test_audit_backend_residential_roles.py, test_audit_saudi_words_counts.py and the six test_plan_warehouse_*.py name REQUIREMENT_MISMATCH but are not in ci.yml. I did not run them.', 'The real database, the live site and the AI judge itself were not used. Judge answers were invented in the script.', 'Aside, outside this plan: «بدون ملحق علوي.» gives no finding although the villa has a «الملحق العلوي», while «بدون ملحق» does (critics/nb2_service.py).']

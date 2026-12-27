@@ -1,0 +1,15 @@
+Traceback (most recent call last):
+  File "/home/user/wt/fx-out/r1/critics/eng_mirror.py", line 28, in <module>
+    try: right, _ = B.build(rec, good=lambda m: len(H.whole(m, H.NEUTRAL[m['meta']['type']])))
+                    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/wt/fx-out/r1/harness/build.py", line 1265, in build
+    for n, (model, notes) in enumerate(candidates(rec, seconds, reasons)):
+                             ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/wt/fx-out/r1/harness/build.py", line 1243, in candidates
+    model = assemble(p, way)
+  File "/home/user/wt/fx-out/r1/harness/build.py", line 1310, in assemble
+    return finishup(p, d, turn, face, size, front, streets, plot, dockside)
+  File "/home/user/wt/fx-out/r1/harness/build.py", line 1474, in finishup
+    model = {"meta": {"name": "مبنى الاختبار", "type": META[p.rec["type"]], "north": "-Z", "_row": p.row}, "site": site, "floor_height": round(model_h, 3), "wall_h": round(wall_h, 3),
+                                                       ~~~~^^^^^^^^^^^^^^^
+KeyError: 'house'

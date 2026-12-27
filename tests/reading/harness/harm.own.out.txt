@@ -1,0 +1,36 @@
+texts: 12   right buildings: 12   left out: 0   failed in the harness: 0
+stopped before the start:          0
+stopped by the description's check: 3
+stopped by the whole review:        4   (by findings that come with his text alone: 4)
+reviews with a finding that stands without his text too (the harness's building or a rule): 0
+stopped anywhere because of his text: 4
+
+CAUSES (each text once under each of its causes; the verdicts are in causes.py)
+   2  part          [reader] a number he gave to one flat, home, storey, floor or section is read as the whole building's
+      acs_brief_check.py:1546,1558,1742,1895 (stated_room_count written without its owner; compared with the whole building at 5364)
+      own-004 own-006
+   1  unasked       [reader] a thing he ruled out, cancelled, left to his budget or to the designer, or saw at another man's house is read as asked for
+      acs_brief_check.py:2532,2566 (stated_space_present), 830 (level_count), 1493 (stated_room_size_m)
+      own-002
+   1  above         [reader] storeys said to be repeated, over the shops or over the villa are read as all the storeys
+      acs_brief_check.py:785-830 (level_count; compared at acs_plan_review.py:868)
+      own-012
+texts stopped by a fault of the reading or the measuring (no rule of the product, no fair question): 4
+of them, the words are unclear by the label itself: 
+
+own-002 | أرغب في تصميم فيلا سكنية من ثلاثة أدوار على قطعة أرض أبعادها 18 × 30 م. بيتي الحالي فيه مسبح لم نستفد منه، فلا أريد مسبحًا في الجديد. المطلوب خمس غرف نوم، ومصعد، وغرفة خادمة، والارتداد الأمامي 4 م.
+   CHECK  unasked       REQUIREMENT_MISMATCH [stated_space_present] «مسبح»: ذكرتَ في وصفك «مسبح»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.
+
+own-004 | النوع: عمارة سكنية / الأرض: 25 × 30 / الأدوار: أرضي + 3 / الأرضي: 4 محلات تجارية / المتكرر: 3 شقق في الدور / الشقة: غرفتين نوم وصالة ومطبخ وحمامين
+   CHECK  part          REQUIREMENT_MISMATCH [stated_room_count] «غرفتين نوم»: عدد غرف النوم: طلبتَ 2، وفي التصميم 18. صحّح التصميم أو غيّر طلبك قبل الاعتماد.
+   CHECK  part          REQUIREMENT_MISMATCH [stated_room_count] «وحمامين»: عدد الحمامات ودورات المياه: طلبتَ 2، وفي التصميم 18. صحّح التصميم أو غيّر طلبك قبل الاعتماد.
+
+own-006 | مبنى مكاتب من 5 أدوار، في كل دور 6 مكاتب وقاعة اجتماعات ودورتا مياه، مع قبو لمواقف 20 سيارة ومصعدين.
+   CHECK  part          REQUIREMENT_MISMATCH [stated_room_count] «ودورتا مياه»: عدد الحمامات ودورات المياه: طلبتَ 2، وفي التصميم 10. صحّح التصميم أو غيّر طلبك قبل الاعتماد.
+   CHECK  part          REQUIREMENT_MISMATCH [stated_room_count] «6 مكاتب»: عدد المكاتب: طلبتَ 6، وفي التصميم 30. صحّح التصميم أو غيّر طلبك قبل الاعتماد.
+
+own-012 | عمارة سكنية فيها 12 شقة موزعة على 3 أدوار متكررة فوق دور أرضي للمواقف يتسع لـ 12 سيارة، موقف لكل شقة. كل شقة غرفتا نوم وحمامان.
+   REVIEW above         REQUIREMENT_MISMATCH [level_count] «3 أدوار»: عدد الأدوار: طلبتَ 3، وفي التصميم 4.
+
+FINDINGS THAT STAND WITHOUT HIS TEXT TOO
+{}

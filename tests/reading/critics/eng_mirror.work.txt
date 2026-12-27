@@ -1,0 +1,46 @@
+texts 110 seconds 66
+{'one tick': 184, 'nothing said': 560, 'held': 2}
+
+82 REQUIREMENT_MISMATCH stated_room_count
+44 REQUIREMENT_MISMATCH stated_space_present
+26 REQUIREMENT_MISMATCH level_count
+13 REQUIREMENT_MISMATCH stated_dock_count
+12 REQUIREMENT_MISMATCH stated_plot_m
+11 REQUIREMENT_MISMATCH stated_space_absent
+6 REQUIREMENT_MISMATCH stated_plot_area_m2
+4 REQUIREMENT_MISMATCH stated_clear_height_m
+3 REQUIREMENT_MISMATCH stated_parking_count
+3 REQUIREMENT_MISMATCH stated_room_size_m
+2 REQUIREMENT_MISMATCH stated_entrance_side
+2 REQUIREMENT_MISMATCH stated_room_area_m2
+1 REQUIREMENT_MISMATCH stated_setback_m
+1 HELD EGRESS_EXITS_SHORT None
+1 HELD ACS_GEOMETRY_FINDING None
+
+asked lines that are not a requirement row:
+
+keys 169 | the same key on two or more different buildings of one text: 10
+   ('work-007', 'd4abc21e0f991406') [('the land is a fifth smaller', 'REQUIREMENT_MISMATCH', 'أرصفة التحميل: طلبتَ 9، وفي التصميم 1. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('a storey more', 'REQUIREMENT_MISMATCH', 'أرصفة التحميل: طلبتَ 9، وفي التصميم 1. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('the clear height is 0.4 m less', 'REQUIREMENT_MISMATCH', 'أرصفة التحميل: طلبتَ 9، وفي التصميم 1. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')]
+   ('work-028', 'b998810311236dd4') [('a thing he asked for is missing', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «غرفة الغسيل»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('the only room of its kind is missing', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «غرفة الغسيل»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('a second room of a kind he named once', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «غرفة الغسيل»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')]
+   ('work-031', '4fad2704f59a7650') [('the basement he asked for is missing', 'REQUIREMENT_MISMATCH', 'عدد الحمامات ودورات المياه: طلبتَ 2، وفي التصميم 20. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('the land is 3 m wider', 'REQUIREMENT_MISMATCH', 'عدد الحمامات ودورات المياه: طلبتَ 2، وفي التصميم 20. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('the only room of its kind is missing', 'REQUIREMENT_MISMATCH', 'عدد الحمامات ودورات المياه: طلبتَ 2، وفي التصميم 20. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')]
+   ('work-031', '765b4636f7147385') [('the basement he asked for is missing', 'REQUIREMENT_MISMATCH', 'عدد غرف الاجتماعات: طلبتَ 2، وفي التصميم 10. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('the land is 3 m wider', 'REQUIREMENT_MISMATCH', 'عدد غرف الاجتماعات: طلبتَ 2، وفي التصميم 10. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('the only room of its kind is missing', 'REQUIREMENT_MISMATCH', 'عدد غرف الاجتماعات: طلبتَ 2، وفي التصميم 10. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')]
+   ('work-044', '1dfe21c28bf9ee61') [('the street is on the opposite side', 'REQUIREMENT_MISMATCH', 'عدد المكاتب: طلبتَ 3، وفي التصميم 4. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('the clear height is 0.4 m less', 'REQUIREMENT_MISMATCH', 'عدد المكاتب: طلبتَ 3، وفي التصميم 4. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ("a room's area is a sixth off", 'REQUIREMENT_MISMATCH', 'عدد المكاتب: طلبتَ 3، وفي التصميم 4. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')]
+   ('work-075', 'd69f4ad05ffc2461') [('a storey more', 'REQUIREMENT_MISMATCH', 'عدد الأدوار: طلبتَ 2، وفي التصميم 3.'), ('a roof annex he ruled out is drawn', 'REQUIREMENT_MISMATCH', 'عدد الأدوار: طلبتَ 2، وفي التصميم 3.')]
+   ('work-079', 'ec5ec80d5966f2b1') [('the land is 3 m wider', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مسبح»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('a room fewer', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مسبح»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('a room more than the number he gave', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مسبح»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')]
+   ('work-080', '6a8d6a2b15a14cc2') [('the land is a fifth smaller', 'REQUIREMENT_MISMATCH', 'عدد الحمامات ودورات المياه: طلبتَ 2، وفي التصميم 4. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('the roof annex he asked for is missing', 'REQUIREMENT_MISMATCH', 'عدد الحمامات ودورات المياه: طلبتَ 2، وفي التصميم 4. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'), ('a thing he asked for is missing', 'REQUIREMENT_MISMATCH', 'عدد الحمامات ودورات المياه: طلبتَ 2، وفي التصميم 4. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')]
+
+asked lines with no number in the message: 57 different 47
+   ('work-002', 'REQUIREMENT_MISMATCH', 'كتبتَ في وصفك «وبدون قبو»، وفي التصميم قبو. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('work-003', 'REQUIREMENT_MISMATCH', 'كتبتَ في وصفك «ما ابي ميزانين»، وفي التصميم ميزانين. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('work-005', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مختبر»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('work-007', 'REQUIREMENT_MISMATCH', 'كتبتَ في وصفك «المصعد: لا»، وفي التصميم مصعد. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('work-008', 'REQUIREMENT_MISMATCH', 'المدخل الرئيسي: طلبتَ الجنوب، وفي التصميم الشمال. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('work-009', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مصعد»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('work-016', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مختبر»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('work-016', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مصلى»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('work-018', 'REQUIREMENT_MISMATCH', 'كتبتَ في وصفك «قبو: لا يوجد»، وفي التصميم قبو. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('work-019', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مصعد»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('work-021', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «خزان»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('work-028', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «غرفة الغسيل»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('work-028', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «غرفة المضخات»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
+   ('work-033', 'REQUIREMENT_MISMATCH', 'ذكرتَ في وصفك «مصعد»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.')
