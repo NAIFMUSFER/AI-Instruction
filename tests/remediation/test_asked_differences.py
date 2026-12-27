@@ -154,8 +154,8 @@ class Mark(unittest.TestCase):
         self.assertTrue(ask["understood"])
 
     def test_his_words_are_quoted_to_the_end_of_what_he_put_in_brackets(self):
-        for brief, said in (("فيلا دورين\n- مسبح للأطفال (لا، ألغوه)\n- مجلس", "- مسبح للأطفال (لا، ألغوه)"),
-                            ("فيلا دورين\n- مسبح للأطفال (لا، ألغوه\n- مجلس)", "- مسبح للأطفال (لا"),
+        for brief, said in (("فيلا دورين\n- مسبح للأطفال (لا، ألغوه)\n- مجلس", "مسبح للأطفال (لا، ألغوه)"),
+                            ("فيلا دورين\n- مسبح للأطفال (لا، ألغوه\n- مجلس)", "مسبح للأطفال (لا"),
                             ("فيلا دورين مع مسبح، ومجلس كبير", "فيلا دورين مع مسبح")):
             with self.subTest(brief=brief):
                 line, = [i["ask"] for i in reviewed(house(), brief)["issues"] if i["requirement_id"] == "brief-space-present"]
@@ -167,6 +167,11 @@ class Mark(unittest.TestCase):
         self.assertTrue(all(len(k) == 16 and int(k, 16) >= 0 for k in keys(first)))
         self.assertEqual(keys(first), keys(reviewed(house(), MISSED)), "the same version gives the same keys")
         self.assertFalse(set(keys(first)) & set(keys(reviewed(house(), MISSED + " "))), "another version has others")
+
+    def test_the_mark_of_a_list_line_is_not_quoted_as_his_word(self):
+        brief = "فيلا فيها:\n- 5 غرف نوم\n- مجلس"
+        row = {"id": "x", "source_id": "brief:text", "evidence": "5 غرف نوم"}
+        self.assertEqual(B.his_words(brief, row), "5 غرف نوم")
 
     def test_the_storeys_he_typed_are_met_by_the_count_or_with_the_storeys_his_words_name(self):
         annexed = with_storey(house(), "roof_annex", "الملحق العلوي", "upper")

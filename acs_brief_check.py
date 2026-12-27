@@ -5253,6 +5253,8 @@ def his_words(brief, row, limit=ASK_WORDS):
         closed, line = brief.find(")", right), brief.find("\n", right)
         right = closed + 1 if closed >= 0 and (line < 0 or closed < line) else right
     before, words, after = first(brief[left:a]).split(), first(brief[a:b]), first(brief[b:right]).split()
+    if before and before[0] in ("-", "–", "—", "•", "*", "·"):      # the mark of a line of his list is not a word
+        before.pop(0)
     # a span that begins or ends inside a word takes the whole word
     if before and a and not brief[a - 1].isspace() and not brief[a].isspace():
         words = before.pop() + words
