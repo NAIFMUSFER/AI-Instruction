@@ -1424,7 +1424,8 @@ def _reuse_design_reading(store, project_id, actor_id, command, options, job_id,
         revision_id = SERVICE.admit_prior_reading(
             store, project_id, actor_id, command, prior,
             note=SOURCES.REUSED_READING + " · " + SERVICE.adoption_marker(job_id),
-            requirements=lambda building: DESIGNER.D.requirements_for(building, stated, command.get("brief") or ""))
+            requirements=lambda building: DESIGNER.D.requirements_for(building, stated, command.get("brief") or "",
+                                                                      command.get("typed_lines")))
     except PlanError as exc:
         if exc.code in SERVICE.REUSE_STOP_CODES:
             raise

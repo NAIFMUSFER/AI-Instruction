@@ -3104,18 +3104,46 @@ def drop_unbuilt_dock_site(building, lead="لم يحدّد المصمم"):
 
 
 
-def requirements_for(building, stated=(), brief=""):
+def _reading(row):
+    """What a row read from a brief asks for, without the words it was read from."""
+    return {k: v for k, v in row.items() if k not in ("id", "source_id", "evidence", "source_span", "label", "shown")}
+
+
+def _typed(rows, brief, typed_lines):
+    """Those of ``rows`` (acs_brief_check.extract of ``brief``) that say what he typed: read inside one of
+    ``typed_lines``, each a whole line of the brief; or read by those lines alone as well, for a count said
+    twice is one row that quotes the first words."""
+    import acs_brief_check as BRIEF
+    lines, at, spans = {line.strip() for line in typed_lines}, 0, []
+    if not lines:
+        return []
+    for line in brief.split("\n"):
+        if line.strip() in lines:
+            spans.append((at, at + len(line)))
+        at += len(line) + 1
+    alone = [_reading(row) for row in BRIEF.extract("\n".join(typed_lines))]
+    return [row for row in rows if _reading(row) in alone
+            or any(a <= row["source_span"]["start"] and row["source_span"]["end"] <= b for a, b in spans)]
+
+
+def requirements_for(building, stated=(), brief="", typed_lines=()):
     """Requirement rows the review holds the design to: the client's own rows
     (source "requested", evidence in the brief, acs_designer_workspace.
     stated_requirements) as they are, then every number of the brief ACS reads
     (acs_brief_check.extract). Review 2026-12-01 (#1): no row comes from the
     design itself (the import used to copy its plot and floors as «inferred»,
     so the design was compared with itself); a brief that states no number ACS
-    measures says so in one row. ``building`` is not read."""
+    measures says so in one row. ``typed_lines``: the lines of the brief his boxes
+    wrote (acs_designer_workspace.typed_lines_of); a row that says what they say is
+    his own entry («brief:form»): it holds, and no reader is asked what he meant.
+    ``building`` is not read."""
     import acs_brief_check as BRIEF
     rows = [dict(r) for r in stated if isinstance(r, dict)]
     ids = {r.get("id") for r in rows}
-    for row in BRIEF.extract(brief, rows):
+    read = BRIEF.extract(brief, rows)
+    for row in _typed(read, brief, typed_lines or ()):
+        row["source_id"] = "brief:form"
+    for row in read:
         while row["id"] in ids:
             row["id"] = "read-" + row["id"]
         ids.add(row["id"])

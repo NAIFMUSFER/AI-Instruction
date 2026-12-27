@@ -805,6 +805,108 @@ class AStatedNumberIsWhatItsWordsSay(unittest.TestCase):
         self.assertEqual(json.loads(S.workspace(store, PROJECT, ACTOR).get(rev.id).requirements_json), stored)
 
 
+class WhatHeTypedInTheOtherBoxes(unittest.TestCase):
+    """27 Dec 2026: the other boxes of a full design travel as sentences at the end of the brief, so what he
+    typed came back as «a machine read it in his words». The page names those lines (``typed_lines``) and a row
+    that says what they say is his own entry: it holds, and no reader is asked what he meant."""
+    WORDS = "فيلا سكنية من ٣ أدوار على أرض ٢٠×٣٠ م. مجلس 5 × 6 م."
+    LINES = ["المجموع 6 غرف نوم.", "صالة 6 × 7 م.", "غرفة سائق."]
+
+    def command(self, lines=LINES, words=WORDS, **more):
+        return {"action": "design", "job_id": JOB, "brief": "\n".join([words, *lines]), "expected_head": None,
+                "confirmed": True, "typed_lines": list(lines), **more}
+
+    def rows(self, words, *lines):
+        return D.requirements_for(None, [], "\n".join([words, *lines]), lines)
+
+    def told(self, rows, metric):
+        return [(r["expected"], r["source_id"]) for r in rows if r["metric"] == metric]
+
+    def test_the_command_keeps_them_and_takes_only_whole_lines_of_the_brief(self):
+        self.assertEqual(DW.design_command(self.command())["typed_lines"], self.LINES)
+        self.assertNotIn("typed_lines", DW.design_command({k: v for k, v in self.command().items() if k != "typed_lines"}))
+        for bad in ("غرفة سائق.", ["غرفة سائق"], ["6 غرف نوم."], ["غرفة خادمة."], [""], [5], ["المجموع 6 غرف نوم.\nصالة 6 × 7 م."],
+                    ["س" * 301], ["غرفة سائق."] * 61):
+            with self.subTest(bad=str(bad)[:40]):
+                sent = self.command()
+                if isinstance(bad, list) and bad[:1] == ["س" * 301]:
+                    sent["brief"] += "\n" + bad[0]
+                sent["typed_lines"] = bad
+                for ask in (lambda: DW.design_command(sent), lambda: DW.held_rows(
+                        {"action": "design_rows", "brief": sent["brief"], "typed_lines": bad})):
+                    with self.assertRaises(PlanError) as refused:
+                        ask()
+                    self.assertEqual(refused.exception.code, "INVALID_PLAN_COMMAND", "the page then asks without them")
+                    self.assertRegex(str(refused.exception), "[\u0600-\u06ff]")
+        listed = {"action": "design_rows", "brief": self.command()["brief"]}
+        self.assertEqual(DW.held_rows(dict(listed, typed_lines=self.LINES)), DW.held_rows(listed), "the list is the same")
+
+    def test_a_row_that_says_what_he_typed_is_his_entry(self):
+        rows = self.rows(self.WORDS, *self.LINES)
+        self.assertEqual({r["label"]: r["source_id"] for r in rows},
+                         {"أبعاد الأرض": "brief:text", "عدد الأدوار": "brief:text", "مقاس المجلس": "brief:text",
+                          "عدد غرف النوم": "brief:form", "مقاس الصالة": "brief:form", "غرفة السائق": "brief:form"})
+        brief = "\n".join([self.WORDS, *self.LINES])
+        for row in rows:
+            self.assertEqual(brief[row["source_span"]["start"]:row["source_span"]["end"]], row["evidence"])
+        self.assertEqual({r["source_id"] for r in D.requirements_for(None, [], brief)}, {"brief:text"}, "as before without them")
+        # A count said twice is one row that quotes the first words: it is still what he typed.
+        self.assertEqual(self.told(self.rows("فيلا فيها ست غرف نوم.", "المجموع 6 غرف نوم."), "stated_room_count"), [(6, "brief:form")])
+        # Two sizes are two rows, and only the typed one holds.
+        self.assertEqual([(r["sides"], r["source_id"]) for r in self.rows("فيلا. مجلس 5 × 6 م.", "مجلس 6 × 7 م.")
+                          if r["metric"] == "stated_room_size_m"], [([5.0, 6.0], "brief:text"), ([6.0, 7.0], "brief:form")])
+
+    def test_the_versions_own_rows_keep_it_and_add_no_second(self):
+        import acs_brief_check as BC
+        for words, typed, metric, held in (
+                ("فيلا دورين، مابي مسبح في الحوش.", "مسبح.", "stated_space_present", [(1, "brief:form")]),
+                ("مستودع على أرض 40 × 60 م. 3 أرصفة تحميل.", "4 أرصفة تحميل.", "stated_dock_count", [(4, "brief:form")]),
+                ("فيلا دورين.", "بدون مصعد.", BC.ABSENT_METRIC, [(0, "brief:form")])):
+            with self.subTest(typed=typed):
+                brief, rows = words + "\n" + typed, self.rows(words, typed)
+                self.assertEqual(self.told(rows, metric), held)
+                for kept in (BC.current_rows(rows, brief), BC.rows_for(rows, brief)):
+                    about = [r for r in kept if r["metric"] in (metric, "stated_space_present", BC.ABSENT_METRIC)]
+                    self.assertEqual(about, [r for r in rows if r["metric"] in (metric, "stated_space_present", BC.ABSENT_METRIC)])
+
+    def test_the_design_is_held_to_it_and_no_reader_is_asked(self):
+        import acs_brief_check as BC
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        db = SQLitePlanStore(Path(temp.name) / "p.sqlite3")
+        db.create_project(PROJECT, owner_id=ACTOR)
+        store = SQLitePlanStoreAdapter(db)
+        words = "فيلا سكنية على أرض ٢٠×٣٠ م. فيها 7 غرف نوم."
+        for lines, reader in (((), True), (("المجموع 7 غرف نوم.",), False)):
+            command = DW.design_command(self.command(lines, words, expected_head=S.workspace(store, PROJECT, ACTOR).head))
+            asked = []
+            row = {"id": JOB, "expected_head": command["expected_head"], "resume_command": command}
+            rid = DW.admit(store, PROJECT, ACTOR, row, D.normalise_building(json.loads(VILLA)),
+                           judge=lambda model, findings, again: asked.append(findings) and None)
+            ws = S.workspace(store, PROJECT, ACTOR)
+            revision, report = ws.get(rid), ws.review(rid)
+            held, = [r for r in BC.rows_for(json.loads(revision.requirements_json), revision.brief)
+                     if r["metric"] == "stated_room_count"]
+            self.assertEqual((held["source_id"], BC.from_words(held)), ("brief:text" if reader else "brief:form", reader))
+            self.assertIn(held["id"], {i.get("requirement_id") for i in report["issues"]})
+            self.assertEqual([f["id"] for f in asked[0]], [held["id"]] if reader else [])
+
+    def test_beside_an_uploaded_plan_with_no_description(self):
+        lines = ["المجموع 6 غرف نوم."]
+        self.assertEqual(self.told(self.rows(DW.PLAN_BRIEF, *lines), "stated_room_count"), [(6, "brief:form")])
+
+    def test_a_start_as_written_tells_the_designer_what_his_boxes_hold(self):
+        """The doubts leave a line of the form to his prose; what the review holds the design to is told apart."""
+        words, lines = "فيلا على أرض 20 × 30 م. مجلس 5 × 6 م.", ["مجلس 6 × 7 م.", "غرفة سائق."]
+        out = DW.design_command(self.command(lines, words, as_written=["«مجلس»: 5 × 6 م والحقل 6 × 7 م."]))
+        held = out["doubts"]["held"]
+        self.assertEqual(held[0], "أبعاد الأرض: 20 × 30 م")
+        self.assertEqual(len(held), 2, "his boxes in one line: few lines are told")
+        for said in ("مقاس المجلس: 6 × 7 م", "غرفة السائق: موجود"):
+            self.assertIn(said, held[1])
+        self.assertNotIn("5 × 6", held[1])
+
+
 class APlansPdfThatCannotBeRead(unittest.TestCase):
     """Review 57: a plans.pdf ACS could not read told the owner no section was delivered."""
     NO_SECTION = "لا يوجد مقطع رأسي للمبنى بين ملفات هذا التصميم؛ سلّم المصمم المخططات والمجسّم فقط."
@@ -921,6 +1023,17 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(row["checkpoint"]["session_id"].startswith("sesn_"))
         self.assertEqual(row["checkpoint"].get("draw_kit"), True if kit else None, "the job remembers how it drew")
         self.assertEqual(self.limiter.calls, ["gen"])
+
+    async def test_the_lines_of_his_boxes_stay_with_the_job_and_out_of_what_is_shown(self):
+        lines = ["المجموع 6 غرف نوم."]
+        status, body = await self.design(brief="فيلا دورين على أرض ٢٠×٣٠\n" + lines[0], typed_lines=lines)
+        self.assertEqual(status, 202)
+        self.assertEqual(self.table.rows[JOB]["resume_command"]["typed_lines"], lines)
+        self.assertNotIn("typed_lines", json.dumps(body))
+        self.assertNotIn("typed_lines", json.dumps((await self.poll())[1]))
+        self.assertNotIn("typed_lines", H.LAST_JOB_FIELDS)
+        self.assertNotIn("typed_lines", json.dumps(H._job_view(dict(self.table.rows[JOB], state="FAILED",
+                                                                    error_code="DESIGNER_FAILED"))))
 
     async def test_the_clients_stated_numbers_travel_with_the_job_and_reach_the_save(self):
         # Review 2026-11-30 (#1): the stated plot and floors are in the job's
