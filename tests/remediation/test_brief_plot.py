@@ -77,7 +77,7 @@ class BriefPlot(unittest.TestCase):
     def test_a_box_that_says_otherwise_than_the_words_is_refused_before_paying(self):
         # field_links#2 (audit 25 Dec 2026): 3 m typed over «6 م من الشارع» was built without a word;
         # so were a street, its width, the entrance side, the building ratio and the parking places.
-        self.assertGreaterEqual(len(CASES["conflicts"]), 119)
+        self.assertGreaterEqual(len(CASES["conflicts"]), 169)
         for case in CASES["conflicts"]:
             plot = P.validate_input(case["plot"])
             found = P.field_conflicts(case["brief"], plot, case.get("front"))

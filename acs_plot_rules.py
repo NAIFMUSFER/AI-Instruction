@@ -475,25 +475,30 @@ def _street_token(match, last=False):
 
 
 # A number beside «الشارع» can be another thing's: «يبعد عن الشارع 6 أمتار»، «بين البيت والشارع 4 متر»،
-# «واجهتها على الشارع 20 متر»، «البوابة على الشارع بعرض 6 م».
-_APART = re.compile(r'(?<![ء-ي])[وف]?(?:(?:بين|عن|عدا|الا|باستثناء)(?![ء-ي])|[تي]?ا?بعد|بعيد|مساف|خل[وي]|ا?تر[كاو]|(?:ال)?ارتداد)')
+# «واجهتها على الشارع 20 متر»، «البوابة على الشارع بعرض 6 م». Whole words only: «بعدد» and «تركيب» are no
+# distance, and «عن» is one only of the street or a neighbour («الأرض عبارة عن 20 × 30»).
+_APART = re.compile(r'(?<![ء-ي])[وف]?(?:بين|عن\s+(?=\S*(?:شارع|طريق|جار|جيران|سور|حد))|[تين]?ا?بعد(?:ها|ه|وا)?'
+                    r'|بعيد[هة]?|(?:ال)?مساف(?:ه|ات)|خل(?:ي|وا|و)|[اتين]?تر(?:ك|كوا|كو))(?![ء-ي])|(?<![ء-ي])[وف]?(?:عن|عدا|الا|باستثناء)\s+(?:ال)?$')
 _STREET_OPENS = re.compile(r'(?:^|[\n،,؛:(]|\.(?!\d)|\sو|(?<![ء-ي])[وب]?عرض)\s*$')
 _ON_THE_STREET = re.compile(r'(?<![ء-ي])[وفبل]*(?:ال|لل)?(?:بواب|باب|ابواب|مدخل|مداخل|محل|معرض|معارض|واجه|سور|حوش|كراج|قراج|جراج|موقف|مواقف'
                             r'|ارض|قطع|ضلع|طول|عرض|مظل|غرف|مجلس|ملحق|حديق|رصيف|ممر)')
+_NO_SETBACK_M = 12.0     # after setbacks in one sentence «الشارع الشمالي 15 م» is a street; «والشارع 6 م» may be one more setback
 
 
-def _surely_a_width(low, token, said):
+def _surely_a_width(low, token, said, value):
     """Whether the metres after the word «شارع» at ``token`` can only be the street's width. ``said``: the
     words name a width («بعرض 15 م»). «شارع شمالي 15 م» is one unless a distance opens its clause;
-    «الشارع 15 م» only as a statement of its own, in a sentence that tells no distance before it; and
-    «على الشارع الشمالي بعرض 15 م» where nothing else named in the clause may have that width."""
+    «الشارع 15 م» only as a statement of its own, where the sentence tells no distance before it or the
+    number is too large for one more; and «على الشارع الشمالي بعرض 15 م» where nothing else named in the
+    clause may have that width."""
     before = low[max(0, token - 160):token]
-    clause = re.split(r'\.(?!\d)|[\n؛،,]', before)[-1]
+    clause, sentence = (re.split(ends, before)[-1] for ends in (r'\.(?!\d)|[\n؛،,]', r'\.(?!\d)|[\n؛]'))
+    apart, large = _APART.search(clause), value >= _NO_SETBACK_M
     if before[-2:] not in ('ال', 'لل'):
-        return said or not _APART.search(clause)
+        return said or not apart and (large or 'ارتداد' not in clause)
     if before[-2:] == 'ال' and _STREET_OPENS.search(before[:-2]):
-        return said or not _APART.search(re.split(r'\.(?!\d)|[\n؛]', before)[-1])
-    return said and not _ON_THE_STREET.search(clause) and not _APART.search(clause)
+        return said or not apart and (large or 'ارتداد' not in sentence and not _APART.search(sentence))
+    return said and not apart and 'ارتداد' not in clause and not _ON_THE_STREET.search(clause)
 
 
 def brief_streets(brief, sure=False):
@@ -525,9 +530,9 @@ def brief_streets(brief, sure=False):
                 continue
             if pattern is _STREET_BARE_WIDTH and 'ارتداد' in re.split(r'[.\n،؛]', low[max(0, token - 25):token])[-1]:
                 continue   # «ارتداد الشارع 6 م» is a setback, not a width
-            if sure and not _surely_a_width(low, token, pattern is _STREET_WIDTH):
-                continue
             value = float(m.group('n'))
+            if sure and not _surely_a_width(low, token, pattern is _STREET_WIDTH, value):
+                continue
             if 4 <= value <= 120:
                 side = None
                 where = at.get(token, set())
@@ -592,14 +597,25 @@ _STANDS_APART = r'(?:' + _OWN_SETBACK + r'|مسبح|محل|معرض|معارض)'
 _STREETS_LIST = re.compile(r'(?<![ء-ي])[وبل]?(?:ال)?(?:شوارع|شارعين|شارعان)(?![ء-ي])(?:(?!ارتداد)[^.\n؛]|(?<=\d)\.(?=\d))*')
 
 
-def _street_numbers(low):
-    """Where the plain words give a street's width: [(start, end)]. «شارع شمالي 15 م والارتداد 3 م» and
-    «٣ شوارع: شمال ٣٠ م، شرق ٢٠ م» read beside «ارتداد» as setbacks of 15, 30 and 20 m."""
+_SETBACK_OF_IT = re.compile(r'ارتداد[^\d.\n؛،,]*$')           # «ارتداد الشارع 6 م»، «الارتداد الأمامي من الشارع 6 م»
+# «شارع واحد شمالي 12 م»، «طريق الملك فهد عرض 80 م من الجنوب».
+_STREET_NUMBER = re.compile(r'(?<![ء-ي])[وفبل]{0,2}(?:ال)?(?:شارع|طريق)(?![ء-ي])(?:\s+(?!ارتداد|و(?:ال|من|عن|علي))[ء-ي]+){0,5}\s+(?P<n>\d+(?:\.\d+)?)')
+# «أطوال الأرض: شمال 20 م، شرق 30 م»، «واجهتها الشمالية 20 م»: the land's own sides.
+_LAND_SIDES = re.compile(r'(?<![ء-ي])[وب]?(?:ال)?(?:اطوال|ابعاد|اضلاع|حدود|مقاسات|ضلع|واجه(?:ه|ات|تها|ته|تي)|(?:طول|عرض)(?:ها|ه)?)(?![ء-ي])(?:(?!ارتداد|يرتد|ترتد)[^.\n؛]|(?<=\d)\.(?=\d))*')
+
+
+# A number too large for an unnamed setback is one only where «ارتداد» opens its clause or its list
+# («الارتدادات: أمامي 15 م، جانبي 12 م»), not in «الارتداد 4 م و3 م، الشمالي 20 م والشرقي 15 م».
+_LIST_OF_SETBACKS = re.compile(r'ارتداد(?:[^.\n؛،,]|(?<=\d)\.(?=\d))*$|ارتداد[^\d.\n؛،,]*[:：](?:[^.\n؛]|(?<=\d)\.(?=\d))*$')
+
+
+def _no_setbacks(low):
+    """Where the plain words give a street's width or the land's own sides: [(start, end)]. «شارع شمالي 15 م
+    والارتداد 3 م»، «٣ شوارع: شمال ٣٠ م، شرق ٢٠ م» and «أطوال الأرض: شمال 20 م» read beside «ارتداد» as
+    setbacks of 15, 30 and 20 m. A number after «شارع» is a setback only where «ارتداد» is said of it."""
     out = [m.span() for m in _STREETS_LIST.finditer(low)]
-    for pattern in (_STREET_WIDTH, _STREET_BARE_WIDTH):
-        for m in pattern.finditer(low):
-            if _surely_a_width(low, _street_token(m), pattern is _STREET_WIDTH):
-                out.append(m.span('n'))
+    out += [m.span() for m in _LAND_SIDES.finditer(low) if not _SETBACK_OF_IT.search(low[max(0, m.start() - 60):m.start()])]
+    out += [m.span('n') for m in _STREET_NUMBER.finditer(low) if not _SETBACK_OF_IT.search(low[max(0, m.start() - 60):m.start()])]
     return out
 
 
@@ -638,17 +654,18 @@ def stated_setbacks(brief, street, land_only=False):
     """{compass side: metres} the brief's words keep open (acs_brief_check.setback_words); a side
     said twice keeps the larger. ``land_only``: without one said of a thing on the land («ارتداد
     الملحق 3 م من كل الجهات»، «ارتداد المسبح 2 م») and without the land's own size («أرض 20 × 30 م
-    على شارع شمالي، ارتداد 3 م»), without a street's width (_street_numbers), and a range or a limit by
-    the least it allows (_least): those are no reason to refuse the land's box."""
+    على شارع شمالي، ارتداد 3 م»), without a street's width or the land's sides (_no_setbacks), and a range or
+    a limit by the least it allows (_least): those are no reason to refuse the land's box."""
     import acs_brief_check as BC
     stated, low = {}, BC.plain(brief)
-    streets = _street_numbers(low) if land_only else ()
+    others = _no_setbacks(low) if land_only else ()
     for start, _, side, value in BC.setback_words(low):
         if land_only and (re.search(r'\d\s*(?:م\s*)?(?:[×x*]|في)\s*$', low[max(0, start - 12):start]) or _of_a_thing(low, start)):
             continue
         if land_only:
             number = re.search(r'\d+(?:\.\d+)?\s*(?:م(?:تر)?(?!\w))?', low[start:])
-            if any(a <= start + number.start() < b for a, b in streets):
+            at = start + number.start()
+            if any(a <= at < b for a, b in others) or value >= _NO_SETBACK_M and not _LIST_OF_SETBACKS.search(low[max(0, at - 160):at]):
                 continue
             value = _least(low, start + number.start(), start + number.end(), value)
             if value is None:
