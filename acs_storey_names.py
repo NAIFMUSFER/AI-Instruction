@@ -149,10 +149,15 @@ def said_storeys(chosen, levels=(), label=''):
 BELOW_GRADE_M = -1.0        # a storey whose floor is this far below the ground is a basement
 # «قبو» as a word of its own: «دور القبول والتسجيل» and «المراقبون» hold its letters and no basement
 # (25 Dec 2026: a ground floor so named was numbered -1 and sunk 3.2 m, and a sound house refused).
-BASEMENT_WORDS = re.compile(r'(?<![ء-ي])[وف]?[بلك]?(?:ال|لل)?قبو(?:ا|ان|ين|ات|ها)?(?![ء-ي])|سرداب|بدروم|بدرون'
-                            r'|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض')
+# The words are kept in parts, so no rule writes them a second time: the names a drawing gives a basement,
+# and «بيسمنت», which customers write for one and which says no storey's number.
+_CELLAR, _CELLARS, _BY_CUSTOMER = r'قبو(?:ا|ان|ين|ات|ها)?(?![ء-ي])', r'سرداب|بدروم|بدرون', r'بيسمي?نت'
+BASEMENT_WORDS = re.compile(r'(?<![ء-ي])[وف]?[بلك]?(?:ال|لل)?' + _CELLAR + '|' + _CELLARS
+                            + r'|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض')
 # A customer who writes «مع بيسمنت» asks for one. A storey so named is numbered by none of it.
-BASEMENT_ASKED = re.compile(BASEMENT_WORDS.pattern + r'|بيسمي?نت')
+BASEMENT_ASKED = re.compile(BASEMENT_WORDS.pattern + '|' + _BY_CUSTOMER)
+# The noun alone, in a customer's words, for a rule that reads its article itself («ارتداد القبو», «للبيسمنت»).
+BASEMENT_NOUN = '|'.join((_CELLAR, _CELLARS, _BY_CUSTOMER))
 _GROUND_WORDS = re.compile(r'(?:^|[\s_(-])(?:ال)?ارضي|ground')
 _OVER = re.compile(r'(?:^|[\s_(-])(?:فوق|اعلي|مع|over|above|with)\b')          # «الدور الأول فوق القبو» is no basement
 _MEZZANINE = re.compile(r'ميزان|mezzanine', re.I)
@@ -247,7 +252,7 @@ def over_another(level):
 # What two storeys' own names say of the street, read only where their doors leave it open
 # (acs_residential_access.entered_index): no number, no height and no basement comes of them.
 _CALLED_GROUND = re.compile(r'(?:(?:ال)?(?:دور|طابق|مستوي)\s+)?(?:ال)?ارضي(?!\w|\s+(?:ال)?(?:سفلي|منخفض))|ground(?![a-z])')
-_UNDER_STREET = re.compile(r'تحت\s+(?:مستوي\s+)?(?:ال)?شارع|بيسمي?نت')
+_UNDER_STREET = re.compile(r'تحت\s+(?:مستوي\s+)?(?:ال)?شارع|' + _BY_CUSTOMER)
 
 
 def says_ground(level):

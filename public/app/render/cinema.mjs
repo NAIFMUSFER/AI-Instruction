@@ -227,7 +227,14 @@ export function createCinema(host){
       pose(still()?.6:part);
       if(part>=1){phase='hold';later(TIMES.hold,close);}
     },
-    refit(){if(on()){const next=at;shots=plan();at=Math.min(next,shots.length-1);pose(phase==='move'?0:1);}},
+    // the screen turned: the shots are measured again, and the open one goes on in the room the page
+    // shows. One that started from the page's own view keeps its places, for they are not planned.
+    refit(){
+      if(!on())return;const was=shots[at];shots=plan();
+      const here=shots.findIndex(s=>s.name===was.name&&s.room===was.room&&s.floor===was.floor);
+      if(here<0)shots.splice(at=Math.min(at,shots.length),0,was);else at=here;
+      shots[at].from||=was.from;shots[at].to||=was.to;pose(phase==='move'?0:1);
+    },
     // one shot of the tour, at rest at a part of its move (pictures of it, and its tests)
     show(index,part=.7){if(!shots.length||!open(index))return false;clearTimeout(timer);phase='hold';pose(part);host.frame();return true;},
     inspect:()=>({phase,at,shots:shots.map(s=>({name:s.name,room:s.room||null,floor:s.floor||null,lens:s.lens}))}),

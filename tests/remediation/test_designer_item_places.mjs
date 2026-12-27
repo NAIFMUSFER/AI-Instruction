@@ -29,7 +29,7 @@ const context={LANE_MAT:{},__ACS_LATE:{pqRackBlock},DQ:(v,min,max)=>Math.max(min
   acsCount:(n,least)=>Math.max(least,Math.floor(+n||least)),normHex:()=>null,
   addBox:(group,cx,cy,cz,sx,sy,sz,mat,name)=>{
     const mesh=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz));mesh.position.set(cx,cy,cz);mesh.name=name;group.add(mesh);return mesh;}};
-const builders=vm.runInNewContext(between('const RACK_DEF=','};')+'};\n'+between('function buildRacks(','/* أرصفة التحميل: باب منزلق')+
+const builders=vm.runInNewContext(between('function acsPlace(','\n')+'\n'+between('const RACK_DEF=','};')+'};\n'+between('function buildRacks(','/* أرصفة التحميل: باب منزلق')+
   '\n({buildRacks,buildLanes,buildStations})',context);
 
 function extent(group,starts){

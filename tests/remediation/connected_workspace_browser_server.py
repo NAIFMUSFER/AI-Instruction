@@ -174,7 +174,12 @@ class FixtureRunner:
             if candidate.get('meta',{}).get('type')=='cafe':
                 from test_cafe_edit_preview import furnish
                 return furnish(candidate)
-            b=next(room for room in candidate['floors']['ground']['rooms'] if room['id']=='b')
+            rooms=[room for floor in candidate['floors'].values() for room in floor['rooms']]
+            b=next((room for room in candidate['floors'].get('ground',{}).get('rooms',[]) if room['id']=='b'),None)
+            if b is None:
+                # the designer's own building has no room B: the edit gives its first room another name
+                rooms[0]['name']=str(rooms[0].get('name') or 'غرفة')+' ٢'
+                return candidate
             # Inside a plot envelope B has no free side to widen into; the
             # edit then only renames it, which still appends one revision. The
             # new name differs: a reply that leaves the plan as it was is now

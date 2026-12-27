@@ -1742,8 +1742,19 @@ class PlanWorkspace:
     def history(self) -> list[dict]:
         # An approved row says when (owner journey J3-2: the review shows the shown
         # version as approved, with its date, instead of offering approval again).
+        # plan_version: the first version that holds this same plan. A version that only accepted
+        # a value, saved a lock or kept his answer about the street (acs_plot_rules) is not «after his
+        # edits»: the designer's files are still its own.
+        from acs_plot_rules import answered_street, without_street_answer
         with self._mutex:
+            answered = any(answered_street(r.model_json) for r in self._revisions.values())
+            plan = {r.id: canonical(without_street_answer(r.model)) if answered else r.model_json
+                    for r in self._revisions.values()}
+            first: dict[str, int] = {}
+            for r in self._revisions.values():
+                first.setdefault(plan[r.id], r.number)
             return [dict({"revision_id": r.id, "version": r.number, "parent_id": r.parent_id,
+                          "plan_version": first[plan[r.id]],
                           "state": "APPROVED" if r.id in self._approvals else "DRAFT",
                           "baseline": r.id == self._baseline, "note": r.note,
                           # Audit UXAD-12: the version list says when each version was saved.

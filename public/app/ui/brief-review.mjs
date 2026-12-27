@@ -1,5 +1,5 @@
 import {installDecisions} from './brief-decisions.mjs';
-import {analyzeBrief,asciiNumberText,buildBriefProgram,buildStatedProgram,ENTRANCE_METRIC,metricLabels,normalizeNumberText,requirementKey,requirementLabel,SHAPE_METRIC,SIZE_METRIC,SIZE_LABELS,sizeKinds,sizeText} from '../core/brief-program.mjs';
+import {analyzeBrief,asciiNumberText,buildBriefProgram,buildStatedProgram,ENTRANCE_METRIC,metricLabels,normalizeNumberText,plotConflict,requirementKey,requirementLabel,SHAPE_METRIC,SIZE_METRIC,SIZE_LABELS,sizeKinds,sizeText} from '../core/brief-program.mjs';
 import {requirementMetrics} from '../generated/requirement-metrics.mjs';
 
 // What a requirement row may name, by building type (launch test round 4, L4-6).
@@ -25,6 +25,7 @@ export function savedLabel(metric){
   return typeof label==='string'&&/[\u0600-\u06FF]/.test(label)?label:'متطلب محفوظ';
 }
 import {readResidential,readCity} from '../core/residential-program.mjs';
+import {restoreFields} from './step-one.mjs';
 
 // «ابدأ بمثال وعدّله»: examples that show the range the AI designer takes (owner
 // 2026-11-30: «موجود بس أمثلة لعمائر — أضف مستودعات ووش ممكن للموقع يسوي»). Each
@@ -72,6 +73,8 @@ const DERIVED_SOURCES = new Set(['brief:program', 'brief:selected-option', 'brie
 // Every way in sends it in place of the empty description (the designer, and the read of
 // the plan behind «التالي»); it is never put back in the description box.
 export const PLAN_BRIEF = 'صمّم المبنى كما في مخططي المرفوع.';
+// His own words of a saved brief: nothing, when all he gave was the drawing.
+export const typedText = brief => { const own = ownerText(brief); return own.trim() === PLAN_BRIEF ? '' : own; };
 export function ownerText(brief) {
   const text = String(brief ?? '');
   const at = text.search(/\n+نوع المشروع: (?:سكني \/ عمارة \/ فيلا|مستودع \/ صناعي)(?:\n|$)/u);
@@ -89,7 +92,9 @@ export function ownerText(brief) {
 // designer's or the quick generator's), for the counter under it.
 // onReadyExample(starter): «افتح التصميم الجاهز» was pressed for an example whose
 // ready design ACS keeps (setReadyExamples); the workspace opens it free.
-export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>false,planBrief=()=>'',onDesignerExample=()=>{},briefLimit=()=>null,onReadyExample=()=>{}}) {
+// otherBoxes(): the ids of the rooms' and the land's boxes that are filled (their own modules hold them).
+// onReplace(): an example takes the place of his description, so those boxes are emptied.
+export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>false,planBrief=()=>'',onDesignerExample=()=>{},briefLimit=()=>null,onReadyExample=()=>{},otherBoxes=()=>[],onReplace=()=>{}}) {
   const $=id=>root.querySelector('#'+id);
   // The land (site) and the building are separate sizes (owner decision 3).
   const fields={site_width_m:'cwWidth',site_depth_m:'cwDepth',level_count:'cwLevels',building_width_m:'cwBldWidth',building_depth_m:'cwBldDepth'};
@@ -129,6 +134,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   openReady.type='button';openReady.id='cwOpenReady';
   const replacement=el('div',null,starterGroup,'cw-starter-preview');
   replacement.hidden=true;
+  el('p','يحلّ المثال محلّ وصفك وما كتبته في خانات الأرض والمبنى والغرف وجدول المتطلبات:',replacement,'cw-muted');
   const previewText=el('p',null,replacement);
   const replace=el('button','استبدال الوصف بهذا النص',replacement);
   const keep=el('button','الاحتفاظ بوصفي',replacement);
@@ -168,7 +174,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   // designer: this account has the AI designer (the workspace says so from its state).
   // routed: the designer-only example the description came from, until another
   // example, «اكتب وصفك بنفسك» or an emptied description.
-  let designer=false, expanded=false, routed=null, ready=new Set(), readyOpened=new Set(), readyElsewhere=false;
+  let designer=false, expanded=false, routed=null, ready=new Set(), readyOpened=new Set(), designed=false, readyElsewhere=false;
   function closeStarterPreview(){
     replacement.hidden=true;pendingStarter=null;
   }
@@ -178,12 +184,13 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   }
   // The ready example the description is, word for word (an edit makes it the owner's own).
   // Not offered again in the project it was opened in.
+  const elsewhere=()=>readyElsewhere||hasOwn();
   function readyStarter(){return briefStarters.find(starter=>ready.has(starter.id)&&!readyOpened.has(starter.label)&&brief.value===starter.text)||null;}
   function syncReady(){
     const starter=readyStarter();readyNote.hidden=!starter;
     readyText.textContent=!starter?'':'لـ«'+starter.label+'» تصميم جاهز صمّمته ACS وراجعته: يُفتح مجانًا دون استدعاء الذكاء الاصطناعي، ولا يُحسب من تصاميمك'
-      +(readyElsewhere?'. يُفتح في مشروع جديد باسم «مثال: '+starter.label+'»، ومشروعك الحالي لا يتغيّر.':'.')+' أو عدّل الوصف ثم صمّمه من جديد.';
-    openReady.textContent=readyElsewhere?'افتح التصميم الجاهز في مشروع جديد':'افتح التصميم الجاهز';
+      +(elsewhere()?'. يُفتح في مشروع جديد باسم «مثال: '+starter.label+'»، ومشروعك الحالي لا يتغيّر.':'.')+' أو عدّل الوصف ثم صمّمه من جديد.';
+    openReady.textContent=elsewhere()?'افتح التصميم الجاهز في مشروع جديد':'افتح التصميم الجاهز';
   }
   openReady.addEventListener('click',()=>{const starter=readyStarter();if(starter)onReadyExample(starter);});
   brief.addEventListener('input',syncReady);
@@ -199,13 +206,13 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     // Only follow blank fields and fields already supplied by a starter.
     // Values typed by the user keep their authority during a template switch,
     // unless the owner pressed «استبدال الوصف بهذا النص» (owner QA 2026-11-29,
-    // R-16: the old land, floors and flats stayed beside the new text): then the
-    // example sets every field it states, and the per-flat counts it does not
-    // state go back to «اقترح لي».
+    // R-16: the old land, floors and flats stayed beside the new text): then every
+    // box and row typed for the description that goes is emptied (audit 25 Dec 2026,
+    // field_links#4: the plot rules and the villa's rooms stayed), and the example
+    // sets the fields it states.
     if(replace){
+      onReplace();$('cwRequirements').replaceChildren();restoreFields($,Object.values(fields),null);
       for(const id of starterFieldIds)if($(id))linkedFields.add(id);
-      for(const id of ['cwBedrooms','cwBathrooms','cwVillaBedrooms','cwVillaBathrooms'])
-        if($(id)?.value){$(id).value='';$(id).dispatchEvent(new Event('input',{bubbles:true}));}
     }
     for(const id of Object.values(fields))if(!$(id).value)linkedFields.add(id);
     if($('cwType').value==='residential'&&!$('cwUnits').value){
@@ -336,6 +343,13 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       if(typeof r.evidence==='string'&&saved.brief.includes(r.evidence))continue;
       linkedFields.add(id);followWords(r.metric,id,analyzeBrief(saved.brief).candidates);
     }
+  }
+  // Whether step 1 holds anything of his: words that are no example's own text, a row of the table,
+  // a box he filled, or an uploaded drawing. A box that follows an example's words is not his.
+  function hasOwn(){
+    if(brief.value.trim()&&!briefStarters.some(starter=>starter.text===brief.value))return true;
+    if($('cwRequirements').children.length||$('cwStartMode')?.value==='upload')return true;
+    return [...Object.values(fields).filter(id=>$(id).value!==''),...otherBoxes()].some(id=>!linkedFields.has(id));
   }
   function rows(){return [...$('cwRequirements').children].map(row=>({metric:row.querySelector('select').value,role:row.querySelector('[data-role]').value,expected:row.querySelector('[data-value]').value}));}
   function input(){return {brief:$('cwBrief').value,type:$('cwType').value,width:$('cwWidth').value,depth:$('cwDepth').value,levels:$('cwLevels').value,
@@ -497,11 +511,31 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       const close=el('button','إغلاق وحذف هذه النسخة',box);close.type='button';
       close.addEventListener('click',()=>box.remove());
     },
+    hasOwn,
     checkDesign:decisions.check,doubts:decisions.doubts,
     program(){try{decisions.check({quick:true});const data=input();if(!data.brief.trim())data.brief=planBrief()||'';return buildBriefProgram(data);}catch(e){showQuestions();throw e;}},
     // The plot and floors the client stated, for a full design (review #1): the brief's
-    // explicit numbers, and the step ١ fields when they are shown (``fields``).
-    stated(brief,fields,doubts){return buildStatedProgram({brief,...(fields?{width:$('cwWidth').value,depth:$('cwDepth').value,levels:$('cwLevels').value}:{})},doubts);},
+    // explicit numbers, and the step ١ fields when they are ``shown``. Folded away, a box his
+    // words do not speak of is still his; one they overrule gives way to them and is named (``left``).
+    stated(brief,shown,doubts){
+      const typed={width:$('cwWidth').value,depth:$('cwDepth').value,levels:$('cwLevels').value},left=[];
+      if(!shown){
+        const said=analyzeBrief(String(brief||'').trim()).candidates,num=v=>Number(normalizeNumberText(v));
+        for(const [key,metric,sides] of [['width','site_width_m',1],['depth','site_depth_m',1],['levels','level_count',0]]){
+          const value=typed[key];if(!String(value).trim())continue;
+          const of=said.filter(c=>c.metric===metric||sides&&/^site_/.test(c.metric)&&c.source==='inferred').map(c=>c.expected);
+          const area=sides&&!of.length&&plotConflict(brief,key==='width'?num(value):null,key==='depth'?num(value):null,'التصميم');
+          if(!of.length&&!area)continue;
+          if(!of.includes(num(value))&&!linkedFields.has(fields[metric]))left.push(metricLabels[metric]);
+          typed[key]='';
+        }
+      }
+      return {...buildStatedProgram({brief,...typed},doubts),left};
+    },
+    // What the building's own boxes and the table hold beyond the land and the floors, for a full
+    // design (core/typed-lines.mjs). linked(id): a box that only follows an example's words.
+    boxes(){const own=id=>linkedFields.has(id)?'':$(id).value;return {building:[own('cwBldWidth'),own('cwBldDepth')],rows:rows()};},
+    linked:id=>linkedFields.has(id),
     // Confirmed values from another reader (the smart-reading card): fields or requirement rows.
     useValues(values){for(const value of values)apply(value);},
     fill(data,typology){
@@ -509,7 +543,8 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       let saved=null;try{saved=JSON.parse(localStorage.getItem(storageKey())||'null');}catch(e){}
       linkedFields=new Set(starterFieldIds.filter(id=>Array.isArray(saved?.starterFields)&&saved.starterFields.includes(id)));
       routed=briefStarters.find(starter=>!starter.type&&starter.id===saved?.designerExample&&typeof saved?.brief==='string'&&saved.brief.trim())||null;
-      $('cwRequirements').replaceChildren();
+      // Emptied first: a box the project says nothing of holds nothing from the one before.
+      $('cwRequirements').replaceChildren();savedRequirements=[];restoreFields($,['cwBrief','cwType',...Object.values(fields)],null);
       if(saved&&typeof saved==='object'&&!Array.isArray(saved)){
         $('cwBrief').value=typeof saved.brief==='string'?saved.brief:'';$('cwType').value=saved.type||'residential';
         $('cwWidth').value=saved.w??'';$('cwDepth').value=saved.d??'';$('cwLevels').value=saved.levels??'';
@@ -519,8 +554,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
         if(!(saved.v>=2))dropVersionSizes(saved,data);
         for(const r of (Array.isArray(saved.rows)?saved.rows:[]).slice(0,97))if(r&&typeof r==='object'&&tableMetric(r.metric))add(r);
       }else if(data?.brief){
-        const own=ownerText(data.brief);$('cwBrief').value=own.trim()===PLAN_BRIEF?'':own;savedRequirements=data.requirements||[];
-        $('cwBldWidth').value='';$('cwBldDepth').value='';
+        $('cwBrief').value=typedText(data.brief);savedRequirements=data.requirements||[];
         // The table holds the owner's own rows. Per-floor rows come from the confirmed program card, the
         // flats and rooms of a chosen option and the villa program from step 02 (each adds them again),
         // and his review decisions belong to the version he decided on (owner launch test 2026-12-02,
@@ -531,14 +565,14 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       // Restoring a local draft or cloud revision is not a fresh confirmation.
       showStarters();syncRoute();syncReady();syncCount();decisions.restore(saved?.decisions);$('cwConfirmed').checked=false;showQuestions();
       // The box now holds this project's own text; the one before it may have hidden the ready designs.
-      first.hidden=true;syncFirst(readyElsewhere);
+      first.hidden=true;syncFirst(designed);
     },
     // The examples ACS keeps a ready design for (ids, from the workspace's ``ready_examples``);
     // ``opened``: the labels of those already saved in this project; ``hasDesign``: this
-    // project has a version, so an example opens in a new project.
-    setReadyExamples(ids,{opened=[],hasDesign=false}={}){
+    // project has a version, so an example opens in a new project; ``running``: so does a design under way.
+    setReadyExamples(ids,{opened=[],hasDesign=false,running=false}={}){
       ready=new Set(Array.isArray(ids)?ids.filter(id=>typeof id==='string'):[]);
-      readyOpened=new Set(opened);readyElsewhere=!!hasDesign;
+      readyOpened=new Set(opened);designed=!!hasDesign;readyElsewhere=!!hasDesign||!!running;
       let anyReady=false;
       for(const button of starterButtons.querySelectorAll('[data-brief-starter]')){
         const on=ready.has(button.dataset.briefStarter);button.toggleAttribute('data-ready',on);anyReady||=on;

@@ -124,7 +124,7 @@ export class WebGLRenderer{constructor(){
   getContext(){return null;}readRenderTargetPixels(){}setRenderTarget(){}
   getSize(v){return v||new Vector2(800,600);}}
 export class WebGLRenderTarget{constructor(){this.texture=new Texture();}dispose(){}}
-export class Plane{constructor(){this.normal=new Vector3();this.constant=0;}
+export class Plane{constructor(normal=new Vector3(1,0,0),constant=0){this.normal=normal;this.constant=constant;}
   set(){return this;}setFromNormalAndCoplanarPoint(){return this;}}
 const _NAMES=['BoxGeometry','PlaneGeometry','CylinderGeometry','SphereGeometry',
   'ConeGeometry','CircleGeometry','TorusGeometry','BufferGeometry','EdgesGeometry',

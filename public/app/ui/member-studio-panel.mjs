@@ -16,11 +16,13 @@ import {siteStreets} from '../core/site-streets.mjs';
 export const SECTIONS=[['review','المراجعة'],['versions','النسخ'],['approve','الاعتماد'],['edit','تعديل بالكتابة'],['files','الملفات'],['photo','صورة واقعية']];
 // The workspace's parts each section holds while the studio is open: [id or .class, ancestor moved].
 export const ADOPT={
-  status:[['cwStatus','.cw-statusbar'],['cwEditPreview']],
+  status:[['cwLeftRunning'],['cwStatus','.cw-statusbar'],['cwCompleteOpenings'],['cwEditPreview']],
   review:[['cwNotDone'],['cwIssues','section'],['cwAssumptionsCard']],
-  approve:[['cwApproveTitle','section']],
+  // what a design warns of before its approval stands above the approval itself
+  approve:[['cwDesignHeed'],['cwApproveTitle','section']],
   edit:[['cwEditApprovalNotice'],['cwChatForm','section'],['cwChoice'],['cwGeneratedVersions'],['cwJobProgress'],['cwLastFailure']],
-  files:[['cwExportNote'],['cwOpenApproved'],['cwDownloadsRef'],['cwSectionsNote','p'],['cwExportLevelPick'],['.cw-downloads'],['cwReceiptDownload','details']]
+  files:[['cwExportNote'],['cwOpenApproved'],['.cw-downloads-title'],['cwDownloadsRef'],['cwSectionsNote','p'],['cwExportLevelPick'],['.cw-downloads'],['cwReceiptDownload','details'],['cwDesignFiles']],
+  photo:[['cwRenders']]
 };
 
 // The project's versions as the panel lists them (newest as the workspace lists them): what each
@@ -111,7 +113,7 @@ function boundaryEditor(model,revision,workspace){
   const close=field('button',header,'إغلاق');close.onclick=()=>dialog.close();
   const sides={N:'الشمال',S:'الجنوب',E:'الشرق',W:'الغرب'};
   const street=siteStreets(site)[0];
-  el('p','أرض '+w+' × '+d+' م. السور داخل حدودها بسماكة ٢٠ سم. راجع القيم المقترحة ومسارات الدخول قبل الحفظ.',dialog);
+  el('p','أرض '+w+' × '+d+' م. السور داخل حدودها بسماكة 20 سم. راجع القيم المقترحة ومسارات الدخول قبل الحفظ.',dialog);
   const canvas=el('canvas',null,dialog);canvas.width=780;canvas.height=468;
   Object.assign(canvas.style,{width:'100%',height:'auto',background:'#f5f3ed',borderRadius:'12px'});
   canvas.setAttribute('aria-label','معاينة السور والبوابات على حدود الأرض');
@@ -224,7 +226,7 @@ function boundaryEditor(model,revision,workspace){
 
 // studio(): the member's studio (ui/member-studio.mjs memberStudio), read when it is used.
 export function createMemberPanel(studio){
-  let panel=null,tab=null,moved=[],sections={},stepWatch=null,followed=null,drawn='',photoKey='',photoBar=null,onConfig,scale=1,chosen=false;
+  let panel=null,tab=null,moved=[],sections={},stepWatch=null,followed=null,drawn='',photoKey='',photoBar=null,onConfig,scale=1,chosen=false,failed=false;
   const bridge=()=>studio()?.workspace||null;
   const view=()=>bridge()?.view?.()||null;
   const shownView=()=>{const s=studio()?.inspect?.();return s?.open?{own:s.own,ready:s.ready,revision:s.revision,version:s.version,draft:s.draft,designer:s.designer,preview:s.preview}:null;};
@@ -256,7 +258,7 @@ export function createMemberPanel(studio){
     }
     const versions=sections.versions.body;
     el('ul',null,versions,'mp-versions').id='mpVersions';
-    el('p','اعرض مجسّم أي مسودة هنا قبل اعتمادها؛ أما ملفاتها فبعد الاعتماد.',versions,'note');
+    el('p','اعرض مجسّم أي مسودة هنا قبل اعتمادها؛ أما ملفاتها المعتمدة فبعد الاعتماد.',versions,'note');
     const draftFiles=el('p','',sections.files.body,'note mp-draft-files');draftFiles.id='mpDraftFiles';draftFiles.hidden=true;
     const photo=el('div',null,sections.photo.body,'mp-photo');photo.id='mpPhoto';
     sections.photo.box.addEventListener('toggle',()=>{if(sections.photo.box.open)photoSync();});
@@ -334,7 +336,7 @@ export function createMemberPanel(studio){
     stepWatch?.disconnect();stepWatch=null;
     const card=$('cwEditPreview');if(card)card.hidden=!card.childElementCount;
     for(const [node,mark] of moved.reverse())if(mark.parentNode)mark.replaceWith(node);
-    moved=[];followed=null;drawn='';chosen=false;
+    moved=[];followed=null;drawn='';chosen=false;failed=false;
     if(photoBar){photoBar.bar?.remove();photoBar=null;photoKey='';const g=view()?.renders;if(g)g.onConfig=onConfig;}
     A().guestSqueeze?.(null);scale=1;
   }
@@ -347,13 +349,14 @@ export function createMemberPanel(studio){
     const v=view(),data=v?.state,shown=shownView();
     const labels=new Map([...($('cwRevision')?.options||[])].map(o=>[o.value,{short:o.dataset.short||o.textContent,text:o.textContent.slice((o.dataset.short||'').length).replace(/^ · /,'')}]));
     const rows=versionRows(data,{shown,labels}),selected=rows.find(r=>r.selected)||null;
-    const key=JSON.stringify([rows,shown,!!v?.busy,!!v?.pending]);
-    if(key!==drawn){drawn=key;draw(rows,selected,shown,v);}
+    // the design's own parts, read from the page: its warnings before approval, its files, a paid result kept
+    // beside a newer version, a request that failed. The last two wait in «تعديل بالكتابة»: said on its heading
+    const design={kept:['cwChoice','cwGeneratedVersions'].some(id=>$(id)?.hidden===false),heed:$('cwDesignHeed')?.querySelectorAll('li').length||0,files:$('cwDesignFiles')?.hidden===false,failed:$('cwLastFailure')?.hidden===false};
+    const key=JSON.stringify([rows,shown,!!v?.busy,!!v?.pending,design]);
+    if(key!==drawn){drawn=key;draw(rows,selected,shown,v,design);}
     const issues=[...($('cwIssues')?.children||[])];
     const fix=issues.filter(li=>li.dataset.severity==='fix').length,info=issues.filter(li=>li.dataset.severity==='info').length;
     sections.review.badge.textContent=[fix?'يحتاج إصلاحًا: '+fix:'',info?'للعلم: '+info:''].filter(Boolean).join(' · ');
-    // a paid result kept beside a newer version waits in «تعديل بالكتابة»: said on its heading
-    sections.edit.badge.textContent=v?.pending?'مهمة جارية':['cwChoice','cwGeneratedVersions'].some(id=>$(id)?.hidden===false)?'نتيجة محفوظة لم تُستخدم بعد':'';
     const model=A().exportModel?.(),site=model?.site;
     const boundary=$('mpBoundary');
     boundary.hidden=!(shown&&shown.revision===selected?.id&&shown.revision===data?.head&&site?.w>0&&site?.d>0
@@ -372,7 +375,7 @@ export function createMemberPanel(studio){
       if(photoBar){photoBar.bar?.remove();photoBar=null;photoKey='';const g=view()?.renders;if(g)g.onConfig=onConfig;}
     }else {sections.photo.box.hidden=false;if(sections.photo.box.open)photoSync();}
   }
-  function draw(rows,selected,shown,v){
+  function draw(rows,selected,shown,v,design){
     $('mpShown').textContent=studioLine(shown,selected);
     const list=$('mpVersions');list.replaceChildren();
     for(const row of rows){
@@ -386,12 +389,16 @@ export function createMemberPanel(studio){
       go.addEventListener('click',()=>{followed=row.id;bridge()?.open?.(row.id);});
     }
     sections.versions.badge.textContent=rows.length?'عددها '+rows.length:'';
-    sections.approve.badge.textContent=selected?(selected.approved?'معتمدة تخطيطيًا':'مسودة'):'';
+    sections.approve.badge.textContent=selected?(selected.approved?'معتمدة تخطيطيًا':'مسودة'+(design.heed?' · تنبيهات: '+design.heed:'')):'';
+    sections.edit.badge.textContent=v?.pending?'مهمة جارية':[design.kept?'نتيجة محفوظة لم تُستخدم بعد':'',design.failed?'طلب لم يكتمل':''].filter(Boolean).join(' · ');
+    // the status line points to the card of a failed request: its section opens with it
+    if(design.failed&&!failed)sections.edit.box.open=true;
+    failed=design.failed;
     const draft=!!selected&&!selected.approved;
-    sections.files.badge.textContent=draft?'بعد الاعتماد':'';
+    sections.files.badge.textContent=!draft?'':design.files?'ملفات التصميم':'بعد الاعتماد';
     sections.files.box.classList.toggle('mp-locked',draft);
     $('mpDraftFiles').hidden=!draft;
-    $('mpDraftFiles').textContent=draft?'النسخة '+selected.version+' مسودة: لا ملفات معتمدة لها قبل اعتمادها.':'';
+    $('mpDraftFiles').textContent=draft?'النسخة '+selected.version+' مسودة: لا ملفات معتمدة لها قبل اعتمادها.'+(design.files?' ما سلّمه المصمم متاح أدناه.':''):'';
   }
   // «صورة واقعية»: ui/photoreal.mjs on the studio's own view, opened with its section (it asks
   // the service only then), for the model shown: the approved file's, or the designer's draft.

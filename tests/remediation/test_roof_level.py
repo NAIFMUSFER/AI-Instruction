@@ -125,6 +125,41 @@ class RoofLevel(unittest.TestCase):
         self.assertIn("E", decks["roof_b"]["walls"])
         self.assertEqual(report["parapet_gaps"], [])
 
+    def test_zones_centimetres_apart_are_one_roof(self):
+        # Audit 2026-12-25: a warehouse's zones stood 1 to 11 cm apart, each with its own
+        # parapet, so low walls ran down the middle of the roof.
+        rooms = [room("rack", [0, 0, 30, 40]), room("aisle", [30.11, 0, 10, 40]), room("dock", [0, 40.01, 40.11, 9.99])]
+        out, report = acs_roof.add_flat_roof_level(model(rooms))
+        decks = {r["id"]: r for r in out["floors"]["roof"]["rooms"]}
+        self.assertEqual([d["rect"] for d in decks.values()], [r["rect"] for r in rooms])
+        self.assertEqual(decks["roof_rack"]["walls"], ["N", "W"])
+        self.assertEqual(decks["roof_aisle"]["walls"], ["N", "E"])
+        self.assertEqual(decks["roof_dock"]["walls"], ["S", "W", "E"])
+        self.assertFalse([d for d in decks.values() if d.get("parapet_spans")])
+        self.assertAlmostEqual(report["parapet_length_m"], 40 + 9.99 + 40.11 + 9.99 + 40 + 40)
+        # a light well wider than that keeps its four parapets
+        rooms[1]["rect"] = [30.5, 0, 9.61, 40]
+        _, wide = acs_roof.add_flat_roof_level(model(rooms))
+        self.assertAlmostEqual(wide["parapet_length_m"], 40 + 9.99 + 40.11 + 9.99 + 40 + 9.61 + 30 + 40 + 40 + .5)
+
+    def test_a_zone_inside_the_shell_has_no_deck_of_its_own(self):
+        # The visitor's warehouse draws its shell as one room and its zones inside it: the roof
+        # was laid twice, with a second parapet on the edges and more of them inside.
+        shell = room("envelope", [0, 0, 60, 40])
+        zones = [room("pick", [0, 0, 20.02, 40]), room("pack", [20.02, 10, 39.98, 30.03]), room("office", [50, 0, 10, 6])]
+        for rooms in ([shell] + zones, zones + [shell]):
+            out, report = acs_roof.add_flat_roof_level(model(rooms))
+            decks = out["floors"]["roof"]["rooms"]
+            self.assertEqual([(d["id"], sorted(d["walls"])) for d in decks], [("roof_envelope", ["E", "N", "S", "W"])])
+            self.assertAlmostEqual(report["parapet_length_m"], 200)
+            self.assertAlmostEqual(report["deck_area_m2"], 2400)
+        # a zone that passes the shell keeps the part outside it, and nothing stands inside
+        out, _ = acs_roof.add_flat_roof_level(model([shell, room("canopy", [55, 10, 10, 8])]))
+        decks = {r["id"]: r for r in out["floors"]["roof"]["rooms"]}
+        self.assertEqual(decks["roof_canopy"]["walls"], ["E"])
+        self.assertEqual(decks["roof_canopy"]["parapet_spans"], [{"edge": "N", "start_m": 5.0, "end_m": 10.0}, {"edge": "S", "start_m": 5.0, "end_m": 10.0}])
+        self.assertEqual(decks["roof_envelope"]["parapet_spans"], [{"edge": "E", "start_m": 0.0, "end_m": 10.0}, {"edge": "E", "start_m": 18.0, "end_m": 40.0}])
+
     def test_elevation_follows_the_storey_convention_or_sits_on_the_walls(self):
         tall = model([room("a", [0, 0, 5, 5])], wall_h=8, floor_height=3.2)
         out, _ = acs_roof.add_flat_roof_level(tall)

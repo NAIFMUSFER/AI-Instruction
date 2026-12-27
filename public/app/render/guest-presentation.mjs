@@ -608,6 +608,21 @@ export function guestWalkStart(door,blocked){
   return spot?{x:spot.x,z:spot.z,yaw:Math.atan2(door.n.x,door.n.z),through:way(spot)}:null;
 }
 
+// OrbitControls (r160) rounds its target again at every update and says «change» for a difference
+// of a ten-trillionth of a metre: for one building in forty or so the two roundings follow each
+// other for ever, and a view at rest was drawn again and again. `told` runs only for a view that
+// moved by more than a thousandth of a millimetre since it last ran.
+export function onViewMoved(orbit,told){
+  const near=1e-12,was={position:new THREE.Vector3(Infinity),target:new THREE.Vector3(),turn:new THREE.Quaternion(),zoom:0};
+  orbit.addEventListener?.('change',()=>{
+    const camera=orbit.object;
+    if(camera.zoom===was.zoom&&camera.position.distanceToSquared(was.position)<near&&
+      orbit.target.distanceToSquared(was.target)<near&&8*(1-Math.abs(was.turn.dot(camera.quaternion)))<near)return;
+    was.position.copy(camera.position);was.target.copy(orbit.target);was.turn.copy(camera.quaternion);was.zoom=camera.zoom;
+    told();
+  });
+}
+
 // At most one requested frame. A changing orbit schedules its next step through
 // its normal change event. Walk, tour and camera flights opt into animation.
 export function guestFrameScheduler({available,moving,paint,schedule,cancel}){

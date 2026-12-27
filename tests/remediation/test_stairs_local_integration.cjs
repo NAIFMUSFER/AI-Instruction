@@ -4,11 +4,11 @@ const APP=require('../lib/app_source.js'),SEG=require('../lib/js_segment.js'),{o
 const source=APP.stripModuleSyntax(fs.readFileSync('public/app/ui/workspace-ui-wiring.js','utf8'),'wiring');
 const statements=SEG.topLevelStatements(source).map(row=>source.slice(row.start,row.end));
 function fn(name){const value=statements.find(text=>new RegExp('^function '+name+'\\(').test(SEG.head(text)));assert.ok(value,'actual shipped '+name);return value;}
-const ctx={structuredClone,TextEncoder,lastBuilding:null,window:{ACS:{guest:true}},setModel:b=>{ctx.lastBuilding=b;return b;}};vm.createContext(ctx);
+const ctx={structuredClone,TextEncoder,lastBuilding:null,approvedShown:null,window:{ACS:{guest:true}},setModel:b=>{ctx.lastBuilding=b;return b;}};vm.createContext(ctx);
 const names=['localGeneratedModel','localModelCounts','assertLocalRoofMutable','assertMemberEditable','applyLocalEdit','localGenerationError','localStairsText','buildLocalStairsDisclosure'];
 // openAir alone: its file declares names the bundled files declare too
 vm.runInContext('globalThis.openAir=(()=>{'+openAirSource()+'return openAir;})()',ctx);
-vm.runInContext(APP.nodeBundle(['core/stairs.mjs','core/context-details.mjs','core/viewer.js','core/standards.js','core/roof.mjs','core/disciplines.js'])+'\n'+names.map(fn).join('\n')+'\nObject.assign(globalThis,{'+names.join(',')+',stairConnections,hasUStairs,removeAutoRoof,roofRemovedByUser});',ctx);
+vm.runInContext(APP.nodeBundle(['core/stairs.mjs','core/stair-words.mjs','core/context-details.mjs','core/viewer.js','core/standards.js','core/roof.mjs','core/disciplines.js'])+'\n'+names.map(fn).join('\n')+'\nObject.assign(globalThis,{'+names.join(',')+',stairConnections,hasUStairs,removeAutoRoof,roofRemovedByUser});',ctx);
 // A 5 x 5 m core holds the comfortable default stair (review 2026-12-01 #6: 4 x 4 m held the old 1.9 x 3.8 m one).
 const bare={wall_t:.2,wall_h:3,floor_height:3.2,levels:[{index:0,template:'core'},{index:1,template:'core'}],floors:{core:{rooms:[{id:'stairroom',role:'stairs',core_id:'c',rect:[0,0,5,5],doors:[{edge:'N',offset:2,width:1}]}]}}};
 const original=JSON.stringify(bare),fresh=ctx.localGeneratedModel(bare,{freshSample:true});
@@ -23,6 +23,8 @@ ctx.lastBuilding=ctx.removeAutoRoof(fresh);const afterRemoved=ctx.localGenerated
 const narrow=structuredClone(bare);narrow.floors.core.rooms[0].rect=[0,0,2,3];
 const omitted=ctx.localGeneratedModel(narrow,{freshSample:true});assert.equal(ctx.hasUStairs(omitted),false);assert.equal(omitted.floors.core.rooms[0].rect[2],2);assert.equal(omitted.floors.core.rooms[0].rect[3],3);assert.match(ctx.localStairsText(omitted),/لم نوسّع الغرفة أو نصغّر الدرج/);
 const undeclared=structuredClone(bare);delete undeclared.floors.core.rooms[0].role;const noCore=ctx.localGeneratedModel(undeclared,{freshSample:true});assert.equal(ctx.hasUStairs(noCore),false);assert.match(ctx.localStairsText(noCore),/اسم الغرفة وحده لا ينشئ درجات/);
+// shown from the server's file, which draws the stair of a stair room, it is not said to have none
+for(const design of [regen,undeclared])assert.match(ctx.localStairsText(design,true),/^الدرج مرسوم بين الأدوار/);
 const locked=structuredClone(fresh);locked._authoring_locks={room:{locked:true}};ctx.lastBuilding=locked;assert.throws(()=>ctx.applyLocalEdit(bare,{generated:true}),/LOCK_CONTEXT_CHANGED/);assert.equal(ctx.lastBuilding,locked);
 const importedBefore=JSON.stringify(fresh);ctx.localStairsText(fresh);assert.equal(JSON.stringify(fresh),importedBefore,'disclosure is read-only for imported models');
 assert.doesNotMatch(fn('setModel'),/withDefaultStairs|localGeneratedModel/,'generic import/recovery/presentation setter never authors a flight');

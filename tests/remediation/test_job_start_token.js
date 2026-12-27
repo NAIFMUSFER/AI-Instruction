@@ -48,7 +48,7 @@ function page(stored, workspace, renewal = null, extra = {}) {
   const header = element('header');
   // No sign-out button exists until addLogout() makes one.
   const document = {readyState: 'loading', getElementById: id => id === 'acsLogout' ? null : element(id), querySelector: s => s === '#left header' ? header : null,
-    addEventListener() {}, createElement: () => element('new-' + nodes.size), body: {classList: {remove() {}}}};
+    addEventListener() {}, dispatchEvent() {}, createElement: () => element('new-' + nodes.size), body: {classList: {remove() {}}}};
   const location = {hostname: 'acs.example.test', origin: 'https://acs.example.test', hash: '', pathname: '/', search: '?signin=1',
     reload() {}, assign() {}, replace(url) {replaced.push(url);}};
   const window = {ACS_API: {configured: 'https://api.example.test', officialOrigin: 'https://acs.example.test', url: p => 'https://api.example.test' + p},

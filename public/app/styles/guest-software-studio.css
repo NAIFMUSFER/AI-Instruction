@@ -53,6 +53,7 @@ body.acs-guest-software::after { display:none!important; }
 #guestSoftwareStudio .gs-tools { flex-wrap:wrap; }
 #guestSoftwareStudio .gs-tools label { display:flex; align-items:center; gap:5px; }
 #guestSoftwareStudio #guestSaveStatus { margin-top:12px; color:#4a5a52; font-size:.89rem; }
+#guestSoftwareStudio #guestChangeNote { margin-top:12px; }
 #guestSoftwareStudio:has(#guestSoftwarePrompt:not([hidden])) #guestSaveStatus { max-width:650px; }
 #guestSoftwareStudio dialog { box-sizing:border-box; width:min(27rem,calc(100% - 24px)); padding:22px; background:#faf9f4; color:#21362e; border:1px solid #879b91; border-radius:12px; }
 #guestSoftwareStudio dialog::backdrop { background:rgb(13 27 35 / 65%); }

@@ -1,7 +1,7 @@
 // The confirmation of a full design (design-start.mjs). Owner 2026-12-24: what a word rule doubts
 // in a description is said once, and he may start all the same; the AI reads the whole of it.
 import assert from 'node:assert/strict';
-import {DOUBT_LEAD,DOUBT_NEXT,DOUBT_SIZES,EDIT_DOUBT,START_AS_WRITTEN,designHeld,fillDoubts,sentBrief} from '../../public/app/ui/design-start.mjs';
+import {DOUBT_LEAD,DOUBT_NEXT,DOUBT_SIZES,EDIT_DOUBT,START_AS_WRITTEN,designHeld,fillDoubts,sentBrief,typedNote} from '../../public/app/ui/design-start.mjs';
 import {buildStatedProgram} from '../../public/app/core/brief-program.mjs';
 
 const refusal=code=>Object.assign(new Error('الارتدادات لا تترك مساحة بناء.'),{code});
@@ -40,6 +40,17 @@ assert.equal((await designHeld(api({rows:[],doubts:['لا يذكر ما نصمم
 const one=api({rows:[{label:'عدد الأدوار',shown:'2'}]});
 assert.match((await designHeld(one,'فيلا دورين',[],{},[])).more,/ثم يقارن الذكاء الاصطناعي التصميم بوصفك كله إن تيسّر/);
 assert.match((await designHeld(one,'فيلا دورين',[],{source_id:'s1'},[])).more,/ولا يُراجَع التصميم عليه آليًا/);
+// His own plan with no description: only his boxes are told, and nothing speaks of «وصفك».
+const boxes={lines:['غرفة سائق.'],unused:['8 شقق في المبنى كله.'],unread:['نسبة البناء «400»']},told=typedNote(boxes,false,false);
+assert.equal(told,'أضفنا إلى طلبك ما كتبته في خانات الخطوة 1: غرفة سائق. ولم نُدخل خانات لا تخص نوع مبناك: 8 شقق في المبنى كله. اكتبها في خانة الوصف إن أردتها. ولم نأخذ قيمة لا تصح في خانتها: نسبة البناء «400».');
+for(const rows of [[],[{label:'غرف النوم',shown:'6'}]]){
+  held=await designHeld(api({rows}),'صمّم المبنى كما في مخططي المرفوع.\nغرفة سائق.',[],{source_id:'s1'},[],told,false);
+  assert.ok(held.more.endsWith(told),held.more);assert.deepEqual(held.items,rows.map(r=>r.label+': '+r.shown));
+  assert.doesNotMatch(held.lead+held.more,/وصفك/);
+}
+// nothing to send with the plan, a box named as left out: said without asking the server
+const asked=calls.length;held=await designHeld(api(new Error('BRIEF')),'',[],{source_id:'s1'},[],'ولم نُدخل',false);
+assert.deepEqual([held.more,held.items,held.doubts,calls.length],['ولم نُدخل',[],[],asked]);
 // The quick run keeps its own way: no choice asked, a doubt of the server's stops it.
 await assert.rejects(designHeld(api(refusal('BRIEF_SETBACKS_LEAVE_NO_ROOM')),'فيلا',[],{quick:1}),/الارتدادات/);
 assert.equal('as_written' in calls.at(-1),false);assert.equal(calls.at(-1).quick,true);

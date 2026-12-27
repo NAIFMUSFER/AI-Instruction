@@ -32,6 +32,7 @@ function setup({head='R1',answer=null,agree=true,limit=null,scope,left}={}){
     fileButtons:(list,job,files)=>{for(const f of files)list.append({tag:'button',textContent:f.filename});},
     api:async body=>{requests.push(body);return answer?answer(body):{files:[{filename:'plans.pdf'},{filename:'model.glb'}]};},
     run:fn=>fn(),confirmPaid:async(text,go,title)=>{asked.push({text,go,title});return agree;},refresh:async head=>{refreshed.push(head);},
+    quickOpen:open=>steps.push('quick '+open),planUpload:{reread:()=>'«مخطط.png» محفوظ ومختار.'},
     step:(n)=>steps.push(n),status:(text,error)=>statuses.push([error?'error':'info',text]),
   });
   vm.runInContext(cardSource+';globalThis.__card={renderLastFailure,retryAfterFailure,failureFiles,restoreFailureBrief,failedAttempt:typeof failedAttempt==="function"?failedAttempt:null};',context);
@@ -177,6 +178,15 @@ for(const code of ['DESIGNER_PROVIDER_CREDIT','DESIGNER_PROVIDER_LIMIT','DESIGNE
   t.card.retryAfterFailure();
   assert.equal(t.statuses.at(-1)[1],'وصفك محفوظ في خانة الوصف، ولم يكن التوقف بسببه. حاول لاحقًا بالوصف نفسه.',code);
 }
+// A design may start from his drawing alone: the box is empty, and the line sends him to the plan and
+// to the button as it reads now, never to a description he did not write.
+for(const [way,line] of [[undefined,'راجع مخططك ثم اضغط «صمّم المشروع من مخططي المرفوع».'],['wait','مخططك محفوظ في مشروعك، ولم يكن التوقف بسببه. حاول لاحقًا بالمخطط نفسه.'],
+  ['again','مخططك محفوظ في مشروعك. اضغط «صمّم المشروع من مخططي المرفوع» بالمخطط نفسه؛ لا يلزمك تغيير شيء.']]){
+  const t=setup({head:null});t.node('cwDesignFull').textContent='صمّم المشروع من مخططي المرفوع';
+  t.card.renderLastFailure({id:'J9b',kind:'design',error_code:'DESIGNER_FAILED',way,files:false,brief:null,error_message:'لم يكتمل التصميم.'});
+  t.card.retryAfterFailure();
+  assert.equal(t.statuses.at(-1)[1],line,String(way));
+}
 console.log('PASS: a design the provider stopped mid-run is ours: no «راجع وصفك», no «صمّم مرة أخرى», not the day\'s design');
 
 // Audit UXD-09: the card never said whether a failed design used one of the trial's two
@@ -213,6 +223,11 @@ for(const [code,words] of [['PLAN_SOURCE_GEOMETRY_INCOMPLETE','ارفع صورة
   assert.ok(next.includes(words),code+': '+next);
   assert.ok(!next.includes('راجع وصفك'),code+': never «راجع وصفك»: '+next);
   assert.equal(text(t,'cwLastFailureTitle').startsWith('لم تكتمل قراءة المخطط المرفوع'),true);
+  // page_ui2#4: its button reads the saved drawing again, and never sends him to an empty description box.
+  assert.equal(text(t,'cwLastFailureRetry'),'أعد قراءة المخطط',code);
+  t.card.retryAfterFailure();
+  assert.deepEqual(t.steps,[1,'quick true'],code+': the way the read started is open');
+  assert.equal(t.statuses.at(-1)[1],'«مخطط.png» محفوظ ومختار.',code+': the saved drawing is named');
 }
 {
   const t=setup();

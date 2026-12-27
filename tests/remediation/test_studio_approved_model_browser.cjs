@@ -159,7 +159,7 @@ async function run(){
    if(kind==='warehouse')assert.ok(aside.gone.length>0&&aside.gone.every(n=>/^FURN\|F\d+\|[^|]+\|(?:rack|goods|post|beam)\d/.test(n)),label+': only the racks, drawn in detail: '+aside.gone.filter(n=>!/(?:rack|goods|post|beam)\d/.test(n)).slice(0,5));
    else{
     // the design's own sofa and low table; its column has no detailed shape and stays the file's
-    assert.deepEqual(aside.gone.sort(),levels.filter(f=>fixture.building.floors[fixture.building.levels.find(l=>'F'+l.index===f).template].rooms.some(r=>r.objects)).flatMap(f=>['OBJ|'+f+'|living|box1000','OBJ|'+f+'|living|sofa0']),label+': only the design\'s own pieces, drawn in detail in their place');
+    assert.deepEqual(aside.gone.sort(),levels.filter(f=>fixture.building.floors[fixture.building.levels.find(l=>'F'+l.index===f).template].rooms.some(r=>r.objects)).flatMap(f=>['OBJ|'+f+'|living|sofa0','OBJ|'+f+'|living|table1000']),label+': only the design\'s own pieces, drawn in detail in their place');
     const pieces=await page.evaluate(async building=>{const W=await import('/app/ui/workspace-ui-wiring.js'),S=await import('/app/render/staging-plan.mjs'),THREE=await import('three');
      const box=new THREE.Box3();W.model.updateMatrixWorld(true);W.model.traverse(o=>{if(o.isMesh&&o.name==='OBJ|F0|living|sofa0')box.union(new THREE.Box3().setFromObject(o));});
      const {room,items}=S.stageBuilding(building).rooms.find(e=>e.room.level===0&&e.room.roomId==='living');
@@ -222,6 +222,16 @@ async function run(){
    },fixture.building);
    assert.equal(compiled.compiled,true,label+': setModel compiles (the witness sees a compile)');
    assert.equal(compiled.state,null,label+': and the approved view ends');
+   // A building opened while a file is still being read stays; a change he makes to the one on the
+   // screen does not stop the version he asked for.
+   const race=await page.evaluate(async({building,revision})=>{
+    const A=window.ACS,read=()=>A.setApprovedModel({glb:window.__studioApprovedCopy.slice(0),building,revisionId:revision});
+    let file=read();const other=structuredClone(building);A.setModel(other);const late=await file;
+    const kept=A.exportModel()===other&&A.approvedModelState()===null;
+    file=read();A.setModel(structuredClone(other),{edit:true});const asked=await file;
+    return {late:[late.shown,late.reason],kept,asked:asked.shown,state:A.approvedModelState()?.revision_id};
+   },{building:fixture.building,revision:fixture.revision});
+   assert.deepEqual(race,{late:[false,'SUPERSEDED'],kept:true,asked:true,state:fixture.revision},label+': the building opened last is the one shown');
    // the file's doors take the same joinery as the doors compile() draws for the same building
    // (the warehouse fixture's docks open on an inner wall, off the plot's edge: none either way)
    assert.equal(seen.joinery,compiled.joinery,label+': as much joinery as the compiled building');

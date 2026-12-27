@@ -38,6 +38,18 @@ check('a version finds the designer run behind it, through edits and restores, a
   assert.equal(designOrigin(null),null);assert.equal(designOrigin({revision_id:'R1',history:'not a list'}),null);
 });
 
+check('a version that kept the designer\'s plan is still the designer\'s; one that changed it is not', () => {
+  const K='22222222-2222-4222-8222-222222222222',design=(revision_id,version,parent_id,plan_version,job)=>({revision_id,version,parent_id,plan_version,state:'DRAFT',note:job?'تصميم ACS Designer · task:'+job:'قفل'});
+  const history=[design('R1',1,null,1,J),design('R2',2,'R1',1),design('R3',3,'R2',3),design('R4',4,'R3',4,K),design('R5',5,'R4',1)];
+  const at=revision_id=>designOrigin({revision_id,history});
+  assert.deepEqual(at('R2'),{job:J,direct:true,version:1},'a saved lock changed nothing in the design');
+  assert.deepEqual(at('R3'),{job:J,direct:false,version:1},'a changed plan is after his edits');
+  assert.deepEqual(at('R5'),{job:J,direct:true,version:1},'an older design brought back over a later one is that design');
+  assert.match(designDoneText({head:'R2',history}),/^اكتمل التصميم الكامل/);assert.equal(designDoneText({head:'R3',history}),null);
+  // an answer without plan_version: a later version is said as an edit, as before
+  assert.equal(designOrigin({revision_id:'R2',history:history.map(({plan_version,...row})=>row)}).direct,false);
+});
+
 check('step ٢ says a finished design only while it is the latest version', () => {
   const history=[{revision_id:'R1',version:1,note:'تصميم ACS Designer · task:'+J,state:'APPROVED'},
     {revision_id:'R2',version:2,parent_id:'R1',note:'تعديل',state:'DRAFT'}];
@@ -86,6 +98,9 @@ check('a PDF, DXF or floor picture refused for the model\'s values names that fi
     assert.ok(modelRefusal('DOWNSTREAM_GEOMETRY_NOT_SPECIFIED',format).endsWith('ثم اعتمدها واعرض المجسّم.'));
   }
   assert.ok(!modelRefusal('DOWNSTREAM_GEOMETRY_INVALID').includes('3D'),'the 3D view in Arabic too');
+  // Third release's check, 26 Dec 2026: a rack or a station that does not fit had no way on, and was not named.
+  for(const code of ['DOWNSTREAM_GEOMETRY_NOT_SPECIFIED','DOWNSTREAM_GEOMETRY_INVALID'])
+    for(const words of ['«إكمال قيم المجسّم»','الرفوف','محطة'])assert.ok(modelRefusal(code).includes(words),code+': '+words);
   assert.equal(modelRefusal('STALE_REVISION','pdf'),null,'other refusals keep their own words');
 });
 

@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentAsDrawn, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../../public/app/core/local-apartment.mjs';
+import { SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentAsDrawn, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, askForCourt, apartmentSample } from '../../public/app/core/local-apartment.mjs';
+import { NO_BUILDING_NAMED, NO_FLATS_NAMED, changeNote, changeOf, changeParts, keepsDesigner, namesNoBuilding, statesProgram } from '../../public/app/core/written-change.mjs';
 import { unclearItems, unclearQuestion } from '../../public/app/core/brief-program.mjs';
 import { decide, reviewBrief } from '../../public/app/core/brief-decisions.mjs';
 import { stairConnections, validateStairReport } from '../../public/app/core/stairs.mjs';
 import { withDefaultRoof, carryAutoRoof } from '../../public/app/core/roof.mjs';
 import { withContextDetails } from '../../public/app/core/context-details.mjs';
+import { villaSample } from '../../public/app/core/villa-sample.mjs';
 import { auOpeningIdentityIssues } from '../../public/app/generated/authoring.js';
 import { pqPlateRect } from '../../public/app/generated/pbr.js';
 import { compileArchitecture } from '../../public/app/core/disciplines.js';
@@ -764,7 +766,7 @@ for(const request of ['خل المدخل من الجنوب وزيد دور','خ�
   const tight=apartmentConfirmation(apartmentFromBrief('عمارة سكنية على أرض ٢٥×٣٠ م، ثلاث أدوار',{width:24,depth:28})).rows.find(item=>item.key==='setbacks');
   assert.ok(tight.warn&&tight.value.includes('أكبر مما تتركه الارتدادات'));
   // The street side moves the front setback, and an entrance revision measures it again.
-  const turned=apartmentFromRevision('خل المدخل من الجنوب',whole);
+  const turned=apartmentFromRevision('خل المدخل من الشمال',whole);
   assert.ok(turned.meta.acs_apartment.assumptions.filter(line=>line.startsWith('الارتدادات: ')).length===1,'one current setback line after a revision');
 }
 {
@@ -921,4 +923,495 @@ for(const request of ['خل المدخل من الجنوب وزيد دور','خ�
   assert.equal(card('في كل دور شقتين').find(r=>r.key==='bedrooms').note,'لم تحدد عددها');
 }
 assert.equal(JSON.stringify(sample),original,'other local creations leave existing drafts untouched');
+{
+  // Audit 2026-12-25: after one edit the drawing no longer said what it does not draw, and knew
+  // neither the side the visitor named nor his setbacks.
+  const brief='عمارة سكنية ثلاثة أدوار على أرض 40 × 40 م، عرض المبنى 28 م وعمقه 28 م، المدخل من الشمال، ارتداد أمامي 6 م وارتداد خلفي 3 م، وغرفة خادمة ومجلس 5 × 6 م ومسبح وحوش خلفي';
+  const made=apartmentFromBrief(brief), card=model=>apartmentConfirmation(model), keys=model=>model.meta.acs_apartment.understanding.not_drawn.map(item=>item.key);
+  assert.deepEqual(keys(made).sort(),['pool','room_sizes','staff_room']);
+  const turned=apartmentFromRevision('اجعل المدخل من الشرق',made), again=apartmentFromRevision('أضف فناء 4 في 5',turned), back=apartmentFromRevision('بدون فناء',again);
+  for(const [name,model,side] of [['turned',turned,'E'],['with a courtyard',again,'E'],['without it',back,'E']]) {
+    const a=model.meta.acs_apartment, u=a.understanding;
+    assert.deepEqual(keys(model).sort(),['pool','room_sizes','staff_room'],name);
+    assert.ok(a.assumptions.some(line=>line.startsWith('لم ترسمه المسودة المجانية بعد: ')&&line.includes('مسبح')&&line.includes('خادمة')),name+': said with the drawing');
+    assert.equal(a.assumptions.filter(line=>line.startsWith('لم ترسمه المسودة المجانية بعد: ')).length,1,name+': once');
+    assert.deepEqual(u.entrance,{value:side,source:'text'},name);
+    assert.equal(u.setbacks.front,6,name+': the setback stated'); assert.equal(u.setbacks.street,side,name+': measured from the new street');
+    assert.deepEqual(u.width,made.meta.acs_apartment.understanding.width,name+': the size stays the brief\'s own');
+    assert.equal(a.yards[0].kind,'rear',name); assert.deepEqual(a.yards[0].edges,['W'],name+': behind the new street side');
+    assert.ok(a.assumptions.some(line=>line.startsWith('حوش خلفي')||line.startsWith('الحوش الخلفي')),name+': the yard is still said: '+a.assumptions.join(' | '));
+    // The sizes said to be drawn are the ones drawn after the edit.
+    assert.deepEqual(card(model).sizes.map(s=>s.asked),card(made).sizes.map(s=>s.asked),name);
+    assert.ok(card(model).rows.find(row=>row.key==='entrance').value.includes('الشرق'),name);
+  }
+  assert.equal(again.meta.acs_apartment.understanding.courtyard.source,'text');
+  assert.equal(back.meta.acs_apartment.understanding.courtyard.value,null);
+  // A side the visitor never named is still an assumption after an edit that does not name one.
+  const court=apartmentFromRevision('أضف فناء 4 في 5',apartmentFromBrief(brief.replace('المدخل من الشمال، ',''))).meta.acs_apartment;
+  assert.equal(court.understanding.entrance.source,'assumed'); assert.equal(court.assumptions.filter(line=>line.startsWith('لم تحدد جهة المدخل')).length,1);
+  // A drawing kept from before the brief was: what was said of it stays said.
+  const old=structuredClone(made); delete old.meta.acs_apartment.brief;
+  const oldTurned=apartmentFromRevision('اجعل المدخل من الشرق',old);
+  assert.deepEqual(keys(oldTurned),keys(made)); assert.ok(oldTurned.meta.acs_apartment.assumptions.some(line=>line.includes('خادمة')));
+}
+const isChange=(text,on=null)=>changeOf(text,on)!=='';
+{
+  // Audit 2026-12-25: a change written where a building is described was read as a new building,
+  // and refused as one this device does not draw, with an invitation to sign up.
+  for(const change of ['خلّ المدخل من الجنوب','غيّر المدخل للجنوب في العمارة','أضف فناء 4 في 5','بدون فناء','أضف دور رابع','كبّر المجلس'])
+    assert.equal(isChange(change),true,change);
+  for(const building of ['عمارة','أبي عمارة مدخلها من الجنوب','عمارة سكنية ثلاثة أدوار على أرض 25 × 30 متر','أرض 20 في 30','مبنى من أربعة أدوار على أرض ٢٠×٣٠',
+    '3 غرف نوم ومجلس وصالة','فيلا دورين','مبنى إداري','مستوصف','العمارة مدخلها جنوب وفيها 5 أدوار','محطة وقود مدخلها من الغرب','صالة أفراح بمدخل من الشمال',
+    // They open like a change and describe a building.
+    'بدون قبو، فيلا دورين','بدون مسبح، فيلا على أرض 20 في 30','المدخل من الجنوب، ثلاثة أدوار، شقتين في كل دور','بدون قبو عمارة ثلاثة أدوار 22 × 26','اجعلها فيلا دورين','غيّر التصميم إلى فيلا'])
+    assert.equal(isChange(building),false,building);
+  for(const nothing of ['مرحبا','أبي أعرف كم تكلفة بناء 400 متر','مبنى من أربعة أدوار على أرض ٢٠×٣٠']) assert.equal(namesNoBuilding(nothing),true,nothing);
+  for(const named of ['فيلا دورين','مبنى إداري','مستودع 20 في 30','3 غرف نوم وصالة','عمارة','مستوصف']) assert.equal(namesNoBuilding(named),false,named);
+}
+{
+  // One change after another, on two briefs: no line about what is not drawn is lost, added or said twice.
+  for(const brief of ['عمارة سكنية ثلاثة أدوار على أرض 40 × 40 م، عرض المبنى 28 م وعمقه 28 م، المدخل من الشمال، شقتين في كل دور، مع مسبح وغرفة خادمة',
+    'عمارة سكنية دورين، مبنى 28 × 28 م، في كل دور شقتين، كل شقة ثلاث غرف نوم ومجلس وصالة ومطبخ، مع مصعد وحديقة ومواقف']) {
+    const undrawn=model=>model.meta.acs_apartment.assumptions.filter(line=>/لم ترسمه|لم يُطبَّق/.test(line));
+    let model=apartmentFromBrief(brief); const said=undrawn(model); assert.ok(said.length,brief);
+    for(const [edit,side] of [['اجعل المدخل من الشرق','E'],['اجعل المدخل من الجنوب','S'],['أضف فناء داخلي','S'],['بدون فناء','S'],['اجعل المدخل من الغرب','W']]) {
+      model=apartmentFromRevision(edit,model);
+      assert.deepEqual(undrawn(model),said,edit); assert.equal(model.meta.acs_apartment.street_edge,side,edit);
+    }
+  }
+  // What a change does not cover never leaves undone what it can do: it is made, and the rest named beside it. A side ruled out is not taken for one asked for.
+  const drawn=apartmentFromBrief('عمارة سكنية ثلاثة أدوار 28 × 28 م، المدخل من الشمال');
+  assert.throws(()=>apartmentFromRevision('خل المدخل من الشرق وكبر المجلس',drawn),/لا يشمل تغيير الغرف/);
+  assert.throws(()=>apartmentFromRevision('لا تجعل المدخل من الشمال',drawn),/جهة/);
+  assert.equal(apartmentFromRevision('لا أريد المدخل من الشمال بل من الجنوب',drawn).meta.acs_apartment.street_edge,'S');
+}
+{
+  // The checker's sentences (26 December): a greeting, a reason, «والباقي كما هو» or what every such plan has
+  // refused the change, or had it answered «لم تذكر نوع المبنى» with his building on the screen.
+  const drawn=apartmentFromBrief('عمارة سكنية 28 × 28 م، ثلاثة أدوار، شقتين في كل دور، المدخل من الشمال');
+  const side={شرق:'E',جنوب:'S',غرب:'W'};
+  for(const [text,edge,note] of [['المدخل من الشرق والباقي كما هو','شرق',/^بقيت مقاسات المبنى وأدواره وشققه كما هي، وتغيّر توزيع الغرف مع جهة المدخل\.$/],['خلي المدخل شرق والباقي زي ما هو','شرق',/^بقيت/],
+    ['المدخل من الغرب والباقي كما هو','غرب',/^بقيت/],['المدخل من الشرق وخل كل شي على حاله','شرق',/^بقيت/],['المدخل من الشرق مع إبقاء كل شيء كما هو','شرق',/^بقيت/],['المدخل من الشرق ولا تغير شي ثاني','شرق',/^بقيت/],
+    ['السلام عليكم، ابي المدخل من الشرق','شرق'],['السلام عليكم ورحمة الله وبركاته ابي المدخل من الشرق','شرق'],['مرحبا، المدخل من الغرب','غرب'],['المدخل من الشرق والله يعطيك العافية','شرق'],['المدخل من الشرق وشكرا لكم','شرق'],
+    ['السلام عليكم خل المدخل من الشرق','شرق'],['خلي المدخل شرق، تمام؟','شرق'],['بعد إذنك خل المدخل من الشرق','شرق'],['انقل المدخل الى الشرق يا مهندس','شرق'],
+    ['المدخل من الشرق لأن الشارع الغربي مزدحم والجيران يشتكون','شرق'],['المدخل من الشرق عشان الشارع الرئيسي شرقي','شرق'],
+    ['خل المدخل من الجنوب واللوبي يفتح عليه','جنوب'],['مدخل العمارة من الشرق وكل شقة لها بابها','شرق'],
+    // The stair turns with the entrance: said, not promised.
+    ['أبي المدخل شرقي والدرج يبقى مكانه','شرق',/^تغيّر موضع الدرج مع جهة المدخل، فلا يبقى في مكانه/],['المدخل من الشرق والدرج في نفس مكانه','شرق',/^تغيّر موضع الدرج/],
+    ['عدّل المدخل: الغرب','غرب'],['عدّل المدخل إلى الغرب','غرب'],['عدل المدخل وخله من الغرب','غرب'],['عدل جهة المدخل للشرق','شرق'],['أريد تعديل المدخل إلى الشرق','شرق'],['تعديل: المدخل من الشرق','شرق'],['عدّل المدخل من الشمال إلى الجنوب','جنوب'],
+    ['ممكن تخلي المدخل من الشرق؟','شرق'],['ياليت المدخل يكون شرق','شرق'],['ابي اغير المدخل للشرق','شرق'],['خليها على الشارع الشرقي','شرق'],['الشارع عندي من الجنوب مو من الشمال','جنوب'],['لف المبنى على الجنوب','جنوب'],
+    ['حط المدخل بالجنوب','جنوب'],['المدخل المفروض يكون من الجنوب','جنوب'],['المدخل غلط، المفروض من الجنوب','جنوب'],['أبغى أغير مكان المدخل ويصير من الشرق','شرق'],['المدخل مو من الشمال، من الجنوب','جنوب'],
+    ['لا أريد المدخل من الشمال ولا من الشرق، من الجنوب','جنوب'],
+    // What he wants kept, and the side alone: the entrance is the one thing here that has a side.
+    ['المدخل على الشارع الشرقي والباقي نفس الشي','شرق',/^بقيت/],['المدخل من الشرق وما أبي تغيير ثاني','شرق',/^بقيت/],['المدخل من الشرق ومن غير ما تلمس الباقي','شرق',/^بقيت/],['المدخل من الشرق وابقي الشقق كما هي','شرق',/^بقيت/],
+    ['المدخل من الشرق مع الحفاظ على عدد الشقق','شرق',/^بقيت/],['المدخل من الشرق وعدد الأدوار نفسه','شرق',/^بقيت/],['المدخل من الشرق ونفس عدد الأدوار','شرق',/^بقيت/],['please move the entrance to the east, keep the rest as is','شرق',/^بقيت/],
+    ['المدخل من الشرق وخلاص','شرق'],['المدخل من الشرق وألف شكر','شرق'],['خله من الشرق','شرق'],['أبيه من الشرق','شرق'],['من الشرق أفضل','شرق'],['الشرق','شرق'],
+    // Words that are not understood do not stop the change, and are named beside it.
+    ['خل المدخل من الشرق وابغى الموضوع يخلص بسرعة','شرق',/^لم نفهم من كلامك: «ابغى الموضوع يخلص بسرعة»، فلم نغيّر بسببه شيئًا\.$/]]) {
+    assert.equal(isChange(text,drawn),true,text);
+    const changed=apartmentFromRevision(text,drawn);
+    assert.equal(changed.meta.acs_apartment.street_edge,side[edge],text);
+    if(note) assert.match(changeNote(text,drawn,changed),note,text); else assert.equal(changeNote(text,drawn,changed),'',text);
+  }
+  for(const [text,note] of [['أضف فناء داخلي للتهوية والإضاءة',''],['أضف فناء داخلي يدخل الشمس والهواء',''],['أضف فناء داخلي عشان الهواء',''],['أضف فناء 4 في 5 وابغى الموضوع يخلص بسرعة','لم نفهم من كلامك: «ابغى الموضوع يخلص بسرعة»، فلم نغيّر بسببه شيئًا.']]) {
+    const changed=apartmentFromRevision(text,drawn);
+    assert.deepEqual(changed.meta.acs_apartment.courtyard.rect_m.slice(2),[4,5],text); assert.equal(changeNote(text,drawn,changed),note,text);
+    assert.equal(isChange(text,drawn),true,text);
+  }
+  // A negation is a requirement: these drew a courtyard for the customer who refused one.
+  const withCourt=apartmentFromRevision('أضف فناء 4 في 5',drawn);
+  for(const text of ['ما نبي فناء','ما أبغى فناء','ما نبغى فناء','لا نريد فناء','لا تحط فناء','لا تضع فناء','بلاش فناء','من غير فناء','مو لازم فناء','ما له داعي الفناء','الفناء ما أبيه','الفناء ما نبيه','الفناء ما له داعي','الفناء غير مطلوب','إلغاء الفناء','ابي تحذف الفناء','شيلوا الفناء','without a courtyard','remove the courtyard']) {
+    assert.equal(apartmentFromRevision(text,withCourt).meta.acs_apartment.courtyard,undefined,text);
+    assert.equal(apartmentFromBrief('عمارة سكنية 28 × 28 م، ثلاثة أدوار، شقتين في كل دور، '+text).meta.acs_apartment.courtyard,undefined,text);
+  }
+  const both=apartmentFromRevision('الفناء ما أبيه والمدخل من الشرق',withCourt).meta.acs_apartment; assert.deepEqual([both.courtyard,both.street_edge],[undefined,'E']);
+  for(const text of ['فناء غير مسقوف','أبي فناء لا تغطيه','أبي فناء ما أبيه مسقوف']) assert.deepEqual(apartmentFromRevision(text,drawn).meta.acs_apartment.courtyard.rect_m.slice(2),[4,5],text+' asks for an open one');
+  // What the change cannot do is still named in his words: beside the drawing where the rest could be made, and alone where nothing could.
+  for(const [text,named] of [['السلام عليكم، المدخل من الشرق واللون أبيض','لا يشمل هذا التعديل: «اللون أبيض»'],['المدخل من الشرق والدرج قدامه','لا يشمل هذا التعديل: «الدرج قدامه»'],
+    ['خل المدخل من الشرق وغرف النوم بعيدة عن الشارع','لا يشمل هذا التعديل: «غرف النوم بعيدة عن الشارع»'],['المدخل من الشرق والمجلس قريب من المدخل','لا يشمل هذا التعديل: «المجلس قريب من المدخل»'],['المدخل من الشرق والباقي كما هو وضيف بلكونة','لا يشمل هذا التعديل: «ضيف بلكونة»'],['المدخل من الشرق وخلي الأدوار أربعة','لا يشمل هذا التعديل: «خلي الأدوار أربعة»'],['المدخل من الشرق ومدخل السيارات من الغرب','لا يشمل هذا التعديل: «مدخل السيارات من الغرب»']]) {
+    assert.equal(isChange(text,drawn),true,text);
+    const after=apartmentFromRevision(text,drawn); assert.equal(after.meta.acs_apartment.street_edge,'E',text); assert.ok(changeNote(text,drawn,after).includes(named),text+': '+changeNote(text,drawn,after));
+  }
+  // A height or the entrance's own width with the side is refused as before: the building would be another one.
+  for(const [text,named] of [['المدخل من الشرق وارتفاع الدور 3.5','«ارتفاع الدور 3.5»'],['المدخل من الشرق بعرض 3 متر','«المدخل من الشرق بعرض 3 متر»'],['أضف منور للتهوية','«أضف منور للتهوية»'],['عدل السور','«عدل السور»'],['المطبخ أكبر','«المطبخ أكبر»'],['أبغى المطبخ يكون أكبر','«أبغى المطبخ يكون أكبر»'],['المجلس أكبر','«المجلس أكبر»'],['الدرج قدام','«الدرج قدام»'],['الشقق صغيرة','«الشقق صغيرة»']]) {
+    assert.equal(isChange(text,drawn),true,text);
+    assert.throws(()=>apartmentFromRevision(text,drawn),error=>error.message.includes(named)&&!/نوع المبنى/.test(error.message),text);
+  }
+  // A change that leaves everything as it was says so, and a wish about the court with no size in it is asked for one: both
+  // were shown as done. What he is told to write is then drawn, on each side of the entrance.
+  const court45=apartmentFromRevision('أضف فناء 4 في 5',drawn), same=(a,b)=>JSON.stringify([a.floors,a.site])===JSON.stringify([b.floors,b.site]), rectOf=model=>model.meta.acs_apartment.courtyard?.rect_m.slice(2);
+  for(const text of ['كبّر الفناء','كبّر الفناء شوي','ابغى الفناء أكبر شوي','الفناء صغير','ابغى فناء أكبر','خلّي الفناء أصغر','الفناء كبير مرة','اجعل الفناء أوسع من كذا','كبّر الفناء الداخلي أكثر','وسّع الحوش','زد مساحة الفناء','الفناء يكون أكبر لو سمحت','أضف فناء داخلي','خلي الفناء مفتوح للسماء'])
+    assert.throws(()=>apartmentFromRevision(text,court45),/^Error: لم يتغيّر شيء\. الفناء الآن 4 × 5 م\. اكتب ما تريده للفناء الداخلي بمقاسه الصافي، مثل «فناء 5 × 6 م»/,text);
+  assert.throws(()=>apartmentFromRevision('احذف الفناء',drawn),/لا يوجد فناء في هذا المبنى/); assert.throws(()=>apartmentFromRevision('المدخل من الشمال',drawn),/المدخل من الشمال الآن\. لنقله اكتب الجهة الجديدة وحدها، مثل «المدخل من الجنوب»/);
+  for(const [size,side] of [['24×28','الشرق'],['28×28','الغرب'],['28×24','الشمال'],['30×24','الجنوب'],['22×26','الشمال']]) {
+    const with_=apartmentFromBrief('عمارة سكنية '+size+' ثلاثة أدوار، شقتين في كل دور، مع فناء داخلي، المدخل من '+side), now=rectOf(with_).join(' × ')+' م';
+    let told; try { apartmentFromRevision('كبّر الفناء شوي',with_); } catch(error) { told=error.message; }
+    const sizes=[...told.matchAll(/[\d.]+ × [\d.]+ م/g)].map(m=>m[0]); assert.equal(sizes[0],now,told); assert.equal(sizes.length,4,told); assert.notEqual(sizes[1],now,told);
+    for(const other of sizes.slice(1)) assert.equal(rectOf(apartmentFromRevision('فناء '+other,with_)).join(' × ')+' م',other,size+' '+side+': '+told);
+  }
+  // The side is moved whatever is said of the court beside it, and the court that stayed is named.
+  for(const text of ['المدخل من الشرق وكبّر الفناء شوي','المدخل من الشرق ولا تصغر الفناء','المدخل من الشرق، الفناء كبير كفاية','المدخل من الشرق عشان يكون الفناء واسع','المدخل من الشرق وكبّر الفناء']) {
+    const moved=apartmentFromRevision(text,court45); assert.deepEqual([moved.meta.acs_apartment.street_edge,rectOf(moved)],['E',[4,5]],text); assert.match(changeNote(text,court45,moved),/بقي الفناء 4 × 5 م\. لتغييره اكتب مقاسه الصافي وحده\./,text);
+  }
+  assert.equal(changeNote('المدخل من الشرق',court45,apartmentFromRevision('المدخل من الشرق',court45)),'');
+  // The side this page had assumed, named by him, is no reason to drop what he said of the court.
+  const guessed=apartmentFromBrief('عمارة سكنية 24×28 م، ثلاثة أدوار، كل دور شقتين، مع فناء داخلي');
+  assert.deepEqual([guessed.meta.acs_apartment.street_edge,guessed.meta.acs_apartment.understanding.entrance.source],['N','assumed']);
+  for(const text of ['المدخل من الشمال وكبّر الفناء شوي','صغّر الفناء والمدخل من الشمال','المدخل من الشمال والفناء أوسع']) {
+    const named=apartmentFromRevision(text,guessed); assert.deepEqual([named.meta.acs_apartment.understanding.entrance.source,rectOf(named)],['text',[4,5]],text); assert.match(changeNote(text,guessed,named),/بقي الفناء 4 × 5 م/,text);
+  }
+  assert.equal(changeNote('المدخل من الشمال',guessed,apartmentFromRevision('المدخل من الشمال',guessed)),'');
+  // The size the court has, asked for again, changes nothing; one this page had chosen for him becomes his.
+  for(const text of ['رجّع الفناء 4×5','خلّ الفناء 4 × 5 م']) assert.throws(()=>apartmentFromRevision(text,court45),/^Error: لم يتغيّر شيء: الفناء 4 × 5 م الآن\.$/,text);
+  assert.equal(apartmentFromRevision('خلّ الفناء 4 × 5 م',guessed).meta.acs_apartment.courtyard.size_source,'client_stated');
+  // The largest court he is told of is the largest there is, to 0.1 m, and the opposite side always takes the same building.
+  for(const size of ['24×24','18×30','21×23']) for(const side of ['الشمال','الشرق']) {
+    let on,told; try { on=apartmentFromBrief('عمارة سكنية '+size+' ثلاثة أدوار، شقتين في كل دور، المدخل من '+side); apartmentFromRevision('كبّر الفناء',on); } catch(error) { told=error.message; }
+    if(!on||/لا يتسع/.test(told)) continue;
+    const [w,d]=told.match(/في هذا المبنى ([\d.]+) × ([\d.]+)/).slice(1).map(Number), fits=(a,b)=>{ try { apartmentFromRevision('فناء '+a.toFixed(1)+' × '+b.toFixed(1)+' م',on); return true; } catch { return false; } };
+    assert.equal(fits(w,d),true,size+side+told); assert.equal(fits(w+.1,d),false,size+side+told); assert.equal(fits(w,d+.1),false,size+side+told);
+    let same_; try { apartmentFromRevision('المدخل من '+side,on); } catch(error) { same_=error.message.match(/مثل «([^»]+)»/)[1]; }
+    assert.ok(apartmentFromRevision(same_,apartmentFromRevision(told.match(/مثل «([^»]+)»/)[1],on)),size+' '+same_);
+  }
+  // A removal or a move ruled out is never carried out, and one asked for always is (two checkers, 27 December).
+  for(const court of ['الفناء','الحوش','الفناء الداخلي']) for(const lead of ['','المدخل من الجنوب و','المدخل من الجنوب، ']) {
+    for(const verb of ['لا تحذف','لا تحذفوا','لا تشيل','لا تلغي','لا تزيل','ما تحذف','ما ابيك تحذف','ما نبي نحذف','ما ابغاك تشيل','لا نريد حذف','لا اريد ان احذف','ما ابي احذف','ما ودي احذف','بدون حذف','بدون إلغاء','بدون ما تشيل','من غير ما تحذف','من دون حذف','رجاء عدم إزالة','مو قصدي احذف','ليش تحذف','ممنوع حذف']) {
+      const text=lead+verb+' '+court; let after; try { after=apartmentFromRevision(text,court45); } catch(error) { assert.match(error.message,/^لم يتغيّر شيء\. الفناء الآن 4 × 5 م/,text); }
+      if(lead) assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after)],['S',[4,5]],text); else assert.equal(after,undefined,text);
+    }
+    for(const verb of ['احذف','شيل','الغ','أزل','ابي احذف','ابغى تشيل','لا تنسى تحذف','اريد حذف','ممكن تحذف','بدون','ما ابي','ما نحتاج','بلاش','لا، احذف'])
+      assert.equal(apartmentFromRevision(lead+verb+' '+court,court45).meta.acs_apartment.courtyard,undefined,lead+verb+' '+court);
+  }
+  assert.deepEqual(rectOf(apartmentFromRevision('كبّر الفناء إلى 5×6 ولا تحذف الفناء',court45)),[5,6]);
+  assert.deepEqual(rectOf(apartmentFromBrief('عمارة سكنية 28×28 ثلاثة أدوار شقتين في كل دور فيها فناء داخلي ولا تلغي الفناء')),[4,5]);
+  assert.throws(()=>apartmentFromRevision('do not remove the courtyard',court45),/لم يتغيّر شيء/); assert.equal(apartmentFromRevision('remove the courtyard',court45).meta.acs_apartment.courtyard,undefined);
+  for(const [name,to] of [['جنوب','S'],['شرق','E'],['غرب','W']]) {
+    for(const verb of ['لا تنقل المدخل إلى ال','لا تنقل المدخل ل','لا تغيّر المدخل لل','لا تحوّل المدخل لل','لا يصير المدخل من ال','لا تخلون المدخل من ال','لا تجعل المدخل من ال','ما ابيك تنقل المدخل لل','بدون نقل المدخل لل','لا اريد نقل المدخل إلى ال','المدخل لا ينتقل لل'])
+      for(const tail of ['','، والفناء كما هو']) { let after; try { after=apartmentFromRevision(verb+name+tail,court45); } catch { continue; } assert.notEqual(after.meta.acs_apartment.street_edge,to,verb+name+tail); }
+    for(const verb of ['انقل المدخل إلى ال','انقل المدخل لل','غيّر المدخل لل','حوّل المدخل لل','المدخل يصير من ال','ابيك تنقل المدخل لل','لا تنسى تنقل المدخل لل']) assert.equal(apartmentFromRevision(verb+name,drawn).meta.acs_apartment.street_edge,to,verb+name);
+  }
+  // «ليش ما …؟» asks for it, and a move ruled out leaves the entrance where it is beside a change that is asked for.
+  for(const text of ['ليش ما تخلي المدخل من الجنوب؟','ليش ما ننقل المدخل للجنوب؟']) assert.equal(apartmentFromRevision(text,court45).meta.acs_apartment.street_edge,'S',text);
+  assert.equal(apartmentFromRevision('ليش ما نشيل الفناء؟',court45).meta.acs_apartment.courtyard,undefined);
+  for(const [text,court] of [['احذف الفناء ولا تنقل المدخل للجنوب',undefined],['فناء 5×6 ولا تنقل المدخل للجنوب',[5,6]]]) { const after=apartmentFromRevision(text,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after)],['N',court],text); }
+  // What he rules out of a removal is no request: nothing of the draft is removed by the change beside it.
+  for(const tail of ['وخل الفناء ولا تحذفه','، الفناء خله ولا تشيله','ولا تحذف شيء','ولا تحذف أي غرفة','ولا تحذف الدرج','ولا تلمس شي غيره','بدون حذف أي شيء']) {
+    const after=apartmentFromRevision('المدخل من الجنوب '+tail,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after)],['S',[4,5]],tail); }
+  assert.throws(()=>apartmentFromRevision('المدخل من الجنوب واحذف الدرج',court45),/لا يشمل/); assert.throws(()=>apartmentFromRevision('المدخل من الجنوب ولا تحذف الدرج، كبّر المجلس',court45),/لا يشمل/);
+  // The court goes only where that is asked for. Any other word before «تحذف» or «حذف» keeps it: no list holds every way to forbid
+  // or to ask (eleventh look, 27 December: 42 of 72 such sentences deleted it).
+  for(const ban of ['إياك تحذف','إياك وحذف','وأوعى تشيل','انتبه تحذف','احذر من حذف','حذاري تلغي','بلاش تحذف','لا داعي تحذف','لا داعي لحذف','ما في داعي تحذف','ما يحتاج نحذف','لا حاجة لحذف','مو شرط تحذف','مو معناه تحذف','مو ضروري حذف','ليس ضروري حذف','أرفض حذف','ما أوافق على حذف','لست موافق على حذف','لا أفضل حذف','لا أرغب في حذف','لا أحبذ إزالة','لا تحاول تحذف','لا تقوم بحذف','لا تفكر تشيل','ما طلبت حذف','ما قلت لك احذف','لا يصير تحذف','لا يجوز حذف','مستحيل نحذف','ما نقدر نشيل','خايف تحذف','يهمني عدم حذف',
+    'هل تنصح نحذف','كيف تحذف','كم تكلفة حذف','هل يمكن حذف','وش رأيك نحذف','ليش بتحذف','قبل ما تحذف','وش يصير لو نحذف']) {
+    assert.throws(()=>apartmentFromRevision(ban+' الفناء',court45),/^Error: لم يتغيّر شيء\. الفناء الآن 4 × 5 م/,ban);
+    for(const join of [' و','، ']) { const text='المدخل من الجنوب'+join+ban.replace(/^و/,'')+' الفناء', after=apartmentFromRevision(text,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after)],['S',[4,5]],text); }
+  }
+  for(const order of ['نبي نشيل الفناء','أبيك تشيل الفناء','أبغاك تحذف الفناء','ممكن نلغي الفناء؟','ياليت تشيلون الفناء','لازم نحذف الفناء','لا بد من حذف الفناء','لا مانع من حذف الفناء','مو مشكلة احذف الفناء','حذف الفناء','إلغاء الفناء الداخلي','إزالة الحوش','أريد إزالة الفناء','المطلوب حذف الفناء','الرجاء حذف الفناء','قررنا نشيل الفناء','خلنا نحذف الفناء','لو سمحت احذف لي الفناء','please remove the courtyard'])
+    for(const [lead,edge] of [['','N'],['المدخل من الجنوب، ','S']]) { const after=apartmentFromRevision(lead+order,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after)],[edge,undefined],lead+order); }
+  for(const [tail,court] of [['إياك تحذف الفناء',true],['مع فناء داخلي وما نبي نشيل الفناء',true],['مع فناء داخلي ولا داعي لحذف الفناء',true],['شيل الفناء',false],['بدون فناء',false],['نبي نحذف الفناء',false]])
+    assert.equal(!!apartmentFromBrief('عمارة سكنية 28×28 م، ثلاثة أدوار، شقتين في كل دور، '+tail).meta.acs_apartment.courtyard,court,tail);
+  // A court he keeps where there is none is not drawn.
+  for(const text of ['لا تحذف الفناء','إياك تشيل الفناء']) assert.throws(()=>apartmentFromRevision(text,drawn),/يمكنك تعديل الفناء أو تحديد جهة المدخل/,text);
+  assert.equal(apartmentFromRevision('المدخل من الجنوب ولا تحذف الفناء',drawn).meta.acs_apartment.courtyard,undefined);
+  // So is the entrance: «إياك تنقل المدخل للجنوب» moved it there.
+  for(const ban of ['إياك تنقل المدخل للجنوب','ما يحتاج ننقل المدخل للجنوب','لا داعي لنقل المدخل إلى الجنوب','ممنوع المدخل من الجنوب','أرفض المدخل من الجنوب','المدخل من الجنوب ما أبيه','المدخل من الجنوب مرفوض']) assert.throws(()=>apartmentFromRevision(ban,drawn),/لا تريد المدخل من الجنوب/,ban);
+  for(const text of ['ليش المدخل مو من الجنوب؟','ليش المدخل ما يصير من الجنوب؟']) assert.throws(()=>apartmentFromRevision(text,drawn),error=>!/لا تريد/.test(error.message),text);
+  // A court's size said by pronoun after the court is the court's, and a word that begins with «و» is quoted whole.
+  for(const text of ['الفناء صغير، كبّره إلى 5 × 6 م','الفناء ضيق، وسّعه إلى 5 × 6 م','الفناء صغير، أبغاه 5×6','الفناء صغير، ودي يكون 5×6','كبّر الفناء شوي، يعني 5 × 6','لا تحذف الفناء، كبّره إلى 5 × 6 م','لا تحذف الفناء، خل مقاسه 5 × 6']) assert.deepEqual(rectOf(apartmentFromRevision(text,court45)),[5,6],text);
+  assert.throws(()=>apartmentFromRevision('الفناء حلو، ودي المجلس أكبر',court45),/«ودي المجلس أكبر»/); assert.throws(()=>apartmentFromRevision('الفناء صغير، كبّر المجلس إلى 5 × 6',court45),/لا يشمل|المجلس/);
+  // ... and so is a resize with no size in it, and the reason it goes (page checker, 27 December: the entrance beside it was refused with it).
+  for(const text of ['الفناء صغير، كبّره شوي','الفناء ضيق، وسّعه شوي','الفناء صغير، أبيه أكبر','الفناء كبير، صغّره متر','الفناء صغير، كبّره 2 متر','الفناء كبير، نبيه أصغر']) {
+    assert.throws(()=>apartmentFromRevision(text,court45),/^Error: لم يتغيّر شيء\. الفناء الآن 4 × 5 م\. .*أكبر فناء/,text);
+    const both='انقل المدخل للشرق، و'+text, after=apartmentFromRevision(both,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after),changeNote(both,court45,after)],['E',[4,5],'بقي الفناء 4 × 5 م. لتغييره اكتب مقاسه الصافي وحده.'],both); }
+  for(const why of ['ما نحتاجه','ماله داعي','ما ينفعنا','ياخذ مساحة','لأنه ياخذ مساحة']) { const text='شيل الفناء، '+why, after=apartmentFromRevision(text,court45); assert.deepEqual([rectOf(after),changeNote(text,court45,after)],[undefined,'حذفنا الفناء الداخلي. لإعادته اكتب «أضف فناء 4 × 5 م».'],text); }
+  { const text='المدخل من الشرق، أبغاه أوسع'; assert.match(changeNote(text,court45,apartmentFromRevision(text,court45)),/^لا يشمل هذا التعديل: «أبغاه أوسع»/); }
+  // A refusal takes the court away only where it is said of the court and of nothing else (words checker, 27 December): «تغطية الفناء غير مطلوبة»,
+  // «ما نبي الفناء يتغير» and «ما أستغني عن الفناء» drew the building without it, and a description with one of them was refused.
+  const whole=tail=>apartmentFromBrief('عمارة سكنية 28×28 م، ثلاثة أدوار، شقتين في كل دور، المدخل من الجنوب، مع فناء داخلي، '+tail);
+  for(const stays of ['حذف الفناء ممنوع','حذف الفناء غير مطلوب','حذف الفناء ما نبيه','حذف الفناء ماله داعي','إلغاء الفناء ممنوع','شيل الفناء ممنوع','تغيير الفناء غير مطلوب','تغطية الفناء غير مطلوبة','سقف الفناء ما نبيه','نافورة الفناء غير مطلوبة','البناء في الفناء ممنوع','باب على الفناء ما نبيه',
+    'ما نبي الفناء يتغير','ما نبي الفناء ينحذف','ممنوع الفناء ينلمس','لا أريد الفناء يتأثر','مو لازم الفناء كبير','ما نبي الفناء ضيق','ما نبي الفناء كذا','لا أريد الفناء بهذا الحجم','ما أستغني عن الفناء','لا نستغني عن الفناء الداخلي','ما نقدر نستغني عن الفناء']) {
+    const text='المدخل من الجنوب، و'+stays, after=apartmentFromRevision(text,court45);
+    assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after),changeNote(text,court45,after)],['S',[4,5],'بقي الفناء 4 × 5 م. لتغييره اكتب مقاسه الصافي وحده.'],text);
+    assert.throws(()=>apartmentFromRevision(stays,court45),/^Error: (?:لا يشمل هذا التعديل: .*\. )?لم يتغيّر شيء\. الفناء الآن 4 × 5 م/,stays);
+    assert.deepEqual([whole(stays).meta.acs_apartment.street_edge,rectOf(whole(stays))],['S',[4,5]],stays); }
+  for(const goes of ['الفناء غير مطلوب','الفناء ما نبيه','الفناء الداخلي ماله داعي','ما نبي الفناء','ما نبي فناء أبدا','ما نبي الفناء خلاص','ما نبي الفناء لأنه ياخذ مساحة','ما نبي الفناء وسط المبنى','ما نبي الفناء احذفه','ما نحتاج الفناء احذف الفناء','لا نحتاج إلى الفناء','نستغني عن الفناء','بدون الفناء الداخلي','شيل الفناء لا هنت','شيل الفناء ما نبيه','مو لازم الفناء، احذفوه','خلاص ما نبي فناء، امسحوه','ما نبي الفناء، احذفوه من المخطط','ما فيه مشكلة احذفوا الفناء']) {
+    const after=apartmentFromRevision(goes,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after),changeNote(goes,court45,after)],['N',undefined,'حذفنا الفناء الداخلي. لإعادته اكتب «أضف فناء 4 × 5 م».'],goes); }
+  // What the page always took for a refusal is one whatever word follows (both checkers, 27 December): «بدون فناء تتكون من ثلاثة أدوار» drew a
+  // court, or took the building's 20×25 for its size, and «احذف الفناء يعطيك العافية» left it. Never a court added by words that refuse one.
+  for(const none of ['بدون فناء تتكون من ثلاثة أدوار','بدون فناء تصميم حديث','بدون فناء تشطيب فاخر','بدون فناء يكون الدرج في الوسط','بدون فناء تكون الشقق واسعة','بدون فناء داخلي تتوزع الشقق حول الدرج','بدون فناء يعني استغلال كامل المساحة','بدون فناء مسقوف','بلا فناء تضم مصعدًا','لا يوجد بها فناء يوجد بها مصعد','من غير فناء يكون المدخل واسع','لا أريد فناء تكون الشقق واسعة','ما أبي فناء كبير'])
+    { const a=apartmentFromBrief('عمارة سكنية 28×28 م، ثلاثة أدوار، شقتين في كل دور، المدخل من الجنوب، '+none).meta.acs_apartment; assert.deepEqual([a.street_edge,a.courtyard],['S',undefined],none); }
+  { const a=apartmentFromBrief('أبي عمارة سكنية بدون فناء تكون 20×25 وثلاثة أدوار').meta.acs_apartment; assert.deepEqual([a.width_m,a.depth_m,a.courtyard],[20,25,undefined]); }
+  for(const goes of ['احذف الفناء يعطيك العافية','احذف الفناء تسلم','احذف الفناء الكبير','شيل الفناء ياخذ مساحة كبيرة','شيل الفناء مو ضروري','نبي نشيل الفناء\nتسلم','خلونا نشيل الفناء','بدون فناء يعطيك العافية','بدون فناء تكون الشقق أوسع','بدون فناء كبير','ما أبي فناء كبير','ما أبي الفناء كبير وما له فايدة']) {
+    assert.equal(rectOf(apartmentFromRevision(goes,court45)),undefined,goes);
+    for(const plan of [court45,drawn]) { const a=apartmentFromRevision('المدخل من الجنوب و'+goes,plan).meta.acs_apartment; assert.deepEqual([a.street_edge,a.courtyard],['S',undefined],goes); } }
+  // A courtesy or another's wish before the verb is no doubt about it; a negation on it still is.
+  for(const lead of ['لو سمحت تشيل','ما عليك أمر تشيل','لا هنت نشيل','يا مهندس نحذف','تكفى تحذف','المالك يبي نشيل','خلاص نحذف']) assert.equal(rectOf(apartmentFromRevision(lead+' الفناء',court45)),undefined,lead);
+  for(const lead of ['لو سمحت لا تشيل','المالك ما يبي نشيل','ليش تبي تشيل','يا مهندس لا تحذف','خلاص ما نبي نشيل','ما عليك أمر لا تشيل','لا يا أخي تشيل','يا خوفي تشيل']) assert.throws(()=>apartmentFromRevision(lead+' الفناء',court45),/^Error: لم يتغيّر شيء\. الفناء الآن 4 × 5 م/,lead);
+  // «ما أبي الفناء مسقوف» says only what it is not to be: the court stays at its own size, and is never answered as one asked for with a roof.
+  { const court46=apartmentFromBrief('عمارة سكنية 28×28 م، ثلاثة أدوار، شقتين في كل دور، المدخل من الشمال، مع فناء داخلي 4 × 6 م');
+    for(const kept of ['ما أبي الفناء مسقوف','ما نبي الفناء مسقوف','ما أبي الفناء يتغير','لا أريد الفناء ضيقًا','ما أبي الفناء بهذا الشكل']) {
+      assert.deepEqual(rectOf(apartmentFromRevision('المدخل من الجنوب و'+kept,court46)),[4,6],kept);
+      assert.throws(()=>apartmentFromRevision(kept,court46),/^Error: لم يتغيّر شيء\. الفناء الآن 4 × 6 م/,kept);
+      assert.deepEqual(rectOf(whole(kept)),[4,5],kept); } }
+  // The size said after it is the one he wants, and a whole description in the dialog asks for its court.
+  for(const text of ['ما أبي الفناء صغير، خله 5×6','ما أبي الفناء صغير خله 5×6','ما نبي الفناء بهالصغر خله 5×6']) assert.deepEqual(rectOf(apartmentFromRevision(text,court45)),[5,6],text);
+  assert.deepEqual(rectOf(apartmentFromRevision('عمارة سكنية 28×28 م، ثلاثة أدوار، شقتين في كل دور، المدخل من الجنوب، مع فناء داخلي، ما يحتاج الفناء سقف',drawn)),[4,5]);
+  assert.equal(rectOf(apartmentFromRevision('ما أبي الفناء 4×4',court45)),undefined);
+  for(const text of ['ما نبي الفناء يتغير','لا نريد الفناء يصغر','ما نبي فناء ياخذ مساحة']) assert.equal(rectOf(apartmentFromRevision('المدخل من الجنوب و'+text,drawn)),undefined,text);
+  { const text='أضف فناء 4×5 بدون سقف زجاجي', after=apartmentFromRevision(text,drawn); assert.deepEqual([rectOf(after),changeNote(text,drawn,after)],[[4,5],''],text); }
+  // A second thing after «ولا» is refused only where the first is (words checker, 27 December): «لا تحذف الدرج ولا الفناء» took the court away.
+  for(const keeps of ['لا تحذف الدرج ولا الفناء','لا تلمس الدرج ولا الفناء','ولا تلمس المصعد ولا الفناء','بدون ما يتأثر الدرج ولا الفناء','لا الفناء']) {
+    const text='انقل المدخل للجنوب '+keeps, after=apartmentFromRevision(text,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after)],['S',[4,5]],text); }
+  for(const keeps of ['لا تنسون المصعد ولا الفناء','ما نبي المطبخ على الشارع ولا الفناء']) assert.deepEqual(rectOf(whole(keeps)),[4,5],keeps);
+  assert.throws(()=>apartmentFromRevision('لا تحذف الدرج ولا الفناء',court45),/^Error: لم يتغيّر شيء\. الفناء الآن 4 × 5 م/);
+  for(const goes of ['ما نبي قبو ولا فناء','ما نبي المسبح ولا الفناء','لا نريد ملحق ولا مسبح ولا فناء','بدون قبو ولا فناء']) {
+    assert.equal(rectOf(apartmentFromRevision('المدخل من الجنوب، '+goes,drawn)),undefined,goes);
+    assert.equal(rectOf(apartmentFromBrief('عمارة سكنية 28×28 م، ثلاثة أدوار، شقتين في كل دور، المدخل من الجنوب، '+goes)),undefined,goes); }
+  for(const goes of ['ما نبي قبو ولا فناء','ما نبي المسبح ولا الفناء']) assert.equal(rectOf(apartmentFromRevision(goes,court45)),undefined,goes);
+  // The street's width is taken out before the court's size is read, and what is said of its roof stays: a court with a roof was drawn open with no word.
+  for(const text of ['الشارع عرضه 20 م، أبي الفناء مسقوف','أبي فناء مسقوف، الشارع عرضه 20 م','المدخل على الشارع الجنوبي عرض 20 وخل الفناء مسقوف']) for(const read of [()=>apartmentFromRevision(text,court45),()=>apartmentFromRevision(text,drawn),()=>apartmentFromBrief('عمارة سكنية 28×28 م، ثلاثة أدوار، شقتين في كل دور، '+text)]) assert.throws(read,/طلبت فناءً مسقوفاً/,text);
+  assert.deepEqual(rectOf(apartmentFromRevision('الشارع من الجنوب وأبي فناء عرض 5 وطول 6',court45)),[5,6]);
+  { const a=apartmentFromRevision('المدخل من الجنوب مع فناء داخلي، على شارع 15\nعمارة سكنية 28×28 م',drawn).meta.acs_apartment; assert.deepEqual([a.street_edge,rectOf({meta:{acs_apartment:a}})],['S',[4,5]]); }
+  // «ما فيه فناء» with a request after it says what is missing, and is no refusal.
+  for(const asks of ['ما فيه فناء، أضف فناء','ما فيه فناء أضفه','مخططي القديم ما فيه فناء وأبي فناء','المبنى بدون فناء، أضف فناء','لا يوجد فناء، أضف فناء']) assert.deepEqual(rectOf(apartmentFromRevision(asks,drawn)),[4,5],asks);
+  assert.deepEqual(rectOf(apartmentFromRevision('ما فيه فناء، أضف فناء 5×6',drawn)),[5,6]);
+  // The size after a refusal ends in a full stop too, a refusal never runs over a line, and a removal kept for later is none.
+  assert.deepEqual(rectOf(apartmentFromRevision('ما أبي الفناء صغير، خله 5×6. شكرا',court45)),[5,6]);
+  assert.equal(rectOf(apartmentFromRevision('ابيك تشيل الفناء\nلا تغير المدخل',court45)),undefined);
+  assert.equal(apartmentFromBrief('عمارة سكنية 22×25 م، ثلاثة أدوار، شقتين في كل دور\nالمدخل من الشرق\nغير مطلوب: قبو').meta.acs_apartment.street_edge,'E');
+  { const form=court=>apartmentFromBrief('النوع: عمارة سكنية\nالمقاس: 28×28 م\nعدد الأدوار: 3\nالشقق: شقتين في كل دور\nالمدخل: الجنوب\nقبو: لا\nفناء: '+court).meta.acs_apartment; assert.deepEqual([form('نعم').street_edge,rectOf({meta:{acs_apartment:form('نعم')}})],['S',[4,5]]); }
+  for(const later of ['يمكن نحذف الفناء بعدين','ممكن نحذف الفناء لو احتجنا','أنت تبي تحذف الفناء؟']) assert.throws(()=>apartmentFromRevision(later,court45),/^Error: لم يتغيّر شيء\. الفناء الآن 4 × 5 م/,later);
+  // «إذا ممكن» before an order is a courtesy; «إذا» alone still asks.
+  for(const text of ['المدخل من الجنوب إذا ممكن احذف الفناء','المدخل من الجنوب، إذا سمحت احذف الفناء']) { const a=apartmentFromRevision(text,court45).meta.acs_apartment; assert.deepEqual([a.street_edge,a.courtyard],['S',undefined],text); }
+  assert.throws(()=>apartmentFromRevision('إذا احذف الفناء وش يصير',court45),/^Error: لم يتغيّر شيء/);
+  // What the building does not have («المبنى ما فيه قبو») asks for nothing, before the change or after it; what it is to have still stops it.
+  for(const thing of ['قبو','مسبح','ملحق']) for(const none of ['ما فيه '+thing,'المبنى ما فيه '+thing,'العمارة ما فيها '+thing]) for(const text of [none+'، المدخل من الجنوب','المدخل من الجنوب. '+none])
+    assert.equal(apartmentFromRevision(text,court45).meta.acs_apartment.street_edge,'S',text);
+  for(const text of ['المدخل من الجنوب، نبي قبو','المدخل من الجنوب، الدور فيه قبو']) assert.throws(()=>apartmentFromRevision(text,court45),/يتضمن وصفك قبواً/,text);
+  // «المدخل وليس الفناء» names what is not to be touched (sixteenth look, 27 December): it took the court away without a word.
+  for(const contrast of ['وليس الفناء','وليس من الفناء','ليس الفناء','وليست الباحة الداخلية']) {
+    const text='انقل المدخل للجنوب '+contrast, after=apartmentFromRevision(text,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after)],['S',[4,5]],text); }
+  for(const contrast of ['غيّر المدخل وليس الفناء','أقصد المدخل وليس الفناء','احذف الحديقة وليس الفناء','كبّر الصالة وليس الفناء']) assert.throws(()=>apartmentFromRevision(contrast,court45),/لم يتغيّر شيء\. الفناء الآن 4 × 5 م/,contrast);
+  for(const none of ['ليس فيها فناء','وليس فيها فناء','الفناء ليس مطلوبًا','بدون فناء']) assert.equal(rectOf(apartmentFromBrief('عمارة سكنية 28×28 م، ثلاثة أدوار، '+none)),undefined,none);
+  // «ما فيه فناء» over a building without one is what he misses, unless he says that it suits him.
+  for(const missed of ['ما فيه فناء','ما فيه فناء، ممكن تضيفونه؟','ما فيه فناء، نحتاجه للتهوية','ما فيه فناء، حطوا واحد','ما فيه فناء، نسيتوه','التصميم حلو بس ما فيه فناء','المخطط ما فيه فناء مع إنه مكتوب في الوصف','ما فيه فناء. أضفه']) assert.deepEqual(rectOf(apartmentFromRevision(missed,drawn)),[4,5],missed);
+  for(const suits of ['ما فيه فناء وما نبيه','ما فيه فناء، تمام كذا','ما فيه فناء ولا نحتاجه','احذف الفناء']) assert.throws(()=>apartmentFromRevision(suits,drawn),/لا يوجد فناء في هذا المبنى\. لإضافته اكتب «أضف فناء داخلي»\./,suits);
+  for(const [text,court] of [['المدخل من الجنوب، ما فيه فناء، ممكن تضيفه',[4,5]],['المدخل من الجنوب، ما فيه فناء',undefined],['ما فيه فناء والمدخل أبيه من الجنوب',undefined]]) { const after=apartmentFromRevision(text,drawn); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after)],['S',court],text); }
+  assert.equal(changeNote('المدخل من الجنوب، ما فيه فناء',drawn,apartmentFromRevision('المدخل من الجنوب، ما فيه فناء',drawn)),'لا يوجد فناء في هذا المبنى. لإضافته اكتب «أضف فناء داخلي».');
+  assert.deepEqual(rectOf(apartmentFromRevision('أضف فناء داخلي',drawn)),[4,5]);
+  // A second entrance after a dash, a bracket, a number or no mark at all does not take the main one with it.
+  for(const second of ['المدخل من الجنوب - مدخل السيارات من الشرق','المدخل من الجنوب / مدخل السيارات من الشرق','المدخل الرئيسي جنوب (مدخل السيارات شرق)','المدخل الرئيسي من الجنوب مدخل الخدمة من الشمال','انقل المدخل للجنوب + مدخل الخدمة من الشرق','1- المدخل من الجنوب 2- مدخل السيارات من الشرق']) {
+    const after=apartmentFromRevision(second,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after)],['S',[4,5]],second); assert.match(changeNote(second,court45,after),/^لا يشمل هذا التعديل: «مدخل (?:السيارات|الخدمة) [^()»]+»، فلم نغيّر بسببه شيئًا\./,second); }
+  // «نحذف الفناء» is an order only where the sentence is that order (seventeenth look, 27 December): a question, a doubt or somebody else's words
+  // took the court away. What is not sure is told, with the words that would do it.
+  for(const doubt of ['نحذف الفناء ولا نخليه','نحذف الفناء ولا لا','نلغي الفناء ولا نصغره','نزيل الفناء أم نبقيه','نحذف الفناء أم لا','نحذف الفناء إذا ما يناسب','نحذف الفناء وش يصير للتهوية','نحذف الفناء يأثر على التهوية','نحذف الفناء مستحيل','نحذف الفناء بكرة','نحذف الفناء بعد التجربة','نحذف الفناء. وش رايكم؟','المهندس قال: نحذف الفناء. أنا أبيه يبقى','يقولون: نحذف الفناء، وأنا رافض','نحذف الفناء الداخلي والا نخليه للتهوية وضوء الشقق اللي بالوسط؟',
+    'حذف الفناء: لا','حذف الفناء؟ لا','حذف الفناء = لا','إلغاء الفناء: غير مطلوب','حذف الفناء؟ مستحيل','حذف الفناء فكرة سيئة','إلغاء الفناء، ما أوافق','الاقتراح: حذف الفناء، ما وافقت','الفناء: لا، خلوه','الفناء: لا، اتركوه كما هو','الفناء: لا، لا تحذفوه']) {
+    assert.throws(()=>apartmentFromRevision(doubt,court45),/لم يتغيّر شيء\. الفناء الآن 4 × 5 م/,doubt);
+    const both='انقل المدخل للجنوب، '+doubt, after=apartmentFromRevision(both,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after)],['S',[4,5]],both); assert.match(changeNote(both,court45,after),/بقي الفناء 4 × 5 م\. (?:لحذفه اكتب «احذف الفناء»|لتغييره اكتب مقاسه الصافي وحده)\./,both); }
+  for(const order of ['نحذف الفناء','نحذف الفناء عشان المساحة','نحذف الفناء لو سمحتم','نلغي الفناء وننقل المدخل للجنوب','حذف الفناء: نعم','المدخل من الجنوب، ونشيل الفناء','الفناء: لا','الفناء: لا، شكرا']) {
+    const after=apartmentFromRevision(order,court45); assert.equal(rectOf(after),undefined,order); assert.match(changeNote(order,court45,after),/^حذفنا الفناء الداخلي\. لإعادته اكتب «أضف فناء 4 × 5 م»\./,order); }
+  assert.match(changeNote('المدخل من الجنوب، نحذف الفناء بكرة',court45,apartmentFromRevision('المدخل من الجنوب، نحذف الفناء بكرة',court45)),/بقي الفناء 4 × 5 م\. لحذفه اكتب «احذف الفناء»\./);
+  // «الفناء: لا يوجد، ضيفوه» asks for one; where it is drawn, the page does not say that those words changed nothing.
+  for(const wish of ['الفناء: لا يوجد، ضيفوه','الفناء: لا يوجد. أضيفوه لو سمحتم','فناء: ما فيه، نبيه','فناء: لا يوجد، نبي واحد','ما فيه فناء، حطوا واحد','ما فيه فناء، نبي واحد','ما فيه فناء، أريد واحدًا','ما فيه فناء، نسيتوه','ما فيها فناء، سوّ لنا واحد في الوسط']) {
+    const after=apartmentFromRevision(wish,drawn); assert.deepEqual([rectOf(after),changeNote(wish,drawn,after)],[[4,5],''],wish); }
+  // The side he names is there already, and the court is only to stay: he is answered about the entrance.
+  for(const same of ['انقل المدخل للشمال وليس الفناء','المدخل من الشمال ولا تغيّر الفناء','المدخل من الشمال والفناء زي ما هو']) assert.throws(()=>apartmentFromRevision(same,court45),/لم يتغيّر شيء: المدخل من الشمال الآن/,same);
+  assert.throws(()=>apartmentFromRevision('المدخل من الشمال وكبّر الفناء شوي',court45),/لم يتغيّر شيء\. الفناء الآن 4 × 5 م\. اكتب ما تريده/);
+  // Whatever joins them, a remark of what stands beside the entrance leaves the side, and is named.
+  for(const [text,named] of [['المدخل من الجنوب - نبي مظلة على المدخل','نبي مظلة على المدخل'],['المدخل من الجنوب / المصعد عند المدخل','المصعد عند المدخل'],['المدخل من الجنوب (نبي مظلة على المدخل)','نبي مظلة على المدخل'],['انقل المدخل للجنوب + البلكونات على الشارع','البلكونات على الشارع'],['1- المدخل من الجنوب 2- نبي مظلة على المدخل','نبي مظلة على المدخل'],['المجلس جنب المدخل - المدخل من الجنوب','المجلس جنب المدخل'],['انقل المدخل للجنوب بحيث يكون الدرج قدام المدخل','بحيث يكون الدرج قدام المدخل'],
+    ['المدخل من الجنوب ومدخل من الغرب للخدمة','مدخل من الغرب للخدمة'],['المدخل الرئيسي من الجنوب، ومدخل من الشرق للسيارات','مدخل من الشرق للسيارات']]) {
+    const after=apartmentFromRevision(text,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after)],['S',[4,5]],text); assert.match(changeNote(text,court45,after),/^لا يشمل هذا التعديل: /,text); assert.ok(changeNote(text,court45,after).includes('«'+named+'»'),text+': '+changeNote(text,court45,after)); }
+  for(const text of ['المدخل من الجنوب والشرق','المدخل من الجنوب أو الشرق']) assert.throws(()=>apartmentFromRevision(text,court45),/أكثر من جهة/,text);
+  assert.equal(apartmentFromBrief('عمارة سكنية 24×26 ثلاثة أدوار، المدخل الرئيسي من الشرق ومدخل من الغرب للخدمة').meta.acs_apartment.street_edge,'E');
+  // The way back is one this building takes: none is offered where none fits.
+  const small=apartmentFromBrief('عمارة سكنية 22×22 م، ثلاثة أدوار، شقتين في كل دور، المدخل من الشمال');
+  { const text='المدخل من الجنوب، ما فيه فناء', after=apartmentFromRevision(text,small); assert.equal(changeNote(text,small,after,his=>askForCourt(after,his)),'لا يوجد فناء في هذا المبنى.'); assert.equal(askForCourt(after),''); }
+  for(const size of [undefined,[4,5],[5,6],[5,4]]) { const words=askForCourt(drawn,size); assert.ok(rectOf(apartmentFromRevision(words,drawn)),words); }
+  // One line of a form answers for itself: «ملحق: بدون», then the entrance or the court on the next line.
+  for(const no of ['بدون','بلا','من دون','ما نبي','لا أريد','لا يوجد','غير مطلوب']) for(const thing of ['ملحق','مسبح','قبو','- القبو','3- قبو']) {
+    const site=apartmentFromBrief('عمارة سكنية\nمقاس المبنى: 28×28 م\nعدد الأدوار: 3\n'+thing+': '+no+'\nالمدخل من الجنوب'); assert.equal(site.meta.acs_apartment.street_edge,'S',thing+' '+no);
+    const court=apartmentFromBrief('عمارة سكنية\nمقاس المبنى: 28×28 م\nعدد الأدوار: 3\n'+thing+': '+no+'\nفناء داخلي 4×5'); assert.deepEqual(rectOf(court),[4,5],thing+' '+no); }
+  assert.equal(apartmentFromRevision('الفناء بدون\nالمدخل من الشرق',court45).meta.acs_apartment.street_edge,'E');
+  for(const line of ['فناء: لا','الفناء: لا يوجد','الفناء: بدون','- فناء: غير مطلوب','الفناء: ما نبيه','2- فناء داخلي: لا يوجد','الفناء الداخلي - ما نبيه','قبو: بدون\nفناء - لا']) assert.equal(rectOf(apartmentFromBrief('عمارة سكنية\nمقاس المبنى: 28×28 م\nعدد الأدوار: 3\n'+line+'\nالمدخل: جنوب')),undefined,line);
+  for(const line of ['فناء: نعم','الفناء: 4×5']) assert.deepEqual(rectOf(apartmentFromBrief('عمارة سكنية\nمقاس المبنى: 28×28 م\nعدد الأدوار: 3\n'+line+'\nالمدخل: جنوب')),[4,5],line);
+  // «بعدين» between two orders is "then"; at the end, or after «يمكن», it puts the removal off.
+  assert.equal(rectOf(apartmentFromRevision('أبيك تحذف الفناء بعدين تنقل المدخل للجنوب',court45)),undefined);
+  for(const later of ['المدخل من الجنوب، يمكن نحذف الفناء بعدين','المدخل من الجنوب ويمكن نحذف الفناء بعدين ونشوف']) assert.deepEqual(rectOf(apartmentFromRevision(later,court45)),[4,5],later);
+  // «خلف العمارة من الشمال» is where the parking or the neighbour is: «لف العمارة» was read inside it, as the side of the entrance.
+  for(const behind of ['والمواقف خلف العمارة من الشمال','خلف المبنى من الشمال جار','والمسجد خلف العمارة شمال','مواقف خلف المبنى من الجهة الشمالية'])
+    for(const [front,side,source] of [['المدخل من الجنوب، ','S','text'],['الشارع جنوبي، ','S','text'],['','N','assumed']]) {
+      const a=apartmentFromBrief('عمارة سكنية 22×25 م، ثلاثة أدوار، شقتين في كل دور، '+front+behind).meta.acs_apartment; assert.deepEqual([a.street_edge,a.understanding.entrance.source],[side,source],front+behind); }
+  for(const text of ['احذف الفناء، وفيه جار خلف العمارة من الجنوب']) { const after=apartmentFromRevision(text,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after)],['N',undefined],text); }
+  for(const [text,side] of [['لف المبنى للشرق','E'],['وجه العمارة للجنوب','S'],['لو سمحت لف العمارة على الغرب','W'],['خلاص دور المبنى للشرق','E']]) assert.equal(apartmentFromRevision(text,drawn).meta.acs_apartment.street_edge,side,text);
+  // What asks for nothing new does not stop the change: what he keeps, how he opens, what he likes.
+  for(const keep of ['ولا تلمس الشقق','ولا يتغير شي غيره','ولا تنقص عدد الشقق','ولا تزيد عدد الأدوار','ولا تنسى المصعد','وبدون قبو','وبدون مسبح','وبدون ما تتأثر الشقق','بس لا تلمس المطبخ','والشقق خلها','والغرف خلها زي ما هي','والدرج خله مكانه','والدرج لا تلمسه','والغرف ما تتأثر'])
+    for(const [change,edge,court] of [['المدخل من الجنوب','S',[4,5]],['احذف الفناء','N',undefined],['خل الفناء 5×6','N',[5,6]]]) {
+      const text=change+' '+keep, after=apartmentFromRevision(text,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after)],[edge,court],text); assert.doesNotMatch(changeNote(text,court45,after),/لا يشمل|لم نفهم/,text); }
+  for(const text of ['عندي تعديل، المدخل من الجنوب','تعديل بسيط، المدخل من الجنوب','أبغى تعديل بسيط، المدخل من الجنوب','التعديل المطلوب، المدخل من الجنوب','أرجو التعديل، المدخل من الجنوب','الشقق حلوة، بس المدخل من الجنوب','الغرف ممتازة بس المدخل من الجنوب','توزيع الغرف ممتاز، المدخل من الجنوب','الأدوار تمام، المدخل من الجنوب']) {
+    const after=apartmentFromRevision(text,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,changeNote(text,court45,after)],['S',''],text); }
+  // What is only spoken of does not stop it either, and is named beside it. What is asked for still does.
+  for(const [text,named] of [['المدخل من الجنوب وتأكد من الدرج','«تأكد من الدرج»'],['المدخل من الجنوب، عجبتني الشقق','«عجبتني الشقق»']]) {
+    const after=apartmentFromRevision(text,court45); assert.equal(after.meta.acs_apartment.street_edge,'S',text); assert.ok(changeNote(text,court45,after).startsWith('لا يشمل هذا التعديل: '+named+'، فلم نغيّر بسببه شيئًا.'),changeNote(text,court45,after)); }
+  for(const text of ['المدخل من الجنوب، كبّر المجلس','المدخل من الجنوب ومسبح','المدخل من الجنوب والقبو','المدخل من الجنوب ولا تنقص الشقق وأضف مصعد']) assert.throws(()=>apartmentFromRevision(text,court45),/لا يشمل تغيير|لا ترسم المسودة المجانية مسبحاً|يتضمن وصفك قبواً/,text);
+  // What is asked for besides it is named in his words, with what this change is for: the entrance moves (checker, 27 December: 24 of 48 ordinary
+  // sentences the live page had made were refused whole for a part it did not know).
+  const beyond='، فلم نغيّر بسببه شيئًا. هذا التعديل للفناء الداخلي وجهة المدخل فقط، ولغيرهما اكتب وصفًا جديدًا.';
+  for(const [text,named] of [['المدخل من الجنوب ونبي الدرج أوسع','«نبي الدرج أوسع»'],['المدخل من الجنوب والغرف أكبر','«الغرف أكبر»'],['المدخل من الجنوب والدرج قدامه','«الدرج قدامه»'],['المدخل من الجنوب وخل المطبخ حلو','«خل المطبخ حلو»'],
+    ['المدخل من الجنوب والارتفاع 4 متر واللون أبيض','«الارتفاع 4 متر» و«اللون أبيض»'],['المدخل من الجنوب والمجلس في الوسط','«المجلس في الوسط»'],['المدخل من الجنوب والدرج عند المدخل','«الدرج عند المدخل»'],['المدخل من الجنوب والمجلس يطل على الفناء','«المجلس يطل على الفناء»']]) {
+    const after=apartmentFromRevision(text,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after)],['S',[4,5]],text); assert.equal(changeNote(text,court45,after),'لا يشمل هذا التعديل: '+named+beyond,text); }
+  { const text='المدخل من الجنوب أبيض', after=apartmentFromRevision(text,court45); assert.equal(after.meta.acs_apartment.street_edge,'S'); assert.match(changeNote(text,court45,after),/^نفّذنا من «المدخل من الجنوب أبيض» ما يخص جهة المدخل أو الفناء فقط\. هذا التعديل للفناء/); }
+  // Where nothing moves the rest is named too, and what is placed beside the entrance, the street or the court says nothing of theirs.
+  for(const [text,told] of [['المدخل من الشمال والمجلس أوسع',/^لا يشمل هذا التعديل: «المجلس أوسع»\. لم يتغيّر شيء: المدخل من الشمال الآن/],['خل المجلس على الشارع الشرقي',/^لا يشمل هذا التعديل: «خل المجلس على الشارع الشرقي»\. يمكنك تعديل الفناء/],['حط شجرة في الفناء',/^لا يشمل هذا التعديل: «حط شجرة في الفناء»\. يمكنك تعديل الفناء/],
+    ['مدخل السيارات من الشرق',/^لا يشمل هذا التعديل: «مدخل السيارات من الشرق»/],['كبّر الصالة جنب الفناء إلى 5×6',/^لا يشمل هذا التعديل: «كبر الصالة جنب الفناء/]]) assert.throws(()=>apartmentFromRevision(text,court45),error=>told.test(error.message),text);
+  // What he wants kept, in any of the ways to say it: made, and what moved with the entrance said.
+  for(const kept of ['مع الحفاظ على الغرف','مع الحفاظ على توزيع الغرف','بدون تغيير الغرف','بدون المساس بالغرف','وخل الغرف زي ما هي','وخل المجلس مكانه','والغرف على حالها','والغرف كما هي','بس المجلس خله مكانه','والباقي خله','وما أبي المجلس يتحرك']) {
+    const text='المدخل من الجنوب '+kept, after=apartmentFromRevision(text,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,changeNote(text,court45,after)],['S','بقيت مقاسات المبنى وأدواره وشققه كما هي، وتغيّر توزيع الغرف مع جهة المدخل.'],text); }
+  for(const kept of ['مع الحفاظ على الدرج والمصعد','ولا تلمس الدرج والمصعد','والدرج والمصعد مكانهم']) { const text='المدخل من الجنوب '+kept; assert.match(changeNote(text,court45,apartmentFromRevision(text,court45)),/^تغيّر موضع الدرج والمصعد مع جهة المدخل/,text); }
+  // A negation counts where it stands on the verb itself, and not where it is a courtesy or said of something else.
+  for(const text of ['لا هنت ممكن تنقل المدخل للجنوب','ما عليك أمر تنقل المدخل للجنوب','المدخل مو مناسب أبيك تنقل المدخل للجنوب','المدخل الحالي ما يصلح نبي نقل المدخل للجنوب','لا أبي الشمال أبي تنقل المدخل للجنوب','لا يوجد مانع من نقل المدخل للجنوب','ما عندي تعديل غير نقل المدخل للجنوب','لا تغير شي غير نقل المدخل للجنوب','مافي مشكلة تنقل المدخل للجنوب'])
+    assert.equal(apartmentFromRevision(text,court45).meta.acs_apartment.street_edge,'S',text);
+  for(const text of ['ما عليك أمر احذف الفناء','لا هنت احذف الفناء','يا مهندس لا هنت شيل الفناء','المساحة ما تكفي احذف الفناء','ما له فايدة احذف الفناء','الجو حار وما نستخدمه احذف الفناء','ما عجبني الشكل احذف الفناء','مو محتاج له احذف الفناء','بدون زعل احذف الفناء','الشقق مو كبيرة احذف الفناء','ما نبيه احذف الفناء','لا مانع عندي تشيل الفناء'])
+    assert.equal(apartmentFromRevision(text,court45).meta.acs_apartment.courtyard,undefined,text);
+  for(const text of ['إياك تنقل المدخل للجنوب','لا داعي لنقل المدخل للجنوب','ما له داعي تنقل المدخل للجنوب','ما يحتاج ننقل المدخل للجنوب','ما أبيك تنقل المدخل للجنوب','من غير نقل المدخل للجنوب','أرفض فكرة نقل المدخل للجنوب','لا تفكر تنقل المدخل للجنوب']) assert.throws(()=>apartmentFromRevision(text,court45),/لا تريد المدخل من الجنوب/,text);
+  for(const text of ['ما أبي أحذف الفناء','ما أقدر أحذف الفناء','هل أقدر أحذف الفناء؟','كيف أحذف الفناء؟','ما قررنا نشيل الفناء','ما أحتاج تحذف الفناء','لا تحاول تحذف الفناء','لا تقوم بحذف الفناء']) assert.throws(()=>apartmentFromRevision(text,court45),/^Error: لم يتغيّر شيء\. الفناء الآن 4 × 5 م/,text);
+  // «شيل» is an order and a noun.
+  for(const text of ['كم سعر شيل الفناء','ما رأيك في شيل الفناء','هل يمكن شيل الفناء؟','أرفض شيل الفناء','لا أنصح بشيل الفناء']) assert.throws(()=>apartmentFromRevision(text,court45),/^Error: لم يتغيّر شيء\. الفناء الآن 4 × 5 م/,text);
+  for(const text of ['ما نستخدمه شيل الفناء','مو محتاجين له شيل الفناء','مو مشكلة شيل الفناء','المدخل من الجنوب وليش ما نحذف الفناء؟']) assert.equal(rectOf(apartmentFromRevision(text,court45)),undefined,text);
+  // «ما أبيه ضيق» is of its width, and rules no side out.
+  for(const text of ['المدخل من الجنوب ما أبيه ضيق','المدخل من الجنوب ما نبيه يكشف الصالة','المدخل من الجنوب ما أبغاه بعيد عن الدرج']) assert.equal(apartmentFromRevision(text,court45).meta.acs_apartment.street_edge,'S',text);
+  assert.equal(apartmentFromBrief('عمارة سكنية 28 × 28 م، ثلاثة أدوار، المدخل من الشرق ما أبيه ضيق').meta.acs_apartment.street_edge,'E');
+  for(const text of ['المدخل من الجنوب ما أبيه','المدخل من الجنوب ما أبيه أبدا','المدخل من الجنوب مرفوض']) assert.throws(()=>apartmentFromRevision(text,court45),/لا تريد المدخل من الجنوب/,text);
+  // The stair and the lift stand in the middle of every draft: saying so with the side is no request this change refuses.
+  for(const text of ['المدخل من الشرق والدرج في الوسط','المدخل من الشرق والدرج والمصعد في الوسط','المدخل من الشرق وخل الدرج بالوسط','المدخل من الشرق، المصعد والدرج في وسط العمارة','المدخل من الشرق والدرج في النص','المدخل من الشرق والدرج وسط العمارة']) {
+    const moved=apartmentFromRevision(text,drawn), stair=moved.floors.level_0.rooms.find(room=>/درج/.test(room.name)).rect;
+    assert.deepEqual([moved.meta.acs_apartment.street_edge,changeNote(text,drawn,moved)],['E',''],text);
+    for(const [at,size,whole] of [[stair[0],stair[2],moved.site.w],[stair[1],stair[3],moved.site.d]]) assert.ok(Math.abs(at+size/2-whole/2)<whole/4,'the stair is in the middle');
+  }
+  assert.match(changeNote('المدخل من الشرق والدرج والمصعد مكانهم',drawn,apartmentFromRevision('المدخل من الشرق والدرج والمصعد مكانهم',drawn)),/تغيّر موضع الدرج والمصعد مع جهة المدخل/);
+  assert.deepEqual(apartmentFromRevision('كبّر الفناء إلى 5×6',court45).meta.acs_apartment.courtyard.rect_m.slice(2),[5,6]);
+  assert.equal(same(apartmentFromRevision('احذف الفناء',court45),drawn),true); assert.throws(()=>apartmentFromRevision('كبّر المجلس جنب الفناء',court45),/^Error: لا يشمل هذا التعديل: «كبر المجلس جنب الفناء»\./);
+  // Words that name no building, with his own on the screen: what can be changed.
+  for(const text of ['مرحبا','السلام عليكم','كم تكلفة البناء؟','ممكن مساعدة؟']) { assert.equal(isChange(text,drawn),true,text); assert.throws(()=>apartmentFromRevision(text,drawn),/يمكنك تعديل الفناء أو تحديد جهة المدخل/,text); }
+  const store={meta:{acs_warehouse:{}}};
+  assert.equal(isChange('عدّل الأرصفة',store),true); assert.throws(()=>apartmentFromRevision('عدّل الأرصفة',store),/على الشاشة مستودع.*اكتب وصفه كاملًا من جديد/);
+  // The example villa, or a file he opened, is not an apartment building: «كبّر المسبح» was answered «هذا تعديل على
+  // عمارة سكنية … ارسم عمارتك أولاً», and doing so led to a second refusal (checker, 26 December).
+  const refused=(text,shown)=>{ try{ apartmentFromRevision(text,shown); }catch(error){ return error; } assert.fail(text); };
+  const file={levels:[{index:0,name:'الأرضي'}],floors:{ground:{rooms:[]}},site:{w:12,d:12},meta:{project:'بيت الملف'}};
+  for(const [shown,named] of [[villaSample(),/^على الشاشة الفيلا التجريبية\. /],[file,/^على الشاشة مخطط فتحته من ملف\. /],[null,/^لا يوجد مبنى على الشاشة\. /]]) {
+    for(const text of ['كبّر المسبح','أضف غرفة نوم','خلّ المدخل من الجنوب','كبّر المجلس','خلها 6 أبواب تحميل']) {
+      assert.equal(isChange(text,shown),true,text); const error=refused(text,shown);
+      assert.match(error.message,named,text); assert.doesNotMatch(error.message,/هذا تعديل على عمارة سكنية|ارسم عمارتك أولاً/,text);
+      assert.match(error.message,/يعمل فقط على عمارة رسمها هذا الجهاز\. اكتب وصف عمارة أو مستودع كاملًا .*أو سجّل مجانًا ليقرأ المصمم بالذكاء الاصطناعي كلامك كما كتبته/,text);
+      assert.deepEqual([error.code,error.designer],['LOCAL_APARTMENT_UNSUPPORTED',true],'and the page gives the way in with it');
+    }
+    // Words that are about an apartment building are still answered as such.
+    for(const text of ['غيّر المدخل للجنوب في العمارة','كبّر الشقق']) { const error=refused(text,shown);
+      assert.match(error.message,/^هذا تعديل على عمارة سكنية، ولا توجد على الشاشة عمارة رسمها هذا الجهاز\./,text); assert.equal(error.designer,true,'the way on stays: '+text); }
+    // A type closed during the trial is said to be closed, with no way in to a design he cannot get (FB-01).
+    { const error=refused('وسّع غرف المستشفى',shown); assert.doesNotMatch(error.message,/سجّل مجانًا/); assert.match(error.message,/مستشفى/); assert.equal(error.designer,undefined); }
+  }
+  // A new description is still one, with a drawing on the screen or without.
+  const shops=['سوبر ماركت 15 × 20','سوبرماركت 20 × 30 مع مستودع خلفي','السلام عليكم، ابي سوبر ماركت 15 في 20','كوفي 8 × 12','كوفي شوب','صالون حلاقة 6 × 10','بقالة 6 × 8 م','تموينات','مشغل نسائي','جيم','بوفية','مطبعة','محمصة','بنشر','مدينة ملاهي','جراج','معارض تجارية على شارع','حديقة حيوان','حوش غنم',
+    'مبنى إداري','محطة وقود مدخلها من الغرب','مستودع 20 في 30','فيلا دورين','عمارة سكنية 22 × 26 م من ثلاثة أدوار','تاون هاوس'];
+  for(const text of shops) { assert.equal(isChange(text,drawn),false,text); assert.equal(isChange(text),false,text); assert.equal(namesNoBuilding(text),false,text+' names a building'); }
+  // No word list holds every name: any word that is not general is taken for one.
+  for(const text of ['خمبقة 10 × 12','abcd 10x12']) assert.equal(namesNoBuilding(text),false,text);
+  for(const text of ['مرحبا','السلام عليكم ورحمة الله وبركاته','20 × 30','أبي تصميم حلو','عندي أرض 20 في 30 وأبي أبني','مبنى من ٣ أدوار ٢٠ × ٢٥','صمم لي مبنى حديث','كم تكلفة المتر؟','hello']) assert.equal(namesNoBuilding(text),true,text);
+  assert.deepEqual(changeParts('السلام عليكم، المدخل من الشرق وكبّر المجلس والباقي كما هو').map(p=>[p.part,p.said]),[['read','المدخل من الشرق'],['ask','كبر المجلس'],['keep','الباقي كما هو']]);
+
+  // «بيسمنت» is a basement here too (26 Dec 2026): what he asks for it is named, as «القبو» is.
+  for(const low of ['القبو','البيسمنت']) assert.deepEqual(changeParts('خل المدخل من الشرق و'+low+' للمواقف').map(p=>p.part),['read','ask'],low);
+
+  // Past «فقط», «بس» or «عندنا» a side said of the neighbour is his, with no comma before it too (eleventh look, 27 December).
+  for(const [tail,edge,source] of [['على شارع واحد فقط الشرق جار والغرب جار','N','assumed'],['على شارع 15 متر بس الجنوب جار','N','assumed'],['على شارع واحد فقط من الغرب مسجد','N','assumed'],['على شارع واحد عندنا الغرب حديقة','N','assumed'],['بمدخل واحد فقط من الغرب جار','N','assumed'],
+    ['المدخل من الجنوب على شارع واحد فقط الشرق جار','S','text'],['المدخل من الجنوب على شارع واحد بس الشرقي جار والغربي جار','S','text'],['مدخلها جنوبي على شارع 20 عندنا من الشرق جار','S','text'],['على شارع واحد فقط من الجنوب','S','text'],['على شارع واحد بس جنوبي','S','text'],['بمدخل واحد فقط جهة الشرق','E','text'],['على شارع واحد فقط، شرقي','E','text']]) {
+    const made=apartmentFromBrief('عمارة سكنية 22×25 ثلاثة أدوار '+tail).meta.acs_apartment; assert.deepEqual([made.street_edge,made.understanding.entrance.source],[edge,source],tail); }
+  assert.equal(apartmentFromBrief('apartment building 22x25, 3 floors, south facing entrance, east street is a side road').meta.acs_apartment.street_edge,'S');
+
+  // The same words in a description: the side is read, and another entrance is said, not dropped.
+  const read=tail=>apartmentFromBrief('عمارة سكنية 24 × 28 م، ثلاثة أدوار، شقتين في كل دور، '+tail).meta.acs_apartment;
+  for(const tail of ['حط المدخل بالجنوب','المدخل المفروض يكون من الجنوب','المدخل: الجنوب','المدخل مو من الشمال، من الجنوب']) assert.deepEqual([read(tail).street_edge,read(tail).understanding.entrance.source,read(tail).understanding.not_drawn],['S','text',[]],tail);
+  for(const [tail,asked] of [['المدخل من الجنوب ومدخل السيارات من الشرق','مدخل السيارات من الشرق'],['مدخل خدمة من الشمال والمدخل الرئيسي من الجنوب','مدخل خدمة من الشمال'],['مدخلين، والمدخل الرئيسي من الجنوب','مدخلين']])
+    assert.deepEqual([read(tail).street_edge,read(tail).understanding.not_drawn.map(item=>item.text)],['S',['«'+asked+'»: ترسم المسودة المجانية مدخلًا واحدًا للمبنى']],tail);
+  assert.deepEqual(read('بدون مدخل سيارات').understanding.not_drawn,[]);
+  // The street's width is not the court's: «فناء داخلي، على شارع عرضه 15 م» was refused as a court 15 m wide.
+  assert.deepEqual(read('مع فناء داخلي، على شارع عرضه 15 م').courtyard.rect_m.slice(2),[4,5]);
+  // The neighbour's side and a city's are not the entrance's (narrow look, 27 December): a comma after «شارع» carried it on.
+  const edge=tail=>{ const a=read(tail); return a.understanding.entrance.source==='text'?a.street_edge:a.understanding.entrance.source; };
+  for(const borders of ['شمال شارع 15، جنوب جار، شرق جار، غرب جار','الحدود: شمالًا شارع 15 م، جنوبًا جار، شرقًا جار','على شارع 25، غرب الرياض','على شارع 20 - شمال الرياض','على شارع 30، جنوبها مسجد','على شارع تجاري، الجنوب جار',
+    'مدخل واحد، الشرق حديقة','المدخل من الشارع، الجهة الغربية جار','على شارع، جنوب، شرق، غرب جار','الحدود:\nشمال: شارع 15\nجنوب: جار\nشرق: جار','الحدود\nشمالا شارع 15\nجنوبا قطعة 13\nشرقا قطعة 14\nغربا ممر']) {
+    assert.equal(edge(borders),'assumed',borders);
+    for(const said of [borders+'، والمدخل من الشمال','المدخل من الشمال، '+borders]) assert.equal(edge(said),'N',said);
+  }
+  for(const [tail,side] of [['الشارع: جنوبي','S'],['الشارع - شرق','E'],['المدخل، الغرب','W'],['المدخل غلط، المفروض من الجنوب','S'],['المدخل من الجنوب جار المسجد','S'],['الشارع الجنوبي أرض فاضية قدامه','S'],['المدخل من جهة الغرب، جار من الشرق','W'],['المدخل من الغرب والجنوب جار','W'],['الشارع جنوب الأرض','S'],['المدخل\nمن الجنوب','S'],['الواجهة جنوب\nالجار شمال','S'],['على الشارع الشرقي','E']])
+    assert.equal(edge(tail),side,tail);
+  // What the live page reads is read as before, whatever stands on the next line or after it (two checkers, 27 December).
+  for(const said of ['المدخل من الشرق','المدخل من جهة الشرق','الواجهة شرقية','الشارع شرق','شارع شرقي عرضه 20']) for(const next of ['\nجار من الغرب','\nجيران من باقي الجهات','\nالمدينة: الرياض','\nالرياض، حي النرجس',' الرياض حي الملقا',' جار من الغرب','، والجنوب جار','، غرب الرياض','\nالغرب جار'])
+    assert.equal(edge(said+next),'E',said+next);
+  // «شارع واحد فقط» then the city's side: the city's, on the same line or the next.
+  for(const said of ['مدخل واحد فقط','بمدخل واحد بس','على شارع واحد فقط','الشارع: 20 م']) for(const city of ['شمال الرياض','غرب الدمام','جنوب جدة','شرق مدينة الرياض']) for(const gap of [' ','\n'])
+    assert.equal(edge(said+gap+city),'assumed',said+gap+city);
+  for(const said of ['مدخل واحد فقط من الجنوب','مدخل واحد فقط جنوب','شارع واحد فقط جنوبي','المدخل فقط الجنوب\nالرياض']) assert.equal(edge(said),'S',said);
+  assert.throws(()=>apartmentFromRevision('المدخل على الشارع، الجنوب جار',drawn),/جهة المدخل/,'the neighbour is not where the entrance goes');
+  // One reader of a written change: a copy in another module would answer the same words another way.
+  for(const file of ['core/local-apartment.mjs','ui/workspace-ui-wiring.js','ui/guest-software-studio.mjs','ui/guest-workspace.js']) {
+    const source=readFileSync(new URL('../../public/app/'+file,import.meta.url),'utf8');
+    assert.doesNotMatch(source,/(?:function|const|let)\s+(?:changeOf|namesNoBuilding|changeParts|unreadParts|EDIT_MANNER|OTHER_PLACE)\b/,file); assert.match(source,/from '\.\.?\/(?:core\/)?written-change\.mjs'/,file);
+  }
+}
+{
+  // A description of a whole building may open like a change (checkers, 27 December): «حط لي هنجر على أرض 50×70…» was
+  // refused as one, and he was told to write what he had just written. Now the page draws what it can, or asks, and only
+  // words that are surely of the building on screen ('sure') are answered as a change before that is tried.
+  const flats=apartmentFromBrief('عمارة سكنية 28 × 28 م، ثلاثة أدوار، شقتين في كل دور، المدخل من الشمال'), store={meta:{acs_warehouse:{}}}, screens=[null,villaSample(),flats,store];
+  const opens=['حط لي','ضع لي','ابي احط','نبي نحط','ابي اضيف','إضافة','ابي احول ارضي الى','تحويل الأرض إلى','ابي ارفع','ابي اسوي','توسعة','نقل المصنع إلى','أريد أن أضع','ممكن تحط لي','نريد إضافة','ابغى اكبر','حط على أرضي','السلام عليكم، حط لي','بدون قبو، حط لي','بدون قبو، ابي','المدخل من الجنوب،','غيّر المبنى إلى','ابي احول ارض 50×70 الى'];
+  let whole=0, changes=0;
+  const described=(text,on)=>{ assert.notEqual(changeOf(text,on),'sure',text); whole++; };
+  for(const on of screens) {
+    for(const [nouns,tails] of [
+      [['مستودع','مستودعاً','المستودع','هنجر','هنقرًا','مستودعات','مصنع','مبنى مستودع','مستودع تبريد'],[' على أرض 50×70، المبنى 30×40، وفيه استلام وتخزين وشحن ومكتب',' 40×60',' على أرض 60×80','، المبنى 40×50، استلام وتخزين وشحن']],
+      [['مستودع','هنجر','هنقر','عمارة','عمارة سكنية','بناية','مبنى سكني'],['',' فيه استلام وتخزين وشحن',' ثلاثة أدوار']],
+      [['عمارة','عمارة سكنية','العمارة','بناية','مبنى سكني'],[' ثلاثة أدوار على أرض 25×30، المبنى 20×22',' دورين 20×25، شقتين في كل دور']],
+      [['فيلا','بيت','مدرسة','فندق','مطعم','مركز تجاري','سوبر ماركت'],['',' دورين',' دورين على أرض 20×25']]])
+      for(const open of opens) for(const noun of nouns) for(const tail of tails) {
+        if(noun==='سوبر ماركت'&&/المصنع|المبنى|قبو|المدخل/.test(open)) continue; // a kind no list holds, beside a part of a building
+        described(open+' '+noun+tail,on); if(!/^ا?ل/.test(noun)) described(open+'\n'+noun+tail,on); }
+    // «ل» written on, the way in or a negation first, a land that becomes something, width and depth in words, a store with
+    // a word before its size: each was refused as a change (checker, 27 December).
+    for(const text of ['ابي احول ارضي لعمارة سكنية','ابي احول ارضي لعمارة ثلاث ادوار','ابي احول ارضي لمستودع فيه استلام وشحن','ابي احول ارضي لهنجر','حول الارض لعمارة','بدون قبو، ابي عمارة سكنية','المدخل من الجنوب، عمارة سكنية','حط لي\nمستودع\nفيه استلام وشحن وتخزين',
+      'ابي احول ارضي\nالى عمارة سكنية\nثلاث ادوار\nشقتين كل دور','ابي احول ارضي الى مطعم','حول الارض الى مركز تجاري 40×60','حط لي سوبر ماركت 20×30','حط لي مطعم دورين','توسيع مطعم دورين','خل عرض العمارة 20 وعمقها 25 ثلاث ادوار','خل العمارة عرضها 20 وعمقها 25 ثلاث ادوار','كبر المستودع عرضه 60 وطوله 80',
+      'حط لي مخزن كبير 20×40','حط لي مخزن مواد غذائية 30×40','حط لي ورشة نجارة 20×30','حط لي ورشة','اجعل لي ورشة','ابي احط ورشة','حط لي المستودع','حط لي المستودع فيه استلام وتخزين وشحن','حط لي مخزن فيه استلام وتخزين وشحن',
+      'كبّر المستودع إلى 60×80','خل المستودع على أرض 50×80','حط لي ورشة 40×60','حط لي مخزن على أرض 50×70','كبّر العمارة إلى 25×30','كبّر العمارة إلى 25×30 وخلها أربعة أدوار','وسّع المبنى إلى 30×30','غير الأرض إلى 60×80',
+      'ابي احول ارض 50×70 الى ورشة','غيّر المبنى إلى مخزن 40×60','خلها مخزن 40×60','اجعل لي مخزن 40×60','حط لي بالأرض مخزن 40×60',
+      // What a store of a building's size, or a kind of its own, is said to hold is in it (checker, 27 December).
+      'حط لي مخزن ٤٠×٦٠ فيه تخزين بالتات واستلام وشحن ومكاتب','حط لي مخزن 30×40 مع مكتب وحمام','أضف مخزن 20×30 مع رصيف تحميل','ممكن تضيف مخزن 20×40 فيه مكاتب للموظفين','خل لي مخزن 25×40 للمواد الغذائية مع ثلاجات','حط لي ورشة سيارات 20×30 مع مكتب وحمام','ضع مخزن مبرد 30×40 مع غرفة تبريد',
+      'غيّر المبنى إلى مخزن 40×60 فيه استلام وشحن','غيّر المبنى إلى نادي رياضي','حوّل الأرض إلى مطعم فيه مطبخ وصالة','ابي احول المبنى لورشة سيارات','حط سوبر ماركت ٢٠×٣٠ مع مواقف','خل لي قاعة افراح ٣٠×٥٠ مع مواقف وغرفة عروس','حط مركز توزيع ٦٠×٨٠ فيه استلام وفرز وشحن']) described(text,on);
+  }
+  const change=(text,on)=>{ assert.equal(changeOf(text,on),'sure',text); changes++; };
+  for(const verb of ['خل','غيّر','أضف','زد','احذف','كبّر','ابي اضيف','إضافة','توسيع','ممكن تغير','حط لي'])
+    for(const part of ['المدخل','فناء','الحوش','المجلس','غرفة نوم','الدرج','مصعد','المواقف','دورين','المكتب','مكاتب','5 أرصفة','الساحة','غرفة تبريد','ميزانين','مخزن','بيت الدرج','مظلة'])
+      for(const [on,places] of [[flats,['',' في العمارة',' للعمارة',' العمارة',' في عمارتي',' للمبنى',' على أرض العمارة']],[store,['',' في المستودع',' للمستودع',' المستودع',' للمبنى',' بجانب المستودع']]])
+        for(const place of places) for(const size of ['',' 4×5',' 10×12',' إلى 5×6']) for(const text of [`${verb} ${part}${size}${place}`,`${verb} ${part}${place}${size}`]) {
+          // Storeys alone are not a room, and «حط لي مخزن» may be a building of its own: the page tries to draw them first.
+          if((part==='دورين'&&(!place||size===' 10×12'))||/^(?:حط لي|خل) (?:مخزن|مكاتب)\s*(?:على أرض العمارة)?\s*$/.test(text)) assert.ok(changeOf(text,on)!=='sure'||place,text); else change(text,on); }
+  for(const on of screens)
+    for(const text of ['كبّر العمارة','وسّع المستودع','عدّل المستودع وخله أكبر','أضف دور رابع للعمارة','خل عمارتي مدخلها شرق','زد أرصفة المستودع إلى 10','ابي المدخل على الشارع الشرقي في ارضي','كبّر المجلس في العمارة إلى 10×12','أضف مكتب','أضف ورشة','حذف محل','حط ورشة في العمارة','حط مخزن تحت الدرج','حط مخزن بعرض 3 م',
+      'حول المجلس إلى مخزن','حول الدور الأرضي إلى مخزن','حول الشقة إلى مخزن 20×30','خل المخزن 20×30','اجعل لي مخزن 4×5','أضف مخزن 10×12','حط مخزن 20×30 في العمارة','أضف مخزن 20×30 جنب المطبخ','أضف مخزن 20×30 في الدور الأرضي','غيّر المبنى إلى اللون الأبيض','غيّر المبنى إلى الشمال','حوّل المجلس إلى مكتب',
+      // The parts of a warehouse are as large as a building.
+      'كبّر المكاتب إلى 20×30','وسّع الساحة إلى 20×30','حط ساحة 20×30','أضف رصيف 20×30','كبّر منطقة التخزين إلى 20×30','ممكن تغير الاستلام 20×30','أضف ميزانين 15×20','خل مواقف 20×30']) change(text,on);
+  assert.ok(whole>15000&&changes>20000,`${whole} descriptions, ${changes} changes`);
+  // A refused change keeps the way to the designer where the words may be a building after all; a colour or a room has none,
+  // and a kind that is closed during the trial is never sold.
+  for(const text of ['حط لي مطعم دورين فيه مطبخ وصالة طعام','افتح لي نادي رياضي دورين مع مسبح','حط لي شقق ثلاث أدوار ٢٠×٢٥','خل العمارة ٣ أدوار كل دور ٣ شقق ٢٤×٢٨','حط لي ورشة حدادة 10×20 مع مكتب','غير الفيلا الى شقق','ابي احط سوبر ماركت مع قبو','اجعل قاعة أفراح مع قبو']) assert.equal(keepsDesigner(text,true),true,text);
+  for(const text of ['كبّر المجلس','غيّر لون الواجهة للأبيض','المدخل من الجنوب','أضف غرفة سائق 3×4','حول المبنى إلى مستشفى','أضف عيادة أسنان دورين']) assert.equal(keepsDesigner(text,true),false,text);
+  assert.equal(keepsDesigner('أضف سوبر ماركت'),true);
+  // Storeys and flats in the singular and with «ال» too (narrow look, 27 December): the live page kept its button there.
+  for(const text of ['أضف قبو','حط بدروم مواقف','أضف ملحق على السطح','حوّل الأرضي إلى محلات تجارية','زد ارتفاع الدور إلى 4 م','أضف غرفة خادمة في كل شقة','أضف ميزانين','كبّر المبنى','أضف دور رابع','زد دور','زوّد الأدوار إلى خمسة','خل الأدوار أربعة','خل الشقق ثمانية','زيد شقة في كل دور','شيل الدور الثالث']) assert.equal(keepsDesigner(text,true),true,text);
+  // On a first visit storeys, flats or a size of his own are a description, whatever verb opens it.
+  for(const text of ['حط لي شقق ثلاث أدوار ٢٠×٢٥','السلام عليكم حط لي شقق دورين','حول الارض لشقق ثلاث ادوار ٢٥×٣٠','خل المبنى 20×25']) assert.equal(statesProgram(text),true,text);
+  for(const text of ['كبّر المسبح','خلّ المدخل من الجنوب','كبّر الشقق','أضف دور رابع','أضف غرفة 4×5']) assert.equal(statesProgram(text),false,text);
+  // The simplified studio draws no warehouse, and asks for none.
+  assert.match(NO_BUILDING_NAMED,/مستودع 40 × 60 م».$/); assert.equal(NO_FLATS_NAMED,NO_BUILDING_NAMED.replace(' أو «مستودع 40 × 60 م»',''));
+  assert.throws(()=>apartmentFromRevision('كبّر المسبح',null,{draws:'عمارة سكنية'}),error=>error.designer===true&&/اكتب وصف عمارة سكنية كاملًا/.test(error.message)&&!/مستودع/.test(error.message));
+}
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');

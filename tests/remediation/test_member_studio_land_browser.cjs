@@ -288,7 +288,9 @@ async function designerCase(page,press,ctx){
  assert.notEqual(row.state,'APPROVED','a draft');
  assert.deepEqual([s.landing,s.landingWhy,s.revision,s.draft],['studio','opened',revisionId,true]);
  assertStudio(await view(page),{version:row.version,draft:true});
- assert.equal(await page.evaluate(()=>window.ACS.approvedModelState?.()||null),null,'the designer\'s own model, no approved file');
+ const drawn=await page.evaluate(()=>window.ACS.approvedModelState?.()||null);
+ assert.deepEqual([drawn?.draft,drawn?.shown,drawn?.revision_id],[true,true,revisionId],'the server\'s drawing of its saved plan, as a draft');
+ assert.match(await page.evaluate(()=>document.getElementById('localStairsDisclosure')?.textContent||''),/^الدرج مرسوم بين الأدوار/,'its stair is in the 3D, and the page says so');
  assert.match(await page.locator('#cwStatus').textContent(),/اكتمل التصميم الكامل وحُفظ كنسخة جديدة/,'what finished is said in «مشروعي»');
  readsOnly(ctx,'the finished design in the studio');
  const paid=await stats(ctx.backend);

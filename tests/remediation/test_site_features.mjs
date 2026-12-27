@@ -3,14 +3,13 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 // Owner 2026-11-29: «أضف مسبح» added a pool to the site (site.garden) and the
-// ground-floor plan drew only rooms, so the edit looked lost. siteFeatures reads
-// both shapes the designer writes: site.garden/paths/gates and site.features.
+// ground-floor plan drew only rooms, so the edit looked lost. siteFeatures (core/site-reading.mjs)
+// reads both shapes the designer writes: site.garden/paths/gates and site.features.
+import * as context from '../../public/app/core/site-reading.mjs';
 const source = fs.readFileSync('public/app/ui/connected-workspace.mjs', 'utf8');
 const start = source.indexOf('const SITE_STYLE=');
 const end = source.indexOf('function drawSiteFeatures(');
-assert.ok(start > 0 && end > start, 'the site reader is found');
-const context = vm.createContext({});
-vm.runInContext(source.slice(start, end).replace('export function siteFeatures', 'function siteFeatures') + ';globalThis.siteFeatures=siteFeatures;', context);
+assert.ok(start > 0 && end > start, 'the plan drawing is found');
 const kinds = list => list.map(f => [f.kind, f.name]);
 
 // The owner's V2 (garden, paths, gates), as saved by the edit.
@@ -94,6 +93,50 @@ console.log('PASS: site.features are read too, and «سطح المسبح» is th
   assert.deepEqual(siteBandLayout(markers).gates.map(g=>g.side),['W']);
 }
 
+// Audit 2026-12-25: the 3D and the visitor's plan had a table of their own beside this reading: an
+// electrical room was a lawn on the plan and missing from the 3D, stalls stopped at 12, and a walk
+// to the parking was a car park.
+{
+  const {siteKind,siteBandLayout} = await import('../../public/app/core/site-plan.mjs');
+  const at=(rect,words)=>({rect,...words});
+  assert.equal(siteKind(at([1,1,3,3],{kind:'electrical_room',name:'غرفة كهرباء'})),null);
+  // Planting and paving by their other words, and the signs as one word (review 25 Dec 2026).
+  for(const [word,want] of Object.entries({'مسطح أخضر':'garden','أشجار':'garden','نخيل':'garden','شجيرات':'garden','نجيلة':'garden','زراعة':'garden',
+    'سياج نباتي':'garden',plants:'garden',shrubs:'garden',hedge:'garden',palms:'garden',softscape:'garden','رصيف':'paving','بلاط':'paving',
+    'مدخل السيارات':'paving',court:'paving',truck_court:'paving',greenhouse:null,plant_room:null,sign:null,'لوحة رصيف 1':null}))
+    for(const item of [{kind:word},{name:word}])assert.equal(siteKind(at([1,1,6,6],item)),want,word);
+  const signs=['R01','R02','S01'].map((name,i)=>at([1+i*3,1,1,.2],{kind:'sign',name}));
+  assert.deepEqual(siteBandLayout({w:40,d:40,features:[...signs,at([1,9,3,3],{kind:'tank',name:'خزان'})]}).undrawn,['لوحات الموقع','خزان']);
+  // One table: what the 3D draws an item as is a finer word of what the plan and the files draw it as.
+  const fine={pool:['pool'],deck:['deck'],green:['garden','planter','yard'],paving:['paving','parking','porch'],ramp:[null],steps:[null]};
+  for(const word of ['pool','مسبح','deck','تراس','garden','حوض زراعة','tree','yard','فناء','path','ممشى المسبح','موقف سيارتين','carport','porch','بسطة المنحدر','ramp','درجات المدخل'])
+    for(const item of [{kind:word},{name:word}]){
+      const [drawn]=context.siteFeatures({features:[at([1,1,3,3],item)]});
+      assert.ok(fine[drawn.kind].includes(siteKind(at([1,1,3,3],item))),word+': '+drawn.kind+' / '+siteKind(at([1,1,3,3],item)));
+    }
+  const lot=(rect,words)=>siteBandLayout({w:80,d:80,features:[at(rect,{kind:'parking',...words})]});
+  assert.deepEqual([lot([0,0,50,5.5],{bays:20}).surfaces[0].stalls,lot([0,0,50,5.5],{bays:20}).cars.length],[20,20],'twenty stalls are twenty');
+  assert.equal(lot([0,0,50,5.5]).surfaces[0].stalls,20,'one row with no number is as long as its surface');
+  assert.deepEqual([lot([0,0,30,18]).surfaces[0].stalls,lot([0,0,30,18]).lines.length],[0,0],'a deep car park with no stall stated is not divided by a guess');
+  assert.deepEqual([lot([0,0,30,18],{count:40}).surfaces[0].stalls,lot([0,0,30,18],{count:40}).lines.length],[40,0],'more than one row holds: told, not squeezed');
+  assert.equal(siteKind(at([1,1,3,9],{kind:'paving',name:'ممشى إلى موقف السيارة'})),'paving','the walk to the parking is no car park');
+  console.log('PASS: the 3D and the plan read the plot from one table, count every stall and name what they leave out');
+}
+
+// Second check of 25 Dec 2026: a school's pitch, its entrance and its play area were on neither plan and not in
+// the 3D. Each is drawn and named; a place ACS knows no form for is a line round it with its name.
+{
+  const {siteBandLayout} = await import('../../public/app/core/site-plan.mjs');
+  const {placesLine,undrawnLine} = await import('../../public/app/ui/guest-floor-plan.mjs');
+  const site={w:50,d:45,features:[{id:'pitch',kind:'ملعب كرة قدم',name:'ملعب كرة قدم',rect:[3,20,30,20]},{id:'way',kind:'مدخل',name:'مدخل الطلاب',rect:[20,.5,6,4]},
+    {id:'court',kind:'sport',name:'ملعب كرة سلة',rect:[34,20,12,20]},{id:'pond',kind:'بركة ماء',rect:[2,2,6,5]},{id:'road',kind:'road',name:'طريق الخدمة',rect:[40,1,5,15]}]};
+  const layout=siteBandLayout(site);
+  assert.deepEqual(layout.surfaces.map(s=>[s.kind,s.name]),[['paving','مدخل الطلاب'],['paving','ملعب كرة سلة'],['paving','طريق الخدمة'],['lawn','ملعب كرة قدم'],['area','بركة ماء']]);
+  assert.deepEqual([layout.undrawn,layout.trees,layout.shrubs],[[],[],[]],'no palm stands on a pitch');
+  assert.equal(undrawnLine(layout),'');
+  assert.equal(placesLine(layout),'على الأرض أيضًا: «مدخل الطلاب» و«ملعب كرة سلة» و«طريق الخدمة» و«ملعب كرة قدم» و«بركة ماء».');
+}
+
 // Architect's audit 2026-12-23: a factory's loading apron and rear yard were drawn as
 // planting. An apron is paved anywhere; a yard is paved in an industrial building only.
 {
@@ -120,8 +163,8 @@ console.log('PASS: a malformed site draws nothing');
   const made = [];
   const svg = (tag, attrs, parent, text) => { const node = {tag, attrs, parent, text: text ?? null}; made.push(node); return node; };
   const plan = {tag: 'svg'};
-  const page = vm.createContext({svg, $: () => plan, clearLabelSpot, paintOrder});
-  vm.runInContext(source.slice(start, drawEnd).replace('export function siteFeatures', 'function siteFeatures') + ';globalThis.drawSiteFeatures=drawSiteFeatures;', page);
+  const page = vm.createContext({svg, $: () => plan, clearLabelSpot, paintOrder, siteFeatures: context.siteFeatures, siteParking: context.siteParking});
+  vm.runInContext(source.slice(start, drawEnd) + ';globalThis.drawSiteFeatures=drawSiteFeatures;', page);
   const villa = {w: 18, d: 28, streets: ['S'], features: [
     {id: 'garden_back', kind: 'green', name: 'الحديقة الخلفية', rect: [0, 0, 18, 9.6]},
     {id: 'pool_1', kind: 'pool', name: 'المسبح', rect: [9.5, 2.5, 6, 3], depth: 1.4},

@@ -273,6 +273,10 @@ def build():
         # The type chips, the question «هل تقصد … أم …؟» and the trial words, out of the workspace.
         ('public/app/ui/building-type.mjs', 'initial-module'),
         ('public/app/core/building-type.mjs', 'initial-module'),
+        # What step 1's boxes say beyond the description, as sentences a design request carries.
+        # What a count in the description allows the box beside it to hold.
+        ('public/app/core/said-counts.mjs', 'initial-module'),
+        ('public/app/core/typed-lines.mjs', 'initial-module'),
         ('public/app/generated/building-words.mjs', 'initial-module'),
         # «ما لم نفحصه لهذا النوع» in the review (plan B1).
         ('public/app/ui/type-scope.mjs', 'initial-module'),
@@ -288,6 +292,14 @@ def build():
         ('public/app/ui/failure-words.mjs', 'initial-module'),
         # FB-35: what ACS repaired by itself in a version, split out under the cap.
         ('public/app/ui/repair-record.mjs', 'initial-module'),
+        # The ready designs of «ابدأ بمثال», and the way back to a design left running.
+        ('public/app/ui/ready-examples.mjs', 'initial-module'),
+        # The designer's report on the page, in the owner's words.
+        ('public/app/ui/design-report.mjs', 'initial-module'),
+        # What step 1 keeps for a project: its draft's parts and its boxes' blank values.
+        ('public/app/ui/step-one.mjs', 'initial-module'),
+        # What is open in a part of the page that goes off screen is closed first.
+        ('public/app/ui/dialogs.mjs', 'initial-module'),
         # The assumptions card and the notes the AI wrote in another language (D3-02).
         ('public/app/ui/assumption-notes.mjs', 'initial-module'),
         ('public/app/core/plan-review-packet.mjs', 'initial-module'),

@@ -1669,6 +1669,10 @@ _BED_PLURAL = re.compile(r"(?<![\w])[وب]?غرف\s+نوم(?![\w])")
 _NOT_A_BEDROOM_BEFORE = re.compile(r"(?:حمام|مياه|ملابس|دولاب|خزانه|تواليت|مغسله|ممر|مدخل|باب)\s+$")
 _BATH_GROUP = re.compile(_B + r"(?P<p>[وفب])?" + COUNT + r"(?:[ \t]+|(?<=\d))(?:حمامات|دورات\s+(?:ال)?مياه)" + _E)
 _BATH_PAIR = re.compile(_B + r"(?P<p>[وفب])?(?:حمامين|حمامان|(?:دورتا|دورتي|دورتين|دورتان)\s+(?:ال)?مياه)" + _E)
+# «المجموع غرفة نوم واحدة»، «المجموع 12 حمامًا ودورة مياه»: a whole of one, or of eleven and more,
+# said as Arabic says it (the lines step 1's boxes are sent as). Anywhere else one room named is _BED_ONE's.
+_WHOLE_ALONE = {"bedroom": re.compile(_B + r"غرفه\s+نوم\s+واحده" + _E),
+                "bathroom": re.compile(_B + r"(?:حمام\s+واحد|دوره\s+مياه\s+واحده|" + COUNT + r"\s+حماما(?:\s+ودوره\s+مياه)?)" + _E)}
 _BATH_ONE = re.compile(r"(?<![\w])(?P<p>[وب]|لل)?(?P<w>(?:ال)?حمام(?:ها|ه|هم|هما)?|(?:ال)?دوره\s+(?:ال)?مياه"
                        r"|(?:ال)?تواليت|wc|toilet)(?![\w])")
 _BATH_PLURAL = re.compile(r"(?<![\w])[وب]?(?:حمامات|دورات\s+(?:ال)?مياه)(?![\w])")
@@ -1831,6 +1835,10 @@ def _groups(reader, family):
                 use = _wc_use(low, m.end()) if family == "bathroom" else None
                 if not use or not _wc_excluded(reader, m.start(), use[1]):
                     out.append(_Group(m.start(), m.end(), n, m.group("p") == "و", _qual(low, m.end()), use))
+    for m in _WHOLE_ALONE[family].finditer(low):
+        group = _Group(m.start(), m.end(), _count(m.groupdict().get("n") or "1"), False, "")
+        if _total_said(low, group) and not _not_the_buildings(reader, m.start(), m.end()):
+            out.append(group)
     if family == "bedroom":
         named = [m for m in _BED_ONE.finditer(low) if _bedroom_named(reader, m)]
         for m in _BED_BARE.finditer(low):
@@ -1961,6 +1969,10 @@ def _bedrooms(reader, level, groups):
     ones = [_One(m, _definite(m.group("w"))) for m in _named(
         reader, level, _BED_ONE, lambda m: _bedroom_named(reader, m)
         and not any(a < m.end() and m.start() < b for a, b in spans))]
+    whole = [g for g in counts if _total_said(low, g)]
+    if len({g.n for g in whole}) == 1 and all(
+            g in whole or (_bound(low, g.start, g.end) and g.n <= whole[0].n) for g in counts):
+        counts = whole[:1]               # «4 غرف نوم على الأقل … المجموع 5 غرف نوم»: five meet both
     floors = [_inline_floor(low, g.start) for g in counts]
     apart = len(counts) > 1 and None not in floors and len(set(floors)) == len(counts)
     if counts:
@@ -2312,13 +2324,16 @@ _PARKING = (
     (re.compile(_B + r"[وب]?موقف(?:ان|ين)\s+(?:لل|ل)?سيار" + _TAIL), 2),
     (re.compile(_B + r"[وب]?(?:موقف\S*|مواقف|" + _GARAGE + r")(?:\s+[^\d\s،.]+){0,2}\s+(?:[تي]كفي\s+|يسع\s+)?لسيارتين" + _E), 2),
     (re.compile(_B + r"[وب]?موقف(?:ان|ين)" + _E + _NOT_CARS), 2),
+    # The line a parking box of one is sent as.
+    (re.compile(_B + r"[وب]?موقف\s+(?:واحد\s+لل?سيار|ل?سياره\s+واحد)" + _TAIL + _E + r"(?!\s+(?:ل|في\s+)?كل)"), 1),
 )
+_EACH_BEFORE = re.compile(r"كل\s+\S+\s+(?:(?:لها|له|فيها|فيه|معها|معه)\s+)?$")     # «لكل شقة موقف واحد للسيارات»
 
 
 def _parking(reader):
     for pattern, value in _PARKING:
         m = pattern.search(reader.low)
-        if m and not reader.negated(m.start()):
+        if m and not reader.negated(m.start()) and not (value == 1 and _EACH_BEFORE.search(reader.low[:m.start()])):
             n = value or _count(m.group("n").replace(",", ""))
             if n:
                 reader.add("stated_parking_count", m.start(), m.end(), "عدد المواقف", str(n), n)

@@ -252,13 +252,15 @@ SITE_LAYERS = {
 MEASURED_SITE_LAYERS = {
     "A-SITE-WALL": {"desc": "Site: perimeter wall", "aci": 7, "lw": 0.35, "lt": "CONTINUOUS", "svg": "#36495b"},
     "A-SITE-PARK": {"desc": "Site: parking stalls", "aci": 8, "lw": 0.18, "lt": "CONTINUOUS", "svg": "#5d6670"},
+    # A named place whose form ACS does not know: its boundary and its name, no tone of any surface.
+    "A-SITE-AREA": {"desc": "Site: named areas drawn as their outline only", "aci": 8, "lw": 0.18, "lt": "DASHED", "svg": "#6f6a60"},
 }
 SITE_KIND_LAYERS = {"paving": "A-SITE-PAVE", "deck": "A-SITE-DECK", "green": "A-SITE-PLNT", "pool": "A-SITE-POOL"}
-SITE_ACCESS_LAYERS = {"ramp": "A-SITE-RAMP", "steps": "A-SITE-STRS"}
+SITE_ACCESS_LAYERS = {"ramp": "A-SITE-RAMP", "steps": "A-SITE-STRS", "area": "A-SITE-AREA"}
 
 
 def site_kind_layer(kind: str) -> str:
-    """The A-SITE-* layer of a site feature kind: a surface, a ramp or steps."""
+    """The A-SITE-* layer of a site feature kind: a surface, a ramp, steps or an outline."""
     return SITE_KIND_LAYERS[kind] if kind in SITE_KIND_LAYERS else SITE_ACCESS_LAYERS[kind]
 
 

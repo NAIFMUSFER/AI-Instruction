@@ -2,11 +2,12 @@
 
 The comparison (edit_preview) travels with every view of the version: names and counts, and
 what changed in the rooms, their openings and the site, in plain words.
-The model (draft_model) is read when the member opens the 3D, and is for show: no file is
-made from it, and approval alone still makes files (acs_workspace_service.artifact).
+The model (draft_model) is read when the member opens the 3D, with the server's own drawing
+of it (draft_file), and both are for show: approval alone makes files (acs_workspace_service.artifact).
 """
 from collections import Counter
 import copy
+import logging
 import math
 import re
 
@@ -206,13 +207,30 @@ def _rooms(model, roof=True):
             yield level['index'], room
 
 
+_FILE_MAX = 12 * 1024 * 1024   # as an approved file is delivered (acs_workspace_service.artifact)
+
+
+def draft_file(revision):
+    """The draft drawn by the builder of the approved files, so a design looks the same before
+    and after its approval: its stairs, its floors and outer walls, and the doorways the room
+    beside records. None when it cannot be drawn: the page then draws the plan itself.
+    """
+    try:
+        from tools.acs_plan_handoff import compile_draft_view
+        return compile_draft_view(revision, _FILE_MAX)
+    except Exception as error:
+        logging.getLogger(__name__).warning("a draft's 3D file was not made: %s", type(error).__name__)
+        return None
+
+
 def draft_model(store, project_id, actor_id, revision_id):
     """The saved model of a version of the member's own project, for the 3D view.
 
     Owner 2026-12-24: a ready design opens on its model at once. An edit of it, or a quick
     draft, opened on a reduced sketch or on none (a store with racks, a room with a bay had
     none at all), so a design looked poorer after an edit than before it. Every draft is now
-    drawn from the plan that is saved, as its approved version will be.
+    drawn from the plan that is saved, by the builder that will draw its approved version
+    (`gltf`, left out when it could not be made).
 
     Two notes for the view, never saved: `changed_level`, the one storey the edit changed
     (None when it is several, or the plot), and meta.acs_emptied_rooms, the rooms whose own
@@ -235,5 +253,6 @@ def draft_model(store, project_id, actor_id, revision_id):
                    if any(before.get((level, ident), {}).get(k) for k in _ITEMS) and not any(room.get(k) for k in _ITEMS)]
         if emptied:
             building['meta'] = dict(building.get('meta') or {}, acs_emptied_rooms=emptied)
+    file = draft_file(revision)
     return {"revision_id": revision.id, "model_hash": revision.model_hash, "building": building,
-            "changed_level": changed}
+            "changed_level": changed, **({"gltf": file} if file else {})}

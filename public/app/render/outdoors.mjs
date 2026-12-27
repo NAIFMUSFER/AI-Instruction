@@ -115,6 +115,16 @@ export function filePart(mesh) {
     geometry: { parameters: { width, height, depth } }, box: at.every((x, i) => x < low[i % 3] + .002 || x > high[i % 3] - .002) };
 }
 
+/* The design's own pieces as the studio draws them (ui/presentation-board.mjs matches them to the plan
+   by place and size): a file's (approved: the record shown from one) are measured, and hiding one hides the file's. */
+export function measured(meshes, approved = null) {
+  if (!approved) return meshes || [];
+  return (meshes || []).flatMap(mesh => {
+    const part = filePart(mesh); if (!part?.box) return [];
+    return [Object.defineProperty({ ...part, name: mesh.name }, 'visible', { get: () => mesh.visible, set: shown => { mesh.visible = shown; } })];
+  });
+}
+
 /* No sun through a joint. three.js lets only the far face of a solid cast a shadow, so where two
    walls met a line of sun fell on the wall inside the room. Both faces cast here. A very wide
    building keeps the far face alone: its shadow map is too coarse for a lit face to cast from. */

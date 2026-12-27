@@ -16,6 +16,7 @@ const info={textContent:''};let visible=oldModel,release,readStarted=false;
 const context={window:{ACS:{guest:true,exportModel:()=>visible}},document:{getElementById:id=>id==='impInfo'?info:{value:'1'}},setModel:model=>{visible=model;}};
 vm.createContext(context);vm.runInContext(declaration(app,'handleImport')+'\n'+declaration(browser,'recoveryImportReady')+'\nObject.assign(globalThis,{handleImport,recoveryImportReady});',context);
 (async()=>{
+ context.tooLarge=(await import('../../public/app/core/plan-import.mjs')).tooLarge;   // the size check the handler makes (audit 2026-12-25)
  const pending=context.handleImport({name:'restored-local.json',text(){readStarted=true;return new Promise(resolve=>{release=resolve;});}});
  assert.equal(readStarted,true,'actual import handler has started its asynchronous read');
  assert.equal(visible,oldModel,'the authored model remains visible until file reading completes');

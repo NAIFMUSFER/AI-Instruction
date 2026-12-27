@@ -1136,10 +1136,10 @@ function sectionFloor(low, pos) {
 }
 const INLINE_FLOOR = re(`(?:^|[.،,:؛\\n]\\s*)و?(?:ال)?(?:(?:دور|طابق)\\s+(?:ال)?)?(?<o>ارضي|اول|ثاني|ثالث|رابع|خامس|علوي)(?!${W})`, 'gu');
 const MASTER_AFTER = /^(?:[ \t]+(?:ال)?(?:ماستر|رئيسي\S*|master))?/u;
-const AT_LEAST_BEFORE = re(`(?:علي\\s+(?:ال)?اقل|لا\\s+(?:يقل|تقل)\\s+(?:عن\\s+)?|(?:ك)?(?:ال)?حد\\s+(?:ال)?ادني|at\\s+least|minimum(?:\\s+of)?)\\s*[:=]?\\s*$`);
-const AT_LEAST_AFTER = re(`^\\s*(?:علي\\s+(?:ال)?اقل|كحد\\s+(?:ال)?ادني|(?:ف|او\\s+|و)(?:ما\\s+)?(?:اكثر|فوق)(?!${W})|at\\s+least|or\\s+more|minimum)`);
-const ABOUT_BEFORE = /(?:حوالي|تقريبا|نحو|قرابه|تقارب|approximately|about|around)\s*$/u;
-const ABOUT_AFTER = /^\s*(?:تقريبا|approximately)/u;
+export const AT_LEAST_BEFORE = re(`(?:علي\\s+(?:ال)?اقل|لا\\s+(?:يقل|تقل)\\s+(?:عن\\s+)?|(?:ك)?(?:ال)?حد\\s+(?:ال)?ادني|at\\s+least|minimum(?:\\s+of)?)\\s*[:=]?\\s*$`);
+export const AT_LEAST_AFTER = re(`^\\s*(?:علي\\s+(?:ال)?اقل|كحد\\s+(?:ال)?ادني|(?:ف|او\\s+|و)(?:ما\\s+)?(?:اكثر|فوق)(?!${W})|at\\s+least|or\\s+more|minimum)`);
+export const ABOUT_BEFORE = /(?:حوالي|تقريبا|نحو|قرابه|تقارب|approximately|about|around)\s*$/u;
+export const ABOUT_AFTER = /^\s*(?:تقريبا|approximately)/u;
 const INSIDE_AFTER = re(`(?<!${W})(?:منها|منهم|احداها|احدها|احداهما|احدهما|ضمنها|بينها|بما\\s+في(?:ها|هم|ه)?|شامل\\S*|تشمل|يشمل|including)(?!${W})`
   + `|^[^\\S\\n]*(?:[^\\s:(،,.]+[^\\S\\n]*){0,2}[:(]`);
 const INSIDE_BEFORE = re(`(?:من\\s+ضمن|ضمن|من\\s+بين|(?<!${W})من|(?<!${W})احدي|(?<!${W})احد)\\s*$`);
@@ -1161,6 +1161,9 @@ const BED_PLURAL = re(`(?<!${W})[وب]?غرف\\s+نوم(?!${W})`, 'gu');
 const NOT_A_BEDROOM_BEFORE = /(?:حمام|مياه|ملابس|دولاب|خزانه|تواليت|مغسله|ممر|مدخل|باب)\s+$/u;
 const BATH_GROUP = re(`${TB}(?<p>[وفب])?${TCOUNT}(?:[ \\t]+|(?<=\\d))(?:حمامات|دورات\\s+(?:ال)?مياه)${TE}`, 'gu');
 const BATH_PAIR = re(`${TB}(?<p>[وفب])?(?:حمامين|حمامان|(?:دورتا|دورتي|دورتين|دورتان)\\s+(?:ال)?مياه)${TE}`, 'gu');
+// «المجموع غرفة نوم واحدة»، «المجموع 12 حمامًا ودورة مياه» (acs_brief_check._WHOLE_ALONE).
+const WHOLE_ALONE = {bedroom: re(`${TB}غرفه\\s+نوم\\s+واحده${TE}`, 'gu'),
+  bathroom: re(`${TB}(?:حمام\\s+واحد|دوره\\s+مياه\\s+واحده|${TCOUNT}\\s+حماما(?:\\s+ودوره\\s+مياه)?)${TE}`, 'gu')};
 const BATH_ONE = re(`(?<!${W})(?<p>[وب]|لل)?(?<w>(?:ال)?حمام(?:ها|ه|هم|هما)?|(?:ال)?دوره\\s+(?:ال)?مياه|(?:ال)?تواليت|wc|toilet)(?!${W})`, 'gu');
 const BATH_PLURAL = re(`(?<!${W})[وب]?(?:حمامات|دورات\\s+(?:ال)?مياه)(?!${W})`, 'gu');
 const NOT_A_BATHROOM_AFTER = /^\s+(?:ال)?(?:سباحه|بخار|مغربي|تركي)/u;
@@ -1311,6 +1314,10 @@ function countGroups(r, family) {
       }
     }
   }
+  for (const m of r.low.matchAll(WHOLE_ALONE[family])) {
+    const group = {...span(m), n: countOf(m.groups?.n || '1'), joined: false, qual: '', wc: null};
+    if (r.totalSaid(group) && !r.notTheBuildings(group.start, group.end)) out.push(group);
+  }
   if (family === 'bedroom') {
     const named = [...r.low.matchAll(BED_ONE)].filter(m => bedroomNamed(r, m)).map(span);
     for (const m of r.low.matchAll(BED_BARE)) {
@@ -1348,7 +1355,10 @@ const within = (groups, pos) => groups.some(g => g.start <= pos && pos < g.end);
 function bedroomTotal(r, level, groups) {
   const low = r.low;
   const more = groups.filter(g => OTHER_QUAL.test(low.slice(g.end, g.end + 30)));
-  const counts = groups.filter(g => !more.includes(g));
+  let counts = groups.filter(g => !more.includes(g));
+  const inAll = counts.filter(g => r.totalSaid(g));
+  if (new Set(inAll.map(g => g.n)).size === 1 && counts.every(g => inAll.includes(g) || (r.bound(g.start, g.end) && g.n <= inAll[0].n)))
+    counts = inAll.slice(0, 1);         // «4 غرف نوم على الأقل … المجموع 5 غرف نوم»: five meet both
   // A bedroom named inside a numbered group, even one set aside as a stated size's
   // («و4 غرف نوم ماستر … كل غرفة 5 × 6 م»: four masters), is one of that group.
   const spans = groups.map(g => [g.start, g.end]).concat([BED_GROUP, BED_PAIR].flatMap(p => [...low.matchAll(p)]

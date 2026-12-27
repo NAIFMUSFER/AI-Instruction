@@ -67,6 +67,13 @@ const fileFor=(bytes,extra={})=>({revision_id:'R1',receipt:{revision_id:'R1',mod
   assert.equal(glb.getUint32(0,true),0x46546c67);assert.equal(glb.getUint32(4,true),2);assert.equal(glb.getUint32(8,true),glb.byteLength);checks+=3;
   assert.throws(()=>gltf.embeddedGLB(new TextEncoder().encode(JSON.stringify(doc())),'R2'),/لا يطابق النسخة المختارة/);checks++;
   assert.throws(()=>gltf.embeddedGLB(new TextEncoder().encode(JSON.stringify(doc())),'R1',{...marker,model_hash:'x'}),/لا يطابق النسخة المختارة/);checks++;
+  // A draft's file carries its own marker: neither reader takes the other's for its own.
+  const plan={revision_id:'R1',model_hash:'m'},draft=()=>({asset:{version:'2.0'},extras:{acs_plan_draft:{...plan}},buffers:doc().buffers});
+  assert.equal(new DataView(gltf.draftGLB(draft(),'R1','m')).getUint32(0,true),0x46546c67);checks++;
+  for(const [file,id,hash] of [[draft(),'R2','m'],[draft(),'R1','x'],[draft(),'R1',undefined],[doc(),'R1','m'],[{...draft(),extras:{...draft().extras,...doc().extras}},'R1','m'],[null,'R1','m']]){
+    assert.throws(()=>gltf.draftGLB(file,id,hash),/لا يطابق النسخة المختارة/);checks++;
+  }
+  assert.throws(()=>gltf.embeddedGLB(new TextEncoder().encode(JSON.stringify(draft())),'R1'),/لا يطابق النسخة المختارة/);checks++;
   console.log('PASS: the approved 3D file is read once, by the module the account and the studio share');
 }
 

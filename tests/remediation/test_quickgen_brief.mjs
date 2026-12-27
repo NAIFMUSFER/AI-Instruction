@@ -223,6 +223,7 @@ await check('a project reopened on another device restores the owner\'s rows and
     source: 'inferred', source_id: 'brief:selected-option', evidence: 'x', confirmed: true});
   const requirements = [
     {id: 'brief-0', metric: 'site_width_m', expected: 20, source: 'inferred', source_id: 'brief:text', evidence: 'أرض 20 × 25 م', confirmed: true},
+    {id: 'brief-1', metric: 'site_depth_m', expected: 25, source: 'inferred', source_id: 'brief:text', evidence: 'أرض 20 × 25 م', confirmed: true},
     {id: 'brief-2', metric: 'level_count', expected: 3, source: 'requested', source_id: 'brief:form', evidence: 'عدد الأدوار: 3', confirmed: true},
     option('unit_count', 4), option('unit_count_per_level', 2), option('room_count', 12, 'bedroom'), option('room_count_per_unit', 3, 'bedroom'),
     {id: 'read-size', metric: 'stated_room_size_m', role: 'living', family: 'living', sides: [5, 4], basis: 'clear', count: 4, per_unit: 1,
@@ -254,6 +255,7 @@ await check('a design read off an uploaded drawing reopens with the owner\'s row
     count: 1, basis: 'clear', proposed: [1.8, 3]});
   const requirements = [
     {id: 'brief-0', metric: 'site_width_m', expected: 20, source: 'inferred', source_id: 'brief:text', evidence: 'أرض 20 × 25 م', confirmed: true},
+    {id: 'brief-1', metric: 'site_depth_m', expected: 25, source: 'inferred', source_id: 'brief:text', evidence: 'أرض 20 × 25 م', confirmed: true},
     {id: 'brief-2', metric: 'level_count', expected: 3, source: 'requested', source_id: 'brief:form', evidence: 'عدد الأدوار: 3', confirmed: true},
     {id: 'read-size', metric: 'stated_room_size_m', role: 'kitchen', family: 'kitchen', sides: [3.5, 3], basis: 'clear', count: 1,
      expected: 10.5, source: 'requested', source_id: 'brief:text', evidence: 'مطبخ 3.5 × 3', confirmed: true},
@@ -507,7 +509,7 @@ await check('Household handoff asks only remaining questions and requires consen
     return {dialog,press,survey,field,launch:panel.querySelector('.cw-ask-start'),check:decisions.check};
   }
   const prior=globalThis.window;
-  globalThis.window={history:{state:null,replaceState(){}}};
+  globalThis.window={history:{state:null,replaceState(){}},addEventListener(){}};
   try{
     const guest=mount(brief,true);
     guest.survey(true);
@@ -582,6 +584,16 @@ await check('a new description after a ready design takes none of the ready desi
   editor.fill({brief: READY, requirements});
   write(OWN + ' واجهة عصرية.');
   assert.deepEqual(boxes(), ['20', '', '4']);
+  // Checker, 25 Dec: typed and then folded away, a box his words overrule is named, not only dropped;
+  // one they do not speak of is sent, and one that says the same has nothing to say.
+  for (const [id, value] of [['cwLevels', '٣'], ['cwWidth', '22'], ['cwDepth', '30']]) {
+    $(id).value = value; $('cwBriefForm').dispatchEvent({type: 'input', target: $(id)});
+  }
+  const folded = editor.stated('فيلا دورين على أرض عرضها 20 م وعمقها 30 م.', false);
+  assert.deepEqual(folded.left, ['عرض الموقع (م)', 'عدد الأدوار']);
+  assert.deepEqual(folded.requirements.map(r => r.expected), [20, 30, 2]);
+  assert.deepEqual([editor.stated('فيلا دورين.', false).left, editor.stated('فيلا دورين.', false).requirements.map(r => r.expected)], [['عدد الأدوار'], [22, 30, 2]]);
+  assert.deepEqual(editor.stated(OWN, true, []).left, []);
   // A small edit that keeps the plot's words keeps the boxes; so does «أرض 20 × 25 م».
   store.clear(); editor.fill({brief: READY, requirements}); write(READY + ' مع مصعد.');
   assert.deepEqual(boxes(), ['20', '25', '3']);

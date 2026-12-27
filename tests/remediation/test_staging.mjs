@@ -2,6 +2,7 @@
 // builder draws for it. Pure Node: no browser, no network, a model written here.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import * as THREE from 'three';
 import {Plan,footprint,givenNames,STAGING_PLAN_VERSION,stageBuilding,stageRoom,spaceKind,isIndustrial,givenKind,roomsOfModel} from '../../public/app/render/staging-plan.mjs';
 import {STAGING_VERSION,createStaging} from '../../public/app/render/staging.mjs';
 
@@ -74,12 +75,16 @@ assert.equal(givenKind({kind:'sofa'}),'sofa');assert.equal(givenKind({kind:'box'
 // pieces with no shape of their own in the model (a plain box there) are drawn when their size is
 // given; one on a wall stays as the model draws it (owner 2026-12-24)
 assert.equal(givenKind({kind:'washing_machine',w:.65,d:.65,h:.9}),'washing_machine');assert.equal(givenKind({kind:'coffee_table'}),null,'a box of no stated size is not guessed at');
+// any other word is read as the plan's own list reads it, at the size the design gives
+assert.equal(givenKind({kind:'meeting_table',w:3,d:1.2,h:.75}),'table');assert.equal(givenKind({kind:'prayer_mat',w:.7,d:1.2,h:.02}),'rug');
+assert.equal(givenKind({kind:'سرير',w:1.6,d:2,h:.5}),'bed');assert.equal(givenKind({kind:'dresser',w:1,d:.5}),null,'not at a guessed size');
+for(const kind of['parking','ramp','production_line','stair_flight'])assert.equal(givenKind({kind,w:3,d:5,h:.05}),null,kind+' is no furniture');
 assert.equal(givenKind({kind:'cabinet',w:1,d:.35,h:.7,y:1.4}),null,'a wall cupboard stays where it hangs');
 {
   const dress=(role,w,d,objects,extra={})=>stageRoom({role,w,d,h:3,doors:[{edge:'S',offset:w/2,width:.9}],windows:[],objects,...extra},{buildingType:'villa'}).items.filter(i=>i.given&&!i.ceiling);
   // the name the model's own drawing gives each piece, and its place: the drawing it stands in for
   const names=givenNames(-1,'laundry',[{kind:'washing_machine',x:.5,z:.5,w:.6,d:.6,h:.9},{kind:'box',x:2,z:1},{kind:'chair',name:'كرسي',x:1,z:2,w:.5,d:.5,h:.9,count:2,pitch:.8},{kind:'sink',x:2.5,z:.5,w:.8,d:.6,h:.9}],3,3);
-  assert.deepEqual([...names.keys()],['OBJ|F-1|laundry|box0','OBJ|F-1|laundry|كرسي2000','OBJ|F-1|laundry|كرسي2001','OBJ|F-1|laundry|sink3000']);
+  assert.deepEqual([...names.keys()],['OBJ|F-1|laundry|washer0','OBJ|F-1|laundry|كرسي2000','OBJ|F-1|laundry|كرسي2001','OBJ|F-1|laundry|sink3000']);
   assert.deepEqual(names.get('OBJ|F-1|laundry|كرسي2001').map(v=>+v.toFixed(2)),[1.55,1.75,2.05,2.25]);
   const bath=dress('bathroom',2.7,2.1,[{kind:'shower',x:.6,z:.6,w:1.1,d:.9,h:2.1},{kind:'sink',x:2.2,z:.4,w:.8,d:.5,h:.85},{kind:'toilet',x:.5,z:1.6,w:.7,d:.42,h:.8}]);
   const shower=bath.find(i=>i.kind==='shower'),basin=bath.find(i=>i.kind==='vanity'),wc=bath.find(i=>i.kind==='wc');
@@ -89,6 +94,49 @@ assert.equal(givenKind({kind:'cabinet',w:1,d:.35,h:.7,y:1.4}),null,'a wall cupbo
   assert.deepEqual(footprint(wc).map(v=>+v.toFixed(2)),[.15,1.39,.85,1.81],'and its place on the floor does not change');
   assert.ok(dress('bathroom',2.7,2.1,[{kind:'sink',x:2.2,z:.4,w:.8,d:.5,h:.85}],{windows:[{edge:'N',offset:2.2,width:.8,sill:1.2,height:.6}]})[0].bare,'no mirror before a window');
   assert.ok(dress('kitchen',4,3,[{kind:'sink',x:1,z:.4,w:.8,d:.6,h:.9}]).some(i=>i.kind==='sink_unit'),'a kitchen keeps its sink');
+}
+// A design that states one piece is not a bare room (2026-12-26): the piece gets what it needs to be
+// used, and stays the design's; what the design states of that sort itself is not added to.
+{
+  const dress=(role,w,d,objects,type='office',extra={})=>stageRoom({id:role,role,w,d,h:3,doors:[door('S',1)],windows:[],objects,...extra},{buildingType:type}).items.filter(i=>!i.ceiling&&!i.fitout);
+  const piece=(kind,x,z,w,d,h,extra={})=>({kind,x,z,w,d,h,...extra}),of=(items,...kinds)=>items.filter(i=>kinds.includes(i.kind)&&!i.given);
+  const apart=(a,b)=>{const m=footprint(a),n=footprint(b);return Math.min(m[2],n[2])-Math.max(m[0],n[0])<.01||Math.min(m[3],n[3])-Math.max(m[1],n[1])<.01;};
+  const seated=(items,label)=>{const own=items.filter(i=>i.given),seats=of(items,'chair','office_chair');
+    for(const c of seats){assert.ok([...own,...seats].every(o=>o===c||apart(o,c)),label+': no seat stands in another piece');
+      const x=c.x+Math.sin(c.rot)*.6,z=c.z+Math.cos(c.rot)*.6;assert.ok(own.some(t=>{const b=footprint(t);return x>b[0]&&x<b[2]&&z>b[1]&&z<b[3];}),label+': a seat looks at its table');
+      assert.ok(apart(c,{x:1,z:d0-.5,w:.9,d:1}),label+': the door is clear');}
+    return seats;};
+  let d0=5;
+  const table=piece('meeting_table',3.5,2.4,3.6,1.2,.75),meeting=dress('meeting',7,5,[table]);
+  assert.equal(seated(meeting,'meeting').length,12,'five on each side of the table and one at each end');
+  assert.equal(of(meeting,'tv').length,1,'its screen is on the wall');assert.equal(of(meeting,'meeting_table').length,0,'and no second table');
+  for(const turned of[90,180])assert.ok(seated(dress('meeting',7,5,[{...table,rot:turned}]),'meeting, turned '+turned).length>=8);
+  assert.equal(of(dress('meeting',7,5,[table,piece('كرسي',1,1,.5,.5,.9)]),'chair','office_chair').length,0,'a design that places its chairs has placed them all');
+  assert.equal(of(dress('meeting',7,5,[table,piece('شاشة عرض',.2,2.5,.1,1.6,1)]),'tv').length,0,'nor a second screen');
+  const desks=dress('classroom',8,5,[piece('student_desk',2.2,1.6,1.2,.6,.75,{count:4,pitch:1.5})],'school'),chairs=seated(desks,'classroom');
+  assert.ok(chairs.length===4&&chairs.every(c=>Math.abs(c.z-chairs[0].z)<1e-9),'a chair at every desk, all on one side');
+  assert.equal(of(desks,'whiteboard').length,1,'and the board they look at');assert.equal(of(desks,'school_desk','desk').length,0,'no desk beside the ones stated');
+  assert.equal(seated(dress('office',5,5,[piece('desk',2,2,1.6,.8,.75)]),'office').length,1,'a desk has its chair');
+  assert.equal(of(dress('majlis',6,5,[piece('sofa',3,.6,2.4,.9,.8),piece('table',3,1.7,1,.6,.7)],'villa'),'chair').length,0,'a table before a sofa has its seat');
+  const bath=dress('bathroom',3,3,[piece('مرحاض',2.5,.5,.4,.7,.8)],'villa'),wc=bath.filter(i=>i.kind==='wc');
+  assert.ok(wc.length===1&&wc[0].given&&of(bath,'vanity').length===1&&of(bath,'shower').length===1,'a WC stated alone has its basin and its shower');
+  assert.equal(of(dress('bathroom',3,3,[piece('مرحاض',2.5,.5,.4,.7,.8),piece('مغسلة',.4,1.5,.5,.6,.9)],'villa'),'vanity','shower').length,0,'a basin of its own: nothing is added');
+  assert.ok(of(dress('bathroom',4,3,[piece('مرحاض',3.5,.5,.4,.7,.8),piece('بانيو',.6,1.2,.8,1.7,.6)],'villa'),'shower','bathtub').length===0,'nor a second bath');
+  const store=n=>of(dress('storage',6,5,Array.from({length:n},(_,k)=>piece('رفوف',2+k,.4,.9,.4,2)),'villa'),'shelving').length;
+  assert.ok(store(1)>=3&&store(3)===0,'a store that states one shelf is shown with its rows, one laid out is not');
+  const shop=dress('shop',7,5,[piece('gondola',3.5,2.5,2,.8,1.6),piece('checkout_counter',5.5,3.5,1.4,.6,1)],'shop');
+  assert.ok(shop.some(i=>i.kind==='shelving'&&i.given)&&of(shop,'shelving').length>=4&&of(shop,'counter').length===0,'a shop keeps its one counter');
+  const gym=dress('gym',6,4,[piece('yoga mat',3,2,.7,1.8,.02),piece('treadmill',1,1.2,.8,1.8,1.3)],'villa');
+  assert.ok(of(gym,'treadmill').length>=2&&of(gym,'rug').length===0,'a mat is no layout: the gym has its machines, and the one mat');
+  assert.ok(of(gym,'treadmill','dumbbell_rack').every(i=>apart(i,{x:1,z:1.2,w:.8,d:1.8})),'none of them over the machine the design draws');
+  assert.equal(givenKind(piece('دش',1,1,.9,.9,.1)),'shower','a shower in any word');
+  assert.equal(dress('bedroom',4,4,[piece('سرير',2,1.2,1.6,2,.5),piece('كومدينة',3.1,.4,.5,.4,.55)],'villa').filter(i=>i.kind==='nightstand'&&i.given).length,1,'a small table beside a bed is a bedside one');
+}
+// A through-room keeps its screen where a way past it stands open (a sitting room with four doors).
+{
+  const crossed={N:[],S:[[.55,1.45],[2.55,3.45]],W:[[3.55,4.45]],E:[[4.1,4.9]]};
+  const items=stageRoom({id:'hall',role:'living',w:4,d:6,h:3,doors:[door('E',1)],windows:[win('N',2,2)],objects:[],crossed},{buildingType:'villa'}).items;
+  for(const kind of['sofa','tvunit','tv'])assert.ok(items.some(i=>i.kind===kind),'a sitting room people walk through keeps its '+kind);
 }
 assert.ok(byId.given.given,'the furnished room is known as furnished');
 assert.equal(byId.given.items.filter(i=>i.kind==='sofa').length,1,'a furnished room keeps its own sofa and gets no second one');
@@ -436,6 +484,64 @@ const onStorey=(set,key)=>set.group.children.filter(g=>g.userData.floor===key).f
 const storeys=[...new Set(staging.group.children.map(g=>g.userData.floor))].filter(k=>/^F\d/.test(k)),upper=storeys.filter(k=>k!=='F0').reduce((n,k)=>[n[0]+onStorey(coarse,k),n[1]+onStorey(staging,k)],[0,0]);
 assert.ok(storeys.length>1&&upper[0]<upper[1]*.6,'a coarse set is much lighter: '+upper);
 assert.equal(onStorey(coarse,'F0'),onStorey(staging,'F0'),'the storey shown first is drawn in full on every device');
+// Audit 2026-12-25: a curtain and its rail end at the side wall of a window near a corner; the rail
+// was always the window and 90 cm, through the wall and out of the next room's side of it.
+for(const edge of 'NSEW'){
+  const L=edge==='N'||edge==='S'?4:3.6,home={meta:{type:'villa'},wall_h:3,wall_t:.2,floor_height:3.2,levels:[{index:0,template:'G'}],floors:{G:{rooms:[
+    room('low','غرفة نوم','bedroom',[0,0,4,3.6],[],[win(edge,.95)]),room('high','غرفة نوم','bedroom',[10,0,4,3.6],[],[win(edge,L-.95)]),
+    room('mid','غرفة نوم','bedroom',[20,0,4,3.6],[],[win(edge,L/2)])]}}};
+  for(const entry of stageBuilding(home).rooms){
+    const hung=createStaging({rooms:[{...entry,items:entry.items.filter(i=>i.kind==='curtain')}],site:[]},{seed:1}),box=new THREE.Box3().setFromObject(hung.group);
+    const r=entry.room,[lo,hi]=L===4?[box.min.x-r.x,box.max.x-r.x]:[box.min.z-r.z,box.max.z-r.z];
+    assert.ok(lo>=.1-1e-6&&hi<=L-.1+1e-6,`${edge} ${r.roomId}: the rail ends inside the room's faces (${lo.toFixed(2)} to ${hi.toFixed(2)} of ${L})`);
+    if(r.roomId==='mid')assert.ok(Math.abs(hi-lo-(1.6+.9))<.01,'in the open the rail is the window and 45 cm each side');
+    hung.dispose();
+  }
+}
+// Audit 2026-12-25: a door is written in one of the two rooms it joins. Furniture stood across it, and a
+// mirror hung on it, in the other one. Both rooms keep the same ways through, whoever writes them.
+{
+  const doorsOf={living:door('S',1.2),majlis:door('S',1),dining:door('N',2),given:door('N',2.4),bed:door('N',3,1)};
+  const plan=(side)=>{   // side: the doors are written in the rooms, or in the corridor between them
+    const rooms=[room('living','الصالة','living',[0,0,5.4,4.6]),room('majlis','المجلس','majlis',[5.4,0,5.2,4.6]),room('dining','غرفة الطعام','dining',[0,6.2,4.6,4.2]),
+      room('given','غرفة جلوس','living',[9.2,6.2,5.2,4.2]),room('bed','غرفة نوم','bedroom',[4.6,6.2,4.6,4.2])],hall=room('hall','الردهة','lobby',[0,4.6,14.4,1.6]);
+    for(const r of rooms){const d=doorsOf[r.id];if(side==='rooms')r.doors.push(d);else hall.doors.push({...d,edge:d.edge==='S'?'N':'S',offset:r.rect[0]+d.offset});}
+    return stageBuilding({meta:{type:'villa'},wall_h:3,wall_t:.2,floor_height:3.2,levels:[{index:0,template:'G'}],floors:{G:{rooms:[hall,...rooms]}}});
+  };
+  const blocked=built=>built.rooms.flatMap(({room:r,items})=>items.filter(i=>!i.ceiling&&!i.finish&&i.kind!=='rug'&&i.kind!=='mat').flatMap(i=>{
+    const[a,b,c,d]=footprint({...i,d:i.d||.1}).map((v,k)=>v+(k%2?r.z:r.x));
+    return[...Object.entries(doorsOf)].filter(([id,o])=>{const R={living:[0,0],majlis:[5.4,0],dining:[0,6.2],given:[9.2,6.2],bed:[4.6,6.2]}[id],u=R[0]+o.offset,z=o.edge==='S'?4.6:6.2,h=(o.width||.9)/2;
+      return Math.min(c,u+h)-Math.max(a,u-h)>.02&&Math.min(d,z+.6)-Math.max(b,z-.6)>.005;}).map(([id])=>r.roomId+' '+i.kind+' at the door of '+id);}));
+  const inRooms=plan('rooms'),inHall=plan('hall');
+  assert.deepEqual(blocked(inRooms),[],'nothing stands or hangs in a doorway the room beside it wrote');
+  assert.deepEqual(blocked(inHall),[],'nor in one the room itself did not write');
+  for(const built of[inRooms,inHall])assert.ok(built.rooms.every(r=>r.items.some(i=>!i.soft&&!i.ceiling)||r.room.roomId==='hall'),'and every room is still furnished');
+  // a door both rooms list is one door, not two
+  const both=plan('rooms');assert.equal(new Plan({w:4,d:4,doors:[door('N',2)],crossed:{N:[[1.55,2.45]],S:[],E:[],W:[]}}).doorways.length,1);
+  assert.equal(new Plan({w:4,d:4,doors:[],crossed:{N:[[1.55,2.45]],S:[[-1,.5]],E:[[4.5,5.4]],W:[]}}).doorways.length,2,'cut to the room\'s own stretch of wall');
+  assert.ok(both);
+}
+// The lamps of a hall are hung once: where the design has a lamp, the show adds none beside it.
+{
+  const lamps=points=>stageBuilding({...WAREHOUSE,floors:{G:{rooms:[room('hall','صالة الإنتاج','production',[0,0,32,24],[door('S',15,3)],[],{points})]}}}).rooms[0].items.filter(i=>i.kind==='highbay');
+  const near=list=>list.flatMap((a,i)=>list.slice(0,i).filter(b=>Math.hypot(a.x-b.x,a.z-b.z)<4)).length;
+  assert.equal(lamps([]).length,12,'a hall with no lamp of its own is lit by a grid');
+  const full=[];for(let x=5;x<32;x+=7)for(let z=4;z<24;z+=8)full.push({type:'light',x,z});
+  assert.deepEqual([lamps(full).length,lamps(full).filter(i=>i.given).length],[full.length,full.length],'its own grid is its lighting');
+  const one=lamps([{type:'light',x:6.5,z:6.5}]);assert.deepEqual([near(one),one.filter(i=>i.given).length,one.length>8],[0,1,true],'one lamp of its own, and the grid where it does not reach');
+}
+// A truck drawn for show stands in an aisle, on no rack, bench or doorway of the design.
+{
+  const lift=extra=>stageBuilding({...WAREHOUSE,floors:{G:{rooms:[room('store','مخزن منصات','pallet_storage',[0,0,30,20],[door('W',10,3)],[],extra)]}}}).rooms[0].items.filter(i=>i.kind==='forklift');
+  const racks=[{kind:'pallet',x:2,z:2,w:26,d:15,dir:'x',rows:4,depth:1.1,aisle:3.4}],rows=[0,1,2,3].map(k=>[2,2+k*4.5,28,3.1+k*4.5]);
+  const hits=(b,list)=>list.some(o=>Math.min(b[2],o[2])-Math.max(b[0],o[0])>.01&&Math.min(b[3],o[3])-Math.max(b[1],o[1])>.01);
+  const [free]=lift({racks});assert.ok(free&&!hits(footprint(free),rows),'it works in an aisle between the rows');
+  const bench=[{kind:'pack',x:free.x-2,z:free.z-.6,w:4,d:1.2,count:1}],[moved]=lift({racks,stations:bench});
+  assert.ok(moved&&!hits(footprint(moved),[...rows,[free.x-2,free.z-.6,free.x+2,free.z+.6]]),'and where a bench stands it works beside it');
+  assert.equal(lift({racks:[{...racks[0],aisle:1.9}],stations:[0,1,2].map(k=>({kind:'pack',x:2,z:3.2+k*3,w:26,d:1.7,count:1}))}).length,0,'no room for it: none is drawn');
+}
+assert.ok(!stageRoom({id:'p',name:'مصلى',role:'prayer_room',w:7,d:6,h:3,doors:[door('S',3)],windows:[],objects:[{kind:'rug',x:3.5,z:3,w:5,d:.8,h:.02}]},{buildingType:'office'}).items.some(i=>i.kind==='plant'),
+  'a prayer room holds its rows alone');
 const single=createStaging({...plan,rooms:plan.rooms.filter(r=>r.room.level!==0)},{seed:7,detail:.5});
 assert.ok(single.stats.triangles>0);single.dispose();
 assert.equal(createStaging(cold,{seed:1}).floors().join(),'F0');
@@ -508,6 +614,8 @@ assert.match(panel,/الأثاث والتشطيبات المعروضة للتو�
 assert.match(panel,/state\?\.illustrative[\s\S]{0,40}'الأثاث والمعدات والرفوف المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته، ولا تمثل سعة تخزين\.'/,'racks the design does not hold are said to be no measure of capacity');
 assert.match(wiring,/illustrative:!!plan\.illustrative/,'the page is told when racks were added for show');
 const plain=read('public/app/render/staging-plan.mjs');
-assert.ok(!/^import |\bdocument\.\w|\bwindow\.\w|\bTHREE\./m.test(plain),'the planner is plain data: no three.js, no page');
+assert.deepEqual([...plain.matchAll(/^import .* from '(.*)';$/gm)].map(m=>m[1]),['../generated/object-library.mjs','../core/object-kinds.mjs','../core/site-reading.mjs'],
+  'it reads the one list of a plan\'s pieces, the one reading of its site, and nothing else');
+assert.ok(!/\bdocument\.\w|\bwindow\.\w|\bTHREE\./m.test(plain),'the planner is plain data: no three.js, no page');
 assert.ok(!/^(const|let|var) [^\n]*new THREE\./m.test(read('public/app/render/staging.mjs')),'loading the staging module builds no three.js object (pages with a stub three still load)');
 console.log('PASS staging wiring: loaded for the visitor and by the 3D route (the approved model from its own model, after its first frames), added to the scene, hideable, disclosed');

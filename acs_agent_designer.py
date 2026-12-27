@@ -36,6 +36,7 @@ import os
 import re
 from pathlib import Path
 
+import acs_object_library as L    # the compiler's own table of pieces, without the compiler
 from acs_api_errors import ar_count
 
 API = "https://api.anthropic.com"
@@ -1888,7 +1889,7 @@ def _state(building, notes):
 # model, without the owner's edits. A missing value takes a stated default only
 # where one is honest (the 3D compiler's own tables, a sourced dock standard);
 # an element without its position or its footprint, or with a value the 3D
-# cannot draw as stated (a count out of range, a rack wider than its room), is
+# cannot draw as stated (a count out of range, a lane wider than its room), is
 # removed. Both are stated once in meta.assumptions. The numbers are
 # acs_compiler's RACK_DEF, STA_DEF, POINT_KINDS, OBJ_LIB and its panel/conveyor
 # heights; test_designer_workspace keeps them equal to the compiler's.
@@ -1896,11 +1897,12 @@ def _state(building, notes):
 # GM decision 2026-11-30 (live QA: a designer warehouse lost 63 pieces of
 # furniture and 5 stations whose words the 3D did not know): a designed item is
 # never dropped for its word. Its words are read first as the 3D's own kinds
-# (LIBRARY_WORDS, STATION_WORDS, LANE_WORDS: "wc" is the library's toilet,
+# (acs_object_library.LIBRARY_WORDS, STATION_WORDS, LANE_WORDS: "wc" is the library's toilet,
 # "forklift_charger" a charger station); an item still of no known kind but
 # with its footprint is kept as a neutral block of the furniture material, at a
 # stated height for its category (NEUTRAL_HEIGHTS); equipment the 3D has no
 # station for becomes such a block among the room's furniture.
+LIBRARY_WORDS = L.LIBRARY_WORDS             # a designer's word -> the 3D library's kind (acs_object_library)
 COMPLETED_COLLECTIONS = ("doors", "windows", "objects", "furniture", "points", "racks", "lanes", "stations", "docks")
 OBJECT_PANEL_HEIGHT = 1.35                  # centre of a wall panel (tv, sign, curtain)
 RUG_KINDS = frozenset({"rug", "سجادة"})     # a rug lies on the floor
@@ -1931,14 +1933,6 @@ STATION_PITCH = {"pack": 2.6, "inspect": 2.4, "label": 1.8, "qa": 2.2, "sort": 3
 CONVEYOR_HEIGHT = 0.85
 STATION_HEIGHT = {"pack": 0.9, "inspect": 0.9, "label": 0.9, "qa": 0.9, "sort": 0.85,
                   "void": 1.3, "desk": 0.75, "charger": 0.5, "locker": 1.9, "wrap": 2.0}
-# A designer's word (English, singular) -> the 3D object library's kind for its size.
-LIBRARY_WORDS = {
-    "wc": "toilet", "urinal": "toilet", "basin": "sink", "washbasin": "sink", "lavatory": "sink", "handwash": "sink",
-    "shelving": "shelf", "bookcase": "shelf", "bookshelf": "shelf", "workstation": "desk", "couch": "sofa",
-    "settee": "sofa", "bathtub": "bath", "tub": "bath", "refrigerator": "fridge", "cooker": "oven", "stove": "oven",
-    "washing": "washer", "dryer": "washer", "carpet": "rug", "mat": "rug", "prayer": "rug", "stool": "chair",
-    "seat": "chair", "television": "tv",
-}
 # A designer's word -> the 3D's station kind (tools/acs_plan_handoff.STATION_KINDS).
 STATION_WORDS = {
     "charger": "charger", "charging": "charger", "charge": "charger", "pack": "pack", "packing": "pack",
@@ -2030,18 +2024,6 @@ def _placed(item, position, size):
     return all(_finite(item.get(k)) for k in position) and all(_positive(item.get(k)) for k in size)
 
 
-def _singular(word):
-    if len(word) > 4 and word.endswith("ies"):
-        return word[:-3] + "y"
-    if len(word) > 4 and word.endswith("ves"):
-        return word[:-3] + "f"                          # shelves
-    if len(word) > 4 and word.endswith(("ches", "shes", "sses", "xes")):
-        return word[:-2]
-    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
-        return word[:-1]
-    return word
-
-
 def _words(item, keys=("kind", "type", "name", "label")):
     """An item's words in order, lower case and singular: "Forklift_Chargers" -> ["forklift", "charger"]."""
     out = []
@@ -2049,7 +2031,7 @@ def _words(item, keys=("kind", "type", "name", "label")):
         value = item.get(key)
         if _label(value):
             for word in re.split(r"[\s_\-/.,]+", value.strip().lower()):
-                for form in (word, _singular(word)):
+                for form in (word, L.singular(word)):
                     if form and form not in out:
                         out.append(form)
     return out
@@ -2064,7 +2046,7 @@ def _own_name(item):
     item.setdefault("kind_stated", word.strip())
     if _label(item.get("name")):
         return
-    said = [_singular(w) for w in re.split(r"[\s_\-/.,]+", word.strip().lower()) if w]
+    said = [L.singular(w) for w in re.split(r"[\s_\-/.,]+", word.strip().lower()) if w]
     found = [(len(keys), name) for keys, name in ITEM_NAMES
              if any(tuple(said[i:i + len(keys)]) == keys for i in range(len(said)))]
     name = word.strip() if re.search("[\u0621-\u064a]", word) else max(found, key=lambda f: f[0])[1] if found else None
@@ -2073,19 +2055,10 @@ def _own_name(item):
 
 
 def _library_kind(item):
-    """The 3D library's kind for an element, from its kind, type or name, as the
-    compiler resolves it; "hospital_bed" and "exam-chair" are read word by word,
-    and a designer's word the library spells otherwise ("wc", "basin") by LIBRARY_WORDS."""
-    import acs_object_library as L    # the compiler's own table, without the compiler
-    for key in ("kind", "type", "name"):
-        value = item.get(key)
-        if not _label(value):
-            continue
-        for text in dict.fromkeys((value.strip(), re.sub(r"[_\-]+", " ", value.strip()))):
-            kind = L.obj_kind({"kind": text})
-            if kind is not None:
-                return kind
-    return next((LIBRARY_WORDS[w] for w in _words(item, ("kind", "type", "name")) if w in LIBRARY_WORDS), None)
+    """The 3D library's kind for an element, from its kind, type or name, as the compiler
+    resolves it: the noun of the name decides (acs_object_library.obj_kind)."""
+    kinds = (L.obj_kind({"kind": item[key]}) for key in ("kind", "type", "name") if _label(item.get(key)))
+    return next((kind for kind in kinds if kind is not None), None)
 
 
 def _neutral(item, kinds):
@@ -2101,7 +2074,6 @@ def _neutral(item, kinds):
 def _library_size(item):
     """Fill a missing width, depth or height with the library's standard size for
     the element's kind; False when its kind is unknown (nothing is filled)."""
-    import acs_object_library as L
     kind = _library_kind(item)
     if kind is None:
         return False
@@ -2229,7 +2201,8 @@ def _rack_rows(rack, across, kind, depth, aisle, deep):
         if rows == 1 and own is None and gap is None and across > pair and not deep:
             rows = min(2, fits(least))        # a second row before a rack too deep to reach
     elif rows > 1 and (gap is None and (across - rows * one) / (rows - 1) < least - 1e-9
-                       or own is None and gap and (across - (rows - 1) * gap) / rows < 0.8 * depth):
+                       or own is None and gap and (across - (rows - 1) * gap) / rows < 0.8 * depth
+                       or own and gap and (rows - 1) * (own + gap) > across - 0.05):
         space = gap or least
         pairs = min(rows // 2, 1 + int((across - pair) / (pair + space) + 1e-9) if across >= pair
                     else int(across >= 2 * one - 1e-9))
@@ -2244,6 +2217,25 @@ def _rack_rows(rack, across, kind, depth, aisle, deep):
     return rows, own, gap
 
 
+def _trim_rack(rack, room):
+    """What is stated larger than the room or the 3D holds, drawn as far as it goes: a rack longer or
+    wider than its room, more than ten levels, a bay longer than the rack. The words that say so."""
+    said, along = [], "w" if rack["dir"] == "x" else "d"
+    rect = room.get("rect")
+    for size, start, most in zip(("w", "d"), ("x", "z"), rect[2:] if isinstance(rect, list) and len(rect) == 4 else ()):
+        at = max(0.0, rack[start])
+        if _positive(most) and rack[size] > most > at:
+            said.append("%s %g م بدل %g م" % ("الطول" if size == along else "العرض", round(most - at, 2), rack[size]))
+            rack[start], rack[size] = at, round(most - at, 6)
+    if type(rack.get("levels")) is int and rack["levels"] > 10:
+        said.append("10 مستويات بدل %d" % rack["levels"])
+        rack["levels"] = 10
+    if _positive(rack.get("bay")) and rack["bay"] > rack[along]:
+        said.append("فتحة الرف %g م بدل %g م" % (rack[along], rack["bay"]))
+        rack["bay"] = rack[along]
+    return said
+
+
 def _complete_rack(rack, room, kinds):
     if not _placed(rack, ("x", "z"), ("w", "d")):
         return None
@@ -2251,6 +2243,8 @@ def _complete_rack(rack, room, kinds):
     if (rack["dir"] not in ("x", "z") or rack.get("rows") is not None and not _whole(rack["rows"], 1, 40)
             or not all(rack.get(k) is None or _positive(rack[k]) for k in ("depth", "bay", "aisle", "h"))):
         return None
+    trimmed = _trim_rack(rack, room)
+    used = used or bool(trimmed)
     run, across = (rack["w"], rack["d"]) if rack["dir"] == "x" else (rack["d"], rack["w"])
     top = _rack_top(room, kinds)
     kind = _rack_kind(rack, across, top, kinds.get("industrial", True))
@@ -2286,6 +2280,8 @@ def _complete_rack(rack, room, kinds):
         kinds.setdefault("rack_kinds", {})[kind] = True
     if fewer:
         kinds.setdefault("rack_rows", []).append(_room_label(room))
+    if trimmed:
+        kinds.setdefault("rack_trims", []).append("«%s»: %s" % (_room_label(room), "، ".join(trimmed)))
     return used
 
 
@@ -2687,10 +2683,11 @@ def fill_3d_defaults(building, lead="لم يحدّد المصمم"):
     wall to wall); an
     object of a kind the 3D's object library knows takes its standard size, one
     of no known kind with its footprint is a neutral block at its category's
-    height, a station of no 3D kind such a block among the furniture. An
-    element whose position or footprint is missing, or whose stated value the
-    3D cannot draw as stated (a count out of range, a rack wider than its room),
-    is removed. Every default and every removal is stated once in
+    height, a station of no 3D kind such a block among the furniture. A rack
+    with more rows, levels or length than its place holds is drawn as far as it
+    fits, and what was cut is named. An element whose position or footprint is
+    missing, or whose stated value cannot be read or drawn (a count out of range,
+    a lane wider than its room), is removed. Every default and every removal is stated once in
     meta.assumptions, so the owner approves it knowingly. Doors and windows are
     never removed. No provider call. Returns {"filled": {collection: n},
     "removed": {collection: n}, "placed": n}; "placed" counts the kept elements
@@ -2750,6 +2747,9 @@ def fill_3d_defaults(building, lead="لم يحدّد المصمم"):
         notes.append("عدد صفوف الرفوف المذكور في %s لا يسعه عرضها المرسوم مع ممر بينها، فرُسم منه ما يسعه: صفوفًا "
                      "مزدوجة ظهرًا لظهر أو أقل عددًا. وسّع المساحة أو راجع عدد الصفوف."
                      % "، ".join("«%s»" % n for n in list(dict.fromkeys(kinds["rack_rows"]))[:6]))
+    if kinds.get("rack_trims"):
+        notes.append("رفوف ذُكرت بمقاس لا يسعه مكانها أو المجسّم، فرُسم منها ما يسعه: %s. وسّع المساحة أو راجع الرفوف."
+                     % "؛ ".join(list(dict.fromkeys(kinds["rack_trims"]))[:6]))
     gone = ["%s %d" % (REMOVED_LABELS[c], removed[c]) for c in _COMPLETERS if removed[c] and c != "docks"]
     if gone:
         notes.append("%s موضع بعض العناصر أو أبعادها، أو لم تكن قيمها صالحة للمجسّم، فأُزيلت من هذه النسخة: %s."

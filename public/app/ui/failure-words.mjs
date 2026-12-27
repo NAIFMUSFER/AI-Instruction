@@ -16,6 +16,7 @@ export const UNCHANGED_NEXT_BY={
   // flats' kitchens on one storey). The way on names the room as the plan does.
   unclear:'الخطوة التالية: سمِّ الغرفة كما تظهر في المخطط وفي «الغرف والمساحات»، ومعها شقتها ودورها، مثل «وسّع مطبخ الشقة 1 في الدور الأول إلى 4 × 3 م». أو اضغط الغرفة في المخطط وغيّر مقاسها مباشرة بلا طلب للذكاء الاصطناعي.'};
 // A plan read that failed is about the drawing, never the brief (live QA 2026-11-30).
+export const PLAN_READ_AGAIN='أعد قراءة المخطط';
 export const PLAN_READ_NEXT={
   PLAN_SOURCE_GEOMETRY_INCOMPLETE:'الخطوة التالية: المشكلة في قراءة الصورة لا في وصفك. ارفع صورة أوضح للمخطط (مقصوصة على الرسم، بلا أجزاء من صفحات أخرى)، أو اختر «أعرف طول عنصر واحد في الرسم» بطول تعرفه، ثم أعد القراءة.',
   PLAN_SOURCE_READ_MALFORMED:'الخطوة التالية: المشكلة في قراءة الصورة لا في وصفك. أعد القراءة بعد قليل؛ الملف محفوظ ولا يلزمك رفعه من جديد.',
@@ -111,13 +112,16 @@ function designCount(job,state){
 // The card's button. «صمّم مرة أخرى» only where another try can be answered.
 export const designsAgain=(job,state)=>job?.kind==='design'&&!tooLarge(job)&&job.way!=='wait'&&!noDesignLeft(job,state);
 export const retryLabel=(job,state)=>proposedEdit(job)?'اكتب تعديلًا آخر':job.kind==='chat_edit'?'العودة إلى التعديل'
-  :designsAgain(job,state)?'صمّم مرة أخرى':tooLarge(job)&&!noDesignLeft(job,state)?'اكتب وصف المرحلة الأولى':'العودة إلى الوصف';
-// The status line once the button brought him back to his words.
-export function retryStatus(job,state){
+  :job.kind==='read_plan'?PLAN_READ_AGAIN:designsAgain(job,state)?'صمّم مرة أخرى':tooLarge(job)&&!noDesignLeft(job,state)?'اكتب وصف المرحلة الأولى':'العودة إلى الوصف';
+// The status line once the button brought him back to his words. `button`: the words on the design
+// button now; `words`: whether the box holds a description (a design may start from his plan alone).
+export function retryStatus(job,state,{button='صمّم المشروع بالكامل',words=true}={}){
   if(noDesignLeft(job,state))return noDesignLeft(job,state);
   if(tooLarge(job))return 'اكتب وصف المرحلة الأولى من المبنى؛ وصفك السابق كاملًا في الخانة لتأخذ منه.';
-  if(job.way==='wait')return 'وصفك محفوظ في خانة الوصف، ولم يكن التوقف بسببه. حاول لاحقًا بالوصف نفسه.';
-  const press=job.kind==='design'?'اضغط «صمّم المشروع بالكامل»':'حاول مرة أخرى';
+  const plan=job.kind==='design'&&!words;
+  if(job.way==='wait')return plan?'مخططك محفوظ في مشروعك، ولم يكن التوقف بسببه. حاول لاحقًا بالمخطط نفسه.':'وصفك محفوظ في خانة الوصف، ولم يكن التوقف بسببه. حاول لاحقًا بالوصف نفسه.';
+  const press=job.kind==='design'?'اضغط «'+button+'»':'حاول مرة أخرى';
+  if(plan)return job.way==='again'?'مخططك محفوظ في مشروعك. '+press+' بالمخطط نفسه؛ لا يلزمك تغيير شيء.':'راجع مخططك ثم '+press+'.';
   return 'وصفك في خانة الوصف. '+(job.way==='again'?press+' بالوصف نفسه؛ لا يلزمك تغيير شيء.':'راجعه ثم '+press+'.');
 }
 export const needsRepair=job=>job?.outcome==='needs_repair'&&typeof job.revision_id==='string';

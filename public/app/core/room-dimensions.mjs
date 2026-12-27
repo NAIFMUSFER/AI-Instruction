@@ -5,6 +5,8 @@
 // keeps the two equal): the convention words, the labels, and the clear size of a
 // room of a local model (its own walls and its neighbours' on the same line; the
 // connected workspace gets every room's clear size from the server instead).
+import { areaParts, hasShape } from './room-shape.mjs';
+
 export const CLEAR = 'clear', CENTRELINE = 'centreline';
 const EDGES = ['N', 'S', 'E', 'W'];
 const DIGITS = {'٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9',
@@ -74,13 +76,14 @@ export function sizeLabel(w, d, basis = CLEAR) {
 // clear between the wall faces where the clear size is known, with the centreline size as
 // its basis; else both measured on the room's rectangle. Western digits, at most two decimals.
 const cardNumber = new Intl.NumberFormat('ar-SA-u-nu-latn', {maximumFractionDigits: 2});
-/** {area, size, basis} for a w × d centreline room whose clear size is `clear` ([w, d]) or unknown (null). */
-export function roomCardLines(w, d, clear = null) {
+/** {area, size, basis} for a w × d centreline room whose clear size is `clear` ([w, d]) or unknown (null).
+ *  `outline`: the clear area of a room with bays or cut corners, measured on its own outline. */
+export function roomCardLines(w, d, clear = null, outline = null) {
   const say = value => cardNumber.format(value);
-  const [cw, cd] = clear || [w, d];
+  const [cw, cd] = clear || [w, d], shaped = clear && Number.isFinite(outline) && outline > 0;
   return {
-    area: `${say(cw * cd)} م²`, size: `${say(cw)} × ${say(cd)} م`,
-    basis: clear ? `صافية بين أوجه الجدران؛ على محاور الجدران ${say(w)} × ${say(d)} م.` : 'مقاسة على مستطيل الفراغ.',
+    area: `${say(shaped ? outline : cw * cd)} م²`, size: `${say(cw)} × ${say(cd)} م`,
+    basis: shaped ? 'المساحة تراعي شكل الجدار. الأبعاد للمستطيل الأساسي بين أوجه الجدران.' : clear ? `صافية بين أوجه الجدران؛ على محاور الجدران ${say(w)} × ${say(d)} م.` : 'مقاسة على مستطيل الفراغ.',
   };
 }
 /** The size with its basis in words: «5.75 × 5.50 صافيًا» / «محوري 5.75 × 5.50». */
@@ -273,4 +276,18 @@ export function clearRoomSize(room, rooms, model = {}) {
     kinds[edge] = u1 > u0 && covered / (u1 - u0) >= 0.5 ? (shared ? 'interior' : 'exterior') : null;
   }
   return clearFromRect(room.rect[2], room.rect[3], kinds, thicknesses(model, room));
+}
+/** One room's size, the only answer the page gives: the plan, the written description, the 3D room
+ *  cards and the area table ask here. {w, d: on the wall centrelines, clear: [w, d] between the wall
+ *  faces or null when it is not known, outline: the clear area of a room with bays or cut corners
+ *  or null, area: the area to say, lines: the card's words}; null for a room without a rectangle. */
+export function roomFacts(room, rooms, model = {}) {
+  const rect = room?.rect;
+  if (!(Array.isArray(rect) && rect.length === 4 && rect.every(num) && rect[2] > 0 && rect[3] > 0)) return null;
+  const [, , w, d] = rect;
+  let clear = null;
+  try { clear = clearRoomSize(room, rooms, model); } catch { clear = null; }
+  if (!clear?.every(v => num(v) && v > 0)) clear = null;
+  const outline = clear && hasShape(room) ? areaParts(room, thicknesses(model, room).exterior, clear[0] * clear[1]).total : null;
+  return {w, d, clear, outline, area: outline ?? (clear ? clear[0] * clear[1] : w * d), lines: roomCardLines(w, d, clear, outline)};
 }

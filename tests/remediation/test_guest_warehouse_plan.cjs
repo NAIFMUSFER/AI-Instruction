@@ -57,6 +57,13 @@ async function run(browser,size){
  assert.match(plan.suggestedFilename(),/^ACS-mstuda(?:-[a-z0-9]+)*-L0\.svg$/,size.name+': the warehouse plan is named for the warehouse and its floor: '+plan.suggestedFilename());
  assert.doesNotMatch(plan.suggestedFilename(),/apartment/i,size.name+': a warehouse plan never says «apartment»');
  assert.equal(await plan.failure(),null);
+ // The same sheet as a picture, which any phone opens (audit 25 Dec 2026).
+ const [shot]=await Promise.all([page.waitForEvent('download'),G.press(page,size,'#guestPlanPicture')]);
+ const png=require('node:fs').readFileSync(await shot.path());
+ assert.equal(shot.suggestedFilename(),plan.suggestedFilename().replace(/svg$/,'png'));
+ assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');assert.equal(png.readUInt32BE(16),2400,'wide enough to read the sizes');
+ assert.ok(png.length>60000&&png.readUInt32BE(20)>1200,size.name+': the picture is drawn: '+png.length+' '+png.readUInt32BE(20));
+ if(process.env.SHOT)require('node:fs').copyFileSync(await shot.path(),process.env.SHOT+'/plan-picture-'+size.name+'.png');
  if(process.env.ACS_R5_SHOTS)await page.locator('#guestPlanDialog').screenshot({path:require('node:path').join(process.env.ACS_R5_SHOTS,'warehouse-plan-'+size.name+'.png')});
  await page.locator('#guestPlanRoom').selectOption({index:3});
  const chosen=await page.locator('#guestPlanDetails').textContent();

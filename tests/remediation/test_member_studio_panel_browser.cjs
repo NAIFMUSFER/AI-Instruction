@@ -173,6 +173,13 @@ async function download(page,press,selector){
  return file.suggestedFilename();
 }
 // «صورة واقعية»: the bar on the studio's view, its cost confirmation, then the start, refused here.
+// The engineer's notes on the studio's model: one written on the ground floor, and what is listed.
+const writeNote=(page,words)=>page.evaluate(async words=>{
+ const W=await import('/app/ui/workspace-ui-wiring.js'),T=await import('three');let floor;
+ W.model.traverse(o=>{if(!floor&&(o.userData.tag||'').startsWith('FLOOR|F0|'))floor=o;});
+ W.shownDesign.openNote(floor,new T.Vector3(1,0,1));document.getElementById('nmText').value=words;document.getElementById('nmSave').click();
+},words);
+const engineerNotes=page=>page.evaluate(()=>window.ACS.engineerNotes().map(n=>n.text));
 async function photoCase(page,press,ctx,{source,revision,width}){
  await section(page,press,ctx,'photo');
  await page.locator('#mpPhoto .pr-bar').waitFor({state:'visible'});
@@ -321,11 +328,19 @@ async function quickCase(page,press,ctx){
  assert.deepEqual(ctx.workspaceActions.filter(a=>!READS.has(a)),[],'reads only so far');
  assert.deepEqual(await stats(ctx.backend),paid,'nothing paid started');
 
+ // Two notes on the model: the first is moved to the written edit, the second is still to move.
+ await writeNote(page,'وسّع المدخل');
+ await page.evaluate(()=>document.getElementById('bNotesApply').click());
+ assert.ok((await page.locator('#cwChat').inputValue()).includes(': وسّع المدخل'),'carried to the written edit');
+ await writeNote(page,'أضف نافذة هنا');
+ assert.deepEqual(await engineerNotes(page),['وسّع المدخل','أضف نافذة هنا']);
+
  // Written edit: the same cost confirmation; cancelled sends nothing; sent, a new version.
  await section(page,press,ctx,'edit');
  assert.equal(await shown(page,'#cwEditApprovalNotice'),true,'an approved version: the new-draft box');
  await page.locator('#cwEditApprovalConfirm').check();
- await page.locator('#cwChat').fill('غيّر عرض الفراغ B مع تثبيت الفراغ المقفل.');
+ // his own request before the note, which stays in the box
+ await page.locator('#cwChat').fill('غيّر عرض الفراغ B مع تثبيت الفراغ المقفل.\n'+await page.locator('#cwChat').inputValue());
  await press('#cwChatSubmit');
  const confirm=page.locator('#cwPaidConfirm[open]');await confirm.waitFor({state:'visible'});
  assert.ok((await confirm.textContent()).includes(COST),'the cost, as in the workspace');
@@ -348,6 +363,8 @@ async function quickCase(page,press,ctx){
  assert.notEqual(v2,v1,'a new version');
  let state=await studio(page);
  assert.deepEqual([state.open,state.revision,state.draft,state.own,state.designer],[true,v2,true,true,false],'the studio stays open, on what the edit made');
+ // a note not sent yet is still there on the new version of the same project; the sent one is not
+ assert.deepEqual(await engineerNotes(page),['أضف نافذة هنا'],'the unsent note follows the project');
  await section(page,press,ctx,'versions');
  view=await panelView(page);
  assert.equal(view.versions.length,2,'the new version is listed');
@@ -374,6 +391,7 @@ async function quickCase(page,press,ctx){
  await page.waitForFunction(v=>{const s=window.ACS.memberStudioState();return s.open&&s.revision===v&&!s.draft;},v2,{timeout:120000});
  await idle(page);
  state=await studio(page);assert.equal(state.version,version2);
+ assert.deepEqual(await engineerNotes(page),['أضف نافذة هنا'],'and stays when the version is approved');
  view=await panelView(page);
  assert.equal(view.shown,'في الاستوديو: النسخة '+version2+' المعتمدة. الأقسام أدناه لهذه النسخة.');
  assert.equal(view.badges.approve,'معتمدة تخطيطيًا');
@@ -386,6 +404,7 @@ async function quickCase(page,press,ctx){
  await page.waitForFunction(v=>{const s=window.ACS.memberStudioState();return s.open&&s.revision===v;},v1,{timeout:120000});
  await idle(page);
  assert.equal((await panelView(page)).shown,'في الاستوديو: النسخة '+version1+' المعتمدة. الأقسام أدناه لهذه النسخة.');
+ assert.deepEqual(await engineerNotes(page),['أضف نافذة هنا'],'and when an earlier version opens');
  ctx.shots.push(await shot(page,'panel-version-opened-'+width));
 
  await photoCase(page,press,ctx,{source:'approved',revision:v1,width});
@@ -415,12 +434,13 @@ async function designerCase(page,press,ctx){
  let view=await panelView(page);
  assert.equal(view.tab.selected,'true');
  assert.equal(view.shown,'في الاستوديو: مجسّم المصمم لمسودة النسخة '+version+'، قبل الاعتماد. الأقسام أدناه لهذه النسخة.');
- // Files: a draft offers none, and says so.
+ // Files: a draft has no approved ones, and says so; what the designer delivered stands under that (25 Dec audit, page_ui4#0).
  await section(page,press,ctx,'files');
- assert.equal(await text(page,'#mpDraftFiles'),'النسخة '+version+' مسودة: لا ملفات معتمدة لها قبل اعتمادها.');
+ assert.equal(await text(page,'#mpDraftFiles'),'النسخة '+version+' مسودة: لا ملفات معتمدة لها قبل اعتمادها. ما سلّمه المصمم متاح أدناه.');
+ assert.equal(await shown(page,'#mpSec-files #cwDesignFiles'),true,'the designer\'s own files are here');
  assert.equal(await shown(page,'#acsPanelMember .cw-downloads'),false);
  assert.equal(await shown(page,'#mpModelFile'),false);
- assert.equal((await panelView(page)).badges.files,'بعد الاعتماد');
+ assert.equal((await panelView(page)).badges.files,'ملفات التصميم','the folded section says there is something in it');
  await assertLayout(page,'designer files');
  ctx.shots.push(await shot(page,'designer-files-'+width));
  // Approval blocked: the review holds it (faked here: a note that blocks it), and the panel says why.

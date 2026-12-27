@@ -7,7 +7,7 @@ import {execFileSync} from 'node:child_process';
 // door leaf. The page's 3D (buildRoom in viewer.js) keeps an inline twin of
 // acs_geometry_contract.open_passage; run the shipped builder with a recording sink.
 const src=fs.readFileSync('public/app/core/viewer.js','utf8');
-const build=src.slice(src.indexOf('function buildRoom('),src.indexOf('/* ===',src.indexOf('function buildRoom(')));
+const build=src.slice(src.indexOf('function roomOpenings('),src.indexOf('/* ===',src.indexOf('function buildRoom(')));
 const tags=[];
 const context={acsRoomRect:r=>r.rect,acsList:(r,k)=>r[k]||[],normHex:s=>s||null,normEdge:e=>e,ROLE_COLOR:{},acsCapList:a=>a,
   SCENE_LIMITS:{},ADMIN_ROLES:{},openU:(e,[x,z],o)=>(e==='N'||e==='S'?x:z)+o,edgeGeom:()=>['x',0,0,5],

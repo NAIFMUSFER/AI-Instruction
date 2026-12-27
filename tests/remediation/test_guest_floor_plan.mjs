@@ -274,7 +274,10 @@ try {
   changed.site.features[0].name='بوابتي';
   assert.throws(()=>apartmentFromRevision('ضع المدخل غرباً',changed),/تعديلات يدوية/);
   for(const direction of ['شمالاً','شرقاً','جنوباً','غرباً']){
-    const revised=apartmentFromRevision('ضع المدخل '+direction,demo);
+    // The side it already has is answered in words (27 December): the drawing itself is what is measured there.
+    const same=direction==='شمالاً';
+    if(same) assert.throws(()=>apartmentFromRevision('ضع المدخل '+direction,demo),/لم يتغيّر شيء: المدخل من الشمال الآن/);
+    const revised=same?demo:apartmentFromRevision('ضع المدخل '+direction,demo);
     const layout=layoutOf(revised), edge=revised.meta.acs_apartment.street_edge;
     const porch=revised.floors.level_0.rooms.find(r=>r.role==='porch');
     const i='NS'.includes(edge)?0:1;

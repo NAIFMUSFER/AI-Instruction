@@ -22,6 +22,21 @@ export function nearFollows(camera,bounds){
   camera.near=next;camera.userData.nearKept={base,set:next};camera.updateProjectionMatrix();
 }
 
+// The building's own box: the walls, floors and roofs of the model (registry: its meshes by layer),
+// without the plot round it or a stray part far outside the sphere the scene was fitted to.
+// `floor`: the finished face of its lowest floor. Null when it has none of them.
+export function builtBox(registry,bounds){
+  const box=new THREE.Box3(),part=new THREE.Box3();let floor=Infinity;
+  for(const layer of ['WALL','FLOOR','ROOF'])for(const mesh of registry[layer]?.meshes||[]){
+    if(mesh.userData.acs_approved?.site)continue;
+    part.setFromObject(mesh);
+    if(part.isEmpty()||!(part.distanceToPoint(bounds.c)<=bounds.r*1.5))continue;
+    box.union(part);if(layer==='FLOOR')floor=Math.min(floor,part.max.y);
+  }
+  if(box.isEmpty()||![...box.min,...box.max].every(Number.isFinite))return null;
+  box.floor=Number.isFinite(floor)?floor:box.min.y;return box;
+}
+
 export function frameBounds(box,direction,fov,aspect,margin=1.12,target=null){
   const center=target?target.clone():box.getCenter(new THREE.Vector3()),forward=direction.clone().normalize();
   const right=new THREE.Vector3(0,1,0).cross(forward).normalize(),up=forward.clone().cross(right).normalize();

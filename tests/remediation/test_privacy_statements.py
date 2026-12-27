@@ -118,7 +118,7 @@ class WhatTheDesignerSends(unittest.TestCase):
                       "وملف DXF كاملًا مع صورة الجزء المختار", "نحذف الملفات المرفوعة من هذه الخدمة بعد انتهاء التصميم"):
             self.assertIn(words, notice)
         self.assertNotRegex(notice.lower(), "openai|anthropic|claude")
-        self.assertIn("confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),", WORKSPACE_UI, "shown in the confirmation of a design from a drawing")
+        self.assertIn("confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),", WORKSPACE_UI, "shown in the confirmation of a design from a drawing")
 
 
 class WhichCompanyIsAskedFirst(unittest.TestCase):

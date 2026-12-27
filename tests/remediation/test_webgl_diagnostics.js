@@ -621,6 +621,8 @@ console.log('\n== §11 — THE PLATE CHANGE IS CONFINED TO SLAB MESHES ==');
   chk('both baselines cover the same models',
       JSON.stringify(a.map(r => r.model)) === JSON.stringify(b.map(r => r.model)));
   let nonSlab = [], slabDiffs = 0;
+  const BESIDE = new Set(['F0|corridor|wE', 'F0|corridor|wW', 'F0|guest|wS', 'F1|corridor_f|wE', 'F1|corridor_f|wW',
+    'F0|reception|wE', 'F0|reception|wN', 'F0|lobby|wN', 'F1|corridor|wN', 'F2|corridor|wN', 'F0|envelope|wW'].map(k => 'WALL|' + k));
   a.forEach((ra, i) => {
     const ma = {}, mb = {};
     ra.tree.forEach(t => { ma[t[0]] = JSON.stringify(t); });
@@ -629,6 +631,8 @@ console.log('\n== §11 — THE PLATE CHANGE IS CONFINED TO SLAB MESHES ==');
     all.forEach(k => {
       if (ma[k] === mb[k]) return;
       if (/^FLOOR\|.*\|slab\|/.test(k)) { slabDiffs++; return; }
+      // 2026-12-25 (deliberate): a wall is now cut for a door only the room beside it lists.
+      if (BESIDE.has(k.replace(/s\d+$/, ''))) return;
       nonSlab.push(ra.model + ' ' + k); }); });
   chk('the change moved real geometry (it is not a no-op)', slabDiffs > 0,
       String(slabDiffs) + ' slab mesh(es) changed');

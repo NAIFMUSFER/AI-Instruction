@@ -612,9 +612,14 @@ def named_solids(solids, indexes):
         for fact, word in (("doors", "DOOR"), ("windows", "WINDOW")):
             out[(fact, i)] = sorted(span(*box) for box in find(r"%s\|F%d\|.*" % (word, index)))
         out[("stairs", i)] = len({name.split("|")[2] for name in solids if re.match(r"OBJ\|F%d\|.*(flight_a|f1_t01)" % index, name)})
-        for kind, pattern in (("column", r"OBJ\|F%d\|.*\|column\d+"), ("stall", r"OBJ\|F%d\|.*\|Parking\d+"), ("rack", r"FURN\|F%d\|.*\|rack\d+r\d+L0"), ("lane", r"SAFETY\|F%d\|.*\|lane\d+"),
+        for kind, pattern in (("column", r"OBJ\|F%d\|.*\|column\d+"), ("rack", r"FURN\|F%d\|.*\|rack\d+r\d+L0"), ("lane", r"SAFETY\|F%d\|.*\|lane\d+"),
                               ("station", r"FURN\|F%d\|.*\|st\d+_\d+"), ("furniture", r"FURN\|F%d\|office\|.*")):
             out[(kind, i)] = find(pattern % index)
+        painted = defaultdict(list)          # a stall is four painted lines, one node or four («Parking0», «Parking0_2»)
+        for name, boxes in solids.items():
+            if line := re.fullmatch(r"(OBJ\|F%d\|.*\|Parking\d+)(?:_\d+)?" % index, name):
+                painted[line[1]] += map(flat, boxes)
+        out[("stall", i)] = sorted(tuple(pick(v) for pick, v in zip((min, min, max, max), zip(*lines))) for lines in painted.values())
     out[("pool", None)] = find(r"SITE\|pool\|.*\|floor")
     out[("green", None)] = find(r"SITE\|green\|.*")
     out[("wall", None)] = find(r"SITE\|boundary_wall\|.*")

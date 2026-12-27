@@ -57,6 +57,12 @@ async function studio(){
   await error.waitFor({state:'visible'});
   assert.equal(await error.textContent(),'اكتب وصف مبناك أولاً.','F: the studio says it in Arabic');
   assert.deepEqual(await page.evaluate(()=>[document.activeElement.id,document.activeElement.getAttribute('aria-invalid')]),['descText','true']);
+  // This studio draws apartment buildings alone: it asked for «مستودع 40 × 60 م», and then refused those words (checker, 27 December).
+  for(const [words,answer] of [['مساء الخير',/^لم تذكر نوع المبنى\. اكتبه مع مقاسه وعدد أدواره، مثل «عمارة سكنية/],['كبّر المسبح',/اكتب وصف عمارة سكنية كاملًا لنرسمه، أو سجّل مجانًا/]]) {
+   await page.locator('#descText').fill(words);await page.locator('#guestSoftwareSubmit').click();
+   await page.waitForFunction(source=>new RegExp(source).test(document.getElementById('guestSoftwareError').textContent),answer.source).catch(()=>assert.fail(words+': '+answer));
+   assert.doesNotMatch(await error.textContent(),/مستودع/,words);
+  }
   // C: a plot too small, in a studio with no fields; the designer link carries the brief.
   const brief='عمارة سكنية 3 أدوار على أرض 20 × 25 م، شقتين في كل دور';
   await page.locator('#descText').fill(brief);
@@ -123,6 +129,27 @@ async function page3d(browser){
  assert.ok((await page.locator('#guestConfirmUnsupported li').allTextContents()).some(t=>t.startsWith('موقع الدرج: طلبت الطرف الشرقي، وتضع المسودة المجانية الدرج والمصعد في وسط المبنى دائماً')),'A: the east stair is not applied, and says so');
  assert.match(await page.locator('#guestConfirm').textContent(),/ثابت في المسودة المجانية/);
  await page.locator('#guestConfirmEdit').click();
+ // What is typed in the fields is used, asked about or said (25 Dec audit): a warehouse.
+ await page.locator('#descText').fill('مستودع على أرض 80×50 فيه استلام وتخزين بالتات وشحن');
+ await page.locator('#nFloors').fill('2');await page.locator('#bldW').fill('60');
+ await page.locator('#genText').click();
+ await page.waitForFunction(()=>/كتبت عرض المبنى 60 م دون عمقه/.test(document.getElementById('guestConfirmQuestion').textContent));
+ await page.locator('#guestConfirmEdit').click();
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'bldD','the question leads to the empty field');
+ await page.locator('#bldW').fill('');
+ await page.locator('#genText').click();
+ await page.waitForFunction(()=>/^طلبت دورين، وترسم المسودة المجانية المستودع بدور واحد/.test(document.getElementById('guestFeedback').textContent));
+ assert.equal(await page.locator('#guestWarning').isVisible(),true);
+ if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/warehouse-storeys.png'});
+ await page.evaluate(()=>window.ACS.setProjectPanelOpen(true));await page.locator('#acsTabMake').click();
+ assert.equal(await page.locator('#srvPill').isVisible(),false,'no box of three dots that never change');
+ await page.locator('#nFloors').fill('');
+ // Words that name no part of a warehouse draw the ready sample, 8 docks where he wrote 5: said beside the drawing.
+ await page.locator('#descText').fill('مستودع 40 × 60 م مع 5 أرصفة تحميل');await page.locator('#genText').click();
+ await page.waitForFunction(()=>/^لم نجد في وصفك أقسامًا تكفي لرسم مستودعك، فعرضنا مستودعًا نموذجيًا على أرض 40 × 60 م، مبناه 40 × 36 م\. .*عددنا 40 × 60 م مقاس الأرض/.test(document.getElementById('guestFeedback').textContent));
+ assert.equal(await page.locator('#guestWarning').isVisible(),true);
+ if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/warehouse-sample.png'});
+ await page.evaluate(()=>window.ACS.setProjectPanelOpen(true));await page.locator('#acsTabMake').click();
  // F: an empty revision of the example: the residential sample's (the villa shown first has none).
  await G.showResidential(page);
  if(!await page.locator('#guestReviseExisting').isVisible())await page.locator('#guestTools').click();

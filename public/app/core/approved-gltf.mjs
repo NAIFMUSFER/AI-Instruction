@@ -7,16 +7,27 @@
 import {decodeBase64} from './approved-files.mjs';
 export {decodeBase64};
 
+const other=()=>{throw new Error('ملف المجسّم لا يطابق النسخة المختارة.');};
 export function glbFromDocument(file, revisionId, receipt) {
   const marker=file.extras?.acs_plan_baseline;
-  if(marker?.revision_id!==revisionId || (receipt && ['revision_id','model_hash','content_hash','source_map_hash','provenance_hash'].some(key=>marker[key]!==receipt[key])))throw new Error('ملف المجسّم لا يطابق النسخة المختارة.');
+  if(marker?.revision_id!==revisionId || (receipt && ['revision_id','model_hash','content_hash','source_map_hash','provenance_hash'].some(key=>marker[key]!==receipt[key])))other();
+  return binary(file);
+}
+// A draft drawn by the same builder (acs_edit_preview.draft_file): it carries its own marker, never
+// an approval's, and is read against the saved plan it was drawn from.
+export function draftGLB(file, revisionId, modelHash) {
+  const marker=file?.extras?.acs_plan_draft;
+  if(!marker||file.extras.acs_plan_baseline||marker.revision_id!==revisionId||!modelHash||marker.model_hash!==modelHash)other();
+  return binary(file);
+}
+function binary(file) {
   if(file.buffers?.length!==1||file.images?.length||file.extensionsRequired?.length)throw new Error('تركيب ملف المجسّم غير مدعوم في العارض.');
   const buffer=file.buffers[0], prefix='data:application/octet-stream;base64,';
   if(typeof buffer.uri!=='string'||!buffer.uri.startsWith(prefix))throw new Error('ملف المجسّم يجب أن يحتوي بياناته كاملة.');
   const raw=decodeBase64(buffer.uri.slice(prefix.length));
   if(raw.length!==buffer.byteLength||raw.length>24*1024*1024)throw new Error('حجم بيانات المجسّم غير صالح.');
-  delete buffer.uri;
-  const json=new TextEncoder().encode(JSON.stringify(file)), jsonSize=(json.length+3)&~3, binSize=(raw.length+3)&~3;
+  const {uri,...own}=buffer;
+  const json=new TextEncoder().encode(JSON.stringify({...file,buffers:[own]})), jsonSize=(json.length+3)&~3, binSize=(raw.length+3)&~3;
   const out=new Uint8Array(12+8+jsonSize+8+binSize), view=new DataView(out.buffer);
   view.setUint32(0,0x46546c67,true);view.setUint32(4,2,true);view.setUint32(8,out.length,true);
   view.setUint32(12,jsonSize,true);view.setUint32(16,0x4e4f534a,true);out.fill(32,20,20+jsonSize);out.set(json,20);

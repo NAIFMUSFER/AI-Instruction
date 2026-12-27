@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {CHANGED_AFTER,OTHER_WORDS} from '../../public/app/ui/step-one.mjs';
 import vm from 'node:vm';
 import * as THREE from 'three';
 // The card's words live in failure-words.mjs; the page imports them, so its slices run with them.
 import * as failureWords from '../../public/app/ui/failure-words.mjs';
+import {ownerReport} from '../../public/app/ui/design-report.mjs';
 
 // Launch test round 1 (2026-12-02): the page side of written edits and paid actions.
 // The shipped code is run here against stand-ins; no network, no provider.
@@ -34,19 +36,19 @@ const handler=slice('async function handleJob(','function download(');
 // card: the failure card is on screen once the job ends (renderLastFailure shows it).
 // Without it the status line says the reason and the way on itself.
 function jobSetup({state={head:'R1',revision_id:'R1'},refreshTo=null,card=false}={}){
-  const statuses=[],failures=[],refreshes=[],toasts=[],landed=[];
+  const statuses=[],failures=[],refreshes=[],toasts=[],landed=[],made=[];
   const node=new Map(),$=id=>{if(!node.has(id))node.set(id,{id,hidden:false,dataset:{},options:[],value:'',textContent:'',closest:()=>null,scrollIntoView(){toasts.push('scroll:'+id);}});return node.get(id);};
   $('cwLastFailure').hidden=!card;
   const context=vm.createContext({...failureWords,trialUsedUp:()=>'',freshTrialBalance:async()=>{},lastFailure:null,$,pendingJob:'J1',pollTimer:null,state,packet:null,progressState:null,
-    stopProgress(){},clearTimeout(){},setTimeout(){},progressPhase(){},setBusy(){},schedulePoll(){},clearOfBanner(){},journey(){return false;},projectId:null,
+    runWords:null,stopProgress(){},clearTimeout(){},setTimeout(){},progressPhase(){},setBusy(){},schedulePoll(){},clearOfBanner(){},journey(){return false;},projectId:null,
     hideToast:()=>toasts.push('hidden'),matchMedia:()=>({matches:true}),scrollMotion:()=>'auto',
     renderLastFailure:job=>failures.push(job),jobKey:()=>'job',localStorage:{removeItem(){},setItem(){}},
     status:(text,error,opts)=>statuses.push([error?'error':'info',text,opts]),showComparison(){},hideChoice(){},showChoice(){},listGenerated:async()=>{},
-    designNotices:()=>[],api:async()=>{throw new Error('no request expected');},
+    designNotices:()=>[],api:async()=>{throw new Error('no request expected');},window:{ACS:{engineerNotesCarried:text=>made.push(text)}},
     memberStudio:{land(){landed.push(context.state?.revision_id);},inspect:()=>({open:false})}});
   context.refresh=async rid=>{refreshes.push(rid??null);context.state=rid?{head:refreshTo||rid,revision_id:rid,history:[{},{},{},{}]}:{head:refreshTo,revision_id:refreshTo,history:[{},{},{},{}]};};
-  vm.runInContext(handler,context);
-  return {context,statuses,failures,refreshes,toasts,landed};
+  vm.runInContext(handler+";sentEdits.set('J1',{text:'المطبخ: وسّعه',asked:'المطبخ: وسّعه'});",context);
+  return {context,statuses,failures,refreshes,toasts,landed,made,$};
 }
 await check('A-3: a failed edit is said as an edit',async()=>{
   // A-3: an edit followed from another device (no progress state here) ended as
@@ -55,6 +57,7 @@ await check('A-3: a failed edit is said as an edit',async()=>{
   await t.context.handleJob({id:'J1',kind:'chat_edit',state:'FAILED',error_code:'ACS_TIMEOUT',way:'shorter',provider_calls:2,can_resume:false,choice:null,
     error_message:'لم يُنهِ الذكاء الاصطناعي التعديل خلال مهلته (14 دقيقة)، فأوقفناه ولم يُطبّق. نسختك كما هي. استُخدم في هذه المحاولة طلبان للذكاء الاصطناعي، مجانًا في الفترة التجريبية.'});
   ok(t.failures[0].kind==='chat_edit','the failure card is an edit\'s: '+t.failures[0].kind);
+  assert.deepEqual(t.made,[],'a failed edit carried out no note');
   // Audit 25 Dec 2026: the page's own record dropped both, so the card guessed the way on from
   // a list of its own and never said whether a failed design was counted.
   ok(t.failures[0].way==='shorter','the card is told the server\'s way on');
@@ -104,6 +107,13 @@ await check("P-7: the latest version is reopened, not a stale job's",async()=>{
   const design=jobSetup();
   await design.context.handleJob({id:'J1',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:1,choice:null,kind:'design'});
   ok(JSON.stringify(design.landed)===JSON.stringify(['R2']),'a design that just finished opens in the studio');
+  ok(!design.statuses.at(-1)[1].includes('غيّرت'),'nothing was changed meanwhile: nothing is said of it');
+  // What he typed during the run is said at its end, for a full design as for the other jobs (member_journey#2).
+  for(const kind of ['design','generate']){
+    const typed=jobSetup();Object.assign(typed.context,{CHANGED_AFTER,OTHER_WORDS,runWords:{end:()=>'changed'}});
+    await typed.context.handleJob({id:'J1',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:0,choice:null,kind});
+    ok(typed.statuses.at(-1)[1].endsWith(CHANGED_AFTER),kind+': '+typed.statuses.at(-1)[1]);
+  }
 });
 
 // ── The failure card ──────────────────────────────────────────────────────
@@ -113,12 +123,12 @@ function card({head='R1'}={}){
   const node=id=>{if(!nodes.has(id)){const classes=new Set();nodes.set(id,{id,hidden:id==='cwLastFailure'||id==='cwLastFailureAdopt',dataset:{},children:[],textContent:'',value:'',
     classList:{toggle:(name,on)=>{on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name)},
     replaceChildren(){this.children=[];},append(child){this.children.push(child);},focus(){},scrollIntoView(){},dispatchEvent(){}});}return nodes.get(id);};
-  const requests=[],statuses=[];
-  const context=vm.createContext({...failureWords,$:node,pendingJob:null,state:{head,revision_id:head},Event:class{},
+  const requests=[],statuses=[],made=[];
+  const context=vm.createContext({...failureWords,editMade:(...told)=>made.push(told),$:node,pendingJob:null,state:{head,revision_id:head},Event:class{},
     el:()=>({append(){},setAttribute(){}}),fileButtons(){},step(){},status:(text)=>statuses.push(text),
     api:async body=>{requests.push(body);return {revision_id:'R2'};},refresh:async()=>{}});
   vm.runInContext(cardSource+';globalThis.__card={renderLastFailure,adoptProposedSize};',context);
-  return {...context.__card,node,requests,statuses};
+  return {...context.__card,node,requests,statuses,made};
 }
 await check('the size confirmation identifies the persisted question and its revision',async()=>{
   const receipt={id:'J9',kind:'chat_edit',error_code:'CHAT_EDIT_PROPOSED_SIZE',
@@ -128,6 +138,7 @@ await check('the size confirmation identifies the persisted question and its rev
   c.renderLastFailure(receipt);
   await c.adoptProposedSize();
   ok(c.requests.length===1 && c.requests[0].question_id==='Q9' && c.requests[0].expected_head==='R1','question and head travel together');
+  assert.deepEqual(c.made,[['J9','مقاس مقترح.']],'the notes this edit carried are done with its version, unless the card said a part was left');
   const stale=card({head:'R3'});
   stale.renderLastFailure(receipt);
   await assert.rejects(stale.adoptProposedSize(),/تغيّرت النسخة/);
@@ -164,13 +175,12 @@ await check('A-3: a running edit followed elsewhere stays an edit',async()=>{
 
 // ── Rule 4: codes and English the owner saw ──────────────────────────────
 const lockSlice=slice('const LOCK_TARGETS=','\nfunction renderVersions(');
-const reportSlice=()=>slice('const REPORT_FILES=','function showReport(');
 function words({engineer=false,packet=null}={}){
   const names={'level_0/level_0_warehouse_1':'المستودع – الدور الأرضي','/level_0_warehouse_1':'المستودع – الدور الأرضي'};
   const ctx=vm.createContext({roleName,hasArabic:t=>/[؀-ۿ]/.test(t),engineerIds:()=>engineer,packet,WALL_NAMES:{N:'الشمالي',S:'الجنوبي',E:'الشرقي',W:'الغربي'},
     roomName:(template,id)=>names[(template||'')+'/'+id]||'فراغ'});
-  vm.runInContext(lockSlice+reportSlice()+';globalThis.w={ownerText,ownerReport,slotLabel};',ctx);
-  return ctx.w;
+  vm.runInContext(lockSlice+';globalThis.w={ownerText,slotLabel,moduleWord,moduleCall:MODULE_CALL};',ctx);
+  return {...ctx.w,ownerReport:text=>ownerReport(text,{engineer,...ctx.w})};
 }
 await check('Rule 4: module names, wall letters, slots and the designer report in Arabic',async()=>{
   const packet={projections:[{primitives:[{source:{kind:'space',template:'level_0',room_id:'level_0_warehouse_1'}}],source_map:[]}]};
@@ -282,8 +292,28 @@ await check('phone QA 2026-12-08 (FV-2, FA-2): a size past the building line, an
   for(const [notes,start] of [[[line,'افتراض آخر'],'تم حفظ المخطط سحابيًا، لكن '+line],[['افتراض آخر'],'تم حفظ المخطط سحابيًا. راجعه']]){
     const done=jobSetup();
     done.context.refresh=async rid=>{done.context.state={head:rid,revision_id:rid,history:[{},{}],planning_assumptions:notes};};
+    // What was sent leaves the box with its version (the next request is written after what is there); what he typed meanwhile stays.
+    // An edit that did only part of it leaves the box and the notes that wait on the model as they are: they are what he
+    // asks again with (checker, 26 December).
+    const part=notes[0]===line,typed=part?'المطبخ: وسّعه':'المطبخ: وسّعه، والمجلس';done.$('cwChat').value=typed;
     await done.context.handleJob({id:'J1',kind:'chat_edit',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:1,choice:null});
+    ok(done.$('cwChat').value===typed,'the box: '+done.$('cwChat').value);
     ok(done.statuses.at(-1)[1].startsWith(start),done.statuses.at(-1)[1]);
+    assert.deepEqual(done.made,part?[]:['المطبخ: وسّعه'],part?'a note whose request was not carried out still waits':'the notes this edit carried are done once its version is saved');
+  }
+  // The same on every way a finished edit becomes a version: the one kept apart and used, here or on another device.
+  for(const [notes,left] of [[[line],true],[['افتراض آخر'],false]]) for(const way of ['adopted','used']){
+    const t=jobSetup();t.$('cwChat').value='المطبخ: وسّعه';t.$('cwGeneratedVersions').replaceChildren=()=>{};t.context.memberStudio.sync=()=>{};
+    t.context.refresh=async rid=>{t.context.state={head:rid,revision_id:rid,history:[{},{}],planning_assumptions:notes};};
+    t.context.api=async()=>({revision_id:'R2',job:{error_message:'حُفظت.'}});
+    if(way==='used')await t.context.useGenerated('J1');
+    else await t.context.handleJob({id:'J1',kind:'chat_edit',state:'FAILED',provider_calls:1,error_message:'حُفظت.',choice:{kind:'generated_version',adopted_revision_id:'R2'}});
+    assert.deepEqual([t.$('cwChat').value,t.made],left?['المطبخ: وسّعه',[]]:['',['المطبخ: وسّعه']],way+' · '+notes[0]);
+  }
+  // A size he accepted: the card that offered it said which other rooms were left, and his words for them stay.
+  for(const [said,left] of [['مقاس مقترح لـ«المجلس»: 6 × 5 م صافية بين الجدران. '+line+' لم نحفظه بعد.',true],['مقاس مقترح لـ«المجلس»: 6 × 5 م صافية بين الجدران. لم نحفظه بعد.',false]]){
+    const t=jobSetup();t.$('cwChat').value='المطبخ: وسّعه';t.context.editMade('J1',said);
+    assert.deepEqual([t.$('cwChat').value,t.made],left?['المطبخ: وسّعه',[]]:['',['المطبخ: وسّعه']],said);
   }
 });
 await check('round 4 (L4-2): which flat\'s kitchen is asked on the page, before any request is spent',async()=>{
@@ -311,7 +341,7 @@ await check('round 4 (L4-2): which flat\'s kitchen is asked on the page, before 
   const confirms=[],sent=[];let busy=Promise.resolve();
   const packet={projections:v1.levels.map(level=>({level_index:level.index,level_kind:null,primitives:v1.floors[level.template].rooms.map(r=>({label:r.name,rect_xz_m:r.rect}))}))};
   const ctx=vm.createContext({$,packet,state:{head:'R1',revision_id:'R1'},pendingJob:null,ambiguousTarget,answerIn,isRoofProjection:p=>p?.level_kind==='roof',roomLabel:l=>l,
-    el:(tag,text,parent)=>{const n=new Node(tag);n.textContent=text;parent?.append(n);return n;},run:f=>{busy=f();},status(){},
+    el:(tag,text,parent)=>{const n=new Node(tag);n.textContent=text;parent?.append(n);return n;},run:f=>{busy=f();},confirmDraft(){},status(){},
     confirmPaid:async text=>{confirms.push(text);return false;},chatConfirmText:()=>'cost',api:async b=>{sent.push(b);},crypto:{randomUUID:()=>'U'},CHAT_CALLS:3});
   vm.runInContext(slice('let chatAskSkip=','function showChoice(')+slice("$('cwChat').addEventListener('input'","$('cwSelection').addEventListener"),ctx);
   $('cwChat').value=asked;$('cwChatForm').requestSubmit();await busy;
@@ -429,6 +459,9 @@ await check('a question of the review gets a button for each answer of the note 
   buttons[0][2].on.click();
   ok($('cwChat').value==='عالج الملاحظة التالية مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف: '+answer.change,$('cwChat').value);
   ok(!$('cwChat').value.includes('؟'),'the question itself is never sent as the request');
+  // What he had written stays before it, and a second press writes nothing more.
+  const request=$('cwChat').value;$('cwChat').value='وسّع المجلس مترًا.';buttons[0][2].on.click();buttons[0][2].on.click();
+  ok($('cwChat').value==='وسّع المجلس مترًا.\n'+request,'after his own words, once: '+$('cwChat').value);
   buttons[2][0].on.click();ok($('cwChat').value.endsWith('الدرج أضيق من حده.'),'another note is sent as before');
   buttons[3][0].on.click();ok($('cwChat').value.endsWith(': '+findings[3].change),'the way to an entrance there is his to take, not sent for him: '+$('cwChat').value);
   ok(/const SAVE_ACTIONS=new Set\([^)]*'street_answer'/.test(source),'a saving action: the page waits for the new version');
@@ -483,7 +516,7 @@ await check('the words of an answer the review carries are kept as its button ke
   const nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,{hidden:true,value:'',on:{},addEventListener(e,f){this.on[e]=f;}});return nodes.get(id);};
   const confirms=[],kept=[],sent=[];let busy=null,yes=false;
   const ctx=vm.createContext({$,state:{head:'R1',revision_id:'R1',review_findings:findings},pendingJob:null,answerIn,ambiguousTarget:()=>null,chatRooms:()=>[],chatAskSkip:false,hideChatAsk(){},
-    run:f=>{busy=f();},status(){},confirmPaid:async text=>{confirms.push(text);return false;},chatConfirmText:()=>'cost',api:async b=>{sent.push(b);},streetAnswerVersion:async a=>{kept.push(a);return yes;}});
+    run:f=>{busy=f();},confirmDraft(){},status(){},confirmPaid:async text=>{confirms.push(text);return false;},chatConfirmText:()=>'cost',api:async b=>{sent.push(b);},streetAnswerVersion:async a=>{kept.push(a);return yes;}});
   vm.runInContext(slice("$('cwChatForm').addEventListener('submit'","$('cwSelection').addEventListener"),ctx);
   const send=async text=>{$('cwChat').value=text;$('cwChatForm').on.submit({preventDefault(){}});await busy;};
   await send(answer.words);
@@ -496,19 +529,26 @@ await check('the words of an answer the review carries are kept as its button ke
   await send(answer.words+'، ووسّع الصالة');
   ok(kept.length===2&&confirms.length===1&&confirms[0]==='cost','anything more is an edit, with its cost');
   const answers=slice('async function streetAnswerVersion(','// FE-1 (2026-12-08): a stair door');
+  ok(!/cwChat|engineerNotes|editMade|sentEdits/.test(answers),'the button leaves what is in the box, and the notes that wait on the model, as they are');
   ok(/return false;\}/.test(answers)&&/return true;\s*\}\s*$/.test(answers),'it says whether the answer was kept');
 
   // «نعم» alone still goes through the written edit: its end says what was kept, and that it was free. The version's own
   // last note decides it, never the count alone: an edit counted as 0 is no answer, nor is a paid edit after an answer.
   const older='سجّلنا جوابك في اسم الدور: أصبح «الدور الأرضي» يُسمّى «الدور الأرضي (تحت مستوى الشارع)».',line='سجّلنا جوابك في اسم الدور: أصبح «الدور الثاني» يُسمّى «الدور الثاني (على الشارع العلوي)».';
-  const ended=async(kind,calls,notes)=>{
-    const t=jobSetup();
+  const ended=async(kind,calls,notes,more={})=>{
+    const t=jobSetup();Object.assign(t.context,more);
     t.context.refresh=async rid=>{t.context.state={head:rid,revision_id:rid,history:[{},{}],planning_assumptions:notes};};
+    // «نعم», with a note still waiting on the model: only what he sent is told to the notes, so it waits on; and
+    // his next request is not sent with «نعم» before it.
+    vm.runInContext("sentEdits.set('J1',{text:'نعم',asked:'نعم'})",t.context);t.$('cwChat').value='نعم';
     await t.context.handleJob({id:'J1',kind,state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:calls,choice:null});
+    ok(JSON.stringify(t.made)===JSON.stringify(['نعم'])&&t.$('cwChat').value==='','what he sent, and it is in the version: '+t.made);
     return t.statuses.at(-1)[1];
   };
   const free=await ended('chat_edit',0,['افتراض آخر',older,line]);
   ok(free==='حُفظت نسخة جديدة: '+line+' لم يُستخدم أي طلب للذكاء الاصطناعي. راجعها قبل الاعتماد.',free);
+  const meanwhile=await ended('chat_edit',0,[line],{CHANGED_AFTER,OTHER_WORDS,runWords:{end:()=>'changed'}});
+  ok(meanwhile===free+CHANGED_AFTER,'and that what he changed in step 1 meanwhile is not in it: '+meanwhile);
   for(const [kind,calls,notes] of [['chat_edit',0,['افتراض آخر']],['chat_edit',0,undefined],['chat_edit',1,[line]],['quick',0,[line]]]){
     const text=await ended(kind,calls,notes);
     ok(text.startsWith('تم حفظ المخطط سحابيًا')&&!text.includes('جوابك'),text);

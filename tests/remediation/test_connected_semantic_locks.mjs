@@ -198,3 +198,61 @@ test('warehouse orientation and type lock commands remain exact and independent'
   assert.equal(command.selectors.some(row => selectorKey(row) === selectorKey(type)), true);
   assert.match(command.note, /properties dir/);
 });
+
+// Audit 25 Dec 2026 (page_ui2#3): the panel draws itself again a quarter of a second after a refused
+// lock, and its usual line took the place of the reason. A refusal stands until he chooses another
+// thing or presses again. Here on a small DOM; the page itself is test_member_page_state_browser.cjs.
+test('the reason of a refused lock stays on the panel until he chooses something else', async () => {
+  const saved = {document: globalThis.document, window: globalThis.window};
+  const nodes = new Map(), revision = {value: 'plan_test'};
+  class Node {
+    constructor(tag) { Object.assign(this, {tag, children: [], listeners: {}, attributes: {}, own: '', chosen: '', disabled: false}); const has = new Set();
+      this.classList = {toggle: (name, on) => { if (on) has.add(name); else has.delete(name); }, contains: name => has.has(name)}; }
+    get isConnected() { return true; }
+    get textContent() { return this.own; } set textContent(v) { this.own = String(v); }
+    // A select keeps a value only while one of its options has it.
+    get value() { return this.tag !== 'select' ? this.chosen : this.children.some(o => o.value === this.chosen) ? this.chosen : this.children[0]?.value || ''; }
+    set value(v) { this.chosen = v; }
+    append(...kids) { this.children.push(...kids); for (const kid of kids) if (kid.id) nodes.set(kid.id, kid); }
+    replaceChildren(...kids) { this.children = kids; }
+    setAttribute(k, v) { this.attributes[k] = v; } getAttribute(k) { return this.attributes[k] ?? null; }
+    addEventListener(kind, fn) { (this.listeners[kind] ||= []).push(fn); }
+    fire(kind) { for (const fn of this.listeners[kind] || []) fn({target: this}); }
+  }
+  nodes.set('cwReviewContent', new Node('div')); nodes.set('cwRevision', revision);
+  const {createHash} = await import('node:crypto');
+  const door = {kind:'element', level_index:0, template:'g', room_id:'r', collection:'doors', element_id:'d1'}, room = {kind:'space', level_index:0, template:'g', room_id:'r'};
+  const review = {schema:'acs.plan-review-view/1.0', read_only:true, revision:{id:'plan_test', version:1, model_hash:'a'.repeat(64), content_hash:'b'.repeat(64)},
+    review:{revision_id:'plan_test', model_hash:'a'.repeat(64), content_hash:'b'.repeat(64), scopes:{program:'PASS'}, issues:[]}, scorecard:{metrics:{storage_capacity:null}}, requirements:[], locks:{rooms:[], semantic:[]},
+    projections:[{scope:'SPACE_BOUNDARIES_ONLY', units:'m', revision_id:'plan_test', model_hash:'a'.repeat(64), level_index:0, site:{w:30, d:30},
+      source_map:[{source_id:'s1', source:room, requirement_refs:[]}, {source_id:'s2', source:door, requirement_refs:[]}, {source_id:'s3', source:{...door, element_id:'d2'}, requirement_refs:[]}],
+      primitives:[{source_id:'s1', source:room, requirement_refs:[], rect_xz_m:[0, 0, 30, 30], space_rect_area_m2:900, label:'المجلس'}]}]};
+  const raw = JSON.stringify(review), packet = {schema:'acs.plan-review-file/1.0', payload_json:raw, payload_sha256:createHash('sha256').update(raw).digest('hex')};
+  const why = 'القفل لم يُحفظ: وصل تعديل أحدث لهذا المشروع.', sent = [];
+  let refused = true;
+  globalThis.document = {createElement: tag => new Node(tag), getElementById: id => nodes.get(id) || null, addEventListener() {}};
+  globalThis.window = {ACS: {projectId: 'p1'}, ACS_AUTH: {freshSession: async () => ({access_token: 't'}),
+    acsFetchJSON: async (url, body) => { if (!url.endsWith('/plan/commands')) return {head: 'plan_test', revision_id: 'plan_test', review_packet: packet};
+      sent.push(body); if (refused) throw new Error(why); return {}; }}};
+  const until = async (ready, what) => { for (let i = 0; i < 200 && !ready(); i++) await new Promise(r => setTimeout(r, 10)); assert.ok(ready(), what); };
+  try {
+    await import('../../public/app/ui/connected-semantic-locks.mjs?panel');
+    const toggle = () => nodes.get('cwSemanticLockToggle'), line = () => nodes.get('cwSemanticLockStatus');
+    await until(() => toggle() && !toggle().disabled, 'the panel is ready');
+    const usual = line().textContent; assert.match(usual, /^الأقفال المحفوظة في النسخة الحالية: 0/);
+    toggle().fire('click');
+    await until(() => line().textContent === why, 'the reason is said');
+    await new Promise(r => setTimeout(r, 450));   // the panel has read the plan again and drawn itself
+    assert.equal(toggle().disabled, false, 'drawn again');
+    assert.equal(line().textContent, why); assert.equal(line().getAttribute('role'), 'alert'); assert.equal(line().classList.contains('cw-lock-refused'), true);
+    // Another door is another question; a press that is taken leaves no reason behind.
+    const select = nodes.get('cwSemanticLockTarget');
+    select.value = select.children[1].value; select.fire('change');
+    assert.equal(line().textContent, usual); assert.equal(line().getAttribute('role'), 'status'); assert.equal(line().classList.contains('cw-lock-refused'), false);
+    toggle().fire('click'); await until(() => line().textContent === why, 'refused again');
+    refused = false; await until(() => !toggle().disabled, 'ready'); toggle().fire('click');
+    await until(() => sent.length === 3 && line().textContent !== why, 'the reason goes with the next press');
+    await new Promise(r => setTimeout(r, 400));
+    assert.notEqual(line().textContent, why);
+  } finally { Object.assign(globalThis, saved); }
+});

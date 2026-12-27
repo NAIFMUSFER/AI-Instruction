@@ -76,6 +76,7 @@ def run_page(script, payload):
 PAGE = r"""
 import fs from 'node:fs';import vm from 'node:vm';
 import {clearLabelSpot,paintOrder} from './public/app/core/plan-labels.mjs';
+import {siteFeatures,siteParking} from './public/app/core/site-reading.mjs';
 const source=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
 const start=source.indexOf('function svg(tag'),end=source.indexOf('// The rectangle on the wall centrelines');
 if(!(start>0&&end>start))throw new Error('the plan drawing is not found');
@@ -83,9 +84,9 @@ const made=[];
 const node=tag=>({tag,attrs:{},kids:[],textContent:'',setAttribute(k,v){this.attrs[k]=v;},append(c){this.kids.push(c);}});
 const plan=node('svg');
 const context=vm.createContext({document:{createElementNS:(ns,tag)=>{const n=node(tag);made.push(n);return n;}},$:id=>plan,
-  clearLabelSpot,paintOrder});
-vm.runInContext(source.slice(start,end).replace('export function siteFeatures','function siteFeatures')
-  +';globalThis.siteParking=siteParking;globalThis.siteLegend=siteLegend;globalThis.drawSiteFeatures=drawSiteFeatures;',context);
+  clearLabelSpot,paintOrder,siteFeatures,siteParking});
+vm.runInContext(source.slice(start,end)
+  +';globalThis.siteLegend=siteLegend;globalThis.drawSiteFeatures=drawSiteFeatures;',context);
 const input=JSON.parse(fs.readFileSync(0,'utf8'));
 const out={parking:input.sites.map(site=>context.siteParking(site))};
 if(input.draw){
@@ -406,18 +407,19 @@ class W3V3ChatChangesTheRequest(unittest.TestCase):
 
 class P8TheReviewDecides(unittest.TestCase):
     def test_the_report_viewer_says_the_review_is_acs_own(self):
-        start = SOURCE.index("const reportLead=")
-        line = SOURCE[start:SOURCE.index("\n", start)]
-        script = ("const notesCount=n=>n===2?'ملاحظتان':n<=10?n+' ملاحظات':n+' ملاحظة';" + line
-                  + "process.stdout.write(JSON.stringify([reportLead([{code:'X'},{code:'Y',severity:'advisory'}]),"
-                    "reportLead([]),reportLead(undefined)]));")
-        lead, empty, missing = json.loads(subprocess.run([node(), "-e", script], check=True, stdout=subprocess.PIPE).stdout)
+        script = ("import {reportLead} from './public/app/ui/design-report.mjs';"
+                  "process.stdout.write(JSON.stringify([reportLead([{code:'X'},{code:'Y',severity:'advisory'}]),"
+                  "reportLead([]),reportLead(undefined)]));")
+        lead, empty, missing = json.loads(subprocess.run([node(), "--input-type=module", "-e", script], cwd=ROOT, check=True,
+                                                         stdout=subprocess.PIPE).stdout)
         self.assertIn("مراجعة ACS («ملاحظات المراجعة») فحص مستقل", lead)
         self.assertIn("فالمرجع المراجعة", lead)
         self.assertTrue(lead.endswith("ملاحظة واحدة تحتاج إصلاحًا."), lead)
         self.assertEqual(empty, missing)
         self.assertNotIn("تحتاج إصلاحًا.", empty)
-        self.assertIn("el('p',reportLead(state?.review_findings),box,'cw-report-lead')", SOURCE)
+        self.assertIn("findings:state?.review_findings", SOURCE)
+        self.assertIn("el('p',reportLead(findings),box,'cw-report-lead')",
+                      (ROOT / "public" / "app" / "ui" / "design-report.mjs").read_text(encoding="utf-8"))
 
     def test_the_designer_runs_the_reach_check_the_review_runs(self):
         self.assertIn("issues_as_drawn(b)", D.CHECKS_README)

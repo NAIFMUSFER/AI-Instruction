@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 // Exercise the actual wall builder using a recording sink for geometry.
 const src=fs.readFileSync('public/app/core/viewer.js','utf8');
-const build=src.slice(src.indexOf('function buildRoom('),src.indexOf('/* ===',src.indexOf('function buildRoom(')));
+const build=src.slice(src.indexOf('function roomOpenings('),src.indexOf('/* ===',src.indexOf('function buildRoom(')));
 const sides=[];
 const context={acsRoomRect:r=>r.rect,acsList:(r,k)=>r[k]||[],normHex:s=>s,ROLE_COLOR:{},acsCapList:a=>a,SCENE_LIMITS:{},
   edgeGeom:()=>['x',0,0,5],wallOpenings:(...args)=>sides.push(args[11]),dockOpenings:()=>({N:[],S:[],E:[],W:[]})};
@@ -18,17 +18,15 @@ for(const [walls,expected] of [[[],[]],[['N','W'],['wN','wW']],['full',['wN','wS
   assert.deepEqual(sides,expected,'roof parapets must follow the authored exposed edges');
 }
 console.log('PASS roof walls follow canonical edge subsets');
-const cutStart=src.indexOf('function hostedDockCuts(');
-assert.ok(cutStart>=0,'compiled outside envelope must respect the loading bays declared in its operational zones');
-const dockCode=src.slice(cutStart,src.indexOf('\n}',cutStart)+2);
-const cuts=vm.runInNewContext(dockCode+'\nhostedDockCuts',{
-  acsRoomRect:r=>r.rect,edgeGeom:(e,[x,z,w,d])=>e==='N'?['x',z,x,x+w]:['x',z+d,x,x+w],
-  dockOpenings:r=>({N:r.dockIntervals,S:[],W:[],E:[]})
+const beside=vm.runInNewContext(['roomOpenings','neighbourOpenings'].map(name=>{const at=src.indexOf('function '+name+'(');
+  assert.ok(at>=0,name);return src.slice(at,src.indexOf('\n}',at)+2);}).join('\n')+'\nneighbourOpenings',{
+  acsRoomRect:r=>r.rect,acsList:()=>[],edgeGeom:(e,[x,z,w,d])=>({N:['x',z,x,x+w],S:['x',z+d,x,x+w],W:['z',x,z,z+d],E:['z',x+w,z,z+d]})[e],
+  dockOpenings:r=>({N:r.dockIntervals||[],S:[],W:[],E:[]})
 });
 const shell={id:'envelope',rect:[10,8,100,60]};
 const dock=(x,z,ds)=>({rect:[x,z,20,12],docks:[{}],dockIntervals:ds});
-const result=cuts(shell,[shell,dock(10,8,[[15,3,0,4]]),dock(10,18,[[19,2,0,3]]),dock(130,8,[[135,3,0,4]])]);
-assert.deepEqual(JSON.parse(JSON.stringify(result.N)),[[15,3,0,4]],'only a dock co-planar with and inside the host edge cuts its wall');
+const cuts=beside([shell,dock(10,8.01,[[15,3,0,4]]),dock(10,20,[[19,2,0,3]]),dock(130,8,[[135,3,0,4]])]).get(shell);
+assert.deepEqual(JSON.parse(JSON.stringify(cuts)),{N:[[15,3,0,4]]},'only a dock co-planar with and inside the host edge cuts its wall');
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {fitGuestCamera,keepGuestAboveGrade,visibleInGuestCut,apartmentJoinery,disposeGuestJoinery} from '../../public/app/render/guest-presentation.mjs';
@@ -221,7 +219,7 @@ const wiring=fs.readFileSync('public/app/ui/workspace-ui-wiring.js','utf8');
 const finishBlock=wiring.slice(wiring.indexOf('function applyFinish('),wiring.indexOf('/* ===',wiring.indexOf('function applyFinish(')));
 const roomSet={rooms:[pairA,pairB]};
 const change=vm.runInNewContext(finishBlock+'\napplyFinish',{
-  normHex:c=>c,getMat:()=>({}),roomOfTag:()=>({room:pairA,rid:'a',fkey:'F0'}),isolateTemplate:()=>roomSet});
+  normHex:c=>c,getMat:()=>({}),section:{sync(){}},roomOfTag:()=>({room:pairA,rid:'a',fkey:'F0'}),isolateTemplate:()=>roomSet});
 change(pairLeaves[0].name,'self','#906c46',pairLeaves[0]);
 assert.equal(pairA.doors[0].color,'#906c46');assert.equal(pairB.doors[0].color,'#906c46');
 console.log('PASS selected physical leaf finish persists on both matched canonical host records');
@@ -274,7 +272,7 @@ console.log('PASS selected physical leaf finish persists on both matched canonic
  console.log('PASS approved phone exterior, aerial and ground cutaway keep the measured wall with a margin');
 }
 
-const {guestFrameScheduler,guestRenderLoop}=await import('../../public/app/render/guest-presentation.mjs');
+const {guestFrameScheduler,guestRenderLoop,onViewMoved}=await import('../../public/app/render/guest-presentation.mjs');
 assert.equal(typeof guestFrameScheduler,'function','a static public model must stop submitting frames');
 {
  let available=true,moving=false,drawn=0,sequence=0,damping=0;
@@ -313,7 +311,7 @@ console.log('PASS guest menu avoids redundant paints and view controls still inv
 // the corrected path must settle by elapsed time at both fast and slow rates.
 const frameSource=wiring.slice(wiring.indexOf('let last2=performance.now();'),wiring.indexOf('const acsLegacyVisibility='));
 const controlSource=wiring.slice(wiring.indexOf("orbit.addEventListener?.('start'"),wiring.indexOf("for(const event of ['input'"));
-assert.ok(frameSource.startsWith('let last2=performance.now();')&&controlSource.includes("'change'"));
+assert.ok(frameSource.startsWith('let last2=performance.now();')&&controlSource.includes('onViewMoved(orbit,'));
 function orbitIdleFixture(width,pointerType,frameMs,oldDamping=false){
   const height=width===393?852:900,listeners=new Map(),callbacks=new Map(),classes=new Set(['acs-entered']);
   let sequence=0,clock=0,rendered=0;
@@ -328,7 +326,7 @@ function orbitIdleFixture(width,pointerType,frameMs,oldDamping=false){
   orbit.target.set(10,5.475,12.5);orbit.update();
   // Round 5: the frame also turns the north marker of the view from above (render/north-marker.mjs);
   // this camera looks across, so it is never made here.
-  const state={orbit,camera,guestFrameScheduler,guestRenderLoop,keepGuestAboveGrade,guestFocusTarget:null,createNorthMarker,planNorthDeg,lastBuilding:null,
+  const state={orbit,camera,guestFrameScheduler,guestRenderLoop,onViewMoved,keepGuestAboveGrade,guestFocusTarget:null,createNorthMarker,planNorthDeg,lastBuilding:null,
     // a closer near plane with distance is render/frame-bounds.mjs's own; the lens here stays as it is
     nearFollows,bounds:{c:new THREE.Vector3(10,5,12),r:18},
     guestViewport:()=>({top:0,height}),
@@ -631,9 +629,9 @@ console.log('PASS kitchen fitted by its design seen across to the middle of its 
   assert.ok(!spans.get(dockZone).some(r=>r.edge==='W'));
   assert.equal(warehouseEnvelope([dockZone,store,court,{id:'envelope',walls:'full',rect:[0,0,15,12]}]).size,0);
   const geometry=[];
-  const cut=src.slice(src.indexOf('function dockOpenings('),src.indexOf('// The authored shell'));
+  const cut=src.slice(src.indexOf('function dockOpenings('),src.indexOf('const ADMIN_ROLES='));
   const run=vm.runInNewContext(openingMath+'\n'+cut+'\n'+build+'\nbuildRoom',{
-    ...context,acsCount:n=>n,buildDocks(){},addBox:(g,x,y,z,w,h,d,mat,id)=>{
+    ...context,acsCount:n=>n,acsPlace:(v,usual)=>v??usual,buildDocks(){},addBox:(g,x,y,z,w,h,d,mat,id)=>{
       if(id.startsWith('WALL|'))geometry.push({x,y,z,w,h,d,id});
     }});
   run({},dockZone,'F0',0,{industrial:true,wall_h:9,wall_t:.2,outline:spans.get(dockZone)});

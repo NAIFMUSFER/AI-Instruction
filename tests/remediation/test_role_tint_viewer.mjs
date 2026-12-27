@@ -11,7 +11,7 @@ import {execFileSync} from 'node:child_process';
 const src=fs.readFileSync('public/app/core/viewer.js','utf8');
 const table=name=>vm.runInNewContext('('+src.slice(src.indexOf(`const ${name}={`)+`const ${name}=`.length,src.indexOf('};',src.indexOf(`const ${name}={`))+1)+')');
 const walls=src.slice(src.indexOf('function wallSolids('),src.indexOf('/* KI-25/F-42',src.indexOf('function wallSolids(')));
-const build=src.slice(src.indexOf('function buildRoom('),src.indexOf('/* ===',src.indexOf('function buildRoom(')));
+const build=src.slice(src.indexOf('function roomOpenings('),src.indexOf('/* ===',src.indexOf('function buildRoom(')));
 const parts=[];
 const {buildRoom}=vm.runInNewContext(walls+'\n'+build+'\n({buildRoom})',{
   ROLE_COLOR:table('ROLE_COLOR'),ADMIN_ROLES:table('ADMIN_ROLES'),

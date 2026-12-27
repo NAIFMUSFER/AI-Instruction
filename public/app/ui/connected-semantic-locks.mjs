@@ -200,6 +200,10 @@ let syncing = false;
 let refreshRequested = false;
 let observer = null;
 let scheduled = null;
+// Why the last press was refused, and the choice it was about. It stays until he chooses something
+// else, presses again, or a newer version opens: the panel is drawn again a moment after a refusal,
+// and its usual line took the reason's place (audit 25 Dec 2026, page_ui2#3).
+let refusal = null;
 
 function projectId() {
   const value = globalThis.window?.ACS?.projectId;
@@ -306,6 +310,8 @@ function labelFor(selector) {
   return `${kind}${ordinal} – ${room}` + (engineer ? ` · ${selector.element_id} · ${selector.room_id}` : '');
 }
 
+const choiceKey = () => [select?.value, scopeSelect?.value, document.getElementById('cwRevision')?.value].join('|');
+
 function render() {
   if (!panel || !select || !scopeSelect || !button || !message) return;
   const previousTarget = select.value;
@@ -351,6 +357,10 @@ function render() {
   select.disabled = syncing || !targets.length;
   scopeSelect.disabled = syncing || !scopeChoices.length;
   const count = lockedSelectors().length;
+  if (refusal && !refusal.reading && refusal.choice !== choiceKey()) refusal = null;
+  message.classList.toggle('cw-lock-refused', !!refusal);
+  message.setAttribute('role', refusal ? 'alert' : 'status');
+  if (refusal) { if (message.textContent !== refusal.text) message.textContent = refusal.text; return; }
   if (!selectedPacket) message.textContent = 'لا توجد نسخة مخطط قابلة لقراءة الأقفال.';
   else if (!targets.length) message.textContent = 'لا توجد عناصر داخلية محددة يمكن قفلها في هذه النسخة.';
   else if (!onHead) message.textContent = `هذه نسخة سابقة للقراءة فقط. الأقفال المحفوظة فيها: ${count}. استعدها كمسودة جديدة قبل التعديل.`;
@@ -400,10 +410,10 @@ function ensurePanel() {
   return true;
 }
 
-function showError(error) {
-  if (!message) return;
-  message.textContent = error?.message || 'تعذّر تحديث القفل.';
-  message.setAttribute('role', 'alert');
+// reading: the plan itself was not read; it stays until a reading succeeds.
+function showError(error, reading = false) {
+  refusal = {text: error?.message || 'تعذّر تحديث القفل.', choice: choiceKey(), reading};
+  render();
 }
 
 async function sync() {
@@ -418,12 +428,12 @@ async function sync() {
     selectedState = state;
     selectedPacket = state?.review_packet ? await parseReviewFile(JSON.stringify(state.review_packet)) : null;
     targets = collectSemanticLockTargets(selectedPacket);
-    if (message) message.setAttribute('role', 'status');
+    if (refusal?.reading) refusal = null;
   } catch (error) {
     selectedState = null;
     selectedPacket = null;
     targets = [];
-    showError(error);
+    showError(error, true);
   } finally {
     syncing = false;
     render();
@@ -438,6 +448,7 @@ function scheduleSync(delay = 0) {
 
 async function toggleSelected() {
   if (syncing) return;
+  refusal = null;
   if (nativeBusy() || refreshRequested) throw new Error('انتظر اكتمال عملية المشروع الحالية قبل تغيير القفل.');
   const target = targets.find(row => elementIdentityKey(row) === select?.value);
   const scope = scopeChoices.find(row => row.id === scopeSelect?.value);
@@ -456,7 +467,6 @@ async function toggleSelected() {
     });
     await submit(command);
     message.textContent = locked ? 'تم حفظ القفل كنسخة جديدة. جارٍ تحديث المشروع…' : 'تم حفظ إلغاء القفل كنسخة جديدة. جارٍ تحديث المشروع…';
-    message.setAttribute('role', 'status');
     globalThis.document?.getElementById('cwReload')?.click();
   } finally {
     syncing = false;

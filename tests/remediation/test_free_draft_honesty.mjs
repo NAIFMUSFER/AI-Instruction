@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as local from '../../public/app/core/local-apartment.mjs';
+import { buildingText } from '../../public/app/ui/building-text.mjs';
 
 // Round 4 (testers, 2026-12-06): the visitor's FREE local draft said less than it did.
 // A stair asked for on the east was drawn in the middle without a word; «حوش خلفي», a
@@ -50,6 +51,97 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
   assert.ok(east.added.includes('المكاتب في الجهة الشرقية، كما طلبت.'),JSON.stringify(east.added));
   assert.ok(west.added.includes('موقع المكاتب: طلبت الجهة الغربية، وتضعها المسودة المجانية في الجهة الشرقية على الضلع الخالي من الأرصفة. لنقلها صمّم مع المصمم بالذكاء الاصطناعي.'),JSON.stringify(west.added));
   console.log('PASS A: a warehouse\'s offices are drawn, and the side asked for them is said, applied or not');
+}
+
+// A (fields) · a size typed in one field without its pair was left out in silence: a warehouse 60 m
+// wide was drawn 80, and an apartment's land was «not given» though its width was typed (25 Dec audit).
+{
+  const viewer=await import('../../public/app/core/viewer.js');
+  const flats=(text,form)=>local.askHalfSize(form,local.apartmentFromBrief(text,form));
+  const store=(text,form)=>{const {building}=viewer.warehouseFromText(text,30,25,{form});local.askHalfSize(form,building);return building;};
+  const STORE='مستودع على أرض 80×50 فيه استلام وتخزين بالتات وشحن';
+  const land=caught(()=>flats(BASE+'بدرج مركزي',{plotWidth:'30'}));
+  assert.equal(land.question,true);assert.deepEqual(land.missing,['plotDepth']);
+  assert.match(land.message,/^كتبت عرض الأرض 30 م دون عمقها\. .*كم عمق الأرض بالمتر؟$/);
+  const built=caught(()=>store(STORE,{width:'60'}));
+  assert.deepEqual([built.question,built.missing],[true,['depth']]);
+  assert.match(built.message,/^كتبت عرض المبنى 60 م دون عمقه\./);
+  assert.deepEqual(caught(()=>store('مستودع، المبنى 60×40 م، استلام وتخزين بالتات وشحن',{plotDepth:'70'})).missing,['plotWidth']);
+  // A side the drawing already has, both sides, or none: nothing to ask.
+  flats(BASE+'على أرض 30 × 40 م، بدرج مركزي',{plotWidth:'30'});flats(BASE,{plotWidth:'30',plotDepth:'40'});flats(BASE,{});
+  store(STORE,{plotWidth:'80'});
+  // The free warehouse has one storey: more is said, one is not.
+  const one=store(STORE,{});
+  assert.equal(viewer.requestedFloorsFromText('مستودع من دورين على أرض 80×50'),2);
+  // Rack levels are not storeys (2026-12-25).
+  assert.notEqual(viewer.requestedFloorsFromText('مستودع 60 × 40 م برفوف 5 طوابق'),5);
+  assert.match(local.storeysNotDrawn(2,one),/^طلبت دورين، وترسم المسودة المجانية المستودع بدور واحد\./);
+  assert.equal(local.storeysNotDrawn('1',one),'');assert.equal(local.storeysNotDrawn('',one),'');
+  assert.equal(local.storeysNotDrawn(3,local.apartmentFromBrief(BASE)),'','an apartment building is drawn with its storeys');
+  // The depth of a size is no count of storeys: «40×60 دور واحد» was told «طلبت 60 دورًا».
+  for(const size of ['40×60','٤٠×٦٠','40 × 60','40x60','40 في 60','40×60م','40×60 م','40.5×60.5'])
+    for(const [words,n] of [['دور واحد',1],['دورين',2],['طابقين',2],['3 أدوار',3],['أربعة أدوار',4],['دور أرضي',null]]) assert.equal(viewer.requestedFloorsFromText('مستودع '+size+' '+words),n,size+' '+words);
+  for(const [text,n] of [['مستودع تخزين بالتات 5 أدوار',null],
+    // Only a count tied to the shelves is theirs: a two-storey warehouse was drawn with one and nothing said (checker, 27 December).
+    ['رفوف بارتفاع 4 ادوار',null],['مستودع بالتات 5 مستويات',null],['مستودع بالتات من دورين، المبنى 40×60 م',2],['تخزين بالتات دورين',2],['لتخزين البالتات 40×60 من طابقين',2],['رفوف 40×60 من دورين',2],['رفوف عالية المبنى 3 طوابق',3],['تخزين بالتات في مبنى من 3 أدوار',3],
+    ['عمارة 3 دور ارضي واول وثاني 20×25',3],['عمارة 2 دور ارضي واول',2],['مبنى مستودع 2 دور ارضي واول 40×60',2],['عدد الشقق 40 في 10 ادوار',10],
+    // «دورين» is two, whatever number stands before it: «طلبت 60 دورًا» was told of a warehouse of two storeys (checker, 27 December).
+    ['مستودع عرضه ٤٠ وعمقه ٦٠ دورين',2],['هنجر عرض ٢٠ طول ٤٠ دورين',2],['مستودع مساحته ٦٠٠ دورين',2],['مستودع مساحة 2400 دورين',2],['مستودع على شارع ١٥ دورين',2],['مستودع على شارع ٢٠ طابقين',2],['مستودع 40×60 ستاندات 4 أدوار',null],
+    ['مستودع مساحته 900 دور أرضي',null],['عمارة 5 أدوار 20×25',5],['برج 12 طابق على أرض 30×40',12],['شقتين في 3 أدوار',3]]) assert.equal(viewer.requestedFloorsFromText(text),n,text);
+  // The ready sample is not passed off as his warehouse (checker, 27 December): it has 8 docks where he wrote 5. It
+  // stands on his land or at his building's size where he gave one, and the line names what was drawn.
+  const sample=(text,form={})=>{const model=viewer.warehouseSample(text,{width:'',depth:'',plotWidth:'',plotDepth:'',...form},30,25);
+    return {line:local.sampleDrawn(model),land:buildingText(model).land,built:model.meta.acs_warehouse.building_rect.slice(2)};};
+  const none={w:null,d:null}, five=' مع 5 أرصفة تحميل';
+  for(const [text,form,built,land,said] of [
+    ['أبغى مستودع',{},[30,25],none,/نموذجيًا مبناه 30 × 25 م\. مقاس مبناه وأقسامه وأعداد أرصفته من النموذج، لا من وصفك\. اكتب/],
+    ['مستودع 1200 متر مربع',{},[30,25],none,/نموذجيًا مبناه 30 × 25 م\./],
+    ['مستودع، المبنى 40 × 60 م'+five,{},[40,60],none,/نموذجيًا بمقاس مبناك 40 × 60 م\. أقسامه وأعداد أرصفته من النموذج/],
+    ['مستودع كبير'+five,{width:'50',depth:'70'},[50,70],none,/بمقاس مبناك 50 × 70 م/],
+    ['مستودع'+five+'، الأرض 40 في 60',{},[40,36],{w:40,d:60},/على أرض 40 × 60 م، مبناه 40 × 36 م\. مقاس مبناه وأقسامه/],
+    ['مستودع كبير'+five,{plotWidth:'50',plotDepth:'70'},[50,46],{w:50,d:70},/على أرض 50 × 70 م، مبناه 50 × 46 م/],
+    ['مستودع 40 × 60 م'+five,{},[40,36],{w:40,d:60},/عددنا 40 × 60 م مقاس الأرض\. إن كان مقاس المبنى فأضف إلى وصفك «المبنى 40 × 60 م»\./],
+    ['مستودع بعرض 40 م وعمق 60 م',{},[40,36],{w:40,d:60},/عددنا 40 × 60 م مقاس الأرض/],
+    ['مستودع صغير 20 × 15 م',{},[30,25],none,/مبناه 30 × 25 م.*المقاس الذي ذكرته \(20 × 15 م\) لم يُستعمل، فأصغر أرض للنموذج 30 × 25 م\./],
+    ['مستودع 2500 × 3000 م',{},[2000,1976],none,/المقاس الذي ذكرته \(2500 × 3000 م\) لم يُستعمل، فأكبر أرض للنموذج 2000 × 2000 م\./],
+    ['مستودع، المبنى 20 × 15 م',{},[30,25],none,/مقاس المبنى الذي ذكرته \(20 × 15 م\) لم يُستعمل/],
+    // His land and his warehouse in one sentence, in either order: neither is told as the other.
+    ['عندي أرض 60×100 وأبغى عليها مستودع 40×60',{},[60,76],{w:60,d:100},/على أرض 60 × 100 م، مبناه 60 × 76 م.*المقاس 40 × 60 م الذي ذكرته لم يُستعمل\./],
+    ['مستودع 40×60 على أرض 50×80',{},[50,56],{w:50,d:80},/على أرض 50 × 80 م.*المقاس 40 × 60 م الذي ذكرته لم يُستعمل/],
+    ['هنقر حديد ٢٠×٤٠ بالأرض ٤٠×٧٠',{},[40,46],{w:40,d:70},/على أرض 40 × 70 م.*المقاس 20 × 40 م/],
+    ['مستودع مقاس 35 في 50 متر، مساحة الأرض 60 في 90 متر',{},[60,66],{w:60,d:90},/على أرض 60 × 90 م.*المقاس 35 × 50 م/],
+    ['أبغى مستودع 30×50 م',{plotWidth:'60',plotDepth:'80'},[60,56],{w:60,d:80},/على أرض 60 × 80 م.*المقاس 30 × 50 م/],
+    ['أرض المستودع 40×60',{},[40,36],{w:40,d:60},/على أرض 40 × 60 م، مبناه 40 × 36 م\. مقاس مبناه وأقسامه وأعداد أرصفته من النموذج، لا من وصفك\. اكتب/],
+    ['أرض جاهزة للبناء 60×90 أبغى عليها مستودع 40×60',{},[60,66],{w:60,d:90},/المقاس 40 × 60 م الذي ذكرته لم يُستعمل/],
+    ['المستودع:\n40×60\nالأرض:\n- 60×100',{},[60,76],{w:60,d:100},/المقاس 40 × 60 م الذي ذكرته لم يُستعمل/],
+    ['مستودع 50×80 والأرض 40×60',{},[40,36],{w:40,d:60},/المقاس 50 × 80 م الذي ذكرته لم يُستعمل/],
+    // A door is no land; a yard, an office or a second land is named, not refused.
+    ['مستودع على أرض 60×80 باب الدخول 5×6',{},[60,56],{w:60,d:80},/على أرض 60 × 80 م، مبناه 60 × 56 م\. مقاس مبناه وأقسامه وأعداد أرصفته من النموذج، لا من وصفك\. اكتب/],
+    ['مستودع المبنى 40×50 م وبابين مقاس 4×5',{},[40,50],none,/بمقاس مبناك 40 × 50 م\. أقسامه وأعداد أرصفته من النموذج، لا من وصفك\. اكتب/],
+    ['مستودع على أرض 70×90 م بجانب أرض ثانية 20×30',{},[70,66],{w:70,d:90},/على أرض 70 × 90 م.*المقاس 20 × 30 م الذي ذكرته لم يُستعمل\./],
+    ['أرض 60×100 عليها مستودع مع ساحة 60×30',{},[60,76],{w:60,d:100},/المقاس 60 × 30 م الذي ذكرته لم يُستعمل\./],
+    ['أرض 50×80 مطلوب مستودع مع ورشة 10×12',{},[50,56],{w:50,d:80},/المقاس 10 × 12 م الذي ذكرته لم يُستعمل\./],
+    ['مستودع كبير وساحة 90 × 20 على أرض 50×80',{},[50,56],{w:50,d:80},/المقاس 90 × 20 م الذي ذكرته لم يُستعمل/],
+  ]){
+    const seen=sample(text,form);
+    assert.deepEqual([seen.built,seen.land],[built,land],text);assert.match(seen.line,said,text);
+    assert.match(seen.line,/^لم نجد في وصفك أقسامًا تكفي لرسم مستودعك، فعرضنا .*لا من وصفك\..*اكتب ما تريده فيه، مثل: استلام من 5 أرصفة/,text);
+  }
+  // Once he names its parts the size of one of them is never the land's or the whole warehouse's.
+  const drawn=text=>{const {meta,site}=viewer.warehouseFromText(text,30,25,{form:{}}).building;return [meta.acs_warehouse.building_rect.slice(2),[site.w,site.d]];};
+  for(const [text,land,own] of [
+    ['أبغى مستودع على أرض 60×100 يحتوي على:\n- غرفة تبريد 10×12\n- استلام\n- تخزين\n- شحن',[60,100],[60,76]],
+    ['مستودع على أرض أبعادها 80×100 م، ويشمل المبنى:\n- مكاتب إدارية 10×12 م\n- منطقة تخزين\n- استلام\n- شحن',[80,100],[80,76]],
+    ['أرض 60×90، المستودع استلام 10×20 وتخزين وشحن',[60,90],[60,66]],
+    ['أرض 60×100. بداخل المستودع استلام 10×12 وتخزين وشحن ومكتب',[60,100],[60,76]],
+    ['مستودع، الأرض 60×100 والمبنى 40×60، استلام وتخزين وشحن',[60,100],[40,60]],
+  ]) assert.deepEqual(drawn(text),[own,land],text);
+  for(const text of ['مستودع لوجستي، الأرض 60×100\nالمبنى يحتوي على:\n- تخزين 30×40\n- استلام 10×20\n- شحن','أرض 60×100، نبي بالمستودع تخزين 30×40 واستلام وشحن'])
+    assert.match(caught(()=>drawn(text)).message,/^هل 30×40 م أبعاد الأرض/,text);
+  assert.match(caught(()=>sample('مستودع، الأرض 40 × 60 م والمبنى 50 × 70 م')).message,/المبنى 50×70 م أكبر من الأرض 40×60 م/);
+  assert.deepEqual(buildingText(viewer.warehouseModel(120,80,{exampleSite:true})).land,{w:120,d:80},'the example has its own land');
+  assert.equal(local.sampleDrawn(one),'');assert.equal(local.sampleDrawn(local.apartmentFromBrief(BASE)),'');
+  console.log('PASS A: a size typed without its pair is asked, and storeys a warehouse is not given are said');
 }
 
 // B · «حوش خلفي» is a yard on the plot, never a refused courtyard.

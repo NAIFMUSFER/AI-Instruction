@@ -530,7 +530,7 @@ class ConceptOnly(unittest.TestCase):
         self.assertIn('<p class="cw-muted cw-designer-concept">النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>', page)
         # test_account_trial_workspace.mjs checks both rendered messages and the return path.
         self.assertIn("confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),", page)
-        self.assertIn("confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),", page)
+        self.assertIn("confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),", page)
         self.assertIn("هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>", page)
 
 

@@ -79,6 +79,13 @@ READINGS = {
     "فيلا: غرفة نوم رئيسية بحمامها، وغرفة سائق بحمام، والمجموع 4 غرف نوم و5 حمامات": {"bedroom": (4, "min"), "bathroom": (5, None)},
     "استراحة بأربع غرف نوم ومجلس: و4 غرف نوم ماستر كل غرفة 5 × 6 م": {"bedroom": (4, None)},
     "فيلا: 3 غرف نوم ماستر": {"bedroom": (3, None)},
+    # A whole of one or of eleven and more, in the words Arabic says it in; one room merely named is no count.
+    "فيلا. المجموع غرفة نوم واحدة. المجموع حمام واحد.": {"bedroom": (1, None), "bathroom": (1, None)},
+    "فيلا. المجموع 12 حمامًا ودورة مياه.": {"bathroom": (12, None)},
+    "فيلا، غرفة نوم واحدة وحمام واحد": {}, "عمارة، كل شقة المجموع غرفة نوم واحدة": {},
+    # A total that meets a least said before it is the count; one below it is asked about.
+    "فيلا، ٤ غرف نوم على الأقل. المجموع 5 غرف نوم.": {"bedroom": (5, None)},
+    "فيلا، ٤ غرف نوم على الأقل. المجموع 3 غرف نوم.": {}, "فيلا، ٤ غرف نوم. المجموع 5 غرف نوم.": {},
 }
 
 

@@ -100,6 +100,10 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   const $=id=>root.querySelector('#'+id),MAX=LIMITS.file;
   let floorMap=[],file=null,pdf=null,preview64=null,rows=[],selected=null,epoch=0,ready=false,uploadId=null,objectUrl=null,uploading=false,opening=false;
   let cad=null,dxfData=null,unitPicked=false;const cadPages=new Map();   // the chosen DXF: its parts, each drawn once
+  // page_ui3#0: a file chosen (or another page of it) and not saved yet. Until it is saved, or a
+  // saved drawing is picked instead, nothing is read: the read would take the drawing before it.
+  let unsaved='';
+  let askId=null;   // the drawing just saved whose floor is asked about (#cwFloorAsk)
   function node(tag,text,parent){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(parent)parent.append(n);return n;}
   const section=node('section');section.className='cw-source';section.id='cwSource';
   section.innerHTML=`<label for="cwStartMode">كيف تبدأ؟</label><select id="cwStartMode"><option value="describe">أصف مشروعي</option><option value="upload">عندي مخطط جاهز أرفعه</option></select>
@@ -116,7 +120,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   </div>
   <label for="cwSavedSource">مخطط محفوظ في هذا المشروع</label><select id="cwSavedSource" data-mutate><option value="">اختر مخططًا</option></select><button id="cwDownloadSource" type="button" disabled>تنزيل الملف الأصلي</button><button id="cwDeleteSource" type="button" data-mutate disabled>حذف الملف من المشروع</button>
   <div id="cwUploadLimits" class="cw-warning" role="status" hidden></div>
-  <div id="cwFloorMap" class="cw-floor-map" hidden><h3>أي مخطط لكل دور؟</h3><p class="cw-muted">أكدت أكثر من دور: اختر لكل دور صفحة أو صورة أو جزءًا محفوظًا من رسم DXF، بدءًا من الدور الأرضي. يُقرأ كل دور مرة واحدة ضمن الطلب نفسه.</p><p id="cwFloorWhole" class="cw-muted" hidden>وإن كانت الأدوار كلها في صورة واحدة فاضغط «صمّم المشروع من مخططي المرفوع»: يقرأ المصمم الأدوار كلها منها.</p><div id="cwFloorRows"></div><button id="cwSaveAllPages" type="button" data-mutate hidden>حفظ صفحات الملف وربطها بالأدوار بالترتيب</button></div>
+  <div id="cwFloorMap" class="cw-floor-map" hidden><h3>أي مخطط لكل دور؟</h3><p class="cw-muted">أكدت أكثر من دور: اختر لكل دور صفحة أو صورة أو جزءًا محفوظًا من رسم DXF، بدءًا من الدور الأرضي. يُقرأ كل دور مرة واحدة ضمن الطلب نفسه.</p><p id="cwFloorWhole" class="cw-muted" hidden>وإن كانت الأدوار كلها في صورة واحدة فاضغط «صمّم المشروع من مخططي المرفوع»: يقرأ المصمم الأدوار كلها منها.</p><div id="cwFloorRows"></div><div id="cwFloorAsk" class="cw-floor-ask" role="group" aria-label="دور المخطط الذي حفظته" hidden></div><button id="cwSaveAllPages" type="button" data-mutate hidden>حفظ صفحات الملف وربطها بالأدوار بالترتيب</button></div>
   <fieldset id="cwSourceAxes" class="cw-source-axes"><legend>المقياس والاتجاه في الرسم</legend>
   <label for="cwSourceScale">كيف نضبط المقياس؟</label><select id="cwSourceScale" data-mutate><option value="">اختر طريقة</option><option value="file" hidden>من ملف DXF نفسه (وحدته ومقاسه)</option><option value="extent">حدود الرسم هي حدود الأرض (العرض × العمق أعلاه)</option><option value="known">أعرف طول عنصر واحد في الرسم</option><option value="written">الأبعاد مكتوبة على الرسم</option></select>
   <div id="cwScaleKnown" hidden><label for="cwScaleLabel">ما العنصر؟</label><input id="cwScaleLabel" maxlength="80" autocomplete="off" placeholder="مثال: عرض المجلس" data-mutate><label for="cwScaleMeters">طوله بالمتر</label><input id="cwScaleMeters" inputmode="decimal" autocomplete="off" placeholder="مثال: 5" data-mutate></div>
@@ -206,6 +210,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   }
   async function chooseFile(){
     pendingChoice=null;
+    unsaved=$('cwPlanFile').files[0]?.name||'';
     ++epoch;ready=false;uploadId=null;preview64=null;cad=null;dxfData=null;unitPicked=false;cadPages.clear();file=null;selectSource(null);persist();releasePreview();$('cwNotPlan').hidden=true;sync();
     if(pdf){await pdf.destroy();pdf=null;}$('cwPdfPagePanel').hidden=true;$('cwPdfPageLabel').textContent='الصفحة المطلوب استخدامها';$('cwPdfPage').replaceChildren();renderFloors();
     if($('cwSourceScale').value==='file'){$('cwSourceScale').value='';persist();}   // a DXF chosen next takes it again
@@ -306,8 +311,8 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     if($('cwPlanFile').files?.length)journey('brief_started',{surface:'workspace',project:window.ACS?.projectId});   // a file attached to the brief
     prepare(chooseFile);
   });
-  $('cwPdfPage').addEventListener('change',()=>{selectSource(null);persist();prepare(renderPage);});
-  $('cwSavedSource').addEventListener('change',()=>{ready=false;releasePreview();selectSource($('cwSavedSource').value);persist();sync();const row=rows.find(r=>r.id===selected);notice(row?'سيستخدم الطلب '+(row.media_type===DXF?label_(row):row.name+' · الصفحة '+row.page)+'. يمكنك تنزيل الأصل للمراجعة.':'اختر مخططًا محفوظًا أو ارفع ملفًا جديدًا.');});
+  $('cwPdfPage').addEventListener('change',()=>{unsaved=file?.name||unsaved;selectSource(null);persist();prepare(renderPage);});
+  $('cwSavedSource').addEventListener('change',()=>{unsaved='';ready=false;releasePreview();selectSource($('cwSavedSource').value);persist();sync();const row=rows.find(r=>r.id===selected);askId=selected;renderAsk();notice(row?(levels()<2?'سيستخدم الطلب '+(row.media_type===DXF?label_(row):row.name+' · الصفحة '+row.page)+'.':floorMap.includes(row.id)?'«'+label_(row)+'» مخطط '+FLOORS[floorMap.indexOf(row.id)]+'.':'«'+label_(row)+'» غير مربوط بأي دور بعد. اختر دوره في «أي مخطط لكل دور؟».')+' يمكنك تنزيل الأصل للمراجعة.':'اختر مخططًا محفوظًا أو ارفع ملفًا جديدًا.');});
   // Floors (U4): one saved source per floor, ground first; one read per floor.
   const FLOORS=['الدور الأرضي','الدور الأول','الدور الثاني','الدور الثالث','الدور الرابع','الدور الخامس'];
   function levels(){const n=parseInt(String($('cwLevels')?.value||'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)),10);return Number.isFinite(n)?Math.max(1,Math.min(FLOORS.length,n)):1;}
@@ -333,10 +338,29 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
       const select=node('select',null,$('cwFloorRows'));select.id='cwFloorSource'+i;select.dataset.floor=i;select.dataset.mutate='';
       node('option','اختر صفحة أو صورة',select).value='';
       for(const row of rows){const o=node('option',label_(row),select);o.value=row.id;}
-      select.value=floorMap[i]||'';select.addEventListener('change',()=>{floorMap[i]=select.value||null;persist();showCad();});
+      select.value=floorMap[i]||'';select.addEventListener('change',()=>{floorMap[i]=select.value||null;askId=null;renderAsk();persist();showCad();});
     }
+    renderAsk();
     $('cwSaveAllPages').hidden=filePages().length<2||n<2;
     $('cwSaveAllPages').textContent=pdf||!cad?'حفظ صفحات الملف وربطها بالأدوار بالترتيب':'حفظ أجزاء الرسم وربطها بالأدوار بالترتيب';
+  }
+  // page_ui3#0: a drawing saved to correct another took the next floor, or none, and the page only
+  // said it was saved. Its floor is said here, and one press puts it in the place of the one it corrects.
+  function renderAsk(){
+    const box=$('cwFloorAsk'),row=rows.find(r=>r.id===askId),at=floorMap.indexOf(askId);
+    const others=floorMap.map((id,floor)=>({floor,row:rows.find(r=>r.id===id)})).filter(o=>o.row&&o.row!==row);
+    box.replaceChildren();box.hidden=levels()<2||!row||!others.length;if(box.hidden)return;
+    node('p',at<0?'«'+label_(row)+'» غير مربوط بأي دور، فلن يُقرأ. إن كان تصحيحًا لمخطط دور فضعه مكانه:'
+      :'«'+label_(row)+'» مربوط ب'+FLOORS[at]+'. إن كان تصحيحًا لمخطط دور آخر فضعه مكانه:',box);
+    for(const other of others){
+      const button=node('button','بدل «'+label_(other.row)+'» في '+FLOORS[other.floor],box);button.type='button';button.dataset.mutate='';
+      button.addEventListener('click',()=>{
+        if(uploading||opening)return;
+        if(at>=0)floorMap[at]=null;floorMap[other.floor]=row.id;askId=null;renderFloors();persist();showCad();
+        notice('صار «'+label_(row)+'» مخطط '+FLOORS[other.floor]+' بدل «'+label_(other.row)+'».'+(at>=0&&at<levels()?' اختر مخطط '+FLOORS[at]+' إن كان له مخطط.':''));
+        ($('cwFloorSource'+other.floor)||$('cwSavedSource')).focus();
+      });
+    }
   }
   // The owner answers how the drawing is scaled and where north is (U5).
   function axes(){
@@ -364,7 +388,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     if(pdf)body.preview_base64=preview64;
     let result;
     try{result=await api(body);}catch(e){journey('failed',{surface:'workspace',code:e?.code,project:window.ACS?.projectId});throw e;}
-    rows=[result.source,...rows.filter(r=>r.id!==result.source.id)];selected=result.source.id;renderRows();mapFloor(selected);persist();
+    rows=[result.source,...rows.filter(r=>r.id!==result.source.id)];selected=result.source.id;unsaved='';askId=null;renderRows();mapFloor(selected);persist();
     return result.source;
   }
   // The pages of a PDF, or the parts of a DXF (page 1 is its whole drawing), in order.
@@ -380,7 +404,9 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   $('cwSaveSource').addEventListener('click',async()=>{
     if(!file||!ready||$('cwSaveSource').disabled)return;ready=false;uploading=true;sync();
     try{
-      await saveCurrent();notice('حُفظ الأصل في المشروع. راجع المتطلبات ثم تابع لاستخدام المخطط.');onOk();
+      const saved=await saveCurrent(),n=levels(),at=floorMap.indexOf(saved.id);
+      askId=saved.id;renderAsk();
+      notice('حُفظ الأصل في المشروع'+(n<2?'':at>=0?' ورُبط ب'+FLOORS[at]:' ولم يُربط بأي دور، لأن لكل دور مخططًا')+'. راجع المتطلبات ثم تابع لاستخدام المخطط.');onOk();
     }catch(e){
       // A refused file stays refused: say why and that it cannot be used, not "retry".
       const refused=e?.status>=400&&e?.status<500&&['INVALID_PLAN_SOURCE','INPUT_LIMIT'].includes(e?.code);
@@ -410,10 +436,35 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     p.forEach((n,i)=>{n.textContent=uploaded?(i===0?STEP2.lead:i===1?STEP2.note:n.textContent):step2Saved.lines[i];});
     const go=$('cwGenerateSource');if(go)go.textContent={revise:'قراءة المخطط واقتراح التعديلات',complete:'قراءة المخطط وإكمال الأبواب'}[$('cwSourceMode').value]||'قراءة المخطط وحفظ مسودة';
   }
-  function confirm(){
+  // Which drawing is read, by its name (and its floor): before he pays, and beside the button that reads.
+  function named(source){
+    const row=id=>rows.find(r=>r.id===id),name=id=>'«'+(row(id)?label_(row(id)):'المخطط المحفوظ')+'»',floors=source?.source_read?.floors;
+    const used=floors?floors.map(f=>f.source_id):[source?.source_id];
+    return (floors?'المخططات: '+floors.map(f=>FLOORS[f.level]+' من '+name(f.source_id)).join('، '):'المخطط: '+name(source?.source_id))+'.'
+      +(row(selected)&&!used.includes(selected)?' أما '+name(selected)+' فمحفوظ في مشروعك ولن يُستخدم في هذه القراءة.':'');
+  }
+  // Said instead of reading the drawing before the one he chose.
+  function unsavedLine(){
+    if(!unsaved)return '';
+    const page=Number($('cwPdfPage').value)||1,part=cad&&dxfData&&page>1?' ('+(cad.views?.[page-1]?.label||'الجزء '+page)+')':pdf&&pdf.numPages>1?' (الصفحة '+page+')':'';
+    if(opening)return 'ما زلنا نفتح ملف «'+unsaved+'». انتظر حتى تظهر المعاينة، ثم احفظه وتابع.';
+    return 'ملف «'+unsaved+'»'+part+' لم يُحفظ في المشروع، فلن يُقرأ. '
+      +(ready?'اضغط «حفظ المخطط في المشروع» ثم تابع'+(rows.length?'، أو اختر مخططًا من «مخطط محفوظ في هذا المشروع» لتتابع به.':'.')
+        :'السبب مكتوب تحت اختيار الملف. اختر ملفًا آخر'+(rows.length?'، أو مخططًا من «مخطط محفوظ في هذا المشروع» لتتابع به.':'.'));
+  }
+  // page_ui2#4: after a plan read that failed, the way on is this panel with the drawing that was
+  // read, not the description box, which may be empty. Returns the line that says what to press.
+  function reread(){
+    if($('cwStartMode').value!=='upload'){$('cwStartMode').value='upload';$('cwStartMode').dispatchEvent(new Event('change'));}
+    section.scrollIntoView?.({block:'start'});$('cwSavedSource').focus({preventScroll:true});
+    const next=root.querySelector('#cwBriefForm button[type=submit]')?.firstChild?.textContent.trim()||'التالي';
+    let source=null;try{source=api_.command();}catch(e){return e.message;}
+    return named(source)+' راجع المقياس والشمال، ثم أكد المتطلبات واضغط «'+next+'» لنقرأه من جديد، أو ارفع ملفًا أوضح.';
+  }
+  function confirm(source){
     const n=levels(),max=Math.min(12,2*n);
     return {title:'قراءة مخططك بالذكاء الاصطناعي؟',go:'ابدأ القراءة',sent:'جارٍ إرسال طلب قراءة المخطط وحفظ رقم المهمة…',
-      text:(n>2?'سيُقرأ '+n+' أدوار: قراءة واحدة لكل دور ('+n+' قراءات). ':n===2?'سيُقرأ دوران: قراءة واحدة لكل دور (قراءتان). ':'ستُقرأ صفحة المخطط المختارة: قراءة واحدة. ')
+      text:named(source)+' '+(n>2?'سيُقرأ '+n+' أدوار: قراءة واحدة لكل دور ('+n+' قراءات). ':n===2?'سيُقرأ دوران: قراءة واحدة لكل دور (قراءتان). ':'ستُقرأ صفحة المخطط المختارة: قراءة واحدة. ')
         // Measured on the live reads (2026-11-26..30): one read 10 to 50 s for a plain
         // drawing, about 100 to 150 s for a dense coloured villa plan; a floor read
         // twice took 203 to 307 s. The dialog promised 20 to 30 s (live QA 2026-11-30: 208 and 232 s).
@@ -490,8 +541,8 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     showCad();sync();
     return listSaved();
   }
-  return {
-    sync,step2,confirm,review,restore,
+  const api_={
+    sync,step2,confirm,review,restore,named,reread,
     isRead(){return $('cwStartMode').value==='upload';},
     // ``whole``: the designer's start. Live QA 2026-12-11: one picture holding every floor,
     // with «عدد الأدوار» 2, could go nowhere: each floor needed its own page. The designer
@@ -505,7 +556,8 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
       const n=levels(),mode=$('cwSourceMode').value;
       // Review 2026-12-01 #12: a file read before is not read again unless the owner asks.
       const again=$('cwPlanReread').checked?{reread:true}:{};
-      if(!rows.length||n<2&&!selected)throw new Error(ready&&file?'احفظ المخطط أولًا بزر «حفظ المخطط في المشروع»، ثم تابع.':'احفظ المخطط أو اختر ملفًا محفوظًا أولًا.');
+      const waiting=unsavedLine();if(waiting)throw new Error(waiting);
+      if(!rows.length||n<2&&!selected)throw new Error('احفظ المخطط أو اختر ملفًا محفوظًا أولًا.');
       if(n<2)return {source_id:selected,source_mode:mode,source_read:axes(),...again};
       const floors=[...Array(n).keys()].map(i=>floorMap[i]),chosen=[...new Set(floors.filter(Boolean))];
       if(whole&&chosen.length<2&&(chosen[0]||selected))return {source_id:chosen[0]||selected,source_mode:mode,source_read:axes(),...again};
@@ -519,4 +571,5 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     plotOptional(){return $('cwStartMode').value==='upload'&&$('cwSourceScale').value!=='extent';},
     calls(){const n=$('cwStartMode').value==='upload'?levels():0;return n?Math.min(12,2*n):null;},
   };
+  return api_;
 }
