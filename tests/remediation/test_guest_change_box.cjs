@@ -156,7 +156,7 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    await first.page.waitForFunction(()=>/لم يتغيّر شيء: المدخل من الجنوب الآن/.test(document.getElementById('guestFeedback').textContent)).catch(()=>assert.fail(at('the same side is said')));
    assert.equal(await model(first.page),south);
    // What he rules out is never carried out, and words with no kind of building over his own drawing keep the way to the designer.
-   for(const [text,answer] of [['لا تحذف الفناء',/لم يتغيّر شيء\. الفناء الآن 4 × 5 م/],['لا تنقل المدخل للشمال',/لا تريد المدخل من الشمال/]]) {await write(first.page,text);
+   for(const [text,answer] of [['لا تحذف الفناء',/لم يتغيّر شيء\. الفناء الآن 4 × 5 م/],['ما أفضل حذف الفناء',/لم يتغيّر شيء\. الفناء الآن 4 × 5 م/],['كم تكلفة حذف الفناء؟',/لم يتغيّر شيء\. الفناء الآن 4 × 5 م/],['لا تنقل المدخل للشمال',/لا تريد المدخل من الشمال/]]) {await write(first.page,text);
     await first.page.waitForFunction(source=>new RegExp(source).test(document.getElementById('guestFeedback').textContent),answer.source).catch(()=>assert.fail(at('«'+text+'» is answered')));
     assert.equal(await model(first.page),south,at('«'+text+'» changes nothing'));}
    await write(first.page,'المبنى يكون أربعة أدوار');await first.page.locator('#guestDesignerInvite').waitFor({state:'visible'});
@@ -164,8 +164,20 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    await write(first.page,'المدخل من الشمال ولا تحذف الفناء');
    await first.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.street_edge==='N').catch(()=>assert.fail(at('the entrance is moved back')));
    assert.deepEqual(await first.page.evaluate(()=>window.ACS.exportModel().meta.acs_apartment.courtyard.rect_m.slice(2)),[4,5],at('the court he keeps is kept'));
+   // So is it in words no list of negations holds; an opening and a word of praise do not stop the change, and what it does not cover is named.
+   await write(first.page,'عندي تعديل بسيط، المدخل من الجنوب وإياك تحذف الفناء');
+   await first.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.street_edge==='S').catch(()=>assert.fail(at('the entrance is moved, with an opening before it')));
+   assert.deepEqual(await first.page.evaluate(()=>window.ACS.exportModel().meta.acs_apartment.courtyard.rect_m.slice(2)),[4,5],at('the court he warns of is kept'));
+   await write(first.page,'الشقق حلوة، بس المدخل من الشمال وتأكد من الدرج');
+   await first.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.street_edge==='N').catch(()=>assert.fail(at('the entrance is moved, with praise before it')));
+   assert.match(await said(first.page),/لا يشمل هذا التعديل: «تأكد من الدرج»، فلم نغيّر بسببه شيئًا/,at('what the change does not cover is named'));
+   if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/beside-'+size.name+'.png'});
+   // The edit dialog reads the size said of the court by pronoun.
+   await L.press(first.page,size,'#guestTools');await L.press(first.page,size,'#guestReviseExisting');
+   await first.page.fill('#guestRevisionText','الفناء صغير، كبّره إلى 5 × 5 م');await L.press(first.page,size,'#guestApplyRevision');
+   await first.page.waitForFunction(()=>String(window.ACS.exportModel()?.meta?.acs_apartment?.courtyard?.rect_m?.slice(2))==='5,5').catch(()=>assert.fail(at('the court is made 5 × 5 in the dialog')));
    await write(first.page,'كبّر الفناء إلى 5×6');
-   await first.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.courtyard?.rect_m?.[2]===5).catch(()=>assert.fail(at('the court is made 5 × 6')));
+   await first.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.courtyard?.rect_m?.[3]===6).catch(()=>assert.fail(at('the court is made 5 × 6')));
    await drawnAs('مستودع على أرض 50×70، المبنى 30×40، فيه مكتب ومنطقة استلام وتخزين وشحن',50,70,false);
    const store=await model(first.page);
    await write(first.page,'ابي احول ارضي الى مطعم');await first.page.locator('#guestClarifications a').first().waitFor({state:'visible'});

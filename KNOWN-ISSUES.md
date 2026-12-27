@@ -3042,6 +3042,11 @@ What stays open, by subject:
 - A change that names the old side first («المدخل من الشمال يصير من الغرب»), or rules one out and asks for another without
   naming the entrance again («لا تنقل المدخل للجنوب، انقله للشرق»), is not followed. The page changes nothing and says how to
   write it.
+- The court is taken away only where that is asked for («احذف الفناء», «ابيك تحذف», «حذف الفناء»). Ruled out, asked about or in
+  doubt, it stays. A part of a change that only speaks of a room, a flat or the stair («وتأكد من الدرج») does not stop the change
+  and is named beside it; one that asks for something this change cannot do still stops it.
+- In the main box a change that opens with other words («إياك تحذف الفناء», «الغرف ممتازة بس المدخل من الشمال») is answered as a
+  description, as before. The edit dialog reads it.
 - The page checks a DXF's stated unit against its doors. The server still trusts the stated unit.
 
 *The 3D viewer*
@@ -3070,13 +3075,13 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **65,775 B** |
-| first-party JavaScript, all modules | **5,425,291 B in 143 modules** |
+| first-party JavaScript, all modules | **5,439,062 B in 143 modules** |
 | account/sign-in entry (static modules + boot) | **1,619,826 B** |
 |   of which core modules | **1,508,545 B in 58 modules** |
-| additional when the local guest studio is entered | **2,990,013 B in 66 modules** |
+| additional when the local guest studio is entered | **3,003,784 B in 66 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **687,853 B in 18 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
-| share of first-party JS deferred from account entry | **70.1 %** |
+| share of first-party JS deferred from account entry | **70.2 %** |
 | largest single module | **306,708 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
