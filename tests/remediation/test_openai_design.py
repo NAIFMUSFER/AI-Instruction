@@ -101,6 +101,9 @@ class Transport(unittest.TestCase):
         self.assertEqual(usage.list_price(OA.MODEL)["output"], 40)
         with self.assertRaises(OA.Unavailable):
             OD.request("س" * 300000)
+        # It runs no check of its own, so nothing orders it to clear findings: what he may have been misread
+        # to ask for stays between him and the review.
+        self.assertNotIn("blocking", OA.encode(body).decode("utf-8"))
 
     def test_every_accepted_brief_leaves_room_for_a_large_building(self):
         # Live 2026-12-24: about 13,700 tokens were left, and a customer's apartment

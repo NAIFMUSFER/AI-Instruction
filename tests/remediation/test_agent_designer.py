@@ -576,6 +576,21 @@ class TheFootprintIsSizedOneWay(unittest.TestCase):
         self.assertEqual(numbers, list(range(1, 15)))
         self.assertIn("\n15. The owner uploaded a plan drawing", D._rubric({"mode": "preserve", "floors": []}))
 
+    def test_a_finding_that_rests_on_a_sentence_is_read_again_before_the_design_is_changed(self):
+        """27 Dec 2026: «zero blocking findings» had the designer bend a design to a misread sentence. The rule is
+        said once, in the checks' README; step 5 and the grader, who sees the rubric alone, refer to it."""
+        for kit in (False, True):
+            readme, prompt = self.flat(D.checks_readme(kit)), self.flat(D.system_prompt(kit))
+            self.assertIn('One with "ask" rests on a sentence of the brief', readme)
+            self.assertIn("change the design only if it is what the owner asks for. If not, say so in checks.json; it "
+                          "does not count as blocking.", readme)
+            self.assertIn("not to explain away.", readme, "every other blocking finding is a defect")
+            self.assertIn('Fix every blocking finding by changing the design (for one with "ask", do as the checks '
+                          'README says)', prompt)
+            self.assertIn("A finding still blocking after the last round stays", prompt)
+        self.assertIn('with zero blocking findings. Re-running them gives the same result. A finding with "ask" does '
+                      'not count as blocking, here or in 12, when checks.json says why', self.flat(D.RUBRIC))
+
     def test_the_owner_reads_criteria_13_to_15_in_arabic(self):
         import acs_designer_workspace as DW
         self.assertEqual(sorted(DW.RUBRIC_AR), list(range(1, 16)), "a label for every criterion")

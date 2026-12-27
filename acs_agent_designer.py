@@ -364,6 +364,9 @@ Add this folder to sys.path, then import the module that fits the building:
 
 Read a module's docstrings before using it: signatures and options vary. A
 blocking finding is a defect to fix in building.json, not to explain away.
+One with "ask" rests on a sentence of the brief, and the check may have
+misread it: read that sentence again, and change the design only if it is what
+the owner asks for. If not, say so in checks.json; it does not count as blocking.
 
 The environment installs these pinned packages before you start: %(pins)s.
 Do not reinstall or upgrade them; if one is missing (`python3 -c "import matplotlib, arabic_reshaper, bidi, shapely, trimesh, pygltflib, ezdxf, pypdf"`
@@ -568,7 +571,8 @@ script that builds building.json, report.md, program.json, checks.json alike).
    acs_plan_integrity.interior_voids and every pack that applies on
    building.json, and on every dwelling acs_dwelling_zoning.check(building,
    brief), brief being the owner's brief as your task gives it. Fix every
-   blocking finding by changing the design, then run the checks again; give
+   blocking finding by changing the design (for one with "ask", do as the
+   checks README says), then run the checks again; give
    this fix-and-check loop at most %(rounds)s rounds. A finding still blocking
    after the last round stays: stop changing the design, list it in checks.json
    and say it in meta.assumptions in plain Arabic, then deliver. ACS gives
@@ -804,7 +808,8 @@ RUBRIC = """# ACS design rubric (each criterion passes or fails on its own)
    acs_drawing_text, acs_report_facts, acs_dwelling_zoning for a dwelling (each flat, villa or
    house) and every ACS pack that applies to the building type were run on the
    final deliverables, with zero blocking findings. Re-running them gives the
-   same result.
+   same result. A finding with "ask" does not count as blocking, here or in 12,
+   when checks.json says why its sentence of the brief asks for something else.
    In particular acs_life_safety.check(building) returns no blocking finding:
    enough exits per storey, stairs far enough apart, every stair fits its room,
    and every crowded room has two exits.
