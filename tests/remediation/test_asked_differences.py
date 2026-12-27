@@ -153,6 +153,14 @@ class Mark(unittest.TestCase):
         self.assertEqual((ask["edit"], ask["own"], ask["said"], ask["drawn"]), (True, True, None, "4"))
         self.assertTrue(ask["understood"])
 
+    def test_his_words_are_quoted_to_the_end_of_what_he_put_in_brackets(self):
+        for brief, said in (("فيلا دورين\n- مسبح للأطفال (لا، ألغوه)\n- مجلس", "- مسبح للأطفال (لا، ألغوه)"),
+                            ("فيلا دورين\n- مسبح للأطفال (لا، ألغوه\n- مجلس)", "- مسبح للأطفال (لا"),
+                            ("فيلا دورين مع مسبح، ومجلس كبير", "فيلا دورين مع مسبح")):
+            with self.subTest(brief=brief):
+                line, = [i["ask"] for i in reviewed(house(), brief)["issues"] if i["requirement_id"] == "brief-space-present"]
+                self.assertEqual(line["said"], said)
+
     def test_keys_are_of_this_version_and_this_line(self):
         first = reviewed(house(), MISSED)
         self.assertEqual(len(set(keys(first))), 2)

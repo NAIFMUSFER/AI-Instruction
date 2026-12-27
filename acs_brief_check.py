@@ -5249,6 +5249,9 @@ def his_words(brief, row, limit=ASK_WORDS):
     ends = [m.end() for m in _ASK_ENDS.finditer(brief, 0, a)]
     left, stop = ends[-1] if ends else 0, _ASK_ENDS.search(brief, b)
     right = stop.start() if stop else len(brief)
+    if brief.count("(", left, right) > brief.count(")", left, right):     # «مسبح للأطفال (لا، ألغوه)» to its end
+        closed, line = brief.find(")", right), brief.find("\n", right)
+        right = closed + 1 if closed >= 0 and (line < 0 or closed < line) else right
     before, words, after = first(brief[left:a]).split(), first(brief[a:b]), first(brief[b:right]).split()
     # a span that begins or ends inside a word takes the whole word
     if before and a and not brief[a - 1].isspace() and not brief[a].isspace():
