@@ -3037,8 +3037,11 @@ What stays open, by subject:
   wish itself or a side alone is read on («المدخل، الشرق»), so «على شارع 25، غرب الرياض» states no side; with no mark
   between them («على شارع 25 غرب الرياض») it is taken as west. A side written before its street («شرق شارع 15») is not
   read: the entrance is then assumed, and marked so.
-- A change that names the old side first («المدخل من الشمال يصير من الغرب») is not followed. The page says that nothing
-  changed and how to write it.
+- A side with a city's name after it is the city's after a comma, or after a word like «فقط» («مدخل واحد فقط، غرب الرياض»).
+  With neither («على شارع واحد» then «شرق الرياض») it is still taken as the entrance's.
+- A change that names the old side first («المدخل من الشمال يصير من الغرب»), or rules one out and asks for another without
+  naming the entrance again («لا تنقل المدخل للجنوب، انقله للشرق»), is not followed. The page changes nothing and says how to
+  write it.
 - The page checks a DXF's stated unit against its doors. The server still trusts the stated unit.
 
 *The 3D viewer*
@@ -3067,10 +3070,10 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **65,775 B** |
-| first-party JavaScript, all modules | **5,419,763 B in 143 modules** |
+| first-party JavaScript, all modules | **5,425,291 B in 143 modules** |
 | account/sign-in entry (static modules + boot) | **1,619,826 B** |
 |   of which core modules | **1,508,545 B in 58 modules** |
-| additional when the local guest studio is entered | **2,984,485 B in 66 modules** |
+| additional when the local guest studio is entered | **2,990,013 B in 66 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **687,853 B in 18 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
 | share of first-party JS deferred from account entry | **70.1 %** |

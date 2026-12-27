@@ -219,7 +219,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       let raw=editing?null:apartmentFromBrief(text,{},{fields:false});
       if(!raw&&change&&(model||!statesProgram(text))){editing=true;raw=apartmentFromRevision(text,model,{draws:'عمارة سكنية'});}
       if(!editing){
-        if(!raw&&namesNoBuilding(text))throw new Error(NO_FLATS_NAMED);
+        if(!raw&&namesNoBuilding(text)){const none=new Error(NO_FLATS_NAMED);none.designer=!!model&&keepsDesigner(text);throw none;}
         if(!raw){const error=new Error('يرسم العرض المبسّط على جهازك العمائر السكنية ذات الشقتين في كل دور. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته.');error.designer=true;throw error;}
         field.hidden=true;
         card.confirm(raw,()=>draw(raw,false,field));

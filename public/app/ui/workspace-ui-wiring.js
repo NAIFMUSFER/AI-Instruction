@@ -2370,6 +2370,8 @@ document.getElementById('genText').onclick=()=>{
     // Only words this page found no building in, and no storeys, flats or size of a new one, are answered as a change. Its own reason (a size, a count of storeys or
     // flats, a shape) is told as it is, with the way to the designer where it has one (checker, 27 December).
     if(change&&(his||!statesProgram(txt))&&['LOCAL_PROGRAM_UNSUPPORTED','LOCAL_BUILDING_NOT_NAMED'].includes(error.code)){window.ACS.reviseGuestApartment(txt,keepsDesigner(txt));return;}
+    // «المبنى يكون أربعة أدوار» over his own drawing: asked for the kind, and the designer reads it as he wrote it.
+    if(his&&error.code==='LOCAL_BUILDING_NOT_NAMED'&&keepsDesigner(txt)) error.designer=true;
     failed(error);return;
   }
   try {

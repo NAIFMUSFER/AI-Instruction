@@ -155,6 +155,15 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    const south=await model(first.page); await write(first.page,'المدخل من الجنوب');
    await first.page.waitForFunction(()=>/لم يتغيّر شيء: المدخل من الجنوب الآن/.test(document.getElementById('guestFeedback').textContent)).catch(()=>assert.fail(at('the same side is said')));
    assert.equal(await model(first.page),south);
+   // What he rules out is never carried out, and words with no kind of building over his own drawing keep the way to the designer.
+   for(const [text,answer] of [['لا تحذف الفناء',/لم يتغيّر شيء\. الفناء الآن 4 × 5 م/],['لا تنقل المدخل للشمال',/لا تريد المدخل من الشمال/]]) {await write(first.page,text);
+    await first.page.waitForFunction(source=>new RegExp(source).test(document.getElementById('guestFeedback').textContent),answer.source).catch(()=>assert.fail(at('«'+text+'» is answered')));
+    assert.equal(await model(first.page),south,at('«'+text+'» changes nothing'));}
+   await write(first.page,'المبنى يكون أربعة أدوار');await first.page.locator('#guestDesignerInvite').waitFor({state:'visible'});
+   assert.match(await said(first.page),/لم تذكر نوع المبنى/,at('the kind is asked for'));assert.equal(await model(first.page),south);
+   await write(first.page,'المدخل من الشمال ولا تحذف الفناء');
+   await first.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.street_edge==='N').catch(()=>assert.fail(at('the entrance is moved back')));
+   assert.deepEqual(await first.page.evaluate(()=>window.ACS.exportModel().meta.acs_apartment.courtyard.rect_m.slice(2)),[4,5],at('the court he keeps is kept'));
    await write(first.page,'كبّر الفناء إلى 5×6');
    await first.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.courtyard?.rect_m?.[2]===5).catch(()=>assert.fail(at('the court is made 5 × 6')));
    await drawnAs('مستودع على أرض 50×70، المبنى 30×40، فيه مكتب ومنطقة استلام وتخزين وشحن',50,70,false);

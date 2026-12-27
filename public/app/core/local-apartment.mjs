@@ -879,14 +879,25 @@ const orientationPrefix='(?:(?:ال|لل|ب)?(?:مبنى|عماره|بنايه|�
 const SIDE_WORD=directionWord.replace('(','(?:');
 const pastMark=orientationPrefix.replace(/\)\\s\*$/,'|[،,–—-](?=\\s*(?:و?(?:المفروض|لازم|لابد|يفضل|الافضل|الاحسن|(?:خلي|خل|اجعل|حط|ابي|ابغي|ابغى|ابغا|اريد|نبي)(?:ه|ها))(?![ء-ي])|(?:(?:من|على|في|الى)\\s+)?(?:(?:ال)?(?:جهه|ناحيه)\\s+)?(?:ب?ال)?'
   +SIDE_WORD+'\\s*(?:[.؛;!؟?\\n]|$|[،,](?!\\s*و?(?:من\\s+)?(?:ال)?'+SIDE_WORD+')))))\\s*');
+// «على شارع واحد فقط شمال الرياض»: past a word this reader did not look past before, a bare side with a city after it is the city's.
+const LONG_READ=/^(?:مدخل|دخول|واجهه|شارع)(?:ها|ه)?\s*(?:(?:(?:ال|لل|ب)?(?:مبنى|عماره|بنايه|شارع|رئيسي|واحد|مدخل|واجهه|جهه|ناحيه|طرف|منتصف|وسط)|يكون|تكون|من|في|على|الي|الى|نحو|باتجاه|بالاتجاه|علي|و?(?:خلي|خل|اجعل|حط)(?:ه|ها))\s*){0,10}[ء-ي]+$/;
+const OF_A_CITY=/^[^\S\n]+(?:مدينه\s+)?(?:الرياض|جده|مكه|المدينه|الدمام|الخبر|الظهران|الطائف|تبوك|ابها|حائل|بريده|القصيم|جازان|نجران|الجبيل|ينبع|الاحساء|الهفوف|عرعر|سكاكا|الباحه|الخرج|القطيف)(?![ء-ي])/;
+const cityside=(said,after)=>/\s(?:شمال|شرق|جنوب|غرب)$/.test(said)&&OF_A_CITY.test(after)&&!LONG_READ.test(said);
 // A deed's borders are pasted a line each: «شمالا شارع 15», then «جنوبا قطعة 13». The street stays on its own line.
 const BORDER_LINE=new RegExp('\\n(?=[^\\S\\n]*(?:من\\s+)?(?:(?:ال)?(?:جهه|ناحيه)\\s+)?(?:ال)?'+SIDE_WORD+'[ء-ي]*[^\\S\\n]*:?[^\\S\\n]*(?:(?:عليه|عليها|فيه|فيها|يحده|يحدها)\\s+)?(?:جار|جارنا|جيران|قطعه|ارض|ملك|مسجد|مدرسه|حديقه|ممر|مواقف)(?![ء-ي]))','g');
 // «لا تجعل المدخل من الشمال» rules a side out (a negation is a requirement); it was read as asking for it.
-const SIDE_REFUSED=/(?:^|[\s،.,])و?(?:لا\s+(?:تجعل|تخلي?|تحط|تضع|تكون?|يكون|اريد|ابي|نبي|ابغ[يى])|ما\s+(?:ابي|ابغ[يى]|اريد|نبي|ودي)|ليست?|مو|مب|مش|بدون|بلا|من\s+(?:دون|غير))(?:\s+(?:ان\s+)?(?:يكون|تكون))?\s+(?:ال)?$/;
-const SIDE_RULED_OUT=new RegExp('(?:مدخل|دخول)(?:ها|ه)?\\s+(?:الرئيسي\\s+)?(?:(?:لا|ما)\\s+(?:يكون|تكون|يفتح|نبيه|ابيه|اريده)|ليس|مو|مب|مش)\\s+(?:'+orientationPrefix+'){0,4}(?:ب?ال|لل)?'+directionWord,'g');
+const SIDE_REFUSED=/(?:^|[\s،.,])(?<!(?:ليش|ليه|لماذا)\s+)و?(?:لا\s+(?:تجعل|تخلي?|تحط|تضع|تكون?|يكون|اريد|ابي|نبي|ابغ[يى])|ما\s+(?:ابي|ابغ[يى]|اريد|نبي|ودي)|ليست?|مو|مب|مش|بدون|بلا|من\s+(?:دون|غير))(?:\s+(?:ان\s+)?(?:يكون|تكون))?\s+(?:ال)?$/;
+// What rules a thing out, and a wish between it and the verb: «لا», «بدون», «ما ابيك …», «لا اريد ان …».
+// «ليش ما تخلي المدخل من الجنوب؟» asks for it; «ليش تحذف الفناء؟» does not.
+const WHY='(?:ليش|ليه|لماذا)', NOT_THIS='(?!'+WHY+'\\s+(?:ما|لا)\\s)(?<!'+WHY+'\\s+)(?:لا|ما|مو|مب|مش|ليس|'+WHY+'|عدم|ممنوع|يمنع|تجنبي?|بدون|بلا|دون|من\\s+(?:غير|دون))\\s+', WISH='(?:ا?ن?ريد|ا?ن?بي|ا?ن?بغ[يىا]|ودي|ودنا|حاب|حابين|لازم|ضروري|مطلوب|المطلوب|قصدي|قصدنا)(?:كم|ك)?\\s+(?:ان(?:كم|ك|ي|نا)?\\s+)?';
+// «لا تنقل المدخل للجنوب», «لا يصير المدخل من الغرب»: ruled out too. «لا تنقل المدخل من الشمال» keeps it where it is.
+const MOVES='[تني]?(?:نقل|غير|حول|بدل|حرك|لف|دور|وجه)(?:ي|وا|و|ون)?|تغيير|تحويل|تحريك';
+const MOVE_REFUSED=new RegExp('(?<![ء-ي])(?:و|ف)?'+NOT_THIS+'(?:'+WISH+')?(?:(?:ما|احد|حد|يتم)\\s+)?(?:'+MOVES+')\\s+(?:(?:مكان|موقع|جهه|اتجاه)\\s+)?(?:ال)?$');
+const BECOMES_REFUSED=new RegExp('(?<![ء-ي])(?<!'+WHY+'\\s+)(?:و|ف)?(?:لا|ما)\\s+(?:'+WISH+')?(?:[تي](?:صير|كون)|[تن](?:خلي|خلو|خلون|حط|حطو|حطون|جعل|جعلو|جعلون|ضع|ضعون|سوي|سوون|فتح|فتحون|رسم))\\s+(?:(?:مكان|موقع|جهه|اتجاه)\\s+)?(?:ال)?$');
+const SIDE_RULED_OUT=new RegExp('(?:مدخل|دخول)(?:ها|ه)?\\s+(?:الرئيسي\\s+)?(?:(?:لا|ما)\\s+(?:يكون|تكون|يفتح|يصير|ينتقل|ينقل|تنقله|تغيره|تحوله|نبيه|ابيه|اريده)|ليس|مو|مب|مش)\\s+(?:'+orientationPrefix+'){0,4}(?:ب?ال|لل)?'+directionWord,'g');
 const SIDE_INSTEAD=new RegExp('^\\s*[،,.]?\\s*(?:(?:بل|و?انما|و?لكن|و?(?:خله|خليه|اجعله|حطه|ابيه|ابغاه|ابغيه|اريده))\\s+(?:'+orientationPrefix+'){0,4}|(?:من|في|الى)\\s+(?:'+orientationPrefix+'){0,3})(?:ب?ال|لل)?'+directionWord);
 const SIDE_NEITHER=new RegExp('^\\s*[،,]?\\s*ولا\\s+(?:من\\s+)?(?:ال)?'+directionWord);
-function entranceDirection(text) {
+function entranceDirection(text,now) {
   // A side offset is a different plan, not a cardinal rotation. Do not silently
   // return a centred entrance for a request to move it along the same facade.
   if(/(?:مدخل(?:\s+(?:المبنى|العماره|الرئيسي))?|المدخل)[^،.!؟\n]{0,80}(?:يمين|يسار|(?:في|عند)\s+(?:ال)?(?:زاويه|ركن))/.test(text))
@@ -904,17 +915,22 @@ function entranceDirection(text) {
   };
   const plainly=[...target.matchAll(stated(orientationPrefix))];
   for(const match of plainly.length?plainly:target.matchAll(stated(pastMark))) {
-    if(SIDE_REFUSED.test(target.slice(Math.max(0,match.index-40),match.index))) {
+    const before=target.slice(Math.max(0,match.index-40),match.index);
+    if(SIDE_REFUSED.test(before)||BECOMES_REFUSED.test(before)||(MOVE_REFUSED.test(before)&&/\s(?:الي|الى|ل)\s*(?:(?:ال|لل)?(?:جهه|ناحيه)\s+)?(?:ال|لل|ل)?[ء-ي]+$|\sلل?[ء-ي]+$/.test(match[0]))) {
       ruleOut(match);
       continue;
     }
+    const after=target.slice(match.index+match[0].length);
+    if(cityside(match[0],after)) continue;
     edges.add(directions[match[1]]);
-    const alternative=target.slice(match.index+match[0].length).match(new RegExp('^\\s*(?:او|و|/)\\s*(?:ال)?'+directionWord+'(?!\\s+(?:جار|جيران)(?![ء-ي]))'));
+    const alternative=after.match(new RegExp('^\\s*(?:او|و|/)\\s*(?:ال)?'+directionWord+'(?!\\s+(?:جار|جيران)(?![ء-ي]))'));
     if(alternative) edges.add(directions[alternative[1]]);
   }
   for(const match of target.matchAll(SIDE_RULED_OUT)) ruleOut(match);
   for(const match of target.matchAll(/\b(north|east|south|west)(?:[- ]facing|ern)?\s+(?:street|facade|entrance)\b|\b(?:entrance|main door|facade|street)\s+(?:(?:to|on|from|facing|at|is|be|should|in|the|side)\s+){0,5}(north|east|south|west)\b/g))
-    edges.add({north:'N',east:'E',south:'S',west:'W'}[match[1]??match[2]]);
+    (/(?:do\s+not|don'?t|never|without)\s+[a-z]+\s+(?:the\s+)?(?:main\s+)?$/.test(target.slice(Math.max(0,match.index-40),match.index))?refused:edges).add({north:'N',east:'E',south:'S',west:'W'}[match[1]??match[2]]);
+  // «فناء 5×6 ولا تنقل المدخل للجنوب»: it stays where it is, beside a change that is asked for.
+  if(now&&refused.size&&!edges.size&&!refused.has(now)) return undefined;
   if(refused.size&&(!edges.size||[...edges].some(edge=>refused.has(edge))))
     unsupported('لا تريد المدخل من '+[...refused].map(edge=>sideAr[edge]).join(' ولا من ')+'. اكتب الجهة التي تريده منها: '+
       cardinalEdges.filter(edge=>!refused.has(edge)).map(edge=>sideAr[edge]).join(' أو ')+'.');
@@ -959,13 +975,16 @@ function withoutYards(text) {
 const yardLabel={rear:'الحوش الخلفي',front:'الحوش الأمامي',side:'الحوش الجانبي',outside:'الحوش'};
 const yardWhere={rear:'خلفه',front:'أمامه',side:'بجانبه',outside:'حوله'};
 
+// «ولا تحذف الفناء», «بدون حذف الفناء», «ما ابيك تشيل الحوش»: a removal ruled out keeps the court. «لا تنس تحذف الفناء» is not one.
+const REMOVAL_REFUSED=new RegExp('(?<![\\p{L}\\p{N}_])(?:و|ف)?(?:'+NOT_THIS+'(?:'+WISH+'[اتني]?(?:حذف|شيل|لغي|زيل)(?:ي|وا|و|ون)?|(?:'+WISH+')?(?:(?:ما|احد|حد|يتم|تتم)\\s+)?(?:[تني](?:حذف|شيل|لغي|زيل)(?:ي|وا|و|ون)?|(?:ال)?(?:حذف|الغاء|ازاله|شيل)))'
+  +"|(?:do\\s+not|don'?t|never|without)\\s+(?:remov|delet)(?:e|ing))\\s+(?=(?:اي\\s+|(?:the|a|any|my)\\s+)?(?:هذا\\s+)?(?:ال)?(?:فناء|افنيه|حوش|باحه|courtyard|atrium))",'gu');
 function courtyardChoice(text,previous=null) {
   const noun='(?:فناء|افنيه|حوش|باحه|courtyard|atrium)';
-  text=withoutYards(text);
+  text=withoutYards(text).replace(REMOVAL_REFUSED,' ');
   if(!new RegExp(noun).test(text)) return undefined;
   // A negation is a requirement: «بلاش فناء», «ما نبغى فناء» and «الفناء ما نبيه» drew one. The words are the
   // shared ones (brief-program.mjs NEGATION, NOT_NEEDED) and the verbs that take it away.
-  const removed=new RegExp('(?:(?:لا\\s+(?:يوجد|توجد|يتضمن|يشمل)(?:\\s+(?:بها|فيها|به|فيه))?|(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|دون|لا\\s+(?:ا?ن?ريد|ا?ن?بي|ا?ن?بغ[يىا]|تضع|تجعل|ترسم)'
+  const removed=new RegExp('(?:(?:لا\\s+(?:يوجد|توجد|يتضمن|يشمل)(?:\\s+(?:بها|فيها|به|فيه))?|(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|دون|[وف]?لا\\s+(?:ا?ن?ريد|ا?ن?بي|ا?ن?بغ[يىا]|تضع|تجعل|ترسم)'
     +'|[اتن]?(?:حذف|شيل|لغي|زيل)(?:ي|وا|و)?|remove|delete))\\s+|بلا(?=ال))(?:اي\\s*|(?:the|a|any)\\s+)?(?:ال)?'+noun
     +'|(?:ال)?'+noun+'(?:\\s+(?:ال)?داخلي)?\\s+'+NOT_NEEDED+'(?=\\s*(?:[.،,؛;:!؟?\\n]|$)|\\s+و)','gu');
   if(removed.test(text)) {
@@ -1812,14 +1831,22 @@ const onExampleLot=a=>a.example_plot===samplePlotVersion&&a.width_m===20&&a.dept
 // «خله من الشرق», «من الشرق أفضل»: with the building on screen the one thing with a side is its entrance.
 const ONLY_SIDE=new RegExp('^(?:(?:خلي?|اجعلي?|حطي?|ابي|ابغ[يى]|اريد|نبي)(?:ه|ها)?\\s+)?(?:(?:من|على|الى)\\s+)?(?:(?:ال)?(?:جهه|ناحيه)\\s+)?(?:ال|ب?ال|لل)?'+directionWord+'(?:\\s+(?:افضل|احسن))?[\\s.!؟?،]*$');
 const courtOnly=t=>/^(?:\S+\s+){0,3}?(?:كبر|صغر|وسع|عدل|غير|بدل|زد|قلل|زود|تعديل|تغيير|تكبير|تصغير|توسيع|توسعه)(?:ي|وا)?\s+(?:(?:مساحه|مقاس|حجم|ابعاد)\s+)?(?:ال)?(?:فناء|حوش|باحه)(?:\s+(?:ال)?داخلي)?[\s.!؟?،]*$/.test(t.trim());
-// The courts this very building takes with its entrance on that side, smallest first: what he is told to write is drawn.
+// The smallest and the largest court this very building takes with its entrance on that side, to 0.1 m: what he is told to write is
+// drawn. A court that fits leaves room for every smaller one, so the largest are walked along, one try a step.
 function courtsThatFit(a,height,side) {
-  const fit=[];
-  for(const along of [3.6,4,4.5,5]) for(const across of [4,4.5,5,5.5,6]) {
-    const [width,depth]=['E','W'].includes(side)?[across,along]:[along,across];
-    try { design(a.width_m,a.depth_m,a.occupied_levels,height,a.source,{courtyard:{width,depth},entrance:side}); fit.push([width,depth]); } catch { /* not in this building */ }
+  const size=(along,across)=>(['E','W'].includes(side)?[across,along]:[along,across]).map(n=>n/10);
+  const fits=(along,across)=>{
+    const [width,depth]=size(along,across);
+    try { design(a.width_m,a.depth_m,a.occupied_levels,height,a.source,{courtyard:{width,depth},entrance:side}); return true; } catch { return false; }
+  };
+  if(!fits(36,40)) return [];
+  let best=[36,40];
+  for(let along=36,across=60;along<=50&&across>=40;) {
+    if(!fits(along,across)) { across--; continue; }
+    if(along*across>best[0]*best[1]) best=[along,across];
+    along++;
   }
-  return fit.sort((p,q)=>p[0]*p[1]-q[0]*q[1]);
+  return [size(36,40),size(...best)];
 }
 const inMetres=([width,depth])=>width+' × '+depth+' م';
 export function apartmentFromRevision(text,currentModel,{draws='عمارة أو مستودع'}={}) {
@@ -1840,7 +1867,7 @@ export function apartmentFromRevision(text,currentModel,{draws='عمارة أو 
   if(features.length) unsupported(featureRefusal(features)+' يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
   // Greetings, reasons and what is to stay are not requests: read without them, unless the side is only there.
   const whole=normalize(text), t=changeWords(text), asks=asksBeyond(text);
-  const courtyard=courtyardChoice(whole,prior.courtyard), entrance=entranceDirection(t)??entranceDirection(whole)??directions[t.trim().match(ONLY_SIDE)?.[1]];
+  const courtyard=courtyardChoice(whole,prior.courtyard), stay=courtyard===false||courtyard?.sized?prior.street_edge:undefined, entrance=entranceDirection(t,stay)??entranceDirection(whole,stay)??directions[t.trim().match(ONLY_SIDE)?.[1]];
   // A yard is the land beside the building, which a written edit does not move: said by name.
   const yard=yardChoice(t)[0];
   if(yard) unsupported(yardLabel[yard]+(prior.on_plot?': لا يغيّر هذا التعديل موضع المبنى على أرضك':': ترسم المسودة المبنى وحده، ويبقى الحوش في أرضك '+yardWhere[yard])+'. يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
@@ -1850,7 +1877,7 @@ export function apartmentFromRevision(text,currentModel,{draws='عمارة أو 
   // size, so it is asked for one, with the sizes this building takes.
   const courtNow=prior.courtyard?.rect_m?.slice(2), sideNow=prior.street_edge, stays=entrance===undefined||(entrance===sideNow&&prior.understanding?.entrance?.source!=='assumed');
   const askSize=()=>{
-    const fit=courtsThatFit(prior,currentModel.floor_height,sideNow), least=fit[0], most=fit.at(-1);
+    const [least,most]=courtsThatFit(prior,currentModel.floor_height,sideNow);
     if(!least) return courtNow?'الفناء الآن '+inMetres(courtNow)+'، ولا يتسع هذا المبنى لمقاس غيره.':'لا يتسع هذا المبنى لفناء داخلي.';
     return (courtNow?'الفناء الآن '+inMetres(courtNow)+'. ':'')+'اكتب ما تريده للفناء الداخلي بمقاسه الصافي، مثل «فناء '+inMetres(courtNow&&String(most)===String(courtNow)?least:most)+'»'+
       (courtNow?'، أو اكتب «احذف الفناء»':'')+'. أكبر فناء ترسمه المسودة المجانية في هذا المبنى '+inMetres(most)+'، وأصغره '+inMetres(least)+'.';
@@ -1905,9 +1932,10 @@ export function apartmentFromRevision(text,currentModel,{draws='عمارة أو 
     (Object.hasOwn(current,key)!==Object.hasOwn(baseline,key) || !matches(current[key],baseline[key]))))
     unsupported('يتضمن مشروعك تعديلات يدوية على الهندسة أو السطح أو بيانات هندسية إضافية. احتفظ بها في المشروع الحالي، أو نزّل نسخته ثم ابدأ وصفاً جديداً للتوزيع المطلوب.');
   // A building changed by hand was answered above: none of these words can change it.
-  if(stays&&courtyard===undefined) unsupported('لم يتغيّر شيء: المدخل من '+sideAr[sideNow]+' الآن. لنقله اكتب الجهة الجديدة وحدها، مثل «المدخل من '+sideAr[sideNow==='E'?'W':'E']+'».');
+  if(stays&&courtyard===undefined) unsupported('لم يتغيّر شيء: المدخل من '+sideAr[sideNow]+' الآن. لنقله اكتب الجهة الجديدة وحدها، مثل «المدخل من '+sideAr[{N:'S',S:'N',E:'W',W:'E'}[sideNow]]+'».');
   if(stays&&courtyard===false&&!courtNow) unsupported('لم يتغيّر شيء: لا يوجد فناء في هذا المبنى.');
   if(stays&&courtNow&&courtyard&&!courtyard.sized) unsupported('لم يتغيّر شيء. '+askSize());
+  if(stays&&courtNow&&courtyard&&prior.courtyard.size_source==='client_stated'&&String([courtyard.width,courtyard.depth])===String(courtNow)) unsupported('لم يتغيّر شيء: الفناء '+inMetres(courtNow)+' الآن.');
   model.meta={...currentModel.meta,...model.meta};
   // The UI reapplies the actual roof preference to this newly built shell.
   delete model.meta.acs_roof;
