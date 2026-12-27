@@ -3051,6 +3051,9 @@ What stays open, by subject:
   A second thing after «ولا» is refused only where the first is: «ما نبي قبو ولا فناء» takes the court away, «لا تحذف الدرج ولا
   الفناء» keeps it, and so does a contrast («انقل المدخل وليس الفناء»). A removal kept for later («يمكن نحذف الفناء بعدين») is
   not done, and the page says that nothing changed.
+- «نحذف الفناء», «نلغي الفناء» and «حذف الفناء» are an order only where the sentence is that order. With a question, a doubt, a later
+  time, a «لا» after it or somebody else's words («نحذف الفناء ولا نخليه», «حذف الفناء: لا», «المهندس قال: …») the court stays. Whatever
+  the reading, the line beside the drawing says that the court was taken away, or that it stayed, with the words that undo it.
 - «ما فيه فناء» over a building without a court is taken as something missed, and one is drawn, unless he says that it suits him
   («وما نبيه», «تمام كذا») or only names it beside the side he asks for. The page then says how to ask for one.
 - In a list each line answers for itself: «ملحق: بدون», then «المدخل من الجنوب». With no colon or dash («ملحق بدون», then «فناء
@@ -3091,10 +3094,10 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **65,775 B** |
-| first-party JavaScript, all modules | **5,466,088 B in 143 modules** |
+| first-party JavaScript, all modules | **5,477,169 B in 143 modules** |
 | account/sign-in entry (static modules + boot) | **1,619,826 B** |
 |   of which core modules | **1,508,545 B in 58 modules** |
-| additional when the local guest studio is entered | **3,030,810 B in 66 modules** |
+| additional when the local guest studio is entered | **3,041,891 B in 66 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **687,853 B in 18 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
 | share of first-party JS deferred from account entry | **70.4 %** |

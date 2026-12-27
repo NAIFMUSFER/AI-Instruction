@@ -203,7 +203,16 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    await inDialog('ما نبي الفناء، احذفوه من المخطط');
    await first.page.waitForFunction(()=>{const a=window.ACS.exportModel()?.meta?.acs_apartment;return a&&!a.courtyard;}).catch(()=>assert.fail(at('the court is taken away')));
    assert.doesNotMatch(await said(first.page),/لم نفهم|لا يشمل/,at('the removal said twice is no word left over'));
+   // What was taken away is told with the words that bring it back, and those words do (seventeenth look, 27 December).
+   assert.match(await said(first.page),/حذفنا الفناء الداخلي\. لإعادته اكتب «أضف فناء 5 × 6 م»\./,at('the way back is told'));
    if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/removed-'+size.name+'.png'});
+   await write(first.page,'أضف فناء 5 × 6 م');await first.page.waitForFunction(()=>String(window.ACS.exportModel()?.meta?.acs_apartment?.courtyard?.rect_m?.slice(2))==='5,6').catch(()=>assert.fail(at('the way back brings the court back')));
+   // A question is not an order, and a remark after a dash leaves the side.
+   const asked=await model(first.page);await write(first.page,'نحذف الفناء ولا نخليه');
+   await first.page.waitForFunction(()=>/لم يتغيّر شيء\. الفناء الآن 5 × 6 م/.test(document.getElementById('guestFeedback').textContent)).catch(async()=>assert.fail(at('the question keeps the court: '+await said(first.page))));assert.equal(await model(first.page),asked,at('nothing changed by a question'));
+   await write(first.page,'المدخل من الجنوب - نبي مظلة على المدخل');await faces('S');assert.match(await said(first.page),/لا يشمل هذا التعديل: «نبي مظلة على المدخل»/,at('the canopy is named'));
+   if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/remark-'+size.name+'.png'});
+   await first.page.evaluate(()=>window.ACS.setProjectPanelOpen(false));await inDialog('المدخل من الشمال، احذف الفناء');await faces('N');assert.match(await said(first.page),/حذفنا الفناء الداخلي/,at('the removal beside a side is told'));
    // Words after a refusal do not bring the court back: over the building without one, and with a courtesy after the order.
    await inDialog('المدخل من الجنوب وبدون فناء يعطيك العافية');await faces('S');assert.equal(await first.page.evaluate(()=>window.ACS.exportModel().meta.acs_apartment.courtyard??null),null,at('no court is added by words that refuse one'));
    await write(first.page,'فناء 4×5');await first.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.courtyard).catch(()=>assert.fail(at('the court is drawn')));
@@ -212,7 +221,7 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
    const bare=await model(first.page);await write(first.page,'ما فيه فناء وما نبيه');
    await first.page.waitForFunction(()=>/لا يوجد فناء في هذا المبنى\. لإضافته اكتب «أضف فناء داخلي»/.test(document.getElementById('guestFeedback').textContent)).catch(async()=>assert.fail(at('told how to ask for a court: '+await said(first.page))));assert.equal(await model(first.page),bare,at('nothing changed'));
    if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/none-'+size.name+'.png'});
-   await first.page.evaluate(()=>window.ACS.setProjectPanelOpen(false));await inDialog('ما فيه فناء، ممكن تضيفونه؟');await first.page.waitForFunction(()=>String(window.ACS.exportModel()?.meta?.acs_apartment?.courtyard?.rect_m?.slice(2))==='4,5').catch(()=>assert.fail(at('the court he misses is added')));
+   await first.page.evaluate(()=>window.ACS.setProjectPanelOpen(false));await inDialog('ما فيه فناء، حطوا واحد');await first.page.waitForFunction(()=>String(window.ACS.exportModel()?.meta?.acs_apartment?.courtyard?.rect_m?.slice(2))==='4,5').catch(()=>assert.fail(at('the court he misses is added')));assert.doesNotMatch(await said(first.page),/لم نغيّر|فلم نغيّر|لا يشمل/,at('what was drawn is not said to be left out'));
    // A line of the list answers for itself: «ملحق: بدون», then the entrance on the next line.
    await write(first.page,'عمارة سكنية\nمقاس المبنى: 28×30 م\nعدد الأدوار: 3\nعدد الشقق في كل دور: 2\nملحق: بدون\nالمدخل من الجنوب');
    const listed=first.page.locator('#guestConfirm');await listed.waitFor({state:'visible',timeout:30000}).catch(async()=>assert.fail(at('the list is understood: '+await said(first.page))));

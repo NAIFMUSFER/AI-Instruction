@@ -23,7 +23,7 @@ import { approvedBand, createSiteBand, siteKind, siteLayout } from '../render/si
 import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { STAIR_CAVEAT, STAIR_IN_FILE, STAIR_REASONS } from '../core/stair-words.mjs';
-import { apartmentFromBrief, apartmentFromRevision, apartmentSample, askHalfSize, sampleDrawn, storeysNotDrawn } from '../core/local-apartment.mjs';
+import { apartmentFromBrief, apartmentFromRevision, apartmentSample, askForCourt, askHalfSize, sampleDrawn, storeysNotDrawn } from '../core/local-apartment.mjs';
 import { NO_BUILDING_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, statesProgram } from '../core/written-change.mjs';
 import { namedType } from '../core/building-type.mjs';
 import { sampleKind, villaSample } from '../core/villa-sample.mjs';
@@ -2402,7 +2402,7 @@ if(window.ACS.guest)window.ACS.reviseGuestApartment=(text,designer=false)=>{
     const before=lastBuilding, candidate=apartmentFromRevision(text,before);
     const building=applyLocalEdit(candidate,{generated:true,edit:true});
     showCoverage([],[],building.meta.acs_apartment.assumptions.join(' '));
-    result={ok:true,building,note:changeNote(text,before,building)};
+    result={ok:true,building,note:changeNote(text,before,building,his=>askForCourt(building,his))};
   }catch(error){
     statusEl.textContent=localGenerationError(error);
     result={ok:false,change:true,message:statusEl.textContent,code:localFailureCode(error),designer:designer||error.designer===true};

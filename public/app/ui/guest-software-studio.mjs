@@ -2,7 +2,7 @@ import {carryGuestBrief} from './guest-brief-transfer.mjs';
 import { installDecisions } from './brief-decisions.mjs';
 import { closedRequest, closedMessage } from '../core/building-type.mjs';
 // Loaded only after the full guest renderer fails to initialize.
-import { apartmentFromBrief, apartmentFromRevision } from '../core/local-apartment.mjs';
+import { apartmentFromBrief, apartmentFromRevision, askForCourt } from '../core/local-apartment.mjs';
 import { CHANGE_SCOPE, NO_FLATS_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, statesProgram } from '../core/written-change.mjs';
 import { carryAutoRoof, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { withContextDetails } from '../core/context-details.mjs';
@@ -225,7 +225,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
         card.confirm(raw,()=>draw(raw,false,field));
         return;
       }
-      const note=changeNote(text,model,raw);
+      const note=changeNote(text,model,raw,his=>askForCourt(raw,his));
       // Said beside the drawing: the box the change was written in closes with it.
       if(draw(raw,true,field)&&note){const said=$('guestChangeNote');said.textContent=note;said.hidden=false;}
       return;
