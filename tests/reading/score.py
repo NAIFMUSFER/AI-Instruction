@@ -1,0 +1,432 @@
+"""Was a description read right? Every labelled fact lands in one class: right, asked, named, left or wrong.
+
+``score(items)`` compares readings (acs_facts.check) with the labels of labels.py by the rules of the build
+contract, 5.3. The verdict decides whether the product changes, so a doubt never counts as right: a line
+serves a label only when it quotes its words, is the same thing and says the same in every field judged.
+"""
+from __future__ import annotations
+
+import collections
+import functools
+import json
+import math
+
+import acs_facts as F
+import labels as L
+
+CLASSES = ("right", "asked", "named", "left", "wrong", "unscored")
+LATE = 25                                                  # seconds: a failed reading counts as slower than this
+# One thing under two names. ``near`` counts them, so that a reader sees how often it was needed.
+NEAR = ({"room", "bedroom"}, {"bathroom", "wc"}, {"flat", "villa", "chalet", "studio"})
+_DWELLINGS = set(F.SPEC["homes"]["roles"])
+_THING = {"flats": "flat", "parking": "parking", "basement": "basement", "annex": "annex", "docks": "docks"}
+_SIDED = ("street", "entrance", "setback", "docks")
+_COUNTED = ("rooms", "element", *_THING)
+_HOUSES = {"duplex", "townhouse", "villa", "compound"}     # each unit stands on the ground: its storeys are the building's
+
+
+# ── is it the same thing? ────────────────────────────────────────────────────
+def _what(fact):
+    """(sort, role): a room is one thing whether it is asked for as rooms or as an element."""
+    kind = fact["kind"]
+    if kind in _COUNTED:
+        return "thing", _THING.get(kind) or fact.get("role")
+    return kind, fact.get("role") if kind in ("room_size", "room_area", "capacity", "height") else None
+
+
+def _same(label, line, home):
+    """0 for another thing, 1 for the same, 2 for the same under a near name."""
+    (sort, role), (other, theirs) = _what(label), _what(line)
+    if sort != other:
+        return 0
+    if home:                                               # part A calls a guest room of a home a bedroom for guests
+        role, theirs = ("guest_bedroom" if r == "guest_room" else r for r in (role, theirs))
+    if role == theirs != "other":
+        return 1
+    if role == theirs:
+        return int(bool(_names(label) & _names(line)))
+    return 2 if any({role, theirs} <= near for near in NEAR) else 0
+
+
+def _names(fact):
+    """The words of a name without «و» and «ال»."""
+    out = set()
+    for word in F.said(str(fact.get("name") or "")).flat.split():
+        for lead in ("و", "ال", "لل"):
+            word = word[len(lead):] if word.startswith(lead) and len(word) > len(lead) + 2 else word
+        out.add(word)
+    return out
+
+
+# ── does it say the same? ────────────────────────────────────────────────────
+def _number(value):
+    return None if value is None else round(float(value), 6)
+
+
+def _count(fact):
+    """Storeys as one number: the total he gave, or the ground storey and those above it."""
+    return fact["total"] if fact.get("total") else 1 + fact.get("above", 0)
+
+
+def _place(fact, levels, both_only, houses):
+    """Where the number belongs, in one name for places that are the same in this building."""
+    scope = fact.get("scope") or "building"
+    if scope == "flat" and (both_only or fact.get("role") in _DWELLINGS and fact["kind"] in ("room_size", "room_area")
+                            or fact["kind"] == "storeys" and houses):
+        return "building"
+    if fact["kind"] == "building" and scope in ("floor", "storey:0"):
+        return "building"                                  # its size on one storey: ``what`` says so
+    if levels == 2 and scope == "upper":
+        return "storey:1"
+    return "building" if levels == 1 and scope in ("floor", "storey:0") else scope
+
+
+def _measure_of(fact):
+    """``what`` of a height or a building; a building's size on one storey is its footprint."""
+    if fact["kind"] == "building" and not fact.get("what") and fact.get("scope") in ("floor", "storey:0"):
+        return "footprint"
+    return fact.get("what")
+
+
+def _when(fact):
+    return {"later": "not now", "optional": "not now"}.get(fact.get("when"), fact.get("when"))
+
+
+def differs(label, line, levels=None, houses=False):
+    """The judged fields in which a line of the same thing does not say what the label says."""
+    out, kind, refused = [], label["kind"], F.refused(label)
+    if refused != F.refused(line):
+        return ["state"]
+    if kind in _COUNTED:
+        wanted, given = label.get("value"), line.get("value")
+        if not refused and (1 if wanted is None else wanted) != (1 if given is None else given):
+            out.append("value")
+    elif kind == "storeys":
+        if not {_when(label), _when(line)} & {"you_choose"} and _count(label) != _count(line):
+            out.append("total")
+    else:
+        out += [k for k in ("value", "width") if _number(label.get(k)) != _number(line.get(k)) and not (refused and k == "value")]
+    sides = [sorted(_number(f[k]) for k in ("w", "d") if f.get(k) is not None) for f in (label, line)]
+    if sides[0] != sides[1]:
+        out.append("size")
+    area, given = _number(label.get("area")), _number(line.get("area"))
+    if area != given and not (area is None and len(sides[0]) == 2 and math.isclose(given, sides[0][0] * sides[0][1], rel_tol=1e-6)):
+        out.append("area")
+    least = "min" if kind == "setback" else None           # a setback alone is the least one
+    if not refused and (label.get("bound") or least) != (line.get("bound") or least):
+        out.append("bound")
+    both = bool(label.get("only")) and bool(line.get("only"))
+    if _place(label, levels, both, houses) != _place(line, levels, both, houses):
+        out.append("scope")
+    what, theirs = _measure_of(label), _measure_of(line)
+    if kind == "building" and len(sides[0]) == 2:          # its two sides are its footprint, said or not
+        what, theirs = what or "footprint", theirs or "footprint"
+    if (what or "what" in label) and what != theirs:       # a label without it does not judge it; one that says None does
+        out.append("what")
+    if kind in _SIDED and label.get("side") != line.get("side") or label.get("side") and line.get("side") and label["side"] != line["side"]:
+        out.append("side")
+    if bool(label.get("only")) != bool(line.get("only")):
+        out.append("only")
+    if _when(label) != _when(line):
+        out.append("when")
+    return out
+
+
+def _besides(label, line):
+    """The fields that differ and are only printed (contract 5.3)."""
+    return [k for k in ("each", "part_of", "name", "what", "role") if label.get(k) != line.get(k) and (k in line or k in ("part_of", "each"))]
+
+
+# ── the words they rest on ───────────────────────────────────────────────────
+@functools.lru_cache(maxsize=65536)
+def _spans(text, quote, second):
+    """Every place his text holds these words: where a short quote stands twice, either may be meant."""
+    return tuple(span for q in (quote, second) if q for span in F.places(text, q))
+
+
+def _touch(text, one, other):
+    return _meet(_words(text, one), _words(text, other))
+
+
+def _meet(spans, others):
+    return any(a < y and x < b for a, b in spans for x, y in others)
+
+
+def _words(text, fact):
+    return _spans(text, fact.get("quote") or "", fact.get("d_quote") or "")
+
+
+def _asked_words(text, line):
+    """The words an asked line rests on. One is asked about because its quote does not stand in his text: then
+    the longest run of its words that does, when it is half of them."""
+    words, quote = _words(text, line), F.said(line.get("quote") or "").flat.split()
+    for size in range(len(quote) - 1, len(quote) // 2 - (len(quote) % 2 == 0), -1) if not words else ():
+        for at in range(len(quote) - size + 1):
+            words += _spans(text, " ".join(quote[at:at + size]), "")
+        if words:
+            break
+    return words
+
+
+def _start(text, fact):
+    return min((a for a, _ in _words(text, fact)), default=len(text))
+
+
+# ── one text ─────────────────────────────────────────────────────────────────
+class Judged:
+    """The verdict on one reading. ``facts``: [{"fact", "state", "near", "lines", "why"}] in label order;
+    ``more``: the read lines that are one more wrong; ``seen``: what is only counted."""
+
+    def __init__(self, row, reading):
+        self.row, self.text, self.reading = row, row["text"], reading
+        self.home = L.home(row)
+        every = L.facts(row)
+        self.facts = [{"fact": f, "state": None, "near": False, "lines": [], "why": ""} for f in every
+                      if f["kind"] not in ("unclear", "wish") and not f.get("may") and not f.get("again")]
+        self.unclear = [f for f in every if f["kind"] == "unclear"]
+        self.spare = [f for f in every if f["kind"] not in ("unclear", "wish") and (f.get("may") or f.get("again"))]
+        above = any(f["kind"] in ("annex", "basement") or f.get("role") in ("annex", "basement", "mezzanine") for f in every if not F.refused(f))
+        whole = {_count(f) for f in every if f["kind"] == "storeys" and not (f.get("scope") or f.get("only") or f.get("bound") or f.get("when"))}
+        self.levels = whole.pop() if len(whole) == 1 else None
+        if self.levels == 1 and above:                     # «دور وربع»: the one storey is not the whole building
+            self.levels = None
+        names = row.get("type")
+        named = {names} if isinstance(names, str) else set(names or ())
+        self.houses = bool(named & _HOUSES) and sum(f["kind"] == "storeys" for f in every) == 1
+        self.more, self.seen = [], collections.Counter()
+        if reading is None:
+            for one in self.facts:
+                one.update(state="left", why="no reading")
+            return
+        self.lines = [x["fact"] for x in reading["lines"] if x["state"] == "read"]
+        self.numbers = [x["n"] for x in reading["lines"] if x["state"] == "read"]
+        self.asks = [x["fact"] for x in reading["lines"] if x["state"] != "read"]
+        self.taken = {}                                    # line -> the label it serves
+        for one in self.facts:
+            if not _comparable(one["fact"]):
+                one.update(state="unscored", why="no shape of the prompt")
+        self._serve()
+        self._judge()
+
+    # which line serves which label
+    def _serve(self):
+        open_ = [n for n, one in enumerate(self.facts) if not one["state"]]
+        options = {n: self._options(self.facts[n]["fact"]) for n in open_}
+        served = {}
+
+        def place(n, tried):
+            for i, near in options[n][0]:
+                if i in tried:
+                    continue
+                tried.add(i)
+                if i not in self.taken or place(self.taken[i], tried):
+                    self.taken[i], served[n] = n, ([i], near)
+                    return True
+            return False
+
+        for n in open_:
+            place(n, set())
+        for n in open_:                                    # several lines that say one label together
+            for lines, near in options[n][1] if n not in served else ():
+                if not any(i in self.taken for i in lines):
+                    self.taken.update(dict.fromkeys(lines, n))
+                    served[n] = (lines, near)
+                    break
+        for n, (lines, near) in served.items():
+            besides = _besides(self.facts[n]["fact"], self.lines[lines[0]]) if len(lines) == 1 else []
+            self.facts[n].update(state="right", near=near, lines=lines, why=", ".join(besides))
+
+    def _options(self, label):
+        """([(line, near)…] each alone, best first; [(lines, near)…] together)."""
+        alone, together = [], []
+        base, ways = {k: v for k, v in label.items() if k not in L._MARKS}, label.get("or", ())
+        for rank, way in enumerate([{}, *[w for w in ways if isinstance(w, dict)]]):
+            for i, near in self._fits(base, way):
+                if i not in [x for _, x, _ in alone]:
+                    alone.append((rank, i, near))
+        parts = [i for i, _ in self._fits(base, {}, sum_=True)]
+        scopes = {(self.lines[i].get("scope"), self.lines[i].get("only")) for i in parts}
+        if len(parts) > 1 and len(scopes) == 1 and sum(self.lines[i].get("value") or 1 for i in parts) == label.get("value"):
+            together.append((parts, any(_same(base, self.lines[i], self.home) == 2 for i in parts)))
+        for way in [w for w in ways if isinstance(w, list)]:
+            chosen, near = [], False
+            for fields in way:
+                fit = next(((i, n) for i, n in self._fits(base, fields) if i not in chosen), None)
+                if fit is None:
+                    break
+                chosen.append(fit[0])
+                near = near or fit[1]
+            else:
+                together.append((chosen, near))
+        return [(i, near) for _, i, near in sorted(alone, key=lambda x: (x[0], x[2]))], together
+
+    def _fits(self, base, fields, sum_=False):
+        """[(line, near)…] of the read lines that say the label, with ``fields`` of another right reading."""
+        label = {k: v for k, v in {**base, **fields}.items() if v is not None or k == "what"}
+        out = []
+        for i, line in enumerate(self.lines):
+            same = _same(label, line, self.home) if _touch(self.text, label, line) else 0
+            wrong = differs(label, line, self.levels, self.houses) if same else ["thing"]
+            if same and not (set(wrong) - {"value"} if sum_ else wrong):
+                out.append((i, same == 2))
+        return out
+
+    # what the other labels and lines are
+    def _judge(self):
+        asked = [span for line in self.asks for span in _asked_words(self.text, line)]
+        for one in self.facts:
+            if not one["state"] and _meet(asked, _words(self.text, one["fact"])):
+                one["state"] = "asked"
+        free = [i for i in range(len(self.lines)) if i not in self.taken and not self._harmless(i)]
+        in_text = sorted((n for n, one in enumerate(self.facts)), key=lambda n: (_start(self.text, self.facts[n]["fact"]), n))
+        for i in free:
+            line = self.lines[i]
+            touched = [n for n in in_text if _touch(self.text, self.facts[n]["fact"], line)]
+            open_ = [n for n in touched if self.facts[n]["state"] in (None, "unscored")]
+            kin = [n for n in open_ if _same(self.facts[n]["fact"], line, self.home)]    # a fault of the thing itself first
+            if open_:
+                one = self.facts[(kin or open_)[0]]
+                if one["state"] != "unscored":
+                    one.update(state="wrong", lines=[i], why=self._why(one["fact"], line))
+            elif touched or any(_touch(self.text, u, line) for u in self.unclear + self.spare):
+                near = [self.facts[n]["fact"] for n in touched if _same(self.facts[n]["fact"], line, self.home)] or \
+                    [f for f in self.spare if _touch(self.text, f, line)]
+                self.more.append({"line": line, "why": self._why(near[0], line) if near else "a second line on these words"})
+            elif any(_touch(self.text, {"quote": x["quote"]}, line) for x in self.row["not_requests"]):
+                self.seen["not_request"] += 1
+                self.more.append({"line": line, "why": "he does not ask for it"})
+            else:
+                self.seen["no_label"] += 1
+                self.more.append({"line": line, "why": "no label", "counted": False})
+        for one in self.facts:
+            if not one["state"]:
+                one["state"] = "named" if self._named(one["fact"]) else "left"
+
+    def _why(self, label, line):
+        return "another thing" if not _same(label, line, self.home) else ", ".join(differs(label, line, self.levels, self.houses)) or "said twice"
+
+    def _harmless(self, i):
+        """True, and no new demand: a wish, a share of the land, a fact that may be left out, and a thing
+        named alone beside its own right size, area or count."""
+        line = self.lines[i]
+        if line["kind"] in ("wish", "coverage"):
+            if line["kind"] == "wish":
+                self.seen["wish"] += 1
+            return True
+        for fact in self.spare:
+            if any(i == n for way in [{}, *[w for w in fact.get("or", ()) if isinstance(w, dict)]]
+                   for n, _ in self._fits({k: v for k, v in fact.items() if k not in L._MARKS}, way)):
+                self.seen["near"] += 1
+                return True
+        if line["kind"] in ("rooms", "element") and not any(k in line for k in ("value", "state", "side", "when", "bound")):
+            for one in self.facts:
+                fact = one["fact"]
+                bare = {"kind": "rooms", **{k: fact[k] for k in ("role", "name", "scope", "only") if k in fact}}
+                if one["state"] == "right" and fact.get("role") and fact["kind"] in ("room_size", "room_area", "capacity", "height", "rooms", "element") \
+                        and not F.refused(fact) and _touch(self.text, fact, line) and _same(bare, line, self.home) \
+                        and not differs(bare, line, self.levels, self.houses):
+                    self.seen["near"] += 1
+                    return True
+        return False
+
+    def _named(self, fact):
+        """At least half of the label's words stand in what he is told was not read."""
+        spans = [s for x in self.reading["mentioned"] for s in _spans(self.text, x["quote"].strip("… "), "")]
+        return any(2 * sum(max(0, min(b, y) - max(a, x)) for x, y in set(spans)) >= b - a for a, b in _words(self.text, fact))
+
+    def type(self):
+        """(class or None, why): the building's type, judged when the reading gives one."""
+        kind = self.reading and self.reading["type"]
+        if not kind:
+            return None, ""
+        if not L.types_of(self.row):
+            return "unscored", "no program id"
+        if kind["state"] != "read":
+            return "asked", kind["id"]
+        return ("right", "") if kind["id"] in L.types_of(self.row) else ("wrong", kind["id"])
+
+    def told(self):
+        """How many right facts no row measures."""
+        measured = {int(r["id"][5:]) for r in F.rows(self.text, self.reading) if str(r.get("id", "")).startswith("read-") and r["metric"] != F.TOLD}
+        return sum(one["state"] == "right" and not any(self.numbers[i] in measured for i in one["lines"]) for one in self.facts)
+
+
+def _comparable(fact):
+    """Is the label in a shape the prompt knows? Another one is never guessed."""
+    known = {k: v for k, v in fact.items() if k not in L._MARKS}
+    return "shape" not in F.parse(json.dumps({"facts": [known]}))["facts"][0].get("why", ())
+
+
+# ── all of them ──────────────────────────────────────────────────────────────
+def score(items):
+    """The numbers of 5.3 over [{"row", "reading", "seconds", "cents", "error"}]. A reading of None with an
+    error is a failed one: its facts are left. Without an error the text was never tried."""
+    out = {"texts": len(items), "read": 0, "failed": 0, "not_read": 0, "facts": 0, **dict.fromkeys(CLASSES, 0), "told": 0, "near": 0}
+    kinds, scopes, hard = collections.defaultdict(_blank), collections.defaultdict(_blank), {"plot": 0, "storeys": 0, "ruled_out": 0}
+    extra, seconds = {"not_request": 0, "no_label": 0, "wish": 0, "no_type": 0}, []
+    for item in items:
+        if item["reading"] is None and not item.get("error"):
+            out["not_read"] += 1
+            continue
+        failed = item["reading"] is None
+        out["failed" if failed else "read"] += 1
+        seconds.append(max(item.get("seconds") or 0, LATE + 1) if failed else item.get("seconds") or 0)
+        judged = Judged(item["row"], item["reading"])
+        for one in judged.facts:
+            fact, state = one["fact"], one["state"]
+            out["facts"] += 1
+            for part in (out, kinds[fact["kind"]], scopes[fact.get("scope") or "building"]):
+                part[state] += 1
+            kinds[fact["kind"]]["facts"] += 1
+            scopes[fact.get("scope") or "building"]["facts"] += 1
+            out["near"] += one["near"]
+            if state == "wrong":
+                _harden(hard, fact, judged.lines[one["lines"][0]])
+        for one in judged.more:
+            if one.get("counted", True):
+                line = one["line"]
+                for part in (out, kinds[line["kind"]], scopes[line.get("scope") or "building"]):
+                    part["wrong"] += 1
+                _harden(hard, line)
+        if failed:
+            continue
+        state, _ = judged.type()
+        if state:
+            out["facts"] += 1
+            kinds["type"]["facts"] += 1
+            out[state] += 1
+            kinds["type"][state] += 1
+        else:
+            extra["no_type"] += 1
+        out["told"] += judged.told()
+        out["near"] += judged.seen["near"]
+        for name in ("not_request", "no_label", "wish"):
+            extra[name] += judged.seen[name]
+    return {**out, "by_kind": dict(sorted(kinds.items())), "by_scope": dict(sorted(scopes.items())), "hard": hard, "extra": extra,
+            "seconds": {"p50": _rank(seconds, 0.5), "p90": _rank(seconds, 0.9)}, "cents": round(sum(item.get("cents") or 0 for item in items), 4)}
+
+
+def _blank():
+    return {"facts": 0, **dict.fromkeys(CLASSES, 0)}
+
+
+def _harden(hard, *facts):
+    """The three sorts where one wrong fact fails the gate: the label's or the line's."""
+    for name in hard:
+        hard[name] += any(f["kind"] == name or name == "ruled_out" and F.refused(f) for f in facts)
+
+
+def _rank(values, share):
+    """The least number that ``share`` of the values do not pass."""
+    return sorted(values)[math.ceil(share * len(values)) - 1] if values else None
+
+
+GATE = (("every text tried", lambda s: s["not_read"] == 0), ("wrong at most 1 %", lambda s: s["wrong"] <= 0.01 * s["facts"]),
+        ("none wrong in plot, storeys or ruled out", lambda s: not any(s["hard"].values())), ("left at most 2 %", lambda s: s["left"] <= 0.02 * s["facts"]),
+        ("right at least 95 %", lambda s: s["right"] >= 0.95 * s["facts"]), ("nine of ten under 25 s", lambda s: (s["seconds"]["p90"] or 0) < LATE))
+
+
+def gate(scored):
+    """(passed, [what it missed]); passed is None while a text was never tried: no verdict yet."""
+    missed = [name for name, holds in GATE if not holds(scored)]
+    return (None if scored["not_read"] else not missed and scored["facts"] > 0), missed
