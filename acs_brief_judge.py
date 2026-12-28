@@ -217,7 +217,7 @@ def facts(model):
         out.append("العدد في الدور الواحد: " + "، ".join("%s %d" % item for item in roles.most_common(30)))
         for r in rooms:
             number += 1
-            out.append("[r%d] " % number + _room_line(r, rooms, model))
+            out.append(_room_line(r, rooms, model) + " · [r%d]" % number)
     features = [f for key in ("features", "garden", "paths", "gates", "parking") for f in _dicts(site.get(key))]
     if features:
         out.append("\n## الموقع")

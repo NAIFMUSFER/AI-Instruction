@@ -510,6 +510,23 @@ class Record(unittest.TestCase):
         forged = {"edit": {"meta": {JUDGE.KEY: {"demands": [], "misread": []}}}}
         self.assertNotIn(JUDGE.KEY, U.edited(building, inherited, shown, forged)["meta"])
 
+    def test_each_reference_keeps_the_room_name_and_measurement_line_readable(self):
+        import re
+        model = copy.deepcopy(LIVABLE)
+        model["levels"].insert(2, {"index": 2, "name": "الدور الثاني", "template": "upper"})
+        lines = JUDGE.facts(model).splitlines()
+        expected = JUDGE.indexed_rooms(model)
+        actual = []
+        for line in lines:
+            found = re.search(r" · \[(r[1-9]\d*)\]$", line)
+            if found:
+                ref = found.group(1)
+                room = expected[ref][1]
+                self.assertTrue(line.startswith("- " + (room.get("name") or room["id"]) + " · "), line)
+                actual.append(ref)
+        self.assertTrue(actual)
+        self.assertEqual(actual, list(expected))
+
     def test_the_facts_are_the_measured_design(self):
         facts = JUDGE.facts(LIVABLE)
         for said in ("الأرض: 18 × 28 م (504 م²)", "مقاس الدور من الخارج: 11.2 م", "وبُعده عن حد الأرض: الشمال 1.4 م، الجنوب 5.4 م، الشرق 1.4 م، الغرب 5.4 م", "بجانبها: ", "في جهة الشمال", "عدد الأدوار: 2", "غرفة نوم ٤ · bedroom · وحدة villa · 3.3 × 4.55 م",
