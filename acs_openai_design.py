@@ -613,7 +613,7 @@ def deliver(store, row, text, correct=None, admitted=None, judge=None):
     try:
         try:
             revision = DW.admit(store, project, actor, row, building,
-                                **({"correct": correct, "judge": judge} if correct else {}))
+                                **({"correct": correct, "judge": judge} if correct is not None or judge is not None else {}))
         finally:
             if admitted is not None:
                 admitted()

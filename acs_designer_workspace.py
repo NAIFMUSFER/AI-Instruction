@@ -1190,6 +1190,7 @@ def _lock(job_id):
 # Said in the design's own assumptions, which the review shows beside it, when
 # the session ended before the independent grader confirmed the design.
 UNCONFIRMED = {
+    "brief_review": "لم نتأكد من مطابقة كل تفاصيل وصفك للمخطط. قارن طلبك الأصلي بالغرف والمقاسات والتفاصيل الخاصة قبل الاعتماد. يمكنك تعديل المسودة أولًا.",
     "budget": "توقف المصمم عند حد تكلفة الجلسة قبل أن يكمل المقيّم المستقل مراجعته. "
               "التصميم محفوظ كما كتبه؛ راجعه مع تقرير المصمم ونتائج فحص ACS قبل الاعتماد.",
     "rejected": "لم يعتمد المقيّم المستقل التصميم كاملًا. التصميم محفوظ كما كتبه؛ "
@@ -1289,6 +1290,40 @@ def grader_state(model):
             if text == said:
                 return grader_verdict(why)
     return None
+
+
+def brief_review_pending(model, requirements, brief):
+    """Check the final layout, not a judgement on an earlier correction.
+
+    A text run can finish without a second reading (including recovery from
+    a saved answer). Keep the drawing, but require the existing owner's
+    acknowledgement. Never replace a stronger, independent refusal.
+    """
+    import acs_brief_check as BC
+    import acs_brief_judge as JUDGE
+    if grader_state(model) is not None:
+        return False
+    reading = JUDGE.view(model)
+    if (not reading or reading["stale"] or any(d["state"] != "met" for d in reading["demands"])
+            or BC.not_done(requirements, model, brief)):
+        return True
+    # Each accepted demand quotes the owner's own words (JUDGE.result).
+    # A review of just the land can say "met" while omitting a whole room.
+    # Be conservative: uncovered words ask the owner, never roll back the
+    # design, change the brief, select an example or spend another call.
+    original = " ".join(BC.plain(brief).split())
+    rest = list(original)
+    quotes = [" ".join(BC.plain(d["words"]).split()) for d in reading["demands"]]
+    for words in sorted(quotes, key=len, reverse=True):
+        # Prefer an unused occurrence before handling overlapping quotes.
+        pos = "".join(rest).find(words)
+        if pos < 0:
+            pos = original.find(words)
+        if pos >= 0:
+            rest[pos:pos + len(words)] = " " * len(words)
+    filler = {"اريد", "ابغي", "ابي", "لي", "صمم", "تصميم", "من", "فضلك", "علي", "مع", "في", "فيها", "فيه", "و",
+              "please", "design", "a", "an", "the", "on", "and", "with"}
+    return any(word not in filler for word in re.findall(r"\w+", "".join(rest)))
 
 
 def carry_grader(before, candidate):
@@ -1666,7 +1701,8 @@ def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
         return SERVICE._admit_generated(store, project_id, actor_id, admitted, building, ws, source_receipt=None,
                                         on_progress=None, note=NOTE + SERVICE.adoption_marker(row["id"]),
                                         fresh_defaults=False, gate={},
-                                        **({"correct": correct, "judge": judge}
+                                        **({"correct": correct, "judge": judge,
+                                            "require_brief_review": by_text(row) or judge is not None}
                                            if command.get("source_id") is None else {}))
     except PlanError as exc:
         if exc.code != "STALE_REVISION":

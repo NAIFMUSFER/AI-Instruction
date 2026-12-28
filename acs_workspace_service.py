@@ -2621,7 +2621,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
 
 
 def _admit_generated(store, project_id, actor_id, command, building, ws, *, source_receipt, on_progress, note,
-                     fresh_defaults=True, unchanged=None, gate=None, correct=None, judge=None):
+                     fresh_defaults=True, unchanged=None, gate=None, correct=None, judge=None, require_brief_review=False):
     """Admit one provider building on top of ``ws.head`` and append it (no provider call).
 
     ``fresh_defaults=False`` keeps an authored building's own stairs and context
@@ -2779,6 +2779,14 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
             revision, report, blocking = correction_gate(
                 ws, revision, report, blocking, requirements, command["brief"], note, correct,
                 locked=_head.locked_rooms if _head is not None else (), judge=judge)
+        if require_brief_review:
+            import acs_designer_workspace as DW
+            model = revision.model
+            if DW.brief_review_pending(model, requirements, command["brief"]):
+                meta = dict(model.get("meta") or {})
+                meta[DW.GRADER_KEY] = DW.grader_verdict("brief_review")
+                revision, report, blocking = _judged(
+                    ws, revision, blocking, dict(model, meta=meta), requirements, command["brief"], note)
         every = blocking_list(revision, report, every=True) if blocking else []
         gate["blocking"], gate["total"] = blocking_card(every)
         # Only the owner's decisions left (a proposed size he accepts in the review, a room
