@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   isolated:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       SUPABASE_TELEMETRY_DISABLED: "true"
@@ -44,6 +44,7 @@ jobs:
             grep -q '"project_id": "acs-supabase"' supabase/config.jsonc
             grep -q '"enable_confirmations": false' supabase/config.jsonc
           )
+          python3 tools/stage/identity_check.py --configure
           python3 tools/acs_migration_plan.py --stage "$RUNNER_TEMP/acs-supabase/supabase/migrations"
 
       - name: Start disposable local Auth, Mailpit, Postgres and Storage
@@ -107,8 +108,14 @@ jobs:
           sudo apt-get install --no-install-recommends -y -qq socat "${libs[@]}"
           (
             cd "$scratch"
-            apt-get download clamav-daemon
+            apt-get download clamav-daemon clamav-freshclam
             dpkg-deb -x ./clamav-daemon_*.deb .
+            dpkg-deb -x ./clamav-freshclam_*.deb .
+            # Trust the distribution's verifier certificates without activating freshclam.
+            if [[ -d etc/clamav/certs ]]; then
+              sudo mkdir -p /etc/clamav/certs
+              sudo cp -a etc/clamav/certs/. /etc/clamav/certs/
+            fi
           )
           mkdir -m 755 "$scratch/scan" "$scratch/signatures"
           # A private harmless marker exercises INSTREAM. This does not certify live signatures.
@@ -215,6 +222,7 @@ jobs:
           print("Scanner accepted the PNG, rejected the test marker and failed closed when offline.")
           PY
           python3 tools/stage/supabase_check.py
+          python3 tools/stage/identity_check.py
 
       - name: Remove isolated containers, volumes and CLI output
         if: always()
