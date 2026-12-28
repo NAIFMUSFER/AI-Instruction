@@ -465,12 +465,12 @@ w.write(sys.argv[1])`,pdfFixture]);
    assert.equal((await (await fetch('http://127.0.0.1:'+port+'/test-stats')).json()).generation,beforeRead,'reading or accepting requirements must not call a provider');
    await page.locator('#cwConfirmed').check();await page.locator('#cwWidth').fill('21');
    assert.equal(await page.locator('#cwConfirmed').isChecked(),false,'changing a quantity invalidates confirmation');
-   await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();
-   assert.ok(await page.locator('#cwBrief').isVisible(),'contradiction must keep the requirements form open');
-   assert.ok((await page.locator('#cwStatus').textContent()).includes('تعارض'));
+   await page.locator('#cwBriefForm button[type=submit]').click();
+   assert.ok(await page.locator('#cwBrief').isVisible(),'without his confirmation the requirements form stays open');
+   assert.ok((await page.locator('#cwStatus').textContent()).includes('أكد المتطلبات قبل المتابعة'));
    // QA 2026-11-29: the refusal is shown where the owner is (a banner inside the
    // screen, role=alert, with a close button), and it does not cover «التالي».
-   await page.waitForFunction(()=>{const box=document.querySelector('#cwToast');return box&&!box.hidden&&box.textContent.includes('تعارض');});
+   await page.waitForFunction(()=>{const box=document.querySelector('#cwToast');return box&&!box.hidden&&box.textContent.includes('أكد المتطلبات');});
    // The page's own move above the banner (smooth unless reduced motion) settles first.
    for(let last=-1,now=0;last!==now;){last=now;await delay(250);now=await page.evaluate(()=>document.querySelector('#designWorkspace').scrollTop);}
    const banner=await page.evaluate(()=>{const box=document.querySelector('#cwToast'),r=box.getBoundingClientRect(),next=document.querySelector('#cwBriefForm button[type=submit]').getBoundingClientRect();
@@ -479,6 +479,16 @@ w.write(sys.argv[1])`,pdfFixture]);
    assert.ok(banner.top>=0&&banner.bottom<=banner.h&&banner.left>=0&&banner.right<=banner.w,'the banner is inside the '+width+'px viewport: '+JSON.stringify(banner));
    assert.ok(banner.next[1]<=banner.top||banner.next[0]>=banner.bottom,'the banner does not cover «التالي»: '+JSON.stringify(banner));
    await page.locator('#cwToastClose').click();
+   // A box that says otherwise than his words ends no start (reading step 1, B): it is said once before it, and the box wins. (A flat building without its count of flats is asked for it first: the warehouse shows this.)
+   if(width===393){
+    await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();
+    await page.locator('[data-option]').first().click();await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+    const differs=await page.locator('#cwPaidConfirm').innerText();
+    assert.equal(differs.split('تعارض').length-1,1,'the difference is said once: '+differs);
+    assert.ok(/21/.test(differs)&&/٢٠|20/.test(differs)&&differs.includes('يأخذ التوليد السريع بما في الخانات')&&!/صحّح أحدهما|قبل التوليد/.test(differs),differs);
+    await page.locator('#cwEditRequest').click();await page.locator('#cwBrief').waitFor({state:'visible'});
+    assert.equal((await (await fetch('http://127.0.0.1:'+port+'/test-stats')).json()).generation,beforeRead,'going back to the description starts nothing');
+   }
    await page.locator('#cwWidth').fill('20');
    await page.reload();await page.locator('#cwBrief').waitFor({state:'visible'});
    assert.equal(await page.locator('#cwBrief').inputValue(),description,'unsubmitted brief survives reload');

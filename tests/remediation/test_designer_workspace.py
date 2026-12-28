@@ -969,11 +969,11 @@ class WhatHeTypedInTheOtherBoxes(unittest.TestCase):
         words, lines = "فيلا على أرض 20 × 30 م. مجلس 5 × 6 م.", ["مجلس 6 × 7 م.", "غرفة سائق."]
         out = DW.design_command(self.command(lines, words, as_written=["«مجلس»: 5 × 6 م والحقل 6 × 7 م."]))
         held = out["doubts"]["held"]
-        self.assertEqual(held[0], "أبعاد الأرض: 20 × 30 م")
-        self.assertEqual(len(held), 2, "his boxes in one line: few lines are told")
+        self.assertEqual(out["doubts"]["read"], ["أبعاد الأرض: 20 × 30 م"], "read in his words: no order")
+        self.assertEqual(len(held), 1, "his boxes in one line: few lines are told")
         for said in ("مقاس المجلس: 6 × 7 م", "غرفة السائق: موجود"):
-            self.assertIn(said, held[1])
-        self.assertNotIn("5 × 6", held[1])
+            self.assertIn(said, held[0])
+        self.assertNotIn("5 × 6", held[0])
 
 
 class APlansPdfThatCannotBeRead(unittest.TestCase):

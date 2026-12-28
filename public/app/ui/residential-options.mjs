@@ -9,10 +9,11 @@ import {floorProgram,programOptions,programRows,programConflicts,flatHomes,MAX_R
 // apartment program replaces the per-flat cards with layouts of its own floors.
 // assumed(): the plot defaults the buildable footprint rests on that nobody stated, in Arabic ('' when none);
 // dropAssumed(): clears them (true when a field changed). FB-42: a card never refuses on an unstated rule.
+// fromWords(): the setbacks read in his words alone, in Arabic ('' when none).
 // parking(): the placement step ١ would send ('front_setback', 'pilotis', 'none') or null;
 // pilotis parking leaves the ground floor without flats.
 // villaChosen(): he pressed «فيلا». His words win; it answers where they name no dwelling.
-export function createResidentialOptions(root,{storageKey,api,onError,buildable=()=>null,assumed=()=>'',dropAssumed=()=>false,issueNames,scopeNames,confirmedProgram=()=>null,parking=()=>null,villaChosen=()=>false}) {
+export function createResidentialOptions(root,{storageKey,api,onError,buildable=()=>null,assumed=()=>'',dropAssumed=()=>false,fromWords=()=>'',issueNames,scopeNames,confirmedProgram=()=>null,parking=()=>null,villaChosen=()=>false}) {
  if(issueNames)Object.assign(issueNames,VILLA_ISSUE_NAMES,PROGRAM_ISSUE_NAMES,APARTMENT_ISSUE_NAMES);if(scopeNames)Object.assign(scopeNames,VILLA_SCOPE_NAMES,PROGRAM_SCOPE_NAMES);
  const $=id=>root.querySelector('#'+id),el=(tag,text,parent)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(parent)parent.append(n);return n;};
  const section=el('section');section.className='cw-brief-review';section.id='cwResidential';
@@ -105,6 +106,8 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
  // only under them offers to drop them in one press (then the cards are drawn again).
  function assumedClause(){const a=assumed();return a?' المفترضة ('+a+'؛ لم تذكرها أنت ولا اشتراطات الأرض)':'';}
  function dropButton(p,redraw){const d=el('button','بلا ارتدادات مفترضة',p);d.type='button';d.dataset.dropAssumed='';d.addEventListener('click',()=>{if(dropAssumed())redraw();});}
+ // A card with no room because of setbacks read in his description: he is told, and how his own win.
+ const readAdvice=()=>{const r=fromWords();return r?' أخذنا الارتدادات من وصفك ('+r+'). إن لم تكن لأرضك فاكتب ارتداداتها في خانات «الأرض والارتدادات والمواقف» وسنأخذ بها.':'';};
  const assumedAdvice='أدخل ارتدادات أرضك ونسبة البناء في «الأرض والارتدادات والمواقف»، أو اضغط «بلا ارتدادات مفترضة». ';
  function showVilla(base){
   const program=villaFromBase(base),levels=Number(normalizeNumberText($('cwLevels').value))||1;
@@ -112,6 +115,7 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   for(const o of choices){const b=root.querySelector('[data-option="'+o.id+'"]'),card=b.closest('article');card.querySelector('h2').textContent=o.title+(o.recommended?' · مقترح لك':'');card.dataset.recommended=String(!!o.recommended);card.querySelector('p').textContent=o.roomsText+' '+o.why+' '+o.tradeoff;
    card.querySelector('[data-residential-detail]')?.remove();
    const p=el('p','تقدير المساحة المبنية ≈ '+o.estimatedArea+' م² على '+counted(o.levels,'دور واحد','دورين','أدوار','دورًا')+(o.available!=null?' من نحو '+o.available+' م² تسمح بها الارتدادات ونسبة البناء'+clause:'')+'. '+(o.feasible?'تقدير أولي يشمل الجدران والحركة؛ يُفحص المخطط بعد التوليد على غرف النوم والحمامات ودورة مياه الضيوف.':clause?'هذه المساحة لا تتسع لهذا البديل بهذه الافتراضات. '+assumedAdvice+'أو قلّل غرف النوم.':'المساحة المسموح ببنائها لا تكفي هذا البديل. قلّل غرف النوم أو اختر بديلًا أصغر.'),card);
+   if(!o.feasible)p.textContent+=readAdvice();
    if(!o.feasible&&clause)dropButton(p,()=>showVilla(base));
    p.dataset.residentialDetail='';card.insertBefore(p,b);b.textContent='اختيار «'+o.title+'» والتوليد';b.disabled=!o.feasible;b.dataset.unavailable=String(!o.feasible);
   }
@@ -125,6 +129,7 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
    card.querySelector('[data-residential-detail]')?.remove();
    if(conflict)o.feasible=false;
    const p=el('p',o.floors.join('؛ ')+'. '+(conflict?'متطلب مؤكد يخالف برنامج الأدوار: '+conflict+' احذفه من جدول المتطلبات أو أكّد بطاقة البرنامج من جديد.':o.feasible?(o.sized?'تُفحص أعداد غرف كل دور ومقاساتها الصافية المستهدفة بعد التوليد.':'تُفحص أعداد غرف كل دور بعد التوليد.'):'مجموع المقاسات المستهدفة في أكبر دور ('+o.largestTarget+' م²) مع الجدران والدرج لا يتسع في نحو '+o.available+' م²'+(clause?' تسمح بها الارتدادات ونسبة البناء'+clause+'. '+assumedAdvice+'أو راجع المقاسات في بطاقة «فهمنا».':'. راجع المقاسات في بطاقة «فهمنا».')),card);
+   if(!o.feasible&&!conflict)p.textContent+=readAdvice();
    if(!o.feasible&&!conflict&&clause)dropButton(p,()=>showProgram(base,program));
    p.dataset.residentialDetail='';card.insertBefore(p,b);b.textContent='اختيار «'+o.title+'» والتوليد';b.disabled=!o.feasible;b.dataset.unavailable=String(!o.feasible);
   }
@@ -180,6 +185,8 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   // What they hold, for a full design (core/typed-lines.mjs). A box that only follows an example's
   // words (linked) holds nothing of his. homes: the boxes this kind of building has no use for, off the
   // page now (the flats' beside «فيلا», all of them beside «مستودع»): said, never dropped in silence.
+  // The rooms his villa's or flat's boxes hold, for the counts his words say and the table does not (buildBriefProgram).
+  home(){const house=!!villa()&&!perFloor();return {villa:house,bedroom:$(house?'cwVillaBedrooms':'cwBedrooms').value,bathroom:$(house?'cwVillaBathrooms':'cwBathrooms').value};},
   boxes(linked=()=>false){
    // read: the names of the boxes the page filled from his words by itself.
    const reads=map=>Object.keys(map).filter(key=>filled.has(map[key])),both={guests:'cwGuests',city:'cwCity'};

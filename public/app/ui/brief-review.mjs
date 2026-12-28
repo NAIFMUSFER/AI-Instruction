@@ -515,7 +515,8 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     },
     hasOwn,
     checkDesign:decisions.check,doubts:decisions.doubts,
-    program(){try{decisions.check({quick:true});const data=input();if(!data.brief.trim())data.brief=planBrief()||'';return buildBriefProgram(data);}catch(e){showQuestions();throw e;}},
+    // doubts (a list): what the words seem to say against the boxes and the table, kept there and not thrown.
+    program(doubts=null,home=null){try{decisions.check({quick:true,doubts});const data=input();if(!data.brief.trim())data.brief=planBrief()||'';return buildBriefProgram(data,doubts,home);}catch(e){showQuestions();throw e;}},
     // The plot and floors the client stated, for a full design (review #1): the brief's
     // explicit numbers, and the step ١ fields when they are ``shown``. Folded away, a box his
     // words do not speak of is still his; one they overrule gives way to them and is named (``left``).

@@ -1335,6 +1335,20 @@ def _land_area(reader, stated):
 _SITE_WORDS = {"site_width_m": "عرض الأرض", "site_depth_m": "عمق الأرض"}
 
 
+_TOLD_NEXT = re.compile(r"(?:(?<=[.؟])|^)\s*(?:إن كان كذلك|صحّح|وحّد|اكتب|راجع|عدّل|لم يبدأ|لم يُرسل)[^.]*\.\s*")
+
+
+def was_told(text, shown):
+    """Whether ``text``, a difference between his words and his boxes, is one of the sentences ``shown``
+    to him before he started all the same. The page and the server each word the same difference: what
+    he read is the difference and its numbers, not the verb after it («قبل التوليد»، «قبل البدء») nor the
+    unit beside a quoted number."""
+    def one(sentence):
+        return re.sub(r"(?<=\d)\s*(?:م|متر|مترا|امتار|m)(?!\w)|[\s«»]", "", plain(_TOLD_NEXT.sub(" ", str(sentence))))
+    # Several differences of his land come in one text (acs_plot_rules.fields_conflict): each was read.
+    return text in shown or one(text) in {one(t) for s in shown for t in [s, *re.split(r"(?=تعارض بين الوصف)", str(s))]}
+
+
 def brief_plot(brief):
     """The plot ``brief`` states, read as _plot reads it with nothing held, or None."""
     if not isinstance(brief, str) or not brief.strip():
@@ -1348,12 +1362,16 @@ def plot_conflict(brief, rows):
     """The plain Arabic refusal of a plot in ``rows`` (site_width_m, site_depth_m: the
     step ١ fields, or the brief's own words) unlike the plot ``brief`` states, or None. A
     brief that gives the land by its area alone is met by both sides together: their area is
-    the area said, up to its limit when one is said (land_conflict)."""
-    typed = {}
+    the area said, up to its limit when one is said (land_conflict). A row read in his words is no box
+    of his, and boxes that only repeat them (CONFIRMED_ID) say nothing against them; beside a side he
+    typed otherwise, the side that repeats them is said with it."""
+    typed, own = {}, False
     for row in rows or ():
         if isinstance(row, dict) and row.get("metric") in _SITE_WORDS and type(row.get("expected")) in (int, float) \
-                and row["expected"] > 0:
+                and row["expected"] > 0 and row.get("source_id") != SOURCE_ID:
             typed.setdefault(row["metric"], float(row["expected"]))
+            own = own or row.get("source_id") != CONFIRMED_ID
+    typed = typed if own else {}
     plot = brief_plot(brief) if typed else None
     sides = plot.get("sides") if plot else None
     if not sides:
@@ -6335,6 +6353,7 @@ def check(model, requirements, brief, absent=True):
 # A request to fix the design while keeping the requirements changes no row.
 CHAT_LEAD = "طلبك في التعديل بالكتابة"
 CHAT_SOURCE = "chat:edit"
+_BESIDE_TYPED = "-edit"      # the id of an edit's row that stands beside the row of a box (follow_chat_request)
 _FOLLOW_ID = re.compile(r"معرّف متابعة التعديل:\s*task:\S*")
 _KEEP_ROWS = re.compile(r"(?:الحفاظ|المحافظه|حافظ)\s+علي\s+(?:ال)?متطلبات")
 _CHANGE = re.compile(r"(?:^|[\s،.؛])[وف]?(?:اضف|ضف|زد|زيد|زود|اضافه|زياده|اجعل|خل|خلي|حط|ضع|احذف|ازل|الغ|قلل|"
@@ -6806,7 +6825,10 @@ def follow_chat_request(before, candidate, brief, requirements, text):
             stepped.setdefault(r.get("family"), set()).add(r.get("expected"))
             continue
         asked.append(r)
-    changes = []
+    # A line the edit before left beside a value he typed (below) gives way to his newer word.
+    rows = [r for r in rows if not (isinstance(r, dict) and r.get("source_id") == CHAT_SOURCE
+                                    and str(r.get("id")).endswith(_BESIDE_TYPED) and any(_subject(r) == _subject(a) for a in asked))]
+    changes, beside = [], []
     for index, row in enumerate(rows):
         if not isinstance(row, dict) or row.get("metric") not in _FOLLOWED:
             continue
@@ -6870,8 +6892,14 @@ def follow_chat_request(before, candidate, brief, requirements, text):
             new_row.update(sides=value, expected=round2(value[0] * value[1]))
         else:
             new_row["expected"] = value
+        if row.get("source_id") in ("brief:form", CONFIRMED_ID) and check(candidate, [new_row], brief, absent=False)[0]:
+            # What he typed in a box or confirmed, and the new plan does not do what the edit says: it was
+            # read another way, or not done. His entry stays, and the edit is a line he is asked about beside it.
+            beside.append(dict(new_row, id="%s%s" % (row.get("id"), _BESIDE_TYPED)))
+            continue
         rows[index] = new_row
         changes.append((label, was_shown, shown_now))
+    rows += beside
     brief = _follow_land(rows, asked, brief, changes)
     brief = _follow_absence(rows, read, low, brief, changes)
     brief = _follow_level_cap(rows, said, low, read, brief, changes)

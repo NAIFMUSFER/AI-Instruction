@@ -247,6 +247,24 @@ def tie_reading(brief):
     return P.read_type(P.owner_words(_unplaced(brief)), by_name=False)
 
 
+def beside_closed(brief):
+    """The open type his words name beside a closed one, or None: «مجمع مكاتب لشركة تدير عيادات أسنان»
+    names offices, «بصريات + عيادة عيون، محل أرضي» a shop. A word that only the building's owner,
+    tenant or neighbour has must not close the request: he is asked, never refused. One the type
+    reader weighs as surely as a type (runner_up), else a plain word of trial_closed.beside."""
+    import acs_programs as P
+    own = P.owner_words(_unplaced(brief))
+    reading = P.read_type(own, by_name=False)
+    other = reading["runner_up"]
+    if reading["type"] in closed_types() and other is not None and other not in closed_types() \
+            and (reading["runner_up_score"] or 0) >= P._SURE:
+        return other
+    folded = _fold(own).lower()
+    found = [(m.start(), type_id) for type_id, pattern in P.closed_beside().items()
+             for m in [re.search(pattern, folded)] if m]
+    return min(found)[1] if found else None
+
+
 def _read_closed(brief):
     """The closed type the owner's own words name, else None. Sure, or tied only
     with another closed type; a tie with an open type is asked, never refused.
@@ -310,8 +328,8 @@ def closed_request(brief, explicit=None):
     closed = closed_types()
     chosen = _chosen(explicit, brief)
     type_id = (chosen if chosen in closed else None) if chosen is not None else _read_closed(brief)
-    if type_id is None:
-        return None
+    if type_id is None or chosen is None and beside_closed(brief) is not None:
+        return None                          # beside another building it is asked (closed_tie)
     words = _words(brief, type_id)
     return {"type": type_id, "words": words,
             "message": _trial()["request_ar"] % (type_name(type_id), " («%s»)" % words if words else "")}
@@ -429,7 +447,8 @@ def closed_plan(model, brief="", explicit=None):
     chosen = _chosen(explicit, brief)
     if chosen is not None:
         return chosen if chosen in closed_types() else None
-    return _read_closed(brief)
+    named = closed_request(brief)
+    return named["type"] if named else None
 
 
 def refuse_untyped_upload(explicit):
@@ -474,11 +493,15 @@ def closed_question(reading):
 
 
 def closed_tie(brief, explicit=None):
-    """For words that name a closed type and an open one equally, with no choice of
-    the owner's: closed_question's question, else ""."""
+    """For words that name a closed type and an open one equally, or a closed one beside
+    another building (beside_closed), with no choice of the owner's: closed_question's
+    question, else ""."""
     import acs_programs as P
     if _chosen(explicit, brief) is not None:
         return ""
+    closed, beside = _read_closed(brief), beside_closed(brief)
+    if closed is not None and beside is not None:
+        return closed_question({"type": beside, "runner_up": closed})
     reading = tie_reading(brief)             # the text the refusal reads: a place is no type
     pair = {reading["type"], reading["runner_up"]}
     if (reading["score"] or 0) >= P._SURE and reading["runner_up_score"] == reading["score"] \

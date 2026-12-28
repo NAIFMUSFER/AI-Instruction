@@ -303,7 +303,9 @@ def guest_entrance_side(brief):
 _TYPE_LINE = re.compile(r'(?m)^\s*نوع المشروع:.*$')
 
 
-def dwelling(brief, requirements):
+def dwelling(brief, requirements, chosen=None):
+    """The dwelling the land's rules are read for. ``chosen``: the type he picked (building_type),
+    which his words do not change: «مبنى سكني لعائلة، نسكن الآن في شقة بعمارة» under «فيلا» is a villa."""
     from acs_residential_access import SINGLE_DWELLING, VILLA_WITH_UNITS, _brief_says, names_block
     text = _TYPE_LINE.sub(' ', brief) if isinstance(brief, str) else None
     said = _brief_says(text) if text is not None else None
@@ -311,6 +313,8 @@ def dwelling(brief, requirements):
         # «عمارة: فيلا للمالك وشقتين للإيجار» is an apartment building on its own rules.
         return APARTMENTS if names_block(text) else VILLA_UNITS
     units = _confirmed(requirements, 'unit_count')
+    if chosen in ('villa', 'apartment'):
+        return VILLA if chosen == 'villa' and units in (None, 1) else APARTMENTS
     if said == SINGLE_DWELLING and units in (None, 1):
         return VILLA
     if said is None and units == 1:
@@ -786,7 +790,8 @@ def fields_conflict(brief, plot, shown=()):
     all the same (generation_command's as_written); his boxes are taken in those."""
     said = ['تعارض بين الوصف والحقول في %(label)s: الوصف يذكر %(said)s والحقل %(typed)s. صحّح أحدهما قبل البدء.' % c
             for c in field_conflicts(brief, plot)]
-    return ' '.join(t for t in said if t not in shown) or None
+    from acs_brief_check import was_told
+    return ' '.join(t for t in said if not was_told(t, shown)) or None
 
 
 def _from_brief(p, brief):
@@ -799,6 +804,8 @@ def _from_brief(p, brief):
         return p
     sides, widths, loose = brief_streets(brief)
     out = dict(p, setbacks_m=dict(p['setbacks_m']), street_widths_m=dict(p.get('street_widths_m') or {}))
+    boxes = {k: (dict(v) if isinstance(v, dict) else list(v) if isinstance(v, list) else v)
+             for k, v in p.items() if k in ('streets', 'street_width_m', 'street_widths_m', 'setbacks_m')}
     if set(out['streets']) < set(sides):   # none typed, or one of those described: the words name the others
         out['streets'] = (out['streets'] + [s for s in sides if s not in out['streets']])[:MAX_STREETS]
     front = out['streets'][0] if out['streets'] else None
@@ -815,6 +822,18 @@ def _from_brief(p, brief):
     for edge, value in stated_setbacks(brief, front).items():
         if out['setbacks_m'][edge] is None and 0 <= value <= 30:
             out['setbacks_m'][edge] = value
+    # What a rule read in his sentences is no box of his: resolve() records it beside the values,
+    # a room past a line only read is asked about (check), and plot_input leaves those boxes empty.
+    read = [side for side in SIDES if boxes['setbacks_m'][side] is None and out['setbacks_m'][side] is not None]
+    if read:
+        out['read_setbacks'] = read
+    if out['streets'] != boxes['streets']:
+        out['read_streets'] = [s for s in out['streets'] if s not in boxes['streets']]
+    wide = [s for s in out['streets'] if _num(out['street_widths_m'].get(s))
+            and not _num(boxes['street_widths_m'].get(s))
+            and not (s == front and _num(boxes['street_width_m']))]
+    if wide:
+        out['read_widths'] = wide
     return out
 
 
@@ -850,7 +869,7 @@ def basement_ruled_out(brief):
     return acs_brief_check.ruled_out(brief, 'basement') if isinstance(brief, str) else None
 
 
-def resolve(plot, brief, requirements, option=None, program=None, brief_words=False):
+def resolve(plot, brief, requirements, option=None, program=None, brief_words=False, chosen=None):
     """Deterministic plot rules (the stamped ``meta.acs_plot_rules``).
 
     ``program`` is a validated confirmed brief program (acs_brief_reader) or
@@ -860,17 +879,52 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
     ``brief_words``: the street sides, street widths and setbacks the brief
     states then fill what is still empty (a generation from the description;
     the review of a version made without plot rules measures as before).
+    ``chosen``: the building type he picked (dwelling).
     Raises PlanError before any paid call when the land is unknown, the
     setbacks leave no envelope, or the requested program/parking cannot fit.
     """
     p = _from_program(validate_input(plot), program)
     if brief_words:
-        p = _from_brief(p, brief)
+        typed, p = p, _from_brief(p, brief)
+        if p.get('read_setbacks'):
+            # Setbacks read in his sentences that leave no room for what is confirmed («عمارة الجار
+            # ارتدادها 9 م من كل الجهات») end no start: the boxes win, he is told of them before it
+            # (public/app/core/plot-rules.mjs plotPreflight), and the plan says so.
+            try:
+                return _resolved(p, brief, requirements, option, program, chosen)
+            except Exception as exc:
+                if getattr(exc, 'code', None) not in SETBACK_REFUSALS:
+                    raise
+            # Refused without them too: that is another reason, and the one he is told.
+            rules = _resolved(dict(p, setbacks_m=typed['setbacks_m'], read_setbacks=[]), brief, requirements,
+                              option, program, chosen)
+            rules['assumptions'].insert(0, setbacks_left({s: p['setbacks_m'][s] for s in p['read_setbacks']}))
+            return rules
+    return _resolved(p, brief, requirements, option, program, chosen)
+
+
+# What setbacks can make of a land that holds the building without them. The page checks the first three
+# before the start; a flat too small for its floor it cannot: generation_command asks about that one.
+SETBACK_REFUSALS = frozenset({'PLOT_ENVELOPE_EMPTY', 'PLOT_BUILDING_EXCEEDS_ENVELOPE', 'PLOT_PARKING_DOES_NOT_FIT',
+                              'PLOT_ENVELOPE_TOO_SMALL'})
+
+
+SETBACKS_LEFT = 'قرأنا في وصفك ارتدادات ('
+
+
+def setbacks_left(read):
+    """Said of setbacks {side: metres} read in his words and not taken (the page's setbacksLeft)."""
+    return (SETBACKS_LEFT + '، '.join(SIDE_AR[s] + ' ' + _fmt(read[s]) + ' م' for s in SIDES if s in read)
+            + ') لا يتسع معها مبناك أو مواقفه في أرضك، فلم نأخذ بها. إن كانت لأرضك فاكتبها في خانات الارتدادات.')
+
+
+def _resolved(p, brief, requirements, option, program, chosen):
+    """resolve() for one block of inputs, whatever filled it."""
     W, D = _confirmed(requirements, 'site_width_m'), _confirmed(requirements, 'site_depth_m')
     if not (_num(W) and _num(D) and W > 0 and D > 0):
         raise _plan_error('PLOT_SITE_REQUIRED', 'أدخل عرض الأرض وعمقها حتى تُحسب المساحة القابلة للبناء بعد الارتدادات.')
     W, D = float(W), float(D)
-    kind = dwelling(brief, requirements)
+    kind = dwelling(brief, requirements, chosen)
     d = DEFAULTS[VILLA if kind == VILLA_UNITS else kind]
     level_count = _confirmed(requirements, 'level_count')
     levels = level_count if type(level_count) is int and level_count > 0 else 1
@@ -1108,6 +1162,8 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
                     'regulatory_default': regulatory, 'depth_m': parking_depth,
                     'stall_m': [stall_w, stall_d], 'capacity_estimate': capacity},
         'landing_entries': landing, 'zoning_requested': zoning,
+        # Read in his words, in no box of his (_from_brief).
+        **{k: p[k] for k in ('read_setbacks', 'read_streets', 'read_widths') if p.get(k)},
         # Not the box he ticks: read in his words, so a plan without it is asked about, not stopped.
         **({'landing_source': 'words'} if landing and not p['landing_entries'] else {}),
         'unit_area_target_m2': target, 'unit_area_tolerance': UNIT_AREA_TOLERANCE,
@@ -2580,6 +2636,14 @@ def _unit_areas(building, rules, advisory):
                              + '، خارج الهدف ' + _fmt(target) + ' م² ±' + _fmt(tol * 100) + '٪ من تقدير الخيار المختار.' + _where(indices, building)})
 
 
+def _past(env, land, sides):
+    """The envelope ``env`` [x, z, w, d] with its lines on ``sides`` moved out to the land's edge."""
+    x0, z0, x1, z1 = env[0], env[1], env[0] + env[2], env[1] + env[3]
+    x0, x1 = 0.0 if 'W' in sides else x0, land['w'] if 'E' in sides else x1
+    z0, z1 = 0.0 if 'N' in sides else z0, land['d'] if 'S' in sides else z1
+    return [x0, z0, x1 - x0, z1 - z0]
+
+
 def check(building, rules, brief=None):
     """Return (blocking, advisory) findings for a revision with plot rules (``brief``: the customer's words).
 
@@ -2594,10 +2658,16 @@ def check(building, rules, brief=None):
                  'message': 'بيانات اشتراطات الأرض في هذه النسخة غير صالحة؛ أعد التوليد من بيانات الأرض.'}], []
     levels = _occupied(building)
     env, sides = face_envelope(rules), face_sides(rules)
+    read = [s for s in rules.get('read_setbacks') or [] if s in SIDES]
+    beyond = _past(env, rules['land'], read)
     for template, indices in _groups(building):
         out = [r for r in _rooms(building, template) if not _faces_inside(building, r, env, sides)]
         if out:
-            blocking.append({'code': 'PLOT_OUTSIDE_ENVELOPE', 'room_ref': [template, out[0].get('id')], 'severity': 'error',
+            # Past a line that was only read in his words, and no other: he is asked, once.
+            only_read = read and all(_faces_inside(building, r, beyond, sides) for r in out)
+            blocking.append({**(_asked('ارتداد ' + '، '.join(SIDE_AR[s] + ' ' + _fmt(rules['setbacks_m'][s]) + ' م' for s in read),
+                                       'المبنى أقرب من ذلك إلى حد الأرض', 'أقبل موقع المبنى كما رُسم') if only_read else {}),
+                             'code': 'PLOT_OUTSIDE_ENVELOPE', 'room_ref': [template, out[0].get('id')], 'severity': 'error',
                              'message': _label(template, out[0]) + ar_count(len(out), 'فراغ واحد', 'فراغان', 'فراغات', 'فراغًا') + (
                                  ' تتجاوز ' + {1: 'جدرانه', 2: 'جدرانهما'}.get(len(out), 'جدرانها')
                                  + ' الخارجية المساحة القابلة للبناء ' if sides else ' خارج المساحة القابلة للبناء ')

@@ -160,7 +160,7 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
     await first.page.waitForFunction(source=>new RegExp(source).test(document.getElementById('guestFeedback').textContent),answer.source).catch(()=>assert.fail(at('«'+text+'» is answered')));
     assert.equal(await model(first.page),south,at('«'+text+'» changes nothing'));}
    await write(first.page,'المبنى يكون أربعة أدوار');await first.page.locator('#guestDesignerInvite').waitFor({state:'visible'});
-   assert.match(await said(first.page),/لم تذكر نوع المبنى/,at('the kind is asked for'));assert.equal(await model(first.page),south);
+   assert.match(await said(first.page),/على الشاشة عمارتك \d+ × \d+ م\. يغيّر هذا التعديل الفناء الداخلي أو جهة المدخل الرئيسي\. .*اكتب وصف العمارة كاملًا/,at('what changes here is said, and the whole description is offered'));assert.equal(await model(first.page),south);
    await write(first.page,'المدخل من الشمال ولا تحذف الفناء');
    await first.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.street_edge==='N').catch(()=>assert.fail(at('the entrance is moved back')));
    assert.deepEqual(await first.page.evaluate(()=>window.ACS.exportModel().meta.acs_apartment.courtyard.rect_m.slice(2)),[4,5],at('the court he keeps is kept'));

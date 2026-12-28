@@ -12,7 +12,7 @@ import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {designerFileName,exportFileName,fileWord,projectName,savedFileName} from './file-names.mjs';
 import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,designImageName,exitLabelAt,findingPlace,imageRank,isEngineerFile,levelName,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,requirementPlace,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel} from '../core/brief-program.mjs';
-import {designHeld,fillDoubts,landClashes,quickDoubts,sentBrief,typedNote} from './design-start.mjs';
+import {withUnheld,designDoubt,designHeld,fillDoubts,landClashes,quickDoubts,sentBrief,typedNote} from './design-start.mjs';
 import {typedLines} from '../core/typed-lines.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 import {siteFeatures,siteParking} from '../core/site-reading.mjs';
@@ -722,14 +722,14 @@ function stepHeading(n,scroll=false){const h=[...root.querySelectorAll('[data-st
 function leaveWorkspace(){stopProgress();clearTimeout(pollTimer);revisionEpoch++;clearViewer();state=null;packet=null;closeDialogsIn(document.body);root.hidden=true;}
 // Audit UXAD-15: a step the owner opens drops the last step's note (an error stays).
 const leaveStep=n=>{if(n!==activeStep&&!$('cwStatus').classList.contains('bad'))status('');};
-function briefProgram() { return briefEditor.program(); }
+function briefProgram(doubts=null) { return briefEditor.program(doubts,doubts&&$('cwType').value==='residential'&&residentialOptions?residentialOptions.home():null); }
 // Launch test round 3 (L3-14): the project opened again after a failure showed step ٢'s
 // generic «استثمار المساحة / وضوح الحركة / المرونة والفصل» where the flat cards had been,
 // since «التالي» alone made them. Step ٢ opened directly shows the cards of step ١'s
 // values when they make a program; «التالي» still checks and asks as before.
 function syncOptions(){
   if(!residentialOptions||pendingJob||$('cwStartMode')?.value==='upload'||$('cwType').value!=='residential')return;
-  let base;try{base=briefEditor.program();}catch(e){return;}
+  let base;try{base=briefProgram([]);}catch(e){return;}
   if(!residentialOptions.current(base))try{residentialOptions.prepare(base);}catch(e){}
 }
 function fillBrief(data,typology=packet?.scorecard?.typology) {
@@ -1639,6 +1639,10 @@ async function refusedGeneration(e,what='التوليد',outcome=' لم يبدأ
   const said=ownerMessage(e.code,e.message,'رفض الخادم الطلب.');
   status(withReference(/لم يُرسل|لم يبدأ/.test(said)?said:said+outcome,e),true);
 }
+// The refusals of a quick start that are a question about his words (acs_workspace_service.quick_doubts and
+// plot_rules), each asked once.
+const ASKS_FIRST=/^BRIEF_(?:FIELDS_CONFLICT|EXTRA_LEVEL_UNCLEAR|SETBACKS_LEFT|SETBACKS_LEAVE_NO_ROOM|ROOMS_EXCEED_PLOT)$/;
+const asksFirst=(e,said)=>ASKS_FIRST.test(e?.code)&&typeof e.message==='string'&&e.message.length<=2000&&!said.includes(e.message)&&said.length<20;
 async function generation(option) {
   if(pendingJob)throw new Error('توجد مهمة معلّقة. استعد حالتها أولًا.');
   // Audit UXAD-03/FA-04: with the designer first, the confirmation box sits behind
@@ -1651,33 +1655,50 @@ async function generation(option) {
   // A box that says otherwise than his words is asked about in the confirmation, never a stop. The boxes
   // off the page (another type, a plan) are said there; those of the land go with a building's description.
   const home=$('cwType').value==='residential',off=!home||!!source.source_id,typed=await typedBoxes($('cwBrief').value,false,'البدء',off);
-  const asked=quickDoubts(source.source_id?[]:typed.clashes,typedNote(off?typed:{...typed,lines:[]},!!source.source_id));
-  const program=!source.source_id&&home?residentialOptions.program(briefProgram(),option):briefProgram();
+  const doubts=[],program=!source.source_id&&home?residentialOptions.program(briefProgram(doubts),option):briefProgram(doubts);
+  if(!source.source_id)doubts.push(...typed.clashes);
   if(!source.source_id&&!home)program.brief=[program.brief,...typed.lines].join('\n');
   const reading=source.source_id?{}:briefReader.command(); // the confirmed smart-reading card, checked before any paid call
   // The server's deterministic plot refusals (parking that does not fit, no buildable
   // area) are checked on this exact request here, before the paid confirmation.
-  const refused=plotRules.preflight({...plot,brief:program.brief,requirements:program.requirements,program:reading.program});
-  if(refused){backToPlot();throw new Error(refused.message);}
-  const body={action:'generate',job_id:crypto.randomUUID(),...program,...source,...reading,...(typePick.chosen()?{building_type:typePick.chosen()}:{}),option,confirmed:true,...(asked?.said.length?{as_written:asked.said}:{}),expected_head:state?.head||null,max_provider_calls:(source.source_id&&planUpload.calls())||generationCalls(reading.program,program.requirements)};
+  const refused=plotRules.preflight({...plot,brief:program.brief,requirements:program.requirements,program:reading.program,chosen:typePick.chosen()});
+  if(refused?.doubt)doubts.push(refused.doubt);
+  else if(refused){backToPlot();throw new Error(refused.message);}
+  const body={action:'generate',job_id:crypto.randomUUID(),...program,...source,...reading,...(typePick.chosen()?{building_type:typePick.chosen()}:{}),option,confirmed:true,expected_head:state?.head||null,max_provider_calls:(source.source_id&&planUpload.calls())||generationCalls(reading.program,program.requirements)};
   // A generation is a paid, multi-minute run: the owner confirms it first, told the call ceiling sent.
   const name=source.source_id?'قراءة المخطط المرفوع':'«'+(root.querySelector('[data-option="'+option+'"]')?.closest('article')?.querySelector('h2')?.textContent.replace(/\s*·\s*مقترح لك$/,'')||'البديل '+option)+'»';
   const read=source.source_id?planUpload.confirm(source):null;
   // B6: he reads first what ACS will not do.
   // What the boxes hold is named as his own entry (a home's go as rows of their own).
-  const {missing,named}=source.source_id?{missing:[],named:[]}:await quickNotDone(program,home?[]:[...typed.lines,...typed.same]);
+  const {missing,named,said}=source.source_id?{missing:[],named:[],said:doubts}:await quickNotDone(program,home?[]:[...typed.lines,...typed.same],doubts);
   if(named.length)body.typed_lines=named;
+  const asked=quickDoubts(said,typedNote(off?typed:{...typed,lines:[]},!!source.source_id));
+  if(said.length)body.as_written=said;
   if(!await confirmPaid(read?read.text:'سيبدأ إعداد '+name+'. يستغرق عادةً من ثلاث إلى عشر دقائق، ونحو ربع ساعة لمبنى من ثلاثة أدوار. التكلفة: حتى '+requestsText(body.max_provider_calls)+' للذكاء الاصطناعي، '+FREE_TRIAL+'؛ هذا حد أعلى ولا يُستخدم منه إلا ما يلزم. يمكنك مغادرة الصفحة والعودة لمتابعته.',read?read.go:'ابدأ التوليد',read?.title,asked,missing)){status(read?'لم تبدأ القراءة، ولم يُستخدم أي طلب للذكاء الاصطناعي.':'لم يبدأ التوليد، ولم يُستخدم أي طلب للذكاء الاصطناعي.');return;}
-  beginJob(body.job_id,null,!!read);
   Object.assign(body,plot);
+  // A difference the server finds and he was not shown (the free listing did not answer) is asked the same
+  // way, and his yes sends the start again: after a yes he is never sent back to rewrite his words.
+  let found=null;
+  do{
+  if(found){
+    if(!await confirmPaid('وجدنا هذا عند إرسال طلبك، ولم يبدأ شيء بعد.','ابدأ التوليد',read?.title,quickDoubts([found]),[])){status('لم يبدأ التوليد، ولم يُستخدم أي طلب للذكاء الاصطناعي.');return;}
+    said.push(found);body.as_written=said;body.job_id=crypto.randomUUID();found=null;
+  }
+  beginJob(body.job_id,null,!!read);
   setBusy(true);$('cwRecoverJob').hidden=false;status(read?read.sent:'جارٍ إرسال البديل '+option+' وحفظ رقم المهمة…');
   try{
     let result;
-    try{result=await api(body);}catch(e){if(refusedByServer(e)){await refusedGeneration(e);return;}throw e;}
-    await handleJob(result.job);
+    try{result=await api(body);}catch(e){
+      if(!refusedByServer(e))throw e;
+      await refusedGeneration(e);
+      if(asksFirst(e,said))found=e.message;
+      else return;
+    }
+    if(!found)await handleJob(result.job);
   }
   catch(e){progressPhase('UNKNOWN');status('لم يصل تأكيد الطلب. استخدم متابعة المهمة للتحقق قبل أي طلب جديد. '+ownerMessage(e?.code,e?.message,''),true);}
   finally{setBusy(false);}
+  }while(found);
 }
 // ACS Designer (beta): one Managed Agents run understands the brief as written,
 // designs, checks with ACS's rules, draws and models; its result is saved as a
@@ -1698,9 +1719,10 @@ const DESIGN_FILES={'plans.pdf':'المخططات PDF','plans.dxf':'ملف AutoC
 // «ملفات للمهندس» in every view, named as the report names them (REPORT_FILES).
 const ENGINEER_FILES={'program.json':'برنامج الطلب','building.json':'ملف المبنى','checks.json':'ملف الفحوص'};
 // FB-06 (D1-12): the quick run lists what the server reads (design_rows), else the page's rows.
-async function quickNotDone(p,named){let s=null;try{s=briefEditor.stated(p.brief,true);}catch(e){}
-  const read=s&&await designHeld(api,s.requirements.length?s.brief:p.brief,s.requirements,{quick:1},null,'',true,named);
-  return {missing:read?.notDone||notDoneRows(p.requirements,{drawing:true}),named:read?.typed||[]};}
+// said: the page's doubts and the server's, each once: his start's yes covers them (``as_written``).
+async function quickNotDone(p,named,doubts){let s=null;try{s=briefEditor.stated(p.brief,true,[]);}catch(e){}
+  const read=s&&await designHeld(api,s.requirements.length?s.brief:p.brief,s.requirements,{quick:1},doubts,'',true,named);
+  return {missing:read?.notDone||notDoneRows(p.requirements,{drawing:true}),named:read?.typed||[],said:read?withUnheld(read.said,read.counts,p.requirements):doubts};}
 // ACS's own notes on a saved design (acs_designer_workspace.notices): plain Arabic, bounded.
 const designNotices=v=>Array.isArray(v)?v.filter(n=>typeof n==='string'&&n.length<=600&&/[\u0600-\u06FF]/.test(n)).slice(0,8):[];
 // Final audit FV-4: «ليس الآن» told the owner the description was saved as it was, and a new
@@ -1753,23 +1775,36 @@ async function designFull(){
   const holds=brief||stated.requirements.length||note?await designHeld(api,sent,stated.requirements,source,doubts,note,!!brief,[...typed.lines,...typed.same]):null;
   const kind=typePick.line(),go=uploaded?confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds,undefined,kind)
     :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds,undefined,kind);
+  const notStarted=()=>status('لم يبدأ التصميم. '+(uploaded?'مخططك المرفوع محفوظ في مشروعك'+keptHere(brief):BRIEF_KEPT_HERE));
   if(!await go){
     // «أعدّل وصفي»: the open question comes up beside the description, or the doubt is said there.
     // A box that says otherwise than the words is shown with them.
     if(typed.clashes.length&&$('cwPaidConfirm').returnValue==='edit'&&root.classList.contains('cw-designer-first'))quickOpen(true);
     if(holds?.doubts.length&&$('cwPaidConfirm').returnValue==='edit'){briefEditor.checkDesign();throw new Error(holds.doubts[0]);}
-    status('لم يبدأ التصميم. '+(uploaded?'مخططك المرفوع محفوظ في مشروعك'+keptHere(brief):BRIEF_KEPT_HERE));return;
+    notStarted();return;
   }
   if(current()!==atStart||pendingJob)throw new Error('تغيّر المشروع أو الوصف. لم يبدأ التصميم. راجع آخر نسخة ثم أكّد من جديد.');
+  // As a quick start (ASKS_FIRST): what only the server found is asked once, and his yes sends the design again.
   const body={action:'design',job_id:crypto.randomUUID(),brief:sent,expected_head:state?.head||null,confirmed:true,...source,
     ...(typePick.chosen()?{building_type:typePick.chosen()}:{}),...(holds?.said.length?{as_written:holds.said}:{}),
     ...(stated.requirements.length?{requirements:stated.requirements}:{}),...(holds?.typed?.length?{typed_lines:holds.typed}:{})};
+  let found=null;
+  do{
+  if(found){
+    if(!await confirmPaid('وجدنا هذا عند إرسال طلبك، ولم يبدأ شيء بعد.','ابدأ التصميم الكامل','بدء التصميم الكامل؟',designDoubt(found),undefined,kind)){notStarted();return;}
+    body.as_written=[...(body.as_written||[]),found];body.job_id=crypto.randomUUID();found=null;
+  }
   beginJob(body.job_id,null,false,true);
   setBusy(true);$('cwRecoverJob').hidden=false;status('جارٍ بدء التصميم الكامل وحفظ رقم المهمة…');revealProgress();
   try{
     let result;
-    try{result=await api(body);}catch(e){if(refusedByServer(e)){await refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء'+keptHere(brief));return;}throw e;}
-    await handleJob(result.job);
+    try{result=await api(body);}catch(e){
+      if(!refusedByServer(e))throw e;
+      await refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء'+keptHere(brief));
+      if(asksFirst(e,body.as_written||[]))found=e.message;
+      else return;
+    }
+    if(!found)await handleJob(result.job);
   }
   catch(e){progressPhase('UNKNOWN');
     // Audit UXD-13: the server writes the job before it opens the designer's session (a slow
@@ -1777,6 +1812,7 @@ async function designFull(){
     if(pendingJob&&transientPoll(e)){status('لم يصل تأكيد الطلب بعد. نتحقق من حالة التصميم تلقائيًا؛ لا ترسل طلبًا جديدًا قبل أن يظهر الجواب.');schedulePoll(1500);}
     else status('لم يصل تأكيد الطلب. استخدم متابعة المهمة للتحقق قبل أي طلب جديد. '+ownerMessage(e?.code,e?.message,''),true);}
   finally{setBusy(false);}
+  }while(found);
 }
 // Designer accounts start from the brief and one action: the designer card moves
 // under the brief and the quick generator's controls wait behind «متقدم»
@@ -1837,14 +1873,14 @@ function upfrontRefusal(base){
   const offered=['A','B','C'].find(id=>{const b=root.querySelector('[data-option="'+id+'"]');return b&&b.dataset.unavailable!=='true'&&!b.closest('article')?.hidden;});
   try{program=residentialOptions.program(base,offered||'A');}catch(e){return '';}
   try{reading=briefReader.command();}catch(e){}
-  const refused=plotRules.preflight({...plot,brief:program.brief,requirements:program.requirements,program:reading.program});
+  const refused=plotRules.preflight({...plot,brief:program.brief,requirements:program.requirements,program:reading.program,chosen:typePick?.chosen()});
   return refused&&UPFRONT_CODES.has(refused.code)?(refused.reason||refused.message):'';
 }
 // Step ٢'s note on the call ceiling uses the number the paid dialog will state.
 function callsHint(){
   const hint=$('cwDesignerHint');if(!hint)return;
   let reading={},requirements=null;try{reading=briefReader.command();}catch(e){}
-  try{requirements=briefProgram().requirements;}catch(e){}
+  try{requirements=briefProgram([]).requirements;}catch(e){}
   hint.textContent='هذه البدائل توزّع الغرف بحد أعلى '+requestsText(generationCalls(reading.program,requirements))+'. الطلب رسالة واحدة يرسلها ACS إلى الذكاء الاصطناعي، ويحتاج كل دور نحو طلبين؛ لا يُستخدم إلا ما يلزم. للمستودعات والمشاريع الكبيرة، أو إذا أردت مخطط موقع ومقاطع ومجسمًا بالتجهيزات، اضغط «صمّم المشروع بالكامل» في خطوة الوصف.';
 }
 // «هذه البدائل توزّع الغرف…» speaks of the alternatives, which an uploaded plan does not have.
@@ -2783,7 +2819,7 @@ function mount(){
     // The designer's limit while it is the way on; the quick generator's otherwise.
     briefLimit:()=>root.classList.contains('cw-designer-first')&&!root.classList.contains('cw-quick-open')?designerBriefMax():QUICK_BRIEF_MAX});
   typePick=createBuildingType(root,{storageKey:draftKey,onAsk:text=>status(text)});
-  residentialOptions=createResidentialOptions(root,{storageKey:()=>draftKey()+':residential',api,onError:safeError,buildable:()=>plotRules?.buildable()??null,assumed:()=>plotRules?.assumed()??'',dropAssumed:()=>plotRules?.dropAssumed()??false,issueNames,scopeNames,
+  residentialOptions=createResidentialOptions(root,{storageKey:()=>draftKey()+':residential',api,onError:safeError,buildable:()=>plotRules?.buildable()??null,assumed:()=>plotRules?.assumed()??'',dropAssumed:()=>plotRules?.dropAssumed()??false,fromWords:()=>plotRules?.fromWords()??'',issueNames,scopeNames,
     confirmedProgram:()=>briefReader?.current()??null,parking:()=>plotRules?.placement()??null,villaChosen:()=>typePick.chosen()==='villa'});
   const resumeButton=el('button','استئناف المراحل المحفوظة',$('cwRecoverJob').parentElement);resumeButton.id='cwResumeJob';resumeButton.type='button';resumeButton.hidden=true;
   const toDesigner=el('button','صمّم المشروع بالكامل بالذكاء',$('cwRecoverJob').parentElement,'cw-primary');toDesigner.id='cwToDesigner';toDesigner.type='button';toDesigner.hidden=true;
@@ -2815,7 +2851,7 @@ function mount(){
   const sourceGenerate=el('button','قراءة المخطط وحفظ مسودة',null,'cw-primary');sourceGenerate.id='cwGenerateSource';sourceGenerate.type='button';sourceGenerate.dataset.mutate='';sourceGenerate.hidden=true;
   root.querySelector('[data-step-panel="2"] .cw-step-intro').append(sourceGenerate);
   sourceGenerate.addEventListener('click',()=>run(()=>generation('A')));
-  $('cwBriefForm').addEventListener('submit',e=>{e.preventDefault();try{if(exampleToDesigner()||typePick.ask(true))return;const confirmedProgram=briefProgram();const source=planUpload.command(),uploaded=!!source.source_id;if(!$('cwConfirmed').checked)throw new Error('أكد المتطلبات قبل المتابعة.');if(uploaded&&!typePick.chosen())throw new Error(typePick.forUpload());let note='';if(!uploaded){
+  $('cwBriefForm').addEventListener('submit',e=>{e.preventDefault();try{if(exampleToDesigner()||typePick.ask(true))return;const confirmedProgram=briefProgram([]);const source=planUpload.command(),uploaded=!!source.source_id;if(!$('cwConfirmed').checked)throw new Error('أكد المتطلبات قبل المتابعة.');if(uploaded&&!typePick.chosen())throw new Error(typePick.forUpload());let note='';if(!uploaded){
     // Owner launch test 2026-12-02 (A-2): parking under the building that would take the ground floor's
     // flats is asked here, with both answers, before any card counts the flats.
     const asked=plotRules?.question?.();if(asked){backToPlot();status(asked,true);return;}

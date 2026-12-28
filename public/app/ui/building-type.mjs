@@ -6,7 +6,7 @@
    المبنى», or the type of the saved version) wins over the words he had written, and is
    sent with the quick generation as building_type; a building he describes after it wins
    over the choice, and the page says so. No network, model or approval access. */
-import { readBuildingType, namedType, quickRoute, typeName, programOf, trialClosedType, closedQuestion, unplaced } from '../core/building-type.mjs';
+import { readBuildingType, namedType, quickRoute, typeName, programOf, trialClosedType, closedBeside, closedQuestion, unplaced } from '../core/building-type.mjs';
 import { trialClosed } from '../generated/building-words.mjs';
 import { briefStarters, ownerText } from './brief-review.mjs';
 
@@ -148,8 +148,11 @@ export function routeText(id,designer){
 // before the quick generator (quick), which is sent the type; the designer reads its words.
 export function typeToAsk(brief,chosen,quick=false){
   const own=ownerText(brief).trim();
-  if(chosen||own.length<20||!quick&&briefStarters.some(starter=>starter.text===brief))return null;
+  if(chosen||!quick&&briefStarters.some(starter=>starter.text===brief))return null;
   // The text the server's closure reads: a hospital named as a place asks nothing (FB-01 re-review).
+  // A clinic beside another building («مجمع مكاتب لشركة تدير عيادات») is asked too, never refused.
+  const beside=closedBeside(own);if(beside)return beside;
+  if(own.length<20)return null;
   const reading=readBuildingType(unplaced(own));
   return reading.confident?null:reading;
 }

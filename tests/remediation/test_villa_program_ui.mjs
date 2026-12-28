@@ -165,7 +165,7 @@ const {createResidentialOptions} = await import('../../public/app/ui/residential
 const issueNames = {OTHER: 'x'}, scopeNames = {};
 let chosen = null;
 const options = createResidentialOptions(root, {villaChosen: () => chosen === 'villa', storageKey: () => 'draft:residential', api: async () => ({message: '', sources: []}),
-  onError: e => { throw e; }, buildable: () => plot.buildable, assumed: () => plot.assumed, dropAssumed: () => plot.drop(), issueNames, scopeNames});
+  onError: e => { throw e; }, buildable: () => plot.buildable, assumed: () => plot.assumed, dropAssumed: () => plot.drop(), fromWords: () => plot.words || '', issueNames, scopeNames});
 const siteRows = () => [['site_width_m', 18, 'عرض الأرض ١٨ متر'], ['site_depth_m', 28, 'عمق الأرض ٢٨ متر'], ['level_count', 2, 'عدد الأدوار ٢']]
   .map(([metric, expected, evidence], i) => {
     const start = cp(STARTER.slice(0, STARTER.indexOf(evidence)));
@@ -250,6 +250,14 @@ await check('FB-42: cards that do not fit only under assumed setbacks name them 
     assert.equal(c.button.disabled, true, 'the server would enforce the same envelope: no paid start on it');
     assert.equal(detail(c).children.filter(n => n.tagName === 'BUTTON' && 'dropAssumed' in n.dataset).length, 1);
   }
+  // Setbacks read in his words close a card: it says so, and that his boxes win; the button stays.
+  plot.words = 'الشرق 8 م'; options.prepare(base);
+  for (const c of cards) {
+    assert.match(detail(c).textContent, /أخذنا الارتدادات من وصفك \(الشرق 8 م\)\. إن لم تكن لأرضك فاكتب ارتداداتها في خانات/);
+    assert.equal(detail(c).children.filter(n => 'dropAssumed' in n.dataset).length, 1);
+  }
+  plot.words = ''; options.prepare(base);
+  assert.doesNotMatch(detail(cards[0]).textContent, /من وصفك/);
   const drop = detail(cards[0]).children.find(n => 'dropAssumed' in n.dataset);
   assert.equal(drop.textContent, 'بلا ارتدادات مفترضة');
   assert.equal(drop.type, 'button');

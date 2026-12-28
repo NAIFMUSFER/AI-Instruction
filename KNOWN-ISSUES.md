@@ -3078,6 +3078,17 @@ What stays open, by subject:
   so the page draws their draft itself. The compiler does not limit the size of a rack as the page does.
 - The phone views were checked in a browser's phone sizes, not on a real phone.
 
+## KI-44 · Before a quick start: the numbers his words say and no box holds (OPEN in part, 28 December 2026)
+
+They are named in the confirmation with where to write them, and never become a requirement by themselves. What is left goes
+when the AI reads the description (one reading in place of the page's and the server's patterns):
+
+- «كل شقة 3 غرف نوم و3 حمامات»: the bathrooms of a flat are not compared with the option's (2), so nothing is said.
+- «في كل دور 6 غرف نوم» for two flats of three bedrooms is named although the option gives exactly that.
+- A range or a limit that is met («5 أو 6 غرف نوم» beside 5) is named: only its upper number is read.
+- When the free listing before the start does not answer, a count only the server reads is not named. For a villa the review
+  still asks before approval; for flats nothing does.
+
 ---
 
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->
@@ -3094,13 +3105,13 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **65,775 B** |
-| first-party JavaScript, all modules | **5,499,817 B in 144 modules** |
-| account/sign-in entry (static modules + boot) | **1,642,474 B** |
-|   of which core modules | **1,531,193 B in 59 modules** |
-| additional when the local guest studio is entered | **3,041,891 B in 66 modules** |
+| first-party JavaScript, all modules | **5,515,346 B in 144 modules** |
+| account/sign-in entry (static modules + boot) | **1,657,226 B** |
+|   of which core modules | **1,545,945 B in 59 modules** |
+| additional when the local guest studio is entered | **3,042,668 B in 66 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **687,853 B in 18 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
-| share of first-party JS deferred from account entry | **70.1 %** |
+| share of first-party JS deferred from account entry | **70.0 %** |
 | largest single module | **306,708 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:

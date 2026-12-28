@@ -17,7 +17,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import {plotPreflight, preview, summaryText} from '../../public/app/core/plot-rules.mjs';
 import {typedLines} from '../../public/app/core/typed-lines.mjs';
-import {quickDoubts, typedNote} from '../../public/app/ui/design-start.mjs';
+import {designDoubt, designHeld, quickDoubts, typedNote} from '../../public/app/ui/design-start.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let passed = 0;
@@ -142,12 +142,13 @@ function setup({request = LIVE, clashes = [], answer, budget = '12', reading = {
     plotRules: {boxes: () => ({plot: request.plot}), command: () => type === 'residential' ? {plot: request.plot} : {}, preflight: r => r.plot ? plotPreflight(r) : null, show: () => { t.shown++; }},
     residentialOptions: {program: base => base, boxes: () => off}, briefProgram: () => ({brief: request.brief, requirements: request.requirements}),
     briefReader: {command: () => reading},
-    confirmPaid: async (text, go, title, held) => { t.confirms.push(text); t.held = held; return yes; }, notDoneRows,
+    confirmPaid: async (text, go, title, held) => { t.confirms.push(text); t.held = held; return Array.isArray(yes) ? yes.shift() : yes; }, notDoneRows,
     beginJob: id => { context.pendingJob = id; storage.set('job', id); $('cwJobProgress').hidden = false; },
     stopProgress: () => { $('cwJobProgress').hidden = true; }, progressPhase() {}, setBusy() {}, clearTimeout() {},
     status: (text, bad) => t.statuses.push([!!bad, text]), step: n => t.steps.push(n),
     ownerMessage: (code, message, fallback) => typeof message === 'string' && /[؀-ۿ]/.test(message) ? message : fallback,
-    api: async body => { t.requests.push(body); if (answer instanceof Error) throw answer; return answer; },
+    // ``answer``: what the server says each time, or a list, one a request.
+    api: async body => { t.requests.push(structuredClone(body)); const said = Array.isArray(answer) ? answer.shift() : answer; if (said instanceof Error) throw said; return said; },
     handleJob: async job => { t.handled.push(job); },
     // Audit UXD-02: a start refused for a running job reads the project again and
     // follows that job when the state names one (``running``), as «تحديث» does.
@@ -188,6 +189,66 @@ await check('a box that says otherwise than the description is asked about in th
   const none = setup({request: FITS, answer: {job: {id: 'J1', status: 'queued'}}});
   await none.context.generation('A');
   assert.equal(none.t.held, null); assert.equal('as_written' in none.t.requests[0], false, 'nothing doubted, nothing said');
+});
+
+// Release B's checker (28 Dec 2026): the free listing had not answered, or the land came with an uploaded plan, so a
+// difference the server alone found was refused after his yes. It is asked once, and his yes starts it.
+await check('a difference only the server found is asked once more, and his yes starts it', async () => {
+  const text = 'تعارض بين الوصف والحقول في أبعاد الأرض: الوصف يذكر «أرض 20 × 30» والحقول عرض الأرض 20 م وعمق الأرض 25 م. صحّح أحدهما قبل البدء.';
+  const conflict = () => failure(400, 'BRIEF_FIELDS_CONFLICT', text), job = {job: {id: 'J1', status: 'queued'}};
+  const {t, context} = setup({request: FITS, answer: [conflict(), job]});
+  await context.generation('A');
+  assert.equal(t.confirms.length, 2); assert.equal(t.requests.length, 2); assert.equal(t.handled.length, 1, 'it started');
+  assert.deepEqual([...t.held.doubts], [text.replace(' صحّح أحدهما قبل البدء.', '')], 'the question alone, no order');
+  assert.deepEqual(['as_written' in t.requests[0], [...t.requests[1].as_written]], [false, [text]]);
+  const no = setup({request: FITS, answer: [conflict(), job], yes: [true, false]});
+  await no.context.generation('A');
+  assert.equal(no.t.requests.length, 1, 'nothing is sent again without his yes');
+  assert.equal(no.context.pendingJob, null); assert.equal(no.storage.has('job'), false, 'and no job is left to recover');
+  const same = setup({request: FITS, answer: [conflict(), conflict(), job]});
+  await same.context.generation('A');
+  assert.equal(same.t.requests.length, 2, 'the same sentence is never asked twice'); assert.equal(same.t.statuses.at(-1)[0], true);
+  const wall = setup({request: FITS, answer: [failure(400, 'PLOT_ENVELOPE_TOO_SMALL', 'المساحة لا تكفي.'), job]});
+  await wall.context.generation('A');
+  assert.equal(wall.t.confirms.length, 1, 'a refusal that is no question stays a refusal');
+});
+
+// The checker's second look (28 Dec 2026): the full design was still refused after his yes in the same case.
+const design = source.slice(source.indexOf('async function designFull(){'), source.indexOf('\n}\n', source.indexOf('async function designFull(){')) + 3);
+await check('a full design is asked once more too, and his yes starts it', async () => {
+  assert.ok(design.includes("action:'design'"), 'the design start is found');
+  const text = 'تعارض بين الوصف والحقول في أبعاد الأرض: الوصف يذكر «أرض 20 × 30» والحقول عرض الأرض 20 م وعمق الأرض 25 م. صحّح أحدهما قبل البدء.';
+  const conflict = () => failure(400, 'BRIEF_FIELDS_CONFLICT', text), job = {job: {id: 'J1', status: 'queued'}};
+  const run = async (answer, yes = true) => {
+    const s = setup({request: FITS, answer, yes});
+    let ids = 0;
+    s.$('cwBrief').value = 'فيلا دورين على أرض 20 × 30';
+    Object.assign(s.context, {projectId: 'P1', revisionEpoch: 1, designBoxes: () => ({}), typedBoxes: async () => ({clashes: [], left: [], lines: [], same: []}),
+      sentBrief: (stated, words) => words, briefLength: t => t.length, designerBriefMax: () => 24000, trialUsedUp: () => '', designHeld, designDoubt,
+      designConfirmation: () => 'تصميم كامل', BRIEF_TO_PROVIDER: '', PLAN_TO_PROVIDER: '', PLAN_BRIEF: '', revealProgress() {}, transientPoll: () => false,
+      BRIEF_KEPT_HERE: 'وصفك محفوظ في هذا المتصفح فقط.', keptHere: () => '.', crypto: {randomUUID: () => 'J' + ++ids},
+      state: {head: null, designer_remaining: 1}, root: {classList: {contains: () => true}, querySelector: () => null}});
+    s.context.briefEditor.doubts = () => []; s.context.briefEditor.stated = () => ({requirements: [], left: []});
+    Object.assign(s.context.typePick, {forDesigner: t => t, ask: () => false, line: () => ''});
+    s.context.planUpload.command = () => ({});
+    // the free listing answers with nothing (an older server), and the start with ``answer``
+    const start = s.context.api; s.context.api = async body => { if (body.action === 'design_rows') throw failure(400, 'WORKSPACE_ACTION_INVALID', 'x'); return start(body); };
+    vm.runInContext(design, s.context);
+    await s.context.designFull();
+    return s;
+  };
+  const {t} = await run([conflict(), job]);
+  assert.equal(t.confirms.length, 2); assert.equal(t.requests.length, 2); assert.equal(t.handled.length, 1, 'it started');
+  assert.deepEqual([...t.held.doubts], [text.replace(' صحّح أحدهما قبل البدء.', '')]);
+  assert.deepEqual([[...t.requests[0].as_written || []], [...t.requests[1].as_written]], [[], [text]]);
+  assert.notEqual(t.requests[0].job_id, t.requests[1].job_id);
+  const no = await run([conflict(), job], [true, false]);
+  assert.equal(no.t.requests.length, 1, 'nothing is sent again without his yes'); assert.equal(no.context.pendingJob, null);
+  assert.match(no.t.statuses.at(-1)[1], /^لم يبدأ التصميم/);
+  const same = await run([conflict(), conflict(), job]);
+  assert.equal(same.t.requests.length, 2, 'the same sentence is never asked twice');
+  const other = await run([failure(400, 'DESIGNER_PROVIDER_CREDIT', 'متوقف مؤقتًا.'), job]);
+  assert.equal(other.t.confirms.length, 1, 'a refusal that is no question stays a refusal');
 });
 
 // Second check (26 Dec 2026): 50% typed for the land, then «مستودع» pressed, and the box was dropped in silence.
@@ -288,8 +349,8 @@ await check('a refused designer start says nothing ran and nothing was counted',
 });
 
 await check('a start refused because the project already runs a job follows that job here (audit UXD-02)', async () => {
-  assert.ok(source.includes("if(refusedByServer(e)){await refusedGeneration(e);return;}"), 'the generation awaits its refusal');
-  assert.ok(source.includes("if(refusedByServer(e)){await refusedGeneration(e,'التصميم',"), 'the design start awaits its refusal');
+  assert.ok(/if\(!refusedByServer\(e\)\)throw e;\s+await refusedGeneration\(e\);/.test(source), 'the generation awaits its refusal');
+  assert.ok(/if\(!refusedByServer\(e\)\)throw e;\s+await refusedGeneration\(e,'التصميم',/.test(source), 'the design start awaits its refusal');
   for (const [code, running, words] of [
     ['DESIGNER_IN_PROGRESS', {id: 'D9', design: true}, 'يجري الآن تصميم كامل لهذا المشروع'],
     ['GENERATION_IN_PROGRESS', {id: 'G9', design: false}, 'تجري الآن مهمة لهذا المشروع']]) {

@@ -332,9 +332,29 @@ def place_before():
     """Regex source over folded text (fold) for the words that make the name after them a
     place beside the building, not the building: «قرب المستشفى», «مقابل المدرسة»
     (trial_closed.not_preceded_by); "" when none is set."""
-    words = (REGISTRY.get("trial_closed") or {}).get("not_preceded_by") or ()
+    return _just_before("not_preceded_by", r"(?:ال)?")
+
+
+def _just_before(key, article=""):
+    words = (REGISTRY.get("trial_closed") or {}).get(key) or ()
     before = "|".join(r"\s+".join(re.escape(p) for p in w.split()) for w in words)
-    return fold(r"(?:^|\s)(?:ال)?(?:" + before + r")\s+$") if before else ""
+    return fold(r"(?:^|\s)" + article + "(?:" + before + r")\s+$") if before else ""
+
+
+def closed_beside(word=r"\w"):
+    r"""{type: regex source over folded text} of the plain words that name another building beside a
+    closed one («مكاتب»، «محل»: trial_closed.beside), whole words. The type reader gives them no
+    weight, and with a clinic in the same words the request is asked about, never refused. Not one he
+    rules out («عيادة بدون مكاتب»), nor a room of the clinic («مكتب للمدير»), nor a neighbour's («محل ورد جارنا»)."""
+    trial = REGISTRY.get("trial_closed") or {}
+    ruled_out = "".join("(?<!" + fold(w) + " )" for w in trial.get("ruled_out_by") or ())
+    room = _alternatives(re.escape(fold(w)) for w in trial.get("beside_room_of") or ())
+    near = _alternatives(re.escape(fold(w)) for w in trial.get("beside_neighbour") or ())
+    after = (r"(?!\s+(?:لل|ل)?(?:" + room + ")(?!" + word + "))" if room else "") \
+        + (r"(?!\s+(?:" + word + r"+\s+)?(?:لل|ل)?(?:" + near + ")(?!" + word + "))" if near else "")
+    return {type_id: "(?<!" + word + ")" + ruled_out + "(?:و|ف)?(?:لل|ب|ل)?(?:ال)?(?:"
+            + _alternatives(re.escape(fold(w)) for w in words) + ")(?!" + word + ")" + after
+            for type_id, words in (trial.get("beside") or {}).items()}
 
 
 def closed_vocabulary(word=r"\w"):
@@ -343,7 +363,7 @@ def closed_vocabulary(word=r"\w"):
     its vocabulary (``word`` is the class of a letter: ``\w`` here,
     ``[\p{L}\p{N}_]`` with the u flag in the page); a hit does not count when
     ``after`` matches right after it (a home or school clinic), when ``before``
-    matches the text before it (a place: «قرب المستشفى», «المجاور للمستشفى»), or
+    matches the text before it (a place: «قرب المستشفى», «المجاور للمستشفى»; ruled out: «بلا عيادات»), or
     when ``served`` matches the text up to its end (whom a building serves: «تخدم
     المستشفيات», «للمستشفيات», not «مبنى للعيادات»). A word of
     word_not_followed_by is no hit before one of its words («مركز صحي رياضي»)."""
@@ -371,7 +391,8 @@ def closed_vocabulary(word=r"\w"):
                     "pattern": "(?<!" + word + ")(?:و|ف)?(?:لل|ب|ل|ك)?ـ?(?:ال)?(?:" + _alternatives(stems) + ")"
                                + OWNER + "?(?!" + word + ")",
                     "after": fold(r"\s+(?:ال)?(?:" + after + ")") if after else "",
-                    "before": place_before(),
+                    # Ruled out («بلا عيادات»، «بدون مستوصف») is not asked for, as a place is not.
+                    "before": "|".join(p for p in (place_before(), _just_before("ruled_out_by")) if p),
                     "served": served})
     return out
 

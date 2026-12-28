@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentAsDrawn, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, askForCourt, apartmentSample } from '../../public/app/core/local-apartment.mjs';
-import { NO_BUILDING_NAMED, NO_FLATS_NAMED, changeNote, changeOf, changeParts, keepsDesigner, namesNoBuilding, statesProgram } from '../../public/app/core/written-change.mjs';
+import { NO_BUILDING_NAMED, NO_FLATS_NAMED, changeNote, changeOf, changeParts, keepsDesigner, namesNoBuilding, overTheDrawn, statesProgram } from '../../public/app/core/written-change.mjs';
 import { unclearItems, unclearQuestion } from '../../public/app/core/brief-program.mjs';
 import { decide, reviewBrief } from '../../public/app/core/brief-decisions.mjs';
 import { stairConnections, validateStairReport } from '../../public/app/core/stairs.mjs';
@@ -1410,6 +1410,11 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   // On a first visit storeys, flats or a size of his own are a description, whatever verb opens it.
   for(const text of ['حط لي شقق ثلاث أدوار ٢٠×٢٥','السلام عليكم حط لي شقق دورين','حول الارض لشقق ثلاث ادوار ٢٥×٣٠','خل المبنى 20×25']) assert.equal(statesProgram(text),true,text);
   for(const text of ['كبّر المسبح','خلّ المدخل من الجنوب','كبّر الشقق','أضف دور رابع','أضف غرفة 4×5']) assert.equal(statesProgram(text),false,text);
+  // Storeys asked over his own drawn building (live, 27 December) were answered «لم تذكر نوع المبنى».
+  const own={meta:{acs_apartment:{width_m:28,depth_m:30}}};
+  for(const text of ['نبي أربعة أدوار','المبنى يكون أربعة أدوار','28×32']) assert.match(overTheDrawn(text,own),/^على الشاشة عمارتك 28 × 30 م\. .*عمارة سكنية 28 × 30 م من أربعة أدوار».$/,text);
+  for(const text of ['مساء الخير','مدرسة من دورين','مستودع دورين']) assert.equal(overTheDrawn(text,own),null,text);
+  assert.equal(overTheDrawn('نبي أربعة أدوار',null),null);
   // The simplified studio draws no warehouse, and asks for none.
   assert.match(NO_BUILDING_NAMED,/مستودع 40 × 60 م».$/); assert.equal(NO_FLATS_NAMED,NO_BUILDING_NAMED.replace(' أو «مستودع 40 × 60 م»',''));
   assert.throws(()=>apartmentFromRevision('كبّر المسبح',null,{draws:'عمارة سكنية'}),error=>error.designer===true&&/اكتب وصف عمارة سكنية كاملًا/.test(error.message)&&!/مستودع/.test(error.message));

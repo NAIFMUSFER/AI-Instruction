@@ -106,10 +106,32 @@ export function unplaced(text) {
   for (const [a, b] of spans) out = out.slice(0, a) + ' '.repeat(b - a) + out.slice(b);
   return out;
 }
+// The plain words of another building the type reader does not weigh («مكاتب»، «محل»: trial_closed.beside).
+const BESIDE = Object.entries(trialClosed.beside || {}).map(([type, pattern]) => [type, new RegExp(pattern, 'iu')]);
+// The open type his words name beside a closed one, or null (acs_type_scopes.beside_closed): «مجمع مكاتب
+// لشركة تدير عيادات أسنان» is asked about, never refused as a clinic.
+function besideClosed(text) {
+  const own = ownerWords(unplaced(text)), read = readBuildingType(own, null, false);
+  if (CLOSED.has(read.type) && read.runner_up && !CLOSED.has(read.runner_up) && read.runner_up_score >= typeDetection.confident_score)
+    return read.runner_up;
+  const folded = fold(own).toLowerCase();
+  return BESIDE.map(([type, re]) => [re.exec(folded)?.index ?? -1, type]).filter(([at]) => at >= 0)
+    .sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : 1))[0]?.[1] ?? null;
+}
+// The reading to ask about when his words name a closed type beside another building, else null.
+export function closedBeside(text) {
+  const closed = closedNamed(text), beside = closed && besideClosed(text);
+  return beside ? { type: beside, runner_up: closed, confident: false } : null;
+}
 // The closed type a brief resolves to, as the server reads it: the owner's choice, else
 // his words, sure or tied only with another closed type, else, when no open type is
-// sure, a word of the closed vocabulary (his words first). null otherwise.
+// sure, a word of the closed vocabulary (his words first). null otherwise, and beside
+// another building (closedBeside), which is asked.
 export function closedRequest(text, explicit = null) {
+  const closed = closedNamed(text, explicit);
+  return closed && !programOf(explicit) && besideClosed(text) ? null : closed;
+}
+function closedNamed(text, explicit = null) {
   const sure = typeDetection.confident_score;
   text = unplaced(text);
   let r = readBuildingType(ownerWords(text), programOf(explicit) ? explicit : null, false);

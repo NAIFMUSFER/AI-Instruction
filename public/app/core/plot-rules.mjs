@@ -370,7 +370,10 @@ export function preview({villa=false, villaUnits=null, levels=1, units=null, wid
 // what the plot block leaves empty. Returns null, or {code, message} in Arabic.
 // The checks the server makes later from the chosen option (flat area, the pilotis
 // flat count) are not repeated here; the server still refuses them before any call.
-export function plotPreflight({brief='', requirements=[], plot={}, program=null}) {
+// ``chosen``: the building type he picked (acs_plot_rules.dwelling). Setbacks only read in his words
+// that leave no room for what is confirmed are no refusal: {doubt}, said before the start, which
+// then goes without them (acs_plot_rules.resolve).
+export function plotPreflight({brief='', requirements=[], plot={}, program=null, chosen=null}) {
   const confirmed = metric => {
     const values = new Set((requirements || []).filter(r => r && r.metric === metric && r.expected != null).map(r => r.expected));
     return values.size === 1 ? [...values][0] : null;
@@ -380,8 +383,10 @@ export function plotPreflight({brief='', requirements=[], plot={}, program=null}
   if (!(num(W) && num(D) && W > 0 && D > 0))
     return {code:'PLOT_SITE_REQUIRED', message:'أدخل عرض الأرض وعمقها حتى تُحسب المساحة القابلة للبناء بعد الارتدادات.'};
   const said = briefSays(brief), count = confirmed('unit_count');
-  const villa = (said === 'single_dwelling' && (count == null || count === 1)) || (said === null && count === 1);
   const villaUnits = villaWithUnits(brief, Number.isInteger(count) ? count : null);
+  const picked = !villaUnits && (chosen === 'villa' || chosen === 'apartment');
+  const villa = picked ? chosen === 'villa' && (count == null || count === 1)
+    : (said === 'single_dwelling' && (count == null || count === 1)) || (said === null && count === 1);
   const lv = confirmed('level_count'), levels = Number.isInteger(lv) && lv > 0 ? lv : 1;
   const units = villaUnits ? villaUnits.units : Number.isInteger(count) && count > 0 ? count : (villa ? 1 : null);
   const card = program && typeof program === 'object' ? program : null;
@@ -411,23 +416,32 @@ export function plotPreflight({brief='', requirements=[], plot={}, program=null}
   if (!(num(bw) && num(bd)) && num(site.footprint?.width_m) && num(site.footprint?.depth_m)) [bw, bd] = [site.footprint.width_m, site.footprint.depth_m];
   const building = num(bw) && num(bd) ? [bw, bd] : null;
   const count0 = Number.isInteger(plot.parking?.count) ? plot.parking.count : Number.isInteger(parking.count) ? parking.count : null;
-  const p = preview({villa, villaUnits, levels, units, width:W, depth:D, streets:filled.streets, streetWidth:filled.streetWidth,
-    streetWidths:filled.streetWidths, setbacks:filled.setbacks, coverage:num(plot.max_coverage) ? plot.max_coverage : null, placement, count:count0, stall, building,
-    noBasement:basementRuledOut(brief)});
-  // ``reason`` alone is what step ١ shows before the option cards; ``message`` adds
-  // what a refusal at the paid step also has to say.
-  const refuse = (code, reason) => ({code, reason, message:reason+' لم يُرسل أي طلب إلى الذكاء الاصطناعي؛ عدّل «الأرض والارتدادات والمواقف» في الخطوة 1.'});
-  if (p.required == null && placement !== 'none') return refuse('PLOT_PARKING_COUNT_REQUIRED', 'حدّد عدد الشقق أو عدد المواقف المطلوبة حتى تُحجز المواقف.');
-  if (!p.ready) return refuse('PLOT_ENVELOPE_EMPTY', p.warnings.join(' '));
-  if (building && (building[0] > p.envelope[2] + 0.01 || building[1] > p.envelope[3] + 0.01))
-    return refuse('PLOT_BUILDING_EXCEEDS_ENVELOPE', 'أبعاد المبنى المؤكدة '+fmt(building[0])+' × '+fmt(building[1])+' م أكبر من المساحة القابلة للبناء بعد الارتدادات '
-      +fmt(p.envelope[2])+' × '+fmt(p.envelope[3])+' م. صغّر المبنى أو راجع الارتدادات.');
-  if (placement === 'front_setback' && p.capacity != null && p.capacity < p.required)
-    return refuse('PLOT_PARKING_DOES_NOT_FIT', p.warnings.find(w => w.includes('لا يتسع')));
-  if (placement === 'pilotis' && levels < 2) return refuse('PLOT_PILOTIS_NEEDS_LEVELS', 'المواقف تحت المبنى تحتاج دورين على الأقل: دور أرضي للمواقف وفوقه الشقق.');
-  if (placement === 'pilotis' && p.capacity < p.required) return refuse('PLOT_PARKING_DOES_NOT_FIT', p.warnings.find(w => w.includes('لا يتسع')));
-  return null;
+  const read = Object.fromEntries(SIDES.filter(s => num(filled.setbacks[s]) && !num(setbacks[s])).map(s => [s, filled.setbacks[s]]));
+  const judge = lines => {
+    const p = preview({villa, villaUnits, levels, units, width:W, depth:D, streets:filled.streets, streetWidth:filled.streetWidth,
+      streetWidths:filled.streetWidths, setbacks:lines, coverage:num(plot.max_coverage) ? plot.max_coverage : null, placement, count:count0, stall, building,
+      noBasement:basementRuledOut(brief)});
+    // ``reason`` alone is what step ١ shows before the option cards; ``message`` adds
+    // what a refusal at the paid step also has to say.
+    const refuse = (code, reason) => ({code, reason, message:reason+' لم يُرسل أي طلب إلى الذكاء الاصطناعي؛ عدّل «الأرض والارتدادات والمواقف» في الخطوة 1.'});
+    if (p.required == null && placement !== 'none') return refuse('PLOT_PARKING_COUNT_REQUIRED', 'حدّد عدد الشقق أو عدد المواقف المطلوبة حتى تُحجز المواقف.');
+    if (!p.ready) return refuse('PLOT_ENVELOPE_EMPTY', p.warnings.join(' '));
+    if (building && (building[0] > p.envelope[2] + 0.01 || building[1] > p.envelope[3] + 0.01))
+      return refuse('PLOT_BUILDING_EXCEEDS_ENVELOPE', 'أبعاد المبنى المؤكدة '+fmt(building[0])+' × '+fmt(building[1])+' م أكبر من المساحة القابلة للبناء بعد الارتدادات '
+        +fmt(p.envelope[2])+' × '+fmt(p.envelope[3])+' م. صغّر المبنى أو راجع الارتدادات.');
+    if (placement === 'front_setback' && p.capacity != null && p.capacity < p.required)
+      return refuse('PLOT_PARKING_DOES_NOT_FIT', p.warnings.find(w => w.includes('لا يتسع')));
+    if (placement === 'pilotis' && levels < 2) return refuse('PLOT_PILOTIS_NEEDS_LEVELS', 'المواقف تحت المبنى تحتاج دورين على الأقل: دور أرضي للمواقف وفوقه الشقق.');
+    if (placement === 'pilotis' && p.capacity < p.required) return refuse('PLOT_PARKING_DOES_NOT_FIT', p.warnings.find(w => w.includes('لا يتسع')));
+    return null;
+  };
+  const refused = judge(filled.setbacks);
+  return refused && Object.keys(read).length && SETBACK_REFUSALS.has(refused.code) && !judge(setbacks) ? {doubt:setbacksLeft(read)} : refused;
 }
+const SETBACK_REFUSALS = new Set(['PLOT_ENVELOPE_EMPTY','PLOT_BUILDING_EXCEEDS_ENVELOPE','PLOT_PARKING_DOES_NOT_FIT']);
+// The sentence of acs_plot_rules.setbacks_left.
+export const setbacksLeft = read => 'قرأنا في وصفك ارتدادات ('+SIDES.filter(s => s in read).map(s => SIDE_AR[s]+' '+fmt(read[s])+' م').join('، ')
+  +') لا يتسع معها مبناك أو مواقفه في أرضك، فلم نأخذ بها. إن كانت لأرضك فاكتبها في خانات الارتدادات.';
 
 export function summaryText(p, placement) {
   if (!p.ready) return p.warnings.join(' ');

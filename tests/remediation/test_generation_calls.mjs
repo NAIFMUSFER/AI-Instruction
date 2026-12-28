@@ -27,6 +27,6 @@ assert.equal(make(12)({}, row(4)), 12);
 assert.equal(make(6)(undefined, row(3)), 6, 'a limit the owner picked is kept');
 assert.ok(src.includes('max_provider_calls:(source.source_id&&planUpload.calls())||generationCalls(reading.program,program.requirements)'),
   'the generate request uses it, with the rows it sends');
-assert.ok(/function callsHint\(\)\{[\s\S]*?requirements=briefProgram\(\)\.requirements[\s\S]*?generationCalls\(reading\.program,requirements\)/.test(src),
-  'step ٢ states the same ceiling');
+assert.ok(/function callsHint\(\)\{[\s\S]*?requirements=briefProgram\(\[\]\)\.requirements[\s\S]*?generationCalls\(reading\.program,requirements\)/.test(src),
+  'step ٢ states the same ceiling, whatever the words and the boxes differ in');
 console.log('GENERATION CALLS: 13 passed');

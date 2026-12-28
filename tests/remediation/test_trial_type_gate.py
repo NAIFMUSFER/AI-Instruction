@@ -236,6 +236,19 @@ class TheResolvedTypeDecides(ProviderCount):
         self.assertIn("«عيادة» غير متاح", str(caught.exception))
         print("PASS: words that tie a closed type with an open one are asked about")
 
+    def test_the_quick_start_asks_what_the_page_asks(self):
+        # Points tie the chalets with their hall; the name he gave first settles it. The page asked nothing,
+        # and the server refused the start with a question he had never seen.
+        out = {"brief": "شاليهات بمسبح وقاعة مناسبات ومواقف للسيارات"}
+        reading = TS.tie_reading(out["brief"])
+        self.assertEqual(reading["score"], reading["runner_up_score"], "the points still tie")
+        S._building_type(out)
+        for brief in ("مجمع مكاتب لشركة تدير عيادات أسنان", "أبغى فيلا وعيادة على أرض 20 × 30 م"):
+            with self.subTest(brief), self.assertRaises(PlanError) as caught:
+                S._building_type({"brief": brief})
+            self.assertEqual(caught.exception.code, "TYPE_CHOICE_NEEDED")
+            self.assertIn("«عيادة» غير متاح", str(caught.exception))
+
 
 class EveryServerPathRefuses(ProviderCount):
     def test_quick_generation_resume_and_a_kept_version(self):
@@ -670,15 +683,16 @@ class AnUploadNamesItsTypeFirst(ProviderCount):
 
     def test_a_paid_design_keeps_the_type_he_chose_at_its_saving(self):
         """27 December 2026: offices, chosen as offices, for a company that runs dental clinics. The start
-        took his choice; the saving read the words again and refused the finished, paid design as a clinic."""
+        took his choice; the saving read the words again and refused the finished, paid design as a clinic.
+        Without a choice the words name offices too, so they close nothing; a clinic alone still does."""
         import acs_agent_designer as AD
         words = "مجمع مكاتب من 3 أدوار لشركة تدير عيادات أسنان."
         self.assertEqual(DW.design_command(design(words, building_type="office"))["building_type"], "office")
-        for chosen, saved in (("office", True), (None, False)):
-            with self.subTest(chosen):
+        for chosen, saved, said in (("office", True, words), (None, True, words), (None, False, "مستوصف من 3 أدوار.")):
+            with self.subTest(chosen=chosen, said=said):
                 temp, st = sqlite_store()
                 with temp:
-                    resume = {"brief": words, "action": "design", **({"building_type": chosen} if chosen else {})}
+                    resume = {"brief": said, "action": "design", **({"building_type": chosen} if chosen else {})}
                     row = {"id": JOB, "expected_head": None, "resume_command": resume}
                     admit = lambda: DW.admit(st, PROJECT, ACTOR, row, AD.normalise_building(residence_model()))
                     if not saved:       # no choice and no type on the plan: his words decide, as before
@@ -687,7 +701,7 @@ class AnUploadNamesItsTypeFirst(ProviderCount):
                     revision = admit()
                     ws = S.workspace(st, PROJECT, ACTOR)
                     self.assertEqual(ws.head, revision, "saved")
-                    self.assertEqual(TS.plan_type(ws.get(revision).model), "office", "the plan says his choice")
+                    self.assertEqual(TS.plan_type(ws.get(revision).model), chosen, "the plan says his choice")
                     self.assertIsNone(S.refuse_closed_head(ws), "and his next written edit is not refused either")
         temp, st = sqlite_store()
         with temp:                      # a clinic drawn under «مكاتب» is still a clinic

@@ -332,6 +332,13 @@ export const CHANGE_SCOPE='يغيّر هذا التعديل الفناء الد�
 // The simplified studio draws apartment buildings alone: it never asks for a warehouse it would then refuse.
 export const NO_FLATS_NAMED='لم تذكر نوع المبنى. اكتبه مع مقاسه وعدد أدواره، مثل «عمارة سكنية 20 × 25 م من ثلاثة أدوار».';
 export const NO_BUILDING_NAMED=NO_FLATS_NAMED.replace(/\.$/,' أو «مستودع 40 × 60 م».');
+// Over an apartment building this device drew, storeys, flats or a size with no kind («نبي أربعة أدوار») are about
+// that building: he is told what changes here, never that he named no building.
+export const overTheDrawn=(text,model)=>{
+  const drawn=model?.meta?.acs_apartment;
+  return drawn&&namesNoBuilding(text)&&statesProgram(text)?'على الشاشة عمارتك '+drawn.width_m+' × '+drawn.depth_m+' م. '+CHANGE_SCOPE.replace(/اكتب وصفًا جديدًا\.$/,
+    'اكتب وصف العمارة كاملًا، مثل «عمارة سكنية '+drawn.width_m+' × '+drawn.depth_m+' م من أربعة أدوار».'):null;
+};
 /* Words said of any building, its land, its cost or the wish for one. A word that is not here may be the name of
    his building («سوبر ماركت», «صالون حلاقة», «بنشر»): no list holds every name, so it is never told he named none. */
 const GENERAL=new Set(('مبنى مبني مباني بناء بنا البنا ابني نبني تبني يبني ارض ارضي ارضيه قطعه دور ادوار دورين طابق طوابق طابقين اول ثاني ثالث رابع خامس متر مترا امتار م سم مربع مربعه عرض عرضه عرضها طول طوله طولها عمق عمقه عمقها '

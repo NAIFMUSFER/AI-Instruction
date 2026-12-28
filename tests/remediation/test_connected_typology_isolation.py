@@ -12,7 +12,7 @@ class ConnectedTypologyIsolation(unittest.TestCase):
         body=src[start:src.index('\n}\n',start)]
         # home: the type chosen on the page; an uploaded plan never takes the options either.
         self.assertIn("const home=$('cwType').value==='residential'",body)
-        self.assertIn("const program=!source.source_id&&home?residentialOptions.program(briefProgram(),option):briefProgram();",body)
+        self.assertIn("program=!source.source_id&&home?residentialOptions.program(briefProgram(doubts),option):briefProgram(doubts);",body)
         self.assertEqual(body.count('residentialOptions.program('),1)
         self.assertNotIn("const program=source.source_id?briefProgram():residentialOptions.program(briefProgram(),option);",src)
 
