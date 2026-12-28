@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {arabicOrdinal, findingPlace, floorLabel, placedTitles, planRoomName, requirementPlace, roomNameFromId, spaceName} from '../../public/app/core/plan-labels.mjs';
+import {arabicOrdinal, faultTitle, findingPlace, floorLabel, placedTitles, planRoomName, requirementPlace, roomNameFromId, spaceName} from '../../public/app/core/plan-labels.mjs';
 import {readFileSync} from 'node:fs';
 
 // Owner-facing names for saved rooms and floors (UX audit M5/m6): no internal ids,
@@ -175,9 +175,21 @@ console.log('PASS the forklift parking zone is named in Arabic');
   assert.equal(new Set(shown).size, shown.length, 'no two titles in the list read the same');
   // The review list shows these titles; each finding's message is left as it is.
   const workspace = readFileSync(new URL('../../public/app/ui/connected-workspace.mjs', import.meta.url), 'utf8');
-  assert.ok(workspace.includes("placedTitles(findings.map(issue=>({title:titleOf(issue),place:findingPlace(issue,roomName)||requirementPlace(requirementOf(issue),roomName)})))"));
+  assert.ok(workspace.includes("placedTitles(findings.map(issue=>({title:titleOf(issue),own:!!faultTitle(issue,findingMessage),place:findingPlace(issue,roomName)||requirementPlace(requirementOf(issue),roomName)})))"));
   assert.ok(workspace.includes("el('strong',placed[at],li,'cw-issue-title')"));
   console.log('PASS a review title several findings share names each one\'s room or storey');
+  // 28 December 2026: the validator's notes shared one vague title; each now says its own fault, always with its place.
+  const fault = (message, code = 'ACS_GEOMETRY_FINDING') => faultTitle({code, message});
+  assert.equal(fault('[residential_2/residential_2_apartment_1_bedroom_1] مساحتها 0.8 م² صغيرة جداً.'), 'مساحتها 0.8 م² صغيرة جداً');
+  assert.equal(fault('[u/bed] خارج مسطح البناء (10.0×12.0): rect=[1, 2, 3, 4] — أعِد وضعها بالداخل.'), 'خارج مسطح البناء');
+  assert.equal(fault('[u/bed] بلا باب — أضِف باباً على حافة مناسبة.'), 'بلا باب');
+  for (const message of ['[a/b] rect غير صالح.', "[g] تداخل بين 'bed_1' و'hall' — أزِح إحداهما.", 'x'.repeat(200), 'نص '.repeat(60), undefined])
+    assert.equal(fault(message), null, 'an engineer\'s words, or a long line, leave the general title');
+  assert.equal(faultTitle({code: 'ACS_GEOMETRY_FINDING', message: "[g] تداخل بين 'bed_1' و'hall' — أزِح إحداهما."}, text => text.replace("'bed_1'", '«غرفة النوم»').replace("'hall'", '«الصالة»')),
+    'تداخل بين «غرفة النوم» و«الصالة»', 'in the owner\'s words for its rooms');
+  assert.equal(fault('[u/bed] بلا باب — أضِف باباً.', 'ROOM_NO_EXTERIOR_WINDOW'), null, 'a code with a title of its own keeps it');
+  assert.deepEqual(placedTitles([{title: 'بلا باب', own: true, place: 'المكتب'}, {title: 'بلا باب', own: true, place: ''}, {title: 'رقم', place: 'المكتب'}]),
+    ['بلا باب · المكتب', 'بلا باب', 'رقم'], 'a fault says where, even alone');
   // Re-verify 2026-12-09 (N5): an advisory carries the server's lead before its storey.
   const advisory = findings.slice(3, 5).map(issue => ({...issue, severity: 'advisory',
     message: 'ملاحظة استشارية لا تمنع الاعتماد: ' + issue.message}));

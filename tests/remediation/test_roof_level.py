@@ -320,6 +320,23 @@ class RoofLevel(unittest.TestCase):
         self.assertEqual(len(small(drawn)), 1)
 
 
+    def test_a_pipe_shaft_is_not_a_room_too_small(self):
+        """Live 2026-12-28: four shafts of 0.85 x 0.95 m blocked the approval of a block of flats."""
+        import acs_validate
+        def small(**said):
+            shaft = {**room("s1", [6, 0, 0.85, 0.95]), **said}
+            b = model([room("hall", [0, 0, 6, 6]), {k: v for k, v in shaft.items() if v is not None}])
+            return [x for x in acs_validate.validate_building(b)[0] if "صغيرة جداً" in x]
+        for said in ({"role": "shaft"}, {"role": "service_duct"}, {"role": "riser"},
+                     {"role": None, "name": "منور خدمات"}):
+            self.assertEqual(small(**said), [], said)
+        # What people stand in is measured as before, whatever the shaft beside it is called, and so
+        # is a lift, a stair, a court, and a shaft whose walls leave nothing between them.
+        for said in ({"role": "store"}, {"role": "store", "name": "منور خدمات"}, {"role": "lift"}, {"role": "stairs"},
+                     {"role": "courtyard"}, {"role": "shaft", "rect": [6, 0, 0.2, 0.95]}):
+            self.assertEqual(len(small(**said)), 1, said)
+
+
 class RoofBoundaryRegressions(unittest.TestCase):
     def test_names_do_not_change_explicit_level_kind(self):
         for level in ({'template':'roof_office','name':'مكتب السطح'},

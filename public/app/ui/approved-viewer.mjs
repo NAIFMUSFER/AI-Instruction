@@ -28,6 +28,8 @@ import {exportFileName} from './file-names.mjs';
 // The approved file's reading (glTF to GLB, node names, object sources), shared with the studio (owner 2026-12-17).
 import {approvedObjectSources,decodeBase64,detailGroupKey,embeddedGLB,glbFromDocument,nodeIdentity,objectSourceFromExtras} from '../core/approved-gltf.mjs';
 export {approvedObjectSources,decodeBase64,detailGroupKey,embeddedGLB,nodeIdentity,objectSourceFromExtras};
+import {arrivingParts,stairPart as approvedStairPart} from '../core/stair-parts.mjs';
+export {approvedStairPart};
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 // Pictures inside a .glb come as blob: addresses; three reads them with fetch() where the browser
 // has createImageBitmap, and the site's connect-src does not allow blob: (audit FA-03). An <img>
@@ -513,13 +515,6 @@ function planPoints(mesh,limit=64){
   for(let i=0;i<attr.count;i++){v.fromBufferAttribute(attr,i).applyMatrix4(mesh.matrixWorld);out.push([v.x,v.z]);}
   return out;
 }
-// A stair's part in the approved file: a tread, landing or rail of a stair object
-// (acs_stair), of a stair room's stair (acs_stair_room), or of an object named a stair.
-export function approvedStairPart(name,extras){
-  const parts=String(name||'').split('|');
-  if(parts[0]!=='OBJ')return false;
-  return Boolean(extras?.acs_stair||extras?.acs_stair_room)||/stair|درج|سلم/i.test(parts.slice(3).join('|'));
-}
 // A tap on the floor walks there; a tap by a wall stops about this far short of it
 // (one stops before a wall, not with the nose on it). Open floor is reached.
 export const WALL_GAP=1.2;
@@ -838,6 +833,10 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     for(const mesh of stairFloors){const {level,room}=mesh.userData.acsViewerIdentity,key=level+'|'+room;if(level===null)continue;if(!byRoom.has(key))byRoom.set(key,{level,box:new THREE.Box3()});byRoom.get(key).box.union(mesh.userData.acsBox);}
     for(const {level,box} of byRoom.values()){if(!stairVoids.has(level))stairVoids.set(level,[]);stairVoids.get(level).push([box.min.x,box.min.z,box.max.x,box.max.z,box.max.y]);}
   }
+  // A stair's last steps are shown with the storey they come up to as well (core/stair-parts.mjs).
+  const arriving=arrivingParts(stairParts.filter(mesh=>mesh.userData.acsViewerIdentity.level!==null).map(mesh=>({item:mesh,level:mesh.userData.acsViewerIdentity.level,room:mesh.userData.acsViewerIdentity.room,top:mesh.userData.acsBox.max.y})),
+    [...levels.keys()].map(index=>{const at=levelRows.find(row=>row?.index===index)?.elevation_m;
+      return [index,Number.isFinite(at)?at:Math.max(...meshes.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='FLOOR'&&mesh.userData.acsViewerIdentity.level===index).map(mesh=>mesh.userData.acsBox.max.y))];}));
   const builtCenter=built.getCenter(new THREE.Vector3()),builtSize=built.getSize(new THREE.Vector3());
   // Entrance side: exterior doors on the building perimeter decide which facade
   // the hero/street cameras face. This only chooses a camera; it adds no geometry.
@@ -1645,7 +1644,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   function setVisibility(){
     const floor=floors.value==='all'?null:Number(floors.value);
     const roofVisible=roofOn&&!['aerial','cutaway'].includes(currentPreset);
-    for(const mesh of meshes){const id=mesh.userData.acsViewerIdentity;mesh.visible=floor===null?(roofVisible||!roofLevels.has(id.level)):(id.level===null||id.level===floor);}
+    for(const mesh of meshes){const id=mesh.userData.acsViewerIdentity;mesh.visible=floor===null?(roofVisible||!roofLevels.has(id.level)):(id.level===null||id.level===floor||arriving.get(mesh)===floor);}
     for(const line of edgeLines.values()){const key=line.userData.level;line.visible=floor===null?(key==='all'||roofVisible||!roofLevels.has(Number(key))):(key==='all'||Number(key)===floor);}
     const cut=chosenBounds();clipPlane.constant=currentPreset==='cutaway'?cut.min.y+Math.min(1.5,cut.getSize(new THREE.Vector3()).y*.65):clipOff;renderer.shadowMap.needsUpdate=true;
     for(const item of detailObjects)item.object.visible=(item.group==='roof'?roofVisible:detailOn)&&(floor===null||item.level===null||item.level===floor);

@@ -52,6 +52,7 @@ async function inspect(page){
  return page.evaluate(async()=>{
   const W=await import('/app/ui/workspace-ui-wiring.js'),V=await import('/app/core/viewer.js');
   const {approvedStudioName}=await import('/app/render/approved-in-studio.mjs');
+  const {STAIR_STONE,stairPart}=await import('/app/core/stair-parts.mjs');
   const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
   const ref=await new GLTFLoader().parseAsync(window.__studioApprovedCopy.slice(0),'');
   const refMeshes=[];ref.scene.updateMatrixWorld(true);ref.scene.traverse(o=>{if(o.isMesh)refMeshes.push(o);});
@@ -71,7 +72,7 @@ async function inspect(page){
    if(!cached.has(mesh.material)||refMaterials.has(mesh.material))problems.push('material not the studio\'s '+original);
    const [base,tint]=String(r.material.name).split('@');
    if(Object.hasOwn(V.MAT,base)){
-    if(mesh.material!==V.getMat(base,tint||null))problems.push('material '+original+' is not getMat('+base+')');
+    if(mesh.material!==V.getMat(base,tint||(base==='concrete_m'&&stairPart(refName(r))?STAIR_STONE:null)))problems.push('material '+original+' is not getMat('+base+')');
     if(V.TEXMAP[base]&&!(mesh.material.map&&mesh.material.userData.texScale===V.TEXMAP[base][1]))problems.push('texture '+original);
    }else if(!mesh.material.userData.approvedFile)problems.push('file material '+original);
    if(mesh.parent!==W.model)problems.push('not a direct child '+original);
@@ -117,7 +118,7 @@ async function approvedRoomPoint(page){
  });
 }
 async function run(){
- const browser=await PW.launch();let passed=0;const shots=[];
+ const browser=await PW.launch();let passed=0,stairsSeen=0;const shots=[];
  try{
   for(const [kind,sizeName] of RUNS){
    const fixture=fixtures.find(f=>f.kind===kind),size=L.SIZES.find(s=>s.name===sizeName),label=kind+' '+sizeName;
@@ -188,6 +189,23 @@ async function run(){
    assert.equal(rebuild.state.shown,true);
    assert.equal((await inspect(page)).problemCount,0,label+': still the file\'s meshes in the studio\'s materials');
 
+   // A storey shown alone shows the last steps of the stair that comes up to it (28 December 2026), and no other
+   // part of another storey; the whole building again shows every step.
+   const steps=await page.evaluate(async view=>{
+    const {model}=await import('/app/ui/workspace-ui-wiring.js'),{stairPart}=await import('/app/core/stair-parts.mjs');
+    const read=()=>{const out={stairs:{},others:0,floor:window.ACS.guestViewState().floorKey};
+     model.traverse(o=>{if(!o.isMesh||!o.visible||o.userData.acs_approved?.site)return;const level=o.name.split('|')[1];
+      if(stairPart(o.name))out.stairs[level]=(out.stairs[level]||0)+1;else if(out.floor&&level!==out.floor)out.others++;});return out;};
+    const out={whole:read()};
+    for(const floor of ['F0','F1']){window.ACS.guestView('cutaway',floor);out[floor]=read();}
+    window.ACS.guestView('exterior');out.after=read();window.ACS.guestView(view);return out;
+   },view);
+   if(steps.whole.stairs.F0&&steps.F1.floor==='F1'){
+    assert.equal(steps.F0.stairs.F0,steps.whole.stairs.F0,label+': the whole stair in the storey it starts from');
+    assert.ok(steps.F1.stairs.F0>=4&&steps.F1.stairs.F0<steps.whole.stairs.F0,label+': its last steps in the storey it comes up to: '+JSON.stringify(steps));
+    assert.equal(steps.F0.others+steps.F1.others,0,label+': and nothing else of another storey');
+    assert.deepEqual(steps.after.stairs,steps.whole.stairs,label+': every step again with the whole building');stairsSeen++;
+   }
    // The tour's room names and the room card, from the version's own model.
    if(view!=='cutaway'){await L.press(page,size,'#guestViewToggle');await page.waitForFunction(()=>window.ACS.guestViewState().mode==='cutaway');}
    await page.locator('#guestTour').waitFor({state:'visible'});
@@ -245,6 +263,7 @@ async function run(){
  }finally{await browser.close();}
  assert.equal(passed,RUNS.length);
  for(const shot of shots)console.log('screenshot: '+shot);
+ assert.ok(stairsSeen>0,'a stair between two storeys was looked at');
  console.log('PASS test_studio_approved_model_browser (393x852 + 1440x900)');
 }
 run().catch(error=>{console.error(error);process.exit(1);});

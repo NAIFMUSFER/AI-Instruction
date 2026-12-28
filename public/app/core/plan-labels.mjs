@@ -181,11 +181,21 @@ export function requirementPlace(requirement, roomName = (template, roomId) => r
   if (named && named !== roomNameFromId('')) return named;
   return String(requirement?.label || '').replace(/^مقاس\s+/, '').replace(/[«»]/g, '').trim().slice(0, 80);
 }
-// A title several findings share names each one's place; a title used once stays as it is.
+// The plan validator has one code for every fault it names, so its notes shared one vague title: four
+// small shafts read «ملاحظة في الأبعاد أو الفتحات تحتاج المراجعة» (the owner, 28 Dec 2026). Its own first words
+// say which fault it is («مساحتها 0.8 م² صغيرة جداً»), as ``say`` reads them to the owner; null where they are
+// long or hold words only an engineer reads, and the caller's own title stays.
+export function faultTitle(issue, say = text => text) {
+  if (issue?.code !== 'ACS_GEOMETRY_FINDING' || typeof issue.message !== 'string') return null;
+  const first = String(say(issue.message.replace(/^\[[^\]]*\]\s*/, ''))).split(/ — |[؛:(]|\.(?=\s|$)/)[0].trim();
+  return hasArabic(first) && first.length <= 80 && !/[A-Za-z_=[\]{}]/.test(first) ? first : null;
+}
+// A title several findings share names each one's place; a title used once stays as it is, unless it
+// says nothing without its place (``own``: «مساحتها 0.8 م² صغيرة جداً»).
 export function placedTitles(rows) {
   const uses = new Map();
   for (const row of rows) uses.set(row.title, (uses.get(row.title) || 0) + 1);
-  return rows.map(row => uses.get(row.title) > 1 && row.place ? row.title + ' · ' + row.place : row.title);
+  return rows.map(row => (row.own || uses.get(row.title) > 1) && row.place ? row.title + ' · ' + row.place : row.title);
 }
 
 // Launch test 2026-12-06 (L3-16): a building roofed at several heights (acs_roof: a

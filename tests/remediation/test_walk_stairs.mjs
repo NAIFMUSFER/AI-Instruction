@@ -123,4 +123,22 @@ ok(!approvedStairPart('WALL|F0|stair_1_l0|wN_seg0',{})&&!approvedStairPart('FLOO
   ok(stairArrivals(pieces,gap,walls).length===0,'a gap narrower than a stride gets nothing');
 }
 
+// 28 December 2026: the last steps of a stair are shown with the storey they come up to (core/stair-parts.mjs).
+{
+  const {ARRIVING_M,STAIR_STONE,arrivingParts}=await import('../../public/app/core/stair-parts.mjs');
+  const step=(level,room,top)=>({item:level+room+top,level,room,top}),flight=(level,room,from,to,n=16)=>Array.from({length:n},(_,i)=>step(level,room,from+(to-from)*(i+1)/(n+1)));
+  const storeys=[[0,0],[1,3.2],[2,6.4],[3,9.6]];
+  const parts=[...flight(0,'stair',0,3.2),...flight(1,'stair',3.2,6.4),...flight(0,'steps',0,.9,5)],rises=arrivingParts(parts,storeys);
+  const to=index=>parts.filter(p=>rises.get(p.item)===index);
+  ok(to(1).length===6&&to(1).every(p=>p.level===0&&p.room==='stair'&&p.top>=3.2-ARRIVING_M),'the last steps up to the first storey');
+  ok(to(2).length===6&&to(2).every(p=>p.level===1),'and to the second');
+  ok(!to(0).length&&!to(3).length,'the street storey and the roof no stair reaches have none');
+  ok(!parts.some(p=>p.room==='steps'&&rises.has(p.item)),'a few steps inside a storey reach no other');
+  ok([...arrivingParts(flight(0,'long',0,6.4,34),storeys).values()].every(v=>v===2),'a stair past a storey counts for the one it reaches');
+  ok([...arrivingParts(flight(-1,'down',-3.5,0),[[-1,-3.5],[0,0]]).values()].length===6,'and one out of a basement');
+  ok(arrivingParts([],storeys).size===0&&arrivingParts(parts,[]).size===0,'nothing drawn, or no storey known');
+  const viewer=await import('node:fs').then(fs=>fs.readFileSync(new URL('../../public/app/core/viewer.js',import.meta.url),'utf8'));
+  ok(viewer.includes("const STAIR_STONE='"+STAIR_STONE+"'"),'one stone for the stairs of a model drawn here and of the server\'s file');
+}
+
 console.log('PASS: '+checks+' checks — a walker climbs a stair riser by riser, its sides and overhead flights stop it, its edges are railings, ceilings open over it.');

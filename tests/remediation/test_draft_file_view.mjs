@@ -10,6 +10,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {ROOT, python} from './lib_room_shape_page.mjs';
+import * as THREE from 'three';
+import {ARRIVING_M, arrivingParts, stairPart} from '../../public/app/core/stair-parts.mjs';
 import {draftGLB, nodeIdentity} from '../../public/app/core/approved-gltf.mjs';
 import {measured} from '../../public/app/render/outdoors.mjs';
 import {furnitureDetails} from '../../public/app/ui/presentation-board.mjs';
@@ -40,6 +42,22 @@ scene.traverse(o => { if (o.isMesh) meshes.push(o); });
 const name = m => String(m.userData?.name ?? m.name), of = (kind, level) => meshes.filter(m => { const n = nodeIdentity(name(m)); return n.kind === kind && n.level === level; });
 for (const [level, room] of [[-1, 'b_stair'], [0, 'g_stair']])
   assert.ok(of('OBJ', level).filter(m => name(m).includes('|' + room + '|')).length > 10, 'the steps of ' + room + ' are drawn');
+
+// 28 December 2026: a storey shown alone shows the steps that come up to it, which stand in the storey below.
+{
+  const parts = [-1, 0, 1].flatMap(level => of('OBJ', level)).filter(m => stairPart(name(m), m.userData)).map(m => {
+    const {level, room} = nodeIdentity(name(m));
+    return {item: m, level, room, top: new THREE.Box3().setFromObject(m).max.y};
+  });
+  const rises = arrivingParts(parts, model.levels.map(l => [l.index, l.elevation]));
+  for (const [from, to, floor] of [[-1, 0, 0], [0, 1, 3.5]]) {
+    const all = parts.filter(p => p.level === from), shown = all.filter(p => rises.get(p.item) === to);
+    assert.ok(shown.length >= 4 && shown.length < all.length, 'the last steps up to storey ' + to + ', not the whole stair: ' + shown.length + ' of ' + all.length);
+    assert.ok(shown.every(p => p.top <= floor + .1 && p.top >= floor - ARRIVING_M), 'none far under its floor');
+    assert.equal(Math.max(...all.map(p => p.top)), Math.max(...shown.map(p => p.top)), 'the top step among them');
+  }
+  assert.equal(rises.size, [...rises.values()].filter(to => to === 0 || to === 1).length, 'the top storey starts none');
+}
 
 // Its own pieces are detailed as a compiled draft's are: found by place and size, and hidden with the show.
 const drawn = of('FURN', 0), own = measured(drawn, {});

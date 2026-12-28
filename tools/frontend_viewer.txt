@@ -27,6 +27,8 @@
 # 2026-12-25: the one list of the pieces a plan places (generated/object-library.mjs, from
 # acs_object_library.py) and how a word reads as one of them (core/object-kinds.mjs): the
 # staging reads both, so both routes carry them, before it.
+# 2026-12-28: a stair's drawn parts and the storey they come up to (core/stair-parts.mjs), imported by
+# the viewer, before it; the visitor studio reads it too, as it does the approved file's reading.
 render/frame-bounds.mjs
 render/north-marker.mjs
 render/realism.mjs
@@ -44,4 +46,5 @@ ui/finish-palette.mjs
 ui/album-views.mjs
 ui/model-tools.mjs
 core/approved-gltf.mjs
+core/stair-parts.mjs
 ui/approved-viewer.mjs

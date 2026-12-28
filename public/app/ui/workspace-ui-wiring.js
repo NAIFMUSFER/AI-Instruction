@@ -23,6 +23,7 @@ import { approvedBand, createSiteBand, siteKind, siteLayout } from '../render/si
 import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { STAIR_CAVEAT, STAIR_IN_FILE, STAIR_REASONS } from '../core/stair-words.mjs';
+import { arrivingParts, stairPart } from '../core/stair-parts.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample, askForCourt, askHalfSize, sampleDrawn, storeysNotDrawn } from '../core/local-apartment.mjs';
 import { NO_BUILDING_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, overTheDrawn, statesProgram } from '../core/written-change.mjs';
 import { namedType } from '../core/building-type.mjs';
@@ -582,6 +583,7 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null,design={}){
       color:'#'+o.material.color.getHexString()};
     registry[layer].meshes.push(o); if(layer==='DOOR')doorMeshes.push(o);
   });
+  markArrivingStairs();
   /* ═══ مصالحة الكاميرا الوحيدة المخوَّلة بعد تحميل نموذج ═══════════════════
      كان هنا: Box3().setFromObject(model) على كل شبكة في مجموعة المبنى بلا فحص
      صلاحية، ثم موضع كاميرا مشتقّ من نصف القطر — و**بلا أي إعادة ضبط لـ
@@ -943,7 +945,7 @@ function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
   // the design's light points the staging draws as fittings: their plain markers step aside
   // for as long as the ceiling they hang from is drawn (an opened view shows the markers)
   const fitted=l==='LIGHT'&&stagingOn&&guestStaging&&stagingLights.size>0&&!opened;
-  r.meshes.forEach(m=>{m.visible=r.visible&&!(walking&&!/^dock/.test(String(m.name).split('|')[3]||''))&&(m.userData.acs_approved?.site?!below:shown(m.userData.floor))&&(!cut||visibleInGuestCut(m.name,warehouse))&&!(staged&&stagingHidden.has(m.name))&&!(fitted&&stagingLights.has(m.name));});}
+  r.meshes.forEach(m=>{m.visible=r.visible&&!(walking&&!/^dock/.test(String(m.name).split('|')[3]||''))&&(m.userData.acs_approved?.site?!below:shown(m.userData.floor)||(floorSel!=='all'&&m.userData.arrives===floorSel))&&(!cut||visibleInGuestCut(m.name,warehouse))&&!(staged&&stagingHidden.has(m.name))&&!(fitted&&stagingLights.has(m.name));});}
   if(guestJoinery)for(const mesh of guestJoinery.children){
     mesh.visible=registry[mesh.userData.sourceLayer]?.visible===true&&shown(mesh.userData.floor)&&!(walkState.active&&mesh.userData.sourceLayer==='DOOR');
   }
@@ -1199,6 +1201,16 @@ function quickColourControls(o){
 function storeyOf(fkey){
   const index=acsFloorIndex(fkey),level=(lastBuilding?.levels||[]).find((row,i)=>acsRenderLevel(row,i).index===index)||null;
   return {level,y:Number.isFinite(level?.elevation)?level.elevation:(index||0)*(lastBuilding?.floor_height||(lastBuilding?.wall_h||3)+.2)};
+}
+// a stair's last steps are shown with the storey they come up to as well (core/stair-parts.mjs)
+function markArrivingStairs(){
+  const box=new THREE.Box3(),parts=[];
+  for(const m of registry.OBJ?.meshes||[]){
+    const level=acsFloorIndex(m.userData.floor);
+    if(level!==null&&stairPart(m.name))parts.push({item:m,level,room:String(m.name).split('|')[2],top:box.setFromObject(m).max.y});
+  }
+  const storeys=(lastBuilding?.levels||[]).map((row,i)=>acsRenderLevel(row,i).index).map(index=>[index,storeyOf('F'+index).y]);
+  for(const [m,index] of arrivingParts(parts,storeys))m.userData.arrives='F'+index;
 }
 /* يفصل قالب الدور إذا كان مشتركاً بين عدّة أدوار، حتى لا يتلوّن باقي الأدوار */
 function isolateTemplate(fkey){
