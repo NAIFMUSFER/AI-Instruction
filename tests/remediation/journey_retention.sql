@@ -73,8 +73,14 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000000b
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000000b"}', true);
 do $$
 begin
+  if current_user <> 'authenticated' or auth.uid() is distinct from '00000000-0000-4000-8000-00000000000b'::uuid
+    or not row_security_active('public.acs_project_members') then
+    raise exception 'Viewer checks require the authenticated role, its subject and active RLS';
+  end if;
   delete from public.acs_project_members where user_id <> auth.uid();
   if found then raise exception 'A member cannot remove another member'; end if;
+  update public.acs_project_members set role = 'editor' where user_id = auth.uid();
+  if found then raise exception 'A viewer cannot promote themselves'; end if;
   delete from public.acs_project_members where user_id = auth.uid();
   if not found then raise exception 'A non-owner may leave'; end if;
   begin
@@ -94,6 +100,14 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-00000000000a
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000000a"}', true);
 do $$
 begin
+  if current_user <> 'authenticated' or auth.uid() is distinct from '00000000-0000-4000-8000-00000000000a'::uuid
+    or not row_security_active('public.acs_project_members') then
+    raise exception 'Owner checks require the authenticated role, its subject and active RLS';
+  end if;
+  if (select count(*) from public.acs_project_members) <> 2
+    or exists (select from public.acs_project_members where user_id = '00000000-0000-4000-8000-00000000000b') then
+    raise exception 'The viewer alone must have left';
+  end if;
   delete from public.acs_project_members where user_id = auth.uid();
   if found then raise exception 'The owner cannot leave'; end if;
   update public.acs_project_members set role = 'viewer' where role = 'editor';
@@ -105,4 +119,24 @@ begin
     raise exception 'Owner must retain access to both reports';
   end if;
 end $$;
+reset role;
+do $$
+begin
+  if (select count(*) from public.acs_project_members) <> 1
+    or not exists (select from public.acs_project_members where role = 'owner'
+      and user_id = '00000000-0000-4000-8000-00000000000a'
+      and project_id = '00000000-0000-4000-8000-000000000001') then
+    raise exception 'Only the original owner membership must remain';
+  end if;
+end $$;
 rollback;
+do $$
+begin
+  if exists (select from auth.users)
+    or exists (select from acs_private.acs_journey_writer)
+    or exists (select from acs_private.acs_journey_events)
+    or exists (select from public.acs_projects where id = '00000000-0000-4000-8000-000000000001') then
+    raise exception 'The retention fixture must roll back completely';
+  end if;
+  raise notice 'PASS idle expiry, active membership RLS, both admin reports and fixture rollback';
+end $$;

@@ -2379,8 +2379,10 @@ document.getElementById('genText').onclick=()=>{
   try {
     const previous=window.ACS.guest&&warehousePrograms.get(lastBuilding);
     const resize=window.ACS.guest&&warehouseResize(txt,lastBuilding,!!previous);
-    if(resize)program=previous;
-    candidate=buildLocal(program,W,D,nF,localFormValues(),resize);
+    if(resize){
+      program=previous;
+      candidate=buildLocal(program,W,D,nF,localFormValues(),resize);
+    } else candidate=buildLocal(txt,W,D,nF);
   }
   catch(error) {
     // Only words this page found no building in, and no storeys, flats or size of a new one, are answered as a change. Its own reason (a size, a count of storeys or

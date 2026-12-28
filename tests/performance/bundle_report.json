@@ -792,8 +792,8 @@
     ],
     "first_party_dynamic_import_count": 91,
     "first_party_module_count": 145,
-    "first_party_total_bytes": 5532049,
-    "guest_route_additional_bytes": 3058628,
+    "first_party_total_bytes": 5532104,
+    "guest_route_additional_bytes": 3058683,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
       "public/app/core/apartment-door-pairs.mjs",
@@ -873,7 +873,7 @@
       "pct_of_first_party_js": 5.51
     },
     "largest_module_pct_of_first_party_js": 5.51,
-    "lazy_bytes": 3874080,
+    "lazy_bytes": 3874135,
     "lazy_declaration_matches_graph": true,
     "lazy_declared": [
       "public/app/generated/workspace-ui.js",
@@ -1038,7 +1038,7 @@
       "public/app/ui/workspace-viewport-selection-runtime.js",
       "public/app/ui/workspace-viewport-selection.js"
     ],
-    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 79 module(s) totalling 3874080 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry; the staging both the guest and the 3D viewer routes carry, by one in each. The measured set and the declared set agree. 106 dynamic import() call(s) exist in total, 91 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
+    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 79 module(s) totalling 3874135 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry; the staging both the guest and the 3D viewer routes carry, by one in each. The measured set and the declared set agree. 106 dynamic import() call(s) exist in total, 91 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
     "modules": [
       {
         "bytes": 304607,
@@ -1049,9 +1049,9 @@
         "pct_of_first_party_js": 5.51
       },
       {
-        "bytes": 303548,
+        "bytes": 303603,
         "group": "ui",
-        "gzip_bytes": 97835,
+        "gzip_bytes": 97844,
         "loaded": "local-route",
         "path": "public/app/ui/workspace-ui-wiring.js",
         "pct_of_first_party_js": 5.49
@@ -2324,7 +2324,7 @@
     "sha256": "69a9ca150442bc6d8f0501fce53002454ae6cd4e3c685be3d962d454b0da8742",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 65913 byte shell and the application JavaScript (5532049 bytes) lives in 145 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 65913 byte shell and the application JavaScript (5532104 bytes) lives in 145 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "empty": false,
     "file_count": 559,

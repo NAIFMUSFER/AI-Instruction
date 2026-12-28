@@ -52,7 +52,7 @@ console.log('PASS: on a phone the invitation is shown, not hidden under the proj
 // door opening onto a drop. A list of rooms is no longer drawn on the device: the generator
 // says what it draws, and the page invites whatever it has no plan for, named or not.
 const wiring=fs.readFileSync('public/app/ui/workspace-ui-wiring.js','utf8');
-const from=wiring.indexOf('function buildLocal(txt,W,D,nF,form=localFormValues()){'),to=wiring.indexOf("document.getElementById('genText').onclick");
+const from=wiring.indexOf('function buildLocal(txt,W,D,nF,form=localFormValues(),resize=null){'),to=wiring.indexOf("document.getElementById('genText').onclick");
 assert.ok(from>0&&to>from,'the local generator is found');
 const local=wiring.slice(from,to);
 assert.ok(!local.includes('parseDescription('),'a list of rooms is not packed into a building');
