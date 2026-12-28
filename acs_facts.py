@@ -7,9 +7,9 @@ This module never reads a description by itself. It
            dropped. What he wrote and no fact holds is named to him;
   rows()   turns the facts that stand into the rows a plan is checked with (acs_brief_check);
   lines()  makes the list he sees. Every word of it is his own or this code's, never the AI's.
-Number words, units, refusals, scopes, room families and sides belong to acs_brief_check, storeys said to
-it and acs_dwelling_zoning, shares to acs_plot_rules, docks to warehouse_planning: they are read from
-there, and acs_facts.json holds only what they lack.
+Number words, units, storeys, refusals, scopes, room families and sides belong to acs_brief_check, shares
+to acs_plot_rules, docks to warehouse_planning: they are read from there, and acs_facts.json holds only
+what they lack.
 """
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ import re
 from pathlib import Path
 
 import acs_brief_check as BC
-import acs_dwelling_zoning as Z
 import acs_plot_rules as PL
 import acs_programs as P
 import warehouse_planning as WP
@@ -380,7 +379,7 @@ def refusals(low):
 # ── the scope his words give ─────────────────────────────────────────────────
 _NAMED_STOREY = re.compile(r"\s*(?:ال)?(?:ارضي|" + BC._ORDINALS + ")")
 _STOREYS = re.compile(r"(?<!\w)[وبلف]{0,2}" + BC._STOREY + "(?P<o>ارضي|" + BC._ORDINALS + r")(?!\w)")
-_GROUND = (re.compile(r"(?<!\w)[وب]?" + BC._STOREY + "ارضي" + BC._E), *(p for p, n in Z._STOREY_SAID if n == "g+"))      # «G+4»
+_GROUND = re.compile(r"(?<!\w)[وب]?" + BC._STOREY + "ارضي" + BC._E)
 _EACH = [re.compile(p) for p in SPEC["each"]]
 _PARTS = tuple((key, re.compile(words)) for key, _, words, _ in BC.ABSENT_SPECS if key in ("basement", "annex"))
 
@@ -518,7 +517,7 @@ def _dual(low):
     return any(not any(a < m.end() and m.start() < b for a, b, _ in numbers(low)) for m in _DUAL_WORD.finditer(low))
 
 
-_ONE_STOREY = re.compile(r"(?<!\w)\w{0,2}(?:دور|طابق)(?!\w)")
+_ONE_STOREY, _TWO_STOREYS = (re.compile(r"(?<!\w)\w{0,2}(?:دور|طابق)" + end + r"(?!\w)") for end in ("", "(?:ين|ان)"))
 
 
 def _pair_of(low):
@@ -527,15 +526,14 @@ def _pair_of(low):
 
 
 def _storeys_unsaid(fact):
-    """«أرضي + 3» holds ground 1 and above 3, «أرضي وأول» above 1, «دور» alone one storey, and «الدور
-    الثاني» two above the ground when that is the least."""
+    """«أرضي + 3» holds ground 1 and above 3, «أرضي وأول» above 1, «دور» alone one storey, «بدورين» two,
+    and «الدور الثاني» two above the ground when that is the least."""
     low = said(fact["quote"]).low
-    got = {v for _, _, values in counts(low) for v in values}
-    totals = {float(n) for _, _, n in BC._found_levels(low, low)} | {float(n) for n in BC._levels_said(low)} \
-        | {float(Z.stated_storeys(fact["quote"]) or 0)}
+    got = {v for _, _, values in counts(low) for v in values} | ({2.0} if _TWO_STOREYS.search(low) else set())
+    totals = {float(n) for _, _, n in BC._found_levels(low, low)} | {float(n) for n in BC._levels_said(low)}
     total, above = fact.get("total"), fact.get("above")
     named = {float(_order(m.group("o"))) for m in _STOREYS.finditer(low)} if fact.get("bound") == "min" else set()
-    return "ground" in fact and not any(p.search(low) for p in _GROUND) \
+    return "ground" in fact and not _GROUND.search(low) \
         or above is not None and above not in got | named and above + 1 not in totals \
         or total is not None and total not in got | totals and not (total == 1 and _ONE_STOREY.search(low))
 

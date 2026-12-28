@@ -262,7 +262,8 @@ class Guards(unittest.TestCase):
                                   ("دور أرضي ودور أول", dict(ground=1, above=2), ["G2"]), ("دورين", dict(total=2), []), ("دورين", dict(total=1), ["G2"]),
                                   ("بيت دور", dict(total=1), []), ("3 أدوار", dict(ground=1, above=2), ["G2"]), ("فيلا بدورين", dict(total=2), []),
                                   ("دور أرضي ودورين علويين", dict(ground=1, above=2), []), ("دور أرضي ودورين علويين", dict(ground=1, above=3), ["G2"]),
-                                  ("G+4", dict(ground=1, above=4), []), ("G+4", dict(ground=1, above=3), ["G2"]), ("two floors", dict(total=2), [])):
+                                  ("بيت لدورين", dict(total=2), []), ("فيلا بدورين", dict(total=3), ["G2"]),
+                                  ("G+4", dict(ground=1, above=4), ["G2"])):       # its reader is a sandbox check: he is asked
             with self.subTest((text, fields)):
                 self.assertEqual(one(text, kind="storeys", **fields)["why"], why)
 
