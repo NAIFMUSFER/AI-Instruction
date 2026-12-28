@@ -141,7 +141,8 @@ const bedroomWords = Object.freeze({ثلاث:3,ثلاثة:3,اربع:4,اربع�
 const wordBedroom = `(?<![\\p{L}\\p{N}.])(?:و\\s*)?(?<word>${Object.keys(bedroomWords).join('|')})\\s+غرف\\s+نوم(?![\\p{L}\\p{N}])`;
 // «فيلا أرضي فقط»، «دور أرضي بس» (FB-04 round 4, F5): one storey; «في الأرضي فقط» is a floor
 // (acs_brief_check._LEVELS_SAID).
-const oneLevel = /(?<![\p{L}\p{N}.])(?:(?:و\s*)?(?:دور|طابق)\s+واحد|(?:(?:دور|طابق)\s+)?ارضي\s+(?:فقط|بس)|(?:دور|طابق)\s+ارضي\s+واحد)(?![\p{L}\p{N}])/gu;
+// A future upper floor is not a second storey now (acs_brief_check._FUTURE_ABOVE).
+const oneLevel = /(?<![\p{L}\p{N}.])(?:(?:و\s*)?(?:دور|طابق)\s+واحد|(?:(?:دور|طابق)\s+)?ارضي\s+(?:فقط|بس)|(?:دور|طابق)\s+ارضي\s+واحد|(?:دور|طابق)\s+ارضي\s+مصمم\s+(?:لتحمل|ليتحمل|يتحمل)\s+(?:اضافه\s+)?(?:دور|طابق)\s+اول\s+(?:مستقبلا?|لاحقا?))(?![\p{L}\p{N}])/gu;
 // Owner launch test 2026-12-02 (A-8): «عمارة سكنية ثلاثة أدوار» read no floor count, and
 // the form then asked «ما عدد الأدوار؟» about a number the brief states in words.
 const wordLevels = `(?<![\\p{L}\\p{N}.])(?:و\\s*)?(?:من\\s+)?(?<word>${Object.keys(bedroomWords).join('|')})\\s+(?:ادوار|طوابق)(?![\\p{L}\\p{N}])`;
@@ -1563,6 +1564,13 @@ const wordsRe = (p, f = 'gu') => new RegExp(jsWords(p), f);
 export const WHEN_SHOWN = Object.freeze({reserved: 'محجوز لاحقًا', optional: 'اختياري — إن أمكن'});
 export const ASSUMED = 'افتراض — عدّله', NOT_CHECKED = 'غير مفحوصة بعد';
 const RESERVED = wordsRe(roomWords.later.reserved, 'u'), OPTIONAL = wordsRe(roomWords.later.optional, 'u');
+const POOL_PROVISION = String.raw`(?:تاسيس|(?:حجز|ترك|تخصيص|تجهيز)\s+(?:مكان|مساحه|موقع))\s+`;
+const POOL_PREP = new RegExp(String.raw`(?<![\p{L}\p{N}_])[وف]?(?:ب|لل)?(?:ال)?` + POOL_PROVISION + String.raw`(?:لل|ل|ال)?$`, 'u');
+export function poolProvisionAt(low, start) {
+  return POOL_PREP.test(low.slice(Math.max(0, start - 45), start));
+}
+const POOL_PREP_NEXT = new RegExp(String.raw`^\s+(?:الان\s+)?مع\s+(?:ال)?` + POOL_PROVISION
+  + String.raw`(?:لل|ل|ال)?(?:مسبحا?|حمام\s+(?:ال)?سباحه)(?![\p{L}\p{N}_])`, 'u');
 const TAASIS_BEFORE = /تاسيس\s+(?:لل|ل|ال)?$/u;
 const COMPOUND_BEFORE = re(`(?:^|\\s)(?:${COUNT_WORD}|[0-9]+)\\s+(?:و\\s*)?$`);
 // The count of a stated size only when the size is said with it, not across another room
@@ -1672,6 +1680,7 @@ const TAIL_WANT = new RegExp('و?' + TAIL_NEW + `(?!${W})`, 'uy');
 const at_ = (re, low, at) => { re.lastIndex = at; return re.test(low); };
 /** [state, to, nextAt] of the words of its clause after an item ruled out at ``end`` (acs_brief_check._tail). */
 function tail(low, end, definite = false, key = null) {
+  if (key === 'pool' && POOL_PREP_NEXT.test(low.slice(end))) return ['ruled', end, null];
   const rest = low.slice(end), stop = TAIL_STOP.exec(rest), limit = end + (stop ? stop.index : rest.length);
   const starts = itemStarts(low).filter(s => end < s && s < limit), words = [];
   const name = w => w.startsWith('لل') || (definite && w.startsWith('ال') && !NOT_NAME.has(w)) || nameRest(key).has(w.replace(/^ال/u, ''));
@@ -1843,7 +1852,8 @@ export function ruledMentions(low) {
     const exc = EXCEPT_BEFORE.exec(before), be = joined ? null : BE_BEFORE.exec(before);
     const filled = joined ? null : RULED_FILLED.exec(before);
     const head = heads.find(h => h[1] <= start && start < h[2]);
-    if (head) {
+    if (key === 'pool' && poolProvisionAt(low, start)) state = 'neutral';
+    else if (head) {
       if (!SIZED_NEXT.test(low.slice(end))) {      // «بدون: مسبح، مصعد»
         [state, upto, nextAt] = tail(low, end, definite, key);
         from = head[0]; to = state === 'ruled' ? end : upto;
@@ -2258,9 +2268,10 @@ export function statedRooms(brief) {
   found ??= [...low.matchAll(wordsRe(roomWords.elements.find(e => e.key === 'elevator').brief))].find(m => !negated(m.index, m.index + m[0].length) && when(m.index + m[0].length) === 'reserved');
   if (found) add('stated_space_present', found.index, found.index + found[0].length, lift.label, WHEN_SHOWN.reserved, 1, {key: lift.key, when: 'reserved'});
   // Capacity (acs_brief_check._capacity): no area per person is assumed.
+  const excludedCapacity = wordsRe(roomWords.capacity.excluded, 'u');
   for (const m of low.matchAll(wordsRe(roomWords.capacity.pattern, 'gud'))) {
-    const n = Number(m[1]), end = m.index + m[0].length;
-    if (!n || negated(m.index, end)) continue;
+    const n = Number(m[1].replace(',', '')), end = m.index + m[0].length;
+    if (!n || negated(m.index, end) || excludedCapacity.test(low.slice(Math.max(0, m.index - 60), m.index))) continue;
     const [s2, e2] = m.indices[2], who = chars.slice(where[s2], throughMarks(where[e2 - 1] + 1)).join('');
     add('stated_capacity', m.index, end, roomWords.capacity.label, n + ' ' + who + ' — ' + NOT_CHECKED, n, {unit: 'people'}, true);
   }
@@ -2447,6 +2458,11 @@ function analyzeOwnText(brief) {
     const groundAfter=/^\s+(?:غير|عدا|ماعدا|بخلاف|فوق)\s+(?:(?:ال)?(?:دور|طابق)\s+)?(?:ال)?ارضي(?![\p{L}\p{N}])/u;
     const groundBefore=/(?:^|[\s،.,])(?:ال)?ارضي\s*(?:\+|و|زائد)\s*$/u;
     const levelCount=(n,match)=>{
+      if (match[0].includes('مصمم')) {
+        const end = match.index + match[0].length;
+        const denied = ENTRY_NEGATED.test(text.slice(Math.max(0, match.index - 18), match.index));
+        if ((denied && !kept(text, match.index, end)) || ENTRY_NOT_NEEDED.test(text.slice(end, end + 30))) return;
+      }
       if(notTheFloors.test(text.slice(Math.max(0,match.index-12),match.index)))return;
       const after=text.slice(match.index+match[0].length).match(groundAfter);
       // «أرضي و7 أدوار»: the «و» may be read with the count.

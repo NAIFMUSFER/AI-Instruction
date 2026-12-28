@@ -8,7 +8,7 @@ import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
 import { confirmedFlats, localAccessRequest } from './brief-decisions.mjs';
 import { preview as plotPreview, statedSetbacks, flatsWords, floorsWords } from './plot-rules.mjs';
 import { NEGATION, NOT_NEEDED, flatRooms, flatsEachFloor, roomSizes, statedShapes, statedFeatures, ruledOutWords, floorsKept, briefLevelCap,
-  levelCapQuestion, unclearItems, unclearQuestion } from './brief-program.mjs';
+  levelCapQuestion, unclearItems, unclearQuestion, poolProvisionAt } from './brief-program.mjs';
 import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 import { roomMinimums } from '../generated/requirement-metrics.mjs';
 import { asksBeyond, changeParts, changeWords, normalize, otherEntrance, ITS_OWN, SIDE_THEN_USE, TAKES_IT, withoutElsewhere } from './written-change.mjs';
@@ -1839,7 +1839,7 @@ function buildRequestedApartment(t,form,options) {
       'تضيف المسودة المجانية سطحاً غير مشغول بلا غرف أو منشآت؛ '+[...new Set(roofItems)].join('، ')+' تحتاج إلى توزيع آخر.');
   if(/غرف(?:ه|ة)?\s+(?:لل)?(?:خادمه|خدامه|عامله|سائق|سواق)/.test(offRoof))
     cannotDraw('staff_room','غرفة خادمة أو سائق: لا ترسمها المسودة المجانية','ترسم المسودة المجانية غرف الشقة المعتادة فقط؛ غرفة الخادمة أو السائق تحتاج إلى توزيع آخر.');
-  if(/(?<![ء-ي])(?:و|ب)?(?:ال)?مسبح(?![ء-ي])/.test(positive))
+  if([...positive.matchAll(/(?<![ء-ي])(?:و|ب)?(?:ال)?مسبح(?![ء-ي])/g)].some(m=>!poolProvisionAt(positive,m.index)))
     cannotDraw('pool','مسبح: لا ترسمه المسودة المجانية','لا ترسم المسودة المجانية مسبحاً.');
   // The local plan always reserves one elevator shaft beside the shared stair.
   // «ما أبي مصعد», «مو لازم مصعد», «المصعد مو لازم» rule it out as «بدون مصعد» does (review 51).

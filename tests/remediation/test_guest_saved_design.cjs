@@ -35,10 +35,19 @@ const projects=page=>page.evaluate(async()=>{
  const out={},P=window.ACS.persistence;
  for(const {name} of await indexedDB.databases()){
   if(!/^acs_guest/.test(name))continue;
-  const db=await new Promise((yes,no)=>{const r=indexedDB.open(name);r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error);});
-  const rows=await new Promise((yes,no)=>{const r=db.transaction('records').objectStore('records').getAll();r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error);});
-  db.close();
-  const pick=P.chooseRecovery(rows);if(pick.chosen)out[name]=P.decode(pick.chosen).project;
+  // An autosave can finish deleting its failed archive after databases()
+  // resolves. A read-only test must not recreate it with an empty schema.
+  const db=await new Promise((yes,no)=>{
+   const r=indexedDB.open(name);let absent=false;
+   r.onupgradeneeded=e=>{absent=e.oldVersion===0;r.transaction.abort();};
+   r.onsuccess=()=>yes(r.result);
+   r.onerror=()=>absent&&r.error.name==='AbortError'?yes(null):no(r.error);
+  });
+  if(!db)continue;
+  try{
+   const rows=await new Promise((yes,no)=>{const r=db.transaction('records').objectStore('records').getAll();r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error);});
+   const pick=P.chooseRecovery(rows);if(pick.chosen)out[name]=P.decode(pick.chosen).project;
+  }finally{db.close();}
  }
  return out;
 });
@@ -102,6 +111,21 @@ async function failedArchive(browser){
   assert.deepEqual(state.unsaved,[true],'a missing live project is shown as unsaved');
   assert.deepEqual(state.afterListing,[],'a read does not re-create the missing database');
   assert.deepEqual(state.retried,[[true,'تصميم الاستعادة']],'retry produces one readable project');
+  await page.evaluate(()=>{
+   const list=IDBFactory.prototype.databases;
+   IDBFactory.prototype.databases=async function(){
+    const actual=await list.call(this);
+    IDBFactory.prototype.databases=list;
+    return [{name:'acs_guest_draft_already_deleted',version:2},...actual];
+   };
+  });
+  // Load the studio persistence decoder for the inventory helper on this fixture page.
+  await page.evaluate(async()=>{
+   const {ACS_TRUST}=await import('/app/trust/core.js');
+   window.ACS={...window.ACS,persistence:ACS_TRUST.persistence};
+  });
+  assert.equal(Object.keys(await projects(page)).length,1,'inventory still verifies the real archive');
+  assert.equal(await page.evaluate(async()=>(await indexedDB.databases()).length),1,'inspection did not recreate a deleted archive');
   assert.deepEqual(backend,[]);
   console.log('PASS failed archive cleanup, stale list, unsaved current design and retry');
  }finally{await context.close();}

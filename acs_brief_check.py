@@ -560,7 +560,11 @@ def _first_sentence(text):
 
 # Study corpus 2026-12-10: «برج سكني 46 دور» and «عمارة 18 دور» (a count from eleven up
 # takes the singular), «المبنى 14.4 × 13.4 م ودورين», «دورين عيادات ودور مكاتب» (three).
+# The stated storey is the ground floor. A possible future addition is
+# neither another current storey nor evidence of structural capacity.
+_FUTURE_ABOVE = re.compile(_B + r"(?:دور|طابق)\s+ارضي\s+مصمم\s+(?:لتحمل|ليتحمل|يتحمل)\s+(?:اضافه\s+)?(?:دور|طابق)\s+اول\s+(?:مستقبلا?|لاحقا?)" + _E)
 _LEVELS_SAID = (
+    (_FUTURE_ABOVE, 1),
     (re.compile(_B + r"و?(?:من\s+)?(?:دورين|دوران|طابقين|طابقان)" + _E + r"(?!\s*(?:ال)?مياه|\s+(?:علوي|اضافي)\S*)"), 2),
     (re.compile(_B + r"و?(?:دور|طابق)\s+واحد" + _E), 1),
     # «فيلا أرضي فقط»، «دور أرضي بس» (FB-04 round 4, F5): one storey; «في الأرضي فقط» is a floor.
@@ -846,6 +850,10 @@ def _found_levels(low, sentence):
             found.append((m.start(), m.end(), 2))
     for pattern, value in _LEVELS_SAID:
         for m in pattern.finditer(sentence):
+            if pattern is _FUTURE_ABOVE:
+                denied = _NEGATED.search(sentence[max(0, m.start() - 18):m.start()])
+                if (denied and not kept(sentence, m.start(), m.end())) or _NOT_NEEDED.match(sentence[m.end():m.end() + 30]):
+                    continue
             if _SPANS.search(sentence[max(0, m.start() - 30):m.end()]) or _NOT_THE_FLOORS.search(sentence[max(0, m.start() - 12):m.start()]):
                 continue
             if any(s <= m.start() < e for s, e, _ in found):
@@ -1502,6 +1510,8 @@ def _sizes(reader):
             count = _count(said.group("n"))
         level = reader.level_at(m.start())
         if family == "pool":
+            if _pool_prep(reader.low, m.start()):
+                continue  # dimensions of the provision stay in the brief
             reader.add("stated_pool_size_m", m.start(), end, "المسبح", conversion + _pair(a, b),
                        round(a * b, 2), sides=[a, b])
             continue
@@ -2523,6 +2533,17 @@ LIFT_SHAFT = ROOM_WORDS["lift_shaft"]
 _LIFT_SHAFT_WORDS = re.compile(LIFT_SHAFT["brief"])
 _TAASIS_BEFORE = re.compile(r"تاسيس\s+(?:لل|ل|ال)?$")
 
+# A provision or reserved site is not an instruction to construct a pool.
+# Bare «تجهيز مسبح» stays an ordinary pool request.
+_POOL_PROVISION = r"(?:تاسيس|(?:حجز|ترك|تخصيص|تجهيز)\s+(?:مكان|مساحه|موقع))\s+"
+_POOL_PREP = re.compile(r"(?<!\w)[وف]?(?:ب|لل)?(?:ال)?" + _POOL_PROVISION + r"(?:لل|ل|ال)?$")
+_POOL_FEATURE = _POOL_PROVISION + r"(?:لل|ل|ال)?(?:مسبحا?|حمام\s+(?:ال)?سباحه)"
+_POOL_PREP_NEXT = re.compile(r"\s+(?:الان\s+)?مع\s+(?:ال)?" + _POOL_FEATURE + r"(?!\w)")
+
+
+def _pool_prep(low, start):
+    return _POOL_PREP.search(low, max(0, start - 45), start)
+
 
 def _when(reader, end):
     """"reserved" («مستقبلًا»، «لاحقًا») or "optional" («اختياري»، «إن أمكن») when the words
@@ -2546,6 +2567,8 @@ _INSTEAD = re.compile(r"(?:^|\s)(?:بدل|بدلا\s+(?:من|عن)|عوضا\s+ع
 def _presence(reader):
     for key, words, _, _, label in PRESENCE:
         for m in re.finditer(words, reader.low):
+            if key == "pool" and _pool_prep(reader.low, m.start()):
+                continue  # a separate explicit request for a pool still counts
             head = _WORD_PREFIX.search(reader.low, max(0, m.start() - 4), m.start())
             word = m.start() - len(head.group(0)) if head else m.start()
             if reader.negated(word, m.end(), later=False) or _INSTEAD.search(reader.low, max(0, word - 30), word) \
@@ -2773,6 +2796,8 @@ def _tail(low, end, definite=False, key=None):
     above): state "ruled" when there are none, or TAIL_OK's alone, else "unclear"; ``to`` where
     those words end; ``next_at`` where the next item said after «و» begins, if it ends them.
     ``key``: the item's, whose own label words finish its name («بدون سينما منزلية»)."""
+    if key == "pool" and _POOL_PREP_NEXT.match(low, end):
+        return "ruled", end, None  # «بدون مسبح الآن مع تأسيس مسبح»
     stop = _TAIL_STOP.search(low, end)
     limit = stop.start() if stop else len(low)
     starts = [s for s in _item_starts(low) if end < s < limit]
@@ -3023,7 +3048,9 @@ def ruled_mentions(low):
         be = None if joined else _BE_BEFORE.search(before)
         filled = None if joined else _RULED_FILLED.search(before)
         head = next((h for h in heads if h[1] <= start < h[2]), None)
-        if head:
+        if key == "pool" and _pool_prep(low, start):
+            state = "neutral"  # even a negated provision does not rule out a pool
+        elif head:
             if not _SIZED_NEXT.match(low, end):                         # «بدون: مسبح، مصعد»
                 state, to, next_at = _tail(low, end, definite, key)
                 said_from, said_to = head[0], (end if state == "ruled" else to)
@@ -3653,14 +3680,16 @@ def unclear_note(item):
 CAPACITY_LABEL = ROOM_WORDS["capacity"]["label"]
 NOT_CHECKED = "غير مفحوصة بعد"
 _CAPACITY = re.compile(ROOM_WORDS["capacity"]["pattern"])
+_CAPACITY_EXCLUDED = re.compile(ROOM_WORDS["capacity"]["excluded"])
 
 
 def _capacity(reader):
     """«يتسع 500 مصلٍ»، «بسعة 300 طالب» (G-04): the capacity the owner states is a row,
     said «غير مفحوصة بعد» until ACS can check it. No area per person is assumed."""
     for m in _CAPACITY.finditer(reader.low):
-        n = int(m.group(1))
-        if not n or reader.negated(m.start(), m.end()):
+        n = int(m.group(1).replace(",", ""))
+        if (not n or reader.negated(m.start(), m.end())
+                or _CAPACITY_EXCLUDED.search(reader.low, max(0, m.start() - 60), m.start())):
             continue
         who = reader.brief[reader.where[m.start(2)]:reader.through_marks(reader.where[m.end(2) - 1] + 1)]
         reader.add("stated_capacity", m.start(), m.end(), CAPACITY_LABEL, "%d %s — %s" % (n, who, NOT_CHECKED), n,
@@ -4379,6 +4408,14 @@ UNSUPPORTED_WORDS = (
         "en": r"(?:electrical|plumbing|hvac|mep)\s+(?:design|drawings|plans|load\s+calculations)",
         "shown": "تصميم شبكات الخدمات غير مدعوم. راجع المخطط المعماري مع مهندس مختص",
         "note": "وتحتاج مخططات التمديدات وحساب الأحمال إلى مهندس مختص.",
+    },
+    {
+        "key": "pool_preparation",
+        "name": "التجهيز لمسبح مستقبلي",
+        "ar": _POOL_FEATURE + r"(?:\s+(?:للمستقبل|مستقبلي|مستقبلا?))?",
+        "en": r"(?!)",  # this distinction in the presence reader is Arabic only
+        "shown": "التحقق من تجهيزات المسبح غير مدعوم. لا يلزم تنفيذ المسبح الآن",
+        "note": "ولا يتحقق المخطط من التمديدات أو يفرض تنفيذ المسبح الآن.",
     },
 )
 

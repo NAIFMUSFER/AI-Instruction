@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as local from '../../public/app/core/local-apartment.mjs';
-import {statedFeatures, statedShapes, notDone, namesBasement, buildBriefProgram, requirementLabel,
+import {analyzeBrief, ruledMentions, statedFeatures, statedShapes, notDone, namesBasement, buildBriefProgram, requirementLabel,
   FEATURE_METRIC, NOT_DONE_METRICS, SHAPE_SHOWN} from '../../public/app/core/brief-program.mjs';
 import {unsupportedWords} from '../../public/app/generated/unsupported-words.mjs';
 
@@ -29,6 +29,22 @@ const said=brief=>statedFeatures(brief).map(r=>[r.label,r.expected]);
   assert.equal([...'مجلس بقبة وسقف جملون'].slice(rows[1].source_span.start,rows[1].source_span.end).join(''),'سقف جملون');
   for(const f of unsupportedWords) assert.doesNotMatch(f.shown.replace('ACS',''),/[A-Za-z]/,f.key+' says it in plain Arabic');
   console.log('PASS A: «قبة»، «سقف جملون»، «دبل هايت» are rows in his words; «بدون قبة»، «احذف القبة»، «مراقبة» are not');
+}
+
+// A planned provision is disclosed before starting, separately from a pool needed now.
+{
+  for (const [brief,label] of [['تأسيس حمام سباحة','تأسيس حمام سباحة'],['تأسيس مسبح 4×8','تأسيس مسبح'],
+    ['بدون مسبح الآن مع تأسيس مسبح','تأسيس مسبح'],['حجز مساحة للمسبح','حجز مساحة للمسبح']]) {
+    const program=buildBriefProgram({brief,type:'residential',width:'20',depth:'25',levels:'1',rows:[]});
+    assert.deepEqual(notDone(program.requirements), [{label,shown:shown.pool_preparation}]);
+  }
+  assert.deepEqual(ruledMentions('بدون مسبح الان مع تاسيس مسبح').map(m=>m.state), ['ruled','neutral']);
+  assert.deepEqual(ruledMentions('بدون تاسيس مسبح').map(m=>m.state), ['neutral']);
+  for (const brief of ['بدون تأسيس مسبح','تجهيز مسبح','مسبح 4×8']) assert.deepEqual(said(brief),[]);
+  for (const brief of ['لا أريد دور أرضي مصمم يتحمل دور أول مستقبلاً','ما أبي دور أرضي مصمم يتحمل دور أول مستقبلاً'])
+    assert.equal(analyzeBrief(brief).candidates.some(r=>r.metric==='level_count'),false);
+  for (const [brief,n] of [['دور أرضي مصمم يتحمل دور أول مستقبلاً',1],['دور أرضي وأول',2]])
+    assert.deepEqual(analyzeBrief(brief).candidates.filter(r=>r.metric==='level_count').map(r=>r.expected),[n]);
 }
 
 // B · before a paid run the page lists, once each, the shapes and elements it will not draw.
@@ -60,6 +76,11 @@ const said=brief=>statedFeatures(brief).map(r=>[r.label,r.expected]);
   const BASE='عمارة سكنية 3 أدوار، عرض المبنى 20 م وعمقه 25 م، شقتين في كل دور';
   const asked=local.apartmentConfirmation(local.apartmentFromBrief(BASE+'، مدخل بقبة ومشربيات على الواجهة',{},{}));
   assert.deepEqual(asked.notDrawn.filter(n=>n.includes('غير مدعوم')),['«قبة»: '+shown.dome,'«مشربيات»: '+shown.mashrabiya],JSON.stringify(asked.notDrawn));
+  const poolNotes=s=>local.apartmentConfirmation(local.apartmentFromBrief(BASE+'، '+s,{},{})).notDrawn.filter(n=>n.includes('مسبح'));
+  assert.deepEqual(poolNotes('تأسيس مسبح'),['«تأسيس مسبح»: '+shown.pool_preparation]);
+  assert.deepEqual(poolNotes('بدون تأسيس مسبح'),[]);
+  assert.deepEqual(poolNotes('بدون مسبح الآن مع تأسيس مسبح'),['«تأسيس مسبح»: '+shown.pool_preparation]);
+  assert.deepEqual(poolNotes('مسبح وتأسيس مسبح'),['«تأسيس مسبح»: '+shown.pool_preparation,'مسبح: لا ترسمه المسودة المجانية']);
   const plainModel=local.apartmentFromBrief(BASE,{},{});
   assert.deepEqual(local.apartmentConfirmation(plainModel).notDrawn.filter(n=>n.includes('غير مدعوم')),[]);
   let refused;

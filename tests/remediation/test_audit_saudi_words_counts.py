@@ -338,6 +338,21 @@ class OtherBuildingCounts(unittest.TestCase):
             self.assertIn((family, n), self.rows(brief, "stated_room_count"), brief)
         self.assertEqual(self.rows("مستوصف فيه 8 عيادات", "stated_room_count"), [(None, 8)])
 
+    def test_capacity_keeps_the_full_grouped_count_and_original_evidence(self):
+        for phrase, n in (("يتسع 2,500 مصلي", 2500), ("لحوالي 11,400 مصلي", 11400),
+                          ("لـ١٬٣٠٠ طالب", 1300), ("لـ2500 موظف", 2500),
+                          ("تتسع حتى 1,100 شخص", 1100), ("٢٬٤٠٠ مقعد", 2400)):
+            items = rows("قاعة " + phrase, "stated_capacity")
+            self.assertEqual([(r["expected"], r["evidence"]) for r in items], [(n, phrase)])
+        self.assertEqual([r["expected"] for r in rows("رجال لـ3,000 شخص ونساء لـ1,500 شخص", "stated_capacity")],
+                         [3000, 1500])
+        for phrase in ("لا أحتاج قاعة تتسع حتى ١٬٥٠٠ شخص", "لا أريد مكتب لـ2500 موظف",
+                       "سعة 1,25 شخص", "يتسع 120,300 مصلي", "مساحة 1,500 م²", "غرفة طعام لـ 12 شخص"):
+            self.assertFalse(rows(phrase, "stated_capacity"), phrase)
+
+        fresh = "لا أريد قاعة لـ1,500 شخص، أحتاج قاعة لـ2,500 شخص"
+        self.assertEqual([r["expected"] for r in rows(fresh, "stated_capacity")], [2500])
+
     def test_capacity_said_in_other_words(self):
         for brief, n in (("مطعم 120 كرسي", 120), ("مسرح 450 مقعد", 450), ("قاعة مناسبات 600 ضيف", 600),
                          ("مسجد يكفي 200 مصلي", 200), ("روضة أطفال 15 فصل لحوالي 450 طفل", 450)):
