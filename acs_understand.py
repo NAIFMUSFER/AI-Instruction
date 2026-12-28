@@ -1107,6 +1107,7 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
     completion_chars · attempts · complete.
     """
     tel = telemetry if telemetry is not None else {}
+    tel.setdefault("_let_go", 0)          # call_llm starts it at 0 for each call
     tel.setdefault("stage", stage)
     tel.setdefault("complete", False)
     try:
