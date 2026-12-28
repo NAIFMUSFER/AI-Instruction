@@ -166,6 +166,7 @@ jobs:
                    tests/remediation/test_negation_clause.py \
                    tests/remediation/test_negation_requirements.py \
                    tests/remediation/test_extra_level_question.py \
+                   tests/remediation/test_start_not_stopped.py \
                    tests/remediation/test_ask_before_designer.py \
                    tests/remediation/test_core_gap_snap.py \
                    tests/remediation/test_layout_unmet_draft.py \
@@ -1483,6 +1484,7 @@ jobs:
             tests/remediation/test_neighbour_openings_page.mjs \
             tests/remediation/test_object_library.mjs \
             tests/remediation/test_section_cut.mjs \
+            tests/remediation/test_start_doubts.mjs \
             tests/remediation/test_typed_lines.mjs \
             tests/remediation/test_show_tab_tooltips.mjs
           node tests/lib/run.js tests/remediation/test_geometry_delivery_browser.js
