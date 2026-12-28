@@ -3,6 +3,7 @@
 :root {
   /* The guest's invite and «let the designer size it» green (VB-03: colours live in tokens). */
   --guest-invite: #1f5f4a;
+  --guest-warning-line: #bf7411;
 }
 #acsGuestBanner {
   position: fixed;
@@ -744,21 +745,21 @@ body.acs-guest:not(.acs-member-studio) #left > #status[data-refused=true] { max-
 #guestConfirmReview:not([hidden]) {
   display:flex; gap:10px; align-items:flex-start; cursor:pointer;
   font:600 14px/1.7 system-ui,sans-serif; margin:12px 0 0; padding:10px;
-  background:#e3f1e9; border:1px solid #94b9a7; color:#1c4535; border-radius:8px;
+  background:var(--ui-info-bg); border:1px solid var(--ui-info-border); color:var(--ui-info-text); border-radius:8px;
 }
 #guestConfirmReview #guestConfirmAccept {
-  appearance:auto; accent-color:#1f6f5c; flex:0 0 21px; width:21px; height:21px;
+  appearance:auto; accent-color:var(--ui-primary); flex:0 0 21px; width:21px; height:21px;
   min-height:21px; margin:2px 0 0; padding:0; cursor:pointer;
 }
-#guestConfirmReview #guestConfirmAccept:focus-visible { outline:3px solid #31775c; outline-offset:3px; }
+#guestConfirmReview #guestConfirmAccept:focus-visible { outline:3px solid var(--ui-focus); outline-offset:3px; }
 :is(#guestSoftwareStudio,#left) #guestConfirmDraw:disabled {
-  background:#e1e7e4; border:1px solid #afbeb7; color:#42564d; opacity:1; cursor:not-allowed;
+  background:var(--ui-surface-2); border:1px solid var(--ui-border-strong); color:var(--ui-text-2); opacity:1; cursor:not-allowed;
 }
 #guestDraftReview { min-width:0; font:14px/1.65 system-ui,sans-serif; }
 #guestDraftReview summary { cursor:pointer; font-weight:700; line-height:1.6; padding-block:5px; }
 #guestDraftReview[open] summary { margin-bottom:10px; }
 #guestDraftReview [data-warn], #guestConfirm:has(#guestConfirmReview:not([hidden])) [data-warn] {
-  padding:5px 8px; border-inline-start:3px solid #bf7411;
+  padding:5px 8px; border-inline-start:3px solid var(--guest-warning-line);
 }
 #guestDraftReview .guest-confirm-sizes,
 #guestConfirm:has(#guestConfirmReview:not([hidden])) .guest-confirm-sizes {

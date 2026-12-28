@@ -517,6 +517,10 @@ jobs:
           bash tools/ci_run.sh --log logs/chromium-browser.log \
                --label "guest draft (FB-04)" --runner "node" \
                    tests/remediation/test_local_apartment.mjs || rc=1
+          # Check the independent entrance, brief review and recovery on every pull request.
+          bash tools/ci_run.sh --log logs/chromium-browser.log \
+               --label "west-core guest journeys" --runner "node" \
+                   tests/remediation/test_guest_west_core.cjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
@@ -641,7 +645,11 @@ jobs:
   # had grown to 41 minutes of their 45, and a runner 13% slower was cancelled with nothing failed
   # (the first run of PR #575).
   chromium-visitor-pages:
-    name: 3d · Real Chromium visitor page suites (Playwright — this job MAY use the network)
+    name: 3d · Real Chromium visitor page suites (Playwright — this job MAY use the network) · ${{ matrix.suite }}
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [page, editing]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -665,6 +673,7 @@ jobs:
       - name: Install pinned Python dependencies for the page suites
         run: python -m pip install -r requirements.txt -r requirements-dev.txt
       - name: Visitor page suites and the frame-rate harness
+        if: matrix.suite == 'page'
         shell: bash
         run: |
           set -o pipefail
@@ -680,6 +689,14 @@ jobs:
                    tests/remediation/test_guest_ui_polish.cjs \
                    tests/remediation/test_landing_first_paint.cjs \
                    tests/remediation/test_performance.js || rc=1
+          exit $rc
+      - name: Guest editing and saved designs
+        if: matrix.suite == 'editing'
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p logs
+          rc=0
           # The visitor's own work, on a phone and a computer: the phone's back button, the box for a
           # change in words, a design kept when another takes its place, a phone held sideways.
           bash tools/ci_run.sh --log logs/chromium-browser.log \
@@ -692,7 +709,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
-          name: log-chromium-visitor-pages
+          name: log-chromium-visitor-pages-${{ matrix.suite }}
           path: logs/
           if-no-files-found: warn
 
@@ -1226,7 +1243,13 @@ jobs:
   # become optional through path filters. This is a code gate, not a production
   # deployment or real-provider acceptance claim.
   delivery-critical:
-    name: Delivery critical journeys
+    name: Delivery critical journeys · ${{ matrix.suite }}
+    # Keep the required job as one matrix. Software-rendered visits alone
+    # took 37 minutes on the rehearsal, before the contract checks.
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [contracts, guest, workspace]
     runs-on: ubuntu-24.04
     # The browser suites of the 3D viewers run beside it in delivery-critical-viewers: together
     # they had grown to 43 minutes of the 55 on a usual runner (2026-12-06), and a runner 40%
@@ -1273,6 +1296,7 @@ jobs:
           bash tools/vendor.sh
           npx playwright install --with-deps chromium
       - name: Paid admission, geometry, exports and release negative witnesses
+        if: matrix.suite == 'contracts'
         shell: bash
         run: |
           set -euo pipefail
@@ -1362,6 +1386,7 @@ jobs:
             tests/remediation/test_warehouse_planning.py \
             tests/remediation/test_live_generation_verdict.py
       - name: Canonical generated sources agree with tracked outputs
+        if: matrix.suite == 'contracts'
         shell: bash
         run: |
           set -euo pipefail
@@ -1378,6 +1403,7 @@ jobs:
           python tools/build_guest_apartment_usdz.py --check
           # The generators without a --check are run and compared by tests/deploy/verify_deploy.sh.
       - name: Revision races and Arabic frontend contracts
+        if: matrix.suite == 'contracts'
         shell: bash
         run: |
           set -euo pipefail
@@ -1509,12 +1535,12 @@ jobs:
             tests/remediation/test_show_tab_tooltips.mjs
           node tests/lib/run.js tests/remediation/test_geometry_delivery_browser.js
           node tests/lib/run.js tests/remediation/test_delivery_pdf_browser.js
-      - name: Real Chromium guest, private-workspace fixture and approved-artifact views
-        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' }}
+      - name: Real Chromium guest journeys
+        if: matrix.suite == 'guest'
         shell: bash
         run: |
           set -euo pipefail
-          bash tools/ci_run.sh --log logs/delivery-browser.log --label "delivery critical Chromium" --runner node \
+          bash tools/ci_run.sh --log logs/delivery-guest.log --label "delivery critical Chromium guest" --runner node \
             tests/remediation/test_guest_workspace.cjs \
             tests/remediation/test_guest_dxf_import.cjs \
             tests/remediation/test_guest_intro.cjs \
@@ -1525,7 +1551,13 @@ jobs:
             tests/remediation/test_guest_brief_transfer.cjs \
             tests/remediation/test_guest_save_recovery.cjs \
             tests/remediation/test_guest_warehouse_plan.cjs \
-            tests/remediation/test_guest_landing_wait.cjs \
+            tests/remediation/test_guest_landing_wait.cjs
+      - name: Real Chromium private-workspace fixture and approved-artifact views
+        if: matrix.suite == 'workspace'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/ci_run.sh --log logs/delivery-workspace.log --label "delivery critical Chromium workspace" --runner node \
             tests/remediation/test_connected_workspace_browser.cjs \
             tests/remediation/test_approval_differences_browser.cjs \
             tests/remediation/test_design_reference_consent_browser.cjs \
@@ -1541,7 +1573,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
-          name: log-delivery-critical
+          name: log-delivery-critical-${{ matrix.suite }}
           path: logs/
           if-no-files-found: error
           retention-days: 30
