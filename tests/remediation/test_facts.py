@@ -248,6 +248,7 @@ class Guards(unittest.TestCase):
         self.assertEqual(one("مجلس ٤ × ٥٫٥", **size, w=4, d=5.5)["why"], [])
         self.assertEqual(one("مجلس ٤ × ٥٫٥", **size, w=5.5, d=5.5)["why"], ["G2"])
         self.assertEqual(one("مجلسين 5 × 6", **size, w=2, d=6)["why"], ["G2"], "a number beside the pair is no side")
+        self.assertEqual(one("مجلس 5 متر في 7 متر ونص", **size, w=5, d=7.5)["why"], [])
 
     def test_g2_a_share_is_no_length(self):
         text = "نسبة البناء 60٪"
@@ -259,7 +260,9 @@ class Guards(unittest.TestCase):
         for text, fields, why in (("أرضي وثلاثة أدوار", dict(ground=1, above=3), []), ("أرضي + 3", dict(ground=1, above=3), []),
                                   ("أرضي + 3", dict(ground=1, above=4), ["G2"]), ("دور أرضي ودور أول", dict(ground=1, above=1), []),
                                   ("دور أرضي ودور أول", dict(ground=1, above=2), ["G2"]), ("دورين", dict(total=2), []), ("دورين", dict(total=1), ["G2"]),
-                                  ("بيت دور", dict(total=1), []), ("3 أدوار", dict(ground=1, above=2), ["G2"])):
+                                  ("بيت دور", dict(total=1), []), ("3 أدوار", dict(ground=1, above=2), ["G2"]), ("فيلا بدورين", dict(total=2), []),
+                                  ("دور أرضي ودورين علويين", dict(ground=1, above=2), []), ("دور أرضي ودورين علويين", dict(ground=1, above=3), ["G2"]),
+                                  ("G+4", dict(ground=1, above=4), []), ("G+4", dict(ground=1, above=3), ["G2"]), ("two floors", dict(total=2), [])):
             with self.subTest((text, fields)):
                 self.assertEqual(one(text, kind="storeys", **fields)["why"], why)
 
@@ -279,6 +282,12 @@ class Guards(unittest.TestCase):
         self.assertEqual([x["why"] for x in reading["lines"]], [["G5"]] * 3)
         self.assertEqual([[c["text"] for c in q["choices"]] for q in reading["questions"]],
                          [["لكل دور", "للمبنى كله"], ["لكل شقة", "للمبنى كله"], ["لكل شقة", "للمبنى كله"]])
+
+    def test_g5_a_scope_said_after_its_thing_ends_there(self):
+        for text, quote, role in (("حمام لكل غرفة ومطبخ كبير", "ومطبخ كبير", "kitchen"), ("شقتين في كل دور ومغسلة مشتركة", "ومغسلة مشتركة", "laundry")):
+            with self.subTest(text):
+                self.assertEqual(self.why(text, fact("rooms", quote, role=role)), [])
+        self.assertEqual(self.why("كل شقة فيها غرفتين ومطبخ", fact("rooms", "ومطبخ", role="kitchen")), ["G5"])
 
     def test_g5_another_scope_than_his_words(self):
         text = "الدور الأول فيه 4 غرف نوم"
@@ -490,8 +499,15 @@ class RightReadings(unittest.TestCase):
                          fact("flats", "و٦ وحدات", value=6, only="بغرفتين", part_of=True), fact("parking", "ومواقف لا تقل عن ٢٠ موقفاً", value=20, bound="min"))
         self.assertEqual([(r["metric"], r["expected"]) for r in rows],
                          [("stated_units_per_level", 24), ("stated_told", 1), ("stated_told", 1), ("stated_parking_count", 20)])
-        self.assertEqual(rows[1]["label"], "منها 18 شقة («بغرفة نوم واحدة»)")
+        self.assertEqual(rows[1]["label"], "منها 18 وحدة سكنية («بغرفة نوم واحدة»)")
         self.assertEqual((rows[0]["scope"], self.reading["questions"]), ("building", []))
+
+    def test_dwellings_keep_the_name_he_gave_them(self):
+        for quote, value, printed in (("7 فلل", 7, "7 فلل"), ("فيلتين", 2, "فيلتان"), ("4 شاليهات", 4, "4 شاليهات"), ("6 شقق", 6, "6 شقق"), ("شقة", None, "شقة"),
+                                      ("24 وحدة", 24, "24 وحدة سكنية"), ("وحدات", None, "وحدة سكنية"), ("10 استوديوهات", 10, "10 استوديوهات")):
+            with self.subTest(quote):
+                line = one(quote, kind="flats", **({"value": value} if value else {}))
+                self.assertEqual((line["why"], line["text"]), ([], printed))
 
     def test_storeys_of_parts_ask_for_the_whole(self):
         for text, facts in (("منتجع فيه عشرين وحدة من دور واحد، ومبنى استقبال من دورين", [fact("storeys", "دور واحد", total=1, only="وحدة"), fact("storeys", "دورين", total=2, only="مبنى استقبال")]),

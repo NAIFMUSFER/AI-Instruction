@@ -13,7 +13,7 @@
     "basement": {"ar": "قبو", "forms": ["قبو واحد", "قبوان", "أقبية", "قبوًا"], "as": {"key": "basement"}, "group": "building", "counts": {"value": [0, 20]}, "codes": {"state": ["asked", "ruled_out"]}},
     "annex": {"ar": "ملحق", "forms": ["ملحق واحد", "ملحقان", "ملاحق", "ملحقًا"], "as": {"key": "annex"}, "group": "building", "counts": {"value": [0, 20]}, "codes": {"state": ["asked", "ruled_out"]}},
     "rooms": {"ar": "الغرف", "group": "rooms", "counts": {"value": [0, 10000]}, "codes": {"state": ["asked", "ruled_out"]}, "needs": [["role"]], "scopes": ["floor", "upper", "flat", "storey", "basement", "annex"]},
-    "flats": {"ar": "عدد الشقق", "alone": "وحدة سكنية", "thing": "flat", "group": "building", "counts": {"value": [0, 10000]}, "codes": {"state": ["asked", "ruled_out"]}, "scopes": ["floor", "upper", "storey"]},
+    "flats": {"ar": "عدد الشقق", "alone": "وحدة سكنية", "homes": "عدد الوحدات السكنية", "forms": ["وحدة سكنية واحدة", "وحدتان سكنيتان", "وحدات سكنية", "وحدة سكنية"], "thing": "flat", "group": "building", "counts": {"value": [0, 10000]}, "codes": {"state": ["asked", "ruled_out"]}, "scopes": ["floor", "upper", "storey"]},
     "parking": {"ar": "المواقف", "alone": "موقف سيارات", "thing": "parking", "group": "rooms", "counts": {"value": [0, 100000]}, "codes": {"state": ["asked", "ruled_out"]}, "scopes": ["flat"]},
     "docks": {"ar": "أرصفة التحميل", "alone": "رصيف تحميل", "group": "rooms", "counts": {"value": [0, 1000]}, "codes": {"side": ["N", "S", "E", "W"]}},
     "capacity": {"ar": "السعة", "group": "rooms", "measures": {"value": [1, 10000000]}, "needs": [["role"], ["value"]]},

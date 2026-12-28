@@ -5445,12 +5445,12 @@ _READ_TEXT = {"stated_told": "{label}", "stated_unsupported": "{label}", "ensuit
 def _understood_read(row):
     """understood() of a row that an AI's reading gave: «منها » for a part of another line, the thing with
     its bound, then where («في كل شقة»), when («محجوز لاحقًا») and on which side. ``shown`` ends with the
-    bound already; a kind _ASK_COUNTS counts shows its bare number."""
+    bound already; where it is the bare number, _ASK_COUNTS words the kind."""
     metric, label, said = row.get("metric"), str(row.get("label") or ""), str(row.get("shown") or "")
     part = row.get("master") is True or row.get("wc") is True          # «غرفتا نوم رئيسيتان»: counted in ``shown``
     counts = _READ_COUNTS.get(metric) or (row.get("family") if metric == "stated_room_count" and not part else None)
     bound = BOUND_SHOWN.get(row.get("bound"), "")
-    if counts in _ASK_COUNTS and said[:1].isdigit():
+    if counts in _ASK_COUNTS and said == str(row.get("expected")) + bound:
         text = counted(row["expected"], counts) + bound
     elif metric == "stated_space_present":
         text = label if said == "موجود" else said
