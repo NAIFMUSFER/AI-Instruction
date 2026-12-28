@@ -12,7 +12,7 @@ import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {designerFileName,exportFileName,fileWord,projectName,savedFileName} from './file-names.mjs';
 import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,designImageName,exitLabelAt,findingPlace,imageRank,isEngineerFile,levelName,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,requirementPlace,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel} from '../core/brief-program.mjs';
-import {designHeld,fillDoubts,landClashes,quickDoubts,sentBrief,typedNote} from './design-start.mjs';
+import {designDoubt,designHeld,fillDoubts,landClashes,quickDoubts,sentBrief,typedNote} from './design-start.mjs';
 import {typedLines} from '../core/typed-lines.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 import {siteFeatures,siteParking} from '../core/site-reading.mjs';
@@ -722,14 +722,7 @@ function stepHeading(n,scroll=false){const h=[...root.querySelectorAll('[data-st
 function leaveWorkspace(){stopProgress();clearTimeout(pollTimer);revisionEpoch++;clearViewer();state=null;packet=null;closeDialogsIn(document.body);root.hidden=true;}
 // Audit UXAD-15: a step the owner opens drops the last step's note (an error stays).
 const leaveStep=n=>{if(n!==activeStep&&!$('cwStatus').classList.contains('bad'))status('');};
-function briefProgram(doubts=null) { return briefEditor.program(doubts,doubts&&$('cwType').value==='residential'&&residentialOptions?{...residentialOptions.home(),holds:landHolds}:null); }
-// Whether his land, with its setbacks, holds a building of the size his words say.
-function landHolds(requirements){
-  try{
-    const code=rows=>plotRules.preflight({...plotRules.command(),brief:$('cwBrief').value,requirements:rows,program:null,chosen:typePick.chosen()})?.code;
-    const found=code(requirements);return !found||found===code(requirements.filter(r=>!r.metric.startsWith('building_')));
-  }catch(e){return true;}
-}
+function briefProgram(doubts=null) { return briefEditor.program(doubts,doubts&&$('cwType').value==='residential'&&residentialOptions?residentialOptions.home():null); }
 // Launch test round 3 (L3-14): the project opened again after a failure showed step ٢'s
 // generic «استثمار المساحة / وضوح الحركة / المرونة والفصل» where the flat cards had been,
 // since «التالي» alone made them. Step ٢ opened directly shows the cards of step ١'s
@@ -1782,23 +1775,36 @@ async function designFull(){
   const holds=brief||stated.requirements.length||note?await designHeld(api,sent,stated.requirements,source,doubts,note,!!brief,[...typed.lines,...typed.same]):null;
   const kind=typePick.line(),go=uploaded?confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds,undefined,kind)
     :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds,undefined,kind);
+  const notStarted=()=>status('لم يبدأ التصميم. '+(uploaded?'مخططك المرفوع محفوظ في مشروعك'+keptHere(brief):BRIEF_KEPT_HERE));
   if(!await go){
     // «أعدّل وصفي»: the open question comes up beside the description, or the doubt is said there.
     // A box that says otherwise than the words is shown with them.
     if(typed.clashes.length&&$('cwPaidConfirm').returnValue==='edit'&&root.classList.contains('cw-designer-first'))quickOpen(true);
     if(holds?.doubts.length&&$('cwPaidConfirm').returnValue==='edit'){briefEditor.checkDesign();throw new Error(holds.doubts[0]);}
-    status('لم يبدأ التصميم. '+(uploaded?'مخططك المرفوع محفوظ في مشروعك'+keptHere(brief):BRIEF_KEPT_HERE));return;
+    notStarted();return;
   }
   if(current()!==atStart||pendingJob)throw new Error('تغيّر المشروع أو الوصف. لم يبدأ التصميم. راجع آخر نسخة ثم أكّد من جديد.');
+  // As a quick start (ASKS_FIRST): what only the server found is asked once, and his yes sends the design again.
   const body={action:'design',job_id:crypto.randomUUID(),brief:sent,expected_head:state?.head||null,confirmed:true,...source,
     ...(typePick.chosen()?{building_type:typePick.chosen()}:{}),...(holds?.said.length?{as_written:holds.said}:{}),
     ...(stated.requirements.length?{requirements:stated.requirements}:{}),...(holds?.typed?.length?{typed_lines:holds.typed}:{})};
+  let found=null;
+  do{
+  if(found){
+    if(!await confirmPaid('وجدنا هذا عند إرسال طلبك، ولم يبدأ شيء بعد.','ابدأ التصميم الكامل','بدء التصميم الكامل؟',designDoubt(found),undefined,kind)){notStarted();return;}
+    body.as_written=[...(body.as_written||[]),found];body.job_id=crypto.randomUUID();found=null;
+  }
   beginJob(body.job_id,null,false,true);
   setBusy(true);$('cwRecoverJob').hidden=false;status('جارٍ بدء التصميم الكامل وحفظ رقم المهمة…');revealProgress();
   try{
     let result;
-    try{result=await api(body);}catch(e){if(refusedByServer(e)){await refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء'+keptHere(brief));return;}throw e;}
-    await handleJob(result.job);
+    try{result=await api(body);}catch(e){
+      if(!refusedByServer(e))throw e;
+      await refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء'+keptHere(brief));
+      if(asksFirst(e,body.as_written||[]))found=e.message;
+      else return;
+    }
+    if(!found)await handleJob(result.job);
   }
   catch(e){progressPhase('UNKNOWN');
     // Audit UXD-13: the server writes the job before it opens the designer's session (a slow
@@ -1806,6 +1812,7 @@ async function designFull(){
     if(pendingJob&&transientPoll(e)){status('لم يصل تأكيد الطلب بعد. نتحقق من حالة التصميم تلقائيًا؛ لا ترسل طلبًا جديدًا قبل أن يظهر الجواب.');schedulePoll(1500);}
     else status('لم يصل تأكيد الطلب. استخدم متابعة المهمة للتحقق قبل أي طلب جديد. '+ownerMessage(e?.code,e?.message,''),true);}
   finally{setBusy(false);}
+  }while(found);
 }
 // Designer accounts start from the brief and one action: the designer card moves
 // under the brief and the quick generator's controls wait behind «متقدم»

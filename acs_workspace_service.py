@@ -1084,13 +1084,27 @@ _OPTION_SOURCES = ("brief:villa-program", "brief:selected-option")
 def _only_assumed(held, row, command):
     """Whether ``held``, a room count of the option he picked, is ACS's own number and not what the brief
     row ``row`` states («7 غرف نوم» beside the villa's usual 4): it does not stand for his words, and the
-    review asks about them. A box he typed stands: that difference was shown to him before the start."""
+    review asks about them. A box he typed stands: that difference was shown to him before the start. With
+    flats, the option's count is the building's and his words may give one flat's, so it stands too."""
+    if any(isinstance(r, dict) and r.get("metric") in ("room_count_per_unit", "unit_count") for r in command.get("requirements") or ()):
+        return False
     if held.get("source_id") not in _OPTION_SOURCES or type(row.get("expected")) not in (int, float):
         return False
     if held.get("expected") == row["expected"] or row.get("bound") == "min" and (held.get("expected") or 0) >= row["expected"]:
         return False
     rooms = {"bedroom": ("غرف النوم",), "bathroom": ("الحمامات", "دورات المياه")}.get(held.get("role"), ())
     return not any(str(t).startswith("تعارض بين الوصف والحقول في " + word) for t in command.get("as_written") or () for word in rooms)
+
+
+def _beside_the_option(row, requirements):
+    """Whether ``row``, a room count only read in his words, stands beside another number of the option he
+    pressed: the review asks him about it, and the paid request names one number, the option's."""
+    import acs_brief_check as BC
+    if not isinstance(row, dict) or row.get("metric") != "stated_room_count" or row.get("source_id") != BC.SOURCE_ID:
+        return False
+    roles = BC.FAMILIES.get(row.get("family"), (set(),))[0] | {row.get("family")}
+    return any(isinstance(r, dict) and r.get("metric") == "room_count" and r.get("role") in roles
+               and r.get("source_id") in _OPTION_SOURCES for r in requirements)
 
 
 def _held_otherwise(row, requirements, command):
@@ -1642,6 +1656,7 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
         per_floor = F.manifest(floor_program, brief, requirements, rules)
     shown = requirements if per_floor is None else [
         r for r in requirements if not (isinstance(r, dict) and r.get("metric") in F.PER_LEVEL_METRICS)]
+    shown = [r for r in shown if not _beside_the_option(r, requirements)]
     prompt = brief + "\n\nمتطلبات أكدها المستخدم:\n" + canonical(shown)
     prompt += "\nهدف المقترح " + option + ": " + OPTIONS[option]
     if floor_program is not None:

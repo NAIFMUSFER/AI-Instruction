@@ -1343,9 +1343,10 @@ def was_told(text, shown):
     to him before he started all the same. The page and the server each word the same difference: what
     he read is the difference and its numbers, not the verb after it («قبل التوليد»، «قبل البدء») nor the
     unit beside a quoted number."""
-    def said(sentence):
+    def one(sentence):
         return re.sub(r"(?<=\d)\s*(?:م|متر|مترا|امتار|m)(?!\w)|[\s«»]", "", plain(_TOLD_NEXT.sub(" ", str(sentence))))
-    return text in shown or said(text) in {said(t) for t in shown}
+    # Several differences of his land come in one text (acs_plot_rules.fields_conflict): each was read.
+    return text in shown or one(text) in {one(t) for s in shown for t in [s, *re.split(r"(?=تعارض بين الوصف)", str(s))]}
 
 
 def brief_plot(brief):

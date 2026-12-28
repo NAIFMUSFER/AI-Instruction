@@ -46,28 +46,36 @@ const cases = [
     const typed = plotPreflight({brief, requirements, plot: {...plot, setbacks_m: {N: 9, S: 9, E: 9, W: 9}}, chosen: 'villa'});
     assert.ok(typed.code && typed.message && !typed.doubt, JSON.stringify(typed));
   }],
-  ['A count his words say and the table does not is taken, not only said', () => {
-    const home = (extra = {}) => ({villa: true, bedroom: '', bathroom: '', fits: () => true, ...extra});
-    const start = (brief, h) => {
-      const doubts = [], program = buildBriefProgram({...form(brief), levels: '2', depth: '30'}, doubts, h);
-      return {rows: program.requirements.filter(r => r.metric === 'room_count' || r.metric.startsWith('building_')), said: doubts.join(' | ')};
+  // The checker's second look (28 December 2026): one floor's count was ordered for the whole house, a flat's or a
+  // neighbour's size for the building. A rule reads the number; only he knows what it counts.
+  ['A number his words say and no box holds is named to him, and never becomes a requirement', () => {
+    const start = (brief, h, type = 'residential') => {
+      const doubts = [], program = buildBriefProgram({...form(brief), type, levels: '2', depth: '30'}, doubts, h);
+      return {rows: program.requirements.filter(r => !/^(?:site_|level_count)/.test(r.metric)).map(r => r.metric), said: doubts.join(' | ')};
     };
+    const villa = {villa: true, bedroom: '', bathroom: ''}, WAY = 'يصل وصفك كاملًا مع الطلب، ولا نُلزم التصميم بهذه الأرقام إلا إذا كتبتها هناك.';
+    for (const [brief, home, names, type] of [
+      ['فيلا دورين على أرض 20 × 30 م فيها 7 غرف نوم', villa, ['غرف النوم («7 غرف نوم»)']],
+      ['فيلا دورين على أرض 20 × 30 م فيها غرفتين نوم تحت و4 غرف نوم فوق', villa, ['4 غرف نوم']],
+      ['عمارة دورين على أرض 20 × 30 م، المبنى 12 × 12 م', {villa: false, bedroom: '2', bathroom: '2'}, ['عرض المبنى وعمق المبنى («']],
+      ['عمارة دورين على أرض 20 × 30 م. عمارة الجار عرض المبنى 12 م', {villa: false, bedroom: '2', bathroom: '2'}, ['«عرض المبنى 12 م»']],
+      ['مستودع على أرض 20 × 30 م، مساحة المبنى 4000 م²', null, ['«مساحة المبنى 4000 م²»'], 'warehouse'],
+    ]) {
+      const {rows, said} = start(brief, home, type);
+      assert.deepEqual(rows, [], brief);
+      for (const name of names) assert.ok(said.includes(name), name + ' in ' + said);
+      assert.ok(said.endsWith(WAY), said);
+      assert.equal(said.match(/ذكر وصفك/g).length, 1, 'one sentence for all of them');
+      assert.doesNotMatch(said, /فنأخذ به|نسألك عنه/, 'nothing is promised');
+      assert.equal(quickDoubts([said]).doubts.length, 1, 'and he sees it before he starts');
+    }
     const seven = 'فيلا دورين على أرض 20 × 30 م فيها 7 غرف نوم';
-    let r = start(seven, home());
-    assert.deepEqual(r.rows.map(x => [x.role, x.expected, x.source_id]), [['bedroom', 7, 'brief:text']], 'his 7, asked and never a block');
-    assert.match(r.said, /فنأخذ به من وصفك كما كتبته: غرف النوم/);
-    r = start(seven, home({bedroom: '4'}));
-    assert.deepEqual([r.rows, r.said], [[], ''], 'a box he typed wins; its own line says the difference');
-    r = start(seven, home({fits: () => false}));
-    assert.deepEqual(r.rows, []);
-    assert.match(r.said, /لا يدخل جدول المتطلبات: غرف النوم .*نسألك عنه قبل الاعتماد/, 'what is not taken is not said to be taken');
-    assert.match(start('عمارة دورين على أرض 20 × 30 م فيها 12 غرفة نوم', home({villa: false})).said, /لا يدخل جدول المتطلبات/);
-    const sized = 'فيلا دورين على أرض 20 × 30 م. عرض المبنى 14 م وعمق المبنى 18 م';
-    assert.deepEqual(start(sized, home({holds: () => true})).rows.map(x => x.expected), [14, 18]);
-    r = start(sized, home({holds: () => false}));
-    assert.deepEqual(r.rows, []);
-    assert.match(r.said, /لا تتسع له أرضك بارتداداتها، فلم نأخذ به/);
-    assert.deepEqual(start('فيلا دورين على أرض 20 × 30 م. عرض المبنى 24 م وعمق المبنى 18 م', home()).rows, [], 'a side longer than his land');
+    assert.equal(start(seven, {...villa, bedroom: '4'}).said, '', 'his box, whose own line says the difference (typed-lines.mjs)');
+    const flat = 'عمارة دورين على أرض 20 × 30 م، الشقة 3 غرف نوم';
+    assert.equal(start(flat, {villa: false, bedroom: '3', bathroom: '2'}).said, '', 'the box says the same');
+    assert.match(start(flat, {villa: false, bedroom: '2', bathroom: '2'}).said, /غرف النوم \(«[^»]*3 غرف نوم»\)/);
+    const two = start('فيلا دورين على أرض 20 × 30 م: 3 غرف نوم بحماماتها و2 غرف نوم بحمام مشترك', villa).said;
+    assert.match(two, /«3 غرف نوم»، «و?2 غرف نوم»/, 'both numbers, under one name');
   }],
   ['The same difference found twice is shown once, and both sentences go with the start', () => {
     const land = 'تعارض بين الوصف والحقول في أبعاد الأرض: الوصف يذكر «أرض 20 × 30» والحقول عرض الأرض 25 م وعمق الأرض 30 م. صحّح أحدهما قبل التوليد.';

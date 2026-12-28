@@ -94,6 +94,16 @@ class WhatHeWasShown(unittest.TestCase):
             self.assertFalse(BC.was_told(other, shown), "another number or another subject was not shown")
         self.assertFalse(BC.was_told("تعارض بين الوصف والحقول", []))
 
+    def test_two_differences_of_his_land_are_asked_in_one_text_and_his_yes_covers_both(self):
+        words = "فيلا دورين على أرض 20 × 30 م، شارع شمالي عرضه 15 م، ارتداد أمامي 4 م"
+        command = quick(words, {"streets": ["N"], "street_width_m": 20, "setbacks_m": {"N": 3}, "parking": {"placement": "none"}})
+        code, text = code_of(S.generation_command, dict(command))
+        self.assertEqual((code, text.count("تعارض بين الوصف")), ("BRIEF_FIELDS_CONFLICT", 2), text)
+        self.assertEqual(code_of(S.generation_command, dict(command, as_written=[text])), (None, ""))
+        one = text[:text.index("تعارض بين الوصف", 5)].strip()
+        code, left = code_of(S.generation_command, dict(command, as_written=[one]))
+        self.assertEqual((code, left.count("تعارض بين الوصف")), ("BRIEF_FIELDS_CONFLICT", 1), "the other was not shown")
+
     def test_one_side_of_the_land_that_repeats_his_words_is_said_with_the_other(self):
         command = quick("فيلا دورين على أرض 20 × 30 م", site_width_m=25)
         # the page marks the side that equals his words as his words confirmed, and the other as his box
@@ -121,6 +131,21 @@ class RoomsOfTheOptionHePicked(unittest.TestCase):
         self.assertTrue(self.held("brief:villa-program", 7))
         self.assertTrue(self.held("brief:villa-program", 4, [clash]), "a box he typed, and he was shown the difference")
         self.assertTrue(self.held("brief:form", 4), "his own row of the table")
+
+    def test_a_flat_s_count_is_not_held_against_the_whole_building_s(self):
+        words = "عمارة دورين كل دور شقتين، الشقة 3 غرف نوم"
+        row = next(r for r in BC.extract(words) if r.get("metric") == "stated_room_count")
+        option = [{"id": "option-A-bedroom", "metric": "room_count", "role": "bedroom", "expected": 12, "source_id": "brief:selected-option"},
+                  {"id": "option-A-units", "metric": "unit_count", "expected": 4, "source_id": "brief:selected-option"}]
+        self.assertTrue(S._held_otherwise(row, option, {"brief": words, "requirements": option}))
+
+    def test_the_paid_request_names_one_number_of_rooms_as_confirmed(self):
+        row = next(r for r in BC.extract(self.WORDS) if r.get("metric") == "stated_room_count")
+        four = {"id": "villa-bedroom", "metric": "room_count", "role": "bedroom", "expected": 4, "source_id": "brief:villa-program"}
+        self.assertTrue(S._beside_the_option(row, [four, row]))
+        self.assertFalse(S._beside_the_option(row, [row]), "his words alone go as they are")
+        self.assertFalse(S._beside_the_option(dict(row, source_id=BC.CONFIRMED_ID), [four]), "a row he confirmed is his")
+        self.assertFalse(S._beside_the_option(row, [dict(four, role="bathroom")]))
 
 
 class SetbacksReadInHisWords(unittest.TestCase):

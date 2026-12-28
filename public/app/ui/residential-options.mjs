@@ -185,14 +185,8 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   // What they hold, for a full design (core/typed-lines.mjs). A box that only follows an example's
   // words (linked) holds nothing of his. homes: the boxes this kind of building has no use for, off the
   // page now (the flats' beside «فيلا», all of them beside «مستودع»): said, never dropped in silence.
-  // What his boxes say of a villa's rooms, for the counts his words say and the table does not (buildBriefProgram).
-  home(){
-   const {bedrooms:bedroom,bathrooms:bathroom,...rest}=villaInputs();
-   return {villa:!!villa()&&!perFloor(),bedroom,bathroom,fits:({bedroom,bathroom})=>{
-    try{return villaOptions(villaProgram({...rest,bedrooms:String(bedroom??''),bathrooms:String(bathroom??'')}),{levels:Number(normalizeNumberText($('cwLevels').value))||1,buildable:buildable(),guests:$('cwGuests').value}).some(o=>o.feasible);}
-    catch(e){return false;}
-   }};
-  },
+  // The rooms his villa's or flat's boxes hold, for the counts his words say and the table does not (buildBriefProgram).
+  home(){const house=!!villa()&&!perFloor();return {villa:house,bedroom:$(house?'cwVillaBedrooms':'cwBedrooms').value,bathroom:$(house?'cwVillaBathrooms':'cwBathrooms').value};},
   boxes(linked=()=>false){
    // read: the names of the boxes the page filled from his words by itself.
    const reads=map=>Object.keys(map).filter(key=>filled.has(map[key])),both={guests:'cwGuests',city:'cwCity'};

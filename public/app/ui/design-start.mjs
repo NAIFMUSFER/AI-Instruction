@@ -62,6 +62,9 @@ const shownOnce=said=>{
   return [...seen.values()];
 };
 
+// One difference that only the server found, asked before a full design is sent again.
+export const designDoubt=text=>({said:[text],doubts:shownOnce([text])});
+
 // {lead, items, more, notDone, doubts, said}. ``said``: the doubts word for word, sent with a start
 // (``as_written``), so his yes covers what he read and no more. Advisory rows (a shape drawn straight, an element not drawn
 // yet) never hold the design back: they are listed apart, in notDone (B6). ``doubts``: the page's own

@@ -2891,10 +2891,8 @@ export function plotConflict(brief,width,depth,before){
 
 // ``doubts`` (a list): what the words seem to say against the boxes and the table is kept there, said
 // once in the confirmation, and the boxes win (design-start.mjs quickDoubts); without it, thrown.
-// ``home`` (the quick start; residential-options.mjs home): what the villa's boxes hold, {villa, bedroom, bathroom,
-// fits, holds}. A count his words say and the table does not is a row in his words (source brief:text: the plan is
-// asked about it, never stopped by it), before the villa program's own number. One the villa program or the
-// land cannot take, or that a flats card settles, is left to the review, which asks, and he is told which.
+// ``home`` (the quick start; residential-options.mjs home): the bedrooms and bathrooms of his villa's or flat's
+// boxes, {villa, bedroom, bathroom}, so a count that stands there is not said to be missing.
 export function buildBriefProgram(input,doubts=null,home=null) {
   const doubt=(message,code)=>{if(!doubts)throw Object.assign(new Error(message),code?{code}:{});if(!doubts.includes(message))doubts.push(message);};
   const text=input.brief?.trim();
@@ -2966,6 +2964,7 @@ export function buildBriefProgram(input,doubts=null,home=null) {
     if(!known.has(key)&&(c.metric===SIZE_METRIC||c.metric==='room_count_per_unit')){grouped.set(key,c);continue;}
     const r=known.get(key);
     if(previous&&Math.abs(previous.expected-c.expected)>1e-8){
+      if(!r&&doubts&&c.metric!=='unit_count_per_level'){unlisted.push(c);continue;}
       doubt('تعارض في الوصف: '+requirementLabel(c)+' ورد بأكثر من قيمة. وضّح القيمة المطلوبة في الوصف.');
       if(r&&Math.abs(r.expected-c.expected)<=1e-8)grouped.set(key,c);   // the words that say what the box says
       continue;
@@ -2994,29 +2993,18 @@ export function buildBriefProgram(input,doubts=null,home=null) {
   if(clash)doubt(clash);
   else landDiffers.forEach(text=>doubt(text));   // the land's two sides are one doubt when that line says them
 
-  if(unlisted.length){
-    const taken=[],left=[],rooms={bedroom:home?.bedroom??'',bathroom:home?.bathroom??''};
-    const take=c=>{const r={metric:c.metric,...(c.role?{role:c.role}:{}),expected:c.expected,read:true};values.push(r);known.set(requirementKey(r),r);taken.push(c);};
-    const all=[...new Map(unlisted.map(c=>[requirementKey(c),grouped.get(requirementKey(c))||c])).values()];
-    // The building's own size as he wrote it, when his land holds it, with its setbacks (home.holds).
-    const sides={building_width_m:'site_width_m',building_depth_m:'site_depth_m'},building=all.filter(c=>Object.hasOwn(sides,c.metric));
-    if(building.length){
-      const inside=building.every(c=>!(c.expected>known.get(requirementKey({metric:sides[c.metric]}))?.expected+1e-8))
-        &&(!home?.holds||home.holds([...values,...building].map(r=>({metric:r.metric,expected:Number(r.expected),confirmed:true}))));
-      if(inside)building.forEach(take);
-      else doubt('ذكر وصفك مقاس المبنى («'+[...new Set(building.map(c=>c.evidence))].join('»، «')+'»)، ولا تتسع له أرضك بارتداداتها، فلم نأخذ به.');
-    }
-    for(const c of all.filter(c=>!building.includes(c))){
-      const own=c.metric==='room_count'&&Object.hasOwn(rooms,c.role);
-      if(own&&home?.villa&&String(rooms[c.role]).trim())continue;      // his box, said against his words on its own line (typed-lines.mjs)
-      if(values.length>=100||input.type==='residential'&&c.metric==='room_count'&&!home?.villa
-        ||own&&home&&!home.fits({...rooms,[c.role]:c.expected}))left.push(c);
-      else{if(own)rooms[c.role]=c.expected;take(c);}
-    }
-    const named=list=>list.map(c=>requirementLabel(c)+' («'+c.evidence+'»)').join('، ');
-    if(taken.length)doubt('ذكر وصفك ما ليس في جدول المتطلبات، فنأخذ به من وصفك كما كتبته: '+named(taken)+'.');
-    if(left.length)doubt('ذكر وصفك ما لا يدخل جدول المتطلبات: '+named(left)+'. نراجع التصميم عليه، ونسألك عنه قبل الاعتماد إن اختلف.');
+  // What his words say and no box holds: nothing read by a rule becomes a row (a floor's count, a flat's or a
+  // neighbour's was taken for the building's); he is told, and that writing it there makes it hold.
+  const said=new Map(),box={bedroom:home?.bedroom,bathroom:home?.bathroom};
+  for(const c of unlisted){
+    const own=c.metric==='room_count'&&home&&Object.hasOwn(box,c.role)?normalizeNumberText(String(box[c.role]??'')).trim():'';
+    if(own&&(home.villa||Number(own)===c.expected))continue;   // a villa's box is said against his words on its own line (typed-lines.mjs)
+    const label=requirementLabel(c);said.set(label,(said.get(label)||new Set()).add('«'+c.evidence+'»'));
   }
+  const named=new Map();   // «عرض المبنى وعمق المبنى («12 × 12 م»)»: one sentence of his for both
+  for(const [label,words] of said){const key=[...words].join('، ');named.set(key,[...(named.get(key)||[]),label.replace(/ \(م²?\)$/,'')]);}
+  if(named.size)doubt('ذكر وصفك ما ليس في الخانات ولا في جدول المتطلبات: '+[...named].map(([words,labels])=>labels.join(' و')+' ('+words+')').join('، ')
+    +'. يصل وصفك كاملًا مع الطلب، ولا نُلزم التصميم بهذه الأرقام إلا إذا كتبتها هناك.');
 
   // Requirement ids are provenance identities, not row positions. Preserve an
   // unambiguous stored id when the same requirement/value and exact evidence
@@ -3064,7 +3052,7 @@ export function buildBriefProgram(input,doubts=null,home=null) {
     }
     // A number of step 1 that his words say too: he reviewed and confirmed it («راجعت الوصف والأرقام»),
     // so the plan is held to it (acs_brief_check.CONFIRMED_ID); what is only read in his words is asked.
-    if(source.source_id==='brief:text'&&!r.read)source={...source,source_id:'brief:confirmed'};
+    if(source.source_id==='brief:text')source={...source,source_id:'brief:confirmed'};
     let id=prior?.id;
     if(!id||usedIds.has(id))id=freshId();else usedIds.add(id);
     requirements.push({id,metric:r.metric,expected:r.expected,...(r.role?{role:r.role}:{}),
