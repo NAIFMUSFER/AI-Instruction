@@ -84,6 +84,14 @@ jobs:
           [[ "$(cat checks)" == ok ]]
           echo '52 local migrations, shared ceiling, journey grants and private bucket verified.'
 
+      - name: Prepare the production-format UI for a loopback-only browser
+        env:
+          COMMIT_REF: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          bash tools/netlify-build.sh
+          npx --no-install playwright install chromium
+
       - name: Build the Render image and test ACS with local Supabase and ClamAV
         shell: bash
         run: |
@@ -155,7 +163,7 @@ jobs:
             -e ACS_AUTH_MODE=oidc -e ACS_AUTH_PROVIDER=supabase -e ACS_CPU_WORKERS=1 \
             -e ACS_AUTH_SUPABASE_URL=https://127.0.0.1:18766 -e ACS_AUTH_SUPABASE_PUBLISHABLE_KEY \
             -e SSL_CERT_FILE=/tmp/acs-staging-ca.pem -v "$scratch/ca.crt:/tmp/acs-staging-ca.pem:ro" \
-            -e ACS_ALLOWED_ORIGINS=https://acs-qa.invalid -e ACS_DESIGN_FINISHER=off \
+            -e ACS_ALLOWED_ORIGINS=https://acs-qa.invalid,https://acscube.com -e ACS_DESIGN_FINISHER=off \
             -e ACS_DESIGN_REFERENCES=0 -e ACS_PLAN_SCAN_REQUIRED=1 -v "$scratch/scan:/tmp/acs-scan:ro" \
             -e ACS_PLAN_SCAN_SOCKET=/tmp/acs-scan/clamd.sock acs-engine:stage \
             uvicorn acs_understand_api:app --host 127.0.0.1 --port 18765 --no-access-log --timeout-graceful-shutdown 20
@@ -223,6 +231,7 @@ jobs:
           PY
           python3 tools/stage/supabase_check.py
           python3 tools/stage/identity_check.py
+          node tools/stage/browser_auth.cjs
 
       - name: Remove isolated containers, volumes and CLI output
         if: always()
