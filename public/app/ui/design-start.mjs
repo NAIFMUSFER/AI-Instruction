@@ -8,7 +8,7 @@
 // (design_rows: no job, no paid call), the confirmation names each, and says the rest
 // of the brief reaches the designer as written. Without the server's answer,
 // the rows the page read itself are named.
-import {statedText} from '../core/brief-program.mjs';
+import {isUnheld,requirementLabel,statedText,unheldText} from '../core/brief-program.mjs';
 
 // What was read in his words never stops an approval: each difference is shown to him before it
 // (ui/approval-differences.mjs). What he typed in a box is held.
@@ -62,6 +62,21 @@ const shownOnce=said=>{
   return [...seen.values()];
 };
 
+// The quick start's third reading (the checker's look of 28 December 2026): a room count the server read in his words and
+// the option he presses holds otherwise («خمسه غرف نوم» beside 4; «الشقة ثلاث غرف نوم» beside 2 a flat) is named with those
+// the page read. One of a room already named, or asked against its box, is not said again.
+export function withUnheld(told,counts,requirements){
+  const said=new Map();
+  for(const {roles,count,words,min} of counts||[]){
+    const held=requirements.filter(r=>/^room_count(?:_per_unit)?$/.test(r.metric)&&roles.includes(r.role));
+    if(!held.length||held.some(r=>r.expected===count||(min&&r.expected>=count)))continue;
+    const label=requirementLabel({metric:'room_count',role:held[0].role});
+    if(!told.some(t=>t.includes(label)))said.set(label,(said.get(label)||new Set()).add('«'+words+'»'));
+  }
+  if(!said.size)return told;
+  const at=told.findIndex(isUnheld);
+  return at<0?[...told,unheldText(said)]:told.map((t,i)=>i===at?unheldText(said,t):t);
+}
 // One difference that only the server found, asked before a full design is sent again.
 export const designDoubt=text=>({said:[text],doubts:shownOnce([text])});
 
@@ -77,7 +92,7 @@ export const designDoubt=text=>({said:[text],doubts:shownOnce([text])});
 export async function designHeld(api,brief,requirements,source,doubts=null,note='',words=true,typed=[]){
   typed=typedLinesSent(typed);
   if(!words&&!brief)return {lead:'',items:[],more:note,notDone:[],said:[],doubts:[],typed};
-  let items=null,notDone=null;
+  let items=null,notDone=null,counts=[];
   const said=[],say=text=>{if(typeof text==='string'&&text.trim()&&!said.includes(text))said.push(text);};
   (doubts||[]).forEach(say);
   try{
@@ -94,6 +109,7 @@ export async function designHeld(api,brief,requirements,source,doubts=null,note=
       const rows=read.rows.filter(r=>typeof r?.label==='string'&&typeof r?.shown==='string'&&r.label&&r.shown).slice(0,40);
       items=rows.filter(r=>r.advisory!==true).map(r=>r.label+': '+r.shown);
       notDone=rows.filter(r=>r.advisory===true).slice(0,16);
+      counts=rows.map(r=>r.room).filter(c=>c&&Array.isArray(c.roles)&&Number.isFinite(c.count)&&typeof c.words==='string');
     }
     if(doubts&&Array.isArray(read?.doubts))read.doubts.forEach(say);
   }catch(e){
@@ -105,9 +121,9 @@ export async function designHeld(api,brief,requirements,source,doubts=null,note=
   }
   if(!items)items=statedText(requirements).split('، ').filter(Boolean);
   const boxes=statedText(requirements.filter(r=>r.source_id==='brief:form'));
-  if(!words)return {lead:items.length?HELD_BOXES:'',items,more:[items.length||said.length?'':BOXES_ONLY,note].filter(Boolean).join(' '),notDone,said,boxes,typed,doubts:shownOnce(said)};
+  if(!words)return {lead:items.length?HELD_BOXES:'',items,more:[items.length||said.length?'':BOXES_ONLY,note].filter(Boolean).join(' '),notDone,said,boxes,typed,counts,doubts:shownOnce(said)};
   const plan=source.source_id||source.quick;
-  return {...(items.length?{lead:HELD_LEAD,items,more:[HELD_REST+(plan?NOT_READ:READ_AGAIN),note].filter(Boolean).join(' ')}:{lead:'',items:[],more:[said.length?'':HELD_NONE+(plan?'.':READ_AGAIN),note].filter(Boolean).join(' ')}),notDone,said,boxes,typed,doubts:shownOnce(said)};
+  return {...(items.length?{lead:HELD_LEAD,items,more:[HELD_REST+(plan?NOT_READ:READ_AGAIN),note].filter(Boolean).join(' ')}:{lead:'',items:[],more:[said.length?'':HELD_NONE+(plan?'.':READ_AGAIN),note].filter(Boolean).join(' ')}),notDone,said,boxes,typed,counts,doubts:shownOnce(said)};
 }
 
 // The land's boxes of step 1 that say otherwise than his description, [{box, label, said, typed}]:

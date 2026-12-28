@@ -1617,6 +1617,8 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
     from acs_provider_budget import limited
     from acs_workspace_progress import resuming, emit, planning_policy
     import acs_understand as U
+    # Every paid request, the layout's repair too, is told one number of a room; the review keeps both.
+    requirements = [r for r in requirements if not _beside_the_option(r, requirements)]
     detected = brief_type({"brief": brief, "building_type": building_type})   # the owner's chosen type wins
     residential = U._is_residential(detected)
     warehouse = detected == 'warehouse'
@@ -1656,7 +1658,6 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
         per_floor = F.manifest(floor_program, brief, requirements, rules)
     shown = requirements if per_floor is None else [
         r for r in requirements if not (isinstance(r, dict) and r.get("metric") in F.PER_LEVEL_METRICS)]
-    shown = [r for r in shown if not _beside_the_option(r, requirements)]
     prompt = brief + "\n\nمتطلبات أكدها المستخدم:\n" + canonical(shown)
     prompt += "\nهدف المقترح " + option + ": " + OPTIONS[option]
     if floor_program is not None:

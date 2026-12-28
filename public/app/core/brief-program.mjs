@@ -2889,8 +2889,19 @@ export function plotConflict(brief,width,depth,before){
   return null;
 }
 
+const UNHELD='ذكر وصفك ما ليس في الخانات ولا في جدول المتطلبات: ';
+const UNHELD_END='. يصل وصفك كاملًا مع الطلب، وقد نسألك عن هذه الأرقام في المراجعة إن اختلف التصميم عنها. ولنلتزم بها من البداية اكتبها هناك.';
+export function unheldText(said,told=''){
+  const named=new Map();   // «عرض المبنى وعمق المبنى («12 × 12 م»)»: one sentence of his for both
+  for(const [label,words] of said){const key=[...words].join('، ');named.set(key,[...(named.get(key)||[]),label.replace(/ \(م²?\)$/,'')]);}
+  const list=[...named].map(([words,labels])=>labels.join(' و')+' ('+words+')').join('، ');
+  return told.startsWith(UNHELD)?told.replace(UNHELD_END,()=>'، '+list+UNHELD_END):UNHELD+list+UNHELD_END;
+}
+export const isUnheld=text=>text.startsWith(UNHELD);
+
 // ``doubts`` (a list): what the words seem to say against the boxes and the table is kept there, said
 // once in the confirmation, and the boxes win (design-start.mjs quickDoubts); without it, thrown.
+// ``unheldText``: the sentence for the numbers no box holds, {name: his words}. Added to ``told`` when he has one already.
 // ``home`` (the quick start; residential-options.mjs home): the bedrooms and bathrooms of his villa's or flat's
 // boxes, {villa, bedroom, bathroom}, so a count that stands there is not said to be missing.
 export function buildBriefProgram(input,doubts=null,home=null) {
@@ -2998,13 +3009,11 @@ export function buildBriefProgram(input,doubts=null,home=null) {
   const said=new Map(),box={bedroom:home?.bedroom,bathroom:home?.bathroom};
   for(const c of unlisted){
     const own=c.metric==='room_count'&&home&&Object.hasOwn(box,c.role)?normalizeNumberText(String(box[c.role]??'')).trim():'';
-    if(own&&(home.villa||Number(own)===c.expected))continue;   // a villa's box is said against his words on its own line (typed-lines.mjs)
+    // A villa's box is said against the one count of his words on its own line (typed-lines.mjs); of two it says neither.
+    if(own&&(Number(own)===c.expected||home.villa&&unlisted.every(o=>o.metric!==c.metric||o.role!==c.role||o.expected===c.expected)))continue;
     const label=requirementLabel(c);said.set(label,(said.get(label)||new Set()).add('«'+c.evidence+'»'));
   }
-  const named=new Map();   // «عرض المبنى وعمق المبنى («12 × 12 م»)»: one sentence of his for both
-  for(const [label,words] of said){const key=[...words].join('، ');named.set(key,[...(named.get(key)||[]),label.replace(/ \(م²?\)$/,'')]);}
-  if(named.size)doubt('ذكر وصفك ما ليس في الخانات ولا في جدول المتطلبات: '+[...named].map(([words,labels])=>labels.join(' و')+' ('+words+')').join('، ')
-    +'. يصل وصفك كاملًا مع الطلب، ولا نُلزم التصميم بهذه الأرقام إلا إذا كتبتها هناك.');
+  if(said.size)doubt(unheldText(said));
 
   // Requirement ids are provenance identities, not row positions. Preserve an
   // unambiguous stored id when the same requirement/value and exact evidence

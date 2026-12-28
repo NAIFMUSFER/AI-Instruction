@@ -10,6 +10,7 @@ Run: python3 tests/remediation/test_start_not_stopped.py
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 import uuid
 
 HERE = Path(__file__).resolve().parent
@@ -146,6 +147,31 @@ class RoomsOfTheOptionHePicked(unittest.TestCase):
         self.assertFalse(S._beside_the_option(row, [row]), "his words alone go as they are")
         self.assertFalse(S._beside_the_option(dict(row, source_id=BC.CONFIRMED_ID), [four]), "a row he confirmed is his")
         self.assertFalse(S._beside_the_option(row, [dict(four, role="bathroom")]))
+        # Every paid request of the job: the plan's, and the repair of its layout.
+        import acs_plan_bridge
+        import acs_residential_generation as RG
+        told = []
+
+        def plan(prompt, *args, **kwargs):
+            told.append(prompt)
+            return {"building": {"floors": {}}}
+
+        def repair(building, brief, requirements, *args, **kwargs):
+            told.append(requirements)
+            raise PlanError("STOP", "stop")
+
+        with patch.object(acs_plan_bridge, "generate_candidate", plan), patch.object(RG, "prepare_layout", repair):
+            code_of(S.generate_plan_candidate, self.WORDS, rows(self.WORDS + "\nعدد الأدوار: 2", level_count=2) + [four, row], "A", 12)
+        self.assertEqual(len(told), 2)
+        self.assertNotIn("stated_room_count", told[0])
+        self.assertEqual([r["expected"] for r in told[1] if "room_count" in r["metric"]], [4])
+
+    def test_the_quick_listing_hands_the_page_the_counts_read_in_his_words(self):
+        words = "فيلا دورين فيها خمسه غرف نوم ومجلس"
+        listed = DW.held_rows({"action": "design_rows", "brief": words, "quick": True, "as_written": True}, [])
+        room, = [r["room"] for r in listed if "room" in r]
+        self.assertEqual((room["count"], room["words"], "bedroom" in room["roles"]), (5, "خمسه غرف نوم", True))
+        self.assertFalse([r for r in DW.held_rows({"action": "design_rows", "brief": words, "as_written": True}, []) if "room" in r])
 
 
 class SetbacksReadInHisWords(unittest.TestCase):

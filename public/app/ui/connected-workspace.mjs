@@ -12,7 +12,7 @@ import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {designerFileName,exportFileName,fileWord,projectName,savedFileName} from './file-names.mjs';
 import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,designImageName,exitLabelAt,findingPlace,imageRank,isEngineerFile,levelName,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,requirementPlace,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel} from '../core/brief-program.mjs';
-import {designDoubt,designHeld,fillDoubts,landClashes,quickDoubts,sentBrief,typedNote} from './design-start.mjs';
+import {withUnheld,designDoubt,designHeld,fillDoubts,landClashes,quickDoubts,sentBrief,typedNote} from './design-start.mjs';
 import {typedLines} from '../core/typed-lines.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 import {siteFeatures,siteParking} from '../core/site-reading.mjs';
@@ -1722,7 +1722,7 @@ const ENGINEER_FILES={'program.json':'برنامج الطلب','building.json':'
 // said: the page's doubts and the server's, each once: his start's yes covers them (``as_written``).
 async function quickNotDone(p,named,doubts){let s=null;try{s=briefEditor.stated(p.brief,true,[]);}catch(e){}
   const read=s&&await designHeld(api,s.requirements.length?s.brief:p.brief,s.requirements,{quick:1},doubts,'',true,named);
-  return {missing:read?.notDone||notDoneRows(p.requirements,{drawing:true}),named:read?.typed||[],said:read?.said||doubts};}
+  return {missing:read?.notDone||notDoneRows(p.requirements,{drawing:true}),named:read?.typed||[],said:read?withUnheld(read.said,read.counts,p.requirements):doubts};}
 // ACS's own notes on a saved design (acs_designer_workspace.notices): plain Arabic, bounded.
 const designNotices=v=>Array.isArray(v)?v.filter(n=>typeof n==='string'&&n.length<=600&&/[\u0600-\u06FF]/.test(n)).slice(0,8):[];
 // Final audit FV-4: «ليس الآن» told the owner the description was saved as it was, and a new

@@ -699,6 +699,12 @@ def held_rows(command, doubts=None):
             # back: the confirmation lists them apart, as what ACS will not do (B6).
             rows.append({"label": label[:120], "shown": shown[:120],
                          **({"advisory": True} if metric in BC.NOT_DONE_METRICS else {})})
+            # A quick start's page compares it with the option he presses (design-start.mjs withUnheld).
+            if out.get("quick") is True and metric == "stated_room_count" and row.get("level") is None \
+                    and row.get("source_id") == BC.SOURCE_ID and type(row.get("expected")) in (int, float):
+                rows[-1]["room"] = {"roles": sorted(BC.FAMILIES.get(row["family"], (set(),))[0] | {row["family"]}),
+                                    "count": row["expected"], "words": str(row.get("evidence") or "").strip()[:120],
+                                    **({"min": True} if row.get("bound") == "min" else {})}
     # FB-06 (D1-12): a size or an area of his that no row read is listed with them, in his
     # words: it reaches the designer as written, and the review does not hold the design to it.
     seen = {BC.plain(r["label"]) for r in rows}

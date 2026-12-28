@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {buildBriefProgram} from '../../public/app/core/brief-program.mjs';
 import {plotPreflight} from '../../public/app/core/plot-rules.mjs';
-import {quickDoubts} from '../../public/app/ui/design-start.mjs';
+import {quickDoubts, withUnheld} from '../../public/app/ui/design-start.mjs';
 import {typeToAsk} from '../../public/app/ui/building-type.mjs';
 import {closedRequest} from '../../public/app/core/building-type.mjs';
 
@@ -53,7 +53,7 @@ const cases = [
       const doubts = [], program = buildBriefProgram({...form(brief), type, levels: '2', depth: '30'}, doubts, h);
       return {rows: program.requirements.filter(r => !/^(?:site_|level_count)/.test(r.metric)).map(r => r.metric), said: doubts.join(' | ')};
     };
-    const villa = {villa: true, bedroom: '', bathroom: ''}, WAY = 'يصل وصفك كاملًا مع الطلب، ولا نُلزم التصميم بهذه الأرقام إلا إذا كتبتها هناك.';
+    const villa = {villa: true, bedroom: '', bathroom: ''}, WAY = 'يصل وصفك كاملًا مع الطلب، وقد نسألك عن هذه الأرقام في المراجعة إن اختلف التصميم عنها. ولنلتزم بها من البداية اكتبها هناك.';
     for (const [brief, home, names, type] of [
       ['فيلا دورين على أرض 20 × 30 م فيها 7 غرف نوم', villa, ['غرف النوم («7 غرف نوم»)']],
       ['فيلا دورين على أرض 20 × 30 م فيها غرفتين نوم تحت و4 غرف نوم فوق', villa, ['4 غرف نوم']],
@@ -66,8 +66,8 @@ const cases = [
       for (const name of names) assert.ok(said.includes(name), name + ' in ' + said);
       assert.ok(said.endsWith(WAY), said);
       assert.equal(said.match(/ذكر وصفك/g).length, 1, 'one sentence for all of them');
-      assert.doesNotMatch(said, /فنأخذ به|نسألك عنه/, 'nothing is promised');
-      assert.equal(quickDoubts([said]).doubts.length, 1, 'and he sees it before he starts');
+      assert.doesNotMatch(said, /فنأخذ به|ونسألك عنه/, 'nothing is promised');
+      assert.deepEqual(quickDoubts([said]).doubts, [said], 'and he sees all of it before he starts');
     }
     const seven = 'فيلا دورين على أرض 20 × 30 م فيها 7 غرف نوم';
     assert.equal(start(seven, {...villa, bedroom: '4'}).said, '', 'his box, whose own line says the difference (typed-lines.mjs)');
@@ -76,6 +76,26 @@ const cases = [
     assert.match(start(flat, {villa: false, bedroom: '2', bathroom: '2'}).said, /غرف النوم \(«[^»]*3 غرف نوم»\)/);
     const two = start('فيلا دورين على أرض 20 × 30 م: 3 غرف نوم بحماماتها و2 غرف نوم بحمام مشترك', villa).said;
     assert.match(two, /«3 غرف نوم»، «و?2 غرف نوم»/, 'both numbers, under one name');
+    // The third look: a filled box and two counts in his words; the box's own line says neither (typed-lines.mjs).
+    for (const beds of ['4', '6']) {
+      const {said} = start('فيلا دورين على أرض 20 × 30 م فيها 5 غرف نوم وملحق فيه 2 غرف نوم', {...villa, bedroom: beds});
+      assert.match(said, /«5 غرف نوم»، «2 غرف نوم»/, 'box ' + beds + ': ' + said);
+    }
+  }],
+  ['A room count only the server reads, unlike the option he presses, is named with the others', () => {
+    const roles = ['bedroom', 'master_bedroom'], five = {roles, count: 5, words: 'خمسه غرف نوم'};
+    const option = [{metric: 'room_count', role: 'bedroom', expected: 4}], flats = [{metric: 'room_count_per_unit', role: 'bedroom', expected: 2}, {metric: 'room_count', role: 'bedroom', expected: 12}];
+    const [said] = withUnheld([], [five], option);
+    assert.match(said, /غرف النوم \(«خمسه غرف نوم»\)\. يصل وصفك/); assert.deepEqual(quickDoubts([said]).doubts, [said]);
+    for (const [counts, rows, why] of [[[five], [{...option[0], expected: 5}], 'the option holds it'], [[{...five, count: 3, min: true}], option, '«على الأقل» is met'],
+      [[five], [], 'no option to differ from'], [[{...five, count: 2}], flats, 'the flat\'s own count'], [[{...five, count: 12}], flats, 'the building\'s'], [undefined, option, 'an older server']])
+      assert.deepEqual(withUnheld([], counts, rows), [], why);
+    assert.equal(withUnheld([], [{...five, count: 3}], flats).length, 1, 'neither the flat\'s nor the building\'s');
+    const clash = 'تعارض بين الوصف والحقول في غرف النوم: الوصف يذكر 5 والحقل 4. صحّح أحدهما قبل التوليد.';
+    assert.deepEqual(withUnheld([clash], [five], option), [clash], 'he is asked about it already');
+    const doubts = []; buildBriefProgram({...form('عمارة على أرض 20 × 25 م، عرض المبنى 12 م')}, doubts, {villa: true, bedroom: '', bathroom: ''});
+    const [one, ...more] = withUnheld(doubts, [five], option);
+    assert.deepEqual(more, []); assert.equal(one.match(/ذكر وصفك/g).length, 1, 'one sentence'); assert.ok(one.includes('«عرض المبنى 12 م»') && one.includes('«خمسه غرف نوم»'), one);
   }],
   ['The same difference found twice is shown once, and both sentences go with the start', () => {
     const land = 'تعارض بين الوصف والحقول في أبعاد الأرض: الوصف يذكر «أرض 20 × 30» والحقول عرض الأرض 25 م وعمق الأرض 30 م. صحّح أحدهما قبل التوليد.';
