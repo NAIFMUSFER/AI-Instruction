@@ -214,7 +214,10 @@ class TheSameFileIsReadOnce(unittest.TestCase):
     def test_a_design_from_a_file_read_before_opens_no_session(self):
         import acs_plan_sources as PS
         import acs_designer_workspace as DW
-        stored = {'action': 'design', 'job_id': '88888888-8888-4888-8888-888888888888', 'brief': DW.PLAN_BRIEF,
+        # What he typed in a box beside the plan is his entry in a design read before too (27 Dec 2026).
+        lines = ['المجموع 6 غرف نوم.']
+        stored = {'action': 'design', 'job_id': '88888888-8888-4888-8888-888888888888',
+                  'brief': DW.PLAN_BRIEF + '\n' + lines[0],
                   'expected_head': None, 'confirmed': True, 'source_id': self.SOURCE_A, 'source_mode': 'preserve',
                   'building_type': 'villa'}
         first = Runner(model())
@@ -223,7 +226,7 @@ class TheSameFileIsReadOnce(unittest.TestCase):
                                 'revision_id': earlier, 'resume_command': stored,
                                 'checkpoint': {'kind': 'designer', 'session_id': 'sesn_0000000001'},
                                 'created_at': '2026-11-30T12:20:29Z'})
-        mine = DW.design_command(dict(stored, job_id=JOB, source_id=self.SOURCE_B))
+        mine = DW.design_command(dict(stored, job_id=JOB, source_id=self.SOURCE_B, typed_lines=lines))
         inserted, patched = [], []
         with patch.object(H, '_insert_job', lambda store, project, row: inserted.append(row) or [row]), \
                 patch.object(self.store, '_request', side_effect=lambda m, p, payload=None, **k:
@@ -235,7 +238,10 @@ class TheSameFileIsReadOnce(unittest.TestCase):
         view = H._job_view(row)['job']
         self.assertEqual((view['kind'], view['files']), ('design', False))
         self.assertTrue(view['notices'][0].startswith(PS.REUSED_READING), view['notices'])
-        saved = S.workspace(self.store, PROJECT, ACTOR).get(row['revision_id']).model
+        saved = S.workspace(self.store, PROJECT, ACTOR).get(row['revision_id'])
+        self.assertEqual([(r['metric'], r['source_id']) for r in json.loads(saved.requirements_json)],
+                         [('stated_room_count', 'brief:form')])
+        saved = saved.model
         self.assertEqual(saved['floors'], S.workspace(self.store, self.OTHER, ACTOR).get(earlier).model['floors'])
         with self.assertRaises(PlanError):
             DW.design_command(dict(stored, job_id=JOB, source_id=None, reread=True))

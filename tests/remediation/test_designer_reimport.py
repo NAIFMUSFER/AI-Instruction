@@ -396,6 +396,19 @@ class RefusedSave(Base):
         self.assertEqual((same.get("unchanged"), len(self.ws().history())), (True, 1))
         self.refused("STALE_REVISION", confirmed=True, expected_head=None, later_edits=[])
 
+    def test_what_he_typed_in_a_box_is_still_his_entry_when_the_design_is_read_again(self):
+        """27 Dec 2026: the lines of his boxes (``typed_lines``) are in the job's command, so a design brought
+        back from its files is held to them as its first save was."""
+        for lines, source in (([], "brief:text"), (["المجموع 6 غرف نوم."], "brief:form")):
+            with self.subTest(lines=lines):
+                self.setUp()
+                row = self.failed()
+                row["resume_command"].update(brief="فيلا دورين وملحق علوي\nالمجموع 6 غرف نوم.", typed_lines=lines)
+                head = self.reimport(confirmed=True, expected_head=None, later_edits=[])["head"]
+                saved = self.ws().get(head)
+                self.assertEqual([r["source_id"] for r in json.loads(saved.requirements_json)
+                                  if r["metric"] == "stated_room_count"], [source])
+
     def test_what_its_run_recorded_of_the_grader_is_its_verdict(self):
         for ended, verdict in ((DW.CONFIRMED_END, None), ("rejected", DW.GRADER_REJECTED),
                                ("budget", DW.GRADER_UNFINISHED), ("something else", DW.GRADER_UNFINISHED)):

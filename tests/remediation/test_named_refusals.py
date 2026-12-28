@@ -513,16 +513,21 @@ class AMissingStairIsToldOnce(unittest.TestCase):
         self.assertIn(['upper', shut['id']], cut)
         self.assertNotIn(['upper', 'land'], cut)
 
-    def test_a_storey_he_ruled_out_gets_no_stair(self):
-        """«بدون قبو» was told to take the basement out and to draw a stair down to it."""
+    def test_a_storey_he_ruled_out_keeps_its_missing_stair_until_he_decides(self):
+        """«بدون قبو» read in his words is asked about: a basement he keeps by accepting it needs its stair."""
         model = with_basement(house())
         asked = ' '.join(messages(review(model)))
         self.assertIn('لا يصل درج بين القبو والدور الأرضي', asked)
         report = review(model, brief='فيلا دورين بدون قبو')
-        self.assertEqual(messages(report), ['كتبتَ في وصفك «بدون قبو»، وفي التصميم قبو. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'])
-        # Nor is one offered him to a basement cars enter by a ramp of its own.
+        # His words are only asked about, so he may keep the basement: until its stair is drawn that holds.
+        self.assertEqual([(bool(i.get('ask')), i['message']) for i in report['issues']], [
+            (True, 'كتبتَ في وصفك «بدون قبو»، وفي التصميم قبو. صحّح التصميم أو غيّر طلبك قبل الاعتماد.'),
+            (False, 'لا يصل درج بين القبو والدور الأرضي. «الدرج» مرسوم في الدور الأرضي ولا يظهر في القبو: ارسمه في موضعه نفسه في القبو.')])
+        self.assertFalse(report['can_approve'])
+        # One cars enter by a ramp of its own needs none: he may keep it, so he is told, and nothing stops him.
         report = review(with_basement(house(), garage(door('S', 6, 5, kind='garage'))), brief='فيلا دورين بدون قبو')
-        self.assertNotIn('BASEMENT_WITHOUT_STAIR', codes(report) + codes(report, 'advisories'))
+        self.assertIn('BASEMENT_WITHOUT_STAIR', codes(report, 'advisories'))
+        self.assertNotIn('BASEMENT_WITHOUT_STAIR', codes(report))
 
     def test_a_storey_he_ruled_out_between_two_others_hides_no_missing_stair(self):
         def between(model):
@@ -533,11 +538,14 @@ class AMissingStairIsToldOnce(unittest.TestCase):
         said = 'فيلا دورين بدون ميزانين'
         report = review(between(house()), brief=said)
         self.assertIn('كتبتَ في وصفك «بدون ميزانين»، وفي التصميم ميزانين. ', messages(report)[0])
-        self.assertNotIn('درج', ' '.join(messages(report)))
+        self.assertTrue(report['issues'][0]['ask']['held_out'])
+        self.assertEqual([m for m in messages(report) if 'درج' in m], [
+            '«الدرج» يمرّ خلال الميزانين ولا يظهر فيه. ارسمه في موضعه نفسه في كل دور يمرّ به.'])
         report = review(between(self.no_stair(house(), 'upper', 'stair_u')), brief=said)
         self.assertEqual([m for m in messages(report) if 'درج' in m], [
-            'لا يصل درج بين الدور الأرضي والدور الأول. «الدرج» مرسوم في الدور الأرضي ولا يظهر في الدور الأول: '
-            'ارسمه في موضعه نفسه في الدور الأول.'])
+            'لا يصل درج بين الدور الأرضي والميزانين. «الدرج» مرسوم في الدور الأرضي ولا يظهر في الميزانين: ارسمه في موضعه نفسه في الميزانين.',
+            'لا يصل درج بين الميزانين والدور الأول. ارسم درجًا في الموضع نفسه في الدورين.'])
+        self.assertTrue(all(not i.get('ask') for i in report['issues'] if 'درج' in i['message']))
 
 
 class AnEdit(unittest.TestCase):

@@ -132,6 +132,7 @@ class BoundApproval:
     actor_label: str
     approved_at: str
     scope: str
+    accepted: tuple = ()        # the differences he accepted (acs_plan_review.Approval)
 
 
 class PlanLockWorkspace:
@@ -347,6 +348,11 @@ class PlanLockWorkspace:
     def approved(self, revision_id: str) -> bool:
         return self._workspace.approved(revision_id)
 
+    def accepted(self, revision_id: str) -> list:
+        """The differences from his description he accepted when he approved this version."""
+        receipt = self._approval_receipts.get(revision_id)
+        return [dict(line) for line in receipt.accepted] if receipt is not None else []
+
     def review(self, revision_id: str) -> dict:
         with self._mutex:
             result = dict(self._workspace.review(revision_id))
@@ -384,7 +390,8 @@ class PlanLockWorkspace:
             return result
 
     def approve(self, revision_id: str, *, expected_head: str, actor_label: str,
-                confirmed: bool, acknowledge_concept_only: bool) -> BoundApproval:
+                confirmed: bool, acknowledge_concept_only: bool,
+                acknowledge_unmet=()) -> BoundApproval:
         with self._mutex:
             if expected_head != self.head or revision_id != self.head:
                 raise PlanError("STALE_REVISION", "Approval must refer to the currently reviewed revision")
@@ -392,7 +399,8 @@ class PlanLockWorkspace:
                 raise PlanError("PLAN_NOT_READY", "Resolve failed or unverified plan checks first")
             base: Approval = self._workspace.approve(
                 revision_id, expected_head=expected_head, actor_label=actor_label,
-                confirmed=confirmed, acknowledge_concept_only=acknowledge_concept_only)
+                confirmed=confirmed, acknowledge_concept_only=acknowledge_concept_only,
+                acknowledge_unmet=acknowledge_unmet)
             bound = self.get(revision_id)
             receipt = BoundApproval(
                 revision_id=revision_id,
@@ -404,6 +412,7 @@ class PlanLockWorkspace:
                 actor_label=base.actor_label,
                 approved_at=base.approved_at,
                 scope=base.scope,
+                accepted=base.accepted,
             )
             self._approval_receipts[revision_id] = receipt
             return receipt

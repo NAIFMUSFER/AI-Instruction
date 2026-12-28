@@ -208,7 +208,7 @@ def layout_digest(model: dict) -> str:
     return digest({"rooms": rooms, "levels": levels})
 
 
-def layout_unmet_issues(model: dict, requirements: list) -> list[dict]:
+def layout_unmet_issues(model: dict, requirements: list, brief: str = "") -> list[dict]:
     """The blocking items of meta.acs_layout_unmet (acs_residential_generation.unmet_stamp):
     one per finding the kept layout did not clear, each in plain Arabic, a requirement in
     the owner's own words. Nothing once the rooms are no longer the ones measured."""
@@ -234,6 +234,9 @@ def layout_unmet_issues(model: dict, requirements: list) -> list[dict]:
             words = str(req.get("evidence") or "").strip()[:200]
             text = "لم يتحقق ما طلبته" + (" «%s»" % words if words else "") + (": " + message if message else ".")
             found["requirement_id"] = req.get("id")
+            from acs_brief_check import from_words
+            if from_words(req):
+                found["ask"] = _asked_row(model, req, "لم يتحقق في توزيع الغرف", "أقبل توزيع الغرف كما في التصميم", brief)
         elif isinstance(ref, list) and len(ref) == 2:
             room = next((r for r in ((floors.get(ref[0]) or {}).get("rooms") or [])
                          if isinstance(r, dict) and r.get("id") == ref[1]), {})
@@ -665,9 +668,8 @@ def _shown_value(value, unit):
     return text + {"m": " م", "m2": " م²"}.get(unit, "")
 
 
-def _mismatch_message(model, r, actual, minimum=False, maximum=False):
-    """«عدد الحمامات ودورات المياه: المتطلب المؤكد 2، وفي التصميم 0.», in the words
-    acs_workspace_service.mismatch_message and acs_brief_check use."""
+def _row_label(model, r):
+    """What a program row counts or measures, in the owner's language, with its storey."""
     from acs_brief_check import _PLURAL, FAMILIES
     from acs_residential_access import ROLE_AR
     metric = r.get("metric")
@@ -701,18 +703,89 @@ def _mismatch_message(model, r, actual, minimum=False, maximum=False):
     floor = (model.get("floors") or {}).get(template) if _id(template) else None
     if isinstance(floor, dict) and isinstance(floor.get("name"), str) and floor["name"].strip():
         label += " في «%s»" % floor["name"].strip()[:60]
-    unit = spec.get("unit")
+    return label
+
+
+def _mismatch_message(model, r, actual, minimum=False, maximum=False):
+    """«عدد الحمامات ودورات المياه: المتطلب المؤكد 2، وفي التصميم 0.», in the words
+    acs_workspace_service.mismatch_message and acs_brief_check use."""
+    label = _row_label(model, r)
+    unit = (METRICS.get(r.get("metric")) or {}).get("unit")
     who = "طلبتَ" if r.get("source") == "requested" else "المتطلب المؤكد"
     want = _shown_value(r.get("expected"), unit) + (" على الأقل" if minimum else " على الأكثر" if maximum else "")
     return "%s: %s %s، وفي التصميم %s." % (label, who, want, _shown_value(actual, unit))
 
 
+def _understood_row(model, r):
+    """What a row of the program asks for, short: «4 شقق في كل دور»، «عرض الأرض 20 م»، «دوران»."""
+    from acs_brief_check import _ASK_COUNTS, METRICS as BRIEF_METRICS, counted, storeys_said, understood
+    metric, n = r.get("metric"), r.get("expected")
+    if metric in BRIEF_METRICS and metric not in METRICS:
+        return understood(r)
+    if not _number(n):
+        return _row_label(model, r)
+    unit = (METRICS.get(metric) or {}).get("unit")
+    if metric in ("site_width_m", "site_depth_m", "building_width_m", "building_depth_m"):
+        return "%s %s %s" % ("عرض" if "_width_" in metric else "عمق", "الأرض" if metric.startswith("site") else "المبنى", _shown_value(n, "m"))
+    if type(n) is int:
+        if metric == "level_count":
+            return storeys_said(n)
+        if metric in ("unit_count", "unit_count_per_level"):
+            return counted(n, "unit") + " في كل دور" * (metric != "unit_count")
+        kind = {"dock_count": "dock", "ensuite_bedroom_count": "bedroom", "ensuite_bedroom_count_by_level": "bedroom"}.get(metric, r.get("role"))
+        if kind in _ASK_COUNTS and r.get("edge") is None and (
+                metric == "dock_count" or metric.startswith(("room_count", "ensuite_bedroom_count"))):
+            where = ""
+            if type(r.get("level")) is int:
+                from acs_storey_names import floor_name
+                where = " في " + floor_name(r["level"])
+            elif _id(r.get("template")):
+                floor = (model.get("floors") or {}).get(r["template"])
+                where = " في «%s»" % str((floor.get("name") if isinstance(floor, dict) else None) or r["template"])[:60]
+            return (counted(n, kind) + " بحمام خاص على الأقل" * metric.startswith("ensuite")
+                    + " في كل شقة" * (metric == "room_count_per_unit") + where)
+    bound = " على الأقل" if metric.startswith(("min_", "ensuite")) else " على الأكثر" if metric.startswith("max_") else ""
+    return "%s %s%s" % (_row_label(model, r), _shown_value(n, unit), bound)
+
+
+def _asked_row(model, r, drawn, tick, text):
+    """The ``ask`` of a finding on a program row that rests on his words (acs_brief_check.ask_row)."""
+    from acs_brief_check import ask_row
+    return ask_row(r, {"understood": _understood_row(model, r), "drawn": drawn, "tick": tick,
+                       "own": r.get("metric") == "level_count"}, text)
+
+
+def _drawn_row(model, r, actual):
+    """(what the plan has, his tick) of a measured program row."""
+    from acs_brief_check import NONE_THERE, is_service_roof, storey_kind, storeys_said, storeys_tick
+    metric, n = r.get("metric"), r.get("expected")
+    unit = (METRICS.get(metric) or {}).get("unit")
+    if metric == "level_count":
+        # «دوران وقبو», not «3 أدوار»: a basement, a mezzanine and an annex are named, as he names them.
+        kinds = Counter(storey_kind(model, lv) for lv in model["levels"]
+                        if isinstance(lv, dict) and lv.get("kind") != "roof" and not is_service_roof(model, lv))
+        beside = [word for kind, word in (("basement", "قبو"), ("mezzanine", "ميزانين"), ("roof_annex", "ملحق علوي")) if kinds[kind]]
+        if beside and kinds[None]:
+            return " و".join([storeys_said(kinds[None])] + beside), "أقبل أدوار المبنى كما في التصميم"
+        return storeys_said(actual), storeys_tick(actual, n)
+    if not actual:
+        return NONE_THERE, "أقبل التصميم كما هو"
+    drawn = _shown_value(actual, unit)
+    return (drawn + {"unit_count_per_level": " في كل دور", "room_count_per_unit": " في كل شقة"}.get(metric, ""),
+            "أقبل %s بدل %s" % (drawn, _shown_value(n, unit)) if n else "وجودها في التصميم يناسبني")
+
+
 def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
+    from acs_brief_check import flats_drawn as told_flats, from_words
     issues = []
-    def issue(code, rid, message=None):
+    def issue(code, rid, message=None, told=None):
+        """``told``: (what the plan has, his tick) of a miss of the row ``r``: a row that rests on
+        his words is asked about, it does not stop the approval."""
         item = {"code": code, "requirement_id": rid, "severity": "error"}
         if message:
             item["message"] = message[:1000]
+        if told and from_words(r):
+            item["ask"] = _asked_row(model, r, *told, text)
         issues.append(item)
     if not requirements:
         issue("PROGRAM_NOT_CONFIRMED", None)
@@ -817,6 +890,7 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
         actual = _MISSING
         minimum = False
         maximum = False
+        uneven = "غير محدد في التصميم", "أقبل التصميم كما هو"       # said of what cannot be measured
         if kind in ("site_width_m", "site_depth_m"):
             site = model.get("site") if isinstance(model.get("site"), dict) else {}
             valid_expected = _number(expected) and expected > 0
@@ -838,7 +912,8 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
                     land = recorded_land(model).get(axis)
                     if _number(actual) and _number(land) and land > 0:
                         if actual - EPS > land:
-                            # The building is wider (deeper) than the land it records.
+                            # The building is wider (deeper) than the land it records: a fault of
+                            # the drawing itself, so no tick answers it, wherever the row was read.
                             issue("REQUIREMENT_MISMATCH" if valid_expected else "INVALID_EXPECTATION", rid,
                                   "%s: المبنى في المخطط %s وهو أكبر من الأرض المسجلة %s." % (
                                       "عرض الموقع" if axis == "w" else "عمق الموقع",
@@ -879,6 +954,13 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
                 above = [lv for lv in counted_levels if storey_kind(model, lv) not in ("basement", "mezzanine")]
                 if len(above) == expected:
                     actual = len(above)
+                else:
+                    # «فيلا دورين وملحق»: two storeys and the annex his words name, whether the number was
+                    # typed or read. One they do not name is a storey more.
+                    from acs_brief_check import names_storey_above
+                    annexes = [lv for lv in counted_levels if storey_kind(model, lv) == "roof_annex"]
+                    if annexes and expected in (actual - len(annexes), len(above) - len(annexes)) and names_storey_above(text):
+                        actual = expected
         elif kind in {"unit_count", "unit_count_per_level"}:
             per_level = [len(ids - {owner}) for ids in _level_unit_ids(model, levels)]
             if kind == "unit_count_per_level" and _pilotis_parking(model) and per_level and per_level[0] == 0:
@@ -898,6 +980,10 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
                 actual = (sum(per_level) - len(_dwelling_links(model, levels)) if kind == "unit_count"
                           else (per_level[0] if per_level and len(set(per_level)) == 1 else None))
             valid_expected = type(expected) is int and expected > 0
+            if actual is None and any(per_level):
+                drawn, tick = told_flats([n for n in per_level if n], expected)
+                bare = per_level.count(0) if owner is None else 0
+                uneven = drawn + ("، ودور بلا شقق" if bare == 1 else "، وأدوار بلا شقق" if bare else ""), tick
         elif kind == "room_count_per_unit":
             role = r.get("role")
             per_dwelling = Counter()
@@ -912,6 +998,8 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
                     per_dwelling[home] += sum(room.get("unit_id") == unit and counted_role(room) == role for room in level_rooms)
             unit_counts = list(per_dwelling.values())
             actual = unit_counts[0] if unit_counts and len(set(unit_counts)) == 1 else None
+            if actual is None and unit_counts:
+                uneven = "من %d إلى %d في الشقة" % (min(unit_counts), max(unit_counts)), "أقبل العدد كما في التصميم"
             valid_expected = type(expected) is int and expected >= 0 and _id(role)
         elif kind == "ensuite_bedroom_count":
             # Bedrooms whose private bathroom opens only into them; unknown
@@ -978,7 +1066,7 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
                       "max_rack_lane_overlap_area_m2", "max_rack_overlap_area_m2",
                       "max_configured_route_length_m", "min_expansion_reserve_area_m2"}:
             if warehouse_metrics is None:
-                issue("REQUIREMENT_METRIC_NOT_APPLICABLE", rid)
+                issue("REQUIREMENT_METRIC_NOT_APPLICABLE", rid, told=("لا يُقاس في هذا النوع من المباني", "أقبل التصميم كما هو"))
                 continue
             if kind == "min_zone_area_m2":
                 role = r.get("role")
@@ -1125,13 +1213,13 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
         if not valid_expected:
             issue("INVALID_EXPECTATION", rid)
         elif actual is _MISSING or actual is None or not _number(actual):
-            issue("REQUIREMENT_NOT_MEASURABLE", rid)
+            issue("REQUIREMENT_NOT_MEASURABLE", rid, told=uneven)
         elif minimum and actual + EPS < expected:
-            issue("REQUIREMENT_MISMATCH", rid, _mismatch_message(model, r, actual, minimum=True))
+            issue("REQUIREMENT_MISMATCH", rid, _mismatch_message(model, r, actual, minimum=True), _drawn_row(model, r, actual))
         elif maximum and actual - EPS > expected:
-            issue("REQUIREMENT_MISMATCH", rid, _mismatch_message(model, r, actual, maximum=True))
+            issue("REQUIREMENT_MISMATCH", rid, _mismatch_message(model, r, actual, maximum=True), _drawn_row(model, r, actual))
         elif not minimum and not maximum and abs(actual - expected) > EPS:
-            issue("REQUIREMENT_MISMATCH", rid, _mismatch_message(model, r, actual))
+            issue("REQUIREMENT_MISMATCH", rid, _mismatch_message(model, r, actual), _drawn_row(model, r, actual))
     return issues
 
 
@@ -1164,6 +1252,112 @@ class Revision:
                        "brief": self.brief, "locks": [list(x) for x in self.locked_rooms]})
 
 
+# ── what is asked once before approval ───────────────────────────────────────
+# What he put in a box, pressed or decided holds, and so do the rules of building. What a machine
+# read in his sentences can be read wrongly: when the plan differs from it, the finding stays in the
+# review's issues with ``ask`` (acs_brief_check.ask), and he approves the plan by accepting it.
+def holding(findings) -> list:
+    """The findings that stop the approval, whatever he accepts."""
+    return [item for item in findings if not isinstance(item.get("ask"), dict)]
+
+
+def _told_only(findings) -> list:
+    """Findings made advice: nothing is asked about a thing that is only told."""
+    return [{k: v for k, v in dict(item, severity="advisory").items() if k != "ask"} for item in findings]
+
+
+def _subject(issue, row):
+    """(what a finding of his words is about, the number asked for or None when the finding does not
+    say it), or None: two findings of one subject and one number say one thing."""
+    code, metric, n = issue.get("code"), row.get("metric"), row.get("expected")
+    level = row.get("level") if type(row.get("level")) is int else None
+    if code == "SITE_STALL_COUNT":
+        return "stalls", None
+    if code == "WAREHOUSE_DOCKS_FEWER_THAN_STATED":
+        return "docks", None
+    if code == LAYOUT_UNMET or not metric:
+        return None
+    if metric == "stated_parking_count":
+        return "stalls", n
+    if metric in ("stated_dock_count", "dock_count") and row.get("edge") is None:
+        return "docks", n
+    if metric in ("level_count", "stated_level_max"):
+        return "storeys", n
+    if metric in ("stated_units_per_level", "unit_count_per_level"):
+        return ("flats", level), n
+    if metric in ("stated_room_count", "room_count", "room_count_by_level") and row.get("template") is None:
+        kind = row.get("family") or row.get("role")
+        return (("rooms", kind, level), n) if kind else None
+    return None
+
+
+def _said_once(issues, rows) -> list:
+    """``issues`` without the asked findings another one already says: the same requirement kept with
+    the layout, the parking he wrote measured by the brief check and by the site, a storey count and
+    its limit. The one that holds stays, then the one he ruled out, then the one with his words."""
+    by_id = {r.get("id"): r for r in rows if isinstance(r, dict)}
+    rank = lambda i: (0 if not i.get("ask") else 1 if i["ask"]["held_out"] else 2 if i["ask"]["said"] else 3)
+    subjects = [_subject(i, by_id.get(i.get("requirement_id")) or {}) for i in issues]
+    bare = lambda said: re.sub(r"(?<!\w)ال(?=\w{2})", "", str(said))      # «غرفة السائق 3 × 4 م» and «غرفة سائق»
+    gone = set()
+    for a, issue in enumerate(issues):
+        ask = issue.get("ask")
+        if not isinstance(ask, dict):
+            continue
+        for b, other in enumerate(issues):
+            if a == b or b in gone:
+                continue
+            same = (issue.get("code") == LAYOUT_UNMET and issue.get("requirement_id") == other.get("requirement_id")
+                    and other.get("code") != LAYOUT_UNMET)
+            if subjects[a] and subjects[b] and subjects[a][0] == subjects[b][0]:
+                n, m = subjects[a][1], subjects[b][1]
+                same = same or not other.get("ask") or n is None or m is None or n == m
+            twice = isinstance(other.get("ask"), dict) and issue.get("code") == other.get("code") and all(
+                ask[k] == other["ask"][k] for k in ("said", "understood", "drawn")) and not issue.get("requirement_id")
+            if (same or twice) and (rank(other), b) < (rank(issue), a):
+                gone.add(a)
+                break
+            # «مسبح 4 × 8 م» and «مسبح», none drawn: one missing thing, said with the size he gave it.
+            if ask["drawn"].startswith("لا ") and isinstance(other.get("ask"), dict) \
+                    and other["ask"]["drawn"] == ask["drawn"] and other["ask"]["tick"] == ask["tick"] \
+                    and bare(other["ask"]["understood"]).startswith(bare(ask["understood"]) + " ") and rank(other) <= rank(issue):
+                gone.add(a)
+                break
+    # A land said by its two sides is not asked about again side by side.
+    sides = [(r.get("sides") or []) for i in issues if (r := by_id.get(i.get("requirement_id")) or {}).get("metric") == "stated_plot_m"]
+    for a, issue in enumerate(issues):
+        row = by_id.get(issue.get("requirement_id")) or {}
+        if issue.get("ask") and row.get("metric") in ("site_width_m", "site_depth_m") and any(row.get("expected") in s for s in sides):
+            gone.add(a)
+    return [i for n, i in enumerate(issues) if n not in gone]
+
+
+def _keyed(content_hash, issues) -> None:
+    """Give each asked finding the key he approves it by: this version, this line. The same line of
+    another version has another key, and no two of one version have the same."""
+    seen = Counter()
+    for item in issues:
+        if isinstance(item.get("ask"), dict):
+            line = [content_hash, item.get("code"), item.get("requirement_id"), item.get("room_ref"), item.get("message")]
+            seen[canonical(line)] += 1
+            if seen[canonical(line)] > 1:
+                line.append(seen[canonical(line)])
+            item["ask"] = dict(item["ask"], key=digest(line)[:16])
+
+
+MAX_ACCEPTED = 128
+UNMET_NOT_ACCEPTED = ("لم يُعتمد المخطط بعد: فيه فروق عن وصفك لم تضع علامة أمامها. حدّث الصفحة، ثم اقرأها في "
+                      "«اعتماد المخطط» وضع علامة أمامها.")
+
+
+def valid_accepted(value) -> bool:
+    """Is this the list of accepted differences an approval keeps?"""
+    text = lambda v, most: isinstance(v, str) and 0 < len(v) <= most
+    return isinstance(value, (list, tuple)) and len(value) <= MAX_ACCEPTED and all(
+        isinstance(item, dict) and set(item) == {"key", "said", "understood", "drawn"} and text(item["key"], 64)
+        and all(item[k] is None or text(item[k], 200) for k in ("said", "understood", "drawn")) for item in value)
+
+
 @dataclass(frozen=True)
 class Approval:
     revision_id: str
@@ -1172,6 +1366,8 @@ class Approval:
     actor_label: str  # host MUST resolve/authenticate identity; not a verified licence
     approved_at: str
     scope: str = "CONCEPTUAL_DESIGN_ONLY"
+    # The differences from his description he accepted, as he read them: {key, said, understood, drawn}.
+    accepted: tuple = ()
 
 
 # What stands on the land beside the building. None of it moves or resizes a room.
@@ -1380,18 +1576,24 @@ class PlanWorkspace:
         program_issues = _program(model, rev.brief, current_rows(json.loads(rev.requirements_json), rev.brief))
         # Every number the owner's brief states, against the plan (review
         # 2026-12-01 #1, acs_brief_check): a difference blocks, the rest are notes.
-        brief_notes, ruled_blocked = [], set()
+        brief_notes, ruled_blocked, ruled_held, brief_rows = [], set(), set(), json.loads(rev.requirements_json)
         if not geometry_issues:
-            from acs_brief_check import check as brief_check, rows_for, ABSENT_METRIC
+            from acs_brief_check import check as brief_check, rows_for, ABSENT_METRIC, METRICS as BRIEF_METRICS
             brief_blocking, brief_notes = brief_check(model, json.loads(rev.requirements_json), rev.brief)
             program_issues = program_issues + brief_blocking
             ran.append("brief")
             # FB-04: a storey the brief rules out and the design draws, blocked here in the
             # owner's words, is not said a second time by the type rules (UNASKED_*, below).
+            # One he is only asked about may stay, so it is no reason to leave another of its
+            # checks out: its missing stair still stops the plan (_ruling_out takes the held ones).
             blocked = {i.get("requirement_id") for i in brief_blocking}
             if blocked:
-                ruled_blocked = {r.get("key") for r in rows_for(json.loads(rev.requirements_json), rev.brief)
-                                 if r.get("metric") == ABSENT_METRIC and r.get("id") in blocked}
+                held = {i.get("requirement_id") for i in holding(brief_blocking)}
+                brief_rows = rows_for(brief_rows, rev.brief) + [
+                    r for r in brief_rows if isinstance(r, dict) and r.get("metric") not in BRIEF_METRICS]
+                ruled = [r for r in brief_rows if r.get("metric") == ABSENT_METRIC and r.get("id") in blocked]
+                ruled_blocked = {r.get("key") for r in ruled}
+                ruled_held = {r.get("key") for r in ruled if r.get("id") in held}
         issues = geometry_issues + program_issues
         # A room read from the owner's drawing whose drawn shape is not its saved
         # rectangle (an L, or a box cut back over its neighbour) waits for him:
@@ -1403,7 +1605,7 @@ class PlanWorkspace:
         # IFC, so a plan with them is approved like any other (the hold
         # ROOM_FEATURE_OUTPUT_PENDING is gone; old stored reviews may still name it).
         scopes = {"rectangular_geometry": "FAIL" if geometry_issues else "PASS",
-                  "program": "FAIL" if program_issues else "PASS",
+                  "program": "FAIL" if holding(program_issues) else "PASS",
                   "topology": "NOT_VERIFIED", "vertical_circulation": "NOT_VERIFIED",
                   "regulatory_compliance": "NOT_VERIFIED", "structural_safety": "NOT_VERIFIED"}
         # A plan read from the owner's file (server-stamped receipt) is approved
@@ -1420,7 +1622,7 @@ class PlanWorkspace:
                 # under: what only the newer table finds is a note there (B13).
                 from acs_residential_access import approved_context, dwelling_context
                 with dwelling_context(rev.brief, json.loads(rev.requirements_json)), \
-                        approved_context(self.approved(revision_id)), _ruling_out(ruled_blocked):
+                        approved_context(self.approved(revision_id)), _ruling_out(ruled_held):
                     evidence = self._verifier(model)
                 if digest(model) != rev.model_hash:
                     raise PlanError("MUTATING_VERIFIER", "Verifier must not rewrite the plan")
@@ -1440,6 +1642,8 @@ class PlanWorkspace:
                 if not isinstance(notes, list) or any(
                         not isinstance(item, dict) or not _id(item.get("code")) for item in notes):
                     raise PlanError("INVALID_VERIFICATION", "Malformed advisory")
+                if "basement" in ruled_held:        # no advice to add a stair to a basement that may not stay
+                    notes = [item for item in notes if item["code"] != "BASEMENT_WITHOUT_STAIR"]
                 ran.append("topology")
             except Exception:
                 notes = []
@@ -1481,7 +1685,7 @@ class PlanWorkspace:
                 issues.extend(blocking)
                 if not any(item.get("code") == "PLOT_RULES_INVALID" for item in blocking):
                     ran.append("plot_rules")
-                scopes["plot_rules"] = "FAIL" if blocking else "PASS"
+                scopes["plot_rules"] = "FAIL" if holding(blocking) else "PASS"
         elif not geometry_issues:
             # Review 2026-12-01 #8: every residential revision is measured, against
             # the defaults when nothing was stated (told, not blocking).
@@ -1509,7 +1713,7 @@ class PlanWorkspace:
             from acs_residential_access import entry_findings
             from acs_life_safety import stair_review
             from acs_plot_rules import back_yard_note
-            from acs_site_features import access_findings, slope_notes, undrawn_notes
+            from acs_site_features import STALL_FIX, access_findings, slope_notes, undrawn_notes
             issues.extend(entry_findings(model, transcription))
             # FB-12: the revision's own brief tells a stair several dwellings share
             # from a villa's, and a version the owner approved is told what a newer
@@ -1524,7 +1728,10 @@ class PlanWorkspace:
                           + slope_notes(model.get("site")) + undrawn_notes(model.get("site")))
             access = access_findings(model.get("site"), rev.brief, transcription or self.approved(revision_id), model)
             said = {row.get("message") for row in issues + brief_notes}  # the brief check's own words, said once
-            access = [row for row in access if row["message"] not in said]
+            # So is a count of his that the AI's reading made a note: it quotes the same words.
+            quoted = lambda row: "ask" in row and any(
+                row["message"].removesuffix(STALL_FIX).rstrip(". ") in str(note.get("message")) for note in brief_notes)
+            access = [row for row in access if row["message"] not in said and not quoted(row)]
             issues.extend(row for row in access if row["severity"] == "error")
             advisories.extend(row for row in access if row["severity"] == "advisory")
         # One villa or house: separate bedrooms, bathrooms per storey, guest WC,
@@ -1553,11 +1760,11 @@ class PlanWorkspace:
             if transcription or typed:
                 # The owner's own drawing is read, not designed here: livability
                 # notes are shown, and the owner decides what to change.
-                advice = [dict(item, severity="advisory") for item in blocking] + advice
+                advice = _told_only(blocking) + advice
                 blocking = []
             issues.extend(blocking)
             advisories = advisories + advice
-            scopes["dwelling_program"] = "FAIL" if blocking else "PASS"
+            scopes["dwelling_program"] = "FAIL" if holding(blocking) else "PASS"
             ran.append("villa_program")
         # Livable flats in an apartment building (acs_apartment_quality): the
         # living room against the bedrooms, room proportions, flats balanced on
@@ -1662,14 +1869,17 @@ class PlanWorkspace:
                 issues.extend(typed["blocking"])
                 type_notes, type_shadow = typed["advisory"], typed["shadow"]
                 advisories = advisories + type_notes
-                scopes["type_rules"] = "FAIL" if typed["blocking"] else "PASS"
+                scopes["type_rules"] = "FAIL" if holding(typed["blocking"]) else "PASS"
                 ran.extend(typed["checks"])
         # FB-41: a paid layout kept with the hard findings no repair cleared is a draft
         # «غير قابل للاعتماد»: each finding blocks, named in plain Arabic, while its rooms
         # stand where they were measured (an edit that moves them is reviewed afresh).
         if not approved:
-            issues.extend(layout_unmet_issues(model, json.loads(rev.requirements_json)))
-        ready = not issues and all(
+            issues.extend(layout_unmet_issues(model, json.loads(rev.requirements_json), rev.brief))
+        # One thing he wrote is asked about in one line; each line has the key he approves it by.
+        issues = [dict(item) for item in _said_once(issues, brief_rows)]
+        _keyed(rev.content_hash, issues)
+        ready = not holding(issues) and all(
             scopes[k] == "PASS" or (transcription and k in ("topology", "vertical_circulation")
                                     and scopes[k] == "NOT_VERIFIED")
             for k in ("rectangular_geometry", "program", "topology", "vertical_circulation"))
@@ -1695,7 +1905,10 @@ class PlanWorkspace:
         return result
 
     def approve(self, revision_id: str, *, expected_head: str, actor_label: str,
-                confirmed: bool, acknowledge_concept_only: bool) -> Approval:
+                confirmed: bool, acknowledge_concept_only: bool, acknowledge_unmet=()) -> Approval:
+        """``acknowledge_unmet``: the keys of the differences from his description he accepts
+        (``ask["key"]`` of the review). Every one of this version is needed once; a version already
+        approved is approved again without them."""
         with self._mutex:
             if expected_head != self._head or revision_id != self._head:
                 raise PlanError("STALE_REVISION", "Approval must refer to the currently reviewed revision")
@@ -1705,14 +1918,21 @@ class PlanWorkspace:
             # Do not infer clear height or wall engineering at the approval boundary.
             from warehouse_vertical_stage_gate import require_warehouse_vertical_for_downstream
             require_warehouse_vertical_for_downstream(self.get(revision_id).model, "APPROVAL")
-            if not self.review(revision_id)["can_approve"]:
+            report = self.review(revision_id)
+            if not report["can_approve"]:
                 raise PlanError("PLAN_NOT_READY", "Resolve failed or unverified plan checks first")
+            asked = [item["ask"] for item in report.get("issues") or ()]
+            given = {key for key in acknowledge_unmet if isinstance(key, str)} if isinstance(
+                acknowledge_unmet, (list, tuple, set, frozenset)) else set()
+            if revision_id not in self._approvals and any(ask["key"] not in given for ask in asked):
+                raise PlanError("UNMET_ACKNOWLEDGEMENT_REQUIRED", UNMET_NOT_ACCEPTED)
             if expected_head != self._head:
                 raise PlanError("STALE_REVISION", "The plan changed during verification")
             rev = self.get(revision_id)
             approval = self._approvals.get(revision_id) or Approval(
                 revision_id, rev.content_hash, rev.model_hash, actor_label,
-                datetime.now(timezone.utc).isoformat())
+                datetime.now(timezone.utc).isoformat(),
+                accepted=tuple({k: ask[k] for k in ("key", "said", "understood", "drawn")} for ask in asked))
             self._approvals[revision_id] = approval
             self._baseline = revision_id
             return approval

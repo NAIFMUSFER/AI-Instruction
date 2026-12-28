@@ -67,8 +67,9 @@ class ReviewCache(unittest.TestCase):
         first, again = S.view(self.store, PROJECT, ACTOR), S.view(self.store, PROJECT, ACTOR)
         self.assertEqual(self.reviews, [self.rid], "the second open reads the kept report")
         self.assertTrue(same(plain, first) and same(first, again))
-        self.assertFalse(first["authority"]["can_approve_concept"])
-        self.assertTrue(first["review_findings"], "the cold store's refusals still show")
+        # What it misses rests on his words: asked about, each with its key, and nothing else stops it.
+        self.assertTrue(first["authority"]["can_approve_concept"])
+        self.assertEqual(len(first["differences"]), 5, "the cold store's differences still show")
 
     def test_an_edit_is_reviewed_afresh(self):
         before = S.view(self.store, PROJECT, ACTOR)
@@ -110,10 +111,10 @@ class ReviewCache(unittest.TestCase):
         ws = S.cached_reviews(S.workspace(self.store, PROJECT, ACTOR))
         first = ws.review(self.rid)
         first["issues"].clear()
-        first["can_approve"] = True
+        first["can_approve"] = False
         again = S.cached_reviews(S.workspace(self.store, PROJECT, ACTOR)).review(self.rid)
         self.assertTrue(again["issues"])
-        self.assertFalse(again["can_approve"])
+        self.assertTrue(again["can_approve"])
 
     def test_the_cache_is_bounded(self):
         S._review_cache[("older", "x", None, None, None)] = {"issues": []}

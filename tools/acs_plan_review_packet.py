@@ -189,8 +189,9 @@ def build_review_packet(workspace, revision_id: str) -> dict:
         'review': {
             'revision_id': rev.id, 'model_hash': rev.model_hash,
             'content_hash': rev.content_hash, 'scopes': report['scopes'],
-            'issues': [{k: item[k] for k in ('code', 'severity', 'requirement_id') if k in item}
-                       for item in report['issues']],
+            # ``asked``: the owner is asked about it before he approves; the others stop the approval.
+            'issues': [{**{k: item[k] for k in ('code', 'severity', 'requirement_id') if k in item},
+                        **({'asked': True} if item.get('ask') else {})} for item in report['issues']],
             # Deliberately no can_approve, approval state, or authority token.
         },
         'scorecard': measure_plan(rev.model),

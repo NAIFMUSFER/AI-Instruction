@@ -3019,6 +3019,9 @@ export function buildBriefProgram(input) {
       const start=cp(brief)+1;brief+='\n'+evidence;
       source={source:'requested',source_id:'brief:form',evidence,source_span:{start,end:cp(brief)}};
     }
+    // A number of step 1 that his words say too: he reviewed and confirmed it («راجعت الوصف والأرقام»),
+    // so the plan is held to it (acs_brief_check.CONFIRMED_ID); what is only read in his words is asked.
+    if(source.source_id==='brief:text')source={...source,source_id:'brief:confirmed'};
     let id=prior?.id;
     if(!id||usedIds.has(id))id=freshId();else usedIds.add(id);
     requirements.push({id,metric:r.metric,expected:r.expected,...(r.role?{role:r.role}:{}),
@@ -3127,8 +3130,10 @@ export function extraLevelQuestion(analysis,typed){
     +'لم يبدأ التصميم ولم يُحتسب أي طلب.';
 }
 // ``doubts`` (a list): a contradiction is kept there and the design may start on the description
-// as written (design-start.mjs). What contradicts is then held by no row; a typed field is still
-// written into the brief, so the designer reads both. Without the list it is thrown.
+// as written (design-start.mjs). Without the list it is thrown. What he typed in a box holds whatever
+// was read in his words (release A): it always gives its own row, resting on its own line of the brief.
+// Only a value nobody typed is left out by a contradiction. ``input.read``: metrics whose box only
+// follows his words, a reading and not his typing; where the words state the value they give the row.
 export function buildStatedProgram(input,doubts=null){
   const doubt=(message,code)=>{if(!doubts)throw Object.assign(new Error(message),code?{code}:{});if(!doubts.includes(message))doubts.push(message);return true;};
   const text=String(input?.brief??'').trim();
@@ -3162,18 +3167,18 @@ export function buildStatedProgram(input,doubts=null){
     if(extraAsked)open=doubt(extraAsked,'BRIEF_EXTRA_LEVEL_UNCLEAR');
     const capped=metric==='level_count'&&typed!==null?briefLevelCap(text):null;
     if(capped&&typed>capped.n)open=doubt(levelCapQuestion(capped,typed,'التصميم'));
-    if(open){if(typed!==null)write(label+': '+typed);continue;}
     let row;
-    if(found)row={expected:found.expected,source_id:'brief:text',evidence:found.evidence,source_span:{...found.source_span}};
-    else if(typed!==null){
+    const follows=input?.read?.includes(metric)&&(found||open||(metric==='level_count'&&extraLevel));
+    if(typed!==null&&!follows){
       const evidence=label+': '+typed;
       row={expected:typed,source_id:'brief:form',evidence,source_span:write(evidence)};
-    }else continue;
+    }else if(found&&!open)row={expected:found.expected,source_id:'brief:text',evidence:found.evidence,source_span:{...found.source_span}};
+    else continue;
     requirements.push({id:'stated-'+metric,metric,...row,source:'requested',confirmed:true});
   }
   const typedSide=metric=>blank(fields[metric])?null:Number(normalizeNumberText(String(fields[metric])));
   const clash=plotConflict(text,typedSide('site_width_m'),typedSide('site_depth_m'),'التصميم');
-  if(clash&&doubt(clash))return {brief,requirements:requirements.filter(r=>r.metric==='level_count')};
+  if(clash&&doubt(clash))return {brief,requirements:requirements.filter(r=>r.metric==='level_count'||r.source_id==='brief:form')};
   return {brief,requirements};
 }
 // «عرض الأرض 30 م، عمق الأرض 40 م، عدد الأدوار 5»: what a design will be held to, or ''.

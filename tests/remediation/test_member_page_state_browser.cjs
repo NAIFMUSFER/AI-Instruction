@@ -186,7 +186,7 @@ async function boxesTravelWithAnUploadedPlan(K){
  assert.ok(sent.source_id,'the drawing goes with it');
  for(const part of ['غرفة سائق.','نسبة البناء لا تزيد على 55% من مساحة الأرض.'])assert.ok(sent.brief.includes(part),part+' is sent:\n'+sent.brief);
  assert.ok(!/6 غرف نوم/.test(sent.brief),sent.brief);
- await K.op('finish');await K.says(page,'اكتمل');await K.idle(page);
+ await K.op('finish');await K.designSaved(page);await K.idle(page);
  // The drawing alone, «فيلا» chosen (third release's check, 26 Dec 2026): the villa's boxes were named
  // «لا تخص نوع مبناك» beside «نوع المبنى: فيلا، كما اخترته», and never sent.
  await K.project(page,'مخطط بلا وصف');
@@ -226,7 +226,7 @@ async function boxesTravelWithAnotherType(K){
  const sent=context.sent.findLast(b=>b.action==='design');
  assert.ok(sent.brief.startsWith(BRIEF),sent.brief);for(const part of LAND)assert.ok(sent.brief.includes(part),part+' is sent:\n'+sent.brief);
  assert.ok(!sent.brief.includes('شقق'),sent.brief);
- await K.op('finish');await K.says(page,'اكتمل');await K.idle(page);
+ await K.op('finish');await K.designSaved(page);await K.idle(page);
  // the quick generator, in a project of its own
  await K.project(page,'مستودع سريع');if(!await page.locator('#cwConfirmed').isVisible())await page.locator('#cwQuickToggle').click();
  await open();await type(page,{cwPlotStreetN:true,cwPlotStreetWidthN:'40',cwPlotCoverage:'50',cwWidth:'60',cwDepth:'80',cwLevels:'1'});
@@ -238,6 +238,8 @@ async function boxesTravelWithAnotherType(K){
  await K.shot(page,'other-type-quick');await page.locator('#cwConfirmGenerate').click();
  for(let i=0;i<200&&!context.calls.some(c=>/^generate /.test(c));i++)await K.delay(100);
  const quick=context.sent.findLast(b=>b.action==='generate');assert.ok(quick.brief.includes(LAND[2]),quick.brief);assert.equal(quick.plot,undefined);
+ // named to the server as his own entry, so the plan is held to them as after a full design
+ for(const part of [LAND[0],LAND[2]])assert.ok((quick.typed_lines||[]).some(l=>l.includes(part)),part+' in '+JSON.stringify(quick.typed_lines));
  assert.match(context.calls.find(c=>/^generate /.test(c))||'',/^generate 20\d$/,context.calls.slice(-4).join(', '));
  assert.deepEqual(context.errors,[]);
 }
@@ -400,7 +402,7 @@ async function runTakesTheWordsOfItsStart(K){
  // a word typed and taken back is no change, and a page opened again still knows it
  await page.locator('#cwBrief').fill(BRIEF+' مع مسبح.');await page.reload();await K.running(page);await step1();
  await page.locator('#cwBrief').fill(BRIEF);
- await K.op('finish');await K.says(page,'اكتمل التصميم الكامل');
+ await K.op('finish');await K.designSaved(page);
  assert.ok(!/غيّرت الوصف/.test(await K.status(page)),'the same words: '+await K.status(page));
  await step1();assert.equal(await line().isVisible(),false);assert.equal(await page.locator('#cwBrief').inputValue(),BRIEF);
  // typed after the start: said at the end and kept
@@ -426,7 +428,7 @@ const refusal=(code,message)=>({status:409,body:{ok:false,error:{code,message}}}
 // A finished design of his own, on its step 3 (the studio's files left out).
 const reviewed=async(K,page,name,brief=BRIEF)=>{
  await K.signIn(page);await K.project(page,name);await K.design(page,brief);await K.running(page);
- await K.op('finish');await K.says(page,'اكتمل التصميم الكامل');await K.idle(page);await page.locator('[data-step="3"]').click();
+ await K.op('finish');await K.designSaved(page);await K.idle(page);await page.locator('[data-step="3"]').click();
 };
 
 // page_ui2#3: the reason stood a quarter of a second, then «الأقفال المحفوظة…» took its place.
@@ -591,7 +593,7 @@ async function aSecondLookFindsWhatHeTyped(K){
  await page.locator('#cwConfirmGenerate').click();await K.running(page);
  const sent=context.sent.findLast(b=>b.action==='design').brief;
  assert.equal(sent.split('غرفة سائق').length,2,'and sent once: '+sent);
- await K.op('finish');await K.says(page,'اكتمل التصميم الكامل');
+ await K.op('finish');await K.designSaved(page);
  assert.equal(await page.locator('#cwBrief').inputValue(),BRIEF,'his own words are left as he wrote them');
  assert.deepEqual(context.errors,[]);
 }

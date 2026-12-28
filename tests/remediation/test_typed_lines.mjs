@@ -66,9 +66,35 @@ assert.match(typedLines(VILLA,{rows}).lines.at(-1),/مطبخ.*16/);
 // what the description says already is not said twice
 const words='فيلا من دورين على أرض 22 × 28 م في الطائف، 6 غرف نوم و7 حمامات وغرفة خادمة ومجلس ضيوف مستقل، شارع من الجنوب بعرض 20 م، ارتداد 7 م من الجنوب.';
 assert.deepEqual(typedLines(words,{rows:[{metric:'room_count',role:'bedroom',expected:'6'}],home:{...villa,bedrooms:'6',bathrooms:'7',maid:'yes',guests:'separate',city:'الطائف'},
-  plot:plot({streets:['S'],streetWidths:{S:'20'},front:'S',setbacks:{S:'7'}}),front:'S'}),{lines:[],clashes:[],left:[],unused:[]});
+  plot:plot({streets:['S'],streetWidths:{S:'20'},front:'S',setbacks:{S:'7'}}),front:'S'}),{lines:[],same:['المجموع 6 غرف نوم.','المجموع 7 حمامات ودورات مياه.','غرفة خادمة.','مجلس ضيوف مستقل.','المدينة: الطائف.','ارتداد 7 م من الجنوب.'],clashes:[],left:[],unused:[]});
+// A value he typed that his words say too is his entry all the same: named to the server beside the
+// sentences sent, so that the plan is held to it (it was only asked about, as if a machine had read it).
+const heldBy=(brief,boxes)=>{const t=typedLines(brief,boxes);assert.deepEqual([t.lines,t.clashes],[[],[]],brief);
+  return python(`
+import acs_agent_designer as D
+c=json.load(sys.stdin)
+print(json.dumps([[r["metric"],r.get("family") or r.get("key") or "",r["expected"]] for r in D.requirements_for(None,[],c["brief"],c["typed"]) if r["source_id"]=="brief:form"],ensure_ascii=False))`,{brief,typed:t.same});};
+for(const [brief,boxes,row] of [
+  [VILLA+' 5 غرف نوم.',{home:{...villa,bedrooms:'5'}},['stated_room_count','bedroom',5]],
+  [VILLA+' ست غرف نوم.',{rows:[{metric:'room_count',role:'bedroom',expected:'6'}]},['stated_room_count','bedroom',6]],
+  [VILLA+' اربع دورات مياه.',{home:{...villa,bathrooms:'4'}},['stated_room_count','bathroom',4]],
+  [VILLA+' غرفة عاملة منزلية.',{home:{...villa,maid:'yes'}},['stated_space_present','maid_room',1]],
+  [VILLA+' بدون مجلس.',{home:{...villa,guests:'none'}},['stated_space_absent','majlis',0]],
+  [VILLA+' المجلس 6 × 5 م.',{rows:[{metric:'stated_room_size_m',role:'majlis',expected:'6 × 5'}]},['stated_room_size_m','majlis',30]],
+  [VILLA+' مع 4 مواقف سيارات.',{plot:plot({count:'4'})},['stated_parking_count','',4]],
+  [VILLA+' شارع من الجنوب وشارع من الغرب والمدخل من الغرب.',{plot:plot({streets:['S','W'],front:'W'}),front:'W'},['stated_entrance_side','','W']],
+  ['عمارة سكنية من 3 أدوار، شقتان في كل دور.',{home:{...flats,units:'2',unitsScope:'per_level'}},['stated_units_per_level','',2]],
+  ['مستودع فيه 3 أرصفة تحميل.',{rows:[{metric:'dock_count',expected:'3'}],dwelling:false,away:true},['stated_dock_count','',3]],
+])assert.deepEqual(heldBy(brief,boxes),[row],brief);
+// One the page filled from his words by itself is a reading of them until he touches it; so is a
+// table row of an earlier version. And the rooms' boxes off the page name nothing.
+for(const [brief,boxes] of [
+  [VILLA+' 5 غرف نوم وغرفة سائق.',{home:{...villa,bedrooms:'5',driver:'yes',read:['bedrooms','driver']}}],
+  [VILLA+' 5 غرف نوم.',{rows:[{metric:'room_count',role:'bedroom',expected:'5',read:true}]}],
+  [VILLA+' 5 غرف نوم.',{home:{...villa,bedrooms:'5'},away:true}],
+])assert.deepEqual(typedLines(brief,boxes).same,[],brief);
 // nothing typed, nothing said
-assert.deepEqual(typedLines(VILLA,{building:['',''],rows:[],home:villa,plot:plot({})}),{lines:[],clashes:[],left:[],unused:[]});
+assert.deepEqual(typedLines(VILLA,{building:['',''],rows:[],home:villa,plot:plot({})}),{lines:[],same:[],clashes:[],left:[],unused:[]});
 
 // a box that says otherwise is asked about, both values named (field_links#2 on this route)
 const smaller={home:{...villa,bedrooms:'4'},plot:plot({streets:['S'],streetWidths:{S:'20'},setbacks:{S:'3'}})};
@@ -77,10 +103,10 @@ assert.equal(other.clashes.length,2);
 assert.match(other.clashes[0],/غرف النوم.*6.*4/);assert.match(other.clashes[1],/ارتداد الجنوب.*7 م.*3 م/);
 // a larger setback meets the words: no question
 const larger={plot:plot({streets:['S'],streetWidths:{S:'20'},setbacks:{S:'8'}})};
-assert.deepEqual(typedLines(words,larger,{land:await land(words,larger)}),{lines:['ارتداد 8 م من الجنوب.'],clashes:[],left:[],unused:[]});
+assert.deepEqual(typedLines(words,larger,{land:await land(words,larger)}),{lines:['ارتداد 8 م من الجنوب.'],same:[],clashes:[],left:[],unused:[]});
 // a box he cannot see now gives way to his words, and is named
 const folded=typedLines(words,{home:{...villa,bedrooms:'4',driver:'yes'}},{hidden:true});
-assert.deepEqual(folded,{lines:['غرفة سائق.'],clashes:[],left:['غرف النوم'],unused:[]});
+assert.deepEqual(folded,{lines:['غرفة سائق.'],same:[],clashes:[],left:['غرف النوم'],unused:[]});
 assert.match(typedNote(folded),/أضفنا إلى وصفك.*غرفة سائق\..*وأخذنا بوصفك لا بالخانة في غرف النوم\./);
 assert.equal(typedNote({lines:[],left:[]}),'');
 
@@ -123,7 +149,7 @@ for(const [brief,boxes,label,said,typed] of [
   const m=new RegExp('^تعارض بين الوصف والحقول في '+label+': الوصف يذكر (.*) والحقل (.*)\\. صحّح أحدهما قبل التصميم\\.$').exec(shown.clashes[0]);
   assert.ok(m,shown.clashes[0]);assert.match(m[1],said);assert.match(m[2],typed);
   assert.equal(shown.lines.length,1,'the box still travels when he starts all the same: '+brief);
-  assert.deepEqual(gone,{lines:[],clashes:[],left:[label],unused:[]});
+  assert.deepEqual(gone,{lines:[],same:[],clashes:[],left:[label],unused:[]});
 }
 // Not against the words: the same thing said, more than the master's own bath, a second room of its
 // kind, a city with its district, and the boxes as they open.
@@ -201,7 +227,7 @@ const STORE='مستودع على أرض 60 × 80 م بارتفاع صافٍ 10 �
 const store={home:{city:'الدمام'},homes:[{...flats,units:'8',guests:'separate'},{...villa,driver:'yes'}],dwelling:false,away:true,
   plot:plot({streets:['N'],streetWidths:{N:'40'},setbacks:{N:'10'},coverage:'50',count:'8',landing:true})};
 const sent=typedLines(STORE,store,{land:await land(STORE,store)});
-assert.deepEqual(sent,{lines:['المدينة: الدمام.','شارع من الشمال بعرض 40 م.','ارتداد 10 م من الشمال.','نسبة البناء لا تزيد على 50% من مساحة الأرض.','8 مواقف سيارات.'],clashes:[],left:[],
+assert.deepEqual(sent,{lines:['المدينة: الدمام.','شارع من الشمال بعرض 40 م.','ارتداد 10 م من الشمال.','نسبة البناء لا تزيد على 50% من مساحة الأرض.','8 مواقف سيارات.'],same:[],clashes:[],left:[],
   unused:['مدخل كل شقة من بسطة الدرج مباشرة.','8 شقق في المبنى كله.','مجلس ضيوف مستقل.','غرفة سائق.']});
 const kept=held(STORE+'\n'+sent.lines.join('\n'));
 assert.equal(kept['الارتداد الشمالي'],'10 م على الأقل');assert.equal(kept['عدد المواقف'],'8');
@@ -212,9 +238,9 @@ assert.match(typedNote({unused:['غرفة سائق.']}),/^لم نُدخل خان
 assert.match(typedNote(sent,true),/^لا تدخل خانات الأرض والغرف مع مخططك المرفوع، فلم نأخذ منها: .*نسبة البناء.*غرفة سائق/);assert.equal(typedNote({lines:[]},true),'');
 // his words win over a box out of his sight, which is named
 const HALF=STORE+' نسبة البناء 60%.',half={...store,plot:plot({coverage:'70'}),homes:[]};
-assert.deepEqual(typedLines(HALF,half,{land:await land(HALF,half)}),{lines:['المدينة: الدمام.'],clashes:[],left:['نسبة البناء'],unused:[]});
+assert.deepEqual(typedLines(HALF,half,{land:await land(HALF,half)}),{lines:['المدينة: الدمام.'],same:[],clashes:[],left:['نسبة البناء'],unused:[]});
 // the flats typed, then «فيلا» written: the villa's boxes take their place on the page
-assert.deepEqual(typedLines(VILLA,{home:villa,homes:[{...flats,units:'8'}]}),{lines:[],clashes:[],left:[],unused:['8 شقق في المبنى كله.']});
+assert.deepEqual(typedLines(VILLA,{home:villa,homes:[{...flats,units:'8'}]}),{lines:[],same:[],clashes:[],left:[],unused:['8 شقق في المبنى كله.']});
 assert.deepEqual(typedLines('عمارة 8 شقق.',{home:{city:''},homes:[{...flats,units:'8'}],dwelling:false,away:true}).unused,[],'what his words say is not named');
 
 // A second device (checker, 25 Dec): only the bathrooms typed, and the finished design read back there
@@ -225,7 +251,7 @@ const requirements=[{metric:'room_count',role:'bathroom',expected:5}];
 assert.equal(villaFields(first,requirements),null);
 assert.equal(villaFields(VILLA+'\nبرنامج الفيلا: المجموع 5 حمامات.',requirements),null);
 const there=readVilla(first);
-assert.deepEqual(typedLines(first,{home:{...villa,bedrooms:String(there.bedrooms??''),bathrooms:String(there.bathrooms??''),master:there.master||'yes',maid:there.maid||'no',driver:there.driver||'no'}}),{lines:[],clashes:[],left:[],unused:[]});
+assert.deepEqual(typedLines(first,{home:{read:['bedrooms','bathrooms','master','maid','driver'],...villa,bedrooms:String(there.bedrooms??''),bathrooms:String(there.bathrooms??''),master:there.master||'yes',maid:there.maid||'no',driver:there.driver||'no'}}),{lines:[],same:[],clashes:[],left:[],unused:[]});
 const quick=villaProgram({bedrooms:'4',bathrooms:'6',master:'no',maid:'yes',driver:'no'});
 assert.deepEqual(villaFields('فيلا\nبرنامج الفيلا: '+villaSummary(quick)+'\nالمدينة: جدة.',villaRows(quick)),{bedrooms:4,master:'no',bathrooms:6,maid:'yes',driver:'no'});
 

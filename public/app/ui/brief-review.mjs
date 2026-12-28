@@ -334,7 +334,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   // those words, not something typed: it follows the description, like a box an example filled.
   // A customer opened a ready design, wrote a description of a 300 to 400 m² plot in its place, and
   // the ready design's 20 × 25 m went to the designer as «إدخال منك» (24 Dec 2026).
-  function readFromWords(r){return r.source_id==='brief:text';}
+  function readFromWords(r){return r.source_id==='brief:text'||r.source_id==='brief:confirmed';}
   function dropVersionSizes(saved,data){
     if(!Array.isArray(data?.requirements)||typeof saved.brief!=='string'||saved.brief.trim()===ownerText(data.brief||'').trim())return;
     for(const r of data.requirements){
@@ -351,7 +351,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     if($('cwRequirements').children.length||$('cwStartMode')?.value==='upload')return true;
     return [...Object.values(fields).filter(id=>$(id).value!==''),...otherBoxes()].some(id=>!linkedFields.has(id));
   }
-  function rows(){return [...$('cwRequirements').children].map(row=>({metric:row.querySelector('select').value,role:row.querySelector('[data-role]').value,expected:row.querySelector('[data-value]').value}));}
+  function rows(){return [...$('cwRequirements').children].map(row=>({metric:row.querySelector('select').value,role:row.querySelector('[data-role]').value,expected:row.querySelector('[data-value]').value,...(row.dataset?.read?{read:true}:{})}));}
   function input(){return {brief:$('cwBrief').value,type:$('cwType').value,width:$('cwWidth').value,depth:$('cwDepth').value,levels:$('cwLevels').value,
     buildingWidth:$('cwBldWidth').value,buildingDepth:$('cwBldDepth').value,units:$('cwUnits')?.value??'',unitsScope:$('cwUnitsScope')?.value??'',rows:rows(),savedRequirements,siteOptional:siteOptional()===true};}
   function draft(){
@@ -372,6 +372,8 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     remove.addEventListener('click',()=>{row.remove();draft();showQuestions();});
     return row;
   }
+  // A row the page put in the table from a version's words is a reading, not his entry, until he touches it.
+  function addRead(data,read){const row=add(data);if(read===true&&row?.dataset)row.dataset.read='1';}
   // Launch test round 4 (L4-6): the list offered a raw «stated_room_size_m · متطلب محفوظ»
   // beside «مقاس غرفة صافٍ», and docks and rack groups in an apartment project. Each row
   // lists plain names only, and only what fits the building type chosen above; a row's
@@ -448,7 +450,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));
     }else{
       let row=[...$('cwRequirements').children].find(node=>requirementKey({metric:node.querySelector('select').value,role:node.querySelector('[data-role]').value,expected:node.querySelector('[data-value]').value})===requirementKey(candidate));
-      if(!row)row=add(candidate);else row.querySelector('[data-value]').value=candidate.metric===SIZE_METRIC?sizeText(candidate):candidate.expected;
+      if(!row)row=add(candidate);else{row.querySelector('[data-value]').value=candidate.metric===SIZE_METRIC?sizeText(candidate):candidate.expected;if(row.dataset)delete row.dataset.read;}
     }
     draft();showQuestions();notice.textContent='أضفنا القيمة. راجع البقية ثم أكّد.';
   }
@@ -497,7 +499,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       notice.textContent='';
       questionTitle.hidden=questions.hidden=true;syncPanel();
     }else{
-      linkedFields.delete(e.target.id);
+      linkedFields.delete(e.target.id);const row=e.target.closest?.('tr');if(row?.dataset)delete row.dataset.read;
       showQuestions();
     }
     draft();
@@ -530,7 +532,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
           typed[key]='';
         }
       }
-      return {...buildStatedProgram({brief,...typed},doubts),left};
+      return {...buildStatedProgram({brief,...typed,read:Object.keys(fields).filter(metric=>linkedFields.has(fields[metric]))},doubts),left};
     },
     // What the building's own boxes and the table hold beyond the land and the floors, for a full
     // design (core/typed-lines.mjs). linked(id): a box that only follows an example's words.
@@ -552,14 +554,14 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
         savedRequirements=Array.isArray(saved.savedRequirements)?saved.savedRequirements:[];
         // A draft kept before the boxes followed the words of the version they were filled from.
         if(!(saved.v>=2))dropVersionSizes(saved,data);
-        for(const r of (Array.isArray(saved.rows)?saved.rows:[]).slice(0,97))if(r&&typeof r==='object'&&tableMetric(r.metric))add(r);
+        for(const r of (Array.isArray(saved.rows)?saved.rows:[]).slice(0,97))if(r&&typeof r==='object'&&tableMetric(r.metric))addRead(r,r.read);
       }else if(data?.brief){
         $('cwBrief').value=typedText(data.brief);savedRequirements=data.requirements||[];
         // The table holds the owner's own rows. Per-floor rows come from the confirmed program card, the
         // flats and rooms of a chosen option and the villa program from step 02 (each adds them again),
         // and his review decisions belong to the version he decided on (owner launch test 2026-12-02,
         // A-7: «أقبل غرفة بلا نافذة» rows and the design's own flat count refused a new generation).
-        for(const r of savedRequirements){if(!ownRow(r))continue;const id=fields[r.metric];if(id){$(id).value=r.expected??'';if(readFromWords(r))linkedFields.add(id);}else add(r);}
+        for(const r of savedRequirements){if(!ownRow(r))continue;const id=fields[r.metric];if(id){$(id).value=r.expected??'';if(readFromWords(r))linkedFields.add(id);}else addRead(r,readFromWords(r));}
         if(typology==='warehouse')$('cwType').value='warehouse';
       }
       // Restoring a local draft or cloud revision is not a fresh confirmation.

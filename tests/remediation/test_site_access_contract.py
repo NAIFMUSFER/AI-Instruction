@@ -8,6 +8,7 @@ from pathlib import Path
 from acs_plan_bridge import existing_geometry_verifier
 from acs_plan_lock_binding import PlanLockWorkspace
 from acs_plan_projection import project
+from acs_plan_review import PlanError
 from acs_site_features import access_findings, access_layout, survey
 from test_site_features_3d import boxes, compile_gltf, overlap, plan_rect
 from tools.generate_delivery_fixtures import fixtures
@@ -178,8 +179,20 @@ class AccessContract(unittest.TestCase):
             with self.subTest(request=request):
                 ws, rev = propose(model, "Synthetic total canonical room area 192 square metres.\n" + request)
                 report = ws.review(rev.id)
-                self.assertFalse(report["can_approve"])
-                self.assertIn("SITE_BOUNDARY_PARTIAL_FULL", [r["code"] for r in report["issues"]])
+                found = [r for r in report["issues"] if r["code"] == "SITE_BOUNDARY_PARTIAL_FULL"]
+                self.assertEqual(len(found), 1)
+                approve = lambda *keys: ws.approve(rev.id, expected_head=rev.id, actor_label="t", confirmed=True,
+                                                   acknowledge_concept_only=True, acknowledge_unmet=keys)
+                if request.startswith("حدود الأرض:"):          # the page's own question: his answer holds
+                    self.assertFalse(report["can_approve"] or found[0].get("ask"))
+                    with self.assertRaises(PlanError):
+                        approve()
+                else:                                          # read in a sentence: asked before he approves
+                    self.assertTrue(report["can_approve"])
+                    with self.assertRaises(PlanError) as refused:
+                        approve()
+                    self.assertEqual(refused.exception.code, "UNMET_ACKNOWLEDGEMENT_REQUIRED")
+                    self.assertEqual(len(approve(found[0]["ask"]["key"]).accepted), 1)
                 self.assertFalse(any(r["severity"] == "error" for r in access_findings(site, request, True)))
                 pending = access_findings(dict(site, boundary_wall=False), request)
                 self.assertEqual([(r["code"], r["severity"]) for r in pending],

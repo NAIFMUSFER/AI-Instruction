@@ -25,7 +25,8 @@ What is printed (JSON, the same bytes on every run):
 - notes (M05/M06): blocking and advisory notes of the canonical review
   (acs_plan_review.PlanWorkspace with acs_plan_bridge.existing_geometry_verifier),
   counted as the page counts them: an issue is blocking unless its severity is
-  "advisory".
+  "advisory", or the review asks the owner about it before he approves («asked»: a
+  difference from his words). A version with either is not a clean first attempt.
 - space: measures that can be computed from the model for the scorecard's space
   items (E8, D2, real use of area). They are proxies: M07 itself is scored by the
   scorecard, and no threshold is applied here.
@@ -120,7 +121,7 @@ def building_type(model, brief, requirements, given=None, brief_id=None):
 # ── the canonical review ─────────────────────────────────────────────────────
 def review(model, requirements, brief):
     """The review the product gives a saved version: (summary, its notes). A note is
-    blocking unless its severity is "advisory", as the page shows it."""
+    blocking unless its severity is "advisory" or the review only asks about it (``ask``)."""
     from acs_plan_bridge import existing_geometry_verifier
     from acs_plan_review import PlanError, PlanWorkspace
     ws = PlanWorkspace(existing_geometry_verifier)
@@ -130,18 +131,21 @@ def review(model, requirements, brief):
     except PlanError as exc:
         return {"error": exc.code}, None
     issues = [i for i in got.get("issues") or [] if isinstance(i, dict)]
-    blocking = [i for i in issues if i.get("severity") != "advisory"]
+    asked = [i for i in issues if i.get("severity") != "advisory" and i.get("ask")]
+    blocking = [i for i in issues if i.get("severity") != "advisory" and not i.get("ask")]
     advisory = [i for i in issues if i.get("severity") == "advisory"] + \
         [i for i in got.get("advisories") or [] if isinstance(i, dict)]
     texts = [i.get("message") for i in advisory if isinstance(i.get("message"), str) and i["message"].strip()]
     summary = {"can_approve": bool(got.get("can_approve")),
                "blocking": len(blocking),
                "blocking_codes": dict(sorted(Counter(str(i.get("code")) for i in blocking).items())),
+               "asked": len(asked),
+               "asked_codes": dict(sorted(Counter(str(i.get("code")) for i in asked).items())),
                "advisory": len(advisory),
                "advisory_codes": dict(sorted(Counter(str(i.get("code")) for i in advisory).items())),
                "advisory_in_arabic": sum(1 for t in texts if _ARABIC.search(t)),
                "advisory_with_text": len(texts)}
-    return summary, {"blocking": blocking, "advisory": advisory}
+    return summary, {"blocking": blocking + asked, "advisory": advisory}
 
 
 # ── M03: the brief's rows as the review compares them ────────────────────────
@@ -312,7 +316,7 @@ def _resumed(job):
 
 
 def jobs_outcome(jobs, blocking):
-    """M01/M02 from the job records (first job first) and the scored version's blocking count.
+    """M01/M02 from the job records (first job first) and how many notes the scored version blocks on or asks about.
     The hard-gate sheet and the type rubric are the scorer's; this is the automatic part."""
     jobs = [j.get("job") if isinstance(j.get("job"), dict) else j for j in jobs if isinstance(j, dict)]
     if not jobs:
@@ -350,7 +354,8 @@ def score(doc, brief=None, jobs=(), given_type=None, brief_id=None):
     out["requirement_match"] = requirement_match(model, requirements, brief, notes)
     out["clear_size"] = clear_size(model, requirements, brief)
     out["space"] = space(model)
-    out["jobs"] = jobs_outcome(list(jobs), out["notes"].get("blocking"))
+    stops = out["notes"].get("blocking")
+    out["jobs"] = jobs_outcome(list(jobs), None if stops is None else stops + out["notes"]["asked"])
     return out
 
 
@@ -376,6 +381,7 @@ def by_type(scores):
             "clear_size_exact_or_asked_share":
                 _r(sum(i["exact_or_asked"] for i in sized) / len(sized)) if sized else None,
             "blocking_mean": _mean(s["notes"].get("blocking") for s in group),
+            "asked_mean": _mean(s["notes"].get("asked") for s in group),
             "advisory_mean": _mean(s["notes"].get("advisory") for s in group),
             "first_attempt_success": "%d of %d" % (sum(j["first_attempt_success"] for j in timed), len(timed))
             if timed else None,

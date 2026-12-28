@@ -436,7 +436,7 @@ class TheAnswerSettlesTheStreetAlone(unittest.TestCase):
                 self.assertIn('«الحمام» في الدور الأرضي (تحت مستوى الشارع)', note['message'], 'and where the bathroom is')
                 self.assertNotRegex(note['message'], r'الدور الأرضي(?! \(تحت)')
 
-    def test_a_villa_with_no_bathroom_for_guests_on_either_storey_is_still_blocked(self):
+    def test_a_villa_with_no_bathroom_for_guests_on_either_storey_still_asks_him_about_it(self):
         plan = on_a_slope()
         rooms(plan, 'ground')['bath'].update(role='storage', name='المخزن')
         with saved(plan, brief='فيلا دورين مع دورة مياه للضيوف') as (store, first):
@@ -446,7 +446,17 @@ class TheAnswerSettlesTheStreetAlone(unittest.TestCase):
             note, = self.told(store, 'VILLA_GUEST_WC_MISSING')
             self.assertNotEqual(note.get('severity'), 'advisory')
             self.assertIn('في الدور الأول (', note['message'])
-            self.assertFalse(S.view(store, PROJECT, ACTOR)['authority']['can_approve_concept'])
+            # It is read in his words, so the plan is approved only by accepting this line.
+            shown = S.view(store, PROJECT, ACTOR)
+            line, = [d for d in shown['differences'] if d['code'] == 'VILLA_GUEST_WC_MISSING']
+            ws = S.workspace(store, PROJECT, ACTOR)
+            approve = lambda *keys: ws.approve(ws.head, expected_head=ws.head, actor_label=ACTOR, confirmed=True,
+                                               acknowledge_concept_only=True, acknowledge_unmet=keys)
+            others = [d['key'] for d in shown['differences'] if d is not line]
+            with self.assertRaises(PlanError) as unmet:
+                approve(*others)
+            self.assertEqual(unmet.exception.code, 'UNMET_ACKNOWLEDGEMENT_REQUIRED')
+            self.assertTrue(approve(line['key'], *others).accepted)
 
     def test_the_notes_about_the_grandparents_name_the_storey_that_was_read(self):
         """Their room is looked for on the storey entered from the street, which is «الدور الأول» after the answer."""

@@ -135,10 +135,12 @@ class Requirements(unittest.TestCase):
 class Notes(unittest.TestCase):
     @offline
     def test_blocking_codes_are_the_canonical_reviews(self):
-        """The same review the plans study pins (test_study_corpus baseline)."""
+        """The same review the plans study pins (test_study_corpus baseline): what stops the plan, and
+        what the owner is asked about before he approves."""
         for entry in read(STUDY)["models"]:
             notes = S.score({"model": entry["model"], "brief": entry["brief"]})["notes"]
-            self.assertEqual(sorted(notes["blocking_codes"]), entry["baseline"]["errors"], entry["case"])
+            self.assertEqual(sorted({*notes["blocking_codes"], *notes["asked_codes"]}), entry["baseline"]["errors"], entry["case"])
+            self.assertEqual(sorted(notes["asked_codes"]), entry["baseline"].get("asked", []), entry["case"])
             self.assertEqual(notes["can_approve"], entry["baseline"]["can_approve"], entry["case"])
             self.assertEqual(notes["can_approve"], notes["blocking"] == 0, entry["case"])
 

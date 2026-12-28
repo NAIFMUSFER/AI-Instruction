@@ -70,7 +70,7 @@ await check('free reader: the owner brief now yields plot, depth and floors with
   // review now holds on every path. «قبل خصم الجدران والدرج والمصعد والمناور» lists what the
   // block's area leaves out, so its «المناور» asks for no light well.
   assert.deepEqual(p.requirements.map(r => [r.metric, r.expected, r.source_id]),
-    [['site_width_m', 20, 'brief:text'], ['site_depth_m', 25, 'brief:text'], ['level_count', 3, 'brief:text'],
+    [['site_width_m', 20, 'brief:confirmed'], ['site_depth_m', 25, 'brief:confirmed'], ['level_count', 3, 'brief:confirmed'],
      ['stated_space_present', 1, 'brief:text']]);
   assert.deepEqual(p.requirements.filter(r => r.metric === 'stated_space_present').map(r => [r.key, r.label, r.evidence, r.shown]),
     [['basin_room', 'مغاسل', 'مغاسل', 'موجود — 1.5 × 2 م (افتراض — عدّله)']]);

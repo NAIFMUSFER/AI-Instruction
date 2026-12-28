@@ -474,6 +474,14 @@ def size_targets(model, rows):
     return out
 
 
+def rooms_of(model, row, rows=()):
+    """The rooms of one stated size, beside the sizes of ``rows`` (size_targets): the master's own
+    room is not counted again among «4 غرف نوم»."""
+    sized = [r for r in rows if isinstance(r, dict) and r is not row and r.get("id") != row.get("id")
+             and r.get("metric") == row.get("metric") and isinstance(r.get("sides"), list) and len(r["sides"]) == 2]
+    return next((rooms for r, rooms in size_targets(model, sized + [row]) if r is row), [])
+
+
 def built_size(model, row, rooms):
     """The size the rooms of a row have, in its basis, when they all have one
     size (within ±0.05 m), oriented as stated; else None."""

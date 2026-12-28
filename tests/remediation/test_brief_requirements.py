@@ -429,7 +429,7 @@ def store():
 
 
 class DesignerImport(unittest.TestCase):
-    """A designer's design saved with the rows of its brief, reviewed and refused."""
+    """A designer's design saved with the rows of its brief, reviewed, and approved only once he accepts what differs."""
 
     def admit(self, name):
         data = fixture(name)
@@ -438,24 +438,29 @@ class DesignerImport(unittest.TestCase):
         row = {"id": JOB, "expected_head": None, "resume_command": {"brief": data["brief"], "action": "design"}}
         return DW.admit(self.store, PROJECT, ACTOR, row, D.normalise_building(copy.deepcopy(data["model"])))
 
-    def test_the_cold_store_is_saved_with_its_brief_rows_and_cannot_be_approved(self):
+    def test_the_cold_store_is_saved_with_its_brief_rows_and_each_difference_is_asked_once(self):
         rid = self.admit("cold_store")
         ws = S.workspace(self.store, PROJECT, ACTOR)
         rows = json.loads(ws.get(rid).requirements_json)
         self.assertNotIn("designer:building", {r.get("source_id") for r in rows})
         self.assertEqual({r["source"] for r in rows}, {"requested"})
         review = ws.review(rid)
-        self.assertFalse(review["can_approve"])
-        self.assertEqual(review["scopes"]["program"], "FAIL")
+        self.assertTrue(review["can_approve"])
+        self.assertTrue(review["issues"] and all(i["severity"] == "error" and i["ask"] for i in review["issues"]))
+        command = {"action": "approve", "expected_head": rid, "confirmed": True, "acknowledge_concept_only": True}
         with self.assertRaises(PlanError) as refused:
-            execute_persisted_plan_command(self.store, PROJECT, {"action": "approve", "expected_head": rid, "confirmed": True,
-                                                                 "acknowledge_concept_only": True},
-                                           actor_id=ACTOR, verifier=S.existing_geometry_verifier)
-        self.assertEqual(refused.exception.code, "PLAN_NOT_READY")
-        findings = S.view(self.store, PROJECT, ACTOR)["review_findings"]
+            execute_persisted_plan_command(self.store, PROJECT, command, actor_id=ACTOR, verifier=S.existing_geometry_verifier)
+        self.assertEqual(refused.exception.code, "UNMET_ACKNOWLEDGEMENT_REQUIRED")
+        shown = S.view(self.store, PROJECT, ACTOR)
+        findings = shown["review_findings"]
         cooled = next(f for f in findings if f["code"] == "REQUIREMENT_MISMATCH" and "650" in f["message"])
         self.assertIn("طلبتَ 650 م² صافية، وفي التصميم «التخزين المبرّد", cooled["message"])
-        self.assertTrue(cooled["accept_design_value"])
+        self.assertTrue(cooled["accept_design_value"] and cooled["asked"])
+        given = [line["key"] for line in shown["differences"]]
+        execute_persisted_plan_command(self.store, PROJECT, dict(command, acknowledge_unmet=given), actor_id=ACTOR,
+                                       verifier=S.existing_geometry_verifier)
+        self.assertEqual([line["key"] for line in S.view(self.store, PROJECT, ACTOR)["accepted_differences"]],
+                         [i["ask"]["key"] for i in review["issues"]])
 
     def test_the_owner_may_take_the_designs_area_instead(self):
         rid = self.admit("cold_store")

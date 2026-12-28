@@ -15,7 +15,7 @@ from typing import Any
 
 from acs_plan_commands import execute_plan_command
 from acs_plan_lock_binding import BoundApproval
-from acs_plan_review import PlanError, canonical
+from acs_plan_review import PlanError, canonical, valid_accepted
 from acs_plan_store_port import PlanStorePort, as_plan_store_port
 from acs_plan_store_reload import load_workspace
 
@@ -61,6 +61,9 @@ def _approval_from_result(workspace, result: dict, actor_id: str) -> BoundApprov
     scope = meta.get("scope")
     if not isinstance(approved_at, str) or not approved_at or scope != "CONCEPTUAL_DESIGN_ONLY":
         raise PlanError("APPROVAL_RECEIPT_CHANGED", "Command approval metadata is malformed")
+    accepted = meta.get("accepted", [])
+    if not valid_accepted(accepted):
+        raise PlanError("APPROVAL_RECEIPT_CHANGED", "Command approval metadata is malformed")
     return BoundApproval(
         revision_id=revision_id,
         revision_content_hash=bound.content_hash,
@@ -71,6 +74,7 @@ def _approval_from_result(workspace, result: dict, actor_id: str) -> BoundApprov
         actor_label=actor_id.strip(),
         approved_at=approved_at,
         scope=scope,
+        accepted=tuple(dict(line) for line in accepted),
     )
 
 

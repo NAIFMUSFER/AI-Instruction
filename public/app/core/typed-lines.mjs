@@ -39,21 +39,25 @@ export const clashText=(label,said,typed,before='التصميم')=>'تعارض �
 //   home: the rooms' boxes (ui/residential-options.mjs boxes()). plot, front, place: the land's
 //   (ui/plot-rules.mjs boxes()). away: the rooms' and the land's boxes are off the page (an uploaded
 //   plan, a building that is no home). homes: the rooms' boxes this kind of building has no use for;
-//   dwelling: it is a home.
+//   dwelling: it is a home. A row's ``read`` and home.read (names of its boxes): the page filled them
+//   from his words by itself, so they are a reading and not his entry.
 // hidden: none of the boxes is on the page now. before: what the clash is said ahead of.
-// {lines, clashes, left, unused}: the sentences to send, the questions, the names of the boxes that gave
-// way to his words, and what the boxes of another kind of building held (said, never sent).
+// {lines, same, clashes, left, unused}: the sentences to send; those of the values he typed that his words
+// say as well (not sent again, but named to the server: what he typed is held, not asked about); the
+// questions; the names of the boxes that gave way to his words; and what the boxes of another kind of
+// building held (said, never sent).
 export function typedLines(text,{building=[],rows=[],home=null,homes=[],plot=null,front='',place:parking='',away=false,dwelling=true}={},{hidden=false,before='التصميم',land=[]}={}){
   text=String(text??'');
-  const lines=[],clashes=[],left=[],unused=[],asked=new Set(),line=s=>lines.push(s+'.');
+  const lines=[],same=[],clashes=[],left=[],unused=[],asked=new Set(),line=s=>lines.push(s+'.');
   // One box: what the words say of it (or '' when they do not), what it holds, its sentence.
   // A number the words allow («4 غرف نوم على الأقل» and five) is said beside them, never asked about.
   const against=(label,said,typed,out)=>{
     if(out){if(!left.includes(label))left.push(label);return false;}
     clashes.push(clashText(label,said,typed,before));return true;
   };
-  const box=(label,said,typed,say,same=false,out=hidden||away)=>{
-    if(same)return;
+  // equal: his words say the value too. read: the box only follows his words.
+  const box=(label,said,typed,say,equal=false,out=hidden||away,read=false)=>{
+    if(equal){if(!read){const from=lines.length;say();same.push(...lines.splice(from));}return;}
     if(said==null||said==='')return say();
     if(!against(label,String(said),String(typed),out))return;
     const from=lines.length;say();lines.slice(from).forEach(l=>asked.add(l));
@@ -65,14 +69,15 @@ export function typedLines(text,{building=[],rows=[],home=null,homes=[],plot=nul
     return found.length===1?found[0]:null;
   };
   const totalSaid=kind=>stated('room_count',kind)??readVilla(text)[kind==='bedroom'?'bedrooms':'bathrooms']??null;
-  const rooms=(label,kind,said,n,say,out)=>{const w=allowedRooms(text,kind,said);box(label,w&&(n<w.lo||n>w.hi)?w.shown:'',n,say,said===n,out);};
-  const total=(kind,n,out)=>rooms(TOTAL_LABEL[kind],kind,totalSaid(kind),n,()=>line(totals[kind](n)),out);
+  const rooms=(label,kind,said,n,say,out,read)=>{const w=allowedRooms(text,kind,said);box(label,w&&(n<w.lo||n>w.hi)?w.shown:'',n,say,said===n,out,read);};
+  const total=(kind,n,out,read)=>rooms(TOTAL_LABEL[kind],kind,totalSaid(kind),n,()=>line(totals[kind](n)),out,read);
   const sizes=roomSizes(text);
 
   // the building's own size, beside the land's
   const [wide,deep]=building.map(num);
   const sides=[['عرض المبنى',wide,'building_width_m'],['عمق المبنى',deep,'building_depth_m']].filter(([,v])=>v>0).filter(([label,v,metric])=>{
     const said=stated(metric,'',true);
+    if(said!=null&&Math.abs(said-v)<=1e-8)same.push(label+' '+v+' م.');
     return said==null||(Math.abs(said-v)>1e-8&&against(label+' (م)',said+' م',v+' م',hidden));
   });
   if(sides.length)line(sides.map(([label,v],i)=>(i?'و':'')+label+' '+v+' م').join(' '));
@@ -90,11 +95,11 @@ export function typedLines(text,{building=[],rows=[],home=null,homes=[],plot=nul
         return (r.basis==='centreline')===centre&&asked.every((v,i)=>r.bound==='min'?typed[i]>=v-1e-8:Math.abs(typed[i]-v)<1e-8);};
       // Two rooms of a kind with two sizes («غرفة نوم 4 × 5 م وغرفة نوم 3 × 4 م»): the row may be a third.
       box('مقاس '+name,one&&!meets(one)?quoted((one.bound==='min'?'لا يقل عن ':'')+sizeWords(sizeSides(one),one.basis==='centreline')):'',quoted(sizeWords(size.sides,centre)),
-        ()=>line(name+' '+sizeWords(size.sides,centre)),said.some(r=>meets(r)&&r.bound!=='min'),hidden);
+        ()=>line(name+' '+sizeWords(size.sides,centre)),said.some(r=>meets(r)&&r.bound!=='min'),hidden,row.read);
       continue;
     }
     if(n==null){if(String(row.expected??'').trim())line(label+': '+String(row.expected).trim());continue;}
-    if(metric==='room_count'&&totals[role]){total(role,n,hidden);continue;}
+    if(metric==='room_count'&&totals[role]){total(role,n,hidden,row.read);continue;}
     const said=stated(metric,role)??(metric==='room_count_per_unit'?flatRooms(text).find(c=>c.role===role)?.expected:null)??null;
     const say=metric==='room_count'&&ROOMS[role]?counted(n,...ROOMS[role])
       :metric==='room_count_per_unit'&&role==='bedroom'?'في كل شقة '+flatBeds(n):metric==='room_count_per_unit'&&role==='bathroom'?'في كل شقة '+flatBaths(n)
@@ -103,40 +108,41 @@ export function typedLines(text,{building=[],rows=[],home=null,homes=[],plot=nul
       :metric==='ensuite_bedroom_count'?suites('n:'+n)
       :metric==='min_space_area_by_role_m2'?name+' '+n+' م² على الأقل'
       :label+': '+n;
-    box(label,said,n,()=>line(say),said===n,hidden);
+    box(label,said,n,()=>line(say),said===n,hidden,row.read);
   }
 
   // the rooms' boxes
   if(home){
-    const said=readVilla(text),beds=num(home.bedrooms),baths=num(home.bathrooms);
+    const said=readVilla(text),beds=num(home.bedrooms),baths=num(home.bathrooms),follows=key=>away||!!home.read?.includes(key),out=hidden||away;
     if(home.villa){
-      if(beds>0)total('bedroom',beds,hidden||away);
-      if(baths>0)total('bathroom',baths,hidden||away);
+      if(beds>0)total('bedroom',beds,out,follows('bedrooms'));
+      if(baths>0)total('bathroom',baths,out,follows('bathrooms'));
       // «نعم» is the box as it opens: it says nothing. More than the words ask for meets them.
       const typed=suites(home.master),count=m=>m==='all'?beds??said.bedrooms??Infinity:Number((m||'').slice(2)||NaN);
       const own=home.master==='no'?(said.master&&said.master!=='no'?suites(said.master):masterBathWords(text)):said.master==='no'||count(home.master)<count(said.master)?suites(said.master):null;
-      if(typed)box('الحمام الخاص',quoted(own),quoted(typed),()=>line(typed),said.master===home.master);
+      if(typed)box('الحمام الخاص',quoted(own),quoted(typed),()=>line(typed),said.master===home.master,out,follows('master'));
       for(const [key,label,room] of [['maid','غرفة خادمة','maid_room'],['driver','غرفة سائق','driver_room']])
-        if(home[key]==='yes')box(label,quoted(ruledOutWords(text,room)),quoted(label),()=>line(label),said[key]==='yes');
+        if(home[key]==='yes')box(label,quoted(ruledOutWords(text,room)),quoted(label),()=>line(label),said[key]==='yes',out,follows(key));
     }else{
       const units=num(home.units),scope=home.unitsScope==='per_level'?'per_level':'total',words=readResidential(text);
       if(units>0){
         const scoped=s=>s==='per_level'?' في كل دور':' في المبنى كله',{held,said:other}=flatsAgainst(text,units,scope,{under:!!plot&&parking==='pilotis'});
-        box('عدد الشقق',other&&other.pre+flats(other.n,'شقتين')+other.post+scoped(other.where),flats(units,'شقتين')+scoped(scope),()=>line(flats(units)+scoped(scope)),held);
+        box('عدد الشقق',other&&other.pre+flats(other.n,'شقتين')+other.post+scoped(other.where),flats(units,'شقتين')+scoped(scope),()=>line(flats(units)+scoped(scope)),held,out,follows('units'));
       }
       const of=kind=>flatRooms(text).find(c=>c.role===kind)?.expected??(kind==='bedroom'?words.bedrooms:null)??null,parts=[];
-      if(beds>0)rooms('غرف النوم في الشقة','bedroom',of('bedroom'),beds,()=>parts.push(flatBeds(beds)));
-      if(baths>0)rooms('دورات المياه في الشقة','bathroom',of('bathroom'),baths,()=>parts.push(flatBaths(baths)));
+      const perFlat=(label,kind,n,words,key)=>rooms(label,kind,of(kind),n,()=>of(kind)===n?line('في كل شقة '+words):parts.push(words),out,follows(key));
+      if(beds>0)perFlat('غرف النوم في الشقة','bedroom',beds,flatBeds(beds),'bedrooms');
+      if(baths>0)perFlat('دورات المياه في الشقة','bathroom',baths,flatBaths(baths),'bathrooms');
       if(parts.length)line('في كل شقة '+parts.join(' و'));
       if(home.purpose==='rental')line('الاستخدام: شقق للتأجير');
       if(home.purpose==='family')line('الاستخدام: سكن عائلي');
     }
     const guests=readGuests(text);
-    if(GUESTS[home.guests])box('مجلس الضيوف',GUESTS_SAID[guests],GUESTS[home.guests],()=>line(GUESTS[home.guests]),guests===home.guests);
+    if(GUESTS[home.guests])box('مجلس الضيوف',GUESTS_SAID[guests],GUESTS[home.guests],()=>line(guests==='none'&&home.guests==='none'?GUESTS_SAID.none:GUESTS[home.guests]),guests===home.guests,out,follows('guests'));
     const city=String(home.city||'').trim().replace(/[.،,\s]+$/,''),named=readCity(text);
     // «جدة، حي الشاطئ» in the box says more than «في جدة», not otherwise; and «في الأحساء الهفوف» names both.
     const near=(a,b)=>place(a).includes(place(b))||place(b).includes(place(a)),also=(' '+place(text).replace(/[.،,؛:]/g,' ')+' ').includes(' '+place(city)+' ');
-    if(city)box('المدينة',named&&!near(city,named)&&!also?named:'',city,()=>line('المدينة: '+city),named&&place(named)===place(city));
+    if(city)box('المدينة',named&&!near(city,named)&&!also?named:'',city,()=>line('المدينة: '+city),named&&place(named)===place(city),out,follows('city'));
   }
 
   // the land's boxes, as the server compared them with the words
@@ -150,14 +156,14 @@ export function typedLines(text,{building=[],rows=[],home=null,homes=[],plot=nul
         .map(([s,w])=>'شارع من '+SIDE_AR[s]+(w!=null?' بعرض '+w+' م':''));
       if(said.length)line(said.join(' و'));
     }
-    if(kept('front')&&kept('streets')&&streets.length>1&&SIDES.includes(front)&&!entranceSides(text).some(r=>r.role==='main'&&r.expected===front))line('المدخل من '+SIDE_AR[front]);
+    if(kept('front')&&kept('streets')&&streets.length>1&&SIDES.includes(front))(entranceSides(text).some(r=>r.role==='main'&&r.expected===front)?s=>same.push(s+'.'):line)('المدخل من '+SIDE_AR[front]);
     const setbacks=SIDES.filter(s=>plot.setbacks_m?.[s]!=null&&kept('setback_'+s)).map(s=>plot.setbacks_m[s]+' م من '+SIDE_AR[s]);
     if(setbacks.length)line('ارتداد '+setbacks.join(' و'));
     if(plot.max_coverage!=null&&kept('coverage'))line('نسبة البناء لا تزيد على '+Math.round(plot.max_coverage*1e4)/100+'% من مساحة الأرض');
     if(Number.isInteger(plot.parking?.count)&&kept('parking'))line(parked(plot.parking.count));
     if(PLACE[parking]){
       const said=readParkingPlace(text);
-      box('مكان المواقف',PLACE_SAID[said],PLACE[parking],()=>line('المواقف '+PLACE[parking]),said===parking);
+      box('مكان المواقف',PLACE_SAID[said],PLACE[parking],()=>line('المواقف '+PLACE[parking]),said===parking,out,away);
     }
     if(plot.landing_entries){const says='مدخل كل شقة من بسطة الدرج مباشرة';if(dwelling)line(says);else unused.push(says+'.');}
   }
@@ -169,6 +175,7 @@ export function typedLines(text,{building=[],rows=[],home=null,homes=[],plot=nul
   // A sentence his words hold as it stands is not said again («غرفة سائق» stands in «بدون غرفة سائق»: one
   // asked about is always said).
   const flat=' '+text.replace(/\s+/g,' ')+' ';
-  const held=l=>[' ',' و'].some(join=>{const part=join+l.slice(0,-1),at=flat.indexOf(part);return at>=0&&!/[0-9]/.test(flat[at+part.length]);});
-  return {lines:[...new Set(lines)].filter(l=>asked.has(l)||!held(l)),clashes,left,unused:[...new Set(unused)]};
+  const stands=l=>[' ',' و'].some(join=>{const part=join+l.slice(0,-1),at=flat.indexOf(part);return at>=0&&!/[0-9]/.test(flat[at+part.length]);});
+  const sent=[...new Set(lines)].filter(l=>asked.has(l)||!stands(l));
+  return {lines:sent,same:[...new Set([...same,...lines])].filter(l=>!sent.includes(l)),clashes,left,unused:[...new Set(unused)]};
 }

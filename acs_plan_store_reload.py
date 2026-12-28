@@ -192,6 +192,7 @@ def load_workspace(store: PlanStorePort, project_id: str, *, actor_id: str,
             actor_label=doc["actor_label"],
             approved_at=doc["approved_at"],
             scope=doc["scope"],
+            accepted=tuple(doc.get("accepted") or ()),
         )
         bound = BoundApproval(
             revision_id=rid,
@@ -203,6 +204,7 @@ def load_workspace(store: PlanStorePort, project_id: str, *, actor_id: str,
             actor_label=doc["actor_label"],
             approved_at=doc["approved_at"],
             scope=doc["scope"],
+            accepted=tuple(doc.get("accepted") or ()),
         )
         workspace._workspace._approvals[rid] = base
         workspace._approval_receipts[rid] = bound

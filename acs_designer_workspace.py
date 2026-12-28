@@ -472,11 +472,26 @@ def cap_precheck(actor_id, client=None):
 PLAN_BRIEF = "صمّم المبنى كما في مخططي المرفوع."
 
 
+TYPED_LINES, TYPED_LINE_CHARS = 60, 300
+
+
+def typed_lines_of(command, brief):
+    """What his boxes hold, as sentences the page names beside the description (``typed_lines``,
+    public/app/core/typed-lines.mjs): those it added to ``brief`` as whole lines, and those of values
+    his own words say too, which are not said twice. A row that says what one of them says is his
+    entry and not a reading of his words (D.brief_rows)."""
+    lines = command.get("typed_lines", [])
+    if not isinstance(lines, list) or len(lines) > TYPED_LINES or not all(
+            isinstance(line, str) and line.strip() and "\n" not in line and len(line) <= TYPED_LINE_CHARS for line in lines):
+        raise PlanError("INVALID_PLAN_COMMAND", "ما كُتب في الخانات غير صالح. حدّث الصفحة ثم أعد المحاولة.")
+    return lines
+
+
 def design_command(command):
     from acs_workspace_service import checked_command
     out = checked_command(command, {"job_id", "brief", "expected_head", "confirmed",
                                     "source_id", "source_mode", "source_read", "requirements", "reread",
-                                    "draw_kit", "building_type", "openai_max_cents", "as_written"})
+                                    "draw_kit", "building_type", "openai_max_cents", "as_written", "typed_lines"})
     doubts = written_doubts(out)
     if "openai_max_cents" in out:
         import acs_openai as OA
@@ -500,6 +515,9 @@ def design_command(command):
         raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع أولًا.")
     if len(brief.strip()) > D.BRIEF_MAX_CHARS:
         raise PlanError("DESCRIPTION_TOO_LONG", brief_length_message(len(brief.strip())))
+    typed = typed_lines_of(out, brief)   # kept in the command, for admit() and every later import
+    if typed:
+        out["brief"] = brief = D.typed_beside(brief, typed)
     chosen = chosen_type(out)
     closed_types_refused(brief, chosen)  # FB-01: before any job, quota or paid call
     if out.get("source_id") is not None:
@@ -516,7 +534,7 @@ def design_command(command):
     if out.get("source_id") is None:     # FB-08: what the confirmation said, held at the start too
         before_design(brief, D.requirements_for(None, stated, brief), stated, doubts=doubts)
     if doubts is not None:
-        out["doubts"] = accepted_doubts(out.pop("as_written"), doubts, D.requirements_for(None, stated, brief))
+        out["doubts"] = accepted_doubts(out.pop("as_written"), doubts, D.requirements_for(None, stated, brief, typed))
     return out
 
 
@@ -547,20 +565,25 @@ _PLOT_AND_STOREYS = ("site_width_m", "site_depth_m", "level_count", "stated_plot
 def accepted_doubts(shown, found, read):
     """What the designer is told of a start on the description as written: {"said": the doubts
     the owner read, the page's own and the server's, "held": the land and storeys the review
-    will hold the design to, as his confirmation listed them}. His yes covers what he was
+    will hold the design to, as his confirmation listed them, and what he typed in the other
+    boxes}: the designer takes his prose over a line of the form, except these. His yes covers what he was
     shown: a doubt found here that he was not (the free listing did not answer) refuses the
     start in its own words, before any job or paid call."""
     for code, text in found:
         if text not in shown:
             raise PlanError(code, text)
     from acs_workspace_service import DESIGNED_METRICS
-    held = []
+    held, typed = [], []
     for row in read:
         if row.get("metric") in STATED_METRICS and not row.get("shown"):
             held.append("%s: %g%s" % (DESIGNED_METRICS[row["metric"]], row["expected"],
                                       "" if row["metric"] == "level_count" else " م"))
         elif row.get("metric") in _PLOT_AND_STOREYS and row.get("label") and row.get("shown"):
             held.append("%s: %s" % (row["label"], row["shown"]))
+        elif row.get("source_id") == "brief:form" and row.get("label") and row.get("shown"):
+            typed.append("%s: %s" % (row["label"], row["shown"]))
+    # A dozen to a line: few lines are told (acs_brief_frame.as_written).
+    held += ["؛ ".join(typed[n:n + 12]) for n in range(0, len(typed), 12)]
     return {"said": [_NOT_STARTED.sub("", t).strip() for t in dict.fromkeys(shown)],
             "held": list(dict.fromkeys(held))}
 
@@ -626,7 +649,8 @@ def held_rows(command, doubts=None):
     the owner chooses (written_doubts)."""
     import acs_brief_check as BC
     from acs_workspace_service import checked_command, DESIGNED_METRICS
-    out = checked_command(command, {"brief", "requirements", "source_id", "quick", "as_written", "plot", "front"})
+    out = checked_command(command, {"brief", "requirements", "source_id", "quick", "as_written", "plot", "front",
+                                    "typed_lines"})
     if written_doubts(out, listing=True) is None:
         doubts = None
     elif doubts is None:
@@ -640,9 +664,11 @@ def held_rows(command, doubts=None):
         raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع أولًا.")
     if len(brief.strip()) > D.BRIEF_MAX_CHARS:
         raise PlanError("DESCRIPTION_TOO_LONG", brief_length_message(len(brief.strip())))
+    typed = typed_lines_of(out, brief)   # refused here as the start would refuse them
+    brief = D.typed_beside(brief, typed) if typed else brief
     closed_types_refused(brief)          # said before the owner confirms the design
     stated = stated_requirements(out["requirements"], brief, doubts) if "requirements" in out else []
-    rows, read = [], D.requirements_for(None, stated, brief)
+    rows, read = [], D.requirements_for(None, stated, brief, typed)
     if out.get("source_id") is None:     # FB-08: an uploaded plan is the request itself
         before_design(brief, read, stated, ask=out.get("quick") is not True, doubts=doubts)
     for row in read:
@@ -1551,6 +1577,21 @@ def compact_bytes(building):
         raise _refuse("DESIGNER_OUTPUT_INVALID") from None
 
 
+def _chosen_type(command, building):
+    """The building type the owner chose with this design, for its admission: {} when he chose none.
+    A plan that names no type of its own takes his choice as its type. The admission used to read
+    the type from his words again: offices he asked for and chose, for a company that runs dental
+    clinics, were designed, paid for, and refused as a clinic (27 December 2026)."""
+    import acs_type_scopes as TS
+    chosen = command.get("building_type")
+    if chosen is None:
+        return {}
+    meta = building.setdefault("meta", {}) if isinstance(building, dict) else None
+    if isinstance(meta, dict) and TS.plan_type(building) is None:
+        meta["type"] = chosen
+    return {"building_type": chosen}
+
+
 def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
     """Save the design as a revision on the head the owner started from. ``judge``: the AI's
     own reading of the description against it, and ``correct``: one paid correction of what
@@ -1567,8 +1608,8 @@ def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
     # reads are the design's requirements; none is taken from the design (#1, 2026-12-01).
     stated = command.get("requirements") if isinstance(command.get("requirements"), list) else []
     brief = command.get("brief") or ""
-    admitted = {"brief": brief, "requirements": D.requirements_for(building, stated, brief),
-                "expected_head": row.get("expected_head")}
+    admitted = {"brief": brief, "requirements": D.requirements_for(building, stated, brief, command.get("typed_lines")),
+                "expected_head": row.get("expected_head"), **_chosen_type(command, building)}
     # The design's own type is the last check, whatever the brief or the upload said
     # (FB-01, B1): one of a type closed during the trial is not saved; the job fails
     # with TRIAL_TYPE_CLOSED and its files are not served (files_withheld).
@@ -3124,7 +3165,8 @@ def _imported(store, project_id, actor_id, ws, row, *, expected=None, confirmed=
                                + ". أعد ما تريده منها بالتعديل بالكتابة؛ النسخ السابقة باقية في سجل النسخ."] \
             + (meta.get("assumptions") or [])
     stated = original.get("requirements") if isinstance(original.get("requirements"), list) else []
-    admitted = {"brief": brief, "requirements": D.requirements_for(building, stated, brief), "expected_head": expected}
+    admitted = {"brief": brief, "requirements": D.requirements_for(building, stated, brief, original.get("typed_lines")),
+                "expected_head": expected, **_chosen_type(original, building)}
     # A design of a type closed during the trial (FB-01) is not imported again.
     import acs_type_scopes as TS
     TS.refuse_closed(brief, original.get("building_type"))

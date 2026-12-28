@@ -710,9 +710,21 @@ class EveryPath(unittest.TestCase):
     def refused(self, rid):
         ws = S.workspace(self.store, PROJECT, ACTOR)
         review = ws.review(rid)
-        self.assertFalse(review["can_approve"])
+        # Read in his words, the pool he does not want is asked about: no one approves the plan
+        # before he accepts this very line, and what the building itself breaks holds as before.
+        held = [i for i in review["issues"] if "ask" not in i]
+        self.assertEqual(review["can_approve"], not held)
+        approve = lambda keys: ws.approve(rid, expected_head=rid, actor_label=ACTOR, confirmed=True, acknowledge_concept_only=True,
+                                          acknowledge_unmet=keys)
         said = pool_said(review["issues"])
         self.assertEqual(len(said), 1, review["issues"])
+        self.assertTrue(said[0]["ask"]["held_out"] and said[0]["ask"]["own"])
+        others = [i["ask"]["key"] for i in review["issues"] if i.get("ask") and i is not said[0]]
+        with self.assertRaises(PlanError) as stopped:
+            approve(others)
+        self.assertEqual(stopped.exception.code, "PLAN_NOT_READY" if held else "UNMET_ACKNOWLEDGEMENT_REQUIRED")
+        if not held:
+            self.assertEqual(len(approve(others + [said[0]["ask"]["key"]]).accepted), len(others) + 1)
         self.assertEqual(said[0]["code"], "REQUIREMENT_MISMATCH")
         self.assertIn("كتبتَ في وصفك «بدون مسبح»، وفي التصميم مسبح", said[0]["message"])
         shown = pool_said(S.view(self.store, PROJECT, ACTOR)["review_findings"])
@@ -736,7 +748,7 @@ class EveryPath(unittest.TestCase):
         # FB-15: the quick generation is reviewed before it ends. The drawn pool moves to the
         # site, where the review leaves one note: the customer's own
         # words against it. Nothing in the plan needs repair, so the design is saved, and no one
-        # can approve it before he decides (the pool, or his «بدون مسبح»).
+        # can approve it before he decides (the pool, or his «بدون مسبح», or this line accepted).
         rid = S.generate_and_save(self.store, PROJECT, ACTOR, generate_command(QUICK_BRIEF),
                                   runner=Runner(workspace_model(pool=True)))
         saved = S.workspace(self.store, PROJECT, ACTOR).get(rid).model

@@ -36,6 +36,9 @@ export const REPAIR_UNCOUNTED=' لا تُحسب من حد التوليد أول 
 // may take as designed, a room he may accept as it is): the server marks it «decision».
 export const REPAIR_DECIDE=' وما يقبل قرارك في القائمة (مثل مقاس مقترح) تقبله من ملاحظات المراجعة بلا طلب جديد.';
 export const REPAIR_LIST='ما يمنع اعتماد المسودة:';
+// What was only read in his words is asked once before approval (ui/approval-differences.mjs): it stops nothing.
+export const REPAIR_ASKED='وهذه فروق عن وصفك كما قرأناه. لا تمنع الاعتماد، وتقرؤها قبله:';
+const REPAIR_ASKED_OTHER='فرق آخر عن وصفك؛ تفاصيله في «اعتماد المخطط».';
 const REPAIR_OTHER='ملاحظة أخرى تمنع الاعتماد؛ تفاصيلها في ملاحظات المراجعة.';
 const REPAIR_REASON='وجدت مراجعة ACS في المخطط ما يمنع اعتماده.';
 const arabic=text=>typeof text==='string'&&/[\u0600-\u06FF]/.test(text);
@@ -125,13 +128,16 @@ export function retryStatus(job,state,{button='صمّم المشروع بالك�
   return 'وصفك في خانة الوصف. '+(job.way==='again'?press+' بالوصف نفسه؛ لا يلزمك تغيير شيء.':'راجعه ثم '+press+'.');
 }
 export const needsRepair=job=>job?.outcome==='needs_repair'&&typeof job.revision_id==='string';
-// One plain line per blocking finding, at most twelve, as the server lists them.
-export function repairLines(job,names={}){
-  return (Array.isArray(job?.blocking)?job.blocking:[]).slice(0,12)
-    .map(b=>(arabic(b?.message)&&b.message.length<=400?b.message:'')||names[b?.code]||REPAIR_OTHER);
+// One plain line per blocking finding, at most twelve, as the server lists them; ``asked``: the
+// lines he only reads before he approves, listed apart, as many.
+export function repairLines(job,names={},asked=false){
+  return (Array.isArray(job?.blocking)?job.blocking:[]).filter(b=>(b?.asked===true)===asked).slice(0,12)
+    .map(b=>(arabic(b?.message)&&b.message.length<=400?b.message:'')||names[b?.code]||(asked?REPAIR_ASKED_OTHER:REPAIR_OTHER));
 }
 // The findings past the list, counted (the server lists at most twelve, each kind first).
-export function moreLine(n){
+// ``mixed``: some of them may be asked only, so they are not said to stop the approval.
+export function moreLine(n,mixed=false){
+  if(mixed)return 'و'+(n===1?'واحدة أخرى':n===2?'اثنتان أخريان':n+' أخرى')+' في ملاحظات المراجعة و«اعتماد المخطط».';
   const what=n===1?'وملاحظة أخرى تمنع الاعتماد':n===2?'وملاحظتان أخريان تمنعان الاعتماد':n<=10?'و'+n+' ملاحظات أخرى تمنع الاعتماد':'و'+n+' ملاحظة أخرى تمنع الاعتماد';
   return what+'، كلها في ملاحظات المراجعة.';
 }
@@ -143,16 +149,17 @@ export function repairCard(job,$,el,when='',names={}){
   const adopt=$('cwLastFailureAdopt');if(adopt)adopt.hidden=true;
   $('cwLastFailureReason').textContent=arabic(job.error_message)&&job.error_message.length<=600?job.error_message:REPAIR_REASON;
   $('cwLastFailureKept').textContent=REPAIR_KEPT;
-  const decide=(Array.isArray(job.blocking)?job.blocking:[]).some(b=>b?.decision===true);
+  const decide=(Array.isArray(job.blocking)?job.blocking:[]).some(b=>b?.decision===true&&b.asked!==true);
   $('cwLastFailureNext').textContent=REPAIR_NEXT+(decide?REPAIR_DECIDE:'')+(job.counted===false?REPAIR_UNCOUNTED:'');
   $('cwLastFailureRetry').textContent='العودة إلى الوصف';
-  const box=$('cwLastFailureFiles'),lines=repairLines(job,names);
+  const box=$('cwLastFailureFiles'),lines=repairLines(job,names),asked=repairLines(job,names,true);
   box.replaceChildren();
   if(lines.length){
     el('p',REPAIR_LIST,box);const list=el('ul',null,box,'cw-last-failure-list');for(const line of lines)el('li',line,list);
-    const more=(Number.isInteger(job.blocking_total)?job.blocking_total:0)-lines.length;if(more>0)el('li',moreLine(more),list);
+    const more=(Number.isInteger(job.blocking_total)?job.blocking_total:0)-lines.length-asked.length;if(more>0)el('li',moreLine(more,asked.length>0),list);
   }
-  box.hidden=!lines.length;
+  if(asked.length){el('p',REPAIR_ASKED,box);const list=el('ul',null,box,'cw-last-failure-list');for(const line of asked)el('li',line,list);}
+  box.hidden=!lines.length&&!asked.length;
   return true;
 }
 // What a finished job event adds to the card's record: the draft, its list, the count,

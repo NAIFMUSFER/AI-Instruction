@@ -272,6 +272,24 @@ def _typed_house(building):
     return all(_plain(word).strip() in _ONE_HOUSE for word in (meta.get('type'), meta.get('type_stated') or meta.get('type')))
 
 
+def one_house_drawn(building):
+    """Whether the plan draws one home alone, whatever else his words name («فيلا سكنية بجانب عمارة شقق»):
+    its own entrance is then asked for (issues). Its type is one plain word for one house and the rooms
+    lived in carry one unit_id or none; or its type says nothing («residential») and one unit_id marks its
+    entrance and every room lived in. A flat marked beside the family's own rooms is a second home."""
+    floors = building.get('floors') if isinstance(building, dict) else None
+    if not isinstance(floors, dict):
+        return False
+    rooms = [r for f in floors.values() if isinstance(f, dict) for r in f.get('rooms') or [] if isinstance(r, dict)]
+    marks = lambda roles: {r.get('unit_id') or None for r in rooms if str(r.get('role') or '').lower() in roles}
+    lived = marks(SLEEPING | {'living', 'majlis', 'suite'})
+    if len(_unit_ids(rooms)) > 1 or len(lived) > 1:
+        return False
+    meta = building.get('meta') if isinstance(building.get('meta'), dict) else {}
+    return _typed_house(building) or (str(meta.get('type') or 'residential').strip().lower() == 'residential' and None not in lived
+                                      and lived == marks({'entrance', 'lobby', 'foyer', 'vestibule'}))
+
+
 def dwelling_kind(building, brief=None, requirements=None, by_type=True):
     """Return SINGLE_DWELLING for one villa/house, VILLA_WITH_UNITS for a villa with
     flats (its brief names one villa or house and a flat), NON_DWELLING for a
@@ -2103,9 +2121,22 @@ def issues(building,doors=True,dwelling=None,every=False):
     """Rooms not reached from the entrance (or a storey's stair). ``every``: any
     building, not only one whose bedrooms carry a unit_id (#10)."""
     if not every and not scoped(building):return []
-    single=(dwelling or dwelling_kind(building))==SINGLE_DWELLING
-    if single and dwelling is None and dwelling_kind(building,by_type=False)!=SINGLE_DWELLING and not issues(building,doors,APARTMENTS,every):
-        return []           # one house by its type alone: what stands by the rules of flats is not refused by a house's
+    kind=dwelling or dwelling_kind(building)
+    single=kind==SINGLE_DWELLING
+    # One home drawn alone: what his words name beside it (a neighbour's building of flats, a later flat)
+    # never leaves its own entrance unchecked.
+    house=dwelling is None and one_house_drawn(building)
+    if house and not single or single and dwelling is None and dwelling_kind(building,by_type=False)!=SINGLE_DWELLING:
+        # What stands by the rules of flats is not refused by a house's, but for its way in.
+        found=issues(building,doors,APARTMENTS,every)
+        if not found:
+            # Entered by its living room or majlis, as a flat may be (FLAT_LIVING_ROLES): it has a way in. The
+            # door of a kitchen, a washroom or a driver's room is none.
+            entered=lambda rooms:any(str(r.get('role') or '').lower() in CIRCULATION_ROLES|FLAT_LIVING_ROLES
+                                     for r in rooms if r['id'] in ways_in(rooms))
+            return [i for i in issues(building,doors,SINGLE_DWELLING,every) if i.get('no_way_in')
+                    and not entered(building['floors'][i['room_ref'][0]]['rooms'])] if house else []
+        if not single:return found
     hotel=not single and _hotel_wording(building)
     out=[]
     # A declared roof deck is unoccupied; this check proves apartment/common

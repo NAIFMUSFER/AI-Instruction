@@ -20,7 +20,7 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
-from acs_plan_review import MAX_BYTES, PlanError, canonical, digest
+from acs_plan_review import MAX_BYTES, PlanError, canonical, digest, valid_accepted
 from acs_plan_semantic_locks import verify_lock_manifest
 
 SCHEMA = "acs.plan-store/1.0"
@@ -117,7 +117,11 @@ def approval_document(approval: Any) -> dict:
             "approved_at": approval.approved_at,
             "scope": approval.scope,
         }
-    except AttributeError as exc:
+        # Only when he accepted something: a receipt without it is stored as it always was.
+        accepted = getattr(approval, "accepted", ())
+        if accepted:
+            doc["accepted"] = [dict(line) for line in accepted]
+    except (AttributeError, TypeError, ValueError) as exc:
         raise PlanError("INVALID_APPROVAL_RECEIPT", "Expected a bound plan approval receipt") from exc
     _validate_approval_shape(doc)
     return json.loads(_json(doc))
@@ -198,6 +202,8 @@ def _validate_approval_shape(doc: dict) -> None:
     lh = doc.get("semantic_lock_manifest_hash")
     if lh is not None and (not isinstance(lh, str) or len(lh) != 64):
         raise PlanError("INVALID_STORED_APPROVAL", "Approval semantic-lock hash is malformed")
+    if "accepted" in doc and not valid_accepted(doc["accepted"]):
+        raise PlanError("INVALID_STORED_APPROVAL", "Approval list of accepted differences is malformed")
     _json(doc)
 
 

@@ -197,6 +197,21 @@ await check('a villa brief shows the villa program fields instead of the apartme
   options.validate();
 });
 
+await check('a box «اقرأ الأرقام من وصفي» filled is a reading of his words until he touches it', () => {
+  const words = STARTER.replace('عائلية', 'عائلية فيها ٥ غرف نوم وغرفة سائق');
+  $('cwBrief').value = words;
+  const read = () => options.boxes().home.read.filter(k => ['bedrooms', 'driver', 'maid'].includes(k)).sort();
+  assert.deepEqual(read(), []);
+  $('cwVillaMaid').value = 'yes'; $('cwVillaMaid').fire('change');
+  $('cwReadBrief').fire('click');
+  assert.deepEqual([Number($('cwVillaBedrooms').value), $('cwVillaDriver').value, read()], [5, 'yes', ['bedrooms', 'driver']]);
+  assert.deepEqual(JSON.parse(store.get('draft:residential')).filled.filter(id => /Bedrooms|Driver/.test(id)).sort(), ['cwVillaBedrooms', 'cwVillaDriver'], 'kept with the draft');
+  $('cwVillaBedrooms').value = '6'; $('cwVillaBedrooms').fire('input');
+  assert.deepEqual(read(), ['driver'], 'typed over: his entry');
+  for (const [id, v] of [['cwVillaBedrooms', ''], ['cwVillaMaid', 'no'], ['cwVillaDriver', 'no']]) { $(id).value = v; $(id).fire('change'); }
+  $('cwCity').value = ''; $('cwBrief').value = STARTER; $('cwBrief').fire('input');
+});
+
 let command;
 await check('villa cards replace the generic A/B/C text, each with its own estimate', () => {
   const base = {brief: STARTER, requirements: siteRows()};
