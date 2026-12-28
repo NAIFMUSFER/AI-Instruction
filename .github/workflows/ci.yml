@@ -138,6 +138,7 @@ jobs:
                    tests/remediation/test_brief_counts.py \
                    tests/remediation/test_brief_frame.py \
                    tests/remediation/test_brief_reader.py \
+                   tests/remediation/test_facts.py \
                    tests/remediation/test_dock_count_by_use.py \
                    tests/remediation/test_setback_words.py \
                    tests/remediation/test_brief_plot.py \
