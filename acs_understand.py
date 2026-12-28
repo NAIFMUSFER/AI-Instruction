@@ -626,10 +626,38 @@ def _emit_generation_telemetry(tel, stage, model=None, strategy=None,
                                 "cache_read_input_tokens", "cache_creation_input_tokens")}
             PROGRESS.usage(dict(tokens, kind=fields["request_kind"], stage=str(stage)[:40],
                                 model=fields["model"], paid_requests=paid, cost_usd=cost,
-                                price_basis=basis, duration_ms=duration_ms, success=bool(success)))
+                                price_basis=basis, duration_ms=duration_ms, success=bool(success),
+                                let_go=tel.get("_let_go")))
         return record
     except Exception:                     # التليمتري لا يُسقط توليداً ناجحاً
         return None
+
+
+def text_service(want=None):
+    """The service of a text request: (its module, the model, the key). The one choice there is.
+
+    None is the choice of every text request today: the second service while it is on, else no
+    module (the first service, through its library). A reader that names its service gets it or
+    nothing: "text" the first service with the model and the key of one configuration, "design"
+    that service at the designer's model, "second" the second service."""
+    import acs_anthropic_text as AT
+    import acs_openai as OA
+    primary = PROV.primary()
+    if want is None:
+        on = OA.enabled() and primary.provider == "anthropic"
+        return (OA, OA.MODEL, None) if on else (None, None, None)
+    if want == "second":
+        return OA, OA.MODEL, OA.key()
+    if want == "design":
+        return AT, AT.MODEL, AT.key()
+    if want != "text":
+        raise ValueError("unknown text service")
+    own = PROV.base_host(AT.ENDPOINT)
+    for cfg in (primary, PROV.fallback()):
+        # The key of another address is never sent to this service.
+        if cfg.provider == AT.PROVIDER and (not cfg.base_url or cfg.base_host == own):
+            return AT, cfg.model, cfg.api_key or ""
+    return AT, None, ""
 
 
 def call_llm(description, model=None, max_tokens=None, truncate=True, content=None,
@@ -644,6 +672,7 @@ def call_llm(description, model=None, max_tokens=None, truncate=True, content=No
     # Every paid attempt of this call, by model (acs_ai_usage.bill). A caller may
     # pass one telemetry dict to several calls, so each call starts its own.
     tel["_billed"] = {}
+    tel["_let_go"] = 0                    # the requests the job's money let go for this call
     tel.pop("outcome_uncertain", None)
     t0 = time.time()
 
@@ -1199,9 +1228,11 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
             if stream is None:
                 tel["transport"] = "create"
                 REQUEST_BUDGET.consume()
+                tel["_let_go"] += 1
                 return client.messages.create(**kw)
             tel["transport"] = "stream"
             REQUEST_BUDGET.consume()
+            tel["_let_go"] += 1
             # FB-15: the reply is read event by event while it streams, so one that
             # spends most of its cap reasoning with no visible text is stopped there
             # (_ThinkingGuardStop leaves the block, which closes the stream).
@@ -1513,14 +1544,19 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
     # منه إلى ثالث ولا يعود إلى الأوّل. لا حلقة، ولا عودٌ ذاتيّ، ولا تصعيد.
     primary_cfg = PROV.primary()
     tel["fallback_attempted"] = False
-    import acs_openai as OA
-    if content is None and OA.enabled() and primary_cfg.provider == "anthropic":
+    to = text_service()[0] if content is None else None
+    if to is not None:
         import acs_ai_usage as USAGE
+        tel["_let_go"] += 1
         try:
-            return OA.text_request(sys_p, msgs[0]["content"], max_tokens, timeout_s, tel, USAGE.bill)
-        except OA.Unavailable as exc:
+            return to.text_request(sys_p, msgs[0]["content"], max_tokens, timeout_s, tel, USAGE.bill)
+        except to.Unavailable as exc:
             tel.update(fallback_attempted=True, fallback_reason=str(exc), fallback_provider="anthropic")
             return _attempt(primary_cfg)
+        except E.AcsApiError as err:
+            if err.code == E.ACS_PROVIDER_BUDGET_EXHAUSTED:
+                tel["_let_go"] -= 1           # never sent: the job's count or its money said no
+            raise
     try:
         return _attempt(primary_cfg)
     except E.AcsApiError as err:

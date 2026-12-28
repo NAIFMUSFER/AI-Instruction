@@ -950,13 +950,31 @@ RUNNING_RECEIPTS = {}  # job_id -> (store, project_id) while its task runs
 JOB_HOLDS = {}
 
 
-def _job_hold(held):
+def _job_hold(held, worst=None):
     """A job's hold as this process follows it: the ledger's key and path, the
     job's measure, the spend last reported, the cents held, the AI requests let
-    go, and why the ledger stopped it (None while it has not)."""
+    go, those of them whose end was told, and why the ledger stopped it (None
+    while it has not). ``worst``: what one request of this job can cost, where
+    the job knows it better than its path."""
     return {"hold": held["hold"], "path": held["path"], "measure": None, "reported": 0,
-            "held_cents": float(held.get("held_cents") or 0), "granted": 0, "stopped": None,
-            "lock": threading.Lock()}
+            "held_cents": float(held.get("held_cents") or 0), "granted": 0, "answered": 0, "stopped": None,
+            "worst_cents": worst, "lock": threading.Lock()}
+
+
+def _answered(held, call):
+    """One call's record came: the requests it was let go for have ended. A call
+    that asked a second service after the first refused it was let go twice."""
+    count = call.get("let_go")
+    if type(count) is not int:
+        count = max(1, call.get("paid_requests") if type(call.get("paid_requests")) is int else 0)
+    with held["lock"]:
+        held["answered"] += count
+
+
+def _in_flight(held):
+    """The requests let go whose end nobody told: each may have been paid for."""
+    with held["lock"]:
+        return max(0, held["granted"] - held["answered"])
 
 
 def _spend_gate(store, held, measure):
@@ -978,7 +996,8 @@ def _spend_gate(store, held, measure):
         done = max(view.get(k) if type(view.get(k)) is int else 0 for k in ("requests", "paid_requests"))
         unpriced = view.get("unpriced_requests") if type(view.get("unpriced_requests")) is int else 0
         flying = max(0, held["granted"] - done)
-        need = round(priced + SPEND.request_worst_cents(held["path"]) * (unpriced + flying + 1), 4)
+        worst = held.get("worst_cents") or SPEND.request_worst_cents(held["path"])
+        need = round(priced + worst * (unpriced + flying + 1), 4)
         if need > held["held_cents"]:
             answer = SPEND.extend(store, held["hold"], priced, need, path=held["path"])
             if not answer.get("ok"):
@@ -1000,7 +1019,8 @@ def _spend_path(command):
 
 
 def _settle_cut(store, held, measure_view=None):
-    """The hold of a job cut at shutdown: released when the job let no AI request
+    """The hold of a job cut at shutdown, or whose worker was stopped or died with
+    a request in flight: released when the job let no AI request
     go and measured none (each request asks the gate first, and a cut job is let
     go no more): nothing was sent. Else its measured spend is reported and the
     hold kept at no less than its reservation (the request the worker was stopped
@@ -1698,6 +1718,8 @@ class WorkspaceMiddleware:
                     return _spend_gate(store, held, measure)
                 if isinstance(event, dict) and isinstance(event.get("usage"), dict):
                     measure.usage(event["usage"])   # written with the next phase event and the receipt
+                    if held is not None:
+                        _answered(held, event["usage"])
                     # FB-02 (D4-39): one line per AI request, with its path and cost.
                     call = event["usage"]
                     LOG.info("spend_call", request_id=command["job_id"], path=_spend_path(command),
@@ -1826,9 +1848,11 @@ class WorkspaceMiddleware:
                  **({"review_blocking": blocking_total[0],
                      "review_blocking_codes": sorted({i["code"] for i in blocking})[:20]} if blocking else {}))
         held = JOB_HOLDS.pop(command["job_id"], None)
-        if held is not None and restarted:
+        if held is not None and (restarted or _in_flight(held)):
             # Released when it let no AI request go; else kept at no less than its
-            # reservation (the request its worker was stopped in has no figure).
+            # reservation (the request its worker was stopped in has no figure). So is
+            # any job whose worker ended, at its deadline or by itself, with a request
+            # sent and no word of it: the measure alone would book it as never sent.
             await asyncio.to_thread(_settle_cut, store, held, measured)
         elif held is not None:
             # The ledger settles the job at its measured cost, keeps the reservation
