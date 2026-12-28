@@ -16,7 +16,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      SUPABASE_LOCAL_LISTEN_ADDRESS: 127.0.0.1
       SUPABASE_TELEMETRY_DISABLED: "true"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -54,14 +53,18 @@ jobs:
           cd "$RUNNER_TEMP/acs-supabase"
           [[ ! -e supabase/.temp/project-ref ]]
           # CLI status contains local credentials. Do not stream or publish it.
-          if ! "$RUNNER_TEMP/acs-cli/package/bin/supabase" start \
+          docker network create --driver bridge --opt com.docker.network.bridge.host_binding_ipv4=127.0.0.1 acs-isolated
+          if ! "$RUNNER_TEMP/acs-cli/package/bin/supabase" start --agent no --network-id acs-isolated \
             --exclude realtime,postgres-meta,studio,edge-runtime,logflare,vector,supavisor \
             >"$RUNNER_TEMP/acs-start.log" 2>&1; then
             echo 'The isolated Supabase stack did not start.'
-            grep -Eo 'Applying migration [0-9]{14}_[a-z0-9_]+\.sql|SQLSTATE [0-9A-Z]{5}' \
-              "$RUNNER_TEMP/acs-start.log" | tail -5 || true
+            grep -Ei 'error|unhealthy|failed|denied|invalid|not found|timeout|unavailable|Applying migration|SQLSTATE' \
+              "$RUNNER_TEMP/acs-start.log" | grep -Eiv 'passw|secret|auth.orization|key|token|jwt|bearer|postgres(ql)?://|credential' \
+              | sed -E 's/[A-Za-z0-9_+.-]{35,}/[redacted]/g; s/[^[:print:]]//g' | cut -c1-180 | tail -10 | sed 's/^/stage: /' || true
+            docker ps -a --format '{{.Names}} {{.Status}}' | grep '^supabase_' || true
             exit 1
           fi
+          docker port supabase_db_acs-supabase 5432/tcp | grep -Fx '127.0.0.1:54322'
           psql_local() {
             docker exec -i supabase_db_acs-supabase psql -X -U postgres -d postgres -At -v ON_ERROR_STOP=1
           }
@@ -222,5 +225,6 @@ jobs:
           cli="$RUNNER_TEMP/acs-cli/package/bin/supabase"
           if [[ -x "$cli" && -f "$RUNNER_TEMP/acs-supabase/supabase/config.jsonc" ]]; then
             cd "$RUNNER_TEMP/acs-supabase"
-            "$cli" stop --no-backup >/dev/null 2>&1
+            "$cli" stop --no-backup --agent no >/dev/null 2>&1
           fi
+          docker network rm acs-isolated >/dev/null 2>&1 || true
