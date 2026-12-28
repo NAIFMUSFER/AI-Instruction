@@ -778,7 +778,8 @@ _PART_AMBIGUOUS = re.compile(
     r"[<>≤≥؟?❌]|(?<!\w)و?(?:بدل|بدلا|غير|دون|الا|ليس|ليست|فقط ان|او|اذا|ان امكن|اختياري|"
     r"مستقبلا?|لاحقا?|محوري|محاور|اقل|اكبر|اصغر|اكثر|بين|ممنوع|no|without|not|or|instead)(?!\w)")
 _PART_RETRACT = re.compile(
-    r"(?<!\w)و?(?:ملغي(?:ه)?|الغ(?:ي|اء)?(?:ها?)?|استغن(?:ي)?|استغناء|احذف|حذف|اشطب|شيل|remove|cancel)(?!\w)")
+    r"(?<!\w)و?(?:ملغي(?:ه)?|الغ(?:ي|اء)?(?:ها?)?|استغن(?:ي|يت|ينا)?|استغناء|تراجع(?:ت|نا)?|"
+    r"احذف|حذف|اشطب|شيل|وهمي(?:ه)?|مجسم|remove|cancel)(?!\w)")
 _PART_CONTINUATION = re.compile(
     r"^(?:[وف]?(?:ال)?(?:عرضه?|طوله?|عمقه?|مساح[هت]|مقاس|ابعاد|قياس|حده|حدها)|[<>≤≥؟?❌]|"
     r"\d+(?:[.]\d+)?\s*(?:[x×*]|في|م\b|م²))")
@@ -792,8 +793,12 @@ _PART_INTRO = re.compile(
 
 
 _PART_TAKE_BACK = re.compile(
-    r"^(?:و|ف)?(?:لا\s*(?:اريد|احتاج|نريد|نحتاج)|ما\s*(?:ابي|ابغي|احتاج|نبي|نبغي)|بدون|احذف|شيل|الغ(?:ي)?)"
+    r"(?<!\w)[وف]?(?:(?:لا|لم\s+(?:اعد|نعد))\s*(?:اريد|احتاج|نريد|نحتاج)(?:\s+الي)?|"
+    r"ما\s*(?:ابي|ابغي|احتاج|نبي|نبغي)|بدون|احذف|شيل|الغ(?:ي)?)"
     r"(?:ه|ها|هم|هما|هن)(?!\w)|^(?:بلاش|استغن(?:ي)?)\s+(?:من|عن)(?:ه|ها|هم|هما|هن)(?!\w)")
+_PART_LIMIT = re.compile(
+    r"(?<!\w)[وف]?(?:[بل]?(?:ال)?(?:عرض|عمق|طول|مساحه|مساحت|ابعاد|مقاس|قياس|سعه|سعت)(?:ه|ها)?|"
+    r"بحد|بشرط|اقصي|ادني|اختياريه?|ان امكن|مستقبلا?|لاحقا?|(?:لا|الا)\s+[يت](?:زيد|قل|تجاوز))(?!\w)")
 # These can supply descriptive evidence only. No room size, wall or layout is inferred.
 _SITE_LABEL = re.compile(
     r"(?<!\w)[وف]?[بل]?(?:ال)?(?:(?P<yard>حوش|فناء خارجي)|(?P<roof>سطح)|"
@@ -848,8 +853,15 @@ def _parts_requested(brief, form, rows, *, labels=None):
         if not names:
             # A detached qualification such as «مطبخ، عرضه لا يزيد على ٣ م»
             # still governs the preceding room. A bare optional size cannot win.
-            if _PART_CONTINUATION.match(clause) or _PART_RETRACT.search(clause):
-                excluded.update(previous)
+            if _PART_CONTINUATION.match(clause) or _PART_RETRACT.search(clause) or _PART_LIMIT.search(clause):
+                # A comma may also split an exact, already measured request
+                # («مطبخ، بمقاس ٤×٤»). Require the same two explicit numbers.
+                confirmed = set()
+                if clause.startswith("بمقاس") and not negative.search(clause) and not _PART_AMBIGUOUS.search(clause):
+                    sides = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", clause)]
+                    confirmed = {r.get("family") for r in rows if r.get("metric") == "stated_room_size_m"
+                                 and r.get("sides") == sides and "بمقاس" in B.plain(r.get("evidence", ""))}
+                excluded.update(previous - confirmed)
             if clause:
                 previous = set()
             continue
@@ -860,7 +872,8 @@ def _parts_requested(brief, form, rows, *, labels=None):
         if negative.search(clause) or _PART_AMBIGUOUS.search(clause):
             reader = B._Reader(clause)
             for name in names:
-                if (reader.negated(name.start(), name.end()) or re.search(r"[<>≤≥؟?❌]|\d", clause)
+                if (reader.negated(name.start(), name.end()) or (len(roles) == 1 and negative.search(clause[:name.start()]))
+                        or re.search(r"[<>≤≥؟?❌]|\d", clause)
                         or _PART_AMBIGUOUS.search(clause[:name.start()])):
                     excluded.add(name.lastgroup)
             continue
@@ -1138,12 +1151,16 @@ def _saudi_comparisons(groups, city, roles):
             overlap = tuple(sorted(roles.intersection(labels)))
             if overlap:
                 hits[overlap] += count
-    candidates = [s for s in hits if hits[s] >= 3]
-    if not candidates:
+    # A kitchen also counts when it co-occurs with a requested majlis. Apply
+    # the threshold to the same distinct PDF groups used for the reported total.
+    candidates = set(hits) | {(role,) for role in roles}
+    totals = {s: sum(n for tags, n in hits.items() if set(s).issubset(tags)) for s in candidates}
+    best = max((s for s, count in totals.items() if count >= 3),
+               key=lambda s: (len(s), totals[s], s), default=None)
+    if not best:
         return None
-    best = max(candidates, key=lambda s: (len(s), hits[s], s))
     return {"scope": city or "Saudi Arabia", "labels": list(best),
-            "mentions_in_pdfs": sum(n for tags, n in hits.items() if set(best) <= set(tags))}
+            "mentions_in_pdfs": totals[best]}
 
 
 def design_context(store, command):

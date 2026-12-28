@@ -311,6 +311,31 @@ class MatchedParts(unittest.TestCase):
             with patch.object(Path, 'read_text', return_value='{'):
                 self.assertEqual(self.context(brief), {})
 
+    def test_late_constraints_and_retractions_do_not_seed_either_source(self):
+        for phrase in ('لا أحتاج إليه', 'استغنيت عنه', 'لم أعد أريده', 'تراجعت عنه',
+                       'لا أريد أن يكون فيه مطبخ', 'لا يزيد عرضه عن 3 م', 'يجب ألا تتجاوز مساحته 10 م²',
+                       'لكن بحد أقصى 3 × 4 متر', 'بشرط أن يكون عرضه 7 م', 'بحد أدنى 40 م²', 'إن أمكن'):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(self.context('فيلا في الرياض، مطبخ، '+phrase), {})
+        self.assertEqual(self.context('فيلا في الرياض، مطبخ وهمي للتصوير فقط'), {})
+        self.assertFalse(self.requests)
+        # Other independent, measured demands remain available verbatim.
+        brief = 'فيلا في الرياض، مطبخ، لم أعد أريده، مجلس 5×4.5 م، استوديو خاص'
+        matched = self.context(brief)
+        self.assertEqual(matched['riyadh_components'], [dict(role='majlis', clear_m=[5,4.5])])
+        self.assertEqual(matched['label_comparison']['labels'], ['majlis'])
+        self.assertEqual(self.parts('فيلا، مطبخ، بمقاس ٤×٤ م'), [self.exact])
+        self.assertEqual(self.parts('فيلا، مطبخ 4×4، بمقاس 3×3 م'), [])
+
+    def test_label_threshold_counts_shared_groups_once_in_the_same_city(self):
+        groups = [['بريدة', 2, ['kitchen','majlis']], ['بريدة', 1, ['majlis']],
+                  ['جدة', 10, ['kitchen','majlis']]]
+        roles = {'kitchen','majlis'}
+        self.assertEqual(L._saudi_comparisons(groups,'بريدة',roles),
+                         dict(scope='بريدة',labels=['majlis'],mentions_in_pdfs=3))
+        self.assertIsNone(L._saudi_comparisons(groups,'بريدة',{'kitchen'}))
+        self.assertIsNone(L._saudi_comparisons(groups,'الرياض',roles))
+
 
 if __name__=='__main__':
     unittest.main()
