@@ -758,7 +758,7 @@ def _storeys(n):
 # غرف» while they said «دورين»، «غرفه وحده وحمام»، «أربع غرف» (27 December 2026).
 _SAID_WORDS = re.compile(
     r"(?<!\w)(?:و|ف)?(?:ال|لل|بال|ب|ل|ك)?(?:"
-    r"دور\w*|ادوار|طابق\w*|طوابق|ارضي\w*|قبو\w*|بدروم\w*|سرداب|ملحق\w*|ملاحق|سطح|روف|ميزانين"
+    r"دور\w*|ادوار|طابق\w*|طوابق|ارضي\w*|ملحق\w*|ملاحق|سطح|روف|ميزانين"
     r"|غرف\w*|غرفتين|حجرات|حجرتين|مجلس\w*|مجالس|صال\w*|مقلط\w*|مطبخ\w*|مطابخ|حمام\w*|دورات|مغاسل|مغسل\w*|جناح\w*|اجنح\w*"
     r"|مخزن|مخازن|مصل\w*|فصل|فصول|قاع\w*|مسبح\w*|حوش\w*|فناء|موقف\w*|مواقف|جراج|مصعد\w*"
     r"|شق\w{1,4}|وحد(?:ه|تين|ات)|استديو\w*"
@@ -768,10 +768,12 @@ _SAID_WORDS = re.compile(
 
 
 def says_something(brief):
-    """Whether his words name anything to design to: a digit, or a word of _SAID_WORDS."""
+    """Whether his words name anything to design to: a digit, a basement, or a word of _SAID_WORDS."""
     from acs_programs import fold
+    from acs_storey_names import BASEMENT_ASKED
     folded = fold(brief if isinstance(brief, str) else "")
-    return bool(re.search(r"[0-9\u0660-\u0669\u06F0-\u06F9]", folded) or _SAID_WORDS.search(folded))
+    return bool(re.search(r"[0-9\u0660-\u0669\u06F0-\u06F9]", folded)
+                or _SAID_WORDS.search(folded) or BASEMENT_ASKED.search(folded))
 
 
 def details_question(brief, read, stated=(), what="التصميم"):

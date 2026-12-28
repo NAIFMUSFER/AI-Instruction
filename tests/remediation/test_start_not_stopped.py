@@ -135,7 +135,7 @@ class ALineOnlyRead(unittest.TestCase):
 class NothingSaid(unittest.TestCase):
     def test_words_that_name_a_storey_a_room_or_a_flat_are_a_description(self):
         for words in ("فيلا دورين", "غرفه وحده وحمام", "أبي أربع غرف نوم ومجلس كبير للعائلة", "عمارة بها شقق صغيرة للإيجار",
-                      "بيت أرضي وملحق", "مطعم على شارعين", "مستودع ٢٠×٣٠"):
+                      "بيت أرضي وملحق", "بيت بقبو", "بيت فيه بيسمنت", "مطعم على شارعين", "مستودع ٢٠×٣٠"):
             with self.subTest(words):
                 self.assertTrue(DW.says_something(words))
                 self.assertIsNone(DW.details_question(words, [], None))
