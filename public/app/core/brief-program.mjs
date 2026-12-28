@@ -2301,10 +2301,17 @@ export function statedRooms(brief) {
   };
   for (const c of roomWords.counts) {
     const qual = `(?!${W})(?<qual>(?:[ \\t]+[^\\s0-9،.؛:()]+){0,3})`;
-    const patterns = [[re(`${TB}[وف]?(?<n>[0-9]{1,4}|${COUNT_WORD})[ \\t]+(?<noun>${jsWords(c.plural + (c.single ? '|' + c.single : ''))})` + qual, 'gud'), false]];
+    const prefix = c.family === 'bed' ? '[وف]?(?:ب(?=[0-9]))?' : '[وف]?';
+    const patterns = [[re(`${TB}${prefix}(?<n>[0-9]{1,4}|${COUNT_WORD})[ \\t]+(?<noun>${jsWords(c.plural + (c.single ? '|' + c.single : ''))})` + qual, 'gud'), false]];
     if (c.dual) patterns.push([re(`${TB}[وف]?(?<noun>${jsWords(c.dual)})` + qual, 'gud'), true]);
     for (const [pattern, dual] of patterns) for (const m of low.matchAll(pattern)) {
       const start = m.index, end = start + m[0].length;
+      if (c.family === 'bed' && /^[وف]?ب[0-9]/u.test(m[0])) {
+        const at = Math.max(0,start-64);
+        const subject = /(?<![\p{L}\p{N}_])[وب]?(?:ال)?مستشفي(?:[ \t]+(?:عام|خاص|اهلي|حكومي|مركزي|جامعي|تخصصي|تعليمي|عسكري|الاطفال)){0,2}[ \t]+$/u.exec(low.slice(at,start));
+        const after = low.slice(m.indices.groups.noun[1],m.indices.groups.noun[1]+24);
+        if (!subject || negated(at+subject.index) || /^\s+(?:في\s+كل|لكل)\s/u.test(after)) continue;
+      }
       if (!dual && COMPOUND_BEFORE.test(low.slice(Math.max(0, start - 14), start))) continue;
       const n = dual ? 2 : countOf(m.groups.n);
       if (!n || negated(start) || PER_FLAT.test(low.slice(Math.max(0, start - 30), end + 30))
@@ -2314,9 +2321,21 @@ export function statedRooms(brief) {
   }
   const groups = new Map();
   for (const r of counted) { const key = r.family + '|' + r.level; groups.set(key, [...(groups.get(key) || []), r]); }
+  // Same explicit total and per-courtyard breakdown as acs_brief_check._classroom_breakdown.
+  function classroomBreakdown(kin) {
+    if (kin.length !== 2 || kin[0].family !== 'classroom') return false;
+    const [total,part] = kin;
+    const a=where[total.end-1]+1, b=where[part.start];
+    if (b <= a || b-a > 192 || total.n <= part.n) return false;
+    if (/(?:في\s+كل|لكل)\s+\S+\s*$/u.test(plainMap(chars.slice(Math.max(0,a-56),where[total.start]).join('')).low)) return false;
+    const gap = plainMap(chars.slice(a,b).join('')).low;
+    if (/[.؛!?؟\n]/u.test(gap)) return false;
+    const match = re(String.raw`(?:^|[،,:])\s*([0-9]{1,4}|${COUNT_WORD})\s+افنيه(?:\s+[ء-ي]{2,15}يه)?\s*[،,]\s*(?:في\s+كل|لكل)\s+فناء\s+(?:(?:[0-9]{1,2}|${COUNT_WORD})\s+اضلاع\s+)?(?:(?:فيه|فيها|يضم|تضم)\s+)?$`, 'u').exec(gap);
+    return !!match && countOf(match[1]) * part.n === total.n;
+  }
   for (const r of counted) {
     const kin = groups.get(r.family + '|' + r.level);
-    if (kin[0] !== r || new Set(kin.map(k => k.n)).size > 1) continue;
+    if (kin[0] !== r || (new Set(kin.map(k => k.n)).size > 1 && !classroomBreakdown(kin))) continue;
     add('stated_room_count', r.start, r.end, r.label, String(r.n), r.n, {family: r.family, level: r.level}, true);
   }
   // Rooms and majlis (acs_brief_check._named_rooms): none where a size row holds the room,

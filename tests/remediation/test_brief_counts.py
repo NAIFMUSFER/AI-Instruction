@@ -123,6 +123,51 @@ def review(model, brief):
             if r["metric"] == "stated_room_count" and r.get("family") in ("bedroom", "bathroom")}
 
 
+class BedAndClassCounts(unittest.TestCase):
+    def test_attached_bed_counts_and_classroom_totals_method_agree_with_the_page(self):
+        cases = {
+            "مستشفى عام بـ170 سرير، قبو و4 أدوار.": [["bed", 170, "بـ170 سرير"]],
+            "🏥 مستشفى بـ١٧٠ سريرًا": [["bed", 170, "بـ١٧٠ سريرًا"]],
+            "مستشفى ب٣٢ سرير": [["bed", 32, "ب٣٢ سرير"]],
+            "مستشفى ب١٧٠ سرير، و١٢٠ سرير": [],
+            "مستشفى بدون بـ١٧٠ سرير": [],
+            "لا أريد مستشفى بـ١٧٠ سرير": [],
+            "بدون مستشفى ب٧٠ سرير": [],
+            "مستشفى بـ١٧٠ م² و١٧ سرير": [["bed", 17, "و١٧ سرير"]],
+            "مستشفى بـ١٫٥ سرير": [],
+            "مستشفى بـ٣٢ سرير لكل شقة": [],
+            "مستشفى عام بـ١٢ سرير لكل جناح": [],
+            "مستشفى خاص بـ١٢ سرير في كل طابق": [],
+            "مستشفى وفندق بـ١٠ سرير": [],
+            "فندق بـ١٠ سرير": [],
+            "شقة بـ١٢ سرير": [],
+            "روضة ١٢ فصلًا، ٣ أفنية، في كل فناء ٤ فصول": [["classroom", 12, "١٢ فصلًا"]],
+            "مدرسة 20 فصل، 4 أفنية، لكل فناء 5 فصول": [["classroom", 20, "20 فصل"]],
+            "روضة 15 فصل لحوالي 450 طفل: ثلاث أفنية سداسية، في كل فناء خمس أضلاع فيها خمس فصول":
+                [["classroom", 15, "15 فصل"]],
+            "مدرسة 12 فصل، 3 أفنية، في كل فناء 5 فصول": [],
+            "مدرسة 12 فصل، 3 أفنية، في كل فناء 4 فصول، والمجموع 13 فصل": [],
+            "معهد في كل طابق 12 فصل، 3 أفنية، في كل فناء 4 فصول": [],
+            "مدرسة 12 فصل، 3 أفنية، و4 فصول": [],
+            "مدرسة 12 فصل، بدون 3 أفنية، في كل فناء 4 فصول": [],
+            "مدرسة 12 فصل، 3 أفنية، في كل فناء المجموع 4 فصول": [],
+            "مدرسة 12 فصل، 3 أفنية، في كل فناء 4 مختبرات": [["classroom", 12, "12 فصل"]],
+        }
+        page = node("import fs from 'node:fs';import {statedRooms} from './public/app/core/brief-program.mjs';"
+                    "const b=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(b.map(text=>"
+                    "statedRooms(text).filter(r=>['bed','classroom'].includes(r.family)).map(r=>"
+                    "[r.family,r.expected,r.evidence,r.source_span]))));", list(cases))
+        self.assertEqual(len(page), len(cases))
+        for (text, expected), parsed in zip(cases.items(), page):
+            with self.subTest(text=text):
+                found = [[r["family"], r["expected"], r["evidence"], r["source_span"]] for r in BC.extract(text)
+                         if r["metric"] == "stated_room_count" and r["family"] in ("bed", "classroom")]
+                self.assertEqual([r[:3] for r in found], expected)
+                self.assertEqual(found, parsed)
+                for _, _, evidence, span in found:
+                    self.assertEqual(text[span["start"]:span["end"]], evidence)
+
+
 class Reading(unittest.TestCase):
     def test_the_villa_brief_is_four_bedrooms_and_five_bathrooms(self):
         rows = {r["family"]: r for r in BC.extract(VILLA) if r["metric"] == "stated_room_count"}

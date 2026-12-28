@@ -1532,13 +1532,20 @@ def _sizes(reader):
                    basis=basis, **({"title": title} if title else {}), **({"bound": "min"} if least else {}))
 
 
-def _count_patterns(plural, dual, single, wide):
+# Only attach the prefix in a hospital capacity statement. The bed metric
+# measures inpatient places, not hotel inventory or apartment furniture.
+_HOSPITAL_BEDS = re.compile(r"(?<!\w)[وب]?(?:ال)?مستشفي(?:[ \t]+(?:عام|خاص|اهلي|حكومي|مركزي|جامعي|تخصصي|تعليمي|عسكري|الاطفال)){0,2}[ \t]+$")
+
+
+def _count_patterns(plural, dual, single, wide, *, bed=False):
     """(pattern, dual?) of one counted kind; ROOM_WORDS' kinds (``wide``) take a number
     up to 9999, their singular too, and end at a word's end («3 مكتبات» is no office)."""
     if not wide:
         return ((re.compile(_B + r"[وف]?" + COUNT + r"[ \t]+(?P<noun>" + plural + r")(?P<qual>(?:[ \t]+[^\s\d،.؛:()]+){0,3})"), False),
                 (re.compile(_B + r"[وف]?(?P<noun>" + dual + r")(?P<qual>(?:[ \t]+[^\s\d،.؛:()]+){0,3})"), True))
-    out = [(re.compile(_B + r"[وف]?" + _COUNT_WIDE + r"[ \t]+(?P<noun>" + plural + ("|" + single if single else "")
+    # Arabic ب immediately before a numeral in a bed count («بـ١٧٠ سرير»).
+    prefix = r"[وف]?(?:ب(?=\d))?" if bed else r"[وف]?"
+    out = [(re.compile(_B + prefix + _COUNT_WIDE + r"[ \t]+(?P<noun>" + plural + ("|" + single if single else "")
                        + r")(?![\w])(?P<qual>(?:[ \t]+[^\s\d،.؛:()]+){0,3})"), False)]
     if dual:
         out.append((re.compile(_B + r"[وف]?(?P<noun>" + dual + r")(?![\w])(?P<qual>(?:[ \t]+[^\s\d،.؛:()]+){0,3})"), True))
@@ -1550,8 +1557,13 @@ def _counted(reader):
     for wide, (family, plural, dual, single) in [(False, k + (None,)) for k in _COUNTED] + [(True, k) for k in _MORE_COUNTED]:
         if family in ("bedroom", "bathroom"):
             continue      # the building's bedrooms and bathrooms are added up whole (_totals)
-        for pattern, is_dual in _count_patterns(plural, dual, single, wide):
+        for pattern, is_dual in _count_patterns(plural, dual, single, wide, bed=family == "bed"):
             for m in pattern.finditer(reader.low):
+                if family == "bed" and re.match(r"[وف]?ب\d", m[0]):
+                    subject = _HOSPITAL_BEDS.search(reader.low, max(0, m.start() - 64), m.start())
+                    after = reader.low[m.end("noun"):m.end("noun") + 24]
+                    if not subject or reader.negated(subject.start()) or re.match(r"\s+(?:في\s+كل|لكل)\s", after):
+                        continue
                 if wide and not is_dual and _COMPOUND_BEFORE.search(reader.low[max(0, m.start() - 14):m.start()]):
                     continue
                 n = 2 if is_dual else _count(m.group("n"))
@@ -2214,6 +2226,30 @@ _PRONOUN = re.compile(r"(?:مساحت(?:ه|ها))\s*(?:نحو|حوالي|تقر�
 _LEAD = re.compile(r"(?:\s|ب?مساح\S*|نحو|حوالي|تقريبا|اجمالي\S*)+$")
 
 
+# An explicitly stated total and a second count per courtyard can coexist.
+# Never invent a total, choose a larger number or settle conflicting totals.
+# Also read by statedRooms in brief-program.mjs.
+_CLASS_COURTS = re.compile(
+    r"(?:^|[،,:])\s*" + _COUNT_WIDE + r"\s+افنيه(?:\s+[ء-ي]{2,15}يه)?\s*[،,]\s*(?:في\s+كل|لكل)\s+فناء\s+"
+    r"(?:(?:\d{1,2}|" + _WORD + r")\s+اضلاع\s+)?(?:(?:فيه|فيها|يضم|تضم)\s+)?$")
+
+
+def _classroom_breakdown(reader, rows):
+    if len(rows) != 2 or rows[0].get("family") != "classroom":
+        return False
+    total, part = rows
+    start, end = total["source_span"]["end"], part["source_span"]["start"]
+    if not 0 < end - start <= 192 or total["expected"] <= part["expected"]:
+        return False
+    if re.search(r"(?:في\s+كل|لكل)\s+\S+\s*$", plain(reader.brief[max(0, start - 56):total["source_span"]["start"]])):
+        return False
+    gap = plain(reader.brief[start:end])
+    if re.search(r"[.؛!?؟\n]", gap):
+        return False
+    match = _CLASS_COURTS.search(gap)
+    return bool(match and _count(match["n"]) * part["expected"] == total["expected"])
+
+
 def _settle_counts(reader):
     """One row per counted kind and floor: repeats of one number are one row, and
     two different numbers for the same rooms are ambiguous, so neither is kept."""
@@ -2224,7 +2260,7 @@ def _settle_counts(reader):
             groups.setdefault(key, []).append(row)
     drop = set()
     for rows in groups.values():
-        if len({r["expected"] for r in rows}) > 1:
+        if len({r["expected"] for r in rows}) > 1 and not _classroom_breakdown(reader, rows):
             drop |= {id(r) for r in rows}
         else:
             drop |= {id(r) for r in rows[1:]}
