@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -25,6 +26,7 @@ if __name__ == "__main__":           # a worker imports this file too, and keeps
             del os.environ[name]
 
 import acs_anthropic_text as AT
+import acs_cpu_pool as CPU
 import acs_generation_job as JOBS
 import acs_openai as OA
 import acs_spend_ledger as SPEND
@@ -643,17 +645,17 @@ class Journey(Worked):
         await self.read([GOOD])
         mine = {"brief": TEXT}
         other = "99999999-9999-4999-8999-999999999999"
-        with patch.dict(os.environ, BOTH):
-            self.assertTrue(H._read_before(self.table, PROJECT, ACTOR, mine)["job"]["reused"])
-            self.assertIsNone(H._read_before(self.table, other, ACTOR, mine))
-            self.assertIsNone(H._read_before(self.table, PROJECT, other, mine))
+        with patch.dict(os.environ, BOTH), work_here():
+            self.assertTrue((await H._read_before(self.table, PROJECT, ACTOR, mine))["job"]["reused"])
+            self.assertIsNone(await H._read_before(self.table, other, ACTOR, mine))
+            self.assertIsNone(await H._read_before(self.table, PROJECT, other, mine))
             for name, owner in (("PROMPT_VERSION", FR), ("VERSION", FR.FACTS)):
                 with patch.object(owner, name, "older"):
-                    self.assertIsNone(H._read_before(self.table, PROJECT, ACTOR, mine))
+                    self.assertIsNone(await H._read_before(self.table, PROJECT, ACTOR, mine))
             next(iter(self.table.rows.values()))["checkpoint"]["reply"] = {"facts": 7}
-            self.assertIsNone(H._read_before(self.table, PROJECT, ACTOR, mine), "one that cannot be read is no reading")
+            self.assertIsNone(await H._read_before(self.table, PROJECT, ACTOR, mine), "one that cannot be read is no reading")
             with patch.object(self.table, "_request", return_value={"message": "down"}), self.assertRaises(H.PlanError) as down:
-                H._read_before(self.table, PROJECT, ACTOR, mine)
+                await H._read_before(self.table, PROJECT, ACTOR, mine)
             self.assertEqual(down.exception.code, "STORE_UNAVAILABLE")
 
     async def test_what_cannot_be_read_is_said_before_anything_is_held(self):
@@ -688,6 +690,72 @@ class Journey(Worked):
                 self.assertEqual(len(self.requests()), n, "one request, whatever came back")
                 self.assertEqual((H.JOB_HOLDS, H.ACTIVE_PROJECTS), ({}, {}), "its place is free")
                 self.assertFalse(self.table.rows[job["id"]].get("checkpoint"))
+
+    async def test_every_check_runs_in_the_worker_pool_one_at_a_time_an_account(self):
+        """A description of 20,000 digits held this process, and so every customer, for 14 seconds."""
+        import acs_facts_read as FR
+        real, ran, at_once, most = FR.FACTS.check, [], [], []
+
+        def check(*args):
+            ran.append(threading.current_thread().name)
+            at_once.append(1)
+            most.append(len(at_once))
+            time.sleep(0.05)
+            at_once.pop()
+            return real(*args)
+        with patch.object(FR.FACTS, "check", check):
+            await self.read([GOOD])
+            with patch.dict(os.environ, dict(BOTH, ACS_READING_FACTS="1")), work_here():
+                again = await asyncio.gather(*(call(self.middleware, self.command(building_type="villa")) for _ in range(3)))
+        self.assertEqual([body["job"]["reused"] for _, body in again], [True] * 3)
+        self.assertEqual(([name[:7] for name in ran], max(most)), (["acs-cpu"] * 4, 1), ran)
+
+    async def test_a_check_that_does_not_end(self):
+        import acs_facts_read as FR
+        real = FR.FACTS.check
+
+        def slow(*args):
+            time.sleep(1)
+            return real(*args)
+        # Paid for, and his words are why: they are longer than one reading holds.
+        with patch.object(FR.FACTS, "check", slow), patch.object(H, "READ_WORDS_S", 0.4):
+            job, hold = await self.read([GOOD])
+        self.assertEqual((job["state"], job["error_code"], job["way"]), ("FAILED", "FACTS_TOO_LONG", "edit"))
+        self.assertEqual((hold["basis"], round(hold["spent"], 4)), ("measured", 0.7))
+        # Read before: refused as any long text is, never paid for again.
+        await self.read([GOOD])
+        with patch.object(FR.FACTS, "check", slow), patch.object(H, "READ_WORDS_S", 0.4):
+            status, body = await self.ask()
+        self.assertEqual((status, body["error"]["code"], body["error"]["message"]), (400, "DESCRIPTION_TOO_LONG", H.READ_LONG))
+
+    async def test_a_paid_reply_waits_for_a_busy_pool(self):
+        real, full = CPU.CpuPool.submit, []
+
+        def submit(pool, target, *args, **more):
+            if target == "check_facts" and full:
+                full.pop()
+                raise CPU.PoolSaturated()
+            return real(pool, target, *args, **more)
+        with patch.object(CPU.CpuPool, "submit", submit):
+            full[:] = [1]
+            job, _ = await self.read([GOOD])
+            self.assertEqual((job["state"], full), ("SUCCEEDED", []))
+            full[:] = [1]
+            status, body = await self.ask()              # nothing was paid: he is told, and asks again
+            self.assertEqual((status, body["error"]["code"], body["error"]["message"]), (503, "GENERATION_BUSY", H.READ_BUSY))
+            self.assertEqual((await self.ask())[1]["job"]["reused"], True)
+
+    async def test_the_check_in_the_pools_own_process(self):
+        import acs_facts_read as FR
+        pool = CPU.CpuPool(workers=1)
+        self.addCleanup(pool.shutdown)
+        reply, reading = await CPU.run("check_facts", args=(TEXT, GOOD["text"], "villa"), pool=pool)
+        self.assertEqual((reply, reading), FR.checked(TEXT, GOOD["text"], "villa"))
+        self.assertEqual(reading["questions"][0]["n"], 0)
+        self.assertEqual((await CPU.run("check_facts", args=(TEXT, reply, None), pool=pool))[1], FR.checked(TEXT, GOOD["text"])[1])
+        self.assertIsNone(await CPU.run("check_facts", args=(TEXT, "لا أستطيع."), pool=pool))
+        self.assertEqual([name for name, it in vars(FR.FACTS).items() if hasattr(it, "cache_info") and it.cache_info().currsize], [],
+                         "a worker keeps no description after its check")
 
     async def test_a_deploy_stops_a_reading(self):
         with patch.object(H, "_cut_by_restart", return_value=True):

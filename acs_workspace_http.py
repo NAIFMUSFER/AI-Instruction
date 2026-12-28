@@ -252,18 +252,27 @@ async def _read_words(store, project_id, actor_id, command):
     itself runs in the worker pool, never on this server's one event loop (audit 25-12)."""
     before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
     _actor_hour(actor_id, "words")
-    import acs_cpu_pool as CPU
-    turn = _reading.setdefault(actor_id, asyncio.Lock())
-    try:
-        async with turn:
-            read = await CPU.run("read_words", args=(command,), timeout_s=READ_WORDS_S)
-    except CPU.PoolSaturated:
-        raise PlanError("GENERATION_BUSY", READ_BUSY) from None
-    except CPU.PoolTimeout:
-        raise PlanError("DESCRIPTION_TOO_LONG", READ_LONG) from None
+    read = await _in_turn(actor_id, "read_words", command)
     if "error" in read:
         raise PlanError(read["error"]["code"], read["error"]["message"])
     return before, read
+
+
+async def _in_turn(actor_id, target, *args, paid=False):
+    """What a worker of the pool reads in his words, one reading at a time an account. A reply that was
+    ``paid`` for waits for a place instead of being thrown away."""
+    import acs_cpu_pool as CPU
+    turn, until = _reading.setdefault(actor_id, asyncio.Lock()), time.monotonic() + READ_WORDS_S
+    async with turn:
+        while True:
+            try:
+                return await CPU.run(target, args=args, timeout_s=READ_WORDS_S)
+            except CPU.PoolSaturated:
+                if not paid or time.monotonic() > until:
+                    raise PlanError("GENERATION_BUSY", READ_BUSY) from None
+            except CPU.PoolTimeout:
+                raise PlanError("DESCRIPTION_TOO_LONG", READ_LONG) from None
+            await asyncio.sleep(0.5)
 
 
 # An export runs in one of the generation runner's workers (acs_generation_job,
@@ -769,9 +778,13 @@ def _failure_fields(exc):
     A JobError only wraps the worker's own exception, so log that exception's
     class and position (file:line), its message only when it is fixed ASCII
     wording, and the exit code of a worker that died. Other failures happened
-    in this process: their class is already logged, their position is added.
+    in this process: their class is already logged, their position is added. One
+    from a worker of the pool has its first word: the class that failed there.
     """
+    from acs_cpu_pool import WorkerCrashed
     from acs_generation_job import JobError, _origin
+    if isinstance(exc, WorkerCrashed):
+        return {"worker_error_class": str(exc).split(":")[0][:80]}
     if isinstance(exc, JobError):
         return {"worker_error_class": str(exc.error_class)[:80], "worker_error_at": exc.error_at,
                 "worker_error_message": exc.safe_message, "worker_exit_code": exc.exit_code}
@@ -1614,25 +1627,40 @@ def _choice(row):
 
 
 def _read_brief(store, project_id, actor_id, command, *, on_progress=None):
-    """One validated brief read: (checkpoint, provider_calls). Writes no revision."""
+    """One validated brief read: (checkpoint, provider_calls). Writes no revision. Of a reading into facts,
+    the reply as it came and its calls: _facts_receipt checks it."""
     if command.get("facts"):
         import acs_facts_read as FR
-        reply, reading, calls = FR.read_and_check(command, on_progress=on_progress)
-        return FR.receipt(command, reply, reading), calls
+        return FR.asked(command, on_progress=on_progress)
     program, calls = BRIEF.read_and_check(command, on_progress=on_progress)
     return {"kind": "brief_program", "program": program}, calls
 
 
-def _read_before(store, project_id, actor_id, command):
+async def _facts_receipt(actor_id, command, raw, calls):
+    """The reply of a reading into facts, held to his text: (checkpoint, provider_calls)."""
+    import acs_facts_read as FR
+    try:
+        found = await _in_turn(actor_id, "check_facts", command["brief"], raw, command.get("building_type"), paid=True)
+    except PlanError as exc:
+        raise FR.refusal("FACTS_TOO_LONG") if exc.code == "DESCRIPTION_TOO_LONG" else exc
+    if found is None:
+        raise FR.refusal("FACTS_UNREADABLE")
+    return FR.receipt(command, *found), calls
+
+
+async def _read_before(store, project_id, actor_id, command):
     """The same words read before in this project by this account: that job, its reply checked again
     with the type chosen now. No job, no count and no money. None: it is read."""
     import acs_facts_read as FR
-    row = FR.stored(store, project_id, actor_id, FR.key(command["brief"]))
+    row = await asyncio.to_thread(FR.stored, store, project_id, actor_id, FR.key(command["brief"]))
     if row is None:
         return None
     try:
-        reading = FR.FACTS.check(command["brief"], row["checkpoint"]["reply"], command.get("building_type"))
+        _, reading = await _in_turn(actor_id, "check_facts", command["brief"], row["checkpoint"]["reply"],
+                                    command.get("building_type"))
         view = _job_view(dict(row, checkpoint=dict(row["checkpoint"], reading=reading)))
+    except PlanError:           # busy, or too long for now: said, never paid for a second time
+        raise
     except Exception as exc:  # noqa: BLE001 — a receipt that cannot be read is no reading
         LOG.warn("facts_receipt_unread", request_id=str(row.get("id"))[:40], error_class=type(exc).__name__)
         return None
@@ -1801,6 +1829,8 @@ class WorkspaceMiddleware:
                     LOG.warn("workspace_progress_write_failed", request_id=command["job_id"], error_code=exc.code)
             # Chat edits spend provider requests too; their counts must reach the receipt.
             rid = await asyncio.to_thread(execute, store, project_id, actor_id, command, on_progress=progress)
+            if command["action"] == "read_brief" and command.get("facts"):
+                rid = await _facts_receipt(actor_id, command, *rid)
             payload = {"state": "SUCCEEDED", "revision_id": rid, "error_code": None}
             if command["action"] == "read_brief":
                 # What was read is the receipt's result; no revision is written.
@@ -1928,7 +1958,7 @@ class WorkspaceMiddleware:
                 raise PlanError("STALE_REVISION", "معرّف المهمة مستخدم لطلب مختلف؛ لم يبدأ توليد آخر.")
             return await _current_job_view(store, project_id, actor_id, prior)
         if command.get("facts"):
-            known = await asyncio.to_thread(_read_before, store, project_id, actor_id, command)
+            known = await _read_before(store, project_id, actor_id, command)
             if known is not None:
                 return known
         _refuse_while_draining()      # D4-05: a deploy is stopping this process

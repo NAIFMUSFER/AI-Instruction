@@ -8,6 +8,8 @@ older reading of the same action (acs_brief_reader) and changes nothing of it.
 ``read_facts``  the job's worker: one request, whatever comes back, never a second one.
 ``plan``        that request before it is sent, and the most it can cost. A text it cannot hold is
                 refused before any money is held.
+``checked``     the reply held to his text, in the worker pool: a long text takes seconds, and the server
+                has one event loop.
 """
 from __future__ import annotations
 
@@ -120,7 +122,7 @@ def failure_message(code):
     return _START + _WHY.get(code, "حدث عطل لم نتعرف عليه.") + _END
 
 
-def _refusal(code):
+def refusal(code):
     return PlanError(code, failure_message(code))
 
 
@@ -134,13 +136,13 @@ def _prepared(text, service):
     to, model, token = U.text_service(service)
     price = USAGE.list_price(model)
     if not token or price is None:
-        raise _refusal(E.ACS_UPSTREAM_NOT_CONFIGURED)
+        raise refusal(E.ACS_UPSTREAM_NOT_CONFIGURED)
     asked = {"model": model, "effort": "low" if U._supports_effort(model) else ""} if to is AT else {}
     body = to.payload(system(), text, TOP, **asked)
     given = (len(to.encode(body)) + _FRAME) * price["input"]
     limit = min(TOP, int((CEILING_MICRO - given) // price["output"]))
     if limit < FLOOR:
-        raise _refusal("FACTS_TOO_LONG")
+        raise refusal("FACTS_TOO_LONG")
     body[to.LIMIT_KEY] = limit
     return to, token, {"body": body, "limit": limit, "worst_cents": (given + limit * price["output"]) / 10_000}
 
@@ -174,7 +176,7 @@ def _ask(to, token, body, tel):
     except to.Unavailable as exc:
         told = (str(exc).split() or [""])[0]
         if told in ("http_413", "size"):
-            raise _refusal("FACTS_TOO_LONG") from None
+            raise refusal("FACTS_TOO_LONG") from None
         raise E.AcsApiError(_UNSENT.get(told, E.ACS_UPSTREAM_UNAVAILABLE), retryable=False,
                             upstream={"provider": to.PROVIDER, "kind": told[:40], "sent": False}) from None
     except Exception:                       # Interrupted, and anything unforeseen once it was sent
@@ -228,19 +230,31 @@ def key(text):
     return hashlib.sha256(json.dumps([FACTS.VERSION, PROMPT_VERSION, text], ensure_ascii=False).encode()).hexdigest()
 
 
-def read_and_check(command, *, runner=None, on_progress=None):
-    """The worker's reply, checked against his text: (reply, reading, provider_calls)."""
+def asked(command, *, runner=None, on_progress=None):
+    """The one request, from the job: (the reply as it came, provider_calls)."""
     if runner is None:
         from acs_generation_job import default_runner
         runner = default_runner()
     controls = {"on_progress": on_progress} if on_progress else {}
     result = runner.run(TARGET, {"text": command["brief"], "max_provider_calls": command["max_provider_calls"]},
                         request_id=command["job_id"], job_id=command["job_id"], timeout_s=WALL_S, **controls)
+    return result["raw"], result["provider_calls"]
+
+
+def checked(text, reply, building_type=None):
+    """CPU worker (acs_cpu_pool «check_facts»): a reply as it came, or one stored before, held to his text:
+    (reply, reading). None: it cannot be read."""
     try:
-        reply = FACTS.parse(result["raw"])
-        return reply, FACTS.check(command["brief"], reply, command.get("building_type")), result["provider_calls"]
+        if isinstance(reply, str):
+            reply = FACTS.parse(reply)
+        return reply, FACTS.check(text, reply, building_type)
     except FACTS.FactsError:
-        raise _refusal("FACTS_UNREADABLE") from None
+        return None
+    finally:
+        # A worker lives for many descriptions, and what is kept of a long one takes a megabyte.
+        for kept in list(vars(FACTS).values()):
+            if hasattr(kept, "cache_clear"):
+                kept.cache_clear()
 
 
 def receipt(command, reply, reading):
