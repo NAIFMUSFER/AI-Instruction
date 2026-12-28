@@ -157,17 +157,24 @@ jobs:
           ACS_AUTH_SUPABASE_PUBLISHABLE_KEY="$(python3 tools/stage/supabase_check.py --anon)"
           [[ -n "$ACS_AUTH_SUPABASE_PUBLISHABLE_KEY" && "$ACS_AUTH_SUPABASE_PUBLISHABLE_KEY" != *$'\n'* ]]
           export ACS_AUTH_SUPABASE_PUBLISHABLE_KEY
+          # The workspace reads the trial policy with its own writer proof. No provider is needed.
+          ACS_SPEND_LEDGER_KEY="$(openssl rand -hex 32)"
+          export ACS_SPEND_LEDGER_KEY
+          proof="$(printf %s "$ACS_SPEND_LEDGER_KEY" | sha256sum | cut -d' ' -f1)"
+          [[ "$proof" =~ ^[0-9a-f]{64}$ ]]
+          printf "insert into acs_private.acs_spend_writer(id, key_sha256) values(true, '%s');\n" "$proof" |
+            docker exec -i supabase_db_acs-supabase psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 >/dev/null
           # Bind only loopback in the ephemeral Linux runner so the gateway can reach local Supabase.
           docker run -d --name acs-stage-engine --network host --cap-drop ALL --security-opt=no-new-privileges \
             -e ACS_RATE_LIMIT_BACKEND=memory -e ACS_SINGLE_INSTANCE=1 -e WEB_CONCURRENCY=1 \
             -e ACS_AUTH_MODE=oidc -e ACS_AUTH_PROVIDER=supabase -e ACS_CPU_WORKERS=1 \
-            -e ACS_AUTH_SUPABASE_URL=https://127.0.0.1:18766 -e ACS_AUTH_SUPABASE_PUBLISHABLE_KEY \
+            -e ACS_AUTH_SUPABASE_URL=https://127.0.0.1:18766 -e ACS_AUTH_SUPABASE_PUBLISHABLE_KEY -e ACS_SPEND_LEDGER_KEY \
             -e SSL_CERT_FILE=/tmp/acs-staging-ca.pem -v "$scratch/ca.crt:/tmp/acs-staging-ca.pem:ro" \
             -e ACS_ALLOWED_ORIGINS=https://acs-qa.invalid,https://acscube.com -e ACS_DESIGN_FINISHER=off \
             -e ACS_DESIGN_REFERENCES=0 -e ACS_PLAN_SCAN_REQUIRED=1 -v "$scratch/scan:/tmp/acs-scan:ro" \
             -e ACS_PLAN_SCAN_SOCKET=/tmp/acs-scan/clamd.sock acs-engine:stage \
             uvicorn acs_understand_api:app --host 127.0.0.1 --port 18765 --no-access-log --timeout-graceful-shutdown 20
-          unset ACS_AUTH_SUPABASE_PUBLISHABLE_KEY
+          unset ACS_AUTH_SUPABASE_PUBLISHABLE_KEY ACS_SPEND_LEDGER_KEY proof
           curl -fsS --retry-connrefused --retry 12 --retry-delay 2 --max-time 6 \
             http://127.0.0.1:18765/health >/dev/null
           docker exec -i acs-stage-engine python - "$GITHUB_SHA" "$GITHUB_REF_NAME" <<'PY'
@@ -231,7 +238,12 @@ jobs:
           PY
           python3 tools/stage/supabase_check.py
           python3 tools/stage/identity_check.py
-          node tools/stage/browser_auth.cjs
+          if ! node tools/stage/browser_auth.cjs; then
+            # Only known operational tags, no requests, account details or response bodies.
+            docker logs acs-stage-engine 2>&1 | grep -E '"event": "workspace_(refused|failed)"' |
+              grep -Eo '"(error_code|error_class|error_at|action)": "[A-Za-z0-9_.:]{1,55}"' | tail -10 || true
+            exit 1
+          fi
 
       - name: Remove isolated containers, volumes and CLI output
         if: always()
