@@ -629,6 +629,8 @@ class Journey(Worked):
         # The same words again: that reading, with no job, no hold and no request.
         status, body = await self.ask()
         self.assertEqual((status, body["job"]["reused"], body["job"]["facts"], body["job"]["id"]), (202, True, job["facts"], job["id"]))
+        # Nothing was asked for it, and it is the whole answer: a job that has ended is never polled.
+        self.assertEqual((body["job"]["provider_calls"], body["job"]["state"]), (0, "SUCCEEDED"))
         # Another type chosen: the same reply, checked again.
         status, body = await self.ask(building_type="villa")
         self.assertEqual((status, body["job"]["reused"]), (202, True))

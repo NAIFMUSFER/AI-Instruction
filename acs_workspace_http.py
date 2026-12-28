@@ -1650,7 +1650,8 @@ async def _facts_receipt(actor_id, command, raw, calls):
 
 async def _read_before(store, project_id, actor_id, command):
     """The same words read before in this project by this account: that job, its reply checked again
-    with the type chosen now. No job, no count and no money. None: it is read."""
+    with the type chosen now. No job, no count and no money. None: it is read. The answer is whole and its
+    job has ended, so nobody polls it: that job's own view keeps the type it was read with."""
     import acs_facts_read as FR
     row = await asyncio.to_thread(FR.stored, store, project_id, actor_id, FR.key(command["brief"]))
     if row is None:
@@ -1664,7 +1665,7 @@ async def _read_before(store, project_id, actor_id, command):
     except Exception as exc:  # noqa: BLE001 — a receipt that cannot be read is no reading
         LOG.warn("facts_receipt_unread", request_id=str(row.get("id"))[:40], error_class=type(exc).__name__)
         return None
-    view["job"]["reused"] = True
+    view["job"].update(reused=True, provider_calls=0)
     return view
 
 
