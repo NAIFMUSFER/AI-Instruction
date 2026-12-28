@@ -144,6 +144,7 @@ jobs:
                    tests/remediation/test_brief_plot.py \
                    tests/remediation/test_room_count_chat.py \
                    tests/remediation/test_requirement_mismatch_words.py \
+                   tests/remediation/test_reading_harness.py \
                    tests/remediation/test_review_plain_words.py \
                    tests/remediation/test_review_gates.py \
                    tests/remediation/test_room_minimums.py \
