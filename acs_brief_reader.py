@@ -655,7 +655,11 @@ def usable(value):
 def read_command(command):
     """Validated read command; same confirmation and budget contract as generation."""
     from acs_workspace_service import checked_command
-    out = checked_command(command, {"job_id", "brief", "confirmed", "max_provider_calls", "building_type"})
+    fields, facts = {"job_id", "brief", "confirmed", "max_provider_calls", "building_type"}, None
+    if isinstance(command, dict) and command.get("facts") is True:
+        import acs_facts_read
+        facts = acs_facts_read if acs_facts_read.enabled() else None     # off: an unknown field, as before it
+    out = checked_command(command, fields | ({"facts"} if facts else set()))
     if out.get("confirmed") is not True:
         raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكّد القراءة المدفوعة قبل إرسال الوصف.")
     if out.get("max_provider_calls") != 1 or type(out.get("max_provider_calls")) is not int:
@@ -673,6 +677,8 @@ def read_command(command):
         out["building_type"] = chosen.lower()
     import acs_type_scopes as TS
     TS.refuse_closed(brief, out.get("building_type"))   # a type closed during the trial (FB-01): no paid reading
+    if facts:
+        facts.plan(brief)       # too long, or no service to ask: said before any money is held
     return out
 
 

@@ -1530,6 +1530,9 @@ def _job_view(row):
         checkpoint = row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}
         if state == "SUCCEEDED" and checkpoint.get("kind") == "brief_program":
             view["job"]["program"] = BRIEF.usable(checkpoint.get("program"))
+        elif state == "SUCCEEDED" and checkpoint.get("kind") == "brief_facts":
+            import acs_facts_read as FR
+            view["job"].update(FR.shown(checkpoint))
     if DESIGNER.is_designer(row):
         view["job"]["kind"] = "design"
         view["job"]["can_resume"] = False
@@ -1611,8 +1614,36 @@ def _choice(row):
 
 
 def _read_brief(store, project_id, actor_id, command, *, on_progress=None):
-    """One validated brief read: (program, provider_calls). Writes no revision."""
-    return BRIEF.read_and_check(command, on_progress=on_progress)
+    """One validated brief read: (checkpoint, provider_calls). Writes no revision."""
+    if command.get("facts"):
+        import acs_facts_read as FR
+        reply, reading, calls = FR.read_and_check(command, on_progress=on_progress)
+        return FR.receipt(command, reply, reading), calls
+    program, calls = BRIEF.read_and_check(command, on_progress=on_progress)
+    return {"kind": "brief_program", "program": program}, calls
+
+
+def _read_before(store, project_id, actor_id, command):
+    """The same words read before in this project by this account: that job, its reply checked again
+    with the type chosen now. No job, no count and no money. None: it is read."""
+    import acs_facts_read as FR
+    row = FR.stored(store, project_id, actor_id, FR.key(command["brief"]))
+    if row is None:
+        return None
+    try:
+        reading = FR.FACTS.check(command["brief"], row["checkpoint"]["reply"], command.get("building_type"))
+        view = _job_view(dict(row, checkpoint=dict(row["checkpoint"], reading=reading)))
+    except Exception as exc:  # noqa: BLE001 — a receipt that cannot be read is no reading
+        LOG.warn("facts_receipt_unread", request_id=str(row.get("id"))[:40], error_class=type(exc).__name__)
+        return None
+    view["job"]["reused"] = True
+    return view
+
+
+def _worst_cents(command):
+    """The most the one request of a reading into facts can cost."""
+    import acs_facts_read as FR
+    return FR.plan(command["brief"])["worst_cents"]
 
 
 def _action_of(names):
@@ -1772,9 +1803,8 @@ class WorkspaceMiddleware:
             rid = await asyncio.to_thread(execute, store, project_id, actor_id, command, on_progress=progress)
             payload = {"state": "SUCCEEDED", "revision_id": rid, "error_code": None}
             if command["action"] == "read_brief":
-                # The validated program is the receipt's result; no revision is written.
-                payload.update(revision_id=None, checkpoint={"kind": "brief_program", "program": rid[0]},
-                               provider_calls=rid[1])
+                # What was read is the receipt's result; no revision is written.
+                payload.update(revision_id=None, checkpoint=rid[0], provider_calls=rid[1])
                 spent.pop("provider_calls", None)
         except TimeoutError:
             payload["error_code"] = E.ACS_TIMEOUT
@@ -1897,6 +1927,10 @@ class WorkspaceMiddleware:
             if prior.get("input_hash") != fingerprint:
                 raise PlanError("STALE_REVISION", "معرّف المهمة مستخدم لطلب مختلف؛ لم يبدأ توليد آخر.")
             return await _current_job_view(store, project_id, actor_id, prior)
+        if command.get("facts"):
+            known = await asyncio.to_thread(_read_before, store, project_id, actor_id, command)
+            if known is not None:
+                return known
         _refuse_while_draining()      # D4-05: a deploy is stopping this process
         # Its worker runs with this token: before any row, quota or provider call.
         _job_token_check(scope)
@@ -2177,6 +2211,7 @@ class WorkspaceMiddleware:
         # Asked again after the reads and the hold above, before anything is counted
         # (a refusal here releases the hold: _admit).
         _refuse_while_draining()
+        worst = await asyncio.to_thread(_worst_cents, command) if command.get("facts") else None
         edit = command["action"] in EDIT_ACTIONS
         tester_edit = (command["action"] == "chat_edit" and
                        await asyncio.to_thread(_is_tester_edit, store, actor_id, command["action"]))
@@ -2202,7 +2237,7 @@ class WorkspaceMiddleware:
             if not prior or prior.get("input_hash") != fingerprint:
                 raise PlanError("PROJECT_ACCESS_DENIED", "هذه المهمة لا تخص هذا المشروع. افتح المشروع وابدأ المهمة من جديد.")
             return await _current_job_view(store, project_id, actor_id, prior)
-        JOB_HOLDS[job_id] = _job_hold(held)
+        JOB_HOLDS[job_id] = _job_hold(held, worst)
         task = asyncio.create_task(self._finish(store, project_id, actor_id, command))
         self.tasks.add(task)
         ACTIVE_JOBS.add(job_id)
