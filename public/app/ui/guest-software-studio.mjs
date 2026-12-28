@@ -8,7 +8,7 @@ import { carryAutoRoof, roofRemovedByUser, withDefaultRoof } from '../core/roof.
 import { withContextDetails } from '../core/context-details.mjs';
 import { openGuestDraft } from '../trust/guest-draft-store.mjs';
 import { openGuestFloorPlan } from './guest-floor-plan.mjs';
-import { installConfirmCard } from './guest-confirm-card.mjs';
+import { installConfirmCard, westCore, showDraftReview, editDraftBrief } from './guest-confirm-card.mjs';
 // Round 5: the visitor's project file is named as every saved file is (not «acs-guest-model.json»).
 import { buildingFileName, exportFileName } from './file-names.mjs';
 import { compileArchitecture, projectArchitecturalLevel } from '../core/disciplines.js';
@@ -68,6 +68,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       <p id="guestSoftwareError" role="alert" hidden></p>
       <p id="guestSoftwareDesignerWay" class="guest-software-designer" hidden><a id="guestSoftwareDesigner" href="/?signin=1">سجّل مجانًا وصمّم بوصفك</a></p>
       <button id="guestSoftwareSubmit" type="submit" disabled>إنشاء التصميم</button>
+      <button id="guestReturnDraft" type="button" hidden>العودة للمسودة دون تعديل</button>
     </form>
     </section>
     <section id="guestSoftwareResult" hidden>
@@ -132,7 +133,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     model=next;
     const meta=model.meta?.acs_apartment;
     // A restored project names what it is: a warehouse is not an apartment building.
-    $('guestSoftwareTitle').textContent=meta?'العمارة السكنية':model.meta?.type==='warehouse'?'المستودع':'المبنى';
+    $('guestSoftwareTitle').textContent=westCore(meta)?'مسودة عمارة سكنية':meta?'العمارة السكنية':model.meta?.type==='warehouse'?'المستودع':'المبنى';
     const facts=$('guestSoftwareFacts');
     if(meta){
       const size=document.createElement('bdi');size.dir='ltr';
@@ -140,6 +141,9 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       facts.replaceChildren(size,` م · ${floorsWords(meta.occupied_levels)} · ${flatsWords(meta.units_total)}`);
     }else facts.textContent='مشروع محلي محفوظ';
     $('guestRevise').hidden=!meta;
+    $('guestRevise').textContent=westCore(meta)?'تعديل الوصف':'تعديل التصميم';
+    $('guestReturnDraft').hidden=true;
+    showDraftReview(model, facts.closest('.gs-heading'));
     $('guestSoftwarePrompt').hidden=true;
     $('guestSoftwareResult').hidden=false;
     $('guestSoftwareViewport').before(saveStatus,$('guestSaveRecovery'));
@@ -258,7 +262,20 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     return result.ok;
   }
   $('guestSoftwareForm').onsubmit=e=>{e.preventDefault();submit(description.value,false);};
+  $('guestReturnDraft').onclick=()=>{
+    card.hide();
+    present(model);
+    $('guestRevise').focus();
+  };
   $('guestRevise').onclick=()=>{
+    const a=model?.meta?.acs_apartment;
+    if(westCore(a)){
+      $('guestSoftwarePrompt').hidden=false;
+      $('guestSoftwareResult').hidden=true;
+      $('guestReturnDraft').hidden=false;
+      editDraftBrief(a,description);
+      return;
+    }
     $('guestRevisionError').hidden=true;$('guestRevisionText').value='';
     revision.showModal();$('guestRevisionText').focus();
   };

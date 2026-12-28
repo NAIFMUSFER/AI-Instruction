@@ -384,7 +384,7 @@ _GAP_JOINS_ROOM = (r"\s(?:مع\s+|و\s*)(?:ال)?مغاسل(?!\w)|\sو\s*(?:[^\s
 # «صالة معيشة وطعام لـ8 أشخاص 8 × 5 م»: who a room seats is no size (study corpus 2026-12-10).
 _SEATS = r"ل\s*\d{1,3}\s+(?:اشخاص|شخص|افراد|فرد)(?![\w])"
 # «غرفتي نوم، كل واحدة نحو 3.5 × 4 م»: the size is each of those rooms' (final audit 2026-12-11, M-1).
-_EACH = r"[،,]\s*كل\s+(?:واحد[هة]?|منها|منهما)(?:\s+(?:منها|منهما))?"
+_EACH = r"(?:[،,]\s*(?:كل\s+(?:واحد[هة]?|منها|منهما)(?:\s+(?:منها|منهما))?|مقاس\s+كل\s+غرف[هة]|(?=ب?مقاس))|شبه\s+مفتوح\s+عل[ىي]\s+(?:منطق[هة]\s+)?الطعام\s+العائلي[هة])"
 # «مسبح (استراحة صغيرة) مقاسها 10.4 × 8.3 م» is the building's size, not the pool's.
 _BUILDING_SAID = re.compile(r"(?<![\w])(?:ال)?(?:استراحه|فيلا|مبني|عماره|منزل|بيت|ارض|مشروع|بناء)(?![\w])")
 # FB-05 (D1-06): «مجلس الرجال: 5.75 × 5.50 م» names the room before a colon and its size right after
@@ -1091,7 +1091,7 @@ def _plot(reader, stated):
 LAND_AREA = "stated_plot_area_m2"
 _LAND_N = r"\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?"
 _LAND_M2 = r"(?:م\s*[2²]|(?:م|متر|مترا)\s*مربع(?:ا|ه)?|مترمربع|m[2²]|sqm)(?!\w)"
-_LAND_UNIT = r"(?:" + _LAND_M2 + r"|(?:متر|مترا|م)(?!\w)(?!\s*(?:[×xX*]|في\s|طول|عرض)))"   # «مساحة … 300 متر»
+_LAND_UNIT = r"(?:" + _LAND_M2 + r"|(?:متر|مترا|م)(?!\w)(?!\s*(?:[×xX*]|في\s|طول|عرض|واجهه\s*[×xX*])))"   # «مساحة … 300 متر»
 _LAND_NOUN = r"(?:(?:ال|لل)ارض|ارض(?:ي|نا)?|(?:ال|لل)قطعه(?:\s+الارض)?|ل?قطعه\s+(?:ال)?ارض|(?:ال|لل)موقع)(?!\w)"
 _LAND_KIND = (r"(?:ال)?(?:سكنيه|تجاريه|استثماريه|صناعيه|زراعيه|زاويه|ركنيه|مستطيله|مربعه|منتظمه|مستويه|فضاء|بيضاء|خام|صغيره"
               r"|كبيره|واسعه|متوسطه|مطوره|مبدئيه|اوليه|اجماليه|كليه|كامله|حاليه|تقريبيه|متوقعه|مطلوبه|متاحه|متوفره|مقترحه"
@@ -1908,12 +1908,101 @@ def _relation(low, group, one, family):
     return "added" if one.joined or _JOINED.search(gap) else "open"
 
 
+# A programme with two named flats on *each* floor. Only two distinct
+# section headings, never a passing comparison with the other apartment.
+_FLAT_SECTION = re.compile(r"(?m)(?:^|[.؛،:])[ \t]*[-•*]?[ \t]*و?الشقه[ \t]+(الاماميه|الخلفيه)(?!\w)")
+_FLAT_END = re.compile(r"(?m)^[ \t]*(?:الدور|الطابق|الادوار|الطوابق|الواجهه|المجموع|الاجمالي)(?!\w)")
+
+
+def _flat_sections(low):
+    if "الاماميه" not in low or "الخلفيه" not in low:
+        return {}
+    sections = list(_FLAT_SECTION.finditer(low))
+    if len(sections) != 2 or sections[0][1] == sections[1][1]:
+        return {}
+    units = [m for pattern in (_UNITS_FLATS_FIRST, _UNITS_FLOOR_FIRST)
+             for m in pattern.finditer(low[:sections[0].start()])]
+    if len(units) != 1 or not units[0]["two"]:
+        return {}
+    at = units[0].start()
+    if _NEGATED.search(low[max(0, at - 18):at]):
+        return {}
+    end = _FLAT_END.search(low, sections[1].end())
+    return {m[1]: (m.end(), stop) for m, stop in zip(sections, (sections[1].start(), end.start() if end else len(low)))}
+
+
+def _flat_bedrooms(reader):
+    """Only substitute explicit, unambiguous programmes for the whole-building
+    reading. A separate building total, bound or conflicting count keeps its
+    original treatment. A master suite and its own bedroom describe one bed."""
+    low = reader.low[:reader.owner_end]
+    sections = _flat_sections(low)
+    if not sections:
+        return []
+    groups = _groups(reader, "bedroom")
+    named = [m for m in _BED_ONE.finditer(low) if _bedroom_named(reader, m)]
+    if any(not any(a <= pos < b for a, b in sections.values())
+           for pos in [g.start for g in groups] + [m.start() for m in named]):
+        return []
+    out = []
+    for side, (a, b) in sections.items():
+        counts = [g for g in groups if a <= g.start < b]
+        names = [m for m in named if a <= m.start() < b]
+        if len(counts) == 1:
+            g = counts[0]
+            if _total_said(low, g) or _bound(low, g.start, g.end):
+                return []
+            extra = _OTHER_QUAL.match(low[g.end:g.end + 30])
+            if not names and not extra:
+                out.append((side, g.start, g.end, g.n))
+                continue
+            if not names or names[-1].end() > g.start or not extra:
+                return []
+            if len(names) > 1 and not (len(names) == 2 and "جناح" in names[0].group()
+                    and re.search(r"(?:يحتوي|يشتمل)\s+علي\s*$", low[names[0].end():names[1].start()])):
+                return []
+            out.append((side, names[0].start(), g.end + extra.end(), g.n + 1))
+        elif not counts and len(names) == 2 and re.search(r"رئيسي|ماستر", names[0].group()):
+            second = re.match(r"\s+(?:ال)?ثانيه(?!\w)", low[names[1].end():b])
+            if not second:
+                return []
+            out.append((side, names[0].start(), names[1].end() + second.end(), 2))
+        else:
+            return []
+    return out
+
+
+def _rear_majlis(low, mentions):
+    """A clear rear-flat exclusion is either explicit or in the same sentence
+    as the header. A second mention in that section still needs a decision."""
+    rear = _flat_sections(low).get("الخلفيه")
+    if not rear:
+        return None
+    mentions = [m for m in mentions if m[0] == "majlis" and rear[0] <= m[1] < rear[1]]
+    if len(mentions) != 1 or mentions[0][3] != "unclear":
+        return None
+    start, end = mentions[0][4:]
+    exclusion = re.fullmatch(r"(?:لا\s+(?:احتاج|اريد)|بدون|بلا)\s+(?:ال)?مجلس(?:\s+ضيوف)?"
+                             r"(?:\s+منفصلا?)?(\s+(?:في\s+|ل)هذه\s+الشقه)?", low[start:end])
+    if exclusion and (exclusion[1] or not re.search(r"[.\n؛]", low[rear[0]:start])):
+        return start, end
+
+
 def _totals(reader):
     """One requested row per floor (by the brief's floor headers) for the bedrooms and
     one for the bathrooms the brief asks for (see above), in the owner's own words: the
     form's values after «نوع المشروع:» are requirement rows of their own (villaRows,
     programRows, a «عدد غرف النوم: 4» line each), so its summary line is not read again."""
     for family, read in (("bedroom", _bedrooms), ("bathroom", _bathrooms)):
+        if family == "bedroom":
+            scoped = _flat_bedrooms(reader)
+            if scoped:
+                for side, start, end, n in scoped:
+                    front = side == "الاماميه"
+                    label = "عدد غرف النوم في الشقة " + ("الأمامية" if front else "الخلفية") + " بكل دور"
+                    reader.add("stated_room_count", start, end, label, str(n), n, family=family,
+                               flat_scope="front" if front else "rear")
+                continue
         by_level = {}
         for g in _groups(reader, family):
             if g.start >= reader.owner_end:
@@ -2131,7 +2220,7 @@ def _settle_counts(reader):
     groups = {}
     for row in reader.rows:
         if row["metric"] == "stated_room_count":
-            key = (row.get("family"), tuple(row.get("words") or ()), row.get("level"))
+            key = (row.get("family"), tuple(row.get("words") or ()), row.get("level"), row.get("flat_scope"))
             groups.setdefault(key, []).append(row)
     drop = set()
     for rows in groups.values():
@@ -2490,6 +2579,11 @@ def flat_decision(brief):
     return (int(choice[0][1]), choice[1]) if choice else None
 
 
+_UNITS_FLATS_FIRST = re.compile(
+    _B + r"[وب]?(?:(?P<two>شقتين|شقتان)|" + COUNT + r"\s+شقق)" + _FLATS_ARE
+    + r"\s+(?:في|ب|ل)?\s*كل\s+(?:دور|طابق)" + _E)
+
+
 def _units(reader, stated):
     choice = _flat_decision(reader)
     if choice:
@@ -2500,8 +2594,7 @@ def _units(reader, stated):
             label = "إجمالي الشقق" if metric == "unit_count" else "الشقق في كل دور"
             reader.add(metric, count.start(), count.end(), label, str(int(count[1])), int(count[1]))
         return
-    m = re.search(_B + r"[وب]?(?:(?P<two>شقتين|شقتان)|" + COUNT + r"\s+شقق)" + _FLATS_ARE
-                  + r"\s+(?:في|ب|ل)?\s*كل\s+(?:دور|طابق)" + _E, reader.low) or _UNITS_FLOOR_FIRST.search(reader.low)
+    m = _UNITS_FLATS_FIRST.search(reader.low) or _UNITS_FLOOR_FIRST.search(reader.low)
     if m and not re.search(r"(?<!\w)(?:لا|ما|ليس)\s+$", reader.low[:m.start()]):
         n = 2 if m.group("two") else 1 if m.groupdict().get("one") else _count(m.group("n"))
         if n:
@@ -3467,7 +3560,10 @@ def unclear_items(brief):
     out, seen, groups = [], set(), {}
     mentions = ruled_mentions(low)
     asked = {m[0] for m in mentions if m[3] == "asked"}
+    rear = _rear_majlis(low, mentions)
     for key, start, end, state, said_from, said_to in mentions:
+        if key == "majlis" and rear == (said_from, said_to):
+            continue
         if state != "unclear" or key in seen or key in asked:
             continue                    # decision 13: asked for elsewhere (qualified_items)
         seen.add(key)
@@ -4749,6 +4845,12 @@ def _read(brief, stated=(), steps=False):
     _presence(reader)
     _named_rooms(reader)
     _absent(reader)
+    if "الخلفيه" in reader.low:
+        low = reader.low[:reader.owner_end]
+        rear = _rear_majlis(low, ruled_mentions(low))
+        if rear:
+            reader.add("stated_room_count", *rear, "عدد المجالس في الشقة الخلفية بكل دور", "بدون مجلس", 0,
+                       family="majlis", flat_scope="rear")
     _level_cap(reader, said)
     _capacity(reader)
     _entrances(reader)
@@ -5443,6 +5545,8 @@ def understood(row):
             return "%s%s، مقاس كل منها %s" % (counted(count, family), where, size)
         return "%s %s%s%s" % (re.sub(r"^مقاس\s+", "", label) or "غرفة", size, where, "، لكل غرفة من %d" % count if count > 1 else "")
     if metric == "stated_room_count" and type(n) is int:
+        if row.get("flat_scope") in ("front", "rear"):
+            return label + " " + str(n)
         some = counted(n, family) if family in _ASK_COUNTS else "%s: %d" % (re.sub(r"^عدد\s+", "", label) or "العدد", n)
         return some + {"min": " على الأقل", "about": " تقريبًا"}.get(row.get("bound"), "") * bool(n) \
             + "، إحداها مهيأة لذوي الإعاقة" * (row.get("accessible_one") is True) + where
@@ -5657,6 +5761,30 @@ def _measure_wc(model, row, level):
     return "ok", "", actual
 
 
+def _measure_flat(model, row):
+    """Check the requested apartment on every occupied level, not a grand
+    total. A missing or ambiguous unit assignment is never a successful check."""
+    meta = model.get("meta")
+    apartment = meta.get("acs_apartment") if isinstance(meta, dict) else None
+    edges = apartment.get("unit_edges") if isinstance(apartment, dict) else None
+    street = apartment.get("street_edge") if isinstance(apartment, dict) else None
+    opposite = {"N": "S", "S": "N", "E": "W", "W": "E"}
+    rear = opposite.get(street) if isinstance(street, str) else None
+    side = street if row["flat_scope"] == "front" else rear
+    ids = [k for k, v in edges.items() if v == side and k] if isinstance(edges, dict) and rear else []
+    levels = _levels_of(model)
+    label, expected = row.get("label"), row.get("expected")
+    if (len(ids) != 1 or len(edges) != 2 or opposite[side] not in edges.values()
+            or not levels or row.get("family") not in ("bedroom", "majlis")):
+        return "mismatch", "%s: تعذّر تحديد الشقة في التصميم. راجع توزيع الشقق." % label, None
+    for i, _ in levels:
+        flat = [r for _, r in _rooms(model, i) if r.get("unit_id") == ids[0]]
+        n = sum(in_family(r, row["family"]) for r in flat)
+        if not flat or n != expected:
+            return "mismatch", "%s: طلبتَ %s، وفي %s %s." % (label, expected, floor_name(i), n if flat else "شقة غير محددة"), n
+    return "ok", "", expected
+
+
 def _measure(model, row, used, brief):
     """(state, message, design value): state is "ok", "mismatch" or "note"."""
     return _measured(model, row, used, brief)[:3]
@@ -5729,6 +5857,8 @@ def _measured(model, row, used, brief):
             _listing([r for r in candidates if r not in fits] or candidates, model, basis)), None, _told_size(
                 row, model, candidates, fits, count, basis)
     if metric == "stated_room_count":
+        if row.get("flat_scope") in ("front", "rear"):
+            return _measure_flat(model, row)
         if row.get("family") in _WC_FAMILIES:
             return _measure_wc(model, row, level)
         if row.get("family") in FAMILIES:
@@ -6233,7 +6363,7 @@ JUDGED_KEY = "acs_brief_judgement"
 # in the review takes the design's value, and no reading takes it for him.
 _READ_METRICS = ("stated_room_count", "stated_units_per_level", "stated_parking_count", "stated_dock_count",
                  "stated_capacity", "stated_space_present", "stated_entrance_side", "stated_shape", "stated_unsupported")
-_JUDGED_FIELDS = ("metric", "expected", "max", "sides", "bound", "level", "side", "family", "master", "key", "evidence")
+_JUDGED_FIELDS = ("metric", "expected", "max", "sides", "bound", "level", "side", "family", "flat_scope", "master", "key", "evidence")
 
 
 def judged_key(row, message=None):

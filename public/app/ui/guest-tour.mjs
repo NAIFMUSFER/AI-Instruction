@@ -14,7 +14,9 @@ const UNITS = {east:'الشقة الشرقية',west:'الشقة الغربية'
 function unitName(building, unit) {
   const meta = building?.meta?.acs_apartment;
   const own = meta?.unit_labels?.[unit];
-  return SIDES[meta?.unit_edges?.[unit]] || (typeof own === 'string' && own.trim() && own.length <= 80 ? own.trim() : null) || UNITS[unit] || null;
+  const label = typeof own === 'string' && own.trim() && own.length <= 80 ? own.trim() : null;
+  if (meta?.layout === 4 && meta.variant === 'west_core' && label) return label;
+  return SIDES[meta?.unit_edges?.[unit]] || label || UNITS[unit] || null;
 }
 const MIN_SIDE = 1.2;   // guestFocus stands in no room narrower than this
 // The order of a visit: the way in, the rooms people live in, then the wet and service rooms.

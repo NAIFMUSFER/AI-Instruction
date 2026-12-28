@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {analyzeBrief, landArea, plotConflict, unclearItems, unclearQuestion} from '../../public/app/core/brief-program.mjs';
+import {analyzeBrief, dimensionMentions, roomSizes, roomTotals, landArea, plotConflict, unclearItems, unclearQuestion} from '../../public/app/core/brief-program.mjs';
 import {reviewBrief} from '../../public/app/core/brief-decisions.mjs';
 import {briefPlot, briefStreets, plotPreflight} from '../../public/app/core/plot-rules.mjs';
 import {readResidential} from '../../public/app/core/residential-program.mjs';
@@ -135,6 +135,26 @@ check('a flat\'s rooms with no word of the bedrooms are asked about', () => {
 import acs_brief_check as B
 print(json.dumps([[B.unclear_question(i) for i in B.unclear_items(b)] for b in json.load(sys.stdin)]))`, flatRooms.map(c => c.brief));
   assert.deepEqual(flatRooms.map(c => unclearItems(c.brief).map(unclearQuestion)), server);
+});
+
+check('frontage and depth are lengths, even when introduced by مساحة', () => {
+  const t=readFileSync(path.join(ROOT,'tests/fixtures/briefs/west-core-apartment-ar.txt'),'utf8');
+  assert.equal(landArea(t),null);
+  assert.deepEqual(dimensionMentions(t).filter(m=>m.scope==='site').map(m=>m.sides),[[30,25]]);
+  for(const brief of [t,t.replace('في كل دور شقتان','شقتان في كل دور')]){
+    assert.deepEqual(roomTotals(brief).filter(r=>r.family==='bedroom').map(r=>[r.flat_scope,r.expected]),[['front',3],['rear',2]]);
+    const a=analyzeBrief(brief);
+    assert.deepEqual(a.questions,[]);
+    assert.ok(!a.candidates.some(c=>c.metric==='room_count'&&c.role==='bedroom'));
+  }
+  assert.ok(unclearItems(t.replace('في هذه الشقة','في العمارة')).some(r=>r.bare==='مجلس'));
+  assert.ok(!roomTotals(t.replace('شقتان','ثلاث شقق')).some(r=>r.flat_scope));
+  const sizes=roomSizes(t);
+  assert.deepEqual(sizes.map(r=>[r.role,r.count,r.sides]),[
+    ['majlis',1,[5,4.5]],['living',1,[5,5]],['kitchen',1,[4,4]],['bedroom',2,[4,3.5]]]);
+  for(const r of sizes)assert.equal(t.slice(r.source_span.start,r.source_span.end),r.evidence);
+  assert.equal(landArea('أرض مستطيلة بمساحة 750 متر مربع').value,750);
+  assert.deepEqual(roomSizes('مطبخ وفي الممر، صالة بمقاس 6 × 5 م').map(r=>r.role),['living']);
 });
 
 check('a long run of spaces costs nothing', () => {

@@ -23,7 +23,7 @@ jobs:
       matrix:
         include:
           - area: editing
-            tests: guest_brief_variations.cjs guest_confirm_card.cjs
+            tests: guest_brief_variations.cjs guest_confirm_card.cjs guest_west_core.cjs
           - area: project
             tests: guest_workspace.cjs guest_dxf_import.cjs guest_intro.cjs
           - area: recovery

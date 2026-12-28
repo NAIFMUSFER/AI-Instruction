@@ -1,13 +1,13 @@
 // Authored local residential scheme. Coordinates are metres, x east and z south.
-// The apartment wing is mirrored about the common entrance. All floor/room
+// Classic wings are mirrored; the western core connects unequal flats. All floor/room
 // instances, apertures, furniture and stairs are part of the exported model.
 import { withDefaultStairs } from './stairs.mjs';
 import { withContextDetails } from './context-details.mjs';
 import { withDefaultRoof } from './roof.mjs';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
 import { confirmedFlats, localAccessRequest } from './brief-decisions.mjs';
-import { preview as plotPreview, statedSetbacks, flatsWords, floorsWords } from './plot-rules.mjs';
-import { NEGATION, NOT_NEEDED, flatRooms, flatsEachFloor, roomSizes, statedShapes, statedFeatures, ruledOutWords, floorsKept, briefLevelCap,
+import { preview as plotPreview, briefStreets, statedSetbacks, flatsWords, floorsWords } from './plot-rules.mjs';
+import { dimensionMentions, NEGATION, NOT_NEEDED, flatRooms, flatsEachFloor, roomTotals, roomSizes, statedShapes, statedFeatures, ruledOutWords, floorsKept, briefLevelCap,
   levelCapQuestion, unclearItems, unclearQuestion, poolProvisionAt } from './brief-program.mjs';
 import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 import { roomMinimums } from '../generated/requirement-metrics.mjs';
@@ -544,13 +544,405 @@ function supportedEnvelope(width,depth,levels,height) {
 // before it has no number, and its manual-edit check rebuilds it with `legacy`.
 // 3 (2026-12-24): the furniture stands against the walls; no room or opening moved.
 const PLAN_LAYOUT=3;
+// Store identical, equally spaced components as native instances. The
+// renderer expands these at their original positions, along the room axes.
+function westInstances(rooms,light) {
+  // For 5–6 levels, furnish the two example floors fully and use basic
+  // furniture on repeated upper storeys. Keep the same rails and screens.
+  const essentials=new Set(['railing','box','bed','toilet','desk','dining','sofa','washer']);
+  for(const room of rooms) {
+    if(!room.objects)continue;
+    const packed=[];
+    for(const obj of room.objects) {
+      if(light&&!essentials.has(obj.kind))continue;
+      const prev=packed.at(-1);
+      if(prev&&['box','chair','cabinet'].includes(obj.kind)&&
+          ['kind','name','color','y','w','d','h','rot'].every(k=>prev[k]===obj[k])) {
+        const axis=prev.x===obj.x?'z':prev.z===obj.z?'x':null;
+        const pitch=axis?round((obj[axis]-prev[axis])/prev.count):0;
+        if(pitch>0&&(prev.count===1||(prev.dir===axis&&prev.pitch===pitch))) {
+          Object.assign(prev,{count:prev.count+1,dir:axis,pitch});
+          continue;
+        }
+      }
+      packed.push(obj);
+    }
+    room.objects=packed;
+  }
+}
+
+// North-facing flats with a western shared core. The persisted unit keys
+// west/east identify the front/rear apartments respectively in this layout.
+function westPlan(width,depth,index,storeyHeight,levels) {
+  if (!(width>=26 && width<=28 && depth>=18 && depth<=20 && storeyHeight>=2.8 && storeyHeight<=3.6))
+    unsupported('يتطلب هذا التوزيع عرضًا من 26 إلى 28 م وعمقًا من 18 إلى 20 م، وارتفاع دور من 2.8 إلى 3.6 م.');
+  const rooms=[], bay=sharedStairBay(storeyHeight), t=wallThickness/2;
+  // Allocate extra frontage between the main suite and family room. Keep
+  // the two secondary bedrooms, majlis and kitchen at their clear sizes.
+  const X=x=>round(t+x+(width-26)*(x>=20.64?1:x>=8.1?.38:0));
+  const Z=z=>round(t+z+(depth-18)*(z>=16.22?1:z>=14.7?.28:0));
+  const add=(unit,id,name,role,x0,z0,x1,z1)=>{
+    const r=rectangle(unit?unit+'_'+id:id,name,role,[X(x0),Z(z0),round(X(x1)-X(x0)),round(Z(z1)-Z(z0))],unit);
+    rooms.push(r);
+    return r;
+  };
+  const common=(...args)=>add(null,...args), front=(...args)=>add('west',...args), rear=(...args)=>add('east',...args);
+  const lobby=common('lobby',index?'بهو الدور':'بهو الاستقبال','lobby',0,index?0:1.1,4.15,2.65);
+  const lift=common('lift','المصعد المشترك','elevator',0,2.65,2.35,4.8);
+  const liftHall=common('lift_hall','بهو المصعد','lobby',2.35,2.65,4.15,4.8);
+  const landing=common('landing','بسطة الدرج','lobby',0,4.8,4.15,6.65);
+  const stair=common('stair','الدرج المشترك','stairs',0,6.65,2.72,12.5);
+  const passage=common('passage','موزع الشقتين','corridor',2.72,6.65,4.15,12.5);
+  stair.core_id='central'; lift.core_id='lift';
+  if(stair.rect[2]<bay.width || stair.rect[3]<bay.depth) unsupported('حيز الدرج لا يكفي لهذا الارتفاع.');
+  for(const r of [lobby,liftHall,landing,passage]){ r.wall_color='#ead9bf'; r.floor_color='#cbb89c'; }
+  connect(lobby,liftHall,1.4); connect(liftHall,lift,1,'metal'); connect(liftHall,landing,1.4);
+  connect(landing,stair,1.2); connect(landing,passage,1.1);
+  windowAt(landing,'W',.5,1,1.12,1.2);
+  if(index) windowAt(lobby,'N',.5,2.9,.7,1.75);
+  else {
+    const porch=common('entrance_porch','رواق المدخل الشمالي الغربي','porch',0,0,4.15,1.1);
+    porch.walls=[]; porch.floor_color='#bcaa91'; connect(lobby,porch,1.85,'glass');
+    const [,,w,d]=porch.rect;
+    object(porch,'box','مظلة المدخل',w/2,d/2,w-.08,d-.06,.12,0,Math.min(2.6,storeyHeight-.36));
+    porch.objects.at(-1).color='#805538';
+    windowAt(lobby,'N',.105,.5,.4,1.9); windowAt(lobby,'N',.895,.5,.4,1.9);
+  }
+  // Recesses remain within the footprint. A private rear porch opens
+  // directly to the planted sitting area only at grade.
+  function outdoor(r,owner,side,screen=false) {
+    r.walls=[]; r.floor_color='#bda081';
+    const [,,w,d]=r.rect, z=side==='N'?.12:d-.12;
+    const opening=screen?1.45:2.35;
+    connect(owner,r,opening,'glass');
+    const jamb=(w-opening)/2;
+    for(const sideOffset of [jamb/2,w-jamb/2]) windowAt(owner,side,sideOffset/w,jamb-.36,.62,1.8);
+    if(index||side==='N') {
+      object(r,'railing','درابزين الخصوصية',w/2,z,w-.12,.09,1.15);
+      for(let i=0;i<Math.floor(w/.18);i++){
+        const u=.16+i*.18;
+        if(!screen && u>w*.24 && u<w*.76) continue;
+        object(r,'box','شريحة تظليل خشبية',u,side==='N'?.25:d-.25,.055,.13,storeyHeight-.35,22);
+        r.objects.at(-1).color='#71472e';
+      }
+    }
+  }
+  const master=front('master','غرفة النوم الرئيسية','bedroom',4.15,1.6,8.1,5.63);
+  const wardrobe=front('wardrobe','غرفة الملابس','closet',4.15,5.63,6.12,7.85);
+  const ensuite=front('ensuite','حمام الجناح','bathroom',6.12,5.63,8.1,7.85);
+  const bed1=front('bed1','غرفة نوم ١','bedroom',8.1,0,11.78,4.18);
+  const bed2=front('bed2','غرفة نوم ٢','bedroom',11.78,0,15.46,4.18);
+  const hall=front('hall','موزع النوم الخاص','corridor',8.1,4.18,15.46,5.88);
+  const bath=front('bath','حمام مشترك','bathroom',8.1,5.88,10.2,7.85);
+  const family=front('family_link','بهو العائلة','corridor',10.2,5.88,15.46,10.25);
+  const foyer=front('foyer','مدخل الشقة الأمامية','entrance',4.15,7.85,8.1,10.25);
+  const gallery=front('gallery','رواق الاستقبال','corridor',8.1,7.85,10.2,10.25);
+  const living=front('living','الصالة العائلية','living',15.46,1.6,20.64,6.78);
+  const guest=front('guest_link','بهو الضيوف','corridor',15.46,6.78,20.64,8.86);
+  const majlis=front('majlis','مجلس الضيوف','majlis',20.64,0,25.82,4.68);
+  const dining=front('dining','غرفة طعام الضيوف','dining',20.64,4.68,23.92,8.86);
+  const basin=front('basin','مغاسل الضيوف','basin_room',23.92,4.68,25.82,6.77);
+  const guestWC=front('guest_wc','دورة مياه الضيوف','bathroom',23.92,6.77,25.82,8.86);
+  const kitchen=front('kitchen','المطبخ شبه المفتوح','kitchen',21.64,8.86,25.82,13.04);
+  const familyDining=front('family_dining','الطعام العائلي','dining',17.46,8.86,21.64,13.04);
+  const laundry=front('laundry','غرفة الغسيل','laundry',15.46,8.86,17.46,10.95);
+  const store=front('store','المخزن','storage',15.46,10.95,17.46,13.04);
+  connect(passage,foyer,1.05); connect(foyer,gallery,1.2); connect(gallery,family,1.2);
+  connect(family,hall); connect(hall,bed1); connect(hall,bed2); connect(hall,bath,.85);
+  connect(hall,master); connect(master,wardrobe,.85); connect(master,ensuite,.85);
+  connect(family,guest,1.14); connect(guest,living,1.25); connect(guest,dining,1.05);
+  connect(guest,familyDining,1.15); connect(dining,majlis,1.1); connect(majlis,basin,.9);
+  connect(basin,guestWC,.85); connect(dining,kitchen,1.05); connect(familyDining,kitchen,2.45);
+  connect(familyDining,laundry,.9); connect(familyDining,store,.9);
+  for(const bed of [bed1,bed2]) windowAt(bed,'N',.5,2.15);
+  windowAt(majlis,'N',.5,3.2,.64,1.88); windowAt(majlis,'E',.56,2.2,.9,1.6);
+  windowAt(kitchen,'E',.5,2.15,1.08,1.32);
+  for(const r of [basin,guestWC])windowAt(r,'E',.5,.83,1.55,.75);
+  outdoor(front('screen','شرفة الجناح المحجوبة','balcony',4.15,0,8.1,1.6),master,'N',true);
+  outdoor(front('balcony','شرفة الصالة الأمامية','balcony',15.46,0,20.64,1.6),living,'N');
+  const entry=rear('foyer','مدخل الشقة الخلفية','entrance',4.15,10.25,6.75,12.5);
+  const rearKitchen=rear('kitchen','المطبخ شبه المفتوح','kitchen',0,12.5,3.15,17.82);
+  const rearDining=rear('dining','الطعام المفتوح','dining',3.15,12.5,6.75,17.82);
+  const rearLiving=rear('living','صالة المعيشة والاستقبال','living',6.75,10.25,12.9,16.22);
+  const sharedBath=rear('bath','حمام مستقل','bathroom',12.9,10.25,15.46,12.5);
+  const turn=rear('turn','موزع الغرف','corridor',12.9,12.5,15.46,14.7);
+  const rearHall=rear('hall','ممر الجناح','corridor',15.46,13.04,21.64,14.7);
+  const study=rear('study','غرفة متعددة الاستخدامات ومكتب','office',12.9,14.7,15.9,17.82);
+  const second=rear('bed1','غرفة النوم الثانية','bedroom',15.9,14.7,19.56,17.82);
+  const rearBath=rear('ensuite','حمام الجناح','bathroom',19.56,14.7,21.64,17.82);
+  const rearMaster=rear('master','غرفة النوم الرئيسية','bedroom',21.64,13.04,25.82,17.82);
+  connect(passage,entry,1.05); connect(entry,rearDining,1.15);
+  connect(rearDining,rearLiving,2.55); connect(rearDining,rearKitchen,2.25);
+  connect(rearLiving,turn,1.05); connect(turn,sharedBath,.85); connect(turn,study);
+  connect(turn,rearHall); connect(rearHall,second); connect(rearHall,rearMaster);
+  connect(rearMaster,rearBath,.85);
+  windowAt(rearKitchen,'W',.48,2.1,1.08,1.3); windowAt(rearDining,'S',.5,2.25);
+  windowAt(study,'S',.5,1.7); windowAt(second,'S',.5,2.1); windowAt(rearMaster,'S',.5,2.35);
+  windowAt(rearBath,'S',.5,.8,1.55,.75);
+  outdoor(rear('balcony',index?'الشرفة الخلفية':'الجلسة الخاصة',index?'balcony':'porch',6.75,16.22,12.9,17.82),rearLiving,'S');
+  // All furniture coordinates are local to the room. Keep the opening
+  // zone on each side of a doorway free, including the balcony sliders.
+  const W=r=>r.rect[2], D=r=>r.rect[3];
+  const sofa=(r,x,z,run,rot)=>object(r,'sofa','كنبة',x,z,run,.82,.8,rot);
+  for(const r of [bed1,bed2,second]) {
+    const mid=r===second?D(r)*.55:1.62;
+    object(r,'bed','سرير',1.14,mid,1.14,1.95,.55,270);
+    object(r,'wardrobe','خزانة ملابس',W(r)-.45,mid,1.35,.55,2.1,90);
+  }
+  object(master,'bed','سرير مزدوج',1.14,2.02,1.68,1.95,.55,270);
+  object(wardrobe,'wardrobe','خزائن الملابس',W(wardrobe)/2,D(wardrobe)-.46,W(wardrobe)-.42,.55,2.1,180);
+  object(rearMaster,'bed','سرير مزدوج',W(rearMaster)-1.14,D(rearMaster)/2,1.68,1.95,.55,90);
+  object(rearMaster,'wardrobe','خزانة ملابس',1.95,.46,1.65,.55,2.1);
+  object(entry,'wardrobe','خزانة الأحذية والمعاطف',W(entry)-.40,1.08,1.64,.46,2.04,90);
+  object(study,'desk','مكتب',W(study)-.51,1.62,1.34,.64,.75,90);
+  object(study,'chair','كرسي المكتب',W(study)-1.29,1.62,.48,.46,.89,270);
+  for(const [r,z] of [[majlis,1.86],[living,D(living)/2]]) {
+    sofa(r,.58,z,2.6,270); sofa(r,W(r)-.58,z,2.6,90);
+    object(r,'table','طاولة قهوة',W(r)/2,z,1.25,.62,.43,90);
+  }
+  sofa(rearLiving,W(rearLiving)/2,.61,2.55,0);
+  object(rearLiving,'armchair','كرسي استضافة',1.28,2.05,.86,.85,.81,270);
+  object(rearLiving,'table','طاولة قهوة',W(rearLiving)/2,2.05,1.2,.64,.43);
+  object(rearLiving,'washer','ركن الغسالة',W(rearLiving)-.51,.62,.68,.68,.9,90);
+  object(rearLiving,'cabinet','خزانة الغسيل والتخزين',W(rearLiving)-.48,1.63,1.06,.6,2.05,90);
+  for(const [r,x,z] of [[dining,1.84,2.09],[familyDining,2.09,2.09],[rearDining,1.9,D(rearDining)-1.47]]) {
+    object(r,'dining','طاولة الطعام',x,z,1.5,.82,.76,90);
+    for(const sign of [-1,1]) for(const dz of [-.4,.4])
+      object(r,'chair','كرسي طعام',x+sign*.72,z+dz,.43,.44,.85,sign<0?270:90);
+  }
+  for(const [r,side] of [[kitchen,90],[rearKitchen,270]]) {
+    const x=r===kitchen?W(r)-.47:.47, z=D(r)/2;
+    object(r,'sink','حوض المطبخ',x,z,.86,.6,.92,side);
+    for(const dz of [-1,1]) object(r,'cabinet','سطح تحضير',x,z+dz,1.08,.6,.91,side);
+    const row=r===kitchen?D(r)-.52:.52, rot=r===kitchen?180:0;
+    object(r,'fridge','ثلاجة',r===kitchen?1.34:W(r)-.62,row,.73,.68,1.84,rot);
+    object(r,'oven','فرن',r===kitchen?2.13:1.53,row,.66,.62,.91,rot);
+  }
+  object(laundry,'washer','غسالة',.56,.62,.68,.68,.91,270);
+  object(store,'shelf','رفوف التخزين',.43,.96,1.42,.46,1.98,270);
+  object(basin,'sink','مغاسل الضيوف',.27,1.03,1.2,.32,.88,270);
+  for(const r of [ensuite,guestWC,bath]) {
+    object(r,'toilet','مرحاض',.57,D(r)-.51,.42,.68,.45,180);
+    if(r!==guestWC) object(r,'sink','مغسلة',W(r)-.6,D(r)-.43,.55,.46,.88,180);
+  }
+  object(sharedBath,'toilet','مرحاض',.62,.51,.42,.68,.45);
+  object(sharedBath,'sink','مغسلة',W(sharedBath)-.65,.43,.55,.46,.88);
+  object(rearBath,'toilet','مرحاض',.52,.6,.42,.68,.45,270);
+  object(rearBath,'sink','مغسلة',.44,D(rearBath)-.72,.58,.48,.88,270);
+  westInstances(rooms,levels>4&&index>1);
+  return {rooms,stair:{wide:true,bay}};
+}
+
+// A different topology, not a rotation of the mirrored plan. Never infer a
+// corner from a room (e.g. the guest room), nor turn a rejected option into a choice.
+const WEST_LAYOUT=4;
+const WEST_ESCAPE='تُظهر المسودة درجًا مشتركًا واحدًا. يوقف فحص المشروع الاعتماد إلى حين إضافة درج هروب مستقل ومراجعة المخارج مع مكتب هندسي.';
+// A comparison such as «أبسط من الشقة الأمامية» is not a section heading.
+function flatSections(t) {
+  return [...t.matchAll(/(?:ال)?شقه\s+(?:ال)?(اماميه|خلفيه)/g)]
+    .filter(m=>!/(?:من|عن|مثل|مقارنه ب|مقابل)\s*$/.test(t.slice(Math.max(0,m.index-16),m.index)));
+}
+
+// Do not turn a rear-flat exclusion into a building-wide contradiction.
+// A named flat must precede «هذه الشقة» in the same programme.
+function rearMajlisExclusion(t,quote) {
+  const q=normalize(quote), pos=t.indexOf(q);
+  if(pos<0||!/(?:بدون|بلا|لا\s+(?:اريد|احتاج))\s+(?:ال)?مجلس/.test(q))return false;
+  if(/(?:للشقه|الشقه)\s+الخلفيه/.test(q))return true;
+  const prior=flatSections(t.slice(0,pos)).at(-1);
+  return prior?.[1]==='خلفيه'&&(/هذه\s+الشقه/.test(q)||!/[.\n؛]/.test(t.slice(prior.index,pos)));
+}
+
+function wantsWestCore(t) {
+  const entry=/(?:^|[^ء-ي])(?:و|ب)?(?:ال)?مدخل(?:\s+(?:الرئيسي|العماره|المبنى|للمبنى|للعماره|السكان|المشاه)){0,3}\s+(?:(?:في|عند|من)\s+)?(?:ب?(?:ال)?(?:ركن|زاويه|جهه)\s+)?(?:ال)?(?:شمال(?:يه?)?\s+(?:ال)?غرب(?:يه?)?|غرب(?:يه?)?\s+(?:ال)?شمال(?:يه?)?)(?![ء-ي])/u.exec(t);
+  if(!entry||negatedBefore(t.slice(Math.max(0,entry.index-36),entry.index+1)))return false;
+  const front=/(?:ال)?شقه\s+(?:ال)?اماميه/, rear=/(?:ال)?شقه\s+(?:ال)?خلفيه/;
+  if(!(front.test(t)&&rear.test(t))&&!/شقت(?:ان|ين)[^.\n،]{0,20}اماميه\s+وخلفيه/.test(t))return false;
+  const core=corePlaces(t);
+  if(!core.some(place=>place.side==='W'))
+    ask('هل تريد الدرج والمصعد غرب المبنى؟ اقتران المدخل الشمالي الغربي بالشقتين الأمامية والخلفية متاح حاليًا مع درج ومصعد في الجهة الغربية. وضّح مكانهما في الوصف قبل الرسم.',[]);
+  if(core.some(place=>place.side!=='W')||briefStreets(t).sides.some(edge=>edge!=='N'))
+    ask('راجع جهة الشارع ومكان الدرج والمصعد. يتطلب هذا المقترح شارعًا شماليًا ونواة حركة غربية.',[]);
+  if(/(?:لا\s+(?:اريد|احتاج)|بدون|بلا)\s+(?:ال)?(?:مصعد|درج|شقه\s+(?:ال)?(?:اماميه|خلفيه))|(?:ال)?خلفيه\s+(?:هي\s+|تكون\s+)?(?:ال)?اكبر|(?:ال)?اماميه\s+(?:هي\s+|تكون\s+)?(?:ال)?اصغر|دوبلكس|دبلكس|دوبليكس/.test(t))
+    ask('تحتاج هذه الشروط إلى توزيع آخر. المقترح المتاح يضع درجًا ومصعدًا غربًا وشقة أمامية أكبر وشقة خلفية أصغر في كل دور.',[]);
+  // A front majlis must not stand in for one specifically requested in the
+  // rear. Leave contradictory requests for the visitor to resolve.
+  const sections=flatSections(t);
+  for(const mention of t.matchAll(/(?:^|[^ء-ي])[وفلب]?(?:ال)?مجلس(?![ء-ي])/g)) {
+    const at=mention.index, before=t.slice(Math.max(0,at-55),at+1);
+    const after=t.slice(at,at+90).split(/[.،؛\n]/,1)[0];
+    const rear=/(?:للشقه|في\s+الشقه)\s+(?:ال)?خلفيه/.test(after)||
+      sections.filter(m=>m.index<at).at(-1)?.[1]==='خلفيه';
+    if(rear&&!negatedBefore(before)&&!/(?:لا\s+(?:اريد|احتاج)|بلا|بدون)\s*(?:ال)?\s*$/.test(before))
+      ask('ذكرت مجلسًا للشقة الخلفية. المقترح يضع المجلس في الأمامية فقط، ويخصّص الصالة للاستضافة في الخلفية. راجع هذا الشرط أو اطلب توزيعًا آخر.',[]);
+  }
+  return true;
+}
+
+function checkWestBounds(width,depth,levels,height) {
+  supportedEnvelope(undefined,undefined,levels,height);
+  if(!(width>=26&&width<=28&&depth>=18&&depth<=20&&height>=2.8))
+    unsupported('للمدخل الشمالي الغربي والشقتين الأمامية والخلفية، يدعم هذا المقترح مبنى بعرض 26 إلى 28 م وعمق 18 إلى 20 م وارتفاع دور من 2.8 إلى 3.6 م. لم نغيّر أبعادك.',true);
+}
+
+// Position the pedestrian gate on the actual external door, with a footpath
+// behind the parallel bays. Retain all user-stated minimum clearances.
+function placeWest(model,plot,s,{wall=true,planting=true,parking=true,stated=[]}={}) {
+  const a=model.meta.acs_apartment, {w,d}=plot;
+  const spare=round(d-a.depth_m-s.S);
+  const front=round(parking?Math.max(s.N,Math.min(4.6,spare)):s.N);
+  const left=round(s.W+(w-a.width_m-s.W-s.E)/2);
+  const strips={N:front,W:left,S:round(d-front-a.depth_m),E:round(w-left-a.width_m)};
+  if(cardinalEdges.some(e=>!Number.isFinite(strips[e])||strips[e]<s[e]-1e-6))
+    unsupported('لا تتسع الأرض للمقترح بعد ترك الارتدادات. لم نغيّر حدود الأرض.');
+  moveBuilding(model,left,front);
+  const line=frontage(w,d,'N'), features=line.features;
+  const entry=model.floors.level_0.rooms.find(r=>!r.unit_id&&r.doors.some(o=>o.edge==='N'&&o.acs_door_pair?.peer_room_id==='entrance_porch'));
+  if(!entry) unsupported('لم يُحدَّد باب المبنى الشمالي. توقّف الرسم قبل وضع الممر.');
+  const center=round(entry.rect[0]+entry.doors.find(o=>o.edge==='N'&&o.acs_door_pair?.peer_room_id==='entrance_porch').offset);
+  const walled=wall&&Math.min(...Object.values(strips))>=WALL_STRIP_M;
+  if(walled)line.gate('pedestrian','بوابة المشاة',round(center-1.2),2.4);
+  if(front>=WALL_STRIP_M)line.walk(center,front);
+  const count=parking&&front>=4.6?Math.min(3,Math.floor((w-center-2.4)/6.6)):0;
+  if(count>0) {
+    const start=round(w-1-count*6.6);
+    for(let i=0;i<count;i++) {
+      const x=round(start+i*6.6), rect=[x,.4,6,2.5];
+      if(walled)line.gate('vehicles_'+i,'مدخل سيارات '+(i+1),round(x-.1),6.2);
+      features.push({kind:'parking',name:'موقف موازٍ '+(i+1),id:'parallel_'+i,rect,bays:1,stalls:[[...rect]]});
+    }
+    features.push({kind:'path',name:'مسار من المواقف إلى المدخل',id:'to_lobby',rect:[round(center+1.2),3,round(w-center-2.6),1.5]});
+  }
+  if(planting&&strips.S>=1.8)
+    features.push({kind:'garden',id:'rear_garden',name:'حديقة خلفية مشتركة',rect:[.5,round(d-strips.S+.4),round(w-1),round(strips.S-.8)]});
+  model.site={w,d,streets:['N'],boundary_wall:walled,...(walled?{boundary_wall_h:PLOT_WALL_M}:{}),features};
+  Object.assign(a,{plot_given:true,on_plot:{schema:PLOT_PLACEMENT,w,d,setbacks_m:s,stated,wall,planting,parking,strips_m:strips}});
+  a.assumptions.push(onPlotLine(model)+'.');
+  return model;
+}
+
+// Attribute a dimension to its own flat. The side keys are historic stable
+// identifiers, so that existing extraction, door and floor tools can read both units.
+function westSizes(model,t) {
+  const sides=flatSections(t);
+  const rows=[];
+  let from=0;
+  for(const size of roomSizes(t)) {
+    const pos=t.indexOf(size.evidence,from);
+    if(pos>=0)from=pos+size.evidence.length;
+    const scope=sides.filter(m=>m.index<=pos).at(-1)?.[1];
+    const label=sizedRooms[size.role], ids=label?.ids||[];
+    const asked=sizeSaid(...size.sides,size.basis);
+    for(const key of scope?[scope==='اماميه'?'west':'east']:['west','east']) {
+      const units=model.meta.acs_apartment.unit_labels;
+      const values=new Set();
+      for(const floor of Object.values(model.floors))for(const r of floor.rooms) {
+        if(r.unit_id!==key||!ids.some(id=>r.id===r.unit_id+'_'+id))continue;
+        const [w,d]=size.basis===CENTRELINE?r.rect.slice(2):clearRoomSize(r,floor.rooms,model);
+        const rotated=w!==d&&round(w)===size.sides[1]&&round(d)===size.sides[0];
+        values.add(sizeSaid(w,d,size.basis)+(rotated?' (الاتجاه معكوس)':''));
+      }
+      rows.push({label:(label?.label||size.title)+(size.count===2?' (لكل غرفة)':'')+' · '+units[key],asked,
+        drawn:values.size?[...values]:['لم نتحقق من هذا المقاس']});
+    }
+  }
+  return rows;
+}
+
+function westDraft(t,{size,plot,width,depth,levels,height,ground,chosen,setbacksStated,options,notDrawn}) {
+  if(!landKnown(plot))ask('ما عرض الأرض وعمقها؟ اكتب المقاسين معًا في الوصف حتى نفحص مساحة الشقتين بعد الارتدادات.',[]);
+  if(levels===undefined)ask('كم عدد الأدوار السكنية شاملًا الأرضي ومن دون سطح الخدمات؟',['levels']);
+  const streets=briefStreets(t);
+  const sizesGiven=dimensionMentions(t).filter(m=>m.scope==='site');
+  if(sizesGiven.some(m=>m.sides.some((n,i)=>Math.abs(n-sizesGiven[0].sides[i])>1e-6)))
+    ask('ورد أكثر من مقاس للأرض. حدّد عرض الواجهة والعمق المقصودين قبل اقتراح المسطح.',[]);
+  const allowance=plotAllowance(plot,'N',levels,setbacksStated,streets.widths.N??streets.loose);
+  if(!allowance||allowance.free.w<26||allowance.free.d<18||allowance.cap<26*18)
+    ask('بعد الارتدادات ونسبة البناء لا يتسع الموقع لأصغر مسطح لهذا التوزيع، وهو 26 × 18 م. نحتاج إلى إعادة توزيع الغرف. أبقينا حدود أرضك كما كتبتها.',[],{designer:true});
+  const requestedWidth=width,requestedDepth=depth;
+  // Reserve a rear strip, and a continuous pedestrian route on the street
+  // side. Never shrink a building dimension the visitor explicitly specified.
+  const half=n=>Math.floor(n*2+1e-8)/2;
+  width??=Math.min(28,half(allowance.free.w),half(allowance.cap/(depth??18)));
+  depth??=Math.min(20,half(allowance.cap/width),half(allowance.free.d),
+    Math.max(18,half(plot.d-Math.max(allowance.front,4.6)-Math.max(allowance.back,2.4))));
+  checkWestBounds(width,depth,levels,height);
+  if(width>allowance.free.w||depth>allowance.free.d||width*depth>allowance.cap+1e-6)
+    ask('مسطح المبنى المطلوب يتجاوز الارتدادات أو نسبة البناء المقترحة. راجع الأبعاد، ويمكن تجربة مسطح 26 × 18 م دون تغيير الأرض.',['width','depth']);
+  const model=design(width,depth,levels,height,'local_brief',{layout:WEST_LAYOUT,entrance:'N'});
+  const access=localAccessRequest(t);
+  const parking=!/(?:بدون|بلا|لا\s+(?:اريد|احتاج))\s+(?:ال)?مواقف/.test(t);
+  placeWest(model,plot,allowance.setbacks,{wall:!access.partial&&(access.wall||!access.excludedWall),
+    planting:!plantingRuledOut(t),parking,stated:allowance.stated});
+  const a=model.meta.acs_apartment;
+  const drawn=model.site.features.filter(f=>f.kind==='parking').length;
+  const required=plotPreview({villa:false,levels,units:2*levels,width:plot.w,depth:plot.d,streets:['N'],placement:'front_setback'}).required;
+  const sizes=westSizes(model,t);
+  const note=(key,text)=>notDrawn.push({key,text});
+  if(/(?:قبو|بدروم|ملحق|مسبح|ميزانين|مواقف\s+تحت)/.test(t))note('extras','لا يتضمن المقترح قبوًا أو ملحقًا أو ميزانين أو مسبحًا أو مواقف تحت المبنى.');
+  if(/(?:غرف(?:ه|تين|تان)?\s+|غرف\s+)(?:خادمه|سائق|حارس)/.test(t))note('staff','لا يشمل المقترح غرفًا مستقلة للعمالة أو للحراسة.');
+  if(/بجانب\s+(?:ال)?مطبخ|(?:المطبخ|الغسيل)[^\n.]{0,60}مخزن/.test(t))note('service','تقع غرفة الغسيل والمخزن بجوار منطقة الطعام العائلية. الوصول إليهما من المطبخ يمر بها.');
+  if(/(?:متطابقتان|متماثلتان|متساويتا|متساويتان)/.test(t))note('difference','لا تتساوى مساحة الشقتين أو غرفهما في هذا التوزيع.');
+  const scoped=roomTotals(options.said).filter(r=>r.family==='bedroom'&&r.flat_scope);
+  for(const item of scoped) {
+    const target=item.flat_scope==='front'?'west':'east';
+    const drawnCount=a.bedrooms_by_unit[target];
+    if(item.expected!==drawnCount)
+      note('bedrooms_'+target,a.unit_labels[target]+'، طلبت '+item.expected+' لغرف النوم والمقترح يرسم '+drawnCount+'. يلزم تعديل التوزيع لمطابقة الطلب.');
+  }
+  if(levels>4)note('furniture','التأثيث التفصيلي في الأرضي والأول. يظهر الأثاث الأساسي في الأدوار المتكررة لتخفيف حجم العرض.');
+  if(/سطح|خزانات|تكييف/.test(t))note('roof','الجلسة المظلّلة والزراعة وفصل خدمات السطح وبابها والوصول إليها تحتاج تصميمًا مستقلًا. السطح غير محسوب شقة أو دورًا سكنيًا.');
+  if(/نفايات|قمامه/.test(t))note('waste','تحتاج غرفة النفايات إلى موقع مستقل قرب مدخل السيارات بعيدًا عن المشاة.');
+  if(/واجهه|تظليل|خصوصيه/.test(t))note('facade','الخامات وألوان الواجهة وحجب الرؤية عند الأبواب والشرفات مقترحات تحتاج مراجعة تفصيلية.');
+  if(/الجناح|جناح\s+رئيسي/.test(t))note('suite','وضعنا الجناح الأمامي على واجهة بفتحة خارجية. نقترح مراجعة موقعه إن كانت الأولوية لعزله في عمق الشقة.');
+  if(/جلسه\s+خارجيه|حديقه|فناء/.test(t))note('garden','فصل الجلسة الخاصة عن الحديقة المشتركة يحتاج تفصيلًا قبل الاعتماد.');
+  note('light','منطقتا الطعام في الشقة الأمامية داخليتان. راجع الإنارة والتهوية مع المختص.');
+  if(/(?:غرف|صاله|مجلس|مطبخ|مخزن|حمام)/.test(t))
+    note('details','راجع توزيع الغرف والخزائن وفتحات المطابخ ومسارات الحركة. لم نتحقق من كل متطلب وصفي أو من مطابقة كل مقاس.');
+  const source=(v,k)=>v===undefined?'assumed':size[k]!==undefined&&chosen[k]!=='form'?'text':'form';
+  Object.assign(options.understanding,{
+    width:{value:width,source:source(requestedWidth,'width')},depth:{value:depth,source:source(requestedDepth,'depth')},
+    plot,street_assumed:!streets.sides.includes('N'),levels:{value:levels,ground},units:{per_floor:2,total:levels*2,source:'text'},
+    bedrooms:{by_unit:{...a.bedrooms_by_unit},source:'proposal'},sizes,not_drawn:notDrawn,
+    setbacks:{value:setbackWords(allowance,{coverage:true}),note:'مسطح مقترح '+metresAr(round2(width*depth))+' م² من حد افتراضي '+metresAr(allowance.cap)+' م². راجع اشتراطات موقعك.'},
+    parking:{drawn,required}
+  });
+  if(notDrawn.length)a.assumptions.push(NOT_DRAWN_LINE+notDrawn.map(x=>x.text).join(' '));
+  if(levels>=SECOND_STAIR_FROM)a.assumptions.push(WEST_ESCAPE);
+  return model;
+}
+
+function westConfirmation(model) {
+  const a=model.meta.acs_apartment,u=a.understanding,{drawn,required}=u.parking;
+  const rows=[];
+  const row=(key,label,value,note=null,assumed=false,warn=false)=>rows.push({key,label,value,note,assumed,warn});
+  row('plot','الأرض',sizeAr(u.plot.w,u.plot.d)+' · الشارع شمالًا',u.street_assumed?'افترضنا جهة الشارع من المدخل.':null,u.street_assumed);
+  row('building','مسطح المبنى',sizeAr(a.width_m,a.depth_m),'راجع أبعاد المبنى قبل الرسم. لا تتغيّر أبعاد الأرض.',[u.width,u.depth].some(d=>d.source==='assumed'));
+  row('setbacks','الارتدادات',u.setbacks.value,u.setbacks.note,true);
+  row('levels','الأدوار',floorsAr(a.occupied_levels)+' شاملة الأرضي · '+flatsAr(a.units_total)+' في المجموع','شقتان مختلفتان في كل دور.');
+  row('entrance','المدخل والحركة','مدخل شمالي غربي ودرج ومصعد غربًا','يفتح لكل شقة باب مستقل من الجزء المشترك.');
+  row('front','الشقة الأمامية','الأكبر · ثلاث غرف نوم ومجلس شمالي شرقي','راجع المقاسات الصافية قبل الرسم.',true);
+  row('rear','الشقة الخلفية','غرفتا نوم وغرفة مرنة وصالة معيشة وطعام','من دون مجلس منفصل.',true);
+  row('on_plot','حول المبنى',onPlotLine(model),null,true);
+  row('parking','المواقف','المرسوم '+drawn+' · تقدير البرنامج '+required,
+    'تحقّق من المناورة والمداخل. عند وجود نقص نوصي بدراسة مواقف إضافية أو قبو قبل الاعتماد.',true,drawn<required);
+  if(a.occupied_levels>=SECOND_STAIR_FROM)row('escape','درج الهروب',WEST_ESCAPE,null,false,true);
+  return {title:'راجع التوزيع المقترح',reviewRequired:true,rows,notDrawn:u.not_drawn.map(x=>x.text),sizes:u.sizes,
+    assumed:rows.filter(r=>r.assumed).length,warned:rows.filter(r=>r.warn).length};
+}
+
+
 function design(width,depth,levels,height,source,{entrance='N',courtyard=null,layout=PLAN_LAYOUT}={}) {
   const legacy=layout===1,before3=layout<3;
   const turns=cardinalEdges.indexOf(entrance), side=turns%2===1;
   const planWidth=side?depth:width, planDepth=side?width:depth;
   if(!Number.isFinite(width)||!Number.isFinite(depth))
     unsupported('أدخل أبعاد المبنى الخارجية. يدعم هذا التوزيع عرضاً بين 18 و32 م وعمقاً بين 22 و36 م.');
-  supportedEnvelope(width,depth,levels,height);
+  const west=layout===WEST_LAYOUT;
+  if(west) {
+    if(entrance!=='N'||courtyard) unsupported('يلزم توزيع آخر لتغيير جهة المدخل أو إضافة فناء مركزي.');
+    checkWestBounds(width,depth,levels,height);
+  } else supportedEnvelope(width,depth,levels,height);
   const title='عمارة سكنية '+width+' × '+depth+' م';
   const model={
     meta:{name:title,type:'residential',north:'-Z',acs_apartment:{schema:'acs.local-apartment/1',source,width_m:width,depth_m:depth,
@@ -558,6 +950,13 @@ function design(width,depth,levels,height,source,{entrance='N',courtyard=null,la
       wall_reference:'room_wall_centrelines',outer_face_offset_m:wallThickness/2,assumptions:[...assumptions]}},
     site:{w:width,d:depth},floor_height:height,wall_h:round(height-0.18),wall_t:wallThickness,levels:[],floors:{}
   };
+  if(west) {
+    const a=model.meta.acs_apartment;
+    delete a.bedrooms_per_unit;
+    Object.assign(a,{variant:'west_core',entry_corner:'NW',core_edge:'W',unit_edges:{west:'N',east:'S'},
+      unit_labels:{west:'الشقة الأمامية',east:'الشقة الخلفية'},bedrooms_by_unit:{west:3,east:2}});
+    a.assumptions[0]='مسودة أولية بمدخل شمالي غربي ودرج ومصعد غربًا. الأمامية بثلاث غرف نوم والخلفية بغرفتين وغرفة مرنة.';
+  }
   const planCourtyard=courtyard?{width:side?courtyard.depth:courtyard.width,depth:side?courtyard.width:courtyard.depth}:null;
   if(planCourtyard && (planCourtyard.width<3.6||planCourtyard.width>5||planCourtyard.depth<4||planCourtyard.depth>6))
     unsupported('يدعم هذا التوزيع فناءً صافياً بين 3.6 و5 م موازياً لواجهة المدخل، وبين 4 و6 م عمودياً عليها.');
@@ -582,7 +981,7 @@ function design(width,depth,levels,height,source,{entrance='N',courtyard=null,la
   for(let i=0;i<levels;i++) {
     const template='level_'+i;
     model.levels.push({index:i,name:levelsAr[i],elevation:round(i*height),template});
-    const floor=planCourtyard?courtyardPlan(planWidth,planDepth,i,height,planCourtyard,{legacy,before3}):floorPlan(planWidth,planDepth,i,height,{legacy,before3,prebuilt:source==='synthetic_sample'});
+    const floor=west?westPlan(width,depth,i,height,levels):planCourtyard?courtyardPlan(planWidth,planDepth,i,height,planCourtyard,{legacy,before3}):floorPlan(planWidth,planDepth,i,height,{legacy,before3,prebuilt:source==='synthetic_sample'});
     stair=floor.stair; delete floor.stair;
     // Each floor has a distinct template. Opening identity is global, even
     // when a room has the same name and dimensions on two different floors.
@@ -724,7 +1123,7 @@ function onPlotLine(model) {
   const left=cardinalEdges.filter(edge=>strip[edge]>0).map(edge=>metresAr(strip[edge])+' م من '+sideAr[edge]).join('، و');
   return 'المبنى على أرضك '+sizeAr(w,d)+(left?': يبقى حوله '+left:' يغطيها كلها')+
     (added?'. وأضفنا إلى الرسم '+added+'، وهذه افتراضات منا للعرض':'')+
-    (wall&&!model.site.boundary_wall?'. ولم نرسم سوراً لأن ما يبقى حول المبنى لا يتسع له':'')+'. ولم نرسم مواقف للسيارات';
+    (wall&&!model.site.boundary_wall?'. ولم نرسم سوراً لأن ما يبقى حول المبنى لا يتسع له':'')+(drawn('parking')?'، مع مواقف موازية للشارع':'. ولم نرسم مواقف للسيارات');
 }
 
 export function apartmentSample({withSite=false}={}) {
@@ -770,6 +1169,11 @@ function dimensions(text) {
   // The plot is context for the building, never its envelope.
   const plotPair=lot&&intro.slice(lot.index+lot[0].length).slice(0,30).match(new RegExp('^\\s*'+decimal+'\\s*(?:مترا?|امتار|م)?\\s*(?:[×x*]|في|بـ?)\\s*'+decimal));
   let plot=plotPair?{w:+plotPair[1],d:+plotPair[2]}:null;
+  if(!plot&&lot) {
+    const lots=dimensionMentions(intro).filter(m=>m.scope==='site'&&m.unit==='m');
+    if(lots.length) plot={w:singleRequestedValue(lots.map(m=>m.sides[0]),'عرض الأرض'),
+      d:singleRequestedValue(lots.map(m=>m.sides[1]),'عمق الأرض')};
+  }
   if(!plot) {
     const land='(?:ال)?(?:ارض|قطعه)';
     const named=axis=>{
@@ -1401,11 +1805,11 @@ function setbackEdges(rows,street) {
 // plot was answered with «مثل: عرض المبنى ٢٠ م وعمقه ٢٥ م بعد الارتدادات», the plot itself,
 // and a building equal to the plot was drawn without a word about setbacks.
 const round2=value=>Math.round(value*100)/100;
-function plotAllowance(plot,entrance,levels,stated=[]) {
+function plotAllowance(plot,entrance,levels,stated=[],streetWidth=null) {
   const street=entrance??'N';
   if(!(plot?.w>0&&plot?.d>0)) return null;
   const given=setbackEdges(stated,street);
-  const p=plotPreview({villa:false,levels:levels??1,units:levels?2*levels:null,width:plot.w,depth:plot.d,streets:[street],
+  const p=plotPreview({villa:false,levels:levels??1,units:levels?2*levels:null,width:plot.w,depth:plot.d,streets:[street],streetWidth,
     setbacks:given,placement:'none'});
   if(!p.setbacks) return null;
   const s=p.setbacks, back=opposite[street];
@@ -1579,8 +1983,9 @@ export function apartmentFromBrief(text,form={},{fields=true}={}) {
   // A rejected alternative or a neighbouring building is not the requested project.
   if(negatedBefore(before)||/(?:بجوار|بجانب|جنب|بالقرب\s+من|مثل|بدل|مقابل)\s*$/.test(before)) return null;
   if(/^(?:(?:ابي|ابغ[يىا]|اريد|نبي|نبغ[يىا]|نحتاج|تصميم|صمم|انشئ|ابن|لي)\s+)*(?:ال)?(?:مستودع|مصنع|فيلا|فله|مدرسه)(?![ء-ي])/.test(before.trim())) return null;
-  const understanding={}, entrance=entranceDirection(t), courtyard=courtyardChoice(t), yards=yardChoice(t);
-  const model=buildRequestedApartment(t,formValues(form),{entrance,courtyard,yards,understanding,fields,shapes:statedShapes(text),features:statedFeatures(text),other:otherEntrance(text),said:String(text)});
+  const west=wantsWestCore(t);
+  const understanding={}, entrance=west?'N':entranceDirection(t), courtyard=west?undefined:courtyardChoice(t), yards=yardChoice(t);
+  const model=buildRequestedApartment(t,formValues(form),{west,entrance,courtyard,yards,understanding,fields,shapes:statedShapes(text),features:statedFeatures(text),other:otherEntrance(text),said:String(text)});
   const meta=model.meta.acs_apartment;
   understanding.entrance={value:meta.street_edge,source:entrance===undefined?'assumed':'text'};
   understanding.courtyard=courtyardRead(courtyard);
@@ -1631,6 +2036,7 @@ export const SIZES_LINE='مقاسات الغرف: تثبّت المسودة ال
 export function apartmentConfirmation(model) {
   const a=model?.meta?.acs_apartment, u=a?.understanding;
   if(!u) return null;
+  if(a.layout===WEST_LAYOUT)return westConfirmation(model);
   const levels=a.occupied_levels, rows=[];
   const groundNote={added:'أضفنا الأرضي إلى العدد الذي ذكرته',stated_inclusive:'شاملة الأرضي كما ذكرت',
     listed:'حسب الأدوار التي عددتها',form:'من حقل عدد الأدوار (شاملة الأرضي)',
@@ -1768,6 +2174,7 @@ function buildRequestedApartment(t,form,options) {
   // In a brief the visitor sees these in «فهمنا» before drawing; a revision has no card, so it still refuses.
   const cannotDraw=(key,text,refusal)=>{ if(brief) { if(!notDrawn.some(item=>item.key===key)) notDrawn.push({key,text}); } else unsupported(refusal); };
   for(const {key,label} of fixedExclusions(t)){
+    if(options.west&&key==='majlis'&&t.split(/[.؛\\n]/).some(q=>rearMajlisExclusion(t,q)))continue;
     const reason='طلبت استبعاد '+label+'. لا تدعم المسودة المجانية حذف هذا الجزء.';
     cannotDraw('no_'+key,reason,reason);
   }
@@ -1777,7 +2184,38 @@ function buildRequestedApartment(t,form,options) {
     cannotDraw('shape_'+i,'«'+shape.label+'»: يرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط',shapeRefusal([shape]));
   // An element ACS does not draw yet («قبة»، «سقف جملون»، statedFeatures), in his words too.
   for(const [i,feature] of (options.features||[]).entries())
-    cannotDraw('feature_'+i,'«'+feature.label+'»: '+feature.shown,featureRefusal([feature]));
+    if(!options.west||feature.expected!=='sun_breaker')
+      cannotDraw('feature_'+i,'«'+feature.label+'»: '+feature.shown,featureRefusal([feature]));
+  const storey=t.match(new RegExp('ارتفاع\\s+(?:(?:كل|بين)\\s+)?(?:ال)?(?:دور|طابق)(?:\\s+الواحد)?\\s*[:=]?\\s*'+decimal));
+  if(storey) height=+storey[1];
+  // Respect the declared first-floor datum and flag inconsistent level series.
+  const datum=(name)=>t.match(new RegExp('(?:منسوب\\s+|و)?'+name+'\\s*[:=]?\\s*([+-]?\\d+(?:\\.\\d+)?)\\s*م'));
+  const first=datum('الاول'), second=datum('الثاني'), roof=datum('(?:بلاطه\\s+)?السطح'), groundDatum=datum('الارضي');
+  if(first && !storey) height=+first[1];
+  if((groundDatum&&+groundDatum[1]!==0)||(first&&Math.abs(+first[1]-height)>0.01)||(second&&Math.abs(+second[1]-2*height)>0.01)||(roof&&levels!==undefined&&Math.abs(+roof[1]-levels*height)>0.01))
+    unsupported('المناسيب المحددة غير منتظمة. يدعم مخطط الشقق المحلي ارتفاعاً موحّداً يبدأ من منسوب أرضي 0.00 م.');
+  if(conflicts.length) {
+    const error=new Error('الوصف والحقول مختلفان في: '+conflicts.map(c=>c.label+' (في الوصف '+c.text+c.unit+'، وفي الحقل '+c.form+c.unit+')').join('، ')+'. أيهما المقصود؟');
+    error.code='LOCAL_APARTMENT_UNSUPPORTED';error.question=true;error.conflicts=conflicts;error.missing=[];
+    throw error;
+  }
+  // FB-04 round 4 (F7): what the brief leaves unclear, and a storey count above the storeys its
+  // words keep («بدون دور رابع» with 5 in the form), are asked before anything is drawn, in the
+  // words the quick generator and the review use (brief-program.mjs).
+  // «كل شقة مكونة من أربع غرف» is said beside the bedrooms this draft assumes, in his words, and stops nothing.
+  let flatRoomsSaid=null;
+  if(options.said!==undefined) {
+    const items=unclearItems(options.said),unclear=items.filter(item=>item.how!=='rooms'&&
+      !(options.west&&item.id==='brief-unclear-majlis'&&rearMajlisExclusion(t,item.quote)));
+    flatRoomsSaid=items.find(item=>item.how==='rooms')?.quote??null;
+    if(unclear.length) ask(unclear.map(unclearQuestion).join(' '),[]);
+    const cap=briefLevelCap(options.said);
+    if(cap&&levels!==undefined&&levels>cap.n) ask(levelCapQuestion(cap,levels,'الرسم'),['levels']);
+  }
+  if(options.west) {
+    if(/(?:فناء|حوش)\s+(?:داخلي|مركزي|وسطي)/.test(t))ask('الحديقة خلفية. وجود فناء داخلي في هذا التوزيع يحتاج مراجعة جديدة.',[]);
+    return westDraft(t,{size,plot,width,depth,levels,height,ground,chosen,setbacksStated,options,notDrawn});
+  }
   // A position for the stair, lift or core, or for a room the plan fixes: shown as applied
   // when the plan already has it there, listed as not applied otherwise (round 4, A).
   const placesApplied=[], street=options.entrance??'N';
@@ -1892,31 +2330,6 @@ function buildRequestedApartment(t,form,options) {
     cannotDraw('bedrooms','غرف النوم: طلبت 2، وترسم المسودة المجانية 3 غرف نوم في كل شقة','يدعم هذا التوزيع ثلاث غرف نوم في كل شقة. يلزم توزيع آخر لعدد غرف النوم المطلوب.');
   if(/د[وي]بلي?كس|duplex|شقه\s+(?:من|على)\s+(?:طابقين|دورين)/.test(positive))
     unsupported('تتوزع كل شقة محلية على دور واحد. شقق الدوبلكس تحتاج إلى درج وتوزيع خاصين بكل وحدة.');
-  const storey=t.match(new RegExp('ارتفاع\\s+(?:(?:كل|بين)\\s+)?(?:ال)?(?:دور|طابق)(?:\\s+الواحد)?\\s*[:=]?\\s*'+decimal));
-  if(storey) height=+storey[1];
-  // Respect the declared first-floor datum and flag inconsistent level series.
-  const datum=(name)=>t.match(new RegExp('(?:منسوب\\s+|و)?'+name+'\\s*[:=]?\\s*([+-]?\\d+(?:\\.\\d+)?)\\s*م'));
-  const first=datum('الاول'), second=datum('الثاني'), roof=datum('(?:بلاطه\\s+)?السطح'), groundDatum=datum('الارضي');
-  if(first && !storey) height=+first[1];
-  if((groundDatum&&+groundDatum[1]!==0)||(first&&Math.abs(+first[1]-height)>0.01)||(second&&Math.abs(+second[1]-2*height)>0.01)||(roof&&levels!==undefined&&Math.abs(+roof[1]-levels*height)>0.01))
-    unsupported('المناسيب المحددة غير منتظمة. يدعم مخطط الشقق المحلي ارتفاعاً موحّداً يبدأ من منسوب أرضي 0.00 م.');
-  if(conflicts.length) {
-    const error=new Error('الوصف والحقول مختلفان في: '+conflicts.map(c=>c.label+' (في الوصف '+c.text+c.unit+'، وفي الحقل '+c.form+c.unit+')').join('، ')+'. أيهما المقصود؟');
-    error.code='LOCAL_APARTMENT_UNSUPPORTED';error.question=true;error.conflicts=conflicts;error.missing=[];
-    throw error;
-  }
-  // FB-04 round 4 (F7): what the brief leaves unclear, and a storey count above the storeys its
-  // words keep («بدون دور رابع» with 5 in the form), are asked before anything is drawn, in the
-  // words the quick generator and the review use (brief-program.mjs).
-  // «كل شقة مكونة من أربع غرف» is said beside the bedrooms this draft assumes, in his words, and stops nothing.
-  let flatRoomsSaid=null;
-  if(options.said!==undefined) {
-    const items=unclearItems(options.said),unclear=items.filter(item=>item.how!=='rooms');
-    flatRoomsSaid=items.find(item=>item.how==='rooms')?.quote??null;
-    if(unclear.length) ask(unclear.map(unclearQuestion).join(' '),[]);
-    const cap=briefLevelCap(options.said);
-    if(cap&&levels!==undefined&&levels>cap.n) ask(levelCapQuestion(cap,levels,'الرسم'),['levels']);
-  }
   // Refuse what cannot be drawn before asking for what is missing.
   supportedEnvelope(width,depth,levels,height);
   const missing=[...(width===undefined?['width']:[]),...(depth===undefined?['depth']:[]),...(levels===undefined?['levels']:[])];
@@ -2029,6 +2442,10 @@ const featureRefusal=features=>'طلبتَ '+features.map(feature=>'«'+feature.
 // The drawing a saved project started from, in the layout it was drawn with (PLAN_LAYOUT): what the
 // manual-edit check compares with. `a` is the project's own meta.acs_apartment.
 export function apartmentAsDrawn(a,height) {
+  if(a.layout===WEST_LAYOUT&&a.variant==='west_core') {
+    const base=design(a.width_m,a.depth_m,a.occupied_levels,height,a.source,{layout:WEST_LAYOUT});
+    return placeWest(base,a.on_plot,a.on_plot.setbacks_m,a.on_plot);
+  }
   const courtyard=a.courtyard?{width:a.courtyard.rect_m?.[2]??4,depth:a.courtyard.rect_m?.[3]??5,size_source:a.courtyard.size_source}:null;
   const model=design(a.width_m,a.depth_m,a.occupied_levels,height,a.source,
     {courtyard,entrance:a.street_edge,layout:[2,PLAN_LAYOUT].includes(a.layout)?a.layout:1});
@@ -2068,6 +2485,8 @@ function courtsThatFit(a,height,side) {
 const inMetres=([width,depth])=>width+' × '+depth+' م';
 export function apartmentFromRevision(text,currentModel,{draws='عمارة أو مستودع'}={}) {
   const prior=currentModel?.meta?.acs_apartment;
+  if(prior?.layout===WEST_LAYOUT)
+    unsupported('هذا المقترح بمدخل شمالي غربي وشقتين مختلفتين. اختر «تعديل الوصف» وراجع المسودة الجديدة حتى لا تفقد توزيعك.');
   if(prior?.schema!=='acs.local-apartment/1') {
     if(currentModel?.meta?.acs_warehouse) unsupported('على الشاشة مستودع، والتعديل المكتوب على جهازك يغيّر الفناء الداخلي أو جهة المدخل في العمارة السكنية فقط. لتغيير المستودع اكتب وصفه كاملًا من جديد، مثل «مستودع 40 × 60 م».');
     if(namedType(text)==='apartment') unsupported('هذا تعديل على عمارة سكنية، ولا توجد على الشاشة عمارة رسمها هذا الجهاز. ارسم عمارتك أولاً، ثم اكتب التعديل.',true);

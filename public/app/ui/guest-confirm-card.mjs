@@ -33,10 +33,10 @@ const FIELD = { width: 'bldW', depth: 'bldD', levels: 'nFloors', plotWidth: 'sit
 
 // Each room size the visitor asked for beside the size the free draft will draw (UI review
 // 2026-12-10: one run-on sentence hid them).
-function roomSizesTable(sizes) {
+function roomSizesTable(sizes, proposed = false) {
   const table = make('table', { className: 'guest-confirm-sizes' });
   const head = table.createTHead().insertRow();
-  for (const textContent of ['الغرفة', 'طلبت', 'سيُرسم']) head.append(make('th', { scope: 'col', textContent }));
+  for (const textContent of ['الغرفة', 'طلبت', proposed ? 'المقترح' : 'سيُرسم']) head.append(make('th', { scope: 'col', textContent }));
   const body = table.createTBody();
   for (const size of sizes) {
     const row = body.insertRow();
@@ -64,6 +64,37 @@ function confirmRow(row) {
   return item;
 }
 
+// Keep the reviewed proposal available with the drawing, including on reload.
+// Imported files may be missing the source. Never substitute another project's text.
+export const westCore = a => a?.layout === 4 && a.variant === 'west_core';
+export function showDraftReview(model, anchor) {
+  $('guestDraftReview')?.remove();
+  if (!westCore(model?.meta?.acs_apartment)) return;
+  const panel = make('details', { id: 'guestDraftReview', className: 'guest-confirm', dir: 'rtl' },
+    make('summary', { textContent: 'مراجعة المسودة وقيودها' }));
+  try {
+    const { rows, notDrawn = [], sizes = [] } = apartmentConfirmation(model);
+    panel.append(make('ul', {}, ...rows.map(confirmRow)));
+    if (notDrawn.length) panel.append(make('div', { className: 'guest-confirm-unsupported' },
+      make('strong', { textContent: 'تفاصيل لم تُنفّذ بالكامل' }),
+      make('ul', {}, ...notDrawn.map(textContent => make('li', { textContent })))));
+    if (sizes.length) panel.append(roomSizesTable(sizes, true));
+    isolateMeasurements(panel);
+  } catch {
+    panel.replaceChildren(make('summary', { textContent: 'مسودة أولية' }),
+      make('p', { textContent: 'تعذّر استرجاع المراجعة من الملف. راجع وصفك قبل إعادة الرسم.' }));
+  }
+  anchor.after(panel);
+}
+
+export function editDraftBrief(a, field) {
+  field.value = typeof a.brief === 'string' ? a.brief : '';
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  field.setSelectionRange(0, 0);
+  field.scrollTop = 0;
+  field.focus();
+}
+
 /* place(card): puts it in the page. description: the visitor's text field. again(): asks for the
    plan again, once a question is answered. said(text): the one line under the form; '' is the
    line it shows while nothing is asked. */
@@ -75,9 +106,12 @@ export function installConfirmCard({ place, description, again = () => {}, said 
   card.innerHTML = '<h3 id="guestConfirmTitle">فهمنا:</h3><p id="guestConfirmQuestion" hidden></p><ul id="guestConfirmRows"></ul>'
     + '<ul id="guestConfirmChoices" class="guest-confirm-choices" hidden></ul>'
     + '<div id="guestConfirmUnsupported" class="guest-confirm-unsupported" hidden><p>لن ترسمه المسودة المجانية:</p><ul></ul></div>'
+    + '<label id="guestConfirmReview" hidden><input id="guestConfirmAccept" type="checkbox">راجعت المقاسات المقترحة وما لم يُنفّذ، وأرغب في رسم مسودة أولية للدراسة.</label>'
     + '<div class="guest-confirm-actions"><button id="guestConfirmDraw" type="button">ارسم</button><button id="guestConfirmEdit" type="button">عدّل</button></div>';
   place(card);
   const actions = card.querySelector('.guest-confirm-actions');
+  const review = $('guestConfirmReview'), accept = $('guestConfirmAccept'), drawButton = $('guestConfirmDraw');
+  accept.addEventListener('change', () => { drawButton.disabled = !review.hidden && !accept.checked; });
   let pending = null, asked = [];
 
   function hide() {
@@ -89,9 +123,12 @@ export function installConfirmCard({ place, description, again = () => {}, said 
     said('');
   }
   // The card's parts for this turn: what is not given is not shown.
-  function fill(mode, title, { question = '', rows = [], choices = [], notDrawn = [], sizes = [], draw = null } = {}) {
+  function fill(mode, title, { question = '', rows = [], choices = [], notDrawn = [], sizes = [], draw = null, reviewRequired = false } = {}) {
     pending = draw;
     asked = [];
+    review.hidden = !reviewRequired;
+    accept.checked = false;
+    drawButton.disabled = reviewRequired;
     $('guestConfirmTitle').textContent = title;
     $('guestConfirmQuestion').textContent = question;
     $('guestConfirmQuestion').hidden = !question;
@@ -101,10 +138,11 @@ export function installConfirmCard({ place, description, again = () => {}, said 
     $('guestConfirmChoices').hidden = !choices.length;
     // What the visitor asked for that this generator cannot draw yet, before drawing.
     const unsupported = $('guestConfirmUnsupported');
+    unsupported.querySelector('p').textContent = reviewRequired ? 'تفاصيل تحتاج مراجعة قبل الرسم' : 'لن ترسمه المسودة المجانية:';
     unsupported.querySelector('ul').replaceChildren(...notDrawn.map(textContent => make('li', { textContent })));
     unsupported.querySelector('.guest-confirm-sizes')?.remove();
-    if (sizes.length) unsupported.append(roomSizesTable(sizes));
-    unsupported.hidden = !notDrawn.length;
+    if (sizes.length) unsupported.append(roomSizesTable(sizes, reviewRequired));
+    unsupported.hidden = !notDrawn.length && !sizes.length;
     $('guestConfirmDraw').hidden = !draw;
     $('guestConfirmSizesDesigner')?.remove();
     isolateMeasurements(card);
@@ -113,7 +151,19 @@ export function installConfirmCard({ place, description, again = () => {}, said 
   }
   function confirm(model, draw) {
     const summary = apartmentConfirmation(model), sizes = summary.sizes || [];
-    fill('confirm', summary.title, { rows: summary.rows.map(confirmRow), notDrawn: summary.notDrawn || [], sizes, draw });
+    const reviewRequired = summary.reviewRequired === true;
+    fill('confirm', summary.title, { rows: summary.rows.map(confirmRow), notDrawn: summary.notDrawn || [], sizes, draw, reviewRequired });
+    drawButton.setAttribute('aria-describedby', 'guestConfirmTitle guestConfirmRows' + ($('guestConfirmUnsupported').hidden ? '' : ' guestConfirmUnsupported') + (reviewRequired ? ' guestConfirmReview' : ''));
+    if (reviewRequired) {
+      drawButton.textContent = 'ارسم المسودة المقترحة';
+      said('راجع المقترح والقيود ثم أكّد رغبتك في الرسم، أو عدّل الوصف.');
+      // A long summary must start at its first line, not below the limitations.
+      const title = $('guestConfirmTitle');
+      title.tabIndex = -1;
+      title.focus({ preventScroll: true });
+      card.scrollIntoView({ block: 'start' });
+      return;
+    }
     // Final audit 2026-12-11 (UX-5, P3-1): sizes the draft replaces are the visitor's to
     // accept; the button says so, and the way to the asked sizes is a button, not a sentence.
     const partial = Boolean(summary.notDrawn?.length);
@@ -127,8 +177,6 @@ export function installConfirmCard({ place, description, again = () => {}, said 
       said('راجع ما لن يُطبّق، ثم اختر «ارسم المسودة الجزئية» أو «تابع مع المصمم».');
       actions.append(make('a', { id: 'guestConfirmSizesDesigner', href: '/?signin=1', className: 'guest-invite', textContent: 'تابع مع المصمم (حساب مجاني)' }));
     }
-    // A screen reader hears what it is asked to confirm with the button (A-4).
-    $('guestConfirmDraw').setAttribute('aria-describedby', 'guestConfirmTitle guestConfirmRows' + ($('guestConfirmUnsupported').hidden ? '' : ' guestConfirmUnsupported'));
     // Final audit 524 (UX-1): the whole row of choices, «صمّم بمقاساتي» included, comes into
     // view; scrolling to «ارسم» alone left the third choice cut under the fold on a phone.
     actions.scrollIntoView({ block: 'nearest' });
@@ -190,6 +238,7 @@ export function installConfirmCard({ place, description, again = () => {}, said 
     asking();
   }
   $('guestConfirmDraw').addEventListener('click', () => {
+    if (!review.hidden && !accept.checked) return;
     const draw = pending;
     hide();
     draw?.();

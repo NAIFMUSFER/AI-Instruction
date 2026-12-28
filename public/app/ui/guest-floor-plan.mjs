@@ -14,10 +14,12 @@ const units = {
   shared: { name: 'المساحات المشتركة', fill: '#e8ebee' },
 };
 const apartmentNames = {N:'الشقة الشمالية',E:'الشقة الشرقية',S:'الشقة الجنوبية',W:'الشقة الغربية'};
+const proposal = model => model?.meta?.acs_apartment?.variant === 'west_core' && model.meta.acs_apartment.layout === 4;
 function unitName(model,unit) {
   const edge=model.meta?.acs_apartment?.unit_edges?.[unit];
   const name=model.meta?.acs_apartment?.unit_labels?.[unit];
   const authoredName=typeof name==='string' && name.trim() && name.length<=80 ? name.trim() : null;
+  if (proposal(model) && authoredName) return authoredName;
   return apartmentNames[edge] || authoredName || units[unit].name;
 }
 /* The flat a room belongs to, by its name on the plan; null for a shared room or a building without flats. */
@@ -405,6 +407,42 @@ export function boardPins(anchors,bounds,minRadius){
   }
   return placed;
 }
+// Only the furnished proposal supplies this layer. Draw the actual model's
+// footprints in room coordinates, including the native repeat count/spacing.
+// The illustrated finishes and the camera's decorative objects stay out.
+const furnishingKinds = new Set(['bed','wardrobe','cabinet','desk','sofa','armchair','chair','table','dining','shelf','washer','fridge','oven','toilet','sink']);
+function planFurnishings(floor, spaces, x, y, scale) {
+  const sources = new Map((floor?.rooms || []).map(r => [String(r.id),r]));
+  const drawing = [];
+  for (const room of spaces) {
+    const source = sources.get(String(room.name));
+    if (!source) continue;
+    if (source.role === 'elevator') {
+      const [l,t,r,b] = [x(room.x+.15),y(room.z+.15),x(room.x+room.w-.15),y(room.z+room.d-.15)];
+      drawing.push(`<g data-lift="true"><title>المصعد</title>${line(l,t,r,b,'#697e83',1)}${line(r,t,l,b,'#697e83',1)}</g>`);
+    }
+    for (const o of Array.isArray(source.objects) ? source.objects : []) {
+      if (!furnishingKinds.has(o?.kind)) continue;
+      const {w,d,rot=0,count=1,pitch=0}=o;
+      if (![o.x,o.z,w,d,rot,pitch].every(Number.isFinite) || w<=0 || d<=0 ||
+          !Number.isInteger(count) || count<1 || count>32 || rot%90) continue;
+      const W=w*scale,D=d*scale, hw=(rot%180 ? d:w)/2, hd=(rot%180 ? w:d)/2;
+      const box=(u,v,a,b,fill='#eadcc4')=>`<rect x="${q(u*W)}" y="${q(v*D)}" width="${q(a*W)}" height="${q(b*D)}" rx="1.2" fill="${fill}"/>`;
+      let symbol=box(-.5,-.5,1,1);
+      if (o.kind==='bed') symbol=box(-.5,-.5,1,1,'#e3d1b7')+box(-.42,-.44,.84,.22,'#fffdf7')+box(-.48,-.12,.96,.6,'#f5efe2');
+      else if (['sofa','armchair','chair'].includes(o.kind)) symbol=box(-.5,-.5,1,1,'#c0cfc2')+box(-.39,-.26,.78,.7,'#e8f0e8');
+      else if (['toilet','sink','washer'].includes(o.kind)) symbol=box(-.5,-.5,1,1,'#f9faf8')+`<ellipse rx="${q(W*.33)}" ry="${q(D*.33)}" fill="#d4e6e8"/>`;
+      else if (['wardrobe','cabinet','shelf'].includes(o.kind)) symbol+=`<path d="M${q(-W/2)} 0h${q(W)}" fill="none"/>`;
+      for (let i=0;i<count && drawing.length<512;i++) {
+        const cx=o.x+(o.dir==='x'?pitch*i:0), cz=o.z+(o.dir==='z'?pitch*i:0);
+        if (cx<hw-.001 || cx>room.w-hw+.001 || cz<hd-.001 || cz>room.d-hd+.001) continue;
+        drawing.push(`<g data-furniture="${o.kind}" transform="translate(${q(x(room.x+cx))} ${q(y(room.z+cz))}) rotate(${q(rot)})"><title>${esc(o.name || o.kind)}</title>${symbol}</g>`);
+      }
+    }
+  }
+  return drawing.length ? `<g data-layout="furnishings" pointer-events="none" stroke="#7b837b" stroke-width=".85">${drawing.join('')}</g>` : '';
+}
+
 export function renderGuestFloorSVG(packet, model, {schedule = true, landscape = false, selected = '', board = null} = {}) {
   const {level,spaces,hasUnits,courtyards} = floorData(packet,model);
   if (!spaces.length) throw new Error('لا توجد فراغات مستطيلة قابلة للرسم في هذا الدور.');
@@ -437,6 +475,8 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
   const left=(720-dw)/2, top=schedule?106:64, bottom=top+dh;
   const x = value => left+(value-view.x0)*scale, y = value => top+(value-view.z0)*scale;
   const siteLayers = site ? siteDrawing(site, x, y, scale, spaces) : null;
+  const furnishings = proposal(model) && !board && level?.kind !== 'roof'
+    ? planFurnishings(model.floors[level.template],spaces,x,y,scale) : '';
   const groups=[],labels=[],anchors=[];
   const mark=(id,x,z,span)=>{
     const n=board.numbers.get(String(id));
@@ -471,6 +511,11 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
       mark(id,cx,cy,Math.min(rw,rh));
     }else if(!room.container)labels.push(`<g pointer-events="none">${label(cx,cy+(showName?-2-lift:5),room.planCode,font,{weight:700})}${showName?label(cx,cy+14-lift,display,12):''}${showSize?label(cx,cy+29-lift,size,11,{dir:'ltr',color:'#4d6161'}):''}</g>`);
   });
+  if (furnishings) {
+    groups.push(furnishings);
+    labels.unshift('<g paint-order="stroke fill" stroke="#fffdf8" stroke-width="2.1" stroke-linejoin="round">');
+    labels.push('</g>');
+  }
   if(board){
     const pins=boardPins(anchors,[left-5,top-5,left+dw+5,bottom+5],10);
     for(const p of pins)if(p.leader)labels.push(line(p.x,p.y,p.cx,p.cy,'#fffdf8',3)+line(p.x,p.y,p.cx,p.cy,'#18473f',1.2));
@@ -581,7 +626,7 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
   const title = `مخطط ${levelLabel(level)}`;
   const indexTransform = spread ? ` transform="translate(680 ${q(offsetY)})"` : '';
   const header = schedule ? label(spread?1345:665,40,title,24,{anchor:'start',weight:700}) : '';
-  const caption = schedule ? label(spread?1345:665,64,'تصميم مفاهيمي • مخطط الفراغات',14,{anchor:'start',color:'#526a6c'}) : '';
+  const caption = schedule ? label(spread?1345:665,64,proposal(model)?'مسودة مقترحة للدراسة · راجع المقاسات والارتدادات ومخارج الهروب':'تصميم مفاهيمي • مخطط الفراغات',14,{anchor:'start',color:'#526a6c'}) : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sheetWidth} ${q(sheetHeight)}" width="${sheetWidth}" height="${q(sheetHeight)}" data-level-index="${esc(packet.level_index)}" data-width-m="${q(b.width)}" data-depth-m="${q(b.depth)}" data-grid-width-m="${q(grid.width)}" data-grid-depth-m="${q(grid.depth)}" data-dimension-basis="${hasExteriorDimensions?'outer_wall_faces':axes?'wall_centrelines':'room_grid'}"${site?` data-plot-width-m="${q(site.plot[2])}" data-plot-depth-m="${q(site.plot[3])}"`:''} role="img" aria-labelledby="acsPlanTitle" font-family="Arial, 'DejaVu Sans', sans-serif"><title id="acsPlanTitle">${esc(title)} · مخطط الفراغات</title><rect width="${sheetWidth}" height="${q(sheetHeight)}" fill="#fffdf8"/>${header}${caption}<g data-layout="drawing">${siteLayers?`<g data-layout="site">${siteLayers.under}</g>`:''}${groups.join('')}${siteLayers?`<g data-layout="site-floor">${siteLayers.over}</g>`:''}${stairs}${wallLines.join('')}${siteLayers?.walls||''}${openingLines.join('')}${labels.join('')}${siteLayers?.marks||''}${measures}</g><g data-layout="schedule"${indexTransform}>${index}</g></svg>`;
 
 }
@@ -647,6 +692,7 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
   dialog.setAttribute('aria-labelledby','guestPlanTitle');
   // A warehouse is drawn as its zones, not as rooms: the title says so (round 4, H).
   const header=element('header'), heading=element('h2',model?.meta?.type==='warehouse'?'مخطط مناطق مبسّط':'مخطط الدور','guestPlanTitle');
+  if (proposal(model)) heading.textContent='مخطط الدور المقترح';
   const close=element('button','إغلاق','guestPlanClose');close.type='button';close.addEventListener('click',()=>dialog.close());
   header.append(heading,close);
   const controls=element('div');controls.className='guest-plan-fields';

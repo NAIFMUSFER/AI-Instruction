@@ -10,7 +10,7 @@ import { installGuestRoomCard } from './guest-room-card.mjs';
 import { installGuestTour } from './guest-tour.mjs';
 import { openGuestProjectsDialog, listGuestProjects, projectDetail } from './guest-projects.mjs';
 import { installBackStep } from './back-step.mjs';
-import { installConfirmCard } from './guest-confirm-card.mjs';
+import { installConfirmCard, westCore, showDraftReview, editDraftBrief } from './guest-confirm-card.mjs';
 import { CHANGES_HERE } from '../trust/saved-design.mjs';
 // A house, or a building of another use the device does not draw: the server's own word
 // list (acs_programs.json building_words), whole words, written by tools/build_building_words.py.
@@ -286,6 +286,13 @@ async function openGuestWorkspace() {
     region.textContent = apartment
       ? `المبنى ${apartment.width_m} × ${apartment.depth_m} م · ${count(apartment.occupied_levels, ['دور واحد', 'دوران', 'أدوار', 'دورًا'])} · ${count(apartment.units_total, ['شقة واحدة', 'شقتان', 'شقق', 'شقة'])}`
       : villa ? villaFacts(villa, count) : '';
+    if (westCore(apartment)) {
+      const pair = document.createElement('bdi');
+      pair.dir = 'ltr';
+      pair.textContent = `${apartment.width_m} × ${apartment.depth_m}`;
+      region.replaceChildren('المبنى المقترح ', pair, region.textContent.slice('المبنى '.length + pair.textContent.length));
+    }
+    showDraftReview(model, region);
     if (demo) {
       if (warehouse?.example_plot && Array.isArray(warehouse.building_rect)) {
         const [, , w, d] = warehouse.building_rect;
@@ -297,6 +304,12 @@ async function openGuestWorkspace() {
     $('guestNewDraft').hidden = !$('guestCreate').hidden;
     $('guestRevise').hidden = !namedDraft || !apartment;
     $('guestReviseExisting').hidden = namedDraft || !apartment;
+    for (const id of ['guestRevise', 'guestReviseExisting']) {
+      const revise = $(id);
+      revise.textContent = westCore(apartment) ? 'تعديل الوصف' : id === 'guestRevise' ? 'تعديل التصميم' : 'تعديل التصميم الحالي';
+      if (westCore(apartment)) revise.removeAttribute('aria-haspopup');
+      else revise.setAttribute('aria-haspopup', 'dialog');
+    }
     // A sample never replaces a named project: there the sheet links to the example instead.
     for (const id of ['guestVilla','guestExample','guestWarehouse']) $(id).hidden = namedDraft;
     $('guestExampleLink').hidden = !namedDraft;
@@ -580,6 +593,12 @@ async function openGuestWorkspace() {
   const revisionError = $('guestRevisionError');
   for (const id of ['guestRevise','guestReviseExisting']) $(id).addEventListener('click', () => {
     closeOptions(true);
+    const a = A.exportModel?.()?.meta?.acs_apartment;
+    if (westCore(a)) {
+      writeBrief();
+      editDraftBrief(a, $('descText'));
+      return;
+    }
     facts();
     $('guestRevisionFacts').textContent = $('guestFacts').textContent;
     revisionText.value = '';
@@ -677,7 +696,7 @@ async function openGuestWorkspace() {
     if (A.guestRecoveryReadable) feedbackMessage(result.note || '');
     // Final audit UX-6: a short title leaves room on a phone for the save line beside it,
     // which already says where the draft is kept («محفوظ محلياً على هذا الجهاز»).
-    notice('مسودتك المجانية');
+    notice(westCore(result.building?.meta?.acs_apartment) ? 'مسودة مبدئية' : 'مسودتك المجانية');
     facts(); syncViewButton();
     if (innerWidth <= 820) {
       A.setProjectPanelOpen?.(false);
