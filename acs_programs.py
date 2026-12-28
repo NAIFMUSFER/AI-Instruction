@@ -344,10 +344,17 @@ def _just_before(key, article=""):
 def closed_beside(word=r"\w"):
     r"""{type: regex source over folded text} of the plain words that name another building beside a
     closed one («مكاتب»، «محل»: trial_closed.beside), whole words. The type reader gives them no
-    weight, and with a clinic in the same words the request is asked about, never refused."""
-    return {type_id: "(?<!" + word + ")(?:و|ف)?(?:لل|ب|ل)?(?:ال)?(?:"
-            + _alternatives(re.escape(fold(w)) for w in words) + ")(?!" + word + ")"
-            for type_id, words in ((REGISTRY.get("trial_closed") or {}).get("beside") or {}).items()}
+    weight, and with a clinic in the same words the request is asked about, never refused. Not one he
+    rules out («عيادة بدون مكاتب»), nor a room of the clinic («مكتب للمدير»), nor a neighbour's («محل ورد جارنا»)."""
+    trial = REGISTRY.get("trial_closed") or {}
+    ruled_out = "".join("(?<!" + fold(w) + " )" for w in trial.get("ruled_out_by") or ())
+    room = _alternatives(re.escape(fold(w)) for w in trial.get("beside_room_of") or ())
+    near = _alternatives(re.escape(fold(w)) for w in trial.get("beside_neighbour") or ())
+    after = (r"(?!\s+(?:لل|ل)?(?:" + room + ")(?!" + word + "))" if room else "") \
+        + (r"(?!\s+(?:" + word + r"+\s+)?(?:لل|ل)?(?:" + near + ")(?!" + word + "))" if near else "")
+    return {type_id: "(?<!" + word + ")" + ruled_out + "(?:و|ف)?(?:لل|ب|ل)?(?:ال)?(?:"
+            + _alternatives(re.escape(fold(w)) for w in words) + ")(?!" + word + ")" + after
+            for type_id, words in (trial.get("beside") or {}).items()}
 
 
 def closed_vocabulary(word=r"\w"):

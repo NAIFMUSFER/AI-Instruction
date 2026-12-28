@@ -142,12 +142,13 @@ function setup({request = LIVE, clashes = [], answer, budget = '12', reading = {
     plotRules: {boxes: () => ({plot: request.plot}), command: () => type === 'residential' ? {plot: request.plot} : {}, preflight: r => r.plot ? plotPreflight(r) : null, show: () => { t.shown++; }},
     residentialOptions: {program: base => base, boxes: () => off}, briefProgram: () => ({brief: request.brief, requirements: request.requirements}),
     briefReader: {command: () => reading},
-    confirmPaid: async (text, go, title, held) => { t.confirms.push(text); t.held = held; return yes; }, notDoneRows,
+    confirmPaid: async (text, go, title, held) => { t.confirms.push(text); t.held = held; return Array.isArray(yes) ? yes.shift() : yes; }, notDoneRows,
     beginJob: id => { context.pendingJob = id; storage.set('job', id); $('cwJobProgress').hidden = false; },
     stopProgress: () => { $('cwJobProgress').hidden = true; }, progressPhase() {}, setBusy() {}, clearTimeout() {},
     status: (text, bad) => t.statuses.push([!!bad, text]), step: n => t.steps.push(n),
     ownerMessage: (code, message, fallback) => typeof message === 'string' && /[؀-ۿ]/.test(message) ? message : fallback,
-    api: async body => { t.requests.push(body); if (answer instanceof Error) throw answer; return answer; },
+    // ``answer``: what the server says each time, or a list, one a request.
+    api: async body => { t.requests.push(structuredClone(body)); const said = Array.isArray(answer) ? answer.shift() : answer; if (said instanceof Error) throw said; return said; },
     handleJob: async job => { t.handled.push(job); },
     // Audit UXD-02: a start refused for a running job reads the project again and
     // follows that job when the state names one (``running``), as «تحديث» does.
@@ -188,6 +189,28 @@ await check('a box that says otherwise than the description is asked about in th
   const none = setup({request: FITS, answer: {job: {id: 'J1', status: 'queued'}}});
   await none.context.generation('A');
   assert.equal(none.t.held, null); assert.equal('as_written' in none.t.requests[0], false, 'nothing doubted, nothing said');
+});
+
+// Release B's checker (28 Dec 2026): the free listing had not answered, or the land came with an uploaded plan, so a
+// difference the server alone found was refused after his yes. It is asked once, and his yes starts it.
+await check('a difference only the server found is asked once more, and his yes starts it', async () => {
+  const text = 'تعارض بين الوصف والحقول في أبعاد الأرض: الوصف يذكر «أرض 20 × 30» والحقول عرض الأرض 20 م وعمق الأرض 25 م. صحّح أحدهما قبل البدء.';
+  const conflict = () => failure(400, 'BRIEF_FIELDS_CONFLICT', text), job = {job: {id: 'J1', status: 'queued'}};
+  const {t, context} = setup({request: FITS, answer: [conflict(), job]});
+  await context.generation('A');
+  assert.equal(t.confirms.length, 2); assert.equal(t.requests.length, 2); assert.equal(t.handled.length, 1, 'it started');
+  assert.deepEqual([...t.held.doubts], [text.replace(' صحّح أحدهما قبل البدء.', '')], 'the question alone, no order');
+  assert.deepEqual(['as_written' in t.requests[0], [...t.requests[1].as_written]], [false, [text]]);
+  const no = setup({request: FITS, answer: [conflict(), job], yes: [true, false]});
+  await no.context.generation('A');
+  assert.equal(no.t.requests.length, 1, 'nothing is sent again without his yes');
+  assert.equal(no.context.pendingJob, null); assert.equal(no.storage.has('job'), false, 'and no job is left to recover');
+  const same = setup({request: FITS, answer: [conflict(), conflict(), job]});
+  await same.context.generation('A');
+  assert.equal(same.t.requests.length, 2, 'the same sentence is never asked twice'); assert.equal(same.t.statuses.at(-1)[0], true);
+  const wall = setup({request: FITS, answer: [failure(400, 'PLOT_ENVELOPE_TOO_SMALL', 'المساحة لا تكفي.'), job]});
+  await wall.context.generation('A');
+  assert.equal(wall.t.confirms.length, 1, 'a refusal that is no question stays a refusal');
 });
 
 // Second check (26 Dec 2026): 50% typed for the land, then «مستودع» pressed, and the box was dropped in silence.
@@ -288,7 +311,7 @@ await check('a refused designer start says nothing ran and nothing was counted',
 });
 
 await check('a start refused because the project already runs a job follows that job here (audit UXD-02)', async () => {
-  assert.ok(source.includes("if(refusedByServer(e)){await refusedGeneration(e);return;}"), 'the generation awaits its refusal');
+  assert.ok(/if\(!refusedByServer\(e\)\)throw e;\s+await refusedGeneration\(e\);/.test(source), 'the generation awaits its refusal');
   assert.ok(source.includes("if(refusedByServer(e)){await refusedGeneration(e,'التصميم',"), 'the design start awaits its refusal');
   for (const [code, running, words] of [
     ['DESIGNER_IN_PROGRESS', {id: 'D9', design: true}, 'يجري الآن تصميم كامل لهذا المشروع'],

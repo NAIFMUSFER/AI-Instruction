@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 sys.path.insert(0, str(HERE))
 
+import acs_brief_check as BC  # noqa: E402
 import acs_brief_reader as READER  # noqa: E402
 import acs_designer_workspace as DW  # noqa: E402
 import acs_plot_rules as PR  # noqa: E402
@@ -79,6 +80,49 @@ class TheQuickStart(unittest.TestCase):
         self.assertEqual(PR.dwelling("فيلا دورين", [], "apartment"), PR.APARTMENTS)
 
 
+class WhatHeWasShown(unittest.TestCase):
+    """The page and the server word one difference each in its own way; his yes to one is his yes to the other."""
+
+    def test_the_same_difference_in_other_words_is_the_same(self):
+        shown = ["تعارض بين الوصف والحقول في أبعاد الأرض: الوصف يذكر «أرض 20 × 30» والحقول عرض الأرض 25 م وعمق الأرض 30 م. "
+                 "صحّح أحدهما قبل التوليد."]
+        self.assertTrue(BC.was_told("تعارض بين الوصف والحقول في أبعاد الأرض: الوصف يذكر «أرض 20 × 30 م» والحقول عرض الأرض 25 م "
+                                    "وعمق الأرض 30 م. صحّح أحدهما قبل البدء.", shown))
+        self.assertTrue(BC.was_told(shown[0].replace("× 30»", "× 30 متر»"), shown))
+        for other in ("تعارض بين الوصف والحقول في أبعاد الأرض: الوصف يذكر «أرض 20 × 30 م» والحقول عرض الأرض 26 م وعمق الأرض 30 م. "
+                      "صحّح أحدهما قبل البدء.", "تعارض بين الوصف والحقول في عدد الأدوار: الوصف يذكر «دورين» والحقل 3."):
+            self.assertFalse(BC.was_told(other, shown), "another number or another subject was not shown")
+        self.assertFalse(BC.was_told("تعارض بين الوصف والحقول", []))
+
+    def test_one_side_of_the_land_that_repeats_his_words_is_said_with_the_other(self):
+        command = quick("فيلا دورين على أرض 20 × 30 م", site_width_m=25)
+        # the page marks the side that equals his words as his words confirmed, and the other as his box
+        command["requirements"] = [dict(r, source_id=BC.CONFIRMED_ID) if r["metric"] == "site_depth_m" else r
+                                   for r in command["requirements"]]
+        said = BC.plot_conflict(command["brief"], command["requirements"])
+        self.assertIn("عرض الأرض 25 م وعمق الأرض 30 م", said)
+        only_words = [dict(r, source_id=BC.CONFIRMED_ID) for r in command["requirements"]]
+        self.assertIsNone(BC.plot_conflict(command["brief"], only_words), "his words say nothing against his words")
+
+
+class RoomsOfTheOptionHePicked(unittest.TestCase):
+    """The villa option's usual 4 bedrooms are ACS's number: they never stand in the place of the 7 he wrote."""
+
+    WORDS = "فيلا دورين فيها 7 غرف نوم"
+
+    def held(self, source, expected, shown=()):
+        row = next(r for r in BC.extract(self.WORDS) if r.get("metric") == "stated_room_count")
+        option = {"id": "villa-bedroom", "metric": "room_count", "role": "bedroom", "expected": expected, "source_id": source}
+        return S._held_otherwise(row, [option], {"brief": self.WORDS, "as_written": list(shown)})
+
+    def test_only_a_number_that_says_the_same_or_that_he_typed_stands_for_his_words(self):
+        clash = "تعارض بين الوصف والحقول في غرف النوم: الوصف يذكر 7 والحقل 4."
+        self.assertFalse(self.held("brief:villa-program", 4), "his 7 stays in the review")
+        self.assertTrue(self.held("brief:villa-program", 7))
+        self.assertTrue(self.held("brief:villa-program", 4, [clash]), "a box he typed, and he was shown the difference")
+        self.assertTrue(self.held("brief:form", 4), "his own row of the table")
+
+
 class SetbacksReadInHisWords(unittest.TestCase):
     # The neighbour's lines leave no room for his own building.
     WORDS = "فيلا دورين مبناها 14 في 22 متر. ارتداد 9 م من كل الجهات"
@@ -102,6 +146,20 @@ class SetbacksReadInHisWords(unittest.TestCase):
         with self.assertRaises(PlanError) as caught:
             self.rules(N=9, S=9, E=9, W=9)
         self.assertIn(caught.exception.code, PR.SETBACK_REFUSALS)
+
+    def test_he_is_told_before_the_start_and_asked_once(self):
+        command = self.command()
+        code, text = code_of(S.generation_command, dict(command))
+        self.assertEqual(code, "BRIEF_SETBACKS_LEFT", text)
+        self.assertTrue(text.startswith(PR.SETBACKS_LEFT), text)
+        self.assertEqual(code_of(S.generation_command, dict(command, as_written=[text])), (None, ""))
+
+    def test_when_the_land_is_too_small_without_them_he_is_told_the_real_reason(self):
+        c = quick("فيلا دورين. ارتداد 9 م من كل الجهات", self.PLOT, building_width_m=19.9, building_depth_m=29.9)
+        with self.assertRaises(PlanError) as caught:
+            PR.resolve(c["plot"], c["brief"], c["requirements"], brief_words=True, chosen="villa")
+        self.assertNotIn(" 9 ", str(caught.exception))
+        self.assertNotIn("2 × 12", str(caught.exception), "not the area his neighbour's lines leave")
 
     def test_a_read_value_fills_no_box(self):
         words = "فيلا دورين على شارع شمالي عرضه 15 م. ارتداد أمامي 4 م"

@@ -263,6 +263,16 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
         return parts.join('، ');
       } catch (e) { return ''; }
     },
+    // The setbacks that footprint takes from his words alone, in Arabic ('' when none): a card it leaves no
+    // room for says so, and that his boxes win.
+    fromWords() {
+      if (value('cwType') !== 'residential') return '';
+      try {
+        const {parsed, filled} = current();
+        return SIDES.filter(s => filled.setbacks?.[s] != null && parsed.setbacks_m?.[s] == null)
+          .map(s => SIDE_AR[s]+' '+String(Math.round(filled.setbacks[s] * 100) / 100)+' م').join('، ');
+      } catch (e) { return ''; }
+    },
     // FB-42: the owner drops those assumptions in one press: every setback field still empty
     // (and not stated in the brief) takes 0 m and an empty coverage 100 %, as their own entry.
     dropAssumed() {

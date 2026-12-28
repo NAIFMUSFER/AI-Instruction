@@ -1335,6 +1335,19 @@ def _land_area(reader, stated):
 _SITE_WORDS = {"site_width_m": "عرض الأرض", "site_depth_m": "عمق الأرض"}
 
 
+_TOLD_NEXT = re.compile(r"(?:(?<=[.؟])|^)\s*(?:إن كان كذلك|صحّح|وحّد|اكتب|راجع|عدّل|لم يبدأ|لم يُرسل)[^.]*\.\s*")
+
+
+def was_told(text, shown):
+    """Whether ``text``, a difference between his words and his boxes, is one of the sentences ``shown``
+    to him before he started all the same. The page and the server each word the same difference: what
+    he read is the difference and its numbers, not the verb after it («قبل التوليد»، «قبل البدء») nor the
+    unit beside a quoted number."""
+    def said(sentence):
+        return re.sub(r"(?<=\d)\s*(?:م|متر|مترا|امتار|m)(?!\w)|[\s«»]", "", plain(_TOLD_NEXT.sub(" ", str(sentence))))
+    return text in shown or said(text) in {said(t) for t in shown}
+
+
 def brief_plot(brief):
     """The plot ``brief`` states, read as _plot reads it with nothing held, or None."""
     if not isinstance(brief, str) or not brief.strip():
@@ -1348,13 +1361,16 @@ def plot_conflict(brief, rows):
     """The plain Arabic refusal of a plot in ``rows`` (site_width_m, site_depth_m: the
     step ١ fields, or the brief's own words) unlike the plot ``brief`` states, or None. A
     brief that gives the land by its area alone is met by both sides together: their area is
-    the area said, up to its limit when one is said (land_conflict). A row that rests on his words
-    alone (READ_IDS) is no box of his: two readings of one description say nothing against him."""
-    typed = {}
+    the area said, up to its limit when one is said (land_conflict). A row read in his words is no box
+    of his, and boxes that only repeat them (CONFIRMED_ID) say nothing against them; beside a side he
+    typed otherwise, the side that repeats them is said with it."""
+    typed, own = {}, False
     for row in rows or ():
         if isinstance(row, dict) and row.get("metric") in _SITE_WORDS and type(row.get("expected")) in (int, float) \
-                and row["expected"] > 0 and row.get("source_id") not in READ_IDS:
+                and row["expected"] > 0 and row.get("source_id") != SOURCE_ID:
             typed.setdefault(row["metric"], float(row["expected"]))
+            own = own or row.get("source_id") != CONFIRMED_ID
+    typed = typed if own else {}
     plot = brief_plot(brief) if typed else None
     sides = plot.get("sides") if plot else None
     if not sides:
@@ -6875,10 +6891,9 @@ def follow_chat_request(before, candidate, brief, requirements, text):
             new_row.update(sides=value, expected=round2(value[0] * value[1]))
         else:
             new_row["expected"] = value
-        if row.get("source_id") == "brief:form" and not check(candidate, [row], brief, absent=False)[0] \
-                and check(candidate, [new_row], brief, absent=False)[0]:
-            # What he typed in a box, and the new plan still keeps it: the edit was read another way, or not
-            # done. His entry stays, and what was read in the edit is a line he is asked about beside it.
+        if row.get("source_id") in ("brief:form", CONFIRMED_ID) and check(candidate, [new_row], brief, absent=False)[0]:
+            # What he typed in a box or confirmed, and the new plan does not do what the edit says: it was
+            # read another way, or not done. His entry stays, and the edit is a line he is asked about beside it.
             beside.append(dict(new_row, id="%s%s" % (row.get("id"), _BESIDE_TYPED)))
             continue
         rows[index] = new_row

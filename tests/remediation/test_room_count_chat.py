@@ -212,6 +212,15 @@ class AValueHeTypedInABox(unittest.TestCase):
         mine = [i for i in found if "غرف النوم" in i["message"]]
         self.assertEqual([i["ask"]["tick"] for i in mine], ["أقبل 3 بدل 5"], "asked once, about the edit alone")
 
+    def test_a_number_the_plan_already_missed_still_holds(self):
+        """He typed 5, the plan holds 3, and a written edit to 6 is not done: his 5 still blocks, the 6 is asked."""
+        rows = [dict(r, source_id="brief:form", expected=5) if r.get("label") == BEDROOMS else r for r in BC.extract(BRIEF)]
+        _, rows, changes = BC.follow_chat_request(VILLA, turned(bedrooms=0), BRIEF, rows, "خل غرف النوم 6")
+        self.assertEqual((self.bedrooms(rows), changes), ([(5, "brief:form"), (6, BC.CHAT_SOURCE)], []))
+
+    def test_a_number_he_confirmed_holds_as_one_he_typed(self):
+        self.assertEqual(self.after("خل غرف النوم 5", 0, BC.CONFIRMED_ID)[0], [(3, BC.CONFIRMED_ID), (5, BC.CHAT_SOURCE)])
+
     def test_the_plan_does_what_the_edit_says(self):
         kept, changes, _, _ = self.after("خل غرف النوم 4", 1)
         self.assertEqual((kept, changes), ([(4, BC.CHAT_SOURCE)], [(BEDROOMS, "3", "4")]))

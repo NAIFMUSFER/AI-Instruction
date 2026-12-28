@@ -570,11 +570,11 @@ def accepted_doubts(shown, found, read):
     before)}: the designer takes his prose over a line of the form, except what is held. His yes covers what he was
     shown: a doubt found here that he was not (the free listing did not answer) refuses the
     start in its own words, before any job or paid call."""
-    for code, text in found:
-        if text not in shown:
-            raise PlanError(code, text)
     from acs_workspace_service import DESIGNED_METRICS
-    from acs_brief_check import from_words
+    from acs_brief_check import from_words, was_told
+    for code, text in found:
+        if not was_told(text, shown):
+            raise PlanError(code, text)
     held, typed, told = [], [], []
     for row in read:
         lands = told if from_words(row) else held

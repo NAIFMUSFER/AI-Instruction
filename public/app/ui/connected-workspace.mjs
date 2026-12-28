@@ -722,14 +722,21 @@ function stepHeading(n,scroll=false){const h=[...root.querySelectorAll('[data-st
 function leaveWorkspace(){stopProgress();clearTimeout(pollTimer);revisionEpoch++;clearViewer();state=null;packet=null;closeDialogsIn(document.body);root.hidden=true;}
 // Audit UXAD-15: a step the owner opens drops the last step's note (an error stays).
 const leaveStep=n=>{if(n!==activeStep&&!$('cwStatus').classList.contains('bad'))status('');};
-function briefProgram(doubts=null) { return briefEditor.program(doubts); }
+function briefProgram(doubts=null) { return briefEditor.program(doubts,doubts&&$('cwType').value==='residential'&&residentialOptions?{...residentialOptions.home(),holds:landHolds}:null); }
+// Whether his land, with its setbacks, holds a building of the size his words say.
+function landHolds(requirements){
+  try{
+    const code=rows=>plotRules.preflight({...plotRules.command(),brief:$('cwBrief').value,requirements:rows,program:null,chosen:typePick.chosen()})?.code;
+    const found=code(requirements);return !found||found===code(requirements.filter(r=>!r.metric.startsWith('building_')));
+  }catch(e){return true;}
+}
 // Launch test round 3 (L3-14): the project opened again after a failure showed step ٢'s
 // generic «استثمار المساحة / وضوح الحركة / المرونة والفصل» where the flat cards had been,
 // since «التالي» alone made them. Step ٢ opened directly shows the cards of step ١'s
 // values when they make a program; «التالي» still checks and asks as before.
 function syncOptions(){
   if(!residentialOptions||pendingJob||$('cwStartMode')?.value==='upload'||$('cwType').value!=='residential')return;
-  let base;try{base=briefEditor.program([]);}catch(e){return;}
+  let base;try{base=briefProgram([]);}catch(e){return;}
   if(!residentialOptions.current(base))try{residentialOptions.prepare(base);}catch(e){}
 }
 function fillBrief(data,typology=packet?.scorecard?.typology) {
@@ -1639,6 +1646,10 @@ async function refusedGeneration(e,what='التوليد',outcome=' لم يبدأ
   const said=ownerMessage(e.code,e.message,'رفض الخادم الطلب.');
   status(withReference(/لم يُرسل|لم يبدأ/.test(said)?said:said+outcome,e),true);
 }
+// The refusals of a quick start that are a question about his words (acs_workspace_service.quick_doubts and
+// plot_rules), each asked once.
+const ASKS_FIRST=/^BRIEF_(?:FIELDS_CONFLICT|EXTRA_LEVEL_UNCLEAR|SETBACKS_LEFT|SETBACKS_LEAVE_NO_ROOM|ROOMS_EXCEED_PLOT)$/;
+const asksFirst=(e,said)=>ASKS_FIRST.test(e?.code)&&typeof e.message==='string'&&e.message.length<=2000&&!said.includes(e.message)&&said.length<20;
 async function generation(option) {
   if(pendingJob)throw new Error('توجد مهمة معلّقة. استعد حالتها أولًا.');
   // Audit UXAD-03/FA-04: with the designer first, the confirmation box sits behind
@@ -1671,16 +1682,30 @@ async function generation(option) {
   const asked=quickDoubts(said,typedNote(off?typed:{...typed,lines:[]},!!source.source_id));
   if(said.length)body.as_written=said;
   if(!await confirmPaid(read?read.text:'سيبدأ إعداد '+name+'. يستغرق عادةً من ثلاث إلى عشر دقائق، ونحو ربع ساعة لمبنى من ثلاثة أدوار. التكلفة: حتى '+requestsText(body.max_provider_calls)+' للذكاء الاصطناعي، '+FREE_TRIAL+'؛ هذا حد أعلى ولا يُستخدم منه إلا ما يلزم. يمكنك مغادرة الصفحة والعودة لمتابعته.',read?read.go:'ابدأ التوليد',read?.title,asked,missing)){status(read?'لم تبدأ القراءة، ولم يُستخدم أي طلب للذكاء الاصطناعي.':'لم يبدأ التوليد، ولم يُستخدم أي طلب للذكاء الاصطناعي.');return;}
-  beginJob(body.job_id,null,!!read);
   Object.assign(body,plot);
+  // A difference the server finds and he was not shown (the free listing did not answer) is asked the same
+  // way, and his yes sends the start again: after a yes he is never sent back to rewrite his words.
+  let found=null;
+  do{
+  if(found){
+    if(!await confirmPaid('وجدنا هذا عند إرسال طلبك، ولم يبدأ شيء بعد.','ابدأ التوليد',read?.title,quickDoubts([found]),[])){status('لم يبدأ التوليد، ولم يُستخدم أي طلب للذكاء الاصطناعي.');return;}
+    said.push(found);body.as_written=said;body.job_id=crypto.randomUUID();found=null;
+  }
+  beginJob(body.job_id,null,!!read);
   setBusy(true);$('cwRecoverJob').hidden=false;status(read?read.sent:'جارٍ إرسال البديل '+option+' وحفظ رقم المهمة…');
   try{
     let result;
-    try{result=await api(body);}catch(e){if(refusedByServer(e)){await refusedGeneration(e);return;}throw e;}
-    await handleJob(result.job);
+    try{result=await api(body);}catch(e){
+      if(!refusedByServer(e))throw e;
+      await refusedGeneration(e);
+      if(asksFirst(e,said))found=e.message;
+      else return;
+    }
+    if(!found)await handleJob(result.job);
   }
   catch(e){progressPhase('UNKNOWN');status('لم يصل تأكيد الطلب. استخدم متابعة المهمة للتحقق قبل أي طلب جديد. '+ownerMessage(e?.code,e?.message,''),true);}
   finally{setBusy(false);}
+  }while(found);
 }
 // ACS Designer (beta): one Managed Agents run understands the brief as written,
 // designs, checks with ACS's rules, draws and models; its result is saved as a
@@ -2787,7 +2812,7 @@ function mount(){
     // The designer's limit while it is the way on; the quick generator's otherwise.
     briefLimit:()=>root.classList.contains('cw-designer-first')&&!root.classList.contains('cw-quick-open')?designerBriefMax():QUICK_BRIEF_MAX});
   typePick=createBuildingType(root,{storageKey:draftKey,onAsk:text=>status(text)});
-  residentialOptions=createResidentialOptions(root,{storageKey:()=>draftKey()+':residential',api,onError:safeError,buildable:()=>plotRules?.buildable()??null,assumed:()=>plotRules?.assumed()??'',dropAssumed:()=>plotRules?.dropAssumed()??false,issueNames,scopeNames,
+  residentialOptions=createResidentialOptions(root,{storageKey:()=>draftKey()+':residential',api,onError:safeError,buildable:()=>plotRules?.buildable()??null,assumed:()=>plotRules?.assumed()??'',dropAssumed:()=>plotRules?.dropAssumed()??false,fromWords:()=>plotRules?.fromWords()??'',issueNames,scopeNames,
     confirmedProgram:()=>briefReader?.current()??null,parking:()=>plotRules?.placement()??null,villaChosen:()=>typePick.chosen()==='villa'});
   const resumeButton=el('button','استئناف المراحل المحفوظة',$('cwRecoverJob').parentElement);resumeButton.id='cwResumeJob';resumeButton.type='button';resumeButton.hidden=true;
   const toDesigner=el('button','صمّم المشروع بالكامل بالذكاء',$('cwRecoverJob').parentElement,'cw-primary');toDesigner.id='cwToDesigner';toDesigner.type='button';toDesigner.hidden=true;

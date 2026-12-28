@@ -42,14 +42,24 @@ const SIZES=/لن نصغّر غرفة|لن نقلّص المبنى|لا تترك
 const QUICK_NEXT='صحّح الوصف أو الخانة إن أردت، أو ابدأ الآن: يأخذ التوليد السريع بما في الخانات.';
 const QUICK_START='ابدأ بما في الخانات';
 // more: what else his boxes did (typedNote).
-export const quickDoubts=(said,more='')=>said.length||more?{said,doubts:[...new Set(said.map(doubtText))],next:QUICK_NEXT,start:QUICK_START,more}:null;
+export const quickDoubts=(said,more='')=>said.length||more?{said,doubts:shownOnce(said),next:QUICK_NEXT,start:QUICK_START,more}:null;
 // Written for a refusal, a doubt also says that nothing started, what to correct first and that
 // ACS will not shrink a room. Here the choice stands under it (DOUBT_NEXT, DOUBT_SIZES), so those
 // sentences are left out; one that is nothing else stays whole.
-const REFUSAL=/^(?:لم يبدأ (?:التصميم|التوليد)|لن نصغّر غرفة|لن نقلّص المبنى|راجع |صحّح |وضّح |عدّل |حدّد |أبقِ |اكتب العرض)|(?:قبل (?:التصميم|البدء|المتابعة)|ثم أعد الطلب|ثم تابع)\.$/;
+const REFUSAL=/^(?:إن كان كذلك فاجعل |لم يبدأ (?:التصميم|التوليد)|لن نصغّر غرفة|لن نقلّص المبنى|راجع |صحّح |وضّح |عدّل |حدّد |أبقِ |اكتب العرض)|(?:قبل (?:التصميم|البدء|المتابعة)|ثم أعد الطلب|ثم تابع)\.$/;
 const doubtText=text=>{
   const said=text.trim().replace('أضف إلى وصفك إجابة سؤال واحد على الأقل ثم أعد الطلب:','أسئلة تفيد التصميم:');
   return said.split(/(?<=[.؟])\s+/).filter(s=>!REFUSAL.test(s)).join(' ')||said;
+};
+
+// Page and server each compare the same box with his words, in a sentence of their own: it is shown once.
+// Both sentences go with the start (``said``).
+const subject=text=>/^تعارض بين الوصف (?:والحقول في |و)([^:]+?)(?: \(م\))?:/.exec(text)?.[1]
+  ??(/^(?:قرأنا في وصفك ارتدادات|الارتدادات التي ذكرتها) \(/.test(text)?'الارتدادات':text);
+const shownOnce=said=>{
+  const seen=new Map();for(const text of said.map(doubtText)){const key=subject(text);if(!seen.has(key))seen.set(key,text);}
+  if(seen.has('أبعاد الأرض'))for(const side of ['عرض الموقع','عمق الموقع'])seen.delete(side);
+  return [...seen.values()];
 };
 
 // {lead, items, more, notDone, doubts, said}. ``said``: the doubts word for word, sent with a start
@@ -92,9 +102,9 @@ export async function designHeld(api,brief,requirements,source,doubts=null,note=
   }
   if(!items)items=statedText(requirements).split('، ').filter(Boolean);
   const boxes=statedText(requirements.filter(r=>r.source_id==='brief:form'));
-  if(!words)return {lead:items.length?HELD_BOXES:'',items,more:[items.length||said.length?'':BOXES_ONLY,note].filter(Boolean).join(' '),notDone,said,boxes,typed,doubts:[...new Set(said.map(doubtText))]};
+  if(!words)return {lead:items.length?HELD_BOXES:'',items,more:[items.length||said.length?'':BOXES_ONLY,note].filter(Boolean).join(' '),notDone,said,boxes,typed,doubts:shownOnce(said)};
   const plan=source.source_id||source.quick;
-  return {...(items.length?{lead:HELD_LEAD,items,more:[HELD_REST+(plan?NOT_READ:READ_AGAIN),note].filter(Boolean).join(' ')}:{lead:'',items:[],more:[said.length?'':HELD_NONE+(plan?'.':READ_AGAIN),note].filter(Boolean).join(' ')}),notDone,said,boxes,typed,doubts:[...new Set(said.map(doubtText))]};
+  return {...(items.length?{lead:HELD_LEAD,items,more:[HELD_REST+(plan?NOT_READ:READ_AGAIN),note].filter(Boolean).join(' ')}:{lead:'',items:[],more:[said.length?'':HELD_NONE+(plan?'.':READ_AGAIN),note].filter(Boolean).join(' ')}),notDone,said,boxes,typed,doubts:shownOnce(said)};
 }
 
 // The land's boxes of step 1 that say otherwise than his description, [{box, label, said, typed}]:

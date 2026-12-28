@@ -1077,6 +1077,22 @@ DESIGNER_METRICS = ("stated_plot_m", "stated_plot_area_m2", "stated_room_count",
                     "stated_units_per_level", "stated_space_present", "stated_other_area_m2")
 
 
+# The rows of the option he picked (residential-options.mjs): counts ACS starts from, his own only where he typed them.
+_OPTION_SOURCES = ("brief:villa-program", "brief:selected-option")
+
+
+def _only_assumed(held, row, command):
+    """Whether ``held``, a room count of the option he picked, is ACS's own number and not what the brief
+    row ``row`` states («7 غرف نوم» beside the villa's usual 4): it does not stand for his words, and the
+    review asks about them. A box he typed stands: that difference was shown to him before the start."""
+    if held.get("source_id") not in _OPTION_SOURCES or type(row.get("expected")) not in (int, float):
+        return False
+    if held.get("expected") == row["expected"] or row.get("bound") == "min" and (held.get("expected") or 0) >= row["expected"]:
+        return False
+    rooms = {"bedroom": ("غرف النوم",), "bathroom": ("الحمامات", "دورات المياه")}.get(held.get("role"), ())
+    return not any(str(t).startswith("تعارض بين الوصف والحقول في " + word) for t in command.get("as_written") or () for word in rooms)
+
+
 def _held_otherwise(row, requirements, command):
     """Whether the command already holds what the brief row ``row`` states: a row of the same
     metric about the same thing, the table's row for it (a room count by role, the dock count,
@@ -1107,7 +1123,8 @@ def _held_otherwise(row, requirements, command):
     if metric == "stated_room_count":
         roles = BC.FAMILIES.get(row.get("family"), (set(),))[0] | {row.get("family")}
         return (any(r.get("family") == row.get("family") for r in same)
-                or any(r.get("metric") == "room_count" and r.get("role") in roles for r in rows))
+                or any(r.get("metric") == "room_count" and r.get("role") in roles and not _only_assumed(r, row, command)
+                       for r in rows))
     if metric == "stated_space_present":
         return any(r.get("key") == row.get("key") for r in rows) or any(
             r.get("metric") == "room_count" and r.get("role") == row.get("key") for r in rows)
@@ -1319,9 +1336,10 @@ def generation_command(command, *, kept=False):
         # A job already started is resumed as it was checked then. What the words seem to say
         # against the boxes is asked once, in the page's confirmation, as a full design's is; his
         # yes covers the sentences he was shown (``as_written``), and only another one ends the start.
+        import acs_brief_check as BC
         shown = out.get("as_written") or ()
         for code, text in quick_doubts(out):
-            if text not in shown:
+            if not BC.was_told(text, shown):
                 raise PlanError(code, text)
         if out.get("plot") is not None:
             import acs_plot_rules
@@ -1331,7 +1349,11 @@ def generation_command(command, *, kept=False):
     if "source_id" not in out:  # an uploaded plan is read as drawn
         _villa_bathrooms_preflight(brief, requirements, out.get("building_type"))
     if "plot" in out:
-        plot_rules(out)  # preflight: an impossible plot fails before any paid call
+        import acs_plot_rules
+        rules = plot_rules(out)  # preflight: an impossible plot fails before any paid call
+        left = next((t for t in (rules or {}).get("assumptions") or () if t.startswith(acs_plot_rules.SETBACKS_LEFT)), None)
+        if left and not kept and "resume_job_id" not in out and not BC.was_told(left, shown):
+            raise PlanError("BRIEF_SETBACKS_LEFT", left)      # setbacks read in his words and not taken are said first
     if "program" in out:
         if "source_id" in out:
             raise PlanError("INVALID_BRIEF_PROGRAM", "برنامج الوصف يُستخدم مع توليد مخطط من الوصف، لا مع قراءة ملف مخطط.")
@@ -1345,7 +1367,7 @@ def quick_doubts(command):
     rows, none of which ends the start by itself (generation_command; the free listing reads the
     same, acs_designer_workspace.held_rows). The boxes win."""
     import acs_brief_check as BC
-    from acs_designer_workspace import fit_refusal
+    from acs_designer_workspace import NO_ROOM_LEFT, fit_refusal
     brief, rows, out = command["brief"], command["requirements"], []
     clash = BC.plot_conflict(brief, rows)      # the plot typed in the fields and the one the brief says
     if clash:
@@ -1357,7 +1379,9 @@ def quick_doubts(command):
             out.append(("BRIEF_EXTRA_LEVEL_UNCLEAR", asked))
         # FB-08: the stated setbacks and clear room sizes, over the confirmed rows.
         refused = fit_refusal(brief, rows, "التوليد")
-        if refused:
+        # Setbacks that leave no room are the land block's (plot_rules): his own refuse there, and those
+        # only read in his words are left and said so.
+        if refused and not (refused[0] == NO_ROOM_LEFT and command.get("plot") is not None):
             out.append(refused)
     return out
 

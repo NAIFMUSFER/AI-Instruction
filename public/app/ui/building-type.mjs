@@ -148,10 +148,11 @@ export function routeText(id,designer){
 // before the quick generator (quick), which is sent the type; the designer reads its words.
 export function typeToAsk(brief,chosen,quick=false){
   const own=ownerText(brief).trim();
-  if(chosen||own.length<20||!quick&&briefStarters.some(starter=>starter.text===brief))return null;
+  if(chosen||!quick&&briefStarters.some(starter=>starter.text===brief))return null;
   // The text the server's closure reads: a hospital named as a place asks nothing (FB-01 re-review).
   // A clinic beside another building («مجمع مكاتب لشركة تدير عيادات») is asked too, never refused.
   const beside=closedBeside(own);if(beside)return beside;
+  if(own.length<20)return null;
   const reading=readBuildingType(unplaced(own));
   return reading.confident?null:reading;
 }

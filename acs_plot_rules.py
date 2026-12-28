@@ -790,7 +790,8 @@ def fields_conflict(brief, plot, shown=()):
     all the same (generation_command's as_written); his boxes are taken in those."""
     said = ['تعارض بين الوصف والحقول في %(label)s: الوصف يذكر %(said)s والحقل %(typed)s. صحّح أحدهما قبل البدء.' % c
             for c in field_conflicts(brief, plot)]
-    return ' '.join(t for t in said if t not in shown) or None
+    from acs_brief_check import was_told
+    return ' '.join(t for t in said if not was_told(t, shown)) or None
 
 
 def _from_brief(p, brief):
@@ -892,27 +893,28 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
             try:
                 return _resolved(p, brief, requirements, option, program, chosen)
             except Exception as exc:
-                refused = exc
                 if getattr(exc, 'code', None) not in SETBACK_REFUSALS:
                     raise
-            try:
-                rules = _resolved(dict(p, setbacks_m=typed['setbacks_m'], read_setbacks=[]), brief, requirements,
-                                  option, program, chosen)
-            except Exception:
-                raise refused          # not because of what was read
+            # Refused without them too: that is another reason, and the one he is told.
+            rules = _resolved(dict(p, setbacks_m=typed['setbacks_m'], read_setbacks=[]), brief, requirements,
+                              option, program, chosen)
             rules['assumptions'].insert(0, setbacks_left({s: p['setbacks_m'][s] for s in p['read_setbacks']}))
             return rules
     return _resolved(p, brief, requirements, option, program, chosen)
 
 
-# What setbacks can make of a land that holds the building without them. The page checks the same three
-# before the start; a flat too small for its floor (PLOT_ENVELOPE_TOO_SMALL) it cannot, so it stays said here.
-SETBACK_REFUSALS = frozenset({'PLOT_ENVELOPE_EMPTY', 'PLOT_BUILDING_EXCEEDS_ENVELOPE', 'PLOT_PARKING_DOES_NOT_FIT'})
+# What setbacks can make of a land that holds the building without them. The page checks the first three
+# before the start; a flat too small for its floor it cannot: generation_command asks about that one.
+SETBACK_REFUSALS = frozenset({'PLOT_ENVELOPE_EMPTY', 'PLOT_BUILDING_EXCEEDS_ENVELOPE', 'PLOT_PARKING_DOES_NOT_FIT',
+                              'PLOT_ENVELOPE_TOO_SMALL'})
+
+
+SETBACKS_LEFT = 'قرأنا في وصفك ارتدادات ('
 
 
 def setbacks_left(read):
     """Said of setbacks {side: metres} read in his words and not taken (the page's setbacksLeft)."""
-    return ('قرأنا في وصفك ارتدادات (' + '، '.join(SIDE_AR[s] + ' ' + _fmt(read[s]) + ' م' for s in SIDES if s in read)
+    return (SETBACKS_LEFT + '، '.join(SIDE_AR[s] + ' ' + _fmt(read[s]) + ' م' for s in SIDES if s in read)
             + ') لا يتسع معها مبناك أو مواقفه في أرضك، فلم نأخذ بها. إن كانت لأرضك فاكتبها في خانات الارتدادات.')
 
 
