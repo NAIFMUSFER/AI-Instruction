@@ -691,6 +691,16 @@ class Journey(Worked):
                 self.assertEqual((H.JOB_HOLDS, H.ACTIVE_PROJECTS), ({}, {}), "its place is free")
                 self.assertFalse(self.table.rows[job["id"]].get("checkpoint"))
 
+    async def test_a_reply_no_database_keeps_is_unreadable(self):
+        """Half an emoji cannot be written as UTF-8 and jsonb refuses U+0000: the paid job's receipt was
+        refused, and the page was told «being read» until the job was released as dead."""
+        for escape in ("\\ud83c", "\\u0000"):
+            with self.subTest(escape):
+                job, hold = await self.read([{"text": GOOD["text"].replace('"quote": "مصعد واحد"', '"quote": "مصعد واحد%s"' % escape)}])
+                self.assertEqual((job["state"], job["error_code"], hold["basis"]), ("FAILED", "FACTS_UNREADABLE", "measured"))
+        job, _ = await self.read([{"text": GOOD["text"].replace('"quote": "مصعد واحد"', '"quote": "مصعد \\\\u0000"')}])
+        self.assertEqual(job["state"], "SUCCEEDED", "the six characters he can type are only words he did not write")
+
     async def test_every_check_runs_in_the_worker_pool_one_at_a_time_an_account(self):
         """A description of 20,000 digits held this process, and so every customer, for 14 seconds."""
         import acs_facts_read as FR

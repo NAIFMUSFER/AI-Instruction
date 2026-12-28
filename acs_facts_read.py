@@ -21,7 +21,7 @@ import time
 
 import acs_api_errors as E
 import acs_facts as FACTS
-from acs_plan_review import PlanError
+from acs_plan_review import PlanError, canonical
 
 TARGET = "acs_facts_read:read_facts"
 PROMPT_VERSION = "1"
@@ -243,12 +243,14 @@ def asked(command, *, runner=None, on_progress=None):
 
 def checked(text, reply, building_type=None):
     """CPU worker (acs_cpu_pool «check_facts»): a reply as it came, or one stored before, held to his text:
-    (reply, reading). None: it cannot be read."""
+    (reply, reading). None: it cannot be read, or holds a character no database keeps (half an emoji, U+0000)."""
     try:
         if isinstance(reply, str):
             reply = FACTS.parse(reply)
+            if "\\u0000" in canonical(reply).replace("\\\\", ""):     # typed out, it is only six letters
+                return None
         return reply, FACTS.check(text, reply, building_type)
-    except FACTS.FactsError:
+    except (FACTS.FactsError, PlanError):
         return None
     finally:
         # A worker lives for many descriptions, and what is kept of a long one takes a megabyte.
