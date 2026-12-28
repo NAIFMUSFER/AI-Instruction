@@ -46,7 +46,7 @@ export const quickDoubts=(said,more='')=>said.length||more?{said,doubts:[...new 
 // Written for a refusal, a doubt also says that nothing started, what to correct first and that
 // ACS will not shrink a room. Here the choice stands under it (DOUBT_NEXT, DOUBT_SIZES), so those
 // sentences are left out; one that is nothing else stays whole.
-const REFUSAL=/^(?:لم يبدأ التصميم|لن نصغّر غرفة|لن نقلّص المبنى|راجع |صحّح |وضّح |عدّل |حدّد |أبقِ |اكتب العرض)|(?:قبل (?:التصميم|البدء|المتابعة)|ثم أعد الطلب|ثم تابع)\.$/;
+const REFUSAL=/^(?:لم يبدأ (?:التصميم|التوليد)|لن نصغّر غرفة|لن نقلّص المبنى|راجع |صحّح |وضّح |عدّل |حدّد |أبقِ |اكتب العرض)|(?:قبل (?:التصميم|البدء|المتابعة)|ثم أعد الطلب|ثم تابع)\.$/;
 const doubtText=text=>{
   const said=text.trim().replace('أضف إلى وصفك إجابة سؤال واحد على الأقل ثم أعد الطلب:','أسئلة تفيد التصميم:');
   return said.split(/(?<=[.؟])\s+/).filter(s=>!REFUSAL.test(s)).join(' ')||said;

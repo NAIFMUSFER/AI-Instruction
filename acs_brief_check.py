@@ -6323,6 +6323,7 @@ def check(model, requirements, brief, absent=True):
 # A request to fix the design while keeping the requirements changes no row.
 CHAT_LEAD = "طلبك في التعديل بالكتابة"
 CHAT_SOURCE = "chat:edit"
+_BESIDE_TYPED = "-edit"      # the id of an edit's row that stands beside the row of a box (follow_chat_request)
 _FOLLOW_ID = re.compile(r"معرّف متابعة التعديل:\s*task:\S*")
 _KEEP_ROWS = re.compile(r"(?:الحفاظ|المحافظه|حافظ)\s+علي\s+(?:ال)?متطلبات")
 _CHANGE = re.compile(r"(?:^|[\s،.؛])[وف]?(?:اضف|ضف|زد|زيد|زود|اضافه|زياده|اجعل|خل|خلي|حط|ضع|احذف|ازل|الغ|قلل|"
@@ -6794,7 +6795,10 @@ def follow_chat_request(before, candidate, brief, requirements, text):
             stepped.setdefault(r.get("family"), set()).add(r.get("expected"))
             continue
         asked.append(r)
-    changes = []
+    # A line the edit before left beside a value he typed (below) gives way to his newer word.
+    rows = [r for r in rows if not (isinstance(r, dict) and r.get("source_id") == CHAT_SOURCE
+                                    and str(r.get("id")).endswith(_BESIDE_TYPED) and any(_subject(r) == _subject(a) for a in asked))]
+    changes, beside = [], []
     for index, row in enumerate(rows):
         if not isinstance(row, dict) or row.get("metric") not in _FOLLOWED:
             continue
@@ -6858,8 +6862,15 @@ def follow_chat_request(before, candidate, brief, requirements, text):
             new_row.update(sides=value, expected=round2(value[0] * value[1]))
         else:
             new_row["expected"] = value
+        if row.get("source_id") == "brief:form" and not check(candidate, [row], brief, absent=False)[0] \
+                and check(candidate, [new_row], brief, absent=False)[0]:
+            # What he typed in a box, and the new plan still keeps it: the edit was read another way, or not
+            # done. His entry stays, and what was read in the edit is a line he is asked about beside it.
+            beside.append(dict(new_row, id="%s%s" % (row.get("id"), _BESIDE_TYPED)))
+            continue
         rows[index] = new_row
         changes.append((label, was_shown, shown_now))
+    rows += beside
     brief = _follow_land(rows, asked, brief, changes)
     brief = _follow_absence(rows, read, low, brief, changes)
     brief = _follow_level_cap(rows, said, low, read, brief, changes)

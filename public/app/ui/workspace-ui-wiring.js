@@ -24,7 +24,7 @@ import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { STAIR_CAVEAT, STAIR_IN_FILE, STAIR_REASONS } from '../core/stair-words.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample, askForCourt, askHalfSize, sampleDrawn, storeysNotDrawn } from '../core/local-apartment.mjs';
-import { NO_BUILDING_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, statesProgram } from '../core/written-change.mjs';
+import { NO_BUILDING_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, overTheDrawn, statesProgram } from '../core/written-change.mjs';
 import { namedType } from '../core/building-type.mjs';
 import { sampleKind, villaSample } from '../core/villa-sample.mjs';
 import { assumeDoors, doorsSaid, dxfNotes, readDxfPlan, roomsFromList, SIGNED_IN_PATH, storeysAr, tooLarge, unitSaid } from '../core/plan-import.mjs';
@@ -2371,7 +2371,7 @@ document.getElementById('genText').onclick=()=>{
     // flats, a shape) is told as it is, with the way to the designer where it has one (checker, 27 December).
     if(change&&(his||!statesProgram(txt))&&['LOCAL_PROGRAM_UNSUPPORTED','LOCAL_BUILDING_NOT_NAMED'].includes(error.code)){window.ACS.reviseGuestApartment(txt,keepsDesigner(txt));return;}
     // «المبنى يكون أربعة أدوار» over his own drawing: asked for the kind, and the designer reads it as he wrote it.
-    if(his&&error.code==='LOCAL_BUILDING_NOT_NAMED'&&keepsDesigner(txt)) error.designer=true;
+    if(his&&error.code==='LOCAL_BUILDING_NOT_NAMED'){error.message=overTheDrawn(txt,lastBuilding)||error.message;if(keepsDesigner(txt)) error.designer=true;}
     failed(error);return;
   }
   try {

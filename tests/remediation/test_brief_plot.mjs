@@ -52,9 +52,10 @@ check('the page gives the verdict the generation gives, with the brief\'s own se
   const cases = [
     {brief: LIVE, requirements: rows(), plot: {}},
     {brief: LIVE, requirements: rows(), plot: {streets: ['S'], setbacks_m: {N: 4}}},
-    // 4 m all round leave 12 × 22 m: a 14 × 20 m building is refused before paying,
-    // where the default setbacks would have let it through.
+    // 4 m all round leave 12 × 22 m, too little for a 14 × 20 m building. Only read in his words, they give
+    // way to what he confirmed and he is told so before the start; typed in the boxes, they stop it.
     {brief: 'فيلا على أرض 20 × 30 م. الارتداد 4 م من كل الجهات.', requirements: rows({building: [14, 20]}), plot: parking},
+    {brief: 'فيلا على أرض 20 × 30 م. الارتداد 4 م من كل الجهات.', requirements: rows({building: [14, 20]}), plot: {...parking, setbacks_m: {N: 4, S: 4, E: 4, W: 4}}},
     {brief: 'فيلا على أرض 20 × 30 م.', requirements: rows({building: [14, 20]}), plot: parking},
     {brief: 'فيلا على أرض 20 × 30 م. الارتداد 3 م من كل الجهات.', requirements: rows({building: [14, 20]}), plot: parking},
     // The confirmed program's street and setback, the brief's words for the rest: 13 × 26 m left.
@@ -68,13 +69,14 @@ from acs_plan_review import PlanError
 out=[]
 for c in json.load(sys.stdin):
     try:
-        P.resolve(c['plot'], c['brief'], c['requirements'], None, program=c.get('program'), brief_words=True)
-        out.append(None)
+        rules = P.resolve(c['plot'], c['brief'], c['requirements'], None, program=c.get('program'), brief_words=True)
+        out.append(next((a for a in rules['assumptions'] if a.startswith('قرأنا في وصفك ارتدادات')), None))
     except PlanError as e:
         out.append(e.code)
 print(json.dumps(out))`, cases);
-  assert.deepEqual(cases.map(c => plotPreflight(c)?.code ?? null), server);
-  assert.deepEqual(server, [null, null, 'PLOT_BUILDING_EXCEEDS_ENVELOPE', null, null, null, 'PLOT_BUILDING_EXCEEDS_ENVELOPE']);
+  assert.deepEqual(cases.map(c => { const said = plotPreflight(c); return said?.code ?? said?.doubt ?? null; }), server);
+  assert.deepEqual(server.map(s => s && (s.startsWith('PLOT_') ? s : 'told')), [null, null, 'told', 'PLOT_BUILDING_EXCEEDS_ENVELOPE', null, null, null, 'told']);
+  assert.match(server[2], /شمال 4 م.*لا يتسع معها مبناك أو مواقفه في أرضك، فلم نأخذ بها\. إن كانت لأرضك فاكتبها في خانات الارتدادات\.$/);
 });
 
 // 2026-12-24: «مساحة الأرض: 300 متر مربع … يمكن توسيع الأرض إلى 400»، «يحتوي كل دور على شقتين»

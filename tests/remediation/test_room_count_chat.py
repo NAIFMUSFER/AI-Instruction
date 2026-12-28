@@ -191,5 +191,40 @@ class TheNewVersionIsHeldToIt(unittest.TestCase):
         print("PASS: the new version is held to 4 bedrooms, and the review passes it")
 
 
+
+class AValueHeTypedInABox(unittest.TestCase):
+    """Reading step 1, B5: a written edit takes the place of a number he typed only when the new plan does what
+    the edit says. Else his entry stays, and what was read in the edit is a line he is asked about beside it."""
+
+    def after(self, text, more, source="brief:form"):
+        rows = [dict(r, source_id=source) if r.get("metric") == "stated_room_count" else r for r in BC.extract(BRIEF)]
+        candidate = turned(bedrooms=more)
+        brief, rows, changes = BC.follow_chat_request(VILLA, candidate, BRIEF, rows, text)
+        return self.bedrooms(rows), changes, BC.check(candidate, rows, brief)[0], (brief, rows)
+
+    @staticmethod
+    def bedrooms(rows):
+        return [(r["expected"], r["source_id"]) for r in rows if r.get("label") == BEDROOMS]
+
+    def test_the_plan_keeps_what_he_typed(self):
+        kept, changes, found, _ = self.after("خل غرف النوم 5", 0)
+        self.assertEqual((kept, changes), ([(3, "brief:form"), (5, BC.CHAT_SOURCE)], []))
+        mine = [i for i in found if "غرف النوم" in i["message"]]
+        self.assertEqual([i["ask"]["tick"] for i in mine], ["أقبل 3 بدل 5"], "asked once, about the edit alone")
+
+    def test_the_plan_does_what_the_edit_says(self):
+        kept, changes, _, _ = self.after("خل غرف النوم 4", 1)
+        self.assertEqual((kept, changes), ([(4, BC.CHAT_SOURCE)], [(BEDROOMS, "3", "4")]))
+
+    def test_a_number_only_read_in_his_words_follows_the_edit(self):
+        self.assertEqual(self.after("خل غرف النوم 5", 0, "brief:text")[0], [(5, BC.CHAT_SOURCE)])
+
+    def test_the_next_edit_takes_the_place_of_the_line_beside(self):
+        brief, rows = self.after("خل غرف النوم 5", 0)[3]
+        _, rows, changes = BC.follow_chat_request(VILLA, turned(bedrooms=1), brief, rows, "خل غرف النوم 4")
+        self.assertEqual(self.bedrooms(rows), [(4, BC.CHAT_SOURCE)])
+        self.assertEqual(changes, [(BEDROOMS, "3", "4")])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

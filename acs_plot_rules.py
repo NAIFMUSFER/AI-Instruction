@@ -886,20 +886,34 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
     if brief_words:
         typed, p = p, _from_brief(p, brief)
         if p.get('read_setbacks'):
-            # Setbacks read in his sentences that leave nothing to build on («عمارة الجار ارتدادها 9 م من
-            # كل الجهات») end no start: he was told of them before it (fit_refusal), and the boxes win.
+            # Setbacks read in his sentences that leave no room for what is confirmed («عمارة الجار
+            # ارتدادها 9 م من كل الجهات») end no start: the boxes win, he is told of them before it
+            # (public/app/core/plot-rules.mjs plotPreflight), and the plan says so.
             try:
                 return _resolved(p, brief, requirements, option, program, chosen)
             except Exception as exc:
-                if getattr(exc, 'code', None) != 'PLOT_ENVELOPE_EMPTY':
+                refused = exc
+                if getattr(exc, 'code', None) not in SETBACK_REFUSALS:
                     raise
-            rules = _resolved(dict(p, setbacks_m=typed['setbacks_m'], read_setbacks=[]), brief, requirements, option,
-                              program, chosen)
-            rules['assumptions'].insert(0, 'قرأنا في وصفك ارتدادات (' + '، '.join(
-                SIDE_AR[s] + ' ' + _fmt(p['setbacks_m'][s]) + ' م' for s in p['read_setbacks'])
-                + ') لا تترك مساحة بناء كافية، فلم نأخذ بها؛ اكتبها في بيانات الأرض إن كانت لأرضك.')
+            try:
+                rules = _resolved(dict(p, setbacks_m=typed['setbacks_m'], read_setbacks=[]), brief, requirements,
+                                  option, program, chosen)
+            except Exception:
+                raise refused          # not because of what was read
+            rules['assumptions'].insert(0, setbacks_left({s: p['setbacks_m'][s] for s in p['read_setbacks']}))
             return rules
     return _resolved(p, brief, requirements, option, program, chosen)
+
+
+# What setbacks can make of a land that holds the building without them. The page checks the same three
+# before the start; a flat too small for its floor (PLOT_ENVELOPE_TOO_SMALL) it cannot, so it stays said here.
+SETBACK_REFUSALS = frozenset({'PLOT_ENVELOPE_EMPTY', 'PLOT_BUILDING_EXCEEDS_ENVELOPE', 'PLOT_PARKING_DOES_NOT_FIT'})
+
+
+def setbacks_left(read):
+    """Said of setbacks {side: metres} read in his words and not taken (the page's setbacksLeft)."""
+    return ('قرأنا في وصفك ارتدادات (' + '، '.join(SIDE_AR[s] + ' ' + _fmt(read[s]) + ' م' for s in SIDES if s in read)
+            + ') لا يتسع معها مبناك أو مواقفه في أرضك، فلم نأخذ بها. إن كانت لأرضك فاكتبها في خانات الارتدادات.')
 
 
 def _resolved(p, brief, requirements, option, program, chosen):

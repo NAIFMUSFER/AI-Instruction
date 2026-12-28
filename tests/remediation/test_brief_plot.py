@@ -171,11 +171,17 @@ class BriefPlot(unittest.TestCase):
         self.assertEqual(rules["street_width_source"], "assumed")
         self.assertNotEqual(rules["setbacks_m"], {"N": 6.0, "E": 2.0, "S": 2.0, "W": 2.0})
 
-    def test_a_building_larger_than_the_stated_setbacks_leave_is_refused_before_paying(self):
+    def test_a_building_larger_than_the_typed_setbacks_leave_is_refused_before_paying(self):
+        # Setbacks only read in his words give way to the building he confirmed, and the plan says so
+        # (28 Dec 2026: «ارتداد عمارة الجار 9 م» ended a start); typed in the boxes they stop it.
         brief = "فيلا على أرض 20 × 30 م. الارتداد 4 م من كل الجهات."
+        command = {"plot": {"parking": {"placement": "none"}}, "brief": brief,
+                   "requirements": villa(building=(14, 20)), "option": None, "program": None}
+        told = S.plot_rules(command)["assumptions"]
+        self.assertIn(P.setbacks_left({"N": 4, "S": 4, "E": 4, "W": 4}), told)
+        self.assertTrue(set(P.SETBACK_REFUSALS) >= {"PLOT_BUILDING_EXCEEDS_ENVELOPE"})
         with self.assertRaises(PlanError) as said:
-            S.plot_rules({"plot": {"parking": {"placement": "none"}}, "brief": brief,
-                          "requirements": villa(building=(14, 20)), "option": None, "program": None})
+            S.plot_rules(dict(command, plot={"parking": {"placement": "none"}, "setbacks_m": {"N": 4, "S": 4, "E": 4, "W": 4}}))
         self.assertEqual(said.exception.code, "PLOT_BUILDING_EXCEEDS_ENVELOPE")
         # Without the brief's words the default setbacks leave room for it.
         P.resolve({"parking": {"placement": "none"}}, brief, villa(building=(14, 20)))

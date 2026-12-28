@@ -2889,7 +2889,10 @@ export function plotConflict(brief,width,depth,before){
   return null;
 }
 
-export function buildBriefProgram(input) {
+// ``doubts`` (a list): what the words seem to say against the boxes and the table is kept there, said
+// once in the confirmation, and the boxes win (design-start.mjs quickDoubts); without it, thrown.
+export function buildBriefProgram(input,doubts=null) {
+  const doubt=(message,code)=>{if(!doubts)throw Object.assign(new Error(message),code?{code}:{});if(!doubts.includes(message))doubts.push(message);};
   const text=input.brief?.trim();
   if(!text)throw new Error('اكتب وصف المشروع أولًا.');
   if(cp(text)>58000)throw new Error('الوصف يتجاوز الحد المسموح.');
@@ -2935,9 +2938,9 @@ export function buildBriefProgram(input) {
   }
   // A storey count typed above the storeys the brief's words cap is asked, never silent (round 3).
   const capped=briefLevelCap(text),typedLevels=known.get(requirementKey({metric:'level_count'}))?.expected;
-  if(capped&&Number.isInteger(typedLevels)&&typedLevels>capped.n)throw new Error(levelCapQuestion(capped,typedLevels,'التوليد'));
+  if(capped&&Number.isInteger(typedLevels)&&typedLevels>capped.n)doubt(levelCapQuestion(capped,typedLevels,'التوليد'));
   const extraAsked=extraLevelQuestion(analysis,typedLevels);
-  if(extraAsked)throw Object.assign(new Error(extraAsked),{code:'BRIEF_EXTRA_LEVEL_UNCLEAR'});
+  if(extraAsked)doubt(extraAsked,'BRIEF_EXTRA_LEVEL_UNCLEAR');
   for(const [building,land] of [['building_width_m','site_width_m'],['building_depth_m','site_depth_m']]){
     const b=known.get(requirementKey({metric:building})),l=known.get(requirementKey({metric:land}));
     if(b&&l&&b.expected>l.expected+1e-8)throw new Error(requirementLabel(b)+' ('+b.expected+') أكبر من '+requirementLabel(l)+' ('+l.expected+'). المبنى يقع داخل الأرض؛ صحّح أحدهما.');
@@ -2950,30 +2953,44 @@ export function buildBriefProgram(input) {
       if(preflight.status==='BUILDING_TARGET_EXCEEDS_THEORETICAL_FLOOR_AREA')throw new Error('مساحة المبنى المستهدفة أكبر من المساحة النظرية المتاحة عبر عدد الأدوار المؤكد. عدّل مساحة المبنى أو أبعاد الموقع أو عدد الأدوار قبل الانتقال إلى البدائل.');
     }
   }
-  const grouped=new Map();
+  const grouped=new Map(),landDiffers=[],unlisted=[];
   for(const c of analysis.candidates){
     const key=requirementKey(c), previous=grouped.get(key);
     // A size the owner did not add to the table is still his: the server reads every
     // stated room size of the brief into a row (acs_workspace_service.stated_size_rows).
     // A flat's own counts fill «غرف النوم/دورات المياه في الشقة»; the option card confirms them.
     if(!known.has(key)&&(c.metric===SIZE_METRIC||c.metric==='room_count_per_unit')){grouped.set(key,c);continue;}
-    if(previous&&Math.abs(previous.expected-c.expected)>1e-8)throw new Error('تعارض في الوصف: '+requirementLabel(c)+' ورد بأكثر من قيمة. وضّح القيمة المطلوبة في الوصف.');
-    grouped.set(key,c);
     const r=known.get(key);
+    if(previous&&Math.abs(previous.expected-c.expected)>1e-8){
+      doubt('تعارض في الوصف: '+requirementLabel(c)+' ورد بأكثر من قيمة. وضّح القيمة المطلوبة في الوصف.');
+      if(r&&Math.abs(r.expected-c.expected)<=1e-8)grouped.set(key,c);   // the words that say what the box says
+      continue;
+    }
+    grouped.set(key,c);
     // The flats on each floor are entered in «الشقق واحتياجات الأسرة» and the chosen
     // option confirms them; a different count typed there is a conflict.
     if(!r&&c.metric==='unit_count_per_level'){
       const typed=input.type==='residential'&&input.unitsScope==='per_level'?Number(normalizeNumberText(String(input.units??''))):NaN;
       if(String(input.units??'').trim()&&Number.isFinite(typed)&&typed!==c.expected)
-        throw new Error('تعارض بين الوصف وعدد الشقق: الوصف يذكر '+c.expected+' في كل دور («'+c.evidence+'») وفي «الشقق واحتياجات الأسرة» '+typed+'. صحّح أحدهما قبل التوليد.');
+        doubt('تعارض بين الوصف وعدد الشقق: الوصف يذكر '+c.expected+' في كل دور («'+c.evidence+'») وفي «الشقق واحتياجات الأسرة» '+typed+'. صحّح أحدهما قبل التوليد.');
       continue;
     }
-    if(!r)throw new Error('ورد متطلب '+requirementLabel(c)+' في الوصف. أضفه إلى البرنامج قبل التأكيد.');
-    if(Math.abs(r.expected-c.expected)>1e-8)throw new Error('تعارض بين الوصف والحقول في '+requirementLabel(c)+'. صحّح الوصف أو القيمة قبل التوليد.');
+    if(!r){
+      if(!doubts)throw new Error('ورد متطلب '+requirementLabel(c)+' في الوصف. أضفه إلى البرنامج قبل التأكيد.');
+      unlisted.push(requirementLabel(c)+' («'+c.evidence+'»)');continue;
+    }
+    if(Math.abs(r.expected-c.expected)>1e-8){
+      const differs='تعارض بين الوصف والحقول في '+requirementLabel(c)+': الوصف يذكر «'+c.evidence+'» والحقل '+r.expected+'. صحّح الوصف أو القيمة قبل التوليد.';
+      if(!doubts||!/^site_/.test(c.metric))doubt(differs);else landDiffers.push(differs);
+      grouped.delete(key);   // the box is his row, on its own line of the brief
+    }
   }
   const clash=plotConflict(text,known.get(requirementKey({metric:'site_width_m'}))?.expected,
     known.get(requirementKey({metric:'site_depth_m'}))?.expected,'التوليد');
-  if(clash)throw new Error(clash);
+  if(clash)doubt(clash);
+  else landDiffers.forEach(text=>doubt(text));   // the land's two sides are one doubt when that line says them
+
+  if(unlisted.length)doubt('ذكر وصفك ما ليس في جدول المتطلبات، فنأخذ به من وصفك كما كتبته: '+[...new Set(unlisted)].join('، ')+'.');
 
   // Requirement ids are provenance identities, not row positions. Preserve an
   // unambiguous stored id when the same requirement/value and exact evidence

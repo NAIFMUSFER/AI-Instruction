@@ -244,7 +244,7 @@ await check('an owner\'s own front-setback choice that cannot hold the stalls is
   const submit = slice("$('cwBriefForm').addEventListener('submit'", '\n  const designer=');
   assert.ok(submit.indexOf('upfrontRefusal(') > 0 && submit.indexOf('upfrontRefusal(') < submit.indexOf('step(2'), 'checked before step ٢');
   assert.match(submit, /if\(refused\)\{backToPlot\(\);status\(refusalLine\(refused\),true\);return;\}/);
-  const context = vm.createContext({$, root, plotRules: plot, residentialOptions: options, briefReader: {command: () => ({})}});
+  const context = vm.createContext({$, root, plotRules: plot, residentialOptions: options, briefReader: {command: () => ({})}, typePick: {chosen: () => ''}});
   vm.runInContext(upfront, context);
   assert.equal(context.upfrontRefusal(base()), '', '«تلقائي» holds the stalls: nothing to say');
   $('cwPlotParking').value = 'front_setback'; $('cwPlotParking').fire('change');

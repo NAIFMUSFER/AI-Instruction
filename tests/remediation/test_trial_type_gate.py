@@ -236,6 +236,19 @@ class TheResolvedTypeDecides(ProviderCount):
         self.assertIn("«عيادة» غير متاح", str(caught.exception))
         print("PASS: words that tie a closed type with an open one are asked about")
 
+    def test_the_quick_start_asks_what_the_page_asks(self):
+        # Points tie the chalets with their hall; the name he gave first settles it. The page asked nothing,
+        # and the server refused the start with a question he had never seen.
+        out = {"brief": "شاليهات بمسبح وقاعة مناسبات ومواقف للسيارات"}
+        reading = TS.tie_reading(out["brief"])
+        self.assertEqual(reading["score"], reading["runner_up_score"], "the points still tie")
+        S._building_type(out)
+        for brief in ("مجمع مكاتب لشركة تدير عيادات أسنان", "أبغى فيلا وعيادة على أرض 20 × 30 م"):
+            with self.subTest(brief), self.assertRaises(PlanError) as caught:
+                S._building_type({"brief": brief})
+            self.assertEqual(caught.exception.code, "TYPE_CHOICE_NEEDED")
+            self.assertIn("«عيادة» غير متاح", str(caught.exception))
+
 
 class EveryServerPathRefuses(ProviderCount):
     def test_quick_generation_resume_and_a_kept_version(self):

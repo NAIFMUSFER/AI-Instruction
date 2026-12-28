@@ -3,7 +3,7 @@ import { installDecisions } from './brief-decisions.mjs';
 import { closedRequest, closedMessage } from '../core/building-type.mjs';
 // Loaded only after the full guest renderer fails to initialize.
 import { apartmentFromBrief, apartmentFromRevision, askForCourt } from '../core/local-apartment.mjs';
-import { CHANGE_SCOPE, NO_FLATS_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, statesProgram } from '../core/written-change.mjs';
+import { CHANGE_SCOPE, NO_FLATS_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, overTheDrawn, statesProgram } from '../core/written-change.mjs';
 import { carryAutoRoof, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { withContextDetails } from '../core/context-details.mjs';
 import { openGuestDraft } from '../trust/guest-draft-store.mjs';
@@ -219,7 +219,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       let raw=editing?null:apartmentFromBrief(text,{},{fields:false});
       if(!raw&&change&&(model||!statesProgram(text))){editing=true;raw=apartmentFromRevision(text,model,{draws:'عمارة سكنية'});}
       if(!editing){
-        if(!raw&&namesNoBuilding(text)){const none=new Error(NO_FLATS_NAMED);none.designer=!!model&&keepsDesigner(text);throw none;}
+        if(!raw&&namesNoBuilding(text)){const none=new Error(overTheDrawn(text,model)||NO_FLATS_NAMED);none.designer=!!model&&keepsDesigner(text);throw none;}
         if(!raw){const error=new Error('يرسم العرض المبسّط على جهازك العمائر السكنية ذات الشقتين في كل دور. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته.');error.designer=true;throw error;}
         field.hidden=true;
         card.confirm(raw,()=>draw(raw,false,field));

@@ -1220,9 +1220,15 @@ def _building_type(out, ask=True):
     # («مسجد بجانب المستشفى العام») or as whom the building serves asks nothing.
     import acs_type_scopes as TS
     reading = TS.tie_reading(out["brief"])
-    if reading["score"] >= PROGRAMS._SURE and reading["runner_up_score"] == reading["score"]:
+    # A tie by points that the name he gave the building settles («شاليهات بمسبح وقاعة مناسبات») is no doubt,
+    # as the page reads it: it asks nothing there, so nothing is refused here.
+    if reading["score"] >= PROGRAMS._SURE and reading["runner_up_score"] == reading["score"] \
+            and not PROGRAMS.read_type(PROGRAMS.owner_words(TS._unplaced(out["brief"])))["confident"]:
         # A type closed during the trial is said, never offered as an answer (FB-01).
         raise PlanError("TYPE_CHOICE_NEEDED", TS.closed_question(reading) + " اختر نوع المبنى فوق الوصف ثم أعد الطلب.")
+    question = TS.closed_tie(out["brief"])      # a closed type beside another building: asked, never decided alone
+    if question:
+        raise PlanError("TYPE_CHOICE_NEEDED", question + " اختر نوع المبنى فوق الوصف ثم أعد الطلب.")
 
 
 def _quick_draws(out):

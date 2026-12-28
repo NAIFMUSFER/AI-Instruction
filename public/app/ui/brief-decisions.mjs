@@ -515,18 +515,21 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
       const {questions,conflict}=read();
       return conflict?[conflict]:questions.filter(unanswered).map(q=>q.label);
     },
-    check({quick=false}={}){
+    // ``doubts`` (a list, the quick generation): the contradiction and the reading's warnings are kept
+    // there and said once in its confirmation; a question that is still open is asked as before.
+    check({quick=false,doubts=null}={}){
       // A quick submit can beat the input debounce. Settle the panel above
       // the confirmation first, so it cannot push the focused choice away.
       if(timer!=null)render();
       const {questions,warnings,conflict}=read();
-      if(conflict)throw new Error(conflict);
+      const doubt=text=>{if(!doubts)throw new Error(text);if(!doubts.includes(text))doubts.push(text);};
+      if(conflict)doubt(conflict);
       const missing=questions.find(unanswered);
       if(guest&&differentDistribution(questions))throw new Error(flatLimit);
       if(missing){start(missing.id);throw new Error((missing.id==='scope'?'حدّد نطاق العدد قبل التصميم. ':'نحتاج قرارك قبل التصميم. ')+missing.label);}
       // A unit question can resolve its own warning. Ask it before showing
       // a non-actionable warning, then re-check on the next deliberate submit.
-      if(quick && warnings.length)throw new Error(warnings[0]);
+      if(quick)for(const warning of warnings)doubt(warning);
       if(guest&&panel.dataset.account&&!panel.dataset.buildingOnly)
         throw new Error('تابع بوصفك في حسابك أو عدّل الوصف قبل الرسم على جهازك.');
     }
