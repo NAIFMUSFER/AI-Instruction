@@ -71,6 +71,10 @@ def frame(stage, brief='', stale=False):
     task, role, output = _STAGES[stage]
     total = villa_bedrooms(brief)
     extra = f' إجمالي غرف النوم للفيلا كلها {total}، ولا يتكرر لكل دور.' if total else ''
+    if stage == 'design':
+        extra += (' Saudi context: respect local privacy, shade and city guidance. Flag unverified plot and SBC rules.'
+                  ' Design each unit and floor from its own inclusions and exclusions. Use exact room names, real walls,'
+                  ' doors and routes. Repeat only identical programmes. Disclose conflicts and propose changes for consent.')
     if stage == 'design' and partial_boundary(brief):
         # A rule read it: a neighbour's partial wall ordered the client's own away (27 December 2026).
         extra += (' قرأ النظام في الوصف سورًا جزئيًا. إن كان العميل يطلبه لأرضه فتجنّب إحاطتها بسور كامل أو إضافة ارتفاع افتراضي،'

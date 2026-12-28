@@ -1296,8 +1296,8 @@ def brief_review_pending(model, requirements, brief):
     """Check the final layout, not a judgement on an earlier correction.
 
     A text run can finish without a second reading (including recovery from
-    a saved answer). Keep the drawing, but require the existing owner's
-    acknowledgement. Never replace a stronger, independent refusal.
+    a saved answer). Keep the drawing as an unconfirmed
+    draft. Never replace a stronger, independent refusal.
     """
     import acs_brief_check as BC
     import acs_brief_judge as JUDGE
@@ -1336,6 +1336,12 @@ def carry_grader(before, candidate):
         candidate.setdefault("meta", {})
         if isinstance(candidate["meta"], dict):
             candidate["meta"][GRADER_KEY] = state
+    # A changed model may never supply or discard the review of the last version.
+    from acs_brief_judge import KEY, of
+    reviewed = of(before)
+    if reviewed and "match" in reviewed:
+        import copy
+        candidate.setdefault("meta", {})[KEY] = copy.deepcopy(reviewed)
     return candidate
 
 
@@ -1702,7 +1708,8 @@ def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
                                         on_progress=None, note=NOTE + SERVICE.adoption_marker(row["id"]),
                                         fresh_defaults=False, gate={},
                                         **({"correct": correct, "judge": judge,
-                                            "require_brief_review": by_text(row) or judge is not None}
+                                            "require_brief_review": (True if by_text(row) or judge is not None else
+                                                                     "managed" if command.get("require_match") else False)}
                                            if command.get("source_id") is None else {}))
     except PlanError as exc:
         if exc.code != "STALE_REVISION":
@@ -3251,7 +3258,8 @@ def _imported(store, project_id, actor_id, ws, row, *, expected=None, confirmed=
     try:
         return base, later, SERVICE._admit_generated(
             store, project_id, actor_id, admitted, building, ws, source_receipt=None, on_progress=None,
-            note=REIMPORT_NOTE + reimport_marker(row["id"]), fresh_defaults=False, unchanged=repeats, gate={})
+            note=REIMPORT_NOTE + reimport_marker(row["id"]), fresh_defaults=False, unchanged=repeats, gate={},
+            require_brief_review=not original.get("source_id") and (by_text(row) or original.get("require_match") is True))
     except PlanError as exc:
         raise _arabic_refusal(exc) from None
 

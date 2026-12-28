@@ -1170,8 +1170,8 @@ def _plan_block(plan, paths):
 
 
 def _task(brief, plan=None, paths=(), references=None, doubts=None, chosen=None):
-    """``references``: the library's reference designs (acs_design_library.designer_block),
-    sent only while ACS_DESIGN_REFERENCES is "1"; without them the task is unchanged.
+    """``references``: the matched parts of the Saudi comparison library or None.
+    The design route supplies no complete example or drawings from another owner.
     ``doubts``: what ACS's reader doubted in a description the owner starts on as written.
     ``chosen``: the building type he picked on the page (building_type), or None."""
     import acs_design_rules

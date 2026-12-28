@@ -133,6 +133,10 @@ def request(brief, references=None, max_cents=None, doubts=None, to=OA, chosen=N
     if max_cents is not None:
         available = max_cents * 10000 - (len(OA.encode(body)) + 2048) * to.INPUT_USD_M
         limit = min(body[to.LIMIT_KEY], available // to.OUTPUT_USD_M)
+        if limit < 8192 and references:
+            # Drop optional comparison data before rejecting a small budget.
+            # Building a request does not send it or reserve another call.
+            return request(brief, None, max_cents, doubts, to, chosen)
         if limit < 8192:
             raise PlanError("INVALID_PLAN_COMMAND", "حد تكلفة طلب التصميم أقل من اللازم لهذا الوصف.")
         body[to.LIMIT_KEY] = limit

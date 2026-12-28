@@ -688,8 +688,8 @@ def view(store, project_id, actor_id, revision_id=None):
     result["repairs"] = SH.view_rows(review_model)
     # His request item by item, as the AI read it against the design (acs_brief_judge).
     import acs_brief_judge as JUDGE
-    judged = JUDGE.view(review_model)
-    result["brief_judgement"] = judged and dict(judged, demands=[
+    judged = JUDGE.owner_view(review_model, revision.brief)
+    result["brief_judgement"] = judged and dict(judged, **({"blocked": True} if report.get("brief_match_block") else {}), demands=[
         dict(d, why=owner_words(d["why"], review_model).strip()) for d in judged["demands"]])
     import acs_brief_reader as BRIEF
     result["plot_input"] = BRIEF.plot_input(plot)
@@ -2780,13 +2780,31 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
                 ws, revision, report, blocking, requirements, command["brief"], note, correct,
                 locked=_head.locked_rooms if _head is not None else (), judge=judge)
         if require_brief_review:
-            import acs_designer_workspace as DW
-            model = revision.model
-            if DW.brief_review_pending(model, requirements, command["brief"]):
-                meta = dict(model.get("meta") or {})
-                meta[DW.GRADER_KEY] = DW.grader_verdict("brief_review")
+            # Seal the measured final version, never a proposal that a repair moved.
+            first = revision
+            try:
+                checked = JUDGE.require_match(first.model, command["brief"], requirements,
+                                              managed=require_brief_review == "managed")
                 revision, report, blocking = _judged(
-                    ws, revision, blocking, dict(model, meta=meta), requirements, command["brief"], note)
+                    ws, first, blocking, checked, requirements, command["brief"], note)
+            except Exception as exc:
+                # A local comparison failure cannot discard a sound drawing, grant
+                # sign-off, or trigger a second paid design. Persistence still fails
+                # normally if it cannot store a reviewable draft.
+                import acs_designer_workspace as DW
+                from acs_logging import LOG
+                LOG.warn("design_match_deferred", cause=type(exc).__name__)
+                if ws.head != first.parent_id:
+                    ws.withdraw(ws.head)
+                draft = first.model
+                meta = draft.setdefault("meta", {})
+                meta[JUDGE.KEY] = {"v": 2, "demands": [], "layout": "", "match": {"pending": True}}
+                if not DW.grader_state(draft):
+                    meta[DW.GRADER_KEY] = DW.grader_verdict("brief_review")
+                revision = ws.propose(draft, brief=command["brief"], requirements=requirements,
+                                      expected_head=first.parent_id, note=note)
+                report = ws.review(revision.id)
+                blocking = blocking_issues(revision.model, report)
         every = blocking_list(revision, report, every=True) if blocking else []
         gate["blocking"], gate["total"] = blocking_card(every)
         # Only the owner's decisions left (a proposed size he accepts in the review, a room

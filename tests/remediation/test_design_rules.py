@@ -68,6 +68,24 @@ def codes(found):
     return sorted((f["code"], f["severity"], f.get("room") or "") for half in found for f in half)
 
 
+class SaudiCatalogue(unittest.TestCase):
+    def test_available_catalogue_is_not_parcel_clearance(self):
+        import acs_design_research as refs
+        from unittest.mock import patch
+        from urllib.parse import urlparse
+        hosts = {urlparse(item["url"]).hostname for item in refs.CATALOG}
+        self.assertEqual(hosts, {"momah.gov.sa", "architsaudi.dasc.gov.sa"})
+        self.assertEqual({item["jurisdiction"] for item in refs.CATALOG}, {"Saudi Arabia"})
+        with patch.object(refs, "_CACHE", {}), patch.object(refs, "_fetch", lambda s: dict(s, status="retrieved")):
+            for kind in ("residential", "warehouse"):
+                page = refs.research("الرياض", kind)
+                self.assertFalse(page["numeric_rules_applied"])
+                self.assertEqual(page["local_rules_status"], "NOT_VERIFIED")
+                ids = {s["id"] for s in page["sources"]}
+                self.assertTrue({"sa-architecture", "sa-urban-maps"}.issubset(ids))
+                self.assertEqual("sa-residential" in ids, kind == "residential")
+
+
 class OneListOfRoomWords(unittest.TestCase):
     def test_a_room_is_read_under_every_word_its_use_goes_by(self):
         for word in ("meeting", "meeting_room", "Conference Room", "boardroom"):
@@ -345,8 +363,8 @@ class TheDesignerIsTold(unittest.TestCase):
         for said in self.HOMES_SAID:
             for brief in (said, said + "\nنوع المشروع: سكني / عمارة / فيلا"):
                 with self.subTest(brief=brief):
-                    cover, part, front, wide, other, side, tall, line, cars = re.search(
-                        r"Every storey keeps to ([\d.]+)% of the plot, the rest free at the rear\. Where the brief gives no "
+                    cover, upper, part, front, wide, other, side, tall, line, cars = re.search(
+                        r"Ground floor up to ([\d.]+)% of the plot, first[^%]+?up to ([\d.]+)%\. Leave residual space at the rear\. Where the brief gives no "
                         r"setback, the outer walls keep 1/(\d+) of the street's width: at least ([\d.]+) m from the main "
                         r"street(?: \(([\d.]+) m from one of 30 m or more\))?, ([\d.]+) m from another; ([\d.]+) m"
                         r"(?: \(([\d.]+) m above five storeys\))? from a neighbour; and ([\d.]+) m at the front until the cars "
@@ -358,6 +376,7 @@ class TheDesignerIsTold(unittest.TestCase):
                             self.assertEqual(rules["setbacks_m"], {
                                 "N": north, "E": max(float(other), width / int(part)),
                                 **dict.fromkeys("SW", float(tall if tall and levels > 5 else side))})
+                    self.assertEqual(float(upper) / 100, PR.DEFAULTS[PR.APARTMENTS if rules["dwelling"] == PR.APARTMENTS else PR.VILLA]["coverage_upper"])
                     self.assertEqual((rules["max_coverage"], float(line)), (float(cover) / 100, PR.STALL_D))
                     self.assertEqual(cars, {
                         PR.VILLA: "1 on a plot up to 400 m2, 2 above", PR.APARTMENTS: "1.5 a flat",

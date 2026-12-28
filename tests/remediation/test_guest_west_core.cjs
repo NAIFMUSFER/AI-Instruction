@@ -49,7 +49,8 @@ async function run(browser, size, software) {
     assert.ok(await accept.isVisible());
     assert.ok(await find('#guestConfirmUnsupported').isVisible());
     const review = await confirm.innerText();
-    assert.equal(await confirm.locator('a[href*="signin="]:visible').count(),0);
+    assert.equal(await confirm.locator('a[href*="signin="]:visible').count(),1);
+    assert.match(await confirm.locator('#guestConfirmSizesDesigner').innerText(),/الذكاء الاصطناعي/);
     assert.equal(await find('#guestConfirmUnsupported tbody tr').count(),4);
     assert.match(await find('#guestConfirmRows [data-key="parking"]').innerText(),/المرسوم/);
     assert.doesNotMatch(review,/undefined|null|\[object Object\]|ثابت في المسودة المجانية|3 في كل شقة/);

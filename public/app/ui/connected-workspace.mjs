@@ -791,6 +791,7 @@ function approvalBlocker(){
   if(!packet||!state)return {text:''};
   if(pendingJob)return {text:'انتظر انتهاء المهمة الحالية قبل الاعتماد.'};
   if(!headRevisionSelected())return {text:'هذه نسخة سابقة للقراءة فقط. الاعتماد يكون لآخر نسخة؛ استعد هذه النسخة كمسودة جديدة إن أردت اعتمادها.'};
+  if(state.authority?.brief_match_block)return {text:state.authority.brief_match_block};
   const grader=state.authority?.grader;
   if(state.authority?.can_approve_concept===true&&grader)return {text:'الفحوصات التخطيطية جاهزة، لكن المراجع الآلي المستقل '+(grader.verdict==='rejected'?'رفض هذا التصميم':'لم يكمل التحقق من هذا التصميم')+'. اقرأ السبب أدناه، ولا يُعتمد إلا بإقرارك.'+(differences?.missing()?' '+READ_FIRST:'')};
   if(state.authority?.can_approve_concept===true)return {text:differences?.missing()?READ_FIRST:state.authority.source_transcription===true?TRANSCRIPTION.ready:'الفحوصات التخطيطية جاهزة للمراجعة والاعتماد المبدئي.'};
@@ -864,7 +865,8 @@ function syncApproval() {
   // Review 2026-12-01 (#2): a design the independent grader rejected or did not finish
   // is approved only with the owner's own acknowledgement (the server checks it too).
   const grader=!approvedRow&&head?graderVerdict():null,ackRow=$('cwGraderAckRow');
-  ackRow.hidden=!grader;
+  ackRow.hidden=!grader||!!state?.authority?.brief_match_block;
+  if(state?.authority?.brief_match_block)$('cwApproveConfirmRow').hidden=true;
   if(grader){
     const rejected=grader.verdict==='rejected';
     $('cwGraderWhy').textContent=rejected?'رفض المراجع الآلي المستقل هذا التصميم:':'لم يكمل المراجع الآلي المستقل التحقق من هذا التصميم:';
@@ -2861,7 +2863,7 @@ function mount(){
     const refused=upfrontRefusal(confirmedProgram);if(refused){backToPlot();status(refusalLine(refused),true);return;}}
     root.querySelector('.cw-options').hidden=uploaded;sourceGenerate.hidden=!uploaded;planUpload.step2(uploaded);step(2,{record:true});status(uploaded?planUpload.named(source)+' ابدأ قراءة المخطط عندما تكون جاهزًا.':'اختر بديلًا لنبدأ؛ ستراجعه قبل الاعتماد.'+(note?' '+note:''),false,{toast:false});}catch(err){safeError(err,e.submitter);}});
   const designer=el('section',null,null,'cw-card cw-designer');designer.id='cwDesigner';designer.hidden=true;designer.setAttribute('aria-labelledby','cwDesignerTitle');
-  designer.innerHTML='<details><summary id="cwDesignerTitle">صمّم بالذكاء الاصطناعي · ماذا ستحصل عليه؟</summary><ul class="cw-designer-points"><li>يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد وملف AutoCAD.</li><li>يراجع التصميم ويوضّح افتراضاته في تقرير.</li></ul></details><p class="cw-muted cw-designer-concept">النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>';
+  designer.innerHTML='<details><summary id="cwDesignerTitle">صمّم بالذكاء الاصطناعي · ماذا ستحصل عليه؟</summary><ul class="cw-designer-points"><li>يبدأ من وصفك ويستعين بما يطابقه من المراجع السعودية المتاحة. راجع أي فروق قبل اعتماد التصميم.</li><li>يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد وملف AutoCAD.</li><li>يراجع التصميم ويوضّح افتراضاته في تقرير.</li></ul></details><p class="cw-muted cw-designer-concept">النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>';
   const designButton=el('button','صمّم المشروع بالكامل',designer,'cw-primary');designButton.id='cwDesignFull';designButton.type='button';designButton.dataset.mutate='';
   designButton.addEventListener('click',()=>run(designFull));
   const designLabel=()=>{designButton.textContent=$('cwStartMode')?.value==='upload'?'صمّم المشروع من مخططي المرفوع':'صمّم المشروع بالكامل';};
@@ -3070,7 +3072,10 @@ async function start(){
     await projectList();
     showLeftRunning($('cwLeftRunning'),projectId,goToProject);
     await examples.load();
-    offerGuest?.(briefEditor,editRequest);
+    offerGuest?.(briefEditor,()=>{
+      if(state?.designer_enabled===true)quickOpen(false);
+      editRequest();
+    });
     // QA 2026-11-29: after a deletion the next project opened with no word of it.
     // The banner names the project deleted and the one now open.
     let deleted=null;try{deleted=sessionStorage.getItem('acs_project_deleted');sessionStorage.removeItem('acs_project_deleted');}catch(e){}

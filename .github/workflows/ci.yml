@@ -521,6 +521,9 @@ jobs:
           bash tools/ci_run.sh --log logs/chromium-browser.log \
                --label "west-core guest journeys" --runner "node" \
                    tests/remediation/test_guest_west_core.cjs || rc=1
+          bash tools/ci_run.sh --log logs/chromium-browser.log \
+               --label "Guest original brief and partial drawing" --runner "node" \
+                   tests/remediation/test_guest_unverified_brief.cjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
@@ -1588,11 +1591,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [scene, studio, visitor]
+        suite: [scene, studio, visitor, member-history, member-questions, navigation]
     runs-on: ubuntu-24.04
-    # Keep all three required. The combined browser run took 47 minutes on 19 December, and on
-    # 24 December delivery-critical was cancelled at its 55 minutes with nothing failed: the
-    # visitor's 3D suites run here, as the third part.
+    # Isolate GPU-heavy navigation and the two signed-in suites. All matrix
+    # entries are required by the aggregate check, including on a staging push.
     timeout-minutes: 55
     env:
       PYTHONPATH: .
@@ -1652,9 +1654,9 @@ jobs:
             tests/remediation/test_surface_textures_browser.cjs \
             tests/remediation/test_viewer_layers_browser.cjs
       # The signed-in page's states, in four parts (ACS_MEMBER_CASES names the cases of each; the
-      # suite refuses a name it does not know): two beside each of these two sets.
+      # suite refuses a name it does not know), two per signed-in runner.
       - name: Real Chromium signed-in page, its second device, notes, locks and refusals
-        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' && matrix.suite == 'scene' }}
+        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' && matrix.suite == 'member-history' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -1677,7 +1679,13 @@ jobs:
             tests/remediation/test_guest_roof_view.cjs \
             tests/remediation/test_guest_tap_gesture.cjs \
             tests/remediation/test_studio_approved_model_browser.cjs \
-            tests/remediation/test_member_studio_open_browser.cjs \
+            tests/remediation/test_member_studio_open_browser.cjs
+      - name: Real Chromium walk, studio panel and site views
+        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' && matrix.suite == 'navigation' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/ci_run.sh --log logs/delivery-viewers-navigation.log --label "delivery critical 3D viewers Chromium" --runner node \
             tests/remediation/test_member_studio_panel_browser.cjs \
             tests/remediation/test_member_studio_walk_browser.cjs \
             tests/remediation/test_member_studio_land_browser.cjs \
@@ -1696,7 +1704,7 @@ jobs:
             tests/remediation/test_cinema_browser.cjs \
             tests/remediation/test_moving_light_browser.cjs
       - name: Real Chromium signed-in page, its questions, boxes and ready designs
-        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' && matrix.suite == 'visitor' }}
+        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' && matrix.suite == 'member-questions' }}
         shell: bash
         run: |
           set -euo pipefail

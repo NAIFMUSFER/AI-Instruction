@@ -6997,12 +6997,103 @@ def edit_notes(brief):
     return [line[len(CHAT_UNCLEAR):] for line in brief.split("\n") if line.startswith(CHAT_UNCLEAR)]
 
 
+# A request can introduce a requirement the original description never gave.
+# Use the same reader and checks as an existing row. Require an instruction at
+# the head of its clause: a room mentioned as a landmark is not a new demand.
+_CHAT_WANT = re.compile(
+    r"^[^\w]*[وف]?(?:اريد|نريد|ابي|نبي|ابغي|ابغا|نبغي|نبغا|ودي|ودنا|بدي|بدنا|احتاج|نحتاج|مطلوب|"
+    r"اجعل(?:ها)?|خل(?:ي|ها|يها)?|حط|ضع|اضف|ضف|زد|زيد|زود|make|add|i want|i need)(?!\w)\s*[:=]?\s*")
+_CHAT_UNCERTAIN = re.compile(r"[؟?]|(?<!\w)(?:او|هل|ربما|ممكن|اختياري\w*|تقريبا?|or|maybe|optional)(?!\w)")
+_CHAT_LOCAL = re.compile(r"(?<!\w)[وف]?(?:[بل]?(?:ال)?|لل)(?:شقه|دور|طابق|وحده|flat|unit|floor|apartment)(?!\w)")
+_CHAT_LANDMARK = re.compile(r"(?<!\w)(?:قرب|بجانب|بجوار|حول|مجاور\w*|بالقرب|بين|امام|خلف|near|beside|around)(?!\w)")
+_CHAT_EXTRA = re.compile(r"(?<!\w)(?:اضافي\w*|زياده|اخري|additional|extra|more)(?!\w)")
+_CHAT_COUNTS = ("stated_room_count", "stated_parking_count", "stated_dock_count")
+_CHAT_BREAK = re.compile(r"[\n،,؛;!?؟]|(?<!\d)\.|\.(?!\d)|[ \t](?=و(?:[اأ]ريد|[اأ]حتاج|[اأ]ضف|اجعل|ضع|خل)(?!\w))")
+
+
+def _chat_clause(said, row):
+    """The original clause naming this value, including the target of «من … إلى …»."""
+    span = row.get("source_span") or {}
+    start, end = span.get("start"), span.get("end")
+    if type(start) is not int or type(end) is not int or not 0 <= start < end <= len(said):
+        return "", ""
+    a = max((m.end() for m in _CHAT_BREAK.finditer(said, 0, start)), default=0)
+    stop = _CHAT_BREAK.search(said, end)
+    b = stop.end() if stop and stop.group() in "؟?" else stop.start() if stop else len(said)
+    return said[a:b].strip(), plain(said[a:start]).lstrip()
+
+
+def _chat_scoped(row, clause):
+    """A count or dimension local to one unit is not a building-wide request."""
+    metric = row.get("metric")
+    if metric in _CHAT_COUNTS and (_EACH.search(clause) or _CHAT_EXTRA.search(clause)):
+        return True
+    return (metric in _CHAT_COUNTS + ("stated_room_size_m", "stated_room_area_m2")
+            and bool(_PER_FLAT.search(clause) or _CHAT_LOCAL.search(clause)))
+
+
+def _new_chat_rows(rows, asked, read, said, brief):
+    """Keep a clear first instruction in its owner's own words. No count inferred
+    from the candidate and no relative addition interpreted as a total. A first
+    request has no previous value to replace in the model's change summary."""
+    held = [r for r in rows if isinstance(r, dict)]
+    ids = {r.get("id") for r in held}
+    quotes = {}
+    disputed = {key for key, _, _, state, *_ in ruled_mentions(plain(said)) if state in ("ruled", "unclear")}
+    for new in read:
+        metric = new.get("metric")
+        presence = metric == "stated_space_present"
+        if presence:
+            key = new.get("key")
+            if not key or key in disputed or any(r.get("key") == key for r in held) or (
+                    key == "pool" and any(r.get("metric") == "stated_pool_size_m" for r in read)):
+                continue
+        elif new not in asked or any(_subject(r) == _subject(new) for r in held) or sum(
+                _subject(r) == _subject(new) for r in asked) != 1:
+            continue
+        quote, before = _chat_clause(said, new)
+        low = plain(quote)
+        if not _CHAT_WANT.match(low) and not (new.get("total") and not before):
+            continue
+        if (_CHAT_UNCERTAIN.search(low) or _REMOVES.search(low) or _chat_scoped(new, low)
+                or _CHAT_LANDMARK.search(before) or metric == "stated_pool_size_m" and "pool" in disputed):
+            continue
+        if presence and (not _CHAT_WANT.fullmatch(before) or before.strip() in ("اجعل", "خل", "خلي")):
+            continue
+        # A room's clear height after its dimensions is not the building's.
+        if metric == "stated_clear_height_m" and not _CHAT_WANT.fullmatch(before.removesuffix("ال")):
+            continue
+        if metric in _COUNT_SUBJECT and _ADD_REMOVE.search(low):
+            continue
+        if metric in ("stated_plot_m", LAND_AREA) and any(
+                r.get("metric") in ("stated_plot_m", LAND_AREA, "site_width_m", "site_depth_m") for r in held):
+            continue
+        if quote not in quotes:
+            brief += "\n" + CHAT_LEAD + ": " + quote
+            quotes[quote] = len(brief) - len(quote)
+        start = quotes[quote]
+        base = "chat-" + metric.removeprefix("stated_").replace("_", "-")
+        rid, n = base, 1
+        while rid in ids:
+            n += 1
+            rid = "%s-%d" % (base, n)
+        ids.add(rid)
+        saved = {k: v for k, v in new.items() if k not in ("total", "basis_said")}
+        saved.update(id=rid, source_id=CHAT_SOURCE, evidence=quote,
+                     source_span={"start": start, "end": start + len(quote)})
+        held.append(saved)
+        rows.append(saved)
+    if quotes:
+        rows[:] = [r for r in rows if not (isinstance(r, dict) and r.get("metric") == NONE_STATED)]
+    return brief
+
+
 def follow_chat_request(before, candidate, brief, requirements, text):
     """(brief, requirements, changes) for the version a chat edit makes: each
     row the owner's request changes follows it (see above), its evidence his
     request, said in a line added to the brief; ``changes`` is [(label, was,
     now)] in plain Arabic. Nothing changes when the request asks to keep the
-    requirements, states nothing a row is about, or is unclear (two values for
+    requirements, states no clear instruction, or is unclear (two values for
     one row, a size for one of several rooms of a kind)."""
     # The version is held to its brief as read now (current_rows), so the request meets that row.
     rows = [dict(r) if isinstance(r, dict) else r for r in current_rows(requirements, brief)]
@@ -7022,12 +7113,31 @@ def follow_chat_request(before, candidate, brief, requirements, text):
     asked = []
     read = request_rows(said)
     for r in read:
-        if r.get("metric") not in _FOLLOWED or adding and r.get("metric") == "stated_dock_count":
+        if r.get("metric") not in _FOLLOWED:
             continue
-        if adding and r.get("metric") == "stated_room_count" and not r.get("total"):
+        # «أضف مسبح، أريد ٤ غرف نوم» gives a total despite the other clause's
+        # addition. A continuation with no new directive keeps the original verb.
+        relative = adding
+        if adding and r.get("metric") in _CHAT_COUNTS:
+            clause = plain(_chat_clause(said, r)[0])
+            if _CHAT_WANT.match(clause) and not _ADD_REMOVE.search(clause):
+                relative = False
+        if relative and r.get("metric") == "stated_dock_count":
+            continue
+        if relative and r.get("metric") == "stated_room_count" and not r.get("total"):
             stepped.setdefault(r.get("family"), set()).add(r.get("expected"))
             continue
         asked.append(r)
+    # A scoped or ambiguous number cannot supersede a previous total, including
+    # an unresolved request beside a typed value.
+    uncertain = set()
+    for new in asked:
+        if new.get("metric") in _CHAT_COUNTS + ("stated_room_size_m", "stated_room_area_m2"):
+            quote, before_words = _chat_clause(said, new)
+            clause = plain(quote)
+            if _CHAT_UNCERTAIN.search(clause) or _chat_scoped(new, clause) or _CHAT_LANDMARK.search(before_words):
+                uncertain.add(_subject(new))
+    asked = [r for r in asked if _subject(r) not in uncertain]
     # A line the edit before left beside a value he typed (below) gives way to his newer word.
     rows = [r for r in rows if not (isinstance(r, dict) and r.get("source_id") == CHAT_SOURCE
                                     and str(r.get("id")).endswith(_BESIDE_TYPED) and any(_subject(r) == _subject(a) for a in asked))]
@@ -7035,11 +7145,15 @@ def follow_chat_request(before, candidate, brief, requirements, text):
     for index, row in enumerate(rows):
         if not isinstance(row, dict) or row.get("metric") not in _FOLLOWED:
             continue
+        if _subject(row) in uncertain:
+            continue
         same = [r for r in rows if isinstance(r, dict) and _subject(r) == _subject(row)]
         found = [r for r in asked if _subject(r) == _subject(row)]
         value = shown_now = uses = bound = None
         if found and len(same) == 1 and len({_value_of(r) for r in found}) == 1:
             new = found[0]
+            if row.get("flat_scope") != new.get("flat_scope"):
+                continue
             uses, bound = dock_uses(new) or None, new.get("bound")
             if _changes(new, row) and (row.get("metric") != "stated_room_size_m"
                                        or new.get("count", 1) == row.get("count", 1)):
@@ -7106,6 +7220,7 @@ def follow_chat_request(before, candidate, brief, requirements, text):
     brief = _follow_land(rows, asked, brief, changes)
     brief = _follow_absence(rows, read, low, brief, changes)
     brief = _follow_level_cap(rows, said, low, read, brief, changes)
+    brief = _new_chat_rows(rows, asked, read, said, brief)
     for note in _edit_unclear(said, low):
         brief = brief + "\n" + CHAT_UNCLEAR + note
     # «اجعل المجلس دائري»، «أضف قبة للمجلس»: a shape or an element ACS does not draw yet the

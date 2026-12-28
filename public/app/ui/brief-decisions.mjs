@@ -14,9 +14,8 @@ function differentDistribution(questions){
 const unanswered=q=>q.required&&!(q.count?/^[1-9]\d{0,3}$/.test(q.answer||''):q.options.some(([,v])=>v===q.answer));
 const flatLimit='المسودة على جهازك ترسم شقتين في كل دور حتى ٦ أدوار. احتفظ بالعدد الذي طلبته وتابع في حسابك، أو عدّل الوصف.';
 
-// Only the requested building can be drawn locally. The apartment path also
-// shows a confirmation of everything it cannot draw. The warehouse has no
-// such confirmation, so never silently drop a requested gate there.
+// Only the requested building can be drawn locally. A warehouse gate, for
+// instance, is outside the local design and cannot silently be dropped.
 function guestOffer({villa,original,questions,warnings},text){
   const site=localAccessRequest(text).label;
   const flats=differentDistribution(questions);
@@ -66,6 +65,16 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
   panel.setAttribute('aria-label','مراجعة الوصف قبل التصميم');
   const status=node('p',panel);
   status.setAttribute('role','status');
+  // A sign-in link, never a submit. The guest can start from their words
+  // without agreeing to this device's layout or completing its questions.
+  const direct=guest?node('a',panel):null;
+  if(direct){
+    direct.id='guestDirectDesign';
+    direct.href='/?signin=1';
+    direct.hidden=true;
+    node('strong',direct,'صمّم بالذكاء الاصطناعي بعد تسجيل الدخول');
+    node('small',direct,'ينتقل النص فقط. اكتب فيه المقاسات وعدد الأدوار، وراجع الوصف والتكلفة في مشروعك قبل التأكيد.');
+  }
   function read(){
     if(field.value.length>60000)throw new Error('الوصف طويل جدًا للمراجعة المحلية. اختصره إلى ٦٠ ألف حرف أو أقل.');
     return reviewBrief(field.value,context());
@@ -147,6 +156,8 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     body.replaceChildren();
     delete panel.dataset.review;
     if(guest){
+      direct.hidden=true;
+      direct.className='';
       delete panel.dataset.account;
       if(panel.dataset.buildingOnly){
         delete panel.dataset.buildingOnly;
@@ -182,6 +193,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     launch.textContent=remaining?(remaining===questions.length?'ابدأ الأسئلة':'تابع الأسئلة')+' · '+number(remaining):
       questions.length?'مراجعة الإجابات والموجز':'عرض موجز التصميم';
     const offer=guest&&guestOffer(model,field.value);
+    if(guest)direct.hidden=!!closedRequest(model.original);
     if(offer){
       panel.dataset.account=remaining?'pending':'ready';
       if(offer.note)node('p',body,offer.note).className='cw-guest-limit';
@@ -191,11 +203,11 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
       }
       if(fieldsHint)body.append(fieldsHint);
       node('p',body,(offer.note?'':'تصميم هذا المبنى يحتاج حسابًا مجانيًا. ')+'بعد الدخول اختر «استخدام وصف الزائر» في مشروعك.');
-      const link=node('a',body,'دخول لمتابعة الوصف');
-      if(fieldsHint)link.setAttribute('aria-describedby',fieldsHint.id);
-      link.href='/?signin=1';
-      link.className='cw-guest-continue';
-    }else node('p',body,'مراجعة مجانية قبل التصميم').className='cw-muted';
+      direct.className='cw-guest-continue';
+    }else if(!guest)node('p',body,'مراجعة مجانية قبل التصميم').className='cw-muted';
+    if(guest&&(!offer||panel.dataset.buildingOnly)){
+      node('p',body,'المسودة على جهازك محدودة بتوزيعات جاهزة ولا تستخدم الذكاء الاصطناعي.').className='guest-local-scope';
+    }
     return model;
   }
   function start(id){
@@ -426,7 +438,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
         // Finish the review without drawing, signing in or spending anything.
         // A deliberate press of the next action is still required. Escape and
         // × keep their normal focus return to the question launcher.
-        const next=guest?body.querySelector('.cw-guest-continue')||guestSubmit:
+        const next=guest?panel.querySelector('.cw-guest-continue')||guestSubmit:
           panel.closest('#cwDesigner')?.querySelector('#cwDesignFull');
         if(!next||next.disabled||!next.getClientRects().length)return;
         next.focus({preventScroll:true});
@@ -497,6 +509,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
   }
   field.addEventListener('input',()=>{
     clearTimeout(timer);
+    if(direct)direct.hidden=true;
     if(!writing){skipped.clear();close();}
     if(!field.value.trim()){history=[];render();return;}
     timer=setTimeout(render,220);

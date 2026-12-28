@@ -734,10 +734,28 @@ class TextDesignReview(unittest.TestCase):
             stale = judge.stamped(model, result, read=False)
             self.assertTrue(OD.DW.brief_review_pending(stale, [], text))
 
-    def test_a_missing_or_incomplete_brief_review_requires_explicit_acknowledgement(self):
+    def test_one_opening_cannot_prove_another_or_an_extra_request(self):
+        import acs_brief_judge as judge
+        model = json.loads(fixture.VILLA)
+        rooms = judge.indexed_rooms(model)
+        door = {"op": "connects", "ref": "r14", "other": "r15"}
+        wall = {"op": "touches", "ref": "r1", "other": "r4"}
+        kitchen = "المطبخ يفتح على غرفة الخادمة"
+        hall = "مجلس الرجال بجوار بهو المدخل"
+        self.assertTrue(judge._covered(kitchen, [door], rooms, [], set()))
+        self.assertTrue(judge._covered(hall, [wall], rooms, [], set()))
+        for words, proof in ((hall, [door]), (kitchen, [wall]), (kitchen + " وله شرفة", [door]),
+                             ("مجلس الرجال يفتح على بهو المدخل", [dict(wall, op="connects")]),
+                             ("المطبخ بجوار غرفة الخادمة ومجلس الرجال يفتح على بهو المدخل", [door, wall])):
+            self.assertFalse(judge._covered(words, proof, rooms, [], set()))
+        for key in ("typology", "interior_wall_t", "exterior_wall_t"):
+            changed = dict(model, meta=dict(model.get("meta", {}), **{key: 0.47}))
+            self.assertNotEqual(judge._basis(model, hall, []), judge._basis(changed, hall, []))
+
+    def test_unverified_full_design_stays_a_draft_even_with_acknowledgement(self):
         import tempfile
         import acs_brief_judge as judge
-        for state in ("recovered", "unavailable", "omitted", "unseen", "part", "unmet", "met"):
+        for state in ("recovered", "unavailable", "local_failure", "omitted", "unseen", "part", "unmet", "met"):
             with self.subTest(state=state), tempfile.TemporaryDirectory() as folder:
                 db = fixture.SQLitePlanStore(Path(folder) / "plan.sqlite3")
                 db.create_project(fixture.PROJECT, owner_id=fixture.ACTOR)
@@ -758,7 +776,10 @@ class TextDesignReview(unittest.TestCase):
 
                 # A reply recovered from storage has no follow-up callbacks.
                 options = {} if state == "recovered" else {"judge": review, "correct": lambda *args: None}
-                with patch.object(OD, "_update"), patch.object(OD, "_render", return_value={}), patch.object(OD, "_finish"):
+                from contextlib import nullcontext
+                check = (patch.object(judge, "indexed_rooms", side_effect=ValueError("offline"))
+                         if state == "local_failure" else nullcontext())
+                with check, patch.object(OD, "_update"), patch.object(OD, "_render", return_value={}), patch.object(OD, "_finish"):
                     OD.deliver(store, row, json.dumps({"building": json.loads(fixture.VILLA)}), **options)
                 view = fixture.S.view(store, fixture.PROJECT, fixture.ACTOR)
                 rid = view["head"]
@@ -776,15 +797,17 @@ class TextDesignReview(unittest.TestCase):
                     self.assertNotIn("grader_acknowledged", approve()["approval"])
                 else:
                     self.assertEqual(view["authority"]["grader"]["why"], "brief_review")
-                    for wrong in ({}, {"acknowledge_grader_unfinished": "yes"}):
+                    self.assertFalse(view["authority"]["can_approve_concept"])
+                    self.assertTrue(view["authority"]["brief_match_block"])
+                    if state in ("omitted", "local_failure", "recovered", "unavailable"):
+                        self.assertTrue(any(d["state"] == "unseen" and d["words"] == words
+                                            for d in view["brief_judgement"]["demands"]))
+                    for wrong in ({}, {"acknowledge_grader_unfinished": "yes"}, {"acknowledge_grader_unfinished": True}):
                         with self.assertRaises(fixture.PlanError) as refused:
                             approve(**wrong)
-                        self.assertEqual(refused.exception.code, "GRADER_UNFINISHED_ACKNOWLEDGEMENT_REQUIRED")
+                        self.assertEqual(refused.exception.code, "PLAN_NOT_READY")
                     self.assertIsNone(fixture.S.workspace(store, fixture.PROJECT, fixture.ACTOR).baseline)
-                    saved = approve(acknowledge_grader_unfinished=True)
-                    self.assertEqual(saved["approval"]["grader_acknowledged"], "unfinished")
-                    self.assertTrue(saved["persistence"]["approval_persisted"])
-                self.assertTrue(fixture.S.workspace(store, fixture.PROJECT, fixture.ACTOR).approved(rid))
+                self.assertEqual(bool(fixture.S.workspace(store, fixture.PROJECT, fixture.ACTOR).approved(rid)), state == "met")
 
 
 if __name__ == "__main__":

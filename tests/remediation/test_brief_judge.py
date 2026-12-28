@@ -466,7 +466,8 @@ class WholeDesign(KEPT.Paid):
                 self.setUp()
                 model, asked = self.design(*followups)
                 self.assertEqual((len(self.asked), asked), (2, ["brief-room-count", "brief-space-present"]))
-                self.assertIsNone(JUDGE.of(model))
+                self.assertEqual(JUDGE.of(model)["demands"], [])
+                self.assertIs(JUDGE.of(model)["match"]["pending"], True)
 
     def test_a_line_judged_right_is_corrected_and_read_again(self):
         model, asked = self.design(reply(self.ALL_MET), json.dumps(ADD, ensure_ascii=False), reply(self.ALL_MET, []))
@@ -514,7 +515,9 @@ class Record(unittest.TestCase):
         for said in ("الأرض: 18 × 28 م (504 م²)", "مقاس الدور من الخارج: 11.2 م", "وبُعده عن حد الأرض: الشمال 1.4 م، الجنوب 5.4 م، الشرق 1.4 م، الغرب 5.4 م", "بجانبها: ", "في جهة الشمال", "عدد الأدوار: 2", "غرفة نوم ٤ · bedroom · وحدة villa · 3.3 × 4.55 م",
                      "bedroom 4", "يفتح على: غرفة النوم الرئيسية", "خارج المبنى من جهة الغرب"):
             self.assertIn(said, facts)
-        self.assertNotIn("roof_", facts)
+        self.assertIn("## السطح", facts)
+        self.assertIn("سطح · roof_deck", facts)
+        self.assertNotIn("عدد الأدوار: 3", facts)
         street = {**LIVABLE, "site": {**LIVABLE["site"], "streets": ["N", "W"], "street_width_m": 40}}
         self.assertIn("الشوارع: الشمال، الغرب، وعرض شارع الشمال 40 م", JUDGE.facts(street))
         self.assertIn("ضلع الأرض على الشارع: الشمال 18 م وعمق الأرض عنه 28 م، الغرب 28 م وعمق الأرض عنه 18 م",

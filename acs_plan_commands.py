@@ -228,6 +228,7 @@ def _view_result(workspace: PlanLockWorkspace, action: str, revision_id: str,
             # This is only schematic readiness computed by the trusted workspace.
             # It is not statutory, structural or professional certification.
             "can_approve_concept": report.get("can_approve") is True,
+            **({"brief_match_block": report["brief_match_block"]} if report.get("brief_match_block") else {}),
             "construction_approved": False,
             # A plan transcribed from the owner's file is approved as such.
             **({"source_transcription": True} if report.get("transcription") is True else {}),
@@ -402,6 +403,10 @@ def execute_plan_command(workspace: PlanLockWorkspace, command: dict, *,
         # Review 2026-12-01 (#2): the independent grader's verdict is read here,
         # by the server, whatever the page sent.
         from acs_designer_workspace import grader_acknowledged
+        if workspace.head == expected:
+            reason = workspace.review(expected).get("brief_match_block")
+            if reason:
+                raise PlanError("PLAN_NOT_READY", reason)
         grader = grader_acknowledged(workspace.get(expected).model, command)
         receipt = workspace.approve(
             expected, expected_head=expected, actor_label=actor,

@@ -513,7 +513,7 @@ async function openGuestWorkspace() {
     input.placeholder = placeholder;
   }
   const local = $('genText');
-  local.textContent = 'إنشاء التصميم على جهازي';
+  local.textContent = 'معاينة مسودة على جهازي';
   // The original ghost hover style leaves white text on a pale background
   // after a tap, including when scrolling back from the confirmation card.
   local.classList.remove('acs-u-05', 'ghost');
@@ -545,6 +545,7 @@ async function openGuestWorkspace() {
   // A value the visitor chose where the description and a field disagree.
   A.guestFieldPreference = {};
   A.confirmGuestApartment = card.confirm;
+  A.confirmGuestWarehouse = card.confirmWarehouse;
   // A summary of an earlier description is never drawn after the visitor changes it.
   for (const id of ['descText','bldW','bldD','siteW','siteD','nFloors','bType'])
     $(id)?.addEventListener('input', () => { A.guestFieldPreference = {}; if (card.open) editConfirm(); });
@@ -643,6 +644,11 @@ async function openGuestWorkspace() {
   // a phone the villa refusal stayed above the apartment's question), and it is said once:
   // on a desktop the status line under the form repeated it beside the bar.
   let refusalShown = false;
+  // The sign-in route and its explanation belong to the previous description.
+  // Clear both as soon as the guest starts a different brief.
+  $('descText').addEventListener('input', () => {
+    if (inviteLink) { feedbackMessage(''); refusalShown = false; $('status').textContent = briefGuide; }
+  });
   const refusal = show => {
     show();
     refusalShown = true;

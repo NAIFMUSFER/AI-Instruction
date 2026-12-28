@@ -75,6 +75,7 @@ export const REQUEST_STALE='هذه المراجعة سبقت آخر تعديل �
 
 export function requestLead(judged){
   const list=judged.demands,n=state=>list.filter(d=>d.state===state).length,missing=n('unmet')+n('part');
+  if(judged.blocked)return 'التصميم مسودة. لم نتحقق من مطابقة الوصف كله. راجع البنود والقياسات قبل طلب التصحيح.';
   return ['قرأ الذكاء الاصطناعي وصفك كاملًا وقارنه بالتصميم: '+n('met')+' من '+list.length+' موجودة كما طلبت.',
     missing?REQUEST_MISSING:'',judged.stale===true?REQUEST_STALE:''].filter(Boolean).join(' ');
 }
@@ -104,7 +105,7 @@ export function fillRequest(anchor,judged){
     return li;
   };
   const of=(...states)=>states.flatMap(s=>list.filter(d=>d.state===s)),met=of('met');
-  lead.textContent=requestLead({demands:list,stale:judged.stale});
+  lead.textContent=requestLead({demands:list,stale:judged.stale,blocked:judged.blocked});
   open.replaceChildren(...of('unmet','part','recheck','unseen').map(item));
   fold.hidden=!met.length;
   fold.children[0].textContent='الموجود في التصميم ('+met.length+')';

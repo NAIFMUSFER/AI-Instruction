@@ -30,6 +30,7 @@ sys.path.insert(0, str(HERE.parents[1]))
 import acs_brief_check as BC  # noqa: E402
 from acs_plan_bridge import admit_bound_chat_edit_candidate, existing_geometry_verifier  # noqa: E402
 from acs_plan_lock_binding import PlanLockWorkspace  # noqa: E402
+from acs_plan_review import PlanError  # noqa: E402
 
 VILLA = json.loads((HERE / "fixtures" / "geometry" / "owner_villa_plan.json").read_text(encoding="utf-8"))
 BRIEF = "فيلا دور أرضي فيها 3 غرف نوم و6 حمامات"
@@ -168,6 +169,103 @@ class NothingElseChanges(unittest.TestCase):
     def test_a_brief_without_the_count(self):
         brief = "فيلا دور أرضي"
         self.assertEqual(follow(turned(bedrooms=1), "أضف غرفة نوم", brief=brief)[1:], ([r for r in BC.extract(brief)], []))
+
+
+class FirstInstructionInAnEdit(unittest.TestCase):
+    """The initial description did not give the details requested in this edit."""
+
+    def test_new_measures_are_not_limited_to_a_type_of_building(self):
+        for brief, request, metric, kind, expected in (
+                ("مدرسة", "أريد ١٢ فصلًا", "stated_room_count", "classroom", 12),
+                ("مستشفى", "أريد ٢٠ سريرًا", "stated_room_count", "bed", 20),
+                ("مبنى إداري", "أحتاج ٤ مكاتب", "stated_room_count", "office", 4),
+                ("عمارة", "أريد ٣ شقق في كل دور", "stated_units_per_level", None, 3),
+                ("مستودع", "أريد ٥ أرصفة تحميل", "stated_dock_count", None, 5),
+                ("مستودع", "اجعل الارتفاع الصافي ٨ م", "stated_clear_height_m", None, 8),
+                ("فندق", "أريد ٢٠ موقف", "stated_parking_count", None, 20),
+                ("فيلا", "أضف مسبح", "stated_space_present", "pool", 1),
+                ("فيلا", "اجعل المطبخ من ٤ × ٥ إلى ٥ × ٦ م", "stated_room_size_m", "kitchen", 30),
+                ("متحف", "اجعل المدخل من الشمال", "stated_entrance_side", "main", "N")):
+            with self.subTest(request):
+                original = BC.none_stated(brief)
+                updated, rows, changes = BC.follow_chat_request({}, {}, brief, original, request)
+                self.assertEqual(BC.none_stated(brief), original)
+                row, = rows
+                self.assertEqual((row["metric"], row.get("family") or row.get("key") or row.get("role"),
+                                  row["expected"]), (metric, kind, expected))
+                self.assertEqual((row["source_id"], row["evidence"]), (BC.CHAT_SOURCE, request))
+                start, end = (row["source_span"][key] for key in ("start", "end"))
+                self.assertEqual(updated[start:end], request)
+                self.assertEqual(changes, [], "there was no previous value to describe as replaced")
+                self.assertEqual(BC.current_rows(rows, updated), rows)
+
+    def test_two_new_totals_then_a_correction_do_not_duplicate_or_keep_the_old_count(self):
+        brief = "فيلا 🏠 دورين"
+        request = "أريد ٤ غرف نوم و٣ حمامات"
+        new, rows, _ = follow(VILLA, request, brief=brief)
+        self.assertEqual(new.count(request), 1)
+        self.assertEqual(counts(rows), {"bedroom": 4, "bathroom": 3})
+        ids = [r["id"] for r in rows]
+        self.assertEqual(len(ids), len(set(ids)))
+        held = BC.follow_chat_request(VILLA, VILLA, new, rows, "انقل نافذة الصالة")
+        self.assertEqual(held, (new, rows, []))
+        latest, now, changes = BC.follow_chat_request(VILLA, VILLA, new, rows, "اجعل غرف النوم ٥")
+        self.assertEqual(counts(now), {"bedroom": 5, "bathroom": 3})
+        self.assertEqual([r["id"] for r in now], ids)
+        self.assertEqual(changes, [(BEDROOMS, "4", "5")])
+        self.assertEqual(counts(rows), {"bedroom": 4, "bathroom": 3})
+        for row in now:
+            span = row["source_span"]
+            self.assertEqual(latest[span["start"]:span["end"]], row["evidence"])
+
+    def test_no_guessed_totals_from_steps_scope_landmarks_or_uncertainty(self):
+        brief = "فيلا دورين"
+        for request in ("أضف غرفتي نوم", "أضف ٣ مواقف", "أضف بابًا قرب المسبح", "أريد مسبح، بدون مسبح",
+                        "أريد مكتب قرب ٣ غرف نوم", "أريد موقفان إضافيان", "اجعل غرف النوم ٤ أو ٥",
+                        "أريد ٣ غرف نوم، أريد ٤ غرف نوم", "أريد ٤ غرف نوم؟", "لا أريد ٤ غرف نوم",
+                        "اجعل غرف النوم ٤ لكل شقة", "أريد ٣ غرف نوم بالشقة الخلفية", "أريد ٣ غرف نوم في الدور الأول",
+                        "أريد المطبخ ٤ × ٥ م للشقة الخلفية", "أريد غرفة نوم ٣ × ٣ م في كل شقة",
+                        "اجعل غرف النوم ٤ مع الحفاظ على المتطلبات"):
+            with self.subTest(request):
+                self.assertEqual(follow(VILLA, request, brief=brief), (brief, BC.extract(brief), []))
+        for request in ("اجعل غرف النوم ٤ لكل شقة", "اجعل غرف النوم ٤ أو ٥", "أريد ٤ غرف نوم؟"):
+            self.assertEqual(follow(VILLA, request), (BRIEF, BC.extract(BRIEF), []))
+
+    def test_an_addition_does_not_turn_a_separate_total_into_a_step(self):
+        for text in ("أضف مسبح، أريد ٤ غرف نوم", "أضف مسبح وأريد ٤ غرف نوم"):
+            for initial in ("فيلا دورين", BRIEF):
+                new, rows, _ = follow(VILLA, text, brief=initial)
+                self.assertEqual(counts(rows)["bedroom"], 4)
+                self.assertTrue(any(r.get("key") == "pool" for r in rows))
+                self.assertTrue(any(BEDROOMS in note for note in mismatches(VILLA, rows, new)))
+        _, rows, _ = follow(VILLA, "أضف غرفتي نوم، و٣ حمامات", brief="فيلا دورين")
+        self.assertEqual(counts(rows), {})
+
+    def test_unmet_first_request_needs_its_own_approval(self):
+        # The candidate changed only the majlis name, leaving four bedrooms.
+        model = json.loads((HERE / "fixtures/villa_program/villa_livable.json").read_text(encoding="utf-8"))["model"]
+        brief = "فيلا دورين"
+        ws = PlanLockWorkspace(verifier=existing_geometry_verifier)
+        first = ws.propose(copy.deepcopy(model), brief=brief, requirements=BC.extract(brief), expected_head=None, note="V1")
+        self.assertEqual(ws.review(first.id)["issues"], [])
+        model["floors"]["ground"]["rooms"][0]["name"] += " الرئيسي"
+        request = "اجعل غرف النوم ٥"
+        notes = [{"text": request + "\nمعرّف متابعة التعديل: task:0f6f3f3c-1a2b-4c3d-9e8f-0a1b2c3d4e5f"}]
+        edited = admit_bound_chat_edit_candidate(ws, notes, expected_head=first.id, candidate=model)
+        self.assertEqual(edited.brief, brief + "\n" + BC.CHAT_LEAD + ": " + request)
+        self.assertEqual(first.brief, brief)
+        issue, = ws.review(edited.id)["issues"]
+        self.assertEqual(issue["code"], "REQUIREMENT_MISMATCH")
+        self.assertEqual(issue["ask"]["drawn"], "4")
+        self.assertTrue(issue["ask"]["edit"])
+        self.assertEqual(issue["ask"]["tick"], "أقبل 4 بدل 5")
+        approval = dict(expected_head=edited.id, actor_label="QA", confirmed=True, acknowledge_concept_only=True)
+        for keys in ([], ["wrong-version"]):
+            with self.assertRaises(PlanError) as refused:
+                ws.approve(edited.id, acknowledge_unmet=keys, **approval)
+            self.assertEqual(refused.exception.code, "UNMET_ACKNOWLEDGEMENT_REQUIRED")
+        receipt = ws.approve(edited.id, acknowledge_unmet=[issue["ask"]["key"]], **approval)
+        self.assertEqual(receipt.revision_id, edited.id)
 
 
 class TheNewVersionIsHeldToIt(unittest.TestCase):

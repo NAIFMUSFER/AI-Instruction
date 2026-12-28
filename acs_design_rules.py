@@ -290,12 +290,15 @@ def _plot(brief, kind):
             + (", one more for each other unit" if home == PR.VILLA_UNITS else "")
             if villa else "%s a flat" % _m(d["parking_per_unit"]))
     said = RA.dwelling_kind({"meta": {"type": kind or "residential"}, "levels": [], "floors": {}}, brief)
-    return ("Every storey keeps to %s%% of the plot, the rest free at the rear. Where the brief gives no setback, the outer "
+    upper = "first floor" if villa else "first and typical floors"
+    return ("Saudi residential planning assumptions (MoMAH 2024). Ground floor up to %s%% of the plot, "
+            "%s up to %s%%. Leave residual space at the rear. Where the brief gives no setback, the outer "
             "walls keep 1/%d of the street's width: at least %s m from the main street%s, %s m from another; %s m%s from a "
             "neighbour; and %s m at the front until the cars are drawn inside the plot: %s.\n"
-            % (_m(d["coverage"] * 100), PR.STREET_PART, _m(d["front_min_m"]),
+            % (_m(d["coverage"] * 100), upper, _m(d["coverage_upper"] * 100), PR.STREET_PART, _m(d["front_min_m"]),
                " (%s m from one of %s m or more)" % (_m(d["front_wide_m"]), _m(PR.WIDE_STREET_M)) if villa else "",
                _m(d["street_min_m"]), _m(d["neighbor_m"]), tall, _m(PR.STALL_D), cars)
+            + ("" if villa else "Round required stalls up. For four or more dwellings provide accessible routes.\n")
             + _stair(brief, "villa" if villa and said == RA.SINGLE_DWELLING else "shared"))
 
 

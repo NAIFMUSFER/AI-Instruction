@@ -2417,6 +2417,10 @@ document.getElementById('genText').onclick=()=>{
     if(window.ACS.guest&&candidate?.meta?.acs_apartment?.source==='local_brief'&&window.ACS.confirmGuestApartment){
       statusEl.textContent='راجع ما فهمناه، ثم اضغط «ارسم».';
       window.ACS.confirmGuestApartment(candidate,draw);
+    } else if(window.ACS.guest&&candidate?.meta?.acs_warehouse&&program===txt&&window.ACS.confirmGuestWarehouse){
+      // Only incoming descriptions need a new review. A size edit already
+      // carries the previous accepted program and has its own choice of scope.
+      window.ACS.confirmGuestWarehouse(candidate,draw);
     } else draw();
   } catch(error) { failed(error); }
 };

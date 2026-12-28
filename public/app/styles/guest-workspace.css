@@ -768,3 +768,54 @@ body.acs-guest:not(.acs-member-studio) #left > #status[data-refused=true] { max-
 #guestDraftReview .guest-confirm-sizes td:first-child,
 #guestConfirm:has(#guestConfirmReview:not([hidden])) .guest-confirm-sizes td:first-child { white-space:normal; }
 #guestDraftReview bdi, #guestConfirm bdi { display:inline-block; max-width:100%; }
+
+/* One signed-in route at the current decision, never two competing links.
+   The isolated preview also suppresses every sign-in link, including its hint. */
+#guestClarifications #guestDirectDesign[hidden],
+:is(#acsPanelMake,#guestSoftwarePrompt):has(#guestConfirm:not([hidden]) a[href*="signin=1"]) #guestDirectDesign,
+#guestSoftwarePrompt:has(#guestSoftwareDesignerWay:not([hidden])) #guestDirectDesign,
+body:has(#guestDesignerInvite) #acsPanelMake #guestDirectDesign { display:none!important; }
+:is(#left,#guestSoftwareStudio) #guestClarifications a#guestDirectDesign:not([hidden]),
+:is(#left,#guestSoftwareStudio) #guestConfirm a#guestConfirmSizesDesigner,
+:is(#left,#guestSoftwareStudio) #guestConfirm a#guestConfirmDesigner,
+#guestSoftwareStudio #guestSoftwareDesigner {
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  box-sizing:border-box; min-height:46px; gap:3px; padding:9px 12px; margin:0;
+  text-decoration:none; text-align:center; white-space:normal; border-radius:10px;
+  color:var(--ui-on-primary); background:var(--ui-primary); border:1px solid var(--ui-primary);
+  font:700 15px/1.55 var(--ui-font);
+}
+#guestSoftwareStudio :is(#guestConfirm,#guestSoftwareDesigner) {
+  --ui-primary:var(--gs-review-link); --ui-on-primary:var(--gs-review-paper);
+  --ui-surface:var(--gs-review-surface); --ui-text:var(--gs-review-text);
+  --ui-warn-text:var(--gs-review-warning); --ui-warn-bg:var(--gs-review-attention);
+}
+:is(#left,#guestSoftwareStudio) #guestClarifications a#guestDirectDesign:not([hidden]) { margin-bottom:10px; }
+:is(#left,#guestSoftwareStudio) #guestClarifications #guestDirectDesign:not([hidden]) ~ button.cw-ask-start {
+  background:var(--ui-field); color:var(--ui-primary); border:1px solid currentColor;
+}
+:is(#left,#guestSoftwareStudio) :is(#guestDirectDesign,#guestConfirmSizesDesigner) small {
+  color:inherit; font:500 13px/1.55 var(--ui-font);
+}
+:is(#left,#guestSoftwareStudio) #guestClarifications .guest-local-scope { margin:5px 0 0; font-size:13px; }
+#guestConfirmReview { flex-basis:100%; box-sizing:border-box; }
+:is(#left,#guestSoftwareStudio) #guestConfirm:has(#guestConfirmSizesDesigner) #guestConfirmDraw:enabled {
+  color:var(--ui-primary); background:var(--ui-surface); border:1px solid var(--ui-primary);
+}
+:is(#left,#guestSoftwareStudio) #guestConfirmRequirements:not([hidden]) {
+  margin-block:12px; padding:10px; border-radius:10px; background:var(--ui-warn-bg);
+  color:var(--ui-warn-text); overflow-wrap:anywhere;
+}
+#guestConfirmRequirements h4 { margin:0 0 5px; font:700 15px/1.5 var(--ui-font); }
+#guestConfirmRequirements ol { margin:6px 0 0; padding-inline-start:22px; }
+:is(#left,#guestSoftwareStudio) #guestConfirmRequirements li {
+  color:inherit; padding-block:9px; font-size:14px; border-top:1px solid color-mix(in srgb,currentColor 25%,transparent);
+}
+#guestConfirmRequirements li span { white-space:pre-wrap; unicode-bidi:isolate; }
+:is(#left,#guestSoftwareStudio) #guestConfirmRequirements li small { display:block; font-size:13px; color:inherit; }
+:is(#left,#guestSoftwareStudio) #guestConfirmRequirements button {
+  min-height:44px; cursor:pointer; padding:6px 12px; margin-block-start:4px;
+  color:var(--ui-primary); background:var(--ui-surface); border-radius:8px;
+  font:650 14px/1.5 var(--ui-font); border:1px solid currentColor;
+}
+#guestConfirmRequirements .guest-more-requirements { width:100%; }

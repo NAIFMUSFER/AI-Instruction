@@ -410,12 +410,17 @@ class DesignerRoute(unittest.IsolatedAsyncioTestCase):
         asked.assert_not_called()
         self.assertEqual(description, D._task(D.clean_brief(self.BRIEF)))
 
-    async def test_on_the_designer_gets_the_two_nearest(self):
-        refs = [reference(fixture("villa_kit"), 1), reference(fixture("villa_kit"), 2)]
-        description, asked = await self.design("1", refs)
-        self.assertEqual(asked.call_args.args[1:], (self.BRIEF, None, 2), "two references")
-        self.assertEqual(description, D._task(D.clean_brief(self.BRIEF)) + "\n\n" + L.designer_block(refs))
-        self.assertIn(CLOSING_EN, description)
+    async def test_full_design_uses_only_the_client_even_when_quick_references_are_enabled(self):
+        description, asked = await self.design("1")
+        asked.assert_not_called()
+        self.assertEqual(description, D._task(D.clean_brief(self.BRIEF)))
+
+    async def test_custom_design_gets_no_neighbour(self):
+        self.BRIEF += "، مشغل خاص مرتبط بفناء جانبي دون مجلس"
+        description, asked = await self.design("1")
+        asked.assert_not_called()
+        self.assertEqual(description, D._task(D.clean_brief(self.BRIEF)))
+        self.assertEqual(description.count(self.BRIEF), 1)
 
 
 # ── the member's consent through the workspace route ────────────────────────

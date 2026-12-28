@@ -67,7 +67,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       <label for="descText">وصف المبنى</label><div id="guestSoftwareInput"></div>
       <p id="guestSoftwareError" role="alert" hidden></p>
       <p id="guestSoftwareDesignerWay" class="guest-software-designer" hidden><a id="guestSoftwareDesigner" href="/?signin=1">سجّل مجانًا وصمّم بوصفك</a></p>
-      <button id="guestSoftwareSubmit" type="submit" disabled>إنشاء التصميم</button>
+      <button id="guestSoftwareSubmit" type="submit" disabled>معاينة مسودة على جهازي</button>
       <button id="guestReturnDraft" type="button" hidden>العودة للمسودة دون تعديل</button>
     </form>
     </section>
