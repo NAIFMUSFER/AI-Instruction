@@ -44,6 +44,7 @@ AREA_TOL = 0.03        # 3 % of a stated area
 SOURCE_ID = "brief:text"
 CONFIRMED_ID = "brief:confirmed"     # read in his words, then confirmed by him in step 1 («راجعت الوصف والأرقام»)
 READ_IDS = (SOURCE_ID, CONFIRMED_ID)
+READ_MARK = "brief:read"             # a row an AI's reading of the brief gave (acs_facts.rows)
 DESIGNER_SOURCE = "designer:building"   # rows the import copied from the design itself (before #1)
 MAX_ROWS = 80
 NONE_STATED = "stated_none"
@@ -5389,6 +5390,8 @@ def _several_said(brief, row):
 def understood(row):
     """What ACS understood of one brief row, short and without «طلبتَ»: «5 غرف نوم»، «المجلس
     8 × 6 م صافيًا»، «بلا قبو». Never empty."""
+    if row.get("source_id") == READ_MARK:
+        return _understood_read(row)
     metric, n = row.get("metric"), row.get("expected")
     level = row.get("level") if type(row.get("level")) is int else None
     where = " في " + floor_name(level) if level is not None else ""
@@ -5429,6 +5432,44 @@ def understood(row):
     if metric == "stated_entrance_side":
         return "%s من %s" % (label or ENTRANCE_LABEL["main"], SIDE_NAME.get(n, said))
     return " ".join(x for x in (label, said) if x) or "ما ذكرته في وصفك"
+
+
+BOUND_SHOWN = {"min": " على الأقل", "max": " على الأكثر", "about": " تقريبًا"}
+_READ_COUNTS = {"stated_units_per_level": "unit", "stated_parking_count": "stall", "stated_dock_count": "dock"}
+# What a row of the reading is called, from its own words; «موجود» is no number of things.
+_READ_TEXT = {"stated_told": "{label}", "stated_unsupported": "{label}", "ensuite_bedroom_count": "{label}", ABSENT_METRIC: "بلا {label}",
+              "stated_plot_m": "أرض {shown}", "level_count": "{shown}", "stated_street": "{shown}", "stated_room_count": "{shown}",
+              **dict.fromkeys(_READ_COUNTS, "{shown}")}
+
+
+def _understood_read(row):
+    """understood() of a row that an AI's reading gave: «منها » for a part of another line, the thing with
+    its bound, then where («في كل شقة»), when («محجوز لاحقًا») and on which side. ``shown`` ends with the
+    bound already; a kind _ASK_COUNTS counts shows its bare number."""
+    metric, label, said = row.get("metric"), str(row.get("label") or ""), str(row.get("shown") or "")
+    part = row.get("master") is True or row.get("wc") is True          # «غرفتا نوم رئيسيتان»: counted in ``shown``
+    counts = _READ_COUNTS.get(metric) or (row.get("family") if metric == "stated_room_count" and not part else None)
+    bound = BOUND_SHOWN.get(row.get("bound"), "")
+    if counts in _ASK_COUNTS and said[:1].isdigit():
+        text = counted(row["expected"], counts) + bound
+    elif metric == "stated_space_present":
+        text = label if said == "موجود" else said
+    elif metric in _READ_TEXT:
+        text = _READ_TEXT[metric].format(label=label, shown=said)
+    elif metric == "stated_room_size_m":
+        text = understood(dict(row, source_id=None, level=None, bound=None, family=None if part else row.get("family"))) + bound
+    else:
+        text = understood(dict(row, source_id=None))
+    place = str(row.get("place") or "")
+    if place:
+        sized = metric in ("stated_room_size_m", "stated_room_area_m2") and not place.startswith("(")
+        text += ("، " if sized else " ") + place
+    text = "منها " * (row.get("part_of") is True) + text
+    if row.get("when") in WHEN_SHOWN:
+        text += " (%s)" % WHEN_SHOWN[row["when"]]
+    if row.get("side") in SIDE_NAME and metric in ("stated_dock_count", "stated_space_present", "stated_room_count", ABSENT_METRIC, FEATURE_METRIC):
+        text += " من " + SIDE_NAME[row["side"]]
+    return text
 
 
 def _told(row, drawn, tick=None, meant=None, **flags):
