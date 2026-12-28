@@ -106,12 +106,19 @@ def _needs_door(rid, room):
             and not any(k in said for k in CAR_WORDS))
 
 
+PIPE_CLEAR_M = 0.20        # م — أقل من ذلك بين جدارين لا يمر فيه أنبوب صرف
+
+
 def _pipe_space(b, room, side):
     """A shaft pipes and ducts run in, by its role or, with none, its name («منور خدمات»), with room
     left between its walls. Nobody stands in one, so MIN_ROOM_AREA is no measure of it: four shafts
-    of 0.85 x 0.95 m blocked the approval of a block of flats (28 Dec 2026)."""
+    of 0.85 x 0.95 m blocked the approval of a block of flats (28 Dec 2026). A store or a cupboard
+    beside one («void_store», «riser_cupboard») is a room like any other."""
     from acs_residential_access import shaft
-    return (shaft(room) or CA.core_kind(room) == "shaft") and side > RS.wall_t_of(b, room) + 0.01
+    meta = b.get("meta") if isinstance(b.get("meta"), dict) else {}
+    walls = [RS.wall_t_of(b, room)] + [v for v in (meta.get("interior_wall_t"),) if _finite(v) and v > 0]
+    return (shaft(room) and (CA.core_kind(room) == "shaft" or role_words(room)[0] == "void")
+            and side - min(walls) >= PIPE_CLEAR_M - 1e-6)
 
 
 def _whole_flat(rid, room):

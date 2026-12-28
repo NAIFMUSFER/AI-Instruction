@@ -187,6 +187,12 @@ console.log('PASS the forklift parking zone is named in Arabic');
     assert.equal(fault(message), null, 'an engineer\'s words, or a long line, leave the general title');
   assert.equal(faultTitle({code: 'ACS_GEOMETRY_FINDING', message: "[g] تداخل بين 'bed_1' و'hall' — أزِح إحداهما."}, text => text.replace("'bed_1'", '«غرفة النوم»').replace("'hall'", '«الصالة»')),
     'تداخل بين «غرفة النوم» و«الصالة»', 'in the owner\'s words for its rooms');
+  // Independent check, 28 December 2026: titles that lost the fault, or half a room's name.
+  assert.equal(fault('[u/bed] البروز رقم 1: نوعه غير معروف — اختر نصف دائري.'), 'البروز رقم 1: نوعه غير معروف');
+  assert.equal(fault('[u/bed] معلّق: 0% فقط من مسقطه يقع فوق حيّز في الدور الذي تحته — أعِد وضعه.'), 'معلّق: 0% فقط من مسقطه يقع فوق حيّز في الدور الذي تحته');
+  assert.equal(fault('[u/wc] نافذة تفصله عن «غرفة نوم. ثانية» — حوّلها.'), 'نافذة تفصله عن «غرفة نوم. ثانية»');
+  assert.equal(fault("[u] تداخل بين 'الصالة' و'غرفة (النوم): الرئيسية' — أزِح إحداهما."), "تداخل بين 'الصالة' و'غرفة (النوم): الرئيسية'");
+  assert.equal(fault('الموقع و الموقع يجب أن يكونا أكبر من صفر.'), null, 'a sentence that lost its words is no title');
   assert.equal(fault('[u/bed] بلا باب — أضِف باباً.', 'ROOM_NO_EXTERIOR_WINDOW'), null, 'a code with a title of its own keeps it');
   assert.deepEqual(placedTitles([{title: 'بلا باب', own: true, place: 'المكتب'}, {title: 'بلا باب', own: true, place: ''}, {title: 'رقم', place: 'المكتب'}]),
     ['بلا باب · المكتب', 'بلا باب', 'رقم'], 'a fault says where, even alone');

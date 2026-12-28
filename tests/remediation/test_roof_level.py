@@ -327,14 +327,25 @@ class RoofLevel(unittest.TestCase):
             shaft = {**room("s1", [6, 0, 0.85, 0.95]), **said}
             b = model([room("hall", [0, 0, 6, 6]), {k: v for k, v in shaft.items() if v is not None}])
             return [x for x in acs_validate.validate_building(b)[0] if "صغيرة جداً" in x]
-        for said in ({"role": "shaft"}, {"role": "service_duct"}, {"role": "riser"},
-                     {"role": None, "name": "منور خدمات"}):
+        for said in ({"role": "shaft"}, {"role": "service_duct"}, {"role": "riser"}, {"role": "منور خدمات"},
+                     {"role": None, "name": "منور خدمات"}, {"role": None, "name": "شافت كهرباء"}):
             self.assertEqual(small(**said), [], said)
+            # and nobody walks into one: no door is asked of it, by its role or by its name
+            shaft = {k: v for k, v in {**room("s1", [6, 0, 0.85, 0.95]), **said}.items() if v is not None}
+            shaft.pop("doors", None)
+            found = acs_validate.validate_building(model([room("hall", [0, 0, 6, 6]), shaft]))[0]
+            self.assertFalse([x for x in found if "/s1]" in x and "بلا باب" in x], (said, found))
         # What people stand in is measured as before, whatever the shaft beside it is called, and so
         # is a lift, a stair, a court, and a shaft whose walls leave nothing between them.
         for said in ({"role": "store"}, {"role": "store", "name": "منور خدمات"}, {"role": "lift"}, {"role": "stairs"},
-                     {"role": "courtyard"}, {"role": "shaft", "rect": [6, 0, 0.2, 0.95]}):
+                     {"role": "courtyard"}, {"role": "shaft", "rect": [6, 0, 0.2, 0.95]},
+                     {"role": "shaft", "rect": [6, 0, 0.25, 0.25]}, {"role": "void_store"}, {"role": "riser_cupboard"},
+                     {"role": None, "name": "مغسلة المنور"}):
             self.assertEqual(len(small(**said)), 1, said)
+        # Its walls are the building's inner ones where the plan states them: 0.4 m between two of 0.15 m.
+        b = model([room("hall", [0, 0, 6, 6]), {**room("s1", [6, 0, 0.4, 2.3]), "role": "shaft"}])
+        b["meta"] = {**b.get("meta", {}), "exterior_wall_t": 0.4, "interior_wall_t": 0.15}
+        self.assertFalse([x for x in acs_validate.validate_building(b)[0] if "صغيرة جداً" in x])
 
 
 class RoofBoundaryRegressions(unittest.TestCase):

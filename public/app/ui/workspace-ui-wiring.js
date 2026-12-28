@@ -23,7 +23,7 @@ import { approvedBand, createSiteBand, siteKind, siteLayout } from '../render/si
 import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { STAIR_CAVEAT, STAIR_IN_FILE, STAIR_REASONS } from '../core/stair-words.mjs';
-import { arrivingParts, stairPart } from '../core/stair-parts.mjs';
+import { arrivingParts, stairPart, walkedStair } from '../core/stair-parts.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample, askForCourt, askHalfSize, sampleDrawn, storeysNotDrawn } from '../core/local-apartment.mjs';
 import { NO_BUILDING_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, overTheDrawn, statesProgram } from '../core/written-change.mjs';
 import { namedType } from '../core/building-type.mjs';
@@ -383,7 +383,7 @@ function guestFrame(){
   for(const layer of Object.values(registry)){
     if(!layer.visible)continue;
     for(const mesh of layer.meshes){
-      if(!mesh.visible)continue;
+      if(!mesh.visible||mesh.userData.arrives===floorSel)continue;   // the stair below does not move the camera
       const approved=mesh.userData.acs_approved;
       if(approved?.site&&!(wall&&approved.name?.startsWith('SITE|boundary_wall|')))continue;
       part.setFromObject(mesh);
@@ -1808,7 +1808,7 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkRest(); h
 const WALK_STEP_UP=.45;
 let walkFloors=null;
 /* A tread, landing or rail of a stair: an object named a stair (stairs_…, درج, سلم). */
-function walkStairPart(o){const parts=String(o?.name||'').split('|');return parts[0]==='OBJ'&&/stair|درج|سلم/i.test(parts.slice(3).join('|'));}
+function walkStairPart(o){return walkedStair(o?.name);}
 function walkSurfaces(){
   if(walkFloors&&walkFloors.model===model&&walkFloors.ground===ground)return walkFloors;
   const floors=[],stairs=[];

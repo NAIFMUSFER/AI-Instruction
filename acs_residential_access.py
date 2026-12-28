@@ -1504,10 +1504,21 @@ def _too_narrow_to_pass(drawn,found):
 SHAFT_WORDS={'shaft','duct','riser','void'}
 
 def shaft(room):
-    """A room pipes run in, whatever they are called («pipe_shaft»); a lift's or a stair's is entered."""
-    from acs_core_align import core_kind
+    """A room pipes run in, whatever they are called («pipe_shaft»); a lift's or a stair's is entered.
+    With no role its name or id says it («منور خدمات»), and a role written in Arabic says it itself, as
+    acs_core_align reads them: a washroom named after the shaft beside it («مغسلة المنور») is a room, and
+    a «core» alone may hold the stair."""
+    import acs_core_align as CA
     from acs_geometry_contract import role_words
-    return bool(role_words(room)[1]&SHAFT_WORDS) and core_kind(room) not in ('stairs','lift')
+    if not isinstance(room,dict):return False
+    kind=CA.core_kind(room);role=str(room.get('role') or '').strip().lower()
+    silent=role in CA.SILENT_ROLES
+    if role.isascii() and not silent:
+        return bool(role_words(room)[1]&SHAFT_WORDS) and kind not in ('stairs','lift')
+    if kind!='shaft':return False
+    said=role if not silent else room.get('name') if CA.named_core(room.get('name')) else room.get('id')
+    words=CA._words(said)
+    return 'core' not in words and (CA._word_kinds(said)[0]=='shaft' or words[0] in CA.NAMELESS or words[0].isascii())
 
 def no_floor(room):
     """A space of an upper storey with nothing to stand on: a court and a light well are open to

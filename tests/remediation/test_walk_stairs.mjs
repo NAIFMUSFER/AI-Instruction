@@ -135,8 +135,16 @@ ok(!approvedStairPart('WALL|F0|stair_1_l0|wN_seg0',{})&&!approvedStairPart('FLOO
   ok(!to(0).length&&!to(3).length,'the street storey and the roof no stair reaches have none');
   ok(!parts.some(p=>p.room==='steps'&&rises.has(p.item)),'a few steps inside a storey reach no other');
   ok([...arrivingParts(flight(0,'long',0,6.4,34),storeys).values()].every(v=>v===2),'a stair past a storey counts for the one it reaches');
-  ok([...arrivingParts(flight(-1,'down',-3.5,0),[[-1,-3.5],[0,0]]).values()].length===6,'and one out of a basement');
+  ok(arrivingParts(flight(-1,'down',-3.5,0),[[-1,-3.5],[0,0]]).size===0,'the site covers what is under the street storey: a basement\'s stair adds nothing to it');
+  ok(arrivingParts(flight(-2,'deep',-7,-3.5),[[-2,-7],[-1,-3.5],[0,0]]).size===6,'and the upper basement shows the stair from the lower one');
   ok(arrivingParts([],storeys).size===0&&arrivingParts(parts,[]).size===0,'nothing drawn, or no storey known');
+  // A part of the stair itself, not a thing named after it (independent check, 28 December 2026).
+  const {stairPart}=await import('../../public/app/core/stair-parts.mjs');
+  for(const name of ['OBJ|F0|r|stair_room|flight_a_01','OBJ|F0|r|core_a|f1_t01','OBJ|F0|r|core_a|mid_landing','OBJ|F1|hall|درج0','OBJ|F0|hall|stairs1000','OBJ|F0|h|السلم الرئيسي0','OBJ|F0|h|Main Stairs1000','FURN|F0|h|stairs3'])
+    ok(stairPart(name),name+' is a stair');
+  for(const name of ['OBJ|F0|h|خزانة تحت الدرج0','OBJ|F0|h|عمود بجانب الدرج0','OBJ|F0|h|درابزين الدرج0','OBJ|F0|h|خزانة بثلاثة أدراج ودرج0','OBJ|F0|h|سلمان0','OBJ|F0|h|understair cupboard0','WALL|F0|stair_1|wN_seg0','OBJ|F0|level_0_stair_ne|box0'])
+    ok(!stairPart(name),name+' only names one');
+  ok(stairPart('OBJ|F0|r|x0',{acs_stair:{role:'tread'}})&&stairPart('OBJ|F0|r|x0',{acs_stair_room:{}}),'or as the file marks it');
   const viewer=await import('node:fs').then(fs=>fs.readFileSync(new URL('../../public/app/core/viewer.js',import.meta.url),'utf8'));
   ok(viewer.includes("const STAIR_STONE='"+STAIR_STONE+"'"),'one stone for the stairs of a model drawn here and of the server\'s file');
 }

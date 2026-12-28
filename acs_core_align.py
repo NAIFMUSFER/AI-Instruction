@@ -41,7 +41,7 @@ from acs_storey_names import floor_name, floors_text
 CORE_WORDS = {
     'stairs': ('stair', 'درج', 'سلم', 'سلالم'),
     'lift': ('lift', 'elevator', 'مصعد', 'مصاعد'),
-    'shaft': ('shaft', 'duct', 'riser', 'core', 'منور', 'ناظور'),
+    'shaft': ('shaft', 'duct', 'riser', 'core', 'منور', 'ناظور', 'شافت', 'دكت', 'داكت'),
 }
 CORE_AR = {'stairs': 'الدرج', 'lift': 'المصعد', 'shaft': 'المنور'}
 CORE_USE = {'stairs': 'stairs', 'lift': 'elevator'}    # the use every check reads (name_cores)

@@ -50,13 +50,13 @@ for (const [level, room] of [[-1, 'b_stair'], [0, 'g_stair']])
     return {item: m, level, room, top: new THREE.Box3().setFromObject(m).max.y};
   });
   const rises = arrivingParts(parts, model.levels.map(l => [l.index, l.elevation]));
-  for (const [from, to, floor] of [[-1, 0, 0], [0, 1, 3.5]]) {
+  for (const [from, to, floor] of [[0, 1, 3.5]]) {
     const all = parts.filter(p => p.level === from), shown = all.filter(p => rises.get(p.item) === to);
     assert.ok(shown.length >= 4 && shown.length < all.length, 'the last steps up to storey ' + to + ', not the whole stair: ' + shown.length + ' of ' + all.length);
     assert.ok(shown.every(p => p.top <= floor + .1 && p.top >= floor - ARRIVING_M), 'none far under its floor');
     assert.equal(Math.max(...all.map(p => p.top)), Math.max(...shown.map(p => p.top)), 'the top step among them');
   }
-  assert.equal(rises.size, [...rises.values()].filter(to => to === 0 || to === 1).length, 'the top storey starts none');
+  assert.ok([...rises.values()].every(to => to === 1), 'the top storey starts none, and the site covers what comes up to the street storey');
 }
 
 // Its own pieces are detailed as a compiled draft's are: found by place and size, and hidden with the show.

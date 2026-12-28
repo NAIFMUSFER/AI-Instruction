@@ -28,7 +28,7 @@ import {exportFileName} from './file-names.mjs';
 // The approved file's reading (glTF to GLB, node names, object sources), shared with the studio (owner 2026-12-17).
 import {approvedObjectSources,decodeBase64,detailGroupKey,embeddedGLB,glbFromDocument,nodeIdentity,objectSourceFromExtras} from '../core/approved-gltf.mjs';
 export {approvedObjectSources,decodeBase64,detailGroupKey,embeddedGLB,nodeIdentity,objectSourceFromExtras};
-import {arrivingParts,stairPart as approvedStairPart} from '../core/stair-parts.mjs';
+import {arrivingParts,stairPart,walkedStair as approvedStairPart} from '../core/stair-parts.mjs';
 export {approvedStairPart};
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 // Pictures inside a .glb come as blob: addresses; three reads them with fetch() where the browser
@@ -791,6 +791,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     const identity=nodeIdentity(name),box=new THREE.Box3().setFromObject(object);object.userData.acsBox=box;
     object.userData.acsViewerIdentity=identity;
     object.userData.acsStair=approvedStairPart(name,original.nodes?.[association?.nodes]?.extras);
+    object.userData.acsStairOwn=stairPart(name,original.nodes?.[association?.nodes]?.extras);
     object.userData.acsDoor=original.nodes?.[association?.nodes]?.extras?.acs_door;
     object.userData.acsOptionalWallFinish=original.nodes?.[association?.nodes]?.extras?.acs_optional_wall_finish;
     const siteFeature=original.nodes?.[association?.nodes]?.extras?.acs_site_feature;
@@ -833,8 +834,10 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     for(const mesh of stairFloors){const {level,room}=mesh.userData.acsViewerIdentity,key=level+'|'+room;if(level===null)continue;if(!byRoom.has(key))byRoom.set(key,{level,box:new THREE.Box3()});byRoom.get(key).box.union(mesh.userData.acsBox);}
     for(const {level,box} of byRoom.values()){if(!stairVoids.has(level))stairVoids.set(level,[]);stairVoids.get(level).push([box.min.x,box.min.z,box.max.x,box.max.z,box.max.y]);}
   }
+  // The file's own storeys: their index, kind and floor height.
+  const levelRows=[original.scenes?.[original.scene??0]?.extras?.acs_levels].filter(Array.isArray).flat();
   // A stair's last steps are shown with the storey they come up to as well (core/stair-parts.mjs).
-  const arriving=arrivingParts(stairParts.filter(mesh=>mesh.userData.acsViewerIdentity.level!==null).map(mesh=>({item:mesh,level:mesh.userData.acsViewerIdentity.level,room:mesh.userData.acsViewerIdentity.room,top:mesh.userData.acsBox.max.y})),
+  const arriving=arrivingParts(stairParts.filter(mesh=>mesh.userData.acsStairOwn&&mesh.userData.acsViewerIdentity.level!==null).map(mesh=>({item:mesh,level:mesh.userData.acsViewerIdentity.level,room:mesh.userData.acsViewerIdentity.room,top:mesh.userData.acsBox.max.y})),
     [...levels.keys()].map(index=>{const at=levelRows.find(row=>row?.index===index)?.elevation_m;
       return [index,Number.isFinite(at)?at:Math.max(...meshes.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='FLOOR'&&mesh.userData.acsViewerIdentity.level===index).map(mesh=>mesh.userData.acsBox.max.y))];}));
   const builtCenter=built.getCenter(new THREE.Vector3()),builtSize=built.getSize(new THREE.Vector3());
@@ -875,7 +878,6 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // counted, exported or added to the approved mesh list.
   // Only the compiler's explicit canonical level kind identifies a roof. Names
   // such as roof_bedroom remain ordinary occupied spaces when no kind is declared.
-  const levelRows=[original.scenes?.[original.scene??0]?.extras?.acs_levels].filter(Array.isArray).flat();
   const roofLevels=new Set(levelRows.filter(row=>Number.isSafeInteger(row?.index)&&row.kind==='roof'&&levels.has(row.index)).map(row=>row.index));
   const isRoofRow=row=>roofLevels.has(row.identity.level);
   const detailMaterials={

@@ -154,7 +154,7 @@ function approvedStudioRecord(gltf,building,revisionId,draft){
     const identity=nodeIdentity(original),site=identity.kind==='SITE';
     const source=Array.isArray(mesh.material)?mesh.material[0]:mesh.material;
     if(source)sources.add(source);
-    const [base,given=null]=String(source?.name||'').split('@'),stair=stairPart(original,extras)||identity.kind==='FURN'&&/stair/i.test(original.split('|').slice(3).join('|'));
+    const [base,given=null]=String(source?.name||'').split('@'),stair=stairPart(original,extras);
     const tint=given||(stair&&base==='concrete_m'?STAIR_STONE:null);
     // the same world place: attach() keeps it (the file's nodes carry no transform)
     group.attach(mesh);
