@@ -397,6 +397,9 @@ async function quickCase(page,press,context){
 async function designerCase(page,press,context){
  const name='فيلا بأدوات المجسّم',tag='designer-'+context.width;
  await designedVersion(page,press,context.backend,name);
+ const draft=await workspace(page,{action:'state'});
+ assert.equal(draft.authority.can_approve_concept,true,draft.authority.brief_match_block||'the imported villa passes the server review');
+ assert.ok(!draft.authority.brief_match_block,'the tools start from a verified design');
  await approve(page,press);
  const revisionId=(await workspace(page,{action:'state'})).head;
  const approvedModel=JSON.parse(Buffer.from((await workspace(page,{action:'artifact',format:'model',revision_id:revisionId})).data_base64,'base64').toString('utf8'));

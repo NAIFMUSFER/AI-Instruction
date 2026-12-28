@@ -720,6 +720,33 @@ class Design(unittest.IsolatedAsyncioTestCase):
 class TextDesignReview(unittest.TestCase):
     """Run the normal text reply decoder and persist a real concept approval."""
 
+    def test_managed_entrance_and_annex_require_a_real_geometric_match(self):
+        import acs_agent_designer as designer
+        import acs_brief_judge as judge
+        text = "فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م، مجلس رجال قرب المدخل، أربع غرف نوم ومصعد."
+
+        def pending(model, words):
+            rows = designer.requirements_for(model, [], words)
+            result = judge.require_match(model, words, rows, managed=True)
+            return judge.of(result)["match"]["pending"]
+
+        villa = json.loads(fixture.VILLA)
+        self.assertFalse(pending(villa, text))
+        for other in (text.replace("دورين", "ثلاثة أدوار"), text.replace("مجلس رجال", "مطبخ"),
+                      text.replace("قرب", "يفتح على"), text.replace("المدخل", "المدخل وله شرفة")):
+            self.assertTrue(pending(villa, other), other)
+        for change in ("floor", "opening", "distance"):
+            other = json.loads(fixture.VILLA)
+            rooms = judge.indexed_rooms(other)
+            if change == "floor":
+                other["levels"][-1]["name"] = "الدور الثاني"
+            elif change == "opening":
+                hall = rooms["r4"][1]
+                hall["doors"] = [d for d in hall["doors"] if d.get("to") != "exterior"]
+            else:
+                rooms["r1"][1]["rect"][2] -= 1
+            self.assertTrue(pending(other, text), change)
+
     def test_quoted_phrases_can_overlap_but_they_cannot_swallow_an_exclusion(self):
         import acs_brief_judge as judge
         for text, quotes in (

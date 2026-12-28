@@ -121,6 +121,7 @@ async function confirmDesign(page){
 }
 function assertConceptApproval(view,stage){
  const blockers=(view.review_findings||[]).slice(0,16).map(issue=>({code:issue.code,requirement_id:issue.requirement_id}));
+ assert.ok(!view.authority?.brief_match_block,stage+' must satisfy the brief: '+view.authority?.brief_match_block);
  assert.equal(view.authority?.can_approve_concept,true,stage+' must satisfy the actual canonical review: '+JSON.stringify(blockers));
 }
 
@@ -450,8 +451,8 @@ async function journey(page,width,actions){
  await statusHas(page,'لم يبدأ التصميم. وصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.');
  assert.equal((await sessions()).length,before,'cancelling the confirmation opens no session');
  assert.equal(await page.locator('#cwJobProgress').isVisible(),false);
- // A curved or angled shape never holds the design back: the confirmation names it apart
- // from what the design must meet. Room shapes stage 4 (2026-12-12): ACS draws a curved
+ // Curved shapes can be submitted, but approval still requires a match. The confirmation
+ // lists drawing limits separately. Room shapes stage 4 (2026-12-12): ACS draws a curved
  // front on the saved design where it fits («مجلس بواجهة نصف دائرية»), so it is not listed
  // before the start; its review says it when it does not fit. A round room is drawn only
  // in part («صالة دائرية»: one curved outside wall) and is listed with what is drawn of it.
@@ -460,9 +461,9 @@ async function journey(page,width,actions){
  await page.locator('#cwBrief').fill(BRIEF+'، ومجلس بواجهة نصف دائرية وصالة دائرية وسقف جملون');
  await page.locator('#cwDesignFull').click();
  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
- assert.ok(!(await page.locator('#cwPaidConfirmList li').allTextContents()).some(t=>t.includes('دائرية')||t.includes('جملون')),'not among what must be met');
+ assert.ok(!(await page.locator('#cwPaidConfirmList li').allTextContents()).some(t=>t.includes('دائرية')||t.includes('جملون')),'drawing limits are separate from measured inputs');
  assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ثم يقارن الذكاء الاصطناعي التصميم بوصفك كله إن تيسّر، ويعرض لك النتيجة بندًا بندًا.');
- assert.equal(await page.locator('#cwPaidConfirmNotDoneLead').textContent(),'في طلبك ما لا نرسمه بعد (2)، وننفّذ الباقي. لا يمنعك هذا من اعتماد التصميم، ويمكنك تعديل طلبك قبل البدء:');
+ assert.equal(await page.locator('#cwPaidConfirmNotDoneLead').textContent(),'في طلبك ما لا نرسمه بعد (2). سيبقى التصميم مسودة إذا لم تثبت مطابقة طلبك كاملًا. يمكنك تعديل الوصف قبل البدء.');
  assert.deepEqual(await page.locator('#cwPaidConfirmNotDoneList li').allTextContents(),
   ['«صالة دائرية»: يُرسم بجدار خارجي منحني — الغرفة الدائرية بالكامل غير مدعومة بعد',
    '«سقف جملون»: يُرسم السقف مستويًا — السقف المائل أو الجملون غير مدعوم بعد']);
@@ -553,6 +554,7 @@ async function journey(page,width,actions){
  assert.equal(await page.locator('#cwPlan line[data-site-feature="gate"]').count(),3,'the gates are marked on the boundary');
  assert.match(await page.locator('#cwExtent').textContent(),/المسبح بالأزرق الفاتح/);
  assertConceptApproval(view,'The imported designer villa');
+ assert.ok(view.brief_judgement.demands.some(d=>d.words===BRIEF&&d.state==='met'),'the measured brief includes the annex, rooms and proximity to the entrance');
  // 2. The designer's deliverables, without ACS's own checks or the agent's scripts.
  await page.locator('#cwDesignFiles').waitFor({state:'visible'});
  await page.waitForFunction(()=>document.querySelectorAll('#cwDesignFileList button').length>=8);
@@ -971,9 +973,59 @@ async function creditMidRun(page){
  console.log('PASS a design stopped mid-run by the provider\'s credit: ours, alerted on /health, the brief kept, its drawings listed, no «راجع وصفك», no «صمّم مرة أخرى», no banner over the card');
 }
 
-// Owner 2026-11-29: with «عندي مخطط جاهز أرفعه» the designer was sent only the
-// brief, and a generic villa came out instead of his plan. The saved drawing now
-// goes into the session, and the task holds the design to it.
+// Check the server independently of which acknowledgement boxes the page offers.
+async function approvalAttempt(page,head,acknowledge=false){
+ return page.evaluate(async({head,acknowledge})=>{
+  const session=await window.ACS_AUTH.freshSession();
+  try{await window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/plan/commands',
+   {action:'approve',expected_head:head,confirmed:true,acknowledge_concept_only:true,...(acknowledge?{acknowledge_grader_unfinished:true}:{})},session.access_token);
+   return {code:'approved'};}
+  catch(e){return {code:e.code,message:e.message};}
+ },{head,acknowledge});
+}
+
+// The same designer returns a villa with straight walls and a satisfied grader.
+// A requested curved room still needs evidence. Neither consent can replace it.
+async function unverifiedDescription(page){
+ mark('unverified description: submit');
+ await newProject(page,'مجلس بواجهة خاصة');
+ const brief='فيلا على أرض ٢٠×٣٠ م، مع مجلس بواجهة نصف دائرية';
+ await page.locator('#cwBrief').fill(brief);
+ const started=await confirmDesign(page);
+ assert.equal(started.status(),202);
+ assert.equal(started.request().postDataJSON().brief,brief,'the whole request reaches the designer');
+ assert.ok(!started.request().postDataJSON().source_id);
+ await designer('finish');
+ await statusHas(page,'اكتمل التصميم الكامل وحُفظ كنسخة جديدة',60000);
+ const status=await page.locator('#cwStatus').textContent();
+ assert.match(status,/مسودة/);
+ assert.match(status,/الاعتماد متوقف/);
+ assert.ok(!status.includes('راجعه واعتمده'),'no invitation to approve the blocked draft');
+ await page.locator('#cwReviewContent').waitFor({state:'visible'});
+ const view=await workspaceState(page),reason=view.authority.brief_match_block;
+ assert.ok(reason&&status.includes(reason),'the saved status explains the actual block');
+ assert.equal(view.authority.can_approve_concept,false);
+ assert.equal(view.brief_judgement.blocked,true);
+ assert.ok(view.brief_judgement.demands.some(d=>d.words===brief&&d.state==='unseen'),'the unproven request remains visible');
+ assert.equal(await page.locator('#cwNotDoneLead').textContent(),'تحتاج هذه البنود إلى مراجعة. الاعتماد متوقف حتى التحقق من الوصف.');
+ assert.match(await page.locator('#cwNotDoneList').textContent(),/نصف دائرية/);
+ assert.equal(await page.locator('#cwApprovalNote').textContent(),reason);
+ assert.equal(await page.locator('#cwGraderAckRow').isVisible(),false);
+ assert.equal(await page.locator('#cwApproveConfirmRow').isVisible(),false);
+ assert.equal(await page.locator('#cwApprove').isDisabled(),true);
+ mark('unverified description: both approval attempts refused');
+ for(const ack of [false,true]){
+  const refusal=await approvalAttempt(page,view.head,ack);
+  assert.equal(refusal.code,'PLAN_NOT_READY','approval with acknowledgement='+ack);
+  assert.ok(refusal.message.includes(reason),refusal.message);
+ }
+ const after=await workspaceState(page);
+ assert.equal(after.head,view.head);
+ assert.equal(after.history.find(v=>v.revision_id===after.head)?.state,'DRAFT');
+ assert.equal(after.authority.brief_match_block,reason);
+ console.log('PASS an unverified description stays a draft, even with explicit grader acknowledgement');
+}
+
 // Live QA 2026-11-29: the warehouse stopped at its budget before the grader
 // finished, its report described an earlier iteration (E-6) and no section was
 // delivered (E-12). The design is saved, and ACS says so plainly: when it is
@@ -982,13 +1034,17 @@ async function creditMidRun(page){
 // «no section» (review 57).
 const UNCONFIRMED_BUDGET='توقف المصمم عند حد تكلفة الجلسة قبل أن يكمل المقيّم المستقل مراجعته. التصميم محفوظ كما كتبه؛ راجعه مع تقرير المصمم ونتائج فحص ACS قبل الاعتماد.';
 const SECTION_MISSING='تعذّر على ACS فحص ملف المخططات PDF، فلم يتحقق من وجود مقطع رأسي للمبنى فيه؛ افتح الملف للتأكد.';
-async function filesDisagree(page){
+async function filesDisagree(page,tmp){
  mark('files disagree: new project');
  await newProject(page,'تقرير لا يطابق');
- await page.locator('#cwBrief').fill(BRIEF);
+ // A real uploaded drawing with no text brief retains the unfinished-grader
+ // acknowledgement. It must never override the text-to-plan match gate.
+ await attachDrawing(page,tmp);
+ await page.locator('#cwTypeChips [data-type="villa"]').click();
  mark('files disagree: confirm the design');
  const started=await confirmDesign(page);
  assert.equal(started.status(),202);
+ assert.ok(started.request().postDataJSON().source_id,'the uploaded drawing is the source');
  mark('files disagree: the stand-in finishes');
  await designer('finish',{stale:true});
  mark('files disagree: the saved design is said');
@@ -1026,11 +1082,11 @@ async function filesDisagree(page){
  await page.locator('#cwApproveConfirm').check();
  assert.equal(await page.locator('#cwApprove').isDisabled(),true,'the concept box alone does not approve it');
  mark('files disagree: approval refused by the server without the acknowledgement');
- const refused=await page.evaluate(async()=>{const session=await window.ACS_AUTH.freshSession(),state=await window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/workspace',{action:'state'},session.access_token);
-  try{await window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/plan/commands',{action:'approve',expected_head:state.head,confirmed:true,acknowledge_concept_only:true},session.access_token);return 'approved';}
-  catch(e){return String(e.code||'')+' '+String(e.message||'');}});
- assert.ok(refused.startsWith('GRADER_UNFINISHED_ACKNOWLEDGEMENT_REQUIRED'),'the server refuses it without the acknowledgement: '+refused);
- assert.ok(refused.includes('«لم يكتمل التحقق الآلي»'),refused);
+ const legacy=await workspaceState(page);
+ assert.ok(!legacy.authority.brief_match_block);
+ const refused=await approvalAttempt(page,legacy.head);
+ assert.equal(refused.code,'GRADER_UNFINISHED_ACKNOWLEDGEMENT_REQUIRED');
+ assert.ok(refused.message.includes('«لم يكتمل التحقق الآلي»'),refused.message);
  await page.locator('#cwGraderAck').check();
  assert.equal(await page.locator('#cwApprove').isDisabled(),false,'both boxes ticked, approval opens');
  if(SHOTS){await page.locator('.cw-approve-card').scrollIntoViewIfNeeded();await page.locator('.cw-approve-card').screenshot({path:path.join(SHOTS,'grader-acknowledgement-393.png')});}
@@ -1047,8 +1103,10 @@ async function filesDisagree(page){
  console.log('PASS a design whose files disagree at 393px: saved, and the grader\'s missing review, the report\'s differences and the missing section said when saved, above the files and atop the report; approved only with «لم يكتمل التحقق الآلي», checked by the server');
 }
 
-async function uploadedPlan(page,tmp){
- await newProject(page,'من مخططي');
+// Owner 2026-11-29: with «عندي مخطط جاهز أرفعه» the designer was sent only the
+// brief, and a generic villa came out instead of his plan. The saved drawing now
+// goes into the session, and the task holds the design to it.
+async function attachDrawing(page,tmp){
  await page.locator('#cwStartMode').selectOption('upload');
  assert.equal(await page.locator('#cwDesignFull').textContent(),'صمّم المشروع من مخططي المرفوع');
  const plan=path.join(tmp,'villa_plan.png');
@@ -1068,6 +1126,10 @@ im.save(sys.argv[1])`,plan]);
  await page.locator('#cwSourceScale').selectOption('written');
  await page.locator('#cwSourceNorth').selectOption('right');
  await page.locator('#cwSourceMode').selectOption('complete');
+}
+async function uploadedPlan(page,tmp){
+ await newProject(page,'من مخططي');
+ await attachDrawing(page,tmp);
  // Live QA 2026-12-11: one picture of both floors, with «عدد الأدوار» 2 (the smart reading fills it
  // from «دورين»), went nowhere: «التالي» and this button both wanted a different page per floor.
  // The designer reads every floor one drawing shows; «التالي» (one read per page) says so.
@@ -1220,7 +1282,7 @@ async function deletion(page){
    });
    await signIn(page);
    const cases=refuse?[['refusals',()=>refusals(page)],['failure reopened',()=>failureReopened(page)],['credit mid-run',()=>creditMidRun(page)],
-    ['files disagree',()=>filesDisagree(page)],['uploaded plan',()=>uploadedPlan(page,tmp)],['deletion',()=>deletion(page)]]
+    ['unverified description',()=>unverifiedDescription(page)],['files disagree',()=>filesDisagree(page,tmp)],['uploaded plan',()=>uploadedPlan(page,tmp)],['deletion',()=>deletion(page)]]
     :[['examples '+width,()=>examples(page,width)],['journey '+width,()=>journey(page,width,actions)]];
    for(const [label,run] of cases)await inTime(label,run);
    assert.deepEqual(errors,[],'no page errors');

@@ -235,6 +235,19 @@ class MatchedParts(unittest.TestCase):
             self.assertEqual(self.context('فيلا في '+pair+'، مطبخ ومجلس'), {})
         self.assertFalse(self.requests)
 
+    def test_no_riyadh_default_when_the_owner_gives_an_unindexed_location(self):
+        import acs_brief_check as B
+        for place in ('في حائل', 'بنجران', 'في بلجرشي', 'في ساحل مجهول', 'في الجبيل',
+                      '، الموقع: مكان جديد', '، حي غير معروف', 'في الرياض أو عرعر'):
+            text = 'فيلا ' + place + '، مطبخ'
+            self.assertIsNone(L._comparison_scope(B.plain(text), ()), text)
+            self.assertEqual(self.context(text), {})
+            self.assertEqual(self.parts(text), [])
+        self.assertFalse(self.requests)
+        self.assertIsNone(L._comparison_scope('villa in unknowncity', ()))
+        self.assertEqual(L._comparison_scope(B.plain('فيلا في وسط الأرض، مطبخ'), ()), '')
+        self.assertEqual(self.context('فيلا، مطبخ')['label_comparison']['scope'], 'Saudi Arabia')
+
     def test_only_explicit_labels_and_one_valid_read_with_mixed_requests(self):
         text = 'فيلا في الرياض، مطبخ 4×4، مجلس 6×6، غرفة لاختبار العدسات، بدون حمام'
         request = dict(action='design',brief=text)

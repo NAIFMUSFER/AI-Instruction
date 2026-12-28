@@ -565,6 +565,89 @@ class Record(unittest.TestCase):
             self.assertEqual(OD._report(text), note)
 
 
+class IndependentClaims(unittest.TestCase):
+    def setUp(self):
+        from designer_fake_api import VILLA
+        self.model = DW.parsed_building(VILLA, None)
+        self.rooms = JUDGE.indexed_rooms(self.model)
+
+    def pending(self, text, demands=None):
+        rows = D.requirements_for(self.model, [], text)
+        model = self.model
+        if demands is not None:
+            reply = JUDGE.result(json.dumps({"demands": demands}), text, [])
+            self.assertIsNotNone(reply)
+            model = JUDGE.stamped(model, reply)
+        checked = JUDGE.require_match(model, text, rows, managed=demands is None)
+        return JUDGE.of(checked)["match"]["pending"]
+
+    def test_a_room_label_cannot_assert_a_door_location_or_exclusion(self):
+        kitchen = self.rooms["r14"][1]
+        self.assertFalse(JUDGE.linked_rooms(kitchen, self.rooms["r1"][1]))
+        evidence = [dict(op="room", ref="r14")]
+        for text in ("المطبخ يفتح على مجلس الرجال", "المطبخ بجوار مجلس الرجال", "المطبخ قرب المدخل",
+                     "المطبخ في الشمال", "المطبخ جهة الغرب", "المطبخ مع مصعد زجاجي",
+                     "المطبخ بدون مصعد", "Kitchen next to terrace"):
+            with self.subTest(text=text):
+                kitchen["name"] = text
+                self.assertTrue(self.pending(text, [dict(words=text, state="met", evidence=evidence)]))
+
+    def test_a_genuine_wall_does_not_prove_another_claim_hidden_in_a_custom_name(self):
+        room = self.rooms["r14"][1]
+        self.assertTrue(JUDGE.linked_rooms(room, self.rooms["r15"][1]))
+        proof = [dict(op="touches", ref="r14", other="r15")]
+        for label, good in (("مشغل الزجاج", True), ("مشغل الزجاج قرب المدخل", False),
+                            ("مشغل الزجاج يفتح على مجلس الرجال", False)):
+            room["name"] = label
+            self.assertEqual(JUDGE._covered(label + " بجوار غرفة الخادمة", proof, self.rooms, [], set()), good)
+        near = self.rooms["r1"][1]
+        self.assertTrue(JUDGE.linked_rooms(near, self.rooms["r4"][1]))
+        for label, good in (("مشغل الزجاج", True), ("مشغل الزجاج يفتح على الحديقة", False)):
+            near["name"] = label
+            clauses = JUDGE._layout_phrases(self.model, label + " قرب المدخل", self.rooms,
+                                            [JUDGE._words_for_match(label)])
+            self.assertEqual(bool(clauses), good)
+
+    def test_operators_are_kept_even_if_the_reader_drops_them(self):
+        plot = "فيلا على أرض ٢٠×٣٠ م"
+        count = "٤ غرف نوم"
+        for sign in (">", "<", "≠", "≤", "≥", "❌"):
+            text = plot + "، " + sign + " " + count
+            with self.subTest(sign=sign):
+                self.assertTrue(self.pending(text))
+                self.assertTrue(self.pending(text, [dict(words=s, state="met") for s in (plot, count)]))
+        self.assertTrue(self.pending(plot + "، من >دورين وملحق علوي"))
+        self.assertTrue(self.pending(plot + "، بدون مصعد"))
+        self.assertFalse(self.pending("ممكن فيلا؟"))
+        self.assertFalse(self.pending(plot + "، مجلس رجال قرب المدخل؟"))
+        self.assertFalse(self.pending(plot + "، من دورين وملحق علوي"))
+
+
+class MeasuredUnits(unittest.TestCase):
+    def test_managed_design_needs_only_the_verified_pair_and_its_unit(self):
+        from designer_fake_api import VILLA
+        model = DW.parsed_building(VILLA, None)
+        for plot in ("٢٠×٣٠ م", "٢٠ × ٣٠م", "20x30 m", "20 في 30 متر"):
+            with self.subTest(plot=plot):
+                brief = "فيلا على أرض " + plot + "، أربع غرف نوم ومصعد."
+                rows = D.requirements_for(model, [], brief)
+                checked = JUDGE.require_match(model, brief, rows, managed=True)
+                self.assertFalse(JUDGE.of(checked)["match"]["pending"])
+
+    def test_no_free_unit_or_extra_claim(self):
+        def covered(text, evidence=("ارض 20 30",)):
+            return JUDGE._covered(text, None, {}, evidence, {"فيلا"})
+        self.assertTrue(covered("فيلا على أرض ٢٠×٣٠ م"))
+        self.assertFalse(covered("فيلا على أرض ٢٠×٣٠ م", ()))
+        self.assertFalse(covered("فيلا على أرض ٢٠×٣٠ م", ("ارض 20 35",)))
+        self.assertFalse(covered("فيلا على أرض ٢٠×٣٠ م", ("ارض 20", "30")))
+        for text in ("م", "م أرض 20×30", "أرض 20×30، م", "أرض 20×30 م م", "أرض 20×30 م²",
+                     "أرض 20×30 م2", "أرض 20×30 مم", "أرض 20×30 متر مربع", "أرض 20×30 م قرب المدخل",
+                     "أرض 20×30 م ومختبر خاص", "أرض 20×30 م بدون مصعد", "أرض 20 30 م"):
+            with self.subTest(text=text):
+                self.assertFalse(covered(text))
+
+
 class Paid(unittest.TestCase):
     def test_each_request_is_counted_inside_the_designs_own_limit(self):
         row = {"id": "11111111-1111-4111-8111-111111111111", "project_id": "p", "created_by": "a",

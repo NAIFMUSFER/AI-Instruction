@@ -1113,9 +1113,25 @@ _CITY_ALIASES = {
 }
 
 
+# A national comparison is for briefs without a location. Do not treat a
+# location missing from the index as if the owner had not specified one.
+_OTHER_PLACES = re.compile(
+    r"(?<!\w)[وف]?[بل]?(?:حائل|نجران|عرعر|رفحاء|العلا|القصيم|حفر\s+الباطن|عنيزه|الرس|الزلفي|"
+    r"بلجرشي|القطيف|راس\s+تنوره|بقيق|القريات|البكيريه|شروره|وادي\s+الدواسر|الدرعيه|"
+    r"الجبيل(?!\s+الصناعيه)|ha['’]?il|najran|arar|alula|al\s+ula|qassim|qatif)(?!\w)")
+_UNRESOLVED_PLACE = re.compile(
+    r"(?<!\w)(?:[وف]?[بل]?(?:ال)?(?:مدينه|محافظه|بلده|قريه|حي)|الموقع|city|location)"
+    r"(?:\s*[:=：]\s*|\s+)\w+|"
+    r"(?<!\w)(?:(?:فيلا|فله|منزل|بيت|عماره|مبني|سكني|سكنيه|الارض|ارض)\s+في\s+"
+    r"(?!(?:كل|الدور|الطابق|السطح|الارضي|وسط|منتصف|مقدمه|مؤخره|واجهه|الجهه|الركن)(?!\w))"
+    r"|(?:villa|house|plot|building)\s+in\s+)[^\W\d_]+")
+
+
 def _comparison_scope(text, places):
     """Empty means national. None means ambiguous, negated or explicitly unavailable."""
     import acs_brief_check as B
+    if _OTHER_PLACES.search(text):
+        return None
     mentioned = set()
     reader = B._Reader(text)
     for city in set(places).union(_CITY_ALIASES):
@@ -1137,7 +1153,7 @@ def _comparison_scope(text, places):
         return None
     if mentioned:
         return next(iter(mentioned))
-    if re.search(r"(?<!\w)[وف]?[بل]?(?:مدينه|محافظه)\s+\w+", text):
+    if _UNRESOLVED_PLACE.search(text):
         return None
     return ""
 

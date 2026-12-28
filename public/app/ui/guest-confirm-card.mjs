@@ -80,6 +80,15 @@ export function unverifiedRequirements(text, model) {
     const raw = text.slice(start, end), phrase = raw.trim();
     if (!/[\p{L}\p{N}]/u.test(phrase)) return;
     const normal = plain(phrase), parts = tokens(phrase);
+    // A stand-alone exclusion is already satisfied if this apartment really
+    // has no such level. Keep questions, qualifiers and mixed phrases visible.
+    const absent = normal.match(/^(?:بدون\s+(?:ال)?(ملحق|قبو|بدروم)|(?:ال)?(ملحق|قبو|بدروم)\s*[:：]\s*(?:بدون|لا|لا يوجد))$/u);
+    if (a && absent && model.levels?.length) {
+      const annex = (absent[1] || absent[2]) === 'ملحق';
+      const named = [...model.levels,...rooms].some(item => (annex ? /ملحق|annex/ : /قبو|بدروم|basement/).test(plain([item.name,item.kind,item.role,item.template].join(' '))));
+      const occupied = model.levels.filter(l => l.kind !== 'roof');
+      if (!named && occupied.length === a.occupied_levels && occupied.every(l => Number.isInteger(l.index) && l.index >= 0)) return;
+    }
     const numbers = parts.filter(word => /^\d/u.test(word));
     const dimensions = [...normal.matchAll(/(?<![\d.])(\d+(?:\.\d+)?)\s*(?:م(?:تر)?\s*)?(?:×|x|\*|في)\s*(\d+(?:\.\d+)?)/gu)];
     const counts = /(?:^|\s)(?:و)?(?:\d+|اثنان|اثنين|اثنتين|ثلاثه?|اربعه?|خمسه?|سته?)\s*(?:مطابخ|مطبخ|مجلس|مجالس|صاله|صالات|دور(?:ه|ات)\s+مياه|حمام|مكتب|مدخل|درج|مصعد)/u;

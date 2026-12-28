@@ -26,7 +26,7 @@ import {closeDialogsIn} from './dialogs.mjs';
 import {closeReport,ownerReport,showReport} from './design-report.mjs';
 import {CHANGED_AFTER,OTHER_WORDS,createRunWords,draftParts,dropDraft,hasDraft} from './step-one.mjs';
 import {createReadyExamples,leftRunning,showLeftRunning} from './ready-examples.mjs';
-import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows} from './not-done.mjs';
+import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows,unverifiedLead,pendingLead} from './not-done.mjs';
 import {linkedAccountLine} from './link-account.mjs';
 import {createReferenceConsent} from './reference-consent.mjs';
 import {memberStudio,studioDrafts,fitoutText} from './member-studio.mjs';
@@ -978,7 +978,7 @@ async function renderState(data, {keepStep=false}={}) {
   $('cwEditApprovalConfirm').checked=false;$('cwEditApprovalNotice').classList.remove('cw-asked');
   $('cwEditApprovalNotice').hidden=!data.history?.some(v=>v.revision_id===data.revision_id&&v.state==='APPROVED');
   $('cwAssumptionsCard').hidden=!fillAssumptions($('cwAssumptions'),data,ownerText);
-  fillNotDone($('cwNotDone'),$('cwNotDoneLead'),$('cwNotDoneList'),data.not_done,NOT_DONE_LEAD);
+  fillNotDone($('cwNotDone'),$('cwNotDoneLead'),$('cwNotDoneList'),data.not_done,data.authority?.brief_match_block?pendingLead:NOT_DONE_LEAD);
   fillRecord($('cwNotDone'),data,row=>run(()=>acceptRepair(row)));
   planUpload?.review(data);
   const details=contextDefaultsText(data.object_actions,packet?.revision);
@@ -1576,7 +1576,7 @@ async function refresh(rid, keepStep=false) {
 }
 // ``held`` (a full design's start only): {lead, items, more}, what the review will
 // hold the design to, one line each; notDone (B6): what ACS will not do, with «تعديل الطلب».
-function confirmPaid(text,go,title='بدء توليد بالذكاء الاصطناعي؟',held=null,notDone=held?.notDone||[],kind=''){
+function confirmPaid(text,go,title='بدء توليد بالذكاء الاصطناعي؟',held=null,notDone=held?.notDone||[],kind='',strict=false){
   text=kind+text;
   const dialog=$('cwPaidConfirm');$('cwPaidConfirmTitle').textContent=title;
   // With no description it is the drawing and the boxes that are sent, not «وصفك».
@@ -1590,9 +1590,10 @@ function confirmPaid(text,go,title='بدء توليد بالذكاء الاصط�
   $('cwPaidConfirmHeldLead').textContent=held?.lead||'';$('cwPaidConfirmHeldLead').hidden=!held?.lead;
   for(const item of held?.items||[])el('li',item,list);
   list.hidden=!list.children.length;$('cwPaidConfirmMore').textContent=held?.more||'';
-  const lines=fillNotDone($('cwPaidConfirmNotDone'),$('cwPaidConfirmNotDoneLead'),$('cwPaidConfirmNotDoneList'),notDone,notDoneLead),doubts=held?.doubts||[];
+  const explain=strict?unverifiedLead:notDoneLead;
+  const lines=fillNotDone($('cwPaidConfirmNotDone'),$('cwPaidConfirmNotDoneLead'),$('cwPaidConfirmNotDoneList'),notDone,explain),doubts=held?.doubts||[];
   fillDoubts($('cwPaidConfirmDoubts'),held,$('cwConfirmGenerate'),$('cwEditRequest'));$('cwEditRequest').hidden=!lines.length&&!doubts.length;
-  if(typeof dialog.showModal!=='function')return Promise.resolve(window.confirm(doubts.length?[...doubts,text].join('\n'):lines.length?text+'\n'+notDoneLead(lines.length,notDone.some(i=>i?.unread))+'\n'+lines.join('\n'):text));
+  if(typeof dialog.showModal!=='function')return Promise.resolve(window.confirm(doubts.length?[...doubts,text].join('\n'):lines.length?text+'\n'+explain(lines.length,notDone.some(i=>i?.unread))+'\n'+lines.join('\n'):text));
   return new Promise(resolve=>{dialog.returnValue='';dialog.addEventListener('close',()=>{if(dialog.returnValue==='edit')editRequest();resolve(dialog.returnValue==='go');},{once:true});dialog.showModal();$('cwCancelGenerate').focus({preventScroll:true});dialog.scrollTop=0;});
 }
 // «تعديل الطلب»: back to his description, nothing started.
@@ -1776,7 +1777,7 @@ async function designFull(){
   const note=typedNote(typed,false,!!brief);
   const holds=brief||stated.requirements.length||note?await designHeld(api,sent,stated.requirements,source,doubts,note,!!brief,[...typed.lines,...typed.same]):null;
   const kind=typePick.line(),go=uploaded?confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds,undefined,kind)
-    :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds,undefined,kind);
+    :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds,undefined,kind,true);
   const notStarted=()=>status('لم يبدأ التصميم. '+(uploaded?'مخططك المرفوع محفوظ في مشروعك'+keptHere(brief):BRIEF_KEPT_HERE));
   if(!await go){
     // «أعدّل وصفي»: the open question comes up beside the description, or the doubt is said there.
@@ -1793,7 +1794,7 @@ async function designFull(){
   let found=null;
   do{
   if(found){
-    if(!await confirmPaid('وجدنا هذا عند إرسال طلبك، ولم يبدأ شيء بعد.','ابدأ التصميم الكامل','بدء التصميم الكامل؟',designDoubt(found),undefined,kind)){notStarted();return;}
+    if(!await confirmPaid('وجدنا هذا عند إرسال طلبك، ولم يبدأ شيء بعد.','ابدأ التصميم الكامل','بدء التصميم الكامل؟',designDoubt(found),undefined,kind,!uploaded)){notStarted();return;}
     body.as_written=[...(body.as_written||[]),found];body.job_id=crypto.randomUUID();found=null;
   }
   beginJob(body.job_id,null,false,true);
@@ -2299,6 +2300,7 @@ async function handleJob(job) {
       }catch(e){}
     }
     const notes=job.kind==='design'?designNotices(job.notices):[];
+    const hold=state?.authority?.brief_match_block?' هذه نسخة مسودة. الاعتماد متوقف. '+state.authority.brief_match_block:'';
     // A plan read kept as a draft to correct (live 2026-11-30): said, not only in the assumptions.
     const draft=job.kind!=='design'&&(state?.planning_assumptions||[]).some(t=>typeof t==='string'&&t.includes('مسودة تحتاج تصحيحك'));
     if(draft){status('حُفظت قراءة مخططك كمسودة تحتاج تصحيحك: بعض الغرف قُصّت حيث تداخلت قراءتها، وأسماؤها في «افتراضات التصميم». صحّحها من محرر الغرف مقابل الأصل قبل الاعتماد.'+used);setBusy(false);return;}
@@ -2313,12 +2315,16 @@ async function handleJob(job) {
       status('تم حفظ المخطط كمسودة للنسخة '+packet.revision.version+'. '+fitoutText(state.edit_preview)+' راجعها قبل الاعتماد.'+used);
       setBusy(false);return;
     }
-    // What the version does not show of his words, as they were read: said where he reads it, never as a stop.
+    // Show the actual approval decision alongside the reported differences.
     const unread=(state?.differences||[]).length;
     if(unread&&job.kind!=='chat_edit'){
-      status(savedWithDifferences(unread,state.authority?.can_approve_concept!==true)+(notes.length?' وانتبه: '+notes.join(' '):'')+(job.kind==='design'?' وملفات التصميم (PDF وAutoCAD والمجسم والتقرير) في «ملفات التصميم».'+later:used));setBusy(false);return;
+      status(savedWithDifferences(unread,state.authority?.can_approve_concept!==true)+(notes.length?' وانتبه: '+notes.join(' '):'')+(job.kind==='design'?' وملفات التصميم (PDF وAutoCAD والمجسم والتقرير) في «ملفات التصميم».'+later:used)+hold);setBusy(false);return;
     }
     if(unread)used=' و'+waitingInApproval(unread)+used;
+    if(hold&&job.kind==='design'){
+      status('اكتمل التصميم الكامل وحُفظ كنسخة جديدة'+(notes.length?'، وقبل اعتماده انتبه: '+notes.join(' '):'.')+hold+' الملفات في «ملفات التصميم».'+later);
+      setBusy(false);return;
+    }
     status(job.kind==='design'?(notes.length?'اكتمل التصميم الكامل وحُفظ كنسخة جديدة، وقبل اعتماده انتبه: '+notes.join(' ')+' التفاصيل وملفاته في «ملفات التصميم».':'اكتمل التصميم الكامل وحُفظ كنسخة جديدة. راجعه واعتمده، وملفاته (PDF وAutoCAD والمجسم والتقرير) في «ملفات التصميم».')+later:(comparisonShown?'تم حفظ المخطط سحابيًا وعرض أثره المقاس من نسخة المصدر الدقيقة. راجعه قبل الاعتماد.':'تم حفظ المخطط سحابيًا. راجعه قبل الاعتماد.')+used);setBusy(false);return;
   }
   if(job.choice&&job.choice.kind==='generated_version'){

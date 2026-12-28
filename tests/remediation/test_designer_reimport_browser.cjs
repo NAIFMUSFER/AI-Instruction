@@ -131,9 +131,27 @@ async function reimport(page){
  assert.ok((await page.locator('#cwAssumptions li').first().textContent()).startsWith('أُعيد استيراد التصميم من ملف المصمم المحفوظ، ولم تُنقل إليه تعديلاتك اللاحقة: النسخة 2 «'+TOILETS+'»'));
  const codes=(view.review_findings||[]).map(f=>f.code);
  assert.ok(!codes.includes('WAREHOUSE_NO_LOADING_DOORS')&&!codes.includes('WAREHOUSE_DOCKS_FEWER_THAN_STATED'),'its docks are there: '+codes);
- // The review's own gates apply to it: the grader stopped at the budget, so approval waits for its acknowledgement.
- await page.locator('#cwGraderAckRow').waitFor({state:'visible'});
- assert.match(await page.locator('#cwGraderAckText').textContent(),/لم يكتمل التحقق الآلي/);
+ // The grader stopped at the budget. Re-import must keep that verdict, and a
+ // full design whose match is unverified cannot be approved by ticking a box.
+ assert.equal(view.authority.grader.verdict,'unfinished');
+ assert.equal(view.authority.can_approve_concept,false);
+ assert.match(view.authority.brief_match_block,/توجد فروق|لم تثبت مطابقة/);
+ assert.equal(await page.locator('#cwApprovalNote').textContent(),view.authority.brief_match_block);
+ assert.equal(await page.locator('#cwGraderAckRow').isHidden(),true);
+ assert.equal(await page.locator('#cwApproveConfirmRow').isHidden(),true);
+ assert.equal(await page.locator('#cwApprove').isDisabled(),true);
+ const refusal=await page.evaluate(async body=>{
+  const session=await window.ACS_AUTH.freshSession();
+  try{
+   await window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/plan/commands',body,session.access_token);
+   return 'approved';
+  }catch(error){return error.code;}
+ },{action:'approve',expected_head:view.head,confirmed:true,acknowledge_concept_only:true,
+   acknowledge_grader_unfinished:true,acknowledge_unmet:(view.differences||[]).map(line=>line.key)});
+ assert.equal(refusal,'PLAN_NOT_READY','the server enforces the same block even with all acknowledgements');
+ const unchanged=await workspace(page,{action:'state'});
+ assert.equal(unchanged.head,view.head);
+ assert.deepEqual(unchanged.history,view.history,'the refused approval leaves all three versions untouched');
  const after=await standIn();
  assert.deepEqual(after.content_reads,before.content_reads,'no file was asked of the provider');
  assert.equal(after.sessions.length,before.sessions.length,'no session was opened');

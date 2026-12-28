@@ -510,12 +510,43 @@ def _remove(words, phrase):
     return " ".join(re.sub(r"(?<!\w)و?" + re.escape(phrase) + r"(?!\w)", " ", words, count=1).split())
 
 
+# Word normalisation loses these operators. A measured equality cannot
+# establish an inequality or reverse the owner's explicit exclusion.
+_UNPROVED_OPERATOR = re.compile(r"[<>≤≥≠❌❎✗✘🚫]")
+_CLAIM_IN_NAME = re.compile(
+    r"(?<!\w)[وف]?(?:يفتح|تفتح|يتصل|تتصل|يطل|تطل|مطله?|مفتوحه? علي|باب مباشر|"
+    r"قرب|بقرب|بالقرب|قريبه? من|بجوار|بجانب|بمحاذاه|يجاور|تجاور|مجاوره?|ملاصقه?|جنب|"
+    r"بعيده? عن|امام|خلف|مقابل|بين|داخل|ضمن|في|جه[هت]|باتجاه|"
+    r"[بفل]?(?:ال)?(?:شمال|جنوب|شرق|غرب)(?:يه?)?|مع|بدون|دون|بلا|لا|ليست?|غير|"
+    r"next to|near|beside|adjacent to|opens|connects|inside|within|outside|"
+    r"north|south|east|west|with|without|not|no)(?!\w)")
+
+
+def _plain_room_name(value):
+    """A model's label identifies the room. It cannot certify a relation."""
+    return (isinstance(value, str) and 0 < len(value) <= 80
+            and not _UNPROVED_OPERATOR.search(value)
+            and not _CLAIM_IN_NAME.search(_words_for_match(value)))
+
+
 def _covered(words, proof, rooms, measures, types):
     # Consume only the linked room names and the relation actually measured.
     # Extra qualifiers, a denial, another use or an unevaluated size must remain.
-    left = _words_for_match(words)
-    if proof is not None and len(proof) != 1:
+    # Plot evidence can end at the second side, just before «م». Bind the
+    # linear unit to that exact measured phrase before punctuation is lost.
+    def measured_sides(match):
+        prefix = " " + _words_for_match(match.string[:match.end("sides")])
+        pair = " " + _words_for_match(match["sides"])
+        if any((" " + p).endswith(pair) and prefix.endswith((" " + p, " و" + p)) for p in measures):
+            return match["sides"]
+        return match[0]
+
+    left = _words_for_match(re.sub(
+        r"(?<![\w.])(?P<sides>\d+(?:\.\d+)?[ \t]*(?:×|x|في)[ \t]*\d+(?:\.\d+)?)[ \t]*(?:متر|م|m)(?!\w)",
+        measured_sides, BRIEF.plain(words)))
+    if _UNPROVED_OPERATOR.search(words) or (proof is not None and len(proof) != 1):
         return False
+    left = left.removeprefix("ممكن ")
     used, relations = set(), set()
     for e in proof or ():
         relation = e["op"]
@@ -532,7 +563,7 @@ def _covered(words, proof, rooms, measures, types):
                 continue
             used.add(ref)
             name = rooms[ref][1].get("name")
-            if not isinstance(name, str) or len(name) > 80:
+            if not _plain_room_name(name):
                 return False
             after = _remove(left, name)
             if after == left:
@@ -550,6 +581,59 @@ def _covered(words, proof, rooms, measures, types):
     filler = {"اريد", "ابغي", "ابي", "صمم", "لي", "تصميم", "علي", "مع", "في", "و", "فيها", "وفيها", "فيه",
               "please", "design", "a", "an", "on", "with", "the", "and"}
     return all(word in filler or word in types for word in left.split())
+
+
+def _layout_phrases(model, brief, rooms, measured):
+    """Prove compound floor counts and entrance proximity against actual rooms.
+    Only consume a complete phrase. Extra qualifiers still need their own evidence.
+    """
+    from acs_storey_names import below_grade, street_index
+    if _UNPROVED_OPERATOR.search(brief):
+        return []
+    levels = [level for level in _dicts(model.get("levels")) if level.get("kind") != "roof"]
+    if not levels or not all(type(level.get("index")) is int for level in levels):
+        return []
+    levels.sort(key=lambda level: level["index"])
+    phrases = []
+    text = _words_for_match(brief)
+    annexes = [level for level in levels if re.fullmatch(
+        r"(?:ال)?ملحق (?:ال)?علوي", _words_for_match(str(level.get("name", ""))))]
+    templates = {key for key, room in rooms.values() if _rect(room) and room.get("role") != "roof_deck"}
+    if (len(annexes) == 1 and annexes[0] is levels[-1] and len(levels) > 1
+            and [level["index"] for level in levels] == list(range(len(levels)))
+            and all(not below_grade(level) and level.get("template") in templates for level in levels)
+            and sum(level.get("template") == levels[-1].get("template") for level in levels) == 1):
+        for m in re.finditer(r"(?<!\w)(?:من )?(?:دورين|دوران|طابقين|طابقان|"
+                             r"(\w{1,12}) (?:ادوار|طوابق)) و(?:ال)?ملحق (?:ال)?علوي(?!\w)", text):
+            n = BRIEF._count(m[1]) if m[1] else 2
+            if n == len(levels) - 1:
+                phrases.append(m[0])
+    # A shared boundary with the actual street entrance is sufficient evidence
+    # for proximity alone. It does not prove a direct door or an accessible route.
+    street = street_index(levels)
+    ground = [l for l in levels if l["index"] == street]
+    if len(ground) != 1:
+        return phrases
+    ground_rooms = [r for t, r in rooms.values() if t == ground[0]["template"] and _rect(r)]
+    entrances = [r for r in ground_rooms if r.get("role") == "entrance"
+                 and any(d.get("to") == "exterior" and _n(d.get("width")) and d["width"] > 0
+                         and "خارج المبنى" in _doors(dict(r, doors=[d]), ground_rooms)
+                         for d in _dicts(r.get("doors")))]
+    if len(entrances) != 1:
+        return phrases
+    def name(words):
+        return [word.removeprefix("ال") for word in _words_for_match(words).split()]
+    for phrase in measured:
+        if not _plain_room_name(phrase) or not re.fullmatch(r"[ء-ي ]+", phrase):
+            continue
+        match = re.search(r"(?<!\w)" + re.escape(phrase) + r" (?:قرب|بجوار|بجانب|بمحاذاه) المدخل(?!\w)", text)
+        if not match:
+            continue
+        candidates = [r for _, r in rooms.values()
+                      if _plain_room_name(r.get("name")) and name(r["name"]) == name(phrase)]
+        if len(candidates) == 1 and candidates[0] in ground_rooms and linked_rooms(candidates[0], entrances[0]):
+            phrases.append(match[0])
+    return phrases
 
 
 def _basis(model, brief, rows):
@@ -589,6 +673,8 @@ def require_match(model, brief, rows, *, managed=False):
                        if row.get("metric") in metrics and row.get("confirmed") is True
                        and isinstance(row.get("evidence"), str) and row.get("id") not in questioned},
                       key=len, reverse=True)
+    measures = sorted(set(measures) | set(_layout_phrases(model, brief, rooms, measures)),
+                      key=len, reverse=True)
     if managed and not kept["demands"] and not DW.grader_state(model) and len(brief) <= 200:
         # The managed session has a separate grader but no per-room references.
         # Only independently measurable sentences can pass without those.
@@ -596,7 +682,9 @@ def require_match(model, brief, rows, *, managed=False):
     for d in kept["demands"]:
         if d["state"] == "met" and not _covered(d["words"], d.get("evidence"), rooms, measures, types):
             d.update(state="unseen", why="لم نجد في القياسات أو الفتحات ما يثبت هذا الطلب كاملًا.")
-    pending = bool(blocking or DW.grader_state(model) or DW.brief_review_pending(copy_of, rows, brief))
+    # A quote may leave out a symbol, so check the original brief too.
+    pending = bool(_UNPROVED_OPERATOR.search(brief) or blocking or DW.grader_state(model)
+                   or DW.brief_review_pending(copy_of, rows, brief))
     kept["match"] = {"basis": _basis(copy_of, brief, rows), "pending": pending}
     if pending and not DW.grader_state(copy_of):
         copy_of["meta"][DW.GRADER_KEY] = DW.grader_verdict("brief_review")

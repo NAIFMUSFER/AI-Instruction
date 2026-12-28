@@ -1668,6 +1668,25 @@ def _chosen_type(command, building):
     return {"building_type": chosen}
 
 
+def _brief_review_mode(row, command, judge=None):
+    """Use the original job's review path on both admission and re-import.
+
+    Uploaded drawings have their own checks. A text judgement requires its
+    evidence. Only an identified managed session may use the independently
+    measured description when no per-room judgement is available.
+    """
+    if command.get("source_id") is not None:
+        return False
+    if by_text(row) or judge is not None:
+        return True
+    if not command.get("require_match"):
+        return False
+    session = row["checkpoint"].get("session_id") if is_designer(row) else None
+    if command["require_match"] is True and isinstance(session, str) and session.strip():
+        return "managed"
+    return True
+
+
 def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
     """Save the design as a revision on the head the owner started from. ``judge``: the AI's
     own reading of the description against it, and ``correct``: one paid correction of what
@@ -1708,8 +1727,7 @@ def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
                                         on_progress=None, note=NOTE + SERVICE.adoption_marker(row["id"]),
                                         fresh_defaults=False, gate={},
                                         **({"correct": correct, "judge": judge,
-                                            "require_brief_review": (True if by_text(row) or judge is not None else
-                                                                     "managed" if command.get("require_match") else False)}
+                                            "require_brief_review": _brief_review_mode(row, command, judge)}
                                            if command.get("source_id") is None else {}))
     except PlanError as exc:
         if exc.code != "STALE_REVISION":
@@ -3259,7 +3277,7 @@ def _imported(store, project_id, actor_id, ws, row, *, expected=None, confirmed=
         return base, later, SERVICE._admit_generated(
             store, project_id, actor_id, admitted, building, ws, source_receipt=None, on_progress=None,
             note=REIMPORT_NOTE + reimport_marker(row["id"]), fresh_defaults=False, unchanged=repeats, gate={},
-            require_brief_review=not original.get("source_id") and (by_text(row) or original.get("require_match") is True))
+            require_brief_review=_brief_review_mode(row, original))
     except PlanError as exc:
         raise _arabic_refusal(exc) from None
 
