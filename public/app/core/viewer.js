@@ -2208,7 +2208,7 @@ const whPick=(form,notes,conflicts)=>(text,field,key,label)=>{
     else notes.push('وصفك يذكر '+label+' '+text.w+'×'+text.d+' م والحقل '+field.w+'×'+field.d+' م؛ اعتمدنا الوصف.');
   }
   return text||field;};
-function warehouseDimensions(txt,form,W,D){
+function warehouseDimensions(txt,form,W,D,resize=false){
   const t=whText(txt), found={building:[],plot:[]}, unclear=[], out={building:null,plot:null,notes:[]};
   for(const pair of warehousePairs(t)){
     const {w,d}=pair, {owner}=whOwner(t,pair);
@@ -2238,8 +2238,10 @@ function warehouseDimensions(txt,form,W,D){
     if(form) warehouseAsk('اذكر أبعاد المبنى أو الأرض بالمتر، مثل «الأرض 80×50» أو «المبنى 60×40».',['building_or_plot_size']);
     out.plot={w:W,d:D,source:'argument'};
   }
-  if(out.building&&out.plot&&(out.building.w>out.plot.w||out.building.d>out.plot.d))
+  if(out.building&&out.plot&&(out.building.w>out.plot.w||out.building.d>out.plot.d)){
+    if(resize)warehouseAsk('المبنى '+out.building.w+'×'+out.building.d+' م أكبر من الأرض '+out.plot.w+'×'+out.plot.d+' م. ما أبعاد الأرض الجديدة؟ أضفها إلى التعديل بعد كلمة «الأرض» أو عدّل المقاس.',['plot']);
     warehouseUnsupported('المبنى '+out.building.w+'×'+out.building.d+' م أكبر من الأرض '+out.plot.w+'×'+out.plot.d+' م. صحّح أحد المقاسين.');
+  }
   return out;
 }
 /* وصفٌ لا يسمّي قسماً يُعرض له النموذج الجاهز: على أرضه، أو بمقاس مبناه إن لم يذكر أرضاً. ومقاسٌ بلا «الأرض» أو
@@ -2558,6 +2560,14 @@ function warehouseFromText(txt, W, D, opt){
     if(positive===null){ if(sawNeg) excluded.push(Zd.ar); continue; }
     found.push(Object.assign({}, Zd, {clause:whClauseAt(t,positive)}));
   }
+  // A bare storage request is an open storage area, never an invented rack type.
+  if(!found.some(f=>['storage','shelf','bin'].includes(f.role))){
+    const storage=[...tz.matchAll(/(?<![ء-ي])و?(?:ال|لل|ل)?تخزين(?![ء-ي])/g)];
+    if(storage.some(m=>!negatedAt(cmap,m.index))){
+      if(storage.some(m=>negatedAt(cmap,m.index)))warehouseAsk('هل تريد منطقة تخزين؟ ورد طلبها واستبعادها.',['zones']);
+      found.push({id:'general_storage',ar:'منطقة تخزين',role:'storage',band:2,kind:'open',clause:''});
+    }
+  }
   // «تجهيز» غير الموصوف بالوارد («تجهيز الطلبات»، «منطقة تجهيز وشحن») تجهيزٌ للصادر. بلا كلمة
   // شحن في الوصف لا يُخترع له رصيف صادر (prepOnly).
   if(!found.some(f=>f.id==='dispatch')) for(const m of tz.matchAll(/تجهيز|staging/gi)){
@@ -2592,7 +2602,7 @@ function warehouseFromText(txt, W, D, opt){
   if(cold&&pal&&/مستودع|warehouse/i.test(cold.clause)){ found.splice(found.indexOf(pal),1); cold.ar='تخزين بالتات مبرّد'; }
   const rackRows=whRackRows(t,cmap), rowsZone=rackRows==null?null:found.find(f=>f.kind==='rack'&&f.rack==='pallet')||found.find(f=>f.kind==='rack');
   if(rowsZone) rowsZone.rows=rackRows;
-  const assumptions=[], cov=[], dims=warehouseDimensions(t,opt.form,W,D);
+  const assumptions=[], cov=[], dims=warehouseDimensions(opt.resize||t,opt.form,W,D,!!opt.resize);
   const assume=s=>{if(!assumptions.includes(s)) assumptions.push(s);};
   const hasZone=id=>found.some(f=>f.id===id&&!f.prepOnly);
   if(noDocks&&hasZone('inbound_docks'))

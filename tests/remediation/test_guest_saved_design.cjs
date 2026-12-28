@@ -44,6 +44,69 @@ const projects=page=>page.evaluate(async()=>{
 });
 const keptNames=all=>Object.entries(all).filter(([scope])=>scope!==MAIN).map(([,p])=>p.model.meta.name).sort();
 
+// Use the real browser catalog, without a studio autosave. Check event order in the same
+// task that sees the refusal, then replay an already stale catalog entry from another tab.
+async function failedArchive(browser){
+ const {context,backend}=await L.guestContext(browser,L.SIZES[1],ORIGIN);
+ try{
+  const page=await context.newPage();
+  await page.goto(ORIGIN+'/404.html');
+  const state=await page.evaluate(async model=>{
+   const {keepAsOwnProject}=await import('/app/trust/saved-design.mjs');
+   const {listGuestProjects}=await import('/app/ui/guest-projects.mjs');
+   const {ACS_TRUST}=await import('/app/trust/core.js');
+   const project={contract:'acs-local-project-payload/1',project_id:'default',model,notes:[],request_text:''};
+   const put=IDBObjectStore.prototype.put,drop=IDBFactory.prototype.deleteDatabase;
+   const events=[];
+   let deleted,scope;
+   try{
+    IDBObjectStore.prototype.put=function(...args){
+     if(this.name==='records'&&this.transaction.db.name.startsWith('acs_guest_draft_')){
+      scope=this.transaction.db.name;
+      throw new DOMException('full','QuotaExceededError');
+     }
+     return put.apply(this,args);
+    };
+    IDBFactory.prototype.deleteDatabase=function(name){
+     const request=drop.call(this,name);
+     if(name===scope)deleted=new Promise((resolve,reject)=>{
+      request.addEventListener('success',()=>{events.push('deleted');resolve();});
+      request.addEventListener('error',()=>reject(request.error));
+     });
+     return request;
+    };
+    try{await keepAsOwnProject(project);}catch(error){events.push(error.name);}
+    await deleted;
+   }finally{
+    IDBObjectStore.prototype.put=put;
+    IDBFactory.prototype.deleteDatabase=drop;
+   }
+   const names=async()=>(await indexedDB.databases()).map(row=>row.name);
+   const afterFailure=await names();
+   const catalog=IDBFactory.prototype.databases;
+   let stale,live;
+   try{
+    IDBFactory.prototype.databases=async()=>[{name:scope,version:2}];
+    stale=await listGuestProjects(ACS_TRUST,null);
+    live=await listGuestProjects({...ACS_TRUST,exportModel:()=>model},scope);
+   }finally{IDBFactory.prototype.databases=catalog;}
+   const afterListing=await names();
+   const retry=await keepAsOwnProject(project);
+   const listed=await listGuestProjects(ACS_TRUST,null);
+   return {events,afterFailure,stale,unsaved:live.rows.map(r=>r.unsaved),afterListing,
+    retried:listed.rows.map(row=>[row.scope===retry.scope,row.name])};
+  },house('تصميم الاستعادة'));
+  assert.deepEqual(state.events,['deleted','QuotaExceededError'],'cleanup completes before the quota refusal');
+  assert.deepEqual(state.afterFailure,[],'no partial archive survives');
+  assert.deepEqual(state.stale,{complete:true,rows:[]},'a stale name is not a project');
+  assert.deepEqual(state.unsaved,[true],'a missing live project is shown as unsaved');
+  assert.deepEqual(state.afterListing,[],'a read does not re-create the missing database');
+  assert.deepEqual(state.retried,[[true,'تصميم الاستعادة']],'retry produces one readable project');
+  assert.deepEqual(backend,[]);
+  console.log('PASS failed archive cleanup, stale list, unsaved current design and retry');
+ }finally{await context.close();}
+}
+
 async function replaced(browser,size){
  const at=text=>size.name+': '+text;
  const {context,backend}=await L.guestContext(browser,size,ORIGIN);
@@ -261,6 +324,6 @@ async function deletedWhileOpen(browser){
 
 (async()=>{
  const browser=await PW.launch();
- try{for(const size of L.SIZES)await replaced(browser,size);await whole(browser);await windows(browser);await deletedWhileOpen(browser);}
+ try{await failedArchive(browser);for(const size of L.SIZES)await replaced(browser,size);await whole(browser);await windows(browser);await deletedWhileOpen(browser);}
  finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

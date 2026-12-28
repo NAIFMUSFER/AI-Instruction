@@ -505,3 +505,51 @@ section('The shipped sample keeps its site and stays a warehouse.',()=>{
 });
 if(failed){console.log('FAILED '+failed+' warehouse local brief checks');process.exitCode=1;}
 else console.log('PASS warehouse local brief: '+checks+' checks');
+// A size change belongs to this customer's design. An earlier land statement
+// cannot be expanded as a side effect of a larger footprint request.
+async function checkResize(){
+  const {warehouseResize}=await import('../../public/app/core/written-change.mjs');
+  const original='حط لي هنجر على أرض 50×70، المبنى 30×40، وفيه مكتب ومنطقة استلام وتخزين وشحن';
+  const initial=genWith(original,50,70,{form:{}});
+  const edit='كبّر المستودع إلى 60×80';
+  const resize=(source,model,text)=>genWith(source,30,25,{form:{},resize:warehouseResize(text,model)});
+  const has=(b,id)=>rooms(b).some(r=>r.id===id&&r.rect[2]>0&&r.rect[3]>0);
+  assert.throws(()=>warehouseResize(edit,initial),e=>e.question&&e.missing[0]==='warehouse_resize_owner'&&
+    e.answers.join('/')==='المقاس للأرض/المقاس للمبنى');
+  assert.throws(()=>warehouseResize(edit,initial,false),e=>e.question&&e.missing[0]==='warehouse_program');
+  assert.throws(()=>resize(original,initial,edit+'. المقاس للمبنى.'),e=>e.question&&e.missing[0]==='plot');
+  const grown=resize(original,initial,edit+'. المقاس للأرض.');
+  assert.deepEqual(grown.site,{w:60,d:80});
+  assert.deepEqual(envelope(grown).rect,[15,20,30,40]);
+  assert.deepEqual(initial.site,{w:50,d:70});
+  const revised=resize(original,grown,'كبّر مبنى المستودع إلى ٣٥×٤٥');
+  assert.deepEqual(revised.site,grown.site);
+  assert.deepEqual(envelope(revised).rect.slice(2),[35,45]);
+  const both=resize(original,initial,edit+'. المقاس للمبنى. الأرض 100×120');
+  assert.deepEqual(both.site,{w:100,d:120});
+  assert.deepEqual(envelope(both).rect.slice(2),[60,80]);
+  for(const b of [initial,grown,revised,both]){
+    assert.ok(!b.meta.acs_warehouse.sample);
+    for(const id of ['general_storage','inventory_office','inbound_docks','outbound_docks'])assert.ok(has(b,id),id);
+    assert.ok(!has(b,'pallet_storage')&&!JSON.stringify(b).includes(original));
+  }
+  assert.equal(warehouseResize('عدّل الأرصفة',grown),null);
+  assert.equal(warehouseResize('كبّر المستودع إلى 60×80 وأضف خمسة أرصفة',grown),null);
+  assert.equal(warehouseResize('مستودع جديد على أرض 60×80',grown),null);
+  assert.equal(warehouseResize(edit,{meta:{acs_warehouse:{sample:true}}}),null);
+  const source=distribution('الشمالية'), distributionPlan=genWith(source,80,50,{form:{}});
+  const bigger=resize(source,distributionPlan,'كبّر المستودع إلى ٩٠×٦٠');
+  assert.deepEqual(bigger.site,{w:90,d:60});
+  for(const key of ['receiving','shipping','clear_height_m','rack_aisle_m','equipment'])
+    assert.deepEqual(bigger.meta.acs_warehouse[key],distributionPlan.meta.acs_warehouse[key],key);
+  for(const side of ['receiving','shipping'])
+    assert.equal(docks(bigger,side).reduce((n,d)=>n+d.dock.count,0),distributionPlan.meta.acs_warehouse[side].count);
+  assert.ok(has(bigger,'pallet_storage')&&!has(bigger,'general_storage'));
+  const cold=dammamBuilding('الغربية'), room=genWith(cold,60,40,{form:{}});
+  const coldEdit=resize(cold,room,'كبّر المستودع إلى 70×50');
+  assert.deepEqual(envelope(coldEdit).rect.slice(2),[70,50]);
+  assert.ok(has(coldEdit,'cold_storage')&&!has(coldEdit,'general_storage'));
+  assert.ok(!has(gen('مستودع على أرض 60×80 م للاستلام والشحن بدون تخزين',60,80),'general_storage'));
+  console.log('PASS warehouse resize scope, customer dimensions, storage, actual docks, missing source and new programs');
+}
+checkResize().catch(e=>{console.error(e);process.exitCode=1;});

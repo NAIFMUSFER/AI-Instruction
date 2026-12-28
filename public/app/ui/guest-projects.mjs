@@ -1,7 +1,6 @@
 /* «مشاريعي على هذا الجهاز»: every local guest project in this browser, with a
    link back to it, and the only way to move one to another device (download
-   the JSON, then import it there). Read-only: databases are opened without a
-   version, so listing never creates, upgrades or writes a project. */
+   the JSON, then import it there). Listing never creates, upgrades or writes a project. */
 const SCOPE = /^acs_guest_(project_v[12]|apartment_20x25_v[12]|draft_([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}))$/;
 const EARLIER = /_v1$/;
 const when = new Intl.DateTimeFormat('ar-SA-u-nu-latn-ca-gregory', {dateStyle: 'medium', timeStyle: 'short'});
@@ -39,10 +38,28 @@ function facts(model) {
   const w = model?.site?.w, d = model?.site?.d;
   return [Number.isFinite(w) && Number.isFinite(d) ? `${w} × ${d} م` : null, levels ? floors(levels) : null].filter(Boolean).join(' · ');
 }
+// Isolate just the measurements so an RTL list still shows width before depth.
+export function projectDetail(text) {
+  const detail = document.createElement('span');
+  const size = /\d+(?:\.\d+)? × \d+(?:\.\d+)?/.exec(text);
+  if (!size) { detail.textContent = text; return detail; }
+  const pair = document.createElement('bdi');
+  pair.dir = 'ltr';
+  pair.textContent = size[0];
+  detail.append(text.slice(0, size.index), pair, text.slice(size.index + size[0].length));
+  return detail;
+}
 async function readProject(scope, persistence) {
-  let db;
+  let db, missing = false;
   try {
-    db = await request(indexedDB.open(scope));
+    // A database can disappear after databases(), or the current project may never
+    // have been saved. Even opening without a version would create an empty database.
+    const opening = indexedDB.open(scope);
+    opening.onupgradeneeded = event => {
+      missing = event.oldVersion === 0;
+      opening.transaction.abort();
+    };
+    db = await request(opening);
     if (!db.objectStoreNames.contains('records')) return {scope, empty: true};
     const records = await request(db.transaction('records').objectStore('records').getAll());
     const pick = persistence.chooseRecovery(records);
@@ -51,7 +68,7 @@ async function readProject(scope, persistence) {
     const project = decoded?.ok ? decoded.project : null;
     if (!project?.model) return {scope, unreadable: true};
     return {scope, savedAt: pick.chosen.saved_at_ms, ...describeProject(project)};
-  } catch { return {scope, unreadable: true}; }
+  } catch { return missing ? {scope, empty: true, missing: true} : {scope, unreadable: true}; }
   finally { try { db?.close(); } catch {} }
 }
 
@@ -71,8 +88,8 @@ export async function listGuestProjects(A, currentScope) {
     row.behind = row.current && Boolean(row.savedAt) && !row.sample && A.guestWorkspace?.savedSubject?.() === 'example';
   }
   rows.sort((a, b) => Number(b.current) - Number(a.current) || (b.savedAt || 0) - (a.savedAt || 0));
-  // An earlier storage that holds nothing is not a project to list.
-  return {complete: names !== null, rows: rows.filter(row => !(row.earlier && row.empty && !row.current))};
+  // A missing database can only describe a project still on screen.
+  return {complete: names !== null, rows: rows.filter(row => row.current || !(row.missing || (row.earlier && row.empty)))};
 }
 
 /* Every design that gave way to another is kept here, so the list has its way out: asked
@@ -139,8 +156,7 @@ export async function openGuestProjectsDialog(A, currentScope) {
     const title = document.createElement('strong');
     title.textContent = row.unreadable ? 'مشروع تعذّرت قراءته' : row.empty ? 'مسودة فارغة' : row.name;
     item.append(title);
-    const detail = document.createElement('span');
-    detail.textContent = [row.earlier ? 'من نسخة سابقة للموقع' : null, row.facts, row.savedAt ? 'آخر حفظ: ' + when.format(row.savedAt) : row.unsaved ? 'لم يُحفظ بعد' : null].filter(Boolean).join(' · ');
+    const detail = projectDetail([row.earlier ? 'من نسخة سابقة للموقع' : null, row.facts, row.savedAt ? 'آخر حفظ: ' + when.format(row.savedAt) : row.unsaved ? 'لم يُحفظ بعد' : null].filter(Boolean).join(' · '));
     if (detail.textContent) item.append(detail);
     if (row.current && !row.behind) {
       const mark = document.createElement('em'); mark.textContent = 'المشروع المفتوح الآن'; item.append(mark);

@@ -24,7 +24,7 @@ import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { STAIR_CAVEAT, STAIR_IN_FILE, STAIR_REASONS } from '../core/stair-words.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample, askForCourt, askHalfSize, storeysNotDrawn } from '../core/local-apartment.mjs';
-import { NO_BUILDING_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, overTheDrawn, statesProgram } from '../core/written-change.mjs';
+import { NO_BUILDING_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, overTheDrawn, statesProgram, warehouseResize } from '../core/written-change.mjs';
 import { namedType } from '../core/building-type.mjs';
 import { sampleKind, villaSample } from '../core/villa-sample.mjs';
 import { assumeDoors, doorsSaid, dxfNotes, readDxfPlan, roomsFromList, SIGNED_IN_PATH, storeysAr, tooLarge, unitSaid } from '../core/plan-import.mjs';
@@ -2308,7 +2308,10 @@ function drawLocal(candidate,txt){
   return building;
 }
 /* المولّد المحلي الموحّد: يخدم «وصف نصّي» و«سريع» و«ملفات» بنفس القدرات */
-function buildLocal(txt,W,D,nF,form=localFormValues()){
+// Keep the accepted program private to this exact local model. Never reuse the
+// last text box value across another project, an example, or a failed edit.
+const warehousePrograms=new WeakMap();
+function buildLocal(txt,W,D,nF,form=localFormValues(),resize=null){
   const t=pickedType(txt);
   const selectedProgram=selectedType(txt);
   if(selectedProgram==='auto'||selectedProgram==='residential'){
@@ -2332,7 +2335,7 @@ function buildLocal(txt,W,D,nF,form=localFormValues()){
       error.code='LOCAL_WAREHOUSE_UNSUPPORTED'; error.question=true; error.missing=['shape']; error.designer=true;
       throw error;
     }
-    const ft=warehouseFromText(txt,w,d,{clear,strict,form,shapes});
+    const ft=warehouseFromText(txt,w,d,{clear,strict,form,shapes,resize});
     if(ft){
       attachObjects(ft.building, oi.objects);
       // meta already holds zone coverage/excluded/added — add only the object-level items
@@ -2372,8 +2375,13 @@ document.getElementById('genText').onclick=()=>{
       question:error.question===true,missing:error.missing||[],conflicts:error.conflicts||[],
       unsupported:error.code==='LOCAL_PROGRAM_UNSUPPORTED',proposal:error.proposal||null,answers:error.answers,designer:error.designer===true}}));
   };
-  let candidate;
-  try { candidate=buildLocal(txt,W,D,nF); }
+  let candidate,program=txt;
+  try {
+    const previous=window.ACS.guest&&warehousePrograms.get(lastBuilding);
+    const resize=window.ACS.guest&&warehouseResize(txt,lastBuilding,!!previous);
+    if(resize)program=previous;
+    candidate=buildLocal(program,W,D,nF,localFormValues(),resize);
+  }
   catch(error) {
     // Only words this page found no building in, and no storeys, flats or size of a new one, are answered as a change. Its own reason (a size, a count of storeys or
     // flats, a shape) is told as it is, with the way to the designer where it has one (checker, 27 December).
@@ -2397,6 +2405,8 @@ document.getElementById('genText').onclick=()=>{
     const draw=()=>{
       try {
         const building=drawLocal(candidate,txt);
+        if(window.ACS.guest&&candidate.meta?.acs_warehouse&&!candidate.meta.acs_warehouse.sample)
+          warehousePrograms.set(building,program);
         if(!kept)picked.value='auto';
         window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:{ok:true,building,note}}));
       } catch(error) { failed(error); }

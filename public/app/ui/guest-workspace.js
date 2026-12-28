@@ -8,7 +8,7 @@ import { journey } from '../core/journey.mjs';
 import { CHANGE_SCOPE } from '../core/written-change.mjs';
 import { installGuestRoomCard } from './guest-room-card.mjs';
 import { installGuestTour } from './guest-tour.mjs';
-import { openGuestProjectsDialog, listGuestProjects } from './guest-projects.mjs';
+import { openGuestProjectsDialog, listGuestProjects, projectDetail } from './guest-projects.mjs';
 import { installBackStep } from './back-step.mjs';
 import { installConfirmCard } from './guest-confirm-card.mjs';
 import { CHANGES_HERE } from '../trust/saved-design.mjs';
@@ -381,8 +381,7 @@ async function openGuestWorkspace() {
         if (holder.tagName === 'A') holder.href = row.href;
         const name = document.createElement('b');
         name.textContent = row.name;
-        const detail = document.createElement('span');
-        detail.textContent = open ? ['مفتوح الآن', row.facts].filter(Boolean).join(' · ') : row.facts || '';
+        const detail = projectDetail(open ? ['مفتوح الآن', row.facts].filter(Boolean).join(' · ') : row.facts || '');
         holder.append(name, detail);
         if (open) item.setAttribute('aria-current', 'true');
         item.append(holder);

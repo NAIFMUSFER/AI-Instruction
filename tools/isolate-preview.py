@@ -67,12 +67,30 @@ def main():
             code = replace_once(code, r'var googleAlias="[^"]+";', 'var googleAlias="";')
             code = re.sub('التصميم بالذكاء الاصطناعي: [^<]+</p>', 'الحسابات معطلة في هذه المعاينة.</p>', code)
         path.write_text(code, encoding='utf-8')
+    # A visitor must not be told to sign in when a request exceeds the local generator.
+    decisions = PUBLIC / 'app/ui/brief-decisions.mjs'
+    hints = decisions.read_text(encoding='utf-8')
+    for old, new in (
+        ('احتفظ بالعدد الذي طلبته وتابع في حسابك، أو عدّل الوصف.', 'لن نغيّر العدد الذي طلبته تلقائيًا. يمكنك تعديل الوصف لتجربة المسودة المحلية.'),
+        ('ينتقل نص الوصف فقط. تأكّد من ذكر المقاسات وعدد الأدوار فيه قبل الدخول.', 'تأكّد من ذكر المقاسات وعدد الأدوار في الوصف.'),
+        ("(offer.note?'':'تصميم هذا المبنى يحتاج حسابًا مجانيًا. ')+'بعد الدخول اختر «استخدام وصف الزائر» في مشروعك.'",
+         "'بعض تفاصيل طلبك تتجاوز إمكانات هذه المعاينة. يمكنك تعديل الوصف أو الاحتفاظ به.'"),
+        ('تابع بوصفك في حسابك أو عدّل الوصف قبل الرسم على جهازك.', 'عدّل الوصف قبل الرسم على جهازك. لن نستبدل طلبك بمثال جاهز.'),
+    ):
+        hints = replace_once(hints, re.escape(old), new)
+    decisions.write_text(hints, encoding='utf-8')
+    apartment = PUBLIC / 'app/core/local-apartment.mjs'
+    code = apartment.read_text(encoding='utf-8')
+    code = replace_once(code, re.escape('، أو سجّل مجانًا ليقرأ المصمم بالذكاء الاصطناعي كلامك كما كتبته.'), '.')
+    apartment.write_text(code, encoding='utf-8')
     for name in ('guest-workspace.js', 'guest-software-studio.mjs', 'guest-confirm-card.mjs'):
         path = PUBLIC / 'app/ui' / name
         code = path.read_text(encoding='utf-8')
         code = re.sub("لتصميم هذا المبنى سجّل مجانًا[^']+", 'المصمم المتصل غير متاح في المعاينة.', code)
         code = re.sub("تنفيذ الملاحظات بالذكاء الاصطناعي يكون من حسابك[^']+", 'التعديل بالذكاء الاصطناعي غير متاح في المعاينة.', code)
         code = code.replace(' أو «صمّم بمقاساتي»', '').replace(' أو «تابع مع المصمم»', '')
+        code = code.replace('لتصميم فيلا، اكتب وصفك ثم سجّل مجانًا.', 'تصميم فيلا مخصّصة غير متاح في هذه المعاينة.')
+        code = code.replace('تتوفر خدمة الذكاء في مساحة الحساب.', 'التعديل بالذكاء الاصطناعي غير متاح في المعاينة.')
         path.write_text(code, encoding='utf-8')
     css = PUBLIC / 'app/styles/app.css'
     css.write_text(css.read_text(encoding='utf-8') + CSS, encoding='utf-8')

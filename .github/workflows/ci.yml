@@ -20,8 +20,12 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, acs-staging-20261228]
   workflow_dispatch:
+
+# A staging push runs every required test under the public repository's standard
+# runners. Keep job logs in Actions without uploading extra storage artifacts.
+# Pull requests, workflow dispatch and main retain their original artifact policy.
 
 # A newer push to a pull request cancels its older run. A push to main never
 # cancels the run of the merge before it (audit V-03): main's every merge keeps
@@ -241,7 +245,7 @@ jobs:
                    tests/remediation/test_plan_upload_messages.py \
                    tests/remediation/test_residential_quality.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-python-contracts
           path: logs/
@@ -382,7 +386,7 @@ jobs:
                    tests/remediation/test_plan_import.mjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-js-parity
           path: logs/
@@ -515,7 +519,7 @@ jobs:
                    tests/remediation/test_local_apartment.mjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-chromium-browser
           path: logs/
@@ -556,7 +560,7 @@ jobs:
                --label "page boot and render modes" --runner "node" \
                    tests/deploy/verify_page_boot.js
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-chromium-page-boot
           path: logs/
@@ -626,7 +630,7 @@ jobs:
                    tests/remediation/test_approved_staging_browser.cjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-chromium-walks
           path: logs/
@@ -686,7 +690,7 @@ jobs:
                    tests/remediation/test_guest_sideways.cjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-chromium-visitor-pages
           path: logs/
@@ -716,7 +720,7 @@ jobs:
           mkdir -p logs
           python3 tests/security/test_security.py 2>&1 | tee logs/security.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-security
           path: logs/
@@ -752,7 +756,7 @@ jobs:
             echo "conformance and assistive-technology testing are outside CI."
           } 2>&1 | tee logs/accessibility.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-accessibility
           path: logs/
@@ -784,7 +788,7 @@ jobs:
         # (tools/regenerate_blocks.py); this catches anything else it left changed.
         run: git diff --exit-code
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-deploy-verification
           path: logs/
@@ -904,7 +908,7 @@ jobs:
           if (( rc_pip != 0 )); then exit "$rc_pip"; fi
           exit "$rc_npm"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-dependency-audit
           path: logs/
@@ -940,7 +944,7 @@ jobs:
             python3 tools/check_harness_encapsulation.py
           } 2>&1 | tee logs/build-frontend.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-build-frontend
           path: logs/
@@ -1169,7 +1173,7 @@ jobs:
             exit 1
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-docker-build
           path: logs/
@@ -1179,7 +1183,7 @@ jobs:
   test-logs:
     name: 10 · Collect every test log
     runs-on: ubuntu-latest
-    if: always()
+    if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
     needs:
       - python-contracts
       - js-parity
@@ -1535,7 +1539,7 @@ jobs:
             tests/remediation/test_designer_waiting_browser.cjs \
             tests/remediation/test_designer_reimport_browser.cjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-delivery-critical
           path: logs/
@@ -1673,7 +1677,7 @@ jobs:
             tests/remediation/test_member_page_state_browser.cjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-delivery-critical-viewers-${{ matrix.suite }}
           path: logs/
@@ -1718,7 +1722,7 @@ jobs:
           bash tools/ci_run.sh --log logs/postgres-schema.log --label "database schema" --runner "python" \
             tests/remediation/test_supabase_plan_store_schema.py $suites
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-postgres-schema
           path: logs/
@@ -1854,7 +1858,7 @@ jobs:
             tests/remediation/test_workspace_viewport_selection.mjs \
             tests/remediation/test_workspace_warehouse_exact_selection.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-plan-contracts
           path: logs/
