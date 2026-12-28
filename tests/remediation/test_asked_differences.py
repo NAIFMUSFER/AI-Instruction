@@ -24,6 +24,7 @@ import acs_brief_check as B  # noqa: E402
 import acs_brief_reader as BR  # noqa: E402
 import acs_dwelling_zoning as DZ  # noqa: E402
 import acs_plot_rules as P  # noqa: E402
+import acs_residential_access as AR  # noqa: E402
 import acs_site_features as SF  # noqa: E402
 import acs_villa_program as V  # noqa: E402
 import acs_workspace_service as S  # noqa: E402
@@ -49,6 +50,17 @@ def fixture(folder, name):
 def house():
     """A villa of two storeys and four bedrooms that ACS's own review approves."""
     return fixture("villa_program", "villa_livable")["model"]
+
+
+def one_home(model):
+    """``model`` typed as a villa, every room marked as the one home it is."""
+    model = copy.deepcopy(model)
+    model["meta"]["type"] = "villa"
+    model["meta"].pop("type_stated", None)
+    for floor in model["floors"].values():
+        for room in floor["rooms"]:
+            room["unit_id"] = "villa"
+    return model
 
 
 def with_storey(model, kind, name, source, stairs=True):
@@ -190,7 +202,10 @@ class Mark(unittest.TestCase):
 
     def test_two_lifts_are_not_understood_as_one(self):
         for brief, understood in (("فيلا دورين مع مصعدين", "مصعد، ولم نقرأ العدد"), ("فيلا دورين مع 3 مصاعد", "مصعد، ولم نقرأ العدد"),
-                                  ("فيلا دورين مع مصعد", "مصعد"), ("فيلا دورين مع المصعد", "مصعد")):
+                                  ("فيلا دورين مع مصعد", "مصعد"), ("فيلا دورين مع المصعد", "مصعد"),
+                                  # A number of something else, on the line above or before it.
+                                  ("فيلا سكنية.\nعدد الأدوار 2\nمصعد", "مصعد"), ("فيلا دورين، مساحة البناء 300 مصعد", "مصعد"),
+                                  ("فيلا سكنية.\nعدد غرف النوم 4 مصعد", "مصعد")):
             with self.subTest(brief=brief):
                 ask, = [i["ask"] for i in asked(reviewed(house(), brief)) if "صعد" in str(i["ask"]["understood"])]
                 self.assertEqual(ask["understood"], understood)
@@ -247,13 +262,51 @@ class RulesHold(unittest.TestCase):
                          "one that has to go gets no advice to add a stair")
 
     def test_flats_read_in_his_words_never_leave_a_villa_unchecked(self):
-        # Read as a building of flats, the villa's own way in is not checked: the line that says so holds.
-        row = {"id": "flats", "metric": "stated_units_per_level", "expected": 4, "label": "الشقق في كل دور", "source": "requested",
-               "source_id": "brief:text", "evidence": "4 شقق", "confirmed": True}
-        model = house()
-        model["meta"]["type"] = "villa"
-        report = reviewed(model, "في كل دور 4 شقق", [row])
-        self.assertEqual(([i["requirement_id"] for i in holding(report["issues"]) if i.get("requirement_id")], asked(report)), (["flats"], []))
+        # The plan is one house by its own type, drawn as one home: its way in is checked whatever his words
+        # name, so flats read in them (a neighbour's building, a later plan) are asked about and never stop it.
+        words = ("فيلا سكنية.", "مبنى سكني.", "عمارة سكنية.", "فيلا سكنية بجانب عمارة شقق.",
+                 "فيلا سكنية قريبة من عمارة فيها شقتان في كل دور.", "فيلا سكنية، وأفكر لاحقًا أن أجعل في كل دور شقتين للأولاد.")
+        model = one_home(house())
+        rooms = model["floors"]["ground"]["rooms"]
+        kitchen = next(r for r in rooms if r["role"] == "kitchen")
+        side, start, end = AR.entrance_wall(kitchen, rooms)[:3]
+        kitchen["doors"].append({"id": "yard_door", "edge": side, "offset": round(start + 0.7 - kitchen["rect"][0 if side in "NS" else 1], 2),
+                                 "width": 0.9, "height": 2.1})
+        shut = copy.deepcopy(model)     # the kitchen's own door to the yard is left, and no way in from the street
+        hall = next(r for r in shut["floors"]["ground"]["rooms"] if r["role"] == "entrance")
+        street, = [d for d in hall["doors"] if hall["id"] not in AR.ways_in(
+            [dict(r, doors=[x for x in r["doors"] if x is not d]) if r is hall else r for r in shut["floors"]["ground"]["rooms"]])]
+        hall["doors"].remove(street)
+        for brief in words:
+            with self.subTest(brief=brief):
+                sound, closed = reviewed(model, brief), reviewed(shut, brief)
+                self.assertEqual((holding(sound["issues"]), sound["can_approve"]), ([], True))
+                self.assertEqual(len(asked(sound)), 1 if "في كل دور" in brief else 0)
+                self.assertEqual(([i["code"] for i in holding(closed["issues"])], closed["can_approve"]),
+                                 (["RESIDENTIAL_ACCESS_DISCONNECTED"], False))
+        # Rooms marked as several homes in a plan typed as one house: which entrance is whose is not checked there.
+        several = copy.deepcopy(model)
+        for room in several["floors"]["upper"]["rooms"]:
+            room["unit_id"] = "b"
+        self.assertFalse(AR.one_house_drawn(several))
+        report = reviewed(several, "في كل دور 4 شقق")
+        self.assertIn("stated_units_per_level", {r["metric"] for r in rows_of("في كل دور 4 شقق")})
+        self.assertNotIn("brief-units-per-level", [i["requirement_id"] for i in asked(report)])
+
+    def test_one_home_is_known_by_its_type_or_by_its_one_mark(self):
+        model, bare = one_home(house()), one_home(house())
+        for room in (r for f in bare["floors"].values() for r in f["rooms"]):
+            room.pop("unit_id")
+        self.assertTrue(AR.one_house_drawn(model) and AR.one_house_drawn(bare))
+        for kind, marked, unmarked in (("residential", True, False), (None, True, False), ("apartment", False, False), ("shop", False, False)):
+            with self.subTest(kind=kind):
+                model["meta"]["type"] = bare["meta"]["type"] = kind
+                self.assertEqual((AR.one_house_drawn(model), AR.one_house_drawn(bare)), (marked, unmarked))
+        # The family's own rooms beside a flat that is marked: two homes, each by its own rule.
+        bare["meta"]["type"] = "villa"
+        for room in bare["floors"]["upper"]["rooms"]:
+            room["unit_id"] = "flat"
+        self.assertFalse(AR.one_house_drawn(bare))
 
     def test_a_storey_ruled_out_with_no_stair_keeps_its_stair_stop(self):
         for kind, name, source, brief in (("roof_annex", "الملحق العلوي", "upper", "فيلا دورين بدون ملحق"),
@@ -520,6 +573,20 @@ class View(Stored):
         head = S.accept_design_value(self.store, PROJECT, ACTOR, {"action": "accept_design_value", "expected_head": rid,
                                                                   "requirement_id": line["requirement_id"], "confirmed": True})["head"]
         shown = S.view(self.store, PROJECT, ACTOR)
+        self.assertTrue(shown["authority"]["can_approve_concept"], shown["review_findings"])
+        self.assertTrue(self.command(head, acknowledge_unmet=[l["key"] for l in shown["differences"]])["approval"])
+
+    def test_the_master_is_not_counted_again_among_the_other_bedrooms(self):
+        # 4 bedrooms are drawn: the master, and three others where he asked for four.
+        self.save("فيلا دورين، غرفة نوم رئيسية 5 × 4 م و4 غرف نوم مقاس كل غرفة 6 × 5 م")
+        lines = S.view(self.store, PROJECT, ACTOR)["differences"]
+        line, = [l for l in lines if "4 غرف نوم" in l["understood"]]
+        head = S.accept_design_value(self.store, PROJECT, ACTOR, {"action": "accept_design_value", "requirement_id": line["requirement_id"],
+                                                                  "expected_head": S.view(self.store, PROJECT, ACTOR)["head"], "confirmed": True})["head"]
+        shown = S.view(self.store, PROJECT, ACTOR)
+        row, = [r for r in shown["requirements"] if r["id"] == line["requirement_id"]]
+        self.assertEqual((row["count"], row["source_id"]), (3, "review:owner"))
+        self.assertIn("والعدد 3 بدل 4", shown["brief"], "the decision he made says that the number changed")
         self.assertTrue(shown["authority"]["can_approve_concept"], shown["review_findings"])
         self.assertTrue(self.command(head, acknowledge_unmet=[l["key"] for l in shown["differences"]])["approval"])
 

@@ -5347,6 +5347,10 @@ def _like(size, wanted):
 _UNCOUNTED = "، ولم نقرأ العدد"
 
 
+# A word whose own number follows it: «الأدوار 2»، «المواقف 3»، «عدد 4».
+_COUNTED_BEFORE = re.compile(r"(?:عدد|دور|ادوار|طوابق|مواقف|غرف|نوم|شقق|مساحه|ارض|بناء|عرض|عمق|طول|ارتفاع|شارع)$")
+
+
 def _several_said(brief, row):
     """Do his words say more than one of a thing whose number is not read («مصعدين»، «3 مصاعد»)?"""
     span, said = row.get("source_span"), row.get("evidence")
@@ -5355,7 +5359,13 @@ def _several_said(brief, row):
         return False
     a = span["start"]
     ending = re.match(r"\w*", brief[a + len(said):]).group(0)
-    return plain(ending) in ("ين", "ان") or (_count((plain(brief[:a]).split() or [""])[-1]) or 0) > 1
+    if plain(ending) in ("ين", "ان"):
+        return True
+    # The number stands right before the thing, on its own line, and ends nothing said before it:
+    # «عدد الأدوار 2» above «غرفة سائق» and «مساحة البناء 300 غرفة سائق» count no driver's room.
+    before = plain(brief[:a].rsplit("\n", 1)[-1]).split()
+    n = _count(before[-1]) if before else None
+    return bool(n) and 1 < n <= 20 and not (len(before) > 1 and _COUNTED_BEFORE.search(before[-2]))
 
 
 def understood(row):
@@ -5511,8 +5521,9 @@ def shown(row, value):
     return str(value)
 
 
-def design_value(model, row, brief=""):
-    """The design's own value for an ACCEPTABLE row, or None when it has none."""
+def design_value(model, row, brief="", rows=()):
+    """The design's own value for an ACCEPTABLE row, or None when it has none. ``rows``: every row of the
+    version, so that a room another stated size names (the master bedroom) is not this row's as well."""
     if row.get("metric") not in ACCEPTABLE:
         return None
     try:
@@ -5520,7 +5531,7 @@ def design_value(model, row, brief=""):
             # The one size its rooms have ([w, d]); where they differ (the flats of a floor),
             # each size they have ([[w, d], …], smallest first).
             import acs_room_dimensions as RD
-            rooms = next((rooms for _, rooms in RD.size_targets(model, [row])), [])
+            rooms = RD.rooms_of(model, row, rows)
             one = RD.built_size(model, row, rooms)
             if one is not None:
                 return one
@@ -5807,11 +5818,13 @@ def _measured(model, row, used, brief):
             return "note", "الشقق في كل دور: طلبتَ %s، والتصميم لا يميّز الشقق في غرفه ليعدّها؛ راجعها بنفسك." % expected, None
         if all(n == expected for n in per):
             return "ok", "", per[0]
-        from acs_residential_access import _typed_house
+        from acs_residential_access import _typed_house, one_house_drawn
         return "mismatch", "الشقق في كل دور: طلبتَ %s، وفي التصميم %s." % (
             expected, "، ".join(str(n) for n in per)), (per[0] if len(set(per)) == 1 else None), (
-                # A house drawn where he wrote of flats: read as flats, its own way in is not checked, so it holds.
-                HOLDS if _typed_house(model) else _told(row, *flats_drawn(per, expected)))
+                # A plan typed as one house whose rooms are marked as several homes holds: which entrance is
+                # whose is not checked there. One house drawn as one home has its own entrance checked
+                # whatever his words name (acs_residential_access.issues), so flats read in them are asked about.
+                HOLDS if _typed_house(model) and not one_house_drawn(model) else _told(row, *flats_drawn(per, expected)))
     if metric == "stated_space_present":
         key = row.get("key")
         if key == "majlis" or key in _MAJLIS_NAMED:          # «مجلس رجال»، «مجلس نساء»: a majlis named for them

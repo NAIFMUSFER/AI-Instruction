@@ -3121,9 +3121,36 @@ def _typed(rows, brief, typed_lines):
         if line.strip() in lines:
             spans.append((at, at + len(line)))
         at += len(line) + 1
-    alone = [_reading(row) for row in BRIEF.extract("\n".join(typed_lines))]
-    return [row for row in rows if _reading(row) in alone
+    alone = BRIEF.extract("\n".join(typed_lines))
+    mine = [row for row in rows if _reading(row) in map(_reading, alone)
             or any(a <= row["source_span"]["start"] and row["source_span"]["end"] <= b for a, b in spans)]
+    for own in alone:                       # said another way in his words, and in no row as he typed it
+        if not any(_same_ask(own, row) for row in mine):
+            mine += [row for row in rows if _same_ask(own, row)][:1]
+    return mine
+
+
+def _same_ask(typed, row):
+    """Whether ``row`` asks for what his box holds, said another way: «مجلس الرجال 8 × 9» for a majlis of
+    9 × 8, «5 غرف نوم على الأقل» for five."""
+    plain = lambda r: {k: sorted(v) if k == "sides" else v for k, v in _reading(r).items() if k not in ("title", "bound")}
+    return plain(typed) == plain(row)
+
+
+def typed_beside(brief, typed_lines):
+    """``brief`` with those sentences of his boxes that no row read in his words asks for, though the page
+    found the value there: «villa with 5 bedrooms»، «5 غرف نوم مقاس كل غرفة 4 × 4» beside a box that holds
+    five. Said nowhere, what he typed was held nowhere."""
+    import acs_brief_check as BRIEF
+    lines, rows = {line.strip() for line in brief.split("\n")}, None
+    for line in dict.fromkeys(line.strip() for line in typed_lines or ()):
+        if line in lines:
+            continue
+        rows = BRIEF.extract(brief) if rows is None else rows
+        if any(not any(_same_ask(own, row) for row in rows) for own in BRIEF.extract(line)) \
+                and len(brief) + len(line) < BRIEF_MAX_CHARS:
+            brief += "\n" + line
+    return brief
 
 
 # What a row says of its subject; the rest says which rooms, side or storey it is about.
