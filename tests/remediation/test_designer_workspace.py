@@ -857,6 +857,30 @@ class WhatHeTypedInTheOtherBoxes(unittest.TestCase):
         self.assertEqual(self.told(D.requirements_for(None, [], "فيلا فيها 6 غرف نوم.", ["المجموع 5 غرف نوم."]), "stated_room_count"),
                          [(6, "brief:text")])
 
+    def test_a_value_his_words_say_another_way_is_his_entry_too(self):
+        for words, line, metric, held in (
+                ("فيلا دورين فيها 5 غرف نوم على الأقل.", "المجموع 5 غرف نوم.", "stated_room_count", 5),
+                ("فيلا دورين فيها ما لا يقل عن 5 غرف نوم.", "المجموع 5 غرف نوم.", "stated_room_count", 5),
+                ("فيلا دورين ومجلس الرجال 9 × 8 م.", "المجلس 9 × 8 م.", "stated_room_size_m", 72.0),
+                ("فيلا دورين ومجلس 8 × 9 م.", "المجلس 9 × 8 م.", "stated_room_size_m", 72.0),
+                ("فيلا دورين وصالة معيشة 9 × 8 م.", "الصالة 9 × 8 م.", "stated_room_size_m", 72.0)):
+            with self.subTest(words=words):
+                sent = DW.design_command(self.command((), words, typed_lines=[line]))
+                self.assertEqual(sent["brief"], words, "a row of his words asks for it: nothing is added")
+                self.assertEqual(self.told(D.requirements_for(None, [], sent["brief"], sent["typed_lines"]), metric), [(held, "brief:form")])
+
+    def test_a_value_no_row_of_his_words_asks_for_is_said_beside_them(self):
+        # The page found the value there; the server's reading of the same words makes no such row.
+        for words in ("villa with 5 bedrooms, two floors.", "فيلا دورين فيها 5 غرف نوم مقاس كل غرفة 4 × 4 م."):
+            with self.subTest(words=words):
+                line = "المجموع 5 غرف نوم."
+                sent = DW.design_command(self.command((), words, typed_lines=[line]))
+                self.assertEqual(sent["brief"], words + "\n" + line)
+                self.assertEqual(self.told(D.requirements_for(None, [], sent["brief"], sent["typed_lines"]), "stated_room_count"), [(5, "brief:form")])
+                listed = DW.held_rows({"action": "design_rows", "brief": words, "typed_lines": [line]})
+                self.assertIn("عدد غرف النوم", str(listed), "the list before the start names it")
+                self.assertEqual(DW.design_command(sent)["brief"], sent["brief"], "and it is added once")
+
     def test_the_quick_generator_marks_them_too(self):
         words = "مستودع على أرض 40 × 50 م. 9 مواقف سيارات. 3 أرصفة تحميل."
         base = [{"id": "l", "metric": "level_count", "expected": 1, "source": "requested", "source_id": "brief:confirmed",

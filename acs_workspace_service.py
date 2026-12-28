@@ -704,12 +704,12 @@ def view(store, project_id, actor_id, revision_id=None):
 DESIGNED_METRICS = {"site_width_m": "عرض الأرض", "site_depth_m": "عمق الأرض", "level_count": "عدد الأدوار"}
 
 
-def designed_value(model, metric, row=None, brief=""):
+def designed_value(model, metric, row=None, brief="", rows=()):
     """What the design holds for one of DESIGNED_METRICS, or for a brief row the
     owner may settle by the design's value (acs_brief_check.ACCEPTABLE), or None."""
     import acs_brief_check as BRIEF
     if isinstance(row, dict) and metric in BRIEF.ACCEPTABLE:
-        return BRIEF.design_value(model, row, brief)
+        return BRIEF.design_value(model, row, brief, rows)
     if metric in ("site_width_m", "site_depth_m"):
         from acs_plan_review import land_axis
         site = model.get("site") if isinstance(model.get("site"), dict) else {}
@@ -758,6 +758,13 @@ def _owner_decision(model, brief, requirements, index, value, stated_row):
     uses = {use: n for use, n in built.items() if n} if built else None
     label = row.get("label") if stated_row and isinstance(row.get("label"), str) else DESIGNED_METRICS.get(row["metric"])
     shown = (BRIEF.dock_shown(value, uses) if uses else BRIEF.shown(row, value)) if stated_row else _shown(row["metric"], value)
+    fewer = None
+    if isinstance(value, list) and type(row.get("count")) is int:
+        from acs_room_dimensions import rooms_of
+        drawn = len(rooms_of(model, row, requirements))
+        if 0 < drawn < row["count"]:    # «5 غرف نوم مقاس …» and 4 drawn: he takes the four, and it says so
+            fewer = drawn
+            shown += "، والعدد %d بدل %d" % (drawn, row["count"])
     evidence = "%s: %s" % (label, shown)
     line = "قرار المالك في المراجعة (بدل %s): %s" % (row.get("shown") if stated_row else _shown(row["metric"], row.get("expected")), evidence)
     brief = brief + "\n" + line
@@ -776,10 +783,8 @@ def _owner_decision(model, brief, requirements, index, value, stated_row):
         requirements[index].update(sides=first, expected=round(first[0] * first[1], 2))
         for key in ("proposed", "proposed_reason", "proposed_also", "accepted"):
             requirements[index].pop(key, None)
-        from acs_room_dimensions import size_targets
-        drawn = max((len(rooms) for _, rooms in size_targets(model, [row])), default=0)
-        if type(row.get("count")) is int and 0 < drawn < row["count"]:
-            requirements[index]["count"] = drawn        # «5 غرف نوم مقاس …» and 4 drawn: he takes the four
+        if fewer:
+            requirements[index]["count"] = fewer
         if others:
             requirements[index]["accepted"] = others
     was = row.get("shown") if stated_row else _shown(row["metric"], row.get("expected"))
@@ -808,7 +813,7 @@ def accept_design_value(store, project_id, actor_id, command):
     stated_row = row is not None and row.get("metric") in BRIEF.ACCEPTABLE
     if row is None or (row.get("metric") not in DESIGNED_METRICS and not stated_row):
         raise PlanError("REQUIREMENT_NOT_FOUND", "هذا المتطلب ليس مما يمكن أخذه من التصميم.")
-    value = designed_value(before.model, row["metric"], row, before.brief)
+    value = designed_value(before.model, row["metric"], row, before.brief, requirements)
     if value is None:
         raise PlanError("REQUIREMENT_NOT_MEASURABLE", "التصميم لا يحدد هذه القيمة.")
     if stated_row and not BRIEF.check(before.model, [row], before.brief, absent=False)[0]:
@@ -858,7 +863,7 @@ def accept_repair(store, project_id, actor_id, command):
             continue
         row = requirements[index]
         stated_row = row.get("metric") in BRIEF.ACCEPTABLE
-        value = designed_value(candidate, row.get("metric"), row, brief) \
+        value = designed_value(candidate, row.get("metric"), row, brief, requirements) \
             if stated_row or row.get("metric") in DESIGNED_METRICS else None
         if value is None:
             raise PlanError("REPAIR_CHANGES_REQUIREMENT",
@@ -1286,7 +1291,10 @@ def generation_command(command, *, kept=False):
         _building_type(out, ask=False)
         TS.refuse_untyped_upload(out.get("building_type"))
     from acs_designer_workspace import typed_lines_of
-    typed_lines_of(out, brief)     # the sentences his boxes wrote, kept in the command for stated_rows()
+    typed = typed_lines_of(out, brief)     # the sentences his boxes wrote, kept in the command for stated_rows()
+    if typed and not kept:
+        from acs_agent_designer import typed_beside
+        out["brief"] = brief = typed_beside(brief, typed)
     if not isinstance(requirements, list) or not requirements or len(requirements) > 100:
         raise PlanError("INVALID_PROGRAM", "أضف متطلبات مؤكدة للمشروع.")
     _building_type(out, ask=not kept)

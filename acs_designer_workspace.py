@@ -516,6 +516,8 @@ def design_command(command):
     if len(brief.strip()) > D.BRIEF_MAX_CHARS:
         raise PlanError("DESCRIPTION_TOO_LONG", brief_length_message(len(brief.strip())))
     typed = typed_lines_of(out, brief)   # kept in the command, for admit() and every later import
+    if typed:
+        out["brief"] = brief = D.typed_beside(brief, typed)
     chosen = chosen_type(out)
     closed_types_refused(brief, chosen)  # FB-01: before any job, quota or paid call
     if out.get("source_id") is not None:
@@ -666,6 +668,7 @@ def held_rows(command, doubts=None):
     if len(brief.strip()) > D.BRIEF_MAX_CHARS:
         raise PlanError("DESCRIPTION_TOO_LONG", brief_length_message(len(brief.strip())))
     typed = typed_lines_of(out, brief)   # refused here as the start would refuse them
+    brief = D.typed_beside(brief, typed) if typed else brief
     closed_types_refused(brief)          # said before the owner confirms the design
     stated = stated_requirements(out["requirements"], brief, doubts) if "requirements" in out else []
     rows, read = [], D.requirements_for(None, stated, brief, typed)
