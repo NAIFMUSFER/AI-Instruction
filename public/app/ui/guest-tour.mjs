@@ -73,9 +73,36 @@ export function installGuestTour(A, { message = () => {} } = {}) {
   bar.hidden = true;
   bar.innerHTML = '<label class="guest-tour-floor"><span class="acs-sr">الدور</span><select id="guestTourFloor"></select></label>'
     + '<button type="button" id="guestTourNight" class="guest-tour-night" aria-pressed="false" hidden>ليلاً</button>'
-    + '<div id="guestTourRooms" class="guest-tour-rooms" role="group" aria-label="غرف الدور"></div>';
+    + '<div id="guestTourRooms" class="guest-tour-rooms" role="group" aria-label="غرف الدور"></div>'
+    + '<button type="button" id="guestTourMore" class="guest-tour-more" aria-controls="guestTourRooms" hidden></button>';
   document.body.append(bar);
   const select = $('guestTourFloor'), list = $('guestTourRooms'), night = $('guestTourNight');
+  const more = $('guestTourMore');
+  // RTL rooms start on the right. One control pages along the row, then
+  // offers to return to the beginning. It never changes the camera or room.
+  function updateMore() {
+    if (bar.hidden || !list.clientWidth) return;
+    const overflow = list.scrollWidth - list.clientWidth;
+    // Include the button in the width available without it. This also
+    // avoids keeping it visible after a resize makes the whole row fit.
+    const taken = more.hidden ? 0 : more.offsetWidth + (parseFloat(getComputedStyle(bar).columnGap) || 0);
+    more.hidden = overflow <= taken + 1;
+    if (more.hidden) return;
+    const atEnd = Math.abs(list.scrollLeft) >= overflow - 2;
+    more.textContent = atEnd ? '→' : '←';
+    more.title = atEnd ? 'العودة إلى أول الغرف' : 'عرض المزيد من الغرف';
+    more.setAttribute('aria-label', more.title);
+  }
+  more.addEventListener('click', () => {
+    const end = list.scrollWidth - list.clientWidth;
+    const offset = Math.abs(list.scrollLeft);
+    list.scrollLeft = offset >= end - 2 ? 0 : -Math.min(end, offset + Math.max(60, list.clientWidth - 20));
+    updateMore();
+  });
+  list.addEventListener('scroll', updateMore, { passive: true });
+  if (typeof ResizeObserver === 'function') new ResizeObserver(updateMore).observe(list);
+  else window.addEventListener('resize', updateMore);
+  document.fonts?.ready.then(updateMore);
   night.addEventListener('click', () => {
     const on = A.setGuestNight?.(!A.guestNight?.());
     night.setAttribute('aria-pressed', String(!!on));
@@ -89,7 +116,7 @@ export function installGuestTour(A, { message = () => {} } = {}) {
   };
   function drawRooms() {
     const here = current(), storey = stops.find(s => s.key === floor) || stops[0];
-    if (!storey) { list.replaceChildren(); return; }
+    if (!storey) { list.replaceChildren(); more.hidden = true; return; }
     floor = storey.key;
     select.value = floor;
     const items = [];
@@ -114,12 +141,14 @@ export function installGuestTour(A, { message = () => {} } = {}) {
       items.push(button);
     }
     list.replaceChildren(...items);
+    updateMore();
     // the current room in the middle of the line, wherever it was scrolled; another storey's
     // names from their first
     const pressed = list.querySelector('[aria-pressed="true"]');
     if (pressed) list.scrollLeft += pressed.getBoundingClientRect().left + pressed.offsetWidth / 2 - (list.getBoundingClientRect().left + list.clientWidth / 2);
     else if (floor !== drawnFloor) list.scrollLeft = 0;
     drawnFloor = floor;
+    updateMore();
   }
   function visit(key, id) {
     if (A.guestView?.('interior', key, id) === false) message('تعذّر الوقوف داخل هذه الغرفة. جرّب غرفة أخرى أو «كشف الدور».');

@@ -1573,8 +1573,12 @@ function setbackReading(plot,a,width,depth) {
 // to size fields it does not show (outside test team, round 4).
 export function apartmentFromBrief(text,form={},{fields=true}={}) {
   const t=normalize(text);
-  if(!/(?:عماره|عمار[هة]|مبنى\s+سكني|بنايه\s+سكنيه|apartment\s+building|residential\s+building)/.test(t.slice(0,260))) return null;
-  if(/^(?:صمم\s+|انشئ\s+|ابن\s+)?(?:مستودع|مصنع|فيلا|مدرسه)/.test(t.trim())) return null;
+  const apartment=/(?<![\p{L}\p{N}])[وبفل]?(?:ال)?(?:عماره|مبنى\s+سكني|بنايه\s+سكنيه|apartment\s+building|residential\s+building)(?!\p{L})/u.exec(t.slice(0,260));
+  if(!apartment) return null;
+  const before=t.slice(0,apartment.index);
+  // A rejected alternative or a neighbouring building is not the requested project.
+  if(negatedBefore(before)||/(?:بجوار|بجانب|جنب|بالقرب\s+من|مثل|بدل|مقابل)\s*$/.test(before)) return null;
+  if(/^(?:(?:ابي|ابغ[يىا]|اريد|نبي|نبغ[يىا]|نحتاج|تصميم|صمم|انشئ|ابن|لي)\s+)*(?:ال)?(?:مستودع|مصنع|فيلا|فله|مدرسه)(?![ء-ي])/.test(before.trim())) return null;
   const understanding={}, entrance=entranceDirection(t), courtyard=courtyardChoice(t), yards=yardChoice(t);
   const model=buildRequestedApartment(t,formValues(form),{entrance,courtyard,yards,understanding,fields,shapes:statedShapes(text),features:statedFeatures(text),other:otherEntrance(text),said:String(text)});
   const meta=model.meta.acs_apartment;
@@ -1670,6 +1674,25 @@ export function apartmentConfirmation(model) {
 
 // Elements the free draft refuses or lists as not drawn when the brief asks for them.
 const RULED_HERE=['basement','annex','pool','maid_room','driver_room','majlis_women','light_well'];
+// A room that the plan always draws can itself be what the visitor rules out.
+// Keep the scope narrow: «بدون مطبخ خارجي» still allows the ordinary kitchen.
+const fixedSpaces=[
+  ['majlis','مجلس الضيوف',String.raw`مجلس(?!\s+(?:لل|ال)?(?:نساء|حريم|سيدات|خارجي|اضافي|ثان))|majlis`],
+  ['kitchen','المطبخ',String.raw`مطبخ(?!\s+(?:ال)?(?:خارجي|صيفي|اضافي|ثان|تحضيري))|kitchen`],
+  ['living','الصالة العائلية',String.raw`صاله(?!\s+(?:ال)?(?:طعام|سفره|رياضيه|اضافيه))|معيشه|living\s+room`],
+  ['dining','صالة الطعام',String.raw`مقلط|(?:صاله\s+|غرفه\s+)?(?:ال)?(?:طعام|سفره)|dining\s+room`],
+  ['laundry','غرفة الغسيل',String.raw`(?:غرفه\s+)?(?:ال)?غسيل|laundry`],
+  ['store','المخزن',String.raw`مخزن|مستودع(?!\s+خارجي)|غرفه\s+(?:ال)?تخزين|storeroom`],
+  ['bathroom','دورات المياه',String.raw`حمام(?:ات)?(?!\s+(?:ال)?سباحه)|دور(?:ه|ات)\s+(?:ال)?مياه|bathrooms?`],
+  ['stair','الدرج المشترك',String.raw`(?:درج|سلم)(?!\s+(?:ال)?(?:خارجي|داخلي|طوارئ|هروب|ثان|اضافي))|stairs?`]
+].map(([key,label,word])=>({key,label,re:new RegExp('(?<![\\p{L}\\p{N}])[وف]?(?:ال)?(?:'+word+')(?![\\p{L}\\p{N}])','gu')}));
+const refusedAfter=new RegExp('^\\s*(?:[:=]\\s*)?'+NOT_NEEDED+'(?![ء-ي])','u');
+function fixedExclusions(t){
+  return fixedSpaces.filter(({re})=>[...t.matchAll(re)].some(m=>{
+    const after=t.slice(m.index+m[0].length);
+    return negatedBefore(t.slice(Math.max(0,m.index-64),m.index))||refusedAfter.test(after);
+  }));
+}
 function buildRequestedApartment(t,form,options) {
   const brief=options.understanding, size=dimensions(t), stated=occupiedFloorCount(t), listedFloors=listedFloorCount(t);
   // Text and form both stated must agree. A disagreement is never settled silently:
@@ -1744,6 +1767,10 @@ function buildRequestedApartment(t,form,options) {
   const notDrawn=[];
   // In a brief the visitor sees these in «فهمنا» before drawing; a revision has no card, so it still refuses.
   const cannotDraw=(key,text,refusal)=>{ if(brief) { if(!notDrawn.some(item=>item.key===key)) notDrawn.push({key,text}); } else unsupported(refusal); };
+  for(const {key,label} of fixedExclusions(t)){
+    const reason='طلبت استبعاد '+label+'. لا تدعم المسودة المجانية حذف هذا الجزء.';
+    cannotDraw('no_'+key,reason,reason);
+  }
   // A curved or angled shape the brief states, in the visitor's own words (brief-program
   // statedShapes, as acs_brief_check reads it): every wall here is straight, and it says so.
   for(const [i,shape] of (options.shapes||[]).entries())

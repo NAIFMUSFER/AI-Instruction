@@ -49,7 +49,7 @@ export function createReadyExamples({project,state,running,editor,run,status,con
     },
     open(starter){
       return run(async()=>{
-        const {id,label}=starter,from=project(),own=editor()?.hasOwn()===true;
+        const {id,label}=starter,from=project(),own=editor()?.hasOwn(starter)===true;
         if(!state()?.head&&!running()&&!own){await here({id,label});land();return;}
         if(running()&&!await confirm('تصميمك في مشروع «'+from.name+'» ما زال جاريًا؛ يكتمل ويُحفظ فيه ولو فتحت غيره. يُفتح المثال في مشروع جديد باسم «مثال: '+label+'»، ويبقى أعلى الصفحة زر يعيدك إلى تصميمك.','افتح المثال في مشروع جديد','فتح «'+label+'» وتصميمك جارٍ؟')){
           status('بقيت في مشروعك، وتصميمك مستمر.');return;}
@@ -65,6 +65,11 @@ export function createReadyExamples({project,state,running,editor,run,status,con
     async pending(){
       const next=kept(READY_KEY);keep(READY_KEY,null);
       if(!next||typeof next.id!=='string'||next.project!==project().id||state()?.head||running())return false;
+      // A draft can be restored (or typed while the project loads) after the first decision.
+      if(editor()?.hasOwn()){
+        status('احتفظنا بوصفك ومدخلاتك في هذا المشروع. اختر المثال مرة أخرى لفتحه في مشروع مستقل.');
+        return false;
+      }
       await run(()=>here({id:next.id,label:text(next.label,120)},text(next.from,200)));
       return true;
     },

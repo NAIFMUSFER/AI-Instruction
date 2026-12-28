@@ -2566,7 +2566,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
         # The library's nearest reference design, only while ACS_DESIGN_REFERENCES is
         # "1" (owner 2026-12-10, option «أ»); at "0" nothing is read and kwargs stay as they were.
         import acs_design_library as LIB
-        if LIB.enabled():
+        if LIB.enabled() and LIB.may_suggest(command):
             found = LIB.pick(store, command["brief"], kwargs["requirements"], 1)
             if found:
                 kwargs["reference"] = LIB.quick_block(found[0])

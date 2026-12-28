@@ -649,10 +649,12 @@ chk('limits_from_env survives an entirely empty .env',
     RL.limits_from_env({'ACS_RL_GEN_HOUR': '', 'ACS_RL_GEN_DAY': '',
                         'ACS_RL_EDIT_HOUR': '', 'ACS_RL_GLOBAL_DAY': ''})
     == RL.DEFAULT_LIMITS, str(RL.limits_from_env({})))
-chk('the shipped defaults still are 8 / 25 / 30 / 400 — no limit was '
-    'weakened by this remediation',
+chk('the shipped defaults are 8 / 25 / 30 / 100',
     RL.DEFAULT_LIMITS == {'gen_hour': 8, 'gen_day': 25, 'edit_hour': 30,
-                          'global_day': 400})
+                          'global_day': 100})
+chk('older environment overrides cannot lift the shared ceiling, stricter ones remain effective',
+    all(RL.limits_from_env({'ACS_RL_GLOBAL_DAY': value})['global_day'] == expected
+        for value, expected in [('400', 100), ('100', 100), ('37', 37), ('0', 1), ('bad', 100)]))
 chk('IPv6 and bracketed / ported forms normalise to ONE canonical identity',
     RL.normalise_ip('[2001:db8::1]:443') == '2001:db8::1'
     and RL.normalise_ip('2001:0db8:0000::0001') == '2001:db8::1'

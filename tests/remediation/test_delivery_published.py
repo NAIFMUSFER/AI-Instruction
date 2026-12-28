@@ -17,6 +17,9 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("published", ROOT / "tests/deploy/wait_published_revision.py")
 published = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(published)
+spec = importlib.util.spec_from_file_location("walkthrough", ROOT / "tests/deploy/walkthrough_paths.py")
+walkthrough = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(walkthrough)
 EXPECTED = "a" * 40
 spec = importlib.util.spec_from_file_location("live", ROOT / "tests/production/verify_live.py")
 live = importlib.util.module_from_spec(spec)
@@ -70,16 +73,18 @@ class ServedModuleImportTests(unittest.TestCase):
 class PublishedWorkflowTests(unittest.TestCase):
     workflow = (ROOT / ".github/workflows/delivery-published.yml").read_text()
 
-    def test_monitor_changes_trigger_both_fast_lanes(self):
+    def test_monitor_changes_prove_the_base_and_wait_for_ci_on_main(self):
         triggers = self.workflow.split("permissions:", 1)[0]
-        for event in ("pull_request", "push"):
-            match = re.search(r"^  " + event + r":\n((?:    .*\n)+)", triggers, re.MULTILINE)
-            self.assertIsNotNone(match, event)
-            self.assertIn("branches: [main]", match[1])
-            self.assertIn("tests/deploy/verify_public_guest.js", match[1])
-            self.assertIn("tests/remediation/test_public_guest_monitor.cjs", match[1])
-            self.assertIn("tests/production/**", match[1])
+        match = re.search(r"^  pull_request:\n((?:    .*\n)+)", triggers, re.MULTILINE)
+        self.assertIsNotNone(match)
+        self.assertIn("branches: [main]", match[1])
+        self.assertIn("tests/deploy/verify_public_guest.js", match[1])
+        self.assertIn("tests/remediation/test_public_guest_monitor.cjs", match[1])
+        self.assertIn("tests/production/**", match[1])
+        self.assertNotIn("\n  push:", triggers)
         self.assertIn("workflows: [CI]", triggers)
+        self.assertIn("github.event.workflow_run.event == 'push'", self.workflow)
+        self.assertIn("github.event.workflow_run.head_sha == github.sha", self.workflow)
         self.assertNotIn("pull_request_target", self.workflow)
         self.assertIn("node tests/remediation/test_public_guest_monitor.cjs", self.workflow)
 
@@ -95,7 +100,8 @@ class PublishedWorkflowTests(unittest.TestCase):
         self.assertIn("persist-credentials: false", self.workflow)
 
     def test_receipts_have_distinct_labels_and_fixed_destinations(self):
-        for label in ("monitor-on-base", "early-production", "post-ci-production"):
+        self.assertNotIn("early-production", self.workflow)
+        for label in ("monitor-on-base", "post-ci-production"):
             self.assertIn(label, self.workflow)
         self.assertIn("name: ${{ env.ACS_RELEASE_SCOPE }}-${{ env.ACS_VERIFY_EXPECT_SHA }}-${{ github.run_id }}", self.workflow)
         self.assertIn("ACS_VERIFY_FRONTEND: https://acscube.com", self.workflow)
@@ -131,15 +137,16 @@ class PublishedWorkflowTests(unittest.TestCase):
         start = jobs.index("\n  report-published-check:\n")
         check, report = jobs[:start], jobs[start:]
         self.assertNotRegex(report[1:], r"\n  [a-z][a-z-]*:\n", "the reporting job is the last one")
-        self.assertIn("\n    needs: published-public-journey\n", report)
+        self.assertIn("\n    needs: [published-public-journey, published-walkthrough]\n", report)
         condition = report.split("\n    if: >-\n", 1)[1].split("\n    runs-on:", 1)[0]
         for needle in ("always()", "github.event_name == 'workflow_run'",
                        "needs.published-public-journey.result == 'failure'",
                        "needs.published-public-journey.result == 'success'"):
             self.assertIn(needle, condition)
-        self.assertNotIn("cancelled", condition, "a run cancelled by a newer merge alerts nobody")
+        self.assertIn("!cancelled()", condition, "a cancelled run alerts nobody")
+        self.assertIn("needs.published-walkthrough.result == 'failure'", report)
         self.assertIn("\n    permissions:\n      contents: read\n      issues: write\n    env:", report)
-        self.assertRegex(self.workflow, r"\npermissions:\n  contents: read\n\n",
+        self.assertRegex(self.workflow, r"\npermissions:\n  contents: read\n  actions: read\n\n",
                          "only the reporting job may write issues")
         self.assertNotIn("issues: write", self.workflow.replace(report, ""))
         self.assertNotIn("\n    permissions:", check)
@@ -148,6 +155,44 @@ class PublishedWorkflowTests(unittest.TestCase):
                        'if [ "$RESULT" = "failure" ]'):
             self.assertIn(needle, report)
         self.assertNotIn("acs-alert", report, "the uptime check closes acs-alert issues on its own")
+
+    def test_superseded_release_cannot_write_an_issue(self):
+        script = self.workflow.split("name: Open, update or close", 1)[1].split("run: |", 1)[1]
+        stub = 'gh() { if [[ "$1" == api ]]; then echo "$HEAD"; else echo wrote; fi; }\n'
+        for current, code in ((EXPECTED, 0), ("invalid", 1)):
+            result = subprocess.run(["bash", "-ec", stub + script], capture_output=True, text=True,
+                                    env=dict(GH_REPO="o/r", HEAD=current, CHECKED_SHA="b" * 40))
+            self.assertEqual(result.returncode, code)
+            self.assertNotIn("wrote", result.stdout)
+
+    def test_walkthrough_is_on_candidate_assets_for_pr_and_verified_assets_after_ci(self):
+        text = walkthrough.WORKFLOW.read_text()
+        self.assertNotIn("\n  push:", text)
+        self.assertIn("\n  workflow_call:", text)
+        self.assertIn("github.event.workflow_run.head_sha == github.sha", text)
+        self.assertIn("ACS_APARTMENT_LIVE: ${{ github.event_name == 'workflow_run' && '1' || '0' }}", text)
+        self.assertIn("steps.published.outcome == 'success'", text)
+        self.assertIn("uses: ./.github/workflows/public-apartment-journey.yml", self.workflow)
+        self.assertIn("needs.published-public-journey.outputs.walkthrough != 'false'", self.workflow)
+
+    def test_unchanged_assets_only_skip_on_complete_comparison(self):
+        base = "b" * 40
+        history = {"workflow_runs": [{"id": 4, "head_sha": "c" * 40}, {"id": 2, "head_sha": base}]}
+        def check(files, status="ahead"):
+            query = mock.Mock(side_effect=[history, {"files": files, "status": status}])
+            result = walkthrough.needed(EXPECTED, 3, query)
+            self.assertIn(f"compare/{base}...{EXPECTED}", query.call_args.args[0])
+            return result
+        docs = [{"filename": "docs/RUNBOOK.md", "status": "modified"}]
+        self.assertFalse(check(docs))
+        self.assertTrue(check(docs * 300))
+        self.assertTrue(check([]))
+        self.assertTrue(check(docs, "diverged"))
+        self.assertTrue(check([{"filename": "docs/page", "status": "renamed",
+                                "previous_filename": "public/app/main.js"}]))
+        for path in ("public/app/main.js", "tools/netlify-build.sh", "requirements.lock"):
+            self.assertTrue(check([{"filename": path, "status": "modified"}]))
+        self.assertTrue(walkthrough.needed(EXPECTED, 1, lambda _: history))
 
 class PublishedRevisionTests(unittest.TestCase):
     def test_stamped_identity_and_verified_backend_required(self):

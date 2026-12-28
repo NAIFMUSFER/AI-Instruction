@@ -108,6 +108,10 @@ def main():
         for path in paths:
             if not execute(path.read_text(encoding="utf-8"), path.name):
                 return 1
+        retention = (HERE / "journey_retention.sql").read_text(encoding="utf-8")
+        if not execute("set acs.test_database = 'disposable';\n" + retention,
+                       "idle expiry and admin backward compatibility"):
+            return 1
         q = M.quote
         fixtures = "insert into auth.users values %s;" % ",".join("(%s)" % q(x) for x in (ADMIN, MEMBER, M.STRANGER, LEAVER))
         for project in (PROJECT, OTHER):
@@ -196,8 +200,8 @@ def main():
                                       "a project without an account"), role="anon")
         sql += M.expect("(select project_id is null from %s where anon_id = %s)" % (TABLE, q(ANON[4])),
                         "is not kept")
-        sql += M.as_user(MEMBER, M.expect("(%s->>'stored')::int = 1" % record(good, anon=ANON[5]),
-                                          "the authenticated role may call it with the key too"))
+        sql += M.as_user(MEMBER, refused(record(good, anon=ANON[5]),
+                                        "a session token cannot call the writer even with its key", "ACS_JOURNEY_REFUSED"))
         # ── an account deleted later ────────────────────────────────────────────
         sql += M.as_user("", M.expect("(%s->>'stored')::int = 1" % record(good, anon=ANON[6], account=LEAVER),
                                       "the row of the leaver is stored"), role="anon")
@@ -286,7 +290,7 @@ def main():
         sql += M.as_user(ADMIN, M.expect(
             " and ".join("position(%s in %s::text) = 0" % (q(x), r) for x in (v1, v2, v3, v4, w1, MEMBER, PROJECT)),
             "no anonymous id, account or project leaves the report"))
-        for fn, roles in (("public.acs_journey_record(text,uuid,uuid,jsonb)", ("anon", "authenticated")),
+        for fn, roles in (("public.acs_journey_record(text,uuid,uuid,jsonb)", ("anon",)),
                           ("public.acs_admin_journey()", ("authenticated",))):
             for role in ("anon", "authenticated"):
                 allowed = role in roles

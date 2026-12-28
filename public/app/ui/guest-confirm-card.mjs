@@ -11,6 +11,23 @@ const make = (tag, props = {}, ...children) => {
   node.append(...children);
   return node;
 };
+// Keep width × depth in the same order the visitor typed, even in an RTL
+// paragraph. Isolate only the numbers, preserving the original text, events
+// and Arabic unit. Never parse the visitor's words as HTML.
+function isolateMeasurements(card) {
+  const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+  const queue = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (node.data.includes('×') && !node.parentElement.closest('bdi')) queue.push(node);
+  }
+  for (const node of queue) {
+    const pieces = node.data.split(/([0-9٠-٩۰-۹]+(?:[.٫][0-9٠-٩۰-۹]+)?\s*×\s*[0-9٠-٩۰-۹]+(?:[.٫][0-9٠-٩۰-۹]+)?)/u);
+    if (pieces.length > 1)
+      node.replaceWith(...pieces.map((textContent, i) => i % 2 ? make('bdi', { dir: 'ltr', textContent }) : document.createTextNode(textContent)));
+  }
+}
+
 // The field a missing value belongs to.
 const FIELD = { width: 'bldW', depth: 'bldD', levels: 'nFloors', plotWidth: 'siteW', plotDepth: 'siteD' };
 
@@ -90,6 +107,7 @@ export function installConfirmCard({ place, description, again = () => {}, said 
     unsupported.hidden = !notDrawn.length;
     $('guestConfirmDraw').hidden = !draw;
     $('guestConfirmSizesDesigner')?.remove();
+    isolateMeasurements(card);
     card.dataset.mode = mode;
     card.hidden = false;
   }
@@ -98,12 +116,16 @@ export function installConfirmCard({ place, description, again = () => {}, said 
     fill('confirm', summary.title, { rows: summary.rows.map(confirmRow), notDrawn: summary.notDrawn || [], sizes, draw });
     // Final audit 2026-12-11 (UX-5, P3-1): sizes the draft replaces are the visitor's to
     // accept; the button says so, and the way to the asked sizes is a button, not a sentence.
-    $('guestConfirmDraw').textContent = sizes.length ? 'ارسم بالمقاسات المقترحة' : 'ارسم';
+    const partial = Boolean(summary.notDrawn?.length);
+    $('guestConfirmDraw').textContent = sizes.length ? 'ارسم بالمقاسات المقترحة' : partial ? 'ارسم المسودة الجزئية' : 'ارسم';
     if (sizes.length) {
       // Live check 2026-12-11: the line under the form named «ارسم» beside the renamed button.
       said('راجع ما فهمناه، ثم اضغط «ارسم بالمقاسات المقترحة» أو «صمّم بمقاساتي».');
       // The page's sign-in handler (audit UXF-08) carries the brief for this link too.
       actions.append(make('a', { id: 'guestConfirmSizesDesigner', href: '/?signin=1', className: 'guest-invite', textContent: 'صمّم بمقاساتي (حساب مجاني)' }));
+    } else if (partial) {
+      said('راجع ما لن يُطبّق، ثم اختر «ارسم المسودة الجزئية» أو «تابع مع المصمم».');
+      actions.append(make('a', { id: 'guestConfirmSizesDesigner', href: '/?signin=1', className: 'guest-invite', textContent: 'تابع مع المصمم (حساب مجاني)' }));
     }
     // A screen reader hears what it is asked to confirm with the button (A-4).
     $('guestConfirmDraw').setAttribute('aria-describedby', 'guestConfirmTitle guestConfirmRows' + ($('guestConfirmUnsupported').hidden ? '' : ' guestConfirmUnsupported'));
@@ -140,8 +162,9 @@ export function installConfirmCard({ place, description, again = () => {}, said 
       // (a courtyard that needs a larger building), instead of asking which one is meant.
       prefer({ width: 'form', depth: 'form' });
     })));
-    for (const answer of answers || []) choices.push(make('li', {}, choice({ className: 'guest-confirm-answer', textContent: answer + ' م' }, () => {
-      description.value = description.value.trim().replace(/[.،,؛]?$/, '. ') + answer + ' م.';
+    const unit = missing.includes('dimension_owner') ? ' م' : '';
+    for (const answer of answers || []) choices.push(make('li', {}, choice({ className: 'guest-confirm-answer', textContent: answer + unit }, () => {
+      description.value = description.value.trim().replace(/[.،,؛]?$/, '. ') + answer + unit + '.';
       description.dispatchEvent(new Event('input', { bubbles: true }));
     })));
     if (designer) choices.push(make('li', {}, make('a', { id: 'guestConfirmDesigner', href: '/?signin=1', className: 'guest-invite', textContent: 'سجّل مجانًا وصمّم بوصفك' })));
@@ -152,7 +175,7 @@ export function installConfirmCard({ place, description, again = () => {}, said 
   // The description and a field disagree: the visitor picks one value for each; nothing is preferred silently.
   function askConflict(conflicts) {
     fill('conflict', 'الوصف والحقول مختلفان', {
-      question: 'اختر القيمة المقصودة لكل بند، ثم نعرض عليك ما فهمناه قبل الرسم.',
+      question: 'اختر القيمة المقصودة لكل بند قبل الرسم.',
       choices: conflicts.map(conflict => {
         const item = make('li', {}, make('strong', { textContent: conflict.label + ': ' }));
         item.dataset.key = conflict.key;

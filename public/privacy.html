@@ -22,8 +22,8 @@
   <h1>الخصوصية واستخدام البيانات</h1>
   <p class="sub"><span lang="en" dir="ltr">ACS Cube</span> · استوديو البناء — هذه الصفحة تصف ما يحدث لبياناتك فعلًا،
      بلا وعود لا نملك إثباتها.</p>
-  <p class="sub">آخر تحديث: <time datetime="2026-12-25">25 ديسمبر 2026</time><br>
-     <span lang="en" dir="ltr">Last updated 25 December 2026</span></p>
+  <p class="sub">آخر تحديث: <time datetime="2026-12-28">28 ديسمبر 2026</time><br>
+     <span lang="en" dir="ltr">Last updated 28 December 2026</span></p>
 </header>
 
 <main>
@@ -54,7 +54,8 @@
   </ul>
   <p>لا يُرسل شيء إلى المزوّد إلا عند ضغطك زرًّا يطلب ذلك: التوليد، و«صمّم المشروع بالكامل»،
      و«اقرأ الأرقام من وصفي» (القراءة الذكية للوصف)، وبدء قراءة مخطط رفعته، وإرسال تعديل
-     بالكتابة. لا إرسال في الخلفية، ولا رفع تلقائي لملفّ لم تخترْه.</p>
+     بالكتابة. بعد بدء الطلب قد تستمر معالجته في الخلفية، بما فيها المراجعة والتصحيح.
+     لا ترفع ACS تلقائيًا ملفًا لم تختره.</p>
   <p><strong>الكتابة بالصوت.</strong> عند ضغطك «تكلّم بدل الكتابة» تحت مربّع الوصف أو
      التعديل، يحوّل متصفحك صوتك إلى نص بخدمة التعرّف على الكلام فيه (في Chrome خدمة
      Google، وفي Edge خدمة Microsoft، وفي Safari خدمة Apple)، وتحكم ذلك سياسة تلك الخدمة.
@@ -109,6 +110,14 @@
     <li><strong>جلسة الدخول.</strong> يُحفظ رمز الجلسة وتجديدها في متصفّحك حتى تتمكن من العودة إلى حسابك. الخروج يزيلهما، ويُعزل الحفظ المحلي حسب الحساب والمشروع. استخدم الخروج على الأجهزة المشتركة.</li>
     <li><strong>حفظ نسخ المشروع.</strong> مساحة التصميم المتصلة تحفظ وصف المشروع ومتطلباته والمخططات والأقفال والاعتمادات في Supabase عند اكتمال التوليد أو التعديل أو الاعتماد. يمكنك إعادة فتحها من الحساب نفسه وعلى جهاز آخر. النسخ المحلية القديمة في الاستوديو تظل نسخة على جهازك ولا تتحول تلقائيًا إلى نسخ سحابية.</li>
     <li><strong>متابعة التوليد.</strong> تُحفظ سجلات مهام مساحة التصميم في قاعدة البيانات. إذا توقف الخادم أثناء طلب غير مكتمل، تُعرض المهمة كمقاطعة ولا يُعاد طلب المزود تلقائيًا؛ أي نسخة اكتمل حفظها تبقى محفوظة. مسارات التوليد القديمة تحتفظ بالنتيجة في الذاكرة لمدة 30 دقيقة فقط.</li>
+    <li><strong>نسخة الاستعادة.</strong> عندما يكتمل رد خدمة التصميم النصي على طلب تصميم كامل من وصف مكتوب،
+        يحتفظ الخادم بنص الرد كما وصل في الذاكرة ويحاول حفظ نسخة منه في التخزين الخاص بالمشروع
+        على Supabase. تتيح هذه النسخة استكمال العمل بعد انقطاعه دون طلب التصميم مجددًا.
+        قد تتضمن تفاصيل المبنى. تخضع لصلاحيات قراءة ملفات المشروع، ولا تظهر في قائمة ملفات
+        التسليم. تُزال نسخة التخزين مع ملفات المشروع عند اكتمال حذف المشروع.
+        تحتفظ كل عملية خادم بما يصل إلى 12 ردًا في الذاكرة. تنتهي صلاحية كل نسخة بعد 30 دقيقة
+        وتُفحَص الذاكرة كل دقيقة لإزالة النسخ المنتهية. تُزيل العملية التي تنفّذ حذف المشروع نسخه
+        عند اكتمال الحذف. قد تبقى نسخة في عملية أخرى حتى انتهاء صلاحيتها.</li>
     <li><strong>ملفات «التصميم الكامل».</strong> بعد حفظ التصميم تنسخ ACS ما سلّمه المصمم (المخططات
         وملف AutoCAD والمجسّم والتقرير والصور وملف المبنى) إلى تخزين Supabase الخاص بالمشروع،
         ويقرؤها أعضاء المشروع. لا يُستبدل ملف بعد حفظه، وتُحذف هذه الملفات عند حذف المشروع،
@@ -122,11 +131,12 @@
 </section>
 
 <section class="card">
-  <h2>4 · ما لا يُخزَّن على الخادم</h2>
+  <h2>4 · ما لا يُخزَّن في سجلات التشغيل</h2>
+  <p>تُحفظ بيانات المشروع ونسخة الاستعادة الموضّحة أعلاه في مكان منفصل عن سجلات التشغيل.</p>
   <ul>
     <li>لا يُسجَّل نصّ وصفك في سجلّ الخادم.</li>
     <li>لا تُسجَّل مفاتيح الخدمات ولا بيانات جلسة دخولك.</li>
-    <li>لا يُسجَّل ردّ الذكاء الاصطناعي كما وصل ولا نموذج المبنى الناتج.</li>
+    <li>لا يُكتب نص ردّ الذكاء الاصطناعي أو نموذج المبنى الناتج في سجلات التشغيل المعتادة.</li>
     <li>لا ملفّات تعريف إعلانية، ولا تتبّع بين المواقع، ولا تحليلات طرف ثالث،
         ولا أي مورد خارجي تُحمّله هذه الصفحة.</li>
   </ul>
@@ -142,13 +152,18 @@
      الاستخدام: زيارة الصفحة، وبدء الوصف، ورؤية المعاينة، ورسم المخطط، والحفظ، والإخفاق برمزه
      فقط. لا يُحفظ معها نصّ وصفك ولا اسم مشروعك ولا ملفّاتك ولا عنوان IP، بل معرّف
      عشوائي يحفظه متصفّحك 30 يومًا. وهي للزائر بلا حساب مجهولة، أما بعد دخولك فيُحفظ معها حسابك ومعرّف
-     مشروعك. تُحذف هذه الخطوات بعد 180 يومًا، ولا يُسجَّل شيء منها إذا أرسل متصفّحك
+     مشروعك. يحذف النظام السجلات التي تجاوز عمرها 180 يومًا على دفعات، حتى 64 سجلًا في كل دفعة.
+     يعمل التنظيف عند تسجيل نشاط جديد، وعند بدء تشغيل الخادم ثم كل ساعة حتى دون زيارات، إذا كانت خدمة
+     تسجيل الخطوات مهيأة. قد يتأخر الحذف عند تعطل الخدمة أو توقفها أو تراكم السجلات.
+     لا يُسجَّل شيء من هذه الخطوات إذا أرسل متصفّحك
      إشارة «عدم التتبّع» (Do Not Track) أو «التحكّم العالمي بالخصوصية» (Global Privacy Control).</p>
 </section>
 
 <section class="card">
   <h2>5 · ما يحتفظ به مزوّد الذكاء الاصطناعي ليس وعدنا</h2>
   <ul>
+    <li>حذف ملفات المخطط المرفوعة إلى Anthropic لا يحذف تلقائيًا سجل جلسة التصميم
+        لدى المزوّد. قد يحتوي السجل على وصفك وتفاصيل التصميم ومخرجات الجلسة.</li>
     <li>ما يفعله المزوّد ببياناتك بعد وصولها إليه، ومدّة احتفاظه بها، تحكمه
         <strong>سياسة المزوّد نفسه وشروطه مع ACS</strong>.</li>
     <li>غير ما تحذفه ACS بنفسها (القسم 3)، لا نُصرّح هنا بمدّة احتفاظ ولا بحذف تلقائي
@@ -201,7 +216,9 @@
      until you press a button that asks for it: generate, “صمّم المشروع بالكامل” (design
      the whole project), “اقرأ الأرقام من وصفي” (smart reading of the description), start
      reading a drawing you uploaded, or send a written edit. ACS chooses the <strong>AI provider</strong>
-     that reads your description and designs the building.</p>
+     that reads your description and designs the building. After you start a request,
+     processing may continue in the background, including review and correction.
+     ACS does not automatically upload files you have not selected.</p>
   <p><strong>Speaking instead of typing.</strong> When you press “تكلّم بدل الكتابة” under
      the description or edit box, your browser turns your voice into text with its own
      speech service (Google’s in Chrome, Microsoft’s in Edge, Apple’s in Safari), under
@@ -249,6 +266,15 @@
     <li>Session and refresh tokens are kept in browser storage until sign-out. Local model backups are separated by account and project. Sign out on shared devices.</li>
     <li>The connected workspace saves durable plan revisions, briefs, requirements, locks and approvals in Supabase when generation, edits or approval complete. These versions can be reopened by the same account on another device. Older local studio backups are not automatically uploaded.</li>
     <li>Connected workspace job receipts are durable. Work interrupted by a server restart is reported without automatic provider resubmission; completed saved revisions remain available. Legacy generation results remain in server memory for 30 minutes, can be lost when the server restarts, and are not a permanent archive.</li>
+    <li><strong>Recovery copy.</strong> When the text service returns a complete response for a full design
+        from a written brief, the server holds the response text as received in memory and tries to save a copy in private
+        project storage on Supabase. This lets ACS finish interrupted work without requesting the design again.
+        The copy may contain building details. The project's file read permissions apply to it.
+        It does not appear in the list of deliverables. The stored copy is removed with the project's files
+        when project deletion completes. Each server process holds up to 12 responses in memory.
+        Each cached copy expires after 30 minutes. The server checks for expired copies every minute.
+        The process completing project deletion clears its copies immediately. A copy held by
+        another process may remain until expiry.</li>
     <li>Once a full design is saved, ACS copies what the designer delivered (drawings, AutoCAD file, model, report, images and the building file) into the project’s private Supabase Storage, readable by project members. A stored file is never replaced; these files are deleted with the project, and deleting your account deletes the projects you own with their files.</li>
     <li>Approved artifacts are generated in temporary server files, removed after delivery, and downloaded with a provenance manifest to your device.</li>
     <li>Choosing “Save drawing in project” stores the original and selected-page preview in private Supabase Storage, readable by authorized project members. Upload alone does not send the file to the generation provider. Reading or revising the drawing sends the selected page’s preview and its extracted text. Starting the full design from your drawing sends each floor’s chosen page to Anthropic, the AI provider, for the design: from a PDF only the chosen page, cut out on the ACS server, never the whole file; an image as saved; a DXF whole, with a picture of the chosen part. ACS deletes these files from Anthropic when the design ends, finished or not, and when the project or the account is deleted, and asks at upload that they expire after one day should a delete fail. A saved original is never replaced; whoever uploaded it can delete it from the project with “حذف الملف من المشروع”.</li>
@@ -257,7 +283,8 @@
     <li>Reference library, your choice. When you approve a plan in a project you own, a box reads “أسمح لـ ACS باستخدام هذا التصميم المعتمد مرجعًا لتحسين تصاميم المستخدمين الآخرين” (let ACS use this approved design as a reference to improve other members’ designs); it stays unticked unless you tick it. If you do, ACS keeps a copy of the plan’s geometry and room programme only: the plot size, the storeys, the rooms by type with their sizes and positions, the doors and windows. Your name, e-mail, project name, description, notes, the plot’s location, room names and files are not kept with it, and nothing in it says whose it was. It is used as a reference when designing other members’ projects, and any signed-in ACS account can read it. Stop it at any time with “إيقاف استخدامه مرجعًا” on the approved version itself: the copy is deleted from the library at once, and also when the project or the account is deleted.</li>
   </ul>
 
-  <h3>What is NOT stored</h3>
+  <h3>What is NOT stored in operational logs</h3>
+  <p>ACS stores project data and the recovery copy described above separately from its operational logs.</p>
   <ul>
     <li>Your description text is never written to the server log.</li>
     <li>No service key and none of your sign-in session data is logged.</li>
@@ -275,10 +302,15 @@
      with no third party, the steps page visit, start of a brief, preview, drawing, save and failure
      (its code only). No brief text, project name, file or IP address is kept with them,
      only a random id your browser keeps for 30 days. They are anonymous for a visitor
-     without an account; once you sign in, your account and project id are kept with them. They are deleted after 180 days, and nothing is
+     without an account; once you sign in, your account and project id are kept with them.
+     ACS removes records older than 180 days in batches of up to 64 records. Cleanup runs
+     when new activity is recorded and, when event recording is configured, at server startup
+     and every hour even without visits. Deletion may be delayed by service downtime or a backlog. Nothing is
      recorded when your browser sends Do Not Track or Global Privacy Control.</p>
 
   <h3>Retention at the provider</h3>
+  <p>Deleting the drawing files uploaded to Anthropic does not automatically delete the design session history
+     at the provider. This history may include your brief, design details and session outputs.</p>
   <p>What the provider does with the data it receives, and for how long it keeps it,
      is governed by the provider's own policy and its terms with ACS. Beyond what ACS
      deletes itself (above), we deliberately make <strong>no retention or auto-deletion claim</strong>

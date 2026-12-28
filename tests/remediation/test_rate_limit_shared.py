@@ -381,6 +381,16 @@ class Fallback(unittest.TestCase):
         self.assertEqual(lim.backend_errors()[0], 1)
         self.assertEqual(db.count("gen_hour", "actor:" + ACTOR), 1, "the shared counters still decide")
 
+    def test_global_day_boundaries_across_identities(self):
+        for configured, ceiling in (("400", 100), ("17", 17)):
+            lim = limiter(RL.limits_from_env({"ACS_RL_GLOBAL_DAY": configured}))
+            for n in range(ceiling):
+                self.assertTrue(lim.check("actor:" + str(n), "edit" if n % 2 else "gen", now=HOUR0)["allowed"])
+            refused = lim.check("actor:other", "gen", now=HOUR0)
+            self.assertEqual((refused["allowed"], refused["scope"]), (False, RL.SCOPE_GLOBAL_DAY))
+            self.assertEqual(lim.peek(RL.SCOPE_GLOBAL_DAY, now=HOUR0), ceiling)
+            self.assertTrue(lim.check("actor:other", "gen", now=HOUR0 + 86400)["allowed"])
+
     def test_without_a_store_nothing_changes(self):
         lim = limiter(dict(RL.DEFAULT_LIMITS, gen_hour=2))
         self.assertEqual([lim.check("198.51.100.7", "gen", now=HOUR0)["allowed"] for _ in range(3)],
@@ -400,7 +410,7 @@ class Wire(unittest.TestCase):
         self.assertEqual(call["headers"]["apikey"], "sb_publishable_ci_only")
         body = json.loads(call["body"])
         self.assertEqual(body, {"p_kind": "edit", "p_gen_hour": 8, "p_gen_day": 25, "p_edit_hour": 30,
-                                "p_global_day": 400})
+                                "p_global_day": 100})
         self.assertNotIn(ACTOR, call["body"].decode("utf-8"), "the subject comes from the token, not the body")
         self.assertNotIn("service_role", json.dumps(call["headers"]).lower())
 

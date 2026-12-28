@@ -442,6 +442,60 @@ section('Review 06 — one handling route, as wide as asked',()=>{
   dl.racks=[{kind:'pallet',x:40,z:dl.lanes.find(l=>l.kind==='forklift').z,w:6,d:1.1,dir:'x'}];
   ok('06: a rack standing in a lane narrows the route',route(narrowed,4).min_clear_m<4);
 });
+section('Visitor brief versus examples, fields and excluded activities',()=>{
+  const five='مستودع 40 × 60 م مع 5 أرصفة تحميل';
+  const first=genError(five,30,25,{form:{}});
+  ok('five loading docks ask for the activity, never the eight-dock example',
+     first?.question&&first.missing.includes('dock_role')&&first.answers.length===2);
+  for(const [i,activity,other] of [[0,'receiving','shipping'],[1,'shipping','receiving']]){
+    const clarified=five+'. '+first.answers[i]+'.';
+    const owner=genError(clarified,30,25,{form:{}});
+    ok(activity+' still asks who owns the size',owner?.question&&owner.missing.includes('dimension_owner'));
+    const model=genWith(clarified+' '+owner.answers[1]+' م.',30,25,{form:{}}), wh=model.meta.acs_warehouse;
+    ok(activity+' keeps five physical docks, no invented opposite side',
+      wh[activity]?.count===5&&wh[activity].count_source==='brief'&&wh[other]===null&&
+      rooms(model).flatMap(room=>room.docks||[]).reduce((n,door)=>n+door.count,0)===5);
+    ok(activity+' keeps the exact building size and is not the sample',
+      !wh.sample&&wh.building_rect.slice(2).join('x')==='40x60'&&wh.size_basis==='building');
+  }
+  const form={width:60,depth:40,plotWidth:100,plotDepth:80};
+  const text='مستودع على أرض 90×70 م، المبنى 50×30 م، للتخزين على أرفف';
+  const e=genError(text,30,25,{form});
+  ok('both mismatched dimensions ask for a choice',e?.question&&e.conflicts.map(c=>c.key).join(',')==='width,plot');
+  for(const [width,plot,bld,site] of [['text','form','50x30','100x80'],['form','text','60x40','90x70']]){
+    const m=genWith(text,30,25,{form:{...form,prefer:{width,plot}}});
+    ok('dimensions respect the choices '+width+' and '+plot,
+       m.meta.acs_warehouse.building_rect.slice(2).join('x')===bld&&[m.site.w,m.site.d].join('x')===site);
+  }
+  for(const sentence of ['تغليف بالتات بدون شحن','تغليف بالتات، ما أبي شحن','تغليف بالتات، ما نبي شحن','أرفف بدون مكاتب، ولا شحن','تخزين بالتات خلف المكتب']){
+    const model=gen('مستودع على أرض 80×50 م، '+sentence,80,50);
+    ok('no inferred outbound dock for '+sentence,model.meta.acs_warehouse.shipping===null&&!rooms(model).some(r=>r.id==='outbound_docks'));
+  }
+  const conflict=genError('مستودع على أرض 80×50 م، استلام وشحن، بدون شحن',80,50);
+  ok('opposite requests for shipping need clarification',conflict?.question&&conflict.missing.includes('dock_role'));
+  const edited=genError('مستودع على أرض 80×50 م، تخزين بالتات ومكاتب، بدون مكاتب',80,50);
+  ok('a later office exclusion cannot be overridden by the earlier description',edited?.question&&edited.missing.includes('zones'));
+  const competing=genError('مستودع على أرض 80×50 م، 5 أرصفة تحميل، 7 أرصفة تحميل',80,50);
+  ok('inconsistent dock totals need clarification',competing?.question&&competing.missing.includes('dock_role'));
+  const corrected=gen('مستودع على أرض 80×50 م، ما نبي شحن لكن نبي مكتب وتخزين بالتات',80,50);
+  ok('a new positive request survives the negative one',corrected.meta.acs_warehouse.shipping===null&&rooms(corrected).some(x=>x.role==='office'));
+  const needs='مستودع على أرض 80×50 مع أرفف و';
+  for(const phrase of ['5 أرصفة، 4 أرصفة استلام و4 أرصفة شحن','4 أرصفة استلام و3 أرصفة شحن، الإجمالي 9 أرصفة تحميل',
+      '5 أرصفة تحميل منها 2 للاستلام','٥ أرصفة تحميل، منها اثنين للشحن','5 أرصفة تحميل، 2 للاستلام']){
+    const question=genError(needs+phrase,80,50);
+    ok('inconsistent totals or partial allocations require an explicit split: '+phrase,
+      question?.question&&question.missing.includes('dock_role')&&/الاستلام.*الشحن/.test(question.message));
+  }
+  for(const [phrase,incoming,outgoing] of [['خمسة أرصفة للاستلام، وخمسة للشحن',5,5],['خمسة أرصفة للاستلام وثلاثة للشحن',5,3],
+      ['٥ أرصفة تحميل منها ٢ للاستلام و٣ للشحن',2,3],['4 أرصفة استلام و3 أرصفة شحن، الإجمالي 7 أرصفة تحميل',4,3],
+      ['5 أرصفة، 2 أرصفة استلام و3 أرصفة شحن',2,3],['5 أرصفة تحميل: 2 للاستلام و3 للشحن',2,3],
+      ['التوزيع: 3 أرصفة استلام و2 أرصفة تحميل',3,2]]){
+    const m=gen(needs+phrase,80,50), wh=m.meta.acs_warehouse;
+    ok('the explicit split is preserved in the drawing: '+phrase,
+      wh.receiving?.count_source==='brief'&&wh.shipping?.count_source==='brief'&&
+      docks(m,'receiving').reduce((n,x)=>n+x.dock.count,0)===incoming&&docks(m,'shipping').reduce((n,x)=>n+x.dock.count,0)===outgoing);
+  }
+});
 // The shipped sample keeps its site and stays a warehouse.
 section('The shipped sample keeps its site and stays a warehouse.',()=>{
 {

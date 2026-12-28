@@ -138,9 +138,17 @@ _DEFAULT_ORIGIN = "https://acscube.com"
 # عناوين الموقع الإضافية (api-base.js OTHER_OFFICIAL_ORIGINS).
 _DEFAULT_ORIGINS = (_DEFAULT_ORIGIN + ",https://www.acscube.com,https://sprightly-selkie-d906c3.netlify.app"
                     ",https://naifmusfer.com,https://www.naifmusfer.com")
-_origins = [o.strip() for o in os.environ.get("ACS_ALLOWED_ORIGINS", _DEFAULT_ORIGINS).split(",") if o.strip()]
-if not _origins:
-    _origins = [_DEFAULT_ORIGIN]
+
+
+def _cors_origins():
+    values = os.environ.get("ACS_ALLOWED_ORIGINS", _DEFAULT_ORIGINS).split(",")
+    origins = [v.strip().rstrip("/") for v in values if v.strip()]
+    if _production():
+        origins = [o for o in origins if o != "*"]
+    return origins or _DEFAULT_ORIGINS.split(",")
+
+
+_origins = _cors_origins()
 # Sign-in and email links return to the official address the page was opened on.
 AUTH_GATEWAY.set_official_origins(_origins)
 app.add_middleware(PLAN_HTTP.PlanCommandMiddleware)
@@ -152,7 +160,9 @@ app.add_middleware(ASYNC_JOBS.AsyncGenerationMiddleware)
 import acs_ingress as _INGRESS
 app.add_middleware(_INGRESS.BodyCap)   # before any parser or admin guard reads a body
 app.add_middleware(
-    CORSMiddleware, allow_origins=_origins, allow_methods=["*"], allow_headers=["*"],
+    CORSMiddleware, allow_origins=_origins, allow_methods=["GET", "HEAD", "POST"],
+    allow_headers=["Authorization", "Content-Type", REQUEST_ID_HEADER, "Idempotency-Key",
+                   "X-ACS-Job-ID", "X-ACS-Job-Token", "X-ACS-Admin-Token"],
     expose_headers=[REQUEST_ID_HEADER, "Retry-After"],
 )
 
@@ -262,7 +272,7 @@ def env_int(name, default):
 RL_GEN_HOUR  = env_int("ACS_RL_GEN_HOUR", 8)       # توليد/زائر/ساعة
 RL_GEN_DAY   = env_int("ACS_RL_GEN_DAY", 25)       # توليد/زائر/يوم
 RL_EDIT_HOUR = env_int("ACS_RL_EDIT_HOUR", 30)     # تعديلات/زائر/ساعة
-RL_GLOBAL_DAY = env_int("ACS_RL_GLOBAL_DAY", 400)  # سقف يومي للخادم كله
+RL_GLOBAL_DAY = RL.limits_from_env()["global_day"]  # سقف يومي للخادم كله
 MAX_TEXT = env_int("ACS_MAX_TEXT", 60000)          # حرفاً لكل طلب
 MAX_UPLOAD = env_int("ACS_MAX_UPLOAD_MB", 12) * 1024 * 1024
 MAX_BUILDING = env_int("ACS_MAX_BUILDING", 900000)   # حجم النموذج في /v1/edit
@@ -1374,3 +1384,27 @@ def _startup_env_check():
     # ACS_DESIGN_FINISHER=off stops it; "off" here also when the watcher's
     # identity (the ledger key, the project's address and key) is missing.
     print("[ACS-BOOT] design finisher: %s" % ("on" if FINISHER.start() else "off"))
+
+
+# Start maintenance only after the existing production boot checks pass.
+async def _sweep_design_replies():
+    while True:
+        OAD.sweep_answers()
+        await asyncio.sleep(60)
+
+
+@app.on_event("startup")
+async def _start_retention():
+    if _production() and not getattr(app.state, "retention_tasks", None):
+        app.state.retention_tasks = (asyncio.create_task(_sweep_design_replies()),
+                                     asyncio.create_task(JOURNEY.cleanup_loop()))
+
+
+@app.on_event("shutdown")
+async def _stop_retention():
+    tasks = getattr(app.state, "retention_tasks", ())
+    app.state.retention_tasks = ()
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)

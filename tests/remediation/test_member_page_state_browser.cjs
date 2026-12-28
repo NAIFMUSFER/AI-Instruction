@@ -92,6 +92,27 @@ async function readyDesignInAnEmptyProject(K){
  await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('فُتح التصميم الجاهز'),null,{timeout:60000});
  assert.equal(await K.projectName(page),'مشروع فارغ');
 }
+async function editedExampleKeepsFields(K){
+ const context=await K.device({studio:false}), page=await context.newPage();
+ await K.signIn(page);await K.project(page,'أبعاد أرضي');
+ await page.locator('[data-brief-starter="villa"]').click();
+ const brief=page.locator('#cwBrief'), original=await brief.inputValue();
+ await type(page,{cwWidth:'31'});
+ assert.match(await page.locator('#cwStarterReadyText').textContent(),/المثال الأصلي لا يشمل تعديلاتك/);
+ assert.equal(await page.locator('#cwOpenReady').textContent(),'افتح التصميم الجاهز في مشروع جديد');
+ // A full replacement removes the original design action. An interrupted handoff must not open over that restored draft.
+ const mine='عمارة سكنية على أرض 31 × 40 م، أربعة أدوار، ثلاث شقق لكل دور.';
+ await brief.fill(mine);
+ assert.notEqual(original,mine);
+ assert.equal(await page.locator('#cwStarterReady').isVisible(),false);
+ await page.evaluate(()=>sessionStorage.setItem('acs_open_example',JSON.stringify({id:'villa',project:window.ACS.projectId,label:'فيلا عائلية'})));
+ await page.reload();
+ await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('احتفظنا بوصفك ومدخلاتك'),null,{timeout:60000});
+ assert.equal(await brief.inputValue(),mine);
+ assert.equal((await boxes(page)).cwWidth,'31');
+ assert.equal(await page.evaluate(()=>sessionStorage.getItem('acs_open_example')),null);
+ assert.deepEqual(context.errors,[]);
+}
 async function anotherExampleTakesNothingOfTheLast(K){
  const context=await K.device({studio:false}),page=await context.newPage();
  await K.signIn(page);await K.project(page,'مشروع الأمثلة');
@@ -625,6 +646,7 @@ cases('MEMBER PAGE STATE BROWSER',9160,[
  ['question-steps','the same where the 3D studio cannot run and the page stays on its steps',K=>questionOpenWhenTheDesignEnds(K,false)],
  ['ready-words','a ready design never replaces a description he wrote: it opens in a project of its own',readyDesignKeepsHisWords],
  ['ready-empty','a ready design opens here when the project holds nothing of his',readyDesignInAnEmptyProject],
+ ['ready-edited','a changed field names the separate example, and restoring a visitor draft cancels an interrupted handoff',editedExampleKeepsFields],
  ['replace','an example put in place of a description takes nothing typed for the one before',anotherExampleTakesNothingOfTheLast],
  ['typed-boxes','what is typed in the boxes of step 1 goes with the full design, and is said before it starts',boxesTravelWithTheDesign],
  ['upload-boxes','beside an uploaded plan what the boxes hold is sent and said, and what gives way to the words is named',boxesTravelWithAnUploadedPlan],

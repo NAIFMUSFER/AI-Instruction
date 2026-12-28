@@ -526,11 +526,106 @@ SUMMARY = "id,source,building_type,typology,levels_count,plot_w,plot_d,gross_are
 TRIED = 32                # the nearest rows checked at most, so a start never waits on the whole library
 
 
+def may_suggest(command):
+    """An example is optional. Other sources and pending decisions must stand alone."""
+    if any(command.get(k) for k in ("program", "plot", "doubts", "source_id", "plan_source",
+                                     "plan_sources", "resume_job_id", "expected_head", "answers")):
+        return False
+    import acs_programs
+    brief = command.get("brief")
+    if not isinstance(brief, str) or not brief.strip():
+        return False
+    reading = acs_programs.read_type(brief)
+    return bool(reading.get("confident") and
+                (not command.get("building_type") or command["building_type"] == reading["type"]))
+
+
+# A narrow allow-list for the *unmeasured remainder*, never a vocabulary required
+# of the customer. Custom, mixed, uncertain or contradictory requests still go to
+# the same generator, verbatim, without library context.
+_FILLER = frozenset("اريد ابغي ابي احتاج صمم لي تصميم علي ارض مساحتها بمساحه متر امتار م من مع و a on with and of plot m".split())
+_KIND_WORDS = {"villa": {"فيلا", "فله", "فلا", "villa"},
+               "warehouse": {"مستودع", "مخزن", "warehouse"}}
+_FORM_FIELDS = {"site_width_m": "plot_w", "site_depth_m": "plot_d", "level_count": "levels_count",
+                "building_target_area_m2": "gross_area"}
+
+
+def _constraints(brief, requirements, want):
+    import acs_brief_check as B
+    if not may_suggest({"brief": brief}) or want["typology"] not in _KIND_WORDS:
+        return None
+    # Do not silently strip comparisons, questions or user rejection marks.
+    if re.search(r"[^\w\s،,٫.×:]", B.plain(brief)):
+        return None
+    rows = B.extract(brief)
+    if not any(r.get("metric") in {"stated_plot_m", "level_count", "stated_room_count",
+                                    "stated_dock_count", "stated_plot_area_m2"} for r in rows):
+        return None
+    if B.left_unread(brief, rows):
+        return None
+    tail = list(brief)
+    for row in rows:
+        span = row["source_span"]
+        start, end = span["start"], span["end"]
+        if not (0 <= start < end <= len(brief)):
+            return None
+        tail[start:end] = " " * (end - start)
+    words = re.findall(r"\w+", B.plain("".join(tail)).lower())
+    if sum(w in {"مجلس", "ومجلس"} for w in words) > 1:
+        return None
+    extra = set(words) - _FILLER - _KIND_WORDS[want["typology"]]
+    if extra - {"مجلس", "ومجلس"}:
+        return None
+    # Check both sources, even when the form would suppress a conflicting text row.
+    form = requirements or []
+    if not isinstance(form, list) or any(not isinstance(r, dict) or r.get("confirmed") is not True for r in form):
+        return None
+    for r in rows + form:
+        metric = r.get("metric")
+        if metric not in _FORM_FIELDS and metric not in B.METRICS and metric != "room_count":
+            return None
+        if metric in {"stated_none", "stated_unsupported"}:
+            return None
+    return rows, form, bool(extra)
+
+
+def _compatible(record, want, constraints, brief):
+    import acs_brief_check as B
+    if record["typology"] != want["typology"] or record["building_type"] != want["building_type"]:
+        return False
+    rows, form, majlis = constraints
+    families = _families(record["program"])
+    if majlis and not families.get("majlis"):
+        return False
+    for r in rows + form:
+        metric, n = r["metric"], r.get("expected")
+        if metric in _FORM_FIELDS:
+            if not _pos(n) or record.get(_FORM_FIELDS[metric]) != n:
+                return False
+        elif metric == "stated_plot_m":
+            if r.get("sides") != [record["plot_w"], record["plot_d"]]:
+                return False
+        elif metric == "stated_plot_area_m2":
+            if not _pos(n) or not math.isclose(record["plot_w"] * record["plot_d"], n, rel_tol=0, abs_tol=1e-6):
+                return False
+        elif metric in {"room_count", "stated_room_count"}:
+            family = r.get("family") or _family_of(r.get("role"))
+            if not family or not _pos(n) or families.get(family) != n:
+                return False
+    if any(B.check(record["model"], rows, brief)):
+        return False
+    stated = [r for r in form if r["metric"] in B.METRICS]
+    return not stated or not any(B.check(record["model"], stated, brief, absent=False))
+
+
 def pick(store, brief, requirements=None, k=1):
     """The k nearest references that pass the checks, each {id, record}. Never raises:
     a library that cannot be read gives no references and generation goes on as before."""
     try:
         want = program_of(brief, requirements)
+        constraints = _constraints(brief, requirements, want)
+        if constraints is None:
+            return []
         bt = want["building_type"]
         if not SLUG.fullmatch(bt or ""):
             return []
@@ -548,7 +643,7 @@ def pick(store, brief, requirements=None, k=1):
             models = {r.get("id"): r.get("model") for r in full or [] if isinstance(r, dict)}
             for rid in batch:
                 record = sanitize(models.get(rid))
-                if record is not None and passes_checks(record["model"]):
+                if record is not None and _compatible(record, want, constraints, brief) and passes_checks(record["model"]):
                     out.append({"id": rid, "record": record})
                     if len(out) >= k:
                         return out

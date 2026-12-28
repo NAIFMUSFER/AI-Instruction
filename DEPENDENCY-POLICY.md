@@ -42,10 +42,13 @@ The server image removes the optional `PIL._imagingmath` extension and
 `PIL.ImageMath` wrapper in the same layer that installs the hashed wheel.
 Only after the Docker job verifies both modules are absent and a PNG upload
 works as the runtime user may CI exclude this single ID from the server scan.
-The pinned, installed and latest PyPI versions must all be 13.0.0, and the
-advisory must still list no fix. Missing evidence, an unavailable metadata
-check, a newer release or expiry restores the unfiltered scan. CI logs a
-warning whenever it uses the exception.
+The direct requirement, identical lock copies, installed wheel and latest
+PyPI release must all be Pillow 13.0.0. Exactly one advisory record must
+match both IDs and still list no fix. Missing or conflicting evidence, an
+unavailable metadata check, a newer release or expiry restores the unfiltered
+scan. CI logs a warning whenever it uses the exception. Both audits still run
+the npm scan when pip-audit reports a finding or cannot be installed. A
+successful npm result cannot clear a Python failure.
 
 Local pip installs and the managed designer sandbox still use the upstream
 wheel. The weekly audit continues to report the full upstream findings.

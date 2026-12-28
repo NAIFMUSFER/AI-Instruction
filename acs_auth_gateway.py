@@ -23,6 +23,7 @@ from datetime import datetime
 import acs_request_admission as ADMISSION
 import acs_rate_limit as RL
 import acs_ingress as INGRESS
+import acs_auth as AUTH
 import acs_api_errors as E
 from typing import Any
 
@@ -106,6 +107,8 @@ def _request(method: str, path: str, *, payload: dict | None = None,
              limit: int = _MAX_UPSTREAM) -> tuple[int, Any]:
     """One call to Supabase. ``limit`` caps the answer read (256 KB unless a caller
     that expects saved plans asks for more: the data export)."""
+    if token and AUTH.signed_out(token):
+        return 401, {"error_code": "session_not_found"}
     base, key = _base(), _key()
     if not base or not key:
         return 503, {"error": "AUTH_NOT_CONFIGURED"}
@@ -352,9 +355,10 @@ def _safe_auth_error(status: int, payload: Any) -> tuple[int, dict]:
         "refresh_token_not_found": "انتهت جلستك. سجّل الدخول مجددًا.",
         "refresh_token_already_used": "انتهت جلستك. سجّل الدخول مجددًا.",
         "same_password": "اختر كلمة مرور جديدة تختلف عن الحالية.",
+        "insufficient_aal": "تتطلب هذه العملية تحققًا إضافيًا من الهوية. تواصل مع الدعم إن لم يظهر خيار التحقق.",
         "otp_expired": "انتهت صلاحية رابط التأكيد أو الاستعادة. اطلب رسالة جديدة.",
         "reauthentication_needed": "انتهت صلاحية جلسة تغيير كلمة المرور. اطلب رابط استعادة جديدًا.",
-        "weak_password": "اختر كلمة مرور أقوى من 8 أحرف على الأقل.",
+        "weak_password": "اختر كلمة مرور قوية لا تقل عن 8 أحرف، ولا تُعِد استخدام كلمة مرور لحساب آخر.",
         "over_email_send_rate_limit": "أُرسلت رسائل كثيرة مؤخرًا. انتظر قليلًا ثم حاول مجددًا.",
         "over_request_rate_limit": "محاولات كثيرة خلال وقت قصير. انتظر قليلًا ثم حاول مجددًا.",
         "AUTH_NOT_CONFIGURED": "خدمة الدخول غير جاهزة حاليًا. حاول لاحقًا.",
@@ -374,6 +378,11 @@ def _safe_auth_error(status: int, payload: Any) -> tuple[int, dict]:
     elif status == 429:
         message = "محاولات كثيرة خلال وقت قصير. انتظر قليلًا ثم حاول مجددًا."
     message = messages.get(code, message)
+    if code == "weak_password" and 400 <= status < 500 and status != 429:
+        detail = payload.get("weak_password")
+        reasons = detail.get("reasons") if isinstance(detail, dict) else None
+        if isinstance(reasons, list) and "pwned" in reasons:
+            message = "ظهرت كلمة المرور هذه في تسريب سابق. اختر كلمة مرور جديدة وفريدة لهذا الحساب."
     return status, {"ok": False, "error": {"code": code, "message": message}}
 
 
@@ -583,6 +592,7 @@ def _update_password(token: str, body: dict) -> tuple[int, dict]:
         return _safe_auth_error(status, result)
     if not isinstance(result.get("id"), str) or not result["id"].strip():
         return _safe_auth_error(502, {"error": "AUTH_UPSTREAM_INVALID_RESPONSE"})
+    AUTH.forget_subject(result["id"])
     return 200, {"ok": True}
 
 
@@ -617,6 +627,7 @@ def _signout(token: str) -> tuple[int, dict]:
     status, payload = _request("POST", "/auth/v1/logout?scope=local", token=token)
     if status >= 400:
         return _safe_auth_error(status, payload)
+    AUTH.end_local_session(token)
     return 200, {"ok": True}
 
 
@@ -883,6 +894,8 @@ def _stored_objects(names: Any, project_id: str) -> dict[str, list[str]] | None:
 
 def _delete_project_rows(token: str, project_id: str) -> tuple[int, dict] | None:
     """Delete one project the caller owns; None when done, else the refusal."""
+    from acs_openai_design import forget_project_answers
+
     status, names = _request("POST", "/rest/v1/rpc/acs_project_delete_prepare", payload={"p_project": project_id}, token=token)
     if status >= 400:
         return _delete_refusal(status, names)
@@ -908,6 +921,7 @@ def _delete_project_rows(token: str, project_id: str) -> tuple[int, dict] | None
             refusal["error"]["message"] = ("هناك عملية جارية الآن. بقي المشروع، وقد حُذفت بعض ملفاته. "
                                            "أعد محاولة حذف المشروع بعد انتهاء العملية.")
         return code_status, refusal
+    forget_project_answers(project_id)
     return None
 
 
@@ -1102,6 +1116,8 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
                 refusal["error"].update(code="ACCOUNT_DELETE_INCOMPLETE", message=message)
                 refusal["projects_deleted"] = len(owned)
             return code_status, refusal
+        AUTH.forget_subject(user["id"])
+        AUTH.end_local_session(token)
         return 200, {"ok": True, "account_deleted": True, "projects_deleted": len(owned)}
     else:
         raise ValueError("unsupported project action")

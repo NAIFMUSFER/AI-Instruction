@@ -11,18 +11,7 @@ on:
       - 'tests/deploy/verify_public_guest.js'
       - 'tests/deploy/verify_backend_live.py'
       - 'tests/deploy/wait_published_revision.py'
-      - 'tests/deploy/lib_viewport_pixels.js'
-      - 'tests/remediation/test_delivery_published.py'
-      - 'tests/remediation/test_public_guest_monitor.cjs'
-      - 'tools/pw_chromium.js'
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/delivery-published.yml'
-      - 'tests/production/**'
-      - 'tests/deploy/verify_public_guest.js'
-      - 'tests/deploy/verify_backend_live.py'
-      - 'tests/deploy/wait_published_revision.py'
+      - 'tests/deploy/walkthrough_paths.py'
       - 'tests/deploy/lib_viewport_pixels.js'
       - 'tests/remediation/test_delivery_published.py'
       - 'tests/remediation/test_public_guest_monitor.cjs'
@@ -34,9 +23,10 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: delivery-published-${{ github.event_name }}-${{ github.event.pull_request.number || 'main' }}
+  group: delivery-published-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.workflow_run.head_sha }}
   cancel-in-progress: true
 
 jobs:
@@ -46,19 +36,22 @@ jobs:
        github.event.pull_request.base.ref == 'main' &&
        github.event.pull_request.base.repo.full_name == github.repository &&
        github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_sha == github.sha &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    outputs:
+      walkthrough: ${{ steps.changes.outputs.walkthrough }}
     env:
       # The candidate verifier runs against the already published base on PRs.
       # GitHub supplies both immutable IDs. Neither URL comes from the event.
       ACS_VERIFY_EXPECT_SHA: ${{ github.event.pull_request.base.sha || github.event.workflow_run.head_sha || github.sha }}
       ACS_VERIFIER_SHA: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha || github.sha }}
-      ACS_RELEASE_SCOPE: ${{ github.event_name == 'pull_request' && 'monitor-on-base' || github.event_name == 'push' && 'early-production' || 'post-ci-production' }}
+      ACS_RELEASE_SCOPE: ${{ github.event_name == 'pull_request' && 'monitor-on-base' || 'post-ci-production' }}
       ACS_VERIFY_FRONTEND: https://acscube.com
       ACS_VERIFY_BACKEND: https://acs-engine.onrender.com
       ACS_GUEST_OUTPUT: logs/published/public-guest
@@ -87,7 +80,7 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.11'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
       - name: Verify checkout identity and bounded wait regressions
@@ -158,6 +151,13 @@ jobs:
           print('Published anonymous API:', evidence['verdict'])
           raise SystemExit(0 if ok else 1)
           PY
+      - name: Select the walkthrough for changes since the preceding main push
+        if: github.event_name == 'workflow_run'
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python tests/deploy/walkthrough_paths.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -168,15 +168,25 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # Keep the expensive 4×2 matrix on changed guest assets only. Never wait
+  # for a live revision in the source checks or launch it before main CI passes.
+  published-walkthrough:
+    needs: published-public-journey
+    if: github.event_name == 'workflow_run' && needs.published-public-journey.outputs.walkthrough != 'false'
+    uses: ./.github/workflows/public-apartment-journey.yml
+
   # Audit TC-02: a failed check of the published site after a merge reached nobody.
   # After CI on main only (not a pull request, not a cancelled run), a failure opens
   # ONE issue labelled acs-deploy-check (GitHub mails the owner) or comments on the
   # open one; the next passing check closes it. Its own label: the uptime check
   # closes acs-alert issues when /health is fine, which says nothing about this one.
   report-published-check:
-    needs: published-public-journey
+    needs: [published-public-journey, published-walkthrough]
     if: >-
-      always() && github.event_name == 'workflow_run' &&
+      always() && !cancelled() && github.event_name == 'workflow_run' &&
+      (needs.published-walkthrough.result == 'success' ||
+       needs.published-walkthrough.result == 'failure' ||
+       needs.published-walkthrough.result == 'skipped') &&
       (needs.published-public-journey.result == 'failure' || needs.published-public-journey.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -186,19 +196,25 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      RESULT: ${{ needs.published-public-journey.result }}
+      RESULT: ${{ needs.published-walkthrough.result == 'failure' && 'failure' || needs.published-public-journey.result }}
       CHECKED_SHA: ${{ github.event.workflow_run.head_sha }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Open, update or close the published-check issue
         run: |
           set -u
+          current=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')
+          if [[ ! "$current" =~ ^[0-9a-f]{40}$ ]]; then exit 1; fi
+          if [[ "$current" != "$CHECKED_SHA" ]]; then
+            echo "A newer release superseded this check. Leaving its alert unchanged."
+            exit 0
+          fi
           gh label create acs-deploy-check --color B60205 --description "The published site failed its post-merge check" >/dev/null 2>&1 || true
           open=$(gh issue list --label acs-deploy-check --state open --json number --jq '.[0].number' || true)
           now=$(date -u +'%Y-%m-%d %H:%M UTC')
           short=${CHECKED_SHA:0:7}
           if [ "$RESULT" = "failure" ]; then
-            body="فشل فحص الموقع المنشور بعد الدمج على النسخة $short عند $now: رحلة الزائر على الهاتف والحاسوب، أو فحوص الخادم المجانية، أو لم تصل النسخة الجديدة إلى Render أو Netlify خلال عشر دقائق. التفاصيل والصور: $RUN_URL"
+            body="فشل فحص الموقع المنشور بعد الدمج على النسخة $short عند $now: رحلة الزائر أو جولات الشقق على الهاتف والحاسوب، أو فحوص الخادم المجانية، أو لم تصل النسخة الجديدة إلى Render أو Netlify خلال عشر دقائق. التفاصيل والصور: $RUN_URL"
             if [ -z "$open" ]; then
               gh issue create --label acs-deploy-check --title "فحص الموقع المنشور فشل: $short" \
                 --body "$body

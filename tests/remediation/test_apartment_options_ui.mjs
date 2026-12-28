@@ -473,6 +473,14 @@ await check('the examples show the range, set their type, and route the others t
   editor.fill(null, null);
   assert.equal(editor.designerExample()?.id, 'showroom', 'restored from the draft');
   assert.equal(ids.get('cwStarterRoute').hidden, false);
+  // Pasting a new project over an example clears its route, even when the text never passes through empty.
+  const another = 'عمارة سكنية على أرض 30 × 45 م، ثلاث شقق في كل دور، خمسة أدوار.';
+  ids.get('cwBrief').value = another; ids.get('cwBrief').dispatchEvent({type:'input',bubbles:true});
+  assert.equal(editor.designerExample(), null);
+  assert.equal(ids.get('cwStarterRoute').hidden, true);
+  editor.fill(null,null);
+  assert.equal(ids.get('cwBrief').value,another);
+  assert.equal(editor.designerExample(),null,'the replaced example cannot reassert its route on reload');
   chip('poolvilla').click(); ids.get('cwReplaceBrief').click();
   assert.deepEqual(typeChanges, ['warehouse', 'residential']);
   assert.equal(editor.designerExample(), null); assert.equal(ids.get('cwStarterRoute').hidden, true);
