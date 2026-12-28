@@ -2130,7 +2130,12 @@ def issues(building,doors=True,dwelling=None,every=False):
         # What stands by the rules of flats is not refused by a house's, but for its way in.
         found=issues(building,doors,APARTMENTS,every)
         if not found:
-            return [i for i in issues(building,doors,SINGLE_DWELLING,every) if i.get('no_way_in')] if house else []
+            # Entered by its living room or majlis, as a flat may be (FLAT_LIVING_ROLES): it has a way in. The
+            # door of a kitchen, a washroom or a driver's room is none.
+            entered=lambda rooms:any(str(r.get('role') or '').lower() in CIRCULATION_ROLES|FLAT_LIVING_ROLES
+                                     for r in rooms if r['id'] in ways_in(rooms))
+            return [i for i in issues(building,doors,SINGLE_DWELLING,every) if i.get('no_way_in')
+                    and not entered(building['floors'][i['room_ref'][0]]['rooms'])] if house else []
         if not single:return found
     hotel=not single and _hotel_wording(building)
     out=[]
