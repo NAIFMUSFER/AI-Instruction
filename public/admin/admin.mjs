@@ -72,11 +72,11 @@ async function call(path, { method = "GET", body, token } = {}) {
 }
 
 /* The same renewal as engine-guard's freshSession: a token with less than a
-   minute left is renewed; if another tab already renewed it, that one is used. */
-async function freshSession() {
+   minute left (or ``least`` seconds) is renewed; if another tab already renewed it, that one is used. */
+async function freshSession(least = 60) {
   const s = loadSession();
   if (!s) return null;
-  if (Number(s.expires_at) > Math.floor(Date.now() / 1000) + 60) return s;
+  if (Number(s.expires_at) > Math.floor(Date.now() / 1000) + least) return s;
   if (refreshFlight) return refreshFlight;
   const token = s.refresh_token;
   refreshFlight = (async () => {
@@ -621,6 +621,42 @@ async function sendTestAlert() {
   }
 }
 
+/* ── the exam of the reading (acs_reading_exam): it spends money, so only his press starts it ── */
+let examTimer = null;
+
+function renderExam(x) {
+  clearTimeout(examTimer);
+  $("exam").hidden = !(x && x.texts);
+  if ($("exam").hidden) return;
+  const outOf = (a, b) => { const span = el("span"); span.append(num(a), " من ", num(b)); return span; };
+  fill("examNow", stats([["قُرئ", outOf(count(x.read), count(x.texts))], ["صُرف", outOf(usd(x.spent_cents), usd(x.ceiling_cents))]]), meter(x.texts - x.waiting, x.texts, "ما أُرسل من الأوصاف"));
+  const begun = x.waiting < x.texts;
+  $("examStart").hidden = x.running || !x.waiting;
+  $("examStart").textContent = (begun ? "أكمل القياس" : "ابدأ القياس") + " (بحد أقصى " + usd(x.ceiling_cents) + ")";
+  $("examStop").hidden = !x.running;
+  $("examStop").disabled = Boolean(x.stopping);
+  $("examStatus").textContent = x.stopping ? "يتوقف بعد الوصف الحالي…"
+    : x.running ? "القياس يعمل على الخادم. يمكنك إغلاق الصفحة." : x.message || "";
+  if (x.running) examTimer = setTimeout(() => exam(), 5000);
+}
+
+async function exam(action) {
+  for (const id of ["examStart", "examStop"]) $(id).disabled = true;
+  try {
+    const s = await session(action === "start" ? 2700 : undefined);     // it reads for as long as this session lasts
+    if (!s) return;
+    const res = await call("/admin/reading-exam", { token: s.access_token, ...(action ? { method: "POST", body: { action } } : {}) });
+    $("examStart").disabled = $("examStop").disabled = false;
+    if (res.status === 200) renderExam(res.data);
+    else if (action) $("examStatus").textContent = (res.data && res.data.error && res.data.error.message) || "القياس غير متاح الآن.";
+  } catch (e) {
+    if (action) $("examStatus").textContent = "تعذّر الاتصال بالخادم. افتح الصفحة من جديد لترى حال القياس.";
+    else if (!$("exam").hidden) examTimer = setTimeout(() => exam(), 15000);
+  } finally {
+    $("examStart").disabled = false;
+  }
+}
+
 /* ── the page ────────────────────────────────────────────────────────────── */
 function setStatus(text) {
   $("status").textContent = text || "";
@@ -653,6 +689,7 @@ function render(data) {
   renderSettings(data.settings || {});
   renderAlerts(data.alerts);
   renderNotice(data.alert_notice);
+  exam();
   $("generated").textContent = "حُدّثت هذه الصفحة " + when(data.generated_at);
   setStatus("");
   clearTimeout(retryTimer);
@@ -661,9 +698,9 @@ function render(data) {
   }
 }
 
-async function session() {
+async function session(least) {
   try {
-    return await freshSession();
+    return await freshSession(least);
   } catch (e) {
     gate({ text: "تعذّر تجديد الجلسة: لا اتصال بالخادم.", retry: true });
     return undefined;
@@ -764,6 +801,8 @@ function start() {
   $("gateRetry").addEventListener("click", () => load(false));
   $("balanceForm").addEventListener("submit", saveBalance);
   $("alertTest").addEventListener("click", sendTestAlert);
+  $("examStart").addEventListener("click", () => exam("start"));
+  $("examStop").addEventListener("click", () => exam("stop"));
   load(false);
 }
 

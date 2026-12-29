@@ -171,24 +171,11 @@ class Live:
 
 
 # ── one request ──────────────────────────────────────────────────────────────
-def _failure(exc):
-    """(usage or None, what is kept of an error: its class and code, never its words). ``sent`` False only
-    where nothing left: any doubt is money."""
-    from acs_generation_job import JobRejected
-    from acs_plan_review import PlanError
-    told = getattr(exc, "upstream", None)
-    told = told if isinstance(told, dict) else {}
-    error = {"class": type(exc).__name__, "code": getattr(exc, "code", None)}
-    usage = told.get("usage") if isinstance(told.get("usage"), dict) else None
-    if usage is None and (told.get("sent") is False or isinstance(exc, (JobRejected, PlanError))):
-        error["sent"] = False
-    return usage, error
-
-
 def ask(answers, row, path, worst):
     """Sends one text and keeps what came. The record says «sent» before the request leaves."""
     from acs_facts_read import wall
     from acs_generation_job import default_runner
+    from acs_reading_exam import failure
     record = {"text_key": text_key(row["text"]), "by": answers.name, "state": "sent", "worst_cents": worst}
     _write(path, record)
     began, raw, usage, error = time.monotonic(), None, None, None
@@ -198,7 +185,7 @@ def ask(answers, row, path, worst):
         raw, usage = got.get("raw"), got.get("usage")
         FAKE.asked_outside.extend([1] * got.get("asked_outside", 0))    # what the worker of a dry run tried
     except Exception as exc:                               # noqa: BLE001 - every failure is a record with its money
-        usage, error = _failure(exc)
+        usage, error = failure(exc)
     seconds = time.monotonic() - began
     if isinstance(usage, dict):
         seconds = max(seconds, _amount(usage.get("seconds")) or 0)

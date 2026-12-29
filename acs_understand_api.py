@@ -1314,6 +1314,35 @@ async def admin_alert_test(request: Request):
     return JSONResponse(content={"sent": True, "link": link}, headers=_NO_STORE)
 
 
+@app.api_route("/admin/reading-exam", methods=_ADMIN_METHODS, include_in_schema=False)
+async def admin_reading_exam(request: Request):
+    """The exam of the reading (acs_reading_exam): GET how far it is, POST {"action": "start" | "stop"}.
+    Starting it spends money: only the owner's own press does."""
+    import acs_auth as AUTH
+    import acs_reading_exam as EXAM
+    import acs_workspace_http as WORKSPACE
+    actor = await _admin(request, request.method if request.method == "POST" else "GET")
+    try:
+        if request.method == "POST":
+            action = json.loads(await request.body() or b"null")
+            action = action.get("action") if isinstance(action, dict) else None
+            if action not in ("start", "stop"):
+                raise ValueError("action")
+        store = ADMIN._store(request.scope)
+        if request.method == "POST" and action == "stop":
+            EXAM.stop()
+        elif request.method == "POST":
+            await asyncio.to_thread(EXAM.view, store)         # the database's list and the server's key, before anything
+            EXAM.start(store, actor, AUTH.bearer_times(request.scope)[0],
+                       draining=lambda: WORKSPACE.DRAIN["since"] is not None)
+            LOG.info("reading_exam_started", request_id=request_id_of(request))
+        body = await asyncio.to_thread(EXAM.view, store)
+    except ValueError:                             # PlanError is one of them
+        return JSONResponse(status_code=503, headers=_NO_STORE, content={"error": {
+            "code": "READING_EXAM_UNAVAILABLE", "message": "القياس غير متاح الآن. حاول بعد قليل."}})
+    return JSONResponse(content=body, headers=_NO_STORE)
+
+
 # ---------------------------------------------------------------------------
 # §14 تحقّق الإقلاع: يُعلن كفاية الضبط **بأسماء المتغيّرات وحدها**. لا تُطبع قيمة
 # سرّ ولا جزء منها ولا طولها. خادم ناقص الضبط يقلع ويردّ 503 مصنّفاً من /ready —
