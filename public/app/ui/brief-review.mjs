@@ -317,6 +317,8 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     }
   });
   const clarify=decisions.render;
+  // The boxes of the land and the storeys answer questions of the description too: their count follows them.
+  for(const id of ['cwWidth','cwDepth','cwLevels'])$(id)?.addEventListener('change',()=>clarify());
   function syncCount(){
     const length=briefLength(brief.value),limit=briefLimit();
     const near=Number.isInteger(limit)&&length>=limit*0.9,over=Number.isInteger(limit)&&length>limit;

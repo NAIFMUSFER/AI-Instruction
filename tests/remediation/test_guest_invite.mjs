@@ -120,7 +120,8 @@ console.log('PASS: the sign-in tab claims a recent brief only once, without any 
     ['sign-in after sign-up',[written,card,now],{},true],
     ['he read the terms first',[written,card,entry('t','/terms.html'),now],{},true],
     ['he read the prices and the help first',[written,card,entry('t','/pricing.html'),entry('h','/help.html'),now],{},true],
-    ['another page of the studio lies between',[written,card,entry('x','/?guest=1'),now],{},false],
+    ['he went back to the first page before its studio opened',[written,card,entry('t','/pricing.html'),entry('h','/?intro=1'),now],{},true],
+    ['a page of another kind lies between',[written,card,entry('x','/plan-review?token=1'),now],{},false],
     ['a tab that never held the description',[now],{},false],
     ['back from Google with the answer to his own request',[now],{google:77,trip:77},true],
     ['another answer from Google',[now],{google:77,trip:78},false],
@@ -156,7 +157,7 @@ console.log('PASS: the sign-in tab claims a recent brief only once, without any 
     const link={getAttribute:()=>href};
     const context=vm.createContext({Date,JSON,feedbackMessage:assert.fail,
       $:id=>id==='descText'?{value:brief}:null,
-      sessionStorage:{removeItem:k=>store.delete(k),setItem:(k,v)=>store.set(k,v)},localStorage:{setItem:(k,v)=>kept.set(k,v)},
+      sessionStorage:{removeItem:k=>store.delete(k),setItem:(k,v)=>store.set(k,v)},localStorage:{getItem:k=>options.account&&k==='acs_supabase_session_v1'?'{}':null,setItem:(k,v)=>kept.set(k,v)},
       document:{addEventListener:(type,fn,capture)=>{assert.equal(type,'click');assert.equal(capture,true,'it runs before the link leaves');listener=fn;}}});
     vm.runInContext(transfer,context);
     vm.runInContext(guest.slice(from,to),context);
@@ -166,6 +167,8 @@ console.log('PASS: the sign-in tab claims a recent brief only once, without any 
   const top=run('  فيلا دورين: مجلس رجال ومطبخ مفتوح  ','/?signin=1');
   assert.equal(top.store.get('acs_carry_brief'),'فيلا دورين: مجلس رجال ومطبخ مفتوح');
   assert.ok(JSON.parse(top.store.get('acs_carry_origin')).at>0,'time-bound');
+  // An account already open in this browser may be another person's: its project asks before it takes the words.
+  assert.deepEqual([false,true].map(account=>JSON.parse(run('فيلا','/?signin=1',{account}).store.get('acs_carry_origin')).open),[false,true]);
   for(const modified of [{ctrlKey:true},{metaKey:true},{shiftKey:true},{button:1},{defaultPrevented:true}]){
     assert.equal(run('وصف','/?signin=1',modified).store.size,0,'opening another tab leaves no copy in this one');
   }

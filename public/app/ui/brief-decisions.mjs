@@ -53,7 +53,8 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
   // Skipping is local navigation, never an answer inserted into the prompt.
   const skipped=new Set();
   // Two things he wrote that he said hold together: kept by his own words, so other words ask again.
-  const settled=new Set();
+  // ``asked``: brought up once when he pressed a start; the next press goes on, whatever he left open.
+  const settled=new Set(), asked=new Set();
   const waiting=q=>!q.answer&&(q.required||!skipped.has(q.id));
   // The in-progress guest text belongs to one history entry, never all projects.
   if(guest){
@@ -573,7 +574,10 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
       const {questions,warnings,conflict}=read();
       const doubt=text=>{if(!doubts)throw new Error(text);if(!doubts.includes(text))doubts.push(text);};
       if(conflict)doubt(conflict);
-      const missing=questions.find(q=>unanswered(q)||q.id==='clash');
+      const clash=questions.find(q=>q.id==='clash');
+      if(clash&&asked.has(clash.label)){if(doubts)doubt(clash.label);}
+      else if(clash){asked.add(clash.label);start('clash');throw new Error('سؤال واحد قبل أن نكمل. '+clash.label);}
+      const missing=questions.find(unanswered);
       if(guest&&differentDistribution(questions))throw new Error(flatLimit);
       if(missing){start(missing.id);throw new Error((missing.id==='scope'?'حدّد نطاق العدد قبل التصميم. ':'نحتاج قرارك قبل التصميم. ')+missing.label);}
       // A unit question can resolve its own warning. Ask it before showing

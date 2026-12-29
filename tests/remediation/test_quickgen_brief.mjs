@@ -630,4 +630,40 @@ await check('a new description after a ready design takes none of the ready desi
   store.clear();
 });
 
+await check('two things that may not hold together are brought up once at a start, with «كلاهما صحيح», and never stop him',async()=>{
+  const {installDecisions}=await import('../../public/app/ui/brief-decisions.mjs');
+  const prior=globalThis.window;
+  globalThis.window={history:{state:null,replaceState(){}},addEventListener(){}};
+  try{
+    // the member's quick generation gives a list to keep doubts in, the visitor's page does not
+    for(const guest of [true,false]){
+      const mount=text=>{
+        const panel=new El('section'),field=new El('textarea');field.value=text;
+        const decisions=installDecisions(panel,field,{guest});decisions.render();
+        const dialog=panel.querySelector('dialog');
+        return {field,dialog,decisions,press:label=>[...dialog.walk()].find(n=>n.tagName==='BUTTON'&&n._text===label).click(),
+          start:()=>{const doubts=guest?null:[];decisions.check({quick:true,doubts});return doubts;}};
+      };
+      const said='عمارة سكنية ٣ أدوار على أرض ٣٠ في ٣٥ متر، شقتان في كل دور، مع مسبح ومصعد. ما أبي مسبح',label='كتبت «ما أبي مسبح» و«مسبح». أيهما تريد؟';
+      const left=mount(said);
+      assert.throws(left.start,/ما أبي مسبح/);
+      assert.ok(left.dialog.open&&left.dialog.querySelector('[data-question="clash"]'));
+      left.dialog.close();
+      assert.deepEqual(left.start(),guest?null:[label],'he left it open: the next press goes on, and the confirmation says it');
+      const kept=mount(said);
+      assert.throws(kept.start,/ما أبي مسبح/);
+      kept.press('كلاهما صحيح');
+      assert.deepEqual([kept.field.value,kept.start(),kept.decisions.doubts()],[said,guest?null:[],[]]);
+      const chosen=mount(said);
+      assert.throws(chosen.start,/ما أبي مسبح/);
+      chosen.press('بدون مسبح');
+      assert.equal(chosen.field.value,'عمارة سكنية ٣ أدوار على أرض ٣٠ في ٣٥ متر، شقتان في كل دور، مع مصعد. ما أبي مسبح');
+      assert.deepEqual(chosen.start(),guest?null:[]);
+      // the outside checker's two: his words tell the two apart, and nothing is asked
+      if(!guest)for(const text of ['فيلا دورين على أرض ٢٠ في ٢٥ متر، ٥ غرف نوم، بدون درج في الصالة، الدرج يكون عند المدخل','بيت دور واحد على أرض ٢٠ في ٢٥ متر، ٣ غرف نوم، ونبي درج للدور الثاني نبنيه بعدين'])
+        assert.deepEqual(mount(text).start(),guest?null:[],text);
+    }
+  }finally{globalThis.window=prior;}
+});
+
 console.log('QUICKGEN BRIEF: ' + passed + ' passed');

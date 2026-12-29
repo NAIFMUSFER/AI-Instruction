@@ -440,21 +440,21 @@ async function newcomer(browser){
     // Out of the card without an account: his words are in the visitor's box again, and go with him
     // when he comes back to sign up, from there or from the first page.
     const {context,page}=await open();
-    const back=async name=>{
-      await page.locator('#guestSoftwareStudio[data-recovery=complete]').waitFor();
-      await page.waitForFunction(text=>document.getElementById('descText').value===text,words);
-      check(name,await page.evaluate(k=>!sessionStorage.getItem(k),CARRY));
-    };
     await describe(page);
     await page.locator('#acsAuthGuestLink').tap();
-    await back('leave.without-an-account-keeps-his-words');
+    // This browser shows no 3D: the simplified studio is one press away on the visitor's page.
+    await page.locator('#guestFallbackLocal').tap();
+    await page.locator('#guestSoftwareStudio[data-recovery=complete]').waitFor();
+    await page.waitForFunction(text=>document.getElementById('descText').value===text,words);
+    check('leave.without-an-account-keeps-his-words',await page.evaluate(k=>!sessionStorage.getItem(k),CARRY));
     await page.locator('#guestClarifications a[href^="/?signin=1"]').tap();
     await kept(page).waitFor();
     await page.locator('#login .auth-privacy a[href="/pricing.html"]').tap();await page.waitForURL('**/pricing.html');
     await page.locator('.return-nav a',{hasText:'الرئيسية'}).tap();
-    await back('leave.first-page-keeps-his-words');
-    await page.locator('a[href^="/?signin=1&signup=1"]:visible').first().tap();
-    await page.waitForFunction(()=>document.getElementById('acsAuthTitle')?.textContent==='حساب جديد'&&!document.getElementById('lgSignup').disabled);
+    const start=page.locator('#guestIntroStart');await start.waitFor();
+    if(out)await page.screenshot({path:path.join(out,'18-first-page-again.png')});
+    await start.tap();
+    await page.waitForFunction(()=>!!window.ACS_AUTH&&document.getElementById('acsAuthTitle')?.textContent==='حساب جديد'&&!document.getElementById('lgSignup').disabled);
     check('leave.back-on-the-card',await kept(page).isVisible());
     await account(page);await arrived(page,'leave.then-signed-up-finds-his-words');
     await context.close();

@@ -516,6 +516,8 @@ async function openGuestWorkspace() {
   local.before(review);
   const guestFields = ['bldW','bldD','siteW','siteD','nFloors'].map(id => $(id));
   const decisions = installDecisions(review, $('descText'), { guest: true, guestSubmit: local, guestFields, context: () => ({levels: $('nFloors').value, landKnown: Number($('siteW').value) > 0 && Number($('siteD').value) > 0}) });
+  // The size boxes answer the land's question too: the count of questions follows them.
+  for (const input of guestFields) input?.addEventListener('change', () => decisions.render());
   $('nFloors').addEventListener('input', decisions.render);
   decisions.render();
   local.addEventListener('click', event => {

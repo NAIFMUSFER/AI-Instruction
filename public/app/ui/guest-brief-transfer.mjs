@@ -1,7 +1,7 @@
 // An explicit, one-use handoff from the visitor to the owner of a private project.
 // Never use localStorage as a fallback. It is shared across tabs and accounts.
 const lifetime=15*60*1000;
-const key='acs_carry_brief', stamp='acs_carry_origin';
+const key='acs_carry_brief', stamp='acs_carry_origin', account='acs_supabase_session_v1';
 // What may lie between the description and the project: the sign-in card, the pages it links to, and the
 // first page, which their «الرئيسية» opens (boot/engine-guard.js carriedFor keeps the same list).
 const reading=['/','/terms.html','/privacy.html','/pricing.html','/help.html','/install/'];
@@ -19,8 +19,9 @@ export function carryGuestBrief(event,field,failed){
     clear();
     if(!text)return;
     // An account already open in this browser may be another person's: its project is asked about first.
+    // (ACS_AUTH.loadSession() answers null on the visitor's page, whoever is signed in.)
     sessionStorage.setItem(stamp,JSON.stringify({at:Date.now(),entry:globalThis.navigation?.currentEntry?.key,
-      open:!!globalThis.ACS_AUTH?.loadSession()}));
+      open:!!localStorage.getItem(account)}));
     sessionStorage.setItem(key,text);
   }catch{
     try{clear();}catch{}
@@ -116,7 +117,7 @@ export function bindGuestBrief(project){
       window.removeEventListener('pagehide',discard);
       window.removeEventListener('storage',checkAccount);
     };
-    const checkAccount=event=>{if((!event.key || event.key==='acs_supabase_session_v1')&&!valid())discard();};
+    const checkAccount=event=>{if((!event.key || event.key===account)&&!valid())discard();};
     const timer=setTimeout(discard,handoff.expires-Date.now());
     selector.addEventListener('change',discard);
     window.addEventListener('pagehide',discard);
