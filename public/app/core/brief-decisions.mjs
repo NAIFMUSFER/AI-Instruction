@@ -1,7 +1,7 @@
 // Locally derived questions only. The plain answer lines travel with the existing
 // brief through sign-in, draft recovery and both generators. Never infer compliance.
 import {asciiNumberText, analyzeBrief, dimensionMentions, landUnlike, NEGATION, NOT_NEEDED, requirementLabel, splitBedroomTotal, statedRooms, unclearItems} from './brief-program.mjs';
-import {blank, norm, ownWords, saidParts} from './said-parts.mjs';
+import {blank, norm, opensWithAnd, ownWords, saidParts} from './said-parts.mjs';
 import {householdBasis,householdInterview,householdNames} from './household.mjs';
 
 const names = {
@@ -585,7 +585,8 @@ const APART=/(?:^|\s)[وفبل]?(?:بعدين|لاحقا|(?:ال)?مستقبل\S
 const REASON=/(?:^|\s)[وفبل]?(?:بس|لان\S*|عشان|علشان|بسبب|مثل\S*|زي)(?=\s|$)/u;
 const REFUSED_AFTER=/^\s+(?:ما|مو|مب|موب|لا|مش)\s?(?:[نا]?(?:بيه?ا?|بغي?ه?ا?)|نحتاج|احتاج|نحتاجه|احتاجه|[نا]ريده?|لازم|ضروري|مطلوب|له داعي)$/u;
 const OTHERS=/(?:^|\s)[وفبل]?(?:(?:ال)?(?:قديم|سابق|حالي)\S*|كان|كانت|جاري|جارنا|جنبي|جنبنا|المجاور\S*|جارتي|جيران\S*|اخوي|اختي|صديق\S*|عمي|نسيبي|عندهم)(?=\s|$)/u;
-const splits=(text,i)=>/[،,؛;\n!?؟]/.test(text[i])||text[i]==='.'&&!/\d/.test(text[i+1]||'');
+const dash=(text,i)=>text[i]==='-'&&/\s/.test(text[i+1]||' ')&&/\s/.test(text[i-1]||' ');
+const splits=(text,i)=>/[،,؛;\n!?؟]/.test(text[i])||text[i]==='.'&&!/\d/.test(text[i+1]||'')||dash(text,i);
 function around(text,a,b,stops=splits){
   while(a>0&&!stops(text,a-1))a--;
   while(b<text.length&&!stops(text,b))b++;
@@ -601,18 +602,17 @@ function cut(text,a,b){
   else{
     const more=!blank(text.slice(b,to)), lead=()=>{let i=a;while(i>from&&/\s/.test(text[i-1]))i--;let j=i;while(j>from&&!/\s/.test(text[j-1]))j--;return [j,i];};
     let [i,j]=lead();
-    const next=/^\s+و(?=\p{L}{3}|\p{N})/u.exec(text.slice(b,to));
-    // «مع مصعد وصالة كبيرة» → «مع صالة كبيرة»
-    // «فيها قبو وفيها مجلس» → «فيها مجلس»
-    // «مع مصعد عشان الوالدة» → «عشان الوالدة»: the reason stays, the word that brought the thing goes
-    if(more&&/^\s+(?:[لأا]+ن\S*|عشان|علشان|بسبب)(?=\s)/u.test(text.slice(b,to)))for(;i<j&&blank(text.slice(i,j));[i,j]=lead())a=i;
-    else if(more&&next&&i<j&&blank(text.slice(i,j))&&!/^و$/.test(text.slice(i,j))){if(/^(?:فيها?|معها?|مع|بها?)\s/u.test(text.slice(b+next[0].length)))a=i;b+=next[0].length;}
+    const next=/^\s+و(?=(\p{L}{3}\S*|\p{N}))/u.exec(text.slice(b,to)), and=next&&(/^\p{N}/u.test(next[1])||opensWithAnd('و'+next[1]))?next:null;
+    // «مع قبو على أرض ٢٥ × ٣٠» → «على أرض ٢٥ × ٣٠»: it brought the thing, not what stands after it
+    if(more&&!and&&/^\s/u.test(text.slice(b,to)))for(;i<j&&/^(?:و?(?:مع|معها?|فيها?|بها?|عندي|عندنا)|و)$/u.test(text.slice(i,j));[i,j]=lead())a=i;
+    // «مع مصعد وصالة كبيرة» → «مع صالة كبيرة»؛ «فيها قبو وفيها مجلس» → «فيها مجلس»
+    else if(more&&and&&i<j&&blank(text.slice(i,j))&&!/^و$/.test(text.slice(i,j))){if(/^(?:فيها?|معها?|مع|بها?)\s/u.test(text.slice(b+and[0].length)))a=i;b+=and[0].length;}
     else if(!more)for(;i<j&&blank(text.slice(i,j));[i,j]=lead())a=i;
   }
   let l=a,r=b;
   while(l>0&&/[ \t]/.test(text[l-1]))l--;
   while(r<text.length&&/[ \t]/.test(text[r]))r++;
-  const mark=c=>/[،,؛;.]/.test(c||''), ends=c=>c===undefined||c==='\n';
+  const mark=c=>/[،,؛;.-]/.test(c||''), ends=c=>c===undefined||c==='\n';
   if(mark(text[r])&&(mark(text[l-1])||ends(text[l-1]))){r++;while(/[ \t]/.test(text[r]||''))r++;}
   while(l>0&&ends(text[r])&&(mark(text[l-1])||/[ \t]/.test(text[l-1])))l--;
   if(ends(text[l-1])&&text[r]==='\n')r++;

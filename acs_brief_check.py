@@ -411,7 +411,7 @@ _MIN_SIZE = re.compile(r"(?:^|\s)(?:" + _MIN_SIZE_WORDS + r")(?![\w])")
 _MIN_AFTER = re.compile(r"\s*(?:م|متر|مترا|امتار)?\s*(?:" + _MIN_SIZE_WORDS + r"|كحد\s+(?:ال)?ادني)(?![\w])")
 _SIZE = re.compile(_B + r"[وف]?(?P<name>" + "|".join("(?:%s)" % p for _, p, _ in _SIZE_NAMES) + r")(?:\s*:(?=\s*\d))?"
                    + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")(?:" + _SIZE_SAID + r"|" + _SEATS + r"|" + _EACH + r"|[^\d\n.،؛:])){0,24}?)(?P<a>" + SIDE + r")(?:" + _BY + r"|" + _BY_ON + r")"
-                   + r"(?P<b>" + SIDE + r")(?![\d.])")
+                   + r"(?P<b>" + SIDE + r")(?!\.?\d)")
 # A count is the count of a stated size (its size row holds it) only when the size is said
 # with it: «و3 غرف نوم وصالة عائلية ودرج 4.1 × 3.4 م» and «وصالتين ومطبخ … وغسيل 2.2 × 1.8 م»
 # are counts of their own (study corpus 2026-12-10).
@@ -6412,7 +6412,7 @@ _EACH = re.compile(r"(?:^|\s)[وف]?ل?كل(?![\w])|\beach\b|\bper\b")      # «
 _COUNT_SUBJECT = {"stated_dock_count": re.compile(r"رصيف|ارصفه|(?:باب|ابواب|بوابه|بوابات)\s+(?:ال)?تحميل|dock"),
                   "stated_parking_count": re.compile(r"موقف|مواقف|parking")}
 _TO_SIZE = re.compile(r"\s*(?:م(?:تر)?\s*)?(?:الي|الى|ليصبح|لتصبح|ليكون|لتكون|to)\s*(?P<a>" + NUM + r")" + _BY
-                      + r"(?P<b>" + NUM + r")(?![\d.])")
+                      + r"(?P<b>" + NUM + r")(?!\.?\d)")
 _FOLLOWED = ("stated_room_size_m", "stated_room_count", "stated_room_area_m2", "stated_setback_m",
              "stated_parking_count", "stated_pool_size_m", "stated_dock_count", "stated_clear_height_m",
              "stated_units_per_level", "stated_plot_m", LAND_AREA, "stated_entrance_side")
