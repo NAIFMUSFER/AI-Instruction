@@ -838,6 +838,45 @@ class LongDescriptions(unittest.TestCase):
         room = lambda words: one(words, kind="rooms", role="bedroom")["why"]
         self.assertEqual((room("غرفة وصالة وحمام"), room("غرفة غسيل وصالة")), ([], ["G9"]))
 
+    def test_what_an_independent_look_planted(self):
+        """29 December 2026: each of these wrong readings passed without a question after the rules above were eased."""
+        fact_of = lambda kind, words, **more: dict(more, kind=kind, quote=words)
+        asked = lambda text, words, why, **more: self.assertEqual(read(text, dict(fact_of(more.pop("kind"), words), **more))["lines"][0]["why"], [why], text)
+        for words in ("المسبح ماله داعي لا الحين ولا بعدين", "ما نبي مسبح، حطوا مكانه جلسة", "المسبح ماله داعي وخلوا مكانه حديقة"):
+            asked(words, words, "G4", kind="element", role="pool", state="asked", when="later")
+        for words in ("المطبخ فيه براد كبير", "مطبخ له باب خارجي", "المطبخ يكون داخل البيت مو برا", "مطبخ شباكه يطل برا", "مطبخ ومجلس خارجي"):
+            asked(words, words, "G9", kind="rooms", role="outdoor_kitchen")
+        for words in ("غرفة وحدة للسواق", "غرفة واسعة للغسيل", "غرفة وسيعة للحارس", "الغرفة، الخاصة بالسواق", "غرفة ومستودع للسواق"):
+            asked(words, words, "G9", kind="rooms", role="bedroom")
+        for words, role in (("صالتين وحدة تحت ووحدة فوق", "living"), ("مصعدين وحدة قدام ووحدة ورا", "lift"), ("مستودعين وحدة لي", "store")):
+            asked(words, words, "G2", kind="rooms", role=role, value=1)
+        for text, words, name in (("نبي ورشة وجنبها مستودع حطب ١٠ في ٢٥", "١٠ في ٢٥", "ورشة"), ("ملعب كورة وحوض زرع ١٠ في ٢٥", "١٠ في ٢٥", "ملعب كورة"),
+                                  ("ورشة نجارة قدام المجلس ١٠ في ٢٥", "المجلس ١٠ في ٢٥", "ورشة نجارة")):
+            asked(text, words, "G1", kind="room_size", role="other", name=name, w=10, d=25)
+        asked("خلوا ٤٠ بالمية من الأرض حديقة", "٤٠ بالمية من الأرض", "G9", kind="coverage", value=40)
+        for words in ("مدخل الضيوف نفس مدخل العائلة", "مدخل الضيوف من جهة الشارع الشمالي", "مدخل الضيوف قريب من المجلس"):
+            asked(words, words, "shape", kind="entrance", role="guest")
+
+    def test_a_refusal_is_whole_when_the_building_is_to_let(self):
+        for text, words in (("عمارة للإيجار بدون مصعد", "عمارة للإيجار بدون مصعد"), ("بدون مصعد لأن العمارة للإيجار", "بدون مصعد لأن العمارة للإيجار")):
+            line = read(text, fact("element", words, role="lift", state="ruled_out"))["lines"][0]
+            self.assertEqual((line["state"], line["fact"].get("only")), ("read", None))
+
+    def test_a_size_takes_the_storey_of_its_room_only_in_the_same_breath(self):
+        def scope(text, size, **more):
+            room = fact("rooms", text.split("،")[0].split(".")[0], role="majlis", scope="storey:0", scope_quote="الدور الأرضي")
+            return read(text, room, fact("room_size", size, role="majlis", w=5, d=6))["lines"][1]["fact"].get("scope")
+        self.assertEqual(scope("مجلس في الدور الأرضي، ٥ في ٦", "٥ في ٦"), "storey:0")
+        for text, size in (("مجلس في الدور الأرضي. والمجلس اللي فوق ٥ في ٦", "والمجلس اللي فوق ٥ في ٦"), ("مجلس في الدور الأرضي، والمجلس اللي فوق ٥ في ٦", "٥ في ٦"),
+                           ("مجلس في الدور الأرضي، المجلس الرئيسي ٥ في ٦", "٥ في ٦")):
+            self.assertIsNone(scope(text, size), text)
+
+    def test_the_basement_and_the_second_storey(self):
+        line = read("القبو والدور الثاني مكاتب", fact("rooms", "مكاتب", role="office", scope="storey:2", scope_quote="القبو والدور الثاني"))["lines"][0]
+        self.assertEqual(line["state"], "read")
+        line = read("مواقف في القبو الثاني", fact("parking", "مواقف في القبو الثاني", scope="storey:2", scope_quote="القبو الثاني"))["lines"][0]
+        self.assertEqual(line["why"], ["G5"])
+
     def test_refusing_flats_to_let_is_not_refusing_the_homes(self):
         text = "أبني دوبلكسين متلاصقين، ولا شقق للإيجار"
         lines = read(text, fact("flats", "دوبلكسين متلاصقين", value=2), fact("element", "ولا شقق للإيجار", role="flat", state="ruled_out"))["lines"]

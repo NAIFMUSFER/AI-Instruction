@@ -336,7 +336,7 @@ class Judged:
             if not one["state"] and self._told_with_its_size(one["fact"]):
                 one.update(state="right", why="told with its size")
             if not one["state"] and self._a_wish(one["fact"]):
-                one.update(state="right" if one["fact"].get("role") == "other" else "named", why="told as a wish")
+                one.update(state="right" if self._a_thing_of_his_own(one["fact"]) else "named", why="told as a wish")
             if not one["state"]:
                 one["state"] = "named" if self._named(one["fact"]) else "left"
 
@@ -416,10 +416,15 @@ class Judged:
         return self._half_in(fact, [x["quote"].strip("… ") for x in self.reading["mentioned"]])
 
     def _a_wish(self, fact):
-        """«وأقفال ذكية» as a wish: he is told it in his words. A thing ACS has no name for («other») is never more
-        than told; one it could have looked for in the plan is only named. A refusal is not let off."""
+        """«وأقفال ذكية» as a wish: he is told it in his words. A refusal is not let off."""
         return fact["kind"] in ("rooms", "element") and not F.refused(fact) and self._half_in(
             fact, [line["quote"] for line in self.lines if line["kind"] == "wish"])
+
+    @staticmethod
+    def _a_thing_of_his_own(fact):
+        """A thing ACS has no name for («أقفال ذكية»), said without a number or a place: as a wish he loses no more than
+        a search for its name in the plan. A room, «٣ غرف ترجمة في الدور الثاني» or a thing ACS knows is only named."""
+        return fact["kind"] == "element" and fact.get("role") == "other" and not any(k in fact for k in ("value", "scope", "side"))
 
     def _half_in(self, fact, quotes):
         spans = [s for quote in quotes for s in _spans(self.text, quote, "")]
