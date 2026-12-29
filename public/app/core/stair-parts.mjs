@@ -25,8 +25,8 @@ export const STAIR_STONE='#7a6f62';
 // bare hole in its stair room; on the top storey, which starts none, the stair looked missing (the
 // owner, 28 Dec 2026: «والدرج غير موجود في المجسم»). Its last steps are shown with that storey too, as
 // a floor plan shows the stair going down: no more of them than this far under the floor, so no
-// flight hangs under a storey shown alone. The storey on the ground stands on the site, which covers
-// what is under it: a basement's stair adds nothing to it.
+// flight hangs under a storey shown alone. (The storey on the ground stands on the site, which covers
+// what is under it, so its views do not show the steps of a basement's stair.)
 export const ARRIVING_M=1.3;
 const REACHES_M=.45;   // a last step stands at most this far under the floor it reaches
 // parts: [{item, level, room, top}], the drawn parts of stairs (metres in the model); storeys:
@@ -37,7 +37,21 @@ export function arrivingParts(parts,storeys){
   for(const steps of stairs.values()){
     const high=Math.max(...steps.map(s=>s.top));
     const to=storeys.filter(([index,y])=>index>steps[0].level&&y>=high-.1&&y-high<=REACHES_M).sort((a,b)=>a[1]-b[1])[0];
-    if(to&&to[0]!==0)for(const s of steps)if(s.top>=to[1]-ARRIVING_M)out.set(s.item,to[0]);
+    if(to)for(const s of steps)if(s.top>=to[1]-ARRIVING_M)out.set(s.item,to[0]);
   }
   return out;
+}
+// Where a walker stands before a stair, looking along it: at its foot, a step before the first tread, or
+// (down) at its head, a step past the last one. steps: the boxes ({min, max}) of one stair's parts; clear(x,
+// z): a person can stand there. {x, z, yaw} (forward is (-sin, -cos)), or null: no two treads, or no room.
+export function stairStand(steps,clear,down=false){
+  const treads=steps.filter(b=>Math.min(b.max.x-b.min.x,b.max.z-b.min.z)>=.15).sort((a,b)=>a.max.y-b.max.y);
+  if(down)treads.reverse();
+  const first=treads[0],next=treads.find(b=>Math.abs(b.max.y-first.max.y)>.02);if(!next)return null;
+  const mid=b=>[(b.min.x+b.max.x)/2,(b.min.z+b.max.z)/2],[x,z]=mid(first),[u,v]=mid(next),alongX=Math.abs(u-x)>Math.abs(v-z);
+  const dx=alongX?Math.sign(u-x):0,dz=alongX?0:Math.sign(v-z),half=(alongX?first.max.x-first.min.x:first.max.z-first.min.z)/2;
+  for(const back of [.9,.75,.6,.5,.4,.32]){
+    const at={x:x-dx*(half+back),z:z-dz*(half+back)};if(clear(at.x,at.z))return {...at,yaw:Math.atan2(-dx,-dz)};
+  }
+  return null;
 }

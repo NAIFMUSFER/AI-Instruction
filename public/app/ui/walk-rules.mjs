@@ -224,3 +224,30 @@ export function stationaryControls({THREE, renderer, camera, player, vr, modelRe
   }
   return {camWorld,vrRotate,vrTeleport,vrStep};
 }
+
+/* A step stopped by a corner. The body is a square that moves along each axis on its own, so a
+   walker pressing straight on against the last few centimetres of a table or a door's jamb stood
+   there for good (the owner's own block, 28 Dec 2026: a console 4 cm into the way to the stair).
+   Where going up to WALK_ASIDE to one side lets the walker pass, the step goes that way instead,
+   at the pace it had, as a person steps round a table; a wall, or a piece wider than that, stops it.
+   from, to: the step asked for; next: where it got ({x, z}); hit(x, z): a walker there touches
+   something. */
+export const WALK_ASIDE = .35, WALK_PAST = .3;
+export function stepAside(from, to, next, hit) {
+  const dx = to.x - from.x, dz = to.z - from.z, onX = Math.abs(dx) >= Math.abs(dz);
+  const [ahead, side] = onX ? [dx, dz] : [dz, dx], length = Math.hypot(dx, dz);
+  if (!length || (onX ? next.x !== from.x : next.z !== from.z) || Math.abs(side) > Math.abs(ahead) / 2) return next;
+  const at = (go, aside) => onX ? [from.x + go, from.z + aside] : [from.x + aside, from.z + go];
+  const sign = Math.sign(ahead), ways = (side ? [Math.sign(side)] : [1, -1]);
+  const open = new Set(ways);
+  for (let aside = .025; aside <= WALK_ASIDE + 1e-9 && open.size; aside += .025) for (const way of ways) {
+    if (!open.has(way)) continue;
+    if (hit(...at(0, way * aside))) { open.delete(way); continue; }
+    let past = true;
+    for (let go = Math.abs(ahead); past && go < WALK_PAST + .05; go += .05) past = !hit(...at(sign * go, way * aside));
+    if (!past) continue;
+    const [x, z] = at(0, way * Math.min(length, aside));
+    return { ...next, x, z };
+  }
+  return next;
+}

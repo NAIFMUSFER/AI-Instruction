@@ -19,7 +19,7 @@ import {createTapTracker} from './tap-gesture.mjs';
 // Owner 2026-12-10: the model's tools under the model itself (layers, section, measure, sun,
 // notes, text, the model file), not on a second page with a second copy of the model.
 import {attachModelTools,designerLayer} from './model-tools.mjs';
-import {WALK_SPEED,walkEscape,walkHeading,walkEndHeading,walkTrail,eventTime,WALK_END_VIEW,viewLight,interiorTop} from './walk-rules.mjs';
+import {WALK_SPEED,walkEscape,walkHeading,walkEndHeading,walkTrail,eventTime,WALK_END_VIEW,viewLight,interiorTop,stepAside} from './walk-rules.mjs';
 import {roomCardLines,roomFacts as roomFactsOf} from '../core/room-dimensions.mjs';
 // Round 5: the sheets' north («ش» and its arrow) in the corner of every view from above.
 import {createNorthMarker,planNorthDeg} from '../render/north-marker.mjs';
@@ -386,8 +386,8 @@ export const WALK_EYE=1.6;
 // One step against axis-aligned boxes (the approved walls and windows are boxes):
 // the body is a square of half-width r in plan and each axis moves on its own, so
 // a wall stops the step across it and the walker slides along it. A box the walker
-// already stands in (a start inside a wall) does not hold it. blocked(x,z): any
-// other place the walker may not stand (water).
+// already stands in (a start inside a wall) does not hold it, and a corner is stepped
+// round (stepAside). blocked(x,z): any other place the walker may not stand (water).
 // The walk's advice goes this long after the first step, turn or look (owner QA 2026-12-01).
 export const HINT_AFTER_FIRST_STEP_MS=4000;
 export function walkStep(from,to,boxes,r=.28,blocked=null){
@@ -397,7 +397,7 @@ export function walkStep(from,to,boxes,r=.28,blocked=null){
   let x=from.x,z=from.z,stopped=false;
   if(hit(to.x,z))stopped=true;else x=to.x;
   if(hit(x,to.z))stopped=true;else z=to.z;
-  return {x,z,blocked:stopped};
+  return stopped?stepAside(from,to,{x,z,blocked:true},hit):{x,z,blocked:false};
 }
 // The floor under a point: the highest top within a step (45 cm) above the feet;
 // surfaces: [{box,water}]; none: the fallback (the ground around the plot).
@@ -1646,7 +1646,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   function setVisibility(){
     const floor=floors.value==='all'?null:Number(floors.value);
     const roofVisible=roofOn&&!['aerial','cutaway'].includes(currentPreset);
-    for(const mesh of meshes){const id=mesh.userData.acsViewerIdentity;mesh.visible=floor===null?(roofVisible||!roofLevels.has(id.level)):(id.level===null||id.level===floor||arriving.get(mesh)===floor);}
+    for(const mesh of meshes){const id=mesh.userData.acsViewerIdentity;mesh.visible=floor===null?(roofVisible||!roofLevels.has(id.level)):(id.level===null||id.level===floor||floor!==0&&arriving.get(mesh)===floor);}
     for(const line of edgeLines.values()){const key=line.userData.level;line.visible=floor===null?(key==='all'||roofVisible||!roofLevels.has(Number(key))):(key==='all'||Number(key)===floor);}
     const cut=chosenBounds();clipPlane.constant=currentPreset==='cutaway'?cut.min.y+Math.min(1.5,cut.getSize(new THREE.Vector3()).y*.65):clipOff;renderer.shadowMap.needsUpdate=true;
     for(const item of detailObjects)item.object.visible=(item.group==='roof'?roofVisible:detailOn)&&(floor===null||item.level===null||item.level===floor);

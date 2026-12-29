@@ -135,8 +135,7 @@ ok(!approvedStairPart('WALL|F0|stair_1_l0|wN_seg0',{})&&!approvedStairPart('FLOO
   ok(!to(0).length&&!to(3).length,'the street storey and the roof no stair reaches have none');
   ok(!parts.some(p=>p.room==='steps'&&rises.has(p.item)),'a few steps inside a storey reach no other');
   ok([...arrivingParts(flight(0,'long',0,6.4,34),storeys).values()].every(v=>v===2),'a stair past a storey counts for the one it reaches');
-  ok(arrivingParts(flight(-1,'down',-3.5,0),[[-1,-3.5],[0,0]]).size===0,'the site covers what is under the street storey: a basement\'s stair adds nothing to it');
-  ok(arrivingParts(flight(-2,'deep',-7,-3.5),[[-2,-7],[-1,-3.5],[0,0]]).size===6,'and the upper basement shows the stair from the lower one');
+  ok([...arrivingParts(flight(-1,'down',-3.5,0),[[-1,-3.5],[0,0]]).values()].length===6,'and one out of a basement');
   ok(arrivingParts([],storeys).size===0&&arrivingParts(parts,[]).size===0,'nothing drawn, or no storey known');
   // A part of the stair itself, not a thing named after it (independent check, 28 December 2026).
   const {stairPart}=await import('../../public/app/core/stair-parts.mjs');

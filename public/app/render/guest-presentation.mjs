@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {frameBounds} from './frame-bounds.mjs';
+import {stepAside} from '../ui/walk-rules.mjs';
 import {openAir} from '../core/room-dimensions.mjs';
 
 // The named demos, and a draft on the visitor's stated plot, have space between the
@@ -527,7 +528,7 @@ export function guestFloorWalker({floorAt,waterAt,stairs}){
 }
 // One step against axis-aligned boxes in plan: each axis moves on its own, so a
 // wall stops the step across it and the walker slides along it. A box the walker
-// already stands in does not hold it. Twin of walkStep in ui/approved-viewer.mjs
+// already stands in does not hold it. A corner is stepped round (stepAside). Twin of walkStep in ui/approved-viewer.mjs
 // (the account's 3D route, which this local route does not load).
 export function guestWalkStep(from,to,boxes,r=GUEST_WALK_BODY){
   const overlaps=(x,z,b)=>x+r>b.min.x&&x-r<b.max.x&&z+r>b.min.z&&z-r<b.max.z;
@@ -535,7 +536,7 @@ export function guestWalkStep(from,to,boxes,r=GUEST_WALK_BODY){
   let x=from.x,z=from.z,blocked=false;
   if(hit(to.x,z))blocked=true;else x=to.x;
   if(hit(x,to.z))blocked=true;else z=to.z;
-  return {x,z,blocked};
+  return blocked?stepAside(from,to,{x,z,blocked},hit):{x,z,blocked};
 }
 // Launch test round 3 (L3-9): a walker that walked into a wall stood 28 cm from it, and the
 // wall filled the view in one colour. The eye now stays GUEST_WALK_SIGHT back from what rises

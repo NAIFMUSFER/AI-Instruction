@@ -359,6 +359,7 @@
   .wbtn{width:52px;height:52px;border-radius:14px;background:#0c162bcc;border:1px solid #ffffff33;
     color:var(--txt);font-size:17px;cursor:pointer}
   .wbtn.active{background:var(--acc);color:#04283b}
+  #wStair{grid-column:1/-1;width:auto;font-size:15px}#wStair[hidden]{display:none}
   #walkOpts{position:absolute;top:12px;left:12px;background:#0c162bd9;border:1px solid var(--line);
     border-radius:12px;padding:9px 11px;pointer-events:auto;display:flex;flex-direction:column;gap:5px;
     font-size:12px;max-width:240px}
