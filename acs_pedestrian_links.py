@@ -20,6 +20,9 @@ _WALK = re.compile(r"ممر|ممشي|مسار|رصيف|رصف|\b(?:paths?|footpa
 _ROAD = re.compile(r"سيار|مركب|مواقف|موقف|مناور|توريد|صيان|شحن|drive|vehicle|parking|\bcar\b|truck|road")
 _PUBLIC = re.compile(r"ضيوف|ضياف|مجلس|دخول|مدخل|استقبال|guest|entry|entrance|arrival|welcome|majlis")
 _PRIVATE = re.compile(r"خاص|نوم|جناح|غرفه|private|bedroom|suite")
+_SHARED = re.compile(r"ضيوف|ضيف|ضياف|مجلس|زوار|مشترك|مشاع|استقبال|بوابه|\b(?:ال)?عام\b"
+                     r"|guest|visitor|shared|common|public|majlis|reception|gate")
+_BED_ROLES = {"bedroom", "master_bedroom"}
 _WISHES = {
     "all": r"(?:جميع|كل|كافه) (?:ال)?(?:مناطق|مبان|اقسام)|all (?:areas|buildings|zones)",
     "welcome": r"حديقه (?:ال)?(?:استقبال|مدخل)|(?:entry|welcome|entrance) garden",
@@ -28,6 +31,7 @@ _WISHES = {
     "court": r"ملعب|court|sports field",
     "play": r"العاب|لعب الاطفال|playground|play area",
     "orchard": r"حديقه زراعيه|بستان|مزرعه|orchard|farm|vegetable garden",
+    "fruit": r"(?:ال)?اشجار (?:ال)?(?:مثمره|فاكهه|فواكه)|fruit[ -]trees?(?: garden)?",
     "seat": r"جلسه|جلسات|جلوس|تراس|seating|terrace|patio|fire ?pit",
 }
 _TERRACES = {"terrace", "deck", "patio", "seating"}
@@ -55,8 +59,14 @@ def _requests(text):
         requested.update(k for k, pattern in _WISHES.items() if re.search(pattern, c))
     if "all" in requested:
         requested.update(k for k, pattern in _WISHES.items() if re.search(pattern, text))
+    clauses = re.split(r"[؛;.\n]", text)
+    if "fruit" in requested and any(
+            re.search(_WISHES["fruit"], c) and
+            (_OPTION.search(c) or _NEG.search(c) or re.search(r"\b(?:no|not|without|optional)\b", c))
+            for c in clauses):
+        requested.discard("fruit")
     private = False
-    for c in re.split(r"[؛;.\n]", text):
+    for c in clauses:
         if re.search(r"(?:جلسه|تراس).{0,18}خاص|private (?:terrace|patio)", c):
             if _OPTION.search(c) or _NEG.search(c) or re.search(r"\d|ثابت|ابق |احتفظ|مقاس|\b(?:no|keep|not|optional|fixed)\b", c):
                 private = False
@@ -79,6 +89,58 @@ def _path(f):
             and not str(f.get("id")).startswith(_PREFIX))
 
 
+def _private_entries(paths, features, rooms):
+    """A named bedroom landing is for that door only. Never open it to general circulation."""
+    def words(label):
+        return tuple(w.removeprefix("ال") for w in label.split())
+
+    def dedicated(path):
+        x, z, w, d = path["rect"]
+        margin = [x-.02, z-.02, w+.04, d+.04]
+        for f in features:
+            if f is path or not _collision(f["rect"], margin):
+                continue
+            if _collision(f["rect"], path["rect"]) or f["kind"] in ("gate", "parking", "driveway", "road"):
+                return False
+            if f["kind"] in _PATH and (not _path(f) or _PUBLIC.search(_name(f)) or _SHARED.search(_name(f))):
+                return False
+        return True
+
+    bedrooms = [(room, words(_name(room))) for room in rooms if room.get("role") in _BED_ROLES]
+    entries = {}
+    for p in paths:
+        name = _name(p).strip()
+        match = re.fullmatch(r"(?:ال)?مدخل (?:خاص )?(.+)|(?:private )?(?:entry|entrance) to (?:the )?(.+)"
+                             r"|(?:private )?(.+) (?:entry|entrance)", name)
+        if not match or _SHARED.search(name):
+            continue
+        target = words(next(group for group in match.groups() if group))
+        # Require a room-specific qualifier. "Bedroom entrance" is ambiguous.
+        if (not set(target).intersection(("جناح", "نوم", "suite", "bedroom"))
+                or not set(target).difference(("جناح", "غرفه", "نوم", "خاص", "suite", "bedroom", "private"))):
+            continue
+        owners = [r for r, key in bedrooms if key[-len(target):] == target]
+        if len(owners) != 1 or _SHARED.search(_name(owners[0])) or not dedicated(p):
+            continue
+        entries.setdefault(id(owners[0]), []).append(p)
+    return {room: paths[0] for room, paths in entries.items() if len(paths) == 1}
+
+
+def _private_floor(t, features):
+    """A low, furnished seating area can be a patio. A seat itself cannot."""
+    if t["kind"] != "seating":
+        return True
+    heights = [t[k] for k in ("h", "height", "height_m") if k in t]
+    if (not heights or not all(type(h) in (int, float) and 0 <= h <= .1 and h == heights[0] for h in heights)
+            or not re.search(_WISHES["seat"], _name(t))
+            or re.search(r"مقعد|كرسي|كنبه|اريكه|bench|chair|sofa|couch", _name(t))):
+        return False
+    x, z, w, d = t["rect"]
+    return any(f["kind"] in ("sofa", "chair", "armchair", "bench")
+               and x <= a and z <= b and a+c <= x+w+EPS and b+e <= z+d+EPS
+               for f in features for a, b, c, e in [f["rect"]])
+
+
 def _destination(f):
     kind, name = f["kind"], _name(f)
     if _SERVICE.search(name) or _ROAD.search(name):
@@ -87,6 +149,8 @@ def _destination(f):
         return "welcome"
     if kind in ("farm", "orchard") or (kind == "garden" and re.search(_WISHES["orchard"], name)):
         return "orchard"
+    if kind == "garden" and re.fullmatch(r"(?:(?:ال)?(?:حديقه|منطقه) )?(?:" + _WISHES["fruit"] + ")", name):
+        return "fruit"
     if kind in ("sports_court", "court", "sport_court"):
         return "court"
     if kind in ("playground", "play_area"):
@@ -276,6 +340,7 @@ def _repair(model, brief):
     solids = buildings + [f["rect"] for f in features]
     family = [p for p in paths if not _PUBLIC.search(_name(p))]
     common = [p for p in family if not _PRIVATE.search(_name(p))]
+    entries = _private_entries(paths, features, rooms) if "sleep" in wants else {}
     gates = [f for f in features if f["kind"] == "gate" and re.search("مشاه|pedestrian", _name(f))
              and not (_SERVICE.search(_name(f)) or _ROAD.search(_name(f)))]
     entry = [p for p in paths if len(gates) == 1 and _touch(p["rect"], gates[0]["rect"])
@@ -286,7 +351,7 @@ def _repair(model, brief):
         return model
     new, edits = [], {}
     for room, solid in zip(rooms, buildings):
-        bed = room.get("role") in ("bedroom", "master_bedroom")
+        bed = room.get("role") in _BED_ROLES
         if bed:
             if not wants.intersection(("sleep", "private")):
                 continue
@@ -297,6 +362,14 @@ def _repair(model, brief):
         if not port:
             continue
         sources = family if bed else common
+        if bed and id(room) in entries:
+            i, sign = port[:2]
+            face = _span(solid, i)[sign > 0]
+            # The entrance exception is local to this threshold, never a
+            # general shortcut across open ground to a distant entry path.
+            approach = entries[id(room)]
+            if -EPS <= sign*(_span(approach["rect"], i)[sign < 0]-face) <= .6:
+                sources = family + [approach]
         option = min(_options(dict(rect=solid), sources, solids + _separate(features, sources), port),
                      key=lambda v: v[0], default=None)
         if not option:
@@ -308,7 +381,7 @@ def _repair(model, brief):
                 solids.append(strip)
         elif bed:
             decks = [(n, f) for n, f in areas if _destination(f) == "private"]
-            if len(decks) == 1:
+            if len(decks) == 1 and _private_floor(decks[0][1], features):
                 n, t = decks[0]
                 pair = _terrace(t, solid, port, path, solids + _separate(features, sources), sizes)
                 if pair and not edits:

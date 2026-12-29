@@ -115,6 +115,67 @@ class Walks(unittest.TestCase):
             m["meta"] = dict(outdoor_sizes=[dict(feature_id=str(i))])
             self.assertEqual(repair(m, text), m)
 
+    def test_named_entry_serves_only_its_adjacent_bedroom(self):
+        bedroom = room("bedroom", 2, 2, door("S", 1.5), name="غرفة نوم الجناح الشرقي")
+        m = site(("path", "مدخل الجناح الشرقي", [2.5, 5.4, 2, 2]), rooms=[bedroom])
+        self.assertEqual(self.changed(m, SLEEP)[-1]["rect"], [3.05, 5.1, .9, .3])
+        for name in ("مدخل الجناح", "مدخل الجناح الغربي", "مدخل مشترك للجناح الشرقي",
+                     "مدخل الضيوف", "مدخل الخدمة للجناح الشرقي", "مدخل المشاة الرئيسي"):
+            wrong = deepcopy(m)
+            wrong["site"]["features"][0]["name"] = name
+            self.assertEqual(repair(wrong, SLEEP), wrong, name)
+        for name in ("طريق الضيوف", "وصلة خدمة", "مدخل رئيسي", "ممر الزوار", "ممر مشترك"):
+            cross = deepcopy(m)
+            cross["site"]["features"].append(dict(kind="path", name=name, rect=[2, 7.4, 4, 1.1]))
+            self.assertEqual(repair(cross, SLEEP), cross, name)
+        duplicate = room("bedroom", 9, 2, door("S"), name="الجناح الشرقي")
+        m["floors"]["g"]["rooms"].append(duplicate)
+        self.assertEqual(repair(m, SLEEP), m)
+        m["floors"]["g"]["rooms"].pop()
+        m["site"]["features"][0]["rect"][1] = 7
+        self.assertEqual(repair(m, SLEEP), m)
+
+    def test_seating_must_be_a_low_furnished_floor_before_retiling(self):
+        bedroom = room("bedroom", 2, 2, door("E", 2), name="North suite")
+        m = site(("path", "North suite entrance", [5.1, 3.4, 2, 1.8]),
+                 ("seating", "Private seating", [5.1, 1.6, 2, 1.8]),
+                 ("armchair", "Armchair", [5.45, 1.8, .8, .8]), rooms=[bedroom])
+        m["site"]["features"][1]["h"] = .04
+        text = "Walkway to bedroom. Private patio at door."
+        rows = self.changed(m, text, 0)
+        self.assertEqual(rows[1]["kind"], "seating")
+        self.assertEqual(rows[1]["rect"], [5.1, 1.6, 2, 2.4])
+        self.assertEqual(rows[0]["rect"], [5.1, 4, 2, 1.2])
+        self.assertEqual(rows[2], m["site"]["features"][2])
+        self.assertFalse(_collision(rows[0]["rect"], rows[1]["rect"]))
+        for fields in (dict(h=.45), dict(h=None), dict(h=True), dict(height=.8),
+                       dict(name="Private seating bench"), dict(approved=True), dict(depth_m=1.8)):
+            bad = deepcopy(m)
+            bad["site"]["features"][1].update(fields)
+            self.assertEqual(repair(bad, text), bad, fields)
+        m["site"]["features"][2]["rect"][0] = 10
+        self.assertEqual(repair(m, text), m)
+
+    def test_fruit_garden_only_at_clear_requested_edge(self):
+        m = site(("garden", "أشجار مثمرة", [4, 4, 3, 3]), ("path", "ممر الحديقة", [4, 7.08, 3, 1.3]),
+                 ("tree", "شجرة تين", [4.4, 4.3, 2, 2.5]))
+        text = "أشجار مثمرة. ممرات تربط جميع المناطق."
+        self.assertEqual(self.changed(m, text)[-1]["rect"], [5.05, 7, .9, .08])
+        for name, direct in (("حديقة الأشجار المثمرة", "ممشى يصل إلى الأشجار المثمرة"),
+                             ("Fruit tree garden", "Walkway to the fruit trees")):
+            requested = deepcopy(m)
+            requested["site"]["features"][0]["name"] = name
+            self.assertEqual(self.changed(requested, direct)[-1]["rect"], [5.05, 7, .9, .08])
+        for brief in ("ممر للمقاعد", "ممرات تربط جميع المناطق. لا أريد أشجار مثمرة", "أشجار مثمرة"):
+            self.assertEqual(repair(m, brief), m)
+        for kind, rect in (("screen", [4, 7.02, 3, .05]), ("planter", [4, 6.5, 3, .48]),
+                           ("fence", [4, 7.45, 3, .05])):
+            bad = deepcopy(m)
+            bad["site"]["features"].append(dict(kind=kind, rect=rect))
+            self.assertEqual(repair(bad, text), bad)
+        m["site"]["features"][0]["kind"] = "tree"
+        self.assertEqual(repair(m, text), m)
+
     def test_never_cross_objects_or_link_to_unrelated_circulation(self):
         for kind in ("chair", "tree", "road", "driveway", "fence", "pool", "pool_door",
                      "barrier", "screen", "parking", "tank", "wall", "unknown"):
