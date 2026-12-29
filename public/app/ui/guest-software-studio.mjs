@@ -1,4 +1,4 @@
-import {carryGuestBrief} from './guest-brief-transfer.mjs';
+import {carryGuestBrief, returnGuestBrief} from './guest-brief-transfer.mjs';
 import { installDecisions } from './brief-decisions.mjs';
 import { closedRequest, closedMessage, quickRoute, readBuildingType } from '../core/building-type.mjs';
 // Loaded only after the full guest renderer fails to initialize.
@@ -228,6 +228,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   review.id='guestClarifications';
   $('guestSoftwareSubmit').before(review);
   const decisions=installDecisions(review,description,{guest:true,guestSubmit:$('guestSoftwareSubmit')});
+  returnGuestBrief(description);
   decisions.render();
   $('guestSoftwarePrompt').addEventListener('click',event=>carryGuestBrief(event,description,message=>{
     const error=$('guestSoftwareError');

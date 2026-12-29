@@ -26,7 +26,7 @@ async function run(){
   report.version=browser.version();
   if(out)fs.mkdirSync(out,{recursive:true});
   const c=await browser.newContext({viewport:{width:393,height:852},locale:'ar-SA',hasTouch:true,isMobile:true,serviceWorkers:'block'});
-  let failed=false,shared=false,designer=false;
+  let failed=false,shared=false,designer=false,entering='visitor';
   await c.route('**/*',route=>{
     const req=route.request(),url=new URL(req.url()),pathname=url.pathname;
     const block=()=>{report.unexpected.push(req.method()+' '+pathname);return route.abort();};
@@ -36,6 +36,8 @@ async function run(){
       const call=pathname+' '+(action||'');
       report.calls[call]=(report.calls[call]||0)+1;
       if(pathname==='/health')return route.fulfill({json:{ok:true,api_key_configured:true}});
+      if(pathname==='/v1/auth/signin')return route.fulfill({json:{access_token:'local',refresh_token:'local',expires_at:Math.floor(Date.now()/1000)+1200,
+        user:{id:entering,email:entering+'@example.test',user_metadata:{}}}});
       if(pathname==='/v1/auth/bootstrap-project'){
         const id=req.postDataJSON()?.project_id;
         return route.fulfill({json:{project:projects.find(p=>p.id===id)||projects[0]}});
@@ -96,10 +98,23 @@ async function run(){
     assert.equal(await modal.isVisible(),false);
     const original=await p.locator('#descText').inputValue();
     assert.ok(original.includes('الضلع بطول 25 م')&&original.includes('نطاق القياس: الأرض'));
-    await session(p,'visitor');
-    await p.locator('#guestClarifications a[href^="/?signin=1"]').tap();
-    await p.waitForURL(url=>url.searchParams.get('signin')==='1',{waitUntil:'commit'});
+    await signIn(()=>p.locator('#guestClarifications a[href^="/?signin=1"]').tap());
     return original;
+  };
+  // No account is open in this browser while he writes; he signs in from the card.
+  const signIn=async(leave,who='visitor')=>{
+    await p.evaluate(()=>localStorage.removeItem('acs_supabase_session_v1'));
+    await leave();
+    await p.waitForURL(url=>url.searchParams.get('signin')==='1',{waitUntil:'commit'});
+    await p.waitForFunction(()=>!!window.ACS_AUTH&&!document.getElementById('acsAuthKept').hidden&&!document.getElementById('acsAuthGoogle').disabled);
+    entering=who;
+    const mail=p.locator('#lgEmail'),toggle=p.locator('#acsAuthEmailToggle');
+    await mail.or(toggle).filter({visible:true}).first().waitFor();
+    // the panel's link opens the new-account card; this one has an account
+    if(await p.locator('#acsAuthTitle').innerText()==='حساب جديد')await p.locator('#lgSignup').tap();
+    if(await toggle.isVisible())await toggle.tap();
+    await mail.fill(who+'@example.test');await p.locator('#lgPassword').fill('not-a-real-one');
+    await p.locator('#lgGo').tap();
   };
   try{
     failed=true;
@@ -231,7 +246,7 @@ async function run(){
     await p.locator('#guestConfirmEdit').tap();
     check('guest.site-unmodified',await desc.inputValue()===siteText&&await p.evaluate(()=>!window.ACS.exportModel()));
     designer=true;
-    await panel.locator('.cw-guest-continue').tap();await ready('one');
+    await signIn(()=>panel.locator('.cw-guest-continue').tap(),'another');await ready('one');
     check('member.site-handoff',await input.inputValue()===siteText&&await filled.isVisible());
     check('member.site-awaits-approval',await p.locator('#cwDesignFull').isVisible()&&!await p.locator('#cwClarifications [role=alert]').count());
     await shot('11-site-handoff');
@@ -279,7 +294,7 @@ async function run(){
     // what the household did not settle is asked next; each may be skipped
     const rest=async(box,tap)=>{for(const id of ['streetSide','majlis']){await box.locator('[data-question='+id+']').waitFor();await tap('تخطّي');}await tap('تم');};
     await rest(dialog,choice);
-    await panel.locator('.cw-guest-continue').tap();await ready('two');
+    await signIn(()=>panel.locator('.cw-guest-continue').tap(),'family');await ready('one');
     check('family.handoff',await input.inputValue()===reviewed&&await filled.isVisible());
     await input.fill(reviewed.replace('5 غرف نوم','3 غرف نوم'));
     check('cwGuestFilled.leaves-with-his-edit',!await filled.count());
@@ -419,6 +434,47 @@ async function newcomer(browser){
     check('confirm.not-for-another-account',await page.evaluate(k=>!window.ACS?.projectId&&!!sessionStorage.getItem(k),CARRY));
     check('confirm.other-tab-has-none',await other.evaluate(k=>!sessionStorage.getItem(k)&&!Object.keys(localStorage).includes(k),CARRY));
     await enter(user);await arrived(page,'confirm.first-tab-opens-with-his-words');
+    await context.close();
+  }
+  {
+    // Out of the card without an account: his words are in the visitor's box again, and go with him
+    // when he comes back to sign up, from there or from the first page.
+    const {context,page}=await open();
+    const back=async name=>{
+      await page.locator('#guestSoftwareStudio[data-recovery=complete]').waitFor();
+      await page.waitForFunction(text=>document.getElementById('descText').value===text,words);
+      check(name,await page.evaluate(k=>!sessionStorage.getItem(k),CARRY));
+    };
+    await describe(page);
+    await page.locator('#acsAuthGuestLink').tap();
+    await back('leave.without-an-account-keeps-his-words');
+    await page.locator('#guestClarifications a[href^="/?signin=1"]').tap();
+    await kept(page).waitFor();
+    await page.locator('#login .auth-privacy a[href="/pricing.html"]').tap();await page.waitForURL('**/pricing.html');
+    await page.locator('.return-nav a',{hasText:'الرئيسية'}).tap();
+    await back('leave.first-page-keeps-his-words');
+    await page.locator('a[href^="/?signin=1&signup=1"]:visible').first().tap();
+    await page.waitForFunction(()=>document.getElementById('acsAuthTitle')?.textContent==='حساب جديد'&&!document.getElementById('lgSignup').disabled);
+    check('leave.back-on-the-card',await kept(page).isVisible());
+    await account(page);await arrived(page,'leave.then-signed-up-finds-his-words');
+    await context.close();
+  }
+  {
+    // Another person's account is already open in this browser: nothing goes into its project unasked.
+    const {context,page}=await open();
+    await page.goto(home+'/app/boot/api-base.js');
+    await page.evaluate(s=>localStorage.setItem('acs_supabase_session_v1',JSON.stringify(s)),session({id:'someone-else',email:'else@example.test'}));
+    await page.goto(home+'/?guest=1&new=1',{waitUntil:'commit'});
+    await page.locator('#guestSoftwareStudio[data-recovery=complete]').waitFor();
+    await page.locator('#descText').fill(words);
+    await page.locator('#guestClarifications a[href^="/?signin=1"]').tap();
+    await page.waitForFunction(()=>document.getElementById('cwStatus')?.textContent.includes('مشروعك جاهز'));
+    const box=page.locator('#cwGuestTransfer');await box.waitFor();
+    check('open-account.asked-first',!await page.locator('#cwBrief').inputValue()&&!await page.locator('#cwGuestFilled').count()&&
+      /«مشروعي الأول»/.test(await box.innerText())&&/else@example\.test/.test(await box.innerText()));
+    if(out)await page.screenshot({path:path.join(out,'17-open-account.png')});
+    await page.locator('#cwUseGuestBrief').tap();
+    check('open-account.used-on-his-press',await page.locator('#cwBrief').inputValue()===words);
     await context.close();
   }
   {

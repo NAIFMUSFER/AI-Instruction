@@ -1,7 +1,7 @@
 // Locally derived questions only. The plain answer lines travel with the existing
 // brief through sign-in, draft recovery and both generators. Never infer compliance.
 import {asciiNumberText, analyzeBrief, dimensionMentions, landUnlike, NEGATION, NOT_NEEDED, requirementLabel, splitBedroomTotal, statedRooms, unclearItems} from './brief-program.mjs';
-import {norm, saidParts} from './said-parts.mjs';
+import {blank, norm, saidParts} from './said-parts.mjs';
 import {householdBasis,householdInterview,householdNames} from './household.mjs';
 
 const names = {
@@ -134,18 +134,28 @@ export function splitDecisions(text) {
 
 // A plot of land someone could own, in metres: outside it he most likely gave another measure.
 const LAND_SIDE=[4,2000], LAND_AREA=[40,4000000];
-// «20 في 25» or «400 متر», typed as the answer to the land's size.
+// «20 في 25» or «400 متر», typed as the answer to the land's size. Two numbers are its sides only when he joins
+// them as sides: «600 متر على شارع 15» and «من 400 إلى 500» are asked again, never made into another land.
 function landAnswer(value){
-  const n=(asciiNumberText(value).replace(/[٫]/g,'.').match(/\d+(?:[.,]\d+)?/g)||[]).map(v=>Number(v.replace(',','.')));
+  const n='(\\d+(?:\\.\\d+)?)', side=n+' ?(?:م|متر|مترا|امتار|m)?', area=n+' ?(?:م2|م²|m2|m²|م مربع|متر مربع|م|متر|مترا|m)?', named='(?:ب|و)?(?:ال)?(?:عرض|طول|عمق)\\S* ';
+  const s=plain(value).toLowerCase().replace(/ة/g,'ه').replace(/(\d)[٬,،](?=\d{3}(?!\d))/g,'$1').replace(/(\d)[٫,،](?=\d)/g,'$1.').replace(/[\s:]+/g,' ').trim()
+    .replace(/(\d+) ?(?:متر )?و ?نصف?(?!\p{L})/gu,'$1.5').replace(/^(?:(?:ال)?(?:ارض|مقاس|مساح|ابعاد)\S* )+/,'').replace(/^(?:حوالي|تقريبا|نحو) | ?تقريبا$/g,'');
   const within=(v,[a,b])=>v>=a&&v<=b;
-  if(n.length===2&&n.every(v=>within(v,LAND_SIDE)))return 'الأرض '+n.join(' × ')+' م';
-  if(n.length===1&&within(n[0],LAND_AREA))return 'الأرض '+n[0]+' م²';
-  throw new Error('اكتب الضلعين بالمتر مثل ٢٠ × ٢٥، أو المساحة وحدها مثل ٤٠٠.');
+  const pair=s.match(new RegExp('^'+side+' ?(?:×|x|\\*|في|/) ?'+side+'(?: ?= ?'+area+')?$'))||s.match(new RegExp('^'+named+side+' '+named+side+'$'));
+  if(pair){
+    const sides=[Number(pair[1]),Number(pair[2])];
+    if(sides.every(v=>within(v,LAND_SIDE))&&(!pair[3]||Math.abs(pair[3]-sides[0]*sides[1])<=sides[0]*sides[1]*0.01))return 'الأرض '+sides.join(' × ')+' م';
+  }
+  const one=s.match(new RegExp('^'+area+'$'));
+  if(one&&within(Number(one[1]),LAND_AREA))return 'الأرض '+Number(one[1])+' م²';
+  throw new Error('اكتب مقاس الأرض وحده: الضلعين بالمتر مثل ٢٠ × ٢٥، أو المساحة مثل ٤٠٠. وبقية التفاصيل مكانها الوصف.');
 }
+const LAND_CHOICE=/^(?:الأرض|المبنى) \d+(?:\.\d+)? × \d+(?:\.\d+)? م$|^الأرض \d+(?:\.\d+)? م²$/;
 
 export function decide(text,id,value) {
   // Two things he wrote that cannot both hold: his choice takes the other one out of the description.
-  if (id==='clash') return [value,...text.split('\n').slice(splitDecisions(text).original.split('\n').length)].join('\n');
+  // Every answer he gave stays on its line, wherever in the text it stands.
+  if (id==='clash') return [value,...[...splitDecisions(text).answers].map(([k,v])=>prefix(k)+v+'.')].join('\n');
   if (!Object.hasOwn(names,id)) throw new Error('سؤال غير معروف.');
   const {original,answers} = splitDecisions(text);
   if ((id==='villaLevels'||id==='villaBedrooms') && value) {
@@ -154,7 +164,7 @@ export function decide(text,id,value) {
     if(id==='villaLevels')value=n==='1'?'دور واحد':n==='2'?'دوران':n+(Number(n)<=10?' أدوار':' دور');
     else value=n+(Number(n)>=3&&Number(n)<=10?' غرف نوم':' غرفة نوم');
   }
-  if(id==='dimensionScope'&&value&&!/^(?:الأرض|المبنى) /.test(value))value=landAnswer(value);
+  if(id==='dimensionScope'&&value&&!LAND_CHOICE.test(value))value=landAnswer(value);
   if (id==='forklift' && value) {
     value=asciiNumberText(value).trim();
     if(!/^[1-9]\d{0,3}$/.test(value))throw new Error('اكتب عدد الرافعات رقمًا صحيحًا أكبر من صفر.');
@@ -192,7 +202,8 @@ export function decide(text,id,value) {
   return [original,...[...answers].map(([k,v]) => prefix(k)+v+'.')].join('\n');
 }
 
-export function reviewBrief(text,{units,unitsScope,levels,landKnown=false}={}) {
+// ``settled``: the contradictions he said are none («كلاهما صحيح»).
+export function reviewBrief(text,{units,unitsScope,levels,landKnown=false,settled}={}) {
   const {original,answers,repeated} = splitDecisions(text);
   const t=plain(original), questions=[], facts=[], warnings=[], conditions=[];
   const said=saidParts(original), has=(...ids)=>said.parts.some(p=>p.ids.some(id=>ids.includes(id)));
@@ -325,13 +336,17 @@ export function reviewBrief(text,{units,unitsScope,levels,landKnown=false}={}) {
     ask('frontage','أي ضلع على الشارع ال'+street[1]+'ي؟','يحدد موقع المدخل واتجاه الواجهة. اختر الطول بالمتر.',
       plot.sides.map(s=>[s+' م','الضلع بطول '+s+' م على الشارع ال'+street[1]+'ي']));
   }
-  for(const q of clashes(original,said.parts,analysis))questions.push({id:'clash',...q});
+  for(const q of clashes(original,said.parts,analysis,settled))questions.push({id:'clash',...q});
   const inside=/(?:شقة داخل|داخل (?:عمارة|فيلا|مبنى|مجمع|مول|مركز تجاري)|مستودع صغير داخل)/.test(t);
   const plotted=(villa||STANDS_ALONE.test(t))&&!inside;
   // «عندي أرض …»، «شقتين فوق بعض ومحلات تحت»: a building on its own land too, though he did not name it
   const lot=plotted||(!inside&&(has('land')||(has('flats')&&has('shops','levels'))));
   const landTold=said.parts.filter(p=>p.ids[0]==='land'&&!p.negated).flatMap(p=>plain(p.quote).match(/\d+(?:\.\d+)?/g)||[]).map(Number);
-  if(lot&&!landKnown&&!own&&!(statedArea>0)&&!landTold.length&&!has('size'))
+  // «على زاوية شارعين مساحتها ٥٢٥»، «ارض مساحتها ستمية متر»: said beside another name, or in words
+  const wholeText=norm(original);
+  const landGiven=landTold.length||/(?:^|\s)علي\s(?:مساحه\s)?[0-9]{3,}\s?(?:متر|م)(?!\p{L})|[0-9]\s?(?:متر|م)\sارض(?!\p{L})/u.test(wholeText)||said.parts.some(p=>!p.negated&&(p.ids[0]==='corner'&&(plain(p.quote).match(/\d{2,}/g)||[]).some(v=>v>=40)||
+    ['land','corner'].includes(p.ids[0])&&/(?:^|\s)\S*(?:ميه|مايه|مئه|ميتين|الف|الفين|الاف)(?=\s|$)|(?:طول|عرض|عمق)\S*\s.{0,30}متر/.test(norm(p.quote))));
+  if(lot&&!landKnown&&!own&&!(statedArea>0)&&!landGiven&&!has('size'))
     ask('dimensionScope','كم مقاس الأرض؟','أهم رقم في التصميم. اكتب الضلعين مثل ٢٠ × ٢٥، أو المساحة وحدها مثل ٤٠٠ متر.',[]);
   if(unknown.length===1){
     const size=unknown[0].sides.join(' × ')+' م';
@@ -493,7 +508,7 @@ export function reviewBrief(text,{units,unitsScope,levels,landKnown=false}={}) {
     const total=Number.isInteger(floors)&&floors>0?'، الإجمالي المتوقع '+(n*floors)+' إذا كانت جميع الأدوار سكنية':'';
     return 'عدد الشقق في كل دور — '+n+total;
   });
-  return {original,villa,household,questions,conflict,stale,facts:understood(facts,said.parts),unread:said.unread,guesses:said.guesses,ideas:ideas(original,said),warnings,dimensions,decisions,conditions:[...new Set(conditions)],partial};
+  return {original,villa,household,questions,conflict,stale,facts:understood(facts,said.parts),unread:said.unread,guesses:said.guesses,ideas:[...answers.keys()].some(id=>!['dimensionScope','streetSide','frontage'].includes(id))?[]:ideas(original,said),warnings,dimensions,decisions,conditions:[...new Set(conditions)],partial};
 }
 
 
@@ -509,7 +524,7 @@ const ORDER=['clash','measureUnit','dimensionScope','scope','streetSide','fronta
    matters for the design, and beside each the value a rule read where it says more than his words do
    (metres, an area, a proposed meaning). */
 function understood(facts,parts){
-  const words=s=>norm(s).replace(/[«»()·:،,؛;×*]/g,' ').split(/\s+/).map(w=>w.replace(/^و(?=\p{L}{3})/u,'')).filter(w=>w&&w!=='في'&&w!=='و');
+  const words=s=>norm(s).replace(/[«»()·:،,؛;×*؟?]/g,' ').split(/\s+/).map(w=>w.replace(/^و(?=\p{L}{2})/u,'')).filter(w=>w&&w!=='في'&&w!=='و');
   const digits=s=>norm(s).match(/\d+(?:\.\d+)?/g)||[];
   const rows=[], byRow=new Map();
   for(const p of parts){
@@ -558,36 +573,92 @@ function ideas(text,{parts}){
 }
 
 /* Two things in one description that cannot both hold: one question, each answer the description
-   without the other one. Nothing is chosen for him and nothing is drawn before he answers. */
-function clashes(text,parts,analysis){
-  const without=(a,b)=>(text.slice(0,a)+' '+text.slice(b)).replace(/[ \t]+/g,' ').replace(/ ?([،,؛;])(?: ?[،,؛;])+/g,'$1').replace(/ ([،,؛;.])/g,'$1')
-    .replace(/^[\s،,؛;]+/,'').replace(/[\s،,؛;]+$/,'');
+   without the other one, and «كلاهما صحيح» when his words do hold together. Nothing is chosen for him.
+   Not asked where the words themselves tell the two apart: later, in another place, another man's house,
+   the reason for the refusal. */
+const KEEP='كلاهما صحيح';
+const APART=/(?:^|\s)[وفبل]?(?:بعدين|لاحقا|(?:ال)?مستقبل\S*|سنه|سنتين|سنوات|(?:ال)?مرحله|اذا|لو|برا|خارج|فقط|بس|للسطح|عند|يكون (?:في|ب|علي|فوق|تحت)|لان\S*|عشان|علشان|بسبب|خطر|يكلف|تكلف|غالي|مكلف|ازعاج|مثل\S*|زي|بضايع|شحن)(?=\s|$)/u;
+const OTHERS=/(?:^|\s)[وفبل]?(?:(?:ال)?(?:قديم|سابق|حالي)\S*|كان|كانت|جاري|جارنا|جارتي|جيران\S*|اخوي|اختي|صديق\S*|عمي|نسيبي|عندهم)(?=\s|$)/u;
+const splits=(text,i)=>/[،,؛;\n!?؟]/.test(text[i])||text[i]==='.'&&!/\d/.test(text[i+1]||'');
+function around(text,a,b,stops=splits){
+  while(a>0&&!stops(text,a-1))a--;
+  while(b<text.length&&!stops(text,b))b++;
+  return [a,b];
+}
+// The description without the words from ``a`` to ``b``: the clause goes with them when nothing else is in it,
+// and so does the word that brought them («مع مصعد»، «وأبي مسبح»).
+function cut(text,a,b){
+  if(text[a-1]==='و'&&!/\p{L}/u.test(text[a-2]||' '))a--;
+  const [from,to]=around(text,a,b);
+  if(blank(text.slice(from,a))&&blank(text.slice(b,to)))[a,b]=[from,to];
+  else if(a>from&&blank(text.slice(from,a))&&!/^\s+و/.test(text.slice(b,to)))a=from;
+  else{
+    const more=!blank(text.slice(b,to)), lead=()=>{let i=a;while(i>from&&/\s/.test(text[i-1]))i--;let j=i;while(j>from&&!/\s/.test(text[j-1]))j--;return [j,i];};
+    let [i,j]=lead();
+    const next=/^\s+و(?=\p{L}{3}|\p{N})/u.exec(text.slice(b,to));
+    // «مع مصعد وصالة كبيرة» → «مع صالة كبيرة»
+    if(more&&next&&i<j&&blank(text.slice(i,j))&&!/^و$/.test(text.slice(i,j)))b+=next[0].length;
+    else if(!more)for(;i<j&&blank(text.slice(i,j));[i,j]=lead())a=i;
+  }
+  let l=a,r=b;
+  while(l>0&&/[ \t]/.test(text[l-1]))l--;
+  while(r<text.length&&/[ \t]/.test(text[r]))r++;
+  const mark=c=>/[،,؛;.]/.test(c||''), ends=c=>c===undefined||c==='\n';
+  if(mark(text[r])&&(mark(text[l-1])||ends(text[l-1]))){r++;while(/[ \t]/.test(text[r]||''))r++;}
+  while(l>0&&ends(text[r])&&(mark(text[l-1])||/[ \t]/.test(text[l-1])))l--;
+  if(ends(text[l-1])&&text[r]==='\n')r++;
+  const left=text.slice(0,l), right=text.slice(r);
+  return (left+(!left||!right||/\n$/.test(left)||/^[\n،,؛;.!?؟]/.test(right)?'':' ')+right).trim();
+}
+function clashes(text,parts,analysis,settled=new Set()){
   const bare=s=>norm(s).replace(/^[وفب]?(?:ال|لل)/,''), out=[];
+  const sorted=[...parts].sort((x,y)=>x.start-y.start), sentence=(t,i)=>/[\n!?؟]/.test(t[i])||t[i]==='.'&&!/\d/.test(t[i+1]||'');
+  // his words about one part: from the part before it in the clause to the one after it
+  const about=o=>{
+    const [from,to]=around(text,o.start,o.end);
+    const before=sorted.filter(x=>x!==o&&x.end<=o.start&&x.end>from).pop(), after=sorted.find(x=>x!==o&&x.start>=o.end&&x.start<to);
+    return norm(text.slice(before?.end??from,after?.start??to));
+  };
+  const others=o=>OTHERS.test(norm(text.slice(around(text,o.start,o.end,sentence)[0],o.end)));
+  const add=q=>{if(!out.length&&!settled.has(q.label))out.push({keep:KEEP,...q});};
   for(const p of parts){
-    if(!p.negated||out.length)continue;
+    if(!p.negated)continue;
     const end=p.again??p.end, ruled=text.slice(p.start,end).trim().replace(/^و(?=بدون|بلا|لا|ما)/,'');
-    // «بدون مسبح خارجي» rules out one kind only
-    if(bare(ruled).split(' ').length>3||!norm(ruled).endsWith(norm(p.name)))continue;
-    const other=p.again?{start:p.again,end:p.end}:parts.find(o=>o!==p&&!o.negated&&o.where===p.where&&o.ids[0]===p.ids[0]&&bare(o.name)===bare(p.name));
+    // «بدون مسبح خارجي» rules out one kind only, «بدون درج في الصالة» one place
+    if(bare(ruled).split(' ').length>4||!norm(ruled).endsWith(norm(p.name))||others(p))continue;
+    // «مو ١٦ بكل دور» corrects a number; «ثلاثة أدوار بدون الملحق» counts without it
+    if(/\d/.test(plain(ruled))||/^ال/.test(p.name)&&sorted.some(x=>x.ids[0]==='levels'&&x.end<=p.start&&!text.slice(x.end,p.start).trim()))continue;
+    if(/^\s+(?:في|داخل|عند|علي|تحت|فوق|بين|ب(?=ال))/u.test(norm(text.slice(end,end+12))))continue;
+    const same=p.again?[{start:p.again,end:p.end}]:parts.filter(o=>o!==p&&!o.negated&&o.where===p.where&&o.ids[0]===p.ids[0]&&bare(o.name)===bare(p.name));
+    const other=same.find(o=>!APART.test(about(o))&&!others(o));
     if(!other)continue;
     const noun=p.name.replace(/^ال/,''), wanted=other.quote||text.slice(other.start,other.end).trim().replace(/^و(?=ال)/,'');
-    // named before he ruled it out, it may be someone else's («جاري بنى … وقبو، وأنا بدون قبو»): he may skip it
-    out.push({required:other.start>p.start,label:'كتبت «'+ruled+'» و«'+wanted+'». أيهما تريد؟',why:'لا يجتمعان في تصميم واحد. نحذف الآخر من وصفك، وتقدر تعدّله بعدها.',
-      options:[['مع '+noun,without(p.start,end)],['بدون '+noun,without(other.start,other.end)]]});
+    add({label:'كتبت «'+ruled+'» و«'+wanted+'». أيهما تريد؟',why:'لا نخمّن عنك. نحذف الآخر من وصفك، وتقدر تعدّله بعدها.',
+      options:[['مع '+noun,cut(text,p.start,end)],['بدون '+noun,cut(text,other.start,other.end)]]});
   }
   const levels=analysis.candidates.filter(c=>c.metric==='level_count');
   const one=levels.length===1&&levels[0].expected===1?levels[0].evidence:null;
-  const upper=/(?:\s*(?:و\s*)?(?:فيها|فيه|بها|مع)?\s*(?:درج|سلم)(?:\s+داخلي)?\s+(?:(?:إلى|الى)\s+ال|لل))(?:دور|طابق)\s+(?:ال)?(?:ثاني|علوي)/u.exec(text);
-  if(one&&upper&&text.includes(one)&&!out.length)out.push({required:true,label:'كتبت «'+one+'» و«'+upper[0].trim()+'». كم دورًا تريد؟',
-    why:'الدرج للدور الثاني يعني دورين. نصحّح وصفك حسب اختيارك.',
-    options:[['دوران',text.replace(one,/طابق/.test(one)?'طابقين':'دورين')],['دور واحد بدون درج',without(upper.index,upper.index+upper[0].length)]]});
-  const small=/(?:^|\s)(?:ال)?(?:بيت|منزل|فيلا|فله|فلة|شاليه|استراحة|شقة)\s+(صغير[ةه]?(?:\s+(?:جدا|جدًا|مره|مرة))?)/u.exec(text);
-  const metres=small&&/مساح\S*\s+(?:الأرض\s+|الارض\s+)?(\d[\d.,]*)\s*(?:متر|م)/u.exec(asciiNumberText(text));
-  if(metres&&Number(metres[1].replace(/,/g,''))>=1500&&!out.length){
-    const at=small.index+small[0].lastIndexOf(small[1]);
-    out.push({required:true,label:'كتبت «'+small[1]+'» والمساحة '+metres[1]+' متر. هل المساحة صحيحة؟',why:'المساحة تغيّر التصميم كله.',
-      options:[['نعم، المساحة '+metres[1]+' متر',without(at,at+small[1].length)]],fix:'أصحّح المساحة في الوصف'});
-  }
+  const upper=/(?:درج|سلم)(?:\s+داخلي)?\s+(?:(?:إلى|الى)\s+ال|لل)(?:دور|طابق)\s+(?:ال)?(?:ثاني|علوي)/u.exec(text);
+  const rise=upper&&{start:upper.index,end:upper.index+upper[0].length};
+  if(one&&rise&&text.includes(one)&&!APART.test(norm(text.slice(...around(text,rise.start,rise.end))))&&!others(rise))
+    add({label:'كتبت «'+one+'» و«'+upper[0]+'». كم دورًا تريد؟',why:'الدرج للدور الثاني يعني دورين. نصحّح وصفك حسب اختيارك.',
+      options:[['دوران',text.replace(one,/طابق/.test(one)?'طابقين':'دورين')],['دور واحد بدون درج',cut(text,rise.start,rise.end)]]});
+  // «فيلا دورين، ٣ أدوار»: two totals for one building, with nothing between them that the second could belong to
+  const totals=sorted.filter(p=>p.ids[0]==='levels'&&!p.negated&&!p.where).map(p=>{
+    const q=plain(p.quote), m=q.match(/^(?:و|من )*(?:(دورين|دوران|طابقين|طابقان)|(?:دور|طابق) (واحد)|(\d+) (?:ادوار|دور|طوابق|طابق))$/);
+    return m&&{...p,n:m[1]?2:m[2]?1:Number(m[3])};
+  }).filter(Boolean);
+  const [first,second]=totals;
+  if(totals.length===2&&first.n!==second.n&&!parts.some(p=>['annex','basement','roof'].includes(p.ids[0]))&&parts.filter(p=>p.ids[0]==='type').length<2&&
+    !sorted.some(p=>p.start>=around(text,second.start,second.end)[0]&&p.start>=first.end&&p.end<=second.start)&&!/(?:^|\s)(?:او|لا|بل|يعني|اقصد|خل\S*)(?=\s|$)/.test(norm(text.slice(first.end,second.end)))&&
+    !APART.test(about(second))&&!others(second)&&!others(first)&&![first,second].some(p=>/^\s+(?:ل|فيها?|منها?)/.test(text.slice(p.end))))
+    add({label:'كتبت «'+first.quote+'» و«'+second.quote+'». كم دورًا تريد؟',why:'عدد الأدوار يغيّر التصميم كله. نحذف الآخر من وصفك.',
+      options:[[first.quote,cut(text,second.start,second.end)],[second.quote,cut(text,first.start,first.end)]]});
+  const small=/(?:^|\s)(?:ال)?(?:بيت|منزل|فيلا|فله|فلة|شاليه|استراحة|شقة) (صغير[ةه]?(?: (?:جدا|جدًا|مره|مرة))?)/u.exec(text);
+  const metres=small&&/مساح\S* (?:البناء |المبنى )?(\d[\d.,]*) ?(?:متر|م)/u.exec(asciiNumberText(text));
+  // a small house on a big plot is no contradiction
+  if(metres&&Number(metres[1].replace(/,/g,''))>=1500&&!/(?:ارض|قطعه)\S*(?:\s+\S+){0,3}\s*$/.test(norm(text.slice(0,metres.index))))
+    add({keep:'نعم، المساحة صحيحة',label:'كتبت «'+small[1]+'» والمساحة '+metres[1]+' متر. هل المساحة صحيحة؟',why:'المساحة تغيّر التصميم كله.',options:[],fix:'أصحّح المساحة في الوصف'});
   return out;
 }
 

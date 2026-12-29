@@ -1,4 +1,4 @@
-import {carryGuestBrief} from './guest-brief-transfer.mjs';
+import {carryGuestBrief, returnGuestBrief} from './guest-brief-transfer.mjs';
 import { installDecisions } from './brief-decisions.mjs';
 /* Public, local-only workspace. No auth identity, provider call or cloud upload.
    The design stays on this device; only the anonymous journey steps leave
@@ -576,6 +576,8 @@ async function openGuestWorkspace() {
     $('descText').focus();
   };
   $('guestCreate').addEventListener('click', writeBrief);
+  // Back from the sign-up card without an account: his description is here, not lost.
+  if (returnGuestBrief($('descText')) && !document.documentElement.classList.contains('acs-landing')) openPanel('acsTabMake');
   const revisionDialog = $('guestRevisionDialog');
   const revisionText = $('guestRevisionText');
   const revisionError = $('guestRevisionError');

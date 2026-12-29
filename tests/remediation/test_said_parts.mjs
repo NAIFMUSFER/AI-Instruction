@@ -9,6 +9,7 @@ import { nearest, norm, saidParts } from '../../public/app/core/said-parts.mjs';
 let passed = 0;
 const check = (name, run) => { run(); passed++; console.log('PASS ' + name); };
 const ids = text => reviewBrief(text).questions.map(q => q.id);
+const shown = text => reviewBrief(text).facts;
 const question = (text, id) => reviewBrief(text).questions.find(q => q.id === id);
 
 // The thirty descriptions of that check, each with the details the page has to show or ask about.
@@ -150,26 +151,90 @@ check('the land as an answer: sides or an area, his words untouched, and stale o
   assert.ok(ids(decide(sides, 'streetSide', 'الشارع شمالي')).includes('frontage'));
 });
 
+check('what he refuses is shown as refused, in his words, and nothing is asked about it', () => {
+  const only = (text, row) => assert.deepEqual(shown(text).filter(f => f.startsWith(row.split(' · ')[0] + ' · ') || !f.includes(' · ')), [row], text);
+  for (const [text, row] of [
+    ['أبي بيت دورين ما يكون فيه مصعد و٤ غرف نوم', 'المصعد · ما يكون فيه مصعد'], ['فيلا دورين ما يكون فيها مسبح والحوش كبير', 'المسبح · ما يكون فيها مسبح'],
+    ['فيلا دورين مابغا فيها قبو', 'القبو · مابغا فيها قبو'], ['فيلا دورين مابغا ملحق', 'الملحق · مابغا ملحق'], ['فيلا ما أبي يكون فيها مسبح', 'المسبح · ما أبي يكون فيها مسبح'],
+    ['فيلا دورين ماله داعي المصعد', 'المصعد · ماله داعي المصعد'], ['فيلا دورين لا تسوون مسبح', 'المسبح · لا تسوون مسبح'], ['فيلا مستحيل يكون فيها مسبح', 'المسبح · مستحيل يكون فيها مسبح'],
+    ['فيلا خالية من المسبح', 'المسبح · خالية من المسبح'], ['فيلا ممنوع القبو', 'القبو · ممنوع القبو'], ['فيلا لا يوجد فيها قبو', 'القبو · لا يوجد فيها قبو'],
+    ['فيلا دورين موب لازم قبو', 'القبو · موب لازم قبو'], ['فيلا دورين من غير مصعد', 'المصعد · من غير مصعد'], ['فيلا دورين استغنينا عن المسبح', 'المسبح · استغنينا عن المسبح'],
+    ['ما أحب الدرج في الصالة', 'الدرج · ما أحب الدرج في الصالة'], ['بيت دورين. مصعد؟ لا. قبو؟ لا.', 'المصعد · مصعد؟ لا'], ['فيلا دورين ولا فيها مسبح', 'المسبح · لا فيها مسبح'],
+    ['بدون: مسبح، قبو، مصعد. فيلا دورين', 'المسبح، القبو، المصعد · بدون: مسبح، قبو، مصعد'], ['فيلا دورين. لا نريد:\n- قبو\n- مسبح\nالأرض ٤٠٠ متر', 'القبو، المسبح · لا نريد: قبو، مسبح'],
+  ]) { only(text, row); assert.deepEqual(reviewBrief(text).unread, [], text); }
+  assert.ok(!ids('فيلا دورين مابغا ملحق').includes('annexPlace'));
+  const list = shown('بدون: مسبح، قبو، مصعد. فيلا دورين');
+  assert.ok(!list.includes('القبو · قبو') && !list.includes('المصعد · مصعد'));
+  assert.ok(shown('فيلا دورين. لا نريد:\n- قبو\n- مسبح\nالأرض ٤٠٠ متر').includes('الأرض · الأرض ٤٠٠ متر'));
+  // «لا» and «ما» that rule nothing out keep their words, and stay wanted: ruled out later, they are asked about
+  for (const text of ['فيلا دورين ولا بد من مصعد', 'فيلا دورين لا تنسون المصعد', 'فيلا دورين ما عندي مانع من مصعد', 'فيلا دورين ما نستغني عن المصعد', 'فيلا ما فيها إلا مصعد واحد']) {
+    assert.ok(shown(text).some(f => f.startsWith('المصعد · ') && !/· (?:ال)?مصعد$/.test(f)), text);
+    assert.ok(ids(text + '، بدون مصعد').includes('clash'), text);
+  }
+  assert.deepEqual(shown('ما شاء الله عليكم أبي فيلا دورين'), ['نوع المبنى · فيلا', 'الأدوار · دورين']);
+});
+
+check('the size he types for the land is that size, or it is asked again', () => {
+  const land = v => decide('فيلا', 'dimensionScope', v).split('\n')[1];
+  for (const [typed, read] of [['٦٢٥م٢', '625 م²'], ['625 m2', '625 م²'], ['1,200', '1200 م²'], ['١٬٢٠٠ متر مربع', '1200 م²'], ['20 في 25 = 500', '20 × 25 م'], ['الأرض ١٥ في ٣٠', '15 × 30 م'],
+    ['٢٠ ونص في ٣٠', '20.5 × 30 م'], ['١٢٫٥ × ٢٥٫٧٥', '12.5 × 25.75 م'], ['عرضها 20 وعمقها 25', '20 × 25 م'], ['٥٠٠ متر تقريبا', '500 م²']]) assert.equal(land(typed), 'نطاق القياس: الأرض ' + read + '.', typed);
+  for (const typed of ['600 متر على شارع 15', '٦٠٠ والواجهة ٢٠', 'من ٤٠٠ الى ٥٠٠', '20 في 25 = 700', '20 25']) assert.throws(() => land(typed), /مقاس الأرض وحده/, typed);
+  // stated beside another name, or in words: not asked for
+  for (const text of ['فيلا أرضها ٦٠٠ متر دورين', 'أبي فيلا أرضها ٦٢٥ وبناها ٣٥٠ متر', 'أرضي على زاوية شارعين مساحتها ٥٢٥ متر مربع، فيلا دورين', 'فيلا على أرض مساحتها ستمية متر', 'فيلا دورين على ٣٧٥ متر'])
+    assert.ok(!ids(text).includes('dimensionScope'), text);
+  assert.deepEqual(reviewBrief('أبي فيلا أرضها ٦٢٥ وبناها ٣٥٠ متر').ideas, []);
+});
+
+check('each thing stands under its own heading', () => {
+  for (const [text, rows] of [
+    ['عمارة ٣ أدوار وتحت محلات والأرض ٢٥×٣٠ متر', ['المحلات · تحت محلات', 'الأدوار · ٣ أدوار']], ['محل حلاقة ومطعم وفوقهم شقتين', ['المحلات · محل حلاقة', 'ضمن المبنى · مطعم', 'الشقق · فوقهم شقتين']],
+    ['قصر فخم ٢٠٠٠ متر', ['المساحة · ٢٠٠٠ متر', 'الطابع · فخم']], ['الأرض عرضها ١٨ وعمقها ٣٠ شارعها جنوبي', ['الأرض · الأرض عرضها ١٨ وعمقها ٣٠', 'الشارع والواجهة · شارعها جنوبي']],
+    ['مدرسة ابتدائية بنات ١٢ فصل', ['نوع المبنى · مدرسة ابتدائية بنات']], ['٥ غرف نوم، لا، خليها ٤', ['غرف النوم · ٥ غرف نوم، لا، خليها ٤']],
+  ]) for (const row of rows) assert.ok(shown(text).includes(row), text + ' → ' + shown(text).join(' | '));
+});
+
 check('two things that cannot both hold: one question, two answers, and his choice corrects the description', () => {
   const both = (text, first, second) => {
     const q = question(text, 'clash');
-    assert.ok(q, text); assert.equal(q.required, true, text);
+    // asked first and never forced: his words may hold together in a way no rule sees
+    assert.ok(q, text); assert.ok(!q.required, text); assert.equal(q.keep, 'كلاهما صحيح', text);
+    assert.ok(!reviewBrief(text, { settled: new Set([q.label]) }).questions.some(x => x.label === q.label), text);
     assert.deepEqual(q.options.map(([, words]) => words), [first, second].filter(Boolean), text);
     for (const [, words] of q.options) assert.ok(!ids(decide(text, 'clash', words)).includes('clash'), words);
   };
   both('فيلا بدون مطبخ والمطبخ كبير', 'فيلا والمطبخ كبير', 'فيلا بدون مطبخ');
   both('فيلا دورين بدون مسبح، حديقة ومسبح كبير', 'فيلا دورين، حديقة ومسبح كبير', 'فيلا دورين بدون مسبح، حديقة');
   both('فيلا دور واحد فيها درج للدور الثاني', 'فيلا دورين فيها درج للدور الثاني', 'فيلا دور واحد');
-  both('بيت صغير جدا مساحته 5000 متر', 'بيت مساحته 5000 متر');
+  // a wanted part named before it is ruled out is neither hidden nor lost, and goes with the word that brought it
+  both('فيلا دورين مع مصعد وصالة كبيرة، بدون مصعد', 'فيلا دورين مع مصعد وصالة كبيرة', 'فيلا دورين مع صالة كبيرة، بدون مصعد');
+  both('فيلا دورين مع مسبح و٥ غرف نوم. ما أبي مسبح', 'فيلا دورين مع مسبح و٥ غرف نوم', 'فيلا دورين مع ٥ غرف نوم. ما أبي مسبح');
+  both('فيلا فيها مجلس، ما نبي مجلس', 'فيلا فيها مجلس', 'فيلا، ما نبي مجلس');
+  both('فيلا دورين، ٣ أدوار', 'فيلا دورين', 'فيلا، ٣ أدوار');
+  assert.ok(shown('فيلا دورين مع مصعد وصالة كبيرة، بدون مصعد').some(f => f === 'المصعد · مصعد'));
+  // a doubt about a number has nothing to choose from: he confirms it or puts it right
+  const size = question('بيت صغير جدا مساحته 5000 متر', 'clash');
+  assert.deepEqual([size.options, size.keep, size.fix], [[], 'نعم، المساحة صحيحة', 'أصحّح المساحة في الوصف']);
   assert.equal(ids('فيلا بدون مطبخ والمطبخ كبير')[0], 'clash');
   // an answer given before stays on its line
   const answered = decide('فيلا بدون مطبخ والمطبخ كبير', 'streetSide', 'الشارع شمالي');
   assert.equal(decide(answered, 'clash', 'فيلا بدون مطبخ'), 'فيلا بدون مطبخ\nجهة الشارع: الشارع شمالي.');
+  // what he added after his answers: only the sentence he rejects goes, every answer stays, and the question does not return
+  const added = decide(decide('فيلا دورين و٥ غرف نوم، بدون مسبح', 'dimensionScope', '٢٠ في ٢٥'), 'streetSide', 'الشارع شمالي') + '\nوأبي مسبح كبير للعيال';
+  const answers = 'نطاق القياس: الأرض 20 × 25 م.\nجهة الشارع: الشارع شمالي.';
+  for (const [i, left] of ['فيلا دورين و٥ غرف نوم\nوأبي مسبح كبير للعيال', 'فيلا دورين و٥ غرف نوم، بدون مسبح'].entries()) {
+    const next = decide(added, 'clash', question(added, 'clash').options[i][1]);
+    assert.equal(next, left + '\n' + answers);
+    assert.ok(!ids(next).includes('clash'));
+  }
+  // his own words tell the two apart: later, another place, another man's house, the reason, a count without it
+  for (const text of ['عمارة ٣ أدوار بدون مصعد، والمصعد نركبه بعدين', 'بيت دور واحد ونبي درج للدور الثاني نبنيه بعدين', 'أبي بيت صغير على أرض مساحة ٢٠٠٠ متر',
+    'فيلا بدون درج في الصالة، الدرج يكون عند المدخل', 'مجلس الرجال بدون حمام والحمام يكون برا', 'دور واحد بدون درج، والدرج للسطح فقط', 'بدون مسبح، والمسبح نسويه بعدين',
+    'البيت القديم كان بدون مجلس، والجديد أبي فيه مجلس كبير', 'فيلا بدون مسبح لأن المسبح خطر على العيال', 'فيلا بدون قبو. جاري عنده قبو', 'فيلا ما نبي فيها قبو، القبو يكلف كثير',
+    'جاري بنى فيلا ثلاث أدوار وقبو كلفه كثير، أنا أبي دورين وبدون قبو', 'فيلا دورين والملحق دور واحد', 'فيلا من دورين، دور واحد لي مع درج للدور الثاني لولدي',
+    'ثلاثة أدوار بدون الملحق\nملحق', '١٦ شقة، مو ١٦ بكل دور، اربعة بكل دور']) assert.ok(!ids(text).includes('clash'), text);
   for (const text of ['فيلا بدون مسبح خارجي ومسبح داخلي', 'بدون سور وبوابات', 'لا أريد السور أو البوابات', 'فيلا بدون مجلس نساء ومجلس رجال كبير',
     'الدور الأرضي بدون مجلس، الدور الأول مجلس نساء', 'بدون حوش أمامي وحوش خلفي', 'فيلا بدون مسبح وبدون مسبح', 'فيلا دورين فيها درج للدور الثاني',
     'بيت صغير مساحته 200 متر', 'فيلا دور واحد ودرج للسطح']) assert.ok(!ids(text).includes('clash'), text);
-  // named before he rules it out, it may be another man's house: asked, and he may skip it
-  assert.ok(!question('جاري بنى فيلا ثلاث أدوار وقبو كلفه كثير، أنا أبي دورين وبدون قبو', 'clash').required);
 });
 
 check('a visitor who has not decided gets three starts; a full description, another building or letters get none', () => {
@@ -182,6 +247,9 @@ check('a visitor who has not decided gets three starts; a full description, anot
       assert.ok(!next.questions.some(q => q.id === 'clash'), label);
     }
   }
+  // once he has answered what the villa holds, no start may speak against his answers
+  assert.deepEqual(reviewBrief(decide('أبي فيلا', 'villaLevels', '1')).ideas, []);
+  assert.equal(reviewBrief(decide('أبي فيلا', 'dimensionScope', '٤٠٠')).ideas.length, 3);
   assert.ok(reviewBrief('عندي أرض وما أدري وش أبني عليها').ideas.some(([label]) => /للإيجار/.test(label)));
   for (const text of ['فيلا دورين', 'أرض ٢٠ في ٢٥', 'مستودع', 'مدرسة', '']) assert.deepEqual(reviewBrief(text).ideas, [], text);
 });

@@ -52,6 +52,8 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
   const submitLabel=guestSubmit?.textContent;
   // Skipping is local navigation, never an answer inserted into the prompt.
   const skipped=new Set();
+  // Two things he wrote that he said hold together: kept by his own words, so other words ask again.
+  const settled=new Set();
   const waiting=q=>!q.answer&&(q.required||!skipped.has(q.id));
   // The in-progress guest text belongs to one history entry, never all projects.
   if(guest){
@@ -70,7 +72,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
   status.setAttribute('role','status');
   function read(){
     if(field.value.length>60000)throw new Error('الوصف طويل جدًا للمراجعة المحلية. اختصره إلى ٦٠ ألف حرف أو أقل.');
-    return reviewBrief(field.value,context());
+    return reviewBrief(field.value,{...context(),settled});
   }
   function errorMessage(message){
     status.textContent=message;
@@ -263,7 +265,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     const dynamic=q?.id==='household';
     const position=dynamic?section:section+' '+number(index+1)+' من '+number(questions.length);
     let title;
-    if(q)node('span',head,position+(q.required?' · مطلوب':' · اختياري'));
+    if(q)node('span',head,position+(q.required?' · مطلوب':q.id==='clash'?' · للتأكد':' · اختياري'));
     else title=node('h2',head,heading);
     const dismiss=button(head,'×',close);
     dismiss.setAttribute('aria-label','إغلاق');
@@ -504,6 +506,11 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
           node('small',choice,'الإجمالي المتوقع '+total+(total>=3&&total<=10?' شقق':' شقة'));
         }
       }
+      if(q.keep)button(choices,q.keep,()=>{
+        settled.add(q.label);
+        const updated=render();
+        if(updated)show(updated,Math.min(index,visible(updated,done).length),done);
+      });
       if(q.unitOnly||q.id==='clash')button(actions,q.unitOnly?'أعدّل الوحدة في الوصف':q.fix||'أعدّل الوصف بنفسي',()=>{close();field.focus();});
       if(q.id!=='clash'&&(!q.required||q.count)){
         // Nothing to choose from (the land's size, the wall's height): the box itself, not a line to open.
@@ -528,7 +535,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
         button(custom,typed?'متابعة':'استخدام اختياري',save).className='cw-ask-primary';
       }
       if(!q.required && q.answer)button(content,'مسح الاختيار',()=>apply(''));
-      if(!q.required || q.answer){
+      if(q.id!=='clash'&&(!q.required||q.answer)){
         button(actions,q.answer?'التالي':'تخطّي',()=>{
           if(!q.answer){skipped.add(q.id);render();}
           show(model,index+1,done);
@@ -555,7 +562,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     doubts(){
       if(timer!=null)render();
       const {questions,conflict}=read();
-      return conflict?[conflict]:questions.filter(unanswered).map(q=>q.label);
+      return conflict?[conflict]:questions.filter(q=>unanswered(q)||q.id==='clash').map(q=>q.label);
     },
     // ``doubts`` (a list, the quick generation): the contradiction and the reading's warnings are kept
     // there and said once in its confirmation; a question that is still open is asked as before.
@@ -566,7 +573,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
       const {questions,warnings,conflict}=read();
       const doubt=text=>{if(!doubts)throw new Error(text);if(!doubts.includes(text))doubts.push(text);};
       if(conflict)doubt(conflict);
-      const missing=questions.find(unanswered);
+      const missing=questions.find(q=>unanswered(q)||q.id==='clash');
       if(guest&&differentDistribution(questions))throw new Error(flatLimit);
       if(missing){start(missing.id);throw new Error((missing.id==='scope'?'حدّد نطاق العدد قبل التصميم. ':'نحتاج قرارك قبل التصميم. ')+missing.label);}
       // A unit question can resolve its own warning. Ask it before showing
