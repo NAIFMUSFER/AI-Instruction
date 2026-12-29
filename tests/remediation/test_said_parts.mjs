@@ -536,6 +536,37 @@ check('a list under a refusing heading is refused, with or without a colon, and 
     }
 });
 
+const read = (text, name) => { const of = saidParts(text).parts.filter(p => p.quote.includes(name)); return of.length && of.every(p => p.negated) ? 'no' : of.length && of.every(p => !p.negated) ? 'yes' : 'unsure'; };
+check('a refused list is read however its lines are counted, and ends where another list begins', () => {
+  const counts = { '1. ': i => `${i + 1}. `, '١. ': i => `${'١٢٣'[i]}. `, '1) ': i => `${i + 1}) `, '١- ': i => `${'١٢٣'[i]}- `, '(1) ': i => `(${i + 1}) `, '1 ': i => `${i + 1} `, 'أ. ': i => `${'أبج'[i]}. `, '* ': () => '* ', '▪️ ': () => '▪️ ', '– ': () => '– ', '': () => '' };
+  for (const count of Object.values(counts)) for (const heading of ['ما نبي', 'غير المطلوب', 'الغير مطلوب', 'الاشياء اللي ما نبيها', 'بدون', 'استبعاد']) for (const wish of ['المطلوب', 'احتياجاتنا', 'نبي']) for (const colon of [':', '']) for (const first of [true, false]) {
+    const list = (title, names) => [title + colon, ...names.map((n, i) => count(i) + n)].join('\n');
+    const wanted = ['مجلس رجال', 'صالة', 'مصعد'], refused = ['مسبح', 'قبو', 'ملحق'], both = [list(wish, wanted), list(heading, refused)];
+    const text = 'فيلا دورين\n' + (first ? both : both.reverse()).join('\n');
+    for (const name of wanted) assert.equal(read(text, name), 'yes', name + ' in ' + text);
+    for (const name of refused) assert.equal(read(text, name), 'no', name + ' in ' + text);
+  }
+});
+
+check('a line of talk is no heading: the wishes under it stay wishes', () => {
+  for (const talk of ['ما عندي مخطط', 'ما عندي مخطط.', 'لا يوجد مخطط', 'المخطط لا يوجد', 'ما عندي فكرة عن التصميم', 'لا يوجد ملاحظات', 'لا اعرف', 'مو مهم', 'ما ابي غير هذا', 'بدون مبالغة', 'ما ابي شي معقد', 'ما عندي مانع', 'لا تنسون'])
+    for (const gap of ['\n', '\n\n']) for (const wishes of [['مصعد', 'ملحق', 'مسبح'], ['٥ غرف نوم', 'مجلس رجال كبير', 'صالة', 'مصعد']]) {
+      const text = 'ابي تصميم فيلا دورين على ارض ٢٠×٣٠ متر\n' + talk + gap + wishes.join('\n');
+      for (const wish of wishes) assert.equal(read(text, wish), 'yes', wish + ' in ' + text);
+    }
+  assert.deepEqual(saidParts('فيلا دورين\nما عندي مخطط\nمصعد').unread, []);
+  assert.equal(read('فيها مجلس وصالة ومصعد ولا يوجد مخطط', 'مصعد'), 'yes');
+});
+
+check('a form whose answers stand under the names is read by name, and an order nobody can tell is shown whole', () => {
+  const rows = [['القبو', 'لا يوجد', 'no'], ['المصعد', 'نعم', 'yes'], ['المسبح', 'غير مطلوب', 'no'], ['المجلس', 'كبير', 'yes'], ['الملحق', 'مطلوب', 'yes'], ['المطبخ', '4 في 5', 'yes']];
+  rows.forEach((_, k) => { for (const many of [2, 3, 6]) {
+    const some = Array.from({ length: many }, (_, i) => rows[(k + i) % rows.length]), text = 'فيلا دورين\n' + some.map(r => r[0] + '\n' + r[1]).join('\n');
+    for (const [name, , said] of some) assert.equal(read(text, name), said, name + ' in ' + text);
+  } });
+  assert.deepEqual(saidParts('فيلا دورين\nمصعد\nغير مطلوب\nمسبح').unread, ['مصعد', 'غير مطلوب', 'مسبح']);
+});
+
 check('a building named in general with a word nobody here knows is not taken for flats', () => {
   const size = '، المبنى ٢٠ في ٢٥ متر، الشارع شمالي', draw = text => { try { return apartmentFromBrief(text + size, {}, { fields: false }); } catch { return null; } };
   for (const use of ['ملحمة', 'حلويات', 'بقالة', 'مستودعات', 'مغسلة ملابس', 'محامي', 'ستائر', 'بناشر']) for (const kind of ['مبنى', 'بناية'])
