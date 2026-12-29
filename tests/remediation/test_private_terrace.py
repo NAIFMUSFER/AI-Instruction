@@ -9,6 +9,7 @@ from acs_private_terrace import findings, repair
 from acs_service_privacy import _hits
 from acs_site_features import measured_site_form
 from acs_spatial_review import start
+from acs_pool_view import findings as view_notes
 
 
 BRIEF = "أريد جلسة خارجية خاصة أمام الغرفة مع حماية الخصوصية."
@@ -26,6 +27,60 @@ def model():
                     dict(kind="path", name="ممر خاص", rect=[5, 9, 3.2, 1]),
                     dict(kind="walkway", name="ممشى", rect=[8.2, 2, 1.5, 12]),
                     dict(kind="deck", name="جلسة عائلية", rect=[10, 3, 4.5, 3.5])]))
+
+
+class WaterView(unittest.TestCase):
+    request = "تراس بإطلالة على المسبح."
+
+    def example(self):
+        m = model()
+        m["site"]["features"] = [
+            dict(kind="terrace", name="جلسة عائلية", rect=[5, 2, 4, 3]),
+            dict(kind="sofa", rect=[6, 3, 2, 1]),
+            dict(kind="pool", rect=[5, 8, 4, 7]),
+            dict(kind="pool_fence", h=1.5, rect=[4, 6, 7, .1])]
+        return m
+
+    def test_measured_barrier_is_reported_without_altering_the_design(self):
+        from acs_spatial_review import findings as review, enabled
+        for swap in (False, True):
+            m = self.example()
+            if swap:
+                for item in m["site"]["features"]:
+                    x, z, w, d = item["rect"]
+                    item["rect"] = [z, x, d, w]
+            orig = deepcopy(m)
+            draft = start(m, self.request)
+            self.assertTrue(enabled(draft))
+            notes = [n for n in review(draft, self.request)[1] if n["code"] == "POOL_VIEW_OBSTRUCTED"]
+            self.assertEqual([n["severity"] for n in notes], ["advisory"])
+            self.assertEqual(draft["site"], orig["site"])
+            self.assertEqual(orig, m)
+            self.assertEqual(start(draft, self.request), draft)
+            m["meta"] = {"acs_plan_source": "signed drawing"}
+            self.assertIs(start(m, self.request), m)
+
+    def test_sight_is_checked_at_the_crossing_height(self):
+        m = self.example()
+        fence = m["site"]["features"][-1]
+        fence.update(h=.25)
+        self.assertEqual(view_notes(m, self.request), [])
+        fence.update(h=1.5, material="زجاج أمان شفاف")
+        self.assertEqual(view_notes(m, self.request), [])
+        fence.update(material="زجاج غير شفاف")
+        self.assertTrue(view_notes(m, "Family patio overlooking the pool"))
+        fence.update(rect=[4, 5.5, .6, .1])
+        self.assertEqual(view_notes(m, self.request), [])
+        fence.update(rect=[4, 6, 7, .1], h=None)
+        self.assertEqual(view_notes(m, self.request), [])
+
+    def test_dont_infer_a_view_from_a_pool_or_a_withdrawn_request(self):
+        m = self.example()
+        for text in ("جلسة عائلية ومسبح", "لا أريد جلسة تطل على المسبح", "جلسة تطل على المسبح إن أمكن",
+                     self.request + " ألغِ المسبح.", "optional seating overlooking pool", None):
+            self.assertEqual(view_notes(m, text), [], text)
+        m["site"]["features"].append(dict(kind="pool", rect=[1, 2, 3, 4]))
+        self.assertEqual(view_notes(m, self.request), [])
 
 
 class Terrace(unittest.TestCase):

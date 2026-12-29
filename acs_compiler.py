@@ -41,6 +41,7 @@ MAT = {
     "ceiling":  (0.90, 0.90, 0.92, 1.0, 0.0, 0.9),
     "door":     (0.45, 0.28, 0.13, 1.0, 0.0, 0.55),   # خشب
     "door_glass":(0.55, 0.72, 0.85, 0.35, 0.0, 0.1),
+    "clear_glass": (0.43, 0.78, 0.86, 0.24, 0.0, 0.1),
     "window":   (0.55, 0.72, 0.88, 0.30, 0.0, 0.08),  # زجاج
     "outlet":   (0.88, 0.10, 0.10, 1.0, 0.2, 0.5),    # فيش أحمر
     "switch":   (0.10, 0.72, 0.24, 1.0, 0.2, 0.5),    # مفتاح أخضر
@@ -1707,6 +1708,9 @@ def build_site_features(bld, defaults):
             source.update(kind=part, height_m=h, drawn_as="closed_leaf" if part == "leaf" else "envelope")
             thickness = min(.15, h) if part == "canopy" else h
             material = {"leaf": "door", "canopy": "deck"}.get(part, "concrete_m")
+            if f.get("clear_glass"):
+                material = "clear_glass"
+                source["clear_glass"] = True
             _site_box(bld, x+w/2, ground+h-thickness/2, z+d/2, w, thickness, d,
                       material, "SITE|%s|%s" % (part, f["id"]), source)
             continue

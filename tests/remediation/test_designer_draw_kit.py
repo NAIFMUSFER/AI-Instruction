@@ -485,6 +485,53 @@ class TheWarehouse(Drawn):
 
 @drawn
 class OutdoorObjects(unittest.TestCase):
+    def test_clear_pool_panel_keeps_the_closed_envelope_and_glb_alpha(self):
+        panel = {"kind": "pool_fence", "id": "p", "rect": [1, 8, 5, .09], "h": 1.55}
+        def model_and_part(material):
+            data = tiny(pair())
+            data["site"]["features"] = [dict(panel, material=material)]
+            design = K.Design(data)
+            model = K.build_model(design)
+            parts = [p for p in model.boxes if p[0] == "SITE" and p[2] == 1 and p[4] == 8]
+            self.assertEqual(len(parts), 1)
+            return design, model, parts[0]
+        _, _, wall = model_and_part("زجاج غير شفاف")
+        self.assertEqual(wall[1], "boundary")
+        design, model, panel_box = model_and_part("زجاج أمان شفاف")
+        self.assertEqual(panel_box[1], "clear_glass")
+        self.assertEqual(wall[2:], panel_box[2:])
+        self.assertAlmostEqual(panel_box[6]-panel_box[3], 1.55)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "panel.glb")
+            K.write_glb(design, model, path)
+            data, _ = glb(path)
+        mesh, = [m for m in data["meshes"] if m["name"] == "SITE_clear_glass"]
+        mat = data["materials"][mesh["primitives"][0]["material"]]
+        self.assertEqual(mat["alphaMode"], "BLEND")
+        self.assertEqual(mat["pbrMetallicRoughness"]["baseColorFactor"][3], K.COLORS["clear_glass"][3])
+
+    def test_clear_panels_show_the_object_behind_and_leave_nearer_objects_alone(self):
+        from unittest.mock import patch
+        import numpy as np
+        from PIL import Image
+        def sample(folder, front, back, reverse=False):
+            model = K.Model()
+            model.box("SITE", front, -1, 0, 2, 1, 2, 2.1)
+            model.box("SITE", back, -1, 0, 1, 1, 2, 1.1)
+            if reverse:
+                model.boxes.reverse()
+            path = os.path.join(folder, "test.png")
+            K.render_view(model, [0, 1, 5], [0, 1, 0], path)
+            with Image.open(path) as im:
+                return np.array(im.convert("RGB"), dtype=float)[50, 80]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(K, "VIEW_PX", (160, 100)):
+            clear = sample(tmp, "clear_glass", "water")
+            other = sample(tmp, "clear_glass", "grass")
+            self.assertGreater(np.linalg.norm(clear-other), 18)
+            self.assertTrue(np.array_equal(clear, sample(tmp, "clear_glass", "water", True)))
+            self.assertTrue(np.array_equal(sample(tmp, "boundary", "clear_glass"),
+                                           sample(tmp, "boundary", "water")))
+
     def test_explicit_objects_do_not_become_surfaces_or_boundary_openings(self):
         items = [{"kind": k, "rect": [1 + i, 0, .6, .2], "edge": "N"} for i, k in
                  enumerate(("pool_chair", "pool_door", "garden_light", "gate_fence", "parking_bench"))]

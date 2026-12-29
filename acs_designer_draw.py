@@ -102,6 +102,7 @@ COLORS = {          # the model's materials: name -> (r, g, b, a); the page read
     "asphalt": (0.36, 0.36, 0.38, 1.0), "grass": (0.52, 0.70, 0.38, 1.0), "water": (0.25, 0.60, 0.85, 0.85),
     "deck": (0.78, 0.66, 0.50, 1.0), "boundary": (0.84, 0.80, 0.72, 1.0), "canopy": (0.86, 0.86, 0.88, 1.0),
     "roller": (0.70, 0.72, 0.74, 1.0),
+    "clear_glass": (0.43, 0.78, 0.86, 0.24),
 }
 
 
@@ -1726,6 +1727,8 @@ def _feature_style(feature, industrial=False):
     # Show its plan outline, never a second basin, road, lawn or guessed solid.
     measured = measured_site_form(feature)
     if measured:
+        if measured.get("clear_glass"):
+            return ("#8abac6", "clear_glass", measured["height_m"])
         fill, material = {"leaf": ("#a26029", "door"), "canopy": ("#eeeeee", "canopy")}.get(
             measured["site_form"], ("#625951", "boundary"))
         return (fill, material, measured["height_m"])
@@ -3036,6 +3039,7 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
     light = np.asarray(VIEW_LIGHT) / np.linalg.norm(VIEW_LIGHT)
 
     faces, planes = [], {}                                      # (camera-space corners, colour, id)
+    panels = []
     shown = [b for b in model.boxes if b[0] not in hide]
     if shown:
         quads, normals = _quads([b[2:] for b in shown])
@@ -3049,8 +3053,11 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
             for j in range(6):
                 if facing[i, j]:
                     plane = (j, material, round(float(quads[i, j, 0] @ normals[j]), 3))
-                    faces.append(((quads[i, j] - eye) @ basis.T, colour * min(1.0, shade[j]),
-                                  planes.setdefault(plane, len(planes) + 1)))
+                    if material == "clear_glass":
+                        panels.append(((quads[i, j] - eye) @ basis.T, None, None))
+                    else:
+                        faces.append(((quads[i, j] - eye) @ basis.T, colour * min(1.0, shade[j]),
+                                      planes.setdefault(plane, len(planes) + 1)))
     up = 0.52 + 0.48 * max(0.0, float(light[1]))
     for node, material, points, y in model.tops:
         heights = _heights(points, y)
@@ -3067,6 +3074,11 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
     rows = np.linspace(0.0, 1.0, H)[:, None, None]
     # Single precision: this runs beside the web service, in a process with little memory.
     image = np.repeat((np.asarray(VIEW_SKY[0]) * (1 - rows) + np.asarray(VIEW_SKY[1]) * rows).astype(np.float32), W, axis=1)
+    # Test clear panels against the completed opaque depth buffer. One mask
+    # keeps both faces of a corner from tinting an object twice. Leave the
+    # object ids intact so outlines remain visible through the panels.
+    glazing = np.zeros((H, W), dtype=bool) if panels else None
+    faces.extend(panels)
     for corners, colour, ident in faces:
         poly = _clip_near([tuple(p) for p in corners], VIEW_NEAR_M) if corners[:, 2].min() < VIEW_NEAR_M else corners
         if len(poly) < 3:
@@ -3104,6 +3116,9 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
         win = inside & (inv > zone * (1 + 1e-7) + 1e-12)
         if not win.any():
             continue
+        if ident is None:
+            glazing[y0:y1, x0:x1] |= win
+            continue
         zone[win] = inv[win]
         ids[y0:y1, x0:x1][win] = ident
         image[y0:y1, x0:x1][win] = colour
@@ -3121,8 +3136,17 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
             edge[1:, :] |= line
         else:
             edge[:, 1:] |= line
+    if glazing is not None:
+        edge[1:, :] |= glazing[1:, :] != glazing[:-1, :]
+        edge[:, 1:] |= glazing[:, 1:] != glazing[:, :-1]
+        tint = np.asarray(COLORS["clear_glass"], dtype=np.float32)
+        # Keep temporary allocations small for close-up views.
+        for y in range(0, H, 64):
+            mask = glazing[y:y+64]
+            strip = image[y:y+64]
+            strip[mask] = strip[mask] * (1 - tint[3]) + tint[:3] * tint[3]
     image[edge] = image[edge] * 0.35 + np.array((0.16, 0.16, 0.18)) * 0.65
-    covered = float((ids > 0).mean())
+    covered = float((ids > 0).mean() if glazing is None else ((ids > 0) | glazing).mean())
     small = image.reshape(VIEW_PX[1], VIEW_SAMPLES, VIEW_PX[0], VIEW_SAMPLES, 3).mean(axis=(1, 3))
     small = (np.clip(small, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
     del image, edge, depth, ids, far, a, b, da, db, jump, crease, line

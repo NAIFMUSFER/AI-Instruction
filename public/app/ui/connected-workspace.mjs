@@ -1514,7 +1514,7 @@ function drawSiteFeatures(site,extent,rooms=[],layout=null,industrial){
   for(const [index,f] of drawn.entries()){
     const [x,z,w,d]=f.rect,car=f.kind==='paving'&&parked.has(key(f.name,f.rect)),[fill,stroke]=SITE_STYLE[car?'parking':f.kind]||SITE_STYLE.green;
     const g=svg('g',{class:'cw-site-feature','data-site-feature':car?'parking':f.kind},plan);
-    const paint=f.site_form?(({leaf:'#a26029',canopy:'#eeeeee'}[f.site_form]||'#625951')):fill;
+    const paint=f.clear_glass?'#8abac6':f.site_form?({leaf:'#a26029',canopy:'#eeeeee'}[f.site_form]||'#625951'):fill;
     svg('rect',{x,y:z,width:w,height:d,fill:paint,stroke,'stroke-width':.05,'stroke-dasharray':f.site_form||['paving','pool','ramp','steps'].includes(f.kind)?'none':'.25 .15'},g);
     const access=f.kind==='ramp'||f.kind==='steps';
     if(access)accessMarks(f,site,g);

@@ -196,6 +196,41 @@ console.log('PASS: site.features are read too, and «سطح المسبح» is th
   assert.equal(placesLine(layout),'على الأرض أيضًا: «مدخل الطلاب» و«ملعب كرة سلة» و«طريق الخدمة» و«ملعب كرة قدم» و«بركة ماء».');
 }
 
+// Clear glass is an explicit material on measured fencing and closed pool leaves.
+{
+  const {siteBandLayout,createSiteBand}=await import('../../public/app/render/site-band.mjs');
+  const fence={kind:'pool_fence',rect:[3,3,.12,5],h:1.5,material:'زجاج أمان شفاف'};
+  const door={kind:'pool_door',rect:[3,8,.12,1],h:1.5,material:'transparent safety glass'};
+  const site={w:14,d:16,features:[fence,door,{...fence,kind:'screen',rect:[6,2,2,.2]}]};
+  const before=structuredClone(site);
+  assert.equal(context.measuredSiteForm({...fence,material:' CLEAR   glass '}).clear_glass,true);
+  for(const fields of [{material:'not clear glass'},{material:'زجاج غير شفاف'},{material:'clear tinted glass'},
+    {material:'opaque glass'},{material:'glass'},{material:null,name:'clear glass',clear_glass:true},
+    {tinted:true},{transparent:false},{opaque:true},{mat:'stone'},{kind:'canopy'},{kind:'screen'},
+    {kind:'playground_door'},{kind:'unknown'},{shape:'circle'},{h:undefined},{height:2}])
+    assert.equal(context.measuredSiteForm({...fence,...fields})?.clear_glass,undefined,JSON.stringify(fields));
+  const layout=siteBandLayout(site), band=createSiteBand(layout);
+  assert.deepEqual(layout.surfaces.map(f=>f.clear_glass),[true,true,undefined]);
+  const glass=band.group.getObjectByName('PQ_SITE_CLEAR_GLASS'),wall=band.group.getObjectByName('PQ_SITE_WALL');
+  assert.equal(glass.count,2);
+  assert.ok(glass.material.transparent&&glass.material.opacity>0&&glass.material.opacity<1);
+  assert.equal(glass.material.depthWrite,false);
+  assert.equal(glass.castShadow,false);
+  assert.equal(wall.material.transparent,false);
+  const plain=createSiteBand(siteBandLayout({...site,features:site.features.map(f=>({...f,material:'steel'}))}));
+  const matrices=['PQ_SITE_WALL','PQ_SITE_GATE'].flatMap(k=>[...plain.group.getObjectByName(k).instanceMatrix.array.slice(0,16)]);
+  assert.deepEqual([...glass.instanceMatrix.array],matrices);
+  assert.equal(plain.triangles,band.triangles);
+  const {renderGuestFloorSVG}=await import('../../public/app/ui/guest-floor-plan.mjs');
+  const packet={level_index:0,walls:[],openings:[],spaces:[{id:'a@0',x:7,z:8,w:4,d:4,area_m2:16,boundary_basis:'rectangle_edges'}]};
+  const model={site,levels:[{index:0,template:'g'}],floors:{g:{rooms:[{id:'a',rect:[7,8,4,4]}]}}};
+  const svg=renderGuestFloorSVG(packet,model);
+  assert.equal(svg.split('fill="#8abac6"').length-1,2);
+  assert.ok(svg.includes('fill="#625951"'));
+  plain.dispose();band.dispose();
+  assert.deepEqual(site,before);
+}
+
 // Architect's audit 2026-12-23: a factory's loading apron and rear yard were drawn as
 // planting. An apron is paved anywhere; a yard is paved in an industrial building only.
 {
@@ -254,6 +289,10 @@ console.log('PASS: a malformed site draws nothing');
   assert.ok(garden.attrs.y > 6.5 && garden.attrs.x === 9, 'the garden is named just below the deck, the nearest clear place: ' + JSON.stringify(garden.attrs));
   assert.ok(deck.attrs.y < 2.5 && deck.attrs['data-label-moved'] === 'true', 'the deck is named on its strip above the pool');
   assert.ok(yard.attrs.x === 9 && Math.abs(yard.attrs.y - 25.1) < 1e-9 && !('data-label-moved' in yard.attrs), 'a name nothing covers stays in the middle');
+  const panel={kind:'pool_fence',h:1.5,material:'clear glass',rect:[3,3,.12,5]};
+  made.length=0;
+  page.drawSiteFeatures({w:14,d:16,features:[panel,{...panel,kind:'screen',rect:[5,3,.12,5]}]},16,[]);
+  assert.deepEqual(made.filter(n=>n.tag==='rect').map(n=>n.attrs.fill),['#8abac6','#625951']);
   console.log('PASS: the villa\'s deck and carport are painted on the garden and the yard, and every name is in the clear');
 
   // The helpers by themselves.

@@ -177,8 +177,28 @@ BARRIERS_SITE = {"w": 20, "d": 25, "features": [
     {"id": "d", "kind": "fence", "rect": [8, 5, .1, 1], "height": 1.4, "h": 1.4},
 ]}
 
+GLASS_SITE = dict(BARRIERS_SITE, features=[
+    dict(feature, material=material) for feature, material in zip(
+        BARRIERS_SITE["features"], ("clear glass", "زجاج أمان شفاف", "Transparent safety glass", "tinted glass"))
+])
+
 
 class SiteReaderTwin(unittest.TestCase):
+    def test_only_measured_fences_and_pool_leaves_with_a_clear_material(self):
+        sample = GLASS_SITE["features"][1]
+        for raw in ("زجاج شفاف", "زجاج أمان شفاف", " clear   glass ", "Transparent safety glass"):
+            self.assertEqual(S.measured_site_form(dict(sample, material=raw)),
+                             dict(site_form="fence", height_m=1.4, clear_glass=True))
+        for fields in (dict(name="clear glass", material=None), dict(material="زجاج غير شفاف"),
+                       dict(material="not clear glass"), dict(material="opaque glass"), dict(material="glass"),
+                       dict(material="clear glass or metal"), dict(material="clear tinted glass"),
+                       dict(opaque=True), dict(tinted=True), dict(transparent=False), dict(mat="stone"),
+                       dict(kind="screen"), dict(kind="playground_door"), dict(kind="canopy"),
+                       dict(kind="unknown"), dict(height=None), dict(shape="circle"), dict(h=3)):
+            self.assertNotIn("clear_glass", S.measured_site_form(dict(sample, **fields)) or {}, fields)
+        for read in (S.site_features, S.site_plan):
+            self.assertEqual([f.get("clear_glass") for f in read(GLASS_SITE)], [None, True, True, None])
+
     def test_same_cases_as_the_plan(self):
         kinds = [[f["kind"], f["name"]] for f in S.site_features(OWNER_SITE)]
         self.assertEqual(kinds, [["green", "الحديقة الخلفية"], ["green", "منطقة لعب الأطفال"], ["pool", "مسبح"],
@@ -218,7 +238,7 @@ class SiteReaderTwin(unittest.TestCase):
             {"edge": "N", "x": 5}, {"edge": "N", "x": 19.8, "width": 2}, {"span": [3, 7]}, {"rect": [6, 6, 2, 2]})]
         spoken += [{"w": 20, "d": 25, "features": [dict(item, rect=[1, 1, 3, 3])]} for word in PITCHES + PAVED_PLACES + OUTLINED
                    for item in ({"kind": word}, {"name": word}, {"id": word}, {"kind": "zone", "name": word}, {"kind": word, "name": "بلا"}, {"kind": "court", "name": word})]
-        cases = [OWNER_SITE, PILOT_SITE, MALFORMED, CAPTION_SITE, WAREHOUSE_SITE, FIXTURES_SITE, BARRIERS_SITE] + ODD_SITES + spoken + placed
+        cases = [OWNER_SITE, PILOT_SITE, MALFORMED, CAPTION_SITE, WAREHOUSE_SITE, FIXTURES_SITE, BARRIERS_SITE, GLASS_SITE] + ODD_SITES + spoken + placed
         cases = [[site, industrial] for site in cases for industrial in (False, True)]
         result = subprocess.run([node, "--input-type=module", "-e", JS_READER], cwd=ROOT, check=True,
                                 input=json.dumps(cases).encode(), stdout=subprocess.PIPE)
@@ -318,6 +338,22 @@ class SiteReaderTwin(unittest.TestCase):
 
 
 class SiteFeaturesIn3D(unittest.TestCase):
+    def test_transparent_barriers_keep_their_measured_compiled_envelope(self):
+        original = boxes(compile_gltf(building(BARRIERS_SITE))[1])
+        _, doc = compile_gltf(building(GLASS_SITE))
+        rendered = boxes(doc)
+        self.assertEqual(rendered.keys(), original.keys())
+        for key, old in original.items():
+            self.assertEqual(rendered[key][:2], old[:2], key)
+            if key in ("SITE|fence|b", "SITE|leaf|c"):
+                self.assertEqual(rendered[key][2], "clear_glass")
+            else:
+                self.assertEqual(rendered[key][2], old[2], key)
+        glass = next(m for m in doc["materials"] if m["name"] == "clear_glass")
+        self.assertEqual(glass["alphaMode"], "BLEND")
+        alpha = glass["pbrMetallicRoughness"]["baseColorFactor"][3]
+        self.assertTrue(0 < alpha < 1)
+
     def test_measured_barriers_and_closed_leaf_in_both_models(self):
         import acs_designer_draw as kit
         model = building(BARRIERS_SITE)

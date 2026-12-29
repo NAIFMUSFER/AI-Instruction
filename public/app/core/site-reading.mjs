@@ -53,12 +53,23 @@ const siteForms=new Map([
   ['fence','pool_fence','playground_fence','play_area_fence','سياج','سياج المسبح','حاجز المسبح'].map(k=>[k,'fence']),
   ['pool_door','playground_door','play_area_door','باب المسبح'].map(k=>[k,'leaf']),
 ].flat());
+// As in acs_site_features, never infer a glass material from the caption.
+const CLEAR_GLASS=/^(?:(?:clear|transparent) (?:(?:tempered|toughened|laminated) )?(?:safety )?glass|زجاج (?:(?:[اأ]مان|آمن|مقسى|مصفح) )?شفاف)$/;
+function clearGlass(f){
+  if(!Object.hasOwn(f,'material')||['opaque','tinted','frosted'].some(k=>Object.hasOwn(f,k)&&f[k]!==false)||
+     ['transparent','clear_glass'].some(k=>Object.hasOwn(f,k)&&f[k]!==true)||
+     ['opacity','tint','polygon','points'].some(k=>Object.hasOwn(f,k)))return false;
+  return ['material','mat'].every(k=>!Object.hasOwn(f,k)||
+    (typeof f[k]==='string'&&CLEAR_GLASS.test(f[k].trim().toLowerCase().replace(/\s+/g,' '))));
+}
 export function measuredSiteForm(f){
-  const site_form=siteForms.get(ownWords(f).find(v=>v.trim())?.trim());
+  const word=ownWords(f).find(v=>v.trim())?.trim(),site_form=siteForms.get(word);
   if(!site_form||!rectOf(f.rect)||!(f.shape==null||['rect','rectangle'].includes(f.shape)))return null;
   const heights=['h','height','height_m'].filter(k=>Object.hasOwn(f,k)).map(k=>f[k]);
   if(!heights.length||!heights.every(h=>num(h)&&h>0&&h<=6&&h===heights[0]))return null;
-  return {site_form,height_m:heights[0]};
+  const form={site_form,height_m:heights[0]};
+  if((site_form==='fence'||word==='pool_door'||word==='باب المسبح')&&clearGlass(f))form.clear_glass=true;
+  return form;
 }
 /** What an item of the site is: pool, green, deck, paving, ramp, steps, gate or undrawn, or '' when
  *  it has no word we know. A caption can name a destination («ممشى المسبح») without changing the

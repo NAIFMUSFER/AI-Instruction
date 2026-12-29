@@ -6,6 +6,7 @@ from the same revision the review, the sheets and the model use. No networking.
 from collections import Counter
 
 import acs_spatial_intent as intent
+from acs_pool_view import findings as pool_view_notes
 from acs_designer_draw import DrawingError, _f
 
 VERSION_KEY = "acs_spatial_review"
@@ -128,7 +129,7 @@ def start(model, brief):
             except ERRORS:
                 pass
         if not site_review:
-            site_review = bool(privacy_notes(model, brief) or terrace_notes(model, brief))
+            site_review = bool(privacy_notes(model, brief) or terrace_notes(model, brief) or pool_view_notes(model, brief))
     try:
         furniture = meta.get("acs_item_anchor") == "centre" and _furnished(model)
     except ERRORS:
@@ -265,6 +266,7 @@ def findings(model, brief):
         from acs_private_terrace import findings as terrace_notes
         notes.extend(privacy_notes(model, brief))
         notes.extend(terrace_notes(model, brief))
+        notes.extend(pool_view_notes(model, brief))
     return issues, notes
 
 

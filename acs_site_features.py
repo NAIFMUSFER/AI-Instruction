@@ -133,6 +133,21 @@ _SITE_FORMS = {
 }
 
 
+_CLEAR_GLASS = re.compile(
+    r"(?:clear|transparent) (?:(?:tempered|toughened|laminated) )?(?:safety )?glass"
+    r"|زجاج (?:(?:[اأ]مان|آمن|مقسى|مصفح) )?شفاف")
+
+
+def _clear_glass(item):
+    """Read complete, affirmative material labels only. Match site-reading.mjs."""
+    if ("material" not in item or any(item.get(k, False) is not False for k in ("opaque", "tinted", "frosted"))
+            or any(item.get(k, True) is not True for k in ("transparent", "clear_glass"))
+            or any(k in item for k in ("opacity", "tint", "polygon", "points"))):
+        return False
+    return all(isinstance(v, str) and _CLEAR_GLASS.fullmatch(" ".join(v.lower().split()))
+               for v in (item[k] for k in ("material", "mat") if k in item))
+
+
 def measured_site_form(item):
     """A typed rectangular screen, fence, closed leaf or canopy. Height is never inferred."""
     word = next((item[k].strip().lower() for k in OWN_KEYS
@@ -143,7 +158,10 @@ def measured_site_form(item):
     values = [item[k] for k in ("h", "height", "height_m") if k in item]
     if not values or not all(_js_finite(h) and 0 < h <= 6 and h == values[0] for h in values):
         return None
-    return {"site_form": kind, "height_m": values[0]}
+    result = {"site_form": kind, "height_m": values[0]}
+    if (kind == "fence" or word in ("pool_door", "باب المسبح")) and _clear_glass(item):
+        result["clear_glass"] = True
+    return result
 
 
 def _kind(item: dict, fallback: str, measured=False, industrial=False) -> str:
@@ -721,6 +739,8 @@ def survey(site, ids=False, industrial=False):
             entry["named"] = True
         if record.get("site_form"):
             entry.update(site_form=record["site_form"], height_m=record["height_m"])
+            if record.get("clear_glass"):
+                entry["clear_glass"] = True
         cars = _car_surface(source, "") if kind == "paving" and isinstance(source, dict) else None
         if cars:
             entry["parking"] = True

@@ -22,6 +22,7 @@ export const SITE_SURFACES = {
   plot: '#e4d9c4', yard: '#cdbfa5', paving: '#d3c9b5', porch: '#e6ddcc', parking: '#b8b1a5',
   lawn: '#7da35a', soil: '#6b4f35', kerb: '#cfc3ad', coping: '#ece5d6', wood: '#9c6d47',
   water: '#3fa2c2', wall: '#e8dcc6', plinth: '#8f8577', cap: '#d4c3a6', gate: '#3b3530', line: '#f4f3ee', area: '#6f675a',
+  clear_glass: '#afe5ef',
   trunk: '#7d6248', leaf: '#4d7a3a', shrub: '#5f8f45', car_white: '#eeeeec', car_dark: '#40474f', glass: '#26323b', tyre: '#1f1f1f',
 };
 // Shared meshes, not separate draw calls for wheels, glass or fronds. Cars fit
@@ -194,7 +195,8 @@ export function createSiteBand(layout, {ground = -.1, floor = 0, finish = false}
     }
     if (s.site_form) {
       const h=s.site_form==='canopy'?Math.min(.15,s.height_m):s.height_m;
-      const material={leaf:'gate',canopy:'wood'}[s.site_form]||'wall';
+      const clear=s.clear_glass===true&&(s.site_form==='fence'||s.site_form==='leaf');
+      const material=clear?'clear_glass':({leaf:'gate',canopy:'wood'}[s.site_form]||'wall');
       box(material,x+w/2,y0+s.height_m-h/2,z+d/2,w,h,d);
       continue;
     }
@@ -281,12 +283,14 @@ export function createSiteBand(layout, {ground = -.1, floor = 0, finish = false}
     }
   }
   for (const [key, list] of boxes) {
-    const geometry = new THREE.BoxGeometry(1, 1, 1), material = key === 'glass' ? mat(key, {roughness: .2, metalness: .3}) : mat(key);
+    const geometry = new THREE.BoxGeometry(1, 1, 1);
+    const material = key === 'clear_glass' ? mat(key, {transparent:true, opacity:.24, depthWrite:false, roughness:.1})
+      : key === 'glass' ? mat(key, {roughness: .2, metalness: .3}) : mat(key);
     const mesh = new THREE.InstancedMesh(geometry, material, list.length);
     list.forEach(([cx, cy, cz, sx, sy, sz, rot], i) => mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(cx, cy, cz),
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rot), new THREE.Vector3(Math.max(1e-3, sx), Math.max(1e-3, sy), Math.max(1e-3, sz)))));
     mesh.instanceMatrix.needsUpdate = true;
-    mesh.name = 'PQ_SITE_' + key.toUpperCase(); mesh.castShadow = !['line', 'area', 'plot_edge', 'plot', 'yard', 'paving', 'parking', 'lawn'].includes(key); mesh.receiveShadow = true; mesh.frustumCulled = false;
+    mesh.name = 'PQ_SITE_' + key.toUpperCase(); mesh.castShadow = !['line', 'area', 'plot_edge', 'plot', 'yard', 'paving', 'parking', 'lawn', 'clear_glass'].includes(key); mesh.receiveShadow = true; mesh.frustumCulled = false;
     tag(mesh); mesh.userData.sitePart = key;
     owned.push(geometry); root.add(mesh); triangles += 12 * list.length;
   }
