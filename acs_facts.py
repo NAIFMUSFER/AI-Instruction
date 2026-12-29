@@ -945,8 +945,8 @@ def _lost(text, type_quote, lines, every, others):
             if any("bound" in x["fact"] for x in by) or any(p in (None, *things) for p in ruled) \
                     or not things and (ruled or any(x["fact"]["kind"] == "storeys" for x in by)):
                 continue                                   # it is the line's own: «بدون قبو», «لا يقل عن 3», «بدون أدوار علوية»
-        elif _AFTER.fullmatch(low, a, b) and any(refused(x["fact"]) for x in near((a - 2, b))):
-            continue                                       # «ما نبي مصعد» ما يحتاج: said once more
+        elif (_AFTER.fullmatch(low, a, b) or not _NEXT.split(low[b:b + 30])[0].strip()) and any(refused(x["fact"]) for x in near((a - 2, b))):
+            continue                                       # «ما نبي مصعد» ما يحتاج: with no thing after it, it is said once more
         if not _touches((a, b), printed):
             out.append((a, b, "refusal", end))
     mine = [p for p in (_own_words(x["fact"]) for x in lines) if p]

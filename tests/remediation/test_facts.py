@@ -536,7 +536,8 @@ class LeftOut(unittest.TestCase):
     def test_a_refusal_beside_one_the_list_has(self):
         no_shops = fact("rooms", "بدون محلات", role="shop", state="ruled_out")
         self.assertEqual(self.named("شقق بدون محلات وبدون مطعم", no_shops, kind="apartment", quote="شقق"), [("وبدون مطعم", "refusal")])
-        self.assertEqual(self.named("شقق بدون محلات ما لها داعي", no_shops, kind="apartment", quote="شقق"), [], "the same one, said again")
+        for again in ("ما لها داعي", "ما نحتاج"):
+            self.assertEqual(self.named("شقق بدون محلات " + again, no_shops, kind="apartment", quote="شقق"), [], "the same one, said again")
         self.assertEqual(self.named("الأدوار: 4\nالأجنحة: 0", fact("storeys", "الأدوار: 4", total=4)), [("الأجنحة: 0", "number")])
 
     def test_what_a_wide_quote_hides(self):
