@@ -192,6 +192,12 @@ export function createSiteBand(layout, {ground = -.1, floor = 0, finish = false}
       box('soil', x + w / 2, y0 + s.top - .06, z + d / 2, w - 2 * t, .08, d - 2 * t);
       continue;
     }
+    if (s.site_form) {
+      const h=s.site_form==='canopy'?Math.min(.15,s.height_m):s.height_m;
+      const material={leaf:'gate',canopy:'wood'}[s.site_form]||'wall';
+      box(material,x+w/2,y0+s.height_m-h/2,z+d/2,w,h,d);
+      continue;
+    }
     if (s.kind === 'area') {   // a place whose form ACS does not know: a line round it, no surface
       const t = Math.min(.12, w / 2, d / 2), y = y0 + s.top - .01;
       for (const [a, b, u, v] of [[x, z, w, t], [x, z + d - t, w, t], [x, z + t, t, d - 2 * t], [x + w - t, z + t, t, d - 2 * t]])

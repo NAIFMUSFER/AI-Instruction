@@ -2380,7 +2380,8 @@ def review_gate(ws, revision, requirements, brief, note, *, locked=(), repair=Fa
             left = blocking_issues(trial.model, after)
             # FB-35: a record of proposals only (nothing applied) is kept when the review is the same.
             was = _drawn_apart(ws, first, trial, blocking, requirements, brief, note)
-            if _fewer(left, was) or (not notes and _no_worse(left, was)):
+            from acs_spatial_review import preserved
+            if (_fewer(left, was) or (not notes and _no_worse(left, was))) and preserved(first.model, trial.model, brief):
                 return trial, after, left
     except PlanError:
         pass
@@ -2434,6 +2435,9 @@ def correction_gate(ws, revision, report, blocking, requirements, brief, note, c
                         raise PlanError("CORRECTION_NOT_READ", "أزال التصحيح غرفة ولم تُقرأ نتيجته")
                     trial, after, left = _judged(ws, trial, left, JUDGE.stamped(trial.model, JUDGE.unsettled(was), read=False),
                                                  requirements, brief, note)
+            from acs_spatial_review import preserved
+            if not preserved(before, trial.model, brief):
+                raise PlanError("CORRECTION_CHANGES_REQUEST", "أفقد التصحيح التصميم اتصالاً مطلوباً أو أضاف تعارضاً.")
             stated_by = lambda issues: {i["requirement_id"] for i in issues if i.get("requirement_id")}
             if not stated_by(left) <= stated_by(blocking):
                 raise PlanError("CORRECTION_CHANGES_REQUEST", "خالف التصحيح ما لم يخالفه التصميم من طلب المالك")
@@ -2621,7 +2625,8 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
 
 
 def _admit_generated(store, project_id, actor_id, command, building, ws, *, source_receipt, on_progress, note,
-                     fresh_defaults=True, unchanged=None, gate=None, correct=None, judge=None, require_brief_review=False):
+                     fresh_defaults=True, unchanged=None, gate=None, correct=None, judge=None, require_brief_review=False,
+                     fresh_design=False):
     """Admit one provider building on top of ``ws.head`` and append it (no provider call).
 
     ``fresh_defaults=False`` keeps an authored building's own stairs and context
@@ -2727,6 +2732,12 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         from acs_shape_apply import apply_shapes
         result["building"], _ = apply_shapes(result["building"], requirements, command["brief"],
                                              locked=_head.locked_rooms if _head is not None else ())
+    # Fresh, signed-in descriptions only. An upload, re-import, copy,
+    # correction of an existing head or saved drawing keeps its own layout.
+    if (fresh_design or fresh_describe) and expected is None and command.get("expected_head") is None \
+            and not source_receipt and not any(command.get(k) for k in ("source_id", "resume_job_id", "reference_revision_id")):
+        import acs_spatial_review
+        result["building"] = acs_spatial_review.start(result["building"], command["brief"])
     unmet = result["building"].get("meta", {}).get("acs_layout_unmet") if isinstance(result["building"].get("meta"), dict) else None
     if isinstance(unmet, dict) and not command.get("source_id"):
         # FB-41: the kept layout's findings stand on the rooms as saved (the default roof,

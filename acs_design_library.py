@@ -1049,10 +1049,18 @@ def _part_request(command):
     if kind == "residential" and (flats or any(r.get("metric") in (
             "stated_units_per_level", "unit_count_per_level", "unit_count") for r in rows)):
         kind = "apartment"
-    if kind not in _RIYADH_READY or command.get("building_type") not in (None, "", "residential", kind):
+    if kind not in (*_RIYADH_READY, "istiraha") or command.get("building_type") not in (None, "", "residential", kind):
         return None
     labels = set()
     roles, sized, pairs = _parts_requested(brief, form, rows, labels=labels)
+    if kind == "istiraha":
+        # No retreat floor plan in the ready catalogue. Only look up a single
+        # component with exactly the requested clear dimensions. Never borrow
+        # a villa's assumptions, label counts, room graph or building type.
+        roles = roles.intersection(sized)
+        if not roles:
+            return None
+        pairs, labels = [], roles
     plots = [r["sides"] for r in rows + form if r.get("metric") == "stated_plot_m"]
     return dict(text=clean, kind=kind, roles=roles, sized=sized, pairs=pairs, plots=plots, labels=labels)
 
@@ -1068,7 +1076,8 @@ def _measured_parts(store, request, catalog=(), *, allow_defaults=True):
     parts = _catalog_parts(catalog, roles, sized, pairs)
     if len(parts) < len(roles) + len(pairs):
         try:
-            parts.extend(_ready_parts(store, request["kind"], roles, sized, pairs))
+            source_kind = "villa" if request["kind"] == "istiraha" else request["kind"]
+            parts.extend(_ready_parts(store, source_kind, roles, sized, pairs))
         except Exception:
             pass  # A failed example read cannot invalidate local matches.
     dedup = {}

@@ -124,9 +124,33 @@ def _rect(r):
     return None
 
 
+_SITE_FORMS = {
+    "canopy": "canopy", "مظلة": "canopy",
+    "screen": "screen", "privacy_screen": "screen", "ساتر": "screen", "ساتر الخصوصية": "screen",
+    "fence": "fence", "pool_fence": "fence", "playground_fence": "fence", "play_area_fence": "fence",
+    "سياج": "fence", "سياج المسبح": "fence", "حاجز المسبح": "fence",
+    "pool_door": "leaf", "playground_door": "leaf", "play_area_door": "leaf", "باب المسبح": "leaf",
+}
+
+
+def measured_site_form(item):
+    """A typed rectangular screen, fence, closed leaf or canopy. Height is never inferred."""
+    word = next((item[k].strip().lower() for k in OWN_KEYS
+                 if isinstance(item.get(k), str) and item[k].strip()), "")
+    kind = _SITE_FORMS.get(word)
+    if not kind or not _rect(item.get("rect")) or item.get("shape") not in (None, "rect", "rectangle"):
+        return None
+    values = [item[k] for k in ("h", "height", "height_m") if k in item]
+    if not values or not all(_js_finite(h) and 0 < h <= 6 and h == values[0] for h in values):
+        return None
+    return {"site_form": kind, "height_m": values[0]}
+
+
 def _kind(item: dict, fallback: str, measured=False, industrial=False) -> str:
     # A path can lead to a pool, a deck or a gate. Its destination is not
     # what it is. Use the first recognised declaration before ids or captions.
+    if not fallback and measured_site_form(item):
+        return OUTLINE
     edge = _js_truthy(item.get("edge"))
     way_in = fallback if edge and not _js_truthy(item.get("rect")) else "paving"
     for key in OWN_KEYS:
@@ -327,6 +351,8 @@ def _items(site, *, industrial=False) -> list:
         elif _rect(f.get("rect")):
             read = kind or _place(f)
             record = {"kind": read, "name": _js_text(f.get("name")), "rect": list(f["rect"])}
+            if read == OUTLINE:
+                record.update(measured_site_form(f) or {})
             if read == OUTLINE or read == "paving" and (not kind or _KNOWN_BY_NAME.search(record["name"].lower())):
                 record["name"] = said_name(f)
                 record["named"] = True       # its name is what tells it from a path, so it is written on it
@@ -524,6 +550,12 @@ def undrawn_notes(site) -> list:
                         "message": "«%s» في الموقع لم يُرسم بعد: يرسم ACS حاليًا في الموقع المسابح والمساحات الخضراء "
                                    "والأسطح والممرات والمنحدرات والدرج والبوابات فقط. لا يمنع ذلك الاعتماد."
                                    % (said_name(item) or "عنصر")})
+        elif record["kind"] == OUTLINE and record.get("site_form"):
+            size = plot_size(site)
+            x, z, w, d = record["rect"]
+            if not size or min(x, z, size[0]-x-w, size[1]-z-d) < -.01:
+                out.append({"code": "SITE_ITEM_NOT_DRAWN", "severity": "advisory",
+                            "message": "تعذّر وضع «%s» ضمن حدود الأرض." % (record["name"] or "حاجز")})
         elif record["kind"] == OUTLINE:
             out.append({"code": "SITE_ITEM_OUTLINE_ONLY", "severity": "advisory",
                         "message": "«%s» في الموقع مرسوم بحدوده واسمه فقط، لأن ACS لا يرسم هذا النوع من العناصر بشكله بعد. "
@@ -641,6 +673,8 @@ def survey(site, ids=False, industrial=False):
                  "rect": [x, z, rw, rd]}
         if record.get("named"):
             entry["named"] = True
+        if record.get("site_form"):
+            entry.update(site_form=record["site_form"], height_m=record["height_m"])
         cars = _car_surface(source, "") if kind == "paving" and isinstance(source, dict) else None
         if cars:
             entry["parking"] = True

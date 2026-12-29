@@ -1,0 +1,313 @@
+"""Apply the measured spatial checks to newly generated drafts, never on import.
+
+Only a version marker is kept, never a provider's verdict. Recompute findings
+from the same revision the review, the sheets and the model use. No networking.
+"""
+from collections import Counter
+
+import acs_spatial_intent as intent
+from acs_designer_draw import DrawingError, _f
+
+VERSION_KEY = "acs_spatial_review"
+VERSION = "acs.spatial/1"
+SWING = "FURNITURE_IN_DOOR_SWING"
+LANE_OVERLAP = "PEDESTRIAN_FORKLIFT_OVERLAP"
+ERRORS = (KeyError, IndexError, ValueError, TypeError, AttributeError, ArithmeticError, DrawingError)
+_ITEMS = ("objects", "furniture", "equipment", "racks", "stations")
+
+
+def enabled(model):
+    meta = model.get("meta")
+    return isinstance(meta, dict) and meta.get(VERSION_KEY) == VERSION
+
+
+def _bounded(model):
+    """Avoid expanding repeated tower layouts or scanning unbounded fixture arrays."""
+    try:
+        levels = model["levels"]
+        if not levels or len(levels) > 32 or not any(l.get("kind") != "roof" for l in levels):
+            return False
+        rooms = items = doors = openings = 0
+        for level in levels:
+            if level.get("kind") == "roof":
+                continue
+            floor = model["floors"][level["template"]]
+            rooms += len(floor["rooms"])
+            if rooms > 256:
+                return False
+            for room in floor["rooms"]:
+                doors += len(room.get("doors") or [])
+                openings += len(room.get("doors") or []) + len(room.get("windows") or [])
+                if openings > 512 or len(room.get("docks") or []) > 512 - openings:
+                    return False
+                # Upper bounds match draw.dock_doors and draw.room_item_boxes.
+                for dock in room.get("docks") or []:
+                    n = dock.get("count")
+                    openings += max(1, min(n, 24)) if type(n) is int else 1
+                for key in _ITEMS + ("lanes",):
+                    entries = room.get(key) or []
+                    if len(entries) > 1500 - items:
+                        return False
+                    items += len(entries)
+                    if key in ("objects", "stations"):
+                        for item in entries:
+                            if _f(item.get("pitch"), 0) > 0:
+                                items += max(1, min(int(_f(item.get("count"), 1)), 60)) - 1
+                if openings > 512 or items > 1500 or items * doors > 120000:
+                    return False
+        return True
+    except ERRORS:
+        return False
+
+
+def _furnished(model):
+    return any(room.get(k) for k in _ITEMS
+               for floor in model.get("floors", {}).values() if isinstance(floor, dict)
+               for room in floor.get("rooms") or [] if isinstance(room, dict))
+
+
+def _has_lanes(model):
+    return any(room.get("lanes") for floor in model.get("floors", {}).values() if isinstance(floor, dict)
+               for room in floor.get("rooms") or [] if isinstance(room, dict))
+
+
+def _room(model, template, rid):
+    return next((r for r in model["floors"][template]["rooms"] if r.get("id") == rid), {})
+
+
+def _disclose(result):
+    from acs_self_heal import stamp
+    model, rows = result["building"], []
+    for step in result["moves"]:
+        template, rid = step["template"], step["room"]
+        name = _room(model, template, rid).get("name") or "الغرفة"
+        rows.append(dict(step="furniture", finding=SWING, status="applied",
+                         kind="shifted", rule="إخلاء مسار فتح الباب", room_ref=[template, rid],
+                         room=name, item=step["item"], collection=step["collection"],
+                         storey=str(step["level"]), before=step["before"], after=step["after"],
+                         text="تحريك قطعة أثاث داخل %s لإخلاء مسار فتح الباب مع إبقاء مقاسها واتجاهها." % name))
+    return stamp(model, rows)
+
+
+def start(model, brief):
+    """Called by server-side admission only, after a new description is normalized."""
+    meta = model.get("meta") or {}
+    if not isinstance(meta, dict) or meta.get("acs_plan_source"):
+        return model
+    from acs_gate_normalize import normalize_site_gates
+    from acs_service_path import join_thresholds, join_pool_access
+    model = normalize_site_gates(model)
+    model = join_pool_access(model, brief)
+    if any(r["kind"] == "connection" and not r["deny"] and "service" in (r["a"], r["b"])
+           for r in intent.extract(brief)):
+        try:
+            model = join_thresholds(model, brief)
+        except ERRORS:
+            pass  # missing or inconsistent geometry cannot justify a move
+    try:
+        furniture = meta.get("acs_item_anchor") == "centre" and _furnished(model)
+    except ERRORS:
+        furniture = False
+    if not furniture and not intent.extract(brief) and not _has_lanes(model):
+        return model
+    if furniture and _bounded(model):
+        from acs_layout_repair import repair_generated_layout
+        try:
+            result = repair_generated_layout(model, brief, is_new=True)
+            if result["moves"]:
+                model = _disclose(result)
+            if result["after"]:
+                from acs_swing_repair import repair_swings
+                from acs_self_heal import stamp
+                swing = repair_swings(model, brief, is_new=True)
+                if swing["moves"]:
+                    rows = [dict(step="interior_swing", kind="shifted", status="applied", finding=SWING,
+                                 rule="جهة فتح الباب الداخلي", room_ref=[s["template"], s["room"]],
+                                 room=_room(model, s["template"], s["room"]).get("name") or "الغرفة",
+                                 storey=str(s["level"]), door=s["door"], before=s["before"],
+                                 after=s["after"], text=s["text"]) for s in swing["moves"]]
+                    model = stamp(swing["building"], rows)
+        except ERRORS:
+            pass  # incomplete geometry is checked by admission and reported below
+    return dict(model, meta={**(model.get("meta") or {}), VERSION_KEY: VERSION})
+
+
+def _hits(model):
+    if not _furnished(model) or (model.get("meta") or {}).get("acs_item_anchor") != "centre":
+        return []
+    if not _bounded(model):
+        return None
+    from acs_layout_repair import analyze_layout
+    try:
+        return analyze_layout(model)
+    except ERRORS:
+        return None
+
+
+def _lane_state(model):
+    """Compare only explicit markings in one room. Never infer routed access."""
+    from acs_designer_draw import room_item_boxes
+    from acs_layout_repair import _protected
+    from acs_plan_scorecard import EPS, _rect_overlap_area
+    paths, conflicts = Counter(), {}
+    if not _has_lanes(model):
+        return paths, conflicts, True
+    try:
+        levels = model["levels"]
+        if not 0 < len(levels) <= 256:
+            return paths, conflicts, False
+        locked = {l["template"] for l in levels if _protected(l)}
+        meta = model.get("meta") or {}
+        fixed = _protected(model) or _protected(meta)
+        rooms = entries = pairs = 0
+        complete = True
+        # Repeated levels share one layout; two distinct levels never intersect.
+        for key in dict.fromkeys(l["template"] for l in levels if l.get("kind") != "roof"):
+            floor = model["floors"][key]
+            rooms += len(floor["rooms"])
+            if rooms > 256:
+                return paths, conflicts, False
+            for room in floor["rooms"]:
+                lanes = room.get("lanes") or []
+                if not lanes:
+                    continue
+                entries += len(lanes)
+                if entries > 1500 or not isinstance(lanes, list):
+                    return paths, conflicts, False
+                hold = fixed or key in locked or _protected(floor) or _protected(room)
+                groups = {"pedestrian": [], "forklift": []}
+                # As in build_lanes, x/z denote the north-west corner even on
+                # a model whose furniture anchor is its centre.
+                for lane, rect in room_item_boxes(meta, room, "lanes"):
+                    kind = lane.get("kind")
+                    if kind not in groups:
+                        continue
+                    groups[kind].append(rect)
+                    anchor = rect[:2] if hold or _protected(lane) else None
+                    paths[key, room.get("id"), kind, lane.get("id"), rect[2:], lane.get("dir"), anchor] += 1
+                if sum(map(len, groups.values())) != sum(l.get("kind") in groups for l in lanes):
+                    complete = False
+                pairs += len(groups["pedestrian"]) * len(groups["forklift"])
+                if pairs > 120000:
+                    return paths, conflicts, False
+                count = sum(_rect_overlap_area(a, b) > EPS for a in groups["pedestrian"] for b in groups["forklift"])
+                if count:
+                    conflicts[key, room.get("id")] = count
+        return paths, conflicts, complete
+    except ERRORS:
+        return paths, conflicts, False
+
+
+def findings(model, brief):
+    from acs_brief_judge import indexed_rooms
+    rooms = indexed_rooms(model)
+    issues, notes = [], []
+    _, conflicts, complete = _lane_state(model)
+    for (template, rid), count in conflicts.items():
+        name = _room(model, template, rid).get("name") or "المنطقة"
+        issues.append(dict(code=LANE_OVERLAP, severity="error", room_ref=[template, rid],
+                           message=("في %s، يتداخل رسم مسار المشاة مع مسار الرافعة الشوكية في %d من أزواج المسارات. "
+                                    "افصل المسارات بتعديل مواضعها داخل المنطقة مع الحفاظ على أبعادها ومعرّفاتها "
+                                    "واتصالها ومواقع العناصر المثبتة.") % (name, count)))
+    if not complete:
+        notes.append(dict(code="LANE_OVERLAP_NOT_VERIFIED", severity="advisory",
+                          message="لم يكتمل قياس تداخل مسارات المشاة والرافعات المرسومة."))
+    for check in intent.evaluate(model, brief):
+        if check["status"] == "met":
+            continue
+        issue = dict(code="SPATIAL_RELATION", message=check["requirement"] + ". " + check["message"])
+        refs = [rooms[r] for r in check["rooms"] if r in rooms]
+        if refs:
+            template, room = refs[0]
+            issue["room_ref"] = [template, room.get("id")]
+        if check["status"] == "unmet":
+            issues.append(dict(issue, severity="error"))
+        else:
+            notes.append(dict(issue, severity="advisory"))
+    hits = _hits(model)
+    if hits is None:
+        notes.append(dict(code="SWING_NOT_VERIFIED", severity="advisory",
+                          message="لم يكتمل فحص حركة الأبواب مع الأثاث في هذا النموذج."))
+    # Group by room so repeated objects do not exhaust the correction message.
+    counts = Counter((h["template"], h["room"]) for h in hits or ())
+    for (template, rid), n in counts.items():
+        name = _room(model, template, rid).get("name") or "الغرفة"
+        issues.append(dict(code=SWING, severity="error", room_ref=[template, rid],
+                           message=("في %s، عدد تعارضات فتح الأبواب مع الأثاث والتجهيزات %d. "
+                                    "أخلِ المسار مع الحفاظ على عدد القطع ومواضع التجهيزات الثابتة والمداخل المطلوبة.") % (name, n)))
+    return issues, notes
+
+
+def _kept_contents(before, after, hits, brief):
+    """Clearing a clash by deleting a fixture or its door is not a correction."""
+    from acs_layout_repair import _movable, _protected
+    from acs_designer_draw import room_item_boxes
+    from acs_geometry_contract import INDUSTRIAL_TYPES, open_passage
+    industrial = before["meta"].get("type") in INDUSTRIAL_TYPES
+    frozen = _protected(before) or _protected(before["meta"])
+    locked = {l["template"] for l in before["levels"] if _protected(l)}
+    affected = {(h["template"], h["room"]) for h in hits}
+    affected.update((h["template"], h["door_room"]) for h in hits)
+    for template, rid in affected:
+        a, b = _room(before, template, rid), _room(after, template, rid)
+        if not a or not b:
+            return False
+        hold = frozen or template in locked or _protected(before["floors"][template]) or _protected(a)
+        for key in _ITEMS + ("doors",):
+            def identity(item):
+                if key == "doors":
+                    return item.get("id"), open_passage(item, industrial)
+                return tuple(item.get(k) for k in ("id", "kind", "type", "w", "d", "h", "pitch", "count"))
+
+            old, new = a.get(key) or [], b.get(key) or []
+            if old == new and a["rect"] == b["rect"]:
+                continue
+            if not Counter(map(identity, old)) <= Counter(map(identity, new)):
+                return False
+            if key != "doors":
+                # The record can survive while an out-of-room or unsupported
+                # rotation silently drops the footprint from the drawing.
+                shown = Counter(identity(i) for i, _ in room_item_boxes(before["meta"], a, key))
+                kept = Counter(identity(i) for i, _ in room_item_boxes(after["meta"], b, key))
+                if not shown <= kept:
+                    return False
+            for item in old:
+                if a["rect"] == b["rect"] and item in new:
+                    continue
+                fixed = _protected(item) if key == "doors" else not _movable(item, brief or "")
+                if hold or fixed:
+                    return False
+    return True
+
+
+def preserved(before, after, brief):
+    """A correction may not trade a proven connection for missing evidence."""
+    if not enabled(before):
+        return True
+    if not enabled(after):
+        return False
+    paths, _, complete = _lane_state(before)
+    kept, overlaps, verified = _lane_state(after)
+    if overlaps or complete and (not verified or not paths <= kept):
+        return False
+    if not complete and before.get("floors") != after.get("floors"):
+        return False
+    first = intent.evaluate(before, brief)
+    now = {r["key"]: r["status"] for r in intent.evaluate(after, brief)}
+    if any(now.get(r["key"]) not in ("met", r["status"]) for r in first):
+        return False
+    prior, current = _hits(before), _hits(after)
+    if prior is None:
+        return True
+    if current is None:
+        return False
+    if prior:
+        try:
+            if (before["meta"].get("acs_item_anchor") != after["meta"].get("acs_item_anchor")
+                    or not _bounded(after) or not _kept_contents(before, after, prior, brief)):
+                return False
+        except ERRORS:
+            return False
+    def footprint(hits):
+        return Counter((h["template"], h["room"], h["item"], h["door_room"], h["door"]) for h in hits)
+    return footprint(current) <= footprint(prior)

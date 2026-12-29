@@ -113,7 +113,16 @@ def _named(text):
             continue
         token = max(text.rfind(c, 0, start) for c in " \n\t،,.:؛()/") + 1
         before = text[max(0, token - 40):token]
-        if beside.search(before) or ruled_out.search(before) or (word.startswith("سكني") and ground.search(before)):
+        # Room descriptions and adjectives can also match the whole-word list.
+        # Scope a pantry to its own use, not a separate industrial building.
+        component = ((pid == "warehouse" and word.strip() == "مستودع" and
+                      re.match(r"\s+ل?ادوات (?:الحديقه|التنظيف)(?!\w)", text[end:]))
+                     or (pid == "warehouse" and word.strip() == "مخزن" and
+                         re.match(r"\s+(?:ال)?مواد (?:ال)?غذاي?ئيه (?:ملاصق|مجاور|بجانب|بجوار) (?:ل?ل|ال)مطبخ", text[end:]))
+                     or (pid == "retail" and word == "محل" and
+                         re.match(r"ي(?:ه|ين)?(?!\w)", text[end:]) and text[token:start].endswith("ال")
+                         and re.search(r"(?:حجر|خشب|طراز|رخام|تصميم|طابع|تراث|معمار)\s+$", before)))
+        if component or beside.search(before) or ruled_out.search(before) or (word.startswith("سكني") and ground.search(before)):
             out.append((start, end, None, word))
         else:
             out.append((start, end, pid, word))
@@ -447,6 +456,9 @@ def _warehouse(kind, brief):
         "(two articulated trucks of %s m plus a margin of %s m); a brief that names only rigid trucks of %s m needs "
         "%s m. Clear height at least %s m. Aisles at least %s m for reach trucks, %s for counterbalanced forklifts, "
         "%s for very narrow aisle trucks; rack tops %s m below the sprinklers, %s with ESFR.\n"
+        "If separate pedestrian and forklift routes are requested, draw their actual lanes inside each served zone "
+        "with local north-west x,z offsets and positive w,d. Connect them to the intended doors. Check for breaks, "
+        "rack obstructions and crossings. Mark unverified stretches for review. Wall height alone does not prove clear height.\n"
         "People are counted one per %s m2 in offices (office, open_office, staff_room, meeting_room, reception) and "
         "production (production, assembly, workshop), one per %s m2 in the rest.\n"
         % tuple(_m(v) for v in (
@@ -480,4 +492,13 @@ def text(brief, chosen=None):
     head += "Use these role words.\n"
     body = (_home(kind, brief) if group == "home" else _warehouse(kind, brief) if group == "store" else _public(kind, brief)
             if group == "public" else _healthcare(kind, brief) if group == "healthcare" else _table(group, kind, brief))
+    from acs_spatial_intent import guidance
+    links = guidance(brief)
+    if links:
+        body += ("\nSpatial checks from this description (the owner's full text takes precedence). "
+                 "Plan buildings, shared walls, actual doors and routes before placing furniture. "
+                 "Keep connected rooms in one block unless separation is requested. Model each private "
+                 "bath inside its own suite. A shared wall alone is not an opening. Verify every route "
+                 "and every hinged door arc against fixtures and movable furniture before delivery. "
+                 "Disclose unresolved constraints, never assert compliance from names alone.\n" + links + "\n")
     return head + body

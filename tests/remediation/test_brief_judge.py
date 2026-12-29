@@ -665,6 +665,19 @@ class Record(unittest.TestCase):
             self.assertIn(said, JUDGE.facts(store))
 
 
+    def test_drawn_lane_segments_are_evidence_not_a_route_certification(self):
+        lane = dict(x=0, z=0, w=1.2, d=8, kind="pedestrian")
+        room = dict(id="r", name="تخزين", role="storage", rect=[10, 10, 15, 12],
+                    lanes=[lane, dict(lane, x=14.5), dict(lane, x=4, w=3.5, kind="forklift"),
+                           dict(lane, w=0), dict(lane, kind="zone"), dict(lane, kind=[])])
+        model = {"levels": [{"index": 0, "template": "g"}], "floors": {"g": {"rooms": [room]}}}
+        facts = JUDGE.facts(model)
+        self.assertIn("مسار مشاة مرسومة 1، أقصر ضلع 1.2 م", facts)
+        self.assertIn("مسار رافعات مرسومة 1، أقصر ضلع 3.5 م", facts)
+        self.assertIn("لا تثبت الاتصال أو الفصل", facts)
+        room["lanes"] = [dict(lane, x=-2)]
+        self.assertNotIn("مقاطع مسار", JUDGE.facts(model))
+
     def test_what_he_asked_to_be_delivered_is_judged_by_the_files_and_the_report(self):
         # 25 Dec 2026: six flats were asked for with façades, areas and a comparison of two plots.
         rules, bare = JUDGE.request(LIVABLE, TEXT, [])

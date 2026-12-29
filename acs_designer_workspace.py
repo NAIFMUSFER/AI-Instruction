@@ -1627,6 +1627,10 @@ def _without_authority(building):
     if isinstance(meta, dict) and VERSION_KEY in meta:
         del meta[VERSION_KEY]
         dropped.append("meta." + VERSION_KEY)
+    from acs_spatial_review import VERSION_KEY as SPATIAL_VERSION
+    if isinstance(meta, dict) and SPATIAL_VERSION in meta:
+        del meta[SPATIAL_VERSION]
+        dropped.append("meta." + SPATIAL_VERSION)
     if isinstance(meta, dict) and "repairs" in meta:
         del meta["repairs"]             # FB-35: only ACS writes what it repaired (acs_self_heal)
         dropped.append("meta.repairs")
@@ -1726,6 +1730,10 @@ def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
         return SERVICE._admit_generated(store, project_id, actor_id, admitted, building, ws, source_receipt=None,
                                         on_progress=None, note=NOTE + SERVICE.adoption_marker(row["id"]),
                                         fresh_defaults=False, gate={},
+                                        fresh_design=command.get("action") == "design" and command.get("require_match") is True
+                                        and not any(command.get(k) for k in (
+                                            "source_id", "source_mode", "plan_source", "plan_sources", "resume_job_id",
+                                            "reference_revision_id", "revision_id", "reread")),
                                         **({"correct": correct, "judge": judge,
                                             "require_brief_review": _brief_review_mode(row, command, judge)}
                                            if command.get("source_id") is None else {}))

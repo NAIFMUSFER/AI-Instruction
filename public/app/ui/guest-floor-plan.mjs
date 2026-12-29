@@ -287,7 +287,8 @@ function siteDrawing(layout, x, y, scale, spaces) {
   const tag = (kind, item, body) => `<g data-site-kind="${kind}"${item.id ? ` data-site-id="${esc(item.id)}"` : ''}>${item.name ? `<title>${esc(item.name)}</title>` : ''}${body}</g>`;
   // the plot's edge, where no wall stands on it
   if (!layout.wall.length) under.push(`<rect x="${q(x(0))}" y="${q(y(0))}" width="${q(layout.plot[2] * scale)}" height="${q(layout.plot[3] * scale)}" fill="none" stroke="#a89a80" stroke-width="1.2" stroke-dasharray="8 4" data-site-kind="plot_edge"/>`);
-  for (const s of layout.surfaces) (s.floor ? over : under).push(tag(s.kind, s, s.kind === 'area'
+  for (const s of layout.surfaces) (s.floor ? over : under).push(tag(s.kind, s, s.site_form
+    ? box(s.rect, ({leaf:'#a26029',canopy:'#eeeeee'}[s.site_form]||'#625951')) : s.kind === 'area'
     ? box(s.rect, 'none', '#6f6a60', 1.2).replace('/>', ' stroke-dasharray="5 3"/>') : box(s.rect, SITE_FILL[s.kind] || SITE_FILL.yard, SITE_EDGE[s.kind] || '')));
   const parkings = layout.surfaces.filter(s => s.kind === 'parking');
   for (const [lx, lz, lw, ld] of layout.lines) {

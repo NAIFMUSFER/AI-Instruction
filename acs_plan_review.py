@@ -1876,6 +1876,14 @@ class PlanWorkspace:
         # stand where they were measured (an edit that moves them is reviewed afresh).
         if not approved:
             issues.extend(layout_unmet_issues(model, json.loads(rev.requirements_json), rev.brief))
+        if not geometry_issues and not approved and not transcription:
+            import acs_spatial_review as spatial
+            if spatial.enabled(model):
+                conflicts, unknown = spatial.findings(model, rev.brief)
+                issues.extend(conflicts)
+                advisories += unknown
+                if conflicts:
+                    scopes["program"] = "FAIL"
         # One thing he wrote is asked about in one line; each line has the key he approves it by.
         issues = [dict(item) for item in _said_once(issues, brief_rows)]
         _keyed(rev.content_hash, issues)

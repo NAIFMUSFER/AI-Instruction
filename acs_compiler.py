@@ -1701,6 +1701,15 @@ def build_site_features(bld, defaults):
             _site_box(bld, x + w / 2.0, (bottom + water) / 2.0, z + d / 2.0, w - 2 * t, water - bottom, d - 2 * t,
                       "water", name + "|water", source)
             continue
+        if f.get("site_form"):
+            h = f["height_m"]
+            part = f["site_form"]
+            source.update(kind=part, height_m=h, drawn_as="closed_leaf" if part == "leaf" else "envelope")
+            thickness = min(.15, h) if part == "canopy" else h
+            material = {"leaf": "door", "canopy": "deck"}.get(part, "concrete_m")
+            _site_box(bld, x+w/2, ground+h-thickness/2, z+d/2, w, thickness, d,
+                      material, "SITE|%s|%s" % (part, f["id"]), source)
+            continue
         if f["kind"] == SITE.OUTLINE:
             # A place whose form ACS does not know: a line on the ground round it, over whatever lies there.
             t, h = min(AREA_LINE_T_M, w / 2.0, d / 2.0), AREA_LINE_H_M

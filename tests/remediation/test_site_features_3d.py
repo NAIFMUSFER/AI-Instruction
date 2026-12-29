@@ -170,6 +170,14 @@ def overlap(a, b):
     return min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]) > 1e-6 and min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]) > 1e-6
 
 
+BARRIERS_SITE = {"w": 20, "d": 25, "features": [
+    {"id": "a", "kind": "screen", "rect": [2, 2, 6, .2], "h": 2.4},
+    {"id": "b", "kind": "pool_fence", "rect": [8, 2, .1, 2], "height": 1.4},
+    {"id": "c", "kind": "pool_door", "rect": [8, 4, .1, 1], "height_m": 1.4},
+    {"id": "d", "kind": "fence", "rect": [8, 5, .1, 1], "height": 1.4, "h": 1.4},
+]}
+
+
 class SiteReaderTwin(unittest.TestCase):
     def test_same_cases_as_the_plan(self):
         kinds = [[f["kind"], f["name"]] for f in S.site_features(OWNER_SITE)]
@@ -210,7 +218,7 @@ class SiteReaderTwin(unittest.TestCase):
             {"edge": "N", "x": 5}, {"edge": "N", "x": 19.8, "width": 2}, {"span": [3, 7]}, {"rect": [6, 6, 2, 2]})]
         spoken += [{"w": 20, "d": 25, "features": [dict(item, rect=[1, 1, 3, 3])]} for word in PITCHES + PAVED_PLACES + OUTLINED
                    for item in ({"kind": word}, {"name": word}, {"id": word}, {"kind": "zone", "name": word}, {"kind": word, "name": "بلا"}, {"kind": "court", "name": word})]
-        cases = [OWNER_SITE, PILOT_SITE, MALFORMED, CAPTION_SITE, WAREHOUSE_SITE, FIXTURES_SITE] + ODD_SITES + spoken + placed
+        cases = [OWNER_SITE, PILOT_SITE, MALFORMED, CAPTION_SITE, WAREHOUSE_SITE, FIXTURES_SITE, BARRIERS_SITE] + ODD_SITES + spoken + placed
         cases = [[site, industrial] for site in cases for industrial in (False, True)]
         result = subprocess.run([node, "--input-type=module", "-e", JS_READER], cwd=ROOT, check=True,
                                 input=json.dumps(cases).encode(), stdout=subprocess.PIPE)
@@ -310,6 +318,43 @@ class SiteReaderTwin(unittest.TestCase):
 
 
 class SiteFeaturesIn3D(unittest.TestCase):
+    def test_measured_barriers_and_closed_leaf_in_both_models(self):
+        import acs_designer_draw as kit
+        model = building(BARRIERS_SITE)
+        self.assertEqual(S.undrawn_notes(model["site"]), [])
+        self.assertEqual(S.survey(model["site"])[1:], ([], []))
+        parts = boxes(compile_gltf(model)[1])
+        drawing = kit.Design(model)
+        solids = kit.build_model(drawing).boxes
+        for f, k, height in zip(model["site"]["features"], ("screen", "fence", "leaf", "fence"), (2.4, 1.4, 1.4, 1.4)):
+            part = parts["SITE|%s|%s" % (k, f["id"])]
+            self.assertAlmostEqual(part[1][1] - part[0][1], height)
+            self.assertNotEqual(kit._feature_style(f)[0], "none")
+            x, z, w, d = f["rect"]
+            self.assertIn(("SITE", "door" if k == "leaf" else "boundary", x, drawing.ground, z,
+                           x+w, drawing.ground+height, z+d), solids)
+
+    def test_canopy_top_is_measured_from_local_grade_not_a_solid_to_the_ground(self):
+        import acs_designer_draw as kit
+        model = building(dict(BARRIERS_SITE, features=[
+            {"kind": "canopy", "id": "shade", "rect": [2, 3, 4, 2], "h": 3.1}]))
+        part = boxes(compile_gltf(model)[1])["SITE|canopy|shade"]
+        self.assertAlmostEqual(part[1][1] - C.site_ground_top(model["site"]), 3.1, places=5)
+        self.assertAlmostEqual(part[1][1] - part[0][1], .15, places=5)
+        drawing = kit.Design(model)
+        roofs = [b for b in kit.build_model(drawing).boxes if b[:2] == ("SITE", "canopy")]
+        self.assertEqual(len(roofs), 1)
+        self.assertAlmostEqual(roofs[0][6] - drawing.ground, 3.1)
+        self.assertAlmostEqual(roofs[0][6] - roofs[0][3], .15)
+
+    def test_no_inferred_barrier_from_name_bad_height_or_off_plot(self):
+        for fields in ({"h": True}, {"h": 0}, {"h": 7}, {"h": "2.1"}, {"h": 2, "height_m": 1.5},
+                       {"h": 1.5, "shape": "circle"}, {"kind": "chair", "name": "screen", "h": 1}):
+            self.assertIsNone(S.measured_site_form(dict(BARRIERS_SITE["features"][0], **fields)))
+        off = dict(BARRIERS_SITE, features=[dict(BARRIERS_SITE["features"][0], rect=[19, 2, 6, .2])])
+        self.assertEqual(S.undrawn_notes(off)[0]["code"], "SITE_ITEM_NOT_DRAWN")
+        self.assertFalse(S.survey(off)[0])
+
     def test_a_pedestrian_connection_to_parking_adds_no_stalls(self):
         link = {"kind": "paving", "name": "ربط المشاة بجوار المواقف", "rect": [1, 1, 6, 1.5]}
         lot = {"kind": "parking", "name": "مواقف بجانب عبور المشاة", "rect": [1, 4, 5, 5.5], "bays": 2,
@@ -383,10 +428,10 @@ class SiteFeaturesIn3D(unittest.TestCase):
         before = copy.deepcopy(model)
         plan, gates, omitted = S.survey(model["site"])
         self.assertEqual({r["id"]: r["kind"] for r in plan}, {
-            "pool": "pool", "deck": "deck", "garden": "green", "walkN": "paving",
+            "pool": "pool", "deck": "deck", "shade": "area", "garden": "green", "walkN": "paving",
             "walkL": "paving", "drop": "paving", "yard": "paving", "wg": "paving"})
         self.assertEqual(gates, [])
-        self.assertEqual([r["id"] for r in omitted], ["shade", "seat1", "shade5", "wall"])
+        self.assertEqual([r["id"] for r in omitted], ["seat1", "shade5", "wall"])
         self.assertTrue(all(r["reason"] == "NOT_DRAWN_YET" for r in omitted))
         notes = S.undrawn_notes(model["site"])
         self.assertEqual(len(notes), len(omitted))
@@ -405,6 +450,7 @@ class SiteFeaturesIn3D(unittest.TestCase):
         self.assertEqual([n for n in got if n.startswith("SITE|pool|") and n.endswith("|water")],
                          ["SITE|pool|pool|water"])
         self.assertEqual([n for n in got if n.startswith("SITE|green|")], ["SITE|green|garden|0"])
+        self.assertEqual(plan_rect(got["SITE|canopy|shade"]), [10, 18, 5, 5])
         self.assertEqual(plan_rect(got["SITE|paving|walkN|0"]), [2, 22, 7, 1])
         self.assertEqual(model, before)
 

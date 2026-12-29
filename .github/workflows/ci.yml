@@ -106,6 +106,14 @@ jobs:
                    tests/remediation/test_layout_review_codes.py \
                    tests/remediation/test_warehouse_generation_sweep.py \
                    tests/remediation/test_design_rules.py \
+                   tests/remediation/test_spatial_intent.py \
+                   tests/remediation/test_layout_repair.py \
+                   tests/remediation/test_swing_repair.py \
+                   tests/remediation/test_gate_normalize.py \
+                   tests/remediation/test_service_path.py \
+                   tests/remediation/test_spatial_review.py \
+                   tests/remediation/test_named_hall_sizes.py \
+                   tests/remediation/test_ifc_model_links.py \
                    tests/remediation/test_designer_item_places.py \
                    tests/remediation/test_designer_type_word.py \
                    tests/remediation/test_read_opening_sizes.py \
@@ -280,6 +288,7 @@ jobs:
                    tests/phase9_1/test_parity.js \
                    tests/phase9_2/test_parity.js \
                    tests/remediation/test_saudi_words_parity.mjs \
+                   tests/remediation/test_named_hall_sizes.mjs \
                    tests/remediation/test_negation_parity.mjs \
                    tests/remediation/test_extra_level_question.mjs \
                    tests/remediation/test_reading_slips_fb05.mjs \

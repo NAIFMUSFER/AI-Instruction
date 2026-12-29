@@ -403,7 +403,8 @@ _SIZE_SAID = (r"\s*(?:(?:ب|ب?ال)?(?:مقاس|مقاسات|ابعاد|مسا�
 # (bound "min", keeps): never read as an exact size a larger room would fail.
 _MIN_SIZE = re.compile(r"(?:^|\s)(?:" + _MIN_SIZE_WORDS + r")(?![\w])")
 _MIN_AFTER = re.compile(r"\s*(?:م|متر|مترا|امتار)?\s*(?:" + _MIN_SIZE_WORDS + r"|كحد\s+(?:ال)?ادني)(?![\w])")
-_SIZE = re.compile(_B + r"[وف]?(?P<name>" + "|".join("(?:%s)" % p for _, p, _ in _SIZE_NAMES) + r")(?:\s*:(?=\s*\d))?"
+_SIZE = re.compile(_B + r"[وف]?(?P<name>" + "|".join("(?:%s)" % p for _, p, _ in _SIZE_NAMES)
+                   + r"|غرفه(?=[ \t]+ب?(?:مقاس|ابعاد)))(?:\s*:(?=\s*\d))?"
                    + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")(?:" + _SIZE_SAID + r"|" + _SEATS + r"|" + _EACH + r"|[^\d\n.،؛:])){0,24}?)(?P<a>" + SIDE + r")(?:" + _BY + r"|" + _BY_ON + r")"
                    + r"(?P<b>" + SIDE + r")(?![\d.])")
 # A count is the count of a stated size (its size row holds it) only when the size is said
@@ -1455,6 +1456,33 @@ def _size_title(reader, m, family, name):
     return reader.original(m.start("name"), end).strip()
 
 
+# «غرفة بمقاس …» alone names no room type. Accept it under an explicit
+# unit heading only when the next entry independently lists beds. Do not
+# turn a room of the same size elsewhere into a bedroom. See brief-program.mjs.
+_UNIT_HEAD = re.compile(
+    r"(?m)^[ \t*•-]*(?:ال)?وحده[ \t]+(الاولي|الثانيه|الثالثه|الرابعه|الخامسه|السادسه|[0-9]{1,2})"
+    r"[ \t]*[:：-][ \t]*(غرفه (?:عائليه|متعدده الاسره|نوم))[ \t]*:?[ \t]*\r?\n[\s*•-]*\Z")
+_UNIT_BED = re.compile(
+    r"^[ \t]*(?:م|امتار|مترا|متر)?[.،]?[ \t]*\r?\n[\s*•-]*"
+    r"(?:سرير(?:ان|ين)?|(?:[0-9]{1,2}|ثلاثه?|اربعه?|خمسه?|سته?) اسره)(?!\w)")
+_UNIT_DROP = re.compile(
+    r"(?<!\w)[وف]?(?:الغ(?:ي|يت|اء|ينا|وا)?|احذف|حذف|شيل|استغن(?:يت|ينا|ي) عن|تراجعت عن|بدون|لا اريد|ما ابي|مابي)"
+    r"[ \t]+(?:مقاس |ابعاد )?(?:ال)?(?:وحده|غرفه)(?:[ \t]+(\w+))?")
+
+
+def _unit_bedroom(text, start, end):
+    head = _UNIT_HEAD.search(text[max(0, start - 160):start])
+    bed = _UNIT_BED.match(text[end:end + 96])
+    if not head or not bed or re.search(r"(?:غير مطلوب|ملغ|اختياري|اذا |مستقبلا)", text[end + bed.end():end + 96].split("\n")[0]):
+        return False
+    # Respect a later withdrawal of this unit without cancelling the others.
+    number, label = head.groups()
+    for match in _UNIT_DROP.finditer(text, end):
+        if not match[1] or match[1].removeprefix("ال") in (number.removeprefix("ال"), "نوم", "هذه", "سابقه", label.split()[1]):
+            return False
+    return True
+
+
 def _sizes(reader):
     pos = 0
     while True:
@@ -1464,6 +1492,11 @@ def _sizes(reader):
         pos = m.end()
         name = m.group("name").strip()
         family, master = next(((f, mst) for f, p, mst in _SIZE_NAMES if re.fullmatch(p, name)), (None, False))
+        if name == "غرفه":
+            if not _unit_bedroom(reader.low, m.start(), m.end()) or not re.fullmatch(_SIZE_SAID, m.group("gap")):
+                pos = m.end("name")
+                continue
+            family = "bedroom"
         if family is None or reader.negated(m.start(), to_new=bool(_TO_NEW.match(m.group("gap"))), sized=True):
             # «بدون المسبح المجلس 6 × 5 م»، «بدون السينما المنزلية المجلس 6 × 5 م»: the size is the
             # majlis's (FB-04 round 6, decision 14); words of the item's own name said with «ال» come first.

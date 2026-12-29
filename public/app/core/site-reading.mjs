@@ -47,10 +47,24 @@ export const stallList=f=>[f.stalls,f.stall_rects].find(v=>Array.isArray(v)&&v.l
 const statesStalls=f=>stallList(f).length>0||[f.bays,f.stalls,f.spaces,f.count].some(n=>num(n)&&n>0);
 const tagWords=f=>[f?.id,f?.name].filter(v=>typeof v==='string').join(' ').toLowerCase();
 
+const siteForms=new Map([
+  ['canopy','مظلة'].map(k=>[k,'canopy']),
+  ['screen','privacy_screen','ساتر','ساتر الخصوصية'].map(k=>[k,'screen']),
+  ['fence','pool_fence','playground_fence','play_area_fence','سياج','سياج المسبح','حاجز المسبح'].map(k=>[k,'fence']),
+  ['pool_door','playground_door','play_area_door','باب المسبح'].map(k=>[k,'leaf']),
+].flat());
+export function measuredSiteForm(f){
+  const site_form=siteForms.get(ownWords(f).find(v=>v.trim())?.trim());
+  if(!site_form||!rectOf(f.rect)||!(f.shape==null||['rect','rectangle'].includes(f.shape)))return null;
+  const heights=['h','height','height_m'].filter(k=>Object.hasOwn(f,k)).map(k=>f[k]);
+  if(!heights.length||!heights.every(h=>num(h)&&h>0&&h<=6&&h===heights[0]))return null;
+  return {site_form,height_m:heights[0]};
+}
 /** What an item of the site is: pool, green, deck, paving, ramp, steps, gate or undrawn, or '' when
  *  it has no word we know. A caption can name a destination («ممشى المسبح») without changing the
  *  surface, so what the item says it is (kind, role, type, use) comes before its id and name. */
 export function siteItemKind(f,industrial=false,feature=false){
+  if(feature&&measuredSiteForm(f))return 'area';
   const own=ownWords(f),wayIn=f.edge&&!f.rect?'':'paving';
   for(const word of own){
     if(OBJECT.test(word.trim()))return feature?'area':'undrawn';
@@ -174,7 +188,7 @@ export function siteFeatures(site,industrial){
   for(const f of list('features')){
     const kind=siteFeatureKind(f,industrial);
     if(kind==='gate')out.push(gateRecord(f,site));
-    else if(rectOf(f.rect)&&namedPlace(f,industrial))out.push({kind,name:saidName(f),rect:f.rect,named:true});
+    else if(rectOf(f.rect)&&namedPlace(f,industrial))out.push({kind,name:saidName(f),rect:f.rect,named:true,...measuredSiteForm(f)});
     else surface(f,kind);
   }
   for(const g of list('gates'))out.push(gateRecord(g,site));

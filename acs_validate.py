@@ -422,6 +422,28 @@ def position_findings(b):
     return _position_lines(b, unsupported_rooms(b))
 
 
+def _screen_bed(room, model, template):
+    """An unoccupied landscape strip holding a single physical screen.
+    This does not exempt terraces, circulation or even a partially walled room."""
+    if (room.get("role") != "garden" or room.get("walls") != "none" or RS.has_shape(room)
+            or any(room.get(k) for k in ("doors", "windows", "points", "furniture", "equipment", "racks", "lanes"))
+            or [v.get("index") for v in model.get("levels", []) if isinstance(v, dict)
+                and v.get("template") == template] != [0]):
+        return False
+    items = room.get("objects")
+    if not isinstance(items, list) or len(items) != 1 or not isinstance(items[0], dict):
+        return False
+    obj = items[0]
+    if (obj.get("kind") != "barrier" or obj.get("count", 1) != 1 or obj.get("rot", 0) != 0
+            or obj.get("y", 0) != 0 or (model.get("meta") or {}).get("acs_item_anchor") != "centre"
+            or any(type(obj.get(k)) not in (int, float) or not _finite(obj[k]) for k in ("x", "z", "w", "d", "h"))):
+        return False
+    _, _, w, d = map(float, room["rect"])
+    return (0 < min(w, d) <= .6 and obj["h"] > 0 and
+            all(0 < size <= length and size / 2 <= at <= length - size / 2
+                for size, length, at in ((obj["w"], w, obj["x"]), (obj["d"], d, obj["z"]))))
+
+
 def validate_building(b):
     """يعيد (issues, stats). issues = قائمة نصوص عربية موجّهة للنموذج."""
     issues, stats, _advisories = review_building(b)
@@ -515,7 +537,7 @@ def review_building(b):
                 issues.extend(room_feature_issues(tmpl, rid, r, b))
             # A deck of the automatic roof is what the storey above leaves open, not a room: a
             # strip of 0.2 m² over a corridor blocked a villa's approval (live 2026-12-24).
-            if area < MIN_ROOM_AREA and not (tmpl in roof_only_templates and r.get("role") == "roof_deck"
+            if area < MIN_ROOM_AREA and not _screen_bed(r, b, tmpl) and not (tmpl in roof_only_templates and r.get("role") == "roof_deck"
                                              and r.get("auto") is True):
                 issues.append("[%s/%s] مساحتها %.1f م² صغيرة جداً." % (tmpl, rid, area))
 

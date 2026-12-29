@@ -108,7 +108,7 @@ CHECK_FILES = (
     # The roof a plan does not draw, as the approved files give it.
     "acs_roof.py",
     # The words and numbers told with the brief, and the pack the review picks for a type, which it reads.
-    "acs_design_rules.py", "acs_type_review.py",
+    "acs_design_rules.py", "acs_type_review.py", "acs_spatial_intent.py", "acs_service_path.py",
 )
 # Data a check module reads beside it, mounted with the modules: acs_brief_check reads
 # the everyday room words, counts and capacity words from acs_room_words.json (G-33);
@@ -357,6 +357,8 @@ Add this folder to sys.path, then import the module that fits the building:
 | (shared) | acs_room_shape | module docstring (bays and chamfers: their fields and clear sizes) | check_room(room, wall_t), bounds(room), area_parts(room, t): acs_validate's helper |
 | (shared) | acs_programs | module docstring (building types and their words, read from acs_programs.json beside it) | program(type_id): acs_residential_access's helper |
 | (shared) | acs_design_rules | text(brief, chosen) | the "What ACS measures" lines sent with the brief: the role words and numbers the review reads for this kind of building |
+| (shared) | acs_service_path | connected(model, rooms, brief) | Check a continuous service strip between two door thresholds. |
+| (shared) | acs_spatial_intent | evaluate(model, brief) | Verify requested spatial connections and privacy on real rooms, openings and separate buildings before delivery. |
 | (shared) | acs_type_review | - | which pack reviews a building type: acs_design_rules's helper |
 | (shared) | acs_api_errors | module docstring | ar_count(n, one, two, few, many): the Arabic count helper the checks use |
 | (shared) | acs_storey_geometry | module docstring (how each door opens, the levels of slabs, walls and roofs, the openings of a slab) | what ACS's drawings and 3D read |

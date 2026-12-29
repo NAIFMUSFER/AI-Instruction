@@ -1,0 +1,267 @@
+"""New design checks must never be inferred from user/project identifiers."""
+from copy import deepcopy
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parent)]
+import acs_design_library as library
+import acs_design_rules as rules
+import acs_designer_workspace as designer
+import acs_openai_design as design
+import acs_programs as programs
+import acs_self_heal as heal
+import acs_spatial_review as spatial
+import acs_workspace_service as service
+from acs_plan_review import PlanWorkspace
+from test_layout_repair import draft
+from test_spatial_intent import door, plan, room
+
+
+def pair():
+    return plan(room("dining", 0, 0, id="table"), room("majlis", 3, 0, id="guests"))
+
+
+def furnished():
+    model = draft()
+    model.update(levels=[dict(template="ground", index=0)], site=dict(w=25, d=25))
+    return model
+
+
+def warehouse():
+    b = furnished()
+    b.update(floor_height=3.2, wall_h=3, meta=dict(type="warehouse"))
+    b["levels"][0]["height"] = 3.2
+    r = b["floors"]["ground"]["rooms"][0]
+    r.update(role="storage", objects=[], lanes=[
+        dict(kind="pedestrian", id="walk", x=.2, z=1.2, w=3.6, d=1.5, dir="x"),
+        dict(kind="forklift", id="lift", x=.1, z=.2, w=3.8, d=1.4, dir="x")])
+    return b
+
+
+class SpatialReview(unittest.TestCase):
+    brief = "باب بين المقلط والمجلس"
+
+    def test_independent_uses_preserved_and_small_components_are_scoped(self):
+        for b in ("استراحة عائلية بها ملعب صغير متعدد الاستخدامات ومستودع لأدوات الحديقة",
+                  "استراحة مع ملعب رياضي متعدد الاستعمالات ومخزن مواد غذائية ملاصق للمطبخ والحجر المحلي"):
+            self.assertEqual(rules._building(b), ("istiraha", True))
+            self.assertTrue(programs.read_type(b)["confident"])
+        self.assertEqual(rules.kind_of("مبنى متعدد الاستخدامات"), "mixed_use")
+        self.assertEqual(rules.kind_of("مستودع لوجستي مع رفوف بالتات"), "warehouse")
+        self.assertEqual(rules.kind_of("استراحة ومجلس", chosen="villa"), "villa")
+        self.assertEqual(rules.kind_of("محل بيع ملابس"), "retail")
+
+    def test_provider_receives_guidance_and_the_entire_description(self):
+        body = design.request(self.brief)["input"]
+        self.assertEqual(body.count(self.brief), 1)
+        self.assertIn("غرفة الطعام والمجلس", body)
+        self.assertNotIn("Spatial checks", rules.text("مستودع بمساحة واسعة"))
+
+    def test_catalogue_never_adds_a_room_or_optional_dimensions_to_another_type(self):
+        parts = [dict(role="kitchen", clear_m=[4, 5]), dict(role="dining", clear_m=[6, 5])]
+        def matched(brief, **kwargs):
+            return library.matched_parts(None, dict(brief=brief, **kwargs), catalog=parts)
+        self.assertEqual(matched("استراحة، مطبخ 4×5"), parts[:1])
+        self.assertFalse(matched("استراحة، مطبخ وغرفة طعام"))
+        self.assertFalse(matched("استراحة، مطبخ 4×6"))
+        self.assertFalse(matched("استراحة، مطبخ 4×5", source_id="x"))
+
+    def test_approval_and_provider_get_the_same_door_finding(self):
+        b = pair()
+        b.update(site=dict(w=15, d=15), floor_height=3.2, wall_h=3, wall_t=.2, meta=dict(type="istiraha"))
+        b["levels"][0].update(index=0, height=3.2)
+        for r in b["floors"]["g"]["rooms"]:
+            r["name"] = r["role"]
+            r["rect"][0] += 2
+            r["rect"][1] += 3
+        for new in (False, True):
+            ws = PlanWorkspace(service.existing_geometry_verifier)
+            m = spatial.start(b, self.brief) if new else b
+            rev = ws.propose(m, brief=self.brief, requirements=[], expected_head=None, note="test")
+            report = ws.review(rev.id)
+            found = [i for i in service.correctable(rev, report) if i["code"] == "SPATIAL_RELATION"]
+            self.assertEqual(len(found), int(new))
+            if new:
+                self.assertFalse(report["can_approve"])
+                self.assertIn(found[0]["room_ref"][1], ("guests", "table"))
+
+    def test_no_false_success_on_missing_structure(self):
+        b = pair()
+        b["floors"]["g"]["rooms"][0]["rect"] = []
+        errors, notes = spatial.findings(b, self.brief)
+        self.assertFalse(errors)
+        self.assertEqual([n["code"] for n in notes], ["SPATIAL_RELATION"])
+
+    def test_correction_cannot_sacrifice_a_measured_connection(self):
+        b = pair()
+        b["floors"]["g"]["rooms"][0]["doors"].append(door("E"))
+        m = spatial.start(b, self.brief)
+        missing = deepcopy(m)
+        missing["floors"]["g"]["rooms"][0]["doors"] = []
+        self.assertFalse(spatial.preserved(m, missing, self.brief))
+        self.assertTrue(spatial.preserved(missing, m, self.brief))
+        self.assertFalse(spatial.preserved(m, b, self.brief))
+
+    def test_removed_on_import_and_skipped_for_existing_sources(self):
+        b = furnished()
+        b["meta"][spatial.VERSION_KEY] = spatial.VERSION
+        self.assertFalse(spatial.enabled(designer.parsed_building(json.dumps(b).encode())))
+        b["meta"] = dict(acs_plan_source=dict(file="test"))
+        self.assertIs(spatial.start(b, self.brief), b)
+
+    def test_scanned_repaired_disclosed_and_idempotent(self):
+        b = furnished()
+        first = deepcopy(b)
+        m = spatial.start(b, "")
+        self.assertEqual(b, first)
+        self.assertTrue(spatial.enabled(m))
+        self.assertEqual([row["status"] for row in heal.view_rows(m)], ["applied"])
+        self.assertEqual(spatial.findings(m, ""), ([], []))
+        self.assertEqual(spatial.start(m, ""), m)
+
+    def test_protected_item_stays_put_and_the_clash_is_reported(self):
+        b = furnished()
+        b["floors"]["ground"]["rooms"][0]["objects"][0]["locked"] = True
+        m = spatial.start(b, "")
+        self.assertEqual(b["floors"], m["floors"])
+        self.assertEqual(spatial.findings(m, "")[0][0]["code"], spatial.SWING)
+
+    def test_limits_prevent_large_swing_expansion(self):
+        b = furnished()
+        b["levels"] *= 80
+        m = spatial.start(b, "")
+        self.assertEqual(spatial.findings(m, "")[1][0]["code"], "SWING_NOT_VERIFIED")
+
+    def test_limits_count_every_drawn_layer_and_repeated_footprint(self):
+        for layer in ("racks", "stations"):
+            b = furnished()
+            r = b["floors"]["ground"]["rooms"][0]
+            r[layer] = r.pop("objects")
+            m = spatial.start(b, "")
+            self.assertTrue(spatial.enabled(m))
+            self.assertEqual(spatial.findings(m, "")[0][0]["code"], spatial.SWING)
+            r[layer] *= 1501
+            self.assertFalse(spatial._bounded(b))
+        for layer in ("objects", "stations"):
+            b = furnished()
+            r = b["floors"]["ground"]["rooms"][0]
+            item = r.pop("objects")[0]
+            r[layer] = [dict(item, id=str(i), pitch=.01, count=60) for i in range(26)]
+            self.assertFalse(spatial._bounded(b))
+            self.assertEqual(spatial.findings(b, "")[1][0]["code"], "SWING_NOT_VERIFIED")
+        b = furnished()
+        b["floors"]["ground"]["rooms"][0]["doors"] *= 513
+        self.assertFalse(spatial._bounded(b))
+
+    def test_keep_fixture_count_door_and_locked_position_during_correction(self):
+        b = furnished()
+        b["meta"][spatial.VERSION_KEY] = spatial.VERSION
+        for field in ("objects", "doors"):
+            missing = deepcopy(b)
+            missing["floors"]["ground"]["rooms"][0][field] = []
+            self.assertFalse(spatial.preserved(b, missing, ""))
+        for patch in ({"rot": 45}, {"x": 10}, {"w": .05}):
+            hidden = deepcopy(b)
+            hidden["floors"]["ground"]["rooms"][0]["objects"][0].update(patch)
+            self.assertFalse(spatial.preserved(b, hidden, ""))
+        for protected in ("unlocked", "item", "room", "parent"):
+            old = deepcopy(b)
+            room = old["floors"]["ground"]["rooms"][0]
+            if protected == "item":
+                room["objects"][0]["locked"] = True
+            if protected == "room":
+                room["locked"] = True
+            if protected == "parent":
+                old["levels"][0]["locked"] = True
+            moved = deepcopy(old)
+            moved["floors"]["ground"]["rooms"][0]["objects"][0]["x"] = 3
+            self.assertEqual(spatial.preserved(old, moved, ""), protected == "unlocked")
+
+    def test_correction_gate_refuses_deletion_of_a_clashing_locked_item(self):
+        b, brief = furnished(), "استراحة، كرسي ثابت"
+        b.update(floor_height=3.2, wall_h=3)
+        b["levels"][0]["height"] = 3.2
+        b["meta"]["type"] = "istiraha"
+        b["floors"]["ground"]["rooms"][0]["objects"][0]["locked"] = True
+        ws = PlanWorkspace(service.existing_geometry_verifier)
+        rev = ws.propose(spatial.start(b, brief), brief=brief, requirements=[], expected_head=None, note="test")
+        report = ws.review(rev.id)
+        seen = []
+
+        def remove(model, findings):
+            seen.extend(f["code"] for f in findings)
+            candidate = deepcopy(model)
+            candidate["floors"]["ground"]["rooms"][0]["objects"] = []
+            return candidate
+
+        kept, _, left = service.correction_gate(ws, rev, report, service.blocking_issues(rev.model, report),
+                                                [], brief, "test", remove)
+        self.assertIn(spatial.SWING, seen)
+        self.assertIn(spatial.SWING, [issue["code"] for issue in left])
+        self.assertEqual(kept.id, rev.id)
+
+    def test_lane_overlap_uses_corners_not_furniture_centres_or_floor_names(self):
+        model = spatial.start(warehouse(), "مستودع")
+        self.assertTrue(spatial.enabled(model))
+        lanes = model["floors"]["ground"]["rooms"][0]["lanes"]
+        lanes[0].update(z=1.6, d=2.2)
+        model["meta"]["acs_item_anchor"] = "centre"
+        self.assertEqual(spatial.findings(model, ""), ([], []))  # edge contact only
+        lanes[0]["z"] -= .1
+        self.assertEqual(spatial.findings(model, "")[0][0]["code"], spatial.LANE_OVERLAP)
+        upper = model["floors"]["upper"] = deepcopy(model["floors"]["ground"])
+        model["levels"].append(dict(index=1, template="upper"))
+        upper["rooms"][0]["lanes"].pop(0)
+        lanes[1]["kind"] = "zone"
+        self.assertEqual(spatial.findings(model, ""), ([], []))
+
+    def test_lane_correction_cannot_drop_relabel_hide_shrink_or_move_a_fixed_path(self):
+        for edit in ("delete", "fixed", "kind", "wrong", "width", "outside", "new"):
+            with self.subTest(edit=edit):
+                m = spatial.start(warehouse(), "")
+                lane = m["floors"]["ground"]["rooms"][0]["lanes"][0]
+                if edit == "fixed":
+                    lane["fixed"] = True
+                if edit == "new":
+                    lane["z"] = 2
+                trial = deepcopy(m)
+                routes = trial["floors"]["ground"]["rooms"][0]["lanes"]
+                routes[0]["z"] = 2
+                if edit == "delete":
+                    routes.pop(0)
+                elif edit == "kind":
+                    routes[0]["kind"] = "zone"
+                elif edit in ("new", "wrong"):
+                    routes[0]["z"] = .3
+                elif edit == "width":
+                    routes[0]["d"] = .1
+                elif edit == "outside":
+                    routes[0]["x"] = 10
+                    self.assertEqual(spatial.findings(trial, "")[1][0]["code"], "LANE_OVERLAP_NOT_VERIFIED")
+                self.assertFalse(spatial.preserved(m, trial, ""))
+
+    def test_warehouse_overlap_reaches_correction_and_accepts_an_actual_fix(self):
+        brief = "مستودع، مسار المشاة منفصل عن مسار الرافعة الشوكية"
+        ws = PlanWorkspace(service.existing_geometry_verifier)
+        rev = ws.propose(spatial.start(warehouse(), brief), brief=brief, requirements=[], expected_head=None, note="test")
+        report = ws.review(rev.id)
+        self.assertFalse(report["can_approve"])
+        seen = []
+
+        def separate(model, findings):
+            seen.extend(f["room_ref"] for f in findings if f["code"] == spatial.LANE_OVERLAP)
+            trial = deepcopy(model)
+            trial["floors"]["ground"]["rooms"][0]["lanes"][0]["z"] = 2
+            return trial
+
+        fixed, _, left = service.correction_gate(ws, rev, report, service.blocking_issues(rev.model, report),
+                                                [], brief, "test", separate)
+        self.assertEqual(seen, [["ground", "suite"]])
+        self.assertNotIn(spatial.LANE_OVERLAP, [issue["code"] for issue in left])
+        self.assertEqual(fixed.model["floors"]["ground"]["rooms"][0]["lanes"][0]["z"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

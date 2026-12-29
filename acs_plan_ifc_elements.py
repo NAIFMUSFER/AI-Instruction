@@ -14,7 +14,9 @@ so the IFC and the sheets show one building:
   sills, each in an IfcOpeningElement that voids its host wall. An opening
   without a leaf (acs_geometry_contract.open_passage) is that IfcOpeningElement
   alone, with no IfcDoor filling it. How a door opens (OperationType) is what the
-  sheets draw (acs_storey_geometry.door_swings).
+  sheets draw (acs_storey_geometry.door_swings). ACS_OpeningSource links the
+  tag to the declaring room on this storey, the actual host and, where known,
+  the sheet's swing decision. It does not infer adjacency from a shared wall.
 * A room's bays and chamfers (room shapes, stage 3): each straight facet, and
   each chord of an arc, its own IfcWall on its own axis, placed and turned to it
   (acs_room_shape.wall_runs, the 3D's geometry); the host walls stop at a bay's
@@ -544,7 +546,10 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                                  "b": o["b"], "width": o["width"], "height": _q(extra["height"]), "base": _q(base),
                                  "host": None if host is None else walls[host]["id"],
                                  "thickness": t if host is not None else 0.0, "tag": extra["id"],
-                                 "glass": bool(extra.get("glass")), "rooms": o.get("rooms") or [extra["room"]]})
+                                 "glass": bool(extra.get("glass")), "rooms": o.get("rooms") or [extra["room"]],
+                                 "source_room": extra["room"]})
+                if o.get("swing_basis"):
+                    openings[-1].update(swing_basis=o["swing_basis"], swing_room=o.get("swing_room"))
                 if extra.get("same_door"):
                     openings[-1]["same_door"] = True
                 if group != "window":
@@ -568,7 +573,8 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                              "panel_p0": o["panel_p0"], "panel_width": o["panel_width"],
                              "width": o["width"], "height": o["height"], "base": o["base"],
                              "host": o["wall"]["id"], "thickness": t, "tag": o["tag"], "glass": o["glass"],
-                             "rooms": o["rooms"], "style": o.get("style"), "leaves": o.get("leaves")})
+                             "rooms": o["rooms"], "source_room": o["rooms"][0],
+                             "style": o.get("style"), "leaves": o.get("leaves")})
         if unhosted:
             # Doors on the edge of an open-plan zone: the model states no wall there.
             losses.append(_loss("GEOMETRY_LOSS", "WARNING", lid,
@@ -944,7 +950,10 @@ class Writer:
         self.elevations = {lv["index"]: lv["elevation"]
                            for lv in (exchange.get("levels") or []) + (exchange.get("roof_levels") or [])}
         self.room_ids = {}
+        self.space_ids = {}
         for space in exchange.get("spaces") or []:
+            # A repeated template has one room id but distinct IfcSpaces per level.
+            self.space_ids[space["level_index"], space["number"]] = space["canonical_id"]
             offset = floors.get((space["level_index"], space["number"]))
             if offset:
                 space["base_offset"] = offset
@@ -991,6 +1000,32 @@ class Writer:
 
         def label(text):
             return "IFCLABEL(%s)" % s(text)
+
+        def opening_source(level, opening, ref):
+            # SourceRoomId owns the exported Tag. Two rooms can record one door,
+            # and a leaf may swing into a room that did not list it at all.
+            props = []
+
+            def identifier(name, value):
+                props.append((name, "IFCIDENTIFIER(%s)" % s(value)))
+
+            identifier("CanonicalLevelId", level["id"])
+            if opening["host"]:
+                identifier("HostWallGlobalId", guid(opening["host"]))
+            if len(opening["rooms"]) > 1:
+                props.append(("CanonicalRooms", "IFCTEXT(%s)" % s(", ".join(opening["rooms"]))))
+            if opening.get("swing_basis"):
+                props.append(("SwingBasis", label(opening["swing_basis"])))
+            for prefix, rid in (("Source", opening.get("source_room")), ("Swing", opening.get("swing_room"))):
+                if rid is None:
+                    continue
+                identifier(prefix + "RoomId", rid)
+                cid = self.space_ids.get((level["index"], str(rid)))
+                # Roof zones are IfcSpatialZone, not IfcSpace. Never borrow the
+                # room on the storey below just because it has the same id.
+                if cid in refs["spaces"]:
+                    identifier(prefix + "SpaceGlobalId", guid(cid))
+            pset(opening["id"], "ACS_OpeningSource", [ref], props)
 
         def start(axis, fixed, u):
             """Storey-local IFC point and angle of a wall line's low end."""
@@ -1064,6 +1099,7 @@ class Writer:
                         counts["IFCOPENINGELEMENT"] += 1
                         pset(o["id"], "ACS_ElementSource", [void], [("Basis", label(
                             "DOOR_OPENING_IN_THE_WALL_BEHIND" if o.get("same_door") else "OPEN_PASSAGE_WITHOUT_LEAF"))])
+                        opening_source(level, o, void)
                     continue
                 if o["host"]:
                     void = f.add("IFCOPENINGELEMENT", "'%s',%s,%s,$,$,%s,%s,$,.OPENING." % (
@@ -1092,6 +1128,7 @@ class Writer:
                     counts["IFCDOOR"] += 1
                 if o["host"]:
                     f.add("IFCRELFILLSELEMENT", "'%s',%s,$,$,%s,%s" % (guid(o["id"] + ":fills"), owner, void, ref))
+                opening_source(level, o, ref)
                 contained.append(ref)
             for slab in level["slabs"]:
                 solids = []

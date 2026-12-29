@@ -482,7 +482,7 @@ const SIZE_WORDS_SAID = `\\s*(?:(?:ب|ب?ال)?(?:مقاس|مقاسات|ابعا
   + `|(?:${MIN_SIZE_WORDS}))(?![\\p{L}\\p{N}_])\\s*`;
 const MIN_SIZE = new RegExp(`(?:^|\\s)(?:${MIN_SIZE_WORDS})(?![\\p{L}\\p{N}_])`, 'u');
 const MIN_AFTER = new RegExp(`^\\s*(?:م|متر|مترا|امتار)?\\s*(?:${MIN_SIZE_WORDS}|كحد\\s+(?:ال)?ادن[ىي])(?![\\p{L}\\p{N}_])`, 'u');
-const ROOM_SIZE = new RegExp(`(?<![\\p{L}\\p{N}_.])[وف]?(?<name>${SIZE_NAMES.map(([, p]) => '(?:' + p + ')').join('|')})(?:\\s*:(?=\\s*[0-9]))?`
+const ROOM_SIZE = new RegExp(`(?<![\\p{L}\\p{N}_.])[وف]?(?<name>${SIZE_NAMES.map(([, p]) => '(?:' + p + ')').join('|')}|غرف${TA}(?=[ \\t]+ب?(?:مقاس|ابعاد)))(?:\\s*:(?=\\s*[0-9]))?`
   + `(?<gap>(?:(?!${GAP_JOINS_ROOM})(?:${SIZE_WORDS_SAID}|${SEATS}|${EACH}|[^0-9\\n.،؛:])){0,24}?)(?<a>${SIDE})(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+|${BY_ON})(?<b>${SIDE})(?![0-9.])`, 'gu');
 const SIZE_COUNT_BEFORE = new RegExp(`(?:^|[^\\p{L}\\p{N}])[وف]?([0-9]{1,3}|${Object.keys(SIZE_COUNT_WORDS).join('|')})\\s*$`, 'u');
 // Words that rule an item out, the Saudi forms too («ما أبي/أبغى/نحتاج»، «مافي»، «مو لازم»);
@@ -598,6 +598,22 @@ function sizeTitle(brief, m, start, role, name) {
   if (end === nameEnd && titleWords(name) === titleWords(SIZE_LABELS[role] ?? '')) return null;
   return brief.slice(nameAt, end).trim();
 }
+// Same narrow heading and adjacent bed evidence as acs_brief_check._unit_bedroom.
+// The unqualified word «غرفة» is otherwise deliberately left unclassified.
+const UNIT_HEAD = /^[ \t*•-]*(?:ال)?وحده[ \t]+(الاولي|الثانيه|الثالثه|الرابعه|الخامسه|السادسه|[0-9]{1,2})[ \t]*[:：-][ \t]*(غرفه (?:عائليه|متعدده الاسره|نوم))[ \t]*:?[ \t]*\r?\n[\s*•-]*$(?![\s\S])/mu;
+const UNIT_BED = /^[ \t]*(?:م|امتار|مترا|متر)?[.،]?[ \t]*\r?\n[\s*•-]*(?:سرير(?:ان|ين)?|(?:[0-9]{1,2}|ثلاثه?|اربعه?|خمسه?|سته?) اسره)(?![\p{L}\p{N}_])/u;
+const UNIT_DROP = /(?<![\p{L}\p{N}_])[وف]?(?:الغ(?:ي|يت|اء|ينا|وا)?|احذف|حذف|شيل|استغن(?:يت|ينا|ي) عن|تراجعت عن|بدون|لا اريد|ما ابي|مابي)[ \t]+(?:مقاس |ابعاد )?(?:ال)?(?:وحده|غرفه)(?:[ \t]+([\p{L}\p{N}_]+))?/gu;
+const UNIT_GAP = new RegExp('^(?:' + SIZE_WORDS_SAID + ')$', 'u');
+function unitBedroom(low, start, end) {
+  const head = UNIT_HEAD.exec(low.slice(Math.max(0, start - 160), start));
+  const bed = UNIT_BED.exec(low.slice(end, end + 96));
+  if (!head || !bed || /غير مطلوب|ملغ|اختياري|اذا |مستقبلا/u.test(low.slice(end + bed[0].length, end + 96).split('\n')[0])) return false;
+  for (const match of low.slice(end).matchAll(UNIT_DROP)) {
+    if (!match[1] || [head[1].replace(/^ال/u,''), 'نوم', 'هذه', 'سابقه', head[2].split(' ')[1]].includes(match[1].replace(/^ال/u,''))) return false;
+  }
+  return true;
+}
+
 /** Every room size the brief states, as candidate rows (metric stated_room_size_m). */
 export function roomSizes(brief) {
   const text = normal(String(brief ?? '')).replace(/[A-Z]/g,c=>c.toLowerCase()), out = [], plainText = plainMap(String(brief ?? ''));
@@ -610,6 +626,13 @@ export function roomSizes(brief) {
     const name = m.groups.name.trim(), start = m.index;
     let end = start + m[0].length;
     let role = SIZE_NAMES.find(([, p]) => new RegExp('^(?:' + p + ')$', 'u').test(name))?.[0];
+    if (/^غرف[هة]$/u.test(name)) {
+      if (!UNIT_GAP.test(m.groups.gap) || !unitBedroom(plainText.low, plainAt(cp(brief.slice(0, start))), plainAt(cp(brief.slice(0, end))))) {
+        sizes.lastIndex = start + m.groups.name.length;
+        continue;
+      }
+      role = 'bedroom';
+    }
     if (!role || (sizeNegated(text.slice(Math.max(0, start - 18), start), TO_NEW.test(m.groups.gap), said => newItem(text, start, said))
       && !kept(plainText.low, plainAt(start))) || listedOut(start)) {
       // «بدون المسبح المجلس 6 × 5 م»، «بدون السينما المنزلية المجلس 6 × 5 م»: the size is the majlis's

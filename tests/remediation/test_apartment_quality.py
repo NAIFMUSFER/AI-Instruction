@@ -98,6 +98,16 @@ def r(rid, role, rect, unit='apartment_1', **extra):
 
 
 class Measures(unittest.TestCase):
+    def test_separate_sleeping_suites_are_not_flats_with_equal_programs(self):
+        homes = plan([r('b1', 'bedroom', [0, 0, 4, 4]),
+                      r('b2', 'bedroom', [8, 0, 6, 6], unit='suite_2')])
+        self.assertIn('APT_UNITS_UNBALANCED', codes(Q.check(homes, 'عمارة شقق', [])))
+        homes['meta']['type'] = 'istiraha'
+        self.assertNotIn('APT_UNITS_UNBALANCED', codes(Q.check(homes, 'استراحة فيها وحدتا نوم', [])))
+        homes['floors']['t']['rooms'].extend([r('l1', 'living', [0, 4, 4, 4]),
+                                             r('l2', 'living', [8, 6, 6, 6], unit='suite_2')])
+        self.assertIn('APT_UNITS_UNBALANCED', codes(Q.check(homes, 'استراحة فيها شقتان', [])))
+
     def test_the_qa_living_room_and_strip_bedrooms(self):
         # R-6: «صالة أوسع» drew a 4 x 4 m living room beside a 4 x 7 m bedroom,
         # and 2.8 x 7 m bedrooms.

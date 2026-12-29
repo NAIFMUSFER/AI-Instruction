@@ -76,6 +76,27 @@ def _dicts(value):
     return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
 
 
+def _lane_facts(room):
+    """Report the footprints the plan can actually draw, not an inference from the room name."""
+    if not room.get("lanes") or not _rect(room):
+        return []
+    from acs_designer_draw import room_item_boxes
+    kinds = {"pedestrian": "مشاة", "forklift": "رافعات"}
+    drawn = {key: [] for key in kinds}
+    for item, rect in room_item_boxes({}, room, "lanes"):
+        kind = item.get("kind")
+        if isinstance(kind, str) and kind in drawn and all(_n(v) for v in rect):
+            drawn[kind].append(rect)
+    messages = []
+    for key, boxes in drawn.items():
+        if boxes:
+            messages.append("مقاطع مسار %s مرسومة %d، أقصر ضلع %s م" %
+                            (kinds[key], len(boxes), _n(min(min(b[2:]) for b in boxes))))
+    if messages:
+        messages.append("المقاطع وحدها لا تثبت الاتصال أو الفصل أو عرض المرور الخالي")
+    return messages
+
+
 def _pieces(room):
     counts = Counter()
     named = {}
@@ -100,6 +121,7 @@ def _pieces(room):
     if racks:
         high = max((r["h"] for r in racks if _n(r.get("h"))), default=None)
         out.append("مجموعات أرفف %d%s" % (len(racks), " بارتفاع %s م" % _n(high) if high else ""))
+    out.extend(_lane_facts(room))
     return "، ".join(out)
 
 

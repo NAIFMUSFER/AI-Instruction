@@ -49,7 +49,7 @@ import acs_roof as ROOF  # noqa: E402
 import acs_storey_geometry as SG  # noqa: E402
 from acs_core_align import core_kind, joined  # noqa: E402
 from acs_geometry_contract import parapet_spans  # noqa: E402
-from acs_site_features import access_layout, car_stalls, drawn_stalls, ground_level, site_features, stalls_said, street_sides, street_width, surface_kind, is_site_fixture, OUTLINE  # noqa: E402
+from acs_site_features import access_layout, car_stalls, drawn_stalls, ground_level, site_features, stalls_said, street_sides, street_width, surface_kind, is_site_fixture, measured_site_form, OUTLINE  # noqa: E402
 from acs_storey_names import number_from_street, storey_name, street_index  # noqa: E402
 
 VERSION = 2
@@ -1724,6 +1724,11 @@ def _feature_style(feature, industrial=False):
     kind = _feature_kind(feature)
     # A compound type ("pool_chair", "garden_lamp") names an accessory.
     # Show its plan outline, never a second basin, road, lawn or guessed solid.
+    measured = measured_site_form(feature)
+    if measured:
+        fill, material = {"leaf": ("#a26029", "door"), "canopy": ("#eeeeee", "canopy")}.get(
+            measured["site_form"], ("#625951", "boundary"))
+        return (fill, material, measured["height_m"])
     if is_site_fixture(feature, industrial):
         return ("none", None, 0.0)
     word = next((word for word in SITE_STYLE if word in kind), None) or surface_kind(feature, industrial)
@@ -1917,7 +1922,7 @@ def site_sheet(design, number):
         sheet.arrow(tail, tip, lw=0.35, color=RED, z=8)
         sheet.text(tail[0] + out[0] * 1.0, tail[1] - out[1] * 2.2 + (2.2 if out[1] == 0 else 0.0), "المدخل", cap=1.8,
                    color=RED, bold=True, back=True)
-    if any(is_site_fixture(f, d.industrial) for _, _, f, _ in drawn):
+    if any(is_site_fixture(f, d.industrial) and not measured_site_form(f) for _, _, f, _ in drawn):
         sheet.notes.append("تظهر حدود بعض التجهيزات على المخطط فقط. لا تظهر هذه التجهيزات في مجسّم المصمّم.")
     parked = stalls_said(car_stalls({"site": d.site}))
     if parked:
@@ -2477,6 +2482,14 @@ def _site_model(d, model):
     shaped = []
     for feature in d.features:
         shape = _feature_shape(feature)
+        if shape and shape[0] == "rect" and measured_site_form(feature):
+            x, z, w, depth = shape[1]
+            _, material, height = _feature_style(feature, d.industrial)
+            if d.plot and min(x, z, d.plot[2]-x-w, d.plot[3]-z-depth) >= -.01:
+                # A canopy's height measures its top. Its panel is schematic.
+                base = max(0, height - .15) if material == "canopy" else 0
+                model.box("SITE", material, x, y+base, z, x+w, y+height, z+depth)
+            continue
         # A plan-only accessory must not alter the height of a real surface.
         if shape and shape[0] != "line" and not is_site_fixture(feature, d.industrial):
             area = shape[1][2] * shape[1][3] if shape[0] == "rect" else 1e9

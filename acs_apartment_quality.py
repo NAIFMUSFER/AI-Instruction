@@ -296,6 +296,11 @@ def _measure(building, brief=None, requirements=None):
         if len(units) > 1 and not unequal_requested(brief):
             by_program = {}
             for unit, own in units.items():
+                # A sleeping pavilion can share a family kitchen elsewhere on site.
+                # Its unit_id groups the bedroom and en suite, not comparable flats.
+                if ((building.get("meta") or {}).get("type") == "istiraha"
+                        and not any(_role(r) in {"living", "kitchen", "kitchenette"} for r in own)):
+                    continue
                 by_program.setdefault(_signature(own), []).append((sum(_area(r) for r in own), unit, own))
             for group in by_program.values():
                 if len(group) < 2:
