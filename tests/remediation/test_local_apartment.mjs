@@ -1443,7 +1443,9 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
     'لا يوجد في العمارة مصعد','بدون لفت','خالية من المصاعد','عدم وجود مصعد','المصعد؟ لا','بدون قبو او مصعد'])
     assert.equal(liftWords(apartmentFromBrief(said.replace('بدون مصعد',none))),0,none);
   // What rules out something else keeps the lift: a second one, one for goods, its removal itself, or nothing at all.
-  for(const kept of ['','، مع مصعد','، المصعد: نعم','، بدون مصعدين','، ما نبي مصعدين','، مصعد واحد بدون مصعد خدمة','، ومصعد الخدمة غير مطلوب','، ما نستغني عن المصعد','، ما نبي نشيل المصعد','، لا تنسى المصعد','، لا تلمس المصعد','، المصعد مو كبير','، ما عندي مانع من مصعد','، بدون قبو ومع مصعد','، لا تحذف المصعد','، بدون درج قدام المصعد'])
+  for(const kept of ['','، مع مصعد','، المصعد: نعم','، بدون مصعدين','، ما نبي مصعدين','، مصعد واحد بدون مصعد خدمة','، ومصعد الخدمة غير مطلوب','، ما نستغني عن المصعد','، ما نبي نشيل المصعد','، لا تنسى المصعد','، لا تلمس المصعد','، المصعد مو كبير','، ما عندي مانع من مصعد','، بدون قبو ومع مصعد','، لا تحذف المصعد','، بدون درج قدام المصعد',
+    // A refusal ends with its clause, as the server reads it: the lift after it is asked for (second visitor check, 2026-12-29).
+    '، بدون قبو، مصعد واحد','، بدون قبو. مصعد واحد','\nبدون قبو\nمصعد واحد','، بدون قبو، المصعد جنب الدرج','، بدون مسبح، مصعد','، ما نبي قبو، مصعد واحد','، لا يوجد قبو، مصعد واحد','، بدون فناء، مصعد واحد','، بدون قبو؛ مصعد مشترك'])
     assert.equal(apartmentFromBrief(said.replace('، بدون مصعد',kept)).floors.level_1.rooms.filter(r=>r.role==='elevator').length,1,kept);
 }
 {
@@ -1477,7 +1479,9 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   // «احذف المصعد» on a drawing is made, «أضف مصعد» puts it back, and each says so. A building he changes is the one he would have been drawn.
   const text='عمارة سكنية عرض المبنى 20 م وعمقه 25 م، ثلاثة أدوار، شقتين في كل دور، المدخل من الجنوب', none=text+'، بدون مصعد';
   const shape=model=>JSON.stringify(model.floors), lifted=apartmentFromBrief(text), bare=apartmentFromBrief(none);
-  for(const off of ['احذف المصعد','شيل المصعد','ألغِ المصعد لو سمحت','أبيك تحذف المصعد','نبي نشيل المصعد','ما نبي المصعد','بدون مصعد','خلها بدون مصعد','المصعد ماله داعي','المصعد ما نبيه','المصعد: لا','ممكن تحذف المصعد؟','احذف المصعد نهائيا','احذف حيّز المصعد']) {
+  for(const off of ['احذف المصعد','شيل المصعد','ألغِ المصعد لو سمحت','أبيك تحذف المصعد','نبي نشيل المصعد','ما نبي المصعد','بدون مصعد','خلها بدون مصعد','المصعد ماله داعي','المصعد ما نبيه','المصعد: لا','ممكن تحذف المصعد؟','احذف المصعد نهائيا','احذف حيّز المصعد',
+    'ابغى بدون مصعد','أبيها بدون مصعد','أبغاها بدون مصعد','ابيها من غير مصعد','نبيها بلا مصعد','خلوها بدون مصعد','المصعد احذفه','المصعد شيله','الرجاء حذف المصعد','مو لازم مصعد','ما يحتاج مصعد','بلاش مصعد']) {
+    assert.equal(changeOf(off,lifted),'sure',off);
     const after=apartmentFromRevision(off,lifted), own=after.meta.acs_apartment;
     assert.equal(shape(after),shape(bare),off); assert.equal(liftWords(after),0,off); assert.deepEqual([own.no_lift,own.brief,own.last_revision],[true,text,off]);
     assert.equal(changeNote(off,lifted,after),'حذفنا المصعد من كل الأدوار، وذهبت مساحته إلى الشقتين. لإعادته اكتب «أضف مصعد».',off);
@@ -1487,6 +1491,16 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
       assert.equal(changeNote(on,after,back),'أضفنا المصعد بجانب الدرج في كل الأدوار. لحذفه اكتب «احذف المصعد».',on);
     }
   }
+  // The court goes and the lift he counts or places in the next clause stays; «احذف الفناء والمصعد» takes both.
+  const court=apartmentFromBrief('عمارة سكنية 24 × 28 م، ثلاثة أدوار، شقتين في كل دور، فناء 4×5');
+  const lifts=model=>model.floors.level_1.rooms.filter(r=>r.role==='elevator').length, openCourt=model=>Boolean(model.meta.acs_apartment.courtyard?.rect_m);
+  assert.deepEqual([openCourt(court),lifts(court)],[true,1]);
+  for(const [change,left] of [['احذف الفناء. المصعد جنب الدرج',1],['بدون فناء، مصعد واحد',1],['احذف الفناء والمصعد',0],['احذف الفناء، المصعد',0],['بدون فناء ولا مصعد',0],['بدون فناء ومصعد',0]]) {
+    const after=apartmentFromRevision(change,court); assert.deepEqual([openCourt(after),lifts(after)],[false,left],change);
+  }
+  // One wish over the building he sees is a change to it, answered with its reason; a building of its own is a description.
+  for(const wish of ['ابي مسبح على السطح','نبي غرفة سواق','ابغى غرفتين نوم بدل ثلاث','ابي ملحق فوق','نبي مواقف أكثر','غيّر الأرضي إلى محلات','أضف مطعم في الدور الأرضي','ما نحتاج مصعد']) assert.equal(changeOf(wish,lifted),'sure',wish);
+  for(const whole of ['ابي فيلا دورين','ابي عمارة 20 في 30','ابي مستودع','ابي مطعم','حط لي مطعم دورين','ابي غرفتين وصالة ومطبخ','ابي محلات وفوقها شقق','ابي صالة أفراح','ابي 3 أدوار كل دور شقتين','ابي مبنى بدون مصعد 3 أدوار كل دور شقة','عندي أرض وما أدري وش أبني عليها','وش تقترح لي؟','ابي عيادات في الدور الأرضي وشقق فوق']) assert.equal(changeOf(whole,lifted),'',whole);
   // A brief that said «بدون مصعد» and was given one by a later change is not told that none is drawn.
   const given=apartmentFromRevision('أضف مصعد',bare); assert.equal(shape(given),shape(lifted)); assert.equal(apartmentConfirmation(given).rows.some(row=>row.key==='lift'),false);
   assert.match(given.meta.acs_apartment.assumptions[1],/المصعد حيّز مقترح/);

@@ -131,24 +131,29 @@ const ITS_COURT=new RegExp('(?<![ء-ي])(?:و|ف)?(?:(?:بدون|بلا|بلاش
    «احذف باب المصعد», «ما نبي المصعد وسط الصالة», «كم تكلفة حذف المصعد؟», «احذف مصعد الخدمة» and «لا تحذف المصعد» do not. */
 export const A_LIFT='(?:مصعدا?|مصاعد|اسانسير|اصنصير|لفت|elevator|lift)';
 const LIFT_SAID='(?:(?:ال)?(?:حيز|مساحه|مكان)\\s+)?(?:ال|the\\s+|an?\\s+)?'+A_LIFT+'(?![ء-ي])', OF_THE_LIFT='(?:ل)?(?:ال)?'+A_LIFT+'(?![ء-ي])|(?:ل)لمصعد(?![ء-ي])';
-const LIFT_LEAD='^(?:و|ف)?(?:(?:ممكن|يمكن|ليت(?:ك|كم)?|ياليت(?:ك|كم)?|يا\\s*ليت(?:ك|كم)?|لو|بس|الحين|الان|كذلك|ايضا|كمان|ودي|ودنا|(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|احتاج|نحتاج|محتاج|المطلوب|مطلوب|تقدر(?:ون)?|please)(?:ك|كم)?)\\s+(?:ان(?:ك|كم)?\\s+)?){0,3}(?:و|ف)?';
+const LIFT_LEAD='^(?:و|ف)?(?:(?:(?:ال)?رجاءا?|ارجو(?:ك|كم)?|لو\\s+سمحت(?:ي|وا|م)?|من\\s+فضلك(?:م)?|ممكن|يمكن|ليت(?:ك|كم)?|ياليت(?:ك|كم)?|يا\\s*ليت(?:ك|كم)?|لو|بس|الحين|الان|كذلك|ايضا|كمان|ودي|ودنا|(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|احتاج|نحتاج|محتاج|المطلوب|مطلوب|تقدر(?:ون)?|please)(?:ك|كم)?)\\s+(?:ان(?:ك|كم)?\\s+)?){0,3}(?:و|ف)?';
 const LIFT_TAIL='(?:\\s+(?:(?:من|في|عن|ل|ب)?\\s*(?:ال|لل)?(?:مبنى|عماره|بنايه|مخطط|تصميم|رسم|رسمه|مشروع|ادوار)|كل\\s+(?:ال)?ادوار|كله|نهائيا|تماما|بالكامل|خلاص|ابدا|اصلا|الان|الحين|حاليا|فقط|بس|مره|ثانيه|جديد|من|كما\\s+كان|(?:زي|مثل)\\s+(?:ما\\s+كان|اول)|مكانه|واحد|مشترك|(?:جنب|بجنب|بجانب|عند|قرب)\\s+(?:ال)?(?:درج|سلم)))*\\s*$';
-const NO_LIFT_WISH='(?:(?:لا|ما)\\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج(?:\\s+(?:الى|ل))?|ودي\\s+ب|ودنا\\s+ب)|(?:لا|ما\\s*(?:له|في(?:ه)?))\\s+(?:داعي|لزوم|حاجه)\\s+(?:ل|الى\\s+)?|بدون|بلا|بلاش|من\\s+(?:غير|دون)|no|without)\\s*(?:اي\\s+)?';
+const NO_LIFT_WISH='(?:(?:مو|مهو|مهوب|موب|مب|مش|ما\\s*هو|غير)\\s+(?:لازم|ضروري|مطلوب|محتاجين?)(?:\\s+ل)?|(?:ما|لا)\\s*(?:يحتاج|يلزم)(?:\\s+(?:الى|ل))?|(?:لا|ما)\\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج(?:\\s+(?:الى|ل))?|ودي\\s+ب|ودنا\\s+ب)|(?:لا|ما\\s*(?:له|في(?:ه)?))\\s+(?:داعي|لزوم|حاجه)\\s+(?:ل|الى\\s+)?|بدون|بلا|بلاش|من\\s+(?:غير|دون)|no|without)\\s*(?:اي\\s+)?';
 const LIFT_GOES=[LIFT_LEAD+'(?:[اتن]?(?:حذف|شيل|شل|لغي|زيل)(?:ي|وا|و|ون)?|الغ(?:ي|وا|و)?|ازل|امسح(?:ي)?|حذف|الغاء|ازاله|[تن]?(?:ا)?ستغن(?:ي|وا|ى)?\\s+عن|remove|delete)\\s+(?:لي\\s+|لنا\\s+)?'+LIFT_SAID+LIFT_TAIL,
-  '^(?:و|ف)?(?:(?:خل(?:ي|وا)?(?:ه|ها)?|اجعل(?:ي)?(?:ه|ها)?|يكون|تكون|ال(?:مبنى|عماره|بنايه)|عماره|مبنى)\\s+){0,3}'+NO_LIFT_WISH+'(?:'+LIFT_SAID+'|'+OF_THE_LIFT+')'+LIFT_TAIL,
+  '^(?:و|ف)?(?:(?:(?:ال)?رجاءا?|لو\\s+سمحت(?:ي|وا|م)?|خل(?:ي|و|وا)?(?:ه|ها)?|اجعل(?:ي|و|وا)?(?:ه|ها)?|(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد)(?:ه|ها|ك|كم)?|ودي|ودنا|يكون|تكون|يصير|تصير|(?:ال)?(?:مبنى|عماره|بنايه|تصميم|مخطط))\\s+){0,3}'+NO_LIFT_WISH+'(?:'+LIFT_SAID+'|'+OF_THE_LIFT+')'+LIFT_TAIL,
   '^(?:و|ف)?'+LIFT_SAID+'\\s+(?:'+NOT_NEEDED+'|(?:لا|ما)\\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج)(?:ه)?)'+LIFT_TAIL,
+  '^(?:و|ف)?'+LIFT_SAID+'\\s+(?:[اتني]?(?:ن)?(?:حذف|شيل|شال|لغي|زيل|مسح)(?:ي|و)?(?:ه)?|الغ(?:ي|و)?ه|ازل(?:ي|و)?ه)'+LIFT_TAIL,
   '^(?:\\d{1,2}\\s*[-.)]\\s*)?'+LIFT_SAID+'\\s*[:=–—-]\\s*(?:لا(?:\\s+يوجد)?|بدون|غير\\s+مطلوب|no)$'].map(source=>new RegExp(source,'u'));
 const LIFT_COMES=[LIFT_LEAD+'(?:[اتن]?(?:ضيف|ضف|حط|ركب|رجع|ارجع|عيد|عد|زود|دخل|رد)(?:ي|وا|و|ون)?|اضافه|اعاده|ارجاع|ضع|add|restore)\\s+(?:(?:لي|لنا|له|لها|فيه|فيها|لل(?:عماره|مبنى))\\s+)?'+LIFT_SAID+LIFT_TAIL,
   '^(?:و|ف)?(?:(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|احتاج|نحتاج|محتاج(?:ين)?|لازم|ضروري|مطلوب|المطلوب|ودي\\s+ب|مع|(?:خل|اجعل)(?:ي|وا)?\\s*(?:ه|ها)?\\s*(?:فيه|فيها|مع|ب))\\s*)'+LIFT_SAID+LIFT_TAIL,
   '^(?:و|ف)?(?:لا|ما)\\s+تنس(?:ى|ي|وا|ون|ين)?\\s+'+LIFT_SAID+'$','^(?:و|ف)?'+LIFT_SAID+'\\s*(?:[:=]\\s*(?:نعم|yes|مطلوب)|\\s(?:مطلوب|ضروري|لازم|مهم))$'].map(source=>new RegExp(source,'u'));
 const LIFT_ALONE=new RegExp('^(?:و|ف)?(?<none>لا\\s+)?'+LIFT_SAID+LIFT_TAIL,'u'), TAKES_ONE=/^(?:و|ف)?(?:[اتن]?(?:حذف|شيل|لغي|زيل)(?:ي|وا|و)?|الغ(?:ي|وا|و)?|ازل|بدون|بلا|بلاش|من\s+(?:غير|دون)|لا\s+(?!ت)|ما\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج))\s*/, GIVES_ONE=/^(?:و|ف)?(?:[اتن]?(?:ضيف|ضف|حط|رجع)(?:ي|وا|و)?|مع)\s/;
 // 'off', 'on' or undefined, of one part; `before` is the part it is joined to: «احذف الفناء والمصعد», «ما نبي فناء ولا مصعد».
-function liftOrder(t,before) {
+// `joiner` is what stands between the two in his text. «بدون قبو، مصعد واحد», «ما نبي مسبح. المصعد جنب الدرج» (second visitor check,
+// 2026-12-29): a refusal ends with its clause, as the server reads it, and a lift he counts or places is one he wants.
+const WANTED_ONE=/(?:واحد|مشترك|(?:جنب|بجنب|بجانب|عند|قرب)\s+(?:ال)?(?:درج|سلم))\s*$/, AN_ORDER=/^(?:و|ف)?(?:[اتن]?(?:حذف|شيل|لغي|زيل)(?:ي|وا|و)?|الغ(?:ي|وا|و)?|ازل)\s/;
+function liftOrder(t,before,joiner='') {
   if(LIFT_GOES.some(one=>one.test(t))) return 'off';
   if(LIFT_COMES.some(one=>one.test(t))) return 'on';
   const alone=t.match(LIFT_ALONE);
   if(!alone||before?.part==='keep') return undefined;
-  const taken=before?.lift==='off'||TAKES_ONE.test(before?.t??'')&&!LEFT_ALONE.test(before.t);
+  const same=AN_ORDER.test(before?.t??'')?!/[.;؛!؟?\n]/.test(joiner):!/[،,.;؛!؟?\n]/.test(joiner);
+  const taken=same&&!WANTED_ONE.test(t)&&(before?.lift==='off'||TAKES_ONE.test(before?.t??'')&&!LEFT_ALONE.test(before.t));
   if(alone.groups.none) return taken||!/ال/.test(t)&&!DO_NOT_DO.test(before?.t??'')?'off':undefined;
   return taken?'off':GIVES_ONE.test(before?.t??'')?'on':undefined;
 }
@@ -184,7 +189,7 @@ export function changeParts(text) {
       BARE_VERB.test(p.t)||EDIT_MANNER.test(p.t)?'manner':/^[\d\s×x*.متر]+$/.test(p.t)?'read':
       PURPOSE.test(p.t)&&!ASKS.test(p.t.replace(PURPOSE_WORDS,' '))?'manner':ASKS.test(p.t)?'ask':purpose?'manner':'unknown';
     if(p.part==='ask'&&!reads&&onlySpokenOf(p.t)) p.part='left';
-    p.lift=liftOrder(p.t,out[out.indexOf(p)-1]);
+    p.lift=liftOrder(p.t,out[out.indexOf(p)-1],t.slice(out[out.indexOf(p)-1]?.end??0,p.start));
     if(p.lift&&['ask','left','unknown'].includes(p.part)) p.part='read';
     // «ولا تلمس الدرج والمصعد», «مع الحفاظ على الغرف والممرات»: the second is kept with the first.
     const kept=out[out.indexOf(p)-1];
@@ -349,7 +354,23 @@ const PLACED=new RegExp('(?<![ء-ي])(?:جنب|بجنب|بجانب|بجوار|ج
 // part, a colour or a side of it.
 const TURNS=new RegExp('^[\\s،,.:؛!؟?-]*'+WANT+'(?:[اتن]?(?:غير|حول|بدل|قلب)(?:ي|وا)?|تغيير|تحويل|تبديل)\\s+(?:(?:نشاط|استخدام)\\s+)?(?:ال(?:'+BUILDING+'|ارض|قطعه|تصميم|مشروع|مخطط)|'+HIS_OWN+'|'+HIS_STORE+'|'+HIS_LAND
   +')\\s+(?:الى\\s+|ل(?=[ء-ي]))(?!(?:ال|ل)?(?:'+without(...ALONE)+'|'+COLOUR+'|لون|شكل|طراز|نمط|ستايل|مقاس|مساحه|حجم|جهه|ناحيه|شمال|جنوب|شرق|غرب)(?:ي|يه|ه|ها)?(?![ء-ي]))[ء-ي]');
+/* One thing wished for or ruled out over an apartment building this device drew, with no building, land, count of storeys or flats in it:
+   «ابي مسبح على السطح», «نبي غرفة سواق», «بلاش مصعد», «أضف مطعم في الدور الأرضي» (second visitor check, 2026-12-29). «ابي غرفتين وصالة
+   ومطبخ» is a home of its own. */
+const A_WISH=/^(?:و|ف)?(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج|ودي|ودنا|مطلوب|محتاج(?:ين)?)\s/, ON_IT=/(?<![ء-ي])(?:(?:ال)?(?:دور|طابق)\s+(?:ال)?(?:ارضي|اول|ثاني|ثالث|رابع|خامس|اخير|علوي)|(?:ب|ل|لل)?الارضي|(?:ال)?سطح|فوق|تحت)(?![ء-ي])/;
+const PART_OF_ONE=new RegExp(word('مسبح|مسابح|غرف[هة]?|غرفتين|غرف|ملحق|مواقف|موقف|كراج|كراجات|حديقه|بلكونه|بلكونات|شرفه|شرفات|تراس|جلسه|مظله|مخزن|مستودع|مطبخ|مطابخ|حمام|حمامات|صاله|صالات|مجلس|مجالس|درج|سلم|مصلى|بدروم|قبو|سرداب|مغسله|روف|غسيل|ديوانيه|مدخل|مداخل|لوبي|استقبال|نافوره|شباك|شبابيك|نوافذ|ابواب'));
+function oneThing(text,building) {
+  if(!building?.meta?.acs_apartment) return false;
+  const t=plain(text).trim(), lift=liftAsked(text), kind=namedType(text);
+  if(OWN_PROGRAM.test(t)||A_BUILDING.test(t)||A_LAND.test(t)||sizeOfWhole(t)||isClosed(text)) return false;
+  if(changeParts(text).length>1) return false;
+  if(lift) return ['apartment',null].includes(kind);
+  if(/(?<![ء-ي])(?:ال)?(?:صال(?:ه|ات)|قاع(?:ه|ات))\s+(?:ال)?(?:افراح|مناسبات|احتفالات|رياض\S*|العاب|بلياردو|عرض|معارض)/.test(t)) return false;
+  if(ON_IT.test(t)&&(EDIT_OPENS.test(t+' ')||A_WISH.test(t))) return true;
+  return A_WISH.test(t)&&['apartment',null].includes(kind)&&PART_OF_ONE.test(t);
+}
 export function changeOf(text,building=null) {
+  if(oneThing(text,building)) return 'sure';
   if(!opensAsChange(text,building)) return '';
   const t=plain(text), least=Math.max(0,...sides(t).map(s=>s.least)), put=t.match(PUTS_ONE);
   const other=namesKind(t)||isClosed(text);
