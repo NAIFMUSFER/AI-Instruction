@@ -183,12 +183,12 @@ ok(!approvedStairPart('WALL|F0|stair_1_l0|wN_seg0',{})&&!approvedStairPart('FLOO
 
 // 29 December 2026: the ground under the building is open over a stair up from the basement, and only there.
 {
-  const {groundOpenings,openGround}=await import('../../public/app/core/stair-parts.mjs');
+  const {closeGround,groundOpenings,openGround,stairwells}=await import('../../public/app/core/stair-parts.mjs');
   const box=(x0,z0,x1,z1,y0,y1)=>({min:{x:x0,y:y0,z:z0},max:{x:x1,y:y1,z:z1}});
   const stair=(level,room,x,z,from)=>Array.from({length:18},(_,i)=>({level,room,box:box(x,z+i*.28,x+1.2,z+(i+1)*.28,from+i*.18,from+(i+1)*.18)}));
   const open=groundOpenings([...stair(-1,'b_stair',10,4,-3.4),...stair(0,'g_stair',10,4,0),...stair(-2,'low',20,4,-6.8)],-.135);
   ok(open.length===1&&open[0].every((v,i)=>Math.abs(v-[10,4,11.2,9.04][i])<1e-9),'the basement\'s stair opens it; the one over it and a lower basement\'s do not: '+JSON.stringify(open));
-  const area=g=>{const p=g.attributes.position.array,ix=g.index.array;let sum=0;for(let i=0;i<ix.length;i+=3){const [a,b,c]=[0,1,2].map(k=>[p[ix[i+k]*3],p[ix[i+k]*3+1]]),v=((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2;ok(v>-1e-9,'no triangle is turned over');sum+=v;}return sum;};
+  const area=g=>{const p=g.attributes.position.array,ix=g.index.array;let sum=0;for(let i=0;i<Math.min(ix.length,g.drawRange.count);i+=3){const [a,b,c]=[0,1,2].map(k=>[p[ix[i+k]*3],p[ix[i+k]*3+1]]),v=((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2;ok(v>-1e-9,'no triangle is turned over');sum+=v;}return sum;};
   const rects=[[10,4,11.2,9.04],[13,6,16,7],[11,8,14,12]];   // the third laps over both
   const lapped=.2*1.04+0,union=1.2*5.04+3+12-lapped;
   for(const [size,cells] of [[90,1],[600,15]]){
@@ -203,7 +203,27 @@ ok(!approvedStairPart('WALL|F0|stair_1_l0|wN_seg0',{})&&!approvedStairPart('FLOO
     for(const [x,z] of [[9.95,6],[11.25,5],[16.05,6.5],[12.5,12.05],[-12,-9]])ok(hits(x,z)>0,'whole at '+[x,z]);
     const p=ground.attributes.position.array,uv=ground.attributes.uv.array;
     ok(p.every((_,i)=>i%3||Math.abs(uv[i/3*2]-(p[i]/size+.5))<1e-6),'the paving lies on it as before');
+    closeGround(ground,true);ok(Math.abs(size*size-area(ground))<.02&&hits(10.6,4.1)>0,'closed again, it is whole: '+area(ground));
+    closeGround(ground,false);ok(hits(10.6,4.1)===0,'and open again');
   }
+  // One storey shown alone hides the basement: over the ground the page's ground and the file's plot are closed
+  // again (they showed the sky beside the building), and the ground storey sees a floor under the last steps.
+  const scene=new THREE.Scene(),plot=new THREE.BoxGeometry(8,.05,30),plain=new THREE.MeshBasicMaterial(),other=new THREE.MeshBasicMaterial();
+  plot.translate(4,-.125,15);const plane=new THREE.Mesh(plot,plain),hole=[10,4,11.2,9.04];scene.add(plane);
+  const page=new THREE.Mesh(new THREE.PlaneGeometry(90,90),plain);page.rotation.x=-Math.PI/2;page.position.set(20.3,-.185,7.7);scene.add(page);
+  const wells=stairwells(THREE,{scene,ground:page,rects:[hole],plane});scene.updateMatrixWorld(true);
+  const under=(x,z)=>new THREE.Raycaster(new THREE.Vector3(x,2,z),new THREE.Vector3(0,-1,0)).intersectObjects(scene.children,true).filter(h=>{for(let o=h.object;o;o=o.parent)if(!o.visible)return false;return true;})[0]?.point.y;
+  const at=[[10.05,4.05],[10.6,6.5],[11.15,9]],is=y=>at.every(([x,z])=>{const h=under(x,z);return y===null?h===undefined:Math.abs(h-y)<1e-6;});
+  ok(page.userData.open.length===1&&is(null),'every storey shown: open');
+  wells.show(1);ok(is(-.1),'the first storey alone: closed at the plot\'s height: '+under(10.6,6.5));
+  wells.show(0);ok(is(-.1-1.4),'the ground storey alone: a floor under the stair\'s last steps: '+under(10.6,6.5));
+  wells.show(-1);ok(is(null),'the basement alone: open');wells.show(3);ok(is(-.1),'the third storey alone: closed');
+  const near=(a,b)=>Math.abs(a-b)<1e-5,lid=scene.getObjectByName('STAIRWELLS').children[0];plane.material=other;ok(lid.material===other,'the plot\'s surface, a changed one too');
+  const p=lid.geometry.attributes.position,uv=lid.geometry.attributes.uv,n=lid.geometry.attributes.normal;
+  for(let i=0;i<4;i++)ok(near(n.getY(i),1)&&near(uv.getX(i),p.getX(i)/8)&&near(uv.getY(i),1-p.getZ(i)/30),'its pattern carried on: '+[p.getX(i),p.getZ(i),uv.getX(i),uv.getY(i)]);
+  wells.dispose();ok(!scene.getObjectByName('STAIRWELLS'),'gone with its model');
+  stairwells(THREE,{scene,ground:new THREE.Mesh(new THREE.PlaneGeometry(9,9),plain),rects:[],plane}).show(1);   // a building with no basement
+  ok(scene.getObjectByName('STAIRWELLS').children.length===0,'nothing to cover');
 }
 
 console.log('PASS: '+checks+' checks — a walker climbs a stair riser by riser, its sides and overhead flights stop it, its edges are railings, ceilings open over it.');

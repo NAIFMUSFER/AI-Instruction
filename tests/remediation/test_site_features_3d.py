@@ -586,6 +586,19 @@ class TheGroundOverABasement(unittest.TestCase):
         self.assertGreater(opened, 6)
         self.assertLess(opened, 5.6 * 2.8, "no more than the stair room itself")
 
+    def test_the_file_says_where_it_is_open(self):
+        """A viewer that shows one storey alone hides the basement, and closes the plot there again."""
+        model = json.loads(self.PLAN.read_text(encoding="utf-8"))
+        _, doc = compile_gltf(model)
+        said = doc["scenes"][0]["extras"]["acs_ground_openings"]
+        ground = [plan_rect(b) for n, b in boxes(doc).items() if n.startswith("SITE|GROUND|plane|")]
+        self.assertEqual(len(said), 1)
+        x0, z0, x1, z1 = said[0]
+        self.assertAlmostEqual((x1 - x0) * (z1 - z0), 30 * 24 - sum(r[2] * r[3] for r in ground), places=2)
+        self.assertFalse([r for r in ground if overlap([x0, z0, x1 - x0, z1 - z0], r)])
+        model["levels"] = [l for l in model["levels"] if l["index"] >= 0]
+        self.assertNotIn("acs_ground_openings", compile_gltf(model)[1]["scenes"][0].get("extras") or {})
+
     def test_a_pool_and_the_stair_are_both_open(self):
         model = json.loads(self.PLAN.read_text(encoding="utf-8"))
         _, before = self.ground(model)

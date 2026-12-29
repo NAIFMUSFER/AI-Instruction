@@ -81,14 +81,16 @@ const cut=(poly,k,at,sign)=>{const out=[];
     if(a*b<0){const t=a/(a-b);out.push(p.map((v,j)=>v+(q[j]-v)*t));}});
   return out;};
 // The same ground, a flat indexed geometry in x and y laid down at (x, z), open over those rectangles:
-// each triangle under one is cut round it, its texture and colours kept.
+// each triangle under one is cut round it, its texture and colours kept. What was cut away stays behind
+// the rest and is not drawn: closeGround draws it again.
 export function openGround(geometry,rects,x=0,z=0){
   if(!rects.length)return geometry;
-  const from=[...geometry.index.array],names=Object.keys(geometry.attributes),index=[],place=names.indexOf('position');
+  const from=[...geometry.index.array],names=Object.keys(geometry.attributes),index=[],away=[],place=names.indexOf('position');
   const sizes=names.map(n=>geometry.attributes[n].itemSize),at=sizes.map((v,i)=>sizes.slice(0,i).reduce((a,b)=>a+b,0)),X=at[place],Y=X+1;
   const values=names.map(n=>[...geometry.attributes[n].array]);let count=geometry.attributes.position.count;
   const corner=i=>names.flatMap((n,k)=>values[k].slice(i*sizes[k],(i+1)*sizes[k]));
   const add=p=>{names.forEach((n,k)=>values[k].push(...p.slice(at[k],at[k]+sizes[k])));return count++;};
+  const fan=(piece,to)=>{const n=piece.map(add);for(let k=2;k<n.length;k++)to.push(n[0],n[k-1],n[k]);};
   const holes=rects.map(r=>[r[0]-x,z-r[3],r[2]-x,z-r[1]]);
   for(let i=0;i<from.length;i+=3){
     const ids=from.slice(i,i+3),P=ids.map(k=>[values[place][k*3],values[place][k*3+1]]);
@@ -97,9 +99,47 @@ export function openGround(geometry,rects,x=0,z=0){
     let pieces=[ids.map(corner)];
     for(const h of over)pieces=pieces.flatMap(piece=>{const kept=[];let rest=piece;
       for(const [k,v,side] of [[X,h[0],-1],[X,h[2],1],[Y,h[1],-1],[Y,h[3],1]]){if(rest.length<3)break;const out=cut(rest,k,v,side);if(out.length>2)kept.push(out);rest=cut(rest,k,v,-side);}
-      return kept;});
-    for(const piece of pieces){const n=piece.map(add);for(let k=2;k<n.length;k++)index.push(n[0],n[k-1],n[k]);}
+      if(rest.length>2)fan(rest,away);return kept;});
+    for(const piece of pieces)fan(piece,index);
   }
   names.forEach((n,k)=>{const a=geometry.attributes[n];geometry.setAttribute(n,new a.constructor(new a.array.constructor(values[k]),sizes[k],a.normalized));});
-  geometry.setIndex(index);return geometry;
+  geometry.setIndex(index.concat(away));geometry.setDrawRange(0,index.length);geometry.userData.open=index.length;return geometry;
+}
+export function closeGround(geometry,closed){const open=geometry.userData.open;if(open!==undefined)geometry.setDrawRange(0,closed?Infinity:open);}
+// The piece of the file's plot that is open there, [x0, z0, x1, z1]: the top of the plot's own mesh `plane`
+// carried on over it, so it has its height, pattern and material, a changed one too.
+function plotLid(THREE,plane,[x0,z0,x1,z1]){
+  const from=plane.geometry,names=Object.keys(from.attributes),index=from.index?.array||from.attributes.position.array.map((_,i)=>i).subarray(0,from.attributes.position.count);
+  const value=(n,i)=>Array.from({length:from.attributes[n].itemSize},(_,k)=>from.attributes[n].getComponent(i,k));
+  let top=null,size=0;
+  for(let i=0;i+2<index.length;i+=3){const ids=[index[i],index[i+1],index[i+2]],[a,b,c]=ids.map(k=>value('position',k)),up=(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]);if(up>size){size=up;top={ids,a,b,c};}}
+  if(!top)return null;
+  const {ids,a,b,c}=top,weights=(x,z)=>{const v=((x-a[0])*(c[2]-a[2])-(z-a[2])*(c[0]-a[0]))/-size,w=((z-a[2])*(b[0]-a[0])-(x-a[0])*(b[2]-a[2]))/-size;return [1-v-w,v,w];};
+  const corners=[[x0,z0],[x0,z1],[x1,z1],[x1,z0]].map(p=>weights(...p)),geometry=new THREE.BufferGeometry();
+  for(const n of names){const at=ids.map(k=>value(n,k));geometry.setAttribute(n,new THREE.Float32BufferAttribute(corners.flatMap(w=>at[0].map((_,k)=>w[0]*at[0][k]+w[1]*at[1][k]+w[2]*at[2][k])),at[0].length));}
+  geometry.setIndex([0,1,2,0,2,3]);
+  const lid=new THREE.Mesh(geometry,plane.material);lid.receiveShadow=true;
+  Object.defineProperty(lid,'material',{get:()=>plane.material,set(){},enumerable:true});
+  return lid;
+}
+// The openings a basement's stairs come up through, in the page's ground and in the file's plot (plane: a
+// mesh of it, or none). With every storey shown they stand open. A storey shown alone hides the basement, and
+// left a hole to the sky beside it (29 Dec 2026): over the ground the plot is closed again, and the ground
+// storey keeps the opening with the stair's last steps in it, over a floor just under them.
+export function stairwells(THREE,{scene,ground,rects,plane=null}){
+  openGround(ground.geometry,rects,ground.position.x,ground.position.z);ground.userData.open=rects;
+  const group=new THREE.Group(),lids=[],pits=[],deep=ARRIVING_M+.1;group.name='STAIRWELLS';group.userData.presentationOnly=true;
+  if(plane&&rects.length)plane.geometry.computeBoundingBox();
+  const y=plane&&rects.length?plane.geometry.boundingBox.max.y:ground.position.y;
+  for(const r of rects){
+    const lid=plane&&plotLid(THREE,plane,r);if(lid)lids.push(lid);
+    const pit=new THREE.Mesh(new THREE.BoxGeometry(r[2]-r[0],deep,r[3]-r[1]),new THREE.MeshStandardMaterial({color:0x9a948a,roughness:1,side:THREE.BackSide}));
+    pit.position.set((r[0]+r[2])/2,y-deep/2,(r[1]+r[3])/2);pit.receiveShadow=true;pits.push(pit);
+  }
+  for(const m of [...lids,...pits])group.add(m);scene.add(group);
+  const wells={
+    // storey: the index of the one shown alone, or null
+    show(storey){const over=storey>0;closeGround(ground.geometry,over);for(const m of lids)m.visible=over;for(const m of pits)m.visible=storey===0;},
+    dispose(){scene.remove(group);for(const m of lids)m.geometry.dispose();for(const m of pits){m.geometry.dispose();m.material.dispose();}}};
+  wells.show(null);return wells;
 }

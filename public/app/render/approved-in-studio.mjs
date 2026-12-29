@@ -146,7 +146,7 @@ function approvedStudioRecord(gltf,building,revisionId,draft){
   const group=new THREE.Group();group.name='BUILDING';
   group.userData[draft?'acs_draft_model':'acs_approved_model']={revision_id:revisionId};
   const parts=[],sources=new Set(),pieces=[],built=new THREE.Box3(),box=new THREE.Box3();
-  let pools=0,stairs=false,groundBottom=Infinity,groundTop=-Infinity;
+  let pools=0,stairs=false,plane=null,groundBottom=Infinity,groundTop=-Infinity;
   for(const mesh of found){
     const ref=gltf.parser.associations?.get(mesh),node=nodes[ref?.nodes]||{};
     const original=String(node.name??mesh.userData?.name??mesh.name??'');
@@ -168,7 +168,7 @@ function approvedStudioRecord(gltf,building,revisionId,draft){
     parts.push({mesh,identity,base,tint,studio:Object.hasOwn(MAT,base),source});
     box.setFromObject(mesh);
     if(site){
-      if(identity.room==='plane'&&original.startsWith('SITE|GROUND|')){groundBottom=Math.min(groundBottom,box.min.y);groundTop=Math.max(groundTop,box.max.y);}
+      if(identity.room==='plane'&&original.startsWith('SITE|GROUND|')){plane||=mesh;groundBottom=Math.min(groundBottom,box.min.y);groundTop=Math.max(groundTop,box.max.y);}
       if(original.split('|')[1]==='pool')pools++;
     }else built.union(box);
     // the file's own furniture: no view stands inside a piece of it (stairs are walked on)
@@ -188,7 +188,9 @@ function approvedStudioRecord(gltf,building,revisionId,draft){
     return m;
   };
   return {
-    revisionId,draft,building,group,parts,pieces,pools,stairs,
+    revisionId,draft,building,group,parts,pieces,pools,stairs,plane,
+    // where the file's plot is open over what comes up from a basement (an older file says nothing: it is closed)
+    openings:gltf.parser?.json?.scenes?.[gltf.parser.json.scene??0]?.extras?.acs_ground_openings,
     // the presentation ground lies under the file's plot, as the account's viewer lays its own
     groundY:Number.isFinite(groundBottom)?groundBottom-.035:null,
     siteTop:Number.isFinite(groundTop)?groundTop:-.1,

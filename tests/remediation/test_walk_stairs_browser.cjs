@@ -428,6 +428,37 @@ function noWallCrossed(samples,boxes,what){
     const down=await walk();near(down.floor,-3.5,.03,'on the basement\'s floor');
     await look(head.at.yaw);await hold(page,walk,'KeyW',s=>Math.abs(s.floor-mid)<.03,samples);
     await page.screenshot({path:path.join(output,'basement-stair.png')});
+    // One storey shown alone hides the basement: the plot is whole again over the upper storeys (it was a hole to the
+    // sky beside the building), and the ground storey keeps the stair's last steps over a floor under them.
+    const alone=async(storey)=>page.evaluate(async storey=>{
+      const live=await import('/app/ui/workspace-ui-wiring.js'),THREE=await import('three'),[x0,z0,x1,z1]=live.ground.userData.open[0],meshes=[],out={open:live.ground.userData.open.length};
+      window.ACS.guestView(storey==='all'?'exterior':'top',storey);let scene=live.model;while(scene.parent)scene=scene.parent;scene.updateMatrixWorld(true);
+      scene.traverseVisible(o=>{if(o.isMesh&&![].concat(o.material).some(m=>m.isShaderMaterial))meshes.push(o);});
+      for(let x=x0+.1;x<x1;x+=.3)for(let z=z0+.1;z<z1;z+=.3){const hit=new THREE.Raycaster(new THREE.Vector3(x,-.02,z),new THREE.Vector3(0,-1,0)).intersectObjects(meshes,false)[0];
+        const what=!hit?'nothing':/^OBJ\|F-1\|/.test(hit.object.name)?'steps':hit.object.parent?.name==='STAIRWELLS'?'at '+hit.point.y.toFixed(2):hit.object.name.split('|').slice(0,2).join('|');out[what]=(out[what]||0)+1;}
+      return out;},storey);
+    await page.evaluate(()=>document.getElementById('wExit').click());
+    const F1=await alone('F1'),F0=await alone('F0'),all=await alone('all');
+    assert.deepEqual(Object.keys(F1).sort(),['at -0.10','open'],'over the first floor shown alone the plot is whole: '+JSON.stringify(F1));
+    assert.ok(F0.steps>=10&&F0['at -1.50']>=10&&Object.keys(F0).length===3,'the ground floor alone: the last steps, over a floor under them: '+JSON.stringify(F0));
+    assert.ok(all.steps>50&&!all.nothing&&!Object.keys(all).some(k=>k.startsWith('at')),'every storey: the whole stair: '+JSON.stringify(all));
+    // the account's own viewer, over the same file as an approved version
+    const own=await viewerPage(browser,'acs-basement-viewer.test'),doc=JSON.parse(fs.readFileSync(file,'utf8')).gltf;
+    doc.extras={...doc.extras,acs_plan_baseline:{...doc.extras.acs_plan_draft,revision_id:'rev-1'}};delete doc.extras.acs_plan_draft;
+    const views=await own.page.evaluate(async doc=>{
+      const THREE=await import('three'),add=THREE.Scene.prototype.add,scenes=new Set();THREE.Scene.prototype.add=function(...a){scenes.add(this);return add.apply(this,a);};
+      const {showApprovedGLTF}=await import('/app/ui/approved-viewer.mjs');await showApprovedGLTF(document.getElementById('cwViewer'),new TextEncoder().encode(JSON.stringify(doc)),'rev-1',{});
+      const scene=[...scenes].find(s=>s.getObjectByName('STAIRWELLS')),pick=document.querySelector('select[aria-label="الدور المعروض في المجسّم"]'),rect=doc.scenes[0].extras.acs_ground_openings[0],out={};
+      for(const storey of ['1','0','all']){
+        pick.value=storey;pick.dispatchEvent(new Event('change',{bubbles:true}));scene.updateMatrixWorld(true);const meshes=[],got={};scene.traverseVisible(o=>{if(o.isMesh&&!o.isInstancedMesh&&![].concat(o.material).some(m=>m.isShaderMaterial))meshes.push(o);});
+        for(let x=rect[0]+.1;x<rect[2];x+=.3)for(let z=rect[1]+.1;z<rect[3];z+=.3){const hit=new THREE.Raycaster(new THREE.Vector3(x,-.02,z),new THREE.Vector3(0,-1,0)).intersectObjects(meshes,false)[0];
+          const what=!hit?'nothing':hit.object.parent?.name==='STAIRWELLS'?'at '+hit.point.y.toFixed(2):hit.object.userData.acsStairOwn?'steps':hit.object.userData.acsViewerIdentity?.kind||'the sand '+hit.point.y.toFixed(1);got[what]=(got[what]||0)+1;}
+        out[storey]=got;}
+      return out;},doc);
+    assert.deepEqual(Object.keys(views['1']),['at -0.10'],'the account\'s viewer, the first floor alone: '+JSON.stringify(views));
+    assert.ok(views['0'].steps>=10&&views['0']['at -1.50']>=10&&Object.keys(views['0']).length===2,'the ground floor alone: '+JSON.stringify(views));
+    assert.ok(views.all.steps>50&&!Object.keys(views.all).some(k=>k.startsWith('at')||k.startsWith('the sand')),'every storey: '+JSON.stringify(views));
+    assert.deepEqual(own.errors,[]);await own.context.close();
     assert.deepEqual(errors,[]);evidence.walks.basement={fixture:'tests/remediation/fixtures/viewer/office_basement.json',samples:samples.length,landing:mid};
     await context.close();console.log('PASS E: a basement\'s stair is seen from the ground floor, walked down to its floor and back up');
   }
