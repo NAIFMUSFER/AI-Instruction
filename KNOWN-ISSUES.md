@@ -3102,7 +3102,10 @@ Measured on 700 sample buildings with 1,948 stairs. What is left:
   flight, and leaves it only by the basement or the stair button.
 - A basement stated less than one storey deep (a half basement), one covered by a paving or yard feature drawn over the whole
   plot, and one with a lift but no stair can still be covered by a ground: by the page's ground, by that paving, or, for the
-  lift, by the page's ground while the file's plot is open.
+  lift, by the page's ground while the file's plot is open. In the visitor's studio, a drawing whose land is covered by the page's
+  own paving up to a boundary wall covers its basement's stair the same way.
+- While the building is cut open («أدوات المقطع») the page's ground closes over a basement's stair, as it did before the plot was
+  opened: the basement under it is cut away, and the opening showed the sky.
 - The rule that keeps a lobby's doors reachable sees the furniture ACS adds, not a column or a bench the design draws itself, and
   asks for a way 60 cm wide: in a lobby whose way was 56 to 60 cm from the start, seats may still close it. No sample has either.
 - A walk begun before the display furniture is loaded passes through it.
@@ -3124,11 +3127,11 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **65,890 B** |
-| first-party JavaScript, all modules | **5,540,127 B in 145 modules** |
+| first-party JavaScript, all modules | **5,541,071 B in 145 modules** |
 | account/sign-in entry (static modules + boot) | **1,658,641 B** |
 |   of which core modules | **1,547,360 B in 59 modules** |
-| additional when the local guest studio is entered | **3,053,589 B in 66 modules** |
-| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **707,271 B in 19 modules** |
+| additional when the local guest studio is entered | **3,053,627 B in 66 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **708,177 B in 19 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
 | share of first-party JS deferred from account entry | **70.1 %** |
 | largest single module | **306,796 B of a 307,200 B cap** |

@@ -599,6 +599,12 @@ class TheGroundOverABasement(unittest.TestCase):
         model["levels"] = [l for l in model["levels"] if l["index"] >= 0]
         self.assertNotIn("acs_ground_openings", compile_gltf(model)[1]["scenes"][0].get("extras") or {})
 
+    def test_an_opening_past_the_plot_opens_nothing_of_it(self):
+        model = json.loads(self.PLAN.read_text(encoding="utf-8"))
+        x = compile_gltf(model)[1]["scenes"][0]["extras"]["acs_ground_openings"][0][0]
+        model["site"] = {**model["site"], "w": x - 1}
+        self.assertNotIn("acs_ground_openings", compile_gltf(model)[1]["scenes"][0].get("extras") or {})
+
     def test_a_pool_and_the_stair_are_both_open(self):
         model = json.loads(self.PLAN.read_text(encoding="utf-8"))
         _, before = self.ground(model)

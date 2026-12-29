@@ -125,21 +125,27 @@ function plotLid(THREE,plane,[x0,z0,x1,z1]){
 // The openings a basement's stairs come up through, in the page's ground and in the file's plot (plane: a
 // mesh of it, or none). With every storey shown they stand open. A storey shown alone hides the basement, and
 // left a hole to the sky beside it (29 Dec 2026): over the ground the plot is closed again, and the ground
-// storey keeps the opening with the stair's last steps in it, over a floor just under them.
-export function stairwells(THREE,{scene,ground,rects,plane=null}){
-  openGround(ground.geometry,rects,ground.position.x,ground.position.z);ground.userData.open=rects;
-  const group=new THREE.Group(),lids=[],pits=[],deep=ARRIVING_M+.1;group.name='STAIRWELLS';group.userData.presentationOnly=true;
+// storey keeps the opening with the stair's last steps in it, over a floor just under them. A page's ground
+// that lies under the basement itself has no stair through it and stays whole. storeys: [[index, the height
+// of its floor]], as arrivingParts has them; the ground storey is the lowest one not under the plot,
+// whatever its number (a file may count its basement as 0).
+export function stairwells(THREE,{scene,ground,rects,plane=null,storeys=[]}){
   if(plane&&rects.length)plane.geometry.computeBoundingBox();
-  const y=plane&&rects.length?plane.geometry.boundingBox.max.y:ground.position.y;
+  const level=ground.userData.level??ground.position.y,y=plane&&rects.length?plane.geometry.boundingBox.max.y:level;
+  const group=new THREE.Group(),lids=[],pits=[],deep=ARRIVING_M+.1,open=level>y-deep?rects:[];group.name='STAIRWELLS';group.userData.presentationOnly=true;
+  openGround(ground.geometry,open,ground.position.x,ground.position.z);ground.userData.open=open;
+  const above=rects.length?storeys.filter(row=>row[1]>y-.35).map(row=>row[0]):[],street=above.length?Math.min(...above):0;
   for(const r of rects){
     const lid=plane&&plotLid(THREE,plane,r);if(lid)lids.push(lid);
-    const pit=new THREE.Mesh(new THREE.BoxGeometry(r[2]-r[0],deep,r[3]-r[1]),new THREE.MeshStandardMaterial({color:0x9a948a,roughness:1,side:THREE.BackSide}));
+    const pit=new THREE.Mesh(new THREE.BoxGeometry(r[2]-r[0],deep,r[3]-r[1]),new THREE.MeshStandardMaterial({color:0x9a948a,roughness:1,side:THREE.BackSide,clippingPlanes:plane?.material.clippingPlanes||null,clipShadows:true}));
     pit.position.set((r[0]+r[2])/2,y-deep/2,(r[1]+r[3])/2);pit.receiveShadow=true;pits.push(pit);
   }
-  for(const m of [...lids,...pits])group.add(m);scene.add(group);
-  const wells={
-    // storey: the index of the one shown alone, or null
-    show(storey){const over=storey>0;closeGround(ground.geometry,over);for(const m of lids)m.visible=over;for(const m of pits)m.visible=storey===0;},
+  // cut with the plot, and hidden with it
+  for(const m of [...lids,...pits]){if(plane)m.layers=plane.layers;group.add(m);}scene.add(group);
+  const wells={street,
+    // storey: the index of the one shown alone, or null; cut: the building is cut open (section-cut.mjs), which
+    // leaves the page's ground whole but takes the basement away under it
+    show(storey,cut=false){const alone=storey!==null;closeGround(ground.geometry,cut||alone&&storey!==street);for(const m of lids)m.visible=alone&&storey>street;for(const m of pits)m.visible=storey===street;},
     dispose(){scene.remove(group);for(const m of lids)m.geometry.dispose();for(const m of pits){m.geometry.dispose();m.material.dispose();}}};
   wells.show(null);return wells;
 }

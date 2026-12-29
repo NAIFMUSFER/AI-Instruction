@@ -1565,8 +1565,9 @@ def build_site_plane(bld, defaults, openings=()):
     ground = site_ground_top(site)
     holes = [f["rect"] for f in site_plan(site) if f["kind"] == "pool"] + list(openings)
     # Said in the file too, [x0, z0, x1, z1]: a viewer that shows one storey alone closes them again.
-    bld.ground_openings = [[round(v, 4) for v in (max(0.0, x), max(0.0, z), min(w, x + ow), min(d, z + od))]
-                           for x, z, ow, od in openings]
+    # One that lies past the edge of the plot opens nothing of it.
+    said = [[round(v, 4) for v in (max(0.0, x), max(0.0, z), min(w, x + ow), min(d, z + od))] for x, z, ow, od in openings]
+    bld.ground_openings = [r for r in said if r[2] > r[0] and r[3] > r[1]]
     if not holes:
         bld.add_box(w / 2.0, ground - 0.025, d / 2.0, w, 0.05, d,
                     "floor", "SITE|GROUND|plane|0")

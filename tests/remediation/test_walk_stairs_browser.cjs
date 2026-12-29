@@ -442,6 +442,10 @@ function noWallCrossed(samples,boxes,what){
     assert.deepEqual(Object.keys(F1).sort(),['at -0.10','open'],'over the first floor shown alone the plot is whole: '+JSON.stringify(F1));
     assert.ok(F0.steps>=10&&F0['at -1.50']>=10&&Object.keys(F0).length===3,'the ground floor alone: the last steps, over a floor under them: '+JSON.stringify(F0));
     assert.ok(all.steps>50&&!all.nothing&&!Object.keys(all).some(k=>k.startsWith('at')),'every storey: the whole stair: '+JSON.stringify(all));
+    // «أدوات المقطع»: the page's ground stays whole when the building is cut open (it showed the sky where the basement was cut away)
+    await page.evaluate(()=>{const s=document.getElementById('clip_x');s.value=60;s.oninput();});
+    for(const storey of ['all','F0','F1']){const cut=await alone(storey);assert.ok(cut.open===1&&!cut.nothing,'cut open, '+storey+': '+JSON.stringify(cut));}
+    await page.evaluate(()=>document.getElementById('clipReset').onclick());assert.deepEqual(await alone('all'),all,'the section off: open again');
     // the account's own viewer, over the same file as an approved version
     const own=await viewerPage(browser,'acs-basement-viewer.test'),doc=JSON.parse(fs.readFileSync(file,'utf8')).gltf;
     doc.extras={...doc.extras,acs_plan_baseline:{...doc.extras.acs_plan_draft,revision_id:'rev-1'}};delete doc.extras.acs_plan_draft;
@@ -454,7 +458,11 @@ function noWallCrossed(samples,boxes,what){
         for(let x=rect[0]+.1;x<rect[2];x+=.3)for(let z=rect[1]+.1;z<rect[3];z+=.3){const hit=new THREE.Raycaster(new THREE.Vector3(x,-.02,z),new THREE.Vector3(0,-1,0)).intersectObjects(meshes,false)[0];
           const what=!hit?'nothing':hit.object.parent?.name==='STAIRWELLS'?'at '+hit.point.y.toFixed(2):hit.object.userData.acsStairOwn?'steps':hit.object.userData.acsViewerIdentity?.kind||'the sand '+hit.point.y.toFixed(1);got[what]=(got[what]||0)+1;}
         out[storey]=got;}
+      // its sand lies under the basement, so nothing opens it: a hole there showed the sky from the street
+      const low=new THREE.Vector3(),box=new THREE.Box3();let sand=null;scene.traverse(o=>{if(o.isMesh&&o.geometry.type==='PlaneGeometry'||o.isMesh&&o.rotation.x===-Math.PI/2){box.setFromObject(o);if(!sand||box.min.y<sand.y)sand={y:box.min.y,o};}});
+      out.sand={y:sand.y,whole:new THREE.Raycaster(low.set((rect[0]+rect[2])/2,sand.y+.05,(rect[1]+rect[3])/2),new THREE.Vector3(0,-1,0)).intersectObject(sand.o).length>0};
       return out;},doc);
+    assert.ok(views.sand.y<-3.5&&views.sand.whole,'the sand under the basement is whole: '+JSON.stringify(views.sand));
     assert.deepEqual(Object.keys(views['1']),['at -0.10'],'the account\'s viewer, the first floor alone: '+JSON.stringify(views));
     assert.ok(views['0'].steps>=10&&views['0']['at -1.50']>=10&&Object.keys(views['0']).length===2,'the ground floor alone: '+JSON.stringify(views));
     assert.ok(views.all.steps>50&&!Object.keys(views.all).some(k=>k.startsWith('at')||k.startsWith('the sand')),'every storey: '+JSON.stringify(views));

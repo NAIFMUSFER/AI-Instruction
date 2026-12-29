@@ -217,13 +217,31 @@ ok(!approvedStairPart('WALL|F0|stair_1_l0|wN_seg0',{})&&!approvedStairPart('FLOO
   ok(page.userData.open.length===1&&is(null),'every storey shown: open');
   wells.show(1);ok(is(-.1),'the first storey alone: closed at the plot\'s height: '+under(10.6,6.5));
   wells.show(0);ok(is(-.1-1.4),'the ground storey alone: a floor under the stair\'s last steps: '+under(10.6,6.5));
-  wells.show(-1);ok(is(null),'the basement alone: open');wells.show(3);ok(is(-.1),'the third storey alone: closed');
+  wells.show(-1);ok(is(-.185),'the basement alone: the page\'s ground, which lies under it then, is whole');wells.show(3);ok(is(-.1),'the third storey alone: closed');
   const near=(a,b)=>Math.abs(a-b)<1e-5,lid=scene.getObjectByName('STAIRWELLS').children[0];plane.material=other;ok(lid.material===other,'the plot\'s surface, a changed one too');
   const p=lid.geometry.attributes.position,uv=lid.geometry.attributes.uv,n=lid.geometry.attributes.normal;
   for(let i=0;i<4;i++)ok(near(n.getY(i),1)&&near(uv.getX(i),p.getX(i)/8)&&near(uv.getY(i),1-p.getZ(i)/30),'its pattern carried on: '+[p.getX(i),p.getZ(i),uv.getX(i),uv.getY(i)]);
   wells.dispose();ok(!scene.getObjectByName('STAIRWELLS'),'gone with its model');
   stairwells(THREE,{scene,ground:new THREE.Mesh(new THREE.PlaneGeometry(9,9),plain),rects:[],plane}).show(1);   // a building with no basement
   ok(scene.getObjectByName('STAIRWELLS').children.length===0,'nothing to cover');
+  // The second look of 29 December: a section, a page's ground far below, a basement counted as 0, a hidden plot.
+  const lay=(y,storeys,planes=null)=>{
+    const s=new THREE.Scene(),m=new THREE.MeshBasicMaterial({clippingPlanes:planes}),plot=new THREE.Mesh(new THREE.BoxGeometry(8,.05,30).translate(4,-.125,15),m),g=new THREE.Mesh(new THREE.PlaneGeometry(90,90),new THREE.MeshBasicMaterial());
+    g.rotation.x=-Math.PI/2;g.position.set(20.3,y,7.7);s.add(plot,g);const w=stairwells(THREE,{scene:s,ground:g,rects:[hole],plane:plot,storeys});s.updateMatrixWorld(true);
+    return {s,w,g,plot,whole:()=>new THREE.Raycaster(new THREE.Vector3(10.6,y+.01,6.5),new THREE.Vector3(0,-1,0)).intersectObject(g).length>0,seen:()=>s.getObjectByName('STAIRWELLS').children.map(o=>o.visible)};
+  };
+  const cutOpen=lay(-.185,[[-1,-3.5],[0,0],[1,3.4]]);
+  for(const storey of [null,0]){cutOpen.w.show(storey);ok(!cutOpen.whole(),'open over the stair');cutOpen.w.show(storey,true);ok(cutOpen.whole(),'the building cut open: the page\'s ground is whole, for the basement under it is cut away');}
+  const deep=lay(-3.835,[[-1,-3.8],[0,0],[1,3.4]]);
+  for(const storey of [null,0,1,-1]){deep.w.show(storey);ok(deep.whole(),'a ground under the basement has no stair through it: '+storey);}
+  ok(deep.g.userData.open.length===0,'and says so');deep.w.show(0);ok(String(deep.seen())==='false,true','the plot keeps its floor under the last steps');
+  const lowered=lay(-.185,[[-1,-3.5],[0,0]]);lowered.g.userData.level=-.185;lowered.g.position.y=-3.7;
+  ok(stairwells(THREE,{scene:lowered.s,ground:lowered.g,rects:[hole],plane:lowered.plot,storeys:[[0,0]]})&&lowered.g.userData.open.length===1,'one lowered under a basement being seen is still the ground beside the plot');
+  const zero=lay(-.185,[[0,-3.5],[1,0],[2,3.4]]);ok(zero.w.street===1,'a basement counted as 0: the ground storey is 1');
+  for(const [storey,want] of [[0,'false,false'],[1,'false,true'],[2,'true,false'],[null,'false,false']]){zero.w.show(storey);ok(String(zero.seen())===want,'storey '+storey+' of it: '+zero.seen());}
+  const planes=[new THREE.Plane(new THREE.Vector3(-1,0,0),1e6)],dressed=lay(-.185,[[0,0]],planes),[cover,pit]=dressed.s.getObjectByName('STAIRWELLS').children;
+  ok(cover.material.clippingPlanes===planes&&pit.material.clippingPlanes===planes,'a section cuts both with the plot, planes added later too');
+  dressed.plot.layers.set(3);ok(cover.layers.mask===8&&pit.layers.mask===8,'the plot\'s layer hidden: they go with it');
 }
 
 console.log('PASS: '+checks+' checks — a walker climbs a stair riser by riser, its sides and overhead flights stop it, its edges are railings, ceilings open over it.');

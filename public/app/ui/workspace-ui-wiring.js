@@ -929,9 +929,9 @@ function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
   const roofKeys=roofViewHidden&&floorSel==='all'?roofFloorKeys():null;
   // A storey under the ground is seen with nothing of the plot over it (its garden, wall, street
   // and paving hid every basement room): the ground goes down under that storey's floor.
-  const below=floorSel!=='all'&&acsFloorIndex(floorSel)<0;
+  const alone=floorSel==='all'?null:acsFloorIndex(floorSel),below=alone!==null&&alone<Math.max(0,wells?.street||0);
   for(const band of [guestSite,guestStreet])if(band)band.group.visible=!below;
-  wells?.show(floorSel==='all'?null:acsFloorIndex(floorSel));
+  wells?.show(alone,section.on());
   if(ground)ground.position.y=below?Math.min(ground.userData.level,storeyOf(floorSel).y-.2):ground.userData.level;
   const shown=floor=>(floorSel==='all'||floor===floorSel)&&!(roofKeys&&roofKeys.has(floor));
   // an opened view (a cut, one storey, the roof off) looks down into the rooms: no ceiling is drawn
@@ -1215,7 +1215,7 @@ function markArrivingStairs(){
   const storeys=(lastBuilding?.levels||[]).map((row,i)=>acsRenderLevel(row,i).index).map(index=>[index,storeyOf('F'+index).y]);
   for(const [m,index] of arrivingParts(parts,storeys))m.userData.arrives='F'+index;
   // and the ground under the building is open over a stair up from the basement
-  wells?.dispose();wells=stairwells(THREE,{scene,ground,rects:approvedShown?.openings||groundOpenings(parts,ground.userData.level),plane:approvedShown?.plane});
+  wells?.dispose();wells=stairwells(THREE,{scene,ground,rects:approvedShown?.openings||groundOpenings(parts,ground.userData.level),plane:approvedShown?.plane,storeys});
 }
 /* يفصل قالب الدور إذا كان مشتركاً بين عدّة أدوار، حتى لا يتلوّن باقي الأدوار */
 function isolateTemplate(fkey){
