@@ -70,19 +70,23 @@ jobs:
             docker exec -i supabase_db_acs-supabase psql -X -U postgres -d postgres -At -v ON_ERROR_STOP=1
           }
           find supabase/migrations -maxdepth 1 -name '*.sql' -printf '%f\n' | cut -d_ -f1 | sort > expected
-          [[ "$(wc -l < expected)" -eq 52 ]]
+          [[ "$(wc -l < expected)" -eq 53 ]]
           echo 'select version from supabase_migrations.schema_migrations order by version;' | psql_local > applied
           diff -u expected applied
           psql_local <<'SQL' > checks
           select case when
             (select global_day from acs_private.acs_rate_limit_settings where id is true) = 100
+            and acs_private.acs_ref_classify('{"type":"library"}'::jsonb) = array['education','library']
+            and acs_private.acs_ref_classify('{"type":"warehouse"}'::jsonb) = array['industrial','warehouse']
+            and not has_function_privilege('authenticated', 'acs_private.acs_ref_classify(jsonb)', 'EXECUTE')
+            and not has_function_privilege('anon', 'acs_private.acs_ref_classify(jsonb)', 'EXECUTE')
             and not has_function_privilege('authenticated', 'public.acs_journey_record(text,uuid,uuid,jsonb)', 'EXECUTE')
             and has_function_privilege('anon', 'public.acs_journey_record(text,uuid,uuid,jsonb)', 'EXECUTE')
             and exists (select 1 from storage.buckets where id = 'acs-plan-sources' and not public)
           then 'ok' else 'failed' end;
           SQL
           [[ "$(cat checks)" == ok ]]
-          echo '52 local migrations, shared ceiling, journey grants and private bucket verified.'
+          echo '53 local migrations, library and warehouse classification, shared ceiling, grants and private bucket verified.'
 
       - name: Prepare the production-format UI for a loopback-only browser
         env:
