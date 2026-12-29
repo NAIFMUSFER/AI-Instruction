@@ -1,7 +1,7 @@
 // Locally derived questions only. The plain answer lines travel with the existing
 // brief through sign-in, draft recovery and both generators. Never infer compliance.
 import {asciiNumberText, analyzeBrief, dimensionMentions, landUnlike, NEGATION, NOT_NEEDED, requirementLabel, splitBedroomTotal, statedRooms, unclearItems} from './brief-program.mjs';
-import {blank, norm, saidParts} from './said-parts.mjs';
+import {blank, norm, ownWords, saidParts} from './said-parts.mjs';
 import {householdBasis,householdInterview,householdNames} from './household.mjs';
 
 const names = {
@@ -584,10 +584,6 @@ const APART=/(?:^|\s)[وفبل]?(?:بعدين|لاحقا|(?:ال)?مستقبل\S
 // «بدون مسبح لان المسبح يتعب» gives the reason of the refusal; «مع مصعد لان امي كبيرة» that of the wish.
 const REASON=/(?:^|\s)[وفبل]?(?:بس|لان\S*|عشان|علشان|بسبب|مثل\S*|زي)(?=\s|$)/u;
 const REFUSED_AFTER=/^\s+(?:ما|مو|مب|موب|لا|مش)\s?(?:[نا]?(?:بيه?ا?|بغي?ه?ا?)|نحتاج|احتاج|نحتاجه|احتاجه|[نا]ريده?|لازم|ضروري|مطلوب|له داعي)$/u;
-// What he wrote of the thing itself: «(٤×٨)»، «طوله ٨»، «فيه سينما»، «عشان الوالدة». It ends before the next «و…»:
-// «مع مصعد لان الوالدة كبيرة ومجلس رجال وصالة» wants the majlis whether the lift stays or goes. «وما تقدر تصعد» goes on.
-const ITS_WORDS=/^(?:\s*\([^()\n\p{L}]*(?:\s?(?:متر|م|في|x)[^()\n\p{L}]*)*\)|\s*[،,]?\s*و?(?:طول|عرض|عمق|مقاس|مساحت|[أا]بعاد)(?:ه|ها)(?:(?!\sو\p{L}{2})[^،,.؛;\n!?؟])*|\s+(?:فيه|فيها|به|بها|[لأا]+ن\S*|عشان|علشان|بسبب)\s(?:(?!\sو(?!(?:ما|لا|هي|هو|ابي|عنده|عندها)\s)\p{L}{2})[^،,.؛;\n!?؟])*)+/u;
-const ITS_LEAD=/\s+(?:[لأا]+ن\S*|عشان|علشان|بسبب|فيه|فيها)$/u;
 const OTHERS=/(?:^|\s)[وفبل]?(?:(?:ال)?(?:قديم|سابق|حالي)\S*|كان|كانت|جاري|جارنا|جنبي|جنبنا|المجاور\S*|جارتي|جيران\S*|اخوي|اختي|صديق\S*|عمي|نسيبي|عندهم)(?=\s|$)/u;
 const splits=(text,i)=>/[،,؛;\n!?؟]/.test(text[i])||text[i]==='.'&&!/\d/.test(text[i+1]||'');
 function around(text,a,b,stops=splits){
@@ -608,7 +604,9 @@ function cut(text,a,b){
     const next=/^\s+و(?=\p{L}{3}|\p{N})/u.exec(text.slice(b,to));
     // «مع مصعد وصالة كبيرة» → «مع صالة كبيرة»
     // «فيها قبو وفيها مجلس» → «فيها مجلس»
-    if(more&&next&&i<j&&blank(text.slice(i,j))&&!/^و$/.test(text.slice(i,j))){if(/^(?:فيها?|معها?|مع|بها?)\s/u.test(text.slice(b+next[0].length)))a=i;b+=next[0].length;}
+    // «مع مصعد عشان الوالدة» → «عشان الوالدة»: the reason stays, the word that brought the thing goes
+    if(more&&/^\s+(?:[لأا]+ن\S*|عشان|علشان|بسبب)(?=\s)/u.test(text.slice(b,to)))for(;i<j&&blank(text.slice(i,j));[i,j]=lead())a=i;
+    else if(more&&next&&i<j&&blank(text.slice(i,j))&&!/^و$/.test(text.slice(i,j))){if(/^(?:فيها?|معها?|مع|بها?)\s/u.test(text.slice(b+next[0].length)))a=i;b+=next[0].length;}
     else if(!more)for(;i<j&&blank(text.slice(i,j));[i,j]=lead())a=i;
   }
   let l=a,r=b;
@@ -646,15 +644,15 @@ function clashes(text,parts,analysis,settled=new Set()){
     if(before&&!before.negated&&(/^ال/.test(before.name)||['bath','kitchen','dining','living','store'].includes(p.ids[0]))&&before.quote===before.name&&!['type','levels','city','style','land'].includes(before.ids[0])&&text.slice(0,p.start).trim().endsWith(before.name))continue;
     // «مو ١٦ بكل دور» corrects a number; «ثلاثة أدوار بدون الملحق» counts without it
     // «الأرضي بدون مطبخ والمطبخ فوق»: one storey without it
-    if(/(?:^|\s)(?:(?:ال)?(?:دور|طابق|ملحق|سطح|قبو)(?:\s+\S+)?|ال(?:ارضي|اول|ثاني|ثالث|علوي))\s*$/u.test(norm(text.slice(around(text,p.start,p.start)[0],p.start))))continue;
+    if(!['lift','pool','basement','annex','yard','fence'].includes(p.ids[0])&&/(?:^|\s)(?:(?:ال)?(?:دور|طابق|ملحق|سطح|قبو)(?:\s+\S+)?|ال(?:ارضي|اول|ثاني|ثالث|علوي))\s*$/u.test(norm(text.slice(around(text,p.start,p.start)[0],p.start))))continue;
     if(/\d/.test(plain(ruled))||/^ال/.test(p.name)&&sorted.some(x=>x.ids[0]==='levels'&&x.end<=p.start&&!text.slice(x.end,p.start).trim()))continue;
     if(/^\s+(?:في|داخل|عند|علي|تحت|فوق|بين|ب(?=ال))/u.test(norm(text.slice(end,end+12))))continue;
-    const same=p.again?[{start:p.again,end:p.end}]:parts.filter(o=>o!==p&&!o.negated&&o.where===p.where&&o.ids[0]===p.ids[0]&&(bare(o.name)===bare(p.name)||norm(o.name)==='ب'+bare(p.name)));
+    const same=p.again?[{start:p.again,end:p.end,name:p.name,named:p.againNamed}]:parts.filter(o=>o!==p&&!o.negated&&o.where===p.where&&o.ids[0]===p.ids[0]&&(bare(o.name)===bare(p.name)||norm(o.name)==='ب'+bare(p.name)));
     const other=same.find(o=>!apart(o)&&!others(o));
     if(!other)continue;
-    // what he wrote about it goes with it: «مسبح (٤×٨)»، «قبو فيه سينما»
-    const name=other.end-(ITS_LEAD.exec(text.slice(other.start,other.end))?.[0].length||0), its=Math.max(other.end,name+(ITS_WORDS.exec(text.slice(name))?.[0].length||0));
-    const noun=p.name.replace(/^ال/,''), wanted=(its>other.end?text.slice(other.start,its).trim():other.quote)||text.slice(other.start,other.end).trim().replace(/^و(?=ال)/,'');
+    // what he wrote of the thing itself goes with it: «مسبح (٤×٨)»، «قبو فيه سينما»; the reason and what comes after stay
+    const its=ownWords(text,other.named??other.end);
+    const noun=p.name.replace(/^ال/,''), wanted=text.slice(other.start,its).trim().replace(other.name.startsWith('و')?/^$/:/^و/,'');
     add({label:'كتبت «'+ruled+'» و«'+wanted+'». أيهما تريد؟',why:'لا نخمّن عنك. نحذف الآخر من وصفك، وتقدر تعدّله بعدها.',
       options:[['مع '+noun,cut(text,p.start,end)],['بدون '+noun,cut(text,other.start,its)]]});
   }
