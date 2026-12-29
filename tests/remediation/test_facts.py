@@ -466,6 +466,18 @@ class Questions(unittest.TestCase):
         self.assertEqual(read(text, chosen="villa")["type"], {"id": "villa", "quote": "", "state": "read"})
         self.assertIsNone(F.parse(raw([], "قصر", "قصر"))["building_type"])
 
+    def test_his_words_name_another_type(self):
+        for quote, given, other in (("عمارة شقق", "hotel", "apartment"), ("مستوصف", "office", "clinic"), ("مستودع", "villa", "warehouse"), ("فيلا", "warehouse", "villa")):
+            with self.subTest(quote):
+                reading = read("أبغى %s دورين" % quote, kind=given, quote=quote)
+                self.assertEqual(reading["type"], {"id": given, "quote": quote, "state": "ask"})
+                self.assertEqual([c["code"] for c in reading["questions"][0]["choices"]], [given, other])
+        self.assertEqual(reading["questions"][0]["text"], "كتبتَ «فيلا». هل المبنى مستودع أم فيلا؟")
+        for quote, given, chosen in (("بيت", "villa", None), ("عمارة", "mixed_use", None), ("معرض", "commercial", None), ("مستودع تبريد", "cold_store", None),
+                                     ("بيت", "residential", "villa"), ("بيت العمر", "residential", "villa"), ("مستودع", "logistics", "warehouse")):
+            with self.subTest((quote, given, chosen)):
+                self.assertEqual(read("أبغى %s دورين" % quote, kind=given, quote=quote, chosen=chosen)["questions"], [])
+
 
 class LeftOut(unittest.TestCase):
     def named(self, text, *facts, **more):

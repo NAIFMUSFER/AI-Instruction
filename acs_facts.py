@@ -754,15 +754,24 @@ def _type(text, reply, chosen):
     if not (chosen or said_type):
         return None, None
     his = bool(quote) and bool(places(text, quote))
-    name = lambda pid: P.program(pid)["name_ar"]
+    name, rooms_of = lambda pid: P.program(pid)["name_ar"], lambda pid: P.program(pid)["categories"]
+    named = P.named_type(quote) if his else None
     ask, words = None, SPEC["questions"]
     if not chosen and not his:
         ask = (words["not_said"].format(text=SPEC["titles"]["type"] + " " + name(said_type)), _choices("yes", "no"))
-    elif chosen and said_type and P.treated_as(chosen) != P.treated_as(said_type):
+    elif chosen and said_type and _another_type(chosen, said_type) and not (named and not _another_type(chosen, named)):
         ask = (words["type" if his else "type_unsaid"].format(name=name(chosen), quote=_cut(quote), text=name(said_type)),
                [{"code": t, "text": name(t)} for t in (chosen, said_type)])
+    elif not chosen and named and "mixed" not in (rooms_of(named), rooms_of(said_type)) and rooms_of(named) != rooms_of(said_type):
+        ask = (words["type_named"].format(quote=_cut(quote), name=name(said_type), other=name(named)),
+               [{"code": t, "text": name(t)} for t in (said_type, named)])         # «عمارة شقق» read as a hotel
     kind = {"id": chosen or said_type, "quote": quote if his else "", "state": "ask" if ask else "read"}
     return kind, ask and {"n": 0, "why": "type", "quote": _cut(kind["quote"]), "text": ask[0], "choices": ask[1]}
+
+
+def _another_type(one, other):
+    """«بيت» is every home: it is no other type than the villa he chose."""
+    return P.treated_as(one) != P.treated_as(other) and not ("residential" in (one, other) and P.family(one) == P.family(other))
 
 
 # ── the questions ────────────────────────────────────────────────────────────
