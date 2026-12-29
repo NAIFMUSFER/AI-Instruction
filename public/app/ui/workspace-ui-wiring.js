@@ -1809,7 +1809,7 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkRest(); h
     // does, and stay with it; leaving the button lets it go.
     const key=e=>e.key==='Enter'||e.key===' ';
     b.addEventListener('keydown',e=>{if(!key(e))return;e.stopPropagation();if(e.repeat){if(e.cancelable)e.preventDefault();return;}s(e);});
-    b.addEventListener('keyup',e=>{if(!key(e))return;e.stopPropagation();if(e.cancelable)e.preventDefault();if(b.classList.contains('active'))t(e);});
+    b.addEventListener('keyup',e=>{if(!key(e))return;if(e.cancelable)e.preventDefault();if(b.classList.contains('active'))t(e);});   // the walk hears it too: Space may have gone down before the button had it
     b.addEventListener('blur',e=>{if(b.classList.contains('active'))t(e);});};
   hold('wUp',  ()=>walkState.vy= 1, ()=>walkState.vy=0);
   hold('wDown',()=>walkState.vy=-1, ()=>walkState.vy=0);
@@ -1818,7 +1818,7 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkRest(); h
   document.getElementById('wExit').onclick=()=>setMode('orbit');
   // A press leaves the button, so Space is «up» again (it pressed «الدرج» once more); a key on it only presses it.
   const stair=document.getElementById('wStair');stair.onclick=e=>{walkToStair();if(e.detail)stair.blur();};
-  for(const type of ['keydown','keyup'])stair.addEventListener(type,e=>{if(e.key==='Enter'||e.key===' ')e.stopPropagation();});
+  stair.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')e.stopPropagation();});
   document.getElementById('optFov').oninput=e=>{ camera.fov=+e.target.value; camera.updateProjectionMatrix(); window.ACS?.requestGuestRender?.(); };
   document.getElementById('optEye').oninput=e=>{ walkState.eye=(+e.target.value)/100; camera.position.y=walkState.feet+walkState.eye; window.ACS?.requestGuestRender?.(); };
   document.getElementById('optSpd').oninput=e=>{ walkState.speed=+e.target.value; };
