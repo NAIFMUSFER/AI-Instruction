@@ -1765,7 +1765,7 @@ const ROOM_NEXT_WORD = new RegExp('^' + ROOM_NEXT + `${W}*$`, 'u'), ROOM_NEXT_AT
 // A room or a space of the program: after «و» or «أو» it begins an item of its own («بدون قبو ومجلس 6 × 5»)
 // (acs_brief_check._ROOM_WORD).
 export const ROOM_WORD = '(?:ال)?(?:غرف|مجلس|مجالس|صال|مطبخ|مطابخ|مقلط|جناح|ماستر|مكتب|مستودع|مخزن|حمام|دوره|دورات|درج'
-  + '|ممر|غسيل|حديق|حدائق|حوش|فناء|موقف|مواقف|كراج|جراج|مدخل|بهو|ديوانيه|استقبال|سفره|معيشه|شرفه|بلكون|تراس|سطح|ملعب|مصلي)';
+  + '|ممر|غسيل|حديق|حدائق|حوش|فناء|موقف|مواقف|كراج|جراج|مدخل|بهو|ديوانيه|استقبال|سفره|معيشه|شرفه|بلكون|تراس|سطح|ملعب|مصلي|ملحق (?:ال)?خارجي)';
 const ROOM_WORD_AT = new RegExp('^' + ROOM_WORD, 'u');
 const TAIL_RULING = new RegExp('(?:' + NEGATION + '|' + BE_NOT + `)(?!${W})`, 'uy');
 const TAIL_WANT = new RegExp('و?' + TAIL_NEW + `(?!${W})`, 'uy');
