@@ -149,8 +149,11 @@ class WhichCompanyIsAskedFirst(unittest.TestCase):
                       "للفيلا ولكل نوع مبنى لا يذكره السطر التالي", arabic)
         # One door for a reading, a quick generation and a written edit (acs_understand._llm_text):
         # text asks the first company, a picture never does.
-        source = (ROOT / "acs_understand.py").read_text(encoding="utf-8")
-        self.assertIn('if content is None and OA.enabled() and primary_cfg.provider == "anthropic":', source)
+        import acs_understand as U
+        with patch.object(OA, "enabled", lambda: True), patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-ant-" + "f" * 40}):
+            self.assertIs(U.text_service()[0], OA)
+        self.assertIn("to = text_service()[0] if content is None else None",
+                      (ROOT / "acs_understand.py").read_text(encoding="utf-8"))
         self.assertIn("المخطط الذي ترفعه، سواء طلبت قراءته أو تصميمًا كاملًا منه", arabic)
         for gone in ("احتياطيًا", "acts as a backup", "is the default for text"):
             self.assertNotIn(gone, PRIVACY)

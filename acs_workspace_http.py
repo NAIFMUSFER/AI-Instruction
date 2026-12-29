@@ -252,18 +252,27 @@ async def _read_words(store, project_id, actor_id, command):
     itself runs in the worker pool, never on this server's one event loop (audit 25-12)."""
     before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
     _actor_hour(actor_id, "words")
-    import acs_cpu_pool as CPU
-    turn = _reading.setdefault(actor_id, asyncio.Lock())
-    try:
-        async with turn:
-            read = await CPU.run("read_words", args=(command,), timeout_s=READ_WORDS_S)
-    except CPU.PoolSaturated:
-        raise PlanError("GENERATION_BUSY", READ_BUSY) from None
-    except CPU.PoolTimeout:
-        raise PlanError("DESCRIPTION_TOO_LONG", READ_LONG) from None
+    read = await _in_turn(actor_id, "read_words", command)
     if "error" in read:
         raise PlanError(read["error"]["code"], read["error"]["message"])
     return before, read
+
+
+async def _in_turn(actor_id, target, *args, paid=False):
+    """What a worker of the pool reads in his words, one reading at a time an account. A reply that was
+    ``paid`` for waits for a place instead of being thrown away."""
+    import acs_cpu_pool as CPU
+    turn, until = _reading.setdefault(actor_id, asyncio.Lock()), time.monotonic() + READ_WORDS_S
+    async with turn:
+        while True:
+            try:
+                return await CPU.run(target, args=args, timeout_s=READ_WORDS_S)
+            except CPU.PoolSaturated:
+                if not paid or time.monotonic() > until:
+                    raise PlanError("GENERATION_BUSY", READ_BUSY) from None
+            except CPU.PoolTimeout:
+                raise PlanError("DESCRIPTION_TOO_LONG", READ_LONG) from None
+            await asyncio.sleep(0.5)
 
 
 # An export runs in one of the generation runner's workers (acs_generation_job,
@@ -769,9 +778,13 @@ def _failure_fields(exc):
     A JobError only wraps the worker's own exception, so log that exception's
     class and position (file:line), its message only when it is fixed ASCII
     wording, and the exit code of a worker that died. Other failures happened
-    in this process: their class is already logged, their position is added.
+    in this process: their class is already logged, their position is added. One
+    from a worker of the pool has its first word: the class that failed there.
     """
+    from acs_cpu_pool import WorkerCrashed
     from acs_generation_job import JobError, _origin
+    if isinstance(exc, WorkerCrashed):
+        return {"worker_error_class": str(exc).split(":")[0][:80]}
     if isinstance(exc, JobError):
         return {"worker_error_class": str(exc.error_class)[:80], "worker_error_at": exc.error_at,
                 "worker_error_message": exc.safe_message, "worker_exit_code": exc.exit_code}
@@ -950,13 +963,31 @@ RUNNING_RECEIPTS = {}  # job_id -> (store, project_id) while its task runs
 JOB_HOLDS = {}
 
 
-def _job_hold(held):
+def _job_hold(held, worst=None):
     """A job's hold as this process follows it: the ledger's key and path, the
     job's measure, the spend last reported, the cents held, the AI requests let
-    go, and why the ledger stopped it (None while it has not)."""
+    go, those of them whose end was told, and why the ledger stopped it (None
+    while it has not). ``worst``: what one request of this job can cost, where
+    the job knows it better than its path."""
     return {"hold": held["hold"], "path": held["path"], "measure": None, "reported": 0,
-            "held_cents": float(held.get("held_cents") or 0), "granted": 0, "stopped": None,
-            "lock": threading.Lock()}
+            "held_cents": float(held.get("held_cents") or 0), "granted": 0, "answered": 0, "stopped": None,
+            "worst_cents": worst, "lock": threading.Lock()}
+
+
+def _answered(held, call):
+    """One call's record came: the requests it was let go for have ended. A call
+    that asked a second service after the first refused it was let go twice."""
+    count = call.get("let_go")
+    if type(count) is not int:
+        count = max(1, call.get("paid_requests") if type(call.get("paid_requests")) is int else 0)
+    with held["lock"]:
+        held["answered"] += count
+
+
+def _in_flight(held):
+    """The requests let go whose end nobody told: each may have been paid for."""
+    with held["lock"]:
+        return max(0, held["granted"] - held["answered"])
 
 
 def _spend_gate(store, held, measure):
@@ -978,7 +1009,8 @@ def _spend_gate(store, held, measure):
         done = max(view.get(k) if type(view.get(k)) is int else 0 for k in ("requests", "paid_requests"))
         unpriced = view.get("unpriced_requests") if type(view.get("unpriced_requests")) is int else 0
         flying = max(0, held["granted"] - done)
-        need = round(priced + SPEND.request_worst_cents(held["path"]) * (unpriced + flying + 1), 4)
+        worst = held.get("worst_cents") or SPEND.request_worst_cents(held["path"])
+        need = round(priced + worst * (unpriced + flying + 1), 4)
         if need > held["held_cents"]:
             answer = SPEND.extend(store, held["hold"], priced, need, path=held["path"])
             if not answer.get("ok"):
@@ -1000,7 +1032,8 @@ def _spend_path(command):
 
 
 def _settle_cut(store, held, measure_view=None):
-    """The hold of a job cut at shutdown: released when the job let no AI request
+    """The hold of a job cut at shutdown, or whose worker was stopped or died with
+    a request in flight: released when the job let no AI request
     go and measured none (each request asks the gate first, and a cut job is let
     go no more): nothing was sent. Else its measured spend is reported and the
     hold kept at no less than its reservation (the request the worker was stopped
@@ -1510,6 +1543,9 @@ def _job_view(row):
         checkpoint = row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}
         if state == "SUCCEEDED" and checkpoint.get("kind") == "brief_program":
             view["job"]["program"] = BRIEF.usable(checkpoint.get("program"))
+        elif state == "SUCCEEDED" and checkpoint.get("kind") == "brief_facts":
+            import acs_facts_read as FR
+            view["job"].update(FR.shown(checkpoint))
     if DESIGNER.is_designer(row):
         view["job"]["kind"] = "design"
         view["job"]["can_resume"] = False
@@ -1591,8 +1627,52 @@ def _choice(row):
 
 
 def _read_brief(store, project_id, actor_id, command, *, on_progress=None):
-    """One validated brief read: (program, provider_calls). Writes no revision."""
-    return BRIEF.read_and_check(command, on_progress=on_progress)
+    """One validated brief read: (checkpoint, provider_calls). Writes no revision. Of a reading into facts,
+    the reply as it came and its calls: _facts_receipt checks it."""
+    if command.get("facts"):
+        import acs_facts_read as FR
+        return FR.asked(command, on_progress=on_progress)
+    program, calls = BRIEF.read_and_check(command, on_progress=on_progress)
+    return {"kind": "brief_program", "program": program}, calls
+
+
+async def _facts_receipt(actor_id, command, raw, calls):
+    """The reply of a reading into facts, held to his text: (checkpoint, provider_calls)."""
+    import acs_facts_read as FR
+    try:
+        found = await _in_turn(actor_id, "check_facts", command["brief"], raw, command.get("building_type"), paid=True)
+    except PlanError as exc:
+        raise FR.refusal("FACTS_TOO_LONG") if exc.code == "DESCRIPTION_TOO_LONG" else exc
+    if found is None:
+        raise FR.refusal("FACTS_UNREADABLE")
+    return FR.receipt(command, *found), calls
+
+
+async def _read_before(store, project_id, actor_id, command):
+    """The same words read before in this project by this account: that job, its reply checked again
+    with the type chosen now. No job, no count and no money. None: it is read. The answer is whole and its
+    job has ended, so nobody polls it: that job's own view keeps the type it was read with."""
+    import acs_facts_read as FR
+    row = await asyncio.to_thread(FR.stored, store, project_id, actor_id, FR.key(command["brief"]))
+    if row is None:
+        return None
+    try:
+        _, reading = await _in_turn(actor_id, "check_facts", command["brief"], row["checkpoint"]["reply"],
+                                    command.get("building_type"))
+        view = _job_view(dict(row, checkpoint=dict(row["checkpoint"], reading=reading)))
+    except PlanError:           # busy, or too long for now: said, never paid for a second time
+        raise
+    except Exception as exc:  # noqa: BLE001 — a receipt that cannot be read is no reading
+        LOG.warn("facts_receipt_unread", request_id=str(row.get("id"))[:40], error_class=type(exc).__name__)
+        return None
+    view["job"].update(reused=True, provider_calls=0)
+    return view
+
+
+def _worst_cents(command):
+    """The most the one request of a reading into facts can cost."""
+    import acs_facts_read as FR
+    return FR.plan(command["brief"])["worst_cents"]
 
 
 def _action_of(names):
@@ -1698,6 +1778,8 @@ class WorkspaceMiddleware:
                     return _spend_gate(store, held, measure)
                 if isinstance(event, dict) and isinstance(event.get("usage"), dict):
                     measure.usage(event["usage"])   # written with the next phase event and the receipt
+                    if held is not None:
+                        _answered(held, event["usage"])
                     # FB-02 (D4-39): one line per AI request, with its path and cost.
                     call = event["usage"]
                     LOG.info("spend_call", request_id=command["job_id"], path=_spend_path(command),
@@ -1748,11 +1830,12 @@ class WorkspaceMiddleware:
                     LOG.warn("workspace_progress_write_failed", request_id=command["job_id"], error_code=exc.code)
             # Chat edits spend provider requests too; their counts must reach the receipt.
             rid = await asyncio.to_thread(execute, store, project_id, actor_id, command, on_progress=progress)
+            if command["action"] == "read_brief" and command.get("facts"):
+                rid = await _facts_receipt(actor_id, command, *rid)
             payload = {"state": "SUCCEEDED", "revision_id": rid, "error_code": None}
             if command["action"] == "read_brief":
-                # The validated program is the receipt's result; no revision is written.
-                payload.update(revision_id=None, checkpoint={"kind": "brief_program", "program": rid[0]},
-                               provider_calls=rid[1])
+                # What was read is the receipt's result; no revision is written.
+                payload.update(revision_id=None, checkpoint=rid[0], provider_calls=rid[1])
                 spent.pop("provider_calls", None)
         except TimeoutError:
             payload["error_code"] = E.ACS_TIMEOUT
@@ -1826,9 +1909,11 @@ class WorkspaceMiddleware:
                  **({"review_blocking": blocking_total[0],
                      "review_blocking_codes": sorted({i["code"] for i in blocking})[:20]} if blocking else {}))
         held = JOB_HOLDS.pop(command["job_id"], None)
-        if held is not None and restarted:
+        if held is not None and (restarted or _in_flight(held)):
             # Released when it let no AI request go; else kept at no less than its
-            # reservation (the request its worker was stopped in has no figure).
+            # reservation (the request its worker was stopped in has no figure). So is
+            # any job whose worker ended, at its deadline or by itself, with a request
+            # sent and no word of it: the measure alone would book it as never sent.
             await asyncio.to_thread(_settle_cut, store, held, measured)
         elif held is not None:
             # The ledger settles the job at its measured cost, keeps the reservation
@@ -1873,6 +1958,10 @@ class WorkspaceMiddleware:
             if prior.get("input_hash") != fingerprint:
                 raise PlanError("STALE_REVISION", "معرّف المهمة مستخدم لطلب مختلف؛ لم يبدأ توليد آخر.")
             return await _current_job_view(store, project_id, actor_id, prior)
+        if command.get("facts"):
+            known = await _read_before(store, project_id, actor_id, command)
+            if known is not None:
+                return known
         _refuse_while_draining()      # D4-05: a deploy is stopping this process
         # Its worker runs with this token: before any row, quota or provider call.
         _job_token_check(scope)
@@ -2153,6 +2242,7 @@ class WorkspaceMiddleware:
         # Asked again after the reads and the hold above, before anything is counted
         # (a refusal here releases the hold: _admit).
         _refuse_while_draining()
+        worst = await asyncio.to_thread(_worst_cents, command) if command.get("facts") else None
         edit = command["action"] in EDIT_ACTIONS
         tester_edit = (command["action"] == "chat_edit" and
                        await asyncio.to_thread(_is_tester_edit, store, actor_id, command["action"]))
@@ -2178,7 +2268,7 @@ class WorkspaceMiddleware:
             if not prior or prior.get("input_hash") != fingerprint:
                 raise PlanError("PROJECT_ACCESS_DENIED", "هذه المهمة لا تخص هذا المشروع. افتح المشروع وابدأ المهمة من جديد.")
             return await _current_job_view(store, project_id, actor_id, prior)
-        JOB_HOLDS[job_id] = _job_hold(held)
+        JOB_HOLDS[job_id] = _job_hold(held, worst)
         task = asyncio.create_task(self._finish(store, project_id, actor_id, command))
         self.tasks.add(task)
         ACTIVE_JOBS.add(job_id)

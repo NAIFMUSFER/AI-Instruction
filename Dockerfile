@@ -72,6 +72,8 @@ COPY acs_plot_rules.py acs_plot_layout.py ./
 COPY acs_site_admission.py ./
 # Smart brief reading: one bounded provider call, strictly validated program.
 COPY acs_brief_reader.py acs_brief_frame.py acs_design_rules.py ./
+# The reading of a description into facts: one bounded request (ACS_READING_FACTS, off).
+COPY acs_facts_read.py ./
 # ACS Designer (Managed Agents): the typology and healthcare packs ship as
 # read-only checks the designer agent runs on its own design in its sandbox.
 COPY acs_openai.py acs_anthropic_text.py acs_openai_design.py acs_openai_draw.py ./

@@ -48,10 +48,14 @@ def enabled():
     return bool(key())
 
 
-def payload(instructions, prompt, limit, *, design=False):
-    obj = {"model": MODEL, "system": instructions, "max_tokens": limit, "stream": True,
-           "output_config": {"effort": EFFORT[bool(design) and limit > 20_000]},
+def payload(instructions, prompt, limit, *, design=False, model=None, effort=None):
+    """``model`` and ``effort``: a caller's own, for the same service. An empty effort leaves the field
+    out, for a model that refuses it."""
+    obj = {"model": model or MODEL, "system": instructions, "max_tokens": limit, "stream": True,
+           "output_config": {"effort": effort or EFFORT[bool(design) and limit > 20_000]},
            "messages": [{"role": "user", "content": "Reply with the JSON object alone: no Markdown, no other words.\n" + prompt}]}
+    if effort == "":
+        del obj["output_config"]
     if design:
         cost = (len(encode(obj)) + 2048) * INPUT_USD_M      # a byte per input token, an upper bound
         allowed = (DESIGN_LIMIT_MICRO_USD - cost) // OUTPUT_USD_M
@@ -106,9 +110,9 @@ def _read(response, deadline):
     return Result(text, given, used, stop if text or stop != "end_turn" else "empty")
 
 
-def respond(body, timeout=480):
+def respond(body, timeout=480, token=None):
     import httpx
-    token = key()
+    token = key() if token is None else token      # the caller's key goes with the caller's model
     if not token:
         raise Unavailable("unconfigured")
     headers = {"x-api-key": token, "anthropic-version": D.API_VERSION, "Content-Type": "application/json",

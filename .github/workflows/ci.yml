@@ -849,6 +849,7 @@ jobs:
                    tests/remediation/test_ai_cost_measure.py \
                    tests/remediation/test_opus56_readiness.py \
                    tests/remediation/test_spend_ledger_wiring.py \
+                   tests/remediation/test_facts_read.py \
                    tests/remediation/test_workspace_job_lifecycle.py \
                    tests/remediation/test_designer_spend_steps.py \
                    tests/remediation/test_privacy_boundary.py \
