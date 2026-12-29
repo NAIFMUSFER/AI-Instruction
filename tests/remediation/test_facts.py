@@ -781,6 +781,87 @@ class RightReadings(unittest.TestCase):
 NEW_KEYS = {"garden", "courtyard", "roof_terrace", "balcony", "guard_room", "mosque", "stair_extra", "outbuilding"}
 
 
+class LongDescriptions(unittest.TestCase):
+    """29 Dec 2026: the shapes that eight descriptions of 1,000 to 4,700 letters were read in, and asked about
+    or thrown out without need. Each beside the fault it must still see."""
+
+    def states(self, *lines):
+        return [(l["state"], l["why"]) for l in lines]
+
+    def test_a_basement_with_a_number_is_a_basement(self):
+        text = "قبوين. وبالقبو الثاني غرفة مضخات وخزان، وبالدور الثاني مكتبة"
+        got = lambda scope, words, quote="غرفة مضخات": one(text, kind="rooms", quote=quote, role="other", name=quote, scope=scope, scope_quote=words)
+        self.assertEqual(got("basement", "وبالقبو الثاني")["why"], [])
+        self.assertEqual(got("storey:2", "وبالقبو الثاني")["why"], ["G5"])
+        self.assertEqual(got("basement", "وبالدور الثاني", "مكتبة")["why"], ["G5"])
+        self.assertEqual(F.scopes_in("القبو الأول والدور الثاني"), ("basement", "storey:2"))
+
+    def test_a_share_said_in_words(self):
+        for words in ("البناء ما يتعدى ٢٥ بالمية", "نسبة البناء 25 في المئة", "البناء خمسة وعشرين بالمية"):
+            self.assertEqual(one(words, kind="coverage", value=25)["why"], [], words)
+            self.assertEqual(one(words, kind="coverage", value=100)["why"], ["G2"], words)
+        self.assertEqual(one("مية غرفة", kind="rooms", role="bedroom", value=100)["why"], [])
+
+    def test_metres_and_centimetres_are_one_length(self):
+        for words, metres in (("ارتفاع الدور ٣ متر و٦٠ سم", 3.6), ("ارتفاع الدور مترين و 80 سم", 2.8), ("ارتفاع الدور 3م و 5 سم", 3.05)):
+            self.assertEqual(one(words, kind="height", what="floor", value=metres)["why"], [], words)
+            self.assertEqual(one(words, kind="height", what="floor", value=metres + 1)["why"], ["G2"], words)
+
+    def test_one_of_a_thing_beside_a_pair(self):
+        line = one("غرفة سواق وحدة مشتركة بين البيتين", kind="rooms", role="driver_room", value=1)
+        self.assertEqual((line["why"], "value" in line["fact"]), ([], False))
+        self.assertEqual(one("مدخلين منفصلين", kind="element", role="separate_entrance", value=1)["why"], ["G2"])
+
+    def test_a_guest_entrance_without_a_side_is_an_entrance_of_its_own(self):
+        line = one("ومدخل الضيوف يكون لحاله", kind="entrance", role="guest")
+        self.assertEqual((line["fact"]["kind"], line["fact"]["role"], line["why"]), ("element", "separate_entrance", []))
+        self.assertEqual(one("مدخل الضيوف من الشمال", kind="entrance", role="guest", side="N")["fact"]["kind"], "entrance")
+        self.assertEqual(one("المدخل الرئيسي واسع", kind="entrance", role="main")["state"], "ask")
+
+    def test_a_name_stands_before_its_size(self):
+        text = "وأبي ملعب كورة عشب صناعي ١٥ في ٢٥، ومراجيح ٣ في ٤.\nوالمسبح ٤ في ٨"
+        size = lambda name, quote, w, d: one(text, kind="room_size", role="other", name=name, quote=quote, w=w, d=d)["why"]
+        self.assertEqual(size("ملعب كورة", "١٥ في ٢٥", 15, 25), [])
+        self.assertEqual(size("ملعب كورة", "٣ في ٤", 3, 4), ["G1"], "another size stands between")
+        self.assertEqual(size("ومراجيح", "٤ في ٨", 4, 8), ["G1"], "another line")
+        self.assertEqual(size("ملعب تنس", "١٥ في ٢٥", 15, 25), ["G1"], "a name he never wrote")
+
+    def test_not_now_is_later_and_a_refusal_is_not(self):
+        lift = lambda words, **more: one(words, kind="element", role="lift", state="asked", **more)["why"]
+        self.assertEqual(lift("المصعد ماله داعي الحين بس اتركوا مكانه", when="later"), [])
+        self.assertEqual(lift("المصعد ماله داعي الحين بس اتركوا مكانه"), ["G4"])
+        self.assertEqual(lift("المصعد ماله داعي", when="later"), ["G4"])
+
+    def test_a_kitchen_outside_and_the_one_room_of_a_flat(self):
+        kitchen = lambda words: one(words, kind="rooms", role="outdoor_kitchen", state="asked")["why"]
+        self.assertEqual((kitchen("مطبخ ثاني صغير برا للطبخ"), kitchen("مطبخ واسع")), ([], ["G9"]))
+        room = lambda words: one(words, kind="rooms", role="bedroom")["why"]
+        self.assertEqual((room("غرفة وصالة وحمام"), room("غرفة غسيل وصالة")), ([], ["G9"]))
+
+    def test_refusing_flats_to_let_is_not_refusing_the_homes(self):
+        text = "أبني دوبلكسين متلاصقين، ولا شقق للإيجار"
+        lines = read(text, fact("flats", "دوبلكسين متلاصقين", value=2), fact("element", "ولا شقق للإيجار", role="flat", state="ruled_out"))["lines"]
+        self.assertEqual(self.states(*lines), [("read", []), ("read", [])])
+        self.assertEqual(lines[1]["fact"]["only"], "للإيجار")
+        lines = read("أبني شقتين، ولا أبي شقق", fact("flats", "شقتين", value=2), fact("element", "ولا أبي شقق", role="flat", state="ruled_out"))["lines"]
+        self.assertEqual([l["why"] for l in lines], [["G7"], ["G7"]])
+
+    def test_the_size_of_a_room_said_once_is_of_the_room_there(self):
+        text = "مكتبة في الدور الثاني بمساحة 120 متر، و12 غرفة في كل دور، الغرفة 20 متر"
+        library = fact("rooms", "مكتبة في الدور الثاني", role="library", scope="storey:2", scope_quote="في الدور الثاني")
+        size = fact("room_area", "بمساحة 120 متر", role="library", value=120)
+        got = lambda *facts: [l["fact"].get("scope") for l in read(text, *facts)["lines"]]
+        self.assertEqual(got(library, size), ["storey:2", "storey:2"])
+        self.assertEqual(got(library, dict(library, scope="storey:1"), size)[-1], None, "in two places: it is of both")
+        rooms = fact("rooms", "و12 غرفة في كل دور", role="bedroom", value=12, scope="floor", scope_quote="في كل دور")
+        self.assertEqual(got(rooms, fact("room_area", "الغرفة 20 متر", role="bedroom", value=20)), ["floor", None])
+
+    def test_a_name_cut_short_ends_with_a_word(self):
+        words = "والبضاعه تدخل من باب خلفي مو من باب الزباين والموظفين"
+        line = one(words, kind="element", role="other", name="باب للبضاعه الداخله", state="asked")
+        self.assertTrue(len(line["fact"]["name"]) <= 40 and F.places(words, line["fact"]["name"]), line["fact"]["name"])
+
+
 class Tables(unittest.TestCase):
     def test_every_role_gives_a_selector_and_prints_a_line(self):
         self.assertEqual(len(F.ROLES), 101)

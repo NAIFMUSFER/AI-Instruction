@@ -335,6 +335,8 @@ class Judged:
         for one in self.facts:
             if not one["state"] and self._told_with_its_size(one["fact"]):
                 one.update(state="right", why="told with its size")
+            if not one["state"] and self._a_wish(one["fact"]):
+                one.update(state="right" if one["fact"].get("role") == "other" else "named", why="told as a wish")
             if not one["state"]:
                 one["state"] = "named" if self._named(one["fact"]) else "left"
 
@@ -411,7 +413,16 @@ class Judged:
 
     def _named(self, fact):
         """At least half of the label's words stand in what he is told was not read."""
-        spans = [s for x in self.reading["mentioned"] for s in _spans(self.text, x["quote"].strip("… "), "")]
+        return self._half_in(fact, [x["quote"].strip("… ") for x in self.reading["mentioned"]])
+
+    def _a_wish(self, fact):
+        """«وأقفال ذكية» as a wish: he is told it in his words. A thing ACS has no name for («other») is never more
+        than told; one it could have looked for in the plan is only named. A refusal is not let off."""
+        return fact["kind"] in ("rooms", "element") and not F.refused(fact) and self._half_in(
+            fact, [line["quote"] for line in self.lines if line["kind"] == "wish"])
+
+    def _half_in(self, fact, quotes):
+        spans = [s for quote in quotes for s in _spans(self.text, quote, "")]
         return any(2 * sum(max(0, min(b, y) - max(a, x)) for x, y in set(spans)) >= b - a for a, b in _words(self.text, fact))
 
     def type(self):

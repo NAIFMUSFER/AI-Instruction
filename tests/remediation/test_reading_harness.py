@@ -90,6 +90,18 @@ class TheLabels(unittest.TestCase):
     def test_every_label_is_in_the_shape_the_prompt_asks_for(self):
         self.assertEqual([(row["id"], L.problems(row)) for row in corpus() if L.problems(row)], [])
 
+    def test_a_thing_kept_as_a_wish(self):
+        """He is told a wish in his words. A thing without a name of ours is never more than told, so a wish says as
+        much; one the review could have looked for is only named, and what he refuses may not end as a wish."""
+        text = "فيلا فيها أقفال ذكية ومنور تهوية وبدون بانيو"
+        element = lambda quote, role, state="asked", **more: {"kind": "element", "quote": quote, "role": role, "state": state, **more}
+        row = {"id": "w", "text": text, "type": None, "not_requests": [], "facts": [
+            element("أقفال ذكية", "other", name="أقفال ذكية"), element("ومنور تهوية", "light_well"), element("وبدون بانيو", "other", "ruled_out", name="بانيو")]}
+        wish = lambda quote: {"kind": "wish", "quote": quote}
+        out = scored(row, reply([wish("أقفال ذكية ومنور تهوية"), wish("وبدون بانيو")], None))
+        self.assertEqual([out[k] for k in ("right", "named", "left", "wrong")], [1, 1, 1, 0])
+        self.assertEqual(scored(row, reply([], None))["left"] + scored(row, reply([], None))["named"], 3)
+
     def test_a_perfect_answer_to_the_330_is_scored_right(self):
         out = S.score([item(row, L.as_reply(row)) for row in corpus()])
         self.assertEqual((out["texts"], out["wrong"], out["left"]), (330, 0, 0))
