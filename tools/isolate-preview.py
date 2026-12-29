@@ -19,6 +19,7 @@ GUEST_API = """// Local preview: no backend, account callbacks or manual server 
   const empty = () => '';
   window.ACS_API = {
     contract: 'acs-api-base/1.0.0', configured: '', officialOrigin: '', officialOrigins: [],
+    previewSignIn: 'https://acscube.com/?signin=1',
     base: empty, url: empty, host: empty, scheme: empty, source: () => 'preview',
     get override() { return ''; }, set override(value) {}
   };
@@ -27,12 +28,45 @@ GUEST_API = """// Local preview: no backend, account callbacks or manual server 
 """
 CSS = """
 /* Local guest preview only. The API and sign-in paths are disabled independently. */
-html body #login, html body #guestIntroInstall, html body a[href*="signin=1"],
+html body #login, html body #guestIntroInstall, html body a[href*="signin=1"]:not(.guest-open-designer),
 html body #guestSoftwareDesignerWay { display:none !important; }
 html body .guest-intro-actions { grid-template-columns: 1fr; }
 html body #guestIntroTry { background:#075c53; color:white; border-color:#075c53; }
 html body #acsGuestStatus::before, html body #guestFallbackTitle::before,
 html body #guestSoftwareStudio h1::before { content:"معاينة ضيف · "; }
+/* The only way out of the isolated site is an intentional visit to the
+   official domain. Use the same controls in the full and fallback views. */
+html body .guest-preview-route {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:9px;
+  flex-basis:100%; padding:14px; margin:6px 0 12px; border-radius:12px;
+  background:var(--ui-surface,#fff); color:var(--ui-text,#172c24);
+  border:1px solid var(--ui-primary,#2a5849); text-align:start;
+  box-sizing:border-box; overflow-wrap:anywhere; width:100%; min-width:0;
+  line-height:1.55; font-size:15px;
+}
+html body .guest-preview-route :is(strong,p,small) {
+  color:inherit; margin:0; font-size:inherit; line-height:inherit;
+}
+html body .guest-preview-route small { font-size:13px; }
+html body .guest-preview-route p:empty,
+body:has(#guestConfirm:not([hidden]) .guest-preview-route) #guestClarifications .guest-preview-route { display:none!important; }
+html body :is(#guestClarifications,#guestConfirm) .guest-preview-route :is(button,a) {
+  box-sizing:border-box; display:flex; align-items:center; justify-content:center;
+  min-height:46px; width:100%; height:auto; padding:8px; margin:0;
+  font-family:inherit; font-size:15px; font-weight:700;
+  line-height:1.55; text-decoration:none; cursor:pointer; text-align:center;
+  white-space:normal; border:1px solid #245548; border-radius:9px; color:#fff; background:#245548;
+}
+html body :is(#guestClarifications,#guestConfirm) .guest-preview-route a.guest-open-designer {
+  color:#245548; background:#fff;
+}
+html body :is(#guestSoftwareStudio,#left) #guestClarifications .guest-preview-route button.guest-copy-brief {
+  color:#fff; background:#245548;
+}
+html body :is(#guestSoftwareStudio,#left) #guestClarifications:has(.guest-preview-route) .cw-ask-start {
+  background:var(--ui-surface,#fff); color:var(--ui-text,#172c24); border:1px solid currentColor;
+}
+html body .guest-preview-route :focus-visible { outline:3px solid #9c6615; outline-offset:2px; }
 """
 NOTICE = """<!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8">
@@ -67,14 +101,13 @@ def main():
             code = replace_once(code, r'var googleAlias="[^"]+";', 'var googleAlias="";')
             code = re.sub('التصميم بالذكاء الاصطناعي: [^<]+</p>', 'الحسابات معطلة في هذه المعاينة.</p>', code)
         path.write_text(code, encoding='utf-8')
-    # A visitor must not be told to sign in when a request exceeds the local generator.
+    # Keep local account links disabled. The UI offers a separate, text-free
+    # external link and a clipboard action only when the visitor needs them.
     decisions = PUBLIC / 'app/ui/brief-decisions.mjs'
     hints = decisions.read_text(encoding='utf-8')
     for old, new in (
         ('احتفظ بالعدد الذي طلبته وتابع في حسابك، أو عدّل الوصف.', 'لن نغيّر العدد الذي طلبته تلقائيًا. يمكنك تعديل الوصف لتجربة المسودة المحلية.'),
         ('ينتقل نص الوصف فقط. تأكّد من ذكر المقاسات وعدد الأدوار فيه قبل الدخول.', 'تأكّد من ذكر المقاسات وعدد الأدوار في الوصف.'),
-        ("(offer.note?'':'تصميم هذا المبنى يحتاج حسابًا مجانيًا. ')+'بعد الدخول اختر «استخدام وصف الزائر» في مشروعك.'",
-         "'بعض تفاصيل طلبك تتجاوز إمكانات هذه المعاينة. يمكنك تعديل الوصف أو الاحتفاظ به.'"),
         ('تابع بوصفك في حسابك أو عدّل الوصف قبل الرسم على جهازك.', 'عدّل الوصف قبل الرسم على جهازك. لن نستبدل طلبك بمثال جاهز.'),
     ):
         hints = replace_once(hints, re.escape(old), new)

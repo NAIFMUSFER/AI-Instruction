@@ -26,6 +26,10 @@ const YARD=/yard|ساحة|فناء|حوش/;
 // Structures and furniture do not say what lies under them, and a fountain or a tank is not drawn yet.
 const STRUCTURE=/canopy|pergola|awning|screen|barrier|seating|مظلة|حاجز|حاجب|جلسة/;
 const UNDRAWN=/fountain|tank|cistern|نافور|نوافير|خزان/;
+// Only a declared object, never a match against an id or a caption. Preserve
+// its footprint in site.features without inventing the surface it stands on.
+// "pool door" is a door, whereas "door landing" is still a landing.
+const OBJECT=/(?:^|[ _-])(?:door|wall|fence|chair|armchair|sofa|bench(?:es)?|table|counter|sink|shower|grill|lamp|light|light[ _-]?pole|goal|line|slide|swing|fire[ _-]?pit|lounger|umbrella)s?$|^dining$|^(?:ال)?(?:باب|جدار|سور|سياج|كرسي|مقعد|أريكة|كنبة|طاولة|منضدة|مغسلة|دش|شواية|مصباح|إنارة|عمود إنارة|مرمى|زحليقة|أرجوحة)(?:$|[ _-]+(?:ال)?(?:مسبح|حديقة|تراس|مواقف|مدخل)(?:$|[ _-]))/;
 // A sign is named after what it stands beside («لوحة رصيف 1»): it is a sign, not a dock.
 const SIGN=/(?:^|[^a-z])sign(?:s|age|boards?|posts?)?(?![a-z])|لافت|(?:^|\s)(?:ال)?لوح(?:ة|ات)(?!\s+(?:ال)?(?:كهرب|توزيع|تحكم))/;
 // What a design names a place on its land by when no word above names it: acs_site_features._PITCH,
@@ -46,9 +50,10 @@ const tagWords=f=>[f?.id,f?.name].filter(v=>typeof v==='string').join(' ').toLow
 /** What an item of the site is: pool, green, deck, paving, ramp, steps, gate or undrawn, or '' when
  *  it has no word we know. A caption can name a destination («ممشى المسبح») without changing the
  *  surface, so what the item says it is (kind, role, type, use) comes before its id and name. */
-export function siteItemKind(f,industrial=false){
+export function siteItemKind(f,industrial=false,feature=false){
   const own=ownWords(f),wayIn=f.edge&&!f.rect?'':'paving';
   for(const word of own){
+    if(OBJECT.test(word.trim()))return feature?'area':'undrawn';
     if(GATE.test(word)&&(f.edge||rectOf(f.rect)))return 'gate';
     if(RAMP.test(word))return 'ramp';
     if(STEPS.test(word))return 'steps';
@@ -99,12 +104,12 @@ function place(f){
 export const saidName=f=>text(f?.name).trim()||[f?.kind,f?.role,f?.type,f?.use].filter(v=>typeof v==='string'&&ARABIC.test(v)).map(v=>text(v).trim())[0]||'';
 /** The same for an item of site.features, all of them read: an edge with no rectangle marks a gate. */
 export function siteFeatureKind(f,industrial=false){
-  return siteItemKind(f,industrial)||(!f?.rect&&f?.edge?'gate':place(f));
+  return siteItemKind(f,industrial,true)||(!f?.rect&&f?.edge?'gate':place(f));
 }
 /** True for a surface known by its name, an entrance, a court or an outline, whose name is written on it. */
 export const namedPlace=(f,industrial=false)=>{
-  const kind=siteItemKind(f,industrial);
-  return kind?kind==='paving'&&KNOWN_BY_NAME.test(text(f?.name).toLowerCase()):['paving','area'].includes(place(f));
+  const kind=siteItemKind(f,industrial,true);
+  return kind?kind==='area'||kind==='paving'&&KNOWN_BY_NAME.test(text(f?.name).toLowerCase()):['paving','area'].includes(place(f));
 };
 
 /** The finer kind the 3D and the visitor's plan draw a surface as: its parking, porch, planter or yard. */
@@ -182,8 +187,14 @@ export function siteFeatures(site,industrial){
 export function carSurface(f,key=''){
   const tag=[f.kind,f.type,f.role,f.use,f.name,f.id,key].filter(v=>typeof v==='string').join(' ').toLowerCase().replace(/[أإآٱ]/g,'ا').replace(/ـ/g,'');
   if(!PARKING_WORDS.test(tag)||NOT_CAR_WORDS.test(tag))return null;
+  if(siteItemKind(f,false,true)==='area')return null;  // a parking light is not a bay
   const kind=(ownWords(f).find(v=>v.trim())||'').trim();
   if(PAVED_ACCESS.test(kind))return null;
+  // A paved pedestrian connection can refer to parking. Do not divide it
+  // into bays. Keep explicit lots, combined uses and measured stalls.
+  if(kind==='paving'&&!statesStalls(f)&&!ownWords(f).some(w=>PARKING_WORDS.test(w))&&
+      /مشا[ةه]|(?:^|[^a-z])(?:footpaths?|walkways?|pedestrians?|paths?)(?![a-z])/.test(tagWords(f))&&
+      !/^\s*(?:(?:ال)?(?:موقف|مواقف|جراج|كراج)|parking|carport|garage|stall)|و(?:ال)?(?:موقف|مواقف)|and\s+parking/i.test(f.name))return null;
   if(!statesStalls(f)&&(STRUCTURE.test(kind)||/path|walk|pedestrian|ممر|ممشى/.test(kind)||/^\s*(?:ال)?(?:ممر|ممشى|مدخل)(?!.*و(?:موقف|مواقف))/.test(f.name)))return null;
   const own=rectOf(f.rect),stalls=stallList(f).map(s=>rectOf(s&&typeof s==='object'&&!Array.isArray(s)?s.rect:s)).filter(Boolean).map(r=>[...r]);
   if(!own&&!stalls.length)return null;

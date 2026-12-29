@@ -629,7 +629,11 @@ async function openGuestWorkspace() {
     $(id).addEventListener('click', () => { rememberExample(); notice(label); $('status').textContent = label; facts(); });
   }
   const designerInvite = brief => {
-    feedbackMessage('يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته ويرسم المخططات والمجسّم.');
+    if (globalThis.ACS_API?.previewSignIn && decisions.showPreviewRoute()) {
+      feedbackMessage('توزيعات الضيف لا تغطّي هذا الطلب. يمكنك متابعة التصميم بوصفك الأصلي.');
+      return;
+    }
+    feedbackMessage('يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط. سجّل الدخول لتجربة التصميم الكامل بالذكاء الاصطناعي وراجع التكلفة قبل التأكيد.');
     // Only carry the text when the visitor actually follows the sign-in link.
     const link = document.createElement('a');
     link.id = 'guestDesignerInvite'; link.href = '/?signin=1'; link.className = 'guest-invite';
@@ -797,6 +801,7 @@ async function openGuestWorkspace() {
     } else if (recoveredModel) {
       restoring = true;
       try { A.restoreProject(recovered.project, { saved: true }); } finally { restoring = false; }
+      decisions.afterGuestRecovery();
       saveStatus.textContent = 'استُعيد من هذا الجهاز';
       // The untouched example is saved like any draft; it is not the visitor's project,
       // and the bar names it as the example it is.

@@ -54,6 +54,14 @@ async function run(browser, software, size) {
     assert.ok(await items.isHidden());
     assert.equal(await get('#guestConfirmDraw').textContent(),'ارسم');
     await get('#guestConfirmEdit').click();
+    // All these numbers and rooms already occur somewhere in the candidate.
+    // None of them proves a size or a private relationship in another scope.
+    const scoped=['عرض المطبخ ٣ م','حمام بمساحة 20 × 25 متر','لكل غرفة نوم حمام خاص','لكل شقة مصعد خاص'];
+    await submitText(standard+'؛ '+scoped.join('؛ '));
+    assert.deepEqual(await items.locator('li > span').allTextContents(),scoped);
+    assert.equal(await get('#guestConfirmDraw').textContent(),'ارسم المسودة الجزئية');
+    assert.ok(await get('#guestConfirmSizesDesigner').isVisible());
+    await get('#guestConfirmEdit').click();
     const one = 'غرفة نوم واحدة في كل شقة';
     await submitText('عمارة سكنية من 3 أدوار، أبعاد المبنى 24 × 26 متر، شقتان في كل دور. '+one);
     assert.ok((await items.innerText()).includes(one));

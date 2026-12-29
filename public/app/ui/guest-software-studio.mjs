@@ -237,7 +237,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       card.hide();
       field.textContent=error.message;field.hidden=false;field.scrollIntoView({block:'nearest'});
       const designer=!dialog&&!closed&&(error.designer===true||editing&&way||!editing&&/المصمم بالذكاء الاصطناعي/.test(error.message));
-      if(designer) designerWay.hidden=false;
+      if(designer&&!decisions.showPreviewRoute()) designerWay.hidden=false;
       // An empty field is a prompt, not a failure.
       if(text.trim()&&error.question!==true)journey('failed',{surface:'visitor',code:designer?'LOCAL_PROGRAM_UNSUPPORTED':'LOCAL_GENERATION_FAILED'});
       result={ok:false,message:error.message,question:error.question===true};

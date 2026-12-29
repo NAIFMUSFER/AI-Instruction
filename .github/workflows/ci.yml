@@ -524,6 +524,9 @@ jobs:
           bash tools/ci_run.sh --log logs/chromium-browser.log \
                --label "Guest original brief and partial drawing" --runner "node" \
                    tests/remediation/test_guest_unverified_brief.cjs || rc=1
+          bash tools/ci_run.sh --log logs/chromium-browser.log \
+               --label "Guest preview continuation" --runner "node" \
+                   tests/remediation/test_preview_continuation.cjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')

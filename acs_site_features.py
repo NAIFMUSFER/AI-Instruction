@@ -41,6 +41,13 @@ _YARD = re.compile(r"yard|ساحة|فناء|حوش")
 # Structures and furniture do not describe the surface underneath them. A
 # separate deck or parking record at these coordinates keeps its own finish.
 _NON_SURFACE = re.compile(r"canopy|pergola|awning|screen|barrier|seating|مظلة|حاجز|حاجب|جلسة")
+# Explicit object types only. An adjacent pool, garden or parking place in the
+# item's name or id is not another surface. A "pool door" is a door, but a
+# "door landing" remains a landing. Keep in sync with core/site-reading.mjs.
+_OBJECT = re.compile(r"(?:^|[ _-])(?:door|wall|fence|chair|armchair|sofa|bench(?:es)?|table|counter|sink|shower|grill|lamp|light|"
+                     r"light[ _-]?pole|goal|line|slide|swing|fire[ _-]?pit|lounger|umbrella)s?$|^dining$|"
+                     r"^(?:ال)?(?:باب|جدار|سور|سياج|كرسي|مقعد|أريكة|كنبة|طاولة|منضدة|مغسلة|دش|شواية|مصباح|إنارة|عمود إنارة|مرمى|زحليقة|أرجوحة)"
+                     r"(?:$|[ _-]+(?:ال)?(?:مسبح|حديقة|تراس|مواقف|مدخل)(?:$|[ _-]))")
 # A sign is named after what it stands beside («لوحة رصيف 1»): it is a sign, not a dock.
 _SIGN = re.compile(r"(?:^|[^a-z])sign(?:s|age|boards?|posts?)?(?![a-z])|لافت|(?:^|\s)(?:ال)?لوح(?:ة|ات)(?!\s+(?:ال)?(?:كهرب|توزيع|تحكم))")
 PARKING_BAY_KEYS = ("bays", "stalls", "spaces", "count")   # a stated number of bays in one surface
@@ -127,6 +134,8 @@ def _kind(item: dict, fallback: str, measured=False, industrial=False) -> str:
         if not isinstance(value, str):
             continue
         own = value.lower()
+        if _OBJECT.search(own.strip()):
+            return OUTLINE if not fallback else UNDRAWN
         if _GATE.search(own) and (edge or (measured and _rect(item.get("rect")))):
             return "gate"
         if _RAMP.search(own):
@@ -229,11 +238,20 @@ def _parking_reference(item):
     Preserve any explicit stall geometry or stated bay count for review."""
     own = next((item[k].strip().lower() for k in OWN_KEYS
                 if isinstance(item.get(k), str) and item[k].strip()), "")
+    if _kind(item, "", True) == OUTLINE:
+        return True  # The parking lot's light pole is not another parking bay.
     if _PAVED_ACCESS.search(own):
         return True  # Never label a traffic lane as a bay (also excluded by NOT_CAR_WORDS).
     if _states_stalls(item):
         return False
     name = item["name"] if isinstance(item.get("name"), str) else ""
+    # A paved pedestrian connection to parking does not add bays. Preserve
+    # explicit lots, combined uses and the stated stalls handled above.
+    if own == "paving" and not any(isinstance(item.get(k), str) and PARKING_WORDS.search(item[k].lower()) for k in OWN_KEYS):
+        tag = " ".join(v for v in (item.get("id"), name) if isinstance(v, str)).lower()
+        if (re.search(r"مشا[ةه]|(?:^|[^a-z])(?:footpaths?|walkways?|pedestrians?|paths?)(?![a-z])", tag)
+                and not re.search(r"^\s*(?:(?:ال)?(?:موقف|مواقف|جراج|كراج)|parking|carport|garage|stall)|و(?:ال)?(?:موقف|مواقف)|and\s+parking", name, re.I)):
+            return True
     return bool(_NON_SURFACE.search(own) or re.search(r"path|walk|pedestrian|ممر|ممشى", own)
                 or re.match(r"\s*(?:ال)?(?:ممر|ممشى|مدخل)(?!.*و(?:موقف|مواقف))", name))
 
@@ -296,7 +314,7 @@ def _items(site, *, industrial=False) -> list:
         elif _rect(f.get("rect")):
             read = kind or _place(f)
             record = {"kind": read, "name": _js_text(f.get("name")), "rect": list(f["rect"])}
-            if not kind and read in ("paving", OUTLINE) or read == "paving" and _KNOWN_BY_NAME.search(record["name"].lower()):
+            if read == OUTLINE or read == "paving" and (not kind or _KNOWN_BY_NAME.search(record["name"].lower())):
                 record["name"] = said_name(f)
                 record["named"] = True       # its name is what tells it from a path, so it is written on it
             out.append((record, f))

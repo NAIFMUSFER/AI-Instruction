@@ -4,6 +4,7 @@
    value, and which value is meant when the description and a field disagree. Nothing is drawn
    and nothing is sent from here. */
 import { apartmentConfirmation } from '../core/local-apartment.mjs';
+import { previewRoute } from './guest-brief-transfer.mjs';
 
 const $ = id => document.getElementById(id);
 const make = (tag, props = {}, ...children) => {
@@ -45,6 +46,25 @@ const forms = word => {
   return [word,stem,stem.replace(/^(?:ب|ل)?(?:ال)?/u,''),stem.replace(/^لل/u,'')];
 };
 const has = (words, word) => forms(word).some(v => words.has(v));
+
+// A floor count, plot dimension or bedroom count is not evidence for a
+// dimension inside a room. Likewise, the existence of a lift or bathroom
+// cannot prove it belongs to each individual unit or bedroom.
+function localScopeReview(phrase) {
+  const room = /(?:مطبخ|مطابخ|مجلس|مجالس|غرف|صاله|حمام|دور(?:ه|ات)\s+مياه|مكتب|مخزن|مصعد|درج|غسيل|مقلط|طعام|مدخل)/u;
+  if (!room.test(phrase)) return '';
+  // Scope the measurement to the room. A building size followed by
+  // «ومكتب واحد» is not the size of the office.
+  const measure = /عرض|عمق|ارتفاع|طول|مساحه|مساحت|ابعاد|مقاس|صافي|\d\s*(?:م(?:تر|ترا)?|امتار|[×*x]|في\s*\d)(?!\p{L})/u;
+  for (const part of phrase.split(/\s+و(?=\s*(?:ال)?(?:مطبخ|مطابخ|مجلس|غرف|صاله|حمام|دور|مكتب|مخزن|مصعد|درج|مقلط|مدخل|مبني|ارض|شقت|في\s|ب?ارتفاع))/u)) {
+    if (room.test(part) && /\d/u.test(part) && measure.test(part))
+      return 'راجع قياس الفراغ نفسه وتأكد من المقاس الصافي';
+  }
+  if (/(?:ل?كل\s+(?:ال)?غرف|(?:دور|طابق)\s+(?:ال)?(?:ارضي|اول|ثاني|ثالث|رابع|خامس)|(?:مصعد|درج|مدخل).{0,20}خاص|خاص.{0,20}(?:مصعد|درج|مدخل))/u.test(phrase)
+    || (/(?:كل\s+(?:ال)?(?:شقه|دور|طابق))/u.test(phrase) && /(?:مصعد|درج|خاص|مشترك|واحد|غسيل)/u.test(phrase)))
+    return 'راجع توزيع الفراغات وما يخصّ كل غرفة أو شقة أو دور';
+  return '';
+}
 
 export function unverifiedRequirements(text, model) {
   const a = model?.meta?.acs_apartment, w = model?.meta?.acs_warehouse;
@@ -92,11 +112,13 @@ export function unverifiedRequirements(text, model) {
     const numbers = parts.filter(word => /^\d/u.test(word));
     const dimensions = [...normal.matchAll(/(?<![\d.])(\d+(?:\.\d+)?)\s*(?:م(?:تر)?\s*)?(?:×|x|\*|في)\s*(\d+(?:\.\d+)?)/gu)];
     const counts = /(?:^|\s)(?:و)?(?:\d+|اثنان|اثنين|اثنتين|ثلاثه?|اربعه?|خمسه?|سته?)\s*(?:مطابخ|مطبخ|مجلس|مجالس|صاله|صالات|دور(?:ه|ات)\s+مياه|حمام|مكتب|مدخل|درج|مصعد)/u;
+    const scoped = localScopeReview(normal);
     let why;
     if (w?.clear_height_verified===false && /ارتفاع.{0,14}صاف|صافي.{0,8}ارتفاع/u.test(normal)) why = 'لم نتحقق من الارتفاع الصافي';
     else if (w && /(?:مكاتب|مكتب|ادار)/u.test(normal) &&
       /(?:طابق|دور|ميزانين|علوي|فوق|اول|ثان|ثالث)/u.test(normal))
       why = 'راجع الدور المطلوب للمكاتب';
+    else if (scoped) why = scoped;
     else if (counts.test(normal)
       || dimensions.some(([,x,y]) => !pairs.some(([width,depth]) => width === +x && depth === +y))
       || numbers.some(n => !values.has(+n))) why = 'راجع المقاس أو العدد';
@@ -204,6 +226,7 @@ export function installConfirmCard({ place, description, again = () => {}, said 
     + '<button id="guestConfirmDraw" type="button">ارسم</button><button id="guestConfirmEdit" type="button">عدّل</button></div>';
   place(card);
   const actions = card.querySelector('.guest-confirm-actions');
+  const isolated = !!globalThis.ACS_API?.previewSignIn;
   const review = $('guestConfirmReview'), accept = $('guestConfirmAccept'), drawButton = $('guestConfirmDraw');
   accept.addEventListener('change', () => { drawButton.disabled = !review.hidden && !accept.checked; });
   let pending = null, asked = [], source = null;
@@ -243,6 +266,7 @@ export function installConfirmCard({ place, description, again = () => {}, said 
     unsupported.hidden = !notDrawn.length && !sizes.length;
     $('guestConfirmDraw').hidden = !draw;
     $('guestConfirmSizesDesigner')?.remove();
+    actions.querySelector('.guest-preview-route')?.remove();
     isolateMeasurements(card);
     card.dataset.mode = mode;
     card.hidden = false;
@@ -300,7 +324,9 @@ export function installConfirmCard({ place, description, again = () => {}, said 
     const partial = Boolean(items.length || summary.notDrawn?.length || sizes.length || reviewRequired);
     fill('confirm', summary.title, { rows: summary.rows.map(confirmRow), notDrawn: summary.notDrawn || [], sizes, draw, reviewRequired, items });
     drawButton.setAttribute('aria-describedby', 'guestConfirmTitle guestConfirmRows' + ($('guestConfirmUnsupported').hidden ? '' : ' guestConfirmUnsupported') + (items.length ? ' guestRequirementsTitle' : '') + (reviewRequired ? ' guestConfirmReview' : ''));
-    if (partial) {
+    if (partial && isolated) {
+      actions.prepend(previewRoute(description, true));
+    } else if (partial) {
       const designer = make('a', {id:'guestConfirmSizesDesigner',href:'/?signin=1',className:'guest-invite'},
         make('strong', {textContent:sizes.length ? 'صمّم بمقاساتي بالذكاء الاصطناعي' : 'تابع مع المصمم بالذكاء الاصطناعي'}),
         make('small', {textContent:'بعد الدخول راجع الوصف والتكلفة قبل التأكيد. ينتقل النص فقط، فاكتب فيه المقاسات.'}));
@@ -319,9 +345,8 @@ export function installConfirmCard({ place, description, again = () => {}, said 
     drawButton.textContent = sizes.length ? 'ارسم بالمقاسات المقترحة' : partial ? 'ارسم المسودة الجزئية' : 'ارسم';
     if (sizes.length) said('راجع ما فهمناه، ثم اضغط «ارسم بالمقاسات المقترحة» أو «صمّم بمقاساتي».');
     else if (partial) said('راجع ما لم نتحقق منه، ثم اختر «ارسم المسودة الجزئية» أو «تابع مع المصمم».');
-    const route = $('guestConfirmSizesDesigner');
-    // Avoid keyboard activation of a partial drawing by default. On the
-    // isolated preview the account route is hidden, so focus the summary.
+    const route = $('guestConfirmSizesDesigner') || actions.querySelector('.guest-copy-brief');
+    // Avoid keyboard activation of a partial drawing by default.
     actions.scrollIntoView({ block:'nearest' });
     if (route?.getClientRects().length) route.focus({preventScroll:true});
     else if (partial) {
@@ -363,7 +388,8 @@ export function installConfirmCard({ place, description, again = () => {}, said 
       description.value = description.value.trim().replace(/[.،,؛]?$/, '. ') + answer + unit + '.';
       description.dispatchEvent(new Event('input', { bubbles: true }));
     })));
-    if (designer) choices.push(make('li', {}, make('a', { id: 'guestConfirmDesigner', href: '/?signin=1', className: 'guest-invite', textContent: 'صمّم بالذكاء الاصطناعي بعد الدخول' })));
+    if (designer) choices.push(make('li', {}, isolated ? previewRoute(description) :
+      make('a', { id: 'guestConfirmDesigner', href: '/?signin=1', className: 'guest-invite', textContent: 'صمّم بالذكاء الاصطناعي بعد الدخول' })));
     fill('question', 'نحتاج معلومة قبل الرسم', { question: choices.length ? message : message + ' اكتبها في الوصف أو في الحقول.', choices });
     asked = missing;
     asking();

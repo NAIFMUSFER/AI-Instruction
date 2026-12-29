@@ -60,6 +60,18 @@ WAREHOUSE_SITE = {"w": 34, "d": 45, "features": [
     {"id": "cars", "role": "vehicle_lane", "name": "طريق المواقف", "rect": [0, 24, 1.8, 21]},
     {"id": "lane", "type": "traffic_lane", "name": "طريق المسبح", "rect": [32, 24, 2, 21]},
 ]}
+# An accessory can mention a neighbouring surface in its caption, identifier
+# or a compound type. Only the stated basin is excavated.
+FIXTURES_SITE = {"w": 20, "d": 25, "features": [
+    {"kind": "pool", "name": "مسبح الحديقة", "id": "water", "rect": [2, 1, 4, 3]},
+    {"kind": "door", "id": "pool_access", "name": "باب جانبي", "rect": [1, 1, .2, 1]},
+    {"role": "chair", "id": "seat", "name": "كرسي أمام الحديقة", "rect": [7, 2, .6, .6]},
+    {"use": "fence", "id": "gate_fence", "name": "سياج", "edge": "N", "rect": [1, 0, 5, .1]},
+    {"type": "garden_light", "id": "parking_lamp", "name": "مصباح المواقف", "rect": [10, 1, .4, .4]},
+    {"kind": "counter", "id": "worktop", "name": "سطح تحضير", "rect": [11, 2, 1, .5]},
+    {"kind": "باب المسبح", "id": "exit", "rect": [12, 5, .9, .1]},
+    {"kind": "pool_deck", "name": "أرضية التراس", "id": "base", "rect": [2, 4, 4, 2]},
+]}
 MALFORMED = {"garden": [{"name": "x", "rect": [0, 0, -1, 2]}, None, "pool"], "features": "no"}
 
 # Edge cases for the differential check against the page's own reader.
@@ -198,7 +210,7 @@ class SiteReaderTwin(unittest.TestCase):
             {"edge": "N", "x": 5}, {"edge": "N", "x": 19.8, "width": 2}, {"span": [3, 7]}, {"rect": [6, 6, 2, 2]})]
         spoken += [{"w": 20, "d": 25, "features": [dict(item, rect=[1, 1, 3, 3])]} for word in PITCHES + PAVED_PLACES + OUTLINED
                    for item in ({"kind": word}, {"name": word}, {"id": word}, {"kind": "zone", "name": word}, {"kind": word, "name": "بلا"}, {"kind": "court", "name": word})]
-        cases = [OWNER_SITE, PILOT_SITE, MALFORMED, CAPTION_SITE, WAREHOUSE_SITE] + ODD_SITES + spoken + placed
+        cases = [OWNER_SITE, PILOT_SITE, MALFORMED, CAPTION_SITE, WAREHOUSE_SITE, FIXTURES_SITE] + ODD_SITES + spoken + placed
         cases = [[site, industrial] for site in cases for industrial in (False, True)]
         result = subprocess.run([node, "--input-type=module", "-e", JS_READER], cwd=ROOT, check=True,
                                 input=json.dumps(cases).encode(), stdout=subprocess.PIPE)
@@ -298,6 +310,38 @@ class SiteReaderTwin(unittest.TestCase):
 
 
 class SiteFeaturesIn3D(unittest.TestCase):
+    def test_a_pedestrian_connection_to_parking_adds_no_stalls(self):
+        link = {"kind": "paving", "name": "ربط المشاة بجوار المواقف", "rect": [1, 1, 6, 1.5]}
+        lot = {"kind": "parking", "name": "مواقف بجانب عبور المشاة", "rect": [1, 4, 5, 5.5], "bays": 2,
+               "stall_rects": [[1, 4, 2.5, 5.5], [3.5, 4, 2.5, 5.5]]}
+        site = {"w": 20, "d": 15, "features": [link, lot]}
+        self.assertEqual([p["rect"] for p in S.parking(site)], [lot["rect"]])
+        self.assertEqual([row.get("parking", False) for row in S.site_plan(site)], [False, True])
+        self.assertEqual(len(S.drawn_stalls(site)), 2)
+        self.assertEqual(S.parking({"features": [{"kind": "paving", "id": "parking_footpath", "rect": link["rect"]}]}), [])
+        for keep in (dict(link, kind="parking"), dict(link, role="parking"), dict(link, bays=2),
+                     dict(link, name="مواقف بجوار ممر المشاة"), dict(link, name="عبور المشاة ومواقف"),
+                     dict(link, name="Parking lot near pedestrian entry")):
+            self.assertEqual(len(S.parking({"features": [keep]})), 1)
+
+    def test_fixture_neighbours_do_not_create_water_planting_gates_or_parking(self):
+        model = building(FIXTURES_SITE)
+        before = copy.deepcopy(model)
+        site = model["site"]
+        plan, gates, skipped = S.survey(site)
+        self.assertEqual((gates, skipped, S.parking(site)), ([], [], []))
+        self.assertEqual([row["kind"] for row in plan], ["pool"] + ["area"] * 6 + ["deck"])
+        self.assertEqual(plan[-2]["name"], "باب المسبح")
+        self.assertEqual([n["code"] for n in S.undrawn_notes(site)], ["SITE_ITEM_OUTLINE_ONLY"] * 6)
+        _, doc = compile_gltf(model)
+        parts = boxes(doc)
+        self.assertEqual([n for n in parts if n.startswith("SITE|pool|") and n.endswith("|water")],
+                         ["SITE|pool|water|water"])
+        self.assertFalse(any(n.startswith(("SITE|green|", "SITE|gate|", "SITE|parking_stall|")) for n in parts))
+        self.assertEqual({n.split("|")[2] for n in parts if n.startswith("SITE|area|")},
+                         {f["id"] for f in site["features"][1:-1]})
+        self.assertEqual(model, before)
+
     def test_every_named_place_stands_on_the_land_in_the_3d(self):
         site = {"w": 60, "d": 60, "features": [
             {"id": "pitch", "kind": "sports_field", "name": "ملعب كرة قدم", "rect": [30, 5, 20, 30]},

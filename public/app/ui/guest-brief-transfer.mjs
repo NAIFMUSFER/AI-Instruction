@@ -1,5 +1,50 @@
 // An explicit, one-use handoff from the visitor to the owner of a private project.
 // Never use localStorage as a fallback. It is shared across tabs and accounts.
+// An isolated build cannot transfer sessionStorage to the official site.
+// Only a deliberate copy touches the clipboard. Navigation is a separate action.
+export function previewRoute(field, partial=false){
+  const box=document.createElement('section');
+  box.className='guest-preview-route';
+  const add=(tag,text)=>{
+    const el=document.createElement(tag);
+    el.textContent=text;
+    box.append(el);
+    return el;
+  };
+  const title=add('strong',partial?'المسودة المحلية تغطّي جزءًا من وصفك فقط.':'توزيعات الضيف لا تغطّي طلبك بالكامل. لم نغيّر الرسم.');
+  box.setAttribute('aria-label',title.textContent);
+  add('p','لتجربة التصميم الكامل بالذكاء الاصطناعي، انسخ وصفك ثم سجّل الدخول في الموقع الرئيسي والصقه في مشروعك.');
+  const copy=add('button','نسخ الوصف');
+  copy.type='button';
+  copy.className='guest-copy-brief';
+  const link=add('a','تسجيل الدخول للتصميم الكامل ↗');
+  link.className='guest-open-designer';
+  link.href=globalThis.ACS_API.previewSignIn;
+  link.target='_blank';
+  link.rel='noopener noreferrer';
+  link.referrerPolicy='no-referrer';
+  add('small','يفتح الموقع في تبويب جديد. لا ينتقل وصفك تلقائيًا. راجع التكلفة قبل تأكيد التصميم.');
+  const status=add('p','');
+  status.setAttribute('role','status');
+  let attempt=0;
+  copy.addEventListener('click',async()=>{
+    const text=field.value, token=++attempt;
+    if(!text.trim())return;
+    const current=()=>token===attempt && box.isConnected && !box.hidden && field.value===text;
+    status.textContent='';
+    try{
+      await navigator.clipboard.writeText(text);
+      if(current())status.textContent='تم نسخ الوصف. ألصقه في مشروعك بعد الدخول.';
+    }catch{
+      if(!current())return;
+      status.textContent='تعذّر النسخ التلقائي. حدّدنا وصفك، اختر «نسخ» من جهازك.';
+      field.focus();
+      field.select();
+    }
+  });
+  return box;
+}
+
 const lifetime=15*60*1000;
 const key='acs_carry_brief', stamp='acs_carry_origin';
 function clear(){

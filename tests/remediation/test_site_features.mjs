@@ -93,6 +93,44 @@ console.log('PASS: site.features are read too, and «سطح المسبح» is th
   assert.deepEqual(siteBandLayout(markers).gates.map(g=>g.side),['W']);
 }
 
+// Explicit objects keep their outlines. A nearby surface in a caption or id
+// cannot create a second pool, hole in a wall, garden bed, or car stall.
+{
+  const {siteBandLayout,siteKind} = await import('../../public/app/core/site-plan.mjs');
+  const {stageSite} = await import('../../public/app/render/staging-plan.mjs');
+  const objects=['door','wall','fence','bench','pool_chair','sofa','table','garden_light','sink','counter','باب المسبح','سياج','طاولة'];
+  const features=objects.map((type,i)=>({type,id:'pool_'+i,name:'بجوار الحديقة والمواقف',rect:[i+1,1,.6,.7]}));
+  const site={w:30,d:22,features};
+  const before=structuredClone(site);
+  const layout=siteBandLayout(site);
+  assert.deepEqual(layout.drawn,{area:objects.length});
+  assert.deepEqual(layout.surfaces.map(s=>s.rect),features.map(f=>f.rect));
+  assert.ok(context.siteFeatures(site).every(f=>f.kind==='area'&&f.named));
+  assert.deepEqual(context.siteParking(site),[]);
+  assert.deepEqual(stageSite(features),[]);
+  assert.equal(siteKind({role:'dining',name:'غرفة طعام'}),null,'a room stays a room');
+  assert.equal(context.siteFeatureKind({kind:'door_landing',name:'بسطة المدخل'}),'paving');
+  assert.equal(context.siteFeatureKind({kind:'سياج نباتي'}),'green');
+  assert.equal(context.siteFeatureKind({kind:'path',role:'light',name:'ممشى المسبح'}),'paving');
+  assert.equal(context.siteFeatureKind({kind:'zone',name:'مسبح'}),'pool');
+  assert.deepEqual(site,before);
+}
+
+{
+  const {siteBandLayout} = await import('../../public/app/core/site-plan.mjs');
+  const link={kind:'paving',name:'ربط المشاة بجوار المواقف',rect:[1,1,6,1.5]};
+  const lot={kind:'parking',name:'مواقف بجانب عبور المشاة',rect:[1,4,5,5.5],bays:2};
+  const site={w:20,d:15,features:[link,lot]};
+  assert.deepEqual(context.siteParking(site).map(p=>p.rect),[lot.rect]);
+  assert.deepEqual(siteBandLayout(site).drawn,{paving:1,parking:1});
+  assert.deepEqual(siteBandLayout(site).surfaces.map(f=>f.stalls||0),[0,2]);
+  assert.equal(context.carSurface({kind:'paving',id:'parking_footpath',rect:link.rect}),null);
+  for(const keep of [{...link,kind:'parking'},{...link,role:'parking'},{...link,bays:2},
+    {...link,name:'مواقف بجوار ممر المشاة'},{...link,name:'عبور المشاة ومواقف'},{...link,name:'Parking lot near pedestrian entry'}]){
+    assert.ok(context.carSurface(keep),'preserve declared parking and combined uses');
+  }
+}
+
 // Audit 2026-12-25: the 3D and the visitor's plan had a table of their own beside this reading: an
 // electrical room was a lawn on the plan and missing from the 3D, stalls stopped at 12, and a walk
 // to the parking was a car park.

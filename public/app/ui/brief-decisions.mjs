@@ -3,6 +3,7 @@ import {decide, designOutline, localAccessRequest, reviewBrief, splitDecisions} 
 import {familySize,householdBasis,householdNames} from '../core/household.mjs';
 import { closedRequest, readBuildingType, unplaced } from '../core/building-type.mjs';
 import { OTHER_BUILDING } from '../generated/building-words.mjs';
+import {previewRoute} from './guest-brief-transfer.mjs';
 
 function differentDistribution(questions){
   const q=questions.find(item=>item.id==='scope');
@@ -51,9 +52,13 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
   const skipped=new Set();
   const waiting=q=>!q.answer&&(q.required||!skipped.has(q.id));
   // The in-progress guest text belongs to one history entry, never all projects.
+  function pendingText(){
+    const scope=window.ACS_AUTH?.storageScope?.(), state=historyState();
+    return scope && state?.acsScope===scope && typeof state.acsDescription==='string'?state.acsDescription:null;
+  }
   if(guest){
     const scope=window.ACS_AUTH?.storageScope?.();
-    if(!field.value && scope && historyState()?.acsScope===scope && typeof historyState()?.acsDescription==='string')field.value=historyState().acsDescription;
+    if(!field.value)field.value=pendingText()??'';
     const remember=()=>{
       try{window.history.replaceState({...historyState(),acsScope:scope,acsDescription:field.value},'');}catch(e){}
     };
@@ -65,6 +70,18 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
   panel.setAttribute('aria-label','مراجعة الوصف قبل التصميم');
   const status=node('p',panel);
   status.setAttribute('role','status');
+  const isolated=guest&&!!globalThis.ACS_API?.previewSignIn;
+  const reason=guest&&!isolated?node('p',panel):null;
+  if(reason)reason.hidden=true;
+  let preview;
+  function offerPreview(){
+    if(!isolated)return false;
+    if(!preview?.isConnected){
+      preview=previewRoute(field);
+      status.after(preview);
+    }
+    return true;
+  }
   // A sign-in link, never a submit. The guest can start from their words
   // without agreeing to this device's layout or completing its questions.
   const direct=guest?node('a',panel):null;
@@ -72,8 +89,8 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     direct.id='guestDirectDesign';
     direct.href='/?signin=1';
     direct.hidden=true;
-    node('strong',direct,'صمّم بالذكاء الاصطناعي بعد تسجيل الدخول');
-    node('small',direct,'ينتقل النص فقط. اكتب فيه المقاسات وعدد الأدوار، وراجع الوصف والتكلفة في مشروعك قبل التأكيد.');
+    node('strong',direct,'سجّل الدخول للتصميم الكامل بالذكاء الاصطناعي');
+    node('small',direct,'ينتقل النص فقط. اختر «استخدام وصف الزائر» في مشروعك وراجع التكلفة قبل التأكيد.');
   }
   function read(){
     if(field.value.length>60000)throw new Error('الوصف طويل جدًا للمراجعة المحلية. اختصره إلى ٦٠ ألف حرف أو أقل.');
@@ -157,6 +174,8 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     delete panel.dataset.review;
     if(guest){
       direct.hidden=true;
+      if(reason)reason.hidden=true;
+      preview?.remove();
       direct.className='';
       delete panel.dataset.account;
       if(panel.dataset.buildingOnly){
@@ -172,8 +191,8 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     const {facts,questions,warnings}=model;
     inviteHousehold(body,model);
     for(const message of warnings)node('p',body,message).setAttribute('role','alert');
-    if(facts.length){
-      const details=node('details',body);
+    const details=facts.length?node('details',body):null;
+    if(details){
       node('summary',details,'هذا اللي فهمناه من وصفك');
       const list=node('ul',details);
       for(const fact of facts)node('li',list,fact);
@@ -193,17 +212,27 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     launch.textContent=remaining?(remaining===questions.length?'ابدأ الأسئلة':'تابع الأسئلة')+' · '+number(remaining):
       questions.length?'مراجعة الإجابات والموجز':'عرض موجز التصميم';
     const offer=guest&&guestOffer(model,field.value);
-    if(guest)direct.hidden=!!closedRequest(model.original);
+    if(guest)direct.hidden=isolated||!!closedRequest(model.original);
     if(offer){
       panel.dataset.account=remaining?'pending':'ready';
+      if(!offerPreview()){
+        reason.textContent='توزيعات الضيف الجاهزة لا تغطّي كل تفاصيل وصفك.'+(offer.note?'':' تصميم هذا المبنى يحتاج حسابًا مجانيًا.');
+        reason.hidden=false;
+        direct.className='cw-guest-continue';
+      }
       if(offer.note)node('p',body,offer.note).className='cw-guest-limit';
       if(offer.buildingOnly&&!remaining&&guestSubmit){
         panel.dataset.buildingOnly='true';
         guestSubmit.textContent='رسم المبنى فقط على جهازي';
       }
       if(fieldsHint)body.append(fieldsHint);
-      node('p',body,(offer.note?'':'تصميم هذا المبنى يحتاج حسابًا مجانيًا. ')+'بعد الدخول اختر «استخدام وصف الزائر» في مشروعك.');
-      direct.className='cw-guest-continue';
+      if(facts.length>8){
+        button(details,'العودة إلى خيارات التصميم',()=>{
+          const target=preview?.isConnected?preview.querySelector('button'):direct;
+          target.focus({preventScroll:true});
+          target.scrollIntoView({block:'center'});
+        });
+      }
     }else if(!guest)node('p',body,'مراجعة مجانية قبل التصميم').className='cw-muted';
     if(guest&&(!offer||panel.dataset.buildingOnly)){
       node('p',body,'المسودة على جهازك محدودة بتوزيعات جاهزة ولا تستخدم الذكاء الاصطناعي.').className='guest-local-scope';
@@ -438,7 +467,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
         // Finish the review without drawing, signing in or spending anything.
         // A deliberate press of the next action is still required. Escape and
         // × keep their normal focus return to the question launcher.
-        const next=guest?panel.querySelector('.cw-guest-continue')||guestSubmit:
+        const next=guest?panel.querySelector('.cw-guest-continue,.guest-copy-brief')||guestSubmit:
           panel.closest('#cwDesigner')?.querySelector('#cwDesignFull');
         if(!next||next.disabled||!next.getClientRects().length)return;
         next.focus({preventScroll:true});
@@ -510,12 +539,32 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
   field.addEventListener('input',()=>{
     clearTimeout(timer);
     if(direct)direct.hidden=true;
+    if(reason)reason.hidden=true;
+    preview?.remove();
     if(!writing){skipped.clear();close();}
     if(!field.value.trim()){history=[];render();return;}
     timer=setTimeout(render,220);
   });
   return {
     render,errorMessage,
+    afterGuestRecovery(){
+      // Auto-recovery puts the last drawn model back. In this same history
+      // entry the guest may already have started (or cleared) another brief.
+      if(!guest)return;
+      const pending=pendingText();
+      if(pending!==null)field.value=pending;
+      render();
+    },
+    // A renderer may discover unsupported details after the first review.
+    // Keep the description and the next action together, including on mobile.
+    showPreviewRoute(){
+      if(!isolated||!field.value.trim()||closedRequest(field.value))return false;
+      if(timer!=null)render();
+      offerPreview();
+      preview.querySelector('button').focus({preventScroll:true});
+      preview.scrollIntoView({block:'center'});
+      return true;
+    },
     restore(saved){skipped.clear();history=Array.isArray(saved?.history)?saved.history.slice(-40):[];close();render();},
     snapshot(){
       const {original,answers}=splitDecisions(field.value);
