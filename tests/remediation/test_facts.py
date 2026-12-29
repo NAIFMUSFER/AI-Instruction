@@ -287,6 +287,18 @@ class Guards(unittest.TestCase):
         self.assertEqual(one("مصعد بدون غرفة ماكينة", kind="element", role="lift")["why"], [], "it is the machine room that he refuses")
         self.assertEqual(one("لا يقل عن 3 غرف نوم", kind="rooms", role="bedroom", value=3, bound="min")["why"], [], "a limit refuses nothing")
 
+    def test_g4_a_refusal_in_a_kind_that_can_not_be_refused(self):
+        for text, given, name in (("ما نبي المدخل من الشمال", dict(kind="entrance", side="N"), "المدخل الرئيسي من الشمال"),
+                                  ("ما ابي مجلس 4 في 4", dict(kind="room_size", role="majlis", w=4, d=4), "المجلس 4 × 4 م صافيًا"),
+                                  ("ما نبي ارتفاع الدور 3 متر", dict(kind="height", what="floor", value=3), "ارتفاع الدور 3 م")):
+            with self.subTest(text):
+                reading = read(text, dict(given, quote=text))
+                self.assertEqual(reading["lines"][0]["why"], ["G4"])
+                self.assertEqual(reading["questions"][0]["text"], "كتبتَ «%s»، وفهمنا: %s. هل هذا صحيح؟" % (text, name))
+                self.assertEqual(F.rows(text, reading)[0]["metric"], BC.NONE_STATED)
+        for text, given in (("المجلس لا يقل عن 4 في 4", dict(kind="room_size", role="majlis", w=4, d=4, bound="min")), ("بدون أدوار علوية", dict(kind="storeys", total=1))):
+            self.assertNotIn("G4", one(text, **given)["why"])
+
     def test_g5_the_scope_left_out(self):
         text = "كل دور فيه شقتين\nكل شقة ٣ غرف نوم ومجلس"
         reading = read(text, fact("flats", "شقتين", value=2), fact("rooms", "٣ غرف نوم", role="bedroom", value=3), fact("rooms", "ومجلس", role="majlis"))
@@ -310,6 +322,29 @@ class Guards(unittest.TestCase):
         self.assertEqual(self.why("كل شقة فيها حمامين", fact("rooms", "حمامين", role="bathroom", value=2, scope="floor", scope_quote="كل شقة")), ["G5"])
         self.assertEqual(self.why("الأدوار العلوية فيها حمامين", fact("rooms", "حمامين", role="bathroom", value=2, scope="upper", scope_quote="الأدوار العلوية")), [])
 
+    def test_g5_storeys_he_counts_from_the_street(self):
+        text = "فيلا دورين، الدور الأول مجلس ومطبخ، والدور الثاني 4 غرف نوم"
+        def facts(first, second):
+            return (fact("storeys", "دورين", total=2), fact("rooms", "مجلس", role="majlis", scope="storey:%d" % first, scope_quote="الدور الأول"),
+                    fact("rooms", "4 غرف نوم", role="bedroom", value=4, scope="storey:%d" % second, scope_quote="والدور الثاني"))
+        self.assertEqual([x["why"] for x in read(text, *facts(0, 1))["lines"]], [[], [], []])
+        asked = read(text, *facts(1, 2))                                  # no plan of two storeys has a second storey above the ground
+        self.assertEqual([x["why"] for x in asked["lines"]], [[], ["G5"], ["G5"]])
+        self.assertEqual([(q["text"], q["choices"][0]["code"]) for q in asked["questions"]],
+                         [("كتبتَ «مجلس». هل هذا للدور الأرضي وحده أم للمبنى كله؟", "storey:0"),
+                          ("كتبتَ «4 غرف نوم». هل هذا العدد للدور الأول فوق الأرضي وحده أم للمبنى كله؟", "storey:1")])
+        for named in ("فيلا دورين، الأرضي مجلس، والدور الأول 4 غرف نوم", "فيلا 3 أدوار، والدور الأول 4 غرف نوم", "عندي دور، وأبي فوقه، والدور الأول 4 غرف نوم"):
+            with self.subTest(named):
+                beds = fact("rooms", "4 غرف نوم", role="bedroom", value=4, scope="storey:1", scope_quote="والدور الأول")
+                self.assertEqual(self.why(named, beds), [])
+                self.assertEqual(self.why(named, dict(beds, scope="storey:0")), ["G5"])
+
+    def test_g5_asks_of_a_number_only_where_there_is_one(self):
+        text = "كل شقة 3 غرف نوم ومجلس"
+        reading = read(text, fact("rooms", "3 غرف نوم", role="bedroom", value=3), fact("rooms", "ومجلس", role="majlis"))
+        self.assertEqual([q["text"] for q in reading["questions"]],
+                         ["كتبتَ «3 غرف نوم». هل هذا العدد لكل شقة أم للمبنى كله؟", "كتبتَ «ومجلس». هل هذا لكل شقة أم للمبنى كله؟"])
+
     def test_g5_an_only_line_is_not_asked(self):
         text = "كل دور شقتين، والأخير فيه 3 غرف نوم"
         self.assertEqual(self.why(text, fact("rooms", "3 غرف نوم", role="bedroom", value=3, only="والأخير")), [])
@@ -330,6 +365,12 @@ class Guards(unittest.TestCase):
                 self.assertEqual([x["why"] for x in reading["lines"]], [["G7"], ["G7"]])
                 self.assertEqual([(q["n"], [c["code"] for c in q["choices"]]) for q in reading["questions"]], [(1, ["n1", "n2"])])
                 self.assertEqual(reading["questions"][0]["text"], "كتبتَ «%s» وكتبتَ «%s». أيهما تريد؟" % (one_["quote"], two["quote"]))
+        text = "فيلا دورين، الأرضي مجلس، والدور الثاني 4 غرف نوم"
+        beds = fact("rooms", "4 غرف نوم", role="bedroom", value=4, scope="storey:2", scope_quote="والدور الثاني")
+        reading = read(text, fact("storeys", "دورين", total=2), beds)
+        self.assertEqual([x["why"] for x in reading["lines"]], [["G7"], ["G7"]], "a storey the building has not")
+        self.assertEqual([q["text"] for q in reading["questions"]], ["كتبتَ «دورين» وكتبتَ «والدور الثاني». أيهما تريد؟"])
+        self.assertEqual([x["why"] for x in read(text.replace("دورين", "3 أدوار"), fact("storeys", "3 أدوار", total=3), beds)["lines"]], [[], []])
         apart = read("مكاتب دورين جنب مستودع دور واحد", fact("storeys", "دورين", total=2, only="مكاتب"), fact("storeys", "دور واحد", total=1))
         self.assertEqual([x["why"] for x in apart["lines"]], [[], []])
         same = read("أرض 20 في 30 يعني 600 متر", fact("plot", "أرض 20 في 30", w=20, d=30), fact("plot", "600 متر", area=600))
@@ -344,6 +385,35 @@ class Guards(unittest.TestCase):
                 self.assertEqual(self.why(text, dict(given, bound=bound)), [])
         self.assertEqual(self.why("الارتداد الأمامي لا يقل عن 3 متر", fact("setback", "الارتداد الأمامي لا يقل عن 3 متر", side="front", value=3)), [],
                          "a setback is a least distance already")
+
+    def test_g8_the_words_after_his_number(self):
+        for text, given, bound in (("4 غرف نوم على الأقل", dict(kind="rooms", role="bedroom", value=4), "min"), ("20 موقف كحد أدنى", dict(kind="parking", value=20), "min"),
+                                   ("3 أدوار كحد أقصى", dict(kind="storeys", total=3), "max"), ("حوالي 4 غرف نوم", dict(kind="rooms", role="bedroom", value=4), "about"),
+                                   ("ما أبي أكثر من ثلاث أدوار", dict(kind="storeys", total=3), "max")):
+            with self.subTest(text):
+                self.assertEqual(one(text, **given)["why"], ["G8"])
+                self.assertEqual(one(text, **given, bound=bound)["why"], [])
+        text = "4 غرف نوم ومجلس على الأقل 5 × 6"                           # the limit is the majlis's
+        self.assertEqual(self.why(text, fact("rooms", "4 غرف نوم", role="bedroom", value=4)), [])
+        reading = read("نبي 20 موقف كحد أدنى", fact("parking", "20 موقف", value=20))
+        self.assertEqual(reading["questions"][0]["text"], "كتبتَ «20 موقف كحد أدنى»، وفهمنا: 20 موقف سيارة. هل هذا صحيح؟")
+
+    def test_g8_later_and_if_possible(self):
+        for text, given, when in (("مصعد مستقبلًا", dict(kind="element", role="lift"), "later"), ("مسبح إن أمكن", dict(kind="element", role="pool"), "optional")):
+            with self.subTest(text):
+                self.assertEqual(one(text, **given)["why"], ["G8"])
+                self.assertEqual(one(text, **given, when=when)["why"], [])
+        text = "مصعد ومسبح مستقبلًا"
+        self.assertEqual(self.why(text, fact("element", "مصعد", role="lift")), [], "it is the pool that waits")
+        self.assertEqual(read(text, fact("element", "ومسبح", role="pool"))["questions"][0]["text"], "كتبتَ «ومسبح مستقبلًا»، وفهمنا: مسبح. هل هذا صحيح؟")
+
+    def test_g8_half_a_storey(self):
+        for text, given in (("فيلا دور ونص", fact("storeys", "دور", total=1)), ("فيلا دورين ونص", fact("storeys", "دورين ونص", total=2)), ("فيلا دور وربع", fact("storeys", "فيلا دور", total=1))):
+            with self.subTest(text):
+                reading = read(text, given)
+                self.assertEqual(reading["lines"][0]["why"], ["G8"])
+                self.assertIn(text.split()[-1] + "»، وفهمنا: ", reading["questions"][0]["text"])
+        self.assertEqual(self.why("دورين ونصيب الورثة شقة", fact("storeys", "دورين", total=2)), [])
 
     def test_g9_another_thing_side_or_kind(self):
         for text, good, bad in (("3 غرف نوم", dict(kind="rooms", role="bedroom", value=3), dict(kind="rooms", role="kitchen", value=3)),
@@ -531,6 +601,11 @@ class RightReadings(unittest.TestCase):
                 self.told(text, *facts)
                 self.assertEqual([(q["n"], q["why"]) for q in self.reading["questions"]], [(1, "parts")])
                 self.assertEqual(self.reading["questions"][0]["text"], "كتبتَ «%s» عن جزء من المبنى. كم دورًا في المبنى كله؟" % facts[0]["quote"])
+
+    def test_storeys_of_every_villa_ask_for_nothing(self):
+        text = "5 فلل كل فيلا 3 أدوار"
+        reading = read(text, fact("flats", "5 فلل", value=5), fact("storeys", "3 أدوار", total=3, scope="flat", scope_quote="كل فيلا"))
+        self.assertEqual((reading["questions"], [x["why"] for x in reading["lines"]]), ([], [[], []]), "he has said how many storeys, of every villa")
 
 
 # ── the tables ───────────────────────────────────────────────────────────────

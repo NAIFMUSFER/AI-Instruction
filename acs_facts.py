@@ -550,15 +550,12 @@ def g4(text, fact):
     if refused(fact):
         return not refusals(low) and 0.0 not in _said_for(fact["kind"], fact["quote"]) and not _zero(low)
     found = refusals(low)
-    if not found or fact["kind"] not in _ASKABLE or "bound" in fact:
+    if not found or fact["kind"] in ("storeys", "wish", "unclear") or "bound" in fact:
         return False                                       # «شقتين لا أكثر»: the word is the bound
     thing = _own_words(fact)
     thing = thing and thing.search(low)                    # «مصعد بدون غرفة ماكينة» does not refuse the lift
     return not thing or found[0][0] < thing.start() or bool(_AFTER.search(low, thing.end())) \
         or any(m[3] in ("ruled", "unclear") for m in BC.ruled_mentions(low))
-
-
-_ASKABLE = tuple(name for name, kind in KINDS.items() if "state" in kind.get("codes", ()))
 
 
 def _zero(low):
@@ -570,13 +567,28 @@ def g5(text, fact):
     if fact.get("only"):
         return None
     if fact.get("scope"):
-        return _other_scope(fact["scope"], scopes_in(fact.get("scope_quote", "")))
+        return _other_scope(fact["scope"], _his_storeys(text, scopes_in(fact.get("scope_quote", ""))))
     counted = fact["kind"] in ("flats", "parking", "element", "building") and any(k in fact for k in ("value", "area", "w"))
     if refused(fact) or not (counted or fact["kind"] == "rooms"):
         return None
     low, own = said(text).low, {None, "flat" if fact["kind"] == "flats" else None}
     found = [scope_at(low, a, b) for a, b in places(text, fact["quote"])]
     return found[0] if found and not own & set(found) else None
+
+
+def _his_storeys(text, found):
+    """The scopes with the storeys counted from the ground storey, as ACS counts them."""
+    if not _from_one(said(text).low):
+        return found
+    return tuple("storey:%d" % (int(s[7:]) - 1) if s.startswith("storey:") else s for s in found)
+
+
+@functools.lru_cache(maxsize=512)
+def _from_one(low):
+    """«فيلا دورين، الدور الأول مجلس والدور الثاني 4 غرف نوم»: with no ground storey named, and as many
+    storeys as the highest he names, his first storey is the one at the street."""
+    named = {_order(m.group("o")) for m in _STOREYS.finditer(low)}
+    return bool(BC._NAMED_FLOOR.search(low)) and not re.search(r"(?<!\w)\w{0,3}ارضي(?!\w)", low) and BC._levels_said(low) == {max(named, default=0)}
 
 
 def _other_scope(scope, found):
@@ -593,19 +605,42 @@ def g6(text, fact):
     return bool(found) and all("\n" in him.low[a:b] for a, b in found)
 
 
+_BEFORE = (("min", BC._AT_LEAST_BEFORE), ("max", PL._AT_MOST_BEFORE), ("about", BC._ABOUT_BEFORE))
+_COUNTED = r"[^\s\d،,.؛;:]*(?: (?!و)[^\s\d،,.؛;:]+){0,3}?"      # «4 غرف نوم على الأقل»: the thing, then its limit
+_AFTERWARDS = tuple((limit, re.compile(_COUNTED + p.pattern.removeprefix("^")))
+                    for limit, p in (("min", BC._AT_LEAST_AFTER), ("max", PL._AT_MOST_AFTER), ("about", BC._ABOUT_AFTER)))
+_HALF_MORE = re.compile(_AND + _any(BC._HALF) + r"(?!\w)")
+_NEXT = re.compile(r"[\n.،,؛;]| و")
+
+
 def g8(text, fact):
-    """«لا يقل عن» or «لا يزيد عن» right before its number, and another bound in the fact."""
+    """The words of his (from, to) that change the fact and that it leaves out: a limit beside its number,
+    «later» or «if possible» after its thing, half a storey, or storeys he wants no more of."""
     if refused(fact):
-        return False
+        return None
     low, bound = said(text).low, fact.get("bound") or ("min" if fact["kind"] == "setback" else None)
     wanted = [fact[k] for k in _NUMBERS if type(fact.get(k)) in (int, float)]
     for a, b in places(text, fact["quote"]):
-        for x in [x for x, _, values in numbers(low) if a <= x < b and any(n in values for n in wanted)]:
-            before = low[max(0, x - 40):x]
-            for limit, words in (("min", BC._AT_LEAST_BEFORE), ("max", PL._AT_MOST_BEFORE)):
-                if words.search(before) and bound != limit:
-                    return True
-    return False
+        for x, y in [(x, y) for x, y, values in numbers(low) if a <= x < b and any(n in values for n in wanted)]:
+            for limit, words in _BEFORE:
+                m = words.search(low[max(0, x - 40):x])
+                if m and bound != limit:
+                    return min(a, max(0, x - 40) + m.start()), b
+            for limit, words in _AFTERWARDS:
+                m = words.match(low, y)
+                if m and bound != limit:
+                    return a, max(b, m.end())
+            if fact["kind"] == "storeys" and not bound and any(a <= at < x for at, _ in refusals(low)):
+                return a, b                                # «ما نبي أكثر من 3 أدوار»
+        half = fact["kind"] == "storeys" and (_HALF_MORE.search(low, a, b) or _HALF_MORE.match(low, b))
+        if half:
+            return a, max(b, half.end())
+        thing = _own_words(fact)
+        at = (thing and thing.search(low, a, b) or re.compile("$").search(low, b, b)).end()
+        when = "when" not in fact and next(filter(None, (p.match(_NEXT.split(low[at:at + 30])[0]) for p in (BC._RESERVED, BC._OPTIONAL))), None)
+        if when:
+            return a, max(b, re.compile(r"\w*").match(low, at + when.end()).end())      # the pattern knows the word's stem
+    return None
 
 
 _KNOWN = {**{key: re.compile(row[1]) for key, row in BC.FAMILIES.items()},
@@ -654,7 +689,7 @@ def guards(text, fact):
 
 def g7(facts):
     """{place: place of the other} of the lines that cannot both be true: two numbers of storeys, two
-    areas of the land, one thing asked for and refused in one place."""
+    areas of the land, a storey above those he counts, one thing asked for and refused in one place."""
     out = {}
     whole = [(i, f) for i, f in facts if not narrowed(f) and "when" not in f]
     for at, (i, f) in enumerate(whole):
@@ -670,6 +705,9 @@ def _clash(one, two):
     if one["kind"] == two["kind"] == "plot":
         a, b = _land(one), _land(two)
         return bool(a and b) and abs(a - b) > BC.AREA_TOL * max(a, b)
+    for storeys, other in ((one, two), (two, one)):
+        if storeys["kind"] == "storeys" and storeys.get("bound") in (None, "max") and str(other.get("scope")).startswith("storey:"):
+            return int(other["scope"][7:]) >= _storeys(storeys)
     things = [_thing(f) for f in (one, two)]
     return things[0] is not None and things[0] == things[1] and refused(one) != refused(two)
 
@@ -757,13 +795,16 @@ def _missing(lines):
     if land and not any(_land(x["fact"]) for x in land) and len({k for x in land for k in ("w", "d") if k in x["fact"]}) == 1:
         yield "side", land[0]
     storeys = [x for x in lines if x["fact"]["kind"] == "storeys" and x["fact"].get("when") != "you_choose"]
-    if storeys and all(narrowed(x["fact"]) for x in storeys) and storeys[0]["state"] == "read":
+    if storeys and all(x["fact"].get("only") for x in storeys) and storeys[0]["state"] == "read":      # «كل فيلا 3 أدوار» is said of all
         yield "parts", storeys[0]
 
 
 def _question(text, line, other):
     fact, words, quote = line["fact"], SPEC["questions"], _cut(line["quote"])
     why = min(line["why"], key=_FIRST.index)
+    if why == "G8":
+        x, y = said(text).span(*g8(text, fact))
+        quote = _cut(text[x:y])                            # with the word the fact leaves out: «مصعد مستقبلًا»
     if fact["kind"] == "unclear":
         if why == "G1":
             return None                                    # no word of it is his: there is nothing to ask
@@ -773,13 +814,13 @@ def _question(text, line, other):
         return out(words["not_said"].format(text=line["text"]), _choices("yes", "no"), quote if why == "G6" else "")
     if why == "G5":
         code, name = _scope_answer(text, fact)
-        return out(words["scope"].format(quote=quote, scope=name), [{"code": code, "text": name}] + _choices("building"))
-    if why == "G4":
+        return out(words["scope" if fact["kind"] in _NAMED and "value" in fact else "scope_of_it"].format(quote=quote, scope=name), [{"code": code, "text": name}] + _choices("building"))
+    if why == "G4" and "state" in KINDS[fact["kind"]].get("codes", ()):
         return out(words["refused"].format(quote=quote, name=_name(text, fact)), _choices("asked", "ruled_out"))
     if why == "G7":
-        second = _cut(other["quote"])
-        return out(words["two"].format(quote=quote, other=second),
-                   [{"code": "n%d" % line["n"], "text": quote}, {"code": "n%d" % other["n"], "text": second}])
+        his = [_cut(x["fact"]["scope_quote"] if y["fact"]["kind"] == "storeys" != x["fact"]["kind"] else x["quote"])
+               for x, y in ((line, other), (other, line))]               # «دورين» against «الدور الثاني», not against what stands in it
+        return out(words["two"].format(quote=his[0], other=his[1]), [{"code": "n%d" % x["n"], "text": q} for x, q in zip((line, other), his)])
     if why == "unclear":
         return out(words["unclear"].format(quote=quote), [])
     return out(words["understood"].format(quote=quote, text=line["text"]), _choices("yes", "no"))
@@ -793,7 +834,8 @@ def _scope_answer(text, fact):
     """(code, «لكل دور») of the scope his words name."""
     code = g5(text, fact)
     if code.startswith("storey:"):
-        return code, SPEC["answers"]["storey"].format(name="ل" + BC.floor_name(int(code[7:])).removeprefix("ال"))
+        name = "ل" + BC.floor_name(int(code[7:])).removeprefix("ال")
+        return code, SPEC["answers"]["storey_above" if code != "storey:0" and _from_one(said(text).low) else "storey"].format(name=name)
     flat = code == "flat" and "شق" in said(fact.get("scope_quote") or text).low
     return code, SPEC["answers"]["unit" if code == "flat" and not flat else code]
 
