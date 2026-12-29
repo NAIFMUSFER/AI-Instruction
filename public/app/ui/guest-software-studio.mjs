@@ -246,13 +246,16 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   const writeAgain=text=>{
     if(revision.open)revision.close();
     $('guestSoftwarePrompt').hidden=false;
-    if(text){description.value=text;description.dispatchEvent(new Event('input',{bubbles:true}));}
+    const unsent=description.value.trim();
+    if(text){description.value=text+(unsent&&unsent!==sent&&!text.includes(unsent)?'\n'+unsent:'');description.dispatchEvent(new Event('input',{bubbles:true}));}
     $('guestSoftwarePrompt').scrollIntoView({block:'start'});
     description.focus();description.setSelectionRange(description.value.length,description.value.length);
   };
   const editStep={id:'guestEditBrief',text:'عدّل الوصف',press:()=>writeAgain()}, reviseStep={id:'guestReviseAgain',text:'اكتب تعديلًا آخر',press:()=>$('guestRevise').click()};
   $('guestRevise').addEventListener('click',()=>showSteps($('guestRevisionNext')));
+  let sent='';   // the last words he sent from the box: what is typed after them is kept when the box is filled again
   function submit(text, dialog, left='') {
+    if(!dialog)sent=text.trim();
     const field=$(dialog?'guestRevisionError':'guestSoftwareError'), input=dialog?$('guestRevisionText'):description;
     // A change written in the description box is a change to the drawing, never a new building.
     const change=dialog?'sure':changeOf(text,model);

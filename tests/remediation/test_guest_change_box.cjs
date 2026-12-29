@@ -38,6 +38,8 @@ async function waysOn(browser,size){
  await write(page,brief);await page.locator('#guestConfirmDraw').click();
  await page.waitForFunction(()=>window.ACS.exportModel()?.site?.w===18);assert.ok(await lifts()>0);
  await refused('كبّر المجلس',/لا يشمل هذا التعديل: «كبر المجلس»/,[NEW_BRIEF,DESIGNER]);
+ // A wish that names another use is still a wish over the building he drew, not a restaurant of its own with new questions.
+ for(const wish of ['أضف مطعم في الدور الأرضي','ابي مسبح على السطح'])await refused(wish,/لا يشمل هذا التعديل: /,[NEW_BRIEF,DESIGNER]);
  await refused('احذف المصعد وكبّر المجلس',/لم نطبّق التعديل، لأن فيه ما لا يشمله: «كبر المجلس»/,['نفّذ «احذف المصعد» فقط',NEW_BRIEF,DESIGNER]);
  if(size.hasTouch)assert.equal(await page.evaluate(()=>document.activeElement.id),'guestDoablePart',at('the first way on takes the focus'));
  await shot('refusal');
@@ -67,6 +69,11 @@ async function waysOn(browser,size){
  await page.locator('#guestRevisionNext button').first().click();await page.waitForFunction(()=>JSON.stringify(window.ACS.exportModel().floors).includes('مصعد')&&!document.getElementById('guestRevisionDialog').open);
  assert.match(await said(page),/أضفنا المصعد بجانب الدرج في كل الأدوار.*لم ننفّذ: «كبر المجلس»/);
  await refused('أضف مصعد',/لم يتغيّر شيء: في المبنى مصعد واحد/,['اكتب تعديلًا آخر']);await page.locator('#guestReviseAgain').click();assert.equal(await page.evaluate(()=>document.activeElement.id),'guestRevisionText');await L.press(page,size,'#guestCancelRevision');
+ // Words he typed after the refusal and did not send are kept under the new description.
+ await refused('كبّر المجلس',/لا يشمل هذا التعديل/,[NEW_BRIEF,DESIGNER]);
+ await page.evaluate(()=>{const box=document.getElementById('descText');box.value='ونبي حديقة كبيرة';box.dispatchEvent(new Event('input',{bubbles:true}));});
+ await page.locator('#guestWriteNew').click();const refilled=await page.evaluate(()=>document.getElementById('descText').value);
+ assert.ok(refilled.includes('كبّر المجلس')&&refilled.endsWith('\nونبي حديقة كبيرة'),at('nothing he typed is lost: '+refilled));
  // «احذف المصعد» alone is a change this draft makes, and what it asks nothing of needs no way on.
  await write(page,'احذف المصعد');await page.waitForFunction(()=>!JSON.stringify(window.ACS.exportModel().floors).includes('مصعد'));assert.match(await said(page),/لإعادته اكتب «أضف مصعد»/);
  // What ACS does not draw at all is not sold: the description is the way on.

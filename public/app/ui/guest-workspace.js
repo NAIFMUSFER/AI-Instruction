@@ -524,7 +524,12 @@ async function openGuestWorkspace() {
   for (const input of guestFields) input?.addEventListener('change', () => decisions.render());
   $('nFloors').addEventListener('input', decisions.render);
   decisions.render();
+  let sent = '';   // the last words he sent from the box: what is typed after them is kept when the box is filled again
   local.addEventListener('click', event => {
+    sent = $('descText').value.trim();
+    // «أضف مطعم في الدور الأرضي» over his own building is a change to it, not a restaurant of its own.
+    const shown = A.exportModel?.();
+    if (shown?.meta?.acs_apartment && changeOf($('descText').value, shown) === 'sure') return;
     try { decisions.check({quick:true}); }
     catch (error) {
       event.preventDefault(); event.stopImmediatePropagation();
@@ -599,7 +604,8 @@ async function openGuestWorkspace() {
     if (refusalShown) { refusalShown = false; $('status').textContent = briefGuide; }
     writeBrief();
     const box = $('descText');
-    if (text) { box.value = text; box.dispatchEvent(new Event('input', { bubbles: true })); }
+    const unsent = box.value.trim();
+    if (text) { box.value = text + (unsent && unsent !== sent && !text.includes(unsent) ? '\n' + unsent : ''); box.dispatchEvent(new Event('input', { bubbles: true })); }
     box.setSelectionRange(box.value.length, box.value.length);
   };
   const editStep = { id: 'guestEditBrief', text: 'عدّل الوصف', press: () => writeAgain() };
