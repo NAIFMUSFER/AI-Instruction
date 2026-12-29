@@ -282,6 +282,47 @@ def _bed_alternative(key, item, boxes, positions, room, floor, others, openings,
     return None
 
 
+def _bed_row(key, item, boxes, positions, room, floor, openings, routes, brief, changed):
+    """Keep the space between aligned beds when the end bed must move.
+
+    Translate the whole free row by the same short distance only where that
+    preserves the clearances better than moving just one bed. No rotation.
+    """
+    if _kind(item) != "bed_single" or len(boxes) > 24:
+        return {}
+    old, new = positions[key], changed[key]
+    axis = 0 if old[2] < old[3] else 1
+    cross = 1 - axis
+    delta = new[axis] - old[axis]
+    if not 0 < abs(delta) <= .5 or new[cross] != old[cross]:
+        return {}
+    row = {k: obj for k, obj, _ in boxes if _kind(obj) == "bed_single"
+           and positions[k][2:] == old[2:] and abs(positions[k][cross] - old[cross]) <= .01}
+    if not 3 <= len(row) <= 8 or any(
+            k[0] not in ("objects", "furniture") or (k != key and k in changed)
+            or not _movable(obj, brief) for k, obj in row.items()):
+        return {}
+    order = sorted(row, key=lambda k: positions[k][axis])
+    if key not in (order[0], order[-1]):
+        return {}
+    gaps = [_separation(positions[a], positions[b]) for a, b in zip(order, order[1:])]
+    if min(gaps) < .18 or max(gaps) > 1.2 or max(gaps) - min(gaps) > .05:
+        return {}
+    if min(_separation(new, positions[k]) for k in row if k != key) >= min(gaps) - 1e-6:
+        return {}
+    obstacles = [b for k, b in positions.items() if k not in row]
+    result = {}
+    for k, obj in row.items():
+        if any(_separation(positions[k], b) < .18 for b in obstacles):
+            return {}  # Do not break up furniture groups.
+        box = list(positions[k])
+        box[axis] += delta
+        if not _fits(box, obj, room, floor, obstacles, openings, routes):
+            return {}
+        result[k] = tuple(box)
+    return result
+
+
 def _propose(boxes, room, floor, hits, brief, turns):
     positions = {key: box for key, _, box in boxes}
     changed = {}
@@ -319,7 +360,9 @@ def _propose(boxes, room, floor, hits, brief, turns):
             if turn:
                 turns.add(key)
         if key in changed:
-            positions[key] = changed[key]
+            shifted = _bed_row(key, item, boxes, positions, room, floor, openings, routes, brief, changed)
+            changed.update(shifted)
+            positions.update(shifted or {key: changed[key]})
     return changed
 
 

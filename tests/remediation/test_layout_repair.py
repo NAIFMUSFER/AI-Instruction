@@ -86,6 +86,28 @@ class LayoutRepairTest(unittest.TestCase):
         self.assertEqual(changed["after"], 0)
         self.assertNotIn("rot", rooms(changed["building"])[0]["objects"][1])
 
+    def test_an_aligned_row_keeps_its_original_spacing_in_both_directions(self):
+        for side in ("E", "S"):
+            b = draft(side)
+            r = rooms(b)[0]
+            r["rect"][2:] = [6., 4.4] if side == "E" else [4.4, 6.]
+            r["doors"][0]["offset"] = 2.1
+            r["objects"] = [item(str(i), *([u, 1.1, 1., 1.9] if side == "E" else [1.1, u, 1.9, 1.]),
+                                 kind="bed_single") for i, u in enumerate([1.5, 3., 4.5])]
+            result = repair_generated_layout(b, is_new=True)
+            self.assertEqual((result["before"], result["after"]), (1, 0))
+            self.assertEqual(len(result["moves"]), 3)
+            shifts = {tuple(round(n - o, 6) for n, o in zip(m["after"], m["before"]))
+                      for m in result["moves"]}
+            self.assertEqual(len(shifts), 1)
+            r["objects"][0]["pinned"] = True
+            self.assertEqual([s["item"] for s in repair_generated_layout(b, is_new=True)["moves"]], ["2"])
+            del r["objects"][0]["pinned"]
+            # A fixed obstacle sits just outside the original row.
+            r["objects"].append(item("cabinet", *([.7, 1., .4, .8] if side == "E" else [1., .7, .8, .4]),
+                                     kind="counter"))
+            self.assertEqual([s["item"] for s in repair_generated_layout(b, is_new=True)["moves"]], ["2"])
+
     def assertUnmoved(self, b, brief="", **kwargs):
         prior = deepcopy(b)
         result = repair_generated_layout(b, brief, is_new=True, **kwargs)
