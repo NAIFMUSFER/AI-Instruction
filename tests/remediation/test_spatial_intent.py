@@ -25,6 +25,18 @@ def status(model, text):
 
 
 class Wording(unittest.TestCase):
+    def test_named_library_office_requires_its_own_door(self):
+        brief = "باب مباشر بين مكتب أمينة المكتبة والمخزن"
+        office = room("office", 0, 0, door("E"), name="مكتب أمينة المكتبة")
+        m = plan(office, room("storage", 3, 0, name="المخزن"))
+        self.assertEqual(status(m, brief), ["met"])
+        self.assertEqual(status(m, "ممنوع " + brief), ["unmet"])
+        office["doors"] = []
+        self.assertEqual(status(m, brief), ["unmet"])
+        office["name"] = "مكتب المدير"
+        self.assertEqual(status(m, brief), ["unverified"])
+
+
     def test_kitchenette_requires_the_same_explicit_use_in_brief_and_room(self):
         brief = "مطبخ تحضير صغير. ممنوع باب بين المطبخ والمكتب"
         kitchen = room("pantry", 3, 0, name="مطبخ تحضير مغلق")

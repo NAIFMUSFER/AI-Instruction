@@ -145,6 +145,10 @@
       "strong": ["مدرسة", "school", "روضة", "معهد"],
       "weak": ["فصل", "فصول", "صف", "مختبر", "مكتبة", "صالة رياضية", "classroom"] },
 
+    { "id": "library", "name_ar": "مكتبة عامة", "domain": "generic", "categories": "education",
+      "strong": ["مكتبة عامة", "مكتبة حي", "مكتبة الحي", "مكتبة مجتمعية", "مكتبة بلدية", "مكتبة مركزية", "مكتبة للقراءة", "public library", "neighborhood library", "community library"],
+      "weak": ["قاعة قراءة", "قاعة القراءة", "أمين المكتبة", "رفوف الكتب", "مكتبة أطفال", "reading hall", "librarian"] },
+
     { "id": "university", "name_ar": "جامعة", "domain": "generic", "categories": "education",
       "strong": ["جامعة", "university", "كلية", "campus", "حرم جامعي"],
       "weak": ["قاعة محاضرات", "مدرج", "مختبرات", "lecture hall"] },
@@ -240,6 +244,7 @@
     "_note": "كلمات تسمّي المبنى نفسه، كلمات كاملة مع حروف العطف والجر و«ال» والضمائر. house: مسكن واحد (فيلا، بيت). other_use: مبنى لاستعمال آخر، وبجانب كل كلمة البرنامج الذي تسمّيه. تقرأها مراجعة الخادم (acs_residential_access: مسكن أم مبنى آخر)، وتقرأها صفحة الزائر (OTHER_BUILDING في public/app/generated/building-words.mjs): ما يسمّي بيتًا أو مبنى لا يرسمه الجهاز يُدعى إلى المصمم. الكلمة المنتهية بالتاء المربوطة تُقرأ بالهاء والتاء المفتوحة مع الضمير (عيادتي)، ومثنّاها في other_use. كلمة «مكتب» ليست هنا: هي غرفة في الفيلا والمستودع.",
     "house": ["فيلا", "فيلة", "فلة", "بيت", "منزل", "قصر", "دوبلكس", "دبلكس", "تاون هاوس", "تاونهاوس", "villa", "house", "townhouse"],
     "other_use": {
+      "مكتبة عامة": "library", "مكتبة حي": "library", "مكتبة مجتمعية": "library", "public library": "library",
       "عيادة": "clinic", "عيادات": "clinic", "مستوصف": "clinic", "مجمع طبي": "clinic", "clinic": "clinic",
       "مستشفى": "hospital", "مستشفيات": "hospital", "hospital": "hospital",
       "مستودع": "warehouse", "مستودعات": "warehouse", "مخازن": "warehouse", "warehouse": "warehouse",
@@ -287,6 +292,7 @@
     "hotel": ["lobby", "reception", "guest_room", "service", "circulation"],
     "clinic": ["reception", "waiting", "exam_room", "lab", "pharmacy", "circulation"],
     "hospital": ["emergency", "patient_room", "operating_room", "clinic", "support", "circulation"],
+    "library": ["hall", "reception", "office", "storage", "circulation"],
     "school": ["classroom", "library", "administration", "circulation"],
     "office": ["reception", "open_office", "meeting_room", "support", "circulation"],
     "residential": ["majlis", "living", "kitchen", "bedroom", "bathroom", "circulation"],

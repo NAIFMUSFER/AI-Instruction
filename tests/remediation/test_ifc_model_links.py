@@ -1,4 +1,5 @@
-"""Resolve IFC4 opening provenance against the exported entities and relationships."""
+"""Resolve IFC4 opening and site provenance against the exported relationships."""
+from copy import deepcopy
 from pathlib import Path
 import sys
 import tempfile
@@ -8,7 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import acs_bim
-from test_plan_ifc_export import _stair, approved_workspace, open_roof_model, residential_model, warehouse_model
+from test_plan_ifc_export import (_stair, approved_workspace, measured_site_model, open_roof_model,
+                                  residential_model, warehouse_model)
 from tools import acs_plan_ifc_export
 
 
@@ -122,6 +124,75 @@ class IfcOpeningSource(unittest.TestCase):
         self.assertIn("HostWallGlobalId", source)
         self.assertNotIn("SourceSpaceGlobalId", source)
         self.assertNotIn("SwingSpaceGlobalId", source)
+
+
+class IfcPathFootprints(unittest.TestCase):
+    def read(self, model):
+        before = deepcopy(model)
+        ws, rev = approved_workspace(model)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "footprints.ifc"
+            receipt = acs_plan_ifc_export.export_approved_ifc(ws, rev.id, path)
+            self.assertTrue(acs_plan_ifc_export.verify_ifc_export(path)["ok"])
+            parsed = acs_bim.parse_step(path.read_text(encoding="utf-8"))
+        self.assertTrue(parsed["valid"], parsed["issues"][:3])
+        self.assertEqual(before, ws.get(rev.id).revision.model)
+        entities = parsed["step"]["entities"]
+        sets = []
+        for entity in entities.values():
+            if entity["type"] != "IFCRELDEFINESBYPROPERTIES":
+                continue
+            args = entity["args"]
+            pset = entities[args[5].n]
+            if pset["type"] != "IFCPROPERTYSET" or pset["args"][2] != "ACS_PathFootprints":
+                continue
+            self.assertEqual([entities[r.n]["type"] for r in args[4]], ["IFCSITE"])
+            values = {}
+            for ref in pset["args"][4]:
+                prop = entities[ref.n]
+                self.assertEqual(prop["type"], "IFCPROPERTYSINGLEVALUE")
+                key, _, typed, _ = prop["args"]
+                self.assertNotIn(key, values)
+                values[key] = (typed.name, typed.value)
+            sets.append(values)
+        self.assertLessEqual(len(sets), 1)
+        return sets[0] if sets else {}, receipt
+
+    def test_read_measured_rectangles_against_source_with_and_without_site_wall(self):
+        paths = [dict(kind="path", id="path'1", name="ممر ضيوف 'أ'", rect=[1.25, 11, 2.55, 1.1]),
+                 dict(kind="walkway", id="front", name="وصلة", rect=[3.8, 11, .1, 1.1])]
+        for model in (residential_model(), measured_site_model()):
+            site = model["site"]
+            site.setdefault("features", []).extend(paths)
+            site["features"].append(dict(kind="paving", name="ممر افتراضي", id="yard", rect=[2., 14., 5., 4.]))
+            rows, receipt = self.read(model)
+            self.assertEqual(len(rows), 14)
+            self.assertIn("X east, Z south", rows["Frame"][1])
+            self.assertIn("footprints only", rows["Scope"][1])
+            for i, path in enumerate(paths, 1):
+                key = "Path%02d" % i
+                self.assertEqual(rows[key+"SourceId"], ("IFCIDENTIFIER", path["id"]))
+                self.assertEqual(rows[key+"Name"], ("IFCLABEL", path["name"]))
+                for suffix, n in zip("XZWD", path["rect"]):
+                    self.assertEqual(rows[key+suffix], ("IFCLENGTHMEASURE", n))
+            self.assertTrue(any(loss.get("kind") == "site_paving" and loss["severity"] == "WARNING"
+                                for loss in receipt["losses"]))
+
+    def test_partial_invalid_duplicate_or_oversize_schedules_are_never_filled_in(self):
+        from acs_plan_ifc_elements import _path_footprints
+        model = residential_model()
+        first = dict(kind="path", id="first", name="مدخل", rect=[1, 10, 2, 1])
+        second = dict(kind="walk", id="last", name="ممر", rect=[3, 10, 4, 1])
+        for invalid in (dict(id="first"), dict(name=""), dict(name="x"*129), dict(name="\ud800"),
+                        dict(angle=1), dict(elevation=.4), dict(shape="circle"), dict(rect=[3, 10]),
+                        dict(rect=[3, 10, True, 1]), dict(rect=[3, 10, 0, 1]), dict(rect=[3, 10, 18, 1]),
+                        dict(rect=[3, 10, float("nan"), 1])):
+            model["site"]["features"] = [first, dict(second, **invalid)]
+            self.assertEqual(_path_footprints(model["site"]), [])
+        model["site"]["features"] = [first, dict(second, id="first")]
+        self.assertEqual(self.read(model)[0], {})
+        model["site"]["features"] = [dict(first, id=str(n)) for n in range(41)]
+        self.assertEqual(_path_footprints(model["site"]), [])
 
 
 if __name__ == "__main__":

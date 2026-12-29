@@ -40,6 +40,8 @@ so the IFC and the sheets show one building:
 * IfcSite contains the approved perimeter's separate IfcWall segments, with
   full-height gaps, and the measured parking paint (IfcBuildingElementProxy).
   No gate leaf, parking capacity or unmeasured perimeter is inferred.
+  ACS_PathFootprints records named rectangular paths in ACS plan coordinates.
+  It describes source footprints only, without paving solids or route lengths.
 * Qto_SpaceBaseQuantities on every IfcSpace: net floor area between wall faces
   (the sheets' figure) and gross area to the wall centre lines (the room
   rectangle, or its outline when it has bays or chamfers), its height and perimeter; ACS_SpaceSize gives its clear size
@@ -772,6 +774,43 @@ def site_access(model: dict) -> list:
     return out
 
 
+def _path_footprints(site):
+    """A complete schedule of explicit path rectangles or none. Never cut
+    an id, infer a path from its name, or silently drop part of a walk.
+    40 rows of six plus two notes stay within the 256-property limit.
+    """
+    if not isinstance(site, dict) or any(site.get(k) for k in ("paths", "polygon", "slope")):
+        return []
+    features = site.get("features")
+    if not isinstance(features, list) or not 0 < len(features) <= 200:
+        return []
+    size = (site.get("w"), site.get("d"))
+    if not all(type(v) in (int, float) and 0 < v <= 1e6 for v in size):
+        return []
+    rows, ids = [], set()
+    for item in features:
+        if not isinstance(item, dict):
+            return []
+        key, name = item.get("id"), item.get("name")
+        if isinstance(key, str):
+            if key in ids:
+                return []
+            ids.add(key)
+        if item.get("kind") not in ("path", "walkway", "footpath", "walk", "paved_path"):
+            continue
+        rect = item.get("rect")
+        if (len(rows) >= 40 or item.get("shape") not in (None, "rect", "rectangle")
+                or any(item.get(k) for k in ("points", "polygon", "rotation", "angle", "slope", "elev", "elevation"))
+                or not all(isinstance(v, str) and 0 < len(v) <= 128 and v.strip() == v and v.isprintable()
+                           for v in (key, name))
+                or not isinstance(rect, list) or len(rect) != 4
+                or not all(type(v) in (int, float) and 0 <= v <= 1e6 for v in rect)
+                or min(rect[2:]) <= 1e-5 or any(rect[i] + rect[i+2] > size[i] + 1e-9 for i in (0, 1))):
+            return []
+        rows.append((key, name, tuple(rect)))
+    return rows
+
+
 def site_geometry(site, industrial=False) -> dict:
     """One explicit, unambiguous site layout, using the approved 3D's datum.
 
@@ -781,6 +820,7 @@ def site_geometry(site, industrial=False) -> dict:
     """
     import acs_site_features as SITE
     layout = SITE.access_layout(site)
+    paths = _path_footprints(site)
     problems = list(layout.get("problems", []))
     empty = {"walls": [], "gaps": [], "paint": [], "problems": problems}
     if not layout:
@@ -789,7 +829,7 @@ def site_geometry(site, industrial=False) -> dict:
             problems.append("PLOT_SIZE_MISSING")
         # A plan whose wall was never decided still carries the stalls it measures.
         layout = {"walls": [], "height_m": None, "gates": [], "stalls": SITE.drawn_stalls(site)}
-        if problems or not layout["stalls"]:
+        if problems or not (layout["stalls"] or paths):
             return empty
     if problems:
         return empty
@@ -802,8 +842,11 @@ def site_geometry(site, industrial=False) -> dict:
             or any(min(w, d) <= 1e-5 for _, strips in paint for _, _, w, d in strips)):
         problems.append("BELOW_IFC_PRECISION")
         return empty
-    return {"walls": walls, "height_m": layout["height_m"], "ground": ground,
-            "gaps": layout["gates"] if walls else [], "paint": paint, "problems": []}
+    result = {"walls": walls, "height_m": layout["height_m"], "ground": ground,
+              "gaps": layout["gates"] if walls else [], "paint": paint, "problems": []}
+    if paths:
+        result["paths"] = paths
+    return result
 
 
 def _summary_losses(model: dict, out: dict, split_levels: list) -> None:
@@ -920,6 +963,11 @@ def site_losses(site, plot=None, industrial=False) -> list:
             loss["message"] = "The site wall shows %d measured gate %s. Gate leaves and hardware are omitted." % (
                 n, "opening" if n == 1 else "openings")
             loss["message_ar"] = "يُظهر السور فتحات البوابات بعروضها المحددة دون الضلف والمفصلات."
+        if kind == "paving" and plot.get("paths"):
+            loss["message"] = ("Paving solids are omitted. ACS_PathFootprints lists %d path rectangles on IfcSite. "
+                               "No route connectivity or clear width is implied." % len(plot["paths"]))
+            loss["message_ar"] = ("لم تُصدّر مجسّمات الرصف. يحمل الموقع بيانات %d مستطيلًا للممرات، "
+                                  "ولا يُستنتج منها اتصال المسار أو عرضه الصافي." % len(plot["paths"]))
         out.append(loss)
     return out
 
@@ -1210,6 +1258,15 @@ class Writer:
         import acs_bim as B
         from acs_site_features import STALL_PAINT_H_M
         plot = self.elements.get("site_geometry")
+        if plot and plot.get("paths"):
+            props = [("Frame", label("ACS metres from NW corner. X east, Z south, W along X, D along Z. IFC Y = -Z.")),
+                     ("Scope", label("Plan footprints only. No solids, usable route length or clearance."))]
+            for i, (path_id, name, rect) in enumerate(plot["paths"], 1):
+                prefix = "Path%02d" % i
+                props.append((prefix + "SourceId", "IFCIDENTIFIER(%s)" % B.step_string(path_id)))
+                props.append((prefix + "Name", label(name)))
+                props.extend((prefix + key, "IFCLENGTHMEASURE(%s)" % f.real(v)) for key, v in zip("XZWD", rect))
+            pset("site", "ACS_PathFootprints", [refs["site"]], props)
         if not plot or not (plot["walls"] or plot["paint"]):
             return
         guid, owner, s = refs["guid"], refs["owner"], B.step_string

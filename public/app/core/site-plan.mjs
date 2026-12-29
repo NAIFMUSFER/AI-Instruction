@@ -198,7 +198,15 @@ export function siteBandLayout(site, rooms = [], doors = []) {
     if (kind === 'planter') {
       out.surfaces.push({kind: 'planter', rect: rect.slice(), top: .35, floor});
       const long = Math.max(rw, rd), short = Math.min(rw, rd);
-      if (short >= 2.5) {   // a wide bed: a tree in its middle, shrubs round it
+      if (f.kind === 'shrub') {
+        // An explicit shrub bed never grows a decorative tree or palm.
+        const n = Math.min(100, Math.max(1, Math.floor(long / 1.2)));
+        const r = Math.min(.45, short * .45, long * .45 / n);
+        for (let i = 0; i < n; i++) {
+          const t = (i + .5) / n;
+          out.shrubs.push({x: x + rw * (rw >= rd ? t : .5), z: z + rd * (rw >= rd ? .5 : t), r});
+        }
+      } else if (short >= 2.5) {   // a wide bed: a tree in its middle, shrubs round it
         plant({x: x + rw / 2, z: z + rd / 2, h: 3.6, crown: 1.4, palm: false}, rect);
         for (const [a, b] of [[.2, .2], [.8, .2], [.2, .8], [.8, .8]]) out.shrubs.push({x: x + rw * a, z: z + rd * b, r: .4});
       } else {

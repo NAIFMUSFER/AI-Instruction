@@ -371,7 +371,7 @@ class ReportAndSheets(unittest.TestCase):
 class NoTypeChecks(unittest.TestCase):
     """Readiness FB-01, D1-17: a named type ACS has no check of its own for says so,
     «لا توجد فحوص خاصة بهذا النوع», and its type is still named (never hidden)."""
-    NONE = ("resort", "restaurant", "university", "government", "parking", "event_hall", "istiraha",
+    NONE = ("resort", "restaurant", "library", "university", "government", "parking", "event_hall", "istiraha",
             "bank_branch", "auto_showroom", "auto_workshop")
 
     def test_the_types_with_no_check_of_their_own_are_exactly_these(self):
@@ -379,7 +379,7 @@ class NoTypeChecks(unittest.TestCase):
         self.assertEqual(flagged, sorted(self.NONE))
         for type_id in (None, "", TS.UNKNOWN, "mosque", "hospital", "clinic", "villa", "warehouse", "not_a_type"):
             self.assertFalse(TS.no_type_checks(type_id), type_id)
-        print("PASS: ten types say they have no check of their own, and no other")
+        print("PASS: %d types say they have no check of their own, and no other" % len(self.NONE))
 
     def test_the_review_says_it_and_names_the_type(self):
         for type_id in TS.SPEC["types"]:

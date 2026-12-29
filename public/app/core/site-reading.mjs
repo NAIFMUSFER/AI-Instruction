@@ -130,6 +130,7 @@ export const namedPlace=(f,industrial=false)=>{
 export function siteSurface(f,kind,key=''){
   const fine={paving:[['porch',PORCH],['paving',PAVING]],green:[['planter',PLANTER],['garden',GARDEN],['yard',YARD],['pitch',PITCH]]}[kind];
   if(!fine)return kind;
+  if(kind==='green'&&f?.kind==='shrub')return 'planter';
   if(kind==='paving'&&carSurface(f,key))return 'parking';
   for(const word of [...ownWords(f),tagWords(f)])for(const [name,re] of fine)if(re.test(word))return name;
   return kind==='paving'?'paving':'garden';

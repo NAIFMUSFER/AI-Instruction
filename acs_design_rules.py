@@ -492,6 +492,11 @@ def text(brief, chosen=None):
     head += "Use these role words.\n"
     body = (_home(kind, brief) if group == "home" else _warehouse(kind, brief) if group == "store" else _public(kind, brief)
             if group == "public" else _healthcare(kind, brief) if group == "healthcare" else _table(group, kind, brief))
+    if kind == "library":
+        body += ("\nDesign a public reading facility. Treat a librarian's office and a book store room "
+                 "as support rooms. Keep aisles, doors and accessible approaches clear of shelves. "
+                 "Use separate quiet and active areas when requested. State assumptions for seating "
+                 "and any unverified acoustic separation.\n")
     from acs_spatial_intent import guidance
     links = guidance(brief)
     if links:
@@ -501,4 +506,13 @@ def text(brief, chosen=None):
                  "bath inside its own suite. A shared wall alone is not an opening. Verify every route "
                  "and every hinged door arc against fixtures and movable furniture before delivery. "
                  "Disclose unresolved constraints, never assert compliance from names alone.\n" + links + "\n")
+    from acs_brief_check import plain
+    if re.search(r"ممر(?:ات)? خارجي|مسار المشاه|ممر مشاه|مسار الخدمه|ممر (?:ال)?خدمه|"
+                 r"\b(?:outdoor (?:walk|path)|service (?:walk|path|access)|pedestrian route)", plain(brief or "")):
+        body += ("\nFor requested outdoor links, trace each walk from its actual gate to the finished "
+                 "door face or destination edge. Give paths measured rectangular footprints meeting over "
+                 "a usable width. Do not rely on touching corners. Keep pedestrian, supply and vehicle "
+                 "routes distinct where requested. Check planting, fixtures and gates for obstructions. "
+                 "Check sightlines to service areas from seating before placing screens. Protect access "
+                 "when screening. Do not add destinations, gates or screens absent from the brief.\n")
     return head + body

@@ -107,11 +107,31 @@ def start(model, brief):
             model = join_thresholds(model, brief)
         except ERRORS:
             pass  # missing or inconsistent geometry cannot justify a move
+    # Outdoor work runs once at admission on the same normalized model as
+    # the drawings. Reserve service access before landscaping, then preserve
+    # both walking networks when checking possible screen extensions.
+    from acs_service_privacy import findings as privacy_notes
+    site_review = False
+    if model.get("site") and _bounded(model):
+        from acs_site_features import record_neighbor_lots
+        from acs_service_access import repair as service
+        from acs_orchard import repair as planting, repair_perimeter
+        from acs_pedestrian_links import repair as walking
+        from acs_service_privacy import repair as privacy
+        for repair in (record_neighbor_lots, service, planting, walking, privacy, repair_perimeter):
+            try:
+                updated = repair(model, brief)
+                site_review |= updated is not model
+                model = updated
+            except ERRORS:
+                pass
+        if not site_review:
+            site_review = bool(privacy_notes(model, brief))
     try:
         furniture = meta.get("acs_item_anchor") == "centre" and _furnished(model)
     except ERRORS:
         furniture = False
-    if not furniture and not intent.extract(brief) and not _has_lanes(model):
+    if not site_review and not furniture and not intent.extract(brief) and not _has_lanes(model):
         return model
     if furniture and _bounded(model):
         from acs_layout_repair import repair_generated_layout
@@ -238,6 +258,9 @@ def findings(model, brief):
         issues.append(dict(code=SWING, severity="error", room_ref=[template, rid],
                            message=("في %s، عدد تعارضات فتح الأبواب مع الأثاث والتجهيزات %d. "
                                     "أخلِ المسار مع الحفاظ على عدد القطع ومواضع التجهيزات الثابتة والمداخل المطلوبة.") % (name, n)))
+    if model.get("site") and _bounded(model):
+        from acs_service_privacy import findings as privacy_notes
+        notes.extend(privacy_notes(model, brief))
     return issues, notes
 
 

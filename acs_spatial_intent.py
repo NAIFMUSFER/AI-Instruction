@@ -34,6 +34,7 @@ _SPACES = {
     "workshop": ("الورشة", "ورشه", ("workshop",)),
     "living": ("الصالة", r"صاله|غرفه (?:ال)?معيشه", ("living", "living_room", "family_living")),
     "manager_office": ("مكتب المدير", r"مكتب (?:ال)?مدير(?:ه)?", ("manager_office",)),
+    "librarian_office": ("مكتب أمين المكتبة", r"مكتب (?:ال)?امين(?:ه)? (?:ال)?مكتبه", ("librarian_office",)),
     "office": ("المكتب", "مكتب", ("office",)),
     "bed": ("غرفة النوم", r"غرفه (?:ال)?نوم", ("bedroom", "master_bedroom", "bed_room")),
     "bath": ("الحمام", r"حمام|دوره (?:ال)?مياه", ("bath", "bathroom", "ensuite", "toilet")),
@@ -236,13 +237,14 @@ class _Plan:
                 self.half[key] = wall_half(model, room)
                 family = _family(room)
                 self.types[family].append(key)
-                # Keep a named manager's room distinct from other offices. A generic
-                # office without that label cannot prove a manager-specific request.
-                if family == "manager_office":
-                    self.types["office"].append(key)
-                elif family == "office" and _ROLE_RX["manager_office"].match(
-                        brief_check.plain(str(room.get("name") or "")[:80].strip())):
-                    self.types["manager_office"].append(key)
+                # A named office is also an office, but a generic office
+                # alone cannot prove a request for a particular occupant.
+                for specific in ("manager_office", "librarian_office"):
+                    if family == specific:
+                        self.types["office"].append(key)
+                    elif family == "office" and _ROLE_RX[specific].match(
+                            brief_check.plain(str(room.get("name") or "")[:80].strip())):
+                        self.types[specific].append(key)
                 self.touch[key] = set()
                 sides = _sides(rect)
                 doors = {}

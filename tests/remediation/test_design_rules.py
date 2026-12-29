@@ -599,6 +599,20 @@ class TheDesignerIsTold(unittest.TestCase):
         rooms = [{"role": "bedroom", "unit_id": str(i)} for i in range(flats + 1)]
         self.assertEqual([exits(rooms[:flats], 0, top), exits(rooms, 0, top), exits(rooms[:flats], 0, top + 1)], [1, 2, 2])
 
+    def test_reading_facility_is_not_its_accessory_store(self):
+        for brief in ("مكتبة عامة مع قاعة قراءة ومخزن", "مكتبة حي مع مكتب أمين المكتبة والمخزن",
+                      "community library with a reading hall and storage"):
+            self.assertEqual(P.read_type(brief)["type"], "library")
+            self.assertEqual(R.kind_of(brief), "library")
+            self.assertIn("public reading facility", R.text(brief))
+            self.assertEqual(R.kind_of(brief, "office"), "office")
+        for brief, kind in (("مدرسة فيها مكتبة ومخزن", "school"),
+                            ("فيلا مع غرفة مكتبة خاصة", "villa"),
+                            ("بيت فيه مكتبة وغرفة نوم", "residential"),
+                            ("مستودع صناعي مع مكتب", "warehouse")):
+            self.assertEqual(R.kind_of(brief), kind)
+            self.assertEqual(P.read_type(brief)["type"], kind)
+
     def test_the_type_he_picked_is_told_whatever_his_words_name(self):
         """The page sends it as building_type, or adds its line to the words; 123 of 162 were told another type."""
         for picked, program in P.PROGRAMS.items():

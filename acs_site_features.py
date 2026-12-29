@@ -404,6 +404,41 @@ def street_sides(site) -> list:
     return [side for side, _ in _street_items(site)]
 
 
+def record_neighbor_lots(model, brief):
+    """Carry a stated parcel boundary to a new plan. Silence is not a land use."""
+    from acs_brief_check import plain
+    from acs_layout_repair import _protected
+    from acs_self_heal import stamp
+    site, meta = model.get("site"), model.get("meta") or {}
+    if (not isinstance(site, dict) or not isinstance(meta, dict) or not plot_size(site)
+            or not isinstance(brief, str) or meta.get("acs_plan_source")
+            or any(k in site for k in ("neighbors", "neighbours", "adjacent", "polygon", "boundaries"))
+            or any(_protected(o) for o in (model, site, meta))):
+        return model
+    fronts = street_sides(site)
+    if len(fronts) != 1:
+        return model
+    # One unambiguous street followed by an explicit statement about the rest.
+    # Ignore fragments under a negative, multiple frontages or a revised edge.
+    text = plain(brief)
+    faces = dict(شمال="N", جنوب="S", شرق="E", غرب="W")
+    roads = re.findall(r"(?:ال)?شارع(?:\s+من)?(?:\s+(?:جهه|ناحيه))?\s+(?:ال)?(شمال|جنوب|شرق|غرب)", text)
+    match = re.search(r"(?:^|[.;؛\n])\s*(?:ال)?شارع(?:\s+من)?(?:\s+(?:جهه|ناحيه))?\s+"
+                      r"(?:ال)?(شمال|جنوب|شرق|غرب)(?:يه|ي|ا)?\s*[،,]?\s*و?(?:بقيه|باقي|سائر)\s+"
+                      r"(?:الجهات|الحدود|الواجهات|الاضلاع)\s+(?:(?:مجاوره|ملاصقه)\s+ل)?"
+                      r"(?:اراض(?:ي)?(?: اخري| مجاوره)?|جيران)(?=\s*(?:[.؛;\n]|$))", text)
+    if (not match or len(roads) != 1 or faces[match[1]] != fronts[0]
+            or re.search(r"شارع(?:ان|ين)|شوارع|تقاطع شارع|شارع اخر|شارع اضافي|ليس جار|الغاء الجوار", text)
+            or re.search(r"\b(?:ال)?(?:جار|جيران)\b|ارض مجاور|اراض مجاور|بقيه الجهات|باقي الجهات|شارع (?:من جهه|في جهه)",
+                         text[match.end():])):
+        return model
+    neighbors = {side: "أرض مجاورة" for side in "NESW" if side != fronts[0]}
+    updated = dict(model, site=dict(site, neighbors=neighbors),
+                   meta=dict(meta, repairs=list(meta.get("repairs") or [])))
+    return stamp(updated, [dict(step="site", kind="added", status="applied", rule="حدود الجوار",
+                                text="وُضعت تسمية أرض مجاورة على الجهات الأخرى كما ورد في الوصف.")])
+
+
 def street_width(site, side):
     """The stated width of the street on one side in metres, or None: its own
     (street_widths_m, or beside its side), else the front street's street_width_m, which

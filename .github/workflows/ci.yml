@@ -111,6 +111,10 @@ jobs:
                    tests/remediation/test_swing_repair.py \
                    tests/remediation/test_gate_normalize.py \
                    tests/remediation/test_service_path.py \
+                   tests/remediation/test_service_access.py \
+                   tests/remediation/test_orchard.py \
+                   tests/remediation/test_pedestrian_links.py \
+                   tests/remediation/test_service_privacy.py \
                    tests/remediation/test_spatial_review.py \
                    tests/remediation/test_named_hall_sizes.py \
                    tests/remediation/test_ifc_model_links.py \

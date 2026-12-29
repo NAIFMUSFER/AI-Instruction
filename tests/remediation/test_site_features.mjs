@@ -263,3 +263,15 @@ console.log('PASS: a malformed site draws nothing');
   assert.ok(upright.moved && upright.x < 2 && upright.y === 4, JSON.stringify(upright));
   console.log('PASS: paint order and clear name places');
 }
+
+// Small planted strips and wide shrub beds both keep their own footprints.
+{
+  const {siteBandLayout} = await import('../../public/app/core/site-plan.mjs');
+  for(const [w,d] of [[.45,.6],[.7,10],[9,3]]){
+    const f={kind:'shrub',name:'شجيرات',rect:[2,1,w,d]};
+    const drawn=siteBandLayout({w:15,d:15,features:[f]});
+    assert.equal(drawn.trees.length,0);
+    assert.ok(drawn.shrubs.length);
+    assert.ok(drawn.shrubs.every(({x,z,r})=>r>0 && x-r>=2 && x+r<=2+w && z-r>=1 && z+r<=1+d));
+  }
+}

@@ -1793,14 +1793,19 @@ def site_sheet(design, number):
     plot = d.plot or (d.box[0] - 4.0, d.box[1] - 4.0, d.box[2] + 4.0, d.box[3] + 4.0)
     streets = d.streets()
     band = min(8.0, max(3.0, 0.12 * max(plot[2] - plot[0], plot[3] - plot[1])))
-    grow = {e: band if e in streets else 0.0 for e in EDGES}
+    adjacent = d.site.get("neighbors") if d.plot else None
+    lots = [e for e in EDGES if isinstance(adjacent, dict) and adjacent.get(e) == "أرض مجاورة" and e not in streets]
+    grow = {e: band if e in streets or e in lots else 0.0 for e in EDGES}
     sheet.fit((plot[0] - grow["W"], plot[1] - grow["N"], plot[2] + grow["E"], plot[3] + grow["S"]), pad=(18, 18, 12, 12))
     P = sheet.P
-    for edge in streets:
+    for edge in list(streets) + lots:
         x0, z0, x1, z1 = {"N": (plot[0], plot[1] - band, plot[2], plot[1]), "S": (plot[0], plot[3], plot[2], plot[3] + band),
                           "W": (plot[0] - band, plot[1], plot[0], plot[3]), "E": (plot[2], plot[1], plot[2] + band, plot[3])}[edge]
-        sheet.box(x0, z0, x1, z1, fill="#e3e3e3", edge="none", z=1)
         centre = P((x0 + x1) / 2, (z0 + z1) / 2)
+        if edge in lots:
+            sheet.text(*centre, "أرض مجاورة", cap=2.3, color=GREY, rot=90 if edge in ("W", "E") else 0)
+            continue
+        sheet.box(x0, z0, x1, z1, fill="#e3e3e3", edge="none", z=1)
         width = d.street_width(edge)   # each street its own width (owner 2026-12-08)
         sheet.text(centre[0], centre[1], "شارع" + (" عرض %g م" % width if width else ""), cap=2.3, color=GREY,
                    rot=90 if edge in ("W", "E") else 0)
