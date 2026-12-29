@@ -391,8 +391,9 @@ _EACH = [re.compile(p) for p in SPEC["each"]]
 _PARTS = tuple((key, re.compile(words)) for key, _, words, _ in BC.ABSENT_SPECS if key in ("basement", "annex"))
 
 
+@functools.lru_cache(maxsize=256)
 def _marks(low, x, y, wide=False):
-    """[(from, to, scope)] of the words between x and y that say of what a number is; None where a storey is named."""
+    """((from, to, scope), …) of the words between x and y that say of what a number is; None where a storey is named."""
     out = [(m.start(), m.end(), "flat") for m in BC._PER_FLAT.finditer(low, x, y)]
     out += [(m.start(), m.end(), None if _NAMED_STOREY.match(low, m.end()) else "floor") for m in BC._FLAT_FLOOR.finditer(low, x, y)]
     out += [(m.start(), m.end(), "room") for m in BC._EACH_ROOM.finditer(low, x, y)]
@@ -400,7 +401,7 @@ def _marks(low, x, y, wide=False):
     if wide:
         out += [(m.start(), m.end(), "flat") for p in _EACH for m in p.finditer(low, x, y)
                 if not any(a <= m.start() < b for a, b, _ in out)]
-    return sorted(out, key=lambda m: m[:2])
+    return tuple(sorted(out, key=lambda m: m[:2]))
 
 
 def _head_of_list(low, a):
@@ -928,7 +929,8 @@ def _lost(text, type_quote, lines, every, others):
     printed = others + [p for x in lines for p in stands(_printed(x))]
     near = lambda span: [x for x, spans in held if _touches(span, spans)] if _touches(span, every) else []
     room = lambda span, walls: min([max(y for _, spans in held for x, y in spans if _touches(span, [(x, y)]))] + [x for x in walls if x > span[0]])
-    said_numbers = [(a, b, v) for a, b, v in numbers(low) if not _touches((a, b), _list_marks(low)) and not (v == (1.0,) and low[a:b].isalpha())]
+    bullets = _list_marks(low)
+    said_numbers = [(a, b, v) for a, b, v in numbers(low) if not _touches((a, b), bullets) and not (v == (1.0,) and low[a:b].isalpha())]
     for a, b, values in said_numbers:                      # «واحد» alone is «a», no count
         if _touches((a, b), printed) or _tells(near((a, b)), values):
             told.append((a, b))
