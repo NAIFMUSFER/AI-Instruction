@@ -306,12 +306,14 @@ function noWallCrossed(samples,boxes,what){
     await button.focus();await page.keyboard.press('Space');w=await settleV();near(w.floor,.024,.03,'Space on the button presses it');near(w.camera[1]-w.floor,1.6,.01,'and does not rise');
     assert.equal(await page.evaluate(()=>document.activeElement?.id),'wStair','a key keeps its focus');await button.evaluate(b=>b.blur());
     // Space went down in the walk and is let go on a button: the walk hears it, and he comes down again (he rose without end).
-    const stood=w.camera;
+    // Software rendering takes seconds for one frame there, so it is waited for by time, not frame by frame, as long as the walk's other waits.
+    const stood=w.camera,feet=()=>page.evaluate(async()=>(await import('/app/ui/workspace-ui-wiring.js')).walkState.feet),slow={timeout:120000,polling:200};
+    const atRest=()=>page.waitForFunction(()=>!window.ACS.guestRenderStats().pending,null,slow);   // the walk draws only while it moves
     for(const id of ['wStair','wUp']){
-      await page.keyboard.down('Space');await page.waitForFunction(async()=>(await import('/app/ui/workspace-ui-wiring.js')).walkState.feet>.3,null,{timeout:20000});
+      await page.keyboard.down('Space');await page.waitForFunction(async()=>(await import('/app/ui/workspace-ui-wiring.js')).walkState.feet>.3,null,slow);
       await page.locator('#'+id).focus();await page.keyboard.up('Space');await page.locator('#'+id).evaluate(b=>b.blur());
-      w=await settleV();const at=await page.evaluate(async()=>(await import('/app/ui/workspace-ui-wiring.js')).walkState.feet);await page.waitForTimeout(700);
-      near(await page.evaluate(async()=>(await import('/app/ui/workspace-ui-wiring.js')).walkState.feet),at,.02,'Space let go on '+id+' ends the rise');
+      await atRest();const at=await feet();await page.waitForTimeout(700);
+      near(await feet(),at,.001,'Space let go on '+id+' ends the rise');
       // slow frames may have raised him past a storey: set him down where he stood
       await setWalk([stood[0],stood[1],stood[2]],Math.PI);w=await settleV();near(w.floor,.024,.03,'back at the foot of the stair');near(w.camera[2],stood[2],.02,'where he stood');
     }
