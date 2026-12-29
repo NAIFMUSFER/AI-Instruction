@@ -505,6 +505,13 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     draft();
   });
   return {
+    // A visitor's own words put in the empty box, or taken out of it again, as if typed; the
+    // ready designs give way to them (ui/guest-brief-transfer.mjs).
+    setGuestBrief(text){
+      first.hidden=true;brief.value=text;
+      brief.dispatchEvent(new Event('input',{bubbles:true}));
+      syncFirst(designed);
+    },
     offerGuestCopy(text){
       const box=guestCopy=el('details',null,starterGroup);
       el('summary','وصف الزائر متاح للنسخ. احتفظنا بوصف مشروعك الحالي.',box);

@@ -163,6 +163,7 @@
     emailNotice(message,bad,true);
   }
   function pendingSignup(){
+    awaitedEmail=byId("lgEmail").value.trim().toLowerCase();
     emailSignin("إذا كان الحساب يحتاج تأكيدًا، انتظر الرسالة بضع دقائق. "+INBOX_HINT+" إذا سبق لك التسجيل، ادخل بطريقتك المعتادة عبر Google أو بكلمة المرور.",false);
   }
   function revealAuthStatus(){
@@ -173,6 +174,46 @@
     busy=!!value;
     ["lgGo","lgSignup","acsAuthGoogle","acsAuthRecover","acsAuthResend"].forEach(function(id){var e=byId(id);if(e)e.disabled=busy;});
     var form=byId("acsAuthForm");if(form)form.setAttribute("aria-busy",String(busy));
+  }
+  // A visitor's description waits in this tab (ui/guest-brief-transfer.mjs, which owns these
+  // rules and takes it once his project opens). The card only says so: how long it still holds,
+  // in ms, 0 when it would not be taken. Nothing is used up here.
+  var CARRY_KEY="acs_carry_brief", CARRY_ORIGIN="acs_carry_origin", CARRY_MS=15*60*1000;
+  var googleTrip=0, keptTimer=0, awaitedEmail="";
+  function carriedFor(){
+    try{
+      if(guestEntry||officialSignin||window.opener||!sessionStorage.getItem(CARRY_KEY))return 0;
+      var from=JSON.parse(sessionStorage.getItem(CARRY_ORIGIN)), age=Date.now()-from.at;
+      if(!Number.isSafeInteger(from.at)||age<0||age>=CARRY_MS)return 0;
+      if(from.entry&&!(Number.isSafeInteger(from.google)&&from.google===googleTrip)){
+        var nav=window.navigation, before=nav.entries().slice(0,nav.currentEntry.index);
+        var at=before.map(function(e){return e.key;}).indexOf(from.entry);
+        if(at<0||before.slice(at+1).some(function(e){
+          var u=new URL(e.url);
+          return u.searchParams.get("signin")!=="1"&&["/terms.html","/privacy.html","/pricing.html","/help.html","/install/"].indexOf(u.pathname)<0;
+        }))return 0;
+      }
+      return CARRY_MS-age;
+    }catch(e){return 0;}
+  }
+  function showKept(){
+    var line=byId("acsAuthKept"),left=carriedFor();
+    clearTimeout(keptTimer);
+    if(!line)return;
+    line.hidden=!left||["signin","signup","project","resume"].indexOf(mode)<0;
+    if(line.hidden)return;
+    line.textContent=awaitedEmail&&mode==="signin"?"وصفك محفوظ في هذا التبويب لدقائق. أبقه مفتوحًا، وعد إليه بعد تأكيد بريدك."
+      :"وصفك محفوظ معك، وتجده في مشروعك بعد "+(mode==="signup"?"التسجيل":"الدخول")+".";
+    keptTimer=setTimeout(showKept,left);
+  }
+  // Leaving for Google empties the tab's list of pages: the request he leaves with is written
+  // beside the description, and its answer is what shows the same tab came back.
+  function keepThroughGoogle(id){
+    if(!carriedFor())return;
+    try{
+      var from=JSON.parse(sessionStorage.getItem(CARRY_ORIGIN));from.google=id;
+      sessionStorage.setItem(CARRY_ORIGIN,JSON.stringify(from));
+    }catch(e){}
   }
   function setMode(next){
     markInvalid(null);
@@ -216,6 +257,7 @@
       if(update&&pw)pw.placeholder="8 أحرف على الأقل";
     }
     ["acsAuthRecover","acsAuthResend"].forEach(function(id){var b=byId(id);if(b)b.hidden=next!=="signin";});
+    showKept();
   }
   async function acsFetchJSON(path,body,token,timeoutMs){
     if(guestEntry)throw error("سجّل الدخول لاستخدام الذكاء والحفظ السحابي. التجربة الحالية محلية على جهازك.","GUEST_SIGNIN_REQUIRED",401);
@@ -404,6 +446,7 @@
         throw error("تعذّر بدء الدخول باستخدام Google. حاول لاحقًا.","AUTH_INVALID_RESPONSE",502);
       }
       pending.redirect_to=callback.href;sessionStorage.setItem(GOOGLE_KEY,JSON.stringify(pending));
+      keepThroughGoogle(pending.created_at);
       location.assign(dest.href);googleNavigation=true;
     }catch(e){
       forgetGoogle();showAuthError(typeof e.code==="string"?e:{},"تعذّر بدء الدخول باستخدام Google. اسمح بتخزين بيانات الموقع وحاول مجددًا.",true);
@@ -417,8 +460,9 @@
     }
     forgetGoogle();
     if(!incoming)return false;
-    callbackHash=null;clearPassword();setMode("signin");
     var current=loadSession(), age=pending&&Date.now()-Number(pending.created_at);
+    if(pending&&age>=0&&age<=GOOGLE_MAX_AGE&&pending.redirect_to===location.origin+location.pathname)googleTrip=pending.created_at;
+    callbackHash=null;clearPassword();setMode("signin");
     if(incoming.failed)return googleRefused("لم يكتمل الدخول باستخدام Google."," يمكنك المحاولة مرة أخرى.");
     if(!pending||!Number.isFinite(age)||age<0||age>GOOGLE_MAX_AGE||
       typeof pending.verifier!=="string"||!/^[a-f0-9]{64}$/.test(pending.verifier)||
@@ -643,6 +687,7 @@
   }
   if(emailToggle&&!guestEntry&&!officialSignin&&!callbackHash&&!googleCallback&&!hasStoredKey(SESSION_KEY))
     emailToggle.addEventListener("click",openEmail);
+  showKept();
   function authInit(callback){
     onEntry=callback;
     if(guestEntry){onEntry({mode:"guest",name:"ضيف · محلي"});return;}
@@ -703,6 +748,9 @@
         closePrivateProject();forgetTab();
         location.reload();
       }
+      // The confirmation link opened a tab of its own, which has no description. This tab, still
+      // waiting for that same address, opens the project with it.
+      if(!active&&!busy&&next&&awaitedEmail&&String(next.user.email).toLowerCase()===awaitedEmail&&carriedFor())restore();
     });
     if(officialSignin)showOfficialSite();
     else if(location.origin===googleAlias&&location.search==="?signin=1&start_google=1"&&
@@ -737,7 +785,7 @@
     return typeof uid==="string"&&uid&&typeof pid==="string"&&pid ? "acs_local_project:"+uid+":"+pid : null;
   }
   window.ACS_AUTH={contract:"acs-production-auth/1.2",init:authInit,loadSession:loadSession,freshSession:freshSession,storageScope:storageScope,acsFetchJSON:acsFetchJSON,
-    bootstrapProject:bootstrapProject,addLogout:addLogout,clearSession:clearSession,isLocalTestHost:localHost,isGuest:function(){return guestEntry;},guestProjectId:guestProjectId,savedBeforeLaunch:savedBeforeLaunch,memberStudio:memberStudio};
+    bootstrapProject:bootstrapProject,addLogout:addLogout,clearSession:clearSession,isLocalTestHost:localHost,isGuest:function(){return guestEntry;},googleTrip:function(){return googleTrip;},guestProjectId:guestProjectId,savedBeforeLaunch:savedBeforeLaunch,memberStudio:memberStudio};
 })();
 
 window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_AUTH.isGuest()),

@@ -66,6 +66,9 @@
   #login h1{font-size:26px;line-height:1.35;font-weight:800;letter-spacing:0;color:var(--ui-text);margin:0}
   #login .auth-lead{margin-top:6px;font-size:16px;line-height:1.6;color:var(--ui-text-2)}
   #login .auth-lead:empty{display:none}
+  /* A visitor's description waits in this tab (boot/engine-guard.js showKept). */
+  #login .auth-kept{margin:12px 0 0;padding:10px 12px;border-radius:var(--ui-radius);background:var(--ui-info-bg);color:var(--ui-text);font-size:15px;line-height:1.6}
+  #login .auth-kept[hidden]{display:none}
   #login .auth-access:has(.hint:not(:empty)){margin-top:14px}
   #login .hint{font-size:15px;line-height:1.65;color:var(--ui-text-2)}
   #login .hint:empty{display:none}
