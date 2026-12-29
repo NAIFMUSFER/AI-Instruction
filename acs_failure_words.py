@@ -47,6 +47,11 @@ def _command(row):
     return row.get("resume_command") if isinstance(row.get("resume_command"), dict) else {}
 
 
+def _facts(row):
+    """A reading into facts (acs_facts_read): it words its own failures."""
+    return _command(row).get("action") == "read_brief" and _command(row).get("facts") is True
+
+
 def _store_down(code):
     from acs_plan_http import PLAN_ERROR_ARABIC as DIRECT
     return DIRECT.get(code) == DIRECT["STORE_UNAVAILABLE"]
@@ -70,6 +75,11 @@ def _words(row):
     if DESIGNER.is_designer(row):
         return DESIGNER.failure_message(code) or code_words(code)
     reading, edit = action == "read_brief", action == "chat_edit"
+    if _facts(row):
+        import acs_facts_read
+        said = acs_facts_read.failure_message(code)
+        if said:
+            return said
     return (SPEND.stopped_message(code, "reading" if reading else "edit" if edit else "job")
             or (BRIEF.failure_message(code) if reading else None)
             or SERVICE.unchanged_chat_message(row) or SERVICE.proposed_message(row)
@@ -98,4 +108,6 @@ def way(row, *, can_resume=False):
         return "latest"
     if code in SHORTER and _command(row).get("action") == "chat_edit":
         return "shorter"
+    if _facts(row):
+        return "edit" if code == "FACTS_TOO_LONG" else "again"     # only its length is his to change
     return "again" if code in AGAIN or _store_down(code) or _words(row) is None else "edit"

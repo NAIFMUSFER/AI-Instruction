@@ -3113,6 +3113,33 @@ Measured on 700 sample buildings with 1,948 stairs. What is left:
 
 ---
 
+## KI-46 · The reading of a description into facts, built and switched off (OPEN, 29 December 2026)
+
+One request copies the facts out of a customer's description (`acs_facts_read.py`), and the code holds
+each of them to his own words before anything uses it (`acs_facts.py`, `acs_facts.json`). It is off
+(`ACS_READING_FACTS` is "0"): no page asks for it and no customer meets it.
+
+**Before it is switched on**
+
+- The paid measurement on 114 descriptions nobody tuned on has to pass: at most 1 % wrong and none in
+  land, storeys or refusals, at most 2 % left out, at least 95 % right, nine of ten under 25 seconds. The
+  owner starts it from his page (`acs_reading_exam.py`); its migration
+  `20261229150000_acs_reading_exam.sql` is applied by hand.
+- `public/privacy.html` has to name the reading beside the service that does it.
+  `test_privacy_statements.py` holds the switch to that.
+
+**Known limits**
+
+- The checks on his words see about a quarter of the facts that carry a wrong room name, and half where
+  the name has words of its own. The other wrong names are found by the measurement alone.
+- A place lost from a bare name («مجلس» of the upper storey told without the storey) is seen in about one
+  case of four. The row it gives is then weaker, never false.
+- In eight long practice descriptions, 5 of 487 facts were left out and 7 were wrong: a thing said twice,
+  a room of one part of a building read as the building's.
+- What he words as a wish («أقفال ذكية») is told back to him and never measured.
+
+---
+
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->
 
 ### Current measured source state
