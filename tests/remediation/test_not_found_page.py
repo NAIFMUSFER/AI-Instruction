@@ -82,6 +82,15 @@ class NotFound(unittest.TestCase):
         self.assertNotRegex(sheet, r"@import|https?://|url\(", "the sheet loads nothing else")
         self.assertIn("prefers-color-scheme:dark", sheet)
 
+    def test_it_shows_the_mark_the_first_page_shows(self):
+        # Outside check 2026-12-29: this page drew the phone icon's house, the first page and
+        # the sign-in card the cube. The house stays where the phone icon itself is meant (/install/).
+        self.assertNotIn("img", DOC.tags)
+        def shape(path):
+            sheet = path.read_text(encoding="utf-8")
+            return re.sub(r"\s+", "", re.search(r"clip-path:\s*(polygon\(50% 0[^)]*\))", sheet).group(1))
+        self.assertEqual(shape(SHEET_PATH), shape(ROOT / "public/app/styles/app.css"))
+
     def test_it_carries_the_tab_icon(self):
         icons = [l.get("href") for l in DOC.links if l.get("rel") == "icon"]
         self.assertEqual(icons, ["/icons/favicon-32.png"])

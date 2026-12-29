@@ -79,19 +79,19 @@ CSS = r""".pq-panel{position:fixed;inset-block-end:0;inset-inline-end:0;width:mi
 @media (max-width:520px){.pq-panel{width:100vw}.pq-field label{flex:0 0 84px}}
 """
 
-DOM = r"""<aside class="pq-panel" id="pqPanel" role="dialog" aria-label="Visual quality"
+DOM = r"""<div class="pq-panel" id="pqPanel" role="dialog" aria-label="جودة العرض"
   data-pq="panel">
   <div class="pq-head">
     <h3 id="pqTitle">Visual quality</h3>
     <span class="acs-u-11"></span>
-    <button class="pq-btn" id="pqClose" aria-label="Close visual quality">✕</button>
+    <button class="pq-btn" id="pqClose" aria-label="إغلاق جودة العرض">✕</button>
   </div>
   <div class="pq-body" id="pqBody"></div>
   <div class="pq-foot">
     <button class="pq-btn pri" id="pqApply" data-pq-action="APPLY">Apply</button>
     <button class="pq-btn" id="pqCapture" data-pq-action="CAPTURE">Screenshot</button>
   </div>
-</aside>
+</div>
 """
 
 BODY = r"""

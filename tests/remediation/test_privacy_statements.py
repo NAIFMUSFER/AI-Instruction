@@ -273,6 +273,26 @@ class PricesHelpAndContact(unittest.TestCase):
         self.assertIn('href="/terms.html"', line.group(1))
 
 
+class OneLookOnThePagesAroundTheSite(unittest.TestCase):
+    """Outside check 2026-12-29: the terms and the privacy page were blue beside a green
+    site, and one page mixed ١٨ and «القسم ٦» with 24 and 25."""
+
+    PUBLIC = ROOT / "public"
+    PAGES = ("terms.html", "privacy.html", "pricing.html", "help.html", "404.html", "install/index.html")
+
+    def test_their_accent_is_the_site_green_in_both_themes(self):
+        def values(sheet, name):
+            css = (self.PUBLIC / sheet).read_text(encoding="utf-8")
+            return re.findall(r"--%s:(#[0-9a-f]{6})" % name, css)
+        self.assertEqual(sorted(values("privacy.css", "accent")), sorted(values("not-found.css", "primary")))
+        self.assertIn(values("not-found.css", "primary")[0], values("app/styles/app.css", "ui-primary"))
+
+    def test_their_numbers_are_written_in_one_kind_of_digits(self):
+        for name in self.PAGES:
+            body = (self.PUBLIC / name).read_text(encoding="utf-8").split("<body", 1)[1]
+            self.assertEqual(re.findall(r"[^<>\n]{0,20}[٠-٩][^<>\n]{0,20}", re.sub(r"<!--.*?-->", "", body, flags=re.S)), [], name)
+
+
 class DesignerAccounts(unittest.TestCase):
     def test_render_yaml_describes_the_list_as_the_code_reads_it(self):
         block = RENDER[RENDER.index("# ACS Designer in the workspace (beta)"):RENDER.index("- key: ACS_DESIGNER_USER_IDS")]
