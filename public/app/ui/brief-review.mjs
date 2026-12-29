@@ -304,7 +304,8 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   const choices=el('section',null,null,'cw-brief-review');choices.id='cwClarifications';
   read.before(choices);choices.hidden=true;
   const decisions=installDecisions(choices,brief,{
-    context:()=>({units:$('cwUnits')?.value,unitsScope:$('cwUnitsScope')?.value,levels:$('cwLevels')?.value}),
+    context:()=>({units:$('cwUnits')?.value,unitsScope:$('cwUnitsScope')?.value,levels:$('cwLevels')?.value,
+      landKnown:Number($('cwWidth')?.value)>0&&Number($('cwDepth')?.value)>0}),
     onScope(n,scope){
       if(!$('cwUnits')||!$('cwUnitsScope'))return;
       $('cwUnits').value=String(n);$('cwUnitsScope').value=scope;

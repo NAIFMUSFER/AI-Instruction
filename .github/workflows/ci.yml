@@ -1469,6 +1469,7 @@ jobs:
             tests/remediation/test_audit_clearance_constraints.mjs \
             tests/remediation/test_xr_stationary.mjs \
             tests/remediation/test_brief_decisions.mjs \
+            tests/remediation/test_said_parts.mjs \
             tests/remediation/test_audit_frontend_guards.js \
             tests/remediation/test_audit_frontend_panels.js \
             tests/remediation/test_audit_frontend_vertical.cjs \

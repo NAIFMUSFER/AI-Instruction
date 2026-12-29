@@ -1,0 +1,250 @@
+/* Everything a description says, in his own words (outside check of 29 Dec 2026, faults 1, 2 and 12).
+
+   The page used to list only what a rule had turned into a number, so «ملحق», «محلات تحت» or
+   «على كرسي متحرك» vanished with no word. Here every word of the text ends in one of three
+   places: a part shown under a heading (its words are his, a negation included), a filler word
+   that asks for nothing («أبي», «لو سمحت»), or ``unread``: what the page tells him it did not
+   understand. The headings below only sort his words; they never change, count or decide
+   anything, so a missing heading costs a line in ``unread``, never a silent loss. */
+import { buildingPrograms } from '../generated/building-words.mjs';
+
+const DIGITS = { '٠': 0, '١': 1, '٢': 2, '٣': 3, '٤': 4, '٥': 5, '٦': 6, '٧': 7, '٨': 8, '٩': 9 };
+/** One spelling of a word: no marks, one alef, one yeh, one teh, Latin digits. */
+export const norm = s => String(s).toLowerCase().replace(/[\u200b-\u200f\u061c\u2066-\u2069\ufeff]/gu, '')
+  .replace(/[ً-ْٰـ]/gu, '').replace(/[أإآٱ]/gu, 'ا').replace(/ى/gu, 'ي').replace(/ة/gu, 'ه').replace(/[ؤ]/gu, 'و').replace(/ئ/gu, 'ي')
+  .replace(/[٠-٩]/gu, d => DIGITS[d]).replace(/[۰-۹]/gu, d => String(d.charCodeAt(0) - 0x6f0));
+
+const N = '(?:[0-9][0-9.,٫]*|واحده?|اثنين|اثنان|ثنتين|ثلاثه?|ثلاث|اربعه?|اربع|خمسه?|خمس|سته?|ست|سبعه?|سبع|ثماني?ه?|ثمان|تسعه?|تسع|عشره?|عشر|عشرين|ثلاثين)';
+const FLOOR = '(?:دور|ادوار|طابق|طوابق|دورين|دوران|طابقين|طابقان)';
+const FAMILY = '(?:والده|والدتي|الوالده|امي|ابوي|والدي|الوالد|الوالدين|جده|جدتي|جدي|الجده|الجد|زوجتي|زوجي|ولدي|بنتي)';
+const CITY = 'الرياض|جده|مكه|المدينه المنوره|الدمام|الخبر|الظهران|الاحساء|الهفوف|الطايف|ابها|خميس مشيط|تبوك|بريده|القصيم|عنيزه|حايل|جازان|جيزان|نجران|الباحه|ينبع|الجبيل|القطيف|الخرج|عرعر|سكاكا|الجوف|الدرعيه|نيوم';
+const escape = s => s.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+const TYPES = [...new Set(buildingPrograms.flatMap(p => p.strong).map(norm))].sort((a, b) => b.length - a.length).map(escape).join('|');
+
+/* [id, heading, words]: tried in this order at each word, so a longer or more particular name
+   stands before the short one. A word may carry و، ف، ب، ل، ك and «ال» before it. The order of
+   the list he reads is RANK's: the land first, as it changes the design most. */
+const TOPICS = [
+  ['access', 'سهولة الحركة', `(?:${FAMILY}\\s+(?:\\S+\\s+){0,2}?)?(?:كرسي\\s+متحرك|كراسي\\s+متحركه|ذوي\\s+(?:ال)?(?:اعاقه|احتياجات\\S*)(?:\\s+(?:ال)?خاصه)?|كبار\\s+(?:ال)?سن|معاق\\S*|مقعد\\S*\\s+(?:حركه|حركي\\S*))`],
+  ['people', 'الأسرة', `${FAMILY}|عايله|عايلتي|اسره|اسرتي|(?:${N}\\s+)?(?:اولاد|بنات|اطفال|عيال|ولدين|بنتين|افراد)|ضيوف(?=\\s+كثير)`],
+  ['budget', 'الميزانية', 'ميزانيه|ميزانيتي|تكلفه|تكلفته|بحدود\\s+\\S+\\s+(?:الف|مليون)|مليون|ملايين|الف\\s+ريال|ريال'],
+  ['corner', 'موقع الأرض', 'زاويه|شارعين|ثلاث\\s+شوارع|ثلاثه\\s+شوارع|ثلاث\\s+واجهات|راس\\s+بلك|بلك'],
+  ['setback', 'الارتدادات', 'ارتداد\\S*|نسبه\\s+(?:ال)?بناء'],
+  ['street', 'الشارع والواجهة', 'شارع\\S*|واجهه|واجهات|واجهتها|واجهته|جهه\\s+(?:ال)?(?:شمال|جنوب|شرق|غرب)|مدخل\\s+(?:ال)?(?:شمال|جنوب|شرق|غرب)\\S*'],
+  ['built', 'مساحة البناء', 'مساحه\\s+(?:ال)?(?:بناء|مبني|مباني)|مسطح\\S*(?!\\s+خضر|\\s+اخضر)(?:\\s+(?:ال)?بناء)?|مبناه|مبناها'],
+  ['yard', 'الحوش والحديقة', 'حوش|حديقه|حدايق|فناء|احواش|جلسه\\s+خارجيه|جلسات\\s+خارجيه|شواي\\S*|مشب|عشب|اشجار|نخل|نخيل|مزروع\\S*|مسطحات\\s+خضرا\\S*|مسطح\\s+اخضر|نجيل\\S*'],
+  ['levels', 'الأدوار', `${FLOOR}(?:\\s+(?:ال)?(?:ارضي|اول|ثاني|ثالث|رابع|خامس|اخير|علوي|سفلي|واحد|متكرر|سكني|تجاري))*(?:\\s+و(?:ال)?(?:اول|ثاني|ثالث|رابع|علوي|متكرر)(?![\\p{L}\\p{N}]))*|ارضي(?:\\s+و\\s*(?:ال)?(?:اول|ثاني|ثالث|رابع|علوي|متكرر|ميزانين)(?![\\p{L}\\p{N}]))+|(?<=ال)ارضي|(?:اول|ثاني|ثالث|رابع)(?=\\s*(?:$|و))|ميزانين|بيلوتي`],
+  ['land', 'الأرض', 'ارض|ارضي|قطعه\\s+(?:ال)?ارض|قطعه|موقع|مساحه\\s+(?:ال)?ارض'],
+  ['annex', 'الملحق', 'ملحق|ملحقين|ملاحق|بيت\\s+(?:ال)?شعر|روف|غرفه\\s+(?:ب|في\\s+|علي\\s+)(?:ال)?سطح'],
+  ['basement', 'القبو', 'قبو|قبوين|بدروم|سرداب|تسويه'],
+  ['roof', 'السطح', 'سطح|سطوح'],
+  ['flats', 'الشقق', 'شقق|شقه|شقتين|شقتان|وحدات|وحده\\s+سكنيه|وحدتين|ا[سص]تي?وديو(?:هات)?|استديو(?:هات)?|كومباوند|بلوكات'],
+  ['shops', 'المحلات', 'محلات|محل|محلين|معارض|معرض|معرضين'],
+  ['stair', 'الدرج', 'درج(?:\\s+(?:ال)?(?:داخلي|خارجي|صاله|رييسي|خدمه|حلزوني|مستقل|ثاني))?|درجين|سلم|سلالم'],
+  ['lift', 'المصعد', 'مصعد(?:\\s+(?:طعام|بضايع|شحن|سيارات|خدمه))?|مصعدين|مصاعد|اسانسير|لفت'],
+  ['bedrooms', 'غرف النوم', `غرف\\s+(?:ال)?نوم|غرفه\\s+(?:ال)?نوم|غرفتين\\s+(?:ال)?نوم|غرفتا\\s+(?:ال)?نوم|غرفتي\\s+(?:ال)?نوم|غرف\\s+(?:ال)?ماستر|غرفه\\s+(?:ال)?ماستر|ماستر|جناح(?!\\s+(?:ال)?اداري)\\S*|اجنحه|غرف\\s+(?:لل|ال)?(?:اولاد|بنات|اطفال|عيال)|غرفه\\s+(?:لل|ال)?(?:اولاد|بنات|اطفال|عيال)|نوم`],
+  ['staff', 'العاملون', '(?:غرفه|غرف|سكن)\\s+(?:لل|ال)?(?:خادمه|خدامه|شغاله|عامله|عاملات|عمال|سايق|سواق|حارس|امام|موظفين|مربيه|خدم)|خادمه|خدامه|شغاله|عامله|سايق|سواق|حارس|سكن\\s+\\S+'],
+  ['majlis', 'المجالس', 'مجلس|مجلسين|مجالس|ديوانيه|ديوان|استقبال'],
+  ['dining', 'الطعام', 'مقلط|سفره|غرفه\\s+(?:ال)?(?:طعام|سفره)|صاله\\s+(?:ال)?طعام|طعام'],
+  ['living', 'الصالة', 'صاله|صالات|صالتين|معيشه|غرفه\\s+(?:ال)?(?:معيشه|جلوس)|جلسه\\s+عايليه'],
+  ['lobby', 'البهو', 'بهو|لوبي|ردهه'],
+  ['kitchen', 'المطبخ', 'مطبخ|مطابخ|مطبخين|بانتري|غرفه\\s+(?:ال)?مون\\S*'],
+  ['bath', 'الحمامات', 'حمام|حمامات|حمامين|دوره\\s+(?:ال)?مياه|دور(?:ات|تي)\\s+(?:ال)?مياه|دورتين\\s+(?:ال)?مياه|مغاسل|مغسله|غسيل|غرفه\\s+(?:ال)?غسيل'],
+  ['pool', 'المسبح', 'مسبح|مسبحين|مسابح|شلال'],
+  ['pitch', 'الملعب والترفيه', 'ملعب|ملاعب|العاب|سينما|نادي|جيم|غرفه\\s+(?:ال)?(?:العاب|سينما|رياضه)|رياضه'],
+  ['fence', 'السور والبوابات', 'سور|سياج|اسوار|بوابه|بوابات|بوابتين'],
+  ['parking', 'المواقف', 'موقف|مواقف|موقفين|كراج|كراجات|جراج|مظله\\s+سيار\\S*|مظلات|سيارات|سيارتين|سياره'],
+  ['entrance', 'المداخل', '(?:مدخل|مداخل|مدخلين|دخول)(?:\\s+(?:ال)?(?:ضيوف|عايله|نساء|رجال|خدمه|خدم|مستقل|خارجي|رييسي))?|باب|ابواب'],
+  ['docks', 'التحميل والاستلام', 'رصيف|ارصفه|رصيفين|تحميل|تفريغ|شحن|استلام|شاحنات|شاحنه|تريلا\\S*|كونتينر\\S*|حاويات'],
+  ['racks', 'التخزين', 'رفوف|ارفف|راك|راكات|طبالي|طبليات|بالتات|تخزين|تبريد|تجميد|مبرد\\S*|رافعه|رافعات|رافعتين|فورك\\S*'],
+  ['offices', 'المكاتب', 'مكتب|مكاتب|مكتبين|اداره|غرفه\\s+(?:ال)?اجتماعات|اجتماعات'],
+  ['school', 'الفصول والمعامل', 'فصل|فصول|فصلين|معمل|معامل|مختبر\\S*|مكتبه|مصلي(?!ن)|ساحه\\s+(?:ال)?(?:طابور|العاب)'],
+  ['people_n', 'السعة', `(?:يسع|تسع|يتسع|سعه|سعته|سعتها)|(?:${N}\\s+)(?:مصلي\\S*|مصليات|طالب|طلاب|ضيف|شخص|اشخاص|زبون|كرسي|سرير|موظف|موظفين|نزيل)`],
+  ['prayer', 'المصلى', 'غرفه\\s+صلاه|مصلي|محراب|منبر|مناره|ماذنه|ميضاه|مواضي'],
+  ['store', 'المستودعات والخدمات', 'مخزن|مخازن|مستودع\\s+(?:صغير|منزلي)|غرفه\\s+(?:ال)?(?:كهرباء|خزان\\S*|مضخات)|خزان\\S*|كهرباء|تكييف|مولد\\S*|بياره|صرف|عزل|طاقه\\s+شمسيه|كاميرات'],
+  ['size', 'المساحة', 'مساح(?:ه|ته|تها|ات)|مقاس\\S*|ابعاد\\S*|(?:ب|و)?(?:عرض|طول|عمق)\\S*|[0-9][0-9.,٫]*\\s*(?:متر|م)?\\s*(?:×|\\*|x|في)\\s*[0-9]\\S*|[0-9][0-9.,٫]*\\s*(?:م2|م²|متر\\s+مربع|م\\s+مربع)'],
+  ['height', 'الارتفاع', 'ارتفاع\\S*|سقف|اسقف'],
+  ['privacy', 'الخصوصية', 'خصوصيه|فصل\\s+(?:ال)?(?:رجال|نساء|ضيوف)|عزل\\s+(?:ال)?(?:رجال|نساء)'],
+  ['windows', 'الإضاءة والنوافذ', 'اضاءه|تهويه|نوافذ|نافذه|شباك|شبابيك|دريشه|درايش|زجاج|منور|بلكون\\S*|شرفه|شرفات|تراس'],
+  ['style', 'الطابع', 'مودرن|حديث|حديثه|عصري|عصريه|كلاسيك\\S*|نجدي\\S*|حجازي\\S*|اندلسي\\S*|تراثي\\S*|نيوكلاسيك|فخم|فخمه|حلو|حلوه|جميل|جميله|مميز|مميزه|بسيط|بسيطه|اقتصادي\\S*|فاخر\\S*'],
+  ['finish', 'المواد والتشطيب', 'حجر|رخام|خشب\\S*|تشطيب\\S*|دهان\\S*|سيراميك|بورسلان|الوان|لون|كلادينج'],
+  ['rooms', 'الغرف', `غرف|غرفه|غرفتين|غرفتان|غرفتا`],
+  ['rent', 'الاستعمال', 'تاجير|ايجار|للايجار|استثمار\\S*|سكن\\s+خاص|للبيع|للسكن'],
+  ['city', 'المكان', CITY + '|حي\\s+\\S+|مخطط\\s+[0-9]+'],
+  ['type', 'نوع المبنى', `(?:${TYPES})(?:\\s+(?:ال)?(?:سكني\\S*|تجاري\\S*|شعبي|صناعي\\S*|ابتدايي\\S*|متوسط\\S*|ثانوي\\S*|جامع|صغير|صغيره|كبير|كبيره|جدا))*|بيت|بيوت|منزل|عماره|عمارتين|عمارات|عمارتنا|شاليهات|شاليهين|مزرعه|محطه|مخبز|مستودع|مستودعين|مبني|مباني|برج|ابراج|استراحه|شاليه|مول|مركز|مسجد|مدرسه|فندق|مصنع|ورشه`],
+];
+const RANK = ['type', 'city', 'land', 'corner', 'setback', 'street', 'access', 'people', 'levels', 'annex', 'basement', 'roof', 'built', 'size', 'height',
+  'flats', 'shops', 'uses', 'bedrooms', 'rooms', 'majlis', 'dining', 'living', 'lobby', 'kitchen', 'bath', 'staff', 'offices', 'school', 'people_n', 'prayer',
+  'docks', 'racks', 'store', 'stair', 'lift', 'entrance', 'privacy', 'windows', 'yard', 'pool', 'pitch', 'fence', 'parking', 'rent', 'budget', 'style', 'finish'];
+const CLITIC = '(?:[وفبلك]{1,2}|(?:وب|ول|فب|فل))?(?:ال|لل|ل)?';
+const MATCH = TOPICS.map(([id, label, words]) => ({ id, label, re: new RegExp(`^(?:${CLITIC})(?:${words})(?:ا|نا)?(?![\\p{L}\\p{N}])`, 'u') }));
+
+/* How the words between two parts are shared out. */
+const NUMBER = new RegExp(`^و?[لب]?${N.replace('واحده?|', '')}$`, 'u');
+const NOT = /^[وف]?(?:بدون|بلا|بلاش|دون|غير|لا|الا|ما|ما(?:في|فيه|فيها|فيهم|نبي|نبيه|نبيها|نبغي|نبغاه|ابي|ابيه|ابيها|ابغي|بي|بيه|بيها|بغي|بغيت|نحتاج|احتاج|يحتاج|عندي|عندنا|له|لها)|مو|مب|مش|ليس|ولا|عدم)$/u;
+const LIMIT = /^(?:تقل|يقل|تزيد|يزيد|تتجاوز|يتجاوز|تتعدي|يتعدي|اقل|اكثر)$/u;
+const WANT = /^[وف]?(?:ابي|ابيه|ابيها|ابغي|ابغا|ابا|نبي|نبغي|نبغا|تبي|يبي|يبون|اريد|نريد|تريد|يريد|اطلب|نطلب|ارغب|نرغب|ارجو|نرجو|نامل|امل|نود|اود|احتاج|نحتاج|تحتاج|يحتاج|ودي|ودنا|حاب|حابين|محتاج|محتاجين|اتمني|نتمني|افضل|نفضل|يكون|تكون|يكونون|فيه|فيها|بها|به|عندي|عندنا|لدي|لدينا|لي|لنا|يوجد|لازم|مطلوب|ضروري)$/u;
+const AHEAD = /^[وف]?(?:تحتها|تحته|فوقها|فوقه|قدامها|قدامه|كل|لكل|بكل|عدد|اجمالي|مجموع|مساحه|عرض|طول|عمق|ارتفاع|بعرض|بطول|بعمق|بمساحه|بارتفاع|حوالي|تقريبا|نحو|قرابه)$/u;
+const JOIN = /^(?:و|مع|علي|في|من|الي|ثم|او|فيها|فيه|بها|به|عليها|عليه|لها|له|عن|ان|كل|لكل|بكل|يكون|تكون|يكونون|عندنا|عندي|ومع|وعلي|وفي|وفيها|وفيه|وفوق|وتحت|بس|لكن|يضم|تضم|يشمل|يتضمن|مكون|مكونه|يتكون|تتكون|يحتوي|تحتوي)$/u;
+// «مطلّة على الحديقة»، «قريب من المطبخ»، «مفصول عن مدخل العائلة»: the second name says where the first one is.
+const PLACED = /(?:^|\s)[وف]?(?:(?:م?طل\S*|تطل|يطل|م?فتوح\S*|يفتح|تفتح|فاتح\S*|م?شرف\S*|يودي|تودي|يوصل|توصل|مباشر\S*)\s+(?:علي|الي|ل)|(?:قريب\S*|قرب|بعيد\S*)(?:\s+(?:من|عن))?|جنب|بجنب|بجانب|بجوار|حول|بين|مقابل|خلف|ورا|وراء|امام|قدام|عند|داخل|ضمن|يخدم|تخدم|متصل\S*(?:\s+(?:مع|في|ب))?|تابع\S*|عن(?:\s+\S+)?|يفصل|تحت|فوق|(?:يتسع|تتسع|يسع|تسع|يكفي|تكفي|سعه)(?:\s+\S+)?)$/u;
+// a joining «و», not the first letter of the word
+const joined = w => /^و\S/u.test(w) && !/^و(?:احد|احده|اجه\S*|اسع\S*|الد|الده|الدتي|الدي|الدين|الدتنا|الدنا|حد(?:ه|ات|تين|تان|اتها)|سط|سطه|رش\S*|قف|صف\S*|زن|دي|دنا|ين|ش|صول|قت|اضح\S*|لد|لدي|لدين|ضع\S*|زع\S*|قوف)$/u.test(w);
+// «الدور الأول …»، «كل شقة …»، «والشقة …»: where the parts after it are
+const NTH = '(?:ارضي|اول|ثاني|ثالث|رابع|خامس|سادس|سابع|ثامن|تاسع|عاشر|اخير|علوي|سفلي|متكرر)', BELOW = '(?:قبو|بدروم|سرداب|ملحق|سطح|روف|ميزانين)';
+const SCOPE = new RegExp(`^[وفبل]*(?:كل (?:ال)?(?:دور|طابق|شقه|وحده|شاليه|فيلا|عماره|جناح)(?: (?:ال)?(?:علوي|سكني|متكرر))?`
+  + `|(?:(?:ال|لل)(?:دور|طابق|ادوار)|ال${NTH})(?: (?:ال)?${NTH})*(?: و ?ال${NTH}| (?:حتي|الي|لين) ال${NTH})*|(?:ال|لل)(?:شقه|وحده)(?: الواحده)?)(?= |$)`, 'u');
+const UNDER = new RegExp(`^[وف]?بال${BELOW}$`, 'u'), IN = new RegExp(`^ال${BELOW}$`, 'u');
+// parts that can be on one storey or in one flat
+const INSIDE = new Set(['flats', 'shops', 'uses', 'bedrooms', 'rooms', 'majlis', 'dining', 'living', 'lobby', 'kitchen', 'bath', 'staff', 'offices', 'prayer', 'store', 'racks', 'windows', 'school', 'parking', 'entrance', 'privacy', 'size', 'people_n']);
+// a size after a part is that part's own, unless the part is the whole building
+const SIZED = new Set(['size', 'height', 'people_n']), WHOLE = new Set(['type', 'levels', 'city', 'style']);
+// after «لا» or a number, a clause without a name of its own goes on about the part before it
+const GOES_ON = w => NOT.test(w) || /^[0-9]/u.test(w) || NUMBER.test(w) || /^(?:و?(?:واحد|واحده|وحده|وحده|ثنتين|اثنين|اثنتين)|نعم|ايوه|ايه|رجال|نساء|حريم|الغوه|الغوها|اللي)$/u.test(w);
+
+/* Words that ask for nothing by themselves. */
+const FILLER = new RegExp('^[وفبلك]?(?:ال)?(?:' + ['السلام', 'سلام', 'عليكم', 'ورحمه', 'رحمه', 'الله', 'وبركاته', 'بركاته', 'مرحبا', 'هلا', 'اهلا', 'صباح', 'مساء', 'خير', 'نور',
+  'شكرا', 'مشكور', 'مشكورين', 'لو', 'سمحت', 'سمحتوا', 'فضلك', 'فضلكم', 'فضلا', 'يعطيك', 'يعطيكم', 'عافيه', 'ياليت', 'ممكن', 'تصميم', 'تصميمي', 'صمم', 'صممي', 'صمموا', 'صممو', 'تصمم', 'تصممون', 'ارسم', 'ارسموا',
+  'مخطط', 'مشروع', 'مشروعي', 'بناء', 'ابني', 'نبني', 'بناها', 'اسوي', 'نسوي', 'سوي', 'سووا', 'سوو', 'اعمل', 'انشاء', 'مع', 'و', 'في', 'علي', 'من', 'الي', 'عن', 'ان', 'او', 'ثم', 'هذا', 'هذه', 'هذي', 'ذي', 'يعني', 'بس', 'فقط',
+  'ايضا', 'كمان', 'بعد', 'طيب', 'تمام', 'كذا', 'انا', 'نحن', 'احنا', 'انه', 'انها', 'هي', 'هو', 'عليها', 'عليه', 'منها', 'منه', 'منكم', 'لها', 'له', 'كل', 'شي', 'اي', 'كما', 'حيث', 'حسب', 'لذا', 'وصف', 'وصفي',
+  'مطلوب', 'مطلوبه', 'طلبي', 'طلباتي', 'طلبنا', 'كالتالي', 'تالي', 'بخصوص', 'مهم', 'نوع', 'يا', 'اسم', 'يضم', 'تضم', 'يشمل', 'يتضمن', 'مكون', 'مكونه', 'يتكون', 'تتكون', 'يحتوي', 'تحتوي', 'عباره',
+  'a', 'an', 'the', 'with', 'and', 'of', 'on', 'in', 'to', 'for', 'i', 'want', 'need', 'please'].map(norm).join('|') + ')$', 'u');
+const isFiller = w => FILLER.test(w) || WANT.test(w) || /^[^\p{L}\p{N}]+$/u.test(w);
+const BREAK = /[،,;؛:\n!?؟()«»"+]|\.(?!\d)|-(?=\s)/u;
+
+function tokens(text) {
+  const out = [];
+  let last = 0;
+  for (const m of text.matchAll(/[\p{L}\p{M}\p{N}\u200b-\u200f]+(?:[.,،٫][0-9٠-٩]+)*(?:²)?|[×*]/gu)) {
+    const between = text.slice(last, m.index);
+    last = m.index + m[0].length;
+    out.push({ w: norm(m[0]), start: m.index, end: last, breaks: !out.length || BREAK.test(between), stop: /[\n.!?؟؛]/u.test(between), colon: between.includes(':'), line: between.includes('\n') });
+  }
+  return out;
+}
+
+const words = (t, from, to) => t.slice(from, to).map(x => x.w).join(' ');
+
+/* The names of parts in one clause, in order; a scope («الدور الأول») is a head that names a place. */
+function headsOf(t, from, to) {
+  const heads = [];
+  for (let i = from; i < to; i++) {
+    const rest = words(t, i, Math.min(to, i + 8)), before = words(t, Math.max(from, i - 5), i), prev = heads[heads.length - 1];
+    const scope = SCOPE.exec(rest)?.[0] || ((UNDER.test(t[i].w) || (/(?:^| )[وف]?في$/u.test(before) && IN.test(t[i].w))) && t[i].w);
+    if (scope) {
+      const n = scope.trim().split(' ').length;
+      // «شقتين في الدور الثاني»: after a part it says where that part is
+      if (!prev || prev.scope || (WHOLE.has(prev.id) && !(prev.id === 'levels' && i + n === to)) || joined(t[i].w)) heads.push({ scope: true, at: i, to: i + n });
+      i += n - 1; continue;
+    }
+    const topic = MATCH.find(x => x.re.test(rest));
+    if (!topic) continue;
+    const n = topic.re.exec(rest)[0].trim().split(' ').length, own = prev && !prev.scope;
+    const purpose = own && (/^لل/u.test(t[i].w) || (/^ل/u.test(t[i].w) && ['people', 'access'].includes(topic.id)));
+    // «معرض على الشارع مساحته …»: the street says where the showroom is
+    const onStreet = own && topic.id === 'street' && INSIDE.has(prev.id) && /(?:^| )[وف]?(?:علي|من)$/u.test(before);
+    // «مجلس له مدخل خاص»، «الوالدة تبي غرفتها تحت مع حمام»: what belongs to the part before it
+    const theirs = own && INSIDE.has(topic.id) && ((INSIDE.has(prev.id) && /(?:^| )(?:لها|له|لهم|لكل منها)$/u.test(before))
+      || (['people', 'access'].includes(prev.id) && t.slice(prev.to, i).some(x => /^[وفبل]*غرفت(?:ه|ها|هم)$/u.test(x.w))));
+    if (own && (PLACED.test(before) || purpose || onStreet || theirs || (SIZED.has(topic.id) && !(WHOLE.has(prev.id) && !heads.some(h => h.scope)) && !SIZED.has(prev.id)))) { i += n - 1; continue; }
+    if (own && prev.id === topic.id && i > prev.to && t.slice(prev.to, i).every(x => NUMBER.test(x.w) && !joined(x.w))) { prev.to = i + n; i += n - 1; continue; }
+    // «مساحة صالة التخزين»، «أبواب التحميل»: two names side by side, one thing
+    if (own && prev.to === i && !joined(t[i].w)) {
+      if (SIZED.has(prev.id) && !SIZED.has(topic.id)) { heads.pop(); heads.push({ id: topic.id, label: topic.label, at: i, to: i + n }); i += n - 1; continue; }
+      if (prev.id === topic.id || (/^(?:ال|لل)/u.test(t[i].w) && !WHOLE.has(prev.id) && !/^(?:ال|لل)/u.test(t[prev.at].w))) {
+        if (prev.id === 'living' || (prev.id === 'entrance' && topic.id === 'docks')) Object.assign(prev, { id: topic.id, label: topic.label });
+        prev.to = i + n; i += n - 1; continue;
+      }
+    }
+    heads.push({ id: topic.id, label: topic.label, at: i, to: i + n });
+    i += n - 1;
+  }
+  return heads;
+}
+
+// The first word of a part whose own name is at ``at``, going back no further than ``floor``.
+function opening(t, at, floor) {
+  let a = at, counted = false;
+  while (a > floor && !joined(t[a].w)) {
+    const w = t[a - 1].w;
+    // the second side of «20 × 30» is no count of what follows it
+    if (NUMBER.test(w) && !counted && !(a - 3 >= floor && /^(?:×|\*|x|في)$/u.test(t[a - 2].w) && /^[0-9]/u.test(t[a - 3].w))) { counted = true; a--; continue; }
+    if (NOT.test(w) || AHEAD.test(w) || LIMIT.test(w) || (WANT.test(w) && a - 2 >= floor && NOT.test(t[a - 2].w))) { a--; continue; }
+    break;
+  }
+  // «… ولا مرور بالصالة»: the last joined refusal, wish, place or number opens the next part
+  for (let i = a - 1; i >= floor; i--)
+    if (joined(t[i].w) && (NOT.test(t[i].w) || WANT.test(t[i].w) || NUMBER.test(t[i].w) || /^و(?:تحت|فوق)$/u.test(t[i].w))) return i;
+  return a;
+}
+
+const DWELLING = /^[وفبلك]*(?:ال|لل)?(?:فيلا|فيلتين|فلل|فله|بيت|بيوت|منزل|عمار\S*|مبني|مباني|برج|مجمع|مشروع|دو?بلكس|مستودع\S*|هنقر)/u;
+const refused = (t, a, b) => { for (let i = a; i < b; i++) if (NOT.test(t[i].w) && !LIMIT.test(t[i + 1]?.w || '')) return true; return false; };
+
+/** {parts:[{ids, label, where, quote, negated, name, start, end, again}], unread:[quote]}, the parts in the order
+ *  the page lists them. ``start`` and ``end`` are places in ``text``; ``again`` is where a refused part is named
+ *  once more in the same breath («بدون مطبخ والمطبخ كبير»). */
+export function saidParts(text) {
+  const t = tokens(String(text ?? '')), parts = [], unread = [];
+  const quoteOf = (a, b) => String(text).slice(t[a].start, t[b - 1].end).replace(/\s+/gu, ' ').trim();
+  const alone = s => norm(s).replace(/^[وف]?(?:ال)?/u, '');
+  const grow = (part, b) => { part.b = b; part.quote = quoteOf(part.a, b); };
+  let where = '', across = false;
+  for (let from = 0, to; from < t.length; from = to) {
+    to = from + 1;
+    while (to < t.length && !t[to].breaks) to++;
+    if (t[from].stop && !(across && t[from].line)) where = '';
+    const heads = headsOf(t, from, to), last = parts[parts.length - 1], after = last?.b === from;
+    if (!heads.length && to === from + 1 && /^(?:[0-9]{1,2}|[ابجدهوزحطي]|هـ)$/u.test(t[from].w) && !t[from].colon) continue;
+    // «تحت: صالة ومطبخ»
+    if (!heads.length && t[to]?.colon && /^و?(?:تحت|فوق)$/u.test(words(t, from, to))) { where = quoteOf(from, to); across = true; continue; }
+    // «عدد الغرف: 4»، «مصعد: لا»، «مسبح (لا، ألغوه)»، «مطبخين، واحد داخلي»
+    if (after && (t[from].colon ? heads.every(h => SIZED.has(h.id)) || GOES_ON(t[from].w) && !heads.length : !heads.length && !t[from].stop && GOES_ON(t[from].w))) {
+      last.negated ||= refused(t, from, Math.min(from + 1, to));
+      grow(last, to); continue;
+    }
+    if (!heads.length) {
+      let a = from, b = to;
+      while (a < b && isFiller(t[a].w)) a++;
+      while (b > a && isFiller(t[b - 1].w)) b--;
+      if (b > a) unread.push(quoteOf(a, b));
+      continue;
+    }
+    const starts = heads.map((h, k) => k ? opening(t, h.at, heads[k - 1].to) : from);
+    if (t[from].stop && heads.some(h => !h.scope && !INSIDE.has(h.id))) where = '';
+    heads.forEach((h, k) => {
+      let a = starts[k], b = k + 1 < heads.length ? starts[k + 1] : to;
+      if (h.scope) {
+        const named = quoteOf(h.at, h.to).replace(/^و?(?:ب(?=ال))?(?=ال|كل|لل|بال)/u, '');
+        const over = k + 1 < heads.length || t[to]?.colon;
+        where = over ? named : ''; across = !!over && b === to;
+        // only the name of the place, or words of his beside it that must be seen too
+        if (over && [...t.slice(a, h.at), ...t.slice(h.to, b)].every(x => isFiller(x.w))) return;
+        Object.assign(h, { id: 'levels', label: '' }, MATCH.find(x => x.re.test(words(t, h.at, h.to).replace(/^[وف]?كل /u, ''))) || {});
+        if (!h.label) Object.assign(h, /وحده/u.test(norm(named)) ? { id: 'flats', label: 'الوحدات' } : { label: 'الأدوار' });
+      }
+      while (a < h.at && isFiller(t[a].w) && !NOT.test(t[a].w) && !AHEAD.test(t[a].w)) a++;
+      while (b > h.to && (JOIN.test(t[b - 1].w) || (isFiller(t[b - 1].w) && !/^(?:لازم|ضروري|مطلوب)$/u.test(t[b - 1].w)))) b--;
+      if (b <= a) return;
+      // «صيدلية ومطعم بالدور الأرضي»: uses inside the building, not the building
+      if (h.id === 'type' && (where || parts.some(p => p.ids[0] === 'type')) && !DWELLING.test(t[h.at].w)) Object.assign(h, { id: 'uses', label: 'ضمن المبنى' });
+      const negated = refused(t, a, h.at) || (h.to < b && refused(t, h.to, h.to + 1)), open = parts[parts.length - 1];
+      // «بدون مسبح وملعب»: one refusal over both, or only the first? His words stay together.
+      if (k && open?.negated && open.b === a && !negated && joined(t[a].w) && a === h.at) {
+        open.ids.push(h.id); if (alone(quoteOf(h.at, h.to)) === alone(open.name)) open.again = a; if (!open.label.split('، ').includes(h.label)) open.label += '، ' + h.label;
+        grow(open, b); return;
+      }
+      parts.push({ ids: [h.id], label: h.label, where: INSIDE.has(h.id) && !(h.id === 'flats' && /شقه|وحده/u.test(norm(where))) ? where : '', quote: quoteOf(a, b), negated, name: quoteOf(h.at, h.to).slice(joined(t[h.at].w) ? 1 : 0), a, b, lead: joined(t[a].w) });
+    });
+  }
+  // «البيت»، «الشقق» said again on their own add nothing to the line that already has them
+  const kept = [], alike = new Map();
+  for (const p of parts) {
+    p.bare = norm(p.quote).split(' ').map(w => w.replace(/^[وفبل]?(?:ال|لل)/u, ''));
+    alike.set(p.ids[0], [...(alike.get(p.ids[0]) || []), p]);
+  }
+  for (const p of parts) if (p.negated || p.where || !alike.get(p.ids[0]).some(o => o !== p && (o.bare.length > p.bare.length || o.a < p.a) && p.bare.every(w => o.bare.includes(w)))) kept.push(p);
+  kept.sort((x, y) => RANK.indexOf(x.ids[0]) - RANK.indexOf(y.ids[0]) || x.a - y.a);
+  return { parts: kept.map(({ a, b, lead, quote, again, bare, ...p }) => ({ ...p, quote: lead ? quote.slice(quote.indexOf('و') + 1) : quote,
+    start: t[a].start, end: t[b - 1].end, ...(again && { again: t[again].start }) })), unread: [...new Set(unread)] };
+}

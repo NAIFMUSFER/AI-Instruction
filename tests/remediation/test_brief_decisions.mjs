@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import {decide,localAccessRequest,reviewBrief,splitDecisions} from '../../public/app/core/brief-decisions.mjs';
 const house='بيت ٢٠×٢٥ الشارع شرق، مجلس ومقلط بباب مباشر، بدون سور';
-const questions=s=>reviewBrief(s).questions.map(q=>q.id);
+// What the visitor is always offered to add, in the order that matters for the design (outside check of
+// 29 Dec 2026, fault 4), is held in its own section at the end; here, the questions each text brings itself.
+const offered=q=>['streetSide','majlis','annexPlace'].includes(q.id)||(q.id==='dimensionScope'&&!q.options.length);
+const questions=s=>reviewBrief(s).questions.filter(q=>!offered(q)).map(q=>q.id);
 assert.deepEqual(questions(house),['dimensionScope','frontage']);
 const frontage=reviewBrief(house).questions.find(q=>q.id==='frontage');
 assert.deepEqual(frontage.options.map(([label])=>label),['20 م','25 م']);
@@ -69,7 +72,7 @@ assert.ok(!reviewBrief(land).facts.join(' ').includes('قياس يحتاج'));
 assert.match(designOutline(reviewBrief(building))[3][1],/مساحة الأرض غير محدّدة/);
 assert.equal(reviewBrief(land.replace('٢٥','٣٠')).dimensions.length,0);
 assert.equal(reviewBrief('فيلا مساحة ٥٠٠ م²').questions.some(q=>q.id==='dimensionScope'),false);
-assert.equal(reviewBrief('فيلا مساحة المجلس ٥ × ٦ م').questions.some(q=>q.id==='dimensionScope'),false);
+assert.ok(!questions('فيلا مساحة المجلس ٥ × ٦ م').includes('dimensionScope'));
 assert.equal(reviewBrief('فيلا بمساحة ٤ غرف في ٢ دور').dimensions.length,0);
 assert.equal(splitDecisions(land).original,villa);
 console.log('PASS villa scope, client outline, calculated areas, unknowns and exact original');
@@ -114,7 +117,7 @@ assert.equal(reviewBrief(footprintOnly).conflict,'');
 assert.ok(!footprintOnly.includes('الضلع بطول'));
 const later=choose(choose(land,'villaLevels',1),'villaBedrooms',1)+'\nوأبي مجلس بدون مسبح';
 assert.equal(splitDecisions(later).original,villa+'\nوأبي مجلس بدون مسبح');
-assert.deepEqual(reviewBrief(later).questions.filter(q=>!q.answer).map(q=>q.id),['boundary']);
+assert.deepEqual(reviewBrief(later).questions.filter(q=>!q.answer).map(q=>q.id),['streetSide','boundary']);
 assert.equal(reviewBrief(later).dimensions.length,1);
 assert.equal(reviewBrief(later).conflict,'');
 const again=choose(later,'villaBedrooms',0);
@@ -129,7 +132,7 @@ console.log('PASS explicit units, changing scope, later free text, conflicting a
   const result=reviewBrief(text);
   assert.equal(result.conflict,'');
   assert.deepEqual(result.dimensions,['مساحة الأرض · 20 × 25 م = 500 م²']);
-  assert.deepEqual(result.questions.map(q=>q.id),['boundary']);
+  assert.deepEqual(result.questions.map(q=>q.id),['majlis','boundary']);
   assert.equal(reviewBrief(text.replace('٢٥','٢٨')).stale.id,'dimensionScope');
   assert.equal(reviewBrief(text.replace('الأرض 20','المبنى 20')).stale.id,'dimensionScope');
   assert.equal(reviewBrief(text.replace('دورين','3 أدوار')).stale.id,'villaLevels');
@@ -160,7 +163,7 @@ const height=decide(withWall,'height','٢٫٤');
 const gates=decide(decide(height,'people','٢'),'cars','٠');
 assert.deepEqual([...splitDecisions(gates).answers.values()].slice(-3),['2.4 م','بوابتان للمشاة','بدون بوابة سيارات']);
 assert.equal(reviewBrief(gates).conflict,'');
-assert.deepEqual(reviewBrief(gates).questions.filter(q=>!q.answer),[]);
+assert.deepEqual(reviewBrief(gates).questions.filter(q=>!q.answer&&!offered(q)),[]);
 assert.equal(splitDecisions(decide(gates,'height','٢،٥')).answers.get('height'),'2.5 م');
 assert.equal(splitDecisions(decide(gates,'cars','٣')).answers.get('cars'),'3 بوابات سيارات');
 for(const [id,value] of [['height','٧'],['height','٠'],['cars','١٫٥'],['people','-١']])

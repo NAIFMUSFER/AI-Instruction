@@ -17,7 +17,9 @@ const flatLimit='المسودة على جهازك ترسم شقتين في كل 
 // Only the requested building can be drawn locally. The apartment path also
 // shows a confirmation of everything it cannot draw. The warehouse has no
 // such confirmation, so never silently drop a requested gate there.
-function guestOffer({villa,original,questions,warnings},text){
+function guestOffer({villa,original,questions,warnings,facts},text){
+  // letters that say nothing about a building are no reason to open an account
+  if(!facts.length)return null;
   const site=localAccessRequest(text).label;
   const flats=differentDistribution(questions);
   if(!site&&!flats&&!villa&&!OTHER_BUILDING.test(unplaced(original))&&!/(?:فيللا|مشغل خزف|ورشة خزف|pottery studio)/i.test(original))return null;
@@ -158,14 +160,41 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     if(panel.hidden){close();return;}
     let model;
     try{model=read();}catch(e){close();launch.hidden=true;status.textContent=e.message;return;}
-    const {facts,questions,warnings}=model;
+    const {facts,unread,ideas,questions,warnings}=model;
     inviteHousehold(body,model);
     for(const message of warnings)node('p',body,message).setAttribute('role','alert');
     if(facts.length){
       const details=node('details',body);
       node('summary',details,'هذا اللي فهمناه من وصفك');
+      // He sees at once that everything he wrote is there (outside check of 29 Dec 2026).
+      details.open=guest;
       const list=node('ul',details);
-      for(const fact of facts)node('li',list,fact);
+      list.className='cw-understood';
+      for(const fact of facts){
+        const at=fact.indexOf(' · '),item=node('li',list);
+        if(at<0){item.textContent=fact;continue;}
+        node('b',item,fact.slice(0,at));node('span',item,' · '+fact.slice(at+3));
+      }
+    }
+    if(unread.length){
+      const box=node('div',body);
+      box.className='cw-unread';
+      node('b',box,'لم نفهم هذا');
+      const list=node('ul',box);
+      for(const quote of unread.slice(0,8))node('li',list,'«'+quote+'»');
+      if(unread.length>8)node('li',list,'وعبارات أخرى، عددها '+number(unread.length-8));
+      node('p',box,'هل تقصد به شيئًا في التصميم؟ اكتبه بكلمات أخرى. وإذا تركته بقي في وصفك كما كتبته.');
+    }
+    if(ideas.length){
+      const box=node('div',body);
+      box.className='cw-ideas';
+      node('b',box,'وش تحب نبدأ به؟');
+      node('p',box,'اختر فكرة ونكتبها تحت كلامك، وتقدر تعدّلها.');
+      for(const [label,words] of ideas)button(box,label,()=>{
+        const text=field.value.trimEnd();
+        try{write(field.value,text+'\n'+words,[]);field.focus();}
+        catch(e){errorMessage(e.message);}
+      });
     }
     if(model.stale){
       const {id,label,answer}=model.stale;
@@ -190,11 +219,11 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
         guestSubmit.textContent='رسم المبنى فقط على جهازي';
       }
       if(fieldsHint)body.append(fieldsHint);
-      node('p',body,(offer.note?'':'تصميم هذا المبنى يحتاج حسابًا مجانيًا. ')+'بعد الدخول اختر «استخدام وصف الزائر» في مشروعك.');
-      const link=node('a',body,'دخول لمتابعة الوصف');
+      const link=node('a',body,model.villa?'سجّل مجانًا وصمّم فيلتك':'سجّل مجانًا وصمّم مبناك');
       if(fieldsHint)link.setAttribute('aria-describedby',fieldsHint.id);
-      link.href='/?signin=1';
+      link.href='/?signin=1&signup=1';
       link.className='cw-guest-continue';
+      node('p',body,'ينتقل وصفك معك إلى مشروعك، والأسئلة تكمّلها قبل التسجيل أو بعده.').className='cw-muted';
     }else node('p',body,'مراجعة مجانية قبل التصميم').className='cw-muted';
     return model;
   }
@@ -216,8 +245,11 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     else show(model,0,done);
   }
   const visible=(model,done)=>done?model.questions.filter(q=>!done.has(q.id)||waiting(q)):model.questions;
-  function frame(questions,index,heading,section){
-    const q=questions[index];
+  function frame(every,at,heading,section){
+    const q=every[at];
+    // The wall's own details are counted apart: choosing a wall must not make «١ من ١» jump to «٢ من ٤».
+    const questions=q?every.filter(item=>(item.group||'')===(q.group||'')):every, index=q?questions.indexOf(q):at;
+    if(q?.group)section=q.group;
     dialog.replaceChildren();
     const head=node('div',dialog);
     head.className='cw-ask-top';
@@ -465,8 +497,8 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
           node('small',choice,'الإجمالي المتوقع '+total+(total>=3&&total<=10?' شقق':' شقة'));
         }
       }
-      if(q.unitOnly)button(actions,'أعدّل الوحدة في الوصف',()=>{close();field.focus();});
-      if(!q.required||q.count){
+      if(q.unitOnly||q.id==='clash')button(actions,q.unitOnly?'أعدّل الوحدة في الوصف':q.fix||'أعدّل الوصف بنفسي',()=>{close();field.focus();});
+      if(q.id!=='clash'&&(!q.required||q.count)){
         const custom=node('details',content);
         node('summary',custom,'أكتب اختياري');
         const input=node('input',custom);
@@ -474,6 +506,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
         if(q.count)input.inputMode='numeric';
         input.setAttribute('aria-label',q.label);
         if(q.count)input.placeholder='اكتب العدد';
+        else if(q.id==='dimensionScope')input.placeholder='٢٠ × ٢٥ أو ٤٠٠';
         if(q.answer&&!q.options.some(([,v])=>v===q.selected)){
           input.value=q.selected;
           custom.open=true;

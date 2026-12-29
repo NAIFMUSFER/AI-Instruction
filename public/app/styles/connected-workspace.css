@@ -934,9 +934,16 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
   border-radius:10px; color:var(--ui-link); font-weight:700; text-align:center; text-underline-offset:4px;
 }
 #designWorkspace #cwClarifications[data-review=ready] button.cw-ask-start,
-:is(body,#guestSoftwareStudio) #guestClarifications[data-account=ready] button.cw-ask-start {
+:is(body,#guestSoftwareStudio) #guestClarifications[data-account] button.cw-ask-start {
   background:var(--ui-field); color:var(--ui-primary); border:1px solid currentColor;
 }
-:is(body,#guestSoftwareStudio) #guestClarifications[data-account=ready] a.cw-guest-continue {
+:is(body,#guestSoftwareStudio) #guestClarifications[data-account] a.cw-guest-continue {
   background:var(--ui-primary); color:var(--ui-on-primary); text-decoration:none;
 }
+/* What the page understood of his words, what it did not, and where to start when he has not decided. */
+:is(#guestClarifications,#cwClarifications) .cw-understood { margin:8px 0; padding-inline-start:18px; line-height:1.8; overflow-wrap:anywhere; }
+:is(#guestClarifications,#cwClarifications) :is(.cw-unread,.cw-ideas) { margin-block:10px; padding:10px 12px; border:1px solid var(--ui-border); border-radius:10px; }
+:is(#guestClarifications,#cwClarifications) .cw-unread { border-inline-start:3px solid currentColor; }
+:is(#guestClarifications,#cwClarifications) .cw-unread ul { margin:6px 0; padding-inline-start:18px; overflow-wrap:anywhere; }
+:is(#guestClarifications,#cwClarifications) :is(.cw-unread,.cw-ideas) p { margin:6px 0; }
+:is(#guestClarifications,#cwClarifications) .cw-ideas button { width:100%; min-height:48px; margin-block-start:8px; text-align:start; }

@@ -515,7 +515,7 @@ async function openGuestWorkspace() {
   review.className = 'cw-brief-review';
   local.before(review);
   const guestFields = ['bldW','bldD','siteW','siteD','nFloors'].map(id => $(id));
-  const decisions = installDecisions(review, $('descText'), { guest: true, guestSubmit: local, guestFields, context: () => ({levels: $('nFloors').value}) });
+  const decisions = installDecisions(review, $('descText'), { guest: true, guestSubmit: local, guestFields, context: () => ({levels: $('nFloors').value, landKnown: Number($('siteW').value) > 0 && Number($('siteD').value) > 0}) });
   $('nFloors').addEventListener('input', decisions.render);
   decisions.render();
   local.addEventListener('click', event => {

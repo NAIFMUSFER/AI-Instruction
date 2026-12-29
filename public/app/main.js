@@ -35,6 +35,7 @@ import './generated/building-words.mjs';
 import './core/building-type.mjs';
 import './core/brief-program.mjs';
 import './core/household.mjs';
+import './core/said-parts.mjs';
 import './core/brief-decisions.mjs';
 import './ui/brief-decisions.mjs';
 import './ui/guest-brief-transfer.mjs';
