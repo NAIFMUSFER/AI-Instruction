@@ -29,6 +29,10 @@ services:
       # first in production.
       - key: ACS_TEXT_PROVIDER
         sync: false
+      # At "1" a brief reading that asks for "facts" copies them out of the description in one
+      # request of its own (acs_facts_read); at "0" the field is refused, as before it.
+      - key: ACS_READING_FACTS
+        value: "0"
       # Opens the acs-alert issue the moment a service refuses for credit or key
       # (acs_alert_notify): a fine-grained token for this repository, Issues read and
       # write only. Unset = the owner waits for the scheduled uptime workflow.
@@ -178,7 +182,7 @@ services:
       - key: ACS_RL_EDIT_DAY      # تعديلات بالكتابة وقراءات وصف لكل حساب في ٢٤ ساعة (المالك وQA بلا حد)
         value: "60"
       - key: ACS_RL_GLOBAL_DAY    # سقف يومي للخادم كله — أهم صمّام أمان
-        value: "400"
+        value: "100"
       - key: ACS_MAX_TEXT         # أقصى طول وصف بالحروف
         value: "60000"
 

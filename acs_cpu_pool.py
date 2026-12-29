@@ -103,6 +103,8 @@ TARGETS = {
     "redraw_plan_preview": ("acs_plan_sources", "redraw_preview"),
     # A command that carries the customer's description or edit, read and checked (audit 25-12).
     "read_words": ("acs_workspace_service", "read_words"),
+    # The reply of a reading into facts, held to the description it was made of.
+    "check_facts": ("acs_facts_read", "checked"),
     "validate_images": ("acs_upload_security", "validate_images"),
     "validate_image": ("acs_upload_security", "validate_image"),
     "validate_pdf": ("acs_upload_security", "validate_pdf"),
