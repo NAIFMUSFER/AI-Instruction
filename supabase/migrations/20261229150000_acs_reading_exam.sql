@@ -62,23 +62,23 @@ as $$
 $$;
 revoke all on function acs_private.acs_reading_exam_waits(jsonb) from public, anon, authenticated;
 
-create or replace function acs_private.acs_reading_exam_refuse(p_key text)
+create or replace function acs_private.acs_reading_exam_owner()
 returns void language plpgsql stable set search_path = pg_catalog, pg_temp
 as $$
 begin
   if not coalesce(acs_private.acs_is_admin(), false) then
     raise exception using errcode = 'P0001', message = 'ACS_ADMIN_NOT_LISTED';
   end if;
-  perform acs_private.acs_spend_refuse_key(p_key);
 end $$;
-revoke all on function acs_private.acs_reading_exam_refuse(text) from public, anon, authenticated;
+revoke all on function acs_private.acs_reading_exam_owner() from public, anon, authenticated;
 
 create or replace function public.acs_reading_exam(p_key text)
 returns jsonb language plpgsql stable security definer
 set search_path = pg_catalog, pg_temp
 as $$
 begin
-  perform acs_private.acs_reading_exam_refuse(p_key);
+  perform acs_private.acs_reading_exam_owner();
+  perform acs_private.acs_spend_refuse_key(p_key);
   return (select jsonb_build_object(
       'texts', count(*),
       'read', count(*) filter (where record ->> 'state' = 'done' and jsonb_typeof(record -> 'raw') = 'string'),
@@ -103,7 +103,8 @@ declare
   was jsonb;
   spent numeric;
 begin
-  perform acs_private.acs_reading_exam_refuse(p_key);
+  perform acs_private.acs_reading_exam_owner();
+  perform acs_private.acs_spend_refuse_key(p_key);
   if p_record is null or p_record ->> 'state' is null or p_record ->> 'state' not in ('sent', 'done')
      or jsonb_typeof(p_record -> 'worst_cents') is distinct from 'number'
      or (p_record ->> 'worst_cents')::numeric < 0 then

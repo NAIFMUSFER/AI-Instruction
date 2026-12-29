@@ -89,7 +89,7 @@ def checks():
     sql += M.expect("(select relrowsecurity from pg_class where oid='acs_private.acs_reading_exam'::regclass)", "row level security is on")
     for fn in ("public.acs_reading_exam(text)", "public.acs_reading_exam_write(text,text,integer,jsonb)"):
         sql += M.expect("not has_function_privilege('anon','%s','execute')" % fn, "anon may not call " + fn)
-    for fn in ("acs_reading_exam_ceiling()", "acs_reading_exam_cents(jsonb)", "acs_reading_exam_waits(jsonb)", "acs_reading_exam_refuse(text)"):
+    for fn in ("acs_reading_exam_ceiling()", "acs_reading_exam_cents(jsonb)", "acs_reading_exam_waits(jsonb)", "acs_reading_exam_owner()"):
         sql += M.expect("not has_function_privilege('authenticated','acs_private.%s','execute')" % fn, "members may not call " + fn)
     return sql
 
