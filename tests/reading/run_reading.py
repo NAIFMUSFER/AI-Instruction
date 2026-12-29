@@ -43,7 +43,6 @@ import score as S
 
 CEILING_USD = 9.0                                          # the owner's, for all runs together
 UNKNOWN_CENTS = 20.0                                       # the most one request can cost: a record nobody can read
-WALL_S = 45
 LOCK = ".lock"                                             # held by a run, and left as the mark of a folder of runs
 PAID = ".paid"                                             # the mark of the one folder whose runs share the owner's money
 
@@ -188,13 +187,14 @@ def _failure(exc):
 
 def ask(answers, row, path, worst):
     """Sends one text and keeps what came. The record says «sent» before the request leaves."""
+    from acs_facts_read import wall
     from acs_generation_job import default_runner
     record = {"text_key": text_key(row["text"]), "by": answers.name, "state": "sent", "worst_cents": worst}
     _write(path, record)
     began, raw, usage, error = time.monotonic(), None, None, None
     try:
         got = default_runner().run(answers.target, {"text": row["text"], "max_provider_calls": 1, "service": answers.service, **answers.request(row)},
-                                   timeout_s=WALL_S)
+                                   timeout_s=wall(row["text"]))
         raw, usage = got.get("raw"), got.get("usage")
         FAKE.asked_outside.extend([1] * got.get("asked_outside", 0))    # what the worker of a dry run tried
     except Exception as exc:                               # noqa: BLE001 - every failure is a record with its money

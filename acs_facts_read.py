@@ -30,6 +30,8 @@ KIND = "brief_facts"        # the receipt's checkpoint
 STAGE = "brief_read"        # the kind of request it is counted as (acs_ai_usage: "reading")
 REQUEST_S, WALL_S = 40, 45  # the request's own limit, and the worker's: at 45 s it is stopped
 TOP, FLOOR = 6000, 2500     # tokens of a reply: what it is given, and what is too few to answer in
+LONG = 2000                 # letters of a description from which its reply is given more of both
+MOST, MOST_S = 14_000, 120
 CEILING_MICRO = 199_999     # millionths of a dollar: under the 20 cents a reading holds
 _FRAME = 2048               # bytes of framing the service may count on top of the body
 
@@ -95,7 +97,7 @@ def system():
 
 # ── what a failure says ──────────────────────────────────────────────────────
 _START, _END = "تعذّرت قراءة وصفك آليًا الآن: ", " ابدأ بوصفك كما كتبته، أو أعد المحاولة."
-_BUSY, _LATE = "القراءة مشغولة بطلبات أخرى.", "لم يصل الرد خلال %d ثانية." % WALL_S
+_BUSY, _LATE = "القراءة مشغولة بطلبات أخرى.", "لم يصل الرد في وقته."
 _LOST, _OURS = "انقطع الاتصال قبل وصول الرد.", "الخدمة متوقفة، والعطل من جهتنا."
 _NOTHING = "لم تُرجع الخدمة قراءة لهذا النص."
 _WHY = {
@@ -126,6 +128,13 @@ def refusal(code):
     return PlanError(code, failure_message(code))
 
 
+def room(text):
+    """(tokens, seconds) its reply is given. Eight long descriptions of 60 to 110 facts took a reply of two to
+    three times their own letters: at 4,700 letters 12,000 of them, too many for what an ordinary one is given."""
+    over = max(0, len(text) - LONG)
+    return min(MOST, TOP + 3 * over), min(MOST_S, REQUEST_S + over // 40)
+
+
 # ── the request and its price ────────────────────────────────────────────────
 def _prepared(text, service):
     """(service, key, plan): the whole request, its reply limited so that it can never cost more than
@@ -138,17 +147,18 @@ def _prepared(text, service):
     if not token or price is None:
         raise refusal(E.ACS_UPSTREAM_NOT_CONFIGURED)
     asked = {"model": model, "effort": "low" if U._supports_effort(model) else ""} if to is AT else {}
-    body = to.payload(system(), text, TOP, **asked)
+    top, seconds = room(text)
+    body = to.payload(system(), text, top, **asked)
     given = (len(to.encode(body)) + _FRAME) * price["input"]
-    limit = min(TOP, int((CEILING_MICRO - given) // price["output"]))
+    limit = min(top, int((CEILING_MICRO - given) // price["output"]))
     if limit < FLOOR:
         raise refusal("FACTS_TOO_LONG")
     body[to.LIMIT_KEY] = limit
-    return to, token, {"body": body, "limit": limit, "worst_cents": (given + limit * price["output"]) / 10_000}
+    return to, token, {"body": body, "limit": limit, "seconds": seconds, "worst_cents": (given + limit * price["output"]) / 10_000}
 
 
 def plan(text, service=SERVICE):
-    """{"body", "limit", "worst_cents"} of the request, unsent. PlanError when there is none to send."""
+    """{"body", "limit", "seconds", "worst_cents"} of the request, unsent. PlanError when there is none to send."""
     return _prepared(text, service)[2]
 
 
@@ -162,7 +172,7 @@ _STOPS = {"max_tokens": E.ACS_UPSTREAM_TRUNCATED, "refusal": E.ACS_UPSTREAM_REFU
           "empty": E.ACS_UPSTREAM_EMPTY_RESPONSE}
 
 
-def _ask(to, token, body, tel):
+def _ask(to, token, body, tel, seconds):
     """The one request: its Result, or the error that says whether anything was sent."""
     import acs_anthropic_text as AT
     import acs_provider_budget as BUDGET
@@ -172,7 +182,7 @@ def _ask(to, token, body, tel):
         raise E.AcsApiError(exc.code, retryable=False, upstream={"provider": to.PROVIDER, "sent": False}) from None
     tel["_let_go"], began = 1, time.monotonic()
     try:
-        return to.respond(body, REQUEST_S, **({"token": token} if to is AT else {}))
+        return to.respond(body, seconds, **({"token": token} if to is AT else {}))
     except to.Unavailable as exc:
         told = (str(exc).split() or [""])[0]
         if told in ("http_413", "size"):
@@ -181,7 +191,7 @@ def _ask(to, token, body, tel):
                             upstream={"provider": to.PROVIDER, "kind": told[:40], "sent": False}) from None
     except Exception:                       # Interrupted, and anything unforeseen once it was sent
         tel["outcome_uncertain"] = True     # it may have been paid: never booked as free
-        late = time.monotonic() - began >= REQUEST_S
+        late = time.monotonic() - began >= seconds
         raise E.AcsApiError(E.ACS_UPSTREAM_TIMEOUT if late else E.ACS_UPSTREAM_UNAVAILABLE, retryable=False,
                             upstream={"provider": to.PROVIDER, "outcome_uncertain": True}) from None
 
@@ -202,7 +212,7 @@ def read_facts(text, max_provider_calls=1, service=SERVICE):
            "effort_sent": (body.get("output_config") or body.get("reasoning") or {}).get("effort")}
     try:
         with BUDGET.limited(max_provider_calls):
-            answer = _ask(to, token, body, tel)
+            answer = _ask(to, token, body, tel, request["seconds"])
         USAGE.bill(tel["_billed"], model, answer)
         tel.update(input_tokens=answer.input_tokens, output_tokens=answer.output_tokens, stop_reason=answer.stop,
                    output_chars=len(answer.text))
@@ -230,6 +240,11 @@ def key(text):
     return hashlib.sha256(json.dumps([FACTS.VERSION, PROMPT_VERSION, text], ensure_ascii=False).encode()).hexdigest()
 
 
+def wall(text):
+    """Seconds the worker of a reading is given."""
+    return room(text)[1] + WALL_S - REQUEST_S
+
+
 def asked(command, *, runner=None, on_progress=None):
     """The one request, from the job: (the reply as it came, provider_calls)."""
     if runner is None:
@@ -237,7 +252,7 @@ def asked(command, *, runner=None, on_progress=None):
         runner = default_runner()
     controls = {"on_progress": on_progress} if on_progress else {}
     result = runner.run(TARGET, {"text": command["brief"], "max_provider_calls": command["max_provider_calls"]},
-                        request_id=command["job_id"], job_id=command["job_id"], timeout_s=WALL_S, **controls)
+                        request_id=command["job_id"], job_id=command["job_id"], timeout_s=wall(command["brief"]), **controls)
     return result["raw"], result["provider_calls"]
 
 

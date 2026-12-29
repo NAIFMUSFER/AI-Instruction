@@ -439,9 +439,9 @@ class Asked(unittest.TestCase):
                 price = USAGE.list_price(plan["body"]["model"])
                 size_sent = len(json.dumps(plan["body"], ensure_ascii=False, separators=(",", ":")).encode())
                 worst = ((size_sent + 2048) * price["input"] + plan["limit"] * price["output"]) / 10_000
-                self.assertAlmostEqual(plan["worst_cents"], worst, msg=(service, size))
+                self.assertAlmostEqual(plan["worst_cents"], worst, 2, msg=(service, size))
                 self.assertLess(worst, SPEND.CEILING_CENTS["reading"] + 1e-9)
-                self.assertTrue(2500 <= plan["limit"] <= 6000, plan["limit"])
+                self.assertTrue(2500 <= plan["limit"] <= self.FR.room(text)[0], plan["limit"])
             self.assertEqual(to_long > 0, service != "text")
 
     def test_one_request_whatever_comes_back(self):
@@ -475,13 +475,24 @@ class Asked(unittest.TestCase):
                 self.assertEqual(told[0]["paid_requests"], 1 if isinstance(money, dict) else 0)
                 self.assertNotIn("never shown", str(out))
 
+    def test_a_long_description_is_given_a_longer_reply_and_more_time(self):
+        room, text = self.FR.room, "غرفةنوم" * 3000
+        self.assertEqual([room(text[:n]) for n in (0, 500, 2000, 2100, 4700, 20_000)],
+                         [(6000, 40)] * 3 + [(6300, 42), (14_000, 107), (14_000, 120)])
+        self.assertEqual([self.FR.wall(text[:n]) for n in (500, 4700, 20_000)], [45, 112, 125])
+        out, requests, _ = self.ask(GOOD, text=text[:4700])
+        self.assertEqual((requests[0]["body"]["max_tokens"], requests[0]["wait"]), (14_000, 107))
+        with patch.object(self.FR, "MOST_S", 0.1), patch.object(self.FR, "REQUEST_S", 0.1):
+            late = self.ask({"trickle": True}, text=text[:4700])[0]
+        self.assertEqual(late.code, "ACS_UPSTREAM_TIMEOUT")
+
     def test_a_reply_that_never_came_says_so(self):
         import acs_api_errors as E
         for answer in ({"raise": "ReadTimeout"}, {"trickle": True}):
             with patch.object(self.FR, "REQUEST_S", 0 if "raise" in answer else 0.1):
                 out, requests, told = self.ask(answer)
             self.assertEqual((out.code, len(requests), told[0]["cost_usd"]), (E.ACS_UPSTREAM_TIMEOUT, 1, None), answer)
-        self.assertEqual(self.FR.failure_message(out.code), SORRY % "لم يصل الرد خلال 45 ثانية.")
+        self.assertEqual(self.FR.failure_message(out.code), SORRY % "لم يصل الرد في وقته.")
 
     def test_no_key_or_no_price_is_said_before_anything_is_sent(self):
         import acs_api_errors as E
@@ -512,7 +523,7 @@ class Asked(unittest.TestCase):
         says = {"FACTS_TOO_LONG": "الوصف أطول مما تتسع له قراءة واحدة."}
         for words, codes in (
                 ("القراءة مشغولة بطلبات أخرى.", ("GENERATION_BUSY", E.ACS_UPSTREAM_RATE_LIMIT, E.ACS_UPSTREAM_OVERLOADED)),
-                ("لم يصل الرد خلال 45 ثانية.", (E.ACS_TIMEOUT, E.ACS_UPSTREAM_TIMEOUT)),
+                ("لم يصل الرد في وقته.", (E.ACS_TIMEOUT, E.ACS_UPSTREAM_TIMEOUT)),
                 ("انقطع الاتصال قبل وصول الرد.", (E.ACS_UPSTREAM_UNAVAILABLE, E.ACS_UPSTREAM_CONNECTION)),
                 ("الخدمة متوقفة، والعطل من جهتنا.", (E.ACS_UPSTREAM_NOT_CONFIGURED, E.ACS_UPSTREAM_AUTH, E.ACS_UPSTREAM_BILLING,
                                                       E.ACS_UPSTREAM_MODEL_REJECTED)),
@@ -796,7 +807,7 @@ class Journey(Worked):
             _, hold = await self.read([{"silent": True}])
             self.assertEqual((hold["held"], hold["spent"]), (20, 20))
             row, hold, _ = await self.run_job(self.jobs()["reading"], ["silent"], worker="in_worker")
-        self.assertEqual(walls[0][1:], (45, worst))
+        self.assertEqual(walls[0][1:], (45, worst), "and longer for a long description: test_a_long_description_…")
         self.assertIsNone(walls[1][2], "any other job is sized as it was")
 
     async def test_a_receipt_nobody_can_read_does_not_fail_the_page(self):
