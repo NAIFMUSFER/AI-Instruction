@@ -122,6 +122,38 @@ class MatchedParts(unittest.TestCase):
         self.assertEqual(self.parts('فيلا، مطبخ 4.2×4.2، مجلس 5×4.5'), [dict(role='majlis', clear_m=[5,4.5])])
         self.assertEqual(self.parts('فيلا، مطبخ 4×4، مجلس 20×5، مطبخ 5×4'), [])
 
+    def test_a_door_does_not_turn_a_room_measurement_into_a_range(self):
+        source = 'صمم فيلا سكنية في الرياض، مجلس رجال 5 × 4.5 م وباب مباشر بين المجلس وغرفة الطعام، مطبخ ٤×٤، وباب بين المطبخ والغسيل'
+        req = dict(action='design', brief=source, building_type='residential')
+        self.assertEqual(L._part_request(req)['kind'], 'villa')
+        ctx = json.loads(L.design_context(self, req).splitlines()[-1])
+        self.assertEqual(ctx['label_comparison']['scope'], 'الرياض')
+        self.assertEqual(ctx['label_comparison']['labels'], ['kitchen', 'majlis'])
+        self.assertCountEqual(ctx['riyadh_components'], [self.exact, dict(role='majlis', clear_m=[5,4.5])])
+        self.assertEqual(len(self.requests), 1)
+        self.assertIsNone(L.design_context(self, dict(req, building_type='apartment')))
+        self.assertIsNone(L.design_context(self, dict(req, brief=source + '، بدون مجلس ولا مطبخ')))
+        self.assertEqual(len(self.requests), 1)
+
+    def test_retreat_uses_only_matching_measures_and_never_borrows_a_villa_graph(self):
+        text = ('استراحة عائلية\n* مطبخ ٤×٤ م.\n* جزيرة وسطية إذا سمحت المساحة.\n'
+                '* غرفة طعام ٤×٤ م.\n* باب بين المطبخ وغرفة الطعام.\n* مجلس ضيوف ٦×٧ م.')
+        result = self.context(text)
+        self.assertEqual(set(result), {'riyadh_components'})
+        self.assertCountEqual(result['riyadh_components'], [self.exact, dict(role='dining', clear_m=[4,4])])
+        self.assertEqual(len(self.requests), 1)
+        self.assertFalse(self.context('استراحة، مطبخ، مجلس، باب بين المطبخ والمجلس'))
+        self.assertEqual(len(self.requests), 1)
+
+    def test_door_exceptions_do_not_cancel_limits_or_opt_outs(self):
+        for words in ('مطبخ ٤×٤، مطبخ بين ٤ و٥ م', 'مطبخ ٤×٤، بدون مطبخ',
+                      'مطبخ ٤×٤، مطبخ أو مكتب', 'مطبخ ٤×٤، ألغ المطبخ',
+                      'مطبخ ٤×٤، باب بين المطبخ والمجلس، لا أريد مطبخ',
+                      'مطبخ ٤×٤، عرضه لا يزيد على ٣ م', 'مطبخ ٤×٤، بلاش منه'):
+            with self.subTest(words=words):
+                self.assertEqual(self.context('صمم فيلا سكنية في الرياض، ' + words), {})
+        self.assertFalse(self.requests)
+
     def test_optional_dimensions_read_one_owned_riyadh_example(self):
         for enabled in ('0','1'):
             with patch.dict(os.environ, ACS_DESIGN_REFERENCES=enabled):

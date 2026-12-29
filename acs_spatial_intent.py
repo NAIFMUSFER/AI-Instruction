@@ -20,7 +20,7 @@ from acs_plot_rules import wall_half
 _SPACES = {
     "majlis": ("المجلس", r"مجلس|ديوانيه", ("majlis", "guest_majlis", "men_majlis", "women_majlis")),
     "dining": ("غرفة الطعام", r"غرفه (?:ال)?(?:طعام|سفره)|مقلط|سفره", ("dining", "dining_room")),
-    "kitchen": ("المطبخ", "مطبخ", ("kitchen",)),
+    "kitchen": ("المطبخ", r"مطبخ(?: (?:ال)?(?:مغلق|مفتوح))?", ("kitchen",)),
     "pantry": ("المخزن", r"مخزن(?: (?:ال)?مواد (?:ال)?غذائيه)?|تموين", ("pantry",)),
     "laundry": ("غرفة الغسيل", r"غرفه (?:ال)?غسيل", ("laundry", "laundry_room")),
     "service": ("ممر الخدمة", r"ممر (?:ال)?خدمه", ("service_corridor",)),
@@ -33,6 +33,7 @@ _SPACES = {
     "lab": ("المختبر", "مختبر|معمل", ("lab", "laboratory")),
     "workshop": ("الورشة", "ورشه", ("workshop",)),
     "living": ("الصالة", r"صاله|غرفه (?:ال)?معيشه", ("living", "living_room", "family_living")),
+    "manager_office": ("مكتب المدير", r"مكتب (?:ال)?مدير(?:ه)?", ("manager_office",)),
     "office": ("المكتب", "مكتب", ("office",)),
     "bed": ("غرفة النوم", r"غرفه (?:ال)?نوم", ("bedroom", "master_bedroom", "bed_room")),
     "bath": ("الحمام", r"حمام|دوره (?:ال)?مياه", ("bath", "bathroom", "ensuite", "toilet")),
@@ -49,7 +50,7 @@ _ROLE_RX = {k: re.compile(r"(?:ال)?(?:" + pattern + r")(?!\w)") for k, (_, pat
 _PAIRS = {
     "door": re.compile(r"\bو?(?:ال)?باب(?:ا)?(?: (?:اخر|مباشر|داخلي|يربط)ا?){0,3} (?:بين (" + _NOUN
                        + r") و ?|من (" + _NOUN + r") (?:الي |ل|لل))(" + _NOUN + ")"),
-    "wall": re.compile(r"\bو?(" + _NOUN + r") ملاصق[ها]? (?:لل|ل|ب)(" + _NOUN + ")"),
+    "wall": re.compile(r"\bو?(" + _NOUN + r") (?:ال)?ملاصق[ها]? (?:لل|ل|ب)(" + _NOUN + ")"),
     "connection": re.compile(r"\bو?(" + _NOUN + r") (?:متصل|مرتبط)[ه]? (?:ب|بـ)(" + _NOUN + ")"),
 }
 _PROHIBIT = (r"لا (?:اريد|نريد|ارغب(?: في)?|نرغب(?: في)?|تضع|تفتح|تضيف|يوجد|يكون|يسمح)"
@@ -233,7 +234,15 @@ class _Plan:
                 key = "r%d" % ref
                 self.rooms[key] = room
                 self.half[key] = wall_half(model, room)
-                self.types[_family(room)].append(key)
+                family = _family(room)
+                self.types[family].append(key)
+                # Keep a named manager's room distinct from other offices. A generic
+                # office without that label cannot prove a manager-specific request.
+                if family == "manager_office":
+                    self.types["office"].append(key)
+                elif family == "office" and _ROLE_RX["manager_office"].match(
+                        brief_check.plain(str(room.get("name") or "")[:80].strip())):
+                    self.types["manager_office"].append(key)
                 self.touch[key] = set()
                 sides = _sides(rect)
                 doors = {}
@@ -299,6 +308,19 @@ class _Plan:
 
     def pair(self, rule, brief):
         a, b = self.types[rule["a"]], self.types[rule["b"]]
+        # Office kitchenettes are often encoded as a pantry. Only use that
+        # fallback when both sides explicitly say preparation kitchen. Never
+        # turn a store cupboard (or the other endpoint) into a kitchen.
+        if ("kitchen" in (rule["a"], rule["b"]) and not self.types["kitchen"]
+                and "pantry" not in (rule["a"], rule["b"])):
+            prep = re.compile(r"(?:ال)?مطبخ (?:ال)?تحضير(?:ي)?\b")
+            if prep.search(brief_check.plain(brief or "")):
+                rooms = [r for r in self.types["pantry"] if prep.match(
+                    brief_check.plain(str(self.rooms[r].get("name") or "")[:80].strip()))]
+                if rule["a"] == "kitchen":
+                    a = rooms
+                else:
+                    b = rooms
         # A guest dining room can coexist with family dining. Resolve only
         # when names unambiguously distinguish the two uses, before geometry.
         if {rule["a"], rule["b"]} == {"dining", "majlis"} and not rule["deny"]:

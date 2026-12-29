@@ -774,6 +774,11 @@ _PART_ROLES = {
 _PART_WORD = re.compile(r"(?<!\w)[وف]?(?:ب|لل|ل)?(?:ال)?(?:" +
                         "|".join("(?P<%s>%s)" % pair for pair in _PART_ROLES.items()) + r")(?!\w)")
 _PART_TOUCH = re.compile(r"(?:بجوار|بجانب|جنب|مجاور(?:ه)?|ملاصق(?:ه)?|يلاصق|تلاصق|next to|adjacent to)")
+# In a door relation, «بين» links two rooms. It does not qualify either
+# room's clear dimensions as a range. Keep all other uses ambiguous.
+_PART_DOOR_BETWEEN = re.compile(r"(?<!\w)[وف]?(?:ال)?باب(?:\s+مباشر)?\s+بين(?=\s+[^\W\d_])")
+_PART_VILLA_START = re.compile(
+    r"^\s*(?:(?:اريد|ابي|ابغي|احتاج|صمم|تصميم|لي)\s+)*(?:فيلا|فله)\s+سكنيه(?!\w)")
 _PART_AMBIGUOUS = re.compile(
     r"[<>≤≥؟?❌]|(?<!\w)و?(?:بدل|بدلا|غير|دون|الا|ليس|ليست|فقط ان|او|اذا|ان امكن|اختياري|"
     r"مستقبلا?|لاحقا?|محوري|محاور|اقل|اكبر|اصغر|اكثر|بين|ممنوع|no|without|not|or|instead)(?!\w)")
@@ -839,6 +844,9 @@ def _parts_requested(brief, form, rows, *, labels=None):
     previous = set()
     for clause in re.split(r"[،,؛;\n!]|\.(?!\d)", B.plain(brief).lower()):
         clause = clause.strip(" :ـ-")
+        has_door = _PART_DOOR_BETWEEN.search(clause)
+        if has_door:
+            clause = _PART_DOOR_BETWEEN.sub(lambda m: m.group().removesuffix("بين"), clause)
         if _PART_TAKE_BACK.search(clause) or not_needed.search(clause):
             excluded.update(previous)
         names = list(_PART_WORD.finditer(clause))
@@ -853,7 +861,10 @@ def _parts_requested(brief, form, rows, *, labels=None):
         if not names:
             # A detached qualification such as «مطبخ، عرضه لا يزيد على ٣ م»
             # still governs the preceding room. A bare optional size cannot win.
-            if _PART_CONTINUATION.match(clause) or _PART_RETRACT.search(clause) or _PART_LIMIT.search(clause):
+            # «إذا سمحت المساحة» at the end of an unrelated item is not
+            # an area constraint on the room in the previous bullet.
+            limits = re.sub(r"اذا\s+سمحت\s+المساحه$", "", clause) if clause.startswith(("* ", "• ")) else clause
+            if _PART_CONTINUATION.match(clause) or _PART_RETRACT.search(clause) or _PART_LIMIT.search(limits):
                 # A comma may also split an exact, already measured request
                 # («مطبخ، بمقاس ٤×٤»). Require the same two explicit numbers.
                 confirmed = set()
@@ -866,7 +877,8 @@ def _parts_requested(brief, form, rows, *, labels=None):
                 previous = set()
             continue
         roles = previous = {m.lastgroup for m in names}
-        if _PART_RETRACT.search(clause) or re.search(r"\d\s*(?:م(?:تر)?\s*)?الي\s*\d", clause):
+        if (_PART_RETRACT.search(clause) or re.search(r"\d\s*(?:م(?:تر)?\s*)?الي\s*\d", clause)
+                or re.search(r"(?<!\w)(?:او|or)(?!\w)", clause)):
             excluded.update(roles)
             continue
         if negative.search(clause) or _PART_AMBIGUOUS.search(clause):
@@ -879,6 +891,10 @@ def _parts_requested(brief, form, rows, *, labels=None):
             continue
         if _PART_SCOPED.search(clause):
             excluded.update(roles)
+            continue
+        if has_door:
+            # Let the measured-size pass consider explicitly sized rooms.
+            # A link alone cannot introduce an optional room or label.
             continue
         if labels is not None:
             labels.update(_listed_roles(clause, names))
@@ -913,7 +929,10 @@ def _parts_requested(brief, form, rows, *, labels=None):
             excluded.add(role)
             continue
         if r.get("title"):
-            title = _PART_WORD.fullmatch(re.sub(r"\s+(?:ال)?تقريبيه?$", "", B.plain(r["title"]).strip().lower()))
+            word = re.sub(r"\s+(?:ال)?تقريبيه?$", "", B.plain(r["title"]).strip().lower())
+            if role == "majlis" and re.fullmatch(r"(?:ال)?مجلس\s+(?:ال)?(?:ضيوف|رجال|نساء)", word):
+                word = "مجلس"
+            title = _PART_WORD.fullmatch(word)
             if not title or title.lastgroup != role:
                 excluded.add(role)
                 continue
@@ -1044,6 +1063,11 @@ def _part_request(command):
     rows = B.extract(brief)
     reader = B._Reader(clean)
     flats = list(_PART_FLATS.finditer(clean))
+    # The scorer can prefer generic residential to the explicit opening
+    # phrase «فيلا سكنية». Scope the comparison, not the user's building type.
+    if kind == "residential" and _PART_VILLA_START.match(clean) and not any(r.get("metric") in (
+            "stated_units_per_level", "unit_count_per_level", "unit_count") for r in rows):
+        kind = "villa"
     if flats and (kind == "villa" or all(reader.negated(m.start(), m.end()) for m in flats)):
         return None
     if kind == "residential" and (flats or any(r.get("metric") in (

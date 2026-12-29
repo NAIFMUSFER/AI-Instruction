@@ -25,6 +25,33 @@ def status(model, text):
 
 
 class Wording(unittest.TestCase):
+    def test_kitchenette_requires_the_same_explicit_use_in_brief_and_room(self):
+        brief = "مطبخ تحضير صغير. ممنوع باب بين المطبخ والمكتب"
+        kitchen = room("pantry", 3, 0, name="مطبخ تحضير مغلق")
+        m = plan(room("office", 0, 0), kitchen)
+        self.assertEqual(status(m, brief), ["met"])
+        self.assertEqual(status(m, "ممنوع باب بين المطبخ والمكتب"), ["unverified"])
+        kitchen["doors"] = [door("W")]
+        self.assertEqual(status(m, brief), ["unmet"])
+        kitchen["name"] = "مخزن مواد غذائية"
+        self.assertEqual(status(m, brief), ["unverified"])
+
+    def test_named_office_does_not_match_some_other_office(self):
+        a = room("office", 0, 0, door("E"), name="مكتب المدير")
+        b = room("meeting_room", 3, 0)
+        c = room("office", 6, 0, name="مكتب المحاسب")
+        k = room("kitchen", 0, 3)
+        ask = "باب مباشر بين مكتب المدير وغرفة الاجتماعات، وممنوع باب بين مكتب المدير والمطبخ."
+        self.assertEqual(status(plan(a,b,c,k), ask), ["met", "met"])
+        a["doors"] = [door("S")]
+        self.assertEqual(status(plan(a,b,c,k), ask), ["unmet", "unmet"])
+        self.assertEqual(status(plan(c,b,k), ask), ["unverified", "unverified"])
+
+    def test_kitchen_qualifier_keeps_the_owner_adjacency_scope(self):
+        m = plan(room("dining", 0, 0), room("kitchen", 3, 0))
+        self.assertEqual(status(m, "خل المطبخ المغلق ملاصق للمقلط"), ["met"])
+        self.assertEqual(status(m, "مطبخ مفتوح بالقرب من المقلط"), [])
+
     def test_private_room_and_entry_are_not_detached_buildings(self):
         self.assertEqual(extract("غرفة طعام مستقلة. مدخل خاص للمجلس. غرفة نوم بحمام خاص."), [])
         self.assertEqual(extract("لا أريد مبنى واحداً. بدون وحدات نوم مستقلة. المطبخ قرب المخزن."), [])
