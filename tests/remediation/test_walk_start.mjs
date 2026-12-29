@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { WALK_SPEED, WALK_ROOM, WALK_TURNS, walkReach, walkHeading } from '../../public/app/ui/walk-rules.mjs';
+import { WALK_SPEED, WALK_ROOM, WALK_TURNS, WALK_ASIDE, walkReach, walkHeading, stepAside } from '../../public/app/ui/walk-rules.mjs';
 import { keepSight, walkStep, boxAhead, WALK_SIGHT } from '../../public/app/ui/approved-viewer.mjs';
 import { guestKeepSight, guestWalkStep, GUEST_WALK_SIGHT, GUEST_WALK_BODY } from '../../public/app/render/guest-presentation.mjs';
 
@@ -108,5 +108,33 @@ for (const [name, make] of [['approved and designer (keepSight, walkStep)', shar
   const start = wiring.slice(wiring.indexOf('function startWalk(){'), wiring.indexOf('function stopWalk(){'));
   ok(/walkState\.yaw=walkHeading\(\{x:setup\.start\.x,y:setup\.feet,z:setup\.start\.z\},setup\.start\.yaw,stride\)/.test(start), 'the visitor\'s walk begins able to walk ahead (walkHeading)');
   ok(/guestKeepSight\(at,to,yaw,sight\)/.test(start) && /guestWalkStep\(at,aim,boxes\)/.test(start) && /camera\.position\.set\(setup\.start\.x, setup\.feet\+walkState\.eye, setup\.start\.z\)/.test(start), 'its strides met as walkMove meets them, from where it stood');
+}
+// 28 December 2026: the owner walked his own block of flats and never saw its stair. A console stood 4 cm
+// into the straight way from the street door, and the walker stood against it for good. A walker stopped by
+// a corner steps round it, as far as WALK_ASIDE to one side; a wall or a wider piece still stops the walk.
+{
+  ok(WALK_ASIDE > .28 && WALK_ASIDE < .4, 'half a body and a little to one side, no more: ' + WALK_ASIDE);
+  const passage = [box(-.7, -.1, -.6, 6), box(.8, -.1, .9, 6)];   // 1.4 m wide, along z
+  // W held down for `steps` strides of 5 cm, straight on (dx, dz)
+  const press = (walk, boxes, from, [dx, dz], steps = 140) => { let at = { ...from }, slow = 0;
+    for (let k = 0; k < steps; k++) { const next = walk(at, { x: at.x + dx * .05, z: at.z + dz * .05 }, boxes);
+      ok(!boxes.some(b => next.x + .28 > b.min.x + 1e-9 && next.x - .28 < b.max.x - 1e-9 && next.z + .28 > b.min.z + 1e-9 && next.z - .28 < b.max.z - 1e-9), 'never inside a thing');
+      ok(Math.hypot(next.x - at.x, next.z - at.z) <= .05 + 1e-9, 'never faster than it walks'); if (next.blocked) slow++; at = { x: next.x, z: next.z }; }
+    return { ...at, slow }; };
+  for (const [name, walk] of [['approved and designer (walkStep)', walkStep], ['visitor (guestWalkStep)', guestWalkStep]]) {
+    const table = box(.24, 2, .8, 3.1, .82);   // 4 cm into the body's straight way
+    let end = press(walk, [...passage, table], { x: 0, z: 0 }, [0, 1]);
+    ok(end.z > 6, name + ': past a table\'s corner, straight on: ' + end.z); ok(end.x < 0 && end.x > -WALK_ASIDE, name + ': a little to the free side: ' + end.x);
+    end = press(walk, [...passage, box(-.6, 2, -.24, 3.1)], { x: 0, z: 0 }, [0, 1]); ok(end.z > 6 && end.x > 0, name + ': or to the other');
+    end = press(walk, [box(2, .24, 3.1, .8), box(-.1, -.7, 6, -.6)], { x: 0, z: 0 }, [1, 0]); ok(end.x > 6 && end.z < 0, name + ': and across the plan');
+    end = press(walk, [box(-3, 2, 3, 2.2)], { x: 0, z: 0 }, [0, 1]); ok(end.z <= 1.72 + 1e-9 && end.x === 0, name + ': a wall stops it where it stands');
+    end = press(walk, [box(-.5, 2, .5, 2.8, .8)], { x: 0, z: 0 }, [0, 1]); ok(end.z <= 1.72 + 1e-9 && end.x === 0, name + ': so does a table right ahead, wider than a step aside');
+    end = press(walk, [...passage, box(-.06, 2, .8, 3.1)], { x: 0, z: 0 }, [0, 1]); ok(end.z <= 1.72 + 1e-9, name + ': and one that leaves no room for a person beside it');
+    // along a wall at an angle it slides, as before: nothing is stepped round
+    end = press(walk, [box(-9, 1, 9, 1.2)], { x: 0, z: 0 }, [Math.SQRT1_2, Math.SQRT1_2], 60); ok(end.x > 1.5 && end.z <= .72 + 1e-9, name + ': it slides along a wall it meets at an angle');
+    // both sides of a door 80 cm wide, 20 cm off its middle: through, not against the jamb
+    end = press(walk, [box(-4, 2, -.2, 2.2), box(.6, 2, 4, 2.2)], { x: 0, z: 0 }, [0, 1]); ok(end.z > 4, name + ': through a door it meets off its middle: ' + end.z);
+  }
+  const next = { x: 0, z: 0, blocked: true }; ok(stepAside({ x: 0, z: 0 }, { x: 0, z: 0 }, next, () => true) === next, 'no step asked for, none taken');
 }
 console.log('walk start: ' + checks + ' checks passed');

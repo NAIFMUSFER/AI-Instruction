@@ -43,12 +43,14 @@ export function arrivingParts(parts,storeys){
 }
 // Where a walker stands before a stair, looking along it: at its foot, a step before the first tread, or
 // (down) at its head, a step past the last one. steps: the boxes ({min, max}) of one stair's parts; clear(x,
-// z): a person can stand there. {x, z, yaw} (forward is (-sin, -cos)), or null: no two treads, or no room.
-export function stairStand(steps,clear,down=false){
+// z): a person can stand there; open(x, z), at the head: the next step down is not covered by a floor.
+// {x, z, yaw} (forward is (-sin, -cos)), or null: no two treads, no room for a person, or covered.
+export function stairStand(steps,clear,down=false,open=()=>true){
   const treads=steps.filter(b=>Math.min(b.max.x-b.min.x,b.max.z-b.min.z)>=.15).sort((a,b)=>a.max.y-b.max.y);
   if(down)treads.reverse();
   const first=treads[0],next=treads.find(b=>Math.abs(b.max.y-first.max.y)>.02);if(!next)return null;
   const mid=b=>[(b.min.x+b.max.x)/2,(b.min.z+b.max.z)/2],[x,z]=mid(first),[u,v]=mid(next),alongX=Math.abs(u-x)>Math.abs(v-z);
+  if(down&&!open(u,v))return null;
   const dx=alongX?Math.sign(u-x):0,dz=alongX?0:Math.sign(v-z),half=(alongX?first.max.x-first.min.x:first.max.z-first.min.z)/2;
   for(const back of [.9,.75,.6,.5,.4,.32]){
     const at={x:x-dx*(half+back),z:z-dz*(half+back)};if(clear(at.x,at.z))return {...at,yaw:Math.atan2(-dx,-dz)};

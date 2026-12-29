@@ -1725,7 +1725,7 @@ function startWalk(){
   walkState.turned=Math.atan2(Math.sin(walkState.yaw-setup.start.yaw),Math.cos(walkState.yaw-setup.start.yaw));
   walkState.pitch=0; applyWalkCamera();
   camera.fov=+document.getElementById('optFov').value; camera.updateProjectionMatrix();
-  updateVis(); document.getElementById('wStair').hidden=!(registry.OBJ?.meshes||[]).some(m=>stairPart(m.name));
+  updateVis(); document.getElementById('wStair').hidden=!nearestStair();
   if(window.ACS?.guest)window.dispatchEvent(new CustomEvent('acs:guest-walk',{detail:{active:true}}));
 }
 /* «الدرج» (owner 28 Dec 2026: «الدرج عند المشي في المجسم غير موجود»): a stair behind a lobby's door is not seen
@@ -1733,17 +1733,20 @@ function startWalk(){
    it has one: the foot of the one that goes up, else the head of the one that comes up to it. */
 function walkStairAt(at){
   const y=storeyOf('F'+at).y,solid=walkState.solid(y),stairs=new Map(),r=GUEST_WALK_BODY;
-  const clear=(x,z)=>!solid.some(b=>x+r>b.min.x&&x-r<b.max.x&&z+r>b.min.z&&z-r<b.max.z)&&Math.abs((guestFooting.landing(x,z,y+.1)??99)-y)<.12;
+  const land=(x,z)=>guestFooting.landing(x,z,y+.1)??99,clear=(x,z)=>!solid.some(b=>x+r>b.min.x&&x-r<b.max.x&&z+r>b.min.z&&z-r<b.max.z)&&Math.abs(land(x,z)-y)<.12;
   const far=s=>Number(s.down)*1e4+Math.hypot(s.at.x-camera.position.x,s.at.z-camera.position.z);
   for(const m of registry.OBJ?.meshes||[]){
     const down=m.userData.arrives==='F'+at;if(!stairPart(m.name)||!(down||m.userData.floor==='F'+at))continue;
     const key=down+'|'+m.name.split('|')[2];stairs.has(key)||stairs.set(key,{down,y,boxes:[]});stairs.get(key).boxes.push(new THREE.Box3().setFromObject(m));}
-  return [...stairs.values()].map(s=>({...s,at:stairStand(s.boxes,clear,s.down)})).filter(s=>s.at).sort((a,b)=>far(a)-far(b))[0];
+  return [...stairs.values()].map(s=>({...s,at:stairStand(s.boxes,clear,s.down,(x,z)=>land(x,z)<y-.25)})).filter(s=>s.at).sort((a,b)=>far(a)-far(b))[0];
+}
+function nearestStair(){
+  const off=i=>Math.abs(storeyOf('F'+i).y-walkState.feet);
+  for(const at of (lastBuilding?.levels||[]).map((row,i)=>acsRenderLevel(row,i).index).sort((a,b)=>off(a)-off(b))){const found=walkStairAt(at);if(found)return found;}
+  return null;
 }
 function walkToStair(){
-  if(!walkState.solid)return;let to=null;const off=i=>Math.abs(storeyOf('F'+i).y-walkState.feet);
-  for(const at of (lastBuilding?.levels||[]).map((row,i)=>acsRenderLevel(row,i).index).sort((a,b)=>off(a)-off(b)))if(to=walkStairAt(at))break;
-  if(!to)return;
+  const to=walkState.solid&&nearestStair();if(!to)return;
   walkRest();walkState.vx=walkState.vz=walkState.vy=0;walkState.feet=to.y;walkState.landed=true;walkState.yaw=to.at.yaw;walkState.pitch=to.down?-.35:0;
   camera.position.set(to.at.x,to.y+walkState.eye,to.at.z);applyWalkCamera();window.ACS?.requestGuestRender?.();
 }

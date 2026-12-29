@@ -521,6 +521,28 @@ for(const edge of 'NSEW'){
   assert.equal(new Plan({w:4,d:4,doors:[],crossed:{N:[[1.55,2.45]],S:[[-1,.5]],E:[[4.5,5.4]],W:[]}}).doorways.length,2,'cut to the room\'s own stretch of wall');
   assert.ok(both);
 }
+// 28 December 2026 («الدرج عند المشي في المجسم غير موجود»): in the owner's block of flats a console stood in
+// the way from the street door to the lobby the stair opens on. Between two doors that face each other an
+// entrance, a corridor and a lobby keep the straight way free; a person needs 56 cm and walks on the middle.
+{
+  const show=(role,rect,doors,extra)=>stageBuilding({meta:{type:'apartment'},wall_h:3,wall_t:.2,floor_height:3.2,levels:[{index:0,template:'G'}],floors:{G:{rooms:[room('r','غرفة',role,rect,doors,[],extra)]}}}).rooms[0]?.items||[];
+  const stands=items=>items.filter(i=>!i.soft&&!i.ceiling&&!i.finish&&!i.wall&&!i.hang&&(i.h||1)>.25&&!['mirror','picture','art','rug','mat'].includes(i.kind)),
+    inWay=(items,way)=>stands(items).filter(i=>{const f=footprint(i);return f[0]<way[2]-1e-6&&f[2]>way[0]+1e-6&&f[1]<way[3]-1e-6&&f[3]>way[1]+1e-6;}).map(i=>i.kind);
+  for(const role of['entrance','lobby','corridor'])for(const [w,d,at] of[[1.4,5,.7],[1.8,6,.9],[2.4,5,1.2],[3,6,1],[5.6,7,2.8],[8,6,4],[9,9,3]]){
+    const ns=show(role,[0,0,w,d],[door('N',at,1),door('S',at,1)]);
+    assert.deepEqual(inWay(ns,[at-.28,0,at+.28,d]),[],`${role} ${w} x ${d}: nothing in the way from the north door to the south one`);
+    const we=show(role,[0,0,d,w],[door('W',at,1),door('E',at,1)]);
+    assert.deepEqual(inWay(we,[0,at-.28,d,at+.28]),[],`${role} ${d} x ${w}: nor from the west door to the east one`);
+  }
+  // Its seats are not lost: they stand whole beside the way, in the middle where nobody walks through.
+  const sofaOf=items=>items.find(i=>i.kind==='sofa'),whole=items=>['sofa','coffee','armchair'].every(k=>items.some(i=>i.kind===k));
+  const quiet=show('lobby',[0,0,9,9],[door('N',1.2,1)]),busy=show('lobby',[0,0,9,9],[door('N',4.5,1.2),door('S',4.5,1.2)]);
+  assert.ok(whole(quiet)&&whole(busy),'a big lobby is seated in both');
+  assert.ok(Math.hypot(sofaOf(quiet).x-4.5,sofaOf(quiet).z-4.5)<1,'in the middle of one nobody walks through');
+  assert.ok(Math.abs(sofaOf(busy).x-4.5)>.9,'beside the way of the other: '+sofaOf(busy).x);
+  // Doors that do not face each other change nothing, and a living room keeps its furniture.
+  assert.equal(JSON.stringify(show('living',[0,0,6,5],[door('N',3),door('S',3)]).map(i=>i.kind).filter(k=>['sofa','coffee','tvunit'].includes(k)).sort()),JSON.stringify(['coffee','sofa','tvunit']),'a living room is walked round');
+}
 // The lamps of a hall are hung once: where the design has a lamp, the show adds none beside it.
 {
   const lamps=points=>stageBuilding({...WAREHOUSE,floors:{G:{rooms:[room('hall','صالة الإنتاج','production',[0,0,32,24],[door('S',15,3)],[],{points})]}}}).rooms[0].items.filter(i=>i.kind==='highbay');

@@ -148,4 +148,26 @@ ok(!approvedStairPart('WALL|F0|stair_1_l0|wN_seg0',{})&&!approvedStairPart('FLOO
   ok(viewer.includes("const STAIR_STONE='"+STAIR_STONE+"'"),'one stone for the stairs of a model drawn here and of the server\'s file');
 }
 
+// 28 December 2026 («الدرج عند المشي في المجسم غير موجود»): where the walk's «الدرج» puts the walker.
+{
+  const {stairStand}=await import('../../public/app/core/stair-parts.mjs');
+  const box=(x0,z0,x1,z1,top)=>({min:{x:x0,y:top-.17,z:z0},max:{x:x1,y:top,z:z1}}),near=(a,b)=>Math.abs(a-b)<1e-9;
+  // a flight 1.2 m wide of ten 28 cm treads that rises toward +z, a half landing and its thin rail
+  const south=[...Array.from({length:10},(_,i)=>box(4,2+i*.28,5.2,2+(i+1)*.28,.17*(i+1))),box(4,4.8,7,6,1.87),box(5.2,2,5.26,4.8,2.8)];
+  const turned=(b,k)=>k===0?b:turned({min:{x:-b.max.z,y:b.min.y,z:b.min.x},max:{x:-b.min.z,y:b.max.y,z:b.max.x}},k-1);
+  for(const [k,yaw,[x,z]] of [[0,Math.PI,[4.6,1.1]],[1,Math.PI/2,[-1.1,4.6]],[2,0,[-4.6,-1.1]],[3,-Math.PI/2,[1.1,-4.6]]]){
+    const at=stairStand(south.map(b=>turned(b,k)),()=>true);
+    ok(near(at.x,x)&&near(at.z,z),'90 cm before the first tread, on its middle: '+JSON.stringify(at));
+    ok(Math.abs(Math.sin(at.yaw-yaw))<1e-9&&Math.cos(at.yaw-yaw)>0,'looking up the flight: '+at.yaw);
+  }
+  // a door 65 cm before the flight: as near as a person fits; a flight that starts on a wall: nowhere
+  ok(near(stairStand(south,(x,z)=>z>1.35).z,1.4),'closer where a wall stands before the flight');
+  ok(stairStand(south,()=>false)===null,'no room for a person: nowhere');
+  ok(stairStand([box(0,0,1,.28,.17)],()=>true)===null&&stairStand([],()=>true)===null,'one tread is no stair');
+  // its last steps, seen from the storey they come up to: past the top one, looking back down
+  const last=south.slice(6,10),head=stairStand(last,()=>true,true);
+  ok(near(head.x,4.6)&&near(head.z,4.8+.9)&&near(head.yaw,0),'at the head, looking down the flight: '+JSON.stringify(head));
+  ok(stairStand(last,()=>true,true,(x,z)=>!(near(x,4.6)&&near(z,4.38)))===null,'a floor over the next step down (a basement\'s stair under the plot\'s ground): not there');
+}
+
 console.log('PASS: '+checks+' checks — a walker climbs a stair riser by riser, its sides and overhead flights stop it, its edges are railings, ceilings open over it.');
