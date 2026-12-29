@@ -51,14 +51,13 @@ def _next(state, answer):
         raise OA.Interrupted()
     if step == "die":
         os._exit(9)
-    return cut(state)
+    return cut()
 
 
-def cut(state):
-    """Never comes back: the parent's clock passes its deadline (Clock) and it kills this process."""
+def cut():
+    """Never comes back: the parent hears it, its clock passes its deadline (Clock) and it kills this process."""
     from acs_workspace_progress import _PROCESS
-    Path(state["marker"]).write_text("silent")
-    _PROCESS["sink"]({"mark": "silent"})         # wakes the parent, which reads its clock again
+    _PROCESS["sink"]({"mark": "silent"})
     time.sleep(600)
 
 
@@ -97,39 +96,47 @@ def fake_services(state):
     sys.modules["anthropic"] = module
 
 
-def in_worker(target, kwargs, steps, marker):
+def in_worker(target, kwargs, steps, log):
     """The product's own worker function, with the services faked."""
-    fake_services({"steps": list(steps), "marker": marker})
+    fake_services({"steps": list(steps)})
     module, name = target.split(":")
     return getattr(__import__(module), name)(**kwargs)
 
 
-def paid_job(target, kwargs, steps, marker):
+def paid_job(target, kwargs, steps, log):
     """A worker that asks one request after another, then ends as its last step says:
     idle (killed between two requests), gone (dead by itself) or a result."""
     import acs_understand as U
     from acs_provider_budget import limited
-    state = {"steps": list(steps[:-1]), "marker": marker}
+    state = {"steps": list(steps[:-1])}
     fake_services(state)
     with limited(12):
         while state["steps"]:
             U.call_llm("الطلب", stage="single")
     if steps[-1] == "gone":
         os._exit(9)
-    return cut(state)
+    return cut()
 
 
 class Clock:
-    """The parent's clock: past every deadline once the worker says it is silent."""
+    """The parent's clock: past every deadline once the parent has read that the worker is silent, and
+    with it all the worker told before. By a file the worker wrote, a busy machine's parent passed its
+    deadline with those words still unread in the pipe."""
 
-    def __init__(self, marker):
-        self.marker = marker
+    def __init__(self):
+        self.past = False
+
+    def hears(self, on_progress):
+        def heard(event):
+            self.past = self.past or event.get("mark") == "silent"
+            (on_progress or JOBS._unread)(event)
+        return heard
 
     def __getattr__(self, name):
         return getattr(time, name)
 
     def monotonic(self):
-        return time.monotonic() + (10 ** 6 if os.path.exists(self.marker) else 0)
+        return time.monotonic() + (10 ** 6 if self.past else 0)
 
 
 class Worked(Harness):
@@ -139,17 +146,18 @@ class Worked(Harness):
         super().setUp()
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.marker = os.path.join(folder.name, "silent")
+        self.log = os.path.join(folder.name, "sent.log")
         JOBS.reset_default_runner()
         self.addCleanup(JOBS.reset_default_runner)
 
     async def run_job(self, payload, steps, worker="paid_job", text="openai", n=1):
         """The job from its request to its receipt; ``steps`` are the service's answers."""
-        real, marker = JOBS.JobRunner.run, self.marker
+        real, clock = JOBS.JobRunner.run, Clock()
 
-        def run(runner, target, kwargs=None, **controls):
+        def run(runner, target, kwargs=None, on_progress=None, **controls):
             return real(runner, "test_facts_read:" + worker, {"target": target, "kwargs": kwargs, "steps": steps,
-                                                              "marker": marker}, **controls)
+                                                              "log": self.log},
+                        on_progress=clock.hears(on_progress), **controls)
 
         def edit(store, project_id, actor_id, cmd, *, on_progress=None):
             # As acs_workspace_service.chat_and_save calls its runner.
@@ -162,7 +170,7 @@ class Worked(Harness):
             self.workspace = Workspace("plan_head")
         with patch.dict(os.environ, env), patch.object(JOBS.JobRunner, "run", run), \
                 patch.object(H.SERVICE, "chat_and_save", edit), patch.object(JOBS, "EXECUTOR", "process"), \
-                patch.object(JOBS, "time", Clock(marker)), work_here():
+                patch.object(JOBS, "time", clock), work_here():
             JOBS.reset_default_runner()
             status, body = await call(self.middleware, payload)
             self.assertEqual(status, 202, body)
@@ -184,14 +192,12 @@ class Cut(Worked):
     async def test_a_silent_first_request_keeps_the_hold_in_every_real_worker(self):
         for path, payload in self.jobs().items():
             with self.subTest(path):
-                Path(self.marker).unlink(missing_ok=True)
                 row, hold, measure = await self.run_job(payload, ["silent"], worker="in_worker")
                 self.assertEqual((row["state"], row["error_code"], measure["requests"]), ("FAILED", "ACS_TIMEOUT", 0))
                 self.assertEqual((hold["state"], hold["basis"], hold["spent"]), ("SETTLED", "reserved", hold["held"]),
                                  "the request was sent, and nobody knows what it cost")
 
     async def _case(self, path, steps, **more):
-        Path(self.marker).unlink(missing_ok=True)
         SPEND.MEMORY.reset()
         self.table.rows.clear()
         return await self.run_job(self.jobs()[path], steps, **more)
@@ -247,7 +253,7 @@ FIRST = {"ACS_LLM_MODEL": "claude-sonnet-5", "ANTHROPIC_API_KEY": FAKE_KEY}
 BOTH = dict(FIRST, OPENAI_API_KEY="sk-fake")
 
 
-def wire(answers, log, marker=""):
+def wire(answers, log):
     """httpx.Client as both adapters use it: each request is written down and takes the next answer:
     a reply, a refused status, a connection that fails, one cut before its end, or none at all."""
     import httpx
@@ -263,7 +269,7 @@ def wire(answers, log, marker=""):
         def iter_lines(self):
             a = self.answer
             if a.get("silent"):
-                cut({"marker": marker})
+                cut()
             if a.get("die"):
                 os._exit(9)
             while a.get("trickle"):
@@ -311,10 +317,10 @@ def sent(log):
     return [json.loads(line) for line in open(log, encoding="utf-8")] if os.path.exists(log) else []
 
 
-def reading_worker(target, kwargs, steps, marker):
+def reading_worker(target, kwargs, steps, log):
     """The reading's own worker over a faked wire: its adapter, its request and its errors are the product's."""
     import httpx
-    httpx.Client = wire(steps, marker + ".log", marker)
+    httpx.Client = wire(steps, log)
     module, name = target.split(":")
     return getattr(__import__(module), name)(**kwargs)
 
@@ -577,7 +583,7 @@ class Journey(Worked):
                      "max_provider_calls": 1}, **more)
 
     def requests(self):
-        return sent(self.marker + ".log")
+        return sent(self.log)
 
     async def read(self, answers, **more):
         """(the job as the page polls it, its hold)."""
@@ -684,7 +690,6 @@ class Journey(Worked):
         import acs_facts_read as FR
         for n, (answer, code, (basis, cents)) in enumerate(cases, 1):
             with self.subTest(code):
-                Path(self.marker).unlink(missing_ok=True)
                 job, hold = await self.read([answer, GOOD])
                 self.assertEqual((job["state"], job["error_code"], job["error_message"]), ("FAILED", code, FR.failure_message(code)))
                 self.assertEqual((hold["state"], hold["basis"], hold["held"]), ("SETTLED", basis, 20))
@@ -790,7 +795,6 @@ class Journey(Worked):
             self.assertLess(worst, 20)
             _, hold = await self.read([{"silent": True}])
             self.assertEqual((hold["held"], hold["spent"]), (20, 20))
-            Path(self.marker).unlink()
             row, hold, _ = await self.run_job(self.jobs()["reading"], ["silent"], worker="in_worker")
         self.assertEqual(walls[0][1:], (45, worst))
         self.assertIsNone(walls[1][2], "any other job is sized as it was")
