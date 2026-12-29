@@ -47,7 +47,11 @@ CORE_WORDS = {
 SHAFT_OF = ('شافت', 'دكت', 'داكت')
 # What a shaft carries, and the storey it is on: joined to its name («شافت سباكة وكهرباء»), the shaft is still one thing.
 CARRIES = ('تهويه', 'اضاءه', 'اناره', 'ضوء', 'هواء', 'دخان', 'كهرباء', 'اتصالات', 'كابلات', 'كيابل', 'تكييف', 'سباكه', 'صرف',
-           'مياه', 'مواسير', 'انابيب', 'غاز', 'حريق', 'تمديدات', 'خدمات', 'خدمه', 'دور', 'طابق')
+           'مياه', 'ماء', 'مجاري', 'مطر', 'امطار', 'طرد', 'ميكانيك', 'ميكانيكي', 'انترنت', 'بيانات', 'هاتف',
+           'مواسير', 'انابيب', 'غاز', 'حريق', 'تمديدات', 'خدمات', 'خدمه', 'دور', 'طابق')
+# Words that begin with «و» themselves, and what a dash after the name says of the one shaft: its side, or the wet rooms it serves.
+WHOLE = ('وسط', 'وسطي', 'واجهه', 'واجهات', 'واسع', 'واحد', 'وحده', 'وحدات', 'وصله', 'وصلات')
+OF_IT = ('شمالي', 'جنوبي', 'شرقي', 'غربي', 'يمين', 'ايمن', 'يسار', 'ايسر', 'امامي', 'خلفي', 'وسط', 'وسطي', 'داخلي', 'خارجي', 'حمام', 'حمامات', 'دورات', 'مطبخ', 'مطابخ')
 CORE_AR = {'stairs': 'الدرج', 'lift': 'المصعد', 'shaft': 'المنور'}
 CORE_USE = {'stairs': 'stairs', 'lift': 'elevator'}    # the use every check reads (name_cores)
 SILENT_ROLES = ('', 'room', 'space', 'zone', 'area', 'other', 'unknown', 'none')     # roles that say nothing
@@ -158,17 +162,17 @@ def _joined_space(text):
     What a shaft carries is no second space, nor the second of the rooms it serves («منور حمام ومطبخ»). Any
     other joined word is one: a room asked for a door in vain is said, a store shut without one is not."""
     from acs_brief_check import _ROOM_WORD
-    before, joined, apart = '', False, False
+    before, joined, apart, dash = '', False, False, False
     for part in re.findall('[\u0621-\u064a]+|[-–—/+،,]', str(text or '')):
         word = (_words(part) or [''])[0]
         if word in ('', 'و'):
-            joined, apart = True, apart or not word                 # a lone «و», or a mark between two names
+            joined, apart, dash = True, apart or not word, part in '-–—'    # a lone «و», or a mark between two names
             continue
-        if word[0] == 'و' and word not in ('وسط', 'وسطي') and len(word) > 3:
-            joined, word = True, _words(word[1:])[0]
-        if joined and word not in CARRIES and (apart or not _ROOM_WORD.match(before)):
+        if part[0] == 'و' and word not in WHOLE and len(word) > 3:
+            joined, dash, word = True, False, _words(word[1:])[0]
+        if joined and word not in CARRIES + OF_IT * dash and (apart or not _ROOM_WORD.match(before)):
             return True
-        before, joined, apart = word, False, False
+        before, joined, apart, dash = word, False, False, False
     return False
 
 

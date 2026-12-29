@@ -330,7 +330,9 @@ class RoofLevel(unittest.TestCase):
         for said in ({"role": "shaft"}, {"role": "service_duct"}, {"role": "riser"}, {"role": "منور خدمات"},
                      {"role": None, "name": "منور خدمات"}, {"role": None, "name": "شافت كهرباء"},
                      {"role": None, "name": "منور حمام ومطبخ"}, {"role": None, "name": "شافت سباكة وكهرباء"},
-                     {"role": None, "name": "منور وسطي"}, {"role": None, "name": "شافت - الدور الأول"}):
+                     {"role": None, "name": "منور وسطي"}, {"role": None, "name": "شافت - الدور الأول"},
+                     {"role": None, "name": "شافت كهرباء وماء"}, {"role": None, "name": "شافت وحدات التكييف"},
+                     {"role": None, "name": "منور الواجهة"}, {"role": None, "name": "منور - شرقي"}, {"role": None, "name": "منور - مطبخ"}):
             self.assertEqual(small(**said), [], said)
             # and nobody walks into one: no door is asked of it, by its role or by its name
             shaft = {k: v for k, v in {**room("s1", [6, 0, 0.85, 0.95]), **said}.items() if v is not None}
@@ -346,7 +348,7 @@ class RoofLevel(unittest.TestCase):
             self.assertEqual(len(small(**said)), 1, said)
         # A lift's or a stair's own shaft is the lift or the stair, and a shaft with a store is a store: each is entered.
         for name in ("شافت المصعد", "شافت الدرج", "منور المصعد", "منور الدرج", "منور ومخزن", "دكت ومخزن",
-                     "منور و مخزن", "منور - مخزن", "منور خدمات ومخزن", "منور ومغسلة", "شافت ومصعد", "شافت كهرباء وغرفة حارس"):
+                     "منور و مخزن", "منور - مخزن", "منور و مطبخ", "منور وغرفة حارس", "منور خدمات ومخزن", "منور ومغسلة", "شافت ومصعد", "شافت كهرباء وغرفة حارس"):
             b = model([room("hall", [0, 0, 6, 6]), {"id": "s1", "name": name, "rect": [6, 0, 1.8, 1.8]}])
             found = acs_validate.validate_building(b)[0]
             self.assertTrue([x for x in found if "/s1]" in x and "بلا باب" in x], (name, found))
