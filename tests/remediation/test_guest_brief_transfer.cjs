@@ -352,7 +352,7 @@ async function newcomer(browser){
     await link.waitFor({state:text?'visible':'attached'});
     await link.evaluate(a=>{a.setAttribute('href','/?signin=1&signup=1');a.click();});
     await page.waitForURL('**/?signin=1&signup=1',{waitUntil:'commit'});
-    await page.waitForFunction(()=>document.getElementById('acsAuthTitle').textContent==='حساب جديد');
+    await page.waitForFunction(()=>document.getElementById('acsAuthTitle')?.textContent==='حساب جديد');
   };
   const account=async page=>{
     await page.locator('#lgEmail').fill(user.email);await page.locator('#lgPassword').fill('not-a-real-one');
