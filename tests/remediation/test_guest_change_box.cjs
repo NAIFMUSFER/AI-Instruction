@@ -138,8 +138,12 @@ async function waysOn(browser,size){
    }
    if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/refused-'+size.name+'.png'});
    // The bar grows with what it says; the view tools stand under it, never behind it.
-   if(!size.hasTouch){const [bar,tools]=await page.evaluate(()=>['acsGuestBanner','camBar'].map(id=>{const r=document.getElementById(id).getBoundingClientRect();return [r.top,r.bottom];}));
-    assert.ok(bar[1]<=tools[0],at(`the bar (to ${bar[1]}) lies over the view tools (from ${tools[0]})`));}
+   // The bar's height is measured by an observer, so the tools follow a frame later (slow frames take seconds).
+   if(!size.hasTouch){
+    const edges=()=>page.evaluate(()=>[document.getElementById('acsGuestBanner').getBoundingClientRect().bottom,document.getElementById('camBar').getBoundingClientRect().top]);
+    await page.waitForFunction(()=>document.getElementById('acsGuestBanner').getBoundingClientRect().bottom<=document.getElementById('camBar').getBoundingClientRect().top,undefined,{timeout:120000,polling:200})
+     .catch(async()=>{const [bar,tools]=await edges();assert.fail(at(`the bar (to ${bar}) lies over the view tools (from ${tools})`));});
+   }
    // The dialog says the same before he writes.
    await page.evaluate(()=>window.ACS.setProjectPanelOpen(false));
    await L.press(page,size,'#guestTools');await L.press(page,size,'#guestReviseExisting');

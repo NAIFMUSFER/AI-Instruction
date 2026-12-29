@@ -587,7 +587,8 @@ async function openGuestWorkspace() {
   };
   $('guestCreate').addEventListener('click', writeBrief);
   // Back from the sign-up card without an account: his description is here, not lost.
-  if (returnGuestBrief($('descText')) && !document.documentElement.classList.contains('acs-landing')) openPanel('acsTabMake');
+  const broughtBack = returnGuestBrief($('descText')) && !document.documentElement.classList.contains('acs-landing');
+  if (broughtBack) openPanel('acsTabMake');
   const revisionDialog = $('guestRevisionDialog');
   const revisionText = $('guestRevisionText');
   const revisionError = $('guestRevisionError');
@@ -851,6 +852,8 @@ async function openGuestWorkspace() {
   } finally {
     clearTimeout(timer);A.guestRecoveryPending=false;banner.dataset.recovery='complete';
     for(const event of ['input','change'])document.removeEventListener(event,userIntent,true);
+    // The sample that opens with the page closed the panel over his words: they are what he came back to.
+    if(broughtBack)openPanel('acsTabMake');
   }
 }
 // The member's model tools (owner 2026-12-02). The project's name and version take the

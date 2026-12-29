@@ -110,8 +110,9 @@ async function run(){
     entering=who;
     const mail=p.locator('#lgEmail'),toggle=p.locator('#acsAuthEmailToggle');
     await mail.or(toggle).filter({visible:true}).first().waitFor();
-    // the panel's link opens the new-account card; this one has an account
-    if(await p.locator('#acsAuthTitle').innerText()==='حساب جديد')await p.locator('#lgSignup').tap();
+    // the panel's link opens the new-account card, a moment after the card itself; this one has an account
+    const title=words=>p.waitForFunction(want=>document.getElementById('acsAuthTitle').textContent===want,words);
+    await title('حساب جديد');await p.locator('#lgSignup').tap();await title('تسجيل الدخول');
     if(await toggle.isVisible())await toggle.tap();
     await mail.fill(who+'@example.test');await p.locator('#lgPassword').fill('not-a-real-one');
     await p.locator('#lgGo').tap();
@@ -447,6 +448,9 @@ async function newcomer(browser){
     await page.locator('#guestSoftwareStudio[data-recovery=complete]').waitFor();
     await page.waitForFunction(text=>document.getElementById('descText').value===text,words);
     check('leave.without-an-account-keeps-his-words',await page.evaluate(k=>!sessionStorage.getItem(k),CARRY));
+    // and he sees them: the sample that opens with the page does not close the panel over them
+    await page.locator('#descText').waitFor();
+    check('leave.his-words-are-in-sight',await page.locator('#descText').isVisible());
     await page.locator('#guestClarifications a[href^="/?signin=1"]').tap();
     await kept(page).waitFor();
     await page.locator('#login .auth-privacy a[href="/pricing.html"]').tap();await page.waitForURL('**/pricing.html');

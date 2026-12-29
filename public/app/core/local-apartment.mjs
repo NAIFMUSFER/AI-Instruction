@@ -13,6 +13,7 @@ import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 import { roomMinimums } from '../generated/requirement-metrics.mjs';
 import { A_LIFT, asksBeyond, liftAsked, changeParts, changeWords, normalize, otherEntrance, splitChange, withChange, ITS_OWN, SIDE_THEN_USE, TAKES_IT, withoutElsewhere } from './written-change.mjs';
 import { closedMessage, closedRequest, namedType } from './building-type.mjs';
+import { besidesHomes } from './said-parts.mjs';
 import { sampleKind } from './villa-sample.mjs';
 export { apartmentDoorPairs };
 // The setbacks a brief states: read in plot-rules.mjs, which the member page's plot rules share.
@@ -1595,16 +1596,17 @@ function briefChoices(text) {
   return {entrance:(later?entranceDirection(next):undefined)??entranceDirection(t), noLift:asked&&asked!=='both'?asked==='off':undefined,
     courtyard:later?courtyardChoice(of(normalize(later)),courtyardChoice(t)||false)??courtyardChoice(t):courtyardChoice(t)};
 }
-// «بناية ثلاث طوابق كل طابق شقتين»: a building named in general, with flats on its storeys and no other use, is an
-// apartment building, whatever he calls it (owner's list, 29 Dec 2026).
-const FLATS_BUILDING=new RegExp('^(?![^]*(?<![ء-ي])(?:و|ف|ب|ل)?(?:ال|لل)?(?:مكاتب|مكتب|محلات|محل|معارض|معرض|فندق|فندقي(?:ه)?|فيلا|فله|فيله|فلل|بيت|مستودع|مدرسه|مسجد|مصنع|ورشه|مطعم|عياده|عيادات)(?![ء-ي]))'
-  +'[^]{0,60}?(?<![ء-ي])(?:ال)?(?:بنايه|مبنى|مبني)(?![ء-ي])[^]{0,200}?(?<![ء-ي])(?:و|ف|ب|ل)?(?:ال)?(?:شقه|شقق|شقتين|شقتان)(?![ء-ي])');
+// «بناية ثلاث طوابق كل طابق شقتين»: a building named in general, with flats on its storeys, is an apartment
+// building whatever he calls it (owner's list, 29 Dec 2026), when nothing else is in it: «مبنى حضانة … وشقة
+// للمديرة» and «مبنى ٣ ادوار تحت عيادات» are not (visitor check, 29 Dec 2026).
+const FLATS_BUILDING=new RegExp('^[^]{0,60}?(?<![ء-ي])(?:ال)?(?:بنايه|مبنى|مبني)(?![ء-ي])[^]{0,200}?(?<![ء-ي])(?:و|ف|ب|ل)?(?:ال)?(?:شقه|شقق|شقتين|شقتان)(?![ء-ي])');
+const flatsOnly=text=>{const {uses,kind}=besidesHomes(text);return !uses.length&&!kind;};
 
 // fields:false is the simplified studio's description alone: its questions never point
 // to size fields it does not show (outside test team, round 4).
 export function apartmentFromBrief(text,form={},{fields=true}={}) {
   const t=normalize(text);
-  if(!/(?:عماره|عمار[هة]|مبنى\s+سكني|بنايه\s+سكنيه|apartment\s+building|residential\s+building)/.test(t.slice(0,260))&&!FLATS_BUILDING.test(t)) return null;
+  if(!/(?:عماره|عمار[هة]|مبنى\s+سكني|بنايه\s+سكنيه|apartment\s+building|residential\s+building)/.test(t.slice(0,260))&&!(FLATS_BUILDING.test(t)&&flatsOnly(text))) return null;
   if(/^(?:صمم\s+|انشئ\s+|ابن\s+)?(?:مستودع|مصنع|فيلا|مدرسه)/.test(t.trim())) return null;
   const understanding={}, {entrance,courtyard,noLift}=briefChoices(text), yards=yardChoice(t);
   const model=buildRequestedApartment(t,formValues(form),{entrance,courtyard,noLift,yards,understanding,fields,shapes:statedShapes(text),features:statedFeatures(text),other:otherEntrance(text),said:String(text)});
@@ -1898,6 +1900,9 @@ function buildRequestedApartment(t,form,options) {
   if(unmapped.length)
     cannotDraw('unmapped','لم يُطبَّق: '+unmapped.join('، ')+' (ذُكر في وصفك، ولا تمثله المسودة المجانية بعد)',
       'تعديل المدخل والفناء لا يشمل: '+unmapped.join('، ')+'. افصل هذا الطلب في وصف جديد حتى لا نفقد جزءاً منه.');
+  // «عمارة ٣ ادوار، صيدلية ومختبر تحت»: said before drawing, in his words.
+  const beside=brief?besidesHomes(options.said??t):{uses:[],strange:[]}, uses=[...beside.uses,...beside.strange];
+  if(uses.length) cannotDraw('other_uses','«'+uses.join('»، «')+'»: ترسم المسودة المجانية شققًا فقط في كل دور');
   if(/(?:^|[\s،.,])و?(?:الدور\s+)?(?:ال)?ارضي\s*(?:[:=]|كله|كامل|يكون|عباره\s+عن|فيه|فيها)?\s*(?:محلات|محل\s+تجاري|تجاري|معارض|مواقف|مظلات\s+سيارات)|(?:محلات|مواقف)[^.\n]{0,12}(?:في|ب)\s*(?:الدور\s+)?(?:ال)?ارضي|عماره\s+(?:سكنيه\s+)?تجاريه|تجاريه\s+سكنيه/.test(positive))
     unsupported('يتضمن وصفك أرضياً تجارياً أو مواقف. تضع المسودة المجانية شقتين في كل دور بما فيه الأرضي؛ الاستخدام المختلط يحتاج إلى توزيع آخر.');
   // «كل شقة غرفتين نوم» states two bedrooms per apartment («أضف غرفتي نوم» beside a master room does not).

@@ -344,7 +344,7 @@ export function reviewBrief(text,{units,unitsScope,levels,landKnown=false,settle
   const landTold=said.parts.filter(p=>p.ids[0]==='land'&&!p.negated).flatMap(p=>plain(p.quote).match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   // «على زاوية شارعين مساحتها ٥٢٥»، «ارض مساحتها ستمية متر»: said beside another name, or in words
   const wholeText=norm(original);
-  const landGiven=landTold.length||/(?:^|\s)علي\s(?:مساحه\s)?[0-9]{3,}\s?(?:متر|م)(?!\p{L})|[0-9]\s?(?:متر|م)\sارض(?!\p{L})/u.test(wholeText)||said.parts.some(p=>!p.negated&&(p.ids[0]==='corner'&&(plain(p.quote).match(/\d{2,}/g)||[]).some(v=>v>=40)||
+  const landGiven=landTold.length||/(?:^|\s)علي\s(?:مساحه\s)?[0-9]{3,}\s?(?:متر|م)(?!\p{L}|\s+(?:من|عن)\s)|[0-9]\s?(?:متر|م)\sارض(?!\p{L})/u.test(wholeText)||said.parts.some(p=>!p.negated&&(p.ids[0]==='corner'&&(plain(p.quote).match(/\d{2,}/g)||[]).some(v=>v>=40)||
     ['land','corner'].includes(p.ids[0])&&/(?:^|\s)\S*(?:ميه|مايه|مئه|ميتين|الف|الفين|الاف)(?=\s|$)|(?:طول|عرض|عمق)\S*\s.{0,30}متر/.test(norm(p.quote))));
   if(lot&&!landKnown&&!own&&!(statedArea>0)&&!landGiven&&!has('size'))
     ask('dimensionScope','كم مقاس الأرض؟','أهم رقم في التصميم. اكتب الضلعين مثل ٢٠ × ٢٥، أو المساحة وحدها مثل ٤٠٠ متر.',[]);
@@ -528,8 +528,11 @@ function understood(facts,parts){
   const digits=s=>norm(s).match(/\d+(?:\.\d+)?/g)||[];
   const rows=[], byRow=new Map();
   for(const p of parts){
-    const label=p.label+(p.where?' ('+p.where+')':''), key=label+(p.negated?'|'+p.start:'');
+    const label=p.label+(p.where?' ('+p.where+')':''), name=norm(p.name).replace(/^ال/,'');
+    // «بلا قبو ولا قبو»: one refusal said twice is one line
+    const said=p.negated&&norm(p.quote).endsWith(name), key=label+(p.negated?'|'+(said?name:p.start):'');
     let row=byRow.get(key);
+    if(row&&said)continue;
     if(!row){row={label,quotes:[],values:[]};byRow.set(key,row);rows.push(row);}
     row.quotes.push(p.quote);
   }
@@ -577,8 +580,15 @@ function ideas(text,{parts}){
    Not asked where the words themselves tell the two apart: later, in another place, another man's house,
    the reason for the refusal. */
 const KEEP='كلاهما صحيح';
-const APART=/(?:^|\s)[وفبل]?(?:بعدين|لاحقا|(?:ال)?مستقبل\S*|سنه|سنتين|سنوات|(?:ال)?مرحله|اذا|لو|برا|خارج|فقط|بس|للسطح|عند|يكون (?:في|ب|علي|فوق|تحت)|لان\S*|عشان|علشان|بسبب|خطر|يكلف|تكلف|غالي|مكلف|ازعاج|مثل\S*|زي|بضايع|شحن)(?=\s|$)/u;
-const OTHERS=/(?:^|\s)[وفبل]?(?:(?:ال)?(?:قديم|سابق|حالي)\S*|كان|كانت|جاري|جارنا|جارتي|جيران\S*|اخوي|اختي|صديق\S*|عمي|نسيبي|عندهم)(?=\s|$)/u;
+const APART=/(?:^|\s)[وفبل]?(?:بعدين|لاحقا|(?:ال)?مستقبل\S*|سنه|سنتين|سنوات|(?:ال)?مرحله|اذا|لو|برا|خارج|فقط|للسطح|عند|يكون (?:في|ب|علي|فوق|تحت)|خطر|يكلف|تكلف|غالي|مكلف|ازعاج|بضايع|شحن|يحتاج (?:صيان|تنظيف|عنايه|متابعه)\S*)(?=\s|$)/u;
+// «بدون مسبح لان المسبح يتعب» gives the reason of the refusal; «مع مصعد لان امي كبيرة» that of the wish.
+const REASON=/(?:^|\s)[وفبل]?(?:بس|لان\S*|عشان|علشان|بسبب|مثل\S*|زي)(?=\s|$)/u;
+const REFUSED_AFTER=/^\s+(?:ما|مو|مب|موب|لا|مش)\s?(?:[نا]?(?:بيه?ا?|بغي?ه?ا?)|نحتاج|احتاج|نحتاجه|احتاجه|[نا]ريده?|لازم|ضروري|مطلوب|له داعي)$/u;
+// What he wrote of the thing itself: «(٤×٨)»، «طوله ٨»، «فيه سينما»، «عشان الوالدة». It ends before the next «و…»:
+// «مع مصعد لان الوالدة كبيرة ومجلس رجال وصالة» wants the majlis whether the lift stays or goes. «وما تقدر تصعد» goes on.
+const ITS_WORDS=/^(?:\s*\([^()\n\p{L}]*(?:\s?(?:متر|م|في|x)[^()\n\p{L}]*)*\)|\s*[،,]?\s*و?(?:طول|عرض|عمق|مقاس|مساحت|[أا]بعاد)(?:ه|ها)(?:(?!\sو\p{L}{2})[^،,.؛;\n!?؟])*|\s+(?:فيه|فيها|به|بها|[لأا]+ن\S*|عشان|علشان|بسبب)\s(?:(?!\sو(?!(?:ما|لا|هي|هو|ابي|عنده|عندها)\s)\p{L}{2})[^،,.؛;\n!?؟])*)+/u;
+const ITS_LEAD=/\s+(?:[لأا]+ن\S*|عشان|علشان|بسبب|فيه|فيها)$/u;
+const OTHERS=/(?:^|\s)[وفبل]?(?:(?:ال)?(?:قديم|سابق|حالي)\S*|كان|كانت|جاري|جارنا|جنبي|جنبنا|المجاور\S*|جارتي|جيران\S*|اخوي|اختي|صديق\S*|عمي|نسيبي|عندهم)(?=\s|$)/u;
 const splits=(text,i)=>/[،,؛;\n!?؟]/.test(text[i])||text[i]==='.'&&!/\d/.test(text[i+1]||'');
 function around(text,a,b,stops=splits){
   while(a>0&&!stops(text,a-1))a--;
@@ -597,7 +607,8 @@ function cut(text,a,b){
     let [i,j]=lead();
     const next=/^\s+و(?=\p{L}{3}|\p{N})/u.exec(text.slice(b,to));
     // «مع مصعد وصالة كبيرة» → «مع صالة كبيرة»
-    if(more&&next&&i<j&&blank(text.slice(i,j))&&!/^و$/.test(text.slice(i,j)))b+=next[0].length;
+    // «فيها قبو وفيها مجلس» → «فيها مجلس»
+    if(more&&next&&i<j&&blank(text.slice(i,j))&&!/^و$/.test(text.slice(i,j))){if(/^(?:فيها?|معها?|مع|بها?)\s/u.test(text.slice(b+next[0].length)))a=i;b+=next[0].length;}
     else if(!more)for(;i<j&&blank(text.slice(i,j));[i,j]=lead())a=i;
   }
   let l=a,r=b;
@@ -619,28 +630,39 @@ function clashes(text,parts,analysis,settled=new Set()){
     const before=sorted.filter(x=>x!==o&&x.end<=o.start&&x.end>from).pop(), after=sorted.find(x=>x!==o&&x.start>=o.end&&x.start<to);
     return norm(text.slice(before?.end??from,after?.start??to));
   };
+  const apart=o=>APART.test(about(o))||REASON.test(norm(text.slice(around(text,o.start,o.end)[0],o.start)));
   const others=o=>OTHERS.test(norm(text.slice(around(text,o.start,o.end,sentence)[0],o.end)));
   const add=q=>{if(!out.length&&!settled.has(q.label))out.push({keep:KEEP,...q});};
   for(const p of parts){
-    if(!p.negated)continue;
+    // «أو ظهرت غرفة نوم بلا نافذة»: a window, a door or a finish is one room's, so two sentences about it hold together
+    if(!p.negated||['type','city','windows','entrance','privacy','finish','style','height','size'].includes(p.ids[0]))continue;
     const end=p.again??p.end, ruled=text.slice(p.start,end).trim().replace(/^و(?=بدون|بلا|لا|ما)/,'');
     // «بدون مسبح خارجي» rules out one kind only, «بدون درج في الصالة» one place
-    if(bare(ruled).split(' ').length>4||!norm(ruled).endsWith(norm(p.name))||others(p))continue;
+    // «المسبح ما نبيه» rules it out as «بدون مسبح» does
+    const after=norm(ruled).startsWith(norm(p.name))&&REFUSED_AFTER.test(norm(ruled).slice(p.name.length));
+    if(bare(ruled).split(' ').length>4||!(norm(ruled).endsWith(norm(p.name))||after)||others(p))continue;
+    // «المجلس بدون حمام»: one room without it, not the whole house
+    const before=saidParts(text.slice(around(text,p.start,p.start)[0],p.start)).parts.pop();
+    if(before&&!before.negated&&(/^ال/.test(before.name)||['bath','kitchen','dining','living','store'].includes(p.ids[0]))&&before.quote===before.name&&!['type','levels','city','style','land'].includes(before.ids[0])&&text.slice(0,p.start).trim().endsWith(before.name))continue;
     // «مو ١٦ بكل دور» corrects a number; «ثلاثة أدوار بدون الملحق» counts without it
+    // «الأرضي بدون مطبخ والمطبخ فوق»: one storey without it
+    if(/(?:^|\s)(?:(?:ال)?(?:دور|طابق|ملحق|سطح|قبو)(?:\s+\S+)?|ال(?:ارضي|اول|ثاني|ثالث|علوي))\s*$/u.test(norm(text.slice(around(text,p.start,p.start)[0],p.start))))continue;
     if(/\d/.test(plain(ruled))||/^ال/.test(p.name)&&sorted.some(x=>x.ids[0]==='levels'&&x.end<=p.start&&!text.slice(x.end,p.start).trim()))continue;
     if(/^\s+(?:في|داخل|عند|علي|تحت|فوق|بين|ب(?=ال))/u.test(norm(text.slice(end,end+12))))continue;
-    const same=p.again?[{start:p.again,end:p.end}]:parts.filter(o=>o!==p&&!o.negated&&o.where===p.where&&o.ids[0]===p.ids[0]&&bare(o.name)===bare(p.name));
-    const other=same.find(o=>!APART.test(about(o))&&!others(o));
+    const same=p.again?[{start:p.again,end:p.end}]:parts.filter(o=>o!==p&&!o.negated&&o.where===p.where&&o.ids[0]===p.ids[0]&&(bare(o.name)===bare(p.name)||norm(o.name)==='ب'+bare(p.name)));
+    const other=same.find(o=>!apart(o)&&!others(o));
     if(!other)continue;
-    const noun=p.name.replace(/^ال/,''), wanted=other.quote||text.slice(other.start,other.end).trim().replace(/^و(?=ال)/,'');
+    // what he wrote about it goes with it: «مسبح (٤×٨)»، «قبو فيه سينما»
+    const name=other.end-(ITS_LEAD.exec(text.slice(other.start,other.end))?.[0].length||0), its=Math.max(other.end,name+(ITS_WORDS.exec(text.slice(name))?.[0].length||0));
+    const noun=p.name.replace(/^ال/,''), wanted=(its>other.end?text.slice(other.start,its).trim():other.quote)||text.slice(other.start,other.end).trim().replace(/^و(?=ال)/,'');
     add({label:'كتبت «'+ruled+'» و«'+wanted+'». أيهما تريد؟',why:'لا نخمّن عنك. نحذف الآخر من وصفك، وتقدر تعدّله بعدها.',
-      options:[['مع '+noun,cut(text,p.start,end)],['بدون '+noun,cut(text,other.start,other.end)]]});
+      options:[['مع '+noun,cut(text,p.start,end)],['بدون '+noun,cut(text,other.start,its)]]});
   }
   const levels=analysis.candidates.filter(c=>c.metric==='level_count');
   const one=levels.length===1&&levels[0].expected===1?levels[0].evidence:null;
   const upper=/(?:درج|سلم)(?:\s+داخلي)?\s+(?:(?:إلى|الى)\s+ال|لل)(?:دور|طابق)\s+(?:ال)?(?:ثاني|علوي)/u.exec(text);
   const rise=upper&&{start:upper.index,end:upper.index+upper[0].length};
-  if(one&&rise&&text.includes(one)&&!APART.test(norm(text.slice(...around(text,rise.start,rise.end))))&&!others(rise))
+  if(one&&rise&&text.includes(one)&&!apart(rise)&&!others(rise))
     add({label:'كتبت «'+one+'» و«'+upper[0]+'». كم دورًا تريد؟',why:'الدرج للدور الثاني يعني دورين. نصحّح وصفك حسب اختيارك.',
       options:[['دوران',text.replace(one,/طابق/.test(one)?'طابقين':'دورين')],['دور واحد بدون درج',cut(text,rise.start,rise.end)]]});
   // «فيلا دورين، ٣ أدوار»: two totals for one building, with nothing between them that the second could belong to
@@ -651,7 +673,8 @@ function clashes(text,parts,analysis,settled=new Set()){
   const [first,second]=totals;
   if(totals.length===2&&first.n!==second.n&&!parts.some(p=>['annex','basement','roof'].includes(p.ids[0]))&&parts.filter(p=>p.ids[0]==='type').length<2&&
     !sorted.some(p=>p.start>=around(text,second.start,second.end)[0]&&p.start>=first.end&&p.end<=second.start)&&!/(?:^|\s)(?:او|لا|بل|يعني|اقصد|خل\S*)(?=\s|$)/.test(norm(text.slice(first.end,second.end)))&&
-    !APART.test(about(second))&&!others(second)&&!others(first)&&![first,second].some(p=>/^\s+(?:ل|فيها?|منها?)/.test(text.slice(p.end))))
+    !apart(second)&&!others(second)&&!others(first)&&![first,second].some(p=>/^\s+(?:ل|فيها?|منها?|(?:ال)?(?:سكن|تجاري|مكاتب|محلات|معارض|مواقف|شقق|تاجير|ايجار)|ل?كل |وال(?:دور|طابق|ارضي))/.test(norm(text.slice(p.end,p.end+24))))&&
+    !/(?:^|\s)(?:ال)?(?:مجمع|كومباوند|مباني|مبنيين|عمارتين|فلتين|فيلتين)(?!\p{L})/u.test(norm(text)))
     add({label:'كتبت «'+first.quote+'» و«'+second.quote+'». كم دورًا تريد؟',why:'عدد الأدوار يغيّر التصميم كله. نحذف الآخر من وصفك.',
       options:[[first.quote,cut(text,second.start,second.end)],[second.quote,cut(text,first.start,first.end)]]});
   const small=/(?:^|\s)(?:ال)?(?:بيت|منزل|فيلا|فله|فلة|شاليه|استراحة|شقة) (صغير[ةه]?(?: (?:جدا|جدًا|مره|مرة))?)/u.exec(text);

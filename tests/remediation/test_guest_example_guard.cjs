@@ -82,11 +82,11 @@ async function guest({ recovery, scope = 'acs_guest_project_v2', projectId = nul
   // The workspace's own handlers (workspace-ui-wiring.js), in place before this page loads.
   element('loadExample').onclick = () => ACS.showExample();
   element('loadWarehouse').onclick = () => { drawn.push('warehouse'); ACS.setModel(WAREHOUSE()); };
-  const { carryGuestBrief } = await import('../../public/app/ui/guest-brief-transfer.mjs');
+  const { carryGuestBrief, returnGuestBrief } = await import('../../public/app/ui/guest-brief-transfer.mjs');
   const { decide, reviewBrief, splitDecisions } = await import('../../public/app/core/brief-decisions.mjs');
   // What a refused change is answered with (review 2026-12-29); the buttons themselves are the browser suites'.
   const ways = { ...await import('../../public/app/core/written-change.mjs'), ...await import('../../public/app/ui/guest-confirm-card.mjs') };
-  vm.runInNewContext(source, { document, CHANGE_SCOPE: '', ...ways, showSteps() {}, installBackStep() {}, installConfirmCard: () => ({ hide() {}, edit() {}, confirm() {}, ask() {}, askConflict() {}, open: false }), carryGuestBrief, decide, reviewBrief, splitDecisions, window: { history: {state:null}, addEventListener() {}, ACS, ACS_AUTH: { storageScope: () => scope, guestProjectId: projectId } }, innerWidth: 1440, setTimeout, clearTimeout,
+  vm.runInNewContext(source, { document, CHANGE_SCOPE: '', ...ways, showSteps() {}, installBackStep() {}, installConfirmCard: () => ({ hide() {}, edit() {}, confirm() {}, ask() {}, askConflict() {}, open: false }), carryGuestBrief, returnGuestBrief, decide, reviewBrief, splitDecisions, window: { history: {state:null}, addEventListener() {}, ACS, ACS_AUTH: { storageScope: () => scope, guestProjectId: projectId } }, innerWidth: 1440, setTimeout, clearTimeout,
     journey: () => false, CHANGES_HERE: 'ما غيّرته هنا لم يُحفظ بعد.' });   // core/journey.mjs, an import of the module
   const ready = boot();
   release(recovery);
