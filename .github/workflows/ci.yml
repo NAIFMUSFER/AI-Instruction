@@ -115,6 +115,7 @@ jobs:
                    tests/remediation/test_orchard.py \
                    tests/remediation/test_outdoor_dining.py \
                    tests/remediation/test_pedestrian_links.py \
+                   tests/remediation/test_private_terrace.py \
                    tests/remediation/test_service_privacy.py \
                    tests/remediation/test_spatial_review.py \
                    tests/remediation/test_named_hall_sizes.py \
