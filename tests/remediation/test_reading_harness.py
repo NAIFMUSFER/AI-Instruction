@@ -104,6 +104,15 @@ class TheLabels(unittest.TestCase):
         self.assertIs(L.corrected(other), other)
         self.assertTrue(all(isinstance(c[3], str) and c[3] for c in L.CORRECTIONS), "a correction without its reason")
 
+    def test_an_outside_file_brings_its_own_corrections(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "exam.jsonl"
+            row = {"id": L.CORRECTIONS[0][0], "type": "villa", "text": "فيلا دورين", "facts": [{"kind": "storeys", "value": 3, "quote": "دورين"}], "not_requests": []}
+            path.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+            self.assertEqual(L.load(path), [row])
+            path.with_suffix(".corrections.json").write_text(json.dumps([[row["id"], 0, {"value": 2}, "written so"]]), encoding="utf-8")
+            self.assertEqual(L.load(path)[0]["facts"], [{"kind": "storeys", "value": 2, "quote": "دورين"}])
+
 
 class TheVerdict(unittest.TestCase):
     def test_the_worked_example(self):

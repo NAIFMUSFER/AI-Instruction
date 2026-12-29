@@ -66,9 +66,12 @@ _STATED = tuple(name for name, kind in F.KINDS.items() if "state" in kind.get("c
 
 
 def load(path):
-    """The rows of a file of labelled texts, their labels corrected."""
+    """The rows of a file of labelled texts, their labels corrected. A file that is not of the corpus may
+    have its own list beside it, NAME.corrections.json: [[id, place, value, reason], …]."""
+    own = Path(path).with_suffix(".corrections.json")
+    mine = json.loads(own.read_text(encoding="utf-8")) if own.exists() else None
     with open(path, encoding="utf-8") as lines:
-        return [corrected(json.loads(line)) for line in lines if line.strip()]
+        return [corrected(json.loads(line), mine) for line in lines if line.strip()]
 
 
 @functools.lru_cache(maxsize=1)
@@ -81,11 +84,11 @@ def _corpus():
     return out
 
 
-def corrected(row):
-    """The row with its corrections. They were written for the texts of the corpus: another text with the
-    same id gets none."""
-    mine = [c for c in CORRECTIONS if c[0] == row["id"]]
-    if not mine or _corpus().get(row["id"]) != row["text"]:
+def corrected(row, own=None):
+    """The row with its corrections: those of its file's ``own`` list, else those written for the texts of
+    the corpus. There another text with the same id gets none."""
+    mine = [c for c in (CORRECTIONS if own is None else own) if c[0] == row["id"]]
+    if not mine or own is None and _corpus().get(row["id"]) != row["text"]:
         return row
     labels, others = [[dict(f)] for f in row["facts"]], [dict(x) for x in row["not_requests"]]
     more, types = [], row.get("type")
