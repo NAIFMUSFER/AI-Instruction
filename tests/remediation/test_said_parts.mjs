@@ -567,6 +567,35 @@ check('a form whose answers stand under the names is read by name, and an order 
   assert.deepEqual(saidParts('فيلا دورين\nمصعد\nغير مطلوب\nمسبح').unread, ['مصعد', 'غير مطلوب', 'مسبح']);
 });
 
+check('a refusal over a list is not the answer to the wish above it', () => {
+  for (const heading of ['ما نبي', 'غير مطلوب', 'لا نريد', 'ما نحتاج', 'مرفوض', 'لا نحتاج إلى', 'نستغني عن', 'إلغاء', 'مو محتاجين', 'لا تضيفون', 'خالية من', 'تجنبوا'])
+    for (const colon of [':', '']) for (const wish of ['مصعد', 'غرفة خادمة', 'حديقة']) for (const list of ['مسبح وقبو', 'مسبح لانه يحتاج صيانة\nقبو لانه مكلف', '- مسبح\n- قبو', '1️⃣ مسبح\n2️⃣ قبو', 'اولا: مسبح\nثانيا: قبو', 'o مسبح\no قبو', '- مسبح\n\n- قبو']) {
+      const text = `فيلا دورين على ارض ٢٠×٣٠ متر\n٥ غرف نوم ومجلس رجال وصالة\n${wish}\n${heading}${colon}\n${list}`;
+      assert.equal(read(text, wish), 'yes', wish + ' in ' + text);
+      for (const name of ['مسبح', 'قبو']) assert.equal(read(text, name), 'no', name + ' in ' + text);
+    }
+  // a wished list after a refused one, and WhatsApp's stars and arrows
+  for (const text of ['فيلا دورين\nما نبي:\nقبو\nمطلوب:\nمصعد وحديقة', 'فيلا دورين\n*ما نبي:*\nقبو\n*المطلوب:*\nمصعد', 'فيلا دورين\nما نبي ⬇️\nقبو\n✅ المطلوب\nمصعد', 'فيلا دورين\n1- المطلوب:\n- مصعد\n2- غير المطلوب:\n- قبو']) {
+    assert.equal(read(text, 'مصعد'), 'yes', text); assert.equal(read(text, 'قبو'), 'no', text);
+  }
+});
+
+check('in a form each answer belongs to the name above or beside it, whatever its words', () => {
+  const names = ['المسبح', 'القبو', 'مجلس الرجال', 'غرفة خادمة', 'الملحق', 'حديقة'];
+  const yes = ['نعم', 'اكيد', 'نعم فوق السطح', 'نبيه', '✅', 'واحد', 'ok', 'موجود'], no = ['لا', 'لا شكرا', 'ما نحتاج', 'ما نبيه', 'غير مطلوب', '❌', 'بدون', 'صفر', 'ملغي', 'مش لازم'];
+  for (const between of [': ', ' - ', ' = ', ' ', ' .. ', '؟ ', ':\n', '؟\n', '\n']) yes.forEach((y, i) => no.forEach((n, j) => {
+    const rows = [0, 1, 2, 3].map(k => ({ name: names[(i + j + k) % 6], no: (i + j * k + k) % 2 === 0 })), text = 'فيلا دورين على ارض ٤٠٠ متر\n' + rows.map(r => r.name + between + (r.no ? n : y)).join('\n');
+    for (const r of rows) if (!(y === 'نعم فوق السطح' && !between.includes('\n'))) assert.equal(read(text, r.name), r.no ? 'no' : 'yes', r.name + ' in ' + text);
+  }));
+});
+
+check('«او» after a refusal refuses both', () => {
+  for (const no of ['بدون', 'ما نبي', 'لا نريد', 'ما نحتاج', 'لا يوجد', 'ممنوع']) for (const or of ['او', 'أو', 'ولا', 'و']) {
+    const text = `فيلا دورين ٥ غرف نوم ومجلس. ${no} قبو ${or}${or === 'و' ? '' : ' '}مسبح ${or}${or === 'و' ? '' : ' '}ملحق.`;
+    for (const name of ['قبو', 'مسبح', 'ملحق']) assert.equal(read(text, name), 'no', name + ' in ' + text);
+  }
+});
+
 check('a building named in general with a word nobody here knows is not taken for flats', () => {
   const size = '، المبنى ٢٠ في ٢٥ متر، الشارع شمالي', draw = text => { try { return apartmentFromBrief(text + size, {}, { fields: false }); } catch { return null; } };
   for (const use of ['ملحمة', 'حلويات', 'بقالة', 'مستودعات', 'مغسلة ملابس', 'محامي', 'ستائر', 'بناشر']) for (const kind of ['مبنى', 'بناية'])
