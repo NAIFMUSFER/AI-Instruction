@@ -54,6 +54,14 @@ check('two kitchens and two living rooms keep their own words: no two rows share
   assert.equal(majlis[0][3], 'مقاس مجلس رجال');
 });
 
+check('a size after «والارض» or «والمبنى» is the land\'s or the building\'s, never the room\'s before it', () => {
+  const none = same(['فيلا دورين ٤ غرف نوم والارض ٢٠×٣٠ متر', 'فيلا دورين مجلس وصالة ومطبخ والارض ٢٠ في ٣٠ متر', 'فيلا فيها صالة كبيرة وارضي ١٥ في ٢٥ متر',
+    'فيلا مجلس وصالة والقطعة ٢٠×٣٠', 'فيلا ٥ غرف نوم والموقع ٢٠ في ٢٥', 'فيلا مجلس وصالة والمبنى ١٥ في ٢٠', 'فيلا صالة وارضنا ٢٠ في ٣٠']);
+  assert.deepEqual(none, none.map(() => []));
+  const kept = same(['فيلا ٤ غرف نوم ٤×٥ والارض ٢٠×٣٠ متر', 'فيلا غرفة نوم بالدور الارضي ٤×٥', 'فيلا غرفة نوم في الدور الأرضي مقاسها ٤ × ٥ م', 'فيلا مجلس أرضيته رخام ٥ × ٦ م']);
+  assert.deepEqual(kept.map(rows => rows.map(r => r[1])), [[[4, 5]], [[4, 5]], [[4, 5]], [[5, 6]]]);
+});
+
 check('«غرفة ضيفة» is the guest room, and a bulleted store is one room of the list', () => {
   const briefs = ['فيلا دورين.\n- غرفة ضيفة أو غرفة لكبار السن بمقاس 5 × 5.5 متر.',
     'فيلا دورين.\n- مخزن مؤن مستقل بمقاس 3 × 3 أمتار.'];

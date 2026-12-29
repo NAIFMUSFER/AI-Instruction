@@ -448,6 +448,9 @@ async function newcomer(browser){
     await page.locator('#guestSoftwareStudio[data-recovery=complete]').waitFor();
     await page.waitForFunction(text=>document.getElementById('descText').value===text,words);
     check('leave.without-an-account-keeps-his-words',await page.evaluate(k=>!sessionStorage.getItem(k),CARRY));
+    // and he sees them: the sample that opens with the page does not close the panel over them
+    await page.locator('#descText').waitFor();
+    check('leave.his-words-are-in-sight',await page.locator('#descText').isVisible());
     await page.locator('#guestClarifications a[href^="/?signin=1"]').tap();
     await kept(page).waitFor();
     await page.locator('#login .auth-privacy a[href="/pricing.html"]').tap();await page.waitForURL('**/pricing.html');

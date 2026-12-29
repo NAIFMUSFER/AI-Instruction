@@ -387,7 +387,10 @@ _SEATS = r"ل\s*\d{1,3}\s+(?:اشخاص|شخص|افراد|فرد)(?![\w])"
 # «غرفتي نوم، كل واحدة نحو 3.5 × 4 م»: the size is each of those rooms' (final audit 2026-12-11, M-1).
 _EACH = r"[،,]\s*كل\s+(?:واحد[هة]?|منها|منهما)(?:\s+(?:منها|منهما))?"
 # «مسبح (استراحة صغيرة) مقاسها 10.4 × 8.3 م» is the building's size, not the pool's.
-_BUILDING_SAID = re.compile(r"(?<![\w])(?:ال)?(?:استراحه|فيلا|مبني|عماره|منزل|بيت|ارض|مشروع|بناء)(?![\w])")
+# «٤ غرف نوم والارض ٢٠×٣٠», «صالة وارضي ١٥ في ٢٥»: joined by «و» the size is the land's or the building's, never the
+# room's before it (visitor check 2026-12-29). «الدور الارضي» names a storey.
+_BUILDING_SAID = re.compile(r"(?<![\w])(?:و?(?:ال)?(?:استراحه|فيلا|مبني|عماره|منزل|بيت|ارض|مشروع|بناء)|و?ارض(?:نا|ه|ها|هم)|وارضي"
+                            r"|و(?:ال)?قطعه|وال(?:موقع|بلوك))(?![\w])")
 # FB-05 (D1-06): «مجلس الرجال: 5.75 × 5.50 م» names the room before a colon and its size right after
 # it («بأربع غرف نوم: مجلس 3.6 × 4» lists rooms: the size is the majlis's), and «٤ على ٥ م» says
 # the size with «على» (read only when a unit in metres follows the second side).
