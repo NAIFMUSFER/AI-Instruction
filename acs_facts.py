@@ -248,7 +248,7 @@ _HUNDREDS = "(?:" + _any(_MORE["two_hundred"]) + "|(?:" + _any(_THREE_UP) + r"\s
 _BELOW_1000 = "(?:" + _HUNDREDS + "(?:" + _AND + _BELOW_100 + r")?(?!\w)|" + _BELOW_100 + r"(?!\w))"
 _BIG = re.compile("(?:(?P<two>" + _any(_MORE["two_thousand"]) + ")|(?:(?P<k>" + _BELOW_1000 + r")\s+)?" + _any(_MORE["thousand"])
                   + r"(?!\w))(?:" + _AND + "(?P<rest>" + _BELOW_1000 + r"))?(?!\w)|(?P<below>" + _BELOW_1000 + ")")
-_METRE = re.compile("(?:(?P<n>" + BC.NUM + "|" + BC._PLOT_DIM + r")\s*" + _any(_MORE["metre"]) + "|(?P<two>" + _any(_MORE["two_metres"])
+_METRE = re.compile(r"(?:(?P<n>(?<!\d)" + BC.NUM + r"|(?!\d)" + BC._PLOT_DIM + r")\s*" + _any(_MORE["metre"]) + "|(?P<two>" + _any(_MORE["two_metres"])
                     + ")|(?P<one>متر))(?:" + _AND + "(?P<half>" + _any(BC._HALF) + r"))?(?!\w)")
 
 
@@ -295,6 +295,11 @@ def _half_metres(low):
             yield m.start(), m.end(), (float(base) + BC._HALF.get(m.group("half"), 0),)
 
 
+def _side(words):
+    """BC._side of words his line break may part: «5», then «ونص» on the next line."""
+    return float(BC._side(words.replace("\n", " ")))
+
+
 def _digits(low):
     """Digits: «1,200» is one number, «5,75» a side with a decimal comma or two numbers, «م2» none."""
     units = [m.span() for m in _AREA_UNIT.finditer(low)]
@@ -308,7 +313,7 @@ def _digits(low):
             continue
         b = side.end() if side else b
         yield a, b, tuple(sorted({float(m.group(0))} | {float(x) for x in re.findall(BC.NUM, low[a:b])}
-                                 | ({BC._side(side.group(0))} if side else set())))
+                                 | ({_side(side.group(0))} if side else set())))
 
 
 def _twos(low):
@@ -328,17 +333,18 @@ def _small_words(low):
             continue
         side = _SIDE.match(low, a)
         longer = side and side.end() > b
-        yield a, side.end() if longer else b, (float(BC._side(side.group(0)) if longer else BC._plot_value(m.group(0))),)
+        yield a, side.end() if longer else b, (_side(side.group(0)) if longer else float(BC._plot_value(m.group(0))),)
 
 
 @functools.lru_cache(maxsize=2048)
 def numbers(low):
     """((from, to, values), …): each number the words ``low`` say, in digits, in words or as a dual.
     ``values`` holds every way to read it (a comma may be a decimal mark or part two numbers)."""
-    out = []
+    out, taken = [], bytearray(len(low))
     for read in (_half_metres, _big_words, _digits, _twos, _small_words):
         for a, b, values in read(low):
-            if all(b <= x or a >= y for x, y, _ in out):
+            if not any(taken[a:b]):
+                taken[a:b] = b"\1" * (b - a)
                 out.append((a, b, values))
     return tuple(sorted(out))
 
@@ -522,7 +528,7 @@ _ONE_STOREY, _TWO_STOREYS = (re.compile(r"(?<!\w)\w{0,2}(?:دور|طابق)" + e
 
 def _pair_of(low):
     """Is the thing itself said as a pair («مدخلين منفصلين»، «موقف سيارتين»)? «غرفة معلمين» is one room."""
-    return _dual(low.split()[0]) or bool(re.search(r"\wتين(?!\w)", low))
+    return _dual((low.split() or [""])[0]) or bool(re.search(r"\wتين(?!\w)", low))
 
 
 def _storeys_unsaid(fact):

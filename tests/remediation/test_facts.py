@@ -201,6 +201,11 @@ class Reply(unittest.TestCase):
             self.assertEqual((line["why"], line["fact"].get("value")), ([], None))
         self.assertEqual(one("مطبخين", kind="rooms", role="kitchen", value=1)["why"], ["G2"], "a pair is no «one»")
 
+    def test_a_quote_without_a_letter_is_asked_about(self):
+        for quote in ("ـــ", "\u200f", "\u064b"):
+            with self.subTest(repr(quote)):
+                self.assertEqual(read("3 غرف نوم", fact("rooms", quote, role="bedroom", value=1))["lines"][0]["why"], ["G1"])
+
     def test_a_guest_room_of_a_house_is_a_bedroom_for_guests(self):
         facts = [fact("rooms", "غرفة ضيوف", role="guest_room")]
         self.assertEqual(read("فيلا فيها غرفة ضيوف", *facts, kind="villa", quote="فيلا")["lines"][0]["fact"]["role"], "guest_bedroom")
@@ -242,6 +247,11 @@ class Guards(unittest.TestCase):
                 field = next(k for k in ("value", "area") if k in given)
                 self.assertEqual(one(text, **given)["why"], [])
                 self.assertEqual(one(text, **{**given, field: wrong})["why"], ["G2"])
+
+    def test_a_half_on_the_next_line(self):
+        for text in ("عرض الأرض 15\nونص", "عرض الأرض خمسة\nونص"):
+            with self.subTest(text):
+                self.assertEqual(read(text, fact("rooms", "الأرض", role="bedroom"))["schema"], "acs.reading/1")      # it raised ValueError
 
     def test_g2_each_side_has_its_own_number(self):
         size = {"kind": "room_size", "role": "majlis"}
@@ -738,6 +748,16 @@ class Speed(unittest.TestCase):
         start = time.perf_counter()
         F.check(text, reply)
         self.assertLess(time.perf_counter() - start, 1.0, "about 30 ms here: a second means a rule grew with the square of the text")
+
+    def test_the_time_grows_with_the_length_alone(self):
+        for unit in ("7", "7,", "7 متر ", "لا ", "خمسة و"):
+            with self.subTest(unit):
+                low = F.Said((unit * 20_000)[:20_000]).low
+                start = time.perf_counter()
+                F.numbers(low)
+                F.refusals(low)
+                self.assertLess(time.perf_counter() - start, 3.0, "a fraction of a second here; it was 15 s when each digit of a long number was tried again")
+        self.assertEqual([values for _, _, values in F.numbers("5 متر ونص و12.5 متر ونصف و3متر وربع")], [(5.5,), (13.0,), (3.25,)])
 
 
 if __name__ == "__main__":
