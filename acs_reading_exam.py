@@ -24,18 +24,21 @@ from acs_supabase_plan_store import PATIENCE_S, outlast
 
 MIGRATION = "supabase/migrations/20261229150000_acs_reading_exam.sql"
 SESSION_LEFT_S = 240        # no request leaves with less of his session left than it and its record can take
-BUSY_S = 10                 # every place taken by customers' work: they go first
+BUSY_S = 10                 # one place at most is free: it stays for a customer
 _LOCK, _STOP = threading.Lock(), threading.Event()
 _NOW = {"thread": None, "ended": None}
 
 ENDED = {
     "done": "انتهى القياس: قُرئت كل الأوصاف.",
+    "short": "انتهى القياس. أوصاف أُرسلت ولم يرجع لها رد: ",
+    "paused": "القياس متوقف. اضغط «أكمل» ليتابع من حيث توقف.",
     "stopped": "أوقفتَ القياس. اضغط «أكمل» ليتابع من حيث توقف.",
     "session": "توقف القياس لأن جلستك قاربت الانتهاء. اضغط «أكمل» ليتابع من حيث توقف.",
     "restart": "توقف القياس لأن الخادم يُعاد تشغيله. اضغط «أكمل» بعد دقيقة.",
-    "ceiling": "توقف القياس عند سقف الإنفاق. لم يُرسل أي طلب بعده.",
+    "ceiling": "توقف القياس عند السقف الكلي. لن يُرسل أي طلب بعده.",
     "day": "توقف القياس عند حد إنفاق اليوم. " + SPEND.RESET + "، ثم اضغط «أكمل».",
-    "silent": "توقف القياس: ثلاثة طلبات متتالية بلا رد.",
+    "silent": "توقف القياس: خدمة القراءة مشغولة أو لا ترد، فلم تُقرأ ثلاثة أوصاف متتالية. اضغط «أكمل» بعد قليل.",
+    "account": "لم يبدأ القياس: حسابك ليس في قائمة حسابات الفريق على الخادم (ACS_DESIGNER_USER_IDS)، فسيُحسب القياس من حد العملاء اليومي.",
     "service": "لم يبدأ القياس: خدمة القراءة غير جاهزة.",
     "error": "توقف القياس بسبب عطل عندنا. لم يُرسل أي طلب بعده.",
 }
@@ -64,7 +67,13 @@ def view(store):
     with _LOCK:
         running, ended = bool(_NOW["thread"] and _NOW["thread"].is_alive()), _NOW["ended"]
     out = {k: seen[k] for k in ("texts", "read", "waiting", "spent_cents", "ceiling_cents")}
-    return dict(out, running=running, stopping=running and _STOP.is_set(), message=None if running else ENDED.get(ended))
+    message, unread = ENDED.get(ended), out["texts"] - out["read"]
+    if ended == "done" and unread:
+        message = ENDED["short"] + str(unread) + "."
+    elif ended is None and 0 < out["waiting"] < out["texts"]:       # a server that restarted meanwhile
+        message = ENDED["paused"]
+    return dict(out, running=running, stopping=running and _STOP.is_set(), full=not running and ended == "ceiling",
+                message=None if running else message)
 
 
 def start(store, actor_id, until, draining=lambda: False, runner=None):
@@ -99,6 +108,8 @@ def _texts(store, actor_id, until, draining, runner):
     if runner is None:
         from acs_generation_job import default_runner
         runner = default_runner()
+    if not SPEND.team(actor_id):                # else it would use up the reading money customers have for the day
+        return "account"
     silent = 0
     while True:
         if _STOP.is_set():
@@ -109,7 +120,7 @@ def _texts(store, actor_id, until, draining, runner):
             return "session"
         if silent == 3:                         # a wrong setting or an outage would spend every text for nothing
             return "silent"
-        if not runner.available():
+        if runner.available() < min(2, runner.capacity):
             _STOP.wait(BUSY_S)
             continue
         text = _call(store, "acs_reading_exam")["next"]
@@ -138,12 +149,15 @@ def _one(store, actor_id, text, runner):
         return "error"
     except SPEND.Refused:
         return "day"
-    record, raw, usage, error = {"state": "sent", "worst_cents": worst}, None, None, None
+    # its own name: an answer is taken for this request alone
+    record, raw, usage, error = {"state": "sent", "id": str(uuid.uuid4()), "worst_cents": worst}, None, None, None
     try:
         said = write(record)
-    except Exception:                           # not known to be written: nothing is sent
+    except Exception:                           # not known to be written: nothing is sent, and the text is still to be asked
         SPEND.release(store, held, "reading")
-        raise
+        record.update(state="done", raw=None, usage=None, seconds=0, error={"class": "NotSent", "code": None, "sent": False})
+        outlast(lambda: write(record), PATIENCE_S)
+        return False
     if said.get("ok") is not True:
         SPEND.release(store, held, "reading")
         return "ceiling" if said.get("why") == "ceiling" else True

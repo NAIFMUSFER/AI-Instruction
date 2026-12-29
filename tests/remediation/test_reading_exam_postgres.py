@@ -33,12 +33,12 @@ def write(place, record, key=KEY, exam="one"):
     return "public.acs_reading_exam_write(%s,%s,%d,%s::jsonb)" % (q(key), q(exam), place, q(json.dumps(record)))
 
 
-def sent(worst=8.0):
-    return {"state": "sent", "worst_cents": worst}
+def sent(worst=8.0, id="a"):
+    return {"state": "sent", "id": id, "worst_cents": worst}
 
 
-def done(worst=8.0, cents=None, error=None, raw="{}"):
-    return {"state": "done", "worst_cents": worst, "raw": None if error else raw,
+def done(worst=8.0, cents=None, error=None, raw="{}", id="a"):
+    return {"state": "done", "id": id, "worst_cents": worst, "raw": None if error else raw,
             "usage": None if cents is None else {"cents": cents}, "seconds": 1.0, "error": error}
 
 
@@ -67,8 +67,11 @@ def checks():
     sql += no(1, done(cents=0), "taken", "an answer is kept once") + no(1, sent(), "taken", "an answered text is never asked again")
     sql += no(2, done(cents=1), "taken", "no answer without its request")
     sql += ok(2, sent(), "the second leaves") + ok(2, done(error={"code": "X", "sent": False}), "and was not taken")
-    sql += state("so it costs nothing and waits", waiting=5, read=1, spent_cents=3.5) + following(2, "it is next again")
-    sql += ok(2, sent(), "it leaves again") + ok(2, done(error={"code": "X"}), "and nobody knows what became of it")
+    sql += state("so it costs nothing and waits", waiting=5, read=1, spent_cents=3.5) + following(3, "after those not asked yet")
+    sql += ok(2, sent(id="b"), "it leaves again")
+    sql += no(2, done(error={"code": "X", "sent": False}), "taken", "a late answer to the earlier request is not taken for this one")
+    sql += no(2, done(cents=1), "taken", "whatever it says") + state("the second request still counts", waiting=4, spent_cents=11.5)
+    sql += ok(2, done(error={"code": "X"}, id="b"), "and nobody knows what became of it")
     sql += state("which counts at the most", waiting=4, read=1, spent_cents=11.5) + following(3, "and is not asked again")
     sql += ok(3, done(worst=0, error={"code": "FACTS_TOO_LONG", "sent": False}), "a text no request can hold is a failure")
     sql += state("it costs nothing and does not wait", waiting=3, read=1, spent_cents=11.5)

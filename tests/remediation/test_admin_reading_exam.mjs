@@ -57,7 +57,7 @@ assert.match(v.examNow.textContent, /\$1\.52 من \$9\.00/);
 await v.exam('stop');
 assert.deepEqual([v.examStop.disabled, v.examStatus.textContent], [true, 'يتوقف بعد الوصف الحالي…']);
 await v.exam();
-assert.deepEqual([v.examStart.textContent, v.examStatus.textContent, v.timers.length], ['أكمل القياس (بحد أقصى $9.00)', 'أوقفتَ القياس.', 0]);
+assert.deepEqual([v.examStart.textContent, v.examStatus.textContent, v.timers.length], ['أكمل القياس (السقف الكلي $9.00)', 'أوقفتَ القياس.', 0]);
 
 v = open([ok(), { status: 503, data: { error: { message: 'القياس غير متاح الآن.' } } }, new Error('offline'), ok({ running: true }), new Error('offline')]);
 await v.exam();
@@ -65,7 +65,22 @@ await v.exam('start');
 assert.deepEqual([v.examStatus.textContent, v.examStart.disabled], ['القياس غير متاح الآن.', false]);
 await v.exam('start');
 assert.match(v.examStatus.textContent, /تعذّر الاتصال/);
+assert.deepEqual([v.examStart.disabled, v.timers.length], [false, 1], 'it looks again by itself, once');
 await v.exam();
 await v.later();
 assert.equal(v.timers.length, 1, 'a lost connection does not end the watching');
+
+v = open([ok({ running: true }), { status: 503, data: null }, { status: 401, data: null }, ok({ running: true }), ok({ running: true, stopping: true })]);
+await v.exam();
+for (const ms of [5000, 15000, 15000, 5000]) {
+  assert.deepEqual([v.timers.length, v.timers[0][1]], [1, ms], 'nor does a bad answer');
+  assert.equal(v.examStop.disabled, false, 'the stop button stays his while the page looks');
+  if (ms !== 5000 || v.asked.length < 3) await v.later();
+}
+await v.exam('stop');
+assert.equal(v.examStop.disabled, true);
+
+v = open([ok({ read: 100, waiting: 14, spent_cents: 893, full: true, message: 'توقف القياس عند السقف الكلي.' })]);
+await v.exam();
+assert.deepEqual([v.examStart.hidden, v.examStatus.textContent], [true, 'توقف القياس عند السقف الكلي.'], 'at the ceiling there is nothing to press');
 console.log('the exam of the reading on the owner page: PASS');

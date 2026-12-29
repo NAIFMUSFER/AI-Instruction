@@ -29,7 +29,7 @@ class Store:
 
     def __init__(self, texts=3, ceiling=900):
         self.rows = [{"words": "فيلا دورين رقم %d" % n, "record": None, "was": []} for n in range(1, texts + 1)]
-        self.ceiling, self.lose = ceiling, 0
+        self.ceiling, self.lose, self.lose_sent = ceiling, 0, 0
 
     @staticmethod
     def waits(record):
@@ -52,6 +52,11 @@ class Store:
                     "next": {"exam": "one", "place": left[0], "words": self.rows[left[0] - 1]["words"]} if left else None}
         assert name == "acs_reading_exam_write", name
         row, record = self.rows[payload["p_place"] - 1], dict(payload["p_record"])
+        if record["state"] == "sent" and self.lose_sent:
+            self.lose_sent -= 1
+            raise PlanError("STORE_UNAVAILABLE", "no answer to a request about to leave")
+        if record["state"] == "done" and (row["record"] or {}).get("state") == "sent":
+            assert record["id"] == row["record"]["id"], "an answer names its request"
         if record["state"] == "sent" and spent + record["worst_cents"] > self.ceiling:
             return {"ok": False, "why": "ceiling"}
         if record["state"] == "done" and self.lose:
@@ -66,11 +71,11 @@ class Runner:
     """Answers with what it is given: a reply, or the error to raise."""
 
     def __init__(self, store, *answers, busy=0):
-        self.store, self.answers, self.busy, self.asked = store, list(answers), busy, []
+        self.store, self.answers, self.busy, self.asked, self.capacity = store, list(answers), busy, [], 3
 
     def available(self):
         self.busy -= 1
-        return 0 if self.busy >= 0 else 2
+        return 1 if self.busy >= 0 else 2
 
     def run(self, target, kwargs, timeout_s=None):
         assert target == X.READ.TARGET
@@ -93,7 +98,8 @@ class Exam(unittest.TestCase):
         SPEND.MEMORY.reset()
         self.addCleanup(SPEND.MEMORY.reset)
         for one in (patch.object(X.READ, "plan", lambda text: {"worst_cents": 8.0}), patch.object(X, "BUSY_S", 0),
-                    patch("acs_supabase_plan_store.time.sleep", lambda s: None)):
+                    patch("acs_supabase_plan_store.time.sleep", lambda s: None),
+                    patch.dict(os.environ, {"ACS_DESIGNER_USER_IDS": OWNER})):
             one.start()
             self.addCleanup(one.stop)
 
@@ -129,7 +135,7 @@ class Exam(unittest.TestCase):
         self.assertEqual(self.held(), [("RELEASED", 0.0), ("SETTLED", 3.0), ("SETTLED", 3.0)])
 
     def test_the_day(self):
-        with patch.dict(os.environ, {"ACS_SPEND_CAP_READING_CENTS": "10"}):
+        with patch.dict(os.environ, {"ACS_SPEND_CAP_TEAM_CENTS": "10"}):
             store = Store()
             runner = Runner(store)
             self.assertEqual(self.run_it(store, runner), "day")
@@ -178,7 +184,12 @@ class Exam(unittest.TestCase):
 
     def test_customers_first_the_session_and_a_restart(self):
         store = Store(texts=1)
-        self.assertEqual(self.run_it(store, Runner(store, busy=3)), "done")
+        runner = Runner(store, busy=3)          # one place is free, and it stays for a customer
+        self.assertEqual((self.run_it(store, runner), runner.busy), ("done", -2))
+        store = Store(texts=1)
+        runner = Runner(store)
+        runner.capacity, runner.available = 1, lambda: 1
+        self.assertEqual(self.run_it(store, runner), "done", "a server with one place reads too")
         for how, why in (({"until": time.time() + 60}, "session"), ({"draining": lambda: True}, "restart")):
             store = Store()
             runner = Runner(store)
@@ -189,6 +200,31 @@ class Exam(unittest.TestCase):
         store.lose = 2
         self.assertEqual(self.run_it(store, Runner(store)), "done")
         self.assertEqual(store.rows[0]["record"]["state"], "done")
+
+    def test_a_request_not_known_to_be_written_does_not_leave_and_is_asked_again(self):
+        store = Store(texts=2)
+        store.lose_sent = 1
+        runner = Runner(store)
+        self.assertEqual(self.run_it(store, runner), "done")
+        self.assertEqual((len(runner.asked), store.rows[0]["was"]), (2, ["done", "sent", "done"]))
+        self.assertEqual(self.held(), [("RELEASED", 0.0), ("SETTLED", 3.0), ("SETTLED", 3.0)])
+
+    def test_an_account_whose_readings_count_with_the_customers(self):
+        store = Store()
+        runner = Runner(store)
+        with patch.dict(os.environ, {"ACS_DESIGNER_USER_IDS": "*"}):
+            self.assertEqual((self.run_it(store, runner), runner.asked, self.held()), ("account", [], []))
+
+    def test_what_he_is_told(self):
+        store = Store()
+        self.run_it(store, Runner(store, away()))
+        self.assertEqual(X.view(store)["message"], X.ENDED["short"] + "1.")
+        store = Store(ceiling=12)
+        self.run_it(store, Runner(store))
+        self.assertEqual([X.view(store)[k] for k in ("full", "message")], [True, X.ENDED["ceiling"]])
+        X._NOW["ended"] = None                  # another server, after a restart
+        self.assertEqual([X.view(store)[k] for k in ("full", "message")], [False, X.ENDED["paused"]])
+        self.assertIsNone(X.view(Store())["message"], "not begun: nothing to say")
 
     def test_stop_ends_after_the_text_it_reads(self):
         store = Store()
@@ -204,7 +240,7 @@ class Exam(unittest.TestCase):
     def test_every_end_has_its_words(self):
         import re
         said = set(re.findall(r'return "([a-z]+)"|why = "([a-z]+)"|else "ceiling"|return "(ceiling)"', Path(X.__file__).read_text(encoding="utf-8")))
-        self.assertEqual({w for one in said for w in one if w}, set(X.ENDED))
+        self.assertEqual({w for one in said for w in one if w}, set(X.ENDED) - {"short", "paused"})
 
 
 class Routes(unittest.TestCase):

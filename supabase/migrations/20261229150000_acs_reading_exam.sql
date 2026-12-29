@@ -6,8 +6,8 @@
 -- NOT APPLIED BY THE BRANCH THAT ADDED IT.
 --
 --   acs_private.acs_reading_exam      one row per description, and its record:
---     {"state": "sent", "worst_cents"} is written before a request leaves, then
---     {"state": "done", "worst_cents", "raw", "usage", "seconds", "error"}.
+--     {"state": "sent", "id", "worst_cents"} is written before a request leaves, then
+--     {"state": "done", "id", "worst_cents", "raw", "usage", "seconds", "error"}.
 --   public.acs_reading_exam           how far it is, what it cost, the next text.
 --   public.acs_reading_exam_write     writes a record, or refuses it.
 --
@@ -89,7 +89,7 @@ begin
     || jsonb_build_object('next', (
       select jsonb_build_object('exam', e.exam, 'place', e.place, 'words', e.words)
         from acs_private.acs_reading_exam e where acs_private.acs_reading_exam_waits(e.record)
-       order by e.exam, e.place limit 1));
+       order by e.record is not null, e.written_at, e.exam, e.place limit 1));   -- what the service refused comes last
 end $$;
 revoke all on function public.acs_reading_exam(text) from public, anon, authenticated;
 grant execute on function public.acs_reading_exam(text) to authenticated;
@@ -114,9 +114,11 @@ begin
   if not found then
     raise exception using errcode = 'P0001', message = 'ACS_SPEND_INVALID';
   end if;
-  -- A request may leave once; its answer is kept once. An answer with no request
-  -- before it is that of a text no request can hold.
-  if p_record ->> 'state' = 'done' and was ->> 'state' is not distinct from 'sent' then
+  -- A request may leave once; its answer is kept once, and only that request's
+  -- (a late answer to an earlier one is refused). An answer with no request
+  -- before it is that of a text no request was sent for.
+  if p_record ->> 'state' = 'done' and was ->> 'state' is not distinct from 'sent'
+     and was ->> 'id' is not distinct from p_record ->> 'id' then
     null;
   elsif not acs_private.acs_reading_exam_waits(was)
         or (p_record ->> 'state' = 'done' and p_record -> 'error' -> 'sent' is distinct from 'false'::jsonb) then

@@ -631,30 +631,37 @@ function renderExam(x) {
   const outOf = (a, b) => { const span = el("span"); span.append(num(a), " من ", num(b)); return span; };
   fill("examNow", stats([["قُرئ", outOf(count(x.read), count(x.texts))], ["صُرف", outOf(usd(x.spent_cents), usd(x.ceiling_cents))]]), meter(x.texts - x.waiting, x.texts, "ما أُرسل من الأوصاف"));
   const begun = x.waiting < x.texts;
-  $("examStart").hidden = x.running || !x.waiting;
-  $("examStart").textContent = (begun ? "أكمل القياس" : "ابدأ القياس") + " (بحد أقصى " + usd(x.ceiling_cents) + ")";
+  $("examStart").hidden = Boolean(x.running || !x.waiting || x.full);
+  $("examStart").textContent = (begun ? "أكمل القياس (السقف الكلي " : "ابدأ القياس (بحد أقصى ") + usd(x.ceiling_cents) + ")";
   $("examStop").hidden = !x.running;
   $("examStop").disabled = Boolean(x.stopping);
   $("examStatus").textContent = x.stopping ? "يتوقف بعد الوصف الحالي…"
     : x.running ? "القياس يعمل على الخادم. يمكنك إغلاق الصفحة." : x.message || "";
-  if (x.running) examTimer = setTimeout(() => exam(), 5000);
+  if (x.running) examAgain(5000);
+}
+
+function examAgain(ms) {
+  clearTimeout(examTimer);
+  examTimer = setTimeout(() => exam(), ms);
 }
 
 async function exam(action) {
-  for (const id of ["examStart", "examStop"]) $(id).disabled = true;
+  const wait = on => { if (action) $("examStart").disabled = $("examStop").disabled = on; };
+  wait(true);
   try {
     const s = await session(action === "start" ? 2700 : undefined);     // it reads for as long as this session lasts
+    wait(false);
     if (!s) return;
+    wait(true);
     const res = await call("/admin/reading-exam", { token: s.access_token, ...(action ? { method: "POST", body: { action } } : {}) });
-    $("examStart").disabled = $("examStop").disabled = false;
-    if (res.status === 200) renderExam(res.data);
-    else if (action) $("examStatus").textContent = (res.data && res.data.error && res.data.error.message) || "القياس غير متاح الآن.";
+    wait(false);
+    if (res.status === 200) return renderExam(res.data);
+    if (action) $("examStatus").textContent = (res.data && res.data.error && res.data.error.message) || "القياس غير متاح الآن.";
   } catch (e) {
-    if (action) $("examStatus").textContent = "تعذّر الاتصال بالخادم. افتح الصفحة من جديد لترى حال القياس.";
-    else if (!$("exam").hidden) examTimer = setTimeout(() => exam(), 15000);
-  } finally {
-    $("examStart").disabled = false;
+    wait(false);
+    if (action) $("examStatus").textContent = "تعذّر الاتصال بالخادم، فلا نعرف هل وصلت ضغطتك. تظهر حال القياس هنا بعد قليل.";
   }
+  if (!$("exam").hidden) examAgain(15000);      // one bad answer does not end the watching
 }
 
 /* ── the page ────────────────────────────────────────────────────────────── */

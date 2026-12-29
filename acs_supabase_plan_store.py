@@ -280,6 +280,9 @@ class SupabasePlanStore:
             if path.startswith("/rest/v1/rpc/acs_finisher_") and (status == 404 or err_code == "PGRST202"):
                 # 20261217120000_acs_design_finisher.sql is not applied yet.
                 raise PlanError("FINISHER_MISSING", "The design finisher functions are not installed")
+            if path.startswith("/rest/v1/rpc/acs_reading_exam") and (status == 404 or err_code == "PGRST202"):
+                # 20261229150000_acs_reading_exam.sql is not applied yet.
+                raise PlanError("READING_EXAM_MISSING", "The reading exam functions are not installed")
             mapped = _ERROR_MAP.get(marker) or self._EXTRA_ERRORS.get(marker)
             if mapped:
                 raise PlanError(mapped[0], mapped[1])
