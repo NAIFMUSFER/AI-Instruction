@@ -617,6 +617,8 @@ class Builder:
         parity = self.plan_parity_extras()
         if parity:
             scene_extras["acs_plan_parity"] = parity
+        if getattr(self, "ground_openings", None):
+            scene_extras["acs_ground_openings"] = self.ground_openings
         site = site_report_extras(self.site_report)
         if site:
             scene_extras["acs_site"] = site
@@ -1527,7 +1529,29 @@ def build_room(bld, room, fkey, base_y, defaults):
 # ---------------------------------------------------------------------------
 # مستوى الموقع العرضي — PHASE10_FOOTPRINT_PLATE §site_plane
 # ---------------------------------------------------------------------------
-def build_site_plane(bld, defaults):
+GROUND_OPENING_CLEAR_M = 0.02   # the plot stops this far behind the edge of the floor's own opening
+
+
+def ground_openings(data, arch, industrial):
+    """[(x, z, w, d)]: what a basement's stairs and lifts open in the plot, as they open the floor of
+    the storey over them. The plot was one sheet 0.1 m under that floor, so a stair up from a basement
+    was covered: from the ground floor nobody saw it, and nobody could walk down it (29 Dec 2026)."""
+    levels = [l for l in data.get("levels") or [] if l.get("kind") != "roof"]
+    street = SG.street_index(levels)
+    if not any(l.get("index", 0) < street for l in levels):
+        return []
+    out = []
+    for level in levels:
+        if level.get("index", 0) != street:
+            continue
+        out += [v["rect"] for v in (arch or {}).get("voids") or []
+                if v.get("level_index") == street and v.get("core_type")]
+        out += (level_plan_parity(data, level, industrial) or {}).get("voids") or []
+    c = GROUND_OPENING_CLEAR_M
+    return [(x - c, z - c, w + 2 * c, d + 2 * c) for x, z, w, d in out]
+
+
+def build_site_plane(bld, defaults, openings=()):
     """مستوى الموقع/الأرض: هذا وحده ما يمثّل قطعة الأرض، ومنفصل عن ألواح الأدوار.
 
     توأم GROUND_PLANE في الصفحة: يحمل وسم طبقة SITE لا FLOOR، فلا يُخلط أبداً
@@ -1539,14 +1563,18 @@ def build_site_plane(bld, defaults):
     if not (w > 0 and d > 0):
         return False
     ground = site_ground_top(site)
-    pools = [f["rect"] for f in site_plan(site) if f["kind"] == "pool"]
-    if not pools:
+    holes = [f["rect"] for f in site_plan(site) if f["kind"] == "pool"] + list(openings)
+    # Said in the file too, [x0, z0, x1, z1]: a viewer that shows one storey alone closes them again.
+    # One that lies past the edge of the plot opens nothing of it.
+    said = [[round(v, 4) for v in (max(0.0, x), max(0.0, z), min(w, x + ow), min(d, z + od))] for x, z, ow, od in openings]
+    bld.ground_openings = [r for r in said if r[2] > r[0] and r[3] > r[1]]
+    if not holes:
         bld.add_box(w / 2.0, ground - 0.025, d / 2.0, w, 0.05, d,
                     "floor", "SITE|GROUND|plane|0")
         return True
-    # A pool is dug into the plot, so the ground stays open over each basin
-    # (the same axis-aligned strips that open a slab over a stair void).
-    for k, s in enumerate(PBR.slab_strips(0.0, 0.0, w, d, pools)):
+    # A pool is dug into the plot, so the ground stays open over each basin, and over what comes up
+    # from a basement (the same axis-aligned strips that open a slab over a stair void).
+    for k, s in enumerate(PBR.slab_strips(0.0, 0.0, w, d, holes)):
         bld.add_box(s[0] + s[2] / 2.0, ground - 0.025, s[1] + s[3] / 2.0, s[2], 0.05, s[3],
                     "floor", "SITE|GROUND|plane|%d" % k)
     return True
@@ -2205,10 +2233,6 @@ def compile_building(data, out_path, gltf_layout=None):
     if isinstance(defaults["site"], dict) and SITE.ground_level(defaults["site"]) is not None \
             and site_ground_top(defaults["site"]) < SITE_GROUND_TOP:
         defaults["site_ground"] = site_ground_top(defaults["site"])
-    # مستوى الموقع العرضي أولاً، ثم ألواح الأدوار ببصمة غرف كل دور فوقه
-    build_site_plane(bld, defaults)
-    # ثم ما في الموقع خارج المبنى (مسابح وحدائق وأسطح وممرات)، إن وُجد
-    build_site_features(bld, defaults)
     # فراغات النوى من المصرِّف المعماري — نفس مصدر الحقيقة الذي تقرأه الصفحة
     try:
         import acs_arch
@@ -2217,6 +2241,10 @@ def compile_building(data, out_path, gltf_layout=None):
         if isinstance(exc, ValueError) and str(exc).startswith('STAIR_'):
             raise
         raise ValueError("ARCHITECTURE_COMPILE_FAILED") from exc
+    # مستوى الموقع العرضي أولاً، ثم ألواح الأدوار ببصمة غرف كل دور فوقه
+    build_site_plane(bld, defaults, ground_openings(data, _arch, defaults["industrial"]))
+    # ثم ما في الموقع خارج المبنى (مسابح وحدائق وأسطح وممرات)، إن وُجد
+    build_site_features(bld, defaults)
     # The storey directly below each level (by elevation; a lower roof is no storey): its
     # bays take this level's plate over them where it covers their rooms (_bay_caps).
     below_of = {}
