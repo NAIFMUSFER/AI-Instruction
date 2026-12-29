@@ -2,7 +2,8 @@
 
 The drawing kit determines the real hinges, shared walls, centre anchors and
 rotated footprints. Work on a separate copy: Design also normalises storeys.
-Only x/z of loose, identified items may change. Report unresolved intersections
+Only x/z of loose, identified items and, for a free single bed, its
+unspecified orientation may change. Report unresolved intersections
 (including fixed services) for redesign, without inferring a change to a door.
 Distances here are drafting heuristics in metres, not accessibility checks.
 """
@@ -31,6 +32,8 @@ _PLACEMENT = re.compile(
     r"شمال|جنوب|شرق|غرب|يمين|يسار|بجانب|بجوار|ملاصق|مقابل|محاذ|جدار|حائط|تحت|عند|خلف|أمام|امام"
     r"|زاوي|ركن|وسط|منتصف|قرب|يبعد|ثابت|ثبت|مكان|موضع|موقع|لا تحر|لا تغي|لا تنقل|احتفظ|أبق|ابق|كما ه|دون تغيير"
     r"|على بعد|بمساف|إحداث|احداث|ممنوع|لا تعد|صفوف|صفين|على رأس|على راس|[xz]\s*=|coordinates|rows|head of"
+    r"|لا تدو|لا تلف|اتجاه|أفقي|افقي|عمودي|بالطول|بالعرض|موازي|متواز|رأس السرير|راس السرير"
+    r"|\b(rotate|turn|aligned|parallel|orientation|horizontal|vertical|headboard)\b"
     r"|\b(north|south|east|west|right|left|by|behind|against|beside|near|next to|under|between|at|along|"
     r"facing|opposite|corner|wall|center|centre|position|fixed|keep|lock|preserve|move|built.in)\b",
     re.I,
@@ -66,6 +69,7 @@ def _movable(item, brief):
         return False
     # A requested quantity or size alone is not an instruction about position.
     words = _LOOSE[kind] + r"|أثاث|اثاث|furniture"
+    brief = re.sub(r"[ـً-ٰٟ]", "", brief)
     return not any(re.search(words, phrase, re.I) and _PLACEMENT.search(phrase)
                    for phrase in re.split(r"[\n.؛;!?؟]", brief))
 
@@ -238,7 +242,47 @@ def _translations(kind, box, room, thickness):
             yield dx, dz
 
 
-def _propose(boxes, room, floor, hits, brief):
+def _separation(a, b):
+    return math.hypot(*(max(0., a[i] - b[i] - b[i+2], b[i] - a[i] - a[i+2]) for i in (0, 1)))
+
+
+def _bed_alternative(key, item, boxes, positions, room, floor, others, openings, routes, straight):
+    """A short translation can trap a second sleeper behind the first bed.
+
+    Only try a quarter turn for an isolated loose single next to one other
+    bed. Leave rows, explicit orientations and nearby furniture groups alone.
+    Prefer translating without turning. Check the rotated footprint at the
+    new centre against exactly the same constraints as the straight move.
+    """
+    if (_kind(item) != "bed_single" or len(boxes) > 24 or any(field in item for field in
+            ("rot", "angle", "rotation", "orientation", "rotation_locked", "locked_rotation",
+             "orientation_locked", "locked_orientation", "direction", "facing", "headboard"))):
+        return None
+    old = positions[key]
+    beds = [positions[k] for k, i, _ in boxes if k != key and _kind(i) in ("bed", "bed_single")]
+    if len(beds) != 1 or any(_separation(old, b) < .18 for b in others):
+        return None
+    # Two 30 cm half-widths, capped at the clearance the draft actually had.
+    target = min(.60, _separation(old, beds[0]))
+    if straight and _separation(straight, beds[0]) >= target - 1e-6:
+        return None
+    x, z, w, d = old
+    if abs(w - d) < .01:
+        return None
+    for turn in (False, True):
+        if not turn and straight is None:
+            continue
+        a, b = (d, w) if turn else (w, d)
+        for dx, dz in ((0., 0.), *_STEPS):
+            box = (x + dx + (w-a)/2, z + dz + (d-b)/2, a, b)
+            if _separation(box, beds[0]) + 1e-6 < max(.45, target):
+                continue
+            if _fits(box, item, room, floor, others, openings, routes):
+                return box, turn
+    return None
+
+
+def _propose(boxes, room, floor, hits, brief, turns):
     positions = {key: box for key, _, box in boxes}
     changed = {}
     openings = [o for o in floor.openings if _overlap(room["rect"], _approach(o, floor.d.t, {}), .05)]
@@ -266,8 +310,16 @@ def _propose(boxes, room, floor, hits, brief):
         for dx, dz in _translations(_kind(item), positions[key], room, floor.d.t):
             box = (x + dx, z + dz, w, d)
             if all(_overlap(box, b, .45) for b in paired) and _fits(box, item, room, floor, others, openings, routes):
-                changed[key] = positions[key] = box
+                changed[key] = box
                 break
+        alternative = _bed_alternative(key, item, boxes, positions, room, floor, others, openings,
+                                       routes, changed.get(key))
+        if alternative:
+            changed[key], turn = alternative
+            if turn:
+                turns.add(key)
+        if key in changed:
+            positions[key] = changed[key]
     return changed
 
 
@@ -301,14 +353,19 @@ def repair_generated_layout(building, brief="", *, is_new=False, locked=()):
                     or any(isinstance(p, dict) and p.get("type") == "column" for p in room.get("points") or [])):
                 skipped.append("unsupported_geometry")
                 continue
-            proposal = _propose(boxes, room, floor, hits, brief or "")
+            turns = set()
+            proposal = _propose(boxes, room, floor, hits, brief or "", turns)
             for (key, index), (x, z, w, d) in proposal.items():
                 item = source[0][key][index]
                 old = [item["x"], item["z"]]
                 new = [round(x + w/2 - room["rect"][0], 6), round(z + d/2 - room["rect"][1], 6)]
-                if old != new:
+                turned = (key, index) in turns
+                if old != new or turned:
                     moves.append(dict(template=template, level=floor.index, room=rid, collection=key, index=index,
                                       item=item["id"], kind=_kind(item), before=old, after=new))
+                    if turned:
+                        item["rot"] = 90
+                        moves[-1].update(rotation_before=0, rotation_after=90)
                     item["x"], item["z"] = new
     remaining = analyze_layout(output) if moves else before
     if moves and (len(remaining) >= len(before) or any(hit not in before for hit in remaining)):

@@ -81,11 +81,14 @@ def _disclose(result):
     for step in result["moves"]:
         template, rid = step["template"], step["room"]
         name = _room(model, template, rid).get("name") or "الغرفة"
+        changes = {k: step[k] for k in ("rotation_before", "rotation_after") if k in step}
+        explanation = ("تدوير السرير المفرد ٩٠ درجة داخل %s لإخلاء مسار الباب وترك فراغ بين السريرين مع إبقاء المقاسات."
+                       if changes else "تحريك قطعة أثاث داخل %s لإخلاء مسار فتح الباب مع إبقاء مقاسها واتجاهها.")
         rows.append(dict(step="furniture", finding=SWING, status="applied",
                          kind="shifted", rule="إخلاء مسار فتح الباب", room_ref=[template, rid],
                          room=name, item=step["item"], collection=step["collection"],
                          storey=str(step["level"]), before=step["before"], after=step["after"],
-                         text="تحريك قطعة أثاث داخل %s لإخلاء مسار فتح الباب مع إبقاء مقاسها واتجاهها." % name))
+                         text=explanation % name, **changes))
     return stamp(model, rows)
 
 

@@ -42,6 +42,50 @@ def dining():
 
 class LayoutRepairTest(unittest.TestCase):
 
+    @staticmethod
+    def sleeping_pair(layer="objects", depth=4.4):
+        b = draft("E", layer)
+        r = rooms(b)[0]
+        r["rect"][2:] = [4.6, depth]
+        r["doors"][0]["offset"] = 2.1
+        r[layer] = [item("large", 1.9, depth-1.2, 1.6, 2., "bed", fixed=True),
+                    item("small", 3.9, 1.1, .9, 1.85, "bed_single")]
+        return b
+
+    def test_avoid_pinning_a_sleeping_pair_when_a_quarter_turn_fits(self):
+        from acs_spatial_review import _disclose
+        for layer in ("objects", "furniture"):
+            b = self.sleeping_pair(layer)
+            original = deepcopy(b)
+            result = repair_generated_layout(b, is_new=True)
+            self.assertEqual(b, original)
+            self.assertEqual((result["before"], result["after"]), (1, 0))
+            self.assertEqual(len(result["moves"]), 1)
+            saved = _disclose(result)
+            pair = rooms(saved)[0][layer]
+            self.assertEqual(pair[0], rooms(b)[0][layer][0])
+            self.assertEqual((pair[1]["rot"], pair[1]["w"], pair[1]["d"]), (90, .9, 1.85))
+            boxes = [box for _, box in draw.room_item_boxes(saved["meta"], rooms(saved)[0], layer)]
+            self.assertEqual(boxes[1][2:], (1.85, .9))
+            self.assertGreaterEqual(boxes[0][1] - boxes[1][1] - boxes[1][3], .45)
+            record = saved["meta"]["repairs"][-1]
+            self.assertEqual((record["rotation_before"], record["rotation_after"]), (0, 90))
+            self.assertIn("٩٠", record["text"])
+            self.assertEqual(repair_generated_layout(saved, is_new=True)["moves"], [])
+
+    def test_only_a_free_single_without_an_orientation_may_turn(self):
+        for text in ("سرير الطفل باتجاه شرق", "الأسرّة بالعرض", "Do not rotate the bed"):
+            self.assertUnmoved(self.sleeping_pair(), text)
+        for extra in ({"rot": 0}, {"orientation_locked": True}, {"facing": "north"}):
+            b = self.sleeping_pair()
+            rooms(b)[0]["objects"][1].update(extra)
+            changed = repair_generated_layout(b, is_new=True)
+            self.assertNotIn("rotation_after", changed["moves"][0])
+        b = self.sleeping_pair(depth=5.4)
+        changed = repair_generated_layout(b, is_new=True)
+        self.assertEqual(changed["after"], 0)
+        self.assertNotIn("rot", rooms(changed["building"])[0]["objects"][1])
+
     def assertUnmoved(self, b, brief="", **kwargs):
         prior = deepcopy(b)
         result = repair_generated_layout(b, brief, is_new=True, **kwargs)
