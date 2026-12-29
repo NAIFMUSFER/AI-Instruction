@@ -23,6 +23,14 @@ def ways(**fields):
 
 UP, DOWN = "storey:1", "storey:0"
 FLAT = {"scope": "flat"}
+LAND = "its share of a land he names: its footprint too"
+STUDY = [{"only": True}, {"name": "مذاكره"}, {"name": "مذاكره", "only": True}]
+
+
+def no_storey(name):
+    """«بدون أدوار علوية» is one storey, and rule 6 lets it be the refusal it is, in his words."""
+    return {"kind": "element", "role": "other", "state": "ruled_out", "total": None, "name": name}
+
 
 HOME = [
     ("home-003", 3, {"part_of": True}, "«منها»: two of the five"),
@@ -38,7 +46,9 @@ HOME = [
     ("home-024", 3, [{"kind": "rooms", "role": "living", "quote": "صاله علويه", "scope": UP, "scope_quote": "علويه", "or": [{"scope": "upper"}]},
                      {"kind": "rooms", "role": "living", "quote": "وصاله ارضيه", "scope": DOWN, "scope_quote": "ارضيه"}], "two rooms, each with its storey"),
     ("home-024", 4, {"or": [{"scope": "annex"}]}, "«فوق السطح» may be read as the roof storey"),
-    ("home-025", 3, {"quote": "وقسمين نوم، غرفه لنا وغرفه للعيال", "or": [{"only": True}]}, "the two is written in «قسمين»"),
+    ("home-025", "type", ("rest_house", "resort"), "«شاليه» is a word of both"), ("home-087", "type", ("rest_house", "resort"), "«شاليه» is a word of both"),
+    ("home-025", 2, {"or": [{"role": "other", "name": "نطيطه"}]}, "«نطيطه» is no word of the prompt's list"),
+    ("home-025", 3, {"quote": "وقسمين نوم، غرفه لنا وغرفه للعيال", "or": [{"only": True}, [{"value": 1, "only": True}] * 2]}, "the two is written in «قسمين», and each of them too"),
     ("home-029", 0, {"value": None}, "«دوبلكس» gives no number (rule 4)"),
     ("home-029", 2, {"scope_quote": "ولكل وحدة"}, "the words that say each unit"),
     ("home-029", "+", {"kind": "element", "role": "separate_entrance", "quote": "مدخلها الخاص", **FLAT, "scope_quote": "ولكل وحدة"}, "asked, and not labelled"),
@@ -221,7 +231,7 @@ FLATS = [
     ("flats-067", "not 1", None, "a capacity is a fact"),
     ("flats-067", 1, [{"kind": "capacity", "role": "wedding_hall", "value": 300, "quote": "وقاعه افراح تاخذ ٣٠٠ شخص", "or": [{"role": "hall"}]}], "a capacity is a fact"),
     ("flats-068", 5, [{"kind": "storeys", "above": 3, "bound": "min", "quote": "والثالث", "or": [{"bound": None}]}], NAMED),
-    ("flats-069", 0, {"scope": "room", "scope_quote": "كل غرفة"}, "said of every room"),
+    ("flats-069", 0, {"scope": "room", "scope_quote": "كل غرفة", "or": [{"side": "W"}]}, "said of every room; the sea it looks on is in the west"),
     ("flats-070", 1, {"scope_quote": "الدور"}, "the words that say each storey"),
     ("flats-072", 2, [{"kind": "storeys", "total": 1, "only": "عشرين وحدة", "quote": "من دور واحد", "or": [{"only": None, "scope": "flat"}]},
                       {"kind": "storeys", "total": 2, "only": "ومبنى استقبال", "quote": "ومبنى استقبال من دورين"}], "each number belongs to one part"),
@@ -308,8 +318,10 @@ FLATS = [
     ("flats-107", 1, None, "«دبلكس» gives no number (rule 4)"),
     ("flats-107", 2, [{"kind": "plot", "area": 200, **FLAT, "scope_quote": "وكل فله", "quote": "وكل فله مساحه ارضها ٢٠٠ متر"}], "the land of each villa"),
     ("flats-107", 3, {**FLAT, "scope_quote": "وكل فله", "what": "total", "or": [{"what": None}]}, "the building of each villa"),
+    ("flats-108", "type", ("compound", "workers_housing"), "blocks where workers live"),
     ("flats-108", 1, {"or": [{"scope": "flat"}, {"only": True}]}, "of each block, which is a building"),
     ("flats-108", 3, {"scope": "room", "scope_quote": "8 غرف", "quote": "بحمام خاص"}, "a bathroom for every room"),
+    ("flats-109", 2, {"or": [{"role": "majlis_men"}]}, "«ديوانية» is the men's"),
     ("flats-109", 3, {**FLAT, "scope_quote": "وكل بيت"}, EACH),
     ("flats-109", 4, {"what": "building", "or": [{"scope": "flat"}]}, "the height of the house, not of a storey"),
     ("flats-110", 3, {"only": "مبنى خلفي", "quote": "مبنى خلفي من أربعة أدوار"}, "of the building at the back"),
@@ -320,7 +332,7 @@ HOME += [
     ("home-002", "+", {"kind": "element", "role": "separate_entrance", "quote": "وله مدخل مستقل", "or": [{"only": True}]}, "asked for the men's majlis, and not labelled"),
     ("home-009", "+", {"kind": "rooms", "role": "bedroom", "quote": "كل واحد من العيال له غرفه", "may": True, "or": ways(only=[None, True], scope=[None, "room"])}, "bedrooms, and no number of them"),
     ("home-014", 5, {"quote": "مطبخين، واحد داخلي وواحد خارجي", "or": [[{"value": 1}, {"value": 1, "role": "outdoor_kitchen"}]]}, "one inside and one outside"),
-    ("home-026", 3, {"or": [{"only": True}]}, "the men's entrance"),
+    ("home-026", 3, {"or": [{"only": True}, {"role": "guest"}, {"role": "guest", "only": True}]}, "the men's entrance is the guests'"),
     ("home-032", 4, {"or": [{"role": "terrace"}, {"role": "outdoor_sitting"}]}, "«برندا»"),
     ("home-049", 2, {"or": [{"scope": "annex"}, {"role": "workers_room"}, {"role": "workers_room", "scope": "annex"}]}, "one of the two annexes, for the servants"),
     ("home-059", 2, {"or": [{"scope": DOWN}]}, "on the ground storey"),
@@ -354,9 +366,11 @@ WORK = [
     ("work-009", 5, {"value": None, "min": None}, "no number of offices is written"),
     ("work-010", 2, {"or": [{"role": "cold_room"}]}, "the height of those rooms"),
     ("work-011", "+", {"kind": "height", "what": "clear", "value": 1.2, "quote": "بارتفاع 120 سم", "may": True, "or": ways(what=ANY_HEIGHT, role=[None, "other", "truck_yard"])}, "the height of the docks: a plan has no name for it"),
+    ("work-012", 1, {"or": [{"what": "footprint"}]}, LAND),
     ("work-013", 3, {"or": [{"role": "workers_room"}, {"role": "outbuilding"}]}, "«سكن العمال»"),
     ("work-014", "not 0", None, "a capacity is a fact"),
     ("work-014", "+", {"kind": "capacity", "role": "storage_hall", "value": 1000, "quote": "بطاقة ١٠٠٠ طبلية", "or": [{"role": "cold_room"}, {"role": "other"}]}, "a capacity is a fact"),
+    ("work-014", "+", {**no_storey("أدوار علوية"), "quote": "دون أي أدوار علوية", "may": True}, "the refusal beside the one storey (rule 6)"),
     ("work-014", 1, [{"kind": "room_size", "role": "corridor", "w": 4, "quote": "ممر تحميل مبرد بعرض ٤ أمتار", "or": [{"role": "other"}]}], "one side is a fact"),
     ("work-016", 2, [{"kind": "rooms", "role": "storage_hall", "quote": "ومستودع مواد خام", "or": ways(role=["storage_hall", "store"], only=[None, True])},
                      {"kind": "rooms", "role": "storage_hall", "quote": "ومستودع منتج تام", "or": ways(role=["storage_hall", "store"], only=[None, True])}], "two things (rule 5)"),
@@ -370,6 +384,7 @@ WORK = [
     ("work-020", 4, {"value": None, "min": None, "scope_quote": "فوق المعرض", "quote": "ومكاتب", "or": [{"scope": "upper"}]}, "above the showroom; a plural"),
     ("work-021", 2, {"quote": "ومكان تحميل يشيل اربع ديانات مع بعض", "or": [{"kind": "capacity", "role": r} for r in ("truck_yard", "parking", "other")]}, "a loading place for four trucks at once"),
     ("work-021", "+", {"kind": "docks", "quote": "ومكان تحميل", "may": True, "or": [{"kind": "element", "role": "truck_yard"}]}, "that place"),
+    ("work-022", 0, {"or": [{"what": "footprint"}]}, LAND),
     ("work-023", 3, {"or": [{"role": "office"}]}, "«مكتب استقبال»"),
     ("work-025", 0, {"or": [{"role": "shop"}]}, "«محلين» of a workshop"), ("work-025", 1, {"or": [{"role": "shop"}]}, "«محل» of a workshop"),
     ("work-025", 2, {"value": None, "only": "بكل محل", "quote": "سندرة", "or": [{"only": None}, {"only": None, "scope": "flat"}]}, "one each; two is our product"),
@@ -378,12 +393,14 @@ WORK = [
     ("work-025", "+", {"kind": "height", "what": "clear", "value": 4, "quote": "باب رول ارتفاعه 4 متر", "may": True, "or": ways(what=ANY_HEIGHT, role=[None, "other"])}, "the height of that door"),
     ("work-026", 0, [{"kind": "unclear", "about": "building", "quote": "ثلاث اضعافها تقريبا"}], "three times another shop; 240 is our product"),
     ("work-026", 1, {"or": [{"role": "separate_entrance"}]}, "«مدخلين»"),
+    ("work-027", "type", ("workshop", "car_workshop"), "a place that repairs machines"),
     ("work-027", 0, {"or": [{"role": "hall"}, {"role": "other"}, {"role": "production_hall"}]}, "the one hall of a maintenance centre"),
     ("work-027", 1, {"or": [{"role": "workshop"}, {"role": "hall"}]}, "the height of that hall"),
     ("work-027", 2, {"or": [{"kind": "docks", "role": None}]}, "doors for heavy machines"),
-    ("work-028", "type", ("workshop", "petrol_station"), "a car wash has no program of its own"),
+    ("work-028", "type", ("workshop", "car_workshop", "petrol_station"), "a car wash has no program of its own"),
     ("work-028", 3, {"or": [{"scope": "basement"}]}, "«تحت الأرض»"),
     ("work-029", "type", ("workshop", "shop"), "«محل بنشر»"),
+    ("work-029", 1, {"or": [no_storey("دور فوقه")]}, "a storey refused (rule 6)"),
     ("work-030", 4, {"or": [{"kind": "element", "role": "separate_entrance"}]}, "«مدخل مستقل»"),
     ("work-030", "+", {"kind": "capacity", "role": "workshop", "value": 12, "quote": "12 مكينه", "may": True, "or": [{"role": "production_hall"}, {"role": "other"}]}, "how many machines it holds"),
     ("work-031", 3, {"scope": "upper", "scope_quote": "كل دور متكرر", "or": [{"scope": "floor"}]}, TYPICAL),
@@ -430,6 +447,7 @@ WORK = [
     ("work-053", 6, {"value": None, "min": None}, "a plural gives no number (rule 4)"),
     ("work-054", 0, {"role": "other", "name": "بسطه", "or": [{"role": "shop", "only": True}]}, "the stalls are not the eight shops"),
     ("work-054", 2, {"or": [{"only": True}]}, "one of the two"), ("work-054", 3, {"or": [{"only": True}]}, "one of the two"),
+    ("work-054", 4, {"or": [no_storey("دور ثانى")]}, "a storey refused (rule 6)"), ("work-055", 2, {"or": [no_storey("أدوار علوية")]}, "a storey refused (rule 6)"),
     ("work-055", "+", {"kind": "room_size", "role": "shop", "w": 6, "bound": "min", "each": True, "quote": "لا يقل عرض الواحدة منها عن ٦ أمتار", "or": [{"role": "other"}]}, "one side is a fact, and not labelled"),
     ("work-056", 2, {"or": [{"role": "hall"}, {"role": "other"}]}, "«صالة افراد» of a restaurant"),
     ("work-057", 4, {"scope_quote": "والعلوي", "or": ways(role=["other", "dining", "hall"], scope=[UP, "upper"])}, "the upper of two storeys"),
@@ -450,7 +468,7 @@ WORK = [
     ("work-066", 0, {"or": [{"role": "other"}, {"role": "outdoor_sitting"}]}, "«جلسات ارضيه»"),
     ("work-067", 1, {"or": [{"kind": "element", "role": "separate_entrance"}]}, "«مدخل خاص»"),
     ("work-068", 3, {"or": [{"role": "dining"}, {"role": "outdoor_sitting"}]}, "«بدون جلوس»"),
-    ("work-069", 1, {"or": [{"only": True}]}, "one of the two"), ("work-069", 2, {"or": [{"only": True}]}, "one of the two"),
+    ("work-069", 1, {"or": STUDY}, "one of the two study rooms"), ("work-069", 2, {"or": STUDY}, "one of the two study rooms"),
     ("work-069", "+", {"kind": "rooms", "role": "library", "quote": "ومكتبه"}, "asked, and not labelled"),
     ("work-070", 4, [{"kind": "rooms", "role": "lab", "quote": "ومعمل حاسب", "or": [{"only": True}]}, {"kind": "rooms", "role": "lab", "quote": "ومعمل علوم", "or": [{"only": True}]}], "two things (rule 5)"),
     ("work-070", 9, {"value": None, "min": None}, "a plural gives no number (rule 4)"),

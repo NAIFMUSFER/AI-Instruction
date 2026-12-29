@@ -190,6 +190,29 @@ class TheVerdict(unittest.TestCase):
         store = {"role": "store", "value": 4, "or": [{"role": "room"}]}
         self.assertEqual((read("4 غرف", store, {"role": "room"}), read("4 غرف", store, {"role": "bedroom"})), (("right", False), ("wrong", False)))
 
+    def test_other_right_readings_of_the_330(self):
+        # What a reader may say by the rules of the prompt, and what the labels had not foreseen.
+        every = {row["id"]: row for row in corpus()}
+        no_storey = lambda name, quote: {"kind": "element", "role": "other", "name": name, "state": "ruled_out", "quote": quote}
+        for name, was, now in (("work-029", {"kind": "storeys"}, [no_storey("دور فوقه", "ولا ابي فيه اي دور فوقه")]), ("work-054", {"kind": "storeys"}, [no_storey("دور ثانى", "ومافيه دور ثانى")]),
+                                     ("work-055", {"kind": "storeys"}, [no_storey("أدوار علوية", "وبدون أدوار علوية")]), ("work-014", {"kind": "storeys"}, [None, no_storey("أدوار علوية", "دون أي أدوار علوية")]),
+                                     ("flats-109", {"role": "majlis"}, [{"role": "majlis_men"}]), ("home-025", {"role": "playground"}, [{"role": "other", "name": "نطيطه"}]),
+                                     ("home-025", {"role": "bedroom"}, [{"value": 1, "only": "لنا", "quote": "غرفه لنا"}, {"value": 1, "only": "للعيال", "quote": "وغرفه للعيال"}]),
+                                     ("work-069", {"kind": "room_size"}, [{"name": "مذاكره", "quote": "وغرفتين مذاكره زجاج وحده ٢×٣"}]),
+                                     ("home-026", {"kind": "entrance"}, [{"role": "guest"}]), ("flats-069", {"role": "balcony"}, [{"side": "W"}]),
+                                     ("work-012", {"kind": "building"}, [{"what": "footprint"}]), ("home-074", {"part_of": True}, [{"part_of": None}])):
+            answer = L.as_reply(every[name])
+            at = next(i for i, f in enumerate(answer["facts"]) if all(f.get(k) == v for k, v in was.items()))
+            line = answer["facts"][at]
+            new = [line if one is None else one if "kind" in one else {k: v for k, v in {**line, **one}.items() if v is not None} for one in now]
+            answer["facts"][at:at + 1] = new
+            out = scored(every[name], answer)
+            self.assertEqual((out["wrong"], out["left"], out["named"], out["asked"]), (0, 0, 0, 0), (name, new))
+        for name, kind, quote in (("flats-108", "apartment", "سكن موظفين"), ("work-027", "auto_workshop", "مركز صيانة"), ("work-028", "auto_workshop", "مغسلة سيارات"),
+                                  ("home-087", "resort", "شاليه")):
+            out = scored(every[name], {**L.as_reply(every[name]), "building_type": kind, "type_quote": quote})
+            self.assertEqual(out["by_kind"]["type"]["right"], 1, name)
+
     def test_a_share_of_the_land_read_on_other_words_waits_for_a_reader(self):
         row = {"id": "own-7", "type": "villa", "text": HOME_TEXT, "not_requests": [], "facts": [HOME["area"]]}
         area, share = HOME["area"], HOME["share"]

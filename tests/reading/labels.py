@@ -31,7 +31,7 @@ TYPES = {
     "villa": ("villa", "residential"), "duplex": ("villa", "residential"), "townhouse": ("villa", "residential"),
     "rest_house": ("istiraha",), "farm_house": ("istiraha", "villa", "residential"),
     "apartment_building": ("apartment", "residential"), "two_flat_floor": ("apartment", "residential"),
-    "villa_flats": ("villa", "apartment", "residential"), "furnished_flats": ("apartment", "hotel", "residential"),
+    "villa_flats": ("villa", "apartment", "residential"), "furnished_flats": ("apartment", "hotel", "residential"), "workers_housing": ("apartment", "residential"),
     "hotel": ("hotel",), "resort": ("resort", "istiraha"), "compound": ("residential", "villa"),
     "warehouse": ("warehouse", "logistics"), "cold_store": ("cold_store", "warehouse", "logistics"), "factory": ("factory", "industrial"),
     "workshop": ("factory", "industrial"), "car_workshop": ("auto_workshop", "factory"), "office": ("office", "commercial"),
