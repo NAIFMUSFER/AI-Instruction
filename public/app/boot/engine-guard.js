@@ -163,6 +163,7 @@
     emailNotice(message,bad,true);
   }
   function pendingSignup(){
+    awaitedEmail=byId("lgEmail").value.trim().toLowerCase();
     emailSignin("إذا كان الحساب يحتاج تأكيدًا، انتظر الرسالة بضع دقائق. "+INBOX_HINT+" إذا سبق لك التسجيل، ادخل بطريقتك المعتادة عبر Google أو بكلمة المرور.",false);
   }
   function revealAuthStatus(){
@@ -173,6 +174,46 @@
     busy=!!value;
     ["lgGo","lgSignup","acsAuthGoogle","acsAuthRecover","acsAuthResend"].forEach(function(id){var e=byId(id);if(e)e.disabled=busy;});
     var form=byId("acsAuthForm");if(form)form.setAttribute("aria-busy",String(busy));
+  }
+  // A visitor's description waits in this tab (ui/guest-brief-transfer.mjs, which owns these
+  // rules and takes it once his project opens). The card only says so: how long it still holds,
+  // in ms, 0 when it would not be taken. Nothing is used up here.
+  var CARRY_KEY="acs_carry_brief", CARRY_ORIGIN="acs_carry_origin", CARRY_MS=15*60*1000;
+  var googleTrip=0, keptTimer=0, awaitedEmail="";
+  function carriedFor(){
+    try{
+      if(guestEntry||officialSignin||window.opener||!sessionStorage.getItem(CARRY_KEY))return 0;
+      var from=JSON.parse(sessionStorage.getItem(CARRY_ORIGIN)), age=Date.now()-from.at;
+      if(!Number.isSafeInteger(from.at)||age<0||age>=CARRY_MS)return 0;
+      if(from.entry&&!(Number.isSafeInteger(from.google)&&from.google===googleTrip)){
+        var nav=window.navigation, before=nav.entries().slice(0,nav.currentEntry.index);
+        var at=before.map(function(e){return e.key;}).indexOf(from.entry);
+        if(at<0||before.slice(at+1).some(function(e){
+          var u=new URL(e.url);
+          return u.searchParams.get("signin")!=="1"&&["/","/terms.html","/privacy.html","/pricing.html","/help.html","/install/"].indexOf(u.pathname)<0;
+        }))return 0;
+      }
+      return CARRY_MS-age;
+    }catch(e){return 0;}
+  }
+  function showKept(){
+    var line=byId("acsAuthKept"),left=carriedFor();
+    clearTimeout(keptTimer);
+    if(!line)return;
+    line.hidden=!left||["signin","signup","project","resume"].indexOf(mode)<0;
+    if(line.hidden)return;
+    line.textContent=awaitedEmail&&mode==="signin"?"وصفك محفوظ في هذا التبويب لدقائق. أبقه مفتوحًا، وعد إليه بعد تأكيد بريدك."
+      :"وصفك محفوظ معك، وتجده في مشروعك بعد "+(mode==="signup"?"التسجيل":"الدخول")+".";
+    keptTimer=setTimeout(showKept,left);
+  }
+  // Leaving for Google empties the tab's list of pages: the request he leaves with is written
+  // beside the description, and its answer is what shows the same tab came back.
+  function keepThroughGoogle(id){
+    if(!carriedFor())return;
+    try{
+      var from=JSON.parse(sessionStorage.getItem(CARRY_ORIGIN));from.google=id;
+      sessionStorage.setItem(CARRY_ORIGIN,JSON.stringify(from));
+    }catch(e){}
   }
   function setMode(next){
     markInvalid(null);
@@ -197,6 +238,7 @@
     if(ef)ef.hidden=update;if(pf)pf.hidden=recover||confirm;if(cf)cf.hidden=!update;
     var title=byId("acsAuthTitle");if(title)title.textContent=resume?"العودة إلى مشروعك":project?"أنشئ مشروعك الأول":signup?"حساب جديد":"تسجيل الدخول";
     var lead=byId("acsAuthLead");if(lead)lead.textContent=resume||project||recover||confirm||update?"":signup?"سجّل مجانًا لحفظ مشاريعك ومتابعتها من أي جهاز.":"تابع مشاريعك وافتح تصاميمك من أي جهاز.";
+    var free=byId("acsAuthFree");if(free)free.hidden=!signup;   // what is free, and the terms, before an account is made
     var go=byId("lgGo");if(go)go.textContent=next==="link"?"المتابعة بحسابي":resume?"إعادة المحاولة":project?"فتح المشروع":signup?"إنشاء الحساب":"تسجيل الدخول";
     var back=byId("lgSignup");if(back)back.textContent=linkAccount?"الانتقال إلى حساب الرابط":project||resume?"استخدام حساب آخر":signup?"لديّ حساب — تسجيل الدخول":"إنشاء حساب جديد";
     var pw=byId("lgPassword");if(pw){pw.autocomplete=signup?"new-password":"current-password";pw.placeholder=signup?"8 أحرف على الأقل":"كلمة المرور";}
@@ -216,6 +258,7 @@
       if(update&&pw)pw.placeholder="8 أحرف على الأقل";
     }
     ["acsAuthRecover","acsAuthResend"].forEach(function(id){var b=byId(id);if(b)b.hidden=next!=="signin";});
+    showKept();
   }
   async function acsFetchJSON(path,body,token,timeoutMs){
     if(guestEntry)throw error("سجّل الدخول لاستخدام الذكاء والحفظ السحابي. التجربة الحالية محلية على جهازك.","GUEST_SIGNIN_REQUIRED",401);
@@ -404,6 +447,7 @@
         throw error("تعذّر بدء الدخول باستخدام Google. حاول لاحقًا.","AUTH_INVALID_RESPONSE",502);
       }
       pending.redirect_to=callback.href;sessionStorage.setItem(GOOGLE_KEY,JSON.stringify(pending));
+      keepThroughGoogle(pending.created_at);
       location.assign(dest.href);googleNavigation=true;
     }catch(e){
       forgetGoogle();showAuthError(typeof e.code==="string"?e:{},"تعذّر بدء الدخول باستخدام Google. اسمح بتخزين بيانات الموقع وحاول مجددًا.",true);
@@ -417,8 +461,9 @@
     }
     forgetGoogle();
     if(!incoming)return false;
-    callbackHash=null;clearPassword();setMode("signin");
     var current=loadSession(), age=pending&&Date.now()-Number(pending.created_at);
+    if(pending&&age>=0&&age<=GOOGLE_MAX_AGE&&pending.redirect_to===location.origin+location.pathname)googleTrip=pending.created_at;
+    callbackHash=null;clearPassword();setMode("signin");
     if(incoming.failed)return googleRefused("لم يكتمل الدخول باستخدام Google."," يمكنك المحاولة مرة أخرى.");
     if(!pending||!Number.isFinite(age)||age<0||age>GOOGLE_MAX_AGE||
       typeof pending.verifier!=="string"||!/^[a-f0-9]{64}$/.test(pending.verifier)||
@@ -643,6 +688,7 @@
   }
   if(emailToggle&&!guestEntry&&!officialSignin&&!callbackHash&&!googleCallback&&!hasStoredKey(SESSION_KEY))
     emailToggle.addEventListener("click",openEmail);
+  showKept();
   function authInit(callback){
     onEntry=callback;
     if(guestEntry){onEntry({mode:"guest",name:"ضيف · محلي"});return;}
@@ -703,6 +749,9 @@
         closePrivateProject();forgetTab();
         location.reload();
       }
+      // The confirmation link opened a tab of its own, which has no description. This tab, still
+      // waiting for that same address, opens the project with it.
+      if(!active&&!busy&&next&&awaitedEmail&&String(next.user.email).toLowerCase()===awaitedEmail&&carriedFor())restore();
     });
     if(officialSignin)showOfficialSite();
     else if(location.origin===googleAlias&&location.search==="?signin=1&start_google=1"&&
@@ -737,7 +786,7 @@
     return typeof uid==="string"&&uid&&typeof pid==="string"&&pid ? "acs_local_project:"+uid+":"+pid : null;
   }
   window.ACS_AUTH={contract:"acs-production-auth/1.2",init:authInit,loadSession:loadSession,freshSession:freshSession,storageScope:storageScope,acsFetchJSON:acsFetchJSON,
-    bootstrapProject:bootstrapProject,addLogout:addLogout,clearSession:clearSession,isLocalTestHost:localHost,isGuest:function(){return guestEntry;},guestProjectId:guestProjectId,savedBeforeLaunch:savedBeforeLaunch,memberStudio:memberStudio};
+    bootstrapProject:bootstrapProject,addLogout:addLogout,clearSession:clearSession,isLocalTestHost:localHost,isGuest:function(){return guestEntry;},googleTrip:function(){return googleTrip;},guestProjectId:guestProjectId,savedBeforeLaunch:savedBeforeLaunch,memberStudio:memberStudio};
 })();
 
 window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_AUTH.isGuest()),
@@ -747,7 +796,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
   // This classic fallback survives a failed ESM/WebGL graph. It is an explicit
   // read-only schematic, never a substitute for a user's saved project or 3D.
   /* BEGIN GENERATED GUEST PLANS */
-  var guestPlans = {"villa":{"revision":"plan_2f9be76895a149dea97c0375a8cfd72e","hash":"2e363de60f5789596ea31c566aadd07458cdeb71b8cf45aa6bcb535056fd3593","levels":[{"index":0,"template":"home","elevation":0},{"index":1,"template":"home","elevation":4.2}],"rooms":{"home":[{"rect":[0,0,8,8],"name":"مجلس العائلة","id":"living"},{"rect":[8,0,4,8],"name":"نواة درج — المسار الرأسي غير متحقق","id":"stairs"}]}},"warehouse":{"revision":"plan_ea80f4b496ab4c7a86b1faa9ef40ee9a","hash":"9ebd2862038c49fae1f455cbc057bf75df58fe4c95a862906e2d193e3c7ecd9f","levels":[{"index":0,"template":"ground","elevation":0}],"rooms":{"ground":[{"rect":[0,0,14,16],"name":"التخزين","id":"storage"},{"rect":[14,0,6,16],"name":"الشحن","id":"dispatch"}]}}};
+  var guestPlans = {"warehouse":{"revision":"plan_ea80f4b496ab4c7a86b1faa9ef40ee9a","hash":"9ebd2862038c49fae1f455cbc057bf75df58fe4c95a862906e2d193e3c7ecd9f","levels":[{"index":0,"template":"ground","elevation":0}],"rooms":{"ground":[{"rect":[0,0,14,16],"name":"التخزين","id":"storage"},{"rect":[14,0,6,16],"name":"الشحن","id":"dispatch"}]}}};
   /* END GENERATED GUEST PLANS */
   // Launch test 2026-12-02: on a phone the 3D studio takes about 3 s to open, and
   // the schematic below («…غير متاحة في هذا العرض البديل», «إعادة محاولة العرض»)
@@ -824,7 +873,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
     panel.innerHTML='<div class="guest-fallback-card"><div class="guest-fallback-controls"><h1 id="guestFallbackTitle">مخطط المبنى</h1>'
       +'<p id="acsGuestFallbackStatus" role="status">جارٍ تجهيز العرض ثلاثي الأبعاد. يمكنك استعراض المثال التوضيحي أدناه الآن.</p>'
       +'<div class="guest-fallback-actions" aria-label="أمثلة محلية"><button type="button" data-plan="apartment">عمارة 20 × 25 م</button><button type="button" data-plan="villa">فيلا</button><button type="button" data-plan="warehouse">مستودع</button><label for="guestFallbackFloor">الدور</label><select id="guestFallbackFloor"></select></div></div>'
-      +'<section id="guestApartmentSheet"><p>3 أدوار · شقتان في كل دور</p>'
+      +'<section id="guestApartmentSheet"><p id="guestSheetFacts"></p>'
       +'<div id="guestInlinePlan" tabindex="0" role="region" aria-label="معاينة مخطط الدور"><img id="guestApartmentDrawing" decoding="async" alt=""></div>'
       // Review 2026-12-08 (FM-16): Apple's AR Quick Look only, so only on an iPhone or iPad.
       +(appleQuickLook()?'<a id="guestFallbackNative" class="guest-native-sample" rel="ar" href="/guest-plans/apartment-20x25.usdz" aria-label="فتح مجسّم المثال على الآيفون"><img src="/guest-plans/apartment-20x25-thumb.jpg" width="62" height="44" loading="lazy" decoding="async" alt=""></a>':'')
@@ -839,7 +888,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       // browser cannot run the 3D), so nothing here says that generation is unavailable.
       +'<div class="guest-fallback-actions guest-fallback-account"><a id="guestFallbackLocal" href="/?guest=1&amp;new=1">مسودة مبسطة على جهازك — بدون حساب</a><a id="guestFallbackSignin" href="/?signin=1">التصميم بالذكاء الاصطناعي — بعد تسجيل مجاني</a>'
       +'<button id="guestFallbackReload" type="button">إعادة محاولة العرض</button></div>'
-      +'<p class="guest-fallback-note">المسودة المبسطة: تكتب وصف عمارتك السكنية فتُرسم على جهازك، دون حساب ودون إرسال بيانات إلى الخادم. التصميم بالذكاء الاصطناعي: لأي مبنى، ويحتاج تسجيلًا مجانيًا، ومنه تفتح مشاريعك المحفوظة.</p></div>';
+      +'<p class="guest-fallback-note">المسودة المبسطة: تكتب وصف عمارتك السكنية أو مستودعك فيُرسم على جهازك، دون حساب ودون إرسال بيانات إلى الخادم. التصميم بالذكاء الاصطناعي: لأي مبنى، ويحتاج تسجيلًا مجانيًا، ومنه تفتح مشاريعك المحفوظة.</p></div>';
     document.body.appendChild(panel);
     var active = 'apartment';
     var floor = byId('guestFallbackFloor');
@@ -856,17 +905,20 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       setPlanZoom(this.getAttribute('aria-pressed') !== 'true');
     });
     function renderPlan(){
-      var apartment = active === 'apartment';
+      // The villa of the first page is its full sheet, not two rectangles (outside check, December 2026).
+      var sheet = active !== 'warehouse', villa = active === 'villa';
       // A warehouse sample shows its zones only, and says so (round 4, H).
       byId('guestFallbackTitle').textContent = active === 'warehouse' ? 'مخطط مناطق مبسّط' : 'مخطط المبنى';
-      byId('guestApartmentSheet').hidden = !apartment;
-      byId('guestReferenceSheet').hidden = apartment;
-      if (apartment) {
-        var filename = 'apartment-floor-' + floor.value + '.svg';
-        var path = '/guest-plans/' + filename;
-        var image = byId('guestApartmentDrawing');
-        image.alt = 'توزيع الشقتين في ' + floor.options[floor.selectedIndex].text + ' ضمن عمارة 20 × 25 مترًا';
-        image.src = '/guest-plans/apartment-floor-' + floor.value + '-preview.svg';
+      byId('guestApartmentSheet').hidden = !sheet;
+      byId('guestReferenceSheet').hidden = sheet;
+      if (sheet) {
+        var filename = villa ? 'villa-plan.svg' : 'apartment-floor-' + floor.value + '.svg';
+        var path = (villa ? '/showcase/' : '/guest-plans/') + filename;
+        var image = byId('guestApartmentDrawing'), native = byId('guestFallbackNative');
+        byId('guestSheetFacts').textContent = villa ? 'فيلا بفناء داخلي ومسبح · أرض 25 × 36 م · الدور الأرضي فقط' : '3 أدوار · شقتان في كل دور';
+        if (native) native.hidden = villa;
+        image.alt = villa ? 'مخطط الدور الأرضي للفيلا التجريبية بأسماء الغرف ومقاساتها' : 'توزيع الشقتين في ' + floor.options[floor.selectedIndex].text + ' ضمن عمارة 20 × 25 مترًا';
+        image.src = path.replace('.svg', '-preview.svg');
         setPlanZoom(false);
         byId('guestFullSheet').href = path;
         byId('guestSheetDownload').href = path;
@@ -881,7 +933,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       var z0 = Math.min.apply(null,rooms.map(function(r){return r.rect[1];}));
       var x1 = Math.max.apply(null,rooms.map(function(r){return r.rect[0]+r.rect[2];}));
       var z1 = Math.max.apply(null,rooms.map(function(r){return r.rect[1]+r.rect[3];}));
-      var name = active==='villa'?'فيلا سكنية':'مستودع – مخطط مناطق مبسّط';
+      var name = 'مستودع – مخطط مناطق مبسّط';
       svg.replaceChildren(); buttons.replaceChildren();
       svg.setAttribute('viewBox',[x0-1,z0-1,x1-x0+2,z1-z0+2].join(' '));
       svg.setAttribute('aria-label',name+' – حدود الفراغات بالمتر – '+floor.options[floor.selectedIndex].text);
@@ -911,7 +963,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
     }
     function setPlan(key){
       active=key; floor.replaceChildren();
-      var levels = key === 'apartment' ? [{index:0,name:'الأرضي'},{index:1,name:'الأول'},{index:2,name:'الثاني'}] : guestPlans[key].levels;
+      var levels = key === 'apartment' ? [{index:0,name:'الأرضي'},{index:1,name:'الأول'},{index:2,name:'الثاني'}] : key === 'villa' ? [{index:0,name:'الأرضي'}] : guestPlans[key].levels;
       levels.forEach(function(level){
         var option=document.createElement('option'); option.value=level.index;
         option.textContent=level.name || (level.index===0?'الأرضي':'الدور '+level.index);
@@ -930,7 +982,17 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
     setPlan(active);
     byId('guestFallbackReload').addEventListener('click',function(){location.reload();});
     function failure(message){var status=byId('acsGuestFallbackStatus');if(status){status.textContent=message;status.setAttribute('role','alert');panel.setAttribute('data-engine-state','unavailable');}}
-    window.ACS.guestFallbackFailed=function(){failure('تعذّر تشغيل العرض ثلاثي الأبعاد في هذا المتصفح. يمكنك تكبير مخطط كل دور وتنزيله.');};
+    // What he asked for on the first page, before the 3D failed or after it: the sample villa's plan, or
+    // his own description. While the 3D may still open, the studio does it (guest-workspace.js introCard).
+    var intro=window.ACS_LANDING||{};
+    function asked(action){
+      if(panel.getAttribute('data-engine-state')!=='unavailable'||byId('acsGuestFallback')!==panel)return;
+      intro.pending=null;
+      if(action==='sample')setPlan('villa');
+      else if(action==='try')location.assign('/?guest=1&new=1');
+    }
+    intro.left=asked;
+    window.ACS.guestFallbackFailed=function(){failure('تعذّر تشغيل العرض ثلاثي الأبعاد في هذا المتصفح. يمكنك تكبير مخطط كل دور وتنزيله.');asked(intro.pending);};
     if(failed)window.ACS.guestFallbackFailed();
   }
   // A guest sees the loading card (then, if need be, the read-only schematic) as

@@ -17,7 +17,9 @@ const flatLimit='المسودة على جهازك ترسم شقتين في كل 
 // Only the requested building can be drawn locally. The apartment path also
 // shows a confirmation of everything it cannot draw. The warehouse has no
 // such confirmation, so never silently drop a requested gate there.
-function guestOffer({villa,original,questions,warnings},text){
+function guestOffer({villa,original,questions,warnings,facts},text){
+  // letters that say nothing about a building are no reason to open an account
+  if(!facts.length)return null;
   const site=localAccessRequest(text).label;
   const flats=differentDistribution(questions);
   if(!site&&!flats&&!villa&&!OTHER_BUILDING.test(unplaced(original))&&!/(?:فيللا|مشغل خزف|ورشة خزف|pottery studio)/i.test(original))return null;
@@ -50,6 +52,9 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
   const submitLabel=guestSubmit?.textContent;
   // Skipping is local navigation, never an answer inserted into the prompt.
   const skipped=new Set();
+  // Two things he wrote that he said hold together: kept by his own words, so other words ask again.
+  // ``asked``: brought up once when he pressed a start; the next press goes on, whatever he left open.
+  const settled=new Set(), asked=new Set();
   const waiting=q=>!q.answer&&(q.required||!skipped.has(q.id));
   // The in-progress guest text belongs to one history entry, never all projects.
   if(guest){
@@ -68,7 +73,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
   status.setAttribute('role','status');
   function read(){
     if(field.value.length>60000)throw new Error('الوصف طويل جدًا للمراجعة المحلية. اختصره إلى ٦٠ ألف حرف أو أقل.');
-    return reviewBrief(field.value,context());
+    return reviewBrief(field.value,{...context(),settled});
   }
   function errorMessage(message){
     status.textContent=message;
@@ -158,14 +163,48 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     if(panel.hidden){close();return;}
     let model;
     try{model=read();}catch(e){close();launch.hidden=true;status.textContent=e.message;return;}
-    const {facts,questions,warnings}=model;
+    const {facts,unread,guesses,ideas,questions,warnings}=model;
     inviteHousehold(body,model);
     for(const message of warnings)node('p',body,message).setAttribute('role','alert');
     if(facts.length){
       const details=node('details',body);
       node('summary',details,'هذا اللي فهمناه من وصفك');
+      // He sees at once that everything he wrote is there (outside check of 29 Dec 2026).
+      details.open=guest;
       const list=node('ul',details);
-      for(const fact of facts)node('li',list,fact);
+      list.className='cw-understood';
+      for(const fact of facts){
+        const at=fact.indexOf(' · '),item=node('li',list);
+        if(at<0){item.textContent=fact;continue;}
+        node('b',item,fact.slice(0,at));node('span',item,' · '+fact.slice(at+3));
+      }
+    }
+    if(unread.length){
+      const box=node('div',body);
+      box.className='cw-unread';
+      node('b',box,'لم نفهم هذا');
+      const list=node('ul',box);
+      for(const quote of unread.slice(0,8))node('li',list,'«'+quote+'»');
+      if(unread.length>8)node('li',list,'وعبارات أخرى، عددها '+number(unread.length-8));
+      // The nearest name, asked and never taken by itself: «قبوو» may be «قبو» (owner, 29 Dec 2026).
+      for(const {word,instead,start,end} of guesses.slice(0,3))button(box,'«'+word+'»: تقصد «'+instead+'»؟',()=>{
+        const text=field.value;
+        if(text.slice(start,end)!==word)return;
+        try{write(text,text.slice(0,start)+instead+text.slice(end),[]);launch.focus();}
+        catch(e){errorMessage(e.message);}
+      });
+      node('p',box,'هل تقصد به شيئًا في التصميم؟ اكتبه بكلمات أخرى. وإذا تركته بقي في وصفك كما كتبته'+(facts.length?'، ويقرؤه المصمم الذكي معه':'')+'.');
+    }
+    if(ideas.length){
+      const box=node('div',body);
+      box.className='cw-ideas';
+      node('b',box,'وش تحب نبدأ به؟');
+      node('p',box,'اختر فكرة ونكتبها تحت كلامك، وتقدر تعدّلها.');
+      for(const [label,words] of ideas)button(box,label,()=>{
+        const text=field.value.trimEnd();
+        try{write(field.value,text+'\n'+words,[]);field.focus();}
+        catch(e){errorMessage(e.message);}
+      });
     }
     if(model.stale){
       const {id,label,answer}=model.stale;
@@ -178,7 +217,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     }
     const remaining=questions.filter(waiting).length;
     panel.dataset.review=remaining?'pending':'ready';
-    launch.hidden=false;
+    launch.hidden=!facts.length&&!questions.length;
     launch.textContent=remaining?(remaining===questions.length?'ابدأ الأسئلة':'تابع الأسئلة')+' · '+number(remaining):
       questions.length?'مراجعة الإجابات والموجز':'عرض موجز التصميم';
     const offer=guest&&guestOffer(model,field.value);
@@ -190,11 +229,11 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
         guestSubmit.textContent='رسم المبنى فقط على جهازي';
       }
       if(fieldsHint)body.append(fieldsHint);
-      node('p',body,(offer.note?'':'تصميم هذا المبنى يحتاج حسابًا مجانيًا. ')+'بعد الدخول اختر «استخدام وصف الزائر» في مشروعك.');
-      const link=node('a',body,'دخول لمتابعة الوصف');
+      const link=node('a',body,model.villa?'سجّل مجانًا وصمّم فيلتك':'سجّل مجانًا وصمّم مبناك');
       if(fieldsHint)link.setAttribute('aria-describedby',fieldsHint.id);
-      link.href='/?signin=1';
+      link.href='/?signin=1&signup=1';
       link.className='cw-guest-continue';
+      node('p',body,(offer.note?'':'تصميم هذا المبنى يحتاج حسابًا مجانيًا. ')+'ينتقل وصفك معك إلى مشروعك، والأسئلة تكمّلها قبل التسجيل أو بعده.').className='cw-muted';
     }else node('p',body,'مراجعة مجانية قبل التصميم').className='cw-muted';
     return model;
   }
@@ -216,15 +255,18 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     else show(model,0,done);
   }
   const visible=(model,done)=>done?model.questions.filter(q=>!done.has(q.id)||waiting(q)):model.questions;
-  function frame(questions,index,heading,section){
-    const q=questions[index];
+  function frame(every,at,heading,section){
+    const q=every[at];
+    // The wall's own details are counted apart: choosing a wall must not make «١ من ١» jump to «٢ من ٤».
+    const questions=q?every.filter(item=>(item.group||'')===(q.group||'')):every, index=q?questions.indexOf(q):at;
+    if(q?.group)section=q.group;
     dialog.replaceChildren();
     const head=node('div',dialog);
     head.className='cw-ask-top';
     const dynamic=q?.id==='household';
     const position=dynamic?section:section+' '+number(index+1)+' من '+number(questions.length);
     let title;
-    if(q)node('span',head,position+(q.required?' · مطلوب':' · اختياري'));
+    if(q)node('span',head,position+(q.required?' · مطلوب':q.id==='clash'?' · للتأكد':' · اختياري'));
     else title=node('h2',head,heading);
     const dismiss=button(head,'×',close);
     dismiss.setAttribute('aria-label','إغلاق');
@@ -465,28 +507,36 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
           node('small',choice,'الإجمالي المتوقع '+total+(total>=3&&total<=10?' شقق':' شقة'));
         }
       }
-      if(q.unitOnly)button(actions,'أعدّل الوحدة في الوصف',()=>{close();field.focus();});
-      if(!q.required||q.count){
-        const custom=node('details',content);
-        node('summary',custom,'أكتب اختياري');
+      if(q.keep)button(choices,q.keep,()=>{
+        settled.add(q.label);
+        const updated=render();
+        if(updated)show(updated,Math.min(index,visible(updated,done).length),done);
+      });
+      if(q.unitOnly||q.id==='clash')button(actions,q.unitOnly?'أعدّل الوحدة في الوصف':q.fix||'أعدّل الوصف بنفسي',()=>{close();field.focus();});
+      if(q.id!=='clash'&&(!q.required||q.count)){
+        // Nothing to choose from (the land's size, the wall's height): the box itself, not a line to open.
+        const typed=!q.options.length, custom=node(typed?'div':'details',content);
+        if(typed)custom.className='cw-ask-typed';
+        else node('summary',custom,'أكتب اختياري');
         const input=node('input',custom);
         input.type='text';input.maxLength=q.count?4:160;
         if(q.count)input.inputMode='numeric';
         input.setAttribute('aria-label',q.label);
         if(q.count)input.placeholder='اكتب العدد';
+        else if(q.id==='dimensionScope')input.placeholder='٢٠ × ٢٥ أو ٤٠٠';
         if(q.answer&&!q.options.some(([,v])=>v===q.selected)){
           input.value=q.selected;
           custom.open=true;
-        }else if(!q.options.length)custom.open=true;
+        }
         const save=()=>{
           if(!input.value.trim()){error.textContent='اكتب اختيارك أولًا.';input.focus();return;}
           apply(input.value.trim());
         };
         input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();save();}});
-        button(custom,'استخدام اختياري',save).className='cw-ask-primary';
+        button(custom,typed?'متابعة':'استخدام اختياري',save).className='cw-ask-primary';
       }
       if(!q.required && q.answer)button(content,'مسح الاختيار',()=>apply(''));
-      if(!q.required || q.answer){
+      if(q.id!=='clash'&&(!q.required||q.answer)){
         button(actions,q.answer?'التالي':'تخطّي',()=>{
           if(!q.answer){skipped.add(q.id);render();}
           show(model,index+1,done);
@@ -513,7 +563,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     doubts(){
       if(timer!=null)render();
       const {questions,conflict}=read();
-      return conflict?[conflict]:questions.filter(unanswered).map(q=>q.label);
+      return conflict?[conflict]:questions.filter(q=>unanswered(q)||q.id==='clash').map(q=>q.label);
     },
     // ``doubts`` (a list, the quick generation): the contradiction and the reading's warnings are kept
     // there and said once in its confirmation; a question that is still open is asked as before.
@@ -524,6 +574,9 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
       const {questions,warnings,conflict}=read();
       const doubt=text=>{if(!doubts)throw new Error(text);if(!doubts.includes(text))doubts.push(text);};
       if(conflict)doubt(conflict);
+      const clash=questions.find(q=>q.id==='clash');
+      if(clash&&asked.has(clash.label)){if(doubts)doubt(clash.label);}
+      else if(clash){asked.add(clash.label);start('clash');throw new Error('سؤال واحد قبل أن نكمل. '+clash.label);}
       const missing=questions.find(unanswered);
       if(guest&&differentDistribution(questions))throw new Error(flatLimit);
       if(missing){start(missing.id);throw new Error((missing.id==='scope'?'حدّد نطاق العدد قبل التصميم. ':'نحتاج قرارك قبل التصميم. ')+missing.label);}

@@ -17,6 +17,8 @@ export function normalize(text) {
   // «واجهتها/واجهته» keep the suffixed ت of واجهة; read them as واجهه + pronoun.
   return String(text||'').toLowerCase().replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16))
     .replace(MARKS,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/٫/g,'.')
+    // «تلات طوابق»: the number as it is said, in as many letters
+    .replace(/(?<![ء-ي])([وب]{0,2})تلات(?=ه?(?![ء-ي]))/g,'$1ثلاث').replace(/(?<![ء-ي])([وب]{0,2})تمان(?=(?:يه|ي)?(?![ء-ي]))/g,'$1ثمان')
     .replace(/واجهت(?=ها|ه(?![ء-ي]))/g,'واجهه');
 }
 const word=source=>'(?<![ء-ي])(?:'+source+')(?![ء-ي])';

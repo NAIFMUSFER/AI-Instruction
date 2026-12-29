@@ -106,6 +106,46 @@ assert.deepEqual(readCarry({local:'{not json'}),{brief:'',left:0},'a damaged cop
 assert.deepEqual(readCarry({}),{brief:'',left:0});
 console.log('PASS: the sign-in tab claims a recent brief only once, without any cross-tab fallback');
 
+// Outside check 2026-12-29: the sign-in card says a description is waiting only when the project
+// will take it. The two rules are written apart (the card is drawn before any module loads), so
+// they answer the same cases here.
+{
+  const guard=fs.readFileSync('public/app/boot/engine-guard.js','utf8');
+  const from=guard.indexOf('  var CARRY_KEY='),to=guard.indexOf('  function showKept(){',from);
+  assert.ok(from>0&&to>from,'the card\'s own check is found');
+  const site='https://acs.test',entry=(key,url)=>({key,url:site+url});
+  const written=entry('w','/?guest=1'),card=entry('c','/?signin=1&signup=1'),now=entry('n','/?signin=1');
+  const cases=[
+    ['the card he opened from his description',[written,card],{},true],
+    ['sign-in after sign-up',[written,card,now],{},true],
+    ['he read the terms first',[written,card,entry('t','/terms.html'),now],{},true],
+    ['he read the prices and the help first',[written,card,entry('t','/pricing.html'),entry('h','/help.html'),now],{},true],
+    ['he went back to the first page before its studio opened',[written,card,entry('t','/pricing.html'),entry('h','/?intro=1'),now],{},true],
+    ['a page of another kind lies between',[written,card,entry('x','/plan-review?token=1'),now],{},false],
+    ['a tab that never held the description',[now],{},false],
+    ['back from Google with the answer to his own request',[now],{google:77,trip:77},true],
+    ['another answer from Google',[now],{google:77,trip:78},false],
+    ['a request to Google that never came back',[now],{google:77,trip:0},false],
+    ['no list of pages in this browser',null,{},true],
+    ['a window opened by another page',[written,card],{opener:{}},false],
+    ['sixteen minutes ago',[written,card],{age:16*60*1000},false],
+    ['a time still to come',[written,card],{age:-60*1000},false]];
+  for(const [name,entries,{google,trip=0,opener,age=0},taken] of cases){
+    const store=new Map([['acs_carry_brief','فيلا'],['acs_carry_origin',JSON.stringify({at:Date.now()-age,entry:entries?'w':undefined,google})]]);
+    const context=vm.createContext({JSON,Date,Number,URL,opener,guestEntry:false,officialSignin:'',ACS_AUTH:{googleTrip:()=>trip},
+      navigation:entries?{entries:()=>entries,currentEntry:{index:entries.length-1}}:undefined,
+      sessionStorage:{getItem:k=>store.get(k)??null,removeItem:k=>store.delete(k)},localStorage:{removeItem(){}}});
+    context.window=context;
+    vm.runInContext(guard.slice(from,to)+'\ngoogleTrip='+trip+';',context);
+    const left=vm.runInContext('carriedFor()',context);
+    assert.equal(left>0&&left<=15*60*1000,taken,name+': what the card says');
+    assert.equal(store.size,2,name+': the card uses nothing up');
+    vm.runInContext(transfer,context);
+    assert.equal(context.takeGuestBrief()?.text==='فيلا',taken,name+': what the project takes');
+  }
+  console.log('PASS: the card says a description is kept exactly when the project will take it');
+}
+
 // Audit UXF-08: a visitor who wrote a brief and signed up from the top «دخول» or the ways
 // list lost it; only the designer's invitation carried it. Any sign-in link now does, unless
 // it opens an example; an empty box carries nothing, and other links are left alone.
@@ -117,7 +157,7 @@ console.log('PASS: the sign-in tab claims a recent brief only once, without any 
     const link={getAttribute:()=>href};
     const context=vm.createContext({Date,JSON,feedbackMessage:assert.fail,
       $:id=>id==='descText'?{value:brief,addEventListener:(type,fn)=>{assert.equal(type,'input');if(options.edited)edits.push(fn);}}:null,copySteps:()=>[],writeAgain:()=>{},
-      sessionStorage:{removeItem:k=>store.delete(k),setItem:(k,v)=>store.set(k,v)},localStorage:{setItem:(k,v)=>kept.set(k,v)},
+      sessionStorage:{removeItem:k=>store.delete(k),setItem:(k,v)=>store.set(k,v)},localStorage:{getItem:k=>options.account&&k==='acs_supabase_session_v1'?'{}':null,setItem:(k,v)=>kept.set(k,v)},
       document:{addEventListener:(type,fn,capture)=>{assert.equal(type,'click');assert.equal(capture,true,'it runs before the link leaves');listener=fn;}}});
     vm.runInContext(transfer,context);
     vm.runInContext(guest.slice(from,to),context);
@@ -129,6 +169,8 @@ console.log('PASS: the sign-in tab claims a recent brief only once, without any 
   const top=run('  فيلا دورين: مجلس رجال ومطبخ مفتوح  ','/?signin=1');
   assert.equal(top.store.get('acs_carry_brief'),'فيلا دورين: مجلس رجال ومطبخ مفتوح');
   assert.ok(JSON.parse(top.store.get('acs_carry_origin')).at>0,'time-bound');
+  // An account already open in this browser may be another person's: its project asks before it takes the words.
+  assert.deepEqual([false,true].map(account=>JSON.parse(run('فيلا','/?signin=1',{account}).store.get('acs_carry_origin')).open),[false,true]);
   for(const modified of [{ctrlKey:true},{metaKey:true},{shiftKey:true},{button:1},{defaultPrevented:true}]){
     assert.equal(run('وصف','/?signin=1',modified).store.size,0,'opening another tab leaves no copy in this one');
   }

@@ -65,7 +65,8 @@ class NotFound(unittest.TestCase):
 
     def test_it_leads_home_and_into_the_studio_without_an_account(self):
         self.assertIn(("/?guest=1", "جرّب بدون حساب"), DOC.anchors)
-        self.assertIn(("/", "الصفحة الرئيسية"), DOC.anchors)
+        # «/» opens the studio for whoever closed the first page before (outside check 2026-12-29).
+        self.assertIn(("/?intro=1", "الصفحة الرئيسية"), DOC.anchors)
         # It answers at any depth (/a/b/c), so every address it uses is absolute.
         for link in [href for href, _ in DOC.anchors] + [l.get("href") for l in DOC.links]:
             self.assertTrue(link.startswith("/"), link)
@@ -80,6 +81,15 @@ class NotFound(unittest.TestCase):
         sheet = SHEET_PATH.read_text(encoding="utf-8")
         self.assertNotRegex(sheet, r"@import|https?://|url\(", "the sheet loads nothing else")
         self.assertIn("prefers-color-scheme:dark", sheet)
+
+    def test_it_shows_the_mark_the_first_page_shows(self):
+        # Outside check 2026-12-29: this page drew the phone icon's house, the first page and
+        # the sign-in card the cube. The house stays where the phone icon itself is meant (/install/).
+        self.assertNotIn("img", DOC.tags)
+        def shape(path):
+            sheet = path.read_text(encoding="utf-8")
+            return re.sub(r"\s+", "", re.search(r"clip-path:\s*(polygon\(50% 0[^)]*\))", sheet).group(1))
+        self.assertEqual(shape(SHEET_PATH), shape(ROOT / "public/app/styles/app.css"))
 
     def test_it_carries_the_tab_icon(self):
         icons = [l.get("href") for l in DOC.links if l.get("rel") == "icon"]

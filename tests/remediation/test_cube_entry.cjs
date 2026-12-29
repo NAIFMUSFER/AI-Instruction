@@ -68,6 +68,7 @@ async function run(browser){
   await el('#guestSoftwareStudio[data-recovery=complete]').waitFor();
   assert.equal(await el('#guestIntro').isVisible(),false);
   const brief=el('#descText'),review='#guestClarifications',dialog=el(review+' dialog');
+  const skip=async id=>{await dialog.locator('[data-question='+id+']').waitFor();await dialog.getByRole('button',{name:'تخطّي',exact:true}).tap();};
   await brief.fill('بيت ٢٠×٢٥ الشارع شرق، مجلس ومقلط بباب مباشر، بدون سور');
   await el(review+'[data-account=pending]').waitFor();
   assert.equal(await el('#guestSoftwareSubmit').isVisible(),false);
@@ -86,6 +87,8 @@ async function run(browser){
   await brief.fill(scope);
   await el(review+' .cw-ask-start').tap();
   await dialog.locator('[data-question=scope] .cw-ask-options button').last().tap();
+  // the land and the street come next; each may be skipped
+  await skip('dimensionScope');await skip('streetSide');
   assert.match(await dialog.innerText(),/شقتين في كل دور/);
   await dialog.getByRole('button',{name:'تم',exact:true}).tap();
   await visible(p,review+' .cw-guest-continue');
@@ -93,8 +96,9 @@ async function run(browser){
   assert.match(await brief.inputValue(),/عدد الشقق المذكور لكل دور/);
   // Returning to six apartments in total restores local drawing.
   await el(review+' .cw-ask-start').tap();
-  await dialog.getByRole('button',{name:'السابق',exact:true}).tap();
+  await dialog.getByRole('button',{name:'مراجعة الأسئلة من البداية'}).tap();
   await dialog.locator('[data-question=scope] .cw-ask-options button').first().tap();
+  await skip('dimensionScope');await skip('streetSide');
   await dialog.getByRole('button',{name:'تم',exact:true}).tap();
   await visible(p,'#guestSoftwareSubmit');
   assert.equal(await el(review+' .cw-guest-continue').count(),0);

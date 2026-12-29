@@ -5,17 +5,14 @@
    ============================================================ */
 (function(){
   try{
-    /* لوحات العرض وتبادل BIM والتوثيق وجودة العرض المولَّدة تحمل تسميات
-       إنجليزية داخل مستند lang="ar": نُعلن لغتها بدل أن نُحرّر كتلة مولَّدة.
+    /* لوحات العرض وتبادل BIM والتوثيق وجودة العرض: اسم كل لوحة وزرّ إغلاقها
+       بالعربية، وما في داخلها ما زال بالإنجليزية فنُعلن لغته هو وحده.
        الجولة الخامسة: مساحة العمل (#acsWorkspace وحوارها وتنبيهاتها) خرجت من
        هذه القائمة — واجهتها عربية، فهي تُعلن lang="ar" بنفسها (وتتبع زرّ
        اللغة)، وتَسِم رموزها الإنجليزية lang="en". وسمُها كلّها بالإنجليزية
        كان يُقرئ كلامها العربي بصوت إنجليزي. */
-    var EN=['rvPanel','rvView','bxPanel','dcPanel','pqPanel'];
-    for(var i=0;i<EN.length;i++){
-      var e=document.getElementById(EN[i]);
-      if(e&&!e.getAttribute('lang')) e.setAttribute('lang','en');
-    }
+    var EN=document.querySelectorAll('#rvTitle,#rvBody,.rv-foot,#rvViewBox,#bxTitle,#bxBody,.bx-foot,#dcTitle,#dcBody,.dc-foot,#pqTitle,#pqBody,.pq-foot');
+    for(var i=0;i<EN.length;i++) if(!EN[i].getAttribute('lang')) EN[i].setAttribute('lang','en');
     /* حالة aria تتبع أصناف CSS التي تبدّلها المعالِجات القديمة. */
     var sync=function(){
       var t=document.querySelectorAll('.tabs button[role=tab]'),j;

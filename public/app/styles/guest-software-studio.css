@@ -54,6 +54,12 @@ body.acs-guest-software::after { display:none!important; }
 #guestSoftwareStudio .gs-tools label { display:flex; align-items:center; gap:5px; }
 #guestSoftwareStudio #guestSaveStatus { margin-top:12px; color:#4a5a52; font-size:.89rem; }
 #guestSoftwareStudio #guestChangeNote { margin-top:12px; }
+#guestSoftwareStudio #guestSoftwareScope { margin:4px 0 14px; }
+/* What was drawn of a warehouse, and what the draft assumed: the 3D page's report. */
+#guestSoftwareReport { margin-top:14px; overflow-wrap:anywhere; }
+#guestSoftwareReport summary { min-height:44px; display:list-item; line-height:44px; font-weight:700; cursor:pointer; }
+#guestSoftwareStudio #guestSoftwareReport h2 { margin-top:8px; font-size:1rem; }
+#guestSoftwareReport ul { margin:4px 0 0; padding-inline-start:20px; }
 #guestSoftwareStudio:has(#guestSoftwarePrompt:not([hidden])) #guestSaveStatus { max-width:650px; }
 #guestSoftwareStudio dialog { box-sizing:border-box; width:min(27rem,calc(100% - 24px)); padding:22px; background:#faf9f4; color:#21362e; border:1px solid #879b91; border-radius:12px; }
 #guestSoftwareStudio dialog::backdrop { background:rgb(13 27 35 / 65%); }

@@ -1,4 +1,4 @@
-import {carryGuestBrief} from './guest-brief-transfer.mjs';
+import {carryGuestBrief, returnGuestBrief} from './guest-brief-transfer.mjs';
 import { installDecisions } from './brief-decisions.mjs';
 /* Public, local-only workspace. No auth identity, provider call or cloud upload.
    The design stays on this device; only the anonymous journey steps leave
@@ -519,7 +519,9 @@ async function openGuestWorkspace() {
   review.className = 'cw-brief-review';
   local.before(review);
   const guestFields = ['bldW','bldD','siteW','siteD','nFloors'].map(id => $(id));
-  const decisions = installDecisions(review, $('descText'), { guest: true, guestSubmit: local, guestFields, context: () => ({levels: $('nFloors').value}) });
+  const decisions = installDecisions(review, $('descText'), { guest: true, guestSubmit: local, guestFields, context: () => ({levels: $('nFloors').value, landKnown: Number($('siteW').value) > 0 && Number($('siteD').value) > 0}) });
+  // The size boxes answer the land's question too: the count of questions follows them.
+  for (const input of guestFields) input?.addEventListener('change', () => decisions.render());
   $('nFloors').addEventListener('input', decisions.render);
   decisions.render();
   local.addEventListener('click', event => {
@@ -584,6 +586,8 @@ async function openGuestWorkspace() {
     $('descText').focus();
   };
   $('guestCreate').addEventListener('click', writeBrief);
+  // Back from the sign-up card without an account: his description is here, not lost.
+  if (returnGuestBrief($('descText')) && !document.documentElement.classList.contains('acs-landing')) openPanel('acsTabMake');
   const revisionDialog = $('guestRevisionDialog');
   const revisionText = $('guestRevisionText');
   const revisionError = $('guestRevisionError');
@@ -955,7 +959,7 @@ const PROJECT_HINT = 'acs_guest_has_project_v2';
 const stored = key => { try { return localStorage.getItem(key); } catch { return null; } };
 const store = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
 const leftThisVisit = () => { try { return sessionStorage.getItem(INTRO_LEFT) === '1'; } catch { return false; } };
-const leave = () => { store(INTRO_KEY, '1'); try { sessionStorage.setItem(INTRO_LEFT, '1'); } catch {} };
+const leave = () => { store(INTRO_KEY, '1'); try { sessionStorage.setItem(INTRO_LEFT, '1'); } catch {} window.ACS_LANDING?.forget?.(); };
 // The open card: {project()} turns «تجوّل في الفيلا التجريبية» into «متابعة مشروعي» when the
 // visitor's own project is restored behind it.
 let intro = null;

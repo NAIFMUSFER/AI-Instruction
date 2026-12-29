@@ -100,12 +100,12 @@ CSS = r""".dc-panel{position:fixed;inset-block:0;inset-inline-end:0;width:min(96
 @media (max-width:520px){.dc-panel{width:100vw}.dc-field label{flex:0 0 72px}}
 """
 
-DOM = r"""<aside class="dc-panel" id="dcPanel" role="dialog" aria-label="Documentation"
+DOM = r"""<div class="dc-panel" id="dcPanel" role="dialog" aria-label="التوثيق"
   data-dc="panel">
   <div class="dc-head">
     <h3 id="dcTitle">Documentation</h3>
     <span class="acs-u-11"></span>
-    <button class="dc-btn" id="dcClose" aria-label="Close documentation">✕</button>
+    <button class="dc-btn" id="dcClose" aria-label="إغلاق التوثيق">✕</button>
   </div>
   <div class="dc-body" id="dcBody"></div>
   <div class="dc-foot">
@@ -116,7 +116,7 @@ DOM = r"""<aside class="dc-panel" id="dcPanel" role="dialog" aria-label="Documen
     <button class="dc-btn" id="dcRegenerate" data-dc-action="REGENERATE">Regenerate</button>
     <button class="dc-btn pri" id="dcExport" data-dc-action="EXPORT">Export</button>
   </div>
-</aside>
+</div>
 """
 
 BODY = r"""

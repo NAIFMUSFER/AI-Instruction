@@ -138,11 +138,13 @@ jobs:
                    tests/remediation/test_brief_counts.py \
                    tests/remediation/test_brief_frame.py \
                    tests/remediation/test_brief_reader.py \
+                   tests/remediation/test_facts.py \
                    tests/remediation/test_dock_count_by_use.py \
                    tests/remediation/test_setback_words.py \
                    tests/remediation/test_brief_plot.py \
                    tests/remediation/test_room_count_chat.py \
                    tests/remediation/test_requirement_mismatch_words.py \
+                   tests/remediation/test_reading_harness.py \
                    tests/remediation/test_review_plain_words.py \
                    tests/remediation/test_review_gates.py \
                    tests/remediation/test_room_minimums.py \
@@ -848,6 +850,8 @@ jobs:
                    tests/remediation/test_ai_cost_measure.py \
                    tests/remediation/test_opus56_readiness.py \
                    tests/remediation/test_spend_ledger_wiring.py \
+                   tests/remediation/test_facts_read.py \
+                   tests/remediation/test_reading_exam.py \
                    tests/remediation/test_workspace_job_lifecycle.py \
                    tests/remediation/test_designer_spend_steps.py \
                    tests/remediation/test_privacy_boundary.py \
@@ -1459,6 +1463,7 @@ jobs:
             tests/remediation/test_journey_client.mjs \
             tests/remediation/test_admin_journey_line.mjs \
             tests/remediation/test_admin_spend_line.mjs \
+            tests/remediation/test_admin_reading_exam.mjs \
             tests/remediation/test_spend_wait.mjs \
             tests/remediation/test_fb24_restart_page.mjs \
             tests/remediation/test_review_only_build.cjs \
@@ -1469,6 +1474,7 @@ jobs:
             tests/remediation/test_audit_clearance_constraints.mjs \
             tests/remediation/test_xr_stationary.mjs \
             tests/remediation/test_brief_decisions.mjs \
+            tests/remediation/test_said_parts.mjs \
             tests/remediation/test_audit_frontend_guards.js \
             tests/remediation/test_audit_frontend_panels.js \
             tests/remediation/test_audit_frontend_vertical.cjs \

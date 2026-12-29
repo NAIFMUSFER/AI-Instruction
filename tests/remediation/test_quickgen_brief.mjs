@@ -425,11 +425,25 @@ await check('Clarify a new free-text brief without changing it until a choice is
     assert.ok(b,label+' in '+dialog.textContent);b.click();
     assert.ok([...dialog.walk()].filter(n=>n.dataset.question).length<=1);
   }
+  // skips what is still open, up to the question named (or to the summary)
+  function skipTo(id){
+    while(!(id&&card(id))){
+      const skip=[...dialog.walk()].find(n=>n.tagName==='BUTTON'&&n._text==='تخطّي');
+      if(!skip)break;
+      skip.click();
+    }
+  }
   const words='فيلا بمجلس وغرفة طعام ومطبخ';
   type(words);
   assert.equal(field.value,words);
   assert.equal(panel.hidden,false);assert.ok(!dialog.open);
-  open(); assert.ok(card('dining'));
+  // The land, the street, the storeys and the bedrooms come first; each may be skipped.
+  $('cwWidth').value='20';$('cwDepth').value='25';$('cwLevels').value='';
+  type(words+' ');open();assert.ok(card('streetSide'),'the land in the boxes is not asked for again');pick('×');
+  $('cwWidth').value=$('cwDepth').value='';
+  type(words);open();
+  for(const id of ['dimensionScope','streetSide','villaLevels','villaBedrooms']){assert.ok(card(id),id);pick('تخطّي');}
+  assert.ok(card('dining'));
   pick('الضيوف');
   assert.ok(field.value.startsWith(words)&&!field.value.includes('باب مباشر'));
   pick('باب مباشر');
@@ -449,12 +463,12 @@ await check('Clarify a new free-text brief without changing it until a choice is
   assert.equal(saved.brief,field.value);
   assert.equal(saved.decisions.original,words);
   assert.match(saved.decisions.history.at(-1).previous,/سورًا/);
-  editor.fill(null);open();assert.ok(dialog.textContent.includes('بدون سور'));pick('تم');
+  editor.fill(null);open();skipTo();assert.ok(dialog.textContent.includes('بدون سور'));pick('تم');
   type('مجلس وغرفة طعام للعائلة فقط');open();assert.equal(card('dining'),null);pick('تم');
-  type('مستودع للاستلام والشحن');open();pick('مشتركان');
+  type('مستودع للاستلام والشحن');open();skipTo('docks');pick('مشتركان');
   assert.ok(field.value.includes('ساحة مشتركة'));
   pick('بدون سور');assert.match(field.value,/بدون سور/);pick('تم');
-  type('فيلا بسور خارجي');open();assert.equal(card('boundary'),null);assert.ok(card('height'));pick('×');
+  type('فيلا بسور خارجي');open();skipTo('height');assert.equal(card('boundary'),null);assert.ok(card('height'));pick('×');
   $('cwUnits').value='';type('عمارة ٣ أدوار فيها ٦ شقق');
   // A full design says the open question and may start all the same: listed, nothing opened.
   assert.deepEqual(editor.doubts(),['6 شقق للمبنى كله أو لكل دور؟']);assert.ok(!dialog.open);
@@ -464,15 +478,15 @@ await check('Clarify a new free-text brief without changing it until a choice is
   pick('كل دور');assert.equal($('cwUnits').value,'6');assert.equal($('cwUnitsScope').value,'per_level');
   pick('السابق');assert.match(card('scope').textContent,/6 شقق/);pick('المبنى كله');
   assert.equal($('cwUnitsScope').value,'total');
-  assert.doesNotMatch(field.value,/لكل دور/);pick('تخطّي');pick('تم');editor.checkDesign();assert.deepEqual(editor.doubts(),[]);
+  assert.doesNotMatch(field.value,/لكل دور/);skipTo();pick('تم');editor.checkDesign();assert.deepEqual(editor.doubts(),[]);
   $('cwLevels').value='';
   type('أرض ٢٠ في ٢٥ أبي عليها فيلا');open();
   assert.ok(card('dimensionScope'));pick('نعم، بالمتر');
-  pick('دوران');pick('٤ غرف نوم');pick('تخطّي');pick('تم');
+  skipTo('villaLevels');pick('دوران');pick('٤ غرف نوم');assert.ok(card('majlis'));skipTo('boundary');pick('تخطّي');pick('تم');
   open();assert.match(dialog.textContent,/موجز التصميم/);pick('تم');
   assert.doesNotMatch(field.value,/حدود الأرض:/);
   type(field.value+'\nوأبي مطبخ صافي ٥ × ٤ م');
-  open();assert.ok(card('boundary'));pick('تخطّي');pick('تم');
+  open();skipTo('boundary');assert.ok(card('boundary'));pick('تخطّي');pick('تم');
   type(field.value.replace('٢٠ في ٢٥','٣٠ في ٢٥'));
   assert.throws(()=>editor.checkDesign(),/قرار سابق/);
   assert.match(editor.doubts().join(),/قرار سابق/);
@@ -515,17 +529,19 @@ await check('Household handoff asks only remaining questions and requires consen
     guest.survey(true);
     assert.equal(guest.field.value,brief);
     guest.press('اعتمد التوزيع والإجمالي');
-    assert.match(guest.launch.textContent,/٢$/);
-    assert.match(guest.dialog.textContent,/السؤال ١ من ٢/);
+    assert.match(guest.launch.textContent,/٣$/);
+    assert.match(guest.dialog.textContent,/السؤال ١ من ٣/);
     guest.press('20 م');
-    assert.match(guest.dialog.textContent,/السؤال ٢ من ٢/);
+    assert.notEqual(guest.dialog.querySelector('[data-question="majlis"]'),null);
+    guest.press('بدون مجلس');
+    assert.match(guest.dialog.textContent,/السؤال ٣ من ٣/);
     assert.notEqual(guest.dialog.querySelector('[data-question="boundary"]'),null);
     guest.press('السابق');guest.press('التالي');
     guest.press('بدون سور');
     assert.match(guest.dialog.textContent,/موجز التصميم/);
     guest.press('مراجعة الأسئلة من البداية');guest.press('التالي');
     assert.ok(guest.dialog.querySelector('[data-question="villaBedrooms"]'));
-    assert.match(guest.dialog.textContent,/السؤال ٢ من ٣/);
+    assert.match(guest.dialog.textContent,/السؤال ٢ من ٤/);
     guest.press('×');
 
     // Handoff and draft recovery carry plain text, never the in-memory history.
@@ -612,6 +628,42 @@ await check('a new description after a ready design takes none of the ready desi
   editor.fill({brief: READY, requirements});
   assert.deepEqual(boxes(), ['', '', '4']);
   store.clear();
+});
+
+await check('two things that may not hold together are brought up once at a start, with «كلاهما صحيح», and never stop him',async()=>{
+  const {installDecisions}=await import('../../public/app/ui/brief-decisions.mjs');
+  const prior=globalThis.window;
+  globalThis.window={history:{state:null,replaceState(){}},addEventListener(){}};
+  try{
+    // the member's quick generation gives a list to keep doubts in, the visitor's page does not
+    for(const guest of [true,false]){
+      const mount=text=>{
+        const panel=new El('section'),field=new El('textarea');field.value=text;
+        const decisions=installDecisions(panel,field,{guest});decisions.render();
+        const dialog=panel.querySelector('dialog');
+        return {field,dialog,decisions,press:label=>[...dialog.walk()].find(n=>n.tagName==='BUTTON'&&n._text===label).click(),
+          start:()=>{const doubts=guest?null:[];decisions.check({quick:true,doubts});return doubts;}};
+      };
+      const said='عمارة سكنية ٣ أدوار على أرض ٣٠ في ٣٥ متر، شقتان في كل دور، مع مسبح ومصعد. ما أبي مسبح',label='كتبت «ما أبي مسبح» و«مسبح». أيهما تريد؟';
+      const left=mount(said);
+      assert.throws(left.start,/ما أبي مسبح/);
+      assert.ok(left.dialog.open&&left.dialog.querySelector('[data-question="clash"]'));
+      left.dialog.close();
+      assert.deepEqual(left.start(),guest?null:[label],'he left it open: the next press goes on, and the confirmation says it');
+      const kept=mount(said);
+      assert.throws(kept.start,/ما أبي مسبح/);
+      kept.press('كلاهما صحيح');
+      assert.deepEqual([kept.field.value,kept.start(),kept.decisions.doubts()],[said,guest?null:[],[]]);
+      const chosen=mount(said);
+      assert.throws(chosen.start,/ما أبي مسبح/);
+      chosen.press('بدون مسبح');
+      assert.equal(chosen.field.value,'عمارة سكنية ٣ أدوار على أرض ٣٠ في ٣٥ متر، شقتان في كل دور، مع مصعد. ما أبي مسبح');
+      assert.deepEqual(chosen.start(),guest?null:[]);
+      // the outside checker's two: his words tell the two apart, and nothing is asked
+      if(!guest)for(const text of ['فيلا دورين على أرض ٢٠ في ٢٥ متر، ٥ غرف نوم، بدون درج في الصالة، الدرج يكون عند المدخل','بيت دور واحد على أرض ٢٠ في ٢٥ متر، ٣ غرف نوم، ونبي درج للدور الثاني نبنيه بعدين'])
+        assert.deepEqual(mount(text).start(),guest?null:[],text);
+    }
+  }finally{globalThis.window=prior;}
 });
 
 console.log('QUICKGEN BRIEF: ' + passed + ' passed');

@@ -12,7 +12,10 @@ sentence and the code cannot drift apart again:
   for at upload; the start notice in the workspace says the same;
 - which AI company is asked first for which kind of building, from the routing itself;
 - render.yaml's ACS_DESIGNER_USER_IDS: «*» opens the designer to every account,
-  with the limits; a named account is exempt from them.
+  with the limits; a named account is exempt from them;
+- what it costs, how to begin and how to reach us (2026-12-29): pricing.html and
+  help.html say only what the owner decided and what the code does, and every
+  public page links to them.
 
 Offline: no network, no provider, no database.
 """
@@ -149,11 +152,23 @@ class WhichCompanyIsAskedFirst(unittest.TestCase):
                       "للفيلا ولكل نوع مبنى لا يذكره السطر التالي", arabic)
         # One door for a reading, a quick generation and a written edit (acs_understand._llm_text):
         # text asks the first company, a picture never does.
-        source = (ROOT / "acs_understand.py").read_text(encoding="utf-8")
-        self.assertIn('if content is None and OA.enabled() and primary_cfg.provider == "anthropic":', source)
+        import acs_understand as U
+        with patch.object(OA, "enabled", lambda: True), patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-ant-" + "f" * 40}):
+            self.assertIs(U.text_service()[0], OA)
+        self.assertIn("to = text_service()[0] if content is None else None",
+                      (ROOT / "acs_understand.py").read_text(encoding="utf-8"))
         self.assertIn("المخطط الذي ترفعه، سواء طلبت قراءته أو تصميمًا كاملًا منه", arabic)
         for gone in ("احتياطيًا", "acts as a backup", "is the default for text"):
             self.assertNotIn(gone, PRIVACY)
+
+    def test_the_reading_of_facts_is_not_switched_on_before_the_page_names_its_company(self):
+        """That reading asks one company by name (acs_facts_read.SERVICE); the page says «قراءة وصفك» goes to
+        the other one first. The switch in render.yaml stays 0 until the page says it."""
+        import acs_facts_read as FR
+        switch = re.search(r"- key: ACS_READING_FACTS\n\s+value: \"(\d)\"", (ROOT / "render.yaml").read_text(encoding="utf-8"))
+        first = re.search(r"<strong>إلى Anthropic أولًا:</strong>(.*?)</li>", PRIVACY, re.S).group(1)
+        self.assertEqual(FR.SERVICE, "text")
+        self.assertTrue(switch.group(1) == "0" or "قراءة وصفك" in first, "the page sends a reading to another company than the code")
 
     def test_either_company_may_receive_the_text(self):
         for words, page in (("قد يصل وصفك إلى أيٍّ منهما", ARABIC), ("إن لم تستطع الشركة الأولى أن تبدأ طلبًا مكتوبًا أرسلناه إلى الأخرى", ARABIC),
@@ -183,6 +198,111 @@ class TheTermsAndTheFiles(unittest.TestCase):
         import acs_auth_gateway as GATEWAY
         for parts in GATEWAY._EXPORT_PARTS.values():
             self.assertNotRegex(parts, r"content|bytes_b64|data_url", "the copy lists files, never their contents")
+
+
+class PricesHelpAndContact(unittest.TestCase):
+    """A new visitor could not tell who we are, what it costs or how to reach us
+    (outside check, 2026-12-29)."""
+
+    LINKS = ("/pricing.html", "/help.html", "/privacy.html#contact", "/terms.html", "/privacy.html")
+    MAIL = 'href="mailto:whili9070@gmail.com"'
+
+    @staticmethod
+    def page(name):
+        path = ROOT / "public" / name
+        return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+    def test_the_two_pages_are_static_pages_of_the_same_family(self):
+        for name in ("pricing.html", "help.html"):
+            html = self.page(name)
+            self.assertTrue(html, name + " exists")
+            self.assertIn('<html lang="ar" dir="rtl">', html)
+            self.assertIn('<link rel="stylesheet" href="/privacy.css">', html)
+            self.assertIn('<meta name="robots" content="index,follow">', html)
+            self.assertNotRegex(html, r"<script|<style|\sstyle=|\son[a-z]+=|https?://", name + ": nothing the CSP would drop")
+            self.assertIn('<a href="/?intro=1">الرئيسية</a>', html)
+            self.assertIn(self.MAIL, html, name + ": how to reach us, on the page itself")
+            toml = (ROOT / "netlify.toml").read_text(encoding="utf-8")
+            self.assertIn("for = '/%s'" % name, toml)
+            self.assertIn("https://acscube.com/%s<" % name, self.page("sitemap.xml"))
+
+    def test_the_price_page_says_what_the_owner_decided_and_nothing_else(self):
+        text = plain(self.page("pricing.html"))
+        for words in ("لا يُطلب منك أي دفع في الفترة التجريبية، ولا يستقبل الموقع أي مبلغ",
+                      "المسودة المجانية على جهازك بلا حساب",
+                      "أول تصميم كامل بالمصمم الذكي مجاني لكل حساب جديد",
+                      "يُحتسب التصميم حين تُحفظ نسخته في مشروعك، ولا يُحتسب إن لم يكتمل",
+                      "الأمثلة الجاهزة مجانية",
+                      "أول عشرة عملاء يدفعون",
+                      "99 ريالًا",
+                      "مشروع سكني (فيلا أو بيت)",
+                      "قبل ضريبة القيمة المضافة",
+                      "ننشر أسعار المباني الأخرى في هذه الصفحة قبل أن نطلب أي دفع",
+                      "تصميم مبدئي", "مكتب هندسي مرخّص"):
+            self.assertIn(words, text)
+        self.assertEqual(sorted(set(re.findall(r"\d+", re.sub(r"آخر تحديث: \S+ \S+ \S+|whili9070", "", text)))), ["99"],
+                         "one price, and no other number that reads as one")
+        # Not decided, or not ours to claim: delivery times, refunds, the code, other companies.
+        for words in ("استرداد", "استرجاع", "دقيقة", "ساعة", "خلال أيام", "كود البناء", "منافس", "الأرخص", "ضمان", "199", "49"):
+            self.assertNotIn(words, text)
+
+    def test_the_first_full_design_is_free_in_the_code_too(self):
+        self.assertGreaterEqual(DW.PER_ACCOUNT, 1)
+        self.assertGreaterEqual(DW.per_account_limit(), 1)
+
+    def test_the_help_page_names_the_controls_the_site_has(self):
+        html = self.page("help.html")
+        text = plain(html)
+        for heading in ("كيف تبدأ", "ماذا يضيف الحساب", "إذا تعطّل شيء", "تواصل معنا"):
+            self.assertIn(heading, text)
+        source = plain(self.page("index.html")) + "".join(
+            path.read_text(encoding="utf-8") for path in sorted((ROOT / "public/app").rglob("*.*js"))
+            if "generated" not in path.parts)
+        named = set(re.findall(r"«([^»]+)»", text))
+        self.assertGreaterEqual(len(named), 7, "the page names the buttons to press")
+        self.assertEqual([label for label in sorted(named) if label not in source], [], "each is on a control of the site")
+        for words in ("بلا حساب", "على جهازك وحده", "مسح بيانات الموقع"):
+            self.assertIn(words, text)
+
+    def test_every_public_page_links_to_them(self):
+        index = self.page("index.html")
+        landing = index[index.index('id="guestIntro"'):index.index("END THE VISITOR'S LANDING")]
+        card = index[index.index('class="auth-privacy"'):]
+        card = card[:card.index("</nav>")]
+        for name, html, links in (("the first page", landing, self.LINKS), ("the sign-in card", card, self.LINKS),
+                                  ("terms", self.page("terms.html"), [x for x in self.LINKS if x != "/terms.html"]),
+                                  ("privacy", self.page("privacy.html"), ("/pricing.html", "/help.html", "#contact", "/terms.html")),
+                                  ("install", self.page("install/index.html"), self.LINKS), ("404", self.page("404.html"), self.LINKS),
+                                  ("pricing", self.page("pricing.html"), self.LINKS[1:]), ("help", self.page("help.html"), self.LINKS[:1] + self.LINKS[2:])):
+            for link in links:
+                self.assertIn('href="%s"' % link, html, "%s links to %s" % (name, link))
+
+    def test_the_sign_up_card_says_what_is_free_and_where_the_terms_are(self):
+        index = self.page("index.html")
+        line = re.search(r'<p id="acsAuthFree"[^>]*hidden[^>]*>(.*?)</p>', index)
+        self.assertIsNotNone(line)
+        self.assertIn("أول تصميم كامل بالمصمم الذكي مجاني، ولا يُطلب منك أي دفع في الفترة التجريبية", plain(line.group(1)))
+        self.assertIn('href="/terms.html"', line.group(1))
+
+
+class OneLookOnThePagesAroundTheSite(unittest.TestCase):
+    """Outside check 2026-12-29: the terms and the privacy page were blue beside a green
+    site, and one page mixed ١٨ and «القسم ٦» with 24 and 25."""
+
+    PUBLIC = ROOT / "public"
+    PAGES = ("terms.html", "privacy.html", "pricing.html", "help.html", "404.html", "install/index.html")
+
+    def test_their_accent_is_the_site_green_in_both_themes(self):
+        def values(sheet, name):
+            css = (self.PUBLIC / sheet).read_text(encoding="utf-8")
+            return re.findall(r"--%s:(#[0-9a-f]{6})" % name, css)
+        self.assertEqual(sorted(values("privacy.css", "accent")), sorted(values("not-found.css", "primary")))
+        self.assertIn(values("not-found.css", "primary")[0], values("app/styles/app.css", "ui-primary"))
+
+    def test_their_numbers_are_written_in_one_kind_of_digits(self):
+        for name in self.PAGES:
+            body = (self.PUBLIC / name).read_text(encoding="utf-8").split("<body", 1)[1]
+            self.assertEqual(re.findall(r"[^<>\n]{0,20}[٠-٩][^<>\n]{0,20}", re.sub(r"<!--.*?-->", "", body, flags=re.S)), [], name)
 
 
 class DesignerAccounts(unittest.TestCase):
@@ -270,7 +390,9 @@ class WhoRunsAcsAndHowToReachIt(unittest.TestCase):
             html = (ROOT / "public" / page).read_text(encoding="utf-8")
             nav = html.split('<nav class="return-nav"', 1)[1].split('</nav>', 1)[0]
             self.assertIn('href="/?signin=1"', nav)
-            self.assertIn('href="/"', nav)
+            # «/» opens the studio for whoever closed the first page before (outside check 2026-12-29).
+            self.assertIn('<a href="/?intro=1">الرئيسية</a>', nav)
+            self.assertNotRegex(html, r'<a href="/">[^<]*الرئيسية')
             self.assertNotIn('target="_blank"', nav)
         self.assertIn(link, WORKSPACE_UI)
         self.assertIn('<a href="/privacy.html#contact">تواصل معنا</a>',

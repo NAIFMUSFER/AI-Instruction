@@ -1,7 +1,11 @@
 // An explicit, one-use handoff from the visitor to the owner of a private project.
 // Never use localStorage as a fallback. It is shared across tabs and accounts.
 const lifetime=15*60*1000;
-const key='acs_carry_brief', stamp='acs_carry_origin';
+const key='acs_carry_brief', stamp='acs_carry_origin', account='acs_supabase_session_v1';
+// What may lie between the description and the project: the sign-in card, the pages it links to, and the
+// first page, which their «الرئيسية» opens (boot/engine-guard.js carriedFor keeps the same list).
+const reading=['/','/terms.html','/privacy.html','/pricing.html','/help.html','/install/'];
+const onTheWay=url=>{const u=new URL(url);return u.searchParams.get('signin')==='1' || reading.includes(u.pathname);};
 function clear(){
   sessionStorage.removeItem(key);
   sessionStorage.removeItem(stamp);
@@ -14,7 +18,10 @@ export function carryGuestBrief(event,field,failed){
   try{
     clear();
     if(!text)return;
-    sessionStorage.setItem(stamp,JSON.stringify({at:Date.now(),entry:globalThis.navigation?.currentEntry?.key}));
+    // An account already open in this browser may be another person's: its project is asked about first.
+    // (ACS_AUTH.loadSession() answers null on the visitor's page, whoever is signed in.)
+    sessionStorage.setItem(stamp,JSON.stringify({at:Date.now(),entry:globalThis.navigation?.currentEntry?.key,
+      open:!!localStorage.getItem(account)}));
     sessionStorage.setItem(key,text);
   }catch{
     try{clear();}catch{}
@@ -24,7 +31,8 @@ export function carryGuestBrief(event,field,failed){
     }
   }
 }
-export function takeGuestBrief(){
+// ``back``: taken by the visitor's own page, which may be the very one the words left.
+export function takeGuestBrief(back=false){
   try{localStorage.removeItem(key);}catch{}
   try{
     const text=sessionStorage.getItem(key), raw=sessionStorage.getItem(stamp);
@@ -35,14 +43,38 @@ export function takeGuestBrief(){
     if(age<0 || age>=lifetime)return null;
     // sessionStorage can be copied when a window is opened. Require this history's
     // originating entry where supported. A sign-in redirect may sit between them.
-    if(origin.entry){
+    // Google's page empties the list of entries; the tab that left for Google and came back with
+    // the answer to that very request is the same tab (boot/engine-guard.js marks both ends).
+    const google=Number.isSafeInteger(origin.google) && origin.google===globalThis.ACS_AUTH?.googleTrip();
+    if(origin.entry && !google){
       const nav=globalThis.navigation;
-      const previous=nav.entries().slice(0,nav.currentEntry.index);
+      const previous=nav.entries().slice(0,nav.currentEntry.index+(back?1:0));
       const index=previous.findIndex(e=>e.key===origin.entry);
-      if(index<0 || previous.slice(index+1).some(e=>new URL(e.url).searchParams.get('signin')!=='1'))return null;
+      if(index<0 || previous.slice(index+1).some(e=>!onTheWay(e.url)))return null;
     }
-    return {text,expires:origin.at+lifetime};
+    return {text,expires:origin.at+lifetime,open:origin.open!==false};
   }catch{return null;}
+}
+// He left the sign-up card without signing up: his words are in the visitor's box again.
+export function returnGuestBrief(field){
+  if(!field || field.value.trim())return false;
+  const copy=takeGuestBrief(true);
+  if(!copy)return false;
+  field.value=copy.text;field.dispatchEvent(new Event('input',{bubbles:true}));
+  return true;
+}
+
+// Says where the words came from, for as long as they are the ones he wrote before signing in.
+function fill(editor,field,text){
+  const line=document.createElement('p'),drop=document.createElement('button');
+  line.id='cwGuestFilled';line.className='cw-guest-filled';
+  drop.id='cwDropGuestBrief';drop.type='button';drop.textContent='إزالته';drop.setAttribute('aria-label','إزالة الوصف المنقول');
+  line.append('هذا وصفك الذي كتبته قبل الدخول. ',drop);
+  editor.setGuestBrief(text);
+  field.before(line);
+  const leave=()=>{if(field.value===text)return;line.remove();field.removeEventListener('input',leave);};
+  field.addEventListener('input',leave);
+  drop.onclick=()=>{editor.setGuestBrief('');field.focus();};
 }
 
 let pending;
@@ -60,10 +92,18 @@ export function bindGuestBrief(project){
     const field=document.getElementById('cwBrief'), selector=document.getElementById('cwProject');
     const owned=()=>valid() && selector.value===project && selector.selectedOptions[0]?.dataset.shared==='false';
     if(!owned() || !field || field.value.trim()===handoff.text){pending=null;return;}
+    const fits=!(field.maxLength>0 && handoff.text.length>field.maxLength);
+    // The account he opened from the card, its project's description empty and on the screen: his
+    // words go in, as if typed. They are saved and reviewed like typed ones; no design starts.
+    if(!handoff.open && !field.value.trim() && fits && field.offsetParent){
+      pending=null;fill(editor,field,handoff.text);return;
+    }
     const box=document.createElement('section');
     box.id='cwGuestTransfer';box.className='cw-card';box.setAttribute('aria-label','نقل وصف الزائر');
     const message=document.createElement('p');
-    message.textContent='لديك وصف من تجربة الزائر. هل تريد استخدامه في «'+selector.selectedOptions[0].dataset.name+'»؟ سنُبقي أي وصف حالي كما هو.';
+    const mail=window.ACS.authSession?.user?.email;
+    message.textContent='لديك وصف من تجربة الزائر. هل تريد استخدامه في «'+selector.selectedOptions[0].dataset.name+'»؟ سنُبقي أي وصف حالي كما هو.'+
+      (handoff.open&&mail?' الحساب المفتوح هنا: '+mail+'.':'');
     const actions=document.createElement('div');actions.className='cw-actions';
     const use=document.createElement('button'), cancel=document.createElement('button');
     use.id='cwUseGuestBrief';use.type=cancel.type='button';use.className='cw-primary';
@@ -77,7 +117,7 @@ export function bindGuestBrief(project){
       window.removeEventListener('pagehide',discard);
       window.removeEventListener('storage',checkAccount);
     };
-    const checkAccount=event=>{if((!event.key || event.key==='acs_supabase_session_v1')&&!valid())discard();};
+    const checkAccount=event=>{if((!event.key || event.key===account)&&!valid())discard();};
     const timer=setTimeout(discard,handoff.expires-Date.now());
     selector.addEventListener('change',discard);
     window.addEventListener('pagehide',discard);
@@ -88,7 +128,7 @@ export function bindGuestBrief(project){
       discard();
       if(!allowed)return;
       editRequest();
-      if(field.value.trim() || (field.maxLength>0 && handoff.text.length>field.maxLength)){
+      if(field.value.trim() || !fits){
         editor.offerGuestCopy(handoff.text);
         const copy=document.querySelector('#cwBriefStarters details:last-of-type');
         if(copy){copy.open=true;copy.querySelector('textarea')?.focus();}
