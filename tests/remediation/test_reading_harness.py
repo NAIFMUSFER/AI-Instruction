@@ -339,6 +339,15 @@ class Answers(R.Fake):
         return {**super().request(row), **({"act": act} if act else {})}
 
 
+class Paid(Answers):
+    """The fake where a paid service would stand: its records are no dry run's."""
+    live = True
+
+    def __init__(self, service):
+        super().__init__(service)
+        self.acts, self.name = (None,) * 40, "own %s" % service
+
+
 def rows(n):
     """n short texts of their own, with labels."""
     return [{"id": "own%d" % i, "type": "villa", "text": "فيلا فيها %d غرف نوم وصالة" % i, "not_requests": [],
@@ -513,6 +522,21 @@ class TheRun(unittest.TestCase):
         for out in (self.runs, self.runs / "a" / "b"):
             self.assertIn("refused", self.main("--texts", path, "--out", out, code=2))
 
+    def test_the_paid_runs_stand_in_one_folder(self):
+        path = self.file(rows(2))
+        self.main("--texts", path, "--out", self.runs / "dry")
+        live = lambda out, *more, code=0: self.main("--texts", path, "--out", out, "--live", "--stop-at", 1, *more, code=code)
+        with mock.patch.dict(os.environ, {"ACS_ENV": "", "CI": "", "GITHUB_ACTIONS": ""}), mock.patch.object(R, "Live", Paid):
+            self.assertIn("--new-runs", live(self.runs / "a", code=2), "a dry run is no mark of the money")
+            self.assertFalse((self.runs / "a" / "1.json").exists())
+            self.assertIn("spent=0.00$ in 2 folders", live(self.runs / "a", "--new-runs"), "what the dry run counts was never paid")
+            self.assertIn("spent=0.05$", live(self.runs / "b"))
+            self.assertIn("refused", live(self.runs / "c", "--new-runs", code=2))
+            self.assertIn("refused", live(self.runs.parent / "elsewhere" / "a", code=2))
+        self.assertEqual((R.spent(self.runs, live=True), R.spent(self.runs)), (10.0, 15.0))
+        (self.runs / "b" / "1.json").write_text("{broken", encoding="utf-8")
+        self.assertEqual(R.spent(self.runs, live=True), 7.5 + R.UNKNOWN_CENTS, "a record nobody can read may have been paid")
+
     # ── what leaves, and what is told ──
     def test_a_paid_run_does_not_start_here(self):
         path = self.file(rows(1))
@@ -536,6 +560,8 @@ class TheRun(unittest.TestCase):
         self.assertIn("texts 2: read 2, failed 0", said)        # its worker refuses to answer beside a key
         self.assertIn("requests outside the fake: 0", said)
         self.assertEqual(calls, [])
+        with mock.patch.object(FAKE, "asked_outside", []), mock.patch.object(R, "Fake", lambda *_: answers("call")):
+            self.assertIn("requests outside the fake: 1", self.main("--texts", path, "--out", self.runs / "b"), "the worker counts too")
         with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "none"}), self.assertRaises(RuntimeError), \
                 mock.patch.object(FAKE, "shut_the_network"):
             FAKE.read_facts("نص", raw="{}")
@@ -568,12 +594,63 @@ class TheRun(unittest.TestCase):
             self.assertNotRegex((self.runs / name / "score").read_text(encoding="utf-8"), arabic)
         beside = [p.name for p in self.runs.iterdir()]
         self.assertEqual(sorted(beside), [".lock", "texts", "unseen"])
-        self.assertIn("own", self.main("--texts", self.file(rows(1)), "--out", self.runs / "d", "--fault", "number:1"))
+        own = self.file(rows(1))
+        self.assertNotIn("own", self.main("--texts", own, "--out", self.runs / "d", "--fault", "number:1"), "no file but the 330 shows its words by itself")
+        self.assertRegex(self.main("--texts", own, "--replay", self.runs / "d", "--show"), arabic)
+        self.assertNotRegex(self.main("--texts", self.file(rows(1), "unseen"), "--replay", self.runs / "d", "--show"), arabic)
         broken = self.runs.parent / "unseen.jsonl"
-        broken.write_text(json.dumps({"id": "own1", "text": "فيلا", "facts": [{"kind": "سر"}], "not_requests": []}, ensure_ascii=False), encoding="utf-8")
+        broken.write_text("{فيلا", encoding="utf-8")
         said = self.main("--texts", broken, "--out", self.runs / "e", code=1)
-        self.assertEqual(said.strip().splitlines()[-1], "[reading] failed: KeyError")
+        self.assertEqual(said.strip().splitlines()[-1], "[reading] failed: JSONDecodeError")
         self.assertNotRegex(said, arabic)
+
+    def test_the_counts_name_nothing_that_is_his(self):
+        text = "فيلا فيها غرفة في الدور السابع"
+        room = {"kind": "rooms", "role": "bedroom", "quote": "غرفة", "scope": "storey:7", "scope_quote": "الدور السابع"}
+        lines = R.summary(S.score([item({"id": "x", "type": "villa", "text": text, "facts": [room], "not_requests": []}, reply([room], None))]))
+        self.assertIn("by_scope storey  facts 1  right 1", lines)
+        odd = {"id": "own9", "type": "villa", "text": text, "not_requests": [],
+               "facts": [{"kind": "سر", "quote": "فيلا"}, {"kind": "كنز", "quote": "غرفة"}, {"kind": "rooms", "role": "room", "scope": "سر", "quote": "غرفة"}]}
+        said = self.main("--texts", self.file([odd]), "--out", self.runs / "a")
+        self.assertNotRegex(said, "[\u0600-\u06ff]")
+        self.assertIn("by_kind other shape  facts 2  unscored 2\n", said)
+        self.assertIn("by_scope other shape  facts 1  unscored 1\n", said)
+
+    def test_a_label_that_cannot_be_scored_stops_the_run_before_a_request(self):
+        for odd in ({"facts": [{"kind": "سر"}]}, {"facts": [{"kind": "annex", "quote": None}]}, {"facts": [{"kind": "rooms", "role": ["سر"], "quote": "فيلا"}]}, {"not_requests": None}):
+            path = self.file(rows(2) + [{**rows(1)[0], "id": "own9", **odd}])
+            with mock.patch.object(R, "ask", side_effect=AssertionError("asked")):
+                said = self.main("--texts", path, "--out", self.runs / "a", code=2)
+            self.assertRegex(said, r"^\[reading\] refused: the labels of text 3 cannot be scored: [A-Za-z]+Error\n$")
+        some = rows(2)
+        some[1]["facts"].append({"kind": "rooms", "role": "kitchen", "quote": "مطبخ"})    # words that are not in his text
+        self.assertIn("2 texts of 2, 1 of them with a label out of the prompt's shape", self.main("--texts", self.file(some), "--out", self.runs / "a"))
+
+    def test_a_run_of_the_first_texts_gives_no_verdict(self):
+        path = self.file(rows(3))
+        said = self.main("--texts", path, "--out", self.runs / "a", "--first", 2, code=3)
+        self.assertIn("gate: no verdict: 1 texts of the files were left out\n", said)
+        self.assertIn("gate: passed", self.main("--texts", path, "--out", self.runs / "a"))
+
+    def test_lines_on_no_label_wait_for_the_count_of_a_reader(self):
+        some = rows(2)
+        for row in some:
+            row["facts"].pop()                                  # «وصالة» is read, and no label holds it
+        path, folder = self.file(some), self.folder()
+        for n, row in enumerate(rows(2), 1):
+            R._write(folder / ("%d.json" % n), {"text_key": R.text_key(row["text"]), "by": "fake text", "state": "done", "usage": {"cents": 1}, "seconds": 1, "error": None,
+                                                "raw": json.dumps(L.as_reply(row), ensure_ascii=False)})
+        self.assertIn("gate: no verdict: 2 lines stand on no label and wait for a reader", self.main("--texts", path, "--out", folder))
+        for count, verdict in (("0", "gate: passed"), ("1", "gate: missed: wrong at most 1 %")):
+            self.assertIn(verdict, self.main("--texts", path, "--replay", folder, "--false", count))
+        for count in ("3", "1:1", "x", "-1"):
+            self.assertIn("refused", self.main("--texts", path, "--replay", folder, "--false=" + count, code=2))
+        self.assertIn("refused", self.main("--texts", path, "--out", folder, "--false", "0", code=2))
+        scored = {"extra": {"no_label": 4, "no_label_hard": 2}}
+        self.assertEqual([R._by_hand(words, scored) for words in ("0", "2:0", "3:1", "4:2")], [(0, 0), (2, 0), (3, 1), (4, 2)])
+        for words in ("2", "3:0", "4:1"):                       # the two of plot, storeys or ruled out are among them, or are not told
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                R._by_hand(words, scored)
 
 
 if __name__ == "__main__":

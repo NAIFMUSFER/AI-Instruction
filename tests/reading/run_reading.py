@@ -1,18 +1,24 @@
 """The run of the reading harness: many descriptions through the reading, one by one, and their score.
 
     python3 tests/reading/run_reading.py --texts PATH… --out RUNS/<name> [--service text|design] [--first N]
-            [--fault KIND:RATE] [--live --stop-at USD] [--replay DIR] [--hidden]
+            [--fault KIND:RATE] [--live --stop-at USD [--new-runs]] [--replay DIR [--false N[:M]]] [--hidden | --show]
 
 Without ``--live`` nothing is sent: every provider key leaves the environment before the first worker starts,
 and the answers are made from the labels (fake_reader.py). ``--fault`` spoils a share of them.
 
 ``--live`` sends paid requests, through the product's own process runner, and needs ``--stop-at``. The money
-of all runs together is the sum of every record in every folder beside ``--out``. A record is on the disk
-before its request leaves, and counts at the most it can cost until its price is known: a crash, a kill or
-a restart cannot make it cheaper. No text is sent twice. Three requests in a row without an answer end the
-run; started again, it goes on with the next text.
+of all runs together is the sum of every paid record in every folder beside ``--out``: they all stand in one
+folder of runs, which the first of them opens with ``--new-runs`` and which every later one must find. A
+record is on the disk before its request leaves, and counts at the most it can cost until its price is
+known: a crash, a kill or a restart cannot make it cheaper. One folder sends no text twice; another folder
+pays for it again. Three requests in a row without an answer end the run; started again, it goes on with the
+next text. Every label is tried before the first request.
 
-``--hidden`` prints and stores counts alone outside the folder of the run.
+A line of a reading on words that no label covers waits for a reader: the verdict is held back until
+``--replay DIR --false N:M`` says that N of them are false, M of these in plot, storeys or ruled out.
+
+Only the 330 texts of corpus/ show their words here. Of every other file (``--hidden``, or without
+``--show``) counts alone are printed and stored outside the folder of the run; ``unseen`` is never shown.
 """
 from __future__ import annotations
 
@@ -39,6 +45,7 @@ CEILING_USD = 9.0                                          # the owner's, for al
 UNKNOWN_CENTS = 20.0                                       # the most one request can cost: a record nobody can read
 WALL_S = 45
 LOCK = ".lock"                                             # held by a run, and left as the mark of a folder of runs
+PAID = ".paid"                                             # the mark of the one folder whose runs share the owner's money
 
 
 class Stop(SystemExit):
@@ -85,9 +92,15 @@ def cents(record):
     return UNKNOWN_CENTS if worst is None else worst
 
 
-def spent(runs):
-    """Cents of every record in every folder of ``runs``, read from the disk each time."""
-    return sum(cents(_load(path)) for folder in runs.iterdir() if folder.is_dir() for path in _records(folder))
+def _is_dry(record):
+    return bool(record) and str(record.get("by")).startswith(Fake.word)
+
+
+def spent(runs, live=False):
+    """Cents of every record in every folder of ``runs``, read from the disk each time. ``live``: without
+    those of the dry runs, which nobody paid."""
+    records = [_load(path) for folder in runs.iterdir() if folder.is_dir() for path in _records(folder)]
+    return sum(cents(record) for record in records if not (live and _is_dry(record)))
 
 
 def _write(path, record):
@@ -123,11 +136,11 @@ def text_key(text):
 # ── who answers ──────────────────────────────────────────────────────────────
 class Fake:
     """The dry run's service."""
-    target, live = FAKE.TARGET, False
+    target, live, word = FAKE.TARGET, False, "fake "
 
     def __init__(self, service, fault=None):
         self.service, self.fault = service, fault
-        self.name = "fake %s%s" % (service, " %s:%g" % fault if fault else "")
+        self.name = self.word + "%s%s" % (service, " %s:%g" % fault if fault else "")
 
     def worst(self, text):
         return FAKE.WORST_CENTS
@@ -183,6 +196,7 @@ def ask(answers, row, path, worst):
         got = default_runner().run(answers.target, {"text": row["text"], "max_provider_calls": 1, "service": answers.service, **answers.request(row)},
                                    timeout_s=WALL_S)
         raw, usage = got.get("raw"), got.get("usage")
+        FAKE.asked_outside.extend([1] * got.get("asked_outside", 0))    # what the worker of a dry run tried
     except Exception as exc:                               # noqa: BLE001 - every failure is a record with its money
         usage, error = _failure(exc)
     seconds = time.monotonic() - began
@@ -219,7 +233,39 @@ def items(rows, folder):
     return out
 
 
-def summary(scored):
+def checked(rows):
+    """How many of the texts have a label out of the prompt's shape. A label that cannot be scored stops the
+    run here: once the requests are paid it is too late."""
+    out = 0
+    for n, row in enumerate(rows, 1):
+        try:
+            S.score([{"row": row, "reading": F.check(row["text"], F.parse(json.dumps(L.as_reply(row)))), "error": None}])
+            out += bool(L.problems(row))
+        except Exception as exc:                           # noqa: BLE001 - its message may hold his words
+            raise Stop("the labels of text %d cannot be scored: %s" % (n, type(exc).__name__)) from None
+    return out
+
+
+def _folded(part, known):
+    """The numbers of a table without the names that only a label has, nor the number of a storey."""
+    out = {}
+    for name, numbers in part.items():
+        name = "storey" if name.startswith("storey:") else name if name in known else "other shape"
+        out[name] = {k: n + out.get(name, {}).get(k, 0) for k, n in numbers.items()}
+    return sorted(out.items())
+
+
+def _verdict(scored, by_hand):
+    passed, missed = S.gate(scored, by_hand)
+    if passed is not None:
+        return "passed" if passed else "missed: " + "; ".join(missed)
+    lines = scored["extra"]["no_label"] if by_hand is None else 0
+    waits = [words % n for n, words in ((scored["left_out"], "%d texts of the files were left out"), (scored["not_read"], "%d texts were never tried"),
+                                        (lines, "%d lines stand on no label and wait for a reader (details of the run, then --replay with --false)")) if n]
+    return "no verdict: " + "; ".join(waits) + ("; missed so far: " + "; ".join(missed) if missed else "")
+
+
+def summary(scored, by_hand=None):
     """The score in lines that hold no word of any text."""
     share = lambda n: "%d (%.1f %%)" % (n, 100 * n / scored["facts"]) if scored["facts"] else str(n)
     lines = ["texts %(texts)d: read %(read)d, failed %(failed)d, never tried %(not_read)d" % scored,
@@ -228,11 +274,11 @@ def summary(scored):
              "wrong where none may be: " + ", ".join("%s %d" % x for x in scored["hard"].items()),
              "beside them: " + ", ".join("%s %d" % x for x in scored["extra"].items()),
              "seconds: half within %(p50)s, nine of ten within %(p90)s" % scored["seconds"], "cost: %.2f$" % (scored["cents"] / 100)]
-    for title in ("by_kind", "by_scope"):
-        lines += ["%s %s" % (title, name) + "".join("  %s %d" % (k, n) for k, n in part.items() if n) for name, part in scored[title].items()]
-    passed, missed = S.gate(scored)
-    lines.append("gate: " + ("no verdict yet, %d texts were never tried" % scored["not_read"] if passed is None
-                             else "passed" if passed else "missed: " + "; ".join(missed)))
+    for title, known in (("by_kind", {"type", *F.KINDS}), ("by_scope", {"building", *F.SPEC["scopes"]})):
+        lines += ["%s %s" % (title, name) + "".join("  %s %d" % (k, n) for k, n in part.items() if n) for name, part in _folded(scored[title], known)]
+    if by_hand:
+        lines.append("read by hand: %d of the lines on no label are false, %d of them in plot, storeys or ruled out" % by_hand)
+    lines.append("gate: " + _verdict(scored, by_hand))
     return lines
 
 
@@ -273,7 +319,7 @@ def run(rows, folder, answers, stop_usd, say=print):
             raise Stop("record %d of the folder was answered by another service, prompt or fault" % n)
         if known and (not not_sent(known) or known["error"].get("code") == "FACTS_TOO_LONG"):
             continue
-        so_far = spent(runs)
+        so_far = spent(runs, answers.live)
         try:
             worst = _amount(answers.worst(row["text"]))
         except ValueError as exc:                          # PlanError: there is no request to send
@@ -307,8 +353,11 @@ def _arguments(argv):
     parse.add_argument("--fault")
     parse.add_argument("--live", action="store_true")
     parse.add_argument("--stop-at", type=float)
+    parse.add_argument("--new-runs", action="store_true")
     parse.add_argument("--replay", type=Path)
+    parse.add_argument("--false")
     parse.add_argument("--hidden", action="store_true")
+    parse.add_argument("--show", action="store_true")
     return parse.parse_args(argv)
 
 
@@ -325,9 +374,26 @@ def _fault(words):
     return kind, rate
 
 
+def _by_hand(words, scored):
+    """(how many lines on no label are false, how many of them in plot, storeys or ruled out), or None."""
+    if words is None:
+        return None
+    false, _, hard = words.partition(":")
+    lines, worst = scored["extra"]["no_label"], scored["extra"]["no_label_hard"]
+    if not false.isdigit() or hard and not hard.isdigit():
+        raise Stop("--false takes N or N:M, M of the N in plot, storeys or ruled out")
+    if int(false) and worst and not hard:
+        raise Stop("%d of the lines on no label are in plot, storeys or ruled out: --false N:M says how many of the N are" % worst)
+    false, hard = int(false), int(hard or 0)
+    if false > lines or hard > min(false, worst) or false - hard > lines - worst:
+        raise Stop("there are %d lines on no label, %d of them in plot, storeys or ruled out" % (lines, worst))
+    return false, hard
+
+
 def main(argv=None):
     args = _arguments(argv)
-    args.hidden = args.hidden or any(p.stem == "unseen" for p in args.texts)
+    ours = {p.resolve() for p in L.CORPUS}
+    args.hidden = args.hidden or any(p.stem == "unseen" for p in args.texts) or not (args.show or all(p.resolve() in ours for p in args.texts))
     try:
         return _main(args)
     except Exception as exc:                               # noqa: BLE001
@@ -348,14 +414,18 @@ def _main(args):
             raise Stop("--live takes neither --fault nor --replay")
     elif args.stop_at is not None and not args.stop_at > 0:
         raise Stop("--stop-at is an amount over 0")
+    if args.false is not None and not args.replay:
+        raise Stop("--false counts what a reader found in the lines of a run: it goes with --replay")
     if not args.live:
         FAKE.without_keys()                                # before any worker starts: it inherits this environment
         FAKE.shut_the_network()
     if not (args.replay or args.out):
         raise Stop("--out names the folder of the run")
-    rows = [row for path in args.texts for row in L.load(path)][:args.first]
+    texts = [row for path in args.texts for row in L.load(path)]
+    rows = texts[:args.first]
     if not rows:
         raise Stop("the files hold no text")
+    print("[reading] %d texts of %d, %d of them with a label out of the prompt's shape" % (len(rows), len(texts), checked(rows)))
     if args.replay:
         if not args.replay.is_dir():
             raise Stop("there is no such folder to score again")
@@ -364,13 +434,18 @@ def _main(args):
         folder = args.out.resolve()
         if (folder / LOCK).exists() or (folder.parent.parent / LOCK).exists():
             raise Stop("--out is itself a folder of runs, or stands inside a run: the money of the others would not be counted")
+        if args.live and args.new_runs == (folder.parent / PAID).exists():
+            raise Stop("the paid runs stand in this folder already: --new-runs would be for another" if args.new_runs else
+                       "no paid run stands beside --out, so what was spent elsewhere would not be counted; --new-runs opens the folder of the first one")
         folder.mkdir(parents=True, exist_ok=True)
         with _alone(folder.parent):
-            print("[reading] runs=%s spent=%.2f$ in %d folders" % (folder.parent, spent(folder.parent) / 100, sum(p.is_dir() for p in folder.parent.iterdir())))
+            if args.live:
+                (folder.parent / PAID).touch()
+            print("[reading] runs=%s spent=%.2f$ in %d folders" % (folder.parent, spent(folder.parent, args.live) / 100, sum(p.is_dir() for p in folder.parent.iterdir())))
             whole = run(rows, folder, Live(args.service) if args.live else Fake(args.service, fault), args.stop_at)
     every = items(rows, folder)
-    scored = S.score(every)
-    print("\n".join(summary(scored)))
+    scored = {**S.score(every), "left_out": len(texts) - len(rows)}
+    print("\n".join(summary(scored, _by_hand(args.false, scored))))
     if not args.live and not args.replay:
         print("requests outside the fake: %d" % len(FAKE.asked_outside))
     if not args.replay:
@@ -378,7 +453,7 @@ def _main(args):
         (folder / "details").write_text("\n".join(details(every)) + "\n", encoding="utf-8")
     if not args.hidden:
         print("\n".join(details(every)))
-    return 0 if whole and not scored["not_read"] else 3
+    return 0 if whole and not scored["not_read"] and not scored["left_out"] else 3
 
 
 if __name__ == "__main__":

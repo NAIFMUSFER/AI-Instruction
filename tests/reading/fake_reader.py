@@ -35,14 +35,21 @@ def shut_the_network():
 
 
 def read_facts(text, max_provider_calls=1, service="text", raw=None, act=None, seconds=0.5):
-    """What acs_facts_read.read_facts gives. ``act`` fails as a service or a worker can."""
+    """What acs_facts_read.read_facts gives, and how often this worker tried the network. ``act`` fails as a
+    service or a worker can."""
     shut_the_network()
+    before = len(asked_outside)                            # a forked worker holds the list of its parent
     if any(n.upper().startswith(_KEYS) or "API_KEY" in n.upper() for n in os.environ):
         raise RuntimeError("a provider's key reached the worker of a dry run")
     if act == "die":                                       # the worker is killed: nobody knows what was paid
         os._exit(9)
     if act == "hang":
         time.sleep(600)
+    if act == "call":
+        try:
+            socket.create_connection(("127.0.0.1", 9))
+        except ConnectionError:
+            pass
     if act == "lost":
         raise RuntimeError("the line broke")
     usage = {"input": 2000 + len(text), "output": len(raw or "") // 2, "cents": 2.5, "seconds": seconds}
@@ -53,7 +60,7 @@ def read_facts(text, max_provider_calls=1, service="text", raw=None, act=None, s
             raise PlanError("FACTS_TOO_LONG", "")
         raise E.AcsApiError(E.ACS_UPSTREAM_CONNECTION if act == "unsent" else E.ACS_UPSTREAM_REFUSED, retryable=False,
                             upstream={"sent": False} if act == "unsent" else {"usage": usage})
-    return {"raw": raw, "provider_calls": 1, "usage": usage}
+    return {"raw": raw, "provider_calls": 1, "usage": usage, "asked_outside": len(asked_outside) - before}
 
 
 # ── faults ───────────────────────────────────────────────────────────────────
