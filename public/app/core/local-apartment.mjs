@@ -1774,16 +1774,16 @@ function buildRequestedApartment(t,form,options) {
   if(!bedroomCounts.length&&/غرف[هة]\s+(?:ال)?نوم\s+(?:ال)?(?:رئيسي[هة]|ماستر)|(?<![ء-ي])(?:ال)?ماستر(?![ء-ي])/.test(t)
     &&/(?<![ء-ي])[وف]?(?:غرفتي|غرفتين|غرفتان)\s+(?:ال)?نوم/.test(t)) bedroomCounts.push(3);
   const bedroomsStated=bedroomCounts.length>0;
-  const notDrawn=[];
+  const later=splitChange(options.said)[1], notDrawn=[];
   // In a brief the visitor sees these in «فهمنا» before drawing; a revision has no card, so it still refuses.
   const cannotDraw=(key,text,refusal)=>{ if(brief) { if(!notDrawn.some(item=>item.key===key)) notDrawn.push({key,text}); } else unsupported(refusal); };
-  // «التعديل المطلوب: كبّر المجلس» after a description: what this draft does not do of it is said on the card, never dropped.
-  const later=splitChange(options.said)[1], beyond=later&&asksBeyond(later,true);
-  if(beyond) cannotDraw('change','التعديل المطلوب '+beyond+': لا تنفّذه المسودة المجانية',beyond);
   // A curved or angled shape the brief states, in the visitor's own words (brief-program
   // statedShapes, as acs_brief_check reads it): every wall here is straight, and it says so.
   for(const [i,shape] of (options.shapes||[]).entries())
     cannotDraw('shape_'+i,'«'+shape.label+'»: يرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط',shapeRefusal([shape]));
+  // «التعديل المطلوب: كبّر المجلس» after a description: what this draft does not do of it is said on the card, never dropped.
+  const beyond=later&&asksBeyond(later,true);
+  if(beyond) cannotDraw('change','التعديل المطلوب '+beyond+': لا تنفّذه المسودة المجانية',beyond);
   // An element ACS does not draw yet («قبة»، «سقف جملون»، statedFeatures), in his words too.
   for(const [i,feature] of (options.features||[]).entries())
     cannotDraw('feature_'+i,'«'+feature.label+'»: '+feature.shown,featureRefusal([feature]));

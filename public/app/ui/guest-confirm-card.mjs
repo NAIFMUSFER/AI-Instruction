@@ -1,3 +1,4 @@
+import { briefWithChange, designerTakes, doablePart } from '../core/local-apartment.mjs';
 /* The visitor's one confirmation card, in the studio and in the simplified view.
    «فهمنا: …» before anything is drawn (owner decision 2): one tap on «ارسم» draws exactly the
    model summarised here; «عدّل» returns to the description. The same card asks for a missing
@@ -177,4 +178,36 @@ export function installConfirmCard({ place, description, again = () => {}, said 
     target.focus();
   });
   return { hide, edit, confirm, ask, askConflict, get open() { return !card.hidden; } };
+}
+
+/* What he can press under a refusal: a button for each {text, press}, a link for each {text, href}. No refusal
+   is shown without one (visitor check 2026-12-29). `place` is the empty element kept for them. */
+export function showSteps(place, steps = []) {
+  place.replaceChildren(...steps.map(({ press, ...props }) => {
+    const step = make(props.href ? 'a' : 'button', { ...(props.href ? {} : { type: 'button' }), className: 'guest-step', textContent: props.text });
+    if (props.id) step.id = props.id;
+    if (props.href) step.href = props.href;
+    if (props.target) Object.assign(step, { target: props.target, rel: 'noopener' });
+    if (press) step.addEventListener('click', press);
+    return step;
+  }));
+  place.hidden = !steps.length;
+}
+// His words could not be kept for the sign-in page: he copies them himself.
+export const copySteps = (text, write) => [{ text: 'انسخ الوصف', press: async event => {
+  const button = event.target;
+  try { await navigator.clipboard.writeText(text); button.textContent = 'نُسخ الوصف'; } catch { write(text); }
+} }, { text: 'الدخول في تبويب جديد', href: '/?signin=1', target: '_blank' }];
+export const DESIGNER_STEP = { id: 'guestDesignerInvite', text: 'صمّم بالذكاء الاصطناعي (تسجيل مجاني)', href: '/?signin=1&signup=1' };
+// A note beside a change that was made names what it left out (core/written-change.mjs changeNote).
+export const undoneIn = note => /لا يشمل هذا التعديل|نفّذنا من /.test(note);
+/* The ways on from a change the free draft does not make: the part of it that it can, when there is one, then a new
+   description and the AI designer, both with his description and the change after it. `text` is that description.
+   apply(part, left), write(text): what the page does; drawnFrom: the description of a building that keeps none. */
+export function changeSteps(change, model, { apply, write, drawnFrom = '' }) {
+  const text = drawnFrom ? drawnFrom + '\n' + change : briefWithChange(model, change), { does, left } = doablePart(change, model);
+  return { text, steps: [
+    ...(does ? [{ id: 'guestDoablePart', text: 'نفّذ «' + does + '» فقط', press: () => apply(does, left) }] : []),
+    { id: 'guestWriteNew', text: 'اكتب وصفًا جديدًا', press: () => write(text) },
+    ...(designerTakes(change) ? [DESIGNER_STEP] : [])] };
 }

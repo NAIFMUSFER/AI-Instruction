@@ -14,11 +14,77 @@ const said=page=>page.locator('#guestFeedback').innerText();
 const invited=page=>page.locator('#guestDesignerInvite').count();
 const FILE={levels:[{index:0,name:'الأرضي',elevation:0,floor:'ground',kind:'floor'}],floors:{ground:{rooms:[{name:'مجلس',rect:[0,0,6,5],doors:[],windows:[]},{name:'صالة',rect:[6,0,6,5],doors:[],windows:[]}]}},site:{w:12,d:5},floor_height:3.2,meta:{project:'بيت الملف'}};
 const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
+// What he can press under a refusal, each one in the window and under no other panel.
+const ways=(page,place='#guestWarning')=>page.evaluate(place=>[...document.querySelectorAll(place+' :is(button,a)')].filter(step=>step.checkVisibility()).map(step=>{
+ const box=step.getBoundingClientRect(),top=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+ return step.textContent.trim()+(box.height>=44&&box.top>=0&&box.bottom<=innerHeight&&box.left>=0&&box.right<=innerWidth&&(top===step||step.contains(top))?'':' (out of reach)');}),place);
+const [NEW_BRIEF,DESIGNER]=['اكتب وصفًا جديدًا','صمّم بالذكاء الاصطناعي (تسجيل مجاني)'];
+
+// No refusal without something to press (visitor check 2026-12-29). «احذف المصعد وكبّر المجلس» was refused with no way on, and on a
+// phone the reason stood behind the open sheet. The part the draft can make is a button, and both other ways carry his description.
+async function waysOn(browser,size){
+ const {context,backend}=await L.guestContext(browser,size,ORIGIN),{page,errors}=await L.openGuest(context,ORIGIN,'?guest=1'),at=what=>size.name+': '+what;
+ const shot=name=>process.env.SHOT?page.screenshot({path:process.env.SHOT+'/'+name+'-'+size.name+'.png'}):null;
+ const refused=async(text,reason,steps)=>{const kept=await model(page);await write(page,text);
+  await page.waitForFunction(source=>new RegExp(source).test(document.getElementById('guestFeedback').textContent),reason.source).catch(async()=>assert.fail(at('«'+text+'» is answered: '+await said(page)+errors)));
+  await page.waitForTimeout(500);assert.deepEqual(await ways(page),steps,at('«'+text+'»'));assert.ok(await page.locator('#guestFeedback').isVisible(),at('the reason is seen'));
+  assert.equal(await model(page),kept,at('the drawing stays'));};
+ const lifts=()=>page.evaluate(()=>Object.values(window.ACS.exportModel().floors).flatMap(floor=>floor.rooms).filter(room=>room.role==='elevator').length);
+ // Nothing of his is drawn yet: the box he wrote in is the way on.
+ await refused('مرحبا',/لم تذكر نوع المبنى/,['عدّل الوصف']);
+ await page.locator('#guestEditBrief').click();assert.equal(await page.evaluate(()=>document.activeElement.id+':'+document.activeElement.value),'descText:مرحبا',at('the box is open with his words'));
+ await refused('عيادة أسنان 15 × 20 م دورين',/./,['عدّل الوصف']);
+ const brief='عمارة 18 في 22 متر، أربعة أدوار، شقتين في الدور',line='\nالتعديل المطلوب: ';
+ await write(page,brief);await page.locator('#guestConfirmDraw').click();
+ await page.waitForFunction(()=>window.ACS.exportModel()?.site?.w===18);assert.ok(await lifts()>0);
+ await refused('كبّر المجلس',/لا يشمل هذا التعديل: «كبر المجلس»/,[NEW_BRIEF,DESIGNER]);
+ await refused('احذف المصعد وكبّر المجلس',/لم نطبّق التعديل، لأن فيه ما لا يشمله: «كبر المجلس»/,['نفّذ «احذف المصعد» فقط',NEW_BRIEF,DESIGNER]);
+ if(size.hasTouch)assert.equal(await page.evaluate(()=>document.activeElement.id),'guestDoablePart',at('the first way on takes the focus'));
+ await shot('refusal');
+ // The sign-in page is given his description with the change after it, never the change alone.
+ const whole=brief+line+'احذف المصعد، وكبّر المجلس';
+ const carried=()=>page.evaluate(()=>{document.addEventListener('click',event=>event.preventDefault(),{once:true});document.getElementById('guestDesignerInvite').click();
+  const brief=sessionStorage.getItem('acs_carry_brief');sessionStorage.removeItem('acs_carry_brief');sessionStorage.removeItem('acs_carry_origin');return brief;});
+ assert.equal(await page.locator('#guestDesignerInvite').getAttribute('href'),'/?signin=1&signup=1');assert.equal(await carried(),whole,at('what the designer is given'));
+ // The new description is that text, ready to edit; drawn again, the card names what the draft leaves out.
+ await page.locator('#guestWriteNew').click();
+ assert.deepEqual(await page.evaluate(()=>{const box=document.activeElement;return [box.id,box.value,box.selectionStart];}),['descText',whole,whole.length],at('the box holds all he wrote'));
+ assert.equal(await page.locator('#guestWarning').isVisible(),false,at('the refusal is answered'));await page.waitForTimeout(400);await shot('new-brief');
+ await page.locator('#genText').click();const card=page.locator('#guestConfirm');await card.waitFor({state:'visible'});
+ assert.match(await card.innerText(),/التعديل المطلوب «كبر المجلس»: لا تنفّذه المسودة المجانية/,at('named before it is drawn'));assert.match(await card.innerText(),/بدون مصعد، كما طلبت/);await shot('card-with-change');
+ // Pressed, the part is made, and what was not is said with its ways on.
+ await refused('احذف المصعد وكبّر المجلس',/لم نطبّق التعديل/,['نفّذ «احذف المصعد» فقط',NEW_BRIEF,DESIGNER]);
+ await page.locator('#guestDoablePart').click();await page.waitForFunction(()=>!JSON.stringify(window.ACS.exportModel().floors).includes('مصعد'));await page.waitForTimeout(500);
+ assert.match(await said(page),/حذفنا المصعد من كل الأدوار.*لم ننفّذ: «كبر المجلس»/,at('what was made, and what was not'));assert.deepEqual(await ways(page),[NEW_BRIEF,DESIGNER]);
+ assert.equal(await carried(),brief+line+'بدون مصعد، كبر المجلس',at('the lift he took out goes with it'));await shot('part-done');
+ // The plan he opens says nothing of a lift, in the drawing or in its tables (visitor check 2026-12-29).
+ await L.press(page,size,'#guestPlan');const plan=page.locator('#guestPlanDialog');await plan.waitFor({state:'visible'});
+ assert.doesNotMatch(await plan.evaluate(dialog=>dialog.textContent),/مصعد/,at('no lift in the plan'));await shot('plan-no-lift');await page.keyboard.press('Escape');await plan.waitFor({state:'detached'});
+ // In the dialog the same ways stand under the reason; a change with nothing to do gives the box again.
+ const dialog=async text=>{await L.press(page,size,'#guestTools');await L.press(page,size,'#guestReviseExisting');await page.fill('#guestRevisionText',text);await L.press(page,size,'#guestApplyRevision');};
+ await dialog('أضف مصعد وكبّر المجلس');await page.locator('#guestRevisionError').waitFor({state:'visible'});await page.waitForTimeout(300);
+ assert.deepEqual(await ways(page,'#guestRevisionNext'),['نفّذ «أضف مصعد» فقط',NEW_BRIEF,DESIGNER],at('in the dialog'));await shot('dialog-refusal');
+ await page.locator('#guestRevisionNext button').first().click();await page.waitForFunction(()=>JSON.stringify(window.ACS.exportModel().floors).includes('مصعد')&&!document.getElementById('guestRevisionDialog').open);
+ assert.match(await said(page),/أضفنا المصعد بجانب الدرج في كل الأدوار.*لم ننفّذ: «كبر المجلس»/);
+ await refused('أضف مصعد',/لم يتغيّر شيء: في المبنى مصعد واحد/,['اكتب تعديلًا آخر']);await page.locator('#guestReviseAgain').click();assert.equal(await page.evaluate(()=>document.activeElement.id),'guestRevisionText');await L.press(page,size,'#guestCancelRevision');
+ // «احذف المصعد» alone is a change this draft makes, and what it asks nothing of needs no way on.
+ await write(page,'احذف المصعد');await page.waitForFunction(()=>!JSON.stringify(window.ACS.exportModel().floors).includes('مصعد'));assert.match(await said(page),/لإعادته اكتب «أضف مصعد»/);
+ // What ACS does not draw at all is not sold: the description is the way on.
+ await refused('خلّ المجلس دائري',/الجدران مستقيمة ومتعامدة فقط/,[NEW_BRIEF]);
+ // A side changed beside a request left out: the change is made, the request is named and its ways stand under it.
+ await write(page,'المدخل من الجنوب ونبي الدرج أوسع');await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.street_edge==='S');await page.waitForTimeout(400);
+ assert.match(await said(page),/لا يشمل هذا التعديل: «نبي الدرج أوسع»/);assert.deepEqual(await ways(page),[NEW_BRIEF,DESIGNER],at('a request left out has its ways on'));
+ // A warehouse keeps no description in its drawing: the page remembers it.
+ const store='مستودع على أرض 50×70، المبنى 30×40، فيه مكتب ومنطقة استلام وتخزين وشحن';await write(page,store);await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_warehouse);
+ await refused('عدّل الأرصفة',/على الشاشة مستودع/,[NEW_BRIEF,DESIGNER]);assert.equal(await carried(),store+'\nعدّل الأرصفة',at('his warehouse goes with the change'));
+ assert.deepEqual([backend,errors],[[],[]],at('nothing left the device'));await context.close();
+}
 
 (async()=>{
  const browser=await PW.launch();
  try{
   for(const size of L.SIZES){
+   await waysOn(browser,size);console.log('PASS ways on '+size.name);if(process.env.ONLY==='ways')continue;
    const {context,backend}=await L.guestContext(browser,size,ORIGIN);
    const {page,errors}=await L.openGuest(context,ORIGIN,'?guest=1');
    const at=what=>size.name+': '+what;
@@ -64,8 +130,8 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
 
    // A change this layout cannot make says what it can, and the drawing stays.
    const drawn=await model(page);
-   // A change of the storeys keeps the way to the designer beside the answer; a change of one room does not sell it.
-   for(const [text,way] of [['كبّر المجلس',0],['أضف دور رابع',1]]){
+   // The way to the designer stands beside the answer, with his description (waysOn).
+   for(const [text,way] of [['كبّر المجلس',1],['أضف دور رابع',1]]){
     await write(page,text);
     await page.waitForFunction(way=>/تعديل الفناء أو تحديد جهة المدخل/.test(document.getElementById('guestFeedback').textContent)&&document.querySelectorAll('#guestDesignerInvite').length===way,way).catch(()=>assert.fail(at('«'+text+'» is answered')));
     assert.equal(await model(page),drawn,at('a refused change leaves the drawing'));
@@ -160,7 +226,7 @@ const model=page=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
     await first.page.waitForFunction(source=>new RegExp(source).test(document.getElementById('guestFeedback').textContent),answer.source).catch(()=>assert.fail(at('«'+text+'» is answered')));
     assert.equal(await model(first.page),south,at('«'+text+'» changes nothing'));}
    await write(first.page,'المبنى يكون أربعة أدوار');await first.page.locator('#guestDesignerInvite').waitFor({state:'visible'});
-   assert.match(await said(first.page),/على الشاشة عمارتك \d+ × \d+ م\. يغيّر هذا التعديل الفناء الداخلي أو جهة المدخل الرئيسي\. .*اكتب وصف العمارة كاملًا/,at('what changes here is said, and the whole description is offered'));assert.equal(await model(first.page),south);
+   assert.match(await said(first.page),/على الشاشة عمارتك \d+ × \d+ م\. يغيّر هذا التعديل الفناء الداخلي أو جهة المدخل الرئيسي، أو يحذف المصعد أو يعيده\. .*اكتب وصف العمارة كاملًا/,at('what changes here is said, and the whole description is offered'));assert.equal(await model(first.page),south);
    await write(first.page,'المدخل من الشمال ولا تحذف الفناء');
    await first.page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.street_edge==='N').catch(()=>assert.fail(at('the entrance is moved back')));
    assert.deepEqual(await first.page.evaluate(()=>window.ACS.exportModel().meta.acs_apartment.courtyard.rect_m.slice(2)),[4,5],at('the court he keeps is kept'));

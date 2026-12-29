@@ -131,13 +131,15 @@ async function strips(page,left,right,from,to){
    await page.locator('#acsTabMake').click();
    await page.locator('#descText').fill('مرحبا');await page.locator('#genText').click();
    await page.waitForFunction(()=>/يمكنك تعديل الفناء أو تحديد جهة المدخل/.test(document.getElementById('guestFeedback').textContent));await page.waitForTimeout(300);await snap('refused');
-   // Said once: whole in the sheet of a phone, in the bar where the sheet does not cover it.
-   assert.equal(await page.locator('#guestWarning').isVisible(),!phone,name+': the reason is not said twice');
-   const why=phone?'#status':'#guestFeedback',line=await page.locator(why).evaluate(e=>[e.textContent,e.scrollHeight-e.clientHeight]);
-   assert.match(line[0],/يمكنك تعديل الفناء أو تحديد جهة المدخل/);assert.ok(line[1]<=1&&(await box(page,why)).bottom<=height+1,`${name}: the whole reason is in view: ${line}`);
-   if(phone){await page.evaluate(()=>window.ACS.setProjectPanelOpen(false));assert.equal(await page.locator('#guestWarning').isVisible(),true,name+': the bar shows it once the sheet is closed');
-    await L.press(page,size,'#panelToggle');await page.waitForTimeout(350);}
+   // Said in the bar, whole and with its ways on: a phone's sheet, which covers the bar, closes (visitor check 2026-12-29).
+   assert.equal(await page.locator('#guestWarning').isVisible(),true,name+': the reason is in the bar');
+   const line=await page.locator('#guestFeedback').evaluate(e=>[e.textContent,e.scrollHeight-e.clientHeight]);
+   assert.match(line[0],/يمكنك تعديل الفناء أو تحديد جهة المدخل/);assert.ok(line[1]<=1&&(await box(page,'#guestFeedback')).bottom<=height+1,`${name}: the whole reason is in view: ${line}`);
+   for(const step of ['#guestWriteNew','#guestDesignerInvite'])assert.ok(await reached(page,step),name+': '+step+' is in view');
+   if(phone){assert.equal(await page.evaluate(()=>document.getElementById('left').classList.contains('open')),false,name+': the sheet is closed');
+    await L.press(page,size,'#panelToggle');await page.waitForTimeout(350);await page.locator('#acsTabMake').click();}
    await page.locator('#descText').fill(ROOMS);await page.locator('#genText').click();
+   await page.waitForFunction(()=>/يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط/.test(document.getElementById('guestFeedback').textContent));
    await page.locator('#guestDesignerInvite').waitFor({state:'visible'});await page.waitForTimeout(300);await snap('invited');
    assert.ok(await reached(page,'#guestDesignerInvite'),name+': the way on is in view');
 

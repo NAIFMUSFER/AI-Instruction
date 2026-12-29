@@ -5,7 +5,8 @@ import { installDecisions } from './brief-decisions.mjs';
    (core/journey.mjs, review finding 22), and none under Do Not Track / GPC. */
 import { openGuestFloorPlan } from './guest-floor-plan.mjs';
 import { journey } from '../core/journey.mjs';
-import { CHANGE_SCOPE } from '../core/written-change.mjs';
+import { DESIGNER_STEP, changeSteps, copySteps, showSteps, undoneIn } from './guest-confirm-card.mjs';
+import { CHANGE_SCOPE, changeOf, leftUndone, statesProgram } from '../core/written-change.mjs';
 import { installGuestRoomCard } from './guest-room-card.mjs';
 import { installGuestTour } from './guest-tour.mjs';
 import { openGuestProjectsDialog, listGuestProjects } from './guest-projects.mjs';
@@ -69,6 +70,7 @@ async function openGuestWorkspace() {
     </div>
     <div class="guest-warning" id="guestWarning" hidden>
       <span id="guestFeedback" role="status"></span>
+      <div id="guestNext" class="guest-steps" hidden></div>
     </div>
     <div class="guest-changed" id="guestDraftChanged" hidden>
       <a id="guestOpenNewer" href="">افتح التصميم الأحدث</a>
@@ -102,6 +104,7 @@ async function openGuestWorkspace() {
         <label for="guestRevisionText">ماذا تريد أن تغيّر في العمارة؟</label>
         <textarea id="guestRevisionText" rows="3" required aria-describedby="guestRevisionScope" placeholder="مثلاً: خلّ المدخل من الجنوب"></textarea>
         <p id="guestRevisionError" role="alert" hidden></p>
+        <div id="guestRevisionNext" class="guest-steps" hidden></div>
         <div><button id="guestApplyRevision" type="submit">تطبيق التعديل</button>
         <button id="guestCancelRevision" type="button">الاحتفاظ بالتصميم الحالي</button></div>
       </form>
@@ -150,15 +153,14 @@ async function openGuestWorkspace() {
   const warning = $('guestWarning');
   const feedback = $('guestFeedback');
   let inviteLink = null;   // the designer invitation, while it is shown
-  const feedbackMessage = text => {
+  // steps: what he can press under it (showSteps); every refusal carries one, unless its way on already stands in the bar.
+  const feedbackMessage = (text, steps = []) => {
     if (inviteLink) { inviteLink.remove(); inviteLink = null; }
     feedback.textContent = text;
     warning.hidden = !text;
-    saidInSheet(false);
+    warning.dataset.inSheet = 'false';
+    showSteps($('guestNext'), steps);
   };
-  // A reason said in the phone's open sheet is not said again, cut, in the bar behind it: the
-  // bar shows it once the sheet is closed.
-  const saidInSheet = said => { warning.dataset.inSheet = $('status').dataset.refused = String(said); };
   const closeOptions = (returnFocus = false) => {
     options.open = false;
     if (returnFocus) tools.focus();
@@ -178,9 +180,10 @@ async function openGuestWorkspace() {
     const mode = A.guestViewState?.()?.mode;
     chooseView(['cutaway','top','interior','detail'].includes(mode) ? 'exterior' : 'cutaway');
   });
+  const openPlanStep = { text: 'افتح المخطط', press: () => $('guestPlan').click() };
   function chooseView(mode) {
     if (A.guestView?.(mode) === false) {
-      feedbackMessage('لا يحتوي هذا النموذج على عناصر كافية لهذا المنظر. يمكنك فتح مخطط الدور.');
+      feedbackMessage('لا يحتوي هذا النموذج على عناصر كافية لهذا المنظر. يمكنك فتح مخطط الدور.', [openPlanStep]);
     } else if (A.guestRecoveryReadable) {
       feedbackMessage('');
     }
@@ -269,7 +272,7 @@ async function openGuestWorkspace() {
     if (!matchesNativeSample()) {
       event.preventDefault();
       nativeSample.hidden = true;
-      feedbackMessage('تخص المعاينة الأصلية العمارة التجريبية. يمكنك استكشاف هذه النسخة في الاستوديو.');
+      feedbackMessage('تخص المعاينة الأصلية العمارة التجريبية. يمكنك استكشاف هذه النسخة في الاستوديو.', [openPlanStep]);
     }
   });
   function facts() {
@@ -342,7 +345,7 @@ async function openGuestWorkspace() {
   // to the inspector.
   try { installGuestRoomCard(A); } catch { A.guestRoomCard = null; }
   // The tour of the rooms is presentation too: if it fails, the views stay in «•••».
-  try { installGuestTour(A, { message: text => { if (text || A.guestRecoveryReadable) feedbackMessage(text); } }); } catch { A.guestTour = null; }
+  try { installGuestTour(A, { message: text => { if (text || A.guestRecoveryReadable) feedbackMessage(text, text ? [{ text: 'كشف الدور', press: () => chooseView('cutaway') }] : []); } }); } catch { A.guestTour = null; }
   // The phone's Back closes what is open before it leaves the page (ui/back-step.mjs). The
   // account's own page keeps its history itself (ui/member-studio.mjs).
   if (!member) {
@@ -362,7 +365,7 @@ async function openGuestWorkspace() {
       on('acsA11yAlt', () => A.closeAccessibleAlternative?.()),
     ]);
   }
-  const showProjects = () => openGuestProjectsDialog(A, A_AUTH_SCOPE()).catch(() => feedbackMessage('تعذّر عرض المشاريع المحفوظة على هذا الجهاز.'));
+  const showProjects = () => openGuestProjectsDialog(A, A_AUTH_SCOPE()).catch(() => feedbackMessage('تعذّر عرض المشاريع المحفوظة على هذا الجهاز.', [{ text: 'أعد المحاولة', press: showProjects }]));
   $('guestProjects').addEventListener('click', () => {
     closeOptions(true); // the menu item itself will be hidden when the dialog closes
     showProjects();
@@ -415,7 +418,7 @@ async function openGuestWorkspace() {
       const selected = /^F(-?\d+)$/.exec(floorKey || '');
       openGuestFloorPlan(A, selected ? Number(selected[1]) : 0);
     } catch {
-      feedbackMessage('تعذّر فتح المخطط. يمكنك اختيار الطابق من خيارات المشروع.');
+      feedbackMessage('تعذّر فتح المخطط. يمكنك اختيار الطابق من خيارات المشروع.', [{ text: 'اختر الدور', press: () => $('guestFloors').click() }]);
     }
   });
   $('guestExport').addEventListener('click', () => {
@@ -454,7 +457,8 @@ async function openGuestWorkspace() {
     if (!changedModel) notice(namedDraft ? 'مشروع محلي' : SAMPLE_NAMES[bootSample]);
     saveStatus.textContent = 'غير محفوظ · تعذّرت قراءة التخزين المحلي';
     download.hidden = !A.exportModel?.();
-    feedbackMessage(download.hidden ? 'تعذّرت قراءة التخزين. يمكنك التصميم وتنزيل النتيجة.' : 'تعذّرت استعادة المسودة. نزّل النموذج للاحتفاظ به.');
+    if (download.hidden) feedbackMessage('تعذّرت قراءة التخزين. يمكنك التصميم وتنزيل النتيجة.', [{ text: 'اكتب وصف مبناك', press: () => writeBrief() }]);
+    else feedbackMessage('تعذّرت استعادة المسودة. نزّل النموذج للاحتفاظ به.');
   }
   const userIntent=event=>{
     if(event.target?.closest?.('#acsPanelMake input,#acsPanelMake textarea,#acsPanelMake select'))interactionEpoch++;
@@ -539,7 +543,11 @@ async function openGuestWorkspace() {
   // Review finding 22: the first character the visitor types in the brief, or a file he opens.
   $('descText')?.addEventListener('input', event => { if (event.isTrusted && event.target.value.trim()) journey('brief_started', { surface: 'visitor' }); });
   // Audit UXF-08: the visitor may choose any sign-in link.
-  document.addEventListener('click', event => carryGuestBrief(event,$('descText'),feedbackMessage), true);
+  // After a refused change the box holds the change alone: his description goes with it (changeSteps).
+  let refusedText = '';
+  $('descText')?.addEventListener('input', () => { refusedText = ''; });
+  document.addEventListener('click', event => carryGuestBrief(event, refusedText ? { value: refusedText } : $('descText'),
+    text => feedbackMessage(text, copySteps(refusedText || $('descText').value, writeAgain))), true);
   const upload = $('impFile');
   upload.addEventListener('change', () => { if (upload.files?.length) journey('brief_started', { surface: 'visitor' }); });
   upload.accept = '.json,.dxf,application/json';
@@ -579,15 +587,46 @@ async function openGuestWorkspace() {
   const revisionDialog = $('guestRevisionDialog');
   const revisionText = $('guestRevisionText');
   const revisionError = $('guestRevisionError');
-  for (const id of ['guestRevise','guestReviseExisting']) $(id).addEventListener('click', () => {
+  // The description box, open and ready to edit; with a text, that text is in it.
+  const writeAgain = text => {
+    if (revisionDialog.open) revisionDialog.close();
+    feedbackMessage('');
+    if (refusalShown) { refusalShown = false; $('status').textContent = briefGuide; }
+    writeBrief();
+    const box = $('descText');
+    if (text) { box.value = text; box.dispatchEvent(new Event('input', { bubbles: true })); }
+    box.setSelectionRange(box.value.length, box.value.length);
+  };
+  const editStep = { id: 'guestEditBrief', text: 'عدّل الوصف', press: () => writeAgain() };
+  const openRevision = () => {
     closeOptions(true);
     facts();
     $('guestRevisionFacts').textContent = $('guestFacts').textContent;
     revisionText.value = '';
     revisionError.hidden = true;
+    showSteps($('guestRevisionNext'));
     revisionDialog.showModal();
     revisionText.focus();
-  });
+  };
+  for (const id of ['guestRevise','guestReviseExisting']) $(id).addEventListener('click', openRevision);
+  const reviseStep = { id: 'guestReviseAgain', text: 'اكتب تعديلًا آخر', press: openRevision };
+  // A change the draft does not make, or not all of it: said in the bar, and in the dialog it was written in, with the ways on.
+  let drawnStore = null;   // the description his warehouse was drawn from, which the drawing does not keep
+  const store = model => JSON.stringify(model?.meta?.acs_warehouse);
+  const refusedChange = (message, change) => {
+    const shown = A.exportModel?.(), drawnFrom = drawnStore && drawnStore.store === store(shown) ? drawnStore.text : '';
+    const way = changeSteps(change, shown, { write: writeAgain, drawnFrom, apply: (part, left) => {
+      const result = A.reviseGuestApartment(part);
+      if (!result.ok) return;
+      if (revisionDialog.open) revisionDialog.close();
+      if (left) refusedChange([result.note, 'لم ننفّذ: «' + left + '».'].filter(Boolean).join(' '), left);
+    } });
+    // Nothing to change is no refusal of his building: he is given the box to write another change in.
+    const steps = /لم يتغيّر شيء/.test(message) ? [reviseStep] : way.steps;
+    feedbackMessage(message, steps);
+    showSteps($('guestRevisionNext'), steps === way.steps ? steps.map(({ id, ...step }) => step) : []);
+    refusedText = way.text;
+  };
   $('guestCancelRevision').addEventListener('click', () => revisionDialog.close());
   $('guestRevisionForm').addEventListener('submit', event => {
     event.preventDefault();
@@ -595,6 +634,7 @@ async function openGuestWorkspace() {
     if (!revisionText.value.trim()) {
       revisionError.textContent = 'اكتب التعديل الذي تريده أولاً.';
       revisionError.hidden = false;
+      showSteps($('guestRevisionNext'));
       revisionText.focus();
       return;
     }
@@ -628,17 +668,16 @@ async function openGuestWorkspace() {
   const refusal = show => {
     show();
     refusalShown = true;
-    // Re-verify 2026-12-09 (N6): on a phone the open sheet covers the bar, so its second
-    // line was cut and «the reason is in the bar» pointed at nothing; the sheet says it.
-    // An invite closes the sheet (designerInvite), so the bar is in view there.
-    // «لم يتغيّر شيء: …» already says that nothing was drawn.
-    const reason = feedback.textContent.trim();
-    $('status').textContent = innerWidth <= 820 && reason && !inviteLink
-      ? (/(?:^|\. )لم يتغيّر شيء/.test(reason) ? '' : 'لم يُرسم شيء: ') + reason : 'لم يُرسم شيء: السبب في الشريط أعلى الصفحة.';
-    saidInSheet(innerWidth <= 820 && !!reason && !inviteLink);
+    // On a phone the reason stood small and grey at the foot of the open sheet, with nothing to press
+    // (visitor check 2026-12-29): the sheet closes, the bar says it, and the first way on takes the focus.
+    if (innerWidth <= 820) {
+      A.setProjectPanelOpen?.(false);
+      (inviteLink || $('guestNext').firstElementChild)?.focus?.();
+    }
+    $('status').textContent = 'لم يُرسم شيء: السبب في الشريط أعلى الصفحة.';
   };
   document.addEventListener('click', event => {
-    if (refusalShown && event.target?.closest?.('#genText')) { refusalShown = false; feedbackMessage(''); $('status').textContent = briefGuide; }
+    if (refusalShown && event.target?.closest?.('#genText')) { refusalShown = false; refusedText = ''; feedbackMessage(''); $('status').textContent = briefGuide; }
   }, true);
   window.addEventListener('acs:local-generation', event => {
     const result = event.detail;
@@ -661,21 +700,37 @@ async function openGuestWorkspace() {
       // A change to the drawing on screen, and words that name no building, are answered as what
       // they are: never with an invitation to sign up (audit 2026-12-25), unless the answer itself sends
       // him to the designer (a change to the example villa, or to a file he opened).
-      if (result?.change || result?.code === 'LOCAL_BUILDING_NOT_NAMED') {
-        refusal(() => { if (result.designer) { designerInvite(brief); feedback.textContent = result.message; } else feedbackMessage(result.message); }); return; }
+      // Its ways on hold his description and the change, never the change alone (visitor check 2026-12-29).
+      const change = result?.change && revisionDialog.open ? revisionText.value.trim() : brief;
+      const shown = A.exportModel?.();
+      if (result?.change || result?.designer && shown?.meta?.acs_apartment
+        && (result.code === 'LOCAL_BUILDING_NOT_NAMED' || changeOf(brief, shown) && !statesProgram(brief))) {
+        refusal(() => refusedChange(result.message, change)); return; }
+      if (result?.code === 'LOCAL_BUILDING_NOT_NAMED') {
+        refusal(() => { if (result.designer) { designerInvite(brief); feedback.textContent = result.message; } else feedbackMessage(result.message, [editStep]); }); return; }
       const closed = closedRequest(brief);
-      if (closed) { refusal(() => feedbackMessage(closedMessage(brief, closed))); return; }
+      if (closed) { refusal(() => feedbackMessage(closedMessage(brief, closed), [editStep])); return; }
       if (result?.unsupported || OTHER_BUILDING.test(brief)) { refusal(() => designerInvite(brief)); return; }
       // An apartment size this free layout cannot draw: said plainly, with the way on (L3-3).
       if (result?.designer) { refusal(() => { designerInvite(brief); feedback.textContent = result.message; }); return; }
       // An empty brief is a prompt, not a refusal: the form says it too, beside the field (round 4, F).
-      if (result?.empty) { feedbackMessage(result.message); refusalShown = true; return; }
-      refusal(() => feedbackMessage(result?.message || 'تعذّر إنشاء التصميم. راجع وصف المبنى.'));
+      if (result?.empty) { feedbackMessage(result.message, [{ ...editStep, text: 'اكتب الوصف' }]); refusalShown = true; return; }
+      refusal(() => feedbackMessage(result?.message || 'تعذّر إنشاء التصميم. راجع وصف المبنى.', [editStep]));
       return;
     }
     hideConfirm();
     journey('plan_drawn', { surface: 'visitor', kind: 'quick' });
-    if (A.guestRecoveryReadable) feedbackMessage(result.note || '');
+    // A change made in part names what it left undone: the ways on stand under that too.
+    const note = result.note || '', revision = result.building?.meta?.acs_apartment?.last_revision;
+    const left = undoneIn(note) ? leftUndone(revision) : '';
+    drawnStore = result.building?.meta?.acs_warehouse ? { store: store(result.building), text: $('descText').value.trim() } : null;
+    refusedText = '';
+    if (A.guestRecoveryReadable) {
+      if (left) refusedChange(note, left);
+      // A first drawing that leaves out what he wrote (a warehouse's second storey) goes back to his words, or on to the designer.
+      else feedbackMessage(note, !note ? [] : revision ? (/لم نفهم من كلامك|بقي الفناء/.test(note) ? [reviseStep] : [])
+        : [editStep, ...(/المسودة المجانية/.test(note) ? [DESIGNER_STEP] : [])]);
+    }
     // Final audit UX-6: a short title leaves room on a phone for the save line beside it,
     // which already says where the draft is kept («محفوظ محلياً على هذا الجهاز»).
     notice('مسودتك المجانية');
@@ -692,7 +747,7 @@ async function openGuestWorkspace() {
     if (!(assumed || failed) || !A.guestRecoveryReadable) return;
     // The bar went on saying the earlier file was drawn while the new one had not opened (checker,
     // 26 December). A phone's open sheet says it under the file field, so the bar waits behind it.
-    feedbackMessage(assumed || 'لم نفتح الملف. ' + failed + ' بقي الرسم المعروض كما كان.');
+    feedbackMessage(assumed || 'لم نفتح الملف. ' + failed + ' بقي الرسم المعروض كما كان.', assumed ? [] : [{ text: 'اختر ملفًا آخر', press: () => upload.click() }]);
     if (failed) warning.dataset.inSheet = String(innerWidth <= 820);
   });
   // What the local save holds, named in the bar's save line (trust/wiring.js).

@@ -64,11 +64,11 @@ assert.ok(guest.includes('if (result?.unsupported || OTHER_BUILDING.test(brief))
 // Review 2026-12-08 (FM-6): said once (the status line under the form points to the bar
 // instead of repeating it), and gone when the next request starts.
 const once=guest.slice(guest.indexOf('  const refusal = show => {'),guest.indexOf("  window.addEventListener('acs:local-generation'"));
-assert.ok(once.includes("? '' : 'لم يُرسم شيء: ') + reason : 'لم يُرسم شيء: السبب في الشريط أعلى الصفحة.';"),'the status line points to the bar');
-// Re-verify 2026-12-09 (N6): on a phone the open sheet covers the bar, so the sheet's own
-// line says the reason; an invite closes the sheet, so it points to the bar there.
-assert.ok(once.includes("innerWidth <= 820 && reason && !inviteLink"),'on a phone the reason is said in the sheet');
-assert.ok(once.includes("if (refusalShown && event.target?.closest?.('#genText')) { refusalShown = false; feedbackMessage(''); $('status').textContent = briefGuide; }")&&once.includes('}, true);'),
+assert.ok(once.includes("$('status').textContent = 'لم يُرسم شيء: السبب في الشريط أعلى الصفحة.';"),'the status line points to the bar');
+// Visitor check 2026-12-29: on a phone the open sheet covered the bar, and the reason stood small at its foot with nothing to
+// press. The sheet closes, the bar says it, and the first way on takes the focus.
+assert.ok(once.includes("if (innerWidth <= 820) {\n      A.setProjectPanelOpen?.(false);\n      (inviteLink || $('guestNext').firstElementChild)?.focus?.();"),'on a phone the bar is in view, with its way on');
+assert.ok(once.includes("if (refusalShown && event.target?.closest?.('#genText')) { refusalShown = false; refusedText = ''; feedbackMessage(''); $('status').textContent = briefGuide; }")&&once.includes('}, true);'),
   'a new request clears it before the generator answers (capture phase)');
 assert.ok(guest.includes('refusal(() => { designerInvite(brief); feedback.textContent = result.message; });'),'a size this layout cannot draw, the same way');
 for(const brief of ['مجلس 5×4، غرفة نوم 4×4، مطبخ 3×4، حمام 2×3','مبنى من أربعة أدوار على أرض ٢٠×٣٠'])
@@ -113,14 +113,16 @@ console.log('PASS: the sign-in tab claims a recent brief only once, without any 
   const from=guest.indexOf('  // Audit UXF-08'),to=guest.indexOf("  const upload = $('impFile');",from);
   assert.ok(from>0&&to>from,'the sign-in carry is found');
   const run=(brief,href,options={})=>{
-    const store=new Map(),kept=new Map();let listener=null;
+    const store=new Map(),kept=new Map(),edits=[];let listener=null;
     const link={getAttribute:()=>href};
     const context=vm.createContext({Date,JSON,feedbackMessage:assert.fail,
-      $:id=>id==='descText'?{value:brief}:null,
+      $:id=>id==='descText'?{value:brief,addEventListener:(type,fn)=>{assert.equal(type,'input');if(options.edited)edits.push(fn);}}:null,copySteps:()=>[],writeAgain:()=>{},
       sessionStorage:{removeItem:k=>store.delete(k),setItem:(k,v)=>store.set(k,v)},localStorage:{setItem:(k,v)=>kept.set(k,v)},
       document:{addEventListener:(type,fn,capture)=>{assert.equal(type,'click');assert.equal(capture,true,'it runs before the link leaves');listener=fn;}}});
     vm.runInContext(transfer,context);
     vm.runInContext(guest.slice(from,to),context);
+    if(options.refused) vm.runInContext('refusedText='+JSON.stringify(options.refused),context);
+    for(const edited of edits) edited();
     listener({...options,target:{closest:selector=>href&&href.startsWith('/?signin=1')&&selector==='a[href^="/?signin=1"]'?link:null}});
     return {store,kept};
   };
@@ -135,6 +137,10 @@ console.log('PASS: the sign-in tab claims a recent brief only once, without any 
   assert.equal(run('عمارة سكنية','/?signin=1&example=apartment-20x25').store.size,0,'a link that opens an example carries none');
   assert.equal(run('   ','/?signin=1').store.size,0,'an empty box carries nothing');
   assert.equal(run('عمارة سكنية','/privacy/').store.size,0,'other links are left alone');
+  // After a refused change the box holds the change alone: his description goes with it, until he writes again.
+  const whole='عمارة 18 في 22 متر\nالتعديل المطلوب: كبّر المجلس';
+  assert.equal(run('كبّر المجلس','/?signin=1&signup=1',{refused:whole}).store.get('acs_carry_brief'),whole,'never the change alone');
+  assert.equal(run('فيلا دورين','/?signin=1',{refused:whole,edited:true}).store.get('acs_carry_brief'),'فيلا دورين','what he writes next is his brief');
   const long='x'.repeat(9000)+' بدون مسبح';
   assert.equal(run(long,'/?signin=1').store.get('acs_carry_brief'),long,'the trailing constraint survives sign-in');
   console.log('PASS: a brief written before any sign-in link reaches the designer (audit UXF-08)');

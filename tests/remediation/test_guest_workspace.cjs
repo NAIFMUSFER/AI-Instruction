@@ -319,6 +319,8 @@ async function runGuestWorkspaceTests(){
    await page.waitForFunction(()=>(document.getElementById('guestFeedback')?.textContent||'').includes('غير متاح في الفترة التجريبية بعد'));
    assert.match(await page.locator('#guestFeedback').textContent(),/طلبت تصميم عيادة/);
    assert.equal(await page.locator('#guestDesignerInvite').count(),0,'FB-01: no sign-up is offered for a closed type');
+   // On a phone the sheet closes, so that the reason and its way on are in view; the way on opens it again (visitor check 2026-12-29).
+   await page.locator('#guestEditBrief').click();await page.waitForFunction(()=>document.activeElement?.id==='descText');
    assert.deepEqual(await page.evaluate(()=>window.ACS.exportModel()),warehouseSample,'FB-01: a clinic draws nothing');
    // A list of rooms is not a building the device can design. On the owner's phone
    // (2026-12-04) it was drawn as the rooms in a row, repeated on every storey above a
