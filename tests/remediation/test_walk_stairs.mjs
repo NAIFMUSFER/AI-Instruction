@@ -123,4 +123,62 @@ ok(!approvedStairPart('WALL|F0|stair_1_l0|wN_seg0',{})&&!approvedStairPart('FLOO
   ok(stairArrivals(pieces,gap,walls).length===0,'a gap narrower than a stride gets nothing');
 }
 
+// 28 December 2026: the last steps of a stair are shown with the storey they come up to (core/stair-parts.mjs).
+{
+  const {ARRIVING_M,STAIR_STONE,arrivingParts}=await import('../../public/app/core/stair-parts.mjs');
+  const step=(level,room,top)=>({item:level+room+top,level,room,top}),flight=(level,room,from,to,n=16)=>Array.from({length:n},(_,i)=>step(level,room,from+(to-from)*(i+1)/(n+1)));
+  const storeys=[[0,0],[1,3.2],[2,6.4],[3,9.6]];
+  const parts=[...flight(0,'stair',0,3.2),...flight(1,'stair',3.2,6.4),...flight(0,'steps',0,.9,5)],rises=arrivingParts(parts,storeys);
+  const to=index=>parts.filter(p=>rises.get(p.item)===index);
+  ok(to(1).length===6&&to(1).every(p=>p.level===0&&p.room==='stair'&&p.top>=3.2-ARRIVING_M),'the last steps up to the first storey');
+  ok(to(2).length===6&&to(2).every(p=>p.level===1),'and to the second');
+  ok(!to(0).length&&!to(3).length,'the street storey and the roof no stair reaches have none');
+  ok(!parts.some(p=>p.room==='steps'&&rises.has(p.item)),'a few steps inside a storey reach no other');
+  ok([...arrivingParts(flight(0,'long',0,6.4,34),storeys).values()].every(v=>v===2),'a stair past a storey counts for the one it reaches');
+  ok([...arrivingParts(flight(-1,'down',-3.5,0),[[-1,-3.5],[0,0]]).values()].length===6,'and one out of a basement');
+  ok(arrivingParts([],storeys).size===0&&arrivingParts(parts,[]).size===0,'nothing drawn, or no storey known');
+  // A part of the stair itself, not a thing named after it (independent check, 28 December 2026).
+  const {stairPart}=await import('../../public/app/core/stair-parts.mjs');
+  for(const name of ['OBJ|F0|r|stair_room|flight_a_01','OBJ|F0|r|core_a|f1_t01','OBJ|F0|r|core_a|mid_landing','OBJ|F1|hall|درج0','OBJ|F0|hall|stairs1000','OBJ|F0|h|السلم الرئيسي0','OBJ|F0|h|Main Stairs1000','FURN|F0|h|stairs3'])
+    ok(stairPart(name),name+' is a stair');
+  for(const name of ['OBJ|F0|h|خزانة تحت الدرج0','OBJ|F0|h|عمود بجانب الدرج0','OBJ|F0|h|درابزين الدرج0','OBJ|F0|h|خزانة بثلاثة أدراج ودرج0','OBJ|F0|h|سلمان0','OBJ|F0|h|understair cupboard0','WALL|F0|stair_1|wN_seg0','OBJ|F0|level_0_stair_ne|box0'])
+    ok(!stairPart(name),name+' only names one');
+  ok(stairPart('OBJ|F0|r|x0',{acs_stair:{role:'tread'}})&&stairPart('OBJ|F0|r|x0',{acs_stair_room:{}}),'or as the file marks it');
+  const viewer=await import('node:fs').then(fs=>fs.readFileSync(new URL('../../public/app/core/viewer.js',import.meta.url),'utf8'));
+  ok(viewer.includes("const STAIR_STONE='"+STAIR_STONE+"'"),'one stone for the stairs of a model drawn here and of the server\'s file');
+}
+
+// 28 December 2026 («الدرج عند المشي في المجسم غير موجود»): where the walk's «الدرج» puts the walker.
+{
+  const {stairStand,walkedStair}=await import('../../public/app/core/stair-parts.mjs');
+  // the components of a stair whose id names none (its treads were walls to the walker), and a table's leg
+  ok(walkedStair('OBJ|F0|core|st_reply|f1_t01')&&walkedStair('OBJ|F0|core|st_reply|mid_landing')&&!walkedStair('OBJ|F0|hall|table|leg'),'a stair is walked by its parts');
+  const box=(x0,z0,x1,z1,top)=>({min:{x:x0,y:top-.17,z:z0},max:{x:x1,y:top,z:z1}}),near=(a,b)=>Math.abs(a-b)<1e-9;
+  // a flight 1.2 m wide of ten 28 cm treads that rises toward +z, a half landing and its thin rail
+  const south=[...Array.from({length:10},(_,i)=>box(4,2+i*.28,5.2,2+(i+1)*.28,.17*(i+1))),box(4,4.8,7,6,1.87),box(5.2,2,5.26,4.8,2.8)];
+  const turned=(b,k)=>k===0?b:turned({min:{x:-b.max.z,y:b.min.y,z:b.min.x},max:{x:-b.min.z,y:b.max.y,z:b.max.x}},k-1);
+  for(const [k,yaw,[x,z]] of [[0,Math.PI,[4.6,1.1]],[1,Math.PI/2,[-1.1,4.6]],[2,0,[-4.6,-1.1]],[3,-Math.PI/2,[1.1,-4.6]]]){
+    const at=stairStand(south.map(b=>turned(b,k)),()=>true);
+    ok(near(at.x,x)&&near(at.z,z),'90 cm before the first tread, on its middle: '+JSON.stringify(at));
+    ok(Math.abs(Math.sin(at.yaw-yaw))<1e-9&&Math.cos(at.yaw-yaw)>0,'looking up the flight: '+at.yaw);
+  }
+  // a door 65 cm before the flight: as near as a person fits; a flight that starts on a wall: nowhere
+  ok(near(stairStand(south,(x,z)=>z>1.35).z,1.4),'closer where a wall stands before the flight');
+  // a wall between him and the first tread, with room behind it: never behind the wall
+  ok(near(stairStand(south,(x,z)=>Math.abs(z-1.3)>.12).z,1.5),'on the stair\'s own side of a wall');
+  ok(stairStand(south,(x,z)=>Math.abs(z-1.75)>.12)===null,'a wall on the first tread: nowhere, not behind it');
+  ok(stairStand(south,()=>false)===null,'no room for a person: nowhere');
+  // the floor stops 15 cm short of the step but for a strip along one side of it (29 Dec 2026: the button
+  // left a storey whose stair is climbed from there): beside the middle, still looking up the flight
+  for(const [k,side] of [[0,4.15],[2,-4.15]]){const strip=(x,z)=>Math.abs(x-side)<.04||Math.abs(z)<1.85,at=stairStand(south.map(b=>turned(b,k)),()=>true,false,strip);
+    ok(near(at.x,side)&&near(Math.abs(at.z),1.1)&&Math.abs(Math.sin(at.yaw-(k?0:Math.PI)))<1e-9,'on the strip before the step: '+JSON.stringify(at));}
+  ok(stairStand([box(0,0,1,.28,.17)],()=>true)===null&&stairStand([],()=>true)===null,'one tread is no stair');
+  // its last steps, seen from the storey they come up to: past the top one, looking back down
+  // a gap in the floor before the first step stops the walk, so he is not put behind it
+  ok(near(stairStand(south.slice(6,10),()=>true,true,(x,z)=>Math.abs(z-5.55)>.05).z,4.8+.6),'on the stair\'s own side of a gap');
+  const last=south.slice(6,10),head=stairStand(last,()=>true,true);
+  ok(near(head.x,4.6)&&near(head.z,4.8+.9)&&near(head.yaw,0),'at the head, looking down the flight: '+JSON.stringify(head));
+  ok(stairStand(last,()=>true,true,()=>true,(x,z)=>!(near(x,4.6)&&near(z,4.38)))===null,'a floor over the next step down (a basement\'s stair under the plot\'s ground): not there');
+}
+
 console.log('PASS: '+checks+' checks — a walker climbs a stair riser by riser, its sides and overhead flights stop it, its edges are railings, ceilings open over it.');

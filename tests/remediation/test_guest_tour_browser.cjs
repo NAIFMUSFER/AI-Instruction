@@ -251,12 +251,13 @@ async function run(browser,size){
   if(await tools.isVisible()&&await tools.getAttribute('aria-expanded')==='true')await G.press(page,size,'#mobileToolsToggle');
  };
  const drawn=()=>page.evaluate(async()=>{
-  const {registry,camera,orbit}=await import('/app/ui/workspace-ui-wiring.js');
-  const floors=new Set();let ceilings=0;
+  const {registry,camera,orbit,floorSel}=await import('/app/ui/workspace-ui-wiring.js');
+  const floors=new Set(),arriving=new Set();let ceilings=0;
   for(const layer of Object.values(registry))for(const m of layer.meshes){
-   if(!m.visible)continue;floors.add(m.userData.floor);if(/^FLOOR\|[^|]+\|[^|]+\|ceil\d*$/.test(m.name))ceilings++;
+   // The last steps of the stair that comes up to a storey are shown with it, as a floor plan shows them.
+   if(!m.visible)continue;if(m.userData.arrives)arriving.add(m.userData.arrives);if(m.userData.arrives!==floorSel)floors.add(m.userData.floor);if(/^FLOOR\|[^|]+\|[^|]+\|ceil\d*$/.test(m.name))ceilings++;
   }
-  return {floors:[...floors].sort(),ceilings,down:(camera.position.y-orbit.target.y)/camera.position.distanceTo(orbit.target),
+  return {floors:[...floors].sort(),arriving:[...arriving],ceilings,down:(camera.position.y-orbit.target.y)/camera.position.distanceTo(orbit.target),
    toggle:document.getElementById('guestViewToggle').textContent};
  });
  await cam('top');
@@ -272,6 +273,7 @@ async function run(browser,size){
  now=await bar(page);top=await drawn();
  assert.equal(now.view.mode,'top');assert.equal(now.view.floorKey,'F1',`${size.name}: another storey from above`);
  assert.deepEqual(top.floors,['F1'],`${size.name}: that storey alone: ${top.floors}`);
+ assert.ok(top.arriving.includes('F1'),`${size.name}: with the last steps of the stair that comes up to it`);
 
  // Round 5: from above, the sheets' north: «ش» and its arrow, in the top left corner under the
  // banner, clear of every control, pointing where the plan's top is on the screen.

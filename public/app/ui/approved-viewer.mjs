@@ -19,7 +19,7 @@ import {createTapTracker} from './tap-gesture.mjs';
 // Owner 2026-12-10: the model's tools under the model itself (layers, section, measure, sun,
 // notes, text, the model file), not on a second page with a second copy of the model.
 import {attachModelTools,designerLayer} from './model-tools.mjs';
-import {WALK_SPEED,walkEscape,walkHeading,walkEndHeading,walkTrail,eventTime,WALK_END_VIEW,viewLight,interiorTop} from './walk-rules.mjs';
+import {WALK_SPEED,walkEscape,walkHeading,walkEndHeading,walkTrail,eventTime,WALK_END_VIEW,viewLight,interiorTop,stepAside} from './walk-rules.mjs';
 import {roomCardLines,roomFacts as roomFactsOf} from '../core/room-dimensions.mjs';
 // Round 5: the sheets' north («ش» and its arrow) in the corner of every view from above.
 import {createNorthMarker,planNorthDeg} from '../render/north-marker.mjs';
@@ -28,6 +28,8 @@ import {exportFileName} from './file-names.mjs';
 // The approved file's reading (glTF to GLB, node names, object sources), shared with the studio (owner 2026-12-17).
 import {approvedObjectSources,decodeBase64,detailGroupKey,embeddedGLB,glbFromDocument,nodeIdentity,objectSourceFromExtras} from '../core/approved-gltf.mjs';
 export {approvedObjectSources,decodeBase64,detailGroupKey,embeddedGLB,nodeIdentity,objectSourceFromExtras};
+import {arrivingParts,stairPart,walkedStair as approvedStairPart} from '../core/stair-parts.mjs';
+export {approvedStairPart};
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 // Pictures inside a .glb come as blob: addresses; three reads them with fetch() where the browser
 // has createImageBitmap, and the site's connect-src does not allow blob: (audit FA-03). An <img>
@@ -384,8 +386,8 @@ export const WALK_EYE=1.6;
 // One step against axis-aligned boxes (the approved walls and windows are boxes):
 // the body is a square of half-width r in plan and each axis moves on its own, so
 // a wall stops the step across it and the walker slides along it. A box the walker
-// already stands in (a start inside a wall) does not hold it. blocked(x,z): any
-// other place the walker may not stand (water).
+// already stands in (a start inside a wall) does not hold it, and a corner is stepped
+// round (stepAside). blocked(x,z): any other place the walker may not stand (water).
 // The walk's advice goes this long after the first step, turn or look (owner QA 2026-12-01).
 export const HINT_AFTER_FIRST_STEP_MS=4000;
 export function walkStep(from,to,boxes,r=.28,blocked=null){
@@ -395,7 +397,7 @@ export function walkStep(from,to,boxes,r=.28,blocked=null){
   let x=from.x,z=from.z,stopped=false;
   if(hit(to.x,z))stopped=true;else x=to.x;
   if(hit(x,to.z))stopped=true;else z=to.z;
-  return {x,z,blocked:stopped};
+  return stopped?stepAside(from,to,{x,z,blocked:true},hit):{x,z,blocked:false};
 }
 // The floor under a point: the highest top within a step (45 cm) above the feet;
 // surfaces: [{box,water}]; none: the fallback (the ground around the plot).
@@ -512,13 +514,6 @@ function planPoints(mesh,limit=64){
   if(!attr||attr.count>limit)return out;
   for(let i=0;i<attr.count;i++){v.fromBufferAttribute(attr,i).applyMatrix4(mesh.matrixWorld);out.push([v.x,v.z]);}
   return out;
-}
-// A stair's part in the approved file: a tread, landing or rail of a stair object
-// (acs_stair), of a stair room's stair (acs_stair_room), or of an object named a stair.
-export function approvedStairPart(name,extras){
-  const parts=String(name||'').split('|');
-  if(parts[0]!=='OBJ')return false;
-  return Boolean(extras?.acs_stair||extras?.acs_stair_room)||/stair|درج|سلم/i.test(parts.slice(3).join('|'));
 }
 // A tap on the floor walks there; a tap by a wall stops about this far short of it
 // (one stops before a wall, not with the nose on it). Open floor is reached.
@@ -727,7 +722,7 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
     yaw+=turn*dt;
     if(vx||vz){
       const free={x:feet.x+vx*dt,z:feet.z+vz*dt},aim=sight?keepSight(standing(),free,yaw,sight):free;
-      const to={x:aim.x,z:aim.z},next=collide?collide(standing(),to):{x:to.x,z:to.z,blocked:false};
+      const next=collide?collide(standing(),aim):{x:aim.x,z:aim.z,blocked:false};
       if(aim.blocked)next.blocked=true;
       if(target&&next.blocked&&Math.hypot(next.x-feet.x,next.z-feet.z)<speed*dt*.25){if(++stuck>10)endTapWalk();}else stuck=0;
       if(next.x!==feet.x||next.z!==feet.z){steps++;feet.x=next.x;feet.z=next.z;if(ground)support=ground(feet.x,feet.z,support);}
@@ -796,6 +791,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     const identity=nodeIdentity(name),box=new THREE.Box3().setFromObject(object);object.userData.acsBox=box;
     object.userData.acsViewerIdentity=identity;
     object.userData.acsStair=approvedStairPart(name,original.nodes?.[association?.nodes]?.extras);
+    object.userData.acsStairOwn=stairPart(name,original.nodes?.[association?.nodes]?.extras);
     object.userData.acsDoor=original.nodes?.[association?.nodes]?.extras?.acs_door;
     object.userData.acsOptionalWallFinish=original.nodes?.[association?.nodes]?.extras?.acs_optional_wall_finish;
     const siteFeature=original.nodes?.[association?.nodes]?.extras?.acs_site_feature;
@@ -879,6 +875,10 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const levelRows=[original.scenes?.[original.scene??0]?.extras?.acs_levels].filter(Array.isArray).flat();
   const roofLevels=new Set(levelRows.filter(row=>Number.isSafeInteger(row?.index)&&row.kind==='roof'&&levels.has(row.index)).map(row=>row.index));
   const isRoofRow=row=>roofLevels.has(row.identity.level);
+  // A stair's last steps are shown with the storey they come up to as well (core/stair-parts.mjs).
+  const arriving=arrivingParts(stairParts.filter(mesh=>mesh.userData.acsStairOwn&&mesh.userData.acsViewerIdentity.level!==null).map(mesh=>({item:mesh,level:mesh.userData.acsViewerIdentity.level,room:mesh.userData.acsViewerIdentity.room,top:mesh.userData.acsBox.max.y})),
+    [...levels.keys()].map(index=>{const at=levelRows.find(row=>row?.index===index)?.elevation_m;
+      return [index,Number.isFinite(at)?at:Math.max(...meshes.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='FLOOR'&&mesh.userData.acsViewerIdentity.level===index).map(mesh=>mesh.userData.acsBox.max.y))];}));
   const detailMaterials={
     frame:new THREE.MeshStandardMaterial({color:0x353c43,roughness:.36,metalness:.7}),
     timber:new THREE.MeshStandardMaterial({color:0x4b3019,roughness:.58,metalness:0}),
@@ -1645,7 +1645,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   function setVisibility(){
     const floor=floors.value==='all'?null:Number(floors.value);
     const roofVisible=roofOn&&!['aerial','cutaway'].includes(currentPreset);
-    for(const mesh of meshes){const id=mesh.userData.acsViewerIdentity;mesh.visible=floor===null?(roofVisible||!roofLevels.has(id.level)):(id.level===null||id.level===floor);}
+    for(const mesh of meshes){const id=mesh.userData.acsViewerIdentity;mesh.visible=floor===null?(roofVisible||!roofLevels.has(id.level)):(id.level===null||id.level===floor||floor!==0&&arriving.get(mesh)===floor);}
     for(const line of edgeLines.values()){const key=line.userData.level;line.visible=floor===null?(key==='all'||roofVisible||!roofLevels.has(Number(key))):(key==='all'||Number(key)===floor);}
     const cut=chosenBounds();clipPlane.constant=currentPreset==='cutaway'?cut.min.y+Math.min(1.5,cut.getSize(new THREE.Vector3()).y*.65):clipOff;renderer.shadowMap.needsUpdate=true;
     for(const item of detailObjects)item.object.visible=(item.group==='roof'?roofVisible:detailOn)&&(floor===null||item.level===null||item.level===floor);

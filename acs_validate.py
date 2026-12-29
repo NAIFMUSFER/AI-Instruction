@@ -106,6 +106,21 @@ def _needs_door(rid, room):
             and not any(k in said for k in CAR_WORDS))
 
 
+PIPE_CLEAR_M = 0.20        # م — أقل من ذلك بين جدارين لا يمر فيه أنبوب صرف
+
+
+def _pipe_space(b, room, side):
+    """A shaft pipes and ducts run in, by its role or, with none, its name («منور خدمات»), with room
+    left between its walls. Nobody stands in one, so MIN_ROOM_AREA is no measure of it: four shafts
+    of 0.85 x 0.95 m blocked the approval of a block of flats (28 Dec 2026). A store or a cupboard
+    beside one («void_store», «riser_cupboard») is a room like any other."""
+    from acs_residential_access import shaft
+    meta = b.get("meta") if isinstance(b.get("meta"), dict) else {}
+    walls = [RS.wall_t_of(b, room)] + [v for v in (meta.get("interior_wall_t"),) if _finite(v) and v > 0]
+    return (shaft(room) and (CA.core_kind(room) == "shaft" or role_words(room)[0] == "void")
+            and side - min(walls) >= PIPE_CLEAR_M - 1e-6)
+
+
 def _whole_flat(rid, room):
     """A whole flat drawn as one room: its role ends in the word («apartment»), or, with no role,
     its id holds it («apt_a»). A dining room of unit_a, or a community hall, is no flat."""
@@ -516,7 +531,7 @@ def review_building(b):
             # A deck of the automatic roof is what the storey above leaves open, not a room: a
             # strip of 0.2 m² over a corridor blocked a villa's approval (live 2026-12-24).
             if area < MIN_ROOM_AREA and not (tmpl in roof_only_templates and r.get("role") == "roof_deck"
-                                             and r.get("auto") is True):
+                                             and r.get("auto") is True) and not _pipe_space(b, r, min(w, d)):
                 issues.append("[%s/%s] مساحتها %.1f م² صغيرة جداً." % (tmpl, rid, area))
 
             openz = industrial and (_is_open_zone(r) or _is_envelope(rid, r))

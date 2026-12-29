@@ -23,6 +23,7 @@ import { approvedBand, createSiteBand, siteKind, siteLayout } from '../render/si
 import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { STAIR_CAVEAT, STAIR_IN_FILE, STAIR_REASONS } from '../core/stair-words.mjs';
+import { arrivingParts, stairPart, stairStand, walkedStair } from '../core/stair-parts.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample, askForCourt, askHalfSize, sampleDrawn, storeysNotDrawn } from '../core/local-apartment.mjs';
 import { NO_BUILDING_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, overTheDrawn, statesProgram } from '../core/written-change.mjs';
 import { namedType } from '../core/building-type.mjs';
@@ -382,7 +383,7 @@ function guestFrame(){
   for(const layer of Object.values(registry)){
     if(!layer.visible)continue;
     for(const mesh of layer.meshes){
-      if(!mesh.visible)continue;
+      if(!mesh.visible||mesh.userData.arrives===floorSel)continue;   // the stair below does not move the camera
       const approved=mesh.userData.acs_approved;
       if(approved?.site&&!(wall&&approved.name?.startsWith('SITE|boundary_wall|')))continue;
       part.setFromObject(mesh);
@@ -582,6 +583,7 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null,design={}){
       color:'#'+o.material.color.getHexString()};
     registry[layer].meshes.push(o); if(layer==='DOOR')doorMeshes.push(o);
   });
+  markArrivingStairs();
   /* ═══ مصالحة الكاميرا الوحيدة المخوَّلة بعد تحميل نموذج ═══════════════════
      كان هنا: Box3().setFromObject(model) على كل شبكة في مجموعة المبنى بلا فحص
      صلاحية، ثم موضع كاميرا مشتقّ من نصف القطر — و**بلا أي إعادة ضبط لـ
@@ -943,7 +945,7 @@ function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
   // the design's light points the staging draws as fittings: their plain markers step aside
   // for as long as the ceiling they hang from is drawn (an opened view shows the markers)
   const fitted=l==='LIGHT'&&stagingOn&&guestStaging&&stagingLights.size>0&&!opened;
-  r.meshes.forEach(m=>{m.visible=r.visible&&!(walking&&!/^dock/.test(String(m.name).split('|')[3]||''))&&(m.userData.acs_approved?.site?!below:shown(m.userData.floor))&&(!cut||visibleInGuestCut(m.name,warehouse))&&!(staged&&stagingHidden.has(m.name))&&!(fitted&&stagingLights.has(m.name));});}
+  r.meshes.forEach(m=>{m.visible=r.visible&&!(walking&&!/^dock/.test(String(m.name).split('|')[3]||''))&&(m.userData.acs_approved?.site?!below:shown(m.userData.floor)||(floorSel!=='F0'&&m.userData.arrives===floorSel))&&(!cut||visibleInGuestCut(m.name,warehouse))&&!(staged&&stagingHidden.has(m.name))&&!(fitted&&stagingLights.has(m.name));});}
   if(guestJoinery)for(const mesh of guestJoinery.children){
     mesh.visible=registry[mesh.userData.sourceLayer]?.visible===true&&shown(mesh.userData.floor)&&!(walkState.active&&mesh.userData.sourceLayer==='DOOR');
   }
@@ -1199,6 +1201,16 @@ function quickColourControls(o){
 function storeyOf(fkey){
   const index=acsFloorIndex(fkey),level=(lastBuilding?.levels||[]).find((row,i)=>acsRenderLevel(row,i).index===index)||null;
   return {level,y:Number.isFinite(level?.elevation)?level.elevation:(index||0)*(lastBuilding?.floor_height||(lastBuilding?.wall_h||3)+.2)};
+}
+// a stair's last steps are shown with the storey they come up to as well (core/stair-parts.mjs)
+function markArrivingStairs(){
+  const box=new THREE.Box3(),parts=[];
+  for(const m of registry.OBJ?.meshes||[]){
+    const level=acsFloorIndex(m.userData.floor);
+    if(level!==null&&stairPart(m.name))parts.push({item:m,level,room:String(m.name).split('|')[2],top:box.setFromObject(m).max.y});
+  }
+  const storeys=(lastBuilding?.levels||[]).map((row,i)=>acsRenderLevel(row,i).index).map(index=>[index,storeyOf('F'+index).y]);
+  for(const [m,index] of arrivingParts(parts,storeys))m.userData.arrives='F'+index;
 }
 /* يفصل قالب الدور إذا كان مشتركاً بين عدّة أدوار، حتى لا يتلوّن باقي الأدوار */
 function isolateTemplate(fkey){
@@ -1713,8 +1725,30 @@ function startWalk(){
   walkState.turned=Math.atan2(Math.sin(walkState.yaw-setup.start.yaw),Math.cos(walkState.yaw-setup.start.yaw));
   walkState.pitch=0; applyWalkCamera();
   camera.fov=+document.getElementById('optFov').value; camera.updateProjectionMatrix();
-  updateVis();
+  updateVis(); document.getElementById('wStair').hidden=!nearestStair();
   if(window.ACS?.guest)window.dispatchEvent(new CustomEvent('acs:guest-walk',{detail:{active:true}}));
+}
+/* «الدرج» (owner 28 Dec 2026: «الدرج عند المشي في المجسم غير موجود»): a stair behind a lobby's door is not seen
+   from the street, so the walk's panel takes the walker to the nearest one, of the storey they stand on where
+   it has one: the foot of the one that goes up, else the head of the one that comes up to it. */
+function walkStairAt(at){
+  const y=storeyOf('F'+at).y,solid=walkState.solid(y),stairs=new Map(),r=GUEST_WALK_BODY;
+  const land=(x,z)=>guestFooting.landing(x,z,y+.1)??99,free=step=>(x,z)=>!solid.some(b=>x+r>b.min.x&&x-r<b.max.x&&z+r>b.min.z&&z-r<b.max.z)&&Math.abs(land(x,z)-y)<step;
+  const far=s=>Number(s.down)*1e4+Math.hypot(s.at.x-camera.position.x,s.at.z-camera.position.z);
+  for(const m of registry.OBJ?.meshes||[]){
+    const down=m.userData.arrives==='F'+at;if(!stairPart(m.name)||!(down||m.userData.floor==='F'+at))continue;
+    const key=down+'|'+m.name.split('|')[2];stairs.has(key)||stairs.set(key,{down,y,boxes:[]});stairs.get(key).boxes.push(new THREE.Box3().setFromObject(m));}
+  return [...stairs.values()].map(s=>({...s,at:stairStand(s.boxes,free(.12),s.down,free(.25),(x,z)=>land(x,z)<y-.25)})).filter(s=>s.at).sort((a,b)=>far(a)-far(b))[0];
+}
+function nearestStair(){
+  const off=i=>Math.abs(storeyOf('F'+i).y-walkState.feet);
+  for(const at of (lastBuilding?.levels||[]).map((row,i)=>acsRenderLevel(row,i).index).sort((a,b)=>off(a)-off(b))){const found=walkStairAt(at);if(found)return found;}
+  return null;
+}
+function walkToStair(){
+  const to=walkState.solid&&nearestStair();if(!to)return;
+  walkRest();walkState.vx=walkState.vz=walkState.vy=0;walkState.feet=to.y;walkState.landed=true;walkState.yaw=to.at.yaw;walkState.pitch=to.down?-.35:0;
+  camera.position.set(to.at.x,to.y+walkState.eye,to.at.z);applyWalkCamera();window.ACS?.requestGuestRender?.();
 }
 function stopWalk(){ walkState.active=false; walkState.solid=null; walkRest(); headLamp.decay=2; walkHUD.classList.remove('on'); clearWalkHUD(); orbit.enabled=true;
   camera.fov=52; camera.updateProjectionMatrix(); updateVis();
@@ -1771,13 +1805,16 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkRest(); h
     // does, and stay with it; leaving the button lets it go.
     const key=e=>e.key==='Enter'||e.key===' ';
     b.addEventListener('keydown',e=>{if(!key(e))return;e.stopPropagation();if(e.repeat){if(e.cancelable)e.preventDefault();return;}s(e);});
-    b.addEventListener('keyup',e=>{if(!key(e))return;e.stopPropagation();if(e.cancelable)e.preventDefault();if(b.classList.contains('active'))t(e);});
+    b.addEventListener('keyup',e=>{if(!key(e))return;if(e.cancelable)e.preventDefault();if(b.classList.contains('active'))t(e);});   // the walk hears it too: Space may have gone down before the button had it
     b.addEventListener('blur',e=>{if(b.classList.contains('active'))t(e);});};
   hold('wUp',  ()=>walkState.vy= 1, ()=>walkState.vy=0);
   hold('wDown',()=>walkState.vy=-1, ()=>walkState.vy=0);
   const run=document.getElementById('wRun');
   run.onclick=()=>{ walkState.run = walkState.run>1?1:2.2; run.classList.toggle('active', walkState.run>1); };
   document.getElementById('wExit').onclick=()=>setMode('orbit');
+  // A press leaves the button, so Space is «up» again (it pressed «الدرج» once more); a key on it only presses it.
+  const stair=document.getElementById('wStair');stair.onclick=e=>{walkToStair();if(e.detail)stair.blur();};
+  stair.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')e.stopPropagation();});
   document.getElementById('optFov').oninput=e=>{ camera.fov=+e.target.value; camera.updateProjectionMatrix(); window.ACS?.requestGuestRender?.(); };
   document.getElementById('optEye').oninput=e=>{ walkState.eye=(+e.target.value)/100; camera.position.y=walkState.feet+walkState.eye; window.ACS?.requestGuestRender?.(); };
   document.getElementById('optSpd').oninput=e=>{ walkState.speed=+e.target.value; };
@@ -1796,7 +1833,7 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkRest(); h
 const WALK_STEP_UP=.45;
 let walkFloors=null;
 /* A tread, landing or rail of a stair: an object named a stair (stairs_…, درج, سلم). */
-function walkStairPart(o){const parts=String(o?.name||'').split('|');return parts[0]==='OBJ'&&/stair|درج|سلم/i.test(parts.slice(3).join('|'));}
+function walkStairPart(o){return walkedStair(o?.name);}
 function walkSurfaces(){
   if(walkFloors&&walkFloors.model===model&&walkFloors.ground===ground)return walkFloors;
   const floors=[],stairs=[];

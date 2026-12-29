@@ -896,6 +896,7 @@ function shapePlates(rooms,plated,g,below){
    بشر · روبوتات · مركبات · أثاث · درج · مصعد · أعمدة · نباتات ·
    وأي كائن مجهول يُبنى بصندوق بأبعاده واسمه بدل أن يُهمَل.
    ================================================================== */
+const STAIR_STONE='#7a6f62';   // as core/stair-parts.mjs
 let OBJ_UNKNOWN=[];
 const _AL='\u0621-\u064a';
 /* يبني كائناً واحداً في موضعه (إحداثيات عالمية) */
@@ -936,7 +937,7 @@ function buildObject(g, o, kind, cx, cz, baseY, fkey, room, idx){
     for(const component of geometry.components){
       const [dx,dy,dz]=component.center,[ex,ey,ez]=component.size;
       addBox(g,cx+dx*co-dz*s,baseY+dy,cz+dx*s+dz*co,ex,ey,ez,'concrete_m',
-        `OBJ|${fkey}|${room}|${o.id}|${component.id}`,true,col,-rot);
+        `OBJ|${fkey}|${room}|${o.id}|${component.id}`,true,col||STAIR_STONE,-rot);
     }
   }else if(shape==='stairs'){
     /* KI-26/F-46: عدد الدرجات مشتقّ من ارتفاعٍ يذكره النموذج وبلا حدّ —
@@ -945,7 +946,7 @@ function buildObject(g, o, kind, cx, cz, baseY, fkey, room, idx){
     const n=Math.max(4,acsFit(Math.ceil(h/0.17-1e-9),
                               SCENE_LIMITS.max_object_parts,'stairs.steps'));
     const rise=h/n, run=d/n;
-    for(let i=0;i<n;i++) B(0,rise*(i+0.5),-d/2+run*(i+0.5), w,rise,run,'concrete_m');
+    for(let i=0;i<n;i++) B(0,rise*(i+0.5),-d/2+run*(i+0.5), w,rise,run,'concrete_m',col||STAIR_STONE);
     for(const sx of[-1,1]) B(sx*(w/2+0.03),h*0.55,0, 0.06,0.06,d,'frame');
   }else if(shape==='elevator'){
     B(0,h*0.5,0, w,h,d,'frame');

@@ -320,6 +320,44 @@ class RoofLevel(unittest.TestCase):
         self.assertEqual(len(small(drawn)), 1)
 
 
+    def test_a_pipe_shaft_is_not_a_room_too_small(self):
+        """Live 2026-12-28: four shafts of 0.85 x 0.95 m blocked the approval of a block of flats."""
+        import acs_validate
+        def small(**said):
+            shaft = {**room("s1", [6, 0, 0.85, 0.95]), **said}
+            b = model([room("hall", [0, 0, 6, 6]), {k: v for k, v in shaft.items() if v is not None}])
+            return [x for x in acs_validate.validate_building(b)[0] if "صغيرة جداً" in x]
+        for said in ({"role": "shaft"}, {"role": "service_duct"}, {"role": "riser"}, {"role": "منور خدمات"},
+                     {"role": None, "name": "منور خدمات"}, {"role": None, "name": "شافت كهرباء"},
+                     {"role": None, "name": "منور حمام ومطبخ"}, {"role": None, "name": "شافت سباكة وكهرباء"},
+                     {"role": None, "name": "منور وسطي"}, {"role": None, "name": "شافت - الدور الأول"},
+                     {"role": None, "name": "شافت كهرباء وماء"}, {"role": None, "name": "شافت وحدات التكييف"},
+                     {"role": None, "name": "منور الواجهة"}, {"role": None, "name": "منور - شرقي"}, {"role": None, "name": "منور - مطبخ"}):
+            self.assertEqual(small(**said), [], said)
+            # and nobody walks into one: no door is asked of it, by its role or by its name
+            shaft = {k: v for k, v in {**room("s1", [6, 0, 0.85, 0.95]), **said}.items() if v is not None}
+            shaft.pop("doors", None)
+            found = acs_validate.validate_building(model([room("hall", [0, 0, 6, 6]), shaft]))[0]
+            self.assertFalse([x for x in found if "/s1]" in x and "بلا باب" in x], (said, found))
+        # What people stand in is measured as before, whatever the shaft beside it is called, and so
+        # is a lift, a stair, a court, and a shaft whose walls leave nothing between them.
+        for said in ({"role": "store"}, {"role": "store", "name": "منور خدمات"}, {"role": "lift"}, {"role": "stairs"},
+                     {"role": "courtyard"}, {"role": "shaft", "rect": [6, 0, 0.2, 0.95]},
+                     {"role": "shaft", "rect": [6, 0, 0.25, 0.25]}, {"role": "void_store"}, {"role": "riser_cupboard"},
+                     {"role": None, "name": "مغسلة المنور"}):
+            self.assertEqual(len(small(**said)), 1, said)
+        # A lift's or a stair's own shaft is the lift or the stair, and a shaft with a store is a store: each is entered.
+        for name in ("شافت المصعد", "شافت الدرج", "منور المصعد", "منور الدرج", "منور ومخزن", "دكت ومخزن",
+                     "منور و مخزن", "منور - مخزن", "منور و مطبخ", "منور وغرفة حارس", "منور خدمات ومخزن", "منور ومغسلة", "شافت ومصعد", "شافت كهرباء وغرفة حارس"):
+            b = model([room("hall", [0, 0, 6, 6]), {"id": "s1", "name": name, "rect": [6, 0, 1.8, 1.8]}])
+            found = acs_validate.validate_building(b)[0]
+            self.assertTrue([x for x in found if "/s1]" in x and "بلا باب" in x], (name, found))
+        # Its walls are the building's inner ones where the plan states them: 0.4 m between two of 0.15 m.
+        b = model([room("hall", [0, 0, 6, 6]), {**room("s1", [6, 0, 0.4, 2.3]), "role": "shaft"}])
+        b["meta"] = {**b.get("meta", {}), "exterior_wall_t": 0.4, "interior_wall_t": 0.15}
+        self.assertFalse([x for x in acs_validate.validate_building(b)[0] if "صغيرة جداً" in x])
+
+
 class RoofBoundaryRegressions(unittest.TestCase):
     def test_names_do_not_change_explicit_level_kind(self):
         for level in ({'template':'roof_office','name':'مكتب السطح'},
