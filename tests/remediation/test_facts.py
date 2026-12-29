@@ -533,6 +533,12 @@ class LeftOut(unittest.TestCase):
             self.assertNotIn(told, words)
         self.assertTrue(all(len(quote) <= 60 and quote.strip("…") in text for quote, _ in shown), shown)
 
+    def test_a_refusal_beside_one_the_list_has(self):
+        no_shops = fact("rooms", "بدون محلات", role="shop", state="ruled_out")
+        self.assertEqual(self.named("شقق بدون محلات وبدون مطعم", no_shops, kind="apartment", quote="شقق"), [("وبدون مطعم", "refusal")])
+        self.assertEqual(self.named("شقق بدون محلات ما لها داعي", no_shops, kind="apartment", quote="شقق"), [], "the same one, said again")
+        self.assertEqual(self.named("الأدوار: 4\nالأجنحة: 0", fact("storeys", "الأدوار: 4", total=4)), [("الأجنحة: 0", "number")])
+
     def test_what_a_wide_quote_hides(self):
         text = "خمس غرف نوم وصالتين ومجلسين"
         self.assertEqual(self.named(text, fact("rooms", text, role="bedroom", value=5)), [("وصالتين ومجلسين", "number")])

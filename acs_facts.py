@@ -945,7 +945,7 @@ def _lost(text, type_quote, lines, every, others):
             if any("bound" in x["fact"] for x in by) or any(p in (None, *things) for p in ruled) \
                     or not things and (ruled or any(x["fact"]["kind"] == "storeys" for x in by)):
                 continue                                   # it is the line's own: «بدون قبو», «لا يقل عن 3», «بدون أدوار علوية»
-        elif any(refused(x["fact"]) for x in near((a - 2, b))):
+        elif _AFTER.fullmatch(low, a, b) and any(refused(x["fact"]) for x in near((a - 2, b))):
             continue                                       # «ما نبي مصعد» ما يحتاج: said once more
         if not _touches((a, b), printed):
             out.append((a, b, "refusal", end))
@@ -971,7 +971,7 @@ def _tells(lines, values):
         own += [fact[k] for k in _NUMBERS if type(fact.get(k)) in (int, float)] or counts[-1:]
         own += [_storeys(fact), 1] if fact["kind"] == "storeys" and "when" not in fact else []
         own += [int(fact["scope"][7:])] if str(fact.get("scope")).startswith("storey:") else []
-    return any(abs(n * k - v) < 0.005 for n in own + [sum(counts)] for k in (1, 100) for v in values)
+    return bool(lines) and any(abs(n * k - v) < 0.005 for n in own + [sum(counts)] for k in (1, 100) for v in values)
 
 
 def _word_at(low, at):
