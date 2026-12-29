@@ -380,7 +380,7 @@ def _by_hand(words, scored):
         return None
     false, _, hard = words.partition(":")
     lines, worst = scored["extra"]["no_label"], scored["extra"]["no_label_hard"]
-    if not false.isdigit() or hard and not hard.isdigit():
+    if not false.isdecimal() or hard and not hard.isdecimal():
         raise Stop("--false takes N or N:M, M of the N in plot, storeys or ruled out")
     if int(false) and worst and not hard:
         raise Stop("%d of the lines on no label are in plot, storeys or ruled out: --false N:M says how many of the N are" % worst)

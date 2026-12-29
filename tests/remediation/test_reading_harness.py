@@ -643,7 +643,7 @@ class TheRun(unittest.TestCase):
         self.assertIn("gate: no verdict: 2 lines stand on no label and wait for a reader", self.main("--texts", path, "--out", folder))
         for count, verdict in (("0", "gate: passed"), ("1", "gate: missed: wrong at most 1 %")):
             self.assertIn(verdict, self.main("--texts", path, "--replay", folder, "--false", count))
-        for count in ("3", "1:1", "x", "-1"):
+        for count in ("3", "1:1", "x", "-1", "²"):
             self.assertIn("refused", self.main("--texts", path, "--replay", folder, "--false=" + count, code=2))
         self.assertIn("refused", self.main("--texts", path, "--out", folder, "--false", "0", code=2))
         scored = {"extra": {"no_label": 4, "no_label_hard": 2}}
