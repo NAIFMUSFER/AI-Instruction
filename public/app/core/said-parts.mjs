@@ -251,7 +251,7 @@ const PLAIN = /^[وفبل]?(?:ال)?(?:جديد|عايلي|خاص|مستقل|و�
 export function besidesHomes(text) {
   const t = tokens(String(text ?? '')), out = { uses: [], strange: [], kind: false }, no = saidParts(text).parts.filter(p => p.negated);
   let near = false, listed = false, storey = false, ground = false, named = false, onIt = false;
-  const quote = (a, b) => String(text).slice(t[a].start, t[b - 1].end).replace(/\s+/gu, ' ').replace(/^و(?=\p{L}{3})/u, '');
+  const quote = (a, b) => String(text).slice(t[a].start, t[b - 1].end).replace(/\s+/gu, ' ').replace(joined(t[a].w) ? /^و(?=\p{L}{3})/u : /^$/u, '');
   for (let i = 0; i < t.length; i++) {
     const w = t[i].w, first = named, fresh = onIt && (!t[i].breaks || t[i].colon);
     named = onIt = false;
@@ -270,7 +270,11 @@ export function besidesHomes(text) {
       const n = said.trim().split(' ').length, id = topic?.id, home = id === 'type' && HOUSE.test(w);
       const room = /^[وفبل]*(?:ال)?مستودعا?$/u.test(w) && /^(?:صغير|منزلي|خاص|لل(?:شقه|منزل|تخزين))/u.test(t[i + n]?.w || '');
       if (!near && !room && (trade || (id === 'type' && !home) || ['shops', 'uses', 'docks', 'racks'].includes(id) || (id === 'offices' && !/^[وفبل]?(?:ال)?مكتب$/u.test(w)) || (id === 'school' && !/مصلي/u.test(w)) || (id === 'pitch' && !/غرف/u.test(w))
-        || (ground && (['store', 'staff', 'offices'].includes(id) || /ديواني/u.test(w))))) out.uses.push(quote(i - (/^و?(?:صاله|قاعه|غرفه)$/u.test(t[i - 1]?.w || '') && !t[i].breaks ? 1 : 0), i + n));
+        || (ground && (['store', 'staff', 'offices'].includes(id) || /ديواني/u.test(w))))) {
+        // its whole name: «صالة رياضة», «معمل أسنان», «نادي رياضي»
+        const after = t[i + n], more = after && !after.breaks && !joined(after.w) && !WHERE.test(after.w) && !BELOW_IT.test(after.w) && !PLAIN.test(after.w) && !STATES.test(after.w) && !isFiller(after.w) && !NUMBER.test(after.w) && !/[0-9]/u.test(after.w) && !SCOPE.test(words(t, i + n, Math.min(t.length, i + n + 4)));
+        out.uses.push(quote(i - (/^و?(?:صاله|قاعه|غرفه)$/u.test(t[i - 1]?.w || '') && !t[i].breaks ? 1 : 0), i + n + (more ? 1 : 0)));
+      }
       named = home && /^[وفبل]*(?:ال)?(?:مبني|بنايه)$/u.test(w) && n === 1;
       if (['flats', 'bedrooms', 'living', 'majlis'].includes(id)) storey = ground = false;
       if (id === 'levels' && /ادوار (?:ال)?ارضي$/u.test(said)) storey = ground = onIt = true;
