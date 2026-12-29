@@ -304,6 +304,29 @@ class Guards(unittest.TestCase):
         for text, given in (("المجلس لا يقل عن 4 في 4", dict(kind="room_size", role="majlis", w=4, d=4, bound="min")), ("بدون أدوار علوية", dict(kind="storeys", total=1))):
             self.assertNotIn("G4", one(text, **given)["why"])
 
+    def test_a_refusal_of_one_kind_is_no_refusal_of_all(self):
+        for text, given, only in (("ولا ابي مقلط منفصل", fact("element", "ولا ابي مقلط منفصل", role="dining", state="ruled_out"), "منفصل"),
+                                  ("بدون مسبح مشترك", fact("element", "بدون مسبح مشترك", role="pool", state="ruled_out"), "مشترك"),
+                                  ("ما نبي مسبح", fact("element", "ما نبي مسبح", role="pool", state="ruled_out"), None),
+                                  ("بدون مدخل مستقل", fact("element", "بدون مدخل مستقل", role="separate_entrance", state="ruled_out"), None)):
+            with self.subTest(text):
+                line = read(text, given)["lines"][0]
+                self.assertEqual((line["state"], line["fact"].get("only")), ("read", only))
+
+    def test_g2_storeys_he_says_in_two_places(self):
+        text = "دور أرضي مواقف\n٤ أدوار سكنية فوق المواقف"
+        self.assertEqual(self.why(text, fact("storeys", "٤ أدوار سكنية فوق المواقف", ground=1, above=4)), [])
+        self.assertEqual(self.why("٤ أدوار سكنية فوق المواقف", fact("storeys", "٤ أدوار سكنية فوق المواقف", ground=1, above=4)), ["G2"])
+        self.assertEqual(self.why(text, fact("storeys", "٤ أدوار سكنية فوق المواقف", ground=1, above=5)), ["G2"])
+        self.assertEqual(self.why("بدون أدوار علوية", fact("storeys", "بدون أدوار علوية", total=1)), [])
+        self.assertEqual(self.why("بدون أدوار علوية", fact("storeys", "بدون أدوار علوية", total=2)), ["G2"])
+
+    def test_g9_a_hall_where_they_eat(self):
+        hall = fact("rooms", "صالة رجال", role="dining")
+        self.assertEqual(self.why("مطعم بحري، صالة رجال وصالة عوائل", hall), [])
+        self.assertEqual(self.why("فيلا فيها صالة رجال", hall), ["G9"])
+        self.assertEqual(self.why("٢٤ وحدة، منها ١٨ وحدة بغرفة نوم واحدة", fact("flats", "١٨ وحدة بغرفة نوم واحدة", value=18, part_of=True, only="بغرفة نوم واحدة")), [])
+
     def test_g5_the_scope_left_out(self):
         text = "كل دور فيه شقتين\nكل شقة ٣ غرف نوم ومجلس"
         reading = read(text, fact("flats", "شقتين", value=2), fact("rooms", "٣ غرف نوم", role="bedroom", value=3), fact("rooms", "ومجلس", role="majlis"))
@@ -316,6 +339,24 @@ class Guards(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(self.why(text, fact("rooms", quote, role=role)), [])
         self.assertEqual(self.why("كل شقة فيها غرفتين ومطبخ", fact("rooms", "ومطبخ", role="kitchen")), ["G5"])
+
+    def test_g5_is_silent_where_the_words_belong_to_another_thing(self):
+        flats, shared = "في كل دور أربع شقق، مع مصعد واحد", "كل فيلا بأربع غرف نوم، مع مسبح مشترك ونادٍ رياضي وغرفة حراسة"
+        for text, asked in ((flats, fact("element", "مصعد واحد", role="lift", value=1)),
+                            ("نبي عمارة بها ٦ شقق كل دور شقتين", fact("flats", "٦ شقق", value=6)),
+                            ("ابي ٤ غرف تبريد كل غرفة خمسة في ثمانية وصالة فرز", fact("rooms", "٤ غرف تبريد", role="cold_room", value=4)),
+                            ("ابي ٤ غرف تبريد كل غرفة خمسة في ثمانية وصالة فرز", fact("rooms", "وصالة فرز", role="hall")),
+                            ("كل غرفة فيها اربعة اشخاص، ابي اربعين غرفة", fact("rooms", "اربعين غرفة", role="bedroom", value=40)),
+                            ("كل دور 8 غرف بحمام خاص، ومطعم", fact("rooms", "ومطعم", role="restaurant")),
+                            (shared, fact("rooms", "ونادٍ رياضي", role="gym")), (shared, fact("rooms", "وغرفة حراسة", role="guard_room")),
+                            ("6 floors, 14 rooms per floor, 2 suites في الدور الأخير", fact("rooms", "2 suites", role="suite", value=2, scope="storey:5", scope_quote="في الدور الأخير")),
+                            ("خمس أجنحة كل جناح له جاكوزي", fact("element", "جاكوزي", role="other", name="جاكوزي", scope="room", scope_quote="كل جناح"))):
+            with self.subTest(asked["quote"], text=text):
+                self.assertEqual(self.why(text, asked), [])
+        for text, asked in ((flats, fact("flats", "أربع شقق", value=4)), ("كل غرفة لها حمام", fact("rooms", "حمام", role="bathroom")),
+                            ("كل دور فيه حمام مشترك و3 غرف", fact("rooms", "و3 غرف", role="bedroom", value=3)), ("كل فيلا فيها مصعدين", fact("element", "مصعدين", role="lift", value=2))):
+            with self.subTest(asked["quote"], text=text):
+                self.assertEqual(self.why(text, asked), ["G5"], "this one does stand in each of them")
 
     def test_g5_another_scope_than_his_words(self):
         text = "الدور الأول فيه 4 غرف نوم"

@@ -328,8 +328,8 @@ class TheVerdict(unittest.TestCase):
 
     def test_a_fault_in_every_fact_of_the_330_is_never_called_right(self):
         # What is still right says the same in other words: the storeys of each villa and of the villas, a flat
-        # that is a studio, the height of a wall. The numbers are fixed, so that a looser rule is seen.
-        same = {"scope": 38, "kind": 16, "what": 4, "role": 2}
+        # that is a studio, the height of a wall, the shops whose height may be clear or not. The numbers are fixed, so that a looser rule is seen.
+        same = {"scope": 41, "kind": 18, "what": 5, "role": 2}
         perfect = [(row, L.as_reply(row)) for row in corpus()]
         whole = [(row, answer) for row, answer in perfect if all(one["state"] == "right" for one in S.Judged(row, item(row, answer)["reading"]).facts)]
         self.assertGreater(len(whole), 300)

@@ -48,8 +48,8 @@ def _same(label, line, home):
         role, theirs = ("guest_bedroom" if r == "guest_room" else r for r in (role, theirs))
     if role == theirs != "other":
         return 1
-    if role == theirs:
-        return int(bool(_stems(label.get("name")) & _stems(line.get("name"))))
+    if role == theirs:                                     # a label without a name takes his own words for one
+        return int(not label.get("name") or bool(_stems(label["name"]) & _stems(line.get("name"))))
     return 2 if any({role, theirs} == near for near in NEAR + _NEAR_AT_HOME * home) else 0
 
 
@@ -144,7 +144,7 @@ def differs(label, line, levels=None, houses=False):
         out.append("role")
     if not _same_part(label, line):
         out.append("only")
-    if kind in _COUNTED and bool(label.get("part_of")) != bool(line.get("part_of")) and (line.get("part_of") or not _tells_its_part(line)):
+    if kind in _COUNTED and not both and bool(label.get("part_of")) != bool(line.get("part_of")) and (line.get("part_of") or not _tells_its_part(line)):
         out.append("part_of")
     if label.get("when") != line.get("when"):
         out.append("when")
@@ -315,6 +315,8 @@ class Judged:
                 one = self.facts[(kin or open_)[0]]
                 if one["state"] != "unscored" and self._narrowed(one["fact"], line):
                     one.update(state="named", lines=[i], why="told of a part only")
+                elif one["state"] != "unscored" and self._in_his_words(one["fact"], line):
+                    one.update(state="named", lines=[i], why="told in his own words")
                 elif one["state"] != "unscored":
                     one.update(state="wrong", lines=[i], why=self._why(one["fact"], line))
             elif touched or any(_touch(self.text, u, line) for u in self.unclear + self.spare):
@@ -329,6 +331,8 @@ class Judged:
                 self.seen["no_label_hard"] += _is_hard(line)
                 self.more.append({"line": line, "why": "no label", "counted": False})
         for one in self.facts:
+            if not one["state"] and self._told_with_its_size(one["fact"]):
+                one.update(state="right", why="told with its size")
             if not one["state"]:
                 one["state"] = "named" if self._named(one["fact"]) else "left"
 
@@ -338,8 +342,20 @@ class Judged:
     def _narrowed(self, label, line):
         """Does the line say the label, but of a part in his words? He is told it, and nothing is measured:
         lost to the review, not false. A storey count, a plot and a refusal are not let off."""
-        return bool(line.get("only")) and not label.get("only") and not _is_hard(label) and bool(_same(label, line, self.home)) and \
-            differs(label, line, self.levels, self.houses) == ["only"]
+        if not line.get("only") or _is_hard(label) or not _same(label, line, self.home):
+            return False
+        if label.get("only"):                              # his own flat, without the storey it is on
+            return not line.get("scope") and differs(label, line, self.levels, self.houses) == ["scope"]
+        away = {"scope"} if not line.get("scope") and _stems(line["only"]) & _stems(label.get("scope_quote")) else set()
+        return set(differs(label, line, self.levels, self.houses)) - away == {"only"}    # «في الدور الأخير» as a part
+
+    def _in_his_words(self, label, line):
+        """Is the thing told under his own word for it, and all else as the label says? «باب تنزيل» for a dock: he
+        reads what he wrote, and nothing is measured. A refusal is not let off."""
+        if line.get("role") != "other" or label["kind"] not in _COUNTED or _is_hard(label) or F.refused(line):
+            return False
+        own = {**{k: v for k, v in label.items() if k != "role"}, "kind": line["kind"], "role": "other", "name": line.get("name")}
+        return bool(_stems(line.get("name")) & _stems(label["quote"])) and set(differs(own, line, self.levels, self.houses)) <= {"only"}
 
     def _harmless(self, i):
         """True, and no new demand: a wish, a share of the land on words whose own label is settled, a fact that
@@ -351,12 +367,16 @@ class Judged:
         if line["kind"] == "coverage":
             states = [one["state"] for one in self.facts if _touch(self.text, one["fact"], line)]
             return None not in states and bool(states or any(_touch(self.text, f, line) for f in self.unclear + self.spare))
+        if line["kind"] == "flats" and not F.refused(line) and not any(k in line for k in ("value", "scope", "only", "when", "bound")) \
+                and not any(_touch(self.text, {"quote": x["quote"]}, line) for x in self.row["not_requests"]):
+            self.seen["near"] += 1                         # «ارتفاع الدور للشقق»: that he builds flats is no new demand
+            return True
         for fact in self.spare:
             if any(i == n for way in [{}, *[w for w in fact.get("or", ()) if isinstance(w, dict)]]
                    for n, _ in self._fits({k: v for k, v in fact.items() if k not in L._MARKS}, way)):
                 self.seen["near"] += 1
                 return True
-        if line["kind"] in ("rooms", "element") and not any(k in line for k in ("value", "state", "side", "when", "bound")):
+        if line["kind"] in ("rooms", "element") and not F.refused(line) and not any(k in line for k in ("value", "side", "when", "bound")):
             for one in self.facts:
                 fact = one["fact"]
                 bare = {"kind": "rooms", **{k: fact[k] for k in ("role", "name", "scope", "only") if k in fact}}
@@ -366,6 +386,12 @@ class Judged:
                     self.seen["near"] += 1
                     return True
         return False
+
+    def _told_with_its_size(self, fact):
+        """«صالة داخلية تاخذ ٣٠ كرسي»: the hall itself, asked for without a number, is in the line that counts the seats."""
+        return fact["kind"] in ("rooms", "element") and not F.refused(fact) and not any(k in fact for k in ("value", "side", "when", "bound")) and any(
+            line["kind"] in ("room_size", "room_area", "capacity") and not F.refused(line) and line.get("role") == fact.get("role")
+            and _touch(self.text, fact, line) for line in self.lines)
 
     def _named(self, fact):
         """At least half of the label's words stand in what he is told was not read."""

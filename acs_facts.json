@@ -192,5 +192,9 @@
     "(?<!\\w)(?:و?ال|لل|بال)(?:شقه|وحده)(?!\\w)",
     "(?<!\\w)و?شقه\\s+(?:رقم\\s+)?[0-9a-z](?!\\w)"
   ],
-  "homes": {"roles": ["flat", "villa", "chalet", "studio"], "words": ["وحد", "فلل"]}
+  "homes": {"roles": ["flat", "villa", "chalet", "studio"], "words": ["وحد", "فلل"]},
+  "whole": {"floor": ["lift", "stair", "external_stair", "restaurant", "guard_room", "boundary_wall"],
+            "flat": ["restaurant", "guard_room", "boundary_wall"],
+            "room": ["lift", "stair", "external_stair", "boundary_wall", "pool", "garden", "parking"]},
+  "in_a_room": ["bathroom", "wc", "dressing", "balcony", "terrace", "pantry"]
 }
