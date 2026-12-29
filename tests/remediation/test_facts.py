@@ -395,6 +395,9 @@ class Guards(unittest.TestCase):
                 self.assertEqual(one(text, **given, bound=bound)["why"], [])
         text = "4 غرف نوم ومجلس على الأقل 5 × 6"                           # the limit is the majlis's
         self.assertEqual(self.why(text, fact("rooms", "4 غرف نوم", role="bedroom", value=4)), [])
+        text = "4 غرف نوم على الأقل وحمامين"                               # and here the bedrooms'
+        self.assertEqual(self.why(text, fact("rooms", "وحمامين", role="bathroom", value=2)), [])
+        self.assertEqual(self.why("4 غرف نوم وعلى الأقل حمامين", fact("rooms", "حمامين", role="bathroom", value=2)), ["G8"])
         reading = read("نبي 20 موقف كحد أدنى", fact("parking", "20 موقف", value=20))
         self.assertEqual(reading["questions"][0]["text"], "كتبتَ «20 موقف كحد أدنى»، وفهمنا: 20 موقف سيارة. هل هذا صحيح؟")
 
@@ -488,8 +491,46 @@ class LeftOut(unittest.TestCase):
         self.assertEqual(self.named(text, fact("rooms", "3 غرف نوم", role="bedroom", value=3)),
                          [("ومجلس 5 × 7", "number"), ("ولا نبي قبو", "refusal"), ("الواجهة حجر من كل الجهات", "words")])
 
-    def test_a_refusal_sent_as_asked_is_named_too(self):
-        self.assertEqual(self.named("بيت بدون قبو", fact("basement", "بدون قبو")), [("بيت بدون قبو", "refusal")])
+    def test_a_refusal_sent_as_asked(self):
+        reading = read("بيت بدون قبو", fact("basement", "بدون قبو"))
+        self.assertEqual(([x["why"] for x in reading["lines"]], reading["mentioned"]), ([["G4"]], []), "his words stand in the question already")
+        self.assertEqual(self.named("بيت بدون قبو", fact("basement", "قبو")), [("بيت بدون قبو", "refusal")])
+        self.assertEqual(self.named("نبي بيت، المسبح ما له داعي", fact("element", "المسبح", role="pool")), [("المسبح ما له داعي", "refusal")])
+
+    def test_each_thing_left_out_of_a_long_text_is_shown(self):
+        text = ("ابي بيت دورين على ارض 20 في 30 فيها 5 غرف نوم وثلاث مجالس كبار ومطبخين واحد داخلي وواحد خارجي وصالتين وحده فوق ووحده تحت"
+                " و7 حمامات وموقف لأربع سيارات ومسبح 4 في 8 وبدون قبو")
+        shown = self.named(text, fact("storeys", "دورين", total=2), fact("plot", "ارض 20 في 30", w=20, d=30), fact("rooms", "5 غرف نوم", role="bedroom", value=5),
+                           fact("rooms", "7 حمامات", role="bathroom", value=7), kind="villa", quote="بيت")
+        words = " ".join(quote for quote, _ in shown)
+        for lost in ("وثلاث مجالس", "ومطبخين", "وصالتين", "لأربع سيارات", "4 في 8", "وبدون قبو"):
+            self.assertIn(lost, words)
+        for told in ("دورين", "20 في 30", "5 غرف نوم", "7 حمامات"):
+            self.assertNotIn(told, words)
+        self.assertTrue(all(len(quote) <= 60 and quote.strip("…") in text for quote, _ in shown), shown)
+
+    def test_what_a_wide_quote_hides(self):
+        text = "خمس غرف نوم وصالتين ومجلسين"
+        self.assertEqual(self.named(text, fact("rooms", text, role="bedroom", value=5)), [("وصالتين ومجلسين", "number")])
+        self.assertEqual(self.named(text, fact("rooms", text, role="bedroom", value=5), fact("rooms", "وصالتين", role="living", value=2)), [("ومجلسين", "number")])
+        text = "بدون قبو ولا مسبح ولا مصعد"
+        self.assertEqual(self.named(text, fact("basement", text, state="ruled_out")), [("ولا مسبح", "refusal"), ("ولا مصعد", "refusal")])
+        self.assertEqual(self.named("مصعد بدون غرفة ماكينة", fact("element", "مصعد بدون غرفة ماكينة", role="lift")), [("بدون غرفة ماكينة", "refusal")])
+        for text, given in (("غرفتي حارس وسائق", (fact("rooms", "غرفتي حارس وسائق", role="guard_room"), fact("rooms", "غرفتي حارس وسائق", role="driver_room"))),
+                            ("دور أرضي وثلاثة أدوار", (fact("storeys", "دور أرضي وثلاثة أدوار", ground=1, above=3),)), ("4 أدوار: أرضي و3 فوقه", (fact("storeys", "4 أدوار: أرضي و3 فوقه", ground=1, above=3),)),
+                            ("المكاتب: 0", (fact("rooms", "المكاتب: 0", role="office", state="ruled_out"),))):
+            with self.subTest(text):
+                self.assertEqual(self.named(text, *given), [])
+
+    def test_a_thing_named_and_left_out(self):
+        text = "فيلا دورين، مسبح، مصعد، قبو، ملحق خارجي"
+        storeys = fact("storeys", "دورين", total=2)
+        self.assertEqual(self.named(text, storeys, kind="villa", quote="فيلا"), [("مسبح", "words"), ("مصعد", "words"), ("قبو", "words"), ("ملحق خارجي", "words")])
+        self.assertEqual(self.named(text, storeys, *(fact("element", q, role=r) for q, r in (("مسبح", "pool"), ("مصعد", "lift"))), fact("basement", "قبو"), fact("annex", "ملحق خارجي"),
+                                    kind="villa", quote="فيلا"), [])
+        self.assertEqual(self.named("نبي مجلس، والمجلس له مدخل", fact("rooms", "مجلس", role="majlis")), [("والمجلس له مدخل", "words")])
+        self.assertEqual(self.named("نبي مجلس، والمجلس كبير", fact("rooms", "مجلس", role="majlis")), [], "the list has it")
+        self.assertEqual(self.named("مستودع أدوية، المستودع قريب", kind="warehouse", quote="مستودع"), [], "it is the building")
 
     def test_a_quote_said_twice_holds_two_places(self):
         text = "الأول 3 غرف، والثاني 3 غرف"

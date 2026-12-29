@@ -13,6 +13,7 @@ what they lack.
 """
 from __future__ import annotations
 
+import bisect
 import functools
 import json
 import re
@@ -613,6 +614,12 @@ _HALF_MORE = re.compile(_AND + _any(BC._HALF) + r"(?!\w)")
 _NEXT = re.compile(r"[\n.،,؛;]| و")
 
 
+def _of_the_one_before(low, at, x):
+    """Is the limit at ``at`` the one of a number before it, not of the number at ``x``: «4 غرف نوم على الأقل وحمامين»?"""
+    after = (words.match(low, y) for a, y, _ in numbers(low) if at - 60 < a < at for _, words in _AFTERWARDS)
+    return any(m and at < m.end() <= x for m in after)
+
+
 def g8(text, fact):
     """The words of his (from, to) that change the fact and that it leaves out: a limit beside its number,
     «later» or «if possible» after its thing, half a storey, or storeys he wants no more of."""
@@ -623,9 +630,9 @@ def g8(text, fact):
     for a, b in places(text, fact["quote"]):
         for x, y in [(x, y) for x, y, values in numbers(low) if a <= x < b and any(n in values for n in wanted)]:
             for limit, words in _BEFORE:
-                m = words.search(low[max(0, x - 40):x])
-                if m and bound != limit:
-                    return min(a, max(0, x - 40) + m.start()), b
+                m = words.search(low, max(0, x - 40), x)
+                if m and bound != limit and not _of_the_one_before(low, m.start(), x):
+                    return min(a, m.start()), b
             for limit, words in _AFTERWARDS:
                 m = words.match(low, y)
                 if m and bound != limit:
@@ -744,7 +751,7 @@ def check(text, reply, building_type=None):
               "fact": {k: v for k, v in f.items() if k != "why"}} for n, (f, why) in enumerate(zip(facts, whys), 1)]
     aside = [dict(x) for x in reply["not_asked"] if places(text, x["quote"])]
     return {"schema": "acs.reading/1", "version": VERSION, "type": kind, "lines": lines,
-            "questions": _questions(text, lines, pairs, asked_type), "mentioned": _mentioned(text, reply, facts), "aside": aside}
+            "questions": _questions(text, lines, pairs, asked_type), "mentioned": _mentioned(text, reply, lines), "aside": aside}
 
 
 def _type(text, reply, chosen):
@@ -864,34 +871,114 @@ def _touches(span, spans):
     return any(x < span[1] and span[0] < y for x, y in spans)
 
 
-def _mentioned(text, reply, facts):
-    """Each clause of his that holds a number or a refusal no quote holds, or three words or more that no
-    quote touches: named to him in his own words, once."""
+_LOST = ("number", "refusal", "words")
+
+
+def _mentioned(text, reply, lines):
+    """What he wrote and no line tells: a number, a refusal or a thing ACS knows, and a clause of three words
+    or more that no quote touches. Each is shown in his own words, and in none that a line holds."""
     him = said(text)
     low = him.low
-    others = [reply["type_quote"]] + [x["quote"] for x in reply["not_asked"]]
-    every = _held(text, [q for f in facts for q in _quotes(f)] + others)
-    refusing = _held(text, [q for f in facts if refused(f) or f.get("bound") or f.get("only") or f["kind"] in ("wish", "unclear")
-                            for q in _quotes(f)] + others)
-    free_numbers = [(a, b) for a, b, values in numbers(low) if not _touches((a, b), every + _list_marks(low))
-                    and not (values == (1.0,) and low[a:b].isalpha())]               # «واحد» alone is «a», no count
-    free_refusals = [span for span in refusals(low) if not _touches(span, refusing)]
-    out = []
+    others = _held(text, [reply["type_quote"]] + [x["quote"] for x in reply["not_asked"]])
+    every = _held(text, [q for x in lines for q in _quotes(x["fact"])]) + others
+    lost, out = _lost(text, reply["type_quote"], lines, every, others), []
     for a, b in _clauses(him):
-        inside = lambda spans: any(a <= x < b for x, _ in spans)
-        words = len(re.findall(r"\w+", low[a:b])) >= 3 and not _touches((a, b), every)
-        why = "number" if inside(free_numbers) else "refusal" if inside(free_refusals) else "words" if words else None
-        if why:
-            x, y = him.span(a, b)
-            at = min([s for s, _ in {"number": free_numbers, "refusal": free_refusals, "words": []}[why] if a <= s < b], default=a)
-            out.append({"quote": _part(text[x:y], him.where[at] - x), "why": why})
+        inside, shown = [x for x in lost if a <= x[0] < b], a
+        for s, e, why, end in inside:
+            if e <= shown:
+                continue                                   # shown with the one before it
+            start = _word_at(low, s)[0] if end else max([shown] + [y for _, y in every if y <= s])
+            end = end or min([b] + [x for x, _ in every if x >= e])
+            if why == "refusal" and _AFTER.fullmatch(low, s, e):                 # «المسبح ما له داعي», and never «ما له داعي» alone
+                start = start if low[start:s].strip() else max([x for x, _ in every if a <= x < s], default=s)
+            elif why == "refusal" and not low[e:end].strip():                    # «بدون قبو», and never «بدون» alone
+                held = min([y for x, y in every if x >= e and y <= b], default=b)
+                end = min([b] + [x for x, _ in every if x >= held])
+            words, shown = _part(him, start, end, s)
+            inner = next((x for x, y, _, _ in inside if s < x < shown < y), None)
+            if inner:                                      # cut before a number, not inside it
+                words, shown = _part(him, start, inner, s)
+            out.append({"quote": words, "why": min((w for x, _, w, _ in inside if s <= x < max(shown, e)), key=_LOST.index)})
+        if not inside and len(re.findall(r"\w+", low[a:b])) >= 3 and not _touches((a, b), every):
+            out.append({"quote": _part(him, a, b, a)[0], "why": "words"})
     return list({x["quote"]: x for x in reversed(out)}.values())[::-1]
 
 
-def _part(clause, at):
-    """The clause, or of a long one the part that holds the place ``at``."""
-    start = clause.rfind(" ", 0, at - QUOTE // 3) + 1 if len(clause) > QUOTE and at > QUOTE // 2 else 0
-    return _cut(("…" if start else "") + clause[start:])
+def _lost(text, type_quote, lines, every, others):
+    """[(from, to, why, end)] of what he said and no line tells, in his order. ``end`` is set inside a quote of
+    a line, which holds more than the line tells: up to there his words are of the lost thing."""
+    low, out, told = said(text).low, [], []
+    kept = set(every)
+    stands = lambda quotes: [p for q in quotes for p in places(text, q) if p in kept]
+    held = [(x, stands(_quotes(x["fact"]))) for x in lines]
+    printed = others + [p for x in lines for p in stands(_printed(x))]
+    near = lambda span: [x for x, spans in held if _touches(span, spans)] if _touches(span, every) else []
+    room = lambda span, walls: min([max(y for _, spans in held for x, y in spans if _touches(span, [(x, y)]))] + [x for x in walls if x > span[0]])
+    said_numbers = [(a, b, v) for a, b, v in numbers(low) if not _touches((a, b), _list_marks(low)) and not (v == (1.0,) and low[a:b].isalpha())]
+    for a, b, values in said_numbers:                      # «واحد» alone is «a», no count
+        if _touches((a, b), printed) or _tells(near((a, b)), values):
+            told.append((a, b))
+    pairs = [m.span() for m in _PAIR.finditer(low)]
+    for span in dict.fromkeys(next((p for p in pairs if _touches(n[:2], [p])), n[:2]) for n in said_numbers if n[:2] not in told):      # «4 في 8» is one
+        out.append((*span, "number", room(span, [x for x, _ in told]) if near(span) else None))
+    known = [p for p in dict.fromkeys(_WORDS_OF.values()) if not p.search(said(type_quote).low)]      # the building has its own line
+    no = refusals(low)
+    for a, b in no:
+        by, end = near((a, b)), None
+        if by:
+            end = room((a, b), [x for x, _ in no])
+            things, ruled = [p for p in known if p.search(low, b, end)], [_own_words(x["fact"]) for x in by if refused(x["fact"])]
+            if any("bound" in x["fact"] for x in by) or any(p in (None, *things) for p in ruled) \
+                    or not things and (ruled or any(x["fact"]["kind"] == "storeys" for x in by)):
+                continue                                   # it is the line's own: «بدون قبو», «لا يقل عن 3», «بدون أدوار علوية»
+        elif any(refused(x["fact"]) for x in near((a - 2, b))):
+            continue                                       # «ما نبي مصعد» ما يحتاج: said once more
+        if not _touches((a, b), printed):
+            out.append((a, b, "refusal", end))
+    mine = [p for p in (_own_words(x["fact"]) for x in lines) if p]
+    for m in [m for p in known for m in p.finditer(low)]:
+        if not _touches(m.span(), every) and not any(p.search(m.group(0)) for p in mine):
+            out.append((*m.span(), "words", None))
+    return sorted(out, key=lambda x: (x[0], _LOST.index(x[2])))
+
+
+def _printed(line):
+    """The quotes the list shows word for word."""
+    fact = line["fact"]
+    whole = line["state"] == "ask" or fact["kind"] in ("wish", "unclear") or fact.get("when") == "you_choose"
+    return [q for q in _quotes(fact) if whole and q == fact["quote"] or _cut(q) in line["text"]]
+
+
+def _tells(lines, values):
+    """Do the lines tell a number their quotes hold: one of their own, a storey's, or the two of «غرفتي حارس وسائق»?"""
+    counts, own = [], []
+    for fact in [x["fact"] for x in lines]:
+        counts.append(fact.get("value", 0 if refused(fact) else 1))
+        own += [fact[k] for k in _NUMBERS if type(fact.get(k)) in (int, float)] or counts[-1:]
+        own += [_storeys(fact), 1] if fact["kind"] == "storeys" and "when" not in fact else []
+        own += [int(fact["scope"][7:])] if str(fact.get("scope")).startswith("storey:") else []
+    return any(abs(n * k - v) < 0.005 for n in own + [sum(counts)] for k in (1, 100) for v in values)
+
+
+def _word_at(low, at):
+    """(from, to) of the word the place ``at`` stands in; of no letters when it stands between two."""
+    a = b = at
+    while a and low[a - 1].isalnum() and low[at:at + 1].isalnum():
+        a -= 1
+    while a < at <= b < len(low) and low[b].isalnum():
+        b += 1
+    return a, b
+
+
+def _part(him, a, b, at):
+    """(his words from ``a`` to ``b``, or of long ones the part that holds the place ``at``; where they end). A
+    word that a quote begins or ends inside («البيت» of the quote «بيت») is left whole to the quote."""
+    a, b = _word_at(him.low, a)[1], max(_word_at(him.low, b)[0], at + 1)
+    x, y = him.span(a, b)
+    if y - x > QUOTE and him.where[at] - x > QUOTE // 3:
+        x = him.text.rfind(" ", x, him.where[at] - QUOTE // 3) + 1 or x
+    words = _cut(him.text[x:y])
+    return words.strip(" :،,.؛;-–•*+"), bisect.bisect_left(him.where, x + len(words)) if words.endswith("…") else b
 
 
 def _clauses(him):
