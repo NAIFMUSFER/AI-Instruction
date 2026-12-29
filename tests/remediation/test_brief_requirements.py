@@ -94,6 +94,41 @@ VILLA_SETBACK = ("الارتداد من كل الجهات: طلبتَ 2 م عل�
                  "1.9 م من الغرب. صحّح التصميم أو غيّر طلبك قبل الاعتماد.")
 
 
+class SingleRoomSide(unittest.TestCase):
+    def setUp(self):
+        self.room = {"id": "k", "role": "kitchen", "name": "مطبخ", "rect": [1, 2, 4.9, 3.4], "walls": "full"}
+        self.model = {"wall_t": 0.2, "levels": [{"index": 0, "template": "g"}],
+                      "floors": {"g": {"rooms": [self.room]}}}
+
+    def issues(self, text):
+        return [i for i in B.check(self.model, [], text)[0]
+                if i["requirement_id"].startswith("brief-room-side-")]
+
+    def test_the_quick_plan_must_ask_before_a_silent_single_side_change(self):
+        brief = "أحتاج مطبخًا عرضه ثلاثة أمتار فقط."
+        [issue] = self.issues(brief)
+        self.assertEqual(issue["ask"]["said"], "مطبخًا عرضه ثلاثة أمتار")
+        self.assertEqual(issue["ask"]["drawn"], "4.7 م")
+        self.assertTrue(issue["ask"]["held_out"])
+        self.assertIn("3 م", issue["ask"]["understood"])
+        self.room["rect"][2] = 3.2
+        self.assertFalse(self.issues(brief))
+
+    def test_width_and_depth_are_distinct_and_use_clear_sizes(self):
+        self.assertFalse(self.issues("المطبخ بعرض ٤٫٧ م"))
+        self.assertFalse(self.issues("مطبخ عمقه 3.2 متر"))
+        self.assertTrue(self.issues("المطبخ عرضه ٣٫٢ م"))
+        self.assertTrue(self.issues("مجلس عرضه خمسة أمتار"))
+        self.assertFalse(self.issues("مطبخ بعرض 4.65 م"))
+        self.assertTrue(self.issues("مطبخ بعرض 4.64 م"))
+
+    def test_skip_openings_negations_areas_pairs_and_other_units(self):
+        for words in ("باب المطبخ عرضه متر", "ممر المطبخ بعرض ٢ م", "جزيرة المطبخ عرضها ٢ م",
+                      "لا أريد مطبخ بعرض ٤ م", "مطبخ بعرض 3 م × 4 م", "مطبخ بعرض 3 متر مربع",
+                      "المطبخ بعرض 250 سم", "مطبخ بعرض 3 متر على الأقل", "مطبخ 4 × 3 م"):
+            self.assertFalse(self.issues(words), words)
+
+
 class Vocabulary(unittest.TestCase):
     def test_the_checked_metrics_are_registered_and_skipped_by_the_programme_table(self):
         self.assertEqual(BRIEF_CHECKED, set(B.METRICS))

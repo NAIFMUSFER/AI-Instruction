@@ -67,9 +67,9 @@ L0_wall_ext × 1 | x 40.00..40.00 y 6.00..6.00 z 38.00..38.00 | mean 40.00 6.00 
 L0_wall_int × 1 | x 50.00..50.00 y 6.00..6.00 z 53.00..53.00 | mean 50.00 6.00 53.00
 ROOF_parapet × 1 | x 40.00..40.00 y 8.10..8.10 z 38.00..38.00 | mean 40.00 8.10 38.00
 ROOF_roof × 1 | x 40.00..40.00 y 7.57..7.57 z 38.00..38.00 | mean 40.00 7.57 38.00
-SITE_asphalt × 1 | x 69.40..69.40 y -0.12..-0.12 z 91.25..91.25 | mean 69.40 -0.12 91.25
+SITE_asphalt × 1 | x 69.40..69.40 y -0.14..-0.14 z 91.25..91.25 | mean 69.40 -0.14 91.25
 SITE_ground × 1 | x 40.00..40.00 y -0.30..-0.30 z 50.00..50.00 | mean 40.00 -0.30 50.00
-SITE_paving × 1 | x 35.00..35.00 y -0.11..-0.11 z 58.02..58.02 | mean 35.00 -0.11 58.02
+SITE_paving × 1 | x 35.00..35.00 y -0.14..-0.14 z 58.02..58.02 | mean 35.00 -0.14 58.02
 corners: L0_door 576 · L0_glass 120 · L0_roller 96 · L0_slab 24 · L0_wall_ext 1008 · L0_wall_int 1032 · ROOF_parapet 312 · ROOF_roof 192 · SITE_asphalt 192 · SITE_ground 24 · SITE_paving 96
 == kit_sheets
 sheet «مخطط الموقع العام»
@@ -79,7 +79,7 @@ sheet «مخطط الموقع العام»
 sheet «مخطط الدور الأرضي»
   lines × 501 | x 0.00..410.00 y 0.00..287.00 | mean 208.25 113.95
   shapes × 414 | x 0.00..410.00 y 0.00..287.00 | mean 233.24 127.90
-  texts × 93 | x 42.10..406.50 y 13.40..281.50 | mean 262.37 138.84
+  texts × 93 | x 42.10..406.50 y 13.40..281.50 | mean 262.34 138.76
   door leaf at 137.40 103.50 | opens right | shuts down
   door leaf at 137.40 77.50 | opens right | shuts up
   door leaf at 137.40 83.50 | opens right | shuts down

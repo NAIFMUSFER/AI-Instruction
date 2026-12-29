@@ -6321,6 +6321,48 @@ def rows_for(requirements, brief, absent=True):
     return with_absent(rows, brief, requirements) if absent else rows
 
 
+# A width or depth on its own cannot be made into a requested rectangle by
+# inventing the other dimension. Compare it again on the actual saved plan,
+# including a quick drawing or an edit, before accepting a difference.
+_ONE_SIDE_NAMES = {"مطبخ": "kitchen", "مجلس": "majlis", "صاله": "living", "حمام": "bathroom",
+                   "غرفه نوم": "bedroom", "غرفه طعام": "dining", "غرفه غسيل": "laundry"}
+_ONE_SIDE = re.compile(
+    _B + r"[وف]?(?:ال)?(?P<room>" + "|".join(_ONE_SIDE_NAMES) + r")ا?\s+"
+    r"ب?(?P<axis>عرض|عمق)(?:ها|ه)?\s+(?:(?:ال)?صافي\s+)?"
+    r"(?P<n>\d{1,4}(?:\.\d{1,4})?|" + _WORD + r")\s*(?:امتار|مترا?|م|m)(?![\w²])"
+    r"(?!\s*(?:[×x*]|في\s+\d|مربع|مكعب|علي الاقل|علي الاكثر|كحد|الي\s+\d))")
+_PART_OF_ROOM = re.compile(r"(?:باب|مدخل|ممر|شباك|نافذه|واجهه|خزانه|جزيره|سطح|جدار|فتحه|دولاب|شرفه|مغسله|دريشه)\s+$")
+
+
+def _single_sides(model, brief):
+    if not isinstance(brief, str) or not ("عرض" in brief or "عمق" in brief):
+        return []
+    reader = _Reader(_DECISION_LINE.split(brief, 1)[0])
+    out, by_level = [], {}
+    for m in islice(_ONE_SIDE.finditer(reader.low, 0, reader.owner_end), MAX_ROWS):
+        if reader.negated(m.start(), m.end(), sized=True) or _PART_OF_ROOM.search(reader.low[max(0, m.start()-28):m.start()]):
+            continue
+        target = _WORDS.get(m["n"]) or float(m["n"])
+        if not 0 < target <= 1000:
+            continue
+        family, axis = _ONE_SIDE_NAMES[m["room"]], int(m["axis"] == "عمق")
+        level, basis = reader.level_at(m.start()), _basis(reader, m.start())
+        if level not in by_level:
+            by_level[level] = _rooms(model, level)
+        rooms = [room for _, room in by_level[level] if in_family(room, family)]
+        seen = sorted({_size(room, model, basis)[axis] for room in rooms})
+        if any(abs(v - target) <= LENGTH_TOL + 1e-9 for v in seen):
+            continue
+        said = reader.original(m.start(), m.end())
+        label = m["axis"] + " " + FAMILIES[family][2]
+        wanted = "%s %s م %s" % (label, _f(target), BASIS_AR[basis])
+        drawn = " أو ".join(_f(n) + " م" for n in seen[:5]) or "لم نجد الغرفة في المخطط"
+        row = {"id": "brief-room-side-%d" % m.start()}
+        out.append(dict(_mismatch(row, "طلبت %s. في المخطط %s." % (wanted, drawn)),
+                        ask=ask(wanted, drawn, said[:ASK_WORDS], size=True, held_out=True)))
+    return out
+
+
 _FLEET_COUNT = re.compile(
     r"(?<![\w.×])[وبل]?(?:(?P<n>\d{1,4}|" + _WORD + r")\s+(?:رافعات|رافعه|forklifts?)"
     r"|(?P<dual>رافعتين|رافعتان)|عدد\s+(?:ال)?رافعات\s*[:=]?\s*(?P<answer>\d{1,4})"
@@ -6480,6 +6522,7 @@ def check(model, requirements, brief, absent=True):
     blocking, advisory, used = [], [], set()
     settled = misread(model)
     if absent:  # a full review, never a decision about a different individual row
+        blocking.extend(_single_sides(model, brief))
         fleet = _fleet_check(model, brief)
         if fleet:
             why = settled.get((judged_key({"id": fleet.get("requirement_id")}, fleet["message"]), fleet["message"])) if _excused(fleet) else None
