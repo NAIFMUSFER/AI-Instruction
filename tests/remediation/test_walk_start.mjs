@@ -139,6 +139,25 @@ for (const [name, make] of [['approved and designer (keepSight, walkStep)', shar
       end = press(walk, to, { x: 0, z: 0 }, [dx, dz]); ok(Math.abs(end.x) <= 1.72 + 1e-9 && Math.abs(end.z) <= 1.72 + 1e-9, name + ': a wall beside a door stops it: ' + JSON.stringify(end));
     }
   }
+  // At an angle against a door's jamb: what the eye's distance cut from the step is not walked round. It was,
+  // and was cut again on the next frame: the picture shook for as long as the key was held.
+  {
+    const jambs = [box(-3, -.2, -.5, 0), box(.5, -.2, 3, 0), box(-3, -3, 3, -2.8)];
+    const ways = [['approved and designer', (at, to, yaw) => walkStep(at, keepSight({ ...at, y: 0 }, to, yaw, (feet, dx, dz, far) => boxAhead(feet.x, feet.z, dx, dz, jambs, far)), jambs)],
+      ['visitor', (at, to, yaw) => guestWalkStep(at, guestKeepSight(at, to, yaw, jambs), jambs)]];
+    for (const [name, stride] of ways) {
+      let shaking = 0, walks = 0;
+      for (let deg = -45; deg <= 45; deg += 3) for (let x = -2; x <= 2; x += .1) {
+        const yaw = deg * Math.PI / 180, dx = -Math.sin(yaw) * .027, dz = -Math.cos(yaw) * .027; let at = { x, z: 2.5 }, last = null, turns = 0; walks++;
+        for (let k = 0; k < 400; k++) {
+          const next = stride(at, { x: at.x + dx, z: at.z + dz }, yaw), move = [next.x - at.x, next.z - at.z];
+          if (k > 300 && last && move[0] * last[0] + move[1] * last[1] < -1e-9) turns++; last = move; at = { x: next.x, z: next.z };
+        }
+        if (turns > 3) shaking++;
+      }
+      ok(shaking === 0, name + ': held against a jamb it stands still: ' + shaking + ' of ' + walks + ' walks shake');
+    }
+  }
   const next = { x: 0, z: 0, blocked: true }; ok(stepAside({ x: 0, z: 0 }, { x: 0, z: 0 }, next, () => true) === next, 'no step asked for, none taken');
 }
 console.log('walk start: ' + checks + ' checks passed');

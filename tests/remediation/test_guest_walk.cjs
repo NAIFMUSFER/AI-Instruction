@@ -105,14 +105,17 @@ async function run(browser,size){
   const inside=await hold(page,'KeyW',at=>at.camera[2]>lz+1);
   assert.ok(inside.camera[2]>lz+0.5,'desktop: walked in through the entrance door '+JSON.stringify(inside.camera));
   assert.ok(inside.camera[0]>lx&&inside.camera[0]<lx+lw,'desktop: inside the lobby');
-  // Sideways one way, then the other: each of the lobby's side walls stops the walker.
-  const near=x=>Math.min(x-lx,lx+lw-x);
+  // Sideways one way, then the other: each of the lobby's side walls stops the walker. From a set
+  // place before its side doors: how far in a slow machine sees the key let go differs, and past 4 m
+  // the walker stood before an open one. A sofa stands against one of the walls there.
+  await page.evaluate(async z=>{(await import('/app/ui/workspace-ui-wiring.js')).camera.position.z=z;window.ACS.requestGuestRender();},lz+1.5);
+  const near=x=>Math.min(x-lx,lx+lw-x),SOFA=1.3;
   const one=await hold(page,'KeyD');
   assert.ok(one.camera[0]>lx+0.2&&one.camera[0]<lx+lw-0.2,'desktop: the lobby\'s wall stops a step '+JSON.stringify(one.camera));
-  assert.ok(near(one.camera[0])<0.8,'desktop: walked up to that wall '+JSON.stringify(one.camera));
+  assert.ok(near(one.camera[0])<SOFA,'desktop: walked up to that wall '+JSON.stringify(one.camera));
   const other=await hold(page,'KeyA');
-  assert.ok(other.camera[0]>lx+0.2&&other.camera[0]<lx+lw-0.2&&near(other.camera[0])<0.8,'desktop: and the other wall '+JSON.stringify(other.camera));
-  assert.ok(Math.abs(other.camera[0]-one.camera[0])>lw-1.6,'desktop: across the lobby '+JSON.stringify([one.camera,other.camera]));
+  assert.ok(other.camera[0]>lx+0.2&&other.camera[0]<lx+lw-0.2&&near(other.camera[0])<SOFA&&Math.min(near(one.camera[0]),near(other.camera[0]))<0.8,'desktop: and the other wall '+JSON.stringify(other.camera));
+  assert.ok(Math.abs(other.camera[0]-one.camera[0])>lw-1.6-.5,'desktop: across the lobby '+JSON.stringify([one.camera,other.camera]));
   const far=await hold(page,'KeyW');
   assert.ok(far.camera[0]>lx+0.2&&far.camera[0]<lx+lw-0.2&&far.camera[2]<far.footprint[1],'desktop: walking on stays within the walls '+JSON.stringify(far.camera));
   // Final audit 2026-12-11 (A-5): a focused ▲ or ▼ did nothing on Enter, and Space on ▼ made

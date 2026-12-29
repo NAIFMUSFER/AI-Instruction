@@ -232,12 +232,14 @@ export function stationaryControls({THREE, renderer, camera, player, vr, modelRe
    at the pace it had, as a person steps round a table their shoulder would touch. It is half the
    body's width: what stands before the walker's middle, a wall beside a door too, stops it.
    from, to: the step asked for; next: where it got ({x, z}); hit(x, z): a walker there touches
-   something. */
+   something. A step the eye's distance has cut to one axis (to.blocked: keepSight, guestKeepSight) is
+   not the way the walker asked for: stepping aside from it undid the step before, and the picture
+   shook at a door's jamb for as long as the key was held. */
 export const WALK_ASIDE = .28, WALK_PAST = .3;
 export function stepAside(from, to, next, hit) {
   const dx = to.x - from.x, dz = to.z - from.z, onX = Math.abs(dx) >= Math.abs(dz);
   const [ahead, side] = onX ? [dx, dz] : [dz, dx], length = Math.hypot(dx, dz);
-  if (!length || (onX ? next.x !== from.x : next.z !== from.z) || Math.abs(side) > Math.abs(ahead) / 2) return next;
+  if (!length || to.blocked || (onX ? next.x !== from.x : next.z !== from.z) || Math.abs(side) > Math.abs(ahead) / 2) return next;
   const at = (go, aside) => onX ? [from.x + go, from.z + aside] : [from.x + aside, from.z + go];
   const sign = Math.sign(ahead), ways = (side ? [Math.sign(side)] : [1, -1]);
   const open = new Set(ways);

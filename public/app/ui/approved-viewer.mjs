@@ -722,7 +722,7 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
     yaw+=turn*dt;
     if(vx||vz){
       const free={x:feet.x+vx*dt,z:feet.z+vz*dt},aim=sight?keepSight(standing(),free,yaw,sight):free;
-      const to={x:aim.x,z:aim.z},next=collide?collide(standing(),to):{x:to.x,z:to.z,blocked:false};
+      const next=collide?collide(standing(),aim):{x:aim.x,z:aim.z,blocked:false};
       if(aim.blocked)next.blocked=true;
       if(target&&next.blocked&&Math.hypot(next.x-feet.x,next.z-feet.z)<speed*dt*.25){if(++stuck>10)endTapWalk();}else stuck=0;
       if(next.x!==feet.x||next.z!==feet.z){steps++;feet.x=next.x;feet.z=next.z;if(ground)support=ground(feet.x,feet.z,support);}

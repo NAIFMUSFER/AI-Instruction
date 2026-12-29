@@ -150,7 +150,9 @@ ok(!approvedStairPart('WALL|F0|stair_1_l0|wN_seg0',{})&&!approvedStairPart('FLOO
 
 // 28 December 2026 («الدرج عند المشي في المجسم غير موجود»): where the walk's «الدرج» puts the walker.
 {
-  const {stairStand}=await import('../../public/app/core/stair-parts.mjs');
+  const {stairStand,walkedStair}=await import('../../public/app/core/stair-parts.mjs');
+  // the components of a stair whose id names none (its treads were walls to the walker), and a table's leg
+  ok(walkedStair('OBJ|F0|core|st_reply|f1_t01')&&walkedStair('OBJ|F0|core|st_reply|mid_landing')&&!walkedStair('OBJ|F0|hall|table|leg'),'a stair is walked by its parts');
   const box=(x0,z0,x1,z1,top)=>({min:{x:x0,y:top-.17,z:z0},max:{x:x1,y:top,z:z1}}),near=(a,b)=>Math.abs(a-b)<1e-9;
   // a flight 1.2 m wide of ten 28 cm treads that rises toward +z, a half landing and its thin rail
   const south=[...Array.from({length:10},(_,i)=>box(4,2+i*.28,5.2,2+(i+1)*.28,.17*(i+1))),box(4,4.8,7,6,1.87),box(5.2,2,5.26,4.8,2.8)];
@@ -162,12 +164,17 @@ ok(!approvedStairPart('WALL|F0|stair_1_l0|wN_seg0',{})&&!approvedStairPart('FLOO
   }
   // a door 65 cm before the flight: as near as a person fits; a flight that starts on a wall: nowhere
   ok(near(stairStand(south,(x,z)=>z>1.35).z,1.4),'closer where a wall stands before the flight');
+  // a wall between him and the first tread, with room behind it: never behind the wall
+  ok(near(stairStand(south,(x,z)=>Math.abs(z-1.3)>.12).z,1.5),'on the stair\'s own side of a wall');
+  ok(stairStand(south,(x,z)=>Math.abs(z-1.75)>.12)===null,'a wall on the first tread: nowhere, not behind it');
   ok(stairStand(south,()=>false)===null,'no room for a person: nowhere');
   ok(stairStand([box(0,0,1,.28,.17)],()=>true)===null&&stairStand([],()=>true)===null,'one tread is no stair');
   // its last steps, seen from the storey they come up to: past the top one, looking back down
+  // a gap in the floor before the first step stops the walk, so he is not put behind it
+  ok(near(stairStand(south.slice(6,10),()=>true,true,(x,z)=>Math.abs(z-5.55)>.05).z,4.8+.6),'on the stair\'s own side of a gap');
   const last=south.slice(6,10),head=stairStand(last,()=>true,true);
   ok(near(head.x,4.6)&&near(head.z,4.8+.9)&&near(head.yaw,0),'at the head, looking down the flight: '+JSON.stringify(head));
-  ok(stairStand(last,()=>true,true,(x,z)=>!(near(x,4.6)&&near(z,4.38)))===null,'a floor over the next step down (a basement\'s stair under the plot\'s ground): not there');
+  ok(stairStand(last,()=>true,true,()=>true,(x,z)=>!(near(x,4.6)&&near(z,4.38)))===null,'a floor over the next step down (a basement\'s stair under the plot\'s ground): not there');
 }
 
 console.log('PASS: '+checks+' checks — a walker climbs a stair riser by riser, its sides and overhead flights stop it, its edges are railings, ceilings open over it.');

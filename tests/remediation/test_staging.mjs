@@ -540,6 +540,10 @@ for(const edge of 'NSEW'){
   assert.ok(whole(quiet)&&whole(busy),'a big lobby is seated in both');
   assert.ok(Math.hypot(sofaOf(quiet).x-4.5,sofaOf(quiet).z-4.5)<1,'in the middle of one nobody walks through');
   assert.ok(Math.abs(sofaOf(busy).x-4.5)>.9,'beside the way of the other: '+sofaOf(busy).x);
+  // Where the whole group does not fit beside the way, a sofa stands against a wall, off the way.
+  const narrow=show('lobby',[0,0,6,5],[door('N',3,1.2),door('S',3,1.2)]);
+  assert.ok(sofaOf(narrow)?.edge,'a smaller lobby keeps a sofa, on a wall: '+JSON.stringify(narrow.map(i=>i.kind)));
+  assert.deepEqual(inWay(narrow,[3-.28,0,3+.28,5]),[],'and its way stays free');
   // Doors that do not face each other change nothing, and a living room keeps its furniture.
   assert.equal(JSON.stringify(show('living',[0,0,6,5],[door('N',3),door('S',3)]).map(i=>i.kind).filter(k=>['sofa','coffee','tvunit'].includes(k)).sort()),JSON.stringify(['coffee','sofa','tvunit']),'a living room is walked round');
 }

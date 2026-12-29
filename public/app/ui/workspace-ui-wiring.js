@@ -1733,12 +1733,12 @@ function startWalk(){
    it has one: the foot of the one that goes up, else the head of the one that comes up to it. */
 function walkStairAt(at){
   const y=storeyOf('F'+at).y,solid=walkState.solid(y),stairs=new Map(),r=GUEST_WALK_BODY;
-  const land=(x,z)=>guestFooting.landing(x,z,y+.1)??99,clear=(x,z)=>!solid.some(b=>x+r>b.min.x&&x-r<b.max.x&&z+r>b.min.z&&z-r<b.max.z)&&Math.abs(land(x,z)-y)<.12;
+  const land=(x,z)=>guestFooting.landing(x,z,y+.1)??99,free=step=>(x,z)=>!solid.some(b=>x+r>b.min.x&&x-r<b.max.x&&z+r>b.min.z&&z-r<b.max.z)&&Math.abs(land(x,z)-y)<step;
   const far=s=>Number(s.down)*1e4+Math.hypot(s.at.x-camera.position.x,s.at.z-camera.position.z);
   for(const m of registry.OBJ?.meshes||[]){
     const down=m.userData.arrives==='F'+at;if(!stairPart(m.name)||!(down||m.userData.floor==='F'+at))continue;
     const key=down+'|'+m.name.split('|')[2];stairs.has(key)||stairs.set(key,{down,y,boxes:[]});stairs.get(key).boxes.push(new THREE.Box3().setFromObject(m));}
-  return [...stairs.values()].map(s=>({...s,at:stairStand(s.boxes,clear,s.down,(x,z)=>land(x,z)<y-.25)})).filter(s=>s.at).sort((a,b)=>far(a)-far(b))[0];
+  return [...stairs.values()].map(s=>({...s,at:stairStand(s.boxes,free(.12),s.down,free(.25),(x,z)=>land(x,z)<y-.25)})).filter(s=>s.at).sort((a,b)=>far(a)-far(b))[0];
 }
 function nearestStair(){
   const off=i=>Math.abs(storeyOf('F'+i).y-walkState.feet);
@@ -1812,7 +1812,9 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkRest(); h
   const run=document.getElementById('wRun');
   run.onclick=()=>{ walkState.run = walkState.run>1?1:2.2; run.classList.toggle('active', walkState.run>1); };
   document.getElementById('wExit').onclick=()=>setMode('orbit');
-  document.getElementById('wStair').onclick=walkToStair;
+  // A press leaves the button, so Space is «up» again (it pressed «الدرج» once more); a key on it only presses it.
+  const stair=document.getElementById('wStair');stair.onclick=e=>{walkToStair();if(e.detail)stair.blur();};
+  for(const type of ['keydown','keyup'])stair.addEventListener(type,e=>{if(e.key==='Enter'||e.key===' ')e.stopPropagation();});
   document.getElementById('optFov').oninput=e=>{ camera.fov=+e.target.value; camera.updateProjectionMatrix(); window.ACS?.requestGuestRender?.(); };
   document.getElementById('optEye').oninput=e=>{ walkState.eye=(+e.target.value)/100; camera.position.y=walkState.feet+walkState.eye; window.ACS?.requestGuestRender?.(); };
   document.getElementById('optSpd').oninput=e=>{ walkState.speed=+e.target.value; };

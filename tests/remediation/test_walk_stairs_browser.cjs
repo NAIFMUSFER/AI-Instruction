@@ -301,6 +301,10 @@ function noWallCrossed(samples,boxes,what){
     let w=await settleV();near(w.floor,.024,.03,'on the ground floor, at the foot of the stair');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
     near(w.camera[0],x1,.02,'on the middle of the first flight');assert.ok(w.camera[2]<foot[1][2]-.28&&w.camera[2]>foot[1][2]-1,'a step before its first tread: '+w.camera[2]);
     let look=await eyeAt();near(Math.cos(look.yaw-Math.PI),1,.001,'facing up it');assert.equal(look.pitch,0);
+    // Space is «up» in the walk: after a click it is not another press of the button. A key on the button only presses it.
+    assert.notEqual(await page.evaluate(()=>document.activeElement?.id),'wStair','a click leaves the button');
+    await button.focus();await page.keyboard.press('Space');w=await settleV();near(w.floor,.024,.03,'Space on the button presses it');near(w.camera[1]-w.floor,1.6,.01,'and does not rise');
+    assert.equal(await page.evaluate(()=>document.activeElement?.id),'wStair','a key keeps its focus');await button.evaluate(b=>b.blur());
     const seen=await page.evaluate(async parts=>{const live=await import('/app/ui/workspace-ui-wiring.js'),THREE=await import('three'),ray=new THREE.Raycaster(),eye=live.camera.position.clone(),out=[];
       for(const [name,lo,hi] of parts){const to=new THREE.Vector3((lo[0]+hi[0])/2,hi[1]-.002,(lo[2]+hi[2])/2),d=to.clone().sub(eye),far=d.length();ray.set(eye,d.normalize());ray.far=far+.002;
         const hit=ray.intersectObject(live.model,true).find(h=>{for(let o=h.object;o;o=o.parent)if(!o.visible)return false;return true;});out.push([name,hit?hit.object.name:null]);}

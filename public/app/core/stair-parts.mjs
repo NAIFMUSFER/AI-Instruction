@@ -1,11 +1,12 @@
 /* The drawn parts of a stair, in the visitor's studio, the member's studio and the account's own
    viewer: which mesh is one, and which of them are seen with the storey they come up to. */
 // What a walker climbs or keeps off as a stair: a tread, landing or rail of a stair object (acs_stair),
-// of a stair room's stair (acs_stair_room), or of an object with a stair in its name.
+// of a stair room's stair (acs_stair_room), of an object with a stair in its name, or a component of a
+// stair whatever its id («st_reply|f1_t01»: its treads stopped the walker as a wall).
 export function walkedStair(name,extras){
   const parts=String(name||'').split('|');
   if(parts[0]!=='OBJ')return false;
-  return Boolean(extras?.acs_stair||extras?.acs_stair_room)||/stair|درج|سلم/i.test(parts.slice(3).join('|'));
+  return Boolean(extras?.acs_stair||extras?.acs_stair_room)||/stair|درج|سلم/i.test(parts.slice(3).join('|'))||COMPONENT.test(parts[4]);
 }
 // A part of the stair itself, as the approved file and the studio name it: a stair room's, a component of
 // a stair object whatever its id («core_a|f1_t01»), or an object whose own word is a stair («السلم الرئيسي»,
@@ -43,9 +44,10 @@ export function arrivingParts(parts,storeys){
 }
 // Where a walker stands before a stair, looking along it: at its foot, a step before the first tread, or
 // (down) at its head, a step past the last one. steps: the boxes ({min, max}) of one stair's parts; clear(x,
-// z): a person can stand there; open(x, z), at the head: the next step down is not covered by a floor.
-// {x, z, yaw} (forward is (-sin, -cos)), or null: no two treads, no room for a person, or covered.
-export function stairStand(steps,clear,down=false,open=()=>true){
+// z): a person can stand there, on the storey's floor; way(x, z): one can pass there, so no wall and no gap
+// lies between that place and the step; open(x, z), at the head: no floor covers the next step down.
+// {x, z, yaw} (forward is (-sin, -cos)), or null: no two treads, no way to them, or covered.
+export function stairStand(steps,clear,down=false,way=clear,open=()=>true){
   const treads=steps.filter(b=>Math.min(b.max.x-b.min.x,b.max.z-b.min.z)>=.15).sort((a,b)=>a.max.y-b.max.y);
   if(down)treads.reverse();
   const first=treads[0],next=treads.find(b=>Math.abs(b.max.y-first.max.y)>.02);if(!next)return null;
@@ -53,7 +55,9 @@ export function stairStand(steps,clear,down=false,open=()=>true){
   if(down&&!open(u,v))return null;
   const dx=alongX?Math.sign(u-x):0,dz=alongX?0:Math.sign(v-z),half=(alongX?first.max.x-first.min.x:first.max.z-first.min.z)/2;
   for(const back of [.9,.75,.6,.5,.4,.32]){
-    const at={x:x-dx*(half+back),z:z-dz*(half+back)};if(clear(at.x,at.z))return {...at,yaw:Math.atan2(-dx,-dz)};
+    const at=k=>[x-dx*(half+k),z-dz*(half+k)],[ax,az]=at(back);let free=clear(ax,az);
+    for(let k=back;free&&k>.01;k-=.03)free=way(...at(k));
+    if(free)return {x:ax,z:az,yaw:Math.atan2(-dx,-dz)};
   }
   return null;
 }

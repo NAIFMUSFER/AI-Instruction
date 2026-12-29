@@ -1005,7 +1005,7 @@ const STAGERS={
       for(const s of[-1,1]){const[ax,az]=at(s*1.55,.45);p.float('armchair',ax,az,.84,.84,face(ax,az,tx,tz),{h:.8});}
     };
     // In the middle, unless people walk straight through it: then whole, the nearest place beside the way.
-    const cx=p.w/2,cz=p.d/2,along=p.w>=p.d,whole=(x,z,a)=>p.free(a?[x-2,z-1.35,x+2,z+.9]:[x-1.35,z-2,x+.9,z+2]);
+    const cx=p.w/2,cz=p.d/2,along=p.w>=p.d,whole=(x,z,a)=>p.free(a?[x-2.01,z-1.35,x+2.01,z+.91]:[x-1.35,z-2.01,x+.91,z+2.01]);
     let spot=[cx,cz,along];
     if(p.straight.length&&!whole(...spot)){
       let near=Infinity;spot=null;
@@ -1013,6 +1013,10 @@ const STAGERS={
         const far=Math.hypot(x-cx,z-cz)+(a===along?0:.5);if(far<near&&whole(x,z,a)){near=far;spot=[x,z,a];}}
     }
     if(spot)seats(...spot);
+    // no room for all of it beside the way: a sofa and its table with their back to a wall
+    else for(const e of p.walls(x=>p.len(x)-(p.hasDoor(x)?1:0))){
+      const u=p.span(e,1.8,.85,{windows:'under',height:.82,front:.9});if(u===null)continue;
+      p.put('sofa',e,u,1.8,.85,{h:.82});const[x,z]=p.at(e,u,p.m+.85+.45);p.float('coffee',x,z,.9,.5,ROT[e],{h:.4});break;}
     for(let i=0;i<2;i++)plant(p,.6);
   },
   waiting(p){
