@@ -305,6 +305,14 @@ check('the land and the street are asked first of anyone who will build', () => 
   }
 });
 
+check('«بدون مسبح أو ملعب» rules out both; an «or» between two wishes stays two wishes', () => {
+  const said = text => saidParts(text).parts.map(p => [p.ids.join('+'), p.negated, p.quote]);
+  assert.deepEqual(said('بدون مسبح أو ملعب، ومع مواقف'), [['pool+pitch', true, 'بدون مسبح أو ملعب'], ['parking', false, 'مواقف']]);
+  assert.deepEqual(said('عمارة بدون قبو او مصعد').at(-1), ['basement+lift', true, 'بدون قبو او مصعد']);
+  assert.deepEqual(said('ابي مجلس او صالة كبيرة').map(p => p[1]), [false, false]);
+  assert.deepEqual(said('بدون اصنصير'), [['lift', true, 'بدون اصنصير']]);
+});
+
 check('a very long description is read in a moment', () => {
   const text = (LONG + '\n').repeat(60), from = performance.now();
   saidParts(text);
