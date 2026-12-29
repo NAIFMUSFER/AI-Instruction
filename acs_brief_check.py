@@ -4983,6 +4983,14 @@ def counted_role(room):
     return (staff_role(room) or role) if isinstance(role, str) and _role(room) in FAMILIES["bedroom"][0] else role
 
 
+# A generic hall can be a named reception or dining room. Require its own
+# leading noun, never a reference to the room served by a lobby or corridor.
+_HALL_USES = {
+    "majlis": re.compile(r"^(?:ال)?(?:مجلس|ديوانيه)(?!\w)"),
+    "dining": re.compile(r"^(?:(?:غرفه|صاله)\s+(?:ال)?(?:طعام|سفره)|(?:ال)?مقلط)(?!\w)"),
+}
+
+
 def in_family(room, family, master=False):
     roles, words, _ = FAMILIES[family]
     role, name = _role(room), plain(_name(room))
@@ -4990,6 +4998,8 @@ def in_family(room, family, master=False):
     # («ممر النوم» is a corridor, not a bedroom).
     unnamed = role in _UNNAMED_ROLES or (family in ("bathroom", "rest_room") and role in _STAFF_WC_ROLES)
     member = role in roles or (unnamed and bool(re.search(words, name)))
+    if role == "hall" and family in _HALL_USES:
+        member = bool(_HALL_USES[family].match(name.strip()))
     if family == "guest_room" and role in FAMILIES["bedroom"][0] and re.search(words, name):
         member = True                     # «غرفة الضيوف» drawn as a bedroom
     # Hotels may encode a numbered guest unit as a bedroom. Do not count
@@ -5826,6 +5836,48 @@ def _measure(model, row, used, brief):
     return _measured(model, row, used, brief)[:3]
 
 
+def _single_bed_furniture(model, row, brief, level):
+    """An explicit single-bed furniture request is not hospital capacity.
+    A bedroom-specific request must be met within that room. Never add a
+    child's bed or an unrelated unit's beds to an identified bedroom."""
+    span = row.get("source_span")
+    end = span.get("end") if isinstance(span, dict) else None
+    if not isinstance(brief, str) or type(end) is not int or not 0 < end <= len(brief):
+        return None
+    if not re.match(r"\s+مفرد(?:ه|ا)?(?!\w)", plain(brief[end:end + 32])):
+        return None
+    meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
+    context = plain(brief[max(0, end - 220):end])
+    rooms = [r for _, r in _rooms(model, level)]
+    if (meta.get("type") in ("hospital", "healthcare") or re.search(r"مستشفي|تنويم|عنايه مركزه|مريض|مرضي", context)
+            or any(_role(r) in FAMILIES["bed"][0] for r in rooms)):
+        return None
+    rooms = [r for r in rooms if in_family(r, "bedroom")]
+    # Only select a named multi-bed room when that is the last bedroom
+    # heading before the count. A missing or ambiguous target stays open.
+    titles = list(re.finditer(r"غرفه\s+(?:(?:ال)?نوم\s+)?(?:متعدده\s+(?:ال)?اسره|عائليه|رئيسيه|نوم)", context))
+    multi = bool(titles and "متعدده" in titles[-1][0])
+    if multi:
+        rooms = [r for r in rooms if re.search(r"متعدده\s+(?:ال)?اسره", plain(_name(r)))]
+    if len(rooms) != 1:
+        message = "حدّد غرفة النوم المقصودة لمراجعة عدد الأسرّة المفردة فيها."
+        return "mismatch", message, None, _told(row, "لم تتحدد غرفة واحدة للقياس")
+    from acs_designer_draw import room_item_boxes
+    room, expected = rooms[0], row.get("expected")
+    rx, rz, rw, rd = _rect(room)
+    beds = set()
+    for key in ("objects", "furniture"):
+        for obj, (x, z, w, d) in room_item_boxes(meta, room, key):
+            if (obj.get("kind") == "bed_single" and min(w, d) > 0 and x >= rx - .001 and z >= rz - .001
+                    and x + w <= rx + rw + .001 and z + d <= rz + rd + .001):
+                beds.add(tuple(round(a, 4) for a in (x, z, w, d)))
+    n = len(beds)
+    if n == expected or (row.get("bound") == "min" and n > expected):
+        return "ok", "", n
+    msg = "الأسرّة المفردة في «%s». المطلوب %s والمرسوم %d." % (_name(room)[:90], expected, n)
+    return "mismatch", msg, n, _told(row, str(n), meant="عدد الأسرّة المفردة %s" % expected)
+
+
 def _measured(model, row, used, brief):
     """``_measure``'s three, and for a mismatch or a height that can not be measured a fourth: the pieces
     of its ``ask`` (_told)."""
@@ -5895,6 +5947,10 @@ def _measured(model, row, used, brief):
     if metric == "stated_room_count":
         if row.get("flat_scope") in ("front", "rear"):
             return _measure_flat(model, row)
+        if row.get("family") == "bed":
+            furniture = _single_bed_furniture(model, row, brief, level)
+            if furniture is not None:
+                return furniture
         if row.get("family") in _WC_FAMILIES:
             return _measure_wc(model, row, level)
         if row.get("family") in FAMILIES:

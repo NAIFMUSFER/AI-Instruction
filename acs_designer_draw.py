@@ -1460,6 +1460,11 @@ def item_boxes(floor, room, key):
     coordinates. Furniture and objects in the saved revision are centre based,
     while racks, lanes and workstation runs start at their north-west corner.
     """
+    yield from room_item_boxes(floor.d.meta, room, key)
+
+
+def room_item_boxes(meta, room, key):
+    """The same footprint iterator for a stored room without constructing sheets."""
     rx, rz, rw, rd = room["rect"]
     for item in room.get(key) if isinstance(room.get(key), list) else []:
         if not isinstance(item, dict):
@@ -1477,7 +1482,7 @@ def item_boxes(floor, room, key):
         rot = _f(item.get("rot", 0))
         if rot is None or rot % 90:
             continue   # a diagonal object has no axis-aligned footprint
-        if key in ("furniture", "objects") and floor.d.meta.get("acs_item_anchor") == "centre":
+        if key in ("furniture", "objects") and meta.get("acs_item_anchor") == "centre":
             if rot % 180:
                 w, d = d, w
             x, z = x - w / 2, z - d / 2
