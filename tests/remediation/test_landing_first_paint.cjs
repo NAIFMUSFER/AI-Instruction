@@ -154,6 +154,33 @@ const studioReady=page=>page.waitForFunction(()=>window.ACS?.guestWorkspaceReady
       await context.close();
       console.log('PASS a returning visitor sees the loading card, then the studio');
     }
+    // Outside check 2026-12-29: «الرئيسية» on the site's other pages opened the studio for whoever had
+    // closed the first page before. It opens the first page, also with a project saved on the device,
+    // and once left again a reload returns to the project.
+    for(const [from,name] of [['terms.html','الرئيسية'],['terms.html','العودة إلى الصفحة الرئيسية'],['privacy.html','الرئيسية'],
+      ['privacy.html','العودة إلى الصفحة الرئيسية'],['install/index.html','الرئيسية'],['404.html','الصفحة الرئيسية']]){
+      const {context,page,errors}=await open(browser,from,{returning:true});
+      const link=page.locator('a').filter({hasText:new RegExp('^(← )?'+name+'$')});
+      await page.waitForURL('**/'+from);await link.waitFor();
+      await page.evaluate(()=>sessionStorage.setItem('acs_intro_left_v2','1'));
+      await link.tap();await page.waitForURL(url=>url.pathname==='/',{waitUntil:'commit'});
+      await page.locator('#guestIntro').waitFor({state:'visible'});
+      await page.waitForFunction(()=>window.__seen.length);
+      if(name!=='الرئيسية')await studioReady(page);
+      assert.equal(await page.evaluate(()=>!!document.elementFromPoint(innerWidth/2,innerHeight/2).closest('#guestIntro')),true,from+': nothing lies over the first page');
+      const log=await seen(page);
+      assert.ok(log.length&&log.every(s=>s.landing&&!s.login),from+' «'+name+'»: the first page from the first paint on, no loading screen or sign-in card: '+JSON.stringify(log));
+      if(from==='404.html'){
+        await page.locator('#guestIntroClose').tap();
+        await page.locator('#guestIntro').waitFor({state:'detached'});
+        assert.equal(new URL(page.url()).search,'','the address of the first page goes with it');
+        await page.reload();await studioReady(page);
+        assert.equal(await page.locator('#guestIntro').count(),0,'a reload returns to the model, not to the first page');
+      }
+      assert.deepEqual(errors,[]);
+      await context.close();
+    }
+    console.log('PASS «الرئيسية» on the terms, privacy, install and not-found pages always opens the first page');
     // «?signin=1»: the sign-in card, as before, with no landing in the page.
     {
       const {context,page}=await open(browser,'?signin=1');

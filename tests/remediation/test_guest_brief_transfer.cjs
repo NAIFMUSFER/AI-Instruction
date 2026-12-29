@@ -376,6 +376,10 @@ async function newcomer(browser){
     if(out)await page.screenshot({path:path.join(out,'15-first-project.png')});
     await page.locator('#cwDropGuestBrief').tap();
     check('signup.removed-brings-the-examples-back',!await page.locator('#cwBrief').inputValue()&&await page.locator('#cwFirst').isVisible());
+    // «الرئيسية» on the site's other pages asks for the visitor's first page; a member gets his project.
+    await page.goto(home+'/?intro=1',{waitUntil:'commit'});
+    await page.waitForFunction(()=>document.getElementById('cwStatus')?.textContent.includes('مشروعك جاهز'));
+    check('member.home-link-opens-his-project',await page.locator('#cwProject').inputValue()==='first'&&!await page.locator('#guestIntro').count());
     await context.close();
   }
   for(const googleBack of ['code','error']){

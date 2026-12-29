@@ -270,7 +270,9 @@ class WhoRunsAcsAndHowToReachIt(unittest.TestCase):
             html = (ROOT / "public" / page).read_text(encoding="utf-8")
             nav = html.split('<nav class="return-nav"', 1)[1].split('</nav>', 1)[0]
             self.assertIn('href="/?signin=1"', nav)
-            self.assertIn('href="/"', nav)
+            # «/» opens the studio for whoever closed the first page before (outside check 2026-12-29).
+            self.assertIn('<a href="/?intro=1">الرئيسية</a>', nav)
+            self.assertNotRegex(html, r'<a href="/">[^<]*الرئيسية')
             self.assertNotIn('target="_blank"', nav)
         self.assertIn(link, WORKSPACE_UI)
         self.assertIn('<a href="/privacy.html#contact">تواصل معنا</a>',

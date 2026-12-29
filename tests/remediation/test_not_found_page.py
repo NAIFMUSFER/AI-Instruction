@@ -65,7 +65,8 @@ class NotFound(unittest.TestCase):
 
     def test_it_leads_home_and_into_the_studio_without_an_account(self):
         self.assertIn(("/?guest=1", "جرّب بدون حساب"), DOC.anchors)
-        self.assertIn(("/", "الصفحة الرئيسية"), DOC.anchors)
+        # «/» opens the studio for whoever closed the first page before (outside check 2026-12-29).
+        self.assertIn(("/?intro=1", "الصفحة الرئيسية"), DOC.anchors)
         # It answers at any depth (/a/b/c), so every address it uses is absolute.
         for link in [href for href, _ in DOC.anchors] + [l.get("href") for l in DOC.links]:
             self.assertTrue(link.startswith("/"), link)
