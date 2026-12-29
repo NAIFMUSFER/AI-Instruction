@@ -116,6 +116,10 @@ for k in TARGETS + GLAZED:
         types.get('IFCWINDOW', 0) == m['window_count'])
     chk('%s: every space is a real IfcSpace' % k,
         types.get('IFCSPACE', 0) == m['space_count'])
+    histories = [e['args'] for e in ents.values() if e['type'] == 'IFCOWNERHISTORY']
+    chk('%s: IFC4 history has no unrecorded action without a modification date' % k,
+        bool(histories) and all(len(h) == 8 and (h[4] is not None or
+            h[3] in (None, {'enum': 'NOTDEFINED'}, {'enum': 'NOCHANGE'})) for h in histories))
     # Review 18: IFC4 IfcDoor and IfcWindow each have 13 attributes; a record one short
     # reads in lenient tools and is refused by strict ones.
     chk('%s: every door and window carries all 13 of its IFC4 attributes' % k,
