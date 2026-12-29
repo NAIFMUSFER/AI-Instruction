@@ -185,6 +185,27 @@ check('a visitor who has not decided gets three starts; a full description, anot
   for (const text of ['فيلا دورين', 'أرض ٢٠ في ٢٥', 'مستودع', 'مدرسة', 'شسيبشسي', '']) assert.deepEqual(reviewBrief(text).ideas, [], text);
 });
 
+check('an unknown thing at a known place is not the place; not knowing yet is not a refusal', () => {
+  const slide = saidParts('فيلا دورين مع زحليقة بين الدورين');
+  assert.deepEqual(slide.unread, ['زحليقة بين الدورين']);
+  assert.ok(slide.parts.some(p => p.quote === 'دورين') && !slide.parts.some(p => /زحليقة/.test(p.quote)));
+  const land = saidParts('عندي أرض وما أدري وش أبني عليها');
+  assert.deepEqual(land.unread, []);
+  assert.deepEqual(land.parts.map(p => [p.label, p.quote, !!p.negated]), [['الأرض', 'أرض', false]]);
+  assert.deepEqual(saidParts('الاستغناء عن مجلس النساء').parts.map(p => p.label), ['المجالس']);
+});
+
+check('the land and the street are asked first of anyone who will build', () => {
+  const ids_ = text => reviewBrief(text).questions.map(q => q.id);
+  assert.deepEqual(ids_('شقتين فوق بعض ومحلات تحت').slice(0, 2), ['dimensionScope', 'streetSide']);
+  assert.deepEqual(ids_('عندي أرض وما أدري وش أبني عليها').slice(0, 2), ['dimensionScope', 'streetSide']);
+  assert.deepEqual(ids_('شسيبشسي'), []);
+  for (const text of ['فيلا دورين وملحق على أرض 20 متر في 25 متر، 5 غرف نوم', 'شقتين فوق بعض ومحلات تحت']) {
+    const list = ids_(text);
+    if (list.includes('boundary')) assert.equal(list.indexOf('boundary'), list.length - 1, text);
+  }
+});
+
 check('a very long description is read in a moment', () => {
   const text = (LONG + '\n').repeat(60), from = performance.now();
   saidParts(text);

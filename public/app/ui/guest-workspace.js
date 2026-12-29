@@ -900,7 +900,7 @@ const PROJECT_HINT = 'acs_guest_has_project_v2';
 const stored = key => { try { return localStorage.getItem(key); } catch { return null; } };
 const store = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
 const leftThisVisit = () => { try { return sessionStorage.getItem(INTRO_LEFT) === '1'; } catch { return false; } };
-const leave = () => { store(INTRO_KEY, '1'); try { sessionStorage.setItem(INTRO_LEFT, '1'); } catch {} };
+const leave = () => { store(INTRO_KEY, '1'); try { sessionStorage.setItem(INTRO_LEFT, '1'); } catch {} window.ACS_LANDING?.forget?.(); };
 // The open card: {project()} turns «تجوّل في الفيلا التجريبية» into «متابعة مشروعي» when the
 // visitor's own project is restored behind it.
 let intro = null;

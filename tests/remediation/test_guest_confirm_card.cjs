@@ -211,13 +211,15 @@ async function run(browser, width) {
     await open(page);
     await generate(page, 'عمارة سكنية في بريدة، عرض الأرض ٢٥ م وعمق الأرض ٣٠ م، والمبنى ٢٠×٢٥، ثلاث أدوار مع الأرضي، شقتين في كل دور، وغرفة غسيل على السطح وخزان علوي ومظلة');
     // Only the plot was labelled in metres. Get positive confirmation
-    // for the footprint, and leave the optional boundary undecided.
+    // for the footprint, and leave the optional street and boundary undecided.
     const questions = page.locator('#guestClarifications dialog[open]');
     await questions.locator('[data-question="measureUnit"]').waitFor();
     assert.equal(await page.evaluate(() => window.ACS.exportModel()), null);
     await questions.getByRole('button', {name:'نعم، بالمتر'}).click();
-    await questions.locator('[data-question="boundary"]').waitFor();
-    await questions.getByRole('button', {name:'تخطّي'}).click();
+    for (const id of ['streetSide','boundary']) {
+      await questions.locator('[data-question="'+id+'"]').waitFor();
+      await questions.getByRole('button', {name:'تخطّي'}).click();
+    }
     await questions.getByRole('button', {name:'تم', exact:true}).click();
     assert.equal(await page.evaluate(() => window.ACS.exportModel()), null);
     await page.locator('#genText').click();

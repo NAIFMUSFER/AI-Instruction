@@ -11,6 +11,16 @@ const projects=[{id:'one',name:'المشروع الأول'},{id:'two',name:'مش
 const text='بيت ٢٠×٢٥ الشارع شرق، مجلس ومقلط بباب مباشر، بدون سور';
 const report={checks:[],unexpected:[],errors:[],calls:{}};
 const check=(id,result)=>{assert.ok(result,id);report.checks.push(id);console.log('PASS',id);};
+// The site's own files, or false for anything else.
+function serve(route,home){
+  const req=route.request(),pathname=new URL(req.url()).pathname;
+  const f=path.resolve(pub,'.'+(pathname==='/'?'/index.html':pathname));
+  if(req.method()!=='GET'||!f.startsWith(pub+path.sep))return false;
+  if(!fs.existsSync(f)||!fs.statSync(f).isFile())return route.fulfill({status:404,body:''});
+  let body=fs.readFileSync(f);
+  if(pathname==='/app/boot/api-base.js')body=body.toString().replace(/(var (?:CONFIGURED_BASE|OFFICIAL_ORIGIN) = )"[^"]+"/g,'$1"'+home+'"');
+  return route.fulfill({body,contentType:mime[path.extname(f)]||'application/octet-stream'});
+}
 async function run(){
   const browser=await PW.launch({args:['--disable-webgl']});
   report.version=browser.version();
@@ -39,12 +49,7 @@ async function run(){
       }
       return block();
     }
-    const f=path.resolve(pub,'.'+(pathname==='/'?'/index.html':pathname));
-    if(req.method()!=='GET'||!f.startsWith(pub+path.sep))return block();
-    if(!fs.existsSync(f)||!fs.statSync(f).isFile())return route.fulfill({status:404,body:''});
-    let body=fs.readFileSync(f);
-    if(pathname==='/app/boot/api-base.js')body=body.toString().replace(/(var (?:CONFIGURED_BASE|OFFICIAL_ORIGIN) = )"[^"]+"/g,'$1"'+origin+'"');
-    return route.fulfill({body,contentType:mime[path.extname(f)]||'application/octet-stream'});
+    return serve(route,origin)||block();
   });
   const p=await c.newPage();p.setDefaultTimeout(45000);
   p.on('pageerror',e=>report.errors.push(e.message));
@@ -92,8 +97,8 @@ async function run(){
     const original=await p.locator('#descText').inputValue();
     assert.ok(original.includes('الضلع بطول 25 م')&&original.includes('نطاق القياس: الأرض'));
     await session(p,'visitor');
-    await p.locator('#guestClarifications a').tap();
-    await p.waitForURL('**/?signin=1',{waitUntil:'commit'});
+    await p.locator('#guestClarifications a[href^="/?signin=1"]').tap();
+    await p.waitForURL(url=>url.searchParams.get('signin')==='1',{waitUntil:'commit'});
     return original;
   };
   try{
@@ -105,14 +110,24 @@ async function run(){
       await p.locator('#cwStatus').getAttribute('role')==='alert'&&/أعد فتح المشروع/.test(await p.locator('#cwStatus').innerText()));
     await shot('01-failed');
     failed=false;await p.locator('#cwRetryOpen').tap();await ready('one');
-    check('cwRetryOpen.recovered',await p.locator('#cwGuestTransfer').isVisible());
-    check('cwGuestTransfer.no-raw-copy',await p.evaluate(t=>!document.body.innerText.includes(t)&&!sessionStorage.getItem('acs_carry_brief')&&!sessionStorage.getItem('acs_carry_origin')&&!Object.values(localStorage).some(v=>v.includes(t)),original));
-    await layout('#cwGuestTransfer','02-offer');
-    await p.locator('#cwUseGuestBrief').tap();
-    check('cwUseGuestBrief.copies-answer',await input.inputValue()===original);
+    // Outside check 2026-12-29: his own empty project takes his words by itself, as if typed.
+    const filled=p.locator('#cwGuestFilled');
+    check('cwRetryOpen.recovered',await input.inputValue()===original&&await filled.isVisible()&&!await p.locator('#cwGuestTransfer').count());
+    check('cwGuestFilled.one-use',await p.evaluate(()=>!sessionStorage.getItem('acs_carry_brief')&&!sessionStorage.getItem('acs_carry_origin')));
+    check('cwGuestFilled.only-his-draft',await p.evaluate(t=>{
+      const line=t.split('\n')[0],own=window.ACS_AUTH.storageScope();
+      return Object.keys(localStorage).filter(k=>localStorage[k].includes(line)).every(k=>k.includes(own));
+    },original));
+    await layout('#cwGuestFilled','02-filled');
+    await p.locator('#cwDropGuestBrief').tap();
+    check('cwDropGuestBrief.removed',!await input.inputValue()&&!await filled.count());
+    await p.reload({waitUntil:'commit'});await ready('one');
+    check('cwDropGuestBrief.stays-removed',!await input.inputValue()&&!await filled.count());
+    await begin();await ready('one');
+    check('cwGuestFilled.copies-answer',await input.inputValue()===original);
     await shot('03-accepted');
     await p.reload({waitUntil:'commit'});await ready('one');
-    check('cwBrief.reloaded',await input.inputValue()===original&&!await p.locator('#cwGuestTransfer').count());
+    check('cwBrief.reloaded',await input.inputValue()===original&&!await p.locator('#cwGuestTransfer').count()&&!await filled.count());
     // The same one-question dialog in the signed-in workspace. Backtracking
     // replaces only the edited answer; a skipped optional count stays absent.
     const modal=p.locator('#cwClarifications dialog');
@@ -121,15 +136,19 @@ async function run(){
     await p.locator('#cwClarifications .cw-ask-start').filter({hasText:'ابدأ الأسئلة'}).tap({timeout:8000});
     check('cwClarifications.one-at-a-time',await modal.locator('[data-question]').count()===1);
     await press('الأرض بالمتر');
-    if(await modal.locator('[data-question=villaLevels]').count())await press('دوران');
+    // the street comes after the land and may be skipped
+    await modal.locator('[data-question=streetSide]').waitFor();await press('تخطّي');
+    await modal.locator('[data-question=villaLevels]').waitFor();await press('دوران');
     await press('٤ غرف نوم');await press('السابق');await press('٣ غرف نوم');
-    await press('تخطّي');
+    for(const id of ['majlis','boundary']){await modal.locator('[data-question='+id+']').waitFor();await press('تخطّي');}
     check('cwClarifications.review-six',await modal.locator('dt').count()===6&&/500 م²/.test(await modal.innerText()));
     await press('تم');
     const decision=await input.inputValue();
     check('cwClarifications.edit-skip',decision.includes('3 غرف نوم')&&!/4 غرف نوم|حدود الأرض/.test(decision));
     await input.fill('وصف المالك السابق');
     await begin();await ready('one');
+    check('cwGuestTransfer.occupied-only-offers',await input.inputValue()==='وصف المالك السابق'&&!await filled.count());
+    await layout('#cwGuestTransfer','02-offer');
     await p.locator('#cwUseGuestBrief').tap();
     const copy=p.locator('#cwBriefStarters details textarea');
     check('cwBrief.preserve-occupied',await input.inputValue()==='وصف المالك السابق'&&await copy.inputValue()===original&&await copy.isVisible()&&await copy.getAttribute('readonly')!==null);
@@ -213,8 +232,7 @@ async function run(){
     check('guest.site-unmodified',await desc.inputValue()===siteText&&await p.evaluate(()=>!window.ACS.exportModel()));
     designer=true;
     await panel.locator('.cw-guest-continue').tap();await ready('one');
-    await p.locator('#cwUseGuestBrief').tap();
-    check('member.site-handoff',await input.inputValue()===siteText);
+    check('member.site-handoff',await input.inputValue()===siteText&&await filled.isVisible());
     check('member.site-awaits-approval',await p.locator('#cwDesignFull').isVisible()&&!await p.locator('#cwClarifications [role=alert]').count());
     await shot('11-site-handoff');
     await p.locator('#cwProject').selectOption('two');await ready('two');
@@ -258,11 +276,13 @@ async function run(){
     await choice('اعتمد التوزيع والإجمالي');
     const reviewed=await desc.inputValue();
     check('family.confirmed',reviewed.startsWith(villa)&&reviewed.includes('إجمالي غرف النوم: 5 غرف نوم.'));
-    await choice('تم');
+    // what the household did not settle is asked next; each may be skipped
+    const rest=async(box,tap)=>{for(const id of ['streetSide','majlis']){await box.locator('[data-question='+id+']').waitFor();await tap('تخطّي');}await tap('تم');};
+    await rest(dialog,choice);
     await panel.locator('.cw-guest-continue').tap();await ready('two');
-    await p.locator('#cwUseGuestBrief').tap();
-    check('family.handoff',await input.inputValue()===reviewed);
+    check('family.handoff',await input.inputValue()===reviewed&&await filled.isVisible());
     await input.fill(reviewed.replace('5 غرف نوم','3 غرف نوم'));
+    check('cwGuestFilled.leaves-with-his-edit',!await filled.count());
     await p.locator('#cwClarifications [role=alert]').filter({hasText:'العدد المحدد'}).waitFor({timeout:8000});
     await p.locator('#cwClarifications .cw-family-start').tap();
     await press('متابعة');await press('غرفة مشتركة للبالغين');
@@ -274,7 +294,7 @@ async function run(){
     await press('لا حاجة لغرفة للأجداد');await press('زيارات نهارية فقط بلا مبيت');await press('تخطّي');
     await press('اعتمد التفضيلات');
     check('family.edited-total-preserved',/3 غرف نوم/.test(await input.inputValue())&&!/مهيأ|حركة الأسرة/.test(await input.inputValue()));
-    await press('تم');
+    await rest(modal,press);
     assert.deepEqual(report.errors,[]);assert.deepEqual(report.unexpected,[]);
   }catch(e){
     console.error(await p.evaluate(()=>[document.querySelector('#cwStatus')?.textContent,document.querySelector('#acsAuthStatus')?.textContent,document.body.className]).catch(()=>null));
@@ -284,4 +304,132 @@ async function run(){
     await browser.close();
   }
 }
-run().catch(e=>{console.error(e);process.exitCode=1;});
+// Outside check 2026-12-29: a visitor without an account describes a villa, signs up, and finds
+// his words in his first project. Every way in is walked in a tab of its own.
+async function newcomer(browser){
+  const home='https://acs.test',google='https://auth.example.test',CARRY='acs_carry_brief';
+  const words='فيلا دوران على أرض ٢٠×٢٥ م، مجلس بمدخل خاص، بدون قبو';
+  const user={id:'newcomer',email:'new@example.test',user_metadata:{}};
+  const session=who=>({access_token:'local',refresh_token:'local',expires_at:Math.floor(Date.now()/1000)+3600,user:who});
+  async function open({confirm=false,googleBack='code'}={}){
+    const context=await browser.newContext({viewport:{width:393,height:852},locale:'ar-SA',hasTouch:true,isMobile:true,serviceWorkers:'block'});
+    const seen=[];
+    await context.route('**/*',route=>{
+      const req=route.request(),url=new URL(req.url()),action=req.method()==='POST'?req.postDataJSON()?.action:null;
+      const block=()=>{report.unexpected.push(req.method()+' '+url.pathname+' '+(action||''));return route.abort();};
+      if(url.origin===google)return route.fulfill({contentType:'text/html',body:'<title>Google</title><a id="back" href="'+home+'/?'+
+        (googleBack==='code'?'code=11111111-1111-4111-8111-111111111111':'error=access_denied')+'">back</a>'});
+      if(url.origin!==home)return block();
+      if(url.pathname==='/health')return route.fulfill({json:{ok:true,api_key_configured:true}});
+      if(!url.pathname.startsWith('/v1/'))return serve(route,home)||block();
+      seen.push(url.pathname+(action?' '+action:''));
+      if(url.pathname==='/v1/auth/signup')return route.fulfill({json:confirm?{ok:true,pending_confirmation:true,session:null}:session(user)});
+      if(['/v1/auth/signin','/v1/auth/google/exchange'].includes(url.pathname))return route.fulfill({json:session(user)});
+      if(url.pathname==='/v1/auth/google/start')return route.fulfill({json:{redirect_to:home+'/',url:google+'/auth/v1/authorize?'+new URLSearchParams({
+        provider:'google',redirect_to:home+'/',code_challenge:req.postDataJSON().code_challenge,code_challenge_method:'s256'})}});
+      // A new account has no project: the service opens its first one itself.
+      if(url.pathname==='/v1/auth/bootstrap-project')return route.fulfill({json:{ok:true,created:true,project:{id:'first',name:'مشروعي الأول'},user}});
+      if(url.pathname==='/v1/auth/projects'&&action==='list')return route.fulfill({json:{projects:[{id:'first',name:'مشروعي الأول',shared:false}]}});
+      if(url.pathname.endsWith('/plan-source')&&action==='list')return route.fulfill({json:{ok:true,sources:[]}});
+      const said={state:{head:null,baseline:null,history:[],revision_id:null,designer_enabled:true},ready_examples:{examples:['apartments','poolvilla','foodstore'].map(id=>({id}))},
+        generated_versions:{versions:[]},brief_read_latest:{read:null}};
+      if(url.pathname.endsWith('/workspace')&&Object.hasOwn(said,action))return route.fulfill({json:{ok:true,...said[action]}});
+      return block();
+    });
+    const page=await context.newPage();page.setDefaultTimeout(45000);
+    page.on('pageerror',e=>report.errors.push(e.message));
+    return {context,page,seen};
+  }
+  const known=['/v1/auth/signup','/v1/auth/bootstrap-project','/v1/auth/projects list','/v1/projects/first/workspace/plan-source list',
+    ...['state','ready_examples','generated_versions','brief_read_latest'].map(a=>'/v1/projects/first/workspace '+a)];
+  const kept=page=>page.locator('#acsAuthKept');
+  // Writes the description and presses a sign-in link of the page: the panel's own, at the sign-up address.
+  const describe=async(page,text=words)=>{
+    await page.goto(home+'/?guest=1&new=1',{waitUntil:'commit'});
+    await page.locator('#guestSoftwareStudio[data-recovery=complete]').waitFor();
+    if(text)await page.locator('#descText').fill(text);
+    const link=text?page.locator('#guestClarifications a[href^="/?signin=1"]'):page.locator('#guestSoftwareStudio a[href="/?signin=1"]').first();
+    await link.waitFor({state:text?'visible':'attached'});
+    await link.evaluate(a=>{a.setAttribute('href','/?signin=1&signup=1');a.click();});
+    await page.waitForURL('**/?signin=1&signup=1',{waitUntil:'commit'});
+    await page.waitForFunction(()=>document.getElementById('acsAuthTitle').textContent==='حساب جديد');
+  };
+  const account=async page=>{
+    await page.locator('#lgEmail').fill(user.email);await page.locator('#lgPassword').fill('not-a-real-one');
+    await page.locator('#lgGo').tap();
+  };
+  const arrived=async(page,name)=>{
+    await page.waitForFunction(()=>document.getElementById('cwStatus')?.textContent.includes('مشروعك جاهز'));
+    check(name,await page.locator('#cwBrief').inputValue()===words&&await page.locator('#cwGuestFilled').isVisible()&&
+      await page.evaluate(k=>!sessionStorage.getItem(k),CARRY));
+  };
+  {
+    const {context,page,seen}=await open();
+    await describe(page);
+    check('card.says-kept',/وصفك محفوظ معك/.test(await kept(page).innerText())&&await page.evaluate(k=>sessionStorage.getItem(k),CARRY)===words);
+    if(out)await page.screenshot({path:path.join(out,'14-card-kept.png')});
+    // The terms are read before signing up; the way back is a link of that page.
+    await page.locator('#login .auth-privacy a[href="/terms.html"]').tap();await page.waitForURL('**/terms.html');
+    await page.locator('a[href^="/?signin=1"]').first().tap();
+    await page.waitForFunction(()=>document.getElementById('acsAuthTitle')?.textContent==='تسجيل الدخول'&&!document.getElementById('acsAuthGoogle').disabled);
+    check('card.kept-after-reading-terms',await kept(page).isVisible());
+    check('card.sign-in-says-nothing-of-prices',await page.locator('#acsAuthFree').isHidden());
+    // The prices are read on the way too; their «ابدأ مجانًا» opens the sign-up card, which says what is free.
+    await page.locator('#login .auth-privacy a[href="/pricing.html"]').tap();await page.waitForURL('**/pricing.html');
+    await page.locator('.return-nav a',{hasText:'ابدأ مجانًا'}).tap();
+    await page.waitForFunction(()=>!!window.ACS_AUTH&&document.getElementById('acsAuthTitle')?.textContent==='حساب جديد'&&!document.getElementById('lgSignup').disabled);
+    check('card.kept-after-reading-prices',await kept(page).isVisible());
+    check('card.sign-up-says-what-is-free',/أول تصميم كامل بالمصمم الذكي مجاني/.test(await page.locator('#acsAuthFree').innerText())&&await page.locator('#acsAuthFree a[href="/terms.html"]').isVisible());
+    await account(page);await arrived(page,'signup.new-account-finds-his-words');
+    check('signup.words-before-examples',await page.locator('#cwFirst').isHidden());
+    assert.deepEqual([...new Set(seen)].filter(call=>!known.includes(call)),[],'nothing is started by itself');check('signup.nothing-started',true);
+    if(out)await page.screenshot({path:path.join(out,'15-first-project.png')});
+    await page.locator('#cwDropGuestBrief').tap();
+    check('signup.removed-brings-the-examples-back',!await page.locator('#cwBrief').inputValue()&&await page.locator('#cwFirst').isVisible());
+    // «الرئيسية» on the site's other pages asks for the visitor's first page; a member gets his project.
+    await page.goto(home+'/?intro=1',{waitUntil:'commit'});
+    await page.waitForFunction(()=>document.getElementById('cwStatus')?.textContent.includes('مشروعك جاهز'));
+    check('member.home-link-opens-his-project',await page.locator('#cwProject').inputValue()==='first'&&!await page.locator('#guestIntro').count());
+    await context.close();
+  }
+  for(const googleBack of ['code','error']){
+    const {context,page}=await open({googleBack});
+    await describe(page);
+    await page.locator('#acsAuthGoogle').tap();await page.waitForURL(google+'/**');
+    await page.locator('#back').click();await page.waitForURL(home+'/**',{waitUntil:'commit'});
+    if(googleBack==='error'){
+      // He leaves Google without finishing and uses his e-mail on the same card.
+      await page.waitForFunction(()=>/لم يكتمل الدخول/.test(document.getElementById('acsAuthStatus').textContent));
+      check('google.cancelled-still-kept',await kept(page).isVisible());
+      await page.locator('#acsAuthEmailToggle').tap();await account(page);
+    }
+    await arrived(page,'google.'+googleBack+'-finds-his-words');
+    await context.close();
+  }
+  {
+    const {context,page}=await open({confirm:true});
+    await describe(page);await account(page);
+    await page.waitForFunction(()=>/انتظر الرسالة/.test(document.getElementById('acsAuthStatus').textContent));
+    check('confirm.says-this-tab',/في هذا التبويب/.test(await kept(page).innerText()));
+    if(out)await page.screenshot({path:path.join(out,'16-confirm.png')});
+    // The link in the message opens a tab of its own, which never sees the words.
+    const other=await context.newPage();await other.goto(home+'/app/boot/api-base.js');
+    const enter=who=>other.evaluate(s=>localStorage.setItem('acs_supabase_session_v1',JSON.stringify(s)),session(who));
+    await enter({id:'someone-else',email:'else@example.test'});await page.waitForTimeout(700);
+    check('confirm.not-for-another-account',await page.evaluate(k=>!window.ACS?.projectId&&!!sessionStorage.getItem(k),CARRY));
+    check('confirm.other-tab-has-none',await other.evaluate(k=>!sessionStorage.getItem(k)&&!Object.keys(localStorage).includes(k),CARRY));
+    await enter(user);await arrived(page,'confirm.first-tab-opens-with-his-words');
+    await context.close();
+  }
+  {
+    const {context,page}=await open();
+    await describe(page,'');
+    check('card.silent-without-words',await kept(page).isHidden());
+    await context.close();
+  }
+}
+run().then(async()=>{
+  const browser=await PW.launch({args:['--disable-webgl']});
+  try{await newcomer(browser);assert.deepEqual(report.errors,[]);assert.deepEqual(report.unexpected,[]);}
+  finally{await browser.close();}
+}).catch(e=>{console.error(e);process.exitCode=1;});

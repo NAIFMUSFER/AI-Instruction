@@ -706,7 +706,7 @@ sees; a project's data is sent only to its owner, by the server, after sign-in.
 - `public/robots.txt` — `Allow: /` for every crawler, and the `Sitemap:` line. It
   names no private page.
 - `public/sitemap.xml` — the pages offered to search: `/`, `/install/`,
-  `/terms.html` and `/privacy.html`.
+  `/pricing.html`, `/help.html`, `/terms.html` and `/privacy.html`.
 - `netlify.toml` — the `X-Robots-Tag` header, which closes the owner's page
   (`public/admin/`) to search. The header is what keeps a page out of results;
   `robots.txt` only asks a crawler not to fetch.
