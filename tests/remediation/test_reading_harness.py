@@ -53,6 +53,19 @@ ROW = {"id": "own-1", "type": "apartment_building", "text": TEXT, "not_requests"
                  {"kind": "basement", "value": 0, "quote": BASEMENT["quote"]}, {**GYM}, {**POOL}]}
 
 
+# A home whose words tell the finer fields: an entrance, a share, a later wish, whose flat a room is in.
+HOME_TEXT = """فيلا دورين، المدخل من الشمال. خمس غرف نوم، منها غرفتين ماستر، ومسبح نضيفه بعدين، ومصعد.
+مساحة البناء 300 متر. شقة للوالد فيها صالتين وشقة للولد فيها مجلسين، ونسبة البناء 60%."""
+HOME = {"storeys": {"kind": "storeys", "total": 2, "quote": "دورين"}, "entrance": {"kind": "entrance", "side": "N", "quote": "المدخل من الشمال"},
+        "beds": {"kind": "rooms", "role": "bedroom", "value": 5, "quote": "خمس غرف نوم"},
+        "masters": {"kind": "rooms", "role": "master_bedroom", "value": 2, "part_of": True, "quote": "منها غرفتين ماستر"},
+        "pool": {"kind": "element", "role": "pool", "when": "later", "quote": "ومسبح نضيفه بعدين"}, "lift": {"kind": "element", "role": "lift", "quote": "ومصعد"},
+        "area": {"kind": "building", "area": 300, "quote": "مساحة البناء 300 متر"},
+        "living": {"kind": "rooms", "role": "living", "value": 2, "only": "شقة للوالد", "quote": "فيها صالتين"},
+        "majlis": {"kind": "rooms", "role": "majlis", "value": 2, "only": "شقة للولد", "quote": "فيها مجلسين"},
+        "share": {"kind": "coverage", "value": 60, "quote": "ونسبة البناء 60%"}}
+
+
 def reply(facts, kind="apartment", quote="عمارة سكنية", left=()):
     return {"schema": "acs.facts/1", "building_type": kind, "type_quote": quote if kind else "", "facts": facts, "not_asked": list(left)}
 
@@ -126,8 +139,64 @@ class TheVerdict(unittest.TestCase):
             self.one_fault("wrong", was, now, hard)
 
     def test_a_fact_that_is_missing_is_named_or_left(self):
-        for was, state in ((GYM, "named"), (PLOT, "named"), (LIFT, "left")):
-            self.one_fault(state, was, [])
+        for was in (GYM, PLOT, LIFT):
+            self.one_fault("named", was, [])
+        beds, yard = {"kind": "rooms", "role": "bedroom", "value": 3, "quote": "3 غرف نوم"}, {"kind": "element", "role": "courtyard", "quote": "وحوش صغير"}
+        row = {"id": "own-6", "type": "villa", "text": "فيلا فيها 3 غرف نوم وحوش صغير", "not_requests": [], "facts": [beds, yard]}
+        out = scored(row, reply([beds], "villa", "فيلا"))       # nothing in his last words tells the code that a request was lost
+        self.assertEqual((out["right"], out["left"], out["named"], out["wrong"]), (2, 1, 0, 0))
+
+    def at_home(self, **now):
+        """The score of the reading of HOME_TEXT where the facts named in ``now`` say something else."""
+        row = {"id": "own-5", "type": "villa", "text": HOME_TEXT, "not_requests": [], "facts": [{**f} for f in HOME.values()]}
+        judged = S.Judged(row, item(row, reply([{**f, **now.get(name, {})} for name, f in HOME.items()], "villa", "فيلا"))["reading"])
+        self.assertEqual(judged.more, [])
+        return scored(row, reply([{**f, **now.get(name, {})} for name, f in HOME.items()], "villa", "فيلا")), \
+            {name: (one["state"], one["why"]) for name, one in zip(HOME, judged.facts) if one["state"] != "right" or one["why"]}
+
+    def test_a_field_that_one_of_the_two_does_not_say_is_judged(self):
+        self.assertEqual(self.at_home()[1], {})
+        for name, field, value in (("entrance", "role", "guest"), ("beds", "part_of", True), ("masters", "part_of", None), ("pool", "when", "optional"),
+                                   ("pool", "when", None), ("lift", "side", "N"), ("area", "what", "footprint"), ("living", "only", "شقة للولد"),
+                                   ("living", "only", None), ("beds", "only", "شقة للوالد"), ("share", "bound", "max")):
+            out, said = self.at_home(**{name: {field: value}})
+            self.assertEqual((said, out["right"], out["wrong"]), ({name: ("wrong", field)}, 10, 1), (name, field, value))
+        same = lambda label, line, levels=None: S.differs(label, {**label, **line}, levels)
+        area, sides = HOME["area"], {"kind": "building", "w": 12, "d": 25}
+        self.assertEqual((same(area, {"scope": "floor"}), same(area, {"scope": "floor"}, 1), same({**area, "what": "footprint"}, {"scope": "floor", "what": None}),
+                          same(sides, {"scope": "floor"}), same(sides, {"what": "total"})), (["what"], [], [], [], ["what"]), "one storey is not the whole building")
+
+    def test_what_differs_and_is_not_judged_is_printed_and_counted(self):
+        for name, now in (("area", {"what": "total"}), ("living", {"only": "للوالد"}), ("entrance", {"role": "main"}), ("majlis", {"value": 2, "each": True})):
+            out, said = self.at_home(**{name: now})
+            field = next(k for k in now if k != "value")
+            self.assertEqual((said, out["wrong"], out["extra"]["unjudged"]), ({name: ("right", field)}, 0, 1), now)
+
+    def test_a_near_name_is_near_the_label_alone(self):
+        def read(text, was, now, kind="villa"):
+            fact = {"kind": "rooms", "quote": text, **was}
+            row = {"id": "own-6", "type": kind, "text": text, "facts": [fact], "not_requests": []}
+            line = {k: v for k, v in {**fact, **now}.items() if v is not None and k != "or"}
+            one, = S.Judged(row, item(row, reply([line], None))["reading"]).facts
+            return one["state"], one["near"]
+        homes = "4 وحدات"
+        for was in ("villa", "chalet", "studio"):
+            self.assertEqual(read(homes, {"role": was, "value": 4}, {"kind": "flats", "role": None}, "compound"), ("right", True))
+            for now in {"villa", "chalet", "studio"} - {was}:
+                self.assertEqual(read(homes, {"role": was, "value": 4}, {"role": now}, "compound"), ("wrong", False), (was, now))
+        rooms = {"role": "bedroom", "value": 4}
+        self.assertEqual(read("4 غرف", rooms, {"role": "room"}), ("right", True))
+        self.assertEqual(read("4 غرف", rooms, {"role": "room"}, "clinic"), ("wrong", False), "a room of a clinic is no bedroom")
+        store = {"role": "store", "value": 4, "or": [{"role": "room"}]}
+        self.assertEqual((read("4 غرف", store, {"role": "room"}), read("4 غرف", store, {"role": "bedroom"})), (("right", False), ("wrong", False)))
+
+    def test_a_share_of_the_land_read_on_other_words_waits_for_a_reader(self):
+        row = {"id": "own-7", "type": "villa", "text": HOME_TEXT, "not_requests": [], "facts": [HOME["area"]]}
+        area, share = HOME["area"], HOME["share"]
+        out = scored(row, reply([area, share], None))
+        self.assertEqual((out["right"], out["wrong"], out["extra"]["no_label"]), (1, 0, 1))
+        out = scored(row, reply([area, {**share, "quote": "مساحة البناء 300 متر. شقة للوالد فيها صالتين وشقة للولد فيها مجلسين، ونسبة البناء 60%"}], None))
+        self.assertEqual((out["right"], out["wrong"], out["extra"]["no_label"]), (1, 0, 0), "beside the area it says no more")
 
     def test_a_request_found_only_in_what_he_did_not_ask_for_is_left(self):
         out = scored(ROW, reply([f for f in ALL if f is not GYM], left=[{"quote": GYM["quote"], "why": "comparison"}]))
@@ -185,7 +254,8 @@ class TheVerdict(unittest.TestCase):
         self.assertEqual(judged.more, [])
 
     def test_the_type(self):
-        self.assertEqual(scored(ROW, reply(ALL, "hotel", "عمارة سكنية"))["by_kind"]["type"]["wrong"], 1)
+        for quote, state in (("عمارة سكنية", "asked"), ("نريدها", "wrong")):    # his words name another type; they name none
+            self.assertEqual(scored(ROW, reply(ALL, "hotel", quote))["by_kind"]["type"][state], 1, quote)
         out = scored(ROW, reply(ALL, None))
         self.assertEqual((out["facts"], out["extra"]["no_type"]), (10, 1))
 
@@ -200,6 +270,18 @@ class TheVerdict(unittest.TestCase):
         self.assertIsNone(S.gate(S.score(good + [never]))[0])
         self.assertEqual(S.gate(S.score(good + [failed]))[0], False)
         self.assertEqual(S.gate(S.score([]))[0], False)
+
+    def test_a_line_on_words_no_label_covers_waits_for_a_reader(self):
+        row = {**ROW, "facts": [f for f in ROW["facts"] if f["quote"] not in (GYM["quote"], POOL["quote"])]}
+        out = S.score([item(row, reply(ALL))] * 9)
+        self.assertEqual((out["wrong"], out["extra"]["no_label"], out["extra"]["no_label_hard"]), (0, 18, 9), "the pool he rules out is of the hard ones")
+        self.assertEqual(S.gate(out), (None, []))
+        self.assertEqual(S.gate(out, (0, 0)), (True, []))
+        self.assertEqual(S.gate(out, (1, 1)), (False, ["wrong at most 1 %", "none wrong in plot, storeys or ruled out"]))
+        many = S.score([item(ROW, reply(ALL))] * 60 + [item(row, reply(ALL))])
+        self.assertEqual([S.gate(many, by_hand)[0] for by_hand in (None, (1, 0), (1, 1), (7, 0))], [None, True, False, False])
+        slow = S.score([item(row, reply(ALL), seconds=40)])
+        self.assertEqual(S.gate(slow), (False, ["nine of ten under 25 s"]), "no reader can save it")
 
     def test_one_wrong_plot_storey_or_refusal_fails_the_gate(self):
         good = [item(ROW, reply(ALL))] * 60
