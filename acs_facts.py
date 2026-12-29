@@ -661,7 +661,8 @@ _HOME_WORDS = re.compile(_any(SPEC["homes"]["words"]))
 
 def _own_words(fact):
     """The words acs_brief_check knows the fact's own thing by, or None."""
-    return _WORDS_OF.get(_key(_selector(fact))) if fact.get("role") in ROLES or "as" in KINDS[fact["kind"]] else None
+    known = fact["role"] in ROLES if "role" in fact else "as" in KINDS[fact["kind"]]
+    return _WORDS_OF.get(_key(_selector(fact))) if known else None
 
 
 _LAND = re.compile(BC._B + BC._PLOT_WORD + BC._E)

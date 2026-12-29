@@ -201,6 +201,11 @@ class Reply(unittest.TestCase):
             self.assertEqual((line["why"], line["fact"].get("value")), ([], None))
         self.assertEqual(one("مطبخين", kind="rooms", role="kitchen", value=1)["why"], ["G2"], "a pair is no «one»")
 
+    def test_a_thing_without_its_name_never_stops_the_check(self):
+        for kind in F.KINDS:
+            with self.subTest(kind):
+                self.assertEqual(read("بيت فيه قبو", fact(kind, "قبو", role="other"))["lines"][0]["state"], "ask")
+
     def test_a_quote_without_a_letter_is_asked_about(self):
         for quote in ("ـــ", "\u200f", "\u064b"):
             with self.subTest(repr(quote)):
