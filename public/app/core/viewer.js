@@ -1963,7 +1963,7 @@ function whText(txt){ return normDigits(stripBidi(String(txt||''))); }
 /* الارتفاع الصافي: «الارتفاع الصافي 11 متر» و«بارتفاع صافي ١٠ م» و«clear height 9 m». */
 function whHeights(txt){
   const t=whText(txt).replace(/[ً-ْـ]/g,''), clear=new Set(), wall=new Set();
-  const pattern=/(?:(?:ارتفاع(?:ه|ها)?\s*(?:داخلي\s+)?(?:ال)?(?:صاف[يى]?|داخلي|clear)?\s*(?:لل[ء-ي]+)?)|clear\s*height)\s*(?:[:=]|هو|حوالي|تقريبا|of)?\s*(\d+(?:[.،,]\d+)?)(?!\d)\s*(مليمتر|سنتيمتر|مم|سم|متر[ا]?|امتار|أمتار|م|mm|cm|met(?:re|er)s?|m|ft|feet|قدم)?(?![\p{L}\p{N}²])/giu;
+  const pattern=/(?:(?:ارتفاع(?:ه|ها)?\s*(?:داخلي\s+)?(?:ال)?(?:صاف[يى]?|داخلي|clear)?\s*(?:لل[ء-ي]+)?)|clear\s*height(?:\s+for\s+storage)?)\s*(?:[:=]|هو|حوالي|تقريبا|of|لا يقل عن)?\s*(\d+(?:[.،,]\d+)?)(?!\d)\s*(مليمتر|سنتيمتر|مم|سم|متر[ا]?|امتار|أمتار|م|mm|cm|met(?:re|er)s?|m|ft|feet|قدم)?(?![\p{L}\p{N}²])/giu;
   for(const m of t.matchAll(pattern)){
     if(/(?:بدون|بلا|لا أريد|ما أبي|no|without)\s+(?:ال)?$/i.test(t.slice(Math.max(0,m.index-24),m.index))) continue;
     const u=m[2]||'';

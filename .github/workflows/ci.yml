@@ -220,6 +220,7 @@ jobs:
                    tests/remediation/test_fb13_lifts_voids.py \
                    tests/remediation/test_designer_stair_doors.py \
                    tests/remediation/test_stated_heights.py \
+                   tests/remediation/test_storage_height.py \
                    tests/remediation/test_setback_line.py \
                    tests/remediation/test_fb15_quickgen_honest.py \
                    tests/remediation/test_fb35_self_healing.py \
@@ -1520,6 +1521,7 @@ jobs:
             tests/remediation/test_link_account_line.mjs \
             tests/remediation/test_assumption_notes.mjs \
             tests/remediation/test_negation_clause.mjs \
+            tests/remediation/test_storage_height.mjs \
             tests/remediation/test_no_basement_parking.mjs \
             tests/remediation/test_journey_client.mjs \
             tests/remediation/test_admin_journey_line.mjs \

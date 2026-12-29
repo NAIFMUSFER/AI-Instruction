@@ -374,19 +374,36 @@ class SiteFeaturesIn3D(unittest.TestCase):
         row = {"kind": "parking", "rect": [1, 1, 5, 5.5], "bays": 2,
                "stall_rects": [[1, 1, 2.5, 5.5], [3.5, 1, 2.5, 5.5]]}
         for name in ("طريق السيارات إلى المواقف", "مسار الوصول للمواقف", "ساحة مناورة المواقف",
+                     "الرابط المظلل بين المواقف والبهو", "رابط بين البهو والمواقف", "وصلة بين الساحة والموقفين",
+                     "Link from parking to reception", "Connector between reception and parking",
                      "Parking walkway", "Parking access path", "driveway to parking", "Access to garage",
                      "Parking pedestrian walkway", "walk to parking", "Route to garage"):
             link = {"kind": "paving", "name": name, "rect": [7, 1, 3, 6]}
             site = {"w": 20, "d": 20, "features": [row, link]}
             self.assertEqual([s["rect"] for s in S.parking(site)], [row["rect"]], name)
             self.assertEqual(len(S.drawn_stalls(site)), 2, name)
+            self.assertNotIn("SITE_STALL_COUNT", [f["code"] for f in S.access_findings(
+                site, "موقفان داخل الأرض", model={"site": site})], name)
             self.assertIn(("المواقف على الأرض", "2"), facts.summary_rows({"site": site}), name)
-        for name in ("طريق ومواقف", "مواقف جانب الطريق", "Parking lot near footpath", "Access and parking"):
+        for name in ("طريق ومواقف", "رابط ومواقف", "مواقف جانب الطريق", "Parking lot near footpath",
+                     "Access and parking", "Connector and parking"):
             link = {"kind": "paving", "name": name, "rect": [7, 1, 3, 6]}
             self.assertEqual(len(S.parking({"features": [link]})), 1, name)
         for fields in ({"bays": 1}, {"stall_rects": [[7, 1, 3, 6]]}, {"kind": "parking"}, {"role": "parking"}):
-            lot = {**link, "name": "مسار الوصول للمواقف", **fields}
-            self.assertEqual(len(S.parking({"features": [lot]})), 1, fields)
+            for name in ("مسار الوصول للمواقف", "رابط بين البهو والمواقف"):
+                lot = {**link, "name": name, **fields}
+                self.assertEqual(len(S.parking({"features": [lot]})), 1, fields)
+
+    def test_planted_screen_references_a_lot_without_adding_an_indoor_bay(self):
+        strip = dict(role="garden", walls="none", rect=[3, 2, 6, .6], name="ساتر المواقف")
+        model = building({"w": 20, "d": 25})
+        model["floors"]["g"]["rooms"].append(strip)
+        for name in ("ساتر المواقف", "حاجز نباتي للمواقف", "Parking lot screen"):
+            strip["name"] = name
+            self.assertEqual(S.car_stalls(model)["drawn"], 0, name)
+        for extra in (dict(bays=1), dict(use="parking"), dict(name="حديقة ومواقف")):
+            item = dict(strip, **extra)
+            self.assertEqual(len(S.parking({"features": [item]})), 1, extra)
 
     def test_fixture_neighbours_do_not_create_water_planting_gates_or_parking(self):
         model = building(FIXTURES_SITE)

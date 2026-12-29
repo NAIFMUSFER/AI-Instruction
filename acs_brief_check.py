@@ -2579,7 +2579,8 @@ def _docks(reader):
 
 
 _CLEAR_HEIGHT = re.compile(
-    r"(?:ارتفاع(?:ه|ها)?\s+(?:داخلي\s+)?(?:ال)?صافي?|clear\s+height)\s*(?:[:=]|هو|of|لا يقل عن)?\s*"
+    r"(?:ارتفاع(?:ه|ها)?\s+(?:داخلي\s+)?(?:ال)?صافي?(?:\s+للتخزين)?|clear\s+height(?:\s+for\s+storage)?)"
+    r"\s*(?:[:=]|هو|of|لا يقل عن)?\s*"
     r"(?P<n>\d+(?:[.،,]\d+)?)\s*(?P<u>" + _PLOT_UNIT + r"|قدم|اقدام|ft|feet|foot)" + _E)
 
 
@@ -2856,6 +2857,11 @@ _BARE_NOT = re.compile(r"(?:^|\s)غير[^\S\n]+(?:" + IN_CLAUSE + r"){0,1}\Z")
 _GAP_CHANGE = re.compile(r"(?:(?:ال)?(?:تغيير|تعديل|نقل|تحريك|حذف|ازاله|الغاء|مساس|تكبير|تصغير|توسيع|تقليل|تحويل|لمس)"
                          r"|تشيل|تشيلون|تحذف|تحذفون|تلغي|تلغون|تزيل|تزيلون|تغير|تغيرون|تنقل|تنقلون|تعدل|تعدلون|تحرك"
                          r"|تحركون|تمس|تقلل|تصغر|تكبر)[^\S\n]+\Z")
+# A list can start with amenities that have no ABSENT_SPECS entry.
+# Carry an explicit exclusion across «أو» only, never across free text.
+_SITE_ALTERNATIVES = re.compile(r"(?:^|[\s،,؛;.؟!])(?P<neg>[وف]?(?:لا[ ]+(?:تضف|تضيف|تضع|اريد|احتاج)|ما[ ]*(?:ابي|ابغي|نبي|نبغي)|بدون|بلا))"
+                                r"(?P<list>(?:[ ]+(?:ال)?(?:حديقه|حدائق|مواقف(?: سيارات)?|موقف|كراج|سكن|"
+                                r"جلسات(?: خارجيه)?|فناء|حوش|سطح|غرفه نوم|مطبخ|مظله|شرفه|حوض|مسبح|مصعد|قبو|ملحق)ا?[ ]+او){1,8})[ ]+$")
 _LISTED_OR = re.compile(r"[^\S\n]+(?:او|or|nor)[^\S\n]+")
 _SIZED_NEXT = re.compile(r"[^\S\n]*(?:[^\s0-9.،,؛;:!؟?×*]+[^\S\n]+){0,2}" + r"[0-9]+(?:\.[0-9]+)?" + _BY
                          + r"[0-9]+(?:\.[0-9]+)?")
@@ -2996,7 +3002,7 @@ def _tail(low, end, definite=False, key=None):
             if later:
                 break                   # «بدون مصعد لكن مع تأسيس مصعد»
         elif _TAIL_RULING.match(low, at):
-            if later:
+            if later or (word == "وبدون" and room_after):
                 break                   # «بدون قبو بدون ملحق»، «بدون قبو ما نبي ملحق»، «ما نبي مسبح ولا مصعد»
         elif _TAIL_WANT.match(low, at):
             break                       # «ومع مسبح»، «ونبي مشب»، «نبي مكانه حديقة»: words that begin another
@@ -3256,6 +3262,14 @@ def ruled_mentions(low):
                 state = "neutral"   # a lift for later: its shaft, reserved (_named_rooms)
             elif last is not None and last[3] in ("ruled", "unclear") and _LISTED_OR.fullmatch(low, last_to, start):
                 state, said_from = last[3], last[4]     # «بدون قبو أو ملحق»
+        if state == "asked" and not only and low[max(0, start-5):start].rstrip().endswith("او"):
+            left = _word_start(low, max(0, start-160))
+            items = _SITE_ALTERNATIVES.search(low[left:start])
+            if items and not _SIZED_NEXT.match(low, end):
+                neg = left + items.start("neg")
+                if not re.search(r"(?:ما|لا) *(?:يكون|تكون|يصير|تصير) +$", low[max(0, neg-24):neg]):
+                    state, to, next_at = _tail(low, end, definite, key)
+                    said_from, said_to = neg, (end if state == "ruled" else to)
         mention = (key, start, end, state, said_from, said_to)
         out.append(mention)
         if only:
@@ -6101,8 +6115,12 @@ def _measured(model, row, used, brief):
         return "ok", "", found
     if metric == "stated_clear_height_m":
         # An unrelated tall office cannot raise the hall's upper bound.
-        shell = [r["wall_h"] for _, r in _rooms(model) if r.get("id") == "envelope" and _num(r.get("wall_h"))]
-        walls = [r.get("wall_h") for _, r in _rooms(model) if _num(r.get("wall_h"))] + \
+        rooms = [room for _, room in _rooms(model)]
+        shell = [r["wall_h"] for r in rooms if r.get("id") == "envelope" and _num(r.get("wall_h"))]
+        if re.search(r"للتخزين|for\s+storage", plain(row.get("evidence"))):
+            from warehouse_planning import storage_wall_heights
+            shell = storage_wall_heights(model, rooms)
+        walls = [r.get("wall_h") for r in rooms if _num(r.get("wall_h"))] + \
                 ([model["wall_h"]] if _num(model.get("wall_h")) else [])
         if not walls:
             return "note", "الارتفاع الصافي المطلوب %s غير محدد في التصميم؛ تحقّق منه." % row.get("shown"), None, _told(

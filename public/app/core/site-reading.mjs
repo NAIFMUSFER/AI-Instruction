@@ -205,13 +205,20 @@ export function carSurface(f,key=''){
   if(siteItemKind(f,false,true)==='area')return null;  // a parking light is not a bay
   const kind=(ownWords(f).find(v=>v.trim())||'').trim();
   if(PAVED_ACCESS.test(kind))return null;
+  const declared=statesStalls(f)||ownWords(f).some(w=>PARKING_WORDS.test(w));
+  // A planted parking screen is not an extra bay. Preserve mixed uses.
+  if(!declared&&GARDEN.test(kind)&&typeof f.name==='string'&&
+     /^(?:(?:ال)?(?:حاجز|ساتر|سياج|سور|جدار)(?: (?:ال)?(?:نباتي|بصري))?\s+(?:ال|لل)?(?:موقف(?:ين)?|مواقف|كراج|جراج)|parking(?: lot)? (?:privacy )?(?:barrier|screen|fence|hedge|wall))$/.test(f.name.trim().toLowerCase()))return null;
   // A paved pedestrian connection can refer to parking. Do not divide it
   // into bays. Keep explicit lots, combined uses and measured stalls.
-  if(kind==='paving'&&!statesStalls(f)&&!ownWords(f).some(w=>PARKING_WORDS.test(w))){
+  if(kind==='paving'&&!declared){
     // A road to parking and a parking walkway are routes, not stalls.
     const route=((typeof f.name==='string'&&f.name.trim())||text(f.id)).toLowerCase().replace(/[أإآٱ]/g,'ا').replace(/ـ/g,'');
-    if(/^(?:(?:ال)?(?:طريق|مسار|وصلة)|(?:ال)?ساحة (?:ال)?مناورة)(?:\s|$)|^(?:(?:parking|garage)(?:[ _-]+lot)?[ _-]+)?(?:(?:access|pedestrian)[ _-]+)?(?:roads?|routes?|paths?|footpaths?|walk(?:way)?s?|access|approach)(?:[ _-]|$)/.test(route)&&
-       !/و(?:ال)?(?:موقف|مواقف|كراج|جراج)|and\s+(?:parking|garage)/.test(route))return null;
+    if(/^(?:(?:ال)?(?:طريق|مسار|وصلة|رابط|ربط)|(?:ال)?ساحة (?:ال)?مناورة)(?:\s|$)|^(?:(?:parking|garage)(?:[ _-]+lot)?[ _-]+)?(?:(?:access|pedestrian)[ _-]+)?(?:roads?|routes?|paths?|footpaths?|walk(?:way)?s?|links?|connectors?|access|approach)(?:[ _-]|$)/.test(route)){
+      // "Between the entrance and parking" names endpoints, unlike "access and parking".
+      if(!/و(?:ال)?(?:موقف|مواقف|كراج|جراج)|and\s+(?:parking|garage)/.test(route)||
+         /(?:^|\s)بين\s+[^،,؛.]{1,48}\s+وال(?:موقف(?:ين)?|مواقف|كراج|جراج)$|\bbetween\s+[^,;.]{1,48}\s+and\s+(?:parking|garage)$/.test(route))return null;
+    }
     if(/مشا[ةه]|(?:^|[^a-z])(?:footpaths?|walkways?|pedestrians?|paths?)(?![a-z])/.test(tagWords(f))&&
       !/^\s*(?:(?:ال)?(?:موقف|مواقف|جراج|كراج)|parking|carport|garage|stall)|و(?:ال)?(?:موقف|مواقف)|and\s+parking/i.test(f.name))return null;
   }

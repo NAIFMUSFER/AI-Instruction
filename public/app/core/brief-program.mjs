@@ -1694,6 +1694,8 @@ const RULED_FILLED = new RegExp(`(?:^|${NOT_W})(?<neg>` + NEGATION + String.raw`
 // «مسبح؟ لا»: the item asked about, and the answer no (acs_brief_check._RULED_AFTER).
 const RULED_AFTER = new RegExp(`^(?:[^\\S\\n]*[؟?])?[^\\p{L}\\p{N}_.،,؛;!؟?\\n]{0,3}(?:` + IN_CLAUSE + '){0,1}' + NOT_NEEDED + `(?!${W})`, 'u');
 const BARE_NOT = new RegExp(String.raw`(?:^|\s)غير[^\S\n]+(?:` + IN_CLAUSE + String.raw`){0,1}$`, 'u');
+// Same restricted list of excluded alternatives as acs_brief_check._SITE_ALTERNATIVES.
+const SITE_ALTERNATIVES = /(?:^|[\s،,؛;.؟!])(?<neg>[وف]?(?:لا[ ]+(?:تضف|تضيف|تضع|اريد|احتاج)|ما[ ]*(?:ابي|ابغي|نبي|نبغي)|بدون|بلا))(?<list>(?:[ ]+(?:ال)?(?:حديقه|حدائق|مواقف(?: سيارات)?|موقف|كراج|سكن|جلسات(?: خارجيه)?|فناء|حوش|سطح|غرفه نوم|مطبخ|مظله|شرفه|حوض|مسبح|مصعد|قبو|ملحق)ا?[ ]+او){1,8})[ ]+$/du;
 const LISTED_OR = /^[^\S\n]+(?:او|or|nor)[^\S\n]+$/u;
 // «بدون تغيير المسبح»، «لا تشيل المصعد»: the word a ruling-out word reaches past is a change
 // to the item, so the item is kept (acs_brief_check._GAP_CHANGE).
@@ -1794,7 +1796,7 @@ function tail(low, end, definite = false, key = null) {
     } else if (['لكن', 'ولكن', 'بس', 'وبس'].includes(word)) {
       if (later) break;
     } else if (at_(TAIL_RULING, low, at)) {
-      if (later) break;                               // «بدون قبو بدون ملحق»، «ما نبي مسبح ولا مصعد»
+      if (later || (word === 'وبدون' && roomAfter)) break;                  // «بدون قبو بدون ملحق»، «بدون ميزانين وبدون مخزن»
     } else if (at_(TAIL_WANT, low, at)) break;        // «ومع مسبح»، «ونبي مشب»
     words.push(word);
     to = past;
@@ -1982,6 +1984,16 @@ export function ruledMentions(low) {
         state = 'neutral';      // a lift for later: its shaft, reserved
       else if (last && (last.state === 'ruled' || last.state === 'unclear') && lastTo <= start && LISTED_OR.test(low.slice(lastTo, start))) {
         state = last.state; from = last.from;      // «بدون قبو أو ملحق»
+      }
+    }
+    if (state === 'asked' && !kept && low.slice(Math.max(0,start-5),start).trimEnd().endsWith('او')) {
+      const left = wordStart(low, Math.max(0,start-160)), items = SITE_ALTERNATIVES.exec(low.slice(left,start));
+      if (items && !SIZED_NEXT.test(low.slice(end))) {
+        const neg = left + items.indices.groups.neg[0];
+        if (!/(?:ما|لا) *(?:يكون|تكون|يصير|تصير) +$/u.test(low.slice(Math.max(0,neg-24),neg))) {
+          [state, upto, nextAt] = tail(low, end, definite, key);
+          from = neg; to = state === 'ruled' ? end : upto;
+        }
       }
     }
     const mention = {key, start, end, state, from, to, kept};

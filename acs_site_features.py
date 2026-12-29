@@ -269,18 +269,29 @@ def _parking_reference(item):
     if _states_stalls(item):
         return False
     name = item["name"] if isinstance(item.get("name"), str) else ""
+    declares_parking = any(isinstance(item.get(k), str) and PARKING_WORDS.search(item[k].lower()) for k in OWN_KEYS)
+    # A planting strip named after the parking screen it carries has no
+    # implied bay. Keep measured stalls, explicit parking and mixed labels.
+    if (_GARDEN_OWN.search(own) and not declares_parking and re.fullmatch(
+            r"(?:ال)?(?:حاجز|ساتر|سياج|سور|جدار)(?: (?:ال)?(?:نباتي|بصري))?\s+(?:ال|لل)?(?:موقف(?:ين)?|مواقف|كراج|جراج)|"
+            r"parking(?: lot)? (?:privacy )?(?:barrier|screen|fence|hedge|wall)", name.strip().lower())):
+        return True
     # A paved pedestrian connection to parking does not add bays. Preserve
     # explicit lots, combined uses and the stated stalls handled above.
-    if own == "paving" and not any(isinstance(item.get(k), str) and PARKING_WORDS.search(item[k].lower()) for k in OWN_KEYS):
+    if own == "paving" and not declares_parking:
         tag = " ".join(v for v in (item.get("id"), name) if isinstance(v, str)).lower()
         # Parking may also be the destination of a road or the first
         # word in a route label. Do not count the route as a stall.
         route = (name.strip() or _js_text(item.get("id"))).lower().translate(_FOLD)
-        if (re.match(r"(?:(?:ال)?(?:طريق|مسار|وصلة)|(?:ال)?ساحة (?:ال)?مناورة)(?:\s|$)|"
+        if (re.match(r"(?:(?:ال)?(?:طريق|مسار|وصلة|رابط|ربط)|(?:ال)?ساحة (?:ال)?مناورة)(?:\s|$)|"
                      r"(?:(?:parking|garage)(?:[ _-]+lot)?[ _-]+)?(?:(?:access|pedestrian)[ _-]+)?"
-                     r"(?:roads?|routes?|paths?|footpaths?|walk(?:way)?s?|access|approach)(?:[ _-]|$)", route)
-                and not re.search(r"و(?:ال)?(?:موقف|مواقف|كراج|جراج)|and\s+(?:parking|garage)", route)):
-            return True
+                     r"(?:roads?|routes?|paths?|footpaths?|walk(?:way)?s?|links?|connectors?|access|approach)(?:[ _-]|$)", route)):
+            # In "between the entrance and parking", parking is the other
+            # endpoint. "Access and parking" still describes a combined use.
+            if (not re.search(r"و(?:ال)?(?:موقف|مواقف|كراج|جراج)|and\s+(?:parking|garage)", route)
+                    or re.search(r"(?:^|\s)بين\s+[^،,؛.]{1,48}\s+وال(?:موقف(?:ين)?|مواقف|كراج|جراج)$|"
+                                 r"\bbetween\s+[^,;.]{1,48}\s+and\s+(?:parking|garage)$", route)):
+                return True
         if (re.search(r"مشا[ةه]|(?:^|[^a-z])(?:footpaths?|walkways?|pedestrians?|paths?)(?![a-z])", tag)
                 and not re.search(r"^\s*(?:(?:ال)?(?:موقف|مواقف|جراج|كراج)|parking|carport|garage|stall)|و(?:ال)?(?:موقف|مواقف)|and\s+parking", name, re.I)):
             return True

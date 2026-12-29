@@ -6,8 +6,8 @@
     "headroom_bytes": 138887,
     "index_shell_budget_bytes": 204800,
     "index_shell_preferred_bytes": 153600,
-    "largest_module_bytes": 304607,
-    "largest_module_headroom_bytes": 2593,
+    "largest_module_bytes": 304645,
+    "largest_module_headroom_bytes": 2555,
     "max_single_module_budget_bytes": 307200,
     "preferred_headroom_bytes": 87687,
     "preferred_met": true,
@@ -254,7 +254,7 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 1572022,
+    "core_initial_bytes": 1573936,
     "core_initial_module_count": 59,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
     "dynamic_import_count": 106,
@@ -792,8 +792,8 @@
     ],
     "first_party_dynamic_import_count": 91,
     "first_party_module_count": 145,
-    "first_party_total_bytes": 5619561,
-    "guest_route_additional_bytes": 3116053,
+    "first_party_total_bytes": 5621513,
+    "guest_route_additional_bytes": 3116091,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
       "public/app/core/apartment-door-pairs.mjs",
@@ -863,17 +863,17 @@
       "public/app/render/room-volume.mjs",
       "public/app/render/studio-light.mjs"
     ],
-    "initial_javascript_bytes": 1683303,
+    "initial_javascript_bytes": 1685217,
     "largest_module": {
-      "bytes": 304607,
+      "bytes": 304645,
       "group": "core",
-      "gzip_bytes": 101329,
+      "gzip_bytes": 101349,
       "loaded": "local-route",
       "path": "public/app/core/viewer.js",
       "pct_of_first_party_js": 5.42
     },
     "largest_module_pct_of_first_party_js": 5.42,
-    "lazy_bytes": 3936258,
+    "lazy_bytes": 3936296,
     "lazy_declaration_matches_graph": true,
     "lazy_declared": [
       "public/app/generated/workspace-ui.js",
@@ -1038,12 +1038,12 @@
       "public/app/ui/workspace-viewport-selection-runtime.js",
       "public/app/ui/workspace-viewport-selection.js"
     ],
-    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 79 module(s) totalling 3936258 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry; the staging both the guest and the 3D viewer routes carry, by one in each. The measured set and the declared set agree. 106 dynamic import() call(s) exist in total, 91 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
+    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 79 module(s) totalling 3936296 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry; the staging both the guest and the 3D viewer routes carry, by one in each. The measured set and the declared set agree. 106 dynamic import() call(s) exist in total, 91 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
     "modules": [
       {
-        "bytes": 304607,
+        "bytes": 304645,
         "group": "core",
-        "gzip_bytes": 101329,
+        "gzip_bytes": 101349,
         "loaded": "local-route",
         "path": "public/app/core/viewer.js",
         "pct_of_first_party_js": 5.42
@@ -1054,7 +1054,7 @@
         "gzip_bytes": 98093,
         "loaded": "local-route",
         "path": "public/app/ui/workspace-ui-wiring.js",
-        "pct_of_first_party_js": 5.42
+        "pct_of_first_party_js": 5.41
       },
       {
         "bytes": 301340,
@@ -1065,12 +1065,12 @@
         "pct_of_first_party_js": 5.36
       },
       {
-        "bytes": 270212,
+        "bytes": 271375,
         "group": "core",
-        "gzip_bytes": 85253,
+        "gzip_bytes": 85606,
         "loaded": "eager",
         "path": "public/app/core/brief-program.mjs",
-        "pct_of_first_party_js": 4.81
+        "pct_of_first_party_js": 4.83
       },
       {
         "bytes": 262466,
@@ -1166,7 +1166,7 @@
         "gzip_bytes": 27950,
         "loaded": "local-and-viewer-route",
         "path": "public/app/render/staging.mjs",
-        "pct_of_first_party_js": 1.46
+        "pct_of_first_party_js": 1.45
       },
       {
         "bytes": 81053,
@@ -1561,6 +1561,14 @@
         "pct_of_first_party_js": 0.31
       },
       {
+        "bytes": 17461,
+        "group": "core",
+        "gzip_bytes": 7099,
+        "loaded": "eager",
+        "path": "public/app/core/site-reading.mjs",
+        "pct_of_first_party_js": 0.31
+      },
+      {
         "bytes": 17454,
         "group": "ui",
         "gzip_bytes": 6159,
@@ -1577,20 +1585,12 @@
         "pct_of_first_party_js": 0.3
       },
       {
-        "bytes": 16710,
-        "group": "core",
-        "gzip_bytes": 6825,
-        "loaded": "eager",
-        "path": "public/app/core/site-reading.mjs",
-        "pct_of_first_party_js": 0.3
-      },
-      {
         "bytes": 16581,
         "group": "render",
         "gzip_bytes": 5833,
         "loaded": "local-and-viewer-route",
         "path": "public/app/render/surface-patterns.mjs",
-        "pct_of_first_party_js": 0.3
+        "pct_of_first_party_js": 0.29
       },
       {
         "bytes": 15911,
@@ -2324,7 +2324,7 @@
     "sha256": "69a9ca150442bc6d8f0501fce53002454ae6cd4e3c685be3d962d454b0da8742",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 65913 byte shell and the application JavaScript (5619561 bytes) lives in 145 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 65913 byte shell and the application JavaScript (5621513 bytes) lives in 145 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "empty": false,
     "file_count": 559,
