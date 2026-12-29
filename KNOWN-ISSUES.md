@@ -3089,6 +3089,20 @@ when the AI reads the description (one reading in place of the page's and the se
 - When the free listing before the start does not answer, a count only the server reads is not named. For a villa the review
   still asks before approval; for flats nothing does.
 
+## KI-45 · Stairs and shafts in the 3D and while walking (OPEN in part, 29 December 2026)
+
+Measured on 700 sample buildings with 1,948 stairs. What is left:
+
+- A version approved before the plot was opened over a basement's stair keeps the closed plot in its files until it is drawn
+  again. Drafts, and versions approved after it, are open.
+- About 4.5 % of the stairs, 9 of them up from a basement, still have a step or more under the floor plate above.
+- 137 stairs offer no place to stand before them, so the walk's stair button does not go there. They can still be walked to.
+- No stair goes on to the roof, and the 3D does not draw one even when the design asks for it.
+- The rule that keeps a lobby's doors reachable sees the furniture ACS adds, not a column or a bench the design draws itself, and
+  asks for a way 60 cm wide: in a lobby whose way was 56 to 60 cm from the start, seats may still close it. No sample has either.
+- A walk begun before the display furniture is loaded passes through it.
+- «منور مخزن», without a joining word, is read as a shaft: no door is asked of it.
+
 ---
 
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->
