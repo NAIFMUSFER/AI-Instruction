@@ -796,7 +796,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
   // This classic fallback survives a failed ESM/WebGL graph. It is an explicit
   // read-only schematic, never a substitute for a user's saved project or 3D.
   /* BEGIN GENERATED GUEST PLANS */
-  var guestPlans = {"villa":{"revision":"plan_2f9be76895a149dea97c0375a8cfd72e","hash":"2e363de60f5789596ea31c566aadd07458cdeb71b8cf45aa6bcb535056fd3593","levels":[{"index":0,"template":"home","elevation":0},{"index":1,"template":"home","elevation":4.2}],"rooms":{"home":[{"rect":[0,0,8,8],"name":"مجلس العائلة","id":"living"},{"rect":[8,0,4,8],"name":"نواة درج — المسار الرأسي غير متحقق","id":"stairs"}]}},"warehouse":{"revision":"plan_ea80f4b496ab4c7a86b1faa9ef40ee9a","hash":"9ebd2862038c49fae1f455cbc057bf75df58fe4c95a862906e2d193e3c7ecd9f","levels":[{"index":0,"template":"ground","elevation":0}],"rooms":{"ground":[{"rect":[0,0,14,16],"name":"التخزين","id":"storage"},{"rect":[14,0,6,16],"name":"الشحن","id":"dispatch"}]}}};
+  var guestPlans = {"warehouse":{"revision":"plan_ea80f4b496ab4c7a86b1faa9ef40ee9a","hash":"9ebd2862038c49fae1f455cbc057bf75df58fe4c95a862906e2d193e3c7ecd9f","levels":[{"index":0,"template":"ground","elevation":0}],"rooms":{"ground":[{"rect":[0,0,14,16],"name":"التخزين","id":"storage"},{"rect":[14,0,6,16],"name":"الشحن","id":"dispatch"}]}}};
   /* END GENERATED GUEST PLANS */
   // Launch test 2026-12-02: on a phone the 3D studio takes about 3 s to open, and
   // the schematic below («…غير متاحة في هذا العرض البديل», «إعادة محاولة العرض»)
@@ -873,7 +873,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
     panel.innerHTML='<div class="guest-fallback-card"><div class="guest-fallback-controls"><h1 id="guestFallbackTitle">مخطط المبنى</h1>'
       +'<p id="acsGuestFallbackStatus" role="status">جارٍ تجهيز العرض ثلاثي الأبعاد. يمكنك استعراض المثال التوضيحي أدناه الآن.</p>'
       +'<div class="guest-fallback-actions" aria-label="أمثلة محلية"><button type="button" data-plan="apartment">عمارة 20 × 25 م</button><button type="button" data-plan="villa">فيلا</button><button type="button" data-plan="warehouse">مستودع</button><label for="guestFallbackFloor">الدور</label><select id="guestFallbackFloor"></select></div></div>'
-      +'<section id="guestApartmentSheet"><p>3 أدوار · شقتان في كل دور</p>'
+      +'<section id="guestApartmentSheet"><p id="guestSheetFacts"></p>'
       +'<div id="guestInlinePlan" tabindex="0" role="region" aria-label="معاينة مخطط الدور"><img id="guestApartmentDrawing" decoding="async" alt=""></div>'
       // Review 2026-12-08 (FM-16): Apple's AR Quick Look only, so only on an iPhone or iPad.
       +(appleQuickLook()?'<a id="guestFallbackNative" class="guest-native-sample" rel="ar" href="/guest-plans/apartment-20x25.usdz" aria-label="فتح مجسّم المثال على الآيفون"><img src="/guest-plans/apartment-20x25-thumb.jpg" width="62" height="44" loading="lazy" decoding="async" alt=""></a>':'')
@@ -888,7 +888,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       // browser cannot run the 3D), so nothing here says that generation is unavailable.
       +'<div class="guest-fallback-actions guest-fallback-account"><a id="guestFallbackLocal" href="/?guest=1&amp;new=1">مسودة مبسطة على جهازك — بدون حساب</a><a id="guestFallbackSignin" href="/?signin=1">التصميم بالذكاء الاصطناعي — بعد تسجيل مجاني</a>'
       +'<button id="guestFallbackReload" type="button">إعادة محاولة العرض</button></div>'
-      +'<p class="guest-fallback-note">المسودة المبسطة: تكتب وصف عمارتك السكنية فتُرسم على جهازك، دون حساب ودون إرسال بيانات إلى الخادم. التصميم بالذكاء الاصطناعي: لأي مبنى، ويحتاج تسجيلًا مجانيًا، ومنه تفتح مشاريعك المحفوظة.</p></div>';
+      +'<p class="guest-fallback-note">المسودة المبسطة: تكتب وصف عمارتك السكنية أو مستودعك فيُرسم على جهازك، دون حساب ودون إرسال بيانات إلى الخادم. التصميم بالذكاء الاصطناعي: لأي مبنى، ويحتاج تسجيلًا مجانيًا، ومنه تفتح مشاريعك المحفوظة.</p></div>';
     document.body.appendChild(panel);
     var active = 'apartment';
     var floor = byId('guestFallbackFloor');
@@ -905,17 +905,20 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       setPlanZoom(this.getAttribute('aria-pressed') !== 'true');
     });
     function renderPlan(){
-      var apartment = active === 'apartment';
+      // The villa of the first page is its full sheet, not two rectangles (outside check, December 2026).
+      var sheet = active !== 'warehouse', villa = active === 'villa';
       // A warehouse sample shows its zones only, and says so (round 4, H).
       byId('guestFallbackTitle').textContent = active === 'warehouse' ? 'مخطط مناطق مبسّط' : 'مخطط المبنى';
-      byId('guestApartmentSheet').hidden = !apartment;
-      byId('guestReferenceSheet').hidden = apartment;
-      if (apartment) {
-        var filename = 'apartment-floor-' + floor.value + '.svg';
-        var path = '/guest-plans/' + filename;
-        var image = byId('guestApartmentDrawing');
-        image.alt = 'توزيع الشقتين في ' + floor.options[floor.selectedIndex].text + ' ضمن عمارة 20 × 25 مترًا';
-        image.src = '/guest-plans/apartment-floor-' + floor.value + '-preview.svg';
+      byId('guestApartmentSheet').hidden = !sheet;
+      byId('guestReferenceSheet').hidden = sheet;
+      if (sheet) {
+        var filename = villa ? 'villa-plan.svg' : 'apartment-floor-' + floor.value + '.svg';
+        var path = (villa ? '/showcase/' : '/guest-plans/') + filename;
+        var image = byId('guestApartmentDrawing'), native = byId('guestFallbackNative');
+        byId('guestSheetFacts').textContent = villa ? 'فيلا بفناء داخلي ومسبح · أرض 25 × 36 م · الدور الأرضي فقط' : '3 أدوار · شقتان في كل دور';
+        if (native) native.hidden = villa;
+        image.alt = villa ? 'مخطط الدور الأرضي للفيلا التجريبية بأسماء الغرف ومقاساتها' : 'توزيع الشقتين في ' + floor.options[floor.selectedIndex].text + ' ضمن عمارة 20 × 25 مترًا';
+        image.src = path.replace('.svg', '-preview.svg');
         setPlanZoom(false);
         byId('guestFullSheet').href = path;
         byId('guestSheetDownload').href = path;
@@ -930,7 +933,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       var z0 = Math.min.apply(null,rooms.map(function(r){return r.rect[1];}));
       var x1 = Math.max.apply(null,rooms.map(function(r){return r.rect[0]+r.rect[2];}));
       var z1 = Math.max.apply(null,rooms.map(function(r){return r.rect[1]+r.rect[3];}));
-      var name = active==='villa'?'فيلا سكنية':'مستودع – مخطط مناطق مبسّط';
+      var name = 'مستودع – مخطط مناطق مبسّط';
       svg.replaceChildren(); buttons.replaceChildren();
       svg.setAttribute('viewBox',[x0-1,z0-1,x1-x0+2,z1-z0+2].join(' '));
       svg.setAttribute('aria-label',name+' – حدود الفراغات بالمتر – '+floor.options[floor.selectedIndex].text);
@@ -960,7 +963,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
     }
     function setPlan(key){
       active=key; floor.replaceChildren();
-      var levels = key === 'apartment' ? [{index:0,name:'الأرضي'},{index:1,name:'الأول'},{index:2,name:'الثاني'}] : guestPlans[key].levels;
+      var levels = key === 'apartment' ? [{index:0,name:'الأرضي'},{index:1,name:'الأول'},{index:2,name:'الثاني'}] : key === 'villa' ? [{index:0,name:'الأرضي'}] : guestPlans[key].levels;
       levels.forEach(function(level){
         var option=document.createElement('option'); option.value=level.index;
         option.textContent=level.name || (level.index===0?'الأرضي':'الدور '+level.index);
@@ -979,7 +982,17 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
     setPlan(active);
     byId('guestFallbackReload').addEventListener('click',function(){location.reload();});
     function failure(message){var status=byId('acsGuestFallbackStatus');if(status){status.textContent=message;status.setAttribute('role','alert');panel.setAttribute('data-engine-state','unavailable');}}
-    window.ACS.guestFallbackFailed=function(){failure('تعذّر تشغيل العرض ثلاثي الأبعاد في هذا المتصفح. يمكنك تكبير مخطط كل دور وتنزيله.');};
+    // What he asked for on the first page, before the 3D failed or after it: the sample villa's plan, or
+    // his own description. While the 3D may still open, the studio does it (guest-workspace.js introCard).
+    var intro=window.ACS_LANDING||{};
+    function asked(action){
+      if(panel.getAttribute('data-engine-state')!=='unavailable'||byId('acsGuestFallback')!==panel)return;
+      intro.pending=null;
+      if(action==='sample')setPlan('villa');
+      else if(action==='try')location.assign('/?guest=1&new=1');
+    }
+    intro.left=asked;
+    window.ACS.guestFallbackFailed=function(){failure('تعذّر تشغيل العرض ثلاثي الأبعاد في هذا المتصفح. يمكنك تكبير مخطط كل دور وتنزيله.');asked(intro.pending);};
     if(failed)window.ACS.guestFallbackFailed();
   }
   // A guest sees the loading card (then, if need be, the read-only schematic) as

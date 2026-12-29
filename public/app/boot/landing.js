@@ -84,6 +84,7 @@
     if(c&&c.parentNode)c.parentNode.removeChild(c);
     html.classList.remove("acs-landing");
     detach();
+    if(state.left)state.left(action);   // the page without 3D is already under the card (engine-guard.js)
   }
   function swap(c,button){
     var gallery=c.querySelector(".guest-intro-gallery");if(!gallery)return;

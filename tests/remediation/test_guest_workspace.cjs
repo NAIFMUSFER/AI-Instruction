@@ -771,13 +771,14 @@ async function runGuestWorkspaceTests(){
   const apartmentChunks=[];for await(const chunk of apartmentStream)apartmentChunks.push(chunk);
   assert.deepEqual(Buffer.concat(apartmentChunks),fs.readFileSync(path.join(PUB,'guest-plans/apartment-floor-2.svg')),'download must contain the selected physical floor, including its room schedule');
   await fallback.locator('[data-plan="villa"]').click();
-  assert.equal(await fallback.locator('#acsGuestFallbackPlan rect').count(),2);
+  // The villa of the first page is its whole ground floor, not two rectangles (outside check, December 2026).
+  assert.equal(await preview.getAttribute('src'),'/showcase/villa-plan-preview.svg');
+  assert.equal(await fallback.locator('#guestFullSheet').getAttribute('href'),'/showcase/villa-plan.svg');
+  assert.equal(await fallback.locator('#acsGuestFallbackPlan').isVisible(),false);
+  assert.deepEqual(await fallback.locator('#guestFallbackFloor option').allTextContents(),['الأرضي']);
   assert.equal(await fallback.locator('#genLLM').isEnabled(),false);
   assert.equal(await fallback.locator('#impFile').isEnabled(),false);
   assert.equal(await fallback.locator('#acsGuestFallback').getAttribute('data-engine-state'),'unavailable');
-  await fallback.locator('[data-guest-room]').first().click();
-  assert.match(await fallback.locator('#acsGuestFallbackRoom').textContent(),/64/);
-  await fallback.locator('#guestFallbackFloor').selectOption('1');
   await fallback.getByRole('button',{name:'مستودع',exact:true}).click();
   await fallback.getByRole('button',{name:'التخزين',exact:true}).click();
   assert.match(await fallback.locator('#acsGuestFallbackRoom').textContent(),/224/);
