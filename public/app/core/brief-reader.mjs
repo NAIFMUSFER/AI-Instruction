@@ -62,7 +62,7 @@ export function programChecks(program) {
 // test): each room size the text states needs a room of its kind carrying it
 // (±0.05 m a side, either order), and each size on the card must be written in the
 // brief as a pair («4 × 5»، «4 في 5»). Research on reading the owner without guessing, 2026-12-08.
-const PAIR = /(?<![0-9.])([0-9]+(?:\.[0-9]+)?)(?:\s*(?:م(?:تر)?\s*)?[×xX*]\s*|\s+(?:م(?:تر)?\s+)?في\s+)([0-9]+(?:\.[0-9]+)?)(?![0-9.])/gu;
+const PAIR = /(?<![0-9.])([0-9]+(?:\.[0-9]+)?)(?:\s*(?:م(?:تر)?\s*)?[×xX*]\s*|\s+(?:م(?:تر)?\s+)?في\s+)([0-9]+(?:\.[0-9]+)?)(?!\.?[0-9])/gu;
 const plainDigits = text => String(text ?? '').replace(/[\u064B-\u0652\u0670\u0640]/gu, '')
   .replace(/[\u0660-\u0669]/g, c => String(c.charCodeAt(0) - 0x660)).replace(/[\u06F0-\u06F9]/g, c => String(c.charCodeAt(0) - 0x6F0))
   .replace(/\u066B/g, '.').replace(/\u066C/g, ',').toLowerCase();

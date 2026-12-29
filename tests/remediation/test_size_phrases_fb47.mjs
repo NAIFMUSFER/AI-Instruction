@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {roomSizes, sizeShown} from '../../public/app/core/brief-program.mjs';
+import {roomSizes, sizeShown, sizeSides} from '../../public/app/core/brief-program.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let passed = 0;
@@ -90,6 +90,13 @@ check('a minimum is kept by a larger room, never by a smaller one; an exact size
     [{sides: [3, 3], bound: 'min'}, [2.8, 4]], [{sides: [4.5, 5], bound: 'min'}, [5.2, 4.4]],
     [{sides: [5, 6]}, [6, 5]], [{sides: [5, 6]}, [6.5, 5]]]);
   assert.deepEqual(kept, [true, true, false, false, true, false]);
+});
+
+check('a size at the end of a sentence is read, with or without its unit', () => {
+  for (const end of ['.', '. ما ابي قبو', '. المسبح كبير', '.\nو٤ غرف نوم', '؛ بدون قبو', '، بدون قبو', ' م. بدون قبو']) for (const size of ['٥×٦', '5 × 6', '٥ في ٦', '5.5 × 6.25'])
+    assert.equal(roomSizes('فيلا دورين المجلس ' + size + end).filter(r => r.role === 'majlis').length, 1, size + end);
+  // a decimal is not cut in two
+  assert.deepEqual(sizeSides(roomSizes('فيلا دورين المجلس 5.5 × 6.25. المطبخ 4 × 4')[0]), [5.5, 6.25]);
 });
 
 check('what has no room of its own to hold it stays listed as unread, never guessed', () => {

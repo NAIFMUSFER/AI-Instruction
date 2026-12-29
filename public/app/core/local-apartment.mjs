@@ -1598,9 +1598,10 @@ function briefChoices(text) {
 }
 // «بناية ثلاث طوابق كل طابق شقتين»: a building named in general, with flats on its storeys, is an apartment
 // building whatever he calls it (owner's list, 29 Dec 2026), when nothing else is in it: «مبنى حضانة … وشقة
-// للمديرة» and «مبنى ٣ ادوار تحت عيادات» are not (visitor check, 29 Dec 2026).
+// للمديرة» and «مبنى ٣ ادوار تحت عيادات» are not (visitor check, 29 Dec 2026), nor is one with a word nobody here
+// knows: «مبنى ٣ أدوار، أول دور ملحمة والباقي شقق».
 const FLATS_BUILDING=new RegExp('^[^]{0,60}?(?<![ء-ي])(?:ال)?(?:بنايه|مبنى|مبني)(?![ء-ي])[^]{0,200}?(?<![ء-ي])(?:و|ف|ب|ل)?(?:ال)?(?:شقه|شقق|شقتين|شقتان)(?![ء-ي])');
-const flatsOnly=text=>{const {uses,kind}=besidesHomes(text);return !uses.length&&!kind;};
+const flatsOnly=text=>{const {uses,kind,doubt}=besidesHomes(text);return !uses.length&&!kind&&!doubt;};
 
 // fields:false is the simplified studio's description alone: its questions never point
 // to size fields it does not show (outside test team, round 4).

@@ -509,7 +509,7 @@ def checks(program):
 # a side, either order), and each size in the program must be written in the brief
 # as a pair («4 × 5»، «4 في 5»): the reader is told never to invent one. The card
 # shows the same notes live as the owner edits (brief-reader.mjs programTextChecks).
-_PAIR = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)(?:\s*(?:م(?:تر)?\s*)?[×xX*]\s*|\s+(?:م(?:تر)?\s+)?في\s+)(\d+(?:\.\d+)?)(?![\d.])")
+_PAIR = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)(?:\s*(?:م(?:تر)?\s*)?[×xX*]\s*|\s+(?:م(?:تر)?\s+)?في\s+)(\d+(?:\.\d+)?)(?!\.?\d)")
 
 
 # FB-47: the card names a store room «storage» or, for food, «pantry» («مستودع المؤن»، «مخزن مؤن»);

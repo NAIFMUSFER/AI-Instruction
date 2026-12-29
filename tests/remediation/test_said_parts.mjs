@@ -438,7 +438,8 @@ check('a building named in general with another use in it is not drawn as flats;
       assert.equal(other('مبنى ' + put), null, put);
       assert.ok(other('عمارة ' + put).includes(use), put);
     }
-  assert.match(other('مبنى ٣ أدوار تحت زحليقة وفوق كل دور شقتين'), /زحليقة/);
+  assert.equal(other('مبنى ٣ أدوار تحت زحليقة وفوق كل دور شقتين'), null);
+  assert.match(other('عمارة ٣ أدوار تحت زحليقة وفوق كل دور شقتين'), /زحليقة/);
   assert.equal(other('مبنى زحليقة دورين فيه شقتين'), null);
   // an ordinary building of flats is still drawn, with nothing said about it
   for (const text of ['مبنى جديد ٣ أدوار كل دور شقتين', 'مبنى عائلي ٣ أدوار كل دور شقتين', 'مبنى للاستثمار ٣ أدوار كل دور شقتين', 'مبنى للتأجير ٣ أدوار كل دور شقتين', 'بناية تلات طوابق كل طابق شقتين', 'أنا أبو محمد أبي مبنى ٣ أدوار كل دور شقتين',
@@ -496,6 +497,91 @@ check('whatever stands under the homes, in whatever words, is named or the build
   for (const text of ['مبنى ٣ ادوار كل دور شقتين يمه بقالة', 'عمارة ٣ ادوار كل دور شقتين عند حضانة', 'عمارة ٣ ادوار كل دور شقتين حولها دكاكين', 'عمارة ٣ ادوار الارضي عوايل والباقي عزاب كل دور شقتين', 'مبنى مؤلف من ٣ ادوار كل دور شقتين', 'مبنى ٣ ادوار كل دور شقتين ومستودع لكل شقة',
     'عمارة ٣ ادوار كل دور شقتين، نبي نسكن تحت ونأجر الباقي', 'عمارة ٣ ادوار كل دور شقتين، الارضي سكن لي', 'عمارة ٣ ادوار كل دور شقتين، الارضي للوالدة والاول لي', 'عمارة ٣ ادوار كل دور شقتين والدرج بالدور الارضي واسع', 'عمارة ٣ ادوار كل دور شقتين، الارضي مؤجر'])
     assert.ok(!apartmentFromBrief(text + size, {}, { fields: false }).meta.acs_apartment.understanding.not_drawn.some(i => i.key === 'other_uses'), text);
+});
+
+// The checker's fifth look, 29 December 2026.
+const clash = text => reviewBrief(text).questions.find(q => q.id === 'clash');
+check('what belongs to the building stays when the thing before it goes', () => {
+  const refusals = [t => `، بدون ${t}`, t => `. ما ابي ${t}`, t => `\nلا نبي ${t}`, t => `. ال${t} ما نبيه`, t => `. بعد التفكير ما نبي ${t}`];
+  let k = 0;
+  for (const thing of ['مصعد', 'مسبح', 'قبو', 'ملحق']) for (const own of ['على ارض ٢٥×٣٠ متر', 'على ارض ٤٠٠ متر', 'على شارعين', 'على شارع ١٥ شمالي', 'في الرياض', 'في حي الياسمين', 'في شمال الرياض', 'من دورين', 'على قطعة ٢٠ في ٣٠', 'ارضي ٢٠ في ٣٠ متر', 'بميزانية مليون', 'واجهتها شمالية', 'مساحتها ٤٠٠ متر'])
+    for (const [lead, more] of [['ابي فيلا دورين مع ', ''], ['فيلا دورين و', ' ومجلس كبير'], ['فيلا دورين فيها ', '، ٥ غرف نوم وصالة']]) {
+      const text = lead + thing + ' ' + own + more + refusals[++k % 5](thing), left = clash(text).options[1][1];
+      assert.ok(left.includes(own) && left.includes(more.replace(/^[ ،]+و?/u, '')), text + ' ⇒ ' + left);
+    }
+  // its own size, answer and place go with it
+  for (const [text, left] of [['فيلا مع مسبح لا يقل عن ٤×٨ وحديقة، بدون مسبح', 'فيلا مع حديقة، بدون مسبح'], ['فيلا مع قبو لا تقل مساحته عن ٢٠٠ متر مربع ومجلس، بدون قبو', 'فيلا مع مجلس، بدون قبو'], ['فيلا مع ملحق خلف البيت و٥ غرف نوم، بدون ملحق', 'فيلا مع ٥ غرف نوم، بدون ملحق'],
+    ['فيلا مع حوش عرضه ٥ و٤ غرف نوم، ما نبي حوش', 'فيلا مع ٤ غرف نوم، ما نبي حوش']]) assert.equal(clash(text).options[1][1], left);
+});
+
+check('a form filled in line by line loses the one line, and no other answer turns round', () => {
+  const lines = [['القبو', 'لا'], ['المصعد', 'نعم'], ['المسبح', 'لا يوجد'], ['الملحق', 'موجود'], ['المجلس', 'كبير'], ['المطبخ', '4 في 5'], ['الحوش', '6 في 8']];
+  const read = text => saidParts(text).parts.filter(p => !['type', 'levels'].includes(p.ids[0])).map(p => (p.negated ? '✗' : '✓') + p.quote).sort();
+  for (const between of ['\n', '، ', ' - ']) for (const colon of [': ', ' : ', ':']) for (const thing of ['المصعد', 'الملحق', 'الحوش']) for (const no of ['\nبدون ', '. ما ابي ']) {
+    const of = rows => ['فيلا دورين', ...rows.map(l => l.join(colon))].join(between), text = of(lines) + no + thing.slice(2), left = clash(text).options[1][1], rest = lines.filter(l => l[0] !== thing);
+    for (const l of rest) assert.ok(left.includes(l.join(colon)), text + ' ⇒ ' + left);
+    assert.deepEqual(read(left).filter(q => !q.includes(thing.slice(2))), read(of(rest)), text + ' ⇒ ' + left);
+  }
+});
+
+check('two things refused together stay refused, whatever courtesy or reason follows', () => {
+  for (const end of ['توفيرا للميزانية', 'تقليلا للتكلفة', 'يكلفون كثير', 'يزيدون التكلفة', 'تلغونهم', 'يلغى', 'ينحذف', 'تكفون', 'ياخوي', 'يسعدكم الله', 'تحياتي', 'ما لهم داعي', 'لانهم مكلفين', 'نهائي', 'وشكرا'])
+    for (const [a, b] of [['مسبح', 'القبو'], ['مصعد', 'المسبح'], ['القبو', 'المسبح']]) for (const no of ['بدون', 'ما نبي']) {
+      const text = `فيلا دورين ${no} ${a} و${b} ${end}`, of = saidParts(text).parts.filter(p => p.quote.includes(b.slice(2)));
+      assert.ok(of.length && of.every(p => p.negated), text);
+    }
+});
+
+check('a list under a refusing heading is refused, with or without a colon, and the wished list beside it is not', () => {
+  for (const heading of ['غير مطلوب', 'مرفوض', 'الممنوعات', 'ما نبي', 'لا نريد', 'بدون', 'الاشياء اللي ما نبيها', 'ما يلزم', 'مستبعد'])
+    for (const colon of [':', ' ❌', '']) for (const bullet of ['', '- ']) for (const first of [true, false]) {
+      const list = names => names.map(n => bullet + n).join('\n'), wanted = 'المطلوب' + colon.replace('❌', '✅') + '\n' + list(['مصعد', 'ملحق']), refused = heading + colon + '\n' + list(['مسبح', 'قبو']);
+      const text = 'فيلا دورين\n' + (first ? wanted + '\n' + refused : refused + '\n' + wanted), { parts } = saidParts(text);
+      for (const [names, no] of [[['مسبح', 'قبو'], true], [['مصعد', 'ملحق'], false]]) for (const name of names) {
+        const of = parts.filter(p => p.quote.includes(name));
+        assert.ok(of.length && of.every(p => p.negated === no), text);
+      }
+    }
+});
+
+const read = (text, name) => { const of = saidParts(text).parts.filter(p => p.quote.includes(name)); return of.length && of.every(p => p.negated) ? 'no' : of.length && of.every(p => !p.negated) ? 'yes' : 'unsure'; };
+check('a refused list is read however its lines are counted, and ends where another list begins', () => {
+  const counts = { '1. ': i => `${i + 1}. `, '١. ': i => `${'١٢٣'[i]}. `, '1) ': i => `${i + 1}) `, '١- ': i => `${'١٢٣'[i]}- `, '(1) ': i => `(${i + 1}) `, '1 ': i => `${i + 1} `, 'أ. ': i => `${'أبج'[i]}. `, '* ': () => '* ', '▪️ ': () => '▪️ ', '– ': () => '– ', '': () => '' };
+  for (const count of Object.values(counts)) for (const heading of ['ما نبي', 'غير المطلوب', 'الغير مطلوب', 'الاشياء اللي ما نبيها', 'بدون', 'استبعاد']) for (const wish of ['المطلوب', 'احتياجاتنا', 'نبي']) for (const colon of [':', '']) for (const first of [true, false]) {
+    const list = (title, names) => [title + colon, ...names.map((n, i) => count(i) + n)].join('\n');
+    const wanted = ['مجلس رجال', 'صالة', 'مصعد'], refused = ['مسبح', 'قبو', 'ملحق'], both = [list(wish, wanted), list(heading, refused)];
+    const text = 'فيلا دورين\n' + (first ? both : both.reverse()).join('\n');
+    for (const name of wanted) assert.equal(read(text, name), 'yes', name + ' in ' + text);
+    for (const name of refused) assert.equal(read(text, name), 'no', name + ' in ' + text);
+  }
+});
+
+check('a line of talk is no heading: the wishes under it stay wishes', () => {
+  for (const talk of ['ما عندي مخطط', 'ما عندي مخطط.', 'لا يوجد مخطط', 'المخطط لا يوجد', 'ما عندي فكرة عن التصميم', 'لا يوجد ملاحظات', 'لا اعرف', 'مو مهم', 'ما ابي غير هذا', 'بدون مبالغة', 'ما ابي شي معقد', 'ما عندي مانع', 'لا تنسون'])
+    for (const gap of ['\n', '\n\n']) for (const wishes of [['مصعد', 'ملحق', 'مسبح'], ['٥ غرف نوم', 'مجلس رجال كبير', 'صالة', 'مصعد']]) {
+      const text = 'ابي تصميم فيلا دورين على ارض ٢٠×٣٠ متر\n' + talk + gap + wishes.join('\n');
+      for (const wish of wishes) assert.equal(read(text, wish), 'yes', wish + ' in ' + text);
+    }
+  assert.deepEqual(saidParts('فيلا دورين\nما عندي مخطط\nمصعد').unread, []);
+  assert.equal(read('فيها مجلس وصالة ومصعد ولا يوجد مخطط', 'مصعد'), 'yes');
+});
+
+check('a form whose answers stand under the names is read by name, and an order nobody can tell is shown whole', () => {
+  const rows = [['القبو', 'لا يوجد', 'no'], ['المصعد', 'نعم', 'yes'], ['المسبح', 'غير مطلوب', 'no'], ['المجلس', 'كبير', 'yes'], ['الملحق', 'مطلوب', 'yes'], ['المطبخ', '4 في 5', 'yes']];
+  rows.forEach((_, k) => { for (const many of [2, 3, 6]) {
+    const some = Array.from({ length: many }, (_, i) => rows[(k + i) % rows.length]), text = 'فيلا دورين\n' + some.map(r => r[0] + '\n' + r[1]).join('\n');
+    for (const [name, , said] of some) assert.equal(read(text, name), said, name + ' in ' + text);
+  } });
+  assert.deepEqual(saidParts('فيلا دورين\nمصعد\nغير مطلوب\nمسبح').unread, ['مصعد', 'غير مطلوب', 'مسبح']);
+});
+
+check('a building named in general with a word nobody here knows is not taken for flats', () => {
+  const size = '، المبنى ٢٠ في ٢٥ متر، الشارع شمالي', draw = text => { try { return apartmentFromBrief(text + size, {}, { fields: false }); } catch { return null; } };
+  for (const use of ['ملحمة', 'حلويات', 'بقالة', 'مستودعات', 'مغسلة ملابس', 'محامي', 'ستائر', 'بناشر']) for (const kind of ['مبنى', 'بناية'])
+    for (const put of [`٣ ادوار، اول دور ${use} والثاني والثالث كل دور شقتين`, `٣ ادوار، كل دور شقتين الا الارضي ${use}`, `٣ ادوار، الدور الاول ${use} والدورين اللي فوق كل دور شقتين`, `٣ ادوار كل دور شقتين والدور الارضي حق ${use}`, `٣ ادوار، كل دور شقتين، الطابق السفلي ${use}`,
+      `٣ ادوار كل دور شقتين ونبي نفتح ${use} في الارضي`, `٣ ادوار كل دور شقتين مع ${use} في الواجهة`, `للسكن و${use} ٣ ادوار كل دور شقتين`]) assert.equal(draw(kind + ' ' + put), null, kind + ' ' + put);
+  for (const text of ['مبنى ٣ ادوار كل دور شقتين للايجار الشهري', 'مبنى ٣ ادوار كل دور شقتين لي ولاخوي', 'بناية ٣ ادوار كل دور شقتين متقابلتين والمدخل بالوسط', 'مبنى ٣ ادوار كل دور شقتين نبيه اقتصادي وسريع التنفيذ', 'مبنى ٣ ادوار كل دور شقتين وخزان ماء وعداد كهرباء لكل شقة'])
+    assert.ok(draw(text), text);
 });
 
 check('a very long description is read in a moment', () => {
