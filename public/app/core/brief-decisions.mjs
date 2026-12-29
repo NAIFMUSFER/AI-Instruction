@@ -493,7 +493,7 @@ export function reviewBrief(text,{units,unitsScope,levels,landKnown=false}={}) {
     const total=Number.isInteger(floors)&&floors>0?'، الإجمالي المتوقع '+(n*floors)+' إذا كانت جميع الأدوار سكنية':'';
     return 'عدد الشقق في كل دور — '+n+total;
   });
-  return {original,villa,household,questions,conflict,stale,facts:understood(facts,said.parts),unread:said.unread,ideas:ideas(original,said),warnings,dimensions,decisions,conditions:[...new Set(conditions)],partial};
+  return {original,villa,household,questions,conflict,stale,facts:understood(facts,said.parts),unread:said.unread,guesses:said.guesses,ideas:ideas(original,said),warnings,dimensions,decisions,conditions:[...new Set(conditions)],partial};
 }
 
 

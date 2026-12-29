@@ -130,8 +130,9 @@ function tokens(text) {
 const words = (t, from, to) => t.slice(from, to).map(x => x.w).join(' ');
 
 // A word before a place that no heading knows: «زحليقة بين …».
-function unnamed(before) {
-  const place = PLACED.exec(before);
+// «زحليقة للأطفال»: nor before the one it is for.
+function unnamed(before, whose = false) {
+  const place = whose ? { index: before.length } : PLACED.exec(before);
   return !!place && before.slice(0, place.index).split(' ').some(w => w && !isFiller(w) && ![NOT, AHEAD, NUMBER, JOIN, LIMIT].some(re => re.test(w)));
 }
 
@@ -191,13 +192,47 @@ function opening(t, at, floor) {
 const DWELLING = /^[وفبلك]*(?:ال|لل)?(?:فيلا|فيلتين|فلل|فله|بيت|بيوت|منزل|عمار\S*|مبني|مباني|برج|مجمع|مشروع|دو?بلكس|مستودع\S*|هنقر)/u;
 const refused = (t, a, b) => { for (let i = a; i < b; i++) if (NOT.test(t[i].w) && !LIMIT.test(t[i + 1]?.w || '')) return true; return false; };
 
-/** {parts:[{ids, label, where, quote, negated, name, start, end, again}], unread:[quote]}, the parts in the order
- *  the page lists them. ``start`` and ``end`` are places in ``text``; ``again`` is where a refused part is named
+/* «قبوو» is most likely «قبو». The names as people write them; a guess is only ever asked, never taken. */
+const NAMES = ['فيلا', 'بيت', 'عمارة', 'مستودع', 'مستودعات', 'استراحة', 'شاليه', 'دوبلكس', 'مدرسة', 'مسجد', 'فندق', 'مصنع', 'ورشة', 'أرض', 'قطعة', 'مساحة', 'شارع', 'شمالي', 'جنوبي', 'شرقي', 'غربي',
+  'واجهة', 'ارتداد', 'دور', 'دورين', 'أدوار', 'طابق', 'طوابق', 'أرضي', 'ملحق', 'قبو', 'بدروم', 'سرداب', 'سطح', 'شقة', 'شقق', 'شقتين', 'محلات', 'معرض', 'معارض', 'درج', 'مصعد', 'غرفة', 'غرفتين', 'غرف', 'جناح', 'ماستر', 'خادمة',
+  'سائق', 'حارس', 'مجلس', 'مجلسين', 'مجالس', 'ديوانية', 'مقلط', 'طعام', 'صالة', 'صالات', 'معيشة', 'مطبخ', 'مطبخين', 'حمام', 'حمامات', 'حمامين', 'مغاسل', 'غسيل', 'مسبح', 'ملعب', 'نادي', 'سور', 'بوابة', 'بوابات', 'موقف',
+  'مواقف', 'كراج', 'سيارات', 'سيارتين', 'مدخل', 'مدخلين', 'أبواب', 'رصيف', 'أرصفة', 'تحميل', 'تفريغ', 'شاحنات', 'رفوف', 'تخزين', 'تبريد', 'رافعة', 'رافعات', 'مكتب', 'مكاتب', 'اجتماعات', 'فصول', 'مصلى', 'مخزن', 'مخازن',
+  'خزان', 'كهرباء', 'ارتفاع', 'خصوصية', 'إضاءة', 'تهوية', 'نوافذ', 'شبابيك', 'بلكونة', 'حديقة', 'حوش', 'فناء', 'مشب', 'حجر', 'رخام', 'تشطيب', 'ميزانية'].map(w => [norm(w), w]);
+// one letter changed, added, dropped, or two swapped
+function oneApart(a, b) {
+  let i = 0, j = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  const x = a.slice(i, a.length - j), y = b.slice(i, b.length - j);
+  return (x.length < 2 && y.length < 2) || (x.length === 2 && x[0] === y[1] && x[1] === y[0] && y.length === 2);
+}
+/** The name a word was probably meant to be, with its «و» and «ال» kept, or null: one letter apart after the same
+ *  first letter, or one held down («قبوو»). A shorter or longer form of a name («شمال») is a word of its own. */
+export function nearest(word) {
+  const whole = norm(word), [, lead, bare] = /^([وفبل]?(?:ال|لل)?)(.*)$/u.exec(whole);
+  if (NAMES.some(([n]) => n === whole || n === bare)) return null;
+  for (const [before, w] of lead ? [['', whole], [lead, bare]] : [['', whole]]) {
+    const once = w.replace(/(.)\1+/gu, '$1');
+    const hit = w.length > 2 && (NAMES.find(([n]) => n === once) || (w.length > 3 && NAMES.find(([n]) => n.length > 3 && n[0] === w[0] && !n.startsWith(w) && !w.startsWith(n) && oneApart(w, n))));
+    if (hit) return before + (before.endsWith('ال') || before.endsWith('لل') ? hit[1].replace(/^ال/u, '') : hit[1]);
+  }
+  return null;
+}
+
+/** {parts:[{ids, label, where, quote, negated, name, start, end, again}], unread:[quote], guesses:[{word, instead,
+ *  start, end}]}, the parts in the order the page lists them. ``start`` and ``end`` are places in ``text``; ``again`` is where a refused part is named
  *  once more in the same breath («بدون مطبخ والمطبخ كبير»). */
 export function saidParts(text) {
   const t = tokens(String(text ?? '')), parts = [], unread = [];
   const quoteOf = (a, b) => String(text).slice(t[a].start, t[b - 1].end).replace(/\s+/gu, ' ').trim();
   const alone = s => norm(s).replace(/^[وف]?(?:ال)?/u, '');
+  const guesses = [], missed = (a, b, skip = 0) => {
+    unread.push(quoteOf(a, b).slice(skip));
+    for (const { w, start, end } of t.slice(a, b)) {
+      const instead = !isFiller(w) && nearest(w);
+      if (instead) guesses.push({ word: String(text).slice(start, end), instead, start, end });
+    }
+  };
   const grow = (part, b) => { part.b = b; part.quote = quoteOf(part.a, b); };
   let where = '', across = false;
   for (let from = 0, to; from < t.length; from = to) {
@@ -206,7 +241,7 @@ export function saidParts(text) {
     if (t[from].stop && !(across && t[from].line)) where = '';
     // «زحليقة بين الدورين»: the thing itself has no name here, and the place alone is not what he asked for
     let heads = headsOf(t, from, to);
-    if (heads.length === 1 && !heads[0].scope && !SIZED.has(heads[0].id) && unnamed(words(t, from, heads[0].at))) heads = [];
+    if (heads.length === 1 && !heads[0].scope && !SIZED.has(heads[0].id) && unnamed(words(t, from, heads[0].at), heads[0].id === 'people' && /^[وف]?لل/u.test(t[heads[0].at].w))) heads = [];
     const last = parts[parts.length - 1], after = last?.b === from;
     if (!heads.length && to === from + 1 && /^(?:[0-9]{1,2}|[ابجدهوزحطي]|هـ)$/u.test(t[from].w) && !t[from].colon) continue;
     // «تحت: صالة ومطبخ»
@@ -220,7 +255,7 @@ export function saidParts(text) {
       let a = from, b = to;
       while (a < b && isFiller(t[a].w)) a++;
       while (b > a && isFiller(t[b - 1].w)) b--;
-      if (b > a) unread.push(quoteOf(a, b));
+      if (b > a) missed(a, b);
       continue;
     }
     const starts = heads.map((h, k) => k ? opening(t, h.at, heads[k - 1].to) : from);
@@ -243,7 +278,7 @@ export function saidParts(text) {
       if (WHOLE.has(h.id) && !h.scope) {
         const j = t.findIndex((x, i) => i >= h.to && i < b && (WITH.test(x.w) ? !SCOPE.test(words(t, i + 1, b)) : joined(x.w) && unnamed(words(t, i, b).replace(/ \S+$/u, ''))));
         const c = j < 0 ? b : WITH.test(t[j].w) ? j + 1 : j;
-        if (t.slice(c, b).some(x => !isFiller(x.w))) { unread.push(quoteOf(c, b).slice(c === j ? 1 : 0)); b = j; }
+        if (t.slice(c, b).some(x => !isFiller(x.w))) { missed(c, b, c === j ? 1 : 0); b = j; }
       }
       // «صيدلية ومطعم بالدور الأرضي»: uses inside the building, not the building
       if (h.id === 'type' && (where || parts.some(p => p.ids[0] === 'type')) && !DWELLING.test(t[h.at].w)) Object.assign(h, { id: 'uses', label: 'ضمن المبنى' });
@@ -265,5 +300,5 @@ export function saidParts(text) {
   for (const p of parts) if (p.negated || p.where || !alike.get(p.ids[0]).some(o => o !== p && (o.bare.length > p.bare.length || o.a < p.a) && p.bare.every(w => o.bare.includes(w)))) kept.push(p);
   kept.sort((x, y) => RANK.indexOf(x.ids[0]) - RANK.indexOf(y.ids[0]) || x.a - y.a);
   return { parts: kept.map(({ a, b, lead, quote, again, bare, ...p }) => ({ ...p, quote: lead ? quote.slice(quote.indexOf('و') + 1) : quote,
-    start: t[a].start, end: t[b - 1].end, ...(again && { again: t[again].start }) })), unread: [...new Set(unread)] };
+    start: t[a].start, end: t[b - 1].end, ...(again && { again: t[again].start }) })), unread: [...new Set(unread)], guesses };
 }

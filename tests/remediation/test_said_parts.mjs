@@ -3,7 +3,7 @@
 // two things that cannot both hold are asked about once; a visitor who has not decided is given starts to press.
 import assert from 'node:assert/strict';
 import { decide, reviewBrief, splitDecisions } from '../../public/app/core/brief-decisions.mjs';
-import { norm, saidParts } from '../../public/app/core/said-parts.mjs';
+import { nearest, norm, saidParts } from '../../public/app/core/said-parts.mjs';
 
 let passed = 0;
 const check = (name, run) => { run(); passed++; console.log('PASS ' + name); };
@@ -189,10 +189,25 @@ check('an unknown thing at a known place is not the place; not knowing yet is no
   const slide = saidParts('فيلا دورين مع زحليقة بين الدورين');
   assert.deepEqual(slide.unread, ['زحليقة بين الدورين']);
   assert.ok(slide.parts.some(p => p.quote === 'دورين') && !slide.parts.some(p => /زحليقة/.test(p.quote)));
+  assert.deepEqual(saidParts('فيلا دورين، زحليقة للأطفال').unread, ['زحليقة للأطفال']);
+  assert.deepEqual(saidParts('فيلا دورين، ملعب للأطفال').unread, []);
   const land = saidParts('عندي أرض وما أدري وش أبني عليها');
   assert.deepEqual(land.unread, []);
   assert.deepEqual(land.parts.map(p => [p.label, p.quote, !!p.negated]), [['الأرض', 'أرض', false]]);
   assert.deepEqual(saidParts('الاستغناء عن مجلس النساء').parts.map(p => p.label), ['المجالس']);
+});
+
+check('a mistyped name gets the nearest name to press; a word of its own gets no guess', () => {
+  for (const [typed, meant] of [['قبوو', 'قبو'], ['والمطيخ', 'والمطبخ'], ['مجللس', 'مجلس'], ['ادورا', 'أدوار'], ['ملحك', 'ملحق']]) assert.equal(nearest(typed), meant, typed);
+  for (const own of ['زحليقة', 'مهبط', 'طائرة', 'هادي', 'شمال', 'ساحة', 'صاله', 'حديقه', 'فناء', 'شسيبشسي', 'لعيالي', 'قبو']) assert.equal(nearest(own), null, own);
+  const text = 'فيلا دورين، قبوو للخدمات، زحليقة', { unread, guesses } = reviewBrief(text);
+  assert.deepEqual(unread, ['قبوو للخدمات', 'زحليقة']);
+  assert.equal(guesses.length, 1);
+  const [{ word, instead, start, end }] = guesses;
+  assert.deepEqual([word, instead], ['قبوو', 'قبو']);
+  const fixed = text.slice(0, start) + instead + text.slice(end);
+  assert.equal(fixed, 'فيلا دورين، قبو للخدمات، زحليقة');
+  assert.deepEqual(reviewBrief(fixed).guesses, []); assert.deepEqual(reviewBrief(fixed).unread, ['زحليقة']);
 });
 
 check('the land and the street are asked first of anyone who will build', () => {

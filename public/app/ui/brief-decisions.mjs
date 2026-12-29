@@ -160,7 +160,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     if(panel.hidden){close();return;}
     let model;
     try{model=read();}catch(e){close();launch.hidden=true;status.textContent=e.message;return;}
-    const {facts,unread,ideas,questions,warnings}=model;
+    const {facts,unread,guesses,ideas,questions,warnings}=model;
     inviteHousehold(body,model);
     for(const message of warnings)node('p',body,message).setAttribute('role','alert');
     if(facts.length){
@@ -183,7 +183,14 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
       const list=node('ul',box);
       for(const quote of unread.slice(0,8))node('li',list,'«'+quote+'»');
       if(unread.length>8)node('li',list,'وعبارات أخرى، عددها '+number(unread.length-8));
-      node('p',box,'هل تقصد به شيئًا في التصميم؟ اكتبه بكلمات أخرى. وإذا تركته بقي في وصفك كما كتبته.');
+      // The nearest name, asked and never taken by itself: «قبوو» may be «قبو» (owner, 29 Dec 2026).
+      for(const {word,instead,start,end} of guesses.slice(0,3))button(box,'«'+word+'»: تقصد «'+instead+'»؟',()=>{
+        const text=field.value;
+        if(text.slice(start,end)!==word)return;
+        try{write(text,text.slice(0,start)+instead+text.slice(end),[]);launch.focus();}
+        catch(e){errorMessage(e.message);}
+      });
+      node('p',box,'هل تقصد به شيئًا في التصميم؟ اكتبه بكلمات أخرى. وإذا تركته بقي في وصفك كما كتبته'+(facts.length?'، ويقرؤه المصمم الذكي معه':'')+'.');
     }
     if(ideas.length){
       const box=node('div',body);
