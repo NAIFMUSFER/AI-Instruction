@@ -133,7 +133,7 @@ class TheVerdict(unittest.TestCase):
         for was, now, hard in ((MAJLIS, {**MAJLIS, "role": "majlis_men"}, ()), (GYM, {**without(GYM, "role", "value"), "kind": "building", "area": 40}, ()),
                                (MAJLIS, {**MAJLIS, "bound": "min"}, ()), (MAJLIS, without(MAJLIS, "d"), ()),
                                (FLATS, {**FLATS, "scope": "upper"}, ()), (GYM, {**GYM, "scope": "flat", "scope_quote": GYM["quote"]}, ()),
-                               (GYM, {**GYM, "only": "رياضة"}, ()), (GYM, {**GYM, "when": "optional"}, ()), (STREET, without(STREET, "side"), ()),
+                               (GYM, {**GYM, "when": "optional"}, ()), (STREET, without(STREET, "side"), ()),
                                (PLOT, {**PLOT, "kind": "building"}, ("plot",)), (STOREYS, {"kind": "storeys", "total": 3, "quote": "و٣ أدوار"}, ("storeys",)),
                                (POOL, {**POOL, "role": "garden"}, ("ruled_out",))):
             self.one_fault("wrong", was, now, hard)
@@ -141,6 +141,8 @@ class TheVerdict(unittest.TestCase):
     def test_a_fact_that_is_missing_is_named_or_left(self):
         for was in (GYM, PLOT, LIFT):
             self.one_fault("named", was, [])
+        self.one_fault("named", GYM, {**GYM, "only": "رياضة"})
+        self.one_fault("wrong", PLOT, {**PLOT, "only": "أرضنا"}, ("plot",))
         beds, yard = {"kind": "rooms", "role": "bedroom", "value": 3, "quote": "3 غرف نوم"}, {"kind": "element", "role": "courtyard", "quote": "وحوش صغير"}
         row = {"id": "own-6", "type": "villa", "text": "فيلا فيها 3 غرف نوم وحوش صغير", "not_requests": [], "facts": [beds, yard]}
         out = scored(row, reply([beds], "villa", "فيلا"))       # nothing in his last words tells the code that a request was lost
@@ -158,10 +160,20 @@ class TheVerdict(unittest.TestCase):
         self.assertEqual(self.at_home()[1], {})
         for name, field, value in (("entrance", "role", "guest"), ("beds", "part_of", True), ("masters", "part_of", None), ("pool", "when", "optional"),
                                    ("pool", "when", None), ("lift", "side", "N"), ("area", "what", "footprint"), ("living", "only", "شقة للولد"),
-                                   ("living", "only", None), ("beds", "only", "شقة للوالد"), ("share", "bound", "max")):
+                                   ("living", "only", None), ("share", "bound", "max")):
             out, said = self.at_home(**{name: {field: value}})
             self.assertEqual((said, out["right"], out["wrong"]), ({name: ("wrong", field)}, 10, 1), (name, field, value))
+        # his words of a part, where the label speaks of all: he is told them and nothing is measured, so it is not right and
+        # not false. A storey count is held to all the same, and so is a line that says something else besides.
+        out, said = self.at_home(beds={"only": "شقة للوالد"})
+        self.assertEqual((said, out["right"], out["named"], out["wrong"]), ({"beds": ("named", "told of a part only")}, 10, 1, 0))
+        for name, now, why in (("storeys", {"only": "فيلا"}, "only"), ("beds", {"only": "شقة للوالد", "when": "optional"}, "only, when")):
+            out, said = self.at_home(**{name: now})
+            self.assertEqual((said, out["wrong"]), ({name: ("wrong", why)}, 1), name)
         same = lambda label, line, levels=None: S.differs(label, {**label, **line}, levels)
+        part = {"kind": "rooms", "role": "bathroom", "only": "شقة لوالدتي", "quote": "ودورة مياه"}
+        self.assertEqual((same(part, {"scope": "storey:0"}), same({**part, "scope": "storey:1"}, {"scope": "storey:0"}), same({**part, "only": None}, {"scope": "storey:0", "only": None})),
+                         ([], ["scope"], ["scope"]), "a part's storey is judged where the label says one")
         area, sides = HOME["area"], {"kind": "building", "w": 12, "d": 25}
         self.assertEqual((same(area, {"scope": "floor"}), same(area, {"scope": "floor"}, 1), same({**area, "what": "footprint"}, {"scope": "floor", "what": None}),
                           same(sides, {"scope": "floor"}), same(sides, {"what": "total"})), (["what"], [], [], [], ["what"]), "one storey is not the whole building")

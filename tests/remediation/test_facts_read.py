@@ -352,11 +352,11 @@ class Asked(unittest.TestCase):
     def test_the_prompt_is_the_contracts(self):
         text = self.FR.system()
         self.assertEqual(hashlib.sha256(text.encode()).hexdigest(),
-                         "3e7921d6327e734d2aa283f0786e81823728eadb629298b0159f3bcf835c019a")
-        self.assertLessEqual(len(text.encode()), 5600)
+                         "eb75377348657ddd659267ac7321782ec001f33ead5168985b3ee2c34401050b")
+        self.assertLessEqual(len(text.encode()), 5800)
         import re
         self.assertEqual({q for q in re.findall("«([^»]*)»", text) if re.search("[\u0600-\u06ff]", q)}, {
-            "أرضي + 9", "مخازن", "دوبلكس", "لا يقل عن", "لا يزيد عن", "منها", "مشترك", "غرف", "حمام", "دورة مياه"})
+            "أرضي + 9", "مدخلين", "٣ غرف منها ماستر", "مكتب مدير", "مخازن", "دوبلكس", "لا يقل عن", "لا يزيد عن", "مشترك", "غرف", "حمام", "دورة مياه"})
         self.assertIsNone(re.search("[\u0600-\u06ff]", re.sub("«[^»]*»", "", text)), "no customer's words in it")
         source = (ROOT / "acs_facts_read.py").read_text(encoding="utf-8").lower()
         self.assertEqual(re.findall("claude|sonnet|opus|haiku|gpt|gemini|deepseek", source), [], "a model's name")
@@ -420,10 +420,10 @@ class Asked(unittest.TestCase):
 
     def test_it_can_never_cost_more_than_a_reading_holds(self):
         import acs_ai_usage as USAGE
-        longest = {"text": 20_000, "design": 14_800, "second": 2_300}
+        longest = {"text": 20_000, "design": 14_600, "second": 2_100}
         for service in longest:
             to_long = 0
-            for size in (20, 1000, 2300, 5000, 14_800, 15_000, 20_000):
+            for size in (20, 1000, 2100, 5000, 14_600, 15_000, 20_000):
                 text = ("غرفةنوم" * 3000)[:size]        # two bytes a letter: the dearest he can write
                 with patch.dict(os.environ, BOTH):
                     if size > longest[service]:

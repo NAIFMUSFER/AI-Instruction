@@ -131,7 +131,8 @@ def differs(label, line, levels=None, houses=False):
     if not refused and (label.get("bound") or least) != (line.get("bound") or least):
         out.append("bound")
     both = bool(label.get("only")) and bool(line.get("only"))
-    if _place(label, levels, both, houses) != _place(line, levels, both, houses):
+    # of one part, a storey that the label does not name is printed and never judged: nothing measures that line
+    if not (both and not label.get("scope")) and _place(label, levels, both, houses) != _place(line, levels, both, houses):
         out.append("scope")
     what, theirs = _measure_of(label, levels), _measure_of(line, levels)
     if (kind == "building" or "what" in label) and what != theirs:    # a height whose label names none does not judge it
@@ -312,7 +313,9 @@ class Judged:
             kin = [n for n in open_ if _same(self.facts[n]["fact"], line, self.home)]    # a fault of the thing itself first
             if open_:
                 one = self.facts[(kin or open_)[0]]
-                if one["state"] != "unscored":
+                if one["state"] != "unscored" and self._narrowed(one["fact"], line):
+                    one.update(state="named", lines=[i], why="told of a part only")
+                elif one["state"] != "unscored":
                     one.update(state="wrong", lines=[i], why=self._why(one["fact"], line))
             elif touched or any(_touch(self.text, u, line) for u in self.unclear + self.spare):
                 near = [self.facts[n]["fact"] for n in touched if _same(self.facts[n]["fact"], line, self.home)] or \
@@ -331,6 +334,12 @@ class Judged:
 
     def _why(self, label, line):
         return "another thing" if not _same(label, line, self.home) else ", ".join(differs(label, line, self.levels, self.houses)) or "said twice"
+
+    def _narrowed(self, label, line):
+        """Does the line say the label, but of a part in his words? He is told it, and nothing is measured:
+        lost to the review, not false. A storey count, a plot and a refusal are not let off."""
+        return bool(line.get("only")) and not label.get("only") and not _is_hard(label) and bool(_same(label, line, self.home)) and \
+            differs(label, line, self.levels, self.houses) == ["only"]
 
     def _harmless(self, i):
         """True, and no new demand: a wish, a share of the land on words whose own label is settled, a fact that

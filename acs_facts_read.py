@@ -24,7 +24,7 @@ import acs_facts as FACTS
 from acs_plan_review import PlanError, canonical
 
 TARGET = "acs_facts_read:read_facts"
-PROMPT_VERSION = "1"
+PROMPT_VERSION = "2"
 SERVICE = "text"            # the service it asks, as acs_understand.text_service names them
 KIND = "brief_facts"        # the receipt's checkpoint
 STAGE = "brief_read"        # the kind of request it is counted as (acs_ai_usage: "reading")
@@ -61,23 +61,23 @@ wish (what he asks for that no kind above holds: place, privacy, style, colour, 
 unclear: about (one of the kinds above)
 state: asked or ruled_out. side: N, S, E or W. Lengths in metres, areas in square metres.
 role: one of <roles>; or other, with "name": his own word for it.
-"scope", where the number belongs: floor (every storey), upper (every storey above the ground storey), flat (every flat, villa or chalet), room (every bedroom or hotel room), storey:0 (the ground storey), storey:1 (the first above it) and so on, basement, annex; building when he says it is the total. Leave it out when he says nothing.
-"only": his words for the part or the kind, when the fact is not about all of them: one flat among others, the flats with two bedrooms, the storeys of one wing, the word «مشترك» of a pool he refuses.
-"part_of": true when another fact already counts it («منها»).
+"scope", where the number belongs: floor (every storey), upper (every storey above the ground storey), flat (in every flat, villa or chalet, or in the only one), room (every bedroom or hotel room), storey:0 (the ground storey), storey:1 (the first above it) and so on, basement, annex; building when he says it is the total. Leave it out when he says nothing.
+"only": his words for the part or the kind, when the fact is not about all of them: one flat among others, the flats with two bedrooms, the storeys of one wing, the word «مشترك» of a pool he refuses. Not what a room is for («مكتب مدير»), nor the room of a bathroom.
+"part_of": true when another fact already counts it: in «٣ غرف منها ماستر» the master.
 "when": later (only room is left for it now), optional (if possible) or you_choose (he leaves it to us).
 "bound": min, max or about. Leave it out for an exact number.
 
 Rules
 1. quote is copied letter for letter: one short unbroken piece of one line that holds the number. Never correct it, translate it or join two pieces. When the two sides of a size stand apart, quote holds w and "d_quote" holds d. When he gives one side, give one side.
 2. With any scope give "scope_quote", the words that say it, copied the same way; they may stand elsewhere, as over a list.
-3. Copy numbers, never calculate: no sum, product or share. Number words become digits and a dual is 2. «أرضي + 9» is ground 1, above 9. When storeys are only named, above is the highest one named, bound min.
+3. Copy numbers, never calculate: no sum, product or share. Number words become digits and a dual is 2 («مدخلين»). «أرضي + 9» is ground 1, above 9. When storeys are only named, above is the highest one named, bound min.
 4. No number in his words, no number in the fact: a thing named alone, a plural such as «مخازن», or «دوبلكس».
 5. One thing, one fact, once. Two things in one phrase are two facts. A size is a fact of its own: a count said with it (three rooms of 4 by 4) goes in rooms, never in room_size.
 6. What he refuses is a fact with state ruled_out, and its quote holds the refusing word.
 7. A limit is not a refusal: «لا يقل عن» is bound min, «لا يزيد عن» is bound max.
 8. What he mentions but does not ask for goes in not_asked: <whys>.
 9. When words can mean two things, or you cannot tell whose or where, use unclear. Never guess. A choice he leaves to us is when you_choose, not unclear.
-10. In a home «غرف» alone are bedrooms. «حمام» and «دورة مياه» are bathroom; wc, visitor_wc and staff_wc only when he says guests, staff, the public or no shower. A building in the yard is outbuilding, not annex. A fence, a door or a canopy is other with its name."""
+10. In a home «غرف» alone are bedrooms, in a hotel guest_room. «حمام» and «دورة مياه» are bathroom; wc, visitor_wc and staff_wc only when he says guests, staff, the public or no shower. A building in the yard is outbuilding, not annex. A fence or a wall round the land is boundary_wall; a door or a canopy is other with its name."""
 
 
 def enabled():
