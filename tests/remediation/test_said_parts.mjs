@@ -644,6 +644,74 @@ check('where a room does not open is no refusal of the room beside it', () => {
   assert.equal(read('فيلا دورين. ما نبي مسبح في الحوش', 'مسبح'), 'no');
 });
 
+// The ninth independent look (29 December).
+const inSight = (text, name) => saidParts(text).unread.some(line => line.includes(name));
+check('whatever follows the «لا» under a name, the name is refused and what comes next is still wished for', () => {
+  const answers = ['لا ما نبي', 'لا مو لازم', 'لا شكرا ما نحتاجه', 'مافي داعي', 'ما له داعي', 'الغوه', 'مستغنين عنه', 'خلاص ما نبيه', 'ما ابغاه', 'ما ودنا فيه', 'اكيد لا', 'لا حاليا', 'ما نحتاجه الحين'];
+  for (const name of ['الملحق', 'ملحق', 'القبو', 'مسبح']) for (const answer of answers) for (const gap of ['\n', '\n\n']) {
+    const text = 'فيلا دورين ٥ غرف نوم' + gap + name + '\n' + answer + gap + 'حديقة كبيرة\nمجلس نساء\nالمطبخ مفتوح';
+    assert.equal(read(text, name), 'no', text);
+    for (const wish of ['حديقة', 'مجلس نساء', 'المطبخ']) assert.equal(read(text, wish), 'yes', wish + ' in ' + text);
+    assert.ok(!ids(text).includes('annexPlace') && !ids(text).includes('clash'), text);
+  }
+});
+
+check('one refusal of two names refuses both, and one of a longer phrase is shown whole', () => {
+  for (const [a, b] of [['مسبح', 'ملحق'], ['المصعد', 'القبو'], ['قبو', 'مسبح']]) for (const answer of [' ما نبيهم', '\nما نبيهم', ': لا', ' ما نحتاجهم', '\nلا نريدهم']) {
+    const text = 'بيت دورين\nصالة\n' + a + ' و' + b + answer + '\nغرفة خادمة\nحديقة';
+    for (const name of [a, b]) assert.ok(read(text, name) === 'no' || inSight(text, name), name + ' in ' + text);
+    for (const wish of ['غرفة خادمة', 'حديقة', 'صالة']) assert.equal(read(text, wish), 'yes', wish + ' in ' + text);
+  }
+  for (const [first, name, answer] of [['موضوع القبو', 'القبو', 'ما نبيه'], ['بالنسبة للمسبح', 'مسبح', 'مستغنين عنه'], ['المسبح والملحق والقبو', 'القبو', 'ما نبيهم']]) {
+    const text = 'فيلا دورين\n' + first + '\n' + answer + '\nالحديقة كبيرة\nغرفة سائق';
+    assert.ok(read(text, name) === 'no' || inSight(text, name), text);
+    for (const wish of ['الحديقة', 'غرفة سائق']) assert.equal(read(text, wish), 'yes', wish + ' in ' + text);
+  }
+});
+
+check('two things on one line keep each its own answer', () => {
+  const yes = ['نعم', 'مطلوب', 'ضروري', 'نبيه'], no = ['لا', 'ما نبيه', 'غير مطلوب', 'مو ضروري', 'لا شكرا'];
+  const lines = [(a, x, b, y) => `${a} ${x} و${b} ${y}`, (a, x, b, y) => `${a}: ${x} و${b}: ${y}`, (a, x, b, y) => `${a} ${x}، ${b} ${y}`, (a, x, b, y) => `${a} ${x} / ${b} ${y}`, (a, x, b, y) => `${a} ${x} بس ${b} ${y}`, (a, x, b, y) => `${a}: ${x}\n${b}: ${y}`];
+  for (const line of lines) for (const [a, b] of [['المصعد', 'الملحق'], ['مسبح', 'قبو'], ['القبو', 'الحديقة']]) for (const x of [...yes, ...no]) for (const y of [...yes, ...no]) {
+    const text = 'فيلا دورين\n' + line(a, x, b, y), of = name => saidParts(text).parts.filter(p => p.name.includes(name));
+    for (const [name, said] of [[a, x], [b, y]]) { assert.equal(of(name).length, 1, name + ' in ' + text); assert.equal(of(name)[0].negated, no.includes(said), name + ' in ' + text); }
+  }
+  assert.deepEqual(saidParts('فيلا بدون مسبح ولا قبو').parts.filter(p => p.negated).length > 0 && read('فيلا بدون مسبح ولا قبو', 'قبو'), 'no');
+});
+
+check('how a room is to be, or what it must not lie beside, is no refusal of a room', () => {
+  const whole = 'فيلا دورين على ارض ٤٠٠ متر، الشارع شمالي، ٥ غرف نوم ومجلس وصالة ومطبخ\n';
+  for (const line of ['المجلس: مو جنب الصالة', 'غرف النوم: ما تكون فوق المجلس', 'المطبخ: مو مفتوح على المجلس', 'المجلس\nما يكون مقابل الصالة', 'المطبخ - لا يكون ملاصق للمجلس', 'الصالة ما تكون ضيقة', 'المجلس مو مظلم', 'المطبخ لا يكون صغير', 'الصالة\nما تكون مظلمة', 'المجلس ما ينشاف من الصالة', 'المطبخ ما نبيه مفتوح', 'المطبخ\nما نبيه مفتوح']) {
+    const text = whole + line;
+    assert.ok(!saidParts(text).parts.some(p => p.negated), text); assert.ok(!ids(text).includes('clash'), text);
+  }
+  // a reason beside the refusal does not undo it, and a thing not decided is asked about
+  for (const line of ['القبو ما نبيه لان فيه مشاكل', 'القبو لا لانه مكلف', 'القبو ما نبيه خلاص شكرا', 'القبو مو ضروري في هالمرحلة', 'القبو ما يستاهل']) assert.equal(read('فيلا دورين\n' + line, 'القبو'), 'no', line);
+  for (const line of ['القبو ما قررنا', 'القبو: ما قررنا', 'القبو ما اتفقنا عليه']) assert.ok(inSight('فيلا دورين\n' + line, 'القبو') && read('فيلا دورين\n' + line, 'القبو') === 'unsure', line);
+  for (const line of ['المصعد ما فيه شك', 'المصعد ما نستغني عنه', 'المصعد لا تلغونه', 'مصعد ولا يوجد مخطط']) assert.equal(read('فيلا دورين\n' + line, 'مصعد'), 'yes', line);
+});
+
+check('a line of talk under a wish does not refuse the wish', () => {
+  const wishes = ['مجلس رجال', 'صالة عائلية', '٥ غرف نوم', 'مصعد', 'ملحق علوي'];
+  for (const talk of ['ما نبي زحمة', 'ما نبي نتاخر', 'مو مهم الشكل', 'ممنوع الاختلاط', 'ما نحتاج مساعدة', 'ما نبي مخطط قديم', 'ما نبي غيرها', 'ما عندي خرايط', 'ما قررنا اللون', 'ما ندري كم التكلفة'])
+    for (let at = 1; at <= wishes.length; at++) {
+      const text = ['نبي فيلا دورين في الرياض', ...wishes.slice(0, at), talk, ...wishes.slice(at)].join('\n');
+      assert.ok(!wishes.some(wish => read(text, wish) === 'no'), text);
+      for (const wish of wishes) assert.ok(read(text, wish) === 'yes' || inSight(text, wish), wish + ' in ' + text);
+      assert.ok(!ids(text).includes('clash'), text);
+    }
+});
+
+check('«رقم 1:» and «بند 1» count lines, a thumb down refuses, and a courtesy ends no list', () => {
+  for (const mark of ['رقم ', 'بند ', 'نقطة ']) {
+    const text = 'فيلا دورين\nما نبي:\n' + ['مسبح', 'قبو', 'مصعد'].map((x, i) => mark + (i + 1) + ': ' + x).join('\n') + '\n\nالمطلوب:\nحديقة';
+    for (const name of ['مسبح', 'قبو', 'مصعد']) assert.equal(read(text, name), 'no', text);
+    assert.equal(read(text, 'حديقة'), 'yes', text);
+  }
+  for (const down of ['👎 مسبح', 'مسبح 👎', '👎🏽 مسبح']) assert.equal(read('فيلا دورين\nمجلس\n' + down, 'مسبح'), 'no', down);
+  for (const aside of ['لو سمحتوا', 'اذا يمدي', 'ما يكون كبير']) assert.equal(read('فيلا دورين\nما نبي:\nمسبح\n' + aside + '\nقبو', 'قبو'), 'no', aside);
+});
+
 check('«او» after a refusal refuses both', () => {
   for (const no of ['بدون', 'ما نبي', 'لا نريد', 'ما نحتاج', 'لا يوجد', 'ممنوع']) for (const or of ['او', 'أو', 'ولا', 'و']) {
     const text = `فيلا دورين ٥ غرف نوم ومجلس. ${no} قبو ${or}${or === 'و' ? '' : ' '}مسبح ${or}${or === 'و' ? '' : ' '}ملحق.`;
