@@ -60,8 +60,10 @@ async function run(){
 
    // 0 · on a desktop each 3D tool says its name in words under its icon (outside check 2026-12-29:
    // only a slow mouse learnt it). On a phone the same words are in the tools sheet.
-   if(width===1440)for(const [w,h] of [[1440,900],[1366,768]]){
+   // The last with wider letters: a device brings its own Arabic font, and GitHub's own put a button on a second row.
+   if(width===1440)for(const [w,h,letters] of [[1440,900],[1366,768],[1366,768,'"DejaVu Sans"']]){
     await page.setViewportSize({width:w,height:h});
+    await page.evaluate(f=>f?document.documentElement.style.setProperty('--ui-font',f):document.documentElement.style.removeProperty('--ui-font'),letters||'');
     const bar=await page.locator('#camBar').evaluate(bar=>{const r=n=>{const b=n.getBoundingClientRect();return [b.left,b.top,b.right,b.bottom].map(Math.round);};
      return {bar:r(bar),panel:r(document.getElementById('left')),banner:r(document.getElementById('acsGuestBanner')),
       tools:[...bar.querySelectorAll('button')].map(b=>{const l=b.querySelector('.cam-label');return {words:l.innerText.trim(),label:l.checkVisibility()?r(l):null,button:r(b)};})};});
@@ -76,7 +78,7 @@ async function run(){
     assert.ok(length>=bar.bar[3],w+': a measured length does not cover the tools: '+length);
     passed++;
    }
-   if(width===1440)await page.setViewportSize({width,height:900});
+   if(width===1440){await page.setViewportSize({width,height:900});await page.evaluate(()=>document.documentElement.style.removeProperty('--ui-font'));}
 
    // 1 · floor selection is visible and announced, through both entry points.
    await openModelTab(page,width);

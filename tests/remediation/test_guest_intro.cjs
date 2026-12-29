@@ -495,11 +495,13 @@ async function shapes(browser){
 // «جرّب بدون حساب» out of view.
 async function footLinks(browser){
  const wanted=[['الأسعار','/pricing.html'],['المساعدة','/help.html'],['تواصل معنا','/privacy.html#contact'],['الشروط','/terms.html'],['الخصوصية','/privacy.html']];
- for(const [width,height] of [[320,640],[360,640],[375,667],[393,852],[740,360],[834,1112],[1024,768],[1280,720],[1440,900]]){
-  const name=width+'×'+height,phone=width<900;
+ // The last two with wider letters: a device brings its own Arabic font, and GitHub's own put the links under the fold.
+ for(const [width,height,letters] of [[320,640],[360,640],[375,667],[393,852],[740,360],[834,1112],[1024,768],[1280,720],[1440,900],[320,640,'"DejaVu Sans"'],[375,667,'"DejaVu Sans"']]){
+  const name=width+'×'+height+(letters?' in '+letters:''),phone=width<900;
   const {context}=await G.guestContext(browser,{name,viewport:{width,height},...(phone?{isMobile:true,hasTouch:true}:{})},ORIGIN);
   const {page}=await G.openGuest(context,ORIGIN,'',{landing:true});
   await page.locator('#guestIntro').waitFor({state:'visible'});
+  if(letters)await page.evaluate(f=>document.documentElement.style.setProperty('--ui-font',f),letters);
   const at=await page.evaluate(()=>{
    const box=n=>{const r=n.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height};};
    const card=document.getElementById('guestIntro'),body=document.querySelector('.guest-intro-body');
@@ -517,7 +519,7 @@ async function footLinks(browser){
   assert.ok(at.sideways,name+': no sideways scroll');
   if(at.inner)await page.locator('.guest-intro-links a').first().scrollIntoViewIfNeeded();   // a phone on its side: the words scroll beside the picture
   else {assert.ok(at.fold,name+': nothing is below the fold');for(const l of at.links)assert.ok(l.bottom<=height,name+': the links are in view without scrolling');}
-  if(width===320||width===1440){
+  if(!letters&&(width===320||width===1440)){
    await page.locator('.guest-intro-links a').first()[phone?'tap':'click']();
    await page.waitForURL(ORIGIN+'/pricing.html');
    assert.match(await page.locator('main').innerText(),/لا يُحتسب إن لم يكتمل/);
@@ -525,7 +527,7 @@ async function footLinks(browser){
   }
   await context.close();
  }
- console.log('PASS the foot of the first page links to prices, help, contact, terms and privacy on nine screens');
+ console.log('PASS the foot of the first page links to prices, help, contact, terms and privacy on nine screens, and in wider letters');
 }
 
 function head(){
