@@ -1569,11 +1569,16 @@ function setbackReading(plot,a,width,depth) {
     value:text.value,note:text.note,warn:status!=='within'};
 }
 
+// «بناية ثلاث طوابق كل طابق شقتين»: a building named in general, with flats on its storeys and no other use, is an
+// apartment building, whatever he calls it (owner's list, 29 Dec 2026).
+const FLATS_BUILDING=new RegExp('^(?![^]*(?<![ء-ي])(?:و|ف|ب|ل)?(?:ال|لل)?(?:مكاتب|مكتب|محلات|محل|معارض|معرض|فندق|فندقي(?:ه)?|فيلا|فله|فيله|فلل|بيت|مستودع|مدرسه|مسجد|مصنع|ورشه|مطعم|عياده|عيادات)(?![ء-ي]))'
+  +'[^]{0,60}?(?<![ء-ي])(?:ال)?(?:بنايه|مبنى|مبني)(?![ء-ي])[^]{0,200}?(?<![ء-ي])(?:و|ف|ب|ل)?(?:ال)?(?:شقه|شقق|شقتين|شقتان)(?![ء-ي])');
+
 // fields:false is the simplified studio's description alone: its questions never point
 // to size fields it does not show (outside test team, round 4).
 export function apartmentFromBrief(text,form={},{fields=true}={}) {
   const t=normalize(text);
-  if(!/(?:عماره|عمار[هة]|مبنى\s+سكني|بنايه\s+سكنيه|apartment\s+building|residential\s+building)/.test(t.slice(0,260))) return null;
+  if(!/(?:عماره|عمار[هة]|مبنى\s+سكني|بنايه\s+سكنيه|apartment\s+building|residential\s+building)/.test(t.slice(0,260))&&!FLATS_BUILDING.test(t)) return null;
   if(/^(?:صمم\s+|انشئ\s+|ابن\s+)?(?:مستودع|مصنع|فيلا|مدرسه)/.test(t.trim())) return null;
   const understanding={}, entrance=entranceDirection(t), courtyard=courtyardChoice(t), yards=yardChoice(t);
   const model=buildRequestedApartment(t,formValues(form),{entrance,courtyard,yards,understanding,fields,shapes:statedShapes(text),features:statedFeatures(text),other:otherEntrance(text),said:String(text)});

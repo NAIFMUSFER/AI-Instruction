@@ -3,6 +3,7 @@
 // two things that cannot both hold are asked about once; a visitor who has not decided is given starts to press.
 import assert from 'node:assert/strict';
 import { decide, reviewBrief, splitDecisions } from '../../public/app/core/brief-decisions.mjs';
+import { apartmentFromBrief } from '../../public/app/core/local-apartment.mjs';
 import { nearest, norm, saidParts } from '../../public/app/core/said-parts.mjs';
 
 let passed = 0;
@@ -182,7 +183,7 @@ check('a visitor who has not decided gets three starts; a full description, anot
     }
   }
   assert.ok(reviewBrief('عندي أرض وما أدري وش أبني عليها').ideas.some(([label]) => /للإيجار/.test(label)));
-  for (const text of ['فيلا دورين', 'أرض ٢٠ في ٢٥', 'مستودع', 'مدرسة', 'شسيبشسي', '']) assert.deepEqual(reviewBrief(text).ideas, [], text);
+  for (const text of ['فيلا دورين', 'أرض ٢٠ في ٢٥', 'مستودع', 'مدرسة', '']) assert.deepEqual(reviewBrief(text).ideas, [], text);
 });
 
 check('an unknown thing at a known place is not the place; not knowing yet is not a refusal', () => {
@@ -195,6 +196,21 @@ check('an unknown thing at a known place is not the place; not knowing yet is no
   assert.deepEqual(land.unread, []);
   assert.deepEqual(land.parts.map(p => [p.label, p.quote, !!p.negated]), [['الأرض', 'أرض', false]]);
   assert.deepEqual(saidParts('الاستغناء عن مجلس النساء').parts.map(p => p.label), ['المجالس']);
+});
+
+check('no description ends without a next step: asked for an idea, or not understood at all, he gets starts to press', () => {
+  for (const text of ['وش تقترح لي؟', 'عندي أرض وما أدري وش أبني عليها', 'صمم لي شي فخم', 'ابي شي مرتب لعيالي', 'شسيبشسي', 'أبي بيت حلو'])
+    assert.equal(reviewBrief(text).ideas.length, 3, text);
+  assert.deepEqual(reviewBrief('وش تقترح لي؟').unread, []);
+  for (const text of ['فيلا دورين على أرض ٢٠ في ٢٥', 'مستودع عرضه 40 متر وطوله 60 متر']) assert.equal(reviewBrief(text).ideas.length, 0, text);
+});
+
+check('«بناية تلات طوابق كل طابق شقتين» is an apartment building', () => {
+  const { facts, unread } = reviewBrief('بناية تلات طوابق كل طابق شقتين');
+  assert.deepEqual(facts, ['نوع المبنى · بناية', 'الأدوار · تلات طوابق', 'الشقق (كل طابق) · شقتين']); assert.deepEqual(unread, []);
+  const drawn = apartmentFromBrief('بناية تلات طوابق كل طابق شقتين، عرض المبنى 20 م وعمقه 25 م', {}, { fields: false });
+  assert.equal(drawn.meta.acs_apartment.occupied_levels, 3);
+  for (const other of ['بناية مكاتب ثلاث طوابق وفيها شقة للحارس', 'فيلا فوق مبنى فيه شقتين', 'بناية ثلاث طوابق']) assert.equal(apartmentFromBrief(other, {}, { fields: false }), null, other);
 });
 
 check('a mistyped name gets the nearest name to press; a word of its own gets no guess', () => {

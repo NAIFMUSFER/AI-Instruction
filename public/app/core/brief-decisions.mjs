@@ -498,7 +498,7 @@ export function reviewBrief(text,{units,unitsScope,levels,landKnown=false}={}) {
 
 
 // Buildings that stand on their own land, so the land, its street and its fence are worth asking about.
-const STANDS_ALONE=/(?:فيلا|فيللا|فله|فلة|بيت|منزل مستقل|مستودع|عمارة|استراحة|شاليه|دبلكس|دوبلكس|مدرسة|مسجد|قاعة مناسبات|فندق|فرع بنك|معرض سيارات|ورشة (?:صيانة|سيارات)|مبنى مكاتب|مطعم|مصنع)/;
+const STANDS_ALONE=/(?:فيلا|فيللا|فله|فلة|بيت|منزل مستقل|مستودع|عمارة|بناي[ةه]|استراحة|شاليه|دبلكس|دوبلكس|مدرسة|مسجد|قاعة مناسبات|فندق|فرع بنك|معرض سيارات|ورشة (?:صيانة|سيارات)|مبنى مكاتب|مطعم|مصنع)/;
 
 // What changes the design most is asked first; a question that an answer brings («أي ضلع على الشارع؟»)
 // comes after it, so that going on never steps over it.
@@ -537,7 +537,8 @@ function understood(facts,parts){
 }
 
 // «عندي أرض وما أدري وش أبني عليها»، «أبي بيت حلو»: he has not said yet what he wants. Three starts to
-// press, each written under his own words in full; nothing is added before he presses.
+// press, each written under his own words in full; nothing is added before he presses. The same when nothing he
+// wrote was understood («وش تقترح لي؟»): no description ends without a next step (owner, 29 Dec 2026).
 const HOME_IDEAS=[
   ['فيلا عائلية من دورين','فيلا من دورين، ٤ غرف نوم ومجلس رجال ومقلط وصالة ومطبخ، وغرفة خادمة.'],
   ['بيت دور واحد','فيلا دور واحد، ٣ غرف نوم ومجلس وصالة ومطبخ وحوش.'],
@@ -550,7 +551,7 @@ const LAND_IDEAS=[
 ];
 function ideas(text,{parts}){
   const open=parts.every(p=>['type','style','city','rent','people'].includes(p.ids[0])||(p.ids[0]==='land'&&!/\d/.test(plain(p.quote))));
-  if(!parts.length||!open||text.trim().length>160)return [];
+  if(!open||!text.trim()||text.trim().length>160)return [];
   const type=parts.find(p=>p.ids[0]==='type');
   if(type&&!/بيت|منزل|فيلا|فيللا|فله|فلة|سكن/.test(plain(type.quote)))return [];
   return type?HOME_IDEAS:LAND_IDEAS;
