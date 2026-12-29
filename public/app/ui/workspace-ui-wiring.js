@@ -23,7 +23,7 @@ import { approvedBand, createSiteBand, siteKind, siteLayout } from '../render/si
 import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { STAIR_CAVEAT, STAIR_IN_FILE, STAIR_REASONS } from '../core/stair-words.mjs';
-import { arrivingParts, stairPart, stairStand, walkedStair } from '../core/stair-parts.mjs';
+import { arrivingParts, groundOpenings, openGround, stairPart, stairStand, walkedStair } from '../core/stair-parts.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample, askForCourt, askHalfSize, sampleDrawn, storeysNotDrawn } from '../core/local-apartment.mjs';
 import { NO_BUILDING_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, overTheDrawn, statesProgram } from '../core/written-change.mjs';
 import { namedType } from '../core/building-type.mjs';
@@ -583,7 +583,6 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null,design={}){
       color:'#'+o.material.color.getHexString()};
     registry[layer].meshes.push(o); if(layer==='DOOR')doorMeshes.push(o);
   });
-  markArrivingStairs();
   /* ═══ مصالحة الكاميرا الوحيدة المخوَّلة بعد تحميل نموذج ═══════════════════
      كان هنا: Box3().setFromObject(model) على كل شبكة في مجموعة المبنى بلا فحص
      صلاحية، ثم موضع كاميرا مشتقّ من نصف القطر — و**بلا أي إعادة ضبط لـ
@@ -623,6 +622,7 @@ function adoptModel(_next,_prevMats,data,incoming,approved=null,design={}){
   // An approved file draws its own plot at the ground's height: the presentation ground lies
   // under it (approved.groundY), so the two never fight; the plot is never moved.
   if(approved&&Number.isFinite(approved.groundY)) ground.position.y=ground.userData.level=approved.groundY;
+  markArrivingStairs();
   buildFloors(); buildLayers(); updateVis();
   if(!window.ACS?.guest)disposeGuestStreet();
   if(window.ACS?.guest){
@@ -1204,13 +1204,17 @@ function storeyOf(fkey){
 }
 // a stair's last steps are shown with the storey they come up to as well (core/stair-parts.mjs)
 function markArrivingStairs(){
-  const box=new THREE.Box3(),parts=[];
+  const parts=[];
   for(const m of registry.OBJ?.meshes||[]){
     const level=acsFloorIndex(m.userData.floor);
-    if(level!==null&&stairPart(m.name))parts.push({item:m,level,room:String(m.name).split('|')[2],top:box.setFromObject(m).max.y});
+    if(level===null||!stairPart(m.name))continue;
+    const box=new THREE.Box3().setFromObject(m);parts.push({item:m,level,room:String(m.name).split('|')[2],box,top:box.max.y});
   }
   const storeys=(lastBuilding?.levels||[]).map((row,i)=>acsRenderLevel(row,i).index).map(index=>[index,storeyOf('F'+index).y]);
   for(const [m,index] of arrivingParts(parts,storeys))m.userData.arrives='F'+index;
+  // and the ground under the building is open over a stair up from the basement
+  ground.userData.open=groundOpenings(parts,ground.userData.level);
+  openGround(ground.geometry,ground.userData.open,ground.position.x,ground.position.z);
 }
 /* يفصل قالب الدور إذا كان مشتركاً بين عدّة أدوار، حتى لا يتلوّن باقي الأدوار */
 function isolateTemplate(fkey){
@@ -1854,7 +1858,7 @@ function walkShown(o){for(let p=o;p;p=p.parent)if(p.visible===false)return false
 function walkFloorAt(x,z,feet){
   let best=null;
   for(const {mesh,box} of walkSurfaces().floors){
-    if(x<box.min.x||x>box.max.x||z<box.min.z||z>box.max.z||box.max.y>feet+WALK_STEP_UP||!walkShown(mesh))continue;
+    if(x<box.min.x||x>box.max.x||z<box.min.z||z>box.max.z||box.max.y>feet+WALK_STEP_UP||!walkShown(mesh)||mesh.userData.open?.some(r=>x>r[0]&&x<r[2]&&z>r[1]&&z<r[3]))continue;
     if(best===null||box.max.y>best)best=box.max.y;
   }
   return best;

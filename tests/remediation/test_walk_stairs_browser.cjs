@@ -14,6 +14,9 @@
 //      owner 2026-12-10 (IMG_7902) «في الدرج طلعت بالتجول ما اقدر ادخل الدور الاول مافيه مسار».
 //      As saved before the kit's version 2 (the whole stair room open above) the viewer lays
 //      the floor the stair arrives on; as the kit draws it now, the slab is that floor.
+//   E. A draft with a basement (fixtures/viewer/office_basement.json) in the studio: from the ground
+//      floor its stair is seen going down, and is walked down to the basement and back up (29 Dec
+//      2026: the ground under the building was laid over it).
 // Walking counts time, not frames (a software renderer draws a few frames a second):
 // every wait is for a place or a height, within a time limit.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
@@ -50,8 +53,8 @@ for(const [name,old] of [['saved',true],['now',false]]){
 }
 const IMPORTMAP='{"imports":{"three":"/vendor/three@0.160.0/build/three.module.js","three/addons/":"/vendor/three@0.160.0/examples/jsm/"}}';
 const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app/styles/connected-workspace.css"><script type="importmap">${IMPORTMAP}</script></head><body><main id="designWorkspace"><div id="cwViewer"></div></main></body></html>`;
-// ACS_WALK_STAIRS_ONLY=approved,designer,visitor runs some of the walks (all by default).
-const only=new Set((process.env.ACS_WALK_STAIRS_ONLY||'approved,designer,visitor,kit').split(','));
+// ACS_WALK_STAIRS_ONLY=approved,designer,visitor,kit,basement runs some of the walks (all by default).
+const only=new Set((process.env.ACS_WALK_STAIRS_ONLY||'approved,designer,visitor,kit,basement').split(','));
 const evidence={owner_words:'في التجول ما يطلع الدرج',walks:{}};
 async function viewerPage(browser,host){
   const context=await browser.newContext({viewport:{width:1280,height:860}}),page=await context.newPage(),errors=[];
@@ -380,6 +383,44 @@ function noWallCrossed(samples,boxes,what){
     await page.evaluate(()=>window.disposeDesigner());await context.close();
     console.log('PASS D ('+name+'): the kit\'s stair is climbed to the first floor, out of its door and back down'+(laid?'; the floor it arrives on is laid':''));
   }
+
+  // ---------------------------------------------------------------- E. a basement's stair
+  if(only.has('basement')){
+    const file=path.join(output,'basement-draft.json');
+    execFileSync(process.env.PYTHON||'python',['-c',['import json,sys','from types import SimpleNamespace as N',"sys.path.insert(0,sys.argv[1])",'from tools.acs_plan_handoff import compile_draft_view',
+      "plan=json.load(open(sys.argv[2],encoding='utf-8'))","json.dump({'plan':plan,'gltf':compile_draft_view(N(model=plan,id='plan_basement',model_hash='h'),1<<28)},open(sys.argv[3],'w',encoding='utf-8'))"].join('\n'),
+      ROOT,path.join(ROOT,'tests/remediation/fixtures/viewer/office_basement.json'),file],{cwd:ROOT,stdio:'inherit'});
+    const ORIGIN='https://acs-walk-stairs.test',{context}=await L.guestContext(browser,L.SIZES[1],ORIGIN),{page,errors}=await L.openGuest(context,ORIGIN),samples=[];
+    const head=await page.evaluate(async({plan,gltf})=>{
+      await import('/app/render/approved-in-studio.mjs');await window.ACS.setDraftGLTF({gltf,building:plan,revisionId:'plan_basement',modelHash:'h'});
+      const live=await import('/app/ui/workspace-ui-wiring.js'),THREE=await import('three'),{stairPart,stairStand}=await import('/app/core/stair-parts.mjs'),boxes=[],seen=[],meshes=[];
+      let scene=live.model;while(scene.parent)scene=scene.parent;scene.updateMatrixWorld(true);
+      scene.traverseVisible(o=>{if(o.isMesh&&![].concat(o.material).some(m=>m.isShaderMaterial))meshes.push(o);});
+      live.model.traverse(o=>{if(o.isMesh&&stairPart(o.name)&&o.userData.floor==='F-1')boxes.push(new THREE.Box3().setFromObject(o));});
+      // straight down from under the flight that goes up: the first thing over each upper tread is the tread
+      for(const b of boxes)if(b.max.y>-1.6&&b.max.y<-.05&&Math.min(b.max.x-b.min.x,b.max.z-b.min.z)>=.15){
+        const hit=new THREE.Raycaster(new THREE.Vector3((b.min.x+b.max.x)/2,.9,(b.min.z+b.max.z)/2),new THREE.Vector3(0,-1,0)).intersectObjects(meshes,false).find(h=>h.point.y<=.01);
+        seen.push([hit?.object.name||null,hit?+(hit.point.y-b.max.y).toFixed(3):null]);}
+      const at=stairStand(boxes,()=>true,true);
+      window.ACS.startWalk();live.camera.position.set(at.x,live.walkState.eye,at.z);live.walkState.feet=0;live.walkState.landed=true;live.walkState.yaw=at.yaw;window.ACS.requestGuestRender();
+      return {at,seen,low:Math.min(...boxes.map(b=>b.min.y)),landing:boxes.filter(b=>b.max.x-b.min.x>1&&b.max.z-b.min.z>1).map(b=>[b.min.toArray(),b.max.toArray()])[0]};
+    },JSON.parse(fs.readFileSync(file,'utf8')));
+    assert.ok(head.seen.length>=5&&head.seen.every(([name,gap])=>/^OBJ\|F-1\|b_stair\|/.test(name||'')&&Math.abs(gap)<.02),'nothing lies over the stair down from the ground floor: '+JSON.stringify(head.seen));
+    const walk=()=>page.evaluate(async()=>{const live=await import('/app/ui/workspace-ui-wiring.js'),c=live.camera.position,f=live.walkState.feet;return {feet:[c.x,f,c.z],floor:f};});
+    const look=yaw=>page.evaluate(async yaw=>{const live=await import('/app/ui/workspace-ui-wiring.js');live.walkState.yaw=yaw;window.ACS.requestGuestRender();},yaw);
+    const mid=head.landing[1][1];assert.ok(mid<-1&&mid>head.low+1,'a half landing between the two floors: '+mid);
+    await hold(page,walk,'KeyW',s=>Math.abs(s.floor-mid)<.03,samples);
+    for(const s of samples)assert.ok(s.floor<=.03&&s.floor>=mid-.03,'down the flight, tread by tread: '+s.feet);
+    // round the half landing to the other flight, down to the basement's floor, and back up to the landing
+    const other=head.at.z>(head.landing[0][2]+head.landing[1][2])/2?head.landing[0][2]+.6:head.landing[1][2]-.6;
+    await look(other<head.at.z?0:Math.PI);await hold(page,walk,'KeyW',s=>Math.abs(s.feet[2]-other)<.35,samples);
+    await look(head.at.yaw+Math.PI);await hold(page,walk,'KeyW',s=>s.floor<-3.4,samples);
+    const down=await walk();near(down.floor,-3.5,.03,'on the basement\'s floor');
+    await look(head.at.yaw);await hold(page,walk,'KeyW',s=>Math.abs(s.floor-mid)<.03,samples);
+    await page.screenshot({path:path.join(output,'basement-stair.png')});
+    assert.deepEqual(errors,[]);evidence.walks.basement={fixture:'tests/remediation/fixtures/viewer/office_basement.json',samples:samples.length,landing:mid};
+    await context.close();console.log('PASS E: a basement\'s stair is seen from the ground floor, walked down to its floor and back up');
+  }
   fs.writeFileSync(path.join(output,'walk-stairs-evidence.json'),JSON.stringify(evidence,null,2));
-  console.log('PASS: in the approved, designer, visitor and kit walks a walker climbs a real stair riser by riser to the floor above and back down. '+output);
+  console.log('PASS: in the approved, designer, visitor, kit and basement walks a walker takes a real stair riser by riser to the next floor and back. '+output);
 }catch(error){console.error(error);process.exitCode=1;}finally{if(browser)await browser.close();}})();

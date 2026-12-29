@@ -177,4 +177,29 @@ ok(!approvedStairPart('WALL|F0|stair_1_l0|wN_seg0',{})&&!approvedStairPart('FLOO
   ok(stairStand(last,()=>true,true,()=>true,(x,z)=>!(near(x,4.6)&&near(z,4.38)))===null,'a floor over the next step down (a basement\'s stair under the plot\'s ground): not there');
 }
 
+// 29 December 2026: the ground under the building is open over a stair up from the basement, and only there.
+{
+  const {groundOpenings,openGround}=await import('../../public/app/core/stair-parts.mjs');
+  const box=(x0,z0,x1,z1,y0,y1)=>({min:{x:x0,y:y0,z:z0},max:{x:x1,y:y1,z:z1}});
+  const stair=(level,room,x,z,from)=>Array.from({length:18},(_,i)=>({level,room,box:box(x,z+i*.28,x+1.2,z+(i+1)*.28,from+i*.18,from+(i+1)*.18)}));
+  const open=groundOpenings([...stair(-1,'b_stair',10,4,-3.4),...stair(0,'g_stair',10,4,0),...stair(-2,'low',20,4,-6.8)],-.135);
+  ok(open.length===1&&open[0].every((v,i)=>Math.abs(v-[10,4,11.2,9.04][i])<1e-9),'the basement\'s stair opens it; the one over it and a lower basement\'s do not: '+JSON.stringify(open));
+  const area=g=>{const p=g.attributes.position.array,ix=g.index.array;let sum=0;for(let i=0;i<ix.length;i+=3){const [a,b,c]=[0,1,2].map(k=>[p[ix[i+k]*3],p[ix[i+k]*3+1]]),v=((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2;ok(v>-1e-9,'no triangle is turned over');sum+=v;}return sum;};
+  const rects=[[10,4,11.2,9.04],[13,6,16,7],[11,8,14,12]];   // the third laps over both
+  const lapped=.2*1.04+0,union=1.2*5.04+3+12-lapped;
+  for(const [size,cells] of [[90,1],[600,15]]){
+    const ground=new THREE.PlaneGeometry(size,size,cells,cells);
+    ok(openGround(ground,[],20.3,7.7)===ground&&ground.index.count===cells*cells*6,'nothing to open: the same ground');
+    openGround(ground,rects,20.3,7.7);
+    ok(Math.abs(size*size-area(ground)-union)<.02,'what is open is the rectangles, no more: '+(size*size-area(ground))+' of '+union);
+    // laid flat at (20.3, 7.7) as the page lays it, a ray from above meets the ground beside a stair and not over it
+    const laid=new THREE.Mesh(ground,new THREE.MeshBasicMaterial());laid.rotation.x=-Math.PI/2;laid.position.set(20.3,-.135,7.7);laid.updateMatrixWorld(true);
+    const hits=(x,z)=>new THREE.Raycaster(new THREE.Vector3(x,2,z),new THREE.Vector3(0,-1,0)).intersectObject(laid).length;
+    for(const [x,z] of [[10.6,4.1],[11.1,8.9],[15.9,6.5],[12.5,11.9]])ok(hits(x,z)===0,'open at '+[x,z]);
+    for(const [x,z] of [[9.95,6],[11.25,5],[16.05,6.5],[12.5,12.05],[-12,-9]])ok(hits(x,z)>0,'whole at '+[x,z]);
+    const p=ground.attributes.position.array,uv=ground.attributes.uv.array;
+    ok(p.every((_,i)=>i%3||Math.abs(uv[i/3*2]-(p[i]/size+.5))<1e-6),'the paving lies on it as before');
+  }
+}
+
 console.log('PASS: '+checks+' checks — a walker climbs a stair riser by riser, its sides and overhead flights stop it, its edges are railings, ceilings open over it.');

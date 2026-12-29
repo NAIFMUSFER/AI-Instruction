@@ -28,7 +28,7 @@ import {exportFileName} from './file-names.mjs';
 // The approved file's reading (glTF to GLB, node names, object sources), shared with the studio (owner 2026-12-17).
 import {approvedObjectSources,decodeBase64,detailGroupKey,embeddedGLB,glbFromDocument,nodeIdentity,objectSourceFromExtras} from '../core/approved-gltf.mjs';
 export {approvedObjectSources,decodeBase64,detailGroupKey,embeddedGLB,nodeIdentity,objectSourceFromExtras};
-import {arrivingParts,stairPart,walkedStair as approvedStairPart} from '../core/stair-parts.mjs';
+import {arrivingParts,groundOpenings,openGround,stairPart,walkedStair as approvedStairPart} from '../core/stair-parts.mjs';
 export {approvedStairPart};
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 // Pictures inside a .glb come as blob: addresses; three reads them with fetch() where the browser
@@ -876,7 +876,8 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const roofLevels=new Set(levelRows.filter(row=>Number.isSafeInteger(row?.index)&&row.kind==='roof'&&levels.has(row.index)).map(row=>row.index));
   const isRoofRow=row=>roofLevels.has(row.identity.level);
   // A stair's last steps are shown with the storey they come up to as well (core/stair-parts.mjs).
-  const arriving=arrivingParts(stairParts.filter(mesh=>mesh.userData.acsStairOwn&&mesh.userData.acsViewerIdentity.level!==null).map(mesh=>({item:mesh,level:mesh.userData.acsViewerIdentity.level,room:mesh.userData.acsViewerIdentity.room,top:mesh.userData.acsBox.max.y})),
+  const ownStairs=stairParts.filter(mesh=>mesh.userData.acsStairOwn&&mesh.userData.acsViewerIdentity.level!==null).map(mesh=>({item:mesh,level:mesh.userData.acsViewerIdentity.level,room:mesh.userData.acsViewerIdentity.room,box:mesh.userData.acsBox,top:mesh.userData.acsBox.max.y}));
+  const arriving=arrivingParts(ownStairs,
     [...levels.keys()].map(index=>{const at=levelRows.find(row=>row?.index===index)?.elevation_m;
       return [index,Number.isFinite(at)?at:Math.max(...meshes.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='FLOOR'&&mesh.userData.acsViewerIdentity.level===index).map(mesh=>mesh.userData.acsBox.max.y))];}));
   const detailMaterials={
@@ -1062,6 +1063,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // Context plane is explicitly separate; it is not selectable/exported/quantified.
   const ground=new THREE.Mesh(sandGeometry(extent*18,{centre:[center.x,center.z]}),new THREE.MeshStandardMaterial({color:0xb4b7ae,roughness:.97,metalness:0,envMapIntensity:.35,vertexColors:true}));
   ground.rotation.x=-Math.PI/2;ground.position.set(center.x,(grounded.isEmpty()?bounds:grounded).min.y-.035,center.z);ground.receiveShadow=true;ground.userData.presentationOnly=true;scene.add(ground);
+  openGround(ground.geometry,groundOpenings(ownStairs,ground.position.y),center.x,center.z);   // a stair up from the basement comes through it
   // Scale cue: a metric reference grid around the building. Presentation only.
   const gridCell=Math.max(builtSize.x,builtSize.z)>60?5:1,gridMajor=gridCell*5,gridPad=Math.max(gridMajor,Math.ceil(Math.max(builtSize.x,builtSize.z)*.3/gridMajor)*gridMajor);
   const gx0=Math.floor((built.min.x-gridPad)/gridMajor)*gridMajor,gx1=Math.ceil((built.max.x+gridPad)/gridMajor)*gridMajor,gz0=Math.floor((built.min.z-gridPad)/gridMajor)*gridMajor,gz1=Math.ceil((built.max.z+gridPad)/gridMajor)*gridMajor;

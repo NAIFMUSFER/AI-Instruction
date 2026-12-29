@@ -26,16 +26,20 @@ export const STAIR_STONE='#7a6f62';
 // bare hole in its stair room; on the top storey, which starts none, the stair looked missing (the
 // owner, 28 Dec 2026: «والدرج غير موجود في المجسم»). Its last steps are shown with that storey too, as
 // a floor plan shows the stair going down: no more of them than this far under the floor, so no
-// flight hangs under a storey shown alone. (The storey on the ground stands on the site, which covers
-// what is under it, so its views do not show the steps of a basement's stair.)
+// flight hangs under a storey shown alone.
 export const ARRIVING_M=1.3;
 const REACHES_M=.45;   // a last step stands at most this far under the floor it reaches
+// The parts of each stair, by the storey and the room it stands in.
+function stairsOf(parts){
+  const stairs=new Map();
+  for(const part of parts){const key=part.level+'|'+part.room;stairs.has(key)?stairs.get(key).push(part):stairs.set(key,[part]);}
+  return stairs;
+}
 // parts: [{item, level, room, top}], the drawn parts of stairs (metres in the model); storeys:
 // [[index, the height of its floor]]. Returns Map(item -> the index of the storey it comes up to).
 export function arrivingParts(parts,storeys){
-  const stairs=new Map(),out=new Map();
-  for(const part of parts){const key=part.level+'|'+part.room;stairs.has(key)?stairs.get(key).push(part):stairs.set(key,[part]);}
-  for(const steps of stairs.values()){
+  const out=new Map();
+  for(const steps of stairsOf(parts).values()){
     const high=Math.max(...steps.map(s=>s.top));
     const to=storeys.filter(([index,y])=>index>steps[0].level&&y>=high-.1&&y-high<=REACHES_M).sort((a,b)=>a[1]-b[1])[0];
     if(to)for(const s of steps)if(s.top>=to[1]-ARRIVING_M)out.set(s.item,to[0]);
@@ -60,4 +64,39 @@ export function stairStand(steps,clear,down=false,way=clear,open=()=>true){
     if(free)return {x:ax,z:az,yaw:Math.atan2(-dx,-dz)};
   }
   return null;
+}
+// A stair up from a basement comes through the ground the page lays under the building, which covered it:
+// nobody on the ground floor saw it, and nobody could walk down it (29 Dec 2026). The file's own plot is
+// open there (acs_compiler.ground_openings). parts: [{level, room, box}], the drawn parts of stairs; y: the
+// height of that ground. The rectangles to leave open, [x0, z0, x1, z1].
+export function groundOpenings(parts,y){
+  return [...stairsOf(parts).values()].map(s=>s.map(p=>p.box)).filter(s=>Math.min(...s.map(b=>b.min.y))<y-1&&Math.max(...s.map(b=>b.max.y))>y-.35)
+    .map(s=>[Math.min(...s.map(b=>b.min.x)),Math.min(...s.map(b=>b.min.z)),Math.max(...s.map(b=>b.max.x)),Math.max(...s.map(b=>b.max.z))]);
+}
+const cut=(poly,k,at,sign)=>{const out=[];
+  poly.forEach((p,i)=>{const q=poly[(i+1)%poly.length],a=sign*(p[k]-at),b=sign*(q[k]-at);if(a>=0)out.push(p);
+    if(a*b<0){const t=a/(a-b);out.push(p.map((v,j)=>v+(q[j]-v)*t));}});
+  return out;};
+// The same ground, a flat indexed geometry in x and y laid down at (x, z), open over those rectangles:
+// each triangle under one is cut round it, its texture and colours kept.
+export function openGround(geometry,rects,x=0,z=0){
+  if(!rects.length)return geometry;
+  const from=[...geometry.index.array],names=Object.keys(geometry.attributes),index=[],place=names.indexOf('position');
+  const sizes=names.map(n=>geometry.attributes[n].itemSize),at=sizes.map((v,i)=>sizes.slice(0,i).reduce((a,b)=>a+b,0)),X=at[place],Y=X+1;
+  const values=names.map(n=>[...geometry.attributes[n].array]);let count=geometry.attributes.position.count;
+  const corner=i=>names.flatMap((n,k)=>values[k].slice(i*sizes[k],(i+1)*sizes[k]));
+  const add=p=>{names.forEach((n,k)=>values[k].push(...p.slice(at[k],at[k]+sizes[k])));return count++;};
+  const holes=rects.map(r=>[r[0]-x,z-r[3],r[2]-x,z-r[1]]);
+  for(let i=0;i<from.length;i+=3){
+    const ids=from.slice(i,i+3),P=ids.map(k=>[values[place][k*3],values[place][k*3+1]]);
+    const low=k=>Math.min(...P.map(p=>p[k])),high=k=>Math.max(...P.map(p=>p[k])),over=holes.filter(h=>low(0)<h[2]&&high(0)>h[0]&&low(1)<h[3]&&high(1)>h[1]);
+    if(!over.length){index.push(...ids);continue;}
+    let pieces=[ids.map(corner)];
+    for(const h of over)pieces=pieces.flatMap(piece=>{const kept=[];let rest=piece;
+      for(const [k,v,side] of [[X,h[0],-1],[X,h[2],1],[Y,h[1],-1],[Y,h[3],1]]){if(rest.length<3)break;const out=cut(rest,k,v,side);if(out.length>2)kept.push(out);rest=cut(rest,k,v,-side);}
+      return kept;});
+    for(const piece of pieces){const n=piece.map(add);for(let k=2;k<n.length;k++)index.push(n[0],n[k-1],n[k]);}
+  }
+  names.forEach((n,k)=>{const a=geometry.attributes[n];geometry.setAttribute(n,new a.constructor(new a.array.constructor(values[k]),sizes[k],a.normalized));});
+  geometry.setIndex(index);return geometry;
 }
