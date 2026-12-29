@@ -567,13 +567,15 @@ def g5(text, fact):
     """«كل دور» or «كل شقة» stands on a number given to the whole building, or his words for the scope say another."""
     if fact.get("only"):
         return None
-    if fact.get("scope"):
-        return _other_scope(fact["scope"], _his_storeys(text, scopes_in(fact.get("scope_quote", ""))))
+    low = said(text).low
+    found = [scope_at(low, a, b) for a, b in places(text, fact["quote"])]
+    if fact.get("scope"):                                  # «كل شقة 3 غرف، وكل دور شقتين»: the rooms are not the storey's
+        flats = set(found) == {"flat"} and fact["scope"] not in ("flat", "building") and fact["kind"] != "flats"
+        return _other_scope(fact["scope"], _his_storeys(text, scopes_in(fact.get("scope_quote", "")))) or ("flat" if flats else None)
     counted = fact["kind"] in ("flats", "parking", "element", "building") and any(k in fact for k in ("value", "area", "w"))
     if refused(fact) or not (counted or fact["kind"] == "rooms"):
         return None
-    low, own = said(text).low, {None, "flat" if fact["kind"] == "flats" else None}
-    found = [scope_at(low, a, b) for a, b in places(text, fact["quote"])]
+    own = {None, "flat" if fact["kind"] == "flats" else None}
     return found[0] if found and not own & set(found) else None
 
 
@@ -662,12 +664,19 @@ def _own_words(fact):
     return _WORDS_OF.get(_key(_selector(fact))) if fact.get("role") in ROLES or "as" in KINDS[fact["kind"]] else None
 
 
+_LAND = re.compile(BC._B + BC._PLOT_WORD + BC._E)
+
+
 def g9(text, fact):
     """His words name another known thing, or another side, than the fact does."""
     low, kind = said(fact["quote"]).low, fact["kind"]
     sides = {code for word, code in BC._SIDE_KEY.items() if re.search(r"(?<!\w)\w{0,3}" + word, low)}
     if fact.get("side") in BC.SIDE_NAME and sides and fact["side"] not in sides:
         return True
+    if kind in ("plot", "building"):                       # «ارض 600 متر» is no area of the building
+        land, rest = bool(_LAND.search(low)), _LAND.sub(" ", low)
+        building = any(map(BC._BUILDING_SAID.match, rest.split() + _bare(rest)))
+        return land != building and building == (kind == "plot")
     if kind == "flats":
         return not _homes(low) and any(words.search(low) for words in _KNOWN.values())
     if kind == "height":
@@ -678,8 +687,12 @@ def g9(text, fact):
 
 def _homes(low):
     """Does he name a dwelling: a noun BC._PER_FLAT knows after «كل», or one of the few it lacks?"""
-    words = [re.sub(r"^[وفبل]?(?:ال|لل)?", "", w) for w in low.split()]
-    return any(BC._PER_FLAT.match("كل " + w) or _HOME_WORDS.match(w) for w in words)
+    return any(BC._PER_FLAT.match("كل " + w) or _HOME_WORDS.match(w) for w in _bare(low))
+
+
+def _bare(low):
+    """His words without «و», «ال» and the like before them."""
+    return [re.sub(r"^[وفبل]?(?:ال|لل)?", "", w) for w in low.split()]
 
 
 GUARDS = (("G1", g1), ("G2", g2), ("G4", g4), ("G5", g5), ("G6", g6), ("G8", g8), ("G9", g9))

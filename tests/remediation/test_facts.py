@@ -418,6 +418,25 @@ class Guards(unittest.TestCase):
                 self.assertIn(text.split()[-1] + "»، وفهمنا: ", reading["questions"][0]["text"])
         self.assertEqual(self.why("دورين ونصيب الورثة شقة", fact("storeys", "دورين", total=2)), [])
 
+    def test_g5_a_flat_s_rooms_given_to_a_storey(self):
+        text = "كل شقة 3 غرف نوم وحمامين، وكل دور شقتين، والأرضي محلات"
+        for scope, words in (("floor", "كل دور"), ("storey:0", "والأرضي")):
+            with self.subTest(scope):
+                self.assertEqual(self.why(text, fact("rooms", "3 غرف نوم", role="bedroom", value=3, scope=scope, scope_quote=words)), ["G5"])
+        self.assertEqual(self.why(text, fact("rooms", "3 غرف نوم", role="bedroom", value=3, scope="flat", scope_quote="كل شقة")), [])
+        self.assertEqual(self.why(text, fact("flats", "شقتين", value=2, scope="floor", scope_quote="كل دور")), [])
+        self.assertEqual(self.why("كل دور فيه شقتين، الشقة فيها 3 غرف", fact("rooms", "3 غرف", role="room", value=3, scope="flat", scope_quote="الشقة")), [])
+
+    def test_g9_the_land_and_the_building(self):
+        land, building = dict(kind="plot", area=600), dict(kind="building", area=600)
+        for text, right, wrong in (("أرض 600 متر", land, building), ("مساحة الأرض 600 متر", land, building), ("والبناء 600 متر", building, land), ("مساحة المبنى 600 متر", building, land)):
+            with self.subTest(text):
+                self.assertEqual((one(text, **right)["why"], one(text, **wrong)["why"]), ([], ["G9"]))
+        for text in ("600 متر", "البيت على كامل الأرض 600 متر", "بناء على أرض 600 متر"):
+            with self.subTest(text):                                       # nothing said, or both: no question
+                self.assertEqual((one(text, **land)["why"], one(text, **building)["why"]), ([], []))
+        self.assertEqual(one("الدور الأرضي 600 متر", **building)["why"], [], "the ground storey is no land")
+
     def test_g9_another_thing_side_or_kind(self):
         for text, good, bad in (("3 غرف نوم", dict(kind="rooms", role="bedroom", value=3), dict(kind="rooms", role="kitchen", value=3)),
                                 ("3 غرف نوم", dict(kind="rooms", role="bedroom", value=3), dict(kind="flats", value=3)),
