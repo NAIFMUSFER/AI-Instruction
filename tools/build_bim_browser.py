@@ -89,12 +89,12 @@ CSS = r""".bx-panel{position:fixed;inset-block:0;inset-inline-start:0;width:min(
 @media (max-width:767px){ .bx-panel{width:100vw} }
 """
 
-DOM = r"""<aside class="bx-panel" id="bxPanel" role="dialog" aria-label="BIM exchange"
+DOM = r"""<div class="bx-panel" id="bxPanel" role="dialog" aria-label="تبادل نماذج معلومات البناء"
   data-bx="panel">
   <div class="bx-head">
     <h3 id="bxTitle">BIM / Exchange</h3>
     <span class="acs-u-11"></span>
-    <button class="bx-btn" id="bxClose" aria-label="Close BIM exchange">✕</button>
+    <button class="bx-btn" id="bxClose" aria-label="إغلاق تبادل نماذج معلومات البناء">✕</button>
   </div>
   <div class="bx-body" id="bxBody"></div>
   <div class="bx-foot">
@@ -105,7 +105,7 @@ DOM = r"""<aside class="bx-panel" id="bxPanel" role="dialog" aria-label="BIM exc
     <button class="bx-btn" id="bxProposals" data-bx-action="proposals">Proposals</button>
     <button class="bx-btn" id="bxRoundtrip" data-bx-action="roundtrip">Round-trip</button>
   </div>
-</aside>
+</div>
 """
 
 BODY = r"""const ACS_BIM_SPEC = __SPEC__;

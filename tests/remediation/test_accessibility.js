@@ -314,6 +314,13 @@ const roles=await page.evaluate(()=>({
     [root].concat(Array.prototype.slice.call(root.querySelectorAll('*'))).forEach(el=>
       ['aria-label','title'].forEach(a=>{ const s=el.getAttribute(a); if(s) judge(s,el); }));
     return bad; })(),
+  /* The four tool panels name themselves in Arabic; what they hold is still English and is marked so. */
+  panels:[['rvPanel','rvClose'],['bxPanel','bxClose'],['dcPanel','dcClose'],['pqPanel','pqClose'],['rvView']].flat().map(id=>{
+    const e=document.getElementById(id);return {id,label:e.getAttribute('aria-label')||'',voice:e.closest('[lang]').getAttribute('lang')};}),
+  panelWords:['rvPanel','bxPanel','dcPanel','pqPanel'].flatMap(id=>{ const out=[],
+      w=document.createTreeWalker(document.getElementById(id),NodeFilter.SHOW_TEXT); let n;
+    while((n=w.nextNode())) if(/[A-Za-z]{3}/.test(n.nodeValue)&&n.parentElement.closest('[lang]').getAttribute('lang')!=='en') out.push(id+': '+n.nodeValue.trim());
+    return out; }),
   htmlLang:document.documentElement.getAttribute('lang'),
   skips:document.querySelectorAll('a.acs-skip').length
 }));
@@ -343,6 +350,11 @@ chk('only the workspace\'s codes are marked English',
     roles.wsCodes.length===7 && roles.wsCodes.every(l=>l==='en'), roles.wsCodes);
 chk('nothing in the workspace is read in the wrong voice',
     roles.wsMisread.length===0, roles.wsMisread.slice(0,4));
+/* Outside check 2026-12-29: these panels were named in English («Close BIM exchange»). */
+chk('the tool panels and their close buttons are named in Arabic, in an Arabic voice',
+    roles.panels.length===9 && roles.panels.every(p=>/[\u0621-\u064A]/.test(p.label)&&!/[A-Za-z]/.test(p.label)&&p.voice==='ar'),
+    roles.panels);
+chk('the English words inside them are still marked English', roles.panelWords.length===0, roles.panelWords);
 chk('skip links are present as the first tab stops', roles.skips>=2, roles.skips);
 
 console.log('\n== §4 — ارتباط التسميات بالحقول ==');

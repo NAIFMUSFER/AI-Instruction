@@ -13,7 +13,8 @@ END = "  /* END GENERATED GUEST PLANS */"
 def generate():
     manifest = json.loads((FIXTURES / "manifest.json").read_text())
     result = {}
-    for key in ("villa", "warehouse"):
+    # The villa is shown by its full sheet (public/showcase/villa-plan.svg), not by its zones.
+    for key in ("warehouse",):
         model = json.loads((FIXTURES / f"{key}.json").read_text())
         receipt = next(row for row in manifest if row["fixture"] == key)
         result[key] = {

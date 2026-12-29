@@ -58,6 +58,26 @@ async function run(){
    await page.waitForFunction(()=>document.getElementById('acsGuestBanner').dataset.recovery==='complete');
    await leaveLanding(page);   // the visitor's landing (picture and plan) is left by its ✕
 
+   // 0 · on a desktop each 3D tool says its name in words under its icon (outside check 2026-12-29:
+   // only a slow mouse learnt it). On a phone the same words are in the tools sheet.
+   if(width===1440)for(const [w,h] of [[1440,900],[1366,768]]){
+    await page.setViewportSize({width:w,height:h});
+    const bar=await page.locator('#camBar').evaluate(bar=>{const r=n=>{const b=n.getBoundingClientRect();return [b.left,b.top,b.right,b.bottom].map(Math.round);};
+     return {bar:r(bar),panel:r(document.getElementById('left')),banner:r(document.getElementById('acsGuestBanner')),
+      tools:[...bar.querySelectorAll('button')].map(b=>{const l=b.querySelector('.cam-label');return {words:l.innerText.trim(),label:l.checkVisibility()?r(l):null,button:r(b)};})};});
+    assert.equal(bar.tools.length,12);
+    for(const t of bar.tools){
+     assert.ok(t.words&&t.label,w+': the tool is named in words: '+JSON.stringify(t));
+     assert.ok(t.label[0]>=t.button[0]-1&&t.label[2]<=t.button[2]+1&&t.label[3]<=t.button[3]+1,w+': its name fits its button: '+JSON.stringify(t));
+     assert.ok(t.button[2]-t.button[0]>=44&&t.button[3]-t.button[1]>=44&&t.button[1]===bar.tools[0].button[1],w+': one row of full-size buttons: '+JSON.stringify(t));
+    }
+    assert.ok(bar.bar[0]>=0&&bar.bar[2]<=bar.panel[0]&&bar.bar[1]>=bar.banner[3],w+': the row is clear of the panel and of the banner: '+JSON.stringify([bar.bar,bar.panel,bar.banner]));
+    const length=await page.locator('#measHUD').evaluate(n=>{n.style.display='block';const top=n.getBoundingClientRect().top;n.style.display='';return top;});
+    assert.ok(length>=bar.bar[3],w+': a measured length does not cover the tools: '+length);
+    passed++;
+   }
+   if(width===1440)await page.setViewportSize({width,height:900});
+
    // 1 · floor selection is visible and announced, through both entry points.
    await openModelTab(page,width);
    assertSelected(await floorStates(page),'all',width+' initial');
