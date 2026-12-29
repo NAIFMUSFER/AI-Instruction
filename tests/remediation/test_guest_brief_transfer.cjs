@@ -110,8 +110,9 @@ async function run(){
     entering=who;
     const mail=p.locator('#lgEmail'),toggle=p.locator('#acsAuthEmailToggle');
     await mail.or(toggle).filter({visible:true}).first().waitFor();
-    // the panel's link opens the new-account card; this one has an account
-    if(await p.locator('#acsAuthTitle').innerText()==='حساب جديد')await p.locator('#lgSignup').tap();
+    // the panel's link opens the new-account card, a moment after the card itself; this one has an account
+    const title=words=>p.waitForFunction(want=>document.getElementById('acsAuthTitle').textContent===want,words);
+    await title('حساب جديد');await p.locator('#lgSignup').tap();await title('تسجيل الدخول');
     if(await toggle.isVisible())await toggle.tap();
     await mail.fill(who+'@example.test');await p.locator('#lgPassword').fill('not-a-real-one');
     await p.locator('#lgGo').tap();
