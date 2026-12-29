@@ -863,31 +863,36 @@ def rows(text, reading):
         a, b = said(text).span(*found[min(seen.get(words, 0), len(found) - 1)])      # said twice: each line its own place
         seen[words] = seen.get(words, 0) + 1
         what = _row(text, fact, read)
-        if what is None or _told(fact):
+        if what is None or _told(fact, read):
             what = {**({"bound": fact["bound"]} if "bound" in fact else {}), "metric": TOLD, "expected": 1, "label": line["text"], "shown": ""}
         else:
-            what.update(_beside(fact, read))
+            what.update(_beside(fact, read, what))
         row = {"id": "read-%d" % line["n"], "metric": what.pop("metric"), "source": "requested", "source_id": MARK, "confirmed": True,
                "evidence": text[a:b], "source_span": {"start": a, "end": b}}
         out.append({**row, **what})
     return out or [{**row, "source_id": MARK} for row in BC.none_stated(text)]
 
 
-def _told(fact):
-    """Printed and told, never measured: a part of the project, a dwelling's area, and what is for later or
-    only if possible, unless the check can look for the thing."""
+def _told(fact, read):
+    """Printed and told, never measured: a part of the project, a dwelling's area, a limit on a number that
+    another line adds to, and what is for later or only if possible, unless the check can look for the thing."""
     later = SPEC["when"].get(fact.get("when")) and not (fact["kind"] in ("rooms", "element", "basement", "annex") and _present_key(fact))
-    return narrowed(fact) or bool(later) or fact["kind"] == "room_area" and fact["role"] in SPEC["homes"]["roles"]
+    return narrowed(fact) or bool(later) or fact["kind"] == "room_area" and fact["role"] in SPEC["homes"]["roles"] \
+        or fact.get("bound") == "max" and _more(fact, read)
 
 
-def _beside(fact, read):
-    """What the other lines say of this one: «4 غرف + ماستر» is four besides the master, a storey said by
-    itself is no storey of «كل دور», and one flat described alone need not be as «كل شقة»."""
+def _beside(fact, read, row):
+    """What the other lines say of this one: «غرفة نوم كبيرة وغرفتين للعيال» is two at the least, «4 غرف +
+    ماستر» four besides the master, a storey said by itself is no storey of «كل دور», and one flat described
+    alone need not be as «كل شقة»."""
+    out = {}
+    if "value" in fact and "bound" not in fact and _more(fact, read):
+        only = {k: v for k, v in row.items() if k not in ("place", "when", "part_of", "side")}
+        out = {"bound": "min", "shown": BC.understood({**only, "source_id": MARK})}       # his number, in words
     if fact["kind"] not in ("rooms", "flats"):
-        return {}
+        return out
     scope = fact.get("scope")
     same = lambda f, role: f["kind"] == fact["kind"] and f.get("role") == role and not f.get("part_of")
-    out = {}
     for role, other, flag in (("bedroom", "master_bedroom", "master"), ("bathroom", "wc", "wc")):
         if fact.get("role") == role and any(same(f, other) and not narrowed(f) and f.get("scope") == scope for f in read):
             out[flag] = False
@@ -898,6 +903,26 @@ def _beside(fact, read):
     if scope in ("floor", "upper", "flat") and any(f.get("only") for f in alike):
         out["some"] = True
     return out
+
+
+def _more(fact, read):
+    """Does another line count more of the same things where this one counts, with neither inside the other?"""
+    if fact["kind"] not in _NAMED or refused(fact) or fact.get("part_of"):
+        return False
+    scope = fact.get("scope") or "building"
+    return any(f is not fact and f["kind"] == fact["kind"] and not refused(f) and not f.get("part_of")
+               and scope in ("building", f.get("scope")) and not (f.get("only") and scope in ("floor", "upper", "flat"))
+               and _counted_as(f, fact) for f in read)
+
+
+def _counted_as(one, other):
+    """Is a room of ``one`` among those the check counts for ``other``: the same thing, or a guests' bedroom
+    among the bedrooms? The masters and the WCs are told apart by their own marks."""
+    if (one.get("role"), one.get("name")) == (other.get("role"), other.get("name")):
+        return True
+    family = _selector(other).get("family") if one.get("role") in ROLES and other.get("role") in ROLES else None
+    return family in BC.FAMILIES and family != _selector(one).get("family") \
+        and any(BC.in_family({"role": role, "name": ROLES[one["role"]]["ar"]}, family) for role in (one["role"], ""))
 
 
 def _line(text, fact, read):
@@ -1115,11 +1140,12 @@ def _capacity(text, f, read):
 
 
 def _how_many(f, read):
-    """How many rooms a size is said of: with «كل واحدة», as many as the line that counts them."""
+    """How many rooms a size is said of: with «كل واحدة», as many as the line that counts them, and the
+    least of them where two lines do."""
     if not f.get("each"):
         return 1
     alike = lambda x: x["kind"] == "rooms" and all(x.get(k) == f.get(k) for k in ("role", "name", "scope", "only"))
-    return next((x["value"] for x in read if alike(x) and "value" in x), 1)
+    return min((x["value"] for x in read if alike(x) and "value" in x), default=1)
 
 
 def _room_size(text, f, read):

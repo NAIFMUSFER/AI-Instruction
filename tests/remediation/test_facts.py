@@ -593,6 +593,77 @@ def small_plan():
             "floors": {"ground": {"name": "الدور الأرضي", "rooms": [{"id": "majlis", "role": "majlis", "name": "المجلس", "rect": [0.0, 0.0, 5.0, 6.0]}]}}}
 
 
+def drawn(*rooms, upstairs=()):
+    """A plan with these (role, name) rooms on the ground storey, and those upstairs."""
+    plan, storeys = small_plan(), [rooms, upstairs][:2 if upstairs else 1]
+    plan["levels"] = [{"id": "L%d" % i, "index": i, "template": "t%d" % i, "elevation": 3.5 * i} for i in range(len(storeys))]
+    plan["floors"] = {"t%d" % i: {"name": "دور", "rooms": [{"id": "r%d-%d" % (i, k), "role": role, "name": name, "rect": [5.0 * k, 0.0, 4.0, 5.0]}
+                                                         for k, (role, name) in enumerate(storey)]} for i, storey in enumerate(storeys)}
+    return plan
+
+
+class TwoCountsOfOneThing(unittest.TestCase):
+    """He counts one thing in two breaths: neither number is the number of the plan, and the right plan stands."""
+
+    def found(self, text, facts, plan):
+        reading = read(text, *facts)
+        self.assertEqual([x["why"] for x in reading["lines"]], [[]] * len(facts))
+        rows, texts = F.rows(text, reading), {"read-%d" % x["n"]: x["text"] for x in reading["lines"]}
+        for row in rows:
+            self.assertEqual(BC.understood(row), texts[row["id"]])         # the list shows his number, with no «at least» he did not write
+        blocking, advisory = BC.check(plan, [r for r in rows if r["metric"] in BC.METRICS], text, absent=False)
+        return [x["message"] for x in blocking + advisory if x.get("code") == "REQUIREMENT_MISMATCH"]
+
+    def test_the_plan_he_asked_for_stands(self):
+        bed, bath, office = ("bedroom", "غرفة نوم"), ("bathroom", "حمام"), ("office", "مكتب")
+        rooms = lambda role, quote, n=None, **more: fact("rooms", quote, role=role, **({"value": n} if n else {}), **more)
+        for text, facts, plan in (
+                ("بيت فيه غرفة نوم كبيرة وغرفتين نوم للأولاد", [rooms("bedroom", "غرفة نوم كبيرة"), rooms("bedroom", "وغرفتين نوم", 2)], drawn(*[bed] * 3)),
+                ("حمام للضيوف وحمامين للأولاد وحمام للعاملة", [rooms("bathroom", "حمام للضيوف"), rooms("bathroom", "وحمامين", 2), rooms("bathroom", "وحمام للعاملة")],
+                 drawn(*[bath] * 4)),
+                ("مكتبين للمحاسبة و3 مكاتب للمبيعات", [rooms("office", "مكتبين", 2), rooms("office", "و3 مكاتب", 3)], drawn(*[office] * 5)),
+                ("4 غرف نوم وغرفة ضيوف", [rooms("bedroom", "4 غرف نوم", 4), rooms("guest_bedroom", "وغرفة ضيوف")],
+                 drawn(*[bed] * 4, ("guest_bedroom", "غرفة نوم الضيوف"))),
+                ("غرفتين نوم للضيوف، وبالدور الأول 3 غرف نوم", [rooms("bedroom", "غرفتين نوم للضيوف", 2), rooms("bedroom", "3 غرف نوم", 3, scope="storey:1", scope_quote="وبالدور الأول")],
+                 drawn(bed, bed, upstairs=[bed] * 3))):
+            with self.subTest(text):
+                self.assertEqual(self.found(text, facts, plan), [])
+                few = {**plan, "floors": {k: {**f, "rooms": f["rooms"][:1]} for k, f in plan["floors"].items()}}
+                self.assertTrue(self.found(text, facts, few))              # and one with a single room of them does not
+
+    def test_which_rows_they_change(self):
+        def bounds(text, *facts):
+            return [(r["metric"], r.get("bound"), r["shown"]) for r in F.rows(text, read(text, *facts))]
+        self.assertEqual(bounds("20 موقف للموظفين و10 مواقف للزوار", fact("parking", "20 موقف", value=20), fact("parking", "و10 مواقف", value=10)),
+                         [("stated_parking_count", "min", "20 موقف سيارة"), ("stated_parking_count", "min", "10 مواقف سيارات")])
+        self.assertEqual(bounds("7 فلل و20 شقة", fact("flats", "7 فلل", value=7), fact("flats", "و20 شقة", value=20)),
+                         [("stated_units_per_level", "min", "7 فلل"), ("stated_units_per_level", "min", "20 شقة")])
+        self.assertEqual(bounds("مصعدين للسكان ومصعد خدمة", fact("element", "مصعدين", role="lift", value=2), fact("element", "ومصعد خدمة", role="lift")),
+                         [("stated_space_present", "min", "مصعدان"), ("stated_space_present", "min", "موجود")])
+        # a part of the first, another storey and the masters beside them leave a number as he gave it
+        self.assertEqual(bounds("5 غرف نوم منها غرفتين تحت", fact("rooms", "5 غرف نوم", role="bedroom", value=5), fact("rooms", "منها غرفتين", role="bedroom", value=2, part_of=True)),
+                         [("stated_room_count", None, "5"), ("stated_room_count", None, "2")])
+        self.assertEqual(bounds("الدور الأرضي غرفة نوم والدور الأول 4 غرف نوم",
+                                fact("rooms", "غرفة نوم", role="bedroom", scope="storey:0", scope_quote="الدور الأرضي"),
+                                fact("rooms", "4 غرف نوم", role="bedroom", value=4, scope="storey:1", scope_quote="والدور الأول")),
+                         [("stated_room_count", "min", "غرفة نوم"), ("stated_room_count", None, "4")])
+        self.assertEqual(bounds("4 غرف نوم وماستر", fact("rooms", "4 غرف نوم", role="bedroom", value=4), fact("rooms", "وماستر", role="master_bedroom"))[0],
+                         ("stated_room_count", None, "4"))
+
+    def test_a_limit_on_one_of_them_is_told(self):
+        text = "غرفة نوم رئيسية تحت، وما تزيد غرف نوم الأولاد عن 3 غرف نوم، وغرفة نوم للجدة"
+        rows = F.rows(text, read(text, fact("rooms", "وما تزيد غرف نوم الأولاد عن 3 غرف نوم", role="bedroom", value=3, bound="max"),
+                                 fact("rooms", "وغرفة نوم للجدة", role="bedroom")))
+        self.assertEqual([(r["metric"], r["label"]) for r in rows], [("stated_told", "3 غرف نوم على الأكثر"), ("stated_room_count", "عدد غرف النوم")])
+
+    def test_a_size_of_each_counts_the_fewer(self):
+        text = "3 غرف نوم كل وحدة 5 × 5 وغرفتين نوم كل وحدة 4 × 4"
+        sizes = [r["count"] for r in F.rows(text, read(text, fact("rooms", "3 غرف نوم", role="bedroom", value=3), fact("room_size", "كل وحدة 5 × 5", role="bedroom", w=5, d=5, each=True),
+                                                       fact("rooms", "وغرفتين نوم", role="bedroom", value=2), fact("room_size", "كل وحدة 4 × 4", role="bedroom", w=4, d=4, each=True)))
+                 if r["metric"] == "stated_room_size_m"]
+        self.assertEqual(sizes, [2, 2])
+
+
 class Rows(unittest.TestCase):
     def test_every_metric_of_today_has_a_fact(self):
         self.assertEqual({m for m, _, _ in EVERY}, TODAY | NEW)
