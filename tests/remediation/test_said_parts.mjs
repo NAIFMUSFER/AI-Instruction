@@ -325,7 +325,38 @@ check('the second thing refused stays refused when what follows says nothing of 
     assert.deepEqual(list(text), ['✗' + text], text);
   assert.ok(!reviewBrief('فيلا دورين، ما ابي المسبح والملحق حاليا').questions.some(q => q.id === 'annexPlace'));
   for (const [text, want] of [['ما يكون فيها مسبح والحوش كبير', '✓الحوش كبير'], ['بدون قبو والصالة ٦ في ٨', '✓الصالة ٦ في ٨'], ['ما نحتاج المصعد والقبو ضروري', '✓القبو ضروري'],
-    ['بدون قبو والدرج عند المدخل', '✓الدرج عند المدخل'], ['لا داعي للمصعد والدرج مهم', '✓الدرج'], ['بدون مسبح والملحق الخارجي مطلوب', '✓الملحق الخارجي مطلوب']]) assert.ok(list(text).includes(want), text);
+    ['بدون قبو والدرج عند المدخل', '✓الدرج عند المدخل'], ['لا داعي للمصعد والدرج مهم', '✓الدرج مهم'], ['بدون المسبح والدرج في الوسط', '✓الدرج في الوسط'], ['بدون المسبح والصالة فيها دفاية', '✓الصالة فيها دفاية'], ['بدون مسبح والملحق الخارجي مطلوب', '✓الملحق الخارجي مطلوب']]) assert.ok(list(text).includes(want), text);
+});
+
+check('what belongs to the building after the second refused thing is not said of that thing', () => {
+  for (const [no, rest] of [['بدون المسبح والملحق', 'في حي الياسمين'], ['بدون المسبح والقبو', 'على ارض ٤٠٠ متر'], ['بدون المسبح والقبو', 'في الرياض'], ['بدون المسبح والقبو', 'في الفيلا'], ['بدون المسبح والقبو', 'مع ٥ غرف نوم'],
+    ['بدون المسبح والقبو', 'فيها مصعد'], ['بدون المسبح والقبو', 'ابي ٥ غرف نوم'], ['بدون المسبح والقبو', 'نحتاج ٥ غرف نوم'], ['بدون المسبح والمصعد', 'من دورين'], ['بدون المسبح والمصعد', 'مع حديقة ومواقف'], ['بدون المسبح والملحق', 'على شارع ١٥']]) {
+    const text = 'فيلا ' + no + ' ' + rest;
+    assert.ok(list(text).includes('✗' + no), text);
+    assert.ok(!reviewBrief(text).questions.some(q => q.id === 'annexPlace'), text);
+  }
+  assert.ok(list('فيلا بدون المسبح والملحق في الياسمين').includes('✗بدون المسبح والملحق في الياسمين'), 'a place nobody knows stays in sight with the refusal');
+  assert.deepEqual(list('فيلا لا داعي للمصعد'), ['✓فيلا', '✗لا داعي للمصعد']);
+});
+
+check('marks after the names say what marks before them say', () => {
+  for (const [text, yes, no] of [['فيلا دورين مسبح ❌ قبو ❌ مصعد ✅ حديقة ✅', ['مصعد', 'حديقة'], ['مسبح', 'قبو']], ['مصعد ✅ مسبح ❌ مجلس كبير وصالة', ['مصعد', 'مجلس كبير', 'صالة'], ['مسبح']],
+    ['مسبح ✅ مصعد ✅ قبو ❌ ملحق ❌', ['مسبح', 'مصعد'], ['قبو', 'ملحق']], ['فيلا دورين\nمسبح ❌\nقبو ❌\nمصعد ✅', ['مصعد'], ['مسبح', 'قبو']], ['مسبح ❌، قبو ❌، مصعد ✅', ['مصعد'], ['مسبح', 'قبو']],
+    ['❌ مسبح\n❌ قبو\n✅ مصعد', ['مصعد'], ['مسبح', 'قبو']], ['فيلا دورين ❌ مسبح ✅ مصعد', ['مصعد'], ['مسبح']], ['فيلا دورين ✅ مصعد ✅ حديقة ❌ قبو', ['مصعد', 'حديقة'], ['قبو']]]) {
+    const said = list(text);
+    for (const w of yes) assert.ok(said.includes('✓' + w), text + ' ' + w);
+    for (const w of no) assert.ok(said.some(q => q === '✗' + w + ' ❌' || q === '✗❌ ' + w), text + ' ' + w);
+  }
+});
+
+check('a refused list ends where he says something of a thing, at a storey, and at an empty line', () => {
+  for (const [text, yes, no] of [['بدون: مسبح، قبو، المجلس كبير والصالة مفتوحة على المطبخ', ['المجلس كبير', 'الصالة مفتوحة على المطبخ'], 'بدون: مسبح، قبو'], ['فيلا بدون: مسبح، قبو، والمصعد ضروري', ['المصعد ضروري'], 'بدون: مسبح، قبو'],
+    ['لا نبي:\nمسبح\nمصعد\n\nالدور الارضي: مجلس وصالة ومطبخ', ['مجلس', 'صالة', 'مطبخ'], 'لا نبي: مسبح مصعد'], ['لا نبي:\nمسبح\nمصعد\nالدور الاول: ٤ غرف نوم', ['٤ غرف نوم'], 'لا نبي: مسبح مصعد'],
+    ['بدون: المسبح الخارجي، القبو، الملحق', [], 'بدون: المسبح الخارجي، القبو، الملحق']]) {
+    const said = list(text);
+    for (const w of yes) assert.ok(said.includes('✓' + w), text + ' ' + w);
+    assert.ok(said.includes('✗' + no), text);
+  }
 });
 
 check('more ways of refusing, with no comma before them, and a refusal said twice is one line', () => {
@@ -343,6 +374,7 @@ check('a contradiction is asked when a reason or a refusal stands after the name
   for (const text of ['فيلا دورين مع مصعد لان امي كبيرة، بدون مصعد', 'فيلا مع مسبح بس صغير، بدون مسبح', 'فيلا بمسبح، بدون مسبح', 'فيلا مع مسبح. المسبح ما نبيه']) assert.ok(clash(text), text);
   for (const text of ['فيلا دورين المجلس بدون حمام، وحمام للضيوف جنب المدخل', 'فيلا فيها ملحق، الملحق بدون مطبخ، والبيت فيه مطبخ كبير', 'عمارة ٣ ادوار، دورين سكن ودور مكاتب',
     'العمارة اللي جنبي ٤ ادوار، ابي دورين', 'عمارة 3 أدوار على أرض 20 × 25 م، دورين كل دور شقتين والأرضي شقة واحدة كبيرة', 'مجمع: مبنى دورين، مبنى ٣ ادوار', 'بدون مسبح لان المسبح خطر على العيال', 'ما نبي مسبح لان امي تخاف من المسبح',
+    'فيلا دورين، الارضي بدون مطبخ والمطبخ فوق', 'فيلا دورين، الدور الثاني بدون مجلس، المجلس في الارضي', 'فيلا بدون مسبح، المسبح يحتاج صيانة',
     'فيلا مع مسبح، المسبح ما يكون قريب من المجلس']) assert.equal(clash(text), undefined, text);
   // a full professional description is stopped by nothing (tests/fixtures/briefs)
   for (const file of ['riyadh-apartment-ar.txt', 'riyadh-apartment-24x28-ar.txt', 'riyadh-apartment-courtyard-ar.txt', 'saudi-apartment-west-ar.txt'])
@@ -351,7 +383,14 @@ check('a contradiction is asked when a reason or a refusal stands after the name
   for (const [text, thing, left] of [
     ['فيلا مع مسبح (٤×٨) وحوش، ما ابي مسبح', 'مسبح (٤×٨)', 'فيلا مع حوش، ما ابي مسبح'],
     ['فيلا فيها مسبح، طوله ٨ متر وعرضه ٤، وبدون مسبح', 'مسبح، طوله ٨ متر وعرضه ٤', 'فيلا، وبدون مسبح'],
-    ['فيلا مع قبو فيه سينما ومستودع، بدون قبو', 'قبو فيه سينما ومستودع', 'فيلا، بدون قبو'],
+    // what comes after «و» may be a wish of its own: it is never dropped with the thing
+    ['فيلا مع قبو فيه سينما ومستودع، بدون قبو', 'قبو فيه سينما', 'فيلا مع مستودع، بدون قبو'],
+    ['فيلا دورين مع مصعد لان الوالدة كبيرة ومجلس رجال وصالة و٥ غرف نوم، بدون مصعد', 'مصعد لان الوالدة كبيرة', 'فيلا دورين مع مجلس رجال وصالة و٥ غرف نوم، بدون مصعد'],
+    ['فيلا مع قبو فيه مستودع ومجلس كبير وصالة ومقلط و٤ غرف نوم. القبو ما نبيه', 'قبو فيه مستودع', 'فيلا مع مجلس كبير وصالة ومقلط و٤ غرف نوم. القبو ما نبيه'],
+    ['فيلا فيها ملحق فيه غرفة ضيوف وحديقة ومواقف سيارتين، بدون ملحق', 'ملحق فيه غرفة ضيوف', 'فيلا فيها حديقة ومواقف سيارتين، بدون ملحق'],
+    ['فيلا فيها قبو فيه سينما وفيها مجلس وصالة، بدون قبو', 'قبو فيه سينما', 'فيلا فيها مجلس وصالة، بدون قبو'],
+    ['فيلا مع مصعد عشان الوالدة ومجلس، بدون مصعد', 'مصعد عشان الوالدة', 'فيلا مع مجلس، بدون مصعد'],
+    ['فيلا مع مصعد لان امي كبيرة وما تقدر تصعد الدرج، بدون مصعد', 'مصعد لان امي كبيرة وما تقدر تصعد الدرج', 'فيلا، بدون مصعد'],
     ['فيلا دورين مع مصعد لان امي كبيرة، بدون مصعد', 'مصعد لان امي كبيرة', 'فيلا دورين، بدون مصعد']]) {
     const q = clash(text);
     assert.ok(q.label.includes('«' + thing + '»'), q.label);
@@ -378,6 +417,21 @@ check('a building named in general with another use in it is not drawn as flats;
     assert.equal(apartmentFromBrief(text + size, {}, { fields: false }), null, text);
   for (const text of ['بناية ٣ ادوار كل دور شقتين مع مصعد وموقف سيارات', 'مبنى دورين كل دور شقتين'])
     assert.ok(apartmentFromBrief(text + size, {}, { fields: false })?.meta.acs_apartment, text);
+  // whatever is under the homes, known or not, a building named in general is not drawn as flats alone; an apartment
+  // building is, and what is not drawn is named in his words
+  const other = text => apartmentFromBrief(text + size, {}, { fields: false })?.meta.acs_apartment.understanding.not_drawn.filter(i => i.key === 'other_uses').map(i => i.text).join() ?? null;
+  for (const use of ['صالون نسائي', 'بقالة', 'مخبز', 'معمل أسنان', 'قاعة أفراح', 'نادي', 'حلاق', 'سكن عمال', 'مغسلة ملابس', 'ديوانية', 'عيادات', 'مخازن', 'مستودع', 'حضانة', 'بنك', 'كوفي', 'مطعم', 'مكاتب', 'ورشة', 'مسجد', 'مدرسة', 'فندق', 'محطة', 'معهد'])
+    for (const put of [`٣ أدوار تحت ${use} وفوق كل دور شقتين`, `٣ أدوار، الأرضي ${use} وفوقه كل دور شقتين`, `٣ أدوار، الدور الأرضي ${use} والباقي كل دور شقتين`]) {
+      assert.equal(other('مبنى ' + put), null, put);
+      assert.ok(other('عمارة ' + put).includes(use), put);
+    }
+  assert.match(other('مبنى ٣ أدوار تحت زحليقة وفوق كل دور شقتين'), /زحليقة/);
+  assert.equal(other('مبنى زحليقة دورين فيه شقتين'), null);
+  // an ordinary building of flats is still drawn, with nothing said about it
+  for (const text of ['مبنى جديد ٣ أدوار كل دور شقتين', 'مبنى عائلي ٣ أدوار كل دور شقتين', 'مبنى للاستثمار ٣ أدوار كل دور شقتين', 'مبنى للتأجير ٣ أدوار كل دور شقتين', 'بناية تلات طوابق كل طابق شقتين', 'أنا أبو محمد أبي مبنى ٣ أدوار كل دور شقتين',
+    'ياليت ترسمون لي مبنى ٣ أدوار كل دور شقتين', 'مبنى ٣ أدوار كل دور شقتين رقمي 0551234567', 'مبنى ٣ أدوار كل دور شقتين قريب من مدرسة وصيدلية', 'عمارة ٣ أدوار كل دور شقتين، كل شقة فيها مكتب صغير', 'عمارة ٣ أدوار بدون محلات كل دور شقتين',
+    'مبنى ٣ أدوار، الدور الأرضي شقتين والأول شقتين والثاني شقتين', 'عمارة ثلاث أدوار مع الأرضي، شقتين في كل دور', 'مبنى ٣ أدوار كل دور شقتين، الدور الأرضي فيه مدخل فخم ومواقف'])
+    assert.equal(other(text), '', text);
   const undrawn = apartmentFromBrief('عمارة ٣ ادوار صيدلية تحت وفوقها كل دور شقتين' + size, {}, { fields: false }).meta.acs_apartment.understanding.not_drawn;
   assert.match(undrawn.find(item => item.key === 'other_uses').text, /صيدلية.*شققًا فقط/);
 });

@@ -36,7 +36,7 @@ const TOPICS = [
   ['built', 'مساحة البناء', 'مساحه\\s+(?:ال)?(?:بناء|مبني|مباني)|مسطح\\S*(?!\\s+خضر|\\s+اخضر)(?:\\s+(?:ال)?بناء)?|مبناه|مبناها|بناها?(?=\\s+[0-9])'],
   ['yard', 'الحوش والحديقة', 'حوش|حديقه|حدايق|فناء|احواش|جلسه\\s+خارجيه|جلسات\\s+خارجيه|شواي\\S*|مشب|عشب|اشجار|نخل|نخيل|مزروع\\S*|مسطحات\\s+خضرا\\S*|مسطح\\s+اخضر|نجيل\\S*'],
   ['levels', 'الأدوار', `${FLOOR}(?:\\s+(?:ال)?(?:ارضي|اول|ثاني|ثالث|رابع|خامس|اخير|علوي|سفلي|واحد|متكرر|سكني|تجاري))*(?:\\s+و(?:ال)?(?:اول|ثاني|ثالث|رابع|علوي|متكرر)(?![\\p{L}\\p{N}]))*|ارضي(?:\\s+و\\s*(?:ال)?(?:اول|ثاني|ثالث|رابع|علوي|متكرر|ميزانين)(?![\\p{L}\\p{N}]))+|(?<=ال)ارضي|(?:اول|ثاني|ثالث|رابع)(?=\\s*(?:$|و))|ميزانين|بيلوتي`],
-  ['land', 'الأرض', 'ارض|ارضي|ارضها|ارضه|قطعه\\s+(?:ال)?ارض|قطعه|موقع|مساحه\\s+(?:ال)?ارض'],
+  ['land', 'الأرض', '(?!ارض(?:ها|ه)\\s+(?:رخام|بورسلان|باركيه|سيراميك|خشب|حجر|موكيت|بلاط|جرانيت|مبلط\\S*|مفروش\\S*|نجيل))(?:ارض|ارضي|ارض(?:ها|ه))|قطعه\\s+(?:ال)?ارض|قطعه|موقع|مساحه\\s+(?:ال)?ارض'],
   ['annex', 'الملحق', 'ملحق|ملحقين|ملاحق|بيت\\s+(?:ال)?شعر|روف|غرفه\\s+(?:ب|في\\s+|علي\\s+)(?:ال)?سطح'],
   ['basement', 'القبو', 'قبو|قبوين|بدروم|سرداب|تسويه'],
   ['roof', 'السطح', 'سطح|سطوح'],
@@ -69,7 +69,7 @@ const TOPICS = [
   ['privacy', 'الخصوصية', 'خصوصيه|فصل\\s+(?:ال)?(?:رجال|نساء|ضيوف)|عزل\\s+(?:ال)?(?:رجال|نساء)'],
   ['windows', 'الإضاءة والنوافذ', 'اضاءه|تهويه|نوافذ|نافذه|شباك|شبابيك|دريشه|درايش|زجاج|منور|بلكون\\S*|شرفه|شرفات|تراس'],
   ['style', 'الطابع', 'مودرن|حديث|حديثه|عصري|عصريه|كلاسيك\\S*|نجدي\\S*|حجازي\\S*|اندلسي\\S*|تراثي\\S*|نيوكلاسيك|فخم|فخمه|حلو|حلوه|جميل|جميله|مميز|مميزه|بسيط|بسيطه|اقتصادي\\S*|فاخر\\S*|راقي|راقيه|انيق|انيقه|مرتب|مرتبه|كشخه'],
-  ['finish', 'المواد والتشطيب', 'حجر|رخام|خشب\\S*|تشطيب\\S*|دهان\\S*|سيراميك|بورسلان|الوان|لون|كلادينج'],
+  ['finish', 'المواد والتشطيب', 'حجر|رخام|باركيه|موكيت|بلاط|جرانيت|خشب\\S*|تشطيب\\S*|دهان\\S*|سيراميك|بورسلان|الوان|لون|كلادينج'],
   ['rooms', 'الغرف', `غرف|غرفه|غرفتين|غرفتان|غرفتا`],
   ['rent', 'الاستعمال', 'تاجير|ايجار|للايجار|استثمار\\S*|سكن\\s+خاص|للبيع|للسكن'],
   ['city', 'المكان', CITY + '|حي\\s+\\S+|مخطط\\s+[0-9]+'],
@@ -124,15 +124,26 @@ const FILLER = new RegExp('^[وفبلك]?(?:ال)?(?:' + ['السلام', 'سل�
 const isFiller = w => FILLER.test(w) || WANT.test(w) || /^[^\p{L}\p{N}]+$/u.test(w);
 const BREAK = /[،,;؛:\n!?؟()«»"+]|\.(?!\d)|-(?=\s)/u;
 
+// «مسبح ❌ قبو ❌ مصعد ✅»: the marks of this line stand after the names, not before them («❌ مسبح ❌ قبو»)
+const CROSS = '❌✖✗✘🚫⛔', TICK = '✅✔☑', MARK = new RegExp(`[${CROSS}${TICK}]`, 'u'), BUILDING = new Set(['type', 'levels', 'city', 'style', 'land', 'size', 'area', 'corner', 'street']);
+function marksAfter(line) {
+  const first = line.search(MARK), lead = first < 0 ? '' : line.slice(0, first);
+  if (!/\p{L}/u.test(lead)) return false;
+  if (!/[\p{L}\p{N}]/u.test(line.split(MARK).pop())) return true;
+  const said = saidParts(lead).parts.reduce((a, p) => a && a.end > p.end ? a : p, null);
+  return !!said && !BUILDING.has(said.ids[0]);
+}
+
 function tokens(text) {
-  const out = [];
-  let last = 0;
+  const out = [], marked = new RegExp(`[${CROSS}]`, 'u').test(text) ? text.split('\n').map(line => MARK.test(line) && marksAfter(line)) : [];
+  let last = 0, row = 0;
   for (const m of text.matchAll(/[0-9٠-٩]+(?=\p{L}{3})|[\p{L}\p{M}\p{N}\u200b-\u200f]+(?:[.,،٫][0-9٠-٩]+)*(?:²)?|[×*]|[❌✖✗✘🚫⛔]/gu)) {
     const between = text.slice(last, m.index);
     last = m.index + m[0].length;
-    // «❌ مسبح»: the mark says «بدون»
-    const crossed = /^[❌✖✗✘🚫⛔]$/u.test(m[0]);
-    out.push({ w: crossed ? 'بدون' : norm(m[0]), start: m.index, end: last, breaks: !out.length || crossed || /[✅✔☑]/u.test(between) || BREAK.test(between), stop: /[\n.!?؟؛]/u.test(between), asked: /[?؟]/u.test(between), colon: between.includes(':'), line: between.includes('\n'), bullet: /\n\s*[-–•*]/u.test(between) });
+    if (marked.length) row += between.split('\n').length - 1;
+    // «❌ مسبح»: the mark says «بدون»؛ «مسبح ❌»: it says «لا»
+    const crossed = CROSS.includes(m[0]);
+    out.push({ w: crossed ? marked[row] ? 'لا' : 'بدون' : norm(m[0]), start: m.index, end: last, breaks: !out.length || crossed || (marked[row] && out[out.length - 1].mark) || /[✅✔☑]/u.test(between) || BREAK.test(between), mark: crossed, stop: /[\n.!?؟؛]/u.test(between), asked: /[?؟]/u.test(between), colon: between.includes(':'), line: between.includes('\n'), gap: /\n\s*\n/u.test(between), bullet: /\n\s*[-–•*]/u.test(between) });
   }
   // «ما أدري وش أبني»: not knowing is no refusal
   out.forEach((x, i) => { if (/^[وف]?ما$/u.test(x.w) && /^(?:ادري|اعرف|عرفت|اعلم|قررت|حددت)$/u.test(out[i + 1]?.w || '')) x.w = out[i + 1].w = 'ممكن';
@@ -212,11 +223,70 @@ function opening(t, at, floor, prev = null) {
 // Whether his wish opens what follows: «ونبي …»، «مع …».
 const wished = (t, a, b) => !refused(t, a, b) && t.slice(a, b).some(x => (WANT.test(x.w) && !/^[وف]?[يت]كون\S*$/u.test(x.w)) || /^و?مع$/u.test(x.w) || /^(?:ال)?مطلوب$/u.test(x.w));
 // Whether the words after a name say something of it («والحوش كبير»، «والدرج عند المدخل»), not only which one it is.
-const STATES = /^(?:[0-9]\S*|(?:كبير|صغير|واسع|وسيع|طويل|عريض|ضيق|مفتوح|مقفل|مغلق|منفصل|مفصول|مستقل|خاص|حديث|فخم|مرتب|بسيط|عالي|لازم|ضروري|مطلوب|مهم|اساسي|اكيد|داخلي|خارجي|شمالي|جنوبي|شرقي|غربي)ه?|(?:[انتي]?(?:بغ|بي)[يا]?|[انتي](?:ريد|حتاج|كون|صير|فتح|طل|شرف))\S*|م?طله?|عند|علي|جنب|بجنب|بجانب|قريبه?|بعيده?|قدام|امام|خلف|ورا|تحت|فوق|داخل|بين|لل\S+|(?:ب|و)?(?:عرض|طول|عمق|ارتفاع|مساح|مقاس|ابعاد)\S*|مع|من|في(?:ه|ها)?|ما|مو|بدون)$/u;
+const STATES = /^(?:[0-9]\S*|(?:كبير|صغير|واسع|وسيع|طويل|عريض|ضيق|مفتوح|مقفل|مغلق|منفصل|مفصول|مستقل|خاص|حديث|فخم|مرتب|بسيط|عالي|لازم|ضروري|مطلوب|مهم|اساسي|اكيد|داخلي|خارجي|شمالي|جنوبي|شرقي|غربي)ه?|(?:[انتي]?(?:بغ|بي)[يا]?|[انتي](?:ريد|حتاج|كون|صير|فتح|طل|شرف))\S*|م?طله?|عند|جنب|بجنب|بجانب|قريبه?|بعيده?|قدام|امام|خلف|ورا|تحت|فوق|داخل|بين|لل\S+|(?:ب|و)?(?:عرض|طول|عمق|ارتفاع|مساح|مقاس|ابعاد)\S*|ما|مو|بدون)$/u;
+// «والحوش في الخلف»، «والدرج من الداخل» say where it is; «… في حي الياسمين»، «… من دورين» are the building's
+const SPOT = /^(?:ال|لل)?(?:وسط|نص|منتصف|خلف|خلفيه?|امام|اماميه?|زاويه|طرف|جنب|جهه|يمين|يسار|داخل|خارج|برا|شمال|جنوب|شرق|غرب|مدخل|مدخلها?|نهايه|اخر|سطح|حوش|صاله|شارع)$/u;
 function states(t, a, b) {
+  const own = t[a - 1]?.w || '';
   while (a < b && /^ال/u.test(t[a].w)) a++;
-  if (a >= b || (/^(?:في|من)$/u.test(t[a].w) && /^(?:(?:ال)?(?:وقت|حقيقه|نهايه|بدايه|واقع|اساس|اصل)|غير|فضلك\S*)$/u.test(t[a + 1]?.w || ''))) return false;
-  return STATES.test(t[a].w) || NUMBER.test(t[a].w);
+  if (a >= b) return false;
+  const w = t[a].w, next = a + 1 < b ? t[a + 1].w : '';
+  if (/^(?:في|من|علي)$/u.test(w)) return SPOT.test(next);
+  if (/^(?:فيه|فيها)$/u.test(w)) return !!next && /ه$/u.test(own) === (w === 'فيها');
+  // «والمجلس ٥ × ٦»؛ «والقبو ٤٠٠ متر» is the land's
+  if (/^[0-9]/u.test(w)) return /^(?:×|\*|x|في)$/u.test(next) || (/^(?:متر|م)$/u.test(next) && Number(w) < 100);
+  return STATES.test(w) || NUMBER.test(w);
+}
+
+// The trades and services people put under their flats, by name.
+const TRADES = 'بقاله|بقالات|تموينات|(?:ميني\\s+|سوبر\\s*)?ماركت|سوبرماركت|دكان|دكاكين|بوتيك|كشك|كوفي(?:\\s+شوب)?|كوفيه|كافيه|كافيهات|مقهي|مقاهي|بنشر|حلاق|حلاقه|كوافير\\S*|مشغل|صيدليات|عيادات|مستوصف|مجمع\\s+طبي|حضانه|حضانات|روضه|معهد|بنك|صراف\\S*|شركه|شركات|جمعيه\\s+\\S+|صالون\\s+(?:نساي\\S*|نسايي|رجالي|حلاقه|تجميل)|ورش';
+const HOUSE = /^[وفبلك]*(?:ال|لل)?(?:مبني|مباني|بنايه|بنايات|عمار\S*|برج|ابراج|مجمع|مشروع|بيت|بيوت|منزل|فيلا|فله|فلل|دو?بلكس|استراحه|شاليه\S*|سكن\S*)/u;
+const TRADE = new RegExp(`^(?:${CLITIC})(?:مغسله\\s+(?:سيارات|ملابس)|مطبخ\\s+(?:ذبايح|ولايم)|ا?ستديو\\s+تصوير|صاله\\s+(?:العاب|رياضيه|افراح)|قاعه\\s+(?:افراح|مناسبات)|سكن\\s+(?:عمال|عماله|طالبات|طلاب|موظفين)|مركز\\s+\\S+|مكتب\\s+(?:عقار\\S*|محاماه|هندسي|سفر\\S*|استقدام|محاسب\\S*)|بوفيه|${TRADES})(?![\\p{L}\\p{N}])`, 'u');
+const WHERE = /^[وف]?(?:قريب\S*|قرب|جنب|بجنب|بجانب|بجوار|مقابل|امام|قدام|خلف|ورا|وراء|بين|حول|مطل\S*|يطل|تطل)$/u, BELOW_IT = /^[وفب]?(?:ال)?(?:تحت|تحته|تحتها|اسفل|ارضي)$/u;
+const PLAIN = /^[وفبل]?(?:ال)?(?:جديد|عايلي|خاص|مستقل|واحد|سكني|تجاري|كبير|صغير|واسع|عالي|طويل|عريض|نظيف|مرتب|ممتاز|محترم|باقي|كامل\S*|كله|نفس\S*|يكون\S*|تكون\S*|بيكون|مشترك|متكرر|اخير|ثاني?|اول|ثالث|رابع|علوي|سفلي|شامل|ارضي)(?:ه|يه|ا)?$/u;
+/** What he puts on the storeys of a building of flats that is no home: {uses, strange, kind}. ``uses`` are its names in
+ *  his words («عيادات», «بقالة»), ``strange`` the words there that no heading knows, and ``kind`` is the word that
+ *  says what a building named in general is («مبنى زحليقة») when nobody here knows it. What he rules out, and what only
+ *  says where the land is («قريب من مدرسة وصيدلية»), is left out. */
+export function besidesHomes(text) {
+  const t = tokens(String(text ?? '')), out = { uses: [], strange: [], kind: false }, no = saidParts(text).parts.filter(p => p.negated);
+  let near = false, listed = false, storey = false, ground = false, named = false, onIt = false;
+  const quote = (a, b) => String(text).slice(t[a].start, t[b - 1].end).replace(/\s+/gu, ' ').replace(/^و(?=\p{L}{3})/u, '');
+  for (let i = 0; i < t.length; i++) {
+    const w = t[i].w, first = named, fresh = onIt && (!t[i].breaks || t[i].colon);
+    named = onIt = false;
+    // «تحت: بقالة، مخازن»: a list after a colon is all there; otherwise the place ends with its clause
+    if (t[i].breaks) { near = false; if (t[i].colon) listed = storey; if (t[i].stop || !listed) { if (!t[i].colon) storey = ground = listed = false; } }
+    if (no.some(p => t[i].start >= p.start && t[i].start < p.end)) continue;
+    if (WHERE.test(w)) { near = true; continue; }
+    // «٣ أدوار مع الأرضي» counts it, and puts nothing on it
+    if (BELOW_IT.test(w) && !/^و?(?:مع|غير|شامل\S*|فيها|فيهم|عدا)$/u.test(t[i - 1]?.w || '')) { storey = ground = onIt = true; near = false; continue; }
+    let end = i + 1;
+    while (end < t.length && end < i + 8 && !t[end].breaks) end++;
+    const rest = words(t, i, end), scope = SCOPE.exec(rest)?.[0];
+    if (scope) { storey = /دور|طابق|ارضي|اول|ثاني|ثالث/u.test(scope); near = false; ground = onIt = /ارضي/u.test(scope) && !joined(w); i += scope.trim().split(' ').length - 1; continue; }
+    const trade = TRADE.exec(rest)?.[0], topic = !trade && MATCH.find(x => x.re.test(rest)), said = trade || topic?.re.exec(rest)[0];
+    if (said) {
+      const n = said.trim().split(' ').length, id = topic?.id, home = id === 'type' && HOUSE.test(w);
+      const room = /^[وفبل]*(?:ال)?مستودعا?$/u.test(w) && /^(?:صغير|منزلي|خاص|لل(?:شقه|منزل|تخزين))/u.test(t[i + n]?.w || '');
+      if (!near && !room && (trade || (id === 'type' && !home) || ['shops', 'uses', 'docks', 'racks'].includes(id) || (id === 'offices' && !/^[وفبل]?(?:ال)?مكتب$/u.test(w)) || (id === 'school' && !/مصلي/u.test(w)) || (id === 'pitch' && !/غرف/u.test(w))
+        || (ground && (['store', 'staff', 'offices'].includes(id) || /ديواني/u.test(w))))) out.uses.push(quote(i - (/^و?(?:صاله|قاعه|غرفه)$/u.test(t[i - 1]?.w || '') && !t[i].breaks ? 1 : 0), i + n));
+      named = home && /^[وفبل]*(?:ال)?(?:مبني|بنايه)$/u.test(w) && n === 1;
+      if (['flats', 'bedrooms', 'living', 'majlis'].includes(id)) storey = ground = false;
+      if (id === 'levels' && /ادوار (?:ال)?ارضي$/u.test(said)) storey = ground = onIt = true;
+      i += n - 1; continue;
+    }
+    if (ground && !near && /^(?:ال)?تجاري(?:ه)?$/u.test(w)) { out.uses.push(quote(i, i + 1)); continue; }
+    if (isFiller(w) || PLAIN.test(w) || STATES.test(w) || NUMBER.test(w) || /[0-9]/u.test(w) || [NOT, AHEAD, JOIN, LIMIT, GOES_ON].some(x => x.test ? x.test(w) : x(w)) || PLACED.test(w) || /^(?:×|\*|x|م|متر|مترا|م2|م²)$/u.test(w)) { named = first && isFiller(w) && w.length < 2; onIt = fresh; continue; }
+    if (first) out.kind = true;
+    // «تحت زحليقة وفوق كل دور شقتين»: the whole of what stands there, not the first word of a sentence («في الأرضي استخدم …»)
+    else if (fresh && !near) {
+      const ends = k => k >= t.length || t[k].breaks || /^و(?:فوق\S*|باقي|الباقي|البقيه|كل|لكل|ال(?:اول|ثاني|علوي)|شقق?|شقتين)$/u.test(t[k].w);
+      const n = ends(i + 1) ? 1 : ends(i + 2) && i + 2 < t.length && !t[i + 2].breaks ? 2 : 0;
+      if (n) out.strange.push(quote(i, i + n));
+    }
+  }
+  return { uses: [...new Set(out.uses)], strange: [...new Set(out.strange)], kind: out.kind };
 }
 
 /* The names of parts in one clause, in order; a scope («الدور الأول») is a head that names a place. */
@@ -236,7 +306,8 @@ function headsOf(t, from, to) {
     const topic = MATCH.find(x => x.re.test(rest));
     if (!topic) continue;
     const n = topic.re.exec(rest)[0].trim().split(' ').length, own = prev && !prev.scope;
-    const purpose = own && (/^لل/u.test(t[i].w) || (/^ل/u.test(t[i].w) && ['people', 'access'].includes(topic.id)));
+    // «فيلا لا داعي للمصعد»: the lift is refused, not the villa's purpose
+    const purpose = own && !refused(t, prev.to, i) && (/^لل/u.test(t[i].w) || (/^ل/u.test(t[i].w) && ['people', 'access'].includes(topic.id)));
     // «معرض على الشارع مساحته …»: the street says where the showroom is
     const onStreet = own && topic.id === 'street' && INSIDE.has(prev.id) && /(?:^| )[وف]?(?:علي|من)$/u.test(before);
     // «مجلس له مدخل خاص»، «الوالدة تبي غرفتها تحت مع حمام»: what belongs to the part before it
@@ -247,7 +318,9 @@ function headsOf(t, from, to) {
     if (!own && WHOLE.has(topic.id) && (/(?:^| )(?:في)$/u.test(before) || /^بال/u.test(t[i].w)) && refused(t, from, i) && t.slice(i + n, to).some((x, k) => MATCH.some(m => m.re.test(words(t, i + n + k, Math.min(to, i + n + k + 8)))))) { i += n - 1; continue; }
     // «مدرسة بنات»، «قصر فخم ٢٠٠٠ متر»
     if (own && prev.id === 'type' && prev.to === i && topic.id === 'people' && /مدرس|روض|كليه/u.test(words(t, prev.at, prev.to))) { prev.to = i + n; i += n - 1; continue; }
-    if (own && (placed(before) || barred || purpose || onStreet || theirs || (SIZED.has(topic.id) && !(WHOLE.has(prev.id) && !heads.some(h => h.scope)) && !SIZED.has(prev.id)))) { i += n - 1; continue; }
+    // «مبنى ٣ ادوار تحت بقالة»: under the building there is a thing of its own
+    const under = own && topic.id === 'type' && WHOLE.has(prev.id) && /(?:^| )تحت$/u.test(before) && !/^(?:ال|لل)/u.test(t[i].w) && !DWELLING.test(t[i].w);
+    if (own && ((placed(before) && !under) || barred || purpose || onStreet || theirs || (SIZED.has(topic.id) && !(WHOLE.has(prev.id) && !heads.some(h => h.scope)) && !SIZED.has(prev.id)))) { i += n - 1; continue; }
     if (own && prev.id === topic.id && i > prev.to && t.slice(prev.to, i).every(x => NUMBER.test(x.w) && !joined(x.w))) { prev.to = i + n; i += n - 1; continue; }
     // «مساحة صالة التخزين»، «أبواب التحميل»: two names side by side, one thing
     if (own && prev.to === i && !joined(t[i].w)) {
@@ -315,6 +388,7 @@ export function saidParts(text) {
     while (to < t.length && !t[to].breaks) to++;
     if (t[from].stop && !(across && t[from].line)) where = '';
     if (over && t[from].stop && !(over.lines && t[from].line && t[from].bullet === over.bullet && !t[from + 1]?.w.match(/^[0-9]/u))) over = null;
+    if (over?.part && t[from].gap) over = null;
     // «زحليقة بين الدورين»: the thing itself has no name here, and the place alone is not what he asked for
     let heads = headsOf(t, from, to);
     if (heads.length === 1 && !heads[0].scope && !SIZED.has(heads[0].id) && unnamed(words(t, from, heads[0].at), heads[0].id === 'people' && /^[وف]?لل/u.test(t[heads[0].at].w))) heads = [];
@@ -350,6 +424,8 @@ export function saidParts(text) {
     if (t[from].stop && heads.some(h => !h.scope && !INSIDE.has(h.id))) where = '';
     heads.forEach((h, k) => {
       let a = starts[k], b = k + 1 < heads.length ? starts[k + 1] : to;
+      // «لا نبي:⏎مسبح⏎مصعد⏎الدور الأول: ٤ غرف»
+      if (h.scope && over?.part && !k && t[from].line) over = null;
       if (h.scope) {
         const named = quoteOf(h.at, h.to).replace(/^و?(?:ب(?=ال))?(?=ال|كل|لل|بال)/u, '');
         const over = k + 1 < heads.length || (t[to]?.colon && !(/^[0-9]+$/u.test(t[to].w) && (to + 1 === t.length || t[to + 1].breaks)));
@@ -360,10 +436,9 @@ export function saidParts(text) {
         if (!h.label) Object.assign(h, /وحده/u.test(norm(named)) ? { id: 'flats', label: 'الوحدات' } : { label: 'الأدوار' });
       }
       // «بدون: مسبح، قبو، ونبي مجلس»، «بدون: مسبح، قبو، فيلا دورين»: what he asks for is no longer in the refused list
-      if (over && (wished(t, a, h.at) || (h.id === 'type' && DWELLING.test(t[h.at].w)) || (h.id === 'levels' && (/[يا]ن$/u.test(t[h.at].w) || t.slice(a, h.at + 1).some(x => NUMBER.test(x.w)))))) over = null;
+      if (over && (wished(t, a, h.at) || (h.id === 'type' && DWELLING.test(t[h.at].w)) || (over.part && /^و?ال/u.test(t[h.at].w) && states(t, h.to, b)) || (h.id === 'levels' && (/[يا]ن$/u.test(t[h.at].w) || t.slice(a, h.at + 1).some(x => NUMBER.test(x.w)))))) over = null;
       while (a < h.at && isFiller(t[a].w) && !NOT.test(t[a].w) && !AHEAD.test(t[a].w) && !/^[وف]?غير$/u.test(t[a + 1].w)) a++;
-      const whole = b;
-      while (b > h.to && (JOIN.test(t[b - 1].w) || (isFiller(t[b - 1].w) && !/^(?:لازم|ضروري|مطلوب)$/u.test(t[b - 1].w)))) b--;
+      while (b > h.to && (JOIN.test(t[b - 1].w) || (isFiller(t[b - 1].w) && !/^(?:لازم|ضروري|مطلوب|مهم)$/u.test(t[b - 1].w)))) b--;
       if (b <= a) return;
       // «فيلا مع مهبط طائرة»، «دورين وزحليقة بين الدورين»: what comes with the whole building is a thing of its own
       if (WHOLE.has(h.id) && !h.scope) {
@@ -377,7 +452,7 @@ export function saidParts(text) {
       // «بدون مسبح وملعب»: one refusal over both, or only the first? His words stay together.
       // «ما يكون فيها مسبح والحوش كبير»: something said of the second is not ruled out with the first
       // «ما نحتاج القبو والمصعد نهائيا»، «بدون الملحق والمسبح الخارجي» say nothing of it
-      const told = /^وال/u.test(t[h.at].w) && open && !open.ids.includes(h.id) && states(t, h.to, whole);
+      const told = /^وال/u.test(t[h.at].w) && open && !open.ids.includes(h.id) && states(t, h.to, b);
       if (over && !h.scope && !negated && a === h.at) {
         if (!over.part) { over.part = { ids: [h.id], label: h.label, where: '', quote: quoteOf(over.a, b), negated: true, list: true, name: quoteOf(h.at, h.to), a: over.a, b, lead: joined(t[over.a].w) }; grow(over.part, b); parts.push(over.part); return; }
         if (parts[parts.length - 1] === over.part) { over.part.ids.push(h.id); if (!over.part.label.split('، ').includes(h.label)) over.part.label += '، ' + h.label; grow(over.part, b); return; }

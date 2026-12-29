@@ -388,10 +388,11 @@ _SEATS = r"ل\s*\d{1,3}\s+(?:اشخاص|شخص|افراد|فرد)(?![\w])"
 _EACH = r"[،,]\s*كل\s+(?:واحد[هة]?|منها|منهما)(?:\s+(?:منها|منهما))?"
 # «مسبح (استراحة صغيرة) مقاسها 10.4 × 8.3 م» is the building's size, not the pool's.
 _BUILDING_SAID = re.compile(r"(?<![\w])(?:ال)?(?:استراحه|فيلا|مبني|عماره|منزل|بيت|ارض|مشروع|بناء)(?![\w])")
-# «٤ غرف نوم والارض ٢٠×٣٠», «صالة وارضي ١٥ في ٢٥»: joined by «و» the size is the land's or the building's, never the
-# room's before it (visitor check 2026-12-29). «الدور الارضي» names a storey.
-_JOINED_SAID = re.compile(r"(?<![\w])(?:و(?:ال)?(?:استراحه|فيلا|مبني|عماره|منزل|بيت|ارض|مشروع|بناء|قطعه)|و?ارض(?:نا|ه|ها|هم)|وارضي"
-                          r"|وال(?:موقع|بلوك))(?![\w])")
+# «٤ غرف نوم والارض ٢٠×٣٠», «صالة وارضي ١٥ في ٢٥», «غرف نوم وابعاد ارضي ٢٠×٣٠»: the size is the land's or the
+# building's, never the room's before it (visitor check 2026-12-29). «الدور الارضي» names a storey, «مجلس ارضه رخام
+# ٥×٦» a floor.
+_JOINED_SAID = re.compile(r"(?<![\w])(?:و(?:ال)?(?:استراحه|فيلا|مبني|عماره|منزل|بيت|ارض|مشروع|بناء)|(?:ال|و|وال)?(?:قطعه|بلك|بلوك)|والموقع"
+                          r"|و?ارضنا|وارض(?:ه|ها|هم)(?=\s*$)|وارضي|(?:ال|و)*(?:ابعاد|مساحه|مقاس|مقاسات|حدود|عرض|طول)\s+ارض(?:ي|ه|ها|هم))(?![\w])")
 # FB-05 (D1-06): «مجلس الرجال: 5.75 × 5.50 م» names the room before a colon and its size right after
 # it («بأربع غرف نوم: مجلس 3.6 × 4» lists rooms: the size is the majlis's), and «٤ على ٥ م» says
 # the size with «على» (read only when a unit in metres follows the second side).
