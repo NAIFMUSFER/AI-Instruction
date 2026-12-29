@@ -229,10 +229,11 @@ export function stationaryControls({THREE, renderer, camera, player, vr, modelRe
    walker pressing straight on against the last few centimetres of a table or a door's jamb stood
    there for good (the owner's own block, 28 Dec 2026: a console 4 cm into the way to the stair).
    Where going up to WALK_ASIDE to one side lets the walker pass, the step goes that way instead,
-   at the pace it had, as a person steps round a table; a wall, or a piece wider than that, stops it.
+   at the pace it had, as a person steps round a table their shoulder would touch. It is half the
+   body's width: what stands before the walker's middle, a wall beside a door too, stops it.
    from, to: the step asked for; next: where it got ({x, z}); hit(x, z): a walker there touches
    something. */
-export const WALK_ASIDE = .35, WALK_PAST = .3;
+export const WALK_ASIDE = .28, WALK_PAST = .3;
 export function stepAside(from, to, next, hit) {
   const dx = to.x - from.x, dz = to.z - from.z, onX = Math.abs(dx) >= Math.abs(dz);
   const [ahead, side] = onX ? [dx, dz] : [dz, dx], length = Math.hypot(dx, dz);

@@ -834,12 +834,6 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     for(const mesh of stairFloors){const {level,room}=mesh.userData.acsViewerIdentity,key=level+'|'+room;if(level===null)continue;if(!byRoom.has(key))byRoom.set(key,{level,box:new THREE.Box3()});byRoom.get(key).box.union(mesh.userData.acsBox);}
     for(const {level,box} of byRoom.values()){if(!stairVoids.has(level))stairVoids.set(level,[]);stairVoids.get(level).push([box.min.x,box.min.z,box.max.x,box.max.z,box.max.y]);}
   }
-  // The file's own storeys: their index, kind and floor height.
-  const levelRows=[original.scenes?.[original.scene??0]?.extras?.acs_levels].filter(Array.isArray).flat();
-  // A stair's last steps are shown with the storey they come up to as well (core/stair-parts.mjs).
-  const arriving=arrivingParts(stairParts.filter(mesh=>mesh.userData.acsStairOwn&&mesh.userData.acsViewerIdentity.level!==null).map(mesh=>({item:mesh,level:mesh.userData.acsViewerIdentity.level,room:mesh.userData.acsViewerIdentity.room,top:mesh.userData.acsBox.max.y})),
-    [...levels.keys()].map(index=>{const at=levelRows.find(row=>row?.index===index)?.elevation_m;
-      return [index,Number.isFinite(at)?at:Math.max(...meshes.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='FLOOR'&&mesh.userData.acsViewerIdentity.level===index).map(mesh=>mesh.userData.acsBox.max.y))];}));
   const builtCenter=built.getCenter(new THREE.Vector3()),builtSize=built.getSize(new THREE.Vector3());
   // Entrance side: exterior doors on the building perimeter decide which facade
   // the hero/street cameras face. This only chooses a camera; it adds no geometry.
@@ -878,8 +872,13 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // counted, exported or added to the approved mesh list.
   // Only the compiler's explicit canonical level kind identifies a roof. Names
   // such as roof_bedroom remain ordinary occupied spaces when no kind is declared.
+  const levelRows=[original.scenes?.[original.scene??0]?.extras?.acs_levels].filter(Array.isArray).flat();
   const roofLevels=new Set(levelRows.filter(row=>Number.isSafeInteger(row?.index)&&row.kind==='roof'&&levels.has(row.index)).map(row=>row.index));
   const isRoofRow=row=>roofLevels.has(row.identity.level);
+  // A stair's last steps are shown with the storey they come up to as well (core/stair-parts.mjs).
+  const arriving=arrivingParts(stairParts.filter(mesh=>mesh.userData.acsStairOwn&&mesh.userData.acsViewerIdentity.level!==null).map(mesh=>({item:mesh,level:mesh.userData.acsViewerIdentity.level,room:mesh.userData.acsViewerIdentity.room,top:mesh.userData.acsBox.max.y})),
+    [...levels.keys()].map(index=>{const at=levelRows.find(row=>row?.index===index)?.elevation_m;
+      return [index,Number.isFinite(at)?at:Math.max(...meshes.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='FLOOR'&&mesh.userData.acsViewerIdentity.level===index).map(mesh=>mesh.userData.acsBox.max.y))];}));
   const detailMaterials={
     frame:new THREE.MeshStandardMaterial({color:0x353c43,roughness:.36,metalness:.7}),
     timber:new THREE.MeshStandardMaterial({color:0x4b3019,roughness:.58,metalness:0}),

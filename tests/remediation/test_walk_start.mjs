@@ -113,7 +113,7 @@ for (const [name, make] of [['approved and designer (keepSight, walkStep)', shar
 // into the straight way from the street door, and the walker stood against it for good. A walker stopped by
 // a corner steps round it, as far as WALK_ASIDE to one side; a wall or a wider piece still stops the walk.
 {
-  ok(WALK_ASIDE > .28 && WALK_ASIDE < .4, 'half a body and a little to one side, no more: ' + WALK_ASIDE);
+  ok(WALK_ASIDE === GUEST_WALK_BODY, 'half a body to one side, no more: ' + WALK_ASIDE);
   const passage = [box(-.7, -.1, -.6, 6), box(.8, -.1, .9, 6)];   // 1.4 m wide, along z
   // W held down for `steps` strides of 5 cm, straight on (dx, dz)
   const press = (walk, boxes, from, [dx, dz], steps = 140) => { let at = { ...from }, slow = 0;
@@ -124,7 +124,7 @@ for (const [name, make] of [['approved and designer (keepSight, walkStep)', shar
   for (const [name, walk] of [['approved and designer (walkStep)', walkStep], ['visitor (guestWalkStep)', guestWalkStep]]) {
     const table = box(.24, 2, .8, 3.1, .82);   // 4 cm into the body's straight way
     let end = press(walk, [...passage, table], { x: 0, z: 0 }, [0, 1]);
-    ok(end.z > 6, name + ': past a table\'s corner, straight on: ' + end.z); ok(end.x < 0 && end.x > -WALK_ASIDE, name + ': a little to the free side: ' + end.x);
+    ok(end.z > 6, name + ': past a table\'s corner, straight on: ' + end.z); ok(end.x < 0 && end.x >= -WALK_ASIDE, name + ': a little to the free side: ' + end.x);
     end = press(walk, [...passage, box(-.6, 2, -.24, 3.1)], { x: 0, z: 0 }, [0, 1]); ok(end.z > 6 && end.x > 0, name + ': or to the other');
     end = press(walk, [box(2, .24, 3.1, .8), box(-.1, -.7, 6, -.6)], { x: 0, z: 0 }, [1, 0]); ok(end.x > 6 && end.z < 0, name + ': and across the plan');
     end = press(walk, [box(-3, 2, 3, 2.2)], { x: 0, z: 0 }, [0, 1]); ok(end.z <= 1.72 + 1e-9 && end.x === 0, name + ': a wall stops it where it stands');
@@ -134,6 +134,10 @@ for (const [name, make] of [['approved and designer (keepSight, walkStep)', shar
     end = press(walk, [box(-9, 1, 9, 1.2)], { x: 0, z: 0 }, [Math.SQRT1_2, Math.SQRT1_2], 60); ok(end.x > 1.5 && end.z <= .72 + 1e-9, name + ': it slides along a wall it meets at an angle');
     // both sides of a door 80 cm wide, 20 cm off its middle: through, not against the jamb
     end = press(walk, [box(-4, 2, -.2, 2.2), box(.6, 2, 4, 2.2)], { x: 0, z: 0 }, [0, 1]); ok(end.z > 4, name + ': through a door it meets off its middle: ' + end.z);
+    // a wall beside a door, before the walker's middle: it stands, it is not drawn through the door
+    for (const [to, dx, dz] of [[[box(-4, 2, .06, 2.2), box(.96, 2, 4, 2.2)], 0, 1], [[box(2, -4, 2.2, .06), box(2, .96, 2.2, 4)], 1, 0], [[box(-2.2, -4, -2, .06), box(-2.2, .96, -2, 4)], -1, 0]]) {
+      end = press(walk, to, { x: 0, z: 0 }, [dx, dz]); ok(Math.abs(end.x) <= 1.72 + 1e-9 && Math.abs(end.z) <= 1.72 + 1e-9, name + ': a wall beside a door stops it: ' + JSON.stringify(end));
+    }
   }
   const next = { x: 0, z: 0, blocked: true }; ok(stepAside({ x: 0, z: 0 }, { x: 0, z: 0 }, next, () => true) === next, 'no step asked for, none taken');
 }

@@ -146,6 +146,18 @@ def core_kind(room):
     return kind if kind == 'shaft' or all(w in NAMELESS for w in _words(room.get('name'))) else None
 
 
+def called_shaft(room):
+    """A room whose Arabic role, or with no role its name or then its id, calls it a shaft and nothing
+    else: a washroom named after the shaft beside it («مغسلة المنور») is a room, and a «core» alone may
+    hold the stair."""
+    if core_kind(room) != 'shaft':
+        return False
+    role, name = str(room.get('role') or '').strip().lower(), room.get('name')
+    said = role if role not in SILENT_ROLES else name if named_core(name) else room.get('id')
+    words = _words(said)
+    return 'core' not in words and (_word_kinds(said)[0] == 'shaft' or words[0] in NAMELESS or words[0].isascii())
+
+
 def same_place(a, b):
     """True when two rects [x, y, w, d] are one place on two storeys: the last bit of a decimal
     (15.3 and 15.300000000000002) moves nothing."""
