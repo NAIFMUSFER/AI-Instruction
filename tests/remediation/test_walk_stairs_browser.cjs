@@ -406,6 +406,8 @@ function noWallCrossed(samples,boxes,what){
     const head=await page.evaluate(async({plan,gltf})=>{
       await import('/app/render/approved-in-studio.mjs');await window.ACS.setDraftGLTF({gltf,building:plan,revisionId:'plan_basement',modelHash:'h'});
       const live=await import('/app/ui/workspace-ui-wiring.js'),THREE=await import('three'),{stairPart,stairStand}=await import('/app/core/stair-parts.mjs'),boxes=[],seen=[],meshes=[];
+      // a cut left on is put back by the walk; one made during it leaves the way down open (it was paved over)
+      const cut=document.getElementById('clip_z'),slice=()=>{cut.value=90;cut.oninput();};slice();window.ACS.startWalk();const put=cut.value;slice();
       let scene=live.model;while(scene.parent)scene=scene.parent;scene.updateMatrixWorld(true);
       scene.traverseVisible(o=>{if(o.isMesh&&![].concat(o.material).some(m=>m.isShaderMaterial))meshes.push(o);});
       live.model.traverse(o=>{if(o.isMesh&&stairPart(o.name)&&o.userData.floor==='F-1')boxes.push(new THREE.Box3().setFromObject(o));});
@@ -414,9 +416,10 @@ function noWallCrossed(samples,boxes,what){
         const hit=new THREE.Raycaster(new THREE.Vector3((b.min.x+b.max.x)/2,.9,(b.min.z+b.max.z)/2),new THREE.Vector3(0,-1,0)).intersectObjects(meshes,false).find(h=>h.point.y<=.01);
         seen.push([hit?.object.name||null,hit?+(hit.point.y-b.max.y).toFixed(3):null]);}
       const at=stairStand(boxes,()=>true,true);
-      window.ACS.startWalk();live.camera.position.set(at.x,live.walkState.eye,at.z);live.walkState.feet=0;live.walkState.landed=true;live.walkState.yaw=at.yaw;window.ACS.requestGuestRender();
-      return {at,seen,low:Math.min(...boxes.map(b=>b.min.y)),landing:boxes.filter(b=>b.max.x-b.min.x>1&&b.max.z-b.min.z>1).map(b=>[b.min.toArray(),b.max.toArray()])[0]};
+      live.camera.position.set(at.x,live.walkState.eye,at.z);live.walkState.feet=0;live.walkState.landed=true;live.walkState.yaw=at.yaw;window.ACS.requestGuestRender();
+      return {at,seen,put,low:Math.min(...boxes.map(b=>b.min.y)),landing:boxes.filter(b=>b.max.x-b.min.x>1&&b.max.z-b.min.z>1).map(b=>[b.min.toArray(),b.max.toArray()])[0]};
     },JSON.parse(fs.readFileSync(file,'utf8')));
+    assert.equal(head.put,'100','a walk is of the whole building');
     assert.ok(head.seen.length>=5&&head.seen.every(([name,gap])=>/^OBJ\|F-1\|b_stair\|/.test(name||'')&&Math.abs(gap)<.02),'nothing lies over the stair down from the ground floor: '+JSON.stringify(head.seen));
     const walk=()=>page.evaluate(async()=>{const live=await import('/app/ui/workspace-ui-wiring.js'),c=live.camera.position,f=live.walkState.feet;return {feet:[c.x,f,c.z],floor:f};});
     const look=yaw=>page.evaluate(async yaw=>{const live=await import('/app/ui/workspace-ui-wiring.js');live.walkState.yaw=yaw;window.ACS.requestGuestRender();},yaw);
@@ -439,7 +442,7 @@ function noWallCrossed(samples,boxes,what){
       for(let x=x0+.1;x<x1;x+=.3)for(let z=z0+.1;z<z1;z+=.3){const hit=new THREE.Raycaster(new THREE.Vector3(x,-.02,z),new THREE.Vector3(0,-1,0)).intersectObjects(meshes,false)[0];
         const what=!hit?'nothing':/^OBJ\|F-1\|/.test(hit.object.name)?'steps':hit.object.parent?.name==='STAIRWELLS'?'at '+hit.point.y.toFixed(2):hit.object.name.split('|').slice(0,2).join('|');out[what]=(out[what]||0)+1;}
       return out;},storey);
-    await page.evaluate(()=>document.getElementById('wExit').click());
+    await page.evaluate(()=>{document.getElementById('wExit').click();document.getElementById('clipReset').onclick();});
     const F1=await alone('F1'),F0=await alone('F0'),all=await alone('all');
     assert.deepEqual(Object.keys(F1).sort(),['at -0.10','open'],'over the first floor shown alone the plot is whole: '+JSON.stringify(F1));
     assert.ok(F0.steps>=10&&F0['at -1.50']>=10&&Object.keys(F0).length===3,'the ground floor alone: the last steps, over a floor under them: '+JSON.stringify(F0));

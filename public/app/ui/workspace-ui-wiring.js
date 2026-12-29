@@ -931,7 +931,7 @@ function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
   // and paving hid every basement room): the ground goes down under that storey's floor.
   const alone=floorSel==='all'?null:acsFloorIndex(floorSel),below=alone!==null&&alone<Math.max(0,wells?.street||0);
   for(const band of [guestSite,guestStreet])if(band)band.group.visible=!below;
-  wells?.show(alone,section.on());
+  wells?.show(alone,section.on()&&!walkState.active);
   if(ground)ground.position.y=below?Math.min(ground.userData.level,storeyOf(floorSel).y-.2):ground.userData.level;
   const shown=floor=>(floorSel==='all'||floor===floorSel)&&!(roofKeys&&roofKeys.has(floor));
   // an opened view (a cut, one storey, the roof off) looks down into the rooms: no ceiling is drawn
@@ -1710,6 +1710,7 @@ function startWalk(){
   document.getElementById('walkSet').open=Math.min(innerWidth,innerHeight)>600;
   orbit.enabled=false; fly.on=false;
   // A walk is of the whole building: a cut or a single storey shown before is put back.
+  section.reset();
   if(window.ACS?.guest&&(guestCameraMode==='cutaway'||floorSel!=='all')){
     guestFocusTarget=null; guestCameraMode='exterior'; floorSel='all';
     for(const button of document.querySelectorAll('#floors [data-floor]')){
