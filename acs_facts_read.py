@@ -24,7 +24,7 @@ import acs_facts as FACTS
 from acs_plan_review import PlanError, canonical
 
 TARGET = "acs_facts_read:read_facts"
-PROMPT_VERSION = "2"
+PROMPT_VERSION = "3"
 SERVICE = "text"            # the service it asks, as acs_understand.text_service names them
 KIND = "brief_facts"        # the receipt's checkpoint
 STAGE = "brief_read"        # the kind of request it is counted as (acs_ai_usage: "reading")
@@ -70,7 +70,7 @@ role: one of <roles>; or other, with "name": his own word for it.
 Rules
 1. quote is copied letter for letter: one short unbroken piece of one line that holds the number. Never correct it, translate it or join two pieces. When the two sides of a size stand apart, quote holds w and "d_quote" holds d. When he gives one side, give one side.
 2. With any scope give "scope_quote", the words that say it, copied the same way; they may stand elsewhere, as over a list.
-3. Copy numbers, never calculate: no sum, product or share. Number words become digits and a dual is 2 («مدخلين»). «أرضي + 9» is ground 1, above 9. When storeys are only named, above is the highest one named, bound min.
+3. Copy numbers, never calculate: no sum, product or share. Number words become digits and a dual is 2 («مدخلين»). «أرضي + 9» is ground 1, above 9; «أرضي وأول» is above 1. When storeys are only named in passing, above is the highest one named, bound min.
 4. No number in his words, no number in the fact: a thing named alone, a plural such as «مخازن», or «دوبلكس».
 5. One thing, one fact, once. Two things in one phrase are two facts. A size is a fact of its own: a count said with it (three rooms of 4 by 4) goes in rooms, never in room_size.
 6. What he refuses is a fact with state ruled_out, and its quote holds the refusing word.

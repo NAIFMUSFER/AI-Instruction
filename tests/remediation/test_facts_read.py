@@ -352,11 +352,11 @@ class Asked(unittest.TestCase):
     def test_the_prompt_is_the_contracts(self):
         text = self.FR.system()
         self.assertEqual(hashlib.sha256(text.encode()).hexdigest(),
-                         "eb75377348657ddd659267ac7321782ec001f33ead5168985b3ee2c34401050b")
+                         "d4b48bad30cff07b519551becc148937f8b547977c7631190c63c6face9c83aa")
         self.assertLessEqual(len(text.encode()), 5800)
         import re
         self.assertEqual({q for q in re.findall("«([^»]*)»", text) if re.search("[\u0600-\u06ff]", q)}, {
-            "أرضي + 9", "مدخلين", "٣ غرف منها ماستر", "مكتب مدير", "مخازن", "دوبلكس", "لا يقل عن", "لا يزيد عن", "مشترك", "غرف", "حمام", "دورة مياه"})
+            "أرضي + 9", "أرضي وأول", "مدخلين", "٣ غرف منها ماستر", "مكتب مدير", "مخازن", "دوبلكس", "لا يقل عن", "لا يزيد عن", "مشترك", "غرف", "حمام", "دورة مياه"})
         self.assertIsNone(re.search("[\u0600-\u06ff]", re.sub("«[^»]*»", "", text)), "no customer's words in it")
         source = (ROOT / "acs_facts_read.py").read_text(encoding="utf-8").lower()
         self.assertEqual(re.findall("claude|sonnet|opus|haiku|gpt|gemini|deepseek", source), [], "a model's name")

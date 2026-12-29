@@ -49,7 +49,7 @@ def _same(label, line, home):
     if role == theirs != "other":
         return 1
     if role == theirs:                                     # a label without a name takes his own words for one
-        return int(not label.get("name") or bool(_stems(label["name"]) & _stems(line.get("name"))))
+        return int(not label.get("name") or bool((_stems(label["name"]) | _stems(label.get("quote"))) & _stems(line.get("name"))))
     return 2 if any({role, theirs} == near for near in NEAR + _NEAR_AT_HOME * home) else 0
 
 
@@ -319,6 +319,8 @@ class Judged:
                     one.update(state="named", lines=[i], why="told in his own words")
                 elif one["state"] != "unscored":
                     one.update(state="wrong", lines=[i], why=self._why(one["fact"], line))
+            elif self._a_share(line, touched):
+                self.seen["near"] += 1
             elif touched or any(_touch(self.text, u, line) for u in self.unclear + self.spare):
                 near = [self.facts[n]["fact"] for n in touched if _same(self.facts[n]["fact"], line, self.home)] or \
                     [f for f in self.spare if _touch(self.text, f, line)]
@@ -348,6 +350,20 @@ class Judged:
             return not line.get("scope") and differs(label, line, self.levels, self.houses) == ["scope"]
         away = {"scope"} if not line.get("scope") and _stems(line["only"]) & _stems(label.get("scope_quote")) else set()
         return set(differs(label, line, self.levels, self.houses)) - away == {"only"}    # «في الدور الأخير» as a part
+
+    def _a_share(self, line, touched):
+        """One more line that only says which part of a fact already told: «مجلسين (رجال ونساء)» with the men's as
+        one of the two, or «ميضأة للرجال والنساء» told for each of them."""
+        if F.refused(line) or not (line.get("part_of") and line.get("value") in (None, 1) or line.get("only")):
+            return False
+        for one in (self.facts[n] for n in touched if self.facts[n]["state"] in ("right", "named")):
+            fact = one["fact"]
+            if line.get("part_of") and fact["kind"] in _COUNTED and not F.refused(fact) and line["kind"] in _COUNTED \
+                    and (_same(fact, line, self.home) or {fact.get("role"), line.get("role")} <= {"majlis", "majlis_men", "majlis_women"}):
+                return True
+            if one["state"] == "named" and self._narrowed(fact, line):
+                return True
+        return False
 
     def _in_his_words(self, label, line):
         """Is the thing told under his own word for it, and all else as the label says? «باب تنزيل» for a dock: he

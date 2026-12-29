@@ -87,8 +87,10 @@ def _fact(item):
             bad = True
         elif value is not None:
             fact[name] = value
-    if fact.get("scope") == "building" and "scope_quote" not in fact:
-        del fact["scope"]                                  # nothing he said: the same as no scope
+    if fact.get("scope") == "building" and "scope_quote" not in fact or fact["kind"] == "height" and fact.get("scope") == "floor":
+        fact = {k: v for k, v in fact.items() if k not in ("scope", "scope_quote")}    # nothing he said, or a height of every storey: no scope
+    if "name" in fact and not places(fact["quote"], fact["name"]) and _of_his_words(fact["name"], fact["quote"]):
+        fact["name"] = _FILLER.sub("", fact["quote"])[:40].strip()      # «فرن» for «فيها فرنين»: his own words name it
     if not fact["quote"]:
         fact["why"] = ["G1"]
     elif bad or _lacks(fact):
@@ -96,6 +98,16 @@ def _fact(item):
     else:
         return _reshape(fact)
     return fact
+
+
+def _of_his_words(name, quote):
+    """«غرفة ترجمة» for «غرفتين ترجمه»: a word of the name stands in his, in another form."""
+    low = said(quote).flat
+    words = [w.removeprefix("ال") for w in said(name).flat.split()]
+    return any(len(w) > 2 and re.search(r"(?<!\w)(?:و|ال|لل|ب|ل)*" + re.escape(w), low) for w in words)
+
+
+_FILLER = re.compile(r"^و?(?:فيها|فيه|فيهم|مع|معها|معه)\s+")
 
 
 def _field(kind, name, value):
@@ -374,7 +386,8 @@ _NO = (re.compile(r"(?:^|(?<=\s))(?:" + BC.NEGATION + r"|دون|غير)(?!\w)"),
        re.compile(r"(?<!\w)" + _any(SPEC["refusals"]["before"]).replace(" ", r"\s") + r"(?!\w)"))
 _LIMITS = (re.compile(BC._LAND_TOP), re.compile(BC._LAND_LOW), BC._GROUND_AFTER,
            *(re.compile(p.pattern.removesuffix(r"\s*[:=]?\s*$")) for p in (BC._AT_LEAST_BEFORE, PL._AT_MOST_BEFORE)),
-           re.compile(BC._ONLY_BEFORE.pattern.removesuffix(r"\Z")))      # «ما نبي إلا أربع» asks for four
+           re.compile(BC._ONLY_BEFORE.pattern.removesuffix(r"\Z")),      # «ما نبي إلا أربع» asks for four
+           re.compile(r"(?<!\w)غير\s+(?:مت|منت|مست)\w+"))               # «شقتين غير متساويتين» asks for two
 
 
 @functools.lru_cache(maxsize=2048)
@@ -540,6 +553,7 @@ def _dual(low):
     return any(not any(a < m.end() and m.start() < b for a, b, _ in numbers(low)) for m in _DUAL_WORD.finditer(low))
 
 
+_ONE_ABOVE = re.compile(r"(?<!\w)(?:و|ال|لل|ب)?(?:دور|طابق)\s+(?:ال)?علوي(?!\w)")
 _NO_UPPER = re.compile(r"(?:ادوار|دور|طوابق)\s+(?:علوي|علويه|فوق)(?!\w)")
 _ONE_STOREY, _TWO_STOREYS = (re.compile(r"(?<!\w)\w{0,2}(?:دور|طابق)" + end + r"(?!\w)") for end in ("", "(?:ين|ان)"))
 
@@ -560,6 +574,8 @@ def _storeys_unsaid(text, fact):
     named = {float(_order(m.group("o"))) for m in _STOREYS.finditer(low)} if fact.get("bound") == "min" else set()
     if total == 1 and "ground" not in fact and _NO_UPPER.search(low) and refusals(low):
         return False
+    if above == 1 and _ONE_ABOVE.search(low):
+        return "ground" in fact and not _GROUND.search(said(text).low)
     return "ground" in fact and not _GROUND.search(low) and not (above and _GROUND.search(said(text).low)) \
         or above is not None and above not in got | named and above + 1 not in totals \
         or total is not None and total not in got | totals and not (total == 1 and _ONE_STOREY.search(low))
@@ -721,11 +737,15 @@ def g9(text, fact):
     if kind == "height":
         return fact["what"] == "floor" and bool(re.search(r"(?<!\w)(?:ال)?صافي", low))
     own = _own_words(fact) if kind in ("rooms", "element", "room_size", "room_area") else None
+    if fact.get("role") != "living":
+        low = _HALL_FOR.sub(" ", low)                      # «صالة بيع» is no living room
     if fact.get("role") == "dining" and "صاله" in low and _EATS.search(said(text).low):
         return False                                       # «صالة رجال» of a restaurant is where they eat
     return bool(own) and not own.search(low) and any(words.search(low) for words in _KNOWN.values())
 
 
+_HALL_FOR = re.compile(r"(?<!\w)\w{0,3}صاله\s+(?!(?:ال|لل)?(?:رجال|حريم|نسا|نسوان|عوا|افراد|معيش|جلوس|عائل|عايل|كبير|صغير|واسع|مفتوح|داخل|خارج|رئيس|علوي|"
+                       r"وحده|واحده|تحت|فوق|فيها|تاخذ|تتسع|مع|من|في|و)\w*)\w{3,}")
 _EATS = re.compile(r"(?<!\w)\w{0,3}(?:مطعم|مطاعم|مقهي|كافيه|كوفي|برجر|بوفيه)(?!\w)")
 
 

@@ -327,6 +327,27 @@ class Guards(unittest.TestCase):
         self.assertEqual(self.why("فيلا فيها صالة رجال", hall), ["G9"])
         self.assertEqual(self.why("٢٤ وحدة، منها ١٨ وحدة بغرفة نوم واحدة", fact("flats", "١٨ وحدة بغرفة نوم واحدة", value=18, part_of=True, only="بغرفة نوم واحدة")), [])
 
+    def test_his_own_words_name_a_thing(self):
+        """«فرن» for «فرنين» asked him about words he did write; now his words are the name."""
+        for text, given, name in (("صالة انتاج فيها فرنين", fact("element", "فيها فرنين", role="other", name="فرن", value=2), "فرنين"),
+                                  ("بهو وغرفتين ترجمه", fact("rooms", "وغرفتين ترجمه", role="other", name="غرفة ترجمة", value=2), "وغرفتين ترجمه"),
+                                  ("روضة بطاقة ٦٠ طفلاً", fact("capacity", "بطاقة ٦٠ طفلاً", role="other", name="طفل", value=60), "بطاقة ٦٠ طفلاً")):
+            with self.subTest(text):
+                line = read(text, given)["lines"][0]
+                self.assertEqual((line["why"], line["fact"]["name"]), ([], name))
+
+    def test_g4_not_equal_is_no_refusal(self):
+        self.assertEqual(self.why("الدور شقتين غير متساويتين", fact("flats", "شقتين غير متساويتين", value=2)), [])
+        self.assertEqual(self.why("ابي فيلا من غير مسبح", fact("element", "من غير مسبح", role="pool", state="asked")), ["G4"])
+
+    def test_a_height_of_every_storey_has_no_scope(self):
+        line = read("وارتفاع الدور ٣.٥ متر", fact("height", "وارتفاع الدور ٣.٥ متر", what="floor", value=3.5, scope="floor", scope_quote="الدور"))["lines"][0]
+        self.assertEqual((line["why"], line["fact"].get("scope")), ([], None))
+
+    def test_g9_a_hall_for_something_is_no_living_room(self):
+        self.assertEqual(self.why("مخبز فيه صالة بيع 5*6", fact("room_size", "صالة بيع 5*6", role="shop", w=5, d=6)), [])
+        self.assertEqual(self.why("فيلا فيها صالة كبيرة 5*6", fact("room_size", "صالة كبيرة 5*6", role="shop", w=5, d=6)), ["G9"])
+
     def test_g5_the_scope_left_out(self):
         text = "كل دور فيه شقتين\nكل شقة ٣ غرف نوم ومجلس"
         reading = read(text, fact("flats", "شقتين", value=2), fact("rooms", "٣ غرف نوم", role="bedroom", value=3), fact("rooms", "ومجلس", role="majlis"))
