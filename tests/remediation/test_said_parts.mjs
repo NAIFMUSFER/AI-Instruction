@@ -597,6 +597,53 @@ check('in a form each answer belongs to the name above or beside it, whatever it
   }));
 });
 
+check('a refused list is read however its lines are counted, and ends where his facts begin', () => {
+  const arabic = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+  const counts = [n => n + '/ ', n => arabic(n) + '/', n => n + '_ ', n => arabic(n) + 'ـ ', n => n + '، ', n => n + '* ', n => '- ' + n + ' ', n => '- ' + n + '. ', n => n + ' / ', n => n + '- ', n => '①②③④⑤'[n - 1] + ' ', () => '- ', () => ''];
+  const after = [['المجلس: ٥×٦', 'الصالة: ٦×٧'], ['الارض: ٣١٢ متر', 'الشارع: شمالي'], ['الارض ٣١٢ متر', 'الشارع شمالي'], ['الدور الأول: ٤ غرف نوم', 'الدور الثاني: صالة']];
+  for (const count of counts) for (const heading of ['ما نبي:', 'ما نبي', 'بدون:', 'غير المطلوب:', 'لا نريد:']) for (const refused of [['مسبح', 'قبو'], ['نافورة', 'قبة'], ['نافورة']]) for (const facts of after) for (const gap of ['\n', '\n\n']) {
+    const text = 'فيلا دورين\nالمطلوب\n' + ['مصعد', 'حديقة'].map((w, i) => count(i + 1) + w).join('\n') + '\n' + heading + '\n' + refused.map((w, i) => count(i + 1) + w).join('\n') + gap + facts.join('\n');
+    for (const name of ['مصعد', 'حديقة', ...(facts[0].startsWith('الدور') ? ['غرف نوم', 'صالة'] : facts.map(f => f.split(/:| /)[0]))]) assert.equal(read(text, name), 'yes', name + ' in ' + text);
+    for (const name of refused.filter(w => /مسبح|قبو/.test(w))) assert.equal(read(text, name), 'no', name + ' in ' + text);
+  }
+});
+
+check('a size on its own line proves no form, and a refusal under a lone name is its answer', () => {
+  for (const heading of ['ما نبي', 'غير مطلوب', 'لا نحتاج', 'ما ابغى', 'مرفوض']) for (const [first, second] of [['٥×٧', '٦×٨'], ['كبير', 'مفتوحة'], ['واحد', 'وحدة'], ['٢', '١']]) for (const list of ['مسبح\nقبو', '- مسبح\n- قبو', '1/ مسبح\n2/ قبو']) {
+    const text = `فيلا دورين\nمجلس رجال\n${first}\nصالة\n${second}\nمصعد\n${heading}\n${list}`;
+    for (const name of ['مجلس رجال', 'صالة', 'مصعد']) assert.equal(read(text, name), 'yes', name + ' in ' + text);
+    for (const name of ['مسبح', 'قبو']) assert.equal(read(text, name), 'no', name + ' in ' + text);
+  }
+  for (const no of ['ما نبي', 'لا نحتاج', 'لا', 'غير مطلوب', 'ما ابغاه']) for (const name of ['القبو', 'المسبح', 'الملحق']) for (const after of ['', '\nالأرضي\nمجلس وصالة ومطبخ\nالأول\n٤ غرف نوم', '\nوالحديقة خلف البيت مع جلسة', '\nالميزانية مليون ونص']) {
+    const text = `فيلا دورين على ارض ٤٠٠ متر، ٥ غرف نوم ومجلس وصالة\n${name}\n${no}${after}`;
+    assert.equal(read(text, name), 'no', name + ' in ' + text);
+    assert.ok(!ids(text).includes('annexPlace') && !ids(text).includes('clash'), text);
+    if (after.includes('الحديقة')) assert.equal(read(text, 'الحديقة'), 'yes', text);
+  }
+});
+
+check('a refusal he wrote never disappears: read as his, or shown whole', () => {
+  const lines = ['مسبح', 'قبو', 'مصعد', '- حديقة', 'صالة كبيرة', '٥×٦', 'نافورة', '', 'الدور الأول', 'مجلس رجال', '1. ملحق', 'شكرا'];
+  for (const no of ['ما نبي', 'غير مطلوب:', 'بدون', 'لا', 'لا نحتاج:', 'مرفوض'])
+    for (let i = 0; i < lines.length; i++) for (let j = 0; j < lines.length; j++) for (let k = 0; k < lines.length; k += 3) {
+      const text = ['فيلا دورين', lines[i], no, lines[j], lines[k]].join('\n'), { parts, unread } = saidParts(text), word = norm(no.replace(':', ''));
+      if (![lines[i], lines[j], lines[k]].some(l => /[\u0600-\u065f\u066a-\u06ff]{3}/.test(l) && l !== 'شكرا')) continue;
+      assert.ok(parts.some(p => p.negated && norm(p.quote).includes(word)) || unread.some(u => norm(u).includes(word)), text);
+    }
+});
+
+check('where a room does not open is no refusal of the room beside it', () => {
+  const home = 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي، ٥ غرف نوم ومجلس وصالة ومطبخ ومسبح وحديقة وحوش';
+  for (const said of ['المطبخ: غير مفتوح على الصالة', 'المسبح: خلفي وغير مكشوف للشارع', 'المطبخ: ما يطل على المجلس', 'المجلس: ما يفتح على الصالة', 'الصالة - مو مفتوحة على المطبخ', 'المسبح\nما ينشاف من الشارع'])
+    for (const join of ['. ', '\n', '،\n']) {
+      const text = home + join + said;
+      assert.ok(!ids(text).includes('clash'), text);
+      assert.ok(!saidParts(text).parts.some(p => p.negated), text);
+    }
+  // «ما نبي مسبح في الحوش» still refuses the pool
+  assert.equal(read('فيلا دورين. ما نبي مسبح في الحوش', 'مسبح'), 'no');
+});
+
 check('«او» after a refusal refuses both', () => {
   for (const no of ['بدون', 'ما نبي', 'لا نريد', 'ما نحتاج', 'لا يوجد', 'ممنوع']) for (const or of ['او', 'أو', 'ولا', 'و']) {
     const text = `فيلا دورين ٥ غرف نوم ومجلس. ${no} قبو ${or}${or === 'و' ? '' : ' '}مسبح ${or}${or === 'و' ? '' : ' '}ملحق.`;
