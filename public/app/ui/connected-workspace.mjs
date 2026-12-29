@@ -10,7 +10,7 @@ import {createResidentialOptions} from './residential-options.mjs';
 import {createBriefReader} from './brief-reader.mjs';
 import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {designerFileName,exportFileName,fileWord,projectName,savedFileName} from './file-names.mjs';
-import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,designImageName,exitLabelAt,findingPlace,imageRank,isEngineerFile,levelName,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,requirementPlace,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
+import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,designImageName,exitLabelAt,faultTitle,findingPlace,imageRank,isEngineerFile,levelName,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,requirementPlace,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel} from '../core/brief-program.mjs';
 import {withUnheld,designDoubt,designHeld,fillDoubts,landClashes,quickDoubts,sentBrief,typedNote} from './design-start.mjs';
 import {typedLines} from '../core/typed-lines.mjs';
@@ -49,7 +49,7 @@ async function viewerRoute(){
     import('../generated/object-library.mjs'),import('../core/object-kinds.mjs'),
     import('../render/surface-patterns.mjs'),import('../render/interior-fitout.mjs'),import('../render/staging-plan.mjs'),import('../render/furniture-models.mjs'),import('../render/staging.mjs'),
     import('../render/street-band.mjs'),import('./tap-gesture.mjs'),import('./walk-rules.mjs'),import('./finish-palette.mjs'),
-    import('./album-views.mjs'),import('./model-tools.mjs'),import('../core/approved-gltf.mjs'),
+    import('./album-views.mjs'),import('./model-tools.mjs'),import('../core/approved-gltf.mjs'),import('../core/stair-parts.mjs'),
     import('./approved-viewer.mjs')
   ]).then(modules=>modules[modules.length-1]);
   try{return await viewerModule;}
@@ -1007,10 +1007,10 @@ async function renderState(data, {keepStep=false}={}) {
     // A short list: severity, a plain title, and the details folded under it.
     let fixCount=0,infoCount=0,offered=false,storesOffered=false,ensuiteOffered=false;
     // FM-7: a title several findings share names each one's room or storey (display only).
-    const titleOf=issue=>(issue.asked===true&&issue.code==='REQUIREMENT_MISMATCH'?'لا يطابق ما قرأناه في وصفك':issueNames[issue.code])||(engineerIds()?issue.code:'ملاحظة تحتاج المراجعة');
+    const titleOf=issue=>(issue.asked===true&&issue.code==='REQUIREMENT_MISMATCH'?'لا يطابق ما قرأناه في وصفك':faultTitle(issue,findingMessage)||issueNames[issue.code])||(engineerIds()?issue.code:'ملاحظة تحتاج المراجعة');
     // A size written on an uploaded drawing names its room through its requirement (room_id).
     const requirementOf=issue=>issue.requirement_id?data.requirements?.find(r=>r.id===issue.requirement_id):undefined;
-    const placed=placedTitles(findings.map(issue=>({title:titleOf(issue),place:findingPlace(issue,roomName)||requirementPlace(requirementOf(issue),roomName)})));
+    const placed=placedTitles(findings.map(issue=>({title:titleOf(issue),own:!!faultTitle(issue,findingMessage),place:findingPlace(issue,roomName)||requirementPlace(requirementOf(issue),roomName)})));
     $('cwIssues').replaceChildren();for(const issue of notes){const at=findings.indexOf(issue);
       const requirement=requirementOf(issue);
       const title=titleOf(issue);

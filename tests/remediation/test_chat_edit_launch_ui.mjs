@@ -447,7 +447,7 @@ await check('a question of the review gets a button for each answer of the note 
   const el=(tag,text,parent)=>{const n=node(tag,text);parent?.children.push(n);return n;};
   const answered=[];
   const ctx=vm.createContext({data:{review_findings:findings},packet:{projections:[]},$,el,issueNames:{},engineerIds:()=>false,roomName:()=>'',placedTitles:rows=>rows.map(r=>r.title),
-    findingPlace:()=>'',requirementPlace:()=>'',findingMessage:t=>t,autoRoofFinding:()=>false,scrollMotion:()=>'auto',run:f=>f(),streetAnswerVersion:a=>answered.push(a)});
+    findingPlace:()=>'',faultTitle:()=>null,requirementPlace:()=>'',findingMessage:t=>t,autoRoofFinding:()=>false,scrollMotion:()=>'auto',run:f=>f(),streetAnswerVersion:a=>answered.push(a)});
   vm.runInContext(slice('const findings=data.review_findings||packet.review.issues;',"if(!findings.length)el('li'"),ctx);
   const buttons=$('cwIssues').children.map(li=>li.children.find(n=>n.tag==='details').children.filter(n=>n.tag==='button'));
   const general='اطلب إصلاحها بالكتابة';

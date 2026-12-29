@@ -41,8 +41,17 @@ from acs_storey_names import floor_name, floors_text
 CORE_WORDS = {
     'stairs': ('stair', 'درج', 'سلم', 'سلالم'),
     'lift': ('lift', 'elevator', 'مصعد', 'مصاعد'),
-    'shaft': ('shaft', 'duct', 'riser', 'core', 'منور', 'ناظور'),
+    'shaft': ('shaft', 'duct', 'riser', 'core', 'منور', 'ناظور', 'شافت', 'دكت', 'داكت'),
 }
+# The site's own words for a shaft; of a lift or a stair («شافت المصعد») it is the lift or the stair, as in an id.
+SHAFT_OF = ('شافت', 'دكت', 'داكت')
+# What a shaft carries, and the storey it is on: joined to its name («شافت سباكة وكهرباء»), the shaft is still one thing.
+CARRIES = ('تهويه', 'اضاءه', 'اناره', 'ضوء', 'هواء', 'دخان', 'كهرباء', 'اتصالات', 'كابلات', 'كيابل', 'تكييف', 'سباكه', 'صرف',
+           'مياه', 'ماء', 'مجاري', 'مطر', 'امطار', 'طرد', 'ميكانيك', 'ميكانيكي', 'انترنت', 'بيانات', 'هاتف',
+           'مواسير', 'انابيب', 'غاز', 'حريق', 'تمديدات', 'خدمات', 'خدمه', 'دور', 'طابق')
+# Words that begin with «و» themselves, and what a dash after the name says of the one shaft: its side, or the wet rooms it serves.
+WHOLE = ('وسط', 'وسطي', 'واجهه', 'واجهات', 'واسع', 'واحد', 'وحده', 'وحدات', 'وصله', 'وصلات')
+OF_IT = ('شمالي', 'جنوبي', 'شرقي', 'غربي', 'يمين', 'ايمن', 'يسار', 'ايسر', 'امامي', 'خلفي', 'وسط', 'وسطي', 'داخلي', 'خارجي', 'حمام', 'حمامات', 'دورات', 'مطبخ', 'مطابخ')
 CORE_AR = {'stairs': 'الدرج', 'lift': 'المصعد', 'shaft': 'المنور'}
 CORE_USE = {'stairs': 'stairs', 'lift': 'elevator'}    # the use every check reads (name_cores)
 SILENT_ROLES = ('', 'room', 'space', 'zone', 'area', 'other', 'unknown', 'none')     # roles that say nothing
@@ -111,6 +120,8 @@ def named_core(name):
     if any(w in ABOUT for w in _words(name)):
         return None
     kinds = _word_kinds(name)[:2]
+    if len(kinds) == 2 and kinds[1] in ('stairs', 'lift') and _words(name)[0] in SHAFT_OF:
+        return kinds[1]
     if len(kinds) < 2 or kinds[0] or not kinds[1]:
         return kinds[0] if kinds else None
     from acs_brief_check import _ROOM_WORD
@@ -144,6 +155,39 @@ def core_kind(room):
         return named
     kind = next((k for k in kinds if k != 'shaft'), 'shaft')      # «lift_shaft» is the lift's
     return kind if kind == 'shaft' or all(w in NAMELESS for w in _words(room.get('name'))) else None
+
+
+def _joined_space(text):
+    """Does an Arabic name join a second space to the first: «منور ومخزن», «منور خدمات و مخزن», «منور - مغسلة»?
+    What a shaft carries is no second space, nor the second of the rooms it serves («منور حمام ومطبخ»). Any
+    other joined word is one: a room asked for a door in vain is said, a store shut without one is not."""
+    from acs_brief_check import _ROOM_WORD
+    before, joined, apart, dash = '', False, False, False
+    for part in re.findall('[\u0621-\u064a]+|[-–—/+،,]', str(text or '')):
+        word = (_words(part) or [''])[0]
+        if word in ('', 'و'):
+            joined, apart, dash = True, apart or not word, part in '-–—'    # a lone «و», or a mark between two names
+            continue
+        if part[0] == 'و' and word not in WHOLE and len(word) > 3:
+            joined, dash, word = True, False, _words(word[1:])[0]
+        if joined and word not in CARRIES + OF_IT * dash and (apart or not _ROOM_WORD.match(before)):
+            return True
+        before, joined, apart, dash = word, False, False, False
+    return False
+
+
+def called_shaft(room):
+    """A room whose Arabic role, or with no role its name or then its id, calls it a shaft and nothing
+    else: a washroom named after the shaft beside it («مغسلة المنور») is a room, a «core» alone may hold
+    the stair, «منور المصعد» a lift, and «منور ومخزن» is a store too."""
+    if core_kind(room) != 'shaft':
+        return False
+    role, name = str(room.get('role') or '').strip().lower(), room.get('name')
+    said = role if role not in SILENT_ROLES else name if named_core(name) else room.get('id')
+    words, kinds = _words(said), _word_kinds(said)
+    if 'core' in words or any(k in ('stairs', 'lift') for k in kinds) or _joined_space(said):
+        return False
+    return kinds[0] == 'shaft' or words[0] in NAMELESS or words[0].isascii()
 
 
 def same_place(a, b):

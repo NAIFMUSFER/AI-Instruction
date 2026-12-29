@@ -1504,9 +1504,13 @@ def _too_narrow_to_pass(drawn,found):
 SHAFT_WORDS={'shaft','duct','riser','void'}
 
 def shaft(room):
-    """A room pipes run in, whatever they are called («pipe_shaft»); a lift's or a stair's is entered."""
-    from acs_core_align import core_kind
+    """A room pipes run in, whatever they are called («pipe_shaft»); a lift's or a stair's is entered.
+    With no role, or one written in Arabic, acs_core_align reads what it is called («منور خدمات»)."""
+    from acs_core_align import SILENT_ROLES,called_shaft,core_kind
     from acs_geometry_contract import role_words
+    if not isinstance(room,dict):return False
+    role=str(room.get('role') or '').strip().lower()
+    if role in SILENT_ROLES or not role.isascii():return called_shaft(room)
     return bool(role_words(room)[1]&SHAFT_WORDS) and core_kind(room) not in ('stairs','lift')
 
 def no_floor(room):

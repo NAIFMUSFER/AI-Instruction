@@ -293,9 +293,30 @@ function noWallCrossed(samples,boxes,what){
       const walked=Math.hypot(after[0]-before[0],after[2]-before[2]),held=[0,2].reduce((sum,k)=>sum+(keys[k+1][1]>keys[k][2]?keys[k+1][1]-keys[k][2]:keys[k+1][1]-keys[k][1])/1000,0);
       assert.equal(keys.length,4);assert.ok(walked<held+.5&&walked>Math.min(held,2)-.5,'two presses one after the other walk the time they were held: '+walked.toFixed(3)+' m in '+held.toFixed(3)+' s');
     }
-    // The walk starts at the entrance (A-10); here the walker is put at the stair's foot, facing up it.
-    await setWalk([x1,1.6,foot[1][2]-.5],Math.PI);
+    // The walk starts at the entrance (A-10), and the stair is behind a door. «الدرج» puts the walker at the
+    // stair's foot, facing up it (owner 28 Dec 2026: «الدرج عند المشي في المجسم غير موجود»).
+    const button=page.locator('#wStair');assert.ok(await button.isVisible(),'the walk offers the stair');assert.equal((await button.innerText()).trim(),'الدرج');
+    const eyeAt=()=>page.evaluate(async()=>{const live=await import('/app/ui/workspace-ui-wiring.js');return {yaw:live.walkState.yaw,pitch:live.walkState.pitch};});
+    await button.click();
     let w=await settleV();near(w.floor,.024,.03,'on the ground floor, at the foot of the stair');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
+    near(w.camera[0],x1,.02,'on the middle of the first flight');assert.ok(w.camera[2]<foot[1][2]-.28&&w.camera[2]>foot[1][2]-1,'a step before its first tread: '+w.camera[2]);
+    let look=await eyeAt();near(Math.cos(look.yaw-Math.PI),1,.001,'facing up it');assert.equal(look.pitch,0);
+    // Space is «up» in the walk: after a click it is not another press of the button. A key on the button only presses it.
+    assert.notEqual(await page.evaluate(()=>document.activeElement?.id),'wStair','a click leaves the button');
+    await button.focus();await page.keyboard.press('Space');w=await settleV();near(w.floor,.024,.03,'Space on the button presses it');near(w.camera[1]-w.floor,1.6,.01,'and does not rise');
+    assert.equal(await page.evaluate(()=>document.activeElement?.id),'wStair','a key keeps its focus');await button.evaluate(b=>b.blur());
+    // Space went down in the walk and is let go on a button: the walk hears it, and he comes down again (he rose without end).
+    // Software rendering takes seconds for one frame there, so it is waited for by time, not frame by frame, as long as the walk's other waits.
+    const stood=w.camera,feet=()=>page.evaluate(async()=>(await import('/app/ui/workspace-ui-wiring.js')).walkState.feet),slow={timeout:120000,polling:200};
+    const atRest=()=>page.waitForFunction(()=>!window.ACS.guestRenderStats().pending,null,slow);   // the walk draws only while it moves
+    for(const id of ['wStair','wUp']){
+      await page.keyboard.down('Space');await page.waitForFunction(async()=>(await import('/app/ui/workspace-ui-wiring.js')).walkState.feet>.3,null,slow);
+      await page.locator('#'+id).focus();await page.keyboard.up('Space');await page.locator('#'+id).evaluate(b=>b.blur());
+      await atRest();const at=await feet();await page.waitForTimeout(700);
+      near(await feet(),at,.001,'Space let go on '+id+' ends the rise');
+      // slow frames may have raised him past a storey: set him down where he stood
+      await setWalk([stood[0],stood[1],stood[2]],Math.PI);w=await settleV();near(w.floor,.024,.03,'back at the foot of the stair');near(w.camera[2],stood[2],.02,'where he stood');
+    }
     const seen=await page.evaluate(async parts=>{const live=await import('/app/ui/workspace-ui-wiring.js'),THREE=await import('three'),ray=new THREE.Raycaster(),eye=live.camera.position.clone(),out=[];
       for(const [name,lo,hi] of parts){const to=new THREE.Vector3((lo[0]+hi[0])/2,hi[1]-.002,(lo[2]+hi[2])/2),d=to.clone().sub(eye),far=d.length();ray.set(eye,d.normalize());ray.far=far+.002;
         const hit=ray.intersectObject(live.model,true).find(h=>{for(let o=h.object;o;o=o.parent)if(!o.visible)return false;return true;});out.push([name,hit?hit.object.name:null]);}
@@ -311,6 +332,9 @@ function noWallCrossed(samples,boxes,what){
     // wall (launch test round 3, L3-9), so it stops at about 7.93; before, at 7.61.
     const top=Math.min(...second.map(([,lo])=>lo[2]));
     await hold(page,read,'KeyW',s=>s.floor>3.35&&s.camera[2]<top-.3,samples);w=await settleV();samples.push(w);near(w.floor,3.4,.05,'walking on the first floor (its stair hall)');
+    // From here «الدرج» goes to the first floor's own stair, if it goes on up, else back to this one's head; never to another storey.
+    await button.click();w=await settleV();samples.push(w);near(w.floor,3.4,.05,'the stair of the storey the walker stands on');
+    await setWalk([x2,3.4+1.6,top-.6],Math.PI);await settleV();
     await setWalk(null,Math.PI);
     await hold(page,read,'KeyW',s=>s.floor<landingY+.05,samples);w=await settleV();samples.push(w);near(w.floor,landingY,.03,'back down the second flight');
     await nudge(page,read,settleV,0,x1,.3,'KeyA','KeyD',samples,600,60);   // on to the first flight

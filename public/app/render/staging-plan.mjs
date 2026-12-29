@@ -216,11 +216,30 @@ function waysOf(room){
   }
   return own;
 }
+// The way straight on between two doors that face each other: people walk it without a turn, so in a
+// passage, an entrance or a lobby nothing put there for show stands in it (KEPT_STRAIGHT). The owner
+// walked his block of flats and never saw its stair (28 Dec 2026): a console stood 4 cm into the way
+// from the street door of a 1.4 m passage to the lobby the stair opens on, and stopped the walk.
+const KEPT_STRAIGHT=new Set(['entrance','lobby','corridor','waiting','reception']),WAY_HALF=.4;
+function straightWays(room){
+  const ways=waysOf(room),out=[];
+  for(const a of ways)for(const b of ways){
+    if(!(a.edge==='N'&&b.edge==='S'||a.edge==='W'&&b.edge==='E'))continue;
+    const low=Math.max(a.offset-a.width/2,b.offset-b.width/2),high=Math.min(a.offset+a.width/2,b.offset+b.width/2);
+    if(high-low<.6)continue;
+    const from=Math.max(low,Math.min(a.offset,b.offset)-WAY_HALF),to=Math.min(high,Math.max(a.offset,b.offset)+WAY_HALF);
+    if(to-from>=.6)out.push(a.edge==='N'?[from,0,to,room.d]:[0,from,room.w,to]);
+  }
+  return out;
+}
+
+// Room for a person between two things that stand (the walk's body is 56 cm wide).
+const PASS_HALF=.3;
 
 export class Plan{
   constructor(room){
     this.w=room.w;this.d=room.d;this.h=room.h||3;this.m=room.inset??.12;
-    this.items=[];this.solid=[];this.keep=[];this.open={N:[],S:[],W:[],E:[]};
+    this.items=[];this.solid=[];this.keep=[];this.straight=[];this.open={N:[],S:[],W:[],E:[]};
     for(const door of waysOf(room)){
       const e=door.edge,c=door.offset,half=door.width/2;if(!this.open[e])continue;
       this.open[e].push({a:c-half,b:c+half,door:true});
@@ -231,7 +250,7 @@ export class Plan{
       const step=Math.min(1,Math.max(.55,across-.8-this.m));
       this.keep.push(this.box(e,c,step/2,way,step));
     }
-    this.doorways=this.keep.slice();
+    this.doorways=this.keep.slice();this.ways=waysOf(room);
     for(const win of room.windows||[]){
       const e=win.edge,c=win.offset,half=(win.width||1.2)/2;if(!this.open[e])continue;
       const sill=win.sill??.9;
@@ -243,7 +262,21 @@ export class Plan{
   at(e,u,q){return e==='N'?[u,q]:e==='S'?[u,this.d-q]:e==='W'?[q,u]:[this.w-q,u];}
   box(e,u,q,len,dep){const[x,z]=this.at(e,u,q),ns=e==='N'||e==='S',hx=(ns?len:dep)/2,hz=(ns?dep:len)/2;return[x-hx,z-hz,x+hx,z+hz];}
   inside(b,m=this.m){return b[0]>=m-EPS&&b[1]>=m-EPS&&b[2]<=this.w-m+EPS&&b[3]<=this.d-m+EPS;}
-  free(b){return this.inside(b)&&!this.keep.some(k=>overlaps(b,k))&&!this.solid.some(s=>overlaps(b,s));}
+  free(b){return this.inside(b)&&!this.keep.some(k=>overlaps(b,k))&&!this.straight.some(k=>overlaps(b,k))&&!this.solid.some(s=>overlaps(b,s));}
+  // Can a person walk from every door to every other, round all that stands? Exact: the floor is cut
+  // along the edges of each piece widened by half a person, and followed from the first door.
+  through(){
+    const h=PASS_HALF,near=this.m+h,ways=this.ways.filter(w=>w.width>2*h+.02);if(ways.length<2)return true;
+    const strips=ways.map(w=>this.box(w.edge,w.offset,near/2,w.width-2*h,near)),floor=[[near,near,this.w-near,this.d-near],...strips];
+    const stands=this.items.filter(i=>!i.soft&&!i.wall&&!i.ceiling&&i.w&&i.d&&(i.h??1)>.25).map(i=>{const b=footprint(i);return[b[0]-h,b[1]-h,b[2]+h,b[3]+h];});
+    const lines=k=>[...new Set([...floor,...stands].flatMap(b=>[b[k],b[k+2]]))].sort((a,b)=>a-b).filter((v,i,all)=>!i||v-all[i-1]>1e-6);
+    const xs=lines(0),zs=lines(1),n=xs.length-1,holds=(b,x,z)=>x>b[0]&&x<b[2]&&z>b[1]&&z<b[3],seen=new Set();
+    const open=(i,j)=>{if(i<0||j<0||i>=n||j>=zs.length-1)return false;const x=(xs[i]+xs[i+1])/2,z=(zs[j]+zs[j+1])/2;return floor.some(b=>holds(b,x,z))&&!stands.some(b=>holds(b,x,z));};
+    const cells=strips.map(b=>{const out=[];for(let i=0;i<n;i++)for(let j=0;j<zs.length-1;j++)if(holds(b,(xs[i]+xs[i+1])/2,(zs[j]+zs[j+1])/2)&&open(i,j))out.push(j*n+i);return out;});
+    const next=cells[0].slice(0,1);next.forEach(c=>seen.add(c));
+    while(next.length){const c=next.pop(),i=c%n,j=(c-i)/n;for(const[a,b]of[[i+1,j],[i-1,j],[i,j+1],[i,j-1]])if(!seen.has(b*n+a)&&open(a,b)){seen.add(b*n+a);next.push(b*n+a);}}
+    return cells.every(list=>list.some(c=>seen.has(c)));
+  }
   hasDoor(e){return this.open[e].some(o=>o.door);}
   windows(e){return this.open[e].filter(o=>!o.door);}
   // May something `height` tall stand against wall e between a and b?
@@ -602,7 +635,7 @@ function throughAisles(p){
 function restage(room,kind,o,before,aisles){
   const count=p=>[...MAIN,'wardrobe'].map(k=>p.items.filter(i=>i.kind===k).length),had=count(before);let best=null;
   for(const aisle of aisles){
-    const p=new Plan(room);p.keep.push(...aisle);given(p,room);
+    const p=new Plan(room);p.keep.push(...aisle);p.straight=before.straight;given(p,room);
     const mode=STAGERS[kind](p,{...o,reserved:true}),lost=count(p).reduce((sum,n,k)=>sum+Math.max(0,had[k]-n),0),full=p.items.length;
     if(!best||lost<best.lost||lost===best.lost&&full>best.full)best={p,mode,lost,full};
   }
@@ -979,14 +1012,32 @@ const STAGERS={
     if(p.w*p.d<20||Math.min(p.w,p.d)<3.6)return STAGERS.entrance(p,o);
     for(const e of p.walls(x=>(p.hasDoor(x)?-1:0)+p.len(x)*.2)){const u=p.span(e,1.3,.38,{windows:'avoid'});if(u===null)continue;
       p.put('console',e,u,1.3,.38,{h:.82});p.hang('mirror',e,u,1.5,.75,.95,{round:true});break;}
-    const along=p.w>=p.d,cx=p.w/2,cz=p.d/2,at=(a,c)=>along?[cx+a,cz+c]:[cx+c,cz+a],rot=along?0:Math.PI/2;
     // the group's own frame: a along the sofa, c from the sofa's back toward the table
-    const[sx,sz]=at(0,-.85);
-    if(p.free(along?[sx-1.2,sz-.5,sx+1.2,sz+.5]:[sx-.5,sz-1.2,sx+.5,sz+1.2])){
-      const[rx,rz]=at(0,-.1);p.rug(rx,rz,along?4:3,along?3:4,0,{tone:'main'});
+    const seats=(cx,cz,along)=>{
+      const at=(a,c)=>along?[cx+a,cz+c]:[cx+c,cz+a],rot=along?0:Math.PI/2,[sx,sz]=at(0,-.85),[rx,rz]=at(0,-.1),[tx,tz]=at(0,.3);
+      if(!p.free(along?[sx-1.2,sz-.5,sx+1.2,sz+.5]:[sx-.5,sz-1.2,sx+.5,sz+1.2]))return;
+      p.rug(rx,rz,along?4:3,along?3:4,0,{tone:'main'});
       p.float('sofa',sx,sz,2.3,.92,rot,{h:.82});
-      const[tx,tz]=at(0,.3);p.float('coffee',tx,tz,1.1,.6,rot,{h:.4});
+      p.float('coffee',tx,tz,1.1,.6,rot,{h:.4});
       for(const s of[-1,1]){const[ax,az]=at(s*1.55,.45);p.float('armchair',ax,az,.84,.84,face(ax,az,tx,tz),{h:.8});}
+    };
+    // In the middle, unless people walk straight through it: then whole, the nearest place beside the way.
+    // Wherever it stands, a person still walks from every door to every other (29 Dec 2026: beside the
+    // way, a group left 11 cm on one side and 50 on the other, and shut the street door off from the stair).
+    const cx=p.w/2,cz=p.d/2,along=p.w>=p.d,whole=(x,z,a)=>p.free(a?[x-2.01,z-1.35,x+2.01,z+.91]:[x-1.35,z-2.01,x+.91,z+2.01]);
+    let shut=false;
+    const was=p.through(),tried=lay=>{const n=p.items.length,k=p.solid.length;lay();if(was&&!p.through()){shut=true;p.items.length=n;p.solid.length=k;}return p.items.length>n;};
+    let laid=(!p.straight.length||whole(cx,cz,along))&&tried(()=>seats(cx,cz,along));
+    if(!laid&&(p.straight.length||shut)){
+      const spots=[];
+      for(const a of[along,!along])for(let x=p.m+1;x<p.w-p.m-1;x+=.25)for(let z=p.m+1;z<p.d-p.m-1;z+=.25)if(whole(x,z,a))spots.push([Math.hypot(x-cx,z-cz)+(a===along?0:.5),x,z,a]);
+      laid=spots.sort((a,b)=>a[0]-b[0]).some(([,...spot])=>tried(()=>seats(...spot)));
+    }
+    if(!laid&&(p.straight.length||shut)){
+      // no room for all of it beside the way: a sofa and its table with their back to a wall
+      for(const e of p.walls(x=>p.len(x)-(p.hasDoor(x)?1:0))){
+        const u=p.span(e,1.8,.85,{windows:'under',height:.82,front:.9});if(u===null)continue;
+        if(tried(()=>{p.put('sofa',e,u,1.8,.85,{h:.82});const[x,z]=p.at(e,u,p.m+.85+.45);p.float('coffee',x,z,.9,.5,ROT[e],{h:.4});}))break;}
     }
     for(let i=0;i<2;i++)plant(p,.6);
   },
@@ -1523,6 +1574,17 @@ function splashes(p){
   }
 }
 
+// Where people pass through, nothing put there for show shuts one door off from another: the piece that
+// does is left out, the last one first.
+function unblock(p){
+  const shown=()=>p.items.filter(i=>!i.given&&!i.soft&&!i.wall&&!i.ceiling&&i.w&&i.d).reverse();
+  while(!p.through()){
+    const all=p.items,pieces=shown();if(!pieces.length)return;
+    const one=pieces.find(i=>{p.items=all.filter(x=>x!==i);const free=p.through();p.items=all;return free;})||pieces[0];
+    p.items=all.filter(x=>x!==one);
+  }
+}
+
 // The staging of one room: `{kind, items}`; items in the room's own frame.
 // room: {id,name,role,w,d,h,doors,windows,objects,inset,open,racks,lanes,docks,stations}
 export function stageRoom(room,{buildingType='',lightsOnly=false,singles=null}={}){
@@ -1532,6 +1594,7 @@ export function stageRoom(room,{buildingType='',lightsOnly=false,singles=null}={
   // a room that is not a rectangle keeps the model's drawing: its rect is only its bounds
   if(!kind||room.irregular||!(room.w>=1.1&&room.d>=1.1))return{kind:kind||null,items:[]};
   let p=new Plan(room);
+  if(KEPT_STRAIGHT.has(kind))p.straight=straightWays(room);
   const hall=kind.startsWith('hall_');
   if(hall)hallObstacles(p,room);
   const had=given(p,room),laid=LAID(p,kind);if(had&&!hall)settle(p);
@@ -1551,10 +1614,12 @@ export function stageRoom(room,{buildingType='',lightsOnly=false,singles=null}={
     if(o.homelike)complete(p,kind);
     if(p.w*p.d>=10&&kind!=='prayer')plant(p);   // a prayer hall holds its rows alone, laid by the design or for show
   }else if(!lightsOnly&&!room.furnished&&!(kind==='bedroom'&&room.objects?.length)){
+    const passed=KEPT_STRAIGHT.has(kind)&&p.through();
     mode=STAGERS[kind]?.(p,o);
     if(p.items.some(i=>i.given&&i.kind==='rug'))p.items=p.items.filter(i=>i.given||i.kind!=='rug');
     const aisles=o.homelike&&THROUGH_ROOMS.has(kind)?throughAisles(p):[];
     if(aisles.length)({p,mode}=restage(room,kind,o,p,aisles));
+    if(passed)unblock(p);
   }
   // a hall is lit from its roof and has no ceiling of its own; open-air spaces have no
   // ceiling to light and no windows to curtain
