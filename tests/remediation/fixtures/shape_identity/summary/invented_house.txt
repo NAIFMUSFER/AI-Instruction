@@ -70,7 +70,7 @@ FURN F1 × 1 | x 7.80..7.80 y 3.65..3.65 z 14.90..14.90 | mean 7.80 3.65 14.90
 OBJ F-1 × 24 | x 8.08..13.23 y -3.12..-0.25 z 9.74..14.73 | mean 11.58 -1.94 12.53
 OBJ F0 × 18 | x 11.78..13.23 y 0.08..2.95 z 11.63..14.73 | mean 12.46 1.52 12.94
 OBJ F1 × 3 | x 8.30..8.30 y 3.38..3.92 z 7.72..8.60 | mean 8.30 3.65 8.31
-SITE GROUND × 4 | x 1.00..16.00 y -0.12..-0.12 z 8.75..21.25 | mean 10.25 -0.12 17.00
+SITE GROUND × 7 | x 1.00..18.96 y -0.12..-0.12 z 5.73..21.25 | mean 11.07 -0.12 15.48
 SITE boundary_wall × 6 | x 0.10..23.90 y 1.10..1.10 z 0.10..21.90 | mean 10.50 1.10 7.37
 SITE gate × 2 | x 3.00..12.00 y -0.07..-0.07 z 0.10..0.10 | mean 7.50 -0.07 0.10
 SITE green × 1 | x 14.50..14.50 y -0.08..-0.08 z 19.00..19.00 | mean 14.50 -0.08 19.00
@@ -80,7 +80,7 @@ WALL F0 × 47 | x 6.00..18.00 y 0.45..2.63 z 6.00..15.50 | mean 13.26 1.73 9.62
 WALL F1 × 37 | x 6.00..18.00 y 3.65..5.90 z 6.00..15.50 | mean 12.36 4.97 9.32
 WINDOW F0 × 3 | x 6.00..18.00 y 1.55..1.55 z 8.00..11.00 | mean 14.00 1.55 9.67
 WINDOW F1 × 3 | x 6.00..18.00 y 4.75..4.75 z 6.00..10.00 | mean 12.17 4.75 8.00
-corners: DOOR F-1 24 · DOOR F0 120 · DOOR F1 72 · FLOOR F-1 72 · FLOOR F0 144 · FLOOR F1 144 · FURN F0 24 · FURN F1 24 · OBJ F-1 576 · OBJ F0 432 · OBJ F1 72 · SITE GROUND 96 · SITE boundary_wall 144 · SITE gate 48 · SITE green 24 · SITE pool 144 · WALL F-1 288 · WALL F0 1128 · WALL F1 888 · WINDOW F0 72 · WINDOW F1 72
+corners: DOOR F-1 24 · DOOR F0 120 · DOOR F1 72 · FLOOR F-1 72 · FLOOR F0 144 · FLOOR F1 144 · FURN F0 24 · FURN F1 24 · OBJ F-1 576 · OBJ F0 432 · OBJ F1 72 · SITE GROUND 168 · SITE boundary_wall 144 · SITE gate 48 · SITE green 24 · SITE pool 144 · WALL F-1 288 · WALL F0 1128 · WALL F1 888 · WINDOW F0 72 · WINDOW F1 72
 == ifc
 IFCBUILDING × 1 | x 0.00..0.00 y 0.00..0.00 z 0.00..0.00 | mean 0.00 0.00 0.00
 IFCBUILDINGSTOREY × 3 | x 0.00..0.00 y 0.00..0.00 z -3.20..3.20 | mean 0.00 0.00 0.00

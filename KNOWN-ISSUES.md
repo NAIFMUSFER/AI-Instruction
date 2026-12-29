@@ -3089,6 +3089,28 @@ when the AI reads the description (one reading in place of the page's and the se
 - When the free listing before the start does not answer, a count only the server reads is not named. For a villa the review
   still asks before approval; for flats nothing does.
 
+## KI-45 · Stairs and shafts in the 3D and while walking (OPEN in part, 29 December 2026)
+
+Measured on 700 sample buildings with 1,948 stairs. What is left:
+
+- A version approved before the plot was opened over a basement's stair keeps the closed plot in its files until it is drawn
+  again. Drafts, and versions approved after it, are open.
+- About 4.5 % of the stairs, 9 of them up from a basement, still have a step or more under the floor plate above.
+- 137 stairs offer no place to stand before them, so the walk's stair button does not go there. They can still be walked to.
+- No stair goes on to the roof, and the 3D does not draw one even when the design asks for it.
+- In 2 of 121 sample buildings with a basement, a walker who enters the stair room from its side steps down 0.67 m onto the
+  flight, and leaves it only by the basement or the stair button.
+- A basement stated less than one storey deep (a half basement), one covered by a paving or yard feature drawn over the whole
+  plot, and one with a lift but no stair can still be covered by a ground: by the page's ground, by that paving, or, for the
+  lift, by the page's ground while the file's plot is open. In the visitor's studio, a drawing whose land is covered by the page's
+  own paving up to a boundary wall covers its basement's stair the same way.
+- While the building is cut open («أدوات المقطع») the page's ground closes over a basement's stair, as it did before the plot was
+  opened: the basement under it is cut away, and the opening showed the sky.
+- The rule that keeps a lobby's doors reachable sees the furniture ACS adds, not a column or a bench the design draws itself, and
+  asks for a way 60 cm wide: in a lobby whose way was 56 to 60 cm from the start, seats may still close it. No sample has either.
+- A walk begun before the display furniture is loaded passes through it.
+- «منور مخزن», without a joining word, is read as a shaft: no door is asked of it.
+
 ---
 
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->
@@ -3105,13 +3127,13 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **65,890 B** |
-| first-party JavaScript, all modules | **5,532,642 B in 145 modules** |
+| first-party JavaScript, all modules | **5,541,109 B in 145 modules** |
 | account/sign-in entry (static modules + boot) | **1,658,641 B** |
 |   of which core modules | **1,547,360 B in 59 modules** |
-| additional when the local guest studio is entered | **3,052,931 B in 66 modules** |
-| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **700,444 B in 19 modules** |
+| additional when the local guest studio is entered | **3,053,665 B in 66 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **708,177 B in 19 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
-| share of first-party JS deferred from account entry | **70.0 %** |
+| share of first-party JS deferred from account entry | **70.1 %** |
 | largest single module | **306,796 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:

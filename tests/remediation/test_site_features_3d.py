@@ -566,5 +566,59 @@ class SiteFeaturesIn3D(unittest.TestCase):
         print("PASS: an approved revision carrying the owner's site compiles through the 3D handoff with its pool")
 
 
+class TheGroundOverABasement(unittest.TestCase):
+    """29 Dec 2026: the plot was one sheet 0.1 m under the ground floor, so the stair up from a basement
+    was covered: nobody saw it from the ground floor, and nobody walked down it."""
+    PLAN = ROOT / "tests" / "remediation" / "fixtures" / "viewer" / "office_basement.json"
+
+    def ground(self, model):
+        _, doc = compile_gltf(model)
+        got = boxes(doc)
+        return got, [plan_rect(b) for n, b in got.items() if n.startswith("SITE|GROUND|plane|")]
+
+    def test_the_plot_is_open_over_the_stair_and_nowhere_else(self):
+        model = json.loads(self.PLAN.read_text(encoding="utf-8"))
+        got, ground = self.ground(model)
+        treads = [plan_rect(b) for n, b in got.items() if n.startswith("OBJ|F-1|b_stair|stair_room|") and b[1][1] > -2]
+        self.assertGreater(len(treads), 8)
+        self.assertFalse([t for t in treads if any(overlap(t, r) for r in ground)])
+        opened = 30 * 24 - sum(r[2] * r[3] for r in ground)
+        self.assertGreater(opened, 6)
+        self.assertLess(opened, 5.6 * 2.8, "no more than the stair room itself")
+
+    def test_the_file_says_where_it_is_open(self):
+        """A viewer that shows one storey alone hides the basement, and closes the plot there again."""
+        model = json.loads(self.PLAN.read_text(encoding="utf-8"))
+        _, doc = compile_gltf(model)
+        said = doc["scenes"][0]["extras"]["acs_ground_openings"]
+        ground = [plan_rect(b) for n, b in boxes(doc).items() if n.startswith("SITE|GROUND|plane|")]
+        self.assertEqual(len(said), 1)
+        x0, z0, x1, z1 = said[0]
+        self.assertAlmostEqual((x1 - x0) * (z1 - z0), 30 * 24 - sum(r[2] * r[3] for r in ground), places=2)
+        self.assertFalse([r for r in ground if overlap([x0, z0, x1 - x0, z1 - z0], r)])
+        model["levels"] = [l for l in model["levels"] if l["index"] >= 0]
+        self.assertNotIn("acs_ground_openings", compile_gltf(model)[1]["scenes"][0].get("extras") or {})
+
+    def test_an_opening_past_the_plot_opens_nothing_of_it(self):
+        model = json.loads(self.PLAN.read_text(encoding="utf-8"))
+        x = compile_gltf(model)[1]["scenes"][0]["extras"]["acs_ground_openings"][0][0]
+        model["site"] = {**model["site"], "w": x - 1}
+        self.assertNotIn("acs_ground_openings", compile_gltf(model)[1]["scenes"][0].get("extras") or {})
+
+    def test_a_pool_and_the_stair_are_both_open(self):
+        model = json.loads(self.PLAN.read_text(encoding="utf-8"))
+        _, before = self.ground(model)
+        model["site"]["features"].append({"id": "pool", "kind": "pool", "name": "مسبح", "rect": [1, 1, 4, 3], "depth_m": 1.4})
+        _, after = self.ground(model)
+        area = lambda rects: sum(r[2] * r[3] for r in rects)
+        self.assertAlmostEqual(area(before) - area(after), 4 * 3, places=4)
+
+    def test_no_basement_leaves_the_plot_whole(self):
+        model = json.loads(self.PLAN.read_text(encoding="utf-8"))
+        model["levels"] = [l for l in model["levels"] if l["index"] >= 0]
+        _, ground = self.ground(model)
+        self.assertEqual(ground, [[0, 0, 30, 24]])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
