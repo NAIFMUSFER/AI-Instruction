@@ -54,6 +54,7 @@ from test_workspace_job_lifecycle import ACTOR, PROJECT, Allow, JobsTable, Works
 
 FIXTURES = ROOT / "tests/remediation/fixtures/designer"
 MIGRATION = ROOT / "supabase/migrations/20261211120000_acs_design_references.sql"
+CLASSIFIER = MIGRATION.with_name("20261229120000_acs_library_classification.sql")
 VILLA_BRIEF = "فيلا دورين على أرض ٢٠×٣٠ م، المدخل من الشمال، ٤ غرف نوم ومجلس"
 CLOSING_AR = "مقاسات المستخدم وغرفه المذكورة في الطلب هي الحاكمة دائماً على هذا المثال."
 CLOSING_EN = "The owner's stated sizes and rooms always win over these examples."
@@ -573,16 +574,28 @@ class AdminCount(unittest.TestCase):
 
 # ── the migration says what the module says ─────────────────────────────────
 class Migration(unittest.TestCase):
-    def constant(self, name):
-        sql = MIGRATION.read_text(encoding="utf-8")
+    def constant(self, name, migration=MIGRATION):
+        sql = migration.read_text(encoding="utf-8")
         found = re.findall(r"\b%s constant jsonb := '((?:[^']|'')*)';" % name, sql)
         self.assertEqual(len(found), 1, name)
         return json.loads(found[0].replace("''", "'"))
 
     def test_the_word_lists_are_the_modules(self):
         self.assertEqual(self.constant("c_labels"), L.ROLE_LABELS)
-        self.assertEqual(self.constant("c_programs"), L._programs())
-        self.assertEqual(self.constant("c_aliases"), L.TYPE_ALIASES)
+        self.assertEqual(self.constant("c_programs", CLASSIFIER), L._programs())
+        self.assertEqual(self.constant("c_aliases", CLASSIFIER), L.TYPE_ALIASES)
+
+    def test_library_upgrade_only_adds_the_education_typology(self):
+        before = self.constant("c_programs")
+        self.assertNotIn("library", before)
+        self.assertEqual(self.constant("c_programs", CLASSIFIER), {**before, "library": "education"})
+        self.assertEqual(self.constant("c_aliases"), self.constant("c_aliases", CLASSIFIER))
+        self.assertEqual(L.classify({"type": "library"}), ("education", "library"))
+        sql = CLASSIFIER.read_text(encoding="utf-8").lower()
+        self.assertIn("create or replace function acs_private.acs_ref_classify(p_meta jsonb)", sql)
+        self.assertIn("set search_path = ''", sql)
+        self.assertIn("revoke all on function acs_private.acs_ref_classify(jsonb) from public, anon, authenticated", sql)
+        self.assertNotIn("grant ", sql)
 
     def test_the_member_never_writes_and_a_visitor_never_reads(self):
         sql = MIGRATION.read_text(encoding="utf-8").lower()

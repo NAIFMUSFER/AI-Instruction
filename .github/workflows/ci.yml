@@ -113,6 +113,7 @@ jobs:
                    tests/remediation/test_service_path.py \
                    tests/remediation/test_service_access.py \
                    tests/remediation/test_orchard.py \
+                   tests/remediation/test_outdoor_dining.py \
                    tests/remediation/test_pedestrian_links.py \
                    tests/remediation/test_service_privacy.py \
                    tests/remediation/test_spatial_review.py \

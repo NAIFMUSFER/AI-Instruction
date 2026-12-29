@@ -117,8 +117,9 @@ def start(model, brief):
         from acs_service_access import repair as service
         from acs_orchard import repair as planting, repair_perimeter
         from acs_pedestrian_links import repair as walking
+        from acs_outdoor_dining import repair as dining
         from acs_service_privacy import repair as privacy
-        for repair in (record_neighbor_lots, service, planting, walking, privacy, repair_perimeter):
+        for repair in (record_neighbor_lots, service, planting, walking, privacy, repair_perimeter, dining):
             try:
                 updated = repair(model, brief)
                 site_review |= updated is not model

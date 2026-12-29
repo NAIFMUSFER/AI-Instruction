@@ -23,6 +23,21 @@ def low(model):
 
 
 class StorageHeight(unittest.TestCase):
+    def test_office_records_are_not_a_second_goods_hall(self):
+        text = "ارتفاع صافي للتخزين ٨ م"
+        for name in ("غرفة الملفات", "الأرشيف", "غرفة الخوادم والوثائق", "Office records", "Server room"):
+            m = plan(4, 10)
+            rooms = m["floors"]["ground"]["rooms"]
+            room = dict(id="files", role="storage", rect=[22, 13, 4, 3], name=name, wall_h=3.5)
+            rooms.append(room)
+            self.assertFalse(low(m), name)
+            self.assertFalse(brief.check(m, brief.extract(text), text)[0], name)
+            for extra in (dict(racks=[dict(id="r")]), dict(docks=[dict(id="d")]),
+                          dict(role="cold_storage"), dict(name="قاعة تخزين ثانية")):
+                self.assertEqual(min(warehouse.storage_wall_heights(m, [rooms[0], dict(room, **extra)])), 3.5)
+            rooms.pop(0)
+            self.assertTrue(low(m), name)
+
     def test_short_office_does_not_shrink_hall_or_raise_low_hall(self):
         for default, height, expected in [(3.5, 11, False), (11, 4.5, True), (3.5, None, True), (11, None, False)]:
             with self.subTest(default=default, height=height):
