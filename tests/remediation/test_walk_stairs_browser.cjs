@@ -305,6 +305,16 @@ function noWallCrossed(samples,boxes,what){
     assert.notEqual(await page.evaluate(()=>document.activeElement?.id),'wStair','a click leaves the button');
     await button.focus();await page.keyboard.press('Space');w=await settleV();near(w.floor,.024,.03,'Space on the button presses it');near(w.camera[1]-w.floor,1.6,.01,'and does not rise');
     assert.equal(await page.evaluate(()=>document.activeElement?.id),'wStair','a key keeps its focus');await button.evaluate(b=>b.blur());
+    // Space went down in the walk and is let go on a button: the walk hears it, and he comes down again (he rose without end).
+    const stood=w.camera;
+    for(const id of ['wStair','wUp']){
+      await page.keyboard.down('Space');await page.waitForFunction(async()=>(await import('/app/ui/workspace-ui-wiring.js')).walkState.feet>.3,null,{timeout:20000});
+      await page.locator('#'+id).focus();await page.keyboard.up('Space');await page.locator('#'+id).evaluate(b=>b.blur());
+      w=await settleV();const at=await page.evaluate(async()=>(await import('/app/ui/workspace-ui-wiring.js')).walkState.feet);await page.waitForTimeout(700);
+      near(await page.evaluate(async()=>(await import('/app/ui/workspace-ui-wiring.js')).walkState.feet),at,.02,'Space let go on '+id+' ends the rise');
+      // slow frames may have raised him past a storey: set him down where he stood
+      await setWalk([stood[0],stood[1],stood[2]],Math.PI);w=await settleV();near(w.floor,.024,.03,'back at the foot of the stair');near(w.camera[2],stood[2],.02,'where he stood');
+    }
     const seen=await page.evaluate(async parts=>{const live=await import('/app/ui/workspace-ui-wiring.js'),THREE=await import('three'),ray=new THREE.Raycaster(),eye=live.camera.position.clone(),out=[];
       for(const [name,lo,hi] of parts){const to=new THREE.Vector3((lo[0]+hi[0])/2,hi[1]-.002,(lo[2]+hi[2])/2),d=to.clone().sub(eye),far=d.length();ray.set(eye,d.normalize());ray.far=far+.002;
         const hit=ray.intersectObject(live.model,true).find(h=>{for(let o=h.object;o;o=o.parent)if(!o.visible)return false;return true;});out.push([name,hit?hit.object.name:null]);}

@@ -544,6 +544,22 @@ for(const edge of 'NSEW'){
   const narrow=show('lobby',[0,0,6,5],[door('N',3,1.2),door('S',3,1.2)]);
   assert.ok(sofaOf(narrow)?.edge,'a smaller lobby keeps a sofa, on a wall: '+JSON.stringify(narrow.map(i=>i.kind)));
   assert.deepEqual(inWay(narrow,[3-.28,0,3+.28,5]),[],'and its way stays free');
+  // Beside the way they shut no door off from another (29 Dec 2026: in a lobby of 5.2 x 6.1 m the group left
+  // 11 cm on one side and 50 on the other, and nobody came from the street door to the stair).
+  const reached=(kind,w,d,doors,type)=>{const p=new Plan({w,d,doors,inset:.1});p.items=stageRoom({role:kind,name:'',w,d,h:3,inset:.1,doors,windows:[],objects:[]},{buildingType:type}).items;return{open:p.through(),items:p.items};};
+  const five=[door('N',3.6,1),door('N',1,.9),door('S',2.6,1.4),door('E',.8,1),door('W',.8,1)];
+  for(const type of['apartment','mixed_use','office']){const lobby=reached('lobby',5.2,6.1,five,type);
+    assert.ok(lobby.open&&sofaOf(lobby.items),`${type}: seats in the lobby, and every door is reached: `+JSON.stringify(lobby.items.map(i=>i.kind)));}
+  let shut=0,seated=0;
+  for(const type of['apartment','office'])for(const kind of['lobby','entrance','corridor','waiting','reception'])for(let k=0;k<160;k++){
+    const u=n=>((k*n)%97)/97,big=!['entrance','corridor'].includes(kind),w=(big?4.4:1.5)+u(31)*4,d=(big?4.4:1.5)+u(53)*4;
+    const doors=[door('S',w/2,1.2),door('NEW'[k%3],k%3?d*(.25+u(17)*.4):w*(.3+u(17)*.4),1),door('WNE'[k%3],k%3===1?w*(.3+u(71)*.4):d*(.25+u(71)*.4),1)];
+    const p=new Plan({w,d,doors,inset:.1});if(!p.through())continue;
+    const got=reached(kind,w,d,doors,type);shut+=!got.open;seated+=stands(got.items).length>0;}
+  assert.equal(shut,0,'nothing put for show shuts a door off');assert.ok(seated>900,'and the rooms are furnished: '+seated);
+  // through() itself: a table across a corridor, with less and with more than a person's width beside it
+  for(const [wide,open] of[[1.3,false],[1.05,true]]){const p=new Plan({w:2,d:6,doors:[door('N',1),door('S',1)],inset:.1});p.items=[{kind:'table',x:.1+wide/2,z:3,w:wide,d:.6,h:.75}];
+    assert.equal(p.through(),open,`a ${wide} m table in a corridor of 1.8 m clear`);}
   // Doors that do not face each other change nothing, and a living room keeps its furniture.
   assert.equal(JSON.stringify(show('living',[0,0,6,5],[door('N',3),door('S',3)]).map(i=>i.kind).filter(k=>['sofa','coffee','tvunit'].includes(k)).sort()),JSON.stringify(['coffee','sofa','tvunit']),'a living room is walked round');
 }

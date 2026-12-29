@@ -168,6 +168,10 @@ ok(!approvedStairPart('WALL|F0|stair_1_l0|wN_seg0',{})&&!approvedStairPart('FLOO
   ok(near(stairStand(south,(x,z)=>Math.abs(z-1.3)>.12).z,1.5),'on the stair\'s own side of a wall');
   ok(stairStand(south,(x,z)=>Math.abs(z-1.75)>.12)===null,'a wall on the first tread: nowhere, not behind it');
   ok(stairStand(south,()=>false)===null,'no room for a person: nowhere');
+  // the floor stops 15 cm short of the step but for a strip along one side of it (29 Dec 2026: the button
+  // left a storey whose stair is climbed from there): beside the middle, still looking up the flight
+  for(const [k,side] of [[0,4.15],[2,-4.15]]){const strip=(x,z)=>Math.abs(x-side)<.04||Math.abs(z)<1.85,at=stairStand(south.map(b=>turned(b,k)),()=>true,false,strip);
+    ok(near(at.x,side)&&near(Math.abs(at.z),1.1)&&Math.abs(Math.sin(at.yaw-(k?0:Math.PI)))<1e-9,'on the strip before the step: '+JSON.stringify(at));}
   ok(stairStand([box(0,0,1,.28,.17)],()=>true)===null&&stairStand([],()=>true)===null,'one tread is no stair');
   // its last steps, seen from the storey they come up to: past the top one, looking back down
   // a gap in the floor before the first step stops the walk, so he is not put behind it

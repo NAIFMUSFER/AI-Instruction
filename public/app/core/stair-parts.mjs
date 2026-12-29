@@ -46,6 +46,7 @@ export function arrivingParts(parts,storeys){
 // (down) at its head, a step past the last one. steps: the boxes ({min, max}) of one stair's parts; clear(x,
 // z): a person can stand there, on the storey's floor; way(x, z): one can pass there, so no wall and no gap
 // lies between that place and the step; open(x, z), at the head: no floor covers the next step down.
+// The middle of the step first, then to its sides where a wall or a gap lies before its middle.
 // {x, z, yaw} (forward is (-sin, -cos)), or null: no two treads, no way to them, or covered.
 export function stairStand(steps,clear,down=false,way=clear,open=()=>true){
   const treads=steps.filter(b=>Math.min(b.max.x-b.min.x,b.max.z-b.min.z)>=.15).sort((a,b)=>a.max.y-b.max.y);
@@ -54,8 +55,10 @@ export function stairStand(steps,clear,down=false,way=clear,open=()=>true){
   const mid=b=>[(b.min.x+b.max.x)/2,(b.min.z+b.max.z)/2],[x,z]=mid(first),[u,v]=mid(next),alongX=Math.abs(u-x)>Math.abs(v-z);
   if(down&&!open(u,v))return null;
   const dx=alongX?Math.sign(u-x):0,dz=alongX?0:Math.sign(v-z),half=(alongX?first.max.x-first.min.x:first.max.z-first.min.z)/2;
-  for(const back of [.9,.75,.6,.5,.4,.32]){
-    const at=k=>[x-dx*(half+k),z-dz*(half+k)],[ax,az]=at(back);let free=clear(ax,az);
+  const wide=(alongX?first.max.z-first.min.z:first.max.x-first.min.x)/2,beside=[0];
+  for(let k=.15;k<wide-.04;k+=.15)beside.push(k,-k);
+  for(const to of beside)for(const back of [.9,.75,.6,.5,.4,.32]){
+    const at=k=>[x-dx*(half+k)+dz*to,z-dz*(half+k)+dx*to],[ax,az]=at(back);let free=clear(ax,az);
     for(let k=back;free&&k>.01;k-=.03)free=way(...at(k));
     if(free)return {x:ax,z:az,yaw:Math.atan2(-dx,-dz)};
   }
