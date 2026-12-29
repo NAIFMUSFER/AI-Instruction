@@ -81,7 +81,7 @@ const MATCH = TOPICS.map(([id, label, words]) => ({ id, label, re: new RegExp(`^
 
 /* How the words between two parts are shared out. */
 const NUMBER = new RegExp(`^و?[لب]?${N.replace('واحده?|', '')}$`, 'u');
-const NOT = /^[وف]?(?:بدون|بلا|بلاش|دون|غير|لا|الا|ما|ما(?:في|فيه|فيها|فيهم|نبي|نبيه|نبيها|نبغي|نبغاه|ابي|ابيه|ابيها|ابغي|بي|بيه|بيها|بغي|بغيت|نحتاج|احتاج|يحتاج|عندي|عندنا|له|لها)|مو|مب|مش|ليس|ولا|عدم)$/u;
+const NOT = /^[وف]?(?:بدون|بلا|بلاش|دون|غير|لا|الا|ما|ما(?:في|فيه|فيها|فيهم|نبي|نبيه|نبيها|نبغي|نبغاه|ابي|ابيه|ابيها|ابغي|بي|بيه|بيها|بغي|بغيت|نحتاج|احتاج|يحتاج|عندي|عندنا|له|لها)|مو|مب|مش|ليس|ولا|عدم|(?:ال)?استغناء)$/u;
 const LIMIT = /^(?:تقل|يقل|تزيد|يزيد|تتجاوز|يتجاوز|تتعدي|يتعدي|اقل|اكثر)$/u;
 const WANT = /^[وف]?(?:ابي|ابيه|ابيها|ابغي|ابغا|ابا|نبي|نبغي|نبغا|تبي|يبي|يبون|اريد|نريد|تريد|يريد|اطلب|نطلب|ارغب|نرغب|ارجو|نرجو|نامل|امل|نود|اود|احتاج|نحتاج|تحتاج|يحتاج|ودي|ودنا|حاب|حابين|محتاج|محتاجين|اتمني|نتمني|افضل|نفضل|يكون|تكون|يكونون|فيه|فيها|بها|به|عندي|عندنا|لدي|لدينا|لي|لنا|يوجد|لازم|مطلوب|ضروري)$/u;
 const AHEAD = /^[وف]?(?:تحتها|تحته|فوقها|فوقه|قدامها|قدامه|كل|لكل|بكل|عدد|اجمالي|مجموع|مساحه|عرض|طول|عمق|ارتفاع|بعرض|بطول|بعمق|بمساحه|بارتفاع|حوالي|تقريبا|نحو|قرابه)$/u;
@@ -107,7 +107,7 @@ const FILLER = new RegExp('^[وفبلك]?(?:ال)?(?:' + ['السلام', 'سل�
   'شكرا', 'مشكور', 'مشكورين', 'لو', 'سمحت', 'سمحتوا', 'فضلك', 'فضلكم', 'فضلا', 'يعطيك', 'يعطيكم', 'عافيه', 'ياليت', 'ممكن', 'تصميم', 'تصميمي', 'صمم', 'صممي', 'صمموا', 'صممو', 'تصمم', 'تصممون', 'ارسم', 'ارسموا',
   'مخطط', 'مشروع', 'مشروعي', 'بناء', 'ابني', 'نبني', 'بناها', 'اسوي', 'نسوي', 'سوي', 'سووا', 'سوو', 'اعمل', 'انشاء', 'مع', 'و', 'في', 'علي', 'من', 'الي', 'عن', 'ان', 'او', 'ثم', 'هذا', 'هذه', 'هذي', 'ذي', 'يعني', 'بس', 'فقط',
   'ايضا', 'كمان', 'بعد', 'طيب', 'تمام', 'كذا', 'انا', 'نحن', 'احنا', 'انه', 'انها', 'هي', 'هو', 'عليها', 'عليه', 'منها', 'منه', 'منكم', 'لها', 'له', 'كل', 'شي', 'اي', 'كما', 'حيث', 'حسب', 'لذا', 'وصف', 'وصفي',
-  'مطلوب', 'مطلوبه', 'طلبي', 'طلباتي', 'طلبنا', 'كالتالي', 'تالي', 'بخصوص', 'مهم', 'نوع', 'يا', 'اسم', 'يضم', 'تضم', 'يشمل', 'يتضمن', 'مكون', 'مكونه', 'يتكون', 'تتكون', 'يحتوي', 'تحتوي', 'عباره',
+  'مدري', 'محتار', 'محتاره', 'محتارين', 'وش', 'ايش', 'شنو', 'ماذا', 'مطلوب', 'مطلوبه', 'طلبي', 'طلباتي', 'طلبنا', 'كالتالي', 'تالي', 'بخصوص', 'مهم', 'نوع', 'يا', 'اسم', 'يضم', 'تضم', 'يشمل', 'يتضمن', 'مكون', 'مكونه', 'يتكون', 'تتكون', 'يحتوي', 'تحتوي', 'عباره',
   'a', 'an', 'the', 'with', 'and', 'of', 'on', 'in', 'to', 'for', 'i', 'want', 'need', 'please'].map(norm).join('|') + ')$', 'u');
 const isFiller = w => FILLER.test(w) || WANT.test(w) || /^[^\p{L}\p{N}]+$/u.test(w);
 const BREAK = /[،,;؛:\n!?؟()«»"+]|\.(?!\d)|-(?=\s)/u;
@@ -120,10 +120,18 @@ function tokens(text) {
     last = m.index + m[0].length;
     out.push({ w: norm(m[0]), start: m.index, end: last, breaks: !out.length || BREAK.test(between), stop: /[\n.!?؟؛]/u.test(between), colon: between.includes(':'), line: between.includes('\n') });
   }
+  // «ما أدري وش أبني»: not knowing is no refusal
+  out.forEach((x, i) => { if (/^[وف]?ما$/u.test(x.w) && /^(?:ادري|اعرف|عرفت|اعلم|قررت|حددت)$/u.test(out[i + 1]?.w || '')) x.w = out[i + 1].w = 'ممكن'; });
   return out;
 }
 
 const words = (t, from, to) => t.slice(from, to).map(x => x.w).join(' ');
+
+// A word before a place that no heading knows: «زحليقة بين …».
+function unnamed(before) {
+  const place = PLACED.exec(before);
+  return !!place && before.slice(0, place.index).split(' ').some(w => w && !isFiller(w) && ![NOT, AHEAD, NUMBER, JOIN, LIMIT].some(re => re.test(w)));
+}
 
 /* The names of parts in one clause, in order; a scope («الدور الأول») is a head that names a place. */
 function headsOf(t, from, to) {
@@ -194,7 +202,10 @@ export function saidParts(text) {
     to = from + 1;
     while (to < t.length && !t[to].breaks) to++;
     if (t[from].stop && !(across && t[from].line)) where = '';
-    const heads = headsOf(t, from, to), last = parts[parts.length - 1], after = last?.b === from;
+    // «زحليقة بين الدورين»: the thing itself has no name here, and the place alone is not what he asked for
+    let heads = headsOf(t, from, to);
+    if (heads.length === 1 && !heads[0].scope && !SIZED.has(heads[0].id) && unnamed(words(t, from, heads[0].at))) heads = [];
+    const last = parts[parts.length - 1], after = last?.b === from;
     if (!heads.length && to === from + 1 && /^(?:[0-9]{1,2}|[ابجدهوزحطي]|هـ)$/u.test(t[from].w) && !t[from].colon) continue;
     // «تحت: صالة ومطبخ»
     if (!heads.length && t[to]?.colon && /^و?(?:تحت|فوق)$/u.test(words(t, from, to))) { where = quoteOf(from, to); across = true; continue; }

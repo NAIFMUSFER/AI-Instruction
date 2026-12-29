@@ -119,6 +119,9 @@ check('the questions: land, street, storeys, bedrooms, annex, majlis, and the fe
   for (const text of ['فيلا وملحق علوي', 'فيلا وملحق خارجي', 'فيلا بدون ملحق', 'فيلا وملحق في السطح']) assert.ok(!ids(text).includes('annexPlace'), text);
   for (const text of ['فيلا بدون مجلس', 'فيلا مع ديوانية']) assert.ok(!ids(text).includes('majlis'), text);
   assert.deepEqual(ids('مطبخ وصالة'), []);
+  // a question that an answer brings stands right after it: going on never steps over it
+  const street = decide(decide('فيلا دورين', 'dimensionScope', '20 × 25'), 'streetSide', 'الشارع شمالي');
+  assert.equal(ids(street).indexOf('frontage'), ids(street).indexOf('streetSide') + 1);
 });
 
 check('a wall on some sides only brings no further questions; a whole wall groups its own apart', () => {

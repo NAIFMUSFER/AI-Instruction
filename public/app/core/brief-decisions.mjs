@@ -326,9 +326,12 @@ export function reviewBrief(text,{units,unitsScope,levels,landKnown=false}={}) {
       plot.sides.map(s=>[s+' م','الضلع بطول '+s+' م على الشارع ال'+street[1]+'ي']));
   }
   for(const q of clashes(original,said.parts,analysis))questions.push({id:'clash',...q});
-  const plotted=(villa||STANDS_ALONE.test(t))&&!/(?:شقة داخل|داخل (?:عمارة|فيلا|مبنى|مجمع|مول|مركز تجاري)|مستودع صغير داخل)/.test(t);
+  const inside=/(?:شقة داخل|داخل (?:عمارة|فيلا|مبنى|مجمع|مول|مركز تجاري)|مستودع صغير داخل)/.test(t);
+  const plotted=(villa||STANDS_ALONE.test(t))&&!inside;
+  // «عندي أرض …»، «شقتين فوق بعض ومحلات تحت»: a building on its own land too, though he did not name it
+  const lot=plotted||(!inside&&(has('land')||(has('flats')&&has('shops','levels'))));
   const landTold=said.parts.filter(p=>p.ids[0]==='land'&&!p.negated).flatMap(p=>plain(p.quote).match(/\d+(?:\.\d+)?/g)||[]).map(Number);
-  if(plotted&&!landKnown&&!own&&!(statedArea>0)&&!landTold.length&&!has('size'))
+  if(lot&&!landKnown&&!own&&!(statedArea>0)&&!landTold.length&&!has('size'))
     ask('dimensionScope','كم مقاس الأرض؟','أهم رقم في التصميم. اكتب الضلعين مثل ٢٠ × ٢٥، أو المساحة وحدها مثل ٤٠٠ متر.',[]);
   if(unknown.length===1){
     const size=unknown[0].sides.join(' × ')+' م';
@@ -345,7 +348,7 @@ export function reviewBrief(text,{units,unitsScope,levels,landKnown=false}={}) {
     ask('scope',n+' شقق للمبنى كله أو لكل دور؟','العدد يغيّر توزيع المساحة والمداخل.',
       flatScopeOptions,{n,floors,required:true});
   }
-  if(plotted&&!has('street')&&!/شمال|جنوب|شرق|غرب|واجه[هة]|شارع|\b(?:north|south|east|west|street|facing)/i.test(t))
+  if(lot&&!has('street')&&!/شمال|جنوب|شرق|غرب|واجه[هة]|شارع|\b(?:north|south|east|west|street|facing)/i.test(t))
     ask('streetSide','على أي جهة الشارع؟','يحدد موقع المدخل والواجهة. إذا كانت الأرض على أكثر من شارع فاكتبها.',
       [['شمال','الشارع شمالي'],['جنوب','الشارع جنوبي'],['شرق','الشارع شرقي'],['غرب','الشارع غربي']]);
   // A villa's overall program before the boundary. Never make an optional answer
@@ -418,7 +421,7 @@ export function reviewBrief(text,{units,unitsScope,levels,landKnown=false}={}) {
   if(/مشغل خزف|ورشة خزف|pottery studio/i.test(t))
     warnings.push('مشغل الخزف خارج نطاق المولّد السريع. احتفظ بوصف الأنشطة للمراجعة، ولا تعتمد نموذجًا سكنيًا أو مستودعًا بديلًا.');
   for(const q of questions)if(children.boundary.includes(q.id))q.group='تفاصيل السور';
-  questions.sort((a,b)=>Number(!!b.required)-Number(!!a.required)||Number(a.id==='boundary'||!!a.group)-Number(b.id==='boundary'||!!b.group));
+  questions.sort((a,b)=>Number(!!b.required)-Number(!!a.required)||ORDER.indexOf(a.id)-ORDER.indexOf(b.id));
   let stale=null, household;
   if(villa&&!repeated.size){
     const counts=stated('room_count').filter(c=>c.role==='bedroom');
@@ -433,7 +436,7 @@ export function reviewBrief(text,{units,unitsScope,levels,landKnown=false}={}) {
     // A contrary figure, changed unit, or change of building type still blocks.
     if(!q&&id==='dimensionScope'&&landSaid){
       const given=landSides?landSides[1]*landSides[2]:Number(landSaid.match(/\d+(?:\.\d+)?/)?.[0]);
-      if(plotted&&(landTold.length!==1||Math.abs(landTold[0]-given)<=Math.max(0.5,given*0.01)))continue;
+      if(lot&&(landTold.length!==1||Math.abs(landTold[0]-given)<=Math.max(0.5,given*0.01)))continue;
     }else if(!q&&id==='dimensionScope'&&!villa&&dims.some(d=>d.unit==='m'&&d.scope==='site'&&answer==='الأرض '+d.sides.join(' × ')+' م'))continue;
     else if(!q&&villa){
       if(id==='bedroomBasis'&&answer===householdBasis&&answers.has('villaBedrooms')&&answers.has('household'))continue;
@@ -496,6 +499,11 @@ export function reviewBrief(text,{units,unitsScope,levels,landKnown=false}={}) {
 
 // Buildings that stand on their own land, so the land, its street and its fence are worth asking about.
 const STANDS_ALONE=/(?:فيلا|فيللا|فله|فلة|بيت|منزل مستقل|مستودع|عمارة|استراحة|شاليه|دبلكس|دوبلكس|مدرسة|مسجد|قاعة مناسبات|فندق|فرع بنك|معرض سيارات|ورشة (?:صيانة|سيارات)|مبنى مكاتب|مطعم|مصنع)/;
+
+// What changes the design most is asked first; a question that an answer brings («أي ضلع على الشارع؟»)
+// comes after it, so that going on never steps over it.
+const ORDER=['clash','measureUnit','dimensionScope','scope','streetSide','frontage','villaLevels','villaBedrooms','annexPlace','majlis',
+  'dining','route','docks','offices','forklift','boundary','height','people','cars'];
 
 /* What the page lists as understood: every part of the description in his words, in the order that
    matters for the design, and beside each the value a rule read where it says more than his words do

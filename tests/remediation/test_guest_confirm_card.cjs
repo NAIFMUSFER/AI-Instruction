@@ -84,13 +84,13 @@ async function run(browser, width) {
     await page.locator('#descText').fill('فيلا مساحة ٢٠ في ٢٥');
     await ask.click();
     await modal.getByRole('button',{name:'الأرض بالمتر'}).click();
-    await modal.locator('[data-question=villaLevels]').waitFor();
+    await modal.locator('[data-question=streetSide]').waitFor();
     await page.keyboard.press('Escape');
     await modal.waitFor({state:'hidden'});
     assert.ok(await ask.isVisible(), 'Escape did not close the underlying drawer');
     assert.match(await page.locator('#descText').inputValue(),/نطاق القياس: الأرض/);
     await ask.click();
-    await modal.locator('[data-question=villaLevels]').waitFor();
+    await modal.locator('[data-question=streetSide]').waitFor();
     await modal.getByRole('button',{name:'إغلاق',exact:true}).click();
     assert.equal(await page.evaluate(() => window.ACS.exportModel()), null);
 
@@ -102,6 +102,10 @@ async function run(browser, width) {
     await levels.fill('3');
     await ask.click();
     await modal.getByRole('button',{name:/المبنى كله/}).click();
+    for(const id of ['dimensionScope','streetSide']){  // the land and the street, each may be skipped
+      await modal.locator('[data-question='+id+']').waitFor();
+      await modal.getByRole('button',{name:'تخطّي',exact:true}).click();
+    }
     await modal.getByRole('button',{name:'تم',exact:true}).click();
     assert.equal(await account.count(),0);
     await levels.fill('4');

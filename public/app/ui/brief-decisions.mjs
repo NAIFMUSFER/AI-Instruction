@@ -207,7 +207,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     }
     const remaining=questions.filter(waiting).length;
     panel.dataset.review=remaining?'pending':'ready';
-    launch.hidden=false;
+    launch.hidden=!facts.length&&!questions.length;
     launch.textContent=remaining?(remaining===questions.length?'ابدأ الأسئلة':'تابع الأسئلة')+' · '+number(remaining):
       questions.length?'مراجعة الإجابات والموجز':'عرض موجز التصميم';
     const offer=guest&&guestOffer(model,field.value);
@@ -223,7 +223,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
       if(fieldsHint)link.setAttribute('aria-describedby',fieldsHint.id);
       link.href='/?signin=1&signup=1';
       link.className='cw-guest-continue';
-      node('p',body,'ينتقل وصفك معك إلى مشروعك، والأسئلة تكمّلها قبل التسجيل أو بعده.').className='cw-muted';
+      node('p',body,(offer.note?'':'تصميم هذا المبنى يحتاج حسابًا مجانيًا. ')+'ينتقل وصفك معك إلى مشروعك، والأسئلة تكمّلها قبل التسجيل أو بعده.').className='cw-muted';
     }else node('p',body,'مراجعة مجانية قبل التصميم').className='cw-muted';
     return model;
   }
@@ -499,8 +499,10 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
       }
       if(q.unitOnly||q.id==='clash')button(actions,q.unitOnly?'أعدّل الوحدة في الوصف':q.fix||'أعدّل الوصف بنفسي',()=>{close();field.focus();});
       if(q.id!=='clash'&&(!q.required||q.count)){
-        const custom=node('details',content);
-        node('summary',custom,'أكتب اختياري');
+        // Nothing to choose from (the land's size, the wall's height): the box itself, not a line to open.
+        const typed=!q.options.length, custom=node(typed?'div':'details',content);
+        if(typed)custom.className='cw-ask-typed';
+        else node('summary',custom,'أكتب اختياري');
         const input=node('input',custom);
         input.type='text';input.maxLength=q.count?4:160;
         if(q.count)input.inputMode='numeric';
@@ -510,13 +512,13 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
         if(q.answer&&!q.options.some(([,v])=>v===q.selected)){
           input.value=q.selected;
           custom.open=true;
-        }else if(!q.options.length)custom.open=true;
+        }
         const save=()=>{
           if(!input.value.trim()){error.textContent='اكتب اختيارك أولًا.';input.focus();return;}
           apply(input.value.trim());
         };
         input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();save();}});
-        button(custom,'استخدام اختياري',save).className='cw-ask-primary';
+        button(custom,typed?'متابعة':'استخدام اختياري',save).className='cw-ask-primary';
       }
       if(!q.required && q.answer)button(content,'مسح الاختيار',()=>apply(''));
       if(!q.required || q.answer){

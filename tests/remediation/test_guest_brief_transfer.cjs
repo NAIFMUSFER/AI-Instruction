@@ -193,9 +193,11 @@ async function run(){
     const request='عمارة سكنية عرض المبنى ٢٠ م وعمقه ٢٥ م، ٣ أدوار، شقتان في كل دور على أرض 30 × 35 م';
     await desc.fill(request);
     await panel.locator('.cw-ask-start').tap();
+    // the street comes before the fence, and may be skipped
+    await dialog.locator('[data-question=streetSide]').waitFor();await choice('تخطّي');
     await choice('سور وبوابات');
     await dialog.locator('[data-question=height] input').fill('٢٫٤');
-    await choice('استخدام اختياري');await choice('واحدة');await choice('لا توجد');
+    await choice('متابعة');await choice('واحدة');await choice('لا توجد');
     check('guest.site-in-review',/لا تشمل السور والبوابات/.test(await dialog.innerText()));
     await shot('08-site-outline');
     await choice('تم');

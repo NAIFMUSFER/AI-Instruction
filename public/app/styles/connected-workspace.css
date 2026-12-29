@@ -889,7 +889,7 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 .cw-ask-options :is(.cw-plot,.cw-building) { order:-1; display:grid; place-items:center; box-sizing:border-box; flex:none; width:38px; height:32px; margin:3px; border-radius:5px; border:2px dashed currentColor; }
 .cw-ask-options .cw-plot { background:var(--ui-primary-soft); color:var(--ui-link); }
 .cw-ask-options .cw-building::before { content:''; width:22px; height:17px; background:currentColor; border-radius:2px; }
-.cw-ask-content details button { margin-top:10px; }
+.cw-ask-content :is(details,.cw-ask-typed) button { margin-top:10px; }
 :is(#designWorkspace,#guestSoftwareStudio,body) :is(#guestClarifications,#cwClarifications) .cw-ask-top button {
   flex:none; width:44px; height:44px; padding:0; border:none; font:24px/1 system-ui; border-radius:50%; background:var(--ui-primary-soft); color:var(--ui-link);
 }
