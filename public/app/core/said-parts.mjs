@@ -88,6 +88,8 @@ const AHEAD = /^[وف]?(?:تحتها|تحته|فوقها|فوقه|قدامها|�
 const JOIN = /^(?:و|مع|علي|في|من|الي|ثم|او|فيها|فيه|بها|به|عليها|عليه|لها|له|عن|ان|كل|لكل|بكل|يكون|تكون|يكونون|عندنا|عندي|ومع|وعلي|وفي|وفيها|وفيه|وفوق|وتحت|بس|لكن|يضم|تضم|يشمل|يتضمن|مكون|مكونه|يتكون|تتكون|يحتوي|تحتوي)$/u;
 // «مطلّة على الحديقة»، «قريب من المطبخ»، «مفصول عن مدخل العائلة»: the second name says where the first one is.
 const PLACED = /(?:^|\s)[وف]?(?:(?:م?طل\S*|تطل|يطل|م?فتوح\S*|يفتح|تفتح|فاتح\S*|م?شرف\S*|يودي|تودي|يوصل|توصل|مباشر\S*)\s+(?:علي|الي|ل)|(?:قريب\S*|قرب|بعيد\S*)(?:\s+(?:من|عن))?|جنب|بجنب|بجانب|بجوار|حول|بين|مقابل|خلف|ورا|وراء|امام|قدام|عند|داخل|ضمن|يخدم|تخدم|متصل\S*(?:\s+(?:مع|في|ب))?|تابع\S*|عن(?:\s+\S+)?|يفصل|تحت|فوق|(?:يتسع|تتسع|يسع|تسع|يكفي|تكفي|سعه)(?:\s+\S+)?)$/u;
+// «مع …»، «وفيها …»
+const WITH = /^و?(?:مع|معها|معه|فيها|فيه|بها|به)$/u;
 // a joining «و», not the first letter of the word
 const joined = w => /^و\S/u.test(w) && !/^و(?:احد|احده|اجه\S*|اسع\S*|الد|الده|الدتي|الدي|الدين|الدتنا|الدنا|حد(?:ه|ات|تين|تان|اتها)|سط|سطه|رش\S*|قف|صف\S*|زن|دي|دنا|ين|ش|صول|قت|اضح\S*|لد|لدي|لدين|ضع\S*|زع\S*|قوف)$/u.test(w);
 // «الدور الأول …»، «كل شقة …»، «والشقة …»: where the parts after it are
@@ -115,7 +117,7 @@ const BREAK = /[،,;؛:\n!?؟()«»"+]|\.(?!\d)|-(?=\s)/u;
 function tokens(text) {
   const out = [];
   let last = 0;
-  for (const m of text.matchAll(/[\p{L}\p{M}\p{N}\u200b-\u200f]+(?:[.,،٫][0-9٠-٩]+)*(?:²)?|[×*]/gu)) {
+  for (const m of text.matchAll(/[0-9٠-٩]+(?=\p{L}{3})|[\p{L}\p{M}\p{N}\u200b-\u200f]+(?:[.,،٫][0-9٠-٩]+)*(?:²)?|[×*]/gu)) {
     const between = text.slice(last, m.index);
     last = m.index + m[0].length;
     out.push({ w: norm(m[0]), start: m.index, end: last, breaks: !out.length || BREAK.test(between), stop: /[\n.!?؟؛]/u.test(between), colon: between.includes(':'), line: between.includes('\n') });
@@ -237,6 +239,12 @@ export function saidParts(text) {
       while (a < h.at && isFiller(t[a].w) && !NOT.test(t[a].w) && !AHEAD.test(t[a].w)) a++;
       while (b > h.to && (JOIN.test(t[b - 1].w) || (isFiller(t[b - 1].w) && !/^(?:لازم|ضروري|مطلوب)$/u.test(t[b - 1].w)))) b--;
       if (b <= a) return;
+      // «فيلا مع مهبط طائرة»، «دورين وزحليقة بين الدورين»: what comes with the whole building is a thing of its own
+      if (WHOLE.has(h.id) && !h.scope) {
+        const j = t.findIndex((x, i) => i >= h.to && i < b && (WITH.test(x.w) ? !SCOPE.test(words(t, i + 1, b)) : joined(x.w) && unnamed(words(t, i, b).replace(/ \S+$/u, ''))));
+        const c = j < 0 ? b : WITH.test(t[j].w) ? j + 1 : j;
+        if (t.slice(c, b).some(x => !isFiller(x.w))) { unread.push(quoteOf(c, b).slice(c === j ? 1 : 0)); b = j; }
+      }
       // «صيدلية ومطعم بالدور الأرضي»: uses inside the building, not the building
       if (h.id === 'type' && (where || parts.some(p => p.ids[0] === 'type')) && !DWELLING.test(t[h.at].w)) Object.assign(h, { id: 'uses', label: 'ضمن المبنى' });
       const negated = refused(t, a, h.at) || (h.to < b && refused(t, h.to, h.to + 1)), open = parts[parts.length - 1];
