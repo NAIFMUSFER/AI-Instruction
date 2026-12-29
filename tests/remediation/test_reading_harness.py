@@ -479,7 +479,8 @@ class TheRun(unittest.TestCase):
                  % ([str(ROOT), str(READING), str(Path(__file__).parent)], str(self.folder()))
         path = self.runs.parent / "killed.py"
         path.write_text(script, encoding="utf-8")
-        one = subprocess.Popen([sys.executable, str(path)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True, cwd=str(ROOT))
+        # -u: the line is printed before the record is written; held back in a buffer, a kill right after the record lost it
+        one = subprocess.Popen([sys.executable, "-u", str(path)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True, cwd=str(ROOT))
 
         def kill():
             with contextlib.suppress(ProcessLookupError):
