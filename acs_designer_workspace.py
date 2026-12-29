@@ -181,7 +181,7 @@ def design_trial_exempt(store, actor_id):
     return callable(verify) and verify(actor_id) is True
 
 
-PER_ACCOUNT = 2             # owner 2026-11-29 (a day), 2026-12-09 (the whole trial)
+PER_ACCOUNT = 1             # owner 2026-12-23: one free full design for a new account (two since 2026-12-09)
 
 
 def per_account_limit():
@@ -221,8 +221,8 @@ def take_network_place(network, actor_id):
     return place
 
 
-# Owner 2026-12-09: in the free trial each account has two designs in all, not
-# two a day, until payments are switched on; then every design is paid. They are
+# Owner 2026-12-09: an account's free designs (PER_ACCOUNT) are for the whole trial,
+# not a day, until payments are switched on; then every design is paid. They are
 # counted from TRIAL_SINCE, the day of that decision, so a design tried before it
 # is not held against anyone. ACS_DESIGNER_LIMIT_SINCE moves the start (an
 # ISO-8601 time, UTC when it names no zone) or, as «24h», restores the rolling
@@ -326,7 +326,7 @@ COUNTED_ENDS = (CLOSED_TYPE, "STALE_REVISION")
 
 def counts_as_design(row):
     """Whether a run is one of the account's designs: by what he received, never by what went
-    wrong (audit 25 Dec 2026: every failure used one of his two designs unless its code had been
+    wrong (audit 25 Dec 2026: every failure used one of his free designs unless its code had been
     added to a list, so an unreadable reply, a lost connection or a store that was away did).
     It counts while it runs and when it saved its version; an end without one does not, but for
     COUNTED_ENDS. The one rule: the job view, designs_counted and, through trial_admission, the
