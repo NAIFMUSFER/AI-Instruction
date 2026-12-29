@@ -29,7 +29,7 @@ SCRIPT = """
 import {apartmentFromBrief,apartmentSample} from './public/app/core/local-apartment.mjs';
 import {villaSample} from './public/app/core/villa-sample.mjs';
 const out={ready:{'the villa':villaSample(),'the apartment building':apartmentSample({withSite:true}),
-  'the apartment building without its plot':apartmentSample()},recommended:{},sizes:{}};
+  'the apartment building without its plot':apartmentSample()},recommended:{},sizes:{},bare:{}};
 // What the page proposes for each plot, drawn as its «اعتمد مبنى …» button draws it.
 for(const [w,d] of [[18,28],[20,30],[22,28],[25,30],[30,35],[40,40]]) {
   const brief=`عمارة سكنية ثلاثة أدوار على أرض ${w} × ${d} م`;
@@ -50,6 +50,16 @@ for(const [name,text] of Object.entries({
   '18 × 22 west':'عمارة سكنية عرض المبنى 18 م وعمقه 22 م ثلاثة أدوار المدخل غربي',
   '24 × 30 courtyard':'عمارة سكنية عرض المبنى 24 م وعمقه 30 م ثلاثة أدوار بفناء داخلي 4 × 5 م'}))
   out.sizes[name]=apartmentFromBrief(text);
+// Buildings whose brief rules the lift out, on four storeys too, where the review asks for a second stair of every draft.
+for(const [name,text] of Object.entries({
+  '18 × 22 north':'عمارة سكنية عرض المبنى 18 م وعمقه 22 م ثلاثة أدوار بدون مصعد',
+  '18 × 22 west':'عمارة سكنية عرض المبنى 18 م وعمقه 22 م ثلاثة أدوار المدخل غربي بدون مصعد',
+  '20 × 25 east':'عمارة سكنية عرض المبنى 20 م وعمقه 25 م دورين المدخل شرقي بدون مصعد',
+  '32 × 36 south':'عمارة سكنية عرض المبنى 32 م وعمقه 36 م ثلاثة أدوار المدخل جنوبي بدون مصعد',
+  '24 × 30 courtyard':'عمارة سكنية عرض المبنى 24 م وعمقه 30 م ثلاثة أدوار بفناء داخلي 4 × 5 م، بدون مصعد',
+  '28 × 28 courtyard east':'عمارة سكنية عرض المبنى 28 م وعمقه 28 م ثلاثة أدوار المدخل شرقي بفناء داخلي 4 × 5 م، بدون مصعد',
+  '18 × 22 of four storeys':'عمارة 18 في 22 متر، أربعة أدوار، شقتين في الدور، بدون مصعد'}))
+  out.bare[name]=apartmentFromBrief(text);
 console.log(JSON.stringify(out));
 """
 # The room a 1.20 m stair stands in between its walls at 3.4 m a floor: two flights and the gap
@@ -97,6 +107,18 @@ class FreeDesigns(unittest.TestCase):
                    if review["issues"] or not review["can_approve"]}
         self.assertEqual(stopped, {})
 
+    def test_a_building_drawn_without_a_lift_passes_too(self):
+        # Visitor check 2026-12-29: «بدون مصعد» still drew one. Four storeys are stopped by the second stair alone,
+        # as they are with a lift, and never by a room, a door or a window of the plan.
+        stopped = {name: sorted({i["code"] for i in review["issues"]}) for name, _, review in self.each("bare") if review["issues"]}
+        self.assertEqual(stopped, {"18 × 22 of four storeys": ["EXIT_COUNT"]})
+        for name, model, review in self.each("bare"):
+            rooms = [r for floor in model["floors"].values() for r in floor["rooms"]]
+            self.assertFalse([r["id"] for r in rooms if r["role"] == "elevator"], name)
+            # The same notes as the same building with its lift: nothing new is said of a room.
+            text = " ".join(i["message"] for i in review["issues"] + review["advisories"])
+            self.assertNotRegex(text, "حيّز المصعد", name)
+
     def test_the_page_still_proposes_18_by_22_for_a_plot_of_18_by_28(self):
         self.assertIn("18 × 22 for a plot of 18 × 28", self.plans["recommended"])
 
@@ -114,7 +136,7 @@ class FreeDesigns(unittest.TestCase):
         self.assertEqual(narrow, 1, "only the building 18 m deep from its entrance keeps the narrow stair")
 
     def test_the_two_flats_of_a_floor_stay_equal(self):
-        for plan, model, _ in self.each("recommended", "sizes"):
+        for plan, model, _ in self.each("recommended", "sizes", "bare"):
             for floor in model["floors"].values():
                 sizes = {side: sorted((r["id"].split("_", 1)[1], sorted(r["rect"][2:]))
                                       for r in floor["rooms"] if r.get("unit_id") == side)

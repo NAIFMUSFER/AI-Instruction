@@ -51,6 +51,12 @@ def generated(brief):
     return json.loads(out)
 
 
+def drawn(text):
+    out = subprocess.check_output(['node', '--input-type=module', '-e', SCRIPT.replace(
+        "fs.readFileSync(process.argv[1],'utf8')", 'process.argv[1]'), text], cwd=ROOT)
+    return json.loads(out)
+
+
 def approve(model):
     occupied = [level for level in model['levels'] if level.get('kind') != 'roof']
     area = sum(r['rect'][2] * r['rect'][3] for level in occupied
@@ -89,6 +95,33 @@ class GuestApartmentApproval(unittest.TestCase):
                             export_approved_cad(ws, rev.id, level['index'],
                                                 out / f"{name}-F{level['index']}.{ext}")
                     self.assertTrue((out / f'{name}.ifc').stat().st_size > 0)
+
+    def test_a_building_drawn_without_a_lift_is_approved_and_no_export_names_one(self):
+        # Visitor check 2026-12-29: «بدون مصعد» was drawn with a lift space on every floor and in every export.
+        for text in ('عمارة سكنية عرض المبنى 18 م وعمقه 22 م، ثلاثة أدوار، شقتين في كل دور، بدون مصعد',
+                     'عمارة سكنية عرض المبنى 24 م وعمقه 30 م، دورين، المدخل من الغرب، فناء داخلي 4 × 5 م، بدون مصعد'):
+            with self.subTest(brief=text), tempfile.TemporaryDirectory() as tmp:
+                model = drawn(text)
+                self.assertEqual(access_issues(model), [])
+                self.assertEqual(validate_building(model)[0], [])
+                ws, rev, review = approve(model)
+                self.assertTrue(review['can_approve'], review['issues'][:5])
+                ws.approve(rev.id, expected_head=rev.id, confirmed=True,
+                           acknowledge_concept_only=True, actor_label='guest-no-lift-test')
+                out = Path(tmp)
+                compile_approved_baseline(ws, rev.id, out / 'b.gltf')
+                export_approved_ifc(ws, rev.id, out / 'b.ifc')
+                export_approved_pdf(ws, rev.id, out / 'b.pdf')
+                for level in model['levels']:
+                    for ext in ('svg', 'dxf'):
+                        export_approved_cad(ws, rev.id, level['index'], out / f"F{level['index']}.{ext}")
+                # In a DXF or an IFC an Arabic word may be written by its code points.
+                coded = ''.join('\\\\U\\+%04X' % ord(c) for c in 'مصعد'), ''.join('%04X' % ord(c) for c in 'مصعد')
+                for made in sorted(out.iterdir()):
+                    if made.suffix != '.pdf':
+                        # (Every DXF lists the drafting standard's layers, «Elevator shafts» among them, used or not.)
+                        self.assertNotRegex(made.read_text(encoding='utf-8', errors='replace'),
+                                            'مصعد|' + '|'.join(coded), made.name)
 
     def test_wall_less_porch_is_exterior_but_an_enclosed_room_is_not(self):
         model = generated(CASES['riyadh-20x25'])

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentAsDrawn, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, askForCourt, apartmentSample } from '../../public/app/core/local-apartment.mjs';
+import { FIXED_DRAFT, SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentAsDrawn, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, askForCourt, apartmentSample } from '../../public/app/core/local-apartment.mjs';
 import { NO_BUILDING_NAMED, NO_FLATS_NAMED, changeNote, changeOf, changeParts, keepsDesigner, namesNoBuilding, overTheDrawn, statesProgram } from '../../public/app/core/written-change.mjs';
 import { unclearItems, unclearQuestion } from '../../public/app/core/brief-program.mjs';
 import { decide, reviewBrief } from '../../public/app/core/brief-decisions.mjs';
@@ -138,6 +138,11 @@ for(const model of [sample,apartmentSample({withSite:true}),exact]){
 assert.equal(createHash('sha256').update(JSON.stringify(legacyOpeningNames(apartmentAsDrawn({...sample.meta.acs_apartment,layout:2},3.4)))).digest('hex'),'47ea2f551a7e6d80b49d8c7346cb0116b2f83028a16ab48e8e443b6b077111ad',
   'the shipped sample and its prebuilt drawings/USDZ must retain their original source geometry');
 
+// How often a drawing names or holds a lift, his own sentence set aside: 0 where he ruled it out.
+function liftWords(model) {
+  const {brief,last_revision,...own}=model.meta.acs_apartment;
+  return (JSON.stringify({...model,meta:{...model.meta,acs_apartment:own}}).match(/مصعد|مصاعد|elevator|"lift/g)||[]).length;
+}
 function outside(room,opening,step) {
   const [x,z,w,d]=room.rect, o=opening.offset;
   return {N:[x+o,z-step], S:[x+o,z+d+step], E:[x+w+step,z+o], W:[x-step,z+o]}[opening.edge];
@@ -233,7 +238,8 @@ function validate(drawn,w,d,n) {
       assert.equal(pair.hosts.length,2);
     }
     const shared=rooms.filter(r=>!r.unit_id);
-    assert.ok(shared.some(r=>r.id==='lobby')&&shared.some(r=>r.role==='stairs')&&shared.some(r=>r.role==='elevator'));
+    assert.ok(shared.some(r=>r.id==='lobby')&&shared.some(r=>r.role==='stairs'));
+    assert.equal(rooms.filter(r=>r.role==='elevator').length,model.meta.acs_apartment.no_lift?0:1,'one lift, or none where he ruled it out');
     const start=rooms.find(r=>r.id===(level.index?'lobby':'entrance_porch'));
     assert.ok(start);
     const queue=[start],seen=new Set();
@@ -614,7 +620,8 @@ for(const txt of ['عمارة سكنية ٢٤×٢٨، ٣ أدوار، كل شق�
 // Round 3: elevator, usable roof and separate entrances are listed, and any recognised
 // requirement word the local plan does not represent is reported as not applied.
 for(const [txt,keys] of [
-  ['عمارة سكنية ٢٤×٢٨، ٣ أدوار، بدون مصعد',['no_elevator']],
+  // Since the draft draws a building with no lift (visitor check 2026-12-29) nothing of it is left to list.
+  ['عمارة سكنية ٢٤×٢٨، ٣ أدوار، بدون مصعد',[]],
   ['عمارة سكنية ٢٤×٢٨، ٣ أدوار، مصعدين',['two_elevators']],
   ['عمارة سكنية ٢٤×٢٨، ٣ أدوار، سطح مستخدم',['usable_roof']],
   ['عمارة سكنية ٢٤×٢٨، ٣ أدوار، مدخل منفصل لكل شقة',['separate_entrances']],
@@ -622,9 +629,9 @@ for(const [txt,keys] of [
   ['عمارة سكنية ٢٤×٢٨، ٣ أدوار، بدون مواقف',[]]
 ]) assert.deepEqual(apartmentFromBrief(txt).meta.acs_apartment.understanding.not_drawn.map(item=>item.key),keys,txt);
 assert.match(apartmentConfirmation(apartmentFromBrief('عمارة سكنية ٢٤×٢٨، ٣ أدوار، ومواقف أمامية وارتداد ٣ م')).notDrawn[0],/لم يُطبَّق: مواقف السيارات، الارتدادات/);
-// Review 51: the Saudi forms rule the lift out as «بدون مصعد» does, so the card says one is drawn.
+// Review 51: the Saudi forms rule the lift out as «بدون مصعد» does, and none is drawn (visitor check 2026-12-29).
 for(const said of ['ما أبي مصعد','ما أبغى مصعد','ما نبغى مصعد','مانبي مصعد','ما نحتاج مصعد','مافي مصعد','مو لازم مصعد','المصعد مو لازم','المصعد غير مطلوب','لا مصعد'])
-  assert.deepEqual(apartmentFromBrief('عمارة سكنية ٢٤×٢٨، ٣ أدوار، '+said).meta.acs_apartment.understanding.not_drawn.map(item=>item.key),['no_elevator'],said);
+  assert.equal(liftWords(apartmentFromBrief('عمارة سكنية ٢٤×٢٨، ٣ أدوار، '+said)),0,said);
 for(const said of ['مع مصعد','والفيلا مع مصعد'])
   assert.deepEqual(apartmentFromBrief('عمارة سكنية ٢٤×٢٨، ٣ أدوار، '+said).meta.acs_apartment.understanding.not_drawn,[],said);
 assert.throws(()=>apartmentFromRevision('خل المدخل من الجنوب والمواقف قدام',apartmentFromBrief('عمارة سكنية ٢٤×٢٨، ٣ أدوار')),
@@ -1254,7 +1261,7 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   for(const text of ['المدخل من الجنوب، كبّر المجلس','المدخل من الجنوب ومسبح','المدخل من الجنوب والقبو','المدخل من الجنوب ولا تنقص الشقق وأضف مصعد']) assert.throws(()=>apartmentFromRevision(text,court45),/لا يشمل تغيير|لا ترسم المسودة المجانية مسبحاً|يتضمن وصفك قبواً/,text);
   // What is asked for besides it is named in his words, with what this change is for: the entrance moves (checker, 27 December: 24 of 48 ordinary
   // sentences the live page had made were refused whole for a part it did not know).
-  const beyond='، فلم نغيّر بسببه شيئًا. هذا التعديل للفناء الداخلي وجهة المدخل فقط، ولغيرهما اكتب وصفًا جديدًا.';
+  const beyond='، فلم نغيّر بسببه شيئًا. هذا التعديل للفناء الداخلي وجهة المدخل والمصعد فقط، ولغيرها اكتب وصفًا جديدًا.';
   for(const [text,named] of [['المدخل من الجنوب ونبي الدرج أوسع','«نبي الدرج أوسع»'],['المدخل من الجنوب والغرف أكبر','«الغرف أكبر»'],['المدخل من الجنوب والدرج قدامه','«الدرج قدامه»'],['المدخل من الجنوب وخل المطبخ حلو','«خل المطبخ حلو»'],
     ['المدخل من الجنوب والارتفاع 4 متر واللون أبيض','«الارتفاع 4 متر» و«اللون أبيض»'],['المدخل من الجنوب والمجلس في الوسط','«المجلس في الوسط»'],['المدخل من الجنوب والدرج عند المدخل','«الدرج عند المدخل»'],['المدخل من الجنوب والمجلس يطل على الفناء','«المجلس يطل على الفناء»']]) {
     const after=apartmentFromRevision(text,court45); assert.deepEqual([after.meta.acs_apartment.street_edge,rectOf(after)],['S',[4,5]],text); assert.equal(changeNote(text,court45,after),'لا يشمل هذا التعديل: '+named+beyond,text); }
@@ -1418,5 +1425,98 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   // The simplified studio draws no warehouse, and asks for none.
   assert.match(NO_BUILDING_NAMED,/مستودع 40 × 60 م».$/); assert.equal(NO_FLATS_NAMED,NO_BUILDING_NAMED.replace(' أو «مستودع 40 × 60 م»',''));
   assert.throws(()=>apartmentFromRevision('كبّر المسبح',null,{draws:'عمارة سكنية'}),error=>error.designer===true&&/اكتب وصف عمارة سكنية كاملًا/.test(error.message)&&!/مستودع/.test(error.message));
+}
+// Visitor check 2026-12-29: «بدون مصعد» still drew «حيّز المصعد المقترح» beside the stair, and only the card said so.
+{
+  const said='عمارة 18 في 22 متر، أربعة أدوار، شقتين في الدور، بدون مصعد', made=apartmentFromBrief(said), a=made.meta.acs_apartment;
+  assert.equal(liftWords(made),0,'no room, door, assumption or note of the draft names a lift');
+  validate(made,18,22,4);
+  // «فهمنا» says it is done as he asked, with the one thing ACS holds about a building of four storeys and more.
+  const card=apartmentConfirmation(made), row=key=>card.rows.find(item=>item.key===key);
+  assert.deepEqual([row('lift').value,card.notDrawn],['بدون مصعد، كما طلبت',[]]);
+  assert.match(row('lift').note,/أربعة أدوار فأكثر/); assert.doesNotMatch(row('fixed').value,/مصعد/);
+  assert.equal(apartmentConfirmation(apartmentFromBrief(said.replace('أربعة','ثلاثة'))).rows.find(item=>item.key==='lift').note,null,'ACS holds no rule for three storeys');
+  assert.equal(apartmentConfirmation(apartmentFromBrief(said.replace('، بدون مصعد',''))).rows.some(item=>item.key==='lift'),false);
+  assert.equal(FIXED_DRAFT,'درج ومصعد مشتركان في الوسط بين الشقتين، شقتان في كل دور، ثلاث غرف نوم لكل شقة، وتوزيع الغرف نفسه في كل شقة');
+  // Every way the page reads as ruling the lift out, a form's line included.
+  for(const none of ['بلا مصعد','من دون مصعد','المصعد: لا','مصعد: لا يوجد','المصعد: غير مطلوب','ما أبي مصعد','المصعد ماله داعي','لا نحتاج إلى مصعد','ما ودي بمصعد','بدون أصنصير','المصعد مو ضروري','بدون قبو ولا مصعد','لا قبو ولا مصعد','ما في مصعد','العمارة ما فيها مصعد','المصعد ما نبيه','no elevator'])
+    assert.equal(liftWords(apartmentFromBrief(said.replace('بدون مصعد',none))),0,none);
+  // What rules out something else keeps the lift: a second one, one for goods, its removal itself, or nothing at all.
+  for(const kept of ['','، مع مصعد','، المصعد: نعم','، بدون مصعدين','، ما نبي مصعدين','، مصعد واحد بدون مصعد خدمة','، ومصعد الخدمة غير مطلوب','، ما نستغني عن المصعد','، ما نبي نشيل المصعد','، لا تنسى المصعد','، لا تلمس المصعد','، المصعد مو كبير'])
+    assert.equal(apartmentFromBrief(said.replace('، بدون مصعد',kept)).floors.level_1.rooms.filter(r=>r.role==='elevator').length,1,kept);
+}
+{
+  // Both layouts, every side of the entrance, from the smallest building to the largest: the lift's space goes half to each flat and
+  // the flats stay equal. A room may be a little narrower than beside the lift (18 and 20 m wide, whose living column no longer gives the
+  // core its width), never under its least clear size here, nor under what it had where that was less.
+  const least={bathroom:[1.4,2.8],laundry:[1.4,3],storage:[1.4,2],corridor:[1.3,0],bedroom:[2.8,9],majlis:[2.9,9],dining:[2.8,11.2],kitchen:[2.8,9],living:[3.5,14],stairs:[2.2,8],balcony:[1.2,4]};
+  let seen=0;
+  for(const [w,d,n,court] of [[18,22,4],[18,22,1],[18,28,2],[20,25,3],[22,22,3],[22,22,6],[24,28,4],[32,36,6],[24,30,3,'4 × 5'],[26,28,4,'3.6 × 4'],[32,36,2,'5 × 6'],[28,28,6,'4 × 5']])
+    for(const side of ['الشمال','الشرق','الجنوب','الغرب']) {
+      const base='عمارة سكنية عرض المبنى '+w+' م وعمقه '+d+' م، عدد الأدوار '+n+'، المدخل من '+side+(court?'، فناء داخلي '+court+' م':''), what=base+'، بدون مصعد';
+      let lifted; try { lifted=apartmentFromBrief(base); } catch(error) { continue; }
+      const made=apartmentFromBrief(what), a=made.meta.acs_apartment; seen++;
+      validate(made,w,d,n); assert.equal(liftWords(made),0,what); assert.ok(a.no_lift,what);
+      assert.equal(Boolean(a.narrow_stair)&&!lifted.meta.acs_apartment.narrow_stair,false,what+': the stair is no narrower without a lift');
+      const court0=a.courtyard?.rect_m; assert.deepEqual(court0,lifted.meta.acs_apartment.courtyard?.rect_m,what);
+      for(const [key,floor] of Object.entries(made.floors)) {
+        const area=(rooms,test)=>rooms.filter(test).reduce((sum,r)=>sum+r.rect[2]*r.rect[3],0), was=lifted.floors[key].rooms;
+        const flat=side=>r=>r.unit_id===side, [west,east]=['west','east'].map(u=>area(floor.rooms,flat(u)));
+        assert.ok(Math.abs(west-east)<.05,what+': the flats stay equal'); assert.ok(west>area(was,flat('west'))+1,what+': each flat has more floor than beside a lift');
+        const clear=({rect})=>{ const [w,d]=[rect[2]-.18,rect[3]-.18]; return [Math.min(w,d),w*d]; };
+        for(const r of floor.rooms) { const now=clear(r), then=clear(was.find(item=>item.id===r.id)), want=least[r.role]??[0,0];
+          assert.ok(now.every((n,i)=>n>=Math.min(want[i],then[i])-.003),what+': '+key+' '+r.id+' '+then.map(n=>n.toFixed(2))+' -> '+now.map(n=>n.toFixed(2))); }
+        assert.deepEqual(floor.rooms.map(r=>[r.id,r.windows.length]),was.filter(r=>r.role!=='elevator').map(r=>[r.id,r.windows.length]),what+': every room and window is still there');
+        assert.deepEqual(floor.rooms.map(r=>r.doors.length),was.filter(r=>r.role!=='elevator').map(r=>r.doors.filter(door=>!/lift/.test(door.id)).length),what+': only the lift\'s door is gone');
+      }
+    }
+  assert.ok(seen>=40,'the sizes are drawn: '+seen);
+}
+{
+  // «احذف المصعد» on a drawing is made, «أضف مصعد» puts it back, and each says so. A building he changes is the one he would have been drawn.
+  const text='عمارة سكنية عرض المبنى 20 م وعمقه 25 م، ثلاثة أدوار، شقتين في كل دور، المدخل من الجنوب', none=text+'، بدون مصعد';
+  const shape=model=>JSON.stringify(model.floors), lifted=apartmentFromBrief(text), bare=apartmentFromBrief(none);
+  for(const off of ['احذف المصعد','شيل المصعد','ألغِ المصعد لو سمحت','أبيك تحذف المصعد','نبي نشيل المصعد','ما نبي المصعد','بدون مصعد','خلها بدون مصعد','المصعد ماله داعي','المصعد ما نبيه','المصعد: لا','ممكن تحذف المصعد؟','احذف المصعد نهائيا','احذف حيّز المصعد']) {
+    const after=apartmentFromRevision(off,lifted), own=after.meta.acs_apartment;
+    assert.equal(shape(after),shape(bare),off); assert.equal(liftWords(after),0,off); assert.deepEqual([own.no_lift,own.brief,own.last_revision],[true,text,off]);
+    assert.equal(changeNote(off,lifted,after),'حذفنا المصعد من كل الأدوار، وذهبت مساحته إلى الشقتين. لإعادته اكتب «أضف مصعد».',off);
+    assert.equal(apartmentConfirmation(after).rows.find(row=>row.key==='lift').value,'بدون مصعد، كما طلبت');
+    for(const on of ['أضف مصعد','رجّع المصعد','نبي مصعد','حط مصعد بجانب الدرج','أعد المصعد','ركّب مصعد لو سمحت','لا تنسى المصعد']) {
+      const back=apartmentFromRevision(on,after); assert.equal(shape(back),shape(lifted),on); assert.equal('no_lift' in back.meta.acs_apartment,false);
+      assert.equal(changeNote(on,after,back),'أضفنا المصعد بجانب الدرج في كل الأدوار. لحذفه اكتب «احذف المصعد».',on);
+    }
+  }
+  // A brief that said «بدون مصعد» and was given one by a later change is not told that none is drawn.
+  const given=apartmentFromRevision('أضف مصعد',bare); assert.equal(shape(given),shape(lifted)); assert.equal(apartmentConfirmation(given).rows.some(row=>row.key==='lift'),false);
+  assert.match(given.meta.acs_apartment.assumptions[1],/المصعد حيّز مقترح/);
+  // With the side or the court, and through a side change: the choice stays.
+  const both=apartmentFromRevision('المدخل من الشمال واحذف المصعد',lifted);
+  assert.deepEqual([both.meta.acs_apartment.street_edge,both.meta.acs_apartment.no_lift,liftWords(both)],['N',true,0]); validate(both,20,25,3);
+  assert.equal(apartmentFromRevision('المدخل من الغرب',both).meta.acs_apartment.no_lift,true);
+  const wide=apartmentFromBrief('عمارة سكنية 28×28 م، ثلاثة أدوار، شقتين في كل دور، مع فناء داخلي 4 × 5'), open=apartmentFromRevision('احذف المصعد',wide);
+  assert.deepEqual([open.meta.acs_apartment.courtyard.rect_m.slice(2),liftWords(open)],[[4,5],0]); validate(open,28,28,3);
+  assert.equal(liftWords(apartmentFromRevision('احذف الفناء والمصعد غير مطلوب',wide)),0); assert.equal(apartmentFromRevision('احذف الفناء',wide).meta.acs_apartment.no_lift,undefined);
+  // Nothing to do is said, with the words that do the other; nothing is drawn.
+  assert.throws(()=>apartmentFromRevision('احذف المصعد',bare),/^Error: لم يتغيّر شيء: لا يوجد مصعد في هذا المبنى\. لإضافته اكتب «أضف مصعد»\.$/);
+  assert.throws(()=>apartmentFromRevision('أضف مصعد',lifted),/^Error: لم يتغيّر شيء: في المبنى مصعد واحد بجانب الدرج، ولا ترسم المسودة المجانية مصعدًا ثانيًا\.$/);
+  assert.throws(()=>apartmentFromRevision('احذف المصعد وأضف مصعد',lifted),/احذف المصعد.*أضف مصعد|حذف المصعد وإضافته/);
+  // What forbids it, asks about it or is said of a part of it takes nothing away.
+  for(const keep of ['لا تحذف المصعد','ما نبي نشيل المصعد','إياك تحذف المصعد','ما نستغني عن المصعد','لا تلمس المصعد','كم تكلفة حذف المصعد؟','ليش ما فيه مصعد؟','احذف باب المصعد','كبّر المصعد','انقل المصعد','ما نبي المصعد وسط الصالة','احذف مصعد الخدمة','وين المصعد؟']) {
+    let after=null; try { after=apartmentFromRevision(keep,lifted); } catch(error) { assert.equal(error.code,'LOCAL_APARTMENT_UNSUPPORTED',keep); } assert.equal(after,null,keep);
+    const turned=(()=>{ try { return apartmentFromRevision('المدخل من الشمال، '+keep,lifted); } catch { return null; } })(); if(turned) assert.equal(turned.meta.acs_apartment.no_lift,undefined,keep);
+  }
+  // A drawing saved while every draft had a lift keeps it through another change, and still says that its brief ruled it out.
+  const old=structuredClone(lifted), said=old.meta.acs_apartment; said.brief=none; said.understanding.not_drawn=[{key:'no_elevator',text:'بدون مصعد: تحجز المسودة المجانية حيّزاً لمصعد واحد بجانب الدرج'}];
+  let later=old; for(const side of ['الشمال','الغرب']) {
+    later=apartmentFromRevision('المدخل من '+side,later);
+    assert.equal(later.floors.level_1.rooms.filter(r=>r.role==='elevator').length,1); assert.deepEqual(apartmentConfirmation(later).notDrawn,['بدون مصعد: في هذه المسودة حيّز لمصعد واحد بجانب الدرج. لحذفه اكتب «احذف المصعد»']);
+  }
+  later=apartmentFromRevision('احذف المصعد',later); assert.deepEqual([liftWords(later),apartmentConfirmation(later).notDrawn],[0,[]]);
+  // The stair's place is said of the stair alone.
+  const east=apartmentConfirmation(apartmentFromBrief(none+'، ونواة الدرج في الطرف الشرقي')).notDrawn; assert.ok(east.length); for(const line of east) { assert.match(line,/في وسط المبنى/); assert.doesNotMatch(line,/مصعد/); }
+  // A drawing changed by hand is still seen in a building without a lift, and the ready example takes the change too.
+  const hand=structuredClone(bare); hand.floors.level_1.rooms[3].rect[2]+=.1; assert.throws(()=>apartmentFromRevision('المدخل من الشرق',hand),/تعديلات يدوية/);
+  assert.equal(liftWords(apartmentFromRevision('احذف المصعد',apartmentSample({withSite:true}))),0);
+  assert.equal(JSON.stringify(apartmentFromRevision('المدخل من الشمال',lifted)).includes('no_lift'),false,'a building with a lift carries no new mark');
 }
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');

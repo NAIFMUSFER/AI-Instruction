@@ -195,8 +195,11 @@ async function run(browser, width) {
     await open(page);
     await generate(page, 'عمارة سكنية ٢٤×٢٨، ثلاث أدوار مع الأرضي، شقتين في كل دور، بدون مصعد، سطح مستخدم ومدخل منفصل لكل شقة، ومواقف أمامية');
     summary = await card(page, 'confirm');
-    assert.equal(summary.unsupported.length, 4, JSON.stringify(summary.unsupported));
-    for (const pattern of [/بدون مصعد/, /سطح مستخدم/, /مدخل منفصل لكل شقة/, /لم يُطبَّق: مواقف السيارات/])
+    assert.equal(summary.unsupported.length, 3, JSON.stringify(summary.unsupported));
+    // «بدون مصعد» is drawn as he asked, and said in its own row (visitor check 2026-12-29).
+    assert.match(summary.rows.lift.text, /بدون مصعد، كما طلبت/);
+    assert.doesNotMatch(summary.rows.fixed.text, /مصعد/);
+    for (const pattern of [/سطح مستخدم/, /مدخل منفصل لكل شقة/, /لم يُطبَّق: مواقف السيارات/])
       assert.match(summary.unsupported.join(' | '), pattern);
     assert.match(summary.rows.levels.text, /شاملة الأرضي كما ذكرت/);
     assert.equal(summary.rows.levels.assumed, false, 'the ground floor was stated, not assumed');

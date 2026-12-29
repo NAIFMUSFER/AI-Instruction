@@ -124,6 +124,38 @@ const onlySpokenOf=t=>THERE.test(t)&&!NEW_THING.test(t)&&!ORDERS.test(t)&&/[ء-�
 const ITS_SIDE=new RegExp('(?<!(?<![ء-ي])(?:على|عند|من|عن|مع|جهه|ناحيه|قدام|امام|جنب|بجنب|بجانب|خلف|ورا|وراء|مقابل|[يت]قابل|[يت]واجه|حول|بين|في|داخل|وسط|باب|درج|فوق|تحت)\\s+(?:ال)?)(?<![ء-ي])(?:(?:و|ف)?(?:'+VERB+'|(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد)(?:ك|كم)?|ودي|ممكن|لازم)\\s+){0,2}(?:(?:مكان|موقع|جهه|اتجاه)\\s+)?(?:ال(?:مدخل|دخول|واجهه)(?:\\s+(?:ال)?رئيسي)?|(?:مدخل|واجهه)\\s+(?:(?:ال)?رئيسي|المبنى|العماره|البنايه))\\s*[:=]?\\s*(?:(?:يكون|تكون|يصير|خله|خلوه|خليه|من|على|في|الى|جهه|ناحيه|ال(?:جهه|ناحيه))\\s+){0,4}(?:ب?ال|لل|ل)?(?:'+SIDES+')(?:يه|ي|ا)?(?![ء-ي])(?!\\s*(?:و|او|[–—/-])?\\s*(?:ال)?(?:'+SIDES+'))');
 // So is the court's own: «بدون فناء - مواقف قدام المدخل», «مع فناء - شجرة وسط الفناء».
 const ITS_COURT=new RegExp('(?<![ء-ي])(?:و|ف)?(?:(?:بدون|بلا|بلاش|مع|من\\s+(?:غير|دون)|'+VERB+'|(?:(?:ما|لا)\\s+)?(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد))\\s+)(?:ال)?(?:فناء|حوش|باحه)(?:\\s+(?:ال)?داخلي(?:ه)?)?(?:\\s+\\d+(?:\\.\\d+)?\\s*(?:متر|م)?\\s*(?:[×x*]|في)\\s*\\d+(?:\\.\\d+)?(?:\\s*(?:متر|م)(?![ء-ي]))?)?(?=\\s*(?:$|[–—/+(\\[-]|\\d{1,2}\\s*[-–.)]|(?:بس|لكن|بحيث|و?(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ما|بدون|مع|(?:ال)?(?:'+THING+')))(?![ء-ي])))');
+// ── The lift ─────────────────────────────────────────────────────────────────────────────────
+/* «احذف المصعد», «ما نبي المصعد», «أضف مصعد» (visitor check 2026-12-29). A lift is really taken away or put back, so the whole part must say so:
+   «احذف باب المصعد», «ما نبي المصعد وسط الصالة», «كم تكلفة حذف المصعد؟», «احذف مصعد الخدمة» and «لا تحذف المصعد» do not. */
+export const A_LIFT='(?:مصعدا?|اسانسير|اصنصير|elevator|lift)';
+const LIFT_SAID='(?:(?:ال)?(?:حيز|مساحه|مكان)\\s+)?(?:ال|the\\s+|an?\\s+)?'+A_LIFT+'(?![ء-ي])', OF_THE_LIFT='(?:ل)?(?:ال)?'+A_LIFT+'(?![ء-ي])|(?:ل)لمصعد(?![ء-ي])';
+const LIFT_LEAD='^(?:و|ف)?(?:(?:ممكن|يمكن|ليت(?:ك|كم)?|ياليت(?:ك|كم)?|يا\\s*ليت(?:ك|كم)?|لو|بس|الحين|الان|كذلك|ايضا|كمان|ودي|ودنا|(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|احتاج|نحتاج|محتاج|المطلوب|مطلوب|تقدر(?:ون)?|please)(?:ك|كم)?)\\s+(?:ان(?:ك|كم)?\\s+)?){0,3}(?:و|ف)?';
+const LIFT_TAIL='(?:\\s+(?:(?:من|في|عن|ل|ب)?\\s*(?:ال|لل)?(?:مبنى|عماره|بنايه|مخطط|تصميم|رسم|رسمه|مشروع|ادوار)|كل\\s+(?:ال)?ادوار|كله|نهائيا|تماما|بالكامل|خلاص|ابدا|اصلا|الان|الحين|حاليا|فقط|بس|مره|ثانيه|جديد|من|كما\\s+كان|(?:زي|مثل)\\s+(?:ما\\s+كان|اول)|مكانه|واحد|مشترك|(?:جنب|بجنب|بجانب|عند|قرب)\\s+(?:ال)?(?:درج|سلم)))*\\s*$';
+const NO_LIFT_WISH='(?:(?:لا|ما)\\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج(?:\\s+(?:الى|ل))?|ودي\\s+ب|ودنا\\s+ب)|(?:لا|ما\\s*(?:له|في(?:ه)?))\\s+(?:داعي|لزوم|حاجه)\\s+(?:ل|الى\\s+)?|بدون|بلا|بلاش|من\\s+(?:غير|دون)|no|without)\\s*(?:اي\\s+)?';
+const LIFT_GOES=[LIFT_LEAD+'(?:[اتن]?(?:حذف|شيل|شل|لغي|زيل)(?:ي|وا|و|ون)?|الغ(?:ي|وا|و)?|ازل|امسح(?:ي)?|حذف|الغاء|ازاله|[تن]?(?:ا)?ستغن(?:ي|وا|ى)?\\s+عن|remove|delete)\\s+(?:لي\\s+|لنا\\s+)?'+LIFT_SAID+LIFT_TAIL,
+  '^(?:و|ف)?(?:(?:خل(?:ي|وا)?(?:ه|ها)?|اجعل(?:ي)?(?:ه|ها)?|يكون|تكون|ال(?:مبنى|عماره|بنايه)|عماره|مبنى)\\s+){0,3}'+NO_LIFT_WISH+'(?:'+LIFT_SAID+'|'+OF_THE_LIFT+')'+LIFT_TAIL,
+  '^(?:و|ف)?'+LIFT_SAID+'\\s+(?:'+NOT_NEEDED+'|(?:لا|ما)\\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج)(?:ه)?)'+LIFT_TAIL,
+  '^(?:\\d{1,2}\\s*[-.)]\\s*)?'+LIFT_SAID+'\\s*[:=–—-]\\s*(?:لا(?:\\s+يوجد)?|بدون|غير\\s+مطلوب|no)$'].map(source=>new RegExp(source,'u'));
+const LIFT_COMES=[LIFT_LEAD+'(?:[اتن]?(?:ضيف|ضف|حط|ركب|رجع|ارجع|عيد|عد|زود|دخل|رد)(?:ي|وا|و|ون)?|اضافه|اعاده|ارجاع|ضع|add|restore)\\s+(?:(?:لي|لنا|له|لها|فيه|فيها|لل(?:عماره|مبنى))\\s+)?'+LIFT_SAID+LIFT_TAIL,
+  '^(?:و|ف)?(?:(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|احتاج|نحتاج|محتاج(?:ين)?|لازم|ضروري|مطلوب|المطلوب|ودي\\s+ب|مع|(?:خل|اجعل)(?:ي|وا)?\\s*(?:ه|ها)?\\s*(?:فيه|فيها|مع|ب))\\s*)'+LIFT_SAID+LIFT_TAIL,
+  '^(?:و|ف)?(?:لا|ما)\\s+تنس(?:ى|ي|وا|ون|ين)?\\s+'+LIFT_SAID+'$','^(?:و|ف)?'+LIFT_SAID+'\\s*(?:[:=]\\s*(?:نعم|yes|مطلوب)|\\s(?:مطلوب|ضروري|لازم|مهم))$'].map(source=>new RegExp(source,'u'));
+const LIFT_ALONE=new RegExp('^(?:و|ف)?(?<none>لا\\s+)?'+LIFT_SAID+LIFT_TAIL,'u'), TAKES_ONE=/^(?:و|ف)?(?:[اتن]?(?:حذف|شيل|لغي|زيل)(?:ي|وا|و)?|الغ(?:ي|وا|و)?|ازل|بدون|بلا|بلاش|من\s+(?:غير|دون)|لا\s+(?!ت)|ما\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج))\s*/, GIVES_ONE=/^(?:و|ف)?(?:[اتن]?(?:ضيف|ضف|حط|رجع)(?:ي|وا|و)?|مع)\s/;
+// 'off', 'on' or undefined, of one part; `before` is the part it is joined to: «احذف الفناء والمصعد», «ما نبي فناء ولا مصعد».
+function liftOrder(t,before) {
+  if(LIFT_GOES.some(one=>one.test(t))) return 'off';
+  if(LIFT_COMES.some(one=>one.test(t))) return 'on';
+  const alone=t.match(LIFT_ALONE);
+  if(!alone||before?.part==='keep') return undefined;
+  const taken=before?.lift==='off'||TAKES_ONE.test(before?.t??'')&&!LEFT_ALONE.test(before.t);
+  if(alone.groups.none) return taken||!/ال/.test(t)&&!DO_NOT_DO.test(before?.t??'')?'off':undefined;
+  return taken?'off':GIVES_ONE.test(before?.t??'')?'on':undefined;
+}
+const DO_NOT_DO=/^(?:و|ف)?(?:لا\s+ت|اياك|ممنوع)/;
+/* What a written change says of the lift: 'off', 'on', 'both' or undefined. */
+export function liftAsked(text) {
+  const said=new Set(changeParts(text).map(p=>p.lift).filter(Boolean));
+  return said.size>1?'both':[...said][0];
+}
 /* [{part, said, start, end}] of a written change, in order; `said` is the visitor's own words. */
 export function changeParts(text) {
   const shown=String(text||'').replace(MARKS,''), t=plain(shown), out=[];
@@ -150,6 +182,8 @@ export function changeParts(text) {
       BARE_VERB.test(p.t)||EDIT_MANNER.test(p.t)?'manner':/^[\d\s×x*.متر]+$/.test(p.t)?'read':
       PURPOSE.test(p.t)&&!ASKS.test(p.t.replace(PURPOSE_WORDS,' '))?'manner':ASKS.test(p.t)?'ask':purpose?'manner':'unknown';
     if(p.part==='ask'&&!reads&&onlySpokenOf(p.t)) p.part='left';
+    p.lift=liftOrder(p.t,out[out.indexOf(p)-1]);
+    if(p.lift&&['ask','left','unknown'].includes(p.part)) p.part='read';
     // «ولا تلمس الدرج والمصعد», «مع الحفاظ على الغرف والممرات»: the second is kept with the first.
     const kept=out[out.indexOf(p)-1];
     if(!reads&&kept?.part==='keep'&&/^ال[ء-ي]+$/.test(p.t)&&/\sال[ء-ي]+$/.test(kept.t)&&!new RegExp('\\s(?:'+STAYS+')$').test(kept.t)) p.part='keep';
@@ -205,7 +239,11 @@ export function changeNote(text,before,after,ask=his=>'أضف فناء '+(his?hi
   // Drawn where there was none: the words that asked for it are done, not left out.
   const drawnNow=!before?.meta?.acs_apartment?.courtyard&&!!after?.meta?.acs_apartment?.courtyard;
   const parts=changeParts(text).filter(p=>!(drawnNow&&(p.part==='unknown'||p.part==='left'||p.part==='ask')&&!p.elsewhere&&ASKS_IT.test(p.t.trim())&&!new RegExp('(?<![ء-ي])(?:و|ف|ب|ل)?(?:ال|لل)?(?:'+THING+')(?![ء-ي])').test(p.t))), asked=parts.filter(p=>p.part==='ask'), partly=asked.filter(p=>p.reads&&!p.elsewhere), beyond=parts.filter(p=>p.part==='left'||p.part==='ask'&&!partly.includes(p)), unknown=parts.filter(p=>p.part==='unknown'&&!NO_WORD.test(p.t)&&!(before?.meta?.acs_apartment?.courtyard&&!after?.meta?.acs_apartment?.courtyard&&REMOVED_AGAIN.test(p.t))), kept=parts.filter(p=>p.part==='keep');
-  const turned=before?.meta?.acs_apartment?.street_edge!==after?.meta?.acs_apartment?.street_edge, why=turned?'جهة المدخل':'الفناء';
+  const turned=before?.meta?.acs_apartment?.street_edge!==after?.meta?.acs_apartment?.street_edge;
+  // A lift taken away is always told, with the way back, as a court is; and one asked for where it stands is said to be there.
+  const bare=model=>Boolean(model?.meta?.acs_apartment?.no_lift), lift=parts.some(p=>p.lift&&p.part!=='manner'), swapped=bare(before)!==bare(after);
+  const courtKept=JSON.stringify(before?.meta?.acs_apartment?.courtyard?.rect_m)===JSON.stringify(after?.meta?.acs_apartment?.courtyard?.rect_m);
+  const why=turned?'جهة المدخل':swapped&&courtKept?'المصعد':'الفناء';
   const moved=kept.filter(p=>p.thing&&!samePlace(before,after,p.thing.replace(/^ال/,'').replace(/سلم/,'درج').replace(/لوبي/,'بهو')));
   // «المدخل من الشرق وكبّر الفناء شوي»: what was said of the court with no size in it is not dropped, whether the side moves or he
   // names the one this page had assumed.
@@ -214,14 +252,16 @@ export function changeNote(text,before,after,ask=his=>'أضف فناء '+(his?hi
   const rooms=(model,other)=>JSON.stringify(roomsIn(model,other).map(room=>[room.id,room.rect]));
   const gone=!court&&courtOf(before);
   // What is taken away is always told, with the way back: a sentence read wrongly costs him one line.
-  return [gone?'حذفنا الفناء الداخلي.'+(ask(gone)?' لإعادته اكتب «'+ask(gone)+'».':''):'',
+  const liftLine=!lift&&!swapped?'':bare(after)?(swapped?'حذفنا المصعد من كل الأدوار، وذهبت مساحته إلى الشقتين.':'لا يوجد مصعد في هذا المبنى.')+' لإعادته اكتب «أضف مصعد».':
+    (swapped?'أضفنا المصعد بجانب الدرج في كل الأدوار.':'في المبنى مصعد واحد بجانب الدرج.')+' لحذفه اكتب «احذف المصعد».';
+  return [liftLine,gone?'حذفنا الفناء الداخلي.'+(ask(gone)?' لإعادته اكتب «'+ask(gone)+'».':''):'',
     moved.length?'تغيّر موضع '+moved.map(p=>p.thing).join(' و')+' مع '+why+'، فلا يبقى في مكانه في هذا التوزيع.':'',
     kept.some(p=>!p.thing)&&rooms(before,after)!==rooms(after,before)?'بقيت مقاسات المبنى وأدواره وشققه كما هي، وتغيّر توزيع الغرف مع '+why+'.':'',
     courtLeft?'بقي الفناء '+court.join(' × ')+' م. '+(parts.some(p=>COURT.test(p.t)&&TAKES_IT.test(p.t)&&!NOT_TAKEN.test(p.t))?'لحذفه اكتب «احذف الفناء».':'لتغييره اكتب مقاسه الصافي وحده.'):'',
     !court&&!courtOf(before)&&parts.some(p=>NONE_HERE.test(p.t))?'لا يوجد فناء في هذا المبنى.'+(ask()?' لإضافته اكتب «'+ask()+'».':''):'',
     beyond.length?'لا يشمل هذا التعديل: '+quote(beyond)+'، فلم نغيّر بسببه شيئًا.':'',
     partly.length?'نفّذنا من '+quote(partly)+' ما يخص جهة المدخل أو الفناء فقط.':'',
-    asked.length?'هذا التعديل للفناء الداخلي وجهة المدخل فقط، ولغيرهما اكتب وصفًا جديدًا.':'',
+    asked.length?'هذا التعديل للفناء الداخلي وجهة المدخل والمصعد فقط، ولغيرها اكتب وصفًا جديدًا.':'',
     unknown.length?'لم نفهم من كلامك: '+quote(unknown)+'، فلم نغيّر بسببه شيئًا.':''].filter(Boolean).join(' ');
 }
 
@@ -328,7 +368,7 @@ function opensAsChange(text,building) {
 
 // ── Words that name no building ──────────────────────────────────────────────────────────────
 // What a written change on this device can do, said before it is written.
-export const CHANGE_SCOPE='يغيّر هذا التعديل الفناء الداخلي أو جهة المدخل الرئيسي. للأدوار أو الغرف أو المقاسات اكتب وصفًا جديدًا.';
+export const CHANGE_SCOPE='يغيّر هذا التعديل الفناء الداخلي أو جهة المدخل الرئيسي، أو يحذف المصعد أو يعيده. للأدوار أو الغرف أو المقاسات اكتب وصفًا جديدًا.';
 // The simplified studio draws apartment buildings alone: it never asks for a warehouse it would then refuse.
 export const NO_FLATS_NAMED='لم تذكر نوع المبنى. اكتبه مع مقاسه وعدد أدواره، مثل «عمارة سكنية 20 × 25 م من ثلاثة أدوار».';
 export const NO_BUILDING_NAMED=NO_FLATS_NAMED.replace(/\.$/,' أو «مستودع 40 × 60 م».');

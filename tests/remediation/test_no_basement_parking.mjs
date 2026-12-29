@@ -152,8 +152,11 @@ check('the free apartment draft reads a Saudi negation as «بدون»', () => {
   for (const text of ['بدون قبو', 'مابي قبو', 'القبو ماله داعي', 'ما نبي بدروم', 'بدون بيسمنت', 'قبو لا', 'مابي مسبح', 'المسبح ماله داعي',
     'شيل المسبح', 'مابي ملحق', 'مابي غرفة خادمة', 'ما نبي مجلس نساء', 'بلا منور'])
     assert.deepEqual(notDrawn(text), [], text);
-  assert.deepEqual(notDrawn('المصعد مو لازم'), ['no_elevator']);
-  assert.deepEqual(notDrawn('مصعد لا'), ['no_elevator']);
+  // A lift he rules out is left out of the drawing (visitor check 2026-12-29), so nothing is listed.
+  for (const text of ['المصعد مو لازم', 'مصعد لا']) {
+    assert.deepEqual(notDrawn(text), [], text);
+    assert.ok(!Object.values(apartmentFromBrief(FLATS + text).floors).some(floor => floor.rooms.some(room => room.role === 'elevator')), text);
+  }
 });
 
 check('the free apartment draft still names what it cannot draw', () => {
