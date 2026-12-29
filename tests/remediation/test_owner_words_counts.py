@@ -204,19 +204,20 @@ class PageReadsAlike(unittest.TestCase):
 
 # D1-82: a brief stating 95 room sizes kept 80 rows and listed 40 before the design started; nothing
 # said the rest. The rows not read, and those the list has no room for, are now said and counted.
+# the storeys and 95 rooms, the last one with the full stop right after its size: 96 rows, 80 of them read
 LONG = "فيلا دورين. " + "، ".join("غرفة ملابس 4 × %.2f" % (3 + n / 100) for n in range(95)) + "."
 
 
 class SilentCaps(unittest.TestCase):
     def test_rows_past_the_cap_are_counted(self):
         self.assertEqual(len(B.extract(LONG)), B.MAX_ROWS)
-        self.assertEqual(B.left_unread(LONG), 15)
+        self.assertEqual(B.left_unread(LONG), 16)
         self.assertEqual(B.left_unread("فيلا دورين. مجلس 5 × 4 م."), 0)
 
     def test_the_review_says_them_first(self):
         _, advisory = B.check({"levels": [], "floors": {}}, B.extract(LONG), LONG)
         self.assertEqual(advisory[0]["requirement_id"], "brief-unread")
-        self.assertIn("عددها 15", advisory[0]["message"])
+        self.assertIn("عددها 16", advisory[0]["message"])
         short = "فيلا دورين. مجلس 5 × 4 م."
         _, advisory = B.check({"levels": [], "floors": {}}, B.extract(short), short)
         self.assertNotIn("brief-unread", [a["requirement_id"] for a in advisory])
@@ -226,7 +227,7 @@ class SilentCaps(unittest.TestCase):
         held = DW.held_rows({"action": "design_rows", "brief": LONG})
         self.assertEqual(len(held), DW.HELD_LISTED)
         self.assertEqual(held[-1]["label"], "بنود لم نقرأها")
-        self.assertIn("عددها 15", held[-1]["shown"])
+        self.assertIn("عددها 16", held[-1]["shown"])
         self.assertEqual(held[-2]["label"], "بنود أخرى")
         row = {"label": "a", "shown": "b"}
         listed = DW.held_listed([row] * 81)
