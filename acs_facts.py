@@ -87,8 +87,8 @@ def _fact(item):
             bad = True
         elif value is not None:
             fact[name] = value
-    if fact.get("scope") == "building" and "scope_quote" not in fact or fact["kind"] == "height" and fact.get("scope") == "floor":
-        fact = {k: v for k, v in fact.items() if k not in ("scope", "scope_quote")}    # nothing he said, or a height of every storey: no scope
+    if fact.get("scope") == "building" and "scope_quote" not in fact or (fact["kind"], fact.get("scope")) in _NO_SCOPE:
+        fact = {k: v for k, v in fact.items() if k not in ("scope", "scope_quote")}
     if "name" in fact and not places(fact["quote"], fact["name"]) and _of_his_words(fact["name"], fact["quote"]):
         fact["name"] = _FILLER.sub("", fact["quote"])[:40].strip()      # «فرن» for «فيها فرنين»: his own words name it
     if not fact["quote"]:
@@ -100,11 +100,14 @@ def _fact(item):
     return fact
 
 
+_NO_SCOPE = {("height", "floor"), ("coverage", "storey:0")}     # the height of every storey, the share of the land under the ground one
+
+
 def _of_his_words(name, quote):
     """«غرفة ترجمة» for «غرفتين ترجمه»: a word of the name stands in his, in another form."""
     low = said(quote).flat
-    words = [w.removeprefix("ال") for w in said(name).flat.split()]
-    return any(len(w) > 2 and re.search(r"(?<!\w)(?:و|ال|لل|ب|ل)*" + re.escape(w), low) for w in words)
+    words = [re.sub(r"(?<=\w{3})ه$", "", w.removeprefix("ال")) for w in said(name).flat.split()]
+    return any(len(w) > 1 and w not in ("في", "من", "مع", "او") and re.search(r"(?<!\w)(?:و|ال|لل|ب|ل)*" + re.escape(w), low) for w in words)
 
 
 _FILLER = re.compile(r"^و?(?:فيها|فيه|فيهم|مع|معها|معه)\s+")
@@ -161,6 +164,8 @@ def _reshape(fact):
         if own and "only" not in fact and fact.get("role") != "separate_entrance":
             where = said(fact["quote"]).where
             fact["only"] = fact["quote"][where[own.start()]:where[own.end() - 1] + 1]
+    elif kind == "storeys" and "bound" not in fact and fact.get("above") in _named_storeys(low) - _above_said(low):
+        fact["bound"] = "min"                              # «والدور الثاني شقتان» names a storey: two above the ground, at least
     elif kind in ("element", "rooms") and role in ROLES:   # «الغرف على راحتكم» names no room
         fact["kind"] = _THINGS.get(role) or ("rooms" if ROLES[role]["room"] else "element")
         if fact["kind"] in _THINGS.values():
@@ -553,6 +558,8 @@ def _dual(low):
     return any(not any(a < m.end() and m.start() < b for a, b, _ in numbers(low)) for m in _DUAL_WORD.finditer(low))
 
 
+_GROUND_ONLY = re.compile(r"(?<!\w)(?:كل\w{0,2}|بس|فقط)\s+(?:ال)?ارضي(?!\w)|(?<!\w)(?:ال)?ارضي\s+(?:بس|فقط)(?!\w)")
+_ALONE = re.compile(r"^\s*و?(?:ال)?(" + BC._ORDINALS + r")\s*$")        # a line's heading: «الأول: شقتين إيجار»
 _ONE_ABOVE = re.compile(r"(?<!\w)(?:و|ال|لل|ب)?(?:دور|طابق)\s+(?:ال)?علوي(?!\w)")
 _NO_UPPER = re.compile(r"(?:ادوار|دور|طوابق)\s+(?:علوي|علويه|فوق)(?!\w)")
 _ONE_STOREY, _TWO_STOREYS = (re.compile(r"(?<!\w)\w{0,2}(?:دور|طابق)" + end + r"(?!\w)") for end in ("", "(?:ين|ان)"))
@@ -563,22 +570,37 @@ def _pair_of(low):
     return _dual((low.split() or [""])[0]) or bool(re.search(r"\wتين(?!\w)", low))
 
 
+def _storeys_said(low):
+    """(the numbers his words give, the totals ACS reads in them)."""
+    return ({v for _, _, values in counts(low) for v in values} | ({2.0} if _TWO_STOREYS.search(low) else set()),
+            {float(n) for _, _, n in BC._found_levels(low, low)} | {float(n) for n in BC._levels_said(low)})
+
+
+def _above_said(low):
+    """The storeys above the ground one that his words count: «٤ أدوار فوق», «أرضي وأول»."""
+    got, totals = _storeys_said(low)
+    return got | {n - 1 for n in totals}
+
+
+def _named_storeys(low):
+    return {float(_order(m.group("o"))) for m in _STOREYS.finditer(low)} - {0.0} | {float(_order(m)) for m in _ALONE.findall(low)}
+
+
 def _storeys_unsaid(text, fact):
     """«أرضي + 3» holds ground 1 and above 3, «أرضي وأول» above 1, «دور» alone one storey, «بدورين» two,
     «بدون أدوار علوية» one, and «الدور الثاني» two above the ground when that is the least. The ground
     storey may be named elsewhere: «دور أرضي مواقف، ٤ أدوار فوق المواقف»."""
     low = said(fact["quote"]).low
-    got = {v for _, _, values in counts(low) for v in values} | ({2.0} if _TWO_STOREYS.search(low) else set())
-    totals = {float(n) for _, _, n in BC._found_levels(low, low)} | {float(n) for n in BC._levels_said(low)}
+    got, totals = _storeys_said(low)
     total, above = fact.get("total"), fact.get("above")
-    named = {float(_order(m.group("o"))) for m in _STOREYS.finditer(low)} if fact.get("bound") == "min" else set()
+    named = _named_storeys(low) if fact.get("bound") == "min" else set()
     if total == 1 and "ground" not in fact and _NO_UPPER.search(low) and refusals(low):
         return False
     if above == 1 and _ONE_ABOVE.search(low):
         return "ground" in fact and not _GROUND.search(said(text).low)
     return "ground" in fact and not _GROUND.search(low) and not (above and _GROUND.search(said(text).low)) \
         or above is not None and above not in got | named and above + 1 not in totals \
-        or total is not None and total not in got | totals and not (total == 1 and _ONE_STOREY.search(low))
+        or total is not None and total not in got | totals and not (total == 1 and (_ONE_STOREY.search(low) or _GROUND_ONLY.search(low)))
 
 
 def g4(text, fact):

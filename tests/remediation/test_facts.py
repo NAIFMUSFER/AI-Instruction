@@ -336,6 +336,28 @@ class Guards(unittest.TestCase):
                 line = read(text, given)["lines"][0]
                 self.assertEqual((line["why"], line["fact"]["name"]), ([], name))
 
+        for text, given, name in (("عمارتين متطابقتين", fact("element", "عمارتين متطابقتين", role="other", name="عمارة", value=2), "عمارتين متطابقتين"),
+                                  ("مكتب ودشين", fact("element", "ودشين", role="other", name="دش", value=2), "ودشين")):
+            with self.subTest(text):
+                line = read(text, given)["lines"][0]
+                self.assertEqual((line["why"], line["fact"]["name"]), ([], name))
+
+    def test_a_storey_only_named_is_the_least(self):
+        """«الأول: شقتين» says a first storey stands, not that nothing stands above it."""
+        for text, quote, above in (("الأرضي: فيلا\nالأول: شقتين إيجار", "الأول", 1), ("الدور الأرضي والأول فيلا، والدور الثاني شقتان", "والدور الثاني", 2)):
+            with self.subTest(text):
+                line = read(text, fact("storeys", quote, ground=1, above=above))["lines"][0]
+                self.assertEqual((line["why"], line["fact"].get("bound")), ([], "min"))
+        line = read("فيلا أرضي وأول", fact("storeys", "أرضي وأول", ground=1, above=1))["lines"][0]
+        self.assertEqual((line["why"], line["fact"].get("bound")), ([], None), "said of the whole building")
+        self.assertEqual(self.why("والدور الثالث شقتان", fact("storeys", "والدور الثالث", ground=1, above=2)), ["G2"])
+        self.assertEqual(self.why("حضانة كلها ارضى", fact("storeys", "كلها ارضى", total=1)), [])
+
+    def test_the_share_of_the_land_on_the_ground_storey_is_the_share(self):
+        quote = "ألا تتجاوز مساحة البناء في الدور الأرضي ٦٠٪"
+        line = read(quote, fact("coverage", quote, value=60, bound="max", scope="storey:0", scope_quote="في الدور الأرضي"))["lines"][0]
+        self.assertEqual((line["why"], line["fact"].get("scope")), ([], None))
+
     def test_g4_not_equal_is_no_refusal(self):
         self.assertEqual(self.why("الدور شقتين غير متساويتين", fact("flats", "شقتين غير متساويتين", value=2)), [])
         self.assertEqual(self.why("ابي فيلا من غير مسبح", fact("element", "من غير مسبح", role="pool", state="asked")), ["G4"])
