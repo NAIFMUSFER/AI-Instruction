@@ -158,6 +158,15 @@ class WhichCompanyIsAskedFirst(unittest.TestCase):
         for gone in ("احتياطيًا", "acts as a backup", "is the default for text"):
             self.assertNotIn(gone, PRIVACY)
 
+    def test_the_reading_of_facts_is_not_switched_on_before_the_page_names_its_company(self):
+        """That reading asks one company by name (acs_facts_read.SERVICE); the page says «قراءة وصفك» goes to
+        the other one first. The switch in render.yaml stays 0 until the page says it."""
+        import acs_facts_read as FR
+        switch = re.search(r"- key: ACS_READING_FACTS\n\s+value: \"(\d)\"", (ROOT / "render.yaml").read_text(encoding="utf-8"))
+        first = re.search(r"<strong>إلى Anthropic أولًا:</strong>(.*?)</li>", PRIVACY, re.S).group(1)
+        self.assertEqual(FR.SERVICE, "text")
+        self.assertTrue(switch.group(1) == "0" or "قراءة وصفك" in first, "the page sends a reading to another company than the code")
+
     def test_either_company_may_receive_the_text(self):
         for words, page in (("قد يصل وصفك إلى أيٍّ منهما", ARABIC), ("إن لم تستطع الشركة الأولى أن تبدأ طلبًا مكتوبًا أرسلناه إلى الأخرى", ARABIC),
                             ("Your description may reach either of them", ENGLISH)):
