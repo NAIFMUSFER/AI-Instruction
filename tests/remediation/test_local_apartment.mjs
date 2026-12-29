@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { FIXED_DRAFT, SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentAsDrawn, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, askForCourt, apartmentSample } from '../../public/app/core/local-apartment.mjs';
+import { FIXED_DRAFT, SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentAsDrawn, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, askForCourt, apartmentSample, briefWithChange, designerTakes, doablePart } from '../../public/app/core/local-apartment.mjs';
 import { NO_BUILDING_NAMED, NO_FLATS_NAMED, changeNote, changeOf, changeParts, keepsDesigner, namesNoBuilding, overTheDrawn, statesProgram } from '../../public/app/core/written-change.mjs';
 import { unclearItems, unclearQuestion } from '../../public/app/core/brief-program.mjs';
 import { decide, reviewBrief } from '../../public/app/core/brief-decisions.mjs';
@@ -1518,5 +1518,56 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   const hand=structuredClone(bare); hand.floors.level_1.rooms[3].rect[2]+=.1; assert.throws(()=>apartmentFromRevision('المدخل من الشرق',hand),/تعديلات يدوية/);
   assert.equal(liftWords(apartmentFromRevision('احذف المصعد',apartmentSample({withSite:true}))),0);
   assert.equal(JSON.stringify(apartmentFromRevision('المدخل من الشمال',lifted)).includes('no_lift'),false,'a building with a lift carries no new mark');
+}
+{
+  // A change this draft does not make has ways on (visitor check 2026-12-29): the part of it that it can make, and his description with the
+  // change after it. The description holds what he wrote and what the drawing took from him since, and it draws that same building.
+  const brief='عمارة 18 في 22 متر، ثلاثة أدوار، شقتين في الدور', first=apartmentFromBrief(brief), line='\nالتعديل المطلوب: ';
+  const refused='احذف المصعد وكبّر المجلس';
+  assert.throws(()=>apartmentFromRevision(refused,first),/^Error: لم نطبّق التعديل، لأن فيه ما لا يشمله: «كبر المجلس»\. .*اكتب تعديل المصعد وحده ليُطبَّق\.$/);
+  assert.deepEqual(doablePart(refused,first),{does:'احذف المصعد',left:'كبر المجلس'});
+  assert.equal(liftWords(apartmentFromRevision(doablePart(refused,first).does,first)),0,'the part offered is one the draft makes');
+  assert.deepEqual(doablePart('كبّر المجلس والمدخل من الشرق',first),{does:'المدخل من الشرق',left:'كبر المجلس'});
+  assert.deepEqual(doablePart('كبّر المجلس',first),{does:'',left:'كبر المجلس'});
+  assert.equal(doablePart('أضف مصعد وكبّر المجلس',first).does,'','a lift that is there is not offered again');
+  assert.equal(doablePart('المدخل من الشرق والمدخل من الغرب',first).does,'','one side of two is not chosen for him');
+
+  assert.equal(briefWithChange(first,refused),brief+line+'احذف المصعد، وكبّر المجلس','his words, with a comma after what he says of the lift');
+  assert.equal(briefWithChange(first,'كبّر المجلس'),brief+line+'كبّر المجلس');
+  assert.equal(briefWithChange(null,'كبّر المجلس'),'كبّر المجلس','nothing drawn: his own words');
+  assert.equal(briefWithChange(apartmentSample({withSite:true}),'كبّر المجلس'),'عمارة سكنية 20 × 25 م، 3 أدوار، شقتان في كل دور'+line+'كبّر المجلس','an example has no description: its size and storeys are said');
+
+  const wide='عمارة 26 في 30 متر، ثلاثة أدوار، شقتين في الدور';
+  for(const [from,edits,change,text] of [
+    [brief,['المدخل من الغرب','احذف المصعد'],'كبّر المجلس','المدخل من الغرب، بدون مصعد، كبّر المجلس'],
+    [brief,['المدخل من الغرب'],'كبّر المجلس والمدخل من الشرق','كبّر المجلس والمدخل من الشرق'],
+    [brief+'، المدخل من الشمال',['المدخل من الغرب'],'كبّر المجلس','المدخل من الغرب، كبّر المجلس'],
+    [brief+'، بدون مصعد',['أضف مصعد'],'كبّر المجلس','مع مصعد، كبّر المجلس'],
+    [wide+'، مع فناء 4 × 5 م',['احذف الفناء'],'غيّر لون الواجهة','بدون فناء، غيّر لون الواجهة'],
+    [wide+'، مع فناء 4 × 5 م',['فناء 5 × 6 م'],'أضف دور رابع','فناء داخلي 5 × 6 م، أضف دور رابع'],
+    [wide+'، بدون فناء',['فناء 4 × 5 م'],'كبّر المجلس','فناء داخلي 4 × 5 م، كبّر المجلس']]) {
+    let model=apartmentFromBrief(from); for(const edit of edits) model=apartmentFromRevision(edit,model);
+    const whole=briefWithChange(model,change), what=from+' / '+edits.join(' / ')+' / '+change;
+    assert.equal(whole,from+line+text,what);
+    // Pressed «ارسم», it draws the building he had, the change's own side being the later word, and names what it leaves out.
+    const again=apartmentFromBrief(whole), [a,b]=[again,model].map(m=>m.meta.acs_apartment), side=/الشرق/.test(change)?'E':b.street_edge;
+    assert.deepEqual([a.width_m,a.depth_m,a.occupied_levels,a.street_edge,a.courtyard?.rect_m,a.no_lift],[b.width_m,b.depth_m,b.occupied_levels,side,b.courtyard?.rect_m,b.no_lift],what);
+    const named=apartmentConfirmation(again).notDrawn; assert.equal(named.length,1,what+': '+named);
+    assert.match(named[0],/^التعديل المطلوب «(?:كبر المجلس|غير لون الواجهة|أضف دور رابع)»: لا تنفّذه المسودة المجانية$/,what);
+    // A second refused change goes after the first.
+    assert.equal(briefWithChange(again,'أضف مسبح'),whole+'، أضف مسبح',what);
+  }
+  // Two sides, or a court and none, in one description are still asked about: only the change's own line is the later word.
+  assert.throws(()=>apartmentFromBrief(brief+'، المدخل من الشمال، المدخل من الغرب'),/أكثر من جهة/);
+  assert.equal(apartmentFromBrief(brief+'، المدخل من الشمال'+line+'المدخل من الغرب').meta.acs_apartment.street_edge,'W');
+
+  // A change of several lines stands on one; what is written under it, as an answer of the questions panel is, is of the description.
+  assert.equal(briefWithChange(first,'احذف المصعد\nكبّر المجلس،\nوالمدخل من الغرب'),brief+line+'احذف المصعد، كبّر المجلس، والمدخل من الغرب');
+  assert.deepEqual(apartmentConfirmation(apartmentFromBrief(brief+line+'كبّر المجلس\nأريد حدود الأرض مفتوحة بدون سور')).notDrawn,['التعديل المطلوب «كبر المجلس»: لا تنفّذه المسودة المجانية']);
+  assert.equal(briefWithChange(apartmentFromBrief(brief+line+'كبّر المجلس\nبدون سور'),'أضف مسبح'),brief+line+'كبّر المجلس، أضف مسبح\nبدون سور');
+
+  // The designer is offered for what it can take: a type closed for now, or a shape ACS does not draw, is not sold.
+  for(const text of ['كبّر المجلس','أضف دور رابع',refused]) assert.equal(designerTakes(text),true,text);
+  for(const text of ['حوّلها إلى عيادة أسنان','خلّ المجلس دائري']) assert.equal(designerTakes(text),false,text);
 }
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');

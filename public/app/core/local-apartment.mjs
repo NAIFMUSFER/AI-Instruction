@@ -11,7 +11,7 @@ import { NEGATION, NOT_NEEDED, flatRooms, flatsEachFloor, roomSizes, statedShape
   levelCapQuestion, unclearItems, unclearQuestion } from './brief-program.mjs';
 import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 import { roomMinimums } from '../generated/requirement-metrics.mjs';
-import { A_LIFT, asksBeyond, liftAsked, changeParts, changeWords, normalize, otherEntrance, ITS_OWN, SIDE_THEN_USE, TAKES_IT, withoutElsewhere } from './written-change.mjs';
+import { A_LIFT, asksBeyond, liftAsked, changeParts, changeWords, normalize, otherEntrance, splitChange, withChange, ITS_OWN, SIDE_THEN_USE, TAKES_IT, withoutElsewhere } from './written-change.mjs';
 import { closedMessage, closedRequest, namedType } from './building-type.mjs';
 import { sampleKind } from './villa-sample.mjs';
 export { apartmentDoorPairs };
@@ -1588,14 +1588,21 @@ function setbackReading(plot,a,width,depth) {
     value:text.value,note:text.note,warn:status!=='within'};
 }
 
+// The side, the court and the lift of a description. A change written after it (withChange) is the later word on each.
+function briefChoices(text) {
+  const [first,later]=splitChange(text), t=normalize(first), asked=later&&liftAsked(later);
+  const of=words=>withoutElsewhere(words,later), next=later&&of(changeWords(later));
+  return {entrance:(later?entranceDirection(next):undefined)??entranceDirection(t), noLift:asked&&asked!=='both'?asked==='off':undefined,
+    courtyard:later?courtyardChoice(of(normalize(later)),courtyardChoice(t)||false)??courtyardChoice(t):courtyardChoice(t)};
+}
 // fields:false is the simplified studio's description alone: its questions never point
 // to size fields it does not show (outside test team, round 4).
 export function apartmentFromBrief(text,form={},{fields=true}={}) {
   const t=normalize(text);
   if(!/(?:عماره|عمار[هة]|مبنى\s+سكني|بنايه\s+سكنيه|apartment\s+building|residential\s+building)/.test(t.slice(0,260))) return null;
   if(/^(?:صمم\s+|انشئ\s+|ابن\s+)?(?:مستودع|مصنع|فيلا|مدرسه)/.test(t.trim())) return null;
-  const understanding={}, entrance=entranceDirection(t), courtyard=courtyardChoice(t), yards=yardChoice(t);
-  const model=buildRequestedApartment(t,formValues(form),{entrance,courtyard,yards,understanding,fields,shapes:statedShapes(text),features:statedFeatures(text),other:otherEntrance(text),said:String(text)});
+  const understanding={}, {entrance,courtyard,noLift}=briefChoices(text), yards=yardChoice(t);
+  const model=buildRequestedApartment(t,formValues(form),{entrance,courtyard,noLift,yards,understanding,fields,shapes:statedShapes(text),features:statedFeatures(text),other:otherEntrance(text),said:String(text)});
   const meta=model.meta.acs_apartment;
   understanding.entrance={value:meta.street_edge,source:entrance===undefined?'assumed':'text'};
   understanding.courtyard=courtyardRead(courtyard);
@@ -1770,6 +1777,9 @@ function buildRequestedApartment(t,form,options) {
   const notDrawn=[];
   // In a brief the visitor sees these in «فهمنا» before drawing; a revision has no card, so it still refuses.
   const cannotDraw=(key,text,refusal)=>{ if(brief) { if(!notDrawn.some(item=>item.key===key)) notDrawn.push({key,text}); } else unsupported(refusal); };
+  // «التعديل المطلوب: كبّر المجلس» after a description: what this draft does not do of it is said on the card, never dropped.
+  const later=splitChange(options.said)[1], beyond=later&&asksBeyond(later,true);
+  if(beyond) cannotDraw('change','التعديل المطلوب '+beyond+': لا تنفّذه المسودة المجانية',beyond);
   // A curved or angled shape the brief states, in the visitor's own words (brief-program
   // statedShapes, as acs_brief_check reads it): every wall here is straight, and it says so.
   for(const [i,shape] of (options.shapes||[]).entries())
@@ -1909,7 +1919,7 @@ function buildRequestedApartment(t,form,options) {
   // «كل شقة مكونة من أربع غرف» is said beside the bedrooms this draft assumes, in his words, and stops nothing.
   let flatRoomsSaid=null;
   if(options.said!==undefined) {
-    const items=unclearItems(options.said),unclear=items.filter(item=>item.how!=='rooms');
+    const items=unclearItems(options.said).filter(item=>!(later&&liftAsked(later)&&/^(?:ال)?مصعد/.test(normalize(item.bare||item.word||'')))),unclear=items.filter(item=>item.how!=='rooms');
     flatRoomsSaid=items.find(item=>item.how==='rooms')?.quote??null;
     if(unclear.length) ask(unclear.map(unclearQuestion).join(' '),[]);
     const cap=briefLevelCap(options.said);
@@ -2102,15 +2112,15 @@ export function apartmentFromRevision(text,currentModel,{draws='عمارة أو 
       (courtNow?'، أو اكتب «احذف الفناء»':'')+'. أكبر فناء ترسمه المسودة المجانية في هذا المبنى '+inMetres(most)+'، وأصغره '+inMetres(least)+'.';
   };
   if(courtyard&&!courtyard.sized&&stays&&!courtNow&&changeParts(text).some(part=>courtOnly(part.t))) unsupported(also+askSize());
-  if(/(?:احذف|ازل|الغ|شيل|اضف|ضيف|زد|زيد|زود|نقص|انقل|حرك|غير|بدل|وسع|كبر|صغر|قلل|ارفع|خفض)\s+(?:لي\s+)?(?:ال)?(?:غرف|غرفه|مجلس|مطبخ|درج|سلم|مصعد|دورا?|طابقا?|ادوار|طوابق|شقه|شقق|حمام|نافذه|نوافذ)/.test(asked?changeParts(text).filter(part=>!part.lift).map(part=>part.t).join(' ، '):whole))
-    unsupported('تعديل الفناء وجهة المدخل لا يشمل تغيير الغرف أو الأدوار أو الدرج. افصل هذا الطلب في وصف جديد حتى لا نفقد جزءاً منه.');
-  if(/(?:حافظ|احتفظ|ابق|بقاء|المحافظه|ثبت|دون تغيير|بدون تغيير|لا\s+(?:تغير|تحرك|تبدل|تمس|تعدل))[^،.!\n]{0,80}(?:مواقع|موقع|مواضع|جهه|جهات|اتجاه|جدران|حوائط|ابعاد\s+(?:(?:جميع|كل)\s+)?الغرف)/.test(whole))
-    unsupported('تغيير الفناء أو جهة المدخل يعيد توزيع الغرف والجدران. لا يمكن في هذا التعديل تثبيت مواقعها أو اتجاهاتها أو أبعادها الحالية.');
   const existing={width:prior.width_m,depth:prior.depth_m,levels:prior.occupied_levels,height:currentModel.floor_height};
-  const oldCourt=prior.courtyard?{width:prior.courtyard.rect_m?.[2]??4,depth:prior.courtyard.rect_m?.[3]??5,size_source:prior.courtyard.size_source}:null;
-  const options={courtyard:courtyard===undefined?oldCourt:courtyard,entrance:entrance??prior.street_edge,noLift};
   const beyond=()=>asks&&unsupported('لم نطبّق التعديل، لأن فيه ما لا يشمله: '+asks+
     '. تعديل العمارة على جهازك يغيّر الفناء الداخلي أو جهة المدخل الرئيسي أو المصعد. اكتب '+(entrance!==undefined?'جهة المدخل وحدها':courtyard!==undefined?'تعديل الفناء وحده':'تعديل المصعد وحده')+' ليُطبَّق.');
+  if(/(?:احذف|ازل|الغ|شيل|اضف|ضيف|زد|زيد|زود|نقص|انقل|حرك|غير|بدل|وسع|كبر|صغر|قلل|ارفع|خفض)\s+(?:لي\s+)?(?:ال)?(?:غرف|غرفه|مجلس|مطبخ|درج|سلم|مصعد|دورا?|طابقا?|ادوار|طوابق|شقه|شقق|حمام|نافذه|نوافذ)/.test(asked?changeParts(text).filter(part=>!part.lift).map(part=>part.t).join(' ، '):whole))
+    asked&&beyond()||unsupported('تعديل الفناء وجهة المدخل لا يشمل تغيير الغرف أو الأدوار أو الدرج. افصل هذا الطلب في وصف جديد حتى لا نفقد جزءاً منه.');
+  if(/(?:حافظ|احتفظ|ابق|بقاء|المحافظه|ثبت|دون تغيير|بدون تغيير|لا\s+(?:تغير|تحرك|تبدل|تمس|تعدل))[^،.!\n]{0,80}(?:مواقع|موقع|مواضع|جهه|جهات|اتجاه|جدران|حوائط|ابعاد\s+(?:(?:جميع|كل)\s+)?الغرف)/.test(whole))
+    unsupported('تغيير الفناء أو جهة المدخل يعيد توزيع الغرف والجدران. لا يمكن في هذا التعديل تثبيت مواقعها أو اتجاهاتها أو أبعادها الحالية.');
+  const oldCourt=prior.courtyard?{width:prior.courtyard.rect_m?.[2]??4,depth:prior.courtyard.rect_m?.[3]??5,size_source:prior.courtyard.size_source}:null;
+  const options={courtyard:courtyard===undefined?oldCourt:courtyard,entrance:entrance??prior.street_edge,noLift};
   let model;
   // «المدخل بعرض 3 متر» is the entrance's width: never answered as a building 3 m wide.
   // Where his words without the greetings and the reasons are refused, they are read once more as he wrote them.
@@ -2238,3 +2248,34 @@ export function sampleDrawn(building) {
     others.length===1?'المقاس '+size(others[0])+' الذي ذكرته لم يُستعمل.':others.length?'المقاسات '+others.map(size).join(' و')+' التي ذكرتها لم تُستعمل.':'',
     ...notes,'اكتب ما تريده فيه، مثل: استلام من 5 أرصفة، تخزين بالتات، شحن، مكاتب.'].filter(Boolean).join(' ');
 }
+
+// ── The ways on from a change this draft does not make ───────────────────────────────────────
+/* The description of the drawing on screen with the change written after it: what he wrote, what the drawing took from his changes since
+   (its side, its court, its lift), then the words refused now. A drawing with no description of his is described by its size and storeys. */
+export function briefWithChange(model,change='') {
+  const a=model?.meta?.acs_apartment;
+  if(!a) return String(change).trim();
+  let brief=String(a.brief||'').trim(), read={}, now={};
+  if(!brief) brief='عمارة سكنية '+a.width_m+' × '+a.depth_m+' م، '+floorsWords(a.occupied_levels)+'، شقتان في كل دور';
+  try { read=briefChoices(brief); } catch { /* two sides in his own words: the one drawn is written after them */ }
+  // What the change itself says of the side, the court or the lift is not said before it.
+  try { now=briefChoices(withChange('عمارة',change)); } catch { /* said as he wrote it */ }
+  const court=a.courtyard?.rect_m?.slice(2), was=read.courtyard&&[read.courtyard.width,read.courtyard.depth], since=[];
+  const bare=read.noLift??liftRuledOut(normalize(brief)), stays=(a.understanding?.not_drawn||[]).some(item=>item.key==='no_elevator');
+  if(a.last_revision||!a.brief) {
+    if(!now.entrance&&a.understanding?.entrance?.source!=='assumed'&&a.street_edge!==(read.entrance??(a.brief?undefined:'N'))) since.push('المدخل من '+sideAr[a.street_edge]);
+    if(now.courtyard===undefined&&String(court||'')!==String(was||'')) since.push(court?'فناء داخلي '+inMetres(court):'بدون فناء');
+    if(now.noLift===undefined&&Boolean(a.no_lift)!==bare&&!stays) since.push(a.no_lift?'بدون مصعد':'مع مصعد');
+  }
+  return withChange(since.length?withChange(brief,since.join('، ')):brief,change);
+}
+/* The part of a refused change the drawing can take alone, in his words, and the rest of them: «احذف المصعد» of «احذف المصعد وكبّر المجلس».
+   It is offered as a button, never made unasked. */
+export function doablePart(text,model) {
+  const works=words=>{ try { return Boolean(apartmentFromRevision(words,model)); } catch { return false; } };
+  const parts=changeParts(text).filter(part=>!['keep','manner'].includes(part.part)), can=parts.filter(part=>part.part==='read'&&works(part.said));
+  const words=list=>list.map(part=>part.said).join('، ');
+  return can.length&&works(words(can))?{does:words(can),left:words(parts.filter(part=>!can.includes(part)))}:{does:'',left:words(parts)};
+}
+// The AI designer is offered for what it can take: a type closed for now, a round wall or a part ACS does not draw is not one.
+export const designerTakes=text=>!closedRequest(text)&&!statedShapes(text).length&&!statedFeatures(text).length;

@@ -213,6 +213,27 @@ const quote=parts=>parts.map(p=>'«'+(/[([]/.test(p.said)?p.said:p.said.replace(
 // `spoken`: what was only spoken of too, for the answer where nothing at all can be changed.
 export const asksBeyond=(text,spoken=false)=>quote(changeParts(text).filter(p=>p.part==='ask'||(spoken&&p.part==='left')));
 
+/* A description with a change written after it, on a line of its own: his words, not one lost. The change is the later word, and the description's
+   reader takes it so (local-apartment.mjs); a line under it is of the description again. A comma parts what he says of the lift from what follows:
+   «احذف المصعد وكبّر المجلس» in a description was asked about as one thing said of the lift. */
+const CHANGE_LINE='التعديل المطلوب: ';
+export function withChange(brief,change) {
+  const his=String(change||'').trim().replace(/[،,؛;]?\s*\n\s*/g,'، '), at=[...his].length===his.length?[...his].flatMap((c,i)=>c.replace(MARKS,'')?[i]:[]):null;
+  let said=his;
+  if(at) for(const p of changeParts(his).slice(0,-1).reverse()) if(p.lift&&!/^\s*[،,؛;.!؟?]/.test(his.slice(at[p.end]))) said=said.slice(0,at[p.end-1]+1)+'،'+said.slice(at[p.end-1]+1);
+  if(!brief||!said) return brief||said;
+  const lines=brief.split('\n'), line=lines.findIndex(line=>line.startsWith(CHANGE_LINE));
+  if(line<0) lines.push(CHANGE_LINE+said); else lines[line]+='، '+said;
+  return lines.join('\n');
+}
+// What a change that was made did not do, in his words: said beside the drawing (changeNote), and offered again.
+export const leftUndone=text=>changeParts(text).filter(p=>['ask','left'].includes(p.part)).map(p=>p.said).join('، ');
+// [the description, the change written after it or ''].
+export function splitChange(brief) {
+  const lines=String(brief||'').split('\n'), of=line=>line.startsWith(CHANGE_LINE);
+  return [lines.filter(line=>!of(line)).join('\n'),lines.filter(of).map(line=>line.slice(CHANGE_LINE.length)).join('، ')];
+}
+
 /* What is said beside a change that was made: words not understood, and what moved though it was to stay. */
 // The rooms of the storeys both drawings have: a roof added after the change is not a change to the rooms.
 const roomsIn=(model,other)=>Object.entries(model?.floors||{}).filter(([key])=>other?.floors?.[key]).flatMap(([,floor])=>floor.rooms||[]);
