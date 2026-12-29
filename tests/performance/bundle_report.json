@@ -2,16 +2,16 @@
   "budget": {
     "budget_met": true,
     "budget_note": "index_shell_budget_bytes is the same constant as MAX_BYTES in tools/check_index_guard.py, which fails the build above it. budget_met and preferred_met are COMPUTED from the measured size here, never asserted.",
-    "current_index_bytes": 65944,
-    "headroom_bytes": 138856,
+    "current_index_bytes": 66721,
+    "headroom_bytes": 138079,
     "index_shell_budget_bytes": 204800,
     "index_shell_preferred_bytes": 153600,
     "largest_module_bytes": 306796,
     "largest_module_headroom_bytes": 404,
     "max_single_module_budget_bytes": 307200,
-    "preferred_headroom_bytes": 87656,
+    "preferred_headroom_bytes": 86879,
     "preferred_met": true,
-    "ratio_of_budget_used": 0.322,
+    "ratio_of_budget_used": 0.3258,
     "target": "The deployed index.html is an index SHELL — markup, <link rel=stylesheet>, classic boot scripts and <script type=module src=/app/main.js> — and every line of application logic lives in cacheable files under public/app/."
   },
   "connected_workspace": {
@@ -203,10 +203,10 @@
     "note": "Additional to the historical javascript/css sections; dependencies already counted in vendor are not counted again."
   },
   "css": {
-    "gzip_bytes": 25551,
+    "gzip_bytes": 25788,
     "note": "this file is the former inline <style> block plus the generated .acs-u-NN utility classes that replaced every style=\"…\" attribute in the markup.",
     "path": "public/app/styles/app.css",
-    "raw_bytes": 104444
+    "raw_bytes": 105344
   },
   "determinism_note": "No timestamp and no absolute path is written. gzip uses mtime=0. Two consecutive runs produce byte-identical output; tests/remediation/test_bundle_report.py asserts exactly that.",
   "deterministic": true,
@@ -222,7 +222,7 @@
     "note": "the generated markers survived the split intact: the JS pairs moved into public/app/generated/*.js, the CSS pairs into public/app/styles/app.css, and the DOM pairs stayed in the shell, where markup belongs."
   },
   "javascript": {
-    "boot_bytes": 114579,
+    "boot_bytes": 114701,
     "boot_script_count": 7,
     "boot_scripts": [
       {
@@ -242,7 +242,7 @@
         "path": "public/app/boot/debug-toggle.js"
       },
       {
-        "bytes": 76330,
+        "bytes": 76452,
         "path": "public/app/boot/engine-guard.js"
       },
       {
@@ -792,7 +792,7 @@
     ],
     "first_party_dynamic_import_count": 91,
     "first_party_module_count": 145,
-    "first_party_total_bytes": 5537965,
+    "first_party_total_bytes": 5538087,
     "guest_route_additional_bytes": 3052963,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -862,7 +862,7 @@
       "public/app/render/room-volume.mjs",
       "public/app/render/studio-light.mjs"
     ],
-    "initial_javascript_bytes": 1663932,
+    "initial_javascript_bytes": 1664054,
     "largest_module": {
       "bytes": 306796,
       "group": "core",
@@ -1184,9 +1184,9 @@
         "pct_of_first_party_js": 1.4
       },
       {
-        "bytes": 76330,
+        "bytes": 76452,
         "group": "boot",
-        "gzip_bytes": 22983,
+        "gzip_bytes": 23028,
         "loaded": "boot-classic",
         "path": "public/app/boot/engine-guard.js",
         "pct_of_first_party_js": 1.38
@@ -1373,7 +1373,7 @@
         "gzip_bytes": 11249,
         "loaded": "eager",
         "path": "public/app/ui/member-studio-panel.mjs",
-        "pct_of_first_party_js": 0.56
+        "pct_of_first_party_js": 0.55
       },
       {
         "bytes": 30570,
@@ -2235,17 +2235,17 @@
   "shell": {
     "brotli_bytes": null,
     "brotli_reason": "brotli is not importable in this environment (no `brotli` / `brotlicffi` module, and the standard library ships no brotli compressor); reported as null rather than estimated",
-    "characters": 56248,
+    "characters": 56849,
     "external_script_count": 8,
-    "gzip_bytes": 18396,
+    "gzip_bytes": 18523,
     "gzip_level": 9,
     "inline_executable_script_count": 0,
     "inline_importmap_bytes": 131,
     "inline_style_attribute_count": 0,
-    "lines": 835,
+    "lines": 845,
     "note": "inline_executable_script_count, style_element_count and inline_style_attribute_count are all 0 by design after F-11 — that is exactly what lets the CSP drop 'unsafe-inline' from script-src and style-src. The one remaining inline element is the import map, allowed by the sha256 pinned in netlify.toml.",
     "path": "public/index.html",
-    "raw_bytes": 65944,
+    "raw_bytes": 66721,
     "script_element_count": 9,
     "scripts": [
       {
@@ -2285,7 +2285,7 @@
         "index": 5,
         "inline_body_bytes": 0,
         "kind": "classic",
-        "line": 348,
+        "line": 358,
         "src": "/app/boot/debug-toggle.js"
       },
       {
@@ -2293,7 +2293,7 @@
         "index": 6,
         "inline_body_bytes": 131,
         "kind": "importmap",
-        "line": 637,
+        "line": 647,
         "src": null
       },
       {
@@ -2301,7 +2301,7 @@
         "index": 7,
         "inline_body_bytes": 0,
         "kind": "classic",
-        "line": 646,
+        "line": 656,
         "src": "/app/boot/engine-guard.js"
       },
       {
@@ -2309,7 +2309,7 @@
         "index": 8,
         "inline_body_bytes": 0,
         "kind": "module",
-        "line": 652,
+        "line": 662,
         "src": "/app/main.js"
       },
       {
@@ -2317,14 +2317,14 @@
         "index": 9,
         "inline_body_bytes": 0,
         "kind": "classic",
-        "line": 829,
+        "line": 839,
         "src": "/app/boot/a11y-baseline.js"
       }
     ],
-    "sha256": "e2f4b49455cc6e6c0acc3e4798fc370d4b3790da80839d6f248f437d2ae0c323",
+    "sha256": "b66b26cff043fc695383ad7645b0464f648755965d7d83cf2e2c2514c299f058",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 65944 byte shell and the application JavaScript (5537965 bytes) lives in 145 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 66721 byte shell and the application JavaScript (5538087 bytes) lives in 145 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "empty": false,
     "file_count": 559,

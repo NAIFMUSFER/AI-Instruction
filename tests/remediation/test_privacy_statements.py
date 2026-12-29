@@ -12,7 +12,10 @@ sentence and the code cannot drift apart again:
   for at upload; the start notice in the workspace says the same;
 - which AI company is asked first for which kind of building, from the routing itself;
 - render.yaml's ACS_DESIGNER_USER_IDS: «*» opens the designer to every account,
-  with the limits; a named account is exempt from them.
+  with the limits; a named account is exempt from them;
+- what it costs, how to begin and how to reach us (2026-12-29): pricing.html and
+  help.html say only what the owner decided and what the code does, and every
+  public page links to them.
 
 Offline: no network, no provider, no database.
 """
@@ -183,6 +186,91 @@ class TheTermsAndTheFiles(unittest.TestCase):
         import acs_auth_gateway as GATEWAY
         for parts in GATEWAY._EXPORT_PARTS.values():
             self.assertNotRegex(parts, r"content|bytes_b64|data_url", "the copy lists files, never their contents")
+
+
+class PricesHelpAndContact(unittest.TestCase):
+    """A new visitor could not tell who we are, what it costs or how to reach us
+    (outside check, 2026-12-29)."""
+
+    LINKS = ("/pricing.html", "/help.html", "/privacy.html#contact", "/terms.html", "/privacy.html")
+    MAIL = 'href="mailto:whili9070@gmail.com"'
+
+    @staticmethod
+    def page(name):
+        path = ROOT / "public" / name
+        return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+    def test_the_two_pages_are_static_pages_of_the_same_family(self):
+        for name in ("pricing.html", "help.html"):
+            html = self.page(name)
+            self.assertTrue(html, name + " exists")
+            self.assertIn('<html lang="ar" dir="rtl">', html)
+            self.assertIn('<link rel="stylesheet" href="/privacy.css">', html)
+            self.assertIn('<meta name="robots" content="index,follow">', html)
+            self.assertNotRegex(html, r"<script|<style|\sstyle=|\son[a-z]+=|https?://", name + ": nothing the CSP would drop")
+            self.assertIn('<a href="/?intro=1">الرئيسية</a>', html)
+            self.assertIn(self.MAIL, html, name + ": how to reach us, on the page itself")
+            toml = (ROOT / "netlify.toml").read_text(encoding="utf-8")
+            self.assertIn("for = '/%s'" % name, toml)
+            self.assertIn("https://acscube.com/%s<" % name, self.page("sitemap.xml"))
+
+    def test_the_price_page_says_what_the_owner_decided_and_nothing_else(self):
+        text = plain(self.page("pricing.html"))
+        for words in ("لا يُطلب منك أي دفع في الفترة التجريبية، ولا يستقبل الموقع أي مبلغ",
+                      "المسودة المجانية على جهازك بلا حساب",
+                      "أول تصميم كامل بالمصمم الذكي مجاني لكل حساب جديد",
+                      "يُحتسب التصميم حين تُحفظ نسخته في مشروعك، ولا يُحتسب إن لم يكتمل",
+                      "الأمثلة الجاهزة مجانية",
+                      "أول عشرة عملاء يدفعون",
+                      "99 ريالًا",
+                      "مشروع سكني (فيلا أو بيت)",
+                      "قبل ضريبة القيمة المضافة",
+                      "ننشر أسعار المباني الأخرى في هذه الصفحة قبل أن نطلب أي دفع",
+                      "تصميم مبدئي", "مكتب هندسي مرخّص"):
+            self.assertIn(words, text)
+        self.assertEqual(sorted(set(re.findall(r"\d+", re.sub(r"آخر تحديث: \S+ \S+ \S+|whili9070", "", text)))), ["99"],
+                         "one price, and no other number that reads as one")
+        # Not decided, or not ours to claim: delivery times, refunds, the code, other companies.
+        for words in ("استرداد", "استرجاع", "دقيقة", "ساعة", "خلال أيام", "كود البناء", "منافس", "الأرخص", "ضمان", "199", "49"):
+            self.assertNotIn(words, text)
+
+    def test_the_first_full_design_is_free_in_the_code_too(self):
+        self.assertGreaterEqual(DW.PER_ACCOUNT, 1)
+        self.assertGreaterEqual(DW.per_account_limit(), 1)
+
+    def test_the_help_page_names_the_controls_the_site_has(self):
+        html = self.page("help.html")
+        text = plain(html)
+        for heading in ("كيف تبدأ", "ماذا يضيف الحساب", "إذا تعطّل شيء", "تواصل معنا"):
+            self.assertIn(heading, text)
+        source = plain(self.page("index.html")) + "".join(
+            path.read_text(encoding="utf-8") for path in sorted((ROOT / "public/app").rglob("*.*js"))
+            if "generated" not in path.parts)
+        named = set(re.findall(r"«([^»]+)»", text))
+        self.assertGreaterEqual(len(named), 7, "the page names the buttons to press")
+        self.assertEqual([label for label in sorted(named) if label not in source], [], "each is on a control of the site")
+        for words in ("بلا حساب", "على جهازك وحده", "مسح بيانات الموقع"):
+            self.assertIn(words, text)
+
+    def test_every_public_page_links_to_them(self):
+        index = self.page("index.html")
+        landing = index[index.index('id="guestIntro"'):index.index("END THE VISITOR'S LANDING")]
+        card = index[index.index('class="auth-privacy"'):]
+        card = card[:card.index("</nav>")]
+        for name, html, links in (("the first page", landing, self.LINKS), ("the sign-in card", card, self.LINKS),
+                                  ("terms", self.page("terms.html"), [x for x in self.LINKS if x != "/terms.html"]),
+                                  ("privacy", self.page("privacy.html"), ("/pricing.html", "/help.html", "#contact", "/terms.html")),
+                                  ("install", self.page("install/index.html"), self.LINKS), ("404", self.page("404.html"), self.LINKS),
+                                  ("pricing", self.page("pricing.html"), self.LINKS[1:]), ("help", self.page("help.html"), self.LINKS[:1] + self.LINKS[2:])):
+            for link in links:
+                self.assertIn('href="%s"' % link, html, "%s links to %s" % (name, link))
+
+    def test_the_sign_up_card_says_what_is_free_and_where_the_terms_are(self):
+        index = self.page("index.html")
+        line = re.search(r'<p id="acsAuthFree"[^>]*hidden[^>]*>(.*?)</p>', index)
+        self.assertIsNotNone(line)
+        self.assertIn("أول تصميم كامل بالمصمم الذكي مجاني، ولا يُطلب منك أي دفع في الفترة التجريبية", plain(line.group(1)))
+        self.assertIn('href="/terms.html"', line.group(1))
 
 
 class DesignerAccounts(unittest.TestCase):

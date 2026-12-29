@@ -367,9 +367,13 @@ async function newcomer(browser){
     await page.locator('a[href^="/?signin=1"]').first().tap();
     await page.waitForFunction(()=>document.getElementById('acsAuthTitle')?.textContent==='تسجيل الدخول'&&!document.getElementById('acsAuthGoogle').disabled);
     check('card.kept-after-reading-terms',await kept(page).isVisible());
-    await page.waitForFunction(()=>!!window.ACS_AUTH&&document.getElementById('acsAuthEmailToggle')&&!document.getElementById('lgSignup').disabled);
-    await page.waitForFunction(()=>{document.getElementById('acsAuthTitle').textContent==='حساب جديد'||document.getElementById('lgSignup').click();
-      return document.getElementById('acsAuthTitle').textContent==='حساب جديد';},null,{polling:500});
+    check('card.sign-in-says-nothing-of-prices',await page.locator('#acsAuthFree').isHidden());
+    // The prices are read on the way too; their «ابدأ مجانًا» opens the sign-up card, which says what is free.
+    await page.locator('#login .auth-privacy a[href="/pricing.html"]').tap();await page.waitForURL('**/pricing.html');
+    await page.locator('.return-nav a',{hasText:'ابدأ مجانًا'}).tap();
+    await page.waitForFunction(()=>!!window.ACS_AUTH&&document.getElementById('acsAuthTitle')?.textContent==='حساب جديد'&&!document.getElementById('lgSignup').disabled);
+    check('card.kept-after-reading-prices',await kept(page).isVisible());
+    check('card.sign-up-says-what-is-free',/أول تصميم كامل بالمصمم الذكي مجاني/.test(await page.locator('#acsAuthFree').innerText())&&await page.locator('#acsAuthFree a[href="/terms.html"]').isVisible());
     await account(page);await arrived(page,'signup.new-account-finds-his-words');
     check('signup.words-before-examples',await page.locator('#cwFirst').isHidden());
     assert.deepEqual([...new Set(seen)].filter(call=>!known.includes(call)),[],'nothing is started by itself');check('signup.nothing-started',true);

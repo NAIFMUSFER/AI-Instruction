@@ -3104,9 +3104,9 @@ and is not expected to track the present.
 
 | | |
 |---|---|
-| index shell (`public/index.html`) | **65,944 B** |
-| first-party JavaScript, all modules | **5,537,965 B in 145 modules** |
-| account/sign-in entry (static modules + boot) | **1,663,932 B** |
+| index shell (`public/index.html`) | **66,721 B** |
+| first-party JavaScript, all modules | **5,538,087 B in 145 modules** |
+| account/sign-in entry (static modules + boot) | **1,664,054 B** |
 |   of which core modules | **1,549,353 B in 59 modules** |
 | additional when the local guest studio is entered | **3,052,963 B in 66 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **700,444 B in 19 modules** |

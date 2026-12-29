@@ -238,6 +238,7 @@
     if(ef)ef.hidden=update;if(pf)pf.hidden=recover||confirm;if(cf)cf.hidden=!update;
     var title=byId("acsAuthTitle");if(title)title.textContent=resume?"العودة إلى مشروعك":project?"أنشئ مشروعك الأول":signup?"حساب جديد":"تسجيل الدخول";
     var lead=byId("acsAuthLead");if(lead)lead.textContent=resume||project||recover||confirm||update?"":signup?"سجّل مجانًا لحفظ مشاريعك ومتابعتها من أي جهاز.":"تابع مشاريعك وافتح تصاميمك من أي جهاز.";
+    var free=byId("acsAuthFree");if(free)free.hidden=!signup;   // what is free, and the terms, before an account is made
     var go=byId("lgGo");if(go)go.textContent=next==="link"?"المتابعة بحسابي":resume?"إعادة المحاولة":project?"فتح المشروع":signup?"إنشاء الحساب":"تسجيل الدخول";
     var back=byId("lgSignup");if(back)back.textContent=linkAccount?"الانتقال إلى حساب الرابط":project||resume?"استخدام حساب آخر":signup?"لديّ حساب — تسجيل الدخول":"إنشاء حساب جديد";
     var pw=byId("lgPassword");if(pw){pw.autocomplete=signup?"new-password":"current-password";pw.placeholder=signup?"8 أحرف على الأقل":"كلمة المرور";}
