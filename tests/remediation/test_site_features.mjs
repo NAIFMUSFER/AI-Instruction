@@ -125,6 +125,18 @@ console.log('PASS: site.features are read too, and «سطح المسبح» is th
   assert.deepEqual(siteBandLayout(site).drawn,{paving:1,parking:1});
   assert.deepEqual(siteBandLayout(site).surfaces.map(f=>f.stalls||0),[0,2]);
   assert.equal(context.carSurface({kind:'paving',id:'parking_footpath',rect:link.rect}),null);
+  for(const name of ['طريق السيارات إلى المواقف','مسار الوصول للمواقف','ساحة مناورة المواقف',
+    'Parking walkway','Parking access path','driveway to parking','Access to garage',
+    'Parking pedestrian walkway','walk to parking','Route to garage']){
+    const route={kind:'paving',name,rect:[8,1,3,6]};
+    const mixed={...site,features:[route,lot]};
+    assert.deepEqual(context.siteParking(mixed).map(p=>p.rect),[lot.rect],name);
+    assert.deepEqual(siteBandLayout(mixed).drawn,{paving:1,parking:1},name);
+  }
+  for(const name of ['طريق ومواقف','مواقف جانب الطريق','Parking lot near footpath','Access and parking'])
+    assert.ok(context.carSurface({...link,name}),name);
+  for(const fields of [{bays:1},{stall_rects:[link.rect]},{kind:'parking'},{role:'parking'}])
+    assert.ok(context.carSurface({...link,name:'مسار الوصول للمواقف',...fields}));
   for(const keep of [{...link,kind:'parking'},{...link,role:'parking'},{...link,bays:2},
     {...link,name:'مواقف بجوار ممر المشاة'},{...link,name:'عبور المشاة ومواقف'},{...link,name:'Parking lot near pedestrian entry'}]){
     assert.ok(context.carSurface(keep),'preserve declared parking and combined uses');

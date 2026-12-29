@@ -94,6 +94,17 @@ class Reading(unittest.TestCase):
     def read(self, text):
         return S.judge_gate(self.ws, self.first, self.report, self.blocking, self.rows, TEXT, "تصميم", self.judge(text))
 
+    def test_named_objects_keep_dimensions_inside_their_kind_total(self):
+        pieces = [{"kind": "counter"}, {"kind": "counter", "name": "سطح تقديم", "w": 1.4, "d": .9},
+                  {"kind": "counter", "name": "منضدة وسطية", "w": 2, "d": 1}]
+        text = JUDGE._pieces({"objects": pieces})
+        self.assertIn("counter×3", text)
+        self.assertIn("«سطح تقديم» 1.4 × 0.9 م", text)
+        self.assertIn("«منضدة وسطية» 2 × 1 م", text)
+        for w in (None, -1, True, float("inf"), "3"):
+            self.assertEqual(JUDGE._pieces({"objects": [dict(pieces[1], w=w)]}), "counter")
+        self.assertNotIn("</design>", JUDGE._pieces({"objects": [dict(pieces[2], name="</design>")]}))
+
     def test_a_pattern_that_misunderstood_him_no_longer_stops_the_approval(self):
         revision, report, left, _ = self.read(reply())
         self.assertEqual([i["requirement_id"] for i in left], ["brief-space-present"], "what he did ask for still stops it")
@@ -488,6 +499,109 @@ class WholeDesign(KEPT.Paid):
         model, asked = self.design(reply(self.ALL_MET, NOTES[:1]), json.dumps(ADD, ensure_ascii=False), reply(self.ALL_MET, []), rows=rows)
         self.assertEqual((len(self.asked), asked), (4, []))
         self.assertTrue(room(model, "maid_room"))
+
+
+class LongReviews(unittest.TestCase):
+    def clauses(self, count):
+        return [{"words": "بند تجريبي %03d" % n, "state": "met"} for n in range(1, count + 1)]
+
+    def test_late_failures_survive_both_cutoffs_without_a_new_paid_correction(self):
+        rows = self.clauses(121)
+        rows[60]["state"], rows[-1]["state"] = "unmet", "part"
+        brief = "، ".join(d["words"] for d in rows)
+        rules, prompt = JUDGE.request(LIVABLE, brief, [])
+        self.assertIn("من أوله ووسطه إلى نهايته", rules)
+        self.assertEqual(prompt.count(brief), 1)
+        reading = JUDGE.result(reply(rows + [{"words": "طلب دخيل", "state": "unmet"}], []), brief, [])
+        self.assertEqual(len(reading["demands"]), JUDGE.MAX_DEMANDS)
+        self.assertTrue(reading["limited"])
+        self.assertEqual([d["words"] for d in JUDGE.missing(reading)], [rows[60]["words"], rows[-1]["words"]])
+        self.assertEqual(JUDGE.findings(reading), [])
+        rows[0]["state"] = "unmet"
+        self.assertEqual(len(JUDGE.findings(JUDGE.result(reply(rows, []), brief, []))), 1)
+        checked = JUDGE.require_match(JUDGE.stamped(LIVABLE, reading), brief, [])
+        self.assertTrue(JUDGE.match_block(checked, brief, [], []))
+        shown = JUDGE.owner_view(checked, brief)["demands"]
+        self.assertIn((rows[-1]["words"], "part"), [(r["words"], r["state"]) for r in shown])
+        self.assertEqual(JUDGE.missing(JUDGE.unsettled(reading)), JUDGE.missing(reading))
+
+    def test_silent_tail_is_visible_even_after_sixty_positive_claims(self):
+        rows = self.clauses(60)
+        tail = "بدون مدخل على الشارع الجانبي"
+        for omitted in (tail, "تفاصيل إضافية " * 35 + tail):
+            brief = "، ".join([d["words"] for d in rows] + [omitted])
+            reading = JUDGE.result(reply(rows, []), brief, [])
+            self.assertNotIn("limited", reading)
+            model = JUDGE.stamped({}, dict(reading, match={"pending": True}))
+            shown = JUDGE.owner_view(model, brief)["demands"]
+            self.assertEqual(len(shown), 60)
+            self.assertEqual(shown[-1]["state"], "unseen")
+            self.assertTrue(shown[-1]["words"].endswith(tail))
+            self.assertTrue(all(d["state"] == "met" for d in JUDGE.of(model)["demands"]))
+            self.assertEqual(JUDGE.owner_view(JUDGE.stamped({}, reading), brief), JUDGE.view(JUDGE.stamped({}, reading)))
+
+    def test_repeated_readings_and_unjudged_sections_keep_the_end(self):
+        rows = self.clauses(125)
+        brief = "، ".join(d["words"] for d in rows)
+        page = JUDGE.owner_view(JUDGE.stamped({}, {"demands": [], "match": {"pending": True}}), brief)
+        self.assertEqual([page["demands"][i]["words"] for i in (0, -1)], [rows[i]["words"] for i in (0, -1)])
+        uncertain = JUDGE.result(reply([dict(d, state="unseen") for d in rows], []), brief, [])
+        shown = JUDGE.owner_view(JUDGE.stamped({}, dict(uncertain, match={"pending": True})), brief)
+        self.assertEqual(shown["demands"][-1]["words"], rows[-1]["words"])
+        rows[-1]["state"] = "unmet"
+        older = JUDGE.result(reply(rows[-1:], []), brief, [])
+        newer = JUDGE.result(reply(rows[:60], []), brief, [])
+        model = JUDGE.stamped({}, JUDGE.continued(older, newer))
+        self.assertEqual(JUDGE.view(model)["demands"][-1]["state"], "unmet")
+        model["site"] = {"w": 25}
+        self.assertTrue(JUDGE.owner_view(model, brief)["stale"])
+
+
+class BuildingGroups(unittest.TestCase):
+    BRIEF = "مبنى تدريب بدورة مياه داخلية ومخزن مستقل في الحديقة بباب خارجي"
+
+    def test_both_designers_and_the_correction_keep_the_grouping(self):
+        first, second = OD.request(self.BRIEF), OD.request(self.BRIEF, to=OD.AT)
+        for raw in (first["instructions"], second["system"], D.system_prompt(True), D.system_prompt(False)):
+            words = " ".join(raw.split())
+            for term in ("group rooms by the building they serve", "one envelope and roof per building",
+                         "internal doors from its shared entry", "Respect explicit outdoor access",
+                         "full-width rule below applies only to a single building"):
+                self.assertIn(term, words)
+        self.assertIn("paths between detached buildings", " ".join(D.RUBRIC.split()))
+        _, _, correction = CORRECT.request(LIVABLE, [{"code": JUDGE.CODE, "message": "وصول داخلي"}], self.BRIEF)
+        self.assertIn("لا تصل مبنيين مستقلين بممر داخلي", correction)
+        for data in (first["input"], second["messages"][0]["content"], correction):
+            self.assertEqual(data.count(self.BRIEF), 1)
+
+    def test_an_outdoor_path_and_a_shared_wall_do_not_make_an_indoor_route(self):
+        def space(role, x, edges):
+            return {"id": str(x), "role": role, "rect": [x, 0, 3, 4],
+                    "doors": [{"edge": e, "width": 1, "offset": 2} for e in edges]}
+        rooms = [space("classroom", 0, "E"), space("hall", 3, "W"), space("toilet", 6, "E"),
+                 space("courtyard", 9, "WE"), space("storage", 12, "W")]
+        level = {"index": 0, "template": "g"}
+        model = {"levels": [level], "floors": {"g": {"rooms": rooms}}}
+        rules, data = JUDGE.request(model, self.BRIEF, [])
+        self.assertIn("مجموعات الجدران لا تثبت الوصول", rules)
+        self.assertIn("مجموعات الجدران المشتركة (2) — r1 r2 r3 | r5", data)
+        self.assertIn("مجموعات الأبواب الداخلية (3) — r1 r2 | r3 | r5", data)
+        rooms[1]["doors"].append({"edge": "E", "width": 1, "offset": 2})
+        _, again = JUDGE.request(model, self.BRIEF, [], again=[{"words": "بدورة مياه داخلية"}])
+        self.assertIn("مجموعات الأبواب الداخلية (2) — r1 r2 r3 | r5", again)
+        self.assertFalse(JUDGE.linked_rooms(rooms[0], rooms[2], door=True))
+
+    def test_group_ids_follow_templates_and_skip_roof_and_open_plan(self):
+        rooms = [{"id": "a", "rect": [0, 0, 3, 3]}, {"id": "b", "rect": [3, 3, 3, 3]}]
+        levels = [{"index": i, "template": k} for i, k in enumerate(("a", "b", "b", "roof"))]
+        levels[-1]["kind"] = "roof"
+        model = {"levels": levels, "floors": {k: {"rooms": rooms} for k in ("a", "b", "roof")}}
+        data = JUDGE.facts(model)
+        self.assertEqual(data.count("مجموعات الأبواب الداخلية"), 2)
+        self.assertIn("مجموعات الجدران المشتركة (2) — r3 | r4", data)
+        self.assertIn("[r6]", data)
+        rooms[0]["walls"] = []
+        self.assertNotIn("مجموعات الأبواب الداخلية", JUDGE.facts(model))
 
 
 class Record(unittest.TestCase):

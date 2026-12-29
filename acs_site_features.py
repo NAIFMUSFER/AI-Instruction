@@ -249,6 +249,14 @@ def _parking_reference(item):
     # explicit lots, combined uses and the stated stalls handled above.
     if own == "paving" and not any(isinstance(item.get(k), str) and PARKING_WORDS.search(item[k].lower()) for k in OWN_KEYS):
         tag = " ".join(v for v in (item.get("id"), name) if isinstance(v, str)).lower()
+        # Parking may also be the destination of a road or the first
+        # word in a route label. Do not count the route as a stall.
+        route = (name.strip() or _js_text(item.get("id"))).lower().translate(_FOLD)
+        if (re.match(r"(?:(?:ال)?(?:طريق|مسار|وصلة)|(?:ال)?ساحة (?:ال)?مناورة)(?:\s|$)|"
+                     r"(?:(?:parking|garage)(?:[ _-]+lot)?[ _-]+)?(?:(?:access|pedestrian)[ _-]+)?"
+                     r"(?:roads?|routes?|paths?|footpaths?|walk(?:way)?s?|access|approach)(?:[ _-]|$)", route)
+                and not re.search(r"و(?:ال)?(?:موقف|مواقف|كراج|جراج)|and\s+(?:parking|garage)", route)):
+            return True
         if (re.search(r"مشا[ةه]|(?:^|[^a-z])(?:footpaths?|walkways?|pedestrians?|paths?)(?![a-z])", tag)
                 and not re.search(r"^\s*(?:(?:ال)?(?:موقف|مواقف|جراج|كراج)|parking|carport|garage|stall)|و(?:ال)?(?:موقف|مواقف)|and\s+parking", name, re.I)):
             return True
@@ -271,6 +279,11 @@ def _gate(item, size=None) -> dict:
                 if at - width / 2 >= -1e-6 and at + width / 2 <= limit + 1e-6:
                     gate.update({"edge": edge, "x": round(at, 6), "width": round(width, 6)})
     return gate
+
+
+def is_site_fixture(feature, industrial=False) -> bool:
+    """A declared object, not a location inferred from its caption."""
+    return _kind(feature, "", True, industrial) == OUTLINE
 
 
 def surface_kind(feature, industrial=False) -> str:

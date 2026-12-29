@@ -119,6 +119,8 @@ def request(brief, references=None, max_cents=None, doubts=None, to=OA, chosen=N
              + "Design the building according to the ACS building schema below. "
              + spec[spec.index("Work in", spec.index("4. Design:")):spec.index("5. Check:")]
              + "Life " + spec[spec.index("safety is not optional:"):spec.index("   Write the final results")])
+    # Drop the managed workflow's base indent, preserving the owner's text and the output allowance.
+    rules = rules.replace("\n   ", "\n")
     schema = spec[spec.index("## ACS building schema"):spec.index("All deliverables go in")]
     import acs_design_rules
     from acs_brief_frame import as_written, frame, stale_answer

@@ -1677,7 +1677,7 @@ async function generation(option) {
   if(named.length)body.typed_lines=named;
   const asked=quickDoubts(said,typedNote(off?typed:{...typed,lines:[]},!!source.source_id));
   if(said.length)body.as_written=said;
-  if(!await confirmPaid(read?read.text:'سيبدأ إعداد '+name+'. يستغرق عادةً من ثلاث إلى عشر دقائق، ونحو ربع ساعة لمبنى من ثلاثة أدوار. التكلفة: حتى '+requestsText(body.max_provider_calls)+' للذكاء الاصطناعي، '+FREE_TRIAL+'؛ هذا حد أعلى ولا يُستخدم منه إلا ما يلزم. يمكنك مغادرة الصفحة والعودة لمتابعته.',read?read.go:'ابدأ التوليد',read?.title,asked,missing)){status(read?'لم تبدأ القراءة، ولم يُستخدم أي طلب للذكاء الاصطناعي.':'لم يبدأ التوليد، ولم يُستخدم أي طلب للذكاء الاصطناعي.');return;}
+  if(!await confirmPaid(read?read.text:'يفحص التوليد السريع البنود المقيسة، وقد تبقى تفاصيل في وصفك دون تحقق. لتصميم مخصص اختر التصميم الكامل إن كان متاحًا. سيبدأ إعداد '+name+'. يستغرق عادةً من ثلاث إلى عشر دقائق، ونحو ربع ساعة لمبنى من ثلاثة أدوار. التكلفة: حتى '+requestsText(body.max_provider_calls)+' للذكاء الاصطناعي، '+FREE_TRIAL+'؛ هذا حد أعلى ولا يُستخدم منه إلا ما يلزم. يمكنك مغادرة الصفحة والعودة لمتابعته.',read?read.go:'ابدأ التوليد',read?.title,asked,missing)){status(read?'لم تبدأ القراءة، ولم يُستخدم أي طلب للذكاء الاصطناعي.':'لم يبدأ التوليد، ولم يُستخدم أي طلب للذكاء الاصطناعي.');return;}
   Object.assign(body,plot);
   // A difference the server finds and he was not shown (the free listing did not answer) is asked the same
   // way, and his yes sends the start again: after a yes he is never sent back to rewrite his words.

@@ -75,9 +75,10 @@ export const REQUEST_STALE='هذه المراجعة سبقت آخر تعديل �
 
 export function requestLead(judged){
   const list=judged.demands,n=state=>list.filter(d=>d.state===state).length,missing=n('unmet')+n('part');
-  if(judged.blocked)return 'التصميم مسودة. لم نتحقق من مطابقة الوصف كله. راجع البنود والقياسات قبل طلب التصحيح.';
-  return ['قرأ الذكاء الاصطناعي وصفك كاملًا وقارنه بالتصميم: '+n('met')+' من '+list.length+' موجودة كما طلبت.',
-    missing?REQUEST_MISSING:'',judged.stale===true?REQUEST_STALE:''].filter(Boolean).join(' ');
+  const intro=judged.blocked?'التصميم مسودة. لم نتحقق من مطابقة الوصف كله. راجع البنود والقياسات قبل طلب التصحيح.':
+    'وجدت المراجعة '+n('met')+' من '+list.length+' من البنود المعروضة في التصميم.';
+  return [intro,list.length>=60?'وصلت القائمة إلى حد العرض وهو ٦٠ بندًا. قد تبقى تفاصيل من وصفك دون تحقق.':'',
+    !judged.blocked&&missing?REQUEST_MISSING:'',judged.stale===true?REQUEST_STALE:''].filter(Boolean).join(' ');
 }
 
 // Fill (or hide) the card, made once after ``anchor``. Returns the items shown.

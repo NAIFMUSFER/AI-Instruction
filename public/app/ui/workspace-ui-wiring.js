@@ -5,7 +5,7 @@
    ============================================================ */
 import { COLOR_SWATCH, swatchClass } from './finish-palette.mjs';
 import { createShownDesign } from './shown-design.mjs';
-import { attachAlbumViews, streetFront } from './album-views.mjs';
+import { attachAlbumViews, streetFront, localBarriers, withLocalBarriers } from './album-views.mjs';
 import { openPresentationBoard, boardShot, boardFurnishings, furnitureDetails } from './presentation-board.mjs';
 import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
@@ -2099,7 +2099,9 @@ window.ACS.studioStill=(ratio,read)=>{
 };
 // Use the studio's own geometry, never a second copy of the project. A separate
 // lens leaves OrbitControls, the phone's view offset and a focused room alone.
-window.ACS.studioAlbum=current=>{
+window.ACS.studioAlbum=current=>studioCameras(current,false);
+window.ACS.studioSavedViews=current=>studioCameras(current,true);
+function studioCameras(current,local){
   const building=lastBuilding;
   if(!model||!building||!window.ACS.memberStudio)return null;
   const rooms=[],pools=[],obstacles=[];
@@ -2127,6 +2129,7 @@ window.ACS.studioAlbum=current=>{
   const front=streetFront({streets})||new THREE.Vector3(0,0,1);
   const lens=new THREE.PerspectiveCamera(43,camera.aspect,.05,Math.max(camera.far,bounds.r*20));
   const valid=()=>current()&&lastBuilding===building&&model&&!guestContextLost;
+  const barriers=local?localBarriers(building.site,SCENE_LIMITS.max_generator_span_m):null;
   let active;
   const views=attachAlbumViews({acsStill(ratio,read){
     if(!valid()||renderer.xr.isPresenting||walkState.active)return null;
@@ -2140,7 +2143,8 @@ window.ACS.studioAlbum=current=>{
       updateVis();
       headLamp.intensity=active.lamp?.intensity||0;
       if(active.lamp)headLamp.position.copy(active.lamp.position);
-      renderer.setPixelRatio(ratio);renderer.render(scene,lens);
+      renderer.setPixelRatio(ratio);
+      withLocalBarriers(scene,barriers,()=>renderer.render(scene,lens));
       return read(renderer.domElement);
     }finally{
       for(const h of highlights)h.visible=true;
@@ -2148,7 +2152,8 @@ window.ACS.studioAlbum=current=>{
       headLamp.intensity=previous.lamp;headLamp.position.copy(previous.at);
       renderer.setPixelRatio(previous.ratio);updateVis();guestFrames.request();
     }
-  }},{camera:lens,render:()=>{},prepare:view=>{active=view;},scene:()=>{
+  }},{camera:lens,saved:local?{views:building.meta?.views,site:building.site}:null,
+    render:()=>{},prepare:view=>{active=view;},scene:()=>{
     obstacles.length=0;
     for(const pieces of [stagingOn&&guestStaging?.colliders,approvedShown?.pieces])for(const c of pieces||[]){
       if(c.floor==='F'+level.index)obstacles.push({level:level.index,box:new THREE.Box3(
@@ -2156,7 +2161,7 @@ window.ACS.studioAlbum=current=>{
     }
     return {built,front,ground,pools,rooms,obstacles,gate:gate&&box(gate.rect,ground,2.4)};
   }});
-  return {list:()=>valid()?views.list():[],still(name,ratio,read){
+  return {...(local?{barriers:barriers.length}:{}),list:()=>valid()?views.list():[],still(name,ratio,read){
     lens.aspect=camera.aspect;
     return valid()?views.still(name,ratio,read):null;
   }};

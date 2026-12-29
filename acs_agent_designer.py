@@ -431,6 +431,13 @@ script that builds building.json, report.md, program.json, checks.json alike).
    reduce a stated size silently. A curved or angled shape the brief asks for
    («مجلس بواجهة نصف دائرية», «جدار مائل») is drawn as a rectangle at its stated
    size: invent no other shape, and ACS tells the owner.
+   First group rooms by the building they serve. Detach only where the brief
+   or drawing calls for it. Privacy, a separate entrance or a list item alone
+   does not imply a separate building. Align rect edges into one envelope and
+   roof per building. Trace internal doors from its shared entry to each room
+   and its WC. Respect explicit outdoor access, privacy and required exits.
+   Link detached buildings by outdoor paths and size each by programme within
+   site limits. The full-width rule below applies only to a single building.
    Size the footprint the same way every time. When neither the brief nor the
    owner's drawing states the building's size, it is the whole buildable
    width and the whole depth from the front setback line back to the rear
@@ -858,7 +865,10 @@ RUBRIC = """# ACS design rubric (each criterion passes or fails on its own)
    pass-through; the master bedroom has an en-suite and another bathroom serves
    the other bedrooms. acs_dwelling_zoning.check(building, brief) returns no
    blocking finding.
-13. The footprint is sized by the rule of step 4: where neither the brief nor
+13. The footprint is sized by the rule of step 4: verify the grouping the brief
+   or drawing requires, continuous envelopes and roofs, interior door routes
+   to dependent rooms and WCs, requested outdoor access and paths between
+   detached buildings. For one building, where neither the brief nor
    the owner's drawing states the building's size, it spans the whole
    buildable width and the whole depth from the front setback line to the
    rear yard the brief asks for (a yard asked without a size as deep as the

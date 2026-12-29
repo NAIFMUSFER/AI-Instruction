@@ -324,6 +324,25 @@ class SiteFeaturesIn3D(unittest.TestCase):
                      dict(link, name="Parking lot near pedestrian entry")):
             self.assertEqual(len(S.parking({"features": [keep]})), 1)
 
+    def test_access_routes_do_not_inflate_the_plan_or_report(self):
+        import acs_report_facts as facts
+        row = {"kind": "parking", "rect": [1, 1, 5, 5.5], "bays": 2,
+               "stall_rects": [[1, 1, 2.5, 5.5], [3.5, 1, 2.5, 5.5]]}
+        for name in ("طريق السيارات إلى المواقف", "مسار الوصول للمواقف", "ساحة مناورة المواقف",
+                     "Parking walkway", "Parking access path", "driveway to parking", "Access to garage",
+                     "Parking pedestrian walkway", "walk to parking", "Route to garage"):
+            link = {"kind": "paving", "name": name, "rect": [7, 1, 3, 6]}
+            site = {"w": 20, "d": 20, "features": [row, link]}
+            self.assertEqual([s["rect"] for s in S.parking(site)], [row["rect"]], name)
+            self.assertEqual(len(S.drawn_stalls(site)), 2, name)
+            self.assertIn(("المواقف على الأرض", "2"), facts.summary_rows({"site": site}), name)
+        for name in ("طريق ومواقف", "مواقف جانب الطريق", "Parking lot near footpath", "Access and parking"):
+            link = {"kind": "paving", "name": name, "rect": [7, 1, 3, 6]}
+            self.assertEqual(len(S.parking({"features": [link]})), 1, name)
+        for fields in ({"bays": 1}, {"stall_rects": [[7, 1, 3, 6]]}, {"kind": "parking"}, {"role": "parking"}):
+            lot = {**link, "name": "مسار الوصول للمواقف", **fields}
+            self.assertEqual(len(S.parking({"features": [lot]})), 1, fields)
+
     def test_fixture_neighbours_do_not_create_water_planting_gates_or_parking(self):
         model = building(FIXTURES_SITE)
         before = copy.deepcopy(model)

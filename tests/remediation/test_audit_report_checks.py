@@ -97,6 +97,17 @@ class Section(unittest.TestCase):
         self.assertEqual(set(LATIN.findall(text)) - ALLOWED_LATIN, set(),
                          "no internal name or English text reaches the owner")
 
+    def test_an_incomplete_plan_label_names_the_space_in_arabic(self):
+        text = self.section([{"module": "acs_drawing_text", "function": "check",
+                              "blocking": [], "advisory": ["room names not found as written in plans.pdf: حمام الجناح"]}])
+        self.assertIn("دليل الفراغات. حمام الجناح", text)
+        self.assertNotIn("plans.pdf", text)
+        for flags in ({"judged": True}, {"unread": True}, {}):
+            note = FACTS.not_done_markdown([dict(flags, label="الحديقة", shown="راجع المساحة")])
+            self.assertIn("حالة الاعتماد", note)
+            self.assertNotIn("رُسم الباقي", note)
+            self.assertNotIn("لا يمنعك", note)
+
     def test_no_file_or_an_unreadable_one_says_so(self):
         absent = FACTS.checks_markdown({"present": False})
         self.assertIn("لم يسلّم المصمم ملف الفحوص (checks.json)", absent)

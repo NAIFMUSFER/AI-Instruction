@@ -181,9 +181,97 @@ export function streetFront({streets=null,street=null,built=null}={}){
   if(away.lengthSq()<1e-6)return null;
   return Math.abs(away.x)>Math.abs(away.z)?new THREE.Vector3(Math.sign(away.x),0,0):new THREE.Vector3(0,0,Math.sign(away.z));
 }
-export function attachAlbumViews(container,{camera,scene,prepare=null,render}){
+// An illustrative layer for a saved local shot only. Do not infer screens
+// from room names, ids or captions, or re-close an opening at the plot edge.
+export function localBarriers(site,maxSpan){
+  const {w,d,ground_level_m:y,features}=site||{};
+  if(!Array.isArray(features)||features.length>2048||!Number.isFinite(y)||y< -3||y>0||
+     ![w,d].every(n=>Number.isFinite(n)&&n>0&&n<=maxSpan))return [];
+  const rows=[];
+  for(const f of features){
+    if(!Array.isArray(f?.rect)||f.rect.length!==4||!f.rect.every(Number.isFinite)||
+       f.edge!=null||f.span!=null||f.open||f.closed===false||f.openings?.length||
+       [f.base_m,f.level_m,f.elevation,f.elevation_m,f.rotation,f.angle].some(a=>a!=null))continue;
+    const [x,z,a,b]=f.rect,h=f.h??f.height_m;
+    if(!Number.isFinite(h)||h<=0||h>6||f.height_m!=null&&f.height_m!==h||
+       x<0||z<0||a<=0||b<=0||x+a>w+1e-6||z+b>d+1e-6)continue;
+    const own=[f.kind,f.role,f.type,f.use].find(v=>typeof v==='string'&&v.trim());
+    const k=own?.trim().toLowerCase().replace(/[ _-]+/g,' ')||'';
+    if(!k||/(^| )(perimeter|boundary|open|opening|curtain|retaining)( |$)/.test(k)||
+       /مفتوح|محيطي|استنادي/.test(k))continue;
+    const door=/(^| )(gate|door)$|^(ال)?(باب|بوابة)( |$)/.test(k);
+    const wall=/(^| )wall$|^(ال)?(جدار|حائط|سور)( |$)/.test(k);
+    const fence=/(^| )(fence|screen|barrier|partition)$|^(ال)?(ساتر|سياج|حاجز|حاجب)( |$)/.test(k);
+    if(!wall&&!fence&&!door)continue;
+    if((door||site.boundary_wall||site.boundary_wall_h)&&Math.min(x,z,w-x-a,d-z-b)<.001)continue;
+    // A fence is not evidence of opacity. Tint it without closing the view.
+    const translucent=fence||f.transparent||f.opaque===false||/glass|wire|mesh|slat|زجاج|شبك/.test(k);
+    rows.push({x:x+a/2,y:y+h/2,z:z+b/2,a,h,b,style:translucent?'screen':door?'door':'wall'});
+    if(rows.length>128)return [];
+  }
+  return rows;
+}
+
+export function withLocalBarriers(scene,rows,draw){
+  if(!rows?.length)return draw();
+  const layer=new THREE.Group(),box=new THREE.BoxGeometry(),materials=new Map();
+  layer.name='ACS_LOCAL_BARRIERS';layer.userData.presentation_context=true;
+  try{
+    for(const {x,y,z,a,h,b,style} of rows){
+      if(!materials.has(style)){
+        const tint=style==='screen';
+        materials.set(style,new THREE.MeshStandardMaterial({
+          color:tint?0x638b8d:style==='door'?0x75503b:0xe0cfb3,roughness:.88,
+          transparent:tint,opacity:tint ? .42 : 1,depthWrite:!tint}));
+      }
+      const mesh=new THREE.Mesh(box,materials.get(style));
+      mesh.position.set(x,y,z);mesh.scale.set(a,h,b);layer.add(mesh);
+    }
+    scene.add(layer);
+    return draw();
+  }finally{
+    scene.remove(layer);box.dispose();
+    for(const material of materials.values())material.dispose();
+  }
+}
+
+// Locally preview the model's camera/target pairs in metres (Y up). Do not
+// append them to ALBUM_VIEWS: its six slots are also the service contract.
+export function savedCameras(saved,{built,ground=0},aspect=1){
+  if(!Array.isArray(saved?.views)||!built||built.isEmpty())return [];
+  const {w,d}=saved.site||{};
+  if(![w,d].every(n=>Number.isFinite(n)&&n>0))return [];
+  const extent=Math.hypot(w,d,built.max.y-ground);
+  const valid=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
+  const result=[];
+  for(const [i,row] of saved.views.slice(0,12).entries()){
+    if(!valid(row?.camera)||!valid(row?.target))continue;
+    const position=new THREE.Vector3(...row.camera),target=new THREE.Vector3(...row.target);
+    if(position.y<ground||target.x<0||target.x>w||target.z<0||target.z>d||
+      target.y<ground||target.y>built.max.y)continue;
+    const distance=position.distanceTo(target);
+    if(distance<.1||distance>extent*5)continue;
+    // Keep both saved points. Only widen the lens of a high, near-vertical
+    // overview so the parcel is not cropped by a narrow phone viewport.
+    let fov=43;
+    if(position.y>built.max.y && (position.y-target.y)/distance>.9 && aspect>0){
+      const rotation=new THREE.Matrix4().lookAt(position,target,new THREE.Vector3(0,1,0)).transpose();
+      let slope=0;
+      for(const x of [0,w])for(const z of [0,d])for(const y of [ground,built.max.y]){
+        const v=new THREE.Vector3(x,y,z).sub(position).applyMatrix4(rotation);
+        if(v.z<-.05)slope=Math.max(slope,Math.abs(v.y/v.z),Math.abs(v.x/v.z)/aspect);
+      }
+      fov=THREE.MathUtils.clamp(2*THREE.MathUtils.radToDeg(Math.atan(slope*1.08)),43,110);
+    }
+    const name='saved-'+i,label=typeof row.name==='string'?row.name.trim().slice(0,64):'';
+    result.push({name,label:label||'المشهد '+(i+1),position,target,fov});
+  }
+  return result;
+}
+
+export function attachAlbumViews(container,{camera,scene,prepare=null,render,saved=null}){
   const still=container.acsStill;
-  const views=()=>albumCameras(scene(),camera.aspect||1);
+  const views=()=>saved?savedCameras(saved,scene(),camera.aspect||1):albumCameras(scene(),camera.aspect||1);
   container.acsViews={
     list:()=>views().map(({name,label})=>({name,label})),
     still(name,ratio,read){

@@ -192,9 +192,14 @@ export function carSurface(f,key=''){
   if(PAVED_ACCESS.test(kind))return null;
   // A paved pedestrian connection can refer to parking. Do not divide it
   // into bays. Keep explicit lots, combined uses and measured stalls.
-  if(kind==='paving'&&!statesStalls(f)&&!ownWords(f).some(w=>PARKING_WORDS.test(w))&&
-      /مشا[ةه]|(?:^|[^a-z])(?:footpaths?|walkways?|pedestrians?|paths?)(?![a-z])/.test(tagWords(f))&&
+  if(kind==='paving'&&!statesStalls(f)&&!ownWords(f).some(w=>PARKING_WORDS.test(w))){
+    // A road to parking and a parking walkway are routes, not stalls.
+    const route=((typeof f.name==='string'&&f.name.trim())||text(f.id)).toLowerCase().replace(/[أإآٱ]/g,'ا').replace(/ـ/g,'');
+    if(/^(?:(?:ال)?(?:طريق|مسار|وصلة)|(?:ال)?ساحة (?:ال)?مناورة)(?:\s|$)|^(?:(?:parking|garage)(?:[ _-]+lot)?[ _-]+)?(?:(?:access|pedestrian)[ _-]+)?(?:roads?|routes?|paths?|footpaths?|walk(?:way)?s?|access|approach)(?:[ _-]|$)/.test(route)&&
+       !/و(?:ال)?(?:موقف|مواقف|كراج|جراج)|and\s+(?:parking|garage)/.test(route))return null;
+    if(/مشا[ةه]|(?:^|[^a-z])(?:footpaths?|walkways?|pedestrians?|paths?)(?![a-z])/.test(tagWords(f))&&
       !/^\s*(?:(?:ال)?(?:موقف|مواقف|جراج|كراج)|parking|carport|garage|stall)|و(?:ال)?(?:موقف|مواقف)|and\s+parking/i.test(f.name))return null;
+  }
   if(!statesStalls(f)&&(STRUCTURE.test(kind)||/path|walk|pedestrian|ممر|ممشى/.test(kind)||/^\s*(?:ال)?(?:ممر|ممشى|مدخل)(?!.*و(?:موقف|مواقف))/.test(f.name)))return null;
   const own=rectOf(f.rect),stalls=stallList(f).map(s=>rectOf(s&&typeof s==='object'&&!Array.isArray(s)?s.rect:s)).filter(Boolean).map(r=>[...r]);
   if(!own&&!stalls.length)return null;
