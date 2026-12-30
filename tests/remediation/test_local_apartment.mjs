@@ -1720,7 +1720,7 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   // His wish in a part of its own, and a refusal of something else after the mark.
   for(const wish of ['نبي مصعد','أبغى مصعد','لازم مصعد','أهم شيء المصعد']) for(const other of ['ما له داعي النافورة','غير مطلوب نافورة','مو محتاجين نافورة','مو لازم مسبح','النافورة ما نبيها'])
     assert.equal(lifts(plan+'، '+wish+'، '+other),1,wish+'، '+other);
-  const asked=['أهم شيء المصعد والمسبح ما نبيه','المهم المصعد والمسبح مو لازم','المصعد ضروري بس ما له داعي المسبح','النافورة غير مطلوبة بس مصعد','ما نبي إضافات غير المصعد','ما نبي شي زيادة بس مصعد','بدون إضافات فقط مصعد','نبي مصعد النافورة: لا','النافورة ما نبيها مصعد',
+  const asked=['أهم شيء المصعد والمسبح ما نبيه','المهم المصعد والمسبح مو لازم','النافورة غير مطلوبة بس مصعد','ما نبي إضافات غير المصعد','ما نبي شي زيادة بس مصعد','بدون إضافات فقط مصعد','نبي مصعد النافورة: لا','النافورة ما نبيها مصعد',
     'المصعد ملغي غرفة سائق ومواقف','محنا محتاجين مصعد','نكتفي بالدرج','نبي مصعد، مو لازم'];
   for(const doubt of asked) {
     assert.throws(()=>draw(plan+'، '+doubt),error=>/^كتبتَ «[^»]+»: هل «مصعد» مطلوب أم مستبعد؟/.test(error.message),doubt);
@@ -1754,5 +1754,12 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   for(const change of ['احذف المصعد، الفناء تمام، خله 5×5','احذف المصعد، الفناء صغير، خله 5×5','احذف المصعد والفناء جميل، كبّره إلى 5 × 5']) { assert.equal(read(change),'none 5×5 N',change); assert.equal(leftUndone(change),'',change); }
   assert.equal(read('المدخل من الجنوب، الفناء جميل، كبره 5×5'),'lift 5×5 S');
   for(const [change,plain] of [['احذف المصعد والفناء جميل، وسعه','none 4×5 N'],['المدخل من الجنوب، الفناء جميل، وسعه','lift 4×5 S']]) { assert.equal(read(change),plain,change); assert.match(changeNote(change,on,apartmentFromRevision(change,on)),/بقي الفناء 4 × 5 م/,change); }
+}
+{
+  // The tenth independent look (30 December): a refusal of a thing the page has no name for takes no lift away, however he writes it.
+  const lifts=text=>apartmentFromBrief(text,{}).floors.level_1.rooms.filter(r=>r.role==='elevator').length, plan='عمارة سكنية 20 × 25 م، ثلاثة أدوار، شقتين في كل دور، ';
+  for(const wish of ['فيها مصعد','صالة ومطبخ ومصعد','مصعد كبير']) for(const no of ['ما له داعي','مو محتاجين','غير مطلوب','لا نرغب في','ممنوع']) for(const other of ['نافورة','نافوره','ديكورات','أعمدة','تشجير']) assert.equal(lifts(plan+wish+'، '+no+' '+other),1,wish+' '+no+' '+other);
+  for(const kept of ['المصعد ضروري بس ما له داعي المسبح','فيها مصعد بس ما له داعي المسبح','فيها مصعد، لكن ما له داعي القبو','فيها مصعد مو محتاجين نافورة','مع مصعد (مو محتاجين خيمة)','الشلال: لا (المصعد جنب الدرج)','المظلات: لا (المصعد: نعم)','فيها مصعد، مافي داعي لجدار خارجي']) assert.equal(lifts(plan+kept),1,kept);
+  for(const gone of ['مصعد، مو محتاجينه','المصعد، مو محتاجين له','مصعد، ما له داعي لانه غالي','المصعد، بصراحة ما نحتاجه','المصعد حلو بس مو ضروري','فيها مصعد، ما له داعي']) assert.equal(lifts(plan+gone),0,gone);
 }
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');
