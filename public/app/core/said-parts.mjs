@@ -1647,7 +1647,9 @@ function howOnly(t) {
     if ((but || !/^[يت]كون/u.test(t[i + 1].w)) && (!joined(t[x].w) || t[x].w === 'وايد') && !WANT.test(t[x].w) && !NOT.test(t[x].w) && !/^[0-9]+$/u.test(t[x].w) && !NUMBER.test(t[x].w)) {
       let why = BECAUSE.test(t[x].w); const e = clauseEnd(t, x), run = headsOf(t, x, e).filter(h => !h.scope);
       const count = z => (/^[0-9]+$/u.test(t[z].w) || NUMBER.test(t[z].w)) && run.some(h => h.at === z + 1);
-      let y = x; while (y < e && y - x < 7 && !(y > x && (count(y) || (joined(t[y].w) && run.some(h => h.at === y || (h.at === y + 1 && (NUMBER.test(t[y].w.slice(1)) || /^و[0-9]+$/u.test(t[y].w))))) || (WANT.test(t[y].w) && joined(t[y].w)))) && (why || !NOT.test(t[y].w)) && !BUT.test(t[y].w)) { why ||= BECAUSE.test(t[y].w); y++; }
+      // «بس مو كبير لان ما عندنا خدم وسواق»: a refusal of its own is no word more on it, and nothing joined in it is a wish
+      const ownNo = z => /^[وف]?(?:بدون|بلا|بلاش|غير)$/u.test(t[z].w) || (z + 1 < e && (WANT.test(t[z + 1].w) || /^(?:[نا]?حتاج|يحتاج|محتاجين|عند(?:نا|ي)|ودنا|ودي|لنا|في|فيه)$/u.test(t[z + 1].w)));
+      let y = x; while (y < e && y - x < 7 && !(y > x && (count(y) || (joined(t[y].w) && run.some(h => h.at === y || (h.at === y + 1 && (NUMBER.test(t[y].w.slice(1)) || /^و[0-9]+$/u.test(t[y].w))))) || (WANT.test(t[y].w) && joined(t[y].w)))) && (!NOT.test(t[y].w) || (why && !ownNo(y))) && !BUT.test(t[y].w)) { why ||= BECAUSE.test(t[y].w); y++; }
       if (y < e && y - x < 7 && (joined(t[y].w) || count(y)) && !run.some(h => h.at < y && !['people', 'people_n', 'budget', 'land', 'size', 'area', 'type'].includes(h.id))) { t[y].breaks = true; continue; }
     }
     if (x === from) continue;
