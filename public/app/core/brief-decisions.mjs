@@ -642,6 +642,9 @@ function clashes(text,parts,analysis,settled=new Set()){
     const after=norm(ruled).startsWith(norm(p.name))&&REFUSED_AFTER.test(norm(ruled).slice(p.name.length));
     if(bare(ruled).split(' ').length>4||!(norm(ruled).endsWith(norm(p.name))||after)||others(p))continue;
     // «المجلس بدون حمام»: one room without it, not the whole house
+    // «الصالة: بدون درج»: that room without it
+    const field=/(?:^|[\n،,؛;.|/•])[^\S\n]*(?:[-–•*]\s*)?(ال[^\n:،,؛;.|/•]{1,40})[:=][^\S\n]*$/u.exec(text.slice(0,p.start));
+    if(field&&/^(?:بدون|بلا|دون|من\s+(?:غير|دون))\s/u.test(norm(ruled))&&saidParts(field[1]).parts.some(x=>x.start===0&&!x.negated&&x.ids[0]!==p.ids[0]&&!['type','levels','city','style','land','area','street','roof','yard'].includes(x.ids[0])))continue;
     const before=saidParts(text.slice(around(text,p.start,p.start)[0],p.start)).parts.pop();
     if(before&&!before.negated&&(/^ال/.test(before.name)||['bath','kitchen','dining','living','store'].includes(p.ids[0]))&&before.quote===before.name&&!['type','levels','city','style','land'].includes(before.ids[0])&&text.slice(0,p.start).trim().endsWith(before.name))continue;
     // «مو ١٦ بكل دور» corrects a number; «ثلاثة أدوار بدون الملحق» counts without it

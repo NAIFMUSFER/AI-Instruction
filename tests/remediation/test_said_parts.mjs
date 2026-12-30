@@ -739,7 +739,8 @@ check('one answer in the plural is of every name before it; a bare one after two
       for (const kept of ['غرف نوم', 'مجلس', 'حديقة', 'مواقف']) if (home.includes(kept)) assert.equal(read(text, kept), 'yes', kept + ' in ' + text);
       assert.ok(!ids(text).includes('annexPlace') && !ids(text).includes('clash'), text);
     }
-  for (const text of ['فيلا دورين\nالمسبح، الملحق، القبو ما نبيهم', 'فيلا دورين\nالمسبح، القبو والملحق ما نبيهم', 'فيلا دورين\nاما الملحق والقبو والمسبح فما نحتاجهم'])
+  assert.ok(inSight('فيلا دورين\nالمسبح، القبو والملحق ما نبيهم', 'المسبح، القبو والملحق ما نبيهم'));
+  for (const text of ['فيلا دورين\nالمسبح، الملحق، القبو ما نبيهم', 'فيلا دورين\nاما الملحق والقبو والمسبح فما نحتاجهم'])
     for (const name of ['المسبح', 'الملحق', 'القبو']) assert.equal(read(text, name), 'no', name + ' in ' + text);
   for (const no of ['لا', 'ما نبي', 'مو ضروري']) assert.ok(inSight('فيلا دورين\nالمسبح والملحق ' + no, 'المسبح والملحق ' + no), no);
   assert.equal(read('فيلا دورين\nنبي المصعد والقبو لا', 'المصعد'), 'yes'); assert.equal(read('فيلا دورين\nنبي المصعد والقبو لا', 'القبو'), 'no');
@@ -769,6 +770,50 @@ check('a whole refusal stays one when its reason follows, with a comma or none; 
   // what he cannot do without, and what he does not mind
   for (const wish of ['المصعد ما نقدر بدونه', 'المصعد ما نقدر نستغني عنه', 'المصعد ضروري ما نقدر بدونه', 'ما ينفع بدون مصعد', 'لا اعتراض على مصعد']) assert.equal(read('فيلا دورين\n' + wish, 'مصعد'), 'yes', wish);
   for (const no of ['المسبح انسوه', 'والمسبح انسوه', 'المسبح شيلوه']) assert.equal(read('فيلا دورين\nمجلس\n' + no, 'المسبح'), 'no', no);
+});
+
+// The eleventh independent look (30 December).
+check('a line that ends in a colon is a heading: the figure under it stays with its room', () => {
+  for (const head of ['المطلوب:', 'الدور الاول:', 'المواصفات:', 'المطلوب :']) for (const room of ['٥ غرف نوم', '4 غرف نوم', 'خمس غرف نوم', '٣ حمامات']) for (const said of ['وحدة ماستر', 'رئيسية وثلاث عادية', 'كبيرة']) for (const colon of [': ', ' : ']) {
+    const text = 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي\n' + head + '\n' + room + colon + said, of = saidParts(text).parts.filter(p => p.quote.includes(room.split(' ')[1]));
+    assert.ok(of.length && of.every(p => !p.negated && p.quote.startsWith(room)), text);
+  }
+  assert.ok(!ids('فيلا دورين الشارع شمالي ٥ غرف نوم\nالمواصفات:\n٤٠٠ متر الارض: مستطيلة').includes('dimensionScope'));
+});
+
+check('in a one-line form a room’s own «بدون …» ends with its field, whatever parts the fields', () => {
+  for (const between of [' / ', ' | ', ' • ', '\t', ' ', ' - ', '، ', '. ', '\n']) for (const [field, no] of [['السطح', 'ملحق'], ['الحوش', 'مسبح'], ['الدور الارضي', 'غرف نوم'], ['غرفة الشغالة', 'حمام'], ['الصالة', 'درج']])
+    for (const without of ['بدون', 'ما نبي', 'لا يوجد', 'بلا', 'ما فيه', 'من غير']) for (const [next, answer] of [['المطبخ', 'مغلق'], ['المجلس', 'كبير'], ['الحديقة', 'نعم']]) {
+      const text = 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي' + between + field + ': ' + without + ' ' + no + between + next + ': ' + answer;
+      assert.equal(read(text, no), 'no', no + ' in ' + text); assert.equal(read(text, next), 'yes', next + ' in ' + text);
+      assert.ok(!ids(text).includes('annexPlace') && !ids(text).includes('clash'), text);
+    }
+  for (const between of [' / ', ' | ', '\n', '، ']) assert.equal(read('فيلا' + between + 'المجلس: مستقل عن الصالة' + between + 'المصعد: لا', 'الصالة'), 'yes', between);
+  for (const text of ['فيلا دورين\nالصالة: بدون درج\nالدرج: رخام', 'فيلا دورين\nالمجلس: بدون مغاسل\nالمغاسل: جنب المقلط']) assert.ok(!ids(text).includes('clash'), text);
+  assert.ok(ids('فيلا دورين\nبدون درج\nالدرج: رخام').includes('clash'));
+});
+
+check('an answer in the plural takes no wish of a list with it, and asks nothing false', () => {
+  for (const no of ['مو مهمين', 'ما نبيهم', 'ما لهم داعي', 'غير مطلوبين']) for (const mark of ['، ', ', ', ' - ']) {
+    const text = 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي\nغرفة نوم رئيسية' + mark + '٣ غرف اطفال' + mark + 'صالة' + mark + 'مسبح وقبو ' + no + '. الصالة كبيرة';
+    for (const name of ['غرفة نوم رئيسية', '٣ غرف اطفال', 'الصالة']) assert.equal(read(text, name), 'yes', name + ' in ' + text);
+    for (const name of ['مسبح', 'قبو']) assert.equal(read(text, name), 'no', name + ' in ' + text);
+    const all = 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي. المجلس' + mark + 'الصالة' + mark + 'المسبح والقبو ' + no + '. المجلس كبير';
+    assert.ok(inSight(all, 'المسبح والقبو ' + no) && !ids(all).includes('clash') && read(all, 'المجلس كبير') === 'yes', all);
+  }
+  for (const text of ['فيلا دورين. الصالة والمطبخ مفتوحين، المسبح مو مهم', 'فيلا دورين. المجلس والصالة مهمين، المسبح مو مهم', 'فيلا دورين مجلس، صالة، مطبخ، والمسبح مو مهم. المجلس كبير', 'فيلا دورين المجلس والصالة ما ابي بينهم جدار']) {
+    assert.ok(!saidParts(text).parts.some(p => p.negated && /صال|مجلس|مطبخ/.test(p.quote)) && !ids(text).includes('clash'), text);
+  }
+});
+
+check('an answer in the plural in words nobody here is sure of is shown with every name it is of', () => {
+  for (const no of ['مش عايزينهم', 'مش عاوزينهم', 'بلاش منهم', 'ما بدنا ياهم', 'ما بدي ياهم', 'نستغني عنهم']) for (const [one, two] of [['المسبح', 'القبو'], ['الملحق', 'القبو']]) {
+    const text = 'فيلا دورين ٥ غرف نوم\n' + one + ' و' + two + ' ' + no;
+    assert.ok(read(text, one) === 'no' && read(text, two) === 'no' || inSight(text, one + ' و' + two + ' ' + no), text);
+    assert.ok(!ids(text).includes('annexPlace'), text); assert.equal(read(text, 'غرف نوم'), 'yes', text);
+  }
+  for (const no of ['مالهمش لازمة', 'مالهم داعي', 'ماهم مهمين']) for (const name of ['المسبح', 'القبو']) assert.equal(read('فيلا دورين\nالمسبح والقبو ' + no, name), 'no', no);
+  for (const text of ['فيلا دورين ارض غير منتظمة ٤٠٠ متر', 'فيلا الشارع غير نافذ', 'فيلا ٣ أدوار غير الأرضي']) assert.ok(saidParts(text).parts.some(p => p.quote === text.replace(/^فيلا (?:دورين )?/, '')), text);
 });
 
 check('a room reached through a place word, or that another verb is said of, is not refused', () => {
