@@ -1275,6 +1275,29 @@ check('a change of mind stays with the thing it speaks of', () => {
   assert.equal(read('خلوا المطبخ ابعد عن المجلس', 'المطبخ'), 'yes'); assert.ok(!saidParts('خلوا المطبخ ابعد عن المجلس').parts.some(r => r.negated)); assert.equal(read('ابتعدوا عن المسبح', 'المسبح'), 'no');
   assert.deepEqual(saidParts('تأكدوا من اتجاه القبلة').unread, ['تأكدوا من اتجاه القبلة']);
 });
+check('what follows «بس» is a change of mind, a condition or another thing, and each is read as what it is', () => {
+  const things = ['مسبح', 'قبو', 'مصعد', 'غرفة خادمة', 'حديقة'], opens = [x => 'نبي ' + x, x => 'كنا نبي ' + x, x => 'زوجتي تبي ' + x, x => 'العيال يبون ' + x, x => x], joins = ['بس', 'لكن', 'والحين', 'وبصراحة'];
+  const no = ['ما نبيه', 'مابيه', 'ما أبغاه', 'خلاص ما نبيه', 'ما له داعي', 'غيرنا راينا وما نبيه', 'ما نبيها', 'ما نحتاجها'];
+  const how = ['ما نبيه كبير', 'ما نبيه يكون كبير', 'ما نبيه يكون قدام', 'ما نبيه بالحوش', 'ما نبيه وسط الصالة', 'ما نبيه في السطح', 'ما أبغاه غالي', 'ما نبيه اكبر من الصالة', 'لا يكون مكشوف', 'ما يطل على الشارع', 'مو على الشارع', 'ما يزيد عن ٣٠ متر', 'ما نبي احد يشوفه', 'بعيد عن المجلس'];
+  const layouts = [x => 'فيلا دورين\n' + x + '\n٤ غرف نوم', x => 'فيلا دورين، ٤ غرف نوم، ' + x + '، مجلس وصالة', x => 'فيلا دورين ٤ غرف نوم ' + x];
+  for (const layout of layouts) for (const open of opens) for (const thing of things) for (const join of joins) {
+    if (layout === layouts[2] && open === opens[4]) continue; // «٤ غرف نوم مسبح بس ما نبيه»: which of them he does not say
+    for (const end of no) { if (/ها$/.test(end) !== /ة$/.test(thing)) continue; const text = layout(open(thing) + ' ' + join + ' ' + end); assert.equal(read(text, thing), 'no', text); assert.equal(read(text, 'غرف نوم'), 'yes', text); }
+    for (const end of how) { const text = layout(open(thing) + ' ' + join + ' ' + end); const r = saidParts(text); assert.notEqual(read(text, thing), 'no', text); assert.ok(r.parts.some(x => !x.negated && x.quote.includes(thing)) || r.unread.some(u => u.includes(thing) && u.includes(end)), text); }
+  }
+  for (const text of ['نبي واجهة حجر بس ما نبيها رخام', 'الواجهة حلوة بس ما نبيها كلاسيك']) { const r = saidParts('فيلا دورين، ' + text); assert.ok(!r.parts.some(x => x.negated), text); assert.ok([...r.parts.map(x => x.quote), ...r.unread].some(q => q.includes(text.slice(text.indexOf('بس')))), text); }
+  assert.deepEqual(saidParts('فيلا دورين، نبي قبو بس ما نبيه مواقف').unread, ['نبي قبو بس ما نبيه مواقف']);
+  assert.equal(read('فيلا دورين، نبي مسبح والحين ما نبي قبو', 'قبو'), 'no'); assert.equal(read('فيلا دورين، نبي مسبح والحين ما نبي قبو', 'مسبح'), 'yes');
+  assert.equal(read('المسبح والقبو ما نبيهم بالبيت', 'المسبح'), 'no'); assert.ok(!saidParts('المسبح والقبو ما نبيهم بالحوش').parts.some(r => r.negated));
+});
+check('after «بدون» and one thing, what he counts or describes is not refused', () => {
+  for (const before of ['فيلا دورين ', 'فيلا دورين، ', 'ارض ٤٠٠ متر\n']) for (const first of ['بدون قبو', 'ما نبي ملحق', 'بدون ممرات ضايعة', 'بدون زخارف', 'بدون نافورة']) {
+    for (const [more, name] of [['ومواقف سيارتين', 'مواقف'], ['ومواقف ٣ سيارات', 'مواقف'], ['ومصعد واحد', 'مصعد'], ['والحوش كبير', 'الحوش'], ['و٤ غرف نوم ومجلس', 'غرف نوم'], ['ومجلس وصالة ومطبخ', 'مجلس']]) { const text = before + first + ' ' + more; assert.equal(read(text, name), 'yes', text); }
+    for (const more of ['وحوش كبير', 'وحديقة كبيرة ومسبح', 'ومجلس كبير']) { const text = before + first + ' ' + more; assert.ok(saidParts(text).unread.includes(first + ' ' + more), text + ' :: ' + saidParts(text).unread); }
+  }
+  for (const detail of ['زخارف', 'تكلف', 'اعمدة', 'ممرات ضايعة']) { const text = 'فيلا دورين بدون ' + detail + ' ومسبح'; assert.ok(!saidParts(text).parts.some(r => r.negated), text); assert.ok(saidParts(text).unread.some(u => u.includes('مسبح')), text); }
+  assert.equal(read('فيلا دورين بدون قبو ومسبح', 'مسبح'), 'no'); assert.equal(read('فيلا دورين بدون نافورة ومسبح', 'مسبح'), 'no'); assert.equal(read('فيلا دورين، ما نبي مسبح وملعب وحديقة', 'حديقة'), 'no');
+});
 check('a very long description is read in a moment', () => {
   const text = (LONG + '\n').repeat(60), from = performance.now();
   saidParts(text);

@@ -1224,21 +1224,32 @@ function refusals(t) {
 }
 // «بدون قبو ومجلس وصالة ومطبخ»: nobody rules out the rooms of every home beside a basement: with two of them his wishes begin; one alone
 // («بدون نافورة ومجلس كبير») may be either, and is asked about
+const COUNTED = /^و?(?:واحده?|سيارتين|سياره|\S{3,}(?<!ز)(?:تين|لين|فين|قين|خلين|بحين|عدين|رجين))$/u, OF_SIZE = /^(?:ال)?(?:كبيره?|واسعه?|صغيره?|حلوه?|جميله?|فخمه?|مرتبه?|زينه?|اماميه?|خلفيه?|مفتوحه?|مناسبه?|يكون|تكون|[يت]طل)$/u;
+const DETAIL = /^(?:ال)?(?:زخارف|زخرفه|زخارفه|تكلف|تكلفه|تكاليف|تعقيد|مبالغه|بهرجه|فخامه|اسراف|هدر|اعمده|عمود|ممرات|ممر|زوايا|ديكورات|ديكور|مشاكل|ضوضاء|ازعاج|درجات|عتبات|قواطع)$/u;
 function rooms(t) {
   for (let a = 0, b; a < t.length; a = b) {
     b = clauseEnd(t, a + 1);
     let i = a; while (i < b && !NOT.test(t[i].w)) i++;
     const one = i < b && /^(?:بدون|بلا|دون|ما(?:في|فيه|فيها)|ما[نا]?(?:بي|بغ[يا]|ريد|حتاج))$/u.test(t[i].w), two = i + 1 < b && !one && /^(?:ما|لا|غير|مو|مب|موب|مش)$/u.test(t[i].w) && /^(?:[ناي]?(?:بي|بغي|بغا|ريد|حتاج)|يحتاج|يلزم|فيها?|يوجد|مطلوب|ضروري|لازم)$/u.test(t[i + 1].w), k = i + (two ? 2 : 1);
-    if ((!one && !two) || k >= b || t[a].vague || t.slice(k, b).some(x => NOT.test(x.w) || WANT.test(x.w) || BECAUSE.test(x.w) || x.vague || /^(?:و|او)$/u.test(x.w))
+    if ((!one && !two) || k >= b || t[a].vague || t.slice(k, b).some(x => NOT.test(x.w) || (WANT.test(x.w) && !/^[يت]كون$/u.test(x.w)) || BECAUSE.test(x.w) || x.vague || /^(?:و|او)$/u.test(x.w))
       // «كراج مو ضروري ومجلس نساء»: the refusal of the name before it
       || headsOf(t, a, i).some(h => !h.scope && !BUILDING.has(h.id) && h.id !== 'flats')) continue;
     const heads = headsOf(t, k, b).filter(h => !h.scope), ends = j => heads[j + 1]?.at ?? b;
     // «و٤ غرف نوم»: with its figure
     const figure = h => h.at - 1 > k && (/^و?[0-9]/u.test(t[h.at - 1].w) || NUMBER.test(t[h.at - 1].w)), opens = h => h.at - (figure(h) ? 1 : 0);
     let r = heads.length; while (r > 0 && /^و/u.test(t[opens(heads[r - 1])].w) && usual(t, heads[r - 1], ends(r - 1))) r--;
-    const run = heads.length - r; if (!run || opens(heads[r]) <= k || (heads[0].at === k && usual(t, heads[0], ends(0)))) continue;
+    const run = heads.length - r; if (!run || opens(heads[r]) <= k || (heads[0].at === k && usual(t, heads[0], ends(0)))) {
+      // «بدون قبو ومواقف سيارتين وحديقة امامية»: what he counts he wants. «بدون ممرات ضايعة وحديقة كبيرة ومسبح»، «بدون قبو وحوش كبير»: either, so whole
+      const on = heads.findIndex((h, j) => opens(h) > k && /^و/u.test(t[opens(h)].w) && (j || heads[0].at > k)); if (on < 0) continue;
+      const its = (h, j) => { let e = h.to; while (e < ends(j) && !/^(?:مع|في|و(?!احد|حد)\S*)$/u.test(t[e].w)) e++; return t.slice(h.at, e); };
+      const counted = heads.findIndex((h, j) => j >= on && /^و/u.test(t[opens(h)].w) && (figure(h) || its(h, j).some(x => COUNTED.test(x.w) || /^(?:[0-9]\S*|لكل)$/u.test(x.w) || NUMBER.test(x.w)) || (/^وال/u.test(t[h.at].w) && h.to < ends(j) && OF_SIZE.test(t[h.to].w))));
+      if (counted >= 0) { t[opens(heads[counted])].breaks = true; b = a; continue; }
+      const detail = !on && (DETAIL.test(t[k].w) || t.slice(k + 1, opens(heads[on])).some(x => !/^و/u.test(x.w)));
+      if (detail || heads.some((h, j) => j >= on && /^و/u.test(t[opens(h)].w) && t[h.to] && h.to < ends(j) && OF_SIZE.test(t[h.to].w))) { for (let j = i; j < b; j++) t[j].vague = true; t[i].breaks = true; }
+      continue;
+    }
     // «والصالة كبيرة»: what is said of it is his wish
-    if (run > 1 || figure(heads[r]) || (t.slice(heads[r].at, heads[r].to).some(x => /^و?ال/u.test(x.w)) && ends(r) > heads[r].to)) t[opens(heads[r])].breaks = true;
+    if (run > 1 || figure(heads[r]) || (t.slice(heads[r].at, heads[r].to).some(x => /^و?ال/u.test(x.w)) && ends(r) > heads[r].to)) { t[opens(heads[r])].breaks = true; b = a; }
     else { for (let j = i; j < b; j++) t[j].vague = true; t[i].breaks = true; }
   }
 }
@@ -1248,7 +1259,7 @@ function alsoNot(t) {
     if (t[i].breaks || !/^و(?:كذلك|كمان|ايضا|برضو|برضه)$/u.test(t[i].w) || t[i + 1].breaks) continue;
     let a = i; while (a > 0 && !t[a].breaks && i - a < 14) a--;
     const b = clauseEnd(t, i + 1), h = headsOf(t, i + 1, b).find(x => !x.scope), before = headsOf(t, a, i).filter(x => !x.scope);
-    if (!h || h.at !== i + 1 || !refusable(t, h) || described(t, h.to, b) !== b || !refused(t, a, i) || t.slice(a, i).some(x => BUT.test(x.w))) continue;
+    if (!h || h.at !== i + 1 || !refusable(t, h) || t.slice(h.to, b).some(x => !/^ال/u.test(x.w)) || !refused(t, a, i) || t.slice(a, i).some(x => BUT.test(x.w))) continue;
     // «السور مو لازم وكذلك المصعد»، «بدون ملحق وكذلك المصعد»: nothing is said of the first but that
     const last = before.filter(x => refusable(t, x)).pop(); let after = last?.to ?? i; while (after < i && /^ال/u.test(t[after].w)) after++; if (last && !(after === i || onlyNo(words(t, after, i)))) continue;
     Object.assign(t[i], { w: 'بدون', breaks: true });
@@ -1258,7 +1269,7 @@ function alsoNot(t) {
 const HOW_THEY = /^(?:في|داخل|فوق|تحت|جنب|بجنب|علي|قدام|خلف|ورا|مع|قريبين?|بعيدين?|كبار|صغار|كبيره|صغيره|مفتوحين|مفتوحه|لاصقين|متلاصقين|ب(?:ال|جنب|نفس|وسط)\S*)$/u;
 function howBoth(t) {
   for (let i = 3; i + 1 < t.length; i++) {
-    if (t[i].breaks || t[i + 1].breaks || t[i].colon || !OF_THEM.test(t[i].w) || !HOW_THEY.test(t[i + 1].w) || (t[i + 1].w === 'في' && (!t[i + 2] || IN_IT.test(t[i + 2].w)))) continue;
+    if (t[i].breaks || t[i + 1].breaks || t[i].colon || !OF_THEM.test(t[i].w) || !HOW_THEY.test(t[i + 1].w) || (/^ب/u.test(t[i + 1].w) && IN_IT.test(t[i + 1].w.slice(1))) || (t[i + 1].w === 'في' && (!t[i + 2] || IN_IT.test(t[i + 2].w)))) continue;
     let a = i; while (a > 0 && !t[a].breaks && i - a < 12) a--;
     let n = i; while (n > a && NO_VOCAB.test(t[n - 1].w)) n--;
     const named = headsOf(t, a, n).filter(h => !h.scope); if (!onlyNo(words(t, n, i + 1)) || named[named.length - 1]?.to !== n) continue;
@@ -1270,10 +1281,15 @@ function howBoth(t) {
 }
 // «كنا نبي مسبح بس خلاص ما نبيه»، «زوجتي تبي مسبح وانا ما ابيه»، «مطبخ مفتوح بس ما يكون كبير»: what comes after names nothing of
 // its own: it speaks of the thing before it, and is never cut off from it
-const SINCE = /^[وف]?(?:خلاص|الحين|هالحين|الان|حاليا|انا|اني|احنا|حنا|نحن|بعدين|بصراحه|صراحه|والله|اخيرا|غيرنا|غيرت|رايينا|رايي|قررنا|هالمره|اليوم)$/u;
+const SINCE = /^[وف]?(?:خلاص|الحين|هالحين|الان|حاليا|انا|اني|احنا|حنا|نحن|بعدين|بصراحه|صراحه|والله|اخيرا|غيرنا|غيرت|رايينا|راينا|رايي|راي|قررنا|هالمره|اليوم)$/u;
 const SPOKE = /^[وف]?(?:كنا|كنت|كان|كانت|كانوا|زوجتي|زوجي|الوالده?|ابوي|امي|العيال|عيالي|الاولاد|الاهل|اهلي)$/u, OTHERS = /^[وف]?(?:تبي|يبي|يبون|تريد|يريد|يريدون|تبغي|يبغي|يبغون|ودها|وده|ودهم|تفضل|يفضل)$/u;
 const ITS_NO = /^(?:ما|لا|مو|مب|مش|موب)$/u, OF_ITS = /^(?:[نا]?(?:بي|بغي|بغا|ريد|حتاج|فضل|حب))(?:ه|ها|هم)$/u;
 const GOOD = /^(?:حلوه?|زينه?|جميله?|مفيده?|رايعه?|ممتازه?|كبيره?|صغيره?|خاصه?|مفتوحه?|مغلقه?|مهمه?|مره|جدا|شي|شيء|فكره|فكرته|فكرتها|داخليه?|خارجيه?|مستقله?|كويسه?|طيبه?|ضروريه?|واحده?|عندهم|عنده|عندها|فيه|موجوده?|مكلفه?|غاليه?|القديمه?|و[يت]\S{3,}|زمان|اول|قبل|في|البدايه|بالبدايه)$/u;
+// «ما نبيه يكون كبير»، «ما نبيه بالحوش»، «ما نبيها رخام»: the sentence goes on with where, how or of what it is not to be
+const STILL_OF_IT = /^(?:[يت]كون(?:ون)?|[يت]صير|ب(?:ال|وسط|نص|جنب|نفس|جهه)\S*|وسط|نص|علي|فوق|تحت|قدام|جنب|بجنب|خلف|ورا|بعيد|قريب|داخل|برا|في|من|زي|مثل|حساب|كذا|كبير|صغير|اكبر|اصغر|اقل|اكثر|اعلي|اوسع|اضيق|مكشوف|ظاهر|مفتوح|مغلق)(?:ه|ين)?$/u;
+const goesOn = (t, x, b) => STILL_OF_IT.test(t[x].w) || headsOf(t, x, Math.min(b, x + 3)).some(h => h.at === x && (h.scope || ['style', 'finish', 'windows', 'privacy', 'height', 'size', 'budget', 'area'].includes(h.id)));
+// what is said of a thing is kept in its last word's reach; the thing's own name still ends where it did
+const longer = (x, end) => { x.own ??= x.end; x.end = end; };
 function afterwards(t) {
   for (let i = 1; i < t.length - 1; i++) {
     const but = BUT.test(t[i].w), since = SINCE.test(t[i].w), over = !!t[i].breaks;
@@ -1281,41 +1297,48 @@ function afterwards(t) {
     let k = i + (but ? 1 : 0); while (k < t.length - 1 && (k === i || !t[k].breaks) && SINCE.test(t[k].w)) k++;
     const b = clauseEnd(t, k + 1); let a = i - 1; while (a > 0 && !t[a].breaks && i - a < 14) a--;
     if (k > i && t[k].breaks) continue;
+    if (k > i) t[k].w = t[k].w.replace(/^و(?=(?:ما|لا|مو|مب|مش|موب)$|ما[نا]?(?:بي|بغ|حتاج|ريد))/u, '');
     // «… ٤ غرف نوم المسبح حلو بس ما نبيه»: typed with no mark, the one thing just before it
     const near = headsOf(t, a, i).filter(x => !x.scope && refusable(t, x) && x.id !== 'style').pop(), lone = !!near && /^[وف]?ال/u.test(t[near.at].w) && i - near.to <= 2 && !t.slice(near.to, i).some(x => /^و/u.test(x.w));
-    let e = 0; for (let x = k + 1; x <= Math.min(b, k + 7); x++) if (onlyNo(words(t, k, x)) && (x === b || /^و/u.test(t[x].w) || BECAUSE.test(t[x].w) || (OF_IT.test(words(t, k, x)) && (/^[0-9]/u.test(t[x].w) || WANT.test(t[x].w) || BUT.test(t[x].w) || headsOf(t, x, Math.min(b, x + 4)).some(y => y.at === x && !y.scope))) || (lone && !/^ال/u.test(t[x].w) && headsOf(t, x, Math.min(b, x + 4)).some(y => y.at === x && !y.scope)))) e = x;
+    let e = 0; for (let x = k + 1; x <= Math.min(b, k + 7); x++) if (onlyNo(words(t, k, x)) && (x === b || joined(t[x].w) || t[x].w === 'و' || BECAUSE.test(t[x].w) || (!goesOn(t, x, b) && OF_IT.test(words(t, k, x)) && (/^[0-9]/u.test(t[x].w) || WANT.test(t[x].w) || BUT.test(t[x].w) || headsOf(t, x, Math.min(b, x + 4)).some(y => y.at === x && !y.scope))) || (lone && !goesOn(t, x, b) && !/^ال/u.test(t[x].w) && headsOf(t, x, Math.min(b, x + 4)).some(y => y.at === x && !y.scope)))) e = x;
     const named = headsOf(t, a, i).filter(h => !h.scope && refusable(t, h) && h.id !== 'style'), h = named[named.length - 1];
     // «كنا ما نبي مسبح بس الحين نبيه»: and the other way round
     if (!e && !over && h && refused(t, a, i) && (k + 1 === b || /^و/u.test(t[k + 1].w)) && OF_ITS.test(t[k].w)) {
       if (named.length > 1 || t.slice(h.to, i).some(x => /^و/u.test(x.w)) || headsOf(t, a, h.at).some(x => BUILDING.has(x.id) || FACT.has(x.id)) || h.at === a) { t[i].held = true; continue; }
       if (t[k + 1]) t[k + 1].breaks = true;
-      t[h.to - 1].end = t[k].end; t.splice(h.to, k + 1 - h.to); t.splice(a, h.at - a, { ...t[a], w: 'نبي', must: true, end: t[h.at - 1].end }); i = a + 1; continue;
+      longer(t[h.to - 1], t[k].end); t.splice(h.to, k + 1 - h.to); t.splice(a, h.at - a, { ...t[a], w: 'نبي', must: true, end: t[h.at - 1].end }); i = a + 1; continue;
     }
     if (!e) {
       // «بس ما يكون كبير»، «بس ما نبيه جنب المجلس»: how it is to be
-      const w = t[k + 1]?.w ?? '', how = !over && ITS_NO.test(t[k].w) && k + 2 < b && (OF_ITS.test(w) || (/^[يت]\S{2,}$/u.test(w) && !/^(?:يوجد|توجد|[يت]حتاج|[يت]لزم|[يت]همنا|[يت]همني)$/u.test(w) && !/^(?:في(?:ه|ها)?|عند(?:نا|ي)|ل?ها?|معها?)$/u.test(t[k + 2].w))) && headsOf(t, k + 2, b)[0]?.at !== k + 2;
-      if (!how) {
+      const w = t[k + 1]?.w ?? '', how = !over && ITS_NO.test(t[k].w) && k + 2 < b && (OF_ITS.test(w) || (/^[يت]\S{2,}$/u.test(w) && !/^(?:يوجد|توجد|[يت]حتاج|[يت]لزم|[يت]همنا|[يت]همني)$/u.test(w) && !/^(?:في(?:ه|ها)?|عند(?:نا|ي)|ل?ها?|معها?)$/u.test(t[k + 2].w))) && (goesOn(t, k + 2, b) || headsOf(t, k + 2, b)[0]?.at !== k + 2);
+      // «بس مو على الشارع»، «بس يكون صغير»، «بس بعيد عن المجلس»
+      const how2 = !how && !over && k + 1 <= b && headsOf(t, k, b).length < 2 && t[k] && (STILL_OF_IT.test(t[k].w) || (/^(?:مو|مب|مش|موب|غير)$/u.test(t[k].w) && k + 1 < b && STILL_OF_IT.test(t[k + 1].w)));
+      if (!how && !how2) {
         // «كنا نبي مسبح بس الميزانية ما تسمح»، «كنا نبي مسبح بس الحين نبي حديقة»: he wanted one once
-        const was = !over && but && h && !refused(t, a, i) ? t.slice(a, h.at).findIndex((x, j) => /^[وف]?(?:كنا|كنت|كان)$/u.test(x.w) && t.slice(a + j + 1, h.at).some(y => WANT.test(y.w) || /^[نا]\S{2,}$/u.test(y.w))) : -1;
-        if (was < 0) continue;
+        const was = !over && (but || since) && h && !refused(t, a, i) ? t.slice(a, h.at).findIndex((x, j) => /^[وف]?(?:كنا|كنت|كان)$/u.test(x.w) && t.slice(a + j + 1, h.at).some(y => WANT.test(y.w) || /^[نا]\S{2,}$/u.test(y.w))) : -1;
+        if (was < 0) { if (!over && since && !but && !refused(t, a, i) && (NOT.test(t[k].w) || WANT.test(t[k].w))) t[i].breaks = true; continue; }
         const next = headsOf(t, k, b).some(x => !x.scope && x.id !== 'budget') ? k : b;
         for (let j = a + was; j < next; j++) t[j].vague = true; t[a + was].breaks = true; if (next < b) t[next].breaks = true;
         continue;
       }
-      let to = k + 2; while (to < b && !/^و/u.test(t[to].w) && !BUT.test(t[to].w) && !TURNS.test(t[to].w)) to++;
-      if (h && !t.slice(h.to, i).some(x => /^و/u.test(x.w))) { t[i - 1].end = t[to - 1].end; t.splice(i, to - i); i--; } else t[i].held = true;
+      let to = Math.min(b, k + (how ? 2 : 1)); while (to < b && !joined(t[to].w) && t[to].w !== 'و' && !BUT.test(t[to].w) && !TURNS.test(t[to].w)) to++;
+      const of = h ?? headsOf(t, a, i).filter(x => !x.scope).pop();
+      if (of && !t.slice(of.to, i).some(x => /^و/u.test(x.w))) { longer(t[i - 1], t[to - 1].end); t.splice(i, to - i); i--; } else t[i].held = true;
       continue;
     }
-    const said = words(t, k, e), them = OF_THEM.test(said), its = them || OF_IT.test(said);
+    // «نبي قبو بس ما نبيه مواقف»: what it is not to be, or his next wish
+    const next = e < b && !/^(?:ال|[0-9])/u.test(t[e].w) && !joined(t[e].w) ? headsOf(t, e, b).find(x => x.at === e && !x.scope) : null, either = !!next && next.to === b && !COUNTED.test(t[b - 1].w);
+    if (either) e = b;
+    const said = words(t, k, either ? next.at : e), them = OF_THEM.test(said), its = them || OF_IT.test(said);
     if (!over) t[i].held = true;
     if (!h) { const s = t.slice(a, i).findIndex(x => SPOKE.test(x.w) || OTHERS.test(x.w)); if (s >= 0 && its && !over) { for (let j = a + s; j < e; j++) t[j].vague = true; t[a + s].breaks = true; if (t[e]) t[e].breaks = true; } continue; }
     if (refused(t, a, i)) continue;
     // where he begins to speak of it: «… ٤ غرف نوم زوجتي تبي مسبح بس ما نبيه»
     const facts = headsOf(t, a, h.at).filter(x => !named.includes(x) && (BUILDING.has(x.id) || FACT.has(x.id))), two = named[named.length - 2];
     let p = Math.max(a, facts.length ? facts[facts.length - 1].to : a, two && !them ? two.to : a); const from = p;
-    const s = t.slice(p, i).findIndex(x => SPOKE.test(x.w) || OTHERS.test(x.w)), speaks = s >= 0, others = speaks || t.slice(a, from).some(x => SPOKE.test(x.w) || OTHERS.test(x.w));
+    const s = t.slice(p, i).findIndex(x => SPOKE.test(x.w) || OTHERS.test(x.w)), led = !them && two ? t.slice(two.to, h.at).findIndex(x => WANT.test(x.w)) : -1, speaks = s >= 0 || led >= 0, others = s >= 0 || t.slice(a, from).some(x => SPOKE.test(x.w) || OTHERS.test(x.w));
     const whole = at => { if (over) return; for (let j = at; j < e; j++) t[j].vague = true; t[at].breaks = true; if (t[e]) t[e].breaks = true; };
-    if (speaks) p += s; else if (p > a) { const w = t.slice(p, h.at).findIndex(x => WANT.test(x.w)); if (w >= 0) p += w; else while (p < h.at && !named.includes(h) || (p < h.at && /^ال/u.test(t[p].w))) p++; }
+    if (s >= 0) p += s; else if (led >= 0) p = two.to + led; else if (p > a) { const w = t.slice(p, h.at).findIndex(x => WANT.test(x.w)); if (w >= 0) p += w; else while (p < h.at && !named.includes(h) || (p < h.at && /^ال/u.test(t[p].w))) p++; }
     // «زوجتي تبي نافورة وانا ما ابيها»: a thing without a name here
     if (p > h.at) { whole(p); continue; }
     if (t.slice(h.to, i).some(x => !GOOD.test(x.w))) { if (its) whole(p); continue; }
@@ -1324,12 +1347,13 @@ function afterwards(t) {
     if (!its && !others && from === a && /^(?!ال|وال)/u.test(t[h.at].w) && t.slice(a, h.at).some(x => WANT.test(x.w))) continue;
     if (over && (!its || them || two || !(others || t.slice(a, i).some(x => WANT.test(x.w))))) continue;
     // «كنا نبي مسبح وملحق بس ما نبيهم»، «نبي مسبح وملحق بس ما نبيه»: which of them he does not say
+    if (either) { whole(two && !speaks ? h.at : p); continue; }
     if (two && (them || (!speaks && !/^[وف]?ال/u.test(t[h.at].w)))) { whole(them ? Math.min(p, named[0].at) : h.at); continue; }
     if (t[e]) t[e].breaks = true;
-    if (two && !speaks) p = h.at;
+    if (two && !speaks && p === two.to) p = h.at;
     t[p].breaks = true;
-    if (p < h.at) { t[h.to - 1].end = t[e - 1].end; t.splice(h.to, e - h.to); t.splice(p, h.at - p, { ...t[p], w: 'بدون', end: t[h.at - 1].end }); i = p + 1; }
-    else { t[h.to - 1].end = t[k - 1].end; t.splice(h.to, k - h.to); i = h.to; }
+    if (p < h.at) { longer(t[h.to - 1], t[e - 1].end); t.splice(h.to, e - h.to); t.splice(p, h.at - p, { ...t[p], w: 'بدون', end: t[h.at - 1].end }); i = p + 1; }
+    else { longer(t[h.to - 1], t[k - 1].end); t.splice(h.to, k - h.to); i = h.to; }
   }
 }
 function besides(t) {
@@ -1680,7 +1704,7 @@ function sorted(text, lost, clouds) {
         grow(open, b); return;
       }
       if (over && negated) over.done = true;
-      parts.push({ ids: [h.id], label: h.label, where: INSIDE.has(h.id) && !(h.id === 'flats' && /شقه|وحده/u.test(norm(where))) ? where : '', quote: quoteOf(a, b), negated, name: quoteOf(h.at, h.to).slice(joined(t[h.at].w) && !t[h.at].tied ? 1 : 0).trim(), named: t[h.to - 1].end, a, b, lead: joined(t[a].w) });
+      parts.push({ ids: [h.id], label: h.label, where: INSIDE.has(h.id) && !(h.id === 'flats' && /شقه|وحده/u.test(norm(where))) ? where : '', quote: quoteOf(a, b), negated, name: (t[h.to - 1].own ? String(text).slice(t[h.at].start, t[h.to - 1].own).replace(/\s+/gu, ' ').trim() : quoteOf(h.at, h.to)).slice(joined(t[h.at].w) && !t[h.at].tied ? 1 : 0).trim(), named: t[h.to - 1].own ?? t[h.to - 1].end, a, b, lead: joined(t[a].w) });
       // «القبو والمصعد غير مطلوبين في الدور الارضي»: the refusal is of the two, wherever it is
       const wide = !out && !before && negated && /^(.+?) (?:في|داخل|فوق|تحت|علي) /u.exec(said)?.[1];
       if (out && !before) both(parts[parts.length - 1], b, said, false); else if (wide && onlyNo(wide) && OF_THEM.test(wide)) both(parts[parts.length - 1], b, wide, false);
