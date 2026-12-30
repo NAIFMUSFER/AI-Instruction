@@ -1036,6 +1036,21 @@ check('a refusal is of its own thing, in sentences with no marks, with figures, 
   assert.ok(page('فيلا دورين، الأجنحة: 0').every(f => !f.includes('(غير مطلوب)')));
 });
 
+check('an order not to draw a thing refuses it, a list under a nameless refusal is not a list of wishes, and two refusals are asked', () => {
+  const page = text => reviewBrief(text, {}).facts;
+  // «لا تحط المسبح» after a wish is of the pool, and the wish before it stays as it was written
+  for (const verb of ['ترسم', 'تحط', 'تحطون', 'تضيف', 'تسوي', 'تبني']) { const text = 'فيلا دورين، خمس غرف نوم، لا ' + verb + ' المسبح'; assert.equal(read(text, 'المسبح'), 'no', text); assert.equal(read(text, 'خمس غرف نوم'), 'yes', text); assert.ok(page(text).some(f => f.endsWith('خمس غرف نوم')), text); }
+  // the building named after the answer, and «ليس مطلوبا»
+  for (const said of ['المصعد غير مطلوب للعمارة', 'المصعد مو ضروري للمبنى', 'المصعد: لا للعمارة', 'المصعد ليس مطلوبا', 'المصعد أيضا لا']) { const text = 'عمارة ٣ ادوار، ' + said + '، مسبح'; assert.equal(read(text, 'المصعد'), 'no', text); assert.equal(read(text, 'مسبح'), 'yes', text); }
+  // «مرافق غير مطلوبة:» names no room: what stands under it is never a wish
+  for (const head of ['مرافق غير مطلوبة:', 'خدمات غير مطلوبة:', 'غرف غير مطلوبة:']) for (const mark of ['', '- ', '• ']) { const text = 'عمارة ٣ ادوار\n' + head + '\n' + mark + 'مسبح\n' + mark + 'مصعد'; for (const name of ['مسبح', 'مصعد']) assert.notEqual(read(text, name), 'yes', text); }
+  for (const text of ['عمارة ٣ ادوار، غير مطلوب - مصعد - مسبح', 'عمارة ٣ ادوار، العمارة ما فيها - مصعد - مسبح', 'عمارة ٣ ادوار، القبو غير مطلوب، والمصعد أيضا', 'عمارة ٣ ادوار، بدون قبو - وكذلك المصعد']) assert.notEqual(read(text, 'مصعد'), 'yes', text);
+  // «لا نقبل عمارة بدون مصعد» wants one: it is never printed as refused
+  for (const said of ['ما نقدر نسكن بدون مصعد', 'لا نقبل عمارة بدون مصعد', 'لا تكون بدون مصعد', 'ما ينفع بدون مصعد']) { const text = 'عمارة ٣ ادوار، ' + said; assert.notEqual(read(text, 'مصعد'), 'no', text); assert.ok(inSight(text, 'بدون مصعد') || read(text, 'مصعد') === 'yes', text); }
+  assert.equal(read('فيلا ما فيها بدروم وبدون مصعد', 'مصعد'), 'no');
+  assert.equal(read('فيلا دورين\nمجلس الرجال - لا\nغرفة خادمة - نعم', 'غرفة خادمة'), 'yes');
+});
+
 check('a room reached through a place word, or that another verb is said of, is not refused', () => {
   const plan = 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي\nمجلس وصالة ومطبخ و٥ غرف نوم';
   for (const [name, not] of [['المجلس', 'الصالة'], ['الدرج', 'الصالة'], ['المطبخ', 'المجلس'], ['غرفة السائق', 'المجلس']])

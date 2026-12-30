@@ -112,7 +112,7 @@ const SURE_NO = /^(?:لا|لا (?:شكرا|ابدا|حاجه|داعي)|ما (?:�
 // «لا ما نبي»، «لا مو لازم»، «مافي داعي»، «خلاص ما نبيه»، «شيلوه»: a refusal and nothing else, however he puts it. Every
 // word must be one of these: «لا لازم» can be a yes, «ما ابي شي معقد» speaks of the design.
 const NO_WORD = '(?:(?:انس(?:و|ا)?|انسي)(?:ه|ها|هم|هما)|لاا*|ما|مو|موب|مب|مش|مهو|مهوب|ماهو|ماهي|ليس|غير|بدون|بلا|ابدا?|كلا|no|ما(?:في|فيه|فيها|له|لها|لهم|يحتاج|يلزم)|(?:ما)?(?:[انتي]?(?:بي|بغي|بغا|با|ريد|حتاج|فضل|رغب)|ودي|ودنا)(?:ه|ها|هم|هما|هن)?|(?:الغ|شيل|احذف|استبعد|كنسل)(?:و|ي)?(?:ه|ها|هم|هما)|مستغني(?:ن)?|ملغ(?:ي|يه|يين|اه)|(?:مستبعد|مرفوض|ممنوع|محذوف)(?:ه|ين|ات)?)';
-const NO_MORE = '(?:في|فيه|فيها|فيهم|به|بها|بهم|عنه|عنها|عنهم|عنهما|ا?له|ا?لها|ا?لهم|لهما|داعي|حاجه|لزوم|لزمه|لازم(?:ه|ين)?|يلزم|ضروري(?:ه|ين|ات)?|مطلوب(?:ه|ين|ات)?|مهم(?:ه|ين)?|مرغوب(?:ه|ين)?|موجود(?:ه|ين|ات)?|يوجد|محتاج(?:ين)?(?:ه|ها|هم)?|تم|الغا[ءيؤو]?(?:ه|ها|هم)|والله|شكرا|مشكور(?:ين)?|يعطيك(?:م)?|العافيه|نهاييا?|تماما|مطلقا|حاليا|الحين|هالحين|الان|اكيد|طبعا|خلاص|بصراحه|صراحه|احنا|يا|ياخي|بالمره|كلش|كلهم|كلها|الاثنين|الثنين|هذا|هذي|هذه|هذول|هذولا|الاثنين|الثنين|جميعا)';
+const NO_MORE = '(?:في|فيه|فيها|فيهم|به|بها|بهم|عنه|عنها|عنهم|عنهما|ا?له|ا?لها|ا?لهم|لهما|داعي|حاجه|لزوم|لزمه|لازم(?:ه|ين|ا)?|يلزم|ضروري(?:ه|ين|ات|ا)?|مطلوب(?:ه|ين|ات|ا)?|مهم(?:ه|ين|ا)?|مرغوب(?:ه|ين|ا)?|موجود(?:ه|ين|ات|ا)?|يوجد|محتاج(?:ين)?(?:ه|ها|هم)?|تم|الغا[ءيؤو]?(?:ه|ها|هم)|والله|شكرا|مشكور(?:ين)?|يعطيك(?:م)?|العافيه|نهاييا?|تماما|مطلقا|حاليا|الحين|هالحين|الان|اكيد|طبعا|خلاص|بصراحه|صراحه|احنا|يا|ياخي|بالمره|كلش|كلهم|كلها|الاثنين|الثنين|هذا|هذي|هذه|هذول|هذولا|الاثنين|الثنين|جميعا)';
 const ONLY_NO = new RegExp(`^(?=(?:.* )?(?:(?:لاا*|ما|مو|موب|مب|مش|مهو|مهوب|ماهو|ماهي|ليس|غير|بدون|بلا|ابدا?|كلا|no|ما(?:في|فيه|فيها|له|لها|يحتاج|يلزم|[انتي]?(?:بي|بغي|بغا|با|ريد|حتاج|فضل|رغب)(?:ه|ها|هم|هما|هن)?|ودي|ودنا))|(?:انس(?:و|ا)?|انسي)(?:ه|ها|هم|هما)|(?:الغ|شيل|احذف|استبعد|كنسل)(?:و|ي)?(?:ه|ها|هم|هما)|الغا[ءيؤو]?(?:ه|ها|هم)|مستغني(?:ن)?|ملغ(?:ي|يه|يين|اه)|(?:مستبعد|مرفوض|ممنوع|محذوف)(?:ه|ين|ات)?)(?: |$))(?:${NO_WORD}|${NO_MORE})(?: (?:${NO_WORD}|${NO_MORE}))*$`, 'u');
 const MAYBE_YES = /^لا (?:لازم|ضروري|مطلوب|مهم|موجود|اكيد|طلب)|^(?:.* )?لا (?:غني|بد)(?: |$)|(?:^| )(?:ما|مو|غير|مب|مش|موب|ليس|لا) (?:ملغ\S*|مستبعد\S*|مرفوض\S*|ممنوع\S*|محذوف\S*|مستغني\S*)/u;
 const onlyNo = said => (ONLY_NO.test(said) && !MAYBE_YES.test(said)) || SURE_NO.test(said);
@@ -163,7 +163,8 @@ const GOES_ON = w => NOT.test(w) || CORRECTS.test(w) || /^[0-9]/u.test(w) || NUM
 /* Words that ask for nothing by themselves. */
 const FILLER = new RegExp('^[وفبلك]?(?:ال)?(?:' + ['السلام', 'سلام', 'عليكم', 'ورحمه', 'رحمه', 'الله', 'وبركاته', 'بركاته', 'مرحبا', 'هلا', 'اهلا', 'صباح', 'مساء', 'خير', 'نور',
   'شكرا', 'مشكور', 'مشكورين', 'لو', 'سمحت', 'سمحتوا', 'فضلك', 'فضلكم', 'فضلا', 'يعطيك', 'يعطيكم', 'عافيه', 'ياليت', 'ممكن', 'تصميم', 'تصميمي', 'صمم', 'صممي', 'صمموا', 'صممو', 'تصمم', 'تصممون', 'ارسم', 'ارسموا',
-  'مخطط', 'مشروع', 'مشروعي', 'بناء', 'ابني', 'نبني', 'بناها', 'اسوي', 'نسوي', 'سوي', 'سووا', 'سوو', 'اعمل', 'انشاء', 'مع', 'و', 'في', 'علي', 'من', 'الي', 'عن', 'ان', 'او', 'ثم', 'هذا', 'هذه', 'هذي', 'ذي', 'يعني', 'بس', 'فقط',
+  'مخطط', 'مشروع', 'مشروعي', 'بناء', 'ابني', 'نبني', 'بناها', 'اسوي', 'نسوي', 'سوي', 'سووا', 'سوو', 'اعمل', // «لا ترسم المسبح»
+  'ترسم', 'ترسمون', 'ترسموا', 'ترسمو', 'ترسمي', 'تحط', 'تحطون', 'تحطوا', 'تحطو', 'تحطي', 'تضيف', 'تضيفون', 'تضيفوا', 'تضيفو', 'تضيفي', 'تضع', 'تضعون', 'تضعوا', 'تضعو', 'تضعي', 'تبني', 'تبنون', 'تبنوا', 'تبنو', 'تعمل', 'تعملون', 'تعملوا', 'تعملو', 'تعملي', 'تركب', 'تركبون', 'تركبوا', 'تركبو', 'تركبي', 'تنفذ', 'تنفذون', 'تنفذوا', 'تنفذو', 'تنفذي', 'تصمم', 'تصممون', 'تصمموا', 'تصممو', 'تصممي', 'تسوي', 'تسوون', 'تسوو', 'تسووا', 'انشاء', 'مع', 'و', 'في', 'علي', 'من', 'الي', 'عن', 'ان', 'او', 'ثم', 'هذا', 'هذه', 'هذي', 'ذي', 'يعني', 'بس', 'فقط',
   'ايضا', 'كمان', 'بعد', 'طيب', 'تمام', 'كذا', 'انا', 'نحن', 'احنا', 'انه', 'انها', 'هي', 'هو', 'عليها', 'عليه', 'منها', 'منه', 'منكم', 'لها', 'له', 'كل', 'شي', 'اي', 'كما', 'حيث', 'حسب', 'لذا', 'وصف', 'وصفي',
   'مدري', 'تقترح', 'تقترحون', 'تقترحوا', 'اقترح', 'اقترحوا', 'اقترحو', 'اقتراح', 'اقتراحك', 'اقتراحكم', 'اقتراحات', 'انصحني', 'انصحوني', 'تنصحني', 'تنصحوني', 'تنصح', 'رايك', 'رايكم', 'افكار', 'فكره', 'محتار', 'محتاره', 'محتارين', 'وش', 'ايش', 'شنو', 'ماذا', 'مطلوب', 'مطلوبه', 'طلبي', 'طلباتي', 'طلبنا', 'كالتالي', 'تالي', 'بخصوص', 'مهم', 'نوع', 'يا', 'اسم', 'يضم', 'تضم', 'يشمل', 'يتضمن', 'مكون', 'مكونه', 'يتكون', 'تتكون', 'يحتوي', 'تحتوي', 'عباره',
   'a', 'an', 'the', 'with', 'and', 'of', 'on', 'in', 'to', 'for', 'i', 'want', 'need', 'please'].map(norm).join('|') + ')$', 'u');
@@ -799,8 +800,12 @@ const STRONG = '(?= [\\n،.!|]| $)', SOFT = '(?= [\\n،.!|/-]| $| و| او )', O
   crossed: new RegExp(`(?<= (?:[\\n،.!|/:-]|و|او) )(❌) (${HELD})(?= [\\n،.!|/-]| $| و| او )`, 'gu'),
   own: new RegExp(`(?<= )([وف]?${HELD})(?: [:|-])? (?:${LATER}${SOFT}|❌${SOFT})`, 'gu'), all: new RegExp(`(?<= )([وف]?${HELD}) (?:/ |و ?)(${HELD})(?: :)? (?:${LATER_ALL}|(${LATER}))${SOFT}`, 'gu'),
   either: new RegExp(`(?<= )(?:[وف]?ال\\S+(?: ال\\S+)? ${LATER_ALL} و ?ال\\S+|[وف]?${HELD} ${LATER} و(?:كذلك|ايضا|كمان|برضو|برضه|حتي) ${HELD}|[وف]?${HELD} ${LATER} او \\S+|[وف]?ال\\S+(?: ال\\S+)? ${LATER} و ?ال\\S+)${SOFT}|(?<= )[وف]?${HELD} ${LATER} او \\S+(?= )`, 'gu'),
+  // a refusal that names nothing, and the list after it; and «وكذلك المصعد»، «والمصعد أيضا» after a refusal
+  heads: new RegExp(`(?<= ([\\n،.|!]) )((?:[^\\s،.|!:]+ ){0,3})(${LATER_ALL}|${LATER}|${FIRST_NO})( :)?((?:(?: \\n(?: [|-])?| \\|)(?: \\d{1,2} [.|-])? ${HELD}(?= [\\n|،.!]| $))+)`, 'gu'), item: new RegExp(`(?<= )${HELD}(?= |$)`, 'gu'),
+  too: new RegExp(`(?<= )(?:${LATER_ALL}|${LATER}|${FIRST_NO} ${HELD})(?: [\\n،.|-]){1,2} (و?(?:كذلك|ايضا|كمان|برضو|برضه) و?${HELD}|و?${HELD} (?:ايضا|كذلك|كمان|برضو|برضه|زيه|مثله))${SOFT}`, 'gu'),
   under: new RegExp(`(?<= )(\\S+) (${FIRST_NO}) (${HELD})${STRONG}`, 'gu'), yes: new RegExp(`(?<= )(\\S+) ([وف]?${HELD})(?: [:|-])? (?:نعم|مطلوبه?|ضروريه?|لازم|موجوده?|✅)${SOFT}`, 'gu'),
   lone: new RegExp(`(?<= [\\n،.!] )((?:(?:و?(?:نبي|ابي|ابغي|نبغي|نريد|اريد|فيها|فيه|عندنا)|مع|ومع) )?)([وف]?${HELD})(?= [\\n،.!]| $)`, 'gu') };
+const CANNOT = /^(?:ا?[نتي]?(?:قدر|ستطيع|مكن|نفع|صير|صلح|مشي|قبل|رضي|سكن|عيش|كون|ناسب|زبط|جوز|وافق)(?:نا|ني|وا|ون|ها|ه)?|ممكن)$/u;
 const DENIES = new RegExp(`^[وف]?(?:بدون|بلا|بلاش|دون|غير|لا|ولا|الا|ما\\S{0,3}|مو|مب|موب|مش|ليس\\S*|مرفوض\\S*|ممنوع\\S*|الغ\\S*|احذف\\S*|شيل\\S*|استبعد\\S*|استثن\\S*|انس\\S*|عدم|خالي\\S*|مستغني\\S*|نرفض|ارفض|ملغ\\S*|no|without|❌|✅)$`, 'u');
 const ONE_HELD = new RegExp(`^[وفب]?${HELD.slice(0, HELD.indexOf('|غرفه'))}|غرفه|غرف|حمام\\S*|دور\\S*|فيلا|مواقف)$`, 'u');
 function certain(text) {
@@ -827,9 +832,20 @@ function certain(text) {
   for (const m of line.matchAll(ONCE.crossed)) { push(m.index + 2, m.index + m[0].length, true); const x = found[found.length - 1]; if (x) x.mark = w[index.get(m.index)].at; }
   for (const m of line.matchAll(ONCE.either)) push(m.index, m.index + m[0].length, null);
   for (const m of line.matchAll(ONCE.all)) { const the = x => /^[وف]?(?:ال|لل)|^\S+ ال/u.test(x); if (/^(?:و?(?:نبي|ابي|ابغي|نبغي|نريد|اريد|فيها|فيه|عندنا|مع)|علي|من|عن|عند|جنب|قرب|قريب|بين|فوق|تحت|الي|بجنب|يطل)$/u.test(w[index.get(m.index) - 1]?.w ?? '')) continue; if (m[3] ? the(m[1]) && the(m[2]) && !/^[وف]?ال\S+ (?!ال|رجال|نساء|ضيوف)/u.test(m[1]) : the(m[1]) === the(m[2])) push(m.index, m.index + m[1].length, true); }
-  // «ما ينفع بدون مصعد»
-  const denied = i => { for (let k = 0; k < 6 && i >= 0 && !/^[\n،.!|]$/u.test(w[i].w); k++, i--) if (DENIES.test(w[i].w)) return true; return false; };
-  for (const m of line.matchAll(ONCE.under)) { if (/(?:بدون|بلا|غير|دون)$/u.test(m[2]) ? denied(index.get(m.index)) : DENIES.test(m[1])) continue; const a = m.index + m[0].length - m[3].length; push(a, a + m[3].length, true); }
+  // «مرافق غير مطلوبة:» and its lines, «العمارة ما فيها - مصعد - مسبح»: whatever stands in the list, it is not asked for
+  for (const m of line.matchAll(ONCE.heads)) {
+    const [, , named, , colon, list] = m, at = m.index + m[0].length - list.length, under = /^ \n/u.test(list);
+    if (named.split(' ').some(x => ONE_HELD.test(x) && !(x === 'غرف' && colon)) || (!colon && under) || (!named && m[1] === '|')) continue;
+    for (const x of list.matchAll(ONCE.item)) push(at + x.index, at + x.index + x[0].length, true);
+  }
+  // «القبو غير مطلوب - وكذلك المصعد»، «القبو غير مطلوب، والمصعد أيضا»
+  for (const m of line.matchAll(ONCE.too)) push(m.index + m[0].length - m[1].length, m.index + m[0].length, true);
+  // «ما ينفع بدون مصعد»، «لا نقبل عمارة بدون مصعد»: the two make a wish, or nobody can be sure
+  const denied = i => { for (let k = 0; k < 6 && i >= 0 && !/^[\n،.!|]$/u.test(w[i].w) && !ONE_HELD.test(w[i].w); k++, i--) if (/^[وف]?(?:ما|لا|مو|مب|موب|مش|لن)$/u.test(w[i].w) && CANNOT.test(w[i + 1]?.w ?? '')) return true; return false; };
+  for (const m of line.matchAll(ONCE.under)) {
+    const twice = /(?:بدون|بلا|غير|دون)$/u.test(m[2]) && denied(index.get(m.index)); if (!twice && DENIES.test(m[1])) continue;
+    const a = m.index + m[0].length - m[3].length; push(a, a + m[3].length, !twice);
+  }
   for (const m of line.matchAll(ONCE.yes)) { if (DENIES.test(m[1])) continue; const a = m.index + m[1].length + 1; push(a, a + m[2].length, false); }
   // «الملحق⏎خلاص ما نبيه»، «القبو .. صفر»: the clause after it may be its answer
   const after = i => { while (i < w.length && /^[\n،.!|:#-]$/u.test(w[i].w)) i++; let no = false; for (let n = 0; i < w.length && n < 9 && !/^[\n،.!|]$/u.test(w[i].w); i++, n++) { if (ONE_HELD.test(w[i].w)) return n < 2 && no; no ||= DENIES.test(w[i].w) || /^(?:صفر|0|نعم|اي|ايوه|اكيد)$/u.test(w[i].w); } return no; };
@@ -974,6 +990,20 @@ function afterNo(t) {
   }
   return t;
 }
+// «المصعد غير مطلوب للعمارة»، «المصعد أيضا لا»: words that change nothing of the refusal beside them are part of it
+const FOR_IT = /^(?:لل|بال|في)(?:عماره|مبني|بنايه|بيت|فيلا|فله|منزل|مشروع|دو?بلكس|عايله|سكن)$/u, ALSO = /^(?:ايضا|كمان|كذلك|برضو|برضه|بعد|بدوره)$/u;
+function besides(t) {
+  for (let i = 1; i < t.length; i++) {
+    if (t[i].breaks || t[i].colon || t[i].mark) continue;
+    let from = i; while (from > 0 && i - from < 4 && !t[from].breaks && NO_VOCAB.test(t[from - 1].w)) from--;
+    const answered = from < i && onlyNo(words(t, from, i)) && (i + 1 === t.length || t[i + 1].breaks || joined(t[i + 1].w));
+    const before = ALSO.test(t[i].w) && i + 1 < t.length && !t[i + 1].breaks && NO_VOCAB.test(t[i + 1].w) && !joined(t[i - 1].w) && /^[وف]?ال/u.test(t[i - 1].w);
+    if (!(answered && FOR_IT.test(t[i].w)) && !before) continue;
+    if (before) t[i + 1].start = t[i].start; else t[i - 1].end = t[i].end;
+    t.splice(i, 1); i--;
+  }
+  return t;
+}
 function links(t) {
   const thing = h => refusable(t, h);
   // «بدون قبو أو أي ملحق»، «ما نبي مسبح أو حتى قبو»
@@ -1066,7 +1096,7 @@ function reasons(t) {
   return t;
 }
 function sorted(text, lost, clouds) {
-  const t = reasons(pairs(afterNo(links(tokens(String(text ?? '')))), plainLines(String(text ?? '')))), parts = [], unread = [];
+  const t = reasons(pairs(afterNo(links(besides(tokens(String(text ?? ''))))), plainLines(String(text ?? '')))), parts = [], unread = [];
   const quoteOf = (a, b) => String(text).slice(t[a].start, t[b - 1].end).replace(/\s+/gu, ' ').trim();
   const alone = s => norm(s).replace(/^[وف]?(?:ال)?/u, '');
   const guesses = [], missed = (a, b, skip = 0) => {
