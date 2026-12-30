@@ -16,6 +16,7 @@ import acs_self_heal as heal
 import acs_spatial_review as spatial
 import acs_workspace_service as service
 from acs_plan_review import PlanWorkspace
+from acs_plan_semantic_locks import build_lock_manifest
 from test_layout_repair import draft
 from test_spatial_intent import door, plan, room
 
@@ -136,6 +137,11 @@ class SpatialReview(unittest.TestCase):
             head = SimpleNamespace(locked_rooms=locks)
             m = service._spatially_reviewed(b, "", head, repair=True)
             self.assertEqual((m["floors"] != b["floors"], spatial.enabled(m)), (moved, True))
+        chair = [dict(kind="element", template="ground", room_id="suite", collection="objects",
+                      element_id=b["floors"]["ground"]["rooms"][0]["objects"][0]["id"], properties=["x", "z"])]
+        head = SimpleNamespace(locked_rooms=(), model=b, semantic_lock_manifest=build_lock_manifest(b, chair))
+        m = service._spatially_reviewed(b, "", head, repair=True)          # one piece locked where it stands
+        self.assertEqual((m["floors"], spatial.enabled(m)), (b["floors"], True))
         kept = service._spatially_reviewed(b, "", None, repair=False)      # drawn from an earlier version
         self.assertEqual((kept["floors"], spatial.enabled(kept)), (b["floors"], True))
         for command, how in (({}, "repair"), (dict(expected_head="x"), "repair"), (dict(reference_revision_id="x"), "mark"),

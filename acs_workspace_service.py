@@ -2640,12 +2640,20 @@ def _spatially_reviewed(building, brief, head, *, repair):
     if not repair:
         return SPATIAL.mark(building, brief)
     ready = SPATIAL.start(building, brief)
-    if head is not None and head.locked_rooms:
-        # What the owner locked, and what encloses it, stays as the design drew it.
-        from acs_plan_review import lock_contents
-        if lock_contents(ready, head.locked_rooms) != lock_contents(building, head.locked_rooms):
-            return SPATIAL.mark(building, brief)
-    return ready
+    if head is None:
+        return ready
+    # What the owner locked, a room and what encloses it or one piece in it, stays as the design drew it.
+    from acs_plan_review import lock_contents
+    from acs_plan_semantic_locks import verify_lock_manifest
+    rooms = head.locked_rooms
+    touched = bool(rooms) and lock_contents(ready, rooms) != lock_contents(building, rooms)
+    pieces = getattr(head, "semantic_lock_manifest", None)
+    if pieces and not touched:
+        try:
+            verify_lock_manifest(head.model, ready, pieces)
+        except PlanError:
+            touched = True
+    return SPATIAL.mark(building, brief) if touched else ready
 
 
 def _admit_generated(store, project_id, actor_id, command, building, ws, *, source_receipt, on_progress, note,
