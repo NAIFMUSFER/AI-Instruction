@@ -1312,10 +1312,13 @@ function afterwards(t) {
       // «بس ما يكون كبير»، «بس ما نبيه جنب المجلس»: how it is to be
       const w = t[k + 1]?.w ?? '', how = !over && ITS_NO.test(t[k].w) && k + 2 < b && (OF_ITS.test(w) || (/^[يت]\S{2,}$/u.test(w) && !/^(?:يوجد|توجد|[يت]حتاج|[يت]لزم|[يت]همنا|[يت]همني)$/u.test(w) && !/^(?:في(?:ه|ها)?|عند(?:نا|ي)|ل?ها?|معها?)$/u.test(t[k + 2].w))) && (goesOn(t, k + 2, b) || headsOf(t, k + 2, b)[0]?.at !== k + 2);
       // «بس مو على الشارع»، «بس يكون صغير»، «بس بعيد عن المجلس»
-      const how2 = !how && !over && k + 1 <= b && headsOf(t, k, b).length < 2 && t[k] && (STILL_OF_IT.test(t[k].w) || (/^(?:مو|مب|مش|موب|غير)$/u.test(t[k].w) && k + 1 < b && STILL_OF_IT.test(t[k + 1].w)));
+      // «ما ابي قبو بس يكون فيها مصعد»، «فيلا بس يكون المجلس كبير»: that is another thing, and his wish
+      const then = headsOf(t, k, b), how2 = !how && !over && k + 1 <= b && t[k] && h && h.at === headsOf(t, a, i).filter(x => !x.scope).pop()?.at && !refused(t, a, i) && then.length < 2 && !then.some(x => /^[يت]كون$/u.test(t[x.at - 1].w) || (/^(?:فيه|فيها|له|لها|معه|معها|عنده|عندها)$/u.test(t[x.at - 1].w) && refusable(t, x) && x.id !== 'bath')) && (STILL_OF_IT.test(t[k].w) || (/^(?:مو|مب|مش|موب|غير)$/u.test(t[k].w) && k + 1 < b && STILL_OF_IT.test(t[k + 1].w)));
       if (!how && !how2) {
         // «كنا نبي مسبح بس الميزانية ما تسمح»، «كنا نبي مسبح بس الحين نبي حديقة»: he wanted one once
         const was = !over && (but || since) && h && !refused(t, a, i) ? t.slice(a, h.at).findIndex((x, j) => /^[وف]?(?:كنا|كنت|كان)$/u.test(x.w) && t.slice(a + j + 1, h.at).some(y => WANT.test(y.w) || /^[نا]\S{2,}$/u.test(y.w))) : -1;
+        // «ما نبي قبو بس في السطح مشب»: and there he wants another thing
+        if (was < 0 && !over && but && t[k] && STILL_OF_IT.test(t[k].w) && !/^[يت]كون$/u.test(t[k].w) && then.length && (then.some(x => !x.scope && refusable(t, x)) || then[then.length - 1].to < b) && refused(t, a, i)) { t[i].breaks = true; continue; }
         if (was < 0) { if (!over && since && !but && !refused(t, a, i) && (NOT.test(t[k].w) || WANT.test(t[k].w))) t[i].breaks = true; continue; }
         const next = headsOf(t, k, b).some(x => !x.scope && x.id !== 'budget') ? k : b;
         for (let j = a + was; j < next; j++) t[j].vague = true; t[a + was].breaks = true; if (next < b) t[next].breaks = true;

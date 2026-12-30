@@ -1290,6 +1290,15 @@ check('what follows «بس» is a change of mind, a condition or another thing, 
   assert.equal(read('فيلا دورين، نبي مسبح والحين ما نبي قبو', 'قبو'), 'no'); assert.equal(read('فيلا دورين، نبي مسبح والحين ما نبي قبو', 'مسبح'), 'yes');
   assert.equal(read('المسبح والقبو ما نبيهم بالبيت', 'المسبح'), 'no'); assert.ok(!saidParts('المسبح والقبو ما نبيهم بالحوش').parts.some(r => r.negated));
 });
+check('a refusal, then «بس» and a wish for another thing: the wish is a wish, wherever he puts it', () => {
+  const no = ['ما نبي قبو', 'بدون قبو', 'القبو ما نبيه', 'القبو مو لازم', 'لا يوجد قبو', 'لا نريد قبو'], layouts = [x => 'فيلا دورين\n' + x + '\n٤ غرف نوم', x => 'فيلا دورين، ' + x + '، مجلس وصالة', x => 'فيلا دورين. ' + x + '. تهوية جيدة'];
+  const wish = [y => 'يكون فيها ' + y, y => 'يكون فيه ' + y, y => 'نبي ' + y, y => 'لازم ' + y, y => 'في السطح ' + y, y => 'بالحوش ' + y, y => 'على الشارع ' + y, y => 'لا تنسون ' + y, y => y + ' ضروري'];
+  for (const layout of layouts) for (const first of no) for (const join of ['بس', 'لكن', 'ولكن']) for (const of of wish) for (const thing of ['مصعد', 'مشب', 'غرفة خادمة', 'مواقف سيارتين']) {
+    const text = layout(first + ' ' + join + ' ' + of(thing)); assert.equal(read(text, thing), 'yes', text); assert.equal(read(text, 'قبو'), 'no', text);
+  }
+  for (const text of ['فيلا دورين بس يكون فيها مصعد', 'نبي قبو بس يكون فيه مصعد']) assert.ok(saidParts(text).parts.some(r => r.ids.includes('lift') && !r.negated), text);
+  assert.deepEqual(saidParts('فيلا بس يكون المجلس كبير').parts.map(r => r.quote), ['فيلا', 'المجلس كبير']);
+});
 check('after «بدون» and one thing, what he counts or describes is not refused', () => {
   for (const before of ['فيلا دورين ', 'فيلا دورين، ', 'ارض ٤٠٠ متر\n']) for (const first of ['بدون قبو', 'ما نبي ملحق', 'بدون ممرات ضايعة', 'بدون زخارف', 'بدون نافورة']) {
     for (const [more, name] of [['ومواقف سيارتين', 'مواقف'], ['ومواقف ٣ سيارات', 'مواقف'], ['ومصعد واحد', 'مصعد'], ['والحوش كبير', 'الحوش'], ['و٤ غرف نوم ومجلس', 'غرف نوم'], ['ومجلس وصالة ومطبخ', 'مجلس']]) { const text = before + first + ' ' + more; assert.equal(read(text, name), 'yes', text); }
