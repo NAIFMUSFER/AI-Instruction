@@ -72,8 +72,9 @@ class SourceGuard(unittest.TestCase):
                     self.assertNotIn("scan.sock", str(result))
 
     def test_no_partial_write_on_preview_failure(self):
-        with patch.dict(os.environ, ACS_PLAN_SCAN_REQUIRED="0", ACS_PLAN_SCAN_SOCKET=""):
-            checked = S.validate_upload(upload())
+        for off in ("0", "", " 0 ", "false"):      # a setting saved blank turns no upload away
+            with patch.dict(os.environ, ACS_PLAN_SCAN_REQUIRED=off, ACS_PLAN_SCAN_SOCKET=""):
+                checked = S.validate_upload(upload())
         with patch.object(S, "_upload_day_reached", return_value=False), patch.object(S, "object_request") as put, \
                 patch.object(S, "scan_private", side_effect=[None, S.PlanError("INVALID_PLAN_SOURCE","رفض")]):
             with self.assertRaises(S.PlanError):

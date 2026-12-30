@@ -723,7 +723,8 @@ class Routes(unittest.TestCase):
 
 class Settings(unittest.TestCase):
     def test_admin_reports_the_effective_local_cap_and_scan_policy_without_paths(self):
-        for socket_path, required, mode in [("", "0", "format_only"), ("", "1", "unavailable"),
+        for socket_path, required, mode in [("", "0", "format_only"), ("", "", "format_only"), (" ", "0 ", "format_only"),
+                                            ("", "false", "format_only"), ("", "1", "unavailable"), ("", "yes", "unavailable"),
                                             ("/private/example.sock", "1", "required")]:
             with patch.dict(os.environ, ACS_RL_GLOBAL_DAY="400", ACS_PLAN_SCAN_REQUIRED=required,
                             ACS_PLAN_SCAN_SOCKET=socket_path, ACS_DESIGN_REFERENCES="0"):

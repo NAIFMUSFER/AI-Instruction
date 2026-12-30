@@ -70,7 +70,7 @@ jobs:
             docker exec -i supabase_db_acs-supabase psql -X -U postgres -d postgres -At -v ON_ERROR_STOP=1
           }
           find supabase/migrations -maxdepth 1 -name '*.sql' -printf '%f\n' | cut -d_ -f1 | sort > expected
-          [[ "$(wc -l < expected)" -eq 53 ]]
+          total=$(wc -l < expected); [[ "$total" -ge 54 ]]
           echo 'select version from supabase_migrations.schema_migrations order by version;' | psql_local > applied
           diff -u expected applied
           psql_local <<'SQL' > checks
@@ -86,7 +86,7 @@ jobs:
           then 'ok' else 'failed' end;
           SQL
           [[ "$(cat checks)" == ok ]]
-          echo '53 local migrations, library and warehouse classification, shared ceiling, grants and private bucket verified.'
+          echo "$total local migrations, library and warehouse classification, shared ceiling, grants and private bucket verified."
 
       - name: Prepare the production-format UI for a loopback-only browser
         env:

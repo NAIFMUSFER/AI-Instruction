@@ -225,7 +225,8 @@ services:
         value: "3"
       # Owner 2026-12-10 (option «أ»): the library of reference designs. At "1" the
       # quick generator's layout request carries the nearest reference and the
-      # designer's task the two nearest (acs_design_library); at "0" nothing is read
-      # and every prompt is unchanged.
+      # designer's task the two nearest (acs_design_library); at "0" neither is read. The
+      # short comparison data of the Saudi parts (design_context: a few hundred bytes with
+      # a home's full design) does not wait for this switch.
       - key: ACS_DESIGN_REFERENCES
         value: "0"

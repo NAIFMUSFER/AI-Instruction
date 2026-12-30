@@ -67,7 +67,7 @@ const once=guest.slice(guest.indexOf('  const refusal = show => {'),guest.indexO
 assert.ok(once.includes("$('status').textContent = 'لم يُرسم شيء: السبب في الشريط أعلى الصفحة.';"),'the status line points to the bar');
 // Visitor check 2026-12-29: on a phone the open sheet covered the bar, and the reason stood small at its foot with nothing to
 // press. The sheet closes, the bar says it, and the first way on takes the focus.
-assert.ok(once.includes("if (innerWidth <= 820) {\n      A.setProjectPanelOpen?.(false);\n      (inviteLink || $('guestNext').firstElementChild)?.focus?.();"),'on a phone the bar is in view, with its way on');
+assert.ok(once.includes("if (innerWidth <= 820 && !document.querySelector('#left .guest-preview-route')?.offsetParent) {\n      A.setProjectPanelOpen?.(false);\n      (inviteLink || $('guestNext').firstElementChild)?.focus?.();"),'on a phone the bar is in view, with its way on');
 assert.ok(once.includes("if (refusalShown && event.target?.closest?.('#genText')) { refusalShown = false; refusedText = ''; feedbackMessage(''); $('status').textContent = briefGuide; }")&&once.includes('}, true);'),
   'a new request clears it before the generator answers (capture phase)');
 assert.ok(guest.includes('refusal(() => { designerInvite(brief); feedback.textContent = result.message; });'),'a size this layout cannot draw, the same way');

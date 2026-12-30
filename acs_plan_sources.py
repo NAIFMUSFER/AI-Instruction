@@ -209,8 +209,9 @@ def _refuse_dwg(media, name, raw):
 def scan_mode():
     """Report configuration only. Never disclose a socket path or promise health."""
     import os
-    path = os.environ.get("ACS_PLAN_SCAN_SOCKET", "")
-    if not path and os.environ.get("ACS_PLAN_SCAN_REQUIRED", "0") == "0":
+    path = os.environ.get("ACS_PLAN_SCAN_SOCKET", "").strip()
+    # A setting saved blank, or as «false», is one nobody turned on: it must not refuse every upload.
+    if not path and os.environ.get("ACS_PLAN_SCAN_REQUIRED", "0").strip().lower() in ("", "0", "false", "no", "off"):
         return "format_only"
     return "required" if path.startswith("/") else "unavailable"
 
@@ -224,7 +225,7 @@ def scan_private(raw):
     import struct
     import time
 
-    path = os.environ.get("ACS_PLAN_SCAN_SOCKET", "")
+    path = os.environ.get("ACS_PLAN_SCAN_SOCKET", "").strip()
     if scan_mode() == "format_only":
         return
     unavailable = PlanError("PLAN_SOURCE_UNAVAILABLE", "تعذّر فحص الملف الآن. حاول مرة أخرى بعد قليل.")

@@ -558,7 +558,7 @@ function renderSettings(s) {
     el("h3", null, "إعدادات الخادم"),
     stats([
       ["سقف الطلبات اليومي في التطبيق", count(limits.daily_requests)],
-      ["اقتراح مراجع المكتبة", limits.library_references == null ? "غير معلوم" : yes(limits.library_references)],
+      ["إرسال تصاميم مكتبة المراجع", limits.library_references == null ? "غير معلوم" : yes(limits.library_references)],
       ["سياسة فحص المخططات", scan[limits.plan_scan] || "غير معلومة"],
     ]),
     el("p", "subtle", "قد يفرض العداد المشترك سقفًا أقل. تعرض هذه القيم الإعدادات فقط، ويحتاج توفر الفاحص إلى اختبار رفع."),
