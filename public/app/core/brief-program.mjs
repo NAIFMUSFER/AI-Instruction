@@ -2538,7 +2538,8 @@ function analyzeOwnText(brief) {
     // below (flatCounts), not asked about as a count that may cover the whole building.
     const flatBeds=heldItems.length&&heldItems.every(h=>h.metric==='room_count'&&h.role==='bedroom')
       &&flats.some(f=>chunk.index>=f.start&&chunk.index<f.end);
-    if(held&&!flatBeds)questions.push(qualifiedQuestion(floorNamed.test(ctx.text)?'في الدور':ctx.text,ctx.cite));
+    // «الأرض ٤٠٠ متر تقريبًا، ٤ غرف نوم»: read again without «تقريبًا», the sentence itself is asked about by its caller.
+    if(ctx&&held&&!flatBeds)questions.push(qualifiedQuestion(floorNamed.test(ctx.text)?'في الدور':ctx.text,ctx.cite));
   };
   // The parts of the brief a question was asked about (their counts are not read as sure).
   const asked=[];

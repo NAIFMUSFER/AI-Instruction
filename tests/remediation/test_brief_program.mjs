@@ -357,6 +357,19 @@ const cases = [
     for(const text of ['- كتلة المبنى: ١٣ × ١٦ م تقريبًا','أرض 20 × 25 م أو 30 × 30 م تقريبًا','أرض 20-25 × 30 م تقريبًا'])
       assert.equal(analyzeBrief(text).candidates.length,0,text);
   }],
+  ['an approximate land and a bedroom count in one description are asked about, on the live page they stopped the review (30 December)',()=>{
+    // «الأرض ٤٠٠ متر تقريبًا، ٤ غرف نوم» threw «Cannot read properties of null», and the visitor was shown that sentence.
+    for(const land of ['الارض ٤٠٠ متر تقريبا','عندي ارض تقريبًا ٤٠٠ متر','مساحة الأرض حوالي ٥٠٠ متر','قطعة ارض قرابة ٤٠٠ متر','الارض ٢٠ في ٢٥ متر تقريبا'])for(const between of ['. ','، ','\n',' ',' و'])for(const rooms of ['٤ غرف نوم','نبي ٤ غرف نوم ومجلس وصالة','نبي فيلا دورين ٥ غرف نوم ومجلس']){
+      const text=land+between+rooms, a=analyzeBrief(text);
+      assert.ok(a.questions.some(q=>q.startsWith('القيمة تقريبية في «')),text);
+      // Nothing in one line with «تقريبًا» is taken as sure, on a line of its own the count is.
+      assert.ok(between==='\n'||a.candidates.every(c=>c.source==='inferred'),text);
+      if(between==='\n')assert.deepEqual(a.candidates.filter(c=>c.metric==='room_count'&&c.role==='bedroom').map(c=>c.expected),[/٥ غرف/.test(rooms)?5:4],text);
+    }
+    // Both sides stay proposals, wherever in the sentence the word stands.
+    const sides=analyzeBrief('الارض عرضها ٢٠ متر، وعمقها ٢٥ متر تقريبا');
+    assert.deepEqual(sides.candidates.map(c=>[c.metric,c.expected,c.source]),[['site_width_m',20,'inferred'],['site_depth_m',25,'inferred']]);
+  }],
   ['live QA 2026-12-10: a street\'s width after the land it runs beside is not the land\'s width',()=>{
     const read=analyzeBrief('عمارة سكنية على أرض 24 × 30 متر. عرض المبنى 20 م وعمقه 24 م. ثلاثة أدوار، شقتان في كل دور. الشارع جنوب الأرض بعرض 15 متر.');
     assert.deepEqual(read.candidates.filter(c=>/^site_/.test(c.metric)).map(c=>[c.metric,c.expected]),[['site_width_m',24],['site_depth_m',30]]);
