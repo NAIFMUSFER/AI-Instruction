@@ -1698,6 +1698,11 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   for(const gone of ['\nبدون:\n- نافورة\n- مصعد. المدخل من الشمال','\nما نبي: مسبح، مجلس نساء، غرفة غسيل، مصعد','. السور مو لازم وكذلك المصعد','. ما أبغى باركيه وكذلك المصعد','، المصعد حلو بس ما نبيه']) assert.equal(lifts(plan+gone),0,gone);
   for(const doubt of ['، أهم شي المصعد والمسبح مو لازم','، ضروري المصعد وغرفة الخادمة ما نبيها','، محد يستأجر بدون مصعد','، مستحيل بدون مصعد','، كنا ما نبي مصعد بس الحين نبيه','، كنا نبي مصعد بس خلاص ما نبيه']) assert.throws(()=>draw(plan+doubt),error=>/^كتبتَ «[^»]+»: هل /.test(error.message),doubt);
 
+  // The lift refused only in some case is asked about; a courtesy is no condition; a lift he asks for after refusing something else is drawn.
+  for(const doubt of ['. لو زادت التكلفة شيلوا المصعد','. اذا ما كفت المساحة بدون مصعد','، احذفوا المصعد لو زادت التكلفة','، بيتنا القديم فيه مصعد']) assert.throws(()=>draw(plan+doubt),error=>error.code==='APARTMENT_DETAIL_UNCLEAR'||/مطلوب أم مستبعد|مستبعد أم مطلوب/.test(error.message),doubt);
+  for(const gone of ['. لو سمحتم بدون مصعد','. اذا امكن بدون مصعد']) assert.equal(lifts(plan+gone),0,gone);
+  for(const kept of ['. لو سمحتم نبي مصعد','. ما ابي قبو بس يكون فيها مصعد','، بدون بلكونات لكن يكون فيها مصعد']) assert.equal(lifts(plan+kept),1,kept);
+
   // A change with a sign, a list mark or quotes beside it, and two changes joined by a mark of his own.
   const mine=draw(plan), court=draw(plan+'، فناء 4×5'), read=(change,on)=>{ const m=apartmentFromRevision(change,on), a=m.meta.acs_apartment; return [m.floors.level_1.rooms.some(r=>r.role==='elevator')?'lift':'none',a.courtyard?.rect_m?'court':'-',a.street_edge].join(' '); };
   for(const change of ['احذف المصعد 🙏','👍 احذف المصعد','احذف المصعد ❌','- احذف المصعد','• احذف المصعد','1- احذف المصعد','«احذف المصعد»','"احذف المصعد"']) { assert.equal(read(change,mine),'none - N',change); assert.equal(read(change,court),'none court N',change); }

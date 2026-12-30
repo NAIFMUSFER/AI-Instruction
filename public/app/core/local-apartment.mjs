@@ -1312,6 +1312,8 @@ const NO_LIFT=new RegExp('(?<![\\p{L}\\p{N}_])'+A_NO+'\\s*(?:اي\\s+)?(?:ال)?
 const WITH_ONE=new RegExp('^\\s*[وف]?(?:ب|مع\\s+|فيها?\\s+)'+A_LIFT+'\\s+و\\s*ال(?!مصعد)[ء-ي]+(?:\\s+ال[ء-ي]+)?\\s*:?\\s*(?:لا|'+NOT_NEEDED+')\\s*$','u');
 const refusedOutright=said=>[...said.matchAll(NO_LIFT)].some(m=>!/(?<![ء-ي])[وف]?(?:ما|لا|لن|مو|مب|موب|مش)\s/.test(said.slice(0,m.index).split(/[\n،,.؛;!|/•·–—-]/).pop()));
 // «ما نبي عمارة بدون مصعد», «ما يبون بدون مصعد»: refused twice, so it may well be what he wants.
+// «لو زادت التكلفة شيلوا المصعد»: only in that case, so he is asked; «لو سمحتم بدون مصعد» is a courtesy
+const IN_CASE=/(?<![ء-ي])[وف]?(?:لو|اذا)\s+(?!سمحت|تكرمت|ممكن|امكن|بالامكان|تقدر|يمكن|تسمحون)[ء-ي]/;
 const TWICE=new RegExp('(?<![ء-ي])[وف]?(?:(?:ما|لا|لن|مو|مب|موب|مش)\\s+[ء-ي]+|ما[نا]?(?:بي|بغ[يىا])|مستحيل|صعب|محد|ماحد)(?:\\s+[ء-ي]+){0,6}\\s+(?:بدون|بلا|من\\s+(?:غير|دون))\\s+(?:ال)?'+A_LIFT);
 /* `doubt`: words of his on it that nobody can be sure of. They are neither drawn nor left out in silence: he is asked (fifth look, 2026-12-30). */
 // «لا تحط المصعد قدام المدخل»: its place, not the lift.
@@ -1330,7 +1332,7 @@ function readerSays(text,names) {
   const across=rows.find(row=>row.negated&&row.ids.length===1&&/\sو(?!لا\s|ال?مصعد)(?:ال)?[ء-ي]{3,}/.test(row.quote)&&!refusedOutright(row.quote)||row.negated&&(NOT_THERE.test(row.quote)||names===ownLift&&WISHED_LIFT.test(row.quote)));
   // «ولا يوجد حديقة ودرج ومصعد»: a refusal over several is sure only where the shared reader of negations divides it the same way.
   const shared=no&&!yes&&names===ownLift&&rows.every(row=>row.ids.length>1&&!refusedOutright(row.quote))&&!ruledOutWords(text,'elevator');
-  const left=!rows.length&&unread.find(piece=>names(piece)), known=left?certain(text).filter(one=>names(text.slice(one.at,one.end))):[], outright=Boolean(left)&&!TWICE.test(left)&&!WISHED_LIFT.test(left)&&(refusedOutright(left)||known.length>0&&known.every(one=>one.no===true)), withOne=Boolean(left)&&!outright&&names===ownLift&&WITH_ONE.test(left);
+  const left=!rows.length&&unread.find(piece=>names(piece)), known=left?certain(text).filter(one=>names(text.slice(one.at,one.end))):[], outright=Boolean(left)&&!TWICE.test(left)&&!WISHED_LIFT.test(left)&&!IN_CASE.test(left)&&(refusedOutright(left)||known.length>0&&known.every(one=>one.no===true)), withOne=Boolean(left)&&!outright&&names===ownLift&&WITH_ONE.test(left);
   const parted=row=>row.negated?/^\s*(?:$|[\n،,.؛;!/|•·–—-])/.test(text.slice(row.end)):/[/|•·–—-]\s*$/.test(text.slice(0,row.start))&&!/^و/.test(row.quote)&&!AS_WELL.test(text.slice(row.start).split(/[\n،,.؛;!/|•·–—-]/,1)[0]);
   const doubt=no&&yes?rows.find(row=>row.negated).quote:left&&!outright&&!withOne?left:nameless||joined?line(its.start).trim():shared?rows[0].quote:across?.quote??'';
   return {says:no&&yes?'both':no||outright?'off':yes||withOne?'on':'',doubt,sure:no!==yes&&!doubt&&rows.every(row=>row.ids.length===1&&parted(row))};
