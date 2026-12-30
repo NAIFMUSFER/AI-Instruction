@@ -231,6 +231,56 @@ export function createMemberPanel(studio){
   const view=()=>bridge()?.view?.()||null;
   const shownView=()=>{const s=studio()?.inspect?.();return s?.open?{own:s.own,ready:s.ready,revision:s.revision,version:s.version,draft:s.draft,designer:s.designer,preview:s.preview}:null;};
 
+  // A single local preview at a time. Use a separate lens and leave the
+  // photoreal bar (including its configuration request) completely alone.
+  let savedModel=null,savedRevision=null,preview=null;
+  function clearViews(){
+    savedModel=null;savedRevision=null;preview?.remove();preview=null;
+    $('mpSavedViews')?.remove();
+  }
+  function syncViews(model,revision){
+    if(model===savedModel&&revision===savedRevision)return;
+    clearViews();
+    if(!revision||!Array.isArray(model?.meta?.views)||!model.meta.views.length)return;
+    const current=()=>A().exportModel?.()===model&&shownView()?.revision===revision&&
+      view()?.state?.revision_id===revision;
+    let views,rows;
+    try{views=A().studioSavedViews?.(current);rows=views?.list();}catch{return;}
+    if(!rows?.length)return;
+    savedModel=model;savedRevision=revision;
+    const group=el('details',null,null,'mp-sec');
+    group.id='mpSavedViews';group.setAttribute('name','acsMember');$('mpStatus').after(group);
+    el('summary','مشاهد النموذج ('+rows.length+')',group);
+    const body=el('div',null,group,'mp-body');
+    el('p','زوايا من مخططك بعدسة الاستوديو. تظهر مؤقتًا على جهازك دون إرسال الصور. قد تغيب بعض العناصر الخارجية.',body,'note');
+    const note=views.barriers?'الحواجز توضيحية بمقاساتها المسجلة والأبواب معروضة مغلقة. لا تثبت اللقطة الخصوصية.':'معاينة تقريبية. قد لا تظهر بعض العناصر الخارجية.';
+    const status=el('p','',body,'note');status.setAttribute('role','status');
+    for(const {name,label} of rows){
+      const b=el('button',label,body,'cw-quiet');b.type='button';b.dir='auto';
+      b.onclick=()=>{
+        if(!current())return;
+        status.textContent='';
+        try{
+          const ratio=Math.min(1,1200/Math.max(innerWidth,innerHeight));
+          const picture=views.still(name,ratio,source=>{
+            const c=document.createElement('canvas');
+            c.width=source.width;c.height=source.height;
+            c.getContext('2d').drawImage(source,0,0);
+            c.setAttribute('role','img');c.setAttribute('aria-label',label);return c;
+          });
+          if(!picture||!current())throw Error();
+          const dialog=el('dialog',null,document.body);
+          preview=dialog;dialog.id='mpSavedPreview';dialog.dir='rtl';dialog.setAttribute('aria-label',label);
+          const close=el('button','إغلاق',dialog);close.type='button';close.onclick=()=>dialog.close();
+          el('strong',label,dialog).dir='auto';dialog.append(picture);el('p',note,dialog,'note');
+          dialog.onclose=()=>{dialog.remove();if(preview===dialog)preview=null;};
+          dialog.onkeydown=e=>{if(e.key==='Escape')e.stopPropagation();};
+          dialog.showModal();close.focus();
+        }catch{preview?.remove();preview=null;status.textContent='تعذّر عرض المشهد الآن. افتح المجسّم واخرج من وضع المشي ثم أعد المحاولة.';}
+      };
+    }
+  }
+
   function mount(){
     if(panel)return;
     const tabs=document.querySelector('#left .tabs'),body=document.querySelector('#left .body');
@@ -333,6 +383,7 @@ export function createMemberPanel(studio){
     drawn='';sync();
   }
   function release(){
+    clearViews();
     stepWatch?.disconnect();stepWatch=null;
     const card=$('cwEditPreview');if(card)card.hidden=!card.childElementCount;
     for(const [node,mark] of moved.reverse())if(mark.parentNode)mark.replaceWith(node);
@@ -358,6 +409,7 @@ export function createMemberPanel(studio){
     const fix=issues.filter(li=>li.dataset.severity==='fix').length,info=issues.filter(li=>li.dataset.severity==='info').length;
     sections.review.badge.textContent=[fix?'يحتاج إصلاحًا: '+fix:'',info?'للعلم: '+info:''].filter(Boolean).join(' · ');
     const model=A().exportModel?.(),site=model?.site;
+    syncViews(shown&&shown.revision===selected?.id?model:null,shown?.revision);
     const boundary=$('mpBoundary');
     boundary.hidden=!(shown&&shown.revision===selected?.id&&shown.revision===data?.head&&site?.w>0&&site?.d>0
       &&!data?.plan_source&&!model.meta?.acs_plan_source&&site.boundary_wall!==true

@@ -26,7 +26,7 @@ import {closeDialogsIn} from './dialogs.mjs';
 import {closeReport,ownerReport,showReport} from './design-report.mjs';
 import {CHANGED_AFTER,OTHER_WORDS,createRunWords,draftParts,dropDraft,hasDraft} from './step-one.mjs';
 import {createReadyExamples,leftRunning,showLeftRunning} from './ready-examples.mjs';
-import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows} from './not-done.mjs';
+import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows,unverifiedLead,pendingLead} from './not-done.mjs';
 import {linkedAccountLine} from './link-account.mjs';
 import {createReferenceConsent} from './reference-consent.mjs';
 import {memberStudio,studioDrafts,fitoutText} from './member-studio.mjs';
@@ -791,6 +791,7 @@ function approvalBlocker(){
   if(!packet||!state)return {text:''};
   if(pendingJob)return {text:'انتظر انتهاء المهمة الحالية قبل الاعتماد.'};
   if(!headRevisionSelected())return {text:'هذه نسخة سابقة للقراءة فقط. الاعتماد يكون لآخر نسخة؛ استعد هذه النسخة كمسودة جديدة إن أردت اعتمادها.'};
+  if(state.authority?.brief_match_block)return {text:state.authority.brief_match_block};
   const grader=state.authority?.grader;
   if(state.authority?.can_approve_concept===true&&grader)return {text:'الفحوصات التخطيطية جاهزة، لكن المراجع الآلي المستقل '+(grader.verdict==='rejected'?'رفض هذا التصميم':'لم يكمل التحقق من هذا التصميم')+'. اقرأ السبب أدناه، ولا يُعتمد إلا بإقرارك.'+(differences?.missing()?' '+READ_FIRST:'')};
   if(state.authority?.can_approve_concept===true)return {text:differences?.missing()?READ_FIRST:state.authority.source_transcription===true?TRANSCRIPTION.ready:'الفحوصات التخطيطية جاهزة للمراجعة والاعتماد المبدئي.'};
@@ -864,7 +865,8 @@ function syncApproval() {
   // Review 2026-12-01 (#2): a design the independent grader rejected or did not finish
   // is approved only with the owner's own acknowledgement (the server checks it too).
   const grader=!approvedRow&&head?graderVerdict():null,ackRow=$('cwGraderAckRow');
-  ackRow.hidden=!grader;
+  ackRow.hidden=!grader||!!state?.authority?.brief_match_block;
+  if(state?.authority?.brief_match_block)$('cwApproveConfirmRow').hidden=true;
   if(grader){
     const rejected=grader.verdict==='rejected';
     $('cwGraderWhy').textContent=rejected?'رفض المراجع الآلي المستقل هذا التصميم:':'لم يكمل المراجع الآلي المستقل التحقق من هذا التصميم:';
@@ -976,7 +978,7 @@ async function renderState(data, {keepStep=false}={}) {
   $('cwEditApprovalConfirm').checked=false;$('cwEditApprovalNotice').classList.remove('cw-asked');
   $('cwEditApprovalNotice').hidden=!data.history?.some(v=>v.revision_id===data.revision_id&&v.state==='APPROVED');
   $('cwAssumptionsCard').hidden=!fillAssumptions($('cwAssumptions'),data,ownerText);
-  fillNotDone($('cwNotDone'),$('cwNotDoneLead'),$('cwNotDoneList'),data.not_done,NOT_DONE_LEAD);
+  fillNotDone($('cwNotDone'),$('cwNotDoneLead'),$('cwNotDoneList'),data.not_done,data.authority?.brief_match_block?pendingLead:NOT_DONE_LEAD);
   fillRecord($('cwNotDone'),data,row=>run(()=>acceptRepair(row)));
   planUpload?.review(data);
   const details=contextDefaultsText(data.object_actions,packet?.revision);
@@ -1512,7 +1514,8 @@ function drawSiteFeatures(site,extent,rooms=[],layout=null,industrial){
   for(const [index,f] of drawn.entries()){
     const [x,z,w,d]=f.rect,car=f.kind==='paving'&&parked.has(key(f.name,f.rect)),[fill,stroke]=SITE_STYLE[car?'parking':f.kind]||SITE_STYLE.green;
     const g=svg('g',{class:'cw-site-feature','data-site-feature':car?'parking':f.kind},plan);
-    svg('rect',{x,y:z,width:w,height:d,fill,stroke,'stroke-width':.05,'stroke-dasharray':['paving','pool','ramp','steps'].includes(f.kind)?'none':'.25 .15'},g);
+    const paint=f.clear_glass?'#8abac6':f.site_form?({leaf:'#a26029',canopy:'#eeeeee'}[f.site_form]||'#625951'):fill;
+    svg('rect',{x,y:z,width:w,height:d,fill:paint,stroke,'stroke-width':.05,'stroke-dasharray':f.site_form||['paving','pool','ramp','steps'].includes(f.kind)?'none':'.25 .15'},g);
     const access=f.kind==='ramp'||f.kind==='steps';
     if(access)accessMarks(f,site,g);
     const name=f.kind==='pool'?(f.name||'مسبح')+' '+w+' × '+d+' م':car?(f.name||'مواقف السيارات'):f.name;
@@ -1574,7 +1577,7 @@ async function refresh(rid, keepStep=false) {
 }
 // ``held`` (a full design's start only): {lead, items, more}, what the review will
 // hold the design to, one line each; notDone (B6): what ACS will not do, with «تعديل الطلب».
-function confirmPaid(text,go,title='بدء توليد بالذكاء الاصطناعي؟',held=null,notDone=held?.notDone||[],kind=''){
+function confirmPaid(text,go,title='بدء توليد بالذكاء الاصطناعي؟',held=null,notDone=held?.notDone||[],kind='',strict=false){
   text=kind+text;
   const dialog=$('cwPaidConfirm');$('cwPaidConfirmTitle').textContent=title;
   // With no description it is the drawing and the boxes that are sent, not «وصفك».
@@ -1588,9 +1591,10 @@ function confirmPaid(text,go,title='بدء توليد بالذكاء الاصط�
   $('cwPaidConfirmHeldLead').textContent=held?.lead||'';$('cwPaidConfirmHeldLead').hidden=!held?.lead;
   for(const item of held?.items||[])el('li',item,list);
   list.hidden=!list.children.length;$('cwPaidConfirmMore').textContent=held?.more||'';
-  const lines=fillNotDone($('cwPaidConfirmNotDone'),$('cwPaidConfirmNotDoneLead'),$('cwPaidConfirmNotDoneList'),notDone,notDoneLead),doubts=held?.doubts||[];
+  const explain=strict?unverifiedLead:notDoneLead;
+  const lines=fillNotDone($('cwPaidConfirmNotDone'),$('cwPaidConfirmNotDoneLead'),$('cwPaidConfirmNotDoneList'),notDone,explain),doubts=held?.doubts||[];
   fillDoubts($('cwPaidConfirmDoubts'),held,$('cwConfirmGenerate'),$('cwEditRequest'));$('cwEditRequest').hidden=!lines.length&&!doubts.length;
-  if(typeof dialog.showModal!=='function')return Promise.resolve(window.confirm(doubts.length?[...doubts,text].join('\n'):lines.length?text+'\n'+notDoneLead(lines.length,notDone.some(i=>i?.unread))+'\n'+lines.join('\n'):text));
+  if(typeof dialog.showModal!=='function')return Promise.resolve(window.confirm(doubts.length?[...doubts,text].join('\n'):lines.length?text+'\n'+explain(lines.length,notDone.some(i=>i?.unread))+'\n'+lines.join('\n'):text));
   return new Promise(resolve=>{dialog.returnValue='';dialog.addEventListener('close',()=>{if(dialog.returnValue==='edit')editRequest();resolve(dialog.returnValue==='go');},{once:true});dialog.showModal();$('cwCancelGenerate').focus({preventScroll:true});dialog.scrollTop=0;});
 }
 // «تعديل الطلب»: back to his description, nothing started.
@@ -1674,7 +1678,7 @@ async function generation(option) {
   if(named.length)body.typed_lines=named;
   const asked=quickDoubts(said,typedNote(off?typed:{...typed,lines:[]},!!source.source_id));
   if(said.length)body.as_written=said;
-  if(!await confirmPaid(read?read.text:'سيبدأ إعداد '+name+'. يستغرق عادةً من ثلاث إلى عشر دقائق، ونحو ربع ساعة لمبنى من ثلاثة أدوار. التكلفة: حتى '+requestsText(body.max_provider_calls)+' للذكاء الاصطناعي، '+FREE_TRIAL+'؛ هذا حد أعلى ولا يُستخدم منه إلا ما يلزم. يمكنك مغادرة الصفحة والعودة لمتابعته.',read?read.go:'ابدأ التوليد',read?.title,asked,missing)){status(read?'لم تبدأ القراءة، ولم يُستخدم أي طلب للذكاء الاصطناعي.':'لم يبدأ التوليد، ولم يُستخدم أي طلب للذكاء الاصطناعي.');return;}
+  if(!await confirmPaid(read?read.text:'يفحص التوليد السريع البنود المقيسة، وقد تبقى تفاصيل في وصفك دون تحقق. لتصميم مخصص اختر التصميم الكامل إن كان متاحًا. سيبدأ إعداد '+name+'. يستغرق عادةً من ثلاث إلى عشر دقائق، ونحو ربع ساعة لمبنى من ثلاثة أدوار. التكلفة: حتى '+requestsText(body.max_provider_calls)+' للذكاء الاصطناعي، '+FREE_TRIAL+'؛ هذا حد أعلى ولا يُستخدم منه إلا ما يلزم. يمكنك مغادرة الصفحة والعودة لمتابعته.',read?read.go:'ابدأ التوليد',read?.title,asked,missing)){status(read?'لم تبدأ القراءة، ولم يُستخدم أي طلب للذكاء الاصطناعي.':'لم يبدأ التوليد، ولم يُستخدم أي طلب للذكاء الاصطناعي.');return;}
   Object.assign(body,plot);
   // A difference the server finds and he was not shown (the free listing did not answer) is asked the same
   // way, and his yes sends the start again: after a yes he is never sent back to rewrite his words.
@@ -1774,7 +1778,7 @@ async function designFull(){
   const note=typedNote(typed,false,!!brief);
   const holds=brief||stated.requirements.length||note?await designHeld(api,sent,stated.requirements,source,doubts,note,!!brief,[...typed.lines,...typed.same]):null;
   const kind=typePick.line(),go=uploaded?confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds,undefined,kind)
-    :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds,undefined,kind);
+    :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds,undefined,kind,true);
   const notStarted=()=>status('لم يبدأ التصميم. '+(uploaded?'مخططك المرفوع محفوظ في مشروعك'+keptHere(brief):BRIEF_KEPT_HERE));
   if(!await go){
     // «أعدّل وصفي»: the open question comes up beside the description, or the doubt is said there.
@@ -1791,7 +1795,7 @@ async function designFull(){
   let found=null;
   do{
   if(found){
-    if(!await confirmPaid('وجدنا هذا عند إرسال طلبك، ولم يبدأ شيء بعد.','ابدأ التصميم الكامل','بدء التصميم الكامل؟',designDoubt(found),undefined,kind)){notStarted();return;}
+    if(!await confirmPaid('وجدنا هذا عند إرسال طلبك، ولم يبدأ شيء بعد.','ابدأ التصميم الكامل','بدء التصميم الكامل؟',designDoubt(found),undefined,kind,!uploaded)){notStarted();return;}
     body.as_written=[...(body.as_written||[]),found];body.job_id=crypto.randomUUID();found=null;
   }
   beginJob(body.job_id,null,false,true);
@@ -2297,6 +2301,7 @@ async function handleJob(job) {
       }catch(e){}
     }
     const notes=job.kind==='design'?designNotices(job.notices):[];
+    const hold=state?.authority?.brief_match_block?' هذه نسخة مسودة. الاعتماد متوقف. '+state.authority.brief_match_block:'';
     // A plan read kept as a draft to correct (live 2026-11-30): said, not only in the assumptions.
     const draft=job.kind!=='design'&&(state?.planning_assumptions||[]).some(t=>typeof t==='string'&&t.includes('مسودة تحتاج تصحيحك'));
     if(draft){status('حُفظت قراءة مخططك كمسودة تحتاج تصحيحك: بعض الغرف قُصّت حيث تداخلت قراءتها، وأسماؤها في «افتراضات التصميم». صحّحها من محرر الغرف مقابل الأصل قبل الاعتماد.'+used);setBusy(false);return;}
@@ -2311,12 +2316,16 @@ async function handleJob(job) {
       status('تم حفظ المخطط كمسودة للنسخة '+packet.revision.version+'. '+fitoutText(state.edit_preview)+' راجعها قبل الاعتماد.'+used);
       setBusy(false);return;
     }
-    // What the version does not show of his words, as they were read: said where he reads it, never as a stop.
+    // Show the actual approval decision alongside the reported differences.
     const unread=(state?.differences||[]).length;
     if(unread&&job.kind!=='chat_edit'){
-      status(savedWithDifferences(unread,state.authority?.can_approve_concept!==true)+(notes.length?' وانتبه: '+notes.join(' '):'')+(job.kind==='design'?' وملفات التصميم (PDF وAutoCAD والمجسم والتقرير) في «ملفات التصميم».'+later:used));setBusy(false);return;
+      status(savedWithDifferences(unread,state.authority?.can_approve_concept!==true)+(notes.length?' وانتبه: '+notes.join(' '):'')+(job.kind==='design'?' وملفات التصميم (PDF وAutoCAD والمجسم والتقرير) في «ملفات التصميم».'+later:used)+hold);setBusy(false);return;
     }
     if(unread)used=' و'+waitingInApproval(unread)+used;
+    if(hold&&job.kind==='design'){
+      status('اكتمل التصميم الكامل وحُفظ كنسخة جديدة'+(notes.length?'، وقبل اعتماده انتبه: '+notes.join(' '):'.')+hold+' الملفات في «ملفات التصميم».'+later);
+      setBusy(false);return;
+    }
     status(job.kind==='design'?(notes.length?'اكتمل التصميم الكامل وحُفظ كنسخة جديدة، وقبل اعتماده انتبه: '+notes.join(' ')+' التفاصيل وملفاته في «ملفات التصميم».':'اكتمل التصميم الكامل وحُفظ كنسخة جديدة. راجعه واعتمده، وملفاته (PDF وAutoCAD والمجسم والتقرير) في «ملفات التصميم».')+later:(comparisonShown?'تم حفظ المخطط سحابيًا وعرض أثره المقاس من نسخة المصدر الدقيقة. راجعه قبل الاعتماد.':'تم حفظ المخطط سحابيًا. راجعه قبل الاعتماد.')+used);setBusy(false);return;
   }
   if(job.choice&&job.choice.kind==='generated_version'){
@@ -2861,7 +2870,7 @@ function mount(){
     const refused=upfrontRefusal(confirmedProgram);if(refused){backToPlot();status(refusalLine(refused),true);return;}}
     root.querySelector('.cw-options').hidden=uploaded;sourceGenerate.hidden=!uploaded;planUpload.step2(uploaded);step(2,{record:true});status(uploaded?planUpload.named(source)+' ابدأ قراءة المخطط عندما تكون جاهزًا.':'اختر بديلًا لنبدأ؛ ستراجعه قبل الاعتماد.'+(note?' '+note:''),false,{toast:false});}catch(err){safeError(err,e.submitter);}});
   const designer=el('section',null,null,'cw-card cw-designer');designer.id='cwDesigner';designer.hidden=true;designer.setAttribute('aria-labelledby','cwDesignerTitle');
-  designer.innerHTML='<details><summary id="cwDesignerTitle">صمّم بالذكاء الاصطناعي · ماذا ستحصل عليه؟</summary><ul class="cw-designer-points"><li>يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد وملف AutoCAD.</li><li>يراجع التصميم ويوضّح افتراضاته في تقرير.</li></ul></details><p class="cw-muted cw-designer-concept">النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>';
+  designer.innerHTML='<details><summary id="cwDesignerTitle">صمّم بالذكاء الاصطناعي · ماذا ستحصل عليه؟</summary><ul class="cw-designer-points"><li>يبدأ من وصفك ويستعين بما يطابقه من المراجع السعودية المتاحة. راجع أي فروق قبل اعتماد التصميم.</li><li>يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد وملف AutoCAD.</li><li>يراجع التصميم ويوضّح افتراضاته في تقرير.</li></ul></details><p class="cw-muted cw-designer-concept">النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>';
   const designButton=el('button','صمّم المشروع بالكامل',designer,'cw-primary');designButton.id='cwDesignFull';designButton.type='button';designButton.dataset.mutate='';
   designButton.addEventListener('click',()=>run(designFull));
   const designLabel=()=>{designButton.textContent=$('cwStartMode')?.value==='upload'?'صمّم المشروع من مخططي المرفوع':'صمّم المشروع بالكامل';};
@@ -3070,7 +3079,10 @@ async function start(){
     await projectList();
     showLeftRunning($('cwLeftRunning'),projectId,goToProject);
     await examples.load();
-    offerGuest?.(briefEditor,editRequest);
+    offerGuest?.(briefEditor,()=>{
+      if(state?.designer_enabled===true)quickOpen(false);
+      editRequest();
+    });
     // QA 2026-11-29: after a deletion the next project opened with no word of it.
     // The banner names the project deleted and the one now open.
     let deleted=null;try{deleted=sessionStorage.getItem('acs_project_deleted');sessionStorage.removeItem('acs_project_deleted');}catch(e){}

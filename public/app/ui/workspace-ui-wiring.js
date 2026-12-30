@@ -5,7 +5,7 @@
    ============================================================ */
 import { COLOR_SWATCH, swatchClass } from './finish-palette.mjs';
 import { createShownDesign } from './shown-design.mjs';
-import { attachAlbumViews, streetFront } from './album-views.mjs';
+import { attachAlbumViews, streetFront, localBarriers, withLocalBarriers } from './album-views.mjs';
 import { openPresentationBoard, boardShot, boardFurnishings, furnitureDetails } from './presentation-board.mjs';
 import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
@@ -14,7 +14,7 @@ import { createSurfaceTextures } from '../render/surface-textures.mjs';
 import { glbInImageOrder } from '../core/glb-order.mjs';
 import { _sMaterialName, archDoorConnectsConfirmed, archElementById, archSharedWallBetween, archSummary, compileArchitecture, compileFls, compileMep, compileStructure, flsAudit, flsEgressFacts, flsElementById, flsRenderItems, flsRuleInputs, flsSummary, mepElementById, mepInterferences, mepRenderItems, mepRuleInputs, mepSummary, mepSystemById, structElementById, structGridToWorld, structRenderItems, structRuleInputs, structSummary, suggestStructuralGrid } from '../core/disciplines.js';
 import { activeOccupancyPacks, addOccupancyClassification, aggregateRuleResults, allRules, assessCandidate, auditOccupancy, canonicalBuilding, canonicalProject, checkResultIntegrity, declareOccupancy, evaluateProject, evaluateRule, evaluateRuleSet, exportOccupancy, exportSnapshot, fragmentsOf, ingCandidate, ingRulePack, ingestAuditExport, ingestStoreIssues, modelHash, modelRevision, occClassification, occPack, occPacks, occupancyIndex, occupancyIssues, regulatoryRuleCount, resolveActiveRules, resolveOccupancy, resolveSubject, revisionDiff, ruleDefinitionHash, ruleIssues, ruleMatches, ruleSetById, ruleSets, ruleSources, snapshotResult, staleResults, suggestOccupancyFromProgram, validateRule, verifyCandidate, verifyOccupancy, verifyOccupancyPack, verifyPack } from '../core/standards.js';
-import { ACS_PROJECT_CODE_CONTEXT, RoomEnvironment, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, requestedFloorsFromText, stampMeta, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel, warehouseSample } from '../core/viewer.js';
+import { ACS_PROJECT_CODE_CONTEXT, RoomEnvironment, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, requestedFloorsFromText, stampMeta, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
 import { givenNames, seedOf, stageBuilding } from '../render/staging-plan.mjs';
 import { createStaging, fitPoolPlot, showRoomSurfaces } from '../render/staging.mjs';
 import { createOutdoors, finishBuilding, faceSun, measured } from '../render/outdoors.mjs';
@@ -24,8 +24,8 @@ import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { STAIR_CAVEAT, STAIR_IN_FILE, STAIR_REASONS } from '../core/stair-words.mjs';
 import { arrivingParts, groundOpenings, stairPart, stairStand, stairwells, walkedStair } from '../core/stair-parts.mjs';
-import { apartmentFromBrief, apartmentFromRevision, apartmentSample, askForCourt, askHalfSize, sampleDrawn, storeysNotDrawn } from '../core/local-apartment.mjs';
-import { NO_BUILDING_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, overTheDrawn, statesProgram } from '../core/written-change.mjs';
+import { apartmentFromBrief, apartmentFromRevision, apartmentSample, askForCourt, askHalfSize, askWarehouseShape, askWarehouseStoreys, askWarehouseZones, storeysNotDrawn } from '../core/local-apartment.mjs';
+import { NO_BUILDING_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, overTheDrawn, statesProgram, warehouseResize } from '../core/written-change.mjs';
 import { namedType } from '../core/building-type.mjs';
 import { sampleKind, villaSample } from '../core/villa-sample.mjs';
 import { assumeDoors, doorsSaid, dxfNotes, readDxfPlan, roomsFromList, SIGNED_IN_PATH, storeysAr, tooLarge, unitSaid } from '../core/plan-import.mjs';
@@ -2142,7 +2142,9 @@ window.ACS.studioStill=(ratio,read)=>{
 };
 // Use the studio's own geometry, never a second copy of the project. A separate
 // lens leaves OrbitControls, the phone's view offset and a focused room alone.
-window.ACS.studioAlbum=current=>{
+window.ACS.studioAlbum=current=>studioCameras(current,false);
+window.ACS.studioSavedViews=current=>studioCameras(current,true);
+function studioCameras(current,local){
   const building=lastBuilding;
   if(!model||!building||!window.ACS.memberStudio)return null;
   const rooms=[],pools=[],obstacles=[];
@@ -2170,6 +2172,7 @@ window.ACS.studioAlbum=current=>{
   const front=streetFront({streets})||new THREE.Vector3(0,0,1);
   const lens=new THREE.PerspectiveCamera(43,camera.aspect,.05,Math.max(camera.far,bounds.r*20));
   const valid=()=>current()&&lastBuilding===building&&model&&!guestContextLost;
+  const barriers=local?localBarriers(building.site,SCENE_LIMITS.max_generator_span_m):null;
   let active;
   const views=attachAlbumViews({acsStill(ratio,read){
     if(!valid()||renderer.xr.isPresenting||walkState.active)return null;
@@ -2183,7 +2186,8 @@ window.ACS.studioAlbum=current=>{
       updateVis();
       headLamp.intensity=active.lamp?.intensity||0;
       if(active.lamp)headLamp.position.copy(active.lamp.position);
-      renderer.setPixelRatio(ratio);renderer.render(scene,lens);
+      renderer.setPixelRatio(ratio);
+      withLocalBarriers(scene,barriers,()=>renderer.render(scene,lens));
       return read(renderer.domElement);
     }finally{
       for(const h of highlights)h.visible=true;
@@ -2191,7 +2195,8 @@ window.ACS.studioAlbum=current=>{
       headLamp.intensity=previous.lamp;headLamp.position.copy(previous.at);
       renderer.setPixelRatio(previous.ratio);updateVis();guestFrames.request();
     }
-  }},{camera:lens,render:()=>{},prepare:view=>{active=view;},scene:()=>{
+  }},{camera:lens,saved:local?{views:building.meta?.views,site:building.site}:null,
+    render:()=>{},prepare:view=>{active=view;},scene:()=>{
     obstacles.length=0;
     for(const pieces of [stagingOn&&guestStaging?.colliders,approvedShown?.pieces])for(const c of pieces||[]){
       if(c.floor==='F'+level.index)obstacles.push({level:level.index,box:new THREE.Box3(
@@ -2199,7 +2204,7 @@ window.ACS.studioAlbum=current=>{
     }
     return {built,front,ground,pools,rooms,obstacles,gate:gate&&box(gate.rect,ground,2.4)};
   }});
-  return {list:()=>valid()?views.list():[],still(name,ratio,read){
+  return {...(local?{barriers:barriers.length}:{}),list:()=>valid()?views.list():[],still(name,ratio,read){
     lens.aspect=camera.aspect;
     return valid()?views.still(name,ratio,read):null;
   }};
@@ -2331,10 +2336,31 @@ function localFormValues(){
   return {width:value('bldW'),depth:value('bldD'),levels:value('nFloors'),plotWidth:value('siteW'),plotDepth:value('siteD'),
     prefer:{...(window.ACS?.guestFieldPreference||{})}};
 }
+// Questions and cancelled confirmations must leave both the previous drawing and its report intact.
+function drawLocal(candidate,txt){
+  const previous=__ACS_SHARED.LAST_REQUEST_TEXT;
+  __ACS_SHARED.LAST_REQUEST_TEXT=txt;
+  let building;
+  try{ building=applyLocalEdit(candidate,{generated:true}); }
+  catch(error){ __ACS_SHARED.LAST_REQUEST_TEXT=previous; throw error; }
+  const meta=candidate.meta;
+  if(meta?.acs_apartment) showCoverage([],[],meta.acs_apartment.assumptions.join(' '));
+  if(meta?.acs_warehouse){
+    showCoverage(meta.requirements,meta.added,null,meta.excluded);
+    const box=document.getElementById('reportBox');
+    if(box&&meta.acs_warehouse.size_note){
+      const lead=document.createElement('div');lead.id='warehouseSizeNote';lead.className='rq warn';
+      lead.textContent=meta.acs_warehouse.size_note;box.prepend(lead);box.classList.add('on');
+    }
+  }
+  return building;
+}
 /* المولّد المحلي الموحّد: يخدم «وصف نصّي» و«سريع» و«ملفات» بنفس القدرات */
-function buildLocal(txt,W,D,nF,form=localFormValues()){
+// Keep the accepted program private to this exact local model. Never reuse the
+// last text box value across another project, an example, or a failed edit.
+const warehousePrograms=new WeakMap();
+function buildLocal(txt,W,D,nF,form=localFormValues(),resize=null){
   const t=pickedType(txt);
-  __ACS_SHARED.LAST_REQUEST_TEXT = txt||'';            // للتحقّق من ادّعاءات التقرير مقابل طلب العميل
   const selectedProgram=selectedType(txt);
   if(selectedProgram==='auto'||selectedProgram==='residential'){
     // The apartment reads building size and floors from the text or the visitor's
@@ -2343,41 +2369,24 @@ function buildLocal(txt,W,D,nF,form=localFormValues()){
     if(apartment) return apartment;
   }
   const oi=objectsFromText(txt);          // بشر/روبوتات/رافعات… من طلب العميل — لا تُسقَط
-  if(isIndustrialProgram(t)){            // مسار البرنامج الصناعي (مستودع/مصنع/…) — واحد من عدّة برامج
+  // Industrial is a broad category. The warehouse layout has no production lines for a factory.
+  if(isIndustrialProgram(t)&&t!=='factory'&&namedType(txt)!=='factory'){
     const T=normDigits(txt||'');
     const m=T.match(/(\d{2,4})\s*[×xX*]\s*(\d{2,4})/);            // «120x80» في النص يغلب الحقول
     const w=m?+m[1]:W, d=m?+m[2]:D;
     const clear=warehouseClearHeight(T);       // «الارتفاع الصافي 11 متر» ارتفاعٌ لا عدد مستويات
     const strict=!!(document.getElementById('strictMode')||{}).checked;
     /* الأولوية المطلقة لوصف العميل: نبني ما ذكره هو فقط، بأعداده ومقاساته */
-    const ft=warehouseFromText(txt,w,d,{clear:clear,strict:strict,form,shapes:[...statedShapes(txt),...statedFeatures(txt)]});
+    const shapes=[...statedShapes(txt),...statedFeatures(txt)];
+    if(window.ACS.guest)askWarehouseShape(shapes);
+    const ft=warehouseFromText(txt,w,d,{clear,strict,form,shapes,resize});
     if(ft){
       attachObjects(ft.building, oi.objects);
-      const reqs=ft.coverage.concat(objCoverage(oi.objects)),
-            exc=(ft.excluded||[]).concat(oi.excluded);
       // meta already holds zone coverage/excluded/added — add only the object-level items
       stampMeta(ft.building,'warehouse',objCoverage(oi.objects),oi.excluded,[]);
-      showCoverage(reqs, ft.added, null, exc);
-      // مقاس المبنى وسببه سطرٌ صريح في رأس التقرير، لا افتراضٌ بين الافتراضات
-      const box=document.getElementById('reportBox');
-      if(box&&ft.sizeNote){const lead=document.createElement('div');lead.id='warehouseSizeNote';lead.className='rq warn';
-        lead.textContent=ft.sizeNote;box.prepend(lead);box.classList.add('on');}
       return ft.building;
     }
-    /* لم يذكر أي منطقة صناعية معروفة → لكن قد يكون ذكر عناصر (عمّال/رافعات) فلا نُسقِطها */
-    const wm=warehouseSample(txt,form,W,D,{clear:clear||12});
-    if(oi.objects.length){
-      attachObjects(wm, oi.objects);
-      const reqs=objCoverage(oi.objects);
-      stampMeta(wm,'warehouse',reqs,oi.excluded,[]);
-      showCoverage(reqs, [], null, oi.excluded);
-      return wm;
-    }
-    stampMeta(wm,'warehouse',[],oi.excluded,[]);
-    showCoverage([], [], 'لم أتعرّف على مناطق في وصفك لأبنيها. اذكر ما تريده '
-      +'(أرصفة، تخزين بالتات، أرفف، التقاط، تغليف، فرز، شحن، مكاتب، صيانة…) '
-      +'بأعداده ومقاساته، وسأبني ما ذكرتَه وحده. أو جرّب «مثال: مستودع 120×80» للاطّلاع.');
-    return wm;
+    askWarehouseZones();
   }
   /* A list of rooms is not a building this device can design. Packed in a row and
      repeated on every storey above a lobby nobody asked for, it drew doors that open
@@ -2407,8 +2416,15 @@ document.getElementById('genText').onclick=()=>{
       question:error.question===true,missing:error.missing||[],conflicts:error.conflicts||[],
       unsupported:error.code==='LOCAL_PROGRAM_UNSUPPORTED',proposal:error.proposal||null,answers:error.answers,designer:error.designer===true}}));
   };
-  let candidate;
-  try { candidate=buildLocal(txt,W,D,nF); }
+  let candidate,program=txt;
+  try {
+    const previous=window.ACS.guest&&warehousePrograms.get(lastBuilding);
+    const resize=window.ACS.guest&&warehouseResize(txt,lastBuilding,!!previous);
+    if(resize){
+      program=previous;
+      candidate=buildLocal(program,W,D,nF,localFormValues(),resize);
+    } else candidate=buildLocal(txt,W,D,nF);
+  }
   catch(error) {
     // Only words this page found no building in, and no storeys, flats or size of a new one, are answered as a change. Its own reason (a size, a count of storeys or
     // flats, a shape) is told as it is, with the way to the designer where it has one (checker, 27 December).
@@ -2422,12 +2438,14 @@ document.getElementById('genText').onclick=()=>{
     const form=localFormValues();
     askHalfSize(form,candidate);
     const picked=document.getElementById('bType'),kept=(picked?.value||'auto')===selectedType(txt);
-    const note=[kept?'':'رسمنا المبنى الذي يذكره وصفك، لا النوع المختار في القائمة.',sampleDrawn(candidate),
-      storeysNotDrawn(Math.max(+form.levels||0,requestedFloorsFromText(txt)||0),candidate)].filter(Boolean).join(' ');
+    const storeys=storeysNotDrawn(Math.max(+form.levels||0,requestedFloorsFromText(txt)||0),candidate);
+    if(window.ACS.guest)askWarehouseStoreys(storeys);
+    const note=[kept?'':'رسمنا المبنى الذي يذكره وصفك، لا النوع المختار في القائمة.',storeys].filter(Boolean).join(' ');
     const draw=()=>{
       try {
-        const building=applyLocalEdit(candidate,{generated:true});
-        if(candidate.meta?.acs_apartment) showCoverage([],[],candidate.meta.acs_apartment.assumptions.join(' '));
+        const building=drawLocal(candidate,txt);
+        if(window.ACS.guest&&candidate.meta?.acs_warehouse&&!candidate.meta.acs_warehouse.sample)
+          warehousePrograms.set(building,program);
         if(!kept)picked.value='auto';
         window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:{ok:true,building,note}}));
       } catch(error) { failed(error); }
@@ -2436,6 +2454,10 @@ document.getElementById('genText').onclick=()=>{
     if(window.ACS.guest&&candidate?.meta?.acs_apartment?.source==='local_brief'&&window.ACS.confirmGuestApartment){
       statusEl.textContent='راجع ما فهمناه، ثم اضغط «ارسم».';
       window.ACS.confirmGuestApartment(candidate,draw);
+    } else if(window.ACS.guest&&candidate?.meta?.acs_warehouse&&program===txt&&window.ACS.confirmGuestWarehouse){
+      // Only incoming descriptions need a new review. A size edit already
+      // carries the previous accepted program and has its own choice of scope.
+      window.ACS.confirmGuestWarehouse(candidate,draw);
     } else draw();
   } catch(error) { failed(error); }
 };
@@ -2978,7 +3000,7 @@ async function acsGenerateFromServer(){
         nF=+document.getElementById('nFloors').value||3;
   const localOnDemand=()=>{
     statusEl.textContent='⚠ نموذج محلي تقريبي — ليس ناتج محرّك الفهم.';
-    try{ const built=buildLocal(txt,W,D,nF); applyLocalEdit(built,{generated:true}); statusEl.textContent=[statusEl.textContent,sampleDrawn(built)].filter(Boolean).join(' '); }catch(e){ statusEl.textContent=localGenerationError(e); }
+    try{ const built=buildLocal(txt,W,D,nF); drawLocal(built,txt); }catch(e){ statusEl.textContent=localGenerationError(e); }
   };
   /* KI-25/F-45 · تذكرة الجيل تُسحب قبل النداء. أي نداء يبدأ بعدها يُبطلها،
      فردُّ النداء الأقدم يصل ويُهمَل بدل أن يكتب فوق نموذج أحدث منه. */

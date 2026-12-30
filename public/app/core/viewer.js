@@ -10,6 +10,7 @@ import { hasStairForms, liftThing, resolveStairGeometry, stairConnections } from
 import * as RoomShape from './room-shape.mjs';
 import { openAir, upperWalls, warehouseEnvelope } from './room-dimensions.mjs';
 import * as SG from './storey-geometry.mjs';
+import { ZONE_LIB } from './warehouse-zones.mjs';
 import { OBJ_AR, OBJ_LIB, PLAN_KINDS, STALL_PAINT } from '../generated/object-library.mjs';
 import { objKind, objMaterial, rampClimb, rampTop, stallLines } from './object-kinds.mjs';
 
@@ -1886,87 +1887,6 @@ function warehouseExampleSite(model,env,rooms) {
    يبني فقط المناطق التي ذكرها العميل، بأعداده ومقاساته، ولا يُقحم غيرها.
    يعيد {building, coverage} حيث coverage تُظهر لكل بند أين نُفّذ.
    ================================================================== */
-const ZONE_LIB=[
-  // band = ترتيب تدفّق العمل من الشمال (0) للجنوب (5)
-  {id:'inbound_docks',   ar:'أرصفة الاستلام',      role:'receiving',   band:0,
-   re:/استلام|نستلم|يستلم|تستلم|استقبال|وارد|تفريغ|inbound|receiv/i, kind:'dock'},
-  {id:'unloading',       ar:'التفريغ السريع',       role:'receiving',   band:0,
-   re:/تفريغ سريع|unload|رافعة يدوية|pallet ?jack/i, kind:'unload'},
-  // «تجهيز الوارد/الاستلام» وحده تجهيز الوارد؛ أي «تجهيز» آخر («تجهيز الطلبات/الشحنات»،
-  // «منطقة تجهيز وشحن») تجهيزٌ للصادر يُقرأ في warehouseFromText (المراجعة ٠٦).
-  {id:'inbound_staging', ar:'تجهيز الوارد',         role:'receiving',   band:1,
-   re:/(?:تجهيز|staging)\s*(?:لل|ال|ل)?(?:وارد|استلام|مستلم)|(?:inbound|receiving)\s+staging|انتظار الوارد|فرز أولي|مرقّم|مرقم/i, kind:'staging'},
-  {id:'qc_inspection',   ar:'فحص الجودة',           role:'qc',          band:1,
-   re:/فحص|جودة|تفتيش|inspect|quality|qc\b|رفض/i, kind:'inspect'},
-  {id:'crossdock',       ar:'كروس دوك',             role:'crossdock',   band:1,
-   re:/كروس|cross ?dock|عبور مباشر/i, kind:'cross'},
-  // «راكات» «رفوف» «رفوف تخزين» «أرفف» وحدها رفوف بالتات (قرار المالك، المراجعة ٠٢)؛
-  // الموصوفة بنوعٍ آخر («أرفف متوسطة»، «رفوف انسيابية»، «رفوف التقاط») لمنطقتها.
-  {id:'pallet_storage',  ar:'تخزين بالتات',         role:'storage',     band:2,
-   re:/بالت|pallet|رفوف ثقيلة|تخزين ضخم|bulk|رفوف عالية|راكات|(?:أرفف|ارفف|رفوف)(?!\s*(?:ال|لل)?(?:انسياب|متوسط|التقاط|خفيف|صغير|كرتون|صناديق|عرض))/i, kind:'rack', rack:'pallet'},
-  {id:'shelf_storage',   ar:'أرفف متوسطة',          role:'shelf',       band:2,
-   re:/shelf|shelving|متوسط/i, kind:'rack', rack:'shelf'},
-  {id:'bin_storage',     ar:'صناديق صغيرة',         role:'bin',         band:2,
-   re:/صناديق|بن\b|bin |قطع صغيرة|كثافة عالية|high ?density/i, kind:'rack', rack:'bin'},
-  {id:'flow_racks',      ar:'رفوف انسيابية',        role:'storage',     band:2,
-   re:/انسياب|flow ?rack|جاذبية|carton ?flow/i, kind:'rack', rack:'flow'},
-  {id:'cold_storage',    ar:'تخزين مبرّد',          role:'storage',     band:2,
-   re:/مبرد|مبرّد|تبريد|مجمد|cold|freez|chill/i, kind:'rack', rack:'pallet', color:'#38bdf8'},
-  {id:'replenishment',   ar:'ممر التعبئة',          role:'circulation', band:2,
-   re:/تعبئة|replenish|إعادة تزويد|اتجاه واحد|one ?way/i, kind:'aisle'},
-  {id:'batch_picking',   ar:'التقاط بالدفعات',      role:'picking',     band:3,
-   re:/دفعات|batch/i, kind:'pick', rack:'shelf'},
-  {id:'wave_picking',    ar:'التقاط بالموجات',      role:'wave',        band:3,
-   re:/موجات|wave|pick ?to ?light|بيك تو لايت/i, kind:'pick', rack:'flow', ptl:true},
-  {id:'zone_picking',    ar:'التقاط بالمناطق',      role:'zone_pick',   band:3,
-   re:/التقاط بالمناطق|zone ?pick|حسب الفئة/i, kind:'pick', rack:'shelf'},
-  {id:'amr_field',       ar:'مسارات الروبوت',       role:'robot',       band:3,
-   re:/روبوت|robot|amr|agv|آلي ذاتي|شحن روبوت/i, kind:'amr'},
-  {id:'picking',         ar:'الالتقاط',             role:'picking',     band:3,
-   re:/التقاط|pick|تجميع الطلب|order pick/i, kind:'pick', rack:'bin'},
-  {id:'packing',         ar:'التغليف',              role:'packing',     band:4,
-   re:/تغليف|تعبئة الطلب|pack(?!et)|كرتون|تغليق/i, kind:'station', sta:'pack'},
-  {id:'labeling_qa',     ar:'الملصقات والتحقّق',    role:'labeling',    band:4,
-   re:/ملصق|باركود|label|barcode|طباعة/i, kind:'station', sta:'label'},
-  {id:'void_fill',       ar:'حشو الفراغ',           role:'packing',     band:4,
-   re:/حشو|void|وسائد هواء|ورق حشو/i, kind:'station', sta:'void'},
-  {id:'consolidation',   ar:'تجميع الطلبات',        role:'consolidation',band:4,
-   re:/تجميع|consolidat|دمج الطلبات/i, kind:'rack', rack:'cage'},
-  {id:'auto_sorter',     ar:'الفرز الآلي',          role:'sorting',     band:4,
-   re:/فرز\s*(?:آلي|الي|أوتوماتيكي|اوتوماتيكي)|sorter|sortation|سير|سيور|conveyor|منزلق|chute|محوّل|diverter/i, kind:'conveyor'},
-  {id:'manual_sort',     ar:'منطقة الفرز',         role:'sorting',     band:4,
-   re:/فرز(?!\s*(?:آلي|الي|أوتوماتيكي|اوتوماتيكي|أولي|اولي))|\bsort(?!er|ation)|طرود كبيرة|oversize/i, kind:'station', sta:'sort'},
-  {id:'dispatch',        ar:'تجهيز الشحن',          role:'dispatch',    band:5,
-   re:/شحن|ناقل|dispatch|dhl|aramex|أرامكس|سمسا|smsa|fedex|ups\b/i, kind:'staging'},
-  {id:'lastmile',        ar:'الميل الأخير',         role:'shipping',    band:5,
-   re:/ميل أخير|last ?mile|أقفاص|cage|طرود صغيرة/i, kind:'rack', rack:'cage'},
-  {id:'wrapping',        ar:'لفّ البالتات',         role:'shipping',    band:5,
-   re:/لف|لفّ|stretch|wrap|تغليف بالتات/i, kind:'station', sta:'wrap'},
-  {id:'outbound_docks',  ar:'أرصفة الصادر',         role:'shipping',    band:5,
-   re:/صادر|outbound|(?:أرصفة|ارصفة|رصيف)\s+(?:ال)?شحن|shipping dock/i, kind:'dock', edge:'S'},
-  {id:'inventory_office',ar:'مكتب المخزون',         role:'office',      band:2, adm:true,
-   re:/مكتب|مكاتب|office|مراقبة المخزون|إدارة/i, walls:'glass'},
-  {id:'it_server_room',  ar:'غرفة السيرفرات',       role:'it',          band:2, adm:true,
-   re:/سيرفر|server|wms|شبكة|it\b|داتا/i, walls:'full'},
-  {id:'meeting_room',    ar:'غرفة اجتماعات',        role:'admin',       band:2, adm:true,
-   re:/اجتماع|meeting|قاعة/i, walls:'glass'},
-  {id:'rest_area',       ar:'استراحة الموظفين',     role:'staff',       band:2, adm:true,
-   re:/استراحة|رست|break ?room|مطعم|كافي|canteen|صلاة|مصلى/i, walls:'full'},
-  {id:'lockers',         ar:'خزائن الملابس',        role:'staff',       band:2, adm:true,
-   re:/خزائن|locker|ملابس|تبديل/i, walls:'full'},
-  // «حمامات للعمال» لم تُرسم ولم تُذكر (الجولة ٣ للإطلاق، L3-4). دورها «toilets» فتُؤثَّث
-  // بالمراحيض والمغاسل (render/staging-plan.mjs)، لا بخزائن غرفة الموظفين وطاولاتها.
-  {id:'staff_toilets',   ar:'دورات المياه',          role:'toilets',     band:2, adm:true,
-   re:/حم\u0651?ام|دور(?:ة|ه|ات)\s*(?:ال)?مياه|مراحيض|مرحاض|toilets?|restrooms?|\bwc\b/i, walls:'full'},
-  {id:'maintenance',     ar:'ورشة الصيانة',         role:'maintenance', band:2, adm:true,
-   re:/صيانة|ورشة|maintenance|workshop|إصلاح/i, walls:'full'},
-  {id:'returns',         ar:'المرتجعات',            role:'qc',          band:1,
-   re:/مرتجع|return|استرجاع|rma/i, kind:'station', sta:'inspect'},
-  {id:'hazmat',          ar:'المواد الخطرة',        role:'safety',      band:2,
-   re:/خطرة|hazmat|كيماوي|قابل للاشتعال/i, kind:'rack', rack:'shelf', color:'#ef4444'},
-  {id:'value_added',     ar:'خدمات مضافة',          role:'packing',     band:4,
-   re:/خدمات مضافة|value ?added|vas\b|تجميع منتجات|kitting/i, kind:'station', sta:'desk'}
-];
 
 /* يستخرج عدداً مذكوراً قرب كلمة (٨ أرصفة / 12 محطة تغليف / أرصفة 8) */
 function numNear(txt, re){
@@ -1979,8 +1899,8 @@ function numNear(txt, re){
 }
 /* النفي جزء من احترام الوصف: «بدون فرز» أو «لا أريد روبوت» يعني ألّا نبنيه.
    يسري النفي من موضعه حتى نهاية الجملة، فـ«أريد فرز بدون روبوت» تبني الفرز وتستبعد الروبوت. */
-const NEG_RE=/بدون|بلا\s|من\s+غير|لا\s*(?:أريد|اريد|أبغى|ابغى|أبي|ابي|نريد|نحتاج|حاجة|يوجد|تضع|تضف|تحتاج)|ما\s*(?:أريد|اريد|أبغى|ابغى|أبي|ابي|نحتاج|في)|غير\s+مطلوب|ليس\s+هناك|مستثن|ألغِ|احذف|no\s|without|exclude|not\s+needed/i;
-const CLAUSE_SEP=/[.\n؟?!؛;،,]/g;
+const NEG_RE=/بدون|بلا\s|من\s+(?:غير|دون)|(?:لا|ما)\s*(?:[أا]ريد|[أا]بغ[ىيا]|[أا]بي|نبي|نبغ[ىيا]|نريد|[أا]حتاج|نحتاج|حاجة|يوجد|تضع|تضف|تحتاج|تحط|تضيف)|ما\s*في|(?:غير|مو)\s+(?:مطلوب|لازم)|ليس\s+هناك|مستثن|ألغِ|احذف|\b(?:no\s|without|exclude|not\s+needed)/i;
+const CLAUSE_SEP=/[.\n؟?!؛;،,]|\s(?=(?:و?لكن|و(?:[أا]بي|[أا]بغ[ىيا]|نبي|نبغ[ىيا]|[أا]ريد|نريد))\s)/g;
 function clauseMap(t){
   /* يقسّم النص لجُمَل قصيرة ويحسب بداية النفي في كل جملة،
      مع استمرار النفي إلى الجملة التالية إن بدأت بـ«ولا» (لا أريد س ولا ص). */
@@ -1991,7 +1911,7 @@ function clauseMap(t){
   return cl.map(([a,b])=>{
     const seg=t.slice(a,b);
     let n=seg.search(NEG_RE);
-    if(n<0 && prevNeg && /^\s*(?:و\s*)?لا\b/.test(seg)) n=0;   // استمرار النفي
+    if(n<0 && prevNeg && /^\s*(?:و\s*)?لا(?![ء-ي])/.test(seg)) n=0;   // استمرار النفي
     prevNeg = n>=0;
     return {a:a, b:b, neg: n<0 ? Infinity : a+n};
   });
@@ -2044,7 +1964,7 @@ function whText(txt){ return normDigits(stripBidi(String(txt||''))); }
 /* الارتفاع الصافي: «الارتفاع الصافي 11 متر» و«بارتفاع صافي ١٠ م» و«clear height 9 m». */
 function whHeights(txt){
   const t=whText(txt).replace(/[ً-ْـ]/g,''), clear=new Set(), wall=new Set();
-  const pattern=/(?:(?:ارتفاع(?:ه|ها)?\s*(?:داخلي\s+)?(?:ال)?(?:صاف[يى]?|داخلي|clear)?\s*(?:لل[ء-ي]+)?)|clear\s*height)\s*(?:[:=]|هو|حوالي|تقريبا|of)?\s*(\d+(?:[.،,]\d+)?)(?!\d)\s*(مليمتر|سنتيمتر|مم|سم|متر[ا]?|امتار|أمتار|م|mm|cm|met(?:re|er)s?|m|ft|feet|قدم)?(?![\p{L}\p{N}²])/giu;
+  const pattern=/(?:(?:ارتفاع(?:ه|ها)?\s*(?:داخلي\s+)?(?:ال)?(?:صاف[يى]?|داخلي|clear)?\s*(?:لل[ء-ي]+)?)|clear\s*height(?:\s+for\s+storage)?)\s*(?:[:=]|هو|حوالي|تقريبا|of|لا يقل عن)?\s*(\d+(?:[.،,]\d+)?)(?!\d)\s*(مليمتر|سنتيمتر|مم|سم|متر[ا]?|امتار|أمتار|م|mm|cm|met(?:re|er)s?|m|ft|feet|قدم)?(?![\p{L}\p{N}²])/giu;
   for(const m of t.matchAll(pattern)){
     if(/(?:بدون|بلا|لا أريد|ما أبي|no|without)\s+(?:ال)?$/i.test(t.slice(Math.max(0,m.index-24),m.index))) continue;
     const u=m[2]||'';
@@ -2136,7 +2056,7 @@ function whSegments(t){
   // «الاستلام والشحن من الجهة الجنوبية»: جزءٌ فيه دورٌ وحده بلا جهة ولا عدد ولا أرصفة
   // يشارك ما بعده جهته، فلا يُفصل عنه.
   const bare=x=>!/\d/.test(x)&&!WH_DOCK_RE.test(x)&&!whSides(x).size&&!new RegExp('(?:'+words+')(?!['+WH_L+'])').test(x);
-  return t.split(/[.\n؟?!؛;،,]+/).flatMap((c,g)=>{
+  return t.split(/[.\n؟?!؛;،,]+/).filter(c=>c.trim()).flatMap((c,g)=>{
     const parts=c.split(split), out=[];
     for(let i=0;i<parts.length;i++){ if(i+1<parts.length&&bare(parts[i])){parts[i+1]=parts[i]+' '+parts[i+1];continue;} out.push({s:parts[i].trim(),g}); }
     return out;
@@ -2158,6 +2078,9 @@ function whRoleCount(seg){
   const m=seg.match(new RegExp('(?:استلام|وارد|تفريغ|شحن|صادر|تحميل)\\s*(?:[:=])?\\s*(?:(\\d{1,3})(?![\\d.])(?!\\s*(?:م|متر|m|%)(?!['+WH_L+'a-z]))|('+words+')(?!['+WH_L+']))','i'));
   return m?(m[1]!=null?+m[1]:AR_NUM[m[2]]):null;
 }
+// «خمسة أرصفة للاستلام، وخمسة للشحن» carries the noun over one clause.
+// Require the number directly before the role so «وخمسة مكاتب للشحن» is not five docks.
+const WH_COUNT_THEN_ROLE=new RegExp('^و?\\s*(\\d{1,3}|'+Object.keys(AR_NUM).join('|')+')\\s+(?:لل|ل|ال)?(?:استلام|وارد|تفريغ|شحن|صادر)(?!['+WH_L+'])');
 function whClauseAt(t,idx){
   let a=0,b=t.length; const re=/[.\n؟?!؛;،,]/g; let m;
   while((m=re.exec(t))!==null){ if(m.index<idx) a=m.index+1; else { b=m.index; break; } }
@@ -2167,30 +2090,48 @@ function whClauseAt(t,idx){
 function warehouseBriefFacts(txt){
   const t=whText(txt).replace(WH_BOTH_RE,WH_BOTH), first=whFacts(t,null);
   // «تحميل» وحده هو الشحن إذا ذكر الوصف عدداً لأرصفة الاستلام وحدها ولم يذكر عدداً للشحن.
-  return first.loading&&first.receivingCounted&&first.shipping.count==null?whFacts(t,'shipping'):first;
+  if(first.loading&&first.receivingCounted&&first.shipping.count==null&&!first.totalMarked)
+    return whFacts(t,'shipping');
+  if(first.generic!=null&&(first.receivingCounted||first.shippingCounted)){
+    const {receiving:r,shipping:s,generic:total}=first;
+    if((r.count||0)+(s.count||0)!==total||(r.mentioned&&r.count==null)||(s.mentioned&&s.count==null))
+      warehouseAsk('ذكرت '+total+' أرصفة إجمالًا. اكتب عدد أرصفة الاستلام وعدد أرصفة الشحن صراحةً بحيث يساوي مجموعهما '+total+'.',['dock_role']);
+  }
+  return first;
 }
 function whFacts(t,loadRole){
   const cmap=clauseMap(t);
   const role=()=>({side:null,count:null,mentioned:false,dockMentioned:false});
   const f={receiving:role(),shipping:role(),generic:null,clear:warehouseClearHeight(t),city:whCity(t),
            equipment:whEquipment(t),aisle:whStatedAisle(t),apron:whStatedApron(t),loading:false};
+  const generic=count=>{
+    if(f.generic!=null&&f.generic!==count)
+      warehouseAsk('ذكرت عددين مختلفين للأرصفة. حدّد عدد أرصفة الاستلام وعدد أرصفة الشحن كلًّا على حدة.',['dock_role']);
+    f.generic=count;
+  };
   let dockGroup=-1; const leadSide={};
-  for(const {s:c,g} of whSegments(t)){
-    const at=t.indexOf(c);
-    if(at>=0&&negatedAt(cmap,at)) continue;
+  // A negative tail can start in the middle of a segment («أرفف بدون شحن»).
+  // Keep both the positive prefix and the clause boundary for inherited counts.
+  const stated=cmap.map(({a,b,neg})=>t.slice(a,Math.min(b,neg))).join('،');
+  // «5 أرصفة تحميل منها 2 للاستلام» states a total and a subset, not two independent areas.
+  const groups=stated.replace(/(?:منها|منهم|من\s+ضمنها|بينها|موزع[ةه]\s+بين|مقسم[ةه]\s+[إا]لى|[:：](?!\s*\S+\s+(?:أرصفة|ارصفة)))\s*(?=\S+\s+(?:لل|ل|ال)?(?:استلام|وارد|تفريغ|شحن|صادر|أرصفة|ارصفة))/g,'،');
+  f.totalMarked=groups!==stated;
+  for(const {s:c,g} of whSegments(groups)){
     const plain=c.split(WH_BOTH).join(' ');
     const roles=[]; if(WH_IN_RE.test(plain)) roles.push('receiving'); if(WH_OUT_RE.test(plain)) roles.push('shipping');
     if(!roles.length&&WH_LOAD_RE.test(plain)){ f.loading=true; if(loadRole) roles.push(loadRole); }
-    const own=WH_DOCK_RE.test(c), inherited=!own&&dockGroup===g&&roles.length===1&&whRoleCount(c)!=null;
-    const sides=whSides(c), dock=own||inherited;
-    let count=own?whNounCount(c,WH_DOCK_RE):inherited?whRoleCount(c):null;
-    if(own) dockGroup=g;
-    // «4 أرصفة تحميل منها 2 للاستلام»: العدد الملاصق لـ«تحميل» عددُ أرصفة التحميل نفسها.
+    const own=WH_DOCK_RE.test(c);
+    const leading=!own&&roles.length===1&&dockGroup>=0&&g<=dockGroup+1?c.match(WH_COUNT_THEN_ROLE):null;
+    if((leading&&f.generic!=null)||(own&&/(?:[إا]جمالي|مجموع|بالمجمل|\btotal\b)/i.test(c))) f.totalMarked=true;
+    let count=own?whNounCount(c,WH_DOCK_RE):leading?(AR_NUM[leading[1]]??Number(leading[1])):
+      dockGroup===g&&roles.length===1?whRoleCount(c):null;
+    const sides=whSides(c), dock=own||count!=null;
+    if(dock) dockGroup=g;
     let loadBound=false;
     if(dock&&count!=null&&roles.length&&whDockRole(c)==='load'){
       f.loading=true;
       if(loadRole){ if(!roles.includes(loadRole)) roles.push(loadRole); loadBound=true; }
-      else { f.generic=count; count=null; }
+      else { generic(count); count=null; }
     }
     for(const r of roles) f[r].mentioned=true;
     // «…، كلها من الجهة الجنوبية» و«الأرصفة كلها في الجنوب»: جهةٌ واحدة لكل الأرصفة المذكورة
@@ -2200,7 +2141,7 @@ function whFacts(t,loadRole){
         if(f.sharedSide&&f.sharedSide!==sd) warehouseUnsupported('ذكرت جهتين مختلفتين للأرصفة كلها. حدّد جهة واحدة.');
         f.sharedSide=sd;
       }
-      if(dock&&count!=null) f.generic=count; continue; }
+      if(dock&&count!=null) generic(count); continue; }
     // جهةٌ تسبق الأدوار والأرصفة في جملتها («من الجهة الجنوبية خمسة أرصفة للاستلام وثلاثة للشحن») تعمّ الجملة
     const sideAt=c.search(/شمال|جنوب|شرق|غرب|north|south|east|west/i), roleAt=Math.min(...[WH_IN_RE,WH_OUT_RE,WH_LOAD_RE,WH_DOCK_RE].map(re=>{const i=c.search(re);return i<0?Infinity:i;}));
     if(sides.size===1&&sideAt>=0&&sideAt<roleAt&&leadSide[g]===undefined) leadSide[g]=[...sides][0];
@@ -2222,7 +2163,17 @@ function whFacts(t,loadRole){
     f[r].side=f.sharedSide;
   }
   f.receivingCounted=f.receiving.count!=null;
-  if(f.generic!=null&&f.receiving.count==null&&!f.shipping.dockMentioned){ f.receiving.count=f.generic; f.receiving.mentioned=true; f.receiving.dockMentioned=true; }
+  f.shippingCounted=f.shipping.count!=null;
+  if(f.generic!=null&&f.receiving.count==null&&f.shipping.count==null){
+    // A loading door is an outbound door. A count of unspecified docks needs an owner.
+    if(!f.receiving.mentioned&&/(?:أبواب|ابواب|باب(?:ان|ين)?|بواب(?:ات|تان|تين|ة|ه))\s+(?:لل|ال|ل)?تحميل/.test(stated))
+      f.shipping.mentioned=true;
+    if(f.receiving.mentioned===f.shipping.mentioned) f.dockRoleMissing=true;
+    else {
+      const role=f.receiving.mentioned?f.receiving:f.shipping;
+      role.count=f.generic; role.dockMentioned=true;
+    }
+  }
   return f;
 }
 // answers: sentences that answer the question; the card offers each as a button and adds it to the brief.
@@ -2249,14 +2200,16 @@ function whOwner(t,{at,lead}){
   for(const [re,role] of [[WH_BLDG_TERM,'building'],[WH_PLOT_TERM,'plot']]) for(const x of before.matchAll(re)) if(x.index>last){last=x.index;owner=role;}
   return {owner,rest:before.slice(Math.max(0,last))};
 }
-/* مقاس الوصف يغلب مقاس الحقل، ما لم يختر الزائر الحقل، ويُقال أيّهما اعتُمد. */
-const whPick=(form,notes)=>(text,field,key,label)=>{
+/* نطلب اختيار صاحب الوصف عند التعارض. النموذج الجاهز وحده يحتفظ بقراءة المقاسات القديمة. */
+const whPick=(form,notes,conflicts)=>(text,field,key,label)=>{
   if(text&&field&&(text.w!==field.w||text.d!==field.d)){
     if(form?.prefer?.[key]==='form') return field;
-    notes.push('وصفك يذكر '+label+' '+text.w+'×'+text.d+' م والحقل '+field.w+'×'+field.d+' م؛ اعتمدنا الوصف.');
+    if(conflicts&&form?.prefer?.[key]!=='text')
+      conflicts.push({key,label:'أبعاد '+label,unit:' م',text:text.w+'×'+text.d,form:field.w+'×'+field.d});
+    else notes.push('وصفك يذكر '+label+' '+text.w+'×'+text.d+' م والحقل '+field.w+'×'+field.d+' م؛ اعتمدنا الوصف.');
   }
   return text||field;};
-function warehouseDimensions(txt,form,W,D){
+function warehouseDimensions(txt,form,W,D,resize=false){
   const t=whText(txt), found={building:[],plot:[]}, unclear=[], out={building:null,plot:null,notes:[]};
   for(const pair of warehousePairs(t)){
     const {w,d}=pair, {owner}=whOwner(t,pair);
@@ -2276,14 +2229,20 @@ function warehouseDimensions(txt,form,W,D){
     warehouseAsk('هل '+u.w+'×'+u.d+' م أبعاد الأرض أم أبعاد المبنى نفسه؟ إن كانت الأرض نترك منها ساحة للشاحنات أمام الأرصفة، وإن كانت المبنى نبنيه بهذا المقاس.',['dimension_owner'],
       ['الأرض '+u.w+'×'+u.d,'المبنى '+u.w+'×'+u.d]);
   }
-  const pick=whPick(form,out.notes);
+  const conflicts=[], pick=whPick(form,out.notes,conflicts);
   out.building=pick(b,fb,'width','المبنى'); out.plot=pick(p,fp,'plot','الأرض');
+  if(conflicts.length){
+    const error=new Error('أبعاد المستودع في الوصف تختلف عن الحقول. اختر المقاس المقصود.');
+    error.code='LOCAL_WAREHOUSE_UNSUPPORTED'; error.question=true; error.conflicts=conflicts; throw error;
+  }
   if(!out.building&&!out.plot){
     if(form) warehouseAsk('اذكر أبعاد المبنى أو الأرض بالمتر، مثل «الأرض 80×50» أو «المبنى 60×40».',['building_or_plot_size']);
     out.plot={w:W,d:D,source:'argument'};
   }
-  if(out.building&&out.plot&&(out.building.w>out.plot.w||out.building.d>out.plot.d))
+  if(out.building&&out.plot&&(out.building.w>out.plot.w||out.building.d>out.plot.d)){
+    if(resize)warehouseAsk('المبنى '+out.building.w+'×'+out.building.d+' م أكبر من الأرض '+out.plot.w+'×'+out.plot.d+' م. ما أبعاد الأرض الجديدة؟ أضفها إلى التعديل بعد كلمة «الأرض» أو عدّل المقاس.',['plot']);
     warehouseUnsupported('المبنى '+out.building.w+'×'+out.building.d+' م أكبر من الأرض '+out.plot.w+'×'+out.plot.d+' م. صحّح أحد المقاسين.');
+  }
   return out;
 }
 /* وصفٌ لا يسمّي قسماً يُعرض له النموذج الجاهز: على أرضه، أو بمقاس مبناه إن لم يذكر أرضاً. ومقاسٌ بلا «الأرض» أو
@@ -2592,10 +2551,23 @@ function warehouseFromText(txt, W, D, opt){
     const re=new RegExp(Zd.re.source,'ig');
     let m, positive=null, sawNeg=false;
     while((m=re.exec(tz))!==null){
-      if(negatedAt(cmap,m.index)) sawNeg=true; else { positive=m.index; break; }
+      if(negatedAt(cmap,m.index)) sawNeg=true;
+      else if(positive===null) positive=m.index;
     }
+    // An example can still name an area the customer later ruled out. Dock conflicts are
+    // checked below, once statements about charging and loading have been distinguished.
+    if(sawNeg&&positive!==null&&!['inbound_docks','outbound_docks','dispatch'].includes(Zd.id))
+      warehouseAsk('ذكرت «'+Zd.ar+'» ضمن المطلوب والمستبعد. هل تريد هذه المنطقة؟ وضّح ذلك في الوصف.',['zones']);
     if(positive===null){ if(sawNeg) excluded.push(Zd.ar); continue; }
     found.push(Object.assign({}, Zd, {clause:whClauseAt(t,positive)}));
+  }
+  // A bare storage request is an open storage area, never an invented rack type.
+  if(!found.some(f=>['storage','shelf','bin'].includes(f.role))){
+    const storage=[...tz.matchAll(/(?<![ء-ي])و?(?:ال|لل|ل)?تخزين(?![ء-ي])/g)];
+    if(storage.some(m=>!negatedAt(cmap,m.index))){
+      if(storage.some(m=>negatedAt(cmap,m.index)))warehouseAsk('هل تريد منطقة تخزين؟ ورد طلبها واستبعادها.',['zones']);
+      found.push({id:'general_storage',ar:'منطقة تخزين',role:'storage',band:2,kind:'open',clause:''});
+    }
   }
   // «تجهيز» غير الموصوف بالوارد («تجهيز الطلبات»، «منطقة تجهيز وشحن») تجهيزٌ للصادر. بلا كلمة
   // شحن في الوصف لا يُخترع له رصيف صادر (prepOnly).
@@ -2607,6 +2579,18 @@ function warehouseFromText(txt, W, D, opt){
     found.splice(at<0?found.length:at,0,Object.assign({},Zd,{clause:whClauseAt(t,m.index),prepOnly:true}));
     break;
   }
+  const facts=warehouseBriefFacts(tz);
+  const negated=cmap.filter(c=>c.neg<c.b).map(c=>tz.slice(c.neg,c.b));
+  const noReceiving=negated.some(c=>WH_IN_RE.test(c)), noShipping=negated.some(c=>WH_OUT_RE.test(c));
+  const noDocks=negated.some(c=>WH_DOCK_RE.test(c)&&!WH_IN_RE.test(c)&&!WH_OUT_RE.test(c));
+  if((noReceiving&&facts.receiving.mentioned)||(noShipping&&facts.shipping.mentioned)
+      ||(noDocks&&(facts.receiving.dockMentioned||facts.shipping.dockMentioned||facts.generic!=null)))
+    warehouseAsk('ورد طلب واستبعاد للنشاط نفسه. ما أرصفة الاستلام والشحن المطلوبة؟ عدّل البنود المتعارضة في وصفك.',['dock_role']);
+  if(facts.dockRoleMissing&&facts.receiving.mentioned&&facts.shipping.mentioned)
+    warehouseAsk('ذكرت الاستلام والشحن مع عدد إجمالي للأرصفة. اكتب عدد كل نوع في الوصف.',['dock_role']);
+  if(facts.dockRoleMissing)
+    warehouseAsk('ذكرت أرصفة بعدد '+facts.generic+'. هل هي للاستلام أم للشحن؟ إن كانت موزعة فاكتب عدد كل نوع في الوصف.',['dock_role'],
+      [...(noReceiving?[]:['الأرصفة كلها للاستلام']),...(noShipping?[]:['الأرصفة كلها للشحن'])]);
   // A yard requested inside a stated lot cannot silently become an extra
   // strip outside the lot, or disappear in the caller's example fallback.
   const insideYard=/ساح[ةه]\s+داخل\s+(?:ال)?[أا]رض|yard\s+inside\s+(?:the\s+)?plot/i.test(t);
@@ -2619,11 +2603,13 @@ function warehouseFromText(txt, W, D, opt){
   if(cold&&pal&&/مستودع|warehouse/i.test(cold.clause)){ found.splice(found.indexOf(pal),1); cold.ar='تخزين بالتات مبرّد'; }
   const rackRows=whRackRows(t,cmap), rowsZone=rackRows==null?null:found.find(f=>f.kind==='rack'&&f.rack==='pallet')||found.find(f=>f.kind==='rack');
   if(rowsZone) rowsZone.rows=rackRows;
-  const facts=warehouseBriefFacts(tz), assumptions=[], cov=[], dims=warehouseDimensions(t,opt.form,W,D);
+  const assumptions=[], cov=[], dims=warehouseDimensions(opt.resize||t,opt.form,W,D,!!opt.resize);
   const assume=s=>{if(!assumptions.includes(s)) assumptions.push(s);};
   const hasZone=id=>found.some(f=>f.id===id&&!f.prepOnly);
-  const hasRecv=hasZone('inbound_docks')||facts.receiving.dockMentioned||facts.receiving.side!=null;
-  const hasShip=hasZone('outbound_docks')||hasZone('dispatch')||hasZone('lastmile')||hasZone('wrapping')||facts.shipping.mentioned;
+  if(noDocks&&hasZone('inbound_docks'))
+    warehouseAsk('يتطلب الاستلام في هذه المسودة رصيفًا. طلبت مستودعًا بدون أرصفة، فهل تعدّل نشاط الاستلام؟',['dock_role']);
+  const hasRecv=!noDocks&&!noReceiving&&(hasZone('inbound_docks')||facts.receiving.dockMentioned||facts.receiving.side!=null);
+  const hasShip=!noDocks&&!noShipping&&(hasZone('outbound_docks')||hasZone('dispatch')||hasZone('lastmile')||hasZone('wrapping')||facts.shipping.mentioned);
   if(hasRecv&&!hasZone('inbound_docks')) found.push(Object.assign({},ZONE_LIB.find(z=>z.id==='inbound_docks'),{clause:''}));
   if(hasShip&&!hasZone('outbound_docks')) found.push(Object.assign({},ZONE_LIB.find(z=>z.id==='outbound_docks'),{clause:''}));
   // جهات وأعداد الأرصفة: ما قاله العميل، وإلا افتراض معلن.

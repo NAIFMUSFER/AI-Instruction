@@ -52,7 +52,7 @@ console.log('PASS: on a phone the invitation is shown, not hidden under the proj
 // door opening onto a drop. A list of rooms is no longer drawn on the device: the generator
 // says what it draws, and the page invites whatever it has no plan for, named or not.
 const wiring=fs.readFileSync('public/app/ui/workspace-ui-wiring.js','utf8');
-const from=wiring.indexOf('function buildLocal(txt,W,D,nF,form=localFormValues()){'),to=wiring.indexOf("document.getElementById('genText').onclick");
+const from=wiring.indexOf('function buildLocal(txt,W,D,nF,form=localFormValues(),resize=null){'),to=wiring.indexOf("document.getElementById('genText').onclick");
 assert.ok(from>0&&to>from,'the local generator is found');
 const local=wiring.slice(from,to);
 assert.ok(!local.includes('parseDescription('),'a list of rooms is not packed into a building');
@@ -84,7 +84,24 @@ console.log('PASS: the start sheet says what the device draws and where a house 
 
 const workspace=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
 assert.ok(workspace.includes('const offerGuest=bindGuestBrief(projectId);'),'the signed-in page claims a transfer for its opening project');
-assert.ok(workspace.includes('offerGuest?.(briefEditor,editRequest);'),'the signed-in page offers the transfer explicitly');
+// Test the live offer and its acceptance callback independently. Merely
+// displaying an offer must not select a design path or start the designer.
+const offerCode=workspace.match(/offerGuest\?\.\(briefEditor,\(\)=>\{[\s\S]*?\n\s*\}\);/u)?.[0];
+assert.ok(offerCode,'the signed-in page offers the transfer explicitly');
+for(const enabled of [true,false,undefined]){
+  const calls=[], editor={}, state={designer_enabled:enabled};
+  let accept;
+  vm.runInNewContext(offerCode,{
+    briefEditor:editor,state,
+    offerGuest:(actual,next)=>{assert.equal(actual,editor);accept=next;},
+    quickOpen:flag=>calls.push(['quick',flag]),
+    editRequest:()=>calls.push(['edit'])
+  });
+  assert.deepEqual(calls,[],'no action until the owner accepts');
+  assert.equal(typeof accept,'function');
+  accept();
+  assert.deepEqual(calls,enabled===true?[['quick',false],['edit']]:[['edit']]);
+}
 const transfer=fs.readFileSync('public/app/ui/guest-brief-transfer.mjs','utf8').replaceAll('export function','function');
 const readCarry=({session,local,stamp=JSON.stringify({at:Date.now()}),opener})=>{
   const stores={session:new Map(session?[['acs_carry_brief',session],['acs_carry_origin',stamp]]:[]),local:new Map(local?[['acs_carry_brief',local]]:[])};

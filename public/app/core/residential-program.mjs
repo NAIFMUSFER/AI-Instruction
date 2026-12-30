@@ -286,7 +286,7 @@ const EACH_ENSUITE_NOT = /(?:بدون|بلا|ما\s+(?:ابي|ابغى|ابغي|
 export function readVilla(text) {
   const s = normalize(String(text || '')), out = {};
   for (const t of roomTotals(String(text || ''))) {
-    if (t.level !== null || (t.bound && !(t.bound === 'min' && t.said))) continue;
+    if (t.flat_scope || t.level !== null || (t.bound && !(t.bound === 'min' && t.said))) continue;
     out[t.family === 'bedroom' ? 'bedrooms' : 'bathrooms'] = t.expected;
   }
   // «بدون غرفة خادمة» names the room and rules it out.

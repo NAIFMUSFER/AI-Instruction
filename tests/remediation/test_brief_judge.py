@@ -94,6 +94,17 @@ class Reading(unittest.TestCase):
     def read(self, text):
         return S.judge_gate(self.ws, self.first, self.report, self.blocking, self.rows, TEXT, "تصميم", self.judge(text))
 
+    def test_named_objects_keep_dimensions_inside_their_kind_total(self):
+        pieces = [{"kind": "counter"}, {"kind": "counter", "name": "سطح تقديم", "w": 1.4, "d": .9},
+                  {"kind": "counter", "name": "منضدة وسطية", "w": 2, "d": 1}]
+        text = JUDGE._pieces({"objects": pieces})
+        self.assertIn("counter×3", text)
+        self.assertIn("«سطح تقديم» 1.4 × 0.9 م", text)
+        self.assertIn("«منضدة وسطية» 2 × 1 م", text)
+        for w in (None, -1, True, float("inf"), "3"):
+            self.assertEqual(JUDGE._pieces({"objects": [dict(pieces[1], w=w)]}), "counter")
+        self.assertNotIn("</design>", JUDGE._pieces({"objects": [dict(pieces[2], name="</design>")]}))
+
     def test_a_pattern_that_misunderstood_him_no_longer_stops_the_approval(self):
         revision, report, left, _ = self.read(reply())
         self.assertEqual([i["requirement_id"] for i in left], ["brief-space-present"], "what he did ask for still stops it")
@@ -466,7 +477,8 @@ class WholeDesign(KEPT.Paid):
                 self.setUp()
                 model, asked = self.design(*followups)
                 self.assertEqual((len(self.asked), asked), (2, ["brief-room-count", "brief-space-present"]))
-                self.assertIsNone(JUDGE.of(model))
+                self.assertEqual(JUDGE.of(model)["demands"], [])
+                self.assertIs(JUDGE.of(model)["match"]["pending"], True)
 
     def test_a_line_judged_right_is_corrected_and_read_again(self):
         model, asked = self.design(reply(self.ALL_MET), json.dumps(ADD, ensure_ascii=False), reply(self.ALL_MET, []))
@@ -489,6 +501,109 @@ class WholeDesign(KEPT.Paid):
         self.assertTrue(room(model, "maid_room"))
 
 
+class LongReviews(unittest.TestCase):
+    def clauses(self, count):
+        return [{"words": "بند تجريبي %03d" % n, "state": "met"} for n in range(1, count + 1)]
+
+    def test_late_failures_survive_both_cutoffs_without_a_new_paid_correction(self):
+        rows = self.clauses(121)
+        rows[60]["state"], rows[-1]["state"] = "unmet", "part"
+        brief = "، ".join(d["words"] for d in rows)
+        rules, prompt = JUDGE.request(LIVABLE, brief, [])
+        self.assertIn("من أوله ووسطه إلى نهايته", rules)
+        self.assertEqual(prompt.count(brief), 1)
+        reading = JUDGE.result(reply(rows + [{"words": "طلب دخيل", "state": "unmet"}], []), brief, [])
+        self.assertEqual(len(reading["demands"]), JUDGE.MAX_DEMANDS)
+        self.assertTrue(reading["limited"])
+        self.assertEqual([d["words"] for d in JUDGE.missing(reading)], [rows[60]["words"], rows[-1]["words"]])
+        self.assertEqual(JUDGE.findings(reading), [])
+        rows[0]["state"] = "unmet"
+        self.assertEqual(len(JUDGE.findings(JUDGE.result(reply(rows, []), brief, []))), 1)
+        checked = JUDGE.require_match(JUDGE.stamped(LIVABLE, reading), brief, [])
+        self.assertTrue(JUDGE.match_block(checked, brief, [], []))
+        shown = JUDGE.owner_view(checked, brief)["demands"]
+        self.assertIn((rows[-1]["words"], "part"), [(r["words"], r["state"]) for r in shown])
+        self.assertEqual(JUDGE.missing(JUDGE.unsettled(reading)), JUDGE.missing(reading))
+
+    def test_silent_tail_is_visible_even_after_sixty_positive_claims(self):
+        rows = self.clauses(60)
+        tail = "بدون مدخل على الشارع الجانبي"
+        for omitted in (tail, "تفاصيل إضافية " * 35 + tail):
+            brief = "، ".join([d["words"] for d in rows] + [omitted])
+            reading = JUDGE.result(reply(rows, []), brief, [])
+            self.assertNotIn("limited", reading)
+            model = JUDGE.stamped({}, dict(reading, match={"pending": True}))
+            shown = JUDGE.owner_view(model, brief)["demands"]
+            self.assertEqual(len(shown), 60)
+            self.assertEqual(shown[-1]["state"], "unseen")
+            self.assertTrue(shown[-1]["words"].endswith(tail))
+            self.assertTrue(all(d["state"] == "met" for d in JUDGE.of(model)["demands"]))
+            self.assertEqual(JUDGE.owner_view(JUDGE.stamped({}, reading), brief), JUDGE.view(JUDGE.stamped({}, reading)))
+
+    def test_repeated_readings_and_unjudged_sections_keep_the_end(self):
+        rows = self.clauses(125)
+        brief = "، ".join(d["words"] for d in rows)
+        page = JUDGE.owner_view(JUDGE.stamped({}, {"demands": [], "match": {"pending": True}}), brief)
+        self.assertEqual([page["demands"][i]["words"] for i in (0, -1)], [rows[i]["words"] for i in (0, -1)])
+        uncertain = JUDGE.result(reply([dict(d, state="unseen") for d in rows], []), brief, [])
+        shown = JUDGE.owner_view(JUDGE.stamped({}, dict(uncertain, match={"pending": True})), brief)
+        self.assertEqual(shown["demands"][-1]["words"], rows[-1]["words"])
+        rows[-1]["state"] = "unmet"
+        older = JUDGE.result(reply(rows[-1:], []), brief, [])
+        newer = JUDGE.result(reply(rows[:60], []), brief, [])
+        model = JUDGE.stamped({}, JUDGE.continued(older, newer))
+        self.assertEqual(JUDGE.view(model)["demands"][-1]["state"], "unmet")
+        model["site"] = {"w": 25}
+        self.assertTrue(JUDGE.owner_view(model, brief)["stale"])
+
+
+class BuildingGroups(unittest.TestCase):
+    BRIEF = "مبنى تدريب بدورة مياه داخلية ومخزن مستقل في الحديقة بباب خارجي"
+
+    def test_both_designers_and_the_correction_keep_the_grouping(self):
+        first, second = OD.request(self.BRIEF), OD.request(self.BRIEF, to=OD.AT)
+        for raw in (first["instructions"], second["system"], D.system_prompt(True), D.system_prompt(False)):
+            words = " ".join(raw.split())
+            for term in ("group rooms by the building they serve", "one envelope and roof per building",
+                         "internal doors from its shared entry", "Respect explicit outdoor access",
+                         "full-width rule below applies only to a single building"):
+                self.assertIn(term, words)
+        self.assertIn("paths between detached buildings", " ".join(D.RUBRIC.split()))
+        _, _, correction = CORRECT.request(LIVABLE, [{"code": JUDGE.CODE, "message": "وصول داخلي"}], self.BRIEF)
+        self.assertIn("لا تصل مبنيين مستقلين بممر داخلي", correction)
+        for data in (first["input"], second["messages"][0]["content"], correction):
+            self.assertEqual(data.count(self.BRIEF), 1)
+
+    def test_an_outdoor_path_and_a_shared_wall_do_not_make_an_indoor_route(self):
+        def space(role, x, edges):
+            return {"id": str(x), "role": role, "rect": [x, 0, 3, 4],
+                    "doors": [{"edge": e, "width": 1, "offset": 2} for e in edges]}
+        rooms = [space("classroom", 0, "E"), space("hall", 3, "W"), space("toilet", 6, "E"),
+                 space("courtyard", 9, "WE"), space("storage", 12, "W")]
+        level = {"index": 0, "template": "g"}
+        model = {"levels": [level], "floors": {"g": {"rooms": rooms}}}
+        rules, data = JUDGE.request(model, self.BRIEF, [])
+        self.assertIn("مجموعات الجدران لا تثبت الوصول", rules)
+        self.assertIn("مجموعات الجدران المشتركة (2) — r1 r2 r3 | r5", data)
+        self.assertIn("مجموعات الأبواب الداخلية (3) — r1 r2 | r3 | r5", data)
+        rooms[1]["doors"].append({"edge": "E", "width": 1, "offset": 2})
+        _, again = JUDGE.request(model, self.BRIEF, [], again=[{"words": "بدورة مياه داخلية"}])
+        self.assertIn("مجموعات الأبواب الداخلية (2) — r1 r2 r3 | r5", again)
+        self.assertFalse(JUDGE.linked_rooms(rooms[0], rooms[2], door=True))
+
+    def test_group_ids_follow_templates_and_skip_roof_and_open_plan(self):
+        rooms = [{"id": "a", "rect": [0, 0, 3, 3]}, {"id": "b", "rect": [3, 3, 3, 3]}]
+        levels = [{"index": i, "template": k} for i, k in enumerate(("a", "b", "b", "roof"))]
+        levels[-1]["kind"] = "roof"
+        model = {"levels": levels, "floors": {k: {"rooms": rooms} for k in ("a", "b", "roof")}}
+        data = JUDGE.facts(model)
+        self.assertEqual(data.count("مجموعات الأبواب الداخلية"), 2)
+        self.assertIn("مجموعات الجدران المشتركة (2) — r3 | r4", data)
+        self.assertIn("[r6]", data)
+        rooms[0]["walls"] = []
+        self.assertNotIn("مجموعات الأبواب الداخلية", JUDGE.facts(model))
+
+
 class Record(unittest.TestCase):
     """Only ACS writes how a description was read."""
     def test_no_reply_and_no_file_can_bring_one(self):
@@ -509,12 +624,31 @@ class Record(unittest.TestCase):
         forged = {"edit": {"meta": {JUDGE.KEY: {"demands": [], "misread": []}}}}
         self.assertNotIn(JUDGE.KEY, U.edited(building, inherited, shown, forged)["meta"])
 
+    def test_each_reference_keeps_the_room_name_and_measurement_line_readable(self):
+        import re
+        model = copy.deepcopy(LIVABLE)
+        model["levels"].insert(2, {"index": 2, "name": "الدور الثاني", "template": "upper"})
+        lines = JUDGE.facts(model).splitlines()
+        expected = JUDGE.indexed_rooms(model)
+        actual = []
+        for line in lines:
+            found = re.search(r" · \[(r[1-9]\d*)\]$", line)
+            if found:
+                ref = found.group(1)
+                room = expected[ref][1]
+                self.assertTrue(line.startswith("- " + (room.get("name") or room["id"]) + " · "), line)
+                actual.append(ref)
+        self.assertTrue(actual)
+        self.assertEqual(actual, list(expected))
+
     def test_the_facts_are_the_measured_design(self):
         facts = JUDGE.facts(LIVABLE)
         for said in ("الأرض: 18 × 28 م (504 م²)", "مقاس الدور من الخارج: 11.2 م", "وبُعده عن حد الأرض: الشمال 1.4 م، الجنوب 5.4 م، الشرق 1.4 م، الغرب 5.4 م", "بجانبها: ", "في جهة الشمال", "عدد الأدوار: 2", "غرفة نوم ٤ · bedroom · وحدة villa · 3.3 × 4.55 م",
                      "bedroom 4", "يفتح على: غرفة النوم الرئيسية", "خارج المبنى من جهة الغرب"):
             self.assertIn(said, facts)
-        self.assertNotIn("roof_", facts)
+        self.assertIn("## السطح", facts)
+        self.assertIn("سطح · roof_deck", facts)
+        self.assertNotIn("عدد الأدوار: 3", facts)
         street = {**LIVABLE, "site": {**LIVABLE["site"], "streets": ["N", "W"], "street_width_m": 40}}
         self.assertIn("الشوارع: الشمال، الغرب، وعرض شارع الشمال 40 م", JUDGE.facts(street))
         self.assertIn("ضلع الأرض على الشارع: الشمال 18 م وعمق الأرض عنه 28 م، الغرب 28 م وعمق الأرض عنه 18 م",
@@ -531,6 +665,19 @@ class Record(unittest.TestCase):
             self.assertIn(said, JUDGE.facts(store))
 
 
+    def test_drawn_lane_segments_are_evidence_not_a_route_certification(self):
+        lane = dict(x=0, z=0, w=1.2, d=8, kind="pedestrian")
+        room = dict(id="r", name="تخزين", role="storage", rect=[10, 10, 15, 12],
+                    lanes=[lane, dict(lane, x=14.5), dict(lane, x=4, w=3.5, kind="forklift"),
+                           dict(lane, w=0), dict(lane, kind="zone"), dict(lane, kind=[])])
+        model = {"levels": [{"index": 0, "template": "g"}], "floors": {"g": {"rooms": [room]}}}
+        facts = JUDGE.facts(model)
+        self.assertIn("مسار مشاة مرسومة 1، أقصر ضلع 1.2 م", facts)
+        self.assertIn("مسار رافعات مرسومة 1، أقصر ضلع 3.5 م", facts)
+        self.assertIn("لا تثبت الاتصال أو الفصل", facts)
+        room["lanes"] = [dict(lane, x=-2)]
+        self.assertNotIn("مقاطع مسار", JUDGE.facts(model))
+
     def test_what_he_asked_to_be_delivered_is_judged_by_the_files_and_the_report(self):
         # 25 Dec 2026: six flats were asked for with façades, areas and a comparison of two plots.
         rules, bare = JUDGE.request(LIVABLE, TEXT, [])
@@ -543,6 +690,89 @@ class Record(unittest.TestCase):
         self.assertLess(len(prompt) - len(bare), JUDGE.REPORT_CHARS + 100)
         for text, note in ((json.dumps({"report": "ملاحظة"}), "ملاحظة"), ("not json", ""), ("[]", ""), ('{"report": 5}', "")):
             self.assertEqual(OD._report(text), note)
+
+
+class IndependentClaims(unittest.TestCase):
+    def setUp(self):
+        from designer_fake_api import VILLA
+        self.model = DW.parsed_building(VILLA, None)
+        self.rooms = JUDGE.indexed_rooms(self.model)
+
+    def pending(self, text, demands=None):
+        rows = D.requirements_for(self.model, [], text)
+        model = self.model
+        if demands is not None:
+            reply = JUDGE.result(json.dumps({"demands": demands}), text, [])
+            self.assertIsNotNone(reply)
+            model = JUDGE.stamped(model, reply)
+        checked = JUDGE.require_match(model, text, rows, managed=demands is None)
+        return JUDGE.of(checked)["match"]["pending"]
+
+    def test_a_room_label_cannot_assert_a_door_location_or_exclusion(self):
+        kitchen = self.rooms["r14"][1]
+        self.assertFalse(JUDGE.linked_rooms(kitchen, self.rooms["r1"][1]))
+        evidence = [dict(op="room", ref="r14")]
+        for text in ("المطبخ يفتح على مجلس الرجال", "المطبخ بجوار مجلس الرجال", "المطبخ قرب المدخل",
+                     "المطبخ في الشمال", "المطبخ جهة الغرب", "المطبخ مع مصعد زجاجي",
+                     "المطبخ بدون مصعد", "Kitchen next to terrace"):
+            with self.subTest(text=text):
+                kitchen["name"] = text
+                self.assertTrue(self.pending(text, [dict(words=text, state="met", evidence=evidence)]))
+
+    def test_a_genuine_wall_does_not_prove_another_claim_hidden_in_a_custom_name(self):
+        room = self.rooms["r14"][1]
+        self.assertTrue(JUDGE.linked_rooms(room, self.rooms["r15"][1]))
+        proof = [dict(op="touches", ref="r14", other="r15")]
+        for label, good in (("مشغل الزجاج", True), ("مشغل الزجاج قرب المدخل", False),
+                            ("مشغل الزجاج يفتح على مجلس الرجال", False)):
+            room["name"] = label
+            self.assertEqual(JUDGE._covered(label + " بجوار غرفة الخادمة", proof, self.rooms, [], set()), good)
+        near = self.rooms["r1"][1]
+        self.assertTrue(JUDGE.linked_rooms(near, self.rooms["r4"][1]))
+        for label, good in (("مشغل الزجاج", True), ("مشغل الزجاج يفتح على الحديقة", False)):
+            near["name"] = label
+            clauses = JUDGE._layout_phrases(self.model, label + " قرب المدخل", self.rooms,
+                                            [JUDGE._words_for_match(label)])
+            self.assertEqual(bool(clauses), good)
+
+    def test_operators_are_kept_even_if_the_reader_drops_them(self):
+        plot = "فيلا على أرض ٢٠×٣٠ م"
+        count = "٤ غرف نوم"
+        for sign in (">", "<", "≠", "≤", "≥", "❌"):
+            text = plot + "، " + sign + " " + count
+            with self.subTest(sign=sign):
+                self.assertTrue(self.pending(text))
+                self.assertTrue(self.pending(text, [dict(words=s, state="met") for s in (plot, count)]))
+        self.assertTrue(self.pending(plot + "، من >دورين وملحق علوي"))
+        self.assertTrue(self.pending(plot + "، بدون مصعد"))
+        self.assertFalse(self.pending("ممكن فيلا؟"))
+        self.assertFalse(self.pending(plot + "، مجلس رجال قرب المدخل؟"))
+        self.assertFalse(self.pending(plot + "، من دورين وملحق علوي"))
+
+
+class MeasuredUnits(unittest.TestCase):
+    def test_managed_design_needs_only_the_verified_pair_and_its_unit(self):
+        from designer_fake_api import VILLA
+        model = DW.parsed_building(VILLA, None)
+        for plot in ("٢٠×٣٠ م", "٢٠ × ٣٠م", "20x30 m", "20 في 30 متر"):
+            with self.subTest(plot=plot):
+                brief = "فيلا على أرض " + plot + "، أربع غرف نوم ومصعد."
+                rows = D.requirements_for(model, [], brief)
+                checked = JUDGE.require_match(model, brief, rows, managed=True)
+                self.assertFalse(JUDGE.of(checked)["match"]["pending"])
+
+    def test_no_free_unit_or_extra_claim(self):
+        def covered(text, evidence=("ارض 20 30",)):
+            return JUDGE._covered(text, None, {}, evidence, {"فيلا"})
+        self.assertTrue(covered("فيلا على أرض ٢٠×٣٠ م"))
+        self.assertFalse(covered("فيلا على أرض ٢٠×٣٠ م", ()))
+        self.assertFalse(covered("فيلا على أرض ٢٠×٣٠ م", ("ارض 20 35",)))
+        self.assertFalse(covered("فيلا على أرض ٢٠×٣٠ م", ("ارض 20", "30")))
+        for text in ("م", "م أرض 20×30", "أرض 20×30، م", "أرض 20×30 م م", "أرض 20×30 م²",
+                     "أرض 20×30 م2", "أرض 20×30 مم", "أرض 20×30 متر مربع", "أرض 20×30 م قرب المدخل",
+                     "أرض 20×30 م ومختبر خاص", "أرض 20×30 م بدون مصعد", "أرض 20 30 م"):
+            with self.subTest(text=text):
+                self.assertFalse(covered(text))
 
 
 class Paid(unittest.TestCase):

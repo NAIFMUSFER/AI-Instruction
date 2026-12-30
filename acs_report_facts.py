@@ -1177,6 +1177,9 @@ def _finding(item):
         item = next((item[k] for k in ("ar", "message", "text", "note")
                      if isinstance(item.get(k), str) and item[k].strip()), "")
     text = " ".join(str(item).split()) if isinstance(item, (str, int, float)) else ""
+    prefix = "room names not found as written in plans.pdf:"
+    if text.startswith(prefix) and text[len(prefix):].strip():
+        text = "لم تظهر الأسماء التالية كاملة كما كُتبت في المخطط. راجع دليل الفراغات. " + text[len(prefix):].strip()
     return text if len(text) <= ITEM_CHARS else text[:ITEM_CHARS - 1] + "…"
 
 
@@ -1239,9 +1242,9 @@ def not_done_markdown(items):
     unread = any(i.get("unread") is True for i in rows)
     judged = any(i.get("judged") is True for i in rows)     # missing, as the AI read it (acs_brief_judge)
     lines = ["## " + NOT_DONE_TITLE, "",
-             ("ذكرتَ في وصفك ما ينقص التصميم أو لا يرسمه ACS بعد؛ رُسم الباقي، ولا يمنعك هذا من اعتماد التصميم:" if judged else
-              "ذكرتَ في وصفك ما لا يرسمه ACS بعد أو ما لم نقرأه آليًا؛ رُسم الباقي، ولا يمنعك هذا من اعتماد التصميم:"
-              if unread else "ذكرتَ في وصفك ما لا يرسمه ACS بعد؛ رُسم الباقي، ولا يمنعك هذا من اعتماد التصميم:"), ""]
+             ("ذكرتَ في وصفك ما ينقص التصميم أو لا يرسمه ACS بعد. راجع البنود التالية وحالة الاعتماد في مشروعك قبل المتابعة." if judged else
+              "ذكرتَ في وصفك ما لا يرسمه ACS بعد أو ما لم نقرأه آليًا. راجع البنود التالية وحالة الاعتماد في مشروعك قبل المتابعة."
+              if unread else "ذكرتَ في وصفك ما لا يرسمه ACS بعد. راجع البنود التالية وحالة الاعتماد في مشروعك قبل المتابعة."), ""]
     lines += ["- «%s»: %s" % (str(i["label"]).strip(), str(i["shown"]).strip()) for i in rows]
     return "\n".join(lines + [""])
 

@@ -1362,10 +1362,12 @@ chk('startup validation names missing variables only, never values',
     '_startup_env_check' in _api and 'MISSING (names only)' in _api)
 chk('generation is bounded by a server deadline that answers 504 JSON',
     'run_bounded' in _api and 'ACS_TIMEOUT' in _api)
-chk('rate limits are unchanged and 429 carries Retry-After',
-    all(k in _api for k in ('ACS_RL_GEN_HOUR', 'ACS_RL_GEN_DAY',
-                            'ACS_RL_EDIT_HOUR', 'ACS_RL_GLOBAL_DAY'))
-    and 'Retry-After' in _api)
+_limits = rd('acs_rate_limit.py')
+chk('the API uses the shared daily cap and 429 carries Retry-After',
+    all(k in _api for k in ('ACS_RL_GEN_HOUR', 'ACS_RL_GEN_DAY', 'ACS_RL_EDIT_HOUR'))
+    and 'RL_GLOBAL_DAY = RL.limits_from_env()["global_day"]' in _api
+    and 'ACS_RL_GLOBAL_DAY' in _limits and 'GLOBAL_DAY_CEILING = 100' in _limits
+    and 'maximum=GLOBAL_DAY_CEILING' in _limits and 'Retry-After' in _api)
 chk('the deterministic JSON parser replaced the naive brace slice',
     'def scan_top_level_json' in rd('acs_understand.py')
     and 'rfind("}")' not in rd('acs_understand.py'))

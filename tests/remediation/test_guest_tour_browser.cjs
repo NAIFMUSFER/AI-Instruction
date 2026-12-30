@@ -97,6 +97,23 @@ async function run(browser,size){
  assert.deepEqual(now.floors.map(f=>f[0]),storeys,`${size.name}: every storey with rooms, lowest first, no roof`);
  assert.equal(now.floors[0][1],'الدور الأرضي');
  assert.ok(now.floorShown&&now.floor==='F0',`${size.name}: the storey shown is chosen: ${now.floor}`);
+ const overflow = await page.evaluate(() => {
+   const list = document.getElementById('guestTourRooms');
+   return list.scrollWidth - list.clientWidth;
+ });
+ const more = page.locator('#guestTourMore');
+ if (overflow > 1) {
+   assert.equal(await more.isVisible(),true);
+   assert.equal(await more.getAttribute('aria-label'),'عرض المزيد من الغرف');
+   await more.focus();
+   await page.keyboard.press('Enter');
+   await page.waitForFunction(()=>Math.abs(document.getElementById('guestTourRooms').scrollLeft)>1);
+   assert.equal((await bar(page)).view.mode,'cutaway');
+   await page.evaluate(()=>{ const list=document.getElementById('guestTourRooms'); list.scrollLeft=-list.scrollWidth; });
+   await page.waitForFunction(()=>document.getElementById('guestTourMore').getAttribute('aria-label')==='العودة إلى أول الغرف');
+   await more.click();
+   await page.waitForFunction(()=>Math.abs(document.getElementById('guestTourRooms').scrollLeft)<2);
+ } else assert.equal(await more.isVisible(),false);
  const ground=model.rooms[model.levels.find(l=>l.index===0).template];
  const passage=new Set(ground.filter(r=>/^(stairs|elevator|corridor)$/.test(r.role)).map(r=>r.id));
  assert.ok(passage.size>=2,`${size.name}: the example has stairs, a lift and corridors to leave out`);

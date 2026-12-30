@@ -123,6 +123,51 @@ def review(model, brief):
             if r["metric"] == "stated_room_count" and r.get("family") in ("bedroom", "bathroom")}
 
 
+class BedAndClassCounts(unittest.TestCase):
+    def test_attached_bed_counts_and_classroom_totals_method_agree_with_the_page(self):
+        cases = {
+            "مستشفى عام بـ170 سرير، قبو و4 أدوار.": [["bed", 170, "بـ170 سرير"]],
+            "🏥 مستشفى بـ١٧٠ سريرًا": [["bed", 170, "بـ١٧٠ سريرًا"]],
+            "مستشفى ب٣٢ سرير": [["bed", 32, "ب٣٢ سرير"]],
+            "مستشفى ب١٧٠ سرير، و١٢٠ سرير": [],
+            "مستشفى بدون بـ١٧٠ سرير": [],
+            "لا أريد مستشفى بـ١٧٠ سرير": [],
+            "بدون مستشفى ب٧٠ سرير": [],
+            "مستشفى بـ١٧٠ م² و١٧ سرير": [["bed", 17, "و١٧ سرير"]],
+            "مستشفى بـ١٫٥ سرير": [],
+            "مستشفى بـ٣٢ سرير لكل شقة": [],
+            "مستشفى عام بـ١٢ سرير لكل جناح": [],
+            "مستشفى خاص بـ١٢ سرير في كل طابق": [],
+            "مستشفى وفندق بـ١٠ سرير": [],
+            "فندق بـ١٠ سرير": [],
+            "شقة بـ١٢ سرير": [],
+            "روضة ١٢ فصلًا، ٣ أفنية، في كل فناء ٤ فصول": [["classroom", 12, "١٢ فصلًا"]],
+            "مدرسة 20 فصل، 4 أفنية، لكل فناء 5 فصول": [["classroom", 20, "20 فصل"]],
+            "روضة 15 فصل لحوالي 450 طفل: ثلاث أفنية سداسية، في كل فناء خمس أضلاع فيها خمس فصول":
+                [["classroom", 15, "15 فصل"]],
+            "مدرسة 12 فصل، 3 أفنية، في كل فناء 5 فصول": [],
+            "مدرسة 12 فصل، 3 أفنية، في كل فناء 4 فصول، والمجموع 13 فصل": [],
+            "معهد في كل طابق 12 فصل، 3 أفنية، في كل فناء 4 فصول": [],
+            "مدرسة 12 فصل، 3 أفنية، و4 فصول": [],
+            "مدرسة 12 فصل، بدون 3 أفنية، في كل فناء 4 فصول": [],
+            "مدرسة 12 فصل، 3 أفنية، في كل فناء المجموع 4 فصول": [],
+            "مدرسة 12 فصل، 3 أفنية، في كل فناء 4 مختبرات": [["classroom", 12, "12 فصل"]],
+        }
+        page = node("import fs from 'node:fs';import {statedRooms} from './public/app/core/brief-program.mjs';"
+                    "const b=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(b.map(text=>"
+                    "statedRooms(text).filter(r=>['bed','classroom'].includes(r.family)).map(r=>"
+                    "[r.family,r.expected,r.evidence,r.source_span]))));", list(cases))
+        self.assertEqual(len(page), len(cases))
+        for (text, expected), parsed in zip(cases.items(), page):
+            with self.subTest(text=text):
+                found = [[r["family"], r["expected"], r["evidence"], r["source_span"]] for r in BC.extract(text)
+                         if r["metric"] == "stated_room_count" and r["family"] in ("bed", "classroom")]
+                self.assertEqual([r[:3] for r in found], expected)
+                self.assertEqual(found, parsed)
+                for _, _, evidence, span in found:
+                    self.assertEqual(text[span["start"]:span["end"]], evidence)
+
+
 class Reading(unittest.TestCase):
     def test_the_villa_brief_is_four_bedrooms_and_five_bathrooms(self):
         rows = {r["family"]: r for r in BC.extract(VILLA) if r["metric"] == "stated_room_count"}
@@ -209,6 +254,70 @@ class Reading(unittest.TestCase):
         self.assertEqual(out[0], {"bedrooms": 4, "master": "yes", "bathrooms": 5, "maid": None, "driver": "yes"})
         # A floor that states more than it lists counts what it states.
         self.assertEqual((out[1]["bedrooms"], out[1]["bathrooms"]), (4, 5))
+
+
+class NamedApartmentCounts(unittest.TestCase):
+    brief = ("عمارة فيها في كل دور شقتان مختلفتان.\n"
+             "الشقة الأمامية\n- مجلس للضيوف. جناح رئيسي يحتوي على غرفة نوم وحمام.\n"
+             "- غرفتا نوم إضافيتان، مقاس كل غرفة تقريبًا ٤ × ٣٫٥ م.\n"
+             "الشقة الخلفية\n- غرفة نوم رئيسية.\n- غرفة نوم ثانية.\n"
+             "- لا أحتاج مجلس ضيوف منفصلًا في هذه الشقة.")
+
+    def test_the_page_and_server_agree_about_two_different_flats(self):
+        other = ("عمارة شقتان في كل دور. الشقة الأمامية فيها أربع غرف نوم. "
+                 "الشقة الخلفية أصغر، فيها غرفتا نوم ومكتب، بلا مجلس ضيوف منفصل.")
+        texts = [self.brief, other, other.replace("شقتان في كل دور", "شقتان في كل دور وفي كل دور شقتان"),
+                 self.brief.replace("في هذه الشقة", "في هذا المشروع"),
+                 (ROOT / "tests/fixtures/briefs/west-core-apartment-ar.txt").read_text(encoding="utf8")]
+        self.assertFalse(BC.unclear_items(other))
+        self.assertTrue(any(r.get("flat_scope") == "rear" and r.get("family") == "majlis"
+                            and r["expected"] == 0 for r in BC.extract(other)))
+        page = node("import fs from 'node:fs';import {roomTotals,unclearItems} from './public/app/core/brief-program.mjs';"
+                    "const b=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(b.map(text=>"
+                    "[roomTotals(text).filter(r=>r.family==='bedroom').map(r=>[r.flat_scope??null,r.expected,r.evidence]),"
+                    "unclearItems(text).map(r=>r.id)])));", texts)
+        for text, parsed in zip(texts, page):
+            counts = [[r.get("flat_scope"), r["expected"], r["evidence"]] for r in BC.extract(text)
+                      if r.get("family") == "bedroom" and r["metric"] == "stated_room_count"]
+            self.assertEqual(parsed, [counts, [u[0] for u in BC.unclear_items(text)]])
+
+    def test_scope_is_checked_for_each_flat_on_each_floor(self):
+        rows = {(r["family"], r["flat_scope"]): r for r in BC.extract(self.brief) if "flat_scope" in r}
+        self.assertEqual({k: r["expected"] for k, r in rows.items()},
+                         {("bedroom", "front"): 3, ("bedroom", "rear"): 2, ("majlis", "rear"): 0})
+        self.assertEqual(BC.unclear_items(self.brief), [])
+        model = villa()
+        model["meta"] = {"acs_apartment": {"street_edge": "N", "unit_edges": {"a": "N", "b": "S"}}}
+        for floor in model["floors"].values():
+            floor["rooms"] = [dict(room(i, "bedroom", "غرفة نوم", i * 3), unit_id="a" if i < 3 else "b")
+                              for i in range(5)] + [dict(room(5, "majlis", "مجلس", 15), unit_id="a")]
+
+        def issues():
+            return {k for k, r in rows.items() if BC._measure(model, r, set(), self.brief)[0] == "mismatch"}
+
+        self.assertFalse(issues())
+        # Moving one bedroom to the other apartment keeps the total unchanged.
+        first = model["floors"]["f"]["rooms"]
+        first[2]["unit_id"] = "b"
+        self.assertEqual(issues(), {("bedroom", "front"), ("bedroom", "rear")})
+        first[2]["unit_id"] = "a"
+        first[-1]["unit_id"] = "b"
+        self.assertEqual(issues(), {("majlis", "rear")})
+        del model["meta"]
+        self.assertEqual(issues(), set(rows))
+
+    def test_new_room_counts_are_read_and_unrelated_or_ambiguous_briefs_keep_their_checks(self):
+        other = "عمارة في كل دور شقتان. الشقة الأمامية فيها ٤ غرف نوم. الشقة الخلفية فيها ثلاث غرف نوم."
+        self.assertEqual({r["flat_scope"]: r["expected"] for r in BC.extract(other) if "flat_scope" in r},
+                         {"front": 4, "rear": 3})
+        for text in [self.brief.replace("في كل دور شقتان", "في كل دور ثلاث شقق"),
+                     self.brief.replace("الشقة الخلفية", "الشقة الأمامية"),
+                     self.brief + "\nالمجموع ١٩ غرفة نوم.", "فيلا ٤ غرف نوم. لا أحتاج مجلس ضيوف منفصلًا في هذه الشقة."]:
+            self.assertFalse(any("flat_scope" in r and r["family"] == "bedroom" for r in BC.extract(text)))
+        self.assertTrue(BC.unclear_items("لا أحتاج مجلس ضيوف منفصلًا في هذه الشقة."))
+        self.assertTrue(BC.unclear_items(self.brief.replace("في هذه الشقة", "في هذا المشروع")))
+        self.assertTrue(BC.unclear_items(self.brief.replace("في كل دور شقتان", "في كل دور ثلاث شقق")))
+        self.assertIn("majlis", {r.get("key") for r in BC.absent_rows("عمارة بدون مجلس.")})
 
 
 class Review(unittest.TestCase):

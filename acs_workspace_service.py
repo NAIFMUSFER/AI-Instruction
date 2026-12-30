@@ -688,8 +688,8 @@ def view(store, project_id, actor_id, revision_id=None):
     result["repairs"] = SH.view_rows(review_model)
     # His request item by item, as the AI read it against the design (acs_brief_judge).
     import acs_brief_judge as JUDGE
-    judged = JUDGE.view(review_model)
-    result["brief_judgement"] = judged and dict(judged, demands=[
+    judged = JUDGE.owner_view(review_model, revision.brief)
+    result["brief_judgement"] = judged and dict(judged, **({"blocked": True} if report.get("brief_match_block") else {}), demands=[
         dict(d, why=owner_words(d["why"], review_model).strip()) for d in judged["demands"]])
     import acs_brief_reader as BRIEF
     result["plot_input"] = BRIEF.plot_input(plot)
@@ -2380,7 +2380,8 @@ def review_gate(ws, revision, requirements, brief, note, *, locked=(), repair=Fa
             left = blocking_issues(trial.model, after)
             # FB-35: a record of proposals only (nothing applied) is kept when the review is the same.
             was = _drawn_apart(ws, first, trial, blocking, requirements, brief, note)
-            if _fewer(left, was) or (not notes and _no_worse(left, was)):
+            from acs_spatial_review import preserved
+            if (_fewer(left, was) or (not notes and _no_worse(left, was))) and preserved(first.model, trial.model, brief):
                 return trial, after, left
     except PlanError:
         pass
@@ -2434,6 +2435,9 @@ def correction_gate(ws, revision, report, blocking, requirements, brief, note, c
                         raise PlanError("CORRECTION_NOT_READ", "أزال التصحيح غرفة ولم تُقرأ نتيجته")
                     trial, after, left = _judged(ws, trial, left, JUDGE.stamped(trial.model, JUDGE.unsettled(was), read=False),
                                                  requirements, brief, note)
+            from acs_spatial_review import preserved
+            if not preserved(before, trial.model, brief):
+                raise PlanError("CORRECTION_CHANGES_REQUEST", "أفقد التصحيح التصميم اتصالاً مطلوباً أو أضاف تعارضاً.")
             stated_by = lambda issues: {i["requirement_id"] for i in issues if i.get("requirement_id")}
             if not stated_by(left) <= stated_by(blocking):
                 raise PlanError("CORRECTION_CHANGES_REQUEST", "خالف التصحيح ما لم يخالفه التصميم من طلب المالك")
@@ -2566,7 +2570,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
         # The library's nearest reference design, only while ACS_DESIGN_REFERENCES is
         # "1" (owner 2026-12-10, option «أ»); at "0" nothing is read and kwargs stay as they were.
         import acs_design_library as LIB
-        if LIB.enabled():
+        if LIB.enabled() and LIB.may_suggest(command):
             found = LIB.pick(store, command["brief"], kwargs["requirements"], 1)
             if found:
                 kwargs["reference"] = LIB.quick_block(found[0])
@@ -2621,7 +2625,8 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
 
 
 def _admit_generated(store, project_id, actor_id, command, building, ws, *, source_receipt, on_progress, note,
-                     fresh_defaults=True, unchanged=None, gate=None, correct=None, judge=None):
+                     fresh_defaults=True, unchanged=None, gate=None, correct=None, judge=None, require_brief_review=False,
+                     fresh_design=False):
     """Admit one provider building on top of ``ws.head`` and append it (no provider call).
 
     ``fresh_defaults=False`` keeps an authored building's own stairs and context
@@ -2727,6 +2732,12 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         from acs_shape_apply import apply_shapes
         result["building"], _ = apply_shapes(result["building"], requirements, command["brief"],
                                              locked=_head.locked_rooms if _head is not None else ())
+    # Fresh, signed-in descriptions only. An upload, re-import, copy,
+    # correction of an existing head or saved drawing keeps its own layout.
+    if (fresh_design or fresh_describe) and expected is None and command.get("expected_head") is None \
+            and not source_receipt and not any(command.get(k) for k in ("source_id", "resume_job_id", "reference_revision_id")):
+        import acs_spatial_review
+        result["building"] = acs_spatial_review.start(result["building"], command["brief"])
     unmet = result["building"].get("meta", {}).get("acs_layout_unmet") if isinstance(result["building"].get("meta"), dict) else None
     if isinstance(unmet, dict) and not command.get("source_id"):
         # FB-41: the kept layout's findings stand on the rooms as saved (the default roof,
@@ -2779,6 +2790,32 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
             revision, report, blocking = correction_gate(
                 ws, revision, report, blocking, requirements, command["brief"], note, correct,
                 locked=_head.locked_rooms if _head is not None else (), judge=judge)
+        if require_brief_review:
+            # Seal the measured final version, never a proposal that a repair moved.
+            first = revision
+            try:
+                checked = JUDGE.require_match(first.model, command["brief"], requirements,
+                                              managed=require_brief_review == "managed")
+                revision, report, blocking = _judged(
+                    ws, first, blocking, checked, requirements, command["brief"], note)
+            except Exception as exc:
+                # A local comparison failure cannot discard a sound drawing, grant
+                # sign-off, or trigger a second paid design. Persistence still fails
+                # normally if it cannot store a reviewable draft.
+                import acs_designer_workspace as DW
+                from acs_logging import LOG
+                LOG.warn("design_match_deferred", cause=type(exc).__name__)
+                if ws.head != first.parent_id:
+                    ws.withdraw(ws.head)
+                draft = first.model
+                meta = draft.setdefault("meta", {})
+                meta[JUDGE.KEY] = {"v": 2, "demands": [], "layout": "", "match": {"pending": True}}
+                if not DW.grader_state(draft):
+                    meta[DW.GRADER_KEY] = DW.grader_verdict("brief_review")
+                revision = ws.propose(draft, brief=command["brief"], requirements=requirements,
+                                      expected_head=first.parent_id, note=note)
+                report = ws.review(revision.id)
+                blocking = blocking_issues(revision.model, report)
         every = blocking_list(revision, report, every=True) if blocking else []
         gate["blocking"], gate["total"] = blocking_card(every)
         # Only the owner's decisions left (a proposed size he accepts in the review, a room

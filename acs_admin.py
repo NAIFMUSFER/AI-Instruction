@@ -713,6 +713,7 @@ def journey_writer():
     state = st["state"] if digest else "no_key"
     out = {"key_set": digest is not None, "state": state, "minutes": st["minutes"],
            "stored": st["stored"], "dropped": st["dropped"], "unsigned": st.get("unsigned", 0),
+           "cleanup": JOURNEY.cleanup_status(),
            "message": WRITER_MESSAGES.get(state, WRITER_MESSAGES["JOURNEY_UNAVAILABLE"])}
     if digest and state in ("idle", "JOURNEY_REFUSED"):
         out["sql"] = ("insert into acs_private.acs_journey_writer(id, key_sha256) values (true, '%s') "
@@ -1055,6 +1056,8 @@ def alerts_section(now=None):
 
 
 def settings_section():
+    import acs_plan_sources
+    import acs_rate_limit
     listed = W._listed()
     return {
         "designer": {"per_account": W.per_account_limit(), "limit_scope": W.limit_scope(),
@@ -1065,6 +1068,9 @@ def settings_section():
         "photoreal": {"configured": P.configured(), "per_account_daily": P.per_account_daily(),
                       "albums_per_account_daily": P.albums_per_account_daily(),
                       "videos_per_account_daily": P.VIDEOS_PER_ACCOUNT_DAILY, "daily_cap_usd": P.daily_cap_usd()},
+        "server_limits": {"daily_requests": acs_rate_limit.limits_from_env()["global_day"],
+                          "library_references": LIBRARY.enabled(),
+                          "plan_scan": acs_plan_sources.scan_mode()},
         "admin_key_set": admin_key() is not None,
         "admin_accounts": len(admin_ids()),
     }

@@ -35,16 +35,101 @@ const projects=page=>page.evaluate(async()=>{
  const out={},P=window.ACS.persistence;
  for(const {name} of await indexedDB.databases()){
   if(!/^acs_guest/.test(name))continue;
-  // A store the page is taking away after a refused save may be listed and gone when it is opened: it is not made again here.
-  const db=await new Promise((yes,no)=>{let gone=false;const r=indexedDB.open(name);r.onupgradeneeded=()=>{gone=true;r.transaction.abort();};r.onsuccess=()=>yes(r.result);r.onerror=e=>{if(!gone)return no(r.error);e.preventDefault();yes(null);};});
+  // An autosave can finish deleting its failed archive after databases()
+  // resolves. A read-only test must not recreate it with an empty schema.
+  const db=await new Promise((yes,no)=>{
+   const r=indexedDB.open(name);let absent=false;
+   r.onupgradeneeded=e=>{absent=e.oldVersion===0;r.transaction.abort();};
+   r.onsuccess=()=>yes(r.result);
+   r.onerror=()=>absent&&r.error.name==='AbortError'?yes(null):no(r.error);
+  });
   if(!db)continue;
-  const rows=await new Promise((yes,no)=>{const r=db.transaction('records').objectStore('records').getAll();r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error);});
-  db.close();
-  const pick=P.chooseRecovery(rows);if(pick.chosen)out[name]=P.decode(pick.chosen).project;
+  try{
+   const rows=await new Promise((yes,no)=>{const r=db.transaction('records').objectStore('records').getAll();r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error);});
+   const pick=P.chooseRecovery(rows);if(pick.chosen)out[name]=P.decode(pick.chosen).project;
+  }finally{db.close();}
  }
  return out;
 });
 const keptNames=all=>Object.entries(all).filter(([scope])=>scope!==MAIN).map(([,p])=>p.model.meta.name).sort();
+
+// Use the real browser catalog, without a studio autosave. Check event order in the same
+// task that sees the refusal, then replay an already stale catalog entry from another tab.
+async function failedArchive(browser){
+ const {context,backend}=await L.guestContext(browser,L.SIZES[1],ORIGIN);
+ try{
+  const page=await context.newPage();
+  await page.goto(ORIGIN+'/404.html');
+  const state=await page.evaluate(async model=>{
+   const {keepAsOwnProject}=await import('/app/trust/saved-design.mjs');
+   const {listGuestProjects}=await import('/app/ui/guest-projects.mjs');
+   const {ACS_TRUST}=await import('/app/trust/core.js');
+   const project={contract:'acs-local-project-payload/1',project_id:'default',model,notes:[],request_text:''};
+   const put=IDBObjectStore.prototype.put,drop=IDBFactory.prototype.deleteDatabase;
+   const events=[];
+   let deleted,scope;
+   try{
+    IDBObjectStore.prototype.put=function(...args){
+     if(this.name==='records'&&this.transaction.db.name.startsWith('acs_guest_draft_')){
+      scope=this.transaction.db.name;
+      throw new DOMException('full','QuotaExceededError');
+     }
+     return put.apply(this,args);
+    };
+    IDBFactory.prototype.deleteDatabase=function(name){
+     const request=drop.call(this,name);
+     if(name===scope)deleted=new Promise((resolve,reject)=>{
+      request.addEventListener('success',()=>{events.push('deleted');resolve();});
+      request.addEventListener('error',()=>reject(request.error));
+     });
+     return request;
+    };
+    try{await keepAsOwnProject(project);}catch(error){events.push(error.name);}
+    await deleted;
+   }finally{
+    IDBObjectStore.prototype.put=put;
+    IDBFactory.prototype.deleteDatabase=drop;
+   }
+   const names=async()=>(await indexedDB.databases()).map(row=>row.name);
+   const afterFailure=await names();
+   const catalog=IDBFactory.prototype.databases;
+   let stale,live;
+   try{
+    IDBFactory.prototype.databases=async()=>[{name:scope,version:2}];
+    stale=await listGuestProjects(ACS_TRUST,null);
+    live=await listGuestProjects({...ACS_TRUST,exportModel:()=>model},scope);
+   }finally{IDBFactory.prototype.databases=catalog;}
+   const afterListing=await names();
+   const retry=await keepAsOwnProject(project);
+   const listed=await listGuestProjects(ACS_TRUST,null);
+   return {events,afterFailure,stale,unsaved:live.rows.map(r=>r.unsaved),afterListing,
+    retried:listed.rows.map(row=>[row.scope===retry.scope,row.name])};
+  },house('تصميم الاستعادة'));
+  assert.deepEqual(state.events,['deleted','QuotaExceededError'],'cleanup completes before the quota refusal');
+  assert.deepEqual(state.afterFailure,[],'no partial archive survives');
+  assert.deepEqual(state.stale,{complete:true,rows:[]},'a stale name is not a project');
+  assert.deepEqual(state.unsaved,[true],'a missing live project is shown as unsaved');
+  assert.deepEqual(state.afterListing,[],'a read does not re-create the missing database');
+  assert.deepEqual(state.retried,[[true,'تصميم الاستعادة']],'retry produces one readable project');
+  await page.evaluate(()=>{
+   const list=IDBFactory.prototype.databases;
+   IDBFactory.prototype.databases=async function(){
+    const actual=await list.call(this);
+    IDBFactory.prototype.databases=list;
+    return [{name:'acs_guest_draft_already_deleted',version:2},...actual];
+   };
+  });
+  // Load the studio persistence decoder for the inventory helper on this fixture page.
+  await page.evaluate(async()=>{
+   const {ACS_TRUST}=await import('/app/trust/core.js');
+   window.ACS={...window.ACS,persistence:ACS_TRUST.persistence};
+  });
+  assert.equal(Object.keys(await projects(page)).length,1,'inventory still verifies the real archive');
+  assert.equal(await page.evaluate(async()=>(await indexedDB.databases()).length),1,'inspection did not recreate a deleted archive');
+  assert.deepEqual(backend,[]);
+  console.log('PASS failed archive cleanup, stale list, unsaved current design and retry');
+ }finally{await context.close();}
+}
 
 async function replaced(browser,size){
  const at=text=>size.name+': '+text;
@@ -263,6 +348,6 @@ async function deletedWhileOpen(browser){
 
 (async()=>{
  const browser=await PW.launch();
- try{for(const size of L.SIZES)await replaced(browser,size);await whole(browser);await windows(browser);await deletedWhileOpen(browser);}
+ try{await failedArchive(browser);for(const size of L.SIZES)await replaced(browser,size);await whole(browser);await windows(browser);await deletedWhileOpen(browser);}
  finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -71,7 +71,7 @@ COPY acs_plot_rules.py acs_plot_layout.py ./
 # Admission net: a pool or garden a candidate drew as a room or room object moves to the site.
 COPY acs_site_admission.py ./
 # Smart brief reading: one bounded provider call, strictly validated program.
-COPY acs_brief_reader.py acs_brief_frame.py acs_design_rules.py ./
+COPY acs_brief_reader.py acs_brief_frame.py acs_design_rules.py acs_spatial_intent.py acs_layout_repair.py acs_swing_repair.py acs_gate_normalize.py acs_service_path.py acs_service_access.py acs_orchard.py acs_outdoor_dining.py acs_pedestrian_links.py acs_service_privacy.py acs_private_terrace.py acs_pool_view.py acs_spatial_review.py ./
 # The reading of a description into facts: one bounded request (ACS_READING_FACTS, off).
 COPY acs_facts_read.py acs_reading_exam.py ./
 # ACS Designer (Managed Agents): the typology and healthcare packs ship as
@@ -93,7 +93,7 @@ COPY acs_photoreal.py ./
 # Owner 2026-12-09: an example's ready design opens free in an empty project (no provider call, no job).
 COPY acs_ready_examples.py ./
 # Owner 2026-12-10: the library of reference designs (ACS_DESIGN_REFERENCES, off by default).
-COPY acs_design_library.py ./
+COPY acs_design_library.py acs_saudi_context.json ./
 # The owner's private admin page (/admin/overview, /admin/balance): the Anthropic
 # balance estimate (ACS_ANTHROPIC_ADMIN_KEY in Render's environment) and usage.
 COPY acs_admin.py ./

@@ -442,6 +442,60 @@ section('Review 06 — one handling route, as wide as asked',()=>{
   dl.racks=[{kind:'pallet',x:40,z:dl.lanes.find(l=>l.kind==='forklift').z,w:6,d:1.1,dir:'x'}];
   ok('06: a rack standing in a lane narrows the route',route(narrowed,4).min_clear_m<4);
 });
+section('Visitor brief versus examples, fields and excluded activities',()=>{
+  const five='مستودع 40 × 60 م مع 5 أرصفة تحميل';
+  const first=genError(five,30,25,{form:{}});
+  ok('five loading docks ask for the activity, never the eight-dock example',
+     first?.question&&first.missing.includes('dock_role')&&first.answers.length===2);
+  for(const [i,activity,other] of [[0,'receiving','shipping'],[1,'shipping','receiving']]){
+    const clarified=five+'. '+first.answers[i]+'.';
+    const owner=genError(clarified,30,25,{form:{}});
+    ok(activity+' still asks who owns the size',owner?.question&&owner.missing.includes('dimension_owner'));
+    const model=genWith(clarified+' '+owner.answers[1]+' م.',30,25,{form:{}}), wh=model.meta.acs_warehouse;
+    ok(activity+' keeps five physical docks, no invented opposite side',
+      wh[activity]?.count===5&&wh[activity].count_source==='brief'&&wh[other]===null&&
+      rooms(model).flatMap(room=>room.docks||[]).reduce((n,door)=>n+door.count,0)===5);
+    ok(activity+' keeps the exact building size and is not the sample',
+      !wh.sample&&wh.building_rect.slice(2).join('x')==='40x60'&&wh.size_basis==='building');
+  }
+  const form={width:60,depth:40,plotWidth:100,plotDepth:80};
+  const text='مستودع على أرض 90×70 م، المبنى 50×30 م، للتخزين على أرفف';
+  const e=genError(text,30,25,{form});
+  ok('both mismatched dimensions ask for a choice',e?.question&&e.conflicts.map(c=>c.key).join(',')==='width,plot');
+  for(const [width,plot,bld,site] of [['text','form','50x30','100x80'],['form','text','60x40','90x70']]){
+    const m=genWith(text,30,25,{form:{...form,prefer:{width,plot}}});
+    ok('dimensions respect the choices '+width+' and '+plot,
+       m.meta.acs_warehouse.building_rect.slice(2).join('x')===bld&&[m.site.w,m.site.d].join('x')===site);
+  }
+  for(const sentence of ['تغليف بالتات بدون شحن','تغليف بالتات، ما أبي شحن','تغليف بالتات، ما نبي شحن','أرفف بدون مكاتب، ولا شحن','تخزين بالتات خلف المكتب']){
+    const model=gen('مستودع على أرض 80×50 م، '+sentence,80,50);
+    ok('no inferred outbound dock for '+sentence,model.meta.acs_warehouse.shipping===null&&!rooms(model).some(r=>r.id==='outbound_docks'));
+  }
+  const conflict=genError('مستودع على أرض 80×50 م، استلام وشحن، بدون شحن',80,50);
+  ok('opposite requests for shipping need clarification',conflict?.question&&conflict.missing.includes('dock_role'));
+  const edited=genError('مستودع على أرض 80×50 م، تخزين بالتات ومكاتب، بدون مكاتب',80,50);
+  ok('a later office exclusion cannot be overridden by the earlier description',edited?.question&&edited.missing.includes('zones'));
+  const competing=genError('مستودع على أرض 80×50 م، 5 أرصفة تحميل، 7 أرصفة تحميل',80,50);
+  ok('inconsistent dock totals need clarification',competing?.question&&competing.missing.includes('dock_role'));
+  const corrected=gen('مستودع على أرض 80×50 م، ما نبي شحن لكن نبي مكتب وتخزين بالتات',80,50);
+  ok('a new positive request survives the negative one',corrected.meta.acs_warehouse.shipping===null&&rooms(corrected).some(x=>x.role==='office'));
+  const needs='مستودع على أرض 80×50 مع أرفف و';
+  for(const phrase of ['5 أرصفة، 4 أرصفة استلام و4 أرصفة شحن','4 أرصفة استلام و3 أرصفة شحن، الإجمالي 9 أرصفة تحميل',
+      '5 أرصفة تحميل منها 2 للاستلام','٥ أرصفة تحميل، منها اثنين للشحن','5 أرصفة تحميل، 2 للاستلام']){
+    const question=genError(needs+phrase,80,50);
+    ok('inconsistent totals or partial allocations require an explicit split: '+phrase,
+      question?.question&&question.missing.includes('dock_role')&&/الاستلام.*الشحن/.test(question.message));
+  }
+  for(const [phrase,incoming,outgoing] of [['خمسة أرصفة للاستلام، وخمسة للشحن',5,5],['خمسة أرصفة للاستلام وثلاثة للشحن',5,3],
+      ['٥ أرصفة تحميل منها ٢ للاستلام و٣ للشحن',2,3],['4 أرصفة استلام و3 أرصفة شحن، الإجمالي 7 أرصفة تحميل',4,3],
+      ['5 أرصفة، 2 أرصفة استلام و3 أرصفة شحن',2,3],['5 أرصفة تحميل: 2 للاستلام و3 للشحن',2,3],
+      ['التوزيع: 3 أرصفة استلام و2 أرصفة تحميل',3,2]]){
+    const m=gen(needs+phrase,80,50), wh=m.meta.acs_warehouse;
+    ok('the explicit split is preserved in the drawing: '+phrase,
+      wh.receiving?.count_source==='brief'&&wh.shipping?.count_source==='brief'&&
+      docks(m,'receiving').reduce((n,x)=>n+x.dock.count,0)===incoming&&docks(m,'shipping').reduce((n,x)=>n+x.dock.count,0)===outgoing);
+  }
+});
 // The shipped sample keeps its site and stays a warehouse.
 section('The shipped sample keeps its site and stays a warehouse.',()=>{
 {
@@ -451,3 +505,51 @@ section('The shipped sample keeps its site and stays a warehouse.',()=>{
 });
 if(failed){console.log('FAILED '+failed+' warehouse local brief checks');process.exitCode=1;}
 else console.log('PASS warehouse local brief: '+checks+' checks');
+// A size change belongs to this customer's design. An earlier land statement
+// cannot be expanded as a side effect of a larger footprint request.
+async function checkResize(){
+  const {warehouseResize}=await import('../../public/app/core/written-change.mjs');
+  const original='حط لي هنجر على أرض 50×70، المبنى 30×40، وفيه مكتب ومنطقة استلام وتخزين وشحن';
+  const initial=genWith(original,50,70,{form:{}});
+  const edit='كبّر المستودع إلى 60×80';
+  const resize=(source,model,text)=>genWith(source,30,25,{form:{},resize:warehouseResize(text,model)});
+  const has=(b,id)=>rooms(b).some(r=>r.id===id&&r.rect[2]>0&&r.rect[3]>0);
+  assert.throws(()=>warehouseResize(edit,initial),e=>e.question&&e.missing[0]==='warehouse_resize_owner'&&
+    e.answers.join('/')==='المقاس للأرض/المقاس للمبنى');
+  assert.throws(()=>warehouseResize(edit,initial,false),e=>e.question&&e.missing[0]==='warehouse_program');
+  assert.throws(()=>resize(original,initial,edit+'. المقاس للمبنى.'),e=>e.question&&e.missing[0]==='plot');
+  const grown=resize(original,initial,edit+'. المقاس للأرض.');
+  assert.deepEqual(grown.site,{w:60,d:80});
+  assert.deepEqual(envelope(grown).rect,[15,20,30,40]);
+  assert.deepEqual(initial.site,{w:50,d:70});
+  const revised=resize(original,grown,'كبّر مبنى المستودع إلى ٣٥×٤٥');
+  assert.deepEqual(revised.site,grown.site);
+  assert.deepEqual(envelope(revised).rect.slice(2),[35,45]);
+  const both=resize(original,initial,edit+'. المقاس للمبنى. الأرض 100×120');
+  assert.deepEqual(both.site,{w:100,d:120});
+  assert.deepEqual(envelope(both).rect.slice(2),[60,80]);
+  for(const b of [initial,grown,revised,both]){
+    assert.ok(!b.meta.acs_warehouse.sample);
+    for(const id of ['general_storage','inventory_office','inbound_docks','outbound_docks'])assert.ok(has(b,id),id);
+    assert.ok(!has(b,'pallet_storage')&&!JSON.stringify(b).includes(original));
+  }
+  assert.equal(warehouseResize('عدّل الأرصفة',grown),null);
+  assert.equal(warehouseResize('كبّر المستودع إلى 60×80 وأضف خمسة أرصفة',grown),null);
+  assert.equal(warehouseResize('مستودع جديد على أرض 60×80',grown),null);
+  assert.equal(warehouseResize(edit,{meta:{acs_warehouse:{sample:true}}}),null);
+  const source=distribution('الشمالية'), distributionPlan=genWith(source,80,50,{form:{}});
+  const bigger=resize(source,distributionPlan,'كبّر المستودع إلى ٩٠×٦٠');
+  assert.deepEqual(bigger.site,{w:90,d:60});
+  for(const key of ['receiving','shipping','clear_height_m','rack_aisle_m','equipment'])
+    assert.deepEqual(bigger.meta.acs_warehouse[key],distributionPlan.meta.acs_warehouse[key],key);
+  for(const side of ['receiving','shipping'])
+    assert.equal(docks(bigger,side).reduce((n,d)=>n+d.dock.count,0),distributionPlan.meta.acs_warehouse[side].count);
+  assert.ok(has(bigger,'pallet_storage')&&!has(bigger,'general_storage'));
+  const cold=dammamBuilding('الغربية'), room=genWith(cold,60,40,{form:{}});
+  const coldEdit=resize(cold,room,'كبّر المستودع إلى 70×50');
+  assert.deepEqual(envelope(coldEdit).rect.slice(2),[70,50]);
+  assert.ok(has(coldEdit,'cold_storage')&&!has(coldEdit,'general_storage'));
+  assert.ok(!has(gen('مستودع على أرض 60×80 م للاستلام والشحن بدون تخزين',60,80),'general_storage'));
+  console.log('PASS warehouse resize scope, customer dimensions, storage, actual docks, missing source and new programs');
+}
+checkResize().catch(e=>{console.error(e);process.exitCode=1;});

@@ -9,9 +9,9 @@ import { DESIGNER_STEP, changeSteps, copySteps, showSteps, stillThere, undoneIn 
 import { CHANGE_SCOPE, changeOf, leftUndone, statesProgram } from '../core/written-change.mjs';
 import { installGuestRoomCard } from './guest-room-card.mjs';
 import { installGuestTour } from './guest-tour.mjs';
-import { openGuestProjectsDialog, listGuestProjects } from './guest-projects.mjs';
+import { openGuestProjectsDialog, listGuestProjects, projectDetail } from './guest-projects.mjs';
 import { installBackStep } from './back-step.mjs';
-import { installConfirmCard } from './guest-confirm-card.mjs';
+import { installConfirmCard, westCore, showDraftReview, editDraftBrief } from './guest-confirm-card.mjs';
 import { CHANGES_HERE } from '../trust/saved-design.mjs';
 // A house, or a building of another use the device does not draw: the server's own word
 // list (acs_programs.json building_words), whole words, written by tools/build_building_words.py.
@@ -289,6 +289,13 @@ async function openGuestWorkspace() {
     region.textContent = apartment
       ? `المبنى ${apartment.width_m} × ${apartment.depth_m} م · ${count(apartment.occupied_levels, ['دور واحد', 'دوران', 'أدوار', 'دورًا'])} · ${count(apartment.units_total, ['شقة واحدة', 'شقتان', 'شقق', 'شقة'])}`
       : villa ? villaFacts(villa, count) : '';
+    if (westCore(apartment)) {
+      const pair = document.createElement('bdi');
+      pair.dir = 'ltr';
+      pair.textContent = `${apartment.width_m} × ${apartment.depth_m}`;
+      region.replaceChildren('المبنى المقترح ', pair, region.textContent.slice('المبنى '.length + pair.textContent.length));
+    }
+    showDraftReview(model, region);
     if (demo) {
       if (warehouse?.example_plot && Array.isArray(warehouse.building_rect)) {
         const [, , w, d] = warehouse.building_rect;
@@ -300,6 +307,12 @@ async function openGuestWorkspace() {
     $('guestNewDraft').hidden = !$('guestCreate').hidden;
     $('guestRevise').hidden = !namedDraft || !apartment;
     $('guestReviseExisting').hidden = namedDraft || !apartment;
+    for (const id of ['guestRevise', 'guestReviseExisting']) {
+      const revise = $(id);
+      revise.textContent = westCore(apartment) ? 'تعديل الوصف' : id === 'guestRevise' ? 'تعديل التصميم' : 'تعديل التصميم الحالي';
+      if (westCore(apartment)) revise.removeAttribute('aria-haspopup');
+      else revise.setAttribute('aria-haspopup', 'dialog');
+    }
     // A sample never replaces a named project: there the sheet links to the example instead.
     for (const id of ['guestVilla','guestExample','guestWarehouse']) $(id).hidden = namedDraft;
     $('guestExampleLink').hidden = !namedDraft;
@@ -384,8 +397,7 @@ async function openGuestWorkspace() {
         if (holder.tagName === 'A') holder.href = row.href;
         const name = document.createElement('b');
         name.textContent = row.name;
-        const detail = document.createElement('span');
-        detail.textContent = open ? ['مفتوح الآن', row.facts].filter(Boolean).join(' · ') : row.facts || '';
+        const detail = projectDetail(open ? ['مفتوح الآن', row.facts].filter(Boolean).join(' · ') : row.facts || '');
         holder.append(name, detail);
         if (open) item.setAttribute('aria-current', 'true');
         item.append(holder);
@@ -505,7 +517,7 @@ async function openGuestWorkspace() {
     input.placeholder = placeholder;
   }
   const local = $('genText');
-  local.textContent = 'إنشاء التصميم على جهازي';
+  local.textContent = 'معاينة مسودة على جهازي';
   // The original ghost hover style leaves white text on a pale background
   // after a tap, including when scrolling back from the confirmation card.
   local.classList.remove('acs-u-05', 'ghost');
@@ -545,6 +557,7 @@ async function openGuestWorkspace() {
   // A value the visitor chose where the description and a field disagree.
   A.guestFieldPreference = {};
   A.confirmGuestApartment = card.confirm;
+  A.confirmGuestWarehouse = card.confirmWarehouse;
   // A summary of an earlier description is never drawn after the visitor changes it.
   for (const id of ['descText','bldW','bldD','siteW','siteD','nFloors','bType'])
     $(id)?.addEventListener('input', () => { A.guestFieldPreference = {}; if (card.open) editConfirm(); });
@@ -615,6 +628,12 @@ async function openGuestWorkspace() {
   const editStep = { id: 'guestEditBrief', text: 'عدّل الوصف', press: () => writeAgain() };
   const openRevision = () => {
     closeOptions(true);
+    const a = A.exportModel?.()?.meta?.acs_apartment;
+    if (westCore(a)) {
+      writeBrief();
+      editDraftBrief(a, $('descText'));
+      return;
+    }
     facts();
     $('guestRevisionFacts').textContent = $('guestFacts').textContent;
     revisionText.value = '';
@@ -666,7 +685,11 @@ async function openGuestWorkspace() {
     $(id).addEventListener('click', () => { rememberExample(); notice(label); $('status').textContent = label; facts(); });
   }
   const designerInvite = brief => {
-    feedbackMessage('يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته ويرسم المخططات والمجسّم.');
+    if (globalThis.ACS_API?.previewSignIn && decisions.showPreviewRoute()) {
+      feedbackMessage('توزيعات الضيف لا تغطّي هذا الطلب. يمكنك متابعة التصميم بوصفك الأصلي.');
+      return;
+    }
+    feedbackMessage('يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط. سجّل الدخول لتجربة التصميم الكامل بالذكاء الاصطناعي وراجع التكلفة قبل التأكيد.');
     // Only carry the text when the visitor actually follows the sign-in link.
     const link = document.createElement('a');
     link.id = 'guestDesignerInvite'; link.href = '/?signin=1'; link.className = 'guest-invite';
@@ -681,6 +704,11 @@ async function openGuestWorkspace() {
   // a phone the villa refusal stayed above the apartment's question), and it is said once:
   // on a desktop the status line under the form repeated it beside the bar.
   let refusalShown = false;
+  // The sign-in route and its explanation belong to the previous description.
+  // Clear both as soon as the guest starts a different brief.
+  $('descText').addEventListener('input', () => {
+    if (inviteLink) { feedbackMessage(''); refusalShown = false; $('status').textContent = briefGuide; }
+  });
   const refusal = show => {
     show();
     refusalShown = true;
@@ -749,7 +777,7 @@ async function openGuestWorkspace() {
     }
     // Final audit UX-6: a short title leaves room on a phone for the save line beside it,
     // which already says where the draft is kept («محفوظ محلياً على هذا الجهاز»).
-    notice('مسودتك المجانية');
+    notice(westCore(result.building?.meta?.acs_apartment) ? 'مسودة مبدئية' : 'مسودتك المجانية');
     facts(); syncViewButton();
     if (innerWidth <= 820) {
       A.setProjectPanelOpen?.(false);
@@ -844,6 +872,7 @@ async function openGuestWorkspace() {
     } else if (recoveredModel) {
       restoring = true;
       try { A.restoreProject(recovered.project, { saved: true }); } finally { restoring = false; }
+      decisions.afterGuestRecovery();
       saveStatus.textContent = 'استُعيد من هذا الجهاز';
       // The untouched example is saved like any draft; it is not the visitor's project,
       // and the bar names it as the example it is.

@@ -155,6 +155,67 @@ class Base(unittest.TestCase):
         return str(refused.exception)
 
 
+class ManagedReview(Base):
+    """A saved managed design keeps the same measurement checks on re-import."""
+
+    def villa(self, brief):
+        row = {"id": JOB, "project_id": PROJECT, "created_by": ACTOR, "state": "SUCCEEDED", "expected_head": None,
+               "resume_command": {"action": "design", "brief": brief, "require_match": True},
+               "checkpoint": {"kind": "designer", "session_id": SID}, "created_at": "2026-11-30T19:52:44+00:00"}
+        row["revision_id"] = rid = DW.admit(self.store, PROJECT, ACTOR, row, D.normalise_building(json.loads(VILLA)))
+        self.store.jobs.rows[JOB] = row
+        self.keep(VILLA)
+        return rid
+
+    def approve(self, rid, **extra):
+        return execute_persisted_plan_command(
+            self.store, PROJECT, dict(action="approve", expected_head=rid, confirmed=True,
+                                      acknowledge_concept_only=True, **extra),
+            actor_id=ACTOR, verifier=S.existing_geometry_verifier)
+
+    def test_the_original_job_distinguishes_managed_text_and_file_sources(self):
+        row = {"checkpoint": {"kind": "designer", "session_id": SID}}
+        command = {"action": "design", "brief": "فيلا على أرض ٢٠×٣٠", "require_match": True}
+        self.assertEqual(DW._brief_review_mode(row, command), "managed")
+        self.assertIs(DW._brief_review_mode(row, command, judge=object()), True)
+        self.assertIs(DW._brief_review_mode({"checkpoint": {"kind": "designer", "session_id": "oai_saved"}}, command), True)
+        self.assertIs(DW._brief_review_mode(row, dict(command, source_id="saved-drawing")), False)
+        self.assertIs(DW._brief_review_mode(row, {"action": "design", "brief": command["brief"]}), False)
+        self.assertIs(DW._brief_review_mode({"checkpoint": {"kind": "designer"}}, command), True)
+
+    def test_verified_managed_villa_keeps_its_review_and_approval(self):
+        import acs_brief_judge as judge
+        rid = self.villa("فيلا على أرض ٢٠×٣٠")
+        ws = self.ws()
+        self.assertTrue(ws.review(rid)["can_approve"])
+        original = ws.get(rid)
+        rows = json.loads(original.requirements_json)
+        self.assertIs(judge.of(original.model)["match"]["pending"], False)
+        moved = copy.deepcopy(original.model)
+        next(iter(moved["floors"].values()))["rooms"][0]["rect"][0] += 0.25
+        self.assertIn("تغيّر", judge.match_block(moved, original.brief, rows, []))
+        self.approve(rid)
+        self.assertEqual(self.reimport(preview=True)["reimport"]["later_edits"], [])
+        view = self.reimport(confirmed=True, expected_head=rid, later_edits=[])
+        self.assertEqual((view.get("unchanged"), view["head"]), (True, rid))
+        self.assertEqual(len(self.ws().history()), 1)
+        self.assertTrue(self.ws().approved(rid))
+
+    def test_mismatched_land_is_still_blocked_after_reimport(self):
+        rid = self.villa("فيلا على أرض ٢٠×٣١")
+        view = self.reimport(confirmed=True, expected_head=rid, later_edits=[])
+        self.assertEqual((view.get("unchanged"), view["head"]), (True, rid))
+        review = self.ws().review(rid)
+        self.assertFalse(review["can_approve"])
+        self.assertTrue(review["brief_match_block"])
+        self.assertIn("REQUIREMENT_MISMATCH", [issue["code"] for issue in review["issues"]])
+        keys = [issue["ask"]["key"] for issue in review["issues"] if issue.get("ask")]
+        with self.assertRaises(PlanError) as refused:
+            self.approve(rid, acknowledge_unmet=keys, acknowledge_grader_unfinished=True)
+        self.assertEqual(refused.exception.code, "PLAN_NOT_READY")
+        self.assertFalse(self.ws().approved(rid))
+
+
 class Baiti(Base):
     def test_the_stored_building_brings_back_the_docks_the_old_import_dropped(self):
         v1, v2 = self.baiti()

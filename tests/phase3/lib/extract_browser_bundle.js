@@ -47,6 +47,7 @@ const FULL = [
   'core/object-kinds.mjs',
   'core/stairs.mjs',
   'core/context-details.mjs',
+  'core/warehouse-zones.mjs',
   'core/viewer.js',
   'core/standards.js',
   'core/disciplines.js',

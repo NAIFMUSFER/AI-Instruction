@@ -160,6 +160,17 @@ async function page3d(browser){
  assert.ok((await page.locator('#guestConfirmUnsupported li').allTextContents()).some(t=>t.startsWith('موقع الدرج: طلبت الطرف الشرقي، وتضع المسودة المجانية الدرج والمصعد في وسط المبنى دائماً')),'A: the east stair is not applied, and says so');
  assert.match(await page.locator('#guestConfirm').textContent(),/ثابت في المسودة المجانية/);
  await page.locator('#guestConfirmEdit').click();
+ // A guest who rules out a fixed room must explicitly approve a partial drawing or carry the brief on.
+ const original=await page.evaluate(()=>window.ACS.exportModel());
+ const unchanged=async()=>assert.deepEqual(await page.evaluate(()=>window.ACS.exportModel()),original,'no unapproved drawing replaces the current project');
+ await page.locator('#descText').fill(BASE+'ما أبي مجلس ولا مطبخ');
+ await page.locator('#genText').click();
+ assert.equal(await page.locator('#guestConfirmDraw').textContent(),'ارسم المسودة الجزئية');
+ assert.equal(await page.locator('#guestConfirmSizesDesigner').getAttribute('href'),'/?signin=1');
+ assert.match(await page.locator('#guestConfirmUnsupported').textContent(),/مجلس الضيوف.*المطبخ/);
+ await unchanged();
+ await page.locator('#descText').fill(BASE+'مطبخ ومجلس ضيوف');
+ assert.equal(await page.locator('#guestConfirm').isVisible(),false,'editing the brief cancels the previous confirmation');
  // What is typed in the fields is used, asked about or said (25 Dec audit): a warehouse.
  await page.locator('#descText').fill('مستودع على أرض 80×50 فيه استلام وتخزين بالتات وشحن');
  await page.locator('#nFloors').fill('2');await page.locator('#bldW').fill('60');
@@ -169,19 +180,58 @@ async function page3d(browser){
  assert.equal(await page.evaluate(()=>document.activeElement.id),'bldD','the question leads to the empty field');
  await page.locator('#bldW').fill('');
  await page.locator('#genText').click();
- await page.waitForFunction(()=>/^طلبت دورين، وترسم المسودة المجانية المستودع بدور واحد/.test(document.getElementById('guestFeedback').textContent));
- assert.equal(await page.locator('#guestWarning').isVisible(),true);
- assert.deepEqual(await page.locator('#guestNext :is(a,button):visible').allTextContents(),['عدّل الوصف','صمّم بالذكاء الاصطناعي (تسجيل مجاني)'],'what is left out has its ways on');
+ const question=page.locator('#guestConfirmQuestion'), answers=page.locator('#guestConfirmChoices .guest-confirm-answer');
+ assert.match(await question.textContent(),/^طلبت دورين، وترسم المسودة المجانية المستودع بدور واحد/);
+ assert.equal(await page.locator('#guestConfirmDesigner').getAttribute('href'),'/?signin=1');
+ await unchanged();
  if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/warehouse-storeys.png'});
- await page.evaluate(()=>window.ACS.setProjectPanelOpen(true));await page.locator('#acsTabMake').click();
+ await page.locator('#guestConfirmEdit').click();
  assert.equal(await page.locator('#srvPill').isVisible(),false,'no box of three dots that never change');
  await page.locator('#nFloors').fill('');
- // Words that name no part of a warehouse draw the ready sample, 8 docks where he wrote 5: said beside the drawing.
- await page.locator('#descText').fill('مستودع 40 × 60 م مع 5 أرصفة تحميل');await page.locator('#genText').click();
- await page.waitForFunction(()=>/^لم نجد في وصفك أقسامًا تكفي لرسم مستودعك، فعرضنا مستودعًا نموذجيًا على أرض 40 × 60 م، مبناه 40 × 36 م\. .*عددنا 40 × 60 م مقاس الأرض/.test(document.getElementById('guestFeedback').textContent));
- assert.equal(await page.locator('#guestWarning').isVisible(),true);
- assert.equal(await page.locator('#guestNext #guestEditBrief:visible').count(),1,'the ready sample in the place of his has a way back to his words');
- if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/warehouse-sample.png'});
+ // A brief that names no zone stops at a question, never a ready example.
+ const custom='أبغى مستودع على أرض 80×50 حسب احتياجي';
+ await page.locator('#descText').fill(custom);await page.locator('#genText').click();
+ assert.match(await question.textContent(),/ما أقسام المستودع المطلوبة/);
+ assert.equal(await page.locator('#guestConfirmDesigner').getAttribute('href'),'/?signin=1');
+ assert.equal(await page.locator('#descText').inputValue(),custom);
+ await unchanged();
+ await page.locator('#guestConfirmEdit').click();
+ // Knowing one warehouse zone cannot make a sloping roof drawable on the device.
+ const roof='مستودع على أرض 80×50 فيه مكاتب وسقف جملون';
+ await page.locator('#descText').fill(roof);await page.locator('#genText').click();
+ assert.match(await question.textContent(),/سقف جملون/);
+ assert.equal(await page.locator('#guestConfirmDesigner').getAttribute('href'),'/?signin=1');
+ assert.equal(await page.locator('#descText').inputValue(),roof);
+ await unchanged();
+ await page.locator('#guestConfirmEdit').click();
+ // A conflict with the form requires a choice.
+ await page.locator('#siteW').fill('90');await page.locator('#siteD').fill('70');
+ await page.locator('#descText').fill('مستودع على أرض 80×50 فيه تخزين بالتات');await page.locator('#genText').click();
+ assert.deepEqual(await page.locator('#guestConfirmChoices [data-key="plot"] button').allTextContents(),['80×50 م من الوصف','90×70 م من الحقل']);
+ await unchanged();
+ await page.locator('#guestConfirmEdit').click();
+ await page.locator('#siteW').fill('');await page.locator('#siteD').fill('');
+ // Previously eight ready-made docks replaced the requested five. Two answers keep his words and his count.
+ const five='مستودع 40 × 60 م مع 5 أرصفة تحميل';
+ await page.locator('#descText').fill(five);await page.locator('#genText').click();
+ assert.deepEqual(await answers.allTextContents(),['الأرصفة كلها للاستلام','الأرصفة كلها للشحن']);
+ await unchanged();
+ await answers.nth(1).click();
+ assert.match(await question.textContent(),/أبعاد الأرض أم أبعاد المبنى/);
+ const leftToRight = await page.locator('#guestConfirm bdi').evaluateAll(nodes => nodes.map(n => {
+  const first = document.createRange(), last = document.createRange();
+  first.setStart(n.firstChild,0); first.setEnd(n.firstChild,1);
+  last.setStart(n.firstChild,n.textContent.length-1); last.setEnd(n.firstChild,n.textContent.length);
+  return [n.textContent, first.getBoundingClientRect().left < last.getBoundingClientRect().left];
+ }));
+ assert.deepEqual(leftToRight,[['40×60',true],['40×60',true],['40×60',true]]);
+ await unchanged();
+ await answers.nth(1).click();
+ await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_warehouse?.shipping?.count===5);
+ const wh=await page.evaluate(()=>window.ACS.exportModel().meta.acs_warehouse);
+ assert.equal(wh.receiving,null); assert.equal(wh.shipping.count_source,'brief');
+ assert.deepEqual(wh.building_rect.slice(2),[40,60]);assert.notEqual(wh.sample,true);
+ assert.equal(await page.locator('#descText').inputValue(),five+'. الأرصفة كلها للشحن. المبنى 40×60 م.');
  await page.evaluate(()=>window.ACS.setProjectPanelOpen(true));await page.locator('#acsTabMake').click();
  // F: an empty revision of the example: the residential sample's (the villa shown first has none).
  await G.showResidential(page);
@@ -198,7 +248,7 @@ async function page3d(browser){
  contained(await scrolling(page),'guestPlanViewport','I: the 3D page at 1440×900');
  assert.deepEqual(errors,[]);assert.deepEqual(backend,[],'no backend request');
  await context.close();
- console.log('PASS the 3D page: «وصف المبنى», Arabic for empty fields, an east stair listed as not applied, a kitchen size in a table, the zoom kept in its box');
+ console.log('PASS the 3D page: omitted rooms, sizes, storeys and roof are flagged before drawing, conflicts ask, and five docks stay five');
 }
 
 async function fallback(browser,size){

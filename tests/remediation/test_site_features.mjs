@@ -93,6 +93,65 @@ console.log('PASS: site.features are read too, and «سطح المسبح» is th
   assert.deepEqual(siteBandLayout(markers).gates.map(g=>g.side),['W']);
 }
 
+// Explicit objects keep their outlines. A nearby surface in a caption or id
+// cannot create a second pool, hole in a wall, garden bed, or car stall.
+{
+  const {siteBandLayout,siteKind} = await import('../../public/app/core/site-plan.mjs');
+  const {stageSite} = await import('../../public/app/render/staging-plan.mjs');
+  const objects=['door','wall','fence','bench','pool_chair','sofa','table','garden_light','sink','counter','باب المسبح','سياج','طاولة'];
+  const features=objects.map((type,i)=>({type,id:'pool_'+i,name:'بجوار الحديقة والمواقف',rect:[i+1,1,.6,.7]}));
+  const site={w:30,d:22,features};
+  const before=structuredClone(site);
+  const layout=siteBandLayout(site);
+  assert.deepEqual(layout.drawn,{area:objects.length});
+  assert.deepEqual(layout.surfaces.map(s=>s.rect),features.map(f=>f.rect));
+  assert.ok(context.siteFeatures(site).every(f=>f.kind==='area'&&f.named));
+  assert.deepEqual(context.siteParking(site),[]);
+  assert.deepEqual(stageSite(features),[]);
+  assert.equal(siteKind({role:'dining',name:'غرفة طعام'}),null,'a room stays a room');
+  assert.equal(context.siteFeatureKind({kind:'door_landing',name:'بسطة المدخل'}),'paving');
+  assert.equal(context.siteFeatureKind({kind:'سياج نباتي'}),'green');
+  assert.equal(context.siteFeatureKind({kind:'path',role:'light',name:'ممشى المسبح'}),'paving');
+  assert.equal(context.siteFeatureKind({kind:'zone',name:'مسبح'}),'pool');
+  assert.deepEqual(site,before);
+}
+
+{
+  const {siteBandLayout} = await import('../../public/app/core/site-plan.mjs');
+  const link={kind:'paving',name:'ربط المشاة بجوار المواقف',rect:[1,1,6,1.5]};
+  const lot={kind:'parking',name:'مواقف بجانب عبور المشاة',rect:[1,4,5,5.5],bays:2};
+  const site={w:20,d:15,features:[link,lot]};
+  assert.deepEqual(context.siteParking(site).map(p=>p.rect),[lot.rect]);
+  assert.deepEqual(siteBandLayout(site).drawn,{paving:1,parking:1});
+  assert.deepEqual(siteBandLayout(site).surfaces.map(f=>f.stalls||0),[0,2]);
+  assert.equal(context.carSurface({kind:'paving',id:'parking_footpath',rect:link.rect}),null);
+  for(const name of ['طريق السيارات إلى المواقف','مسار الوصول للمواقف','ساحة مناورة المواقف',
+    'الرابط المظلل بين المواقف والبهو','رابط بين البهو والمواقف','وصلة بين الساحة والموقفين',
+    'Link from parking to reception','Connector between reception and parking',
+    'Parking walkway','Parking access path','driveway to parking','Access to garage',
+    'Parking pedestrian walkway','walk to parking','Route to garage']){
+    const route={kind:'paving',name,rect:[8,1,3,6]};
+    const mixed={...site,features:[route,lot]};
+    assert.deepEqual(context.siteParking(mixed).map(p=>p.rect),[lot.rect],name);
+    assert.deepEqual(siteBandLayout(mixed).drawn,{paving:1,parking:1},name);
+  }
+  for(const name of ['طريق ومواقف','رابط ومواقف','مواقف جانب الطريق','Parking lot near footpath',
+    'Access and parking','Connector and parking'])
+    assert.ok(context.carSurface({...link,name}),name);
+  for(const fields of [{bays:1},{stall_rects:[link.rect]},{kind:'parking'},{role:'parking'}])
+    for(const name of ['مسار الوصول للمواقف','رابط بين البهو والمواقف'])
+      assert.ok(context.carSurface({...link,name,...fields}));
+  const screen={role:'garden',name:'ساتر المواقف',rect:[3,2,6,.6]};
+  for(const name of ['ساتر المواقف','حاجز نباتي للمواقف','Parking lot screen'])
+    assert.equal(context.carSurface({...screen,name}),null,name);
+  for(const extra of [{bays:1},{use:'parking'},{name:'حديقة ومواقف'}])
+    assert.ok(context.carSurface({...screen,...extra}));
+  for(const keep of [{...link,kind:'parking'},{...link,role:'parking'},{...link,bays:2},
+    {...link,name:'مواقف بجوار ممر المشاة'},{...link,name:'عبور المشاة ومواقف'},{...link,name:'Parking lot near pedestrian entry'}]){
+    assert.ok(context.carSurface(keep),'preserve declared parking and combined uses');
+  }
+}
+
 // Audit 2026-12-25: the 3D and the visitor's plan had a table of their own beside this reading: an
 // electrical room was a lawn on the plan and missing from the 3D, stalls stopped at 12, and a walk
 // to the parking was a car park.
@@ -135,6 +194,41 @@ console.log('PASS: site.features are read too, and «سطح المسبح» is th
   assert.deepEqual([layout.undrawn,layout.trees,layout.shrubs],[[],[],[]],'no palm stands on a pitch');
   assert.equal(undrawnLine(layout),'');
   assert.equal(placesLine(layout),'على الأرض أيضًا: «مدخل الطلاب» و«ملعب كرة سلة» و«طريق الخدمة» و«ملعب كرة قدم» و«بركة ماء».');
+}
+
+// Clear glass is an explicit material on measured fencing and closed pool leaves.
+{
+  const {siteBandLayout,createSiteBand}=await import('../../public/app/render/site-band.mjs');
+  const fence={kind:'pool_fence',rect:[3,3,.12,5],h:1.5,material:'زجاج أمان شفاف'};
+  const door={kind:'pool_door',rect:[3,8,.12,1],h:1.5,material:'transparent safety glass'};
+  const site={w:14,d:16,features:[fence,door,{...fence,kind:'screen',rect:[6,2,2,.2]}]};
+  const before=structuredClone(site);
+  assert.equal(context.measuredSiteForm({...fence,material:' CLEAR   glass '}).clear_glass,true);
+  for(const fields of [{material:'not clear glass'},{material:'زجاج غير شفاف'},{material:'clear tinted glass'},
+    {material:'opaque glass'},{material:'glass'},{material:null,name:'clear glass',clear_glass:true},
+    {tinted:true},{transparent:false},{opaque:true},{mat:'stone'},{kind:'canopy'},{kind:'screen'},
+    {kind:'playground_door'},{kind:'unknown'},{shape:'circle'},{h:undefined},{height:2}])
+    assert.equal(context.measuredSiteForm({...fence,...fields})?.clear_glass,undefined,JSON.stringify(fields));
+  const layout=siteBandLayout(site), band=createSiteBand(layout);
+  assert.deepEqual(layout.surfaces.map(f=>f.clear_glass),[true,true,undefined]);
+  const glass=band.group.getObjectByName('PQ_SITE_CLEAR_GLASS'),wall=band.group.getObjectByName('PQ_SITE_WALL');
+  assert.equal(glass.count,2);
+  assert.ok(glass.material.transparent&&glass.material.opacity>0&&glass.material.opacity<1);
+  assert.equal(glass.material.depthWrite,false);
+  assert.equal(glass.castShadow,false);
+  assert.equal(wall.material.transparent,false);
+  const plain=createSiteBand(siteBandLayout({...site,features:site.features.map(f=>({...f,material:'steel'}))}));
+  const matrices=['PQ_SITE_WALL','PQ_SITE_GATE'].flatMap(k=>[...plain.group.getObjectByName(k).instanceMatrix.array.slice(0,16)]);
+  assert.deepEqual([...glass.instanceMatrix.array],matrices);
+  assert.equal(plain.triangles,band.triangles);
+  const {renderGuestFloorSVG}=await import('../../public/app/ui/guest-floor-plan.mjs');
+  const packet={level_index:0,walls:[],openings:[],spaces:[{id:'a@0',x:7,z:8,w:4,d:4,area_m2:16,boundary_basis:'rectangle_edges'}]};
+  const model={site,levels:[{index:0,template:'g'}],floors:{g:{rooms:[{id:'a',rect:[7,8,4,4]}]}}};
+  const svg=renderGuestFloorSVG(packet,model);
+  assert.equal(svg.split('fill="#8abac6"').length-1,2);
+  assert.ok(svg.includes('fill="#625951"'));
+  plain.dispose();band.dispose();
+  assert.deepEqual(site,before);
 }
 
 // Architect's audit 2026-12-23: a factory's loading apron and rear yard were drawn as
@@ -195,6 +289,10 @@ console.log('PASS: a malformed site draws nothing');
   assert.ok(garden.attrs.y > 6.5 && garden.attrs.x === 9, 'the garden is named just below the deck, the nearest clear place: ' + JSON.stringify(garden.attrs));
   assert.ok(deck.attrs.y < 2.5 && deck.attrs['data-label-moved'] === 'true', 'the deck is named on its strip above the pool');
   assert.ok(yard.attrs.x === 9 && Math.abs(yard.attrs.y - 25.1) < 1e-9 && !('data-label-moved' in yard.attrs), 'a name nothing covers stays in the middle');
+  const panel={kind:'pool_fence',h:1.5,material:'clear glass',rect:[3,3,.12,5]};
+  made.length=0;
+  page.drawSiteFeatures({w:14,d:16,features:[panel,{...panel,kind:'screen',rect:[5,3,.12,5]}]},16,[]);
+  assert.deepEqual(made.filter(n=>n.tag==='rect').map(n=>n.attrs.fill),['#8abac6','#625951']);
   console.log('PASS: the villa\'s deck and carport are painted on the garden and the yard, and every name is in the clear');
 
   // The helpers by themselves.
@@ -212,4 +310,16 @@ console.log('PASS: a malformed site draws nothing');
   const upright = clearLabelSpot('منحدر', [0, 0, 6, 8], [[2, 0, 4, 8]], {size: .5, vertical: true});
   assert.ok(upright.moved && upright.x < 2 && upright.y === 4, JSON.stringify(upright));
   console.log('PASS: paint order and clear name places');
+}
+
+// Small planted strips and wide shrub beds both keep their own footprints.
+{
+  const {siteBandLayout} = await import('../../public/app/core/site-plan.mjs');
+  for(const [w,d] of [[.45,.6],[.7,10],[9,3]]){
+    const f={kind:'shrub',name:'شجيرات',rect:[2,1,w,d]};
+    const drawn=siteBandLayout({w:15,d:15,features:[f]});
+    assert.equal(drawn.trees.length,0);
+    assert.ok(drawn.shrubs.length);
+    assert.ok(drawn.shrubs.every(({x,z,r})=>r>0 && x-r>=2 && x+r<=2+w && z-r>=1 && z+r<=1+d));
+  }
 }

@@ -150,6 +150,38 @@ def _role(room):
     return str(room.get('role') or '').strip().lower()
 
 
+_OFFICE_STORE_AR = r'(?:ال)?(?:ارشيف|ملفات|سجلات|وثائق|خادم|خوادم|سيرفر)'
+_OFFICE_STORE_EN = r'(?:archives?|files?|records|documents?|servers?)'
+_OFFICE_STORE = re.compile(
+    r'(?:غرفه )?' + _OFFICE_STORE_AR + r'(?: و ?' + _OFFICE_STORE_AR + r')?'
+    r'|(?:office )?' + _OFFICE_STORE_EN + r'(?: (?:and|&) ' + _OFFICE_STORE_EN + r')?(?: room)?')
+
+
+def storage_wall_heights(model, rooms):
+    """Stated wall heights bounding the storage spaces, not verified headroom.
+
+    Like the rack review, use the building default only in a space with
+    no stated height. A stated envelope is an additional upper bound.
+    """
+    heights = [room['wall_h'] for room in rooms if room.get('id') == 'envelope'
+               and _num(room.get('wall_h')) and room['wall_h'] > 0]
+    default = model.get('wall_h')
+    goods, office = [], []
+    for room in rooms:
+        if not room.get('racks') and _role(room) not in (
+                'storage', 'warehouse', 'cold', 'cold_storage', 'cold_store', 'cold_room', 'freezer'):
+            continue
+        h = room.get('wall_h') if _num(room.get('wall_h')) else default
+        if _num(h) and h > 0:
+            # A file or server room can share the generic "storage" role
+            # with a goods hall. Keep it if it is the only storage evidence,
+            # or if racks or loading docks actually use the space.
+            ancillary = (_role(room) == 'storage' and not room.get('racks') and not room.get('docks')
+                         and _OFFICE_STORE.fullmatch(_name(room)))
+            (office if ancillary else goods).append(h)
+    return heights + (goods or office)
+
+
 def measured(model):
     """True when check() measures this plan: a warehouse with a ground floor and a site."""
     return isinstance(model, dict) and is_warehouse(model) and ground_template(model) is not None \
@@ -2807,10 +2839,11 @@ def check(model, requirements=None, brief=None, topics=None):
                            % ('من كل الجهات' if len(touching) == 4 else 'من الجهة ' + ' و'.join(SIDE_AR[e] for e in touching)),
                            None))
     wall_h = model.get('wall_h')
-    if _num(wall_h) and 0 < wall_h < CLEAR_HEIGHT_MIN and _for_storage(model):
+    storage_h = min(storage_wall_heights(model, rooms), default=wall_h)
+    if _num(storage_h) and 0 < storage_h < CLEAR_HEIGHT_MIN and _for_storage(model):
         notes.append(_note('WAREHOUSE_CLEAR_HEIGHT_LOW',
                            'ارتفاع الجدار %s م أقل من %s م؛ يتسع لنحو ثلاثة مستويات بالتات على الأكثر. أكّد الارتفاع الصافي المطلوب.'
-                           % (_fmt(wall_h), _fmt(CLEAR_HEIGHT_MIN)), 'height'))
+                           % (_fmt(storage_h), _fmt(CLEAR_HEIGHT_MIN)), 'height'))
     # Readiness FB-10: the walk to an exit is blocking_findings' (_egress_findings) now.
     travel, far = egress_measure(_drawn(model, template))
     if topics is not None:

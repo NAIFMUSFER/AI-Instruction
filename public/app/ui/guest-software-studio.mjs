@@ -3,13 +3,13 @@ import {carryGuestBrief, returnGuestBrief} from './guest-brief-transfer.mjs';
 import { installDecisions } from './brief-decisions.mjs';
 import { closedRequest, closedMessage, quickRoute, readBuildingType } from '../core/building-type.mjs';
 // Loaded only after the full guest renderer fails to initialize.
-import { apartmentFromBrief, apartmentFromRevision, askForCourt, sampleDrawn, storeysNotDrawn } from '../core/local-apartment.mjs';
+import { apartmentFromBrief, apartmentFromRevision, askForCourt, askWarehouseShape, askWarehouseStoreys, askWarehouseZones, storeysNotDrawn } from '../core/local-apartment.mjs';
 import { CHANGE_SCOPE, NO_BUILDING_NAMED, changeNote, changeOf, keepsDesigner, leftUndone, namesNoBuilding, overTheDrawn, statesProgram } from '../core/written-change.mjs';
 import { carryAutoRoof, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { withContextDetails } from '../core/context-details.mjs';
 import { openGuestDraft } from '../trust/guest-draft-store.mjs';
 import { openGuestFloorPlan } from './guest-floor-plan.mjs';
-import { installConfirmCard } from './guest-confirm-card.mjs';
+import { installConfirmCard, westCore, showDraftReview, editDraftBrief } from './guest-confirm-card.mjs';
 // Round 5: the visitor's project file is named as every saved file is (not «acs-guest-model.json»).
 import { buildingFileName, exportFileName } from './file-names.mjs';
 import { compileArchitecture, projectArchitecturalLevel } from '../core/disciplines.js';
@@ -18,7 +18,7 @@ import { journey } from '../core/journey.mjs';
 import { flatsWords, floorsWords } from '../core/plot-rules.mjs';
 import { statedFeatures, statedShapes } from '../core/brief-program.mjs';
 // The planners need no WebGL, and render/guest-software-view.mjs has this module already.
-import { attachObjects, normDigits, objCoverage, objectsFromText, requestedFloorsFromText, stampMeta, truthify, warehouseClearHeight, warehouseFromText, warehouseSample } from '../core/viewer.js';
+import { attachObjects, normDigits, objCoverage, objectsFromText, requestedFloorsFromText, stampMeta, truthify, warehouseClearHeight, warehouseFromText } from '../core/viewer.js';
 
 const $ = id => document.getElementById(id);
 const scope = () => window.ACS_AUTH.storageScope();
@@ -50,15 +50,18 @@ function generated(raw, previous) {
 
 /* The first page says a warehouse can be tried on the device; here too (outside check, December 2026).
    The same planner, in the same order, as the 3D page (ui/workspace-ui-wiring.js buildLocal), with no
-   fields: the parts he names, or the ready sample where he names none. null for any other building. */
+   fields: the parts he names, or a question where he names none. null for any other building. */
 function warehouseFromBrief(text) {
   if(quickRoute(readBuildingType(text).type)!=='warehouse') return null;
-  const objects=objectsFromText(text), clear=warehouseClearHeight(normDigits(text)), form={};
-  const own=warehouseFromText(text,30,25,{clear,strict:false,form,shapes:[...statedShapes(text),...statedFeatures(text)]});
-  const model=own?.building||warehouseSample(text,form,30,25,{clear:clear||12});
+  const objects=objectsFromText(text), clear=warehouseClearHeight(normDigits(text)), shapes=[...statedShapes(text),...statedFeatures(text)];
+  askWarehouseShape(shapes);
+  const own=warehouseFromText(text,30,25,{clear,strict:false,form:{},shapes});
+  if(!own) askWarehouseZones();
+  const model=own.building;
   attachObjects(model,objects.objects);
   stampMeta(model,'warehouse',objCoverage(objects.objects),objects.excluded,[]);
-  return {model,note:[own?.sizeNote,sampleDrawn(model),storeysNotDrawn(requestedFloorsFromText(text)||0,model)].filter(Boolean).join(' ')};
+  askWarehouseStoreys(storeysNotDrawn(requestedFloorsFromText(text)||0,model));
+  return {model,note:own.sizeNote||''};
 }
 // What was drawn of a warehouse, what the draft assumed, and what he ruled out: the 3D page's report.
 function warehouseReport(meta={}) {
@@ -92,7 +95,8 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       <p id="guestSoftwareError" role="alert" hidden></p>
       <div id="guestSoftwareNext" class="guest-steps" hidden></div>
       <p id="guestSoftwareDesignerWay" class="guest-software-designer" hidden><a id="guestSoftwareDesigner" href="/?signin=1">سجّل مجانًا وصمّم بوصفك</a></p>
-      <button id="guestSoftwareSubmit" type="submit" disabled>إنشاء التصميم</button>
+      <button id="guestSoftwareSubmit" type="submit" disabled>معاينة مسودة على جهازي</button>
+      <button id="guestReturnDraft" type="button" hidden>العودة للمسودة دون تعديل</button>
     </form>
     </section>
     <section id="guestSoftwareResult" hidden>
@@ -160,7 +164,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     model=next;
     const meta=model.meta?.acs_apartment, store=model.meta?.acs_warehouse;
     // A restored project names what it is: a warehouse is not an apartment building.
-    $('guestSoftwareTitle').textContent=meta?'العمارة السكنية':model.meta?.type==='warehouse'?'المستودع':'المبنى';
+    $('guestSoftwareTitle').textContent=westCore(meta)?'مسودة عمارة سكنية':meta?'العمارة السكنية':model.meta?.type==='warehouse'?'المستودع':'المبنى';
     const facts=$('guestSoftwareFacts');
     if(meta){
       const size=document.createElement('bdi');size.dir='ltr';
@@ -169,6 +173,9 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     }else if(store?.building_rect) facts.textContent='المبنى '+store.building_rect.slice(2).join(' × ')+' م · '+floorsWords(1);
     else facts.textContent='مشروع محلي محفوظ';
     $('guestRevise').hidden=!meta;
+    $('guestRevise').textContent=westCore(meta)?'تعديل الوصف':'تعديل التصميم';
+    $('guestReturnDraft').hidden=true;
+    showDraftReview(model, facts.closest('.gs-heading'));
     // A written change moves an apartment building only; a warehouse is described again.
     $('guestRewrite').hidden=!store;
     const report=store?warehouseReport(model.meta):[], box=$('guestSoftwareReport');
@@ -281,7 +288,9 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       let raw=editing?null:apartmentFromBrief(text,{},{fields:false});
       const store=editing||raw?null:warehouseFromBrief(text);
       if(store){
-        if(draw(store.model,false,field)&&store.note) say(store.note);
+        // What this page did not check of his words is shown before the drawing, as on the 3D page.
+        field.hidden=true;
+        card.confirmWarehouse(store.model,()=>{card.hide();if(draw(store.model,false,field)&&store.note) say(store.note);});
         return;
       }
       if(!raw&&change&&(model||!statesProgram(text))){editing=true;raw=apartmentFromRevision(text,model);}
@@ -304,14 +313,14 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     } catch(error){
       card.hide();
       // A question with known answers (the land's size or the building's?) is asked in the card, with a button for each.
-      if(!dialog&&error.answers?.length){
-        field.hidden=true;card.ask(error.message,error.missing,{answers:error.answers});
+      if(!dialog&&(error.answers?.length||error.question&&error.code==='LOCAL_WAREHOUSE_UNSUPPORTED'&&!error.conflicts)){
+        field.hidden=true;card.ask(error.message,error.missing,{answers:error.answers,designer:error.designer===true});
         window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:{ok:false,message:error.message,question:true}}));
         return;
       }
       field.textContent=error.message;field.hidden=false;field.scrollIntoView({block:'nearest'});
       const designer=!dialog&&!closed&&(error.designer===true||editing&&way||!editing&&/المصمم بالذكاء الاصطناعي/.test(error.message));
-      if(designer) designerWay.hidden=false;
+      if(designer&&!decisions.showPreviewRoute()) designerWay.hidden=false;
       // An empty field is a prompt, not a failure.
       if(text.trim()&&error.question!==true)journey('failed',{surface:'visitor',code:designer?'LOCAL_PROGRAM_UNSUPPORTED':'LOCAL_GENERATION_FAILED'});
       // No refusal without something to press (visitor check 2026-12-29). A change is given its ways on (changeSteps),
@@ -345,7 +354,20 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     return result.ok;
   }
   $('guestSoftwareForm').onsubmit=e=>{e.preventDefault();submit(description.value,false);};
+  $('guestReturnDraft').onclick=()=>{
+    card.hide();
+    present(model);
+    $('guestRevise').focus();
+  };
   $('guestRevise').onclick=()=>{
+    const a=model?.meta?.acs_apartment;
+    if(westCore(a)){
+      $('guestSoftwarePrompt').hidden=false;
+      $('guestSoftwareResult').hidden=true;
+      $('guestReturnDraft').hidden=false;
+      editDraftBrief(a,description);
+      return;
+    }
     $('guestRevisionError').hidden=true;$('guestRevisionText').value='';
     revision.showModal();$('guestRevisionText').focus();
   };

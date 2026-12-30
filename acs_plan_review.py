@@ -1876,6 +1876,14 @@ class PlanWorkspace:
         # stand where they were measured (an edit that moves them is reviewed afresh).
         if not approved:
             issues.extend(layout_unmet_issues(model, json.loads(rev.requirements_json), rev.brief))
+        if not geometry_issues and not approved and not transcription:
+            import acs_spatial_review as spatial
+            if spatial.enabled(model):
+                conflicts, unknown = spatial.findings(model, rev.brief)
+                issues.extend(conflicts)
+                advisories += unknown
+                if conflicts:
+                    scopes["program"] = "FAIL"
         # One thing he wrote is asked about in one line; each line has the key he approves it by.
         issues = [dict(item) for item in _said_once(issues, brief_rows)]
         _keyed(rev.content_hash, issues)
@@ -1890,6 +1898,11 @@ class PlanWorkspace:
                   "model_hash": rev.model_hash, "can_approve": ready, "scopes": scopes,
                   "metrics": metrics, "issues": issues, "construction_approved": False,
                   "coverage": coverage}
+        if not approved and isinstance(model.get("meta"), dict) and "acs_brief_judgement" in model["meta"]:
+            from acs_brief_judge import match_block
+            reason = match_block(model, rev.brief, json.loads(rev.requirements_json), issues)
+            if reason:
+                result.update(can_approve=False, brief_match_block=reason)
         advisories = advisories + brief_notes
         if plot is not None or single or brief_program is not None or notes or warehouse_notes or apartment_notes \
                 or brief_notes or advisories:

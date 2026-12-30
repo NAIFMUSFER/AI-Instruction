@@ -71,6 +71,10 @@ def frame(stage, brief='', stale=False):
     task, role, output = _STAGES[stage]
     total = villa_bedrooms(brief)
     extra = f' إجمالي غرف النوم للفيلا كلها {total}، ولا يتكرر لكل دور.' if total else ''
+    if stage == 'design':
+        extra += (' Saudi context: respect local privacy, shade and city guidance. Flag unverified plot and SBC rules.'
+                  ' Design each unit and floor from its own inclusions and exclusions. Use exact room names, real walls,'
+                  ' doors and routes. Repeat only identical programmes. Disclose conflicts and propose changes for consent.')
     if stage == 'design' and partial_boundary(brief):
         # A rule read it: a neighbour's partial wall ordered the client's own away (27 December 2026).
         extra += (' قرأ النظام في الوصف سورًا جزئيًا. إن كان العميل يطلبه لأرضه فتجنّب إحاطتها بسور كامل أو إضافة ارتفاع افتراضي،'
@@ -103,6 +107,8 @@ def frame(stage, brief='', stale=False):
         'الدور (Role) — ' + role,
         'القيود (Constraints) — احفظ الأعداد والوحدات والنفي والعلاقات المباشرة بين الغرف. '
         'لا تساوِ مساحة الأرض بمسطح البناء أو مجموع الأدوار. علّم الغموض والتعارض ولا تنسب اقتراحًا إلى العميل. '
+        'إذا تعارض مثال أو مرجع من المكتبة مع وصف العميل فاترك المرجع. احفظ الطلب غير المألوف كما ورد، '
+        'وبيّن الجزء غير المنفذ بدل استبداله بأقرب مثال. '
         'لا تفترض ارتدادات نظامية أو تصدر اعتمادًا هندسيًا.' + extra,
         'المخرجات (Output Format) — ' + output,
         'أمثلة (Examples) — للتفسير فقط، لا تنسخها إلى التصميم. «بدون عنصر» يستبعد العنصر. '

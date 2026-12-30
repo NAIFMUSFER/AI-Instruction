@@ -1190,6 +1190,7 @@ def _lock(job_id):
 # Said in the design's own assumptions, which the review shows beside it, when
 # the session ended before the independent grader confirmed the design.
 UNCONFIRMED = {
+    "brief_review": "لم نتأكد من مطابقة كل تفاصيل وصفك للمخطط. قارن طلبك الأصلي بالغرف والمقاسات والتفاصيل الخاصة قبل الاعتماد. يمكنك تعديل المسودة أولًا.",
     "budget": "توقف المصمم عند حد تكلفة الجلسة قبل أن يكمل المقيّم المستقل مراجعته. "
               "التصميم محفوظ كما كتبه؛ راجعه مع تقرير المصمم ونتائج فحص ACS قبل الاعتماد.",
     "rejected": "لم يعتمد المقيّم المستقل التصميم كاملًا. التصميم محفوظ كما كتبه؛ "
@@ -1291,6 +1292,40 @@ def grader_state(model):
     return None
 
 
+def brief_review_pending(model, requirements, brief):
+    """Check the final layout, not a judgement on an earlier correction.
+
+    A text run can finish without a second reading (including recovery from
+    a saved answer). Keep the drawing as an unconfirmed
+    draft. Never replace a stronger, independent refusal.
+    """
+    import acs_brief_check as BC
+    import acs_brief_judge as JUDGE
+    if grader_state(model) is not None:
+        return False
+    reading = JUDGE.view(model)
+    if (not reading or reading["stale"] or any(d["state"] != "met" for d in reading["demands"])
+            or BC.not_done(requirements, model, brief)):
+        return True
+    # Each accepted demand quotes the owner's own words (JUDGE.result).
+    # A review of just the land can say "met" while omitting a whole room.
+    # Be conservative: uncovered words ask the owner, never roll back the
+    # design, change the brief, select an example or spend another call.
+    original = " ".join(BC.plain(brief).split())
+    rest = list(original)
+    quotes = [" ".join(BC.plain(d["words"]).split()) for d in reading["demands"]]
+    for words in sorted(quotes, key=len, reverse=True):
+        # Prefer an unused occurrence before handling overlapping quotes.
+        pos = "".join(rest).find(words)
+        if pos < 0:
+            pos = original.find(words)
+        if pos >= 0:
+            rest[pos:pos + len(words)] = " " * len(words)
+    filler = {"اريد", "ابغي", "ابي", "لي", "صمم", "تصميم", "من", "فضلك", "علي", "مع", "في", "فيها", "فيه", "و",
+              "please", "design", "a", "an", "the", "on", "and", "with"}
+    return any(word not in filler for word in re.findall(r"\w+", "".join(rest)))
+
+
 def carry_grader(before, candidate):
     """A chat edit keeps the grader's verdict: an edited design is still one it did not accept."""
     state = grader_state(before)
@@ -1301,6 +1336,12 @@ def carry_grader(before, candidate):
         candidate.setdefault("meta", {})
         if isinstance(candidate["meta"], dict):
             candidate["meta"][GRADER_KEY] = state
+    # A changed model may never supply or discard the review of the last version.
+    from acs_brief_judge import KEY, of
+    reviewed = of(before)
+    if reviewed and "match" in reviewed:
+        import copy
+        candidate.setdefault("meta", {})[KEY] = copy.deepcopy(reviewed)
     return candidate
 
 
@@ -1586,6 +1627,10 @@ def _without_authority(building):
     if isinstance(meta, dict) and VERSION_KEY in meta:
         del meta[VERSION_KEY]
         dropped.append("meta." + VERSION_KEY)
+    from acs_spatial_review import VERSION_KEY as SPATIAL_VERSION
+    if isinstance(meta, dict) and SPATIAL_VERSION in meta:
+        del meta[SPATIAL_VERSION]
+        dropped.append("meta." + SPATIAL_VERSION)
     if isinstance(meta, dict) and "repairs" in meta:
         del meta["repairs"]             # FB-35: only ACS writes what it repaired (acs_self_heal)
         dropped.append("meta.repairs")
@@ -1627,6 +1672,25 @@ def _chosen_type(command, building):
     return {"building_type": chosen}
 
 
+def _brief_review_mode(row, command, judge=None):
+    """Use the original job's review path on both admission and re-import.
+
+    Uploaded drawings have their own checks. A text judgement requires its
+    evidence. Only an identified managed session may use the independently
+    measured description when no per-room judgement is available.
+    """
+    if command.get("source_id") is not None:
+        return False
+    if by_text(row) or judge is not None:
+        return True
+    if not command.get("require_match"):
+        return False
+    session = row["checkpoint"].get("session_id") if is_designer(row) else None
+    if command["require_match"] is True and isinstance(session, str) and session.strip():
+        return "managed"
+    return True
+
+
 def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
     """Save the design as a revision on the head the owner started from. ``judge``: the AI's
     own reading of the description against it, and ``correct``: one paid correction of what
@@ -1666,7 +1730,12 @@ def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
         return SERVICE._admit_generated(store, project_id, actor_id, admitted, building, ws, source_receipt=None,
                                         on_progress=None, note=NOTE + SERVICE.adoption_marker(row["id"]),
                                         fresh_defaults=False, gate={},
-                                        **({"correct": correct, "judge": judge}
+                                        fresh_design=command.get("action") == "design" and command.get("require_match") is True
+                                        and not any(command.get(k) for k in (
+                                            "source_id", "source_mode", "plan_source", "plan_sources", "resume_job_id",
+                                            "reference_revision_id", "revision_id", "reread")),
+                                        **({"correct": correct, "judge": judge,
+                                            "require_brief_review": _brief_review_mode(row, command, judge)}
                                            if command.get("source_id") is None else {}))
     except PlanError as exc:
         if exc.code != "STALE_REVISION":
@@ -3215,7 +3284,8 @@ def _imported(store, project_id, actor_id, ws, row, *, expected=None, confirmed=
     try:
         return base, later, SERVICE._admit_generated(
             store, project_id, actor_id, admitted, building, ws, source_receipt=None, on_progress=None,
-            note=REIMPORT_NOTE + reimport_marker(row["id"]), fresh_defaults=False, unchanged=repeats, gate={})
+            note=REIMPORT_NOTE + reimport_marker(row["id"]), fresh_defaults=False, unchanged=repeats, gate={},
+            require_brief_review=_brief_review_mode(row, original))
     except PlanError as exc:
         raise _arabic_refusal(exc) from None
 

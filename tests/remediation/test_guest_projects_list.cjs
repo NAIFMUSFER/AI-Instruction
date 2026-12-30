@@ -6,6 +6,16 @@ const assert=require('node:assert/strict');
 const PW=require('../../tools/pw_chromium.js');
 const L=require('./lib_guest_browser.cjs');
 const ORIGIN='https://acs-guest-projects.test';
+async function renderedSize(page, list) {
+ const size=page.locator(list+' bdi').filter({hasText:'24 × 25'});
+ assert.equal(await size.count(),1);
+ const order=await size.evaluate(el=>{
+  const range=document.createRange();
+  const x=i=>{range.setStart(el.firstChild,i);range.setEnd(el.firstChild,i+1);return range.getBoundingClientRect().left;};
+  return getComputedStyle(el).direction==='ltr'&&x(0)<x(3)&&x(3)<x(5);
+ });
+ assert.equal(order,true,list+': the width appears to the left of the depth');
+}
 async function run(){
  const browser=await PW.launch();let passed=0;
  try{
@@ -33,6 +43,7 @@ async function run(){
    await page.locator('#guestRecent').waitFor({state:'visible'});
    const recent=await page.locator('#guestRecentList > li').evaluateAll(items=>items.map(li=>({text:li.innerText,href:li.querySelector('a')?.getAttribute('href')||null})));
    assert.equal(recent.length,1,size.name+': only the visitor\'s own project is listed '+JSON.stringify(recent));
+   await renderedSize(page,'#guestRecentList');
    assert.match(recent[0].text,/عمارة أبو فهد/);assert.match(recent[0].text,/24 × 25 م/);
    assert.equal(recent[0].href,new URL(draftUrl).pathname+new URL(draftUrl).search,size.name+': the recent row opens the draft');
    assert.ok((await page.locator('#guestRecentList a').boundingBox()).height>=44,'44px recent project row');
@@ -53,6 +64,7 @@ async function run(){
    assert.equal(rows.length,2,size.name+': both local projects are listed '+JSON.stringify(rows));
    assert.equal(rows[0].current,'true');assert.match(rows[0].text,/المشروع المفتوح الآن/);assert.match(rows[0].text,/الفيلا التجريبية/);
    const other=rows[1];
+   await renderedSize(page,'#guestProjectsList');
    assert.match(other.text,/عمارة أبو فهد/);assert.match(other.text,/24 × 25 م/);assert.match(other.text,/آخر حفظ/);
    assert.equal(other.href,new URL(draftUrl).pathname+new URL(draftUrl).search,size.name+': the row links to the draft');
    // How to move a project to another device, with both actions in place.

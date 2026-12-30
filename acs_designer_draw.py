@@ -49,7 +49,7 @@ import acs_roof as ROOF  # noqa: E402
 import acs_storey_geometry as SG  # noqa: E402
 from acs_core_align import core_kind, joined  # noqa: E402
 from acs_geometry_contract import parapet_spans  # noqa: E402
-from acs_site_features import access_layout, car_stalls, drawn_stalls, ground_level, site_features, stalls_said, street_sides, street_width, surface_kind, OUTLINE  # noqa: E402
+from acs_site_features import access_layout, car_stalls, drawn_stalls, ground_level, site_features, stalls_said, street_sides, street_width, surface_kind, is_site_fixture, measured_site_form, OUTLINE  # noqa: E402
 from acs_storey_names import number_from_street, storey_name, street_index  # noqa: E402
 
 VERSION = 2
@@ -102,6 +102,7 @@ COLORS = {          # the model's materials: name -> (r, g, b, a); the page read
     "asphalt": (0.36, 0.36, 0.38, 1.0), "grass": (0.52, 0.70, 0.38, 1.0), "water": (0.25, 0.60, 0.85, 0.85),
     "deck": (0.78, 0.66, 0.50, 1.0), "boundary": (0.84, 0.80, 0.72, 1.0), "canopy": (0.86, 0.86, 0.88, 1.0),
     "roller": (0.70, 0.72, 0.74, 1.0),
+    "clear_glass": (0.43, 0.78, 0.86, 0.24),
 }
 
 
@@ -1077,26 +1078,46 @@ class Sheet:
             y -= 4.2
             self.text(cx, y, "الفراغات المرقّمة على المخطط", cap=2.0, bold=True)
             y -= 4.6
-            step = max(2.45, min(3.7, (y - stamp_top - 3.0) / max(1, len(self.key))))
-            cap = min(1.9, step * 0.55)
-            shown = self.key[:max(1, int((y - stamp_top - 3.0) / step))]
-            for number, name, size, area in shown:
-                self.text(right, y, str(number), cap=cap, ha="right", bold=True)
-                label = name
-                while text_width(label, cap) > wide - 37 and len(label) > 4:
-                    label = label[:-2]
-                self.text(right - 6.0, y, label + ("…" if label != name else ""), cap=cap, ha="right")
-                self.text(left + 13.5, y, size, cap=cap, ha="left")
-                self.text(left, y, area, cap=cap, ha="left")
-                y -= step
-            if len(shown) < len(self.key):
-                self.text(cx, y, "و%d فراغًا آخر في التقرير" % (len(self.key) - len(shown)), cap=cap, color=GREY)
+            self._room_key(left, right, y, stamp_top)
         rule(stamp_top)
         y = stamp_top - 5.0
         for line in wrap(STAMP_AR, 2.25, wide, True):
             self.text(cx, y, line, cap=2.25, bold=True, color=RED)
             y -= 4.6
         self.text(cx, y0 + 3.4, STAMP_EN, cap=1.55, color=RED)
+
+    def _room_key(self, left, right, y, bottom):
+        """Keep each room name in reading order. A cropped suffix can be the
+        only difference between two rooms and is missing from the PDF check."""
+        width, height = right - left, y - bottom - 3.0
+        # Reserve the measured width of both values *before* wrapping names.
+        # Prefer large type; compact rows only if the title strip needs it.
+        for cap in (2.1, 1.9, 1.7, 1.5, 1.35):
+            step = cap * 1.9
+            num = max(6.0, text_width(str(len(self.key)), cap, True) + 2.0)
+            area = max(12.0, max(text_width(r[3], cap) for r in self.key) + 2.0)
+            size = max(15.0, max(text_width(r[2], cap) for r in self.key) + 2.0)
+            factor = min(1.0, (width - num - 12.0) / (area + size))
+            if factor < 1.0 and cap > 1.35:
+                continue
+            room = width - num - factor * (area + size)
+            rows = [wrap(r[1], cap, room) or [""] for r in self.key]
+            if sum(map(len, rows)) * step <= height:
+                break
+        # Extra leading differentiates a wrapped name from the next entry.
+        space = max(0.0, min(1.5, (height - sum(map(len, rows)) * step) / len(rows)))
+        for i, ((number, _, clear, net), lines) in enumerate(zip(self.key, rows)):
+            if y - len(lines) * step < bottom + 3.0 - 1e-6:
+                self.text((left + right) / 2, y, "و%d فراغًا آخر في التقرير" % (len(rows) - i), cap=cap, color=GREY)
+                break
+            self.text(right, y, str(number), cap=cap, ha="right", bold=True, color=RED)
+            for j, label in enumerate(lines):
+                # A single unbroken token may not wrap at a word boundary.
+                fit = min(cap, cap * room / max(0.1, text_width(label, cap)))
+                self.text(right - num, y - j * step, label, cap=fit, ha="right")
+            self.text(left + area * factor, y, clear, cap=cap * factor, ha="left")
+            self.text(left, y, net, cap=cap * factor, ha="left")
+            y -= len(lines) * step + space
 
     def png(self, path):
         self.fig.savefig(path, dpi=PNG_WIDTH_PX / (PAGE_MM[0] / 25.4))
@@ -1185,7 +1206,8 @@ def label_room(sheet, floor, room, short=False, swings=()):
     swings; where it cannot, it is written on a white ground over them."""
     x, z, w, d = room["rect"]
     clear_w, clear_d = floor.clear[id(room)]
-    name = room_name(room)
+    # The DXF's shortened identifier must not truncate a PDF room label.
+    name = _text(room.get("name"), 120) or room_name(room)
     size, area = "%s × %s" % (_m(clear_w), _m(clear_d)), "%.1f م²" % net_area(floor, room)
     inset_w, inset_d = max(0.0, (w - clear_w) / 2), max(0.0, (d - clear_d) / 2)
     full = (x + inset_w, z + inset_d, x + w - inset_w, z + d - inset_d)
@@ -1240,8 +1262,9 @@ def label_room(sheet, floor, room, short=False, swings=()):
     page_w, page_d = (full[2] - full[0]) * sheet.k, (full[3] - full[1]) * sheet.k
     number = len(sheet.key) + 1
     sheet.key.append((number, name, size, area))
-    cap = 1.5 if min(page_w, page_d) >= 3.2 else 1.1
-    sheet.text(centre[0], centre[1], str(number), cap=cap, bold=True, color=RED, back=bool(blocked))
+    cap = next((c for c in (2.25, 1.9, 1.5) if page_d >= 2.1 * c
+                and page_w >= text_width(str(number), c, True) + 1.5), 1.1)
+    sheet.text(centre[0], centre[1], str(number), cap=cap, bold=True, color=RED, back=bool(blocked or obstacles))
 
 
 def door_into(o):
@@ -1438,6 +1461,11 @@ def item_boxes(floor, room, key):
     coordinates. Furniture and objects in the saved revision are centre based,
     while racks, lanes and workstation runs start at their north-west corner.
     """
+    yield from room_item_boxes(floor.d.meta, room, key)
+
+
+def room_item_boxes(meta, room, key):
+    """The same footprint iterator for a stored room without constructing sheets."""
     rx, rz, rw, rd = room["rect"]
     for item in room.get(key) if isinstance(room.get(key), list) else []:
         if not isinstance(item, dict):
@@ -1455,7 +1483,7 @@ def item_boxes(floor, room, key):
         rot = _f(item.get("rot", 0))
         if rot is None or rot % 90:
             continue   # a diagonal object has no axis-aligned footprint
-        if key in ("furniture", "objects") and floor.d.meta.get("acs_item_anchor") == "centre":
+        if key in ("furniture", "objects") and meta.get("acs_item_anchor") == "centre":
             if rot % 180:
                 w, d = d, w
             x, z = x - w / 2, z - d / 2
@@ -1508,7 +1536,7 @@ def nested_items(sheet, floor):
                                     ("stations", "#f1ece1", GREY, "-"), ("furniture", "#e6efec", GREY, "-"),
                                     ("objects", "#f3f3f3", GREY, "-"), ("docks", "#eeeeee", GREY, "-")):
             for _, r in item_boxes(floor, room, key):
-                warning = key in ("furniture", "racks", "stations") and any(
+                warning = key in ("furniture", "objects", "racks", "stations") and any(
                     crosses_swing(r, o, floor.d.t) for o in doors)
                 if warning:
                     collisions += 1
@@ -1668,6 +1696,14 @@ def _feature_shape(feature):
     """("rect", (x, z, w, d)) | ("poly", [(x, z)]) | ("line", [(x, z)]) | None for a site feature."""
     r = _rect(feature)
     if r:
+        # A circle is supplied as its square bounding box. Feed the same
+        # outline to the sheet, model and DXF without inventing a radius
+        # for ambiguous non-square boxes or modifying the owner's data.
+        x, z, w, d = r
+        if feature.get("shape") == "circle" and abs(w-d) < TOL and min(w, d) > TOL:
+            radius = min(w, d) / 2
+            return "poly", [(x + w/2 + radius * math.cos(i * math.tau/48),
+                             z + d/2 + radius * math.sin(i * math.tau/48)) for i in range(48)]
         return "rect", r
     for key in ("poly", "line"):
         value = feature.get(key)
@@ -1687,12 +1723,23 @@ def _feature_style(feature, industrial=False):
     (acs_site_features), so a pool named by its role is water here as in the approved 3D and
     the loading yard of a factory (``industrial``) is paved, not a lawn."""
     kind = _feature_kind(feature)
+    # A compound type ("pool_chair", "garden_lamp") names an accessory.
+    # Show its plan outline, never a second basin, road, lawn or guessed solid.
+    measured = measured_site_form(feature)
+    if measured:
+        if measured.get("clear_glass"):
+            return ("#8abac6", "clear_glass", measured["height_m"])
+        fill, material = {"leaf": ("#a26029", "door"), "canopy": ("#eeeeee", "canopy")}.get(
+            measured["site_form"], ("#625951", "boundary"))
+        return (fill, material, measured["height_m"])
+    if is_site_fixture(feature, industrial):
+        return ("none", None, 0.0)
     word = next((word for word in SITE_STYLE if word in kind), None) or surface_kind(feature, industrial)
     return SITE_STYLE.get(word, ("#efece4", "paving", 0.02) if word == OUTLINE else SITE_STYLE["paving"])
 
 
 def _boundary_gate(feature):
-    return "gate" in _feature_kind(feature)
+    return "gate" in _feature_kind(feature) and not is_site_fixture(feature)
 
 
 def _gate_edge(feature, plot):
@@ -1749,14 +1796,19 @@ def site_sheet(design, number):
     plot = d.plot or (d.box[0] - 4.0, d.box[1] - 4.0, d.box[2] + 4.0, d.box[3] + 4.0)
     streets = d.streets()
     band = min(8.0, max(3.0, 0.12 * max(plot[2] - plot[0], plot[3] - plot[1])))
-    grow = {e: band if e in streets else 0.0 for e in EDGES}
+    adjacent = d.site.get("neighbors") if d.plot else None
+    lots = [e for e in EDGES if isinstance(adjacent, dict) and adjacent.get(e) == "أرض مجاورة" and e not in streets]
+    grow = {e: band if e in streets or e in lots else 0.0 for e in EDGES}
     sheet.fit((plot[0] - grow["W"], plot[1] - grow["N"], plot[2] + grow["E"], plot[3] + grow["S"]), pad=(18, 18, 12, 12))
     P = sheet.P
-    for edge in streets:
+    for edge in list(streets) + lots:
         x0, z0, x1, z1 = {"N": (plot[0], plot[1] - band, plot[2], plot[1]), "S": (plot[0], plot[3], plot[2], plot[3] + band),
                           "W": (plot[0] - band, plot[1], plot[0], plot[3]), "E": (plot[2], plot[1], plot[2] + band, plot[3])}[edge]
-        sheet.box(x0, z0, x1, z1, fill="#e3e3e3", edge="none", z=1)
         centre = P((x0 + x1) / 2, (z0 + z1) / 2)
+        if edge in lots:
+            sheet.text(*centre, "أرض مجاورة", cap=2.3, color=GREY, rot=90 if edge in ("W", "E") else 0)
+            continue
+        sheet.box(x0, z0, x1, z1, fill="#e3e3e3", edge="none", z=1)
         width = d.street_width(edge)   # each street its own width (owner 2026-12-08)
         sheet.text(centre[0], centre[1], "شارع" + (" عرض %g م" % width if width else ""), cap=2.3, color=GREY,
                    rot=90 if edge in ("W", "E") else 0)
@@ -1878,6 +1930,8 @@ def site_sheet(design, number):
         sheet.arrow(tail, tip, lw=0.35, color=RED, z=8)
         sheet.text(tail[0] + out[0] * 1.0, tail[1] - out[1] * 2.2 + (2.2 if out[1] == 0 else 0.0), "المدخل", cap=1.8,
                    color=RED, bold=True, back=True)
+    if any(is_site_fixture(f, d.industrial) and not measured_site_form(f) for _, _, f, _ in drawn):
+        sheet.notes.append("تظهر حدود بعض التجهيزات على المخطط فقط. لا تظهر هذه التجهيزات في مجسّم المصمّم.")
     parked = stalls_said(car_stalls({"site": d.site}))
     if parked:
         sheet.notes.append("المواقف على الأرض: " + parked + ".")
@@ -2394,6 +2448,34 @@ def _climb(d, feature):
     return (d.ground, level, "E", 1) if level is not None and level > d.ground + 0.05 else None
 
 
+def _surface_layers(markers, climbs):
+    """Display heights for overlapping flat markers, never a change of grade.
+    Touching or remote surfaces share a plane. Bound the separation of even
+    a dense stack to 4 mm, below the next distinct finish in SITE_STYLE."""
+    planes, layers, deepest = {}, {}, {}
+    lawns, grass = [], SITE_STYLE["garden"][2]
+    for i, ((form, value), material, height, feature) in enumerate(markers):
+        if form == "rect" and (material in ("canopy", "wall_ext") or id(feature) in climbs):
+            continue
+        box = value
+        if form == "poly":  # Conservative bounds for arbitrary polygons and circles.
+            xs, zs = zip(*value)
+            box = (min(xs), min(zs), max(xs) - min(xs), max(zs) - min(zs))
+        # Inset paths and parking must still show on a broad lawn. Keep
+        # measured grades, pool water, decks and raised planters separate.
+        if height == grass and material == "grass":
+            lawns.append(box)
+        elif (height < grass and material in ("asphalt", "paving")
+              and any(_overlap(box, lawn) > 1e-9 for lawn in lawns)):
+            height = grass
+        same = planes.setdefault(height, [])
+        layer = 1 + max((level for other, level in same if _overlap(box, other) > 1e-9), default=-1)
+        same.append((box, layer))
+        deepest[height] = max(deepest.get(height, 0), layer)
+        layers[i] = (height, layer)
+    return {i: h + layer * min(0.002, 0.004 / max(1, deepest[h])) for i, (h, layer) in layers.items()}
+
+
 def _site_model(d, model):
     plot = d.plot or (d.box[0] - 4.0, d.box[1] - 4.0, d.box[2] + 4.0, d.box[3] + 4.0)
     y = d.ground
@@ -2408,7 +2490,16 @@ def _site_model(d, model):
     shaped = []
     for feature in d.features:
         shape = _feature_shape(feature)
-        if shape and shape[0] != "line":
+        if shape and shape[0] == "rect" and measured_site_form(feature):
+            x, z, w, depth = shape[1]
+            _, material, height = _feature_style(feature, d.industrial)
+            if d.plot and min(x, z, d.plot[2]-x-w, d.plot[3]-z-depth) >= -.01:
+                # A canopy's height measures its top. Its panel is schematic.
+                base = max(0, height - .15) if material == "canopy" else 0
+                model.box("SITE", material, x, y+base, z, x+w, y+height, z+depth)
+            continue
+        # A plan-only accessory must not alter the height of a real surface.
+        if shape and shape[0] != "line" and not is_site_fixture(feature, d.industrial):
             area = shape[1][2] * shape[1][3] if shape[0] == "rect" else 1e9
             shaped.append((-area, len(shaped), feature, shape))
     climbs = {id(f): climb for _, _, f, _ in shaped if (climb := _climb(d, f))}
@@ -2416,14 +2507,16 @@ def _site_model(d, model):
     if approach:
         (x, z, width, depth), replaced = approach
         model.box("SITE", "paving", x, y, z, x + width, 0.0, z + depth)
-    for rank, (_, _, feature, (form, value)) in enumerate(sorted(shaped, key=lambda item: item[:2])):
+    markers = []
+    for _, _, feature, shape in sorted(shaped, key=lambda item: item[:2]):
         if approach and id(feature) in replaced:
             continue
-        style = _feature_style(feature, d.industrial)
-        material = style[1]
-        if material is None:
-            continue
-        top = y + max(0.02, style[2]) + 0.006 * rank      # a feature inside another lies over it
+        _, material, height = _feature_style(feature, d.industrial)
+        if material is not None:
+            markers.append((shape, material, max(0.02, height), feature))
+    heights = _surface_layers(markers, climbs)
+    for i, ((form, value), material, height, feature) in enumerate(markers):
+        top = y + heights.get(i, height)
         if form == "poly":
             model.tops.append(("SITE", material, [(float(px), float(pz)) for px, pz in value], top))
             continue
@@ -2946,6 +3039,7 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
     light = np.asarray(VIEW_LIGHT) / np.linalg.norm(VIEW_LIGHT)
 
     faces, planes = [], {}                                      # (camera-space corners, colour, id)
+    panels = []
     shown = [b for b in model.boxes if b[0] not in hide]
     if shown:
         quads, normals = _quads([b[2:] for b in shown])
@@ -2959,8 +3053,11 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
             for j in range(6):
                 if facing[i, j]:
                     plane = (j, material, round(float(quads[i, j, 0] @ normals[j]), 3))
-                    faces.append(((quads[i, j] - eye) @ basis.T, colour * min(1.0, shade[j]),
-                                  planes.setdefault(plane, len(planes) + 1)))
+                    if material == "clear_glass":
+                        panels.append(((quads[i, j] - eye) @ basis.T, None, None))
+                    else:
+                        faces.append(((quads[i, j] - eye) @ basis.T, colour * min(1.0, shade[j]),
+                                      planes.setdefault(plane, len(planes) + 1)))
     up = 0.52 + 0.48 * max(0.0, float(light[1]))
     for node, material, points, y in model.tops:
         heights = _heights(points, y)
@@ -2977,6 +3074,11 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
     rows = np.linspace(0.0, 1.0, H)[:, None, None]
     # Single precision: this runs beside the web service, in a process with little memory.
     image = np.repeat((np.asarray(VIEW_SKY[0]) * (1 - rows) + np.asarray(VIEW_SKY[1]) * rows).astype(np.float32), W, axis=1)
+    # Test clear panels against the completed opaque depth buffer. One mask
+    # keeps both faces of a corner from tinting an object twice. Leave the
+    # object ids intact so outlines remain visible through the panels.
+    glazing = np.zeros((H, W), dtype=bool) if panels else None
+    faces.extend(panels)
     for corners, colour, ident in faces:
         poly = _clip_near([tuple(p) for p in corners], VIEW_NEAR_M) if corners[:, 2].min() < VIEW_NEAR_M else corners
         if len(poly) < 3:
@@ -3014,6 +3116,9 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
         win = inside & (inv > zone * (1 + 1e-7) + 1e-12)
         if not win.any():
             continue
+        if ident is None:
+            glazing[y0:y1, x0:x1] |= win
+            continue
         zone[win] = inv[win]
         ids[y0:y1, x0:x1][win] = ident
         image[y0:y1, x0:x1][win] = colour
@@ -3031,8 +3136,17 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
             edge[1:, :] |= line
         else:
             edge[:, 1:] |= line
+    if glazing is not None:
+        edge[1:, :] |= glazing[1:, :] != glazing[:-1, :]
+        edge[:, 1:] |= glazing[:, 1:] != glazing[:, :-1]
+        tint = np.asarray(COLORS["clear_glass"], dtype=np.float32)
+        # Keep temporary allocations small for close-up views.
+        for y in range(0, H, 64):
+            mask = glazing[y:y+64]
+            strip = image[y:y+64]
+            strip[mask] = strip[mask] * (1 - tint[3]) + tint[:3] * tint[3]
     image[edge] = image[edge] * 0.35 + np.array((0.16, 0.16, 0.18)) * 0.65
-    covered = float((ids > 0).mean())
+    covered = float((ids > 0).mean() if glazing is None else ((ids > 0) | glazing).mean())
     small = image.reshape(VIEW_PX[1], VIEW_SAMPLES, VIEW_PX[0], VIEW_SAMPLES, 3).mean(axis=(1, 3))
     small = (np.clip(small, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
     del image, edge, depth, ids, far, a, b, da, db, jump, crease, line

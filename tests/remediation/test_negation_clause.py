@@ -37,6 +37,14 @@ def sizes(brief):
 
 
 class NegationClause(unittest.TestCase):
+    def test_explicit_or_list_with_other_amenities(self):
+        for b in ("لا تضف مواقف أو حديقة أو مسبحًا", "ما أبي حوش أو سكن أو مسبح", "بدون شرفة أو مواقف أو مسبح"):
+            self.assertTrue(B.ruled_out(b, "pool"), b)
+        for b in ("بدون حديقة. مسبح", "أريد حديقة أو مواقف أو مسبح", "لا تضف شرفة، لكن أريد مسبحًا",
+                  "لا أريد حديقة أو أريد مسبحا", "ما يكون بدون حديقة أو مواقف أو مسبح"):
+            self.assertFalse(B.ruled_out(b, "pool"), b)
+
+
     def test_a_size_after_a_ruled_out_clause_is_kept(self):
         for brief, want in KEPT.items():
             with self.subTest(brief=brief):

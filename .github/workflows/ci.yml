@@ -20,8 +20,12 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, acs-staging-20261228]
   workflow_dispatch:
+
+# A staging push runs every required test under the public repository's standard
+# runners. Keep job logs in Actions without uploading extra storage artifacts.
+# Pull requests, workflow dispatch and main retain their original artifact policy.
 
 # A newer push to a pull request cancels its older run. A push to main never
 # cancels the run of the merge before it (audit V-03): main's every merge keeps
@@ -39,8 +43,8 @@ jobs:
     name: 1 · Python contracts (py_compile + phase suites)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
       - name: Install the pinned backend dependencies
@@ -102,6 +106,20 @@ jobs:
                    tests/remediation/test_layout_review_codes.py \
                    tests/remediation/test_warehouse_generation_sweep.py \
                    tests/remediation/test_design_rules.py \
+                   tests/remediation/test_spatial_intent.py \
+                   tests/remediation/test_layout_repair.py \
+                   tests/remediation/test_swing_repair.py \
+                   tests/remediation/test_gate_normalize.py \
+                   tests/remediation/test_service_path.py \
+                   tests/remediation/test_service_access.py \
+                   tests/remediation/test_orchard.py \
+                   tests/remediation/test_outdoor_dining.py \
+                   tests/remediation/test_pedestrian_links.py \
+                   tests/remediation/test_private_terrace.py \
+                   tests/remediation/test_service_privacy.py \
+                   tests/remediation/test_spatial_review.py \
+                   tests/remediation/test_named_hall_sizes.py \
+                   tests/remediation/test_ifc_model_links.py \
                    tests/remediation/test_designer_item_places.py \
                    tests/remediation/test_designer_type_word.py \
                    tests/remediation/test_read_opening_sizes.py \
@@ -133,6 +151,9 @@ jobs:
                    tests/remediation/test_designer_workspace.py \
                    tests/remediation/test_ready_examples.py \
                    tests/remediation/test_design_library.py \
+                   tests/remediation/test_reference_contract.py \
+                   tests/remediation/test_source_guard.py \
+                   tests/remediation/test_offline_recovery.py \
                    tests/remediation/test_brief_requirements.py \
                    tests/remediation/test_asked_differences.py \
                    tests/remediation/test_brief_counts.py \
@@ -192,6 +213,7 @@ jobs:
                    tests/remediation/test_photoreal_ledger.py \
                    tests/remediation/test_admin_page.py \
                    tests/remediation/test_journey_events.py \
+                   tests/remediation/test_journey_retention.py \
                    tests/remediation/test_audit_batch1.py \
                    tests/remediation/test_alert_notify.py \
                    tests/remediation/test_text_service_refusals.py \
@@ -202,6 +224,7 @@ jobs:
                    tests/remediation/test_fb13_lifts_voids.py \
                    tests/remediation/test_designer_stair_doors.py \
                    tests/remediation/test_stated_heights.py \
+                   tests/remediation/test_storage_height.py \
                    tests/remediation/test_setback_line.py \
                    tests/remediation/test_fb15_quickgen_honest.py \
                    tests/remediation/test_fb35_self_healing.py \
@@ -238,8 +261,8 @@ jobs:
                    tests/remediation/test_plan_upload_limits.py \
                    tests/remediation/test_plan_upload_messages.py \
                    tests/remediation/test_residential_quality.py
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-python-contracts
           path: logs/
@@ -250,11 +273,11 @@ jobs:
     name: 2 · JS ⇄ Python parity and browser-mirror suites
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - name: Parity of every mirrored layer (Python vs the shipped JS)
@@ -274,6 +297,7 @@ jobs:
                    tests/phase9_1/test_parity.js \
                    tests/phase9_2/test_parity.js \
                    tests/remediation/test_saudi_words_parity.mjs \
+                   tests/remediation/test_named_hall_sizes.mjs \
                    tests/remediation/test_negation_parity.mjs \
                    tests/remediation/test_extra_level_question.mjs \
                    tests/remediation/test_reading_slips_fb05.mjs \
@@ -379,8 +403,8 @@ jobs:
                --label "visitor DXF reader: storeys and site" --runner "node" \
                    tests/remediation/test_plan_import.mjs || rc=1
           exit $rc
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-js-parity
           path: logs/
@@ -394,11 +418,11 @@ jobs:
     # fixtures while ensuring a hung browser fails instead of running for hours.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - name: Verify a reachable Ubuntu-signed HTTPS package mirror
@@ -511,9 +535,19 @@ jobs:
           bash tools/ci_run.sh --log logs/chromium-browser.log \
                --label "guest draft (FB-04)" --runner "node" \
                    tests/remediation/test_local_apartment.mjs || rc=1
+          # Check the independent entrance, brief review and recovery on every pull request.
+          bash tools/ci_run.sh --log logs/chromium-browser.log \
+               --label "west-core guest journeys" --runner "node" \
+                   tests/remediation/test_guest_west_core.cjs || rc=1
+          bash tools/ci_run.sh --log logs/chromium-browser.log \
+               --label "Guest original brief and partial drawing" --runner "node" \
+                   tests/remediation/test_guest_unverified_brief.cjs || rc=1
+          bash tools/ci_run.sh --log logs/chromium-browser.log \
+               --label "Guest preview continuation" --runner "node" \
+                   tests/remediation/test_preview_continuation.cjs || rc=1
           exit $rc
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-chromium-browser
           path: logs/
@@ -528,11 +562,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - name: Verify a reachable Ubuntu-signed HTTPS package mirror
@@ -553,8 +587,8 @@ jobs:
           bash tools/ci_run.sh --log logs/page-boot.log \
                --label "page boot and render modes" --runner "node" \
                    tests/deploy/verify_page_boot.js
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-chromium-page-boot
           path: logs/
@@ -568,11 +602,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - name: Verify a reachable Ubuntu-signed HTTPS package mirror
@@ -623,8 +657,8 @@ jobs:
                --label "the approved model furnished, a tap-walk's end" --runner "node" \
                    tests/remediation/test_approved_staging_browser.cjs || rc=1
           exit $rc
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-chromium-walks
           path: logs/
@@ -635,15 +669,19 @@ jobs:
   # had grown to 41 minutes of their 45, and a runner 13% slower was cancelled with nothing failed
   # (the first run of PR #575).
   chromium-visitor-pages:
-    name: 3d · Real Chromium visitor page suites (Playwright — this job MAY use the network)
+    name: 3d · Real Chromium visitor page suites (Playwright — this job MAY use the network) · ${{ matrix.suite }}
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [page, editing]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - name: Verify a reachable Ubuntu-signed HTTPS package mirror
@@ -659,6 +697,7 @@ jobs:
       - name: Install pinned Python dependencies for the page suites
         run: python -m pip install -r requirements.txt -r requirements-dev.txt
       - name: Visitor page suites and the frame-rate harness
+        if: matrix.suite == 'page'
         shell: bash
         run: |
           set -o pipefail
@@ -674,6 +713,14 @@ jobs:
                    tests/remediation/test_guest_ui_polish.cjs \
                    tests/remediation/test_landing_first_paint.cjs \
                    tests/remediation/test_performance.js || rc=1
+          exit $rc
+      - name: Guest editing and saved designs
+        if: matrix.suite == 'editing'
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p logs
+          rc=0
           # The visitor's own work, on a phone and a computer: the phone's back button, the box for a
           # change in words, a design kept when another takes its place, a phone held sideways.
           bash tools/ci_run.sh --log logs/chromium-browser.log \
@@ -683,10 +730,10 @@ jobs:
                    tests/remediation/test_guest_saved_design.cjs \
                    tests/remediation/test_guest_sideways.cjs || rc=1
           exit $rc
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
-          name: log-chromium-visitor-pages
+          name: log-chromium-visitor-pages-${{ matrix.suite }}
           path: logs/
           if-no-files-found: warn
 
@@ -695,8 +742,8 @@ jobs:
     name: 4 · Security and configuration
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
       - name: Install the pinned dependencies
@@ -713,8 +760,8 @@ jobs:
           set -o pipefail
           mkdir -p logs
           python3 tests/security/test_security.py 2>&1 | tee logs/security.log
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-security
           path: logs/
@@ -725,8 +772,8 @@ jobs:
     name: 5 · Accessibility (DOM contract of the shipped page)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - name: DOM/ARIA contract
@@ -749,8 +796,8 @@ jobs:
             echo "NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED: formal WCAG"
             echo "conformance and assistive-technology testing are outside CI."
           } 2>&1 | tee logs/accessibility.log
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-accessibility
           path: logs/
@@ -761,11 +808,11 @@ jobs:
     name: 6 · Deployment closure (content, not the live site)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - name: tests/deploy/verify_deploy.sh
@@ -781,8 +828,8 @@ jobs:
         # verify_deploy.sh writes every generated block again and compares it itself
         # (tools/regenerate_blocks.py); this catches anything else it left changed.
         run: git diff --exit-code
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-deploy-verification
           path: logs/
@@ -796,11 +843,11 @@ jobs:
     # A failed image check still gets a full, unfiltered dependency scan.
     if: ${{ !cancelled() }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - name: Install the pinned dependencies the remediation suites import
@@ -883,16 +930,28 @@ jobs:
           IMAGE_PILLOW: ${{ needs.docker-build.result == 'success' && needs.docker-build.outputs.pillow_without_imagemath || '' }}
         run: |
           set -euo pipefail
-          python -m pip install --upgrade pip pip-audit==2.10.1
+          # A missing Python scanner must fail the step while preserving npm evidence.
+          install_status=0
+          python -m pip install pip-audit==2.10.1 || install_status=$?
+          if (( install_status != 0 )); then
+            echo "::error::pip-audit setup failed (exit $install_status)" | tee -a logs/dependency-audit.log >&2 || echo "::error::Audit log unavailable"
+            npm audit --package-lock-only 2>&1 | tee -a logs/dependency-audit.log || echo "::error::npm audit also failed"
+            exit "$install_status"
+          fi
           scope=()
           if [[ "${IMAGE_PILLOW:-}" == 13.0.0 ]] && python tools/pillow_scope.py; then
             echo "::warning::CVE-2026-137940 excluded for this server image only. Pillow 13.0.0 ships without ImageMath here. Expires 2027-01-15 UTC." | tee -a logs/dependency-audit.log
             scope=(--ignore-vuln CVE-2026-137940)
           fi
-          pip-audit -r requirements.txt --strict "${scope[@]}" 2>&1 | tee -a logs/dependency-audit.log
-          npm audit --package-lock-only 2>&1 | tee -a logs/dependency-audit.log
-      - uses: actions/upload-artifact@v4
-        if: always()
+          # Run both scanners even if the first reports a finding. Keep the first failure.
+          rc_pip=0
+          rc_npm=0
+          pip-audit -r requirements.txt --strict "${scope[@]}" 2>&1 | tee -a logs/dependency-audit.log || rc_pip=$?
+          npm audit --package-lock-only 2>&1 | tee -a logs/dependency-audit.log || rc_npm=$?
+          if (( rc_pip != 0 )); then exit "$rc_pip"; fi
+          exit "$rc_npm"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-dependency-audit
           path: logs/
@@ -903,11 +962,11 @@ jobs:
     name: 8 · Frontend build gates (index guard · integration · API base)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - name: Static gates that tools/netlify-build.sh runs after vendoring
@@ -927,8 +986,8 @@ jobs:
             python3 tools/check_api_base.py
             python3 tools/check_harness_encapsulation.py
           } 2>&1 | tee logs/build-frontend.log
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-build-frontend
           path: logs/
@@ -941,7 +1000,7 @@ jobs:
     outputs:
       pillow_without_imagemath: ${{ steps.runtime.outputs.pillow_without_imagemath }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: docker build
         # Builds the exact image Render builds. This is where the pinned
         # requirements.txt is proven installable end to end.
@@ -1156,8 +1215,8 @@ jobs:
             echo "::error::image provenance did not match the artifact and build interval"
             exit 1
           fi
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-docker-build
           path: logs/
@@ -1167,7 +1226,7 @@ jobs:
   test-logs:
     name: 10 · Collect every test log
     runs-on: ubuntu-latest
-    if: always()
+    if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
     needs:
       - python-contracts
       - js-parity
@@ -1186,7 +1245,7 @@ jobs:
       - postgres-schema
       - plan-contracts
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: all-logs
           pattern: log-*
@@ -1200,7 +1259,7 @@ jobs:
             echo
             find all-logs -type f | sort
           } | tee all-logs/INDEX.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ci-logs-${{ github.run_id }}
           path: all-logs/
@@ -1210,7 +1269,13 @@ jobs:
   # become optional through path filters. This is a code gate, not a production
   # deployment or real-provider acceptance claim.
   delivery-critical:
-    name: Delivery critical journeys
+    name: Delivery critical journeys · ${{ matrix.suite }}
+    # Keep the required job as one matrix. Software-rendered visits alone
+    # took 37 minutes on the rehearsal, before the contract checks.
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [contracts, guest, workspace]
     runs-on: ubuntu-24.04
     # The browser suites of the 3D viewers run beside it in delivery-critical-viewers: together
     # they had grown to 43 minutes of the 55 on a usual runner (2026-12-06), and a runner 40%
@@ -1225,13 +1290,13 @@ jobs:
       ACS_NAVREAL_VISUAL_OUTPUT: logs/navreal
       ACS_CONTEXT_OUTPUT: logs/context-objects
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - name: Install the pinned backend dependencies
@@ -1257,6 +1322,7 @@ jobs:
           bash tools/vendor.sh
           npx playwright install --with-deps chromium
       - name: Paid admission, geometry, exports and release negative witnesses
+        if: matrix.suite == 'contracts'
         shell: bash
         run: |
           set -euo pipefail
@@ -1346,6 +1412,7 @@ jobs:
             tests/remediation/test_warehouse_planning.py \
             tests/remediation/test_live_generation_verdict.py
       - name: Canonical generated sources agree with tracked outputs
+        if: matrix.suite == 'contracts'
         shell: bash
         run: |
           set -euo pipefail
@@ -1362,6 +1429,7 @@ jobs:
           python tools/build_guest_apartment_usdz.py --check
           # The generators without a --check are run and compared by tests/deploy/verify_deploy.sh.
       - name: Revision races and Arabic frontend contracts
+        if: matrix.suite == 'contracts'
         shell: bash
         run: |
           set -euo pipefail
@@ -1459,6 +1527,7 @@ jobs:
             tests/remediation/test_link_account_line.mjs \
             tests/remediation/test_assumption_notes.mjs \
             tests/remediation/test_negation_clause.mjs \
+            tests/remediation/test_storage_height.mjs \
             tests/remediation/test_no_basement_parking.mjs \
             tests/remediation/test_journey_client.mjs \
             tests/remediation/test_admin_journey_line.mjs \
@@ -1495,12 +1564,12 @@ jobs:
             tests/remediation/test_show_tab_tooltips.mjs
           node tests/lib/run.js tests/remediation/test_geometry_delivery_browser.js
           node tests/lib/run.js tests/remediation/test_delivery_pdf_browser.js
-      - name: Real Chromium guest, private-workspace fixture and approved-artifact views
-        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' }}
+      - name: Real Chromium guest journeys
+        if: matrix.suite == 'guest'
         shell: bash
         run: |
           set -euo pipefail
-          bash tools/ci_run.sh --log logs/delivery-browser.log --label "delivery critical Chromium" --runner node \
+          bash tools/ci_run.sh --log logs/delivery-guest.log --label "delivery critical Chromium guest" --runner node \
             tests/remediation/test_guest_workspace.cjs \
             tests/remediation/test_guest_dxf_import.cjs \
             tests/remediation/test_guest_intro.cjs \
@@ -1511,7 +1580,13 @@ jobs:
             tests/remediation/test_guest_brief_transfer.cjs \
             tests/remediation/test_guest_save_recovery.cjs \
             tests/remediation/test_guest_warehouse_plan.cjs \
-            tests/remediation/test_guest_landing_wait.cjs \
+            tests/remediation/test_guest_landing_wait.cjs
+      - name: Real Chromium private-workspace fixture and approved-artifact views
+        if: matrix.suite == 'workspace'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/ci_run.sh --log logs/delivery-workspace.log --label "delivery critical Chromium workspace" --runner node \
             tests/remediation/test_connected_workspace_browser.cjs \
             tests/remediation/test_approval_differences_browser.cjs \
             tests/remediation/test_design_reference_consent_browser.cjs \
@@ -1524,10 +1599,10 @@ jobs:
             tests/remediation/test_designer_journey_browser.cjs \
             tests/remediation/test_designer_waiting_browser.cjs \
             tests/remediation/test_designer_reimport_browser.cjs
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
-          name: log-delivery-critical
+          name: log-delivery-critical-${{ matrix.suite }}
           path: logs/
           if-no-files-found: error
           retention-days: 30
@@ -1542,11 +1617,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [scene, studio, visitor]
+        suite: [scene, studio, visitor, member-history, member-questions, navigation]
     runs-on: ubuntu-24.04
-    # Keep all three required. The combined browser run took 47 minutes on 19 December, and on
-    # 24 December delivery-critical was cancelled at its 55 minutes with nothing failed: the
-    # visitor's 3D suites run here, as the third part.
+    # Isolate GPU-heavy navigation and the two signed-in suites. All matrix
+    # entries are required by the aggregate check, including on a staging push.
     timeout-minutes: 55
     env:
       PYTHONPATH: .
@@ -1559,13 +1633,13 @@ jobs:
       ACS_STUDIO_APPROVED_OUTPUT: logs/studio-approved
       ACS_MEMBER_WALK_OUTPUT: logs/member-walk
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - name: Install the pinned backend dependencies
@@ -1606,9 +1680,9 @@ jobs:
             tests/remediation/test_surface_textures_browser.cjs \
             tests/remediation/test_viewer_layers_browser.cjs
       # The signed-in page's states, in four parts (ACS_MEMBER_CASES names the cases of each; the
-      # suite refuses a name it does not know): two beside each of these two sets.
+      # suite refuses a name it does not know), two per signed-in runner.
       - name: Real Chromium signed-in page, its second device, notes, locks and refusals
-        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' && matrix.suite == 'scene' }}
+        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' && matrix.suite == 'member-history' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -1631,7 +1705,13 @@ jobs:
             tests/remediation/test_guest_roof_view.cjs \
             tests/remediation/test_guest_tap_gesture.cjs \
             tests/remediation/test_studio_approved_model_browser.cjs \
-            tests/remediation/test_member_studio_open_browser.cjs \
+            tests/remediation/test_member_studio_open_browser.cjs
+      - name: Real Chromium walk, studio panel and site views
+        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' && matrix.suite == 'navigation' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/ci_run.sh --log logs/delivery-viewers-navigation.log --label "delivery critical 3D viewers Chromium" --runner node \
             tests/remediation/test_member_studio_panel_browser.cjs \
             tests/remediation/test_member_studio_walk_browser.cjs \
             tests/remediation/test_member_studio_land_browser.cjs \
@@ -1650,20 +1730,20 @@ jobs:
             tests/remediation/test_cinema_browser.cjs \
             tests/remediation/test_moving_light_browser.cjs
       - name: Real Chromium signed-in page, its questions, boxes and ready designs
-        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' && matrix.suite == 'visitor' }}
+        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' && matrix.suite == 'member-questions' }}
         shell: bash
         run: |
           set -euo pipefail
           rc=0
-          ACS_MEMBER_CASES=question-studio,question-steps,question-session,ready-words,run-words \
+          ACS_MEMBER_CASES=question-studio,question-steps,question-session,ready-words,ready-edited,run-words \
           bash tools/ci_run.sh --log logs/member-page.log --label "signed-in page: its questions" --runner node \
             tests/remediation/test_member_page_state_browser.cjs || rc=1
           ACS_MEMBER_CASES=ready-empty,replace,ready-running,typed-boxes,upload-boxes,other-type,land-clash \
           bash tools/ci_run.sh --log logs/member-page.log --label "signed-in page: ready designs and boxes" --runner node \
             tests/remediation/test_member_page_state_browser.cjs || rc=1
           exit $rc
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-delivery-critical-viewers-${{ matrix.suite }}
           path: logs/
@@ -1684,10 +1764,10 @@ jobs:
       PYTHONPATH: .
       PG_BINDIR: /usr/lib/postgresql/16/bin
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
       - name: Install the pinned backend dependencies
@@ -1707,8 +1787,8 @@ jobs:
           suites=$(ls tests/remediation/test_*_postgres.py | grep -v '/test_audit_')
           bash tools/ci_run.sh --log logs/postgres-schema.log --label "database schema" --runner "python" \
             tests/remediation/test_supabase_plan_store_schema.py $suites
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-postgres-schema
           path: logs/
@@ -1724,13 +1804,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - name: Install the pinned backend dependencies
@@ -1843,8 +1923,8 @@ jobs:
             tests/remediation/test_warehouse_render_identity.mjs \
             tests/remediation/test_workspace_viewport_selection.mjs \
             tests/remediation/test_workspace_warehouse_exact_selection.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/acs-staging-20261228')
         with:
           name: log-plan-contracts
           path: logs/

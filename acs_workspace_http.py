@@ -2124,15 +2124,12 @@ class WorkspaceMiddleware:
             # A refused or duplicate insert spends no shared or local quota.
             allowance = await asyncio.to_thread(_repair_allowance, store, actor_id)
             limits = await asyncio.to_thread(_designer_job_limits, store, actor_id, allowance)
-            # The library's two nearest reference designs, only while ACS_DESIGN_REFERENCES
-            # is "1" and the owner gave no drawing of his own (owner 2026-12-10, option «أ»).
-            references = None
-            if LIB.enabled() and not plan:
-                references = LIB.designer_block(
-                    await asyncio.to_thread(LIB.pick, store, command["brief"], None, 2)) or None
+            # Search before either provider. Send the full brief together with
+            # matching parts only. The owner's own drawing stands alone.
+            references = None if plan else await asyncio.to_thread(LIB.design_context, store, command)
             row = {"id": job_id, "project_id": project_id, "created_by": actor_id, "input_hash": fingerprint,
                    "expected_head": command.get("expected_head"), "worker_id": WORKER_ID, "state": "RUNNING",
-                   "resume_command": dict(command, action="design"), "phase": "UNDERSTANDING",
+                   "resume_command": dict(command, action="design", require_match=not plan), "phase": "UNDERSTANDING",
                    "checkpoint": {"kind": DESIGNER.KIND, "session_id": None}, "provider_calls": 0}
             inserted = await asyncio.to_thread(_insert_job, store, project_id, row, limits)
             if not isinstance(inserted, list) or not inserted:

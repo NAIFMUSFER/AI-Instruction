@@ -79,6 +79,13 @@ def keys(brief, metric):
 # ── the phrases ───────────────────────────────────────────────────────────────
 
 class Phrases(unittest.TestCase):
+    def test_exterior_annex_after_an_excluded_item_does_not_qualify_it(self):
+        for brief, key in (("ما أبي درج ولا مسبح ولا ملحق خارجي", "pool"),
+                           ("بدون قبو ولا ملحق خارجي", "basement")):
+            self.assertIsNotNone(B.ruled_out(brief, key))
+            self.assertIsNone(B.ruled_out(brief, "annex"))  # no inferred roof storey
+        self.assertIsNone(B.ruled_out("بدون مسبح كبير ولا ملحق خارجي", "pool"))
+
     def test_the_fixture_holds_every_phrase_of_the_studies(self):
         groups = [c["group"] for c in CASES]
         self.assertEqual(groups.count("A22 basement") + groups.count("A22 lift"), 62)

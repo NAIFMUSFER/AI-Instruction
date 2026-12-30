@@ -304,8 +304,15 @@ def main():
         API_SRC.index('acs_envelope_middleware') < API_SRC.index('CORSMiddleware,'))
     chk('CORS exposes X-Request-ID and Retry-After to the page',
         'expose_headers' in API_SRC and 'REQUEST_ID_HEADER' in API_SRC)
+    # Inspect the defaults themselves. A comparison that rejects "*" in
+    # production is outside these assignments and is exercised below.
+    defaults = {target.id: node.value for node in TREE.body if isinstance(node, ast.Assign)
+                for target in node.targets if isinstance(target, ast.Name)
+                and target.id in ('_DEFAULT_ORIGIN', '_DEFAULT_ORIGINS')}
     chk('CORS is not opened to "*" by default',
-        '"*"' not in API_SRC.split('_DEFAULT_ORIGIN =')[1].split('add_middleware')[0])
+        len(defaults) == 2 and 'allow_origins=_origins' in API_SRC
+        and not any(isinstance(n, ast.Constant) and isinstance(n.value, str) and '*' in n.value
+                    for assignment in defaults.values() for n in ast.walk(assignment)))
 
     chk('no endpoint raises a bare HTTPException(500, ...) carrying the exception text',
         'HTTPException(500' not in API_SRC)
@@ -357,9 +364,15 @@ def main():
     chk('rate limiting still raises 429 and now carries Retry-After',
         '_too_many' in API_SRC and 'Retry-After' in API_SRC
         and 'ACS_RATE_LIMITED' in API_SRC)
-    chk('the four rate-limit envs are still read — no limit was weakened',
-        all(k in API_SRC for k in ('ACS_RL_GEN_HOUR', 'ACS_RL_GEN_DAY',
-                                   'ACS_RL_EDIT_HOUR', 'ACS_RL_GLOBAL_DAY')))
+    import acs_rate_limit as RLM
+    limits = RLM.limits_from_env
+    chk('the four rate-limit envs are still read by the shared limiter',
+        limits({'ACS_RL_GEN_HOUR': '3', 'ACS_RL_GEN_DAY': '14',
+                'ACS_RL_EDIT_HOUR': '19', 'ACS_RL_GLOBAL_DAY': '69'})
+        == {'gen_hour': 3, 'gen_day': 14, 'edit_hour': 19, 'global_day': 69})
+    chk('daily cap is 100 by default and a legacy 400 cannot raise it',
+        limits({}) == {'gen_hour': 8, 'gen_day': 25, 'edit_hour': 30, 'global_day': 100}
+        and limits({'ACS_RL_GLOBAL_DAY': '400'})['global_day'] == 100)
     chk('the visitor still cannot choose an arbitrary model',
         'def _safe_model' in API_SRC and 'ALLOWED_MODELS' in API_SRC)
     chk('the pinned model identifier is untouched', 'claude-sonnet-5' in API_SRC)
@@ -396,6 +409,19 @@ def main():
 
     if _live:
         client = TestClient(API.app, raise_server_exceptions=False)
+        from unittest.mock import patch
+        chk('the API reports the same global limit as the active environment',
+            API.RL_GLOBAL_DAY == limits()['global_day'] <= 100)
+        with patch.dict(os.environ, {'ACS_ENV': 'production'}):
+            os.environ.pop('ACS_ALLOWED_ORIGINS', None)
+            pinned = API._cors_origins()
+            chk('production pins the official site and excludes wildcard origins',
+                'https://acscube.com' in pinned and '*' not in pinned)
+            os.environ['ACS_ALLOWED_ORIGINS'] = ' * , https://acscube.com/ '
+            chk('production drops a wildcard even in an explicit override',
+                API._cors_origins() == ['https://acscube.com'])
+            os.environ['ACS_ALLOWED_ORIGINS'] = '*'
+            chk('a wildcard alone restores the pinned origins', API._cors_origins() == pinned)
 
         # ── حالة حدّ المعدّل: من الوحدة الحقيقية، لا من قاموسٍ لم يعد موجوداً ──
         # كان هذا القسم يعبث بـ`API._hits` و`API.RL_GEN_HOUR` مباشرةً. أزال تصحيحُ
@@ -407,7 +433,6 @@ def main():
         #     TypeError: Client.__init__() got an unexpected keyword argument 'app'
         # فبقيت الإشارتان الميّتتان سنةً كاملة خلف عطلٍ آخر. الآن يُختبَر المحدّد
         # الحقيقي: نفس التوكيدات، على المسار الذي يعمل في الإنتاج فعلاً.
-        import acs_rate_limit as RLM                                  # noqa: E402
         import acs_generation_job as JOBSM                            # noqa: E402
 
         # ── لماذا لم يعد هذا القسم يرقّع U.understand ─────────────────────────

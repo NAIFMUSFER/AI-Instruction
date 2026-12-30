@@ -11,7 +11,9 @@ import { withContextDetails } from '../../public/app/core/context-details.mjs';
 import { villaSample } from '../../public/app/core/villa-sample.mjs';
 import { auOpeningIdentityIssues } from '../../public/app/generated/authoring.js';
 import { pqPlateRect } from '../../public/app/generated/pbr.js';
-import { compileArchitecture } from '../../public/app/core/disciplines.js';
+import { compileArchitecture, projectArchitecturalLevel } from '../../public/app/core/disciplines.js';
+import { renderGuestFloorSVG } from '../../public/app/ui/guest-floor-plan.mjs';
+import { ACS_TRUST } from '../../public/app/trust/core.js';
 
 const fixture=readFileSync(new URL('../fixtures/briefs/riyadh-apartment-ar.txt',import.meta.url),'utf8');
 const sample=apartmentSample();
@@ -1769,3 +1771,138 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   for(const gone of ['صالة كبيرة المصعد مو لازم غرفة خادمة','ثلاث غرف نوم المصعد ما نبيه','المصعد: لا (الدرج يكفي)','المصعد حلو بس مو ضروري الدرج يكفينا','المصعد حلو بس مو لازم الحين نسويه بعدين']) assert.equal(lifts(plan+gone),0,gone);
 }
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');
+
+// The two flats have distinct programmes. A route via the other flat is not independent access.
+{
+  const brief=readFileSync(new URL('../fixtures/briefs/west-core-apartment-ar.txt',import.meta.url),'utf8');
+  const model=apartmentFromBrief(brief);
+  const a=model.meta.acs_apartment;
+  const short='عمارة على أرض 30×25 م، الشارع شمالي، أرضي وثلاثة أدوار، في كل دور شقتان، شقة أمامية وشقة خلفية، المدخل في الركن الشمالي الغربي، الدرج والمصعد في الجهة الغربية';
+  const shorter=apartmentFromBrief(short+'، صالة عائلية وسط الشقة، بمقاس تقريبي 5 × 5 م، غرفتا نوم إضافيتان، مقاس كل غرفة تقريبًا 4 × 3.5 متر');
+  assert.equal(apartmentFromBrief(short).meta.acs_apartment.variant,'west_core');
+  assert.deepEqual(shorter.floors,model.floors,'room sizes or Arabic digits must not replace plot or storey counts');
+  assert.throws(()=>apartmentFromBrief(short.replace('شمالي،','جنوبي،')),e=>e.code==='LOCAL_APARTMENT_UNSUPPORTED');
+  assert.deepEqual([a.entry_corner,a.core_edge,a.width_m,a.depth_m],['NW','W',26,18]);
+  assert.equal(a.understanding.sizes.length,4,'majlis, living room, kitchen and secondary bedroom sizes');
+  assert.throws(()=>apartmentFromBrief(brief.replace('الأمامية أكبر','الأمامية أصغر')));
+  assert.throws(()=>apartmentFromBrief(brief.replace('الشارع شمالي','الشارع شمالي بعرض 35 م')));
+  assert.throws(()=>apartmentFromBrief(brief.replace('في كل دور شقتان','في كل دور ثلاث شقق')));
+  assert.throws(()=>apartmentFromBrief(brief,{plotWidth:31,plotDepth:25}),e=>e.conflicts?.some(c=>c.key==='plot'));
+  const revised=apartmentFromBrief(brief.replace('٥ × ٤٫٥','٦ × ٤٫٥'));
+  const mismatch=apartmentConfirmation(revised);
+  assert.ok(mismatch.reviewRequired&&mismatch.sizes.some(r=>r.asked.startsWith('6.00')&&r.drawn[0].startsWith('5.00')));
+  assert.equal(revised.meta.acs_apartment.brief,brief.replace('٥ × ٤٫٥','٦ × ٤٫٥'));
+  for(const levels of [5,6]){
+    const larger=apartmentFromBrief(brief.replace('٣٠ متر واجهة × ٢٥','٣٤ متر واجهة × ٣٠'),{levels,prefer:{levels:'form'}});
+    assert.equal(larger.levels.length,levels);
+    assert.equal(withContextDetails(withDefaultRoof(larger)[0])[2],null);
+  }
+  assert.equal(apartmentFromBrief(brief.replace('الركن الشمالي الغربي','الزاوية الشمالية الغربية')).meta.acs_apartment.variant,'west_core');
+  assert.throws(()=>apartmentFromBrief(brief.replace('لا أحتاج مجلس','أريد مجلس')),e=>e.question&&/مجلس/.test(e.message));
+  const fourth=apartmentFromBrief(brief.replace('غرفتا نوم إضافيتان','ثلاث غرف نوم إضافية'));
+  assert.ok(apartmentConfirmation(fourth).notDrawn.some(t=>/طلبت 4/.test(t)));
+  const confirm=apartmentConfirmation(model);
+  assert.ok(confirm.rows.some(r=>r.key==='parking'&&r.warn),'the spaces drawn are fewer than the estimate');
+  const parks=model.site.features.filter(f=>f.kind==='parking');
+  const walk=model.site.features.find(f=>f.kind==='path'&&f.id==='walk');
+  assert.ok(parks.length&&walk&&parks.every(p=>!overlaps(p.rect,walk.rect)));
+  assert.ok(model.site.features.some(f=>f.kind==='garden'));
+  assert.deepEqual([a.layout,a.variant,a.street_edge],[4,'west_core','N']);
+  assert.deepEqual([model.site.w,model.site.d,model.levels.length,a.units_per_floor,a.units_total],[30,25,4,2,8]);
+  assert.deepEqual(a.bedrooms_by_unit,{west:3,east:2});
+  assert.match(a.unit_labels.west,/الأمامية/);assert.match(a.unit_labels.east,/الخلفية/);
+  assert.ok(confirm.rows.some(r=>r.key==='escape'&&r.warn),'four occupied storeys need a second stair');
+  assert.deepEqual(auOpeningIdentityIssues(model,'bld_0'),[]);
+  validateStairReport(model);
+  assert.deepEqual(stairConnections(model).map(s=>[s.source_level_index,s.target_level_index]),[[0,1],[1,2],[2,3]]);
+
+  function reachable(rooms,start){
+    const byId=new Map(rooms.map(r=>[r.id,r])),seen=new Set(),queue=[start];
+    while(queue.length){
+      const id=queue.pop();
+      if(seen.has(id)||!byId.has(id))continue;
+      seen.add(id);
+      for(const door of byId.get(id).doors)queue.push(door.acs_door_pair?.peer_room_id);
+    }
+    return seen;
+  }
+  const area=rooms=>rooms.reduce((v,r)=>v+r.rect[2]*r.rect[3],0);
+  const firstCore=new Map();
+  for(const level of model.levels){
+    const rooms=model.floors[level.template].rooms;
+    const common=rooms.filter(r=>!r.unit_id),front=rooms.filter(r=>r.unit_id==='west'),rear=rooms.filter(r=>r.unit_id==='east');
+    assert.ok(rooms.every(r=>r.name?.trim()&&r.rect.every(Number.isFinite)),level.template);
+    assert.equal(common.length+front.length+rear.length,rooms.length);
+    assert.ok(area(front)>area(rear),'front home must be larger');
+    const minX=Math.min(...rooms.map(r=>r.rect[0])),minZ=Math.min(...rooms.map(r=>r.rect[1]));
+    const maxX=Math.max(...rooms.map(r=>r.rect[0]+r.rect[2]));
+    const maxZ=Math.max(...rooms.map(r=>r.rect[1]+r.rect[3]));
+    assert.ok(near(maxX-minX+model.wall_t,a.width_m)&&near(maxZ-minZ+model.wall_t,a.depth_m));
+    for(const [i,left] of rooms.entries())for(const right of rooms.slice(i+1))
+      assert.ok(!overlaps(left.rect,right.rect),level.template+' overlap '+left.id+' / '+right.id);
+    assert.equal(apartmentDoorPairs(rooms).size,rooms.flatMap(r=>r.doors).length,'every physical door is paired');
+    for(const room of rooms)for(const door of room.doors) {
+      const neighbour=rooms.find(r=>r!==room&&contains(r,outside(room,door,.025)));
+      assert.ok(neighbour&&neighbour.id===door.acs_door_pair.peer_room_id,'pair metadata must match the actual doorway');
+    }
+    const lobby=common.find(r=>r.role==='lobby');
+    const throughCommon=reachable(common,lobby.id);
+    for(const role of ['stairs','elevator']){
+      const core=common.find(r=>r.role===role);
+      assert.ok(core.core_id&&throughCommon.has(core.id)&&core.rect[0]+core.rect[2]<(minX+maxX)/2);
+      if(!level.index)firstCore.set(role,[core.core_id,core.rect]);
+      else assert.deepEqual([core.core_id,core.rect],firstCore.get(role),'vertically aligned '+role);
+    }
+    if(!level.index){
+      const porch=common.find(r=>r.role==='porch');
+      assert.ok(near(walk.rect[1]+walk.rect[3]+model.wall_t/2,minZ)&&contains(porch,[walk.rect[0]+walk.rect[2]/2,minZ+.1]));
+      assert.ok(near(porch.rect[0],minX)&&near(porch.rect[1],minZ)&&throughCommon.has(porch.id),'north-west entrance');
+    }
+    for(const [unit,own,count] of [['west',front,3],['east',rear,2]]){
+      const ownIds=new Set(own.map(r=>r.id)),sharedIds=new Set(common.map(r=>r.id));
+      const entry=[];
+      for(const room of own)for(const door of room.doors){
+        const peer=door.acs_door_pair?.peer_room_id;
+        if(!peer)continue;
+        if(sharedIds.has(peer))entry.push([room,peer]);
+        else assert.ok(ownIds.has(peer),'a door must not open into the other apartment');
+      }
+      assert.equal(entry.length,1,unit+' has exactly one independent apartment door');
+      assert.ok(throughCommon.has(entry[0][1])&&!['living','bedroom'].includes(entry[0][0].role));
+      const accessible=reachable(own,entry[0][0].id);
+      assert.ok(own.every(r=>accessible.has(r.id)),unit+' independent access from its own entrance');
+      assert.equal(own.filter(r=>r.role==='bedroom').length,count);
+      assert.ok(own.some(r=>r.role==='kitchen')&&own.some(r=>r.role==='living'));
+      if(level.index)assert.ok(own.some(r=>r.role==='balcony'&&r.objects?.some(o=>o.kind==='railing')));
+    }
+    const guest=front.find(r=>r.role==='majlis');
+    assert.ok(near(guest.rect[0]+guest.rect[2],maxX)&&near(guest.rect[1],minZ)&&guest.windows.some(w=>w.edge==='N'));
+    assert.ok(!rear.some(r=>r.role==='majlis')&&rear.some(r=>r.role==='office'));
+    for(const [id,w,d] of [['majlis',5,4.5],['living',5,5],['kitchen',4,4],['bed1',3.5,4],['bed2',3.5,4]]){
+      const rect=front.find(r=>r.id==='west_'+id).rect;
+      assert.ok(near(rect[2]-model.wall_t,w)&&near(rect[3]-model.wall_t,d),'clear dimensions of '+id);
+    }
+  }
+  const [roofed,,issue]=withDefaultRoof(model);
+  assert.ok(!issue&&roofed.levels.some(l=>l.kind==='roof'));
+  assert.equal(withContextDetails(roofed)[2],null,'furnished block fits the guest studio object budget');
+  const arch=compileArchitecture(roofed,'bld_0',null,0);
+  assert.ok(arch.walls.length&&arch.slabs.length&&arch.roofs.length&&arch.openings.length);
+  for(const level of model.levels){
+    const packet=projectArchitecturalLevel(arch,level.index);
+    const svg=renderGuestFloorSVG(packet,roofed);
+    assert.ok(!/NaN|Infinity/.test(svg)&&svg.includes(a.unit_labels.west)&&svg.includes(a.unit_labels.east));
+    assert.equal(packet.spaces.length,model.floors[level.template].rooms.length);
+  }
+  const persistence=ACS_TRUST.persistence;
+  const stored=persistence.encode({contract:'acs-local-project-payload/1',model:roofed,project_id:'default',notes:[],request_text:brief},
+    {origin:'MANUAL',now:Date.now(),project_id:'default'});
+  assert.equal(stored.ok,true);
+  const back=persistence.decode(JSON.parse(JSON.stringify(stored.record))).project;
+  assert.equal(back.request_text,brief);assert.deepEqual(back.model,JSON.parse(JSON.stringify(roofed)));
+  assert.deepEqual(apartmentAsDrawn(a,model.floor_height).floors,model.floors,'rebuilding a draft must preserve this layout');
+  const prior=JSON.stringify(model);
+  assert.throws(()=>apartmentFromRevision('خل المدخل من الشرق',model),e=>e.code==='LOCAL_APARTMENT_UNSUPPORTED');
+  assert.equal(JSON.stringify(model),prior);
+}
+console.log('PASS local apartment: Arabic briefs including two different flats, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');

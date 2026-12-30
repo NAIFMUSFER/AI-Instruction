@@ -134,18 +134,24 @@ def env_flag(name, default=False, env=None):
     return raw in ("1", "true", "yes", "on")
 
 
+# Keep older deployment overrides (400) from raising the operator's ceiling.
+# A stricter per-instance or shared database limit still takes precedence.
+GLOBAL_DAY_CEILING = 100
+
+
 def limits_from_env(env=None):
     """الحدود الأربعة كما في acs_understand_api.py، بلا تخفيف."""
     return {
         "gen_hour": env_int("ACS_RL_GEN_HOUR", 8, env, minimum=1),
         "gen_day": env_int("ACS_RL_GEN_DAY", 25, env, minimum=1),
         "edit_hour": env_int("ACS_RL_EDIT_HOUR", 30, env, minimum=1),
-        "global_day": env_int("ACS_RL_GLOBAL_DAY", 400, env, minimum=1),
+        "global_day": env_int("ACS_RL_GLOBAL_DAY", GLOBAL_DAY_CEILING, env,
+                              minimum=1, maximum=GLOBAL_DAY_CEILING),
     }
 
 
 DEFAULT_LIMITS = {
-    "gen_hour": 8, "gen_day": 25, "edit_hour": 30, "global_day": 400,
+    "gen_hour": 8, "gen_day": 25, "edit_hour": 30, "global_day": GLOBAL_DAY_CEILING,
 }
 
 FAIL_CLOSED = "closed"

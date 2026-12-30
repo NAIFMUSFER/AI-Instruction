@@ -210,6 +210,29 @@ class StatedCounts(unittest.TestCase):
         self.assertEqual(findings("فندق 3 غرف فندقية", hotel), [])
         self.assertTrue(findings("فندق 4 غرف فندقية", hotel))
 
+    def test_hall_uses_its_own_name_and_never_a_reference_to_a_served_room(self):
+        for family, name in (("majlis", "مجلس الضيوف"), ("dining", "غرفة الطعام المستقلة")):
+            self.assertTrue(BC.in_family(room(1, "hall", name), family))
+            self.assertFalse(BC.in_family(room(1, "hall", "مدخل " + name), family))
+            self.assertFalse(BC.in_family(room(1, "corridor", name), family))
+            self.assertFalse(BC.in_family(room(1, "hall", "قاعة"), family))
+        self.assertFalse(BC.in_family(room(1, "hall", "مجلس الضيوف"), "dining"))
+
+    def test_a_single_bed_count_stays_in_the_named_bedroom(self):
+        words = "الوحدة الثانية غرفة متعددة الأسرة\nأربعة أسرّة مفردة وخزائن"
+        bed = {"kind": "bed_single", "x": .15, "z": .2, "w": .92, "d": 2, "pitch": 1.25, "count": 4}
+        multi = dict(room(1, "bedroom", "غرفة النوم متعددة الأسرّة"), rect=[0, 0, 6, 4], objects=[bed])
+        child = dict(room(2, "bedroom", "غرفة العائلة", 7), objects=[dict(bed, count=1)])
+        self.assertEqual(findings(words, [multi, child]), [])
+        bed["count"] = 3
+        multi["furniture"] = [dict(bed, count=1), dict(bed, kind="bed", count=1, x=4)]
+        multi["objects"].append(dict(bed, x=7, count=1))
+        [(_, missing)] = findings(words, [multi, child])
+        self.assertIn("المرسوم 3", missing)
+        self.assertNotIn("تنويم", missing)
+        self.assertTrue(findings(words, [child]))
+        self.assertIn("تنويم", findings("مستشفى 4 أسرّة مفردة", [multi])[0][1])
+
     def test_the_designers_role_names_are_counted(self):
         hotel = [room(1, "guest_room", "غرفة 101"), room(2, "suite", "جناح", 3), room(3, "hotel_room", "غرفة", 6)]
         self.assertEqual(findings("فندق 3 غرف فندقية", hotel), [])
@@ -347,6 +370,21 @@ class OtherBuildingCounts(unittest.TestCase):
                                  ("مبنى إداري 10 مكاتب كل مكتب 3×4", "office", 10)):
             self.assertIn((family, n), self.rows(brief, "stated_room_count"), brief)
         self.assertEqual(self.rows("مستوصف فيه 8 عيادات", "stated_room_count"), [(None, 8)])
+
+    def test_capacity_keeps_the_full_grouped_count_and_original_evidence(self):
+        for phrase, n in (("يتسع 2,500 مصلي", 2500), ("لحوالي 11,400 مصلي", 11400),
+                          ("لـ١٬٣٠٠ طالب", 1300), ("لـ2500 موظف", 2500),
+                          ("تتسع حتى 1,100 شخص", 1100), ("٢٬٤٠٠ مقعد", 2400)):
+            items = rows("قاعة " + phrase, "stated_capacity")
+            self.assertEqual([(r["expected"], r["evidence"]) for r in items], [(n, phrase)])
+        self.assertEqual([r["expected"] for r in rows("رجال لـ3,000 شخص ونساء لـ1,500 شخص", "stated_capacity")],
+                         [3000, 1500])
+        for phrase in ("لا أحتاج قاعة تتسع حتى ١٬٥٠٠ شخص", "لا أريد مكتب لـ2500 موظف",
+                       "سعة 1,25 شخص", "يتسع 120,300 مصلي", "مساحة 1,500 م²", "غرفة طعام لـ 12 شخص"):
+            self.assertFalse(rows(phrase, "stated_capacity"), phrase)
+
+        fresh = "لا أريد قاعة لـ1,500 شخص، أحتاج قاعة لـ2,500 شخص"
+        self.assertEqual([r["expected"] for r in rows(fresh, "stated_capacity")], [2500])
 
     def test_capacity_said_in_other_words(self):
         for brief, n in (("مطعم 120 كرسي", 120), ("مسرح 450 مقعد", 450), ("قاعة مناسبات 600 ضيف", 600),

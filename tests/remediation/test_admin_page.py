@@ -722,6 +722,16 @@ class Routes(unittest.TestCase):
 
 
 class Settings(unittest.TestCase):
+    def test_admin_reports_the_effective_local_cap_and_scan_policy_without_paths(self):
+        for socket_path, required, mode in [("", "0", "format_only"), ("", "1", "unavailable"),
+                                            ("/private/example.sock", "1", "required")]:
+            with patch.dict(os.environ, ACS_RL_GLOBAL_DAY="400", ACS_PLAN_SCAN_REQUIRED=required,
+                            ACS_PLAN_SCAN_SOCKET=socket_path, ACS_DESIGN_REFERENCES="0"):
+                settings = A.settings_section()
+                self.assertEqual(settings["server_limits"], {"daily_requests": 100, "library_references": False,
+                                                              "plan_scan": mode})
+                self.assertNotIn("/private/", json.dumps(settings))
+
     def test_settings_say_yes_or_no_for_the_key_and_never_carry_it(self):
         env = {A.KEY_ENV: ADMIN_KEY, A.ADMIN_ENV: OWNER + "," + OTHER, "ACS_DESIGNER_USER_IDS": OWNER,
                "ACS_DESIGNER_PER_ACCOUNT_DAILY": "3", "ACS_DESIGNER_SESSION_BUDGET_CENTS": "1500"}

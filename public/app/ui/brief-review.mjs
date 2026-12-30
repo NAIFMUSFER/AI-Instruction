@@ -172,8 +172,9 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   // A starter that names its city fills «المدينة» too, while that field is blank or starter-filled (readCity).
   let linkedFields=new Set(), pendingStarter=null;
   // designer: this account has the AI designer (the workspace says so from its state).
-  // routed: the designer-only example the description came from, until another
-  // example, «اكتب وصفك بنفسك» or an emptied description.
+  // Appended details keep the designer-only example. A replacement brief is read on its own,
+  // even if the visitor pasted it directly over the example without emptying the box first.
+  const follows=(starter,text)=>Boolean(starter&&typeof text==='string'&&text.trim().startsWith(starter.text.trim()));
   let designer=false, expanded=false, routed=null, ready=new Set(), readyOpened=new Set(), designed=false, readyElsewhere=false;
   function closeStarterPreview(){
     replacement.hidden=true;pendingStarter=null;
@@ -184,16 +185,17 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   }
   // The ready example the description is, word for word (an edit makes it the owner's own).
   // Not offered again in the project it was opened in.
-  const elsewhere=()=>readyElsewhere||hasOwn();
   function readyStarter(){return briefStarters.find(starter=>ready.has(starter.id)&&!readyOpened.has(starter.label)&&brief.value===starter.text)||null;}
   function syncReady(){
     const starter=readyStarter();readyNote.hidden=!starter;
-    readyText.textContent=!starter?'':'لـ«'+starter.label+'» تصميم جاهز صمّمته ACS وراجعته: يُفتح مجانًا دون استدعاء الذكاء الاصطناعي، ولا يُحسب من تصاميمك'
-      +(elsewhere()?'. يُفتح في مشروع جديد باسم «مثال: '+starter.label+'»، ومشروعك الحالي لا يتغيّر.':'.')+' أو عدّل الوصف ثم صمّمه من جديد.';
-    openReady.textContent=elsewhere()?'افتح التصميم الجاهز في مشروع جديد':'افتح التصميم الجاهز';
+    if(!starter){readyText.textContent='';return;}
+    const own=hasOwn(starter),separate=readyElsewhere||own;
+    readyText.textContent='لـ«'+starter.label+'» تصميم جاهز صمّمته ACS وراجعته: يُفتح مجانًا دون استدعاء الذكاء الاصطناعي، ولا يُحسب من تصاميمك'
+      +(separate?'. يُفتح في مشروع جديد باسم «مثال: '+starter.label+'»، ومشروعك الحالي لا يتغيّر.':'.')
+      +(own?' المثال الأصلي لا يشمل تعديلاتك في الحقول. لتطبيقها تابع تصميم مشروعك الحالي.':' أو عدّل الوصف ثم صمّمه من جديد.');
+    openReady.textContent=separate?'افتح التصميم الجاهز في مشروع جديد':'افتح التصميم الجاهز';
   }
   openReady.addEventListener('click',()=>{const starter=readyStarter();if(starter)onReadyExample(starter);});
-  brief.addEventListener('input',syncReady);
   function applyStarter(starter,replace=false){
     closeStarterPreview();
     // The quick generator's type follows the example, as if chosen in «نوع المبنى»;
@@ -347,10 +349,10 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       linkedFields.add(id);followWords(r.metric,id,analyzeBrief(saved.brief).candidates);
     }
   }
-  // Whether step 1 holds anything of his: words that are no example's own text, a row of the table,
-  // a box he filled, or an uploaded drawing. A box that follows an example's words is not his.
-  function hasOwn(){
-    if(brief.value.trim()&&!briefStarters.some(starter=>starter.text===brief.value))return true;
+  // Only the selected starter's unchanged words and linked boxes belong to that example.
+  // With no selection (a pending open on reload), preserve any text restored in the meantime.
+  function hasOwn(starter=null){
+    if(brief.value.trim()&&(brief.value!==starter?.text||(starter?.type&&$('cwType').value!==starter.type)))return true;
     if($('cwRequirements').children.length||$('cwStartMode')?.value==='upload')return true;
     return [...Object.values(fields).filter(id=>$(id).value!==''),...otherBoxes()].some(id=>!linkedFields.has(id));
   }
@@ -359,6 +361,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     buildingWidth:$('cwBldWidth').value,buildingDepth:$('cwBldDepth').value,units:$('cwUnits')?.value??'',unitsScope:$('cwUnitsScope')?.value??'',rows:rows(),savedRequirements,siteOptional:siteOptional()===true};}
   function draft(){
     const data=input();
+    syncReady();
     try{localStorage.setItem(storageKey(),JSON.stringify({v:2,brief:data.brief,decisions:decisions.snapshot(),type:data.type,w:data.width,d:data.depth,levels:data.levels,bw:$('cwBldWidth').value,bd:$('cwBldDepth').value,rows:data.rows,savedRequirements,starterFields:[...linkedFields],designerExample:routed?.id||null}));}catch(e){}
     $('cwConfirmed').checked=false;
   }
@@ -496,7 +499,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     if(e.target.id==='cwConfirmed')return;
     if(e.target.id==='cwBrief'){
       syncCount();
-      if(!brief.value.trim()&&routed){routed=null;syncRoute();}
+      if(routed&&!follows(routed,brief.value)){routed=null;syncRoute();}
       closeStarterPreview();syncStarterFields();
       analysis=null;savedRequirements=[];cards.replaceChildren();sources.replaceChildren();questions.replaceChildren();
       notice.textContent='';
@@ -555,7 +558,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       guestCopy?.remove();guestCopy=null;
       let saved=null;try{saved=JSON.parse(localStorage.getItem(storageKey())||'null');}catch(e){}
       linkedFields=new Set(starterFieldIds.filter(id=>Array.isArray(saved?.starterFields)&&saved.starterFields.includes(id)));
-      routed=briefStarters.find(starter=>!starter.type&&starter.id===saved?.designerExample&&typeof saved?.brief==='string'&&saved.brief.trim())||null;
+      routed=briefStarters.find(starter=>!starter.type&&starter.id===saved?.designerExample&&follows(starter,saved.brief))||null;
       // Emptied first: a box the project says nothing of holds nothing from the one before.
       $('cwRequirements').replaceChildren();savedRequirements=[];restoreFields($,['cwBrief','cwType',...Object.values(fields)],null);
       if(saved&&typeof saved==='object'&&!Array.isArray(saved)){

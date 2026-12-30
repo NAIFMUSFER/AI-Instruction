@@ -1,0 +1,263 @@
+name: ACS isolated staging checks
+
+on:
+  push:
+    branches: [acs-staging-20261228]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: acs-isolated-staging
+  cancel-in-progress: true
+
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      SUPABASE_TELEMETRY_DISABLED: "true"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Verify CLI package and stage migration copies outside the checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/acs-staging-20261228 ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          mkdir -m 700 "$RUNNER_TEMP/acs-cli" "$RUNNER_TEMP/acs-supabase"
+          (
+            cd "$RUNNER_TEMP/acs-cli"
+            curl --fail --silent --show-error --retry 3 --proto '=https' \
+              'https://registry.npmjs.org/@supabase/cli-linux-x64/-/cli-linux-x64-3.8.0.tgz' -o supabase.tgz
+            echo '10341d389cb6309e111bc5f7d09483c8fd35ab9b1c7ff7be0df1bbd7d0ffd890  supabase.tgz' | sha256sum --check
+            tar -xzf supabase.tgz package/bin/supabase
+            [[ "$(./package/bin/supabase --version)" == 3.8.0 ]]
+          )
+          (
+            cd "$RUNNER_TEMP/acs-supabase"
+            "$RUNNER_TEMP/acs-cli/package/bin/supabase" init --yes
+            [[ ! -e supabase/.temp/project-ref ]]
+            grep -q '"project_id": "acs-supabase"' supabase/config.jsonc
+            grep -q '"enable_confirmations": false' supabase/config.jsonc
+          )
+          python3 tools/stage/identity_check.py --configure
+          python3 tools/acs_migration_plan.py --stage "$RUNNER_TEMP/acs-supabase/supabase/migrations"
+
+      - name: Start disposable local Auth, Mailpit, Postgres and Storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/acs-supabase"
+          [[ ! -e supabase/.temp/project-ref ]]
+          # CLI status contains local credentials. Do not stream or publish it.
+          docker network create --driver bridge --opt com.docker.network.bridge.host_binding_ipv4=127.0.0.1 acs-isolated
+          if ! "$RUNNER_TEMP/acs-cli/package/bin/supabase" start --agent no --network-id acs-isolated \
+            --exclude realtime,postgres-meta,studio,edge-runtime,logflare,vector,supavisor \
+            >"$RUNNER_TEMP/acs-start.log" 2>&1; then
+            echo 'The isolated Supabase stack did not start.'
+            grep -Ei 'error|unhealthy|failed|denied|invalid|not found|timeout|unavailable|Applying migration|SQLSTATE' \
+              "$RUNNER_TEMP/acs-start.log" | grep -Eiv 'passw|secret|auth.orization|key|token|jwt|bearer|postgres(ql)?://|credential' \
+              | sed -E 's/[A-Za-z0-9_+.-]{35,}/[redacted]/g; s/[^[:print:]]//g' | cut -c1-180 | tail -10 | sed 's/^/stage: /' || true
+            docker ps -a --format '{{.Names}} {{.Status}}' | grep '^supabase_' || true
+            exit 1
+          fi
+          docker port supabase_db_acs-supabase 5432/tcp | grep -Fx '127.0.0.1:54322'
+          psql_local() {
+            docker exec -i supabase_db_acs-supabase psql -X -U postgres -d postgres -At -v ON_ERROR_STOP=1
+          }
+          find supabase/migrations -maxdepth 1 -name '*.sql' -printf '%f\n' | cut -d_ -f1 | sort > expected
+          [[ "$(wc -l < expected)" -eq 53 ]]
+          echo 'select version from supabase_migrations.schema_migrations order by version;' | psql_local > applied
+          diff -u expected applied
+          psql_local <<'SQL' > checks
+          select case when
+            (select global_day from acs_private.acs_rate_limit_settings where id is true) = 100
+            and acs_private.acs_ref_classify('{"type":"library"}'::jsonb) = array['education','library']
+            and acs_private.acs_ref_classify('{"type":"warehouse"}'::jsonb) = array['industrial','warehouse']
+            and not has_function_privilege('authenticated', 'acs_private.acs_ref_classify(jsonb)', 'EXECUTE')
+            and not has_function_privilege('anon', 'acs_private.acs_ref_classify(jsonb)', 'EXECUTE')
+            and not has_function_privilege('authenticated', 'public.acs_journey_record(text,uuid,uuid,jsonb)', 'EXECUTE')
+            and has_function_privilege('anon', 'public.acs_journey_record(text,uuid,uuid,jsonb)', 'EXECUTE')
+            and exists (select 1 from storage.buckets where id = 'acs-plan-sources' and not public)
+          then 'ok' else 'failed' end;
+          SQL
+          [[ "$(cat checks)" == ok ]]
+          echo '53 local migrations, library and warehouse classification, shared ceiling, grants and private bucket verified.'
+
+      - name: Prepare the production-format UI for a loopback-only browser
+        env:
+          COMMIT_REF: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          bash tools/netlify-build.sh
+          npx --no-install playwright install chromium
+
+      - name: Build the Render image and test ACS with local Supabase and ClamAV
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/acs-staging-20261228 ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          docker build -t acs-engine:stage --build-arg RENDER_GIT_COMMIT="$GITHUB_SHA" \
+            --build-arg RENDER_GIT_BRANCH="$GITHUB_REF_NAME" .
+
+          scratch="$(mktemp -d "$RUNNER_TEMP/acs-engine.XXXXXX")"
+          cleanup() {
+            docker rm -f acs-stage-engine >/dev/null 2>&1 || true
+            if [[ -n "${tls_pid:-}" ]]; then kill "$tls_pid" || true; fi
+            if [[ -n "${scan_pid:-}" ]]; then kill "$scan_pid" || true; fi
+            rm -rf -- "$scratch"
+          }
+          trap cleanup EXIT
+          # Use clamd without activating a system service or fetching an AV database.
+          sudo apt-get update -qq
+          mapfile -t libs < <(apt-cache depends clamav-daemon | awk '$1=="Depends:" && $2 ~ /^lib/ {print $2}')
+          (( ${#libs[@]} > 0 ))
+          sudo apt-get install --no-install-recommends -y -qq socat "${libs[@]}"
+          (
+            cd "$scratch"
+            apt-get download clamav-daemon clamav-freshclam
+            dpkg-deb -x ./clamav-daemon_*.deb .
+            dpkg-deb -x ./clamav-freshclam_*.deb .
+            # Trust the distribution's verifier certificates without activating freshclam.
+            if [[ -d etc/clamav/certs ]]; then
+              sudo mkdir -p /etc/clamav/certs
+              sudo cp -a etc/clamav/certs/. /etc/clamav/certs/
+            fi
+          )
+          mkdir -m 755 "$scratch/scan" "$scratch/signatures"
+          # A private harmless marker exercises INSTREAM. This does not certify live signatures.
+          printf '%s' 'ACS synthetic scanner test fixture no customer content' > "$scratch/fixture"
+          printf '%s:%s:ACSFixture\n' "$(sha256sum "$scratch/fixture" | cut -d' ' -f1)" \
+            "$(wc -c < "$scratch/fixture")" > "$scratch/signatures/acs.hsb"
+          cat > "$scratch/clamd.conf" <<EOF
+          Foreground yes
+          LocalSocket $scratch/scan/clamd.sock
+          LocalSocketMode 666
+          DatabaseDirectory $scratch/signatures
+          TemporaryDirectory $scratch
+          EOF
+          "$scratch/usr/sbin/clamd" --config-file="$scratch/clamd.conf" &
+          scan_pid=$!
+          for _ in {1..40}; do
+            if [[ -S "$scratch/scan/clamd.sock" ]]; then break; fi
+            kill -0 "$scan_pid"
+            sleep 1
+          done
+          [[ -S "$scratch/scan/clamd.sock" ]]
+
+          # ACS requires HTTPS. Wrap local GoTrue on loopback in one-day TLS.
+          openssl req -x509 -nodes -newkey rsa:2048 -subj '/CN=127.0.0.1' \
+            -addext 'subjectAltName=IP:127.0.0.1' -days 1 -keyout "$scratch/key.pem" \
+            -out "$scratch/ca.crt" 2>/dev/null
+          chmod 644 "$scratch/ca.crt"
+          socat OPENSSL-LISTEN:18766,bind=127.0.0.1,reuseaddr,fork,cert="$scratch/ca.crt",key="$scratch/key.pem",verify=0 \
+            TCP4:127.0.0.1:54321 &
+          tls_pid=$!
+          ACS_AUTH_SUPABASE_PUBLISHABLE_KEY="$(python3 tools/stage/supabase_check.py --anon)"
+          [[ -n "$ACS_AUTH_SUPABASE_PUBLISHABLE_KEY" && "$ACS_AUTH_SUPABASE_PUBLISHABLE_KEY" != *$'\n'* ]]
+          export ACS_AUTH_SUPABASE_PUBLISHABLE_KEY
+          # The workspace reads the trial policy with its own writer proof. No provider is needed.
+          ACS_SPEND_LEDGER_KEY="$(openssl rand -hex 32)"
+          export ACS_SPEND_LEDGER_KEY
+          proof="$(printf %s "$ACS_SPEND_LEDGER_KEY" | sha256sum | cut -d' ' -f1)"
+          [[ "$proof" =~ ^[0-9a-f]{64}$ ]]
+          printf "insert into acs_private.acs_spend_writer(id, key_sha256) values(true, '%s');\n" "$proof" |
+            docker exec -i supabase_db_acs-supabase psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 >/dev/null
+          # Bind only loopback in the ephemeral Linux runner so the gateway can reach local Supabase.
+          docker run -d --name acs-stage-engine --network host --cap-drop ALL --security-opt=no-new-privileges \
+            -e ACS_RATE_LIMIT_BACKEND=memory -e ACS_SINGLE_INSTANCE=1 -e WEB_CONCURRENCY=1 \
+            -e ACS_AUTH_MODE=oidc -e ACS_AUTH_PROVIDER=supabase -e ACS_CPU_WORKERS=1 \
+            -e ACS_AUTH_SUPABASE_URL=https://127.0.0.1:18766 -e ACS_AUTH_SUPABASE_PUBLISHABLE_KEY -e ACS_SPEND_LEDGER_KEY \
+            -e SSL_CERT_FILE=/tmp/acs-staging-ca.pem -v "$scratch/ca.crt:/tmp/acs-staging-ca.pem:ro" \
+            -e ACS_ALLOWED_ORIGINS=https://acs-qa.invalid,https://acscube.com -e ACS_DESIGN_FINISHER=off \
+            -e ACS_DESIGN_REFERENCES=0 -e ACS_PLAN_SCAN_REQUIRED=1 -v "$scratch/scan:/tmp/acs-scan:ro" \
+            -e ACS_PLAN_SCAN_SOCKET=/tmp/acs-scan/clamd.sock acs-engine:stage \
+            uvicorn acs_understand_api:app --host 127.0.0.1 --port 18765 --no-access-log --timeout-graceful-shutdown 20
+          unset ACS_AUTH_SUPABASE_PUBLISHABLE_KEY ACS_SPEND_LEDGER_KEY proof
+          curl -fsS --retry-connrefused --retry 12 --retry-delay 2 --max-time 6 \
+            http://127.0.0.1:18765/health >/dev/null
+          docker exec -i acs-stage-engine python - "$GITHUB_SHA" "$GITHUB_REF_NAME" <<'PY'
+          import base64, io, json, os, sys, uuid
+          from importlib.util import find_spec
+          from urllib.error import HTTPError
+          from urllib.request import Request, urlopen
+          from PIL import Image
+          import acs_auth_gateway as auth
+          import acs_build_info as build
+          import acs_plan_sources as files
+
+          assert __debug__ and os.geteuid() == 10001 and os.environ["ACS_ENV"] == "production"
+          assert find_spec("PIL.ImageMath") is None
+          info = build.build_info()
+          assert info["git_sha"] == sys.argv[1] and info["git_branch"] == sys.argv[2]
+          assert info["provenance_verified"]
+          origin = "https://acs-qa.invalid"
+
+          def fetch(path, expected, cors_origin=origin):
+              request = Request("http://127.0.0.1:18765" + path, headers={"Origin": cors_origin})
+              try:
+                  response = urlopen(request, timeout=7)
+              except HTTPError as exc:
+                  response = exc
+              with response:
+                  assert response.status == expected, (path, response.status)
+                  allowed = origin if cors_origin == origin else None
+                  assert response.headers.get("access-control-allow-origin") == allowed
+                  return json.load(response)
+
+          health = fetch("/health", 200)
+          assert health["ok"] and health["api_key_configured"] is False
+          assert health["build"]["git_sha_short"] == sys.argv[1][:12]
+          assert fetch("/version", 200)["git_sha_short"] == sys.argv[1][:12]
+          fetch("/health", 200, "https://untrusted.invalid")
+          # A green test requires both disabled providers to report unavailable.
+          fetch("/ready", 503)
+          fetch("/ready/auth", 503)
+          state = auth.upstream_status(probe=True)
+          assert state["reachable"] and state["http_status"] == 200
+          assert state["state"] == "google_not_configured"
+          print("Engine build, CORS, local TLS, disabled generation and Google checks passed.")
+
+          buf = io.BytesIO()
+          Image.new("RGB", (128, 128), "white").save(buf, format="PNG")
+          cmd = {"action": "upload", "source_id": str(uuid.uuid4()), "name": "fixture.png",
+                 "media_type": "image/png", "data_base64": base64.b64encode(buf.getvalue()).decode()}
+          assert files.scan_mode() == "required"
+          result = files.validate_upload(cmd)
+          assert result.get("preview") and result["row"]["id"] == cmd["source_id"]
+          try:
+              files.scan_private(b"ACS synthetic scanner test fixture no customer content")
+          except files.PlanError as exc:
+              assert exc.code == "INVALID_PLAN_SOURCE"
+          else:
+              raise AssertionError("Scanner accepted the registered synthetic marker")
+          os.environ["ACS_PLAN_SCAN_SOCKET"] = "/tmp/acs-scan/offline.sock"
+          assert files.validate_upload(cmd)["error"]["code"] == "PLAN_SOURCE_UNAVAILABLE"
+          print("Scanner accepted the PNG, rejected the test marker and failed closed when offline.")
+          PY
+          python3 tools/stage/supabase_check.py
+          python3 tools/stage/identity_check.py
+          if ! node tools/stage/browser_auth.cjs; then
+            # Only known operational tags, no requests, account details or response bodies.
+            docker logs acs-stage-engine 2>&1 | grep -E '"event": "workspace_(refused|failed)"' |
+              grep -Eo '"(error_code|error_class|error_at|action)": "[A-Za-z0-9_.:]{1,55}"' | tail -10 || true
+            exit 1
+          fi
+
+      - name: Remove isolated containers, volumes and CLI output
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f -- "$RUNNER_TEMP/acs-start.log"
+          cli="$RUNNER_TEMP/acs-cli/package/bin/supabase"
+          if [[ -x "$cli" && -f "$RUNNER_TEMP/acs-supabase/supabase/config.jsonc" ]]; then
+            cd "$RUNNER_TEMP/acs-supabase"
+            "$cli" stop --no-backup --agent no >/dev/null 2>&1
+          fi
+          docker network rm acs-isolated >/dev/null 2>&1 || true

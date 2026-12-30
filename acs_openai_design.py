@@ -119,6 +119,8 @@ def request(brief, references=None, max_cents=None, doubts=None, to=OA, chosen=N
              + "Design the building according to the ACS building schema below. "
              + spec[spec.index("Work in", spec.index("4. Design:")):spec.index("5. Check:")]
              + "Life " + spec[spec.index("safety is not optional:"):spec.index("   Write the final results")])
+    # Drop the managed workflow's base indent, preserving the owner's text and the output allowance.
+    rules = rules.replace("\n   ", "\n")
     schema = spec[spec.index("## ACS building schema"):spec.index("All deliverables go in")]
     import acs_design_rules
     from acs_brief_frame import as_written, frame, stale_answer
@@ -133,6 +135,10 @@ def request(brief, references=None, max_cents=None, doubts=None, to=OA, chosen=N
     if max_cents is not None:
         available = max_cents * 10000 - (len(OA.encode(body)) + 2048) * to.INPUT_USD_M
         limit = min(body[to.LIMIT_KEY], available // to.OUTPUT_USD_M)
+        if limit < 8192 and references:
+            # Drop optional comparison data before rejecting a small budget.
+            # Building a request does not send it or reserve another call.
+            return request(brief, None, max_cents, doubts, to, chosen)
         if limit < 8192:
             raise PlanError("INVALID_PLAN_COMMAND", "حد تكلفة طلب التصميم أقل من اللازم لهذا الوصف.")
         body[to.LIMIT_KEY] = limit
@@ -168,14 +174,46 @@ def _update(store, row, **values):
 # that is finished, or imported again, without a second request.
 ANSWER = "file_answerasreceived"        # its name in the job's own folder; never in the file list
 REVIEW = "file_reviewofthesefiles"      # what ACS found in the files, for a list made after the job ended
-_HELD, _HELD_MOST = {}, 12              # job id -> reply, while this process lives (Storage may be away)
+_HELD, _HELD_MOST = {}, 12              # (project, job) -> (monotonic expiry, reply)
+_HELD_TTL_S = 30 * 60                   # Storage may be away during delivery
 _LAST_WORD = {}                         # job id -> the end a worker could not write
 
 
-def _in_hand(row, text):
-    """The reply of a design this process is finishing, where let_go looks for it."""
+def _expire_answers(now):
+    # Caller holds _ACTIVE_LOCK. At most twelve entries.
+    for key in list(_HELD):
+        if _HELD[key][0] <= now:
+            del _HELD[key]
+
+
+def sweep_answers():
+    """Release expired replies even when there are no incoming requests."""
     with _ACTIVE_LOCK:
-        _HELD[row["id"]] = text
+        _expire_answers(time.monotonic())
+
+
+def forget_project_answers(project_id):
+    """Called after the storage and database parts of project deletion succeed."""
+    with _ACTIVE_LOCK:
+        for key in list(_HELD):
+            if key[0] == project_id:
+                del _HELD[key]
+
+
+def _held_answer(project_id, job_id):
+    with _ACTIVE_LOCK:
+        _expire_answers(time.monotonic())
+        entry = _HELD.get((project_id, job_id))
+        return entry[1] if entry is not None else None
+
+
+def _in_hand(row, text):
+    """A handoff or retry must not extend the original in-memory lifetime."""
+    with _ACTIVE_LOCK:
+        now = time.monotonic()
+        _expire_answers(now)
+        key = (row["project_id"], row["id"])
+        _HELD.setdefault(key, (now + _HELD_TTL_S, text))
         while len(_HELD) > _HELD_MOST:
             _HELD.pop(next(iter(_HELD)))
 
@@ -194,8 +232,7 @@ def keep_answer(store, row, text):
 
 def kept_answer(store, project_id, job_id):
     """The reply of a paid design, or None. Raises when Storage cannot be read now."""
-    with _ACTIVE_LOCK:
-        held = _HELD.get(job_id)
+    held = _held_answer(project_id, job_id)
     if held is not None:
         return held
     try:
@@ -582,7 +619,7 @@ def deliver(store, row, text, correct=None, admitted=None, judge=None):
     try:
         try:
             revision = DW.admit(store, project, actor, row, building,
-                                **({"correct": correct, "judge": judge} if correct else {}))
+                                **({"correct": correct, "judge": judge} if correct is not None or judge is not None else {}))
         finally:
             if admitted is not None:
                 admitted()
@@ -700,8 +737,7 @@ def let_go(store, row):
     reply, so the hold is kept whole. True when it ended here."""
     store.patience_s = 0.0                      # nobody waits here any longer
     try:
-        with _ACTIVE_LOCK:
-            text = _HELD.get(row["id"])
+        text = _held_answer(row["project_id"], row["id"])
         if text is not None and keep_answer(store, row, text):
             _update(store, row, checkpoint=dict(row["checkpoint"], handed=True))
             return False
@@ -750,9 +786,9 @@ def recover(store, row):
     if not _SLOTS.acquire(blocking=False):
         return row
     row = dict(row)
-    _in_hand(row, text)                         # this server may be replaced as well (let_go)
     try:
         _update(store, row, phase="REVIEW")     # still running, and this one's to finish
+        _in_hand(row, text)                     # this server may be replaced as well (let_go)
         _start_thread(store, row, lambda: _finish_from(store, row, text), _SLOTS.release)
     except BaseException as exc:
         _SLOTS.release()

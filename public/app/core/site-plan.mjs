@@ -5,7 +5,7 @@
 // Nothing is invented: a feature is drawn where the site places it, the wall only when the site
 // states one (site.boundary_wall). Plan coordinates: x grows east, z grows south.
 
-import { gateCut, isSign, namedPlace, rectOf, saidName, siteFeatureKind, siteItemKind, siteSurface, stallList, statedBays } from './site-reading.mjs';
+import { gateCut, isSign, measuredSiteForm, namedPlace, rectOf, saidName, siteFeatureKind, siteItemKind, siteSurface, stallList, statedBays } from './site-reading.mjs';
 
 export const PIER_EVERY_M = 4;
 const STALL_W_M = 2.5, STALL_D_M = 5.5;   // acs_plot_rules.STALL_W and STALL_D
@@ -138,7 +138,11 @@ export function siteBandLayout(site, rooms = [], doors = []) {
     const own = {id: f.id || null, name: saidName(f) || null, rect: rect.slice(), floor};
     if (kind === 'paving') { out.surfaces.push(namedPlace(f) ? {kind: 'paving', ...own, top: .035, named: true} : {kind: 'paving', rect: rect.slice(), top: .035, floor}); continue; }
     if (kind === 'pitch') { out.surfaces.push({kind: 'lawn', ...own, top: .05, named: true}); continue; }
-    if (kind === 'area') { out.surfaces.push({kind: 'area', ...own, top: .055, named: true}); continue; }
+    if (kind === 'area') {
+      const measured=measuredSiteForm(f);
+      if(measured&&Math.min(x,z,w-x-rw,d-z-rd)<-.01){untold(f);continue;}
+      out.surfaces.push({kind: 'area', ...own, top: .055, named: true, ...measured}); continue;
+    }
     if (kind === 'parking') {
       // Saved site surveys may supply the stall rectangles rather than a count.
       const listed=stallList(f),boxes=listed.length<=200?listed.map(s=>s?.rect??s):[];
@@ -194,7 +198,15 @@ export function siteBandLayout(site, rooms = [], doors = []) {
     if (kind === 'planter') {
       out.surfaces.push({kind: 'planter', rect: rect.slice(), top: .35, floor});
       const long = Math.max(rw, rd), short = Math.min(rw, rd);
-      if (short >= 2.5) {   // a wide bed: a tree in its middle, shrubs round it
+      if (f.kind === 'shrub') {
+        // An explicit shrub bed never grows a decorative tree or palm.
+        const n = Math.min(100, Math.max(1, Math.floor(long / 1.2)));
+        const r = Math.min(.45, short * .45, long * .45 / n);
+        for (let i = 0; i < n; i++) {
+          const t = (i + .5) / n;
+          out.shrubs.push({x: x + rw * (rw >= rd ? t : .5), z: z + rd * (rw >= rd ? .5 : t), r});
+        }
+      } else if (short >= 2.5) {   // a wide bed: a tree in its middle, shrubs round it
         plant({x: x + rw / 2, z: z + rd / 2, h: 3.6, crown: 1.4, palm: false}, rect);
         for (const [a, b] of [[.2, .2], [.8, .2], [.2, .8], [.8, .8]]) out.shrubs.push({x: x + rw * a, z: z + rd * b, r: .4});
       } else {

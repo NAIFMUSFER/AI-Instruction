@@ -195,6 +195,14 @@ def _rank(room: dict, industrial: bool, level_index=None) -> int:
     return 2 if role in PRIVATE_ROLES or "bath" in role or "wc" in role else 1
 
 
+def state_default_side(door: dict, room_id: str) -> bool:
+    """Record a checked interior swing choice without overwriting a stated direction."""
+    if "swing_into" in door or is_emergency_exit(door) or not isinstance(room_id, str) or not room_id.strip():
+        return False
+    door["swing_into"] = room_id
+    return True
+
+
 def _stated_side(records: list, sides: dict) -> int | None:
     """The side the plan states a door opens to (``swing_into``: a room's id, "in" or
     "out" of the room that lists it), or None when no record states one."""

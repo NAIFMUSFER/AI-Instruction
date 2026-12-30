@@ -60,6 +60,18 @@ WAREHOUSE_SITE = {"w": 34, "d": 45, "features": [
     {"id": "cars", "role": "vehicle_lane", "name": "طريق المواقف", "rect": [0, 24, 1.8, 21]},
     {"id": "lane", "type": "traffic_lane", "name": "طريق المسبح", "rect": [32, 24, 2, 21]},
 ]}
+# An accessory can mention a neighbouring surface in its caption, identifier
+# or a compound type. Only the stated basin is excavated.
+FIXTURES_SITE = {"w": 20, "d": 25, "features": [
+    {"kind": "pool", "name": "مسبح الحديقة", "id": "water", "rect": [2, 1, 4, 3]},
+    {"kind": "door", "id": "pool_access", "name": "باب جانبي", "rect": [1, 1, .2, 1]},
+    {"role": "chair", "id": "seat", "name": "كرسي أمام الحديقة", "rect": [7, 2, .6, .6]},
+    {"use": "fence", "id": "gate_fence", "name": "سياج", "edge": "N", "rect": [1, 0, 5, .1]},
+    {"type": "garden_light", "id": "parking_lamp", "name": "مصباح المواقف", "rect": [10, 1, .4, .4]},
+    {"kind": "counter", "id": "worktop", "name": "سطح تحضير", "rect": [11, 2, 1, .5]},
+    {"kind": "باب المسبح", "id": "exit", "rect": [12, 5, .9, .1]},
+    {"kind": "pool_deck", "name": "أرضية التراس", "id": "base", "rect": [2, 4, 4, 2]},
+]}
 MALFORMED = {"garden": [{"name": "x", "rect": [0, 0, -1, 2]}, None, "pool"], "features": "no"}
 
 # Edge cases for the differential check against the page's own reader.
@@ -158,7 +170,35 @@ def overlap(a, b):
     return min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]) > 1e-6 and min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]) > 1e-6
 
 
+BARRIERS_SITE = {"w": 20, "d": 25, "features": [
+    {"id": "a", "kind": "screen", "rect": [2, 2, 6, .2], "h": 2.4},
+    {"id": "b", "kind": "pool_fence", "rect": [8, 2, .1, 2], "height": 1.4},
+    {"id": "c", "kind": "pool_door", "rect": [8, 4, .1, 1], "height_m": 1.4},
+    {"id": "d", "kind": "fence", "rect": [8, 5, .1, 1], "height": 1.4, "h": 1.4},
+]}
+
+GLASS_SITE = dict(BARRIERS_SITE, features=[
+    dict(feature, material=material) for feature, material in zip(
+        BARRIERS_SITE["features"], ("clear glass", "زجاج أمان شفاف", "Transparent safety glass", "tinted glass"))
+])
+
+
 class SiteReaderTwin(unittest.TestCase):
+    def test_only_measured_fences_and_pool_leaves_with_a_clear_material(self):
+        sample = GLASS_SITE["features"][1]
+        for raw in ("زجاج شفاف", "زجاج أمان شفاف", " clear   glass ", "Transparent safety glass"):
+            self.assertEqual(S.measured_site_form(dict(sample, material=raw)),
+                             dict(site_form="fence", height_m=1.4, clear_glass=True))
+        for fields in (dict(name="clear glass", material=None), dict(material="زجاج غير شفاف"),
+                       dict(material="not clear glass"), dict(material="opaque glass"), dict(material="glass"),
+                       dict(material="clear glass or metal"), dict(material="clear tinted glass"),
+                       dict(opaque=True), dict(tinted=True), dict(transparent=False), dict(mat="stone"),
+                       dict(kind="screen"), dict(kind="playground_door"), dict(kind="canopy"),
+                       dict(kind="unknown"), dict(height=None), dict(shape="circle"), dict(h=3)):
+            self.assertNotIn("clear_glass", S.measured_site_form(dict(sample, **fields)) or {}, fields)
+        for read in (S.site_features, S.site_plan):
+            self.assertEqual([f.get("clear_glass") for f in read(GLASS_SITE)], [None, True, True, None])
+
     def test_same_cases_as_the_plan(self):
         kinds = [[f["kind"], f["name"]] for f in S.site_features(OWNER_SITE)]
         self.assertEqual(kinds, [["green", "الحديقة الخلفية"], ["green", "منطقة لعب الأطفال"], ["pool", "مسبح"],
@@ -198,7 +238,7 @@ class SiteReaderTwin(unittest.TestCase):
             {"edge": "N", "x": 5}, {"edge": "N", "x": 19.8, "width": 2}, {"span": [3, 7]}, {"rect": [6, 6, 2, 2]})]
         spoken += [{"w": 20, "d": 25, "features": [dict(item, rect=[1, 1, 3, 3])]} for word in PITCHES + PAVED_PLACES + OUTLINED
                    for item in ({"kind": word}, {"name": word}, {"id": word}, {"kind": "zone", "name": word}, {"kind": word, "name": "بلا"}, {"kind": "court", "name": word})]
-        cases = [OWNER_SITE, PILOT_SITE, MALFORMED, CAPTION_SITE, WAREHOUSE_SITE] + ODD_SITES + spoken + placed
+        cases = [OWNER_SITE, PILOT_SITE, MALFORMED, CAPTION_SITE, WAREHOUSE_SITE, FIXTURES_SITE, BARRIERS_SITE, GLASS_SITE] + ODD_SITES + spoken + placed
         cases = [[site, industrial] for site in cases for industrial in (False, True)]
         result = subprocess.run([node, "--input-type=module", "-e", JS_READER], cwd=ROOT, check=True,
                                 input=json.dumps(cases).encode(), stdout=subprocess.PIPE)
@@ -298,6 +338,127 @@ class SiteReaderTwin(unittest.TestCase):
 
 
 class SiteFeaturesIn3D(unittest.TestCase):
+    def test_transparent_barriers_keep_their_measured_compiled_envelope(self):
+        original = boxes(compile_gltf(building(BARRIERS_SITE))[1])
+        _, doc = compile_gltf(building(GLASS_SITE))
+        rendered = boxes(doc)
+        self.assertEqual(rendered.keys(), original.keys())
+        for key, old in original.items():
+            self.assertEqual(rendered[key][:2], old[:2], key)
+            if key in ("SITE|fence|b", "SITE|leaf|c"):
+                self.assertEqual(rendered[key][2], "clear_glass")
+            else:
+                self.assertEqual(rendered[key][2], old[2], key)
+        glass = next(m for m in doc["materials"] if m["name"] == "clear_glass")
+        self.assertEqual(glass["alphaMode"], "BLEND")
+        alpha = glass["pbrMetallicRoughness"]["baseColorFactor"][3]
+        self.assertTrue(0 < alpha < 1)
+
+    def test_measured_barriers_and_closed_leaf_in_both_models(self):
+        import acs_designer_draw as kit
+        model = building(BARRIERS_SITE)
+        self.assertEqual(S.undrawn_notes(model["site"]), [])
+        self.assertEqual(S.survey(model["site"])[1:], ([], []))
+        parts = boxes(compile_gltf(model)[1])
+        drawing = kit.Design(model)
+        solids = kit.build_model(drawing).boxes
+        for f, k, height in zip(model["site"]["features"], ("screen", "fence", "leaf", "fence"), (2.4, 1.4, 1.4, 1.4)):
+            part = parts["SITE|%s|%s" % (k, f["id"])]
+            self.assertAlmostEqual(part[1][1] - part[0][1], height)
+            self.assertNotEqual(kit._feature_style(f)[0], "none")
+            x, z, w, d = f["rect"]
+            self.assertIn(("SITE", "door" if k == "leaf" else "boundary", x, drawing.ground, z,
+                           x+w, drawing.ground+height, z+d), solids)
+
+    def test_canopy_top_is_measured_from_local_grade_not_a_solid_to_the_ground(self):
+        import acs_designer_draw as kit
+        model = building(dict(BARRIERS_SITE, features=[
+            {"kind": "canopy", "id": "shade", "rect": [2, 3, 4, 2], "h": 3.1}]))
+        part = boxes(compile_gltf(model)[1])["SITE|canopy|shade"]
+        self.assertAlmostEqual(part[1][1] - C.site_ground_top(model["site"]), 3.1, places=5)
+        self.assertAlmostEqual(part[1][1] - part[0][1], .15, places=5)
+        drawing = kit.Design(model)
+        roofs = [b for b in kit.build_model(drawing).boxes if b[:2] == ("SITE", "canopy")]
+        self.assertEqual(len(roofs), 1)
+        self.assertAlmostEqual(roofs[0][6] - drawing.ground, 3.1)
+        self.assertAlmostEqual(roofs[0][6] - roofs[0][3], .15)
+
+    def test_no_inferred_barrier_from_name_bad_height_or_off_plot(self):
+        for fields in ({"h": True}, {"h": 0}, {"h": 7}, {"h": "2.1"}, {"h": 2, "height_m": 1.5},
+                       {"h": 1.5, "shape": "circle"}, {"kind": "chair", "name": "screen", "h": 1}):
+            self.assertIsNone(S.measured_site_form(dict(BARRIERS_SITE["features"][0], **fields)))
+        off = dict(BARRIERS_SITE, features=[dict(BARRIERS_SITE["features"][0], rect=[19, 2, 6, .2])])
+        self.assertEqual(S.undrawn_notes(off)[0]["code"], "SITE_ITEM_NOT_DRAWN")
+        self.assertFalse(S.survey(off)[0])
+
+    def test_a_pedestrian_connection_to_parking_adds_no_stalls(self):
+        link = {"kind": "paving", "name": "ربط المشاة بجوار المواقف", "rect": [1, 1, 6, 1.5]}
+        lot = {"kind": "parking", "name": "مواقف بجانب عبور المشاة", "rect": [1, 4, 5, 5.5], "bays": 2,
+               "stall_rects": [[1, 4, 2.5, 5.5], [3.5, 4, 2.5, 5.5]]}
+        site = {"w": 20, "d": 15, "features": [link, lot]}
+        self.assertEqual([p["rect"] for p in S.parking(site)], [lot["rect"]])
+        self.assertEqual([row.get("parking", False) for row in S.site_plan(site)], [False, True])
+        self.assertEqual(len(S.drawn_stalls(site)), 2)
+        self.assertEqual(S.parking({"features": [{"kind": "paving", "id": "parking_footpath", "rect": link["rect"]}]}), [])
+        for keep in (dict(link, kind="parking"), dict(link, role="parking"), dict(link, bays=2),
+                     dict(link, name="مواقف بجوار ممر المشاة"), dict(link, name="عبور المشاة ومواقف"),
+                     dict(link, name="Parking lot near pedestrian entry")):
+            self.assertEqual(len(S.parking({"features": [keep]})), 1)
+
+    def test_access_routes_do_not_inflate_the_plan_or_report(self):
+        import acs_report_facts as facts
+        row = {"kind": "parking", "rect": [1, 1, 5, 5.5], "bays": 2,
+               "stall_rects": [[1, 1, 2.5, 5.5], [3.5, 1, 2.5, 5.5]]}
+        for name in ("طريق السيارات إلى المواقف", "مسار الوصول للمواقف", "ساحة مناورة المواقف",
+                     "الرابط المظلل بين المواقف والبهو", "رابط بين البهو والمواقف", "وصلة بين الساحة والموقفين",
+                     "Link from parking to reception", "Connector between reception and parking",
+                     "Parking walkway", "Parking access path", "driveway to parking", "Access to garage",
+                     "Parking pedestrian walkway", "walk to parking", "Route to garage"):
+            link = {"kind": "paving", "name": name, "rect": [7, 1, 3, 6]}
+            site = {"w": 20, "d": 20, "features": [row, link]}
+            self.assertEqual([s["rect"] for s in S.parking(site)], [row["rect"]], name)
+            self.assertEqual(len(S.drawn_stalls(site)), 2, name)
+            self.assertNotIn("SITE_STALL_COUNT", [f["code"] for f in S.access_findings(
+                site, "موقفان داخل الأرض", model={"site": site})], name)
+            self.assertIn(("المواقف على الأرض", "2"), facts.summary_rows({"site": site}), name)
+        for name in ("طريق ومواقف", "رابط ومواقف", "مواقف جانب الطريق", "Parking lot near footpath",
+                     "Access and parking", "Connector and parking"):
+            link = {"kind": "paving", "name": name, "rect": [7, 1, 3, 6]}
+            self.assertEqual(len(S.parking({"features": [link]})), 1, name)
+        for fields in ({"bays": 1}, {"stall_rects": [[7, 1, 3, 6]]}, {"kind": "parking"}, {"role": "parking"}):
+            for name in ("مسار الوصول للمواقف", "رابط بين البهو والمواقف"):
+                lot = {**link, "name": name, **fields}
+                self.assertEqual(len(S.parking({"features": [lot]})), 1, fields)
+
+    def test_planted_screen_references_a_lot_without_adding_an_indoor_bay(self):
+        strip = dict(role="garden", walls="none", rect=[3, 2, 6, .6], name="ساتر المواقف")
+        model = building({"w": 20, "d": 25})
+        model["floors"]["g"]["rooms"].append(strip)
+        for name in ("ساتر المواقف", "حاجز نباتي للمواقف", "Parking lot screen"):
+            strip["name"] = name
+            self.assertEqual(S.car_stalls(model)["drawn"], 0, name)
+        for extra in (dict(bays=1), dict(use="parking"), dict(name="حديقة ومواقف")):
+            item = dict(strip, **extra)
+            self.assertEqual(len(S.parking({"features": [item]})), 1, extra)
+
+    def test_fixture_neighbours_do_not_create_water_planting_gates_or_parking(self):
+        model = building(FIXTURES_SITE)
+        before = copy.deepcopy(model)
+        site = model["site"]
+        plan, gates, skipped = S.survey(site)
+        self.assertEqual((gates, skipped, S.parking(site)), ([], [], []))
+        self.assertEqual([row["kind"] for row in plan], ["pool"] + ["area"] * 6 + ["deck"])
+        self.assertEqual(plan[-2]["name"], "باب المسبح")
+        self.assertEqual([n["code"] for n in S.undrawn_notes(site)], ["SITE_ITEM_OUTLINE_ONLY"] * 6)
+        _, doc = compile_gltf(model)
+        parts = boxes(doc)
+        self.assertEqual([n for n in parts if n.startswith("SITE|pool|") and n.endswith("|water")],
+                         ["SITE|pool|water|water"])
+        self.assertFalse(any(n.startswith(("SITE|green|", "SITE|gate|", "SITE|parking_stall|")) for n in parts))
+        self.assertEqual({n.split("|")[2] for n in parts if n.startswith("SITE|area|")},
+                         {f["id"] for f in site["features"][1:-1]})
+        self.assertEqual(model, before)
+
     def test_every_named_place_stands_on_the_land_in_the_3d(self):
         site = {"w": 60, "d": 60, "features": [
             {"id": "pitch", "kind": "sports_field", "name": "ملعب كرة قدم", "rect": [30, 5, 20, 30]},
@@ -320,10 +481,10 @@ class SiteFeaturesIn3D(unittest.TestCase):
         before = copy.deepcopy(model)
         plan, gates, omitted = S.survey(model["site"])
         self.assertEqual({r["id"]: r["kind"] for r in plan}, {
-            "pool": "pool", "deck": "deck", "garden": "green", "walkN": "paving",
+            "pool": "pool", "deck": "deck", "shade": "area", "garden": "green", "walkN": "paving",
             "walkL": "paving", "drop": "paving", "yard": "paving", "wg": "paving"})
         self.assertEqual(gates, [])
-        self.assertEqual([r["id"] for r in omitted], ["shade", "seat1", "shade5", "wall"])
+        self.assertEqual([r["id"] for r in omitted], ["seat1", "shade5", "wall"])
         self.assertTrue(all(r["reason"] == "NOT_DRAWN_YET" for r in omitted))
         notes = S.undrawn_notes(model["site"])
         self.assertEqual(len(notes), len(omitted))
@@ -342,6 +503,7 @@ class SiteFeaturesIn3D(unittest.TestCase):
         self.assertEqual([n for n in got if n.startswith("SITE|pool|") and n.endswith("|water")],
                          ["SITE|pool|pool|water"])
         self.assertEqual([n for n in got if n.startswith("SITE|green|")], ["SITE|green|garden|0"])
+        self.assertEqual(plan_rect(got["SITE|canopy|shade"]), [10, 18, 5, 5])
         self.assertEqual(plan_rect(got["SITE|paving|walkN|0"]), [2, 22, 7, 1])
         self.assertEqual(model, before)
 

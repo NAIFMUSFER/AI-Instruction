@@ -89,7 +89,18 @@ export async function keepAsOwnProject(project) {
   const id = crypto.randomUUID(), scope = 'acs_guest_draft_' + id;
   const db = await openStore(scope);
   try { await write(db, {...project, own: true, generation_in_flight: false}, {origin: 'KEPT'}); }
-  catch (error) { db.close(); indexedDB.deleteDatabase(scope); throw error; }
+  catch (error) {
+    db.close();
+    // Finish removing the partial copy before a caller lists projects or retries.
+    // If another tab holds it open, deletion remains queued. Keep the original save error.
+    try {
+      await new Promise(resolve => {
+        const removal = indexedDB.deleteDatabase(scope);
+        removal.onsuccess = removal.onerror = removal.onblocked = resolve;
+      });
+    } catch { /* Storage itself may be unavailable. */ }
+    throw error;
+  }
   db.close();
   const link = {scope, href: '/?guest=1&project=' + id};
   kept.set(key, link);

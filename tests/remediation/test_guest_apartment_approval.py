@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 import acs_life_safety as LS
 from acs_plan_bridge import existing_geometry_verifier
 from acs_plan_lock_binding import PlanLockWorkspace
+from acs_plan_review import PlanError
 from acs_residential_access import issues as access_issues
 from acs_validate import validate_building
 from tools.acs_plan_cad_export import export_approved_cad
@@ -122,6 +123,22 @@ class GuestApartmentApproval(unittest.TestCase):
                         # (Every DXF lists the drafting standard's layers, «Elevator shafts» among them, used or not.)
                         self.assertNotRegex(made.read_text(encoding='utf-8', errors='replace'),
                                             'مصعد|' + '|'.join(coded), made.name)
+
+    def test_west_core_draft_keeps_its_two_flats_and_exit_restriction_after_restore(self):
+        model = generated('west-core-apartment-ar.txt')
+        self.assertEqual(access_issues(model), [])
+        findings, _ = validate_building(model)
+        self.assertEqual(findings, [])
+        ws, revision, review = approve(model)
+        self.assertFalse(review['can_approve'])
+        self.assertEqual({issue['code'] for issue in review['issues']}, {'EXIT_COUNT'})
+        restored = ws.restore(ws.withdraw(revision.id))
+        self.assertEqual(restored.content_hash, revision.content_hash)
+        self.assertEqual(restored.model, revision.model)
+        with self.assertRaises(PlanError) as refused:
+            ws.approve(restored.id, expected_head=restored.id, confirmed=True,
+                       acknowledge_concept_only=True, actor_label='guest-reference-test')
+        self.assertEqual(refused.exception.code, 'PLAN_NOT_READY')
 
     def test_wall_less_porch_is_exterior_but_an_enclosed_room_is_not(self):
         model = generated(CASES['riyadh-20x25'])

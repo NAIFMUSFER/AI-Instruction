@@ -41,6 +41,13 @@ _YARD = re.compile(r"yard|ساحة|فناء|حوش")
 # Structures and furniture do not describe the surface underneath them. A
 # separate deck or parking record at these coordinates keeps its own finish.
 _NON_SURFACE = re.compile(r"canopy|pergola|awning|screen|barrier|seating|مظلة|حاجز|حاجب|جلسة")
+# Explicit object types only. An adjacent pool, garden or parking place in the
+# item's name or id is not another surface. A "pool door" is a door, but a
+# "door landing" remains a landing. Keep in sync with core/site-reading.mjs.
+_OBJECT = re.compile(r"(?:^|[ _-])(?:door|wall|fence|chair|armchair|sofa|bench(?:es)?|table|counter|sink|shower|grill|lamp|light|"
+                     r"light[ _-]?pole|goal|line|slide|swing|fire[ _-]?pit|lounger|umbrella)s?$|^dining$|"
+                     r"^(?:ال)?(?:باب|جدار|سور|سياج|كرسي|مقعد|أريكة|كنبة|طاولة|منضدة|مغسلة|دش|شواية|مصباح|إنارة|عمود إنارة|مرمى|زحليقة|أرجوحة)"
+                     r"(?:$|[ _-]+(?:ال)?(?:مسبح|حديقة|تراس|مواقف|مدخل)(?:$|[ _-]))")
 # A sign is named after what it stands beside («لوحة رصيف 1»): it is a sign, not a dock.
 _SIGN = re.compile(r"(?:^|[^a-z])sign(?:s|age|boards?|posts?)?(?![a-z])|لافت|(?:^|\s)(?:ال)?لوح(?:ة|ات)(?!\s+(?:ال)?(?:كهرب|توزيع|تحكم))")
 PARKING_BAY_KEYS = ("bays", "stalls", "spaces", "count")   # a stated number of bays in one surface
@@ -117,9 +124,51 @@ def _rect(r):
     return None
 
 
+_SITE_FORMS = {
+    "canopy": "canopy", "مظلة": "canopy",
+    "screen": "screen", "privacy_screen": "screen", "ساتر": "screen", "ساتر الخصوصية": "screen",
+    "fence": "fence", "pool_fence": "fence", "playground_fence": "fence", "play_area_fence": "fence",
+    "سياج": "fence", "سياج المسبح": "fence", "حاجز المسبح": "fence",
+    "pool_door": "leaf", "playground_door": "leaf", "play_area_door": "leaf", "باب المسبح": "leaf",
+}
+
+
+_CLEAR_GLASS = re.compile(
+    r"(?:clear|transparent) (?:(?:tempered|toughened|laminated) )?(?:safety )?glass"
+    r"|زجاج (?:(?:[اأ]مان|آمن|مقسى|مصفح) )?شفاف")
+
+
+def _clear_glass(item):
+    """Read complete, affirmative material labels only. Match site-reading.mjs."""
+    if ("material" not in item or any(item.get(k, False) is not False for k in ("opaque", "tinted", "frosted"))
+            or any(item.get(k, True) is not True for k in ("transparent", "clear_glass"))
+            or any(k in item for k in ("opacity", "tint", "polygon", "points"))):
+        return False
+    return all(isinstance(v, str) and _CLEAR_GLASS.fullmatch(" ".join(v.lower().split()))
+               for v in (item[k] for k in ("material", "mat") if k in item))
+
+
+def measured_site_form(item):
+    """A typed rectangular screen, fence, closed leaf or canopy. Height is never inferred."""
+    word = next((item[k].strip().lower() for k in OWN_KEYS
+                 if isinstance(item.get(k), str) and item[k].strip()), "")
+    kind = _SITE_FORMS.get(word)
+    if not kind or not _rect(item.get("rect")) or item.get("shape") not in (None, "rect", "rectangle"):
+        return None
+    values = [item[k] for k in ("h", "height", "height_m") if k in item]
+    if not values or not all(_js_finite(h) and 0 < h <= 6 and h == values[0] for h in values):
+        return None
+    result = {"site_form": kind, "height_m": values[0]}
+    if (kind == "fence" or word in ("pool_door", "باب المسبح")) and _clear_glass(item):
+        result["clear_glass"] = True
+    return result
+
+
 def _kind(item: dict, fallback: str, measured=False, industrial=False) -> str:
     # A path can lead to a pool, a deck or a gate. Its destination is not
     # what it is. Use the first recognised declaration before ids or captions.
+    if not fallback and measured_site_form(item):
+        return OUTLINE
     edge = _js_truthy(item.get("edge"))
     way_in = fallback if edge and not _js_truthy(item.get("rect")) else "paving"
     for key in OWN_KEYS:
@@ -127,6 +176,8 @@ def _kind(item: dict, fallback: str, measured=False, industrial=False) -> str:
         if not isinstance(value, str):
             continue
         own = value.lower()
+        if _OBJECT.search(own.strip()):
+            return OUTLINE if not fallback else UNDRAWN
         if _GATE.search(own) and (edge or (measured and _rect(item.get("rect")))):
             return "gate"
         if _RAMP.search(own):
@@ -229,11 +280,39 @@ def _parking_reference(item):
     Preserve any explicit stall geometry or stated bay count for review."""
     own = next((item[k].strip().lower() for k in OWN_KEYS
                 if isinstance(item.get(k), str) and item[k].strip()), "")
+    if _kind(item, "", True) == OUTLINE:
+        return True  # The parking lot's light pole is not another parking bay.
     if _PAVED_ACCESS.search(own):
         return True  # Never label a traffic lane as a bay (also excluded by NOT_CAR_WORDS).
     if _states_stalls(item):
         return False
     name = item["name"] if isinstance(item.get("name"), str) else ""
+    declares_parking = any(isinstance(item.get(k), str) and PARKING_WORDS.search(item[k].lower()) for k in OWN_KEYS)
+    # A planting strip named after the parking screen it carries has no
+    # implied bay. Keep measured stalls, explicit parking and mixed labels.
+    if (_GARDEN_OWN.search(own) and not declares_parking and re.fullmatch(
+            r"(?:ال)?(?:حاجز|ساتر|سياج|سور|جدار)(?: (?:ال)?(?:نباتي|بصري))?\s+(?:ال|لل)?(?:موقف(?:ين)?|مواقف|كراج|جراج)|"
+            r"parking(?: lot)? (?:privacy )?(?:barrier|screen|fence|hedge|wall)", name.strip().lower())):
+        return True
+    # A paved pedestrian connection to parking does not add bays. Preserve
+    # explicit lots, combined uses and the stated stalls handled above.
+    if own == "paving" and not declares_parking:
+        tag = " ".join(v for v in (item.get("id"), name) if isinstance(v, str)).lower()
+        # Parking may also be the destination of a road or the first
+        # word in a route label. Do not count the route as a stall.
+        route = (name.strip() or _js_text(item.get("id"))).lower().translate(_FOLD)
+        if (re.match(r"(?:(?:ال)?(?:طريق|مسار|وصلة|رابط|ربط)|(?:ال)?ساحة (?:ال)?مناورة)(?:\s|$)|"
+                     r"(?:(?:parking|garage)(?:[ _-]+lot)?[ _-]+)?(?:(?:access|pedestrian)[ _-]+)?"
+                     r"(?:roads?|routes?|paths?|footpaths?|walk(?:way)?s?|links?|connectors?|access|approach)(?:[ _-]|$)", route)):
+            # In "between the entrance and parking", parking is the other
+            # endpoint. "Access and parking" still describes a combined use.
+            if (not re.search(r"و(?:ال)?(?:موقف|مواقف|كراج|جراج)|and\s+(?:parking|garage)", route)
+                    or re.search(r"(?:^|\s)بين\s+[^،,؛.]{1,48}\s+وال(?:موقف(?:ين)?|مواقف|كراج|جراج)$|"
+                                 r"\bbetween\s+[^,;.]{1,48}\s+and\s+(?:parking|garage)$", route)):
+                return True
+        if (re.search(r"مشا[ةه]|(?:^|[^a-z])(?:footpaths?|walkways?|pedestrians?|paths?)(?![a-z])", tag)
+                and not re.search(r"^\s*(?:(?:ال)?(?:موقف|مواقف|جراج|كراج)|parking|carport|garage|stall)|و(?:ال)?(?:موقف|مواقف)|and\s+parking", name, re.I)):
+            return True
     return bool(_NON_SURFACE.search(own) or re.search(r"path|walk|pedestrian|ممر|ممشى", own)
                 or re.match(r"\s*(?:ال)?(?:ممر|ممشى|مدخل)(?!.*و(?:موقف|مواقف))", name))
 
@@ -253,6 +332,11 @@ def _gate(item, size=None) -> dict:
                 if at - width / 2 >= -1e-6 and at + width / 2 <= limit + 1e-6:
                     gate.update({"edge": edge, "x": round(at, 6), "width": round(width, 6)})
     return gate
+
+
+def is_site_fixture(feature, industrial=False) -> bool:
+    """A declared object, not a location inferred from its caption."""
+    return _kind(feature, "", True, industrial) == OUTLINE
 
 
 def surface_kind(feature, industrial=False) -> str:
@@ -296,7 +380,9 @@ def _items(site, *, industrial=False) -> list:
         elif _rect(f.get("rect")):
             read = kind or _place(f)
             record = {"kind": read, "name": _js_text(f.get("name")), "rect": list(f["rect"])}
-            if not kind and read in ("paving", OUTLINE) or read == "paving" and _KNOWN_BY_NAME.search(record["name"].lower()):
+            if read == OUTLINE:
+                record.update(measured_site_form(f) or {})
+            if read == OUTLINE or read == "paving" and (not kind or _KNOWN_BY_NAME.search(record["name"].lower())):
                 record["name"] = said_name(f)
                 record["named"] = True       # its name is what tells it from a path, so it is written on it
             out.append((record, f))
@@ -345,6 +431,41 @@ def street_sides(site) -> list:
     writes them as letters, as {side, width} or as one street: until 25 Dec 2026 each reader took
     some of these, and a street on the drawings was «غير محددة في التصميم» in the review."""
     return [side for side, _ in _street_items(site)]
+
+
+def record_neighbor_lots(model, brief):
+    """Carry a stated parcel boundary to a new plan. Silence is not a land use."""
+    from acs_brief_check import plain
+    from acs_layout_repair import _protected
+    from acs_self_heal import stamp
+    site, meta = model.get("site"), model.get("meta") or {}
+    if (not isinstance(site, dict) or not isinstance(meta, dict) or not plot_size(site)
+            or not isinstance(brief, str) or meta.get("acs_plan_source")
+            or any(k in site for k in ("neighbors", "neighbours", "adjacent", "polygon", "boundaries"))
+            or any(_protected(o) for o in (model, site, meta))):
+        return model
+    fronts = street_sides(site)
+    if len(fronts) != 1:
+        return model
+    # One unambiguous street followed by an explicit statement about the rest.
+    # Ignore fragments under a negative, multiple frontages or a revised edge.
+    text = plain(brief)
+    faces = dict(شمال="N", جنوب="S", شرق="E", غرب="W")
+    roads = re.findall(r"(?:ال)?شارع(?:\s+من)?(?:\s+(?:جهه|ناحيه))?\s+(?:ال)?(شمال|جنوب|شرق|غرب)", text)
+    match = re.search(r"(?:^|[.;؛\n])\s*(?:ال)?شارع(?:\s+من)?(?:\s+(?:جهه|ناحيه))?\s+"
+                      r"(?:ال)?(شمال|جنوب|شرق|غرب)(?:يه|ي|ا)?\s*[،,]?\s*و?(?:بقيه|باقي|سائر)\s+"
+                      r"(?:الجهات|الحدود|الواجهات|الاضلاع)\s+(?:(?:مجاوره|ملاصقه)\s+ل)?"
+                      r"(?:اراض(?:ي)?(?: اخري| مجاوره)?|جيران)(?=\s*(?:[.؛;\n]|$))", text)
+    if (not match or len(roads) != 1 or faces[match[1]] != fronts[0]
+            or re.search(r"شارع(?:ان|ين)|شوارع|تقاطع شارع|شارع اخر|شارع اضافي|ليس جار|الغاء الجوار", text)
+            or re.search(r"\b(?:ال)?(?:جار|جيران)\b|ارض مجاور|اراض مجاور|بقيه الجهات|باقي الجهات|شارع (?:من جهه|في جهه)",
+                         text[match.end():])):
+        return model
+    neighbors = {side: "أرض مجاورة" for side in "NESW" if side != fronts[0]}
+    updated = dict(model, site=dict(site, neighbors=neighbors),
+                   meta=dict(meta, repairs=list(meta.get("repairs") or [])))
+    return stamp(updated, [dict(step="site", kind="added", status="applied", rule="حدود الجوار",
+                                text="وُضعت تسمية أرض مجاورة على الجهات الأخرى كما ورد في الوصف.")])
 
 
 def street_width(site, side):
@@ -493,6 +614,12 @@ def undrawn_notes(site) -> list:
                         "message": "«%s» في الموقع لم يُرسم بعد: يرسم ACS حاليًا في الموقع المسابح والمساحات الخضراء "
                                    "والأسطح والممرات والمنحدرات والدرج والبوابات فقط. لا يمنع ذلك الاعتماد."
                                    % (said_name(item) or "عنصر")})
+        elif record["kind"] == OUTLINE and record.get("site_form"):
+            size = plot_size(site)
+            x, z, w, d = record["rect"]
+            if not size or min(x, z, size[0]-x-w, size[1]-z-d) < -.01:
+                out.append({"code": "SITE_ITEM_NOT_DRAWN", "severity": "advisory",
+                            "message": "تعذّر وضع «%s» ضمن حدود الأرض." % (record["name"] or "حاجز")})
         elif record["kind"] == OUTLINE:
             out.append({"code": "SITE_ITEM_OUTLINE_ONLY", "severity": "advisory",
                         "message": "«%s» في الموقع مرسوم بحدوده واسمه فقط، لأن ACS لا يرسم هذا النوع من العناصر بشكله بعد. "
@@ -610,6 +737,10 @@ def survey(site, ids=False, industrial=False):
                  "rect": [x, z, rw, rd]}
         if record.get("named"):
             entry["named"] = True
+        if record.get("site_form"):
+            entry.update(site_form=record["site_form"], height_m=record["height_m"])
+            if record.get("clear_glass"):
+                entry["clear_glass"] = True
         cars = _car_surface(source, "") if kind == "paving" and isinstance(source, dict) else None
         if cars:
             entry["parking"] = True
