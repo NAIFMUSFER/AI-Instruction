@@ -727,6 +727,9 @@ w.write(sys.argv[1])`,pdfFixture]);
     const want={'pdf':named('-plan-all-floors\\.pdf'),'dxf':named('-L0\\.dxf'),'dxf-all':named('-all-floors\\.dxf'),'ifc':named('\\.ifc'),'gltf':named('-model\\.gltf'),'obj':named('-model\\.zip'),'review':named('-review\\.json')};
     const saved={svg:download.suggestedFilename(),'svg-all':allFloors.suggestedFilename()};
     await page.evaluate(()=>{for(const more of document.querySelectorAll('[data-step-panel="4"] details.cw-more'))more.open=true;});   // «ملفات للمهندس»: DXF, IFC, glTF, OBJ, the review file
+    // Chromium drops, without an event or an error, the eleventh download pressed within one second of the
+    // first. Four files are saved above and seven here: a fast machine got there in time (30 Dec 2026).
+    await page.waitForTimeout(1100);
     for(const key of Object.keys(want)){
      const [format,levels]=key.split('-'),button=page.locator('[data-format='+format+']'+(levels?'[data-levels=all]':':not([data-levels])'));
      const [file]=await Promise.all([page.waitForEvent('download',{timeout:120000}),button.click()]);
