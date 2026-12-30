@@ -808,6 +808,92 @@ check('an answer in the plural in words nobody here is sure of is shown with eve
   for (const text of ['فيلا دورين ارض غير منتظمة ٤٠٠ متر', 'فيلا الشارع غير نافذ', 'فيلا ٣ أدوار غير الأرضي']) assert.ok(saidParts(text).parts.some(p => p.quote === text.replace(/^فيلا (?:دورين )?/, '')), text);
 });
 
+// The twelfth independent look (30 December).
+check('the whole name before a colon opens its field: its figure, its answer and its refusal stay where he put them', () => {
+  const plan = 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي\n';
+  for (const head of ['المطلوب: ', 'الملاحظات: ', 'الدور الاول: ', 'المواصفات : ']) for (const [name, answer] of [['غرف النوم', '٤'], ['غرفة الخادمة', 'لا'], ['صالة الطعام', 'غير مطلوبة'], ['مواقف السيارات', '٢'], ['غرف نوم', '٤']]) {
+    const of = saidParts(plan + head + name + ': ' + answer).parts.filter(p => p.quote.includes(name.split(' ')[1]));
+    assert.ok(of.length === 1 && of[0].quote === name + ': ' + answer && of[0].negated === (/^(?:لا|غير)/u.test(answer)), head + name + ': ' + answer);
+  }
+  assert.deepEqual(['المجلس: ٥×٦', 'صالة: ٦×٧'].map(q => saidParts('فيلا المجلس: ٥×٦ صالة: ٦×٧').parts.some(p => p.quote === q)), [true, true]);
+  for (const text of ['فيلا دورين على شارع شمالي\nمساحة الارض: ٤٠٠ مواقف: ٢', 'فيلا الشارع: شمالي الارض: ٢٠ في ٢٥ ادوار: دورين']) assert.ok(!ids(text).includes('dimensionScope') && !ids(text).includes('clash') && !ids(text).includes('villaLevels'), text);
+  for (const no of ['بدون', 'ما نبي', 'لا يوجد', 'لا نريد', 'ما فيه']) for (const [name, next, answer] of [['الملحق', 'غرف النوم', '٥'], ['المسبح', 'صالة الطعام', '٤×٥'], ['القبو', 'غرفة الخادمة', 'نعم'], ['المصعد', 'غرفة السائق', 'عند البوابة']]) {
+    const text = plan + name + ': ' + no + ' ' + next + ': ' + answer + ' الواجهة: حجر';
+    assert.equal(read(text, name), 'no', text); assert.equal(read(text, next), 'yes', text); assert.ok(!ids(text).includes('annexPlace'), text);
+  }
+  for (const between of [' / ', ' | ', ' • ', '\t', ' ', ' - ', '، ']) for (const [name, no] of [['المصعد', 'مو ضروري'], ['المصعد', 'غير مطلوب'], ['المسبح', 'ما نبيه']]) {
+    const text = plan + '٤ غرف نوم' + between + name + ' ' + no + between + 'الصالة: واسعة' + between + 'الحمامات: ٥';
+    assert.equal(read(text, name), 'no', text); assert.equal(read(text, 'الصالة'), 'yes', text);
+  }
+});
+
+check('thousands of forms put together at random: no wish is refused, no refusal is wished, no name is cut', () => {
+  let seed = 13; const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let x = Math.imul(seed ^ seed >>> 15, 1 | seed); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }, pick = a => a[Math.floor(rnd() * a.length)];
+  const NOS = ['لا', 'بدون', 'ما نبي', 'غير مطلوب', 'مو ضروري', 'لا يوجد', 'ما نحتاجه', 'ملغي', 'ما نبيه'], YES = ['نعم', 'ايه', 'مطلوب', 'ضروري', 'موجود'], SIZE = ['٥×٦', '4×5', '٦ في ٧', '٥ × ٦ متر', '30 متر'];
+  const pool = [[['المجلس', 'مجلس الرجال', 'مجلس'], [...SIZE, 'كبير', 'مستقل', 'قريب من المدخل', 'فيه مغاسل']], [['الصالة', 'صالة'], [...SIZE, 'واسعة', 'جنب الدرج']], [['صالة الطعام', 'المقلط'], [...SIZE, ...YES, ...NOS]], [['المطبخ', 'مطبخ'], ['مغلق', 'بابه من الحوش', '4×5']],
+    [['غرفة الخادمة', 'غرفة السائق'], [...YES, ...NOS]], [['المسبح', 'مسبح'], [...YES, ...NOS, 'صغير']], [['القبو', 'قبو'], [...YES, ...NOS]], [['المصعد', 'مصعد'], [...YES, ...NOS]], [['الملحق', 'ملحق'], [...YES, ...NOS, 'على السطح']], [['غرف النوم', 'عدد غرف النوم', 'غرف نوم'], ['٥', '4', 'خمس']], [['الحمامات', 'حمامات'], ['٤', '3']], [['مواقف السيارات', 'المواقف'], ['٢', 'سيارتين']], [['الواجهة'], ['مودرن', 'حجر']]];
+  for (let n = 0; n < 2500; n++) {
+    const between = pick([' ', ' / ', ' | ', '، ', '\n', ' - ', '. ', ' • ', '\t', '؛ ']), colon = pick([': ', ':', ' : ']), left = [...pool];
+    let text = pick(['فيلا دورين', 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي']) + pick([between, between, '\nالمطلوب' + colon, '\nالمواصفات:\n']); const fields = [];
+    for (let i = 0, many = 3 + Math.floor(rnd() * 5); i < many; i++) { const [names, answers] = left.splice(Math.floor(rnd() * left.length), 1)[0], name = pick(names), answer = pick(answers), from = text.length + (i ? between.length : 0); text += (i ? between : '') + name + colon + answer; fields.push([name, from, NOS.includes(answer)]); }
+    const { parts, unread } = saidParts(text);
+    for (const [name, from, no] of fields) {
+      const of = parts.filter(p => p.start < from + name.length && p.end > from);
+      if (!of.length) { assert.ok(unread.some(u => u.includes(name)), name + ' lost in ' + text); continue; }
+      assert.ok(of.some(p => p.negated === no) && !of.some(p => p.start > from && p.start < from + name.length && !name.startsWith('عدد')), name + ' in ' + text);
+    }
+    assert.ok(!ids(text).includes('clash'), text);
+  }
+});
+
+check('a room without a thing of its own is no clash with the house, and a statement ends the names before a plural answer', () => {
+  const plan = 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي';
+  for (const between of ['\n', '، ', ' - ', ' / ', ' | ', '\t']) for (const room of ['غرفة الخادمة', 'مدخل الضيوف', 'المجلس', 'صالة علوية', 'مكتب']) for (const [no, other] of [['حمام', 'الحمامات: لكل غرفة حمام'], ['درج', 'الدرج: رخام'], ['حمام', 'غرفة نوم رئيسية: مع حمام']])
+    assert.ok(!ids(plan + between + room + ': بدون ' + no + between + other).includes('clash'), room + ': بدون ' + no + between + other);
+  for (const text of ['الصالة: بدون مصعد\nنبي مصعد للوالدة', 'المواقف: بدون قبو\nقبو كامل', 'المرافق: بدون حديقة\nالحديقة كبيرة']) assert.ok(ids(plan + '\n' + text).includes('clash'), text);
+  const home = plan + ' ٥ غرف نوم ومجلس وصالة ومطبخ. ';
+  for (const said of ['المجلس والصالة كبار', 'المجلس والصالة واسعين', 'المطبخ والصالة مفتوحين', 'المجلس كبير', 'المجلس ضروري']) for (const no of ['ما نبيهم', 'مو ضروريين', 'ما لهم داعي', 'كلهم ما نبيهم', '، الاثنين ما نبيهم']) for (const two of ['المسبح والقبو', 'المسبح والملحق', 'المسبح / القبو']) {
+    const text = home + said + (two.includes('/') ? '. ' : ' و') + two + (no.startsWith('،') ? '' : ' ') + no;
+    assert.ok(!saidParts(text).parts.some(p => p.negated && /صال|مجلس|مطبخ/u.test(p.quote)) && !ids(text).includes('clash') && !ids(text).includes('annexPlace'), text);
+    for (const name of two.split(/ و| \/ /u)) assert.equal(read(text, name), 'no', name + ' in ' + text);
+  }
+});
+
+check('one refusal after two names parted by a slash is of both, and a longer row is shown whole', () => {
+  for (const between of [' / ', '/']) for (const [one, two] of [['المسبح', 'القبو'], ['مسبح', 'قبو'], ['الملحق', 'المصعد'], ['الحديقة', 'المسبح']]) for (const no of ['لا', 'غير مطلوب', 'ما نبي', 'بدون']) for (const head of ['', 'المطلوب: ']) {
+    const text = 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي\n' + head + one + between + two + ': ' + no + '\nالصالة: واسعة';
+    for (const name of [one, two]) assert.equal(read(text, name), 'no', name + ' in ' + text);
+  }
+  for (const text of ['فيلا دورين\nالمسبح / القبو / المصعد: لا', 'فيلا دورين\nالمجلس: ٥×٦ / المسبح / القبو: لا / الصالة: واسعة']) {
+    const { parts, unread } = saidParts(text);
+    assert.ok(!parts.some(p => /مسبح|قبو|مصعد/u.test(p.quote)) && unread.some(u => /المسبح \/ القبو/u.test(u)), text);
+  }
+  assert.ok(saidParts('عمارة ٤ ادوار\nالغرف/الدور: 16').parts.some(p => p.quote === 'الغرف/الدور: 16'));
+  assert.equal(read('فيلا دورين / مجلس / صالة / مسبح / قبو: لا', 'مسبح'), 'yes');
+  for (const range of ['٥-٦', '5-6', '٥–٦']) assert.ok(saidParts('فيلا دورين فيها ' + range + ' غرف نوم ومجلس').parts.some(p => p.quote === range + ' غرف نوم'), range);
+});
+
+check('thousands of lists put together at random, with any mark between the items: a refusal ends with its item', () => {
+  let seed = 9; const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let x = Math.imul(seed ^ seed >>> 15, 1 | seed); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }, pick = a => a[Math.floor(rnd() * a.length)];
+  const THINGS = { 'مسبح': 'المسبح', 'قبو': 'القبو', 'مصعد': 'المصعد', 'ملحق': 'الملحق', 'حديقة': 'الحديقة', 'مجلس نساء': 'مجلس النساء', 'غرفة خادمة': 'غرفة الخادمة', 'مكتب': 'المكتب', 'مصلى': 'المصلى', 'سينما': 'السينما' };
+  const NOS = [a => 'بدون ' + a, a => 'ما نبي ' + a, (a, b) => b + ' غير مطلوب', (a, b) => b + ' مو ضروري', (a, b) => b + ' ما نبيه', a => 'لا نريد ' + a, a => 'بلا ' + a], YES = [a => a, a => 'مع ' + a, a => 'نبي ' + a, (a, b) => b + ' ضروري', a => a + ' كبير', (a, b) => b + ' جنب الدرج', a => a + ' ٤×٥'];
+  const REST = ['مجلس وصالة', 'مجلس رجال ومقلط', 'صالة عائلية', 'المطبخ مغلق', '٥ غرف نوم', '٤ حمامات', 'مواقف سيارتين', 'واجهة مودرن'];
+  for (let n = 0; n < 3000; n++) {
+    const between = pick([' / ', '/', ' | ', '|', '، ', '،', '\n', ' - ', ' -', ' – ', ' — ', '. ', ' • ', '•', ' * ', '\n• ', '\n- ', ' + ', '؛ ']), keys = Object.keys(THINGS), rest = [...REST], items = [];
+    for (let i = 0, many = 3 + Math.floor(rnd() * 6); i < many; i++) {
+      if (rnd() < 0.35 && rest.length) { const one = rest.splice(Math.floor(rnd() * rest.length), 1)[0]; items.push([one, one, false]); continue; }
+      const a = keys.splice(Math.floor(rnd() * keys.length), 1)[0], b = THINGS[a], no = rnd() < 0.5, said = pick(no ? NOS : YES)(a, b); items.push([said, said.includes(b) ? b : a, no]);
+    }
+    let text = pick(['فيلا دورين', 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي']); const at = items.map(([said, name]) => { text += between; const from = text.length + said.indexOf(name); text += said; return from; });
+    const { parts, unread } = saidParts(text);
+    items.forEach(([said, name, no], i) => {
+      const of = parts.filter(p => p.start < at[i] + name.length && p.end > at[i]);
+      assert.ok(of.length ? of.every(p => p.negated === no) : unread.some(u => u.includes(name)), said + ' in ' + text);
+    });
+    assert.ok(!ids(text).includes('clash'), text);
+  }
+});
+
 check('a room reached through a place word, or that another verb is said of, is not refused', () => {
   const plan = 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي\nمجلس وصالة ومطبخ و٥ غرف نوم';
   for (const [name, not] of [['المجلس', 'الصالة'], ['الدرج', 'الصالة'], ['المطبخ', 'المجلس'], ['غرفة السائق', 'المجلس']])
