@@ -1359,8 +1359,29 @@ function afterwards(t) {
     else { longer(t[h.to - 1], t[k - 1].end); t.splice(h.to, k - h.to); i = h.to; }
   }
 }
+// «لو زادت التكلفة شيلوا المسبح»، «اذا الارض ما تكفي، ما نبي حديقة»: he rules it out only in that case, so it is shown whole and asked about
+const IF = /^[وف]?(?:لو|اذا)$/u, PLEASE = /^(?:سمحت\S*|تكرمت\S*|ممكن|امكن|بالامكان|تقدر\S*|يمكن|تسمح|تسمحون)$/u;
+function onlyIf(t) {
+  for (let i = 0; i < t.length; i++) {
+    if (!IF.test(t[i].w) || t[i].vague || (PLEASE.test(t[i + 1]?.w ?? '') && !/^ال/u.test(t[i + 2]?.w ?? '')) || (i > 0 && /^(?:الا|حتي)$/u.test(t[i - 1].w))) continue;
+    let a = i; while (a > 0 && !t[a].breaks) a--;
+    let b = clauseEnd(t, i + 1); const rules = (from, to) => headsOf(t, from, to).some(h => !h.scope && refusable(t, h) && h.id !== 'budget') && refused(t, from, to);
+    if (a < i) { if (rules(a, i) && headsOf(t, i, b).some(h => !h.scope)) mark(a, b); continue; }
+    if (b < t.length && !t[b].line && !t[b].stop && !rules(i, b) && !headsOf(t, i, b).some(h => !h.scope && refusable(t, h) && !['budget', 'land', 'area', 'size'].includes(h.id)) && NOT.test(t[b].w)) { const c = clauseEnd(t, b + 1); if (rules(b, c)) b = c; }
+    if (rules(i, b)) mark(i, b); else if (headsOf(t, i, b).some(h => !h.scope && refusable(t, h))) t[i].must = true;
+  }
+  function mark(from, to) { for (let j = from; j < to; j++) { t[j].vague = true; t[j].breaks = false; } t[from].breaks = true; if (t[to]) t[to].breaks = true; }
+}
+// «كان عندنا مسبح في بيتنا القديم»، «بيت جارنا فيه مصعد»: what another house has, not what he wants
+const OLD_ONE = /^[وف]?(?:(?:كان|كانت) (?:عندنا|عندي|لنا|لي|فيه|فيها|في بيت\S*|بيتنا|بيتي)|(?:بيتنا|بيتي|البيت|فيلتنا|فيلتي|الفيلا|شقتنا) (?:القديمه?|الحاليه?|الاولي?|السابقه?|الحين) (?:كان |كانت )?(?:فيه|فيها|ما فيه|ما فيها|له|لها)|(?:بيت|فيلا|فله) (?:جارنا|جيراننا|الجيران|اخوي|اختي|اهلي|ابوي|عمي|خالي|صديقي|صاحبي|خويي) (?:كان |كانت )?(?:فيه|فيها))(?= |$)/u;
+function elsewhere(t) {
+  for (let a = 0, b; a < t.length; a = b) {
+    b = clauseEnd(t, a + 1); if (t[a].vague || !OLD_ONE.test(words(t, a, Math.min(b, a + 5))) || t.slice(a, b).some(x => /^[وف]?(?:[ان](?:بي|بغي|بغا|ريد)\S*|ودي|ودنا|محتاج\S*|[ان]حتاج\S*|نهدم\S*|نهد\S*|يبقي|نحول\S*|نضيف\S*|نرمم\S*|لازم)$/u.test(x.w) || SINCE.test(x.w) || /^و?(?:مثله|مثلها|زيه|زيها|كذا)$/u.test(x.w))) continue;
+    if (headsOf(t, a, b).some(h => !h.scope && refusable(t, h))) for (let j = a; j < b; j++) t[j].vague = true;
+  }
+}
 function besides(t) {
-  alsoNot(t); howBoth(t); afterwards(t); refusals(t); rooms(t);
+  onlyIf(t); elsewhere(t); alsoNot(t); howBoth(t); afterwards(t); refusals(t); rooms(t);
   // «المسبح زايد»: one too many
   for (let i = 1; i < t.length; i++) {
     if (!/^زايده?$/u.test(t[i].w) || t[i].breaks || !(!t[i + 1] || t[i + 1].breaks || BUT.test(t[i + 1].w) || TURNS.test(t[i + 1].w) || /^و(?:[يت]هم(?:نا|ني)|اهم|خل(?:و|وا|ي))$/u.test(t[i + 1].w) || (/^و/u.test(t[i + 1].w) && headsOf(t, i + 1, Math.min(t.length, i + 5))[0]?.at === i + 1))) continue;

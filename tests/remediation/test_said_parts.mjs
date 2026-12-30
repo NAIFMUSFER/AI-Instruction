@@ -1299,6 +1299,13 @@ check('a refusal, then «بس» and a wish for another thing: the wish is a wish
   for (const text of ['فيلا دورين بس يكون فيها مصعد', 'نبي قبو بس يكون فيه مصعد']) assert.ok(saidParts(text).parts.some(r => r.ids.includes('lift') && !r.negated), text);
   assert.deepEqual(saidParts('فيلا بس يكون المجلس كبير').parts.map(r => r.quote), ['فيلا', 'المجلس كبير']);
 });
+check('a refusal under a condition, and what another house has, are shown whole and asked about', () => {
+  const alone = (text, said) => { const r = saidParts(text); assert.ok(r.unread.includes(said), text + ' :: ' + JSON.stringify(r.unread)); return r; };
+  for (const said of ['ولو زادت التكلفة شيلوا المسبح والمصعد', 'اذا زادت التكلفة، شيلوا المسبح', 'اذا الارض ما تكفي ما نبي حديقة', 'لو الميزانية ما تسمح بدون قبو', 'احذفوا المسبح لو زادت التكلفة']) assert.ok(!alone('فيلا دورين ٣٠٠ متر، ' + said, said).parts.some(r => r.negated), said);
+  for (const [said, more, name] of [['كان عندنا مسبح في بيتنا القديم وما استفدنا منه', 'نبي حديقة', 'حديقة'], ['بيتنا القديم فيه قبو يغرق كل شتاء', 'نبي ملحق', 'ملحق'], ['بيت جارنا فيه مصعد بس ما يحتاجونه', 'نبي درج واسع', 'درج']]) { const text = 'فيلا دورين، ' + said + '، ' + more; assert.deepEqual(alone(text, said).parts.map(r => r.ids[0]).length, 3, text); assert.equal(read(text, name), 'yes', text); }
+  for (const [text, name, want] of [['لو سمحتم نبي فيلا دورين بدون قبو ومع مصعد', 'مصعد', 'yes'], ['لو سمحت ما نبي مسبح', 'مسبح', 'no'], ['فيلا دورين، ما نبي قبو لو سمحت', 'قبو', 'no'], ['فيلا دورين، اذا فيه مجال نبي مسبح', 'مسبح', 'yes'], ['فيلا دورين، ما نبي قبو اذا كان مكلف', 'قبو', 'no'], ['بيت اخوي فيه مسبح ونبي مثله', 'مسبح', 'yes'], ['فيلا دورين، المسبح داخلي لو تكفي المساحة', 'المسبح', 'yes']]) assert.equal(read(text, name), want, text);
+  assert.ok(saidParts('فيلا دورين، لو تسمح المساحة مصعد').parts.some(r => r.quote === 'لو تسمح المساحة مصعد'));
+});
 check('after «بدون» and one thing, what he counts or describes is not refused', () => {
   for (const before of ['فيلا دورين ', 'فيلا دورين، ', 'ارض ٤٠٠ متر\n']) for (const first of ['بدون قبو', 'ما نبي ملحق', 'بدون ممرات ضايعة', 'بدون زخارف', 'بدون نافورة']) {
     for (const [more, name] of [['ومواقف سيارتين', 'مواقف'], ['ومواقف ٣ سيارات', 'مواقف'], ['ومصعد واحد', 'مصعد'], ['والحوش كبير', 'الحوش'], ['و٤ غرف نوم ومجلس', 'غرف نوم'], ['ومجلس وصالة ومطبخ', 'مجلس']]) { const text = before + first + ' ' + more; assert.equal(read(text, name), 'yes', text); }
