@@ -1,5 +1,7 @@
-"""Apply the measured spatial checks to newly generated drafts, never on import.
+"""The measured checks between a plan's rooms, doors, furniture, lanes and outdoor places.
 
+Every plan is told what they find. They stop only a design admitted under them (``mark``),
+first or later, imported again or edited; a version saved before them goes on as it was.
 Only a version marker is kept, never a provider's verdict. Recompute findings
 from the same revision the review, the sheets and the model use. No networking.
 """
