@@ -1081,6 +1081,46 @@ check('an answer alone on its line, under two names or a long phrase, is shown w
   assert.equal(read('فيلا دورين\nالمسبح والملحق\nلا شكرا\nالحديقة\nنعم', 'الحديقة'), 'yes');
 });
 
+check('a refused list under a word of a kind, a list whose last name is refused, and an order not to make a thing keep their sense', () => {
+  const lead = 'فيلا دورين ارض 500 متر، ٤ غرف نوم\n';
+  // «مرافق غير مطلوبة: قبو، مسبح»: the word over the list is no thing of its own, whatever parts the names
+  for (const kind of ['مرافق', 'خدمات', 'فراغات', 'مساحات', 'غرف', 'اشياء', 'المرافق', 'الأشياء']) for (const no of ['غير مطلوبة', 'ما نبيها', 'لا نحتاجها', ...(/^ال/.test(kind) ? ['غير المطلوبة'] : [])])
+    for (const tail of [': قبو، مسبح', ': قبو ومسبح', ': قبو - مسبح', ': قبو / مسبح', ':\n- قبو\n- مسبح', ' (قبو، مسبح)', ' (قبو ومسبح)']) {
+      const text = lead + kind + ' ' + no + tail;
+      for (const name of ['قبو', 'مسبح']) assert.equal(read(text, name), 'no', text);
+      assert.equal(read(text, '٤ غرف نوم'), 'yes', text);
+    }
+  assert.equal(read(lead + 'مرافق مطلوبة: مجلس، صالة، ملحق.\nمرافق غير مطلوبة: قبو، مسبح.', 'ملحق'), 'yes');
+  assert.equal(read(lead + 'خدمات ما نبيها: مصعد. ملحق', 'ملحق'), 'yes');
+  // «مجلس وصالة ومطبخ ومصعد: لا يوجد»: the lift alone, or nobody can tell: never the rooms of every home
+  for (const no of ['لا', 'لا يوجد', 'غير مطلوب', 'مو ضروري', 'ما نبيه']) {
+    for (const names of ['مجلس وصالة ومطبخ ومصعد', 'المجلس والصالة والقبو', 'مجلس وقبو', 'حديقة ومسبح ومصعد', 'ملحق، حديقة ومصعد']) {
+      const text = lead + names + ': ' + no;
+      for (const name of ['مجلس', 'المجلس', 'صالة', 'الصالة', 'مطبخ', 'حديقة']) assert.notEqual(read(text, name), 'no', text);
+      assert.ok(inSight(text, names.split('، ').pop()), text);
+    }
+    const own = lead + 'مجلس وصالة ومطبخ وبدون ملحق والمسبح: ' + no;
+    for (const name of ['مجلس', 'صالة', 'مطبخ']) assert.equal(read(own, name), 'yes', own);
+    for (const name of ['ملحق', 'المسبح']) assert.equal(read(own, name), 'no', own);
+    for (const name of ['القبو', 'المسبح']) assert.equal(read(lead + 'القبو والمسبح: ' + no, name), 'no');
+  }
+  // «غرفة خادمة بدون شباك و غرفة غسيل»: what a room is without is not said of the next room
+  for (const no of ['بدون شباك', 'بدون نوافذ على الجار', 'من غير شباك', 'ما فيها شباك']) for (const next of ['غرفة غسيل', 'صالة مفتوحة على الحوش', 'حوش خلفي', 'ملحق']) {
+    const text = lead + 'غرفة خادمة ' + no + ' و ' + next + '، موقفين';
+    assert.equal(read(text, next), 'yes', text); assert.equal(read(text, 'غرفة خادمة'), 'yes', text);
+  }
+  assert.ok(list('فيلا دورين، المجلس لا يقل عن ٥ عرض و ٨ طول').some(row => row.includes('٨ طول') && row.includes('المجلس')));
+  // «كل شقة 3/4 غرف نوم»: three bedrooms or four
+  for (const of of ['كل شقة', 'شقة', 'شقق', 'كل دور', 'كل وحدة']) for (const n of ['3/4', '٤/٥']) assert.equal(read('عمارة ٣ ادوار ارض 500 متر، ' + of + ' ' + n + ' غرف نوم وصالة', n + ' غرف نوم'), 'yes', of);
+  // «المسبح لا تسويه»: do not make it, and no «تسوية» of a building
+  for (const name of ['المسبح', 'الملحق', 'القبو']) for (const no of ['لا تسويه', 'لا تسويه الحين', 'ولا تسويه', 'ما تسويه', 'ولا تحطه', 'ولا نبيه']) {
+    const text = lead + name + ' ' + no;
+    assert.notEqual(read(text, name), 'yes', text); assert.ok(name === 'القبو' || !list(text).some(row => /تسويه$/.test(row)), text);
+  }
+  assert.ok(!ids(lead + 'تسوية الارض عليكم').includes('basement')); assert.ok(!saidParts(lead + 'تسوية الارض عليكم').parts.some(p => p.ids.includes('basement')));
+  assert.ok(saidParts('فيلا دورين مع تسوية').parts.some(p => p.ids.includes('basement') && !p.negated));
+});
+
 check('a very long description is read in a moment', () => {
   const text = (LONG + '\n').repeat(60), from = performance.now();
   saidParts(text);
