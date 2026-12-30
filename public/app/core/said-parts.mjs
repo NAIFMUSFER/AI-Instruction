@@ -1641,13 +1641,26 @@ function howOnly(t) {
       else if (/^(?:من|علي|في|عند|جنب|بجنب|قريبه?|بعيده?|قدام|ورا|خلف|تحت|فوق|داخل)$/u.test(t[x].w) && on(x + 1)) { let y = x + 1; if (/^(?:من|عن|علي)$/u.test(t[y].w)) y++; if (!on(y) || !/^ال/u.test(t[y].w)) break; y++; while (on(y) && /^ال\S+(?:ي|يه)$/u.test(t[y].w)) y++; x = y; }
       else break;
     }
-    if (x === from || !on(x)) continue;
+    // after «بس مو» any word that is no thing itself is said of the thing before it: «بس مو ضخم»، «بس مو مبالغ فيه»
+    if (!on(x) || (x === from && !(but && !/^(?:ما|لا)$/u.test(t[i].w) && !headsOf(t, x, clauseEnd(t, x)).some(h => h.at === x)))) continue;
+    // «بس مو عميق عشان العيال ومجلس»، «بس مو كبير يعني وسط ومجلس»: a word more on it, up to what he joins to it
+    if ((but || !/^[يت]كون/u.test(t[i + 1].w)) && (!joined(t[x].w) || t[x].w === 'وايد') && !WANT.test(t[x].w) && !NOT.test(t[x].w) && !/^[0-9]+$/u.test(t[x].w) && !NUMBER.test(t[x].w)) {
+      let why = BECAUSE.test(t[x].w); const e = clauseEnd(t, x), run = headsOf(t, x, e).filter(h => !h.scope);
+      const count = z => (/^[0-9]+$/u.test(t[z].w) || NUMBER.test(t[z].w)) && run.some(h => h.at === z + 1);
+      // «بس مو كبير لان ما عندنا خدم وسواق»: a refusal of its own is no word more on it, and nothing joined in it is a wish
+      const ownNo = z => /^[وف]?(?:بدون|بلا|بلاش|غير)$/u.test(t[z].w) || (z + 1 < e && (WANT.test(t[z + 1].w) || /^(?:[نا]?حتاج|يحتاج|محتاجين|عند(?:نا|ي)|ودنا|ودي|لنا|في|فيه)$/u.test(t[z + 1].w)));
+      let y = x; while (y < e && y - x < 7 && !(y > x && (count(y) || (joined(t[y].w) && run.some(h => h.at === y || (h.at === y + 1 && (NUMBER.test(t[y].w.slice(1)) || /^و[0-9]+$/u.test(t[y].w))))) || (WANT.test(t[y].w) && joined(t[y].w)))) && (!NOT.test(t[y].w) || (why && !ownNo(y))) && !BUT.test(t[y].w)) { why ||= BECAUSE.test(t[y].w); y++; }
+      if (y < e && y - x < 7 && (joined(t[y].w) || count(y)) && !run.some(h => h.at < y && !['people', 'people_n', 'budget', 'land', 'size', 'area', 'type'].includes(h.id))) { t[y].breaks = true; continue; }
+    }
+    if (x === from) continue;
     const b = clauseEnd(t, x), h = headsOf(t, x, b).find(y => !y.scope), counted = /^و?[0-9]+$/u.test(t[x].w) || NUMBER.test(t[x].w.replace(/^و/u, ''));
     if ((WANT.test(t[x].w) && !/^و?(?:فيه|فيها|به|بها|لازم|مطلوب|ضروري|[يت]كون(?:ون)?)$/u.test(t[x].w)) || (h && (h.at === x || (counted && h.at === x + 1)))) t[x].breaks = true;
   }
 }
 function besides(t, text) {
   inWords(t); ownRow(t); howOnly(t);
+  // «ما نبي مسبح ولا شي يكلف نبي ٤ غرف نوم»: the refusal ends where he asks
+  for (let i = 1; i + 2 < t.length; i++) if (t[i].w === 'ولا' && /^(?:شي|اشياء|اي|حاجه)$/u.test(t[i + 1].w) && !t[i + 1].breaks) { let y = i + 2; while (y < t.length && y - i < 7 && !t[y].breaks && !/^(?:[نا](?:بي|بغي|بغا|ريد)|ودي|ودنا|نحتاج|احتاج)$/u.test(t[y].w)) y++; if (y < t.length && y - i < 7 && !t[y].breaks && t[y + 1] && !NOT.test(t[y - 1].w) && !headsOf(t, i + 2, y).some(h => !h.scope && h.id !== 'levels')) t[y].breaks = true; }
   otherNo(t, text);
   // «المصعد، بصراحة ما له داعي»: an aside before the refusal is none of it
   for (let i = t.length - 2; i > 0; i--) if (ASIDE.test(t[i].w) && (t[i].breaks || BUT.test(t[i - 1].w)) && !t[i].line && !t[i].bullet && !t[i].mark && !t[i + 1].breaks && (NOT.test(t[i + 1].w) || SINCE.test(t[i + 1].w))) t.splice(i, 2, { ...t[i + 1], start: t[i].start, breaks: t[i].breaks, cut: t[i].cut, stop: t[i].stop });

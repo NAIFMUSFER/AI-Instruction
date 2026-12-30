@@ -35,7 +35,7 @@ const blank=match=>' '.repeat(match.length);
 // «احذف المصعد 🙏»: a sign he adds says nothing of its own; a cross does only where no order is written («المصعد ❌»).
 const SIGNS=/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u{FE0F}]/gu, CROSSES=/[❌✖🚫⛔]/u, ANY_ORDER=/(?<![ء-ي])[وف]?(?:[اتن]?(?:حذف|شيل|لغي|زيل|ضيف|ضف|حط|نقل|غير|كبر|صغر|وسع)|الغ|بدون|ازل|ضع|خل|اجعل)/;
 // «احذف الفناء والمصعد تمام»: the lift is praised, not taken away with the court. Said of a thing joined on, the word is his opinion of it and no courtesy.
-let FINE; const praised=t=>t.replace(FINE??=new RegExp('((?:(?<![ء-ي])و|(?<=[ء-ي\\d]\\s*(?:[،,؛;+]|\\s[-–—•])\\s*))(?:ال)?(?:'+THING+'|فناء|حوش|باحه)[^\\S\\n]+)(تمام|طيب|اوكي|اوك|زين|ماشي|واضح)(?=\\s*(?:$|[\\n،,.؛;!؟?+]|[-–—•]\\s|\\p{Extended_Pictographic}|(?:و|مشكور|شكر|تسلم|بس|لكن|خل)))','gu'),(all,thing,word)=>thing+(word.length===4?'جميل':'حلو'));
+let FINE; const praised=t=>t.replace(FINE??=new RegExp('((?:(?<![ء-ي])(?:و|[وف]?(?:بس|لكن)\\s+)|(?<=[ء-ي\\d]\\s*(?:[،,؛;+]|\\s[-–—•])\\s*))(?:ال)?(?:'+THING+'|فناء|حوش|باحه)[^\\S\\n]+)(تمام|طيب|اوكي|اوك|زين|ماشي|واضح)(?=\\s*(?:$|[\\n،,.؛;!؟?+]|[-–—•]\\s|\\p{Extended_Pictographic}|(?:و|مشكور|شكر|تسلم|بس|لكن|خل)))','gu'),(all,thing,word)=>thing+(word.length===4?'جميل':'حلو'));
 const plain=text=>{ const t=praised(normalize(text)).replace(COURTESY,blank); return t.replace(SIGNS,sign=>CROSSES.test(sign)&&!ANY_ORDER.test(t)?sign:blank(sign)); };
 
 // ── The parts of a written change ────────────────────────────────────────────────────────────
@@ -45,7 +45,7 @@ const REASON_WORDS='لان(?:ه|ها|هم|ي)?|عشان|علشان|بسبب|حي
 const NEW_ORDER='(?:و\\s*)?(?:[اتن]?(?:حذف|شيل|لغي|زيل|ضيف|ضف|نقل|غير|كبر|صغر|وسع|حول|عدل)(?:ي|و|وا)?|الغ(?:ي|و|وا)?|ازل|ضع|حط(?:ي|و|وا)?|خل(?:ي|و|وا)?|اجعل|بدون|(?:ال)?(?:مدخل|فناء|حوش|مصعد))(?![ء-ي])';
 const SEPARATOR=new RegExp('[،,؛;!؟?\\n]+|\\.(?!\\d)|\\s+و\\s+(?=[ء-ي])|\\s*[+/]\\s*(?='+NEW_ORDER+')|\\s+[-–—•]\\s+(?='+NEW_ORDER+')|\\s+\\d{1,2}\\s*[-.)]\\s*(?='+NEW_ORDER+')|\\s+و(?=[ء-ي])(?!احد|اجه|اسع|سط|راء?(?![ء-ي])|ضع|قت|صل|حد|رش(?:ه|ات)?(?![ء-ي])|رد(?![ء-ي])|سع(?:ي|وا|ه|ها|يه|لي)?(?![ء-ي])|زع(?:ي|وا|ه|ها)?(?![ء-ي])|دي(?![ء-ي])|دنا(?![ء-ي])|د(?:ه|ها)(?![ء-ي]))|\\s+(?:ثم|وكذلك|كذلك|ايضا)\\s+|(?<!(?<![ء-ي])[وف]?(?:ما|لا|ليس|ليست))\\s+(?=(?:مع|في(?:ه|ها)|'+REASON_WORDS+')\\s)|(?<=(?:فناء|حوش|باحه)(?:\\s+(?:ال)?داخلي(?:ه)?)?(?:\\s+\\d+\\s*[×x*]\\s*\\d+)?)\\s+(?=(?:بدون|بلا|من\\s+(?:غير|دون))\\s+(?:ال)?(?:مصعد|اسانسير|اصنصير|لفت)(?![ء-ي]))'
   // «... من دون ما يتأثر الدرج», «... بدون تغيير الغرف», «الغرف ممتازة بس المدخل من الجنوب».
-  +'|\\s+(?=(?:(?:بس|لكن|بشرط)\\s+)?(?:بدون|بلا|من\\s+(?:غير|دون))\\s+(?:(?:ما|لا)\\s|(?:اي\\s+)?(?:تغيير|تعديل|نقل|تحريك|(?:ال)?مساس|تاثير|لمس)(?![ء-ي]))|(?:بس|لكن|بشرط)\\s+(?:لا|ما|ال(?!شمال|جنوب|شرق|غرب|جهه|ناحيه)[ء-ي]+|(?:ال)?(?:مدخل|فناء|حوش|باحه|واجهه)|'+'[اتن]?(?:غير|نقل|حول|حذف|شيل))(?![ء-ي]))'
+  +'|\\s+(?=(?:(?:بس|لكن|بشرط)\\s+)?(?:بدون|بلا|من\\s+(?:غير|دون))\\s+(?:(?:ما|لا)\\s|(?:اي\\s+)?(?:تغيير|تعديل|نقل|تحريك|(?:ال)?مساس|تاثير|لمس)(?![ء-ي]))|(?:بس|لكن|بشرط)\\s+(?:لا|ما|ال(?!شمال|جنوب|شرق|غرب|جهه|ناحيه)[ء-ي]+|(?:ال)?(?:مدخل|فناء|حوش|باحه|واجهه)|(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ودي|ودنا|لازم|ضروري|مطلوب)|(?:[اتن]?(?:حط|ركب|رجع)|ضع)(?:ي|وا|و)?|'+NEW_ORDER.replace(/^\(\?:و\\s\*\)\?/,'')+')(?![ء-ي]))'
   // «المدخل من الجنوب - مدخل السيارات من الشرق», «… (مدخل الخدمة من الغرب)», or with no mark: a side, then another entrance.
   +'|(?<=(?<![ء-ي])(?:ال|لل|ل|بال)?(?:'+SIDES+')(?:يه|ي)?)[^ء-يa-z\\n]+(?=(?:ال)?(?:مدخل|دخول)(?![ء-ي]))','g');
 const EDIT_READ=/مدخل|دخول|واجه|شارع|شمال|جنوب|شرق|غرب|فناء|افني|حوش|باحه|courtyard|atrium|north|south|east|west|entrance/;
@@ -76,7 +76,7 @@ const BESIDE_THEM=new RegExp(PLACES_ROOMS.source+'[^]*?(?<![ء-ي])(?:(?:على|
 const COLOUR='ابيض|بيضاء|اسود|رمادي|بيج|بني|احمر|ازرق|اخضر|اصفر|ذهبي|كحلي|سكري';
 const ASKS=new RegExp(word('(?:و|ف)?(?:'+VERB+'|'+ACTION+')')+'|'+word('(?:و|ب|ل|لل)?(?:ال)?(?:'+THING+')(?:ه|ها)?')+'|'+word('(?:ال)?(?:'+COLOUR+')')+'|\\d');
 const STATES_NUMBER=/\d+(?:\.\d+)?\s*(?:متر|امتار|سم|م(?![ء-ي]))|%/;
-const EDIT_MANNER=/^(?:(?:يكون|تكون|خله|خلها|اجعله|اجعلها)(?:\s|$)|(?:حافظ|احتفظ|ابق|المحافظه|مع\s+(?:بقاء|المحافظه|مراعاه)|بقاء|دون\s+تغيير|بدون\s+تغيير|لا\s+(?:تغير|تحرك|تبدل|تمس|تعدل|تغلق|تغط))|(?:مفتوح|مركزي|وسط|في\s+(?:ال)?(?:وسط|منتصف|مركز)|واسع|صغير|كبير|فقط|بس|كما)|(?:ب?(?:عرض|عمق|طول|مقاس|ابعاد|مساح)))/;
+const EDIT_MANNER=/^(?:(?:يكون|تكون|خله|خلها|اجعله|اجعلها)(?:\s|$)|(?:حافظ|احتفظ|ابق|المحافظه|مع\s+(?:بقاء|المحافظه|مراعاه)|بقاء|دون\s+تغيير|بدون\s+تغيير|لا\s+(?:تغير|تحرك|تبدل|تمس|تعدل|تغلق|تغط))|(?:مفتوح|مركزي|وسط|في\s+(?:ال)?(?:وسط|منتصف|مركز)|واسع|صغير|كبير|(?:فقط|بس|بسيط(?:ه)?)$|كما)|(?:ب?(?:عرض|عمق|طول|مقاس|ابعاد|مساح)))/;
 const BARE_VERB=new RegExp('^(?:'+VERB+'|ابي|ابغ[يى]|اريد|نبي|ممكن|ياليت|يا\\s+ليت|ودي|المطلوب|مطلوب)$');
 // What stays: the rest of the building, or a thing named with «مكانه».
 const REST='(?:ال)?باقي(?:ه)?|بقيه|سائر|كل\\s+شي(?:ء)?|كل\\s+(?:ال)?(?:اشياء|حاجه)|(?:ال)?(?:اشياء|امور)\\s+(?:ال)?(?:ثانيه|اخرى|اخري)|ما\\s*عدا(?:ه|\\s+ذلك)|غير\\s*(?:ه|ذلك)|(?:ال)?(?:تصميم|مخطط|توزيع|عماره|مبنى)';
@@ -157,7 +157,8 @@ function liftOrder(t,before,joiner='') {
   if(LIFT_GOES.some(one=>one.test(t))) return 'off';
   if(LIFT_COMES.some(one=>one.test(t))) return 'on';
   const alone=t.match(LIFT_ALONE);
-  if(!alone||before?.part==='keep') return undefined;
+  // «احذف الفناء بس المصعد مكانه», «احذف الفناء بس المصعد»: «بس» ends the order before it.
+  if(!alone||before?.part==='keep'||KEPT_THING.test(t)||/(?<![ء-ي])(?:بس|لكن)(?![ء-ي])/.test(joiner)) return undefined;
   const same=AN_ORDER.test(before?.t??'')?!/[.;؛!؟?\n]/.test(joiner):!/[،,.;؛!؟?\n]/.test(joiner);
   const taken=same&&!WANTED_ONE.test(t)&&(before?.lift==='off'||TAKES_ONE.test(before?.t??'')&&!LEFT_ALONE.test(before.t));
   if(alone.groups.none) return taken||!/ال/.test(t)&&!DO_NOT_DO.test(before?.t??'')?'off':undefined;
@@ -206,21 +207,24 @@ export function liftAsked(text) {
   return said.size>1?'both':[...said][0];
 }
 const NO_SIZE_SAID=/^(?:و|ف)?خل(?:ي|و|وا)?\s+(?:ال)?(?:مدخل|فناء|حوش|باحه|واجهه)\s+ا[ء-ي]{3,4}(?:\s+[ء-ي]+)?$|^(?:و|ف)?[اتن]?(?:كبر|صغر|وسع|ضيق|زود|طول|قصر|عرض|عدل|حسن|رتب|غير|بدل)(?:ي|وا|و)?\s+(?:لي\s+|لنا\s+)?(?:(?:مكان|موقع|شكل|مقاس|حجم)\s+)?(?:ال)?(?:مدخل|فناء|حوش|باحه|واجهه)(?!\S)[^\d]*$/;
+// «ما له داعي للمصعد»: what is said of the lift is never only what something else is for.
+const LIFT_NAMED=new RegExp('(?<![ء-ي])(?:و|ف|ب)?(?:ال|لل|ل)?'+A_LIFT+'(?![ء-ي])');
 /* [{part, said, start, end}] of a written change, in order; `said` is the visitor's own words. */
 export function changeParts(text) {
   const shown=String(text||'').replace(MARKS,''), t=plain(shown), out=[];
   let start=0;
-  const push=end=>{
+  // `upto`: a courtesy word before the join is blank here («كل شي تمام بس …»), and is still part of what he said.
+  const push=(end,upto=end)=>{
     const here=t.slice(start,end), its=(BESIDE_THEM.test(here)||OTHER_ENTRANCE.test(here))&&[ITS_SIDE,ITS_COURT].map(own=>here.match(own)).filter(found=>found&&!OTHER_ENTRANCE.test(found[0])&&/[ء-ي]/.test(here.replace(found[0],''))).sort((one,two)=>one.index-two.index)[0];
     if(its) {
       const from=start+its.index, to=from+its[0].length;
       for(const [a,b] of [[start,from],[from,to],[to,end]]) { start=a+t.slice(a,b).match(/^(?:[^ء-يa-z\d]|\d{1,2}\s*[-–.)]|(?:بس|لكن)\s)*/)[0].length; if(start<b) push(b); }
       return;
     }
-    const raw=t.slice(start,end).replace(/(?:\s*[–—/+(\[-]|\s\d{1,2}-)+\s*$/,''), lead=raw.match(/^[\s"'«»“”•*–—-]*(?:\d{1,2}\s*[-.)]\s*(?=[ء-ي]))?(?:(?:كذلك|كمان|ايضا|برضو|برضه)\s+(?=[ء-ي]))?/)[0].length, body=raw.slice(lead).replace(/["'«»“”\s]+$/,'');
-    if(/[\p{L}\d]/u.test(body)) out.push({t:body,full:normalize(shown.slice(start,end)).trim(),start:start+lead,end:start+lead+body.length,said:shown.slice(start+lead,start+lead+body.length)});
+    const raw=t.slice(start,end).replace(/(?:\s*[–—/+(\[-]|\s\d{1,2}-)+\s*$/,''), lead=raw.match(/^[\s"'«»“”•*–—-]*(?:\d{1,2}\s*[-.)]\s*(?=[ء-ي]))?(?:(?:كذلك|كمان|ايضا|برضو|برضه|(?:و|ف)?(?:بس|لكن|فقط))\s+(?=[ء-ي]))?/)[0].length, body=raw.slice(lead).replace(/["'«»“”\s]+$/,'');
+    if(/[\p{L}\d]/u.test(body)) out.push({t:body,full:normalize(shown.slice(start,upto)).trim(),start:start+lead,end:start+lead+body.length,said:shown.slice(start+lead,start+lead+body.length)});
   };
-  for(const cut of t.matchAll(SEPARATOR)) { push(cut.index); start=cut.index+cut[0].length; }
+  for(const cut of t.matchAll(SEPARATOR)) { push(cut.index,cut.index+cut[0].match(/^\s*/)[0].length); start=cut.index+cut[0].length; }
   push(t.length);
   let purpose=false;
   // «الفناء جميل، كبّره إلى 5 × 5»: praised, and then changed.
@@ -233,7 +237,7 @@ export function changeParts(text) {
       A_REASON.test(p.t)?'manner':
       reads?(new RegExp(word('(?:ال)?(?:'+COLOUR+')')).test(p.t)||(STATES_NUMBER.test(p.t)&&!COURT.test(p.t)&&!/شارع/.test(p.t))||PLACES_ROOMS.test(p.t.replace(NO_ROOF,' '))&&!UNWANTED_THERE.test(p.t)?'ask':'read'):
       BARE_VERB.test(p.t)||EDIT_MANNER.test(p.t)?'manner':/^[\d\s×x*.متر]+$/.test(p.t)?'read':
-      PURPOSE.test(p.t)&&!ASKS.test(p.t.replace(PURPOSE_WORDS,' '))?'manner':ASKS.test(p.t)?'ask':purpose?'manner':'unknown';
+      PURPOSE.test(p.t)&&!LIFT_NAMED.test(p.t)&&!ASKS.test(p.t.replace(PURPOSE_WORDS,' '))?'manner':ASKS.test(p.t)?'ask':purpose?'manner':'unknown';
     if(p.part==='ask'&&!reads&&onlySpokenOf(p.t)) p.part='left';
     p.lift=liftOrder(p.t,out[out.indexOf(p)-1],t.slice(out[out.indexOf(p)-1]?.end??0,p.start));
     // «شيل المصعد وحطه عند المدخل»: taken from its place to another, not taken away. No move is drawn here, and he is told so.

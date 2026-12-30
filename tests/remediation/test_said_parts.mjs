@@ -1470,6 +1470,25 @@ check('what a thing need not be like ends there, sides said in words are figures
   }
   assert.equal(read('ما نبي قبو ولا ملحق ومسبح', 'مسبح'), 'no');
 });
+check('a word more on what a thing need not be like, and «ولا شي … نبي», refuse nothing after them (twenty-eighth look)', () => {
+  const rooms = [['ومجلس وصالة ومطبخ', ['مجلس', 'صالة', 'مطبخ']], ['و٤ غرف نوم ومواقف سيارتين', ['غرف نوم', 'مواقف']], ['٤ غرف نوم وغرفة خادمة', ['غرف نوم', 'غرفة خادمة']]];
+  for (const wish of ['نبي مسبح', 'ابي فيلا دورين فيها حوش']) for (const how of ['كبير', 'عميق', 'مرتفع', 'ضخم']) for (const more of ['', ' عشان العيال', ' عشان ما نتعب', ' لانه يكلف', ' يعني وسط', ' على قدنا', ' مثل بيوت اليوم', ' وايد', ' قدام الناس']) for (const [list, names] of rooms) {
+    const text = wish + ' بس مو ' + how + more + ' ' + list; for (const name of names) assert.equal(read(text, name), 'yes', text + ' :: ' + name);
+  }
+  // what he refuses after it is refused, and «بس ما نبي مجلس» is no word on the thing before it
+  for (const more of ['', ' عشان العيال', ' لانه يكلف', ' يعني وسط']) for (const [next, name] of [['وما نبي قبو', 'قبو'], ['وبدون مصعد', 'مصعد'], ['ومصعد ما نبيه', 'مصعد'], ['ولا نبي ملحق', 'ملحق']]) assert.equal(read('نبي مسبح بس مو كبير' + more + ' ' + next, name), 'no', more + next);
+  assert.notEqual(read('نبي مسبح بس ما نبي مجلس نساء وصالة كبيرة', 'مجلس'), 'yes');
+  assert.ok(shown('نبي بيت مو كبير ولا صغير شي وسط ثلاث غرف للعيال ومجلس للرجال').includes('المجالس · مجلس للرجال'));
+  for (const [text, name] of [['ما نبي مسبح ولا شي يكلف نبي ٤ غرف نوم ومجلس وصالة', 'مجلس'], ['ما نبي ملحق ولا شي زايد ابي مجلس كبير وصالة ومطبخ', 'مطبخ'], ['بدون قبو ولا شي ثاني نبي مواقف سيارتين', 'مواقف']]) assert.equal(read(text, name), 'yes', text);
+  assert.equal(read('ما نبي مسبح ولا شي يكلف نبي ٤ غرف نوم', 'مسبح'), 'no');
+  // a reason that holds a refusal of its own: what is joined in it stays refused
+  for (const lead of ['نبي بيت', 'ابي فيلا دورين']) for (const how of ['كبير', 'ضخم']) for (const why of ['لان', 'عشان']) for (const no of ['ما عندنا', 'ما نبي', 'ما نحتاج', 'بدون']) for (const [things, name] of [['خدم وسواق', 'سواق'], ['عمارة وشقق', 'شقق'], ['فيلا وملحق', 'ملحق']]) {
+    const text = lead + ' بس مو ' + how + ' ' + why + ' ' + no + ' ' + things; assert.notEqual(read(text, name), 'yes', text);
+  }
+  assert.equal(read('نبي حوش بس مو كبير عشان العيال وبدون نوافير ومسبح', 'مسبح'), 'no');
+  assert.equal(read('نبي مجلس بس مو كبير لان ما نبي فيلا وملحق', 'ملحق'), 'no');
+  assert.equal(read('نبي مجلس بس مو مرتفع عشان ما نتعب و٣ غرف نوم', 'غرف نوم'), 'yes');
+});
 check('a refusal under a condition, and what another house has, are shown whole and asked about', () => {
   const alone = (text, said) => { const r = saidParts(text); assert.ok(r.unread.includes(said), text + ' :: ' + JSON.stringify(r.unread)); return r; };
   for (const said of ['ولو زادت التكلفة شيلوا المسبح والمصعد', 'اذا زادت التكلفة، شيلوا المسبح', 'اذا الارض ما تكفي ما نبي حديقة', 'لو الميزانية ما تسمح بدون قبو', 'احذفوا المسبح لو زادت التكلفة']) assert.ok(!alone('فيلا دورين ٣٠٠ متر، ' + said, said).parts.some(r => r.negated), said);
