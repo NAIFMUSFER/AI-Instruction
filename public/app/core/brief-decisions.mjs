@@ -344,7 +344,7 @@ export function reviewBrief(text,{units,unitsScope,levels,landKnown=false,settle
   const landTold=said.parts.filter(p=>p.ids[0]==='land'&&!p.negated).flatMap(p=>plain(p.quote).match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   // «على زاوية شارعين مساحتها ٥٢٥»، «ارض مساحتها ستمية متر»: said beside another name, or in words
   const wholeText=norm(original);
-  const landGiven=landTold.length||/(?:^|\s)علي\s(?:مساحه\s)?[0-9]{3,}\s?(?:متر|م)(?!\p{L}|\s+(?:من|عن)\s)|[0-9]\s?(?:متر|م)\sارض(?!\p{L})/u.test(wholeText)||said.parts.some(p=>!p.negated&&(p.ids[0]==='corner'&&(plain(p.quote).match(/\d{2,}/g)||[]).some(v=>v>=40)||
+  const landGiven=landTold.length||/(?:^|\s)علي\s(?:مساحه\s)?[0-9]{3,}\s?(?:متر|م)(?!\p{L}|\s+(?:من|عن)\s)|[0-9]\s?(?:متر|م)\sارض(?!\p{L})|(?:^|\s)(?:[وف]?(?:ال)?|[بل](?:ال)?|لل)(?:ارض|قطعه)(?:ي|نا|ها|ه)?\s(?:\S+\s){0,3}?[0-9][0-9.,]{2,}\s?(?:متر|م)(?!\p{L})/u.test(wholeText)||said.parts.some(p=>!p.negated&&(p.ids[0]==='corner'&&(plain(p.quote).match(/\d{2,}/g)||[]).some(v=>v>=40)||
     ['land','corner'].includes(p.ids[0])&&/(?:^|\s)\S*(?:ميه|مايه|مئه|ميتين|الف|الفين|الاف)(?=\s|$)|(?:طول|عرض|عمق)\S*\s.{0,30}متر/.test(norm(p.quote))));
   if(lot&&!landKnown&&!own&&!(statedArea>0)&&!landGiven&&!has('size'))
     ask('dimensionScope','كم مقاس الأرض؟','أهم رقم في التصميم. اكتب الضلعين مثل ٢٠ × ٢٥، أو المساحة وحدها مثل ٤٠٠ متر.',[]);
@@ -376,7 +376,9 @@ export function reviewBrief(text,{units,unitsScope,levels,landKnown=false,settle
       ask('villaBedrooms','كم غرفة نوم تحتاج؟','اختر العدد الإجمالي في الفيلا، بما فيها الغرفة الرئيسية.',
         [['٣ غرف نوم','3'],['٤ غرف نوم','4'],['٥ غرف نوم','5']],{count:true});
   }
-  if(has('annex')&&!said.parts.some(p=>p.ids.includes('annex')&&p.negated)&&!/ملحق\S*(?:\s+\S+){0,2}\s+\S*(?:علوي|سطح|خارجي|منفصل|حوش|ارضي|فوق|تحت|سفلي|جنب|خلف|امام)|(?:سطح|حوش|فوق)\S*\s+(?:\S+\s+)?ملحق|روف/.test(t))
+  // «الملحق لا ياخذ مساحة»، «ملحق ومسبح⏎غير مطلوب⏎حديقة»: where a refusal stands beside it, its place is not asked
+  const refusedBeside=p=>/(?:^|\s)[وف]?(?:لا|ما|مو|موب|مب|مش|غير|ليس|بدون|ماله)(?=\s|$)/u.test(norm(p.quote))||/^[^\S\n]*[:،,\-–]?[^\S\n]*(?:لا|ما|مو|موب|مب|مش|غير|ليس|ماله)(?=\s|$)/u.test(norm(original.slice(p.end)))||/^[^\n]*\n\s*(?:لا|ما|مو|موب|مب|مش|غير|ليس|ماله)(?=\s|$)[^\n:]*(?:\n|$)/u.test(norm(original.slice(p.end)).replace(/^[^\n]*$/,''));
+  if(has('annex')&&!said.parts.some(p=>p.ids.includes('annex')&&(p.negated||refusedBeside(p)))&&!/ملحق\S*(?:\s+\S+){0,2}\s+\S*(?:علوي|سطح|خارجي|منفصل|حوش|ارضي|فوق|تحت|سفلي|جنب|خلف|امام)|(?:سطح|حوش|فوق)\S*\s+(?:\S+\s+)?ملحق|روف/.test(t))
     ask('annexPlace','أين تريد الملحق؟','يحسب ضمن الأدوار إذا كان فوق السطح، ويأخذ من الحوش إذا كان منفصلًا.',
       [['فوق السطح','الملحق فوق السطح'],['في الحوش','الملحق مبنى منفصل في الحوش']]);
   if(villa&&!has('majlis')&&!/مجلس|ديواني|majlis/i.test(t))

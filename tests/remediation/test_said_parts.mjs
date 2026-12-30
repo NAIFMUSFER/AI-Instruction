@@ -720,10 +720,86 @@ check('a building named in general with a word nobody here knows is not taken fo
     assert.ok(draw(text), text);
 });
 
+// The tenth independent look (30 December).
+const HOME = ['نبي فيلا دورين على ارض ٤٠٠ متر الشارع شمالي وفيها ٥ غرف نوم ومجلس\n', 'فيلا دورين ٥ غرف نوم ومجلس وصالة. ', 'ابغى بيت دورين فيه حديقة ومواقف، '];
+check('one answer in the plural is of every name before it; a bare one after two names is shown whole', () => {
+  const names = [['الملحق', 'المسبح'], ['القبو', 'الملحق'], ['المصعد', 'القبو'], ['المسبح', 'المصعد', 'الملحق']];
+  for (const no of ['ما نبيهم', 'ما نبيهم الحين', 'ما لهم داعي', 'مو لازمين', 'مو ضروريين', 'غير مطلوبين', 'ملغيين', 'لا نحتاجهما', 'كنسلوهم'])
+    for (const of of names) for (const join of [' ', ': ', '، ']) for (const home of HOME) {
+      const text = home + of.join(' و') + join + no;
+      for (const name of of) assert.equal(read(text, name), 'no', name + ' in ' + text);
+      for (const kept of ['غرف نوم', 'مجلس', 'حديقة', 'مواقف']) if (home.includes(kept)) assert.equal(read(text, kept), 'yes', kept + ' in ' + text);
+      assert.ok(!ids(text).includes('annexPlace') && !ids(text).includes('clash'), text);
+    }
+  for (const text of ['فيلا دورين\nالمسبح، الملحق، القبو ما نبيهم', 'فيلا دورين\nالمسبح، القبو والملحق ما نبيهم', 'فيلا دورين\nاما الملحق والقبو والمسبح فما نحتاجهم'])
+    for (const name of ['المسبح', 'الملحق', 'القبو']) assert.equal(read(text, name), 'no', name + ' in ' + text);
+  for (const no of ['لا', 'ما نبي', 'مو ضروري']) assert.ok(inSight('فيلا دورين\nالمسبح والملحق ' + no, 'المسبح والملحق ' + no), no);
+  assert.equal(read('فيلا دورين\nنبي المصعد والقبو لا', 'المصعد'), 'yes'); assert.equal(read('فيلا دورين\nنبي المصعد والقبو لا', 'القبو'), 'no');
+});
+
+check('in «name: answer» the answer is of the name before the colon, whatever stands between the pairs', () => {
+  const pairs = [['القبو', 'لا'], ['المسبح', 'لا'], ['الملحق', 'لا'], ['المصعد', 'نعم'], ['الحديقة', 'نعم'], ['المجلس', 'نعم']];
+  for (const between of [' ', ' / ', ' | ', ' • ', '\t', '، ', ' - ', '. ', ' + ']) for (const colon of [': ', ':', ' : ']) for (let turn = 0; turn < pairs.length; turn++) {
+    const form = [...pairs.slice(turn), ...pairs.slice(0, turn)], text = 'فيلا دورين' + between + form.map(([name, answer]) => name + colon + answer).join(between) + between + 'غرف النوم' + colon + '٥';
+    for (const [name, answer] of pairs) assert.equal(read(text, name), answer === 'لا' ? 'no' : 'yes', name + ' in ' + text);
+    assert.equal(read(text, 'غرف النوم'), 'yes', text); assert.ok(!ids(text).includes('annexPlace') && !ids(text).includes('clash'), text);
+  }
+});
+
+check('a whole refusal stays one when its reason follows, with a comma or none; «ما نبيه مكلف» is shown and asks nothing', () => {
+  const why = ['مكلف', 'غالي', 'يكلف كثير', 'يزعجنا', 'يكشف على الجيران', 'يضيق البيت', 'ياخذ مساحة', 'البيت صغير', 'ارضنا صغيرة', 'تكلفته عالية', 'ما عندنا ميزانية', 'عندنا واحد قديم', 'لانه ما يناسبنا'];
+  for (const no of ['لا نحتاجه', 'ما نحتاجه', 'غير مطلوب', 'ماله داعي', 'ما اله داعي', 'ما له لزمة', 'مو لازم', 'مو ضروري']) for (const reason of why) for (const name of ['الملحق', 'ملحق'])
+    for (const join of [' ', ': ']) for (const comma of [' ', '، ']) {
+      const text = HOME[0] + name + join + no + comma + reason + '\nصالة ومطبخ';
+      assert.equal(read(text, name), 'no', text); assert.equal(read(text, 'مطبخ'), 'yes', text); assert.ok(!ids(text).includes('annexPlace'), text);
+    }
+  for (const text of ['الملحق ما نبيه مكلف', 'الملحق\nما نبيه مكلف', 'الملحق ما نبيه يضيق الحوش', 'الملحق: لا ياخذ مساحة', 'الملحق\nلا، غالي', 'ملحق ومسبح\nغير مطلوب\nحديقة\nمواقف سيارتين'])
+    assert.ok(!ids(HOME[0] + text).includes('annexPlace') && (read(HOME[0] + text, 'لحق') !== 'yes' || /لا ياخذ|\nغير مطلوب/.test(text)), text);
+  // how it is to be is no reason against it
+  for (const how of ['المطبخ ما نبيه مفتوح', 'المجلس مو لازم كبير', 'الملحق مو لازم يكون كبير', 'مجلس بدون عمدان', 'مطبخ بدون جزيرة', 'الدرج مو مكلف', 'صالة مو ضيقة', 'الصالة بدون تكلف', 'الصالة\nبدون تكلف', 'المجلس: بلا تكلف'])
+    assert.equal(read('فيلا دورين\n' + how, how.split(/[ :\n]/)[0]), 'yes', how);
+  // what he cannot do without, and what he does not mind
+  for (const wish of ['المصعد ما نقدر بدونه', 'المصعد ما نقدر نستغني عنه', 'المصعد ضروري ما نقدر بدونه', 'ما ينفع بدون مصعد', 'لا اعتراض على مصعد']) assert.equal(read('فيلا دورين\n' + wish, 'مصعد'), 'yes', wish);
+  for (const no of ['المسبح انسوه', 'والمسبح انسوه', 'المسبح شيلوه']) assert.equal(read('فيلا دورين\nمجلس\n' + no, 'المسبح'), 'no', no);
+});
+
+check('a room reached through a place word, or that another verb is said of, is not refused', () => {
+  const plan = 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي\nمجلس وصالة ومطبخ و٥ غرف نوم';
+  for (const [name, not] of [['المجلس', 'الصالة'], ['الدرج', 'الصالة'], ['المطبخ', 'المجلس'], ['غرفة السائق', 'المجلس']])
+    for (const lies of ['مو مرتبط ب', 'غير مرتبط ب', 'ماله علاقة ب', 'ما ياخذ من ', 'ما يضيق ', 'ما يقطع ', 'مو ضمن ', 'مو بنص ', 'مو ملتصق ب', 'غير مباشر على ', 'ما ينكشف من ', 'لا يطل على ']) for (const join of [': ', ': مستقل، ', '\n', ' ', '، ']) {
+      const text = plan + '\n' + name + join + lies + not;
+      assert.ok(!ids(text).includes('clash'), text); assert.notEqual(read(text, not), 'no', text);
+    }
+});
+
+check('a refusal of something else, after a comma, leaves the land, the storeys and the bedrooms alone', () => {
+  for (const no of ['بدون ممرات طويلة', 'بدون بيسمنت', 'ما نبي نبني عليها كلها', 'ما نبي ممرات طويلة', 'ما فيها بناء', 'مو مستوية']) for (const mark of ['، ', ' - ', ' ', '\n', '. ']) {
+    for (const land of ['على ارض ٤٠٠ متر', 'والارض ٤٥٠ متر', 'ارضي ٣٧٥ متر']) {
+      const text = 'نبي فيلا دورين ' + land + mark + no + '\n٥ غرف نوم ومجلس وصالة\nالشارع شمالي';
+      assert.ok(!ids(text).includes('dimensionScope'), text); assert.ok(saidParts(text).parts.some(p => p.ids[0] === 'land' && !p.negated && /[٣٤]/.test(p.quote)), text);
+    }
+  }
+  for (const text of ['فيلا دورين ٥ غرف نوم، بدون ممرات طويلة', 'بيت دورين فيه ٥ غرف نوم، ما نبي ممرات طويلة']) { assert.equal(read(text, '٥ غرف نوم'), 'yes', text); assert.ok(inSight(text, 'ممرات طويلة'), text); }
+  assert.equal(read('عمارة ٤ ادوار، ما نبي سطح دوار', '٤ ادوار'), 'yes');
+});
+
+check('an answer alone on its line, under two names or a long phrase, is shown with them', () => {
+  for (const no of ['لا', 'لا شكرا', 'لا ما نبي', 'كلهم لا', 'ما نبيهم', 'غير مطلوب', '❌']) for (const above of ['مسبح وملحق', 'المسبح والملحق', 'ملحق للسائق والخادمة', 'ملحق فيه غرفة وحمام']) for (const after of ['', '\nالشارع شمالي']) {
+    const text = 'فيلا دورين على ارض ٤٠٠ متر\n' + above + '\n' + no + after;
+    assert.ok(!ids(text).includes('annexPlace'), text); assert.ok(read(text, 'ملحق') === 'no' || read(text, 'الملحق') === 'no' || inSight(text, above), text);
+  }
+  assert.equal(read('فيلا دورين\nالمسبح والملحق\nلا شكرا\nالحديقة\nنعم', 'الحديقة'), 'yes');
+});
+
 check('a very long description is read in a moment', () => {
   const text = (LONG + '\n').repeat(60), from = performance.now();
   saidParts(text);
   assert.ok(performance.now() - from < 4000);
+  for (const said of ['فيلا دورين وملحق علوي مع مجلس رجال كبير ومطبخ وصالة على أرض 20 في 25 شارع شمالي ', 'ما نبيه مكلف لا نحتاجه ', 'القبو: لا المسبح: لا المصعد: نعم الملحق: غير مطلوب ']) {
+    const at = performance.now();
+    saidParts(said.repeat(Math.ceil(40000 / said.length)));
+    assert.ok(performance.now() - at < 6000, said);
+  }
 });
 
 console.log(passed + ' checks passed');
