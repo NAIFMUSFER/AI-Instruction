@@ -402,7 +402,8 @@ async function notesStayWithTheirVersion(K){
  // box: both were gone while the page said it was not done (checker, 26 December).
  await note('وسّع المطبخ إلى 9 × 8 م');await page.locator('#cwChat').evaluate(n=>{n.value='غيّر اسم المجلس إلى مجلس الأهل.';});await carry();
  box=await page.locator('#cwChat').inputValue();await send();
- assert.match(await K.status(page),/لم يُنفَّذ كل طلبك: مقاس «[^»]*مطبخ[^»]*»/);
+ // The line is written after the new version is on the page and compared: waited for, not read in between.
+ await page.waitForFunction(()=>/لم يُنفَّذ كل طلبك: مقاس «[^»]*مطبخ[^»]*»/.test(document.querySelector('#cwStatus')?.textContent),null,{timeout:30000}).catch(async()=>assert.fail(await K.status(page)));
  assert.deepEqual(await notes(),['وسّع المطبخ إلى 9 × 8 م'],'the part that was not done still waits');
  assert.equal(await page.locator('#cwChat').inputValue(),box,'and what he sent is there to ask again');
  await K.shot(page,'notes-partial');
