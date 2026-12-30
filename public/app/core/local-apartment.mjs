@@ -1351,8 +1351,10 @@ function liftUnsure(text,off) {
   }
   return out;
 }
-function readerSays(text,names) {
-  const {parts,unread}=saidParts(text), rows=parts.filter(row=>names(row.quote)), [no,yes]=[true,false].map(off=>rows.some(row=>Boolean(row.negated)===off));
+// The shared reader tells «نافورة» from «وجوده» by the «ة», which the normalized words have lost: it is given his own.
+const ownTa=(text,own)=>{ const his=new Set((String(own||'').match(/[ء-ي\u064B-\u0652]+ة(?![ء-ي])/g)||[]).map(normalize)); return his.size?text.replace(/[ء-ي]+ه(?![ء-ي])/g,word=>his.has(word)?word.slice(0,-1)+'ة':word):text; };
+function readerSays(text,names,own) {
+  const read=saidParts(ownTa(text,own)), plain=words=>words.replace(/ة/g,'ه'), parts=read.parts.map(row=>({...row,quote:plain(row.quote)})), unread=read.unread.map(plain), rows=parts.filter(row=>names(row.quote)), [no,yes]=[true,false].map(off=>rows.some(row=>Boolean(row.negated)===off));
   const line=at=>text.slice(text.lastIndexOf('\n',at-1)+1,(text+'\n').indexOf('\n',at));
   const said=row=>!row.negated&&SAID_YES.test(row.quote), its=rows.find(row=>!row.negated&&!said(row));
   // «غير مطلوب - مصعد»: a refusal over the line. «النافورة: لا - المصعد»: that one is the fountain's.
@@ -1380,19 +1382,19 @@ const OWN_LIFT=new RegExp('(?<![ء-ي])[وفبل]{0,2}(?:ال|لل)?'+A_LIFT+'(?
 // The same words as he wrote them: `piece` is of the normalized text.
 const hisOwn=(text,piece)=>{ const want=piece.replace(/\s+/g,' ').trim(); for(const cut of [/\n/,/[\n،,.؛;!؟?]/]) { const his=text.split(cut).map(one=>one.trim()).filter(one=>normalize(one).replace(/\s+/g,' ').includes(want)).sort((a,b)=>a.length-b.length)[0]; if(his&&his.length<want.length+40) return his; } return piece; };
 // «عمارة سكنية المصعد غير مطلوب: 20 × 25 م»: a whole refusal, whatever the colon after it opens.
-const REFUSED_WHOLE=new RegExp('((?<![ء-ي])(?:ال)?'+A_LIFT+'[^\\S\\n]+'+NOT_NEEDED+')[^\\S\\n]*[:=]','g'), liftFirst=said=>readerSays(said.replace(KEPT_LIFT,' ').replace(REFUSED_WHOLE,'$1.'),ownLift);
+const REFUSED_WHOLE=new RegExp('((?<![ء-ي])(?:ال)?'+A_LIFT+'[^\\S\\n]+'+NOT_NEEDED+')[^\\S\\n]*[:=]','g'), liftFirst=(said,own)=>readerSays(said.replace(KEPT_LIFT,' ').replace(REFUSED_WHOLE,'$1.'),ownLift,own);
 // «… مع مصعد», «… - بدون ملحق» at the end of a description that is asked about that very thing without them: the words the question told him to
 // write, however he joined them. «الناس ما تستأجر بدون مصعد» answers nothing: nothing was asked before it.
 const thingOf=item=>{ const word=normalize(item.bare||item.word||'').replace(/^ال/,'').trim(); return new RegExp('^'+A_LIFT+'$').test(word)?'مصعد':word; };
 const LAST_WORDS=/(?<![ء-ي])و?\s*(مع|بدون)[^\S\n]+((?!(?:مع|بدون)(?![ء-ي]))[ء-ي]+(?:[^\S\n]+(?!و|(?:مع|بدون)(?![ء-ي]))[ء-ي]+){0,2})[^ء-ي\d]*$/, NOT_HIS=/(?<![ء-ي])(?:ما|لا|مو|مب|موب|مش)\s*[ينت][ء-ي]+(?<!ه|ها|هم)(?:\s+[ء-ي]+)?\s*$/;
-function answers(said) {
+function answers(said,own) {
   const tail=[]; let rest=said, last;
   while(tail.length<6&&(last=LAST_WORDS.exec(rest))&&last.index) {
     rest=rest.slice(0,last.index); if(last[1]==='بدون'&&NOT_HIS.test(rest)) break;
     tail.unshift({at:last.index,how:last[1],thing:thingOf({word:last[2]})});
   }
   // One answer after another: the last one settles a question, and an answer against the one before it asks again.
-  const found=new Map(), asked=(text,thing)=>unclearItems(text).some(item=>[item,...item.others||[]].some(one=>thingOf(one)===thing))||thing==='مصعد'&&Boolean(liftFirst(text).doubt);
+  const found=new Map(), asked=(text,thing)=>unclearItems(text).some(item=>[item,...item.others||[]].some(one=>thingOf(one)===thing))||thing==='مصعد'&&Boolean(liftFirst(text,own).doubt);
   for(const {at,how,thing} of tail) {
     const before=found.get(thing);
     if(before===undefined?asked(said.slice(0,at),thing):before==='') found.set(thing,how);
@@ -1401,13 +1403,13 @@ function answers(said) {
   for(const [thing,how] of found) if(!how) found.delete(thing);
   return found;
 }
-function liftRead(said) {
-  const his=liftFirst(said), how=his.told?'':answers(said).get('مصعد');
+function liftRead(said,own) {
+  const his=liftFirst(said,own), how=his.told?'':answers(said,own).get('مصعد');
   return how?{says:how==='مع'?'on':'off',told:true,doubt:'',sure:true}:his;
 }
 // A change written after the description is read as a change (briefChoices): «شيل المصعد وحطه عند المدخل» takes none away here either.
-function liftRuledOut(brief) {
-  const said=splitChange(brief)[0], {says}=liftRead(said);
+function liftRuledOut(brief,own) {
+  const said=splitChange(brief)[0], {says}=liftRead(said,own);
   return says==='off'||!says&&NO_IN_ENGLISH.test(said);
 }
 // Rooms whose place the plan fixes, and where it puts them relative to the street.
@@ -1815,7 +1817,7 @@ export function apartmentConfirmation(model) {
 const RULED_HERE=['basement','annex','pool','maid_room','driver_room','majlis_women','light_well'];
 function buildRequestedApartment(t,form,options) {
   // `noLift` is given by a change of a building already drawn, whose choice is newer than its brief.
-  options={...options,noLift:options.noLift??liftRuledOut(t)};
+  options={...options,noLift:options.noLift??liftRuledOut(t,options.said)};
   const brief=options.understanding, size=dimensions(t), stated=occupiedFloorCount(t), listedFloors=listedFloorCount(t);
   // Text and form both stated must agree. A disagreement is never settled silently:
   // it is offered to the visitor, whose choice comes back in form.prefer.
@@ -2035,10 +2037,10 @@ function buildRequestedApartment(t,form,options) {
   let flatRoomsSaid=null;
   if(options.said!==undefined) {
     // «بدون مصعد - 3 أدوار», «المسبح: غير مطلوب / المصعد: يوجد»: the mark ends the clause, and no doubt is left.
-    const ofLift=item=>thingOf(item)==='مصعد', said=normalize(options.said), answered=answers(normalize(splitChange(options.said)[0]));
-    const plain=item=>{ const word=normalize(item.bare||item.word||'').replace(/^ال/,''); return !item.others?.length&&word&&/\s[/|•·–—-](?:\s|$)/.test(item.quote)&&(ofLift(item)?liftRead(said):readerSays(said,words=>words.includes(word))).sure; };
+    const ofLift=item=>thingOf(item)==='مصعد', said=normalize(options.said), answered=answers(normalize(splitChange(options.said)[0]),options.said);
+    const plain=item=>{ const word=normalize(item.bare||item.word||'').replace(/^ال/,''); return !item.others?.length&&word&&/\s[/|•·–—-](?:\s|$)/.test(item.quote)&&(ofLift(item)?liftRead(said,options.said):readerSays(said,words=>words.includes(word),options.said)).sure; };
     // «مع مصعد» written as he was told to: settled.
-    const {doubt,told}=liftRead(normalize(splitChange(options.said)[0]));
+    const {doubt,told}=liftRead(normalize(splitChange(options.said)[0]),options.said);
     const items=unclearItems(options.said).filter(item=>!(ofLift(item)&&(told||later&&liftAsked(later))||[item,...item.others||[]].every(one=>answered.has(thingOf(one)))||plain(item))),unclear=items.filter(item=>item.how!=='rooms');
     // Shown under «لم نفهم هذا», or refused and wished: asked in his own words, with the two answers.
     if(doubt&&!(later&&liftAsked(later))&&!unclear.some(item=>ofLift(item)||item.others?.some(ofLift))) unclear.push({quote:hisOwn(options.said,doubt),word:'المصعد',bare:'مصعد',feminine:false,others:[],how:'both'});
@@ -2388,7 +2390,7 @@ export function briefWithChange(model,change='') {
   // What the change itself says of the side, the court or the lift is not said before it.
   try { now=briefChoices(withChange('عمارة',change)); } catch { /* said as he wrote it */ }
   const court=a.courtyard?.rect_m?.slice(2), was=read.courtyard&&[read.courtyard.width,read.courtyard.depth], since=[];
-  const bare=read.noLift??liftRuledOut(normalize(brief)), stays=(a.understanding?.not_drawn||[]).some(item=>item.key==='no_elevator');
+  const bare=read.noLift??liftRuledOut(normalize(brief),brief), stays=(a.understanding?.not_drawn||[]).some(item=>item.key==='no_elevator');
   if(a.last_revision||!a.brief) {
     if(!now.entrance&&a.understanding?.entrance?.source!=='assumed'&&a.street_edge!==(read.entrance??(a.brief?undefined:'N'))) since.push('المدخل من '+sideAr[a.street_edge]);
     if(now.courtyard===undefined&&String(court||'')!==String(was||'')) since.push(court?'فناء داخلي '+inMetres(court):'بدون فناء');
