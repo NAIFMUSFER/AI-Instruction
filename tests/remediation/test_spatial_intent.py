@@ -248,6 +248,13 @@ class Evidence(unittest.TestCase):
         model["floors"]["g"]["rooms"].append(room("kitchen", 3, 0))
         self.assertEqual(status(model, text), ["unverified", "unverified"])
 
+    def test_a_room_not_found_or_found_twice_is_named(self):
+        ask = "باب مباشر بين المكتب والمطبخ"
+        note = lambda *rooms: evaluate(plan(*rooms), ask)[0]["message"]
+        self.assertEqual(note(room("office", 0, 0)), "لم نجد «المطبخ» باسم واضح في المخطط. راجع في الرسم العلاقة التي طلبتها.")
+        self.assertEqual(note(room("office", 0, 0), room("office", 0, 3), room("kitchen", 3, 0)),
+                         "في المخطط أكثر من غرفة تصلح أن تكون «المكتب». راجع في الرسم العلاقة التي طلبتها.")
+
     def test_missing_or_invalid_geometry_is_unknown_and_read_only(self):
         text = "باب بين المطبخ والمكتب."
         a = room("office", 0, 0, door("E"))
