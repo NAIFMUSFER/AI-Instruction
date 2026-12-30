@@ -6180,11 +6180,15 @@ def _measured(model, row, used, brief):
         return "ok", "", found
     if metric == "stated_clear_height_m":
         # An unrelated tall office cannot raise the hall's upper bound.
-        rooms = [room for _, room in _rooms(model)]
+        rooms, hall, lower = [room for _, room in _rooms(model)], "", ""
         shell = [r["wall_h"] for r in rooms if r.get("id") == "envelope" and _num(r.get("wall_h"))]
         if re.search(r"للتخزين|for\s+storage", plain(row.get("evidence"))):
-            from warehouse_planning import storage_wall_heights
+            from warehouse_planning import space_name, storage_spaces, storage_wall_heights
             shell = storage_wall_heights(model, rooms)
+            goods, others = storage_spaces(model, rooms)
+            hall = next((space_name(r) for h, r in goods if h == min(shell)), "") if shell else ""
+            lower = "، ".join(sorted({"%s %s م" % (space_name(r).strip() or "مخزن آخر", _f(h)) for h, r in others
+                                      if h + LENGTH_TOL < expected})[:5])
         walls = [r.get("wall_h") for r in rooms if _num(r.get("wall_h"))] + \
                 ([model["wall_h"]] if _num(model.get("wall_h")) else [])
         if not walls:
@@ -6192,14 +6196,15 @@ def _measured(model, row, used, brief):
                 row, "الارتفاع غير محدد", "أقبل التصميم قبل التأكد من الارتفاع الصافي")
         top = min(shell) if shell else max(walls)
         if top + LENGTH_TOL < expected:
-            label = "ارتفاع جدار المستودع" if shell else "ارتفاع أعلى جدار في التصميم"
+            label = "ارتفاع جدار" + (hall or " المستودع") if shell else "ارتفاع أعلى جدار في التصميم"
             return "mismatch", "طلبت ارتفاعًا صافيًا %s. %s %s م فقط." % (row.get("shown"), label, _f(top)), None, _told(
                 row, "ارتفاع الجدار %s م" % _f(top), "أقبل ارتفاع %s م بدل %s م" % (_f(top), _f(expected)))
+        lower = " ومخازن أخرى في المخطط أخفض من المطلوب: %s." % lower if lower else ""
         if not _mandatory_clearance(model, brief):
             return "note", ("الارتفاع الصافي المطلوب %s: ارتفاع الجدار في التصميم %s م، وعمق الإنشاء تحت السقف غير محدد، "
-                            "فلم يُتحقق من الصافي؛ أكّده مع المصمم الإنشائي." % (row.get("shown"), _f(top))), None
+                            "فلم يُتحقق من الصافي؛ أكّده مع المصمم الإنشائي.%s" % (row.get("shown"), _f(top), lower)), None
         return "note", ("تعذّر التحقق من الارتفاع الصافي المطلوب %s. ارتفاع الجدار %s م. يلزم قياس الخلوص من "
-                        "الأرضية إلى أدنى عائق إنشائي أو خدمي قبل الاعتماد." % (row.get("shown"), _f(top))), None, _told(
+                        "الأرضية إلى أدنى عائق إنشائي أو خدمي قبل الاعتماد.%s" % (row.get("shown"), _f(top), lower)), None, _told(
                             row, "ارتفاع الجدار %s م، والصافي تحت السقف غير معروف" % _f(top), "أقبل التصميم قبل التأكد من الارتفاع الصافي")
     if metric == "stated_units_per_level":
         per = []

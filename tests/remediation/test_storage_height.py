@@ -32,11 +32,33 @@ class StorageHeight(unittest.TestCase):
             rooms.append(room)
             self.assertFalse(low(m), name)
             self.assertFalse(brief.check(m, brief.extract(text), text)[0], name)
-            for extra in (dict(racks=[dict(id="r")]), dict(docks=[dict(id="d")]),
-                          dict(role="cold_storage"), dict(name="قاعة تخزين ثانية")):
+            hall = dict(name="قاعة تخزين ثانية", rect=[3, 21, 19, 16])
+            for extra in (dict(racks=[dict(id="r")]), dict(docks=[dict(id="d")]), hall, dict(hall, role="cold_storage")):
                 self.assertEqual(min(warehouse.storage_wall_heights(m, [rooms[0], dict(room, **extra)])), 3.5)
             rooms.pop(0)
             self.assertTrue(low(m), name)
+
+    def test_a_small_store_beside_the_hall_does_not_speak_for_it(self):
+        text = "مستودع تبريد بارتفاع صافٍ للتخزين 10 م"
+        rows = brief.extract(text)
+        m = plan(11, 11)
+        rooms = m["floors"]["ground"]["rooms"]
+        rooms += [dict(id="p", role="storage", rect=[22, 13, 4, 4], name="مخزن مستلزمات التغليف", wall_h=3.45),
+                  dict(id="s", role="storage", rect=[22, 17, 4, 4], name="مخزن الصيانة", wall_h=4.5),
+                  dict(id="c", role="cold_room", rect=[22, 21, 4, 4], name="غرفة تبريد العينات", wall_h=3)]
+        errors, notes = brief.check(m, rows, text)
+        self.assertFalse(errors)
+        self.assertFalse(low(m))
+        for name in ("«مخزن الصيانة» 4.5 م", "«مخزن مستلزمات التغليف» 3.45 م", "«غرفة تبريد العينات» 3 م"):
+            self.assertIn(name, notes[0]["message"])
+        rooms[3]["racks"] = [dict(id="r")]              # goods on racks: it is one of the halls now
+        errors, _ = brief.check(m, rows, text)
+        self.assertIn("ارتفاع جدار «مخزن الصيانة» 4.5 م فقط", errors[0]["message"])
+        self.assertTrue(low(m))
+        rooms[3].pop("racks")
+        rooms[0]["wall_h"] = 6                          # the hall itself is low
+        errors, _ = brief.check(m, rows, text)
+        self.assertIn("ارتفاع جدار «تخزين» 6 م فقط", errors[0]["message"])
 
     def test_short_office_does_not_shrink_hall_or_raise_low_hall(self):
         for default, height, expected in [(3.5, 11, False), (11, 4.5, True), (3.5, None, True), (11, None, False)]:
