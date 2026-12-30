@@ -130,6 +130,13 @@ class FamiliesFitTheRoomsDrawn(unittest.TestCase):
         self.assertTrue(BC.in_family({"role": "guest_room", "name": "غرفة ضيف"}, "guest_room"))
         self.assertFalse(BC.in_family({"role": "bedroom", "name": "غرفة نوم 2"}, "guest_room"))
 
+    def test_a_size_at_the_end_of_a_sentence(self):
+        for end in (".", ". ما ابي قبو", ". المسبح كبير", ".\nو٤ غرف نوم", "؛ بدون قبو", " م. بدون قبو"):
+            for size in ("٥×٦", "5 × 6", "٥ في ٦", "5.5 × 6.25"):
+                with self.subTest(size + end):
+                    rows = S.stated_size_rows({"brief": "فيلا دورين المجلس " + size + end, "requirements": []})
+                    self.assertEqual(1, len([r for r in rows if r["role"] == "majlis"]))
+
     def test_a_study_is_an_office(self):
         self.assertTrue(BC.in_family({"role": "study", "name": "غرفة الدراسة"}, "office"))
 

@@ -90,6 +90,7 @@
 
 # ── الصفحات العامّة: الفهرسة مسموحة صراحةً ─────────────────────────────────
 # /privacy.html بيان الخصوصية (عربي/إنجليزي)، و/terms.html شروط الاستخدام،
+# و/pricing.html الأسعار وما هو مجاني، و/help.html المساعدة،
 # و/install/ طريقة تثبيت الموقع على الجوال. كلها مدرجة في sitemap.xml.
 [[headers]]
   for = '/privacy.html'
@@ -98,6 +99,16 @@
 
 [[headers]]
   for = '/terms.html'
+  [headers.values]
+    X-Robots-Tag = "index, follow"
+
+[[headers]]
+  for = '/pricing.html'
+  [headers.values]
+    X-Robots-Tag = "index, follow"
+
+[[headers]]
+  for = '/help.html'
   [headers.values]
     X-Robots-Tag = "index, follow"
 

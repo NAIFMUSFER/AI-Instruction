@@ -252,18 +252,35 @@ def _count(value):
     return int(value) if value.isdigit() else _WORDS.get(value)
 
 
+# «عشرين في خمسة عشر» is 20 × 15 m, «خمسطعش» as he says it; never its first word alone. brief-program.mjs (TEENS) reads the same.
+_TEENS = ((r"ا?حد[اي]?", 11), (r"اثن[اي]|اثنت[اي]|ا?ثن|اطن", 12), (r"ثلا?ث?ه?", 13), (r"اربعه?", 14), (r"خمسه?", 15),
+          (r"ست?ه?", 16), (r"سبعه?", 17), (r"ثما?ن(?:يه?)?", 18), (r"تسعه?", 19))
+_TEEN = r"(?:(?:" + "|".join(w for w, _ in _TEENS) + r")(?:\s+عشره?|[تط]?عشر?))"
+_TEEN_VALUES = tuple((re.compile(r"(?:" + w + r")(?:\s+عشره?|[تط]?عشر?)"), n) for w, n in _TEENS)
+_TENS_SAID = r"(?:عشر|ثلاث|اربع|خمس|ست|سبع|ثمان|تسع)(?:ون|ين)"
+
+
+def _teen(word):
+    """11 to 19 when ``word`` says one of them in words, else None."""
+    return next((n for said, n in _TEEN_VALUES if said.fullmatch(word)), None)
+
+
 # A side said in words, as the owner speaks it (G-55): «خمسة ونص في أربعة» is 5.5 × 4,
 # «5 وربع» is 5.25. brief-program.mjs (SIDE) reads the same words.
 _HALF = {"نص": 0.5, "نصف": 0.5, "ربع": 0.25}
 # FB-05 (D1-06): a side may carry the decimal comma the owner types, «٥،٧٥» or «5,75» (one or two
 # digits after it, no space), read as 5.75. A thousands comma («1,200») is not one.
-SIDE = (r"(?:\d+(?:\.\d+|[،,]\d{1,2}(?!\d))?|(?<![\w])(?:" + _WORD + r")(?![\w]))(?:\s+و\s*(?:نصف|نص|ربع)(?![\w]))?")
+SIDE = (r"(?:\d+(?:\.\d+|[،,]\d{1,2}(?!\d))?|(?<![\w])(?:" + _TEEN + r"|(?:" + _WORD + r")(?!\s+(?:عشر|و\s*"
+        + _TENS_SAID + r"(?![\w]))))(?![\w]))(?:\s+و\s*(?:نصف|نص|ربع)(?![\w]))?")
 
 
 def _side(value):
     """The metres of a side SIDE matched: «5.5»، «خمسه ونص» (5.5)، «اربعه وربع» (4.25)."""
-    head, _, tail = value.strip().partition(" ")
-    base = float(head.replace("،", ".").replace(",", ".")) if head[:1].isdigit() else float(_WORDS[head])
+    value = value.strip()
+    teen = re.match(_TEEN + r"(?![\w])", value)
+    head, _, tail = (teen.group(0), "", value[teen.end():].strip()) if teen else value.partition(" ")
+    base = (float(head.replace("،", ".").replace(",", ".")) if head[:1].isdigit()
+            else float(_teen(head) if teen else _WORDS[head]))
     tail = tail.strip().lstrip("و").strip()
     return base + _HALF.get(tail, 0.0)
 
@@ -388,6 +405,11 @@ _SEATS = r"ل\s*\d{1,3}\s+(?:اشخاص|شخص|افراد|فرد)(?![\w])"
 _EACH = r"[،,]\s*كل\s+(?:واحد[هة]?|منها|منهما)(?:\s+(?:منها|منهما))?"
 # «مسبح (استراحة صغيرة) مقاسها 10.4 × 8.3 م» is the building's size, not the pool's.
 _BUILDING_SAID = re.compile(r"(?<![\w])(?:ال)?(?:استراحه|فيلا|مبني|عماره|منزل|بيت|ارض|مشروع|بناء)(?![\w])")
+# «٤ غرف نوم والارض ٢٠×٣٠», «صالة وارضي ١٥ في ٢٥», «غرف نوم وابعاد ارضي ٢٠×٣٠»: the size is the land's or the
+# building's, never the room's before it (visitor check 2026-12-29). «الدور الارضي» names a storey, «مجلس ارضه رخام
+# ٥×٦» a floor.
+_JOINED_SAID = re.compile(r"(?<![\w])(?:و(?:ال)?(?:استراحه|فيلا|مبني|عماره|منزل|بيت|ارض|مشروع|بناء)|(?:ال|و|وال)?(?:قطعه|بلك|بلوك)|والموقع"
+                          r"|و?ارضنا|وارض(?:ه|ها|هم)(?=\s*$)|وارضي|(?:ال|و)*(?:ابعاد|مساحه|مقاس|مقاسات|حدود|عرض|طول)\s+ارض(?:ي|ه|ها|هم))(?![\w])")
 # FB-05 (D1-06): «مجلس الرجال: 5.75 × 5.50 م» names the room before a colon and its size right after
 # it («بأربع غرف نوم: مجلس 3.6 × 4» lists rooms: the size is the majlis's), and «٤ على ٥ م» says
 # the size with «على» (read only when a unit in metres follows the second side).
@@ -406,7 +428,7 @@ _MIN_SIZE = re.compile(r"(?:^|\s)(?:" + _MIN_SIZE_WORDS + r")(?![\w])")
 _MIN_AFTER = re.compile(r"\s*(?:م|متر|مترا|امتار)?\s*(?:" + _MIN_SIZE_WORDS + r"|كحد\s+(?:ال)?ادني)(?![\w])")
 _SIZE = re.compile(_B + r"[وف]?(?P<name>" + "|".join("(?:%s)" % p for _, p, _ in _SIZE_NAMES) + r")(?:\s*:(?=\s*\d))?"
                    + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")(?:" + _SIZE_SAID + r"|" + _SEATS + r"|" + _EACH + r"|[^\d\n.،؛:])){0,24}?)(?P<a>" + SIDE + r")(?:" + _BY + r"|" + _BY_ON + r")"
-                   + r"(?P<b>" + SIDE + r")(?![\d.])")
+                   + r"(?P<b>" + SIDE + r")(?!\.?\d)")
 # A count is the count of a stated size (its size row holds it) only when the size is said
 # with it: «و3 غرف نوم وصالة عائلية ودرج 4.1 × 3.4 م» and «وصالتين ومطبخ … وغسيل 2.2 × 1.8 م»
 # are counts of their own (study corpus 2026-12-10).
@@ -886,7 +908,7 @@ _PLOT_GAP = (r"(?:(?![،,]|(?<![\w])وال(?!تي|ذي|مقاس|ابعاد|مس�
 # never a plot. Keep this out of _PLOT_GAP so no distant room pair is picked up.
 _PLOT_TENS = {"عشر": 20, "ثلاث": 30, "اربع": 40, "خمس": 50, "ست": 60, "سبع": 70, "ثمان": 80, "تسع": 90}
 _TENS = r"(?:" + "|".join(_PLOT_TENS) + r")(?:ون|ين)"
-_PLOT_DIM = r"(?:" + NUM + "|(?:(?:" + _WORD + r")\s+و\s*)?" + _TENS + "|" + _WORD + ")"
+_PLOT_DIM = r"(?:" + NUM + "|(?:(?:" + _WORD + r")\s+و\s*)?" + _TENS + "|" + _TEEN + "|(?:" + _WORD + r")(?!\s+عشر))"
 _PLOT_UNIT = r"(?:سم|سنتيمتر|cm|centimet(?:er|re)s?|مم|مليمتر|mm|millimet(?:er|re)s?|م|متر|مترا|امتار|m|met(?:er|re)s?)"
 _METRE_AFTER = re.compile(r"\s*(" + _PLOT_UNIT + r")(?![\w²2])", re.I)
 _DIRECT_PLOT = re.compile(_B + r"(?:و?ارضي|" + _PLOT_WORD + r"|plot|site)" + _E
@@ -901,6 +923,8 @@ _DIRECT_PLOT = re.compile(_B + r"(?:و?ارضي|" + _PLOT_WORD + r"|plot|site)" 
 def _plot_value(word):
     if word[:1].isdigit():
         return float(word)
+    if _teen(word):
+        return _teen(word)
     parts = re.split(r"\s+و\s*", word)
     return sum(_WORDS.get(p) or _PLOT_TENS[p[:-2]] for p in parts)
 
@@ -1470,7 +1494,7 @@ def _sizes(reader):
         # «مكتب إداري من دورين 10 × 7»: a block of storeys, not a room. «مستودع مواد غذائية
         # 50 × 36 م»: the building, not a store room. A room may still follow its first word
         # («مستودع فيه مطبخ 3 × 2 م» is the kitchen's size): the search goes on from there.
-        if _STOREYS.search(m.group("gap")) or _BUILDING_SAID.search(m.group("gap")) or (
+        if _STOREYS.search(m.group("gap")) or _BUILDING_SAID.search(m.group("gap")) or _JOINED_SAID.search(m.group("gap")) or (
                 family == "store" and not name.startswith("غرف") and m.start("name") == m.start()
                 and not _LISTED.search(reader.low[max(0, m.start() - 6):m.start()])):
             pos = m.end("name")
@@ -6407,7 +6431,7 @@ _EACH = re.compile(r"(?:^|\s)[وف]?ل?كل(?![\w])|\beach\b|\bper\b")      # «
 _COUNT_SUBJECT = {"stated_dock_count": re.compile(r"رصيف|ارصفه|(?:باب|ابواب|بوابه|بوابات)\s+(?:ال)?تحميل|dock"),
                   "stated_parking_count": re.compile(r"موقف|مواقف|parking")}
 _TO_SIZE = re.compile(r"\s*(?:م(?:تر)?\s*)?(?:الي|الى|ليصبح|لتصبح|ليكون|لتكون|to)\s*(?P<a>" + NUM + r")" + _BY
-                      + r"(?P<b>" + NUM + r")(?![\d.])")
+                      + r"(?P<b>" + NUM + r")(?!\.?\d)")
 _FOLLOWED = ("stated_room_size_m", "stated_room_count", "stated_room_area_m2", "stated_setback_m",
              "stated_parking_count", "stated_pool_size_m", "stated_dock_count", "stated_clear_height_m",
              "stated_units_per_level", "stated_plot_m", LAND_AREA, "stated_entrance_side")

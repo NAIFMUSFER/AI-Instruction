@@ -9,6 +9,9 @@
 //  - the 3D page does the same, and lists a stair asked on the east as not applied;
 //  - the 2D fallback names its two ways on and what each needs, never says generation is
 //    unavailable, and titles its warehouse «مخطط مناطق مبسّط»;
+//  - without WebGL the first page keeps its word (outside check, December 2026): the sample
+//    villa is its full plan, «جرّب بدون حساب» leads to the description, and a warehouse is
+//    drawn from its description, the very model the 3D page draws;
 //  - a zoomed 2D plan scrolls inside its own box: the page and the dialog do not.
 // The parser side is test_free_draft_honesty.mjs.
 const assert=require('node:assert/strict');
@@ -16,6 +19,7 @@ const PW=require('../../tools/pw_chromium.js');
 const G=require('./lib_guest_browser.cjs');
 const ORIGIN='https://acs-free-draft-honesty.test';
 const DESKTOP=G.SIZES.find(s=>s.name==='desktop'),PHONE=G.SIZES.find(s=>s.name==='phone');
+const WAREHOUSE='مستودع، المبنى 60×40 م بارتفاع صافي 10 م، الاستلام من الشمال برصيفين، وتخزين بالتات، والشحن من الجنوب بثلاثة أرصفة، ومكتب، بدون صيانة.';
 const BASE='عمارة سكنية 3 أدوار، عرض المبنى 20 م وعمقه 25 م، شقتين في كل دور، ';
 
 // Which boxes scroll, and which way, once the plan is zoomed.
@@ -57,12 +61,15 @@ async function studio(){
   await error.waitFor({state:'visible'});
   assert.equal(await error.textContent(),'اكتب وصف مبناك أولاً.','F: the studio says it in Arabic');
   assert.deepEqual(await page.evaluate(()=>[document.activeElement.id,document.activeElement.getAttribute('aria-invalid')]),['descText','true']);
-  // This studio draws apartment buildings alone: it asked for «مستودع 40 × 60 م», and then refused those words (checker, 27 December).
-  for(const [words,answer] of [['مساء الخير',/^لم تذكر نوع المبنى\. اكتبه مع مقاسه وعدد أدواره، مثل «عمارة سكنية/],['كبّر المسبح',/اكتب وصف عمارة سكنية كاملًا لنرسمه، أو سجّل مجانًا/]]) {
+  // What the page asks for, it draws: it once asked for «مستودع 40 × 60 م», and then refused those words (checker, 27 December).
+  for(const [words,answer] of [['مساء الخير',/^لم تذكر نوع المبنى\. اكتبه مع مقاسه وعدد أدواره، مثل «عمارة سكنية [^«]*» أو «مستودع 40 × 60 م»/],['كبّر المسبح',/اكتب وصف عمارة أو مستودع كاملًا لنرسمه، أو سجّل مجانًا/]]) {
    await page.locator('#descText').fill(words);await page.locator('#guestSoftwareSubmit').click();
    await page.waitForFunction(source=>new RegExp(source).test(document.getElementById('guestSoftwareError').textContent),answer.source).catch(()=>assert.fail(words+': '+answer));
-   assert.doesNotMatch(await error.textContent(),/مستودع/,words);
   }
+  await page.locator('#descText').fill('مستودع 40 × 60 م');await page.locator('#guestSoftwareSubmit').click();
+  await page.locator('#guestSoftwareResult').waitFor();
+  assert.equal(await page.locator('#guestSoftwareTitle').textContent(),'المستودع','the words the page itself proposes are drawn');
+  await open();
   // C: a plot too small, in a studio with no fields; the designer link carries the brief.
   const brief='عمارة سكنية 3 أدوار على أرض 20 × 25 م، شقتين في كل دور';
   await page.locator('#descText').fill(brief);
@@ -199,11 +206,121 @@ async function fallback(browser,size){
  console.log('PASS '+size.name+' 2D fallback: both ways named with what each needs, no «unavailable», the warehouse a simplified zone plan');
 }
 
+// The model the 3D page draws of the warehouse: what the page without WebGL must draw too.
+async function warehouseIn3d(browser){
+ const {context}=await G.guestContext(browser,DESKTOP,ORIGIN);
+ const {page}=await G.openGuest(context,ORIGIN,'?guest=1&new=1');
+ await page.locator('#descText').fill(WAREHOUSE);await page.locator('#genText').click();
+ await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_warehouse);
+ const model=await page.evaluate(()=>window.ACS.exportModel());
+ await context.close();
+ return model;
+}
+async function withoutWebgl(browser,size,expected){
+ const noGl=()=>{const original=HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext=function(kind,...args){return /webgl/i.test(kind)?null:original.call(this,kind,...args);};};
+ const errors=[],shot=(page,name)=>process.env.SHOT?page.screenshot({path:process.env.SHOT+'/no-webgl-'+name+'-'+size.name+'.png'}):null;
+ const narrow=async(page,where)=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,size.name+': '+where+' does not widen the page');
+ // 1. «تجوّل في الفيلا التجريبية»: the villa of the first page, its whole ground floor.
+ {
+  const {context,backend}=await G.guestContext(browser,size,ORIGIN);await context.addInitScript(noGl);
+  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(ORIGIN+'/');
+  assert.match(await page.locator('#guestIntroTrial').textContent(),/عمارة سكنية أو مستودعًا على جهازك/,'what the first page promises on the device');
+  // Pressed before the 3D is known to have failed (the phone), and after it (the desktop).
+  if(size===DESKTOP)await page.waitForFunction(()=>document.getElementById('acsGuestFallback')?.dataset.engineState==='unavailable');
+  await page.locator('#guestIntroSample').click();
+  await page.waitForFunction(()=>document.getElementById('acsGuestFallback')?.dataset.engineState==='unavailable');
+  const plan=page.locator('#guestApartmentDrawing');
+  await plan.waitFor({state:'visible'});
+  assert.equal(await page.locator('[data-plan="villa"]').getAttribute('aria-pressed'),'true',size.name+': the sample villa he asked for is the one shown');
+  assert.equal(await plan.getAttribute('src'),'/showcase/villa-plan-preview.svg');
+  await page.waitForFunction(()=>document.getElementById('guestApartmentDrawing').naturalWidth>0);
+  assert.match(await plan.getAttribute('alt'),/الدور الأرضي/);
+  assert.match(await page.locator('#guestSheetFacts').textContent(),/أرض 25 × 36 م.*الدور الأرضي فقط/,size.name+': one floor is drawn, and it says so');
+  assert.equal(await page.locator('#guestFullSheet').getAttribute('href'),'/showcase/villa-plan.svg');
+  assert.equal(await page.locator('#acsGuestFallbackPlan').isVisible(),false,size.name+': not two rectangles');
+  assert.equal(await page.locator('#guestFallbackNative').count(),0);
+  await narrow(page,'the villa');await shot(page,'villa');
+  const [sheet]=await Promise.all([page.waitForEvent('download'),page.locator('#guestSheetDownload').click()]);
+  assert.equal(sheet.suggestedFilename(),'villa-plan.svg');
+  assert.match(await page.locator('.guest-fallback-note').textContent(),/عمارتك السكنية أو مستودعك/,size.name+': the simplified draft names both buildings');
+  assert.deepEqual(backend,[]);await context.close();
+ }
+ // 2. «جرّب بدون حساب»: the description, not a list of examples; a warehouse is drawn from it.
+ {
+  const {context,backend}=await G.guestContext(browser,size,ORIGIN);await context.addInitScript(noGl);
+  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(60000);
+  await page.goto(ORIGIN+'/');
+  if(size===DESKTOP)await page.waitForFunction(()=>document.getElementById('acsGuestFallback')?.dataset.engineState==='unavailable');
+  await page.locator('#guestIntroTry').click();
+  const ready='#guestSoftwareStudio[data-recovery="complete"]';
+  await page.locator(ready).waitFor();
+  assert.ok(await page.locator('#descText').isVisible(),size.name+': he can write at once');
+  assert.match(await page.locator('#guestSoftwareScope').textContent(),/عمارة أو مستودعًا على جهازك/,size.name+': what is drawn here is said before he writes');
+  const submit=async text=>{await page.locator('#descText').fill(text);await page.locator('#guestSoftwareSubmit').click();};
+  // A building this page does not draw: both kinds it draws are named, with the way on.
+  await submit('مكتب إداري من دورين فيه قاعة اجتماعات');
+  await page.locator('#guestSoftwareError').waitFor({state:'visible'});
+  assert.match(await page.locator('#guestSoftwareError').textContent(),/العمائر السكنية والمستودعات/);
+  assert.ok(await page.locator('#guestSoftwareDesigner').isVisible());
+  // A size that may be the land's or the building's is asked with its two answers.
+  await submit('مستودع 60×40 م فيه استلام من رصيفين وتخزين بالتات وشحن من ثلاثة أرصفة');
+  await page.locator('#guestConfirmQuestion').waitFor({state:'visible'});
+  assert.match(await page.locator('#guestConfirmQuestion').textContent(),/أبعاد الأرض أم أبعاد المبنى/);
+  assert.deepEqual(await page.locator('.guest-confirm-answer').allTextContents(),['الأرض 60×40 م','المبنى 60×40 م']);
+  await page.locator('.guest-confirm-answer').last().click();
+  await page.locator('#guestSoftwareResult').waitFor();
+  assert.match(await page.locator('#descText').inputValue(),/المبنى 60×40 م\.$/);
+  // His own words again, in full: the button returns to the description he wrote.
+  await page.locator('#guestRewrite').click();
+  await page.waitForFunction(()=>document.activeElement?.id==='descText');
+  await submit(WAREHOUSE);
+  await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.excluded?.length);
+  assert.equal(await page.locator('#guestSoftwarePrompt').isVisible(),false);
+  const drawn=await page.evaluate(()=>window.ACS.exportModel());
+  assert.deepEqual(drawn.floors,expected.floors,size.name+': the same zones, doors and racks as on the 3D page');
+  assert.deepEqual([drawn.site,drawn.levels.map(l=>l.index),drawn.meta.added,drawn.meta.excluded],[expected.site,expected.levels.map(l=>l.index),expected.meta.added,expected.meta.excluded]);
+  assert.equal(await page.locator('#guestSoftwareTitle').textContent(),'المستودع');
+  assert.match(await page.locator('#guestSoftwareFacts').textContent(),/المبنى 60 × 40 م · دور واحد/);
+  assert.equal(await page.locator('#guestSoftwareViewError').isVisible(),false,size.name+': the picture is drawn');
+  // What this draft assumed is said beside the drawing, and what he ruled out is named.
+  assert.match(await page.locator('#guestChangeNote').textContent(),/لم تذكر أبعاد الأرض، فرسمنا ساحة شاحنات 12 م/);
+  await shot(page,'warehouse');
+  await page.locator('#guestSoftwareReport summary').click();
+  const report=await page.locator('#guestSoftwareReport').innerText();
+  for(const said of ['أرصفة الاستلام (2)','أرصفة الصادر (3)','9 باب أفراد ومخرج طوارئ','الارتدادات النظامية غير مطبّقة','ورشة الصيانة'])assert.ok(report.includes(said),size.name+': the report says «'+said+'»');
+  await narrow(page,'the warehouse');await shot(page,'warehouse-report');
+  await page.locator('#guestPlan').click();
+  await page.locator('#guestPlanDialog[open] svg').waitFor();
+  const names=await page.evaluate(()=>[...document.querySelectorAll('#guestPlanRoom option')].map(o=>o.textContent).slice(1));
+  for(const name of ['أرصفة الاستلام','أرصفة الصادر','تخزين بالتات'])assert.ok(names.some(n=>n.includes(name)),size.name+': «'+name+'» on the plan: '+names.join(' / '));
+  assert.match(await page.locator('#guestPlanDialog').innerText(),/مخطط مناطق مبسّط/);
+  await shot(page,'warehouse-plan');await page.locator('#guestPlanClose').click();
+  // Kept on this device, with what was assumed.
+  await page.waitForFunction(()=>document.getElementById('guestSaveStatus').textContent==='محفوظ على هذا الجهاز');
+  await page.reload();await page.locator(ready).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.ACS.exportModel()),drawn);
+  assert.ok(await page.locator('#guestSoftwareReport').isVisible());
+  // Words that name no part of it draw the ready sample; more storeys than one are not drawn: both said.
+  await page.locator('#guestRewrite').click();
+  await submit('مستودع من دورين');
+  await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_warehouse?.sample===true);
+  assert.match(await page.locator('#guestChangeNote').textContent(),/^لم نجد في وصفك أقسامًا تكفي لرسم مستودعك، فعرضنا مستودعًا نموذجيًا.*طلبت دورين، وترسم المسودة المجانية المستودع بدور واحد/);
+  await shot(page,'warehouse-sample');
+  assert.deepEqual(backend,[]);await context.close();
+ }
+ assert.deepEqual(errors,[]);
+ console.log('PASS '+size.name+' without WebGL: the villa is its full plan, the trial leads to the description, and a warehouse is drawn as on the 3D page with what was assumed');
+}
+
 (async()=>{
  await studio();
  const browser=await PW.launch();
  try{
   await page3d(browser);
   for(const size of [DESKTOP,PHONE])await fallback(browser,size);
+  const warehouse=await warehouseIn3d(browser);
+  for(const size of [DESKTOP,PHONE])await withoutWebgl(browser,size,warehouse);
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exit(1);});

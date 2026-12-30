@@ -61,9 +61,9 @@ async function guest(recovery, interact, scope = 'acs_guest_project_v2', device 
   const { OTHER_BUILDING } = await import('../../public/app/generated/building-words.mjs');
   // And its reading of a type closed during the trial (FB-01), which a failed generation asks first.
   const { closedRequest, closedMessage } = await import('../../public/app/core/building-type.mjs');
-  const { carryGuestBrief } = await import('../../public/app/ui/guest-brief-transfer.mjs');
+  const { carryGuestBrief, returnGuestBrief } = await import('../../public/app/ui/guest-brief-transfer.mjs');
   const { decide, reviewBrief, splitDecisions } = await import('../../public/app/core/brief-decisions.mjs');
-  vm.runInNewContext(source, { document, CHANGE_SCOPE: '', installBackStep() {}, installConfirmCard: () => ({ hide() {}, edit() {}, confirm() {}, ask() {}, askConflict() {}, open: false }), carryGuestBrief, decide, reviewBrief, splitDecisions, window: { history: {state:null}, addEventListener: (name, callback) => events.set(name, callback), ACS, ACS_AUTH: { storageScope: () => scope } }, navigator: device, innerWidth: 1440, setTimeout, clearTimeout, journey: () => false, OTHER_BUILDING, closedRequest, closedMessage, CHANGES_HERE: '' });
+  vm.runInNewContext(source, { document, CHANGE_SCOPE: '', installBackStep() {}, installConfirmCard: () => ({ hide() {}, edit() {}, confirm() {}, ask() {}, askConflict() {}, open: false }), carryGuestBrief, returnGuestBrief, decide, reviewBrief, splitDecisions, window: { history: {state:null}, addEventListener: (name, callback) => events.set(name, callback), ACS, ACS_AUTH: { storageScope: () => scope } }, navigator: device, innerWidth: 1440, setTimeout, clearTimeout, journey: () => false, OTHER_BUILDING, closedRequest, closedMessage, CHANGES_HERE: '' });
   const ready = boot();
   if (interact) ACS.guestWorkspace.sample('warehouse');
   release(recovery);

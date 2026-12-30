@@ -304,7 +304,8 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   const choices=el('section',null,null,'cw-brief-review');choices.id='cwClarifications';
   read.before(choices);choices.hidden=true;
   const decisions=installDecisions(choices,brief,{
-    context:()=>({units:$('cwUnits')?.value,unitsScope:$('cwUnitsScope')?.value,levels:$('cwLevels')?.value}),
+    context:()=>({units:$('cwUnits')?.value,unitsScope:$('cwUnitsScope')?.value,levels:$('cwLevels')?.value,
+      landKnown:Number($('cwWidth')?.value)>0&&Number($('cwDepth')?.value)>0}),
     onScope(n,scope){
       if(!$('cwUnits')||!$('cwUnitsScope'))return;
       $('cwUnits').value=String(n);$('cwUnitsScope').value=scope;
@@ -316,6 +317,8 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     }
   });
   const clarify=decisions.render;
+  // The boxes of the land and the storeys answer questions of the description too: their count follows them.
+  for(const id of ['cwWidth','cwDepth','cwLevels'])$(id)?.addEventListener('change',()=>clarify());
   function syncCount(){
     const length=briefLength(brief.value),limit=briefLimit();
     const near=Number.isInteger(limit)&&length>=limit*0.9,over=Number.isInteger(limit)&&length>limit;
@@ -505,6 +508,13 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     draft();
   });
   return {
+    // A visitor's own words put in the empty box, or taken out of it again, as if typed; the
+    // ready designs give way to them (ui/guest-brief-transfer.mjs).
+    setGuestBrief(text){
+      first.hidden=true;brief.value=text;
+      brief.dispatchEvent(new Event('input',{bubbles:true}));
+      syncFirst(designed);
+    },
     offerGuestCopy(text){
       const box=guestCopy=el('details',null,starterGroup);
       el('summary','وصف الزائر متاح للنسخ. احتفظنا بوصف مشروعك الحالي.',box);

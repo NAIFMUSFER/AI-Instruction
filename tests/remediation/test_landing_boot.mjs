@@ -46,6 +46,10 @@ assert.deepEqual(decide(site), {guest: true, landing: true, preload: 'preload:im
 assert.deepEqual(decide(site + '?guest=1'), {guest: true, landing: false, preload: ''}, 'our own link opens straight in');
 assert.deepEqual(decide(site + '?example=apartment-20x25'), {guest: true, landing: false, preload: ''});
 assert.deepEqual(decide(site + '?intro=1'), {guest: true, landing: true, preload: 'preload:image:high'}, 'the preview');
+// «الرئيسية» on the site's other pages is «/?intro=1» (outside check 2026-12-29): always the first page.
+assert.deepEqual(decide(site + '?intro=1', {local: {acs_intro_seen_v3: '1', acs_guest_has_project_v2: '1'}, session: {acs_intro_left_v2: '1'}}),
+  {guest: true, landing: true, preload: 'preload:image:high'}, 'after an earlier visit, left in this one, with a project saved');
+assert.deepEqual(decide(site + '?intro=1', {local: {acs_supabase_session_v1: '{}'}}), {guest: false, landing: false, preload: ''}, 'a signed-in customer keeps his workspace');
 assert.deepEqual(decide(site + '?signin=1'), {guest: false, landing: false, preload: ''}, 'sign-in draws its card');
 assert.deepEqual(decide(site + '?studio=1'), {guest: false, landing: false, preload: ''}, 'a customer\'s model tools are left to engine-guard.js');
 assert.deepEqual(decide(site + '?code=abc'), {guest: false, landing: false, preload: ''}, 'a Google sign-in callback');

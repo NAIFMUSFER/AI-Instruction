@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {roomSizes, sizeShown} from '../../public/app/core/brief-program.mjs';
+import {roomSizes, sizeShown, sizeSides} from '../../public/app/core/brief-program.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let passed = 0;
@@ -54,6 +54,16 @@ check('two kitchens and two living rooms keep their own words: no two rows share
   assert.equal(majlis[0][3], 'مقاس مجلس رجال');
 });
 
+check('a size after «والارض» or «والمبنى» is the land\'s or the building\'s, never the room\'s before it', () => {
+  const none = same(['فيلا دورين ٤ غرف نوم والارض ٢٠×٣٠ متر', 'فيلا دورين مجلس وصالة ومطبخ والارض ٢٠ في ٣٠ متر', 'فيلا فيها صالة كبيرة وارضي ١٥ في ٢٥ متر',
+    'فيلا مجلس وصالة والقطعة ٢٠×٣٠', 'فيلا ٥ غرف نوم والموقع ٢٠ في ٢٥', 'فيلا مجلس وصالة والمبنى ١٥ في ٢٠', 'فيلا صالة وارضنا ٢٠ في ٣٠',
+    'فيلا ٥ غرف نوم وابعاد ارضي ٢٠×٣٠ متر', 'فيلا ٥ غرف نوم قطعة ٢٠×٣٠ متر', 'فيلا ٥ غرف نوم والبلك ٢٠×٣٠ متر']);
+  assert.deepEqual(none, none.map(() => []));
+  const kept = same(['فيلا ٤ غرف نوم ٤×٥ والارض ٢٠×٣٠ متر', 'فيلا غرفة نوم بالدور الارضي ٤×٥', 'فيلا غرفة نوم في الدور الأرضي مقاسها ٤ × ٥ م', 'فيلا مجلس أرضيته رخام ٥ × ٦ م',
+    'فيلا دورين مجلس ارضه رخام ٥×٦ متر', 'فيلا فيها صالة ارضها بورسلان ٥×٦ متر', 'فيلا مجلس وابعاده ٥×٦ متر', 'فيلا مجلس ٥×٦ متر والموقع ٢٠×٣٠ متر']);
+  assert.deepEqual(kept.map(rows => rows.map(r => r[1])), [[[4, 5]], [[4, 5]], [[4, 5]], ...Array(5).fill([[5, 6]])]);
+});
+
 check('«غرفة ضيفة» is the guest room, and a bulleted store is one room of the list', () => {
   const briefs = ['فيلا دورين.\n- غرفة ضيفة أو غرفة لكبار السن بمقاس 5 × 5.5 متر.',
     'فيلا دورين.\n- مخزن مؤن مستقل بمقاس 3 × 3 أمتار.'];
@@ -80,6 +90,13 @@ check('a minimum is kept by a larger room, never by a smaller one; an exact size
     [{sides: [3, 3], bound: 'min'}, [2.8, 4]], [{sides: [4.5, 5], bound: 'min'}, [5.2, 4.4]],
     [{sides: [5, 6]}, [6, 5]], [{sides: [5, 6]}, [6.5, 5]]]);
   assert.deepEqual(kept, [true, true, false, false, true, false]);
+});
+
+check('a size at the end of a sentence is read, with or without its unit', () => {
+  for (const end of ['.', '. ما ابي قبو', '. المسبح كبير', '.\nو٤ غرف نوم', '؛ بدون قبو', '، بدون قبو', ' م. بدون قبو']) for (const size of ['٥×٦', '5 × 6', '٥ في ٦', '5.5 × 6.25'])
+    assert.equal(roomSizes('فيلا دورين المجلس ' + size + end).filter(r => r.role === 'majlis').length, 1, size + end);
+  // a decimal is not cut in two
+  assert.deepEqual(sizeSides(roomSizes('فيلا دورين المجلس 5.5 × 6.25. المطبخ 4 × 4')[0]), [5.5, 6.25]);
 });
 
 check('what has no room of its own to hold it stays listed as unread, never guessed', () => {

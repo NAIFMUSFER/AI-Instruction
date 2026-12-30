@@ -93,6 +93,13 @@
     </div>
     <div class="guest-intro-foot">
       <p class="guest-intro-note">مجاني خلال الإطلاق التجريبي · التصميم مبدئي ويحتاج اعتماد مكتب هندسي مرخّص قبل التنفيذ.</p>
+      <nav class="guest-intro-links" aria-label="الأسعار والمساعدة وسياسات الموقع">
+        <a href="/pricing.html">الأسعار</a>
+        <a href="/help.html">المساعدة</a>
+        <a href="/privacy.html#contact">تواصل معنا</a>
+        <a href="/terms.html">الشروط</a>
+        <a href="/privacy.html">الخصوصية</a>
+      </nav>
       <a id="guestIntroInstall" href="/install/">ثبّت التطبيق على جوالك</a>
     </div>
   </div>
@@ -132,6 +139,8 @@
     <div class="auth-brand cube-wordmark"><span><span lang="en" dir="ltr">ACS Cube</span> · استوديو البناء</span></div>
     <h1 id="acsAuthTitle" tabindex="-1">تسجيل الدخول</h1>
     <p id="acsAuthLead" class="auth-lead">تابع مشاريعك وافتح تصاميمك من أي جهاز.</p>
+    <p id="acsAuthKept" class="auth-kept" hidden></p>
+    <p id="acsAuthFree" class="auth-free" hidden>أول تصميم كامل بالمصمم الذكي مجاني، ولا يُطلب منك أي دفع في الفترة التجريبية. اقرأ <a href="/terms.html">شروط الاستخدام</a> قبل إنشاء الحساب.</p>
     <div id="acsAuthOfficial" class="auth-official" hidden>
       <p>هذه نسخة معاينة من الموقع. تسجيل الدخول متاح على الموقع الرسمي.</p>
       <a id="acsAuthOfficialLink">الانتقال إلى الموقع الرسمي</a>
@@ -165,6 +174,8 @@
     <div class="auth-or" aria-hidden="true">أو</div>
     <p class="auth-guest-option"><a id="acsAuthGuestLink" href="/?guest=1">متابعة بدون حساب</a></p>
     <nav class="auth-privacy" aria-label="المساعدة وسياسات الموقع">
+      <a href="/pricing.html">الأسعار</a>
+      <a href="/help.html">المساعدة</a>
       <a href="/terms.html">شروط الاستخدام</a>
       <a href="/privacy.html">الخصوصية وحفظ البيانات</a>
       <a id="acsContactOpen" href="/privacy.html#contact">تواصل معنا</a>
@@ -720,12 +731,12 @@
 
 <!-- ===== END ACS WORKSPACE DOM ===== -->
 <!-- ===== ACS RENDER DOM (generated) ===== -->
-<aside class="rv-panel" id="rvPanel" role="dialog" aria-label="Visualisation"
+<div class="rv-panel" id="rvPanel" role="dialog" aria-label="المعاينة المرئية"
   aria-modal="false" data-rv="panel">
   <div class="rv-head">
     <h3 id="rvTitle">Visualize</h3>
     <span class="acs-u-11"></span>
-    <button class="rv-btn" id="rvClose" aria-label="Close visualisation">✕</button>
+    <button class="rv-btn" id="rvClose" aria-label="إغلاق المعاينة المرئية">✕</button>
   </div>
   <div class="rv-body" id="rvBody"></div>
   <div class="rv-foot">
@@ -734,19 +745,19 @@
     <button class="rv-btn" id="rvCompare" data-rv-action="compare">Compare</button>
     <button class="rv-btn" id="rvExport" data-rv-action="export">Export</button>
   </div>
-</aside>
-<div class="rv-view" id="rvView" role="dialog" aria-label="Render output">
+</div>
+<div class="rv-view" id="rvView" role="dialog" aria-label="نتيجة التصيير">
   <div class="box" id="rvViewBox"></div>
 </div>
 
 <!-- ===== END ACS RENDER DOM ===== -->
 <!-- ===== ACS BIM DOM (generated) ===== -->
-<aside class="bx-panel" id="bxPanel" role="dialog" aria-label="BIM exchange"
+<div class="bx-panel" id="bxPanel" role="dialog" aria-label="تبادل نماذج معلومات البناء"
   data-bx="panel">
   <div class="bx-head">
     <h3 id="bxTitle">BIM / Exchange</h3>
     <span class="acs-u-11"></span>
-    <button class="bx-btn" id="bxClose" aria-label="Close BIM exchange">✕</button>
+    <button class="bx-btn" id="bxClose" aria-label="إغلاق تبادل نماذج معلومات البناء">✕</button>
   </div>
   <div class="bx-body" id="bxBody"></div>
   <div class="bx-foot">
@@ -757,16 +768,16 @@
     <button class="bx-btn" id="bxProposals" data-bx-action="proposals">Proposals</button>
     <button class="bx-btn" id="bxRoundtrip" data-bx-action="roundtrip">Round-trip</button>
   </div>
-</aside>
+</div>
 
 <!-- ===== END ACS BIM DOM ===== -->
 <!-- ===== ACS DOCS DOM (generated) ===== -->
-<aside class="dc-panel" id="dcPanel" role="dialog" aria-label="Documentation"
+<div class="dc-panel" id="dcPanel" role="dialog" aria-label="التوثيق"
   data-dc="panel">
   <div class="dc-head">
     <h3 id="dcTitle">Documentation</h3>
     <span class="acs-u-11"></span>
-    <button class="dc-btn" id="dcClose" aria-label="Close documentation">✕</button>
+    <button class="dc-btn" id="dcClose" aria-label="إغلاق التوثيق">✕</button>
   </div>
   <div class="dc-body" id="dcBody"></div>
   <div class="dc-foot">
@@ -777,23 +788,23 @@
     <button class="dc-btn" id="dcRegenerate" data-dc-action="REGENERATE">Regenerate</button>
     <button class="dc-btn pri" id="dcExport" data-dc-action="EXPORT">Export</button>
   </div>
-</aside>
+</div>
 
 <!-- ===== END ACS DOCS DOM ===== -->
 <!-- ===== ACS PBR DOM (generated) ===== -->
-<aside class="pq-panel" id="pqPanel" role="dialog" aria-label="Visual quality"
+<div class="pq-panel" id="pqPanel" role="dialog" aria-label="جودة العرض"
   data-pq="panel">
   <div class="pq-head">
     <h3 id="pqTitle">Visual quality</h3>
     <span class="acs-u-11"></span>
-    <button class="pq-btn" id="pqClose" aria-label="Close visual quality">✕</button>
+    <button class="pq-btn" id="pqClose" aria-label="إغلاق جودة العرض">✕</button>
   </div>
   <div class="pq-body" id="pqBody"></div>
   <div class="pq-foot">
     <button class="pq-btn pri" id="pqApply" data-pq-action="APPLY">Apply</button>
     <button class="pq-btn" id="pqCapture" data-pq-action="CAPTURE">Screenshot</button>
   </div>
-</aside>
+</div>
 
 <!-- ===== END ACS PBR DOM ===== -->
 <!-- ===== ACS ARCH DETAIL DOM (generated) ===== -->

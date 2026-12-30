@@ -181,6 +181,8 @@ body.acs-member-open :is(#guestExport,#guestPlanPicture,#guestPlanDownload,#bGlb
   #guestStartDialog { margin-block-end:0; width:100%; max-width:100%; max-height:88dvh; border-radius:20px 20px 0 0; padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px)); }
   body.acs-guest #camBar { top: auto; }
   body.acs-guest #left.open { z-index: 35; }
+  /* «•••» opened while the panel is up: its menu lies over the panel, not behind it */
+  body.acs-guest #acsGuestBanner:has(#guestOptions[open]) { z-index: 36; }
   /* On a short phone (390 × 664) the open sheet covered the lower edge of the project
      bar and its buttons («العودة إلى مشروعي», «المخطط»). It now stops under the bar. */
   body.acs-guest #left { height: min(78vh, calc(100vh - 176px - env(safe-area-inset-bottom,0px))); height: min(78dvh, calc(100dvh - 176px - env(safe-area-inset-bottom,0px))); }
@@ -229,6 +231,18 @@ body.acs-member-open :is(#guestExport,#guestPlanPicture,#guestPlanDownload,#bGlb
     flex-wrap:wrap;
     justify-content:center;
   }
+}
+/* Outside check 2026-12-29: on a desktop the tools were icons alone, named only to a mouse that
+   waits. Where the row fits beside the panel, the words of the phone's sheet stand under them. */
+@media (min-width:1340px) and (min-height:600px) {
+  /* one row whatever the device's letters: a name too wide for it takes two lines */
+  body.acs-guest #camBar { left:calc(50% - 180px); width:max-content; max-width:calc(100% - 380px); flex-wrap:nowrap; align-items:stretch; justify-content:center; }
+  body.acs-guest #camBar button { display:flex; flex:0 1 auto; flex-direction:column; align-items:center; justify-content:center; gap:4px; width:auto; min-width:44px; height:auto; min-height:52px; padding:4px 5px; }
+  body.acs-guest #camBar button > svg { flex:none; }
+  body.acs-guest #camBar .sep { flex:none; align-self:center; }
+  body.acs-guest #camBar .cam-label { display:block; font:600 12px/1.3 var(--ui-font); color:var(--ui-text); white-space:normal; text-align:center; }
+  /* the measured length stands under the row, not over its names */
+  body.acs-guest #measHUD { top:calc(max(88px,var(--guest-under,0px)) + 88px); left:calc(50% - 180px); }
 }
 /* A phone held sideways: a second row of tools took a quarter of its height, so the row scrolls
    sideways instead, as the line of rooms does. */

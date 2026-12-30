@@ -95,12 +95,12 @@ CSS = r""".rv-panel{position:fixed;inset-block:0;inset-inline-end:0;width:min(94
 .rv-placeholder{padding:20px;color:#333}
 """
 
-DOM = r"""<aside class="rv-panel" id="rvPanel" role="dialog" aria-label="Visualisation"
+DOM = r"""<div class="rv-panel" id="rvPanel" role="dialog" aria-label="المعاينة المرئية"
   aria-modal="false" data-rv="panel">
   <div class="rv-head">
     <h3 id="rvTitle">Visualize</h3>
     <span class="acs-u-11"></span>
-    <button class="rv-btn" id="rvClose" aria-label="Close visualisation">✕</button>
+    <button class="rv-btn" id="rvClose" aria-label="إغلاق المعاينة المرئية">✕</button>
   </div>
   <div class="rv-body" id="rvBody"></div>
   <div class="rv-foot">
@@ -109,8 +109,8 @@ DOM = r"""<aside class="rv-panel" id="rvPanel" role="dialog" aria-label="Visuali
     <button class="rv-btn" id="rvCompare" data-rv-action="compare">Compare</button>
     <button class="rv-btn" id="rvExport" data-rv-action="export">Export</button>
   </div>
-</aside>
-<div class="rv-view" id="rvView" role="dialog" aria-label="Render output">
+</div>
+<div class="rv-view" id="rvView" role="dialog" aria-label="نتيجة التصيير">
   <div class="box" id="rvViewBox"></div>
 </div>
 """

@@ -125,7 +125,7 @@ def main():
             if path.startswith('public/guest-plans/') and path.endswith('.svg'):
                 row['generated_from'] = 'tools/build_guest_apartment_plans.py;public/app/core/local-apartment.mjs;acs_arch.py;acs_visual.py;public/app/ui/guest-floor-plan.mjs'
             if path == 'public/app/boot/engine-guard.js':
-                row['generated_from'] = 'Embedded public schematics only: tools/build_guest_schematics.py;docs/delivery/2026-11-10/fixtures/{villa,warehouse,manifest}.json'
+                row['generated_from'] = 'Embedded public schematics only: tools/build_guest_schematics.py;docs/delivery/2026-11-10/fixtures/{warehouse,manifest}.json'
     target = output / 'file-coverage.csv'
     # Self and aggregate metadata are included with no circular content hash.
     for row in rows:

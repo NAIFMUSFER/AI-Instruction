@@ -84,13 +84,13 @@ async function run(browser, width) {
     await page.locator('#descText').fill('فيلا مساحة ٢٠ في ٢٥');
     await ask.click();
     await modal.getByRole('button',{name:'الأرض بالمتر'}).click();
-    await modal.locator('[data-question=villaLevels]').waitFor();
+    await modal.locator('[data-question=streetSide]').waitFor();
     await page.keyboard.press('Escape');
     await modal.waitFor({state:'hidden'});
     assert.ok(await ask.isVisible(), 'Escape did not close the underlying drawer');
     assert.match(await page.locator('#descText').inputValue(),/نطاق القياس: الأرض/);
     await ask.click();
-    await modal.locator('[data-question=villaLevels]').waitFor();
+    await modal.locator('[data-question=streetSide]').waitFor();
     await modal.getByRole('button',{name:'إغلاق',exact:true}).click();
     assert.equal(await page.evaluate(() => window.ACS.exportModel()), null);
 
@@ -102,6 +102,10 @@ async function run(browser, width) {
     await levels.fill('3');
     await ask.click();
     await modal.getByRole('button',{name:/المبنى كله/}).click();
+    for(const id of ['dimensionScope','streetSide']){  // the land and the street, each may be skipped
+      await modal.locator('[data-question='+id+']').waitFor();
+      await modal.getByRole('button',{name:'تخطّي',exact:true}).click();
+    }
     await modal.getByRole('button',{name:'تم',exact:true}).click();
     assert.equal(await account.count(),0);
     await levels.fill('4');
@@ -207,13 +211,15 @@ async function run(browser, width) {
     await open(page);
     await generate(page, 'عمارة سكنية في بريدة، عرض الأرض ٢٥ م وعمق الأرض ٣٠ م، والمبنى ٢٠×٢٥، ثلاث أدوار مع الأرضي، شقتين في كل دور، وغرفة غسيل على السطح وخزان علوي ومظلة');
     // Only the plot was labelled in metres. Get positive confirmation
-    // for the footprint, and leave the optional boundary undecided.
+    // for the footprint, and leave the optional street and boundary undecided.
     const questions = page.locator('#guestClarifications dialog[open]');
     await questions.locator('[data-question="measureUnit"]').waitFor();
     assert.equal(await page.evaluate(() => window.ACS.exportModel()), null);
     await questions.getByRole('button', {name:'نعم، بالمتر'}).click();
-    await questions.locator('[data-question="boundary"]').waitFor();
-    await questions.getByRole('button', {name:'تخطّي'}).click();
+    for (const id of ['streetSide','boundary']) {
+      await questions.locator('[data-question="'+id+'"]').waitFor();
+      await questions.getByRole('button', {name:'تخطّي'}).click();
+    }
     await questions.getByRole('button', {name:'تم', exact:true}).click();
     assert.equal(await page.evaluate(() => window.ACS.exportModel()), null);
     await page.locator('#genText').click();

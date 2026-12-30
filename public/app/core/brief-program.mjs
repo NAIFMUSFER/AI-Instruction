@@ -163,10 +163,15 @@ const building='(?:المبنى|العمار[ةه]|البناء|البناي[ة�
 // the original words to preserve the exact quote and offsets sent with the brief.
 const tens = {عشر: 20, ثلاث: 30, اربع: 40, خمس: 50, ست: 60, سبع: 70, ثمان: 80, تسع: 90};
 const tensWord = `(?:${Object.keys(tens).join('|')})(?:ون|ين)`;
+// «عشرين في خمسة عشر» is 20 × 15, «خمسطعش» as he says it; never its first word alone (acs_brief_check._TEEN).
+const TEENS = [['ا?حد[اى]?|احدي', 11], ['اثن[ايى]|اثنت[ايى]|ا?ثن|اطن', 12], ['ثلا?ث?[ةه]?', 13], ['اربع[ةه]?', 14], ['خمس[ةه]?', 15], ['ست?[ةه]?', 16], ['سبع[ةه]?', 17], ['ثما?ن(?:ي[ةه]?)?', 18], ['تسع[ةه]?', 19]];
+const teenWord = `(?:(?:${TEENS.map(([w]) => w).join('|')})(?:\\s+عشر[ةه]?|[تط]?عشر?))`;
+const teenOf = word => TEENS.find(([w]) => new RegExp(`^(?:${w})(?:\\s+عشر[ةه]?|[تط]?عشر?)$`, 'u').test(word))?.[1];
 const digitWord = `(?:واحد[ةه]?|اثنان|اثنين|${Object.keys(bedroomWords).filter(k=>bedroomWords[k]<10).join('|')})`;
-const dimensionNumber = `(?:${N}|(?:${digitWord}\\s+و\\s*)?${tensWord}|عشر[هة]?|${digitWord})`;
+const dimensionNumber = `(?:${N}|(?:${digitWord}\\s+و\\s*)?${tensWord}|${teenWord}|عشر[هة]?|${digitWord}(?!\\s+عشر))`;
 function dimensionValue(word) {
   if (/^[0-9]/u.test(word)) return Number(word);
+  if (teenOf(word)) return teenOf(word);
   const [a,b] = word.split(/\s+و\s*/u);
   return (SIZE_COUNT_WORDS[a] || tens[a.slice(0,-2)]) + (b ? tens[b.slice(0,-2)] : 0);
 }
@@ -232,15 +237,15 @@ const patterns=[
   ...namedSides('site',
     `(?:عرض\\s+${site}|${plotSideSite}\\s+(?:ب?عرض(?:ها)?|width))`,
     `(?:عمق\\s+${site}|${plotSideSite}\\s+(?:ب?عمق(?:ها)?|depth))`,'ها'),
-  ['level_count',`عدد\\s+(?:الادوار|الطوابق)\\s*[:=]?\\s*(?<n>${N})(?![0-9.])`],
+  ['level_count',`عدد\\s+(?:الادوار|الطوابق)\\s*[:=]?\\s*(?<n>${N})(?!\\.?[0-9])`],
   ['level_count',`(?<![\\p{L}\\p{N}.])(?:و)?(?<n>${N})\\s*(?:ادوار|طوابق|floors?|storeys?|stories)(?![\\p{L}\\p{N}])`],
   // «برج سكني 46 دور»: a count from eleven up takes the singular (acs_brief_check._LEVELS_SAID).
   ['level_count',`(?<![\\p{L}\\p{N}.])(?:و)?(?<n>1[1-9]|[2-9][0-9])\\s+(?:دور|طابق)(?![\\p{L}\\p{N}])`],
   ['room_count',`(?<![\\p{L}\\p{N}.])(?:و\\s*)?(?<n>${N})\\s+(?:غرف(?:ة|ه)?\\s+نوم|bedrooms?)(?![\\p{L}\\p{N}])`,'bedroom'],
   ['room_count',`(?<![\\p{L}\\p{N}.])(?<n>${N})\\s+(?:مكاتب|offices?)(?![\\p{L}\\p{N}])`,'office'],
   ['room_count',`(?<![\\p{L}\\p{N}.])(?<n>${N})\\s+(?:مطابخ|kitchens?)(?![\\p{L}\\p{N}])`,'kitchen'],
-  ['dock_count',`عدد\\s+الارصفه?\\s*[:=]?\\s*(?<n>${N})(?![0-9.])`],
-  ['dock_count',`عدد\\s+الارصفة\\s*[:=]?\\s*(?<n>${N})(?![0-9.])`],
+  ['dock_count',`عدد\\s+الارصفه?\\s*[:=]?\\s*(?<n>${N})(?!\\.?[0-9])`],
+  ['dock_count',`عدد\\s+الارصفة\\s*[:=]?\\s*(?<n>${N})(?!\\.?[0-9])`],
   ['dock_count',`(?<![\\p{L}\\p{N}.])(?:و\\s{0,2})?(?<n>${N})\\s+(?:ارصفه|ارصفة|docks?)(?![\\p{L}\\p{N}])`],
   ['min_rack_group_count',`(?:على\\s+الاقل|at\\s+least)\\s+(?<n>${N})\\s+(?:مجموعات\\s+رفوف|rack\\s+groups?)(?![\\p{L}\\p{N}])`],
 ];
@@ -443,7 +448,9 @@ const SEATS = 'ل[ـ]*\\s*[0-9]{1,3}\\s+(?:اشخاص|شخص|افراد|فرد)(
 // «غرفتي نوم، كل واحدة نحو 3.5 × 4 م»: the size is each of those rooms' (final audit 2026-12-11,
 // M-1: it was read nowhere and the free draft drew them 4.18 × 6.27 m). acs_brief_check._EACH.
 const EACH = '[،,]\\s*كل\\s+(?:واحد[هة]?|منها|منهما)(?:\\s+(?:منها|منهما))?';
-const BUILDING_SAID = new RegExp(`(?<![\\p{L}\\p{N}_])(?:ال)?(?:استراح${TA}|فيلا|مبن[يى]|عمار${TA}|منزل|بيت|ارض|مشروع|بناء)(?![\\p{L}\\p{N}_])`, 'u');
+// «٤ غرف نوم والارض ٢٠×٣٠», «وابعاد ارضي ٢٠×٣٠» (_JOINED_SAID); «الدور الارضي» names a storey, «مجلس ارضه رخام ٥×٦» a floor.
+const BUILDING_SAID = new RegExp(`(?<![\\p{L}\\p{N}_])(?:و?(?:ال)?(?:استراح${TA}|فيلا|مبن[يى]|عمار${TA}|منزل|بيت|ارض|مشروع|بناء)|(?:ال|و|وال)?(?:قطع${TA}|بلك|بلوك)|والموقع`
+  + `|و?ارضنا|وارض(?:ه|ها|هم)(?=\\s*$)|وارضي|(?:ال|و)*(?:ابعاد|مساح${TA}|مقاس|مقاسات|حدود|عرض|طول)\\s+ارض(?:ي|ه|ها|هم))(?![\\p{L}\\p{N}_])`, 'u');
 // «مكتب إداري من دورين 10 × 7 م» is a block of storeys, not a room (acs_brief_check._STOREYS);
 // «مستودع مواد غذائية 50 × 36 م» opening a brief is the building, a store room only in a list (_LISTED).
 const STOREY_COUNT = `واحد${TA}?|اثن(?:ان|ين|تان|تين)|ثلاث${TA}?|اربع${TA}?|خمس${TA}?|ست${TA}?|سبع${TA}?|ثمان(?:ي${TA}|ي)?|تسع${TA}?|عشر${TA}?`;
@@ -458,10 +465,10 @@ const SPOKEN_SIDE = Object.keys(SIZE_COUNT_WORDS).sort((a, b) => b.length - a.le
 // FB-05 (D1-06): a side may carry the decimal comma, «٥،٧٥» or «5,75» (one or two digits, no space);
 // a thousands comma («1,200») is not one (acs_brief_check.SIDE).
 const SIDE_N = '[0-9]+(?:\\.[0-9]+|[،,][0-9]{1,2}(?![0-9]))?';
-const SIDE = `(?:${SIDE_N}|(?<![\\p{L}\\p{N}_])(?:${SPOKEN_SIDE})(?![\\p{L}\\p{N}_]))(?:\\s+و\\s*(?:نصف|نص|ربع)(?![\\p{L}\\p{N}_]))?`;
+const SIDE = `(?:${SIDE_N}|(?<![\\p{L}\\p{N}_])(?:${teenWord}|(?:${SPOKEN_SIDE})(?!\\s+(?:عشر|و\\s*${tensWord}(?![\\p{L}]))))(?![\\p{L}\\p{N}_]))(?:\\s+و\\s*(?:نصف|نص|ربع)(?![\\p{L}\\p{N}_]))?`;
 const HALF = {نص: 0.5, نصف: 0.5, ربع: 0.25};
-const sideOf = v => { const [head, ...rest] = v.trim().split(/\s+/u), tail = rest.join(' ').replace(/^و\s*/u, '');
-  return (/^[0-9]/u.test(head) ? Number(head.replace(/[،,]/u, '.')) : SIZE_COUNT_WORDS[head]) + (HALF[tail] || 0); };
+const sideOf = v => { const teen = new RegExp(`^${teenWord}(?![\\p{L}])`, 'u').exec(v.trim()), [head, ...rest] = teen ? [teen[0], ...v.trim().slice(teen[0].length).trim().split(/\s+/u)] : v.trim().split(/\s+/u), tail = rest.join(' ').replace(/^و\s*/u, '');
+  return (/^[0-9]/u.test(head) ? Number(head.replace(/[،,]/u, '.')) : teen ? teenOf(head) : SIZE_COUNT_WORDS[head]) + (HALF[tail] || 0); };
 // «12x14 ft»، «16 × 20 قدم» (G-59): feet, shown converted to metres (acs_brief_check._FEET).
 const FOOT_M = 0.3048, FEET = /^\s*(?:ft|feet|foot|قدم|اقدام)(?![\p{L}\p{N}_])/iu;
 // FB-05 (D1-06): «مجلس الرجال: 5.75 × 5.50 م» names the room before a colon and its size right after it
@@ -478,7 +485,7 @@ const SIZE_WORDS_SAID = `\\s*(?:(?:ب|ب?ال)?(?:مقاس|مقاسات|ابعا
 const MIN_SIZE = new RegExp(`(?:^|\\s)(?:${MIN_SIZE_WORDS})(?![\\p{L}\\p{N}_])`, 'u');
 const MIN_AFTER = new RegExp(`^\\s*(?:م|متر|مترا|امتار)?\\s*(?:${MIN_SIZE_WORDS}|كحد\\s+(?:ال)?ادن[ىي])(?![\\p{L}\\p{N}_])`, 'u');
 const ROOM_SIZE = new RegExp(`(?<![\\p{L}\\p{N}_.])[وف]?(?<name>${SIZE_NAMES.map(([, p]) => '(?:' + p + ')').join('|')})(?:\\s*:(?=\\s*[0-9]))?`
-  + `(?<gap>(?:(?!${GAP_JOINS_ROOM})(?:${SIZE_WORDS_SAID}|${SEATS}|${EACH}|[^0-9\\n.،؛:])){0,24}?)(?<a>${SIDE})(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+|${BY_ON})(?<b>${SIDE})(?![0-9.])`, 'gu');
+  + `(?<gap>(?:(?!${GAP_JOINS_ROOM})(?:${SIZE_WORDS_SAID}|${SEATS}|${EACH}|[^0-9\\n.،؛:])){0,24}?)(?<a>${SIDE})(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+|${BY_ON})(?<b>${SIDE})(?!\\.?[0-9])`, 'gu');
 const SIZE_COUNT_BEFORE = new RegExp(`(?:^|[^\\p{L}\\p{N}])[وف]?([0-9]{1,3}|${Object.keys(SIZE_COUNT_WORDS).join('|')})\\s*$`, 'u');
 // Words that rule an item out, the Saudi forms too («ما أبي/أبغى/نحتاج»، «مافي»، «مو لازم»);
 // review 51. FB-04: the joined forms («مابي»، «مانبغى»، «مايحتاج»)، «ماله داعي»، «مش»، «بلاش»،

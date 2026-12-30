@@ -1,6 +1,6 @@
 :root{
     --bg:#0f1216; --panel:#161b22; --line:#2a323c; --fg:#e6edf3;
-    --muted:#9aa7b4; --accent:#4da3ff; --warn:#ffb454; --ok:#5fd3a6;
+    --muted:#9aa7b4; --accent:#62c5a3; --warn:#ffb454; --ok:#5fd3a6;
     --warn-line:#5a4522; --warn-bg:#1d1a14; --code-bg:#0b0e12;
   }
   *{box-sizing:border-box}
@@ -50,7 +50,7 @@
        white (2.6:1, 1.7:1 and 1.7:1); these keep every heading and link at 4.5:1
        or more on each light background. test_accessibility.js §13 measures both. */
     :root{--bg:#ffffff;--panel:#f6f8fa;--line:#d8dee4;--fg:#11161c;--muted:#57606a;
-          --accent:#0969da;--ok:#1a7f37;--warn:#8a5a00;
+          --accent:#1f5c4a;--ok:#1a7f37;--warn:#8a5a00;
           --warn-line:#e6cf9a;--warn-bg:#fff8e8;--code-bg:#eef1f4}
   }
 

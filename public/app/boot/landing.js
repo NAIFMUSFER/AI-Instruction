@@ -24,7 +24,15 @@
   function hasKey(key){try{for(var i=0;i<localStorage.length;i++)if(localStorage.key(i)===key)return true;}catch(e){}return false;}
   function stored(key){try{return localStorage.getItem(key);}catch(e){return null;}}
   function leftThisVisit(){try{return sessionStorage.getItem(INTRO_LEFT)==="1";}catch(e){return false;}}
-  function leave(){try{localStorage.setItem(INTRO_KEY,"1");}catch(e){}try{sessionStorage.setItem(INTRO_LEFT,"1");}catch(e){}}
+  function leave(){try{localStorage.setItem(INTRO_KEY,"1");}catch(e){}try{sessionStorage.setItem(INTRO_LEFT,"1");}catch(e){}forget();}
+  // «الرئيسية» on the site's other pages is «/?intro=1»: always the first page. Once it is left,
+  // the address stops asking for it, so a reload returns to the studio.
+  function forget(){
+    try{
+      var u=new URL(location.href);if(!u.searchParams.has("intro"))return;
+      u.searchParams.delete("intro");history.replaceState(history.state,"",u.pathname+u.search+u.hash);
+    }catch(e){}
+  }
   var query,hash;
   try{query=new URLSearchParams(location.search||"");hash=new URLSearchParams((location.hash||"").slice(1));}catch(e){return;}
   var local=["127.0.0.1","localhost","::1","[::1]"].indexOf(location.hostname)>=0;
@@ -40,7 +48,7 @@
   var preview=query.get("intro")==="1";
   var landing=guest&&(preview||(!keys&&!leftThisVisit()&&!(stored(INTRO_KEY)&&stored(PROJECT_HINT)!=="0")));
   if(guest)html.classList.add("acs-guest-boot");
-  var state=window.ACS_LANDING={hasRoute:keys>0,pending:null,swap:swap,adopt:function(){}};
+  var state=window.ACS_LANDING={hasRoute:keys>0,pending:null,swap:swap,forget:forget,adopt:function(){}};
   // A picture that does not arrive leaves the words and the actions, not a hole (before
   // the studio opens too: an error event is not kept for a listener added later).
   document.addEventListener("error",function(e){
@@ -76,6 +84,7 @@
     if(c&&c.parentNode)c.parentNode.removeChild(c);
     html.classList.remove("acs-landing");
     detach();
+    if(state.left)state.left(action);   // the page without 3D is already under the card (engine-guard.js)
   }
   function swap(c,button){
     var gallery=c.querySelector(".guest-intro-gallery");if(!gallery)return;

@@ -1,9 +1,9 @@
-import {carryGuestBrief} from './guest-brief-transfer.mjs';
+import {carryGuestBrief, returnGuestBrief} from './guest-brief-transfer.mjs';
 import { installDecisions } from './brief-decisions.mjs';
-import { closedRequest, closedMessage } from '../core/building-type.mjs';
+import { closedRequest, closedMessage, quickRoute, readBuildingType } from '../core/building-type.mjs';
 // Loaded only after the full guest renderer fails to initialize.
-import { apartmentFromBrief, apartmentFromRevision, askForCourt } from '../core/local-apartment.mjs';
-import { CHANGE_SCOPE, NO_FLATS_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, overTheDrawn, statesProgram } from '../core/written-change.mjs';
+import { apartmentFromBrief, apartmentFromRevision, askForCourt, sampleDrawn, storeysNotDrawn } from '../core/local-apartment.mjs';
+import { CHANGE_SCOPE, NO_BUILDING_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, overTheDrawn, statesProgram } from '../core/written-change.mjs';
 import { carryAutoRoof, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { withContextDetails } from '../core/context-details.mjs';
 import { openGuestDraft } from '../trust/guest-draft-store.mjs';
@@ -15,6 +15,9 @@ import { compileArchitecture, projectArchitecturalLevel } from '../core/discipli
 import { drawGuestSoftwareView } from '../render/guest-software-view.mjs';
 import { journey } from '../core/journey.mjs';
 import { flatsWords, floorsWords } from '../core/plot-rules.mjs';
+import { statedFeatures, statedShapes } from '../core/brief-program.mjs';
+// The planners need no WebGL, and render/guest-software-view.mjs has this module already.
+import { attachObjects, normDigits, objCoverage, objectsFromText, requestedFloorsFromText, stampMeta, truthify, warehouseClearHeight, warehouseFromText, warehouseSample } from '../core/viewer.js';
 
 const $ = id => document.getElementById(id);
 const scope = () => window.ACS_AUTH.storageScope();
@@ -28,7 +31,6 @@ function openGuestModelPlan(model,initialLevel=0) {
 }
 
 function generated(raw, previous) {
-  if (!raw) throw new Error('يدعم العرض المبسّط حالياً العمائر السكنية ذات الشقتين في كل دور. حدّد أبعاد المبنى وعدد الأدوار والشقق.');
   let model;
   if(previous && (previous.meta?.acs_roof || roofRemovedByUser(previous))) model=carryAutoRoof(previous,raw);
   else {
@@ -43,6 +45,27 @@ function generated(raw, previous) {
     model=result;
   }
   return model;
+}
+
+/* The first page says a warehouse can be tried on the device; here too (outside check, December 2026).
+   The same planner, in the same order, as the 3D page (ui/workspace-ui-wiring.js buildLocal), with no
+   fields: the parts he names, or the ready sample where he names none. null for any other building. */
+function warehouseFromBrief(text) {
+  if(quickRoute(readBuildingType(text).type)!=='warehouse') return null;
+  const objects=objectsFromText(text), clear=warehouseClearHeight(normDigits(text)), form={};
+  const own=warehouseFromText(text,30,25,{clear,strict:false,form,shapes:[...statedShapes(text),...statedFeatures(text)]});
+  const model=own?.building||warehouseSample(text,form,30,25,{clear:clear||12});
+  attachObjects(model,objects.objects);
+  stampMeta(model,'warehouse',objCoverage(objects.objects),objects.excluded,[]);
+  return {model,note:[own?.sizeNote,sampleDrawn(model),storeysNotDrawn(requestedFloorsFromText(text)||0,model)].filter(Boolean).join(' ')};
+}
+// What was drawn of a warehouse, what the draft assumed, and what he ruled out: the 3D page's report.
+function warehouseReport(meta={}) {
+  return [
+    ['ما رسمناه',(meta.requirements||[]).map(row=>[row.req,row.how].map(truthify).filter(Boolean).join(': '))],
+    ['ما أضفناه أو افترضناه، فراجعه',[...(meta.added||[]),...(meta.acs_warehouse?.sample?meta.acs_warehouse.assumptions||[]:[])].map(truthify)],
+    ['ما استبعدته فلم نرسمه',meta.excluded||[]],
+  ].filter(([,rows])=>rows.length);
 }
 
 // `scope`: a saved design to open when this page has no project of its own (the visitor
@@ -63,7 +86,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   studio.id='guestSoftwareStudio';studio.dir='rtl';studio.lang='ar';
   studio.innerHTML=`
     <header><div><b>ACS Cube · استوديو البناء</b><span>عرض مبسّط</span></div><a href="/?guest=1&amp;new=1" target="_blank" rel="noopener" aria-label="مشروع جديد في تبويب آخر">مشروع جديد</a></header>
-    <section id="guestSoftwarePrompt"><h1>صف مبناك</h1><form id="guestSoftwareForm" novalidate>
+    <section id="guestSoftwarePrompt"><h1>صف مبناك</h1><p id="guestSoftwareScope">ارسم عمارة أو مستودعًا على جهازك. لتصميم فيلا، اكتب وصفك ثم سجّل مجانًا.</p><form id="guestSoftwareForm" novalidate>
       <label for="descText">وصف المبنى</label><div id="guestSoftwareInput"></div>
       <p id="guestSoftwareError" role="alert" hidden></p>
       <p id="guestSoftwareDesignerWay" class="guest-software-designer" hidden><a id="guestSoftwareDesigner" href="/?signin=1">سجّل مجانًا وصمّم بوصفك</a></p>
@@ -71,7 +94,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     </form>
     </section>
     <section id="guestSoftwareResult" hidden>
-      <div class="gs-heading"><div><h1 id="guestSoftwareTitle">العمارة السكنية</h1><p id="guestSoftwareFacts"></p></div><button id="guestRevise" type="button">تعديل التصميم</button></div>
+      <div class="gs-heading"><div><h1 id="guestSoftwareTitle">العمارة السكنية</h1><p id="guestSoftwareFacts"></p></div><button id="guestRevise" type="button">تعديل التصميم</button><button id="guestRewrite" type="button" hidden>تغيير الوصف</button></div>
       <p id="guestChangeNote" role="status" hidden></p>
       <p id="guestSoftwareViewError" role="alert" hidden></p>
       <div id="guestSoftwareViewport"><canvas id="guestSoftwareCanvas" role="img" aria-label="مجسّم المبنى بحسب وصف المشروع"></canvas></div>
@@ -80,7 +103,8 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
         <label>الدور <select id="guestSoftwareLevel"></select></label>
         <button type="button" id="guestPlan">فتح المخطط</button>
         <button type="button" id="guestExport">تنزيل النموذج</button>
-      </div></section>
+      </div>
+      <details id="guestSoftwareReport" hidden><summary>ما رسمناه وما افترضناه</summary><div></div></details></section>
     <p id="guestSaveStatus" tabindex="-1" role="status">جارٍ فتح المسودة…</p>
     <section id="guestSaveRecovery" hidden>
       <button type="button" id="guestRetrySave">إعادة محاولة الحفظ</button>
@@ -130,7 +154,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   }
   function present(next){
     model=next;
-    const meta=model.meta?.acs_apartment;
+    const meta=model.meta?.acs_apartment, store=model.meta?.acs_warehouse;
     // A restored project names what it is: a warehouse is not an apartment building.
     $('guestSoftwareTitle').textContent=meta?'العمارة السكنية':model.meta?.type==='warehouse'?'المستودع':'المبنى';
     const facts=$('guestSoftwareFacts');
@@ -138,8 +162,19 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       const size=document.createElement('bdi');size.dir='ltr';
       size.textContent=`${meta.width_m} × ${meta.depth_m}`;
       facts.replaceChildren(size,` م · ${floorsWords(meta.occupied_levels)} · ${flatsWords(meta.units_total)}`);
-    }else facts.textContent='مشروع محلي محفوظ';
+    }else if(store?.building_rect) facts.textContent='المبنى '+store.building_rect.slice(2).join(' × ')+' م · '+floorsWords(1);
+    else facts.textContent='مشروع محلي محفوظ';
     $('guestRevise').hidden=!meta;
+    // A written change moves an apartment building only; a warehouse is described again.
+    $('guestRewrite').hidden=!store;
+    const report=store?warehouseReport(model.meta):[], box=$('guestSoftwareReport');
+    box.hidden=!report.length;
+    box.lastElementChild.replaceChildren(...report.flatMap(([title,rows])=>{
+      const head=document.createElement('h2'),list=document.createElement('ul');
+      head.textContent=title;
+      list.append(...rows.map(text=>{const item=document.createElement('li');item.textContent=text;return item;}));
+      return [head,list];
+    }));
     $('guestSoftwarePrompt').hidden=true;
     $('guestSoftwareResult').hidden=false;
     $('guestSoftwareViewport').before(saveStatus,$('guestSaveRecovery'));
@@ -193,11 +228,13 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   review.id='guestClarifications';
   $('guestSoftwareSubmit').before(review);
   const decisions=installDecisions(review,description,{guest:true,guestSubmit:$('guestSoftwareSubmit')});
+  returnGuestBrief(description);
   decisions.render();
   $('guestSoftwarePrompt').addEventListener('click',event=>carryGuestBrief(event,description,message=>{
     const error=$('guestSoftwareError');
     error.hidden=false;error.textContent=message;error.scrollIntoView({block:'nearest'});
   }),true);
+  const say=note=>{const said=$('guestChangeNote');said.textContent=note;said.hidden=false;};
   function submit(text, dialog) {
     const field=$(dialog?'guestRevisionError':'guestSoftwareError'), input=dialog?$('guestRevisionText'):description;
     // A change written in the description box is a change to the drawing, never a new building.
@@ -217,20 +254,31 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
         decisions.check({quick:true});
       }
       let raw=editing?null:apartmentFromBrief(text,{},{fields:false});
-      if(!raw&&change&&(model||!statesProgram(text))){editing=true;raw=apartmentFromRevision(text,model,{draws:'عمارة سكنية'});}
+      const store=editing||raw?null:warehouseFromBrief(text);
+      if(store){
+        if(draw(store.model,false,field)&&store.note) say(store.note);
+        return;
+      }
+      if(!raw&&change&&(model||!statesProgram(text))){editing=true;raw=apartmentFromRevision(text,model);}
       if(!editing){
-        if(!raw&&namesNoBuilding(text)){const none=new Error(overTheDrawn(text,model)||NO_FLATS_NAMED);none.designer=!!model&&keepsDesigner(text);throw none;}
-        if(!raw){const error=new Error('يرسم العرض المبسّط على جهازك العمائر السكنية ذات الشقتين في كل دور. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته.');error.designer=true;throw error;}
+        if(!raw&&namesNoBuilding(text)){const none=new Error(overTheDrawn(text,model)||NO_BUILDING_NAMED);none.designer=!!model&&keepsDesigner(text);throw none;}
+        if(!raw){const error=new Error('يرسم العرض المبسّط على جهازك العمائر السكنية والمستودعات فقط. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته.');error.designer=true;throw error;}
         field.hidden=true;
         card.confirm(raw,()=>draw(raw,false,field));
         return;
       }
       const note=changeNote(text,model,raw,his=>askForCourt(raw,his));
       // Said beside the drawing: the box the change was written in closes with it.
-      if(draw(raw,true,field)&&note){const said=$('guestChangeNote');said.textContent=note;said.hidden=false;}
+      if(draw(raw,true,field)&&note) say(note);
       return;
     } catch(error){
       card.hide();
+      // A question with known answers (the land's size or the building's?) is asked in the card, with a button for each.
+      if(!dialog&&error.answers?.length){
+        field.hidden=true;card.ask(error.message,error.missing,{answers:error.answers});
+        window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:{ok:false,message:error.message,question:true}}));
+        return;
+      }
       field.textContent=error.message;field.hidden=false;field.scrollIntoView({block:'nearest'});
       const designer=!dialog&&!closed&&(error.designer===true||editing&&way||!editing&&/المصمم بالذكاء الاصطناعي/.test(error.message));
       if(designer) designerWay.hidden=false;
@@ -262,6 +310,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     $('guestRevisionError').hidden=true;$('guestRevisionText').value='';
     revision.showModal();$('guestRevisionText').focus();
   };
+  $('guestRewrite').onclick=()=>{$('guestSoftwarePrompt').hidden=false;description.focus();};
   $('guestRevisionForm').onsubmit=e=>{e.preventDefault();submit($('guestRevisionText').value,true);};
   $('guestCancelRevision').onclick=()=>revision.close();
   view.onchange=redraw;
