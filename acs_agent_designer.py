@@ -107,6 +107,8 @@ CHECK_FILES = (
     "acs_storey_geometry.py",
     # The roof a plan does not draw, as the approved files give it.
     "acs_roof.py",
+    # What a piece is and how high it stands: the drawing kit marks what is in a door's way.
+    "acs_object_library.py",
     # The words and numbers told with the brief, and the pack the review picks for a type, which it reads.
     "acs_design_rules.py", "acs_type_review.py", "acs_spatial_intent.py", "acs_service_path.py",
 )
@@ -363,6 +365,7 @@ Add this folder to sys.path, then import the module that fits the building:
 | (shared) | acs_api_errors | module docstring | ar_count(n, one, two, few, many): the Arabic count helper the checks use |
 | (shared) | acs_storey_geometry | module docstring (how each door opens, the levels of slabs, walls and roofs, the openings of a slab) | what ACS's drawings and 3D read |
 | (shared) | acs_roof | module docstring (the roof of a plan that draws none) | what ACS's drawings and 3D read |
+| (shared) | acs_object_library | module docstring (the kinds of pieces and their usual sizes) | what ACS's drawings and 3D read |
 
 Read a module's docstrings before using it: signatures and options vary. A
 blocking finding is a defect to fix in building.json, not to explain away.

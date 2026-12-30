@@ -224,6 +224,47 @@ def _lane_state(model):
         return paths, conflicts, False
 
 
+def _called(room):
+    """What a message calls a room: its own name, else its use in Arabic."""
+    from acs_storey_names import role_label
+    return str(room.get("name") or "").strip() or role_label(room.get("role")) or "غرفة بلا اسم"
+
+
+def _swing_rows(model, hits):
+    """One finding for each room and weight, naming each door and what stops it. It blocks when no
+    person passes or a piece that stays is in the way (acs_layout_repair._door_state)."""
+    from acs_object_library import arabic_name
+    drawn = {"racks": "رفوف التخزين", "stations": "محطة العمل"}
+    doors, rooms = {}, {}
+    for h in hits:
+        room = _room(model, h["template"], h["room"])
+        piece = arabic_name(room[h["collection"]][h["index"]] if h["collection"] not in drawn
+                            else {"name": room[h["collection"]][h["index"]].get("name")}, drawn.get(h["collection"], "قطعة أثاث"))
+        key = h["template"], h["room"], h["door_room"], h["door"], h["way_to"], h["way"]
+        state, pieces = doors.setdefault(key, (dict(h, stays=False), Counter()))
+        state["stays"] |= h["stays"]
+        pieces[piece] += 1
+    for (template, rid, *_), (state, pieces) in doors.items():
+        to = _room(model, template, state["way_to"]) if state["way_to"] else None
+        door = "الباب بينها وبين «%s»" % _called(to) if to else "بابها إلى الخارج"
+        what = " و".join("«%s»%s" % (name, " (عدد %d)" % n if n > 1 else "") for name, n in pieces.items())
+        if state["blocks"] and state["stays"]:
+            said = ("%s يصطدم عند فتحه بـ%s، وهذه ثابتة في مكانها. انقل الباب أو غيّر جهة فتحه، أو اختر لها موضعًا آخر."
+                    % (door, what))
+        elif state["blocks"]:
+            said = ("%s لا يُفتح بما يكفي لمرور شخص، إذ يوقفه %s ويبقى %.2f م فقط. أخلِ مسار الباب من الأثاث، أو انقل الباب أو غيّر جهة فتحه."
+                    % (door, what, state["way"]))
+        elif state["turn"]:
+            said = ("%s يصطدم بـ%s كما رُسم. جهة المفصلات افتراض رسم، وتعليق الباب على الجهة الأخرى يفتح الطريق." % (door, what))
+        else:
+            said = ("%s يلامس %s قبل أن يُفتح كاملًا، ويبقى المرور ممكنًا (%.2f م). أزِح الأثاث قليلًا إن أردت فتحه كاملًا."
+                    % (door, what, state["way"]))
+        rooms.setdefault((template, rid, state["blocks"]), []).append(said)
+    return [dict(code=SWING, severity="error" if blocks else "advisory", room_ref=[template, rid],
+                 message="في «%s»: %s" % (_called(_room(model, template, rid)), " ".join(said)))
+            for (template, rid, blocks), said in rooms.items()]
+
+
 def findings(model, brief):
     from acs_brief_judge import indexed_rooms
     rooms = indexed_rooms(model)
@@ -254,13 +295,8 @@ def findings(model, brief):
     if hits is None:
         notes.append(dict(code="SWING_NOT_VERIFIED", severity="advisory",
                           message="لم يكتمل فحص حركة الأبواب مع الأثاث في هذا النموذج."))
-    # Group by room so repeated objects do not exhaust the correction message.
-    counts = Counter((h["template"], h["room"]) for h in hits or ())
-    for (template, rid), n in counts.items():
-        name = _room(model, template, rid).get("name") or "الغرفة"
-        issues.append(dict(code=SWING, severity="error", room_ref=[template, rid],
-                           message=("في %s، عدد تعارضات فتح الأبواب مع الأثاث والتجهيزات %d. "
-                                    "أخلِ المسار مع الحفاظ على عدد القطع ومواضع التجهيزات الثابتة والمداخل المطلوبة.") % (name, n)))
+    for row in _swing_rows(model, hits or ()):
+        (issues if row["severity"] == "error" else notes).append(row)
     if model.get("site") and _bounded(model):
         from acs_service_privacy import findings as privacy_notes
         from acs_private_terrace import findings as terrace_notes
