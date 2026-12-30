@@ -35,7 +35,9 @@ const projects=page=>page.evaluate(async()=>{
  const out={},P=window.ACS.persistence;
  for(const {name} of await indexedDB.databases()){
   if(!/^acs_guest/.test(name))continue;
-  const db=await new Promise((yes,no)=>{const r=indexedDB.open(name);r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error);});
+  // A store the page is taking away after a refused save may be listed and gone when it is opened: it is not made again here.
+  const db=await new Promise((yes,no)=>{let gone=false;const r=indexedDB.open(name);r.onupgradeneeded=()=>{gone=true;r.transaction.abort();};r.onsuccess=()=>yes(r.result);r.onerror=e=>{if(!gone)return no(r.error);e.preventDefault();yes(null);};});
+  if(!db)continue;
   const rows=await new Promise((yes,no)=>{const r=db.transaction('records').objectStore('records').getAll();r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error);});
   db.close();
   const pick=P.chooseRecovery(rows);if(pick.chosen)out[name]=P.decode(pick.chosen).project;

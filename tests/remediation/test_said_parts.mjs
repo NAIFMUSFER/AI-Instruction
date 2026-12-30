@@ -1345,6 +1345,21 @@ check('a mood, a case or a refusal at the end of a long description without mark
   none('ما نبي نشيل القبو', 'ما نبي نشيل القبو'); none('لا تحذفون غرفة الخادمة ولا المجلس', 'المجلس');
   assert.deepEqual(saidParts('البيت الحالي ضيق علينا فيه ٣ غرف نوم ومجلس صغير والمطلوب بيت جديد ٦ غرف نوم').unread, ['البيت الحالي ضيق علينا فيه ٣ غرف نوم ومجلس صغير']);
 });
+check('a refusal that opens a clause of its own is of what follows it, and the thing before it stays (twenty-third look)', () => {
+  const has = (text, name) => assert.ok(saidParts(text).parts.some(p => !p.negated && p.quote.includes(name)), text + ' :: ' + JSON.stringify(saidParts(text).parts.map(p => p.quote)));
+  for (const [first, name] of [['المطبخ مغلق', 'المطبخ'], ['الحوش كبير', 'الحوش'], ['المدخل واسع', 'المدخل'], ['الدرج داخلي', 'الدرج'], ['مشب في الحوش', 'مشب'], ['درج ومصعد', 'مصعد']])
+    for (const mark of ['، ', '\n', '. ', ' بس ', ' لكن ']) {
+      for (const no of ['ما فيه داعي ل', 'ما له داعي ', 'مو لازم ', 'مو ضروري ', 'ما نبي ', 'بدون ']) for (const thing of ['مجلس نساء', 'صالة ثانية']) {
+        const text = 'نبي فيلا دورين، ' + first + mark + no + thing; assert.equal(read(text, thing), 'no', text); has(text, name);
+      }
+      for (const no of ['ما له داعي نافورة', 'ما نبي ممرات طويلة', 'شيلوا الممر']) { const text = 'نبي فيلا دورين، ' + first + mark + no; has(text, name); assert.notEqual(read(text, name), 'no', text); }
+    }
+  // a room keeps its row before a refusal of something this page has no name for
+  for (const [text, name] of [['نبي فيلا دورين\nمجلس رجال كبير\nما نبي ممرات', 'مجلس رجال كبير'], ['مجلس رجال كبير، الغوا الممر ووسعوا الصالة', 'مجلس رجال كبير'], ['مجلس كبير، لا نافورة', 'مجلس كبير'], ['مجلس كبير، ما عندي خبرة', 'مجلس كبير'], ['يكون فيها مصعد، ما له داعي النافورة', 'مصعد']]) has(text, name);
+  // and a refusal that points back is still of the thing before it, or is asked about
+  for (const [text, name] of [['القبو مو ضروري ٤ غرف نوم', 'القبو'], ['المسبح، ما له داعي', 'المسبح'], ['المسبح، ما له داعي الحين', 'المسبح'], ['الملحق، ماله لزوم البيت صغير', 'الملحق'], ['مسبح، شيلوا الفكرة', 'مسبح'], ['المسبح حلو بس ما نحتاجه مجلس رجال', 'المسبح'], ['المسبح حلو بس ما له داعي ومجلس رجال', 'المسبح'], ['الحديقة حلوة بس مو لازمة ونبي مجلس', 'الحديقة'], ['مسبح\nلا', 'مسبح']]) assert.equal(read(text, name), 'no', text);
+  for (const text of ['المسبح\nما نبي مشاكل', 'مجلس كبير\nما نبي نوسعه']) assert.equal(saidParts(text).parts.length, 0, text);
+});
 check('a refusal under a condition, and what another house has, are shown whole and asked about', () => {
   const alone = (text, said) => { const r = saidParts(text); assert.ok(r.unread.includes(said), text + ' :: ' + JSON.stringify(r.unread)); return r; };
   for (const said of ['ولو زادت التكلفة شيلوا المسبح والمصعد', 'اذا زادت التكلفة، شيلوا المسبح', 'اذا الارض ما تكفي ما نبي حديقة', 'لو الميزانية ما تسمح بدون قبو', 'احذفوا المسبح لو زادت التكلفة']) assert.ok(!alone('فيلا دورين ٣٠٠ متر، ' + said, said).parts.some(r => r.negated), said);
