@@ -254,7 +254,7 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 1718494,
+    "core_initial_bytes": 1722526,
     "core_initial_module_count": 60,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
     "dynamic_import_count": 106,
@@ -792,7 +792,7 @@
     ],
     "first_party_dynamic_import_count": 91,
     "first_party_module_count": 146,
-    "first_party_total_bytes": 5722311,
+    "first_party_total_bytes": 5726343,
     "guest_route_additional_bytes": 3059455,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -862,7 +862,7 @@
       "public/app/render/room-volume.mjs",
       "public/app/render/studio-light.mjs"
     ],
-    "initial_javascript_bytes": 1834053,
+    "initial_javascript_bytes": 1838085,
     "largest_module": {
       "bytes": 306796,
       "group": "core",
@@ -1069,7 +1069,7 @@
         "gzip_bytes": 89419,
         "loaded": "viewer-route",
         "path": "public/app/ui/approved-viewer.mjs",
-        "pct_of_first_party_js": 4.61
+        "pct_of_first_party_js": 4.6
       },
       {
         "bytes": 260608,
@@ -1093,7 +1093,7 @@
         "gzip_bytes": 60861,
         "loaded": "local-route",
         "path": "public/app/core/disciplines.js",
-        "pct_of_first_party_js": 3.81
+        "pct_of_first_party_js": 3.8
       },
       {
         "bytes": 209319,
@@ -1112,12 +1112,12 @@
         "pct_of_first_party_js": 3.1
       },
       {
-        "bytes": 139736,
+        "bytes": 143768,
         "group": "core",
-        "gzip_bytes": 44519,
+        "gzip_bytes": 45656,
         "loaded": "eager",
         "path": "public/app/core/said-parts.mjs",
-        "pct_of_first_party_js": 2.44
+        "pct_of_first_party_js": 2.51
       },
       {
         "bytes": 123618,
@@ -1149,7 +1149,7 @@
         "gzip_bytes": 33622,
         "loaded": "lazy",
         "path": "public/app/generated/docs.js",
-        "pct_of_first_party_js": 2.05
+        "pct_of_first_party_js": 2.04
       },
       {
         "bytes": 101403,
@@ -1285,7 +1285,7 @@
         "gzip_bytes": 15467,
         "loaded": "local-route",
         "path": "public/app/generated/pbr-bridge.js",
-        "pct_of_first_party_js": 0.88
+        "pct_of_first_party_js": 0.87
       },
       {
         "bytes": 50017,
@@ -1309,7 +1309,7 @@
         "gzip_bytes": 13084,
         "loaded": "eager",
         "path": "public/app/core/room-shape.mjs",
-        "pct_of_first_party_js": 0.82
+        "pct_of_first_party_js": 0.81
       },
       {
         "bytes": 43174,
@@ -1549,7 +1549,7 @@
         "gzip_bytes": 6159,
         "loaded": "eager",
         "path": "public/app/ui/failure-words.mjs",
-        "pct_of_first_party_js": 0.31
+        "pct_of_first_party_js": 0.3
       },
       {
         "bytes": 17105,
@@ -1789,7 +1789,7 @@
         "gzip_bytes": 4092,
         "loaded": "local-route",
         "path": "public/app/ui/guest-projects.mjs",
-        "pct_of_first_party_js": 0.19
+        "pct_of_first_party_js": 0.18
       },
       {
         "bytes": 10473,
@@ -2332,7 +2332,7 @@
     "sha256": "dcdf8c5e0e28d0f7cfea7080ecb63b0b87efe7919c2a853b045d983edc1765a5",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 66859 byte shell and the application JavaScript (5722311 bytes) lives in 146 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 66859 byte shell and the application JavaScript (5726343 bytes) lives in 146 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "empty": false,
     "file_count": 559,

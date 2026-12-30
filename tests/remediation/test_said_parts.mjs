@@ -974,6 +974,29 @@ check('«أو أي»، «وأي»، «أو حتى» carry a refusal on; «وكذ
   assert.ok(saidParts('لسنا مستغنين عن المصعد').parts.every(p => !p.negated));
 });
 
+check('what he asks for beside a name and its refusal is not refused with it', () => {
+  const wish = (text, name) => assert.ok(saidParts(text).parts.some(p => !p.negated && p.quote.includes(name)) && !saidParts(text).parts.some(p => p.negated && p.quote.includes(name)), name + ' asked for in ' + text);
+  const no = (text, name) => assert.ok(saidParts(text).parts.some(p => p.negated && p.quote.includes(name)) && !saidParts(text).parts.some(p => !p.negated && p.quote.includes(name)), name + ' refused in ' + text);
+  const whole = (text, ...names) => { const { parts, unread } = saidParts(text); for (const name of names) assert.ok(!parts.some(p => p.quote.includes(name)) && unread.some(u => u.includes(name)), name + ' asked about in ' + text); };
+  // the wish stands first
+  for (const want of ['فيها', 'فيه', 'مع', 'نبي', 'ابي', 'وفيها', 'ومع']) for (const one of ['مصعد', 'ملحق', 'مسبح']) for (const [other, answer] of [['القبو', ': لا'], ['الحديقة', ': غير مطلوبة'], ['قبو', ': لا يوجد'], ['الحديقة', ' غير مطلوبة'], ['السور', ' ما نبيه']]) {
+    const text = 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي' + (/^و/.test(want) ? ' ' : '، ') + want + ' ' + one + ' و' + other + answer;
+    wish(text, one); no(text, other);
+  }
+  for (const text of ['فيلا دورين فيها مصعد القبو: لا', 'فيلا دورين نبي مصعد القبو: لا يوجد', 'فيلا دورين، صالة كبيرة وقبو: لا', 'فيلا دورين، مجلس واسع وقبو: لا']) { no(text, 'القبو'.slice(2)); wish(text, /مصعد|صالة|مجلس/.exec(text)[0]); }
+  // the refusal stands first, and then a wish
+  for (const refused of ['المسبح: لا', 'المسبح لا', 'المسبح: لا يوجد', 'المسبح غير مطلوب', 'المسبح ما نبيه', 'المسبح مو لازم']) for (const then of [' وفيها ملحق', ' ونبي ملحق', ' ومع ملحق', ' مع ملحق', ' وملحق', ' وملحق كبير'])
+    for (const lead of ['فيلا دورين، ', 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي ٤ غرف نوم\n', '']) { const text = lead + refused + then; no(text, 'المسبح'); wish(text, 'ملحق'); }
+  for (const text of ['فيلا دورين الملحق: لا يوجد نبي مصعد', 'فيلا دورين مسبح لا مع مصعد']) wish(text, 'مصعد');
+  // «المسبح والقبو: لا» is of both; where it may be the one or the other, he is asked
+  for (const both of ['فيلا دورين، المسبح والقبو: لا', 'فيلا دورين، المسبح غير مطلوب والقبو', 'فيلا دورين، المسبح / القبو: لا']) { no(both, 'المسبح'); no(both, 'القبو'); }
+  whole('فيلا دورين، سور لا نبي ملحق', 'سور', 'ملحق'); whole('فيلا دورين، حديقة غير مطلوبة ومدخل ومصعد', 'حديقة', 'مصعد'); whole('فيلا دورين الملحق غير مطلوب المصعد', 'الملحق', 'المصعد');
+  whole('فيلا دورين، حديقة ومسبح والقبو: لا', 'حديقة', 'القبو'); whole('فيلا دورين، المسبح: لا والقبو', 'المسبح', 'القبو');
+  // a refusal of what follows it, and marks that part his requests
+  for (const text of ['فيلا دورين، حوش ما نبي مسبح', 'فيلا دورين، حوش لا نريد مسبح', 'فيلا دورين، حوش ما فيه مسبح']) { wish(text, 'حوش'); no(text, 'مسبح'); }
+  wish('فيلا دورين، مصعد / ملحق: لا يوجد / صالة', 'مصعد'); no('فيلا دورين، مصعد / ملحق: لا يوجد / صالة', 'ملحق');
+});
+
 check('a room reached through a place word, or that another verb is said of, is not refused', () => {
   const plan = 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي\nمجلس وصالة ومطبخ و٥ غرف نوم';
   for (const [name, not] of [['المجلس', 'الصالة'], ['الدرج', 'الصالة'], ['المطبخ', 'المجلس'], ['غرفة السائق', 'المجلس']])
