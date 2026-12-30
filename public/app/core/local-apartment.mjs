@@ -2100,10 +2100,13 @@ function setbackReading(plot,a,width,depth) {
 }
 
 // The side, the court and the lift of a description. A change written after it (withChange) is the later word on each.
-function briefChoices(text) {
+// The western layout has its entrance on the north and no court: only the lift is read of it.
+function briefChoices(text,west=false) {
   const [first,later]=splitChange(text), t=normalize(first), asked=later&&liftAsked(later);
   const of=words=>withoutElsewhere(words,later), next=later&&of(changeWords(later));
-  return {entrance:(later?entranceDirection(next):undefined)??entranceDirection(t), noLift:asked&&asked!=='both'?asked==='off':undefined,
+  const noLift=asked&&asked!=='both'?asked==='off':undefined;
+  if(west) return {entrance:'N',noLift,courtyard:undefined};
+  return {entrance:(later?entranceDirection(next):undefined)??entranceDirection(t), noLift,
     courtyard:later?courtyardChoice(of(normalize(later)),courtyardChoice(t)||false)??courtyardChoice(t):courtyardChoice(t)};
 }
 // «بناية ثلاث طوابق كل طابق شقتين»: a building named in general, with flats on its storeys, is an apartment
@@ -2126,8 +2129,7 @@ export function apartmentFromBrief(text,form={},{fields=true}={}) {
   if(/^(?:(?:ابي|ابغ[يىا]|اريد|نبي|نبغ[يىا]|نحتاج|تصميم|صمم|انشئ|ابن|لي)\s+)*(?:ال)?(?:مستودع|مصنع|فيلا|فله|مدرسه)(?![ء-ي])/.test(before.trim())) return null;
   if(/^(?:صمم\s+|انشئ\s+|ابن\s+)?(?:مستودع|مصنع|فيلا|مدرسه)/.test(t.trim())) return null;
   const west=wantsWestCore(t);
-  const choices=briefChoices(text), {noLift}=choices, yards=yardChoice(t);
-  const understanding={}, entrance=west?'N':choices.entrance, courtyard=west?undefined:choices.courtyard;
+  const understanding={}, {entrance,courtyard,noLift}=briefChoices(text,west), yards=yardChoice(t);
   const model=buildRequestedApartment(t,formValues(form),{west,entrance,courtyard,noLift,yards,understanding,fields,shapes:statedShapes(text),features:statedFeatures(text),other:otherEntrance(text),said:String(text)});
   const meta=model.meta.acs_apartment;
   understanding.entrance={value:meta.street_edge,source:entrance===undefined?'assumed':'text'};
