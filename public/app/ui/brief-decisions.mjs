@@ -95,7 +95,7 @@ export function installDecisions(panel,field,{guest=false,guestSubmit=null,guest
     direct.id='guestDirectDesign';
     direct.href='/?signin=1&signup=1';
     direct.hidden=true;
-    node('small',direct,'ينتقل وصفك معك إلى مشروعك، والأسئلة تكمّلها قبل التسجيل أو بعده.');
+    node('small',direct,'ينتقل وصفك معك إلى مشروعك (النص فقط)، والأسئلة تكمّلها قبل التسجيل أو بعده.');
   }
   function read(){
     if(field.value.length>60000)throw new Error('الوصف طويل جدًا للمراجعة المحلية. اختصره إلى ٦٠ ألف حرف أو أقل.');

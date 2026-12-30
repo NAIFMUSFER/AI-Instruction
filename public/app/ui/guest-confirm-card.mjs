@@ -436,7 +436,9 @@ export function installConfirmCard({ place, description, again = () => {}, said 
 /* What he can press under a refusal: a button for each {text, press}, a link for each {text, href}. No refusal
    is shown without one (visitor check 2026-12-29). `place` is the empty element kept for them. */
 export function showSteps(place, steps = []) {
+  const main = globalThis.ACS_API?.previewSignIn;   // a preview build has no accounts of its own: the main site opens beside it
   place.replaceChildren(...steps.map(({ press, ...props }) => {
+    if (main && props.href?.startsWith('/?signin=1')) Object.assign(props, { href: main, target: '_blank' });
     const step = make(props.href ? 'a' : 'button', { ...(props.href ? {} : { type: 'button' }), className: 'guest-step', textContent: props.text });
     if (props.id) step.id = props.id;
     if (props.href) step.href = props.href;

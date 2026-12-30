@@ -352,7 +352,7 @@ class Asked(unittest.TestCase):
     def test_the_prompt_is_the_contracts(self):
         text = self.FR.system()
         self.assertEqual(hashlib.sha256(text.encode()).hexdigest(),
-                         "e314d582fbe0fd0263b0a19d54339bc82a70cb7935cea57d5c7f396e9ae7f9cd")
+                         "81fa804f65ec6aeba5eca5703890fb2bd63ddb9d26a2d5618618f11217beef46")
         self.assertLessEqual(len(text.encode()), 5800)
         import re
         self.assertEqual({q for q in re.findall("«([^»]*)»", text) if re.search("[\u0600-\u06ff]", q)}, {

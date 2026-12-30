@@ -714,7 +714,8 @@ async function openGuestWorkspace() {
     refusalShown = true;
     // On a phone the reason stood small and grey at the foot of the open sheet, with nothing to press
     // (visitor check 2026-12-29): the sheet closes, the bar says it, and the first way on takes the focus.
-    if (innerWidth <= 820) {
+    // A preview build's way on stands in the sheet itself: there it stays open.
+    if (innerWidth <= 820 && !document.querySelector('#left .guest-preview-route')?.offsetParent) {
       A.setProjectPanelOpen?.(false);
       (inviteLink || $('guestNext').firstElementChild)?.focus?.();
     }

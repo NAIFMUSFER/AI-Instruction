@@ -11,9 +11,9 @@ const unknown = 'حاجز من زجاج يتغير لونه حسب الضوء';
 const novel = standard+'، '+extra+'؛\n'+unknown+'.';
 const warehouse = 'مستودع على أرض 50×70، المبنى 30×40، فيه مكتب ومنطقة استلام وتخزين وشحن';
 const noStore = async page => page.evaluate(() => !localStorage.getItem('acs_carry_brief') && !sessionStorage.getItem('acs_carry_brief'));
-async function transfer(link,text) {
+async function transfer(link,text,href='/?signin=1') {
   assert.ok(await link.isVisible());
-  assert.equal(await link.getAttribute('href'),'/?signin=1');
+  assert.equal(await link.getAttribute('href'),href);
   assert.match(await link.innerText(),/الذكاء الاصطناعي/);
   assert.match(await link.innerText(),/النص فقط/);
   assert.ok(await link.evaluate((a,expected)=>{
@@ -46,7 +46,7 @@ async function run(browser, software, size) {
     await field.fill(standard);
     await direct.waitFor();
     assert.ok(await noStore(page));
-    await transfer(direct,standard);
+    await transfer(direct,standard,'/?signin=1&signup=1');
     assert.ok(!await drawn());
     assert.match(await get('#guestClarifications').innerText(),/لا تستخدم الذكاء الاصطناعي/);
     await submit.click();
@@ -98,6 +98,8 @@ async function run(browser, software, size) {
     assert.ok(await direct.isHidden());
     if(!software){
       const office = 'المكاتب في الطابق الثاني';
+      // On a phone a refusal closes the sheet and leaves its way on in the bar: back to his words.
+      if(!await field.isVisible())await get('#guestNext button').first().click();
       await submitText(warehouse+'؛ '+office);
       assert.ok((await items.innerText()).includes(office));
       await get('#guestConfirmEdit').click();
