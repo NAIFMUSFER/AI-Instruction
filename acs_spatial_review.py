@@ -323,16 +323,17 @@ def _swing_rows(model, hits):
     doors, rooms = {}, {}
     for h in hits:
         key = h["template"], h["room"], h["door_room"], h["door"], h["way_to"], h["way"]
-        state, pieces = doors.setdefault(key, (dict(h, stays=False), []))
-        state["stays"] |= h["stays"]
-        pieces.append(_piece(_room(model, h["template"], h["room"]), h["collection"], h["index"]))
+        _, pieces = doors.setdefault(key, (h, []))
+        pieces.append((_piece(_room(model, h["template"], h["room"]), h["collection"], h["index"]), h["stays"]))
     for (template, rid, *_), (state, pieces) in doors.items():
         to = _room(model, template, state["way_to"]) if state["way_to"] else None
         door = "الباب بينها وبين «%s»" % _called(to) if to else "بابها إلى الخارج"
-        what = _pieces(pieces)
-        if state["blocks"] and state["stays"]:
-            said = ("%s يصطدم عند فتحه بـ%s، وهذه ثابتة في مكانها. انقل الباب أو غيّر جهة فتحه، أو اختر لها موضعًا آخر."
-                    % (door, what))
+        what = _pieces(name for name, _ in pieces)
+        fixed, loose = [name for name, stays in pieces if stays], [name for name, stays in pieces if not stays]
+        if state["blocks"] and fixed:
+            said = ("%s يصطدم عند فتحه ب%s ثابتة في مكانها: %s%s. انقل الباب أو غيّر جهة فتحه، أو اختر لها موضعًا آخر."
+                    % (door, "قطعة" if len(fixed) == 1 else "قطع", _pieces(fixed),
+                       "، ومعها " + _pieces(loose) if loose else ""))
         elif state["blocks"]:
             said = ("%s لا يُفتح بما يكفي لمرور شخص، إذ يوقفه %s ويبقى %.2f م فقط. أخلِ مسار الباب من الأثاث، أو انقل الباب أو غيّر جهة فتحه."
                     % (door, what, state["way"]))

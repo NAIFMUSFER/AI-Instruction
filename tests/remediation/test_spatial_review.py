@@ -196,7 +196,9 @@ class SpatialReview(unittest.TestCase):
         self.assertIn("«مغسلة»", notes[0]["message"])
         self.assertIn("تعليق الباب على الجهة الأخرى", notes[0]["message"])
         issues, _ = self.swing_of(dict(basin, kind="chair", x=1., locked=True))
-        self.assertIn("ثابتة في مكانها", issues[0]["message"])
+        self.assertIn("بقطعة ثابتة في مكانها: «كرسي»", issues[0]["message"])
+        issues, _ = self.swing_of(dict(basin, kind="sink", x=1.), dict(basin, kind="chair", x=1.2))
+        self.assertIn("بقطعة ثابتة في مكانها: «مغسلة»، ومعها «كرسي».", issues[0]["message"])
 
     def test_limits_prevent_large_swing_expansion(self):
         b = furnished()
