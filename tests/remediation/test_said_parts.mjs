@@ -933,6 +933,47 @@ check('one refusal over names that a mark joins never leaves one of them a wish'
   assert.ok(parts.filter(p => /المسبح|القبو/.test(p.quote)).every(p => p.negated));
 });
 
+check('a refusal of another thing after names in a row stays that thing\'s own', () => {
+  const wish = (text, ...names) => { const { parts, unread } = saidParts(text); for (const name of names) assert.ok(parts.some(p => !p.negated && p.quote.includes(name)), name + ' in ' + text + ' :: ' + unread.join(' ; ')); };
+  const no = (text, name) => assert.ok(saidParts(text).parts.some(p => p.negated && p.quote.includes(name)) && !saidParts(text).parts.some(p => !p.negated && p.quote.includes(name)), name + ' in ' + text);
+  for (const mark of ['، ', '/', ' / ', ' - ', ' – ', ' | ', ' • ', ' + ', ' او ', ' أو ', ' و ', ' & ']) for (const refusal of ['بدون', 'بلا', 'ما نبي', 'لا نريد', 'ما فيه']) {
+    for (const lead of ['فيلا دورين على ارض ٤٠٠ متر الشارع شمالي\n', 'نبي فيلا دورين. ', '']) {
+      const text = lead + ['حديقة', 'صالة', 'حوش'].join(mark) + ' ' + refusal + ' مسبح';
+      wish(text, 'حديقة', 'صالة', 'حوش'); no(text, 'مسبح');
+    }
+  }
+  for (const mark of ['، ', '/', ' / ', ' أو ', ' و ']) for (const tail of ['مو مفتوح على الصالة', 'غير متصل بالبيت', 'لا يطل على الشارع', 'ما يكون كبير']) {
+    const { parts, unread } = saidParts('نبي فيلا دورين\nمكتب' + mark + 'مطبخ ' + tail);
+    assert.ok(parts.some(p => p.quote === 'مطبخ ' + tail) || unread.some(u => u.includes('مطبخ ' + tail)), 'مكتب' + mark + 'مطبخ ' + tail + ' :: ' + JSON.stringify(parts.map(p => p.quote)));
+  }
+  assert.ok(!ids('فيلا دورين ارض ٤٠٠ متر الشارع شمالي ٤ غرف نوم\nمجلس، صالة، مطبخ بدون ملحق').includes('annexPlace'));
+});
+
+check('a range counts the noun after it, whatever stands before', () => {
+  for (const lead of ['فيلا', 'نبي فيلا بالرياض', 'عمارة سكنية', 'بيت بالدمام', 'فيلا دورين مجلس وصالة', 'فيلا بحي النرجس', 'فيلا مودرن']) for (const count of ['4-5 غرف نوم', '٢-٣ مواقف', '3-4 حمامات', '٤-٥ غرف نوم'])
+    for (const tail of ['', ' 3 مجالس', ' ومجلس وصالة', ' ٢ مداخل ومطبخ'])
+      assert.ok(saidParts(lead + ' ' + count + tail).parts.some(p => p.quote === count), lead + ' ' + count + tail + ' :: ' + JSON.stringify(saidParts(lead + ' ' + count + tail).parts.map(p => p.quote)));
+  assert.ok(saidParts('عمارة سكنية 3-4 ادوار ارض 500 متر').parts.some(p => p.quote === '3-4 ادوار'));
+});
+
+check('a description typed on one line with any mark between its items keeps every wish after a refusal', () => {
+  for (const mark of ['/', ' / ', ' - ', ' | ', '، ', ' و ', ' & ', '-', '–']) for (const refusal of ['بدون قبو', 'ما نبي قبو', 'قبو غير مطلوب']) {
+    const text = ['فيلا دورين ' + refusal, 'مجلس رجال', 'صالة', 'مطبخ', '٥ غرف نوم'].join(mark), { parts } = saidParts(text);
+    for (const name of ['مجلس رجال', 'صالة', 'مطبخ', '٥ غرف نوم']) assert.ok(parts.some(p => !p.negated && p.quote.includes(name)), name + ' in ' + text);
+    assert.ok(parts.some(p => p.negated && p.quote.includes('قبو')), text);
+  }
+  for (const [text, quote] of [['صالة & موقف سيارتين', 'موقف سيارتين'], ['مطبخ & غرفة نوم رئيسية', 'غرفة نوم رئيسية'], ['حديقة & حوش كبير', 'حوش كبير'], ['صالة و موقف سيارتين', 'موقف سيارتين'], ['مسبح & القبو', 'القبو']]) assert.ok(saidParts(text).parts.some(p => p.quote === quote), text);
+});
+
+check('«أو أي»، «وأي»، «أو حتى» carry a refusal on; «وكذلك» and «وكمان» leave it to him', () => {
+  for (const and of [' أو أي ', ' او اي ', ' وأي ', ' أو حتى ', ' ولا أي ', ' ولا حتى ', ' أو أيضا ']) {
+    const text = 'فيلا دورين ارض ٤٠٠ متر الشارع شمالي ٤ غرف نوم. بدون قبو' + and + 'ملحق', { parts } = saidParts(text);
+    assert.ok(parts.filter(p => /قبو|ملحق/.test(p.quote)).every(p => p.negated) && !ids(text).includes('annexPlace'), text);
+  }
+  for (const and of [' وكذلك ', ' وكمان ']) assert.ok(!saidParts('فيلا دورين. بدون قبو' + and + 'ملحق').parts.some(p => /ملحق/.test(p.quote) && !p.negated));
+  assert.ok(saidParts('لسنا مستغنين عن المصعد').parts.every(p => !p.negated));
+});
+
 check('a room reached through a place word, or that another verb is said of, is not refused', () => {
   const plan = 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي\nمجلس وصالة ومطبخ و٥ غرف نوم';
   for (const [name, not] of [['المجلس', 'الصالة'], ['الدرج', 'الصالة'], ['المطبخ', 'المجلس'], ['غرفة السائق', 'المجلس']])
