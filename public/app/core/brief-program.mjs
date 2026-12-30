@@ -163,10 +163,15 @@ const building='(?:المبنى|العمار[ةه]|البناء|البناي[ة�
 // the original words to preserve the exact quote and offsets sent with the brief.
 const tens = {عشر: 20, ثلاث: 30, اربع: 40, خمس: 50, ست: 60, سبع: 70, ثمان: 80, تسع: 90};
 const tensWord = `(?:${Object.keys(tens).join('|')})(?:ون|ين)`;
+// «عشرين في خمسة عشر» is 20 × 15, «خمسطعش» as he says it; never its first word alone (acs_brief_check._TEEN).
+const TEENS = [['ا?حد[اى]?|احدي', 11], ['اثن[ايى]|اثنت[ايى]|ا?ثن|اطن', 12], ['ثلا?ث?[ةه]?', 13], ['اربع[ةه]?', 14], ['خمس[ةه]?', 15], ['ست?[ةه]?', 16], ['سبع[ةه]?', 17], ['ثما?ن(?:ي[ةه]?)?', 18], ['تسع[ةه]?', 19]];
+const teenWord = `(?:(?:${TEENS.map(([w]) => w).join('|')})(?:\\s+عشر[ةه]?|[تط]?عشر?))`;
+const teenOf = word => TEENS.find(([w]) => new RegExp(`^(?:${w})(?:\\s+عشر[ةه]?|[تط]?عشر?)$`, 'u').test(word))?.[1];
 const digitWord = `(?:واحد[ةه]?|اثنان|اثنين|${Object.keys(bedroomWords).filter(k=>bedroomWords[k]<10).join('|')})`;
-const dimensionNumber = `(?:${N}|(?:${digitWord}\\s+و\\s*)?${tensWord}|عشر[هة]?|${digitWord})`;
+const dimensionNumber = `(?:${N}|(?:${digitWord}\\s+و\\s*)?${tensWord}|${teenWord}|عشر[هة]?|${digitWord}(?!\\s+عشر))`;
 function dimensionValue(word) {
   if (/^[0-9]/u.test(word)) return Number(word);
+  if (teenOf(word)) return teenOf(word);
   const [a,b] = word.split(/\s+و\s*/u);
   return (SIZE_COUNT_WORDS[a] || tens[a.slice(0,-2)]) + (b ? tens[b.slice(0,-2)] : 0);
 }
@@ -460,10 +465,10 @@ const SPOKEN_SIDE = Object.keys(SIZE_COUNT_WORDS).sort((a, b) => b.length - a.le
 // FB-05 (D1-06): a side may carry the decimal comma, «٥،٧٥» or «5,75» (one or two digits, no space);
 // a thousands comma («1,200») is not one (acs_brief_check.SIDE).
 const SIDE_N = '[0-9]+(?:\\.[0-9]+|[،,][0-9]{1,2}(?![0-9]))?';
-const SIDE = `(?:${SIDE_N}|(?<![\\p{L}\\p{N}_])(?:${SPOKEN_SIDE})(?![\\p{L}\\p{N}_]))(?:\\s+و\\s*(?:نصف|نص|ربع)(?![\\p{L}\\p{N}_]))?`;
+const SIDE = `(?:${SIDE_N}|(?<![\\p{L}\\p{N}_])(?:${teenWord}|(?:${SPOKEN_SIDE})(?!\\s+(?:عشر|و\\s*${tensWord}(?![\\p{L}]))))(?![\\p{L}\\p{N}_]))(?:\\s+و\\s*(?:نصف|نص|ربع)(?![\\p{L}\\p{N}_]))?`;
 const HALF = {نص: 0.5, نصف: 0.5, ربع: 0.25};
-const sideOf = v => { const [head, ...rest] = v.trim().split(/\s+/u), tail = rest.join(' ').replace(/^و\s*/u, '');
-  return (/^[0-9]/u.test(head) ? Number(head.replace(/[،,]/u, '.')) : SIZE_COUNT_WORDS[head]) + (HALF[tail] || 0); };
+const sideOf = v => { const teen = new RegExp(`^${teenWord}(?![\\p{L}])`, 'u').exec(v.trim()), [head, ...rest] = teen ? [teen[0], ...v.trim().slice(teen[0].length).trim().split(/\s+/u)] : v.trim().split(/\s+/u), tail = rest.join(' ').replace(/^و\s*/u, '');
+  return (/^[0-9]/u.test(head) ? Number(head.replace(/[،,]/u, '.')) : teen ? teenOf(head) : SIZE_COUNT_WORDS[head]) + (HALF[tail] || 0); };
 // «12x14 ft»، «16 × 20 قدم» (G-59): feet, shown converted to metres (acs_brief_check._FEET).
 const FOOT_M = 0.3048, FEET = /^\s*(?:ft|feet|foot|قدم|اقدام)(?![\p{L}\p{N}_])/iu;
 // FB-05 (D1-06): «مجلس الرجال: 5.75 × 5.50 م» names the room before a colon and its size right after it
