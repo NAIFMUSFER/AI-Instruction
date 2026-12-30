@@ -1405,6 +1405,40 @@ check('when, why and for whom he does without a thing is no second thing refused
   // the next sentence never changes this one
   for (const next of ['، ما نبي قبو', '\nما نبي قبو', '. الميزانية محدودة', '، المدخل من الشمال']) { assert.equal(read('مجلس كبير بس ما له داعي المسبح' + next, 'مجلس كبير'), 'yes', next); assert.equal(read('مجلس كبير بس ما له داعي المسبح' + next, 'المسبح'), 'no', next); }
 });
+check('how a thing need not be made, an answer with its reason, and a refusal in a text without marks (twenty-sixth look)', () => {
+  // «مو لازم نسويه كبير» is about its size; «نسويه هالسنة», «نخليه لبعدين» leave it for later
+  for (const thing of ['المسبح', 'المصعد', 'الملحق']) for (const join of [' مهم بس ', ' حلو لكن ', ' مهم، ', ' حلو. ']) for (const how of ['نسويه كبير', 'نحطه بالنص', 'نبنيه جنب المجلس', 'نخليه مفتوح']) for (const no of ['مو لازم', 'مو ضروري']) {
+    const text = 'نبي فيلا دورين ' + thing + join + no + ' ' + how, seen = reviewBrief(text);
+    assert.ok([...seen.facts, ...seen.unread].some(row => row.includes(no + ' ' + how)), text);   // his words, never cut before «كبير»
+  }
+  for (const text of ['المسبح حلو بس مو لازم نسويه', 'المسبح حلو بس مو لازم نسويه هالسنة، ٤ غرف نوم', 'المسبح حلو بس مو ضروري نخليه لبعدين ونبي حديقة']) assert.equal(read(text, 'المسبح'), 'no', text);
+  // «… ٤ غرف نوم وصالة تكفينا» is what he lives with; only a second, smaller count refuses the first
+  for (const thing of ['المسبح حلو', 'القبو زين', 'الملحق حلو']) for (const no of ['بس مو ضروري', 'بس ما له داعي']) for (const enough of ['تكفي', 'تكفينا']) {
+    const text = 'نبي فيلا دورين ' + thing + ' ' + no + ' ٤ غرف نوم ومجلس وصالة ' + enough; assert.equal(read(text, thing.split(' ')[0]), 'no', text);
+    for (const name of ['٤ غرف نوم', 'مجلس', 'صالة']) assert.equal(read(text, name), 'yes', text);
+  }
+  for (const end of ['يكفي', 'يكفينا']) { assert.equal(read('المصعد حلو بس مو ضروري الدرج ' + end, 'المصعد'), 'no'); assert.equal(read('المصعد حلو بس مو ضروري الدرج ' + end, 'الدرج'), 'yes'); }
+  // an answer, and its reason in a bracket
+  for (const thing of ['المسبح', 'المصعد', 'القبو']) for (const mark of [': ', '؟ ']) for (const no of ['لا', 'ما نحتاجه', 'مو ضروري', 'غير مطلوب']) for (const why of ['ما فيه مساحة', 'الميزانية محدودة', 'البيت دورين', 'التكلفة عالية', 'عندنا عيال']) {
+    const text = 'نبي فيلا دورين\n' + thing + mark + no + ' (' + why + ')\n٤ غرف نوم'; assert.notEqual(read(text, thing), 'yes', text); assert.equal(read(text, 'غرف نوم'), 'yes', text);
+  }
+  assert.equal(read('المسبح: لا (المصعد: نعم)', 'المصعد'), 'yes'); assert.equal(read('المصعد: نعم (مو ضروري زجاج)', 'المصعد'), 'yes');
+  // typed or spoken with no mark: the refusal is of the thing before it, and his next room stays
+  for (const open of ['نبي فيلا دورين ٤ غرف نوم مجلس وصالة', 'ارض ٤٠٠ متر نبي فيلا دورين مجلس رجال كبير مطبخ مغلق', 'محتاج تصميم بيت دورين الواجهة حجر']) for (const thing of ['المسبح', 'القبو', 'المصعد', 'المشب']) for (const no of ['مو ضروري', 'ما له داعي', 'مو لازم', 'غير مطلوب']) for (const next of ['غرفة خادمة', 'حوش كبير', 'مواقف سيارتين', 'مستودع', 'غرفة غسيل', 'مدخل مستقل', 'مطبخ خارجي']) {
+    const text = [open, thing, no, next].join(' '); assert.equal(read(text, thing), 'no', text); assert.equal(read(text, next), 'yes', text);
+  }
+  // … and what stood before it is not refused with it, though it runs into its name: «٤ غرف نوم المسبح ما نبيه»
+  for (const [before, name] of [['٤ غرف نوم', 'غرف نوم'], ['مجلس', 'مجلس'], ['صالتين', 'صالتين'], ['مجلس ومطبخ', 'مطبخ'], ['حوش كبير', 'حوش'], ['مواقف سيارتين', 'مواقف'], ['حمامين', 'حمامين'], ['غرفة خادمة فوق', 'غرفة خادمة'], ['مستودع تحت الدرج', 'مستودع'], ['صالة تطل على الحوش', 'صالة']]) for (const thing of ['المسبح', 'المصعد', 'المشب', 'المقلط']) for (const no of ['ما نبيه', 'ما نحتاجه الحين', 'مو ضروري', 'ما له داعي']) for (const after of ['', ' وغرفة ضيوف', ' المدخل من الشمال', ' لان الميزانية محدودة']) {
+    const text = 'نبي فيلا دورين ' + before + ' ' + thing + ' ' + no + after; assert.equal(read(text, thing), 'no', text); assert.equal(read(text, name), 'yes', text);
+  }
+  // one name of two words stays one: the pool's bathroom, the basement's stair
+  for (const [text, name] of [['حمام المسبح ما نبيه', 'حمام المسبح'], ['درج القبو مو ضروري', 'درج القبو'], ['غرفة المصعد ما نبيها', 'غرفة المصعد'], ['ملحق وغرفة الخادمة غير مطلوبة', 'غرفة الخادمة']]) assert.equal(read('نبي فيلا دورين ' + text, name), 'no', text);
+  for (const said of ['ارض عشرين في خمسة وعشرين', 'ارض خمسة وعشرين في ثلاثين', 'ارض اربعمية وخمسين متر', 'ارض ثلاثمية وستين']) { const seen = shown('عندي ' + said + ' ابي دورين وملحق'); assert.ok(seen.some(row => row.includes(said)), said); assert.ok(seen.some(row => row.endsWith('· دورين')), said); }
+  // but where he asks for the thing, the refusal is of what follows
+  for (const wish of ['نبي المسبح', 'اهم شي المصعد', 'لا تنسون المصعد', 'يهمنا المسبح', 'نبي نكبر الملحق', 'المهم المسبح ضروري']) for (const next of ['غرفة خادمة', 'حوش كبير', 'مدخل مستقل']) {
+    const text = 'نبي فيلا دورين ٤ غرف نوم ' + wish + ' مو لازم ' + next, thing = wish.match(/ال(?:مسبح|مصعد|ملحق)/u)[0]; assert.notEqual(read(text, thing), 'no', text); assert.notEqual(read(text, next), 'yes', text);
+  }
+});
 check('a refusal under a condition, and what another house has, are shown whole and asked about', () => {
   const alone = (text, said) => { const r = saidParts(text); assert.ok(r.unread.includes(said), text + ' :: ' + JSON.stringify(r.unread)); return r; };
   for (const said of ['ولو زادت التكلفة شيلوا المسبح والمصعد', 'اذا زادت التكلفة، شيلوا المسبح', 'اذا الارض ما تكفي ما نبي حديقة', 'لو الميزانية ما تسمح بدون قبو', 'احذفوا المسبح لو زادت التكلفة']) assert.ok(!alone('فيلا دورين ٣٠٠ متر، ' + said, said).parts.some(r => r.negated), said);
