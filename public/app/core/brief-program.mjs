@@ -2415,10 +2415,6 @@ function analyzeOwnText(brief) {
     // matched above; confirmed form values remain the source of truth.
     const groupedMeasuredArea=/[0-9]+(?:[,٬][0-9]{3})+\s*(?:م(?:تر)?\s*(?:مربع|²)|m²|sqm)(?![\p{L}\p{N}])/iu;
     if(!approxPlot&&!plotOnly&&plotWord.test(text)&&approxAll.test(text)&&!ambiguous.test(blank(text,approxAll))&&!wordRange.test(text)){
-      // Only the sentence, or the clause, that holds the word is approximate: «الأرض ٤٠٠ متر تقريبًا. نبي ٤ غرف نوم»,
-      // «الأرض ٤٠٠ متر تقريبًا، ٤ غرف نوم» still ask for four bedrooms, as on the server.
-      const apart=level==='line'?sentences(chunk):[], own=apart.length>1?apart:level!=='clause'&&!reachesAcross(text)?clauses(chunk):[];
-      if(own.length>1){for(const part of own)scan(part,{level:apart.length>1?'sentence':'clause',ctx:apart.length>1?null:{text,cite:chunk[0]},cite:part[0].replace(/[\s،,.؛;]+$/u,'')});return;}
       approxPlot=true;
       try{scan({0:blank(chunk[0],approxAll),index:chunk.index},{level,ctx,plotOnly:true,cite});}finally{approxPlot=false;}
       questions.push(qualifiedQuestion(text,cite));
