@@ -260,6 +260,25 @@ class SpatialReview(unittest.TestCase):
         lanes[1]["kind"] = "zone"
         self.assertEqual(spatial.findings(model, ""), ([], []))
 
+    def test_a_walkway_across_the_forklifts_way_is_a_note_and_one_along_it_blocks(self):
+        model = spatial.start(warehouse(), "مستودع")
+        room = model["floors"]["ground"]["rooms"][0]
+        room["name"] = "الاستلام"
+        walk, lift = room["lanes"]
+        lift.update(x=.1, z=.2, w=3.8, d=1.4)
+        walk.update(x=1.5, z=.1, w=1., d=3.8)                   # straight across it
+        issues, notes = spatial.findings(model, "")
+        self.assertEqual((issues, [n["severity"] for n in notes]), ([], ["advisory"]))
+        self.assertIn("«الاستلام»: يعبر مسار المشاة مسار الرافعة الشوكية في موضع واحد", notes[0]["message"])
+        self.assertEqual(notes[0]["room_ref"], ["ground", "suite"])
+        self.assertTrue(spatial.preserved(model, deepcopy(model), ""))     # an edit beside it is not refused for it
+        walk.update(x=.1, z=1., w=3.8, d=1.)                    # along it: 60 cm of the forklifts' way
+        issues, notes = spatial.findings(model, "")
+        self.assertEqual((len(issues), notes), (1, []))
+        self.assertIn("في شريط واحد طوله 3.80 م وعرضه 0.60 م", issues[0]["message"])
+        walk["z"] = lift["z"] + lift["d"] - .001                # a rounding of the drawing, not a strip
+        self.assertEqual(spatial.findings(model, ""), ([], []))
+
     def test_lane_correction_cannot_drop_relabel_hide_shrink_or_move_a_fixed_path(self):
         for edit in ("delete", "fixed", "kind", "wrong", "width", "outside", "new"):
             with self.subTest(edit=edit):

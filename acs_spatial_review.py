@@ -7,7 +7,8 @@ from collections import Counter
 
 import acs_spatial_intent as intent
 from acs_pool_view import findings as pool_view_notes
-from acs_designer_draw import DrawingError, _f
+from acs_api_errors import ar_count
+from acs_designer_draw import DrawingError, TOL, _f
 
 VERSION_KEY = "acs_spatial_review"
 VERSION = "acs.spatial/1"
@@ -170,18 +171,36 @@ def _hits(model):
         return None
 
 
+def _runs(rect):
+    """The way a lane is travelled: along its longer side."""
+    return "x" if rect[2] >= rect[3] else "z"
+
+
+def _shared(walk, drive):
+    """What a pedestrian lane and a forklift lane share: None (they touch at most), "crossing" (they
+    run across each other, so a person is on the forklifts' way for its width alone), or (length,
+    width) of the strip both travel along."""
+    w = min(walk[0] + walk[2], drive[0] + drive[2]) - max(walk[0], drive[0])
+    d = min(walk[1] + walk[3], drive[1] + drive[3]) - max(walk[1], drive[1])
+    if min(w, d) <= TOL:
+        return None
+    if _runs(walk) != _runs(drive):
+        return "crossing"
+    return (w, d) if _runs(walk) == "x" else (d, w)
+
+
 def _lane_state(model):
-    """Compare only explicit markings in one room. Never infer routed access."""
+    """(paths, {room: strips shared along the lanes}, {room: crossings}, complete). Compare only
+    explicit markings in one room. Never infer routed access."""
     from acs_designer_draw import room_item_boxes
     from acs_layout_repair import _protected
-    from acs_plan_scorecard import EPS, _rect_overlap_area
-    paths, conflicts = Counter(), {}
+    paths, strips, crossings = Counter(), {}, {}
     if not _has_lanes(model):
-        return paths, conflicts, True
+        return paths, strips, crossings, True
     try:
         levels = model["levels"]
         if not 0 < len(levels) <= 256:
-            return paths, conflicts, False
+            return paths, strips, crossings, False
         locked = {l["template"] for l in levels if _protected(l)}
         meta = model.get("meta") or {}
         fixed = _protected(model) or _protected(meta)
@@ -192,14 +211,14 @@ def _lane_state(model):
             floor = model["floors"][key]
             rooms += len(floor["rooms"])
             if rooms > 256:
-                return paths, conflicts, False
+                return paths, strips, crossings, False
             for room in floor["rooms"]:
                 lanes = room.get("lanes") or []
                 if not lanes:
                     continue
                 entries += len(lanes)
                 if entries > 1500 or not isinstance(lanes, list):
-                    return paths, conflicts, False
+                    return paths, strips, crossings, False
                 hold = fixed or key in locked or _protected(floor) or _protected(room)
                 groups = {"pedestrian": [], "forklift": []}
                 # As in build_lanes, x/z denote the north-west corner even on
@@ -215,13 +234,16 @@ def _lane_state(model):
                     complete = False
                 pairs += len(groups["pedestrian"]) * len(groups["forklift"])
                 if pairs > 120000:
-                    return paths, conflicts, False
-                count = sum(_rect_overlap_area(a, b) > EPS for a in groups["pedestrian"] for b in groups["forklift"])
-                if count:
-                    conflicts[key, room.get("id")] = count
-        return paths, conflicts, complete
+                    return paths, strips, crossings, False
+                shared = [_shared(a, b) for a in groups["pedestrian"] for b in groups["forklift"]]
+                along = [s for s in shared if isinstance(s, tuple)]
+                if along:
+                    strips[key, room.get("id")] = along
+                if "crossing" in shared:
+                    crossings[key, room.get("id")] = shared.count("crossing")
+        return paths, strips, crossings, complete
     except ERRORS:
-        return paths, conflicts, False
+        return paths, strips, crossings, False
 
 
 def _called(room):
@@ -269,13 +291,18 @@ def findings(model, brief):
     from acs_brief_judge import indexed_rooms
     rooms = indexed_rooms(model)
     issues, notes = [], []
-    _, conflicts, complete = _lane_state(model)
-    for (template, rid), count in conflicts.items():
-        name = _room(model, template, rid).get("name") or "المنطقة"
+    _, strips, crossings, complete = _lane_state(model)
+    for (template, rid), shared in strips.items():
+        length, width = max(shared)
         issues.append(dict(code=LANE_OVERLAP, severity="error", room_ref=[template, rid],
-                           message=("في %s، يتداخل رسم مسار المشاة مع مسار الرافعة الشوكية في %d من أزواج المسارات. "
-                                    "افصل المسارات بتعديل مواضعها داخل المنطقة مع الحفاظ على أبعادها ومعرّفاتها "
-                                    "واتصالها ومواقع العناصر المثبتة.") % (name, count)))
+                           message=("في «%s»: مسار المشاة ومسار الرافعة الشوكية مرسومان في شريط واحد طوله %.2f م وعرضه %.2f م، "
+                                    "فيسير الناس في طريق الرافعات. باعد بين المسارين داخل المنطقة مع إبقاء عرض كل منهما "
+                                    "وما ثُبّت في مكانه.") % (_called(_room(model, template, rid)), length, width)))
+    for (template, rid), count in crossings.items():
+        notes.append(dict(code=LANE_OVERLAP, severity="advisory", room_ref=[template, rid],
+                          message=("في «%s»: يعبر مسار المشاة مسار الرافعة الشوكية في %s. ميّز موضع العبور بعلامة على الأرض.")
+                          % (_called(_room(model, template, rid)),
+                             ar_count(count, "موضع واحد", "موضعين", "مواضع", "موضعًا"))))
     if not complete:
         notes.append(dict(code="LANE_OVERLAP_NOT_VERIFIED", severity="advisory",
                           message="لم يكتمل قياس تداخل مسارات المشاة والرافعات المرسومة."))
@@ -354,9 +381,9 @@ def preserved(before, after, brief):
         return True
     if not enabled(after):
         return False
-    paths, _, complete = _lane_state(before)
-    kept, overlaps, verified = _lane_state(after)
-    if overlaps or complete and (not verified or not paths <= kept):
+    paths, _, _, complete = _lane_state(before)
+    kept, strips, _, verified = _lane_state(after)
+    if strips or complete and (not verified or not paths <= kept):
         return False
     if not complete and before.get("floors") != after.get("floors"):
         return False
