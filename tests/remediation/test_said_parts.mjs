@@ -1423,6 +1423,11 @@ check('how a thing need not be made, an answer with its reason, and a refusal in
     const text = 'نبي فيلا دورين\n' + thing + mark + no + ' (' + why + ')\n٤ غرف نوم'; assert.notEqual(read(text, thing), 'yes', text); assert.equal(read(text, 'غرف نوم'), 'yes', text);
   }
   assert.equal(read('المسبح: لا (المصعد: نعم)', 'المصعد'), 'yes'); assert.equal(read('المصعد: نعم (مو ضروري زجاج)', 'المصعد'), 'yes');
+  // but a list under a refusal is refused, whatever stands before it: only «:» and «؟» ask for an answer
+  for (const before of ['نبي فيلا دورين', '٤ غرف نوم', 'مجلس وصالة ومطبخ', 'المجلس كبير', 'المسبح مهم']) for (const mark of ['، ', '. ', '\n']) for (const no of ['غير مطلوب', 'مو ضروري', 'بدون', 'لا نحتاج']) for (const [one, two] of [['سور', 'مصعد'], ['حديقة', 'قبو'], ['محلات', 'مصعد']]) {
+    const text = before + mark + no + ' (' + one + '، ' + two + ')'; assert.equal(read(text, one), 'no', text); assert.equal(read(text, two), 'no', text);
+    if (before === 'المسبح مهم') assert.equal(read(text, 'المسبح'), 'yes', text);
+  }
   // typed or spoken with no mark: the refusal is of the thing before it, and his next room stays
   for (const open of ['نبي فيلا دورين ٤ غرف نوم مجلس وصالة', 'ارض ٤٠٠ متر نبي فيلا دورين مجلس رجال كبير مطبخ مغلق', 'محتاج تصميم بيت دورين الواجهة حجر']) for (const thing of ['المسبح', 'القبو', 'المصعد', 'المشب']) for (const no of ['مو ضروري', 'ما له داعي', 'مو لازم', 'غير مطلوب']) for (const next of ['غرفة خادمة', 'حوش كبير', 'مواقف سيارتين', 'مستودع', 'غرفة غسيل', 'مدخل مستقل', 'مطبخ خارجي']) {
     const text = [open, thing, no, next].join(' '); assert.equal(read(text, thing), 'no', text); assert.equal(read(text, next), 'yes', text);
