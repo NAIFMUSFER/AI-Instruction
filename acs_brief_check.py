@@ -6498,41 +6498,85 @@ def rows_for(requirements, brief, absent=True):
 # including a quick drawing or an edit, before accepting a difference.
 _ONE_SIDE_NAMES = {"مطبخ": "kitchen", "مجلس": "majlis", "صاله": "living", "حمام": "bathroom",
                    "غرفه نوم": "bedroom", "غرفه طعام": "dining", "غرفه غسيل": "laundry"}
+_METRE_HALF = r"(?:امتار|مترا?|م|m)(?P<half>\s+و\s*(?:نصف|نص|ربع))?(?![\w²])"      # «3 م»، «3 متر ونص»
+_SIDE_LIMIT = r"(?:(?P<top>" + _LAND_TOP + r")|(?P<low>" + _LAND_LOW + r")|(?P<near>" + _LAND_NEAR + r"))?\s*"
 _ONE_SIDE = re.compile(
     _B + r"[وف]?(?:ال)?(?P<room>" + "|".join(_ONE_SIDE_NAMES) + r")ا?\s+"
-    r"ب?(?P<axis>عرض|عمق)(?:ها|ه)?\s+(?:(?:ال)?صافي\s+)?"
-    r"(?P<n>\d{1,4}(?:\.\d{1,4})?|" + _WORD + r")\s*(?:امتار|مترا?|م|m)(?![\w²])"
-    r"(?!\s*(?:[×x*]|في\s+\d|مربع|مكعب|علي الاقل|علي الاكثر|كحد|الي\s+\d))")
+    r"ب?(?P<axis>عرض|عمق)(?:ها|ه)?\s+(?:(?:ال)?صافي\s+)?" + _SIDE_LIMIT + r"(?P<n>" + SIDE + r")\s*(?:(?P<unit>" + _METRE_HALF
+    + r")(?!\s*(?:[×x*]|(?:في|علي|الي)\s+(?:\d|(?:" + _WORD + r")(?![\w]))|مربع|مكعب))|(?=[،,]?\s*و\s*ب?(?:عرض|عمق|طول)(?:ها|ه)?\s))")
+# «عرضه 3 م وعمقه 4 م»: the room's other side, said right after the first.
+_OTHER_SIDE = re.compile(r"\s*[،,]?\s*و\s*ب?(?P<axis>عرض|عمق|طول)(?:ها|ه)?\s+(?:(?:ال)?صافي\s+)?" + _SIDE_LIMIT + r"(?P<n>" + SIDE
+                         + r")(?:\s*(?P<unit>" + _METRE_HALF + r")|(?!\s*(?:سم|سنتي|[\w²%])))")
 _PART_OF_ROOM = re.compile(r"(?:باب|مدخل|ممر|شباك|نافذه|واجهه|خزانه|جزيره|سطح|جدار|فتحه|دولاب|شرفه|مغسله|دريشه)\s+$")
 
 
+def _side_said(low, m):
+    """({"axis", "metres", "bound"}, where it ends) of a side _ONE_SIDE or _OTHER_SIDE matched, the limit
+    said before the number or after it: «لا يقل عن 3 م»، «3 م أو أكثر» (min)، «3 م بحد أقصى» (max)."""
+    bound, end = next((b for b, key in (("max", "top"), ("min", "low"), ("about", "near")) if m[key]), None), m.end()
+    if bound is None:
+        after = next(((b, p.match(low, end)) for b, (_, p) in zip(("max", "min", "about"), _LAND_AFTER) if p.match(low, end)), None)
+        if after:
+            bound, end = after[0], after[1].end()
+    half = (m["half"] or "").strip().lstrip("و").strip()
+    return {"axis": m["axis"], "metres": _side(m["n"]) + _HALF.get(half, 0.0), "bound": bound}, end
+
+
+def _side_kept(value, side):
+    """A drawn side against a stated one, within the tolerance of the two-sided sizes."""
+    over = value - side["metres"]
+    return ((side["bound"] == "min" or over <= LENGTH_TOL + 1e-9) and (side["bound"] == "max" or over >= -LENGTH_TOL - 1e-9))
+
+
 def _single_sides(model, brief):
+    """(blocking, advisory) findings on the rooms whose width or depth is said alone. Which wall is
+    the width is not said, so either clear side may carry it, as in a size of two sides (_pair_match);
+    where both are said, one each. A difference from an approximate side is noted, never blocking, as
+    for an approximate count (_bound)."""
     if not isinstance(brief, str) or not ("عرض" in brief or "عمق" in brief):
-        return []
+        return [], []
     reader = _Reader(_DECISION_LINE.split(brief, 1)[0])
-    out, by_level = [], {}
+    issues, notes, by_level = [], [], {}
     for m in islice(_ONE_SIDE.finditer(reader.low, 0, reader.owner_end), MAX_ROWS):
         if reader.negated(m.start(), m.end(), sized=True) or _PART_OF_ROOM.search(reader.low[max(0, m.start()-28):m.start()]):
             continue
-        target = _WORDS.get(m["n"]) or float(m["n"])
-        if not 0 < target <= 1000:
+        side, end = _side_said(reader.low, m)
+        sides, second = [side], _OTHER_SIDE.match(reader.low, end, reader.owner_end)
+        if second and second["axis"] != side["axis"] and (m["unit"] or second["unit"]):
+            other, end = _side_said(reader.low, second)
+            sides.append(other)
+        elif not m["unit"]:
+            continue                      # «عرضه 3» with no unit on either side: which one is not said
+        if not all(0 < s["metres"] <= 1000 for s in sides):
             continue
-        family, axis = _ONE_SIDE_NAMES[m["room"]], int(m["axis"] == "عمق")
+        family, axis = _ONE_SIDE_NAMES[m["room"]], int(side["axis"] == "عمق")
         level, basis = reader.level_at(m.start()), _basis(reader, m.start())
         if level not in by_level:
             by_level[level] = _rooms(model, level)
         rooms = [room for _, room in by_level[level] if in_family(room, family)]
-        seen = sorted({_size(room, model, basis)[axis] for room in rooms})
-        if any(abs(v - target) <= LENGTH_TOL + 1e-9 for v in seen):
+        sizes = [_size(room, model, basis) for room in rooms]
+
+        def kept(said):
+            """Whether a room carries the sides ``said``, either way round."""
+            return any(all(map(_side_kept, way, said)) for size in sizes for way in (size, size[::-1]))
+
+        if kept(sides):
             continue
-        said = reader.original(m.start(), m.end())
-        label = m["axis"] + " " + FAMILIES[family][2]
-        wanted = "%s %s م %s" % (label, _f(target), BASIS_AR[basis])
-        drawn = " أو ".join(_f(n) + " م" for n in seen[:5]) or "لم نجد الغرفة في المخطط"
+        said, name = reader.original(m.start(), end), {"bedroom": "غرفة النوم", "bathroom": "دورة المياه"}.get(family, FAMILIES[family][2])
+        its = "ها" if name.split()[0].endswith("ة") else "ه"
+        wanted = " و".join("%s %s م%s" % (s["axis"] + (" " + name if s is side else its), _f(s["metres"]),
+                                         BOUND_SHOWN.get(s["bound"], "")) for s in sides) + " " + BASIS_AR[basis]
+        drawn = " أو ".join(_f(n) + " م" for n in sorted({size[axis] for size in sizes})[:5]) if len(sides) == 1 else \
+            " أو ".join(_pair(*size) for size in sorted(set(sizes))[:5])
         row = {"id": "brief-room-side-%d" % m.start()}
-        out.append(dict(_mismatch(row, "طلبت %s. في المخطط %s." % (wanted, drawn)),
-                        ask=ask(wanted, drawn, said[:ASK_WORDS], size=True, held_out=True)))
-    return out
+        message = "طلبت %s%s" % (wanted, "، وفي المخطط %s." % _listing(rooms, model, basis) if rooms else "، ولم نجد الغرفة في المخطط.")
+        exact = [s if s["bound"] != "about" else dict(s, metres=0.0, bound="min") for s in sides]
+        if rooms and kept(exact):
+            notes.append(_note(row, message + " القيمة في وصفك تقريبية؛ راجعها قبل الاعتماد."))
+            continue
+        issues.append(dict(_mismatch(row, message + " صحّح التصميم أو غيّر طلبك قبل الاعتماد."), ask=ask(wanted, drawn or "لم نجد الغرفة في المخطط", said[:ASK_WORDS],
+                                                            size=True, held_out=True)))
+    return issues, notes
 
 
 _FLEET_COUNT = re.compile(
@@ -6694,7 +6738,9 @@ def check(model, requirements, brief, absent=True):
     blocking, advisory, used = [], [], set()
     settled = misread(model)
     if absent:  # a full review, never a decision about a different individual row
-        blocking.extend(_single_sides(model, brief))
+        issues, notes = _single_sides(model, brief)
+        blocking.extend(issues)
+        advisory.extend(notes)
         fleet = _fleet_check(model, brief)
         if fleet:
             why = settled.get((judged_key({"id": fleet.get("requirement_id")}, fleet["message"]), fleet["message"])) if _excused(fleet) else None
