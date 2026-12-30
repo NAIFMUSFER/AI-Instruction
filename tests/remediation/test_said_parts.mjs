@@ -538,7 +538,7 @@ check('a list under a refusing heading is refused, with or without a colon, and 
 
 const read = (text, name) => { const of = saidParts(text).parts.filter(p => p.quote.includes(name)); return of.length && of.every(p => p.negated) ? 'no' : of.length && of.every(p => !p.negated) ? 'yes' : 'unsure'; };
 check('a refused list is read however its lines are counted, and ends where another list begins', () => {
-  const counts = { '1. ': i => `${i + 1}. `, '١. ': i => `${'١٢٣'[i]}. `, '1) ': i => `${i + 1}) `, '١- ': i => `${'١٢٣'[i]}- `, '(1) ': i => `(${i + 1}) `, '1 ': i => `${i + 1} `, 'أ. ': i => `${'أبج'[i]}. `, '* ': () => '* ', '▪️ ': () => '▪️ ', '– ': () => '– ', '': () => '' };
+  const counts = { '1. ': i => `${i + 1}. `, '١. ': i => `${'١٢٣'[i]}. `, '1) ': i => `${i + 1}) `, '١- ': i => `${'١٢٣'[i]}- `, '1• ': i => `${i + 1}• `, '1| ': i => `${i + 1}| `, '(1) ': i => `(${i + 1}) `, '1 ': i => `${i + 1} `, 'أ. ': i => `${'أبج'[i]}. `, '* ': () => '* ', '▪️ ': () => '▪️ ', '– ': () => '– ', '': () => '' };
   for (const count of Object.values(counts)) for (const heading of ['ما نبي', 'غير المطلوب', 'الغير مطلوب', 'الاشياء اللي ما نبيها', 'بدون', 'استبعاد']) for (const wish of ['المطلوب', 'احتياجاتنا', 'نبي']) for (const colon of [':', '']) for (const first of [true, false]) {
     const list = (title, names) => [title + colon, ...names.map((n, i) => count(i) + n)].join('\n');
     const wanted = ['مجلس رجال', 'صالة', 'مصعد'], refused = ['مسبح', 'قبو', 'ملحق'], both = [list(wish, wanted), list(heading, refused)];
@@ -892,6 +892,45 @@ check('thousands of lists put together at random, with any mark between the item
     });
     assert.ok(!ids(text).includes('clash'), text);
   }
+});
+
+check('nothing typed throws, whatever words, marks and figures stand together or first', () => {
+  for (const text of ['-5 غرف نوم\n-مجلس رجال\n-صالة', '–٥ غرف نوم ومجلس وصالة', '-1 فيلا دورين\n-2 خمس غرف نوم', '-5', '-٢٠ في ٢٥', ':لو/', '/', '-٦→', 'فيلا دورين\n-5 غرف نوم وبدون ملحق\n-مجلس']) { saidParts(text); reviewBrief(text); }
+  let seed = 3; const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let x = Math.imul(seed ^ seed >>> 15, 1 | seed); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }, pick = a => a[Math.floor(rnd() * a.length)];
+  const words = 'فيلا,دورين,ارض,٤٠٠,متر,٢٠,5,٥×٦,غرف,نوم,غرفة,السائق,مجلس,النساء,المسبح,قبو,القبو,ملحق,بدون,ما نبي,ما نبيهم,لا,غير,مطلوب,و,او,مع,الشارع,شمالي,كبير,نعم,عدد,دور,❌,المطلوب,مستغنين,عن,بس,لان,البيت,1,2'.split(',');
+  const marks = [' ', ' ', ' ', '\n', '، ', '-', ' -', ' - ', '–', '/', ' / ', '|', '•', '\n-', '\n1- ', ': ', ':', '. ', '*', '(', ')', '؟ ', '!', ' + ', '\n\n', ' & ', '→', '"', '…'];
+  for (let n = 0; n < 3000; n++) { let text = rnd() < 0.3 ? pick(marks) : ''; for (let i = 0, many = 1 + Math.floor(rnd() * 16); i < many; i++) text += pick(words) + pick(marks); saidParts(text); }
+});
+
+check('a size typed with a dash or a slash stays with its name, and a range with what it counts', () => {
+  const quote = (text, name) => saidParts(text).parts.find(p => p.quote.includes(name))?.quote;
+  for (const size of ['20-25', '٢٠-٢٥', '20/25', '20 / 25', '٢٠–٢٥']) {
+    assert.equal(quote('نبي فيلا دورين ارض ' + size + ' شارع شمالي 5 غرف نوم ومجلس', 'ارض'), 'ارض ' + size);
+    assert.ok(!ids('نبي فيلا دورين ارض ' + size + ' شارع شمالي 5 غرف نوم ومجلس').includes('dimensionScope'), size);
+    assert.equal(quote('عندي ارض ' + size + ' وابي فيلا', 'ارض'), 'ارض ' + size);
+  }
+  assert.equal(quote('فيلا المجلس ٥-٦ الصالة ٦-٧', 'المجلس'), 'المجلس ٥-٦');
+  assert.equal(quote('فيلا ارض ٤٠٠ متر ٥-٦ غرف نوم و٣-٤ حمامات', 'غرف'), '٥-٦ غرف نوم');
+  for (const [name, value] of [['الادوار', '٢'], ['غرف النوم', '٥'], ['المجلس', '٥×٦'], ['المطبخ', '٤ في ٥ متر']]) for (const between of [' / ', ' | ', ' - ', ' • ', ': '])
+    assert.ok(quote('فيلا\n' + name + between + value + '\nالقبو / لا', name).includes(value), name + between + value);
+});
+
+check('one refusal over names that a mark joins never leaves one of them a wish', () => {
+  let seed = 4; const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let x = Math.imul(seed ^ seed >>> 15, 1 | seed); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }, pick = a => a[Math.floor(rnd() * a.length)];
+  const THINGS = { 'مسبح': 'المسبح', 'قبو': 'القبو', 'مصعد': 'المصعد', 'ملحق': 'الملحق', 'غرفة سائق': 'غرفة السائق', 'سينما': 'السينما', 'مجلس نساء': 'مجلس النساء', 'مشب': 'المشب' };
+  const FIRST = ['بدون', 'ما نبي', 'لا نريد', 'بلا', 'ما نحتاج', '❌', 'الغوا', 'لا', 'من غير', 'مستغنين عن', 'احذفوا'], LAST = ['غير مطلوبين', 'غير مطلوبة', 'ما نبيهم', 'مو ضروريين', 'غير مطلوب', 'لا', '❌'];
+  const REST = ['٥ غرف نوم', 'مجلس رجال', 'صالة عائلية', 'مطبخ مفتوح', '٤ حمامات', 'مواقف سيارتين', 'حديقة صغيرة', 'مكتب ٤×٥'];
+  for (let n = 0; n < 3000; n++) {
+    const keys = Object.keys(THINGS), all = rnd() < 0.5, front = rnd() < 0.6, names = [1, 2, 3].slice(0, pick([2, 2, 3])).map(() => { const k = keys.splice(Math.floor(rnd() * keys.length), 1)[0]; return all ? THINGS[k] : k; });
+    const joined = names.join(pick(['/', ' / ', '|', ' | ', ' • ', '–', ' – ', ' - ', ' -', '*', ' + ', ' و ', ' أو ', ' & '])), said = front ? pick(FIRST) + ' ' + joined : joined + ' ' + pick(LAST);
+    const rest = [...REST], wishes = [1, 2, 3].map(() => rest.splice(Math.floor(rnd() * rest.length), 1)[0]), at = Math.floor(rnd() * 4), sep = pick(['، ', '\n', '. ']), own = pick(['، ', '. ', '\n']);
+    const text = [[pick(['فيلا دورين على ارض ٤٠٠ متر الشارع شمالي', 'نبي فيلا دورين']), ...wishes.slice(0, at)].join(sep), said, wishes.slice(at).join(sep)].filter(Boolean).join(own), from = text.indexOf(said);
+    const { parts, unread } = saidParts(text), over = (a, name) => parts.filter(p => p.start < a + name.length && p.end > a);
+    for (const name of names) { const of = over(text.indexOf(name, from), name); assert.ok(of.length ? of.every(p => p.negated) : unread.some(u => u.includes(name)), name + ' in ' + text); }
+    for (const wish of wishes) { const of = over(text.indexOf(wish), wish); assert.ok(of.length ? of.every(p => !p.negated) : unread.some(u => u.includes(wish)), wish + ' in ' + text); }
+  }
+  const { parts } = saidParts('فيلا دورين، ما نبي المسبح و القبو');
+  assert.ok(parts.filter(p => /المسبح|القبو/.test(p.quote)).every(p => p.negated));
 });
 
 check('a room reached through a place word, or that another verb is said of, is not refused', () => {
