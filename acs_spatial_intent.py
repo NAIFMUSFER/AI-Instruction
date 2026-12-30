@@ -371,6 +371,14 @@ class _Plan:
                 suite = {bath}
                 # An internal dressing room is allowed, a shared hall is not.
                 suite.update(self.links[bath].intersection(self.types["dressing"]))
+                # A closet or a linen room that opens on the suite alone is part of it: whoever
+                # stands in it came through the suite.
+                grown = True
+                while grown:
+                    inside = {r for r in set().union(*(self.links[s] for s in suite)) - suite - self.exposed - set(beds)
+                              if self.links[r] <= suite | {bed}}
+                    grown = bool(inside)
+                    suite |= inside
                 exits = set().union(*(self.links[r] for r in suite)) - suite
                 if exits == {bed} and not suite.intersection(self.exposed):
                     ids = {self.rooms[r].get("unit_id") for r in suite | {bed}} - {None, ""}
@@ -382,10 +390,14 @@ class _Plan:
                     possible = True  # private vestibule? no proof of exclusivity
             else:
                 (uncertain if possible else missing).append(bed)
+
+        def named(rows):
+            return "، ".join("«%s»" % (str(self.rooms[r].get("name") or "").strip()[:60] or "غرفة نوم") for r in rows[:6])
+
         if missing:
-            return False, "غرف نوم بلا وصول داخلي حصري إلى حمام خاص.", missing
+            return False, "لا حمام يُدخل إليه من داخل الغرفة وحدها في: %s." % named(missing), missing
         if uncertain:
-            return None, "تعذر إثبات أن الدخول إلى الحمام محصور داخل الجناح.", uncertain
+            return None, "تعذر إثبات أن حمام الغرفة لا يدخله غير شاغليها في: %s." % named(uncertain), uncertain
         return True, f"ثبت وصول داخلي حصري إلى حمام خاص لكل من غرف النوم وعددها {len(beds)}.", evidence
 
     def _one_stack(self):

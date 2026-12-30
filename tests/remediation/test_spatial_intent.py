@@ -205,6 +205,23 @@ class Evidence(unittest.TestCase):
         bath["doors"].clear()
         self.assertEqual(status(plan(left, bath), text), ["unmet"])
 
+    def test_a_closet_that_opens_on_the_suite_alone_is_part_of_it(self):
+        text = "لكل غرفة نوم حمام خاص"
+
+        def suite(*linen_doors):
+            """A bedroom, its dressing room, its bathroom and a linen room behind that, along a hall."""
+            return plan(room("bedroom", 0, 0, door("E"), door("S"), name="غرفة النوم الرئيسية"), room("dressing", 3, 0, door("E")),
+                        room("bathroom", 6, 0, door("E"), name="حمام"), room("storage", 9, 0, *linen_doors, name="خزانة البياضات"),
+                        room("corridor", 0, 3), room("corridor", 3, 3, door("W"), door("E")), room("corridor", 6, 3, door("E")),
+                        room("corridor", 9, 3))
+        self.assertEqual(status(suite(), text), ["met"])
+        [row] = evaluate(suite(door("S")), text)                 # the hall reaches the bathroom through it
+        self.assertEqual(row["status"], "unmet")
+        self.assertIn("«غرفة النوم الرئيسية»", row["message"])
+        far = suite()
+        far["floors"]["g"]["rooms"][3]["role"] = "bedroom"       # another sleeper behind the bathroom
+        self.assertEqual(status(far, text), ["unmet"])
+
     def test_private_access_through_a_dressing_room(self):
         text = "لكل غرفة نوم حمام خاص"
         bed, bath = room("bedroom", 0, 0, unit_id="a"), room("bathroom", 6, 0)
