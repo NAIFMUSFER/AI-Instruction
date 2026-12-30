@@ -1163,6 +1163,12 @@ check('a wish after the refusal of a thing the page has no name for is a wish', 
   assert.equal(read('المصعد ما نقدر نستغني عنه ابدا', 'المصعد'), 'yes');
   // a limit is no refusal: «ما نبي أكثر من دورين»
   for (const [text, name] of [['فيلا، ما نبي أكثر من دورين', 'دورين'], ['فيلا، ما نبي أقل من ٥ غرف نوم', '٥ غرف نوم'], ['ما نبي أكثر من مصعد', 'مصعد']]) assert.equal(read(text, name), 'yes', text);
+  // «المسبح: لا عشان الأطفال»: the pool is refused, and the children are why
+  for (const no of [': لا', ' لا', '، لا', ' غير مطلوب', ' ما نبيه', ' مو لازم']) for (const why of ['عشان', 'علشان', 'بسبب', 'من أجل', 'خوفا على']) for (const [of, name] of [['الأطفال', 'الأطفال'], ['الوالدة كبيرة', 'الوالدة'], ['التكلفة', 'التكلفة']]) {
+    const text = 'فيلا دورين، المسبح' + no + ' ' + why + ' ' + of;
+    assert.equal(read(text, 'المسبح'), 'no', text); assert.ok(!saidParts(text).parts.some(p => p.negated && !p.ids.includes('pool')), text); assert.ok(seen(text, name), text);
+  }
+  for (const text of ['عمارة ٣ أدوار، صفر مصاعد', 'عمارة ٣ أدوار، 0 مصاعد', 'عمارة ٣ أدوار، المصاعد: صفر']) assert.equal(read(text, 'مصاعد') === 'no' || read(text, 'المصاعد') === 'no', true, text);
   // the building itself is his reason, and is not refused with the lift
   for (const text of ['فيلا، المصعد مو لازم دورين بس', 'فيلا دورين، المصعد ما ابيه في المبنى', 'فيلا، المصعد مو ضروري البيت دورين']) { assert.equal(read(text, 'المصعد'), 'no', text); assert.equal(read(text, 'دورين'), 'yes', text); }
 });

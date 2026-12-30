@@ -292,6 +292,8 @@ function tokens(whole) {
     if (/^مال(?:و|ه|ها|هم)ش$/u.test(x.w)) { x.w = x.w.replace(/وش$/u, 'ه').replace(/ش$/u, ''); if (out[i + 1]?.w === 'لازمه') out[i + 1].w = 'داعي'; }
     if (x.w === 'مالهم') x.w = 'ما لهم';
     if (x.w === 'ماهم') x.w = 'مو';
+    // «من أجل الاطفال» says what «عشان الاطفال» says
+    if (x.w === 'من' && out[i + 1]?.w === 'اجل') x.w = out[i + 1].w = 'عشان';
     // «لن نحتاج» says what «ما نحتاج» says
     if (/^[وف]?لن$/u.test(x.w)) x.w = x.w.replace('لن', 'ما');
     // «ما عاد أبي مسبح» says what «ما أبي مسبح» says
@@ -425,6 +427,8 @@ function unnamed(before, whose = false) {
 
 // Whether the words from ``a`` to ``b`` rule out what follows them. «ما أبي إلا دور واحد» asks for one storey.
 function refused(t, a, b) {
+  // «صفر مصاعد»، «0 مواقف»
+  if (b - 1 >= a && /^(?:صفر|0)$/u.test(t[b - 1].w) && !/^[0-9×x*]/u.test(t[b - 2]?.w ?? '')) return true;
   for (let i = a; i < b; i++) {
     if (!NOT.test(t[i].w)) continue;
     const next = t[i + 1]?.w || '', after = t[i + 2]?.w || '';
@@ -1044,7 +1048,7 @@ function pairs(t, text) {
 const EVERY_HOME = new Set(['majlis', 'living', 'kitchen', 'bedrooms', 'bath', 'rooms']), 
   // what he can rule out by its name alone: not the budget, the family, the street or how it looks
   REFUSABLE = new Set([...EVERY_HOME, 'yard', 'annex', 'basement', 'roof', 'flats', 'shops', 'stair', 'lift', 'staff', 'dining', 'lobby', 'pool', 'pitch', 'fence', 'parking', 'entrance', 'docks', 'racks', 'offices', 'school', 'prayer', 'store']),
-  BECAUSE = /^(?:لان\S*|عشان|علشان|بسبب)$/u,
+  BECAUSE = /^(?:لان\S*|عشان|علشان|بسبب|خوفا|حفاظا|توفيرا|تجنبا|حرصا|مراعاه)$/u,
   // a balcony too, and «مستودع» beside a home, where it is a store of the house
   refusable = (t, h) => !!h && !h.scope && (REFUSABLE.has(h.id) || /^[وفب]?(?:ال|لل)?(?:بلكون\S*|شرفه|شرفات|تراس\S*)$/u.test(t[h.at].w) || (/^[وفب]?(?:ال|لل)?مستودع$/u.test(t[h.at].w) && t.slice(0, h.at).some(x => DWELLING.test(x.w) && !/مستودع|هنقر/u.test(x.w))));
 // «المسبح لا يوجد نبي ملحق»، «المواقف: لا وفيها مصعد»، «الحديقة غير مطلوبة ومصعد»: what stands after a name and its refusal is not refused
@@ -1221,7 +1225,7 @@ function reasons(t) {
     let j = i; while (j < t.length && j < i + 10 && (j === i || !t[j].breaks) && NO_VOCAB.test(t[j].w)) j++;
     for (; j > i; j--) {
       const said = words(t, i, j).replace(/(?: (?:ابدا|خلاص|نهاييا|الحين|حاليا|شكرا|اصلا|الان|كلش|بالمره))+$/u, ''), next = t[j]?.w;
-      if (next && !t[j].breaks && onlyNo(said) && (/^لان\S*$/u.test(next) || (/^(?:البيت|بيتنا|الارض|ارضنا|ميزانيتنا|الميزانيه|تكلفت\S+|سعره?ا?)$/u.test(next) && STATE.test(t[j + 1]?.w || '')) || (/^(?:ما|مو)$/u.test(next) && /^(?:عندنا|عندي|لدينا|معنا)$/u.test(t[j + 1]?.w || '')))) { cut(j); return; }
+      if (next && !t[j].breaks && onlyNo(said) && (BECAUSE.test(next) || (/^(?:البيت|بيتنا|الارض|ارضنا|ميزانيتنا|الميزانيه|تكلفت\S+|سعره?ا?)$/u.test(next) && STATE.test(t[j + 1]?.w || '')) || (/^(?:ما|مو)$/u.test(next) && /^(?:عندنا|عندي|لدينا|معنا)$/u.test(t[j + 1]?.w || '')))) { cut(j); return; }
       if (!next || t[j].breaks || !onlyNo(said) || !(OF_IT.test(said) || SURE_NO.test(said) || said === 'لا' || /(?:داعي|لزوم|لزمه|حاجه|(?:مطلوب|ضروري|لازم|مهم)(?:ه|ين|ات)?)$/u.test(said))) continue;
       const wants = /^(?:ما|لا) ?[ناي]?(?:بي|بغي|بغا|ريد)\S*$/u.test(said), after = t[j + 1] && !t[j + 1].breaks ? t[j + 1].w : '';
       if ((COSTS.test(next) && !wants && !WITHOUT.test(said) && (said !== 'لا' || !/^[يت]/u.test(next))) || (/^(?:ال\S{2,}|\S{2,}(?:نا|ته|تها))$/u.test(next) && STATE.test(after))
