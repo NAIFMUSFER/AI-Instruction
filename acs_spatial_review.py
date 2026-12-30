@@ -94,20 +94,30 @@ def _room(model, template, rid):
     return next((r for r in model["floors"][template]["rooms"] if r.get("id") == rid), {})
 
 
+def _place(model, template, rid):
+    """The room and its storey, as every line of the record names them."""
+    from acs_self_heal import _storey
+    storey = _storey(model, [template])
+    return "في %s، «%s»: " % (storey, _called(_room(model, template, rid))), storey
+
+
 def _disclose(result):
     from acs_self_heal import stamp
-    model, rows = result["building"], []
+    model, rows, places = result["building"], [], {}
     for step in result["moves"]:
-        template, rid = step["template"], step["room"]
-        name = _room(model, template, rid).get("name") or "الغرفة"
-        changes = {k: step[k] for k in ("rotation_before", "rotation_after") if k in step}
-        explanation = ("تدوير السرير المفرد ٩٠ درجة داخل %s لإخلاء مسار الباب وترك فراغ بين السريرين مع إبقاء المقاسات."
-                       if changes else "تحريك قطعة أثاث داخل %s لإخلاء مسار فتح الباب مع إبقاء مقاسها واتجاهها.")
+        places.setdefault((step["template"], step["room"], "rotation_after" in step), []).append(step)
+    for (template, rid, turned), steps in places.items():
+        room = _room(model, template, rid)
+        what = _pieces(_piece(room, s["collection"], s["index"]) for s in steps)
+        where, storey = _place(model, template, rid)
+        said = where + ("أُدير %s ٩٠ درجة ليخلو مسار الباب ويبقى فراغ بين السريرين، والمقاسات كما هي."
+                        if turned else "نُقل %s ليخلو مسار فتح الباب، والمقاس والاتجاه كما هما.") % what
+        moved = [{k: s[k] for k in ("item", "collection", "before", "after", "rotation_before", "rotation_after") if k in s}
+                 for s in steps]
         rows.append(dict(step="furniture", finding=SWING, status="applied",
                          kind="shifted", rule="إخلاء مسار فتح الباب", room_ref=[template, rid],
-                         room=name, item=step["item"], collection=step["collection"],
-                         storey=str(step["level"]), before=step["before"], after=step["after"],
-                         text=explanation % name, **changes))
+                         room=_called(room), storey=storey, text=said,
+                         **(moved[0] if len(moved) == 1 else {"moves": moved})))
     return stamp(model, rows)
 
 
@@ -159,9 +169,10 @@ def start(model, brief):
                 if swing["moves"]:
                     rows = [dict(step="interior_swing", kind="shifted", status="applied", finding=SWING,
                                  rule="جهة فتح الباب الداخلي", room_ref=[s["template"], s["room"]],
-                                 room=_room(model, s["template"], s["room"]).get("name") or "الغرفة",
-                                 storey=str(s["level"]), door=s["door"], before=s["before"],
-                                 after=s["after"], text=s["text"]) for s in swing["moves"]]
+                                 room=_called(_room(model, s["template"], s["room"])),
+                                 storey=_place(model, s["template"], s["room"])[1], door=s["door"], before=s["before"],
+                                 after=s["after"], text=_place(model, s["template"], s["room"])[0] + s["text"])
+                            for s in swing["moves"]]
                     model = stamp(swing["building"], rows)
         except ERRORS:
             pass  # incomplete geometry is checked by admission and reported below
@@ -261,24 +272,32 @@ def _called(room):
     return str(room.get("name") or "").strip() or role_label(room.get("role")) or "غرفة بلا اسم"
 
 
+def _piece(room, collection, index):
+    """What a drawn piece is called in Arabic."""
+    from acs_object_library import arabic_name
+    drawn = {"racks": "رفوف التخزين", "stations": "محطة العمل"}
+    item = room[collection][index]
+    return arabic_name({"name": item.get("name")} if collection in drawn else item, drawn.get(collection, "قطعة أثاث"))
+
+
+def _pieces(names):
+    """«كرسي طعام» (عدد 3) و«طاولة»: each kind once, with its count."""
+    return " و".join("«%s»%s" % (name, " (عدد %d)" % n if n > 1 else "") for name, n in Counter(names).items())
+
+
 def _swing_rows(model, hits):
     """One finding for each room and weight, naming each door and what stops it. It blocks when no
     person passes or a piece that stays is in the way (acs_layout_repair._door_state)."""
-    from acs_object_library import arabic_name
-    drawn = {"racks": "رفوف التخزين", "stations": "محطة العمل"}
     doors, rooms = {}, {}
     for h in hits:
-        room = _room(model, h["template"], h["room"])
-        piece = arabic_name(room[h["collection"]][h["index"]] if h["collection"] not in drawn
-                            else {"name": room[h["collection"]][h["index"]].get("name")}, drawn.get(h["collection"], "قطعة أثاث"))
         key = h["template"], h["room"], h["door_room"], h["door"], h["way_to"], h["way"]
-        state, pieces = doors.setdefault(key, (dict(h, stays=False), Counter()))
+        state, pieces = doors.setdefault(key, (dict(h, stays=False), []))
         state["stays"] |= h["stays"]
-        pieces[piece] += 1
+        pieces.append(_piece(_room(model, h["template"], h["room"]), h["collection"], h["index"]))
     for (template, rid, *_), (state, pieces) in doors.items():
         to = _room(model, template, state["way_to"]) if state["way_to"] else None
         door = "الباب بينها وبين «%s»" % _called(to) if to else "بابها إلى الخارج"
-        what = " و".join("«%s»%s" % (name, " (عدد %d)" % n if n > 1 else "") for name, n in pieces.items())
+        what = _pieces(pieces)
         if state["blocks"] and state["stays"]:
             said = ("%s يصطدم عند فتحه بـ%s، وهذه ثابتة في مكانها. انقل الباب أو غيّر جهة فتحه، أو اختر لها موضعًا آخر."
                     % (door, what))
@@ -314,7 +333,7 @@ def findings(model, brief):
                              ar_count(count, "موضع واحد", "موضعين", "مواضع", "موضعًا"))))
     if not complete:
         notes.append(dict(code="LANE_OVERLAP_NOT_VERIFIED", severity="advisory",
-                          message="لم يكتمل قياس تداخل مسارات المشاة والرافعات المرسومة."))
+                          message="لم نستطع قياس تقاطع مسارات المشاة والرافعات المرسومة. راجعها في الرسم."))
     for check in intent.evaluate(model, brief):
         if check["status"] == "met":
             continue
@@ -330,7 +349,7 @@ def findings(model, brief):
     hits = _hits(model)
     if hits is None:
         notes.append(dict(code="SWING_NOT_VERIFIED", severity="advisory",
-                          message="لم يكتمل فحص حركة الأبواب مع الأثاث في هذا النموذج."))
+                          message="لم نستطع فحص الأبواب كلها مع الأثاث في هذا المخطط. راجع في الرسم أن كل باب يُفتح ولا يوقفه شيء."))
     for row in _swing_rows(model, hits or ()):
         (issues if row["severity"] == "error" else notes).append(row)
     if model.get("site") and _bounded(model):

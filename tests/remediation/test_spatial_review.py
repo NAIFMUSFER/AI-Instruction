@@ -122,6 +122,14 @@ class SpatialReview(unittest.TestCase):
         self.assertEqual(spatial.findings(m, ""), ([], []))
         self.assertEqual(spatial.start(m, ""), m)
 
+    def test_what_was_moved_is_said_once_with_its_place_and_its_name(self):
+        b = furnished()
+        r = b["floors"]["ground"]["rooms"][0]
+        chair = dict(kind="chair", z=.65, w=.4, d=.4, h=.9)
+        r.update(name="", objects=[dict(chair, id="a", x=.8), dict(chair, id="b", x=1.3)])
+        said = [row["text"] for row in heal.view_rows(spatial.start(b, ""))]
+        self.assertEqual(said, ["في الدور الأرضي، «غرفة نوم»: نُقل «كرسي» (عدد 2) ليخلو مسار فتح الباب، والمقاس والاتجاه كما هما."])
+
     def test_a_repair_never_touches_a_room_the_owner_locked(self):
         b = furnished()
         for locks, moved in (((), True), ((("ground", "suite"),), False)):

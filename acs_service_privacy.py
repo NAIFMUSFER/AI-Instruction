@@ -182,8 +182,8 @@ def findings(model, brief):
         leak = None
     if leak is False:
         return []
-    message = ("ظهر خط نظر محتمل من الجلسات الخارجية إلى الخدمات في عينة أفقية. راجع موضع الساتر وامتداده مع إبقاء ممر الصيانة متاحًا."
-               if leak else "تعذّر التحقق من حجب الخدمات عن الجلسات الخارجية. راجع موضع الجلسات ومبنى الخدمات والساتر.")
+    message = ("قد يرى الجالس في الجلسات الخارجية غرف الخدمات، فالساتر المرسوم لا يحجبها كلها عنه. راجع موضع الساتر وطوله مع إبقاء ممر الصيانة سالكًا."
+               if leak else "لم نستطع التحقق من حجب الخدمات عن الجلسات الخارجية. راجع في الرسم موضع الجلسات ومبنى الخدمات والساتر.")
     return [dict(code="SERVICE_PRIVACY", severity="advisory", message=message)]
 
 
@@ -319,7 +319,7 @@ def _repair(model, brief):
                                  rule="حجب الخدمات عن الجلسات الخارجية", room=features[n]["name"],
                                  before=list(features[n]["rect"]), after=list(proposed[n]["rect"]),
                                  from_kind=features[n]["kind"], to_kind=proposed[n]["kind"],
-                                 text=(f"مُدّ الساتر {extension_cm:g} سم حتى التقى بالساتر المجاور لسد فجوة بصرية." if n == i
-                                       else "تمثيل ساتر الخدمات بارتفاعه المدوّن في الرسم والمجسّم.")))
+                                 text=(f"مُدّ ساتر الخدمات {extension_cm:g} سم حتى التقى بالساتر المجاور، فلم تبق بينهما فجوة يُرى منها." if n == i
+                                       else "صار ساتر الخدمات يظهر في الرسم والمجسّم بالارتفاع المكتوب له.")))
         return stamp(result, rows)
     return model

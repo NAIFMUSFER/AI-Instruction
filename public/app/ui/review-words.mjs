@@ -81,6 +81,14 @@ export const WAREHOUSE_ISSUE_NAMES={
   WAREHOUSE_SETBACKS_NOT_STATED:'المبنى على حد الأرض ولم تُذكر ارتدادات',WAREHOUSE_CLEAR_HEIGHT_LOW:'ارتفاع الجدار منخفض للتخزين',
   WAREHOUSE_RACK_AISLE_NARROW:'ممر الرفوف ضيق على الرافعة',WAREHOUSE_RACK_SPRINKLER_CLEARANCE:'قمة الرفوف قريبة من السقف',
 };
+// What stands between the rooms, doors, furniture and outdoor places of a design (acs_spatial_review.py).
+export const SPATIAL_ISSUE_NAMES={
+  FURNITURE_IN_DOOR_SWING:'أثاث في طريق فتح الباب',SWING_NOT_VERIFIED:'الأبواب والأثاث تحتاج نظرك',
+  SPATIAL_RELATION:'علاقة بين الغرف طلبتها في وصفك',
+  PEDESTRIAN_FORKLIFT_OVERLAP:'مسار المشاة في طريق الرافعات',LANE_OVERLAP_NOT_VERIFIED:'مسارات المشاة والرافعات تحتاج نظرك',
+  SERVICE_PRIVACY:'غرف الخدمات قد تُرى من الجلسات',PRIVATE_TERRACE_SIGHT:'الجلسة الخاصة قد تُرى',
+  PRIVATE_TERRACE_UNVERIFIED:'خصوصية الجلسة الخارجية تحتاج نظرك',POOL_VIEW_OBSTRUCTED:'المسبح لا يُرى من الجلسة',
+};
 const count=n=>n===1?'ملاحظة واحدة':n===2?'ملاحظتان':n<=10?n+' ملاحظات':n+' ملاحظة';
 // The workspace's approval line for the findings that block approval (connected-workspace
 // approvalBlocker), null when none blocks: a draft held only by the default roof (its

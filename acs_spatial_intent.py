@@ -338,8 +338,10 @@ class _Plan:
                 b = guest_dining(b)
         if len(a) != 1 or len(b) != 1:
             if "service" in (rule["a"], rule["b"]) and not self.types["service"]:
-                return None, "لم يظهر ممر خدمة محدد كفراغ. يلزم التحقق من المسار الخارجي وأبوابه.", a+b
-            return None, "يلزم تحديد الفراغين بوضوح قبل قياس العلاقة بينهما.", a+b
+                return None, "لا يظهر ممر الخدمة غرفةً في المخطط. راجع في الرسم المسار الخارجي وأبوابه.", a+b
+            unsure = ["لم نجد «%s» باسم واضح في المخطط" % _NAMES[k] if not rows else "في المخطط أكثر من غرفة تصلح أن تكون «%s»" % _NAMES[k]
+                      for k, rows in ((rule["a"], a), (rule["b"], b)) if len(rows) != 1]
+            return None, "، و".join(unsure) + ". راجع في الرسم العلاقة التي طلبتها.", a+b
         i, j = a[0], b[0]
         graph = {"door": self.leaves, "connection": self.links, "wall": self.touch}[rule["kind"]]
         if (rule["kind"] == "connection" and "service" in (rule["a"], rule["b"])
@@ -361,7 +363,7 @@ class _Plan:
         beds = self.types["bed"]
         unit_ids = [self.rooms[b].get("unit_id") for b in beds if self.rooms[b].get("unit_id")]
         if not beds or (rule["units"] and (self.repeated or len(set(unit_ids)) < len(unit_ids))):
-            return None, "تعذر حصر غرف النوم التابعة للوحدات.", beds
+            return None, "لم نستطع معرفة غرف نوم كل وحدة في المخطط. راجعها في الرسم.", beds
         missing, uncertain, evidence = [], [], []
         for bed in beds:
             possible = False
@@ -422,29 +424,29 @@ class _Plan:
         if kind not in ("blocks", "sleep"):
             return self.pair(rule, brief)
         if self.unclear_gap:
-            return None, "يلزم التحقق من وجود فاصل صاف بين أوجه جدران الكتل.", []
+            return None, "المسافة بين بعض المباني لا تزيد على سمك جدرانها، فلا يتضح هل هي منفصلة. راجعها في الرسم.", []
         count = rule["count"]
         if kind == "blocks":
             groups = list(dict.fromkeys(self.group.values()))
             if count == 1 and self.multi_floor and not self.repeated and self._one_stack():
                 return True, "كتلة متصلة في كل دور وبصمة الدرج متطابقة بين الأدوار المتتالية.", groups
             if self.repeated or self.multi_floor:
-                return None, "يلزم ربط بصمات الأدوار قبل حصر المباني.", groups
+                return None, "المخطط من أكثر من دور، فلم نستطع عدّ المباني المنفصلة فيه. راجعها في الرسم.", groups
             ok = len(groups) == count if count else len(groups) > 1
-            return ok, f"عدد الكتل المنفصلة بحسب حدود الغرف هو {len(groups)}.", groups
+            return ok, f"عدد المباني المنفصلة في المخطط: {len(groups)}.", groups
         beds = self.types["bed"]
         if not beds or self.repeated or self.multi_floor:
-            return None, "يلزم تحديد وحدات النوم ومواقعها في الأدوار.", beds
+            return None, "لم نستطع عدّ وحدات النوم في أدوار المخطط. راجعها في الرسم.", beds
         if len(beds) < (count or 2):
-            return False, f"عدد غرف النوم المرسومة {len(beds)} أقل من عدد الوحدات المطلوبة.", beds
+            return False, f"غرف النوم المرسومة ({len(beds)}) أقل من الوحدات المطلوبة ({count or 2}).", beds
         if count and len(beds) > count:
-            return None, "عدد غرف النوم يتجاوز عدد الوحدات. يلزم تحديد الغرف التابعة لكل وحدة.", beds
+            return None, "غرف النوم أكثر من الوحدات، فلا يتضح أي الغرف لكل وحدة. راجعها في الرسم.", beds
         detached = len({self.group[r] for r in beds})
         if detached == len(beds):
             return True, f"تتوزع غرف النوم على {detached} كتل منفصلة.", beds
         if not rule["detached"]:
-            return None, "تشترك غرف النوم في مبنى. يلزم التحقق من استقلال مداخل الوحدات.", beds
-        return False, f"توجد {len(beds)} غرف نوم في {detached} كتل فقط. افصل الوحدات بفراغ خارجي.", beds
+            return None, "غرف النوم في مبنى واحد. راجع في الرسم أن لكل وحدة مدخلًا مستقلًا.", beds
+        return False, f"غرف النوم المرسومة ({len(beds)}) في عدد أقل من المباني ({detached}). افصل بين الوحدات بمسافة مكشوفة.", beds
 
 
 def evaluate(model, brief):
@@ -463,7 +465,7 @@ def evaluate(model, brief):
                 raise ValueError
             ok, note, refs = plan.check(rule, brief)
         except (ValueError, KeyError, TypeError, AttributeError, IndexError):
-            ok, note, refs = None, "لا تكفي بيانات حدود الغرف والأبواب للتحقق.", []
+            ok, note, refs = None, "لم نستطع قياس هذا من حدود الغرف والأبواب المرسومة. راجعه في الرسم.", []
         result.append(dict(key=rule["key"], requirement=rule["requirement"],
                            status="unverified" if ok is None else "met" if ok else "unmet",
                            message=note, rooms=refs[:12]))
