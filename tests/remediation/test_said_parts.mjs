@@ -1384,6 +1384,27 @@ check('a refusal of a thing without a name here, with no mark before it, parts f
   for (const [text, name] of [['المسبح: لا (المصعد: نعم)', 'المصعد'], ['المسبح: لا (الملحق جنب البيت)', 'الملحق'], ['المسبح، بصراحة مو لازم مجلس نساء', 'المسبح']]) assert.equal(read(text, name), 'yes', text);
   const long = 'فيها مصعد ما نبي نافورة وملحق '.repeat(900), at = performance.now(); saidParts(long); assert.ok(performance.now() - at < 6000);
 });
+check('when, why and for whom he does without a thing is no second thing refused (twenty-fifth look)', () => {
+  for (const thing of ['المسبح', 'القبو', 'المصعد', 'المقلط']) for (const open of [' ', ' (', ' - ', '، ']) for (const no of ['غير مطلوب', 'مو ضروري', 'مو لازم']) for (const why of ['بالوقت الحالي', 'هالسنة', 'بهالمرحلة', 'مبدئيا', 'لاننا كبار', 'لعائلتنا', 'للعيال', 'لارتفاع التكلفة', 'لضيق الارض', 'لخصوصية البيت', 'لوجود نادي']) {
+    const text = 'نبي فيلا دورين\n' + thing + open + no + ' ' + why + (open === ' (' ? ')' : '') + '\n٤ غرف نوم';
+    assert.notEqual(read(text, thing), 'yes', text); assert.equal(read(text, 'غرف نوم'), 'yes', text);
+  }
+  for (const text of ['نبي فيلا دورين، المسبح (غير مطلوب بالوقت الحالي)، ٤ غرف نوم', 'المسبح غير ضروري لعائلتنا', 'المسبح - غير مطلوب لضيق الأرض', 'المسبح مو ضروري للعيال', 'المسبح مهم بس مو ضروري الحين']) assert.equal(read(text, 'المسبح'), 'no', text);
+  assert.equal(read('لازم مسبح، ما فيه داعي لبيت شواء', 'مسبح'), 'yes');
+  for (const [text, name] of [['الدرج ما له داعي دام دور واحد', 'الدرج'], ['المصعد مو ضروري مادام البيت دورين', 'المصعد'], ['المسبح حلو بس مو ضروري الحين نخليه بعدين، اهم شي المجلس', 'المسبح'], ['القبو حلو بس مو لازم الحين نسويه بعدين ٤ غرف نوم', 'القبو']]) assert.equal(read(text, name), 'no', text);
+  assert.equal(read('القبو حلو بس مو لازم الحين نسويه بعدين ٤ غرف نوم', 'غرف نوم'), 'yes'); assert.equal(read('الدرج ما له داعي دام دور واحد', 'دور واحد'), 'yes'); assert.equal(read('المصعد، ما له داعي النافورة', 'المصعد'), 'yes');
+  // «مهم بس مو لازم X» and «… ٥ غرف نوم، ٤ تكفي» can only refuse what follows
+  for (const thing of ['المسبح مهم', 'المصعد مهم جدا', 'المسبح حلو']) for (const no of ['بس مو لازم', 'لكن ما له داعي']) for (const [next, name] of [...(thing.includes('مهم') ? [['صالة كبيرة', 'صالة'], ['مجلس وصالة كبار', 'مجلس']] : []), ['٥ غرف نوم، ٤ تكفي', '٥ غرف نوم'], ['٣ حمامات، حمامين تكفي', '٣ حمامات']]) {
+    const text = 'نبي فيلا دورين ' + thing + ' ' + no + ' ' + next; assert.equal(read(text, thing.split(' ')[0]), 'yes', text); assert.equal(read(text, name), 'no', text);
+  }
+  // his next list may open with a yard, parking or a maid's room; and what he takes back may be a room of its own kind
+  for (const thing of ['المسبح حلو', 'المصعد زين', 'القبو', 'المطبخ الخارجي حلو', 'مجلس الحريم حلو', 'غرفة السائق حلوة']) for (const no of ['مو ضروري', 'ما له داعي الحين', 'ما نحتاجه الحين']) for (const list of ['حوش كبير ومجلس رجال وصالة ومطبخ', 'مواقف سيارتين ومجلس رجال وصالة كبيرة', 'مجلس رجال وصالة']) {
+    const text = 'نبي فيلا دورين ' + thing + ' بس ' + no + ' ' + list + ' و٤ غرف نوم'; assert.equal(read(text, thing.split(' ').slice(0, /^(?:ال)?(?:مسبح|مصعد|قبو)/.test(thing) ? 1 : 2).join(' ')), 'no', text);
+    for (const name of ['مجلس رجال', 'صالة', 'غرف نوم']) assert.equal(read(text, name), 'yes', text);
+  }
+  // the next sentence never changes this one
+  for (const next of ['، ما نبي قبو', '\nما نبي قبو', '. الميزانية محدودة', '، المدخل من الشمال']) { assert.equal(read('مجلس كبير بس ما له داعي المسبح' + next, 'مجلس كبير'), 'yes', next); assert.equal(read('مجلس كبير بس ما له داعي المسبح' + next, 'المسبح'), 'no', next); }
+});
 check('a refusal under a condition, and what another house has, are shown whole and asked about', () => {
   const alone = (text, said) => { const r = saidParts(text); assert.ok(r.unread.includes(said), text + ' :: ' + JSON.stringify(r.unread)); return r; };
   for (const said of ['ولو زادت التكلفة شيلوا المسبح والمصعد', 'اذا زادت التكلفة، شيلوا المسبح', 'اذا الارض ما تكفي ما نبي حديقة', 'لو الميزانية ما تسمح بدون قبو', 'احذفوا المسبح لو زادت التكلفة']) assert.ok(!alone('فيلا دورين ٣٠٠ متر، ' + said, said).parts.some(r => r.negated), said);
