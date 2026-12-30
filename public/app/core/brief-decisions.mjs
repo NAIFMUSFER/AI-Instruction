@@ -202,11 +202,17 @@ export function decide(text,id,value) {
   return [original,...[...answers].map(([k,v]) => prefix(k)+v+'.')].join('\n');
 }
 
+// Sorting his words is for showing them: an error in it never stops him. Every line of his is then shown as one not understood.
+const sortedParts=text=>{
+  try{return saidParts(text);}
+  catch(error){console.error('said-parts',error);return {parts:[],unread:String(text).split('\n').map(line=>line.trim()).filter(Boolean),guesses:[]};}
+};
+
 // ``settled``: the contradictions he said are none («كلاهما صحيح»).
 export function reviewBrief(text,{units,unitsScope,levels,landKnown=false,settled}={}) {
   const {original,answers,repeated} = splitDecisions(text);
   const t=plain(original), questions=[], facts=[], warnings=[], conditions=[];
-  const said=saidParts(original), has=(...ids)=>said.parts.some(p=>p.ids.some(id=>ids.includes(id)));
+  const said=sortedParts(original), has=(...ids)=>said.parts.some(p=>p.ids.some(id=>ids.includes(id)));
   const ask=(id,label,why,options,extra={})=>{
     const answer=answers.get(id);
     const selected=id==='villaLevels'||id==='villaBedrooms'?
@@ -646,7 +652,7 @@ function clashes(text,parts,analysis,settled=new Set()){
     const field=/([^\n:=،,؛;.|/•\t]+)[:=][^\S\n]*$/u.exec(text.slice(0,p.start))?.[1].trim().split(/\s+/)??[];
     if(/^(?:بدون|بلا|دون|من\s+(?:غير|دون))\s/u.test(norm(ruled))&&!['lift','pool','basement','annex','yard','fence','levels'].includes(p.ids[0])&&[4,3,2,1].some(n=>{const name=field.slice(-n).join(' '), of=field.length>=n?saidParts(name).parts:[];
       return of.length===1&&of[0].start===0&&of[0].end===name.length&&!of[0].negated&&of[0].ids[0]!==p.ids[0]&&!['type','levels','city','style','land','area','street','roof','yard'].includes(of[0].ids[0]);}))continue;
-    const before=saidParts(text.slice(around(text,p.start,p.start)[0],p.start)).parts.pop();
+    const before=sortedParts(text.slice(around(text,p.start,p.start)[0],p.start)).parts.pop();
     if(before&&!before.negated&&(/^ال/.test(before.name)||['bath','kitchen','dining','living','store'].includes(p.ids[0]))&&before.quote===before.name&&!['type','levels','city','style','land'].includes(before.ids[0])&&text.slice(0,p.start).trim().endsWith(before.name))continue;
     // «مو ١٦ بكل دور» corrects a number; «ثلاثة أدوار بدون الملحق» counts without it
     // «الأرضي بدون مطبخ والمطبخ فوق»: one storey without it
