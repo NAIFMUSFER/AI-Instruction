@@ -75,10 +75,10 @@ export const REQUEST_STALE='هذه المراجعة سبقت آخر تعديل �
 
 export function requestLead(judged){
   const list=judged.demands,n=state=>list.filter(d=>d.state===state).length,missing=n('unmet')+n('part');
-  const intro=judged.blocked?'التصميم مسودة. لم نتحقق من مطابقة الوصف كله. راجع البنود والقياسات قبل طلب التصحيح.':
+  const intro=judged.unproved?'التصميم مسودة. لم نتأكد من مطابقة الوصف كله. راجع البنود والقياسات قبل الاعتماد.':
     'وجدت المراجعة '+n('met')+' من '+list.length+' من البنود المعروضة في التصميم.';
   return [intro,list.length>=60?'وصلت القائمة إلى حد العرض وهو ٦٠ بندًا. قد تبقى تفاصيل من وصفك دون تحقق.':'',
-    !judged.blocked&&missing?REQUEST_MISSING:'',judged.stale===true?REQUEST_STALE:''].filter(Boolean).join(' ');
+    missing?REQUEST_MISSING:'',judged.stale===true?REQUEST_STALE:''].filter(Boolean).join(' ');
 }
 
 // Fill (or hide) the card, made once after ``anchor``. Returns the items shown.
@@ -106,7 +106,7 @@ export function fillRequest(anchor,judged){
     return li;
   };
   const of=(...states)=>states.flatMap(s=>list.filter(d=>d.state===s)),met=of('met');
-  lead.textContent=requestLead({demands:list,stale:judged.stale,blocked:judged.blocked});
+  lead.textContent=requestLead({demands:list,stale:judged.stale,unproved:judged.unproved});
   open.replaceChildren(...of('unmet','part','recheck','unseen').map(item));
   fold.hidden=!met.length;
   fold.children[0].textContent='الموجود في التصميم ('+met.length+')';

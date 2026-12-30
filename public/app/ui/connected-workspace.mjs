@@ -786,14 +786,15 @@ async function removeSelectedObject(){
   const comparisonNote=data.revision_comparison_unavailable?.reason==='OPTION_TYPOLOGY_UNKNOWN'?' مقارنة مؤشرات البدائل غير متاحة لأن نوع المبنى غير محدد؛ فرق حذف العنصر محفوظ.':'';
   status('أُزيل العنصر وحُفظت مسودة جديدة تحتاج المراجعة والاعتماد. النسخة المعتمدة السابقة محفوظة؛ لم يُستدعَ مزود ذكاء اصطناعي.'+comparisonNote);
 }
+// Not proved to match his whole description, or changed since it was (acs_designer_workspace.approval_verdict): he may approve it, with his own acknowledgement.
+const unproved=(data=state)=>['brief_review','brief_changed'].includes(data?.authority?.grader?.why);
 // One plain line naming what blocks approval, with a deterministic fix when one exists.
 function approvalBlocker(){
   if(!packet||!state)return {text:''};
   if(pendingJob)return {text:'انتظر انتهاء المهمة الحالية قبل الاعتماد.'};
   if(!headRevisionSelected())return {text:'هذه نسخة سابقة للقراءة فقط. الاعتماد يكون لآخر نسخة؛ استعد هذه النسخة كمسودة جديدة إن أردت اعتمادها.'};
-  if(state.authority?.brief_match_block)return {text:state.authority.brief_match_block};
   const grader=state.authority?.grader;
-  if(state.authority?.can_approve_concept===true&&grader)return {text:'الفحوصات التخطيطية جاهزة، لكن المراجع الآلي المستقل '+(grader.verdict==='rejected'?'رفض هذا التصميم':'لم يكمل التحقق من هذا التصميم')+'. اقرأ السبب أدناه، ولا يُعتمد إلا بإقرارك.'+(differences?.missing()?' '+READ_FIRST:'')};
+  if(state.authority?.can_approve_concept===true&&grader)return {text:'الفحوصات التخطيطية جاهزة، لكن '+(unproved()?'مطابقة وصفك كاملًا لم تثبت':'المراجع الآلي المستقل '+(grader.verdict==='rejected'?'رفض هذا التصميم':'لم يكمل التحقق من هذا التصميم'))+'. اقرأ السبب أدناه، ولا يُعتمد إلا بإقرارك.'+(differences?.missing()?' '+READ_FIRST:'')};
   if(state.authority?.can_approve_concept===true)return {text:differences?.missing()?READ_FIRST:state.authority.source_transcription===true?TRANSCRIPTION.ready:'الفحوصات التخطيطية جاهزة للمراجعة والاعتماد المبدئي.'};
   const findings=(Array.isArray(state.review_findings)?state.review_findings:packet.review?.issues||[]).filter(issue=>issue.severity!=='advisory'&&issue.asked!==true);
   const line=findingsLine(findings,autoRoofFinding,issueNames);if(line)return line;
@@ -865,11 +866,10 @@ function syncApproval() {
   // Review 2026-12-01 (#2): a design the independent grader rejected or did not finish
   // is approved only with the owner's own acknowledgement (the server checks it too).
   const grader=!approvedRow&&head?graderVerdict():null,ackRow=$('cwGraderAckRow');
-  ackRow.hidden=!grader||!!state?.authority?.brief_match_block;
-  if(state?.authority?.brief_match_block)$('cwApproveConfirmRow').hidden=true;
+  ackRow.hidden=!grader;
   if(grader){
     const rejected=grader.verdict==='rejected';
-    $('cwGraderWhy').textContent=rejected?'رفض المراجع الآلي المستقل هذا التصميم:':'لم يكمل المراجع الآلي المستقل التحقق من هذا التصميم:';
+    $('cwGraderWhy').textContent=unproved()?'لم تثبت مطابقة هذه النسخة لوصفك كاملًا:':rejected?'رفض المراجع الآلي المستقل هذا التصميم:':'لم يكمل المراجع الآلي المستقل التحقق من هذا التصميم:';
     $('cwGraderReasons').replaceChildren();for(const reason of grader.reasons)el('li',reason,$('cwGraderReasons'));
     $('cwGraderAckText').textContent=rejected?'أعتمد رغم رفض المراجع الآلي':'لم يكتمل التحقق الآلي';
   }
@@ -978,7 +978,7 @@ async function renderState(data, {keepStep=false}={}) {
   $('cwEditApprovalConfirm').checked=false;$('cwEditApprovalNotice').classList.remove('cw-asked');
   $('cwEditApprovalNotice').hidden=!data.history?.some(v=>v.revision_id===data.revision_id&&v.state==='APPROVED');
   $('cwAssumptionsCard').hidden=!fillAssumptions($('cwAssumptions'),data,ownerText);
-  fillNotDone($('cwNotDone'),$('cwNotDoneLead'),$('cwNotDoneList'),data.not_done,data.authority?.brief_match_block?pendingLead:NOT_DONE_LEAD);
+  fillNotDone($('cwNotDone'),$('cwNotDoneLead'),$('cwNotDoneList'),data.not_done,unproved(data)?pendingLead:NOT_DONE_LEAD);
   fillRecord($('cwNotDone'),data,row=>run(()=>acceptRepair(row)));
   planUpload?.review(data);
   const details=contextDefaultsText(data.object_actions,packet?.revision);
@@ -2301,7 +2301,7 @@ async function handleJob(job) {
       }catch(e){}
     }
     const notes=job.kind==='design'?designNotices(job.notices):[];
-    const hold=state?.authority?.brief_match_block?' هذه نسخة مسودة. الاعتماد متوقف. '+state.authority.brief_match_block:'';
+    const hold=unproved()?' هذه نسخة مسودة. '+(graderVerdict()?.reasons[0]||''):'';
     // A plan read kept as a draft to correct (live 2026-11-30): said, not only in the assumptions.
     const draft=job.kind!=='design'&&(state?.planning_assumptions||[]).some(t=>typeof t==='string'&&t.includes('مسودة تحتاج تصحيحك'));
     if(draft){status('حُفظت قراءة مخططك كمسودة تحتاج تصحيحك: بعض الغرف قُصّت حيث تداخلت قراءتها، وأسماؤها في «افتراضات التصميم». صحّحها من محرر الغرف مقابل الأصل قبل الاعتماد.'+used);setBusy(false);return;}

@@ -119,9 +119,11 @@ async function confirmDesign(page){
  await page.locator('#cwConfirmGenerate').click();
  return answer;
 }
+// A match with his whole description that was not proved, or was made before the last change (acs_designer_workspace.approval_verdict).
+const UNPROVED=['brief_review','brief_changed'];
 function assertConceptApproval(view,stage){
  const blockers=(view.review_findings||[]).slice(0,16).map(issue=>({code:issue.code,requirement_id:issue.requirement_id}));
- assert.ok(!view.authority?.brief_match_block,stage+' must satisfy the brief: '+view.authority?.brief_match_block);
+ assert.ok(!UNPROVED.includes(view.authority?.grader?.why),stage+' must satisfy the brief: '+view.authority?.grader?.reasons);
  assert.equal(view.authority?.can_approve_concept,true,stage+' must satisfy the actual canonical review: '+JSON.stringify(blockers));
 }
 
@@ -463,7 +465,7 @@ async function journey(page,width,actions){
  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
  assert.ok(!(await page.locator('#cwPaidConfirmList li').allTextContents()).some(t=>t.includes('دائرية')||t.includes('جملون')),'drawing limits are separate from measured inputs');
  assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ثم يقارن الذكاء الاصطناعي التصميم بوصفك كله إن تيسّر، ويعرض لك النتيجة بندًا بندًا.');
- assert.equal(await page.locator('#cwPaidConfirmNotDoneLead').textContent(),'في طلبك ما لا نرسمه بعد (2). سيبقى التصميم مسودة إذا لم تثبت مطابقة طلبك كاملًا. يمكنك تعديل الوصف قبل البدء.');
+ assert.equal(await page.locator('#cwPaidConfirmNotDoneLead').textContent(),'في طلبك ما لا نرسمه بعد (2). سيبقى التصميم مسودة، ولا يُعتمد ما لم تثبت مطابقته لوصفك إلا بإقرارك. يمكنك تعديل الوصف قبل البدء.');
  assert.deepEqual(await page.locator('#cwPaidConfirmNotDoneList li').allTextContents(),
   ['«صالة دائرية»: يُرسم بجدار خارجي منحني — الغرفة الدائرية بالكامل غير مدعومة بعد',
    '«سقف جملون»: يُرسم السقف مستويًا — السقف المائل أو الجملون غير مدعوم بعد']);
@@ -985,7 +987,8 @@ async function approvalAttempt(page,head,acknowledge=false){
 }
 
 // The same designer returns a villa with straight walls and a satisfied grader.
-// A requested curved room still needs evidence. Neither consent can replace it.
+// A requested curved room still needs evidence: the version is a draft that says so, and is approved
+// only with his own acknowledgement of exactly that (30 December 2026: a doubt never closes approval for good).
 async function unverifiedDescription(page){
  mark('unverified description: submit');
  await newProject(page,'مجلس بواجهة خاصة');
@@ -999,31 +1002,36 @@ async function unverifiedDescription(page){
  await statusHas(page,'اكتمل التصميم الكامل وحُفظ كنسخة جديدة',60000);
  const status=await page.locator('#cwStatus').textContent();
  assert.match(status,/مسودة/);
- assert.match(status,/الاعتماد متوقف/);
- assert.ok(!status.includes('راجعه واعتمده'),'no invitation to approve the blocked draft');
+ assert.ok(!status.includes('راجعه واعتمده'),'no plain invitation to approve the unproved draft');
  await page.locator('#cwReviewContent').waitFor({state:'visible'});
- const view=await workspaceState(page),reason=view.authority.brief_match_block;
- assert.ok(reason&&status.includes(reason),'the saved status explains the actual block');
- assert.equal(view.authority.can_approve_concept,false);
- assert.equal(view.brief_judgement.blocked,true);
+ const view=await workspaceState(page),reason=view.authority.grader?.reasons?.[0];
+ assert.ok(reason&&status.includes(reason),'the saved status explains the doubt');
+ assert.deepEqual([view.authority.grader.verdict,view.authority.grader.why],['unfinished','brief_review']);
+ assert.equal(view.authority.can_approve_concept,true);
+ assert.equal(view.brief_judgement.unproved,true);
  assert.ok(view.brief_judgement.demands.some(d=>d.words===brief&&d.state==='unseen'),'the unproven request remains visible');
- assert.equal(await page.locator('#cwNotDoneLead').textContent(),'تحتاج هذه البنود إلى مراجعة. الاعتماد متوقف حتى التحقق من الوصف.');
+ assert.equal(await page.locator('#cwNotDoneLead').textContent(),'ذكرتَ في وصفك ما لا يرسمه ACS بعد أو ما لم نتأكد منه. راجع هذه البنود قبل الاعتماد:');
  assert.match(await page.locator('#cwNotDoneList').textContent(),/نصف دائرية/);
- assert.equal(await page.locator('#cwApprovalNote').textContent(),reason);
- assert.equal(await page.locator('#cwGraderAckRow').isVisible(),false);
- assert.equal(await page.locator('#cwApproveConfirmRow').isVisible(),false);
+ assert.match(await page.locator('#cwApprovalNote').textContent(),/مطابقة وصفك كاملًا لم تثبت.*لا يُعتمد إلا بإقرارك/);
+ await page.locator('#cwGraderAckRow').waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwGraderWhy').textContent(),'لم تثبت مطابقة هذه النسخة لوصفك كاملًا:');
+ assert.deepEqual(await page.locator('#cwGraderReasons li').allTextContents(),[reason]);
  assert.equal(await page.locator('#cwApprove').isDisabled(),true);
- mark('unverified description: both approval attempts refused');
- for(const ack of [false,true]){
-  const refusal=await approvalAttempt(page,view.head,ack);
-  assert.equal(refusal.code,'PLAN_NOT_READY','approval with acknowledgement='+ack);
-  assert.ok(refusal.message.includes(reason),refusal.message);
- }
+ mark('unverified description: approval refused without his acknowledgement');
+ const refusal=await approvalAttempt(page,view.head,false);
+ assert.equal(refusal.code,'GRADER_UNFINISHED_ACKNOWLEDGEMENT_REQUIRED');
+ assert.ok(refusal.message.includes(reason),refusal.message);
  const after=await workspaceState(page);
  assert.equal(after.head,view.head);
  assert.equal(after.history.find(v=>v.revision_id===after.head)?.state,'DRAFT');
- assert.equal(after.authority.brief_match_block,reason);
- console.log('PASS an unverified description stays a draft, even with explicit grader acknowledgement');
+ mark('unverified description: approved with both boxes');
+ await page.locator('#cwApproveConfirm').check();
+ assert.equal(await page.locator('#cwApprove').isDisabled(),true,'the concept box alone does not approve it');
+ await page.locator('#cwGraderAck').check();
+ await page.waitForFunction(()=>!document.querySelector('#cwApprove').disabled);
+ assert.equal((await approvalAttempt(page,view.head,true)).code,'approved');
+ assert.equal((await workspaceState(page)).history.find(v=>v.revision_id===view.head)?.state,'APPROVED');
+ console.log('PASS an unproved description stays a draft that says why, and is approved only with his own acknowledgement');
 }
 
 // Live QA 2026-11-29: the warehouse stopped at its budget before the grader
@@ -1083,7 +1091,7 @@ async function filesDisagree(page,tmp){
  assert.equal(await page.locator('#cwApprove').isDisabled(),true,'the concept box alone does not approve it');
  mark('files disagree: approval refused by the server without the acknowledgement');
  const legacy=await workspaceState(page);
- assert.ok(!legacy.authority.brief_match_block);
+ assert.equal(legacy.authority.grader.why,'budget');
  const refused=await approvalAttempt(page,legacy.head);
  assert.equal(refused.code,'GRADER_UNFINISHED_ACKNOWLEDGEMENT_REQUIRED');
  assert.ok(refused.message.includes('«لم يكتمل التحقق الآلي»'),refused.message);

@@ -36,13 +36,13 @@ async function designer(op){
 const isWorkspace=(request,action)=>request.url().endsWith('/workspace')&&request.method()==='POST'&&request.postDataJSON()?.action===action;
 const statusHas=(page,text,timeout=30000)=>page.waitForFunction(t=>document.querySelector('#cwStatus')?.textContent.includes(t),text,{timeout});
 // The two requested storeys plus an unrequested annex produce one measured
-// difference. The text-to-plan review also stops approval of this draft.
-const SAVED='حُفظ المخطط نسخةً جديدة. فيه ملاحظات تحتاج إصلاحًا قبل الاعتماد، وفيه فرق واحد عن وصفك كما قرأناه: اقرأه في «اعتماد المخطط».';
+// difference, and the match with his description stays unproved: both are told, and wait for his word.
+const SAVED='حُفظ المخطط نسخةً جديدة. فيه فرق واحد عن وصفك كما قرأناه: اقرأه في «اعتماد المخطط»، ثم اعتمده كما هو أو اطلب إصلاحه.';
 async function savedDraft(page){
  await statusHas(page,SAVED,60000);
- const reason='توجد فروق أو ملاحظات مفتوحة. عالجها قبل اعتماد التصميم.';
- assert.ok((await page.locator('#cwStatus').textContent()).includes('هذه نسخة مسودة. الاعتماد متوقف. '+reason));
- assert.equal(await page.locator('#cwApprovalNote').textContent(),reason);
+ assert.ok((await page.locator('#cwStatus').textContent()).includes('هذه نسخة مسودة. لم نتأكد من مطابقة كل تفاصيل وصفك للمخطط.'));
+ assert.match(await page.locator('#cwApprovalNote').textContent(),/مطابقة وصفك كاملًا لم تثبت/);
+ assert.equal(await page.locator('#cwGraderAckRow').isVisible(),true);
  assert.equal(await page.locator('#cwDifferencesTitle').textContent(),'فرق واحد بين وصفك والتصميم');
  assert.deepEqual(await page.locator('#cwDifferences .cw-diff-said').allTextContents(),
   ['كتبتَ: «فيلا سكنية من دورين على أرض ٢٠×٣٠ م». فهمنا: دوران. في التصميم: دوران وملحق علوي.']);

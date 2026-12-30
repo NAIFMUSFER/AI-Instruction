@@ -689,7 +689,8 @@ def view(store, project_id, actor_id, revision_id=None):
     # His request item by item, as the AI read it against the design (acs_brief_judge).
     import acs_brief_judge as JUDGE
     judged = JUDGE.owner_view(review_model, revision.brief)
-    result["brief_judgement"] = judged and dict(judged, **({"blocked": True} if report.get("brief_match_block") else {}), demands=[
+    unproved = ((result.get("authority") or {}).get("grader") or {}).get("why") in ("brief_review", "brief_changed")
+    result["brief_judgement"] = judged and dict(judged, **({"unproved": True} if unproved else {}), demands=[
         dict(d, why=owner_words(d["why"], review_model).strip()) for d in judged["demands"]])
     import acs_brief_reader as BRIEF
     result["plot_input"] = BRIEF.plot_input(plot)

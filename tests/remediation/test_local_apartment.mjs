@@ -1425,7 +1425,7 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   for(const text of ['مساء الخير','مدرسة من دورين','مستودع دورين']) assert.equal(overTheDrawn(text,own),null,text);
   assert.equal(overTheDrawn('نبي أربعة أدوار',null),null);
   // The simplified studio draws no warehouse, and asks for none.
-  assert.match(NO_BUILDING_NAMED,/مستودع 40 × 60 م».$/); assert.equal(NO_FLATS_NAMED,NO_BUILDING_NAMED.replace(' أو «مستودع 40 × 60 م»',''));
+  assert.match(NO_BUILDING_NAMED,/مستودع على أرض 40 × 60 م بأرفف تخزين».$/); assert.equal(NO_FLATS_NAMED,NO_BUILDING_NAMED.replace(' أو «مستودع على أرض 40 × 60 م بأرفف تخزين»',''));
   assert.throws(()=>apartmentFromRevision('كبّر المسبح',null,{draws:'عمارة سكنية'}),error=>error.designer===true&&/اكتب وصف عمارة سكنية كاملًا/.test(error.message)&&!/مستودع/.test(error.message));
 }
 // Visitor check 2026-12-29: «بدون مصعد» still drew «حيّز المصعد المقترح» beside the stair, and only the card said so.

@@ -44,11 +44,11 @@ assert.equal(box.hidden,true,'a version without a reading hides it');
 fillRecord(anchor,{brief_judgement:{demands:[{words:'',state:'met'},{words:'x',state:'constructor'},null]}});
 assert.equal(box.hidden,true);
 for(const said of [...Object.values(REQUEST_STATE),REQUEST_MISSING,REQUEST_STALE,requestLead({demands:DEMANDS})])assert.doesNotMatch(said,/[a-z]/i);
-for(const blocked of [true,false]){
-  fillRecord(anchor,{brief_judgement:{demands:Array(61).fill(DEMANDS[0]),blocked}});
+for(const unproved of [true,false]){
+  fillRecord(anchor,{brief_judgement:{demands:Array(61).fill(DEMANDS[0]),unproved}});
   assert.match(lead.textContent,/٦٠ بندًا/);
   assert.doesNotMatch(lead.textContent,/وصفك كاملًا/);
   assert.equal(fold.children[1].children.length,60);
-  if(blocked)assert.match(lead.textContent,/مسودة/);
+  if(unproved)assert.match(lead.textContent,/مسودة/);
 }
 console.log('PASS: his request is listed item by item, missing first, in plain Arabic');

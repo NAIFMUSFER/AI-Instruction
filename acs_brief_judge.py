@@ -630,6 +630,11 @@ def _plain_room_name(value):
             and not _CLAIM_IN_NAME.search(_words_for_match(value)))
 
 
+def _bare(words):
+    """«والمطبخ» and «مطبخ» are one word here: the article says nothing of the room."""
+    return re.sub(r"(?<!\w)([وف]?)(?:ال|لل)(?=\w{2})", r"\1", words)
+
+
 def _covered(words, proof, rooms, measures, types):
     # Consume only the linked room names and the relation actually measured.
     # Extra qualifiers, a denial, another use or an unevaluated size must remain.
@@ -648,6 +653,7 @@ def _covered(words, proof, rooms, measures, types):
     if _UNPROVED_OPERATOR.search(words) or (proof is not None and len(proof) != 1):
         return False
     left = left.removeprefix("ممكن ")
+    article = {_bare(w) for w in types}
     used, relations = set(), set()
     for e in proof or ():
         relation = e["op"]
@@ -667,8 +673,10 @@ def _covered(words, proof, rooms, measures, types):
             if not _plain_room_name(name):
                 return False
             after = _remove(left, name)
-            if after == left:
-                return False
+            if after == left:           # «المطبخ» of his is the room named «مطبخ», and the other way
+                after = _remove(_bare(left), _bare(_words_for_match(name)))
+                if after == _bare(left):
+                    return False
             left = after
     if used and re.search(r"\b(?:في|داخل|ضمن|inside|within)\b", left):
         return False
@@ -681,7 +689,7 @@ def _covered(words, proof, rooms, measures, types):
             left = _remove(left, phrase)
     filler = {"اريد", "ابغي", "ابي", "صمم", "لي", "تصميم", "علي", "مع", "في", "و", "فيها", "وفيها", "فيه",
               "please", "design", "a", "an", "on", "with", "the", "and"}
-    return all(word in filler or word in types for word in left.split())
+    return all(word in filler or word in types or _bare(word) in article for word in left.split())
 
 
 def _layout_phrases(model, brief, rooms, measured):
@@ -793,16 +801,17 @@ def require_match(model, brief, rows, *, managed=False):
     return copy_of
 
 
-def match_block(model, brief, rows, issues):
-    """Approval gate on the saved revision, also after an edit or restore."""
+def match_open(model, brief, rows):
+    """Is this version's match with his description still open: "changed" since it was measured,
+    "pending", or None. It never closes approval by itself: he approves with his own
+    acknowledgement (acs_designer_workspace.approval_verdict), and what is wrong blocks as an
+    issue of the review. Also after an edit or a restore."""
     kept = of(model)
     if not kept or "match" not in kept:
         return None
     stamp = kept["match"]
-    if not isinstance(stamp, dict) or not stamp.get("basis") or stamp.get("basis") != _basis(model, brief, rows):
-        return "تغيّر الوصف أو الرسم بعد المراجعة. يلزم التحقق من مطابقة النسخة الجديدة قبل الاعتماد."
-    if issues:
-        return "توجد فروق أو ملاحظات مفتوحة. عالجها قبل اعتماد التصميم."
-    if stamp.get("pending") is not False:
-        return "لم تثبت مطابقة جميع بنود الوصف. راجع الطلب والرسم ثم اطلب تصميمًا مصححًا قبل الاعتماد."
-    return None
+    if not isinstance(stamp, dict) or not stamp.get("basis"):
+        return "pending"
+    if stamp["basis"] != _basis(model, brief, rows):
+        return "changed"
+    return "pending" if stamp.get("pending") is not False else None

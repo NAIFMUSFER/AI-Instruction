@@ -62,13 +62,13 @@ async function studio(){
   assert.equal(await error.textContent(),'اكتب وصف مبناك أولاً.','F: the studio says it in Arabic');
   assert.deepEqual(await page.evaluate(()=>[document.activeElement.id,document.activeElement.getAttribute('aria-invalid')]),['descText','true']);
   // What the page asks for, it draws: it once asked for «مستودع 40 × 60 م», and then refused those words (checker, 27 December).
-  for(const [words,answer] of [['مساء الخير',/^لم تذكر نوع المبنى\. اكتبه مع مقاسه وعدد أدواره، مثل «عمارة سكنية [^«]*» أو «مستودع 40 × 60 م»/],['كبّر المسبح',/اكتب وصف عمارة أو مستودع كاملًا لنرسمه، أو سجّل مجانًا/]]) {
+  for(const [words,answer] of [['مساء الخير',/^لم تذكر نوع المبنى\. اكتبه مع مقاسه وعدد أدواره، مثل «عمارة سكنية [^«]*» أو «مستودع على أرض 40 × 60 م بأرفف تخزين»/],['كبّر المسبح',/اكتب وصف عمارة أو مستودع كاملًا لنرسمه، أو سجّل مجانًا/]]) {
    await page.locator('#descText').fill(words);await page.locator('#guestSoftwareSubmit').click();
    await page.waitForFunction(source=>new RegExp(source).test(document.getElementById('guestSoftwareError').textContent),answer.source).catch(()=>assert.fail(words+': '+answer));
    // No refusal without something to press (visitor check 2026-12-29).
    assert.ok(await page.locator('#guestSoftwarePrompt :is(#guestSoftwareNext :is(a,button),#guestSoftwareDesigner):visible').count(),words+' has a way on');
   }
-  await page.locator('#descText').fill('مستودع 40 × 60 م');await page.locator('#guestSoftwareSubmit').click();
+  await page.locator('#descText').fill('مستودع على أرض 40 × 60 م بأرفف تخزين');await page.locator('#guestSoftwareSubmit').click();
   await page.locator('#guestSoftwareResult').waitFor();
   assert.equal(await page.locator('#guestSoftwareTitle').textContent(),'المستودع','the words the page itself proposes are drawn');
   await open();

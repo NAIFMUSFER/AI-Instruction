@@ -511,7 +511,8 @@ function opensAsChange(text,building) {
 export const CHANGE_SCOPE='يغيّر هذا التعديل الفناء الداخلي أو جهة المدخل الرئيسي، أو يحذف المصعد أو يعيده. للأدوار أو الغرف أو المقاسات اكتب وصفًا جديدًا.';
 // The simplified studio draws apartment buildings alone: it never asks for a warehouse it would then refuse.
 export const NO_FLATS_NAMED='لم تذكر نوع المبنى. اكتبه مع مقاسه وعدد أدواره، مثل «عمارة سكنية 20 × 25 م من ثلاثة أدوار».';
-export const NO_BUILDING_NAMED=NO_FLATS_NAMED.replace(/\.$/,' أو «مستودع 40 × 60 م».');
+// Words the page itself draws: a warehouse with no land and no use named is asked about.
+export const NO_BUILDING_NAMED=NO_FLATS_NAMED.replace(/\.$/,' أو «مستودع على أرض 40 × 60 م بأرفف تخزين».');
 // Over an apartment building this device drew, storeys, flats or a size with no kind («نبي أربعة أدوار») are about
 // that building: he is told what changes here, never that he named no building.
 export const overTheDrawn=(text,model)=>{

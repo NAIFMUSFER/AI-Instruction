@@ -193,7 +193,13 @@ class ManagedReview(Base):
         self.assertIs(judge.of(original.model)["match"]["pending"], False)
         moved = copy.deepcopy(original.model)
         next(iter(moved["floors"].values()))["rooms"][0]["rect"][0] += 0.25
-        self.assertIn("تغيّر", judge.match_block(moved, original.brief, rows, []))
+        self.assertIsNone(judge.match_open(original.model, original.brief, rows))
+        self.assertIsNone(DW.approval_verdict(original.model, original.brief, rows))
+        # A wall he moves afterwards: his own acknowledgement is asked for, never a closed door.
+        self.assertEqual(judge.match_open(moved, original.brief, rows), "changed")
+        verdict = DW.approval_verdict(moved, original.brief, rows)
+        self.assertEqual((verdict["verdict"], verdict["why"]), ("unfinished", "brief_changed"))
+        self.assertIn("تغيّر", verdict["reasons"][0])
         self.approve(rid)
         self.assertEqual(self.reimport(preview=True)["reimport"]["later_edits"], [])
         view = self.reimport(confirmed=True, expected_head=rid, later_edits=[])
@@ -201,19 +207,25 @@ class ManagedReview(Base):
         self.assertEqual(len(self.ws().history()), 1)
         self.assertTrue(self.ws().approved(rid))
 
-    def test_mismatched_land_is_still_blocked_after_reimport(self):
+    def test_mismatched_land_is_approved_only_with_his_word_on_it_after_reimport(self):
+        """Read in his sentences, the land is asked about once (release A): the version is approved with
+        his yes to that difference and to the unproved match, and with neither of them alone."""
         rid = self.villa("فيلا على أرض ٢٠×٣١")
         view = self.reimport(confirmed=True, expected_head=rid, later_edits=[])
         self.assertEqual((view.get("unchanged"), view["head"]), (True, rid))
         review = self.ws().review(rid)
-        self.assertFalse(review["can_approve"])
-        self.assertTrue(review["brief_match_block"])
         self.assertIn("REQUIREMENT_MISMATCH", [issue["code"] for issue in review["issues"]])
         keys = [issue["ask"]["key"] for issue in review["issues"] if issue.get("ask")]
-        with self.assertRaises(PlanError) as refused:
-            self.approve(rid, acknowledge_unmet=keys, acknowledge_grader_unfinished=True)
-        self.assertEqual(refused.exception.code, "PLAN_NOT_READY")
-        self.assertFalse(self.ws().approved(rid))
+        self.assertTrue(keys)
+        for given, code in (({}, "GRADER_UNFINISHED_ACKNOWLEDGEMENT_REQUIRED"),
+                            ({"acknowledge_unmet": keys}, "GRADER_UNFINISHED_ACKNOWLEDGEMENT_REQUIRED"),
+                            ({"acknowledge_grader_unfinished": True}, "UNMET_ACKNOWLEDGEMENT_REQUIRED")):
+            with self.assertRaises(PlanError) as refused:
+                self.approve(rid, **given)
+            self.assertEqual(refused.exception.code, code)
+            self.assertFalse(self.ws().approved(rid))
+        self.approve(rid, acknowledge_unmet=keys, acknowledge_grader_unfinished=True)
+        self.assertTrue(self.ws().approved(rid))
 
 
 class Baiti(Base):

@@ -427,8 +427,8 @@ async function designerCase(page,press,ctx){
  const width=ctx.width,name='مسودة في الاستوديو '+width;
  await designedVersion(page,press,ctx.backend,name);
  const data=await workspace(page,{action:'state'});
- assert.equal(data.authority.can_approve_concept,true,data.authority.brief_match_block||'the imported villa passes the server review');
- assert.ok(!data.authority.brief_match_block,'the panel starts from a verified design');
+ assert.equal(data.authority.can_approve_concept,true,data.authority.grader?.reasons?.[0]||'the imported villa passes the server review');
+ assert.ok(!data.authority.grader,'the panel starts from a verified design');
  const revision=data.head,version=data.history.find(v=>v.revision_id===revision).version;
  const paid=await stats(ctx.backend);
  await waitOpen(page);

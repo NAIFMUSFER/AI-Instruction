@@ -520,7 +520,7 @@ class LongReviews(unittest.TestCase):
         rows[0]["state"] = "unmet"
         self.assertEqual(len(JUDGE.findings(JUDGE.result(reply(rows, []), brief, []))), 1)
         checked = JUDGE.require_match(JUDGE.stamped(LIVABLE, reading), brief, [])
-        self.assertTrue(JUDGE.match_block(checked, brief, [], []))
+        self.assertEqual(JUDGE.match_open(checked, brief, []), "pending")
         shown = JUDGE.owner_view(checked, brief)["demands"]
         self.assertIn((rows[-1]["words"], "part"), [(r["words"], r["state"]) for r in shown])
         self.assertEqual(JUDGE.missing(JUDGE.unsettled(reading)), JUDGE.missing(reading))

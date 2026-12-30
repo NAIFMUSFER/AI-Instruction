@@ -1898,11 +1898,6 @@ class PlanWorkspace:
                   "model_hash": rev.model_hash, "can_approve": ready, "scopes": scopes,
                   "metrics": metrics, "issues": issues, "construction_approved": False,
                   "coverage": coverage}
-        if not approved and isinstance(model.get("meta"), dict) and "acs_brief_judgement" in model["meta"]:
-            from acs_brief_judge import match_block
-            reason = match_block(model, rev.brief, json.loads(rev.requirements_json), issues)
-            if reason:
-                result.update(can_approve=False, brief_match_block=reason)
         advisories = advisories + brief_notes
         if plot is not None or single or brief_program is not None or notes or warehouse_notes or apartment_notes \
                 or brief_notes or advisories:

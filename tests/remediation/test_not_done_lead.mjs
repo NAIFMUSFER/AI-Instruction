@@ -24,4 +24,5 @@ console.log('PASS: the lead names what was not read only when such an item is li
 assert.match(unverifiedLead(2), /مسودة/);
 assert.match(unverifiedLead(1,true), /لم نقرأه/);
 assert.doesNotMatch(unverifiedLead(1), /لا يمنعك/);
-assert.match(pendingLead, /الاعتماد متوقف/);
+assert.match(unverifiedLead(1), /إلا بإقرارك/);
+assert.match(pendingLead, /قبل الاعتماد/);

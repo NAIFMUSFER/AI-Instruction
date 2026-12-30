@@ -1191,6 +1191,7 @@ def _lock(job_id):
 # the session ended before the independent grader confirmed the design.
 UNCONFIRMED = {
     "brief_review": "لم نتأكد من مطابقة كل تفاصيل وصفك للمخطط. قارن طلبك الأصلي بالغرف والمقاسات والتفاصيل الخاصة قبل الاعتماد. يمكنك تعديل المسودة أولًا.",
+    "brief_changed": "تغيّر التصميم أو الوصف بعد المراجعة، فلم نتأكد من مطابقة هذه النسخة لوصفك. قارنها بطلبك الأصلي قبل الاعتماد.",
     "budget": "توقف المصمم عند حد تكلفة الجلسة قبل أن يكمل المقيّم المستقل مراجعته. "
               "التصميم محفوظ كما كتبه؛ راجعه مع تقرير المصمم ونتائج فحص ACS قبل الاعتماد.",
     "rejected": "لم يعتمد المقيّم المستقل التصميم كاملًا. التصميم محفوظ كما كتبه؛ "
@@ -1345,10 +1346,22 @@ def carry_grader(before, candidate):
     return candidate
 
 
-def grader_acknowledged(model, command):
-    """Refuse approval of a design the grader did not accept without the owner's
-    explicit acknowledgement of exactly that; returns the verdict acknowledged."""
-    state = grader_state(model)
+def approval_verdict(model, brief="", rows=()):
+    """What he must acknowledge to approve this version: the grader's verdict, or that its match
+    with his whole description was not proved (acs_brief_judge.match_open), or None. A doubt
+    is told and asked once; it never closes approval for good. The one owner of this answer."""
+    from acs_brief_judge import match_open
+    state, still = grader_state(model), match_open(model, brief, rows)
+    if still and (state is None or state["why"] in ("brief_review", "brief_changed")):
+        return grader_verdict("brief_changed" if still == "changed" else "brief_review")
+    return state
+
+
+def grader_acknowledged(model, command, brief="", rows=()):
+    """Refuse approval of a design the grader did not accept, or whose match with his description
+    is not proved, without the owner's explicit acknowledgement of exactly that; returns the
+    verdict acknowledged."""
+    state = approval_verdict(model, brief, rows)
     if state is None:
         return None
     if state["verdict"] == GRADER_REJECTED:

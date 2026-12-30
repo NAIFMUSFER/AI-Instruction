@@ -779,7 +779,8 @@ class TextDesignReview(unittest.TestCase):
             changed = dict(model, meta=dict(model.get("meta", {}), **{key: 0.47}))
             self.assertNotEqual(judge._basis(model, hall, []), judge._basis(changed, hall, []))
 
-    def test_unverified_full_design_stays_a_draft_even_with_acknowledgement(self):
+    def test_unverified_full_design_is_approved_only_with_his_own_acknowledgement(self):
+        # A doubt about the match is told and asked once. It never closes approval for good (30 December 2026).
         import tempfile
         import acs_brief_judge as judge
         for state in ("recovered", "unavailable", "local_failure", "omitted", "unseen", "part", "unmet", "met"):
@@ -824,17 +825,17 @@ class TextDesignReview(unittest.TestCase):
                     self.assertNotIn("grader_acknowledged", approve()["approval"])
                 else:
                     self.assertEqual(view["authority"]["grader"]["why"], "brief_review")
-                    self.assertFalse(view["authority"]["can_approve_concept"])
-                    self.assertTrue(view["authority"]["brief_match_block"])
+                    self.assertIs(view["brief_judgement"]["unproved"], True)
                     if state in ("omitted", "local_failure", "recovered", "unavailable"):
                         self.assertTrue(any(d["state"] == "unseen" and d["words"] == words
                                             for d in view["brief_judgement"]["demands"]))
-                    for wrong in ({}, {"acknowledge_grader_unfinished": "yes"}, {"acknowledge_grader_unfinished": True}):
+                    for wrong in ({}, {"acknowledge_grader_unfinished": "yes"}):
                         with self.assertRaises(fixture.PlanError) as refused:
                             approve(**wrong)
-                        self.assertEqual(refused.exception.code, "PLAN_NOT_READY")
+                        self.assertEqual(refused.exception.code, "GRADER_UNFINISHED_ACKNOWLEDGEMENT_REQUIRED")
                     self.assertIsNone(fixture.S.workspace(store, fixture.PROJECT, fixture.ACTOR).baseline)
-                self.assertEqual(bool(fixture.S.workspace(store, fixture.PROJECT, fixture.ACTOR).approved(rid)), state == "met")
+                    self.assertEqual(approve(acknowledge_grader_unfinished=True)["approval"]["grader_acknowledged"], "unfinished")
+                self.assertTrue(fixture.S.workspace(store, fixture.PROJECT, fixture.ACTOR).approved(rid))
 
 
 if __name__ == "__main__":
