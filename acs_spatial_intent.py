@@ -75,6 +75,19 @@ _PER_BED = r"(?:ل?كل (?:غرفه|وحده|جناح) (?:ال)?نوم)"
 _BATH = re.compile(r"\b(?:" + _PER_BED + r"(?: لها| له| فيها| مع| ب)? ?" + _PRIVATE
                    + "|" + _PRIVATE + " " + _PER_BED + r"|(?:ال)?غرف (?:ال)?نوم لكل (?:منها|واحده) " + _PRIVATE + r")\b")
 _ELIDED = re.compile(r"\b(?:لكل (?:منها|واحده|وحده|غرفه) " + _PRIVATE + "|" + _PRIVATE + r" لكل (?:وحده|غرفه))\b")
+# What follows a request can take it back or say more than is measured here. A design that did what the
+# whole sentence says was then refused for the half that was read («كل غرفة نوم بحمام خاص ما عدا غرفتي
+# الأولاد»): such a request is not measured, and the review of the whole description looks at it.
+_NOT_NEEDED = re.compile(r"^(?: (?!و)\w+)? (?:(?:لا|ما|مو|مب|موب|مهو|ماهو|ما هو|ليس|غير) ?(?:احتاج|نحتاج|يحتاج|يلزم|ضروري|لازم|مهم|مطلوب)\w*"
+                         r"|(?:ما ?له|لا) داعي|(?:است|نست)غني عن\w*)")
+_NOT_WANTED = re.compile(r"^(?: (?!و)\w+)? (?:(?:لا|ما) ?(?:اريد|نريد|ا?بي|ا?بغي|نبي|نبغي|ارغب|نرغب)\w*|(?:ال)?غ[يو]ه\b|احذف\w*|شيل\w*)")
+_THROUGH = re.compile(r"\b(?:و?(?:عبر|عن طريق|من خلال|بواسطه|يمر|تمر|مرورا)|ب(?:ال)?(?:ممر|موزع|ردهه|بهو|دهليز)\w*)\b(?! (?:ال)?(?:باب|فتحه))")
+_EXCEPT = re.compile(r"\bو?(?:ما ?عدا|عدا|الا|باستثناء|بخلاف|سوي)\b")
+_SHARED_BATH = re.compile(r"(?:حمام|دور(?:ه|ات|تا|تين|تي) (?:ال)?مياه)(?:\w* \w+){0,4}?\w* (?:مشترك\w*|بينهما?)\b|\b[وف]?[يت](?:ت)?شا?ر?ت?ا?رك\w*(?: \w+){0,4} حمام")
+# A room he puts outside what he calls one building: «مبنى واحد، وغرفة حارس عند البوابة».
+_OUTSIDE = re.compile(r"\b[وفبل]*(?:ال)?(?:(?:غرفه|غرف|كشك|مبني|بيت|مكتب)(?: (?:صغير|خارجي|مستقل|منفصل)ه?){0,2} (?:ال|لل|ل)?"
+                      r"(?:حارس|حراسه|امن|سا[يئ]ق|كهرباء|مضخات|مولد)|ملحق|ملاحق|بيت شعر"
+                      r"|(?:غرفه|مجلس|ديوانيه|مطبخ|مستودع|مخزن|دوره مياه|حمام)(?: \w+){0,2} (?:ال)?(?:خارجي|منفصل|مستقل)ه?)\b")
 _INSIDE = re.compile(r"\b(?:ال)?حمامات داخل (?:ال)?وحدات(?: (?:ال)?نوم)? (?:وليست|وغير|غير) مشتركه\b")
 
 
@@ -82,17 +95,40 @@ def _noun(value):
     return next(k for k, rx in _ROLE_RX.items() if rx.fullmatch(value))
 
 
+def _asked_for(clauses, pattern):
+    """Whether a clause names what ``pattern`` finds without ruling it out."""
+    return any(not _NEG.search(clause[:match.end()]) for clause in clauses for match in pattern.finditer(clause))
+
+
+_CLAUSE_END = re.compile(r"[\n،,؛;.؟!?]+|[^\S\n]+(?:لكن|بل|بدل[^\S\n]+ذلك)[^\S\n]+")
+
+
+def _clauses(brief):
+    """[(a clause as the patterns read it, where it stands in his own words)]."""
+    low, where = brief_check.normal(brief)
+    ends = [(0, 0)] + [m.span() for m in _CLAUSE_END.finditer(low)] + [(len(low), len(low))]
+    return [(re.sub(r"[^\S\n]+", " ", low[a:b]).lower(), (where[a], where[b-1] + 1) if a < b else (0, 0))
+            for (_, a), (b, _) in zip(ends, ends[1:])]
+
+
+def said(brief, rule):
+    """His own sentence behind a rule of ``extract`` or a row of ``evaluate``, on one line."""
+    a, b = _clauses(brief)[rule["at"]][1]
+    return " ".join(brief[a:b].split())
+
+
 def extract(brief):
-    """Return bounded canonical rules, without copied names, prompts or project IDs."""
+    """Return bounded canonical rules, without copied names, prompts or project IDs. ``at``: which
+    clause of the brief each was read from (``said``)."""
     if not isinstance(brief, str) or len(brief) > 64000:
         return []
-    text = re.sub(r"[^\S\n]+", " ", brief_check.plain(brief))
     rules = {}
 
     def put(key, kind, requirement, **fields):
-        rules[key] = dict(key=key, kind=kind, requirement=requirement, **fields)
+        rules[key] = dict(key=key, kind=kind, requirement=requirement, at=index, **fields)
 
-    clauses = re.split(r"[\n،,؛;.؟!?]+| (?:لكن|بل|بدل ذلك) ", text)
+    clauses = [clause for clause, _ in _clauses(brief)]
+    shared_bath, outside = _asked_for(clauses, _SHARED_BATH), _asked_for(clauses, _OUTSIDE)
     for index, clause in enumerate(clauses):
         if _OPTION.search(clause) or _AMBIGUOUS.search(clause):
             continue
@@ -100,6 +136,15 @@ def extract(brief):
         sleep_before = "sleep" in rules and bool(_UNITS.search(previous))
         negative = _NEG.search(clause)
         multi, one, units = _MULTI.search(clause), _ONE.search(clause), _UNITS.search(clause)
+        after = clauses[index+1] if index + 1 < len(clauses) else ""
+        for match, key in ((multi, "blocks"), (one, "blocks"), (units, "sleep"), (_BATH.search(clause) or _ELIDED.search(clause), "private")):
+            if match and (_NOT_NEEDED.search(clause[match.end():]) or _NOT_WANTED.search(clause[match.end():])):
+                rules.pop(key, None)
+                break
+        else:
+            match = None
+        if match:
+            continue
         if negative:
             # A later explicit withdrawal can drop a requirement. Never turn
             # a withdrawal into a positive instruction for its opposite.
@@ -113,6 +158,8 @@ def extract(brief):
                 title = "افصل المبنيين بفراغ خارجي" if count == 2 else (
                     f"وزع الفراغات على {count or 'عدة'} مبان مستقلة تفصل بينها مسافات")
                 put("blocks", "blocks", title, count=count)
+            elif one and outside:
+                rules.pop("blocks", None)
             elif one and not re.search(r"\b(?:وحدات|غرف|الضيافه|الخدمات|الاستقبال|النوم)\b.{0,48}\bفي مبني", clause):
                 put("blocks", "blocks", "اجمع الفراغات في مبنى واحد", count=1)
             if units:
@@ -130,7 +177,10 @@ def extract(brief):
                                         (sleep_before or units or re.search(r"\bغرف (?:ال)?نوم\b", previous + " " + clause))):
                 per_unit = bool(sleep_before or units or "وحده نوم" in clause)
                 scope = "وحدة" if per_unit else "غرفة"
-                put("private", "private", f"خصص لكل {scope} نوم حماما خاصا لا يدخله غير شاغليها", units=per_unit)
+                if shared_bath or _EXCEPT.search(clause) or _EXCEPT.match(after.lstrip()):
+                    rules.pop("private", None)
+                else:
+                    put("private", "private", f"خصص لكل {scope} نوم حماما خاصا لا يدخله غير شاغليها", units=per_unit)
         if "sleep" in rules and _INSIDE.search(clause) and not _NEG.search(clause.split("حمامات")[0]):
             put("private", "private", "ضع حماما خاصا داخل كل وحدة نوم دون مشاركة بين الوحدات", units=True)
         for kind, pattern in _PAIRS.items():
@@ -142,10 +192,13 @@ def extract(brief):
                 key = kind + "_" + "_".join(sorted((a, b)))
                 # Dropping a requirement leaves the choice open. Removing
                 # the door itself explicitly ("إلغاء الباب") forbids it.
-                if _WITHDRAW.search(before):
+                rest = clause[match.end():]
+                if _WITHDRAW.search(before) or _NOT_NEEDED.search(rest):
                     rules.pop(key, None)
                     continue
-                deny = bool(_DENY.search(before) or _POST_DENY.match(clause, match.end()))
+                if kind != "wall" and _THROUGH.search(rest):
+                    continue
+                deny = bool(_DENY.search(before) or _POST_DENY.match(clause, match.end()) or _NOT_WANTED.search(rest))
                 if negative and negative.start() < match.start() and not deny:
                     continue
                 label = {"door": "باب مباشر", "wall": "جدار مشترك", "connection": "اتصال بفتحة مرور"}[kind]
@@ -154,6 +207,15 @@ def extract(brief):
         if len(rules) >= 16:
             break
     return list(rules.values())[:16]
+
+
+def wanted(requirement):
+    """A rule's instruction to the designer as the thing he wants, for a sentence said to him."""
+    for told, asked in (("وفر ", ""), ("تجنب ", "ألا يكون "), ("خصص لكل ", "لكل "), ("خصص ", "تخصيص "), ("ضع ", ""),
+                        ("افصل المبنيين بفراغ", "مبنيان يفصل بينهما فراغ"), ("وزع ", "توزيع "), ("اجمع ", "جمع ")):
+        if requirement.startswith(told):
+            return (asked + requirement[len(told):]).replace("حماما خاصا", "حمام خاص")
+    return requirement
 
 
 def guidance(brief):
@@ -466,7 +528,7 @@ def evaluate(model, brief):
             ok, note, refs = plan.check(rule, brief)
         except (ValueError, KeyError, TypeError, AttributeError, IndexError):
             ok, note, refs = None, "لم نستطع قياس هذا من حدود الغرف والأبواب المرسومة. راجعه في الرسم.", []
-        result.append(dict(key=rule["key"], requirement=rule["requirement"],
+        result.append(dict(key=rule["key"], requirement=rule["requirement"], at=rule["at"],
                            status="unverified" if ok is None else "met" if ok else "unmet",
                            message=note, rooms=refs[:12]))
     return result

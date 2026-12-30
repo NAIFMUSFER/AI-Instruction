@@ -1534,12 +1534,25 @@ def crosses_swing(rect, opening, thickness):
 LIES_FLAT_M = 0.05
 
 
+# A design names its stair in many ways, whole or in parts: «spiral_stair», «stair_flight»,
+# «stair_landing», «درج حلزوني», «بسطة الدرج». The last word of an English name says the thing and the
+# first of an Arabic one, so a cabinet under the stair and a chest of drawers («أدراج») are none.
+_STAIR_PART = re.compile(r"(?:^|[ _-])(?:stairs?(?:case|well|way)?s?|(?:stairs?|stair(?:case|well|way)s?)[ _-](?:\w+[ _-])?"
+                         r"(?:flight|landing|step|tread|riser|rail|railing|core|void|opening)s?|hand ?rails?|banisters?|balustrades?)(?:[ _-]?\d+)?$"
+                         r"|^(?:ال)?(?:درج|درجات|سلم|سلالم|درابزين|(?:بسطه|بسطة|قلبه|قلبة) (?:ال)?(?:درج|سلم|سلالم))(?![ء-ي])", re.A)
+
+
+def of_a_stair(item):
+    """Whether a piece is the stair itself or a part of it, whose landing and doors ACS checks apart."""
+    return LIB.obj_kind(item) == "stairs" or bool(_STAIR_PART.search(str(item.get("kind") or item.get("name") or "").strip().lower()))
+
+
 def in_leaf_path(item, opening):
     """Whether a piece stands where a door's leaf passes: not one that lies flat, not one that
-    begins above the door's head, and not the stair itself, whose landing ACS checks apart."""
-    kind = LIB.obj_kind(item)
-    if kind == "stairs" or LIB.singular(str(item.get("kind") or "").strip().lower()) == "stair":
+    begins above the door's head, and not the stair or a part of it."""
+    if of_a_stair(item):
         return False
+    kind = LIB.obj_kind(item)
     height = _f(item.get("h"))
     if height is None or height <= 0:
         height = LIB.OBJ_LIB[kind][2] if kind in LIB.OBJ_LIB else None

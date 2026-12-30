@@ -11,6 +11,7 @@ import acs_design_library as library
 import acs_design_rules as rules
 import acs_designer_workspace as designer
 import acs_openai_design as design
+import acs_plan_review as plan_review
 import acs_programs as programs
 import acs_self_heal as heal
 import acs_spatial_review as spatial
@@ -70,7 +71,7 @@ class SpatialReview(unittest.TestCase):
         self.assertFalse(matched("استراحة، مطبخ 4×6"))
         self.assertFalse(matched("استراحة، مطبخ 4×5", source_id="x"))
 
-    def test_approval_and_provider_get_the_same_door_finding(self):
+    def test_a_missing_relation_is_asked_once_and_corrected_only_when_it_was_read_right(self):
         b = pair()
         b.update(site=dict(w=15, d=15), floor_height=3.2, wall_h=3, wall_t=.2, meta=dict(type="istiraha"))
         b["levels"][0].update(index=0, height=3.2)
@@ -83,11 +84,21 @@ class SpatialReview(unittest.TestCase):
             m = spatial.start(b, self.brief) if new else b
             rev = ws.propose(m, brief=self.brief, requirements=[], expected_head=None, note="test")
             report = ws.review(rev.id)
-            found = [i for i in service.correctable(rev, report) if i["code"] == "SPATIAL_RELATION"]
+            found = [i for i in report["issues"] if i["code"] == "SPATIAL_RELATION"]
             self.assertEqual(len(found), int(new))
+            relation = lambda judgement=None: [i for i in service.correctable(rev, report, judgement) if i["code"] == "SPATIAL_RELATION"]
+            self.assertEqual(relation(), [])                 # nobody pays for a sentence that may be misread
             if new:
-                self.assertFalse(report["can_approve"])
-                self.assertIn(found[0]["room_ref"][1], ("guests", "table"))
+                [issue] = found
+                self.assertIn(issue["room_ref"][1], ("guests", "table"))
+                self.assertEqual(plan_review.holding(found), [])
+                self.assertEqual(issue["ask"]["understood"], "باب مباشر بين غرفة الطعام والمجلس")
+                self.assertIn(issue["ask"]["said"], self.brief)
+                self.assertTrue(issue["ask"]["key"])
+                [asked] = [f for f in service.word_findings(rev, report["issues"]) if f["said"] == issue["message"]]
+                self.assertEqual(len(relation(dict(demands=[], right=[dict(key=asked["key"], said=asked["said"])]))), 1)
+            else:                                            # an older design is told, and asked nothing
+                self.assertFalse([n for n in report["advisories"] if n["code"] == "SPATIAL_RELATION" and n.get("ask")])
 
     def test_no_false_success_on_missing_structure(self):
         b = pair()
@@ -172,6 +183,14 @@ class SpatialReview(unittest.TestCase):
             self.assertEqual(self.swing_of(item), [[], []], item)
         for item in (dict(at, kind="shower"), dict(at, kind="shelf", h=.4, y=1.2), dict(at, kind="رخام", h=.06)):
             self.assertEqual(len(self.swing_of(item)[0]), 1, item)      # a tray, a shelf at head height, a step
+
+    def test_a_stair_under_any_of_its_names_does_not_stop_its_own_door(self):
+        at = dict(x=1.1, z=.8, w=1.2, d=.9, h=3.2)
+        for kind in ("staircase", "stair_flight", "spiral_stair", "stair_landing", "stair_railing", "handrail", "main_staircase", "stairs_2",
+                     "درج حلزوني", "سلالم", "بسطة الدرج", "درابزين الدرج"):
+            self.assertEqual(self.swing_of(dict(at, kind=kind)), [[], []], kind)
+        for kind in ("under_stair_cabinet", "stair_storage", "step_stool", "خزانة تحت الدرج", "وحدة أدراج"):
+            self.assertEqual(len(self.swing_of(dict(at, kind=kind))[0]), 1, kind)
 
     def test_a_loose_piece_blocks_only_a_door_no_person_can_pass(self):
         # The 1 m leaf stops at the seat's far near-corner, 0.75 m deep and 0.575 m across, so it leaves

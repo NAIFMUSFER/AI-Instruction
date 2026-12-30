@@ -6503,16 +6503,23 @@ def rows_for(requirements, brief, absent=True):
 # including a quick drawing or an edit, before accepting a difference.
 _ONE_SIDE_NAMES = {"مطبخ": "kitchen", "مجلس": "majlis", "صاله": "living", "حمام": "bathroom",
                    "غرفه نوم": "bedroom", "غرفه طعام": "dining", "غرفه غسيل": "laundry"}
-_METRE_HALF = r"(?:امتار|مترا?|م|m)(?P<half>\s+و\s*(?:نصف|نص|ربع))?(?![\w²])"      # «3 م»، «3 متر ونص»
+_ROOM_OF_SIDE = r"(?:ال)?(?P<room>" + "|".join(w.replace(" ", r" (?:ال)?") for w in _ONE_SIDE_NAMES) + r")ا?"
+# «3 م»، «3 متر ونص»، «3 متر و20 سم»، «320 سم».
+_METRE_HALF = r"(?:(?:امتار|مترا?|م|m)(?P<half>\s+و\s*(?:نصف|نص|ربع|\d{1,2}\s*(?:سم|سنتي\w*)))?|(?P<cm>سم|سنتي\w*))(?![\w²])"
 _SIDE_LIMIT = r"(?:(?P<top>" + _LAND_TOP + r")|(?P<low>" + _LAND_LOW + r")|(?P<near>" + _LAND_NEAR + r"))?\s*"
-_ONE_SIDE = re.compile(
-    _B + r"[وف]?(?:ال)?(?P<room>" + "|".join(_ONE_SIDE_NAMES) + r")ا?\s+"
-    r"ب?(?P<axis>عرض|عمق)(?:ها|ه)?\s+(?:(?:ال)?صافي\s+)?" + _SIDE_LIMIT + r"(?P<n>" + SIDE + r")\s*(?:(?P<unit>" + _METRE_HALF
-    + r")(?!\s*(?:[×x*]|(?:في|علي|الي)\s+(?:\d|(?:" + _WORD + r")(?![\w]))|مربع|مكعب))|(?=[،,]?\s*و\s*ب?(?:عرض|عمق|طول)(?:ها|ه)?\s))")
+_SIDE_VALUE = (r"\s+(?:(?:ال)?صافي\s+)?" + _SIDE_LIMIT + r"(?P<n>" + SIDE + r")\s*(?:(?P<unit>" + _METRE_HALF
+               + r")(?!\s*(?:[×x*]|(?:في|علي|الي)\s+(?:\d|(?:" + _WORD + r")(?![\w]))|مربع|مكعب))|(?=[،,]?\s*و\s*ب?(?:عرض|عمق|طول)(?:ها|ه)?\s))")
+_ONE_SIDE = re.compile(_B + r"[وف]?" + _ROOM_OF_SIDE + r"\s+ب?(?P<axis>عرض|عمق|طول)(?:ها|ه)?" + _SIDE_VALUE)
+_SIDE_FIRST = re.compile(_B + r"[وف]?(?P<axis>عرض|عمق|طول)\s+" + _ROOM_OF_SIDE + _SIDE_VALUE)      # «عرض المجلس 8 م»
 # «عرضه 3 م وعمقه 4 م»: the room's other side, said right after the first.
 _OTHER_SIDE = re.compile(r"\s*[،,]?\s*و\s*ب?(?P<axis>عرض|عمق|طول)(?:ها|ه)?\s+(?:(?:ال)?صافي\s+)?" + _SIDE_LIMIT + r"(?P<n>" + SIDE
                          + r")(?:\s*(?P<unit>" + _METRE_HALF + r")|(?!\s*(?:سم|سنتي|[\w²%])))")
 _PART_OF_ROOM = re.compile(r"(?:باب|مدخل|ممر|شباك|نافذه|واجهه|خزانه|جزيره|سطح|جدار|فتحه|دولاب|شرفه|مغسله|دريشه)\s+$")
+# «زد عرض المجلس 1 م»: by one metre; «ستارة على عرض المجلس 3 م»: another thing's measure.
+_NOT_ITS_SIDE = re.compile(r"(?<![\w])[وفب]?(?:علي|من|عن|كامل|نفس|مثل|زياده|تكبير|توسيع|تصغير)\s+$")
+_SIDE_AFTER = (("min", re.compile(r"\s*[،,]?\s*(?:و|ف|او\s+)(?:اكثر|اكبر|اوسع|فوق|اعلي|(?:لا|ما)\s+[يت]قل)(?!\w)")),
+               ("max", re.compile(r"\s*[،,]?\s*(?:و|ف|او\s+)(?:اقل|اصغر|(?:لا|ما)\s+[يت]زيد)(?!\w)")))
+_SIDE_RANGE = re.compile(r"\s*(?:[-–—]|(?:او|ام|الي|حتي)\s)\s*(?:\d|(?:" + _WORD + r")(?![\w]))")      # «6 م أو 7 م»: which one is not said
 
 
 def _side_said(low, m):
@@ -6520,11 +6527,13 @@ def _side_said(low, m):
     said before the number or after it: «لا يقل عن 3 م»، «3 م أو أكثر» (min)، «3 م بحد أقصى» (max)."""
     bound, end = next((b for b, key in (("max", "top"), ("min", "low"), ("about", "near")) if m[key]), None), m.end()
     if bound is None:
-        after = next(((b, p.match(low, end)) for b, (_, p) in zip(("max", "min", "about"), _LAND_AFTER) if p.match(low, end)), None)
+        ends = _SIDE_AFTER + tuple(zip(("max", "min", "about"), (p for _, p in _LAND_AFTER)))
+        after = next(((b, p.match(low, end)) for b, p in ends if p.match(low, end)), None)
         if after:
             bound, end = after[0], after[1].end()
-    half = (m["half"] or "").strip().lstrip("و").strip()
-    return {"axis": m["axis"], "metres": _side(m["n"]) + _HALF.get(half, 0.0), "bound": bound}, end
+    more = (m["half"] or "").strip().lstrip("و").strip()
+    metres = _side(m["n"]) / (100.0 if m["cm"] else 1.0) + (float(re.match(r"\d+", more)[0]) / 100.0 if more[:1].isdigit() else _HALF.get(more, 0.0))
+    return {"axis": m["axis"], "metres": metres, "bound": bound}, end
 
 
 def _side_kept(value, side):
@@ -6538,12 +6547,16 @@ def _single_sides(model, brief):
     the width is not said, so either clear side may carry it, as in a size of two sides (_pair_match);
     where both are said, one each. A difference from an approximate side is noted, never blocking, as
     for an approximate count (_bound)."""
-    if not isinstance(brief, str) or not ("عرض" in brief or "عمق" in brief):
+    if not isinstance(brief, str) or not any(w in brief for w in ("عرض", "عمق", "طول")):
         return [], []
     reader = _Reader(_DECISION_LINE.split(brief, 1)[0])
-    issues, notes, by_level = [], [], {}
-    for m in islice(_ONE_SIDE.finditer(reader.low, 0, reader.owner_end), MAX_ROWS):
-        if reader.negated(m.start(), m.end(), sized=True) or _PART_OF_ROOM.search(reader.low[max(0, m.start()-28):m.start()]):
+    issues, notes, by_level, read = [], [], {}, 0
+    found = sorted((m for p in (_ONE_SIDE, _SIDE_FIRST) for m in islice(p.finditer(reader.low, 0, reader.owner_end), MAX_ROWS)),
+                   key=lambda m: m.start())
+    for m in found:
+        before = reader.low[max(0, m.start()-28):m.start()]
+        if m.start() < read or reader.negated(m.start(), m.end(), sized=True) or _PART_OF_ROOM.search(before) \
+                or _NOT_ITS_SIDE.search(before) or _LAND_STEP.search(before):
             continue
         side, end = _side_said(reader.low, m)
         sides, second = [side], _OTHER_SIDE.match(reader.low, end, reader.owner_end)
@@ -6552,9 +6565,11 @@ def _single_sides(model, brief):
             sides.append(other)
         elif not m["unit"]:
             continue                      # «عرضه 3» with no unit on either side: which one is not said
-        if not all(0 < s["metres"] <= 1000 for s in sides):
+        if not all(0 < s["metres"] <= 1000 for s in sides) or _SIDE_RANGE.match(reader.low, end, reader.owner_end):
             continue
-        family, axis = _ONE_SIDE_NAMES[m["room"]], int(side["axis"] == "عمق")
+        read = end
+        family = _ONE_SIDE_NAMES[m["room"].replace(" ال", " ")]
+        its_side = {"عرض": lambda size: size[0], "عمق": lambda size: size[1]}.get(side["axis"], max)
         level, basis = reader.level_at(m.start()), _basis(reader, m.start())
         if level not in by_level:
             by_level[level] = _rooms(model, level)
@@ -6571,7 +6586,7 @@ def _single_sides(model, brief):
         its = "ها" if name.split()[0].endswith("ة") else "ه"
         wanted = " و".join("%s %s م%s" % (s["axis"] + (" " + name if s is side else its), _f(s["metres"]),
                                          BOUND_SHOWN.get(s["bound"], "")) for s in sides) + " " + BASIS_AR[basis]
-        drawn = " أو ".join(_f(n) + " م" for n in sorted({size[axis] for size in sizes})[:5]) if len(sides) == 1 else \
+        drawn = " أو ".join(_f(n) + " م" for n in sorted({its_side(size) for size in sizes})[:5]) if len(sides) == 1 else \
             " أو ".join(_pair(*size) for size in sorted(set(sizes))[:5])
         row = {"id": "brief-room-side-%d" % m.start()}
         message = "طلبت %s%s" % (wanted, "، وفي المخطط %s." % _listing(rooms, model, basis) if rooms else "، ولم نجد الغرفة في المخطط.")

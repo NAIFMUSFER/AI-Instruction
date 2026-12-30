@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from acs_spatial_intent import evaluate, extract, guidance
+from acs_spatial_intent import evaluate, extract, guidance, said, wanted
 
 
 def door(edge, offset=1, **more):
@@ -104,6 +104,33 @@ class Wording(unittest.TestCase):
         self.assertEqual(extract("مبنى واحد. لا أحتاج إلى مبنى واحد."), [])
         self.assertEqual(extract("لا أرفض باب بين المطبخ والمجلس"), [])
         self.assertEqual(extract("ما أبي ألغي الباب بين المطبخ والمجلس"), [])
+
+    def test_a_request_the_sentence_goes_on_to_change_is_not_measured(self):
+        # Second look, 30 Dec 2026: a design that did what the whole sentence says was refused for half of it.
+        for text in ("كل غرفة نوم بحمام خاص ما عدا غرفتي الأولاد والبنات بحمام مشترك بينهما", "كل غرفة نوم بحمام خاص إلا غرفة الخادمة",
+                     "كل غرفة نوم بحمام خاص، ما عدا غرفتي الأولاد", "كل غرفة نوم بحمام خاص، وغرفتا الأطفال بينهما حمام مشترك",
+                     "كل غرفة نوم بحمام خاص، وغرفتا الأطفال تشتركان في حمام", "كل غرفة نوم بحمام خاص. غرفتا الأطفال يتشاركان حمام واحد",
+                     "حمام خاص لكل غرفة نوم لا نحتاجه", "لكل غرفة نوم حمام خاص مو لازم", "المجلس متصل بالمطبخ عبر الممر",
+                     "المجلس متصل بالمطبخ عن طريق ممر", "المطبخ متصل بالصالة بممر", "باب من المجلس إلى الصالة عبر الممر",
+                     "باب بين المجلس والمطبخ لا نحتاجه", "باب بين المجلس والمطبخ ما له داعي", "مبنى واحد مو لازم",
+                     "مستودع مبنى واحد من دور واحد، وغرفة حارس عند البوابة", "مبنى واحد وملحق خارجي", "مبنى واحد سكني، ومبنى صغير للحارس"):
+            with self.subTest(text=text):
+                self.assertEqual(extract(text), [])
+        for text, key, deny in (("كل غرفة نوم بحمام خاص، لا أريد حمام مشترك", "private", None),
+                                ("لكل غرفة نوم حمام خاص، والصالة لها دورة مياه", "private", None),
+                                ("المجلس متصل بالمطبخ عبر باب", "connection_kitchen_majlis", False),
+                                ("باب بين المجلس والمطبخ ولا نحتاج ممر", "door_kitchen_majlis", False),
+                                ("باب بين المجلس والمطبخ لا يفتح على الصالة", "door_kitchen_majlis", False),
+                                ("باب بين المجلس والمطبخ ما نبيه", "door_kitchen_majlis", True),
+                                ("مبنى واحد، لا أريد ملحق خارجي", "blocks", None)):
+            with self.subTest(text=text):
+                self.assertEqual([(r["key"], r.get("deny")) for r in extract(text)], [(key, deny)])
+
+    def test_his_own_sentence_stands_behind_each_request(self):
+        text = "فيلا  دورين،\nكلّ غرفةِ نومٍ  بحمامٍ خاص. بابٌ بين المجلس   والمطبخ ممنوع"
+        self.assertEqual([(said(text, r), wanted(r["requirement"])) for r in extract(text)],
+                         [("كلّ غرفةِ نومٍ بحمامٍ خاص", "لكل غرفة نوم حمام خاص لا يدخله غير شاغليها"),
+                          ("بابٌ بين المجلس والمطبخ ممنوع", "ألا يكون باب مباشر بين المجلس والمطبخ")])
 
     def test_guidance_does_not_forward_input(self):
         self.assertEqual(guidance("أريد قاعة مؤتمرات."), "")

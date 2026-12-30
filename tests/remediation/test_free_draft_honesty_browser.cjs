@@ -287,7 +287,8 @@ async function warehouseIn3d(browser){
  const {context}=await G.guestContext(browser,DESKTOP,ORIGIN);
  const {page}=await G.openGuest(context,ORIGIN,'?guest=1&new=1');
  await page.locator('#descText').fill(WAREHOUSE);await page.locator('#genText').click();
- await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_warehouse);
+ // Drawn on a slow machine: asked every 200 ms, not at each frame, and for longer than a usual step.
+ await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_warehouse,null,{timeout:180000,polling:200});
  const model=await page.evaluate(()=>window.ACS.exportModel());
  await context.close();
  return model;

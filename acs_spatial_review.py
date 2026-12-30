@@ -2,6 +2,7 @@
 
 Every plan is told what they find. They stop only a design admitted under them (``mark``),
 first or later, imported again or edited; a version saved before them goes on as it was.
+A relation read in his sentences stops nothing: he is asked about it once (acs_brief_check.ask).
 Only a version marker is kept, never a provider's verdict. Recompute findings
 from the same revision the review, the sheets and the model use. No networking.
 """
@@ -10,6 +11,7 @@ from collections import Counter
 import acs_spatial_intent as intent
 from acs_pool_view import findings as pool_view_notes
 from acs_api_errors import ar_count
+from acs_brief_check import ASK_WORDS, _cut_words, ask
 from acs_designer_draw import DrawingError, TOL, _f
 
 VERSION_KEY = "acs_spatial_review"
@@ -63,7 +65,7 @@ def carry(before, after, brief):
 def told(issues):
     """What the review finds in a version it does not stop: one saved before the review, or a plan
     read from the owner's file. Each with the way to go on."""
-    return [dict(i, severity="advisory",
+    return [dict({k: v for k, v in i.items() if k != "ask"}, severity="advisory",
                  message=i["message"].rstrip(". ") + ". هذه ملاحظة لا تمنع الاعتماد. لتصحيحها اكتب التعديل المطلوب.")
             for i in issues]
 
@@ -376,7 +378,11 @@ def findings(model, brief):
             template, room = refs[0]
             issue["room_ref"] = [template, room.get("id")]
         if check["status"] == "unmet":
-            issues.append(dict(issue, severity="error"))
+            # Read by patterns in his sentences, so a difference is asked about once before approval,
+            # like every other one: as a stop with no answer, a misread sentence closed a design for good.
+            issues.append(dict(issue, severity="error", ask=ask(
+                intent.wanted(check["requirement"]), check["message"].rstrip(". "),
+                _cut_words(intent.said(brief, check), ASK_WORDS))))
         else:
             notes.append(dict(issue, severity="advisory"))
     hits = _hits(model)

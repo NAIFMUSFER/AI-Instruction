@@ -1900,7 +1900,7 @@ class PlanWorkspace:
                     conflicts, unknown = [], spatial.told(conflicts) + unknown
             issues.extend(conflicts)
             advisories = advisories + unknown
-            if conflicts:
+            if holding(conflicts):
                 scopes["program"] = "FAIL"
         # One thing he wrote is asked about in one line; each line has the key he approves it by.
         issues = [dict(item) for item in _said_once(issues, brief_rows)]
