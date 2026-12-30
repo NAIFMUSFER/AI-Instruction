@@ -415,7 +415,7 @@ async function newcomer(browser){
     await page.locator('#back').click();await page.waitForURL(home+'/**',{waitUntil:'commit'});
     if(googleBack==='error'){
       // He leaves Google without finishing and uses his e-mail on the same card.
-      await page.waitForFunction(()=>/لم يكتمل الدخول/.test(document.getElementById('acsAuthStatus').textContent));
+      await page.waitForFunction(()=>/لم يكتمل الدخول/.test(document.getElementById('acsAuthStatus')?.textContent??''));
       check('google.cancelled-still-kept',await kept(page).isVisible());
       await page.locator('#acsAuthEmailToggle').tap();await account(page);
     }

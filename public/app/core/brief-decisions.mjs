@@ -439,7 +439,9 @@ export function reviewBrief(text,{units,unitsScope,levels,landKnown=false,settle
   }
   // «القبو: لا / مصعد: نعم»: what the list below reads as a wish, or shows whole, is not also written as refused
   const wished=r=>r.metric==='stated_space_absent'&&(said.unread.some(q=>q.includes(r.evidence))||said.parts.some(p=>!p.negated&&p.start<r.source_span.end&&p.end>r.source_span.start&&norm(p.name).includes(norm(r.label))));
-  for(const r of statedRooms(original))if(!facts.some(f=>f.includes(r.evidence))&&!wished(r))facts.push(r.evidence);
+  // «بدون: قبو، مسبح، مجلس نساء»: nor what stands there already, part of it refused and part of it asked about
+  const told=r=>said.parts.some(p=>p.negated&&p.start<r.source_span.end&&p.end>r.source_span.start)&&[...said.unread,...said.parts.map(p=>p.quote)].some(q=>norm(q).includes(norm(r.evidence.split(/[،,:/|()\n-]|\sو/u).pop().trim())));
+  for(const r of statedRooms(original))if(!facts.some(f=>f.includes(r.evidence))&&!wished(r)&&!told(r))facts.push(r.evidence);
   if(/ولا مرور بالصالة/.test(t))facts.push('ممنوع المرور بالصالة');
   if(/معرض|showroom/i.test(t) && /مستودع|warehouse/i.test(t) && /ورشة|workshop/i.test(t))
     warnings.push('ذكرت معرضًا وورشة ومستودعًا. التوليد السريع لا يضمن فصل هذه الأنشطة أو مسارات الزوار. احتفظ بالوصف للمراجعة أو عدّل نطاقه.');
