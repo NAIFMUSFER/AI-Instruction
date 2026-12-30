@@ -1397,6 +1397,14 @@ def _around_a_room(model: dict) -> dict:
     return out
 
 
+def lock_contents(model: dict, refs) -> str:
+    """All a new version may not change while ``refs`` are locked (PlanWorkspace._check_locks)."""
+    index = _room_index(model)
+    return canonical({"rooms": [index.get(ref) for ref in refs], "around": _around_a_room(model),
+                      "floors": [{k: v for k, v in (model["floors"].get(template) or {}).items() if k != "rooms"}
+                                 for template in sorted({template for template, _ in refs})]})
+
+
 # The storeys a review's own brief check already stops the plan for («بدون قبو»): keys of
 # acs_brief_check.STOREY_KEYS. The verifier is given the plan alone, so it reads them here.
 _ruled_out = ContextVar("acs_plan_review_ruled_out", default=frozenset())
@@ -1876,14 +1884,24 @@ class PlanWorkspace:
         # stand where they were measured (an edit that moves them is reviewed afresh).
         if not approved:
             issues.extend(layout_unmet_issues(model, json.loads(rev.requirements_json), rev.brief))
-        if not geometry_issues and not approved and not transcription:
+        if not geometry_issues and not approved:
+            # Every plan is told what stands between its rooms, doors and furniture. It stops a design
+            # admitted under these checks (acs_spatial_review.mark), whichever way it came; a version
+            # saved before them, or read from the owner's file, is told and may be approved.
             import acs_spatial_review as spatial
-            if spatial.enabled(model):
+            holds = spatial.enabled(model) and not transcription
+            try:
                 conflicts, unknown = spatial.findings(model, rev.brief)
-                issues.extend(conflicts)
-                advisories += unknown
-                if conflicts:
-                    scopes["program"] = "FAIL"
+            except Exception:
+                missed = _unfinished("العلاقات بين الغرف وحركة الأبواب", not holds)
+                conflicts, unknown = ([missed], []) if holds else ([], [missed])
+            else:
+                if not holds:
+                    conflicts, unknown = [], spatial.told(conflicts) + unknown
+            issues.extend(conflicts)
+            advisories = advisories + unknown
+            if conflicts:
+                scopes["program"] = "FAIL"
         # One thing he wrote is asked about in one line; each line has the key he approves it by.
         issues = [dict(item) for item in _said_once(issues, brief_rows)]
         _keyed(rev.content_hash, issues)

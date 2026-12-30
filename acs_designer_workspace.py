@@ -1730,10 +1730,7 @@ def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
         return SERVICE._admit_generated(store, project_id, actor_id, admitted, building, ws, source_receipt=None,
                                         on_progress=None, note=NOTE + SERVICE.adoption_marker(row["id"]),
                                         fresh_defaults=False, gate={},
-                                        fresh_design=command.get("action") == "design" and command.get("require_match") is True
-                                        and not any(command.get(k) for k in (
-                                            "source_id", "source_mode", "plan_source", "plan_sources", "resume_job_id",
-                                            "reference_revision_id", "revision_id", "reread")),
+                                        spatial=_spatial(command),
                                         **({"correct": correct, "judge": judge,
                                             "require_brief_review": _brief_review_mode(row, command, judge)}
                                            if command.get("source_id") is None else {}))
@@ -1747,6 +1744,14 @@ def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
         if saved is None:
             raise
         return saved
+
+
+def _spatial(command):
+    """How a design enters the spatial review: one asked for before the review was, is told."""
+    import acs_workspace_service as SERVICE
+    if command.get("action") != "design" or command.get("require_match") is not True:
+        return None
+    return SERVICE.spatial_admission(command)
 
 
 def by_text(row):
@@ -3240,18 +3245,18 @@ def _imported(store, project_id, actor_id, ws, row, *, expected=None, confirmed=
     review = row["checkpoint"].get("review") if isinstance(row["checkpoint"].get("review"), dict) else {}
     why = review.get("unconfirmed")
 
-    def stamped(revision_id):
-        try:
-            return grader_state(ws.get(revision_id).model) if revision_id else None
-        except PlanError:
-            return None
     saved = row.get("revision_id") or (base["revision_id"] if base else None)
+    try:
+        first = ws.get(saved).model if saved else None       # the version saved from these files
+    except PlanError:
+        first = None
+    stamped = grader_state(first) if first is not None else None
     if recoverable(row):
         # Its run saved no review: the verdict of the version already saved from it,
         # else what its run's end recorded, else unknown (never shown as confirmed).
         ended = row["checkpoint"].get(RUN_END)
         if base:
-            why = (stamped(saved) or {}).get("why")
+            why = (stamped or {}).get("why")
         elif ended == CONFIRMED_END:
             why = None
         else:
@@ -3260,7 +3265,7 @@ def _imported(store, project_id, actor_id, ws, row, *, expected=None, confirmed=
     if why in UNCONFIRMED and meta is not None:
         notes = meta.get("assumptions") if isinstance(meta.get("assumptions"), list) else []
         meta["assumptions"] = [UNCONFIRMED[why]] + notes
-        meta[GRADER_KEY] = stamped(saved) or grader_verdict(why)
+        meta[GRADER_KEY] = stamped or grader_verdict(why)
     original = row.get("resume_command") if isinstance(row.get("resume_command"), dict) else {}
     brief = original.get("brief") or ""
     _life_safety_notes(building, brief)
@@ -3278,6 +3283,12 @@ def _imported(store, project_id, actor_id, ws, row, *, expected=None, confirmed=
     import acs_room_dimensions as RD
     RD.proposals(building, admitted["requirements"])
     building = _stair_doors(building, admitted, ws)
+    # The files are held to the checks of the version saved from them, and first saved here, to
+    # those of a new design: importing one again neither drops a check nor adds one to an older design.
+    import acs_door_junction as junction
+    import acs_spatial_review as spatial
+    if original.get("source_id") is None and (first is None or junction.enabled(first)):
+        building = junction.start_review(building)
     head = _comparable(ws.get(expected)) if expected is not None else None
     repeats = (lambda revision: True) if dry else \
         None if head is None else lambda revision: _comparable(revision) == head
@@ -3285,7 +3296,8 @@ def _imported(store, project_id, actor_id, ws, row, *, expected=None, confirmed=
         return base, later, SERVICE._admit_generated(
             store, project_id, actor_id, admitted, building, ws, source_receipt=None, on_progress=None,
             note=REIMPORT_NOTE + reimport_marker(row["id"]), fresh_defaults=False, unchanged=repeats, gate={},
-            require_brief_review=_brief_review_mode(row, original))
+            require_brief_review=_brief_review_mode(row, original),
+            spatial=_spatial(original) if first is None or spatial.enabled(first) else None)
     except PlanError as exc:
         raise _arabic_refusal(exc) from None
 

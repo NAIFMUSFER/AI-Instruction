@@ -1167,6 +1167,21 @@ def _reject_provider_authority_changes(before: dict, candidate: dict) -> None:
             )
 
 
+def _carry_review_versions(before: dict, candidate: dict) -> None:
+    """An edited plan is held to the checks of the version it was made from: a reply neither drops
+    one (acs_door_junction, acs_spatial_review) nor adds one to a version saved before them."""
+    import acs_door_junction
+    import acs_spatial_review
+    kept = before.get('meta') if isinstance(before.get('meta'), dict) else {}
+    if not isinstance(candidate.get('meta', {}), dict):
+        return
+    for key in (acs_door_junction.VERSION_KEY, acs_spatial_review.VERSION_KEY):
+        if key in kept:
+            candidate.setdefault('meta', {})[key] = kept[key]
+        elif key in candidate.get('meta', {}):
+            del candidate['meta'][key]
+
+
 def generate_candidate(description: str, *, model=None, btype=None,
                        request_id=None) -> dict:
     """Run the existing bounded PLAN stage only, never details or 3D assembly."""
@@ -1397,6 +1412,7 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     # The independent grader's verdict on a design stays with its edits (#2).
     from acs_designer_workspace import carry_grader
     detached_candidate = carry_grader(before.model, detached_candidate)
+    _carry_review_versions(before.model, detached_candidate)
     # A reply that leaves the plan as it was is not a new version and not a
     # success: the owner is told nothing changed (and the model's reason).
     outcome = chat_outcome(detached_candidate)

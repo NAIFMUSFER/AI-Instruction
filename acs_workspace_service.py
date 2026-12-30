@@ -2624,9 +2624,33 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
     return revision_id
 
 
+def spatial_admission(command, read_from_file=False):
+    """How a building ACS drew enters the spatial review (acs_spatial_review), whether the project
+    has a version already or not: "repair", drawn from the description, so its loose furniture, doors
+    and outdoor paths are put right first; "mark", a resumed design or one drawn from an earlier
+    version keeps its own layout. None: drawn from the owner's file, which is told, not stopped."""
+    if read_from_file or any(command.get(k) for k in ("source_id", "source_mode", "plan_source", "plan_sources")):
+        return None
+    kept = any(command.get(k) for k in ("resume_job_id", "reference_revision_id", "revision_id", "reread"))
+    return "mark" if kept else "repair"
+
+
+def _spatially_reviewed(building, brief, head, *, repair):
+    import acs_spatial_review as SPATIAL
+    if not repair:
+        return SPATIAL.mark(building)
+    ready = SPATIAL.start(building, brief)
+    if head is not None and head.locked_rooms:
+        # What the owner locked, and what encloses it, stays as the design drew it.
+        from acs_plan_review import lock_contents
+        if lock_contents(ready, head.locked_rooms) != lock_contents(building, head.locked_rooms):
+            return SPATIAL.mark(building)
+    return ready
+
+
 def _admit_generated(store, project_id, actor_id, command, building, ws, *, source_receipt, on_progress, note,
                      fresh_defaults=True, unchanged=None, gate=None, correct=None, judge=None, require_brief_review=False,
-                     fresh_design=False):
+                     spatial=None):
     """Admit one provider building on top of ``ws.head`` and append it (no provider call).
 
     ``fresh_defaults=False`` keeps an authored building's own stairs and context
@@ -2638,7 +2662,8 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
     repairs before it is saved (review_gate); ``gate["blocking"]`` receives what still
     stops its approval, in plain Arabic (empty: nothing). ``judge``: the AI's own reading of
     the description against the design (judge_gate). ``correct``: one paid correction of what
-    then still blocks or is missing (correction_gate)."""
+    then still blocks or is missing (correction_gate). ``spatial``: how an authored building
+    enters the spatial review (spatial_admission)."""
     expected = ws.head
     result = {"building": building}
     # The parent re-derives the plot rules from the validated command: the
@@ -2732,12 +2757,10 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         from acs_shape_apply import apply_shapes
         result["building"], _ = apply_shapes(result["building"], requirements, command["brief"],
                                              locked=_head.locked_rooms if _head is not None else ())
-    # Fresh, signed-in descriptions only. An upload, re-import, copy,
-    # correction of an existing head or saved drawing keeps its own layout.
-    if (fresh_design or fresh_describe) and expected is None and command.get("expected_head") is None \
-            and not source_receipt and not any(command.get(k) for k in ("source_id", "resume_job_id", "reference_revision_id")):
-        import acs_spatial_review
-        result["building"] = acs_spatial_review.start(result["building"], command["brief"])
+    if fresh_defaults:
+        spatial = spatial_admission(command, read_from_file=bool(source_receipt))
+    if spatial:
+        result["building"] = _spatially_reviewed(result["building"], command["brief"], _head, repair=spatial == "repair")
     unmet = result["building"].get("meta", {}).get("acs_layout_unmet") if isinstance(result["building"].get("meta"), dict) else None
     if isinstance(unmet, dict) and not command.get("source_id"):
         # FB-41: the kept layout's findings stand on the rooms as saved (the default roof,

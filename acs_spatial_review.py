@@ -23,6 +23,23 @@ def enabled(model):
     return isinstance(meta, dict) and meta.get(VERSION_KEY) == VERSION
 
 
+def mark(model):
+    """A design ACS draws is held to this review from its admission on. A plan read from the
+    owner's file is his drawing: told what the review finds, never stopped by it."""
+    meta = model.get("meta") or {}
+    if not isinstance(meta, dict) or meta.get("acs_plan_source"):
+        return model
+    return dict(model, meta={**meta, VERSION_KEY: VERSION})
+
+
+def told(issues):
+    """What the review finds in a version it does not stop: one saved before the review, or a plan
+    read from the owner's file. Each with the way to go on."""
+    return [dict(i, severity="advisory",
+                 message=i["message"].rstrip(". ") + ". هذه ملاحظة لا تمنع الاعتماد. لتصحيحها اكتب التعديل المطلوب.")
+            for i in issues]
+
+
 def _bounded(model):
     """Avoid expanding repeated tower layouts or scanning unbounded fixture arrays."""
     try:
@@ -112,31 +129,23 @@ def start(model, brief):
     # Outdoor work runs once at admission on the same normalized model as
     # the drawings. Reserve service access before landscaping, then preserve
     # both walking networks when checking possible screen extensions.
-    from acs_service_privacy import findings as privacy_notes
-    from acs_private_terrace import findings as terrace_notes, repair as terrace
-    site_review = False
     if model.get("site") and _bounded(model):
         from acs_site_features import record_neighbor_lots
         from acs_service_access import repair as service
         from acs_orchard import repair as planting, repair_perimeter
         from acs_pedestrian_links import repair as walking
         from acs_outdoor_dining import repair as dining
+        from acs_private_terrace import repair as terrace
         from acs_service_privacy import repair as privacy
         for repair in (record_neighbor_lots, service, planting, walking, terrace, privacy, repair_perimeter, dining):
             try:
-                updated = repair(model, brief)
-                site_review |= updated is not model
-                model = updated
+                model = repair(model, brief)
             except ERRORS:
                 pass
-        if not site_review:
-            site_review = bool(privacy_notes(model, brief) or terrace_notes(model, brief) or pool_view_notes(model, brief))
     try:
         furniture = meta.get("acs_item_anchor") == "centre" and _furnished(model)
     except ERRORS:
         furniture = False
-    if not site_review and not furniture and not intent.extract(brief) and not _has_lanes(model):
-        return model
     if furniture and _bounded(model):
         from acs_layout_repair import repair_generated_layout
         try:
@@ -156,7 +165,7 @@ def start(model, brief):
                     model = stamp(swing["building"], rows)
         except ERRORS:
             pass  # incomplete geometry is checked by admission and reported below
-    return dict(model, meta={**(model.get("meta") or {}), VERSION_KEY: VERSION})
+    return mark(model)
 
 
 def _hits(model):

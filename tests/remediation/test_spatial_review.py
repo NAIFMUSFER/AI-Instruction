@@ -3,6 +3,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 import unittest
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parent)]
@@ -120,6 +121,18 @@ class SpatialReview(unittest.TestCase):
         self.assertEqual([row["status"] for row in heal.view_rows(m)], ["applied"])
         self.assertEqual(spatial.findings(m, ""), ([], []))
         self.assertEqual(spatial.start(m, ""), m)
+
+    def test_a_repair_never_touches_a_room_the_owner_locked(self):
+        b = furnished()
+        for locks, moved in (((), True), ((("ground", "suite"),), False)):
+            head = SimpleNamespace(locked_rooms=locks)
+            m = service._spatially_reviewed(b, "", head, repair=True)
+            self.assertEqual((m["floors"] != b["floors"], spatial.enabled(m)), (moved, True))
+        kept = service._spatially_reviewed(b, "", None, repair=False)      # drawn from an earlier version
+        self.assertEqual((kept["floors"], spatial.enabled(kept)), (b["floors"], True))
+        for command, how in (({}, "repair"), (dict(expected_head="x"), "repair"), (dict(reference_revision_id="x"), "mark"),
+                             (dict(resume_job_id="x"), "mark"), (dict(source_id="x"), None)):
+            self.assertEqual(service.spatial_admission(command), how, command)
 
     def test_protected_item_stays_put_and_the_clash_is_reported(self):
         b = furnished()
