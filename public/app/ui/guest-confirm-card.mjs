@@ -41,7 +41,10 @@ const plain = value => String(value).toLowerCase().replace(/[ً-ْٰـ]/gu, '')
   .replace(/[٠-٩۰-۹]/gu, d => String(d.charCodeAt(0) & 15));
 const tokens = text => plain(text).match(/[\p{L}]+|\d+(?:\.\d+)?/gu) || [];
 const common = new Set(tokens('السلام عليكم ورحمة الله وبركاته مرحبا مساء صباح الخير شكرا فضلا لو سمحت أريد أبغى ابغا ابي احتاج حط لي ارسم صمم تصميم مخطط عندي على مع من في لكل كل فيه فيها بها به يوجد تتكون مكونة يتكون مكون عدد اجمالي المجموع و إلى هذا هذه هو هي عبارة مقاس مقاسه أبعاد مساحة مساحته عرض عرضه عمق عمقه م متر امتار x ارض مبنى بناء أرضي دور أدوار ادواره طابق طوابق دوران دورين طابقين اول ثان ثاني ثالث رابع خامس شامل شاملة غير فوقه واحد واحدة اثنان اثنين اثنتين ثلاث ثلاثة اربع اربعة خمس خمسة ست ستة'));
-const flats = tokens('عمارة عماره سكني سكنية شقق شقة شقتان شقتين الشقتين شققها');
+const flats = tokens('عمارة عماره بناية بنايه سكني سكنية شقق شقة شقتان شقتين الشقتين شققها نبي نبغى ابغى نريد');
+// «بدون مصعد», «ما نبي مسبح ولا قبو»: what he ruled out, when the drawing holds none of it, is done and asks for no review.
+const NO_ROOM = '(?:ال)?(?:ملحق|قبو|بدروم|مسبح|نافوره|مصعد)';
+const RULED_OUT = new RegExp(`(^|\\s)و?(?:بدون|بلا|(?:ما|لا)\\s+(?:[نا]?ب[يى]|[نا]?بغ[يىا]|[نا]ريد|[نا]حتاج))\\s+(${NO_ROOM}(?:\\s+و(?:لا\\s+|بدون\\s+)?${NO_ROOM})*)(?!\\p{L})`, 'gu');
 const warehouse = tokens('مستودع هنجر مخزن توزيع ارتفاع ارتفاعه الصافي صاف تحميل منطقة مناطق كلها');
 const forms = word => {
   const stem = word.replace(/^و/u,'');
@@ -98,19 +101,21 @@ export function unverifiedRequirements(text, model) {
   const values = new Set([...pairs.flat(), a?.occupied_levels, a?.occupied_levels-1, a?.units_per_floor, a?.units_total,
     a?.bedrooms_per_unit, w?.shipping?.count, w?.receiving?.count, model.wall_h, 1]);
   const result = [];
+  const things = {'ملحق':/ملحق|annex/, 'قبو':/قبو|بدروم|basement/, 'بدروم':/قبو|بدروم|basement/, 'مسبح':/مسبح|pool/, 'نافوره':/نافوره|fountain/, 'مصعد':/مصعد|elevator|lift/};
+  function absent(word) {
+    const occupied = (model.levels || []).filter(l => l.kind !== 'roof');
+    return occupied.length > 0 && occupied.length === a.occupied_levels && occupied.every(l => Number.isInteger(l.index) && l.index >= 0)
+      && ![...model.levels,...rooms,...(model.site?.features || [])].some(item => things[word].test(plain([item.name,item.kind,item.role,item.template].join(' '))));
+  }
   function check(start, end) {
     const raw = text.slice(start, end), phrase = raw.trim();
     if (!/[\p{L}\p{N}]/u.test(phrase)) return;
-    const normal = plain(phrase), parts = tokens(phrase);
-    // A stand-alone exclusion is already satisfied if this apartment really
-    // has no such level. Keep questions, qualifiers and mixed phrases visible.
-    const absent = normal.match(/^(?:بدون\s+(?:ال)?(ملحق|قبو|بدروم)|(?:ال)?(ملحق|قبو|بدروم)\s*[:：]\s*(?:بدون|لا|لا يوجد))$/u);
-    if (a && absent && model.levels?.length) {
-      const annex = (absent[1] || absent[2]) === 'ملحق';
-      const named = [...model.levels,...rooms].some(item => (annex ? /ملحق|annex/ : /قبو|بدروم|basement/).test(plain([item.name,item.kind,item.role,item.template].join(' '))));
-      const occupied = model.levels.filter(l => l.kind !== 'roof');
-      if (!named && occupied.length === a.occupied_levels && occupied.every(l => Number.isInteger(l.index) && l.index >= 0)) return;
-    }
+    // An exclusion is already satisfied if this apartment really holds no such thing.
+    // Keep questions, qualifiers and what else the phrase says visible.
+    const listed = plain(phrase).replace(/^((?:ال)?(?:ملحق|قبو|بدروم|مسبح|نافوره|مصعد))\s*[:：]\s*(?:بدون|لا|لا يوجد)$/u, 'بدون $1');
+    const normal = a ? listed.replace(RULED_OUT, (all, lead, names) => names.match(/ملحق|قبو|بدروم|مسبح|نافوره|مصعد/gu).every(absent) ? lead : all).trim() : listed;
+    if (!/[\p{L}\p{N}]/u.test(normal)) return;
+    const parts = tokens(normal);
     const numbers = parts.filter(word => /^\d/u.test(word));
     const dimensions = [...normal.matchAll(/(?<![\d.])(\d+(?:\.\d+)?)\s*(?:م(?:تر)?\s*)?(?:×|x|\*|في)\s*(\d+(?:\.\d+)?)/gu)];
     const counts = /(?:^|\s)(?:و)?(?:\d+|اثنان|اثنين|اثنتين|ثلاثه?|اربعه?|خمسه?|سته?)\s*(?:مطابخ|مطبخ|مجلس|مجالس|صاله|صالات|دور(?:ه|ات)\s+مياه|حمام|مكتب|مدخل|درج|مصعد)/u;

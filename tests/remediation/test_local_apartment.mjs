@@ -1906,3 +1906,14 @@ console.log('PASS local apartment: four Arabic briefs, physical cardinal entries
   assert.equal(JSON.stringify(model),prior);
 }
 console.log('PASS local apartment: Arabic briefs including two different flats, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');
+
+// Before the drawing the visitor reviews the phrases this page did not check. What he ruled out, and the drawing holds
+// none of, is done: it is not among them. A refusal that says more than the thing itself stays (30 December 2026).
+{
+  const {unverifiedRequirements}=await import('../../public/app/ui/guest-confirm-card.mjs');
+  const left=said=>unverifiedRequirements(said,apartmentFromBrief(said)).map(item=>item.text), size='عمارة 18 في 22 متر ثلاثة أدوار';
+  for(const said of [size+' بدون مصعد',size+'، ما نبي مسبح ولا قبو',size+'، القبو: لا',size+'، لا نريد مصعد','بناية ثلاث طوابق كل طابق شقتين عرض المبنى 18 وعمقه 22'])
+    assert.deepEqual(left(said),[],said);
+  assert.deepEqual(left(size+'، بدون ملحق ومطبخ مفتوح'),['بدون ملحق ومطبخ مفتوح']);
+  assert.deepEqual(left(size+'، ما نبي حديقة'),['ما نبي حديقة'],'a garden is on the land, which this drawing does not show');
+}
