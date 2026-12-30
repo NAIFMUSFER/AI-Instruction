@@ -438,7 +438,7 @@ export function reviewBrief(text,{units,unitsScope,levels,landKnown=false,settle
       ask('cars','كم بوابة للسيارات؟','تحدد مداخل المواقف.',[['واحدة','بوابة سيارات واحدة'],['لا توجد','بدون بوابة سيارات']]);
   }
   // «القبو: لا / مصعد: نعم»: what the list below reads as a wish, or shows whole, is not also written as refused
-  const wished=r=>r.metric==='stated_space_absent'&&(said.unread.some(q=>q.includes(r.evidence))||said.parts.some(p=>!p.negated&&p.start<r.source_span.end&&p.end>r.source_span.start&&norm(p.name).includes(norm(r.label))));
+  const wished=r=>r.metric==='stated_space_absent'&&(said.unread.some(q=>q.includes(r.evidence))||said.parts.some(p=>!p.negated&&p.start<r.source_span.end&&p.end>r.source_span.start&&norm(p.quote).replace(/(^| )ال/g,'$1').includes(norm(r.label).replace(/(^| )ال/g,'$1'))));
   // «بدون: قبو، مسبح، مجلس نساء»: nor what stands there already, part of it refused and part of it asked about
   const told=r=>{const its=norm(r.evidence.split(/[،,:/|()\n-]|\sو/u).pop().trim());
     return said.unread.some(q=>saysNo(q)&&norm(q).includes(its))||(said.parts.some(p=>p.negated&&p.start<r.source_span.end&&p.end>r.source_span.start)&&[...said.unread,...said.parts.map(p=>p.quote)].some(q=>norm(q).includes(its)));};

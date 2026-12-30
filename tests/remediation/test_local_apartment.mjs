@@ -1762,4 +1762,10 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   for(const kept of ['المصعد ضروري بس ما له داعي المسبح','فيها مصعد بس ما له داعي المسبح','فيها مصعد، لكن ما له داعي القبو','فيها مصعد مو محتاجين نافورة','مع مصعد (مو محتاجين خيمة)','الشلال: لا (المصعد جنب الدرج)','المظلات: لا (المصعد: نعم)','فيها مصعد، مافي داعي لجدار خارجي']) assert.equal(lifts(plan+kept),1,kept);
   for(const gone of ['مصعد، مو محتاجينه','المصعد، مو محتاجين له','مصعد، ما له داعي لانه غالي','المصعد، بصراحة ما نحتاجه','المصعد حلو بس مو ضروري','فيها مصعد، ما له داعي']) assert.equal(lifts(plan+gone),0,gone);
 }
+{
+  // Said with no marks, and how it need not be made (30 December)
+  const lifts=text=>apartmentFromBrief(text,{}).floors.level_1.rooms.filter(r=>r.role==='elevator').length, plan='عمارة سكنية 20 × 25 م، ثلاثة أدوار، شقتين في كل دور، ';
+  for(const kept of ['المصعد حلو، مو لازم نسويه كبير','المصعد مهم بس مو لازم نحطه بالنص','المصعد مهم، مو لازم نبنيه جنب المجلس','المصعد: نعم (مو ضروري زجاج)','المصعد ضروري المسبح مو لازم']) assert.equal(lifts(plan+kept),1,kept);
+  for(const gone of ['صالة كبيرة المصعد مو لازم غرفة خادمة','ثلاث غرف نوم المصعد ما نبيه','المصعد: لا (الدرج يكفي)','المصعد حلو بس مو ضروري الدرج يكفينا','المصعد حلو بس مو لازم الحين نسويه بعدين']) assert.equal(lifts(plan+gone),0,gone);
+}
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');
