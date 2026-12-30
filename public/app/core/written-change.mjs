@@ -34,7 +34,9 @@ const COURTESY=new RegExp(word('(?:و|ف)?(?:'+[
 const blank=match=>' '.repeat(match.length);
 // «احذف المصعد 🙏»: a sign he adds says nothing of its own; a cross does only where no order is written («المصعد ❌»).
 const SIGNS=/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u{FE0F}]/gu, CROSSES=/[❌✖🚫⛔]/u, ANY_ORDER=/(?<![ء-ي])[وف]?(?:[اتن]?(?:حذف|شيل|لغي|زيل|ضيف|ضف|حط|نقل|غير|كبر|صغر|وسع)|الغ|بدون|ازل|ضع|خل|اجعل)/;
-const plain=text=>{ const t=normalize(text).replace(COURTESY,blank); return t.replace(SIGNS,sign=>CROSSES.test(sign)&&!ANY_ORDER.test(t)?sign:blank(sign)); };
+// «احذف الفناء والمصعد تمام»: the lift is praised, not taken away with the court. Said of a thing joined on, the word is his opinion of it and no courtesy.
+let FINE; const praised=t=>t.replace(FINE??=new RegExp('((?<![ء-ي])و(?:ال)?(?:'+THING+'|فناء|حوش|باحه)[^\\S\\n]+)(تمام|طيب|اوكي|اوك|زين|ماشي|واضح)(?=\\s*(?:$|[\\n،,.؛;!؟?]))','g'),(all,thing,word)=>thing+(word.length===4?'جميل':'حلو'));
+const plain=text=>{ const t=praised(normalize(text)).replace(COURTESY,blank); return t.replace(SIGNS,sign=>CROSSES.test(sign)&&!ANY_ORDER.test(t)?sign:blank(sign)); };
 
 // ── The parts of a written change ────────────────────────────────────────────────────────────
 const SIDES='شمال|جنوب|شرق|غرب';
@@ -222,7 +224,8 @@ export function changeParts(text) {
   push(t.length);
   let purpose=false;
   for(const p of out) {
-    const reads=EDIT_READ.test(p.t);
+    // «احذف المصعد والفناء حلو»: what he only praises is no wish, and no part of the order before it.
+    const ahead=out[out.indexOf(p)-1], fine=Boolean(ahead)&&/^\s*و\s*$/.test(t.slice(ahead.end,p.start))&&PRAISE.test(p.t)&&!ORDERS.test(p.t), reads=!fine&&EDIT_READ.test(p.t);
     p.reads=reads; p.elsewhere=OTHER_ENTRANCE.test(p.t)||BESIDE_THEM.test(p.t);
     p.part=OTHER_ENTRANCE.test(p.t)?'ask':ALREADY.test(p.t)||IN_EVERY.test(p.t)||IN_NONE.test(p.t)||!reads&&(OPENING.test(p.t)||PRAISE.test(p.full)&&!ORDERS.test(p.full))?'manner':KEEP.test(p.t)||KEPT_THING.test(p.t)||!reads&&!/\d/.test(p.t)&&SAID_TO_STAY.test(p.t)?'keep':!reads&&LEFT_ALONE.test(p.t)?(/حذف|شيل|لغي|زيل|الغاء|ازاله/.test(p.t)?'manner':'keep'):
       A_REASON.test(p.t)?'manner':
@@ -248,7 +251,7 @@ export function changeParts(text) {
       if(p.part==='ask'&&COURT_SIZE.test(p.t)) { p.part='read'; p.court=true; }
       else if(RESIZED.test(p.t)||p.part==='unknown'&&WHY_IT_GOES.test(p.t)) { p.part='manner'; p.court=true; }
     }
-    if(COURT.test(p.t)&&!p.elsewhere&&['read','manner','keep'].includes(p.part)) p.court=true;
+    if(COURT.test(p.t)&&!fine&&!p.elsewhere&&['read','manner','keep'].includes(p.part)) p.court=true;
     // «والدرج والمصعد مكانهم», «والدرج والمصعد في الوسط»: the first is said with the second.
     const first=out[out.indexOf(p)-1];
     if(['ask','left'].includes(first?.part)&&CORE_THING.test(first.t)&&(p.thing||(p.part==='manner'&&ALREADY.test(p.t)))) { first.part=p.part; if(p.thing) first.thing=first.t; }

@@ -1320,6 +1320,37 @@ const TWICE=new RegExp('(?<![ء-ي])[وف]?(?:(?:ما|لا|لن|مو|مب|موب
 const NOT_THERE=new RegExp('(?<![ء-ي])[وف]?(?:لا\\s+ت[ء-ي]+|(?:ما|لا)\\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد)(?:\\s+ان)?(?:\\s+[يت]كون)?)\\s+(?:ال)?'+A_LIFT+'\\s+(?:قدام|امام|مقابل|جنب|بجنب|بجانب|جوار|بجوار|عند|قرب|قريب|خلف|ورا|وراء|يمين|يسار|بين|وسط|داخل|خارج|على|في\\s+(?!(?:ال)?(?:عماره|مبنى|بنايه|تصميم|مخطط|رسم|مشروع)))');
 // «أهم شي المصعد والمسبح مو لازم»: he asks for it there, and what he refuses in the same words is another thing.
 const WISHED_LIFT=new RegExp('(?<!(?<![ء-ي])[وف]?(?:ما|لا|لن|مو|مب|موب|مش|غير|هو)\\s+)(?<![ء-ي])[وف]?(?:اهم\\s+شي|الاهم|ضروري|لازم|نبي|ابي|ابغ[ىيا]|نبغ[ىيا]|نريد|اريد|يهمنا|يهمني|مطلوب|لا\\s*بد(?:\\s+من)?|لا\\s+تنس[ء-ي]*|تاكد[ء-ي]*\\s+من|ركز[ء-ي]*\\s+على)\\s+(?:ال)?'+A_LIFT);
+// The last word on the lift is sure, or it is asked (eighth look, 2026-12-30). What the reader calls refused stands only where every other word of his
+// on the lift says the same: «نبي مصعد، ما له داعي النافورة», «أهم شيء المصعد والمسبح ما نبيه», «ما نبي إضافات غير المصعد». And a lift is drawn only where
+// no refusal stands against its name: «المواقف مطلوبة بس من غير مصعد», «ما نبي تشجير وكذلك المصعد», «نكتفي بالدرج».
+const NOT_BEFORE='(?<!(?<![ء-ي])[وف]?(?:ما|لا|لن|مو|مب|موب|مش|غير|هو|بدون|بلا|دون|عدم|ماله|مالها)\\s+(?:له\\s+|لها\\s+)?)', LIFT_WORD='[وف]?(?:ال|لل|بال)?'+A_LIFT+'(?![ء-ي])';
+const LIFT_WANTED=[
+  NOT_BEFORE+'(?<![ء-ي])[وف]?(?:ال)?(?:اهم|مهم|ضروري|لازم|مطلوب|اساس|اساسي|اكيد|اولويه|نبي|ابي|ابغ[ىيا]|نبغ[ىيا]|نريد|اريد|نحتاج|احتاج|يهمنا|يهمني|ودي|ودنا|لا\\s*بد|لا\\s+تنس[ء-ي]*|تاكد[ء-ي]*|ركز[ء-ي]*)\\s+(?:(?:شي|شيء|حاجه|جدا|مره|من|على|ان|يكون|فيه|فيها|ب|في)\\s+){0,3}'+LIFT_WORD,
+  LIFT_WORD+'\\s+(?:(?:شي|جدا|عندنا|عندي|هو|يكون)\\s+)?(?:ضروري|لازم|مهم|مطلوب|اساسي|اكيد|اهم)(?!\\s+(?:ما|لا)\\s)'].join('|'), LIFT_ASKED=new RegExp([LIFT_WANTED,
+  '(?<![ء-ي])(?:و?بس|و?لكن|و?فقط|و?الا|و?سو[ىي]|(?:ما\\s+)?عدا|باستثناء|(?<!(?<![ء-ي])[وف]?من\\s+)غير)\\s+'+LIFT_WORD,
+  '(?<![ء-ي])(?:(?:ما|لا)\\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج)(?:ه|ها|هم))\\s+'+LIFT_WORD,
+  '(?<![ء-ي])[وب]{0,2}'+A_LIFT+'\\s+ال[ء-ي]+\\s+(?:'+NOT_NEEDED+'|(?:ما|لا)\\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج)(?:ه|ها))(?![ء-ي])'].join('|'),'gu');
+const LIFT_REFUSED=new RegExp([
+  '(?<![\\p{L}\\p{N}_])'+A_NO+'\\s*(?:اي\\s+)?'+LIFT_WORD, LIFT_WORD+'\\s*:?\\s*(?:'+NOT_NEEDED+'|لا(?![ء-ي])|ملغي|(?:لا|ما)\\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج)(?:ه|ها)?(?![ء-ي]))',
+  '(?<![ء-ي])(?:محنا|ماحنا|ماني|مانا|احنا\\s+مو|مو|مب|مش)\\s+(?:محتاج[ء-ي]*|بحاجه)\\s+(?:الى\\s+|ل)?'+LIFT_WORD, '(?<![ء-ي])[وف]?(?:[نا]?كتفي|يكفي(?:نا|ني)?|كافي)\\s+(?:ب)?(?:ال)?(?:درج|سلم)(?![ء-ي])',
+  '(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|'+NOT_NEEDED+'|(?:لا|ما)\\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|يوجد|ا?ن?حتاج))(?:\\s+(?!(?:بس|لكن|ولكن|و?نبي|و?ابي)(?![ء-ي]))[ء-ي]+){1,4}\\s+(?:وكذلك|كذلك|وايضا|وكمان|وبرضو|وحتى|ولا)\\s+'+LIFT_WORD].join('|'),'u');
+const LIFT_OUT=new RegExp(NO_LIFT.source+'|'+LIFT_WORD+'\\s*:?\\s*(?:ملغي|محذوف|مشطوب|مرفوض|مستبعد)(?![ء-ي])','gu'), plainNo=(text,at)=>[...text.matchAll(LIFT_OUT)].some(m=>m.index<=at&&at<m.index+m[0].length);
+// Where the two do not agree: his words there, and `on` where the part he asks for it in refuses nothing and what follows refuses something else by name
+// («نبي مصعد، ما له داعي النافورة»). `told`: the words the question asks him to write settle it, unless the opposite is just as plain.
+const LIFT_TOLD=new RegExp('^\\s*(مع|بدون)\\s+'+A_LIFT+'\\s*$');
+function liftUnsure(text,off) {
+  const out={ask:'',on:false,told:''}, blank=one=>' '.repeat(one.length), own=text.replace(ANOTHER_LIFT,blank).replace(BY_THE_LIFT,blank), parts=own.split(/[\n،,.؛;!]/);
+  const told=[...new Set(parts.map(part=>LIFT_TOLD.exec(part)?.[1]).filter(Boolean))];
+  if(told.length===1&&!parts.some(part=>!LIFT_TOLD.test(part)&&(told[0]==='مع'?refusedOutright(part)&&!new RegExp('(?:بي|بغ[يىا]|ريد|حتاج)(?:ه|ها|هم)\\s+'+LIFT_WORD).test(part):new RegExp(LIFT_ASKED).test(part)&&!A_REFUSAL.test(part)))) { out.told=told[0]==='مع'?'on':'off'; return out; }
+  for(const line of own.split('\n')) {
+    if(off?![...line.matchAll(LIFT_ASKED)].some(m=>/(?:ه|ها|هم)\s+(?:ال)?[ء-ي]+$|\sال[ء-ي]+\s/.test(m[0])||!plainNo(line,m.index+m[0].length-1)):![...line.matchAll(new RegExp(LIFT_REFUSED,'gu'))].some(m=>!/:\s*$/.test(line.slice(0,m.index)))) continue;
+    const between=line.split(/[،,.؛;!]/), at=between.findIndex(part=>OWN_LIFT.test(part)||!off&&LIFT_REFUSED.test(part)), his=between[at]??line;
+    out.ask=(his.trim().split(/\s+/).length>1?his:line).trim();
+    out.on=off&&between.filter(part=>OWN_LIFT.test(part)).every(part=>new RegExp(LIFT_WANTED,'u').test(part)&&!A_REFUSAL.test(part)&&!LIFT_REFUSED.test(part))&&!(between[at+1]!==undefined&&ONLY_REFUSED.test(between[at+1]));
+    break;
+  }
+  return out;
+}
 function readerSays(text,names) {
   const {parts,unread}=saidParts(text), rows=parts.filter(row=>names(row.quote)), [no,yes]=[true,false].map(off=>rows.some(row=>Boolean(row.negated)===off));
   const line=at=>text.slice(text.lastIndexOf('\n',at-1)+1,(text+'\n').indexOf('\n',at));
@@ -1335,7 +1366,13 @@ function readerSays(text,names) {
   const left=!rows.length&&unread.find(piece=>names(piece)), known=left?certain(text).filter(one=>names(text.slice(one.at,one.end))):[], outright=Boolean(left)&&!TWICE.test(left)&&!WISHED_LIFT.test(left)&&!IN_CASE.test(left)&&(refusedOutright(left)||known.length>0&&known.every(one=>one.no===true)), withOne=Boolean(left)&&!outright&&names===ownLift&&WITH_ONE.test(left);
   const parted=row=>row.negated?/^\s*(?:$|[\n،,.؛;!/|•·–—-])/.test(text.slice(row.end)):/[/|•·–—-]\s*$/.test(text.slice(0,row.start))&&!/^و/.test(row.quote)&&!AS_WELL.test(text.slice(row.start).split(/[\n،,.؛;!/|•·–—-]/,1)[0]);
   const doubt=no&&yes?rows.find(row=>row.negated).quote:left&&!outright&&!withOne?left:nameless||joined?line(its.start).trim():shared?rows[0].quote:across?.quote??'';
-  return {says:no&&yes?'both':no||outright?'off':yes||withOne?'on':'',doubt,sure:no!==yes&&!doubt&&rows.every(row=>row.ids.length===1&&parted(row))};
+  let says=no&&yes?'both':no||outright?'off':yes||withOne?'on':'', unsure=doubt, told=false;
+  if(names===ownLift) {
+    const his=liftUnsure(text,says==='off');
+    if(his.told) { says=his.told; unsure=''; told=true; }
+    else if(says!=='both'&&!doubt) { if(his.on) says='on'; else unsure=his.ask; }
+  }
+  return {says,told,doubt:unsure,sure:no!==yes&&!unsure&&rows.every(row=>row.ids.length===1&&parted(row))};
 }
 // «بدون درج قدام المصعد», «بدون غرفة مصعد»: a place or a part said by it is not the lift.
 const BY_THE_LIFT=new RegExp('(?<![ء-ي])[وفبل]?(?:ال)?(?:قدام|امام|مقابل|جنب|بجنب|بجانب|جوار|بجوار|عند|قرب|حول|خلف|ورا|وراء|يمين|يسار|تحت|فوق|غرفه|باب|ماكينه|بئر|بير|ضوضاء|صوت|ازعاج|انتظار)\\s+(?:ال)?'+A_LIFT+'(?![ء-ي])','g');
@@ -1976,9 +2013,10 @@ function buildRequestedApartment(t,form,options) {
     // «بدون مصعد - 3 أدوار», «المسبح: غير مطلوب / المصعد: يوجد»: the mark ends the clause, and no doubt is left.
     const ofLift=item=>/^(?:ال)?مصعد/.test(normalize(item.bare||item.word||'')), said=normalize(options.said);
     const plain=item=>{ const word=normalize(item.bare||item.word||'').replace(/^ال/,''); return !item.others?.length&&word&&/\s[/|•·–—-](?:\s|$)/.test(item.quote)&&(ofLift(item)?liftRead(said):readerSays(said,words=>words.includes(word))).sure; };
-    const items=unclearItems(options.said).filter(item=>!(ofLift(item)&&later&&liftAsked(later)||plain(item))),unclear=items.filter(item=>item.how!=='rooms');
+    // «مع مصعد» written as he was told to: settled.
+    const {doubt,told}=liftRead(normalize(splitChange(options.said)[0]));
+    const items=unclearItems(options.said).filter(item=>!(ofLift(item)&&(told||later&&liftAsked(later))||plain(item))),unclear=items.filter(item=>item.how!=='rooms');
     // Shown under «لم نفهم هذا», or refused and wished: asked in his own words, with the two answers.
-    const {doubt}=liftRead(normalize(splitChange(options.said)[0]));
     if(doubt&&!(later&&liftAsked(later))&&!unclear.some(item=>ofLift(item)||item.others?.some(other=>/مصعد/.test(normalize(other.word||''))))) unclear.push({quote:hisOwn(options.said,doubt),word:'المصعد',bare:'مصعد',feminine:false,others:[],how:'both'});
     flatRoomsSaid=items.find(item=>item.how==='rooms')?.quote??null;
     if(unclear.length) ask(unclear.map(unclearQuestion).join(' '),[]);
