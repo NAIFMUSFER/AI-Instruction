@@ -1,4 +1,4 @@
-import { changeSteps, copySteps, showSteps, undoneIn } from './guest-confirm-card.mjs';
+import { changeSteps, copySteps, showSteps, stillThere, undoneIn } from './guest-confirm-card.mjs';
 import {carryGuestBrief, returnGuestBrief} from './guest-brief-transfer.mjs';
 import { installDecisions } from './brief-decisions.mjs';
 import { closedRequest, closedMessage, quickRoute, readBuildingType } from '../core/building-type.mjs';
@@ -243,19 +243,20 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   }),true);
   const say=note=>{const said=$('guestChangeNote');said.textContent=note;said.hidden=false;};
   // The description box, open and ready to edit; with a text, that text is in it.
-  const writeAgain=text=>{
+  const writeAgain=(text,changes)=>{
     if(revision.open)revision.close();
     $('guestSoftwarePrompt').hidden=false;
     // his unsent words are the lines neither he sent nor this page put there
     const known=(sent+'\n'+putBack+'\n'+(text||'')).split('\n').map(line=>line.trim());
     const unsent=description.value.trim()===sent?'':description.value.split('\n').map(line=>line.trim()).filter(line=>line&&!known.includes(line)).join('\n');
+    if(changes)putChanges=changes;
     if(text){putBack=text;description.value=text+(unsent&&!text.includes(unsent)?'\n'+unsent:'');description.dispatchEvent(new Event('input',{bubbles:true}));}
     $('guestSoftwarePrompt').scrollIntoView({block:'start'});
     description.focus();description.setSelectionRange(description.value.length,description.value.length);
   };
   const editStep={id:'guestEditBrief',text:'عدّل الوصف',press:()=>writeAgain()}, reviseStep={id:'guestReviseAgain',text:'اكتب تعديلًا آخر',press:()=>$('guestRevise').click()};
   $('guestRevise').addEventListener('click',()=>showSteps($('guestRevisionNext')));
-  let putBack='';   // the last description this page put in the box itself
+  let putBack='', putChanges=[];   // the last description this page put in the box itself, and the refused changes in it
   let sent='';   // the last words he sent from the box: what is typed after them is kept when the box is filled again
   function submit(text, dialog, left='') {
     if(!dialog)sent=text.trim();
@@ -296,7 +297,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       // Said beside the drawing: the box the change was written in closes with it.
       if(draw(raw,true,field)&&note){
         const undone=left||(undoneIn(note)?leftUndone(text):'');say(note);
-        if(undone){const ways=changeSteps(undone,model,{write:writeAgain,apply:part=>submit(part,true)});refusedText=ways.text;showSteps($('guestChangeNext'),ways.steps);}
+        if(undone){const ways=changeSteps(undone,model,{write:writeAgain,earlier:stillThere(description.value,putChanges),apply:part=>{putChanges=putChanges.filter(one=>one!==undone);submit(part,true);}});refusedText=ways.text;showSteps($('guestChangeNext'),ways.steps);}
         else if(/لم نفهم من كلامك|بقي الفناء/.test(note))showSteps($('guestChangeNext'),[reviseStep]);
       }
       return;
@@ -317,7 +318,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       // and one with nothing to do the box to write another in; the dialog is that box, still open.
       const nothing=/لم يتغيّر شيء/.test(error.message);
       if(editing&&text.trim()&&!nothing){
-        const ways=changeSteps(text.trim(),model,{write:writeAgain,apply:(part,left)=>submit(part,true,left)});
+        const ways=changeSteps(text.trim(),model,{write:writeAgain,earlier:stillThere(description.value,putChanges),apply:(part,left)=>{putChanges=putChanges.filter(one=>one!==text.trim());submit(part,true,left);}});
         refusedText=ways.text;showSteps(next,ways.steps);designerWay.hidden=true;
       }else if(!dialog&&designerWay.hidden) showSteps(next,[nothing?reviseStep:text.trim()?editStep:{...editStep,text:'اكتب الوصف'}]);
       if(!next.hidden)next.scrollIntoView({block:'nearest'});

@@ -1301,14 +1301,21 @@ const coreLabel={stair:'الدرج',lift:'المصعد',core:'نواة الدر�
 const ANOTHER_LIFT=new RegExp('(?:ال)?'+A_LIFT+'\\s+(?:ال|لل|ل)?(?:خدمه|خدمات|بضاعه|بضائع|عفش|اثاث|شحن|سيارات|طعام|ثاني|اخر|اضافي)(?![ء-ي])|(?<![ء-ي])(?:ال)?مصعد(?:ين|ان)(?![ء-ي])','g');
 const KEPT_LIFT=new RegExp('(?<![ء-ي])[وف]?(?:لا|ما|لن|بدون|اياك|ممنوع)\\s+(?:(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?قدر|يمكن|ممكن|ودي)\\s+)?[اتني]?ت?(?:حذف|شيل|لغي|زيل|لمس|مس|غير|تغير|عدل|نقل|حرك|نس[ىي]?|ستغن[ىي]?|الغاء|ازاله)[ء-ي]*\\s+(?:عن\\s+)?(?:ال)?'+A_LIFT,'g');
 // The refusal and the lift stand in one clause: «قبو: لا⏎مصعد: نعم», «قبو: لا مصعد: نعم» and «مصعد واحد، مو لازم قبو» keep it (second look, 2026-12-30).
-const IN_LINE='[^\\S\\n]+', ITS_YES='(?![^\\S\\n]*[:=][^\\S\\n]*(?:نعم|ايوه|اي|يس|واحد|مطلوب|ضروري|لازم|موجود|[1-9]))';
+// Its own yes is the whole answer: «عمارة بدون مصعد: 3 أدوار» and «بدون مصعد: مطلوب شقتين» go on to something else (third look, 2026-12-30).
+const IN_LINE='[^\\S\\n]+', YES_TO_IT='[^\\S\\n]*[:=][^\\S\\n]*(?:(?:نعم|ايوه|ايه|اي|يس|واحد|مطلوب|ضروري|لازم|موجود|يوجد|فيه|نبيه?|[1-9])(?=[^\\S\\n]*(?:$|[\\n،,.؛;!/|•·\\t–—-]))|(?:نعم|ايوه|واحد|مطلوب|ضروري|موجود|يوجد)(?='+'[^\\S\\n]+(?:ال)?[ء-ي]+(?:[^\\S\\n]+(?:ال)?[ء-ي]+)?[^\\S\\n]*[:=]))', ITS_YES='(?!'+YES_TO_IT+')';
 const NO_LIFT=new RegExp('(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|دون|لا\\s+(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج)|عدم\\s+وجود|خالي(?:ه)?\\s+من)'+IN_LINE+'(?:في(?:ها|ه)?\\s+(?:(?:ال)?(?:مبنى|عماره|بنايه)\\s+)?)?(?:اي\\s+)?(?:ال)?'+A_LIFT+'(?![ء-ي])'+ITS_YES
   +'|(?<![ء-ي])ال'+A_LIFT+IN_LINE+'(?:[^\\s،,.؛;:]+'+IN_LINE+')?'+NOT_NEEDED+'(?![ء-ي])(?!'+IN_LINE+'(?:'+THING+')(?![ء-ي]))'
   +'|(?<![ء-ي])'+A_LIFT+IN_LINE+'(?:[^\\s،,.؛;:]+'+IN_LINE+')?'+NOT_NEEDED+'(?![ء-ي])(?!'+IN_LINE+'(?:ال)?(?:'+THING+')(?![ء-ي]))','u');
 // «مصعد: نعم»: asked for by name, whatever stands before it. «مصعد واحد مو ضروري قبو»: what is not needed is named after it.
-const LIFT_YES=new RegExp('(?<![ء-ي])(?:ال)?'+A_LIFT+'[^\\S\\n]*[:=][^\\S\\n]*(?:نعم|ايوه|اي|يس|واحد|مطلوب|ضروري|لازم|موجود|[1-9])(?![ء-ي])','u');
+const LIFT_YES=new RegExp('(?<![ء-ي])(?:ال)?'+A_LIFT+YES_TO_IT,'u');
 const LIFT_THEN_NO=new RegExp('(?<![ء-ي])'+A_LIFT+IN_LINE+'(?:[^\\s،,.؛;:]+'+IN_LINE+')?'+NOT_NEEDED+IN_LINE+'(?:ال)?(?:'+THING+')(?![ء-ي])','gu');
-function liftRuledOut(t) {
+// «القبو غير مطلوب - مصعد», «المسبح: لا يوجد / المصعد: يوجد»: a dash or a slash with blanks round it ends the clause where a thing and
+// its refusal stand before it, and after «بدون مصعد»; «بدون: مسبح - مصعد» is one list, and «المصعد - لا» its own answer.
+const PARTS_IT=/[^\S\n]+[/|•·–—-][^\S\n]+/g, REFUSED_BEFORE=new RegExp('(?:^|[\\n،,.؛;/|•·–—-])[^\\n،,.؛;/|•·–—-]*[ء-ي]{2,}[^\\n،,.؛;/|•·–—-]*?(?:[^\\S\\n]|[:=–—-])[^\\S\\n]*(?:لا(?:\\s+(?:يوجد|نبيه?|ابيه?|نريد|نحتاج))?|بدون|بلا|ملغي|مرفوض|ما\\s*(?:نبيه?|ابيه?|نحتاجه?|يحتاج|فيه)|'+NOT_NEEDED+')$','u');
+const NO_LIFT_BEFORE=new RegExp('(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|دون|(?:لا|ما)\\s*(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج|في(?:ها|ه)?))[^\\S\\n]+(?:ال)?'+A_LIFT+'$','u');
+const clausesOf=(said,lift=true)=>said.replace(PARTS_IT,(mark,at)=>{ const before=said.slice(Math.max(0,at-80),at); return REFUSED_BEFORE.test(before)||lift&&NO_LIFT_BEFORE.test(before)?'. ':mark; });
+function liftRuledOut(said) {
+  const t=clausesOf(said);
   if(LIFT_YES.test(t)) return false;
   const own=t.replace(ANOTHER_LIFT,' ').replace(KEPT_LIFT,' ').replace(LIFT_THEN_NO,' ');
   return NO_LIFT.test(own)||ruledOutWords(own,'elevator')||liftAsked(own)==='off';
@@ -1937,7 +1944,10 @@ function buildRequestedApartment(t,form,options) {
   // «كل شقة مكونة من أربع غرف» is said beside the bedrooms this draft assumes, in his words, and stops nothing.
   let flatRoomsSaid=null;
   if(options.said!==undefined) {
-    const items=unclearItems(options.said).filter(item=>!(later&&liftAsked(later)&&/^(?:ال)?مصعد/.test(normalize(item.bare||item.word||'')))),unclear=items.filter(item=>item.how!=='rooms');
+    // «بدون مصعد - 3 أدوار», «المسبح: غير مطلوب / المصعد: يوجد»: the mark ends the clause, and no doubt is left.
+    const ofLift=item=>/^(?:ال)?مصعد/.test(normalize(item.bare||item.word||'')), said=normalize(options.said), [parted,lifts]=[false,true].map(lift=>clausesOf(said,lift)), doubts=[parted,lifts].map(text=>unclearItems(text).map(item=>item.id));
+    const plain=item=>!item.others?.length&&(!doubts[0].includes(item.id)||ofLift(item)&&!doubts[1].includes(item.id)&&liftRuledOut(lifts));
+    const items=unclearItems(options.said).filter(item=>!(ofLift(item)&&later&&liftAsked(later)||plain(item))),unclear=items.filter(item=>item.how!=='rooms');
     flatRoomsSaid=items.find(item=>item.how==='rooms')?.quote??null;
     if(unclear.length) ask(unclear.map(unclearQuestion).join(' '),[]);
     const cap=briefLevelCap(options.said);

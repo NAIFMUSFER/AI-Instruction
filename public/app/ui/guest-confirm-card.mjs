@@ -201,13 +201,18 @@ export const copySteps = (text, write) => [{ text: 'انسخ الوصف', press:
 export const DESIGNER_STEP = { id: 'guestDesignerInvite', text: 'صمّم بالذكاء الاصطناعي (تسجيل مجاني)', href: '/?signin=1&signup=1' };
 // A note beside a change that was made names what it left out (core/written-change.mjs changeNote).
 export const undoneIn = note => /لا يشمل هذا التعديل|نفّذنا من /.test(note);
+const holds = (text, words) => { const bare = s => s.replace(/[\s،,؛;]+/g, ''); return bare(text).includes(bare(words)); };
+/* The refused changes this page wrote in the box that he has left there. */
+export const stillThere = (box, changes) => changes.filter(one => holds(box, one));
 /* The ways on from a change the free draft does not make: the part of it that it can, when there is one, then a new
    description and the AI designer, both with his description and the change after it. `text` is that description.
-   apply(part, left), write(text): what the page does; drawnFrom: the description of a building that keeps none. */
-export function changeSteps(change, model, { apply, write, drawnFrom = '' }) {
-  const text = drawnFrom ? drawnFrom + '\n' + change : briefWithChange(model, change), { does, left } = doablePart(change, model);
+   apply(part, left), write(text, changes): what the page does; drawnFrom: the description of a building that keeps none; earlier: the
+   changes refused before that still stand in his box, kept with this one. */
+export function changeSteps(change, model, { apply, write, drawnFrom = '', earlier = [] }) {
+  const textOf = changes => drawnFrom ? [drawnFrom, ...changes].join('\n') : briefWithChange(model, changes.join('، ')), alone = textOf([change]);
+  const kept = [...earlier.filter(one => !holds(alone, one)), change], text = kept.length > 1 ? textOf(kept) : alone, { does, left } = doablePart(change, model);
   return { text, steps: [
     ...(does ? [{ id: 'guestDoablePart', text: 'نفّذ «' + does + '» فقط', press: () => apply(does, left) }] : []),
-    { id: 'guestWriteNew', text: 'اكتب وصفًا جديدًا', press: () => write(text) },
+    { id: 'guestWriteNew', text: 'اكتب وصفًا جديدًا', press: () => write(text, kept) },
     ...(designerTakes(change) ? [DESIGNER_STEP] : [])] };
 }

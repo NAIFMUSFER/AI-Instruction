@@ -5,7 +5,7 @@ import { installDecisions } from './brief-decisions.mjs';
    (core/journey.mjs, review finding 22), and none under Do Not Track / GPC. */
 import { openGuestFloorPlan } from './guest-floor-plan.mjs';
 import { journey } from '../core/journey.mjs';
-import { DESIGNER_STEP, changeSteps, copySteps, showSteps, undoneIn } from './guest-confirm-card.mjs';
+import { DESIGNER_STEP, changeSteps, copySteps, showSteps, stillThere, undoneIn } from './guest-confirm-card.mjs';
 import { CHANGE_SCOPE, changeOf, leftUndone, statesProgram } from '../core/written-change.mjs';
 import { installGuestRoomCard } from './guest-room-card.mjs';
 import { installGuestTour } from './guest-tour.mjs';
@@ -524,7 +524,7 @@ async function openGuestWorkspace() {
   for (const input of guestFields) input?.addEventListener('change', () => decisions.render());
   $('nFloors').addEventListener('input', decisions.render);
   decisions.render();
-  let putBack = '';   // the last description this page put in the box itself
+  let putBack = '', putChanges = [];   // the last description this page put in the box itself, and the refused changes in it
   let sent = '';   // the last words he sent from the box: what is typed after them is kept when the box is filled again
   local.addEventListener('click', event => {
     sent = $('descText').value.trim();
@@ -599,7 +599,7 @@ async function openGuestWorkspace() {
   const revisionText = $('guestRevisionText');
   const revisionError = $('guestRevisionError');
   // The description box, open and ready to edit; with a text, that text is in it.
-  const writeAgain = text => {
+  const writeAgain = (text, changes) => {
     if (revisionDialog.open) revisionDialog.close();
     feedbackMessage('');
     if (refusalShown) { refusalShown = false; $('status').textContent = briefGuide; }
@@ -608,6 +608,7 @@ async function openGuestWorkspace() {
     // his unsent words are the lines neither he sent nor this page put there
     const known = (sent + '\n' + putBack + '\n' + (text || '')).split('\n').map(line => line.trim());
     const unsent = box.value.trim() === sent ? '' : box.value.split('\n').map(line => line.trim()).filter(line => line && !known.includes(line)).join('\n');
+    if (changes) putChanges = changes;
     if (text) { putBack = text; box.value = text + (unsent && !text.includes(unsent) ? '\n' + unsent : ''); box.dispatchEvent(new Event('input', { bubbles: true })); }
     box.setSelectionRange(box.value.length, box.value.length);
   };
@@ -629,9 +630,10 @@ async function openGuestWorkspace() {
   const store = model => JSON.stringify(model?.meta?.acs_warehouse);
   const refusedChange = (message, change) => {
     const shown = A.exportModel?.(), drawnFrom = drawnStore && drawnStore.store === store(shown) ? drawnStore.text : '';
-    const way = changeSteps(change, shown, { write: writeAgain, drawnFrom, apply: (part, left) => {
+    const way = changeSteps(change, shown, { write: writeAgain, drawnFrom, earlier: stillThere($('descText').value, putChanges), apply: (part, left) => {
       const result = A.reviseGuestApartment(part);
       if (!result.ok) return;
+      putChanges = putChanges.filter(one => one !== change);   // done in part: what is left of it is said below
       if (revisionDialog.open) revisionDialog.close();
       if (left) refusedChange([result.note, 'لم ننفّذ: «' + left + '».'].filter(Boolean).join(' '), left);
     } });

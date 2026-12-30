@@ -1596,4 +1596,29 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   for(const text of ['كبّر المجلس','أضف دور رابع',refused]) assert.equal(designerTakes(text),true,text);
   for(const text of ['حوّلها إلى عيادة أسنان','خلّ المجلس دائري']) assert.equal(designerTakes(text),false,text);
 }
+{
+  // The third independent look (30 December). A yes to the lift is its whole answer: what else stands after a colon is of something else.
+  const lifts=text=>apartmentFromBrief(text).floors.level_1.rooms.filter(r=>r.role==='elevator').length, plan='عمارة سكنية 20 × 25 م، ثلاثة أدوار، شقتين في كل دور';
+  for(const no of ['بدون مصعد','بلا مصعد','ما نبي مصعد','المصعد غير مطلوب','لا يوجد مصعد']) {
+    for(const rest of ['3 أدوار، شقتين في كل دور، 20 × 25 م','20 × 25 م، ثلاثة أدوار، شقتين في كل دور','مطلوب ثلاثة أدوار، شقتين في كل دور، 20 × 25 م','لازم المدخل من الجنوب، 3 أدوار، شقتين في كل دور، 20 × 25 م'])
+      for(const mark of [': ',' : ','، ']) assert.equal(lifts('عمارة سكنية '+no+mark+rest),0,no+mark+rest);
+    // A dash ends the clause: nothing is left to ask about.
+    assert.equal(lifts('عمارة سكنية '+no+' - 3 أدوار - شقتين في كل دور - 20 × 25 م'),0,no);
+  }
+  for(const other of ['المسبح','مسبح','البلكونات','السور','غرفة السائق']) for(const no of ['لا','لا يوجد','غير مطلوب']) for(const between of [' - ',' / ',' | ',' – ','، ','\n',' ']) for(const yes of ['يوجد','نعم','فيه','نبي','مطلوب'])
+    assert.equal(lifts(plan+between+other+': '+no+between+'المصعد: '+yes),1,other+': '+no+between+'المصعد: '+yes);
+  for(const kept of [' - القبو غير مطلوب - مصعد',' - مسبح لا - مصعد',' / المسبح غير مطلوب / المصعد جنب الدرج']) assert.equal(lifts(plan+kept),1,kept);
+  for(const gone of [' - المصعد - لا',' - المصعد – غير مطلوب',' - المصعد: لا - المسبح: يوجد',' / المصعد: غير مطلوب / الحديقة: نعم',' - بدون سور - بدون مصعد']) assert.equal(lifts(plan+gone),0,gone);
+
+  // Taken from its place to another, whatever the verb: no lift is taken away, and he is told that no move is drawn.
+  const mine=apartmentFromBrief(plan);
+  for(const move of ['شيل المصعد وابغاه عند المدخل','شيل المصعد وابيه جنب الباب','شيل المصعد ورجعه عند المدخل','شيل المصعد وسوه جنب الدرج','شيل المصعد وقربه من المدخل','ما نبي المصعد جنب الدرج، نبيه عند المدخل','احذف المصعد وركبه في الزاوية','شيل المصعد، يكون عند المدخل احسن'])
+    assert.throws(()=>apartmentFromRevision(move,mine),/لا يشمل هذا التعديل: «(?:شيل|احذف|ما نبي) المصعد/,move);
+  for(const gone of ['احذف المصعد وخله مخزن','احذف المصعد لأنه عند المدخل','احذف المصعد، مكانه عند المدخل ضيق','احذف المصعد والمدخل من الشرق','شيل المصعد وشيله من المخطط','احذف المصعد، ما له داعي']) assert.equal(liftWords(apartmentFromRevision(gone,mine)),0,gone);
+
+  // «بدور أرضي» counts the storeys of a place of his own; «بالدور الأرضي» is a place in the building drawn.
+  const sample=apartmentSample({withSite:true});
+  for(const own of ['ابي مطعم بدور أرضي','نبي مكتب بطابق أرضي','ابي كوفي على دور أرضي','حط لي مطعم بدور أرضي','ودي افتح مطعم بدور أرضي']) for(const on of [mine,sample]) assert.notEqual(changeOf(own,on),'sure',own);
+  for(const part of ['أضف مطعم بالدور الأرضي','أضف مطعم في الدور الأرضي','ابي محل في الدور الأرضي']) assert.equal(changeOf(part,mine),'sure',part);
+}
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');

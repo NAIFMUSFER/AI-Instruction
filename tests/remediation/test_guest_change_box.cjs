@@ -78,6 +78,11 @@ async function waysOn(browser,size){
  await refused('شيل المصعد وحطه عند المدخل',/لا يشمل هذا التعديل: «شيل المصعد» و«حطه عند المدخل»/,[NEW_BRIEF,DESIGNER]);
  await page.locator('#guestWriteNew').click();await refused('كبّر المجلس',/لا يشمل هذا التعديل/,[NEW_BRIEF,DESIGNER]);await page.locator('#guestWriteNew').click();
  const twice=await page.evaluate(()=>document.getElementById('descText').value);assert.equal(twice.split('عمارة 18 في 22').length,2,at('his description stands once: '+twice));assert.ok(twice.includes('كبّر المجلس'),at(twice));
+ // A change refused before that still stands in the box stays beside the one refused after it in the dialog, on one line, and once.
+ await dialog('أضف مسبح على السطح');await page.locator('#guestRevisionError').waitFor({state:'visible'});await page.waitForTimeout(300);await page.locator('#guestRevisionNext button').filter({hasText:NEW_BRIEF}).click();
+ const both=await page.evaluate(()=>document.getElementById('descText').value);
+ assert.ok(both.includes('كبّر المجلس')&&both.includes('أضف مسبح على السطح')&&both.split('التعديل المطلوب').length===2&&both.split('كبّر المجلس').length===2,at('the earlier refused change is not lost: '+both));
+ await refused('كبّر المجلس',/لا يشمل هذا التعديل/,[NEW_BRIEF,DESIGNER]);
  // «احذف المصعد» alone is a change this draft makes, and what it asks nothing of needs no way on.
  await write(page,'احذف المصعد');await page.waitForFunction(()=>!JSON.stringify(window.ACS.exportModel().floors).includes('مصعد'));assert.match(await said(page),/لإعادته اكتب «أضف مصعد»/);
  // What ACS does not draw at all is not sold: the description is the way on.
