@@ -2638,13 +2638,13 @@ def spatial_admission(command, read_from_file=False):
 def _spatially_reviewed(building, brief, head, *, repair):
     import acs_spatial_review as SPATIAL
     if not repair:
-        return SPATIAL.mark(building)
+        return SPATIAL.mark(building, brief)
     ready = SPATIAL.start(building, brief)
     if head is not None and head.locked_rooms:
         # What the owner locked, and what encloses it, stays as the design drew it.
         from acs_plan_review import lock_contents
         if lock_contents(ready, head.locked_rooms) != lock_contents(building, head.locked_rooms):
-            return SPATIAL.mark(building)
+            return SPATIAL.mark(building, brief)
     return ready
 
 

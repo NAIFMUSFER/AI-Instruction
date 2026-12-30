@@ -23,13 +23,39 @@ def enabled(model):
     return isinstance(meta, dict) and meta.get(VERSION_KEY) == VERSION
 
 
-def mark(model):
-    """A design ACS draws is held to this review from its admission on. A plan read from the
-    owner's file is his drawing: told what the review finds, never stopped by it."""
+def _placed(model):
+    """Whether the plan's furniture has places that can be measured."""
+    try:
+        return (model.get("meta") or {}).get("acs_item_anchor") == "centre" and _furnished(model)
+    except ERRORS:
+        return False
+
+
+def concerns(model, brief):
+    """Whether a plan has anything this review can stop: furniture beside its doors, marked
+    lanes, or a relation between rooms the description asks for."""
+    return bool(_placed(model) or intent.extract(brief) or _has_lanes(model))
+
+
+def mark(model, brief):
+    """A design ACS draws is held to this review from its admission on; one with nothing to check
+    is saved as it is. A plan read from the owner's file is his drawing: told what the review
+    finds, never stopped by it."""
     meta = model.get("meta") or {}
-    if not isinstance(meta, dict) or meta.get("acs_plan_source"):
+    if not isinstance(meta, dict) or meta.get("acs_plan_source") or not concerns(model, brief):
         return model
     return dict(model, meta={**meta, VERSION_KEY: VERSION})
+
+
+def carry(before, after, brief):
+    """An edited plan is held to the review its version was held to: a reply neither drops it nor
+    puts it on an older design. Where that version had nothing to check, all there is to check is
+    the edit's own work."""
+    kept = enabled(before) or not concerns(before, brief)
+    meta = after.get("meta")
+    if isinstance(meta, dict) and VERSION_KEY in meta and not kept:
+        after = dict(after, meta={k: v for k, v in meta.items() if k != VERSION_KEY})
+    return mark(after, brief) if kept else after
 
 
 def told(issues):
@@ -139,24 +165,28 @@ def start(model, brief):
     # Outdoor work runs once at admission on the same normalized model as
     # the drawings. Reserve service access before landscaping, then preserve
     # both walking networks when checking possible screen extensions.
+    from acs_service_privacy import findings as privacy_notes
+    from acs_private_terrace import findings as terrace_notes, repair as terrace
+    site_review = False
     if model.get("site") and _bounded(model):
         from acs_site_features import record_neighbor_lots
         from acs_service_access import repair as service
         from acs_orchard import repair as planting, repair_perimeter
         from acs_pedestrian_links import repair as walking
         from acs_outdoor_dining import repair as dining
-        from acs_private_terrace import repair as terrace
         from acs_service_privacy import repair as privacy
         for repair in (record_neighbor_lots, service, planting, walking, terrace, privacy, repair_perimeter, dining):
             try:
-                model = repair(model, brief)
+                updated = repair(model, brief)
+                site_review |= updated is not model
+                model = updated
             except ERRORS:
                 pass
-    try:
-        furniture = meta.get("acs_item_anchor") == "centre" and _furnished(model)
-    except ERRORS:
-        furniture = False
-    if furniture and _bounded(model):
+        if not site_review:
+            site_review = bool(privacy_notes(model, brief) or terrace_notes(model, brief) or pool_view_notes(model, brief))
+    if not site_review and not concerns(model, brief):
+        return model
+    if _placed(model) and _bounded(model):
         from acs_layout_repair import repair_generated_layout
         try:
             result = repair_generated_layout(model, brief, is_new=True)
@@ -176,7 +206,7 @@ def start(model, brief):
                     model = stamp(swing["building"], rows)
         except ERRORS:
             pass  # incomplete geometry is checked by admission and reported below
-    return mark(model)
+    return dict(model, meta={**(model.get("meta") or {}), VERSION_KEY: VERSION})
 
 
 def _hits(model):

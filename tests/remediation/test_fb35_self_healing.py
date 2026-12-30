@@ -225,10 +225,10 @@ class SameChecks(Store):
             'action': 'design', 'require_match': True, 'brief': cmd['brief'], 'requirements': cmd['requirements'], **more}},
             D.normalise_building(shut_office()))
 
-    def edit(self, head):
+    def edit(self, head, reply=None):
         class Edit:
             def run(self, target, kwargs, **controls):
-                building = copy.deepcopy(kwargs['building'])
+                building = copy.deepcopy(reply or kwargs['building'])
                 building['floors']['ground']['rooms'][0]['windows'][0]['offset'] = 4
                 building['meta'].pop('acs_spatial_review', None)        # a reply writes its own meta
                 return building
@@ -253,6 +253,8 @@ class SameChecks(Store):
         self.assert_stopped(self.edit(self.design(None)), 'the reply did not drop the check')
         self.setUp()
         self.assert_told(self.edit(self.old_head(shut_office())), 'no new hold on an older design')
+        self.setUp()
+        self.assert_stopped(self.edit(self.old_head(office(6)), shut_office()), 'the edit itself shut the door')
 
     def test_a_version_saved_before_the_check_is_told_and_an_approved_one_stays(self):
         head = self.old_head(shut_office())
