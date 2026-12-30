@@ -524,6 +524,7 @@ async function openGuestWorkspace() {
   for (const input of guestFields) input?.addEventListener('change', () => decisions.render());
   $('nFloors').addEventListener('input', decisions.render);
   decisions.render();
+  let putBack = '';   // the last description this page put in the box itself
   let sent = '';   // the last words he sent from the box: what is typed after them is kept when the box is filled again
   local.addEventListener('click', event => {
     sent = $('descText').value.trim();
@@ -604,8 +605,10 @@ async function openGuestWorkspace() {
     if (refusalShown) { refusalShown = false; $('status').textContent = briefGuide; }
     writeBrief();
     const box = $('descText');
-    const unsent = box.value.trim();
-    if (text) { box.value = text + (unsent && unsent !== sent && !text.includes(unsent) ? '\n' + unsent : ''); box.dispatchEvent(new Event('input', { bubbles: true })); }
+    // his unsent words are the lines neither he sent nor this page put there
+    const known = (sent + '\n' + putBack + '\n' + (text || '')).split('\n').map(line => line.trim());
+    const unsent = box.value.trim() === sent ? '' : box.value.split('\n').map(line => line.trim()).filter(line => line && !known.includes(line)).join('\n');
+    if (text) { putBack = text; box.value = text + (unsent && !text.includes(unsent) ? '\n' + unsent : ''); box.dispatchEvent(new Event('input', { bubbles: true })); }
     box.setSelectionRange(box.value.length, box.value.length);
   };
   const editStep = { id: 'guestEditBrief', text: 'عدّل الوصف', press: () => writeAgain() };

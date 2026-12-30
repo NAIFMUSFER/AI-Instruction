@@ -59,7 +59,7 @@ export function otherEntrance(text) {
 const STEMS='غير|رجع|ارجع|عدل|بدل|حول|حرك|زود|نقص|قلل|كبر|صغر|وسع|خفض|لف|سكر|خل|خلي|حط|زيد|شيل|دور|وجه';
 const VERB='(?:[اتن]?(?:'+STEMS+')(?:ي|وا|و)?|خله|خلها|[اتن]?جعلي?|[تن]?ضعي?|حطي?|[اتن]?نقلي?|[اتن]?ضيفي?|اضفي?|زدي?|زيدي?|[اتن]?حذفي?|ازلي?|[اتن]?زيلي?|الغي?|[تن]لغي|[اتن]?رفعي?|[اتن]?قلبي?|[اتن]?فتحي?)(?:ه|ها|لي|له|لنا)?';
 const ACTION='(?:ال)?(?:تعديل|تغيير|تبديل|نقل|تحويل|اضافه|حذف|ازاله|الغاء|تكبير|تصغير|توسيع|توسعه|تحريك|تدوير|قلب)';
-const THING='ارتفاع|علو|دور|ادوار|دورين|طابق|طابقين|طوابق|غرف|غرفه|غرفتين|مجلس|مجالس|صاله|صالات|مطبخ|حمام|حمامات|حمامين|دورات|درج|سلم|سلالم|مصعد|مصاعد|سطح|سور|بوابه|بوابات|مسبح|حديقه|اشجار|شجر|موقف|مواقف|كراج|جراج|قبو|بدروم|بيسمي?نت|ملحق|بلكونه|بلكونات|شرفه|شرفات|نافذه|نوافذ|شباك|شبابيك|باب|ابواب|جدار|جدران|حائط|سقف|ارضيات|رخام|لون|الوان|دهان|تكييف|خزان|مظله|شقه|شقق|محل|محلات|ديوانيه|مستودع|مخزن|غسيل|خادمه|سائق|حارس|منور|لوبي|بهو|اثاث|حجر';
+export const THING='ارتفاع|علو|دور|ادوار|دورين|طابق|طابقين|طوابق|غرف|غرفه|غرفتين|مجلس|مجالس|صاله|صالات|مطبخ|حمام|حمامات|حمامين|دورات|درج|سلم|سلالم|مصعد|مصاعد|سطح|سور|بوابه|بوابات|مسبح|حديقه|اشجار|شجر|موقف|مواقف|كراج|جراج|قبو|بدروم|بيسمي?نت|ملحق|بلكونه|بلكونات|شرفه|شرفات|نافذه|نوافذ|شباك|شبابيك|باب|ابواب|جدار|جدران|حائط|سقف|ارضيات|رخام|لون|الوان|دهان|تكييف|خزان|مظله|شقه|شقق|محل|محلات|ديوانيه|مستودع|مخزن|غسيل|خادمه|سائق|حارس|منور|لوبي|بهو|اثاث|حجر';
 // ... of which these may be a building of their own: «جراج», «محل 5 × 8».
 const PLACE='محل|محلات|كراج|جراج|مواقف|موقف|مستودع|مخزن|ديوانيه|ملحق|مسبح|حديقه';
 // A part whose words are of the rooms or the stair («والمجلس قريب من المدخل», «وغرف النوم بعيدة عن الشارع») asks for them,
@@ -138,7 +138,7 @@ const LIFT_GOES=[LIFT_LEAD+'(?:[اتن]?(?:حذف|شيل|شل|لغي|زيل)(?:�
   '^(?:و|ف)?(?:(?:(?:ال)?رجاءا?|لو\\s+سمحت(?:ي|وا|م)?|خل(?:ي|و|وا)?(?:ه|ها)?|اجعل(?:ي|و|وا)?(?:ه|ها)?|(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد)(?:ه|ها|ك|كم)?|ودي|ودنا|يكون|تكون|يصير|تصير|(?:ال)?(?:مبنى|عماره|بنايه|تصميم|مخطط))\\s+){0,3}'+NO_LIFT_WISH+'(?:'+LIFT_SAID+'|'+OF_THE_LIFT+')'+LIFT_TAIL,
   '^(?:و|ف)?'+LIFT_SAID+'\\s+(?:'+NOT_NEEDED+'|(?:لا|ما)\\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج)(?:ه)?)'+LIFT_TAIL,
   '^(?:و|ف)?'+LIFT_SAID+'\\s+(?:[اتني]?(?:ن)?(?:حذف|شيل|شال|لغي|زيل|مسح)(?:ي|و)?(?:ه)?|الغ(?:ي|و)?ه|ازل(?:ي|و)?ه)'+LIFT_TAIL,
-  '^(?:\\d{1,2}\\s*[-.)]\\s*)?'+LIFT_SAID+'\\s*[:=–—-]\\s*(?:لا(?:\\s+يوجد)?|بدون|غير\\s+مطلوب|no)$'].map(source=>new RegExp(source,'u'));
+  '^(?:\\d{1,2}\\s*[-.)]\\s*)?'+LIFT_SAID+'\\s*[:=–—-]\\s*(?:لا(?:\\s+يوجد)?|بدون|'+NOT_NEEDED+'|(?:لا|ما)\\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج)(?:ه)?|no)$'].map(source=>new RegExp(source,'u'));
 const LIFT_COMES=[LIFT_LEAD+'(?:[اتن]?(?:ضيف|ضف|حط|ركب|رجع|ارجع|عيد|عد|زود|دخل|رد)(?:ي|وا|و|ون)?|اضافه|اعاده|ارجاع|ضع|add|restore)\\s+(?:(?:لي|لنا|له|لها|فيه|فيها|لل(?:عماره|مبنى))\\s+)?'+LIFT_SAID+LIFT_TAIL,
   '^(?:و|ف)?(?:(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|احتاج|نحتاج|محتاج(?:ين)?|لازم|ضروري|مطلوب|المطلوب|ودي\\s+ب|مع|(?:خل|اجعل)(?:ي|وا)?\\s*(?:ه|ها)?\\s*(?:فيه|فيها|مع|ب))\\s*)'+LIFT_SAID+LIFT_TAIL,
   '^(?:و|ف)?(?:لا|ما)\\s+تنس(?:ى|ي|وا|ون|ين)?\\s+'+LIFT_SAID+'$','^(?:و|ف)?'+LIFT_SAID+'\\s*(?:[:=]\\s*(?:نعم|yes|مطلوب)|\\s(?:مطلوب|ضروري|لازم|مهم))$'].map(source=>new RegExp(source,'u'));
@@ -157,6 +157,9 @@ function liftOrder(t,before,joiner='') {
   if(alone.groups.none) return taken||!/ال/.test(t)&&!DO_NOT_DO.test(before?.t??'')?'off':undefined;
   return taken?'off':GIVES_ONE.test(before?.t??'')?'on':undefined;
 }
+// «وحطه عند المدخل», «وانقله للزاوية», «خله جنب الدرج»: the thing just named goes to another place.
+const TO_A_PLACE='(?:[اتن]?حطو?(?:ي|ا)?ه|[اتن]?ضعو?ه|[اتن]?نقلو?(?:ي)?ه|[اتن]?ركبو?ه|(?:خل(?:ي|و|وا)?ه|اجعلو?ه)(?=\\s+(?:عند|جنب|بجنب|بجانب|في|ب(?:ال|زاوي)|قدام|امام|قريب|ورا|وراء|خلف|يمين|يسار|بين|على|الى|لل|داخل|برا|خارج|اقرب)))(?![ء-ي])';
+const MOVES_IT=new RegExp('^(?:و|ف)?(?:بعدين\\s+)?'+TO_A_PLACE), MOVED=new RegExp('(?<![ء-ي])(?:و|ف)'+TO_A_PLACE);
 const DO_NOT_DO=/^(?:و|ف)?(?:لا\s+ت|اياك|ممنوع)/;
 /* What a written change says of the lift: 'off', 'on', 'both' or undefined. */
 export function liftAsked(text) {
@@ -190,6 +193,10 @@ export function changeParts(text) {
       PURPOSE.test(p.t)&&!ASKS.test(p.t.replace(PURPOSE_WORDS,' '))?'manner':ASKS.test(p.t)?'ask':purpose?'manner':'unknown';
     if(p.part==='ask'&&!reads&&onlySpokenOf(p.t)) p.part='left';
     p.lift=liftOrder(p.t,out[out.indexOf(p)-1],t.slice(out[out.indexOf(p)-1]?.end??0,p.start));
+    // «شيل المصعد وحطه عند المدخل»: taken from its place to another, not taken away. No move is drawn here, and he is told so.
+    const from=out[out.indexOf(p)-1];
+    if(p.lift==='off'&&MOVED.test(p.t)) { p.lift=undefined; p.part='ask'; }
+    else if(from?.lift==='off'&&MOVES_IT.test(p.t)) { from.lift=undefined; from.part='ask'; from.court=undefined; p.lift=undefined; p.part='ask'; }
     if(p.lift&&['ask','left','unknown'].includes(p.part)) p.part='read';
     // «ولا تلمس الدرج والمصعد», «مع الحفاظ على الغرف والممرات»: the second is kept with the first.
     const kept=out[out.indexOf(p)-1];
@@ -357,7 +364,7 @@ const TURNS=new RegExp('^[\\s،,.:؛!؟?-]*'+WANT+'(?:[اتن]?(?:غير|حول|
 /* One thing wished for or ruled out over an apartment building this device drew, with no building, land, count of storeys or flats in it:
    «ابي مسبح على السطح», «نبي غرفة سواق», «بلاش مصعد», «أضف مطعم في الدور الأرضي» (second visitor check, 2026-12-29). «ابي غرفتين وصالة
    ومطبخ» is a home of its own. */
-const A_WISH=/^(?:و|ف)?(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج|ودي|ودنا|مطلوب|محتاج(?:ين)?)\s/, ON_IT=/(?<![ء-ي])(?:(?:ال)?(?:دور|طابق)\s+(?:ال)?(?:ارضي|اول|ثاني|ثالث|رابع|خامس|اخير|علوي)|(?:ب|ل|لل)?الارضي|(?:ال)?سطح|فوق|تحت)(?![ء-ي])/;
+const A_WISH=/^(?:و|ف)?(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج|ودي|ودنا|مطلوب|محتاج(?:ين)?)\s/, ON_IT=/(?<![ء-ي])(?:(?:(?:ب|ل)?ال|لل|(?:ب|ل|(?:في|على)\s+))(?:دور|طابق)\s+(?:ال)?(?:ارضي|اول|ثاني|ثالث|رابع|خامس|اخير|علوي)|(?:ب|ل|لل)?الارضي|(?:ال)?سطح|فوق|تحت)(?![ء-ي])(?!\s+(?:فقط|بس)(?![ء-ي]))/;
 const PART_OF_ONE=new RegExp(word('مسبح|مسابح|غرف[هة]?|غرفتين|غرف|ملحق|مواقف|موقف|كراج|كراجات|حديقه|بلكونه|بلكونات|شرفه|شرفات|تراس|جلسه|مظله|مخزن|مستودع|مطبخ|مطابخ|حمام|حمامات|صاله|صالات|مجلس|مجالس|درج|سلم|مصلى|بدروم|قبو|سرداب|مغسله|روف|غسيل|ديوانيه|مدخل|مداخل|لوبي|استقبال|نافوره|شباك|شبابيك|نوافذ|ابواب'));
 function oneThing(text,building) {
   if(!building?.meta?.acs_apartment) return false;
@@ -365,6 +372,9 @@ function oneThing(text,building) {
   if(OWN_PROGRAM.test(t)||A_BUILDING.test(t)||A_LAND.test(t)||sizeOfWhole(t)||isClosed(text)) return false;
   if(changeParts(text).length>1) return false;
   if(lift) return ['apartment',null].includes(kind);
+  // «ابي مطعم دور أرضي» over the ready sample is his own building, not a change to the sample; «أضف …» and «احذف المصعد» are of what is drawn.
+  if(building.meta.acs_apartment.source==='synthetic_sample'&&!EDIT_OPENS.test(t+' ')) return false;
+  if(/(?<![ء-ي])(?:ال)?مغسل(?:ه|ات|تي)\s+(?:ال)?(?:سيارات|ملابس|سجاد)/.test(t)) return false;
   if(/(?<![ء-ي])(?:ال)?(?:صال(?:ه|ات)|قاع(?:ه|ات))\s+(?:ال)?(?:افراح|مناسبات|احتفالات|رياض\S*|العاب|بلياردو|عرض|معارض)/.test(t)) return false;
   if(ON_IT.test(t)&&(EDIT_OPENS.test(t+' ')||A_WISH.test(t))) return true;
   return A_WISH.test(t)&&['apartment',null].includes(kind)&&PART_OF_ONE.test(t);

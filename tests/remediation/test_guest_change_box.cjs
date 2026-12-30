@@ -74,6 +74,10 @@ async function waysOn(browser,size){
  await page.evaluate(()=>{const box=document.getElementById('descText');box.value='ونبي حديقة كبيرة';box.dispatchEvent(new Event('input',{bubbles:true}));});
  await page.locator('#guestWriteNew').click();const refilled=await page.evaluate(()=>document.getElementById('descText').value);
  assert.ok(refilled.includes('كبّر المجلس')&&refilled.endsWith('\nونبي حديقة كبيرة'),at('nothing he typed is lost: '+refilled));
+ // Refused twice, the new description holds what he wrote once: the text the page put in the box is not taken for words of his.
+ await refused('شيل المصعد وحطه عند المدخل',/لا يشمل هذا التعديل: «شيل المصعد» و«حطه عند المدخل»/,[NEW_BRIEF,DESIGNER]);
+ await page.locator('#guestWriteNew').click();await refused('كبّر المجلس',/لا يشمل هذا التعديل/,[NEW_BRIEF,DESIGNER]);await page.locator('#guestWriteNew').click();
+ const twice=await page.evaluate(()=>document.getElementById('descText').value);assert.equal(twice.split('عمارة 18 في 22').length,2,at('his description stands once: '+twice));assert.ok(twice.includes('كبّر المجلس'),at(twice));
  // «احذف المصعد» alone is a change this draft makes, and what it asks nothing of needs no way on.
  await write(page,'احذف المصعد');await page.waitForFunction(()=>!JSON.stringify(window.ACS.exportModel().floors).includes('مصعد'));assert.match(await said(page),/لإعادته اكتب «أضف مصعد»/);
  // What ACS does not draw at all is not sold: the description is the way on.

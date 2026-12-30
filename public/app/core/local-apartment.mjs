@@ -11,7 +11,7 @@ import { NEGATION, NOT_NEEDED, flatRooms, flatsEachFloor, roomSizes, statedShape
   levelCapQuestion, unclearItems, unclearQuestion } from './brief-program.mjs';
 import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 import { roomMinimums } from '../generated/requirement-metrics.mjs';
-import { A_LIFT, asksBeyond, liftAsked, changeParts, changeWords, normalize, otherEntrance, splitChange, withChange, ITS_OWN, SIDE_THEN_USE, TAKES_IT, withoutElsewhere } from './written-change.mjs';
+import { A_LIFT, THING, asksBeyond, liftAsked, changeParts, changeWords, normalize, otherEntrance, splitChange, withChange, ITS_OWN, SIDE_THEN_USE, TAKES_IT, withoutElsewhere } from './written-change.mjs';
 import { closedMessage, closedRequest, namedType } from './building-type.mjs';
 import { besidesHomes } from './said-parts.mjs';
 import { sampleKind } from './villa-sample.mjs';
@@ -1300,10 +1300,17 @@ const coreLabel={stair:'الدرج',lift:'المصعد',core:'نواة الدر�
 // say it as «بدون مصعد» does (review 51). A second lift or one for goods, and words that keep it («لا تلمس المصعد», «ما نستغني عن المصعد»), do not.
 const ANOTHER_LIFT=new RegExp('(?:ال)?'+A_LIFT+'\\s+(?:ال|لل|ل)?(?:خدمه|خدمات|بضاعه|بضائع|عفش|اثاث|شحن|سيارات|طعام|ثاني|اخر|اضافي)(?![ء-ي])|(?<![ء-ي])(?:ال)?مصعد(?:ين|ان)(?![ء-ي])','g');
 const KEPT_LIFT=new RegExp('(?<![ء-ي])[وف]?(?:لا|ما|لن|بدون|اياك|ممنوع)\\s+(?:(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?قدر|يمكن|ممكن|ودي)\\s+)?[اتني]?ت?(?:حذف|شيل|لغي|زيل|لمس|مس|غير|تغير|عدل|نقل|حرك|نس[ىي]?|ستغن[ىي]?|الغاء|ازاله)[ء-ي]*\\s+(?:عن\\s+)?(?:ال)?'+A_LIFT,'g');
-const NO_LIFT=new RegExp('(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|دون|لا\\s+(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج)|عدم\\s+وجود|خالي(?:ه)?\\s+من)\\s+(?:في(?:ها|ه)?\\s+(?:(?:ال)?(?:مبنى|عماره|بنايه)\\s+)?)?(?:اي\\s+)?(?:ال)?'+A_LIFT+'(?![ء-ي])'
-  +'|(?<![ء-ي])(?:ال)?'+A_LIFT+'\\s+(?:\\S+\\s+)?'+NOT_NEEDED+'(?![ء-ي])','u');
+// The refusal and the lift stand in one clause: «قبو: لا⏎مصعد: نعم», «قبو: لا مصعد: نعم» and «مصعد واحد، مو لازم قبو» keep it (second look, 2026-12-30).
+const IN_LINE='[^\\S\\n]+', ITS_YES='(?![^\\S\\n]*[:=][^\\S\\n]*(?:نعم|ايوه|اي|يس|واحد|مطلوب|ضروري|لازم|موجود|[1-9]))';
+const NO_LIFT=new RegExp('(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|دون|لا\\s+(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج)|عدم\\s+وجود|خالي(?:ه)?\\s+من)'+IN_LINE+'(?:في(?:ها|ه)?\\s+(?:(?:ال)?(?:مبنى|عماره|بنايه)\\s+)?)?(?:اي\\s+)?(?:ال)?'+A_LIFT+'(?![ء-ي])'+ITS_YES
+  +'|(?<![ء-ي])ال'+A_LIFT+IN_LINE+'(?:[^\\s،,.؛;:]+'+IN_LINE+')?'+NOT_NEEDED+'(?![ء-ي])(?!'+IN_LINE+'(?:'+THING+')(?![ء-ي]))'
+  +'|(?<![ء-ي])'+A_LIFT+IN_LINE+'(?:[^\\s،,.؛;:]+'+IN_LINE+')?'+NOT_NEEDED+'(?![ء-ي])(?!'+IN_LINE+'(?:ال)?(?:'+THING+')(?![ء-ي]))','u');
+// «مصعد: نعم»: asked for by name, whatever stands before it. «مصعد واحد مو ضروري قبو»: what is not needed is named after it.
+const LIFT_YES=new RegExp('(?<![ء-ي])(?:ال)?'+A_LIFT+'[^\\S\\n]*[:=][^\\S\\n]*(?:نعم|ايوه|اي|يس|واحد|مطلوب|ضروري|لازم|موجود|[1-9])(?![ء-ي])','u');
+const LIFT_THEN_NO=new RegExp('(?<![ء-ي])'+A_LIFT+IN_LINE+'(?:[^\\s،,.؛;:]+'+IN_LINE+')?'+NOT_NEEDED+IN_LINE+'(?:ال)?(?:'+THING+')(?![ء-ي])','gu');
 function liftRuledOut(t) {
-  const own=t.replace(ANOTHER_LIFT,' ').replace(KEPT_LIFT,' ');
+  if(LIFT_YES.test(t)) return false;
+  const own=t.replace(ANOTHER_LIFT,' ').replace(KEPT_LIFT,' ').replace(LIFT_THEN_NO,' ');
   return NO_LIFT.test(own)||ruledOutWords(own,'elevator')||liftAsked(own)==='off';
 }
 // Rooms whose place the plan fixes, and where it puts them relative to the street.

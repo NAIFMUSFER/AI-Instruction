@@ -246,13 +246,16 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   const writeAgain=text=>{
     if(revision.open)revision.close();
     $('guestSoftwarePrompt').hidden=false;
-    const unsent=description.value.trim();
-    if(text){description.value=text+(unsent&&unsent!==sent&&!text.includes(unsent)?'\n'+unsent:'');description.dispatchEvent(new Event('input',{bubbles:true}));}
+    // his unsent words are the lines neither he sent nor this page put there
+    const known=(sent+'\n'+putBack+'\n'+(text||'')).split('\n').map(line=>line.trim());
+    const unsent=description.value.trim()===sent?'':description.value.split('\n').map(line=>line.trim()).filter(line=>line&&!known.includes(line)).join('\n');
+    if(text){putBack=text;description.value=text+(unsent&&!text.includes(unsent)?'\n'+unsent:'');description.dispatchEvent(new Event('input',{bubbles:true}));}
     $('guestSoftwarePrompt').scrollIntoView({block:'start'});
     description.focus();description.setSelectionRange(description.value.length,description.value.length);
   };
   const editStep={id:'guestEditBrief',text:'عدّل الوصف',press:()=>writeAgain()}, reviseStep={id:'guestReviseAgain',text:'اكتب تعديلًا آخر',press:()=>$('guestRevise').click()};
   $('guestRevise').addEventListener('click',()=>showSteps($('guestRevisionNext')));
+  let putBack='';   // the last description this page put in the box itself
   let sent='';   // the last words he sent from the box: what is typed after them is kept when the box is filled again
   function submit(text, dialog, left='') {
     if(!dialog)sent=text.trim();
