@@ -16,6 +16,7 @@ import math
 import re
 
 import acs_designer_draw as draw
+from acs_object_library import OBJ_MAT, obj_kind
 from acs_room_shape import has_shape
 
 _LAYERS = ("objects", "furniture", "racks", "stations", "lanes")
@@ -44,6 +45,8 @@ _LOCKS = ("locked", "fixed", "is_locked", "pinned", "approved", "preserved", "ex
           "built_in", "mounted", "attached_to", "group_id", "imported", "approved_at",
           "user_placed", "user_defined", "anchors", "anchor", "fixed_position")
 _GAP = 0.035
+# What a person walks through: 30 cm to each side of his line (_blocks_line).
+WALK_M = 0.60
 # Select the nearest feasible translation, breaking ties deterministically.
 _STEPS = sorted(((i / 40, j / 40) for i in range(-40, 41) for j in range(-40, 41)
                  if 0 < i*i + j*j <= 1600 and (not i or not j or i % 4 == j % 4 == 0)),
@@ -93,6 +96,27 @@ def _footprints(floor, room):
     return boxes, complete
 
 
+def _stays(key, item):
+    """Whether a piece stays where it is drawn: one the owner locked, a sanitary piece on its
+    pipes, the building's own concrete, a bolted rack or a work station."""
+    return key in ("racks", "stations") or _protected(item) or OBJ_MAT.get(obj_kind(item)) in ("sanitary", "concrete_m")
+
+
+def _door_state(door, boxes, t):
+    """What the pieces of a room do to one door as drawn: {"way": metres it still opens, "blocks":
+    no person passes, or a piece that stays stops it, "turn": hung on its other jamb it opens}."""
+    def hung(opening):
+        met = [(key, item, box) for (key, _), item, box in boxes if key != "lanes"
+               and draw.in_leaf_path(item, opening) and draw.crosses_swing(box, opening, t)]
+        way = draw.door_way([box for *_, box in met], opening, t)
+        return way, way >= WALK_M - 1e-9 and not any(_stays(key, item) for key, item, _ in met)
+
+    way, passes = hung(door)
+    other = None if passes else draw.other_jamb(door)
+    turn = other is not None and hung(other)[1]
+    return dict(way=math.floor(way * 100 + 1e-6) / 100, blocks=not passes and not turn, turn=turn)
+
+
 def _scan(building):
     design = draw.Design(deepcopy(building))
     for level in design.levels:
@@ -100,21 +124,27 @@ def _scan(building):
         leaves = [o for o in floor.openings if draw.door_leaves(o)]
         for room in floor.rooms:
             boxes, complete = _footprints(floor, room)
-            hits = []
+            hits, states = [], {}
             for (key, index), item, box in boxes:
                 if key == "lanes":
                     continue
-                for door in leaves:
-                    if draw.crosses_swing(box, door, design.t):
+                for n, door in enumerate(leaves):
+                    if draw.in_leaf_path(item, door) and draw.crosses_swing(box, door, design.t):
+                        if n not in states:
+                            beside = draw.SG.rooms_beside(floor.rooms, door["axis"], door["fixed"], door["a"], door["b"])
+                            states[n] = dict(_door_state(door, boxes, design.t), way_to=next(
+                                (r.get("id") for r in beside.values() if r is not room), None))
                         hits.append(dict(template=level["template"], level=level["index"], room=room.get("id"),
                                          collection=key, index=index, item=item.get("id"), kind=_kind(item),
-                                         door_room=door["room"].get("id"), door=door["item"].get("id")))
+                                         door_room=door["room"].get("id"), door=door["item"].get("id"),
+                                         stays=_stays(key, item), **states[n]))
             if hits:
                 yield level["template"], floor, room, boxes, complete, hits
 
 
 def analyze_layout(building):
-    """One record for each footprint/hinged doorway intersection as drawn."""
+    """One record for each footprint/hinged doorway intersection as drawn, with what it does to
+    the door (_door_state): ``blocks`` when no person passes or a piece that stays stops it."""
     return [hit for *_, hits in _scan(building) for hit in hits]
 
 
@@ -143,7 +173,7 @@ def _blocks_line(box, line):
     """Clip a centre line against the footprint plus a 30 cm walking margin."""
     lo, hi = 0., 1.
     for i, (a, b) in enumerate(zip(*line)):
-        left, right = box[i] - .30, box[i] + box[i + 2] + .30
+        left, right = box[i] - WALK_M / 2, box[i] + box[i + 2] + WALK_M / 2
         if abs(b - a) < 1e-9:
             if not left <= a <= right:
                 return False

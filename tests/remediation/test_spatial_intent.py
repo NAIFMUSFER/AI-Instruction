@@ -205,6 +205,23 @@ class Evidence(unittest.TestCase):
         bath["doors"].clear()
         self.assertEqual(status(plan(left, bath), text), ["unmet"])
 
+    def test_a_closet_that_opens_on_the_suite_alone_is_part_of_it(self):
+        text = "لكل غرفة نوم حمام خاص"
+
+        def suite(*linen_doors):
+            """A bedroom, its dressing room, its bathroom and a linen room behind that, along a hall."""
+            return plan(room("bedroom", 0, 0, door("E"), door("S"), name="غرفة النوم الرئيسية"), room("dressing", 3, 0, door("E")),
+                        room("bathroom", 6, 0, door("E"), name="حمام"), room("storage", 9, 0, *linen_doors, name="خزانة البياضات"),
+                        room("corridor", 0, 3), room("corridor", 3, 3, door("W"), door("E")), room("corridor", 6, 3, door("E")),
+                        room("corridor", 9, 3))
+        self.assertEqual(status(suite(), text), ["met"])
+        [row] = evaluate(suite(door("S")), text)                 # the hall reaches the bathroom through it
+        self.assertEqual(row["status"], "unmet")
+        self.assertIn("«غرفة النوم الرئيسية»", row["message"])
+        far = suite()
+        far["floors"]["g"]["rooms"][3]["role"] = "bedroom"       # another sleeper behind the bathroom
+        self.assertEqual(status(far, text), ["unmet"])
+
     def test_private_access_through_a_dressing_room(self):
         text = "لكل غرفة نوم حمام خاص"
         bed, bath = room("bedroom", 0, 0, unit_id="a"), room("bathroom", 6, 0)
@@ -230,6 +247,13 @@ class Evidence(unittest.TestCase):
         self.assertEqual(status(model, text), ["unmet", "unverified"])
         model["floors"]["g"]["rooms"].append(room("kitchen", 3, 0))
         self.assertEqual(status(model, text), ["unverified", "unverified"])
+
+    def test_a_room_not_found_or_found_twice_is_named(self):
+        ask = "باب مباشر بين المكتب والمطبخ"
+        note = lambda *rooms: evaluate(plan(*rooms), ask)[0]["message"]
+        self.assertEqual(note(room("office", 0, 0)), "لم نجد «المطبخ» باسم واضح في المخطط. راجع في الرسم العلاقة التي طلبتها.")
+        self.assertEqual(note(room("office", 0, 0), room("office", 0, 3), room("kitchen", 3, 0)),
+                         "في المخطط أكثر من غرفة تصلح أن تكون «المكتب». راجع في الرسم العلاقة التي طلبتها.")
 
     def test_missing_or_invalid_geometry_is_unknown_and_read_only(self):
         text = "باب بين المطبخ والمكتب."

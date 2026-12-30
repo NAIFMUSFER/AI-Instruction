@@ -117,10 +117,38 @@ class SingleRoomSide(unittest.TestCase):
     def test_width_and_depth_are_distinct_and_use_clear_sizes(self):
         self.assertFalse(self.issues("المطبخ بعرض ٤٫٧ م"))
         self.assertFalse(self.issues("مطبخ عمقه 3.2 متر"))
-        self.assertTrue(self.issues("المطبخ عرضه ٣٫٢ م"))
+        self.assertFalse(self.issues("المطبخ عرضه ٣٫٢ م"))    # which wall is the width is not said
+        self.assertTrue(self.issues("المطبخ عرضه ٣٫٩ م"))
         self.assertTrue(self.issues("مجلس عرضه خمسة أمتار"))
         self.assertFalse(self.issues("مطبخ بعرض 4.65 م"))
         self.assertTrue(self.issues("مطبخ بعرض 4.64 م"))
+
+    def test_a_half_after_the_unit_and_both_sides_are_read(self):
+        for words, kept in (("مطبخ عرضه 4 متر ونص", False), ("مطبخ عرضه 3 أمتار وربع", True), ("مطبخ عرضه أربعة ونص م", False),
+                            ("مطبخ عرضه 3.2 م وطوله 4.7 م", True), ("مطبخ عرضه 4.7 م وعمقه 3.2 م", True),
+                            ("مطبخ عرض 3.2 وطول 4.7 م", True), ("مطبخ عرضه 3.2 م وعمقه 3.2 م", False),
+                            ("مطبخ عرضه 4.7 م وعمقه 4.7 م", False), ("مطبخ عرضه 4 م وعمقه 3 م", False)):
+            self.assertEqual(not self.issues(words), kept, words)
+        [issue] = self.issues("مطبخ عرضه 4 متر ونص")
+        self.assertIn("4.5 م", issue["ask"]["understood"])
+        self.assertEqual(issue["ask"]["said"], "مطبخ عرضه 4 متر ونص")
+        self.assertIn("«مطبخ» 4.7 × 3.2 م", issue["message"])
+
+    def test_a_limit_holds_one_way_and_an_approximate_side_is_a_note(self):
+        for words in ("مطبخ بعرض 4 م أو أكثر", "مطبخ بعرض 4 م بحد أدنى", "مطبخ عرضه لا يقل عن 4 م", "مطبخ بعرض 4 م على الأقل",
+                      "مطبخ بعرض 4 م أو أقل", "مطبخ بعرض 4 م بحد أقصى", "مطبخ عرضه لا يزيد عن 4 م", "مطبخ بعرض 4 م على الأكثر"):
+            self.assertFalse(self.issues(words), words)
+        for words, shown in (("مطبخ بعرض 5 م أو أكثر", "5 م على الأقل"), ("مطبخ عرضه لا يقل عن 5 م", "5 م على الأقل"),
+                             ("مطبخ بعرض 3 م بحد أقصى", "3 م على الأكثر"), ("مطبخ بعرض 3 م أو أقل", "3 م على الأكثر")):
+            [issue] = self.issues(words)
+            self.assertIn(shown, issue["ask"]["understood"], words)
+        for words in ("مطبخ بعرض 4.5 م تقريبًا", "مطبخ عرضه حوالي 4.5 م"):
+            blocking, notes = B.check(self.model, [], words)
+            self.assertEqual([i["severity"] for i in blocking + notes if i["requirement_id"].startswith("brief-room-side-")],
+                             ["advisory"], words)
+        self.assertEqual(B.check(self.model, [], "مطبخ بعرض 4.65 م تقريبًا"), ([], []))
+        self.assertTrue(self.issues("مجلس عرضه 5 م تقريبًا"))      # no majlis at all: not a matter of size
+        self.assertTrue(self.issues("مطبخ عرضه 5 م تقريبًا وعمقه 4 م"))     # its other side is exact
 
     def test_skip_openings_negations_areas_pairs_and_other_units(self):
         for words in ("باب المطبخ عرضه متر", "ممر المطبخ بعرض ٢ م", "جزيرة المطبخ عرضها ٢ م",

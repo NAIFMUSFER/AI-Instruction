@@ -76,7 +76,7 @@ def findings(model, brief):
         water = list(_samples(pools[0], 4))
         if any(all(_obstructed(s, p, panels) for p in water) for s in seats):
             return [dict(code="POOL_VIEW_OBSTRUCTED", severity="advisory",
-                         message="حجبت الحواجز كما رُسمت كل نقاط الماء المختبرة من وسط مقعد عائلي واحد على الأقل عند ارتفاع نظر ١٫٢ م. راجع موضع الجلسة وخامة الحاجز مع الحفاظ على الحماية والبوابة المغلقة.")]
+                         message="من يجلس على أحد مقاعد الجلسة العائلية لا يرى ماء المسبح: الحواجز المرسومة تحجبه عن عين الجالس (نحو ١٫٢ م عن الأرض). راجع موضع الجلسة أو مادة الحاجز، مع إبقاء الحماية حول المسبح وبوابته المغلقة.")]
     except _ERRORS:
         pass
     return []

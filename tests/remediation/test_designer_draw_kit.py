@@ -147,6 +147,14 @@ class RoomLocalItems(unittest.TestCase):
             self.assertEqual(bool(sheet.notes), not sliding)
             self.assertEqual(sum(c.kwargs["edge"] == K.RED for c in sheet.box.call_args_list), int(not sliding))
 
+    def test_a_rug_in_a_doors_way_is_not_drawn_as_a_clash(self):
+        from unittest.mock import Mock
+        self.room["doors"] = [{"id": "door", "edge": "N", "offset": 1.0, "width": 1.0}]
+        self.room["objects"] = [{"kind": "rug", "x": .7, "z": .35, "w": .2, "d": .2, "h": .02}]
+        sheet, design = Mock(notes=[]), K.Design(self.b)
+        K.nested_items(sheet, design.floor(design.levels[0]))
+        self.assertEqual(sheet.notes, [])
+
     def test_circle_uses_its_given_bounds_in_all_drawings(self):
         import math
         feature = {"kind": "paving", "rect": [2, 4, 5, 5], "shape": "circle"}

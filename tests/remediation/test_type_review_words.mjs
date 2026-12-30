@@ -5,7 +5,7 @@
 // test_type_review.py.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {TYPE_ISSUE_NAMES, TYPE_SCOPE_NAMES, WAREHOUSE_ISSUE_NAMES, findingsLine} from '../../public/app/ui/review-words.mjs';
+import {SPATIAL_ISSUE_NAMES, TYPE_ISSUE_NAMES, TYPE_SCOPE_NAMES, WAREHOUSE_ISSUE_NAMES, findingsLine} from '../../public/app/ui/review-words.mjs';
 import {APARTMENT_ISSUE_NAMES, VILLA_ISSUE_NAMES} from '../../public/app/core/residential-program.mjs';
 import {PLOT_ISSUE_NAMES} from '../../public/app/core/plot-rules.mjs';
 import spec from '../../acs_type_review.json' with {type: 'json'};
@@ -31,17 +31,30 @@ console.log('PASS: the scope reads «قواعد نوع المبنى»');
   console.log('PASS: ' + titles.length + ' warehouse notes named in plain Arabic, each its own');
 }
 
+// The findings about rooms, doors, furniture and outdoor places: one title for each code the review writes.
+{
+  const read = name => fs.readFileSync(new URL('../../' + name, import.meta.url), 'utf8');
+  const review = read('acs_spatial_review.py');
+  const said = [review, read('acs_pool_view.py'), read('acs_service_privacy.py'), read('acs_private_terrace.py')].join('\n')
+    .matchAll(/code="([A-Z_]+)"|^(?:LANE_OVERLAP|SWING) = "([A-Z_]+)"/gm);
+  const codes = [...new Set([...said].map(m => m[1] || m[2]))].sort();
+  assert.deepEqual(Object.keys(SPATIAL_ISSUE_NAMES).sort(), codes, 'one title for each code, no other');
+  for (const [code, name] of Object.entries(SPATIAL_ISSUE_NAMES)) assert.ok(plain(name), code + ': ' + name);
+  assert.equal(new Set(Object.values(SPATIAL_ISSUE_NAMES)).size, codes.length, 'no two share a title');
+  console.log('PASS: ' + codes.length + ' findings about rooms, doors and outdoor places named in plain Arabic');
+}
+
 // The page merges these tables into one: a code in two of them would hide one of its titles.
 {
   const seen = new Map();
-  for (const [table, names] of Object.entries({APARTMENT_ISSUE_NAMES, VILLA_ISSUE_NAMES, PLOT_ISSUE_NAMES, TYPE_ISSUE_NAMES, WAREHOUSE_ISSUE_NAMES}))
+  for (const [table, names] of Object.entries({APARTMENT_ISSUE_NAMES, VILLA_ISSUE_NAMES, PLOT_ISSUE_NAMES, TYPE_ISSUE_NAMES, WAREHOUSE_ISSUE_NAMES, SPATIAL_ISSUE_NAMES}))
     for (const code of Object.keys(names)) { assert.equal(seen.get(code), undefined, code + ' in ' + table + ' and ' + seen.get(code)); seen.set(code, table); }
   // One storey over the number he wrote can be what he meant: the title says no more than that.
   assert.equal(TYPE_ISSUE_NAMES.UNASKED_STOREY, 'دور زائد على ما كتبته');
   // «لا باب خارجي في الدور الأرضي» stood over a note about «التسوية»: the storey is the note's to name, by the
   // name it has in the plan. The healthcare layout's own rule is about the ground floor itself.
   const storey = /الدور (?:ال)?(?:أرضي|أول|ثاني|ثالث)/;
-  const named = [APARTMENT_ISSUE_NAMES, VILLA_ISSUE_NAMES, PLOT_ISSUE_NAMES, TYPE_ISSUE_NAMES, WAREHOUSE_ISSUE_NAMES]
+  const named = [APARTMENT_ISSUE_NAMES, VILLA_ISSUE_NAMES, PLOT_ISSUE_NAMES, TYPE_ISSUE_NAMES, WAREHOUSE_ISSUE_NAMES, SPATIAL_ISSUE_NAMES]
     .flatMap(names => Object.entries(names)).filter(([code, title]) => code !== 'HC_ENTRANCE_NOT_GROUND' && storey.test(title));
   assert.deepEqual(named, [], 'a title names no storey');
   console.log('PASS: ' + seen.size + ' codes, each in one table');

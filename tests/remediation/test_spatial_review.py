@@ -3,6 +3,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 import unittest
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parent)]
@@ -15,6 +16,7 @@ import acs_self_heal as heal
 import acs_spatial_review as spatial
 import acs_workspace_service as service
 from acs_plan_review import PlanWorkspace
+from acs_plan_semantic_locks import build_lock_manifest
 from test_layout_repair import draft
 from test_spatial_intent import door, plan, room
 
@@ -121,12 +123,82 @@ class SpatialReview(unittest.TestCase):
         self.assertEqual(spatial.findings(m, ""), ([], []))
         self.assertEqual(spatial.start(m, ""), m)
 
+    def test_what_was_moved_is_said_once_with_its_place_and_its_name(self):
+        b = furnished()
+        r = b["floors"]["ground"]["rooms"][0]
+        chair = dict(kind="chair", z=.65, w=.4, d=.4, h=.9)
+        r.update(name="", objects=[dict(chair, id="a", x=.8), dict(chair, id="b", x=1.3)])
+        said = [row["text"] for row in heal.view_rows(spatial.start(b, ""))]
+        self.assertEqual(said, ["في الدور الأرضي، «غرفة نوم»: نُقل «كرسي» (عدد 2) ليخلو مسار فتح الباب، والمقاس والاتجاه كما هما."])
+
+    def test_a_repair_never_touches_a_room_the_owner_locked(self):
+        b = furnished()
+        for locks, moved in (((), True), ((("ground", "suite"),), False)):
+            head = SimpleNamespace(locked_rooms=locks)
+            m = service._spatially_reviewed(b, "", head, repair=True)
+            self.assertEqual((m["floors"] != b["floors"], spatial.enabled(m)), (moved, True))
+        chair = [dict(kind="element", template="ground", room_id="suite", collection="objects",
+                      element_id=b["floors"]["ground"]["rooms"][0]["objects"][0]["id"], properties=["x", "z"])]
+        head = SimpleNamespace(locked_rooms=(), model=b, semantic_lock_manifest=build_lock_manifest(b, chair))
+        m = service._spatially_reviewed(b, "", head, repair=True)          # one piece locked where it stands
+        self.assertEqual((m["floors"], spatial.enabled(m)), (b["floors"], True))
+        kept = service._spatially_reviewed(b, "", None, repair=False)      # drawn from an earlier version
+        self.assertEqual((kept["floors"], spatial.enabled(kept)), (b["floors"], True))
+        for command, how in (({}, "repair"), (dict(expected_head="x"), "repair"), (dict(reference_revision_id="x"), "mark"),
+                             (dict(resume_job_id="x"), "mark"), (dict(source_id="x"), None)):
+            self.assertEqual(service.spatial_admission(command), how, command)
+
     def test_protected_item_stays_put_and_the_clash_is_reported(self):
         b = furnished()
         b["floors"]["ground"]["rooms"][0]["objects"][0]["locked"] = True
         m = spatial.start(b, "")
         self.assertEqual(b["floors"], m["floors"])
         self.assertEqual(spatial.findings(m, "")[0][0]["code"], spatial.SWING)
+
+    def swing_of(self, *items, brief="", **door):
+        """The door findings of a 4 x 4 m bedroom with a 1 m door on its north wall."""
+        b = furnished()
+        r = b["floors"]["ground"]["rooms"][0]
+        r.update(name="غرفة النوم", objects=[dict(id=str(i), **item) for i, item in enumerate(items)])
+        r["doors"][0].update(door)
+        b["meta"][spatial.VERSION_KEY] = spatial.VERSION
+        return [[f for f in rows if f["code"] == spatial.SWING] for rows in spatial.findings(b, brief)]
+
+    def test_what_lies_flat_or_hangs_above_the_door_does_not_stop_it(self):
+        at = dict(x=1.1, z=.8, w=1.2, d=.9)
+        for item in (dict(at, kind="rug", h=.02), dict(at, kind="rug"), dict(at, kind="prayer_rows", h=.02),
+                     dict(at, kind="mat", name="سجادة مدخل"), dict(at, kind="parking"),
+                     dict(at, kind="سترة هواء", h=.3, y=2.2), dict(at, kind="stairs", h=3.2), dict(at, kind="stair", h=3.2)):
+            self.assertEqual(self.swing_of(item), [[], []], item)
+        for item in (dict(at, kind="shower"), dict(at, kind="shelf", h=.4, y=1.2), dict(at, kind="رخام", h=.06)):
+            self.assertEqual(len(self.swing_of(item)[0]), 1, item)      # a tray, a shelf at head height, a step
+
+    def test_a_loose_piece_blocks_only_a_door_no_person_can_pass(self):
+        # The 1 m leaf stops at the seat's far near-corner, 0.75 m deep and 0.575 m across, so it leaves
+        # 0.75 / hypot(0.75, 0.575) = 0.79 m; then 0.35 m deep and 0.825 m across, 0.39 m.
+        seat = dict(kind="chair", name="كرسي زائر", w=.45, d=.5, h=.9)
+        issues, notes = self.swing_of(dict(seat, x=.85, z=1.1))
+        self.assertEqual((issues, len(notes)), ([], 1))
+        self.assertIn("«كرسي زائر»", notes[0]["message"])
+        self.assertIn("(0.79 م)", notes[0]["message"])
+        self.assertEqual((notes[0]["severity"], notes[0]["room_ref"]), ("advisory", ["ground", "suite"]))
+        issues, notes = self.swing_of(dict(seat, x=1.1, z=.7))
+        self.assertEqual((len(issues), notes), (1, []))
+        for words in ("«غرفة النوم»", "بابها إلى الخارج", "«كرسي زائر»", "0.39 م فقط"):
+            self.assertIn(words, issues[0]["message"])
+
+    def test_a_piece_that_stays_blocks_unless_the_other_jamb_clears_it(self):
+        # A basin at the far edge of the leaf's way: a chair there would be a note.
+        basin = dict(w=.45, d=.5, h=.9, z=1.1)
+        for x, kind, blocked in ((1., "sink", 1), (1., "chair", 0), (.4, "sink", 0)):
+            issues, notes = self.swing_of(dict(basin, kind=kind, x=x))
+            self.assertEqual((len(issues), len(notes)), (blocked, 1 - blocked), (kind, x))
+        self.assertIn("«مغسلة»", notes[0]["message"])
+        self.assertIn("تعليق الباب على الجهة الأخرى", notes[0]["message"])
+        issues, _ = self.swing_of(dict(basin, kind="chair", x=1., locked=True))
+        self.assertIn("بقطعة ثابتة في مكانها: «كرسي»", issues[0]["message"])
+        issues, _ = self.swing_of(dict(basin, kind="sink", x=1.), dict(basin, kind="chair", x=1.2))
+        self.assertIn("بقطعة ثابتة في مكانها: «مغسلة»، ومعها «كرسي».", issues[0]["message"])
 
     def test_limits_prevent_large_swing_expansion(self):
         b = furnished()
@@ -215,6 +287,25 @@ class SpatialReview(unittest.TestCase):
         model["levels"].append(dict(index=1, template="upper"))
         upper["rooms"][0]["lanes"].pop(0)
         lanes[1]["kind"] = "zone"
+        self.assertEqual(spatial.findings(model, ""), ([], []))
+
+    def test_a_walkway_across_the_forklifts_way_is_a_note_and_one_along_it_blocks(self):
+        model = spatial.start(warehouse(), "مستودع")
+        room = model["floors"]["ground"]["rooms"][0]
+        room["name"] = "الاستلام"
+        walk, lift = room["lanes"]
+        lift.update(x=.1, z=.2, w=3.8, d=1.4)
+        walk.update(x=1.5, z=.1, w=1., d=3.8)                   # straight across it
+        issues, notes = spatial.findings(model, "")
+        self.assertEqual((issues, [n["severity"] for n in notes]), ([], ["advisory"]))
+        self.assertIn("«الاستلام»: يعبر مسار المشاة مسار الرافعة الشوكية في موضع واحد", notes[0]["message"])
+        self.assertEqual(notes[0]["room_ref"], ["ground", "suite"])
+        self.assertTrue(spatial.preserved(model, deepcopy(model), ""))     # an edit beside it is not refused for it
+        walk.update(x=.1, z=1., w=3.8, d=1.)                    # along it: 60 cm of the forklifts' way
+        issues, notes = spatial.findings(model, "")
+        self.assertEqual((len(issues), notes), (1, []))
+        self.assertIn("في شريط واحد طوله 3.80 م وعرضه 0.60 م", issues[0]["message"])
+        walk["z"] = lift["z"] + lift["d"] - .001                # a rounding of the drawing, not a strip
         self.assertEqual(spatial.findings(model, ""), ([], []))
 
     def test_lane_correction_cannot_drop_relabel_hide_shrink_or_move_a_fixed_path(self):

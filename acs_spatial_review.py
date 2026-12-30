@@ -1,5 +1,7 @@
-"""Apply the measured spatial checks to newly generated drafts, never on import.
+"""The measured checks between a plan's rooms, doors, furniture, lanes and outdoor places.
 
+Every plan is told what they find. They stop only a design admitted under them (``mark``),
+first or later, imported again or edited; a version saved before them goes on as it was.
 Only a version marker is kept, never a provider's verdict. Recompute findings
 from the same revision the review, the sheets and the model use. No networking.
 """
@@ -7,7 +9,8 @@ from collections import Counter
 
 import acs_spatial_intent as intent
 from acs_pool_view import findings as pool_view_notes
-from acs_designer_draw import DrawingError, _f
+from acs_api_errors import ar_count
+from acs_designer_draw import DrawingError, TOL, _f
 
 VERSION_KEY = "acs_spatial_review"
 VERSION = "acs.spatial/1"
@@ -20,6 +23,49 @@ _ITEMS = ("objects", "furniture", "equipment", "racks", "stations")
 def enabled(model):
     meta = model.get("meta")
     return isinstance(meta, dict) and meta.get(VERSION_KEY) == VERSION
+
+
+def _placed(model):
+    """Whether the plan's furniture has places that can be measured."""
+    try:
+        return (model.get("meta") or {}).get("acs_item_anchor") == "centre" and _furnished(model)
+    except ERRORS:
+        return False
+
+
+def concerns(model, brief):
+    """Whether a plan has anything this review can stop: furniture beside its doors, marked
+    lanes, or a relation between rooms the description asks for."""
+    return bool(_placed(model) or intent.extract(brief) or _has_lanes(model))
+
+
+def mark(model, brief):
+    """A design ACS draws is held to this review from its admission on; one with nothing to check
+    is saved as it is. A plan read from the owner's file is his drawing: told what the review
+    finds, never stopped by it."""
+    meta = model.get("meta") or {}
+    if not isinstance(meta, dict) or meta.get("acs_plan_source") or not concerns(model, brief):
+        return model
+    return dict(model, meta={**meta, VERSION_KEY: VERSION})
+
+
+def carry(before, after, brief):
+    """An edited plan is held to the review its version was held to: a reply neither drops it nor
+    puts it on an older design. Where that version had nothing to check, all there is to check is
+    the edit's own work."""
+    kept = enabled(before) or not concerns(before, brief)
+    meta = after.get("meta")
+    if isinstance(meta, dict) and VERSION_KEY in meta and not kept:
+        after = dict(after, meta={k: v for k, v in meta.items() if k != VERSION_KEY})
+    return mark(after, brief) if kept else after
+
+
+def told(issues):
+    """What the review finds in a version it does not stop: one saved before the review, or a plan
+    read from the owner's file. Each with the way to go on."""
+    return [dict(i, severity="advisory",
+                 message=i["message"].rstrip(". ") + ". هذه ملاحظة لا تمنع الاعتماد. لتصحيحها اكتب التعديل المطلوب.")
+            for i in issues]
 
 
 def _bounded(model):
@@ -76,20 +122,30 @@ def _room(model, template, rid):
     return next((r for r in model["floors"][template]["rooms"] if r.get("id") == rid), {})
 
 
+def _place(model, template, rid):
+    """The room and its storey, as every line of the record names them."""
+    from acs_self_heal import _storey
+    storey = _storey(model, [template])
+    return "في %s، «%s»: " % (storey, _called(_room(model, template, rid))), storey
+
+
 def _disclose(result):
     from acs_self_heal import stamp
-    model, rows = result["building"], []
+    model, rows, places = result["building"], [], {}
     for step in result["moves"]:
-        template, rid = step["template"], step["room"]
-        name = _room(model, template, rid).get("name") or "الغرفة"
-        changes = {k: step[k] for k in ("rotation_before", "rotation_after") if k in step}
-        explanation = ("تدوير السرير المفرد ٩٠ درجة داخل %s لإخلاء مسار الباب وترك فراغ بين السريرين مع إبقاء المقاسات."
-                       if changes else "تحريك قطعة أثاث داخل %s لإخلاء مسار فتح الباب مع إبقاء مقاسها واتجاهها.")
+        places.setdefault((step["template"], step["room"], "rotation_after" in step), []).append(step)
+    for (template, rid, turned), steps in places.items():
+        room = _room(model, template, rid)
+        what = _pieces(_piece(room, s["collection"], s["index"]) for s in steps)
+        where, storey = _place(model, template, rid)
+        said = where + ("أُدير %s ٩٠ درجة ليخلو مسار الباب ويبقى فراغ بين السريرين، والمقاسات كما هي."
+                        if turned else "نُقل %s ليخلو مسار فتح الباب، والمقاس والاتجاه كما هما.") % what
+        moved = [{k: s[k] for k in ("item", "collection", "before", "after", "rotation_before", "rotation_after") if k in s}
+                 for s in steps]
         rows.append(dict(step="furniture", finding=SWING, status="applied",
                          kind="shifted", rule="إخلاء مسار فتح الباب", room_ref=[template, rid],
-                         room=name, item=step["item"], collection=step["collection"],
-                         storey=str(step["level"]), before=step["before"], after=step["after"],
-                         text=explanation % name, **changes))
+                         room=_called(room), storey=storey, text=said,
+                         **(moved[0] if len(moved) == 1 else {"moves": moved})))
     return stamp(model, rows)
 
 
@@ -130,13 +186,9 @@ def start(model, brief):
                 pass
         if not site_review:
             site_review = bool(privacy_notes(model, brief) or terrace_notes(model, brief) or pool_view_notes(model, brief))
-    try:
-        furniture = meta.get("acs_item_anchor") == "centre" and _furnished(model)
-    except ERRORS:
-        furniture = False
-    if not site_review and not furniture and not intent.extract(brief) and not _has_lanes(model):
+    if not site_review and not concerns(model, brief):
         return model
-    if furniture and _bounded(model):
+    if _placed(model) and _bounded(model):
         from acs_layout_repair import repair_generated_layout
         try:
             result = repair_generated_layout(model, brief, is_new=True)
@@ -149,9 +201,10 @@ def start(model, brief):
                 if swing["moves"]:
                     rows = [dict(step="interior_swing", kind="shifted", status="applied", finding=SWING,
                                  rule="جهة فتح الباب الداخلي", room_ref=[s["template"], s["room"]],
-                                 room=_room(model, s["template"], s["room"]).get("name") or "الغرفة",
-                                 storey=str(s["level"]), door=s["door"], before=s["before"],
-                                 after=s["after"], text=s["text"]) for s in swing["moves"]]
+                                 room=_called(_room(model, s["template"], s["room"])),
+                                 storey=_place(model, s["template"], s["room"])[1], door=s["door"], before=s["before"],
+                                 after=s["after"], text=_place(model, s["template"], s["room"])[0] + s["text"])
+                            for s in swing["moves"]]
                     model = stamp(swing["building"], rows)
         except ERRORS:
             pass  # incomplete geometry is checked by admission and reported below
@@ -170,18 +223,36 @@ def _hits(model):
         return None
 
 
+def _runs(rect):
+    """The way a lane is travelled: along its longer side."""
+    return "x" if rect[2] >= rect[3] else "z"
+
+
+def _shared(walk, drive):
+    """What a pedestrian lane and a forklift lane share: None (they touch at most), "crossing" (they
+    run across each other, so a person is on the forklifts' way for its width alone), or (length,
+    width) of the strip both travel along."""
+    w = min(walk[0] + walk[2], drive[0] + drive[2]) - max(walk[0], drive[0])
+    d = min(walk[1] + walk[3], drive[1] + drive[3]) - max(walk[1], drive[1])
+    if min(w, d) <= TOL:
+        return None
+    if _runs(walk) != _runs(drive):
+        return "crossing"
+    return (w, d) if _runs(walk) == "x" else (d, w)
+
+
 def _lane_state(model):
-    """Compare only explicit markings in one room. Never infer routed access."""
+    """(paths, {room: strips shared along the lanes}, {room: crossings}, complete). Compare only
+    explicit markings in one room. Never infer routed access."""
     from acs_designer_draw import room_item_boxes
     from acs_layout_repair import _protected
-    from acs_plan_scorecard import EPS, _rect_overlap_area
-    paths, conflicts = Counter(), {}
+    paths, strips, crossings = Counter(), {}, {}
     if not _has_lanes(model):
-        return paths, conflicts, True
+        return paths, strips, crossings, True
     try:
         levels = model["levels"]
         if not 0 < len(levels) <= 256:
-            return paths, conflicts, False
+            return paths, strips, crossings, False
         locked = {l["template"] for l in levels if _protected(l)}
         meta = model.get("meta") or {}
         fixed = _protected(model) or _protected(meta)
@@ -192,14 +263,14 @@ def _lane_state(model):
             floor = model["floors"][key]
             rooms += len(floor["rooms"])
             if rooms > 256:
-                return paths, conflicts, False
+                return paths, strips, crossings, False
             for room in floor["rooms"]:
                 lanes = room.get("lanes") or []
                 if not lanes:
                     continue
                 entries += len(lanes)
                 if entries > 1500 or not isinstance(lanes, list):
-                    return paths, conflicts, False
+                    return paths, strips, crossings, False
                 hold = fixed or key in locked or _protected(floor) or _protected(room)
                 groups = {"pedestrian": [], "forklift": []}
                 # As in build_lanes, x/z denote the north-west corner even on
@@ -215,29 +286,87 @@ def _lane_state(model):
                     complete = False
                 pairs += len(groups["pedestrian"]) * len(groups["forklift"])
                 if pairs > 120000:
-                    return paths, conflicts, False
-                count = sum(_rect_overlap_area(a, b) > EPS for a in groups["pedestrian"] for b in groups["forklift"])
-                if count:
-                    conflicts[key, room.get("id")] = count
-        return paths, conflicts, complete
+                    return paths, strips, crossings, False
+                shared = [_shared(a, b) for a in groups["pedestrian"] for b in groups["forklift"]]
+                along = [s for s in shared if isinstance(s, tuple)]
+                if along:
+                    strips[key, room.get("id")] = along
+                if "crossing" in shared:
+                    crossings[key, room.get("id")] = shared.count("crossing")
+        return paths, strips, crossings, complete
     except ERRORS:
-        return paths, conflicts, False
+        return paths, strips, crossings, False
+
+
+def _called(room):
+    """What a message calls a room: its own name, else its use in Arabic."""
+    from acs_storey_names import role_label
+    return str(room.get("name") or "").strip() or role_label(room.get("role")) or "غرفة بلا اسم"
+
+
+def _piece(room, collection, index):
+    """What a drawn piece is called in Arabic."""
+    from acs_object_library import arabic_name
+    drawn = {"racks": "رفوف التخزين", "stations": "محطة العمل"}
+    item = room[collection][index]
+    return arabic_name({"name": item.get("name")} if collection in drawn else item, drawn.get(collection, "قطعة أثاث"))
+
+
+def _pieces(names):
+    """«كرسي طعام» (عدد 3) و«طاولة»: each kind once, with its count."""
+    return " و".join("«%s»%s" % (name, " (عدد %d)" % n if n > 1 else "") for name, n in Counter(names).items())
+
+
+def _swing_rows(model, hits):
+    """One finding for each room and weight, naming each door and what stops it. It blocks when no
+    person passes or a piece that stays is in the way (acs_layout_repair._door_state)."""
+    doors, rooms = {}, {}
+    for h in hits:
+        key = h["template"], h["room"], h["door_room"], h["door"], h["way_to"], h["way"]
+        _, pieces = doors.setdefault(key, (h, []))
+        pieces.append((_piece(_room(model, h["template"], h["room"]), h["collection"], h["index"]), h["stays"]))
+    for (template, rid, *_), (state, pieces) in doors.items():
+        to = _room(model, template, state["way_to"]) if state["way_to"] else None
+        door = "الباب بينها وبين «%s»" % _called(to) if to else "بابها إلى الخارج"
+        what = _pieces(name for name, _ in pieces)
+        fixed, loose = [name for name, stays in pieces if stays], [name for name, stays in pieces if not stays]
+        if state["blocks"] and fixed:
+            said = ("%s يصطدم عند فتحه ب%s ثابتة في مكانها: %s%s. انقل الباب أو غيّر جهة فتحه، أو اختر لها موضعًا آخر."
+                    % (door, "قطعة" if len(fixed) == 1 else "قطع", _pieces(fixed),
+                       "، ومعها " + _pieces(loose) if loose else ""))
+        elif state["blocks"]:
+            said = ("%s لا يُفتح بما يكفي لمرور شخص، إذ يوقفه %s ويبقى %.2f م فقط. أخلِ مسار الباب من الأثاث، أو انقل الباب أو غيّر جهة فتحه."
+                    % (door, what, state["way"]))
+        elif state["turn"]:
+            said = ("%s يصطدم بـ%s كما رُسم. جهة المفصلات افتراض رسم، وتعليق الباب على الجهة الأخرى يفتح الطريق." % (door, what))
+        else:
+            said = ("%s يلامس %s قبل أن يُفتح كاملًا، ويبقى المرور ممكنًا (%.2f م). أزِح الأثاث قليلًا إن أردت فتحه كاملًا."
+                    % (door, what, state["way"]))
+        rooms.setdefault((template, rid, state["blocks"]), []).append(said)
+    return [dict(code=SWING, severity="error" if blocks else "advisory", room_ref=[template, rid],
+                 message="في «%s»: %s" % (_called(_room(model, template, rid)), " ".join(said)))
+            for (template, rid, blocks), said in rooms.items()]
 
 
 def findings(model, brief):
     from acs_brief_judge import indexed_rooms
     rooms = indexed_rooms(model)
     issues, notes = [], []
-    _, conflicts, complete = _lane_state(model)
-    for (template, rid), count in conflicts.items():
-        name = _room(model, template, rid).get("name") or "المنطقة"
+    _, strips, crossings, complete = _lane_state(model)
+    for (template, rid), shared in strips.items():
+        length, width = max(shared)
         issues.append(dict(code=LANE_OVERLAP, severity="error", room_ref=[template, rid],
-                           message=("في %s، يتداخل رسم مسار المشاة مع مسار الرافعة الشوكية في %d من أزواج المسارات. "
-                                    "افصل المسارات بتعديل مواضعها داخل المنطقة مع الحفاظ على أبعادها ومعرّفاتها "
-                                    "واتصالها ومواقع العناصر المثبتة.") % (name, count)))
+                           message=("في «%s»: مسار المشاة ومسار الرافعة الشوكية مرسومان في شريط واحد طوله %.2f م وعرضه %.2f م، "
+                                    "فيسير الناس في طريق الرافعات. باعد بين المسارين داخل المنطقة مع إبقاء عرض كل منهما "
+                                    "وما ثُبّت في مكانه.") % (_called(_room(model, template, rid)), length, width)))
+    for (template, rid), count in crossings.items():
+        notes.append(dict(code=LANE_OVERLAP, severity="advisory", room_ref=[template, rid],
+                          message=("في «%s»: يعبر مسار المشاة مسار الرافعة الشوكية في %s. ميّز موضع العبور بعلامة على الأرض.")
+                          % (_called(_room(model, template, rid)),
+                             ar_count(count, "موضع واحد", "موضعين", "مواضع", "موضعًا"))))
     if not complete:
         notes.append(dict(code="LANE_OVERLAP_NOT_VERIFIED", severity="advisory",
-                          message="لم يكتمل قياس تداخل مسارات المشاة والرافعات المرسومة."))
+                          message="لم نستطع قياس تقاطع مسارات المشاة والرافعات المرسومة. راجعها في الرسم."))
     for check in intent.evaluate(model, brief):
         if check["status"] == "met":
             continue
@@ -253,14 +382,9 @@ def findings(model, brief):
     hits = _hits(model)
     if hits is None:
         notes.append(dict(code="SWING_NOT_VERIFIED", severity="advisory",
-                          message="لم يكتمل فحص حركة الأبواب مع الأثاث في هذا النموذج."))
-    # Group by room so repeated objects do not exhaust the correction message.
-    counts = Counter((h["template"], h["room"]) for h in hits or ())
-    for (template, rid), n in counts.items():
-        name = _room(model, template, rid).get("name") or "الغرفة"
-        issues.append(dict(code=SWING, severity="error", room_ref=[template, rid],
-                           message=("في %s، عدد تعارضات فتح الأبواب مع الأثاث والتجهيزات %d. "
-                                    "أخلِ المسار مع الحفاظ على عدد القطع ومواضع التجهيزات الثابتة والمداخل المطلوبة.") % (name, n)))
+                          message="لم نستطع فحص الأبواب كلها مع الأثاث في هذا المخطط. راجع في الرسم أن كل باب يُفتح ولا يوقفه شيء."))
+    for row in _swing_rows(model, hits or ()):
+        (issues if row["severity"] == "error" else notes).append(row)
     if model.get("site") and _bounded(model):
         from acs_service_privacy import findings as privacy_notes
         from acs_private_terrace import findings as terrace_notes
@@ -318,9 +442,9 @@ def preserved(before, after, brief):
         return True
     if not enabled(after):
         return False
-    paths, _, complete = _lane_state(before)
-    kept, overlaps, verified = _lane_state(after)
-    if overlaps or complete and (not verified or not paths <= kept):
+    paths, _, _, complete = _lane_state(before)
+    kept, strips, _, verified = _lane_state(after)
+    if strips or complete and (not verified or not paths <= kept):
         return False
     if not complete and before.get("floors") != after.get("floors"):
         return False

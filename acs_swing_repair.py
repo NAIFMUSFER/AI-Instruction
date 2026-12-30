@@ -12,6 +12,7 @@ import acs_storey_geometry as SG
 from acs_layout_repair import (_approach, _blocks_line, _clear_routes, _footprints, _overlap,
                                _protected, _scan, analyze_layout)
 from acs_room_shape import has_shape
+from acs_storey_names import said_name
 
 # Only ordinary ancillary rooms opening back into an occupied room, never circulation.
 _SMALL = {"closet", "storage", "store", "dressing", "wardrobe", "pantry", "laundry", "bathroom", "wc",
@@ -147,10 +148,11 @@ def _attempt(model, template, floor, o, new, clear, hits):
         return None
     if any(after - before for before, after in zip(_review(model), _review(trial))):
         return None
+    old = next(r for r in floor.rooms if r.get("id") == o["swing"]["into"])
     move = dict(template=template, level=floor.index, room=ref[0], door=ref[1],
                 before=o["swing"]["into"], after=new["id"], free_span_m=clear,
-                text=("تغيير جهة فتح الباب الداخلي نحو %s مع ثبات موضعه وعرضه. "
-                      "عرض المرور المتاح أمام الأثاث في الغرفة الأخرى %.2f م." % (new.get("name") or new["id"], clear)))
+                text=("صار باب «%s» يُفتح نحو «%s»، فلا يصطدم بالأثاث. موضعه وعرضه كما هما، ويبقى للمرور أمام "
+                      "الأثاث %.2f م." % (said_name(old), said_name(new), clear)))
     return trial, move, remaining
 
 

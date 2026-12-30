@@ -43,6 +43,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import acs_geometry_contract as GC  # noqa: E402  (beside this file: the sandbox mounts them)
+import acs_object_library as LIB  # noqa: E402
 import acs_report_facts as RF  # noqa: E402
 import acs_residential_access as ACCESS  # noqa: E402
 import acs_roof as ROOF  # noqa: E402
@@ -1527,6 +1528,50 @@ def crosses_swing(rect, opening, thickness):
     return False
 
 
+# A door's leaf passes over what lies flat on the floor. The library's coverings (a rug, a prayer
+# row, a parking bay's lines) are 2 cm high and the lowest piece it stands on a floor is a shower
+# tray of 10 cm: 5 cm parts the two.
+LIES_FLAT_M = 0.05
+
+
+def in_leaf_path(item, opening):
+    """Whether a piece stands where a door's leaf passes: not one that lies flat, not one that
+    begins above the door's head, and not the stair itself, whose landing ACS checks apart."""
+    kind = LIB.obj_kind(item)
+    if kind == "stairs" or LIB.singular(str(item.get("kind") or "").strip().lower()) == "stair":
+        return False
+    height = _f(item.get("h"))
+    if height is None or height <= 0:
+        height = LIB.OBJ_LIB[kind][2] if kind in LIB.OBJ_LIB else None
+    return not (height is not None and height <= LIES_FLAT_M) and (_f(item.get("y")) or 0) < opening["head"]
+
+
+def other_jamb(opening):
+    """The same door hung on its other jamb, or None for a door of two leaves. No plan states a
+    jamb: acs_storey_geometry.door_swings chooses the one nearer the room's corner."""
+    leaves = (opening.get("swing") or {}).get("leaves", ())
+    return dict(opening, swing=dict(opening["swing"], leaves=[leaves[0][::-1]])) if len(leaves) == 1 else None
+
+
+def door_way(rects, opening, thickness):
+    """How wide a door still opens, in metres, when its leaves stop at the first of ``rects``.
+    A leaf of length R stopped at an angle leaves R x sin(angle) to the other jamb, the shortest
+    way past it; two leaves leave the wider of one leaf's way and the gap between their ends."""
+    ways, gap = [], 0.0
+    for hinge, along, radius, into in door_leaves(opening):
+        jamb, stop = opening["fixed"] + into * thickness / 2, math.pi / 2
+        for x, z, w, depth in rects:
+            a, b, c, e = (x, x + w, z, z + depth) if opening["axis"] == "x" else (z, z + depth, x, x + w)
+            u0, u1 = sorted(((a - hinge) * along, (b - hinge) * along))
+            v0, v1 = sorted(((c - jamb) * into, (e - jamb) * into))
+            near = max(0.0, v0)
+            if u1 > TOL and v1 > TOL and math.hypot(max(0.0, u0), near) < radius - TOL:
+                stop = min(stop, math.atan2(near, min(u1, math.sqrt(radius ** 2 - near ** 2))))
+        ways.append(radius * math.sin(stop))
+        gap += radius * (1 - math.cos(stop))
+    return max(ways + ([gap] if len(ways) > 1 else []), default=0.0)
+
+
 def nested_items(sheet, floor):
     """Racks, lanes, stations, furniture and objects: light outlines under the labels."""
     collisions = 0
@@ -1535,9 +1580,9 @@ def nested_items(sheet, floor):
         for key, fill, edge, ls in (("lanes", "none", LIGHT, DASH), ("racks", "#dfe8f1", GREY, "-"),
                                     ("stations", "#f1ece1", GREY, "-"), ("furniture", "#e6efec", GREY, "-"),
                                     ("objects", "#f3f3f3", GREY, "-"), ("docks", "#eeeeee", GREY, "-")):
-            for _, r in item_boxes(floor, room, key):
+            for item, r in item_boxes(floor, room, key):
                 warning = key in ("furniture", "objects", "racks", "stations") and any(
-                    crosses_swing(r, o, floor.d.t) for o in doors)
+                    in_leaf_path(item, o) and crosses_swing(r, o, floor.d.t) for o in doors)
                 if warning:
                     collisions += 1
                 sheet.box(r[0], r[1], r[0] + r[2], r[1] + r[3], fill=fill, edge=RED if warning else edge,

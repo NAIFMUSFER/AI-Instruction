@@ -231,28 +231,37 @@ def repair(model, brief):
         if any(s["id"] == key for s in rows):
             return model
         extra = {"id": key, "name": "شريط زراعي عند نافذة المطبخ", "kind": "garden", "rect": strip}
-        log = []
-        for item, rect in [(garden, remainder), (extra, strip)] + [(f, shift(f["rect"])) for f in group]:
-            old = item["rect"] if item is not extra else None
-            text = (
-                "فصلت الزراعة عن جلسة الطعام ووزعت مساحتها بين شريط عند النافذة وحوض قريب. يلزم التحقق من الخلوص."
-                if item in (garden, extra)
-                else "وازنت الفراغ خلف الكراسي وحركت الطاولة مع كراسيها نحو المطبخ والشواء."
+        table = group[0]
+        # One line for each thing done, not one for each chair: the planting, then the seating.
+        log = [
+            {
+                "step": "outdoor_dining",
+                "status": "applied",
+                "kind": "shifted",
+                "item": item["id"],
+                "room": item["name"],
+                "rule": "فصل الجلسة عن الزراعة",
+                "before": item["rect"],
+                "after": rect[:],
+                "text": text,
+            }
+            for item, rect, text in (
+                (
+                    garden,
+                    remainder,
+                    "أُبعدت الزراعة عن جلسة الطعام الخارجية، وقُسمت مساحتها نفسها بين شريط عند نافذة المطبخ وحوض "
+                    "قريب. راجع المسافات حولها في الموقع.",
+                ),
+                (
+                    table,
+                    shift(table["rect"]),
+                    "نُقلت طاولة الطعام الخارجية مع كراسيها نحو المطبخ والشواء، ليتساوى الفراغ خلف الكراسي.",
+                ),
             )
-            log.append(
-                {
-                    "step": "outdoor_dining",
-                    "status": "applied",
-                    "kind": "shifted",
-                    "item": item["id"],
-                    "room": item["name"],
-                    "rule": "فصل الجلسة عن الزراعة",
-                    "before": old,
-                    "after": rect[:],
-                    "text": text,
-                }
-            )
-            item["rect"] = rect
+        ]
+        garden["rect"] = remainder
+        for item in group:
+            item["rect"] = shift(item["rect"])
         rows.append(extra)
         return stamp(result, log)
     except (ValueError, KeyError, IndexError, TypeError, AttributeError, ArithmeticError, RecursionError):

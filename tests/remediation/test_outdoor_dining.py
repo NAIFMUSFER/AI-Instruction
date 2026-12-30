@@ -61,7 +61,8 @@ class Patio(unittest.TestCase):
                 self.assertTrue(x >= 9 or z >= 10 or x + w <= 3 or z + d <= 4)
                 self.assertTrue(x >= 15 or z >= 11.5 or z + d <= 10.5)
             self.assertEqual(got, repair(got, text))
-            self.assertEqual(len(got["meta"]["repairs"]), 5)
+            said = [r["text"] for r in got["meta"]["repairs"]]
+            self.assertEqual((len(said), len(set(said))), (2, 2), "the planting and the seating, each said once")
             self.assertEqual(start(m, text)["site"], got["site"])
 
     def test_no_implicit_consent(self):
