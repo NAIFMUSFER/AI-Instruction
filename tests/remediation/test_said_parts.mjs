@@ -1360,6 +1360,21 @@ check('a refusal that opens a clause of its own is of what follows it, and the t
   for (const [text, name] of [['القبو مو ضروري ٤ غرف نوم', 'القبو'], ['المسبح، ما له داعي', 'المسبح'], ['المسبح، ما له داعي الحين', 'المسبح'], ['الملحق، ماله لزوم البيت صغير', 'الملحق'], ['مسبح، شيلوا الفكرة', 'مسبح'], ['المسبح حلو بس ما نحتاجه مجلس رجال', 'المسبح'], ['المسبح حلو بس ما له داعي ومجلس رجال', 'المسبح'], ['الحديقة حلوة بس مو لازمة ونبي مجلس', 'الحديقة'], ['مسبح\nلا', 'مسبح']]) assert.equal(read(text, name), 'no', text);
   for (const text of ['المسبح\nما نبي مشاكل', 'مجلس كبير\nما نبي نوسعه']) assert.equal(saidParts(text).parts.length, 0, text);
 });
+check('a thing he names, praises and takes back is refused, and his next wishes are not (twenty-fourth look)', () => {
+  const rooms = [['مجلس رجال وصالة ومطبخ', 'مجلس رجال'], ['٤ غرف نوم ومجلس كبير', 'غرف نوم'], ['نبي مجلس كبير', 'مجلس كبير']];
+  for (const thing of ['المسبح', 'القبو', 'الملحق', 'المصعد', 'المقلط']) for (const praise of ['', ' حلو', ' زين', ' فكرة حلوة']) for (const but of [' بس ', ' لكن ', '، بس ']) for (const no of ['مو ضروري', 'مو لازم الحين', 'ما له داعي', 'ما نبيه', 'ما نحتاجه الحين', 'ما يلزمنا'])
+    for (const [more, name] of rooms) for (const mark of [' ', '، ']) {
+      const text = 'نبي فيلا دورين ' + thing + praise + but + no + mark + more; assert.equal(read(text, thing), 'no', text); assert.equal(read(text, name), 'yes', text);
+    }
+  for (const text of ['المسبح حلو، مو ضروري، ٤ غرف نوم', 'المسبح حلو، لكن ما نبيه، ٤ غرف نوم', 'المسبح حلو. مو ضروري الحين. نبي حديقة', 'المسبح حلو، مو ضروري مجلس رجال وصالة', 'المسبح حلو بس غالي وما نبيه', 'المسبح حلو بس مكلف، ما نبيه', 'فيلا دورين ٤ غرف نوم المسبح حلو بس ما نبيه الحين مجلس', 'نبي فيلا دورين المسبح بس ما له داعي عايلتنا صغيرة و٤ غرف نوم', 'المسبح بس ما له داعي العيال كبار']) assert.equal(read(text, 'المسبح'), 'no', text);
+  // it is not taken back where another thing is refused after it, or where he says how it is to be
+  for (const text of ['المسبح مهم بس ما نبي قبو', 'المسبح حلو بس مو لازم مجلس نساء', 'المسبح حلو، بس ما نبي ملحق', 'المسبح حلو، بس ما نبيه بالحوش', 'المسبح حلو، بس يكون صغير', 'المسبح حلو بس ما نبي نافورة', 'المسبح مهم لا تلغونه', 'المسبح مكلف بس نبيه', 'المسبح حلو، ما عندي مانع']) assert.equal(read(text, 'المسبح'), 'yes', text);
+  for (const [text, name] of [['المصعد زين بس مو ضروري الدرج يكفي', 'المصعد'], ['المسبح، ما له داعي خسارة فلوس', 'المسبح'], ['مسبح، ما له داعي رفاهية', 'مسبح'], ['المسبح، ما له داعي العيال كبار', 'المسبح'], ['مصعد، ما له داعي وجوده', 'مصعد'], ['المصعد، مو محتاجين له', 'المصعد']]) assert.equal(read(text, name), 'no', text);
+  // a refusal of a thing that has no name here, typed with «ة» or «ه», takes away nothing before it (tenth look at the second batch)
+  for (const wish of ['فيها مصعد', 'درج ومصعد', 'المصعد', 'مجلس كبير']) for (const mark of ['، ', ' بس ']) for (const no of ['ما له داعي', 'مو محتاجين', 'غير مطلوب', 'لا نرغب في', 'ما نحتاج']) for (const other of ['نافورة', 'نافوره', 'ديكورات', 'خيمة']) {
+    const text = 'نبي فيلا دورين، ' + wish + mark + no + ' ' + other; assert.equal(read(text, wish.split(' ').pop().replace(/^و(?=مصعد)/, '').replace('كبير', 'مجلس')), 'yes', text);
+  }
+});
 check('a refusal under a condition, and what another house has, are shown whole and asked about', () => {
   const alone = (text, said) => { const r = saidParts(text); assert.ok(r.unread.includes(said), text + ' :: ' + JSON.stringify(r.unread)); return r; };
   for (const said of ['ولو زادت التكلفة شيلوا المسبح والمصعد', 'اذا زادت التكلفة، شيلوا المسبح', 'اذا الارض ما تكفي ما نبي حديقة', 'لو الميزانية ما تسمح بدون قبو', 'احذفوا المسبح لو زادت التكلفة']) assert.ok(!alone('فيلا دورين ٣٠٠ متر، ' + said, said).parts.some(r => r.negated), said);
