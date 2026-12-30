@@ -1299,7 +1299,7 @@ const coreLabel={stair:'الدرج',lift:'المصعد',core:'نواة الدر�
 // A brief that rules the lift out, and is drawn without one (visitor check 2026-12-29). «ما أبي مصعد», «مو لازم مصعد», «المصعد مو لازم»
 // say it as «بدون مصعد» does (review 51). A second lift or one for goods, and words that keep it («لا تلمس المصعد», «ما نستغني عن المصعد»), do not.
 const ANOTHER_LIFT=new RegExp('(?:ال)?'+A_LIFT+'\\s+(?:ال|لل|ل)?(?:خدمه|خدمات|بضاعه|بضائع|عفش|اثاث|شحن|سيارات|طعام|ثاني|اخر|اضافي)(?![ء-ي])|(?<![ء-ي])(?:ال)?مصعد(?:ين|ان)(?![ء-ي])','g');
-const KEPT_LIFT=new RegExp('(?<![ء-ي])[وف]?(?:لا|ما|لن|بدون|اياك|ممنوع)\\s+(?:(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?قدر|يمكن|ممكن|ودي)\\s+)?[اتني]?ت?(?:حذف|شيل|لغي|زيل|لمس|مس|غير|تغير|عدل|نقل|حرك|نس[ىي]?|ستغن[ىي]?|الغاء|ازاله)[ء-ي]*\\s+(?:عن\\s+)?(?:ال)?'+A_LIFT,'g');
+const KEPT_LIFT=new RegExp('(?<![ء-ي])[وف]?(?:لا|ما|لن|بدون|اياك|ممنوع)[^\\S\\n]+(?:(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?قدر|يمكن|ممكن|ودي)[^\\S\\n]+)?[اتني]?ت?(?:حذف|شيل|لغي|زيل|لمس|مس|غير|تغير|تغيير|تعديل|عدل|نقل|حرك|نس[ىي]?|ستغن[ىي]?|الغاء|ازاله)(?:ي|و|وا|ون|ين|ى)?(?:ه|ها)?[^\\S\\n]+(?:عن[^\\S\\n]+)?(?:ال)?'+A_LIFT,'g');
 // Read by the reader whose rows he sees under «هذا اللي فهمناه من وصفك»: what is drawn is what the page said it understood (fourth look, 2026-12-30).
 // `sure`: his words on it are a row of their own between marks («القبو غير مطلوب - مصعد»), not «والمصعد أيضا» nor an item under a refusal that names nothing.
 const NO_IN_ENGLISH=new RegExp('(?<![a-z])(?:no|without)\\s+(?:an?\\s+)?'+A_LIFT+'(?![a-z])'), AS_WELL=/(?<![ء-ي])(?:ايضا|كذلك|كمان|برضو|برضه|بعد|زيه|مثله|نفس\s+الشي)\s*$/, A_REFUSAL=new RegExp('(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|'+NOT_NEEDED+'|غير|(?:لا|ما)\\s*(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج)[ء-ي]*)(?![ء-ي])','u');
@@ -1311,6 +1311,8 @@ const NO_LIFT=new RegExp('(?<![\\p{L}\\p{N}_])'+A_NO+'\\s*(?:اي\\s+)?(?:ال)?
 // «بمصعد والسور غير مطلوب»: with a lift, and another thing refused by its own name.
 const WITH_ONE=new RegExp('^\\s*[وف]?(?:ب|مع\\s+|فيها?\\s+)'+A_LIFT+'\\s+و\\s*ال(?!مصعد)[ء-ي]+(?:\\s+ال[ء-ي]+)?\\s*:?\\s*(?:لا|'+NOT_NEEDED+')\\s*$','u');
 const refusedOutright=said=>[...said.matchAll(NO_LIFT)].some(m=>!/(?<![ء-ي])[وف]?(?:ما|لا|لن|مو|مب|موب|مش)\s/.test(said.slice(0,m.index).split(/[\n،,.؛;!|/•·–—-]/).pop()));
+// «ما نبي عمارة بدون مصعد», «ما يبون بدون مصعد»: refused twice, so it may well be what he wants.
+const TWICE=new RegExp('(?<![ء-ي])[وف]?(?:(?:ما|لا|لن|مو|مب|موب|مش)\\s+[ء-ي]+|ما[نا]?(?:بي|بغ[يىا])|مستحيل|صعب)(?:\\s+[ء-ي]+){0,6}\\s+(?:بدون|بلا|من\\s+(?:غير|دون))\\s+(?:ال)?'+A_LIFT);
 /* `doubt`: words of his on it that nobody can be sure of. They are neither drawn nor left out in silence: he is asked (fifth look, 2026-12-30). */
 // «لا تحط المصعد قدام المدخل»: its place, not the lift.
 const NOT_THERE=new RegExp('(?<![ء-ي])[وف]?لا\\s+ت[ء-ي]+\\s+(?:ال)?'+A_LIFT+'\\s+(?:قدام|امام|مقابل|جنب|بجنب|بجانب|جوار|بجوار|عند|قرب|قريب|خلف|ورا|وراء|يمين|يسار|بين|وسط|داخل|خارج|على|في\\s+(?!(?:ال)?(?:عماره|مبنى|بنايه|تصميم|مخطط|رسم|مشروع)))');
@@ -1326,7 +1328,7 @@ function readerSays(text,names) {
   const across=rows.find(row=>row.negated&&row.ids.length===1&&/\sو(?!لا\s|ال?مصعد)(?:ال)?[ء-ي]{3,}/.test(row.quote)&&!refusedOutright(row.quote)||row.negated&&NOT_THERE.test(row.quote));
   // «ولا يوجد حديقة ودرج ومصعد»: a refusal over several is sure only where the shared reader of negations divides it the same way.
   const shared=no&&!yes&&names===ownLift&&rows.every(row=>row.ids.length>1&&!refusedOutright(row.quote))&&!ruledOutWords(text,'elevator');
-  const left=!rows.length&&unread.find(piece=>names(piece)), known=left?certain(text).filter(one=>names(text.slice(one.at,one.end))):[], outright=Boolean(left)&&(refusedOutright(left)||known.length>0&&known.every(one=>one.no===true)), withOne=Boolean(left)&&!outright&&names===ownLift&&WITH_ONE.test(left);
+  const left=!rows.length&&unread.find(piece=>names(piece)), known=left?certain(text).filter(one=>names(text.slice(one.at,one.end))):[], outright=Boolean(left)&&!TWICE.test(left)&&(refusedOutright(left)||known.length>0&&known.every(one=>one.no===true)), withOne=Boolean(left)&&!outright&&names===ownLift&&WITH_ONE.test(left);
   const parted=row=>row.negated?/^\s*(?:$|[\n،,.؛;!/|•·–—-])/.test(text.slice(row.end)):/[/|•·–—-]\s*$/.test(text.slice(0,row.start))&&!/^و/.test(row.quote)&&!AS_WELL.test(text.slice(row.start).split(/[\n،,.؛;!/|•·–—-]/,1)[0]);
   const doubt=no&&yes?rows.find(row=>row.negated).quote:left&&!outright&&!withOne?left:nameless||joined?line(its.start).trim():shared?rows[0].quote:across?.quote??'';
   return {says:no&&yes?'both':no||outright?'off':yes||withOne?'on':'',doubt,sure:no!==yes&&!doubt&&rows.every(row=>row.ids.length===1&&parted(row))};
@@ -2150,7 +2152,7 @@ export function apartmentFromRevision(text,currentModel,{draws='عمارة أو 
   // «احذف المصعد والفناء», «المصعد والفناء غير مطلوبين»: the court goes with the lift. «بدون مصعد وفناء» may ask for one, so he is asked.
   const said=changeParts(text), withLift=said.some(part=>part.goes);
   if(!withLift&&said.some(part=>part.unsure)) unsupported('كتبتَ «'+text.trim().slice(0,120)+'»: هل تريد حذف الفناء مع المصعد؟ اكتب «احذف المصعد واحذف الفناء»، أو «احذف المصعد مع فناء» إن أردت الفناء.');
-  const court=withLift?false:courtyardChoice(of(whole),prior.courtyard||false), widens=court&&!court.sized&&!prior.courtyard&&said.some(part=>part.part==='ask'&&courtOnly(part.t));
+  const court=withLift?false:said.some(part=>part.lift==='off')&&!said.some(part=>part.court&&!part.lift)?undefined:courtyardChoice(of(whole),prior.courtyard||false), widens=court&&!court.sized&&!prior.courtyard&&said.some(part=>part.part==='ask'&&courtOnly(part.t));
   const courtyard=widens?undefined:court, stay=courtyard===false||courtyard?.sized?prior.street_edge:undefined, entrance=entranceDirection(of(t),stay)??entranceDirection(of(whole),stay)??directions[t.trim().match(ONLY_SIDE)?.[1]];
   // A yard is the land beside the building, which a written edit does not move: said by name.
   const asked=liftAsked(text), bare=Boolean(prior.no_lift), swaps=asked===(bare?'on':'off'), noLift=asked?asked==='off':bare;

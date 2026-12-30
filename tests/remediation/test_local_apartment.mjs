@@ -1669,4 +1669,25 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   for(const asks of ['بدون مصعد وفناء','المصعد غير مطلوب والفناء']) assert.throws(()=>apartmentFromRevision(asks,courted),/هل تريد حذف الفناء مع المصعد/,asks);
   assert.equal(courtOf(apartmentFromRevision('احذف المصعد وضيف فناء',bare)),'4×5'); assert.equal(courtOf(apartmentFromRevision('احذف المصعد وفناء 5×6',courted)),'5×6');
 }
+{
+  // The sixth independent look (30 December).
+  const draw=text=>apartmentFromBrief(text,{}), lifts=text=>draw(text).floors.level_1.rooms.filter(r=>r.role==='elevator').length, plan='عمارة سكنية 20 × 25 م، ثلاثة أدوار، شقتين في كل دور';
+  // «بدون مسبح⏎المصعد»: «لا تمس المصعد» is a whole word, and never crosses a line.
+  for(const gone of ['\nبدون مسبح\nالمصعد غير مطلوب','\nما نبي مسبح\nالمصعد: لا','\nما نبي مستودع\nالمصعد ما نبيه','\nلا نريد مسبحا\nالمصعد غير مطلوب','\nمرافق غير مطلوبة: مسبح، مصعد','\nخدمات غير مطلوبة: مصعد','\nمرافق ما نبيها: مسبح، مصعد','، المصعد ما ابيه في المبنى','، المصعد: لا عشان التكلفة','، صفر مصاعد'])
+    assert.equal(lifts(plan+gone),0,gone);
+  for(const thing of ['نافورة','خيمة','ديكورات','تشجير','أثاث','حضانة']) for(const [no,turn] of [['بدون',' بس نبي '],['ما نبي',' لكن نبي '],['بدون',' مع '],['ما نبي',' ونبي ']]) assert.equal(lifts(plan+'، '+no+' '+thing+turn+'مصعد'),1,no+' '+thing+turn);
+  for(const kept of ['، ما نبي أكثر من مصعد','، لا تمس المصعد','، لا تغير مكان المصعد','، الدرج ما يكفي لازم مصعد']) assert.equal(lifts(plan+kept),1,kept);
+  for(const doubt of ['، ما نبي عمارة بدون مصعد','، المستأجرين ما يبون بدون مصعد','، لازم مصعد، مو لازم نافورة']) assert.throws(()=>draw(plan+doubt),error=>/^كتبتَ «[^»]+»: هل /.test(error.message),doubt);
+  // Beside a removed lift a court is added, or taken away, only where he plainly asks for it; anything else said of it is named.
+  const wide=plan.replace('20 × 25','24 × 28'), bare=draw(wide), courted=draw(wide+'، فناء 4×5'), lift=m=>m.floors.level_1.rooms.some(r=>r.role==='elevator'), courtOf=m=>m.meta.acs_apartment.courtyard?.rect_m?.slice(2).join('×')??'';
+  for(const [change,named] of [['احذف المصعد عشان نوسع الحوش',false],['احذف المصعد لأن الحوش ضيق',false],['احذف المصعد ووسع الحوش شوي',true],['احذف المصعد ورتب الفناء',true],['احذف المصعد وخل الحوش أكبر',true],['احذف المصعد وبلط الحوش',true],['احذف المصعد وخل الفناء مثل ما هو',false]]) {
+    for(const [now,court] of [[bare,''],[courted,'4×5']]) { const made=apartmentFromRevision(change,now); assert.equal(lift(made),false,change); assert.equal(courtOf(made),court,change); }
+    assert.equal(leftUndone(change)!=='',named,change);
+  }
+  for(const both of ['احذف المصعد مع الفناء','احذف المصعد وشيل معه الفناء','احذف المصعد وبدون فناء']) for(const now of [bare,courted]) { const made=apartmentFromRevision(both,now); assert.equal(lift(made),false,both); assert.equal(courtOf(made),'',both); }
+  for(const adds of ['احذف المصعد وأضف فناء','احذف المصعد مع فناء','احذف المصعد ونبي حوش','احذف المصعد وخل مكانه فناء','احذف المصعد ونبي فناء داخلي كبير في منتصف المبنى','نبي فناء بدون مصعد','المصعد: لا، الفناء: نعم']) { const made=apartmentFromRevision(adds,bare); assert.equal(lift(made),false,adds); assert.equal(courtOf(made),'4×5',adds); }
+  // «ووزّع مكانه على الشقق» is of the place it leaves; «شوف له مكان ثاني» is of the lift.
+  for(const [change,named] of [['احذف المصعد ووزع مكانه على الشقق','وزع مكانه'],['احذف المصعد وقسم مكانه بين الشقتين','قسم مكانه'],['احذف المصعد وافتح مكانه على الصالة','افتح مكانه'],['احذف المصعد وخل المدخل أوسع','خل المدخل'],['احذف المصعد ما نبيه',''],['احذف المصعد من العمارة كلها','']]) { assert.equal(lift(apartmentFromRevision(change,bare)),false,change); assert.ok(named?leftUndone(change).includes(named):leftUndone(change)==='',change); }
+  for(const move of ['شيل المصعد عشان ننقله لمكان ثاني','شيل المصعد لأني أبيه في مكان ثاني','شيل المصعد، المفروض يكون ناحية المدخل','شيل المصعد لأن مكانه مو مناسب، شوف له مكان ثاني','شيل المصعد وخله يفتح جهة المدخل']) assert.throws(()=>apartmentFromRevision(move,bare),/لا يشمل هذا التعديل: «شيل المصعد/,move);
+}
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');
