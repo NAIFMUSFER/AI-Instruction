@@ -805,6 +805,8 @@ const STRONG = '(?= [\\n،.!|]| $)', SOFT = '(?= [\\n،.!|/-]| $| و| او )', O
   too: new RegExp(`(?<= )(?:${LATER_ALL}|${LATER}|${FIRST_NO} ${HELD})(?: [\\n،.|-]){1,2} (و?(?:كذلك|ايضا|كمان|برضو|برضه) و?${HELD}|و?${HELD} (?:ايضا|كذلك|كمان|برضو|برضه|زيه|مثله))${SOFT}`, 'gu'),
   under: new RegExp(`(?<= )(\\S+) (${FIRST_NO}) (${HELD})${STRONG}`, 'gu'), yes: new RegExp(`(?<= )(\\S+) ([وف]?${HELD})(?: [:|-])? (?:نعم|مطلوبه?|ضروريه?|لازم|موجوده?|✅)${SOFT}`, 'gu'),
   lone: new RegExp(`(?<= [\\n،.!] )((?:(?:و?(?:نبي|ابي|ابغي|نبغي|نريد|اريد|فيها|فيه|عندنا)|مع|ومع) )?)([وف]?${HELD})(?= [\\n،.!]| $)`, 'gu') };
+// «مرافق»، «الأشياء اللي»، «العمارة»: words of a heading, which name no room. «السور لا - مصعد» has one of its own
+const A_KIND = /^[وبل]?(?:ال)?(?:اشياء|شي|امور|حاجات|عناصر|مرافق|خدمات|غرف|اضافات|مكونات|فراغات|بنود|مساحات|مستبعد\S*|ممنوع\S*|مرفوض\S*|عماره|مبني|بنايه|فيلا|فله|بيت|منزل|دو?بلكس|مشروع|تصميم|مخطط|تالي\S*|اتي\S*|هذه|هذي|هذا|لي|تي|ي|من|في|هي|هم|كل|قايمه|قائمه|ملاحظ\S*|مطلوب\S*)$/u;
 const CANNOT = /^(?:ا?[نتي]?(?:قدر|ستطيع|مكن|نفع|صير|صلح|مشي|قبل|رضي|سكن|عيش|كون|ناسب|زبط|جوز|وافق)(?:نا|ني|وا|ون|ها|ه)?|ممكن)$/u;
 const DENIES = new RegExp(`^[وف]?(?:بدون|بلا|بلاش|دون|غير|لا|ولا|الا|ما\\S{0,3}|مو|مب|موب|مش|ليس\\S*|مرفوض\\S*|ممنوع\\S*|الغ\\S*|احذف\\S*|شيل\\S*|استبعد\\S*|استثن\\S*|انس\\S*|عدم|خالي\\S*|مستغني\\S*|نرفض|ارفض|ملغ\\S*|no|without|❌|✅)$`, 'u');
 const ONE_HELD = new RegExp(`^[وفب]?${HELD.slice(0, HELD.indexOf('|غرفه'))}|غرفه|غرف|حمام\\S*|دور\\S*|فيلا|مواقف)$`, 'u');
@@ -835,7 +837,7 @@ function certain(text) {
   // «مرافق غير مطلوبة:» and its lines, «العمارة ما فيها - مصعد - مسبح»: whatever stands in the list, it is not asked for
   for (const m of line.matchAll(ONCE.heads)) {
     const [, , named, , colon, list] = m, at = m.index + m[0].length - list.length, under = /^ \n/u.test(list);
-    if (named.split(' ').some(x => ONE_HELD.test(x) && !(x === 'غرف' && colon)) || (!colon && under) || (!named && m[1] === '|')) continue;
+    if (named.split(' ').some(x => x && !A_KIND.test(x)) || (/غرف/u.test(named) && !colon) || (!colon && under) || (!named && m[1] === '|')) continue;
     for (const x of list.matchAll(ONCE.item)) push(at + x.index, at + x.index + x[0].length, true);
   }
   // «القبو غير مطلوب - وكذلك المصعد»، «القبو غير مطلوب، والمصعد أيضا»

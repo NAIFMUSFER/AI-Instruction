@@ -1048,6 +1048,8 @@ check('an order not to draw a thing refuses it, a list under a nameless refusal 
   // «لا نقبل عمارة بدون مصعد» wants one: it is never printed as refused
   for (const said of ['ما نقدر نسكن بدون مصعد', 'لا نقبل عمارة بدون مصعد', 'لا تكون بدون مصعد', 'ما ينفع بدون مصعد']) { const text = 'عمارة ٣ ادوار، ' + said; assert.notEqual(read(text, 'مصعد'), 'no', text); assert.ok(inSight(text, 'بدون مصعد') || read(text, 'مصعد') === 'yes', text); }
   assert.equal(read('فيلا ما فيها بدروم وبدون مصعد', 'مصعد'), 'no');
+  // a heading holds words of a kind only: «السور لا» is the fence's own answer
+  for (const own of ['السور لا', 'سور مو لازم', 'النافورة غير مطلوبة', 'بيت الشعر لا', 'الدرج الخارجي ما نبيه']) for (const mark of [' - ', ' | ', ' • ', '\n']) { const text = 'عمارة ٣ ادوار' + mark + own + mark + 'مصعد'; assert.equal(read(text, 'مصعد'), 'yes', text); }
   assert.equal(read('فيلا دورين\nمجلس الرجال - لا\nغرفة خادمة - نعم', 'غرفة خادمة'), 'yes');
 });
 
