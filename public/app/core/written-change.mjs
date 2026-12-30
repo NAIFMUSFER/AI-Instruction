@@ -161,14 +161,22 @@ function liftOrder(t,before,joiner='') {
 const TO_A_PLACE='(?:[اتن]?حطو?(?:ي|ا)?ه|[اتن]?ضعو?ه|[اتن]?نقلو?(?:ي)?ه|[اتن]?ركبو?ه|(?:خل(?:ي|و|وا)?ه|اجعلو?ه)(?=\\s+(?:عند|جنب|بجنب|بجانب|في|ب(?:ال|زاوي)|قدام|امام|قريب|ورا|وراء|خلف|يمين|يسار|بين|على|الى|لل|داخل|برا|خارج|اقرب)))(?![ء-ي])';
 const MOVES_IT=new RegExp('^(?:و|ف)?(?:بعدين\\s+)?'+TO_A_PLACE), MOVED=new RegExp('(?<![ء-ي])(?:و|ف)'+TO_A_PLACE);
 // Whatever the verb («وابغاه عند المدخل», «ورجعه جنب الدرج», «يكون قريب من الباب»): what is said next names a place for it and no other thing (third look, 2026-12-30).
-const AT_A_PLACE='(?:(?:قريبا?|اقرب|بالقرب)\\s+(?:من|ل)\\s*|(?:جنب|بجنب|بجانب|بجوار|جوار|عند|قدام|امام|خلف|ورا|وراء|قرب|بين|يمين|يسار|على|الى|في)\\s+|(?:من|عن)\\s+(?:جهه|ناحيه)\\s+|(?<=(?:قرب|بعد)[ء-ي]*\\s+)(?:من|عن)\\s+|(?=(?:لل|بال)))(?:ال|لل|بال)[ء-ي]+(?:\\s+(?:و?ال[ء-ي]+|[0-9]+)){0,2}';
+const AT_A_PLACE='(?:(?:قريبا?|اقرب|بالقرب)\\s+(?:من|ل)\\s*|(?:جنب|بجنب|بجانب|بجوار|جوار|عند|قدام|امام|خلف|ورا|وراء|قرب|بين|يمين|يسار|على|الى|في|برا|خارج|داخل|فوق|تحت|وسط)\\s+|(?:من|عن)\\s+(?:جهه|ناحيه)\\s+|(?<=(?:قرب|بعد)[ء-ي]*\\s+)(?:من|عن)\\s+|(?=(?:لل|بال)))(?:ال|لل|بال)[ء-ي]+(?:\\s+(?:و?ال[ء-ي]+|[0-9]+)){0,2}';
 const GOES_THERE=new RegExp('^(?:و|ف)?(?:(?:بعدين|بس|لكن|خلي?ه|خلوه)\\s+)?(?!(?:'+REASON_WORDS+')(?![ء-ي])|(?:ال|مكان|موقع|مساح|وجود|شكل|صوت|حجم|باب|عرض|طول)|[اتن]?(?:ا?ن?)?(?:حذف|شيل|شل|لغ|زيل|زل|مسح|نزع))(?:[ء-ي]+ه|[يت]كون|[يت]صير|(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد)\\s+(?:واحد|غيره))\\s+(?:[يت]كون\\s+|[يت]صير\\s+|هو\\s+)?(?:احسن\\s+|افضل\\s+)?'+AT_A_PLACE+'(?:\\s+(?:احسن|افضل|لو\\s+سمحت|بدال\\s+هنا|بدل\\s+هنا))?$');
+// The lift spoken of again after its removal: another one («وركب واحد عند المدخل»), its place («وغير مكانه»), or it wished for or put back
+// («وابغاه قدام», «وأعد إضافته», «الأفضل يكون عند المدخل»). What names another thing («وركب درج واحد») is not of the lift (fourth look, 2026-12-30).
+const PUT_VERB='[اتن]?(?:ضيف|ضف|حط|ركب|رجع|ارجع|عيد|سو|ضع|عمل|بن)(?:ي|وا|و|ون)?', TREATS='رجع|رد|عيد|كبر|صغر|وسع|ضيق|طول|قصر|عرض|عمق|زود|بدل|ستبدل|غير|عدل|حول|حرك|قرب|بعد|زحزح|قلب|عكس|لف|دور|سو|صلح|جدد|حسن', BY_CHOICE='(?:(?:(?:ال)?(?:افضل|احسن|انسب|اولى)|بعدين|بس|لكن|المفروض|يا\\s*ليت|ياليت|اقترح|اتمنى|ودي|ثم)\\s+(?:ان(?:ه)?\\s+)?){0,3}';
+const AGAIN=new RegExp('^(?:و|ف)?'+BY_CHOICE+'(?:'+PUT_VERB+'\\s+(?:لي\\s+|لنا\\s+)?(?:مصعد|واحدا?|غيره|ثاني|بداله|بدله|اخر|جديد)(?![ء-ي])|(?:[اتن]?(?:'+TREATS+')(?:ي|و|وا)?|خل(?:ي|و|وا)?|اجعل(?:ي|و|وا)?)ه(?![ء-ي])|(?:غير|بدل|عدل|حول|نقل|انقل|اختر|شوف)(?:ي|وا|و)?\\s+(?:لي\\s+)?(?:مكان|موقع|محل)ه(?![ء-ي])|'+
+  '(?:(?:ال)?(?:افضل|احسن|انسب|مفروض)\\s+'+AT_A_PLACE+'$)|(?:[اتن]?(?:عد|عيد)(?:ي|وا|و)?|ارجع)\\s+(?:اضاف|تركيب|وضع|بنا|رسم)[ء-ي]{0,2}ه(?![ء-ي])|(?:ا?ن?بغ[يىا]|ا?ن?بي|ا?ن?ريد)ه(?![ء-ي])|(?:يكون|نقله|وضعه|مكانه|موقعه|محله)\\s+'+AT_A_PLACE+'$)');
+const spokenAgain=t=>AGAIN.test(t)&&!ANY_THING.test(t.replace(new RegExp(AT_A_PLACE,'g'),' ').replace(/مصعد/g,' '));
+const A_REASON=new RegExp('^(?:'+REASON_WORDS+')(?![ء-ي])');
 const DO_NOT_DO=/^(?:و|ف)?(?:لا\s+ت|اياك|ممنوع)/;
 /* What a written change says of the lift: 'off', 'on', 'both' or undefined. */
 export function liftAsked(text) {
   const said=new Set(changeParts(text).map(p=>p.lift).filter(Boolean));
   return said.size>1?'both':[...said][0];
 }
+const NO_SIZE_SAID=/^(?:و|ف)?[اتن]?(?:كبر|صغر|وسع|ضيق|زود|طول|قصر|عرض)(?:ي|وا|و)?\s+(?:لي\s+|لنا\s+)?(?:ال)?(?:مدخل|فناء|حوش|باحه|واجهه)(?!\S)[^\d]*$/;
 /* [{part, said, start, end}] of a written change, in order; `said` is the visitor's own words. */
 export function changeParts(text) {
   const shown=String(text||'').replace(MARKS,''), t=plain(shown), out=[];
@@ -190,16 +198,18 @@ export function changeParts(text) {
     const reads=EDIT_READ.test(p.t);
     p.reads=reads; p.elsewhere=OTHER_ENTRANCE.test(p.t)||BESIDE_THEM.test(p.t);
     p.part=OTHER_ENTRANCE.test(p.t)?'ask':ALREADY.test(p.t)||IN_EVERY.test(p.t)||IN_NONE.test(p.t)||!reads&&(OPENING.test(p.t)||PRAISE.test(p.full)&&!ORDERS.test(p.full))?'manner':KEEP.test(p.t)||KEPT_THING.test(p.t)||!reads&&!/\d/.test(p.t)&&SAID_TO_STAY.test(p.t)?'keep':!reads&&LEFT_ALONE.test(p.t)?(/حذف|شيل|لغي|زيل|الغاء|ازاله/.test(p.t)?'manner':'keep'):
-      new RegExp('^(?:'+REASON_WORDS+')(?![ء-ي])').test(p.t)?'manner':
+      A_REASON.test(p.t)?'manner':
       reads?(new RegExp(word('(?:ال)?(?:'+COLOUR+')')).test(p.t)||(STATES_NUMBER.test(p.t)&&!COURT.test(p.t)&&!/شارع/.test(p.t))||PLACES_ROOMS.test(p.t.replace(NO_ROOF,' '))&&!UNWANTED_THERE.test(p.t)?'ask':'read'):
       BARE_VERB.test(p.t)||EDIT_MANNER.test(p.t)?'manner':/^[\d\s×x*.متر]+$/.test(p.t)?'read':
       PURPOSE.test(p.t)&&!ASKS.test(p.t.replace(PURPOSE_WORDS,' '))?'manner':ASKS.test(p.t)?'ask':purpose?'manner':'unknown';
     if(p.part==='ask'&&!reads&&onlySpokenOf(p.t)) p.part='left';
     p.lift=liftOrder(p.t,out[out.indexOf(p)-1],t.slice(out[out.indexOf(p)-1]?.end??0,p.start));
     // «شيل المصعد وحطه عند المدخل»: taken from its place to another, not taken away. No move is drawn here, and he is told so.
-    const from=out[out.indexOf(p)-1];
+    // A reason between the two does not part them: «شيل المصعد لأن مكانه غلط وحطه عند المدخل».
+    let at=out.indexOf(p)-1; while(at>0&&['manner','unknown'].includes(out[at].part)&&!out[at].lift) at--;
+    const from=out[at];
     if(p.lift==='off'&&MOVED.test(p.t)) { p.lift=undefined; p.part='ask'; }
-    else if(from?.lift==='off'&&(MOVES_IT.test(p.t)||GOES_THERE.test(p.t))) { from.lift=undefined; from.part='ask'; from.court=undefined; p.lift=undefined; p.part='ask'; }
+    else if(from?.lift==='off'&&!A_REASON.test(p.t)&&(MOVES_IT.test(p.t)||GOES_THERE.test(p.t)||spokenAgain(p.t))) { from.lift=undefined; from.part='ask'; from.court=undefined; p.lift=undefined; p.part='ask'; }
     if(p.lift&&['ask','left','unknown'].includes(p.part)) p.part='read';
     // «ولا تلمس الدرج والمصعد», «مع الحفاظ على الغرف والممرات»: the second is kept with the first.
     const kept=out[out.indexOf(p)-1];
@@ -217,6 +227,8 @@ export function changeParts(text) {
     if(['ask','left'].includes(first?.part)&&CORE_THING.test(first.t)&&(p.thing||(p.part==='manner'&&ALREADY.test(p.t)))) { first.part=p.part; if(p.thing) first.thing=first.t; }
     purpose=p.part==='manner'||p.part==='unknown'?purpose||PURPOSE.test(p.t):PURPOSE.test(p.t);
   }
+  // «احذف المصعد وكبّر المدخل»: the lift goes, and what size the other takes he does not say. It is not done, so it is named as not done.
+  if(out.some(p=>p.lift)&&!out.some(p=>p.court&&/\d/.test(p.t))) for(const p of out) if(p.part==='read'&&!p.lift&&NO_SIZE_SAID.test(p.t)&&!new RegExp(SIDES).test(p.t)) { p.part='ask'; p.court=undefined; }
   return out;
 }
 /* The normalized text with the greetings, the reasons and what is to stay left out, so that no reader

@@ -1,4 +1,5 @@
 import { briefWithChange, designerTakes, doablePart } from '../core/local-apartment.mjs';
+import { splitChange } from '../core/written-change.mjs';
 /* The visitor's one confirmation card, in the studio and in the simplified view.
    «فهمنا: …» before anything is drawn (owner decision 2): one tap on «ارسم» draws exactly the
    model summarised here; «عدّل» returns to the description. The same card asks for a missing
@@ -201,7 +202,13 @@ export const copySteps = (text, write) => [{ text: 'انسخ الوصف', press:
 export const DESIGNER_STEP = { id: 'guestDesignerInvite', text: 'صمّم بالذكاء الاصطناعي (تسجيل مجاني)', href: '/?signin=1&signup=1' };
 // A note beside a change that was made names what it left out (core/written-change.mjs changeNote).
 export const undoneIn = note => /لا يشمل هذا التعديل|نفّذنا من /.test(note);
-const holds = (text, words) => { const bare = s => s.replace(/[\s،,؛;]+/g, ''); return bare(text).includes(bare(words)); };
+// Whole parts between the marks and lines, not letters: «أضف دور» does not stand in «أضف دورة مياه في السطح». A comma may have come between two of its
+// words (core/written-change.mjs withChange).
+const partsOf = text => splitChange(text).join('\n').split(/[،,؛;\n]+/).map(part => part.trim().split(/\s+/).join(' ')).filter(Boolean);
+const holds = (text, words) => {
+  const own = partsOf(words).join(' '), box = partsOf(text);
+  return !!own && box.some((part, from) => { let run = ''; return box.slice(from).some(next => { run += (run && ' ') + next; return run === own; }); });
+};
 /* The refused changes this page wrote in the box that he has left there. */
 export const stillThere = (box, changes) => changes.filter(one => holds(box, one));
 /* The ways on from a change the free draft does not make: the part of it that it can, when there is one, then a new

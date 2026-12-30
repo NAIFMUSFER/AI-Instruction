@@ -83,6 +83,12 @@ async function waysOn(browser,size){
  const both=await page.evaluate(()=>document.getElementById('descText').value);
  assert.ok(both.includes('كبّر المجلس')&&both.includes('أضف مسبح على السطح')&&both.split('التعديل المطلوب').length===2&&both.split('كبّر المجلس').length===2,at('the earlier refused change is not lost: '+both));
  await refused('كبّر المجلس',/لا يشمل هذا التعديل/,[NEW_BRIEF,DESIGNER]);
+ // One change that begins with the letters of another is not that other one: «أضف دور» was lost beside «أضف دورة مياه في السطح».
+ await refused('أضف دور',/لا يشمل هذا التعديل/,[NEW_BRIEF,DESIGNER]);await page.locator('#guestWriteNew').click();
+ await dialog('أضف دورة مياه في السطح');await page.locator('#guestRevisionError').waitFor({state:'visible'});await page.waitForTimeout(300);await page.locator('#guestRevisionNext button').filter({hasText:NEW_BRIEF}).click();
+ const parts=(await page.evaluate(()=>document.getElementById('descText').value)).split(/[،\n]/).map(part=>part.replace('التعديل المطلوب:','').trim());
+ assert.deepEqual(['أضف دور','أضف دورة مياه في السطح'].map(one=>parts.filter(part=>part===one).length),[1,1],at('both changes stand, each once: '+parts.join(' | ')));
+ await refused('كبّر المجلس',/لا يشمل هذا التعديل/,[NEW_BRIEF,DESIGNER]);
  // «احذف المصعد» alone is a change this draft makes, and what it asks nothing of needs no way on.
  await write(page,'احذف المصعد');await page.waitForFunction(()=>!JSON.stringify(window.ACS.exportModel().floors).includes('مصعد'));assert.match(await said(page),/لإعادته اكتب «أضف مصعد»/);
  // What ACS does not draw at all is not sold: the description is the way on.

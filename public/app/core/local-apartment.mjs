@@ -13,7 +13,7 @@ import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 import { roomMinimums } from '../generated/requirement-metrics.mjs';
 import { A_LIFT, THING, asksBeyond, liftAsked, changeParts, changeWords, normalize, otherEntrance, splitChange, withChange, ITS_OWN, SIDE_THEN_USE, TAKES_IT, withoutElsewhere } from './written-change.mjs';
 import { closedMessage, closedRequest, namedType } from './building-type.mjs';
-import { besidesHomes } from './said-parts.mjs';
+import { besidesHomes, saidParts } from './said-parts.mjs';
 import { sampleKind } from './villa-sample.mjs';
 export { apartmentDoorPairs };
 // The setbacks a brief states: read in plot-rules.mjs, which the member page's plot rules share.
@@ -1300,25 +1300,28 @@ const coreLabel={stair:'الدرج',lift:'المصعد',core:'نواة الدر�
 // say it as «بدون مصعد» does (review 51). A second lift or one for goods, and words that keep it («لا تلمس المصعد», «ما نستغني عن المصعد»), do not.
 const ANOTHER_LIFT=new RegExp('(?:ال)?'+A_LIFT+'\\s+(?:ال|لل|ل)?(?:خدمه|خدمات|بضاعه|بضائع|عفش|اثاث|شحن|سيارات|طعام|ثاني|اخر|اضافي)(?![ء-ي])|(?<![ء-ي])(?:ال)?مصعد(?:ين|ان)(?![ء-ي])','g');
 const KEPT_LIFT=new RegExp('(?<![ء-ي])[وف]?(?:لا|ما|لن|بدون|اياك|ممنوع)\\s+(?:(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?قدر|يمكن|ممكن|ودي)\\s+)?[اتني]?ت?(?:حذف|شيل|لغي|زيل|لمس|مس|غير|تغير|عدل|نقل|حرك|نس[ىي]?|ستغن[ىي]?|الغاء|ازاله)[ء-ي]*\\s+(?:عن\\s+)?(?:ال)?'+A_LIFT,'g');
-// The refusal and the lift stand in one clause: «قبو: لا⏎مصعد: نعم», «قبو: لا مصعد: نعم» and «مصعد واحد، مو لازم قبو» keep it (second look, 2026-12-30).
-// Its own yes is the whole answer: «عمارة بدون مصعد: 3 أدوار» and «بدون مصعد: مطلوب شقتين» go on to something else (third look, 2026-12-30).
-const IN_LINE='[^\\S\\n]+', YES_TO_IT='[^\\S\\n]*[:=][^\\S\\n]*(?:(?:نعم|ايوه|ايه|اي|يس|واحد|مطلوب|ضروري|لازم|موجود|يوجد|فيه|نبيه?|[1-9])(?=[^\\S\\n]*(?:$|[\\n،,.؛;!/|•·\\t–—-]))|(?:نعم|ايوه|واحد|مطلوب|ضروري|موجود|يوجد)(?='+'[^\\S\\n]+(?:ال)?[ء-ي]+(?:[^\\S\\n]+(?:ال)?[ء-ي]+)?[^\\S\\n]*[:=]))', ITS_YES='(?!'+YES_TO_IT+')';
-const NO_LIFT=new RegExp('(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|دون|لا\\s+(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج)|عدم\\s+وجود|خالي(?:ه)?\\s+من)'+IN_LINE+'(?:في(?:ها|ه)?\\s+(?:(?:ال)?(?:مبنى|عماره|بنايه)\\s+)?)?(?:اي\\s+)?(?:ال)?'+A_LIFT+'(?![ء-ي])'+ITS_YES
-  +'|(?<![ء-ي])ال'+A_LIFT+IN_LINE+'(?:[^\\s،,.؛;:]+'+IN_LINE+')?'+NOT_NEEDED+'(?![ء-ي])(?!'+IN_LINE+'(?:'+THING+')(?![ء-ي]))'
-  +'|(?<![ء-ي])'+A_LIFT+IN_LINE+'(?:[^\\s،,.؛;:]+'+IN_LINE+')?'+NOT_NEEDED+'(?![ء-ي])(?!'+IN_LINE+'(?:ال)?(?:'+THING+')(?![ء-ي]))','u');
-// «مصعد: نعم»: asked for by name, whatever stands before it. «مصعد واحد مو ضروري قبو»: what is not needed is named after it.
-const LIFT_YES=new RegExp('(?<![ء-ي])(?:ال)?'+A_LIFT+YES_TO_IT,'u');
-const LIFT_THEN_NO=new RegExp('(?<![ء-ي])'+A_LIFT+IN_LINE+'(?:[^\\s،,.؛;:]+'+IN_LINE+')?'+NOT_NEEDED+IN_LINE+'(?:ال)?(?:'+THING+')(?![ء-ي])','gu');
-// «القبو غير مطلوب - مصعد», «المسبح: لا يوجد / المصعد: يوجد»: a dash or a slash with blanks round it ends the clause where a thing and
-// its refusal stand before it, and after «بدون مصعد»; «بدون: مسبح - مصعد» is one list, and «المصعد - لا» its own answer.
-const PARTS_IT=/[^\S\n]+[/|•·–—-][^\S\n]+/g, REFUSED_BEFORE=new RegExp('(?:^|[\\n،,.؛;/|•·–—-])[^\\n،,.؛;/|•·–—-]*[ء-ي]{2,}[^\\n،,.؛;/|•·–—-]*?(?:[^\\S\\n]|[:=–—-])[^\\S\\n]*(?:لا(?:\\s+(?:يوجد|نبيه?|ابيه?|نريد|نحتاج))?|بدون|بلا|ملغي|مرفوض|ما\\s*(?:نبيه?|ابيه?|نحتاجه?|يحتاج|فيه)|'+NOT_NEEDED+')$','u');
-const NO_LIFT_BEFORE=new RegExp('(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|دون|(?:لا|ما)\\s*(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج|في(?:ها|ه)?))[^\\S\\n]+(?:ال)?'+A_LIFT+'$','u');
-const clausesOf=(said,lift=true)=>said.replace(PARTS_IT,(mark,at)=>{ const before=said.slice(Math.max(0,at-80),at); return REFUSED_BEFORE.test(before)||lift&&NO_LIFT_BEFORE.test(before)?'. ':mark; });
-function liftRuledOut(said) {
-  const t=clausesOf(said);
-  if(LIFT_YES.test(t)) return false;
-  const own=t.replace(ANOTHER_LIFT,' ').replace(KEPT_LIFT,' ').replace(LIFT_THEN_NO,' ');
-  return NO_LIFT.test(own)||ruledOutWords(own,'elevator')||liftAsked(own)==='off';
+// Read by the reader whose rows he sees under «هذا اللي فهمناه من وصفك»: what is drawn is what the page said it understood (fourth look, 2026-12-30).
+// `sure`: his words on it are a row of their own between marks («القبو غير مطلوب - مصعد»), not «والمصعد أيضا» nor an item under a refusal that names nothing.
+const NO_IN_ENGLISH=new RegExp('(?<![a-z])(?:no|without)\\s+(?:an?\\s+)?'+A_LIFT+'(?![a-z])'), AS_WELL=/(?<![ء-ي])(?:ايضا|كذلك|كمان|برضو|برضه|بعد|زيه|مثله|نفس\s+الشي)\s*$/, A_REFUSAL=new RegExp('(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|'+NOT_NEEDED+'|غير|(?:لا|ما)\\s*(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج)[ء-ي]*)(?![ء-ي])','u');
+const NAMES_ONE=new RegExp('(?<![ء-ي])[وفبل]{0,2}(?:ال|لل)?(?:'+THING+')(?![ء-ي])');
+function readerSays(text,names) {
+  const {parts,unread}=saidParts(text), rows=parts.filter(row=>names(row.quote)), [no,yes]=[true,false].map(off=>rows.some(row=>Boolean(row.negated)===off));
+  const line=at=>text.slice(text.lastIndexOf('\n',at-1)+1,(text+'\n').indexOf('\n',at));
+  const nameless=yes&&unread.some(left=>A_REFUSAL.test(left)&&!NAMES_ONE.test(left)&&rows.some(row=>line(row.start).includes(left)));
+  const parted=row=>row.negated?/^\s*(?:$|[\n،,.؛;!/|•·–—-])/.test(text.slice(row.end)):/[/|•·–—-]\s*$/.test(text.slice(0,row.start))&&!/^و/.test(row.quote)&&!AS_WELL.test(text.slice(row.start).split(/[\n،,.؛;!/|•·–—-]/,1)[0]);
+  // «فيها مصعد والمواقف: لا يوجد»: a refusal over more than the one thing is the shared reader's to divide (ruledOutWords).
+  const shared=no&&!yes&&rows.every(row=>row.ids.length>1);
+  return {says:no&&yes?'both':no?'off':yes?'on':'',shared:nameless||shared,sure:no!==yes&&!nameless&&rows.every(row=>row.ids.length===1&&parted(row))};
+}
+// «بدون درج قدام المصعد», «بدون غرفة مصعد»: a place or a part said by it is not the lift.
+const BY_THE_LIFT=new RegExp('(?<![ء-ي])[وفبل]?(?:ال)?(?:قدام|امام|مقابل|جنب|بجنب|بجانب|جوار|بجوار|عند|قرب|حول|خلف|ورا|وراء|يمين|يسار|تحت|فوق|غرفه|باب|ماكينه|بئر|بير|ضوضاء|صوت|ازعاج|انتظار)\\s+(?:ال)?'+A_LIFT+'(?![ء-ي])','g');
+const OWN_LIFT=new RegExp('(?<![ء-ي])[وفبل]{0,2}(?:ال|لل)?'+A_LIFT+'(?![ء-ي])'), ownLift=words=>OWN_LIFT.test(words.replace(ANOTHER_LIFT,' ').replace(BY_THE_LIFT,' '));
+// «عمارة سكنية المصعد غير مطلوب: 20 × 25 م»: a whole refusal, whatever the colon after it opens.
+const REFUSED_WHOLE=new RegExp('((?<![ء-ي])(?:ال)?'+A_LIFT+'\\s+'+NOT_NEEDED+')\\s*[:=]','g'), liftRead=said=>readerSays(said.replace(KEPT_LIFT,' ').replace(REFUSED_WHOLE,'$1.'),ownLift);
+// A change written after the description is read as a change (briefChoices): «شيل المصعد وحطه عند المدخل» takes none away here either.
+function liftRuledOut(brief) {
+  const said=splitChange(brief)[0], {says,shared}=liftRead(said);
+  return shared?ruledOutWords(said,'elevator'):says==='off'||!says&&NO_IN_ENGLISH.test(said);
 }
 // Rooms whose place the plan fixes, and where it puts them relative to the street.
 const roomPlaces=[
@@ -1945,8 +1948,8 @@ function buildRequestedApartment(t,form,options) {
   let flatRoomsSaid=null;
   if(options.said!==undefined) {
     // «بدون مصعد - 3 أدوار», «المسبح: غير مطلوب / المصعد: يوجد»: the mark ends the clause, and no doubt is left.
-    const ofLift=item=>/^(?:ال)?مصعد/.test(normalize(item.bare||item.word||'')), said=normalize(options.said), [parted,lifts]=[false,true].map(lift=>clausesOf(said,lift)), doubts=[parted,lifts].map(text=>unclearItems(text).map(item=>item.id));
-    const plain=item=>!item.others?.length&&(!doubts[0].includes(item.id)||ofLift(item)&&!doubts[1].includes(item.id)&&liftRuledOut(lifts));
+    const ofLift=item=>/^(?:ال)?مصعد/.test(normalize(item.bare||item.word||'')), said=normalize(options.said);
+    const plain=item=>{ const word=normalize(item.bare||item.word||'').replace(/^ال/,''); return !item.others?.length&&word&&/\s[/|•·–—-](?:\s|$)/.test(item.quote)&&(ofLift(item)?liftRead(said):readerSays(said,words=>words.includes(word))).sure; };
     const items=unclearItems(options.said).filter(item=>!(ofLift(item)&&later&&liftAsked(later)||plain(item))),unclear=items.filter(item=>item.how!=='rooms');
     flatRoomsSaid=items.find(item=>item.how==='rooms')?.quote??null;
     if(unclear.length) ask(unclear.map(unclearQuestion).join(' '),[]);

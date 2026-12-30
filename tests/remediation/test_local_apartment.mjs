@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { FIXED_DRAFT, SECOND_STAIR_FROM, SECOND_STAIR_LINE, apartmentAsDrawn, apartmentConfirmation, apartmentDoorPairs, apartmentFromBrief, apartmentFromRevision, askForCourt, apartmentSample, briefWithChange, designerTakes, doablePart } from '../../public/app/core/local-apartment.mjs';
-import { NO_BUILDING_NAMED, NO_FLATS_NAMED, changeNote, changeOf, changeParts, keepsDesigner, namesNoBuilding, overTheDrawn, statesProgram } from '../../public/app/core/written-change.mjs';
+import { NO_BUILDING_NAMED, NO_FLATS_NAMED, changeNote, changeOf, changeParts, keepsDesigner, leftUndone, namesNoBuilding, overTheDrawn, statesProgram, withChange } from '../../public/app/core/written-change.mjs';
 import { unclearItems, unclearQuestion } from '../../public/app/core/brief-program.mjs';
 import { decide, reviewBrief } from '../../public/app/core/brief-decisions.mjs';
 import { stairConnections, validateStairReport } from '../../public/app/core/stairs.mjs';
@@ -1452,6 +1452,20 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
     assert.equal(apartmentFromBrief(said.replace('، بدون مصعد',kept)).floors.level_1.rooms.filter(r=>r.role==='elevator').length,1,kept);
 }
 {
+  // The lift is read by the reader that shows the visitor his own words (core/said-parts.mjs), so the drawing and the page say one thing (fourth
+  // look, 2026-12-30): a thing refused beside it takes no lift away, a lift refused with it is not drawn, and where nobody can be sure he is asked.
+  const home='عمارة سكنية 20 × 25 م، ثلاثة أدوار، شقتين في كل دور', lifts=tail=>{ try { return apartmentFromBrief(home+tail).floors.level_1.rooms.filter(r=>r.role==='elevator').length; } catch(error) { return error.code; } };
+  const kept=['، فيها مصعد والحديقة غير مطلوبة','، ابي مصعد والسور غير مطلوب','، بمصعد والسور غير مطلوب','، المسبح لا وفيها مصعد','، بدون سور - درج ومصعد','، بدون بلكونات - مدخل ومصعد','، بدون قبو لكن درج ومصعد',' - مصعد - السور غير مطلوب - 3 غرف نوم',
+    '، المسبح: لا المصعد: نعم واحد فقط','، فيها مصعد والقبو: لا','، مع مصعد والملحق: غير مطلوب','، المسبح: لا ومع مصعد'];
+  for(const mark of [' - ',' / ',' | ',' • ',' – ','، ','\n','\n- ']) {
+    for(const no of ['غير مطلوب','لا','لا يوجد','مو لازم','ما نبيه']) kept.push(mark+'مصعد'+mark+'المسبح '+no);
+    for(const other of ['المسبح','السور','غرفة السائق']) for(const no of ['لا','غير مطلوب']) for(const yes of ['يوجد','نعم','مطلوب']) kept.push(mark+other+': '+no+mark+'المصعد: '+yes);
+  }
+  for(const tail of kept) assert.equal(lifts(tail),1,'the lift stays: '+tail);
+  for(const tail of ['، أشياء غير مطلوبة - مصعد - مسبح','، الأشياء اللي ما نبيها - مصعد - مسبح','، المسبح والمصعد غير مطلوبين','، بدون: مسبح - مصعد','، بدون مسبح أو مصعد',' - المصعد - لا',' - المصعد: لا - المسبح: يوجد',' / المصعد: غير مطلوب / الحديقة: نعم',' - بدون سور - بدون مصعد','، no elevator','، without lift']) assert.equal(lifts(tail),0,'no lift: '+tail);
+  for(const tail of [' - القبو غير مطلوب - والمصعد أيضا','، المسبح: لا - المصعد كذلك','، المسبح لا يوجد / والمصعد نفس الشي','، بدون قبو ومصعد']) assert.equal(typeof lifts(tail),'string','he is asked: '+tail);
+}
+{
   // Both layouts, every side of the entrance, from the smallest building to the largest: the lift's space goes half to each flat and
   // the flats stay equal. A room may be a little narrower than beside the lift (18 and 20 m wide, whose living column no longer gives the
   // core its width), never under its least clear size here, nor under what it had where that was less.
@@ -1510,8 +1524,15 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   for(const wish of ['ابي مطعم في الدور الأرضي','نبي محلات بالدور الأرضي','ابي مسبح على السطح']) assert.deepEqual([changeOf(wish,lifted),changeOf(wish,sample)],['sure',''],wish);
   for(const order of ['أضف مطعم في الدور الأرضي','غيّر الأرضي إلى محلات','احذف المصعد','بلاش مصعد','المدخل من الجنوب']) assert.equal(changeOf(order,sample),'sure',order);
   // Moving the lift is not taking it out: the draft cannot move it, and says so; the lift stays.
-  for(const move of ['شيل المصعد وحطه عند المدخل','شيل المصعد من جنب الدرج وحطه عند المدخل','المصعد شيله من جنب الدرج وحطه عند المدخل','شيل المصعد، حطه بالزاوية','شيل المصعد وخله جنب الدرج','انقل المصعد عند المدخل']) assert.throws(()=>apartmentFromRevision(move,lifted),/^Error: لا يشمل هذا التعديل: /,move);
-  for(const gone of ['شيل المصعد وحط مكانه غرفة','شيل المصعد وخلها درج بس']) assert.equal(liftWords(apartmentFromRevision(gone,lifted)),0,gone);
+  for(const move of ['شيل المصعد وحطه عند المدخل','شيل المصعد من جنب الدرج وحطه عند المدخل','المصعد شيله من جنب الدرج وحطه عند المدخل','شيل المصعد، حطه بالزاوية','شيل المصعد وخله جنب الدرج','انقل المصعد عند المدخل',
+    // Spoken of again after its removal: its place, another one, a wish for it, put back; a reason between the two parts them not (fourth look, 2026-12-30).
+    'شيل المصعد لأن مكانه غلط وحطه عند المدخل','شيل المصعد وغير مكانه','شيل المصعد وركب واحد عند المدخل','احذف المصعد وأعد إضافته عند المدخل','احذف المصعد، الأفضل يكون عند المدخل','شيل المصعد وابغاه قدام','شيل المصعد وابغاه في مكان ثاني','شيل المصعد وحط واحد أكبر','شيل المصعد وانقله','احذف المصعد وسو واحد للشقق','شيل المصعد، مكانه غلط، حطه جنب الدرج','احذف المصعد ورجعه','احذف المصعد وكبره','احذف المصعد وخله أكبر','احذف المصعد واجعله أصغر','احذف المصعد وابغاه برا العمارة','احذف المصعد وحط مصعد زجاجي','احذف المصعد، المفروض عند المدخل','احذف المصعد واعكسه','احذف المصعد وبدله بمصعد زجاجي','احذف المصعد واستبدله بواحد أصغر']) assert.throws(()=>apartmentFromRevision(move,lifted),/^Error: لا يشمل هذا التعديل: /,move);
+  for(const gone of ['شيل المصعد وحط مكانه غرفة','شيل المصعد وخلها درج بس','احذف المصعد وخله مخزن','احذف المصعد لأنه عند المدخل','احذف المصعد، مكانه عند المدخل ضيق','احذف المصعد والمدخل من الشرق','شيل المصعد وشيله من المخطط','احذف المصعد، ما له داعي','احذف المصعد وركب درج واحد','شيل المصعد وحط بداله مخزن','احذف المصعد، مكانه غلط','احذف المصعد وحول مكانه مخزن','احذف المصعد ووزع مساحته على الشقق','احذف المصعد وكبر الصالة','احذف المصعد، ما نحتاجه','احذف المصعد، يأخذ مساحة','احذف المصعد خلاص، الدرج يكفي']) assert.equal(liftWords(apartmentFromRevision(gone,lifted)),0,gone);
+  // Written after the description as his change, a move takes no lift away either; and what was not done beside the removal is named.
+  for(const move of ['شيل المصعد وحطه عند المدخل','شيل المصعد وانقله','احذف المصعد وضعه في الزاوية']) assert.equal(apartmentFromBrief(withChange('عمارة سكنية 20 × 25 م، ثلاثة أدوار، شقتين في كل دور',move)).floors.level_1.rooms.filter(r=>r.role==='elevator').length,1,move);
+  assert.throws(()=>apartmentFromBrief(withChange('عمارة سكنية 20 × 25 م، ثلاثة أدوار، شقتين في كل دور','احذف المصعد وأعد إضافته عند المدخل')),/مستبعد أم مطلوب/);
+  for(const left of ['كبر المدخل','كبر الفناء','وسع الحوش']) assert.equal(leftUndone('احذف المصعد و'+left),left);
+  assert.equal(leftUndone('احذف المصعد وكبر الفناء 5×6'),'');
   // A brief that said «بدون مصعد» and was given one by a later change is not told that none is drawn.
   const given=apartmentFromRevision('أضف مصعد',bare); assert.equal(shape(given),shape(lifted)); assert.equal(apartmentConfirmation(given).rows.some(row=>row.key==='lift'),false);
   assert.match(given.meta.acs_apartment.assumptions[1],/المصعد حيّز مقترح/);
