@@ -638,6 +638,7 @@ check('where a room does not open is no refusal of the room beside it', () => {
 
 // The ninth independent look (29 December).
 const inSight = (text, name) => saidParts(text).unread.some(line => line.includes(name));
+const seen = (text, name) => inSight(text, name) || saidParts(text).parts.some(p => p.quote.includes(name));
 check('whatever follows the «لا» under a name, the name is refused and what comes next is still wished for', () => {
   const answers = ['لا ما نبي', 'لا مو لازم', 'لا شكرا ما نحتاجه', 'مافي داعي', 'ما له داعي', 'الغوه', 'مستغنين عنه', 'خلاص ما نبيه', 'ما ابغاه', 'ما ودنا فيه', 'اكيد لا', 'لا حاليا', 'ما نحتاجه الحين'];
   for (const name of ['الملحق', 'ملحق', 'القبو', 'مسبح']) for (const answer of answers) for (const gap of ['\n', '\n\n']) {
@@ -1119,6 +1120,51 @@ check('a refused list under a word of a kind, a list whose last name is refused,
   }
   assert.ok(!ids(lead + 'تسوية الارض عليكم').includes('basement')); assert.ok(!saidParts(lead + 'تسوية الارض عليكم').parts.some(p => p.ids.includes('basement')));
   assert.ok(saidParts('فيلا دورين مع تسوية').parts.some(p => p.ids.includes('basement') && !p.negated));
+});
+
+check('a refused list ends where he turns, whatever words stand over it', () => {
+  const lead = 'فيلا دورين ارض 500 متر\n';
+  // «كماليات غير مطلوبة»، «المرافق اللي ما نبيها»، «غير مطلوب حاليا»: over names on one line, in brackets or on lines of their own
+  for (const title of ['كماليات غير مطلوبة', 'بعض المرافق غير مطلوبة', 'وفيه مرافق غير مطلوبة', 'المرافق اللي ما نبيها', 'الخدمات اللي ما نحتاجها', 'المرافق الغير مطلوبة', 'مرافق غير مطلوبة حاليا', 'غير مطلوب حاليا', 'ما نحتاج حاليا', 'المرافق التالية غير مطلوبة', 'لا نريد المرافق التالية', 'بدون مرافق', 'مرافق مستغنين عنها', 'مرافق ما تلزمنا', 'لن نحتاج'])
+    for (const tail of [': قبو، مسبح', ': قبو ومسبح', ':\n- قبو\n- مسبح', ' (قبو، مسبح)']) for (const after of ['', '\nمجلس كبير']) {
+      const text = lead + title + tail + after;
+      for (const name of ['قبو', 'مسبح']) assert.equal(read(text, name), 'no', text);
+      if (after) { assert.notEqual(read(text, 'مجلس كبير'), 'no', text); assert.ok(seen(text, 'مجلس كبير'), text); }
+    }
+  // «ترفيهيات ما نبيها»، «خارج النطاق»: words not all known here: shown whole, and never wished for
+  for (const title of ['ترفيهيات ما نبيها', 'الاضافات اللي مالها فايدة', 'خارج النطاق', 'المؤجل', 'مرافق نستغني عنها', 'استبعاد', 'ازالة', 'ما يهمنا وجود', 'المرافق المرفوضة من العائلة'])
+    for (const tail of [': قبو، مسبح', ':\n- قبو\n- مسبح', ' (قبو، مسبح)']) { const text = lead + title + tail; for (const name of ['قبو', 'مسبح']) { assert.notEqual(read(text, name), 'yes', text); assert.ok(seen(text, name), text); } }
+  // what he wants, and the facts, after the list on the same line
+  for (const list of ['مرافق غير مطلوبة: قبو، مسبح', 'غير مطلوب: قبو ومسبح', 'ما نبي (قبو، مسبح)']) {
+    for (const [after, name] of [['، الواجهة مودرن', 'الواجهة'], ['، الميزانية مليون', 'الميزانية مليون'], ['، الارض ٥٠٠ متر شارع شمالي', 'شارع شمالي'], ['، غرف النوم ٥', 'غرف النوم ٥'], ['، مجلس وصالة', 'صالة'], ['، والمطلوب: مصعد وملحق', 'ملحق'], [' لكن نبي مصعد', 'مصعد'], [' بس نبي ملحق', 'ملحق'], ['، ٣ مواقف', 'مواقف']]) {
+      const text = 'فيلا دورين، ' + list + after;
+      assert.equal(read(text, name), 'yes', text); for (const no of ['قبو', 'مسبح']) assert.equal(read(text, no), 'no', text);
+    }
+    assert.notEqual(read('فيلا دورين، ' + list + '، مجلس كبير', 'مجلس'), 'no', list);
+  }
+  for (const store of ['غير مطلوب: مسبح، مستودع', 'بدون: مسبح ومستودع', 'غير مطلوب:\n- مسبح\n- مستودع']) assert.equal(read(lead + store, 'مستودع'), 'no', store);
+});
+
+check('a wish after the refusal of a thing the page has no name for is a wish', () => {
+  const things = ['نافورة', 'خيمة', 'ديكورات', 'تشجير', 'أثاث', 'ساونا', 'ألواح شمسية', 'النافورة'];
+  for (const no of ['بدون', 'ما نبي', 'ما نحتاج', 'لا نريد', 'مو لازم', 'مانبي', 'من غير', 'شيلوا']) for (const thing of things) {
+    for (const turn of [' بس نبي ', ' لكن نبي ', ' ونبي ', ' نبي ', ' ولازم ', ' مع ', '، نبي ', '، ']) for (const [wish, name] of [['مصعد', 'مصعد'], ['ملحق', 'ملحق'], ['مجلس كبير', 'مجلس كبير']]) {
+      const text = 'فيلا دورين ارض 500 متر، ' + no + ' ' + thing + turn + wish;
+      assert.equal(read(text, name), 'yes', text); assert.ok(seen(text, thing), text);
+    }
+    for (const text of ['فيلا دورين، لازم مصعد، ' + no + ' ' + thing, 'فيلا دورين\nمصعد\n' + no + ' ' + thing]) { assert.notEqual(read(text, 'مصعد'), 'no', text); assert.ok(seen(text, 'مصعد'), text); }
+  }
+  // «لا نقبل فيلا بدون مصعد»: refused twice, it is what he wants: his words stay whole
+  for (const lead of ['لا نقبل', 'ما نقدر نعيش في', 'ما نبي', 'مانبي', 'مستحيل نسكن']) for (const home of ['فيلا', 'عمارة', 'بيت']) for (const without of ['بدون', 'بلا', 'من غير']) for (const name of ['مصعد', 'حوش']) {
+    const text = lead + ' ' + home + ' ' + without + ' ' + name;
+    assert.notEqual(read(text, name), 'no', text); assert.ok(seen(text, name), text);
+  }
+  assert.notEqual(read('المستأجرين ما يبون بدون مصعد', 'مصعد'), 'no');
+  assert.equal(read('المصعد ما نقدر نستغني عنه ابدا', 'المصعد'), 'yes');
+  // a limit is no refusal: «ما نبي أكثر من دورين»
+  for (const [text, name] of [['فيلا، ما نبي أكثر من دورين', 'دورين'], ['فيلا، ما نبي أقل من ٥ غرف نوم', '٥ غرف نوم'], ['ما نبي أكثر من مصعد', 'مصعد']]) assert.equal(read(text, name), 'yes', text);
+  // the building itself is his reason, and is not refused with the lift
+  for (const text of ['فيلا، المصعد مو لازم دورين بس', 'فيلا دورين، المصعد ما ابيه في المبنى', 'فيلا، المصعد مو ضروري البيت دورين']) { assert.equal(read(text, 'المصعد'), 'no', text); assert.equal(read(text, 'دورين'), 'yes', text); }
 });
 
 check('a very long description is read in a moment', () => {
