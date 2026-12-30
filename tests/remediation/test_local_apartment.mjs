@@ -1733,4 +1733,26 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   for(const fine of ['تمام','زين','حلو','طيب','ممتاز']) { assert.equal(read('احذف الفناء والمصعد '+fine),'lift -',fine); assert.equal(read('احذف المصعد والفناء '+fine),'none court',fine); }
   assert.equal(read('احذف المصعد والفناء'),'none -'); assert.equal(read('احذف المصعد تمام'),'none court');
 }
+{
+  // The ninth independent look (30 December): his answer settles the question however he adds it, a refusal of something else takes no lift away, and what he praises stays.
+  const draw=text=>apartmentFromBrief(text,{}), lifts=text=>draw(text).floors.level_1.rooms.filter(r=>r.role==='elevator').length, plan='عمارة سكنية 20 × 25 م، ثلاثة أدوار، شقتين في كل دور';
+  for(const doubt of ['أهم شيء المصعد والمسبح ما نبيه','نكتفي بالدرج','محد يستأجر بدون مصعد']) {
+    assert.throws(()=>draw(plan+'، '+doubt),/مطلوب أم مستبعد/,doubt);
+    for(const join of [' ','، ',' - ','. ','\n','\n- ']) for(const [answer,want] of [['مع مصعد',1],['بدون مصعد',0],['مع أسانسير',1],['بدون أسانسير',0]]) assert.equal(lifts(plan+'، '+doubt+join+answer),want,doubt+join+answer);
+    assert.equal(lifts(plan+'، '+doubt+' ومع مصعد'),1,doubt);
+    assert.throws(()=>draw(plan+'، '+doubt+'\nبدون مصعد\nمع مصعد'),/مطلوب أم مستبعد/,doubt);
+  }
+  for(const kept of ['درج ومصعد، ماله داعي ديكورات','يكون فيها مصعد، ما له داعي النافورة','مصعد، ما له داعي النافورة']) assert.equal(lifts(plan+'، '+kept),1,kept);
+  // A change: praise after a comma, a dash or «+», with a sign or another change after it.
+  const wide=plan.replace('20 × 25','24 × 28')+'، فناء 4×5', on=draw(wide), read=change=>{ const m=apartmentFromRevision(change,on), a=m.meta.acs_apartment; return [m.floors.level_1.rooms.some(r=>r.role==='elevator')?'lift':'none',a.courtyard?.rect_m?.slice(2).join('×')??'-',a.street_edge].join(' '); };
+  for(const join of ['، ',' - ',' + ','، و',' و']) for(const fine of ['تمام','زين','حلو','طيب','ممتاز','اوكي','ماشي','جميل']) for(const after of ['',' 👍','، شكرا']) {
+    assert.equal(read('احذف الفناء'+join+'المصعد '+fine+after),'lift - N',join+fine+after); assert.equal(read('احذف المصعد'+join+'الفناء '+fine+after),'none 4×5 N',join+fine+after);
+    assert.equal(leftUndone('احذف المصعد'+join+'الفناء '+fine+after),'',join+fine+after);
+  }
+  assert.equal(read('احذف الفناء والمصعد تمام والمدخل من الجنوب'),'lift - S'); assert.equal(read('المصعد تمام، احذف الفناء'),'lift - N'); assert.equal(read('احذف الفناء، المصعد'),'none - N'); assert.equal(read('احذف الفناء والمصعد 👍'),'none - N');
+  // Praised or found small, and then changed: a size is drawn, and without one the note tells that the court stayed.
+  for(const change of ['احذف المصعد، الفناء تمام، خله 5×5','احذف المصعد، الفناء صغير، خله 5×5','احذف المصعد والفناء جميل، كبّره إلى 5 × 5']) { assert.equal(read(change),'none 5×5 N',change); assert.equal(leftUndone(change),'',change); }
+  assert.equal(read('المدخل من الجنوب، الفناء جميل، كبره 5×5'),'lift 5×5 S');
+  for(const [change,plain] of [['احذف المصعد والفناء جميل، وسعه','none 4×5 N'],['المدخل من الجنوب، الفناء جميل، وسعه','lift 4×5 S']]) { assert.equal(read(change),plain,change); assert.match(changeNote(change,on,apartmentFromRevision(change,on)),/بقي الفناء 4 × 5 م/,change); }
+}
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');
