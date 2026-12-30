@@ -562,6 +562,8 @@ function understood(facts,parts){
     const n=best?digits(best.quotes.join(' ')):[];
     // the same measure, read: «20 × 25 م = 500 م²» stands in place of «أرض 20 في 25»
     if(best&&n.length&&best.quotes.length===1&&n.every(d=>digits(fact).includes(d))&&words(best.quotes[0]).length<=n.length+2)best.read=fact;
+    // the same words, with the note that he gave no unit
+    else if(best&&best.quotes.length===1&&fact.endsWith(' (الوحدة غير مذكورة)')&&words(best.quotes[0]).join(' ')===words(fact.slice(fact.indexOf(' · ')+3,fact.lastIndexOf(' ('))).join(' '))best.read=fact;
     else if(best&&share(best)>0)best.values.push(fact);
     else first.push(fact);
   }

@@ -901,6 +901,13 @@ check('nothing typed throws, whatever words, marks and figures stand together or
   const words = 'فيلا,دورين,ارض,٤٠٠,متر,٢٠,5,٥×٦,غرف,نوم,غرفة,السائق,مجلس,النساء,المسبح,قبو,القبو,ملحق,بدون,ما نبي,ما نبيهم,لا,غير,مطلوب,و,او,مع,الشارع,شمالي,كبير,نعم,عدد,دور,❌,المطلوب,مستغنين,عن,بس,لان,البيت,1,2'.split(',');
   const marks = [' ', ' ', ' ', '\n', '، ', '-', ' -', ' - ', '–', '/', ' / ', '|', '•', '\n-', '\n1- ', ': ', ':', '. ', '*', '(', ')', '؟ ', '!', ' + ', '\n\n', ' & ', '→', '"', '…'];
   for (let n = 0; n < 3000; n++) { let text = rnd() < 0.3 ? pick(marks) : ''; for (let i = 0, many = 1 + Math.floor(rnd() * 16); i < many; i++) text += pick(words) + pick(marks); saidParts(text); }
+  // and every description cut after each of its words, or begun at each of them
+  const texts = ['flats', 'home', 'work'].flatMap(name => fs.readFileSync(new URL('../reading/corpus/' + name + '.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line).text)).filter((x, n) => n % 6 === 0);
+  assert.ok(texts.length > 40);
+  for (const whole of [...texts, 'نبي درج بس من غير زخارف', 'بس مو المجلس ولا القبو', 'نبي مسبح بس مو ضروري الحين', 'المسبح مهم بس ما نبيه كبير ولا على الشارع']) {
+    const w = whole.split(/(?<=\s)/u).slice(0, 60);
+    for (let i = 1; i < w.length; i++) { saidParts(w.slice(Math.max(0, i - 9), i).join('')); saidParts(w.slice(i, i + 5).join('')); }
+  }
 });
 
 check('a size typed with a dash or a slash stays with its name, and a range with what it counts', () => {
@@ -1443,6 +1450,25 @@ check('how a thing need not be made, an answer with its reason, and a refusal in
   for (const wish of ['نبي المسبح', 'اهم شي المصعد', 'لا تنسون المصعد', 'يهمنا المسبح', 'نبي نكبر الملحق', 'المهم المسبح ضروري']) for (const next of ['غرفة خادمة', 'حوش كبير', 'مدخل مستقل']) {
     const text = 'نبي فيلا دورين ٤ غرف نوم ' + wish + ' مو لازم ' + next, thing = wish.match(/ال(?:مسبح|مصعد|ملحق)/u)[0]; assert.notEqual(read(text, thing), 'no', text); assert.notEqual(read(text, next), 'yes', text);
   }
+});
+check('what a thing need not be like ends there, sides said in words are figures, and «ولا» refuses its own thing (twenty-seventh look)', () => {
+  const rooms = [['و٤ غرف نوم ومجلس وصالة', ['غرف نوم', 'مجلس', 'صالة']], ['ثلاث غرف نوم وصالة ومطبخ', ['غرف نوم', 'صالة', 'مطبخ']], ['ومواقف سيارتين وغرفة خادمة', ['مواقف', 'غرفة خادمة']]];
+  for (const wish of ['نبي مسبح', 'المسبح مهم', 'فيلا دورين فيها مسبح']) for (const how of ['بس مو كبير', 'بس مو لازم يكون كبير', 'بس مو لازم نسويه الحين', 'لكن مو قدام', 'بس ما أبيه كبير', 'مو كبير', 'بس مو كبير ولا فخم']) for (const [list, names] of rooms) for (const tail of ['', '\nبدون قبو']) {
+    const text = wish + ' ' + how + ' ' + list + tail; for (const name of names) assert.equal(read(text, name), 'yes', text + ' :: ' + name);
+  }
+  for (const [text, name] of [['ابي بيت مو كبير ثلاث غرف نوم وصالة ومطبخ', 'مطبخ'], ['نبي حوش بس مو كبير وملحق ومسبح', 'ملحق'], ['نبي مسبح بس مو قدام ومجلس وصالة', 'مجلس'], ['فيلا دورين فيها مجلس وصالة ومطبخ وحديقة بس مو كبيرة ومواقف سيارتين وغرفة خادمة', 'غرفة خادمة']]) assert.equal(read(text, name), 'yes', text);
+  assert.ok(shown('نبي مسبح بس مو كبير و٤ غرف نوم').some(r => r.includes('مسبح بس مو كبير')));
+  // «عشرين في خمسة عشر» is 20 × 15, read like the figures
+  const sig = text => saidParts(text).parts.map(p => p.ids.join('+') + p.negated).join('|') + saidParts(text).unread.length;
+  for (const [said, figures] of [['عشرين في خمسة عشر', '20 في 15'], ['خمسة عشر في عشرين', '15 في 20'], ['خمسة وعشرين في ثلاثين', '25 في 30'], ['عشرة في ثمانية عشر', '10 في 18']]) for (const before of ['ارض ', 'عندي ارض ', 'مجلس ', 'مستودع ', 'نبي فيلا دورين ما نبي قبو ارض ']) for (const after of ['', ' الشارع شمالي', ' متر', ' ابي فيلا دورين', ' خمس غرف نوم', ' ما نبي قبو', '، ٤ غرف نوم']) assert.equal(sig(before + said + after), sig(before + figures + after), before + said + after);
+  for (const [text, asked] of [['ارض عشرين في خمسة عشر ابي فيلا دورين', '20 × 15'], ['ارض خمسة عشر في ثلاثين ابي فيلا دورين', '15 × 30'], ['ارض عشرين في خمسة ابي فيلا دورين', '20 × 5']]) assert.ok(reviewBrief(text).questions.some(q => q.label.includes(asked)), text + ' :: ' + reviewBrief(text).questions.map(q => q.label));
+  assert.equal(shown('عندي ارض عشرين في ثلاثين الشارع شمالي').filter(r => r.startsWith('الأرض')).length, 1);
+  assert.ok(shown('عمارة خمسة عشر شقة').includes('الشقق · خمسة عشر شقة'));
+  // each «ولا» refuses its own thing, and what he counts after it he wants
+  for (const no of ['ما نبي', 'بدون', 'لا نبي', 'ما نحتاج']) for (const nor of [' ولا ', ' ولا نبي ']) for (const [more, names] of [['ومواقف سيارتين', ['مواقف']], ['ومواقف سيارتين وغرفة خادمة', ['مواقف', 'غرفة خادمة']], ['و٤ غرف نوم', ['غرف نوم']], ['ومجلس وصالة ومطبخ', ['مجلس', 'صالة', 'مطبخ']]]) {
+    const text = 'فيلا دورين ' + no + ' ملحق' + nor + 'قبو ' + more; for (const name of names) assert.equal(read(text, name), 'yes', text + ' :: ' + name); for (const name of ['ملحق', 'قبو']) assert.equal(read(text, name), 'no', text + ' :: ' + name);
+  }
+  assert.equal(read('ما نبي قبو ولا ملحق ومسبح', 'مسبح'), 'no');
 });
 check('a refusal under a condition, and what another house has, are shown whole and asked about', () => {
   const alone = (text, said) => { const r = saidParts(text); assert.ok(r.unread.includes(said), text + ' :: ' + JSON.stringify(r.unread)); return r; };

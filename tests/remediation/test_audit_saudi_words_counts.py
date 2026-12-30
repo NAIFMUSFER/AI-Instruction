@@ -296,6 +296,16 @@ class ReadingSlips(unittest.TestCase):
         for brief, sides in (("صالة خمسة ونص في أربعة", [5.5, 4.0]), ("مطبخ ثلاثة وربع في أربعة", [3.25, 4.0])):
             self.assertEqual([r["sides"] for r in rows(brief, "stated_room_size_m")], [sides], brief)
 
+    def test_eleven_to_nineteen_are_one_side(self):
+        """«عشرين في خمسة عشر» was held as a plot of 20 × 5 m (30 December)."""
+        for brief, sides in (("أرض عشرين في خمسة عشر متر", [20, 15]), ("أرضي خمسة عشر في عشرين", [15, 20]),
+                             ("ارض خمسطعش في ثلاثين متر", [15, 30]), ("ارض اثني عشر في ثمانية عشر", [12, 18]),
+                             ("ارض عشرين في خمسة متر", [20, 5]), ("ارض خمسة وعشرين في ثلاثين متر", [25, 30])):
+            self.assertEqual([r["sides"] for r in rows(brief, "stated_plot_m")], [sides], brief)
+        for brief, sides in (("صالة خمسة في خمسة عشر", [[5.0, 15.0]]), ("صالة خمسة في خمسة وعشرين", []),
+                             ("مجلس خمسطعش في اثنعش", [[15.0, 12.0]]), ("صالة عشرة في اثني عشر ونص", [[10.0, 12.5]])):
+            self.assertEqual([r["sides"] for r in rows(brief, "stated_room_size_m")], sides, brief)
+
     def test_a_size_in_feet_or_words_is_in_the_brief_for_the_card(self):
         def program(w, d):
             return {"levels": [{"units": [{"rooms": [{"role": "bedroom", "name": "غرفة نوم", "width_m": w, "depth_m": d}]}]}]}

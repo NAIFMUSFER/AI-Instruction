@@ -252,18 +252,35 @@ def _count(value):
     return int(value) if value.isdigit() else _WORDS.get(value)
 
 
+# «عشرين في خمسة عشر» is 20 × 15 m, «خمسطعش» as he says it; never its first word alone. brief-program.mjs (TEENS) reads the same.
+_TEENS = ((r"ا?حد[اي]?", 11), (r"اثن[اي]|اثنت[اي]|ا?ثن|اطن", 12), (r"ثلا?ث?ه?", 13), (r"اربعه?", 14), (r"خمسه?", 15),
+          (r"ست?ه?", 16), (r"سبعه?", 17), (r"ثما?ن(?:يه?)?", 18), (r"تسعه?", 19))
+_TEEN = r"(?:(?:" + "|".join(w for w, _ in _TEENS) + r")(?:\s+عشره?|[تط]?عشر?))"
+_TEEN_VALUES = tuple((re.compile(r"(?:" + w + r")(?:\s+عشره?|[تط]?عشر?)"), n) for w, n in _TEENS)
+_TENS_SAID = r"(?:عشر|ثلاث|اربع|خمس|ست|سبع|ثمان|تسع)(?:ون|ين)"
+
+
+def _teen(word):
+    """11 to 19 when ``word`` says one of them in words, else None."""
+    return next((n for said, n in _TEEN_VALUES if said.fullmatch(word)), None)
+
+
 # A side said in words, as the owner speaks it (G-55): «خمسة ونص في أربعة» is 5.5 × 4,
 # «5 وربع» is 5.25. brief-program.mjs (SIDE) reads the same words.
 _HALF = {"نص": 0.5, "نصف": 0.5, "ربع": 0.25}
 # FB-05 (D1-06): a side may carry the decimal comma the owner types, «٥،٧٥» or «5,75» (one or two
 # digits after it, no space), read as 5.75. A thousands comma («1,200») is not one.
-SIDE = (r"(?:\d+(?:\.\d+|[،,]\d{1,2}(?!\d))?|(?<![\w])(?:" + _WORD + r")(?![\w]))(?:\s+و\s*(?:نصف|نص|ربع)(?![\w]))?")
+SIDE = (r"(?:\d+(?:\.\d+|[،,]\d{1,2}(?!\d))?|(?<![\w])(?:" + _TEEN + r"|(?:" + _WORD + r")(?!\s+(?:عشر|و\s*"
+        + _TENS_SAID + r"(?![\w]))))(?![\w]))(?:\s+و\s*(?:نصف|نص|ربع)(?![\w]))?")
 
 
 def _side(value):
     """The metres of a side SIDE matched: «5.5»، «خمسه ونص» (5.5)، «اربعه وربع» (4.25)."""
-    head, _, tail = value.strip().partition(" ")
-    base = float(head.replace("،", ".").replace(",", ".")) if head[:1].isdigit() else float(_WORDS[head])
+    value = value.strip()
+    teen = re.match(_TEEN + r"(?![\w])", value)
+    head, _, tail = (teen.group(0), "", value[teen.end():].strip()) if teen else value.partition(" ")
+    base = (float(head.replace("،", ".").replace(",", ".")) if head[:1].isdigit()
+            else float(_teen(head) if teen else _WORDS[head]))
     tail = tail.strip().lstrip("و").strip()
     return base + _HALF.get(tail, 0.0)
 
@@ -891,7 +908,7 @@ _PLOT_GAP = (r"(?:(?![،,]|(?<![\w])وال(?!تي|ذي|مقاس|ابعاد|مس�
 # never a plot. Keep this out of _PLOT_GAP so no distant room pair is picked up.
 _PLOT_TENS = {"عشر": 20, "ثلاث": 30, "اربع": 40, "خمس": 50, "ست": 60, "سبع": 70, "ثمان": 80, "تسع": 90}
 _TENS = r"(?:" + "|".join(_PLOT_TENS) + r")(?:ون|ين)"
-_PLOT_DIM = r"(?:" + NUM + "|(?:(?:" + _WORD + r")\s+و\s*)?" + _TENS + "|" + _WORD + ")"
+_PLOT_DIM = r"(?:" + NUM + "|(?:(?:" + _WORD + r")\s+و\s*)?" + _TENS + "|" + _TEEN + "|(?:" + _WORD + r")(?!\s+عشر))"
 _PLOT_UNIT = r"(?:سم|سنتيمتر|cm|centimet(?:er|re)s?|مم|مليمتر|mm|millimet(?:er|re)s?|م|متر|مترا|امتار|m|met(?:er|re)s?)"
 _METRE_AFTER = re.compile(r"\s*(" + _PLOT_UNIT + r")(?![\w²2])", re.I)
 _DIRECT_PLOT = re.compile(_B + r"(?:و?ارضي|" + _PLOT_WORD + r"|plot|site)" + _E
@@ -906,6 +923,8 @@ _DIRECT_PLOT = re.compile(_B + r"(?:و?ارضي|" + _PLOT_WORD + r"|plot|site)" 
 def _plot_value(word):
     if word[:1].isdigit():
         return float(word)
+    if _teen(word):
+        return _teen(word)
     parts = re.split(r"\s+و\s*", word)
     return sum(_WORDS.get(p) or _PLOT_TENS[p[:-2]] for p in parts)
 
