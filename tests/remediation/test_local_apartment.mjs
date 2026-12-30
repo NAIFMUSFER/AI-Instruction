@@ -1533,6 +1533,11 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
   assert.throws(()=>apartmentFromBrief(withChange('عمارة سكنية 20 × 25 م، ثلاثة أدوار، شقتين في كل دور','احذف المصعد وأعد إضافته عند المدخل')),/مستبعد أم مطلوب/);
   for(const left of ['كبر المدخل','كبر الفناء','وسع الحوش']) assert.equal(leftUndone('احذف المصعد و'+left),left);
   assert.equal(leftUndone('احذف المصعد وكبر الفناء 5×6'),'');
+  // Nothing of it was done, and the answer does not say that a part of it was.
+  { const court=apartmentFromBrief('عمارة سكنية 24 × 28 م، ثلاثة أدوار، شقتين في كل دور، فناء 4×5'), note=(text,on)=>changeNote(text,on,apartmentFromRevision(text,on));
+    assert.match(note('احذف المصعد وكبر المدخل',court),/لا يشمل هذا التعديل: «كبر المدخل»/); assert.doesNotMatch(note('احذف المصعد وكبر المدخل',court),/نفّذنا من/);
+    assert.match(note('احذف المصعد وكبر الفناء',court),/بقي الفناء 4 × 5 م\. لتغييره اكتب مقاسه/); assert.doesNotMatch(note('احذف المصعد وكبر الفناء',court),/لا يشمل/);
+    assert.match(note('احذف المصعد وكبر الفناء',lifted),/لا يشمل هذا التعديل: «كبر الفناء»/); }
   // A brief that said «بدون مصعد» and was given one by a later change is not told that none is drawn.
   const given=apartmentFromRevision('أضف مصعد',bare); assert.equal(shape(given),shape(lifted)); assert.equal(apartmentConfirmation(given).rows.some(row=>row.key==='lift'),false);
   assert.match(given.meta.acs_apartment.assumptions[1],/المصعد حيّز مقترح/);

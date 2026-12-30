@@ -228,7 +228,7 @@ export function changeParts(text) {
     purpose=p.part==='manner'||p.part==='unknown'?purpose||PURPOSE.test(p.t):PURPOSE.test(p.t);
   }
   // «احذف المصعد وكبّر المدخل»: the lift goes, and what size the other takes he does not say. It is not done, so it is named as not done.
-  if(out.some(p=>p.lift)&&!out.some(p=>p.court&&/\d/.test(p.t))) for(const p of out) if(p.part==='read'&&!p.lift&&NO_SIZE_SAID.test(p.t)&&!new RegExp(SIDES).test(p.t)) { p.part='ask'; p.court=undefined; }
+  if(out.some(p=>p.lift)&&!out.some(p=>p.court&&/\d/.test(p.t))) for(const p of out) if(p.part==='read'&&!p.lift&&NO_SIZE_SAID.test(p.t)&&!new RegExp(SIDES).test(p.t)) { p.part='ask'; p.court=undefined; p.reads=false; }
   return out;
 }
 /* The normalized text with the greetings, the reasons and what is to stay left out, so that no reader
@@ -299,6 +299,7 @@ export function changeNote(text,before,after,ask=his=>'أضف فناء '+(his?hi
   // names the one this page had assumed.
   const courtOf=model=>model?.meta?.acs_apartment?.courtyard?.rect_m?.slice(2), court=courtOf(after);
   const courtLeft=court&&String(court)===String(courtOf(before))&&parts.some(p=>p.part!=='keep'&&!(p.part==='ask'&&p.elsewhere)&&COURT.test(p.t)&&!/\d\s*(?:متر|م)?\s*(?:[×x*]|في)\s*\d/.test(p.t));
+  const ofCourt=p=>courtLeft&&p.part==='ask'&&!p.elsewhere&&NO_SIZE_SAID.test(p.t)&&COURT.test(p.t), notDone=beyond.filter(p=>!ofCourt(p));   // told with the court's own size
   const rooms=(model,other)=>JSON.stringify(roomsIn(model,other).map(room=>[room.id,room.rect]));
   const gone=!court&&courtOf(before);
   // What is taken away is always told, with the way back: a sentence read wrongly costs him one line.
@@ -309,9 +310,9 @@ export function changeNote(text,before,after,ask=his=>'أضف فناء '+(his?hi
     kept.some(p=>!p.thing)&&rooms(before,after)!==rooms(after,before)?'بقيت مقاسات المبنى وأدواره وشققه كما هي، وتغيّر توزيع الغرف مع '+why+'.':'',
     courtLeft?'بقي الفناء '+court.join(' × ')+' م. '+(parts.some(p=>COURT.test(p.t)&&TAKES_IT.test(p.t)&&!NOT_TAKEN.test(p.t))?'لحذفه اكتب «احذف الفناء».':'لتغييره اكتب مقاسه الصافي وحده.'):'',
     !court&&!courtOf(before)&&parts.some(p=>NONE_HERE.test(p.t))?'لا يوجد فناء في هذا المبنى.'+(ask()?' لإضافته اكتب «'+ask()+'».':''):'',
-    beyond.length?'لا يشمل هذا التعديل: '+quote(beyond)+'، فلم نغيّر بسببه شيئًا.':'',
+    notDone.length?'لا يشمل هذا التعديل: '+quote(notDone)+'، فلم نغيّر بسببه شيئًا.':'',
     partly.length?'نفّذنا من '+quote(partly)+' ما يخص جهة المدخل أو الفناء فقط.':'',
-    asked.length?'هذا التعديل للفناء الداخلي وجهة المدخل والمصعد فقط، ولغيرها اكتب وصفًا جديدًا.':'',
+    asked.some(p=>!ofCourt(p))?'هذا التعديل للفناء الداخلي وجهة المدخل والمصعد فقط، ولغيرها اكتب وصفًا جديدًا.':'',
     unknown.length?'لم نفهم من كلامك: '+quote(unknown)+'، فلم نغيّر بسببه شيئًا.':''].filter(Boolean).join(' ');
 }
 
