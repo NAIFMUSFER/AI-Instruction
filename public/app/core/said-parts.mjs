@@ -112,7 +112,7 @@ const SURE_NO = /^(?:لا|لا (?:شكرا|ابدا|حاجه|داعي)|ما (?:�
 // «لا ما نبي»، «لا مو لازم»، «مافي داعي»، «خلاص ما نبيه»، «شيلوه»: a refusal and nothing else, however he puts it. Every
 // word must be one of these: «لا لازم» can be a yes, «ما ابي شي معقد» speaks of the design.
 const NO_WORD = '(?:(?:انس(?:و|ا)?|انسي)(?:ه|ها|هم|هما)|لاا*|ما|مو|موب|مب|مش|مهو|مهوب|ماهو|ماهي|ليس|غير|بدون|بلا|ابدا?|كلا|no|ما(?:في|فيه|فيها|له|لها|لهم|يحتاج|يلزم)|(?:ما)?(?:[انتي]?(?:بي|بغي|بغا|با|ريد|حتاج|فضل|رغب)|ودي|ودنا)(?:ه|ها|هم|هما|هن)?|(?:الغ|شيل|احذف|استبعد|كنسل)(?:و|ي)?(?:ه|ها|هم|هما)|مستغني(?:ن)?|ملغ(?:ي|يه|يين|اه)|(?:مستبعد|مرفوض|ممنوع|محذوف)(?:ه|ين|ات)?)';
-const NO_MORE = '(?:في|فيه|فيها|فيهم|به|بها|بهم|عنه|عنها|عنهم|عنهما|ا?له|ا?لها|ا?لهم|لهما|داعي|حاجه|لزوم|لزمه|لازم(?:ه|ين)?|يلزم|ضروري(?:ه|ين|ات)?|مطلوب(?:ه|ين|ات)?|مهم(?:ه|ين)?|مرغوب(?:ه|ين)?|موجود(?:ه|ين|ات)?|يوجد|محتاج(?:ين)?(?:ه|ها|هم)?|تم|الغا[ءيؤو]?(?:ه|ها|هم)|والله|شكرا|مشكور(?:ين)?|يعطيك(?:م)?|العافيه|نهاييا?|تماما|مطلقا|حاليا|الحين|هالحين|الان|اكيد|طبعا|خلاص|بصراحه|صراحه|احنا|يا|ياخي|بالمره|كلش|كلهم|كلها|هذا|هذي|هذه|هذول|هذولا|الاثنين|الثنين|جميعا)';
+const NO_MORE = '(?:في|فيه|فيها|فيهم|به|بها|بهم|عنه|عنها|عنهم|عنهما|ا?له|ا?لها|ا?لهم|لهما|داعي|حاجه|لزوم|لزمه|لازم(?:ه|ين)?|يلزم|ضروري(?:ه|ين|ات)?|مطلوب(?:ه|ين|ات)?|مهم(?:ه|ين)?|مرغوب(?:ه|ين)?|موجود(?:ه|ين|ات)?|يوجد|محتاج(?:ين)?(?:ه|ها|هم)?|تم|الغا[ءيؤو]?(?:ه|ها|هم)|والله|شكرا|مشكور(?:ين)?|يعطيك(?:م)?|العافيه|نهاييا?|تماما|مطلقا|حاليا|الحين|هالحين|الان|اكيد|طبعا|خلاص|بصراحه|صراحه|احنا|يا|ياخي|بالمره|كلش|كلهم|كلها|الاثنين|الثنين|هذا|هذي|هذه|هذول|هذولا|الاثنين|الثنين|جميعا)';
 const ONLY_NO = new RegExp(`^(?=(?:.* )?(?:(?:لاا*|ما|مو|موب|مب|مش|مهو|مهوب|ماهو|ماهي|ليس|غير|بدون|بلا|ابدا?|كلا|no|ما(?:في|فيه|فيها|له|لها|يحتاج|يلزم|[انتي]?(?:بي|بغي|بغا|با|ريد|حتاج|فضل|رغب)(?:ه|ها|هم|هما|هن)?|ودي|ودنا))|(?:انس(?:و|ا)?|انسي)(?:ه|ها|هم|هما)|(?:الغ|شيل|احذف|استبعد|كنسل)(?:و|ي)?(?:ه|ها|هم|هما)|الغا[ءيؤو]?(?:ه|ها|هم)|مستغني(?:ن)?|ملغ(?:ي|يه|يين|اه)|(?:مستبعد|مرفوض|ممنوع|محذوف)(?:ه|ين|ات)?)(?: |$))(?:${NO_WORD}|${NO_MORE})(?: (?:${NO_WORD}|${NO_MORE}))*$`, 'u');
 const MAYBE_YES = /^لا (?:لازم|ضروري|مطلوب|مهم|موجود|اكيد|طلب)|^(?:.* )?لا (?:غني|بد)(?: |$)|(?:^| )(?:ما|مو|غير|مب|مش|موب|ليس|لا) (?:ملغ\S*|مستبعد\S*|مرفوض\S*|ممنوع\S*|محذوف\S*|مستغني\S*)/u;
 const onlyNo = said => (ONLY_NO.test(said) && !MAYBE_YES.test(said)) || SURE_NO.test(said);
@@ -168,7 +168,10 @@ const FILLER = new RegExp('^[وفبلك]?(?:ال)?(?:' + ['السلام', 'سل�
   'مدري', 'تقترح', 'تقترحون', 'تقترحوا', 'اقترح', 'اقترحوا', 'اقترحو', 'اقتراح', 'اقتراحك', 'اقتراحكم', 'اقتراحات', 'انصحني', 'انصحوني', 'تنصحني', 'تنصحوني', 'تنصح', 'رايك', 'رايكم', 'افكار', 'فكره', 'محتار', 'محتاره', 'محتارين', 'وش', 'ايش', 'شنو', 'ماذا', 'مطلوب', 'مطلوبه', 'طلبي', 'طلباتي', 'طلبنا', 'كالتالي', 'تالي', 'بخصوص', 'مهم', 'نوع', 'يا', 'اسم', 'يضم', 'تضم', 'يشمل', 'يتضمن', 'مكون', 'مكونه', 'يتكون', 'تتكون', 'يحتوي', 'تحتوي', 'عباره',
   'a', 'an', 'the', 'with', 'and', 'of', 'on', 'in', 'to', 'for', 'i', 'want', 'need', 'please'].map(norm).join('|') + ')$', 'u');
 const isFiller = w => FILLER.test(w) || WANT.test(w) || /^[^\p{L}\p{N}]+$/u.test(w);
-const BREAK = /[،,;؛:\n!?؟()«»"+]|\.(?!\d)|-(?=\s)/u;
+const BREAK = /[،,;؛:\n!?؟()«»"+*]|\.(?!\d)|-(?=\s)/u;
+// «مجلس النساء غير مطلوب / مطبخ», «صالة | المصعد غير مطلوب», «بدون مسبح – المطبخ مغلق»: his mark parts two things as a comma does,
+// unless it stands between two figures («٢٠ / ٢٥»، «٥–٦») or says «for each» («الغرف/الدور: ١٦»)
+const PARTS = /[|•·–—\\/]|\s-/u;
 
 /** His text with the dress of its lines taken off, letter for letter in the same places: «1.»، «أ-»، «(1)»، «1️⃣»، «o»،
  *  «ثانيًا:» at the head of a line become one kind of bullet, «*ما نبي:*» loses its stars, and an arrow under a heading is
@@ -242,13 +245,13 @@ function tokens(whole) {
     const lead = rows[n].slice(0, rows[n].search(MARK)), named = saidParts(lead).parts.filter(p => !BUILDING.has(p.ids[0])).sort((x, y) => y.start - x.start)[0];
     return rows.slice(0, n).join('\n').length + (n ? 1 : 0) + (named?.start ?? 0);
   });
-  for (const m of text.matchAll(/\ue001|[0-9٠-٩]+(?=\p{L}{3})|[\p{L}\p{M}\p{N}\u200b-\u200f]+(?:[.,،٫][0-9٠-٩]+)*(?:²)?|[×*]|[❌✖✗✘🚫⛔]/gu)) {
+  for (const m of text.matchAll(/\ue001|[0-9٠-٩]+(?=\p{L}{3})|[\p{L}\p{M}\p{N}\u200b-\u200f]+(?:(?<=[0-9٠-٩])[.,،٫][0-9٠-٩]+)*(?:²)?|×|(?<=[0-9٠-٩]\s*(?:متر|م)?\s*)\*(?=\s*[0-9٠-٩])|[❌✖✗✘🚫⛔]/gu)) {
     const between = text.slice(last, m.index);
     last = m.index + m[0].length;
     if (marked.length) row += between.split('\n').length - 1;
     // «❌ مسبح»: the mark says «بدون»؛ «مسبح ❌»: it says «لا»
     const crossed = CROSS.includes(m[0]);
-    out.push({ w: crossed ? marked[row] ? 'لا' : 'بدون' : m[0] === PLAIN_YES ? 'نعم' : norm(m[0]), start: m.index, end: last, vague: m.index >= (vague[row] ?? Infinity), breaks: !out.length || crossed || (m.index >= (vague[row] ?? Infinity) && !out[out.length - 1].vague) || (marked[row] && out[out.length - 1].mark) || /[✅✔☑]/u.test(between) || BREAK.test(between), mark: crossed, stop: /[\n.!?؟؛]/u.test(between), asked: /[?؟]/u.test(between), colon: between.includes(':'), line: between.includes('\n'), gap: !spaced && /\n\s*\n/u.test(between), bullet: bulletOf(between, whole.slice(last - m[0].length - between.length, m.index)) });
+    out.push({ w: crossed ? marked[row] ? 'لا' : 'بدون' : m[0] === PLAIN_YES ? 'نعم' : norm(m[0]), start: m.index, end: last, vague: m.index >= (vague[row] ?? Infinity), breaks: !out.length || crossed || (m.index >= (vague[row] ?? Infinity) && !out[out.length - 1].vague) || (marked[row] && out[out.length - 1].mark) || /[✅✔☑]/u.test(between) || BREAK.test(between) || (PARTS.test(between) && !(/^[0-9]/u.test(norm(m[0])) && /^[0-9]/u.test(out[out.length - 1].w)) && !(between === '/' && /^(?:ال)?(?:دور|طابق|شقه|وحده|يوم|شهر)$/u.test(norm(m[0])))), mark: crossed, stop: /[\n.!?؟؛]/u.test(between), asked: /[?؟]/u.test(between), colon: between.includes(':'), range: /^[-–—]$/u.test(between) && /^[0-9]{1,2}$/u.test(norm(m[0])) && /^[0-9]{1,2}$/u.test(out[out.length - 1].w), line: between.includes('\n'), gap: !spaced && /\n\s*\n/u.test(between), bullet: bulletOf(between, whole.slice(last - m[0].length - between.length, m.index)) });
   }
   // «ما أدري وش أبني»: not knowing is no refusal
   out.forEach((x, i) => { if (/^[وف]?ما$/u.test(x.w) && /^(?:ادري|اعرف|عرفت|اعلم|قررت|حددت)$/u.test(out[i + 1]?.w || '')) x.w = out[i + 1].w = 'ممكن';
@@ -358,6 +361,8 @@ function opening(t, at, floor, prev = null) {
   let a = at, counted = false;
   while (a > floor && !joined(t[a].w)) {
     const w = t[a - 1].w;
+    // «٥-٦ غرف نوم»
+    if (t[a].range) { a--; continue; }
     // the second side of «20 × 30» is no count of what follows it, nor is «عمقها ٣٠»
     if (NUMBER.test(w) && !counted && !(a - 3 >= floor && /^(?:×|\*|x|في)$/u.test(t[a - 2].w) && /^[0-9]/u.test(t[a - 3].w))
       && !(a - 2 >= floor && /^[وفب]?(?:عرض|طول|عمق|مساح|ارتفاع)\S*$/u.test(t[a - 2].w))) { counted = true; a--; continue; }
@@ -760,34 +765,63 @@ export function saidParts(text) {
   return first.lost.length ? sorted(text, first.lost).read : first.read;
 }
 
-// «القبو: لا / المسبح: لا / المصعد: نعم»، «القبو: لا المسبح: لا»: on one line, the name before a colon opens a pair of its own. It
-// begins after his last mark, or else at the last name before the colon; never between a refusal and what it refuses («السطح: بدون
-// ملحق المطبخ: مغلق»), nor between a figure and its name («المطلوب: ٥ غرف نوم: وحدة ماستر»).
-const COUNTED = /(?:^| )[وف]?(?:ال)?(?:عدد|ادوار|طوابق|غرف|حمامات|دورات|شقق|مواقف|وحدات|مجالس|صالات|محلات)(?: |$)/u;
 // «بدون …»، «ما نبي …»، «لا يوجد …»: what is refused is still to be named
 const hangs = said => WITHOUT.test(said) || (/^[وف]?(?:ما|لا|مافي|مافيه) ?(?:[ناي]?\S+)?$/u.test(said) && said !== 'لا' && (/(?: |^ما)في(?:ه|ها)?$/u.test(said) || !/(?:ه|ها|هم|هما|داعي|(?:ضروري|لازم|مهم|مطلوب)(?:ه|ين|ات)?)$/u.test(said)));
+const AFTER = /^[وف]?(?:مع|في|علي|من|الي|عند|جنب|بجانب|بجنب|قرب|قريب|تحت|فوق|بين|عن|خلف|ورا|قدام|امام|حول|داخل|لل?)$/u, TIMES = /^(?:[×*x]|في|ب)$/u;
+// «القبو: لا / المسبح: لا / المصعد: نعم»، «القبو: لا المسبح: لا»: on one line, the name before a colon opens a pair of its own. It
+// begins after his last mark, or else with the whole name that ends at the colon: «غرف النوم» and «صالة الطعام» are one name, and what
+// stands before it is the answer of the field before.
 function pairs(t, text) {
-  let prev = -1, field = '';
+  const figure = i => /^[0-9]/u.test(t[i].w) || NUMBER.test(t[i].w), definite = i => /^[وفب]?ال/u.test(t[i].w);
+  const spans = (from, c) => { const found = []; for (let i = Math.max(from, c - 4); i < c; i++) { const h = (i === from || !AFTER.test(t[i - 1].w)) && headsOf(t, i, c).find(y => y.at === i && y.to === c); if (h) found.push({ i, h }); } return found; };
+  // «بدون ملحق المطبخ: مغلق»، «٤ غرف نوم الواجهة: حجر»، «قريب من المدخل الصالة: كبيرة»: two names, not one
+  const apart = (names, two) => { const [one] = names; return (two || definite(one.i) || t[one.i].w === 'ماستر' ? names.slice(1).find(({ i, h }) => { const [first] = headsOf(t, one.i, i);
+    return first?.at === one.i && first.to === i && !first.scope && first.id === one.h.id && h.id !== one.h.id && !h.scope && !['people', 'access', 'type'].includes(h.id) && !(h.id === 'staff' && one.i + 1 === i && !definite(one.i)); }) : null) ?? one; };
+  let prev = -1, field = [0, 0];
   t.forEach((x, c) => {
     if (x.line) prev = -1;
     if (!x.colon) return;
-    if (prev >= 0 && !t.slice(prev + 1, c).some(y => y.breaks)) {
-      const figure = i => /^[0-9]/u.test(t[i].w) || NUMBER.test(t[i].w);
-      let at = -1;
-      for (let i = c - 1; i > prev && at < 0; i--) if (/[/|•·\\→\t]/u.test(text.slice(t[i - 1].end, t[i].start)) && !(figure(i) && figure(i - 1))) at = i;
-      if (at < 0) {
-        const named = []; for (let i = c - 1; i > prev && i >= c - 4; i--) if (headsOf(t, i, c).some(h => h.at === i && h.to === c)) named.unshift(i);
-        // «بدون ملحق المطبخ: مغلق»: the annex is refused, and the kitchen is the next field
-        if (named.length) at = (hangs(words(t, prev, named[0])) && named.find((i, n) => n && /^ال/u.test(t[i].w))) || named[0];
-        if (at < 0) at = headsOf(t, prev, c).filter(h => described(t, h.to, c) === c).pop()?.at ?? -1;
-        // «السونا: لا الشواية: نعم»: a name nobody here knows, after an answer that needs nothing after it
-        if (at < 0) { for (at = Math.min(c - 1, prev + 10); at > prev && !(said => (onlyNo(said) && (!hangs(said) || /^ال/u.test(t[at].w))) || NUMBER.test(said) || (AGREES.test(said) && !said.includes(' ')))(words(t, prev, at)); at--); }
-        while (at - 1 >= prev && at > 0 && (AHEAD.test(t[at - 1].w) || (figure(at - 1) && !/^و?ال/u.test(t[at].w) && !(at - 1 === prev && COUNTED.test(field))))) at--;
+    let start = c - 1; while (start > Math.max(prev, 0) && !t[start].breaks && !t[start].line) start--;
+    const open = prev >= 0 && start === prev, from = Math.max(start, 0);
+    let at = -1;
+    // «المسبح / القبو: لا»، «الغرف/الدور: ١٦»: two names before one answer. Of a longer row («المسبح / القبو / المصعد: لا»), or of one that
+    // stands after another field («المجلس: ٥×٦ / المسبح / القبو: لا»), nobody can be sure whose the answer is
+    const slashed = i => i > 0 && !t[i].line && !t[i].colon && /\//u.test(text.slice(t[i - 1].end, t[i].start)), begins = k => { let i = k - 1; while (i > 0 && !t[i].breaks && !t[i].line && !t[i].colon && !slashed(i)) i--; return i; };
+    const name = begins(c); let row = name, many = 0;
+    for (let k; slashed(row); row = k, many++) { k = begins(row); if ((many && !definite(k)) || !headsOf(t, k, row).some(h => h.at === k && h.to === row && !h.scope && !BUILDING.has(h.id) && !FACT.has(h.id))) break; }
+    if (many) { if (many === 1 && !(row && !t[row].line && !t[row].colon && /[/|•·]/u.test(text.slice(t[row - 1].end, t[row].start)))) t[name].slash = { from: row, sure: true }; else if (definite(name) && definite(row)) t[name].slash = { from: row }; }
+    for (let i = c - 1; i > from && at < 0; i--) if (!(many && i > row) && /[/|•·\\→\t]/u.test(text.slice(t[i - 1].end, t[i].start)) && !(figure(i) && figure(i - 1))) at = i;
+    if (at < 0) {
+      const names = spans(from, c);
+      if (!open) {
+        // «المصعد مو ضروري الصالة: واسعة»، «ما نبي مسبح الصالة: واسعة»: a whole refusal ends before the next name
+        if (names.length) {
+          const [{ i: one }] = names, last = headsOf(t, from, one).filter(h => !h.scope).pop(), said = last ? words(t, last.to, one) : '';
+          let bare = false; for (let j = one - 1; j >= from && j >= one - 3 && !bare; j--) bare = hangs(words(t, j, one));
+          if (said && onlyNo(said) && !hangs(said)) at = one; else if (bare && apart(names, true).i > one) at = apart(names, true).i;
+        }
+      } else {
+        // a heading («المطلوب:»، «الدور الاول:») is no field of its own: what follows it is a name or a wish
+        const heading = !/(?:^| )(?:ال)?(?:ادوار|طوابق)$|^(?:ال)?(?:ارتفاع|عرض|طول|عمق|مساحه|سماكه) /u.test(words(t, ...field)) && !headsOf(t, ...field).some(h => !h.scope && (h.to === field[1] || described(t, h.to, field[1]) === field[1]));
+        if (names.length) {
+          const one = names[0].i;
+          at = apart(names, one === prev ? !heading : figure(one - 1) || hangs(words(t, prev, one))).i;
+        } else {
+          at = headsOf(t, prev, c).filter(h => described(t, h.to, c) === c).pop()?.at ?? -1;
+          // «السونا: لا الشواية: نعم»: a name nobody here knows, after an answer that needs nothing after it
+          if (at < 0) for (at = Math.min(c - 1, prev + 10); at > prev && !(said => (onlyNo(said) && (!hangs(said) || definite(at))) || NUMBER.test(said) || (AGREES.test(said) && !said.includes(' ')))(words(t, prev, at)); at--);
+        }
+        const ahead = () => { while (at > prev && (AHEAD.test(t[at - 1].w) || t[at - 1].w === 'نوع')) at--; };
+        ahead();
+        // «المطلوب: ٥ غرف نوم: وحدة ماستر»: the figure is of the name after it only where the field before has its answer without it
+        if (at > prev && figure(at - 1) && !definite(at)) {
+          const rest = words(t, prev, at - 1), counted = /^[0-9]+$/u.test(t[c].w) && (!t[c + 1] || t[c + 1].breaks || t[c + 1].line || headsOf(t, c + 1, Math.min(t.length, c + 5))[0]?.at === c + 1);
+          if (rest ? !TIMES.test(t[at - 2].w) && !hangs(rest) && !counted : heading) { at--; ahead(); }
+        }
       }
-      if (at > prev) t[at].breaks = true;
-      field = words(t, Math.max(prev, at), c);
-    } else { let from = c - 1; while (from > 0 && !t[from].breaks && !t[from].line) from--; field = words(t, Math.max(0, from), c); }
-    prev = x.line ? -1 : c;
+    }
+    if (at > from) t[at].breaks = true;
+    field = [Math.max(from, at), c]; prev = x.line ? -1 : c;
   });
   return t;
 }
@@ -836,20 +870,27 @@ function sorted(text, lost) {
     if (!onlyNo(said)) return;
     const definite = p => t.slice(p.a, p.b).some(x => /^و?ال/u.test(x.w)), of = OF_THEM.test(said), all = of || (colon && last.lead), bare = p => p.b - p.a <= 2 || described(t, p.a + 1, p.b) === p.b;
     const alone = p => { const h = headsOf(t, p.a, p.b)[0]; return !!h && h.to === p.b && !t.slice(p.a, h.at).some(x => !JOIN.test(x.w) && !isFiller(x.w)); }, opens = p => !p.lead && (!p.a || t[p.a].breaks);
+    // «المجلس كبير والمسبح والقبو ما نبيهم»، «المجلس والصالة واسعين والمسبح …»: what is said of the first ones ends with them
+    const told = p => { const h = headsOf(t, p.a, p.b)[0], w = h && h.to < p.b ? t[h.to].w : ''; return !!w && /^(?:ال|بال|لل)/u.test(t[h.at].w.replace(/^[وف](?=ال)/u, '')) && !isFiller(w) && !/^(?:ال|لل)/u.test(w); };
     const near = i => i > 0 && parts[i - 1].b === parts[i].a && !t[parts[i].a].line && !t[parts[i].a].stop && !parts[i - 1].negated && !AGREES.test(t[parts[i - 1].b - 1].w) && !BUILDING.has(parts[i - 1].ids[0]) && !FACT.has(parts[i - 1].ids[0]);
     const end = parts.indexOf(last); let i = end;
-    while (near(i) && parts[i].lead && (all || bare(parts[i - 1]))) i--;
+    while (near(i) && parts[i].lead && !told(parts[i - 1]) && (all || bare(parts[i - 1]))) i--;
     const joint = end - i, refuse = from => parts.slice(from, end + 1).forEach(p => { p.negated = true; }), show = from => { const [first] = parts.splice(from); missed(first.a, to); };
-    if (of && !parts[i].lead && t[parts[i].a].breaks) {
-      let j = i; while (near(j) && (j === i || t[parts[j].a].breaks) && alone(parts[j - 1])) j--;
+    const row = colon && t[last.a].slash, first = row ? parts.findIndex(p => p.a === row.from) : -1;
+    if (first >= 0 && first < end && parts.slice(first, end).every(p => !p.negated)) { if (row.sure) refuse(first); else show(first); return; }
+    // «المطبخ مفتوح والمسبح ما نبيهم»: of more than the one that is left
+    if (of && !joint && near(i) && parts[i].lead) { show(i - 1); return; }
+    const parted = at => t[at].breaks || (at > 0 && /[/|•+]/u.test(text.slice(t[at - 1].end, t[at].start))), bounded = opens(parts[i]) || (i > 0 && near(i) && told(parts[i - 1]));
+    if (of && !parts[i].lead && parted(parts[i].a)) {
+      let j = i; while (near(j) && (j === i || parted(parts[j].a)) && alone(parts[j - 1])) j--;
       const starts = !parts[j].a || t[parts[j].a].line || t[parts[j].a].stop;
       // «المجلس، الصالة، المسبح والقبو ما نبيهم»: of the last two, or of them all
       if (j < i && !joint && starts && parts.slice(j, end + 1).every(definite)) { refuse(j); return; }
       if (j < i && (!joint || (starts && parts.slice(j, end + 1).every(definite)))) { show(j); return; }
     }
     if (!joint) return;
-    if (all && (opens(parts[i]) ? parts.slice(i, end).every(bare) : joint === 1 && bare(parts[i]))) refuse(i);
-    else if (all || (opens(parts[i]) && parts.slice(i, end).every(bare))) show(i);
+    if (all && (bounded ? parts.slice(i, end).every(bare) : joint === 1 && bare(parts[i]))) refuse(i);
+    else if (all || (bounded && parts.slice(i, end).every(bare))) show(i);
   };
   // «المسبح والقبو مش عايزينهم»: of both, in words nobody here is sure of: both are shown with them
   const reach = (from, said) => {
@@ -911,7 +952,7 @@ function sorted(text, lost) {
       if ((onlyNo(said) || (AGREES.test(said) && at === from + 1)) && ((heads[0].to === to && t[to]?.colon) || onlyNo(rest) || AGREES.test(rest))) { last.negated = onlyNo(said); grow(last, at); to = at; continue; }
     }
     // «عدد الغرف: 4»، «مصعد: لا»، «مسبح (لا، ألغوه)»، «مطبخين، واحد داخلي»
-    if (after && (t[from].colon ? (heads.length ? !t[from].bullet && heads.every(h => SIZED.has(h.id)) : !t[from].bullet || /^(?:ال)?عدد/u.test(t[from].w)) : !heads.length && !t[from].stop && GOES_ON(t[from].w))) {
+    if (after && (t[from].colon ? (heads.length ? !t[from].bullet && heads.every(h => SIZED.has(h.id)) : !t[from].bullet || /^(?:ال)?عدد/u.test(t[from].w)) : !heads.length && !t[from].stop && (GOES_ON(t[from].w) || (/^(?:كلهم|كلها|الاثنين|الثنين)$/u.test(t[from].w) && onlyNo(words(t, from + 1, to)))))) {
       // «٥ غرف نوم، لا، خليها ٤»: put right, not ruled out
       const now = heads.length ? '' : verdict(t, from, to), said = words(t, from, to);
       // «على ارض ٤٠٠ متر، بدون ممرات طويلة»: a refusal of something of its own, after a comma, leaves what stands before it alone
