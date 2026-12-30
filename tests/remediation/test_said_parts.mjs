@@ -1206,6 +1206,38 @@ check('a refusal belongs to the name it follows, whatever place, reason or look 
   for (const name of ['مسبح', 'مصعد', 'قبو']) for (const why of ['عندنا عيال صغار', 'بما ان الوالد تحت', 'لان البيت صغير']) { const text = 'فيلا دورين، نبي ' + name + '؟ لا ما يحتاج ' + why; assert.equal(read(text, name), 'no', text); assert.ok(!saidParts(text).parts.some(p => p.negated && /عيال|الوالد/.test(p.quote)), text); }
   assert.equal(read('فيلا، ما نبي الاشياء اللي تزيد التكلفة مثل القبو والمصعد', 'المصعد'), 'no');
 });
+check('what he wants and what he refuses in one sentence are read apart, whether the page has a name for them or not', () => {
+  const known = [['مصعد', 'المصعد'], ['مسبح', 'المسبح'], ['قبو', 'القبو'], ['حديقة', 'الحديقة']], strange = [['نافورة', 'النافورة'], ['خيمة', 'الخيمة'], ['تشجير', 'التشجير'], ['ركن قهوة', 'ركن القهوة']];
+  const wants = [a => 'نبي ' + a[0], a => 'لازم ' + a[0], a => 'لا بد من ' + a[0], a => 'لابد من ' + a[0], a => a[1] + ' ضروري', a => 'لا تنسون ' + a[1], a => 'اهم شي ' + a[1], a => 'تأكدوا من ' + a[1], a => 'يهمنا ' + a[1], a => 'ركزوا على ' + a[1]];
+  const noes = [b => 'ما نبي ' + b[0], b => 'بدون ' + b[0], b => b[1] + ' غير مطلوب', b => b[1] + ' ما نبيه', b => b[1] + ' مو لازم', b => b[1] + ': لا', b => 'ما فيه داعي ل' + b[0], b => 'لا داعي ل' + b[0], b => 'مابي ' + b[0]];
+  const has = (q, x) => norm(q).includes(norm(x[0]));
+  let n = 0;
+  for (const things of [known, strange]) for (const want of wants) for (const no of noes) for (const join of [' بس ', ' لكن ', '، ', '، بس ', '. ']) for (const first of [0, 1]) {
+    const a = known[n % 4], b = things[(n + 1) % 4], said = first ? no(b) + join + want(a) : want(a) + join + no(b), { parts, unread } = saidParts('فيلا دورين ارض ٤٠٠ متر\n' + said + '\n٤ غرف نوم'), of = x => parts.filter(p => has(p.quote, x)); n++;
+    assert.ok(of(a).some(p => !p.negated) || (!of(a).some(p => p.negated) && unread.some(q => has(q, a))), said + ' ' + JSON.stringify(parts.map(p => (p.negated ? 'no ' : 'yes ') + p.quote)));
+    if (things === known) assert.ok(of(b).some(p => p.negated) || unread.some(q => has(q, b)), said + ' ' + JSON.stringify(parts.map(p => (p.negated ? 'no ' : 'yes ') + p.quote)));
+  }
+  assert.ok(n > 1700);
+  // one refusal of two things, a bracket after a whole answer, and nobody who rents without a lift
+  for (const text of ['فيلا، المصعد والنافورة غير مطلوبين', 'محد يستأجر بدون مصعد', 'مستحيل بدون مصعد']) assert.ok(!saidParts(text).parts.some(p => p.ids.includes('lift')) && saidParts(text).unread.length === 1, text);
+  assert.equal(read('فيلا، المسبح: لا (المصعد ضروري)', 'المصعد'), 'yes'); assert.equal(read('فيلا، المسبح: لا (المصعد ضروري)', 'المسبح'), 'no');
+});
+check('a refusal with a place, a reason or a look beside it is still a refusal', () => {
+  const pairs = [['القبو', 'المسبح'], ['المصعد', 'الملحق'], ['المسبح', 'المصعد'], ['الملحق', 'القبو']];
+  for (const [a, b] of pairs) for (const place of ['في البيت', 'في الفيلا', 'في بيتنا', 'في هالبيت', 'في التصميم', 'في الدور الارضي']) for (const no of ['ما نبيهم', 'ما نحتاجهم', 'ما لهم داعي', 'غير مطلوبين']) {
+    const text = 'فيلا دورين، ' + a + ' و' + b + ' ' + no + ' ' + place; assert.equal(read(text, a), 'no', text); assert.equal(read(text, b), 'no', text);
+  }
+  for (const head of ['غير مطلوب في البيت:', 'اشياء ما نبيها في البيت:', 'مرافق غير مطلوبة في الفيلا:', 'ما نبي في الفيلا:', 'الممنوع من البلدية:']) for (const [between, item] of [['، ', ' '], ['\n- ', '\n- ']]) {
+    const text = 'فيلا دورين\n' + head + item + ['قبو', 'مسبح', 'مصعد'].join(between); for (const name of ['قبو', 'مسبح', 'مصعد']) assert.equal(read(text, name), 'no', text);
+  }
+  for (const name of ['المصعد', 'القبو', 'المسبح', 'المستودع']) for (const no of ['مكلف ما نبيه', 'مكلف وما نبيه', 'أصلا ما نبيه', 'هنا ما له داعي', 'ياخذ مساحة ما نبيه', 'ممنوع من البلدية', 'زايد']) { const text = 'فيلا دورين، ' + name + ' ' + no; assert.equal(read(text, name), 'no', text); }
+  for (const text of ['ما نبي الواجهة تكون مودرن', 'الواجهة ما نبيها تكون مودرن', 'الواجهة مو لازم تكون مودرن', 'ما نبي بيت مودرن']) assert.ok(!saidParts('فيلا دورين، ' + text).parts.some(p => !p.negated && p.quote === 'مودرن'), text);
+  for (const text of ['الميزانية محدودة ما نبي زيادات مثل القبو والمسبح', 'ما نبي نضيع الميزانية على اشياء مثل القبو والمسبح', 'ابتعدوا عن الاشياء المكلفة مثل القبو والمسبح']) for (const name of ['القبو', 'المسبح']) assert.equal(read('فيلا، ' + text, name), 'no', text);
+  // typed without a mark: what he counts after a whole refusal is his next wish
+  for (const no of ['مو ضروري', 'غير مطلوب', 'ما نبيه', 'ما له داعي']) { const text = 'فيلا دورين القبو ' + no + ' ٤ غرف نوم وصالة'; assert.equal(read(text, 'القبو'), 'no', text); assert.equal(read(text, '٤ غرف نوم'), 'yes', text); assert.equal(read(text, 'صالة'), 'yes', text); }
+  // a refused list of things with no name here ends where a fact or the rooms of every home begin
+  for (const wish of ['مجلس كبير وصالة', 'الميزانية مليون', 'واجهة شمالية']) assert.ok(!saidParts('غير مطلوب: نافورة، ' + wish).parts.some(p => p.negated), wish);
+});
 check('a very long description is read in a moment', () => {
   const text = (LONG + '\n').repeat(60), from = performance.now();
   saidParts(text);
