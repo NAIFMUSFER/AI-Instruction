@@ -1299,6 +1299,52 @@ check('a refusal, then «بس» and a wish for another thing: the wish is a wish
   for (const text of ['فيلا دورين بس يكون فيها مصعد', 'نبي قبو بس يكون فيه مصعد']) assert.ok(saidParts(text).parts.some(r => r.ids.includes('lift') && !r.negated), text);
   assert.deepEqual(saidParts('فيلا بس يكون المجلس كبير').parts.map(r => r.quote), ['فيلا', 'المجلس كبير']);
 });
+check('one or the other is a question, a figure stays with its own name, and «in every room» with the thing it counts', () => {
+  const rows = text => saidParts(text).parts.map(r => (r.negated ? '✗' : '✓') + r.quote);
+  assert.ok(!saidParts('عندنا ارض ٧٠٠ متر، فيلا ولا عمارة؟').parts.some(r => r.negated));
+  for (const [text, said] of [['وش افضل قبو ولا ملحق؟', 'وش افضل قبو ولا ملحق'], ['فيلا دورين، نحتاج مصعد ولا لا؟', 'نحتاج مصعد ولا لا']]) assert.deepEqual(saidParts(text).unread, [said], text);
+  assert.equal(read('فيلا دورين، ما نبي مسبح ولا قبو', 'قبو'), 'no'); assert.equal(read('فيلا دورين، المسبح ما نبيه ولا القبو؟', 'القبو'), 'no');
+  for (const [text, ...want] of [
+    ['بيت مساحة الارض ٤٠٠ الواجهة ٢٠ العمق ٢٠ الشارع ١٥', '✓مساحة الارض ٤٠٠', '✓الواجهة ٢٠ العمق ٢٠', '✓الشارع ١٥'],
+    ['بيت الشارع الشمالي ٢٠ والغربي ١٢ المدخل الرئيسي شمال', '✓الشارع الشمالي ٢٠ والغربي ١٢', '✓المدخل الرئيسي شمال'],
+    ['ابي بيت العمر ارض ٥٧٠ بحي الياسمين', '✓ارض ٥٧٠', '✓بحي الياسمين'], ['نبي ارض ٦٠٠ دورين وملحق', '✓ارض ٦٠٠', '✓دورين', '✓ملحق'], ['بيت ارض ٥٠٠ ٥ غرف نوم', '✓ارض ٥٠٠', '✓٥ غرف نوم'],
+    ['فيلا دورين، ما نبي حمام في كل غرفة نوم', '✗ما نبي حمام في كل غرفة نوم'], ['فيلا دورين، ٤ غرف نوم وحمام بكل غرفة', '✓٤ غرف نوم', '✓حمام بكل غرفة'], ['عمارة ٣ ادوار، مصعد لكل شقة', '✓مصعد لكل شقة'],
+    ['فيلا دورين، بدون واجهة زجاج وبدون مسبح', '✗بدون واجهة زجاج', '✗بدون مسبح'], ['فيلا دورين، ما نبي واجهة حجر نبي دهان', '✗ما نبي واجهة حجر', '✓دهان'], ['والسطح مفتوح وبدون اصنصير', '✓السطح مفتوح', '✗بدون اصنصير'],
+  ]) for (const row of want) assert.ok(rows(text).includes(row), text + ' :: ' + rows(text).join(' | '));
+});
+check('what he wants done after a refusal begins at its own verb', () => {
+  const rows = text => saidParts(text).parts.map(r => (r.negated ? '✗' : '✓') + r.quote);
+  for (const first of ['شيلوا المقلط', 'بدون مقلط', 'المقلط ما نبيه', 'ما نبي مقلط', 'بدون نافورة', 'الغوا الممر']) for (const [verb, thing] of [['كبروا', 'المجلس'], ['نكبر', 'الصالة'], ['نوسع', 'المطبخ'], ['زيدوا', 'غرفة نوم'], ['حطوا', 'غرفة غسيل'], ['نضيف', 'مشب'], ['خلوا', 'السطح فاضي']]) {
+    const text = 'فيلا دورين، ' + first + ' و' + verb + ' ' + thing; assert.ok(rows(text).includes('✓' + verb + ' ' + thing), text + ' :: ' + rows(text).join(' | '));
+    if (/مقلط/.test(first)) assert.ok(rows(text).includes('✗' + first), text);
+  }
+  assert.ok(rows('فيلا دورين، ممنوع يطل المجلس على الصالة، وممنوع الحمام مقابل المطبخ').includes('✗ممنوع يطل المجلس على الصالة'));
+});
+check('a mood, a case or a refusal at the end of a long description without marks refuses nothing else (twenty-second look)', () => {
+  const rows = text => saidParts(text).parts.map(r => (r.negated ? '✗' : '✓') + r.quote), none = (text, ...wishes) => {
+    const got = rows(text); for (const wish of wishes) assert.ok(got.includes('✓' + wish), text + ' :: ' + wish + ' :: ' + got.join(' | '));
+  };
+  for (const head of ['فيلا دورين ', 'ابي بيت دورين ', 'عندي ارض ٤٠٠ متر ابي فيلا دورين ']) for (const no of ['ما نبي قبو', 'بدون قبو', 'ما احتاج ملحق'])
+    for (const ask of ['ولو زادت المساحة وسعوا الصالة', 'واذا كفت الارض نبي حديقة', 'لو الارض صخرية', 'واذا فيه مجال مسبح صغير']) {
+      none(head + '٤ غرف نوم ومجلس ومطبخ ' + no + ' ' + ask, '٤ غرف نوم', 'مجلس', 'مطبخ');
+      assert.ok(saidParts(head + '٤ غرف نوم ومجلس ' + no + ' ' + ask).parts.some(r => r.negated) || saidParts(head + '٤ غرف نوم ومجلس ' + no + ' ' + ask).unread.some(u => u.includes(no)), no + ' ' + ask);
+    }
+  // How he feels rules out no thing: what he lists after it stays asked for.
+  for (const mood of ['ما ابي شي مكلف', 'ما عندي فكرة عن التصميم', 'ما عندي مخطط', 'ما نبي شي كبير', 'ما ودنا الجيران يشوفونا', 'ما نحب الزحمة', 'ما نبي نصرف كثير'])
+    for (const list of [' ابي ٤ غرف نوم ومجلس وصالة', ' نبي ٤ غرف نوم ومجلس وصالة', ' ٤ غرف نوم ومجلس وصالة', ' و٤ غرف نوم ومجلس وصالة', '، ٤ غرف نوم ومجلس وصالة'])
+      for (const head of ['', 'فيلا دورين ', 'فيلا دورين، ']) none(head + mood + list, '٤ غرف نوم', 'مجلس', 'صالة');
+  assert.ok(rows('كوفي شوب دور واحد وما نبي شي يحجب الواجهة').includes('✗ما نبي شي يحجب الواجهة'));
+  // «الخلفية» names the garden, «كبير» says something of it.
+  for (const [first, second] of [['المسبح', 'والحديقة الخلفية'], ['القبو', 'والمدخل الخلفي'], ['المصعد', 'والبلكونة الكبيرة'], ['الملحق', 'والحوش الامامي']]) for (const no of ['ما نبي ', 'لا نريد ', 'بدون '])
+    assert.ok(!rows('فيلا دورين، ' + no + first + ' ' + second).some(r => r.startsWith('✓') && r.includes(second.slice(1))), no + first + ' ' + second);
+  assert.ok(rows('بدون الملحق والحوش كبير').includes('✓الحوش كبير'));
+  // What is on each floor, the exception to a refusal, and a refusal of a removal.
+  none('فيلا دورين تحت مجلس وصالة ومطبخ بس فوق ٤ غرف نوم', '٤ غرف نوم', 'تحت مجلس', 'صالة'); none('عمارة تحت محلات وفوق شقق', 'تحت محلات', 'فوق شقق');
+  assert.ok(rows('ما نبي بلكونات بس في غرفة النوم الرئيسية وحدة').includes('✗ما نبي بلكونات بس في غرفة النوم الرئيسية وحدة'));
+  assert.ok(rows('المواقف مطلوبة بس من غير مسبح').includes('✗من غير مسبح')); none('مجلس وصالة ومطبخ بدون قبو ومواقف سيارتين', 'مواقف سيارتين');
+  none('ما نبي نشيل القبو', 'ما نبي نشيل القبو'); none('لا تحذفون غرفة الخادمة ولا المجلس', 'المجلس');
+  assert.deepEqual(saidParts('البيت الحالي ضيق علينا فيه ٣ غرف نوم ومجلس صغير والمطلوب بيت جديد ٦ غرف نوم').unread, ['البيت الحالي ضيق علينا فيه ٣ غرف نوم ومجلس صغير']);
+});
 check('a refusal under a condition, and what another house has, are shown whole and asked about', () => {
   const alone = (text, said) => { const r = saidParts(text); assert.ok(r.unread.includes(said), text + ' :: ' + JSON.stringify(r.unread)); return r; };
   for (const said of ['ولو زادت التكلفة شيلوا المسبح والمصعد', 'اذا زادت التكلفة، شيلوا المسبح', 'اذا الارض ما تكفي ما نبي حديقة', 'لو الميزانية ما تسمح بدون قبو', 'احذفوا المسبح لو زادت التكلفة']) assert.ok(!alone('فيلا دورين ٣٠٠ متر، ' + said, said).parts.some(r => r.negated), said);
