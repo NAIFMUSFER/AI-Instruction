@@ -133,6 +133,7 @@ class El {
   replaceChildren(...nodes) { this.children = []; this._text = ''; this.append(...nodes); }
   prepend(node) { this.children.unshift(node); node.parent = this; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
+  removeAttribute(k) { delete this.attrs[k]; }
   addEventListener(kind, fn) { (this.listeners[kind] ||= []).push(fn); }
   dispatchEvent(event) { event.target ??= this; for (let n = this; n; n = n.parent) { for (const fn of n.listeners[event.type] || []) fn(event); if (!event.bubbles) break; } }
   click() { this.dispatchEvent(new Event('click', {bubbles: true})); }
