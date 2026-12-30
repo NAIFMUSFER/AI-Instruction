@@ -32,7 +32,7 @@ await check('Rule 5: the written edit asks first, with its cost',async()=>{
 });
 
 // ── A-3, P-7, C-4: how a finished written edit is said ─────────────────────
-const handler=slice('async function handleJob(','function download(');
+const handler=slice('const unproved=','\n')+'\n'+slice('async function handleJob(','function download(');
 // card: the failure card is on screen once the job ends (renderLastFailure shows it).
 // Without it the status line says the reason and the way on itself.
 function jobSetup({state={head:'R1',revision_id:'R1'},refreshTo=null,card=false}={}){

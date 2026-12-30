@@ -10,7 +10,7 @@ import * as failureWords from '../../public/app/ui/failure-words.mjs';   // impo
 // manual edit. Choosing makes no paid request; the other option stays recoverable.
 const source=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
 const start=source.indexOf('async function handleJob(');
-const handlerSource=source.slice(start,source.indexOf('function download(',start));
+const handlerSource=source.match(/^const unproved=.*$/m)[0]+'\n'+source.slice(start,source.indexOf('function download(',start));
 assert.ok(start>0&&handlerSource.length>0,'job handler source found');
 
 const JOB='33333333-3333-4333-8333-333333333333';
