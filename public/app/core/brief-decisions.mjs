@@ -1,7 +1,7 @@
 // Locally derived questions only. The plain answer lines travel with the existing
 // brief through sign-in, draft recovery and both generators. Never infer compliance.
 import {asciiNumberText, analyzeBrief, dimensionMentions, landUnlike, NEGATION, NOT_NEEDED, requirementLabel, splitBedroomTotal, statedRooms, unclearItems} from './brief-program.mjs';
-import {blank, norm, opensWithAnd, ownWords, saidParts} from './said-parts.mjs';
+import {blank, norm, opensWithAnd, ownWords, saidParts, saysNo} from './said-parts.mjs';
 import {householdBasis,householdInterview,householdNames} from './household.mjs';
 
 const names = {
@@ -437,7 +437,9 @@ export function reviewBrief(text,{units,unitsScope,levels,landKnown=false,settle
     if(!/(?:بواب(?:[ةه]|تين|تان|ات)|مدخل)\s+(?:لل|ال|ل)?(?:سيار|مركب)/.test(t))
       ask('cars','كم بوابة للسيارات؟','تحدد مداخل المواقف.',[['واحدة','بوابة سيارات واحدة'],['لا توجد','بدون بوابة سيارات']]);
   }
-  for(const r of statedRooms(original))if(!facts.some(f=>f.includes(r.evidence)))facts.push(r.evidence);
+  // «القبو: لا / مصعد: نعم»: what the list below reads as a wish, or shows whole, is not also written as refused
+  const wished=r=>r.metric==='stated_space_absent'&&(said.unread.some(q=>q.includes(r.evidence))||said.parts.some(p=>!p.negated&&p.start<r.source_span.end&&p.end>r.source_span.start&&norm(p.name).includes(norm(r.label))));
+  for(const r of statedRooms(original))if(!facts.some(f=>f.includes(r.evidence))&&!wished(r))facts.push(r.evidence);
   if(/ولا مرور بالصالة/.test(t))facts.push('ممنوع المرور بالصالة');
   if(/معرض|showroom/i.test(t) && /مستودع|warehouse/i.test(t) && /ورشة|workshop/i.test(t))
     warnings.push('ذكرت معرضًا وورشة ومستودعًا. التوليد السريع لا يضمن فصل هذه الأنشطة أو مسارات الزوار. احتفظ بالوصف للمراجعة أو عدّل نطاقه.');
@@ -542,7 +544,8 @@ function understood(facts,parts){
     let row=byRow.get(key);
     if(row&&said)continue;
     if(!row){row={label,quotes:[],values:[]};byRow.set(key,row);rows.push(row);}
-    row.quotes.push(p.quote);
+    // «المسبح والقبو غير مطلوبين»: the first name says nothing of it by itself, and would read as a wish
+    row.quotes.push(p.negated&&!saysNo(p.quote)?p.quote+' (غير مطلوب)':p.quote);
   }
   const first=[], text=row=>row.label+' · '+row.quotes.join('، ');
   for(const row of rows)row.words=new Set(words(text(row)));

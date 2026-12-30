@@ -306,14 +306,6 @@ check('the land and the street are asked first of anyone who will build', () => 
   }
 });
 
-check('«بدون مسبح أو ملعب» rules out both; an «or» between two wishes stays two wishes', () => {
-  const said = text => saidParts(text).parts.map(p => [p.ids.join('+'), p.negated, p.quote]);
-  assert.deepEqual(said('بدون مسبح أو ملعب، ومع مواقف'), [['pool+pitch', true, 'بدون مسبح أو ملعب'], ['parking', false, 'مواقف']]);
-  assert.deepEqual(said('عمارة بدون قبو او مصعد').at(-1), ['basement+lift', true, 'بدون قبو او مصعد']);
-  assert.deepEqual(said('ابي مجلس او صالة كبيرة').map(p => p[1]), [false, false]);
-  assert.deepEqual(said('بدون اصنصير'), [['lift', true, 'بدون اصنصير']]);
-});
-
 // The checker's second look, 29 December 2026.
 const list = text => saidParts(text).parts.map(p => (p.negated ? '✗' : '✓') + p.quote);
 check('the list under «بدون:» ends where he asks for something, names the building or counts its storeys', () => {
@@ -997,12 +989,68 @@ check('what he asks for beside a name and its refusal is not refused with it', (
     for (const lead of ['فيلا دورين، ', 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي ٤ غرف نوم\n', '']) { const text = lead + refused + then; no(text, 'المسبح'); wish(text, 'ملحق'); }
   for (const text of ['فيلا دورين الملحق: لا يوجد نبي مصعد', 'فيلا دورين مسبح لا مع مصعد']) wish(text, 'مصعد');
   // «المسبح والقبو: لا» is of both; where it may be the one or the other, he is asked
-  for (const both of ['فيلا دورين، المسبح والقبو: لا', 'فيلا دورين، المسبح غير مطلوب والقبو', 'فيلا دورين، المسبح / القبو: لا']) { no(both, 'المسبح'); no(both, 'القبو'); }
+  for (const both of ['فيلا دورين، المسبح والقبو: لا', 'فيلا دورين، المسبح / القبو: لا']) { no(both, 'المسبح'); no(both, 'القبو'); }
   whole('فيلا دورين، سور لا نبي ملحق', 'سور', 'ملحق'); whole('فيلا دورين، حديقة غير مطلوبة ومدخل ومصعد', 'حديقة', 'مصعد'); whole('فيلا دورين الملحق غير مطلوب المصعد', 'الملحق', 'المصعد');
-  whole('فيلا دورين، حديقة ومسبح والقبو: لا', 'حديقة', 'القبو'); whole('فيلا دورين، المسبح: لا والقبو', 'المسبح', 'القبو');
+  whole('فيلا دورين، حديقة ومسبح والقبو: لا', 'حديقة', 'القبو'); whole('فيلا دورين، المسبح: لا والقبو', 'المسبح', 'القبو'); whole('فيلا دورين، المسبح غير مطلوب والقبو', 'المسبح', 'القبو');
   // a refusal of what follows it, and marks that part his requests
   for (const text of ['فيلا دورين، حوش ما نبي مسبح', 'فيلا دورين، حوش لا نريد مسبح', 'فيلا دورين، حوش ما فيه مسبح']) { wish(text, 'حوش'); no(text, 'مسبح'); }
-  wish('فيلا دورين، مصعد / ملحق: لا يوجد / صالة', 'مصعد'); no('فيلا دورين، مصعد / ملحق: لا يوجد / صالة', 'ملحق');
+  whole('فيلا دورين، مصعد / ملحق: لا يوجد / صالة', 'مصعد', 'ملحق'); wish('فيلا دورين، مصعد / ملحق: لا يوجد / صالة', 'صالة');
+});
+
+check('a refusal is of its own thing, in sentences with no marks, with figures, slashes and hyphens beside it', () => {
+  const plan = 'فيلا دورين على ارض ٤٠٠ متر الشارع شمالي ٤ غرف نوم', of = (text, name) => saidParts(text).parts.filter(p => p.quote.includes(name)), page = text => reviewBrief(text, {}).facts;
+  const wish = (text, name) => assert.ok(of(text, name).some(p => !p.negated) && !of(text, name).some(p => p.negated), name + ' asked for in ' + text), no = (text, name) => assert.ok(of(text, name).some(p => p.negated) && !of(text, name).some(p => !p.negated), name + ' refused in ' + text);
+  const never = (text, name, negated) => assert.ok(!of(text, name).some(p => p.negated === negated), name + ' turned round in ' + text);
+  // «لا نبي فيه مسبح»: in it, and not a wish
+  for (const verb of ['لا نبي', 'ما نبي', 'لا نريد', 'ما ابي', 'لا يوجد', 'لا نحتاج', 'ما نبغى', 'لا ابغى', 'لا تحطون', 'لا تسوون', 'ما نحط']) for (const [place, it, thing] of [['الحوش', 'فيه', 'مسبح'], ['السطح:', 'فيه', 'ملحق'], ['الحديقة', 'فيها', 'مسبح']]) if (!(/تح|تس|نح/.test(verb) && verb !== 'لا نحتاج' && place.endsWith(':'))) no(plan + '، ' + place + ' ' + verb + ' ' + it + ' ' + thing, thing);
+  // a wish word first, then rooms, then two names under one answer: nobody can be sure how far it goes
+  for (const want of ['نبي', 'فيها', 'مع', 'عندنا']) for (const answer of ['لا', 'لا يوجد', 'غير مطلوبة']) never(plan + '، ' + want + ' مجلس وصالة ومطبخ والمسبح والقبو: ' + answer, 'المسبح', false);
+  // a slash between the figures of two things
+  for (const [text, ...sizes] of [['ارض 20×25 / 5 غرف نوم / مجلس', '20×25', '5 غرف نوم'], ['فيلا دورين / حمامات ٣ / ٤ غرف نوم / مجلس', 'حمامات ٣', '٤ غرف نوم'], ['فيلا / الارض 25*30 / 3 ادوار / 5 غرف نوم', '25*30', '3 ادوار', '5 غرف نوم'], ['فيلا دورين/مواقف ٢/٥ غرف نوم/مجلس', 'مواقف ٢', '٥ غرف نوم']])
+    for (const size of sizes) assert.ok(saidParts(text).parts.some(p => p.quote.endsWith(size) && !p.quote.includes('/')), size + ' in ' + text);
+  assert.ok(saidParts('فيلا دورين ٤/٥ غرف نوم').parts.some(p => p.quote === '٤/٥ غرف نوم')); assert.ok(saidParts('ارتدادات 3/2/2').parts.some(p => p.quote.endsWith('3/2/2')));
+  // «المسبح-لا القبو-لا»
+  no('فيلا دورين المسبح-لا القبو-لا المصعد-نعم', 'المسبح'); no('فيلا دورين المسبح-لا القبو-لا المصعد-نعم', 'القبو'); wish('فيلا دورين المسبح-لا القبو-لا المصعد-نعم', 'المصعد');
+  no('فيلا دورين المصعد-لا وغرفة السائق-لا', 'المصعد'); no('فيلا دورين المصعد-لا وغرفة السائق-لا', 'غرفة السائق'); no('فيلا دورين مسبح-لا ملحق-لا', 'مسبح');
+  // the page never prints the first of two refused names bare, like a wish, nor the wish of a row as refused
+  for (const two of ['المسبح و الملحق غير مطلوبين', 'المسبح والملحق غير مطلوبين', 'المسبح / الملحق: لا', 'مسبح/ملحق: لا / مصعد: نعم']) { const rows = page(plan + '، ' + two).filter(f => /مسبح/.test(f)); assert.ok(rows.length && rows.every(f => /غير مطلوب|لا/.test(f)), two + ' → ' + rows.join(' | ')); }
+  assert.ok(!page(plan + '، القبو: لا / مصعد: نعم').some(f => /^لا \/ مصعد/.test(f)));
+  // what may be refused beside another
+  for (const text of ['بدون قبو و مستودع', 'ما نبي بلكونة و ملحق', 'لا نريد بلكونة و قبو']) for (const name of text.split(' ').filter(w => /قبو|مستودع|بلكونة|ملحق/.test(w))) no(plan + '، ' + text, name);
+  // he turns to something else after a whole refusal
+  for (const then of ['بس نبي ملحق', 'لكن نبي ملحق', 'ونحتاج ملحق', 'وضروري ملحق', 'وبداله ملحق', 'ولازم ملحق', 'وحطوا ملحق', 'وافضل ملحق']) { no(plan + '، المسبح: لا ' + then, 'المسبح'); wish(plan + '، المسبح: لا ' + then, 'ملحق'); }
+  // one sentence without marks: every refusal in it ends with its own thing, however the «و» is written
+  for (const and of [' و', ' و ']) for (const answer of ['غير ضروري', 'ما نبيه', 'لا يوجد', 'مو لازم', 'ما نحتاجه', 'لا']) {
+    const text = 'فيلا دورين' + and + 'مجلس رجال ' + answer + and + 'مصعد' + and + 'مجلس نساء' + and + 'كراج' + and + 'مكتب ' + answer + and + 'مخزن';
+    for (const name of ['مصعد', 'مجلس نساء', 'كراج', 'مخزن']) never(text, name, true);
+    for (const name of ['مجلس رجال', 'مكتب']) never(text, name, false);
+  }
+  wish('فيلا دورين و مكتب مو كبير و صالة', 'صالة'); wish('فيلا دورين والحديقة غير مطلوبة والمجلس لا يطل على الشارع', 'المجلس');
+  for (const land of ['ارض ٤٠٠ متر', 'ارض 20-25', 'الارض ٤٠٠', 'الشارع شمالي', 'فيلا دورين']) never('بدون قبو و' + land, land, true);
+  // the second reader: a cross between two marks is of what follows it, though the crosses beside it follow their names
+  never('مجلس نساء * ❌ مصعد * مشب ❌ * مقلط', 'مجلس نساء', true); never('مجلس نساء * ❌ مصعد * مشب ❌ * مقلط', 'مصعد', false);
+  // a finished refusal, and then a wish; a row of marks that are all alike; a plural answer, and a name after it
+  wish('فيلا دورين، الملحق: لا يوجد نحتاج مسبح', 'مسبح'); no('فيلا دورين، الملحق: لا يوجد نحتاج مسبح', 'الملحق'); wish('فيلا دورين، المسبح ملغي نبي ملحق', 'ملحق');
+  for (const row of ['مسبح / قبو: لا / مجلس', 'مسبح/قبو: لا/مجلس']) never('فيلا دورين\n' + row, 'مسبح', false);
+  never('فيلا دورين، المسبح والقبو غير مطلوبين والمصعد', 'المصعد', true); never('فيلا دورين، المسبح غير مطلوب وكذلك قبو', 'قبو', false);
+  assert.ok(page('فيلا دورين، الأجنحة: 0').every(f => !f.includes('(غير مطلوب)')));
+});
+
+check('an order not to draw a thing refuses it, a list under a nameless refusal is not a list of wishes, and two refusals are asked', () => {
+  const page = text => reviewBrief(text, {}).facts;
+  // «لا تحط المسبح» after a wish is of the pool, and the wish before it stays as it was written
+  for (const verb of ['ترسم', 'تحط', 'تحطون', 'تضيف', 'تسوي', 'تبني']) { const text = 'فيلا دورين، خمس غرف نوم، لا ' + verb + ' المسبح'; assert.equal(read(text, 'المسبح'), 'no', text); assert.equal(read(text, 'خمس غرف نوم'), 'yes', text); assert.ok(page(text).some(f => f.endsWith('خمس غرف نوم')), text); }
+  // the building named after the answer, and «ليس مطلوبا»
+  for (const said of ['المصعد غير مطلوب للعمارة', 'المصعد مو ضروري للمبنى', 'المصعد: لا للعمارة', 'المصعد ليس مطلوبا', 'المصعد أيضا لا']) { const text = 'عمارة ٣ ادوار، ' + said + '، مسبح'; assert.equal(read(text, 'المصعد'), 'no', text); assert.equal(read(text, 'مسبح'), 'yes', text); }
+  // «مرافق غير مطلوبة:» names no room: what stands under it is never a wish
+  for (const head of ['مرافق غير مطلوبة:', 'خدمات غير مطلوبة:', 'غرف غير مطلوبة:']) for (const mark of ['', '- ', '• ']) { const text = 'عمارة ٣ ادوار\n' + head + '\n' + mark + 'مسبح\n' + mark + 'مصعد'; for (const name of ['مسبح', 'مصعد']) assert.notEqual(read(text, name), 'yes', text); }
+  for (const text of ['عمارة ٣ ادوار، غير مطلوب - مصعد - مسبح', 'عمارة ٣ ادوار، العمارة ما فيها - مصعد - مسبح', 'عمارة ٣ ادوار، القبو غير مطلوب، والمصعد أيضا', 'عمارة ٣ ادوار، بدون قبو - وكذلك المصعد']) assert.notEqual(read(text, 'مصعد'), 'yes', text);
+  // «لا نقبل عمارة بدون مصعد» wants one: it is never printed as refused
+  for (const said of ['ما نقدر نسكن بدون مصعد', 'لا نقبل عمارة بدون مصعد', 'لا تكون بدون مصعد', 'ما ينفع بدون مصعد']) { const text = 'عمارة ٣ ادوار، ' + said; assert.notEqual(read(text, 'مصعد'), 'no', text); assert.ok(inSight(text, 'بدون مصعد') || read(text, 'مصعد') === 'yes', text); }
+  assert.equal(read('فيلا ما فيها بدروم وبدون مصعد', 'مصعد'), 'no');
+  // a heading holds words of a kind only: «السور لا» is the fence's own answer
+  for (const own of ['السور لا', 'سور مو لازم', 'النافورة غير مطلوبة', 'بيت الشعر لا', 'الدرج الخارجي ما نبيه']) for (const mark of [' - ', ' | ', ' • ', '\n']) { const text = 'عمارة ٣ ادوار' + mark + own + mark + 'مصعد'; assert.equal(read(text, 'مصعد'), 'yes', text); }
+  assert.equal(read('فيلا دورين\nمجلس الرجال - لا\nغرفة خادمة - نعم', 'غرفة خادمة'), 'yes');
 });
 
 check('a room reached through a place word, or that another verb is said of, is not refused', () => {

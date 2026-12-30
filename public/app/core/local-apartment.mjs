@@ -13,7 +13,7 @@ import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 import { roomMinimums } from '../generated/requirement-metrics.mjs';
 import { A_LIFT, THING, asksBeyond, liftAsked, changeParts, changeWords, normalize, otherEntrance, splitChange, withChange, ITS_OWN, SIDE_THEN_USE, TAKES_IT, withoutElsewhere } from './written-change.mjs';
 import { closedMessage, closedRequest, namedType } from './building-type.mjs';
-import { besidesHomes, saidParts } from './said-parts.mjs';
+import { besidesHomes, certain, saidParts } from './said-parts.mjs';
 import { sampleKind } from './villa-sample.mjs';
 export { apartmentDoorPairs };
 // The setbacks a brief states: read in plot-rules.mjs, which the member page's plot rules share.
@@ -1303,25 +1303,45 @@ const KEPT_LIFT=new RegExp('(?<![ء-ي])[وف]?(?:لا|ما|لن|بدون|ايا
 // Read by the reader whose rows he sees under «هذا اللي فهمناه من وصفك»: what is drawn is what the page said it understood (fourth look, 2026-12-30).
 // `sure`: his words on it are a row of their own between marks («القبو غير مطلوب - مصعد»), not «والمصعد أيضا» nor an item under a refusal that names nothing.
 const NO_IN_ENGLISH=new RegExp('(?<![a-z])(?:no|without)\\s+(?:an?\\s+)?'+A_LIFT+'(?![a-z])'), AS_WELL=/(?<![ء-ي])(?:ايضا|كذلك|كمان|برضو|برضه|بعد|زيه|مثله|نفس\s+الشي)\s*$/, A_REFUSAL=new RegExp('(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|'+NOT_NEEDED+'|غير|(?:لا|ما)\\s*(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج)[ء-ي]*)(?![ء-ي])','u');
-const NAMES_ONE=new RegExp('(?<![ء-ي])[وفبل]{0,2}(?:ال|لل)?(?:'+THING+')(?![ء-ي])');
+// A refusal that names nothing («غير مطلوب» alone), a yes of its own, and a refusal that stands against the name itself up to the next mark.
+const ONLY_REFUSED=new RegExp('^\\s*(?:(?:'+NEGATION+'|'+NOT_NEEDED+'|لا|غير|مطلوب(?:ه|ين)?|يوجد)\\s*)+$','u'), SAID_YES=/(?<![ء-ي])(?:نعم|اكيد|(?<!(?:غير|مو|مب|موب|مش|ليس|ما\s*هو)\s+)(?:مطلوب|ضروري|لازم|مهم|موجود)ا?)(?![ء-ي])|✅/u;
+const NO_BEING='(?:عدم|بدون|بلا|من\\s+(?:غير|دون))\\s+(?:وجود|اضافه|عمل|تركيب)';
+const TO_A_MARK='(?=\\s*(?:$|[\\n،,.؛;!|/•·–—-]))', A_NO='(?:'+NO_BEING+'|'+NEGATION+'|دون|(?:لا|ما)\\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|يوجد|ا?ن?حتاج))';
+const NO_LIFT=new RegExp('(?<![\\p{L}\\p{N}_])'+A_NO+'\\s*(?:اي\\s+)?(?:ال)?'+A_LIFT+TO_A_MARK+'|(?<![\\p{L}\\p{N}_])[وف]?(?:ال)?'+A_LIFT+'\\s*:?\\s*(?:'+NOT_NEEDED+'|لا(?:\\s+(?:يوجد|شكرا))?|(?:لا|ما)\\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج)ه?)'+TO_A_MARK,'gu');
+// «بمصعد والسور غير مطلوب»: with a lift, and another thing refused by its own name.
+const WITH_ONE=new RegExp('^\\s*[وف]?(?:ب|مع\\s+|فيها?\\s+)'+A_LIFT+'\\s+و\\s*ال(?!مصعد)[ء-ي]+(?:\\s+ال[ء-ي]+)?\\s*:?\\s*(?:لا|'+NOT_NEEDED+')\\s*$','u');
+const refusedOutright=said=>[...said.matchAll(NO_LIFT)].some(m=>!/(?<![ء-ي])[وف]?(?:ما|لا|لن|مو|مب|موب|مش)\s/.test(said.slice(0,m.index).split(/[\n،,.؛;!|/•·–—-]/).pop()));
+/* `doubt`: words of his on it that nobody can be sure of. They are neither drawn nor left out in silence: he is asked (fifth look, 2026-12-30). */
+// «لا تحط المصعد قدام المدخل»: its place, not the lift.
+const NOT_THERE=new RegExp('(?<![ء-ي])[وف]?لا\\s+ت[ء-ي]+\\s+(?:ال)?'+A_LIFT+'\\s+(?:قدام|امام|مقابل|جنب|بجنب|بجانب|جوار|بجوار|عند|قرب|قريب|خلف|ورا|وراء|يمين|يسار|بين|وسط|داخل|خارج|على|في\\s+(?!(?:ال)?(?:عماره|مبنى|بنايه|تصميم|مخطط|رسم|مشروع)))');
 function readerSays(text,names) {
   const {parts,unread}=saidParts(text), rows=parts.filter(row=>names(row.quote)), [no,yes]=[true,false].map(off=>rows.some(row=>Boolean(row.negated)===off));
   const line=at=>text.slice(text.lastIndexOf('\n',at-1)+1,(text+'\n').indexOf('\n',at));
-  const nameless=yes&&unread.some(left=>A_REFUSAL.test(left)&&!NAMES_ONE.test(left)&&rows.some(row=>line(row.start).includes(left)));
+  const said=row=>!row.negated&&SAID_YES.test(row.quote), its=rows.find(row=>!row.negated&&!said(row));
+  // «غير مطلوب - مصعد»: a refusal over the line. «النافورة: لا - المصعد»: that one is the fountain's.
+  const nameless=its&&unread.some((left,i)=>ONLY_REFUSED.test(left)&&line(its.start).includes(left)&&!(unread[i-1]&&new RegExp('[ء-ي]').test(unread[i-1])&&line(its.start).includes(unread[i-1])));
+  // «القبو غير مطلوب - والمصعد»: is it refused with the one before it?
+  const joined=its&&/^\s*$/.test(its.quote.replace(OWN_LIFT,''))&&parts.some(row=>row.negated&&row.end<=its.start&&/^\s*[/|•·–—-]\s*و\s*(?:ال)?[ء-ي]+$/.test(text.slice(row.end,its.end)));
+  // «مصعد واحد والممر الخلفي: لا»: another thing stands between it and the refusal.
+  const across=rows.find(row=>row.negated&&row.ids.length===1&&/\sو(?!لا\s|ال?مصعد)(?:ال)?[ء-ي]{3,}/.test(row.quote)&&!refusedOutright(row.quote)||row.negated&&NOT_THERE.test(row.quote));
+  // «ولا يوجد حديقة ودرج ومصعد»: a refusal over several is sure only where the shared reader of negations divides it the same way.
+  const shared=no&&!yes&&names===ownLift&&rows.every(row=>row.ids.length>1&&!refusedOutright(row.quote))&&!ruledOutWords(text,'elevator');
+  const left=!rows.length&&unread.find(piece=>names(piece)), known=left?certain(text).filter(one=>names(text.slice(one.at,one.end))):[], outright=Boolean(left)&&(refusedOutright(left)||known.length>0&&known.every(one=>one.no===true)), withOne=Boolean(left)&&!outright&&names===ownLift&&WITH_ONE.test(left);
   const parted=row=>row.negated?/^\s*(?:$|[\n،,.؛;!/|•·–—-])/.test(text.slice(row.end)):/[/|•·–—-]\s*$/.test(text.slice(0,row.start))&&!/^و/.test(row.quote)&&!AS_WELL.test(text.slice(row.start).split(/[\n،,.؛;!/|•·–—-]/,1)[0]);
-  // «فيها مصعد والمواقف: لا يوجد»: a refusal over more than the one thing is the shared reader's to divide (ruledOutWords).
-  const shared=no&&!yes&&rows.every(row=>row.ids.length>1);
-  return {says:no&&yes?'both':no?'off':yes?'on':'',shared:nameless||shared,sure:no!==yes&&!nameless&&rows.every(row=>row.ids.length===1&&parted(row))};
+  const doubt=no&&yes?rows.find(row=>row.negated).quote:left&&!outright&&!withOne?left:nameless||joined?line(its.start).trim():shared?rows[0].quote:across?.quote??'';
+  return {says:no&&yes?'both':no||outright?'off':yes||withOne?'on':'',doubt,sure:no!==yes&&!doubt&&rows.every(row=>row.ids.length===1&&parted(row))};
 }
 // «بدون درج قدام المصعد», «بدون غرفة مصعد»: a place or a part said by it is not the lift.
 const BY_THE_LIFT=new RegExp('(?<![ء-ي])[وفبل]?(?:ال)?(?:قدام|امام|مقابل|جنب|بجنب|بجانب|جوار|بجوار|عند|قرب|حول|خلف|ورا|وراء|يمين|يسار|تحت|فوق|غرفه|باب|ماكينه|بئر|بير|ضوضاء|صوت|ازعاج|انتظار)\\s+(?:ال)?'+A_LIFT+'(?![ء-ي])','g');
 const OWN_LIFT=new RegExp('(?<![ء-ي])[وفبل]{0,2}(?:ال|لل)?'+A_LIFT+'(?![ء-ي])'), ownLift=words=>OWN_LIFT.test(words.replace(ANOTHER_LIFT,' ').replace(BY_THE_LIFT,' '));
+// The same words as he wrote them: `piece` is of the normalized text.
+const hisOwn=(text,piece)=>{ const want=piece.replace(/\s+/g,' ').trim(); for(const cut of [/\n/,/[\n،,.؛;!؟?]/]) { const his=text.split(cut).map(one=>one.trim()).filter(one=>normalize(one).replace(/\s+/g,' ').includes(want)).sort((a,b)=>a.length-b.length)[0]; if(his&&his.length<want.length+40) return his; } return piece; };
 // «عمارة سكنية المصعد غير مطلوب: 20 × 25 م»: a whole refusal, whatever the colon after it opens.
 const REFUSED_WHOLE=new RegExp('((?<![ء-ي])(?:ال)?'+A_LIFT+'\\s+'+NOT_NEEDED+')\\s*[:=]','g'), liftRead=said=>readerSays(said.replace(KEPT_LIFT,' ').replace(REFUSED_WHOLE,'$1.'),ownLift);
 // A change written after the description is read as a change (briefChoices): «شيل المصعد وحطه عند المدخل» takes none away here either.
 function liftRuledOut(brief) {
-  const said=splitChange(brief)[0], {says,shared}=liftRead(said);
-  return shared?ruledOutWords(said,'elevator'):says==='off'||!says&&NO_IN_ENGLISH.test(said);
+  const said=splitChange(brief)[0], {says}=liftRead(said);
+  return says==='off'||!says&&NO_IN_ENGLISH.test(said);
 }
 // Rooms whose place the plan fixes, and where it puts them relative to the street.
 const roomPlaces=[
@@ -1951,6 +1971,9 @@ function buildRequestedApartment(t,form,options) {
     const ofLift=item=>/^(?:ال)?مصعد/.test(normalize(item.bare||item.word||'')), said=normalize(options.said);
     const plain=item=>{ const word=normalize(item.bare||item.word||'').replace(/^ال/,''); return !item.others?.length&&word&&/\s[/|•·–—-](?:\s|$)/.test(item.quote)&&(ofLift(item)?liftRead(said):readerSays(said,words=>words.includes(word))).sure; };
     const items=unclearItems(options.said).filter(item=>!(ofLift(item)&&later&&liftAsked(later)||plain(item))),unclear=items.filter(item=>item.how!=='rooms');
+    // Shown under «لم نفهم هذا», or refused and wished: asked in his own words, with the two answers.
+    const {doubt}=liftRead(normalize(splitChange(options.said)[0]));
+    if(doubt&&!(later&&liftAsked(later))&&!unclear.some(item=>ofLift(item)||item.others?.some(other=>/مصعد/.test(normalize(other.word||''))))) unclear.push({quote:hisOwn(options.said,doubt),word:'المصعد',bare:'مصعد',feminine:false,others:[],how:'both'});
     flatRoomsSaid=items.find(item=>item.how==='rooms')?.quote??null;
     if(unclear.length) ask(unclear.map(unclearQuestion).join(' '),[]);
     const cap=briefLevelCap(options.said);
@@ -2123,7 +2146,12 @@ export function apartmentFromRevision(text,currentModel,{draws='عمارة أو 
   if(features.length) unsupported(featureRefusal(features)+' يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
   // Greetings, reasons and what is to stay are not requests: read without them, unless the side is only there.
   const whole=normalize(text), t=changeWords(text), asks=asksBeyond(text), of=words=>withoutElsewhere(words,text);
-  const courtyard=courtyardChoice(of(whole),prior.courtyard||false), stay=courtyard===false||courtyard?.sized?prior.street_edge:undefined, entrance=entranceDirection(of(t),stay)??entranceDirection(of(whole),stay)??directions[t.trim().match(ONLY_SIDE)?.[1]];
+  // «احذف المصعد ووسع الحوش» where no court is drawn: there is none to widen, and none is added. It is named as not done (fifth look, 2026-12-30).
+  // «احذف المصعد والفناء», «المصعد والفناء غير مطلوبين»: the court goes with the lift. «بدون مصعد وفناء» may ask for one, so he is asked.
+  const said=changeParts(text), withLift=said.some(part=>part.goes);
+  if(!withLift&&said.some(part=>part.unsure)) unsupported('كتبتَ «'+text.trim().slice(0,120)+'»: هل تريد حذف الفناء مع المصعد؟ اكتب «احذف المصعد واحذف الفناء»، أو «احذف المصعد مع فناء» إن أردت الفناء.');
+  const court=withLift?false:courtyardChoice(of(whole),prior.courtyard||false), widens=court&&!court.sized&&!prior.courtyard&&said.some(part=>part.part==='ask'&&courtOnly(part.t));
+  const courtyard=widens?undefined:court, stay=courtyard===false||courtyard?.sized?prior.street_edge:undefined, entrance=entranceDirection(of(t),stay)??entranceDirection(of(whole),stay)??directions[t.trim().match(ONLY_SIDE)?.[1]];
   // A yard is the land beside the building, which a written edit does not move: said by name.
   const asked=liftAsked(text), bare=Boolean(prior.no_lift), swaps=asked===(bare?'on':'off'), noLift=asked?asked==='off':bare;
   if(asked==='both') unsupported('ورد حذف المصعد وإضافته في الكلام نفسه. اكتب «احذف المصعد» أو «أضف مصعد» وحده.');

@@ -132,7 +132,7 @@ const ITS_COURT=new RegExp('(?<![ء-ي])(?:و|ف)?(?:(?:بدون|بلا|بلاش
 export const A_LIFT='(?:مصعدا?|مصاعد|اسانسير|اصنصير|لفت|elevator|lift)';
 const LIFT_SAID='(?:(?:ال)?(?:حيز|مساحه|مكان)\\s+)?(?:ال|the\\s+|an?\\s+)?'+A_LIFT+'(?![ء-ي])', OF_THE_LIFT='(?:ل)?(?:ال)?'+A_LIFT+'(?![ء-ي])|(?:ل)لمصعد(?![ء-ي])';
 const LIFT_LEAD='^(?:و|ف)?(?:(?:(?:ال)?رجاءا?|ارجو(?:ك|كم)?|لو\\s+سمحت(?:ي|وا|م)?|من\\s+فضلك(?:م)?|ممكن|يمكن|ليت(?:ك|كم)?|ياليت(?:ك|كم)?|يا\\s*ليت(?:ك|كم)?|لو|بس|الحين|الان|كذلك|ايضا|كمان|ودي|ودنا|(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|احتاج|نحتاج|محتاج|المطلوب|مطلوب|تقدر(?:ون)?|please)(?:ك|كم)?)\\s+(?:ان(?:ك|كم)?\\s+)?){0,3}(?:و|ف)?';
-const LIFT_TAIL='(?:\\s+(?:(?:من|في|عن|ل|ب)?\\s*(?:ال|لل)?(?:مبنى|عماره|بنايه|مخطط|تصميم|رسم|رسمه|مشروع|ادوار)|كل\\s+(?:ال)?ادوار|كله|نهائيا|تماما|بالكامل|خلاص|ابدا|اصلا|الان|الحين|حاليا|فقط|بس|مره|ثانيه|جديد|من|كما\\s+كان|(?:زي|مثل)\\s+(?:ما\\s+كان|اول)|مكانه|واحد|مشترك|(?:جنب|بجنب|بجانب|عند|قرب)\\s+(?:ال)?(?:درج|سلم)))*\\s*$';
+const LIFT_TAIL='(?:\\s+(?:(?:من|في|عن|ل|ب)?\\s*(?:ال|لل)?(?:مبنى|عماره|بنايه|مخطط|تصميم|رسم|رسمه|مشروع|ادوار)|كل\\s+(?:ال)?ادوار|كله|كليا|كليه|نهائيا|تماما|بالكامل|للتوفير|توفيرا|خلاص|ابدا|اصلا|الان|الحين|حاليا|فقط|بس|مره|ثانيه|جديد|من|كما\\s+كان|(?:زي|مثل)\\s+(?:ما\\s+كان|اول)|مكانه|واحد|مشترك|(?:جنب|بجنب|بجانب|عند|قرب)\\s+(?:ال)?(?:درج|سلم)))*\\s*$';
 const NO_LIFT_WISH='(?:(?:مو|مهو|مهوب|موب|مب|مش|ما\\s*هو|غير)\\s+(?:لازم|ضروري|مطلوب|محتاجين?)(?:\\s+ل)?|(?:ما|لا)\\s*(?:يحتاج|يلزم)(?:\\s+(?:الى|ل))?|(?:لا|ما)\\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج(?:\\s+(?:الى|ل))?|ودي\\s+ب|ودنا\\s+ب)|(?:لا|ما\\s*(?:له|في(?:ه)?))\\s+(?:داعي|لزوم|حاجه)\\s+(?:ل|الى\\s+)?|بدون|بلا|بلاش|من\\s+(?:غير|دون)|no|without)\\s*(?:اي\\s+)?';
 const LIFT_GOES=[LIFT_LEAD+'(?:[اتن]?(?:حذف|شيل|شل|لغي|زيل)(?:ي|وا|و|ون)?|الغ(?:ي|وا|و)?|ازل|امسح(?:ي)?|حذف|الغاء|ازاله|[تن]?(?:ا)?ستغن(?:ي|وا|ى)?\\s+عن|remove|delete)\\s+(?:لي\\s+|لنا\\s+)?'+LIFT_SAID+LIFT_TAIL,
   '^(?:و|ف)?(?:(?:(?:ال)?رجاءا?|لو\\s+سمحت(?:ي|وا|م)?|خل(?:ي|و|وا)?(?:ه|ها)?|اجعل(?:ي|و|وا)?(?:ه|ها)?|(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد)(?:ه|ها|ك|كم)?|ودي|ودنا|يكون|تكون|يصير|تصير|(?:ال)?(?:مبنى|عماره|بنايه|تصميم|مخطط))\\s+){0,3}'+NO_LIFT_WISH+'(?:'+LIFT_SAID+'|'+OF_THE_LIFT+')'+LIFT_TAIL,
@@ -170,13 +170,28 @@ const AGAIN=new RegExp('^(?:و|ف)?'+BY_CHOICE+'(?:'+PUT_VERB+'\\s+(?:لي\\s+|�
   '(?:(?:ال)?(?:افضل|احسن|انسب|مفروض)\\s+'+AT_A_PLACE+'$)|(?:[اتن]?(?:عد|عيد)(?:ي|وا|و)?|ارجع)\\s+(?:اضاف|تركيب|وضع|بنا|رسم)[ء-ي]{0,2}ه(?![ء-ي])|(?:ا?ن?بغ[يىا]|ا?ن?بي|ا?ن?ريد)ه(?![ء-ي])|(?:يكون|نقله|وضعه|مكانه|موقعه|محله)\\s+'+AT_A_PLACE+'$)');
 const spokenAgain=t=>AGAIN.test(t)&&!ANY_THING.test(t.replace(new RegExp(AT_A_PLACE,'g'),' ').replace(/مصعد/g,' '));
 const A_REASON=new RegExp('^(?:'+REASON_WORDS+')(?![ء-ي])');
+// Its words without the places in them and without the lift, and whether they give the lift a place. «لأنه عند المدخل» says why it goes; «ما أبغاه عند المدخل» too.
+const noPlace=t=>t.replace(new RegExp(AT_A_PLACE,'g'),place=>/^لل/.test(place)?' ~ ':' @ ').replace(new RegExp('(?:ال)?'+A_LIFT,'g'),' ');
+const GIVEN_A_PLACE=t=>{
+  if(TAKES_ONE.test(t)||/(?<![ء-ي])[وف]?(?:ما|لا|مو|مب|مش|ليس)\s/.test(t)) return false;
+  const lift=new RegExp('(?:ال)?'+A_LIFT+'\\s+(?:\\S+\\s+){0,2}?'+AT_A_PLACE).test(t), bare=noPlace(t), why=A_REASON.test(t);
+  if(/(?<![ء-ي])(?:[اتن]?(?:عد|عيد)|غير|بدل|عدل|حول|اختر|شوف)(?:ي|وا|و)?\s+(?:لي\s+|لنا\s+)?(?:مكان|موقع|محل)ه(?![ء-ي])\s*(?:[@~]|$)/.test(bare)) return true;
+  if(!/[@~]/.test(bare)||ANY_THING.test(bare.replace(/(?<![ء-ي])[وف]?(?:باب|مدخل)ه(?![ء-ي])/g,' '))) return false;
+  return lift&&/^(?:و|ف)?(?:(?:[اتن]?(?:حط|ضع|ركب|ضيف|ضف|سو|عمل|رجع|نقل|خل)|انقل)(?:ي|وا|و|ون)?|ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ودي|ودنا|لازم|يكون|خل|اجعل|(?:ال)?مصعد)(?![ء-ي])/.test(t)
+    ||/(?<![ء-ي])[وف]?[اتني]?(?:ا?ن)?(?:(?:حطو?|ضعو?|ركبو?|عيدو?|خلي?و?|اجعلو?|سوو?)ه\s+(?:\S+\s+){0,2}?@|(?:نقلو?|رجعو?|حركو?|حولو?|قربو?)ه\s+(?:\S+\s+){0,2}?[@~])/.test(bare)
+    ||!why&&/(?<![ء-ي])[وف]?(?:مكان|موقع|محل|باب|مدخل)ه\s+(?:(?:يكون|يصير)\s+)?@\s*(?:احسن|افضل|انسب|اولى)?\s*$/.test(bare)
+    ||/(?<![ء-ي])[وف]?(?:يكون|يصير|لازم|(?:ال)?(?:مفروض|صح|صحيح|افضل|احسن|انسب|اولى|مناسب)|(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد)ه)\s+(?:(?:يكون|يصير|انه|ان)\s+)*@/.test(bare)
+    ||/@\s*(?:احسن|افضل|انسب|اولى)(?![ء-ي])/.test(bare);
+};
+const ONLY_COURT=/^(?:و|ف)?(?:(?:كذلك|ايضا|كمان|حتى)\s+)?(?:ال)?(?:فناء|حوش|باحه)(?:\s+(?:ال)?داخلي(?:ه)?)?(?:\s+(?:كذلك|ايضا|كمان|برضو|برضه|معه|كله))?$/;
+const BOTH_GO=/^(.+?)\s+(?:(?:غير|مو|مب|موب|مش)\s+(?:مطلوبين|ضروريين|لازمين|مهمين)|(?:ما|لا)\s*(?:ا?ن?بي|ا?ن?بغ[يىا]|ا?ن?ريد|ا?ن?حتاج)(?:هم|هما)|(?:احذف|شيل|الغ)(?:هم|هما|وهم))$/;
 const DO_NOT_DO=/^(?:و|ف)?(?:لا\s+ت|اياك|ممنوع)/;
 /* What a written change says of the lift: 'off', 'on', 'both' or undefined. */
 export function liftAsked(text) {
   const said=new Set(changeParts(text).map(p=>p.lift).filter(Boolean));
   return said.size>1?'both':[...said][0];
 }
-const NO_SIZE_SAID=/^(?:و|ف)?[اتن]?(?:كبر|صغر|وسع|ضيق|زود|طول|قصر|عرض)(?:ي|وا|و)?\s+(?:لي\s+|لنا\s+)?(?:ال)?(?:مدخل|فناء|حوش|باحه|واجهه)(?!\S)[^\d]*$/;
+const NO_SIZE_SAID=/^(?:و|ف)?[اتن]?(?:كبر|صغر|وسع|ضيق|زود|طول|قصر|عرض|عدل|حسن|رتب|غير|بدل)(?:ي|وا|و)?\s+(?:لي\s+|لنا\s+)?(?:(?:مكان|موقع|شكل|مقاس|حجم)\s+)?(?:ال)?(?:مدخل|فناء|حوش|باحه|واجهه)(?!\S)[^\d]*$/;
 /* [{part, said, start, end}] of a written change, in order; `said` is the visitor's own words. */
 export function changeParts(text) {
   const shown=String(text||'').replace(MARKS,''), t=plain(shown), out=[];
@@ -226,6 +241,27 @@ export function changeParts(text) {
     const first=out[out.indexOf(p)-1];
     if(['ask','left'].includes(first?.part)&&CORE_THING.test(first.t)&&(p.thing||(p.part==='manner'&&ALREADY.test(p.t)))) { first.part=p.part; if(p.thing) first.thing=first.t; }
     purpose=p.part==='manner'||p.part==='unknown'?purpose||PURPOSE.test(p.t):PURPOSE.test(p.t);
+  }
+  // «المصعد والفناء غير مطلوبين», «الفناء والمصعد ما نبيهم»: a plural answer is of both.
+  for(let i=0;i+1<out.length;i++) {
+    const [a,b]=[out[i],out[i+1]], both=b.t.match(BOTH_GO);
+    if(!both||a.lift||a.start>=b.start||/[^\sو]/.test(t.slice(a.end,b.start))) continue;
+    if(LIFT_ALONE.test(a.t)&&ONLY_COURT.test(both[1])) { a.lift='off'; a.part='read'; b.court=true; b.part='read'; }
+    else if(ONLY_COURT.test(a.t)&&LIFT_ALONE.test(both[1])) { b.lift='off'; b.part='read'; a.court=true; a.part='read'; a.goes=true; }
+  }
+  // «احذف المصعد والفناء»: the court goes with it. «بدون مصعد وفناء» may ask for one: `unsure`.
+  for(let i=0;i+1<out.length;i++) if(out[i].lift==='off'&&ONLY_COURT.test(out[i+1].t)&&!out[i+1].goes&&!/[.;؛!؟?\n]/.test(t.slice(out[i].end,out[i+1].start))) {
+    const his=out[i+1]; his.part='read'; his.court=true;
+    if(/(?<![ء-ي])ال/.test(his.t)&&(AN_ORDER.test(out[i].t)||TAKES_ONE.test(out[i].t))) his.goes=true; else his.unsure=true;
+  }
+  /* «شيل المصعد، ما عجبني مكانه، حطه عند المدخل», «شيل المصعد عشان ننقله للزاوية», «شيل المصعد ونبي مصعد عند المدخل»: a place given to the lift
+     anywhere after its removal makes the whole a move, which is not drawn here. It is never carried out as a removal in silence (fifth look, 2026-12-30). */
+  for(const from of out) if(from.lift==='off') {
+    const next=out.slice(out.indexOf(from)+1), at=next.findIndex(p=>GIVEN_A_PLACE(p.t));
+    if(at<0) continue;
+    // «وضيف مخزن وحطه عند المدخل»: the place is the store's.
+    if(next.slice(0,at).some(p=>ANY_THING.test(noPlace(p.t)))) { if(next[at].part==='read'&&!next[at].lift) next[at].part='ask'; continue; }
+    from.lift=undefined; from.part='ask'; from.court=undefined; next[at].lift=undefined; next[at].part='ask'; next[at].court=undefined;
   }
   // «احذف المصعد وكبّر المدخل»: the lift goes, and what size the other takes he does not say. It is not done, so it is named as not done.
   if(out.some(p=>p.lift)&&!out.some(p=>p.court&&/\d/.test(p.t))) for(const p of out) if(p.part==='read'&&!p.lift&&NO_SIZE_SAID.test(p.t)&&!new RegExp(SIDES).test(p.t)) { p.part='ask'; p.court=undefined; p.reads=false; }
