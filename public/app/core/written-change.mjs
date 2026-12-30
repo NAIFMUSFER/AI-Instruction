@@ -35,7 +35,7 @@ const blank=match=>' '.repeat(match.length);
 // «احذف المصعد 🙏»: a sign he adds says nothing of its own; a cross does only where no order is written («المصعد ❌»).
 const SIGNS=/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u{FE0F}]/gu, CROSSES=/[❌✖🚫⛔]/u, ANY_ORDER=/(?<![ء-ي])[وف]?(?:[اتن]?(?:حذف|شيل|لغي|زيل|ضيف|ضف|حط|نقل|غير|كبر|صغر|وسع)|الغ|بدون|ازل|ضع|خل|اجعل)/;
 // «احذف الفناء والمصعد تمام»: the lift is praised, not taken away with the court. Said of a thing joined on, the word is his opinion of it and no courtesy.
-let FINE; const praised=t=>t.replace(FINE??=new RegExp('((?:(?<![ء-ي])و|(?<=[ء-ي\\d]\\s*(?:[،,؛;+]|\\s[-–—•])\\s*))(?:ال)?(?:'+THING+'|فناء|حوش|باحه)[^\\S\\n]+)(تمام|طيب|اوكي|اوك|زين|ماشي|واضح)(?=\\s*(?:$|[\\n،,.؛;!؟?+]|[-–—•]\\s|\\p{Extended_Pictographic}|(?:و|مشكور|شكر|تسلم|بس|لكن|خل)))','gu'),(all,thing,word)=>thing+(word.length===4?'جميل':'حلو'));
+let FINE; const praised=t=>t.replace(FINE??=new RegExp('((?:(?<![ء-ي])(?:و|[وف]?(?:بس|لكن)\\s+)|(?<=[ء-ي\\d]\\s*(?:[،,؛;+]|\\s[-–—•])\\s*))(?:ال)?(?:'+THING+'|فناء|حوش|باحه)[^\\S\\n]+)(تمام|طيب|اوكي|اوك|زين|ماشي|واضح)(?=\\s*(?:$|[\\n،,.؛;!؟?+]|[-–—•]\\s|\\p{Extended_Pictographic}|(?:و|مشكور|شكر|تسلم|بس|لكن|خل)))','gu'),(all,thing,word)=>thing+(word.length===4?'جميل':'حلو'));
 const plain=text=>{ const t=praised(normalize(text)).replace(COURTESY,blank); return t.replace(SIGNS,sign=>CROSSES.test(sign)&&!ANY_ORDER.test(t)?sign:blank(sign)); };
 
 // ── The parts of a written change ────────────────────────────────────────────────────────────

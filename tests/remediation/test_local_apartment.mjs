@@ -1778,9 +1778,14 @@ const isChange=(text,on=null)=>changeOf(text,on)!=='';
       for(const fine of ['كل شي تمام','التصميم حلو']) { assert.equal(read(fine+but+gone),'none 4×5 N',fine+but+gone); assert.equal(leftUndone(fine+but+gone),'',fine+but+gone); }
     }
     for(const wanted of ['أبغى مصعد','المصعد ضروري','رجع المصعد']) assert.equal(read('المدخل من الجنوب'+but+wanted,off),'lift - S',but+wanted);
+    // The court he praises stays, and so does the lift: it was taken away with the thing refused before «بس» (twelfth look).
+    for(const praise of ['تمام','زين','طيب','ماشي','أوكي']) {
+      for(const no of ['احذف المصعد','ما نبي المصعد','المصعد ما نحتاجه']) assert.equal(read(no+but+'الفناء '+praise),'none 4×5 N',no+but+praise);
+      assert.equal(read('احذف الفناء'+but+'المصعد '+praise),'lift - N',but+praise);
+    }
     for(const kept of ['المصعد خله','المصعد مكانه','لا تحذف المصعد']) assert.equal(read('احذف الفناء'+but+kept),'lift - N',but+kept);
     assert.match(leftUndone('المدخل من الجنوب'+but+'المجلس يكون أكبر'),/المجلس يكون أكبر/,but);
   }
-  assert.equal(read('احذف المصعد بس خل المدخل من الجنوب'),'none 4×5 S'); assert.equal(read('غير المدخل بس للجنوب'),'lift 4×5 S'); assert.equal(read('احذف المصعد بس'),'none 4×5 N');
+  assert.equal(read('احذف المصعد بس خل المدخل من الجنوب'),'none 4×5 S'); assert.equal(read('غير المدخل بس للجنوب'),'lift 4×5 S'); assert.equal(read('احذف المصعد بس'),'none 4×5 N'); assert.equal(read('احذف المصعد بس الفناء'),'none - N');
 }
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');
