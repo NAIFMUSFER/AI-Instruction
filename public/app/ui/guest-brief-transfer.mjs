@@ -61,7 +61,8 @@ export function carryGuestBrief(event,field,failed){
       (link.target && link.target!=='_self'))return;
   const text=/[?&]example=/.test(link.getAttribute('href'))?'':(field?.value||'').trim();
   try{
-    clear();
+    // Words kept for an account whose project did not open wait for it, unless new ones are written.
+    if(text || !/"owner":/.test(sessionStorage.getItem(stamp)))clear();
     if(!text)return;
     // An account already open in this browser may be another person's: its project is asked about first.
     // (ACS_AUTH.loadSession() answers null on the visitor's page, whoever is signed in.)
@@ -80,9 +81,11 @@ export function carryGuestBrief(event,field,failed){
 export function takeGuestBrief(back=false){
   try{localStorage.removeItem(key);}catch{}
   try{
-    const text=sessionStorage.getItem(key), raw=sessionStorage.getItem(stamp);
+    const text=sessionStorage.getItem(key);
+    let origin=null;try{origin=JSON.parse(sessionStorage.getItem(stamp));}catch{}
+    // Kept for one account when its project did not open (boot/engine-guard.js keepHere): they wait for it.
+    if(origin?.owner && origin.owner!==globalThis.ACS?.authSession?.user?.id && Date.now()-origin.at<lifetime)return null;
     clear();
-    const origin=JSON.parse(raw);
     if(!text || !Number.isSafeInteger(origin?.at) || globalThis.opener)return null;
     const age=Date.now()-origin.at;
     if(age<0 || age>=lifetime)return null;
@@ -94,9 +97,12 @@ export function takeGuestBrief(back=false){
     if(origin.entry && !google){
       const nav=globalThis.navigation;
       const previous=nav.entries().slice(0,nav.currentEntry.index+(back?1:0));
-      const index=previous.findIndex(e=>e.key===origin.entry);
-      // `here`: this very page, marked by itself before it was opened again (boot/engine-guard.js keepHere).
-      if(!(origin.here && origin.here===nav.currentEntry.key) && (index<0 || previous.slice(index+1).some(e=>!onTheWay(e.url))))return null;
+      // `here`: the page that kept them before it was opened again (boot/engine-guard.js keepHere).
+      const reached=from=>{
+        const index=from?previous.findIndex(e=>e.key===from):-1;
+        return index>=0 && previous.slice(index+1).every(e=>onTheWay(e.url));
+      };
+      if(!(origin.here && origin.here===nav.currentEntry.key) && !reached(origin.entry) && !reached(origin.here))return null;
     }
     return {text,expires:origin.at+lifetime,open:origin.open!==false};
   }catch{return null;}
