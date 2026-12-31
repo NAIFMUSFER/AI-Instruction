@@ -1636,6 +1636,7 @@ async function refusedGeneration(e,what='التوليد',outcome=' لم يبدأ
           +' بدأت من صفحة أو جهاز آخر، فلم يُرسل طلبك ولم يُحتسب عليك شيء. نتابعها هنا الآن، وتظهر نتيجتها في هذه الصفحة.');
         schedulePoll(0);return;
       }
+      if(state?.reading_facts===true&&state.running_job?.kind==='read_brief'){status('ما زلنا نقرأ وصفك من ضغطة سابقة، فلم يبدأ هذا الطلب ولم يُحتسب عليك. أعد المحاولة بعد قليل.');return;}
     }catch(err){}
   }
   if(e.code.startsWith('PLOT_'))backToPlot();

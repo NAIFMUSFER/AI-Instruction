@@ -3154,9 +3154,9 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **66,859 B** |
-| first-party JavaScript, all modules | **6,079,186 B in 148 modules** |
-| account/sign-in entry (static modules + boot) | **1,998,348 B** |
-|   of which core modules | **1,876,645 B in 60 modules** |
+| first-party JavaScript, all modules | **6,079,447 B in 148 modules** |
+| account/sign-in entry (static modules + boot) | **1,998,609 B** |
+|   of which core modules | **1,876,906 B in 60 modules** |
 | additional when the local guest studio is entered | **3,208,174 B in 67 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **712,930 B in 19 modules** |
 | what ACS understood from a description, where the server reads it | **39,108 B in 1 modules** |

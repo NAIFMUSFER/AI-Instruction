@@ -152,8 +152,8 @@ function setup({request = LIVE, clashes = [], answer, budget = '12', reading = {
     handleJob: async job => { t.handled.push(job); },
     // Audit UXD-02: a start refused for a running job reads the project again and
     // follows that job when the state names one (``running``), as «تحديث» does.
-    dropSharedState() {}, refresh: async () => { t.refreshed++; if (running) context.state = {head: 'R1', running_job: running}; },
-    followRunning: () => { if (!context.state?.running_job) return false; context.pendingJob = context.state.running_job.id; storage.set('job', context.pendingJob); return true; },
+    dropSharedState() {}, refresh: async () => { t.refreshed++; if (running) context.state = {head: 'R1', running_job: running, ...(running.kind === 'read_brief' ? {reading_facts: true} : {})}; },
+    followRunning: () => { if (!context.state?.running_job || context.state.reading_facts) return false; context.pendingJob = context.state.running_job.id; storage.set('job', context.pendingJob); return true; },
     schedulePoll: delay => t.polls.push(delay),
   });
   vm.runInContext(reference[0], context);
@@ -346,6 +346,15 @@ await check('a refused designer start says nothing ran and nothing was counted',
   await context.refusedGeneration(failure(400, 'DESIGNER_PROVIDER_CREDIT', message), 'التصميم', ' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.');
   assert.equal(t.statuses.at(-1)[1], message + ' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.');
   assert.equal(t.refreshed, 0, 'a refusal for another reason reads nothing again');
+});
+
+// «فهمنا من وصفك»: he stopped waiting for the reading and pressed another start before it ended. There is
+// nothing on the page to follow, so he is told what runs and what to do.
+await check('a start refused because his description is still being read says so', async () => {
+  const {t, context} = setup({request: FITS, answer: failure(409, 'GENERATION_IN_PROGRESS', 'توجد مهمة جارية لهذا المشروع. تابعها حتى تنتهي.'), running: {id: 'R9', kind: 'read_brief', design: false}});
+  await context.generation('A');
+  assert.equal(t.requests.length, 1); assert.equal(context.pendingJob, null, 'nothing is left pending');
+  assert.equal(t.statuses.at(-1)[1], 'ما زلنا نقرأ وصفك من ضغطة سابقة، فلم يبدأ هذا الطلب ولم يُحتسب عليك. أعد المحاولة بعد قليل.');
 });
 
 await check('a start refused because the project already runs a job follows that job here (audit UXD-02)', async () => {
