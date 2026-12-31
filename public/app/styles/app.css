@@ -1260,6 +1260,18 @@ a:focus,button:focus,input:focus,select:focus,textarea:focus{outline-color:var(-
    العنصر (classList.remove) بدل أن تكتب style.display، لأن سمة style ممنوعة
    بـ style-src 'self' وقيمةَ الصنف لا يمحوها إسنادُ خاصيّة فارغ. */
 .acs-hidden{display:none!important;}
+/* Signed in, but the page's own module never ran (boot/engine-guard.js workspaceMissing). */
+#acsWorkspaceMissing{display:none}
+body.acs-entered.acs-workspace-missing:not(.acs-connected)>:not(#acsWorkspaceMissing):not(script):not(link):not(style){visibility:hidden!important;pointer-events:none!important}
+body.acs-entered.acs-workspace-missing:not(.acs-connected)>#acsWorkspaceMissing{display:block;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);
+  z-index:60;box-sizing:border-box;width:min(440px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:24px;
+  background:var(--ui-surface);color:var(--ui-text);border:1px solid var(--ui-border);border-radius:var(--ui-radius-lg);box-shadow:var(--ui-shadow),0 0 0 100vmax var(--ui-bg);line-height:1.8;text-align:start}
+#acsWorkspaceMissing h1{margin:0 0 8px;font-size:20px;outline:none;box-shadow:none}
+#acsWorkspaceMissing p{margin:0 0 16px;font-size:16px}
+#acsWorkspaceMissing div{display:flex;flex-wrap:wrap;gap:10px}
+#acsWorkspaceMissing button{min-height:48px;padding:8px 20px;font:inherit;font-weight:700;cursor:pointer;border-radius:var(--ui-radius);
+  border:1px solid var(--ui-border-strong);background:var(--ui-surface);color:var(--ui-text)}
+#acsWorkspaceMissing #acsWorkspaceAgain{border-color:transparent;background:var(--ui-primary);color:var(--ui-on-primary)}
 /* F-28: مفتاح ?debug=1. كان boot/debug-toggle.js يمسح نمطاً سطرياً لم يعد
    موجوداً بعد F-09، فلم يظهر عدّاد العناصر أبداً. صنفٌ صريح يهزم
    .acs-u-13{display:none} ويحفظ min-height الخاصّ به. */

@@ -187,10 +187,13 @@
       if(!Number.isSafeInteger(from.at)||age<0||age>=CARRY_MS)return 0;
       if(from.entry&&!(Number.isSafeInteger(from.google)&&from.google===googleTrip)){
         var nav=window.navigation, before=nav.entries().slice(0,nav.currentEntry.index);
-        var at=before.map(function(e){return e.key;}).indexOf(from.entry);
-        if(at<0||before.slice(at+1).some(function(e){
-          var u=new URL(e.url);
-          return u.searchParams.get("signin")!=="1"&&["/","/terms.html","/privacy.html","/pricing.html","/help.html","/install/"].indexOf(u.pathname)<0;
+        // From the page the words left, or the one that kept them (keepHere), straight to this one.
+        if(!(from.here&&from.here===nav.currentEntry.key)&&![from.entry,from.here].some(function(key){
+          var at=key?before.map(function(e){return e.key;}).indexOf(key):-1;
+          return at>=0&&!before.slice(at+1).some(function(e){
+            var u=new URL(e.url);
+            return u.searchParams.get("signin")!=="1"&&["/","/terms.html","/privacy.html","/pricing.html","/help.html","/install/"].indexOf(u.pathname)<0;
+          });
         }))return 0;
       }
       return CARRY_MS-age;
@@ -200,7 +203,8 @@
     var line=byId("acsAuthKept"),left=carriedFor();
     clearTimeout(keptTimer);
     if(!line)return;
-    line.hidden=!left||["signin","signup","project","resume"].indexOf(mode)<0;
+    var owned=true;try{owned=!!JSON.parse(sessionStorage.getItem(CARRY_ORIGIN)).owner;}catch(e){}   // one account's: who reads this may be another
+    line.hidden=!left||owned||["signin","signup","project","resume"].indexOf(mode)<0;
     if(line.hidden)return;
     line.textContent=awaitedEmail&&mode==="signin"?"وصفك محفوظ في هذا التبويب لدقائق. أبقه مفتوحًا، وعد إليه بعد تأكيد بريدك."
       :"وصفك محفوظ معك، وتجده في مشروعك بعد "+(mode==="signup"?"التسجيل":"الدخول")+".";
@@ -214,6 +218,23 @@
       var from=JSON.parse(sessionStorage.getItem(CARRY_ORIGIN));from.google=id;
       sessionStorage.setItem(CARRY_ORIGIN,JSON.stringify(from));
     }catch(e){}
+  }
+  // His projects did not open and this page will be opened again (workspaceMissing, below): the
+  // answer from Google is good for one opening, so this very page shows the tab too. The words are his
+  // from now on: no other account takes them, and he finds them after signing out and in again. (Where
+  // an account was open before he wrote, it may be another person's: his project asks first, as always.)
+  // Answers how long they still hold, in ms.
+  function keepHere(){
+    var left=carriedFor();
+    try{
+      if(!left)return 0;
+      var from=JSON.parse(sessionStorage.getItem(CARRY_ORIGIN)),me=loadSession().user.id;
+      if(from.owner&&from.owner!==me)return 0;
+      if(from.entry)from.here=window.navigation.currentEntry.key;
+      if(from.open===false)from.owner=me;
+      sessionStorage.setItem(CARRY_ORIGIN,JSON.stringify(from));
+      return left;
+    }catch(e){return 0;}
   }
   function setMode(next){
     markInvalid(null);
@@ -786,7 +807,7 @@
     return typeof uid==="string"&&uid&&typeof pid==="string"&&pid ? "acs_local_project:"+uid+":"+pid : null;
   }
   window.ACS_AUTH={contract:"acs-production-auth/1.2",init:authInit,loadSession:loadSession,freshSession:freshSession,storageScope:storageScope,acsFetchJSON:acsFetchJSON,
-    bootstrapProject:bootstrapProject,addLogout:addLogout,clearSession:clearSession,isLocalTestHost:localHost,isGuest:function(){return guestEntry;},googleTrip:function(){return googleTrip;},guestProjectId:guestProjectId,savedBeforeLaunch:savedBeforeLaunch,memberStudio:memberStudio};
+    bootstrapProject:bootstrapProject,addLogout:addLogout,clearSession:clearSession,isLocalTestHost:localHost,isGuest:function(){return guestEntry;},googleTrip:function(){return googleTrip;},keepHere:keepHere,guestProjectId:guestProjectId,savedBeforeLaunch:savedBeforeLaunch,memberStudio:memberStudio};
 })();
 
 window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_AUTH.isGuest()),
@@ -1028,6 +1049,25 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
     document.body.classList.remove('acs-guest-fallback-active');
     document.querySelectorAll('[data-guest-boot-disabled]').forEach(function(control){control.disabled=false;control.removeAttribute('data-guest-boot-disabled');});
   };
+  // Signing in is this file's work, but his projects are drawn by the page's own module
+  // (ui/connected-workspace.mjs answers acs:authenticated at once by adding acs-connected). When that
+  // module never ran, he was left on the old local panel: no projects, dead buttons, not a word.
+  function workspaceMissing(){
+    if(document.body.classList.contains('acs-connected')||byId('acsWorkspaceMissing'))return;
+    var box=document.createElement('section'),title=document.createElement('h1'),why=document.createElement('p'),row=document.createElement('div');
+    box.id='acsWorkspaceMissing';box.setAttribute('role','alert');box.setAttribute('aria-labelledby','acsWorkspaceMissingTitle');
+    title.id='acsWorkspaceMissingTitle';title.tabIndex=-1;title.textContent='لم تُفتح صفحة مشاريعك';
+    var left=window.ACS_AUTH?window.ACS_AUTH.keepHere():0;
+    why.textContent=(mainLost?'لم تصل كل ملفات الصفحة، '+LOST+'أعد المحاولة. ':'تعذّر تشغيل الصفحة. أعد المحاولة، وإن تكرّر ذلك فجرّب متصفحًا آخر. ')+'مشاريعك المحفوظة في حسابك كما هي'+
+      (left?'، ووصفك الذي كتبته محفوظ في هذا التبويب حتى الساعة '+new Date(Date.now()+left).toLocaleTimeString('ar-SA-u-nu-latn',{hour:'numeric',minute:'2-digit'})+'.':'.');
+    [['acsWorkspaceAgain','إعادة المحاولة',function(){location.reload();}],
+     ['acsWorkspaceLeave','خروج',function(){var out=byId('acsLogout');if(out)out.click();}]].forEach(function(item){
+      var b=document.createElement('button');b.type='button';b.id=item[0];b.textContent=item[1];b.addEventListener('click',item[2]);row.append(b);
+    });
+    box.append(title,why,row);document.body.append(box);
+    document.body.classList.add('acs-workspace-missing');
+    title.focus();
+  }
   function enter(identity){
     identity=identity||{};
     var nm=String(identity.name||'عميل').trim()||'عميل';
@@ -1056,6 +1096,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       else window.ACS.pending='example';
     }
     document.dispatchEvent(new CustomEvent(identity.mode==='guest'?'acs:guest':'acs:authenticated',{detail:{mode:identity.mode}}));
+    if(identity.mode==='supabase')workspaceMissing();
   }
   function initMobileNavigation(){
     var panel=byId('left'), toggle=byId('panelToggle');

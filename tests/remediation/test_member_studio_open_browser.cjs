@@ -15,6 +15,8 @@
 //  - a studio that cannot load (its files unreachable) leaves the version to the account's 3D
 //    viewer, with its own messages; a studio whose WebGL is lost while it shows the version
 //    returns to the workspace and the viewer shows it.
+//  - a file of the page's own module that does not arrive leaves a signed-in member one message that
+//    names the connection, over the page's dead panel; his press opens his projects.
 // Every case: no page error, no console error, no request leaves the page's origin or the
 // fixture backend, the workspace is asked reads only, and nothing paid starts.
 // ACS_MEMBER_STUDIO_OUTPUT: the folder for the screenshots (default: under the system's temp).
@@ -388,6 +390,26 @@ async function unreachableCase(page,press,ctx){
  assert.deepEqual(await stats(ctx.backend),paid,'nothing paid started');
 }
 
+// Signing in is a script of its own; the workspace is the page's module, which needs every file it imports.
+async function pageLostCase(page,press,{block,shots,width}){
+ block(/\/app\/core\/journey\.mjs$/);
+ await page.goto(ORIGIN+'/?signin=1');
+ await press('#acsAuthEmailToggle');await page.locator('#lgEmail').fill('fixture@example.test');await page.locator('#lgPassword').fill('fixture-password');await press('#lgGo');
+ const box=page.locator('#acsWorkspaceMissing');await box.waitFor({state:'visible',timeout:15000});
+ assert.match(await box.innerText(),/لم تُفتح صفحة مشاريعك[^]*لم تصل كل ملفات الصفحة، والسبب غالبًا من الاتصال بالإنترنت[^]*مشاريعك المحفوظة في حسابك كما هي/);
+ assert.deepEqual(await page.evaluate(()=>{
+  const seen=node=>!!node.getClientRects().length&&getComputedStyle(node).visibility!=='hidden',r=document.getElementById('acsWorkspaceMissing').getBoundingClientRect();
+  return {focus:document.activeElement.id,buttons:[...document.querySelectorAll('button,input,textarea,select,a[href]')].filter(seen).map(node=>node.id),
+   inside:r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight};
+ }),{focus:'acsWorkspaceMissingTitle',buttons:['acsWorkspaceAgain','acsWorkspaceLeave'],inside:true},'the message alone is on the page, whole, with its two buttons');
+ shots.push(await shot(page,'page-lost-'+width));
+ block(null);await press('#acsWorkspaceAgain');
+ await statusHas(page,'مشروعك جاهز');
+ assert.equal(await box.count(),0,'the workspace opens and the message is gone');
+ block(/\/app\/core\/journey\.mjs$/);await page.reload();await box.waitFor({state:'visible',timeout:15000});
+ await press('#acsWorkspaceLeave');await page.locator('#acsAuthEmailToggle').waitFor({state:'visible',timeout:15000});
+ assert.equal(await box.isVisible(),false,'signed out, the sign-in page is back');
+}
 (async()=>{
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'acs-member-studio-'));
  const servers=[],logs=[];
@@ -414,6 +436,8 @@ async function unreachableCase(page,press,ctx){
    {key:'draft-393',width:393,viewport:PHONE,phone:true,run:draftCase,backend:designerBackend},
    {key:'draft-1440',width:1440,viewport:DESKTOP,phone:false,run:draftCase,backend:designerBackend},
    {key:'draft-recovery-393',width:393,viewport:PHONE,phone:true,run:draftRecovery,backend:designerBackend,blocked:/\/app\/core\/stairs\.mjs$/,corruptGLB:true},
+   {key:'page-lost-393',width:393,viewport:PHONE,phone:true,run:pageLostCase,backend:quickBackend,signedOut:true},
+   {key:'page-lost-1440',width:1440,viewport:DESKTOP,phone:false,run:pageLostCase,backend:quickBackend,signedOut:true},
    {key:'unreachable-393',width:393,viewport:PHONE,phone:true,run:unreachableCase,backend:quickBackend,blocked:/\/app\/core\/stairs\.mjs$/},
   ].filter(item=>!only||only.has(item.key));
   for(const item of cases){
@@ -435,6 +459,7 @@ async function unreachableCase(page,press,ctx){
     if(message.type()!=='error')return;
     const where=message.location()?.url||'';
     // the request this case refuses on purpose
+    if(item.signedOut&&/net::ERR_FAILED/.test(message.text()))return;
     if(item.blocked&&(item.blocked.test(where)||/net::ERR_FAILED/.test(message.text())))return;
     // a workspace answer refused (checked below: only the designer's rows, on the backend without it)
     if(/status of 403/.test(message.text())&&/\/workspace$/.test(where))return;
@@ -462,8 +487,8 @@ async function unreachableCase(page,press,ctx){
     try{return await handleRoute(route);}
     catch(error){if(closing||page.isClosed())return;routeErrors.push(String(error?.message||error).slice(0,300));try{await route.abort('failed');}catch(_){}}
    });
-   await signIn(page,press);
-   await item.run(page,press,{width:item.width,phone:item.phone,backend:item.backend,workspaceActions,shots,lose:!!item.lose});
+   if(!item.signedOut)await signIn(page,press);
+   await item.run(page,press,{block:files=>{item.blocked=files;},width:item.width,phone:item.phone,backend:item.backend,workspaceActions,shots,lose:!!item.lose});
    assert.deepEqual(errors,[],'no page errors');
    assert.deepEqual(consoleErrors,[],'no console errors');
    const designer=item.backend===designerBackend;

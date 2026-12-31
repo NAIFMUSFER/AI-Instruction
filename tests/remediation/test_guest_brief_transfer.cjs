@@ -326,8 +326,9 @@ async function newcomer(browser){
   const home='https://acs.test',google='https://auth.example.test',CARRY='acs_carry_brief';
   const words='فيلا دوران على أرض ٢٠×٢٥ م، مجلس بمدخل خاص، بدون قبو';
   const user={id:'newcomer',email:'new@example.test',user_metadata:{}};
+  let who=user;
   const session=who=>({access_token:'local',refresh_token:'local',expires_at:Math.floor(Date.now()/1000)+3600,user:who});
-  async function open({confirm=false,googleBack='code'}={}){
+  async function open({confirm=false,googleBack='code',lost=()=>false}={}){
     const context=await browser.newContext({viewport:{width:393,height:852},locale:'ar-SA',hasTouch:true,isMobile:true,serviceWorkers:'block'});
     const seen=[];
     await context.route('**/*',route=>{
@@ -337,14 +338,16 @@ async function newcomer(browser){
         (googleBack==='code'?'code=11111111-1111-4111-8111-111111111111':'error=access_denied')+'">back</a>'});
       if(url.origin!==home)return block();
       if(url.pathname==='/health')return route.fulfill({json:{ok:true,api_key_configured:true}});
+      if(lost(url.pathname))return route.fulfill({status:502,body:''});
       if(!url.pathname.startsWith('/v1/'))return serve(route,home)||block();
       seen.push(url.pathname+(action?' '+action:''));
       if(url.pathname==='/v1/auth/signup')return route.fulfill({json:confirm?{ok:true,pending_confirmation:true,session:null}:session(user)});
-      if(['/v1/auth/signin','/v1/auth/google/exchange'].includes(url.pathname))return route.fulfill({json:session(user)});
+      if(['/v1/auth/signin','/v1/auth/google/exchange'].includes(url.pathname))return route.fulfill({json:session(who)});
+      if(url.pathname==='/v1/auth/signout')return route.fulfill({json:{ok:true}});
       if(url.pathname==='/v1/auth/google/start')return route.fulfill({json:{redirect_to:home+'/',url:google+'/auth/v1/authorize?'+new URLSearchParams({
         provider:'google',redirect_to:home+'/',code_challenge:req.postDataJSON().code_challenge,code_challenge_method:'s256'})}});
       // A new account has no project: the service opens its first one itself.
-      if(url.pathname==='/v1/auth/bootstrap-project')return route.fulfill({json:{ok:true,created:true,project:{id:'first',name:'مشروعي الأول'},user}});
+      if(url.pathname==='/v1/auth/bootstrap-project')return route.fulfill({json:{ok:true,created:true,project:{id:'first',name:'مشروعي الأول'},user:who}});
       if(url.pathname==='/v1/auth/projects'&&action==='list')return route.fulfill({json:{projects:[{id:'first',name:'مشروعي الأول',shared:false}]}});
       if(url.pathname.endsWith('/plan-source')&&action==='list')return route.fulfill({json:{ok:true,sources:[]}});
       const said={state:{head:null,baseline:null,history:[],revision_id:null,designer_enabled:true},ready_examples:{examples:['apartments','poolvilla','foodstore'].map(id=>({id}))},
@@ -420,6 +423,63 @@ async function newcomer(browser){
       await page.locator('#acsAuthEmailToggle').tap();await account(page);
     }
     await arrived(page,'google.'+googleBack+'-finds-his-words');
+    await context.close();
+  }
+  for(const [by,then] of [['google','again'],['email','again'],['google','back'],['google','leave'],['email','leave'],['google','next'],['email','next'],['google','guest'],['email','guest'],['google','late']]){
+    // A file of his projects page is lost on the way back, twice; his words are there when it opens,
+    // from the sign-in card too when he goes back to it, and when he signs out and in again. Nobody else
+    // gets them: not the next account on this tab, nor the visitor's page after he signed out.
+    let dead=false;who=user;
+    const {context,page}=await open({lost:path=>dead&&path==='/app/core/journey.mjs'});
+    if(then==='late')await page.clock.install();
+    await describe(page);
+    if(by==='google'){
+      await page.locator('#acsAuthGoogle').tap();await page.waitForURL(google+'/**');dead=true;
+      await page.locator('#back').click();await page.waitForURL(home+'/**',{waitUntil:'commit'});
+    }else{
+      dead=true;await page.reload();await page.waitForFunction(()=>document.getElementById('acsAuthTitle')?.textContent==='حساب جديد');
+      await account(page);
+    }
+    const box=page.locator('#acsWorkspaceMissing');
+    if(then!=='again'){
+      await box.waitFor();dead=false;
+      const opened=async()=>page.waitForFunction(()=>document.getElementById('cwStatus')?.textContent.includes('مشروعك جاهز'));
+      if(then==='back'){
+        for(let i=0;i<2;i++){await page.goBack({waitUntil:'commit'});await page.waitForTimeout(300);}
+        assert.equal(new URL(page.url()).origin,home,'back on the sign-in card: '+page.url());
+        await arrived(page,by+'.lost-page-back-to-the-card-finds-his-words');
+      }else if(then==='late'){
+        const said=await box.innerText();
+        await page.clock.fastForward(16*60*1000);
+        assert.equal(await box.innerText(),said);assert.match(said,/محفوظ في هذا التبويب حتى الساعة \d/);
+        await page.locator('#acsWorkspaceAgain').tap();await opened();
+        check(by+'.kept-until-the-hour-it-says',!await page.locator('#cwBrief').inputValue());
+      }else{
+        await page.locator('#acsWorkspaceLeave').tap();await page.waitForURL('**/?signin=1&signed_out=1');
+        await page.waitForFunction(()=>document.getElementById('acsAuthEmailToggle')?.offsetParent&&!document.getElementById('acsAuthGoogle').disabled);
+        assert.equal(await kept(page).isVisible(),false,'the card does not say that the next person\'s words are kept');
+        if(then==='guest'){
+          await page.locator('#acsAuthGuestLink').tap();await page.locator('#guestFallbackLocal').tap();await page.locator('#guestSoftwareStudio[data-recovery=complete]').waitFor();
+          check(by+'.signed-out-the-visitor-page-shows-none-of-his-words',!await page.locator('#descText').inputValue());
+          await page.locator('#guestSoftwareStudio a[href="/?signin=1"]').first().evaluate(a=>a.click());
+          await page.waitForFunction(()=>!!window.ACS_AUTH&&document.getElementById('acsAuthEmailToggle')?.offsetParent&&!document.getElementById('acsAuthGoogle').disabled);
+        }
+        if(then==='next')who={...user,id:'next-person'};
+        await page.locator('#acsAuthEmailToggle').tap();await account(page);
+        if(then==='next'){
+          await opened();
+          check(by+'.the-next-account-gets-none-of-his-words',!await page.locator('#cwBrief').inputValue()&&!await page.locator('#cwGuestFilled').count());
+        }else await arrived(page,by+'.signed-out-and-in-again-finds-his-words'+(then==='guest'?'-from-the-visitor-page':''));
+      }
+      await context.close();continue;
+    }
+    for(const last of [false,true]){
+      await box.waitFor();
+      check(by+'.lost-page-says-his-words-are-kept'+(last?'-again':''),/لم تصل كل ملفات الصفحة[^]*وصفك الذي كتبته محفوظ في هذا التبويب حتى الساعة \d{1,2}:\d{2} [صم]\./.test(await box.innerText()));
+      dead=!last;
+      await Promise.all([page.waitForEvent('framenavigated'),page.locator('#acsWorkspaceAgain').tap()]);
+    }
+    await arrived(page,by+'.lost-page-opened-again-finds-his-words');
     await context.close();
   }
   {
