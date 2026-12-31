@@ -278,7 +278,7 @@ class Guards(unittest.TestCase):
                                   ("بيت دور", dict(total=1), []), ("3 أدوار", dict(ground=1, above=2), ["G2"]), ("فيلا بدورين", dict(total=2), []),
                                   ("دور أرضي ودورين علويين", dict(ground=1, above=2), []), ("دور أرضي ودورين علويين", dict(ground=1, above=3), ["G2"]),
                                   ("بيت لدورين", dict(total=2), []), ("فيلا بدورين", dict(total=3), ["G2"]),
-                                  ("G+4", dict(ground=1, above=4), ["G2"])):       # its reader is a sandbox check: he is asked
+                                  ("G+4", dict(ground=1, above=4), []), ("G+4", dict(total=4), ["G2"])):
             with self.subTest((text, fields)):
                 self.assertEqual(one(text, kind="storeys", **fields)["why"], why)
 
@@ -926,6 +926,14 @@ class LongDescriptions(unittest.TestCase):
         self.assertEqual((up("ونزيد دور ثالث بعد أربع سنين", total=3, when="later"), up("ونزيد دور ثالث بعد أربع سنين", total=4, when="later")[:1]), ([], ["G2"]))
         self.assertEqual((up("دورين فوق المعارض", ground=1, above=2), up("دورين فوق البدروم", ground=1, above=2)), ([], ["G2"]))
 
+    def test_a_half_a_name_and_a_price(self):
+        area = lambda words, value: one(words, kind="plot", area=value)["why"]
+        self.assertEqual((area("أرض ألف ونص", 1500), area("أرض ألف ونص", 1000.5), area("أرض ألفين وربع", 2250)), ([], ["G2"], []))
+        for words, fields in (("غرفة سمية", dict(kind="rooms", role="bedroom", value=600)), ("ثمن شقق الحي", dict(kind="flats", value=8)), ("أرض ٧٠٠ متر وعشرين موقف", dict(kind="parking", value=700)),
+                              ("أرض ثلاثين متر وعشرين متر", dict(kind="plot", w=30.2, d=20)), ("٦٠٠ متر وستين بالمية بناء", dict(kind="coverage", value=100))):
+            self.assertEqual(one(words, **fields)["why"][:1], ["G2"], words)
+        self.assertEqual(one("٦٠٠ متر وستين بالمية بناء", kind="coverage", value=60)["why"], [])
+
     def test_a_door_without_a_side(self):
         door = lambda words, **more: one(words, kind="entrance", **more)
         for words, only in (("باب للعمال من ورا", "للعمال"), ("وللعيادة مدخلها", "للعيادة"), ("المحل له باب لحاله", "المحل")):
@@ -938,6 +946,26 @@ class LongDescriptions(unittest.TestCase):
         for words, why, only in (("المطبخ بدون باب على الحوش", "shape", "المطبخ"), ("الخدامة ما لها مدخل خاص", "shape", "الخدامة"), ("باب العيال من الشمال", "shape", "العيال"), ("المكتب ٤ في ٥", "shape", "المكتب")):
             self.assertEqual(door(words, only=only)["why"], [why], words)
 
+    def test_a_number_beside_a_door_is_not_a_number_of_doors(self):
+        door = lambda words, **more: one(words, kind="entrance", **more)
+        for words in ("المدخل الرئيسي على شارع ١٢", "مدخل واحد لأربع شقق", "المدخل عريض وبعده صالتين", "البوابة تسع ٣ سيارات", "باب المحل بارتفاع ٣ متر"):
+            line = door(words, role="main")
+            self.assertEqual((line["fact"], line["state"]), ({"kind": "wish", "quote": words}, "read"), "his words, whole")
+            self.assertEqual(door(words, value=3 if "٣" in words else 4)["why"], ["shape"], "he gives the doors no number")
+        self.assertEqual([door(words, value=2)["fact"].get("value") for words in ("مدخلين كبار", "نبي بابين", "المداخل اثنين")], [2, 2, 2])
+        self.assertEqual(door("مدخلين واحد للرجال وواحد للحريم", value=2)["why"], [])
+
+    def test_a_door_is_somebodys_own_only_where_he_says_so(self):
+        door = lambda words, only: one(words, kind="entrance", only=only)
+        for words, only in (("باب المجلس يفتح على الصالة", "المجلس"), ("باب المطبخ جنب باب الصالة", "المطبخ"), ("الضيوف والعائلة من مدخل واحد", "الضيوف"),
+                            ("الضيوف يدخلون من الباب الرئيسي", "الضيوف"), ("باب المكتب جرار", "المكتب")):
+            self.assertEqual((door(words, only)["fact"]["kind"], door(words, only)["text"]), ("wish", words), words)
+        for words, only in (("العمال ما يحتاجون باب", "العمال"), ("محد يبي مدخل للضيوف", "للضيوف"), ("مدخل للخدم ما له داعي", "للخدم")):
+            self.assertEqual(door(words, only)["why"], ["shape"], words)
+        self.assertEqual(one("main entrance from the north", kind="entrance", role="main")["why"], ["shape"], "a side it lost")
+        line = read("مدخل خلفي بعدين", fact("entrance", "مدخل خلفي", when="later"))["lines"][0]
+        self.assertEqual((line["fact"]["name"], line["fact"]["when"], line["why"]), ("مدخل خلفي", "later", []), "«later» is not lost")
+
     def test_people_without_a_room(self):
         text = "حضانة لستين طفل"
         reading = F.check(text, F.parse(json.dumps({"facts": [{"kind": "capacity", "quote": "لستين طفل", "value": 60}]}, ensure_ascii=False)))
@@ -947,6 +975,26 @@ class LongDescriptions(unittest.TestCase):
         beds = lambda words, value: one(words, kind="capacity", role="ward", value=value)["why"]
         self.assertEqual((beds("فيها سريرين", 2), beds("فيها سريرين", 3), beds("فيها سريرين وكرسي", 2)), ([], ["G2"], ["G2"]))
 
+        for words, value in (("عمر البيت ٣٠ سنة", 30), ("ميزانيتنا ٨٠٠ ألف", 800), ("عشرين موقف", 20)):
+            self.assertEqual(one(words, kind="capacity", value=value)["state"], "ask", "that holds nobody")
+
+    def test_an_upper_storey_that_is_none(self):
+        up = lambda words, **more: one(words, kind="storeys", **more)["why"]
+        for words in ("ما نبي دور فوق", "بدون دور فوق", "بدون أدوار علوية", "no upstairs", "ممنوع نبني فوق دور", "الوالدة ما تقدر تطلع فوق"):
+            for bound in ({}, {"bound": "min"}):
+                self.assertEqual(up(words, above=1, **bound), ["G2"], words)
+        self.assertEqual(read("بيت ما نبي فيه دور علوي", fact("storeys", "دور علوي", above=1))["lines"][0]["why"], ["G2"], "the refusal stands before the quote")
+        for words in ("التانكي فوق", "وجلسة فوق", "غرفة غسيل فوق", "المكيفات فوق", "مسبح فوق", "رف فوق المغسلة", "مخزن فوق صالة العرض", "الميزانية فوق مليون", "الغرف فوق بعض"):
+            self.assertEqual(up(words, above=1, bound="min"), ["G2"], words)
+
+    def test_storeys_over_the_land_are_all_of_them(self):
+        up = lambda words, **more: one(words, kind="storeys", **more)["why"]
+        for words, n in (("أربعة أدوار فوق الأرض", 4), ("دورين فوق البيسمنت", 2), ("ثلاث أدوار فوق الباركينج", 3)):
+            self.assertEqual(up(words, ground=1, above=n), ["G2"], words)
+        self.assertEqual((up("أربعة أدوار فوق الأرض", total=4), up("أربعة أدوار فوق الأرض", ground=1, above=3), up("أربعة أدوار فوق الأرضي", ground=1, above=4)), ([], [], []))
+        self.assertEqual((up("دور أرضي ودور فوق", ground=1, above=1), up("مكاتب وفوقها ثلاث أدوار", ground=1, above=3), up("بيت أرضي", total=1), up("ممكن بعدين نزيد دور", above=1, when="later")), ([], [], [], []))
+        self.assertEqual(up("السيارات كلها في الأرضي", total=2), ["G2"])
+
     def test_one_side_of_a_square(self):
         size = lambda words, w, d: one(words, kind="room_size", role="hall", w=w, d=d)["why"]
         self.assertEqual((size("قاعة مربعة ضلعها ١٢", 12, 12), size("قاعة مربعة ضلعها ١٢", 12, 10), size("قاعة ضلعها ١٢", 12, 12), size("قاعة ١٢ متر مربع", 12, 12)), ([], ["G2"], ["G2"], ["G2"]))
@@ -954,6 +1002,9 @@ class LongDescriptions(unittest.TestCase):
     def test_a_room_told_by_what_is_in_it(self):
         room = lambda words, role, text=None: read(text or words, fact("rooms", words, role=role))["lines"][0]["why"]
         self.assertEqual((room("مكان يرتاح فيه السواقين", "break_room"), room("غرفة مع حمامها", "bedroom"), room("غرفة حمام", "bedroom")), ([], [], ["G9"]))
+        for words, role in (("غرفة جنب المطبخ للخدامة", "bedroom"), ("غرفة فيها مضخات ومصلى", "bedroom"), ("غرفة فيها غسيل", "bedroom"), ("غرفة ورا المطبخ للتخزين", "bedroom")):
+            self.assertEqual(room(words, role), ["G9"], words)
+        self.assertEqual((room("غرفتين نوم", "guest_room", "منزل فيه غرفتين نوم"), room("غرفتين نوم", "guest_room", "فندق وفيه غرفتين نوم للعمال")), (["G9"], ["G9"]))
         self.assertEqual((room("غرفتين نوم", "guest_room", "فندق صغير فيه غرفتين نوم"), room("غرفتين نوم", "guest_room", "فيلا فيها غرفتين نوم")), ([], ["G9"]))
         hall = lambda text: read(text, fact("room_size", "صالة ٩ في ١٢", role="gym", w=9, d=12))["lines"][0]["why"]
         self.assertEqual((hall("نادي رياضي فيه صالة ٩ في ١٢"), hall("فيلا فيها صالة ٩ في ١٢")), ([], ["G9"]))
@@ -964,6 +1015,18 @@ class LongDescriptions(unittest.TestCase):
             self.assertEqual((thing(words, "ruled_out"), thing(words, "asked")), ([], ["G4"]), words)
         self.assertEqual((thing("المسبح ما له سور", "ruled_out"), thing("ما عندنا مانع من المسبح", "ruled_out"), thing("ما عندنا مسبح", "ruled_out")), (["G4"], ["G4"], []))
         self.assertEqual((thing("مساحة عمل دون حواجز", "asked", "open_office"), thing("المكتب بدون حواجز", "asked", "other", name="حواجز")), ([], ["G4"]))
+
+    def test_what_is_refused_is_the_thing_itself(self):
+        def why(words, state, role, quote=None):
+            return read(words, fact("element", quote or words, role=role, state=state))["lines"][0]["why"]
+        for words, role in (("البيت بدون حوش", "courtyard"), ("شقق بدون بلكونات", "balcony"), ("عمارة بدون بواب", "guard_room"), ("مسجد بدون منارة", "minaret")):
+            self.assertEqual(why(words, "asked", role), ["G4"], words)
+            self.assertEqual(why(words, "asked", role, words.split()[-1]), ["G4"], "quoted without its refusal")
+        for words in ("لاتخلون المسبح مكشوف", "لا تخلون المسبح مكشوف", "نبي مسبح والحديقة شلناها", "المسبح شيلوه من الحوش وحطوه بالسطح"):
+            self.assertEqual((why(words, "ruled_out", "pool"), why(words, "asked", "pool")), (["G4"], []), words)
+        for words in ("انسوا المسبح", "كنسلنا المسبح", "المسبح ماعاد نبيه", "المسبح مالوش لازمة"):
+            self.assertEqual((why(words, "ruled_out", "pool"), why(words, "asked", "pool")), ([], ["G4"]), words)
+        self.assertEqual((why("المسبح أجلناه", "asked", "pool"), why("القبو: لا\nالمسبح: نعم", "asked", "pool", "المسبح: نعم")), (["G4"], []), "put off; and two answers on two lines")
 
     def test_a_refusal_is_whole_when_the_building_is_to_let(self):
         for text, words in (("عمارة للإيجار بدون مصعد", "عمارة للإيجار بدون مصعد"), ("بدون مصعد لأن العمارة للإيجار", "بدون مصعد لأن العمارة للإيجار")):
