@@ -1580,7 +1580,7 @@ class PlanWorkspace:
         # The rows as the review holds them (acs_brief_check.current_rows): a brief row
         # whose number is not what its own words say is held to its words. Shown and
         # checked only; the stored rows, and so the version's hashes, do not change.
-        from acs_brief_check import current_rows
+        from acs_brief_check import current_rows, read_by_ai
         program_issues = _program(model, rev.brief, current_rows(json.loads(rev.requirements_json), rev.brief))
         # Every number the owner's brief states, against the plan (review
         # 2026-12-01 #1, acs_brief_check): a difference blocks, the rest are notes.
@@ -1732,9 +1732,11 @@ class PlanWorkspace:
                 stair_blocking, stair_notes = stair_review(model, transcription)
             issues.extend(stair_blocking)
             ran.append("stair_review")
-            advisories = (advisories + stair_notes + back_yard_note(model, rev.brief)
+            # His wishes as a pattern finds them in his words: none where an AI read them, for its rows are his list.
+            wishes = "" if read_by_ai(brief_rows) else rev.brief
+            advisories = (advisories + stair_notes + back_yard_note(model, wishes)
                           + slope_notes(model.get("site")) + undrawn_notes(model.get("site")))
-            access = access_findings(model.get("site"), rev.brief, transcription or self.approved(revision_id), model)
+            access = access_findings(model.get("site"), wishes, transcription or self.approved(revision_id), model)
             said = {row.get("message") for row in issues + brief_notes}  # the brief check's own words, said once
             # So is a count of his that the AI's reading made a note: it quotes the same words.
             quoted = lambda row: "ask" in row and any(
@@ -1863,6 +1865,9 @@ class PlanWorkspace:
                 else:
                     issues.append(missed)
             if typed is not None:
+                if read_by_ai(brief_rows):     # its rows say which storeys he asks for, never a pattern on his first words
+                    typed.update({k: [i for i in typed[k] if i.get("code") not in ("UNASKED_BASEMENT", "UNASKED_STOREY")]
+                                  for k in ("blocking", "advisory")})
                 typed["blocking"] = [{k: v for k, v in i.items() if k != "ruled_out"} for i in typed["blocking"]
                                      if not i.get("ruled_out") or i["ruled_out"] not in ruled_blocked]
                 # A living room smaller than its flat's largest bedroom is told once, not again as smaller than the master.

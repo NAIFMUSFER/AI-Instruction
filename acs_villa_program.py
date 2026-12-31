@@ -736,7 +736,10 @@ def check(building, brief, requirements, plot=None, unit=None):
     B10: in a villa with rental flats ``unit`` is the owner's dwelling
     (``owner_unit``): only its rooms and the rooms drawn without a unit id (the
     shared stair and entrance) are read, on the storeys it is drawn on."""
+    from acs_brief_check import read_by_ai
     program = confirmed_program(requirements)
+    listed = read_by_ai(requirements)              # his list says what he asks for, and its rows are checked
+    wishes = None if listed else brief
     blocking, advisory = [], []
     def add(hard, item, **told):
         """``told``: what was read in his sentences and what the plan has, when only his words make this
@@ -826,16 +829,16 @@ def check(building, brief, requirements, plot=None, unit=None):
             low = {l['template'] for l in under_entrance(building, P._occupied(building))}
             below = next(((t, bath) for t in templates if t in low for bath in shared_baths(baths[t], rooms[t])), None)
             # The confirmed bathroom count includes the guest WC (villa form).
-            asked = not below and (program is not None or guest_wc_requested(brief))
+            asked = not below and (program is not None or guest_wc_requested(wishes))
             add(asked, _finding('VILLA_GUEST_WC_MISSING', '', 'لا توجد دورة مياه للضيوف في ' + floor_name(first[ground], building)
                 + ' (حمام يمكن دخوله دون المرور بغرفة نوم أو غرفة السائق أو العاملة). أضفها قرب المجلس أو بهو المدخل حتى لا يعبر الضيوف منطقة الأسرة.'
                 + (' الحمام الذي يصلون إليه الآن هو «' + _name(below[1]) + '» في ' + floor_name(first[below[0]], building)
                    + '، فهي ملاحظة لا تمنع الاعتماد.' if below else
-                   '' if asked else ' لم يذكرها الوصف صراحة، فهي ملاحظة لا تمنع الاعتماد.')),
+                   '' if asked or listed else ' لم يذكرها الوصف صراحة، فهي ملاحظة لا تمنع الاعتماد.')),
                 **({} if program is not None else {'understood': 'دورة مياه للضيوف قرب المجلس أو المدخل', 'drawn': 'لا يوجد',
                                                    'tick': 'أقبل التصميم بلا دورة مياه للضيوف'}))
     if plot is None:
-        hard = P.zoning_requested(brief)
+        hard = P.zoning_requested(wishes)
         found_hard, found_soft = [], []
         P._zoning(building, {'zoning_requested': hard, 'dwelling': P.VILLA_UNITS if unit else P.VILLA},
                   found_hard, found_soft)
@@ -843,7 +846,7 @@ def check(building, brief, requirements, plot=None, unit=None):
         for item in found_hard + found_soft:
             if item.get('code') == 'PLOT_ZONING_MAJLIS_FAR' and (unit is None or tuple(item.get('room_ref') or ()) in mine):
                 add(hard, dict(item, code='VILLA_MAJLIS_FAR'))
-    asked = kitchen_exterior_requested(brief)
+    asked = kitchen_exterior_requested(wishes)
     for t in templates:
         for room in rooms[t]:
             # Measured against every room of the storey: a flat beside the kitchen is not outside.

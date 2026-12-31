@@ -3583,7 +3583,8 @@ def _dock_findings(model, brief, requirements, transcription):
                for r in requirements or [])
     # The brief's docks summed by use (brief_docks); where his total and his counts by use
     # disagree, the smaller of the two: fewer doors than either is short of what he asked.
-    reading = None if rows else brief_docks(brief)
+    from acs_brief_check import read_by_ai
+    reading = None if rows or read_by_ai(requirements) else brief_docks(brief)
     stated = reading['least'] if reading else None
     expected = max([n for n in (stated, delivered) if n] or [0]) or None
     target = 1 if rows else None
