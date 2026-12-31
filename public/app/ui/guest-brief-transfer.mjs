@@ -93,10 +93,10 @@ export function takeGuestBrief(back=false){
     const google=Number.isSafeInteger(origin.google) && origin.google===globalThis.ACS_AUTH?.googleTrip();
     if(origin.entry && !google){
       const nav=globalThis.navigation;
-      // `here`: marked by the page itself before it was opened again (boot/engine-guard.js keepHere).
-      const previous=nav.entries().slice(0,nav.currentEntry.index+(back||origin.here?1:0));
+      const previous=nav.entries().slice(0,nav.currentEntry.index+(back?1:0));
       const index=previous.findIndex(e=>e.key===origin.entry);
-      if(index<0 || previous.slice(index+1).some(e=>!onTheWay(e.url)))return null;
+      // `here`: this very page, marked by itself before it was opened again (boot/engine-guard.js keepHere).
+      if(!(origin.here && origin.here===nav.currentEntry.key) && (index<0 || previous.slice(index+1).some(e=>!onTheWay(e.url))))return null;
     }
     return {text,expires:origin.at+lifetime,open:origin.open!==false};
   }catch{return null;}

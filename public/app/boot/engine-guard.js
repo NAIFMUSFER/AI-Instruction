@@ -186,12 +186,12 @@
       var from=JSON.parse(sessionStorage.getItem(CARRY_ORIGIN)), age=Date.now()-from.at;
       if(!Number.isSafeInteger(from.at)||age<0||age>=CARRY_MS)return 0;
       if(from.entry&&!(Number.isSafeInteger(from.google)&&from.google===googleTrip)){
-        var nav=window.navigation, before=nav.entries().slice(0,nav.currentEntry.index+(from.here?1:0));
+        var nav=window.navigation, before=nav.entries().slice(0,nav.currentEntry.index);
         var at=before.map(function(e){return e.key;}).indexOf(from.entry);
-        if(at<0||before.slice(at+1).some(function(e){
+        if(!(from.here&&from.here===nav.currentEntry.key)&&(at<0||before.slice(at+1).some(function(e){
           var u=new URL(e.url);
           return u.searchParams.get("signin")!=="1"&&["/","/terms.html","/privacy.html","/pricing.html","/help.html","/install/"].indexOf(u.pathname)<0;
-        }))return 0;
+        })))return 0;
       }
       return CARRY_MS-age;
     }catch(e){return 0;}
@@ -216,14 +216,15 @@
     }catch(e){}
   }
   // His projects did not open and this page will be opened again (workspaceMissing, below): the
-  // answer from Google is good for one opening, so from now on this very page is what shows the tab.
+  // answer from Google is good for one opening, so this very page shows the tab too. Answers how long
+  // his words still hold, in ms.
   function keepHere(){
-    if(!carriedFor())return false;
+    var left=carriedFor();
     try{
-      var from=JSON.parse(sessionStorage.getItem(CARRY_ORIGIN));delete from.google;
-      if(from.entry){from.entry=window.navigation.currentEntry.key;from.here=true;}
-      sessionStorage.setItem(CARRY_ORIGIN,JSON.stringify(from));return true;
-    }catch(e){return false;}
+      var from=left&&JSON.parse(sessionStorage.getItem(CARRY_ORIGIN));
+      if(from&&from.entry){from.here=window.navigation.currentEntry.key;sessionStorage.setItem(CARRY_ORIGIN,JSON.stringify(from));}
+      return left;
+    }catch(e){return 0;}
   }
   function setMode(next){
     markInvalid(null);
@@ -671,6 +672,8 @@
       var s=loadSession();clearSession();
       // Audit UXAD-10/PDPL-07: signing out leaves none of this account's drafts, job
       // numbers or plan choices on a shared device (keys scoped acs_local_project:<id>:).
+      // Nor the description he brought with him, when his project never opened to take it.
+      try{sessionStorage.removeItem(CARRY_KEY);sessionStorage.removeItem(CARRY_ORIGIN);}catch(e){}
       try{var mark=s?"acs_local_project:"+s.user.id+":":null;for(var i=localStorage.length-1;mark&&i>=0;i--){var k=localStorage.key(i);if(k&&k.indexOf(mark)>=0)localStorage.removeItem(k);}}catch(e){}
       // Hide the current project immediately, even when the network is offline.
       document.body.classList.remove("acs-entered");
@@ -1046,8 +1049,12 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
     var box=document.createElement('section'),title=document.createElement('h1'),why=document.createElement('p'),row=document.createElement('div');
     box.id='acsWorkspaceMissing';box.setAttribute('role','alert');box.setAttribute('aria-labelledby','acsWorkspaceMissingTitle');
     title.id='acsWorkspaceMissingTitle';title.tabIndex=-1;title.textContent='لم تُفتح صفحة مشاريعك';
-    why.textContent=(mainLost?'لم تصل كل ملفات الصفحة، '+LOST+'أعد المحاولة. ':'تعذّر تشغيل الصفحة. أعد المحاولة، وإن تكرّر ذلك فجرّب متصفحًا آخر. ')+'مشاريعك المحفوظة في حسابك كما هي'+
-      (window.ACS_AUTH&&window.ACS_AUTH.keepHere()?'، ووصفك الذي كتبته محفوظ في هذا التبويب لدقائق.':'.');
+    (function say(){
+      var left=window.ACS_AUTH?window.ACS_AUTH.keepHere():0;
+      why.textContent=(mainLost?'لم تصل كل ملفات الصفحة، '+LOST+'أعد المحاولة. ':'تعذّر تشغيل الصفحة. أعد المحاولة، وإن تكرّر ذلك فجرّب متصفحًا آخر. ')+'مشاريعك المحفوظة في حسابك كما هي'+
+        (left?'، ووصفك الذي كتبته محفوظ في هذا التبويب لدقائق.':'.');
+      if(left)setTimeout(say,left);
+    })();
     [['acsWorkspaceAgain','إعادة المحاولة',function(){location.reload();}],
      ['acsWorkspaceLeave','خروج',function(){var out=byId('acsLogout');if(out)out.click();}]].forEach(function(item){
       var b=document.createElement('button');b.type='button';b.id=item[0];b.textContent=item[1];b.addEventListener('click',item[2]);row.append(b);

@@ -342,6 +342,7 @@ async function newcomer(browser){
       seen.push(url.pathname+(action?' '+action:''));
       if(url.pathname==='/v1/auth/signup')return route.fulfill({json:confirm?{ok:true,pending_confirmation:true,session:null}:session(user)});
       if(['/v1/auth/signin','/v1/auth/google/exchange'].includes(url.pathname))return route.fulfill({json:session(user)});
+      if(url.pathname==='/v1/auth/signout')return route.fulfill({json:{ok:true}});
       if(url.pathname==='/v1/auth/google/start')return route.fulfill({json:{redirect_to:home+'/',url:google+'/auth/v1/authorize?'+new URLSearchParams({
         provider:'google',redirect_to:home+'/',code_challenge:req.postDataJSON().code_challenge,code_challenge_method:'s256'})}});
       // A new account has no project: the service opens its first one itself.
@@ -423,10 +424,12 @@ async function newcomer(browser){
     await arrived(page,'google.'+googleBack+'-finds-his-words');
     await context.close();
   }
-  for(const by of ['google','email']){
-    // A file of his projects page is lost on the way back, twice; his words are there when it opens.
+  for(const [by,then] of [['google','again'],['email','again'],['google','back'],['google','leave'],['email','leave'],['google','late']]){
+    // A file of his projects page is lost on the way back, twice; his words are there when it opens,
+    // from the sign-in card too when he goes back to it. Once he signs out they are nobody's.
     let dead=false;
-    const {context,page}=await open({lost:path=>dead&&path==='/app/ui/connected-workspace.mjs'});
+    const {context,page}=await open({lost:path=>dead&&path==='/app/core/journey.mjs'});
+    if(then==='late')await page.clock.install();
     await describe(page);
     if(by==='google'){
       await page.locator('#acsAuthGoogle').tap();await page.waitForURL(google+'/**');dead=true;
@@ -436,6 +439,27 @@ async function newcomer(browser){
       await account(page);
     }
     const box=page.locator('#acsWorkspaceMissing');
+    if(then!=='again'){
+      await box.waitFor();dead=false;
+      const opened=async()=>page.waitForFunction(()=>document.getElementById('cwStatus')?.textContent.includes('مشروعك جاهز'));
+      if(then==='back'){
+        for(let i=0;i<2;i++){await page.goBack({waitUntil:'commit'});await page.waitForTimeout(300);}
+        assert.equal(new URL(page.url()).origin,home,'back on the sign-in card: '+page.url());
+        await arrived(page,by+'.lost-page-back-to-the-card-finds-his-words');
+      }else if(then==='leave'){
+        await page.locator('#acsWorkspaceLeave').tap();await page.waitForURL('**/?signin=1&signed_out=1');
+        await page.waitForFunction(()=>document.getElementById('acsAuthEmailToggle')?.offsetParent&&!document.getElementById('acsAuthGoogle').disabled);
+        const said=await kept(page).isVisible();
+        await page.locator('#acsAuthEmailToggle').tap();await account(page);await opened();
+        check(by+'.signed-out-the-next-person-gets-no-words',!said&&!await page.locator('#cwBrief').inputValue()&&!await page.locator('#cwGuestFilled').count()&&
+          await page.evaluate(k=>!sessionStorage.getItem(k),CARRY));
+      }else{
+        assert.match(await box.innerText(),/وصفك الذي كتبته محفوظ/);
+        await page.clock.fastForward(16*60*1000);
+        check(by+'.lost-page-stops-saying-kept-after-its-time',/مشاريعك المحفوظة في حسابك كما هي\.\s/.test(await box.innerText())&&!/وصفك/.test(await box.innerText()));
+      }
+      await context.close();continue;
+    }
     for(const last of [false,true]){
       await box.waitFor();
       check(by+'.lost-page-says-his-words-are-kept'+(last?'-again':''),/لم تصل كل ملفات الصفحة[^]*وصفك الذي كتبته محفوظ في هذا التبويب لدقائق/.test(await box.innerText()));

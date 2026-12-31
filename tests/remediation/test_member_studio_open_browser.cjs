@@ -392,7 +392,7 @@ async function unreachableCase(page,press,ctx){
 
 // Signing in is a script of its own; the workspace is the page's module, which needs every file it imports.
 async function pageLostCase(page,press,{block,shots,width}){
- block(/\/app\/ui\/connected-workspace\.mjs$/);
+ block(/\/app\/core\/journey\.mjs$/);
  await page.goto(ORIGIN+'/?signin=1');
  await press('#acsAuthEmailToggle');await page.locator('#lgEmail').fill('fixture@example.test');await page.locator('#lgPassword').fill('fixture-password');await press('#lgGo');
  const box=page.locator('#acsWorkspaceMissing');await box.waitFor({state:'visible',timeout:15000});
@@ -406,7 +406,7 @@ async function pageLostCase(page,press,{block,shots,width}){
  block(null);await press('#acsWorkspaceAgain');
  await statusHas(page,'مشروعك جاهز');
  assert.equal(await box.count(),0,'the workspace opens and the message is gone');
- block(/\/app\/ui\/connected-workspace\.mjs$/);await page.reload();await box.waitFor({state:'visible',timeout:15000});
+ block(/\/app\/core\/journey\.mjs$/);await page.reload();await box.waitFor({state:'visible',timeout:15000});
  await press('#acsWorkspaceLeave');await page.locator('#acsAuthEmailToggle').waitFor({state:'visible',timeout:15000});
  assert.equal(await box.isVisible(),false,'signed out, the sign-in page is back');
 }
