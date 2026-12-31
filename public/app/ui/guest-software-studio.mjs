@@ -138,7 +138,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null,lost=false}
   if(lost){
     $('guestSoftwareAgain').onclick=()=>location.reload();
     // once he writes, a reload would lose his words
-    description.addEventListener('input',()=>$('guestSoftwareLost')?.remove(),{once:true});
+    studio.addEventListener('input',event=>{if(event.target.tagName==='TEXTAREA')$('guestSoftwareLost')?.remove();});
   }
   document.body.classList.remove('acs-guest-fallback-active');
   document.body.classList.add('acs-guest-software');

@@ -810,7 +810,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
   // to have failed only past GUEST_BOOT_GIVE_UP_MS (a WebGL error says so at once).
   var GUEST_BOOT_GIVE_UP_MS=45000;
   function guestGiveUp(){
-    setTimeout(function(){if(!window.ACS.ready&&!window.ACS.guestWorkspaceReady&&window.ACS.guestBootFailure)window.ACS.guestBootFailure(true);},GUEST_BOOT_GIVE_UP_MS-12000);
+    setTimeout(function(){if(!window.ACS.ready&&!window.ACS.guestWorkspaceReady&&!window.ACS.guestBootSaid&&window.ACS.guestBootFailure)window.ACS.guestBootFailure(true);},GUEST_BOOT_GIVE_UP_MS-12000);
   }
   // Where Apple's AR Quick Look opens a rel="ar" link (an iPhone or iPad, which says so
   // itself; an iPad asking for the desktop site reports a Mac with a touch screen). The
@@ -835,6 +835,9 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
   // An error of the page's code. A file that did not arrive is recorded too (build-info.js, with no
   // message of its own), but it is asked for again, so alone it does not mean the 3D has failed.
   function codeFailed(){return (window.ACS_BOOT_ERRORS||[]).some(function(e){return !!e&&e.message!=='[object Event]';});}
+  // What failed is said by whoever saw it fail. The 12 s and 45 s timers only guess, so once a
+  // reason has been given they leave it as it is.
+  function saysWhy(say){return function(lost){window.ACS.guestBootSaid=true;say(lost===true);};}
   function webglFailure(e){return /WebGL|creating.*context/i.test((e&&e.message)||'');}
   function guestFallback(){
     if(!window.ACS.guest||window.ACS.guestWorkspaceReady||byId('acsGuestFallback'))return;
@@ -846,7 +849,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       opening.innerHTML='<div class="guest-fallback-card"><div><h1>أدوات المجسّم</h1><p id="acsGuestFallbackStatus" role="status">جارٍ فتح مجسّم مشروعك…</p><div class="guest-fallback-actions"><a id="memberFallbackBack" href="/">العودة إلى مشروعي</a><button type="button" id="guestFallbackReload">إعادة المحاولة</button></div></div></div>';
       document.body.appendChild(opening);
       byId('guestFallbackReload').onclick=function(){location.reload();};
-      window.ACS.guestBootFailure=function(lost){var line=byId('acsGuestFallbackStatus');if(line){line.textContent=(lost===true?'لم تصل كل ملفات أدوات المجسّم، '+LOST+'أعد المحاولة، أو عد':'تعذّر تشغيل أدوات المجسّم في هذا المتصفح. عد')+' إلى مشروعك: مجسّم نسختك المعتمدة وملفاتها هناك كما هي.';line.setAttribute('role','alert');}};
+      window.ACS.guestBootFailure=saysWhy(function(lost){var line=byId('acsGuestFallbackStatus');if(line){line.textContent=(lost?'لم تصل كل ملفات أدوات المجسّم، '+LOST+'أعد المحاولة، أو عد':'تعذّر تشغيل أدوات المجسّم في هذا المتصفح. عد')+' إلى مشروعك: مجسّم نسختك المعتمدة وملفاتها هناك كما هي.';line.setAttribute('role','alert');}});
       window.ACS.guestBootSlow=guestGiveUp;
       if(codeFailed())window.ACS.guestBootFailure();
       return;
@@ -858,7 +861,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       +'<p id="acsGuestFallbackStatus" role="status">'+(own?'جارٍ فتح مساحة التصميم…':'جارٍ فتح المجسّم ثلاثي الأبعاد…')+'</p><span class="guest-fallback-spinner" aria-hidden="true"></span></div></div>';
     document.body.appendChild(loading);
     var timer=setTimeout(function(){guestSchematic(false);},GUEST_FALLBACK_DELAY_MS);
-    window.ACS.guestBootFailure=function(lost){clearTimeout(timer);guestSchematic(true,lost===true);};
+    window.ACS.guestBootFailure=saysWhy(function(lost){clearTimeout(timer);guestSchematic(true,lost);});
     window.ACS.guestBootSlow=function(){clearTimeout(timer);guestSchematic(false);guestGiveUp();};
     var own3d=own?codeFailed():(window.ACS_BOOT_ERRORS||[]).some(webglFailure);
     if(own3d||mainLost){window.ACS.guestBootFailure(!own3d);return;}
@@ -1131,6 +1134,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       var localEngine=window.ACS.guest||(window.ACS_AUTH&&window.ACS_AUTH.isLocalTestHost());
       if(localEngine&&!window.ACS.ready){
         if(window.ACS.guest&&window.ACS.guestBootFailure){
+          if(window.ACS.guestBootSaid)return;
           if(window.ACS.guestBootSlow&&!codeFailed())window.ACS.guestBootSlow();
           else window.ACS.guestBootFailure();
           return;

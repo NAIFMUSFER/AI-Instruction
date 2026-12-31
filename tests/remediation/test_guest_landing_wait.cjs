@@ -22,7 +22,8 @@ const PHONE={viewport:{width:393,height:852},isMobile:true,hasTouch:true};
 const FALLBACK_WORDS=/مسودة مبسطة على جهازك|بعد تسجيل مجاني|إعادة محاولة العرض|تعذّر/;
 
 // `lose(path)`: true when that request is answered 502, as one file was on the live site (31 Dec 2026).
-async function landing(browser,{slowMs=0,noWebGL=false,lose=()=>false,query='/?guest=1'}){
+// `hold`: stay until that many ms and read the card again; `alsoError`: a script error of something else.
+async function landing(browser,{slowMs=0,noWebGL=false,lose=()=>false,query='/?guest=1',hold=0,alsoError=false}){
  const context=await browser.newContext(PHONE);
  if(noWebGL)await context.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext=function(kind,...args){return /webgl/i.test(kind)?null:original.call(this,kind,...args);};});
@@ -55,6 +56,8 @@ async function landing(browser,{slowMs=0,noWebGL=false,lose=()=>false,query='/?g
   await page.locator('#descText').fill('عمارة سكنية');
   seen.at(-1).stays=await page.locator('#guestSoftwareLost').count();
  }
+ if(alsoError)await page.evaluate(()=>{setTimeout(()=>{throw new Error('something else');},0);});
+ if(hold){await page.waitForTimeout(Math.max(0,hold-(Date.now()-t0)));seen.at(-1).later=await page.locator('#acsGuestFallbackStatus').innerText();}
  await context.close();
  return {seen,errors};
 }
@@ -120,13 +123,15 @@ async function landing(browser,{slowMs=0,noWebGL=false,lose=()=>false,query='/?g
   }
   // No WebGL: the schematic at once, saying the 3D cannot run here.
   {
-   const {seen}=await landing(browser,{slowMs:0,noWebGL:true});
+   // Past the page's 12 s and 45 s timers, which only guess: the reason first given stands.
+   const {seen}=await landing(browser,{slowMs:0,noWebGL:true,hold:47000});
    const failed=seen.at(-1);
    assert.equal(failed.state,'unavailable');
    assert.match(failed.text,/تعذّر تشغيل العرض ثلاثي الأبعاد في هذا المتصفح/);
    assert.doesNotMatch(failed.text,/الاتصال/,'and does not blame the connection');
    assert.ok(failed.at<7000,'a failure is said without waiting for the delay ('+failed.at+' ms)');
-   console.log('PASS without WebGL the schematic comes at once and says why');
+   assert.match(failed.later,/في هذا المتصفح/,'and still says so later: '+failed.later);
+   console.log('PASS without WebGL the schematic comes at once and says why, and keeps saying it');
   }
   // One file of the 3D lost on the way (answered 502): asked for again, and the 3D opens.
   const FILE='/app/render/surface-patterns.mjs',GONE=/لم تصل كل ملفات[^.]*والسبب غالبًا من الاتصال بالإنترنت/,THIS_BROWSER=/هذا المتصفح|جرّب متصفحًا/;
@@ -141,9 +146,10 @@ async function landing(browser,{slowMs=0,noWebGL=false,lose=()=>false,query='/?g
   }
   // It never arrives: the connection is named, not the browser; the way to try again is there.
   for(const [name,lost] of [['a file of the 3D',FILE],['a file of the page itself','/app/core/journey.mjs']]){
-   const {seen}=await landing(browser,{lose:path=>path===lost});
+   const {seen}=await landing(browser,{lose:path=>path===lost,hold:14000,alsoError:true});
    const failed=seen.at(-1);
    assert.equal(failed.state,'unavailable',name+': '+JSON.stringify(failed));
+   assert.match(failed.later,GONE,name+', still past 12 s with an error of something else: '+failed.later);
    assert.match(failed.text,GONE,name);assert.doesNotMatch(failed.text,THIS_BROWSER,name);
    assert.match(failed.text,/إعادة محاولة العرض/,name);
    assert.ok(failed.at<30000,name+' is said without waiting for the 45 s limit ('+failed.at+' ms)');
