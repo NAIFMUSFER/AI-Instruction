@@ -1006,10 +1006,14 @@ class LongDescriptions(unittest.TestCase):
         up = lambda text, quote, **more: read(text, fact("storeys", quote, **more))["lines"][0]["why"]
         for text, quote, above in (("بدروم وفوقه ثلاث أدوار", "وفوقه ثلاث أدوار", 3), ("عندي أرض وببني فوقها دورين", "فوقها دورين", 2), ("عمارة خمس أدوار، الأرضي معارض", "خمس أدوار", 5)):
             self.assertEqual(up(text, quote, ground=1, above=above), ["G2"], text)
+        for text in ("بدروم وفوقه دور", "عندنا أرض ونبي فوقها دور", "سرداب للخدمات وفوقه دور"):
+            self.assertEqual(up(text, text.split(" ", 1)[1], ground=1, above=1), ["G2"], text)
+        self.assertEqual(up("معرض وفوقه دور", "وفوقه دور", ground=1, above=1), [])
         self.assertEqual(up("معارض وفوقها خمس أدوار", "وفوقها خمس أدوار", ground=1, above=5), [])
         self.assertEqual(up("أرضي معارض وخمس أدوار مكاتب", "وخمس أدوار مكاتب", above=5), [], "the ground storey said before them")
         for text in ("بيت أرضي ودور أول", "بيت أرضي وفوقه دور للبنات", "بيت أرضي مع ملحق علوي"):
             self.assertEqual(up(text, "بيت أرضي", total=1), ["G2"], text)
+        self.assertEqual(up("نفضل كل شي في الدور الأرضي", "نفضل كل شي في الدور الأرضي", total=1), [])
         self.assertEqual((up("بيت أرضي وحوش كبير", "بيت أرضي", total=1), up("كل الغرف في الأرضي", "كل الغرف في الأرضي", total=1)[:1]), ([], ["G2"]))
         for text, quote, more in (("الدور العلوي ما نبيه", "الدور العلوي", dict(above=1)), ("الدور العلوي ماله داعي", "الدور العلوي ماله داعي", dict(above=1)),
                                   ("مو ثلاث أدوار، دورين", "ثلاث أدوار", dict(total=3)), ("ما راح نزيد دور", "ما راح نزيد دور", dict(above=1, when="later")), ("ما نبي G+3", "G+3", dict(total=4))):
@@ -1055,6 +1059,7 @@ class LongDescriptions(unittest.TestCase):
         for words, role in (("البلكونات شلناها من التصميم", "balcony"), ("الحديقة كنسلناها وحطينا مواقف", "garden"), ("السور بدون بوابة حارس", "guard_room")):
             self.assertEqual(why(words, "asked", role), ["G4"], words)
         self.assertEqual(why("بيتنا ما فيه مصعد ونبي واحد", "ruled_out", "lift", "ما فيه مصعد"), ["G4"], "what he has today")
+        self.assertEqual(why("ما نبي سرداب ولا مسبح، ونبي نسوي جلسة خارجية", "ruled_out", "pool", "ولا مسبح"), [], "what he wants instead is another thing")
         self.assertEqual((why("المسبح أجلناه", "asked", "pool"), why("القبو: لا\nالمسبح: نعم", "asked", "pool", "المسبح: نعم")), (["G4"], []), "put off; and two answers on two lines")
 
     def test_a_refusal_is_whole_when_the_building_is_to_let(self):

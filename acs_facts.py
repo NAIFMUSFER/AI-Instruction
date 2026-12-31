@@ -841,7 +841,11 @@ def _storeys_over(text, fact, low):
         return False
     before = low[:m.start()] if low[:m.start()].strip() else next(iter(_before(text, fact, 40)), "")
     found = list(_WHAT_IS_BELOW.finditer(before)) or [m for m in [_UNDER_IT.search(before)] if m]
-    return bool(found) and not re.search(r"قبو|بدروم|بدرون|سرداب|تسويه|بي[سز]من|موقف|مواقف|كراج|باركن|(?<!\w)(?:و|ال|ب|ل|ع)*ارض(?:نا|ها)?(?!\w)", before[found[-1].start():] if len(before) > 25 else before)
+    return bool(found) and not any(p.search(before[found[-1].start():] if len(before) > 25 else before) for p in (_LAND_OR_BASEMENT, _CARS_BELOW))
+
+
+_LAND_OR_BASEMENT = re.compile(NAMES.BASEMENT_NOUN + r"|تسويه|بيزم|(?<!\w)(?:و|ال|ب|ل|ع)*ارض(?:نا|ها)?(?!\w)")
+_CARS_BELOW = re.compile(r"موقف|مواقف|كراج|باركن")
 
 
 def _on_roof(text, fact, low):
@@ -882,7 +886,7 @@ def _other_number(low):
 _STOREY_ABOVE = re.compile(r"(?<!كل )(?<!\w)(?:و|ب)?(?:دور\s+فوق(?:ه|ها|هم)?|فوق(?:ه|ها|هم)?\s+دور)(?!\w)")
 # «ثلاث أدوار فوق المحلات» stand on a ground storey; what is under «المواقف» he does not say, and «فوق الأرض» counts them all
 _OVER_IT = re.compile(r"(?:دور|دورين|ادوار|طابق|طابقين|طوابق)(?:\s+\w+)?\s+فوق\s+ال(?:ارضي|محل|محال|معرض|معارض|مكتب|مكاتب|مطعم|مطاعم|عياد|استقبال|صال|ورش|مستودع|مخزن|مخازن|تجاري|بقال|صيدلي|مقهي|كافيه|سوق|اسواق|لوبي|بهو|شقه|بنك|مدرس|حضان)\w*(?!\s+(?:اللي\s+)?تحت\s+الارض)")
-_OVER_LAND = re.compile(r"فوق\s+(?:ال)?(?:ارض(?!ي)|قبو|بدروم|بدرون|سرداب|تسويه|بي[سز]من|ملج)\w*")
+_OVER_LAND = re.compile(r"فوق\s+(?:ال)?(?:ارض(?!ي)|" + NAMES.BASEMENT_NOUN + r"|تسويه|بيزم|ملج)\w*")
 _G_PLUS = re.compile(r"(?<!\w)g\s*\+\s*(\d{1,2})(?!\d)")
 _STOREYS_OVER = re.compile(r"(?<!\w)[وب]?فوق(?:ه|ها|هم)\s+(?:\w+\s+){0,2}?(?:ادوار|دورين|طوابق|طابقين|دور|طابق)(?!\w)")
 _ANOTHER_STOREY = re.compile(r"(?<!\w)(?:و|ال|ب|ل|لل)*(?:اول|ثاني|زائد|ميزانين|هدم|قديم|حالي|فوق|علوي|دورين|ادوار|طابقين|طوابق|(?:دور|طابق)\s+(?:ال)?(?:" + BC._ORDINALS + r"|ثاني|علوي|فوق))")
@@ -960,6 +964,8 @@ def _storeys_unsaid(text, fact):
         return "ground" in fact and not _GROUND.search(said(text).low)
     if above == 1 and _TWO_ABOVE.search(low):
         return True                                        # «وفوقهم دورين»
+    if above == 1 and _STOREYS_OVER.search(low) and not _storeys_over(text, fact, low) and _LAND_OR_BASEMENT.search(" ".join([low, *_before(text, fact, 40)])):
+        return True                                        # «قبو وفوقه دور»: the ground one
     if above == 1 and total is None and not totals - ({1.0} if _GROUND.search(low) else set()) and _UPSTAIRS.search(low) and not _on_roof(text, fact, low) and not _other_number(low) \
             and (_LIVED_IN.search(low) or _THEN_ROOMS.search(low) or _STOREY_ABOVE.search(low) or _GROUND.search(low) or _ONLY_THAT.fullmatch(low)):
         both = (_GROUND.search(low) or _UNDER_IT.search(low)) and _THE_UPPER.search(low)       # «الأرضي لي والعلوي لولدي»
@@ -975,7 +981,7 @@ def _storeys_unsaid(text, fact):
         return bool(_ANOTHER_STOREY.search(said(text).low))
     if total == 1 and _GROUND_ONLY.search(low) and not _ONE_STOREY.search(_GROUND_ONLY.sub(" ", low)):
         whose = re.search(r"(\w+)\s+(?:كل\w*|بس|فقط)\s", " ".join(before.split("\n")[-1] for before in _before(text, fact, 20)[:1]) + low)
-        if whose and not _THE_HOUSE.fullmatch(whose.group(1)):
+        if whose and not _THE_HOUSE.fullmatch(whose.group(1)) and not re.search(r"(?<!\w)كل\s+(?:شي|حاجه)(?!\w)", low):
             return True                                    # «المواقف كلها في الأرضي»
     if above and total is None and above in got and above + 1 not in totals and not _told_above(text, fact, low, above):
         return True                                        # «عمارة أربع أدوار، الأرضي محلات»
@@ -1012,7 +1018,7 @@ def g4(text, fact):
         or any(m[3] in ("ruled", "unclear") for m in BC.ruled_mentions(low))
 
 
-_BUT_WANTS_ONE = re.compile(r"[^\n.]{0,40}?(?<!\w)و(?:ن|ا)?ب[يغ]\w*\s+(?:واحد|وحده|(?:نركب|نضيف|نسوي|نحط|نبني)(?:ه|ها)?(?!\w))")
+_BUT_WANTS_ONE = re.compile(r"[^\n.]{0,40}?(?<!\w)و(?:ن|ا)?ب[يغ]\w*\s+(?:واحد|وحده|(?:نركب|نضيف|نسوي|نحط|نبني)(?:ه|ها)?(?!\w)(?=\s*(?:$|[^\w\s]|واحد|وحده)))")
 _ITS_NAME = re.compile(r"\s*\w+")
 
 
