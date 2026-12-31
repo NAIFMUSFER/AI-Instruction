@@ -287,8 +287,9 @@ async function warehouseIn3d(browser){
  const {context}=await G.guestContext(browser,DESKTOP,ORIGIN);
  const {page}=await G.openGuest(context,ORIGIN,'?guest=1&new=1');
  await page.locator('#descText').fill(WAREHOUSE);await page.locator('#genText').click();
- // Drawn on a slow machine: asked every 200 ms, not at each frame, and for longer than a usual step.
- await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_warehouse,null,{timeout:180000,polling:200});
+ // What the page did not check of his words is shown first («عبارات تحتاج مراجعتك»), and he presses to draw.
+ await page.locator('#guestConfirmDraw').click();
+ await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_warehouse,null,{polling:200});
  const model=await page.evaluate(()=>window.ACS.exportModel());
  await context.close();
  return model;
@@ -347,12 +348,14 @@ async function withoutWebgl(browser,size,expected){
   assert.match(await page.locator('#guestConfirmQuestion').textContent(),/أبعاد الأرض أم أبعاد المبنى/);
   assert.deepEqual(await page.locator('.guest-confirm-answer').allTextContents(),['الأرض 60×40 م','المبنى 60×40 م']);
   await page.locator('.guest-confirm-answer').last().click();
+  await page.locator('#guestConfirmDraw').click();
   await page.locator('#guestSoftwareResult').waitFor();
   assert.match(await page.locator('#descText').inputValue(),/المبنى 60×40 م\.$/);
   // His own words again, in full: the button returns to the description he wrote.
   await page.locator('#guestRewrite').click();
   await page.waitForFunction(()=>document.activeElement?.id==='descText');
   await submit(WAREHOUSE);
+  await page.locator('#guestConfirmDraw').click();
   await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.excluded?.length);
   assert.equal(await page.locator('#guestSoftwarePrompt').isVisible(),false);
   const drawn=await page.evaluate(()=>window.ACS.exportModel());
@@ -379,12 +382,16 @@ async function withoutWebgl(browser,size,expected){
   await page.reload();await page.locator(ready).waitFor();
   assert.deepEqual(await page.evaluate(()=>window.ACS.exportModel()),drawn);
   assert.ok(await page.locator('#guestSoftwareReport').isVisible());
-  // Words that name no part of it draw the ready sample; more storeys than one are not drawn: both said.
-  await page.locator('#guestRewrite').click();
-  await submit('مستودع من دورين');
-  await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_warehouse?.sample===true);
-  assert.match(await page.locator('#guestChangeNote').textContent(),/^لم نجد في وصفك أقسامًا تكفي لرسم مستودعك، فعرضنا مستودعًا نموذجيًا.*طلبت دورين، وترسم المسودة المجانية المستودع بدور واحد/);
-  await shot(page,'warehouse-sample');
+  // Words that name no part of it, and more storeys than one, are asked about: no ready example, and his drawing stays.
+  const asked=page.locator('#guestConfirmQuestion');
+  for(const [words,question] of [['مستودع من دورين',/^ما أقسام المستودع المطلوبة؟/],
+    ['مستودع على أرض 80×50 من دورين فيه استلام وتخزين بالتات وشحن',/^طلبت دورين، وترسم المسودة المجانية المستودع بدور واحد/]]){
+   await page.locator('#guestRewrite').click();await submit(words);await asked.waitFor({state:'visible'});
+   assert.match(await asked.textContent(),question);
+   assert.ok(await page.locator('#guestConfirmDesigner').isVisible(),words+' has a way on');
+   await shot(page,'warehouse-asked');await page.locator('#guestConfirmEdit').click();
+   assert.deepEqual(await page.evaluate(()=>window.ACS.exportModel()),drawn,words+': nothing is drawn unasked');
+  }
   assert.deepEqual(backend,[]);await context.close();
  }
  assert.deepEqual(errors,[]);

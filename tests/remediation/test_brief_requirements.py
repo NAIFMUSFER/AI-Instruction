@@ -179,6 +179,17 @@ class SingleRoomSide(unittest.TestCase):
                       "بكامل عرض المطبخ 2 م", "لا أريد عرض المطبخ 2 م", "الصالة أكبر من عرض المطبخ 2 م", "طول الأرض 25 م وفيها مطبخ"):
             self.assertFalse(self.issues(words), words)
 
+    def test_a_room_is_read_only_where_it_opens_its_phrase(self):
+        # Third look, 31 Dec 2026: «طلبت عرض المطبخ 0.6 م» was said of a counter of 60 cm. No list of a room's things is whole.
+        for words in ("طاولة المطبخ طولها 2.4 م", "دواليب المطبخ طولها 3 م", "كاونتر المطبخ بعرض 60 سم", "شباك في المطبخ عرضه 1 م",
+                      "باب بين المجلس والمطبخ عرضه 2 م", "باب بين صالة ومطبخ عرضه 2 م", "شباك المجلس والمطبخ عرضه 2 م",
+                      "نبي رخام المطبخ عرضه 60 سم", "خلوا باب المطبخ عرضه 1 م", "الدور الأرضي باب المطبخ عرضه 1 م",
+                      "مخزن بجانب المطبخ عرضه 2 م", "بيتنا القديم عرض المطبخ 2 م"):
+            self.assertFalse(self.issues(words), words)
+        for words in ("نبي صالة ومطبخ عرضه 8 م", "أبي 4 غرف نوم ومطبخ عرضه 8 م", "أريد أن يكون عرض المطبخ 8 م", "لازم المطبخ عرضه 8 م",
+                      "المجلس 5 × 6 م والمطبخ عرضه 8 م", "في الدور الأرضي المطبخ عرضه 8 م", "المقاسات: المطبخ عرضه 8 م", "- مطبخ عرضه 8 م"):
+            self.assertTrue(self.issues(words), words)
+
 
 class Vocabulary(unittest.TestCase):
     def test_the_checked_metrics_are_registered_and_skipped_by_the_programme_table(self):

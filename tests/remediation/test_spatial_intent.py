@@ -282,6 +282,20 @@ class Evidence(unittest.TestCase):
         self.assertEqual(note(room("office", 0, 0), room("office", 0, 3), room("kitchen", 3, 0)),
                          "في المخطط أكثر من غرفة تصلح أن تكون «المكتب». راجع في الرسم العلاقة التي طلبتها.")
 
+    def test_refusing_something_else_after_a_relation_leaves_it_wanted(self):
+        # Third look, 31 Dec 2026: «لا أريد جدارا بينهما» told the designer to avoid the opening he asks for.
+        door, joined = "باب بين المطبخ وغرفة الطعام ", "المطبخ متصل بالصالة "
+        for text in (door + "لا أريده زجاجي", door + "ما أبي شبابيك على الجار", door + "لا أحتاج ممر", door + "يمر منه الأكل",
+                     door + "حتى لا يمر الأكل من الصالة", joined + "لا أريد جدارا بينهما", joined + "لا أحتاج بابا بينهما", joined + "ما نبي ممر بينهم"):
+            [rule] = extract(text)
+            self.assertFalse(rule["deny"], text)
+        for tail in ("لا أريده", "ما أبيه", "ما نبغاه", "لا أريده أبدا", "ما أبيه لأنه يزعجنا"):
+            [rule] = extract(door + tail)
+            self.assertTrue(rule["deny"], tail)
+        for text in (door + "لا أحتاجه", door + "مو ضروري", door + "ماله داعي", door + "مو شرط", door + "بالممر",
+                     joined + "عبر ممر", joined + "من خلال البهو"):
+            self.assertEqual(extract(text), [], text)
+
     def test_missing_or_invalid_geometry_is_unknown_and_read_only(self):
         text = "باب بين المطبخ والمكتب."
         a = room("office", 0, 0, door("E"))

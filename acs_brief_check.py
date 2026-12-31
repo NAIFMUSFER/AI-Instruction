@@ -6514,9 +6514,35 @@ _SIDE_FIRST = re.compile(_B + r"[وف]?(?P<axis>عرض|عمق|طول)\s+" + _ROO
 # «عرضه 3 م وعمقه 4 م»: the room's other side, said right after the first.
 _OTHER_SIDE = re.compile(r"\s*[،,]?\s*و\s*ب?(?P<axis>عرض|عمق|طول)(?:ها|ه)?\s+(?:(?:ال)?صافي\s+)?" + _SIDE_LIMIT + r"(?P<n>" + SIDE
                          + r")(?:\s*(?P<unit>" + _METRE_HALF + r")|(?!\s*(?:سم|سنتي|[\w²%])))")
-_PART_OF_ROOM = re.compile(r"(?:باب|مدخل|ممر|شباك|نافذه|واجهه|خزانه|جزيره|سطح|جدار|فتحه|دولاب|شرفه|مغسله|دريشه)\s+$")
-# «زد عرض المجلس 1 م»: by one metre; «ستارة على عرض المجلس 3 م»: another thing's measure.
-_NOT_ITS_SIDE = re.compile(r"(?<![\w])[وفب]?(?:علي|من|عن|كامل|نفس|مثل|زياده|تكبير|توسيع|تصغير)\s+$")
+# Whose side it is. «طاولة غرفة الطعام طولها 2 م»، «باب بين المجلس والصالة عرضه 2 م» measure another
+# thing, and no list of such things is ever whole. So the room is read only where it opens its phrase:
+# a sentence, a wish, a storey, or one more room in a list that itself opens there.
+_SIDE_ASKS = re.compile(r"(?:^|\s)[وف]?(?:(?:ا|ن)?(?:ريد|بي|بغي|بغا|حتاج|طلب|رغب ب?)|ود[يِ]|اجعل\w*|خل\w{0,3}|سو\w{0,3}|ضع\w*|حط\w*|اضف|اعمل|صمم\w*"
+                        r"|[يت]كون|[يت]صير|كان|لازم|ضروري|المطلوب|مطلوب|المهم|اهم\s+ش[يئ]ء?|ان|كل|مع|عند(?:ي|نا)|في(?:ه|ها)|[يت]شمل|[يت]ضم|[يت]حتوي\s+علي"
+                        r"|(?:ال)?(?:دور|طابق)(?:\s+(?:ال)?\w+)?|(?:فيلا|فله|بيت|منزل|شقه|دوبلكس|استراحه|شاليه)(?:\s+صغيره?|\s+كبيره?)?)\s+$")
+_SIDE_SAID = re.compile(r"(?:\d|" + _B + r"(?:متر|مترين|امتار|م|سم|سنتي\w*|نصف|نص|ربع))\s*$")     # a size just finished
+_SIDE_LISTED = re.compile(r"(?:^|\s)(?P<and>[وفل]?)(?:(?:\d{1,2}|" + _WORD + r")\s+)?(?:ال)?(?:مطبخ|مجلس|مجالس|مقلط|ديوانيه|صاله|صالات|صالتين|حمام|حمامات|حمامين"
+                          r"|غرف(?:ه|تين|تا)?(?:\s+(?:ال)?(?:نوم|طعام|غسيل|ملابس|خادمه|سا[يئ]ق|ضيوف|معيشه))?|دور(?:ه|تين|ات)\s+(?:ال)?مياه|مغاسل"
+                          r"|مكتب|مخزن|مستودع|مصلي|مسبح|حوش|فناء|حديقه|ملحق|قبو|مصعد|بلكونه|شرفه)ا?"
+                          r"(?:\s+(?:ال)?(?:كبيره?|صغيره?|واسعه?|مفتوحه?|مغلقه?|خارجيه?|داخليه?|رئيسيه?|ماستر|واحده?|ضيوف|رجال|نساء|معيشه))?\s*$")
+
+
+def _opens_phrase(before, joined):
+    """Whether what follows ``before``, the clause up to it, is a new thing said and not the end of the
+    phrase of another. ``joined``: it is tied to what is before it by «و»."""
+    for _ in range(12):
+        if not before.strip() or not joined and _SIDE_ASKS.search(before) or joined and _SIDE_SAID.search(before):
+            return True
+        listed = joined and _SIDE_LISTED.search(before)
+        if not listed:
+            return False
+        before, joined = before[:listed.start()] + " ", listed["and"] == "و"
+    return False
+
+
+# «زد عرض المجلس 1 م»: by one metre.
+_BY_HOW_MUCH = re.compile(r"(?<![\w])[وفب]?(?:زد|زيد\w*|زياده|كبر\w*|تكبير|وسع\w*|توسيع|قلل\w*|تقليل|ا?نقص\w*|صغر\w*|تصغير|بدل\w*|نفس|مثل|كامل)(?![\w])")
+_CLAUSE_OF = re.compile(r"[\n،,؛;:؟?!()\-–—•*]|(?<!\d)\.|\.(?!\d)")
 _SIDE_AFTER = (("min", re.compile(r"\s*[،,]?\s*(?:و|ف|او\s+)(?:اكثر|اكبر|اوسع|فوق|اعلي|(?:لا|ما)\s+[يت]قل)(?!\w)")),
                ("max", re.compile(r"\s*[،,]?\s*(?:و|ف|او\s+)(?:اقل|اصغر|(?:لا|ما)\s+[يت]زيد)(?!\w)")))
 _SIDE_RANGE = re.compile(r"\s*(?:[-–—]|(?:او|ام|الي|حتي)\s)\s*(?:\d|(?:" + _WORD + r")(?![\w]))")      # «6 م أو 7 م»: which one is not said
@@ -6554,9 +6580,9 @@ def _single_sides(model, brief):
     found = sorted((m for p in (_ONE_SIDE, _SIDE_FIRST) for m in islice(p.finditer(reader.low, 0, reader.owner_end), MAX_ROWS)),
                    key=lambda m: m.start())
     for m in found:
-        before = reader.low[max(0, m.start()-28):m.start()]
-        if m.start() < read or reader.negated(m.start(), m.end(), sized=True) or _PART_OF_ROOM.search(before) \
-                or _NOT_ITS_SIDE.search(before) or _LAND_STEP.search(before):
+        before = _CLAUSE_OF.split(reader.low[max(0, m.start()-160):m.start()])[-1]
+        if m.start() < read or reader.negated(m.start(), m.end(), sized=True) or _BY_HOW_MUCH.search(before) \
+                or not _opens_phrase(before, reader.low[m.start()] in "وف") or _LAND_STEP.search(before):
             continue
         side, end = _side_said(reader.low, m)
         sides, second = [side], _OTHER_SIDE.match(reader.low, end, reader.owner_end)

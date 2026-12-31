@@ -78,11 +78,18 @@ _ELIDED = re.compile(r"\b(?:لكل (?:منها|واحده|وحده|غرفه) " +
 # What follows a request can take it back or say more than is measured here. A design that did what the
 # whole sentence says was then refused for the half that was read («كل غرفة نوم بحمام خاص ما عدا غرفتي
 # الأولاد»): such a request is not measured, and the review of the whole description looks at it.
-_NOT_NEEDED = re.compile(r"^(?: (?!و)\w+)? (?:(?:لا|ما|مو|مب|موب|مهو|ماهو|ما هو|ليس|غير) ?(?:احتاج|نحتاج|يحتاج|يلزم|ضروري|لازم|مهم|مطلوب)\w*"
-                         r"|(?:ما ?له|لا) داعي|(?:است|نست)غني عن\w*)")
-_NOT_WANTED = re.compile(r"^(?: (?!و)\w+)? (?:(?:لا|ما) ?(?:اريد|نريد|ا?بي|ا?بغي|نبي|نبغي|ارغب|نرغب)\w*|(?:ال)?غ[يو]ه\b|احذف\w*|شيل\w*)")
-_THROUGH = re.compile(r"\b(?:و?(?:عبر|عن طريق|من خلال|بواسطه|يمر|تمر|مرورا)|ب(?:ال)?(?:ممر|موزع|ردهه|بهو|دهليز)\w*)\b(?! (?:ال)?(?:باب|فتحه))")
-_EXCEPT = re.compile(r"\bو?(?:ما ?عدا|عدا|الا|باستثناء|بخلاف|سوي)\b")
+# It takes the request back only when it says no more than that: «لا أريده». What goes on refuses another
+# thing («المطبخ متصل بالصالة لا أريد جدارا بينهما»), and the request stands.
+_NO_MORE = r"(?= و|$| (?:ابدا|نهائيا|اطلاقا|بتاتا|خلاص|الان|الحين|حاليا|لان\w*|عشان\w*|علشان\w*|بسبب)\b)"
+_NOT_NEEDED = re.compile(r"^(?: (?!و)\w+)? (?:(?:لا|ما|مو|مب|موب|مهو|ماهو|ما هو|ليس|غير) ?(?:احتاج|نحتاج|يحتاج|يلزم|ضروري|لازم|مهم|مطلوب|شرط)\w*"
+                         r"|(?:ما ?له|لا) داعي(?: (?:له|لها|لذلك))?|(?:است|نست)غني عن(?:ه|ها))" + _NO_MORE)
+_NOT_WANTED = re.compile(r"^(?: (?!و)\w+)? (?:(?:لا|ما) ?(?:اريد|نريد|ا?بي|ا?بغ[اي]|نبي|نبغ[اي]|ارغب|نرغب)\w*(?: (?:به|بها|فيه|فيها))?"
+                         r"|(?:ال)?غ[يو]ه|احذف\w*|شيل\w*)" + _NO_MORE)
+# Joined by a passage of its own, which is not measured. «باب ... يمر منه الأكل» is still a door.
+_PASSAGE = r"(?:ال)?(?:ممر|موزع|ردهه|بهو|دهليز)\w*"
+_BY_PASSAGE = re.compile(r"\b(?:ب|(?:عبر|عن طريق|من خلال|بواسطه|مرورا ب|[يت]مر (?:من|في|عبر)) ?)" + _PASSAGE)
+_THROUGH = re.compile(r"\bو?(?:عبر|عن طريق|من خلال|بواسطه)\b(?! (?:ال)?(?:باب|فتحه))")
+_EXCEPT = re.compile(r"\bو?(?:ما ?عد[اي]|عد[اي]|الا|باستثناء|بخلاف|سوي)\b")
 _SHARED_BATH = re.compile(r"(?:حمام|دور(?:ه|ات|تا|تين|تي) (?:ال)?مياه)(?:\w* \w+){0,4}?\w* (?:مشترك\w*|بينهما?)\b|\b[وف]?[يت](?:ت)?شا?ر?ت?ا?رك\w*(?: \w+){0,4} حمام")
 # A room he puts outside what he calls one building: «مبنى واحد، وغرفة حارس عند البوابة».
 _OUTSIDE = re.compile(r"\b[وفبل]*(?:ال)?(?:(?:غرفه|غرف|كشك|مبني|بيت|مكتب)(?: (?:صغير|خارجي|مستقل|منفصل)ه?){0,2} (?:ال|لل|ل)?"
@@ -196,7 +203,8 @@ def extract(brief):
                 if _WITHDRAW.search(before) or _NOT_NEEDED.search(rest):
                     rules.pop(key, None)
                     continue
-                if kind != "wall" and _THROUGH.search(rest):
+                passage = kind != "wall" and (_BY_PASSAGE.search(rest) or kind == "connection" and _THROUGH.search(rest))
+                if passage and not re.search(r"\b(?:لا|ما|بدون|بلا|دون)\b", rest[:passage.start()]):
                     continue
                 deny = bool(_DENY.search(before) or _POST_DENY.match(clause, match.end()) or _NOT_WANTED.search(rest))
                 if negative and negative.start() < match.start() and not deny:
