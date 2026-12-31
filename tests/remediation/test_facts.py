@@ -838,6 +838,25 @@ class LongDescriptions(unittest.TestCase):
         room = lambda words: one(words, kind="rooms", role="bedroom")["why"]
         self.assertEqual((room("غرفة وصالة وحمام"), room("غرفة غسيل وصالة")), ([], ["G9"]))
 
+    def test_what_a_right_reading_was_asked_for_nothing(self):
+        """31 December 2026: a careful reader read these right, and he was asked all the same."""
+        why = lambda words, **more: one(words, **more)["why"]
+        out = lambda words, role="pool": why(words, kind="element", role=role, state="ruled_out")
+        for words in ("المسبح كنت أبيه وبطلت", "كنا نبي مسبح وهونا", "مسبح صغير بس ألغيناه", "المسبح: ملغي", "المسبح تنازلنا عنه"):
+            self.assertEqual(out(words), [], words)
+        self.assertEqual(why("والأرضي مايكون فيه شقق", kind="element", role="flat", state="ruled_out"), [])
+        for words in ("ما بطلت عن المسبح", "نبي مسبح", "مسبح وميكرويف", "المسبح جنب المايكروويف"):
+            self.assertEqual(out(words), ["G4"], words)
+        self.assertEqual(why("المسبح كنت أبيه وبطلت", kind="element", role="pool", state="asked"), [], "what this guard does not see, as before")
+        holds = lambda words, value=2: why(words, kind="capacity", role="bedroom", value=value)
+        for words in ("كل غرفة لطالبتين", "غرفة تكفي طالبتين", "الغرفة تتسع لطالبتين"):
+            self.assertEqual((holds(words), holds(words, 3)), ([], ["G2"]), words)
+        for words in ("غرفة لمهندسين", "3 غرف لطالبتين"):
+            self.assertEqual(holds(words), ["G2"], words)
+        sort = lambda words, only=None: why(words, kind="flats", value=20, **({"only": only, "part_of": True} if only else {}))
+        self.assertEqual((sort("20 غرفة وصالة", "غرفة وصالة"), sort("20 غرفة وصالة"), sort("20 غرفة نوم", "غرفة نوم")), ([], ["G9"], ["G9"]))
+        self.assertEqual(why("مطبخ ذبايح برا", kind="rooms", role="outdoor_kitchen", state="asked"), [])
+
     def test_what_an_independent_look_planted(self):
         """29 December 2026: each of these wrong readings passed without a question after the rules above were eased."""
         fact_of = lambda kind, words, **more: dict(more, kind=kind, quote=words)
