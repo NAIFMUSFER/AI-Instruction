@@ -1028,6 +1028,23 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
     document.body.classList.remove('acs-guest-fallback-active');
     document.querySelectorAll('[data-guest-boot-disabled]').forEach(function(control){control.disabled=false;control.removeAttribute('data-guest-boot-disabled');});
   };
+  // Signing in is this file's work, but his projects are drawn by the page's own module
+  // (ui/connected-workspace.mjs answers acs:authenticated at once by adding acs-connected). When that
+  // module never ran, he was left on the old local panel: no projects, dead buttons, not a word.
+  function workspaceMissing(){
+    if(document.body.classList.contains('acs-connected')||byId('acsWorkspaceMissing'))return;
+    var box=document.createElement('section'),title=document.createElement('h1'),why=document.createElement('p'),row=document.createElement('div');
+    box.id='acsWorkspaceMissing';box.setAttribute('role','alert');box.setAttribute('aria-labelledby','acsWorkspaceMissingTitle');
+    title.id='acsWorkspaceMissingTitle';title.tabIndex=-1;title.textContent='لم تُفتح صفحة مشاريعك';
+    why.textContent=(mainLost?'لم تصل كل ملفات الصفحة، '+LOST+'أعد المحاولة. ':'تعذّر تشغيل الصفحة في هذا المتصفح. أعد المحاولة، أو جرّب متصفحًا أحدث. ')+'مشاريعك المحفوظة في حسابك كما هي.';
+    [['acsWorkspaceAgain','إعادة المحاولة',function(){location.reload();}],
+     ['acsWorkspaceLeave','خروج',function(){var out=byId('acsLogout');if(out)out.click();}]].forEach(function(item){
+      var b=document.createElement('button');b.type='button';b.id=item[0];b.textContent=item[1];b.addEventListener('click',item[2]);row.append(b);
+    });
+    box.append(title,why,row);document.body.append(box);
+    document.body.classList.add('acs-workspace-missing');
+    title.focus();
+  }
   function enter(identity){
     identity=identity||{};
     var nm=String(identity.name||'عميل').trim()||'عميل';
@@ -1056,6 +1073,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       else window.ACS.pending='example';
     }
     document.dispatchEvent(new CustomEvent(identity.mode==='guest'?'acs:guest':'acs:authenticated',{detail:{mode:identity.mode}}));
+    if(identity.mode==='supabase')workspaceMissing();
   }
   function initMobileNavigation(){
     var panel=byId('left'), toggle=byId('panelToggle');
