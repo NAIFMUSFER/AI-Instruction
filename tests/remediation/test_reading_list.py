@@ -1,0 +1,567 @@
+#!/usr/bin/env python3
+"""«فهمنا من وصفك» on the server: what a line of the list can be changed to, his answers and changes applied to the
+stored reading, and the full design that starts from it. With the switch at 0 nothing of it exists. Offline: the
+services are fakes, the texts are invented, and no request is ever sent."""
+import asyncio
+import copy
+import functools
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [p for p in (str(ROOT), str(Path(__file__).resolve().parent)) if p not in sys.path]
+if __name__ == "__main__":
+    os.environ.setdefault("ACS_ENV", "test")
+    os.environ.pop("ACS_READING_FACTS", None)
+
+import acs_agent_designer as D
+import acs_brief_check as BC
+import acs_brief_frame as FRAME
+import acs_brief_judge as JUDGE
+import acs_designer_workspace as DW
+import acs_facts as FACTS
+import acs_facts_read as FR
+import acs_openai as OA
+import acs_workspace_http as H
+import acs_workspace_service as S
+import test_designer_workspace as fixture
+import test_openai_design as one_request
+from acs_plan_lock_binding import PlanLockWorkspace
+from acs_plan_persisted_commands import execute_persisted_plan_command
+from acs_plan_review import PlanError
+from acs_plan_store import SQLitePlanStore
+from test_designer_reimport import Store
+from test_workspace_job_lifecycle import ACTOR, PROJECT, JobsTable, call
+
+JOB = fixture.JOB
+READ_JOB = "66666666-6666-4666-8666-000000000001"
+OTHER = "99999999-9999-4999-8999-999999999999"
+ON, OFF = {"ACS_READING_FACTS": "1"}, {"ACS_READING_FACTS": "0"}
+
+# Four bedrooms are drawn in the villa of the fixture, on 18 × 28 m, with no pool and no lift.
+TEXT = "فيلا من دورين على أرض 18 في 28 متر\nفيها 6 غرف نوم ومجلس ومسبح ومصعد\nبدون قبو"
+REPLY = {"schema": "acs.facts/1", "building_type": "villa", "type_quote": "فيلا", "not_asked": [], "facts": [
+    {"quote": "دورين", "kind": "storeys", "total": 2},
+    {"quote": "أرض 18 في 28 متر", "kind": "plot", "w": 18, "d": 28},
+    {"quote": "6 غرف نوم", "kind": "rooms", "role": "bedroom", "value": 6},
+    {"quote": "ومجلس", "kind": "rooms", "role": "majlis"},
+    {"quote": "ومسبح", "kind": "element", "role": "pool", "state": "asked"},
+    {"quote": "ومصعد", "kind": "element", "role": "lift", "state": "asked"},
+    {"quote": "بدون قبو", "kind": "basement", "state": "ruled_out"}]}
+STOREYS, LAND, BEDS, MAJLIS, POOL, LIFT, BASEMENT = "1234567"
+VILLA = json.loads((ROOT / "tests/remediation/fixtures/villa_program/villa_livable.json").read_text(encoding="utf-8"))["model"]
+
+
+def parsed(reply):
+    return FACTS.parse(json.dumps(reply, ensure_ascii=False))
+
+
+def kept(text=TEXT, reply=REPLY, building_type=None):
+    """A finished reading, as acs_facts_read.of_job gives it."""
+    return {"brief": text, "building_type": building_type, "reply": parsed(reply)}
+
+
+EXAMPLE = kept(FR.EXAMPLE, FR.EXAMPLE_REPLY)
+
+
+def start(changes=None, answers=None, stored=None, **more):
+    """The checked start of a full design that names a reading."""
+    stored = stored or kept()
+    return DW.design_command(dict({"action": "design", "job_id": JOB, "brief": stored["brief"], "expected_head": None, "confirmed": True,
+                                   "reading": {"job_id": READ_JOB, "answers": answers or {}, "changes": changes or {}}}, **more), stored)
+
+
+def refusal(run, *args, **kwargs):
+    try:
+        run(*args, **kwargs)
+    except PlanError as exc:
+        return exc.code, str(exc)
+    return None
+
+
+def listed(found):
+    return {line["n"]: line for group in FACTS.lines(found) for line in group["lines"]}
+
+
+def said(command):
+    """What stands after his own words in the brief the designer is sent."""
+    return command["brief"][len(TEXT):].strip().split("\n")
+
+
+def row(command, n):
+    return next((r for r in command["requirements"] if r["id"] == "read-%s" % n), None)
+
+
+class Table(JobsTable):
+    """The jobs table, and the two questions asked of it about a reading."""
+
+    def __init__(self, stored=None, **more):
+        super().__init__()
+        if stored:
+            asked = {"action": "read_brief", "facts": True, "brief": stored["brief"], **({"building_type": stored["building_type"]} if stored["building_type"] else {})}
+            self.rows[READ_JOB] = dict({"id": READ_JOB, "project_id": PROJECT, "created_by": ACTOR, "state": "SUCCEEDED", "resume_command": asked,
+                                        "created_at": "2026-12-30T10:00:00+00:00", "checkpoint": FR.receipt(
+                                            asked, stored["reply"], FACTS.check(stored["brief"], stored["reply"]))}, **more)
+        self.asked_for_a_reading = 0
+
+    def _request(self, method, path, payload=None, **kwargs):
+        if method == "GET" and "checkpoint->>kind=eq." + FR.KIND in path:
+            self.asked_for_a_reading += 1
+            asked = dict(part.split("=eq.", 1) for part in path.split("?", 1)[1].split("&") if "=eq." in part)
+            kind, key = asked.pop("checkpoint->>kind"), asked.pop("checkpoint->>key", None)
+            return [copy.deepcopy(r) for r in self.rows.values() if all(r.get(k) == v for k, v in asked.items())
+                    and (r.get("checkpoint") or {}).get("kind") == kind and key in (None, r["checkpoint"]["key"])][:1]
+        return super()._request(method, path, payload, **kwargs)
+
+
+# ── what a line can be changed to, and what it then says ─────────────────────
+class Lines(unittest.TestCase):
+    def test_what_each_line_can_be_changed_to(self):
+        lines = listed(FACTS.check(EXAMPLE["brief"], EXAMPLE["reply"]))
+        count = lambda now, low, high, *more: dict({"change": ["drop", "value", *("state",) * bool(more)], "value": now, "min": low, "max": high},
+                                                   **({"state": more[0]} if more else {}))
+        self.assertEqual({n: {k: v for k, v in line.items() if k in ("change", "value", "min", "max", "state")} for n, line in lines.items() if n}, {
+            1: count(2, 1, 200), 2: {"change": ["drop"]}, 3: count(1, 1, 10000, "asked"), 4: {"change": ["drop"]},
+            5: count(1, 1, 10000, "asked"), 6: count(2, 1, 10000, "asked"), 7: count(1, 1, 10000, "asked"), 8: count(4, 1, 10000, "asked"),
+            9: count(1, 1, 10000, "asked"), 10: count(1, 1, 10000, "asked"), 11: {"change": ["drop", "state"], "state": "asked"},
+            12: {"change": ["drop", "state"], "state": "ruled_out"}})
+
+    def test_a_change_is_the_line_and_its_question_goes(self):
+        found = FACTS.settled(TEXT, parsed(REPLY), None, {}, {3: {"value": 4}, 5: {"drop": True}, 6: {"state": "ruled_out"}, 7: {"state": "asked"}})
+        lines = listed(found)
+        self.assertEqual({n: lines[n]["text"] for n in (3, 6, 7)}, {3: "4 غرف نوم", 6: "بلا مصعد", 7: "قبو"})
+        self.assertNotIn(5, lines)
+        self.assertEqual([x["text"] for x in found["said"]], ["تصحيح مني: 4 غرف نوم", "لا أقصد: مسبح", "تصحيح مني: بلا مصعد", "تصحيح مني: أريد: قبو"])
+        self.assertEqual(found["questions"], [])
+        self.assertEqual({n: (lines[n].get("value"), lines[n].get("state")) for n in (3, 6)}, {3: (4, "asked"), 6: (None, "ruled_out")})
+
+    def test_what_he_cannot_have_meant_is_refused(self):
+        for answers, changes in (({}, {99: {"drop": True}}), ({}, {3: {"value": 0}}), ({}, {3: {"value": 10001}}), ({}, {3: {"value": True}}),
+                                 ({}, {3: {"value": "4"}}), ({}, {3: {}}), ({}, {3: {"value": 4, "drop": True}}), ({}, {3: {"drop": False}}),
+                                 ({}, {2: {"value": 4}}), ({}, {5: {"state": "maybe"}}), ({}, {5: {"more": 1}}), ({3: "yes"}, {}), ({99: "yes"}, {})):
+            with self.subTest(answers=answers, changes=changes), self.assertRaises(FACTS.NotHis):
+                FACTS.settled(TEXT, parsed(REPLY), None, answers, changes)
+
+    def test_a_line_that_speaks_against_his_is_asked_about_and_never_two_numbers(self):
+        """He refuses the kitchens; «واحد منهم خارجي» still asks for one. No row holds it until he says."""
+        found = FACTS.settled(EXAMPLE["brief"], EXAMPLE["reply"], None, {}, {6: {"state": "ruled_out"}})
+        question, = found["questions"]
+        self.assertEqual((question["n"], question["why"], question["text"]), (7, "G7", "كتبتَ «واحد منهم خارجي» وكتبتَ «بلا مطبخ». أيهما تريد؟"))
+        rows = {r["id"] for r in FACTS.start_rows(EXAMPLE["brief"], "\n".join([EXAMPLE["brief"], *(x["text"] for x in found["said"])]), found)}
+        self.assertNotIn("read-7", rows)
+        # His answer keeps one of the two and takes the other away.
+        code = next(c["code"] for c in question["choices"] if "بلا مطبخ" in c["text"])
+        found = FACTS.settled(EXAMPLE["brief"], EXAMPLE["reply"], None, {7: code}, {6: {"state": "ruled_out"}})
+        self.assertEqual((found["questions"], 7 in listed(found), listed(found)[6]["text"]), ([], False, "بلا مطبخ"))
+
+    def test_the_same_presses_twice_give_the_same_list(self):
+        presses = ({}, {3: {"value": 5}, 6: {"drop": True}})
+        self.assertEqual(FACTS.settled(TEXT, parsed(REPLY), None, *presses), FACTS.settled(TEXT, parsed(REPLY), None, *copy.deepcopy(presses)))
+
+
+# ── the start: his sentences, his rows, and what he left standing ────────────
+class Start(unittest.TestCase):
+    def test_a_line_he_changed_is_his_and_the_designer_reads_it(self):
+        command = start({BEDS: {"value": 4}, POOL: {"drop": True}, LIFT: {"state": "ruled_out"}, STOREYS: {"value": 3}})
+        self.assertTrue(command["brief"].startswith(TEXT + "\n"), "his own words stand as he wrote them")
+        self.assertEqual(said(command), ["تصحيح مني: 3 أدوار", "تصحيح مني: 4 غرف نوم", "لا أقصد: مسبح", "تصحيح مني: بلا مصعد"])
+        self.assertEqual(command["typed_lines"], said(command))
+        self.assertNotIn("reading", command, "the page's presses are applied, not stored")
+        held = {n: (row(command, n)["metric"], row(command, n)["expected"], row(command, n)["evidence"]) for n in (STOREYS, BEDS)}
+        self.assertEqual(held, {STOREYS: ("level_count", 3, "تصحيح مني: 3 أدوار"), BEDS: ("stated_room_count", 4, "تصحيح مني: 4 غرف نوم")})
+        for n in (STOREYS, BEDS, LIFT):
+            self.assertEqual((row(command, n)["source_id"], BC.from_words(row(command, n))), ("brief:form", False), n)
+        for n in (LAND, MAJLIS, BASEMENT):
+            self.assertEqual((row(command, n)["source_id"], BC.from_words(row(command, n))), (BC.READ_MARK, True), n)
+        self.assertIsNone(row(command, POOL))
+        for r in command["requirements"]:
+            self.assertEqual((r["read_by"], command["brief"][r["source_span"]["start"]:r["source_span"]["end"]]), (BC.READ_MARK, r["evidence"]))
+        self.assertEqual(json.dumps(command["requirements"], ensure_ascii=False).count('"expected": 6'), 0, "the old number is in no row")
+
+    def test_both_designers_read_his_sentences(self):
+        command = start({BEDS: {"value": 4}})
+        told = FRAME.frame("design", command["brief"], FRAME.stale_answer(command["doubts"])) + FRAME.as_written(command["doubts"])
+        self.assertIn("تصحيح مني: 4 غرف نوم", told)
+        self.assertIn("كتبها المالك بعد أن راجع القائمة: خذ بها، واترك ما يخالفها في أول الوصف", told)
+        self.assertNotIn("6 غرف نوم", FRAME.frame("design", command["brief"], FRAME.stale_answer(command["doubts"])))
+
+    def test_the_words_must_be_the_ones_that_were_read(self):
+        stale = ("READING_STALE", "تغيّر وصفك بعد قراءته. نقرؤه من جديد قبل التصميم.")
+        for brief in (TEXT + "ا", TEXT.replace("6", "5"), TEXT + "\nوأريد مواقف", "\n" + TEXT):
+            with self.subTest(brief):
+                self.assertEqual(refusal(start, brief=brief), stale)
+        # What the page adds for his boxes and his type stands after the words, and is not another description.
+        for brief, more in ((TEXT + "\nنوع المبنى: فيلا سكنية", {}), (TEXT + "\nالمجموع 5 غرف نوم.", {"typed_lines": ["المجموع 5 غرف نوم."]})):
+            with self.subTest(brief):
+                self.assertTrue(start(brief=brief, **more)["brief"].startswith(brief))
+
+    def test_a_box_against_a_line_is_never_a_refusal(self):
+        box = "المجموع 5 غرف نوم."
+        command = start(brief=TEXT + "\n" + box, typed_lines=[box])
+        beds = [r for r in command["requirements"] if r.get("family") == "bedroom"]
+        self.assertEqual([(r["expected"], r["source_id"], r["evidence"] in box) for r in beds], [(5, "brief:form", True)], "the box, and not the read line")
+        # He then changed the same line on the list: that is his later word.
+        command = start({BEDS: {"value": 4}}, brief=TEXT + "\n" + box, typed_lines=[box])
+        beds = [r for r in command["requirements"] if r.get("family") == "bedroom"]
+        self.assertEqual([(r["expected"], r["evidence"]) for r in beds], [(4, "تصحيح مني: 4 غرف نوم")])
+
+    def test_an_open_question_never_stops_the_start(self):
+        """Nothing is held for it, and the designer is told that it is open."""
+        import test_facts_read as read
+        stored = {"brief": read.TEXT, "building_type": None, "reply": parsed(read.REPLY)}
+        question, = FACTS.check(stored["brief"], stored["reply"])["questions"]
+        command = start(stored=stored)
+        self.assertIsNone(row(command, question["n"]))
+        self.assertIn(question["text"], command["doubts"]["said"])
+        self.assertIn(question["text"], FRAME.as_written(command["doubts"]))
+        answered = start(answers={str(question["n"]): "floor"}, stored=stored)
+        self.assertEqual((row(answered, question["n"])["source_id"], row(answered, question["n"])["metric"]), ("brief:form", "stated_units_per_level"))
+        self.assertEqual(answered["doubts"]["said"], [])
+        self.assertIn("توضيح مني: ", answered["brief"])
+
+    def test_the_type_he_answered_is_the_type_of_the_design(self):
+        question = FACTS.check(TEXT, parsed(REPLY), "warehouse")["questions"][0]
+        self.assertEqual((question["n"], [c["code"] for c in question["choices"]]), (0, ["warehouse", "villa"]))
+        self.assertEqual(start(answers={"0": "villa"}, building_type="warehouse")["building_type"], "villa")
+        self.assertEqual(start(building_type="warehouse")["building_type"], "warehouse")
+
+    def test_a_description_with_no_line_is_still_marked(self):
+        empty = {"schema": "acs.facts/1", "building_type": None, "type_quote": "", "facts": [], "not_asked": []}
+        command = start(stored=kept("بيت جميل لعائلتي في أطراف المدينة", empty))
+        self.assertEqual([r["metric"] for r in command["requirements"]], [BC.NONE_STATED])
+        self.assertTrue(BC.read_by_ai(command["requirements"]))
+
+    def test_what_is_not_a_reading_is_refused(self):
+        for changes in ({"99": {"drop": True}}, {BEDS: {"value": 10001}}, {"x": {"drop": True}}, {BEDS: 4}, {str(n): {"drop": True} for n in range(1, 62)}):
+            with self.subTest(changes=str(changes)[:40]):
+                self.assertEqual(refusal(start, changes)[0], "INVALID_PLAN_COMMAND")
+        for reading in (None, [], {}, {"job_id": "x"}, {"job_id": READ_JOB, "more": 1}, {"job_id": READ_JOB, "answers": []}):
+            with self.subTest(reading=reading):
+                self.assertEqual(refusal(start, reading=reading)[0], "INVALID_PLAN_COMMAND")
+
+    def test_a_brief_that_grows_too_long_says_so(self):
+        long = TEXT + "\n" + "كلمة " * 3990
+        stored = kept(long)
+        self.assertEqual(refusal(start, {BEDS: {"value": 4}}, stored=stored)[0], "DESCRIPTION_TOO_LONG")
+
+
+# ── the requests of the page ─────────────────────────────────────────────────
+class Site(one_request.Design):
+    """The product's own middleware over a jobs table that holds one finished reading."""
+
+    def setUp(self):
+        super().setUp()
+        switch = patch.dict(os.environ, ON)
+        switch.start()
+        self.addCleanup(switch.stop)
+        self.table = Table(kept())
+
+    def reading(self, changes=None, answers=None, job=READ_JOB):
+        return {"job_id": job, "answers": answers or {}, "changes": changes or {}}
+
+    async def answer(self, **more):
+        def never(*a, **k):
+            raise AssertionError("a press on the list starts, holds and asks nothing")
+        with patch.object(H.SPEND, "reserve", never), patch.object(H, "_insert_job", never), patch.object(OA, "respond", never), \
+                patch.object(D, "Client", never):
+            return await call(self.middleware, dict({"action": "answer_reading", "reading": self.reading()}, **more))
+
+
+for _name in [n for n in dir(one_request.Design) if n.startswith("test_")]:
+    setattr(Site, _name, None)              # they run where they live
+
+
+class Free(Site):
+    """answer_reading: the list as it stands, applied by the server alone."""
+
+    async def test_the_list_as_it_stands(self):
+        status, body = await self.answer()
+        self.assertEqual((status, set(body)), (200, {"ok", "facts", "questions"}))
+        self.assertEqual(body["facts"], FACTS.lines(FACTS.check(TEXT, parsed(REPLY))))
+        status, body = await self.answer(reading=self.reading({BEDS: {"value": 4}, POOL: {"drop": True}}))
+        texts = {line["n"]: line["text"] for group in body["facts"] for line in group["lines"]}
+        self.assertEqual((status, texts[3], 5 in texts, body["questions"]), (200, "4 غرف نوم", False, []))
+        self.assertEqual((list(self.table.rows), H.SPEND.MEMORY.rows), ([READ_JOB], {}), "no job, no hold")
+
+    async def test_whose_reading_it_is(self):
+        for name, table in (("not found", Table()), ("another account's", Table(kept(), created_by=OTHER)), ("another project's", Table(kept(), project_id=OTHER)),
+                            ("not finished", Table(kept(), state="RUNNING")), ("another kind", Table(kept(), checkpoint={"kind": "designer"}))):
+            with self.subTest(name):
+                self.table = table
+                for status, body in (await self.answer(), await self.design(brief=TEXT, reading=self.reading())):
+                    self.assertEqual((status, body["error"]["code"], body["error"]["message"]), (400, "READING_STALE", FR.STALE))
+                self.assertNotIn(JOB, self.table.rows)
+        self.table = Table(kept())
+        with patch.object(FR, "PROMPT_VERSION", "older"):
+            self.assertEqual((await self.answer())[1]["error"]["code"], "READING_STALE", "read by rules that have changed since")
+
+    async def test_what_is_refused_starts_nothing(self):
+        for reading in (self.reading({"99": {"drop": True}}), self.reading({BEDS: {"value": 0}}), self.reading(answers={BEDS: "yes"}),
+                        self.reading({str(n): {"drop": True} for n in range(1, 62)}), self.reading(job="x"), None, "x"):
+            for status, body in (await self.answer(reading=reading), await self.design(brief=TEXT, reading=reading)):
+                self.assertEqual((status, body["error"]["code"], body["error"]["message"]), (400, "INVALID_PLAN_COMMAND", FR.NOT_TAKEN), reading)
+        self.assertEqual((await self.answer(nonsense=1))[1]["error"]["code"], "INVALID_PLAN_COMMAND")
+        self.assertEqual((list(self.table.rows), H.SPEND.MEMORY.rows), ([READ_JOB], {}))
+
+    async def test_the_type_he_chose_is_checked_with_it(self):
+        _, body = await self.answer(building_type="warehouse")
+        self.assertEqual(body["questions"][0]["n"], 0)
+        _, body = await self.answer(building_type="warehouse", reading=self.reading(answers={"0": "villa"}))
+        self.assertEqual(body["questions"], [])
+        self.assertEqual((await self.answer(building_type="castle"))[1]["error"]["code"], "INVALID_BUILDING_TYPE")
+
+
+class Started(Site):
+    """The start over the site, to what the designer is sent and what is stored."""
+
+    async def test_the_managed_designer_is_sent_his_sentences(self):
+        status, body = await self.design(brief=TEXT, reading=self.reading({BEDS: {"value": 4}}))
+        self.assertEqual(status, 202, body)
+        await asyncio.gather(*list(self.middleware.tasks))
+        command = self.table.rows[JOB]["resume_command"]
+        self.assertEqual((said(command), row(command, BEDS)["expected"], "reading" in command), (["تصحيح مني: 4 غرف نوم"], 4, False))
+        task = self.api.posted("/v1/sessions")[0]["initial_events"][0]["description"]
+        self.assertIn("تصحيح مني: 4 غرف نوم", task)
+        self.assertIn("خذ بها، واترك ما يخالفها في أول الوصف", task)
+        # The same start sent again (a lost answer): the same job, one session.
+        status, again = await self.design(brief=TEXT, reading=self.reading({BEDS: {"value": 4}}))
+        self.assertEqual((again["job"]["id"], len(self.api.posted("/v1/sessions"))), (JOB, 1), again)
+
+    async def test_the_one_request_designer_is_sent_them_too(self):
+        sent = []
+        reply = OA.Result(fixture.VILLA.decode(), 1000, 500, "end_turn")
+        real = OA.respond
+        with self.route("openai"), patch.object(OA, "payload", side_effect=lambda *a, _real=OA.payload, **k: sent.append(a) or _real(*a, **k)):
+            stored = await self.run_job(reply, brief=TEXT, reading=self.reading({BEDS: {"value": 4}}))
+        self.assertIs(OA.respond, real)
+        self.assertEqual(said(stored["resume_command"]), ["تصحيح مني: 4 غرف نوم"])
+        self.assertIn("تصحيح مني: 4 غرف نوم", "".join(str(part) for part in sent[0]))
+
+    async def test_the_state_says_that_the_list_exists(self):
+        with patch.object(S, "view", lambda *a: {"ok": True, "head": None}):
+            for env, there in ((ON, True), (OFF, False)):
+                with patch.dict(os.environ, env):
+                    _, body = await call(self.middleware, {"action": "state"})
+                self.assertEqual(body.get("reading_facts", False), there)
+                self.assertEqual("reading_facts" in body, there)
+
+
+class Off(Site):
+    """The switch at 0, or anything but 1: what the server answered and stored before this list."""
+
+    SWITCH = (None, "", "0", "true", "2", " 1")
+
+    def switched(self, value):
+        env = {} if value is None else {"ACS_READING_FACTS": value}
+        held = patch.dict(os.environ, env)
+        held.start()
+        self.addCleanup(held.stop)
+        if value is None:
+            os.environ.pop("ACS_READING_FACTS", None)
+
+    async def test_nothing_of_it_exists(self):
+        def bare(answer):
+            answer[1]["error"].pop("request_id", None)
+            return answer
+        for value in self.SWITCH:
+            with self.subTest(value):
+                self.switched(value)
+                self.assertEqual(bare(await self.answer()), bare(await call(self.middleware, {"action": "nonsense", "reading": self.reading()})))
+                named = bare(await self.design(brief=TEXT, reading=self.reading({BEDS: {"value": 4}})))
+                self.assertEqual(named, bare(await self.design(brief=TEXT, nonsense=1)))
+                self.assertEqual((named[0], named[1]["error"]["message"]), (400, "الطلب يحتوي حقولاً غير مدعومة."))
+        self.assertEqual((list(self.table.rows), self.table.asked_for_a_reading, H.SPEND.MEMORY.rows), ([READ_JOB], 0, {}))
+
+    async def test_a_start_stores_what_it_stored(self):
+        """The same with the switch at 1: without «reading» a start is today's."""
+        stored = []
+        for env in (OFF, ON):
+            self.table = Table()
+            H.SPEND.MEMORY.reset()
+            with patch.dict(os.environ, env):
+                status, body = await self.design(brief=TEXT)
+                self.assertEqual(status, 202, body)
+                await asyncio.gather(*list(self.middleware.tasks))
+            job = self.table.rows[JOB]
+            self.assertEqual({k: job["resume_command"][k] for k in ("action", "brief", "confirmed", "expected_head", "job_id")},
+                             {"action": "design", "brief": TEXT, "confirmed": True, "expected_head": None, "job_id": JOB})
+            self.assertNotIn(FR.KIND, json.dumps(job))
+            stored.append({k: job[k] for k in ("resume_command", "input_hash", "expected_head", "state")})
+        self.assertEqual(stored[0], stored[1])
+        self.assertEqual(set(stored[0]["resume_command"]) & {"reading", "typed_lines"}, set())
+
+    def test_the_rows_of_a_start_are_read_as_they_were(self):
+        rows = D.requirements_for(None, [], TEXT)
+        self.assertEqual([(r["metric"], r["expected"], r["source_id"]) for r in rows], [
+            ("stated_plot_m", 504.0, "brief:text"), ("level_count", 2, "brief:text"), ("stated_room_count", 6, "brief:text"),
+            ("stated_space_present", 1, "brief:text"), ("stated_space_present", 1, "brief:text"), ("stated_space_absent", 0, "brief:text")])
+        self.assertEqual([r for r in rows if "read_by" in r], [])
+        self.assertFalse(BC.read_by_ai(rows))
+
+
+# ── what reads the version later ─────────────────────────────────────────────
+class Saved(unittest.TestCase):
+    """The villa of the fixture, saved by the design's own import. The switch is closed again here: what was started
+    from a list stays what it is."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        db = SQLitePlanStore(Path(temp.name) / "p.sqlite3")
+        db.create_project(PROJECT, owner_id=ACTOR)
+        self.store = Store(db)
+
+    def ws(self):
+        return S.workspace(self.store, PROJECT, ACTOR)
+
+    def saved(self, command):
+        """(the version, its job) of a design that came back with the villa."""
+        job = {"id": JOB, "project_id": PROJECT, "created_by": ACTOR, "state": "SUCCEEDED", "expected_head": None, "resume_command": command,
+               "checkpoint": {"kind": "designer", "session_id": "sesn_0000000001"}, "created_at": "2026-12-30T10:00:00+00:00"}
+        job["revision_id"] = DW.admit(self.store, PROJECT, ACTOR, job, D.normalise_building(copy.deepcopy(VILLA)))
+        self.store.jobs.rows[JOB] = job
+        return job["revision_id"], job
+
+    def stops(self, rid):
+        """{the row: is it asked, or does it hold} of what stands between the version and its approval."""
+        return {i.get("requirement_id"): "asked" if i.get("ask") else "holds" for i in self.ws().review(rid)["issues"]}
+
+    def approve(self, rid, given=()):
+        return execute_persisted_plan_command(self.store, PROJECT, {
+            "action": "approve", "expected_head": rid, "confirmed": True, "acknowledge_concept_only": True, "acknowledge_unmet": list(given)},
+            actor_id=ACTOR, verifier=S.existing_geometry_verifier)
+
+    def code(self, run, *args, **kwargs):
+        found = refusal(run, *args, **kwargs)
+        return found and found[0]
+
+
+class Later(Saved):
+    """Its review, its page, its approval, its edits and its second import."""
+
+    def test_the_corrected_number_is_the_one_that_is_reviewed(self):
+        rid, job = self.saved(start({BEDS: {"value": 4}, POOL: {"drop": True}, LIFT: {"state": "ruled_out"}}))
+        self.assertEqual(self.stops(rid), {}, "four bedrooms, no pool and no lift are what he settled and what is drawn")
+        shown = S.view(self.store, PROJECT, ACTOR)
+        self.assertEqual((shown["differences"], shown["authority"]["can_approve_concept"]), ([], True))
+        self.assertEqual({r["id"]: r["expected"] for r in shown["requirements"]}["read-" + BEDS], 4)
+        self.assertNotIn("6 غرف نوم", json.dumps(shown["review_findings"], ensure_ascii=False))
+        self.assertTrue(self.approve(rid)["approval"])
+
+    def test_his_line_holds_and_a_line_left_standing_is_asked_once(self):
+        rid, _ = self.saved(start({BEDS: {"value": 5}}))
+        self.assertEqual(self.stops(rid), {"read-" + BEDS: "holds", "read-" + POOL: "asked", "read-" + LIFT: "asked"})
+        lines = {l["requirement_id"]: l["key"] for l in S.view(self.store, PROJECT, ACTOR)["differences"]}
+        self.assertEqual(self.code(self.approve, rid, lines.values()), "PLAN_NOT_READY")
+        # The way out: he takes what the design has, and the two he never pressed are accepted by their ticks.
+        head = S.accept_design_value(self.store, PROJECT, ACTOR, {"action": "accept_design_value", "expected_head": rid,
+                                                                  "requirement_id": "read-" + BEDS, "confirmed": True})["head"]
+        self.assertEqual(self.stops(head), {"read-" + POOL: "asked", "read-" + LIFT: "asked"})
+        self.assertTrue(BC.read_by_ai(json.loads(self.ws().get(head).requirements_json)))
+        self.assertEqual(self.code(self.approve, head), "UNMET_ACKNOWLEDGEMENT_REQUIRED")
+        lines = [l["key"] for l in S.view(self.store, PROJECT, ACTOR)["differences"]]
+        self.assertTrue(self.approve(head, lines)["approval"])
+
+    def test_a_written_edit_takes_the_place_of_the_line_and_no_other(self):
+        from acs_plan_bridge import admit_bound_chat_edit_candidate
+        rid, _ = self.saved(start({BEDS: {"value": 5}, POOL: {"drop": True}, LIFT: {"drop": True}}))
+        ws = self.ws()
+        model = copy.deepcopy(ws.get(rid).model)
+        next(iter(model["floors"].values()))["rooms"][0]["name"] += " الجديد"
+        after = admit_bound_chat_edit_candidate(ws, [{"text": "اجعل عدد غرف النوم 4"}], expected_head=rid, candidate=model)
+        rows = json.loads(after.requirements_json)
+        beds = [r for r in rows if r.get("family") == "bedroom"]
+        self.assertEqual([(r["expected"], r["source_id"]) for r in beds], [(4, "chat:edit")])
+        self.assertTrue(BC.read_by_ai(rows))
+        self.assertEqual([i for i in ws.review(after.id)["issues"]], [], "neither his first words nor the line he changed come back")
+
+    def test_what_was_not_done_and_a_second_import_follow_the_list(self):
+        rid, job = self.saved(start({BEDS: {"value": 5}, POOL: {"drop": True}}))
+        self.assertNotIn("6", json.dumps(DW.not_done_items(job), ensure_ascii=False))
+        rows = D.requirements_for(D.normalise_building(copy.deepcopy(VILLA)), job["resume_command"]["requirements"], job["resume_command"]["brief"])
+        self.assertEqual(rows, job["resume_command"]["requirements"], "imported again, or recovered after a deploy: the same rows")
+        self.assertEqual([r for r in json.loads(self.ws().get(rid).requirements_json)], rows)
+
+    def test_the_judge_is_told_which_words_are_the_last(self):
+        command = start({BEDS: {"value": 4}})
+        told = lambda brief: json.dumps(JUDGE.request(VILLA, brief, command["requirements"]), ensure_ascii=False)
+        self.assertIn("تصحيح مني", told(command["brief"]).replace(command["brief"], ""))
+        self.assertNotIn("تصحيح مني", told(TEXT))
+
+
+# Each reads one thing out of the description by a pattern.
+READERS = [(BC, n) for n in ("extract", "absent_rows", "cap_rows", "unread_items", "unread_exclusions", "left_unread", "qualified_items",
+                             "ruled_out", "land_area")]
+
+
+class Silent(Saved):
+    """No pattern reads the description of a version an AI read, on any later path."""
+
+    def calls(self, run):
+        """{reader: how often it was given his own words} while ``run`` runs."""
+        seen = {}
+
+        def counted(name, real, *args, **kwargs):
+            if any(isinstance(a, str) and "أرض 18 في 28 متر" in a for a in (*args, *kwargs.values())):
+                seen[name] = seen.get(name, 0) + 1
+            return real(*args, **kwargs)
+        held = [patch.object(owner, name, functools.partial(counted, name, getattr(owner, name))) for owner, name in READERS]
+        for p in held:
+            p.start()
+        try:
+            run()
+        finally:
+            for p in held:
+                p.stop()
+        return seen
+
+    def journey(self, command):
+        def run():
+            rid, job = self.saved(command)
+            self.ws().review(rid)
+            S.view(self.store, PROJECT, ACTOR)
+            refusal(self.approve, rid)
+            DW.not_done_items(job)
+            DW.reimport_ready(self.store, PROJECT, job, ACTOR)
+            line = next((l for l in S.view(self.store, PROJECT, ACTOR)["differences"] if l["accept_design_value"]), None)
+            if line:
+                S.accept_design_value(self.store, PROJECT, ACTOR, {"action": "accept_design_value", "expected_head": rid, "confirmed": True,
+                                                                   "requirement_id": line["requirement_id"]})
+                S.view(self.store, PROJECT, ACTOR)
+        return self.calls(run)
+
+    def test_no_reader_is_called_with_his_words(self):
+        self.assertEqual(self.journey(start({BEDS: {"value": 5}})), {})
+
+    def test_and_every_one_of_them_reads_an_ordinary_version(self):
+        ordinary = {"action": "design", "job_id": JOB, "brief": TEXT, "expected_head": None, "confirmed": True}
+        self.assertEqual(sorted(set(n for _, n in READERS) - set(self.journey(DW.design_command(ordinary)))), [], "a reader nobody calls proves nothing")
+
+    def test_the_start_itself_reads_only_what_he_typed_in_boxes(self):
+        self.assertEqual(self.calls(lambda: start({BEDS: {"value": 5}})), {})
+
+    def test_words_that_no_row_holds_change_nothing_in_the_review(self):
+        """The same version under his words and under the same words unreadable: one review."""
+        rich = TEXT + ("\nأريد مدخلا مستقلا للضيوف من جهة الشرق ودورة مياه للضيوف قرب المجلس ومطبخ له نافذة على الخارج."
+                       "\nالارتداد الأمامي 9 متر، ونسبة البناء 20%، وموقفان مظللان، وسور بارتفاع 5 متر، وفناء خلفي."
+                       "\nغرف النوم بعيدة عن المجلس، وغرفة النوم الرئيسية 9 في 9، وبدون صالة، وارتفاع السقف 7 متر.")
+        rows = start(stored=kept(rich))["requirements"]
+        keep = {i for r in rows for i in range(r["source_span"]["start"], r["source_span"]["end"])}
+        masked = "".join(c if i in keep or c in " \n" else "ـ" for i, c in enumerate(rich))
+        reports = []
+        for brief in (rich, masked):
+            ws = PlanLockWorkspace(S.existing_geometry_verifier)
+            model = D.normalise_building(copy.deepcopy(VILLA))
+            model["meta"]["type"] = "villa"
+            report = ws.review(ws.propose(model, brief=brief, requirements=rows, expected_head=None, note="1").id)
+            reports.append([sorted((i.get("code"), i.get("severity"), bool(i.get("ask")), i.get("message")) for i in report[k]) for k in ("issues", "advisories")])
+        self.assertEqual(reports[0], reports[1])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)
