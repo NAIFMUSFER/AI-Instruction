@@ -17,7 +17,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import {plotPreflight, preview, summaryText} from '../../public/app/core/plot-rules.mjs';
 import {typedLines} from '../../public/app/core/typed-lines.mjs';
-import {designDoubt, designHeld, quickDoubts, typedNote} from '../../public/app/ui/design-start.mjs';
+import {boxClashes, designDoubt, designHeld, quickDoubts, startReading, typedNote} from '../../public/app/ui/design-start.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let passed = 0;
@@ -224,7 +224,7 @@ await check('a full design is asked once more too, and his yes starts it', async
     let ids = 0;
     s.$('cwBrief').value = 'فيلا دورين على أرض 20 × 30';
     Object.assign(s.context, {projectId: 'P1', revisionEpoch: 1, designBoxes: () => ({}), typedBoxes: async () => ({clashes: [], left: [], lines: [], same: []}),
-      sentBrief: (stated, words) => words, briefLength: t => t.length, designerBriefMax: () => 24000, trialUsedUp: () => '', designHeld, designDoubt,
+      sentBrief: (stated, words) => words, briefLength: t => t.length, designerBriefMax: () => 24000, trialUsedUp: () => '', designHeld, designDoubt, boxClashes, startReading,
       designConfirmation: () => 'تصميم كامل', BRIEF_TO_PROVIDER: '', PLAN_TO_PROVIDER: '', PLAN_BRIEF: '', revealProgress() {}, transientPoll: () => false,
       BRIEF_KEPT_HERE: 'وصفك محفوظ في هذا المتصفح فقط.', keptHere: () => '.', crypto: {randomUUID: () => 'J' + ++ids},
       state: {head: null, designer_remaining: 1}, root: {classList: {contains: () => true}, querySelector: () => null}});
@@ -336,7 +336,7 @@ await check('a refused designer start says nothing ran and nothing was counted',
   // showed an empty description. Before a design starts it is kept in this browser only.
   // #468: a design may start from an uploaded plan with no description. The line about
   // where the description is kept is said only when there is one.
-  assert.ok(source.includes("refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء'+keptHere(brief))"), 'the designer start has its own outcome');
+  assert.ok(source.includes("refusedGeneration(e,'التصميم',read?' لم يبدأ التصميم ولم يُحتسب عليك.':' لم يبدأ التصميم ولم يُحتسب عليك شيء'+keptHere(brief))"), 'the designer start has its own outcome');
   assert.ok(source.includes("const keptHere=brief=>brief?'، و'+BRIEF_KEPT_HERE:'.';"), 'the description line is said only when there is a description');
   assert.ok(source.includes("const BRIEF_KEPT_HERE='وصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.';"));
   assert.ok(source.includes("status('لم يبدأ التصميم. '+(uploaded?'مخططك المرفوع محفوظ في مشروعك'+keptHere(brief):BRIEF_KEPT_HERE))"), '«ليس الآن» says where the description is kept');

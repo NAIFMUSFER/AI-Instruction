@@ -126,6 +126,22 @@ export async function designHeld(api,brief,requirements,source,doubts=null,note=
   return {...(items.length?{lead:HELD_LEAD,items,more:[HELD_REST+(plan?NOT_READ:READ_AGAIN),note].filter(Boolean).join(' ')}:{lead:'',items:[],more:[said.length?'':HELD_NONE+(plan?'.':READ_AGAIN),note].filter(Boolean).join(' ')}),notDone,said,boxes,typed,counts,doubts:shownOnce(said)};
 }
 
+// «فهمنا من وصفك» (ui/brief-list.mjs): his words read by the AI and said back before the start. Fetched only
+// where the server reads them (``reading_facts``); null, and the start is today's, where it does not, for
+// words it can not take, or when the file does not arrive. clashes: boxClashes().
+export async function startReading(state,{clashes=[],...asked}){
+  if(state?.reading_facts!==true)return null;
+  try{const list=await import('./brief-list.mjs');return list.readable(asked.text)?list.openReading({...asked,clashes}):null;}catch(e){return null;}
+}
+// His boxes that say otherwise than his words: [{said, shown, lines}]. own: what buildStatedProgram found, without
+// what his words say against themselves, which is the reading's to ask. lines: the sentences of his boxes it is
+// about, as they stand in the text that is read, so a question that quotes one takes its place. more: other boxes'.
+export function boxClashes(own,rows,more=[]){
+  const typed=rows.filter(r=>r.source_id==='brief:form');
+  return [...own.filter(said=>typed.length&&!said.startsWith('تعارض في الوصف')).map(said=>({said,lines:typed.filter(r=>(r.metric==='level_count'?/عدد الأدوار/:/أبعاد الأرض/).test(said)).map(r=>r.evidence)})),
+    ...more.map(said=>({said,lines:[]}))].map(c=>({...c,shown:shownOnce([c.said])[0]}));
+}
+
 // The land's boxes of step 1 that say otherwise than his description, [{box, label, said, typed}]:
 // compared by the server alone (acs_plot_rules.field_conflicts), free and with no job. Nothing to
 // ask without a description; without the server's answer the start itself still refuses.

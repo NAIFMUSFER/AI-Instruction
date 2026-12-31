@@ -1560,6 +1560,7 @@ jobs:
             tests/remediation/test_object_library.mjs \
             tests/remediation/test_section_cut.mjs \
             tests/remediation/test_start_doubts.mjs \
+            tests/remediation/test_reading_list_page.mjs \
             tests/remediation/test_typed_lines.mjs \
             tests/remediation/test_show_tab_tooltips.mjs
           node tests/lib/run.js tests/remediation/test_geometry_delivery_browser.js
@@ -1672,6 +1673,7 @@ jobs:
           set -euo pipefail
           bash tools/ci_run.sh --log logs/delivery-viewers-scene.log --label "delivery critical 3D viewers Chromium" --runner node \
             tests/remediation/test_member_model_tools_browser.cjs \
+            tests/remediation/test_reading_start.cjs \
             tests/remediation/test_realism_browser.cjs \
             tests/remediation/test_navigable_realism_browser.cjs \
             tests/remediation/test_photoreal_browser.cjs \

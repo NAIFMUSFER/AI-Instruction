@@ -224,9 +224,10 @@ def build():
     # مفترضاً: إعلانٌ بلا تنفيذ، أو تأجيلٌ بلا إعلان، كلاهما يظهر هنا رقماً.
     declared_local = A.local_order()
     declared_viewer = A.viewer_order()
+    declared_reading = A.reading_order()
     # The staging is declared by both the local route and the 3D viewer route (launch
     # round 3, L3-8: presentation the designer's model shows too); counted once here.
-    declared_lazy = list(dict.fromkeys(A.lazy_order() + declared_local + declared_viewer))
+    declared_lazy = list(dict.fromkeys(A.lazy_order() + declared_local + declared_viewer + declared_reading))
     lazy_declared_matches = sorted(declared_lazy) == lazy
     dyn = dynamic_specifiers(modules)
     dyn_first_party = [d for d in dyn if d["first_party"]]
@@ -244,6 +245,7 @@ def build():
                      else "local-and-viewer-route" if k in declared_local and k in declared_viewer
                      else "local-route" if k in declared_local
                      else "viewer-route" if k in declared_viewer
+                     else "reading-route" if k in declared_reading
                      else "lazy" if k in declared_lazy else "unreferenced"),
           "pct_of_first_party_js": round(
               100.0 * sizes[k] / first_party_total, 2)}
@@ -384,6 +386,9 @@ def build():
             "guest_route_modules": ["public/app/" + k for k in declared_local],
             "viewer_route_bytes": sum(sizes[k] for k in declared_viewer if k not in eager),
             "viewer_route_modules": ["public/app/" + k for k in declared_viewer],
+            # «فهمنا من وصفك» before a full design, fetched where the server reads descriptions.
+            "reading_route_bytes": sum(sizes[k] for k in declared_reading if k not in eager),
+            "reading_route_modules": ["public/app/" + k for k in declared_reading],
             "core_initial_module_count": len(eager),
             "core_initial_note": (
                 "core = public/app/main.js plus everything it reaches through "
@@ -404,10 +409,10 @@ def build():
             "lazy_note": (
                 "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. "
                 "%d module(s) totalling %d B are reached by no static import "
-                "from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or "
+                "from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt, frontend_reading.txt or "
                 "frontend_lazy.txt and fetched by one dynamic import() in "
                 "the local route entry (guest/test only), the account workspace when 3D "
-                "is opened (ui/connected-workspace.mjs), or the panel entry; the staging "
+                "is opened (ui/connected-workspace.mjs), the design's start (ui/design-start.mjs) or the panel entry; the staging "
                 "both the guest and the 3D viewer routes carry, by one in each. "
                 "The measured set and the declared set %s. %d dynamic import() "
                 "call(s) exist in total, %d of them first-party; the rest "

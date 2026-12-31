@@ -92,7 +92,8 @@ function serve() {
 const APPSRC = require(path.join(ROOT, 'tests', 'lib', 'app_source.js'));
 const SOFTWARE_FALLBACK = new Set(APPSRC.LOCAL_FALLBACK);
 // The recovery modules, and those the studio fetches once it is open: none is owed at boot.
-const NOT_AT_BOOT = new Set([...APPSRC.LOCAL_FALLBACK, ...APPSRC.LOCAL_LATER]);
+// The list «فهمنا من وصفك» is fetched before a full design, by a signed-in page alone (tools/frontend_reading.txt).
+const NOT_AT_BOOT = new Set([...APPSRC.LOCAL_FALLBACK, ...APPSRC.LOCAL_LATER, ...APPSRC.readingOrder()]);
 
 function fixtures() {
   const base = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'phase3',

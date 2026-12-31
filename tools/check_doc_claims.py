@@ -200,13 +200,15 @@ def render_state():
     guest_bytes = js.get('guest_route_additional_bytes', 0)
     viewer = js.get('viewer_route_modules') or []
     viewer_bytes = js.get('viewer_route_bytes', 0)
-    panels = [name for name in lazy if name not in set(guest) | set(viewer)]
+    reading = js.get('reading_route_modules') or []
+    reading_bytes = js.get('reading_route_bytes', 0)
+    panels = [name for name in lazy if name not in set(guest) | set(viewer) | set(reading)]
     # The panels' own bytes, module by module: the staging both the guest and the 3D
     # viewer routes declare (launch round 3, L3-8) is in both of their totals, so
     # lazy - guest - viewer would take it away twice.
     sizes = {m.get('path'): m.get('bytes', 0) for m in js.get('modules') or []}
     shared = set(guest) & set(viewer)
-    panel_bytes = (js['lazy_bytes'] - guest_bytes - viewer_bytes
+    panel_bytes = (js['lazy_bytes'] - guest_bytes - viewer_bytes - reading_bytes
                    + sum(sizes.get(name, 0) for name in shared))
     rows = [
         ('index shell (`public/index.html`)', '%s B' % _fmt(os.path.getsize(shell))),
@@ -220,6 +222,8 @@ def render_state():
          % (_fmt(guest_bytes), len(guest))),
         ('3D viewer, when an account opens 3D (review 2026-11-30, #22)', '%s B in %d modules'
          % (_fmt(viewer_bytes), len(viewer))),
+        ('what ACS understood from a description, where the server reads it', '%s B in %d modules'
+         % (_fmt(reading_bytes), len(reading))),
         ('optional panels, after local studio entry', '%s B in %d modules'
          % (_fmt(panel_bytes), len(panels))),
         ('share of first-party JS deferred from account entry', '%.1f %%'
@@ -246,6 +250,9 @@ def render_state():
         out.append('* `%s`' % m)
     out += ['', '3D viewer route modules (tools/frontend_viewer.txt), in load order:', '']
     for m in viewer:
+        out.append('* `%s`' % m)
+    out += ['', 'The list of what was understood (tools/frontend_reading.txt):', '']
+    for m in reading:
         out.append('* `%s`' % m)
     out += ['', 'Optional panel modules, in load order:', '']
     for m in panels:
