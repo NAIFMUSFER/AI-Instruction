@@ -43,6 +43,27 @@ def vocabulary():
     return {"types": list(P.PROGRAMS), "whys": list(SPEC["why"]), "roles": list(ROLES)}
 
 
+@functools.lru_cache(maxsize=1)
+def shape():
+    """The reply as a JSON schema, for a service that can be held to one (parse still reads whatever comes). One flat
+    fact: a service may allow 24 fields that can be left out, and this has fewer. His words of a scope go with it."""
+    words, truth, seen = {"type": "string"}, {"type": "boolean"}, {}
+    numbers = dict.fromkeys(name for kind in KINDS.values() for part in ("measures", "counts") for name in kind.get(part, ()))
+    one = lambda codes: {"type": "string", "enum": list(codes)}
+    whole = lambda fields: {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
+    for kind in KINDS.values():
+        for name, codes in kind.get("codes", {}).items():
+            seen.setdefault(name, {}).update(dict.fromkeys(codes))
+    fact = {"quote": words, "kind": one(KINDS), "role": one([*ROLES, "other", *seen.pop("role")]), "name": words,
+            **{name: one(codes) for name, codes in seen.items()}, **{name: {"type": "number"} for name in numbers},
+            "d_quote": words, "each": truth,
+            "scope": whole({"quote": words, "is": one([*SCOPES, *("storey:%d" % n for n in range(61))])}),
+            "only": words, "part_of": truth, "when": one(SPEC["when"]), "bound": one(SPEC["bound"]), "about": one(KINDS)}
+    return whole({"schema": one([SPEC["schema"]]), "building_type": {"anyOf": [one(P.PROGRAMS), {"type": "null"}]}, "type_quote": words,
+                  "facts": {"type": "array", "items": {**whole(fact), "required": ["quote", "kind"]}},
+                  "not_asked": {"type": "array", "items": whole({"quote": words, "why": one(SPEC["why"])})}})
+
+
 # ── the reply, in one shape ──────────────────────────────────────────────────
 _NUMBERS = {name for kind in KINDS.values() for part in ("measures", "counts") for name in kind.get(part, ())}
 _FLAGS, _WORDS = ("part_of", "each"), ("only", "scope_quote", "d_quote", "name", "about")
@@ -112,6 +133,8 @@ def _one_of(value, codes):
 
 def _fact(item):
     item = item if isinstance(item, dict) else {}
+    if isinstance(item.get("scope"), dict):
+        item = {**item, "scope": item["scope"].get("is"), "scope_quote": item["scope"].get("quote")}
     known = _one_of(item.get("kind"), KINDS)
     fact, bad = {"kind": item["kind"] if known else "unclear", "quote": _words(item.get("quote"))}, not known
     for name, value in item.items() if known else ():
@@ -160,6 +183,8 @@ def _field(kind, name, value):
         return int(value) if whole else value
     if name in _NUMBERS:
         return _BAD                                        # «w» of a count: a number that would be lost
+    if name == "side" and kind != "setback" and _one_of(value, KINDS["setback"]["codes"]["side"]) and value not in "NSEW":
+        return None                                        # «رصيفين من الخلف»: no compass side, and his quote keeps the words
     if name in spec.get("codes", ()):
         return value if _one_of(value, spec["codes"][name]) else _BAD
     if name == "role":
@@ -268,9 +293,10 @@ def said(text):
 
 def _whole(low, a, b):
     """Whole words: only a joined «و/ب/ل/ال» of his may stand before, and nothing after: «3 غرف» does
-    not stand in «13 غرف», nor «حمام» in «حمامين»."""
-    before = not low[a].isalnum() or bool(BC._WORD_PREFIX.search(low, max(0, a - 4), a))
-    return before and (b >= len(low) or not (low[b - 1].isalnum() and low[b].isalnum()))
+    not stand in «13 غرف», nor «حمام» in «حمامين». A word ends where a number begins: «كل وحده» of «كل وحده١٢.٥»."""
+    one = lambda x, y: x.isalnum() and y.isalnum() and x.isdigit() == y.isdigit()
+    before = not low[a].isalnum() or bool(BC._WORD_PREFIX.search(low, max(0, a - 4), a)) or a > 0 and not one(low[a - 1], low[a])
+    return before and (b >= len(low) or not one(low[b - 1], low[b]))
 
 
 @functools.lru_cache(maxsize=4096)

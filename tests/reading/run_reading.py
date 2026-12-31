@@ -1,6 +1,6 @@
 """The run of the reading harness: many descriptions through the reading, one by one, and their score.
 
-    python3 tests/reading/run_reading.py --texts PATH… --out RUNS/<name> [--service text|design] [--first N]
+    python3 tests/reading/run_reading.py --texts PATH… --out RUNS/<name> [--service text|reader|design] [--effort low|medium|high] [--first N]
             [--fault KIND:RATE] [--live --stop-at USD [--new-runs]] [--replay DIR [--false N[:M]]] [--hidden | --show]
 
 Without ``--live`` nothing is sent: every provider key leaves the environment before the first worker starts,
@@ -158,16 +158,16 @@ class Live:
     """The product's own reading (acs_facts_read), paid."""
     live = True
 
-    def __init__(self, service):
+    def __init__(self, service, effort):
         import acs_facts_read as R
-        self.reader, self.service, self.target = R, service, R.TARGET
-        self.name = "%s %s %s" % (R.TARGET, service, hashlib.sha256(R.system().encode()).hexdigest()[:12])
+        self.reader, self.service, self.effort, self.target = R, service, effort, R.TARGET
+        self.name = "%s %s %s %s" % (R.TARGET, service, effort, hashlib.sha256(R.system().encode()).hexdigest()[:12])
 
     def worst(self, text):
-        return self.reader.plan(text, self.service)["worst_cents"]
+        return self.reader.plan(text, self.service, self.effort)["worst_cents"]
 
     def request(self, row):
-        return {}
+        return {"effort": self.effort}
 
 
 # ── one request ──────────────────────────────────────────────────────────────
@@ -335,7 +335,8 @@ def _arguments(argv):
     parse = argparse.ArgumentParser(description="Score the reading of descriptions against their labels.")
     parse.add_argument("--texts", nargs="+", required=True, type=Path)
     parse.add_argument("--out", type=Path)
-    parse.add_argument("--service", choices=("text", "design"), default="text")
+    parse.add_argument("--service", choices=("text", "reader", "design"), default="text")
+    parse.add_argument("--effort", choices=("low", "medium", "high"), default="low")
     parse.add_argument("--first", type=int)
     parse.add_argument("--fault")
     parse.add_argument("--live", action="store_true")
@@ -429,7 +430,7 @@ def _main(args):
             if args.live:
                 (folder.parent / PAID).touch()
             print("[reading] runs=%s spent=%.2f$ in %d folders" % (folder.parent, spent(folder.parent, args.live) / 100, sum(p.is_dir() for p in folder.parent.iterdir())))
-            whole = run(rows, folder, Live(args.service) if args.live else Fake(args.service, fault), args.stop_at)
+            whole = run(rows, folder, Live(args.service, args.effort) if args.live else Fake(args.service, fault), args.stop_at)
     every = items(rows, folder)
     scored = {**S.score(every), "left_out": len(texts) - len(rows)}
     print("\n".join(summary(scored, _by_hand(args.false, scored))))

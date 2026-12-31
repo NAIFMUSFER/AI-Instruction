@@ -638,8 +638,8 @@ def text_service(want=None):
 
     None is the choice of every text request today: the second service while it is on, else no
     module (the first service, through its library). A reader that names its service gets it or
-    nothing: "text" the first service with the model and the key of one configuration, "design"
-    that service at the designer's model, "second" the second service."""
+    nothing: "text" the first service with the model and the key of one configuration, "reader" the
+    same at its newer text model, "design" at the designer's, "second" the second service."""
     import acs_anthropic_text as AT
     import acs_openai as OA
     primary = PROV.primary()
@@ -650,13 +650,13 @@ def text_service(want=None):
         return OA, OA.MODEL, OA.key()
     if want == "design":
         return AT, AT.MODEL, AT.key()
-    if want != "text":
+    if want not in ("text", "reader"):
         raise ValueError("unknown text service")
     own = PROV.base_host(AT.ENDPOINT)
     for cfg in (primary, PROV.fallback()):
         # The key of another address is never sent to this service.
         if cfg.provider == AT.PROVIDER and (not cfg.base_url or cfg.base_host == own):
-            return AT, cfg.model, cfg.api_key or ""
+            return AT, AT.READER if want == "reader" else cfg.model, cfg.api_key or ""
     return AT, None, ""
 
 

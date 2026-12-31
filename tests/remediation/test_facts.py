@@ -1101,6 +1101,68 @@ OLD = [      # rows of the word rules («source_id»: "brief:text"), one a metri
 ]
 
 
+def misfits(shape, value, at=""):
+    """Where a value leaves the shape. Only the words of a JSON schema that F.shape() uses."""
+    if "anyOf" in shape:
+        found = [misfits(one, value, at) for one in shape["anyOf"]]
+        return [] if [] in found else found[0]
+    kinds = {"object": dict, "array": list, "string": str, "number": (int, float), "boolean": bool, "null": type(None)}
+    if not isinstance(value, kinds[shape["type"]]) or shape["type"] == "number" and isinstance(value, bool):
+        return [(at, "type")]
+    if "enum" in shape and value not in shape["enum"]:
+        return [(at, value)]
+    if shape["type"] == "array":
+        return [bad for one in value for bad in misfits(shape["items"], one, at + "[]")]
+    if shape["type"] == "object":
+        return [(at, "lacks " + name) for name in shape["required"] if name not in value] \
+            + [bad for name, one in value.items() for bad in (misfits(shape["properties"][name], one, at + "." + name)
+                                                              if name in shape["properties"] else [(at, "extra " + name)])]
+    return []
+
+
+class Shape(unittest.TestCase):
+    """The schema a service is held to. It must say everything a right reading says, and stay simple enough to be taken."""
+
+    def test_it_is_one_a_service_takes(self):
+        shape, seen = F.shape(), []
+
+        def walk(one):
+            seen.append(one)
+            self.assertLessEqual(set(one), {"type", "enum", "properties", "required", "additionalProperties", "items", "anyOf"})
+            if one.get("type") == "object":
+                self.assertIs(one["additionalProperties"], False)
+                self.assertLessEqual(set(one["required"]), set(one["properties"]))
+            for part in [*one.get("properties", {}).values(), *one.get("anyOf", ()), *([one["items"]] if "items" in one else [])]:
+                walk(part)
+        walk(shape)
+        self.assertLessEqual(sum(len(one["properties"]) - len(one["required"]) for one in seen if one.get("type") == "object"), 24)
+        self.assertLessEqual(sum("anyOf" in one for one in seen), 16)
+        fact = shape["properties"]["facts"]["items"]["properties"]
+        self.assertEqual(list(fact)[:3], ["quote", "kind", "role"], "his words are copied before they are named")
+        self.assertEqual((set(fact["kind"]["enum"]), set(F.ROLES) - set(fact["role"]["enum"])), (set(F.KINDS), set()))
+
+    def test_every_label_of_the_public_texts_can_be_said_in_it(self):
+        sys.path.insert(0, str(ROOT / "tests" / "reading"))
+        import labels
+        for path in labels.CORPUS:
+            for row in labels.load(path):
+                flat = labels.as_reply(row)
+                nested = {**flat, "facts": [{**{k: v for k, v in f.items() if k not in ("scope", "scope_quote")},
+                                             **({"scope": {"quote": f.get("scope_quote", ""), "is": f["scope"]}} if "scope" in f else {})} for f in flat["facts"]]}
+                with self.subTest(row["id"]):
+                    self.assertEqual(misfits(F.shape(), nested), [])
+                    self.assertEqual(F.parse(json.dumps(nested)), F.parse(json.dumps(flat)), "both ways of writing a scope are one")
+
+    def test_a_word_ends_where_a_number_begins(self):
+        self.assertEqual([len(F.places("كل وحده١٢.٥ واجهه، 13 غرف وحمامين و3غرف", words)) for words in ("كل وحده", "3 غرف", "حمام", "3غرف", "غرف")], [1, 0, 0, 1, 2])
+
+    def test_a_front_or_a_back_is_no_compass_side(self):
+        text = "رصيفين للتريلات من الخلف وارتداد من الخلف ٣ متر"
+        reading = read(text, fact("docks", "رصيفين للتريلات من الخلف", value=2, side="back"), fact("setback", "ارتداد من الخلف ٣ متر", side="back", value=3))
+        self.assertEqual([(line["state"], line["fact"].get("side")) for line in reading["lines"]], [("read", None), ("read", "back")])
+        self.assertEqual(read("المدخل من فوق", fact("entrance", "المدخل من فوق", side="up"))["lines"][0]["why"], ["shape"])
+
+
 class Speed(unittest.TestCase):
     def test_a_long_description(self):
         text = (TEXT + "\n\n") * 7
