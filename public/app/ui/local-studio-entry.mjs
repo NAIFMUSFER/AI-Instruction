@@ -31,12 +31,26 @@ function preloadLocalRoute(){
     document.head.append(link);
   }
 }
+/* A file the connection lost, not a browser that cannot run the 3D: each browser says it in its own
+   words. */
+const notArrived=error=>error instanceof TypeError&&/dynamically imported module|module script failed|valid JavaScript MIME type/i.test(error.message);
+/* Seen on the live site (31 Dec 2026): one file of the route answered 502 and the page stayed without
+   its 3D, blaming the browser. What did not arrive is asked for twice more before that is said. A browser that
+   remembers the failure (Chrome 151) does not fetch it again on this page: there the visitor's own press on
+   «إعادة المحاولة» does. The page is never opened again by itself: he may be reading it, or on his way out. */
+async function arrive(files){
+  for(const wait of [1000,2000]){
+    try{return await files();}catch(error){if(!notArrived(error))throw error;}
+    await new Promise(done=>setTimeout(done,wait));
+  }
+  return files();
+}
 /* The WebGL route alone, once per page. The visitor's load below adds the software view when
    it fails; the signed-in member's model (ui/member-studio.mjs) goes to the account's 3D viewer. */
 function webglRoute(){
   if(route)return route;
   preloadLocalRoute();
-  route=(async()=>{
+  route=arrive(async()=>{
     await import('../core/stairs.mjs');
     await import('../core/apartment-door-pairs.mjs');
     await import('../core/context-details.mjs');
@@ -98,7 +112,7 @@ function webglRoute(){
     await import('../ui/guest-confirm-card.mjs');
     await import('../ui/guest-projects.mjs');
     await import('../ui/guest-workspace.js');
-  })();
+  });
   const stop=()=>{try{watcher?.disconnect();}catch{}};
   route.then(stop,stop);
   return route;
@@ -106,6 +120,7 @@ function webglRoute(){
 function loadLocalStudio(){
   if(loading)return loading;
   loading=webglRoute().catch(async error=>{
+    const lost=notArrived(error);
     // Review 13: the visitor at «/» whose browser cannot run the 3D still reaches the
     // design this browser saved for them, in the simplified studio; with nothing saved,
     // the plan sheet below, as before.
@@ -115,13 +130,13 @@ function loadLocalStudio(){
       const store=await import('../trust/guest-draft-store.mjs');
       const scope=window.ACS_AUTH?.storageScope?.();
       if(!project&&await store.guestDraftSaved(scope))saved=scope;
-    }catch(failure){if(project)throw failure;}
-    if(project||saved){
+    }catch(failure){if(project){window.ACS?.guestBootFailure?.(notArrived(failure));throw failure;}}
+    if(project||saved)try{
       await import('../render/guest-software-view.mjs');
       const software = await import('../ui/guest-software-studio.mjs');
-      return software.openGuestSoftwareStudio(saved?{scope:saved}:{});
-    }
-    window.ACS?.guestBootFailure?.();
+      return await software.openGuestSoftwareStudio(saved?{scope:saved,lost}:{lost});
+    }catch(failure){window.ACS?.guestBootFailure?.(notArrived(failure));throw failure;}
+    window.ACS?.guestBootFailure?.(lost);
     const status=document.getElementById('status');if(status)status.textContent='تعذّر تشغيل المشهد المحلي. أعد المحاولة أو استخدم المخطط البديل.';
     throw error;
   });
