@@ -1344,12 +1344,16 @@ class NeedlessQuestions(unittest.TestCase):
                    ("القطعة عرضها تمنية متر وطولها عشرين", one("عرضها تمنية متر", 8, 20))], "read")
         self.told([("أرضي عرضها ١٠ متر وطولها ٢٥", one("عرضها ١٠ متر", 10, 20)), ("أرضي عرضها ١٠ متر والشارع ٢٥", one("عرضها ١٠ متر", 10, 25)),
                    ("أرضي عرضها ١٠ متر، والمجلس طوله ٧", one("عرضها ١٠ متر", 10, 7)), ("الأرض عرضها ١٠ وطول السور ٣٠", one("عرضها ١٠", 10, 30)),
-                   ("أرضي عرضها ١٠ متر وعرض الشارع ١٥", one("عرضها ١٠ متر", 10, 15)), ("الأرض عرضها ١٠ وعرضها من ورا ١٢", one("عرضها ١٠", 10, 12))], "ask")
+                   ("أرضي عرضها ١٠ متر وعرض الشارع ١٥", one("عرضها ١٠ متر", 10, 15)), ("الأرض عرضها ١٠ وعرضها من ورا ١٢", one("عرضها ١٠", 10, 12)),
+                   ("الأرض عرضها ١٠ متر وطولها ٢٥", one("عرضها ١٠ متر", 25, 10)), ("المسبح عرضه ٤ وطوله ٨", one("عرضه ٤", 4, 8)),
+                   ("الأرض ٦٠٠ متر والمجلس عرضه ٥ وطوله ٨", one("عرضه ٥", 5, 8)), ("أرض الجيران عرضها ١٥ وطولها ٢٥", one("عرضها ١٥", 15, 25)),
+                   ("الأرض عرضها ١٥ وطولها ٢٥ أو ٣٠ ما أدري", one("عرضها ١٥", 15, 25)), ("الأرض عرضها ١٥ وطولها ٢٥ من جهة", one("عرضها ١٥", 15, 25))], "ask")
 
     def test_not_now_and_never(self):
         lift = lambda quote, **more: fact("element", quote, role="lift", when="later", **more)
         self.told([(t, lift(t)) for t in ("والأسانسير مش لازم دلوقتي", "المصعد مو لازم الحين", "الأسانسير مش ضروري هلق")], "read")
-        self.told([(t, lift(t)) for t in ("المصعد مو لازم الحين ولا بعدين", "الأسانسير مش عايزينه دلوقتي ولا بعدين")], "ask")
+        self.told([(t, lift(t)) for t in ("المصعد مو لازم الحين ولا بعدين", "الأسانسير مش عايزينه دلوقتي ولا بعدين", "إحنا دلوقتي في شقة ومش عايزين أسانسير", "هلا، ما نبي مصعد")]
+                  + [("الأسانسير مش لازم دلوقتي ولا بعد كده", lift("الأسانسير مش لازم دلوقتي"))], "ask")
 
     def test_what_is_no_must_is_an_if_possible(self):
         cafe = lambda quote, **more: fact("rooms", quote, role="cafeteria", value=1, **more)
@@ -1375,7 +1379,9 @@ class NeedlessQuestions(unittest.TestCase):
         beds = lambda **more: fact("rooms", "أربع غرف", role="bedroom", value=4, scope="flat", **more)
         self.told([("عمارة دورين كل دور شقة وحدة أربع غرف ومجلس", beds(scope_quote="كل دور شقة")),
                    ("عمارة دورين كل دور شقة وحدة أربع غرف ومجلس", fact("rooms", "ومجلس", role="majlis", value=1, scope="flat", scope_quote="كل دور شقة"))], "read")
-        self.told([("كل دور شقتين فيها أربع غرف", beds(scope_quote="كل دور شقتين")), ("كل دور أربع غرف وفيه شقة للحارس", beds(scope_quote="كل دور"))], "ask")
+        self.told([("كل دور شقتين فيها أربع غرف", beds(scope_quote="كل دور شقتين")), ("كل دور أربع غرف وفيه شقة للحارس", beds(scope_quote="كل دور"))]
+                  + [(t, beds(scope_quote="كل دور شقة")) for t in ("كل دور شقة، والأرضي أربع غرف للسواق", "كل دور شقة أو شقتين، أربع غرف", "كل دور شقة، أربع غرف في العمارة كلها",
+                                                                    "عمارة فيها أربع غرف وكل دور شقة", "كل دور شقة وعلى السطح أربع غرف")], "ask")
 
     def test_the_second_of_two_storeys_with_the_ground_one_named(self):
         rooms = lambda scope, words="والثاني": fact("rooms", "أربع غرف", role="bedroom", value=4, scope=scope, scope_quote=words)
@@ -1406,7 +1412,11 @@ class NeedlessQuestions(unittest.TestCase):
                   + [("الكافتيريا مو ضرورية أبداً", fact("rooms", "الكافتيريا مو ضرورية أبداً", role="cafeteria", value=1, when="optional"))], "ask")
         self.told([("بدنا مسبح ما بيلزمنا قبو", pool("بدنا مسبح", "asked")), ("المسبح ما بيلزمنا هلق", pool("المسبح ما بيلزمنا هلق", "asked") | {"when": "later"}),
                    ("ما نبي مصعد الحين ولا مسبح", lift("ما نبي مصعد الحين", "asked") | {"when": "later"})], "read")
+        self.told([("المسبح ما يلزمنا له تدفئة", pool("المسبح ما يلزمنا", "ruled_out"))], "ask")
         door = "مدخل الضيوف غير مدخل العائلة"
+        self.told([(t, fact("element", door, role="separate_entrance", only="الضيوف")) for t in (
+            "مو لازم يكون " + door, "ليش " + door + "؟ خلوه واحد", door + "، ما نبيه", "بيتنا الحالي " + door + " وتعبنا منه", "ما يحتاج يكون " + door)], "ask")
+        self.told([(t, fact("element", t, role="separate_entrance")) for t in ("باب الحمام غير باب الغرفة", "باب المطبخ غير باب الصالة")], "ask")
         self.told([(no + " " + door + "، مدخل واحد يكفي", fact("element", door, role="separate_entrance", only="الضيوف")) for no in ("ما نبي", "ما نحتاج", "ما بدنا", "بدون", "بلاش")], "ask")
 
     def test_the_land_he_moves_to(self):
@@ -1461,6 +1471,8 @@ class Shape(unittest.TestCase):
             self.assertEqual((line["state"], line["why"]), ("read", []), quote)
         self.assertEqual(read(text, fact("rooms", "وفوق٤ غرف نوم", role="bedroom", value=3, scope="storey:1", scope_quote="وفوق"))["lines"][0]["why"], ["G2"])
         self.assertEqual(read("وفوق١٤ غرفة نوم", fact("rooms", "٤ غرفة نوم", role="bedroom", value=4))["lines"][0]["why"], ["G1"], "14 is no 4")
+        for text, quote in (("مواقف2 غرف نوم 5", "2 غرف نوم"), ("أرض ٣٠٠ متر٢ غرف نوم ٤", "٢ غرف نوم"), ("فيلا دور٢ غرف نوم ٦", "٢ غرف نوم")):
+            self.assertEqual(read(text, fact("rooms", quote, role="bedroom", value=2))["lines"][0]["why"], ["G1"], text)
 
     def test_a_front_or_a_back_is_no_compass_side(self):
         text = "رصيفين للتريلات من الخلف وارتداد من الخلف ٣ متر"
