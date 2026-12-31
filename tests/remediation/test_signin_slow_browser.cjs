@@ -8,7 +8,7 @@ const PW = require('../../tools/pw_chromium.js');
 const {PUB, SIZES, guestContext, press} = require('./lib_guest_browser.cjs');
 const SLOW = 'الصفحة ما زالت تُحمّل، وقد يكون الاتصال بطيئًا. انتظر قليلًا أو أعد المحاولة. إعادة المحاولة';
 // Only the site's own address signs people in; every request to it is answered from this copy.
-const KEPT = 'الصفحة ما زالت تُحمّل، وقد يكون الاتصال بطيئًا. انتظر ولا تُعد تحميل الصفحة، حتى لا يضيع دخولك.';
+const KEPT = 'الصفحة ما زالت تُحمّل، وقد يكون الاتصال بطيئًا. انتظر ولا تُعد تحميل الصفحة حتى نكمل طلبك.';
 const origin = /OFFICIAL_ORIGIN\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(PUB, 'app/boot/api-base.js'), 'utf8'))[1];
 
 async function held(browser, size, act, address = '/?signin=1') {

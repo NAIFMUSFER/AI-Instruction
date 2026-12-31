@@ -715,7 +715,7 @@
     if(onEntry)return;
     waitedLong=true;
     var held=callbackHash||googleCallback,slow="الصفحة ما زالت تُحمّل، وقد يكون الاتصال بطيئًا. ";
-    setStatus(slow+(held?"انتظر ولا تُعد تحميل الصفحة، حتى لا يضيع دخولك.":"انتظر قليلًا أو أعد المحاولة."),false);
+    setStatus(slow+(held?"انتظر ولا تُعد تحميل الصفحة حتى نكمل طلبك.":"انتظر قليلًا أو أعد المحاولة."),false);
     if(held)return;
     var status=byId("acsAuthStatus"),again=document.createElement("button");
     again.type="button";again.id="acsAuthAgain";again.className="auth-text-button";again.textContent="إعادة المحاولة";
